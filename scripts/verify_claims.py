@@ -114,8 +114,12 @@ class Claim:
 
 def _git(root: Path, args: List[str], timeout: int = 30) -> Optional[subprocess.CompletedProcess]:
     try:
+        # encoding 必须显式给：git 输出是 UTF-8 字节，text=True 默认走系统
+        # 本地编码（Windows 中文机是 GBK），中文提交信息会让读线程抛
+        # UnicodeDecodeError，stdout 变 None，下游直接 AttributeError。
         return subprocess.run(["git", "-C", str(root), *args],
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=timeout,
+                              encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
 

@@ -361,7 +361,9 @@ def replay_source_notice(rec: dict, current_sr=None):
 
 
 def _planetarium_overlay_pos(sky_w: int, sky_h: int, strip_w: int,
-                             strip_h: int, bar_rect: QRect,
+                             # QRect 的 import 在本 def 之后（Qt 导入块靠下）；
+                             # 3.12/3.13 注解即时求值，不加引号 def 时就 NameError。
+                             strip_h: int, bar_rect: "QRect",
                              margin: int = 12, gap: int = 8) -> tuple[int, int]:
     """浮层坐标：默认贴右上角 ``margin``；仅当真的压到 AI 命令栏时才下移。
 

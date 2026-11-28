@@ -32,7 +32,13 @@ IAU_PATH = DATA_DIR / "constellations_iau.json"
 NAME_SNAPSHOT_PATH = DATA_DIR / "constellation_names_cc0.json"
 XG_PATH = DATA_DIR / "xingguan_chinese.json"
 XG_NAMES_PATH = DATA_DIR / "xingguan_star_names_zh.json"
-REFERENCE = Path(r"D:\mbdsdr\reference\stellarium")
+# Stellarium 参考数据不在仓库里（体积/许可）：默认取仓库同级的
+# ``reference/stellarium``，可用 MBDSDR_STELLARIUM_REF 指到别处。
+# 原先硬编码 D:\mbdsdr\... 绝对路径，换机器就 FileNotFoundError。
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+REFERENCE = Path(os.environ.get("MBDSDR_STELLARIUM_REF")
+                 or (_REPO_ROOT.parent / "reference" / "stellarium"))
+REFERENCE_MISSING = "本机无 Stellarium 参考数据（设 MBDSDR_STELLARIUM_REF 可指路）"
 
 # B1 前后连线结构的规范化哈希（改前实测 8a5ce5…，改后必须逐字节一致）。
 IAU_LINES_SHA256 = {
@@ -485,7 +491,7 @@ def test_boundary_status_is_recorded_per_system(iau, xg):
     assert iau.meta["boundary_note"] != xg.meta["boundary_note"]
 
 
-@pytest.mark.skipif(not REFERENCE.exists(), reason="本机无 Stellarium 参考数据")
+@pytest.mark.skipif(not REFERENCE.exists(), reason=REFERENCE_MISSING)
 def test_source_files_sha_traceable(iau, xg):
     def sha(path: Path) -> str:
         h = hashlib.sha256()
@@ -671,10 +677,6 @@ def test_star_names_coverage_and_meta(xg):
     assert meta["duplicate_occurrences_deduped"] == 1
     assert meta["unmapped_hips"] == XG_UNRESOLVED
     assert meta["no_name_hips"] == []
-    # 与源文件 SHA 对拍
-    src = REFERENCE / "skycultures" / "chinese" / "star_names.zh_CN.fab"
-    assert meta["source_file_sha256"] == _sha256_file(src)
-    assert meta["source_files"]["star_names"]["sha256"] == _sha256_file(src)
     # 成员集合与区域数据完全一致（没有多存也没有漏存）
     members = {s.hip for r in xg.regions for s in r.stars}
     assert set(idx.by_hip) == members
@@ -682,16 +684,38 @@ def test_star_names_coverage_and_meta(xg):
     assert set(idx.by_hyg_id) == hayg
 
 
+@pytest.mark.skipif(not REFERENCE.exists(), reason=REFERENCE_MISSING)
+def test_star_names_source_sha_matches_reference(xg):
+    """随仓 meta 里记的源文件 SHA 必须与 Stellarium 原文件逐字节对得上。
+
+    与 ``test_star_names_coverage_and_meta`` 拆开：那条只依赖随仓数据，
+    在没有参考数据的机器/CI 上仍要跑；本条依赖仓外参考数据，缺了就诚实
+    skip，不许把 FileNotFoundError 当红、也不许把断言悄悄放宽。
+    """
+    meta = x.load_xingguan_star_names().meta
+    src = REFERENCE / "skycultures" / "chinese" / "star_names.zh_CN.fab"
+    assert meta["source_file_sha256"] == _sha256_file(src)
+    assert meta["source_files"]["star_names"]["sha256"] == _sha256_file(src)
+
+
 def test_star_names_thirty_sample(xg):
-    """30 颗人工抽样：主名与源文件一致，且落在成员集合里。"""
+    """30 颗人工抽样：随仓记录的主名/星官/区域与人工核对值一致。"""
     idx = x.load_xingguan_star_names()
-    fab = _fab_hip_names()
     for hip, expected in SAMPLE_30.items():
         rec = idx.by_hip[hip]
         assert rec.zh_name == expected, f"HIP {hip}"
-        assert expected in fab[hip], f"HIP {hip} 的主名不在源文件"
         assert rec.xingguan, f"HIP {hip} 缺少所属星官"
         assert rec.regions, f"HIP {hip} 缺少所属区域"
+
+
+@pytest.mark.skipif(not REFERENCE.exists(), reason=REFERENCE_MISSING)
+def test_star_names_thirty_sample_matches_source_fab(xg):
+    """同一批抽样再与 Stellarium 源 .fab 对拍：随仓主名必须在源文件候选里。"""
+    idx = x.load_xingguan_star_names()
+    fab = _fab_hip_names()
+    for hip, expected in SAMPLE_30.items():
+        assert expected in fab[hip], f"HIP {hip} 的主名不在源文件"
+        assert idx.by_hip[hip].zh_name == expected, f"HIP {hip}"
 
 
 def _fab_hip_names():

@@ -32,12 +32,15 @@ AC 162 类），量化表由段头 QF 字段重新缩放。本轮的抽象是**�
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from .jpeg_huffman_core import HuffmanTable, LrptJpegError, LrptJpegHuffmanError
 from .jpeg_k3_tables import build_k3_tables
+
+if TYPE_CHECKING:  # 运行时不导入：lrpt_vcdu 反向 import 本模块，会成环
+    from .lrpt_vcdu import MeteorScan
 from .lrpt_dct import idct_8x8, unzigzag_order
 
 __all__ = [

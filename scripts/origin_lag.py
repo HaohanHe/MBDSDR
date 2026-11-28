@@ -17,7 +17,10 @@ import sys
 
 def _git(*args: str) -> str:
     try:
+        # git 输出是 UTF-8：不显式指定编码会走系统本地编码（Windows 中文机
+        # 是 GBK），中文提交标题直接把读线程打死（同 verify_claims._git）。
         return subprocess.run(["git", *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
                               check=False).stdout.strip()
     except OSError as exc:      # git 不在 PATH
         return f"<{exc}>"

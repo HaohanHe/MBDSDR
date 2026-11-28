@@ -529,3 +529,33 @@ def test_repo_docs_have_no_dangling_hash():
     assert not bad, [(c.doc, c.line, c.reason) for c in bad]
     counts = vc.summarize(claims)
     assert sum(counts.values()) == len(claims)
+
+
+def test_git_output_survives_non_utf8_locale(tmp_path, monkeypatch):
+    """GBK 控制台下 git 的中文输出不许把 _git 打成 stdout=None。
+
+    实测事故（2026-11-28，Windows）：``_git`` 用 ``text=True`` 不指定编码，
+    走系统本地编码 GBK；``git log -S`` 命中中文提交信息时读线程抛
+    UnicodeDecodeError，``proc.stdout`` 变 None，``_log_s_hits`` 直接
+    AttributeError，``tests/test_claims_guard.py`` 四项假红。
+    Linux/UTF-8 的 CI 看不到这条，所以这里显式把 locale 摁成 gbk 复现。
+    """
+    import locale
+
+    repo, _ = _repo(tmp_path, {"src/foo.py": "PLACEHOLDER = 1\n"})
+    (repo / "src" / "foo.py").write_text("MAGIC_TOKEN = 42\n",
+                                         encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "修复星象仪浮层避让")
+    token_commit = _git(repo, "rev-parse", "HEAD")
+
+    monkeypatch.setattr(locale, "getencoding", lambda: "gbk")
+    proc = vc._git(repo, ["log", "--format=%s", "-n", "1"])
+    assert proc is not None, "git 调用本身不该失败"
+    assert proc.stdout is not None, (
+        "GBK 控制台下读线程被打死，stdout 变 None：_git 必须显式按 UTF-8 解码")
+    assert "修复星象仪浮层避让" in proc.stdout
+
+    hits = vc._log_s_hits(repo, token_commit, "MAGIC_TOKEN", "src/foo.py")
+    assert hits is True, (
+        "git log -S --oneline 的输出行里带着中文提交标题；GBK 下必须仍能判中，"
+        "而不是崩成 AttributeError")
