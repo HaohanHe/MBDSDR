@@ -53,6 +53,7 @@ __all__ = [
     "ROLES",
     "POSE_ROLES",
     "SDR_LEASE_SCHEMA",
+    "SDR_LEASE_SCHEMA_V2",
     "SDR_LEASE_ROLES",
     "SPECTRUM_SCHEMA",
     "Device",
@@ -85,10 +86,12 @@ PASSES_SCHEMA = "mbdsdr.sat-passes/1"
 STATUS_SCHEMA = "mbdsdr.desktop-status/1"
 #: 权威端频谱只读快照 schema（`mbdsdr.spectrum-snapshot/1`）。
 SPECTRUM_SCHEMA = "mbdsdr.spectrum-snapshot/1"
-#: SDR 一次性授权信封 schema。
+#: SDR 一次性授权信封 schema（v1 兼容查询 / v2 显式续租与释放）。
 SDR_LEASE_SCHEMA = "mbdsdr.sdr-lease/1"
+SDR_LEASE_SCHEMA_V2 = "mbdsdr.sdr-lease/2"
 #: 默认租约时长：到期自动失效，持有者可续租。
 DEFAULT_SDR_LEASE_TTL_S = 300.0
+_LEASE_ID_MAX_LEN = 128
 POSE_MAX_AGE_S = 300.0
 _POSES_LIMIT = 64
 
@@ -313,6 +316,12 @@ class SdrLeaseRegistry:
                                f"占用到 {_iso(datetime.fromtimestamp(lease['expires_unix'], timezone.utc))}"),
                     "lease": self._public(lease),
                 }
+            if lease is not None and lease.get("protocol") == 2:
+                return 409, {
+                    "ok": False, "error": "sdr_lease_stale",
+                    "reason": "v1 不能续租 v2 签发的租约；请使用匹配的 lease_id 走 v2",
+                    "lease": self._public(lease),
+                }
             renewed = lease is not None
             expires = now + self._ttl_s
             if lease is None:
@@ -324,6 +333,7 @@ class SdrLeaseRegistry:
                     "purpose": purpose,
                     "granted_unix": now,
                     "expires_unix": expires,
+                    "protocol": 1,
                 }
             else:
                 lease["expires_unix"] = expires
@@ -332,6 +342,74 @@ class SdrLeaseRegistry:
             self._lease = lease
             return 200, {
                 "schema": SDR_LEASE_SCHEMA,
+                "ok": True,
+                "renewed": renewed,
+                "exclusive": True,
+                "lease": self._public(lease),
+                "rtl_tcp": {"host": str(rtl_tcp_host),
+                            "port": int(rtl_tcp_port)},
+                "note": "一次性授权：仅本设备可用；到期或释放后自动失效",
+            }
+
+    def acquire_v2(self, device: Device, *, rtl_tcp_host: str, rtl_tcp_port: int,
+                   desktop_busy: bool = False,
+                   renew_lease_id: Optional[str] = None,
+                   purpose: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
+        """v2 显式续租：省略 ID 只允许新申请，匹配才延长当前租约。
+
+        冲突与陈旧检查先于桌面占用检查，保证拒绝路径不会消耗新 ID 或改写
+        现有租约。过期租约与重启后的空账本一样，旧 ID 只能报陈旧，不能复活。
+        """
+        with self._lock:
+            now = float(self._now())
+            lease = self._current_locked(now)
+            if lease is None:
+                if renew_lease_id is not None:
+                    return 409, {
+                        "ok": False, "error": "sdr_lease_stale",
+                        "reason": "当前没有生效的 SDR 授权，续租 ID 已陈旧",
+                    }
+                if desktop_busy:
+                    return 503, {
+                        "ok": False, "error": "sdr_busy_desktop",
+                        "reason": "桌面权威端正在占用 SDR；先释放桌面占用再授权头显",
+                    }
+                lease = {
+                    "lease_id": self._lease_factory(),
+                    "device_id": device.device_id,
+                    "name": device.name,
+                    "role": device.role,
+                    "purpose": purpose,
+                    "granted_unix": now,
+                    "expires_unix": now + self._ttl_s,
+                    "protocol": 2,
+                }
+                renewed = False
+            else:
+                if renew_lease_id is None:
+                    return 409, {
+                        "ok": False, "error": "sdr_leased",
+                        "reason": (f"SDR 已被 {lease['role']}（{lease['device_id']}）"
+                                   f"占用到 {_iso(datetime.fromtimestamp(lease['expires_unix'], timezone.utc))}"),
+                        "lease": self._public(lease),
+                    }
+                if (lease["device_id"] != device.device_id
+                        or lease["lease_id"] != renew_lease_id):
+                    return 409, {
+                        "ok": False, "error": "sdr_lease_stale",
+                        "reason": "续租 ID 与当前持有者或生效租约不匹配",
+                    }
+                previous_expiry = lease["expires_unix"]
+                expires = max(now + self._ttl_s,
+                              math.nextafter(previous_expiry, math.inf))
+                lease["expires_unix"] = expires
+                lease["protocol"] = 2
+                if purpose:
+                    lease["purpose"] = purpose
+                renewed = True
+            self._lease = lease
+            return 200, {
+                "schema": SDR_LEASE_SCHEMA_V2,
                 "ok": True,
                 "renewed": renewed,
                 "exclusive": True,
@@ -356,9 +434,45 @@ class SdrLeaseRegistry:
                     "reason": "只有当前持有者可以释放 SDR 授权",
                     "lease": self._public(lease),
                 }
+            if lease.get("protocol") == 2:
+                return 409, {
+                    "ok": False, "error": "sdr_lease_stale",
+                    "reason": "v1 不能释放 v2 签发的租约；请使用匹配的 lease_id 走 v2",
+                    "lease": self._public(lease),
+                }
             self._lease = None
             return 200, {
                 "schema": SDR_LEASE_SCHEMA,
+                "ok": True,
+                "released": True,
+                "lease_id": lease["lease_id"],
+            }
+
+    def release_v2(self, device: Device, *, lease_id: str
+                   ) -> Tuple[int, Dict[str, Any]]:
+        """v2 显式释放：持有者与租约 ID 必须同时精确匹配。"""
+        with self._lock:
+            now = float(self._now())
+            lease = self._current_locked(now)
+            if lease is None:
+                return 409, {
+                    "ok": False, "error": "no_lease",
+                    "reason": "当前没有生效的 SDR 授权",
+                }
+            if lease["device_id"] != device.device_id:
+                return 403, {
+                    "ok": False, "error": "not_holder",
+                    "reason": "只有当前持有者可以释放 SDR 授权",
+                    "lease": self._public(lease),
+                }
+            if lease["lease_id"] != lease_id:
+                return 409, {
+                    "ok": False, "error": "sdr_lease_stale",
+                    "reason": "释放 ID 与当前生效租约不匹配",
+                }
+            self._lease = None
+            return 200, {
+                "schema": SDR_LEASE_SCHEMA_V2,
                 "ok": True,
                 "released": True,
                 "lease_id": lease["lease_id"],
@@ -379,6 +493,16 @@ def _finite(value: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return v if v == v and abs(v) != float("inf") else None
+
+
+def _normalize_lease_id(value: Any) -> Optional[str]:
+    """v2 租约 ID 体检：只收非空字符串，拒绝数字与超长输入。"""
+    if not isinstance(value, str):
+        return None
+    lease_id = value.strip()
+    if not lease_id or len(lease_id) > _LEASE_ID_MAX_LEN:
+        return None
+    return lease_id
 
 
 def _validate_pose(payload: Any, device: Device,
@@ -475,6 +599,7 @@ class DeviceGateway:
                  sdr_lease: Optional[SdrLeaseRegistry] = None,
                  rtl_tcp_provider: Optional[Callable[[], Tuple[str, int]]] = None,
                  desktop_sdr_busy: Optional[Callable[[], bool]] = None,
+                 sdr_arbitration_lock: Optional[threading.RLock] = None,
                  allow_live: bool = False):
         self.host = _validate_bind(host, allow_lan)
         self.port = int(port)
@@ -489,6 +614,9 @@ class DeviceGateway:
         self.sdr_leases = sdr_lease or SdrLeaseRegistry()
         self._rtl_tcp_provider = rtl_tcp_provider
         self._desktop_sdr_busy = desktop_sdr_busy
+        #: 桌面连接预留与租约签发共用同一把可重入锁，消除“两边都先看到
+        #: 对方空闲”的检查/写入竞态。未注入时网关自身仍保证原子签发。
+        self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
         self._allow_live = bool(allow_live)
         self._poses: Dict[str, Dict[str, Any]] = {}
         self._poses_lock = threading.Lock()
@@ -723,6 +851,90 @@ class DeviceGateway:
             return 200, self._json(self.fuse_now()), "application/json"
 
         # ------------------------------------------------------------ SDR 租约
+        if route == "/sdr/lease/v2":
+            if method != "POST":
+                return 405, self._json({"ok": False, "error": "method_not_allowed"}), "application/json"
+            if device.role not in SDR_LEASE_ROLES:
+                return 403, self._json({
+                    "ok": False, "error": "sdr_lease_role_denied",
+                    "reason": (f"角色 {device.role} 不能直连 SDR；只有 "
+                               f"{'/'.join(SDR_LEASE_ROLES)} 可申请一次性授权"),
+                }), "application/json"
+            renew_lease_id = None
+            purpose = None
+            if body:
+                try:
+                    payload = json.loads(body.decode("utf-8") or "{}")
+                except (ValueError, UnicodeDecodeError):
+                    return 400, self._json({
+                        "ok": False, "error": "bad_json"}), "application/json"
+                if not isinstance(payload, dict):
+                    return 400, self._json({
+                        "ok": False, "error": "bad_json"}), "application/json"
+                if "renew_lease_id" in payload:
+                    renew_lease_id = _normalize_lease_id(
+                        payload["renew_lease_id"])
+                    if renew_lease_id is None:
+                        return 400, self._json({
+                            "ok": False, "error": "bad_lease_id",
+                            "reason": "renew_lease_id 必须非空且 ≤128 字符（或省略）",
+                        }), "application/json"
+                raw_purpose = payload.get("purpose")
+                if raw_purpose is not None:
+                    if not isinstance(raw_purpose, str):
+                        return 400, self._json({
+                            "ok": False, "error": "bad_purpose",
+                            "reason": "purpose 必须是非空且 ≤128 字符的字符串（或省略）",
+                        }), "application/json"
+                    purpose = raw_purpose.strip()
+                    if not purpose or len(purpose) > 128:
+                        return 400, self._json({
+                            "ok": False, "error": "bad_purpose",
+                            "reason": "purpose 必须非空且 ≤128 字符（或省略）",
+                        }), "application/json"
+            endpoint = self._rtl_tcp_endpoint()
+            if endpoint is None:
+                return 503, self._json({
+                    "ok": False, "error": "sdr_not_configured",
+                    "reason": "权威端未配置 rtl_tcp 地址；不能签发 SDR 授权",
+                }), "application/json"
+            host, port = endpoint
+            with self._sdr_arbitration_lock:
+                desktop_busy = False
+                if self._desktop_sdr_busy is not None:
+                    try:
+                        desktop_busy = bool(self._desktop_sdr_busy())
+                    except Exception as exc:  # noqa: BLE001 - 状态未知就不授权
+                        return 503, self._json({
+                            "ok": False, "error": "sdr_busy_unknown",
+                            "reason": f"无法确认桌面是否占用 SDR：{type(exc).__name__}: {exc}",
+                        }), "application/json"
+                code, data = self.sdr_leases.acquire_v2(
+                    device, rtl_tcp_host=host, rtl_tcp_port=port,
+                    desktop_busy=desktop_busy, renew_lease_id=renew_lease_id,
+                    purpose=purpose)
+            return code, self._json(data), "application/json"
+
+        if route == "/sdr/release/v2":
+            if method != "POST":
+                return 405, self._json({"ok": False, "error": "method_not_allowed"}), "application/json"
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return 400, self._json({
+                    "ok": False, "error": "bad_json"}), "application/json"
+            if not isinstance(payload, dict):
+                return 400, self._json({
+                    "ok": False, "error": "bad_json"}), "application/json"
+            lease_id = _normalize_lease_id(payload.get("lease_id"))
+            if lease_id is None:
+                return 400, self._json({
+                    "ok": False, "error": "bad_lease_id",
+                    "reason": "lease_id 必须非空且 ≤128 字符",
+                }), "application/json"
+            code, data = self.sdr_leases.release_v2(device, lease_id=lease_id)
+            return code, self._json(data), "application/json"
+
         if route == "/sdr/lease":
             if method == "GET":
                 return 200, self._json(self._sdr_status(device)), "application/json"
@@ -759,18 +971,19 @@ class DeviceGateway:
                     "reason": "权威端未配置 rtl_tcp 地址；不能签发 SDR 授权",
                 }), "application/json"
             host, port = endpoint
-            desktop_busy = False
-            if self._desktop_sdr_busy is not None:
-                try:
-                    desktop_busy = bool(self._desktop_sdr_busy())
-                except Exception as exc:  # noqa: BLE001 - 状态未知就不授权
-                    return 503, self._json({
-                        "ok": False, "error": "sdr_busy_unknown",
-                        "reason": f"无法确认桌面是否占用 SDR：{type(exc).__name__}: {exc}",
-                    }), "application/json"
-            code, data = self.sdr_leases.acquire(
-                device, rtl_tcp_host=host, rtl_tcp_port=port,
-                desktop_busy=desktop_busy, purpose=purpose)
+            with self._sdr_arbitration_lock:
+                desktop_busy = False
+                if self._desktop_sdr_busy is not None:
+                    try:
+                        desktop_busy = bool(self._desktop_sdr_busy())
+                    except Exception as exc:  # noqa: BLE001 - 状态未知就不授权
+                        return 503, self._json({
+                            "ok": False, "error": "sdr_busy_unknown",
+                            "reason": f"无法确认桌面是否占用 SDR：{type(exc).__name__}: {exc}",
+                        }), "application/json"
+                code, data = self.sdr_leases.acquire(
+                    device, rtl_tcp_host=host, rtl_tcp_port=port,
+                    desktop_busy=desktop_busy, purpose=purpose)
             return code, self._json(data), "application/json"
 
         if route == "/sdr/release":
@@ -1070,11 +1283,14 @@ def build_desktop_status_provider(
         station_provider: Callable[[], Tuple[Optional[float], Optional[float],
                                              Optional[float]]],
         *, sdr_status_provider: Optional[Callable[[], Dict[str, Any]]] = None,
+        runtime_sources_provider: Optional[Callable[[], Dict[str, Any]]] = None,
 ) -> Callable[[], Dict[str, Any]]:
-    """`/status` 的默认实现：站址 + SDR 状态，缺什么就写进 `missing`。
+    """`/status`：站址 + SDR/GNSS 实时状态 + 缺项。
 
-    不把「配置了 rtl_tcp 地址」当成「dongle 已连接」；SDR 连接/调谐状态必须
-    由调用方提供，否则该项为 null 且 `missing` 包含 `sdr`。
+    ``sdr_status_provider`` 只提供 rtl_tcp/租约等配置；``runtime_sources_provider``
+    提供桌面当前真实硬件快照。两者都有时实时字段覆盖配置字段，且不再返回
+    ``dongle_probed``——``connected`` 才是连接事实。GNSS 只投影端口、定位、
+    卫星/HDOP、天线与更新时间，绝不把经纬度/海拔带进状态信封。
     """
 
     def provider() -> Dict[str, Any]:
@@ -1095,21 +1311,89 @@ def build_desktop_status_provider(
                 "alt_m": None if alt is None else float(alt),
             }
 
-        sdr = None
-        if sdr_status_provider is None:
-            missing.append("sdr")
-        else:
+        configured_sdr = None
+        if sdr_status_provider is not None:
             try:
                 raw = sdr_status_provider()
             except Exception as exc:  # noqa: BLE001
                 missing.append(f"sdr: {type(exc).__name__}: {exc}")
             else:
                 if raw is None:
-                    missing.append("sdr")
+                    pass
                 elif isinstance(raw, dict):
-                    sdr = raw
+                    configured_sdr = dict(raw)
                 else:
                     missing.append("sdr: provider 必须返回对象")
+
+        live_sdr = None
+        gnss = None
+        if runtime_sources_provider is None:
+            missing.extend(["sdr.live", "gnss"])
+        else:
+            try:
+                snapshot = runtime_sources_provider()
+            except Exception as exc:  # noqa: BLE001
+                missing.extend([
+                    f"sdr.live: {type(exc).__name__}: {exc}",
+                    f"gnss: {type(exc).__name__}: {exc}",
+                ])
+            else:
+                if not isinstance(snapshot, dict):
+                    missing.extend([
+                        "sdr.live: provider 必须返回对象",
+                        "gnss: provider 必须返回对象",
+                    ])
+                else:
+                    raw_sdr = snapshot.get("sdr")
+                    if isinstance(raw_sdr, dict):
+                        live_sdr = {
+                            key: raw_sdr[key]
+                            for key in (
+                                "connected", "device", "stalled",
+                                "last_read_reason", "last_update_utc",
+                                "reconnect", "reason",
+                            )
+                            if key in raw_sdr
+                        }
+                        reconnect = live_sdr.get("reconnect")
+                        if isinstance(reconnect, dict):
+                            live_sdr["reconnect"] = {
+                                key: reconnect[key]
+                                for key in (
+                                    "enabled", "attempts", "max_attempts",
+                                    "next_retry_in_s", "last_error",
+                                    "stopped_reason", "source",
+                                )
+                                if key in reconnect
+                            }
+                    else:
+                        missing.append("sdr.live: 快照缺 sdr 对象")
+
+                    raw_gnss = snapshot.get("gnss")
+                    if isinstance(raw_gnss, dict):
+                        gnss = {
+                            key: raw_gnss[key]
+                            for key in (
+                                "connected", "port", "fix", "satellites",
+                                "hdop", "antenna", "last_update_utc",
+                                "time_source", "precision", "site_source",
+                                "reason",
+                            )
+                            if key in raw_gnss
+                        }
+                    else:
+                        missing.append("gnss: 快照缺 gnss 对象")
+
+        if live_sdr is not None:
+            sdr = dict(configured_sdr or {})
+            sdr.pop("dongle_probed", None)
+            sdr.pop("reason", None)
+            sdr.update(live_sdr)
+        else:
+            sdr = configured_sdr
+            if sdr is None and "sdr" not in missing and not any(
+                    item.startswith("sdr:") for item in missing):
+                missing.append("sdr")
 
         return {
             "schema": STATUS_SCHEMA,
@@ -1117,6 +1401,7 @@ def build_desktop_status_provider(
             "authority": "desktop",
             "station": station,
             "sdr": sdr,
+            "gnss": gnss,
             "missing": missing,
         }
 

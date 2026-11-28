@@ -115,7 +115,11 @@ python main.py --import-probe desktop.main_window  # 只做导入自检，不建
 - SDR 一次性授权（M4.2 协议层）：CLI 以 `--rtl-tcp HOST:PORT` 启动网关后，
   头显可 `POST /sdr/lease` 申请**独占**租约（默认 300 s，可续租），
   `GET /sdr/lease` 查「谁占着/到何时」，`POST /sdr/release` 由持有者释放。
-  非 `headset` 角色 403；已有他人租约 409；桌面自报占用（或状态读不到）503。
+  新客户端使用 `/sdr/lease/v2` 与 `/sdr/release/v2`：新会话不接管已有租约，
+  续租必须带匹配的 `renew_lease_id`，释放必须带匹配的 `lease_id`；旧 ID
+  返回 `sdr_lease_stale`，不会误释放新租约。v2 可凭匹配 ID 升级 v1 租约，
+  v1 不得续租或释放 v2 租约。v1 路由保持兼容。
+  非 `headset` 角色 403；已有有效租约 409；桌面自报占用（或状态读不到）503。
   网关**不启动 rtl_tcp、不碰 dongle**，只维护授权；桌面/头显同时占用被拒。
   对话框已提供「rtl_tcp」输入与「桌面自报占用 SDR」勾选，状态行实时显示
   空闲/谁占用/剩余秒数；CLI 也可用 `--rtl-tcp HOST:PORT` 开启。

@@ -388,8 +388,10 @@ class TestNoBackendAndExtremeInputs:
                 return None
 
         saved = (mw._gnss, mw._observer_source, mw._observer_lat,
-                 mw._observer_lon, mw._observer_from_gnss)
+                 mw._observer_lon, mw._observer_from_gnss,
+                 mw._gnss_auto_disabled)
         mw._gnss = _FakeMonitor()
+        mw._gnss_auto_disabled = False
         try:
             mw._poll_gnss()
             qapp.processEvents()
@@ -398,7 +400,8 @@ class TestNoBackendAndExtremeInputs:
             assert "未连接" not in text
         finally:
             (mw._gnss, mw._observer_source, mw._observer_lat,
-             mw._observer_lon, mw._observer_from_gnss) = saved
+             mw._observer_lon, mw._observer_from_gnss,
+             mw._gnss_auto_disabled) = saved
 
     def test_status_panel_update_from_backend_none(self, mw, qapp):
         mw.status_panel.update_from_backend(None)
@@ -433,8 +436,10 @@ class TestNoBackendAndExtremeInputs:
                 return None
 
         saved = (mw._gnss, mw._observer_source, mw._observer_lat,
-                 mw._observer_lon, mw._observer_from_gnss)
+                 mw._observer_lon, mw._observer_from_gnss,
+                 mw._gnss_auto_disabled)
         mw._gnss = _FakeMonitor()
+        mw._gnss_auto_disabled = False
         try:
             mw.set_observer_site(CONFIG_LAT, CONFIG_LON, source="config",
                                  persist=False)
@@ -449,7 +454,8 @@ class TestNoBackendAndExtremeInputs:
             assert abs(observer["lon"] - CONFIG_LON) < 1e-9
         finally:
             (mw._gnss, mw._observer_source, mw._observer_lat,
-             mw._observer_lon, mw._observer_from_gnss) = saved
+             mw._observer_lon, mw._observer_from_gnss,
+             mw._gnss_auto_disabled) = saved
             try:
                 mw._apply_observer_location()
             except Exception:  # noqa: BLE001 - 复原失败不影响断言结果

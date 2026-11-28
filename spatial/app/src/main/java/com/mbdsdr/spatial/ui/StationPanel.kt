@@ -17,12 +17,14 @@ import com.pico.spatial.ui.design.Text
  * 阻塞为空时不显示该行；站址未知时由 [StationLines.site] 直接给出人话。
  * [gatewayLine] 是桌面网关的全景转述（M4.1 收尾）：只多一行、不改 bundle 的
  * 站址/时刻，明确标「网关」，避免与包内数据混成一份。
+ * [hardwareLine] 转述桌面实时 SDR/GNSS 状态；为空时不显示硬件行。
  */
 @Composable
 fun StationPanel(
     lines: StationLines,
     modifier: Modifier = Modifier,
     gatewayLine: String? = null,
+    hardwareLine: String? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text = "此刻", style = PicoTheme.typography.bodyLarge)
@@ -34,6 +36,9 @@ fun StationPanel(
         }
         if (!gatewayLine.isNullOrBlank()) {
             StationLine("网关", gatewayLine)
+        }
+        if (!hardwareLine.isNullOrBlank()) {
+            StationLine("硬件", hardwareLine)
         }
     }
 }

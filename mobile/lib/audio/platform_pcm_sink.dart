@@ -26,7 +26,7 @@ import 'pcm_sink.dart';
 /// ---------------------------------------------------------------
 /// | method      | 参数 map                                  | 说明 |
 /// |-------------|-------------------------------------------|------|
-/// | `start`     | `{"sampleRate": int, "channels": int}`    | 初始化并启动输出。约定 48000 / 单声道。 |
+/// | `start`     | `{"sampleRate": int, "channels": int, "streamGeneration": int}` | 初始化并启动输出。约定 48000 / 单声道；代次用于隔离迟到失败。 |
 /// | `write`     | `{"pcm": Uint8List}`                      | 一帧有符号 16-bit **小端** PCM（Dart 侧已量化并应用 volume/muted）。 |
 /// | `setVolume` | `{"volume": double}`（0.0..1.0）          | 设置播放增益。 |
 /// | `setMuted`  | `{"muted": bool}`                         | 静音（原生可映射为 gain=0）。 |
@@ -67,18 +67,76 @@ import 'pcm_sink.dart';
 /// > `configureFlutterEngine` 的 dispatch，iOS 侧为契约级实现、待接线。**真机出声与原生
 /// > 构建均未验证**——本机没有 Android/iOS 设备，扬声器出声、音量/路由、48 kHz 采样率
 /// > 匹配都没实测。因此文档与产品文案不得宣称「已能听」，也不得称真机已验收。
-class PlatformPcmSink implements PcmSink {
-  PlatformPcmSink({MethodChannel? channel})
-      : _channel = channel ?? _defaultChannel;
+/// 可选能力：实时音频输出失败，不影响现有 [PcmSink] 实现。
+///
+/// 文件回放使用 `mbdsdr/audio` 通道上的独立终态事件，不属于此接口。
+///
+/// `mbdsdr/audio_stream` 的 `onStreamFailed` 参数为
+/// `{"streamGeneration": int, "reason": Object}`；代次与 `start` 一致，
+/// 原生重启、Dart 重试或 dispose 之前发出的迟到失败均不得污染当前流。
+abstract interface class LiveAudioErrorSource {
+  /// 实时流失败的广播流；多个消费者可同时监听。
+  Stream<Object> get errors;
+
+  /// 最近一次实时流失败原因；从未失败时为 null。
+  Object? get latestError;
+}
+
+class PlatformPcmSink implements PcmSink, LiveAudioErrorSource {
+  PlatformPcmSink({MethodChannel? channel, MethodChannel? streamErrorChannel})
+    : _channel = channel ?? _defaultChannel,
+      _streamErrorChannel = streamErrorChannel ?? _defaultStreamErrorChannel {
+    _streamErrorChannel.setMethodCallHandler(_onStreamError);
+  }
 
   static const MethodChannel _defaultChannel = MethodChannel('mbdsdr/audio');
+  static const MethodChannel _defaultStreamErrorChannel = MethodChannel(
+    'mbdsdr/audio_stream',
+  );
   final MethodChannel _channel;
+  final MethodChannel _streamErrorChannel;
+  final StreamController<Object> _errorCtrl =
+      StreamController<Object>.broadcast();
+  Object? _latestError;
+
+  /// 每次 start/dispose 都递增；旧原生流的失败事件不得覆盖新流。
+  int _streamGeneration = 0;
+
+  @override
+  Stream<Object> get errors => _errorCtrl.stream;
+
+  @override
+  Object? get latestError => _latestError;
+
+  Future<dynamic> _onStreamError(MethodCall call) async {
+    if (call.method != 'onStreamFailed') return;
+    final arguments = call.arguments;
+    if (arguments is! Map) return;
+    final generation = arguments['streamGeneration'];
+    if (generation is! int || generation != _streamGeneration) return;
+    final rawReason = arguments['reason'];
+    final reason = rawReason?.toString().trim() ?? '';
+    _failStream(generation, reason.isEmpty ? '实时音频输出失败' : reason);
+  }
+
+  void _failStream(int generation, Object error) {
+    if (generation != _streamGeneration) return;
+    _started = false;
+    _streamFailed = true;
+    _latestError = error;
+    if (!_errorCtrl.isClosed) _errorCtrl.add(error);
+  }
 
   int _sampleRateHz = 48000;
   int _channels = 1;
   double _volume = 1.0;
   bool _muted = false;
   bool _started = false;
+  bool _streamFailed = false;
+
+  /// start 已发到原生后，即使 Dart 侧失败，也必须继续尝试 dispose；
+  /// 异步 write 报错并不证明原生 AudioTrack 已释放。
+  bool _nativeStreamMayExist = false;
 
   /// 最近一次 [start] 的采样率。
   int get sampleRateHz => _sampleRateHz;
@@ -97,13 +155,22 @@ class PlatformPcmSink implements PcmSink {
 
   @override
   Future<void> start({int sampleRateHz = 48000, int channels = 1}) async {
+    final generation = ++_streamGeneration;
     _sampleRateHz = sampleRateHz;
     _channels = channels;
+    _started = false;
+    _streamFailed = false;
+    _latestError = null;
+    // disconnect 会摘下原生事件监听；同一 sink 重连时重新订阅。
+    _streamErrorChannel.setMethodCallHandler(_onStreamError);
+    _nativeStreamMayExist = true;
     await _channel.invokeMethod<void>('start', {
       'sampleRate': sampleRateHz,
       'channels': channels,
+      'streamGeneration': generation,
     });
-    _started = true;
+    // 旧 start 的迟到完成不得把已 dispose / 新启动的 sink 标成运行中。
+    if (generation == _streamGeneration && !_streamFailed) _started = true;
   }
 
   @override
@@ -115,7 +182,25 @@ class PlatformPcmSink implements PcmSink {
     final pcm = floatTo16BitPcm(frame, volume: _volume, muted: _muted);
 
     // fire-and-forget：原生侧为阻塞写，不 await 以免拖慢解调回调线程。
-    unawaited(_channel.invokeMethod<void>('write', {'pcm': pcm}));
+    // 仍必须接住异步失败；失败只属于发起写入的这一代。
+    final generation = _streamGeneration;
+    try {
+      unawaited(
+        _channel.invokeMethod<void>('write', {'pcm': pcm}).catchError((
+          Object error,
+        ) {
+          final detail = error is PlatformException
+              ? error.message ?? error.code
+              : error.toString();
+          _failStream(generation, '实时音频输出失败: $detail');
+        }),
+      );
+    } catch (error) {
+      final detail = error is PlatformException
+          ? error.message ?? error.code
+          : error.toString();
+      _failStream(generation, '实时音频输出失败: $detail');
+    }
   }
 
   @override
@@ -136,8 +221,13 @@ class PlatformPcmSink implements PcmSink {
 
   @override
   Future<void> dispose() async {
-    if (!_started) return;
+    final shouldDispose = _nativeStreamMayExist;
+    final disposeGeneration = ++_streamGeneration;
     _started = false;
+    _streamErrorChannel.setMethodCallHandler(null);
+    if (!shouldDispose) return;
     await _channel.invokeMethod<void>('dispose');
+    // 释放期间若已发起新 start，旧 dispose 不得清掉新代仍可能存在的标记。
+    if (_streamGeneration == disposeGeneration) _nativeStreamMayExist = false;
   }
 }

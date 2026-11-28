@@ -1,10 +1,13 @@
 // 录音列表：空态诚实、有元数据时按时间/频率/模式渲染。
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/models/recording.dart';
 import 'package:mbdsdr_mobile/pages/recordings_page.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
+import 'package:mbdsdr_mobile/services/recording_store.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 
 class _MemKv implements KvStore {
@@ -38,6 +41,22 @@ class _MemSecure implements SecureStore {
   Future<void> delete(String k) async {}
 }
 
+class _DeleteStoreSpy extends RecordingStore {
+  final deleted = <RecordingMeta>[];
+
+  @override
+  Future<void> delete(RecordingMeta meta) async {
+    deleted.add(meta);
+  }
+}
+
+class _FailDeleteStore extends RecordingStore {
+  @override
+  Future<void> delete(RecordingMeta meta) async {
+    throw const FileSystemException('device busy');
+  }
+}
+
 /// 只读 fake：RecordingsPage 只读取连接/静噪/频率/模式。
 class _StatusRadio implements RadioApi {
   @override
@@ -61,10 +80,9 @@ void main() {
   testWidgets('空态：无录音时显示「暂无录音」且无假条目', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-    )));
+    await tester.pumpWidget(
+      _wrap(RecordingsPage(radio: _StatusRadio(), settings: settings)),
+    );
     expect(find.text('暂无录音'), findsOneWidget);
     expect(find.textContaining('真实录制的 .wav 会保存在本机'), findsOneWidget);
     // 音频路由状态真实反映「未连接」。
@@ -74,61 +92,137 @@ void main() {
   testWidgets('有元数据时：按频率/模式/时间渲染列表', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
-    settings.addRecording(RecordingMeta(
-      startedAtEpochMs:
-          DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
-      frequencyHz: 145800000,
-      mode: 'wfm',
-      note: 'NOAA 19',
-    ));
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-    )));
+    settings.addRecording(
+      RecordingMeta(
+        startedAtEpochMs: DateTime.utc(
+          2024,
+          6,
+          1,
+          10,
+          30,
+        ).millisecondsSinceEpoch,
+        frequencyHz: 145800000,
+        mode: 'wfm',
+        note: 'NOAA 19',
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(RecordingsPage(radio: _StatusRadio(), settings: settings)),
+    );
     expect(find.text('暂无录音'), findsNothing);
     expect(find.textContaining('145.8000 MHz'), findsOneWidget);
     expect(find.textContaining('NOAA 19'), findsOneWidget);
+    expect(find.text('不完整'), findsNothing);
+    expect(settings.recordings.single.complete, isNull);
   });
 
-  testWidgets('删除单条：带确认，确认后从索引移除并回到空态', (tester) async {
+  testWidgets('不完整录音显示原因且仍可播放有效部分', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
-    settings.addRecording(RecordingMeta(
+    final meta = RecordingMeta(
       startedAtEpochMs: DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
       frequencyHz: 145800000,
       mode: 'wfm',
-    ));
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-    )));
+      wavFileName: 'rec_partial.wav',
+      complete: false,
+      abortedReason: '传输中断：测试错误',
+    );
+    settings.addRecording(meta);
+
+    RecordingMeta? played;
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(
+          radio: _StatusRadio(),
+          settings: settings,
+          onPlay: (m) => played = m,
+          onStop: () {},
+        ),
+      ),
+    );
+
+    expect(find.text('不完整'), findsOneWidget);
+    expect(find.textContaining('传输中断：测试错误'), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.play_arrow));
+    await tester.pumpAndSettle();
+    expect(played, same(meta));
+  });
+
+  testWidgets('删除单条：确认后先删文件库再移除索引', (tester) async {
+    final store = _DeleteStoreSpy();
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    final meta = RecordingMeta(
+      startedAtEpochMs: DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
+      frequencyHz: 145800000,
+      mode: 'wfm',
+      wavFileName: 'paired.wav',
+    );
+    settings.addRecording(meta);
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(radio: _StatusRadio(), settings: settings, store: store),
+      ),
+    );
     expect(settings.recordings.length, 1);
 
-    // 点删除图标 → 确认对话框。
     await tester.tap(find.byIcon(Icons.delete_outline));
     await tester.pumpAndSettle();
     expect(find.text('删除这条录音'), findsOneWidget);
-    // 取消不删。
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(settings.recordings.length, 1);
+    expect(store.deleted, isEmpty);
 
-    // 再删一次并确认。
     await tester.tap(find.byIcon(Icons.delete_outline));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
+    expect(store.deleted, [meta]);
     expect(settings.recordings, isEmpty);
     expect(find.text('暂无录音'), findsOneWidget);
   });
 
-  testWidgets('空态时清空按钮禁用；有条目时清空带确认', (tester) async {
+  testWidgets('文件删除失败：保留索引并显示原因', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-    )));
+    final meta = RecordingMeta(
+      startedAtEpochMs: DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
+      frequencyHz: 145800000,
+      mode: 'wfm',
+      wavFileName: 'busy.wav',
+    );
+    settings.addRecording(meta);
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(
+          radio: _StatusRadio(),
+          settings: settings,
+          store: _FailDeleteStore(),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    expect(settings.recordings, [meta]);
+    expect(find.textContaining('删除失败，索引已保留'), findsOneWidget);
+    expect(find.textContaining('device busy'), findsOneWidget);
+  });
+
+  testWidgets('空态时清空按钮禁用；有条目时逐个删文件再清索引', (tester) async {
+    final store = _DeleteStoreSpy();
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(radio: _StatusRadio(), settings: settings, store: store),
+      ),
+    );
     // 空态：清空按钮禁用。
     expect(
       tester
@@ -139,36 +233,40 @@ void main() {
       isNull,
     );
 
-    settings.addRecording(RecordingMeta(
+    final meta = RecordingMeta(
       startedAtEpochMs: DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
       frequencyHz: 145800000,
       mode: 'wfm',
-    ));
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-    )));
+      wavFileName: 'clear-me.wav',
+    );
+    settings.addRecording(meta);
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(radio: _StatusRadio(), settings: settings, store: store),
+      ),
+    );
     await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('清空录音索引'), findsOneWidget);
+    expect(find.text('清空录音文件'), findsOneWidget);
     await tester.tap(find.text('清空'));
     await tester.pumpAndSettle();
+    expect(store.deleted, [meta]);
     expect(settings.recordings, isEmpty);
   });
 
   // ---- G2 录制回放接真：播放按钮可见性 / 启用逻辑 ----
 
   RecordingMeta wavRecording() => RecordingMeta(
-        startedAtEpochMs:
-            DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
-        frequencyHz: 145800000,
-        mode: 'wfm',
-        wavFileName: 'rec_20240601_103000.wav',
-        durationMs: 5000,
-      );
+    startedAtEpochMs: DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
+    frequencyHz: 145800000,
+    mode: 'wfm',
+    wavFileName: 'rec_20240601_103000.wav',
+    durationMs: 5000,
+  );
 
-  testWidgets('注入 onPlay/onStop 且有 wavFileName：显示播放图标，点按回调 onPlay',
-      (tester) async {
+  testWidgets('注入 onPlay/onStop 且有 wavFileName：显示播放图标，点按回调 onPlay', (
+    tester,
+  ) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
     final meta = wavRecording();
@@ -176,12 +274,16 @@ void main() {
 
     RecordingMeta? played;
     var stopped = 0;
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-      onPlay: (m) => played = m,
-      onStop: () => stopped++,
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(
+          radio: _StatusRadio(),
+          settings: settings,
+          onPlay: (m) => played = m,
+          onStop: () => stopped++,
+        ),
+      ),
+    );
 
     // 可播放：显示 play_arrow 播放图标。
     expect(find.byIcon(Icons.play_arrow), findsOneWidget);
@@ -199,13 +301,17 @@ void main() {
     settings.addRecording(meta);
 
     var stopped = 0;
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-      onPlay: (_) {},
-      onStop: () => stopped++,
-      playing: meta, // 当前正在回放这条
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(
+          radio: _StatusRadio(),
+          settings: settings,
+          onPlay: (_) {},
+          onStop: () => stopped++,
+          playing: meta, // 当前正在回放这条
+        ),
+      ),
+    );
 
     // 正在播放：显示 stop_circle_outlined 停止图标而非播放图标。
     expect(find.byIcon(Icons.stop_circle_outlined), findsOneWidget);
@@ -215,18 +321,18 @@ void main() {
     expect(stopped, 1);
   });
 
-  testWidgets('有 wavFileName 但未注入 onPlay/onStop：不渲染假播放按钮（诚实空态）',
-      (tester) async {
+  testWidgets('有 wavFileName 但未注入 onPlay/onStop：不渲染假播放按钮（诚实空态）', (
+    tester,
+  ) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
     settings.addRecording(wavRecording());
 
     // 完全不传 onPlay/onStop（如导航单测外壳）：不应出现播放/停止图标，
     // 列表项整行 onTap 必须为 null（不可点）。
-    await tester.pumpWidget(_wrap(RecordingsPage(
-      radio: _StatusRadio(),
-      settings: settings,
-    )));
+    await tester.pumpWidget(
+      _wrap(RecordingsPage(radio: _StatusRadio(), settings: settings)),
+    );
     expect(find.byIcon(Icons.play_arrow), findsNothing);
     expect(find.byIcon(Icons.stop_circle_outlined), findsNothing);
     expect(find.byIcon(Icons.audiotrack), findsOneWidget); // 退化为纯音频图标

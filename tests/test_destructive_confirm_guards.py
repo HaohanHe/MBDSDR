@@ -274,7 +274,7 @@ def test_close_while_tx_confirmed_exits(window, monkeypatch):
     monkeypatch.setattr(
         mw.QMessageBox, "question",
         lambda *a, **k: mw.QMessageBox.Yes)
-    monkeypatch.setattr(w, "_release_runtime_resources", lambda: None)
+    monkeypatch.setattr(w, "_release_runtime_resources", lambda: True)
     monkeypatch.setattr(w, "_save_window_state", lambda: None)
     monkeypatch.setattr(w, "_save_gui_config", lambda: None)
     monkeypatch.setattr(w, "settings", type("S", (), {"flush": lambda self: None})())

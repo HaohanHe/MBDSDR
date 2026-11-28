@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/app/station_controller.dart';
 import 'package:mbdsdr_mobile/astro/coordinates.dart';
 import 'package:mbdsdr_mobile/astro/passes.dart';
 import 'package:mbdsdr_mobile/astro/sgp4.dart';
@@ -35,7 +36,11 @@ class _AvailableLocation implements LocationService {
   @override
   LocationStatus get status => LocationStatus.available;
   @override
-  Station? get station => const Station(lat: 31.25, lon: 121.5);
+  Station? get station => StationObservation(
+    lat: 31.25,
+    lon: 121.5,
+    observedAt: DateTime.now(),
+  );
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
@@ -76,7 +81,11 @@ class _CountingLocation implements LocationService {
   @override
   LocationStatus get status => LocationStatus.available;
   @override
-  Station? get station => const Station(lat: 31.25, lon: 121.5);
+  Station? get station => StationObservation(
+    lat: 31.25,
+    lon: 121.5,
+    observedAt: DateTime.now(),
+  );
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
@@ -190,11 +199,11 @@ class _FakeRadio implements RadioApi {
 /// 只提供列表/捕获的控制器 fake：用于构造「az/el 不可计算」的诚实分支。
 class _FakeSkyController extends SkyController {
   _FakeSkyController(this._pass)
-      : super(
-          tleClient: _IssTleClient(),
-          locationService: _DeniedLocation(),
-          orientationService: _UnavailableOrientation(),
-        );
+    : super(
+        tleClient: _IssTleClient(),
+        locationService: _DeniedLocation(),
+        orientationService: _UnavailableOrientation(),
+      );
 
   final Pass _pass;
   int captureCalls = 0;
@@ -234,45 +243,51 @@ class _FakeSkyController extends SkyController {
 
   @override
   CapturePointingTarget currentPointingTarget(Pass p) =>
-      (target: null, reason: '缺少该卫星 TLE，无法计算当前方位/仰角');
+      (target: null, tle: null, reason: '缺少该卫星 TLE，无法计算当前方位/仰角');
 }
 
 const Station _station = Station(lat: 40, lon: -100);
 final DateTime _captureTime = DateTime.utc(2026, 10, 27, 12);
 
 Pass _fakePass() => Pass(
-      name: 'NORAD 25544',
-      catalogNumber: 25544,
-      riseTime: _captureTime,
-      riseAz: 20,
-      setTime: _captureTime.add(const Duration(minutes: 10)),
-      setAz: 300,
-      maxEl: 40,
-      maxTime: _captureTime.add(const Duration(minutes: 5)),
-    );
+  name: 'NORAD 25544',
+  catalogNumber: 25544,
+  riseTime: _captureTime,
+  riseAz: 20,
+  setTime: _captureTime.add(const Duration(minutes: 10)),
+  setAz: 300,
+  maxEl: 40,
+  maxTime: _captureTime.add(const Duration(minutes: 5)),
+);
 
-Widget _wrap(Widget child) =>
-    MaterialApp(home: child);
+Widget _wrap(Widget child) => MaterialApp(home: child);
 
 void main() {
   testWidgets('无定位权限：显示定位说明文案', (tester) async {
-    await tester.pumpWidget(_wrap(SkyPage(
-      locationService: _DeniedLocation(),
-      orientationService: _UnavailableOrientation(),
-      tleClient: _FakeTleClient(),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          locationService: _DeniedLocation(),
+          orientationService: _UnavailableOrientation(),
+          tleClient: _FakeTleClient(),
+        ),
+      ),
+    );
     await tester.pump();
     expect(find.textContaining('定位权限被永久拒绝'), findsOneWidget);
     expect(find.text('开启定位'), findsOneWidget);
   });
 
-  testWidgets('首次定位未返回：说「正在获取位置…」，不谎称服务未开启',
-      (tester) async {
-    await tester.pumpWidget(_wrap(SkyPage(
-      locationService: _HangingLocation(),
-      orientationService: _UnavailableOrientation(),
-      tleClient: _FakeTleClient(),
-    )));
+  testWidgets('首次定位未返回：说「正在获取位置…」，不谎称服务未开启', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          locationService: _HangingLocation(),
+          orientationService: _UnavailableOrientation(),
+          tleClient: _FakeTleClient(),
+        ),
+      ),
+    );
     await tester.pump();
     expect(find.text('正在获取位置…'), findsOneWidget);
     expect(find.textContaining('定位服务未开启'), findsNothing);
@@ -280,11 +295,15 @@ void main() {
 
   testWidgets('服务开但拿不到位置：如实说明并给「重试定位」', (tester) async {
     final loc = _UnavailableLocation();
-    await tester.pumpWidget(_wrap(SkyPage(
-      locationService: loc,
-      orientationService: _UnavailableOrientation(),
-      tleClient: _FakeTleClient(),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          locationService: loc,
+          orientationService: _UnavailableOrientation(),
+          tleClient: _FakeTleClient(),
+        ),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
@@ -303,13 +322,17 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(SkyPage(
-      manualStation: const Station(lat: 40, lon: -100),
-      orientationService: _UnavailableOrientation(),
-      tleClient: _FakeTleClient(),
-      // locationService 不会被用到（manualStation 非空）。
-      locationService: _DeniedLocation(),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          manualStation: const Station(lat: 40, lon: -100),
+          orientationService: _UnavailableOrientation(),
+          tleClient: _FakeTleClient(),
+          // locationService 不会被用到（manualStation 非空）。
+          locationService: _DeniedLocation(),
+        ),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(SkyPage), findsOneWidget);
@@ -334,11 +357,15 @@ void main() {
   });
 
   testWidgets('系统定位：本站坐标标「系统定位」', (tester) async {
-    await tester.pumpWidget(_wrap(SkyPage(
-      locationService: _AvailableLocation(),
-      orientationService: _UnavailableOrientation(),
-      tleClient: _FakeTleClient(),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          locationService: _AvailableLocation(),
+          orientationService: _UnavailableOrientation(),
+          tleClient: _FakeTleClient(),
+        ),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('本站 31.25, 121.5（系统定位）'), findsOneWidget);
@@ -350,14 +377,18 @@ void main() {
     addTearDown(tester.view.reset);
 
     final radio = _FakeRadio();
-    await tester.pumpWidget(_wrap(SkyPage(
-      manualStation: _station,
-      orientationService: _UnavailableOrientation(),
-      tleClient: _IssTleClient(),
-      locationService: _DeniedLocation(),
-      radio: radio,
-      clock: () => _captureTime,
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          manualStation: _station,
+          orientationService: _UnavailableOrientation(),
+          tleClient: _IssTleClient(),
+          locationService: _DeniedLocation(),
+          radio: radio,
+          clock: () => _captureTime,
+        ),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
@@ -369,10 +400,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500)); // 转场
 
     expect(radio.tunedHz, isNotNull, reason: '真实下发 ISS 下行频率');
-    expect((radio.tunedHz! - 145800000).abs(), lessThan(10e3),
-        reason: '中心频率落在一次性多普勒偏置范围内');
-    final PointingPage page =
-        tester.widget<PointingPage>(find.byType(PointingPage));
+    expect(
+      (radio.tunedHz! - 145800000).abs(),
+      lessThan(10e3),
+      reason: '中心频率落在一次性多普勒偏置范围内',
+    );
+    final PointingPage page = tester.widget<PointingPage>(
+      find.byType(PointingPage),
+    );
+    expect(page.stationController, isNotNull);
+    expect(page.stationController!.station, _station);
     expect(page.targetLabel, 'NORAD 25544');
 
     final AzEl expected = azElAt(
@@ -390,10 +427,14 @@ void main() {
     addTearDown(tester.view.reset);
 
     final controller = _FakeSkyController(_fakePass());
-    await tester.pumpWidget(_wrap(SkyPage(
-      controller: controller,
-      orientationService: _UnavailableOrientation(),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          controller: controller,
+          orientationService: _UnavailableOrientation(),
+        ),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
@@ -404,10 +445,44 @@ void main() {
     await tester.pump();
 
     expect(controller.captureCalls, 1);
-    expect(find.byType(PointingPage), findsNothing,
-        reason: '算不出当前 az/el 就绝不打开指天视图');
+    expect(
+      find.byType(PointingPage),
+      findsNothing,
+      reason: '算不出当前 az/el 就绝不打开指天视图',
+    );
     expect(find.textContaining('未打开指天视图'), findsOneWidget);
     expect(find.textContaining('缺少该卫星 TLE'), findsOneWidget);
+  });
+
+  test('共享站址丢失：可见卫星、过境与几何时间缓存全部清空', () async {
+    Station? manual = _station;
+    final stations = StationController(
+      usbGnss: null,
+      manualStationProvider: () => manual,
+    );
+    final controller = SkyController(
+      tleClient: _IssTleClient(),
+      locationService: _DeniedLocation(),
+      orientationService: _UnavailableOrientation(),
+      stationController: stations,
+      clock: () => _captureTime,
+    );
+    addTearDown(controller.dispose);
+    addTearDown(stations.dispose);
+    controller.start();
+    await controller.refresh();
+    expect(controller.station, _station);
+    expect(controller.geometryTime, _captureTime);
+    expect(controller.visible, isNotEmpty);
+    expect(controller.passes, isNotEmpty);
+
+    manual = null;
+    stations.refresh();
+    expect(controller.station, isNull);
+    expect(controller.visible, isEmpty);
+    expect(controller.passes, isEmpty);
+    expect(controller.geometryTime, isNull);
+    expect(controller.selectedVisibility, isNull);
   });
 
   test('切换 TLE 分组：不重复解析定位，空分组清空上一组过境', () async {
@@ -430,7 +505,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(loc.resolves, 1, reason: '已有站址时切分组不得再次解析定位');
-    expect(controller.passes, isEmpty,
-        reason: '空分组必须清空上一组过境，不能继续挂 stations 的 ISS');
+    expect(
+      controller.passes,
+      isEmpty,
+      reason: '空分组必须清空上一组过境，不能继续挂 stations 的 ISS',
+    );
   });
 }

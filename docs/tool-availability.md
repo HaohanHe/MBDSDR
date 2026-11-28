@@ -1,8 +1,8 @@
 # 工具可用性总账（P13 逐项审计）
 
-- 工具总数：**521**（分类 78 个）
+- 工具总数：**522**（分类 78 个）
 - 审计环境：`QT_QPA_PLATFORM=offscreen` + `MBDSDR_NO_HW=1` + `MBDSDR_NULL_AUDIO=1` + `MBDSDR_OFFLINE=1`，**无真机；输入为合成替身**
-- 结论：一类 413 / 二类 108 / 三类 0 / 四类 0
+- 结论：一类 414 / 二类 108 / 三类 0 / 四类 0
 
 复跑：`python scripts/tool_availability_audit.py`（`--only <工具名>` 单跑）。
 证据列：`OK` = 当次调用成功且非空；`断言:`= 往返/还原断言；`降级:`= 诚实不可用原因；`坏:`= 真坏原因。
@@ -402,6 +402,7 @@
 | `meteor_list_satellites` | satellite | 一类·真跑 | OK（1810 字符，data=无） |  | — |
 | `multistation_tdoa_fix` | satellite | 一类·真跑 | OK（673 字符，data=有） |  | — |
 | `pcm_psk_pm_modulate` | satellite | 一类·真跑 | OK（38 字符，data=有） |  | — |
+| `sat_archive_get` | satellite | 一类·真跑 | OK（2285 字符，data=有） |  | — |
 | `sat_compose_falsecolor` | satellite | 一类·真跑 | OK（26 字符，data=有） |  | — |
 | `sat_link_get` | satellite | 一类·真跑 | OK（670 字符，data=有） |  | — |
 | `sat_link_identify` | satellite | 一类·真跑 | OK（51 字符，data=有） |  | — |

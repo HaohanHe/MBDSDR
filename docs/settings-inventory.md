@@ -11,10 +11,10 @@
 | 项 | 数量 | 说明 |
 |---|---|---|
 | 盘点的配置/持久化入口 | **6 处** | DesktopSettings、gui_config、AI config、QSettings、layout_store、bookmarks |
-| 盘点出的"硬编码但用户会想改"条目 | **37 条** | 见 §3 清单（新增 #33 瀑布深度、#34 大气消光、#35–#37 过境筛选） |
-| 其中已暴露到设置面板 | **31 条** | 23 条落 DesktopSettings，2 条落 gui_config，5 条落 AI config；去重后 35 个 schema 项 |
+| 盘点出的"硬编码但用户会想改"条目 | **39 条** | 见 §3 清单（2026-11-28 新增 #38 SDR 自动恢复、#39 最大重试次数） |
+| 其中已暴露到设置面板 | **33 条** | 当前 schema 共 44 个 exposed 项：35 个 settings、7 个 ai_config、2 个 gui_config |
 | 判定锁死、不暴露 | **6 类** | 理由见 §4（不是偷懒，每条都有具体消费点缺失或双入口风险） |
-| schema 总条目 | **48** | 35 暴露 + 13 内部键（频率/增益/音量等已有即时控件） |
+| schema 总条目 | **58** | 44 暴露 + 14 内部键 |
 | 设置面板新增测试 | **116 个**（当时快照；2026-11-13 于 `97fc5fc8` 复跑为 136） | `tests/test_settings_schema.py` 2026-11-13 复跑 **136 passed**（含 10 对联动提示钉扎 + 14 项手改 JSON 非法值矩阵 + 5 项内部键消费端实测 + 6 项 demod_mode 枚举收口 + 39 项全枚举覆盖：13 个枚举 × 归一/合法值/落盘读回） |
 | 相关回归 | **96 + 29 个** | 配置/主题/布局/触屏/i18n 96；三栏与面板集成 29 |
 
@@ -59,7 +59,7 @@
 > `bookmarks.json` 是**用户数据**而非默认值型配置，因此没有纳入 schema，
 > 也不应出现在"设置"面板（放进去会把"数据"和"配置"混淆）。
 
-## 3. 硬编码清单（37 条）
+## 3. 硬编码清单（39 条）
 
 "现在在哪定义"一列给出当前证据；"改动方式"区分"改配置即可"与"要动消费代码"。
 
@@ -104,8 +104,10 @@
 | 35 | 过境最低仰角 | `new_spacetime_panel.refresh_passes()` 硬编码 `PASS_MIN_ALT_DEG` | 改前不可调 | **暴露** `pass_min_elevation_deg`（0–45°；读取入口 `settings.effective_pass_min_elevation_deg()`，消费点待卫星线接一行） |
 | 36 | 过境搜索窗口 | `new_spacetime_panel.refresh_passes()` 硬编码 `hours_ahead=24.0`；`rf_sky_view.PASS_WIN_HOURS=24.0` | 改前不可调 | **暴露** `pass_window_hours`（1–72 小时；读取入口 `settings.effective_pass_window_hours()`） |
 | 37 | 显示低仰角过境 | 两处过滤都只认 `PASS_MIN_ALT_DEG`（10°/5° 各自硬编码） | 改前不可调 | **暴露** `show_low_elevation_passes`（开时门降到 5°：`settings.effective_pass_visibility_gate_deg()`） |
+| 38 | SDR 自动恢复 | `main_window.py` 原启动无条件枚举、断线无限退避 | 改前不可配 | **暴露** `sdr_autoreconnect`（`config.json`，默认关闭；环境变量 `MBDSDR_SDR_AUTORECONNECT` 优先） |
+| 39 | SDR 最大重试次数 | `main_window.py:_sdr_reconnect_attempts` 原无上限 | 改前不可配 | **暴露** `sdr_reconnect_max_attempts`（`config.json`，默认 6、范围 1–20；达上限 `gave_up`） |
 
-**统计口径**：37 条中 31 条暴露（#1–#23、#25、#27、#32–#37），6 类锁死（#24、#26、#28–#31）。
+**统计口径**：39 条中 33 条暴露（#1–#23、#25、#27、#32–#39），6 类锁死（#24、#26、#28–#31）。
 
 ## 4. 为什么锁死（逐条理由，当前真实状态）
 

@@ -143,3 +143,83 @@ def test_set_demod_clears_stale_bandwidth_warning():
     # 换模式后旧判断失效，必须清空。
     c.set_demod("NFM")
     assert c.get_status().bandwidth_warning == ""
+
+
+# --------------------------------------------------------------------------
+# 桌面主窗与 AI 工具：显式值仍下发，但不一致必须可见
+# --------------------------------------------------------------------------
+class _ToolBackend:
+    def __init__(self, mode="WFM"):
+        self.device = type("Dev", (), {"driver": "rtltcp", "name": "NetSDR"})()
+        self.status = type("Status", (), {"demod_mode": mode})()
+        self.calls = []
+
+    def set_bandwidth(self, value):
+        self.calls.append(float(value))
+        return True
+
+
+class _ToolManager:
+    def __init__(self, backend):
+        self.backend = backend
+
+    def get_active(self):
+        return self.backend
+
+
+class _ToolAgent:
+    def __init__(self, backend):
+        from mbdsdr_ai.tool_registry import ToolRegistry
+        self.sdr_manager = _ToolManager(backend)
+        self.tool_registry = ToolRegistry()
+
+
+def _tool_agent(backend):
+    from mbdsdr_ai.sdr_tools import register_sdr_tools
+    agent = _ToolAgent(backend)
+    register_sdr_tools(agent)
+    return agent
+
+
+def test_ai_bandwidth_mismatch_applies_and_returns_suggestion():
+    backend = _ToolBackend("WFM")
+    result = _tool_agent(backend).tool_registry.call(
+        "sdr_set_bandwidth", {"bandwidth_hz": 12_500})
+
+    assert result.success is True
+    assert backend.calls == [12_500.0]
+    assert "150000" in result.content
+    assert result.data["bandwidth_match"] is False
+    assert result.data["suggested_bandwidth_hz"] == pytest.approx(150_000)
+    assert result.data["applied_bandwidth_hz"] == pytest.approx(12_500)
+
+
+def test_ai_bandwidth_match_has_no_mismatch_warning():
+    backend = _ToolBackend("NFM")
+    result = _tool_agent(backend).tool_registry.call(
+        "sdr_set_bandwidth", {"bandwidth_hz": 12_500})
+
+    assert result.success is True
+    assert backend.calls == [12_500.0]
+    assert result.data["bandwidth_match"] is True
+    assert "不一致" not in result.content
+
+
+def test_ai_bandwidth_zero_auto_bypasses_mode_check():
+    backend = _ToolBackend("WFM")
+    result = _tool_agent(backend).tool_registry.call(
+        "sdr_set_bandwidth", {"bandwidth_hz": 0})
+
+    assert result.success is True
+    assert backend.calls == [0.0]
+    assert result.data["auto"] is True
+    assert "自动" in result.content
+
+
+def test_ai_negative_or_nonfinite_bandwidth_never_touches_hardware():
+    for value in (-1, float("nan"), float("inf")):
+        backend = _ToolBackend("WFM")
+        result = _tool_agent(backend).tool_registry.call(
+            "sdr_set_bandwidth", {"bandwidth_hz": value})
+        assert result.success is False
+        assert backend.calls == []

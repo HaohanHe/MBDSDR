@@ -7,10 +7,10 @@
   （含 ``samples``），不在此处换算 ``at_s``——那是 ``replay_plan`` 的职责。
 * **未知即未知**：站址未知时三个数值一律 ``None``（绝不写 0,0）；频率/
   采样率缺失保持 ``None``。
-* **纯函数**：除 ``audio`` 条目的存在性检查外不读盘、不抛栈、不碰设备。
-  是否有可回放的 IQ 由调用方通过 ``spectrum`` 入参表达（CLI 读盘后传入），
-  或用档案里已登记的产物路径判断。
-* **阻塞项直说**：缺站址 / 空时间轴 / 无 IQ / 录音文件不存在逐条进
+* **确定性构造**：除 ``audio`` 条目的存在性/完整性检查与内置 DSO 目录的加载/
+  完整性校验外不读盘、不抛栈、不碰设备。是否有可回放的 IQ 由调用方通过
+  ``spectrum`` 入参表达（CLI 读盘后传入），或用档案里已登记的产物路径判断。
+* **阻塞项直说**：缺站址 / 空时间轴 / 无 IQ / 录音缺失或无效逐条进
   ``blockers``；``passes`` 为空不算阻塞（只是没有过境数据）。
 
 星表：本模块不内置星表，也不凭空生成星点。``stars`` 由调用方给出
@@ -32,15 +32,24 @@
 星里传播成功 / 未传播的条数（站址或时刻不可用时都为 0）。**输出的
 ``ra_deg``/``dec_deg`` 仍是 J2000**；只有 alt/az 含自行，且与桌面
 ``star_catalog.select_for_view`` 同源同口径（几何、不含折射）。
+
+深空天体：``sky.dso`` 始终从 ``DSOCatalog.builtin()`` 的 OpenNGC 派生目录
+导出，不在 Python/Kotlin 另抄坐标或物理量；未知数值保留 ``None``。
+DSO 没有自行推进，站址与时刻可用时直接复用上述 ``_altaz_geometric`` 和
+``alt > 0`` 可见性门。``dso_honesty`` 单独记录 J2000、无自行、几何/不可用
+地平坐标与无折射口径；``dso_source`` 保留来源、许可和完整署名。
 """
 from __future__ import annotations
 
 import math
 import os
+import struct
+import wave
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from .astronomy import jd_to_lst, unix_to_jd
+from .astronomy.dso import DSOCatalog
 from .skyengine.proper_motion import (
     load_pm_table,
     pm_for_hyg_ids,
@@ -66,6 +75,7 @@ _NO_TIME_FOR_ALTAZ = "没有观测时刻，无法换算 alt/az"
 _NO_IQ = "没有可回放的 IQ 数据"
 _NO_TIMELINE = "时间轴为空，没有可重演的事件"
 _NO_AUDIO = "录音文件不存在：{path}"
+_INVALID_AUDIO = "录音文件无效或不完整：{path}（{reason}）"
 
 
 def _num(value: Any) -> Optional[float]:
@@ -192,6 +202,59 @@ def _stars_payload(stars: Any, max_stars: Any) -> Tuple[List[Dict[str, Any]],
     return items[:limit], total, total > limit
 
 
+def _dso_payload(altaz_jd: Optional[float], lat: Optional[float],
+                 lon: Optional[float], altaz_source: str,
+                 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
+    """从内置 OpenNGC 目录导出 DSO；只做静态 J2000→几何地平坐标换算。"""
+    catalog = DSOCatalog.builtin()
+    items: List[Dict[str, Any]] = []
+    for entry in catalog:
+        item = {
+            "name": entry.name,
+            "name_en": entry.name_en,
+            "zh_name": entry.zh_name,
+            "dso_type": entry.dso_type,
+            "ra_deg": _num(entry.ra_deg),
+            "dec_deg": _num(entry.dec_deg),
+            "mag": _num(entry.magnitude),
+            "size_arcmin": _num(entry.size_arcmin),
+            "size_minor_arcmin": _num(entry.size_minor_arcmin),
+            "axis_ratio": _num(entry.axis_ratio),
+            "position_angle_deg": _num(entry.position_angle_deg),
+            "constellation": entry.constellation,
+            "distance_pc": _num(entry.distance_pc),
+        }
+        if altaz_jd is not None and item["ra_deg"] is not None \
+                and item["dec_deg"] is not None:
+            alt, az = _altaz_geometric(
+                item["ra_deg"], item["dec_deg"], lat, lon, altaz_jd)
+            item["alt_deg"] = alt
+            item["az_deg"] = az
+            item["visible"] = alt > 0.0
+        items.append(item)
+
+    meta = catalog.meta
+    source = {
+        "catalog": meta.get("catalog"),
+        "source": meta.get("source"),
+        "source_url": meta.get("source_url"),
+        "source_license": meta.get("source_license"),
+        "source_license_url": meta.get("source_license_url"),
+        "attribution": meta.get("attribution"),
+    }
+    honesty = {
+        "coordinate_epoch": "J2000",
+        "proper_motion_applied": False,
+        "altaz_source": altaz_source,
+        "refraction": False,
+        "depiction": "type_symbols_only",
+        "surface_brightness": "unknown",
+        "morphology": "unknown",
+        "unknown_values": "null",
+    }
+    return items, source, honesty
+
+
 def _pass_payload(passes: Any) -> List[Dict[str, Any]]:
     """规整过境条目：六字段 + ``tle_age_days`` / ``suspect`` / ``suspect_reasons``。
 
@@ -288,8 +351,66 @@ def _spectrum_payload(record: Any, spectrum: Any,
     }
 
 
-def _audio_payload(audio: Any, blockers: List[str]) -> List[Dict[str, Any]]:
-    """原样搬运音频条目；文件不在时保留条目并如实记阻塞。"""
+def _wav_integrity_error(path: str) -> Optional[str]:
+    """用仓库通用的标准 ``wave`` 解析器核验完整 RIFF/WAVE 容器。
+
+    ``wave`` 会-floor 不完整样本帧，且不保证 RIFF/data 声明边界等于物理
+    文件边界；因此在解析后再审计块边界，拒绝截断、越界和空 data。只读块头，
+    不把整段录音载入内存。RF64/流式 WAV 不在此导出契约内。
+    """
+    try:
+        file_size = os.path.getsize(path)
+        with open(path, "rb") as stream:
+            header = stream.read(12)
+            if len(header) != 12 or header[:4] != b"RIFF" \
+                    or header[8:12] != b"WAVE":
+                return "不是完整 RIFF/WAVE 文件"
+            riff_end = 8 + struct.unpack_from("<I", header, 4)[0]
+            if riff_end != file_size:
+                return "RIFF 声明边界与文件长度不一致"
+
+        with wave.open(path, "rb") as wav:
+            channels = wav.getnchannels()
+            sample_width = wav.getsampwidth()
+            frames = wav.getnframes()
+            if channels <= 0 or sample_width <= 0 or wav.getframerate() <= 0:
+                return "WAV 声道、采样宽度或采样率无效"
+            if frames <= 0:
+                return "WAV data 为空"
+            expected_data_bytes = frames * channels * sample_width
+
+        data_bytes = None
+        with open(path, "rb") as stream:
+            stream.seek(12)
+            while stream.tell() < riff_end:
+                chunk_header = stream.read(8)
+                if len(chunk_header) != 8:
+                    return "RIFF 块头被截断"
+                chunk_id = chunk_header[:4]
+                chunk_size = struct.unpack_from("<I", chunk_header, 4)[0]
+                body_start = stream.tell()
+                body_end = body_start + chunk_size
+                next_chunk = body_end + (chunk_size & 1)
+                if body_end > riff_end or next_chunk > riff_end:
+                    return f"RIFF 块越界：{chunk_id!r}"
+                if chunk_id == b"data":
+                    if data_bytes is not None:
+                        return "WAV 含多个 data 块，无法确认唯一完整录音"
+                    data_bytes = chunk_size
+                stream.seek(next_chunk)
+        if data_bytes is None:
+            return "WAV 缺少 data 块"
+        if data_bytes != expected_data_bytes:
+            return "data 长度不是完整采样帧的整数倍"
+        return None
+    except (OSError, EOFError, wave.Error, ValueError, struct.error) as exc:
+        return str(exc) or type(exc).__name__
+
+
+def _audio_payload(audio: Any, blockers: List[str],
+                   audio_base_dir: Optional[str] = None,
+                   ) -> List[Dict[str, Any]]:
+    """原样搬运音频条目；缺失、越界或容器不完整时保留条目并记阻塞。"""
     out: List[Dict[str, Any]] = []
     for a in audio or []:
         if not isinstance(a, dict):
@@ -300,15 +421,31 @@ def _audio_payload(audio: Any, blockers: List[str]) -> List[Dict[str, Any]]:
             "label": _text(a.get("label")),
             "utc": _opt_text(a.get("utc")),
         })
-        if not path or not os.path.exists(path):
+        check_path = path
+        if audio_base_dir is not None and path and not os.path.isabs(path):
+            base = os.path.realpath(os.path.abspath(audio_base_dir))
+            candidate = os.path.realpath(os.path.abspath(os.path.join(base, path)))
+            try:
+                inside = os.path.commonpath(
+                    [os.path.normcase(base), os.path.normcase(candidate)]
+                ) == os.path.normcase(base)
+            except ValueError:
+                inside = False
+            check_path = candidate if inside else ""
+        if not check_path or not os.path.exists(check_path):
             blockers.append(_NO_AUDIO.format(path=path))
+            continue
+        invalid_reason = _wav_integrity_error(check_path)
+        if invalid_reason is not None:
+            blockers.append(_INVALID_AUDIO.format(path=path, reason=invalid_reason))
     return out
 
 
 def build_spatial_bundle(record, *, stars=None, passes=None, spectrum=None,
                          audio=None, max_stars=2000, stars_total=None,
-                         stars_source=None) -> Dict[str, Any]:
-    """把一次观测档案导出成 ``mbdsdr.spatial/1`` 观测包（纯函数）。
+                         stars_source=None,
+                         audio_base_dir: Optional[str] = None) -> Dict[str, Any]:
+    """把一次观测档案导出成 ``mbdsdr.spatial/1`` 观测包（确定性构造）。
 
     Args:
         record: :class:`mbdsdr_ai.observation_record.ObservationRecord`。
@@ -326,12 +463,14 @@ def build_spatial_bundle(record, *, stars=None, passes=None, spectrum=None,
             "total_samples"}``；可选 ``"error"`` 说明为什么没有帧（如读盘失败
             的真实原因）。``total_samples`` 缺省时取 ``record.products`` 里
             所有非 None ``samples`` 之和，全缺则为 ``None``。
-        audio: ``[{"path","label","utc"}]``；存在性在此检查。
+        audio: ``[{"path","label","utc"}]``；存在性与 RIFF/WAVE 完整性在此检查。
         max_stars: 星点上限，默认 2000（spec 性能预算）。
         stars_total: 截断前的星数（如星表命中总数）；None 时取 ``stars``
             输入条数。给出时 ``sky.truncated`` 按「总数 > 实际条数」判定。
         stars_source: ``"hyg"`` / ``"external"`` / ``"none"``；None 时按
             ``stars`` 是否非空推成 ``"external"`` / ``"none"``。
+        audio_base_dir: 可选包目录；相对音频路径按此目录检查且不得越界，
+            绝对路径仍按原语义检查。
 
     Returns:
         观测包 dict，键名严格按 spec「离线观测包契约」。
@@ -419,10 +558,12 @@ def build_spatial_bundle(record, *, stars=None, passes=None, spectrum=None,
         truncated = total_stars > len(star_items)
     source = (stars_source if isinstance(stars_source, str) and stars_source
               else ("external" if star_items else "none"))
+    dso_items, dso_source, dso_honesty = _dso_payload(
+        altaz_jd, lat, lon, altaz_source)
     pass_items = _pass_payload(passes)
 
     spectrum_out = _spectrum_payload(record, spectrum, blockers)
-    audio_out = _audio_payload(audio, blockers)
+    audio_out = _audio_payload(audio, blockers, audio_base_dir)
 
     return {
         "schema": SCHEMA,
@@ -441,6 +582,9 @@ def build_spatial_bundle(record, *, stars=None, passes=None, spectrum=None,
         },
         "sky": {
             "stars": star_items,
+            "dso": dso_items,
+            "dso_source": dso_source,
+            "dso_honesty": dso_honesty,
             "passes": pass_items,
             "total_stars": total_stars,
             "truncated": truncated,

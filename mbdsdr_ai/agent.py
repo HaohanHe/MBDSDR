@@ -4988,6 +4988,11 @@ class MBDSDRAgent:
                                 on_delta(ev["delta"])
                             except Exception:
                                 pass
+                        # 回调可能同步请求取消；本轮事件处理完立即停，
+                        # 不再预取下一个可能阻塞的流事件。
+                        if self._cancel_pending():
+                            cancelled = True
+                            break
             except Exception as e:
                 response = {"success": False, "content": "", "tool_calls": [],
                             "usage": {}, "error": str(e)}

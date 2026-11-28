@@ -187,6 +187,13 @@ double localSiderealDeg(double jdUt1, double longitudeDeg) =>
   return (raDeg: normalizeDeg(raOut), decDeg: decOut);
 }
 
+/// 观测站址（纬度/经度，单位度；东经为正）。
+class SkySite {
+  const SkySite({required this.latDeg, required this.lonDeg});
+  final double latDeg;
+  final double lonDeg;
+}
+
 /// 地平坐标结果。
 class AzAlt {
   const AzAlt({required this.azDeg, required this.altDeg});

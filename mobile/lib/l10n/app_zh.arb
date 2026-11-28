@@ -59,6 +59,8 @@
   "settingsGatewayRoleEyepiece": "目镜（认星）",
   "settingsGatewayRoleHandheld": "手持（只读）",
   "settingsGatewayRoleHeadset": "头显（只读）",
+  "settingsGatewayRoleRepairRequired": "角色草稿已更改，已保存凭据不变；请重新配对后生效。",
+  "settingsGatewayRoleUnconfirmed": "旧凭据的角色未经服务端确认，请重新配对后才能上报位姿。",
   "settingsGatewayCode": "配对码",
   "settingsGatewayPair": "配对",
   "settingsGatewayUnpair": "解除配对",
@@ -79,16 +81,32 @@
       "items": {"type": "String"}
     }
   },
-  "settingsGatewayPanoramaSummary": "站址 {site} · 太阳高度 {sunAlt}° · 天气 {weather} · 空间天气 {space} · 缺项 {missing}",
+  "settingsGatewayPanoramaSummary": "站址 {site} · 太阳高度 {sunAlt}° · 天气 {weather} · 空间天气 {space} · {index} · 缺项 {missing}",
   "@settingsGatewayPanoramaSummary": {
     "placeholders": {
       "site": {"type": "String"},
       "sunAlt": {"type": "String"},
       "weather": {"type": "String"},
       "space": {"type": "String"},
+      "index": {"type": "String"},
       "missing": {"type": "String"}
     }
   },
+  "settingsGatewayIndexKnown": "观星指数 {score} · {level}{detail}",
+  "@settingsGatewayIndexKnown": {
+    "description": "权威端 tonight.index 的已知结果；score/level 均不重算，detail 为权威端text",
+    "placeholders": {
+      "score": {"type": "String"},
+      "level": {"type": "String"},
+      "detail": {"type": "String"}
+    }
+  },
+  "settingsGatewayIndexUnknown": "观星指数 未知",
+  "settingsGatewayIndexExcellent": "极佳",
+  "settingsGatewayIndexGood": "良好",
+  "settingsGatewayIndexFair": "一般",
+  "settingsGatewayIndexPoor": "较差",
+  "settingsGatewayIndexBad": "不适合",
   "settingsGatewayUnknown": "未知",
   "settingsGatewayWeatherCloud": "云量 {cloud}%",
   "@settingsGatewayWeatherCloud": {
@@ -127,12 +145,83 @@
     }
   },
   "settingsGatewayStatus": "读取桌面状态",
-  "settingsGatewayStatusSummary": "站址 {station} · SDR {sdr} · 缺项 {missing}",
+  "settingsGatewayStatusStale": "未联网·上次结果",
+  "settingsGatewayAuthorizationExpired": "鉴权失效，请重新配对",
+  "settingsGatewayStatusNoResult": "未联网·暂无结果",
+  "settingsGatewayStatusSummary": "站址 {station} · SDR {sdr} · GNSS {gnss} · 缺项 {missing}",
+  "settingsGatewayStatusCompactMissing": " · 缺项 {missing}",
+  "@settingsGatewayStatusCompactMissing": {
+    "placeholders": {
+      "missing": {"type": "String"}
+    }
+  },
   "@settingsGatewayStatusSummary": {
     "placeholders": {
       "station": {"type": "String"},
       "sdr": {"type": "String"},
+      "gnss": {"type": "String"},
       "missing": {"type": "String"}
+    }
+  },
+  "settingsGatewayOnline": "在线",
+  "settingsGatewayOffline": "离线",
+  "settingsGatewaySdrStalled": "在线·读停顿",
+  "settingsGatewayGnssFix": "在线·fix 有效",
+  "settingsGatewayGnssWaitingFix": "在线·等待 fix",
+  "settingsGatewayGnssFixUnknown": "在线·fix —",
+  "settingsGatewaySdrDevice": "设备 {device}",
+  "@settingsGatewaySdrDevice": {
+    "placeholders": {
+      "device": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssPort": "端口 {port}",
+  "@settingsGatewayGnssPort": {
+    "placeholders": {
+      "port": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrReconnect": "自动重连 {attempts}/{maxAttempts}",
+  "@settingsGatewaySdrReconnect": {
+    "placeholders": {
+      "attempts": {"type": "String"},
+      "maxAttempts": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrReconnectUnlimited": "自动重连第 {attempts} 次·持续重试",
+  "@settingsGatewaySdrReconnectUnlimited": {
+    "placeholders": {
+      "attempts": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrRetry": "{delay} s 后重试",
+  "@settingsGatewaySdrRetry": {
+    "placeholders": {
+      "delay": {"type": "String"}
+    }
+  },
+  "settingsGatewayUpdated": "更新 {time}",
+  "@settingsGatewayUpdated": {
+    "placeholders": {
+      "time": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssSatellites": "卫星 {count}",
+  "@settingsGatewayGnssSatellites": {
+    "placeholders": {
+      "count": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssHdop": "HDOP {hdop}",
+  "@settingsGatewayGnssHdop": {
+    "placeholders": {
+      "hdop": {"type": "String"}
+    }
+  },
+  "settingsGatewayReason": "原因 {reason}",
+  "@settingsGatewayReason": {
+    "placeholders": {
+      "reason": {"type": "String"}
     }
   },
   "toastGatewayStatusFailed": "读取桌面状态失败：{reason}",

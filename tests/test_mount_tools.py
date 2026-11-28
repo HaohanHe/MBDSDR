@@ -62,6 +62,7 @@ class _FakeAlpaca:
             "declination": -20.0,     # 度
             "slewing": False,
         }
+        self.connected = True
         self.requests = []            # [(method, member, params)]
 
     @property
@@ -101,7 +102,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         if method == "GET":
             if member == "connected":
-                value = True
+                value = fake.connected
             elif member in fake.capabilities:
                 value = fake.capabilities[member]
             elif member in fake.position:
@@ -111,6 +112,8 @@ class _Handler(BaseHTTPRequestHandler):
                                     "ErrorMessage": "unknown property"})
                 return
         else:
+            if member == "connected":
+                fake.connected = params.get("Connected", "").lower() == "true"
             value = True
         self._respond(200, {"Value": value, "ErrorNumber": 0,
                             "ErrorMessage": ""})
@@ -195,6 +198,43 @@ class TestRegistration:
 # mount_slew
 # ---------------------------------------------------------------------------
 class TestMountSlew:
+    def test_disconnected_mount_is_connected_before_slew(self, agent, fake,
+                                                          server):
+        fake.connected = False
+        port = server.server_address[1]
+        res = _handler(agent, "mount_slew")({
+            "mode": "radec", "ra_hours": 5.5, "dec_deg": -12.25,
+            "host": "127.0.0.1", "port": port,
+        })
+        assert res.success is True
+        put_members = [member for method, member, _ in fake.puts]
+        assert put_members == ["connected", "slewtocoordinatesasync"]
+        assert fake.connected is True
+        assert fake.put_params("connected")["Connected"].lower() == "true"
+
+    def test_disconnected_altaz_mount_is_connected_before_slew(
+            self, agent, fake, server):
+        fake.connected = False
+        port = server.server_address[1]
+        res = _handler(agent, "mount_slew")({
+            "mode": "altaz", "az_deg": 120.0, "el_deg": 45.5,
+            "host": "127.0.0.1", "port": port,
+        })
+        assert res.success is True
+        put_members = [member for method, member, _ in fake.puts]
+        assert put_members == ["connected", "slewtoaltazasync"]
+        assert fake.connected is True
+
+    def test_connected_mount_is_not_reconnected(self, agent, fake, server):
+        port = server.server_address[1]
+        res = _handler(agent, "mount_slew")({
+            "mode": "radec", "ra_hours": 5.5, "dec_deg": -12.25,
+            "host": "127.0.0.1", "port": port,
+        })
+        assert res.success is True
+        assert [member for method, member, _ in fake.puts] == [
+            "slewtocoordinatesasync"]
+
     def test_radec_sends_official_fields(self, agent, fake, server):
         port = server.server_address[1]
         res = _handler(agent, "mount_slew")({

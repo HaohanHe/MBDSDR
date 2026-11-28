@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
 
 import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/device_gateway_client.dart';
+import '../services/device_gateway_status_controller.dart';
 import '../services/radio_controller.dart';
 import '../services/settings_service.dart';
 import '../widgets/device_info_card.dart';
@@ -32,7 +34,8 @@ class SettingsPage extends StatefulWidget {
   /// 多设备网关客户端工厂（host, port）→ 客户端。
   ///
   /// 默认指向真实桌面网关；测试注入 fake 传输即可离线验证配对/全景路径。
-  final DeviceGatewayClient Function(String host, int port)? gatewayClientBuilder;
+  final DeviceGatewayClient Function(String host, int port)?
+  gatewayClientBuilder;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -56,17 +59,18 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _keyMasked = true;
   bool _locating = false;
 
-  /// 网关配对/全景请求在途：禁用按钮，避免重复点击打爆失败锁定计数。
-  bool _gwBusy = false;
+  /// 网关请求在途：禁用重复动作；端点/凭据变化会立即使旧请求失效。
+  bool _gatewayActionBusy = false;
+  int _gatewayPairGeneration = 0;
+  late String _lastGatewayHost;
+  late int _lastGatewayPort;
+  late String _lastGatewayToken;
 
   /// 最近一次取回的全景摘要（null = 还没取过）。
   String? _gwPanoramaText;
 
   /// 最近一次取回的名册摘要（null = 还没取过）。
   String? _gwRosterText;
-
-  /// 最近一次取回的桌面状态摘要（null = 还没取过）。
-  String? _gwStatusText;
 
   /// 最近一次取回的过境摘要（null = 还没取过）。
   String? _gwPassesText;
@@ -79,6 +83,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 最近一次取回的逐设备位姿摘要（null = 还没取过）。
   String? _gwPosesText;
+
+  /// 下拉框的本地草稿角色；null = 沿用已保存的服务端确认角色。
+  /// 改草稿绝不写 SettingsService，已配对凭据不会被人为换角色。
+  String? _gwRoleDraft;
+
+  String get _requestedGatewayRole =>
+      _gwRoleDraft ?? widget.settings.deviceGatewayRole;
 
   String get _apiKey => widget.settings.apiKey;
 
@@ -104,10 +115,15 @@ class _SettingsPageState extends State<SettingsPage> {
     _gwPortCtrl = TextEditingController(text: '${s.deviceGatewayPort}');
     _gwNameCtrl = TextEditingController(text: s.deviceGatewayName);
     _gwCodeCtrl = TextEditingController();
+    _lastGatewayHost = s.controlHubHost.trim();
+    _lastGatewayPort = s.deviceGatewayPort;
+    _lastGatewayToken = s.deviceGatewayToken;
+    s.addListener(_handleGatewaySettingsChanged);
   }
 
   @override
   void dispose() {
+    widget.settings.removeListener(_handleGatewaySettingsChanged);
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _chHostCtrl.dispose();
@@ -127,7 +143,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   static String _trimDouble(double v) {
     final String s = v.toString();
-    return s.contains('.') ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '') : s;
+    return s.contains('.')
+        ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+        : s;
   }
 
   void _toast(String message, {bool error = false}) {
@@ -208,7 +226,9 @@ class _SettingsPageState extends State<SettingsPage> {
   void _commitControlHubPort() {
     final int? port = int.tryParse(_chPortCtrl.text.trim());
     if (port == null || port < 1 || port > 65535) return;
-    if (port != widget.settings.controlHubPort) widget.settings.controlHubPort = port;
+    if (port != widget.settings.controlHubPort) {
+      widget.settings.controlHubPort = port;
+    }
   }
 
   // ------------------------------------------------------------ 多设备网关
@@ -247,20 +267,117 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  DeviceGatewayClient _gatewayClient() {
-    final String host = widget.settings.controlHubHost.trim();
+  DeviceGatewayClient _gatewayClient({String? host, int? port}) {
+    final String resolvedHost = (host ?? widget.settings.controlHubHost).trim();
     final SettingsService s = widget.settings;
+    final int resolvedPort = port ?? s.deviceGatewayPort;
     final DeviceGatewayClient Function(String, int)? builder =
         widget.gatewayClientBuilder;
     return builder != null
-        ? builder(host, s.deviceGatewayPort)
-        : DeviceGatewayClient(host: host, port: s.deviceGatewayPort);
+        ? builder(resolvedHost, resolvedPort)
+        : DeviceGatewayClient(host: resolvedHost, port: resolvedPort);
   }
 
-  /// 用配对码把本机绑定为所选角色；成功即把 token 落安全存储。
+  /// 端点或凭据变化时，令所有在途网关请求失效并释放按钮。
+  ///
+  /// 仅比较网关实际使用的 host/port/token；ControlHub 端口不参与网关请求。
+  void _handleGatewaySettingsChanged() {
+    if (!mounted) return;
+    final SettingsService s = widget.settings;
+    final String host = s.controlHubHost.trim();
+    final int port = s.deviceGatewayPort;
+    final String token = s.deviceGatewayToken;
+    if (host == _lastGatewayHost &&
+        port == _lastGatewayPort &&
+        token == _lastGatewayToken) {
+      return;
+    }
+    _lastGatewayHost = host;
+    _lastGatewayPort = port;
+    _lastGatewayToken = token;
+    _gatewayPairGeneration++;
+    if (_gatewayActionBusy) {
+      setState(() => _gatewayActionBusy = false);
+    }
+  }
+
+  bool _isCurrentGatewayRequest(
+    ({String host, int port, String token, int generation}) request,
+  ) {
+    final SettingsService s = widget.settings;
+    return mounted &&
+        request.generation == _gatewayPairGeneration &&
+        s.controlHubHost.trim() == request.host &&
+        s.deviceGatewayPort == request.port &&
+        s.deviceGatewayToken == request.token;
+  }
+
+  /// 六个只读 GET 的公共并发/代次守卫；解析与 UI 提交仍由各端点负责。
+  Future<void> _runGatewayGet<T>({
+    required AppLocalizations l10n,
+    required Future<Map<String, dynamic>> Function(
+      ({String host, int port, String token, int generation}) request,
+    )
+    send,
+    required T Function(Map<String, dynamic> data) parse,
+    required void Function(T value) commit,
+    required String Function(DeviceGatewayException error) errorText,
+  }) async {
+    if (_gatewayActionBusy) return;
+    final SettingsService s = widget.settings;
+    final String host = s.controlHubHost.trim();
+    if (host.isEmpty) {
+      _toast(l10n.settingsGatewayHostMissing, error: true);
+      return;
+    }
+    final ({String host, int port, String token, int generation}) request = (
+      host: host,
+      port: s.deviceGatewayPort,
+      token: s.deviceGatewayToken,
+      generation: _gatewayPairGeneration,
+    );
+    setState(() => _gatewayActionBusy = true);
+    try {
+      final Map<String, dynamic> data = await send(request);
+      if (!_isCurrentGatewayRequest(request)) return;
+      commit(parse(data));
+    } on DeviceGatewayException catch (e) {
+      if (!_isCurrentGatewayRequest(request)) return;
+      _toast(errorText(e), error: true);
+      if (_isCurrentGatewayRequest(request)) {
+        _invalidateGatewayAuthorizationIfNeeded(e, request.token);
+      }
+    } finally {
+      if (_isCurrentGatewayRequest(request)) {
+        setState(() => _gatewayActionBusy = false);
+      }
+    }
+  }
+
+  void _invalidateGatewayAuthorizationIfNeeded(
+    DeviceGatewayException error,
+    String requestedToken,
+  ) {
+    if (error.status == 401 &&
+        widget.settings.deviceGatewayToken == requestedToken) {
+      widget.settings.invalidateDeviceGatewayAuthorization();
+    }
+  }
+
+  void _selectGatewayRole(String? role) {
+    if (role == null || role == _requestedGatewayRole) return;
+    setState(() {
+      _gwRoleDraft = role;
+      // 角色变化使在途配对失效，并释放旧请求占用的 busy。
+      _gatewayPairGeneration++;
+      _gatewayActionBusy = false;
+    });
+  }
+
+  /// 用配对码把本机绑定为所选角色；成功即把整份回执落安全存储/设置。
   Future<void> _pairGateway() async {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
+    if (_gatewayActionBusy) return;
     final SettingsService s = widget.settings;
     if (s.controlHubHost.trim().isEmpty) {
       _toast(l10n.settingsGatewayHostMissing, error: true);
@@ -276,39 +393,80 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast(l10n.toastGatewayCodeInvalid, error: true);
       return;
     }
-    setState(() => _gwBusy = true);
+    final String host = s.controlHubHost.trim();
+    final int port = s.deviceGatewayPort;
+    final String role = _requestedGatewayRole;
+    final int pairGeneration = ++_gatewayPairGeneration;
+    bool pairRequestCurrent() =>
+        mounted &&
+        pairGeneration == _gatewayPairGeneration &&
+        s.controlHubHost.trim() == host &&
+        s.deviceGatewayPort == port &&
+        _requestedGatewayRole == role &&
+        _gwNameCtrl.text.trim() == name;
+    setState(() => _gatewayActionBusy = true);
     try {
-      final Map<String, dynamic> out = await _gatewayClient().pair(
-        code: code,
-        deviceName: name,
-        role: s.deviceGatewayRole,
+      final Map<String, dynamic> out = await _gatewayClient(
+        host: host,
+        port: port,
+      ).pair(code: code, deviceName: name, role: role);
+      if (!pairRequestCurrent()) return;
+
+      // 自定义 clientBuilder 也可能返回畸形回执：落盘前再次独立校验。
+      final DeviceGatewayPairReceipt receipt = validateDeviceGatewayPairReceipt(
+        out,
+        requestedRole: role,
       );
-      final Object? token = out['token'];
-      final Object? device = out['device'];
-      final String deviceId =
-          device is Map ? '${device['id'] ?? ''}'.trim() : '';
-      s.deviceGatewayName = name;
-      s.deviceGatewayToken = token is String ? token : '';
-      s.deviceGatewayDeviceId = deviceId;
+      final String? confirmedName = receipt.deviceName;
+      if (confirmedName == null) {
+        throw const DeviceGatewayException('配对回执缺少有效的设备名，未保存任何凭据', status: 200);
+      }
+      if (!pairRequestCurrent()) return;
+      await s.confirmDeviceGatewayPairing(
+        token: receipt.token,
+        deviceId: receipt.deviceId,
+        deviceName: confirmedName,
+        role: receipt.role,
+      );
+      if (!mounted ||
+          s.controlHubHost.trim() != host ||
+          s.deviceGatewayPort != port ||
+          _requestedGatewayRole != role ||
+          _gwNameCtrl.text.trim() != name ||
+          s.deviceGatewayToken != receipt.token) {
+        return;
+      }
+      // confirm 的通知会推进代次；这里只提交本次成功对应的草稿/code。
+      setState(() {
+        _gwRoleDraft = null;
+        _gatewayActionBusy = false;
+      });
       _gwCodeCtrl.clear();
-      if (!mounted) return;
+      _gwNameCtrl.text = confirmedName;
       _toast(l10n.toastGatewayPaired);
     } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
+      if (!pairRequestCurrent()) return;
       _toast(l10n.toastGatewayPairFailed(e.message), error: true);
+    } catch (e) {
+      if (!pairRequestCurrent()) return;
+      _toast(l10n.toastGatewayPairFailed('$e'), error: true);
     } finally {
-      if (mounted) setState(() => _gwBusy = false);
+      if (mounted && pairGeneration == _gatewayPairGeneration) {
+        setState(() => _gatewayActionBusy = false);
+      }
     }
   }
 
   /// 解除配对：清掉本机 token（桌面名册侧由权威端自行清理）。
   void _unpairGateway() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
+    _gatewayPairGeneration++;
     widget.settings.deviceGatewayToken = '';
+    widget.settings.clearDeviceGatewayAuthorizationFailure();
     setState(() {
+      _gwCodeCtrl.clear();
       _gwPanoramaText = null;
       _gwRosterText = null;
-      _gwStatusText = null;
       _gwPassesText = null;
       _gwSpectrumText = null;
       _gwFuseText = null;
@@ -318,409 +476,396 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 取回权威端名册：只显示角色/设备名，不展示任何凭据。
-  Future<void> _fetchRoster() async {
+  Future<void> _fetchRoster() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
-    final SettingsService s = widget.settings;
-    if (s.controlHubHost.trim().isEmpty) {
-      _toast(l10n.settingsGatewayHostMissing, error: true);
-      return;
-    }
-    setState(() => _gwBusy = true);
-    try {
-      final Map<String, dynamic> data =
-          await _gatewayClient().roster(s.deviceGatewayToken);
-      final Object? rawDevices = data['devices'];
-      final List<Object?> devices =
-          rawDevices is List ? rawDevices : const <Object?>[];
-      String text;
-      if (devices.isEmpty) {
-        text = l10n.settingsGatewayRosterEmpty;
-      } else {
-        final List<String> items = <String>[];
-        for (final Object? raw in devices) {
-          if (raw is! Map) continue;
-          final String role = _roleLabel(l10n, '${raw['role'] ?? ''}');
-          final String name = '${raw['name'] ?? ''}'.trim();
-          items.add(name.isEmpty ? role : '$role · $name');
+    return _runGatewayGet<String>(
+      l10n: l10n,
+      send: (request) => _gatewayClient(
+        host: request.host,
+        port: request.port,
+      ).roster(request.token),
+      parse: (Map<String, dynamic> data) {
+        final Object? rawDevices = data['devices'];
+        final List<Object?> devices = rawDevices is List
+            ? rawDevices
+            : const <Object?>[];
+        String text;
+        if (devices.isEmpty) {
+          text = l10n.settingsGatewayRosterEmpty;
+        } else {
+          final List<String> items = <String>[];
+          for (final Object? raw in devices) {
+            if (raw is! Map) continue;
+            final String role = _roleLabel(l10n, '${raw['role'] ?? ''}');
+            final String name = '${raw['name'] ?? ''}'.trim();
+            items.add(name.isEmpty ? role : '$role · $name');
+          }
+          text = l10n.settingsGatewayRosterSummary(
+            '${devices.length}',
+            items.join('，'),
+          );
         }
-        text = l10n.settingsGatewayRosterSummary(
-            '${devices.length}', items.join('，'));
-      }
-      if (!mounted) return;
-      setState(() => _gwRosterText = text);
-    } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
-      _toast(l10n.toastGatewayPairFailed(e.message), error: true);
-    } finally {
-      if (mounted) setState(() => _gwBusy = false);
-    }
+        return text;
+      },
+      commit: (String text) => setState(() => _gwRosterText = text),
+      errorText: (DeviceGatewayException e) =>
+          l10n.toastGatewayPairFailed(e.message),
+    );
   }
 
   /// 取回全景摘要：站址 / 太阳高度 / 缺项如实展示，缺项不猜。
-  Future<void> _fetchPanorama() async {
+  Future<void> _fetchPanorama() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
-    final SettingsService s = widget.settings;
-    if (s.controlHubHost.trim().isEmpty) {
-      _toast(l10n.settingsGatewayHostMissing, error: true);
-      return;
-    }
-    setState(() => _gwBusy = true);
-    try {
-      final Map<String, dynamic> data =
-          await _gatewayClient().panorama(s.deviceGatewayToken);
-      String siteText = '—';
-      final Object? site = data['site'];
-      if (site is Map) {
-        final Object? lat = site['lat_deg'];
-        final Object? lon = site['lon_deg'];
-        if (lat is num && lon is num) {
-          siteText =
-              '${lat.toStringAsFixed(2)}, ${lon.toStringAsFixed(2)}';
+    return _runGatewayGet<String>(
+      l10n: l10n,
+      send: (request) => _gatewayClient(
+        host: request.host,
+        port: request.port,
+      ).panorama(request.token),
+      parse: (Map<String, dynamic> data) {
+        String siteText = '—';
+        final Object? site = data['site'];
+        if (site is Map) {
+          final Object? lat = site['lat_deg'];
+          final Object? lon = site['lon_deg'];
+          if (lat is num && lon is num) {
+            siteText = '${lat.toStringAsFixed(2)}, ${lon.toStringAsFixed(2)}';
+          }
         }
-      }
-      String sunAlt = '—';
-      final Object? sun = data['sun'];
-      if (sun is Map && sun['alt_deg'] is num) {
-        sunAlt = (sun['alt_deg'] as num).toStringAsFixed(1);
-      }
-      // 天气：已知就报云量；缺测就写「未知」，不拿晴/多云当默认值。
-      final Object? weather = data['weather'];
-      String weatherText = l10n.settingsGatewayUnknown;
-      if (weather is Map &&
-          weather['known'] == true &&
-          weather['cloud_cover_pct'] is num) {
-        weatherText = l10n.settingsGatewayWeatherCloud(
-            (weather['cloud_cover_pct'] as num).toStringAsFixed(0));
-      }
-      // 空间天气：known=false 时仍可能有部分数值（F10.7/SSN/X 射线），
-      // 有就列出来并标「不完整」，一项都没有才写「未知」。
-      final Object? sw = data['space_weather'];
-      String spaceText = l10n.settingsGatewayUnknown;
-      if (sw is Map) {
-        final List<String> parts = <String>[];
-        if (sw['kp'] is num) {
-          parts.add(l10n.settingsGatewaySpaceKp('${sw['kp']}'));
+        String sunAlt = '—';
+        final Object? sun = data['sun'];
+        if (sun is Map && sun['alt_deg'] is num) {
+          sunAlt = (sun['alt_deg'] as num).toStringAsFixed(1);
         }
-        if (sw['f107'] is num) {
-          parts.add(l10n.settingsGatewaySpaceF107(
-              (sw['f107'] as num).toStringAsFixed(1)));
+        // 天气：已知就报云量；缺测就写「未知」，不拿晴/多云当默认值。
+        final Object? weather = data['weather'];
+        String weatherText = l10n.settingsGatewayUnknown;
+        if (weather is Map &&
+            weather['known'] == true &&
+            weather['cloud_cover_pct'] is num) {
+          weatherText = l10n.settingsGatewayWeatherCloud(
+            (weather['cloud_cover_pct'] as num).toStringAsFixed(0),
+          );
         }
-        if (sw['ssn'] is num) {
-          parts.add(l10n.settingsGatewaySpaceSsn(
-              (sw['ssn'] as num).toStringAsFixed(1)));
+        // 空间天气：known=false 时仍可能有部分数值（F10.7/SSN/X 射线），
+        // 有就列出来并标「不完整」，一项都没有才写「未知」。
+        final Object? sw = data['space_weather'];
+        String spaceText = l10n.settingsGatewayUnknown;
+        if (sw is Map) {
+          final List<String> parts = <String>[];
+          if (sw['kp'] is num) {
+            parts.add(l10n.settingsGatewaySpaceKp('${sw['kp']}'));
+          }
+          if (sw['f107'] is num) {
+            parts.add(
+              l10n.settingsGatewaySpaceF107(
+                (sw['f107'] as num).toStringAsFixed(1),
+              ),
+            );
+          }
+          if (sw['ssn'] is num) {
+            parts.add(
+              l10n.settingsGatewaySpaceSsn(
+                (sw['ssn'] as num).toStringAsFixed(1),
+              ),
+            );
+          }
+          final Object? xray = sw['xray_class'];
+          if (xray is String && xray.trim().isNotEmpty) {
+            parts.add(l10n.settingsGatewaySpaceXray(xray.trim()));
+          }
+          if (parts.isNotEmpty) {
+            spaceText = sw['known'] == true
+                ? parts.join(' · ')
+                : l10n.settingsGatewaySpacePartial(parts.join(' · '));
+          }
         }
-        final Object? xray = sw['xray_class'];
-        if (xray is String && xray.trim().isNotEmpty) {
-          parts.add(l10n.settingsGatewaySpaceXray(xray.trim()));
-        }
-        if (parts.isNotEmpty) {
-          spaceText = sw['known'] == true
-              ? parts.join(' · ')
-              : l10n.settingsGatewaySpacePartial(parts.join(' · '));
-        }
-      }
-      final Object? missingRaw = data['missing'];
-      final List<String> missing = missingRaw is List
-          ? missingRaw.map((Object? e) => e.toString()).toList()
-          : const <String>[];
-      final String summary = l10n.settingsGatewayPanoramaSummary(
-        siteText,
-        sunAlt,
-        weatherText,
-        spaceText,
-        missing.isEmpty ? '—' : missing.join(', '),
-      );
-      if (!mounted) return;
-      setState(() => _gwPanoramaText = summary);
-    } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
-      _toast(l10n.toastGatewayPairFailed(e.message), error: true);
-    } finally {
-      if (mounted) setState(() => _gwBusy = false);
-    }
+        final Object? missingRaw = data['missing'];
+        final List<String> missing = missingRaw is List
+            ? missingRaw.map((Object? e) => e.toString()).toList()
+            : const <String>[];
+        return l10n.settingsGatewayPanoramaSummary(
+          siteText,
+          sunAlt,
+          weatherText,
+          spaceText,
+          _stargazingIndexText(data, l10n),
+          missing.isEmpty ? '—' : missing.join(', '),
+        );
+      },
+      commit: (String summary) => setState(() => _gwPanoramaText = summary),
+      errorText: (DeviceGatewayException e) =>
+          l10n.toastGatewayPairFailed(e.message),
+    );
   }
 
-  /// 取回桌面状态：站址 / SDR 配置 / 缺项；缺项不猜，`dongle_probed=false`
-  /// 只代表配置，不代表 dongle 在收。
-  Future<void> _fetchStatus() async {
-    final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
-    final SettingsService s = widget.settings;
-    if (s.controlHubHost.trim().isEmpty) {
-      _toast(l10n.settingsGatewayHostMissing, error: true);
-      return;
+  String _stargazingIndexText(
+    Map<String, dynamic> data,
+    AppLocalizations l10n,
+  ) {
+    String unknown() {
+      final Object? tonight = data['tonight'];
+      final Object? index = tonight is Map ? tonight['index'] : null;
+      final Object? reason = index is Map ? index['reason'] : null;
+      if (reason is String && reason.trim().isNotEmpty) {
+        return '${l10n.settingsGatewayIndexUnknown} · ${reason.trim()}';
+      }
+      return l10n.settingsGatewayIndexUnknown;
     }
-    setState(() => _gwBusy = true);
-    try {
-      final Map<String, dynamic> data =
-          await _gatewayClient().status(s.deviceGatewayToken);
-      String stationText = '—';
-      final Object? station = data['station'];
-      if (station is Map && station['lat_deg'] is num
-          && station['lon_deg'] is num) {
-        stationText =
-            '${(station['lat_deg'] as num).toStringAsFixed(2)}, '
-            '${(station['lon_deg'] as num).toStringAsFixed(2)}';
-      }
-      String sdrText = '—';
-      final Object? sdr = data['sdr'];
-      if (sdr is Map) {
-        final Object? endpoint = sdr['rtl_tcp'];
-        if (endpoint is Map
-            && endpoint['host'] is String
-            && endpoint['port'] is num) {
-          sdrText = 'rtl_tcp ${endpoint['host']}:${endpoint['port']}';
-        }
-        // dongle_probed=false 时把权威端自己的说明带上：配置了地址不等于在收。
-        final Object? reason = sdr['reason'];
-        if (sdr['dongle_probed'] == false
-            && reason is String
-            && reason.trim().isNotEmpty) {
-          sdrText = '$sdrText（${reason.trim()}）';
-        }
-        // SDR 租约：谁占着 dongle 对多机现场很关键；未知就写 —，不猜空闲。
-        final Object? active = sdr['lease_active'];
-        String leaseText;
-        if (active == true) {
-          final Object? lease = sdr['lease'];
-          final String holder = lease is Map
-              ? ('${lease['name'] ?? ''}'.trim().isNotEmpty
-                  ? '${lease['name']}'.trim()
-                  : '${lease['role'] ?? ''}'.trim())
-              : '';
-          leaseText = l10n.settingsGatewayLeaseHeld(
-              holder.isEmpty ? '—' : holder);
-        } else if (active == false) {
-          leaseText = l10n.settingsGatewayLeaseFree;
-        } else {
-          leaseText = '—';
-        }
-        sdrText = '$sdrText · $leaseText';
-      }
-      final Object? missingRaw = data['missing'];
-      final List<String> missing = missingRaw is List
-          ? missingRaw.map((Object? e) => e.toString()).toList()
-          : const <String>[];
-      final String summary = l10n.settingsGatewayStatusSummary(
-        stationText,
-        sdrText,
-        missing.isEmpty ? '—' : missing.join(', '),
-      );
-      if (!mounted) return;
-      setState(() => _gwStatusText = summary);
-    } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
-      _toast(l10n.toastGatewayStatusFailed(e.message), error: true);
-    } finally {
-      if (mounted) setState(() => _gwBusy = false);
+
+    final Object? tonight = data['tonight'];
+    final Object? index = tonight is Map ? tonight['index'] : null;
+    if (index is! Map) return unknown();
+    final Object? score = index['score'];
+    final Object? level = index['level'];
+    if (index['known'] != true ||
+        score is! num ||
+        !score.isFinite ||
+        score < 0 ||
+        score > 100 ||
+        level is! String) {
+      return unknown();
+    }
+    final String? levelText;
+    switch (level) {
+      case 'excellent':
+        levelText = l10n.settingsGatewayIndexExcellent;
+        break;
+      case 'good':
+        levelText = l10n.settingsGatewayIndexGood;
+        break;
+      case 'fair':
+        levelText = l10n.settingsGatewayIndexFair;
+        break;
+      case 'poor':
+        levelText = l10n.settingsGatewayIndexPoor;
+        break;
+      case 'bad':
+        levelText = l10n.settingsGatewayIndexBad;
+        break;
+      default:
+        levelText = null;
+    }
+    if (levelText == null) return unknown();
+    final Object? rawDetail = index['text'];
+    final String detail = rawDetail is String && rawDetail.trim().isNotEmpty
+        ? ' · ${rawDetail.trim()}'
+        : '';
+    return l10n.settingsGatewayIndexKnown(
+      score.toStringAsFixed(1),
+      levelText,
+      detail,
+    );
+  }
+
+  /// 手动读取桌面状态：只调用应用级 controller，不在这里创建轮询或快照。
+  Future<void> _refreshStatus(DeviceGatewayStatusController status) async {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    if (_gatewayActionBusy || status.busy) return;
+    await status.refresh(automatic: false);
+    if (!mounted) return;
+    final String? error = status.lastError;
+    if (error != null) {
+      _toast(l10n.toastGatewayStatusFailed(error), error: true);
     }
   }
 
   /// 取回权威端过境预报（本地 TLE 离线 SGP4）；只列前 3 条，不补假过境。
-  Future<void> _fetchPasses() async {
+  Future<void> _fetchPasses() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
-    final SettingsService s = widget.settings;
-    if (s.controlHubHost.trim().isEmpty) {
-      _toast(l10n.settingsGatewayHostMissing, error: true);
-      return;
-    }
-    setState(() => _gwBusy = true);
-    try {
-      final Map<String, dynamic> data =
-          await _gatewayClient().passes(s.deviceGatewayToken);
-      final Object? raw = data['passes'];
-      final List<Object?> passes = raw is List ? raw : const <Object?>[];
-      String text;
-      if (passes.isEmpty) {
-        text = l10n.settingsGatewayPassesEmpty;
-      } else {
-        final List<String> items = <String>[];
-        for (final Object? entry in passes.take(3)) {
-          if (entry is! Map) continue;
-          final String name = '${entry['name'] ?? ''}'.trim();
-          final String alt = entry['max_alt_deg'] is num
-              ? (entry['max_alt_deg'] as num).toStringAsFixed(0)
-              : '—';
-          items.add(l10n.settingsGatewayPassesItem(
-            name.isEmpty ? '—' : name,
-            _shortUtc(entry['rise_utc']),
-            alt,
-          ));
+    return _runGatewayGet<String>(
+      l10n: l10n,
+      send: (request) => _gatewayClient(
+        host: request.host,
+        port: request.port,
+      ).passes(request.token),
+      parse: (Map<String, dynamic> data) {
+        final Object? raw = data['passes'];
+        final List<Object?> passes = raw is List ? raw : const <Object?>[];
+        String text;
+        if (passes.isEmpty) {
+          text = l10n.settingsGatewayPassesEmpty;
+        } else {
+          final List<String> items = <String>[];
+          for (final Object? entry in passes.take(3)) {
+            if (entry is! Map) continue;
+            final String name = '${entry['name'] ?? ''}'.trim();
+            final String alt = entry['max_alt_deg'] is num
+                ? (entry['max_alt_deg'] as num).toStringAsFixed(0)
+                : '—';
+            items.add(
+              l10n.settingsGatewayPassesItem(
+                name.isEmpty ? '—' : name,
+                _shortUtc(entry['rise_utc']),
+                alt,
+              ),
+            );
+          }
+          final Object? countRaw = data['count'];
+          final int count = countRaw is num ? countRaw.toInt() : passes.length;
+          text = l10n.settingsGatewayPassesSummary('$count', items.join('，'));
         }
-        final Object? countRaw = data['count'];
-        final int count =
-            countRaw is num ? countRaw.toInt() : passes.length;
-        text = l10n.settingsGatewayPassesSummary('$count', items.join('，'));
-      }
-      if (!mounted) return;
-      setState(() => _gwPassesText = text);
-    } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
-      _toast(l10n.toastGatewayPassesFailed(e.message), error: true);
-    } finally {
-      if (mounted) setState(() => _gwBusy = false);
-    }
+        return text;
+      },
+      commit: (String text) => setState(() => _gwPassesText = text),
+      errorText: (DeviceGatewayException e) =>
+          l10n.toastGatewayPassesFailed(e.message),
+    );
   }
 
   /// 取回权威端频谱快照：单帧只读、不是流；没有可读帧时服务端 503，这里如实报。
   ///
   /// 功率是相对幅度（非 dBm）；非有限 bin 在服务端就是 null，不按 0 dB 重算峰值。
-  Future<void> _fetchSpectrum() async {
+  Future<void> _fetchSpectrum() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
-    final SettingsService s = widget.settings;
-    if (s.controlHubHost.trim().isEmpty) {
-      _toast(l10n.settingsGatewayHostMissing, error: true);
-      return;
-    }
-    setState(() => _gwBusy = true);
-    try {
-      final Map<String, dynamic> data =
-          await _gatewayClient().spectrum(s.deviceGatewayToken);
-      final String mode = data['realtime'] == true
-          ? l10n.settingsGatewaySpectrumModeRealtime
-          : l10n.settingsGatewaySpectrumModeSnapshot;
-      final String center = _mhz(data['center_freq_hz'], 3);
-      final String rate = _mhz(data['sample_rate_hz'], 2);
-      final Object? binsRaw = data['bins'];
-      final String bins = binsRaw is num ? binsRaw.toInt().toString() : '—';
-      final Object? peakFreq = data['peak_freq_hz'];
-      final Object? peakPower = data['peak_power_db'];
-      final String peak = peakFreq is num && peakPower is num
-          ? l10n.settingsGatewaySpectrumPeak(
-              _mhz(peakFreq, 3), peakPower.toStringAsFixed(1))
-          : l10n.settingsGatewaySpectrumNoPeak;
-      final Object? noise = data['noise_floor_db'];
-      final String noiseText = noise is num ? noise.toStringAsFixed(1) : '—';
-      final Object? age = data['age_s'];
-      final String ageText = age is num
-          ? l10n.settingsGatewaySpectrumAge(age.toStringAsFixed(1))
-          : l10n.settingsGatewaySpectrumAgeUnknown;
-      final List<String> notes = <String>[];
-      if (data['stale'] == true) notes.add(l10n.settingsGatewaySpectrumStale);
-      final Object? powers = data['powers_db'];
-      if (powers is List) {
-        final int nullBins = powers.where((Object? e) => e == null).length;
-        if (nullBins > 0) {
-          notes.add(l10n.settingsGatewaySpectrumNullBins('$nullBins'));
+    return _runGatewayGet<String>(
+      l10n: l10n,
+      send: (request) => _gatewayClient(
+        host: request.host,
+        port: request.port,
+      ).spectrum(request.token),
+      parse: (Map<String, dynamic> data) {
+        final String mode = data['realtime'] == true
+            ? l10n.settingsGatewaySpectrumModeRealtime
+            : l10n.settingsGatewaySpectrumModeSnapshot;
+        final String center = _mhz(data['center_freq_hz'], 3);
+        final String rate = _mhz(data['sample_rate_hz'], 2);
+        final Object? binsRaw = data['bins'];
+        final String bins = binsRaw is num ? binsRaw.toInt().toString() : '—';
+        final Object? peakFreq = data['peak_freq_hz'];
+        final Object? peakPower = data['peak_power_db'];
+        final String peak = peakFreq is num && peakPower is num
+            ? l10n.settingsGatewaySpectrumPeak(
+                _mhz(peakFreq, 3),
+                peakPower.toStringAsFixed(1),
+              )
+            : l10n.settingsGatewaySpectrumNoPeak;
+        final Object? noise = data['noise_floor_db'];
+        final String noiseText = noise is num ? noise.toStringAsFixed(1) : '—';
+        final Object? age = data['age_s'];
+        final String ageText = age is num
+            ? l10n.settingsGatewaySpectrumAge(age.toStringAsFixed(1))
+            : l10n.settingsGatewaySpectrumAgeUnknown;
+        final List<String> notes = <String>[];
+        if (data['stale'] == true) notes.add(l10n.settingsGatewaySpectrumStale);
+        final Object? powers = data['powers_db'];
+        if (powers is List) {
+          final int nullBins = powers.where((Object? e) => e == null).length;
+          if (nullBins > 0) {
+            notes.add(l10n.settingsGatewaySpectrumNullBins('$nullBins'));
+          }
         }
-      }
-      String summary = l10n.settingsGatewaySpectrumSummary(
-          mode, center, rate, bins, peak, noiseText, ageText);
-      if (notes.isNotEmpty) summary = '$summary · ${notes.join(' · ')}';
-      if (!mounted) return;
-      setState(() => _gwSpectrumText = summary);
-    } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
-      _toast(l10n.toastGatewaySpectrumFailed(e.message), error: true);
-    } finally {
-      if (mounted) setState(() => _gwBusy = false);
-    }
+        String summary = l10n.settingsGatewaySpectrumSummary(
+          mode,
+          center,
+          rate,
+          bins,
+          peak,
+          noiseText,
+          ageText,
+        );
+        if (notes.isNotEmpty) summary = '$summary · ${notes.join(' · ')}';
+        return summary;
+      },
+      commit: (String summary) => setState(() => _gwSpectrumText = summary),
+      errorText: (DeviceGatewayException e) =>
+          l10n.toastGatewaySpectrumFailed(e.message),
+    );
   }
 
   /// 取回权威端融合位姿：不可用时只转述 reason，绝不用旧值或猜测补位。
-  Future<void> _fetchFuse() async {
+  Future<void> _fetchFuse() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
-    final SettingsService s = widget.settings;
-    if (s.controlHubHost.trim().isEmpty) {
-      _toast(l10n.settingsGatewayHostMissing, error: true);
-      return;
-    }
-    setState(() => _gwBusy = true);
-    try {
-      final Map<String, dynamic> data =
-          await _gatewayClient().fuse(s.deviceGatewayToken);
-      String text;
-      if (data['valid'] == true) {
-        final Object? obs = data['observations'];
-        final Object? az = data['az_deg'];
-        final Object? alt = data['alt_deg'];
-        final Object? acc = data['accuracy_deg'];
-        final Object? sources = data['sources'];
-        text = l10n.settingsGatewayFuseSummary(
-          obs is num ? obs.toInt().toString() : '—',
-          '${data['level'] ?? '—'}',
-          az is num ? az.toStringAsFixed(1) : '—',
-          alt is num ? alt.toStringAsFixed(1) : '—',
-          acc is num ? acc.toStringAsFixed(2) : '—',
-          sources is List && sources.isNotEmpty
-              ? sources.map((Object? e) => '$e').join(', ')
-              : '—',
-        );
-      } else {
-        final String reason = '${data['reason'] ?? ''}'.trim();
-        text = l10n.settingsGatewayFuseUnavailable(
-            reason.isEmpty ? l10n.settingsGatewayFuseNoReason : reason);
-      }
-      if (!mounted) return;
-      setState(() => _gwFuseText = text);
-    } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
-      _toast(l10n.toastGatewayFuseFailed(e.message), error: true);
-    } finally {
-      if (mounted) setState(() => _gwBusy = false);
-    }
+    return _runGatewayGet<String>(
+      l10n: l10n,
+      send: (request) => _gatewayClient(
+        host: request.host,
+        port: request.port,
+      ).fuse(request.token),
+      parse: (Map<String, dynamic> data) {
+        String text;
+        if (data['valid'] == true) {
+          final Object? obs = data['observations'];
+          final Object? az = data['az_deg'];
+          final Object? alt = data['alt_deg'];
+          final Object? acc = data['accuracy_deg'];
+          final Object? sources = data['sources'];
+          text = l10n.settingsGatewayFuseSummary(
+            obs is num ? obs.toInt().toString() : '—',
+            '${data['level'] ?? '—'}',
+            az is num ? az.toStringAsFixed(1) : '—',
+            alt is num ? alt.toStringAsFixed(1) : '—',
+            acc is num ? acc.toStringAsFixed(2) : '—',
+            sources is List && sources.isNotEmpty
+                ? sources.map((Object? e) => '$e').join(', ')
+                : '—',
+          );
+        } else {
+          final String reason = '${data['reason'] ?? ''}'.trim();
+          text = l10n.settingsGatewayFuseUnavailable(
+            reason.isEmpty ? l10n.settingsGatewayFuseNoReason : reason,
+          );
+        }
+        return text;
+      },
+      commit: (String text) => setState(() => _gwFuseText = text),
+      errorText: (DeviceGatewayException e) =>
+          l10n.toastGatewayFuseFailed(e.message),
+    );
   }
 
   /// 取回逐设备位姿：一条设备一行；目镜的识别结果跟在同行末尾（单列、不融合）。
-  Future<void> _fetchPoses() async {
+  Future<void> _fetchPoses() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
-    if (_gwBusy) return;
-    final SettingsService s = widget.settings;
-    if (s.controlHubHost.trim().isEmpty) {
-      _toast(l10n.settingsGatewayHostMissing, error: true);
-      return;
-    }
-    setState(() => _gwBusy = true);
-    try {
-      final Map<String, dynamic> data =
-          await _gatewayClient().poses(s.deviceGatewayToken);
-      final Object? raw = data['poses'];
-      final List<Object?> poses = raw is List ? raw : const <Object?>[];
-      String text;
-      if (poses.isEmpty) {
-        text = l10n.settingsGatewayPosesEmpty;
-      } else {
-        final List<String> items = <String>[];
-        for (final Object? entry in poses) {
-          if (entry is! Map) continue;
-          final String role = _roleLabel(l10n, '${entry['role'] ?? ''}');
-          String numText(Object? v, int digits) =>
-              v is num ? v.toStringAsFixed(digits) : '—';
-          String item = l10n.settingsGatewayPoseItem(
-            role,
-            numText(entry['az_deg'], 1),
-            numText(entry['alt_deg'], 1),
-            numText(entry['accuracy_deg'], 1),
-          );
-          final Object? id = entry['identification'];
-          if (id is Map) {
-            final String name = '${id['name'] ?? ''}'.trim();
-            if (name.isNotEmpty) {
-              item += l10n.settingsGatewayPoseIdentification(
-                name,
-                id['hip'] is num ? '${id['hip']}' : '—',
-                numText(id['separation_deg'], 2),
-              );
+    return _runGatewayGet<String>(
+      l10n: l10n,
+      send: (request) => _gatewayClient(
+        host: request.host,
+        port: request.port,
+      ).poses(request.token),
+      parse: (Map<String, dynamic> data) {
+        final Object? raw = data['poses'];
+        final List<Object?> poses = raw is List ? raw : const <Object?>[];
+        String text;
+        if (poses.isEmpty) {
+          text = l10n.settingsGatewayPosesEmpty;
+        } else {
+          final List<String> items = <String>[];
+          for (final Object? entry in poses) {
+            if (entry is! Map) continue;
+            final String role = _roleLabel(l10n, '${entry['role'] ?? ''}');
+            String numText(Object? v, int digits) =>
+                v is num ? v.toStringAsFixed(digits) : '—';
+            String item = l10n.settingsGatewayPoseItem(
+              role,
+              numText(entry['az_deg'], 1),
+              numText(entry['alt_deg'], 1),
+              numText(entry['accuracy_deg'], 1),
+            );
+            final Object? id = entry['identification'];
+            if (id is Map) {
+              final String name = '${id['name'] ?? ''}'.trim();
+              if (name.isNotEmpty) {
+                item += l10n.settingsGatewayPoseIdentification(
+                  name,
+                  id['hip'] is num ? '${id['hip']}' : '—',
+                  numText(id['separation_deg'], 2),
+                );
+              }
             }
+            items.add(item);
           }
-          items.add(item);
+          text = l10n.settingsGatewayPosesSummary(
+            '${items.length}',
+            items.join('；'),
+          );
         }
-        text = l10n.settingsGatewayPosesSummary(
-            '${items.length}', items.join('；'));
-      }
-      if (!mounted) return;
-      setState(() => _gwPosesText = text);
-    } on DeviceGatewayException catch (e) {
-      if (!mounted) return;
-      _toast(l10n.toastGatewayPosesFailed(e.message), error: true);
-    } finally {
-      if (mounted) setState(() => _gwBusy = false);
-    }
+        return text;
+      },
+      commit: (String text) => setState(() => _gwPosesText = text),
+      errorText: (DeviceGatewayException e) =>
+          l10n.toastGatewayPosesFailed(e.message),
+    );
   }
 
   /// Hz → MHz 定点；缺失/非数字回 `—`，不拿 0 顶替。
@@ -777,7 +922,9 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 空串/半截输入（如「-」「40.」）先不写，也不弹 toast；等用户输入完整
   /// 数字后再落盘。清空仍走 [_saveCoordinate]（提交时空值 = 清除坐标）。
   void _saveCoordinateSilent(
-      TextEditingController ctrl, void Function(double?) set) {
+    TextEditingController ctrl,
+    void Function(double?) set,
+  ) {
     final String raw = ctrl.text.trim();
     if (raw.isEmpty) return;
     final double? v = double.tryParse(raw);
@@ -870,9 +1017,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     return Row(
       children: <Widget>[
-        Expanded(
-          child: Text(l10n.settingsMute, style: AppTokens.body),
-        ),
+        Expanded(child: Text(l10n.settingsMute, style: AppTokens.body)),
         Switch(
           value: s.muted,
           onChanged: (bool v) => setState(() => s.muted = v),
@@ -945,7 +1090,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               keyboardType: TextInputType.url,
               onChanged: (_) => _commitHost(),
-              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: _saveHost,
               onSubmitted: (_) => _saveHost(),
             ),
@@ -959,15 +1105,13 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               keyboardType: TextInputType.number,
               onChanged: (_) => _commitPort(),
-              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: _savePort,
               onSubmitted: (_) => _savePort(),
             ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsRtlRunHint,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsRtlRunHint, style: AppTokens.auxiliary),
           ],
         ),
 
@@ -987,7 +1131,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               keyboardType: TextInputType.url,
               onChanged: (_) => _commitControlHubHost(),
-              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: _saveControlHubHost,
               onSubmitted: (_) => _saveControlHubHost(),
             ),
@@ -1001,15 +1146,13 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               keyboardType: TextInputType.number,
               onChanged: (_) => _commitControlHubPort(),
-              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: _saveControlHubPort,
               onSubmitted: (_) => _saveControlHubPort(),
             ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsChHelp,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsChHelp, style: AppTokens.auxiliary),
           ],
         ),
 
@@ -1024,7 +1167,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? l10n.settingsGatewayHostMissing
                   : l10n.settingsGatewayEndpoint(
                       '${widget.settings.controlHubHost.trim()}:'
-                      '${widget.settings.deviceGatewayPort}'),
+                      '${widget.settings.deviceGatewayPort}',
+                    ),
               style: AppTokens.auxiliary,
             ),
             const SizedBox(height: AppTokens.spacingM),
@@ -1067,20 +1211,38 @@ class _SettingsPageState extends State<SettingsPage> {
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   isExpanded: true,
-                  value: widget.settings.deviceGatewayRole,
+                  value: _requestedGatewayRole,
                   items: kDeviceRoles
-                      .map((String role) => DropdownMenuItem<String>(
-                            value: role,
-                            child: Text(_roleLabel(l10n, role)),
-                          ))
+                      .map(
+                        (String role) => DropdownMenuItem<String>(
+                          value: role,
+                          child: Text(_roleLabel(l10n, role)),
+                        ),
+                      )
                       .toList(),
-                  onChanged: (String? v) {
-                    if (v == null) return;
-                    setState(() => widget.settings.deviceGatewayRole = v);
-                  },
+                  onChanged: _gatewayActionBusy ? null : _selectGatewayRole,
                 ),
               ),
             ),
+            if (widget.settings.deviceGatewayPaired &&
+                _gwRoleDraft != null &&
+                _gwRoleDraft != widget.settings.deviceGatewayRole)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTokens.spacingS),
+                child: Text(
+                  l10n.settingsGatewayRoleRepairRequired,
+                  style: AppTokens.auxiliary,
+                ),
+              )
+            else if (widget.settings.deviceGatewayPaired &&
+                !widget.settings.deviceGatewayPairingConfirmed)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTokens.spacingS),
+                child: Text(
+                  l10n.settingsGatewayRoleUnconfirmed,
+                  style: AppTokens.auxiliary,
+                ),
+              ),
             const SizedBox(height: AppTokens.spacingM),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1102,7 +1264,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: FilledButton(
-                    onPressed: _gwBusy ? null : _pairGateway,
+                    onPressed: _gatewayActionBusy ? null : _pairGateway,
                     child: Text(l10n.settingsGatewayPair),
                   ),
                 ),
@@ -1115,39 +1277,49 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: <Widget>[
                   Text(
                     l10n.settingsGatewayPaired(
-                        _roleLabel(l10n, widget.settings.deviceGatewayRole)),
+                      _roleLabel(l10n, widget.settings.deviceGatewayRole),
+                    ),
                     style: AppTokens.auxiliary,
                   ),
                   TextButton(
-                    onPressed: _gwBusy ? null : _unpairGateway,
+                    onPressed: _unpairGateway,
                     child: Text(l10n.settingsGatewayUnpair),
                   ),
                   OutlinedButton(
-                    onPressed: _gwBusy ? null : _fetchPanorama,
+                    onPressed: _gatewayActionBusy ? null : _fetchPanorama,
                     child: Text(l10n.settingsGatewayPanorama),
                   ),
                   OutlinedButton(
-                    onPressed: _gwBusy ? null : _fetchRoster,
+                    onPressed: _gatewayActionBusy ? null : _fetchRoster,
                     child: Text(l10n.settingsGatewayRoster),
                   ),
-                  OutlinedButton(
-                    onPressed: _gwBusy ? null : _fetchStatus,
-                    child: Text(l10n.settingsGatewayStatus),
+                  Consumer<DeviceGatewayStatusController>(
+                    builder:
+                        (
+                          BuildContext context,
+                          DeviceGatewayStatusController status,
+                          _,
+                        ) => OutlinedButton(
+                          onPressed: _gatewayActionBusy || status.busy
+                              ? null
+                              : () => _refreshStatus(status),
+                          child: Text(l10n.settingsGatewayStatus),
+                        ),
                   ),
                   OutlinedButton(
-                    onPressed: _gwBusy ? null : _fetchPasses,
+                    onPressed: _gatewayActionBusy ? null : _fetchPasses,
                     child: Text(l10n.settingsGatewayPasses),
                   ),
                   OutlinedButton(
-                    onPressed: _gwBusy ? null : _fetchSpectrum,
+                    onPressed: _gatewayActionBusy ? null : _fetchSpectrum,
                     child: Text(l10n.settingsGatewaySpectrum),
                   ),
                   OutlinedButton(
-                    onPressed: _gwBusy ? null : _fetchFuse,
+                    onPressed: _gatewayActionBusy ? null : _fetchFuse,
                     child: Text(l10n.settingsGatewayFuse),
                   ),
                   OutlinedButton(
-                    onPressed: _gwBusy ? null : _fetchPoses,
+                    onPressed: _gatewayActionBusy ? null : _fetchPoses,
                     child: Text(l10n.settingsGatewayPoses),
                   ),
                 ],
@@ -1162,11 +1334,39 @@ class _SettingsPageState extends State<SettingsPage> {
                   padding: const EdgeInsets.only(top: AppTokens.spacingS),
                   child: Text(_gwRosterText!, style: AppTokens.auxiliary),
                 ),
-              if (_gwStatusText != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppTokens.spacingS),
-                  child: Text(_gwStatusText!, style: AppTokens.auxiliary),
-                ),
+              Consumer<DeviceGatewayStatusController>(
+                builder:
+                    (
+                      BuildContext context,
+                      DeviceGatewayStatusController status,
+                      _,
+                    ) {
+                      final Map<String, dynamic>? raw = status.rawStatus;
+                      final String? fullSummary = raw == null
+                          ? null
+                          : formatDeviceGatewayStatusSummary(raw, l10n);
+                      if (!status.stale && fullSummary == null) {
+                        return const SizedBox.shrink();
+                      }
+                      final String text = status.stale
+                          ? (fullSummary == null
+                                ? l10n.settingsGatewayStatusNoResult
+                                : '${l10n.settingsGatewayStatusStale} · $fullSummary')
+                          : fullSummary!;
+                      return Padding(
+                        padding: const EdgeInsets.only(top: AppTokens.spacingS),
+                        child: Text(
+                          text,
+                          style: status.stale
+                              ? AppTokens.auxiliary.copyWith(
+                                  color: AppTokens.danger,
+                                  fontWeight: FontWeight.bold,
+                                )
+                              : AppTokens.auxiliary,
+                        ),
+                      );
+                    },
+              ),
               if (_gwPassesText != null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppTokens.spacingS),
@@ -1189,14 +1389,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
             ] else
               Text(
-                l10n.settingsGatewayNotPaired,
+                widget.settings.deviceGatewayAuthorizationInvalid
+                    ? l10n.settingsGatewayAuthorizationExpired
+                    : l10n.settingsGatewayNotPaired,
                 style: AppTokens.auxiliary,
               ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsGatewayHelp,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsGatewayHelp, style: AppTokens.auxiliary),
           ],
         ),
 
@@ -1242,10 +1441,7 @@ class _SettingsPageState extends State<SettingsPage> {
             children: <Widget>[
               const TimingPanel(),
               const SizedBox(height: AppTokens.spacingS),
-              Text(
-                l10n.settingsTimingHelp,
-                style: AppTokens.auxiliary,
-              ),
+              Text(l10n.settingsTimingHelp, style: AppTokens.auxiliary),
             ],
           ),
         ),
@@ -1258,10 +1454,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: AppTokens.spacingS),
             _muteSwitch(widget.settings),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsAudioHelp,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsAudioHelp, style: AppTokens.auxiliary),
           ],
         ),
 
@@ -1277,9 +1470,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 hintText: l10n.settingsApiKeyHint,
                 prefixIcon: const Icon(Icons.key_outlined),
                 suffixIcon: IconButton(
-                  tooltip: _obscureKey ? l10n.settingsKeyShow : l10n.settingsKeyHide,
+                  tooltip: _obscureKey
+                      ? l10n.settingsKeyShow
+                      : l10n.settingsKeyHide,
                   icon: Icon(
-                    _obscureKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    _obscureKey
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
                   ),
                   onPressed: () => setState(() => _obscureKey = !_obscureKey),
                 ),
@@ -1297,10 +1494,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onSubmitted: (_) => _saveApiKey(),
             ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsKeySecurityNote,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsKeySecurityNote, style: AppTokens.auxiliary),
             const SizedBox(height: AppTokens.spacingM),
             TextField(
               controller: _modelCtrl,
@@ -1354,7 +1548,9 @@ class _SettingsPageState extends State<SettingsPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.my_location),
-                  label: Text(_locating ? l10n.settingsLocating : l10n.settingsLocate),
+                  label: Text(
+                    _locating ? l10n.settingsLocating : l10n.settingsLocate,
+                  ),
                 ),
               ],
             ),
@@ -1362,35 +1558,68 @@ class _SettingsPageState extends State<SettingsPage> {
             TextField(
               controller: _latCtrl,
               decoration: InputDecoration(labelText: l10n.settingsLatLabel),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               // 失焦/返回键收起键盘不触发提交：输入即静默落盘兜底。
               onChanged: (_) => _saveCoordinateSilent(
-                  _latCtrl, (double? v) => widget.settings.stationLat = v),
-              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-              onEditingComplete: () => _saveCoordinate(_latCtrl, (double? v) => widget.settings.stationLat = v),
-              onSubmitted: (_) => _saveCoordinate(_latCtrl, (double? v) => widget.settings.stationLat = v),
+                _latCtrl,
+                (double? v) => widget.settings.stationLat = v,
+              ),
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
+              onEditingComplete: () => _saveCoordinate(
+                _latCtrl,
+                (double? v) => widget.settings.stationLat = v,
+              ),
+              onSubmitted: (_) => _saveCoordinate(
+                _latCtrl,
+                (double? v) => widget.settings.stationLat = v,
+              ),
             ),
             const SizedBox(height: AppTokens.spacingM),
             TextField(
               controller: _lonCtrl,
               decoration: InputDecoration(labelText: l10n.settingsLonLabel),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               onChanged: (_) => _saveCoordinateSilent(
-                  _lonCtrl, (double? v) => widget.settings.stationLon = v),
-              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-              onEditingComplete: () => _saveCoordinate(_lonCtrl, (double? v) => widget.settings.stationLon = v),
-              onSubmitted: (_) => _saveCoordinate(_lonCtrl, (double? v) => widget.settings.stationLon = v),
+                _lonCtrl,
+                (double? v) => widget.settings.stationLon = v,
+              ),
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
+              onEditingComplete: () => _saveCoordinate(
+                _lonCtrl,
+                (double? v) => widget.settings.stationLon = v,
+              ),
+              onSubmitted: (_) => _saveCoordinate(
+                _lonCtrl,
+                (double? v) => widget.settings.stationLon = v,
+              ),
             ),
             const SizedBox(height: AppTokens.spacingM),
             TextField(
               controller: _altCtrl,
               decoration: InputDecoration(labelText: l10n.settingsAltLabel),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               onChanged: (_) => _saveCoordinateSilent(
-                  _altCtrl, (double? v) => widget.settings.stationAlt = v),
-              onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-              onEditingComplete: () => _saveCoordinate(_altCtrl, (double? v) => widget.settings.stationAlt = v),
-              onSubmitted: (_) => _saveCoordinate(_altCtrl, (double? v) => widget.settings.stationAlt = v),
+                _altCtrl,
+                (double? v) => widget.settings.stationAlt = v,
+              ),
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
+              onEditingComplete: () => _saveCoordinate(
+                _altCtrl,
+                (double? v) => widget.settings.stationAlt = v,
+              ),
+              onSubmitted: (_) => _saveCoordinate(
+                _altCtrl,
+                (double? v) => widget.settings.stationAlt = v,
+              ),
             ),
             const SizedBox(height: AppTokens.spacingS),
             Text(_coordinateText(l10n), style: AppTokens.auxiliary),

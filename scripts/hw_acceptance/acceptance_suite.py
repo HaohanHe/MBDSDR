@@ -498,20 +498,20 @@ def ring6() -> dict:
             checks=[common.check("fix", False, "串口已开但等待窗口内无完整经纬度",
                                  skipped=True)],
             notes="本机不可验：串口已打开但没有完整 fix（室内/天线遮挡常见），未编造坐标。")
+    coordinates_valid = (
+        -90 <= float(pos.lat) <= 90 and -180 <= float(pos.lon) <= 180
+    )
     checks = [
         common.check("fix", True, "source=real"),
-        common.check("coordinates_valid",
-                     -90 <= float(pos.lat) <= 90 and -180 <= float(pos.lon) <= 180,
-                     f"lat={pos.lat}, lon={pos.lon}"),
+        common.check("coordinates_valid", coordinates_valid,
+                     "经纬度齐全且在合法范围（坐标已脱敏，不写入证据）"),
         common.check("hdop_reported", pos.hdop is not None,
                      f"hdop={pos.hdop}", skipped=pos.hdop is None),
     ]
     metrics = {
         "port": mon.port,
         "ttff_s": ttff_s,
-        "lat": pos.lat,
-        "lon": pos.lon,
-        "alt_m": pos.alt,
+        "coordinates_valid": coordinates_valid,
         "sats_used": pos.sats,
         "sats_visible": sats_visible,
         "hdop": pos.hdop,
@@ -521,15 +521,15 @@ def ring6() -> dict:
                          common.PASS if all(c["ok"] for c in checks) else common.FAIL,
                          metrics, checks,
                          "未获得 GNSS 定位。请检查 GNSS 接收机串口/天线，或在户外重试。",
-                         [], False, [], "坐标来自真实 NMEA fix，未做任何平滑或补值。")
+                         [], False, [], "坐标来自真实 NMEA fix，已验证但不写入证据。")
 
 
 # ---------------------------------------------------------------- R7
 def ring7() -> dict:
     """星象仪渲染：真实天文计算 + offscreen 渲染；无需射频硬件。"""
     import ring6_sky_mode as sky
-    lat = float(os.environ.get("MBDSDR_OBS_LAT", "43.88"))
-    lon = float(os.environ.get("MBDSDR_OBS_LON", "125.32"))
+    lat = float(os.environ.get("MBDSDR_OBS_LAT", "0.0"))
+    lon = float(os.environ.get("MBDSDR_OBS_LON", "0.0"))
     t0 = time.perf_counter()
     res = sky.run(lat, lon)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0

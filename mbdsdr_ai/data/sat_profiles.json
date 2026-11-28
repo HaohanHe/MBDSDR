@@ -66,5 +66,62 @@
     "display_name": "IRIDIUM 107（材料 A2/A11 定轨基线）",
     "source": "材料定轨 demo（多普勒定轨基线星）",
     "downlink": {"freq_hz": 1626270833.0, "modulation": "qpsk"}
+  },
+  "qo_100_nb": {
+    "display_name": "QO-100 窄带（NB）",
+    "source": "AMSAT Live Linear Satellites",
+    "source_url": "https://www.amsat.org/live-linear-satellites/",
+    "source_retrieved_at": "2026-11-25T02:51:18Z",
+    "honesty": "公开频段与 GEO 定点参数；未做 OTA 或真机验证。",
+    "orbit": "GEO",
+    "geo_longitude_deg": 25.9,
+    "altitude_km": 35786.0,
+    "pointing": "固定指向",
+    "needs_tle": false,
+    "band": "S/X",
+    "uplink": {
+      "freq_range_hz": [2400000000.0, 2400500000.0],
+      "freq_hz": 2400250000.0,
+      "bandwidth_hz": 500000
+    },
+    "downlink": {
+      "freq_range_hz": [10489500000.0, 10490000000.0],
+      "freq_hz": 10489750000.0,
+      "bandwidth_hz": 500000,
+      "modulation": "non_inverted_analog_ssb_cw_narrowband_digital",
+      "spectrum_sense": "non_inverted",
+      "services": ["模拟 SSB", "CW", "窄带数字"]
+    },
+    "carrier_parameters_note": "具体载波的符号率、FEC 与 MODCOD 需按实际协调配置，不是转发器固定参数。",
+    "frame_layout": null,
+    "frame_layout_note": "QO-100 没有统一帧布局；不得把某一载波的帧格式泛化为转发器布局。"
+  },
+  "qo_100_wb": {
+    "display_name": "QO-100 宽带（WB）",
+    "source": "AMSAT Live Linear Satellites",
+    "source_url": "https://www.amsat.org/live-linear-satellites/",
+    "source_retrieved_at": "2026-11-25T02:51:18Z",
+    "honesty": "公开频段与 GEO 定点参数；未做 OTA 或真机验证。",
+    "orbit": "GEO",
+    "geo_longitude_deg": 25.9,
+    "altitude_km": 35786.0,
+    "pointing": "固定指向",
+    "needs_tle": false,
+    "band": "S/X",
+    "uplink": {
+      "freq_range_hz": [2401500000.0, 2409500000.0],
+      "freq_hz": 2405500000.0,
+      "bandwidth_hz": 8000000
+    },
+    "downlink": {
+      "freq_range_hz": [10491000000.0, 10499000000.0],
+      "freq_hz": 10495000000.0,
+      "bandwidth_hz": 8000000,
+      "modulation": "dvbs2_s2x_datv_high_speed_data",
+      "services": ["DVB-S2/S2X DATV", "高速数据"]
+    },
+    "carrier_parameters_note": "具体载波的符号率、FEC 与 MODCOD 需按实际协调配置，不是转发器固定参数。",
+    "frame_layout": null,
+    "frame_layout_note": "QO-100 没有统一帧布局；不得把某一载波的帧格式泛化为转发器布局。"
   }
 }

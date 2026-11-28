@@ -910,15 +910,15 @@ ZWO 是这组参照物里唯一「卖结果而不是卖过程」、也是唯一�
 
 **契约**（`desktop/receive_pipeline.py:DemodWorker`）
 - 可预期单帧异常 `_FRAME_ERRORS=(ValueError, IndexError, FloatingPointError)` 与设备边界 `_DEVICE_ERRORS=(OSError, RuntimeError)` → `_report_demod_failure`：**2 秒限流**，一条 warning + 一次 `demod_failed` 信号，然后继续跑。
-- 编程错误（其余 `Exception`）→ `_report_unexpected`：`log.exception` 保留完整栈 + `demod_failed` + `_running=False`，`run()` 干净退出；**不越过 QThread 边界**。
+- 编程错误（其余 `Exception`）→ `_report_unexpected`：`log.exception` 保留完整栈 + `demod_failed` + `demod_stopped`，`run()` 边界统一捕获并清 `_running`；`MainWindow` 仅对当前管线收尾，**不越过 QThread 边界**。
 - 读线程断源：`IqReaderThread.STALL_TIMEOUT_S=1.0` + `read_failed`；按时间判定而非固定次数（Windows `msleep` 粒度约 15ms）。
 
-**已知例外（未收口）**：`desktop/receive_pipeline.py:FftWorker.run` 对 `self._gen.push_iq(...)` 与 `frame_ready.emit` 都是 `except Exception: pass`。频谱计算失败时既无 warning 也无信号，违反红线 2，列为待补。
+**当前工作树状态（未提交）**：`FftWorker.run` 按 read/center/copy/fft/publish/flush 分段捕获异常，发 `frame_failed` 后停止且不发 `frame_ready`；`ReceivePipeline` 转发，`MainWindow` 按管线代次收尾。NaN/Inf 中心频率按失败处理，不再回落 0 Hz。
 
 **验收**
-- AC-R4（已有自动化）：`python -m pytest tests/test_demod_worker_failure_visibility.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 4 passed；4 条：恰好 1 次上报且线程继续；helper 层编程错误原样上抛；`run()` 捕获后干净退出；连发 20 块只 1 条 warning）。
+- AC-R4（当前工作树自动化）：`python -m pytest tests/test_demod_worker_failure_visibility.py -q`；覆盖可预期错误继续、编程错误与 read/flush/mode/WFM 构造失败终止、独立停止信号、管线转发和旧管线隔离。
 - AC-R5（已有自动化）：`python -m pytest tests/test_s8_backend_loss.py tests/test_backend_resilience.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 38 passed）。`test_s8_backend_loss.py` 覆盖：后端异常上报为断开、陈旧数据不依赖信号、未连接态、新鲜数据保持、宽限期不误报、未知新鲜度交给信号路径、尚无帧不算丢、短停顿只警告且第三次才断开、星象仪模式不误报、切换静默后端时健康位复位、健康定时器生命周期。
-- AC-R6（待补）：给 `FftWorker` 注入抛异常的 `push_iq` → 应有 1 次可见失败信号；当前无信号、无测试，不算通过。
+- AC-R6（当前工作树自动化）：`python -m pytest tests/test_fft_worker_failure_visibility.py -q`；注入 FFT、中心频率与信号发布异常，断言只发失败、不发假帧、释放流槽并停止；另覆盖管线转发与旧管线隔离。
 - 提交：`52cc888`（接收链单帧失败可见化）；`7f518fe`（掉线如实断开）。
 
 #### 10.7.3 外部接入降级
@@ -927,7 +927,7 @@ ZWO 是这组参照物里唯一「卖结果而不是卖过程」、也是唯一�
 |---|---|---|
 | rtl_tcp 断链 | `mbdsdr_ai/rtltcp_client.py:RtlTcpClient.link_state`（`mbdsdr_ai/link_state.py` 五态）、`_mark_stale`（空闲超时）、`_mark_disconnected`（带 category）、`connect()` 重连前先释放旧 socket | 无自动重连循环；断链经 `read_failed` 上报后拆除连接，由用户点"连接" |
 | SpyServer 断链 | `mbdsdr_ai/spyserver_client.py:SpyServerClient.link_state/_mark_stale/read_samples`；`SpyServerBackend.connect` 重连前释放旧 client 与 ring reader | 同上；`_reconnect_count` 只是指标字段，当前未见递增逻辑 |
-| 重连状态机 | `mbdsdr_ai/reconnection.py:ReconnectionManager`、`compute_backoff`：1/2/4/8/16/30s，达上限 `gave_up` | **桌面端未接入**：除 tests/scripts 外没有 import；当前断链 = 拆除 + 手动重连 |
+| 重连状态机 | `mbdsdr_ai/reconnection.py:ReconnectionManager`、`compute_backoff`：1/2/4/8/16/30s，达上限 `gave_up`；桌面 `main_window.py:_reload_sdr_reconnect_policy/_schedule_sdr_reconnect` 使用同一有界口径 | **桌面已接入**：opt-in 默认关闭，`sdr_reconnect_max_attempts` 默认 6、范围 1–20；启动/热插拔/断线恢复均走统一连接闸门，达上限或不可重试错误停止并提示手动重连 |
 | 设备热插拔 | `mbdsdr_ai/device_manager.py:DeviceManager.start_monitor` 轮询 + `added/removed` 回调 | **桌面端未调用 `start_monitor`**；现有替代是启动枚举 `_auto_enumerate_and_connect` + 手动刷新 |
 | 无设备横幅 | `desktop/main_window.py:_show_no_rtl_hint` + `_NO_SDR_HINT`；离线 `MBDSDR_OFFLINE=1` 不碰 USB，也走同一文案 | 无 |
 

@@ -66,6 +66,17 @@ _GNSS_ANTENNA_ALARMS = {"open": "天线开路", "short": "天线短路"}
 _SDR_STALLED_TEXT = "已连接 · 无样本（超时）"
 
 
+def _valid_gnss_coordinates(lat, lon) -> bool:
+    """只有有限且落在 WGS84 经纬度范围内的坐标才算有效定位。"""
+    try:
+        lat = float(lat)
+        lon = float(lon)
+    except (TypeError, ValueError):
+        return False
+    return (math.isfinite(lat) and math.isfinite(lon)
+            and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0)
+
+
 # MCP 固件状态里的 RSSI 是 SI4732 的 dBµV（0–127），不是 dBFS：
 # ai-sdr-mini-kicad/ai_sdr_mini_firmware_v0.5_WebOTA.ino:336
 #   state.si4732_rssi = resp[4];  // RSSI (0-127 dBuV)
@@ -417,8 +428,10 @@ def format_gst_error(gst) -> str:
 class StatusPanel(QWidget):
     """设备状态面板。"""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, runtime_snapshot_provider=None):
         super().__init__(parent)
+        # 未注入时保留进程级单例兼容独立面板；主窗会绑定当前后端专用来源。
+        self._runtime_snapshot_provider = runtime_snapshot_provider
         self._sdr_connected = False
         # 增益「配置意图」只由主窗口注入（用户拖滑杆/AI 设增益的落点），
         # 面板自己不读配置、不读别的面板——否则就是第三个真值源。
@@ -1049,7 +1062,7 @@ class StatusPanel(QWidget):
         try:
             if connected:
                 self.conn_indicator.setStyleSheet(
-                    "color: " + tokens().COLORS["success"]
+                    "color: " + tokens().status_color("success")
                     + "; font-size: 12pt; font-weight: 600;")
                 self.conn_indicator.setText("ON")
                 if self.conn_status.text().strip() in self._CONN_PLACEHOLDER_TEXTS:
@@ -1058,7 +1071,7 @@ class StatusPanel(QWidget):
                         f"已连接: {name}" if name and name != "未连接" else "已连接")
             else:
                 self.conn_indicator.setStyleSheet(
-                    "color: " + tokens().COLORS["danger"]
+                    "color: " + tokens().status_color("danger")
                     + "; font-size: 12pt; font-weight: 600;")
                 self.conn_indicator.setText("OFF")
                 text = self.conn_status.text().strip()
@@ -1146,18 +1159,30 @@ class StatusPanel(QWidget):
         except Exception:
             return None
 
+    def set_runtime_snapshot_provider(self, provider) -> None:
+        """绑定当前硬件后端的快照来源（None 恢复全局单例兼容模式）。"""
+        self._runtime_snapshot_provider = provider
+
+    def _runtime_snapshot(self) -> dict:
+        """读取面板绑定的运行时快照；独立面板默认沿用全局单例。"""
+        if self._runtime_snapshot_provider is not None:
+            snapshot = self._runtime_snapshot_provider()
+        else:
+            from mbdsdr_ai.runtime_sources import get_runtime_sources
+            snapshot = get_runtime_sources().snapshot()
+        return snapshot or {}
+
     def _refresh_sdr_stall_state(self) -> None:
         """按运行时快照刷新「连接」行，暴露「连着但读不出样本」。
 
-        数据源是进程级单例 ``get_runtime_sources().snapshot()["sdr"]``（与
-        天空 HUD 同源）：``connected=True`` 且 ``stalled=True`` 时显示
+        数据源是面板注入的当前后端快照（未注入时为全局单例）：
+        ``snapshot["sdr"]`` 的 ``connected=True`` 且 ``stalled=True`` 时显示
         「已连接 · 无样本（超时）」并用 warning token；恢复有样本后还回
         原文案。读快照失败就保持原样——既不打断刷新，也不把「读失败」
         猜成「正常」。
         """
         try:
-            from mbdsdr_ai.runtime_sources import get_runtime_sources
-            snapshot = get_runtime_sources().snapshot() or {}
+            snapshot = self._runtime_snapshot()
             sdr = snapshot.get("sdr") or {}
         except Exception:
             return
@@ -1273,37 +1298,45 @@ class StatusPanel(QWidget):
             except TypeError:
                 pass
 
+    def _show_gnss_without_fix(self, *, connected: bool) -> None:
+        """无有效定位时清空全部读数；区分未连接与已连接但等待定位。"""
+        self.gps_fix.setText("已连接 · 等待定位" if connected else "未连接")
+        self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
+        self.gps_sats.setText("—")
+        self.gps_lat.setText("—")
+        self.gps_lon.setText("—")
+        self.gps_alt.setText("—")
+        self.gps_hdop.setText("—")
+        self.gps_error.setText("—")
+        self.gps_signals.setText("—")
+        self.gps_group.setTitle("GPS / 北斗")
+
     @Slot(dict)
     def on_gps_updated(self, gps: dict):
         """GPS 数据更新。
 
         两要素：来源（real/none）、定位状态、数据时间戳。
-        source=="none" 或无 fix 时一律显示 "—"，绝不用 0 伪装。
+        source=="none" 显示未连接；real 但无 fix/无有效有限坐标时显示
+        「已连接 · 等待定位」。两种空态都清坐标，绝不用 0 伪装。
         """
+        if not isinstance(gps, dict):
+            gps = {}
         source = gps.get("source", "real")
         fix = gps.get("fix", False)
 
         # 数据时间戳
         self._update_timestamp(self.gps_timestamp, gps.get("timestamp"))
 
-        if source == "none" or not fix:
-            # 未连接 / 未定位：灰色，全部 "—"
-            self.gps_fix.setText("未连接")
-            self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
-            self.gps_sats.setText("—")
-            self.gps_lat.setText("—")
-            self.gps_lon.setText("—")
-            self.gps_alt.setText("—")
-            self.gps_hdop.setText("—")
-            self.gps_error.setText("—")
-            self.gps_group.setTitle("GPS / 北斗")
+        if (source == "none" or not fix
+                or not _valid_gnss_coordinates(gps.get("lat"), gps.get("lon"))):
+            self._show_gnss_without_fix(connected=source != "none")
         else:
             # source=="real" 且 fix==True：绿色"已定位"，真实坐标
             self.gps_fix.setText("已定位")
             self.gps_fix.setStyleSheet("color: " + tokens().COLORS["success"] + ";")
             self.gps_group.setTitle("GPS / 北斗")
-            lat = gps.get("lat")
-            lon = gps.get("lon")
+            lat = float(gps["lat"])
+            lon = float(gps["lon"])
             alt = gps.get("alt")
             hdop = gps.get("hdop")
             sats = gps.get("sats")
@@ -1316,6 +1349,7 @@ class StatusPanel(QWidget):
                 _SRC_GNSS_ELLIPSOID))
             self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
             self.gps_error.setText(format_gst_error(gps.get("gst")))
+            self.gps_signals.setText("—")
 
     def update_gnss(self, fix_dict: dict):
         """由真实串口 GNSS（mbdsdr_ai.serial_gnss.get_fix）驱动 GPS 组。
@@ -1323,7 +1357,8 @@ class StatusPanel(QWidget):
         fix_dict 口径：{source, latitude, longitude, altitude_m, satellites,
                        hdop, gst, speed_kmh, course_deg, utc_time,
                        fix_quality, timestamp}
-        source=="real"  → 绿色(#6BA89A)显示真实坐标/卫星数/HDOP/高度/定位误差；
+        source=="real"  → 坐标有限且在 WGS84 范围内才显示真实坐标并标「已定位」；
+        无有效坐标时显示「已连接 · 等待定位」，绝不保留旧坐标；
         ``gst`` 是接收机自报的各轴 1σ 误差，缺省时显示「—」，不拿 HDOP 推算；
         source=="none"  → 灰色“未连接/无数据”，坐标一律空，绝不造假。
         fix_dict 为 None / 空字典 / 非 dict 时一律按"无数据"处理，绝不抛异常、
@@ -1335,18 +1370,11 @@ class StatusPanel(QWidget):
         ts = fix_dict.get("timestamp")
         self._update_timestamp(self.gps_timestamp, ts)
 
-        if source != "real":
-            # 未连接 / 无定位：灰色，坐标一律空，绝不保留旧值
-            self.gps_fix.setText("未连接")
-            self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
-            self.gps_sats.setText("—")
-            self.gps_lat.setText("—")
-            self.gps_lon.setText("—")
-            self.gps_alt.setText("—")
-            self.gps_hdop.setText("—")
-            self.gps_error.setText("—")
-            self.gps_signals.setText("—")
-            self.gps_group.setTitle("GPS / 北斗")
+        if (source != "real"
+                or not _valid_gnss_coordinates(fix_dict.get("latitude"),
+                                               fix_dict.get("longitude"))):
+            # 未连接 / 已连接但无有效定位：清空读数，绝不保留旧值
+            self._show_gnss_without_fix(connected=source == "real")
             return
 
         # 已定位：绿色（token success）；天线开/短路时在定位文本后追告警并转
@@ -1361,8 +1389,8 @@ class StatusPanel(QWidget):
             self.gps_fix.setStyleSheet(
                 "color: " + tokens().COLORS["success"] + ";")
         self.gps_group.setTitle("GPS / 北斗")
-        lat = fix_dict.get("latitude")
-        lon = fix_dict.get("longitude")
+        lat = float(fix_dict["latitude"])
+        lon = float(fix_dict["longitude"])
         alt = fix_dict.get("altitude_m")
         hdop = fix_dict.get("hdop")
         sats = fix_dict.get("satellites")
@@ -1377,18 +1405,15 @@ class StatusPanel(QWidget):
         # 可选：最强 5 颗卫星 SNR（无 satellite_signals 字段时显示 '--'，不报错）
         self._update_signal_strength(fix_dict.get("satellite_signals"))
 
-    @staticmethod
-    def _gnss_antenna_state() -> str:
-        """读运行时 GNSS 快照里的 ``antenna``（open/short/ok/unknown）。
+    def _gnss_antenna_state(self) -> str:
+        """读面板绑定的运行时 GNSS 快照里的 ``antenna``。
 
-        面板与主窗口共用同一份进程级数据源（``get_runtime_sources``），
-        fix_dict 本身不带天线状态，只能从这里取。延迟 import + 全部异常
-        吞掉：读不到就按 ``unknown`` 处理、不显示告警，绝不打断每秒刷新，
-        也绝不把「读失败」猜成「开路」。
+        主窗面板与网关共用当前后端专用来源；独立面板未注入时沿用全局
+        单例。延迟读取 + 全部异常吞掉：读不到就按 ``unknown`` 处理、
+        不显示告警，绝不打断每秒刷新，也绝不把「读失败」猜成「开路」。
         """
         try:
-            from mbdsdr_ai.runtime_sources import get_runtime_sources
-            snapshot = get_runtime_sources().snapshot() or {}
+            snapshot = self._runtime_snapshot()
             gnss = snapshot.get("gnss") or {}
             return str(gnss.get("antenna") or "unknown")
         except Exception:

@@ -1448,15 +1448,10 @@ def register_sky_tools(agent) -> None:
     # ------------------------------------------------------------------
     def _dso_lookup(args: Dict[str, Any]):
         """按名称或天区查深空天体。数据只有公开来源，距离缺失就说缺失。"""
-        import json
-        from pathlib import Path
+        from .astronomy.dso import load_dso_catalog
 
-        data_path = Path(__file__).resolve().parent / "data" / "dso_catalog.json"
-        try:
-            catalog = json.loads(data_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"DSO 目录不可读：{exc}") from exc
-        objects = catalog.get("objects") or []
+        catalog = load_dso_catalog()
+        objects = list(catalog)
         if not objects:
             raise ValueError("DSO 目录为空——不编造天体")
 
@@ -1465,27 +1460,9 @@ def register_sky_tools(agent) -> None:
         alt = args.get("alt_deg")
         fov = args.get("fov_deg")
 
-        def _names(o):
-            out = []
-            for key in ("name", "name_en", "zh_name"):
-                v = o.get(key)
-                if v:
-                    out.append(str(v).lower())
-            for v in (o.get("aliases_en") or []) + (o.get("aliases_zh") or []):
-                if v:
-                    out.append(str(v).lower())
-            cross = o.get("cross_ids") or {}
-            for key in ("m", "ngc", "ic"):
-                if cross.get(key) is not None:
-                    out.extend([f"{key}{cross[key]}".lower(),
-                                f"{key} {cross[key]}".lower()])
-            return out
-
         hits = []
         if query:
-            for o in objects:
-                if any(query == n or query in n for n in _names(o)):
-                    hits.append(o)
+            hits = catalog.search(query, limit=len(catalog))
             if not hits:
                 return {
                     "ok": False,
@@ -1523,10 +1500,10 @@ def register_sky_tools(agent) -> None:
             if fov <= 0 or fov > 180:
                 raise ValueError("fov_deg 必须在 (0, 180] 之间")
             for o in objects:
-                if o.get("ra_deg") is None or o.get("dec_deg") is None:
+                if o.ra_deg is None or o.dec_deg is None:
                     continue
                 v = j2000_to_altaz(
-                    vec_from_radec(float(o["ra_deg"]), float(o["dec_deg"])),
+                    vec_from_radec(float(o.ra_deg), float(o.dec_deg)),
                     station, float(jd))
                 o_az, o_alt = azalt_from_vec(v)
                 if float(o_alt) < -6.0:
@@ -1545,31 +1522,31 @@ def register_sky_tools(agent) -> None:
 
         listed = []
         for o in hits[:12]:
-            size = o.get("size_arcmin")
-            dist_pc = o.get("distance_pc")
+            size = o.size_arcmin
+            dist_pc = o.distance_pc
             ly = _light_years(dist_pc)
             rec = {
-                "name": o.get("name") or o.get("name_en") or o.get("zh_name"),
-                "zh_name": o.get("zh_name"),
-                "type": o.get("dso_type") or o.get("catalog_type"),
-                "ra_deg": o.get("ra_deg"),
-                "dec_deg": o.get("dec_deg"),
-                "magnitude": o.get("magnitude"),
+                "name": o.name or o.name_en or o.zh_name,
+                "zh_name": o.zh_name,
+                "type": o.dso_type or o.catalog_type,
+                "ra_deg": o.ra_deg,
+                "dec_deg": o.dec_deg,
+                "magnitude": o.magnitude,
                 "size_arcmin": size,
-                "constellation": o.get("constellation"),
+                "constellation": o.constellation,
                 # 距离来自 OpenNGC 自带视差；缺失/非正一律 None，不编。
                 "distance_pc": dist_pc if ly is not None else None,
                 "light_years": ly,
-                "distance_source": o.get("distance_source"),
+                "distance_source": o.distance_source,
             }
             # σ 源不提供时省略字段（null 语义），避免把 12 条对象撑爆输出预算。
-            if o.get("distance_uncertainty_pc") is not None:
-                rec["distance_uncertainty_pc"] = o["distance_uncertainty_pc"]
+            if o.distance_uncertainty_pc is not None:
+                rec["distance_uncertainty_pc"] = o.distance_uncertainty_pc
             # 长轴方向只对星系说（与桌面信息卡同一口径）；星团/星云即使
             # 目录里有 PosAng 也不展示，避免把「成员星分布」说成星系朝向。
-            if rec["type"] == "galaxy" and o.get("position_angle_deg") is not None:
-                rec["position_angle_deg"] = o["position_angle_deg"]
-                rec["position_angle_source"] = o.get("position_angle_source")
+            if rec["type"] == "galaxy" and o.position_angle_deg is not None:
+                rec["position_angle_deg"] = o.position_angle_deg
+                rec["position_angle_source"] = o.position_angle_source
             # 角径 → 推荐视场（与星官同一口径：×1.2 向上取整到 5°）。
             # 单位换算：角分 → 度。缺角径就留 null，不猜。
             if size is not None and float(size) > 0:

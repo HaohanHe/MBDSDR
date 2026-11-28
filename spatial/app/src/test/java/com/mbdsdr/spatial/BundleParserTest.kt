@@ -25,6 +25,27 @@ class BundleParserTest {
               {"name": "Sirius", "ra_deg": 101.29, "dec_deg": -16.72, "mag": -1.46,
                "alt_deg": -12.0, "az_deg": 250.0, "visible": false}
             ],
+            "dso": [{
+              "name": "TEST-DSO", "name_en": "Example", "zh_name": "示例",
+              "dso_type": "galaxy", "ra_deg": 10.0, "dec_deg": 20.0,
+              "mag": 5.0, "size_arcmin": 20.0, "size_minor_arcmin": null,
+              "axis_ratio": null, "position_angle_deg": 45.0,
+              "constellation": "And", "distance_pc": null,
+              "alt_deg": 30.0, "az_deg": 90.0, "visible": true
+            }],
+            "dso_source": {
+              "catalog": "test catalog", "source": "OpenNGC",
+              "source_url": "https://example.invalid/source",
+              "source_license": "CC-BY-SA-4.0",
+              "source_license_url": "https://example.invalid/license",
+              "attribution": "Test attribution"
+            },
+            "dso_honesty": {
+              "coordinate_epoch": "J2000", "proper_motion_applied": false,
+              "altaz_source": "geometric", "refraction": false,
+              "depiction": "type_symbols_only", "surface_brightness": "unknown",
+              "morphology": "unknown", "unknown_values": "null"
+            },
             "passes": [{"name": "ISS", "peak_utc": "2026-11-20T12:10:00+00:00"}],
             "total_stars": 2,
             "truncated": false,
@@ -84,6 +105,29 @@ class BundleParserTest {
         assertEquals(false, bundle.sky.altazRefraction)
         assertEquals(1, bundle.sky.passes.size)
 
+        val dso = bundle.sky.dso.single()
+        assertEquals("TEST-DSO", dso.name)
+        assertEquals("Example", dso.nameEn)
+        assertEquals("示例", dso.zhName)
+        assertEquals("galaxy", dso.dsoType)
+        assertEquals(10.0, dso.raDeg!!, 1e-9)
+        assertEquals(20.0, dso.decDeg!!, 1e-9)
+        assertEquals(5.0, dso.mag!!, 1e-9)
+        assertEquals(20.0, dso.sizeArcmin!!, 1e-9)
+        assertNull(dso.sizeMinorArcmin)
+        assertNull(dso.axisRatio)
+        assertEquals(45.0, dso.positionAngleDeg!!, 1e-9)
+        assertEquals("And", dso.constellation)
+        assertNull(dso.distancePc)
+        assertEquals(30.0, dso.altDeg!!, 1e-9)
+        assertEquals(90.0, dso.azDeg!!, 1e-9)
+        assertEquals(true, dso.visible)
+        assertEquals("OpenNGC", bundle.sky.dsoSource?.source)
+        assertEquals("CC-BY-SA-4.0", bundle.sky.dsoSource?.sourceLicense)
+        assertEquals("Test attribution", bundle.sky.dsoSource?.attribution)
+        assertEquals(false, bundle.sky.dsoHonesty?.properMotionApplied)
+        assertEquals("unknown", bundle.sky.dsoHonesty?.surfaceBrightness)
+
         // visibleStars() 只留 visible=true，不把「未知」当可见
         assertEquals(listOf("Vega"), bundle.visibleStars().map { it.name })
 
@@ -131,6 +175,19 @@ class BundleParserTest {
             }
         """.trimIndent()
         assertNull(BundleParser.parse(withoutTotal).getOrThrow().spectrum.totalSamples)
+    }
+
+    @Test
+    fun legacyBundleWithoutDsoFieldsParsesAsEmptyLayer() {
+        val json = """{"schema":"mbdsdr.spatial/1","observation_id":"legacy","sky":{"stars":[],"passes":[]}}"""
+        val bundle = BundleParser.parse(json).getOrThrow()
+
+        assertTrue(bundle.sky.dso.isEmpty())
+        assertNull(bundle.sky.dsoSource)
+        assertNull(bundle.sky.dsoHonesty)
+
+        val explicitNull = """{"schema":"mbdsdr.spatial/1","observation_id":"legacy","sky":{"dso":null}}"""
+        assertTrue(BundleParser.parse(explicitNull).getOrThrow().sky.dso.isEmpty())
     }
 
     @Test

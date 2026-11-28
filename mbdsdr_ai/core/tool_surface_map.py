@@ -10,7 +10,7 @@
 
 唯一可机械判定的对应关系是 ``ToolRegistry.resolve_tool_name`` 已登记的
 短名别名。本模块把它冻结成 :data:`MCP_TO_REGISTRY`；名字相同且两边都注册的
-``sat_link_*`` 也在其中（恒等映射）。其余 MCP 工具显式登记为
+``sat_link_*`` 与 ``sat_archive_get`` 也在其中（恒等映射）。其余 MCP 工具显式登记为
 「MCP 独有」，其余 registry 工具显式登记为「registry 独有」——两边的差异
 都是**已登记**的，不是漂移。
 
@@ -34,6 +34,7 @@ MCP_TO_REGISTRY: Dict[str, str] = {
     "disconnect": "sdr_disconnect",
     "get_frequency": "sdr_get_frequency",
     "list_devices": "sdr_list_devices",
+    "sat_archive_get": "sat_archive_get",
     "sat_link_get": "sat_link_get",
     "sat_link_identify": "sat_link_identify",
     "sat_link_list": "sat_link_list",

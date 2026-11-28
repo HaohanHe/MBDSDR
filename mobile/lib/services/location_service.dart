@@ -35,8 +35,12 @@ abstract class LocationService {
   /// 最近一次定位到的测站；不可用为 null。
   Station? get station;
 
-  /// 位置流（持续更新）。
+  /// 位置流（持续更新）；实际实现发布带 `Position.timestamp` 的
+  /// [StationObservation]，消费端不得用事件到达时间替代观测时间。
   Stream<Station> get stationStream;
+
+  /// 定位服务停止、权限失效或流错误时立即通知共享站址仲裁器撤销系统来源。
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
 
   /// 检查服务、请求权限并取一次当前位置。返回更新后的状态。
   Future<LocationStatus> resolve();
@@ -57,6 +61,7 @@ class GeolocatorLocationService implements LocationService {
   final LocationAccuracy desiredAccuracy;
   StreamSubscription<Position>? _sub;
   final _controller = StreamController<Station>.broadcast();
+  final _unavailableController = StreamController<void>.broadcast();
 
   LocationStatus _status = LocationStatus.locating;
   Station? _station;
@@ -75,10 +80,13 @@ class GeolocatorLocationService implements LocationService {
   Stream<Station> get stationStream => _controller.stream;
 
   @override
+  Stream<void> get stationUnavailableStream => _unavailableController.stream;
+
+  @override
   Future<LocationStatus> resolve() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
-      _status = LocationStatus.disabled;
+      _publishUnavailable(LocationStatus.disabled);
       return _status;
     }
 
@@ -87,11 +95,11 @@ class GeolocatorLocationService implements LocationService {
       perm = await Geolocator.requestPermission();
     }
     if (perm == LocationPermission.denied) {
-      _status = LocationStatus.denied;
+      _publishUnavailable(LocationStatus.denied);
       return _status;
     }
     if (perm == LocationPermission.deniedForever) {
-      _status = LocationStatus.deniedForever;
+      _publishUnavailable(LocationStatus.deniedForever);
       return _status;
     }
 
@@ -109,28 +117,41 @@ class GeolocatorLocationService implements LocationService {
         pos = await Geolocator.getLastKnownPosition();
       }
       if (pos == null) {
-        _status = LocationStatus.unavailable;
+        _publishUnavailable(LocationStatus.unavailable);
         return _status;
       }
-      _station = _toStation(pos);
+      _publishPosition(pos);
       _status = LocationStatus.available;
-      _controller.add(_station!);
       _sub ??= Geolocator.getPositionStream(
         locationSettings: LocationSettings(accuracy: desiredAccuracy),
-      ).listen((p) {
-        _station = _toStation(p);
-        _controller.add(_station!);
-      });
+      ).listen(
+        _publishPosition,
+        onError: (Object _) => _publishUnavailable(LocationStatus.unavailable),
+      );
     } catch (_) {
-      _status = LocationStatus.unavailable;
+      _publishUnavailable(LocationStatus.unavailable);
     }
     return _status;
   }
 
-  static Station _toStation(Position p) => Station(
+  void _publishPosition(Position position) {
+    final StationObservation observation = _toStation(position);
+    _station = observation;
+    _status = LocationStatus.available;
+    _controller.add(observation);
+  }
+
+  void _publishUnavailable(LocationStatus status) {
+    _station = null;
+    _status = status;
+    _unavailableController.add(null);
+  }
+
+  static StationObservation _toStation(Position p) => StationObservation(
         lat: p.latitude,
         lon: p.longitude,
         alt: (p.altitude / 1000.0).clamp(0.0, 10.0),
+        observedAt: p.timestamp,
       );
 
   @override
@@ -139,6 +160,7 @@ class GeolocatorLocationService implements LocationService {
   @override
   void dispose() {
     _sub?.cancel();
-    _controller.close();
+    unawaited(_controller.close());
+    unawaited(_unavailableController.close());
   }
 }

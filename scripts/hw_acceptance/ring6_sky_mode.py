@@ -258,17 +258,23 @@ def run(lat: float, lon: float, jd: float | None = None) -> dict:
         [png], note)
 
 
-if __name__ == "__main__":
+def build_parser():
+    """CLI 参数独立构造，便于行为测试默认站址而不读源码文本。"""
     import argparse
-    import os
 
     ap = argparse.ArgumentParser(description="R6 星象仪模式")
-    ap.add_argument("--lat", type=float, default=43.88)
-    ap.add_argument("--lon", type=float, default=125.32)
+    ap.add_argument("--lat", type=float, default=0.0)
+    ap.add_argument("--lon", type=float, default=0.0)
     ap.add_argument("--jd", type=float, default=None,
                     help="固定 UT 儒略日（复跑用；缺省取当前时刻）")
     ap.add_argument("--out", default="")
-    args = ap.parse_args()
+    return ap
+
+
+if __name__ == "__main__":
+    import os
+
+    args = build_parser().parse_args()
     if args.out:
         os.environ["MBDSDR_HW_ACCEPTANCE_DIR"] = args.out
     out = common.artifact_dir("r6_sky_mode")

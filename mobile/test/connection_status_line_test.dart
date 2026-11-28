@@ -31,15 +31,28 @@ class FakeRadioApi implements RadioApi {
       throw UnimplementedError('${invocation.memberName} 本测试不需要');
 }
 
+/// 可选实时音频状态能力；既有 RadioApi fake 无需实现此接口。
+class LiveAudioStatusRadioApi extends FakeRadioApi
+    implements LiveAudioStatusSource {
+  LiveAudioStatusRadioApi({
+    super.status,
+    super.errorMessage,
+    this.liveAudioErrorMessage,
+  });
+
+  @override
+  String? liveAudioErrorMessage;
+}
+
 /// 测试壳固定源语言 zh（gen-l10n delegates + 显式 locale），
 /// 既有状态行文案断言与源语言真值一致。
 Widget _wrap(Widget child) => MaterialApp(
-      theme: ThemeData.dark(useMaterial3: true),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('zh'),
-      home: Scaffold(body: Center(child: child)),
-    );
+  theme: ThemeData.dark(useMaterial3: true),
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: const Locale('zh'),
+  home: Scaffold(body: Center(child: child)),
+);
 
 void main() {
   testWidgets('运行中掉线（reconnecting）显示「设备断开，等待重插」', (tester) async {
@@ -47,9 +60,12 @@ void main() {
     await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
     expect(find.text('设备断开，等待重插'), findsOneWidget);
     // 禁用红黄警示大贴纸：不应出现 danger 色。
-    expect(find.byWidgetPredicate(
-      (w) => w is Text && w.style?.color == AppTokens.danger,
-    ), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.style?.color == AppTokens.danger,
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('失败（error）展示真实错误文案', (tester) async {
@@ -69,6 +85,102 @@ void main() {
 
   testWidgets('已连接显示低调「rtl_tcp 已连接」', (tester) async {
     final radio = FakeRadioApi(status: ConnectionStatus.connected);
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.text('rtl_tcp 已连接'), findsOneWidget);
+  });
+
+  testWidgets('已连接时实时音频错误与 transport 并列显示', (tester) async {
+    final radio = LiveAudioStatusRadioApi(
+      status: ConnectionStatus.connected,
+      errorMessage: 'transport error must not replace live audio error',
+      liveAudioErrorMessage: '实时音频输出失败: AudioTrack write failed',
+    );
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+
+    expect(find.text('实时音频输出失败: AudioTrack write failed'), findsOneWidget);
+    expect(find.text('rtl_tcp 已连接'), findsOneWidget);
+    expect(find.textContaining('transport error'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Text && widget.style?.color == AppTokens.warning,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color ==
+                AppTokens.success.withValues(alpha: 0.8),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+  });
+
+  testWidgets('实时音频错误后断开显示真实 transport 状态', (tester) async {
+    final radio = LiveAudioStatusRadioApi(
+      status: ConnectionStatus.connected,
+      liveAudioErrorMessage: '实时音频输出失败: AudioTrack write failed',
+    );
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.textContaining('AudioTrack write failed'), findsOneWidget);
+
+    radio.status = ConnectionStatus.disconnected;
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.text('rtl_tcp 未连接'), findsOneWidget);
+    expect(find.textContaining('AudioTrack write failed'), findsNothing);
+
+    radio.status = ConnectionStatus.reconnecting;
+    radio.errorMessage = 'transport disconnected';
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.text('设备断开，等待重插'), findsOneWidget);
+    expect(find.textContaining('AudioTrack write failed'), findsNothing);
+  });
+
+  testWidgets('连接中与失败时实时音频错误不遮盖 transport 状态', (tester) async {
+    final radio = LiveAudioStatusRadioApi(
+      status: ConnectionStatus.connecting,
+      liveAudioErrorMessage: '实时音频输出失败: AudioTrack write failed',
+    );
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.text('连接中…'), findsOneWidget);
+    expect(find.textContaining('AudioTrack write failed'), findsNothing);
+
+    radio.status = ConnectionStatus.error;
+    radio.errorMessage = '连接失败: SocketException: Connection refused';
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.textContaining('Connection refused'), findsOneWidget);
+    expect(find.textContaining('AudioTrack write failed'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color == AppTokens.warning,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('实时音频错误保持单行截断', (tester) async {
+    final reason = '实时音频输出失败: ${'音频输出失败原因' * 12}';
+    final radio = LiveAudioStatusRadioApi(
+      status: ConnectionStatus.connected,
+      liveAudioErrorMessage: reason,
+    );
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+
+    final text = tester.widget<Text>(find.textContaining('实时音频输出失败:'));
+    expect(text.maxLines, 1);
+    expect(text.overflow, TextOverflow.ellipsis);
+    expect(text.data!.length, lessThan(reason.length));
+    expect(text.data, endsWith('…'));
+  });
+
+  testWidgets('无实时音频错误时保留原连接状态文案', (tester) async {
+    final radio = LiveAudioStatusRadioApi(status: ConnectionStatus.connected);
     await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
     expect(find.text('rtl_tcp 已连接'), findsOneWidget);
   });

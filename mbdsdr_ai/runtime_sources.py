@@ -64,6 +64,8 @@ _FIX_SOURCES = ("real", "gnss", "fix", "valid")
 _ANTENNA_STATES = ("open", "short", "ok")
 # GSV/GSA 快照有效期：桌面 1s 轮询；超过这个时长就不再提供给 AI 粗指向。
 _GSV_TTL_S = 10.0
+# 天空入口缓存的 GNSS fix 与 SerialGNSSReader 使用同一 10 秒新鲜度口径。
+_FIX_RECORD_TTL_S = 10.0
 
 # SDR 重连状态（Task 75）：与 connected 分开，只描述"自动重连"这件事。
 # ``source``（Task 78）标明 opt-in 开关来源：env / config / default / manual。
@@ -74,6 +76,7 @@ _RECONNECT_DEFAULTS: Dict[str, Any] = {
     "next_retry_in_s": 0.0,
     "last_error": "",
     "stopped_reason": "",
+    "state": "stopped",
     "source": "default",
 }
 
@@ -172,6 +175,10 @@ def _read_reconnect(sdr: Any) -> Dict[str, Any]:
     out["next_retry_in_s"] = round(max(0.0, value), 3) if value is not None else 0.0
     out["last_error"] = str(raw.get("last_error") or "")
     out["stopped_reason"] = str(raw.get("stopped_reason") or "")
+    state = str(raw.get("state") or "stopped")
+    out["state"] = (state if state in (
+        "stopped", "connected", "disconnected", "retrying", "gave_up")
+        else "unknown")
     source = str(raw.get("source") or "default")
     out["source"] = (source if source in ("env", "config", "default", "manual")
                      else "unknown")
@@ -437,17 +444,25 @@ class RuntimeSources:
             backend = sdr
         status = getattr(backend, "status", None)
 
-        # 读停顿只读后端自己的状态；没有该字段的后端照实给 False/空串。
-        # ``last_read_reason`` 在快照里只带一句人话，完整 code/timeout_s
-        # 仍留在后端的结构化原因里，避免快照形态随后端实现漂移。
+        # 读停顿优先读来源适配器（桌面主窗可把 link_state/数据年龄/UI 降级
+        # 统一投影）；没有适配器字段时再读后端自己的 stalled。
         try:
-            info["stalled"] = bool(getattr(backend, "stalled", False))
+            source_stalled = getattr(sdr, "stalled", None)
         except Exception:
-            info["stalled"] = False
+            source_stalled = None
+        if isinstance(source_stalled, bool):
+            info["stalled"] = source_stalled
+        else:
+            try:
+                info["stalled"] = bool(getattr(backend, "stalled", False))
+            except Exception:
+                info["stalled"] = False
         try:
-            raw_reason = getattr(backend, "last_read_reason", None)
+            source_reason = getattr(sdr, "last_read_reason", None)
         except Exception:
-            raw_reason = None
+            source_reason = None
+        raw_reason = (source_reason if source_reason is not None
+                      else getattr(backend, "last_read_reason", None))
         if isinstance(raw_reason, Mapping):
             info["last_read_reason"] = str(
                 raw_reason.get("message") or raw_reason.get("code") or "")
@@ -511,6 +526,11 @@ class RuntimeSources:
             return info
 
         info["connected"] = _read_connected(obj)
+        if not info["connected"]:
+            # monitor 可能保留最后一次 real 位置/端口；断开状态下这些字段
+            # 不能继续作为当前定位或在线证据发布。
+            info["reason"] = "GNSS 未连接（时间回退系统时钟，站址回退手动/配置）"
+            return info
         port = _call_or_value(obj, "port")
         if port is None:
             port = _call_or_value(getattr(obj, "_reader", None), "port")
@@ -541,9 +561,7 @@ class RuntimeSources:
         except (TypeError, ValueError):
             info["satellites"] = None
 
-        if not info["connected"]:
-            info["reason"] = "GNSS 未连接（时间回退系统时钟，站址回退手动/配置）"
-        elif fix:
+        if fix:
             info["reason"] = "GNSS 已连接且定位有效"
         else:
             info["reason"] = "GNSS 已连接，等待有效定位"
@@ -639,9 +657,44 @@ class RuntimeSources:
             self._gsa_frame = copy.deepcopy(dict(gsa)) if gsa else None
             self._gsv_ts = _now(now)
 
+    def _expire_fix_record_if_needed(self, now: float) -> None:
+        """缓存 fix 超过 10 秒未更新时，一次性回退授时与站址。
+
+        ``record_fix`` 是天空图入口的旁路缓存；没有实时 monitor 对象时它也要
+        服从与 ``SerialGNSSReader`` 相同的新鲜度，不能永久冒充当前定位。
+        """
+        with self._lock:
+            rec = self._fix_record
+            if not rec or not rec.get("valid"):
+                return
+            observed_at = _finite(rec.get("observed_at"))
+            age = None if observed_at is None else now - observed_at
+            if age is not None and 0.0 <= age <= _FIX_RECORD_TTL_S:
+                return
+            self._fix_record = {
+                **rec,
+                "valid": False,
+                "connected": False,
+                "port": None,
+                "lat_deg": None,
+                "lon_deg": None,
+                "alt_m": None,
+                "accuracy_m": None,
+                "timestamp": None,
+                "satellites": None,
+                "hdop": None,
+            }
+        reason = self._release_locked(
+            self._resolve_engine(),
+            "GNSS fix 已过期（>10s），回退系统时钟/手动站点",
+        )
+        with self._lock:
+            self._last_sync_reason = reason
+
     def snapshot(self, now_utc: Optional[float] = None) -> Dict[str, Any]:
-        """只读快照。字段口径见模块文档。"""
+        """读取快照；缓存 fix 到期时执行一次幂等回退，不访问硬件。"""
         now = _now(now_utc)
+        self._expire_fix_record_if_needed(now)
         with self._lock:
             time_applied = self._time_applied
             time_source = self._time_source
@@ -761,6 +814,22 @@ class RuntimeSources:
             "reason": "未设置站址（无 GNSS 定位且未手动配置）",
         }
 
+    @staticmethod
+    def _engine_follows_system(engine: Any) -> bool:
+        """GNSS 只能在用户仍跟随系统时授时，不能重置暂停/跳时/倍率。"""
+        checker = getattr(engine, "is_following_system", None)
+        if not callable(checker):
+            # 兼容旧注入对象；真实 TimeEngine 始终提供该查询。
+            return True
+        try:
+            return bool(checker())
+        except Exception:
+            return False
+
+    def _preserved_simulation_reason(self) -> str:
+        return ("GNSS UTC 未写入：时间引擎未跟随系统（暂停/模拟/快转或"
+                "状态不可确认），保留当前时刻与倍率")
+
     # ------------------------------------------------------------------
     # 显式 GNSS → 时间/站址接线
     # ------------------------------------------------------------------
@@ -780,21 +849,24 @@ class RuntimeSources:
             level = (TIME_SOURCE_PPS if _has_pps(self._gnss, gnss_info)
                      else TIME_SOURCE_NMEA)
             if dt is not None and engine is not None:
-                try:
-                    engine.set_unix(dt.timestamp())
-                    # set_unix 会进入仿真时刻；保持 1x 前进，避免时钟被冻住。
-                    resume = getattr(engine, "resume", None)
-                    if callable(resume):
-                        resume(1.0)
-                except Exception as e:  # noqa: BLE001 - 失败要如实标注
-                    reason = f"时间引擎更新失败（{type(e).__name__}: {e}）"
+                if not self._engine_follows_system(engine):
+                    reason = self._preserved_simulation_reason()
                 else:
-                    with self._lock:
-                        self._time_applied = True
-                        self._time_source = level
-                        self._time_precision = TIME_SOURCE_PRECISION[level]
-                        self._last_time_utc = _iso_utc(dt.timestamp())
-                    reason = f"GNSS UTC 已写入时间引擎（{level}）"
+                    try:
+                        engine.set_unix(dt.timestamp())
+                        # 仅在跟随系统时进入 GNSS 实时授时；用户暂停/倍率不变。
+                        resume = getattr(engine, "resume", None)
+                        if callable(resume):
+                            resume(1.0)
+                    except Exception as e:  # noqa: BLE001 - 失败要如实标注
+                        reason = f"时间引擎更新失败（{type(e).__name__}: {e}）"
+                    else:
+                        with self._lock:
+                            self._time_applied = True
+                            self._time_source = level
+                            self._time_precision = TIME_SOURCE_PRECISION[level]
+                            self._last_time_utc = _iso_utc(dt.timestamp())
+                        reason = f"GNSS UTC 已写入时间引擎（{level}）"
             elif dt is None:
                 reason = ("GNSS 已定位但缺完整 UTC（需 RMC/ZDA 日期），"
                           "未改授时；时间源保持系统时钟")
@@ -872,6 +944,8 @@ class RuntimeSources:
                 "alt_m": alt if valid else None,
                 "accuracy_m": acc if valid else None,
                 "timestamp": ts,
+                # 缓存新鲜度按本机收到 fix 的时刻计算，不拿 NMEA 的 UTC 代替。
+                "observed_at": _now(None),
                 "antenna": _normalize_antenna(data.get("antenna")),
                 "satellites": sats if valid else None,
                 "hdop": hdop if valid else None,
@@ -883,23 +957,26 @@ class RuntimeSources:
                 engine, "GNSS 无有效定位，回退系统时钟/手动站点")
         else:
             if utc is not None and engine is not None:
-                try:
-                    engine.set_unix(utc.timestamp())
-                    # set_unix 会进入仿真时刻；保持 1x 前进，避免时钟被冻住。
-                    resume = getattr(engine, "resume", None)
-                    if callable(resume):
-                        resume(1.0)
-                except Exception as e:  # noqa: BLE001 - 失败要如实标注
-                    reason = self._clear_time(
-                        engine,
-                        f"时间引擎更新失败（{type(e).__name__}: {e}）")
+                if not self._engine_follows_system(engine):
+                    reason = self._preserved_simulation_reason()
                 else:
-                    with self._lock:
-                        self._time_applied = True
-                        self._time_source = TIME_SOURCE_NMEA
-                        self._time_precision = TIME_SOURCE_PRECISION[TIME_SOURCE_NMEA]
-                        self._last_time_utc = _iso_utc(utc.timestamp())
-                    reason = f"GNSS UTC 已写入时间引擎（{TIME_SOURCE_NMEA}）"
+                    try:
+                        engine.set_unix(utc.timestamp())
+                        # 仅在跟随系统时恢复 1x；暂停/跳时/快转由用户控制。
+                        resume = getattr(engine, "resume", None)
+                        if callable(resume):
+                            resume(1.0)
+                    except Exception as e:  # noqa: BLE001 - 失败要如实标注
+                        reason = self._clear_time(
+                            engine,
+                            f"时间引擎更新失败（{type(e).__name__}: {e}）")
+                    else:
+                        with self._lock:
+                            self._time_applied = True
+                            self._time_source = TIME_SOURCE_NMEA
+                            self._time_precision = TIME_SOURCE_PRECISION[TIME_SOURCE_NMEA]
+                            self._last_time_utc = _iso_utc(utc.timestamp())
+                        reason = f"GNSS UTC 已写入时间引擎（{TIME_SOURCE_NMEA}）"
             elif utc is None:
                 # 每秒轮询的顺序是：完整 fix（含 utc_datetime）先写授时，
                 # 随后天空图入口又用只带 hhmmss 的 fix 调一次 record_fix。

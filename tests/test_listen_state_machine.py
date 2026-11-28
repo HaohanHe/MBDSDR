@@ -42,6 +42,35 @@ class _TrickleStream:
         pass
 
 
+class _FiniteRecordStream:
+    """确定性喂入固定块；耗尽后正常结束，可注入读/释放异常。"""
+
+    def __init__(self, blocks=1, failure_stage=None):
+        import numpy as np
+
+        self._iq = np.ones(16, dtype=np.complex64)
+        self._blocks = int(blocks)
+        self._failure_stage = failure_stage
+        self.read_calls = 0
+        self.flushes = 0
+
+    def read(self):
+        self.read_calls += 1
+        if self._failure_stage == "read":
+            raise RuntimeError("read failed")
+        if self.read_calls > self._blocks:
+            return None, -1
+        return self._iq, len(self._iq)
+
+    def flush(self):
+        self.flushes += 1
+        if self._failure_stage == "flush":
+            raise RuntimeError("flush failed")
+
+    def stop_reader(self):
+        pass
+
+
 def test_record_tap_skips_copy_when_disabled(qtapp):
     """未录音时 RecordTap 只排水、不复制、不回调（idle 态不该白烧 CPU）。
 
@@ -69,6 +98,192 @@ def test_record_tap_skips_copy_when_disabled(qtapp):
     finally:
         tap.shutdown()
         tap.wait(2000)
+
+
+@pytest.mark.parametrize("stage", ["read", "enabled", "copy", "flush", "callback"])
+def test_record_tap_stage_failure_reports_once_and_stops(qtapp, monkeypatch,
+                                                         caplog, stage):
+    """任一阶段异常都必须越过线程边界：留栈、上报一次、停止并清运行标记。"""
+    import logging
+    import numpy as np
+    from receive_pipeline import RecordTap
+
+    caplog.set_level(logging.ERROR, logger="receive_pipeline")
+    stream = _FiniteRecordStream(blocks=3, failure_stage=stage)
+    callbacks = []
+
+    def on_iq(iq):
+        callbacks.append(iq)
+        if stage == "callback":
+            raise RuntimeError("callback failed")
+
+    def enabled():
+        if stage == "enabled":
+            raise RuntimeError("enabled failed")
+        return True
+
+    if stage == "copy":
+        def broken_copy(*_args, **_kwargs):
+            raise RuntimeError("copy failed")
+
+        monkeypatch.setattr(np, "array", broken_copy)
+
+    tap = RecordTap(stream, on_iq, enabled=enabled)
+    failures = []
+    tap.record_failed.connect(failures.append)
+
+    tap.run()  # 同步驱动公开线程入口，异常不得逃逸到测试线程
+
+    assert failures == [f"{stage}: RuntimeError: {stage} failed"]
+    assert tap._running is False
+    assert stream.read_calls == 1, "失败后不得继续消费后续块"
+    assert len(callbacks) == (1 if stage == "callback" else 0)
+    assert any(record.name == "receive_pipeline" and record.exc_info
+               and stage in record.getMessage() for record in caplog.records), \
+        "阶段异常必须记录完整异常栈"
+
+
+def test_record_tap_normal_exhaustion_emits_no_failure(qtapp):
+    """正常耗尽不是故障：回调/排水照常完成，但不发终止失败。"""
+    import numpy as np
+    from receive_pipeline import RecordTap
+
+    stream = _FiniteRecordStream(blocks=2)
+    callbacks = []
+    tap = RecordTap(stream, lambda iq: callbacks.append(iq))
+    failures = []
+    tap.record_failed.connect(failures.append)
+
+    tap.run()
+
+    assert failures == []
+    assert tap._running is False
+    assert stream.read_calls == 3
+    assert stream.flushes == 2
+    assert len(callbacks) == 2
+    assert all(isinstance(iq, np.ndarray) for iq in callbacks)
+
+
+def test_record_tap_handled_callback_error_keeps_recording(qtapp):
+    """MainWindow 自己收口的普通写盘错误不得冒出回调杀死 tap。"""
+    from receive_pipeline import RecordTap
+
+    stream = _FiniteRecordStream(blocks=2)
+    handled = []
+
+    def on_iq(_iq):
+        try:
+            raise OSError("disk full")
+        except OSError as exc:
+            handled.append(str(exc))
+
+    tap = RecordTap(stream, on_iq)
+    failures = []
+    tap.record_failed.connect(failures.append)
+
+    tap.run()
+
+    assert handled == ["disk full", "disk full"]
+    assert failures == []
+    assert stream.flushes == 2
+    assert tap._running is False
+
+
+def test_pipeline_forwards_record_failed(qtapp):
+    """RecordTap 的终止原因必须原样穿过 ReceivePipeline。"""
+    from receive_pipeline import ReceivePipeline, SharedDemodConfig
+
+    class _Gen:
+        num_bins = 64
+        fft_size = 64
+
+    pipe = ReceivePipeline(
+        read_fn=lambda n: None, sr=960000.0, gen=_Gen(),
+        center_getter=lambda: 100e6, main_vfo_dsp=None, vfo2_dsp=None,
+        player=None, config=SharedDemodConfig(mode="FM"),
+        on_record_iq=lambda iq: None)
+    failures = []
+    pipe.record_failed.connect(failures.append)
+    try:
+        pipe._record.record_failed.emit("callback: RuntimeError: injected")
+        assert failures == ["callback: RuntimeError: injected"]
+    finally:
+        pipe.shutdown()
+
+
+def test_pipeline_record_failure_ignores_old_and_aborts_current():
+    """旧管线延迟信号忽略；当前录音先标不完整，再拆链路恢复。"""
+    from types import SimpleNamespace
+    from main_window import MainWindow
+
+    current = object()
+    events = []
+    stub = SimpleNamespace(
+        _pipeline=current,
+        _health_has_data=True,
+        _recording=True,
+        _report_record_abort=lambda reason: events.append(("abort", reason)),
+        _handle_backend_lost=lambda msg, code="": events.append(
+            ("teardown", msg, code)),
+    )
+    reason = "callback: RuntimeError: injected"
+    message = f"录音数据线程失败：{reason}"
+
+    MainWindow._on_pipeline_record_failed(stub, object(), reason)
+    assert events == []
+    assert stub._health_has_data is True
+
+    MainWindow._on_pipeline_record_failed(stub, current, reason)
+    assert stub._health_has_data is False
+    assert events == [("abort", message), ("teardown", message, "sdr_error")]
+
+
+def test_pipeline_record_failure_inactive_only_tears_down():
+    """未录音时只收尾链路，不得凭空生成/中止一个录音段。"""
+    from types import SimpleNamespace
+    from main_window import MainWindow
+
+    current = object()
+    events = []
+    stub = SimpleNamespace(
+        _pipeline=current,
+        _health_has_data=True,
+        _recording=False,
+        _report_record_abort=lambda reason: events.append(("abort", reason)),
+        _handle_backend_lost=lambda msg, code="": events.append(
+            ("teardown", msg, code)),
+    )
+
+    MainWindow._on_pipeline_record_failed(stub, current, "flush: OSError: bad")
+    assert stub._health_has_data is False
+    assert events == [("teardown", "录音数据线程失败：flush: OSError: bad",
+                       "sdr_error")]
+
+
+def test_pipeline_record_failure_tears_down_when_abort_raises():
+    """中止记账自身报错也不能跳过拆链路，避免已死的 tap 继续冒充在线。"""
+    from types import SimpleNamespace
+    from main_window import MainWindow
+
+    current = object()
+    events = []
+
+    def abort(reason):
+        events.append(("abort", reason))
+        raise RuntimeError("sidecar failed")
+
+    stub = SimpleNamespace(
+        _pipeline=current,
+        _health_has_data=True,
+        _recording=True,
+        _report_record_abort=abort,
+        _handle_backend_lost=lambda msg, code="": events.append(
+            ("teardown", msg, code)),
+    )
+
+    with pytest.raises(RuntimeError, match="sidecar failed"):
+        MainWindow._on_pipeline_record_failed(stub, current, "read: bad")
+    assert [event[0] for event in events] == ["abort", "teardown"]
 
 
 @pytest.fixture(scope="module")

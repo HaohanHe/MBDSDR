@@ -140,7 +140,123 @@ int main() {
         check(chunked.rejectedCount() == 0, "chunked produced no rejects");
     }
 
-    // --- 5. verifyChecksum unit behaviour ---------------------------------
+    // --- 5. GGA quality 0 invalidates a previous position ------------------
+    // 录制样例·非硬件 NOT HARDWARE (derived from the recorded sample above).
+    {
+        NmeaParser p;
+        const QByteArray valid = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
+        const QByteArray invalid = "$GPGGA,123520,4807.038,N,01131.000,E,0,00,0.9,545.4,M,46.9,M,,*44\r\n";
+
+        p.feed(valid);
+        check(p.fix().hasPosition, "valid GGA has a position");
+        p.feed(invalid);
+        check(!p.fix().hasPosition, "quality-0 GGA clears hasPosition");
+        check(!p.fix().isValid(), "quality-0 GGA is not a valid fix");
+        check(p.fix().fixQuality == FixQuality::Invalid, "quality-0 GGA sets Invalid quality");
+        p.feed(valid);
+        check(p.fix().hasPosition, "valid GGA restores hasPosition");
+        check(p.fix().fixQuality == FixQuality::GpsFix, "valid GGA restores quality");
+    }
+
+    // --- 6. RMC status V invalidates a previous position -------------------
+    // 录制样例·非硬件 NOT HARDWARE (derived from the recorded sample above).
+    {
+        NmeaParser p;
+        const QByteArray validGga = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
+        const QByteArray valid = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n";
+        const QByteArray invalid = "$GPRMC,123520,V,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*77\r\n";
+
+        p.feed(validGga);
+        p.feed(valid);
+        check(p.fix().hasPosition, "valid RMC has a position");
+        p.feed(invalid);
+        check(!p.fix().hasPosition, "status-V RMC clears hasPosition");
+        check(!p.fix().isValid(), "status-V RMC is not a valid fix");
+        check(p.fix().fixQuality == FixQuality::Invalid,
+              "status-V RMC clears stale fix quality");
+        p.feed(valid);
+        check(p.fix().hasPosition, "valid RMC restores hasPosition");
+        check(p.fix().fixQuality == FixQuality::GpsFix,
+              "valid RMC restores a conservative GPS quality");
+    }
+
+    // --- 7. Valid RMC never downgrades a finer GGA quality -----------------
+    // 合成协议样例·非硬件 NOT HARDWARE (synthetic protocol fixture).
+    {
+        NmeaParser p;
+        const QByteArray dgps = "$GPGGA,123519,4807.038,N,01131.000,E,2,08,0.9,545.4,M,46.9,M,,*44\r\n";
+        const QByteArray rtk = "$GPGGA,123519,4807.038,N,01131.000,E,4,08,0.9,545.4,M,46.9,M,,*42\r\n";
+        const QByteArray validRmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n";
+
+        p.feed(dgps);
+        check(p.fix().fixQuality == FixQuality::DgpsFix, "GGA reports DGPS quality");
+        p.feed(validRmc);
+        check(p.fix().fixQuality == FixQuality::DgpsFix,
+              "valid RMC preserves DGPS quality from GGA");
+
+        p.feed(rtk);
+        check(p.fix().fixQuality == FixQuality::RtkFixed, "GGA reports RTK fixed quality");
+        p.feed(validRmc);
+        check(p.fix().fixQuality == FixQuality::RtkFixed,
+              "valid RMC preserves RTK fixed quality from GGA");
+    }
+
+    // --- 8. Empty coordinates never become a 0,0 position ------------------
+    // 录制样例·非硬件 NOT HARDWARE (derived from the recorded sample above).
+    {
+        NmeaParser p;
+        const QByteArray validGga = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
+        const QByteArray emptyGga = "$GPGGA,123521,,,,,1,08,0.9,545.4,M,46.9,M,,*75\r\n";
+        const QByteArray validRmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n";
+        const QByteArray emptyRmc = "$GPRMC,123521,A,,,,,022.4,084.4,230394,003.1,W*58\r\n";
+        const double lat = 48.0 + 7.038/60.0;
+        const double lon = 11.0 + 31.000/60.0;
+
+        p.feed(validGga);
+        p.feed(emptyGga);
+        check(p.fix().hasPosition, "empty GGA coordinates preserve hasPosition");
+        check(closeEnough(p.fix().latitude, lat, 1e-9) &&
+              closeEnough(p.fix().longitude, lon, 1e-9), "empty GGA coordinates preserve position");
+        p.feed(validRmc);
+        p.feed(emptyRmc);
+        check(p.fix().hasPosition, "empty RMC coordinates preserve hasPosition");
+        check(closeEnough(p.fix().latitude, lat, 1e-9) &&
+              closeEnough(p.fix().longitude, lon, 1e-9), "empty RMC coordinates preserve position");
+    }
+
+    // --- 8. Interleaved constellations keep independent GSV assemblies ----
+    // 合成协议样例·非硬件 NOT HARDWARE (synthetic protocol fixture).
+    {
+        NmeaParser p;
+        const auto hasSat = [](const GnssFix& f, int prn, int elev, int azim, int snr) {
+            for (const auto& s : f.visibleSatellites)
+                if (s.prn == prn && s.elevation == elev && s.azimuth == azim && s.snr == snr)
+                    return true;
+            return false;
+        };
+
+        p.feed("$GPGSV,2,1,05,01,40,083,42,02,17,306,35*70\r\n");
+        p.feed("$GNGSV,2,1,05,01,60,123,48,03,20,234,44*6E\r\n");
+        check(p.fix().visibleSatellites.empty(), "incomplete GSV assemblies stay unpublished");
+
+        p.feed("$GPGSV,2,2,05,03,07,260,30,04,28,165,41*76\r\n");
+        check(p.fix().visibleSatellites.size() == 4,
+              "completed GPS GSV publishes only its own complete assembly");
+        check(hasSat(p.fix(), 1, 40, 83, 42) && hasSat(p.fix(), 2, 17, 306, 35) &&
+              hasSat(p.fix(), 3, 7, 260, 30) && hasSat(p.fix(), 4, 28, 165, 41) &&
+              !hasSat(p.fix(), 1, 60, 123, 48), "incomplete Galileo fields stay unpublished");
+
+        p.feed("$GNGSV,2,2,05,04,30,345,46*55\r\n");
+        check(p.fix().visibleSatellites.size() == 7,
+              "completed Galileo GSV preserves completed GPS satellites");
+        check(hasSat(p.fix(), 1, 40, 83, 42) && hasSat(p.fix(), 2, 17, 306, 35) &&
+              hasSat(p.fix(), 3, 7, 260, 30) && hasSat(p.fix(), 4, 28, 165, 41),
+              "GPS PRN/elevation/azimuth/SNR unchanged");
+        check(hasSat(p.fix(), 1, 60, 123, 48) && hasSat(p.fix(), 3, 20, 234, 44) &&
+              hasSat(p.fix(), 4, 30, 345, 46), "Galileo PRN/elevation/azimuth/SNR unchanged");
+    }
+
+    // --- 9. verifyChecksum unit behaviour ---------------------------------
     check(NmeaParser::verifyChecksum("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"),
           "verifyChecksum accepts known-good *47");
     check(!NmeaParser::verifyChecksum("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48"),

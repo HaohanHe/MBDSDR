@@ -66,7 +66,11 @@ class _SystemLocation implements LocationService {
   @override
   LocationStatus get status => LocationStatus.available;
   @override
-  Station? get station => _neutralStation;
+  Station? get station => StationObservation(
+    lat: _neutralStation.lat,
+    lon: _neutralStation.lon,
+    observedAt: DateTime.now(),
+  );
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override

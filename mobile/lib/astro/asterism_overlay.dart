@@ -33,8 +33,11 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:mbdsdr_mobile/astro/dso.dart';
 import 'package:mbdsdr_mobile/astro/sky_projection.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart';
+
+export 'package:mbdsdr_mobile/astro/sky_transform.dart' show SkySite;
 
 /// `stars.bin` 的魔数，与 `scripts/build_mobile_sky_assets.py` 的 MAGIC 一致。
 const String kStarsMagic = 'MBSKYD01';
@@ -183,13 +186,6 @@ AsterismCatalog parseAsterismsJson(String jsonText) {
   );
 }
 
-/// 观测站址。
-class SkySite {
-  const SkySite({required this.latDeg, required this.lonDeg});
-  final double latDeg;
-  final double lonDeg;
-}
-
 /// 一条准备画的屏幕线段。
 class OverlaySegment {
   const OverlaySegment({
@@ -248,6 +244,7 @@ class OverlayResult {
     required this.starScreenPoints,
     required this.starHips,
     required this.jdUt1,
+    required this.dsos,
   });
 
   /// 按"视场内成员数"降序——最该被认出来的排前面。
@@ -258,6 +255,9 @@ class OverlayResult {
   final List<int> starHips;
 
   final double jdUt1;
+
+  /// 视场内、地平线上的 DSO 目录符号。
+  final List<ProjectedDso> dsos;
 
   bool get hasAnything => asterisms.isNotEmpty;
 
@@ -276,10 +276,12 @@ class SkyOverlayEngine {
     required this.stars,
     required this.catalog,
     this.limitMag = 6.5,
+    this.dsos = const <DsoObject>[],
   })  : _byHip = {
           for (final s in stars)
             if (s.hip != 0) s.hip: s,
-        };
+        },
+        _dsoEngine = DsoOverlayEngine(dsos);
 
   final List<SkyStar> stars;
   final AsterismCatalog catalog;
@@ -287,7 +289,11 @@ class SkyOverlayEngine {
   /// 显示到多暗。比这更暗的星不画点（但星官线仍可能用到，因为端点强制包含）。
   final double limitMag;
 
+  /// 只来自打包 DSO 目录；未知字段由解析层保留 null。
+  final List<DsoObject> dsos;
+
   final Map<int, SkyStar> _byHip;
+  final DsoOverlayEngine _dsoEngine;
 
   /// 计算当前视场的叠加结果。
   OverlayResult compute({
@@ -449,11 +455,14 @@ class SkyOverlayEngine {
       ptHips.add(s.hip);
     }
 
+    final dsos = _dsoEngine.compute(site: site, jdUt1: jdUt1, view: view);
+
     return OverlayResult(
       asterisms: presences,
       starScreenPoints: pts,
       starHips: ptHips,
       jdUt1: jdUt1,
+      dsos: dsos,
     );
   }
 
@@ -483,6 +492,18 @@ class SkyOverlayEngine {
     final hip = hips[bestIdx];
     return _byHip[hip];
   }
+
+  /// DSO 中心拾取：在已投影且地平线上的目录条目中返回最近目标。
+  DsoHit? pickDso({
+    required AzAlt center,
+    required List<ProjectedDso> projected,
+    required double maxSeparationDeg,
+  }) =>
+      _dsoEngine.pickDso(
+        center: center,
+        projected: projected,
+        maxSeparationDeg: maxSeparationDeg,
+      );
 
   /// 某颗星此刻的地平坐标与身份（点星详情用）。
   AzAlt? starAltAz({

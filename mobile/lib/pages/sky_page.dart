@@ -4,14 +4,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:mbdsdr_mobile/app/readout_source.dart';
+import 'package:mbdsdr_mobile/app/station_controller.dart';
 import 'package:mbdsdr_mobile/app/tokens.dart';
-import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
 import 'package:mbdsdr_mobile/astro/coordinates.dart';
 import 'package:mbdsdr_mobile/astro/nav_satellites.dart';
 import 'package:mbdsdr_mobile/astro/passes.dart';
 import 'package:mbdsdr_mobile/astro/sgp4.dart';
 import 'package:mbdsdr_mobile/astro/tle.dart';
 import 'package:mbdsdr_mobile/astro/tle_freshness.dart';
+import 'package:mbdsdr_mobile/gnss/usb_gnss_controller.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/models/satellite_downlink.dart';
@@ -25,9 +26,10 @@ import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/satellite_capture.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
+import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
 
 /// 捕获后跳指天视图所需的目标几何；[target] 为 null 时 [reason] 说明缺什么。
-typedef CapturePointingTarget = ({AzEl? target, String? reason});
+typedef CapturePointingTarget = ({AzEl? target, Tle? tle, String? reason});
 
 /// 天空页逻辑收口：注入 TleClient / LocationService / OrientationService，
 /// 便于 widget 测试灌 fake。绝不伪造坐标/姿态。
@@ -38,11 +40,21 @@ class SkyController extends ChangeNotifier {
     required OrientationService orientationService,
     this.manualStation,
     this.radio,
+    this.usbGnss,
+    StationController? stationController,
     DateTime Function()? clock,
-  })  : _tle = tleClient,
-        _loc = locationService,
-        _ori = orientationService,
-        _clock = clock ?? DateTime.now;
+  }) : _tle = tleClient,
+       _loc = locationService,
+       _ori = orientationService,
+       _clock = clock ?? DateTime.now {
+    _stationState =
+        stationController ??
+        StationController(
+          usbGnss: usbGnss,
+          manualStationProvider: () => manualStation,
+        );
+    _ownedStationState = stationController == null ? _stationState : null;
+  }
 
   final TleClient _tle;
   final LocationService _loc;
@@ -56,11 +68,17 @@ class SkyController extends ChangeNotifier {
   /// 测试注入 fake；缺省（null）时捕获入口退化为诚实提示。
   final RadioApi? radio;
 
+  /// 外接 USB GNSS 的真实内存态；坐标不落盘，手填站址优先级更高。
+  final UsbGnssController? usbGnss;
+
+  late final StationController _stationState;
+  StationController? _ownedStationState;
+
   StreamSubscription<Station>? _locSub;
+  StreamSubscription<void>? _locUnavailableSub;
   StreamSubscription<DeviceOrientation>? _oriSub;
 
   TleGroup _group = TleGroup.stations;
-  Station? _station;
   LocationStatus _locStatus = LocationStatus.locating;
   List<Tle> _tles = const [];
   List<SatVisibility> _visible = const [];
@@ -100,14 +118,19 @@ class SkyController extends ChangeNotifier {
 
   // ---- 只读状态 ----
   TleGroup get group => _group;
-  Station? get station => _station;
+  Station? get station => _stationState.station;
+  StationController get stationController => _stationState;
+  bool get stationFromUsb => _stationState.source == StationSource.usbGnss;
+  UsbGnssStatus? get usbGnssStatus => usbGnss?.status;
+  String? get usbGnssError => usbGnss?.error;
+  String? get usbGnssLimitation => usbGnss?.session?.limitation;
   LocationStatus get locStatus => _locStatus;
   List<SatVisibility> get visible => List.unmodifiable(_visible);
   List<Pass> get passes => List.unmodifiable(_passes);
 
   /// 在视导航卫星（SGP4 预测，非实时接收）；无导航星历时为空。
   List<SatVisibility> get visibleNav {
-    final st = _station;
+    final st = station;
     final t = _geometryTime;
     if (st == null || t == null || _navTles.isEmpty) {
       return const <SatVisibility>[];
@@ -169,7 +192,7 @@ class SkyController extends ChangeNotifier {
   ///     走卡片诚实空态，绝不编一个多普勒数字。
   double? get dopplerHz {
     final SatVisibility? v = selectedVisibility;
-    final Station? st = _station;
+    final Station? st = station;
     final DateTime? gt = _geometryTime;
     if (v == null || st == null || gt == null) return null;
     final SatDownlink? dl = satelliteDownlink(v.tle.catalogNumber);
@@ -207,7 +230,9 @@ class SkyController extends ChangeNotifier {
       }
       _dopplerTimer?.cancel();
       _dopplerTimer = Timer.periodic(
-          AppTokens.dopplerAutoTickPeriod, (_) => _dopplerTick());
+        AppTokens.dopplerAutoTickPeriod,
+        (_) => _dopplerTick(),
+      );
       _dopplerTick(); // 开启立即拍一拍，不空等一个节拍
     } else {
       _dopplerTimer?.cancel();
@@ -229,7 +254,7 @@ class SkyController extends ChangeNotifier {
     final r = radio;
     if (r == null || r.status != ConnectionStatus.connected) return;
     final v = selectedVisibility;
-    final st = _station;
+    final st = station;
     if (v == null || st == null) return;
     if (isPreview) return; // 时间预览中不改频
     final SatDownlink? dl = satelliteDownlink(v.tle.catalogNumber);
@@ -250,17 +275,35 @@ class SkyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 启动监听（位置 + 姿态流）。
+  /// 启动监听（系统定位 + 姿态 + 共享有效测站状态）。
   void start() {
-    _locSub = _loc.stationStream.listen((s) {
-      _station = s;
-      _recomputeGeometry();
-      notifyListeners();
-    });
+    _stationState.addListener(_onStationChanged);
+    _locSub = _loc.stationStream.listen(_stationState.updateSystemStation);
+    _locUnavailableSub = _loc.stationUnavailableStream.listen(
+      (_) => _stationState.clearSystemStation(),
+    );
     _oriSub = _ori.stream.listen((o) {
       _orientation = o;
       notifyListeners();
     });
+    _syncLocationStatus();
+  }
+
+  void _onStationChanged() {
+    _syncLocationStatus();
+    _recomputeGeometry();
+    notifyListeners();
+  }
+
+  void _syncLocationStatus() {
+    if (station != null) {
+      _locStatus = LocationStatus.available;
+    } else if (_loc.status == LocationStatus.available) {
+      // 服务曾返回位置，但共享仲裁器已拒绝缺失/过期观测时间。
+      _locStatus = LocationStatus.unavailable;
+    } else {
+      _locStatus = _loc.status;
+    }
   }
 
   void select(String name) {
@@ -290,7 +333,7 @@ class SkyController extends ChangeNotifier {
       radio: r,
       pass: p,
       tle: tle,
-      station: _station,
+      station: station,
       now: _clock(),
     );
   }
@@ -300,7 +343,7 @@ class SkyController extends ChangeNotifier {
   /// [target] 为 null 表示无法从真实数据算出当前 az/el，[reason] 说明缺什么；
   /// 调用方必须放弃跳转并如实提示，绝不拿过境预测值或 (0, 0) 顶替。
   CapturePointingTarget currentPointingTarget(Pass p) {
-    final st = _station;
+    final st = station;
     if (st == null) {
       return (target: null, reason: '缺少本站坐标，无法计算当前方位/仰角');
     }
@@ -317,6 +360,7 @@ class SkyController extends ChangeNotifier {
     try {
       return (
         target: azElAt(Sgp4(tle), _clock().toUtc(), st),
+        tle: tle,
         reason: null,
       );
     } on Sgp4Exception {
@@ -333,6 +377,7 @@ class SkyController extends ChangeNotifier {
     _tles = const [];
     _visible = const [];
     _passes = const [];
+    _geometryTime = null;
     _selectedName = null;
     refresh();
   }
@@ -343,20 +388,19 @@ class SkyController extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      if (manualStation != null) {
-        _station = manualStation;
-        _locStatus = LocationStatus.available;
-      } else if (_station == null) {
-        // 已有站址时不再每次解析定位：切换 TLE 分组只需要换星历。
-        // 位置更新由 _loc.stationStream 持续回灌（start() 已订阅）。
+      _stationState.refresh();
+      if (station == null) {
+        // 已有有效站址时不再每次解析定位：切换 TLE 分组只需要换星历。
+        // 位置更新由 _loc.stationStream 持续接入共享状态（start() 已订阅）。
         _locStatus = await _loc.resolve();
-        if (_locStatus != LocationStatus.available || _loc.station == null) {
+        _stationState.updateSystemStation(_loc.station);
+        if (station == null) {
           _refreshing = false;
           notifyListeners();
           return;
         }
-        _station = _loc.station;
       }
+      _syncLocationStatus();
 
       final fetched = await _tle.fetch(_group);
       _tles = fetched;
@@ -380,25 +424,40 @@ class SkyController extends ChangeNotifier {
   }
 
   void _recomputeGeometry() {
-    final st = _station;
-    if (st == null) return;
-    if (_tles.isEmpty) {
-      // 该分组没有可用 TLE：清空星点/过境/选中，绝不把上一组的列表
-      // 继续挂在新的分组名下（实机切到 noaa 时曾继续显示 stations 的 ISS）。
-      _visible = const [];
-      _passes = const [];
-      _selectedName = null;
+    final st = station;
+    if (st == null) {
+      _clearGeometry();
       return;
     }
+    if (_tles.isEmpty) {
+      _clearGeometry();
+      return;
+    }
+      // 该分组没有可用 TLE：清空星点/过境/选中，绝不把上一组的列表
+      // 继续挂在新的分组名下（实机切到 noaa 时曾继续显示 stations 的 ISS）。
     final now = _clock().toUtc();
     _geometryTime = now;
     _visible = visibleAt(now, _tles, st);
-    _passes = predictPasses(_tles, st, hours: 24, stepSeconds: 60, startTime: now);
+    _passes = predictPasses(
+      _tles,
+      st,
+      hours: 24,
+      stepSeconds: 60,
+      startTime: now,
+    );
     // 选中失效则清空。
     if (_selectedName != null &&
         !_visible.any((v) => v.name == _selectedName)) {
       _selectedName = null;
     }
+  }
+
+  void _clearGeometry() {
+    _visible = const [];
+    _passes = const [];
+    _geometryTime = null;
+    _selectedName = null;
+    _dopplerAppliedHz = null;
   }
 
   /// 拖拽时间滑条：进入/更新预览时刻。
@@ -424,8 +483,9 @@ class SkyController extends ChangeNotifier {
 
   void _applyPreview(Duration offset) {
     _previewOffset = offset;
-    final st = _station;
+    final st = station;
     if (st == null || _tles.isEmpty) {
+      _clearGeometry();
       notifyListeners();
       return;
     }
@@ -456,7 +516,10 @@ class SkyController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stationState.removeListener(_onStationChanged);
+    _ownedStationState?.dispose();
     _locSub?.cancel();
+    _locUnavailableSub?.cancel();
     _oriSub?.cancel();
     _previewTimer?.cancel();
     _dopplerTimer?.cancel();
@@ -476,13 +539,15 @@ class SkyPage extends StatefulWidget {
     @visibleForTesting OrientationService? orientationService,
     @visibleForTesting SkyController? controller,
     this.radio,
+    this.usbGnss,
+    this.stationController,
     @visibleForTesting DateTime Function()? clock,
     this.poseReporter,
-  })  : _tleClient = tleClient,
-        _locationService = locationService,
-        _orientationService = orientationService,
-        _controller = controller,
-        _clock = clock;
+  }) : _tleClient = tleClient,
+       _locationService = locationService,
+       _orientationService = orientationService,
+       _controller = controller,
+       _clock = clock;
 
   final Station? manualStation;
   final TleClient? _tleClient;
@@ -494,6 +559,12 @@ class SkyPage extends StatefulWidget {
 
   /// 真实/测试注入的射频接口：用于过境「捕获」。生产由外壳传入。
   final RadioApi? radio;
+
+  /// 外接 USB GNSS；生产由应用级 Provider 注入，坐标仅保留在内存。
+  final UsbGnssController? usbGnss;
+
+  /// 与指天、AI 共用的应用级有效测站状态；缺省时本页自建隔离实例。
+  final StationController? stationController;
   final DateTime Function()? _clock;
 
   /// 已配对手机的位姿上报器；透传给指天视图。null = 不显示上报控件。
@@ -511,7 +582,8 @@ class _SkyPageState extends State<SkyPage> {
   @override
   void initState() {
     super.initState();
-    _c = widget._controller ??
+    _c =
+        widget._controller ??
         SkyController(
           tleClient: widget._tleClient ?? TleClient(),
           locationService:
@@ -520,6 +592,8 @@ class _SkyPageState extends State<SkyPage> {
               widget._orientationService ?? ImuOrientationService(),
           manualStation: widget.manualStation,
           radio: widget.radio,
+          usbGnss: widget.usbGnss,
+          stationController: widget.stationController,
           clock: widget._clock,
         );
     _c.start();
@@ -572,6 +646,21 @@ class _SkyPageState extends State<SkyPage> {
             onPressed: _c.refreshing ? null : _c.refresh,
           ),
         ],
+        bottom: widget.usbGnss == null
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(28),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.spacingM,
+                    vertical: AppTokens.spacingS,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: UsbGnssStatusLine(controller: widget.usbGnss),
+                  ),
+                ),
+              ),
       ),
       body: _buildBody(),
     );
@@ -580,15 +669,15 @@ class _SkyPageState extends State<SkyPage> {
   /// 打开指天视图：站址与目标都取当前控制器的真实值，无站址时页面自会
   /// 显示诚实空态（不悄悄用 (0,0) 顶替）。
   void _openPointing() {
-    final Station? st = _c.station;
     final SatVisibility? v = _c.selectedVisibility;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PointingPage(
-          site: st == null ? null : SkySite(latDeg: st.lat, lonDeg: st.lon),
+          stationController: _c.stationController,
           orientationStream: _c.orientationStream,
           targetAzDeg: v?.az,
           targetElDeg: v?.el,
+          targetTle: v?.tle,
           targetLabel: v?.name,
           clock: widget._clock,
           poseReporter: widget.poseReporter,
@@ -598,14 +687,17 @@ class _SkyPageState extends State<SkyPage> {
   }
 
   Widget _buildBody() {
-    if (widget.manualStation == null) {
+    if (_c.station == null) {
       if (_c.locStatus == LocationStatus.locating) {
         return const Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            CircularProgressIndicator(),
-            SizedBox(height: AppTokens.spacingL),
-            Text('正在获取位置…', style: AppTokens.auxiliary),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: AppTokens.spacingL),
+              Text('正在获取位置…', style: AppTokens.auxiliary),
+            ],
+          ),
         );
       }
       if (_c.locStatus != LocationStatus.available) {
@@ -622,11 +714,13 @@ class _SkyPageState extends State<SkyPage> {
   /// 本站坐标来源：设置里手填的坐标标「手填」，系统定位标「系统定位」，
   /// 没有可核实来源时标「未知」，不猜。
   String _stationSource() {
-    if (_c.station == null) return ReadoutSources.unknown;
-    if (widget.manualStation != null) return ReadoutSources.manualStation;
-    return _c.locStatus == LocationStatus.available
-        ? ReadoutSources.systemLocation
-        : ReadoutSources.unknown;
+    return switch (_c.stationController.source) {
+      StationSource.manual => ReadoutSources.manualStation,
+      StationSource.usbGnss => ReadoutSources.usbGnss,
+      StationSource.systemLocation => ReadoutSources.systemLocation,
+      StationSource.desktopGateway => ReadoutSources.desktopGateway,
+      null => ReadoutSources.unknown,
+    };
   }
 
   Widget _buildMain() {
@@ -647,8 +741,8 @@ class _SkyPageState extends State<SkyPage> {
     Widget buildSide({required bool scrollable}) {
       Widget slot(Widget child, {int flex = 1, required double height}) =>
           scrollable
-              ? SizedBox(height: height, child: child)
-              : Expanded(flex: flex, child: child);
+          ? SizedBox(height: height, child: child)
+          : Expanded(flex: flex, child: child);
       // 竖屏：过境列表整体展开交给外层整页滚动。若列表自带滚动，手势会被
       // 内层吃掉、用户回不到上面的雷达，行尾「捕获」按钮也常被底部导航压住
       //（2026-11-23 模拟器实测：mw_80/81 只能滚到半条）。
@@ -668,7 +762,10 @@ class _SkyPageState extends State<SkyPage> {
             _ErrorBanner(error: _c.error!, onRetry: _c.refresh),
           // 顶部刷新指示：2px 发丝进度条，不抢视觉。
           if (_c.refreshing)
-            const LinearProgressIndicator(minHeight: 2, color: AppTokens.accent),
+            const LinearProgressIndicator(
+              minHeight: 2,
+              color: AppTokens.accent,
+            ),
           // 时空状态四格：复用真实 radio 连接/频率与选中目标；GNSS fix 流本端未接线
           // -> 走诚实空态（无 fix），绝不编造。
           // G6：已接通选中目标的瞬时多普勒读数（仅显值）；无目标/无下行频率时为 null。
@@ -736,21 +833,23 @@ class _SkyPageState extends State<SkyPage> {
               );
             },
           );
-    return Column(children: [
-      _StatusBar(
-        clock: _wallClock,
-        station: _c.station,
-        stationSource: _stationSource(),
-      ),
-      _TimeScrubber(
-        enabled: _c.station != null && _c.hasTle,
-        geometryTime: _c.geometryTime,
-        isPreview: _c.isPreview,
-        onSeek: _c.seekPreview,
-        onEnd: _c.endPreview,
-      ),
-      Expanded(child: body),
-    ]);
+    return Column(
+      children: [
+        _StatusBar(
+          clock: _wallClock,
+          station: _c.station,
+          stationSource: _stationSource(),
+        ),
+        _TimeScrubber(
+          enabled: _c.station != null && _c.hasTle,
+          geometryTime: _c.geometryTime,
+          isPreview: _c.isPreview,
+          onSeek: _c.seekPreview,
+          onEnd: _c.endPreview,
+        ),
+        Expanded(child: body),
+      ],
+    );
   }
 }
 
@@ -772,37 +871,47 @@ class _DopplerAutoControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String sub = enabled
-        ? '1 Hz 限幅闭环改频（对齐桌面）'
-        : '需已连接接收机并选中目录内目标';
+    final String sub = enabled ? '1 Hz 限幅闭环改频（对齐桌面）' : '需已连接接收机并选中目录内目标';
     return Container(
       constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
-      margin: const EdgeInsets.fromLTRB(AppTokens.spacingM, 0,
-          AppTokens.spacingM, AppTokens.spacingS),
+      margin: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        0,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
       padding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.spacingM, vertical: AppTokens.spacingS),
+        horizontal: AppTokens.spacingM,
+        vertical: AppTokens.spacingS,
+      ),
       decoration: AppTokens.cardDecoration(),
-      child: Row(children: [
-        Icon(value ? Icons.sync : Icons.tune,
+      child: Row(
+        children: [
+          Icon(
+            value ? Icons.sync : Icons.tune,
             size: AppTokens.iconSizeInlineLg,
-            color: value ? AppTokens.success : AppTokens.textSecondary),
-        const SizedBox(width: AppTokens.spacingS),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('实时多普勒补偿', style: AppTokens.body),
-              Text(sub,
+            color: value ? AppTokens.success : AppTokens.textSecondary,
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('实时多普勒补偿', style: AppTokens.body),
+                Text(
+                  sub,
                   style: AppTokens.auxiliary.copyWith(
                     fontSize: AppTokens.annotationFontSize,
                     color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-                  )),
-            ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        Switch(value: value, onChanged: enabled ? onChanged : null),
-      ]),
+          Switch(value: value, onChanged: enabled ? onChanged : null),
+        ],
+      ),
     );
   }
 }
@@ -833,13 +942,12 @@ class _StatusBar extends StatelessWidget {
     );
     final stationText = station == null
         ? '未定位'
-        : withSource(
-            '本站 ${station!.lat}, ${station!.lon}',
-            stationSource,
-          );
+        : withSource('本站 ${station!.lat}, ${station!.lon}', stationSource);
     return Container(
       padding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.spacingM, vertical: AppTokens.spacingS),
+        horizontal: AppTokens.spacingM,
+        vertical: AppTokens.spacingS,
+      ),
       decoration: const BoxDecoration(
         color: AppTokens.card1,
         border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
@@ -849,27 +957,38 @@ class _StatusBar extends StatelessWidget {
       // 换行但不省略；宽屏仍保持一行。
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          final Widget timeRow = Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.schedule,
-                size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-            const SizedBox(width: AppTokens.spacingS),
-            Text(timeText, style: AppTokens.mono),
-          ]);
-          final Widget stationRow =
-              Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.place,
-                size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-            const SizedBox(width: AppTokens.spacingS),
-            Flexible(
-              child: Text(stationText, style: AppTokens.auxiliary),
-            ),
-          ]);
+          final Widget timeRow = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.schedule,
+                size: AppTokens.iconSizeInline,
+                color: AppTokens.textSecondary,
+              ),
+              const SizedBox(width: AppTokens.spacingS),
+              Text(timeText, style: AppTokens.mono),
+            ],
+          );
+          final Widget stationRow = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.place,
+                size: AppTokens.iconSizeInline,
+                color: AppTokens.textSecondary,
+              ),
+              const SizedBox(width: AppTokens.spacingS),
+              Flexible(child: Text(stationText, style: AppTokens.auxiliary)),
+            ],
+          );
           if (constraints.maxWidth >= 420) {
-            return Row(children: [
-              timeRow,
-              const Spacer(),
-              Flexible(child: stationRow),
-            ]);
+            return Row(
+              children: [
+                timeRow,
+                const Spacer(),
+                Flexible(child: stationRow),
+              ],
+            );
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -919,20 +1038,26 @@ class _TimeScrubberState extends State<_TimeScrubber> {
     if (!widget.enabled) {
       return Container(
         padding: const EdgeInsets.symmetric(
-            horizontal: AppTokens.spacingM, vertical: AppTokens.spacingS),
+          horizontal: AppTokens.spacingM,
+          vertical: AppTokens.spacingS,
+        ),
         decoration: const BoxDecoration(
           color: AppTokens.card1,
           border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
         ),
-        child: const Row(children: [
-          Icon(Icons.history,
-              size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-          SizedBox(width: AppTokens.spacingS),
-          Expanded(
-            child: Text('需要本站与 TLE 后可拖拽预览时间',
-                style: AppTokens.auxiliary),
-          ),
-        ]),
+        child: const Row(
+          children: [
+            Icon(
+              Icons.history,
+              size: AppTokens.iconSizeInline,
+              color: AppTokens.textSecondary,
+            ),
+            SizedBox(width: AppTokens.spacingS),
+            Expanded(
+              child: Text('需要本站与 TLE 后可拖拽预览时间', style: AppTokens.auxiliary),
+            ),
+          ],
+        ),
       );
     }
 
@@ -949,64 +1074,79 @@ class _TimeScrubberState extends State<_TimeScrubber> {
     };
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(AppTokens.spacingM,
-          AppTokens.spacingS, AppTokens.spacingM, AppTokens.spacingS),
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
       decoration: const BoxDecoration(
         color: AppTokens.card1,
         border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
       ),
-      child: Row(children: [
-        const Icon(Icons.history,
-            size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-        const SizedBox(width: AppTokens.spacingS),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 2,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-              activeTrackColor: AppTokens.accent,
-              inactiveTrackColor: AppTokens.textAt(0.15),
-              thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
-              overlayColor: AppTokens.accent.withValues(alpha: 0.2),
-            ),
-            child: Slider(
-              min: -SkyController.previewRangeMinutes,
-              max: SkyController.previewRangeMinutes,
-              divisions: (SkyController.previewRangeMinutes * 2).round(),
-              value: value.clamp(-SkyController.previewRangeMinutes,
-                  SkyController.previewRangeMinutes),
-              onChanged: (v) {
-                setState(() {
-                  _dragMin = v;
-                  _scrubbing = true;
-                });
-                widget.onSeek(Duration(minutes: v.round()));
-              },
-              onChangeEnd: (_) {
-                setState(() {
-                  _dragMin = 0;
-                  _scrubbing = false;
-                });
-                widget.onEnd();
-              },
+      child: Row(
+        children: [
+          const Icon(
+            Icons.history,
+            size: AppTokens.iconSizeInline,
+            color: AppTokens.textSecondary,
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+                activeTrackColor: AppTokens.accent,
+                inactiveTrackColor: AppTokens.textAt(0.15),
+                thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
+                overlayColor: AppTokens.accent.withValues(alpha: 0.2),
+              ),
+              child: Slider(
+                min: -SkyController.previewRangeMinutes,
+                max: SkyController.previewRangeMinutes,
+                divisions: (SkyController.previewRangeMinutes * 2).round(),
+                value: value.clamp(
+                  -SkyController.previewRangeMinutes,
+                  SkyController.previewRangeMinutes,
+                ),
+                onChanged: (v) {
+                  setState(() {
+                    _dragMin = v;
+                    _scrubbing = true;
+                  });
+                  widget.onSeek(Duration(minutes: v.round()));
+                },
+                onChangeEnd: (_) {
+                  setState(() {
+                    _dragMin = 0;
+                    _scrubbing = false;
+                  });
+                  widget.onEnd();
+                },
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: AppTokens.spacingS),
-        Text(timeText, style: AppTokens.mono),
-        const SizedBox(width: AppTokens.spacingS),
-        Container(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.spacingS, vertical: 2),
-          decoration: BoxDecoration(
-            color: badgeColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+          const SizedBox(width: AppTokens.spacingS),
+          Text(timeText, style: AppTokens.mono),
+          const SizedBox(width: AppTokens.spacingS),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.spacingS,
+              vertical: 2,
+            ),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+            ),
+            child: Text(
+              badge,
+              style: AppTokens.auxiliary.copyWith(color: badgeColor),
+            ),
           ),
-          child: Text(badge,
-              style: AppTokens.auxiliary.copyWith(color: badgeColor)),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -1040,11 +1180,13 @@ class _GroupChips extends StatelessWidget {
             spacing: AppTokens.spacingS,
             runSpacing: AppTokens.spacingS,
             children: TleGroup.values
-                .map((g) => ChoiceChip(
-                      label: Text(g.query),
-                      selected: g == group,
-                      onSelected: (_) => onChanged(g),
-                    ))
+                .map(
+                  (g) => ChoiceChip(
+                    label: Text(g.query),
+                    selected: g == group,
+                    onSelected: (_) => onChanged(g),
+                  ),
+                )
                 .toList(),
           ),
           if (lastUpdated != null || freshnessLabel != null)
@@ -1091,13 +1233,21 @@ class _ErrorBanner extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
-      decoration: AppTokens.cardDecoration(color: AppTokens.danger.withValues(alpha: 0.12)),
-      child: Row(children: [
-        const Icon(Icons.cloud_off, color: AppTokens.danger, size: AppTokens.iconSizeInlineLg),
-        const SizedBox(width: AppTokens.spacingM),
-        Expanded(child: Text(error, style: AppTokens.body)),
-        TextButton(onPressed: onRetry, child: const Text('重试')),
-      ]),
+      decoration: AppTokens.cardDecoration(
+        color: AppTokens.danger.withValues(alpha: 0.12),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off,
+            color: AppTokens.danger,
+            size: AppTokens.iconSizeInlineLg,
+          ),
+          const SizedBox(width: AppTokens.spacingM),
+          Expanded(child: Text(error, style: AppTokens.body)),
+          TextButton(onPressed: onRetry, child: const Text('重试')),
+        ],
+      ),
     );
   }
 }
@@ -1119,8 +1269,7 @@ class _LocationEmpty extends StatelessWidget {
       LocationStatus.disabled => '定位服务未开启。过境预测需要您的位置。',
       LocationStatus.denied => '定位权限被拒绝，无法计算可见过境。',
       LocationStatus.deniedForever => '定位权限被永久拒绝，请在系统设置中开启。',
-      LocationStatus.unavailable =>
-        '定位服务已开启，但这一次拿不到位置（可能室内或卫星信号不足）。',
+      LocationStatus.unavailable => '定位服务已开启，但这一次拿不到位置（可能室内或卫星信号不足）。',
       LocationStatus.available => '',
     };
     // 「拿不到位置」不是权限问题，给「重试」而不是把用户丢进系统设置。
@@ -1128,18 +1277,21 @@ class _LocationEmpty extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppTokens.spacingL),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          // 定位空态插画图标（40px 略小于通用空态 48px，保持单栏内克制）。
-          const Icon(Icons.location_off, color: AppTokens.warning, size: 40),
-          const SizedBox(height: AppTokens.spacingL),
-          Text(msg, style: AppTokens.body, textAlign: TextAlign.center),
-          const SizedBox(height: AppTokens.spacingL),
-          FilledButton.icon(
-            onPressed: retryable ? onRetry : onEnable,
-            icon: Icon(retryable ? Icons.refresh : Icons.settings),
-            label: Text(retryable ? '重试定位' : '开启定位'),
-          ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 定位空态插画图标（40px 略小于通用空态 48px，保持单栏内克制）。
+            const Icon(Icons.location_off, color: AppTokens.warning, size: 40),
+            const SizedBox(height: AppTokens.spacingL),
+            Text(msg, style: AppTokens.body, textAlign: TextAlign.center),
+            const SizedBox(height: AppTokens.spacingL),
+            FilledButton.icon(
+              onPressed: retryable ? onRetry : onEnable,
+              icon: Icon(retryable ? Icons.refresh : Icons.settings),
+              label: Text(retryable ? '重试定位' : '开启定位'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1165,41 +1317,53 @@ class _GuidanceCard extends StatelessWidget {
       var d = (v.az - o.heading!) % 360.0;
       if (d > 180) d -= 360;
       aligned = d.abs() < tol;
-      azText = d >= 0 ? '右转 ${d.abs().toStringAsFixed(0)}°' : '左转 ${d.abs().toStringAsFixed(0)}°';
+      azText = d >= 0
+          ? '右转 ${d.abs().toStringAsFixed(0)}°'
+          : '左转 ${d.abs().toStringAsFixed(0)}°';
     }
     if (o.pitch == null) {
       elText = '仰角 ${v.el.toStringAsFixed(0)}°（姿态不可用）';
     } else {
       final d = v.el - o.pitch!;
       aligned = aligned && d.abs() < tol;
-      elText = d >= 0 ? '抬高手机 ${d.toStringAsFixed(0)}°' : '降低手机 ${(-d).toStringAsFixed(0)}°';
+      elText = d >= 0
+          ? '抬高手机 ${d.toStringAsFixed(0)}°'
+          : '降低手机 ${(-d).toStringAsFixed(0)}°';
     }
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
       decoration: AppTokens.cardDecoration(),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          Text(v.name, style: AppTokens.sectionTitle),
-          const Spacer(),
-          if (aligned)
-            const Text('已对准 ✓',
-                style: TextStyle(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(v.name, style: AppTokens.sectionTitle),
+              const Spacer(),
+              if (aligned)
+                const Text(
+                  '已对准 ✓',
+                  style: TextStyle(
                     color: AppTokens.success,
-                    fontWeight: AppTokens.weightSemi)),
-        ]),
-        const SizedBox(height: AppTokens.spacingS),
-        Text(azText, style: AppTokens.body),
-        Text(elText, style: AppTokens.body),
-        Text(
-          withSource(
-            '目标 az ${v.az.toStringAsFixed(0)}° / el ${v.el.toStringAsFixed(0)}°',
-            ReadoutSources.prediction,
+                    fontWeight: AppTokens.weightSemi,
+                  ),
+                ),
+            ],
           ),
-          style: AppTokens.mono,
-        ),
-      ]),
+          const SizedBox(height: AppTokens.spacingS),
+          Text(azText, style: AppTokens.body),
+          Text(elText, style: AppTokens.body),
+          Text(
+            withSource(
+              '目标 az ${v.az.toStringAsFixed(0)}° / el ${v.el.toStringAsFixed(0)}°',
+              ReadoutSources.prediction,
+            ),
+            style: AppTokens.mono,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1228,8 +1392,7 @@ class _PassList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (passes.isEmpty) {
-      const Widget empty =
-          Text('未来 24h 无可见过境', style: AppTokens.auxiliary);
+      const Widget empty = Text('未来 24h 无可见过境', style: AppTokens.auxiliary);
       return embedded
           ? const Padding(
               padding: EdgeInsets.all(AppTokens.spacingS),
@@ -1249,8 +1412,11 @@ class _PassList extends StatelessWidget {
         final hasDl = controller.hasDownlink(p);
         return ListTile(
           dense: true,
-          leading: const Icon(Icons.flight,
-              color: AppTokens.accent, size: AppTokens.iconSizeInlineLg),
+          leading: const Icon(
+            Icons.flight,
+            color: AppTokens.accent,
+            size: AppTokens.iconSizeInlineLg,
+          ),
           title: Text(p.name, style: AppTokens.body),
           subtitle: Text(
             withSource(
@@ -1268,10 +1434,7 @@ class _PassList extends StatelessWidget {
                 )
               : const Tooltip(
                   message: '无下行频率数据',
-                  child: Text(
-                    '无下行频率数据',
-                    style: AppTokens.auxiliary,
-                  ),
+                  child: Text('无下行频率数据', style: AppTokens.auxiliary),
                 ),
           onTap: () => controller.select(p.name),
         );
@@ -1291,7 +1454,8 @@ class _PassList extends StatelessWidget {
       messenger
         ..clearSnackBars()
         ..showSnackBar(
-            SnackBar(content: Text(msg, style: AppTokens.auxiliary)));
+          SnackBar(content: Text(msg, style: AppTokens.auxiliary)),
+        );
       return;
     }
     // 捕获成功：按「当前时刻」真实几何打开指天视图。算不出就不跳，并如实
@@ -1303,10 +1467,11 @@ class _PassList extends StatelessWidget {
       final String reason = pointing.reason ?? '缺少本站坐标，无法计算当前方位/仰角';
       messenger
         ..clearSnackBars()
-        ..showSnackBar(SnackBar(
-          content: Text('$msg；未打开指天视图：$reason',
-              style: AppTokens.auxiliary),
-        ));
+        ..showSnackBar(
+          SnackBar(
+            content: Text('$msg；未打开指天视图：$reason', style: AppTokens.auxiliary),
+          ),
+        );
       return;
     }
     messenger
@@ -1315,10 +1480,11 @@ class _PassList extends StatelessWidget {
     await navigator.push(
       MaterialPageRoute<void>(
         builder: (_) => PointingPage(
-          site: SkySite(latDeg: st.lat, lonDeg: st.lon),
+          stationController: controller.stationController,
           orientationStream: controller.orientationStream,
           targetAzDeg: target.az,
           targetElDeg: target.el,
+          targetTle: pointing.tle,
           targetLabel: p.name,
           clock: clock,
           poseReporter: poseReporter,
@@ -1368,30 +1534,31 @@ class _NavSatList extends StatelessWidget {
                     ),
                   )
                 : nav.isEmpty
-                    ? const Center(
-                        child: Text('当前无在地平线上的导航卫星',
-                            style: AppTokens.auxiliary),
-                      )
-                    : ListView.builder(
-                        itemCount: nav.length,
-                        itemBuilder: (context, i) {
-                          final v = nav[i];
-                          return ListTile(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            leading: const Icon(Icons.satellite_alt,
-                                color: AppTokens.warning,
-                                size: AppTokens.iconSizeInlineLg),
-                            title: Text('预: ${v.name}', style: AppTokens.body),
-                            subtitle: Text(
-                              '方位 ${v.az.toStringAsFixed(0)}° · '
-                              '仰角 ${v.el.toStringAsFixed(0)}° · '
-                              '距离 ${v.range.toStringAsFixed(0)} km',
-                              style: AppTokens.auxiliary,
-                            ),
-                          );
-                        },
-                      ),
+                ? const Center(
+                    child: Text('当前无在地平线上的导航卫星', style: AppTokens.auxiliary),
+                  )
+                : ListView.builder(
+                    itemCount: nav.length,
+                    itemBuilder: (context, i) {
+                      final v = nav[i];
+                      return ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        leading: const Icon(
+                          Icons.satellite_alt,
+                          color: AppTokens.warning,
+                          size: AppTokens.iconSizeInlineLg,
+                        ),
+                        title: Text('预: ${v.name}', style: AppTokens.body),
+                        subtitle: Text(
+                          '方位 ${v.az.toStringAsFixed(0)}° · '
+                          '仰角 ${v.el.toStringAsFixed(0)}° · '
+                          '距离 ${v.range.toStringAsFixed(0)} km',
+                          style: AppTokens.auxiliary,
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
       ),

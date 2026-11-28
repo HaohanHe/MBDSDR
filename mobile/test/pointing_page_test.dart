@@ -14,10 +14,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/app/station_controller.dart';
 import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
+import 'package:mbdsdr_mobile/astro/dso.dart';
 import 'package:mbdsdr_mobile/astro/sky_assets.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart';
 import 'package:mbdsdr_mobile/astro/star_names.dart';
+import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/pages/pointing_page.dart';
 import 'package:mbdsdr_mobile/services/orientation_service.dart';
 
@@ -31,9 +34,13 @@ SkyAssets _tinyAssets() {
     ],
     catalog: AsterismCatalog(
       asterisms: <Asterism>[
-        Asterism(name: '测试官', regionName: '紫微垣', polylines: <List<int>>[
-          <int>[1, 2, 3],
-        ]),
+        Asterism(
+          name: '测试官',
+          regionName: '紫微垣',
+          polylines: <List<int>>[
+            <int>[1, 2, 3],
+          ],
+        ),
       ],
       regionNames: <String, String>{'ziwei': '紫微垣'},
       singleStarNames: <String>[],
@@ -64,14 +71,13 @@ DeviceOrientation _attitude({
   double? roll = 0,
   bool hasCompass = true,
   bool hasImu = true,
-}) =>
-    DeviceOrientation(
-      heading: heading,
-      pitch: pitch,
-      roll: roll,
-      hasCompass: hasCompass,
-      hasImu: hasImu,
-    );
+}) => DeviceOrientation(
+  heading: heading,
+  pitch: pitch,
+  roll: roll,
+  hasCompass: hasCompass,
+  hasImu: hasImu,
+);
 
 Widget _page({
   required Stream<DeviceOrientation> stream,
@@ -97,8 +103,8 @@ Widget _page({
 
 /// 只匹配「指天视图自己的画布」，不把 Material/进度条自带的 CustomPaint 算进来。
 Finder _pointingCanvas() => find.byWidgetPredicate(
-      (Widget w) => w is CustomPaint && w.painter is PointingPainter,
-    );
+  (Widget w) => w is CustomPaint && w.painter is PointingPainter,
+);
 
 /// 连续喂入一串航向样本（每个事件走一次重建），再等两帧让窗口生效。
 Future<void> _feedHeadings(
@@ -141,10 +147,37 @@ SkyStar _starAt({
   );
 }
 
+DsoObject _dsoAt(
+  double az, {
+  String name = 'M31',
+  String type = 'galaxy',
+  String zh = '仙女座星系',
+}) {
+  final ({double raDeg, double decDeg}) radec = j2000FromAltAz(
+    azDeg: az,
+    altDeg: 45,
+    latDeg: _testSite.latDeg,
+    lonDeg: _testSite.lonDeg,
+    jdUt1: julianDateFromUtc(_testWhen),
+  );
+  return DsoObject(
+    name: name,
+    nameEn: name,
+    zhName: zh,
+    dsoType: type,
+    raDeg: radec.raDeg,
+    decDeg: radec.decDeg,
+    constellation: 'And',
+    sizeArcmin: 30,
+  );
+}
+
 SkyAssets _assetsWith({
   required List<SkyStar> stars,
   Map<int, StarNameEntry> names = const <int, StarNameEntry>{},
   String namesError = '',
+  List<DsoObject> dsos = const <DsoObject>[],
+  String dsoError = '',
 }) {
   return SkyAssets(
     stars: stars,
@@ -157,6 +190,21 @@ SkyAssets _assetsWith({
     license: 'CC BY 4.0（测试）',
     names: names,
     namesError: namesError,
+    dsoCatalog: dsos.isEmpty
+        ? null
+        : DsoCatalog(
+            meta: DsoMetadata(
+              schema: 'mbdsdr.mobile.dso.v1',
+              source: 'OpenNGC',
+              sourceUrl: 'https://example.invalid',
+              license: 'CC-BY-SA-4.0',
+              attribution: 'test',
+              count: dsos.length,
+              generatedUtc: '2026-11-25T00:00:00Z',
+            ),
+            objects: dsos,
+          ),
+    dsoError: dsoError,
   );
 }
 
@@ -165,7 +213,11 @@ void main() {
     test('目标在地平线下：不指挥，只说明等它升起', () {
       expect(
         pointingGuidanceText(
-            headingDeg: 0, pitchDeg: 0, targetAzDeg: 90, targetElDeg: -3),
+          headingDeg: 0,
+          pitchDeg: 0,
+          targetAzDeg: 90,
+          targetElDeg: -3,
+        ),
         contains('地平线下'),
       );
     });
@@ -173,12 +225,20 @@ void main() {
     test('方位差正=向右、负=向左；仰角差正=抬头、负=低头', () {
       expect(
         pointingGuidanceText(
-            headingDeg: 0, pitchDeg: 10, targetAzDeg: 30, targetElDeg: 30),
+          headingDeg: 0,
+          pitchDeg: 10,
+          targetAzDeg: 30,
+          targetElDeg: 30,
+        ),
         '向右转 30° · 抬头 20°',
       );
       expect(
         pointingGuidanceText(
-            headingDeg: 10, pitchDeg: 30, targetAzDeg: 350, targetElDeg: 10),
+          headingDeg: 10,
+          pitchDeg: 30,
+          targetAzDeg: 350,
+          targetElDeg: 10,
+        ),
         '向左转 20° · 低头 20°',
       );
     });
@@ -186,7 +246,11 @@ void main() {
     test('跨 0°/360° 取最短弧，不走 340° 远路', () {
       expect(
         pointingGuidanceText(
-            headingDeg: 350, pitchDeg: 45, targetAzDeg: 10, targetElDeg: 45),
+          headingDeg: 350,
+          pitchDeg: 45,
+          targetAzDeg: 10,
+          targetElDeg: 45,
+        ),
         '向右转 20° · 仰角已对准',
       );
     });
@@ -194,7 +258,11 @@ void main() {
     test('±5° 内判「已对准」', () {
       expect(
         pointingGuidanceText(
-            headingDeg: 100, pitchDeg: 45, targetAzDeg: 105, targetElDeg: 41),
+          headingDeg: 100,
+          pitchDeg: 45,
+          targetAzDeg: 105,
+          targetElDeg: 41,
+        ),
         '方位已对准 · 仰角已对准',
       );
     });
@@ -206,26 +274,37 @@ void main() {
     });
 
     test('已知抖动序列 → 落在合理区间（±2° 抖动给小角度波动）', () {
-      final double? spread =
-          headingSpreadDeg(<double>[100, 102, 98, 101, 99, 100]);
+      final double? spread = headingSpreadDeg(<double>[
+        100,
+        102,
+        98,
+        101,
+        99,
+        100,
+      ]);
       expect(spread, isNotNull);
       expect(spread!, greaterThan(0.5));
       expect(spread, lessThan(3.0));
     });
 
     test('跨 0°/360° 的样本不被算成大波动', () {
-      final double? spread =
-          headingSpreadDeg(<double>[359, 1, 358, 2, 0, 359, 1, 0]);
+      final double? spread = headingSpreadDeg(<double>[
+        359,
+        1,
+        358,
+        2,
+        0,
+        359,
+        1,
+        0,
+      ]);
       expect(spread, isNotNull);
       expect(spread!, lessThan(3.0));
     });
 
     test('样本 < 5 或含非有限值 → null，不拿一两个点编数字', () {
       expect(headingSpreadDeg(<double>[10, 11, 12, 13]), isNull);
-      expect(
-        headingSpreadDeg(<double>[10, 11, 12, double.nan, 14]),
-        isNull,
-      );
+      expect(headingSpreadDeg(<double>[10, 11, 12, double.nan, 14]), isNull);
     });
   });
 
@@ -245,6 +324,61 @@ void main() {
       expect(find.textContaining('星 '), findsOneWidget);
       expect(_pointingCanvas(), findsOneWidget);
       expect(find.text('向右转 7° · 仰角已对准'), findsOneWidget);
+    });
+
+    testWidgets('指天页实时消费共享站址，失联后不沿用打开时快照', (tester) async {
+      final StreamController<DeviceOrientation> controller =
+          StreamController<DeviceOrientation>.broadcast();
+      addTearDown(controller.close);
+      Station? manual = Station(lat: _testSite.latDeg, lon: _testSite.lonDeg);
+      final stations = StationController(
+        usbGnss: null,
+        manualStationProvider: () => manual,
+      );
+      addTearDown(stations.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PointingPage(
+            // 即使调用方还留着旧快照，共享状态为空时也必须显示不可用。
+            site: const SkySite(latDeg: 0, lonDeg: 0),
+            stationController: stations,
+            orientationStream: controller.stream,
+            assetSource: _FakeAssetSource(_tinyAssets()),
+            clock: () => _testWhen,
+            minFrame: Duration.zero,
+          ),
+        ),
+      );
+      await tester.pump();
+      controller.add(_attitude());
+      await tester.pump();
+      expect(_pointingCanvas(), findsOneWidget);
+
+      manual = const Station(lat: 0, lon: 0);
+      stations.refresh();
+      await tester.pump();
+      final CustomPaint canvas = tester.widget<CustomPaint>(_pointingCanvas());
+      final PointingPainter painter = canvas.painter! as PointingPainter;
+      final assets = _tinyAssets();
+      final expected =
+          SkyOverlayEngine(
+            stars: assets.stars,
+            catalog: assets.catalog,
+          ).compute(
+            site: SkySite(latDeg: 0, lonDeg: 0),
+            jdUt1: painter.overlay.jdUt1,
+            view: painter.view,
+          );
+      expect(
+        painter.overlay.starScreenPoints.map((p) => (p.x, p.y)),
+        expected.starScreenPoints.map((p) => (p.x, p.y)),
+      );
+
+      manual = null;
+      stations.refresh();
+      await tester.pump();
+      expect(find.text('未设置本站坐标'), findsOneWidget);
+      expect(_pointingCanvas(), findsNothing);
     });
 
     testWidgets('无站址：诚实空态，不画天空', (WidgetTester tester) async {
@@ -286,10 +420,9 @@ void main() {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
-      await tester.pumpWidget(_page(
-        stream: controller.stream,
-        source: _BrokenAssetSource(),
-      ));
+      await tester.pumpWidget(
+        _page(stream: controller.stream, source: _BrokenAssetSource()),
+      );
       await tester.pump();
 
       expect(find.text('星表资产不可用'), findsOneWidget);
@@ -330,8 +463,7 @@ void main() {
       );
     });
 
-    testWidgets('状态条的方位/仰角标注来源（罗盘观测 / 姿态观测）',
-        (WidgetTester tester) async {
+    testWidgets('状态条的方位/仰角标注来源（罗盘观测 / 姿态观测）', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
@@ -362,19 +494,23 @@ void main() {
       addTearDown(controller.close);
       await tester.pumpWidget(_page(stream: controller.stream));
       await tester.pump();
-      await _feedHeadings(
-        tester,
-        controller,
-        <double>[122, 124, 123, 125, 121, 122, 124, 123],
-      );
+      await _feedHeadings(tester, controller, <double>[
+        122,
+        124,
+        123,
+        125,
+        121,
+        122,
+        124,
+        123,
+      ]);
 
       expect(find.textContaining('近 2 s 波动'), findsOneWidget);
       expect(find.textContaining('误差'), findsNothing);
       expect(find.text('罗盘精度：样本不足'), findsNothing);
     });
 
-    testWidgets('「右 5°」后指令随偏移变化；状态条出现「手动对齐 +5°」',
-        (WidgetTester tester) async {
+    testWidgets('「右 5°」后指令随偏移变化；状态条出现「手动对齐 +5°」', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
@@ -393,8 +529,7 @@ void main() {
       expect(find.textContaining('已进入目标天区'), findsOneWidget);
     });
 
-    testWidgets('「左 5°」把方位差推大：向右转 7° → 向右转 12°',
-        (WidgetTester tester) async {
+    testWidgets('「左 5°」把方位差推大：向右转 7° → 向右转 12°', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
@@ -427,16 +562,13 @@ void main() {
       expect(find.textContaining('手动对齐 +'), findsNothing);
     });
 
-    testWidgets('对准只承诺天区：出现「已进入目标天区」，不出现「精准」',
-        (WidgetTester tester) async {
+    testWidgets('对准只承诺天区：出现「已进入目标天区」，不出现「精准」', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
-      await tester.pumpWidget(_page(
-        stream: controller.stream,
-        targetAz: 126,
-        targetEl: 47,
-      ));
+      await tester.pumpWidget(
+        _page(stream: controller.stream, targetAz: 126, targetEl: 47),
+      );
       await tester.pump();
       await _feedHeadings(tester, controller, <double>[123]);
 
@@ -449,36 +581,103 @@ void main() {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
-      await tester.pumpWidget(_page(
-        stream: controller.stream,
-        targetAz: 126,
-        targetEl: 47,
-      ));
+      await tester.pumpWidget(
+        _page(stream: controller.stream, targetAz: 126, targetEl: 47),
+      );
       await tester.pump();
-      await _feedHeadings(tester, controller, <double>[123, 123, 123, 123, 123]);
+      await _feedHeadings(tester, controller, <double>[
+        123,
+        123,
+        123,
+        123,
+        123,
+      ]);
 
       expect(find.text('已进入目标天区（±5°），罗盘波动 ±0°'), findsOneWidget);
       expect(find.textContaining('精准'), findsNothing);
     });
   });
 
-  group('准星中心识别（指哪认哪）', () {
-    testWidgets('命中命名星：显示中文名（西名）+ 距中心角距',
-        (WidgetTester tester) async {
+  group('DSO 叠加与中心优先识别', () {
+    testWidgets('状态条显示视场 DSO 数量，准星优先返回最近 DSO', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
-      await tester.pumpWidget(_page(
-        stream: controller.stream,
-        targetAz: null,
-        targetEl: null,
-        source: _FakeAssetSource(_assetsWith(
-          stars: <SkyStar>[_starAt(az: 123, hip: 91262, vmag: 0.03)],
-          names: const <int, StarNameEntry>{
-            91262: StarNameEntry(zh: '织女一', en: 'Vega'),
-          },
-        )),
-      ));
+      await tester.pumpWidget(
+        _page(
+          stream: controller.stream,
+          targetAz: null,
+          targetEl: null,
+          source: _FakeAssetSource(
+            _assetsWith(
+              stars: <SkyStar>[_starAt(az: 123, hip: 1, vmag: 1)],
+              dsos: <DsoObject>[_dsoAt(125, name: 'M32', zh: '仙女座伴星系')],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await _feedHeadings(tester, controller, <double>[123]);
+
+      expect(find.text('DSO 1'), findsOneWidget);
+      final CustomPaint paint = tester.widget<CustomPaint>(_pointingCanvas());
+      final PointingPainter painter = paint.painter! as PointingPainter;
+      expect(painter.dsos, hasLength(1));
+      expect(painter.dsos.single.dso.name, 'M32');
+      expect(find.textContaining('仙女座伴星系（M32）'), findsOneWidget);
+      expect(find.textContaining('距中心 1.4°'), findsOneWidget);
+      expect(find.textContaining('HIP 1'), findsNothing);
+    });
+
+    testWidgets('DSO 损坏时星点仍显示，状态条写明真实错误', (WidgetTester tester) async {
+      final StreamController<DeviceOrientation> controller =
+          StreamController<DeviceOrientation>.broadcast();
+      addTearDown(controller.close);
+      await tester.pumpWidget(
+        _page(
+          stream: controller.stream,
+          targetAz: null,
+          targetEl: null,
+          source: _FakeAssetSource(
+            _assetsWith(
+              stars: <SkyStar>[_starAt(az: 123, hip: 1, vmag: 1)],
+              names: const <int, StarNameEntry>{1: StarNameEntry(zh: '测试星')},
+              dsoError: 'DSO 目录解析失败：测试注入',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await _feedHeadings(tester, controller, <double>[123]);
+
+      expect(find.textContaining('DSO 不可用：DSO 目录解析失败'), findsOneWidget);
+      expect(find.textContaining('测试星 · 距中心 0.0°'), findsOneWidget);
+      final CustomPaint paint = tester.widget<CustomPaint>(_pointingCanvas());
+      expect((paint.painter! as PointingPainter).dsos, isEmpty);
+      expect(find.text('星表资产不可用'), findsNothing);
+    });
+  });
+
+  group('准星中心识别（指哪认哪）', () {
+    testWidgets('命中命名星：显示中文名（西名）+ 距中心角距', (WidgetTester tester) async {
+      final StreamController<DeviceOrientation> controller =
+          StreamController<DeviceOrientation>.broadcast();
+      addTearDown(controller.close);
+      await tester.pumpWidget(
+        _page(
+          stream: controller.stream,
+          targetAz: null,
+          targetEl: null,
+          source: _FakeAssetSource(
+            _assetsWith(
+              stars: <SkyStar>[_starAt(az: 123, hip: 91262, vmag: 0.03)],
+              names: const <int, StarNameEntry>{
+                91262: StarNameEntry(zh: '织女一', en: 'Vega'),
+              },
+            ),
+          ),
+        ),
+      );
       await tester.pump();
       await _feedHeadings(tester, controller, <double>[123]);
 
@@ -487,21 +686,24 @@ void main() {
       expect(find.textContaining('距中心 0.0°'), findsOneWidget);
     });
 
-    testWidgets('中心附近无亮星：明说「附近无亮星」，不拿远处星凑数',
-        (WidgetTester tester) async {
+    testWidgets('中心附近无亮星：明说「附近无亮星」，不拿远处星凑数', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
       // 星在天的另一侧（方位 243°），准星附近确实没有星。
-      await tester.pumpWidget(_page(
-        stream: controller.stream,
-        targetAz: null,
-        targetEl: null,
-        source: _FakeAssetSource(_assetsWith(
-          stars: <SkyStar>[_starAt(az: 243, hip: 1, vmag: 1.0)],
-          names: const <int, StarNameEntry>{1: StarNameEntry(zh: '别处星')},
-        )),
-      ));
+      await tester.pumpWidget(
+        _page(
+          stream: controller.stream,
+          targetAz: null,
+          targetEl: null,
+          source: _FakeAssetSource(
+            _assetsWith(
+              stars: <SkyStar>[_starAt(az: 243, hip: 1, vmag: 1.0)],
+              names: const <int, StarNameEntry>{1: StarNameEntry(zh: '别处星')},
+            ),
+          ),
+        ),
+      );
       await tester.pump();
       await _feedHeadings(tester, controller, <double>[123]);
 
@@ -509,26 +711,27 @@ void main() {
       expect(find.textContaining('别处星'), findsNothing);
     });
 
-    testWidgets('命中未收录名字的星：只报 HIP/星等，绝不编名',
-        (WidgetTester tester) async {
+    testWidgets('命中未收录名字的星：只报 HIP/星等，绝不编名', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
-      await tester.pumpWidget(_page(
-        stream: controller.stream,
-        targetAz: null,
-        targetEl: null,
-        source: _FakeAssetSource(_assetsWith(
-          stars: <SkyStar>[
-            _starAt(az: 123, hip: 1, vmag: 1.0),
-            _starAt(az: 243, hip: 2, vmag: 2.0),
-          ],
-          // 有星名目录（hasStarNames=true），但中心这颗未收录。
-          names: const <int, StarNameEntry>{
-            2: StarNameEntry(zh: '别处星'),
-          },
-        )),
-      ));
+      await tester.pumpWidget(
+        _page(
+          stream: controller.stream,
+          targetAz: null,
+          targetEl: null,
+          source: _FakeAssetSource(
+            _assetsWith(
+              stars: <SkyStar>[
+                _starAt(az: 123, hip: 1, vmag: 1.0),
+                _starAt(az: 243, hip: 2, vmag: 2.0),
+              ],
+              // 有星名目录（hasStarNames=true），但中心这颗未收录。
+              names: const <int, StarNameEntry>{2: StarNameEntry(zh: '别处星')},
+            ),
+          ),
+        ),
+      );
       await tester.pump();
       await _feedHeadings(tester, controller, <double>[123]);
 
@@ -537,20 +740,23 @@ void main() {
       expect(find.textContaining('别处星'), findsNothing);
     });
 
-    testWidgets('星名不可用：状态条与准星都明确写「不可用」',
-        (WidgetTester tester) async {
+    testWidgets('星名不可用：状态条与准星都明确写「不可用」', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(controller.close);
-      await tester.pumpWidget(_page(
-        stream: controller.stream,
-        targetAz: null,
-        targetEl: null,
-        source: _FakeAssetSource(_assetsWith(
-          stars: <SkyStar>[_starAt(az: 123, hip: 91262, vmag: 0.03)],
-          namesError: '星名目录读取失败：测试注入',
-        )),
-      ));
+      await tester.pumpWidget(
+        _page(
+          stream: controller.stream,
+          targetAz: null,
+          targetEl: null,
+          source: _FakeAssetSource(
+            _assetsWith(
+              stars: <SkyStar>[_starAt(az: 123, hip: 91262, vmag: 0.03)],
+              namesError: '星名目录读取失败：测试注入',
+            ),
+          ),
+        ),
+      );
       await tester.pump();
       await _feedHeadings(tester, controller, <double>[123]);
 

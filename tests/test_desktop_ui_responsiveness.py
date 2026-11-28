@@ -293,7 +293,7 @@ class TestAutoEnumerateNoDevice:
         started = threading.Event()
         release = threading.Event()
 
-        def _stub_worker():
+        def _stub_worker(attempt):
             started.set()
             release.wait(3.0)
 

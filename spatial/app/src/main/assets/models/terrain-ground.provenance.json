@@ -1,0 +1,17 @@
+{
+  "name": "terrain-ground",
+  "file": "terrain-ground.glb",
+  "sha256": "3877f3ba834646668833b95a1d62b8679da727389c5016dd2edcb5b37988405e",
+  "bytes": 1560636,
+  "triangles": 7417,
+  "dimensions_meters": [0.99951171875, 0.1303710862994194, 0.98681640625],
+  "source": {
+    "generator": "Tripo",
+    "task_id": "9ac6c183-f1ca-4a77-ae32-bf8c4382ae2d",
+    "model": "P2-20260801",
+    "credits_consumed": 110,
+    "prompt": "A stylized low-poly circular terrain island for a stargazing observatory, very gentle rolling hills, a low distant mountain ridge only along the far rim, sparse pine trees, a broad flat circular clearing in the center, dark slate and moss green palette, faceted geometry, clean game asset silhouette, no buildings, no people, no text, no logos, no stars, no sky, isolated object, neutral background"
+  },
+  "usage": "Decorative PICO spatial preview only; not measured terrain and not a source for horizon or occlusion truth.",
+  "license_status": "not_verified; review Tripo account terms before external distribution"
+}

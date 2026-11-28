@@ -234,6 +234,12 @@ class AlpacaMount:
     def _caps_or_probe(self) -> MountCapabilities:
         return self._caps if self._caps is not None else self.capabilities()
 
+    def _ensure_connected(self) -> None:
+        """指向写操作前确保设备已连接；已连接时不重复 PUT。"""
+        connected, _ = self._call("GET", "connected")
+        if not self._as_bool(connected, "connected"):
+            self._call("PUT", "connected", {"Connected": "true"})
+
     # ------------------------------------------------------------------
     # 指向（写操作，能力位先行）
     # ------------------------------------------------------------------
@@ -242,6 +248,7 @@ class AlpacaMount:
         if not self._caps_or_probe().can_slew_radec:
             raise MountError("capability_missing:canSlew",
                              "设备未声明 CanSlew，拒绝下发赤道坐标指向")
+        self._ensure_connected()
         self._call("PUT", "slewtocoordinatesasync", {
             "RightAscension": float(ra_hours),
             "Declination": float(dec_deg),
@@ -252,6 +259,7 @@ class AlpacaMount:
         if not self._caps_or_probe().can_slew_altaz:
             raise MountError("capability_missing:canSlewAltAz",
                              "设备未声明 CanSlewAltAz，拒绝下发地平坐标指向")
+        self._ensure_connected()
         self._call("PUT", "slewtoaltazasync", {
             "Azimuth": float(az_deg),
             "Altitude": float(el_deg),

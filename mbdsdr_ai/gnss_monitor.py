@@ -444,6 +444,7 @@ class RealGNSSMonitor:
         self.baudrate = baudrate
         self._reader = SerialGNSSReader() if SerialGNSSReader is not None else None
         self._started = False
+        self.last_stop_error: Optional[str] = None
         # 防重入：运行时快照可能回读 get_position()，避免发布 → 快照 → 发布
         # 无限递归。也记录上次是否发布过 real fix，用于"断开"边沿。
         self._publishing = False
@@ -471,19 +472,34 @@ class RealGNSSMonitor:
         except Exception:
             self._started = False
         if self._started:
+            self.last_stop_error = None
             # 记**实际生效**的口/波特率：自动探测时 p 是 None，UI 拿
             # self.port 显示"自动识别"等于没告诉用户连到哪儿。
             self.port = getattr(self._reader, "port", None) or p
             self.baudrate = getattr(self._reader, "baudrate", None) or b
         return self._started
 
-    def stop(self):
+    def stop(self) -> bool:
+        """停止读取；返回 False 表示关闭超时或失败，不可宣称已释放。"""
+        stopped = True
         if self._reader is not None:
             try:
-                self._reader.stop()
-            except Exception:
-                pass
+                result = self._reader.stop()
+                # 旧 reader/测试替身可能没有返回值；None 沿用历史成功语义。
+                stopped = result is not False
+                if stopped:
+                    self.last_stop_error = None
+                else:
+                    self.last_stop_error = (
+                        getattr(self._reader, "last_stop_error", None)
+                        or "GNSS reader shutdown is unconfirmed")
+            except Exception as exc:  # noqa: BLE001 - 失败由状态暴露
+                stopped = False
+                self.last_stop_error = f"{type(exc).__name__}: {exc}"
+        else:
+            self.last_stop_error = None
         self._started = False
+        return stopped
 
     @property
     def is_connected(self) -> bool:

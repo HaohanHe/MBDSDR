@@ -1,4 +1,4 @@
-/// 指天视图的数据包：恒星表 + 星官目录 + 许可。
+/// 指天视图的数据包：恒星表 + 星官目录 + DSO 目录 + 许可。
 ///
 /// 为什么要单独一层
 /// ----------------
@@ -18,7 +18,11 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
+import 'package:mbdsdr_mobile/astro/dso.dart';
 import 'package:mbdsdr_mobile/astro/star_names.dart';
+
+export 'package:mbdsdr_mobile/astro/dso.dart'
+    show DsoCatalog, DsoObject, DsoMetadata, kDsoAssetPath;
 
 /// 资产路径（与 `scripts/build_mobile_sky_assets.py` 的产物一致）。
 const String kStarsAssetPath = 'assets/sky/stars.bin';
@@ -45,6 +49,8 @@ class SkyAssets {
     required this.license,
     this.names = const <int, StarNameEntry>{},
     this.namesError = '',
+    this.dsoCatalog,
+    this.dsoError = '',
   });
 
   final List<SkyStar> stars;
@@ -65,18 +71,28 @@ class SkyAssets {
   /// 星名是否可用来做中心识别。
   bool get hasStarNames => names.isNotEmpty;
 
+  /// OpenNGC 深空目录；缺失/损坏时为 null，绝不伪装成空目录。
+  final DsoCatalog? dsoCatalog;
+
+  List<DsoObject> get dsos => dsoCatalog?.objects ?? const <DsoObject>[];
+
+  /// DSO 叠加层不可用的真实原因；星点与星官仍可显示。
+  final String dsoError;
+
   bool get isEmpty => stars.isEmpty && catalog.asterisms.isEmpty;
 
   /// 从字节解析（纯函数，便于用坏样本测反证）。
   ///
-  /// 星表/星官仍是「读不到就抛」；星名目录是可选叠加层，解析失败记
-  /// [namesError] 而不拖垮整页星空。
+  /// 星表/星官仍是「读不到就抛」；星名与 DSO 是可选叠加层，解析失败记
+  /// [namesError] / [dsoError] 而不拖垮整页星空。
   static SkyAssets fromBytes({
     required Uint8List starsBytes,
     required String asterismsJson,
     required String license,
     String? starNamesJson,
     String starNamesError = '',
+    String? dsoJson,
+    String dsoError = '',
   }) {
     final List<SkyStar> stars;
     try {
@@ -103,12 +119,26 @@ class SkyAssets {
         namesErrorOut = '星名目录结构不符：$e';
       }
     }
+    DsoCatalog? dsoCatalog;
+    String dsoErrorOut = dsoError;
+    if (dsoJson != null) {
+      try {
+        dsoCatalog = DsoCatalog.parse(dsoJson);
+        dsoErrorOut = '';
+      } on FormatException catch (e) {
+        dsoErrorOut = 'DSO 目录解析失败（$kDsoAssetPath）：${e.message}';
+      }
+    } else if (dsoErrorOut.isEmpty) {
+      dsoErrorOut = 'DSO 目录未提供（$kDsoAssetPath）';
+    }
     return SkyAssets(
       stars: stars,
       catalog: catalog,
       license: license,
       names: names,
       namesError: namesErrorOut,
+      dsoCatalog: dsoCatalog,
+      dsoError: dsoErrorOut,
     );
   }
 }
@@ -155,6 +185,14 @@ class BundleSkyAssetSource implements SkyAssetSource {
     } catch (e) {
       namesError = '星名目录读取失败：$e';
     }
+    String? dsoJson;
+    String dsoError = '';
+    try {
+      final ByteData dso = await rootBundle.load(kDsoAssetPath);
+      dsoJson = utf8.decode(dso.buffer.asUint8List(), allowMalformed: true);
+    } catch (e) {
+      dsoError = 'DSO 目录读取失败（$kDsoAssetPath）：$e';
+    }
     return SkyAssets.fromBytes(
       starsBytes: stars.buffer.asUint8List(),
       asterismsJson:
@@ -162,6 +200,8 @@ class BundleSkyAssetSource implements SkyAssetSource {
       license: licenseText,
       starNamesJson: namesJson,
       starNamesError: namesError,
+      dsoJson: dsoJson,
+      dsoError: dsoError,
     );
   }
 }

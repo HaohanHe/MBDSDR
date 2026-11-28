@@ -132,6 +132,18 @@ class TestDSOLookup:
         assert d["catalog"]["license"] == "CC BY-SA 4.0"
         assert "天上没有" in d["note"]
 
+    def test_uses_validating_catalog_loader(self, agent, monkeypatch):
+        """工具必须复用 DSOCatalog 的 SHA/计数校验，不能绕过加载器直读 JSON。"""
+        from mbdsdr_ai.astronomy import dso
+
+        def broken_catalog():
+            raise dso.DSOIntegrityError("catalog checksum mismatch")
+
+        monkeypatch.setattr(dso, "load_dso_catalog", broken_catalog)
+        d = _call(agent, "sky_dso_lookup", {"name": "M42"})
+        assert d["ok"] is False
+        assert "catalog checksum mismatch" in d["_raw_error"]
+
     def test_output_budget(self, agent):
         """注册表会砍超长输出，整份 JSON 必须还在上限内。"""
         for q in ("M", "M8"):

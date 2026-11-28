@@ -1,18 +1,12 @@
 package mbdsdr.app
 
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.hardware.usb.UsbDevice
-import android.hardware.usb.UsbDeviceConnection
-import android.hardware.usb.UsbManager
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -31,12 +25,14 @@ import kotlin.concurrent.thread
 class MainActivity : FlutterActivity() {
 
     private val AUDIO_CHANNEL = "mbdsdr/audio"
+    private val AUDIO_STREAM_CHANNEL = "mbdsdr/audio_stream"
     private val USB_SERIAL_CHANNEL = "mbdsdr/usb_serial"
     companion object {
         const val ACTION_USB_PERMISSION = "mbdsdr.app.USB_PERMISSION"
     }
 
     private lateinit var audioChannel: MethodChannel
+    private lateinit var audioStreamChannel: MethodChannel
     private lateinit var usbChannel: MethodChannel
     private lateinit var audioEngine: AudioEngine
     private var usb: UsbSerialHost? = null
@@ -44,7 +40,17 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        audioEngine = AudioEngine()
+        audioStreamChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_STREAM_CHANNEL)
+        val mainHandler = Handler(Looper.getMainLooper())
+        audioEngine = AudioEngine { reason, streamGeneration ->
+            // AudioTrack.write runs on its writer thread; MethodChannel calls stay on platform main.
+            mainHandler.post {
+                audioStreamChannel.invokeMethod(
+                    "onStreamFailed",
+                    mapOf("reason" to reason, "streamGeneration" to streamGeneration)
+                )
+            }
+        }
 
         // ---- mbdsdr/audio：实时流式出声 + 文件回放 ----
         audioChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_CHANNEL)
@@ -54,13 +60,23 @@ class MainActivity : FlutterActivity() {
                 "start" -> {
                     val sr = call.argument<Int>("sampleRate") ?: 48000
                     val ch = call.argument<Int>("channels") ?: 1
-                    audioEngine.startStream(sr, ch)
+                    val streamGeneration = call.argument<Int>("streamGeneration") ?: 0
+                    audioEngine.startStream(sr, ch, streamGeneration)
                     result.success(null)
                 }
                 "write" -> {
                     val pcm = call.argument<ByteArray>("pcm")
-                    if (pcm != null) audioEngine.writeStream(pcm)
-                    result.success(null)
+                    if (pcm == null || pcm.isEmpty()) {
+                        result.error("invalid_pcm", "PCM frame must not be null or empty", null)
+                    } else if (audioEngine.writeStream(pcm)) {
+                        result.success(null)
+                    } else {
+                        result.error(
+                            "stream_not_running",
+                            "Live audio stream has stopped; call start again",
+                            null
+                        )
+                    }
                 }
                 "setVolume" -> {
                     val v = (call.argument<Double>("volume") ?: 1.0).toFloat()
@@ -73,65 +89,109 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "dispose" -> {
-                    audioEngine.stopStream()
-                    result.success(null)
+                    try {
+                        audioEngine.stopStream()
+                        result.success(null)
+                    } catch (t: Throwable) {
+                        result.error("dispose_failed", t.message, t.stackTraceToString())
+                    }
                 }
                 // ---- 文件回放契约（见 audio/file_player.dart）----
                 "startFile" -> {
                     val path = call.argument<String>("path")
                     val sr = call.argument<Int>("sampleRate") ?: 48000
                     val ch = call.argument<Int>("channels") ?: 1
-                    if (path != null) audioEngine.startFile(path, sr, ch, audioChannel)
-                    result.success(null)
+                    val generation = call.argument<Number>("generation")?.toLong() ?: 0L
+                    if (path != null) {
+                        try {
+                            audioEngine.startFile(path, sr, ch, generation, audioChannel)
+                            result.success(null)
+                        } catch (t: Throwable) {
+                            result.error("start_failed", t.message, t.stackTraceToString())
+                        }
+                    } else {
+                        result.error("invalid_path", "File playback path must not be null", null)
+                    }
                 }
                 "pauseFile" -> { audioEngine.pauseFile(); result.success(null) }
                 "resumeFile" -> { audioEngine.resumeFile(); result.success(null) }
-                "stopFile" -> { audioEngine.stopFile(); result.success(null) }
+                "stopFile" -> {
+                    try {
+                        audioEngine.stopFile()
+                        result.success(null)
+                    } catch (t: Throwable) {
+                        result.error("stop_failed", t.message, t.stackTraceToString())
+                    }
+                }
                 "filePosition" -> result.success(audioEngine.filePosition())
                 else -> result.notImplemented()
             }
         }
 
         // ---- mbdsdr/usb_serial：USB host 读 NMEA ----
-        usb = UsbSerialHost(this)
         usbChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, USB_SERIAL_CHANNEL)
+        usb = UsbSerialHost(this, usbChannel)
         usbChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "listDevices" -> result.success(usb!!.listDevices())
                 "open" -> {
                     val id = call.argument<Int>("deviceId") ?: -1
                     val baud = call.argument<Int>("baud") ?: 9600
-                    result.success(usb!!.open(id, baud, usbChannel))
+                    val requestGeneration = call.argument<Long>("requestGeneration") ?: 0L
+                    usb!!.open(id, baud, requestGeneration) { response ->
+                        result.success(response)
+                    }
                 }
-                "close" -> { usb!!.close(); result.success(null) }
+                "close" -> {
+                    val requestGeneration = call.argument<Long>("requestGeneration") ?: 0L
+                    usb!!.close(requestGeneration)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (::audioEngine.isInitialized) {
+            try {
+                audioEngine.dispose()
+            } catch (t: Throwable) {
+                Log.e("MainActivity", "Audio cleanup failed during Activity destroy", t)
+            }
+        }
+        if (::audioChannel.isInitialized) audioChannel.setMethodCallHandler(null)
+        if (::audioStreamChannel.isInitialized) audioStreamChannel.setMethodCallHandler(null)
+        if (::usbChannel.isInitialized) usbChannel.setMethodCallHandler(null)
+        try {
+            usb?.dispose()
+        } catch (t: Throwable) {
+            Log.e("MainActivity", "USB cleanup failed during Activity destroy", t)
+        }
+        usb = null
+        super.onDestroy()
     }
 }
 
 // ============================================================================
 // AudioEngine：实时流 AudioTrack + 文件回放（第二个 AudioTrack MODE_STREAM 读 WAV）。
-// [云未编译·真机待验]
+// [Android 源码/JVM 清理逻辑已编译验证；真机音频与 USB GNSS 仍需设备验收]
 // ============================================================================
-private class AudioEngine {
-    @Volatile private var streamTrack: AudioTrack? = null
-    private var fileTrack: AudioTrack? = null
-    private var fileThread: Thread? = null
-    @Volatile private var fileRunning = false
-    @Volatile private var filePaused = false
+private class AudioEngine(private val emitStreamFailure: (String, Int) -> Unit) {
+    @Volatile private var liveStream: LiveStreamGeneration? = null
+    private val streamLock = Any()
+    private var streamWriter: Thread? = null
+    private val pendingLiveCleanup = mutableListOf<LiveStreamGeneration>()
+    private val pendingFileCleanup = mutableListOf<FilePlaybackResources>()
+    private val filePlayback = PlaybackRegistry<FilePlaybackResources>()
+    @Volatile private var fileGeneration = 0L
 
     // 实时流写线程：MethodChannel 回调跑在 Android 主线程上，而 AudioTrack.write
     // 是阻塞调用（软/无声设备或缓冲满时能卡住数秒）。若在这里直接写，主线程会被
     // 拖住，系统报「Input dispatching timed out（>5s）」——2026-11-22 模拟器实测
     // 的 ANR 就是这个形态（debug/profile 都复现，与 Dart 侧无关）。
     // 改为有界队列 + 专用写线程：调用方只入队立即返回；队列满时丢最旧帧保实时。
-    @Volatile private var streamQueue =
-        java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
-    private var streamWriter: Thread? = null
-    private var fileBytesWritten = 0L
-    private var fileTotalBytes = 0L
-    private var fileSampleRate = 48000
+    // 轨道和队列作为同一代发布/退役，旧写线程不能清理或写坏新一代。
 
     private fun makeTrack(sr: Int, ch: Int): AudioTrack {
         val channelMask = if (ch >= 2)
@@ -153,180 +213,315 @@ private class AudioEngine {
         }
     }
 
-    fun startStream(sr: Int, ch: Int) {
+    fun startStream(sr: Int, ch: Int, streamGeneration: Int) {
         stopStream()
-        val track = makeTrack(sr, ch).also { it.play() }
-        streamTrack = track
-        // 每一代流各自一个队列：旧写线程靠「队列已被换掉」自然退出，
-        // 不会把上一代的帧写进新轨道。
-        val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
-        streamQueue = queue
-        streamWriter = thread(start = true, name = "mbdsdr-audio-writer") {
-            while (streamQueue === queue) {
-                val pcm = try {
-                    queue.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS)
-                } catch (_: InterruptedException) {
-                    null
-                } ?: continue
-                try {
-                    track.write(pcm, 0, pcm.size)
-                } catch (_: Throwable) {
-                    // 设备被拔出/轨道已释放：丢弃该帧，线程继续等下一帧或退出
+        val track = makeTrack(sr, ch)
+        val generation = LiveStreamGeneration(
+            streamGeneration = streamGeneration,
+            setVolume = { track.setVolume(it) },
+            stopTrack = { track.stop() },
+            releaseTrack = { track.release() },
+        )
+        try {
+            track.play()
+        } catch (t: Throwable) {
+            try {
+                generation.close()
+            } catch (cleanup: Throwable) {
+                synchronized(streamLock) { pendingLiveCleanup.add(generation) }
+                t.addSuppressed(cleanup)
+            }
+            throw t
+        }
+        synchronized(streamLock) {
+            liveStream = generation
+            val writer = thread(start = false, name = "mbdsdr-audio-writer") {
+                while (liveStream === generation) {
+                    val pcm = try {
+                        generation.queue.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        return@thread
+                    } ?: continue
+                    when (val outcome = drainPcmFrame(
+                        pcm = pcm,
+                        isCurrent = { liveStream === generation },
+                        write = { buffer, offset, length -> track.write(buffer, offset, length) }
+                    )) {
+                        PcmDrainResult.Complete -> Unit
+                        PcmDrainResult.Retired -> return@thread
+                        is PcmDrainResult.Failed -> {
+                            failStream(generation, outcome.reason)
+                            return@thread
+                        }
+                    }
                 }
             }
+            streamWriter = writer
+            writer.start()
         }
     }
 
-    fun writeStream(pcm: ByteArray) {
-        if (streamTrack == null) return
+    fun writeStream(pcm: ByteArray): Boolean = synchronized(streamLock) {
+        val generation = liveStream ?: return false
         // 非阻塞入队：满了丢最旧的帧（实时性优先于完整性）。
-        val queue = streamQueue
-        if (!queue.offer(pcm)) {
-            queue.poll()
-            queue.offer(pcm)
+        if (!generation.queue.offer(pcm)) {
+            generation.queue.poll()
+            generation.queue.offer(pcm)
         }
+        true
     }
 
-    fun setVolume(v: Float) { streamTrack?.setVolume(v) }
-    fun setMuted(m: Boolean) { streamTrack?.setVolume(if (m) 0f else 1f) }
+    fun setVolume(v: Float) { liveStream?.setVolume?.invoke(v) }
+    fun setMuted(m: Boolean) { liveStream?.setVolume?.invoke(if (m) 0f else 1f) }
 
     fun stopStream() {
-        // 换掉队列引用 → 当前写线程下一轮循环自然退出（不依赖 interrupt 打断
-        // 阻塞中的 AudioTrack.write）。
-        streamQueue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
-        streamWriter?.interrupt()
-        streamWriter = null
-        streamTrack?.let { try { it.stop(); it.release() } catch (_: Throwable) {} }
-        streamTrack = null
-    }
-
-    // ---- 文件回放：读 WAV 头定位 PCM 数据区，开线程按块 write 进第二个 AudioTrack ----
-    fun startFile(path: String, sr: Int, ch: Int, channel: MethodChannel) {
-        stopFile()
-        val f = java.io.RandomAccessFile(path, "r")
-        // 解析 RIFF/WAVE 头：找到 "data" 块偏移与长度（契约见 wav_writer.dart）。
-        var dataOffset = 44L
-        var dataLength = 0L
-        var magic = ByteArray(4); f.read(magic)
-        if (String(magic) == "RIFF") {
-            f.seek(12)
-            var hdr = ByteArray(4)
-            while (f.filePointer < f.length()) {
-                f.read(hdr)
-                val size = f.readIntLe()
-                if (String(hdr) == "data") { dataLength = size.toLong(); break }
-                f.seek(f.filePointer + size + (size and 1)) // 块对齐 16bit
-            }
-            dataOffset = f.filePointer
+        val retired = synchronized(streamLock) {
+            val previous = liveStream
+            liveStream = null
+            streamWriter?.interrupt()
+            streamWriter = null
+            previous?.queue?.clear()
+            previous
         }
-        fileSampleRate = sr
-        fileTotalBytes = dataLength
-        fileBytesWritten = 0
-        fileTrack = makeTrack(sr, ch).also { it.play() }
-        fileRunning = true
-        filePaused = false
-        fileThread = thread(start = true) {
-            val buf = ByteArray(8192)
-            f.seek(dataOffset)
-            var remaining = dataLength
-            while (fileRunning && remaining > 0) {
-                if (filePaused) { Thread.sleep(20); continue }
-                val n = minOf(buf.size, remaining.toInt())
-                val r = f.read(buf, 0, n)
-                if (r <= 0) break
-                fileTrack?.write(buf, 0, r)
-                fileBytesWritten += r
-                remaining -= r
-                channel.invokeMethod("onPosition", mapOf(
-                    "positionMs" to ((fileBytesWritten / 2.0 / fileSampleRate) * 1000).toInt(),
-                    "durationMs" to ((fileTotalBytes / 2.0 / fileSampleRate) * 1000).toInt(),
-                    "playing" to true
-                ))
+        // 不 join 写线程：AudioTrack.write 可能阻塞，不能拖住 Flutter 主线程。
+        val failures = mutableListOf<Throwable>()
+        val pending = synchronized(streamLock) { pendingLiveCleanup.toList() }
+        for (generation in pending) {
+            try {
+                generation.close()
+                synchronized(streamLock) { pendingLiveCleanup.remove(generation) }
+            } catch (t: Throwable) {
+                failures.add(t)
             }
-            if (fileRunning) channel.invokeMethod("onComplete", null)
-            f.close()
+        }
+        retired?.let { generation ->
+            try {
+                generation.close()
+            } catch (t: Throwable) {
+                synchronized(streamLock) { pendingLiveCleanup.add(generation) }
+                failures.add(t)
+            }
+        }
+        if (failures.isNotEmpty()) {
+            val primary = java.io.IOException("Live audio stop did not release every track", failures.first())
+            failures.drop(1).forEach(primary::addSuppressed)
+            throw primary
         }
     }
 
-    fun pauseFile() { filePaused = true }
-    fun resumeFile() { filePaused = false }
+    private fun failStream(generation: LiveStreamGeneration, reason: String) {
+        synchronized(streamLock) {
+            // stop/start 可能先赢；旧代的失败既不能释放新轨道，也不能冒充新代失败。
+            if (liveStream !== generation) return
+            liveStream = null
+            if (streamWriter === Thread.currentThread()) streamWriter = null
+            generation.queue.clear()
+            val visibleReason = try {
+                generation.close()
+                reason
+            } catch (cleanup: Throwable) {
+                pendingLiveCleanup.add(generation)
+                "$reason; audio cleanup failed: ${cleanup.message}"
+            }
+            // 在锁内投递，保证失败事件不会排到随后启动的新一代之后。
+            emitStreamFailure(visibleReason, generation.streamGeneration)
+        }
+    }
+
+    // ---- 文件回放：每代独立 session/轨道/文件句柄/计数；纯泵在 FilePlayback.kt ----
+    fun startFile(path: String, sr: Int, ch: Int, generation: Long, channel: MethodChannel) {
+        retryPendingFileCleanup()
+        var resources: FilePlaybackResources? = null
+        try {
+            val f = java.io.RandomAccessFile(path, "r")
+            resources = FilePlaybackResources(
+                stopTrack = { },
+                releaseTrack = { },
+                closeFile = { f.close() },
+            )
+            val track = makeTrack(sr, ch)
+            val preparedResources = FilePlaybackResources(
+                stopTrack = { track.stop() },
+                releaseTrack = { track.release() },
+                closeFile = { f.close() },
+            )
+            resources = preparedResources
+            // Headerless input is raw PCM. RIFF/WAVE must contain a bounded, non-empty data chunk.
+            val source = parseFilePcm(f.length()) { offset, buffer ->
+                f.seek(offset)
+                f.read(buffer)
+            }
+            f.seek(source.dataOffset)
+            val session = filePlayback.createSession(sr, source.dataLength, preparedResources)
+            val pump = FilePlaybackPump(
+                playback = filePlayback,
+                session = session,
+                read = { buffer, length -> f.read(buffer, 0, length) },
+                write = { buffer, offset, length -> track.write(buffer, offset, length) },
+                emitPosition = { position ->
+                    if (fileGeneration == generation) {
+                        channel.invokeMethod("onPosition", position.toMethodMap(generation))
+                    }
+                },
+                emitComplete = {
+                    if (fileGeneration == generation) {
+                        channel.invokeMethod("onComplete", filePlayback.position().toMethodMap(generation))
+                    }
+                },
+                emitFailure = { failure ->
+                    if (fileGeneration == generation) {
+                        channel.invokeMethod("onFailed", failure.position.toMethodMap(generation))
+                    }
+                },
+                sleep = { millis -> Thread.sleep(millis) },
+                close = { preparedResources.close() },
+                playbackHeadFrames = { track.playbackHeadPosition },
+                bytesPerFrame = if (ch >= 2) 4 else 2
+            )
+            val worker = thread(start = false, name = "mbdsdr-file-player") { pump.run() }
+            preparedResources.thread = worker
+
+            // Commit only after preparation succeeds. Publishing retires A and drains its write
+            // barrier; the token, audible track and worker must not move ahead of that publication.
+            filePlayback.publish(session) { it.retire() }
+            fileGeneration = generation
+            track.play()
+            worker.start()
+        } catch (t: Throwable) {
+            // A failed replacement is a stopped state, never A playing under B's token (or no token).
+            var currentCleared = false
+            try {
+                currentCleared = filePlayback.stopCurrent { it.retire() } != null
+            } catch (cleanup: Throwable) {
+                t.addSuppressed(cleanup)
+            }
+            if (currentCleared || filePlayback.position().generation == 0L) {
+                fileGeneration = 0L
+            }
+            resources?.let { unpublished ->
+                try {
+                    unpublished.retire()
+                } catch (cleanup: Throwable) {
+                    pendingFileCleanup.add(unpublished)
+                    t.addSuppressed(cleanup)
+                }
+            }
+            throw t
+        }
+    }
+
+    fun pauseFile() { filePlayback.pauseCurrent() }
+    fun resumeFile() { filePlayback.resumeCurrent() }
 
     fun stopFile() {
-        fileRunning = false
-        fileThread?.interrupt(); fileThread = null
-        fileTrack?.let { try { it.stop(); it.release() } catch (_: Throwable) {} }
-        fileTrack = null
-        fileBytesWritten = 0
-        fileTotalBytes = 0
-    }
-
-    fun filePosition(): Map<String, Any> = mapOf(
-        "positionMs" to ((fileBytesWritten / 2.0 / fileSampleRate) * 1000).toInt(),
-        "durationMs" to ((fileTotalBytes / 2.0 / fileSampleRate) * 1000).toInt(),
-        "playing" to (fileTrack != null && fileRunning && !filePaused)
-    )
-}
-
-private fun java.io.RandomAccessFile.readIntLe(): Int {
-    val b = ByteArray(4); read(b)
-    return (b[0].toInt() and 0xff) or
-            ((b[1].toInt() and 0xff) shl 8) or
-            ((b[2].toInt() and 0xff) shl 16) or
-            ((b[3].toInt() and 0xff) shl 24)
-}
-
-// ============================================================================
-// UsbSerialHost：Android USB host API（枚举 → 权限 → bulk 读循环 → onData）。
-// [云未编译·真机待验] 注：CP2102/CH340/FTDI 各自的波特率初始化 controlTransfer
-// 序列在此为骨架占位，真机需按具体 USB-TTL 芯片补全（见 B3 方案 C）。
-// ============================================================================
-private class UsbSerialHost(val act: MainActivity) {
-    private var conn: UsbDeviceConnection? = null
-    private var readThread: Thread? = null
-    @Volatile private var reading = false
-
-    fun listDevices(): List<Map<String, Any>> {
-        val usbMgr = act.getSystemService(Context.USB_SERVICE) as UsbManager
-        return usbMgr.deviceList.values.map { d ->
-            mapOf(
-                "deviceId" to d.deviceId,
-                "productName" to (d.productName ?: ""),
-                "manufacturerName" to (d.manufacturerName ?: ""),
-                "vidPid" to String.format("%04X:%04X", d.vendorId, d.productId)
-            )
+        val failures = mutableListOf<Throwable>()
+        try {
+            retryPendingFileCleanup()
+        } catch (t: Throwable) {
+            failures.add(t)
+        }
+        var currentCleared = false
+        try {
+            currentCleared = filePlayback.stopCurrent { it.retire() } != null
+        } catch (t: Throwable) {
+            failures.add(t)
+        }
+        if (currentCleared || filePlayback.position().generation == 0L) {
+            fileGeneration = 0L
+        }
+        if (failures.isNotEmpty()) {
+            val primary = java.io.IOException("File playback stop did not release every resource", failures.first())
+            failures.drop(1).forEach(primary::addSuppressed)
+            throw primary
         }
     }
 
-    fun open(deviceId: Int, baud: Int, channel: MethodChannel): Boolean {
-        val usbMgr = act.getSystemService(Context.USB_SERVICE) as UsbManager
-        val dev: UsbDevice = usbMgr.deviceList.values.firstOrNull { it.deviceId == deviceId }
-            ?: return false
-        if (!usbMgr.hasPermission(dev)) {
-            val pi = PendingIntent.getBroadcast(
-                act, 0, Intent(MainActivity.ACTION_USB_PERMISSION),
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            )
-            usbMgr.requestPermission(dev, pi)
-            return false // 权限回调后由用户重试 open
-        }
-        conn = usbMgr.openDevice(dev) ?: return false
-        // TODO(真机待验): 按芯片 vid:pid 发 controlTransfer 设 baud（CP2102/CH340/FTDI）。
-        reading = true
-        readThread = thread(start = true) {
-            val endpoint = dev.getInterface(0).getEndpoint(0)
-            val buf = ByteArray(64)
-            while (reading) {
-                val n = conn?.bulkTransfer(endpoint, buf, buf.size, 200) ?: -1
-                if (n > 0) channel.invokeMethod("onData", mapOf("bytes" to buf.copyOf(n)))
+    private fun retryPendingFileCleanup() {
+        val failures = mutableListOf<Throwable>()
+        val iterator = pendingFileCleanup.iterator()
+        while (iterator.hasNext()) {
+            val resources = iterator.next()
+            try {
+                resources.retire()
+                iterator.remove()
+            } catch (t: Throwable) {
+                failures.add(t)
             }
         }
-        return true
+        if (failures.isNotEmpty()) {
+            val primary = java.io.IOException("Unpublished file playback cleanup still failing", failures.first())
+            failures.drop(1).forEach(primary::addSuppressed)
+            throw primary
+        }
     }
 
-    fun close() {
-        reading = false
-        readThread?.interrupt(); readThread = null
-        try { conn?.close() } catch (_: Throwable) {}
-        conn = null
+    fun filePosition(): Map<String, Any?> {
+        val generation = fileGeneration
+        val position = filePlayback.position()
+        return position.toMethodMap(generation)
     }
+
+    fun dispose() {
+        val failures = mutableListOf<Throwable>()
+        try {
+            stopStream()
+        } catch (t: Throwable) {
+            failures.add(t)
+        }
+        try {
+            stopFile()
+        } catch (t: Throwable) {
+            failures.add(t)
+        }
+        if (failures.isNotEmpty()) {
+            val primary = java.io.IOException("AudioEngine dispose did not release every resource", failures.first())
+            failures.drop(1).forEach(primary::addSuppressed)
+            throw primary
+        }
+    }
+}
+
+
+private sealed class PcmDrainResult {
+    object Complete : PcmDrainResult()
+    object Retired : PcmDrainResult()
+    data class Failed(val reason: String) : PcmDrainResult()
+}
+
+// Pure drain logic: positive short writes advance the offset; only a retired generation
+// may interrupt a frame. Zero, negative, over-reported and thrown writes are terminal.
+private fun drainPcmFrame(
+    pcm: ByteArray,
+    isCurrent: () -> Boolean,
+    write: (ByteArray, Int, Int) -> Int
+): PcmDrainResult {
+    var offset = 0
+    while (offset < pcm.size) {
+        if (!isCurrent()) return PcmDrainResult.Retired
+        val remaining = pcm.size - offset
+        val written = try {
+            write(pcm, offset, remaining)
+        } catch (t: Throwable) {
+            if (!isCurrent()) return PcmDrainResult.Retired
+            val detail = t.message?.takeIf { it.isNotBlank() } ?: "no message"
+            return PcmDrainResult.Failed(
+                "AudioTrack.write threw ${t.javaClass.simpleName}: $detail"
+            )
+        }
+        // A concurrent stop/start can retire the track while write is blocked.
+        if (!isCurrent()) return PcmDrainResult.Retired
+        if (written == 0) {
+            return PcmDrainResult.Failed("AudioTrack.write made no progress (returned 0)")
+        }
+        if (written < 0) {
+            return PcmDrainResult.Failed("AudioTrack.write failed with error code $written")
+        }
+        if (written > remaining) {
+            return PcmDrainResult.Failed(
+                "AudioTrack.write returned invalid byte count $written for $remaining remaining bytes"
+            )
+        }
+        offset += written
+    }
+    return PcmDrainResult.Complete
 }

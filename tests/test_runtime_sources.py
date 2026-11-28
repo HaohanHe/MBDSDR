@@ -90,6 +90,9 @@ class FakeTimeEngine:
     def resume(self, rate=1.0):
         self.rate = float(rate)
 
+    def pause(self):
+        self.rate = 0.0
+
     def set_time_now(self):
         self.unix = None
         self.rate = 1.0
@@ -148,6 +151,70 @@ def test_gnss_online_marks_time_and_site_as_gnss(tmp_path):
     assert RMC_UTC is not None
     assert engine.set_unix_calls == [pytest.approx(RMC_UTC.timestamp())]
     assert engine.is_following_system() is False
+
+
+def test_gnss_fix_preserves_paused_simulation_time(tmp_path):
+    ctrl = _ctrl(tmp_path)
+    engine = FakeTimeEngine()
+    engine.set_unix(FIXED_NOW)
+    engine.pause()
+    sources = RuntimeSources(sdr=ctrl, gnss=FakeGNSS(),
+                             time_engine=engine, station=ctrl)
+
+    snap = sources.sync_gnss(now_utc=FIXED_NOW + 1.0)
+
+    assert engine.unix == pytest.approx(FIXED_NOW)
+    assert engine.rate == 0.0
+    assert engine.set_unix_calls == [pytest.approx(FIXED_NOW)]
+    assert snap["gnss"]["fix"] is True
+    assert snap["site"]["source"] == "gnss"
+    assert "暂停" in snap["gnss"]["reason"]
+
+
+def test_gnss_fix_preserves_fast_forward_time_and_rate(tmp_path):
+    ctrl = _ctrl(tmp_path)
+    engine = FakeTimeEngine()
+    engine.set_unix(FIXED_NOW)
+    engine.resume(300.0)
+    sources = RuntimeSources(time_engine=engine, station=ctrl)
+
+    snap = sources.record_fix({
+        "source": "real",
+        "latitude": FIX_LAT,
+        "longitude": FIX_LON,
+        "utc_datetime": RMC_UTC.isoformat(),
+        "timestamp": FIXED_NOW,
+    })
+
+    assert engine.unix == pytest.approx(FIXED_NOW)
+    assert engine.rate == pytest.approx(300.0)
+    assert engine.set_unix_calls == [pytest.approx(FIXED_NOW)]
+    assert snap["gnss"]["fix"] is True
+    assert "模拟" in snap["gnss"]["reason"]
+
+
+def test_pause_after_gnss_sync_survives_later_fix(tmp_path):
+    ctrl = _ctrl(tmp_path)
+    engine = FakeTimeEngine()
+    sources = RuntimeSources(sdr=ctrl, gnss=FakeGNSS(),
+                             time_engine=engine, station=ctrl)
+    sources.sync_gnss(now_utc=FIXED_NOW)
+    applied_at = engine.unix
+    engine.pause()
+
+    snap = sources.record_fix({
+        "source": "real",
+        "latitude": FIX_LAT,
+        "longitude": FIX_LON,
+        "utc_datetime": RMC_UTC.isoformat(),
+        "timestamp": FIXED_NOW + 1.0,
+    })
+
+    assert engine.unix == pytest.approx(applied_at)
+    assert engine.rate == 0.0
+    assert len(engine.set_unix_calls) == 1
+    assert snap["gnss"]["time_source"] == "nmea"
+    assert snap["time"]["following_system"] is False
 
 
 def test_gnss_offline_falls_back_without_forging_coordinates(tmp_path):
@@ -223,6 +290,69 @@ def test_no_sdr_reports_reason_but_keeps_sky_time_fields(
     assert snap["gnss"]["connected"] is True
     assert snap["time"]["source"] == "gnss"
     assert snap["site"]["source"] == "gnss"
+
+
+def test_recorded_fix_expires_without_live_monitor(tmp_path, monkeypatch):
+    """天空入口缓存的 fix 也必须在 10 秒后失效，不能永久充当当前定位/授时。"""
+    import mbdsdr_ai.runtime_sources as runtime_mod
+
+    monkeypatch.setattr(runtime_mod.time, "time", lambda: FIXED_NOW)
+    ctrl = _ctrl(tmp_path)
+    ctrl.set_ground_station(0.0, 0.0, 0.0, source="user")
+    engine = FakeTimeEngine()
+    sources = RuntimeSources(time_engine=engine, station=ctrl)
+
+    fresh = sources.record_fix({
+        "source": "real",
+        "latitude": FIX_LAT,
+        "longitude": FIX_LON,
+        "altitude_m": 10.0,
+        "satellites": 9,
+        "hdop": 1.0,
+        "timestamp": FIXED_NOW,
+        "utc_datetime": RMC_UTC.isoformat(),
+    })
+    assert fresh["gnss"]["fix"] is True
+    assert fresh["time"]["source"] == "gnss"
+
+    expired = sources.snapshot(now_utc=FIXED_NOW + 11.0)
+    assert expired["gnss"]["connected"] is False
+    assert expired["gnss"]["fix"] is False
+    assert expired["gnss"]["lat_deg"] is None
+    assert expired["gnss"]["lon_deg"] is None
+    assert expired["gnss"]["time_source"] == "none"
+    assert expired["time"]["source"] == "system"
+    assert expired["site"]["source"] == "manual"
+    assert expired["site"]["lat_deg"] == pytest.approx(0.0)
+    assert expired["site"]["lon_deg"] == pytest.approx(0.0)
+    assert engine.set_time_now_calls == 1
+    assert engine.is_following_system() is True
+
+
+def test_disconnected_monitor_cannot_publish_cached_fix_or_port():
+    """monitor 已断开时，即使 get_position 还返回旧 real 位置也必须清空。"""
+    class _DisconnectedWithStalePosition:
+        port = "COM3"
+
+        def is_connected(self):
+            return False
+
+        def get_position(self):
+            return FakePosition(
+                source="real", lat=FIX_LAT, lon=FIX_LON, alt=10.0,
+                timestamp=FIXED_NOW,
+            )
+
+    snap = RuntimeSources(
+        gnss=_DisconnectedWithStalePosition(),
+    ).snapshot(now_utc=FIXED_NOW + 1.0)
+
+    assert snap["gnss"]["connected"] is False
+    assert snap["gnss"]["fix"] is False
+    assert snap["gnss"]["port"] is None
+    assert snap["gnss"]["lat_deg"] is None
+    assert snap["gnss"]["lon_deg"] is None
+    assert snap["gnss"]["last_update_utc"] is None
 
 
 def test_controller_web_cli_runtime_sources_are_identical(

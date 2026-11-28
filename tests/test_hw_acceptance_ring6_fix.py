@@ -8,6 +8,7 @@
   1. 必须等到经纬度齐全才算 fix；
   2. 等不到 → SKIP(NEEDS_TIME_WINDOW)，不得 PASS、不得补坐标。
 """
+import json
 import os
 import sys
 from pathlib import Path
@@ -57,7 +58,7 @@ def _patch_monitor(monkeypatch, fake):
 def test_ring6_waits_for_complete_coordinates(monkeypatch):
     fake = _FakeMonitor([
         GNSSPosition(source="real"),                       # 有 NMEA，未定位
-        GNSSPosition(source="real", lat=43.7734, lon=125.3934,
+        GNSSPosition(source="real", lat=12.345678, lon=23.456789,
                      alt=236.6, sats=12, hdop=1.5,
                      utc_time="085340.000"),
     ])
@@ -67,10 +68,33 @@ def test_ring6_waits_for_complete_coordinates(monkeypatch):
     res = acceptance_suite.ring6()
 
     assert res["status"] == common.PASS, res
-    assert res["metrics"]["lat"] == pytest.approx(43.7734)
-    assert res["metrics"]["lon"] == pytest.approx(125.3934)
+    assert res["metrics"]["coordinates_valid"] is True
+    assert "lat" not in res["metrics"]
+    assert "lon" not in res["metrics"]
+    serialized = json.dumps(res, ensure_ascii=False)
+    assert "12.345678" not in serialized
+    assert "23.456789" not in serialized
     assert res["metrics"]["sats_used"] == 12
     assert res["metrics"]["ttff_s"] is not None
+    assert fake.stopped
+
+
+def test_ring6_out_of_range_coordinates_fail_with_redacted_metric(monkeypatch):
+    fake = _FakeMonitor([
+        GNSSPosition(source="real", lat=91.0, lon=0.0,
+                     alt=0.0, sats=8, hdop=1.0,
+                     utc_time="085340.000"),
+    ])
+    _patch_monitor(monkeypatch, fake)
+    monkeypatch.setenv("MBDSDR_GNSS_WAIT_S", "0")
+
+    res = acceptance_suite.ring6()
+
+    assert res["status"] == common.FAIL, res
+    assert res["metrics"]["coordinates_valid"] is False
+    assert "lat" not in res["metrics"]
+    assert "lon" not in res["metrics"]
+    assert "91.0" not in json.dumps(res, ensure_ascii=False)
     assert fake.stopped
 
 

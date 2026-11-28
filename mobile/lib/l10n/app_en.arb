@@ -59,6 +59,8 @@
   "settingsGatewayRoleEyepiece": "Eyepiece (star identification)",
   "settingsGatewayRoleHandheld": "Handheld (read-only)",
   "settingsGatewayRoleHeadset": "Headset (read-only)",
+  "settingsGatewayRoleRepairRequired": "The role draft changed, but saved credentials did not. Pair again to apply it.",
+  "settingsGatewayRoleUnconfirmed": "The legacy credentials have no server-confirmed role. Pair again before reporting poses.",
   "settingsGatewayCode": "Pairing code",
   "settingsGatewayPair": "Pair",
   "settingsGatewayUnpair": "Unpair",
@@ -79,16 +81,32 @@
       "items": {"type": "String"}
     }
   },
-  "settingsGatewayPanoramaSummary": "Site {site} · Sun altitude {sunAlt}° · Weather {weather} · Space weather {space} · Missing {missing}",
+  "settingsGatewayPanoramaSummary": "Site {site} · Sun altitude {sunAlt}° · Weather {weather} · Space weather {space} · {index} · Missing {missing}",
   "@settingsGatewayPanoramaSummary": {
     "placeholders": {
       "site": {"type": "String"},
       "sunAlt": {"type": "String"},
       "weather": {"type": "String"},
       "space": {"type": "String"},
+      "index": {"type": "String"},
       "missing": {"type": "String"}
     }
   },
+  "settingsGatewayIndexKnown": "Stargazing index {score} · {level}{detail}",
+  "@settingsGatewayIndexKnown": {
+    "description": "Known tonight.index from the authority; score and level are not recomputed, detail relays text",
+    "placeholders": {
+      "score": {"type": "String"},
+      "level": {"type": "String"},
+      "detail": {"type": "String"}
+    }
+  },
+  "settingsGatewayIndexUnknown": "Stargazing index unknown",
+  "settingsGatewayIndexExcellent": "Excellent",
+  "settingsGatewayIndexGood": "Good",
+  "settingsGatewayIndexFair": "Fair",
+  "settingsGatewayIndexPoor": "Poor",
+  "settingsGatewayIndexBad": "Unsuitable",
   "settingsGatewayUnknown": "unknown",
   "settingsGatewayWeatherCloud": "cloud {cloud}%",
   "@settingsGatewayWeatherCloud": {
@@ -127,12 +145,83 @@
     }
   },
   "settingsGatewayStatus": "Read desktop status",
-  "settingsGatewayStatusSummary": "Station {station} · SDR {sdr} · Missing {missing}",
+  "settingsGatewayStatusStale": "Offline · last result",
+  "settingsGatewayAuthorizationExpired": "Authorization expired. Pair again.",
+  "settingsGatewayStatusNoResult": "Offline · no result yet",
+  "settingsGatewayStatusSummary": "Station {station} · SDR {sdr} · GNSS {gnss} · Missing {missing}",
+  "settingsGatewayStatusCompactMissing": " · Missing {missing}",
+  "@settingsGatewayStatusCompactMissing": {
+    "placeholders": {
+      "missing": {"type": "String"}
+    }
+  },
   "@settingsGatewayStatusSummary": {
     "placeholders": {
       "station": {"type": "String"},
       "sdr": {"type": "String"},
+      "gnss": {"type": "String"},
       "missing": {"type": "String"}
+    }
+  },
+  "settingsGatewayOnline": "Online",
+  "settingsGatewayOffline": "Offline",
+  "settingsGatewaySdrStalled": "Online · reads stalled",
+  "settingsGatewayGnssFix": "Online · fix valid",
+  "settingsGatewayGnssWaitingFix": "Online · waiting for fix",
+  "settingsGatewayGnssFixUnknown": "Online · fix —",
+  "settingsGatewaySdrDevice": "Device {device}",
+  "@settingsGatewaySdrDevice": {
+    "placeholders": {
+      "device": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssPort": "Port {port}",
+  "@settingsGatewayGnssPort": {
+    "placeholders": {
+      "port": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrReconnect": "Auto-reconnect {attempts}/{maxAttempts}",
+  "@settingsGatewaySdrReconnect": {
+    "placeholders": {
+      "attempts": {"type": "String"},
+      "maxAttempts": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrReconnectUnlimited": "Auto-reconnect attempt {attempts} · ongoing",
+  "@settingsGatewaySdrReconnectUnlimited": {
+    "placeholders": {
+      "attempts": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrRetry": "retry in {delay} s",
+  "@settingsGatewaySdrRetry": {
+    "placeholders": {
+      "delay": {"type": "String"}
+    }
+  },
+  "settingsGatewayUpdated": "Updated {time}",
+  "@settingsGatewayUpdated": {
+    "placeholders": {
+      "time": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssSatellites": "Satellites {count}",
+  "@settingsGatewayGnssSatellites": {
+    "placeholders": {
+      "count": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssHdop": "HDOP {hdop}",
+  "@settingsGatewayGnssHdop": {
+    "placeholders": {
+      "hdop": {"type": "String"}
+    }
+  },
+  "settingsGatewayReason": "Reason {reason}",
+  "@settingsGatewayReason": {
+    "placeholders": {
+      "reason": {"type": "String"}
     }
   },
   "toastGatewayStatusFailed": "Desktop status failed: {reason}",

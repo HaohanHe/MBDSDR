@@ -11,16 +11,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.sdr.SdrFormat
+import com.mbdsdr.spatial.sky.SpectrumColors
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
-private val BarTop = Color(0xFF7CF6FF)
-private val BarBottom = Color(0xFF0B2A6F)
-private val CenterLine = Color(0x66FFFFFF)
-private val PeakMarker = Color(0xFFFFC857)
+private val BarTop = SpectrumColors.BarTop
+private val BarBottom = SpectrumColors.BarBottom
+private val CenterLine = SpectrumColors.CenterLine
+private val PeakMarker = SpectrumColors.PeakMarker
 
 /**
  * 实时 SDR 幅度谱（PICO 主窗内的小画布）。

@@ -359,12 +359,16 @@ def test_fuse_two_fresh_poses_weights_by_accuracy():
     assert d["reason"] == ""
 
 
-def test_fuse_stale_pose_is_dropped_with_reason():
+def test_fuse_stale_pose_is_dropped_with_reason(monkeypatch):
+    import mbdsdr_ai.device_gateway as gateway_mod
+
+    fixed_now = 1_764_140_400.0
+    monkeypatch.setattr(gateway_mod.time, "time", lambda: fixed_now)
     gw = DeviceGateway(registry=_registry())
     lens, _ = _pair_two(gw)
     # /pose 的时钟窗是 ±300 s，但融合的陈旧阈值是 2 s：这里放一条 10 s 前的。
     assert _pose(gw, lens["token"], lens["device"]["id"], role="lens",
-                 t_utc=time.time() - 10.0)[0] == 200
+                 t_utc=fixed_now - 10.0)[0] == 200
     status, d = _get(gw, "/fuse", lens["token"])
     assert status == 200
     assert d["valid"] is False
@@ -794,6 +798,371 @@ def test_sdr_lease_has_no_tuning_or_write_endpoints():
         assert status == 404 and d["error"] == "not_found"
 
 
+# ---------------------------------------------------------------- SDR 租约 v2
+
+def _post_raw(gw, path, token, body):
+    status, raw, _ = gw.dispatch(
+        "POST", path, body, {"Authorization": f"Bearer {token}"})
+    return status, json.loads(raw)
+
+
+def test_sdr_lease_v2_fresh_grant_keeps_v1_status_compatible():
+    gw, tokens, _ = _headset_setup()
+    status, granted = _post(gw, "/sdr/lease/v2", tokens["headset"],
+                            {"purpose": "头显直连频谱"})
+    assert status == 200 and granted["ok"] is True
+    assert granted["schema"] == "mbdsdr.sdr-lease/2"
+    assert granted["renewed"] is False and granted["exclusive"] is True
+    assert granted["lease"]["device_id"] == tokens["headset_id"]
+    assert granted["lease"]["purpose"] == "头显直连频谱"
+    assert granted["lease"]["expires_unix"] == 1_000_120.0
+    assert granted["rtl_tcp"] == {"host": "127.0.0.1", "port": 1234}
+
+    status, current = _get(gw, "/sdr/lease", tokens["headset"])
+    assert status == 200 and current["schema"] == "mbdsdr.sdr-lease/1"
+    assert current["active"] is True
+    assert current["lease"] == granted["lease"]
+    assert current["rtl_tcp"] == granted["rtl_tcp"]
+
+
+def test_sdr_lease_v2_active_lease_without_id_is_rejected_unchanged():
+    gw, tokens, _ = _headset_setup()
+    status, granted = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200
+    before = _get(gw, "/sdr/lease", tokens["headset"])[1]
+
+    status, rejected = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 409 and rejected["error"] == "sdr_leased"
+    assert rejected["lease"]["lease_id"] == granted["lease"]["lease_id"]
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1] == before
+
+
+def test_sdr_lease_v2_matching_id_renews_same_lease_strictly_later():
+    gw, tokens, clock = _headset_setup(ttl_s=120.0)
+    status, first = _post(gw, "/sdr/lease/v2", tokens["headset"],
+                          {"purpose": "首次授权"})
+    assert status == 200
+    lease_id = first["lease"]["lease_id"]
+    first_expiry = first["lease"]["expires_unix"]
+
+    # 即使注入时钟停在同一秒，续租也必须严格延长，而不是原地改写。
+    status, renewed = _post(
+        gw, "/sdr/lease/v2", tokens["headset"],
+        {"renew_lease_id": lease_id, "purpose": "续租授权"})
+    assert status == 200 and renewed["schema"] == "mbdsdr.sdr-lease/2"
+    assert renewed["ok"] is True and renewed["renewed"] is True
+    assert renewed["lease"]["lease_id"] == lease_id
+    assert renewed["lease"]["device_id"] == tokens["headset_id"]
+    assert renewed["lease"]["granted_utc"] == first["lease"]["granted_utc"]
+    assert renewed["lease"]["purpose"] == "续租授权"
+    assert renewed["lease"]["expires_unix"] > first_expiry
+
+    clock["now"] += 60.0
+    status, renewed = _post(
+        gw, "/sdr/lease/v2", tokens["headset"], {"renew_lease_id": lease_id})
+    assert status == 200 and renewed["renewed"] is True
+    assert renewed["lease"]["lease_id"] == lease_id
+    assert renewed["lease"]["expires_unix"] == 1_000_180.0
+
+
+def test_sdr_lease_v2_wrong_device_or_id_is_stale_and_preserves_lease():
+    gw, tokens, _ = _headset_setup()
+    status, granted = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200
+    before = _get(gw, "/sdr/lease", tokens["headset"])[1]
+    _, other = _pair(gw, name="头显2", role="headset")
+
+    for token, supplied in (
+            (tokens["headset"], "lease-wrong"),
+            (tokens["headset"], "租约-ID"),
+            (other["token"], granted["lease"]["lease_id"])):
+        status, stale = _post(
+            gw, "/sdr/lease/v2", token, {"renew_lease_id": supplied})
+        assert status == 409 and stale["error"] == "sdr_lease_stale"
+        assert _get(gw, "/sdr/lease", tokens["headset"])[1] == before
+
+    # 拒绝路径不消耗 lease_factory；释放后下一次新授权仍是第二个 ID。
+    status, released = _post(
+        gw, "/sdr/release/v2", tokens["headset"],
+        {"lease_id": granted["lease"]["lease_id"]})
+    assert status == 200
+    status, fresh = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200 and fresh["lease"]["lease_id"] == "lease-2"
+
+
+def test_sdr_lease_v2_supplied_id_without_active_lease_never_resurrects():
+    gw, tokens, _ = _headset_setup()
+    status, stale = _post(
+        gw, "/sdr/lease/v2", tokens["headset"],
+        {"renew_lease_id": "lease-from-earlier-process"})
+    assert status == 409 and stale["error"] == "sdr_lease_stale"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1]["active"] is False
+
+    status, granted = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200 and granted["renewed"] is False
+    old_id = granted["lease"]["lease_id"]
+    status, released = _post(
+        gw, "/sdr/release/v2", tokens["headset"], {"lease_id": old_id})
+    assert status == 200
+    status, stale = _post(
+        gw, "/sdr/lease/v2", tokens["headset"], {"renew_lease_id": old_id})
+    assert status == 409 and stale["error"] == "sdr_lease_stale"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1]["active"] is False
+
+
+@pytest.mark.parametrize("lease_id", [
+    None, "", "   ", 123, 1.5, True, [], {}, "x" * 129,
+])
+def test_sdr_lease_v2_rejects_malformed_renewal_id_without_mutation(lease_id):
+    gw, tokens, _ = _headset_setup()
+    status, rejected = _post(
+        gw, "/sdr/lease/v2", tokens["headset"],
+        {"renew_lease_id": lease_id, "purpose": "不应写入"})
+    assert status == 400 and rejected["error"] == "bad_lease_id"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1]["active"] is False
+
+
+@pytest.mark.parametrize("purpose", [7, True, [], {}, "", "   ", "x" * 129])
+def test_sdr_lease_v2_rejects_malformed_or_long_purpose(purpose):
+    gw, tokens, _ = _headset_setup()
+    status, rejected = _post(
+        gw, "/sdr/lease/v2", tokens["headset"], {"purpose": purpose})
+    assert status == 400 and rejected["error"] == "bad_purpose"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1]["active"] is False
+
+
+@pytest.mark.parametrize("body", [
+    b"", b"{}", b'{"lease_id": null}', b'{"lease_id": ""}',
+    b'{"lease_id": "   "}', b'{"lease_id": 123}', b'{"lease_id": 1.5}',
+    b'{"lease_id": true}', b'{"lease_id": []}', b'{"lease_id": {}}',
+    b'{"lease_id": "' + b"x" * 129 + b'"}',
+])
+def test_sdr_release_v2_requires_well_formed_id_and_preserves_lease(body):
+    gw, tokens, _ = _headset_setup()
+    status, granted = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200
+    before = _get(gw, "/sdr/lease", tokens["headset"])[1]
+
+    status, rejected = _post_raw(gw, "/sdr/release/v2", tokens["headset"], body)
+    assert status == 400 and rejected["error"] == "bad_lease_id"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1] == before
+
+
+def test_sdr_release_v2_wrong_id_preserves_active_lease():
+    gw, tokens, clock = _headset_setup()
+    status, granted = _post(gw, "/sdr/lease/v2", tokens["headset"],
+                            {"purpose": "保留此授权"})
+    assert status == 200
+    before = _get(gw, "/sdr/lease", tokens["headset"])[1]
+    clock["now"] += 30.0
+
+    for wrong_id in ("lease-wrong", "租约-ID"):
+        status, stale = _post(
+            gw, "/sdr/release/v2", tokens["headset"], {"lease_id": wrong_id})
+        assert status == 409 and stale["error"] == "sdr_lease_stale"
+    after = _get(gw, "/sdr/lease", tokens["headset"])[1]
+    assert after["active"] is True
+    assert after["lease"] == before["lease"]
+
+    status, released = _post(
+        gw, "/sdr/release/v2", tokens["headset"],
+        {"lease_id": granted["lease"]["lease_id"]})
+    assert status == 200 and released["schema"] == "mbdsdr.sdr-lease/2"
+    assert released["ok"] is True and released["released"] is True
+    assert released["lease_id"] == granted["lease"]["lease_id"]
+    status, again = _post(
+        gw, "/sdr/release/v2", tokens["headset"],
+        {"lease_id": granted["lease"]["lease_id"]})
+    assert status == 409 and again["error"] == "no_lease"
+
+
+def test_sdr_release_v2_wrong_device_is_not_holder_and_cannot_mutate():
+    gw, tokens, _ = _headset_setup()
+    status, granted = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200
+    before = _get(gw, "/sdr/lease", tokens["headset"])[1]
+    _, other = _pair(gw, name="头显2", role="headset")
+
+    status, denied = _post(
+        gw, "/sdr/release/v2", other["token"],
+        {"lease_id": granted["lease"]["lease_id"]})
+    assert status == 403 and denied["error"] == "not_holder"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1] == before
+
+
+def test_sdr_lease_v2_expiry_and_restart_make_old_id_stale():
+    gw, tokens, clock = _headset_setup(ttl_s=120.0)
+    status, first = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200
+    old_id = first["lease"]["lease_id"]
+
+    clock["now"] += 120.0
+    status, stale = _post(
+        gw, "/sdr/lease/v2", tokens["headset"], {"renew_lease_id": old_id})
+    assert status == 409 and stale["error"] == "sdr_lease_stale"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1]["active"] is False
+
+    status, fresh = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200 and fresh["renewed"] is False
+    assert fresh["lease"]["lease_id"] != old_id
+
+    # 模拟网关重启只保留配对身份、不保留内存租约。
+    gw.sdr_leases = SdrLeaseRegistry(
+        ttl_s=120.0, now=lambda: clock["now"], lease_factory=lambda: "lease-new")
+    status, stale = _post(
+        gw, "/sdr/lease/v2", tokens["headset"],
+        {"renew_lease_id": fresh["lease"]["lease_id"]})
+    assert status == 409 and stale["error"] == "sdr_lease_stale"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1]["active"] is False
+    status, after_restart = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200 and after_restart["renewed"] is False
+    assert after_restart["lease"]["lease_id"] == "lease-new"
+
+
+def test_sdr_lease_v1_and_v2_mutations_remain_isolated():
+    gw, tokens, clock = _headset_setup()
+    status, v1 = _post(gw, "/sdr/lease", tokens["headset"])
+    assert status == 200 and v1["schema"] == "mbdsdr.sdr-lease/1"
+    assert v1["renewed"] is False
+    lease_id = v1["lease"]["lease_id"]
+
+    status, rejected = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 409 and rejected["error"] == "sdr_leased"
+    clock["now"] += 30.0
+    status, v2 = _post(
+        gw, "/sdr/lease/v2", tokens["headset"], {"renew_lease_id": lease_id})
+    assert status == 200 and v2["schema"] == "mbdsdr.sdr-lease/2"
+    assert v2["renewed"] is True and v2["lease"]["lease_id"] == lease_id
+    upgraded_expiry = v2["lease"]["expires_unix"]
+
+    # v2 升级后，v1 不得凭设备身份继续续租或释放。
+    clock["now"] += 30.0
+    status, v1_again = _post(
+        gw, "/sdr/lease", tokens["headset"], {"renew_lease_id": "lease-wrong"})
+    assert status == 409 and v1_again["error"] == "sdr_lease_stale"
+    status, v1_released = _post(gw, "/sdr/release", tokens["headset"])
+    assert status == 409 and v1_released["error"] == "sdr_lease_stale"
+    status, active = _get(gw, "/sdr/lease", tokens["headset"])
+    assert status == 200 and active["active"] is True
+    assert active["lease"]["lease_id"] == lease_id
+    assert active["lease"]["expires_unix"] == upgraded_expiry
+
+    # 只有绑定同一 ID 的 v2 释放才能结束这条升级租约。
+    status, released = _post(
+        gw, "/sdr/release/v2", tokens["headset"], {"lease_id": lease_id})
+    assert status == 200 and released["schema"] == "mbdsdr.sdr-lease/2"
+    assert released["released"] is True and released["lease_id"] == lease_id
+    status, stale = _post(
+        gw, "/sdr/lease/v2", tokens["headset"], {"renew_lease_id": lease_id})
+    assert status == 409 and stale["error"] == "sdr_lease_stale"
+
+    # 反向混用同样 fail closed：v1 不能接管 v2 新租约。
+    status, v2_fresh = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 200 and v2_fresh["schema"] == "mbdsdr.sdr-lease/2"
+    v2_id = v2_fresh["lease"]["lease_id"]
+    status, v1_renewed = _post(gw, "/sdr/lease", tokens["headset"])
+    assert status == 409 and v1_renewed["error"] == "sdr_lease_stale"
+    status, v1_released = _post(gw, "/sdr/release", tokens["headset"])
+    assert status == 409 and v1_released["error"] == "sdr_lease_stale"
+    status, active = _get(gw, "/sdr/lease", tokens["headset"])
+    assert status == 200 and active["active"] is True
+    assert active["lease"]["lease_id"] == v2_id
+    status, released = _post(
+        gw, "/sdr/release/v2", tokens["headset"], {"lease_id": v2_id})
+    assert status == 200 and released["released"] is True
+
+
+def test_sdr_lease_v2_real_http_roundtrip_preserves_authorization():
+    gw, tokens, clock = _headset_setup()
+    base = gw.start()
+    token = tokens["headset"]
+
+    def post(path, payload):
+        request = urllib.request.Request(
+            base + path,
+            data=json.dumps(payload).encode(),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+
+    try:
+        status, first = post("/sdr/lease/v2", {"purpose": "HTTP 回环"})
+        assert status == 200
+        assert first["schema"] == "mbdsdr.sdr-lease/2"
+        assert first["ok"] is True and first["exclusive"] is True
+        assert first["renewed"] is False
+        lease_id = first["lease"]["lease_id"]
+        first_expiry = first["lease"]["expires_unix"]
+        assert isinstance(first_expiry, (int, float))
+
+        clock["now"] += 30.0
+        status, renewed = post(
+            "/sdr/lease/v2", {"renew_lease_id": lease_id})
+        assert status == 200 and renewed["renewed"] is True
+        assert renewed["lease"]["lease_id"] == lease_id
+        assert renewed["lease"]["expires_unix"] > first_expiry
+
+        with pytest.raises(urllib.error.HTTPError) as conflict:
+            post("/sdr/release/v2", {"lease_id": "lease-wrong"})
+        assert conflict.value.code == 409
+        conflict_body = json.loads(conflict.value.read())
+        assert conflict_body["error"] == "sdr_lease_stale"
+
+        request = urllib.request.Request(
+            base + "/sdr/lease",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            active = json.loads(response.read())
+        assert active["active"] is True
+        assert active["lease"]["lease_id"] == lease_id
+
+        status, released = post("/sdr/release/v2", {"lease_id": lease_id})
+        assert status == 200 and released["released"] is True
+        assert released["lease_id"] == lease_id
+        with urllib.request.urlopen(request, timeout=5) as response:
+            inactive = json.loads(response.read())
+        assert inactive["active"] is False and inactive["lease"] is None
+    finally:
+        gw.stop()
+
+
+def test_sdr_lease_v2_fresh_grant_keeps_desktop_busy_guard():
+    gw, tokens, _ = _headset_setup(desktop_busy=lambda: True)
+    status, rejected = _post(gw, "/sdr/lease/v2", tokens["headset"])
+    assert status == 503 and rejected["error"] == "sdr_busy_desktop"
+    assert _get(gw, "/sdr/lease", tokens["headset"])[1]["active"] is False
+
+    def broken():
+        raise RuntimeError("状态总线不可读")
+
+    gw2, tokens2, _ = _headset_setup(desktop_busy=broken)
+    status, rejected = _post(gw2, "/sdr/lease/v2", tokens2["headset"])
+    assert status == 503 and rejected["error"] == "sdr_busy_unknown"
+    assert "状态总线不可读" in rejected["reason"]
+
+
+def test_sdr_lease_v2_keeps_role_auth_and_method_guards():
+    gw, tokens, _ = _headset_setup()
+    status, denied = _post(gw, "/sdr/lease/v2", tokens["lens"])
+    assert status == 403 and denied["error"] == "sdr_lease_role_denied"
+    status, raw, _ = gw.dispatch(
+        "GET", "/sdr/lease/v2", b"",
+        {"Authorization": f"Bearer {tokens['headset']}"})
+    assert status == 405 and json.loads(raw)["error"] == "method_not_allowed"
+    status, raw, _ = gw.dispatch(
+        "GET", "/sdr/release/v2", b"",
+        {"Authorization": f"Bearer {tokens['headset']}"})
+    assert status == 405 and json.loads(raw)["error"] == "method_not_allowed"
+    status, unauthorized = _post_raw(gw, "/sdr/release/v2", "invalid", b"")
+    assert status == 401 and unauthorized["error"] == "unauthorized"
+
+
 # ---------------------------------------------------------------- /status
 
 def test_status_requires_provider_and_token():
@@ -845,7 +1214,9 @@ def test_status_provider_failure_and_shape_are_visible():
 def test_status_provider_builder_marks_missing_and_errors():
     empty = build_desktop_status_provider(lambda: (None, None, None))()
     assert empty["station"] is None and empty["sdr"] is None
+    assert empty["gnss"] is None
     assert "station" in empty["missing"] and "sdr" in empty["missing"]
+    assert "sdr.live" in empty["missing"] and "gnss" in empty["missing"]
     assert empty["authority"] == "desktop"
 
     full = build_desktop_status_provider(
@@ -856,7 +1227,7 @@ def test_status_provider_builder_marks_missing_and_errors():
         })()
     assert full["station"] == {
         "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0}
-    assert full["missing"] == []
+    assert full["missing"] == ["sdr.live", "gnss"]
     assert full["sdr"]["rtl_tcp"]["port"] == 1234
 
     def boom_sdr():
@@ -870,6 +1241,96 @@ def test_status_provider_builder_marks_missing_and_errors():
     shape = build_desktop_status_provider(
         lambda: (45.0, 120.0, None), sdr_status_provider=lambda: "x")()
     assert any("必须返回对象" in m for m in shape["missing"])
+
+
+def test_status_provider_projects_live_hardware_without_coordinates():
+    snapshot = {
+        "sdr": {
+            "connected": True,
+            "device": "RTL-SDR",
+            "stalled": True,
+            "last_read_reason": "读超时",
+            "last_update_utc": "2026-11-26T06:00:00Z",
+            "reconnect": {"enabled": True, "attempts": 2},
+            "reason": "设备读停顿",
+        },
+        "gnss": {
+            "connected": True,
+            "port": "COM10",
+            "fix": True,
+            "lat_deg": 45.0,
+            "lon_deg": 120.0,
+            "satellites": 8,
+            "hdop": 0.8,
+            "antenna": "ok",
+            "last_update_utc": "2026-11-26T06:00:01Z",
+            "reason": "GNSS 已连接且定位有效",
+        },
+    }
+    status = build_desktop_status_provider(
+        lambda: (45.0, 120.0, 10.0),
+        runtime_sources_provider=lambda: snapshot)()
+    assert status["sdr"]["connected"] is True
+    assert status["sdr"]["stalled"] is True
+    assert status["sdr"]["reconnect"]["attempts"] == 2
+    assert status["gnss"]["connected"] is True
+    assert status["gnss"]["fix"] is True
+    assert status["gnss"]["port"] == "COM10"
+    assert status["gnss"]["satellites"] == 8
+    assert "lat_deg" not in status["gnss"]
+    assert "lon_deg" not in status["gnss"]
+    assert status["missing"] == []
+
+
+def test_status_provider_marks_runtime_snapshot_failures_without_faking_online():
+    def broken():
+        raise RuntimeError("硬件快照不可读")
+
+    status = build_desktop_status_provider(
+        lambda: (45.0, 120.0, 10.0),
+        runtime_sources_provider=broken)()
+    assert status["sdr"] is None and status["gnss"] is None
+    assert any("sdr.live: RuntimeError: 硬件快照不可读" == item
+               for item in status["missing"])
+    assert any("gnss: RuntimeError: 硬件快照不可读" == item
+               for item in status["missing"])
+
+    malformed = build_desktop_status_provider(
+        lambda: (45.0, 120.0, 10.0),
+        runtime_sources_provider=lambda: {"sdr": [], "gnss": None})()
+    assert malformed["sdr"] is None and malformed["gnss"] is None
+    assert "sdr.live: 快照缺 sdr 对象" in malformed["missing"]
+    assert "gnss: 快照缺 gnss 对象" in malformed["missing"]
+
+
+def test_status_provider_keeps_known_disconnect_distinct_from_missing():
+    status = build_desktop_status_provider(
+        lambda: (45.0, 120.0, 10.0),
+        runtime_sources_provider=lambda: {
+            "sdr": {
+                "connected": False,
+                "device": None,
+                "stalled": False,
+                "reconnect": {"enabled": True, "attempts": 2,
+                              "next_retry_in_s": 4.0},
+                "reason": "SDR 未连接，等待自动重连",
+            },
+            "gnss": {
+                "connected": True,
+                "port": "COM10",
+                "fix": False,
+                "satellites": 0,
+                "hdop": None,
+                "antenna": "unknown",
+                "last_update_utc": None,
+                "reason": "GNSS 已连接，等待有效定位",
+            },
+        })()
+    assert status["sdr"]["connected"] is False
+    assert status["sdr"]["reconnect"]["next_retry_in_s"] == 4.0
+    assert status["gnss"]["connected"] is True
+    assert status["gnss"]["fix"] is False
+    assert status["missing"] == []
 
 
 # ---------------------------------------------------------------- /spectrum

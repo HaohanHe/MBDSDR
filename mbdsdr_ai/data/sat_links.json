@@ -1,6 +1,6 @@
 {
   "_schema": "mbdsdr sat_links v1 —— 知名卫星下行链路目录（点星即听的数据底座）",
-  "_note": "只收公开常识级下行频点（听星用），不含任何上行：上行涉及发射，一律走 tc_uplink 的外部确认 token 门，不在本表。频点取值公开来源（见每条 source）；信道分配历史上会调整（尤其 METEOR 系列），正式依赖前按来源复核。文化注（culture）是一句话的星性注记——本项目把卫星当作当代星官来读。",
+  "_note": "只收公开常识级下行频点（听星用），不含任何上行：上行涉及发射，一律走 tc_uplink 的外部确认 token 门，不在本表。频点取值公开来源（见每条 source）；信道分配历史上会调整（尤其 METEOR 系列），正式依赖前按来源复核。文化注（culture）是一句话的星性注记——本项目把卫星当作当代星官来读。转发器可用 freq_range_hz=[低,高] 表达整个下行频段，freq_hz 仍给中心频率供现有调谐入口使用；频谱反查按频段命中，不把中心频率误当成唯一载波。",
   "_machine": {
     "note": "可选机器字段（W92）：卫星级 norad_cat_id 是向 SatNOGS DB 拉取发射机的机器身份；链路级 low_hz/high_hz/status/service/source 由 mbdsdr_ai/sat_links_fetch.py 在运行时从本地机器缓存合并，是只读增量，不回写本文件，也不覆盖 freq_hz/mode/baud/note。机器库与人工值冲突时人工值优先，冲突记在 _machine.conflicts 供核对。",
     "cache_schema": "mbdsdr sat_links machine cache v1",
@@ -96,5 +96,25 @@
        "note": "FM 语音转发器下传（收听侧；上行不在本表）"}
     ],
     "source": "AMSAT 公开频率计划"
+  },
+  "qo_100": {
+    "display_name": "QO-100 (Es'hail-2/P4A)",
+    "norad_name": "ES'HAIL-2 (QO-100)",
+    "norad_cat_id": 43700,
+    "tle_aliases": ["QO-100", "QO100", "ES'HAIL 2"],
+    "culture": "停在东经 25.9° 的第一颗 GEO 业余转发器：窄带守 SSB/CW，宽带送 DATV 图像。",
+    "links": [
+      {"direction": "downlink", "freq_hz": 10489750000.0,
+       "freq_range_hz": [10489500000.0, 10490000000.0],
+       "mode": "qo100_nb", "baud": null,
+       "note": "NB 500 kHz 非反转转发器；中心频率仅作调谐起点，具体载波按协调频率"},
+      {"direction": "downlink", "freq_hz": 10495000000.0,
+       "freq_range_hz": [10491000000.0, 10499000000.0],
+       "mode": "qo100_wb", "baud": null,
+       "note": "WB 8 MHz DVB-S2/S2X DATV/高速数据；符号率、FEC、MODCOD 随载波，不是固定值"}
+    ],
+    "source": "AMSAT Live Linear Satellites（2026-11-25 抓取）",
+    "source_url": "https://www.amsat.org/live-linear-satellites/",
+    "honesty": "公开频段与 GEO 参数；未做 OTA 或真机验证。"
   }
 }

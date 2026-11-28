@@ -54,6 +54,12 @@ def cache_file():
     return SF.cache_path()
 
 
+def manual_names():
+    path = Path(SL.__file__).resolve().parent / "data" / "sat_links.json"
+    table = json.loads(path.read_text(encoding="utf-8"))
+    return sorted(name for name in table if not name.startswith("_"))
+
+
 def read_cache():
     with open(cache_file(), "r", encoding="utf-8") as fh:
         return json.load(fh)
@@ -64,7 +70,7 @@ def test_no_cache_keeps_manual_catalog_intact():
     assert not os.path.exists(cache_file())
     assert SL.machine_status_text() == \
         "SatNOGS 发射机库：未取到（无本地缓存），沿用人工目录"
-    assert len(SL.list_link_sats()) == 8
+    assert SL.list_link_sats() == manual_names()
     entry = SL.load_sat_link("noaa_15")
     assert entry["links"][0]["freq_hz"] == 137620000.0
     assert entry["links"][0]["mode"] == "apt"
@@ -74,10 +80,9 @@ def test_no_cache_keeps_manual_catalog_intact():
     assert {"noaa_19", "meteor_m_n2"} <= {h["_link_name"] for h in hits}
 
 
-def test_machine_targets_cover_all_eight_manual_sats():
+def test_machine_targets_cover_all_manual_sats():
     targets = SL.machine_targets()
-    assert len(targets) == 8
-    assert [t["key"] for t in targets] == SL.list_link_sats()
+    assert [t["key"] for t in targets] == manual_names()
     for t in targets:
         assert isinstance(t["norad_cat_id"], int) and t["norad_cat_id"] > 0
 
@@ -391,7 +396,7 @@ def test_write_failure_is_reported_not_hidden(monkeypatch):
     assert res["written"] is False
     assert "拒绝访问" in res["detail"]
     # 人工目录照常可用，不因写失败变空
-    assert len(SL.list_link_sats()) == 8
+    assert SL.list_link_sats() == manual_names()
     assert SL.load_sat_link("noaa_15")["links"][0]["freq_hz"] == 137620000.0
 
 
@@ -467,7 +472,7 @@ def test_bad_json_says_unavailable_not_schema_mismatch():
     assert "缓存不可用" in text
     assert "缓存结构不符" not in text
     assert "沿用人工目录" in text
-    assert len(SL.list_link_sats()) == 8
+    assert SL.list_link_sats() == manual_names()
 
 
 def test_transient_read_error_recovers_and_is_not_memoized(monkeypatch):

@@ -150,10 +150,16 @@ class _FakePipeline:
         class _Sig(QObject):
             frame_ready = Signal(object)
             read_failed = Signal(str)
+            frame_failed = Signal(str)
+            demod_stopped = Signal(str)
+            record_failed = Signal(str)
 
         self._sig = _Sig()
         self.frame_ready = self._sig.frame_ready
         self.read_failed = self._sig.read_failed
+        self.frame_failed = self._sig.frame_failed
+        self.demod_stopped = self._sig.demod_stopped
+        self.record_failed = self._sig.record_failed
         self._demod1 = _FakeDemod1()
         self.started = False
         _FakePipeline.last = self

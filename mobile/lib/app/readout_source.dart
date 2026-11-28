@@ -15,6 +15,12 @@ class ReadoutSources {
   /// 系统定位（GNSS/网络）返回的本站坐标。
   static const String systemLocation = '系统定位';
 
+  /// 外接 USB GNSS 模块返回的本站坐标。
+  static const String usbGnss = 'USB GNSS';
+
+  /// 桌面权威网关 `/status` 提供的本站坐标。
+  static const String desktopGateway = '桌面网关';
+
   /// 没有可核实的来源；不猜测。
   static const String unknown = '未知';
 

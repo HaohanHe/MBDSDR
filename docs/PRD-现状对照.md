@@ -134,14 +134,14 @@
 | P1-01 受晒接通 | **收口**：快照带受晒三态 [orbit.py:528](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/orbit.py#L528) `sunlit/sunlit_status`，UI 渲染 [rf_sky_view.py:545](file:///D:/mbdsdr/MBDSDR/desktop/rf_sky_view.py#L545) `sunlit_state_label`，有 test_orbit_sunlit_snapshot 对拍 |
 | P1-02 时间基准 | **收口**：[sdr_tools.py:129](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/sdr_tools.py#L129) `_physics_now`「显式 timestamp > TimeEngine，不退回墙钟」，`_satellite_sky_view`:4737 同口径 |
 | P1-04 dB 自动量程 | **收口**：[spectrum_widget.py:1726](file:///D:/mbdsdr/MBDSDR/desktop/spectrum_widget.py#L1726) `_auto_db_range` + 自动量程勾选:2840 + 手动让位:3040（代码参数定义：底噪锚 `10%`、跨度 `40–80 dB`、滞回 `3 dB`，非测量值） |
-| P1-05 真实录音库 | **桌面已接线（M4，2026-11-23）**：工具栏「录音库」列出/回放/移入回收站（`_trash/`，不物理删除）；迁移/损坏索引仍走库内自测 |
+| P1-05 真实录音库 | **桌面已接线（M4 + 迁移/恢复，2026-11-28）**：工具栏「录音库」列出/回放/移入回收站（`_trash/`，不物理删除）；「迁移 / 导出副本」先展示源/目标/数量/容量预演，再用暂存复制提交，源文件和源索引不改动，重叠目标/已有索引拒绝，复制失败不留半套目标索引；「显示回收站」可显式恢复，拒绝覆盖原路径、按磁盘事实重算状态、索引落盘失败回滚移动（`desktop/recording_library_dialog.py`、`mbdsdr_ai/recording_library.py`，2026-11-28 回归 91 passed + UI 交互审计通过） |
 | P1-06 真模型回归 | 仍仅自测（W-08） |
 | P1-07 MCP 面 | 工具总数 521（`tool_surface_audit` registry=521，2026-11-23）；MCP 控制器面与 AI 工具面的取舍仍待拍板（L21） |
 | P1-09 DPI/触屏 | 本轮未复核，保留旧状（布局四档基线未跑） |
 | P1-11 多机互联 | **spec + M2 内核 + CLI + 桌面/手机 UI + 两机融合**（[spec.md](file:///D:/mbdsdr/.trae/specs/multi-device-interconnect/spec.md)）：`device_gateway.py` 配对码/token、角色、只读 `/roster` `/panorama` `/poses` `/fuse`、`POST /pose`；默认回环、私有网段需显式 allow_lan、无写端点；CLI 与「文件 → 多设备网关（配对）...」均可启动并显示配对码/名册，`/panorama` 共用 `build_panorama` 且每次调用重取当前站址（`tests/test_device_gateway.py` 26 + 对话框 7 passed）；手机 `DeviceGatewayClient` + 设置页配对分区（角色/配对码/解除/全景摘要，令牌只进 SecureStore，只读角色拒发位姿；离线 18 条、全量 `flutter test` 591 passed）；lens+eyepiece 两条位姿经同一 `fuse_poses` 内核加权，对话框显示参与来源与丢弃原因；手机可刷新名册（角色·设备名/条数，不回显 token）；指天视图可手动上报真实位姿（缺传感器/越界本地拒发，精度为观测波动估计或保守 10°）；可选 1 Hz 自动连续上报（显式开关、默认关闭，上一拍未回来就跳过，缺航向/俯仰不补 0°，配对失效自动停；全量 `flutter test` 604 passed）；目镜识别结果随位姿单列（`identification`，仅 eyepiece；桌面显示星名/HIP/角距，不并入粗指向）；头显只读客户端已备（pair/roster/panorama/passes/poses/fuse，10 条 JVM 离线用例）；权威端 `GET /passes` 用本地 TLE 离线 SGP4（桌面对话框可选 TLE 文件启用，每次请求取当前站址；未接线 503）；头显主窗已接只读网关面板（配对 + 手动刷新全景/过境摘要，token 仅内存）；断网刷新失败时保留上次摘要并标注「未联网·上次结果」，从未成功过则明说回看包内内容（M4.3，3 条 JVM 用例）；「此刻」窗口新增「网关」一行，只转述 `/panorama` 站址/太阳高度/缺项（带 host:port 与断网标记，不覆盖 bundle）；头显直连 SDR 的权威端**一次性授权协议**已落（headset 独占租约 300 s 可续，非 headset 403 / 他人持有 409 / 桌面占用或未知 503，网关 41 passed；桌面对话框可选 rtl_tcp 地址 + 自报桌面占用并显示租约状态，对话框 12 passed；头显端授权客户端已备（sdrStatus/sdrLease/sdrRelease + 面板三按钮，非 headset 本地拒发，headset 162 用例 0 失败）；头显主窗可只读消费 `/fuse`（「刷新融合」显示方位/高度/精度/条数/来源，不可用只转述 reason）；rtl_tcp 线协议、客户端、幅度谱、会话编排与头显面板已备（RTL0 头/5 类命令/IQ8 归一化 + 短读补头/调谐顺序/越界零写入/close 幂等 + Hamming/radix-2 FFT 搬移谱 + 授权→连接→调谐→释放 + 主窗 MHz 输入/开始停止/相对幅度谱/峰值标记/瀑布 + 真实回环 TCP 握手/调谐/IQ，headset 216 用例 0 失败；权威端只读 `/status`（站址+SDR 段+`missing`，`dongle_probed=false`，网关+对话框 59 passed）；权威端只读 `/spectrum` 快照（`mbdsdr.spectrum-snapshot/1`：桌面当前帧的中心/采样率/bin/峰值/噪声底/帧龄，非有限 bin 为 null，无帧 503，只读·非实时；头显面板「频谱快照」已消费，headset 216 用例 0 失败）；手机设置页可读 `/status`（站址/SDR 配置/缺项如实展示，SDR 租约空闲/占用，503 如实报错；全量 `flutter test` 606 passed）；手机可读 `/passes` 摘要（前 3 条，UTC/峰值仰角，空列表明说）；头显面板可读 `/status`（站址/SDR 配置/缺项，标「未探测 dongle」））。**未做**：真机配对/上报验证、头显 SDR 真机联调（真机刷新率/瀑布滚动观感）、四窗星图用增量数据替换 |
 | P1-12 模型全景信息 | **软件收口**：只读工具 `sky_panorama`（`mbdsdr.sky-panorama/1`）一次返回站址/时刻/太阳/月球/天气/空间天气（Kp/F10.7/SSN/X 射线）/传播/今夜 + `missing`；真实快照探针 1752 字符，缺云量/Kp 时如实列缺；真模型调用回归未做 |
 | P2-01 银河 | 仍无数据不画（[rf_sky_view.py:689](file:///D:/mbdsdr/MBDSDR/desktop/rf_sky_view.py#L689)「无数据·不提供」，状态卡如实标注，不给假按钮） |
-| P2-05 打包许可 | 星表在包内（[pyproject.toml:83](file:///D:/mbdsdr/MBDSDR/pyproject.toml#L83) `data/*.npz`，走 setuptools package-data）；第三方许可清单待补 |
+| P2-05 打包许可 | **收口**：星表在包内（`pyproject.toml` `data/*.npz`）；Python wheel/sdist 显式随附 `LICENSE`、`NOTICE.md`、`LICENSING.md` 与 `third_party_licenses/{GPL-2.0,GPL-3.0,LGPL-3.0}.txt`，`tests/test_python_dist_licenses.py` 实际构建两种归档并逐项断言；桌面二进制沿用 `desktop/MBDSDR.spec` 的许可随包清单 |
 
 ---
 
@@ -178,13 +178,14 @@ python -m pytest tests/test_sample_rate_changes.py -q     # 3 passed（S4）
 |---|---|---|---|
 | 启动自检、日志落点、DLL 报告 | 已实现 | `desktop/main.py:_deferred_import_plan`:328/`_deferred_import_worker`:342（旧名 `_run_import_smoke`，现为上列两符号）、`_packaging_verdict`:318、`_report_runtime_dlls`:705；`tests/test_startup_log_policy.py` | 符号漂移已重定位 |
 | 缺件三分类弹窗 | 已实现（缺测试） | `main.py:_packaging_verdict` | 三分类无单测，按 PRD AC-R20 手工判 |
-| 线程边界：可预期异常限流上报 | 已实现 | `receive_pipeline.py:DemodWorker._report_demod_failure`:376/`_report_unexpected`:437；`tests/test_demod_worker_failure_visibility.py` | — |
-| 线程边界：编程错误停线程不上抛 | 已实现 | 同上，`_report_unexpected` → `_running=False` | — |
+| 线程边界：可预期异常限流上报 | 已实现 | `receive_pipeline.py:DemodWorker._report_demod_failure`；`tests/test_demod_worker_failure_visibility.py` | 可预期单帧错误只发 `demod_failed`，不触发终止 |
+| 线程边界：编程错误停线程不上抛 | 已实现 | `DemodWorker.run/_run_loop/_report_unexpected` → `demod_stopped` → `main_window._on_pipeline_demod_stopped`；同上测试 | 整个 run 边界收口，当前管线按故障拆除并走既有重连；旧管线信号忽略 |
 | 读线程断源上报 | 已实现 | `receive_pipeline.py:IqReaderThread.STALL_TIMEOUT_S`:133/read_failed；`main_window.py:_on_pipeline_read_failed`:9922 | — |
-| FFT worker 异常可见 | **未收口** | `receive_pipeline.py:FftWorker.run` 两处 `except Exception: pass`（:232-233/:237-238，本轮亲手确认仍在）；全仓无 `frame_failed` | 需先补 frame_failed 信号 |
+| FFT worker 异常可见 | **工作树实现（未提交）** | `FftWorker.frame_failed` → `ReceivePipeline.frame_failed` → `main_window._on_pipeline_frame_failed`；`tests/test_fft_worker_failure_visibility.py` | 失败不发假帧；NaN/Inf 中心频率拒绝；旧管线信号忽略 |
 | rtl_tcp / SpyServer 链路状态 | 已实现 | `rtltcp_client.py:link_state`:178；`spyserver_client.py:link_state`:238；`tests/test_backend_resilience.py` | — |
-| 自动重连 | **未接入（库已实现）** | `reconnection.py:ReconnectionManager`；桌面明说不自动重连 [main_window.py:10018](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L10018) 注释；desktop 无 import | 断链仍是拆除 + 手动连接 |
-| 设备热插拔 | **未接入（库已实现）** | `device_manager.py:DeviceManager.start_monitor`:647 示例；desktop 零调用（本轮 grep 确认） | — |
+| 自动重连 | **已接入（opt-in、有界）** | `desktop/main_window.py:_reload_sdr_reconnect_policy` / `_startup_connect_sdr` / `_schedule_sdr_reconnect` / `_on_sdr_reconnect_timeout`；开关与上限存 `config.json` 的 `sdr_autoreconnect` / `sdr_reconnect_max_attempts`，环境变量可覆盖开关；`tests/test_desktop_hotplug_autorecovery.py`、`tests/test_sdr_reconnect_optin.py` | 默认关闭；开启后每轮最多 6 次（可配 1–20），1/2/4/8/16/30 秒退避，达上限 `gave_up` 并提示手动重连；不可重试错误立即停止；成功/热插拔重置预算，主动断开保持抑制 |
+| 跨端实时硬件状态 | **已接入** | `desktop/main_window.py:_device_runtime_sources` → `mbdsdr_ai/device_gateway.py:build_desktop_status_provider` → `/status`；SDR 发布 connected/stalled/reconnect，GNSS 发布 connected/fix/卫星/HDOP/天线/更新时间，不发布 GNSS 坐标 | 真实硬件 HTTP 探针与 Android 15 模拟器装机均验证；手机暂停/恢复网关后 stale 标记自动切换；PICO JVM/构建通过，真机运行仍未验 |
+| 设备热插拔 | **已接入（桌面设备面板信号）** | `desktop/device_panel.py` 的 `device_unplugged/device_plugged` → `main_window.py:_on_device_unplugged/_on_device_plugged`；插回立即重连，掉线按 1/2/4/8/16/30 秒封顶重试 | 仅 opt-in 开启时自动恢复；离线模式与用户主动断开优先；达到配置上限后停止并提示手动重试；物理拔插仍需人工回归 |
 | 无设备横幅 | 已实现 | `main_window.py:_show_no_rtl_hint`:6782/`_NO_SDR_HINT`:393；`tests/test_no_device_onboarding.py` | — |
 | 补偿量未知显示「—」 | 已实现 | `main_window.py:format_doppler_status`:203；`tests/test_doppler_readout.py` | — |
 | 哨兵 NaN 与可测范围不相交 | 已实现 | `spectrum_widget.py:SpectrumGenerator._resample_max`:663；`tests/test_dsp_perf_optimizations.py`、`test_spectrum_fft_display_truth.py` | **本轮翻转**：旧判缺测试，现有覆盖 |
@@ -209,9 +210,9 @@ python -m pytest tests/test_sample_rate_changes.py -q     # 3 passed（S4）
 |---|---|---|
 | 激光笔式指星即认 | 软件链全绿（sky-ar-pointing-lifecycle：AR 142 + 工具面 59 测试通过；手机指哪认哪 567 passed） | 真实夜空端到端 not_verified |
 | 手机架望远镜，AI 教怎么架 | provider 契约 + 两星校准 + `2.3°` 窄视场参数在位 | 引导叙事未成型；目镜后 `~1°` 视场物理不可靠（spec 已如实写明） |
-| 当天云量气象（天文通式） | openapi_weather 工具 + tonight.py 云量阈值 + 空间天气在位；**综合观星指数（云量×月光，`stargazing_index`）已落内核并进 AI 讲解**（`TONIGHT_SCHEMA=3`，缺云量不给分、缺月光显式标注）；**星象仪顶部「观星指数」按钮已接线**（点一下按当前站址后台取数，未设站址/缺测都给「未知」并写明原因，站址变更即作废） | 视宁度/透明度无可信数据源未做；指数只在桌面星象仪、AI 工具与人话输出，手机/头显尚未显示；反编译参照在仓库外 scratch/twt-apk/FUNCTIONS.md |
+| 当天云量气象（天文通式） | openapi_weather 工具 + tonight.py 云量阈值 + 空间天气在位；**综合观星指数（云量×月光，`stargazing_index`）已落内核并进 AI 讲解**（`TONIGHT_SCHEMA=3`，缺云量不给分、缺月光显式标注）；**星象仪顶部「观星指数」按钮已接线**（点一下按当前站址后台取数，未设站址/缺测都给「未知」并写明原因，站址变更即作废）；**手机设置页与 PICO 全景摘要已显示权威 `tonight.index`**，只消费分数/等级/说明，不重算；未知、缺测、越界、非有限值或未知等级均显示「未知」并保留权威端原因 | 视宁度/透明度无可信数据源未做；三端显示逻辑与单测已绿，手机/PICO 装机目视仍 `not_verified`；反编译参照在仓库外 scratch/twt-apk/FUNCTIONS.md |
 | Stellarium 全包含 | 星表 + 星官 + 时间引擎 + 投影互逆钉扎 | 银河无数据（P2-01）、DSO 表未接；按浪漫主线分批补，不宣称全包含 |
-| SDR++/OnAir 几乎全功能 + 全工具化 | 521 工具（`tool_surface_audit`，2026-11-23）；SSTV/气象星全链/FT8 族/ADS-B 族/数字语音外挂/GPS-RTK/VNA 在位 | QO-100 全仓零命中；数字电视/TETRA/IoT/蜂窝/军用 HF 缺（OnAir MODES 表为参照，非照单全收） |
+| SDR++/OnAir 几乎全功能 + 全工具化 | 521 工具（`tool_surface_audit`，2026-11-23）；SSTV/气象星全链/FT8 族/ADS-B 族/数字语音外挂/GPS-RTK/VNA 在位；QO-100 NB/WB 剖面、GEO 固定指向与点星链路频段已接入参数库/工具面 | QO-100 仅完成公开参数与软件回归，OTA/真机 not_verified；数字电视/TETRA/IoT/蜂窝/军用 HF 缺（OnAir MODES 表为参照，非照单全收） |
 | GNSS 方位推姿态 | gnss_sky_fit 接实时 GSV，拟合结论「全向天线无角分辨力」→ 如实拒绝 | 单天线 GNSS 物理上无航向；正确路径 = GNSS 位置时间 + 星历算方位 + 罗盘航向（已在走） |
 | 云台/抛物面/射电望远镜指向工具化 | rotctld + Alpaca 赤道仪工具在位，三级承诺 + 一次性 token + Abort | 真机指向闭环 not_verified；射电望远镜走同一 rotctld 接缝 |
 | 点卫星→AI→指→收→解调→档案 | 每块积木在位（§1 P0-09 收口） | 端到端真机闭环未完整演练；HANDOFF §8 P1 共享环形缓冲真缺陷未修 |
@@ -221,7 +222,7 @@ python -m pytest tests/test_sample_rate_changes.py -q     # 3 passed（S4）
 
 1. **P0 · PICO 窗口**：模拟器四窗目视 → 真机（若能借到）→ 3 分钟演示脚本（加载包 → 指星 → 听真实录音 → 跳档案）→ README + 身份红线 → 锁版本。截止不等人。
 2. **P0.5 · 收星闭环真机演练**：GNSS/SDR 已可插上——挑一颗真有下行的星（气象星 APT/LRPT 或 ISS SSTV），完整走「点选 → AI 讲解 → 指向 → 接收 → 出图 → 档案回放」，顺手修共享环形缓冲真缺陷。这一遍走通就是 demo 本体。
-3. **P1 · 浪漫主线功能面**：QO-100 profile、业余星逐星档案、天文通式观星指数、DSO 表（openngc）。
+3. **P1 · 浪漫主线功能面**：QO-100 NB/WB profile 与 GEO 固定指向已落；继续补业余星逐星档案、DSO 表（openngc）；综合观星指数已落内核并接入桌面/手机/PICO，后续只补可信视宁度/透明度数据源。
 4. **明确不做**：LTE/5G、军用 HF、TETRA/trunking、IoT 长尾——不服务于「指一下就被温柔告知」的一律往后放；追平模式数量是造活，收星闭环才是意义。
 
 **仍压着的拍板项**：FZ-04 视觉解冻 20 项（§4）、L18/L19/L22（L23 已统一待销账）、AC-08.5 阈值。方向认可后按子 agent 制派工。

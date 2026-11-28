@@ -168,17 +168,64 @@ def test_window_scan_hides_button_when_clean(tmp_path):
 
 # ── M4 录音库入口 ───────────────────────────────────────────────────────
 
-def test_recording_library_entry_point_is_wired():
-    """工具栏「录音库」按钮存在，且委托到可测试的打开方法。"""
+def test_recording_library_entry_point_is_wired(monkeypatch, tmp_path):
+    """工具栏入口真实构造/复用录音库，并接到主窗口统一回放入口。"""
+    import sys
+    import types
+
     from main_window import MainWindow
 
-    assert hasattr(MainWindow, "_open_recording_library")
-    # 方法内部只做三件事：拿 record_dir、建/复用对话框、把回放信号接到
-    # 主窗口统一回放入口（代码级断言，避免在桩对象上拉起真 QDialog）。
-    import inspect
-    src = inspect.getsource(MainWindow._open_recording_library)
-    assert "RecordingLibraryDialog" in src
-    assert "replay_requested.connect(self._replay_selected_path)" in src
-    assert "self.settings.record_dir" in src
-    # 回放入口本身存在，录音库与文件框共用
-    assert hasattr(MainWindow, "_replay_selected_path")
+    constructed = []
+    refreshed = []
+
+    class FakeSignal:
+        def __init__(self):
+            self.callbacks = []
+
+        def connect(self, callback):
+            self.callbacks.append(callback)
+
+    class FakeDialog:
+        def __init__(self, root, parent):
+            self.root = root
+            self.parent = parent
+            self.replay_requested = FakeSignal()
+            self.shown = 0
+            constructed.append(self)
+
+        def set_root(self, root):
+            self.root = root
+
+        def refresh(self):
+            refreshed.append(self.root)
+
+        def show(self):
+            self.shown += 1
+
+        def raise_(self):
+            pass
+
+        def activateWindow(self):
+            pass
+
+    module = types.ModuleType("recording_library_dialog")
+    module.RecordingLibraryDialog = FakeDialog
+    monkeypatch.setitem(sys.modules, "recording_library_dialog", module)
+
+    replayed = []
+    stub = types.SimpleNamespace(
+        _recording_library_dialog=None,
+        settings=types.SimpleNamespace(record_dir=tmp_path / "first"),
+        _replay_selected_path=replayed.append)
+    MainWindow._open_recording_library(stub)
+    stub.settings.record_dir = tmp_path / "second"
+    MainWindow._open_recording_library(stub)
+
+    assert len(constructed) == 1
+    dlg = constructed[0]
+    assert dlg.parent is stub
+    assert dlg.replay_requested.callbacks == [replayed.append]
+    assert stub._recording_library_dialog is dlg
+    assert dlg.root == str(tmp_path / "second")
+    assert refreshed == [str(tmp_path / "second")]
+    assert dlg.shown == 2

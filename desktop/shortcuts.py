@@ -43,6 +43,10 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
     # ---- 文件菜单 ----
     Shortcut("file.connect", "Ctrl+C", "连接设备...", note="焦点在文本框时放行复制"),
     Shortcut("file.disconnect", "Ctrl+D", "断开连接"),
+    Shortcut("file.export_spatial", None, "导出头显观测包...",
+             note="需要选择观测包与输出目录，低频文件操作，不配快捷键避免误导出"),
+    Shortcut("file.device_gateway", None, "多设备网关（配对）...",
+             note="配对涉及局域网凭据与 SDR 授权，必须显式点击，不配快捷键"),
     Shortcut("file.quit", "Ctrl+Q", "退出"),
     # ---- 视图菜单 ----
     Shortcut("view.waterfall", "Ctrl+Shift+W", "显示瀑布图"),

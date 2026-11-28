@@ -23,6 +23,7 @@
 """
 import os
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -33,6 +34,7 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 
@@ -97,6 +99,7 @@ def window(isolated_profile, qtapp):
     QTest.qWait(30)
     yield w
     try:
+        w._stop_sdr_auto_reconnect()
         w._teardown_connection()
     except Exception:
         pass
@@ -134,6 +137,50 @@ def test_connecting_state_is_visible_during_blocking_connect(window):
     assert "连接中" in seen.get("label", ""), (
         f"connect() 期间用户看不到连接中，实际标签={seen.get('label')!r}")
     assert window.status_conn.text() == "FakeSDR"
+    assert window._sdr_auto_reconnect_wanted is True
+    assert window._sdr_auto_reconnect_disabled is False
+
+
+def test_late_previous_result_cannot_attach_during_new_connect(window):
+    w = window
+    old = _StubBackend(connected=False)
+    new = _StubBackend(connected=False)
+    release_new = threading.Event()
+    new.on_connect = lambda: release_new.wait(2.0)
+    w._active_sdr_backend = None
+    w._connect_in_flight = False
+    w._connect_attempt = 1
+    w._connect_settled_attempt = 0
+    w._connect_contexts = {
+        1: {
+            "attempt": 1,
+            "backend": old,
+            "box": {"ok": True},
+            "waiting": False,
+            "previous": None,
+            "carried_freq": None,
+            "device": None,
+            "params": {
+                "sample_rate": 2_048_000.0,
+                "gain": 20.0,
+                "ppm": 0,
+                "agc": True,
+                "offset_tuning": False,
+                "bandwidth": 0.0,
+            },
+        },
+    }
+
+    def _deliver_old_result():
+        w._on_connect_finished(1)
+        release_new.set()
+
+    QTimer.singleShot(0, _deliver_old_result)
+    ok = w._connect_backend(new)
+
+    assert ok is True
+    assert w._active_sdr_backend is new
+    assert old.disconnect_calls == 1, "旧回投必须按新代次关闭，不能抢先挂载"
 
 
 def test_stale_is_visible_not_disconnected(window):
@@ -179,6 +226,22 @@ def test_disconnected_escalation_reports_code(window):
     assert "link_reset" in msg, msg
     assert "不会自动重连" in msg, msg
     assert w.connect_btn.isEnabled() is True, "断开后必须让用户能手动重连"
+
+
+def test_auto_reconnect_is_visible_when_recovery_is_wanted(window, monkeypatch):
+    monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+    b = _StubBackend(connected=False, error="连接已断开",
+                     age=10.0, link_state="disconnected",
+                     error_category="reset", error_code="link_reset")
+    w = _prepare(window, b)
+    w._sdr_auto_reconnect_wanted = True
+    w._sdr_auto_reconnect_disabled = False
+    w._sdr_auto_reconnect_enabled = True
+    w._on_health_tick()
+
+    assert w._active_sdr_backend is None
+    assert "自动重连" in _text(w), _text(w)
+    assert w._sdr_reconnect_timer.isActive()
 
 
 def test_recovery_restores_connected_label(window):

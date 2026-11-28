@@ -7,10 +7,14 @@
 1. real fix + ``antenna=open`` → 「定位」行含「天线开路」，用 warning token；
 2. real fix + ``antenna=ok`` → 不出现告警词，仍是成功色「已定位」；
 3. 无 fix + ``antenna=open`` → 仍「未连接」，不因天线告警变成“已定位”；
-4. 快照读取抛异常 → 面板不抛，按原样显示「已定位」。
+4. 快照读取抛异常 → 面板不抛，按原样显示「已定位」；
+5. real 但坐标缺失/非有限/越界 → 「已连接 · 等待定位」并清坐标；
+6. 注入的当前后端快照优先于健康全局单例。
 """
 import os
 import sys
+
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MBDSDR_NULL_AUDIO", "1")
@@ -58,6 +62,82 @@ def _patch_antenna(monkeypatch, state):
 
 
 class TestAntennaAlarm:
+    def test_injected_antenna_provider_overrides_healthy_global_singleton(
+            self, monkeypatch):
+        _patch_antenna(monkeypatch, "ok")
+        panel = StatusPanel(runtime_snapshot_provider=lambda: {
+            "gnss": {"antenna": "open"},
+        })
+        panel.update_gnss(dict(_FIX))
+
+        assert panel.gps_fix.text() == "已定位 · 天线开路"
+        assert tokens().status_color("warning") in panel.gps_fix.styleSheet()
+
+    @pytest.mark.parametrize("latitude,longitude", [
+        (None, 121.473701),
+        (31.230416, None),
+        (float("nan"), 121.473701),
+        (31.230416, float("nan")),
+        (float("inf"), 121.473701),
+        (31.230416, float("-inf")),
+        (90.1, 121.473701),
+        (-90.1, 121.473701),
+        (31.230416, 180.1),
+        (31.230416, -180.1),
+    ], ids=["null-lat", "null-lon", "nan-lat", "nan-lon", "inf-lat",
+            "inf-lon", "lat-high", "lat-low", "lon-high", "lon-low"])
+    def test_real_source_without_valid_coordinates_waits_for_fix(
+            self, monkeypatch, latitude, longitude):
+        _patch_antenna(monkeypatch, "open")
+        panel = StatusPanel()
+        panel.update_gnss(dict(_FIX))
+        panel.update_gnss(dict(_FIX, latitude=latitude, longitude=longitude))
+
+        assert panel.gps_fix.text() == "已连接 · 等待定位"
+        assert panel.gps_lat.text() == "—"
+        assert panel.gps_lon.text() == "—"
+        assert panel.gps_alt.text() == "—"
+        assert panel.gps_sats.text() == "—"
+        assert panel.gps_hdop.text() == "—"
+        assert panel.gps_error.text() == "—"
+        assert panel.gps_signals.text() == "—"
+
+    def test_mcp_real_fix_without_valid_coordinates_waits_for_fix(self):
+        panel = StatusPanel()
+        panel.on_gps_updated({
+            "source": "real", "fix": True, "lat": 31.230416,
+            "lon": 121.473701, "alt": 12.5, "sats": 9, "hdop": 0.9,
+        })
+        panel.on_gps_updated({
+            "source": "real", "fix": True, "lat": None,
+            "lon": float("nan"), "alt": 12.5, "sats": 9, "hdop": 0.9,
+        })
+
+        assert panel.gps_fix.text() == "已连接 · 等待定位"
+        assert panel.gps_lat.text() == "—"
+        assert panel.gps_lon.text() == "—"
+        assert panel.gps_alt.text() == "—"
+
+    def test_zero_coordinates_are_valid_not_a_missing_value_fallback(self):
+        panel = StatusPanel()
+        panel.update_gnss({"source": "real", "latitude": 0.0,
+                           "longitude": 0.0})
+
+        assert panel.gps_fix.text() == "已定位"
+        assert panel.gps_lat.text() == "0.000000"
+        assert panel.gps_lon.text() == "0.000000"
+
+    def test_real_source_without_fix_is_connected_but_waiting(self):
+        panel = StatusPanel()
+        panel.on_gps_updated({
+            "source": "real", "fix": False, "lat": 31.230416,
+            "lon": 121.473701,
+        })
+
+        assert panel.gps_fix.text() == "已连接 · 等待定位"
+        assert panel.gps_lat.text() == "—"
+        assert panel.gps_lon.text() == "—"
+
     def test_open_antenna_appends_alarm_to_fix_label(self, monkeypatch):
         _patch_antenna(monkeypatch, "open")
         panel = StatusPanel()

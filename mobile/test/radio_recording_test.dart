@@ -50,6 +50,8 @@ class _FakeClient extends RtlTcpClient {
   Future<void> setFrequencyHz(int hz) async {}
 
   void emit(IqBlock b) => _iq.add(b);
+
+  void fail(Object error) => _iq.addError(error, StackTrace.current);
 }
 
 IqBlock _iq(int n) {
@@ -61,11 +63,33 @@ IqBlock _iq(int n) {
   return IqBlock(i: i, q: q, timestamp: DateTime.now());
 }
 
+/// 只门控目录创建，其余 FileSystemEntity 接口均不需要。
+class _GatedDirectory implements Directory {
+  _GatedDirectory(this.path);
+
+  @override
+  final String path;
+  final createStarted = Completer<void>();
+  final createGate = Completer<Directory>();
+
+  @override
+  bool existsSync() => false;
+
+  @override
+  Future<Directory> create({bool recursive = false}) {
+    if (!createStarted.isCompleted) createStarted.complete();
+    return createGate.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 RadioController _ctl(Directory dir, _FakeClient client) => RadioController(
-      sink: NoOpSink(),
-      clientFactory: () => client,
-      recordingsDirProvider: () => RecordingStore(dir: dir).recordingsDir(),
-    );
+  sink: NoOpSink(),
+  clientFactory: () => client,
+  recordingsDirProvider: () => RecordingStore(dir: dir).recordingsDir(),
+);
 
 void main() {
   buttonTests();
@@ -98,6 +122,8 @@ void main() {
       expect(meta!.deviceSource, RecordingSource.connected);
       expect(meta.wavFileName, endsWith('.wav'));
       expect(meta.frequencyHz, ctl.freqHz);
+      expect(meta.complete, isTrue);
+      expect(meta.abortedReason, isNull);
 
       // 真 WAV 落盘且含 PCM 数据（>44 字节头）。
       final wav = File('${dir.path}/${meta.wavFileName}');
@@ -113,8 +139,153 @@ void main() {
       await dir.delete(recursive: true);
     });
 
+    test('已连接但零 IQ：立即停止标为 no_samples，绝不作为完整录音发布', () async {
+      final dir = await Directory.systemTemp.createTemp('rec-no-samples');
+      addTearDown(() => dir.delete(recursive: true));
+      final client = _FakeClient();
+      final ctl = _ctl(dir, client);
+      addTearDown(ctl.dispose);
+      final finalized = <RecordingMeta>[];
+      ctl.onRecordingFinalized = finalized.add;
+
+      await ctl.connect('host', 1);
+      await ctl.startRecording();
+      final meta = await ctl.stopRecording();
+
+      expect(meta, isNotNull);
+      expect(meta!.sampleCount, 0);
+      expect(meta.complete, isFalse);
+      expect(meta.abortedReason, contains('no_samples'));
+      expect(finalized, [same(meta)]);
+      final wav = File('${dir.path}/${meta.wavFileName}');
+      expect((await wav.readAsBytes()).length, 44);
+
+      final stored = await RecordingStore(dir: dir).list();
+      expect(stored, hasLength(1));
+      expect(stored.single.complete, isFalse);
+      expect(stored.single.abortedReason, contains('no_samples'));
+      expect(stored.where((m) => m.complete == true), isEmpty);
+    });
+
+    test('目录等待期间断连：迟到的启动不得录音或产出完整 metadata', () async {
+      final dir = await Directory.systemTemp.createTemp('rec-start-disc');
+      addTearDown(() => dir.delete(recursive: true));
+      final client = _FakeClient();
+      final directoryGate = Completer<Directory>();
+      var providerCalls = 0;
+      final ctl = RadioController(
+        sink: NoOpSink(),
+        clientFactory: () => client,
+        recordingsDirProvider: () {
+          providerCalls++;
+          return directoryGate.future;
+        },
+      );
+      addTearDown(ctl.dispose);
+      final finalized = <RecordingMeta>[];
+      ctl.onRecordingFinalized = finalized.add;
+
+      await ctl.connect('h', 1);
+      final starting = ctl.startRecording();
+      final duplicateStart = ctl.startRecording();
+      expect(providerCalls, 1);
+      expect(ctl.recording, isFalse);
+
+      await ctl.disconnect();
+      expect(ctl.status, ConnectionStatus.disconnected);
+      expect(ctl.recording, isFalse);
+
+      directoryGate.complete(dir);
+      await starting;
+      await duplicateStart;
+      expect(ctl.recording, isFalse);
+      expect(finalized, isEmpty);
+      expect(await ctl.stopRecording(), isNull);
+      final stored = await RecordingStore(dir: dir).list();
+      expect(stored.where((m) => m.complete == true), isEmpty);
+    });
+
+    test('sink.start 跨过断连：旧 sink 以 abortedReason 收尾且不发布', () async {
+      final dir = await Directory.systemTemp.createTemp('rec-start-sink-disc');
+      addTearDown(() => dir.delete(recursive: true));
+      final gatedDir = _GatedDirectory(dir.path);
+      final ctl = RadioController(
+        sink: NoOpSink(),
+        clientFactory: _FakeClient.new,
+        recordingsDirProvider: () async => gatedDir,
+      );
+      addTearDown(ctl.dispose);
+      final finalized = <RecordingMeta>[];
+      ctl.onRecordingFinalized = finalized.add;
+
+      await ctl.connect('h', 1);
+      final starting = ctl.startRecording();
+      await gatedDir.createStarted.future;
+
+      // 先放行 sink.start 的目录 await，再同步断连，使 start 完成后才检测过期。
+      gatedDir.createGate.complete(dir);
+      final disconnecting = ctl.disconnect();
+      await Future.wait([starting, disconnecting]);
+
+      expect(ctl.status, ConnectionStatus.disconnected);
+      expect(ctl.recording, isFalse);
+      expect(finalized, isEmpty);
+      final stored = await RecordingStore(dir: dir).list();
+      expect(stored, hasLength(1));
+      expect(stored.single.complete, isFalse);
+      expect(stored.single.abortedReason, contains('录制启动已取消'));
+      expect(stored.single.sampleCount, 0);
+    });
+
+    for (final interruption in ['传输中断', 'stopRecording']) {
+      test('目录等待期间 $interruption：迟到启动保持未录制', () async {
+        final dir = await Directory.systemTemp.createTemp(
+          'rec-start-invalidate',
+        );
+        addTearDown(() => dir.delete(recursive: true));
+        final client = _FakeClient();
+        final directoryGate = Completer<Directory>();
+        final ctl = RadioController(
+          sink: NoOpSink(),
+          clientFactory: () => client,
+          recordingsDirProvider: () => directoryGate.future,
+        );
+        addTearDown(ctl.dispose);
+        final finalized = <RecordingMeta>[];
+        ctl.onRecordingFinalized = finalized.add;
+
+        await ctl.connect('h', 1);
+        final starting = ctl.startRecording();
+        if (interruption == '传输中断') {
+          final reconnecting = Completer<void>();
+          ctl.addListener(() {
+            if (ctl.status == ConnectionStatus.reconnecting &&
+                !reconnecting.isCompleted) {
+              reconnecting.complete();
+            }
+          });
+          client.fail(StateError('链路消失'));
+          await reconnecting.future;
+          expect(ctl.status, ConnectionStatus.reconnecting);
+        } else {
+          expect(await ctl.stopRecording(), isNull);
+          expect(ctl.status, ConnectionStatus.connected);
+        }
+
+        directoryGate.complete(dir);
+        await starting;
+        expect(ctl.recording, isFalse);
+        expect(finalized, isEmpty);
+        final stored = await RecordingStore(dir: dir).list();
+        expect(stored.where((m) => m.complete == true), isEmpty);
+      });
+    }
+
     test('已连接但未配录音目录 → StateError（不假录）', () async {
-      final ctl = RadioController(sink: NoOpSink(), clientFactory: () => _FakeClient());
+      final ctl = RadioController(
+        sink: NoOpSink(),
+        clientFactory: () => _FakeClient(),
+      );
       await ctl.connect('h', 1);
       await expectLater(ctl.startRecording(), throwsStateError);
       ctl.dispose();
@@ -158,10 +329,175 @@ void main() {
       await ctl.disconnect(); // 断连应自动 stopRecording
       expect(ctl.recording, isFalse);
       expect(finalized, isNotNull);
+      expect(finalized!.complete, isTrue);
+      expect(finalized!.abortedReason, isNull);
       expect((await RecordingStore(dir: dir).list()).length, 1);
 
       ctl.dispose();
       await dir.delete(recursive: true);
+    });
+
+    test('传输中断自动收尾一次：部分 WAV 标为不完整，重连不等写盘', () async {
+      final dir = await Directory.systemTemp.createTemp('rec-abort');
+      final client = _FakeClient();
+      final ctl = _ctl(dir, client);
+      final finalized = <RecordingMeta>[];
+      final completion = Completer<void>();
+      ctl.onRecordingFinalized = (m) {
+        finalized.add(m);
+        completion.complete();
+      };
+
+      await ctl.connect('h', 1);
+      await ctl.startRecording();
+      client.emit(_iq(4096));
+      await Future<void>.delayed(Duration.zero);
+
+      final reconnectStarted = Completer<void>();
+      ctl.addListener(() {
+        if (ctl.status == ConnectionStatus.reconnecting &&
+            !reconnectStarted.isCompleted) {
+          reconnectStarted.complete();
+        }
+      });
+      client.fail(StateError('链路消失'));
+      // 传输错误经流事件派发；重连通知时录制 UI 已复位，且尚未等待文件 IO。
+      await reconnectStarted.future;
+      expect(ctl.recording, isFalse);
+      expect(ctl.status, ConnectionStatus.reconnecting);
+
+      await completion.future;
+      expect(finalized, hasLength(1));
+      final meta = finalized.single;
+      expect(meta.complete, isFalse);
+      expect(meta.abortedReason, contains('传输中断'));
+      expect(meta.abortedReason, contains('链路消失'));
+      expect(meta.sampleCount, greaterThan(0));
+      final wav = File('${dir.path}/${meta.wavFileName}');
+      expect((await wav.readAsBytes()).length, greaterThan(44));
+      final stored = await RecordingStore(dir: dir).list();
+      expect(stored, hasLength(1));
+      expect(stored.single.complete, isFalse);
+      expect(stored.single.abortedReason, meta.abortedReason);
+
+      expect(await ctl.stopRecording(), isNull);
+      expect(finalized, hasLength(1));
+      ctl.dispose();
+      await dir.delete(recursive: true);
+    });
+
+    test('自动收尾失败通过控制器错误态可见，不留假完整记录', () async {
+      final dir = await Directory.systemTemp.createTemp('rec-abort-error');
+      final client = _FakeClient();
+      final ctl = _ctl(dir, client);
+      final callbackAttempt = Completer<void>();
+      final cleanupError = Completer<void>();
+      var callbacks = 0;
+      final finalized = <RecordingMeta>[];
+      ctl.onRecordingFinalized = (m) {
+        callbacks++;
+        finalized.add(m);
+        expect(m.complete, isFalse);
+        if (!callbackAttempt.isCompleted) callbackAttempt.complete();
+        if (callbacks == 1) throw StateError('索引写入失败');
+      };
+      ctl.addListener(() {
+        if (ctl.errorMessage?.contains('录音收尾失败') == true &&
+            !cleanupError.isCompleted) {
+          cleanupError.complete();
+        }
+      });
+
+      await ctl.connect('h', 1);
+      await ctl.startRecording();
+      client.emit(_iq(4096));
+      await Future<void>.delayed(Duration.zero);
+      client.fail(StateError('链路消失'));
+
+      await callbackAttempt.future;
+      await cleanupError.future;
+      expect(ctl.recording, isFalse);
+      expect(ctl.status, ConnectionStatus.reconnecting);
+      expect(ctl.errorMessage, contains('录音收尾失败'));
+      expect(ctl.errorMessage, contains('索引写入失败'));
+      expect(callbacks, 1);
+      expect(ctl.recordingFinalizationError, isA<StateError>());
+      final stored = await RecordingStore(dir: dir).list();
+      expect(stored, hasLength(1));
+      expect(stored.single.complete, isFalse);
+      expect(stored.single.abortedReason, contains('传输中断'));
+
+      final retried = await ctl.stopRecording();
+      expect(callbacks, 2);
+      expect(finalized, hasLength(2));
+      expect(retried, same(finalized.last));
+      expect(retried!.wavFileName, stored.single.wavFileName);
+      expect(retried.abortedReason, stored.single.abortedReason);
+      expect(ctl.recordingFinalizationError, isNull);
+
+      ctl.dispose();
+      await dir.delete(recursive: true);
+    });
+
+    test('sidecar 收尾失败后第二次 stop 保留所有权并补写结果', () async {
+      final dir = await Directory.systemTemp.createTemp('rec-sidecar-retry');
+      addTearDown(() => dir.delete(recursive: true));
+      final ctl = _ctl(dir, _FakeClient());
+      addTearDown(ctl.dispose);
+      final finalized = <RecordingMeta>[];
+      ctl.onRecordingFinalized = finalized.add;
+
+      await ctl.connect('h', 1);
+      await ctl.startRecording();
+      final wav = dir.listSync().whereType<File>().singleWhere(
+        (file) => file.path.endsWith('.wav'),
+      );
+      final sidecar = File(wav.path.replaceAll('.wav', '.json'));
+      await sidecar.delete();
+      await Directory(sidecar.path).create();
+
+      await expectLater(
+        ctl.stopRecording(abortedReason: 'sidecar blocked'),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(ctl.recording, isFalse);
+      expect(finalized, isEmpty);
+      expect(ctl.recordingFinalizationError, isA<FileSystemException>());
+
+      await Directory(sidecar.path).delete();
+      final meta = await ctl.stopRecording();
+      expect(meta, isNotNull);
+      expect(finalized, [same(meta)]);
+      expect(meta!.abortedReason, 'sidecar blocked');
+      expect(meta.complete, isFalse);
+      expect(await sidecar.readAsString(), isNotEmpty);
+      expect(ctl.recordingFinalizationError, isNull);
+      expect(await ctl.stopRecording(), isNull);
+    });
+
+    test('控制器 dispose 发起的第二次收尾重试结果回调', () async {
+      final dir = await Directory.systemTemp.createTemp('rec-dispose-retry');
+      addTearDown(() => dir.delete(recursive: true));
+      final ctl = _ctl(dir, _FakeClient());
+      final finalized = <RecordingMeta>[];
+      var callbacks = 0;
+      ctl.onRecordingFinalized = (m) {
+        callbacks++;
+        if (callbacks == 1) throw StateError('index failed once');
+        finalized.add(m);
+      };
+
+      await ctl.connect('h', 1);
+      await ctl.startRecording();
+      await expectLater(ctl.stopRecording(), throwsA(isA<StateError>()));
+      expect(finalized, isEmpty);
+
+      ctl.dispose();
+      final meta = await ctl.stopRecording();
+      expect(callbacks, 2);
+      expect(meta, isNotNull);
+      expect(finalized, [same(meta)]);
+      expect(ctl.recordingFinalizationError, isNull);
     });
   });
 
@@ -172,9 +508,9 @@ void main() {
       final calls = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return null;
-      });
+            calls.add(call);
+            return null;
+          });
 
       final dir = await Directory.systemTemp.createTemp('rec-play');
       final store = RecordingStore(dir: dir);
@@ -182,7 +518,9 @@ void main() {
       final sink = FileRecordingSink(
         dir: dir,
         metaFactory: () => const RecordingMeta(
-          startedAtEpochMs: 1, frequencyHz: 145800000, mode: 'wfm',
+          startedAtEpochMs: 1,
+          frequencyHz: 145800000,
+          mode: 'wfm',
           sampleRateHz: 48000,
         ),
       );
@@ -295,14 +633,15 @@ class _PanelRadio extends ChangeNotifier implements RadioApi {
   double get scanProgress => 0;
 
   @override
-  Future<void> startScan(
-          {required int startHz,
-          required int endHz,
-          required int stepHz,
-          required double thresholdDbfs,
-          int dwellMs = 300,
-          ScanDirection direction = ScanDirection.up,
-          int hitHoldMs = 0}) async {}
+  Future<void> startScan({
+    required int startHz,
+    required int endHz,
+    required int stepHz,
+    required double thresholdDbfs,
+    int dwellMs = 300,
+    ScanDirection direction = ScanDirection.up,
+    int hitHoldMs = 0,
+  }) async {}
 
   @override
   void stopScan() {}
@@ -315,10 +654,10 @@ class _PanelRadio extends ChangeNotifier implements RadioApi {
 }
 
 Widget _wrap(_PanelRadio r) => MaterialApp(
-      home: Scaffold(
-        body: SpectrumPage(controller: r, rtlHost: '127.0.0.1', rtlPort: 1),
-      ),
-    );
+  home: Scaffold(
+    body: SpectrumPage(controller: r, rtlHost: '127.0.0.1', rtlPort: 1),
+  ),
+);
 
 void buttonTests() {
   testWidgets('未连接：录音按钮禁用（onPressed==null）并说明原因', (tester) async {
@@ -329,7 +668,10 @@ void buttonTests() {
     await tester.pumpWidget(_wrap(r));
     await tester.pump();
 
-    final btn = find.widgetWithIcon(IconButton, Icons.fiber_manual_record_outlined);
+    final btn = find.widgetWithIcon(
+      IconButton,
+      Icons.fiber_manual_record_outlined,
+    );
     expect(btn, findsOneWidget);
     expect(tester.widget<IconButton>(btn).onPressed, isNull);
   });
@@ -342,7 +684,10 @@ void buttonTests() {
     await tester.pumpWidget(_wrap(r));
     await tester.pump();
 
-    final btn = find.widgetWithIcon(IconButton, Icons.fiber_manual_record_outlined);
+    final btn = find.widgetWithIcon(
+      IconButton,
+      Icons.fiber_manual_record_outlined,
+    );
     expect(btn, findsOneWidget);
     expect(tester.widget<IconButton>(btn).onPressed, isNotNull);
 

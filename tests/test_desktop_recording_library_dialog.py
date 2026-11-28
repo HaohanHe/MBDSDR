@@ -126,6 +126,27 @@ def test_dialog_empty_directory_explains_and_disables(qapp, tmp_path):
         assert "还没有可列出的录音" in dlg.empty_label.text()
         assert dlg.replay_btn.isEnabled() is False
         assert dlg.trash_btn.isEnabled() is False
+
+        before = dlg.status.text()
+        dlg.refresh_btn.click()
+        assert dlg.status.text() != before
+        assert dlg.status.text().startswith("已刷新：共 0 条")
+        assert "已核对磁盘：无变化" in dlg.status.text()
+    finally:
+        dlg.close()
+
+
+def test_dialog_refresh_failure_is_visible(qapp, tmp_path):
+    """目录无效时点击刷新也给出本次操作结果，不静默重复旧状态。"""
+    from recording_library_dialog import RecordingLibraryDialog
+
+    dlg = RecordingLibraryDialog(str(tmp_path / "missing"))
+    try:
+        before = dlg.status.text()
+        dlg.refresh_btn.click()
+        assert dlg.status.text() != before
+        assert dlg.status.text().startswith("刷新未完成：")
+        assert "录音目录还不存在" in dlg.status.text()
     finally:
         dlg.close()
 
@@ -139,6 +160,79 @@ def test_dialog_missing_directory_is_honest(qapp, tmp_path):
         assert "录音目录还不存在" in dlg.status.text()
         assert dlg.replay_btn.isEnabled() is False
         assert dlg.trash_btn.isEnabled() is False
+    finally:
+        dlg.close()
+
+
+def test_dialog_can_restore_recording_from_trash(qapp, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from recording_library_dialog import RecordingLibraryDialog
+
+    data = _make_recording(tmp_path, "restore-ui")
+    dlg = RecordingLibraryDialog(str(tmp_path))
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *a, **kw: None)
+    try:
+        dlg.table.selectRow(0)
+        dlg._on_trash()
+        assert not os.path.exists(data)
+        assert dlg.table.rowCount() == 0
+
+        dlg.show_trash_check.setChecked(True)
+        assert dlg.table.rowCount() == 1
+        assert dlg.table.item(0, 4).text() == "已移入回收站"
+        dlg.table.selectRow(0)
+        assert dlg.restore_btn.isEnabled() is True
+        assert dlg.trash_btn.isEnabled() is False
+        assert dlg.migrate_btn.isEnabled() is False
+        dlg._on_restore()
+        assert os.path.exists(data)
+        assert dlg.table.rowCount() == 0  # 已不属于回收站
+        assert "已恢复" in dlg.status.text()
+
+        dlg.show_trash_check.setChecked(False)
+        assert dlg.table.rowCount() == 1
+        assert dlg.table.item(0, 4).text() == "正常"
+    finally:
+        dlg.close()
+
+
+def test_dialog_migration_copies_without_touching_source(qapp, tmp_path,
+                                                         monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    from recording_library_dialog import RecordingLibraryDialog
+
+    data = _make_recording(tmp_path, "migrate-me")
+    dlg = RecordingLibraryDialog(str(tmp_path))
+    dst = tmp_path.parent / (tmp_path.name + "-copy")
+    prompts = []
+    monkeypatch.setattr(
+        QFileDialog, "getExistingDirectory",
+        lambda *a, **kw: str(dst))
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        lambda *a, **kw: prompts.append(a[1:]) or
+        QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *a, **kw: None)
+    tracked = [data, os.path.splitext(data)[0] + ".sigmf-meta",
+               str(tmp_path / "library.json")]
+    before = {path: open(path, "rb").read() for path in tracked}
+    try:
+        dlg.migrate_btn.click()
+        copied = dst / os.path.basename(data)
+        assert copied.is_file()
+        assert open(copied, "rb").read() == before[data]
+        assert (dst / "library.json").is_file()
+        assert {path: open(path, "rb").read() for path in tracked} == before
+        assert prompts and "副本预演" in prompts[0][0]
+        assert "不移动" in prompts[0][1]
+        assert "已导出 1 条" in dlg.status.text()
     finally:
         dlg.close()
 

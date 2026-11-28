@@ -226,8 +226,7 @@ class _StreamingModel:
         try:
             for i in range(60):
                 self.yielded += 1
-                yield {"done": False, "delta": f"块{i}"}
-                time.sleep(0.005)
+                yield {"done": False, "delta": f"块{i}。"}
         finally:
             self.closed = True
 
@@ -238,13 +237,20 @@ def test_cancel_during_stream_closes_generator_and_reports_partial():
     cm = _cm()
     model = _StreamingModel()
     agent = _bare_agent(cm, model)
+    delivered = []
 
-    r = agent.chat("讲一段长内容", on_delta=lambda _d: agent.request_cancel())
+    def cancel_on_first_delta(delta):
+        delivered.append(delta)
+        agent.request_cancel()
+
+    r = agent.chat("讲一段长内容", on_delta=cancel_on_first_delta)
 
     assert r["cancelled"] is True and r["interrupted"] is True
     assert r["error"] == "cancelled"
     assert model.closed is True                 # 没有留在后台的流
-    assert model.yielded <= 3                   # 取消后不再继续消费
+    assert delivered == ["块0。"]              # 回调确实到达，才触发取消
+    assert model.yielded == 1                  # 回调后不得再预取下一块
+    assert r["content"].startswith("块0。")
     assert "已按请求取消" in r["content"]        # 半截内容如实标注未完成
     assert "本轮请求未完成" in r["content"]
 

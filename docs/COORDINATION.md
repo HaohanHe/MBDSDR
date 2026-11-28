@@ -3150,6 +3150,96 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/README.md` | 多机线/42（analyze 复跑（提交后释放）） | 2026-11-24 02:34 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§316 收尾：补登 mobile README 行（提交后释放）） | 2026-11-24 02:35 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§316 内核基线（提交后释放）） | 2026-11-24 02:40 | 本笔 |
+| `mbdsdr_ai/core/controller.py` | 收星闭环线/ring-1124（录制单泵 fan-out、跨代生命周期与零写入终态修复） | 2026-11-24 18:14 | 本笔 |
+| `tests/test_observation_timeline.py` | 收星闭环线/ring-1124（录制 fan-out 与跨代竞态确定性回归） | 2026-11-24 18:14 | 本笔 |
+| `tests/test_sample_loss_detection.py` | 收星闭环线/ring-1124（保留旧 direct-read 分流语义回归） | 2026-11-24 18:14 | 本笔 |
+| `scripts/export_spatial_bundle.py` | 收星闭环线/pico-audio-1124（PICO 包内音频相对路径与原子复制） | 2026-11-24 18:14 | 本笔 |
+| `mbdsdr_ai/spatial_bundle.py` | 收星闭环线/pico-audio-1124（PICO bundle 相对音频路径边界校验） | 2026-11-24 18:14 | 本笔 |
+| `tests/test_spatial_bundle.py` | 收星闭环线/pico-audio-1124（PICO 音频自包含、迁移与复制失败回归） | 2026-11-24 18:14 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 收星闭环线/pico-audio-1124（PICO 选择 bundle 目录并播放 SAF 音频 URI） | 2026-11-24 18:14 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/audio/AudioPlayerController.kt` | 收星闭环线/pico-audio-1124（PICO content URI 播放接线） | 2026-11-24 18:14 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/BundleDocuments.kt` | 收星闭环线/pico-audio-1124（PICO SAF 受控相对路径解析） | 2026-11-24 18:14 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/AudioFormatTest.kt` | 收星闭环线/pico-audio-1124（PICO 音频相对路径安全正反例） | 2026-11-24 18:14 | 本笔 |
+| `spatial/README.md` | 收星闭环线/pico-audio-1124（PICO 包目录演示与真机未验证边界） | 2026-11-24 18:14 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 收星闭环线/index-1124（手机/PICO消费权威tonight.index；缺测/畸形不猜分，双端回归） | 2026-11-24 18:57 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 收星闭环线/index-1124（手机/PICO消费权威tonight.index；缺测/畸形不猜分，双端回归） | 2026-11-24 18:57 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 收星闭环线/index-1124（手机/PICO消费权威tonight.index；缺测/畸形不猜分，双端回归） | 2026-11-24 18:57 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 收星闭环线/index-1124（手机/PICO消费权威tonight.index；缺测/畸形不猜分，双端回归） | 2026-11-24 18:57 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 收星闭环线/index-1124（手机/PICO消费权威tonight.index；缺测/畸形不猜分，双端回归） | 2026-11-24 18:57 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 收星闭环线/index-1124（手机/PICO消费权威tonight.index；缺测/畸形不猜分，双端回归） | 2026-11-24 18:57 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 收星闭环线/index-1124（手机/PICO消费权威tonight.index；缺测/畸形不猜分，双端回归） | 2026-11-24 18:57 | 本笔 |
+| `spatial/app/src/main/{AndroidManifest.xml,java/com/mbdsdr/spatial/net/DeviceGatewayClient.kt,java/com/mbdsdr/spatial/net/GatewayController.kt}` | 收星闭环线/pico-gateway-1124（PICO target35 局域网网关补 INTERNET 与明文许可，客户端限私有 IPv4，非法地址本地拒绝且 UI 不卡忙） | 2026-11-24 19:30 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/{AndroidManifestTest.kt,DeviceGatewayClientTest.kt,GatewayControllerTest.kt}` | 收星闭环线/pico-gateway-1124（钉扎打包清单权限、私有 IPv4 白名单、公网歧义主机与非法端口本地拒绝、状态机诚实失败） | 2026-11-24 19:30 | 本笔 |
+| `spatial/{.gitignore,AGENTS.md}` | 收星闭环线/pico-cli-1125（PICO CLI 0.7.0 官方 setup/project configure 生成的忽略规则与工程导航上下文） | 2026-11-25 02:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrSession.kt` | 收星闭环线/sdr-cleanup-1124（SDR 租约取得即登记，关闭串行化并不可取消清理，释放失败保留 token 可重试） | 2026-11-25 03:02 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 收星闭环线/sdr-cleanup-1124（停止与关窗清理切到 IO 协程，失败不再假报授权已释放） | 2026-11-25 03:02 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 收星闭环线/sdr-cleanup-1124（迁移到 suspend 测试并覆盖启动中关闭、释放失败重试、IO 线程释放） | 2026-11-25 03:02 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 收星闭环线/pico-audio-1124（音频自然结束与异步错误复位 playing，主窗三维地形查看入口） | 2026-11-25 03:02 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/TerrainPreview.kt` | 收星闭环线/pico-terrain-1125（SpatialView.initial 异步加载 terrain-ground GLB，米制统一缩放与位置） | 2026-11-25 03:03 | 本笔 |
+| `spatial/app/src/main/assets/models/{terrain-ground.glb,terrain-ground.provenance.json}` | 收星闭环线/pico-terrain-1125（Tripo P2 平缓地形资产、任务 ID、SHA-256、面数与许可未验证记录） | 2026-11-25 03:03 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/TerrainAssetTest.kt` | 收星闭环线/pico-terrain-1125（校验 GLB 头、长度、5MiB 上限、自包含纹理与来源哈希） | 2026-11-25 03:03 | 本笔 |
+| `spatial/README.md` | 收星闭环线/pico-docs-1124（记录 Tripo 地形预览、PICO CLI 工具链与 ANGLE 崩溃模块级归因） | 2026-11-25 03:04 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/SkyFormat.kt` | 天空门控线/6fc90c2d（PICO 天空窗无站址/缺时刻 fail-closed 门控） | 2026-11-25 18:28 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 天空门控线/6fc90c2d（PICO 天空窗在门控失败时只传空星表并禁用拾取） | 2026-11-25 18:28 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyFormatTest.kt` | 天空门控线/6fc90c2d（未知站址/缺时刻矛盾包拒渲染红绿回归） | 2026-11-25 18:28 | 本笔 |
+| `spatial/app/src/{main/java/com/mbdsdr/spatial/sky/SkyRender.kt,main/java/com/mbdsdr/spatial/sky/Selection.kt,test/java/com/mbdsdr/spatial/SelectionTest.kt}` | 天空门控线/6fc90c2d（规划点直接携带原始星对象，修复跳过无效星后的拾取索引错配） | 2026-11-25 19:35 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/SkyCanvas.kt` | 天空门控线/6fc90c2d（选中高亮与拾取统一使用规划点原始星对象） | 2026-11-25 19:48 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyRenderTest.kt` | 天空门控线/6fc90c2d（渲染测试改读规划点携带的原始星对象） | 2026-11-25 19:50 | 本笔 |
+| `spatial/app/src/{main/java/com/mbdsdr/spatial/data/SkyFormat.kt,main/java/com/mbdsdr/spatial/Main.kt,main/java/com/mbdsdr/spatial/sky/SkyCanvas.kt,main/java/com/mbdsdr/spatial/sky/SkyRender.kt,main/java/com/mbdsdr/spatial/sky/Selection.kt,test/java/com/mbdsdr/spatial/SkyFormatTest.kt,test/java/com/mbdsdr/spatial/SelectionTest.kt,test/java/com/mbdsdr/spatial/SkyRenderTest.kt}` | 天空门控线/6fc90c2d（完成天空 fail-closed 与规划点身份修复；JVM 回归及 APK 构建通过，PICO 运行时 not_verified） | 2026-11-25 20:07 | 本笔 |
+| `spatial/app/src/{main/java/com/mbdsdr/spatial/sky/SkyCanvas.kt,test/java/com/mbdsdr/spatial/SkyRenderTest.kt}` | 天空门控线/6fc90c2d（天空角标明确包内标记可见与深空目录口径，不冒充实际绘制数） | 2026-11-25 20:09 | 本笔 |
+| `spatial/app/src/{main/java/com/mbdsdr/spatial/sky/SkyCanvas.kt,test/java/com/mbdsdr/spatial/SkyRenderTest.kt}` | 天空门控线/6fc90c2d（完成天空角标目录口径文案与红绿回归；全量 JVM 及 APK 重建通过，运行时 not_verified） | 2026-11-25 20:16 | 本笔 |
+| `spatial/app/src/{main/java/com/mbdsdr/spatial/ui/TerrainPreview.kt,test/java/com/mbdsdr/spatial/TerrainAssetTest.kt}` | 地形生命周期线/6fc90c2d（地形 Entity 显式销毁，覆盖收起时晚到加载与幂等清理） | 2026-11-25 20:57 | 本笔 |
+| `spatial/README.md` | 地形生命周期线/6fc90c2d（记录地形显式销毁、SDK 迁 D 与 Gradle 缓存路径） | 2026-11-25 21:14 | 本笔 |
+| `spatial/app/src/{main/java/com/mbdsdr/spatial/ui/TerrainPreview.kt,test/java/com/mbdsdr/spatial/TerrainAssetTest.kt}` | 地形生命周期线/6fc90c2d（完成地形 Entity 显式销毁、晚到加载保护与取消语义；JVM 回归和 APK 构建通过，运行时 not_verified） | 2026-11-25 21:40 | 本笔 |
+| `spatial/README.md` | 地形生命周期线/6fc90c2d（更新地形清理与 SDK/Gradle 迁 D 的当前事实） | 2026-11-25 21:40 | 本笔 |
+| `spatial/README.md` | 模拟器归因线/6fc90c2d（记录 GLDirectMem、coherent memory 与 framebuffer DMA 的实测阻塞） | 2026-11-26 00:01 | 本笔 |
+| `spatial/README.md` | 模拟器归因线/6fc90c2d（完成 PICO 黑屏归因：GLDirectMem、coherent memory、framebuffer DMA 与标准模拟器 checksum 证据） | 2026-11-26 00:11 | 本笔 |
+| `desktop/main_window.py` | 常在线线/6fc90c2d（SDR 拔出/掉线后按退避自动恢复，用户主动断开与离线模式优先） | 2026-11-26 03:40 | 本笔 |
+| `tests/{test_desktop_hotplug_autorecovery.py,test_link_state_visibility.py}` | 常在线线/6fc90c2d（锁定热插拔恢复、主动断开抑制与重连状态可见） | 2026-11-26 03:40 | 本笔 |
+| `tests/test_desktop_ui_responsiveness.py` | 常在线线/6fc90c2d（自动枚举测试 stub 接收代次参数） | 2026-11-26 05:28 | 本笔 |
+| `docs/{limitations-register.md,network-layer.md,PRD-现状对照.md}` | 常在线线/6fc90c2d（同步桌面 SDR/GNSS 常在线自动恢复的当前事实） | 2026-11-26 05:42 | 本笔 |
+| `desktop/main_window.py` | 常在线线/6fc90c2d（完成 SDR 自动恢复、统一连接闸门、代次与超时收尾保护） | 2026-11-26 05:44 | 本笔 |
+| `tests/{test_desktop_hotplug_autorecovery.py,test_link_state_visibility.py,test_desktop_ui_responsiveness.py}` | 常在线线/6fc90c2d（完成常在线恢复、迟到结果、超时与连接中可见性回归） | 2026-11-26 05:44 | 本笔 |
+| `docs/{limitations-register.md,network-layer.md,PRD-现状对照.md}` | 常在线线/6fc90c2d（同步桌面 SDR/GNSS 常在线自动恢复事实） | 2026-11-26 05:44 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `desktop/main_window.py` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `tests/test_device_gateway.py` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `mobile/lib/services/device_gateway_client.dart` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/DeviceGatewayClient.kt` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/GatewayPanel.kt` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 跨端实时状态线/6fc90c2d（Task155 跨端真实 SDR/GNSS 状态发布与消费） | 2026-11-26 05:53 | 本笔 |
+| `tests/test_desktop_hotplug_autorecovery.py` | 跨端实时状态线/6fc90c2d（Task155 钉扎桌面真实后端运行时快照） | 2026-11-26 05:59 | 本笔 |
+| `docs/network-layer.md` | 跨端实时状态线/6fc90c2d（Task155 同步跨端实时硬件状态契约与历史结论） | 2026-11-26 06:07 | 本笔 |
+| `docs/limitations-register.md` | 跨端实时状态线/6fc90c2d（Task155 同步跨端实时硬件状态契约与历史结论） | 2026-11-26 06:07 | 本笔 |
+| `docs/PRD-现状对照.md` | 跨端实时状态线/6fc90c2d（Task155 同步跨端实时硬件状态契约与历史结论） | 2026-11-26 06:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/StationPanel.kt` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `mobile/lib/services/device_gateway_client.dart` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `mobile/lib/main.dart` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `mobile/test/connection_status_line_test.dart` | 主界面常在线线/6fc90c2d（Task156/157 主界面常在线 SDR/GNSS 状态可见性） | 2026-11-26 06:38 | 本笔 |
+| `spatial/README.md` | 主界面常在线线/6fc90c2d（Task130 记录 PICO runtime/SDK 与 GPU 官方兼容边界） | 2026-11-26 06:49 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 主界面常在线线/6fc90c2d（Task157 手机主界面共享桌面硬件状态与三语文案） | 2026-11-26 06:50 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 主界面常在线线/6fc90c2d（Task157 手机主界面共享桌面硬件状态与三语文案） | 2026-11-26 06:50 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 主界面常在线线/6fc90c2d（Task157 手机主界面共享桌面硬件状态与三语文案） | 2026-11-26 06:50 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 主界面常在线线/6fc90c2d（Task157 手机主界面共享桌面硬件状态与三语文案） | 2026-11-26 06:50 | 本笔 |
+| `mobile/lib/widgets/desktop_hardware_status_line.dart` | 主界面常在线线/6fc90c2d（Task157 手机主界面共享桌面硬件状态与三语文案） | 2026-11-26 06:50 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 主界面常在线线/6fc90c2d（Task158 硬件状态圆点颜色反映真实链路质量） | 2026-11-26 06:59 | 本笔 |
+| `mobile/lib/widgets/desktop_hardware_status_line.dart` | 主界面常在线线/6fc90c2d（Task158 硬件状态圆点颜色反映真实链路质量） | 2026-11-26 06:59 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 主界面常在线线/6fc90c2d（Task158 硬件状态圆点颜色反映真实链路质量） | 2026-11-26 06:59 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

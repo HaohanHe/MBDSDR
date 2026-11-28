@@ -26,6 +26,7 @@
 import ast
 import os
 import sys
+import threading
 from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -186,12 +187,14 @@ def test_gnss_dialog_persists_through_settings(main_window, monkeypatch):
     class _FakeGnss:
         def __init__(self):
             self.started = None
+            self.start_event = threading.Event()
 
         def stop(self):
             pass
 
         def start(self, port, baud):
             self.started = (port, baud)
+            self.start_event.set()
             return True
 
     gnss = _FakeGnss()
@@ -213,6 +216,7 @@ def test_gnss_dialog_persists_through_settings(main_window, monkeypatch):
     assert w.settings.get("gnss_port") == "COM9", \
         "对话框确定后没写 settings（重启丢串口）"
     assert w.settings.get("gnss_baudrate") == 115200
+    assert gnss.start_event.wait(1.0), "后台显式连接没有启动"
     assert gnss.started == ("COM9", 115200), \
         f"新串口参数没下发到 GNSS 驱动：{gnss.started}"
 

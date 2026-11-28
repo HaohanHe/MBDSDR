@@ -5,7 +5,7 @@
 
 W51（D-10 裁定）：设置面板按**用途**切 6 节，折叠状态入库。本文件钉住：
 
-  1. 6 节标题/用途/顺序固定；键集合恰好覆盖 42 个 exposed 项（不重不漏，
+  1. 6 节标题/用途/顺序固定；键集合恰好覆盖 44 个 exposed 项（不重不漏，
      漏一个就有设置项在面板上消失）。
   2. 组内顺序 = schema 顺序；行标题仍取自 schema（不改任何文案）。
   3. 折叠态落库：展开/收起后写 `settings_expanded_groups`，重建面板后还原。
@@ -74,7 +74,7 @@ def test_six_sections_exact_titles_and_key_coverage(make_panel):
     covered = [k for t in titles for k in panel._group_keys[t]]
     assert len(covered) == len(set(covered)), "有设置项被分到两节"
     assert set(covered) == {it.key for it in EXPOSED_ITEMS}
-    assert len(covered) == 42
+    assert len(covered) == 44
 
 
 def test_every_section_has_purpose_and_reaches_accessible_name(make_panel):

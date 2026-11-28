@@ -85,7 +85,8 @@ class TestMergeClearsStalePosition:
         fix = self._feed(GOOD_GGA, NOFIX_RMC_WITH_STALE_COORDS)
         assert fix["latitude"] is None
         assert fix["longitude"] is None
-        assert fix["speed_kmh"] is not None     # 速度仍有读数，位置没有
+        assert fix["speed_kmh"] is None      # V 状态速度可能是上一次读数，不能续命
+        assert fix["course_deg"] is None
 
     def test_non_position_sentences_do_not_revive_stale_coords(self):
         """GSV/ZDA 续命 timestamp，但坐标不得复活。"""

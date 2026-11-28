@@ -38,6 +38,31 @@ def _station(lat=45.0, lon=120.0, alt=10.0):
     return lambda: (lat, lon, alt)
 
 
+def test_policy_checkboxes_have_visible_feedback(qapp):
+    """运行策略勾选有真实接收者与可见反馈，不是只被启动时读值的死控件。"""
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry())
+    try:
+        assert "只读 15 分钟内缓存" in dlg.status.text()
+        dlg.allow_live_check.click()
+        assert dlg.allow_live_check.isChecked() is True
+        assert "允许现采网络数据" in dlg.status.text()
+        dlg.allow_live_check.click()
+        assert dlg.allow_live_check.isChecked() is False
+        assert "只读 15 分钟内缓存" in dlg.status.text()
+
+        dlg.desktop_busy_check.click()
+        assert dlg.desktop_busy_check.isChecked() is True
+        assert "桌面 SDR 占用：是" in dlg.status.text()
+        dlg.desktop_busy_check.click()
+        assert dlg.desktop_busy_check.isChecked() is False
+        assert "桌面 SDR 占用：否" in dlg.status.text()
+    finally:
+        dlg.close()
+
+
 def test_start_stop_and_code(qapp):
     from device_gateway_dialog import DeviceGatewayDialog
 
@@ -181,14 +206,67 @@ def test_without_tle_file_passes_is_503(qapp):
         dlg.close()
 
 
-def test_main_window_wires_gateway_action():
-    from main_window import MainWindow
-    import inspect
+def test_main_window_wires_gateway_action(monkeypatch):
+    """主窗口真实构造网关对话框，注入站址/频谱/运行时来源并复用同一实例。"""
+    import sys
+    import types
 
-    src = inspect.getsource(MainWindow._open_device_gateway)
-    assert "DeviceGatewayDialog" in src
-    assert "self._device_station_triplet" in src
-    assert hasattr(MainWindow, "_device_station_triplet")
+    from main_window import MainWindow
+
+    shown = []
+    constructed = []
+
+    class FakeDialog:
+        def __init__(self, station, parent, **providers):
+            constructed.append((station, parent, providers))
+            self.shown = 0
+
+        def show(self):
+            self.shown += 1
+            shown.append(self)
+
+        def raise_(self):
+            pass
+
+        def activateWindow(self):
+            pass
+
+    module = types.ModuleType("device_gateway_dialog")
+    module.DeviceGatewayDialog = FakeDialog
+    monkeypatch.setitem(sys.modules, "device_gateway_dialog", module)
+
+    def station():
+        return (45.0, 120.0, 10.0)
+
+    def spectrum():
+        return None
+
+    def runtime():
+        return {}
+
+    def busy():
+        return False
+
+    stub = types.SimpleNamespace(
+        _device_gateway_dialog=None,
+        _device_station_triplet=station,
+        _device_spectrum_frame=spectrum,
+        _device_runtime_sources=runtime,
+        _device_sdr_busy=busy,
+        _sdr_arbitration_lock=object())
+    MainWindow._open_device_gateway(stub)
+    MainWindow._open_device_gateway(stub)
+
+    assert len(constructed) == 1
+    got_station, parent, providers = constructed[0]
+    assert got_station is station
+    assert parent is stub
+    assert providers["spectrum_frame_provider"] is spectrum
+    assert providers["runtime_sources_provider"] is runtime
+    assert providers["desktop_sdr_busy_provider"] is busy
+    assert providers["sdr_arbitration_lock"] is stub._sdr_arbitration_lock
+    assert stub._device_gateway_dialog.shown == 2
+    assert shown == [stub._device_gateway_dialog] * 2
 
 
 def test_eyepiece_identification_line(qapp):
@@ -409,14 +487,138 @@ def test_sdr_lease_label_and_desktop_busy_refusal(qapp):
         dlg.close()
 
 
-def test_status_endpoint_from_dialog(qapp):
-    """/status 走对话框的站址与 SDR 段；未探测 dongle 要如实标注。"""
+def test_live_desktop_backend_blocks_new_sdr_lease(qapp):
+    """生产占用提供者必须否决新租约，不能依赖人工勾选框。"""
     import json
 
     from device_gateway_dialog import DeviceGatewayDialog
 
-    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
-                              registry=_registry())
+    state = {"connected": False}
+    dlg = DeviceGatewayDialog(
+        _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
+        desktop_sdr_busy_provider=lambda: state["connected"])
+    try:
+        dlg.sdr_edit.setText("127.0.0.1:1234")
+        dlg.start_gateway()
+        gw = dlg._gateway
+        headset = gw.registry.pair("111111", "头显", "headset")
+
+        state["connected"] = True
+        assert dlg.desktop_busy_check.isChecked() is False
+        status, raw, _ = gw.dispatch(
+            "POST", "/sdr/lease/v2", b"",
+            {"Authorization": "Bearer " + headset["token"]})
+        assert status == 503
+        assert json.loads(raw)["error"] == "sdr_busy_desktop"
+        assert gw.sdr_leases.status()["active"] is False
+        dlg._refresh_roster()
+        assert "桌面占用" in dlg.sdr_label.text()
+
+        state["connected"] = False
+        status, raw, _ = gw.dispatch(
+            "POST", "/sdr/lease/v2", b"",
+            {"Authorization": "Bearer " + headset["token"]})
+        assert status == 200, raw
+    finally:
+        dlg.close()
+
+
+def test_unknown_desktop_backend_state_fails_closed(qapp):
+    """占用状态读取失败时不得签发新租约。"""
+    import json
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def broken():
+        raise RuntimeError("backend status unavailable")
+
+    dlg = DeviceGatewayDialog(
+        _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
+        desktop_sdr_busy_provider=broken)
+    try:
+        dlg.sdr_edit.setText("127.0.0.1:1234")
+        dlg.start_gateway()
+        gw = dlg._gateway
+        headset = gw.registry.pair("111111", "头显", "headset")
+        status, raw, _ = gw.dispatch(
+            "POST", "/sdr/lease/v2", b"",
+            {"Authorization": "Bearer " + headset["token"]})
+        assert status == 503
+        assert json.loads(raw)["error"] == "sdr_busy_unknown"
+        assert gw.sdr_leases.status()["active"] is False
+    finally:
+        dlg.close()
+
+
+def test_stop_retains_active_lease_until_expiry(qapp):
+    """停机只停监听，未到期租约仍阻塞桌面连接并可在重启后继续释放。"""
+    import json
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    dlg = DeviceGatewayDialog(
+        _station(), port=0, hosts=["127.0.0.1"], registry=_registry())
+    try:
+        dlg.sdr_edit.setText("127.0.0.1:1234")
+        dlg.start_gateway()
+        gw = dlg._gateway
+        headset = gw.registry.pair("111111", "头显", "headset")
+        status, raw, _ = gw.dispatch(
+            "POST", "/sdr/lease/v2", b"",
+            {"Authorization": "Bearer " + headset["token"]})
+        assert status == 200, raw
+        lease_id = json.loads(raw)["lease"]["lease_id"]
+
+        dlg.stop_gateway()
+        retained = dlg.sdr_lease_status()
+        assert retained["active"] is True
+        assert retained["lease"]["lease_id"] == lease_id
+
+        dlg.start_gateway()
+        restarted = dlg._gateway
+        assert restarted.sdr_leases.status()["lease"]["lease_id"] == lease_id
+        status, raw, _ = restarted.dispatch(
+            "POST", "/sdr/release/v2",
+            json.dumps({"lease_id": lease_id}).encode(),
+            {"Authorization": "Bearer " + headset["token"]})
+        assert status == 200, raw
+        assert dlg.sdr_lease_status()["active"] is False
+    finally:
+        dlg.close()
+
+
+def test_status_endpoint_from_dialog(qapp):
+    """/status 合并真实硬件快照与租约配置，且不暴露 GNSS 坐标。"""
+    import json
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    snapshot = {
+        "sdr": {
+            "connected": True,
+            "device": "RTL-SDR",
+            "stalled": False,
+            "last_read_reason": "",
+            "last_update_utc": "2026-11-26T06:00:00Z",
+            "reconnect": {"enabled": True, "attempts": 0},
+            "reason": "",
+        },
+        "gnss": {
+            "connected": True,
+            "port": "COM10",
+            "fix": True,
+            "lat_deg": 45.0,
+            "lon_deg": 120.0,
+            "satellites": 8,
+            "hdop": 0.8,
+            "antenna": "ok",
+            "last_update_utc": "2026-11-26T06:00:01Z",
+            "reason": "GNSS 已连接且定位有效",
+        },
+    }
+    dlg = DeviceGatewayDialog(
+        _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
+        runtime_sources_provider=lambda: snapshot)
     try:
         dlg.sdr_edit.setText("127.0.0.1:1234")
         dlg.start_gateway()
@@ -433,7 +635,11 @@ def test_status_endpoint_from_dialog(qapp):
             "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0}
         assert data["sdr"]["rtl_tcp"] == {"host": "127.0.0.1", "port": 1234}
         assert data["sdr"]["lease_active"] is False
-        assert data["sdr"]["dongle_probed"] is False
+        assert data["sdr"]["connected"] is True
+        assert "dongle_probed" not in data["sdr"]
+        assert data["gnss"]["fix"] is True
+        assert "lat_deg" not in data["gnss"]
+        assert "lon_deg" not in data["gnss"]
         assert data["missing"] == []
     finally:
         dlg.close()

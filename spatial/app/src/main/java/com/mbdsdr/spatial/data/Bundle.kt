@@ -29,6 +29,53 @@ data class Star(
     val visible: Boolean?,
 )
 
+/** 深空天体；未知星等、角径、距离等保持 null，不补 0 或估算值。 */
+data class Dso(
+    val name: String?,
+    @SerializedName("name_en") val nameEn: String?,
+    @SerializedName("zh_name") val zhName: String?,
+    @SerializedName("dso_type") val dsoType: String?,
+    @SerializedName("ra_deg") val raDeg: Double?,
+    @SerializedName("dec_deg") val decDeg: Double?,
+    val mag: Double?,
+    @SerializedName("size_arcmin") val sizeArcmin: Double?,
+    @SerializedName("size_minor_arcmin") val sizeMinorArcmin: Double?,
+    @SerializedName("axis_ratio") val axisRatio: Double?,
+    @SerializedName("position_angle_deg") val positionAngleDeg: Double?,
+    val constellation: String?,
+    @SerializedName("distance_pc") val distancePc: Double?,
+    @SerializedName("alt_deg") val altDeg: Double?,
+    @SerializedName("az_deg") val azDeg: Double?,
+    val visible: Boolean?,
+) {
+    val displayName: String
+        get() = zhName?.takeIf { it.isNotBlank() }
+            ?: nameEn?.takeIf { it.isNotBlank() }
+            ?: name ?: "未命名深空天体"
+}
+
+/** OpenNGC 派生目录的来源与许可；缺失字段保持未知。 */
+data class DsoSource(
+    val catalog: String?,
+    val source: String?,
+    @SerializedName("source_url") val sourceUrl: String?,
+    @SerializedName("source_license") val sourceLicense: String?,
+    @SerializedName("source_license_url") val sourceLicenseUrl: String?,
+    val attribution: String?,
+)
+
+/** DSO 图层的能力边界：只画类型符号，不声称形态或表面亮度。 */
+data class DsoHonesty(
+    @SerializedName("coordinate_epoch") val coordinateEpoch: String?,
+    @SerializedName("proper_motion_applied") val properMotionApplied: Boolean?,
+    @SerializedName("altaz_source") val altazSource: String?,
+    val refraction: Boolean?,
+    val depiction: String?,
+    @SerializedName("surface_brightness") val surfaceBrightness: String?,
+    val morphology: String?,
+    @SerializedName("unknown_values") val unknownValues: String?,
+)
+
 data class Sky(
     val stars: List<Star>,
     val passes: List<Map<String, Any?>>,
@@ -37,6 +84,9 @@ data class Sky(
     val source: String?,
     @SerializedName("altaz_source") val altazSource: String?,
     @SerializedName("altaz_refraction") val altazRefraction: Boolean?,
+    @SerializedName("dso") val dso: List<Dso> = emptyList(),
+    @SerializedName("dso_source") val dsoSource: DsoSource? = null,
+    @SerializedName("dso_honesty") val dsoHonesty: DsoHonesty? = null,
 )
 
 data class SpectrumFrame(
@@ -118,11 +168,13 @@ object BundleParser {
         val timeIn = time.orDefault(ObsTime(null, null, null))
         val skyIn = sky.orDefault(Sky(emptyList(), emptyList(), 0, false, null, null, null))
         val spectrumIn = spectrum.orDefault(Spectrum(null, null, emptyList(), null, null, null))
+        val dsoIn: List<Dso>? = skyIn.dso
         return copy(
             site = siteIn,
             time = timeIn,
             sky = skyIn.copy(
                 stars = skyIn.stars.orEmptyList(),
+                dso = dsoIn.orEmptyList(),
                 passes = skyIn.passes.orEmptyList(),
             ),
             spectrum = spectrumIn.copy(
@@ -145,6 +197,9 @@ object BundleParser {
 
 /** 只取 visible=true 的星；visible 缺失（例如没有站址/时刻）不算可见。 */
 fun SpatialBundle.visibleStars(): List<Star> = sky.stars.filter { it.visible == true }
+
+/** 只取 visible=true 的 DSO；未知可见性不补成 true。 */
+fun SpatialBundle.visibleDsos(): List<Dso> = sky.dso.filter { it.visible == true }
 
 /**
  * 观测时刻 [t]（秒）下「最后一条」事件：取 `atS <= t` 中 atS 最大的，

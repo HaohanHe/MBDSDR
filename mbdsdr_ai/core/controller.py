@@ -76,6 +76,7 @@ DECODE_HIT_MIN_INTERVAL_S = 1.0
 # 环境变量优先于配置文件键；两者都没设 = 关闭（默认），绝不自动打开设备。
 SDR_AUTORECONNECT_ENV = "MBDSDR_SDR_AUTORECONNECT"
 SDR_AUTORECONNECT_KEY = "sdr_autoreconnect"
+SDR_RECONNECT_MAX_ATTEMPTS_KEY = "sdr_reconnect_max_attempts"
 _AUTORECONNECT_ON = frozenset(("1", "true", "yes", "on"))
 _AUTORECONNECT_OFF = frozenset(("0", "false", "no", "off"))
 
@@ -180,6 +181,45 @@ def read_sdr_autoreconnect_setting(config_dir: Optional[str] = None):
         ok = _parse_autoreconnect_value(data[SDR_AUTORECONNECT_KEY])
         return (ok is True, "config")
     return False, "default"
+
+
+def read_sdr_reconnect_policy(config_dir: Optional[str] = None) -> dict:
+    """桌面/内核共用的有界恢复策略：opt-in + 最大连续尝试次数。
+
+    开关沿用 :func:`read_sdr_autoreconnect_setting` 的 env > config 优先级；
+    次数从同一 ``config.json`` 读取，非法/越界回退到
+    ``reconnection.DEFAULT_MAX_ATTEMPTS``（6），绝不解释成无限重试。
+    """
+    enabled, source = read_sdr_autoreconnect_setting(config_dir)
+    from ..reconnection import DEFAULT_MAX_ATTEMPTS
+
+    default = int(DEFAULT_MAX_ATTEMPTS)
+    try:
+        from ..config import CONFIG_PATH, ConfigStore
+
+        path = (os.path.join(os.path.expanduser(str(config_dir)), "config.json")
+                if config_dir else os.path.expanduser(CONFIG_PATH))
+        data = ConfigStore(path).read()
+    except Exception as e:  # 配置不可读按默认上限，仍保持开关语义
+        logger.debug("读取 SDR 重连次数配置失败，按默认上限: %s", e)
+        return {"enabled": enabled, "source": source,
+                "max_attempts": default, "max_attempts_source": "default"}
+    raw = data.get(SDR_RECONNECT_MAX_ATTEMPTS_KEY, default)
+    if isinstance(raw, bool):
+        parsed = default
+    else:
+        try:
+            parsed = int(raw)
+        except (TypeError, ValueError, OverflowError):
+            parsed = default
+    parsed = parsed if 1 <= parsed <= 20 else default
+    return {
+        "enabled": enabled,
+        "source": source,
+        "max_attempts": parsed,
+        "max_attempts_source": ("config" if SDR_RECONNECT_MAX_ATTEMPTS_KEY in data
+                                else "default"),
+    }
 
 
 # ======================================================================
@@ -312,6 +352,163 @@ class _RCShim:
 # ======================================================================
 # SDRController
 # ======================================================================
+#: 录制泵向解码订阅者复制的有界缓冲容量（complex64 样点）。生产线程仍然只有
+#: recorder-pump 一个；这里不创建第二个设备生产线程。
+DECODER_FANOUT_RING_SAMPLES = 1_000_000
+DECODER_FANOUT_READ_TIMEOUT_S = 0.2
+RECORDER_PUMP_JOIN_TIMEOUT_S = 1.0
+
+
+class _DecoderFanOutSub:
+    """录制 fan-out 的一个订阅者：独立绝对游标，覆盖时只丢自己的样本。"""
+
+    def __init__(self, name: str, decoder_type: str,
+                 ring: "_DecoderFanOutRing"):
+        self.name = name
+        self.decoder_type = decoder_type
+        self._ring = ring
+        self.read_seq = 0
+        self.dropped = 0
+        self.closed = False
+
+    def read(self, n: int, timeout: float = DECODER_FANOUT_READ_TIMEOUT_S):
+        n = int(n)
+        if n <= 0:
+            return np.empty(0, dtype=np.complex64)
+        ring = self._ring
+        if n > ring.capacity():
+            return None
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        with ring._cond:
+            while True:
+                if self.closed or ring._closed:
+                    return None
+                retain_start = ring._produced - ring.capacity()
+                if self.read_seq < retain_start:
+                    ring._record_drop_locked(
+                        self, retain_start - self.read_seq)
+                    self.read_seq = retain_start
+                if ring._produced - self.read_seq >= n:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                ring._cond.wait(remaining)
+            start = self.read_seq % ring.capacity()
+            first = min(n, ring.capacity() - start)
+            out = np.empty(n, dtype=np.complex64)
+            out[:first] = ring._buf[start:start + first]
+            if n > first:
+                out[first:] = ring._buf[0:n - first]
+            self.read_seq += n
+            return out
+
+
+class _DecoderFanOutRing:
+    """单生产者（recorder-pump）+ 多解码订阅者的有界环形缓冲。
+
+    写入只复制已成功落盘的样点。慢订阅者落后于保留窗口时独立跳游标并计数，
+    生产者不等待任何订阅者，也不会阻塞录音。
+    """
+
+    def __init__(self, capacity: int = DECODER_FANOUT_RING_SAMPLES):
+        self._capacity = max(8192, int(capacity))
+        self._buf = np.zeros(self._capacity, dtype=np.complex64)
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._closed = False
+        self._write_idx = 0
+        self._produced = 0
+        self._subs: Dict[str, _DecoderFanOutSub] = {}
+        # 退订后仍保留本轮丢样证据，stop_recording 才能如实归档。
+        self._types: Dict[str, str] = {}
+        self._dropped: Dict[str, int] = {}
+
+    def capacity(self) -> int:
+        return self._capacity
+
+    def subscribe(self, handle: str, decoder_type: str) -> _DecoderFanOutSub:
+        with self._cond:
+            sub = self._subs.get(handle)
+            if sub is None:
+                sub = _DecoderFanOutSub(handle, decoder_type, self)
+                # 新建订阅者从当前点开始，不回放录制开始前的历史块。
+                sub.read_seq = self._produced
+                self._subs[handle] = sub
+                self._types[handle] = decoder_type
+                self._dropped.setdefault(handle, 0)
+            return sub
+
+    def unsubscribe(self, handle: str) -> bool:
+        with self._cond:
+            sub = self._subs.pop(handle, None)
+            if sub is None:
+                return False
+            sub.closed = True
+            self._cond.notify_all()
+            return True
+
+    def subscriber_handles(self) -> tuple:
+        with self._lock:
+            return tuple(self._subs)
+
+    def _record_drop_locked(self, sub: _DecoderFanOutSub, count: int) -> None:
+        count = int(count)
+        if count <= 0:
+            return
+        sub.dropped += count
+        self._dropped[sub.name] = int(self._dropped.get(sub.name, 0)) + count
+
+    def write(self, chunk: np.ndarray) -> int:
+        arr = np.asarray(chunk, dtype=np.complex64).reshape(-1)
+        n = int(arr.size)
+        if n <= 0:
+            return 0
+        with self._cond:
+            if self._closed:
+                return 0
+            new_produced = self._produced + n
+            retain_start = new_produced - self._capacity
+            for sub in self._subs.values():
+                if sub.read_seq < retain_start:
+                    self._record_drop_locked(sub, retain_start - sub.read_seq)
+                    sub.read_seq = retain_start
+            if n >= self._capacity:
+                self._buf[:] = arr[-self._capacity:]
+                self._write_idx = 0
+            else:
+                first = min(n, self._capacity - self._write_idx)
+                self._buf[self._write_idx:self._write_idx + first] = arr[:first]
+                if n > first:
+                    self._buf[0:n - first] = arr[first:]
+                self._write_idx = (self._write_idx + n) % self._capacity
+            self._produced = new_produced
+            self._cond.notify_all()
+            return n
+
+    def dropped_by_subscriber(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [
+                {"handle": handle, "type": self._types.get(handle, ""),
+                 "dropped_samples": int(dropped)}
+                for handle, dropped in self._dropped.items() if dropped > 0
+            ]
+
+    def close(self) -> List[Dict[str, Any]]:
+        """关闭并唤醒所有等待者；返回本轮按 handle/type 分组的丢样证据。"""
+        with self._cond:
+            self._closed = True
+            for sub in self._subs.values():
+                sub.closed = True
+            self._subs.clear()
+            self._cond.notify_all()
+            return [
+                {"handle": handle, "type": self._types.get(handle, ""),
+                 "dropped_samples": int(dropped)}
+                for handle, dropped in self._dropped.items() if dropped > 0
+            ]
+
+
 def _pump_backoff_seconds(empty: bool, is_debug: bool) -> float:
     """录音泵每轮退避秒数（0 表示立即下一轮）。
 
@@ -432,6 +629,9 @@ class SDRController:
         self._sdr_autoreconnect_suppressed = False
         # 监督器内部重连进行中：此时 connect() 的 disconnect() 不得停掉监督器。
         self._sdr_reconnecting = False
+        #: 连接代次：显式断开/替换后端时递增，在途 open 返回后据此拒绝迟到句柄。
+        self._connection_generation = 0
+        self._connection_state_lock = threading.RLock()
 
         # ---- 接收参数（控制器侧真值，下发给后端）----
         self._freq_hz: float = 100_000_000.0
@@ -491,6 +691,18 @@ class SDRController:
         self._recorder_thread: Optional[threading.Thread] = None
         self._recorder_stop = threading.Event()
         self._recording_path: Optional[str] = None
+        #: start/stop 的整段过渡锁；文件打开与停止收尾期间不允许另一路改写代次。
+        self._recording_transition_lock = threading.RLock()
+        #: 录制生命周期锁：解码线程的「检查录制状态 + 直接读后端」与录制开始
+        #: 发布 fan-out 必须互斥，否则录制开始后解码线程仍会抢读设备流。
+        self._recording_lock = threading.RLock()
+        self._recording_active = False
+        self._recording_accepting_events = False
+        self._recording_generation = 0
+        self._recording_uses_fanout = False
+        self._recording_error: Optional[Dict[str, Any]] = None
+        self._recording_terminal_dropped: List[Dict[str, Any]] = []
+        self._decoder_fanout: Optional[_DecoderFanOutRing] = None
         #: 录制开始那一刻的运行时快照（时间/站址/设备）。观测档案用它，
         #: 而不是结束时再取——结束时设备往往已断开、GNSS 已掉 fix。
         self._recording_snapshot: Optional[Dict[str, Any]] = None
@@ -510,8 +722,8 @@ class SDRController:
         #: ``{decoder: {"pending": int, "last_emit": float, "first": dict|None}}``。
         self._decode_hit_pending: Dict[str, Dict[str, Any]] = {}
         self._decode_hit_lock = threading.Lock()
-        #: 录制期间流式解码线程从同一设备读走的样本数。它不进录音文件，
-        #: 但必须在档案里写明，否则「录了 N 秒只有 M 秒样本」会被误读成丢包。
+        #: 兼容旧 direct-read 路径的分流计数。fan-out 录制中解码器只复制已落盘
+        #: 样本，不读设备，因此该计数必须保持 0；慢订阅者丢样另按 handle 记账。
         self._decoder_samples_read: int = 0
         self._decoder_samples_lock = threading.Lock()
 
@@ -562,9 +774,20 @@ class SDRController:
         DriverNotFoundError / DeviceNotFoundError
             驱动缺失或找不到设备时抛出（带可操作建议）。
         """
-        self.disconnect()
-        # 记住本次入口标识：显式启用自动重连时复用它，避免第二套连接逻辑。
-        self._last_device_id = str(device_id) if device_id else "debug"
+        # 先在同一把锁内预留唯一代次，再拆旧连接。显式断开或另一路 connect
+        # 都能使本次预留立即失效；不能拆完后再读共享代次，否则会接过别人
+        # 刚预留的代次，把迟到句柄误认为当前连接。
+        with self._connection_state_lock:
+            self._connection_generation += 1
+            connection_generation = self._connection_generation
+            # 记住本次入口标识：显式启用自动重连时复用它，避免第二套连接逻辑。
+            self._last_device_id = str(device_id) if device_id else "debug"
+        self._disconnect_current(
+            preserve_reconnect=self._sdr_reconnecting,
+            connection_generation=connection_generation)
+        with self._connection_state_lock:
+            if connection_generation != self._connection_generation:
+                return False
 
         if device_id in (None, "", "debug", "debug-source", "DebugSignalGenerator"):
             from ..debug_source import DebugSource
@@ -572,13 +795,20 @@ class SDRController:
             src = DebugSource(sample_rate=self._sample_rate)
             if not src.connect():
                 raise DeviceNotFoundError("调试信号源启用失败")
-            self._backend = src
-            self._is_debug = True
-            self._device_name = "DebugSignalGenerator（调试信号源）"
-            self._connected = True
-            from ..runtime_sources import utc_now_iso
-            self._sdr_last_update_utc = utc_now_iso()
-            self._maybe_opt_in_sdr_autoreconnect()
+            with self._connection_state_lock:
+                if connection_generation != self._connection_generation:
+                    try:
+                        src.disconnect()
+                    except Exception as e:  # pragma: no cover - 防御
+                        logger.warning("迟到调试信号源关闭失败: %s", e)
+                    return False
+                self._backend = src
+                self._is_debug = True
+                self._device_name = "DebugSignalGenerator（调试信号源）"
+                self._connected = True
+                from ..runtime_sources import utc_now_iso
+                self._sdr_last_update_utc = utc_now_iso()
+                self._maybe_opt_in_sdr_autoreconnect()
             logger.info("已连接调试信号源（非真实硬件）")
             return True
 
@@ -609,6 +839,9 @@ class SDRController:
                 break
         if target is None:
             raise DeviceNotFoundError(f"设备 {device_id!r} 不在枚举列表中")
+        with self._connection_state_lock:
+            if connection_generation != self._connection_generation:
+                return False
         try:
             opened = dm.open(target)
         except SDRUserError:
@@ -619,12 +852,13 @@ class SDRController:
             raise DeviceNotFoundError(
                 f"打开设备 {device_id!r} 失败", technical_detail=e
             ) from e
-        self._backend = opened
-        self._device_name = target.name
-        self._is_debug = False
-        self._connected = True
-        from ..runtime_sources import utc_now_iso
-        self._sdr_last_update_utc = utc_now_iso()
+        with self._connection_state_lock:
+            if connection_generation != self._connection_generation:
+                try:
+                    opened.disconnect()
+                except Exception as e:  # pragma: no cover - 防御
+                    logger.warning("迟到 SDR 句柄关闭失败: %s", e)
+                return False
         # 0 dB 是「未指定」：按调谐器离散表取中档（FC0012 → 7.1 dB），
         # 避免默认 -4 dB 把噪声底抬高十几 dB。
         gain_value = _resolve_default_gain(
@@ -654,10 +888,6 @@ class SDRController:
             if ok is False:
                 failures.append(self.setter_failure_text(what))
         if failures:
-            self._backend = None
-            self._connected = False
-            self._device_name = ""
-            self._sdr_last_update_utc = None
             try:
                 opened.disconnect()
             except Exception as e:
@@ -670,36 +900,86 @@ class SDRController:
                     "自检；参数未生效时不会把设备标记为已连接。"
                 ),
             )
-        self._maybe_opt_in_sdr_autoreconnect()
+        with self._connection_state_lock:
+            if connection_generation != self._connection_generation:
+                # 用户在 open/初始化期间显式断开：迟到的句柄必须关闭，
+                # 不能重新安装为当前 backend，也不能触发自动重连 opt-in。
+                try:
+                    opened.disconnect()
+                except Exception as e:  # pragma: no cover - 防御
+                    logger.warning("迟到 SDR 句柄关闭失败: %s", e)
+                return False
+            self._backend = opened
+            self._device_name = target.name
+            self._is_debug = False
+            self._connected = True
+            from ..runtime_sources import utc_now_iso
+            self._sdr_last_update_utc = utc_now_iso()
+            self._maybe_opt_in_sdr_autoreconnect()
         return True
 
     def disconnect(self) -> None:
-        """断开当前设备，停止所有派生资源（音频/录制/扫描/解码）。
+        """显式断开当前设备，停止所有派生资源（音频/录制/扫描/解码）。
 
-        用户主动断开时同时停掉自动重连（不再对已断开的链路发起尝试）；
-        监督器自身的重连会经 ``connect()`` 走到这里，此时必须保留它，
-        否则第一次重连成功就把监督器关掉。
+        用户主动断开 = 当前连接代次作废、自动重连关闭；即使监督器正卡在
+        ``open()`` 中，迟到的句柄也会由 :meth:`connect` 的代次检查关闭。
         """
-        if not self._sdr_reconnecting and self._sdr_supervisor is not None:
+        self._disconnect_current(preserve_reconnect=False)
+
+    def _disconnect_current(
+        self,
+        *,
+        preserve_reconnect: bool,
+        connection_generation: Optional[int] = None,
+    ) -> None:
+        """断开当前 backend；旧代次的 teardown 不得清理较新的连接。
+
+        显式断开先原子递增代次，再停止派生资源，避免清理期间的迟到连接
+        被误安装。``connect()`` 则先自行预留代次并传入此处，teardown 不再
+        二次递增；调用方在 teardown 后检查预留代次，决定是否继续打开设备。
+        """
+        with self._connection_state_lock:
+            if connection_generation is None:
+                self._connection_generation += 1
+                connection_generation = self._connection_generation
+            elif connection_generation != self._connection_generation:
+                return
+        def is_current() -> bool:
+            with self._connection_state_lock:
+                return connection_generation == self._connection_generation
+
+        # Every destructive step is generation-bound. A stale teardown may have
+        # passed its first check before a newer connect reserved ownership; it
+        # must not stop that newer session's audio/scans/decoders/recording.
+        if (not preserve_reconnect and self._sdr_supervisor is not None
+                and is_current()):
             self._sdr_supervisor.disable()
-        self.stop_audio()
-        self._stop_all_scans()
-        self._stop_all_decoders()
-        self.stop_recording()
-        if self._backend is not None:
+        if is_current():
+            self.stop_audio()
+        if is_current():
+            self._stop_all_scans()
+        if is_current():
+            self._stop_all_decoders()
+        if is_current():
+            self.stop_recording()
+        with self._connection_state_lock:
+            if connection_generation != self._connection_generation:
+                return
+            backend = self._backend
+            self._backend = None
+            self._connected = False
+            self._is_debug = False
+            self._device_name = ""
+            self._sdr_last_update_utc = None
+        if backend is not None:
             try:
-                disc = getattr(self._backend, "disconnect", None) or getattr(
-                    self._backend, "close", None
+                disc = getattr(backend, "disconnect", None) or getattr(
+                    backend, "close", None
                 )
                 if callable(disc):
                     disc()
             except Exception as e:  # pragma: no cover - 防御
                 logger.warning("断开后端异常: %s", e)
-        self._backend = None
-        self._connected = False
-        self._is_debug = False
-        self._device_name = ""
-        self._sdr_last_update_utc = None
 
     def is_connected(self) -> bool:
         """是否已连接后端。"""
@@ -1371,8 +1651,20 @@ class SDRController:
                     suggestion="确认扫频区间在设备可调范围内，或先用 get_status 查看可调上下限。",
                 )
             state["last_center"] = center_hz
-            iq = self._backend.read_samples(8192)
-            iq = np.asarray(iq, dtype=np.complex128)
+            raw_iq = self._backend.read_samples(8192)
+            if raw_iq is None:
+                raise SDRUserError(
+                    f"read_timeout: 扫频在 {center_hz / 1e6:.6f} MHz "
+                    "未收到 IQ 样本，扫描中止",
+                    suggestion="检查设备连接与读流状态；空读不代表该频点没有信号。",
+                )
+            iq = np.asarray(raw_iq, dtype=np.complex128).reshape(-1)
+            if iq.size == 0:
+                raise SDRUserError(
+                    f"read_timeout: 扫频在 {center_hz / 1e6:.6f} MHz "
+                    "收到空 IQ 样本，扫描中止",
+                    suggestion="检查设备连接与读流状态；空读不代表该频点没有信号。",
+                )
             window = np.hanning(iq.size)
             sp = np.fft.fft(iq * window)
             mag = np.abs(sp) / iq.size
@@ -1420,10 +1712,16 @@ class SDRController:
         return handle in self._scans
 
     def get_scan_results(self, handle: str) -> List[dict]:
-        """获取扫描结果（活动段列表）。未完成时返回当前已收集结果。"""
+        """获取扫描结果（活动段列表）。未完成时返回当前已收集结果。
+
+        扫描已经失败时抛 ``SDRUserError``，不得把「没扫成」报成
+        「扫完但没发现信号」。
+        """
         st = self._scans.get(handle)
         if st is None:
             return []
+        if st.get("done") and st.get("error"):
+            raise SDRUserError(f"扫频失败：{st['error']}")
         return list(st["results"])
 
     def _stop_all_scans(self) -> None:
@@ -1434,7 +1732,8 @@ class SDRController:
     # ==================================================================
     # 解码
     # ==================================================================
-    def _record_decode_hits(self, decoder: str, messages: List[Any]) -> None:
+    def _record_decode_hits(self, decoder: str, messages: List[Any],
+                            generation: Optional[int] = None) -> None:
         """把一批解码结果里的真实命中聚合后记进观测时间轴。
 
         同一解码器在 :data:`DECODE_HIT_MIN_INTERVAL_S` 内只发一条
@@ -1447,45 +1746,58 @@ class SDRController:
             return
         now = time.monotonic()
         detail: Optional[Dict[str, Any]] = None
-        with self._decode_hit_lock:
-            state = self._decode_hit_pending.get(decoder)
-            if state is None:
-                state = {"pending": 0, "last_emit": 0.0, "first": None}
-                self._decode_hit_pending[decoder] = state
-            state["pending"] = int(state["pending"]) + len(hits)
-            if state["first"] is None:
-                state["first"] = hits[0]
-            if (not state["last_emit"]
-                    or now - float(state["last_emit"]) >= DECODE_HIT_MIN_INTERVAL_S):
-                detail = {"decoder": decoder, "count": int(state["pending"]),
-                          "first": _brief_message(state["first"])}
-                state["pending"] = 0
-                state["first"] = None
-                state["last_emit"] = now
-        if detail is not None:
-            self.note_observation_event("decode_hit", detail)
+        with self._recording_lock:
+            if self._recorder is None or not self._recording_accepting_events:
+                return
+            if (generation is not None
+                    and generation != self._recording_generation):
+                return
+            with self._decode_hit_lock:
+                state = self._decode_hit_pending.get(decoder)
+                if state is None:
+                    state = {"pending": 0, "last_emit": 0.0, "first": None}
+                    self._decode_hit_pending[decoder] = state
+                state["pending"] = int(state["pending"]) + len(hits)
+                if state["first"] is None:
+                    state["first"] = hits[0]
+                if (not state["last_emit"]
+                        or now - float(state["last_emit"]) >= DECODE_HIT_MIN_INTERVAL_S):
+                    detail = {"decoder": decoder, "count": int(state["pending"]),
+                              "first": _brief_message(state["first"])}
+                    state["pending"] = 0
+                    state["first"] = None
+                    state["last_emit"] = now
+            if detail is not None:
+                self.note_observation_event(
+                    "decode_hit", detail, generation=generation)
 
-    def _flush_decode_hits(self) -> None:
+    def _flush_decode_hits(self, generation: Optional[int] = None) -> None:
         """把各解码器尚未到发送间隔的命中一次性发出（停止录制前调用）。
 
-        锁内取快照、锁外发事件，避免与 :meth:`note_observation_event` 的
-        事件锁交叉等待；``count`` 是该解码器累计未发的条数。
+        调用方持有录制生命周期锁；快照与写入在同一锁内完成，旧代在途结果
+        不会在停止快照之后再次插入。``count`` 是该解码器累计未发的条数。
         """
-        with self._decode_hit_lock:
-            pending = self._decode_hit_pending
-            self._decode_hit_pending = {}
-            snapshots = [
-                {"decoder": decoder, "count": int(state["pending"]),
-                 "first": (state["first"] if isinstance(state["first"], dict)
-                           else None)}
-                for decoder, state in pending.items()
-                if int(state.get("pending", 0)) > 0
-            ]
-        for detail in snapshots:
-            self.note_observation_event("decode_hit", {
-                "decoder": detail["decoder"], "count": detail["count"],
-                "first": _brief_message(detail["first"]) if detail["first"] else {},
-            })
+        with self._recording_lock:
+            if self._recorder is None or not self._recording_accepting_events:
+                return
+            if (generation is not None
+                    and generation != self._recording_generation):
+                return
+            with self._decode_hit_lock:
+                pending = self._decode_hit_pending
+                self._decode_hit_pending = {}
+                snapshots = [
+                    {"decoder": decoder, "count": int(state["pending"]),
+                     "first": (state["first"] if isinstance(state["first"], dict)
+                               else None)}
+                    for decoder, state in pending.items()
+                    if int(state.get("pending", 0)) > 0
+                ]
+            for detail in snapshots:
+                self.note_observation_event("decode_hit", {
+                    "decoder": detail["decoder"], "count": detail["count"],
+                    "first": _brief_message(detail["first"]) if detail["first"] else {},
+                }, generation=generation)
 
     def start_decoder(self, decoder_type: str, params: Optional[dict] = None) -> str:
         """启动一个流式后台解码器（仅 adsb/rds），返回句柄。
@@ -1518,41 +1830,85 @@ class SDRController:
             "params": dict(params or {}),
             "messages": [],
             "stop": threading.Event(),
+            "subscription": None,
+            "thread": None,
         }
 
         def run() -> None:
             # 懒加载具体解码器函数（缺失时静默空跑，不崩）
             decode_fn = self._resolve_decode_fn(dt)
-            while not state["stop"].is_set():
-                if not self._connected:
-                    state["stop"].wait(0.2)
-                    continue
-                try:
-                    iq = self._read_raw_iq(8192)
-                    # 录制中的流式解码与录制泵共用同一条设备读流：解码线程
-                    # 每读一块，录音文件就少一块。必须计数并在档案里写明，
-                    # 否则「录了 16 s 只有 3.5 s 样本」会被当成设备丢包。
-                    if iq is not None and self._recorder is not None:
-                        try:
-                            with self._decoder_samples_lock:
-                                self._decoder_samples_read += int(iq.size)
-                        except (TypeError, ValueError):
-                            pass
-                    if iq is not None and decode_fn is not None:
-                        msgs = decode_fn(iq, self._sample_rate, state["params"])
-                        if isinstance(msgs, dict):
-                            msgs = [msgs]
-                        if isinstance(msgs, list):
-                            for m in msgs:
-                                if isinstance(m, dict):
-                                    state["messages"].append(m)
-                            self._record_decode_hits(dt, msgs)
-                except Exception as e:  # pragma: no cover
-                    logger.debug("decoder %s 块处理异常: %s", dt, e)
-                state["stop"].wait(0.05)
+            try:
+                while not state["stop"].is_set():
+                    if not self._connected:
+                        state["stop"].wait(0.2)
+                        continue
+                    try:
+                        iq = None
+                        iq_generation: Optional[int] = None
+                        sub = None
+                        ring = None
+                        shared_direct = False
+                        with self._recording_lock:
+                            iq_generation = self._recording_generation
+                            ring = self._decoder_fanout
+                            if ring is not None:
+                                sub = state.get("subscription")
+                                if sub is None or sub._ring is not ring:
+                                    # 录制中新建从当前点订阅；已在录制前启动的
+                                    # 解码器也在这里切换，绝不回放/抢读旧设备流。
+                                    sub = ring.subscribe(handle, dt)
+                                    state["subscription"] = sub
+                            elif not self._recording_active:
+                                # 非录制期保留原直接读路径。锁覆盖检查 + 读，
+                                # 与 start_recording 发布 fan-out 严格互斥。
+                                iq = self._read_raw_iq(8192)
+                                shared_direct = (iq is not None
+                                                 and self._recorder is not None
+                                                 and not self._recording_uses_fanout)
+                        if ring is not None:
+                            iq = sub.read(8192)
+                            if iq is None:
+                                if sub.closed and state.get("subscription") is sub:
+                                    with self._recording_lock:
+                                        if state.get("subscription") is sub:
+                                            state["subscription"] = None
+                                state["stop"].wait(0.05)
+                                continue
+                        if shared_direct:
+                            try:
+                                with self._decoder_samples_lock:
+                                    self._decoder_samples_read += int(iq.size)
+                            except (TypeError, ValueError):
+                                pass
+                        if iq is not None and decode_fn is not None:
+                            msgs = decode_fn(iq, self._sample_rate, state["params"])
+                            if isinstance(msgs, dict):
+                                msgs = [msgs]
+                            if isinstance(msgs, list):
+                                for m in msgs:
+                                    if isinstance(m, dict):
+                                        state["messages"].append(m)
+                                self._record_decode_hits(
+                                    dt, msgs, generation=iq_generation)
+                    except Exception as e:  # pragma: no cover
+                        logger.debug("decoder %s 块处理异常: %s", dt, e)
+                    state["stop"].wait(0.05)
+            finally:
+                with self._recording_lock:
+                    sub = state.get("subscription")
+                    state["subscription"] = None
+                    if sub is not None:
+                        sub._ring.unsubscribe(handle)
 
-        threading.Thread(target=run, name=f"dec-{handle}", daemon=True).start()
-        self._decoders[handle] = state
+        thread = threading.Thread(target=run, name=f"dec-{handle}", daemon=True)
+        state["thread"] = thread
+        with self._recording_lock:
+            self._decoders[handle] = state
+            # 录制中新建时先订阅当前点，再启动线程，避免线程抢先直接读后端。
+            ring = self._decoder_fanout
+            if ring is not None:
+                state["subscription"] = ring.subscribe(handle, dt)
+            thread.start()
         return handle
 
     @staticmethod
@@ -1578,10 +1934,16 @@ class SDRController:
 
     def stop_decoder(self, handle: str) -> bool:
         """停止解码器并释放句柄。句柄不存在返回 False（不再静默成功）。"""
-        st = self._decoders.pop(handle, None)
-        if st is None:
-            return False
-        st["stop"].set()
+        with self._recording_lock:
+            st = self._decoders.pop(handle, None)
+            if st is None:
+                return False
+            st["stop"].set()
+            sub = st.get("subscription")
+            st["subscription"] = None
+            ring = sub._ring if sub is not None else self._decoder_fanout
+            if ring is not None:
+                ring.unsubscribe(handle)
         return True
 
     def has_decoder(self, handle: str) -> bool:
@@ -1597,9 +1959,16 @@ class SDRController:
         return out
 
     def _stop_all_decoders(self) -> None:
-        for st in self._decoders.values():
-            st["stop"].set()
-        self._decoders.clear()
+        with self._recording_lock:
+            items = list(self._decoders.items())
+            self._decoders.clear()
+            for handle, st in items:
+                st["stop"].set()
+                sub = st.get("subscription")
+                st["subscription"] = None
+                ring = sub._ring if sub is not None else self._decoder_fanout
+                if ring is not None:
+                    ring.unsubscribe(handle)
 
     # ==================================================================
     # 卫星
@@ -2036,7 +2405,8 @@ class SDRController:
     # 录制
     # ==================================================================
     def note_observation_event(self, kind: str,
-                               detail: Optional[Dict[str, Any]] = None) -> bool:
+                               detail: Optional[Dict[str, Any]] = None,
+                               *, generation: Optional[int] = None) -> bool:
         """记一条观测时间轴事件；返回是否真的记下。
 
         只在录制中有效：没在录制就不记任何东西——「观测中途事件」属于某
@@ -2044,35 +2414,62 @@ class SDRController:
         :data:`MAX_TIMELINE_EVENTS` 时第一次追加一条 ``timeline_truncated``
         并返回 False，后续超限事件不再进入时间轴。
         """
-        if self._recorder is None:
-            return False
-        k = str(kind or "").strip()
-        if not k:
-            return False
-        event = make_event(k, dict(detail or {}))
-        # 事件落点用「此刻已写入的样本数」，不用墙上时钟 × 采样率：录制期间
-        # 若有别的消费者（如流式解码线程）也在读设备，样本会被分流，墙上时钟
-        # 换算出的偏移会比文件实际长度大。样本索引才是回放时能直接 seek 的量。
-        try:
-            event["samples"] = int(getattr(self._recorder, "n_samples", 0))
-        except (TypeError, ValueError):
-            pass
-        with self._recording_events_lock:
-            if len(self._recording_events) >= MAX_TIMELINE_EVENTS:
-                if not self._recording_events_dropped:
-                    self._recording_events.append(make_event(
-                        "timeline_truncated",
-                        {"max_events": int(MAX_TIMELINE_EVENTS)}))
-                self._recording_events_dropped += 1
+        with self._recording_lock:
+            if self._recorder is None or not self._recording_accepting_events:
                 return False
-            self._recording_events.append(event)
-        return True
+            if (generation is not None
+                    and generation != self._recording_generation):
+                return False
+            k = str(kind or "").strip()
+            if not k:
+                return False
+            event = make_event(k, dict(detail or {}))
+            # 事件落点用「此刻已写入的样本数」，不用墙上时钟 × 采样率：录制期间
+            # 若有别的消费者（如流式解码线程）也在读设备，样本会被分流，墙上时钟
+            # 换算出的偏移会比文件实际长度大。样本索引才是回放时能直接 seek 的量。
+            try:
+                event["samples"] = int(getattr(self._recorder, "n_samples", 0))
+            except (TypeError, ValueError):
+                pass
+            with self._recording_events_lock:
+                if len(self._recording_events) >= MAX_TIMELINE_EVENTS:
+                    if not self._recording_events_dropped:
+                        self._recording_events.append(make_event(
+                            "timeline_truncated",
+                            {"max_events": int(MAX_TIMELINE_EVENTS)}))
+                    self._recording_events_dropped += 1
+                    return False
+                self._recording_events.append(event)
+            return True
 
     def start_recording(self, path: str) -> dict:
         """开始 IQ 录制（SigMF cf32_le）。未连接返回错误 dict。"""
+        with self._recording_transition_lock:
+            return self._start_recording(path)
+
+    def _start_recording(self, path: str) -> dict:
         if not self._connected:
             return {"error": "not_connected",
                     "suggestion": "请先 connect() 再录制。"}
+        with self._recording_lock:
+            pending = self._recorder_thread
+            if pending is not None and pending.is_alive():
+                stopping = self._recorder is None
+                return {
+                    "error": "recorder_stopping" if stopping else "already_recording",
+                    "suggestion": (
+                        "上一轮录制泵仍在退出，请等待设备读返回后再试。"
+                        if stopping else "当前已在录制，请先停止当前录制。"),
+                }
+            if self._recorder is not None:
+                failed = self._recording_error or {}
+                return {
+                    "error": "recorder_failed" if failed else "already_recording",
+                    "suggestion": (
+                        "上一轮录制写入失败，请先 stop_recording() 收尾。"
+                        if failed else "上一轮录制尚未收尾，请先 stop_recording()。"),
+                    "error_code": failed.get("error_code"),
+                }
         try:
             from ..recorder import IQRecorder
 
@@ -2100,106 +2497,180 @@ class SDRController:
         except Exception as e:
             return {"error": "not_available", "technical_detail": str(e)}
 
-        self._recorder = rec
-        self._recording_path = rec.data_path
-        self._recorder_stop.clear()
-        # 新一轮录制从空时间轴开始：上一轮的事件不能混进这次观测。
-        with self._recording_events_lock:
-            self._recording_events = []
-            self._recording_events_dropped = 0
-        # 解码命中的未发聚合同样清零：录制开始前解码线程攒下的条数如果留着，
-        # 会被算进本次观测的第一条 decode_hit，等于给档案多记几条没发生的命中。
-        with self._decode_hit_lock:
-            self._decode_hit_pending = {}
-        # 分流计数按新一轮录制重新累计。
-        with self._decoder_samples_lock:
-            self._decoder_samples_read = 0
-        # 时空快照必须在录制**开始**时定格：结束再取会得到「设备已断开、
-        # GNSS 已掉 fix」的空值（2026-11-20 真机实测：GNSS 15 星定位在录，
-        # 录 2 s 后取快照变成 site.source=none）。
-        try:
-            from ..runtime_sources import get_runtime_sources
-            self._recording_snapshot = get_runtime_sources().snapshot()
-        except Exception:  # noqa: BLE001 - 快照失败不阻止录制
-            self._recording_snapshot = None
-        # 时间轴起点：频率/采样率/增益取「开始录制那一刻」的值，之后改了也不回写。
-        # 统一用 make_event 生成 utc（微秒精度 + +00:00），与后续事件同格式——
-        # 时间轴按 utc 字符串排序，混合精度（Z 截秒）会把 start 排到中间。
-        try:
-            self._recording_start_event = make_event("record_start", {
-                "center_freq_hz": float(self._freq_hz),
-                "sample_rate_hz": float(self._sample_rate),
-                "gain_db": float(self._gain_db),
-            })
-            # 起点就是文件第 0 个样本；显式写出来，annotations 才有确定的锚点。
-            self._recording_start_event["samples"] = 0
-        except Exception:  # noqa: BLE001 - 时间轴是附带信息
-            self._recording_start_event = None
-        if self._recording_start_event is not None:
+        fanout = _DecoderFanOutRing(DECODER_FANOUT_RING_SAMPLES)
+        stop_event = threading.Event()
+        generation = self._recording_generation + 1
+        with self._recording_lock:
+            self._recorder = rec
+            self._recording_path = rec.data_path
+            self._decoder_fanout = fanout
+            self._recorder_stop = stop_event
+            self._recording_generation = generation
+            self._recording_active = True
+            self._recording_accepting_events = True
+            self._recording_uses_fanout = True
+            self._recording_error = None
+            self._recording_terminal_dropped = []
+            # 新一轮录制从空时间轴开始：上一轮的事件不能混进这次观测。
             with self._recording_events_lock:
-                self._recording_events.append(self._recording_start_event)
+                self._recording_events = []
+                self._recording_events_dropped = 0
+            # 解码命中的未发聚合同样清零：录制开始前解码线程攒下的条数如果留着，
+            # 会被算进本次观测的第一条 decode_hit，等于给档案多记几条没发生的命中。
+            with self._decode_hit_lock:
+                self._decode_hit_pending = {}
+            # 新 fan-out 路径不产生 direct-read 分流；兼容计数每轮从真实 0 起算。
+            with self._decoder_samples_lock:
+                self._decoder_samples_read = 0
+            # 时空快照必须在录制**开始**时定格：结束再取会得到「设备已断开、
+            # GNSS 已掉 fix」的空值（2026-11-20 真机实测：GNSS 15 星定位在录，
+            # 录 2 s 后取快照变成 site.source=none）。
+            try:
+                from ..runtime_sources import get_runtime_sources
+                self._recording_snapshot = get_runtime_sources().snapshot()
+            except Exception:  # noqa: BLE001 - 快照失败不阻止录制
+                self._recording_snapshot = None
+            # 时间轴起点：频率/采样率/增益取「开始录制那一刻」的值，之后改了也不回写。
+            # 统一用 make_event 生成 utc（微秒精度 + +00:00），与后续事件同格式——
+            # 时间轴按 utc 字符串排序，混合精度（Z 截秒）会把 start 排到中间。
+            try:
+                self._recording_start_event = make_event("record_start", {
+                    "center_freq_hz": float(self._freq_hz),
+                    "sample_rate_hz": float(self._sample_rate),
+                    "gain_db": float(self._gain_db),
+                })
+                # 起点就是文件第 0 个样本；显式写出来，annotations 才有确定的锚点。
+                self._recording_start_event["samples"] = 0
+            except Exception:  # noqa: BLE001 - 时间轴是附带信息
+                self._recording_start_event = None
+            if self._recording_start_event is not None:
+                with self._recording_events_lock:
+                    self._recording_events.append(self._recording_start_event)
 
-        # 读空检测状态：空读起点/次数/原因。只由 pump 线程读写，用 nonlocal
-        # 维护，不新增线程。
-        gap_started: Optional[float] = None
-        gap_empty_reads = 0
-        gap_reason: Optional[Dict[str, Any]] = None
+            # 读空检测状态：空读起点/次数/原因。只由 pump 线程读写，用 nonlocal
+            # 维护，不新增线程。
+            gap_started: Optional[float] = None
+            gap_empty_reads = 0
+            gap_reason: Optional[Dict[str, Any]] = None
 
-        def pump() -> None:
-            nonlocal gap_started, gap_empty_reads, gap_reason
-            while not self._recorder_stop.is_set():
-                iq = self._read_raw_iq(8192)
-                empty = iq is None or getattr(iq, "size", 0) == 0
-                if empty:
-                    if gap_started is None:
-                        gap_started = time.monotonic()
-                        gap_empty_reads = 0
-                        reason = getattr(self._backend, "last_read_reason", None)
-                        gap_reason = reason if isinstance(reason, dict) else None
-                    gap_empty_reads += 1
-                else:
-                    if gap_started is not None:
-                        self.note_observation_event("read_gap", {
-                            "duration_s": round(time.monotonic() - gap_started, 3),
-                            "empty_reads": gap_empty_reads,
-                            "reason": gap_reason,
-                        })
-                        gap_started = None
-                        gap_empty_reads = 0
-                        gap_reason = None
-                    # stop 已置位就不写：有界读可能刚好在 stop 之后返回，
-                    # 晚到的块不能写进已 close() 的录制器（否则写已关闭文件）。
-                    if not self._recorder_stop.is_set():
-                        rec.write(iq)
-                # 真机有界读本身按采样率阻塞；再固定退避 5 ms 会在 2.4 MS/s
-                # 下丢样本（2026-11-22 真机实测：2.5 s 墙钟只录到 0.53 s）。
-                # 只有空读或调试源（读不阻塞）才退避，避免忙转。
-                delay = _pump_backoff_seconds(
-                    empty, bool(getattr(self, "_is_debug", False)))
-                if delay > 0:
-                    self._recorder_stop.wait(delay)
+            def pump() -> None:
+                nonlocal gap_started, gap_empty_reads, gap_reason
+                try:
+                    while not stop_event.is_set():
+                        iq = self._read_raw_iq(8192)
+                        empty = iq is None or getattr(iq, "size", 0) == 0
+                        if empty:
+                            if gap_started is None:
+                                gap_started = time.monotonic()
+                                gap_empty_reads = 0
+                                reason = getattr(self._backend, "last_read_reason", None)
+                                gap_reason = reason if isinstance(reason, dict) else None
+                            gap_empty_reads += 1
+                        else:
+                            with self._recording_lock:
+                                # stop 后迟到的在途块，或上一轮 pump 的迟到块，都不能
+                                # 写已关闭/已替换的录制器。检查与写入也必须在同一锁内。
+                                if (stop_event.is_set()
+                                        or self._recorder is not rec
+                                        or self._decoder_fanout is not fanout
+                                        or self._recording_generation != generation):
+                                    return
+                                if gap_started is not None:
+                                    self.note_observation_event("read_gap", {
+                                        "duration_s": round(
+                                            time.monotonic() - gap_started, 3),
+                                        "empty_reads": gap_empty_reads,
+                                        "reason": gap_reason,
+                                    }, generation=generation)
+                                    gap_started = None
+                                    gap_empty_reads = 0
+                                    gap_reason = None
+                                # 先写录音，再只复制实际落盘部分；非空块写入零样本
+                                # 是终态错误，不能继续读设备并悄悄丢弃后续样本。
+                                written = rec.write(iq)
+                                if written <= 0:
+                                    self._flush_decode_hits(generation)
+                                    self._recording_error = {
+                                        "error_code": str(
+                                            rec.error_code or "write_failed"),
+                                        "message": str(
+                                            rec.last_error
+                                            or "非空 IQ 写入 0 个样本，录制已终止"),
+                                    }
+                                    self.note_observation_event(
+                                        "record_error", self._recording_error,
+                                        generation=generation)
+                                    self._recording_terminal_dropped = fanout.close()
+                                    self._decoder_fanout = None
+                                    self._recording_accepting_events = False
+                                    self._recording_active = False
+                                    stop_event.set()
+                                    return
+                                fanout.write(iq[:written])
+                        # 真机有界读本身按采样率阻塞；再固定退避 5 ms 会在 2.4 MS/s
+                        # 下丢样本（2026-11-22 真机实测：2.5 s 墙钟只录到 0.53 s）。
+                        # 只有空读或调试源（读不阻塞）才退避，避免忙转。
+                        delay = _pump_backoff_seconds(
+                            empty, bool(getattr(self, "_is_debug", False)))
+                        if delay > 0:
+                            stop_event.wait(delay)
+                finally:
+                    with self._recording_lock:
+                        if (self._recorder_thread is threading.current_thread()
+                                and self._recording_generation == generation):
+                            self._recorder_thread = None
+                            self._recording_active = False
+                            if self._decoder_fanout is fanout:
+                                self._recording_terminal_dropped = fanout.close()
+                                self._decoder_fanout = None
+                                self._recording_accepting_events = False
 
-        self._recorder_thread = threading.Thread(
-            target=pump, name="recorder-pump", daemon=True
-        )
-        self._recording_start_mono = time.monotonic()
-        self._recording_sample_rate = float(self._sample_rate)
-        self._recorder_thread.start()
+            self._recorder_thread = threading.Thread(
+                target=pump, name="recorder-pump", daemon=True
+            )
+            self._recording_start_mono = time.monotonic()
+            self._recording_sample_rate = float(self._sample_rate)
+            self._recorder_thread.start()
         return {"recording": True, "path": rec.data_path}
 
     def stop_recording(self) -> dict:
         """停止录制，落 SigMF meta。"""
-        self._recorder_stop.set()
-        t = self._recorder_thread
-        if t is not None:
-            t.join(timeout=1.0)
-        self._recorder_thread = None
-        rec = self._recorder
-        # 最后不到一个间隔的命中必须在取事件快照之前发出，否则随录制结束丢失。
-        self._flush_decode_hits()
+        with self._recording_transition_lock:
+            return self._stop_recording()
+
+    def _stop_recording(self) -> dict:
+        fanout_dropped: List[Dict[str, Any]] = []
+        with self._recording_lock:
+            generation = self._recording_generation
+            rec = self._recorder
+            t = self._recorder_thread
+            recording_error = (dict(self._recording_error)
+                               if self._recording_error else None)
+            used_fanout = bool(self._recording_uses_fanout)
+            # 最后不到一个间隔的命中必须在取事件快照之前发出；随后关闭接收，
+            # 旧代仍在 decode_fn 内的结果只能被丢弃，不能插进本次停止快照。
+            self._flush_decode_hits(generation)
+            self._recording_accepting_events = False
+            self._recorder_stop.set()
+            fanout = self._decoder_fanout
+            if fanout is not None:
+                fanout_dropped = fanout.close()
+            elif used_fanout:
+                fanout_dropped = list(self._recording_terminal_dropped)
+            # 先关闭并唤醒订阅者；pump 仍在设备读时保持单读者生命周期，
+            # 解码线程只能等待，不能与在途 pump 并发直读同一后端。
+            self._decoder_fanout = None
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout=RECORDER_PUMP_JOIN_TIMEOUT_S)
+        with self._recording_lock:
+            if t is None or not t.is_alive():
+                self._recording_active = False
+                self._recording_uses_fanout = False
+                if self._recorder_thread is t:
+                    self._recorder_thread = None
         # 事件快照必须在 close() **之前**取：close 落 annotations 之后，
         # 录制器进入收尾状态，时间轴也不该再被 pump/解码线程改动。
-        with self._recording_events_lock:
+        with self._recording_lock, self._recording_events_lock:
             events = list(self._recording_events)
             self._recording_events = []
             self._recording_events_dropped = 0
@@ -2225,6 +2696,8 @@ class SDRController:
         shortfall = _sample_shortfall(wall_s, rate, int(n) + shared)
         self._recorder = None
         self._recording_path = None
+        self._recording_error = None
+        self._recording_terminal_dropped = []
         snapshot = self._recording_snapshot
         self._recording_snapshot = None
         start_event = self._recording_start_event
@@ -2245,22 +2718,39 @@ class SDRController:
                 pass
         result: Dict[str, Any] = {
             "recording": False, "samples": int(n), "meta_path": meta}
+        if recording_error:
+            result["recording_error"] = recording_error
         if shortfall:
             result["sample_loss"] = shortfall
-        # 录制期间被流式解码线程分流的样本数：录音文件里没有它们，档案必须写明，
-        # 否则「录了 16 s 只有 3.5 s 样本」会被误读成设备丢包。
-        if shared > 0:
+        # 新 fan-out 路径的样本全部来自已落盘录音，正常复制不计为 direct-read
+        # 分流。旧路径若确实发生过分流，仍保留原字段与说明以兼容旧档案口径。
+        if used_fanout:
+            result["decoder_shared_samples"] = 0
+            result["decoder_fanout_dropped"] = fanout_dropped
+        elif shared > 0:
             result["decoder_shared_samples"] = shared
         # 录制是「一次观测」的主产物；停止成功后顺手落一份观测档案（P1-08）。
         # 桌面 / CLI / MCP 三个入口都走这里，所以只需接线一处，三端拿到同一份。
         # 档案失败不影响录制结论——但必须在返回值里如实报出，不许静默。
         if meta:
+            extra_result = ({"decoder_shared_samples": 0,
+                             "decoder_fanout_dropped": fanout_dropped}
+                            if used_fanout else
+                            ({"decoder_shared_samples": shared}
+                             if shared > 0 else None))
+            extra_notes = []
+            if shared > 0:
+                extra_notes.append(
+                    f"录制期间流式解码线程分流了 {shared} 个样本，未写入录音文件")
+            if fanout_dropped:
+                total = sum(int(item["dropped_samples"])
+                            for item in fanout_dropped)
+                extra_notes.append(
+                    f"录制期间 fan-out 订阅者因环形缓冲覆盖丢失 {total} 个样本，"
+                    "详见 decoder_fanout_dropped；录音文件样本仍完整")
             obs_path, obs_err = self._write_observation_record(
                 meta, snapshot=snapshot, timeline=timeline,
-                extra_notes=([f"录制期间流式解码线程分流了 {shared} 个样本，"
-                              "未写入录音文件"] if shared > 0 else None),
-                extra_result=({"decoder_shared_samples": shared}
-                              if shared > 0 else None))
+                extra_notes=extra_notes or None, extra_result=extra_result)
             if obs_path:
                 result["observation_record"] = obs_path
             if obs_err:
@@ -2385,12 +2875,15 @@ class SDRController:
         rec = self._recorder
         if rec is None:
             return {"recording": False, "path": None}
-        return {
-            "recording": True,
+        status = {
+            "recording": bool(self._recording_active),
             "path": self._recording_path,
             "samples": int(getattr(rec, "n_samples", 0)),
             "duration_s": float(getattr(rec, "duration_s", 0.0)),
         }
+        if self._recording_error:
+            status.update(self._recording_error)
+        return status
 
     # ==================================================================
     # 服务：远程控制 / Web

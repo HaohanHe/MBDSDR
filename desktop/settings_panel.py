@@ -125,6 +125,7 @@ _STARTUP_DEFERRED_KEYS = frozenset((
     "ui_language", "log_level",                        # 重启应用才生效
     "gnss_port", "gnss_baudrate",                      # 重连生效
     "perf_profile",                                    # 只决定下次连接的档位默认
+    "sdr_autoreconnect", "sdr_reconnect_max_attempts", # 主窗启动时读取，面板保存后热应用
     "record_dir",                                      # 下次录音会话
     "rc_enabled", "rc_port", "web_enabled", "web_port",  # 服务面板自己恢复
 ))
@@ -167,7 +168,8 @@ PANEL_SECTIONS: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
         "observer_lat", "observer_lon", "pass_min_elevation_deg",
         "pass_window_hours", "show_low_elevation_passes")),
     ("设备与接口", "接什么设备、开什么端口", (
-        "gnss_port", "gnss_baudrate", "perf_profile",
+        "gnss_port", "gnss_baudrate",
+        "sdr_autoreconnect", "sdr_reconnect_max_attempts", "perf_profile",
         "rc_enabled", "rc_port", "web_enabled", "web_port")),
     ("数据与操作", "数据落在哪、助手怎么答", (
         "callsign", "record_dir", "log_level",
@@ -1705,6 +1707,10 @@ class SettingsPanel(QWidget):
                 # 所有写入路径），这里只声明「已接入」，别在状态栏误报
                 # 「未接入主窗口，行为未变」。
                 return True
+            if key in ("sdr_autoreconnect", "sdr_reconnect_max_attempts"):
+                # 这两项存 ai_config，不经过 DesktopSettings 订阅；保存成功后
+                # 立即让主窗按同一 policy reader 重读，避免“显示已生效但仍旧策略”。
+                return bool(h._reload_sdr_reconnect_policy())
             if key == "ui_language":
                 return False   # 需重启（行内已标注）
             if key == "theme":

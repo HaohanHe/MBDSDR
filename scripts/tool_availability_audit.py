@@ -337,6 +337,12 @@ _VERIFIABLE = {
     "baudot_decode": lambda t, d: "HELLO" in t.upper() or "HELLO" in str(d).upper(),
     "diff_encode": lambda t, d: bool(d),
     "ft8_encode": lambda t, d: "CQ" in t.upper() or bool(d),
+    "sat_archive_get": lambda t, d: (
+        isinstance(d, dict) and len(d.get("downlinks") or []) == 2
+        and len(d.get("uplink") or []) == 2
+        and all(item.get("display_only") is True
+                and item.get("no_transmit_authorization") is True
+                for item in d.get("uplink") or [])),
 }
 
 # 审计替身：造一份最小完整 SigMF 录制，给观测档案当产物
@@ -570,6 +576,7 @@ _SPECIAL_ARGS = {
     "osmosdr_create_source": lambda tmp: {"device_string": "rtl=0"},
     "sat_rx_profile": lambda tmp: {"name": "ASTU-1"},
     "sat_link_get": lambda tmp: {"name": "noaa_19"},
+    "sat_archive_get": lambda tmp: {"name": "QO-100"},
     "sat_profile_load": lambda tmp: {"name": "astu_1"},
     "frame_layout_load": lambda tmp: {"name": "ccsds_tc_classic"},
     "fe_diagnose": lambda tmp: {"symptom": "无信号"},

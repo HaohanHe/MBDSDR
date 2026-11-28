@@ -2,6 +2,7 @@ package com.mbdsdr.spatial
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,10 +22,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.audio.MediaPlayerAudioPlayback
+import com.mbdsdr.spatial.audio.StopResult
 import com.mbdsdr.spatial.data.AudioFormat
+import com.mbdsdr.spatial.data.BundleDocuments
 import com.mbdsdr.spatial.data.BundleStore
 import com.mbdsdr.spatial.data.EventRow
 import com.mbdsdr.spatial.data.PassFormat
@@ -34,6 +40,7 @@ import com.mbdsdr.spatial.data.SpectrumFormat
 import com.mbdsdr.spatial.data.StationFormat
 import com.mbdsdr.spatial.data.Star
 import com.mbdsdr.spatial.data.TimelineFormat
+import com.mbdsdr.spatial.data.visibleDsos
 import com.mbdsdr.spatial.data.visibleStars
 import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
@@ -44,11 +51,14 @@ import com.mbdsdr.spatial.sky.SkyRender
 import com.mbdsdr.spatial.sky.SpectrumCanvas
 import com.mbdsdr.spatial.ui.ArchivePanel
 import com.mbdsdr.spatial.ui.GatewayPanel
+import com.mbdsdr.spatial.ui.HardwareModelGallery
 import com.mbdsdr.spatial.ui.LayoutOpKind
 import com.mbdsdr.spatial.ui.PassesPanel
 import com.mbdsdr.spatial.ui.SdrPanel
 import com.mbdsdr.spatial.ui.StationPanel
+import com.mbdsdr.spatial.ui.TerrainPreview
 import com.mbdsdr.spatial.ui.WindowLayout
+import com.mbdsdr.spatial.ui.rememberGatewayStatusClock
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
@@ -64,6 +74,7 @@ import com.pico.spatial.ui.platform.resize.ContainerResizeType
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /** 子窗口的尺寸/锚点/方位只从 [WindowLayout] 取，不在注册处另写一份。 */
 private val SPECTRUM_SPEC = WindowLayout.companion("spectrum")!!
@@ -81,6 +92,8 @@ private class ObservationState {
     var error by mutableStateOf<String?>(null)
     var playing by mutableStateOf(false)
     var audioError by mutableStateOf<String?>(null)
+    /** 停止/释放结果未知：旧声音可能仍在，按钮只提供重试停止。 */
+    var audioStopUnknown by mutableStateOf(false)
     /** 「回看」请求「听见」跳到的秒数；消费后置回 null，避免重复触发。 */
     var requestedAtS by mutableStateOf<Double?>(null)
     /** 「回看」的一条结果提示：跳转成功或不能跳的原因。 */
@@ -89,14 +102,40 @@ private class ObservationState {
     var selectedStar by mutableStateOf<Star?>(null)
     /**
      * 多设备网关（M4.1）：控制器与快照放进程级，跨窗口共享。
-     * token 仍只在本进程内存；「此刻」只读转述全景，不覆盖 bundle 的站址/时刻。
+     * token 仍只在本进程内存；「此刻」只读转述全景与桌面硬件状态，
+     * 不覆盖 bundle 的站址/时刻。
      */
     val gateway = GatewayController()
     var gatewaySnapshot by mutableStateOf(GatewayUiState())
     val player = MediaPlayerAudioPlayback()
+    /** SAF 目录授权与包内音频 URI 只随当前包保存；换包或失败时清空。 */
+    var treeUri: Uri? = null
+    var audioUri: Uri? = null
 }
 
 private val appState = ObservationState()
+
+/** 停止结果直接驱动 UI；未知时保留错误与重试入口，绝不显示成已停止。 */
+private fun stopAudio(state: ObservationState) {
+    state.playing = false
+    when (val result = state.player.stop()) {
+        StopResult.Confirmed -> {
+            state.audioStopUnknown = false
+            state.audioError = null
+        }
+        is StopResult.Unknown -> {
+            state.audioStopUnknown = true
+            state.audioError = result.message
+        }
+    }
+}
+
+/** 播放器终止回调也按是否仍有未释放实例决定能否开始新曲。 */
+private fun audioPlaybackEnded(state: ObservationState, error: String?) {
+    state.playing = false
+    state.audioStopUnknown = !state.player.canStart
+    state.audioError = error ?: state.player.lastError
+}
 
 /**
  * Spatial 应用入口：默认四窗——主窗口「头顶」，子窗口「听见」「回看」「此刻」。
@@ -211,34 +250,48 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val navigator = LocalSpatialNavigator.current
     LaunchedEffect(Unit) { openSiblingWindows(navigator) }
     DisposableEffect(Unit) {
-        onDispose { state.player.stop() }
+        onDispose { stopAudio(state) }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            val text = context.contentResolver.openInputStream(uri)
-                ?.bufferedReader()
-                ?.use { it.readText() }
-            state.player.stop()
-            state.playing = false
-            state.audioError = null
+            stopAudio(state)
+            state.treeUri = null
+            state.audioUri = null
+            state.bundle = null
+            state.store.clear()
             // 旧包的跳转请求、提示与选中星不能留到新包上。
             state.requestedAtS = null
             state.jumpNote = null
             state.selectedStar = null
-            if (state.store.load(text ?: "")) {
-                state.bundle = state.store.bundle
+            val text = BundleDocuments.readText(context, uri, "bundle.json")
+            if (text != null && state.store.load(text)) {
+                val loaded = state.store.bundle
+                val loadedAudio = AudioFormat.first(loaded?.audio ?: emptyList())
+                state.audioUri = loadedAudio?.let {
+                    BundleDocuments.resolve(context, uri, it.path)
+                }
+                state.treeUri = uri
+                state.bundle = loaded
                 state.error = null
             } else {
                 state.bundle = null
-                state.error = state.store.lastError
+                state.error = if (text == null) {
+                    "无法读取包内 bundle.json（目录中不存在或不可读）"
+                } else {
+                    state.store.lastError
+                }
             }
         }
     }
 
     val bundle = state.bundle
     val audio = AudioFormat.first(bundle?.audio ?: emptyList())
-    val skyStars = bundle?.visibleStars() ?: emptyList()
+    val audioUri = state.audioUri
+    val skyContent = SkyFormat.renderableContent(bundle)
+    val skyAllowed = SkyFormat.canRenderSky(bundle)
+    var showTerrain by remember { mutableStateOf(false) }
+    var showHardwareModels by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxSize().padding(24.dp),
@@ -250,8 +303,8 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(text = "头顶", style = PicoTheme.typography.bodyLarge)
-            Button(onClick = { picker.launch(arrayOf("application/json")) }) {
-                Text(text = "加载观测包", style = PicoTheme.typography.bodySmall)
+            Button(onClick = { picker.launch(null) }) {
+                Text(text = "选择观测包目录", style = PicoTheme.typography.bodySmall)
             }
             Button(onClick = { resetWindowLayout(navigator) }) {
                 Text(text = "复位布局", style = PicoTheme.typography.bodySmall)
@@ -279,32 +332,107 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
+                text = "地形三维预览（示意地景，不参与天文计算）",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+            )
+            Button(onClick = { showTerrain = !showTerrain }) {
+                Text(
+                    text = if (showTerrain) "收起地形" else "查看地形",
+                    style = PicoTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (showTerrain) {
+            TerrainPreview()
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "硬件模型演示画廊（六件本地程序化 GLB）",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+            )
+            Button(
+                onClick = { showHardwareModels = !showHardwareModels },
+                modifier = Modifier.semantics {
+                    contentDescription = if (showHardwareModels) {
+                        "收起硬件模型演示画廊"
+                    } else {
+                        "查看硬件模型演示画廊"
+                    }
+                    stateDescription = if (showHardwareModels) "已展开" else "已收起"
+                },
+            ) {
+                Text(
+                    text = if (showHardwareModels) "收起硬件模型" else "查看硬件模型",
+                    style = PicoTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (showHardwareModels) {
+            HardwareModelGallery()
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
                 text = AudioFormat.describe(audio),
                 style = PicoTheme.typography.bodySmall,
                 color = PicoTheme.colorTokens.LabelSecondaryAlpha,
             )
             Button(
                 onClick = {
+                    if (state.audioStopUnknown) {
+                        stopAudio(state)
+                        return@Button
+                    }
                     if (audio == null) return@Button
+                    val uri = audioUri ?: return@Button
                     if (state.playing) {
-                        state.player.stop()
-                        state.playing = false
-                        state.audioError = null
-                    } else if (state.player.play(audio.path)) {
+                        stopAudio(state)
+                    } else if (!state.player.canStart) {
+                        state.audioStopUnknown = true
+                        state.audioError = state.player.lastError
+                            ?: "停止结果未知：请重试停止后再播放"
+                    } else if (state.player.play(context, uri) { error ->
+                        audioPlaybackEnded(state, error)
+                    }) {
                         state.playing = true
+                        state.audioStopUnknown = false
                         state.audioError = null
                     } else {
-                        state.playing = false
-                        state.audioError = "播放失败：文件不可读或格式不支持"
+                        audioPlaybackEnded(state, state.player.lastError)
                     }
                 },
-                enabled = audio != null,
+                enabled = state.audioStopUnknown || (audio != null && audioUri != null),
+                modifier = Modifier.semantics {
+                    stateDescription = when {
+                        state.audioStopUnknown -> "停止结果未知，请重试停止"
+                        state.playing -> "正在播放"
+                        else -> "未播放"
+                    }
+                },
             ) {
                 Text(
-                    text = AudioFormat.buttonText(audio, state.playing),
+                    text = if (state.audioStopUnknown) {
+                        "重试停止"
+                    } else {
+                        AudioFormat.buttonText(audio, state.playing)
+                    },
                     style = PicoTheme.typography.bodySmall,
                 )
             }
+        }
+        if (audio != null && audioUri == null) {
+            Text(
+                text = "包内录音不存在或路径无效",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorScheme.error,
+            )
         }
         state.audioError?.let {
             Text(
@@ -318,16 +446,19 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             val widthPx = constraints.maxWidth
             val heightPx = constraints.maxHeight
             SkyCanvas(
-                stars = skyStars,
-                totalStars = bundle?.sky?.totalStars ?: 0,
-                truncated = bundle?.sky?.truncated ?: false,
+                stars = skyContent.stars,
+                totalStars = if (skyAllowed) bundle?.sky?.totalStars ?: 0 else 0,
+                truncated = skyAllowed && bundle?.sky?.truncated == true,
                 selected = state.selectedStar,
                 modifier = Modifier.fillMaxSize(),
                 loaded = bundle != null,
                 emptyHint = SkyFormat.emptyHint(bundle),
+                dsos = skyContent.dsos,
+                dsoSource = bundle?.sky?.dsoSource,
+                dsoHonesty = bundle?.sky?.dsoHonesty,
                 onTap = { x, y ->
-                    val dots = SkyRender.plan(skyStars, widthPx, heightPx)
-                    state.selectedStar = Selection.pick(dots, skyStars, x, y)?.star
+                    val dots = SkyRender.plan(skyContent.stars, widthPx, heightPx)
+                    state.selectedStar = Selection.pick(dots, x, y)?.star
                 },
             )
         }
@@ -465,12 +596,19 @@ private fun ArchiveWindow(state: ObservationState, modifier: Modifier = Modifier
     )
 }
 
-/** 子窗口「此刻」：站址 / 时间 / 证据 / 阻塞；网关全景只占一行转述。 */
+/** 子窗口「此刻」：站址 / 时间 / 证据 / 阻塞；网关全景与硬件状态各一行转述。 */
 @Composable
 private fun StationWindow(state: ObservationState, modifier: Modifier = Modifier) {
+    val gatewaySnapshot = state.gatewaySnapshot
+    val statusNow = rememberGatewayStatusClock(gatewaySnapshot)
     StationPanel(
         lines = StationFormat.lines(state.bundle),
-        gatewayLine = GatewayFormat.stationLine(state.gatewaySnapshot),
+        gatewayLine = GatewayFormat.stationLine(gatewaySnapshot),
+        hardwareLine = GatewayFormat.hardwareLine(
+            gatewaySnapshot,
+            statusNow.first,
+            statusNow.second,
+        ),
         modifier = modifier.fillMaxSize().padding(24.dp),
     )
 }

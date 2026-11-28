@@ -28,12 +28,19 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../app/station_controller.dart';
 import '../app/tokens.dart';
 import '../astro/asterism_overlay.dart';
+import '../astro/coordinates.dart';
+import '../astro/dso.dart';
+import '../astro/passes.dart';
+import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
 import '../astro/sky_projection.dart';
 import '../astro/sky_transform.dart';
 import '../astro/star_names.dart';
+import '../astro/tle.dart';
+import '../models/satellite.dart';
 import '../services/device_gateway_client.dart';
 import '../services/orientation_service.dart';
 import '../services/pose_reporter.dart';
@@ -118,10 +125,12 @@ class PointingPage extends StatefulWidget {
   const PointingPage({
     super.key,
     this.site,
+    this.stationController,
     this.orientationStream,
     this.assetSource,
     this.targetAzDeg,
     this.targetElDeg,
+    this.targetTle,
     this.targetLabel,
     this.clock,
     this.minFrame = const Duration(milliseconds: 70),
@@ -131,10 +140,17 @@ class PointingPage extends StatefulWidget {
   });
 
   final SkySite? site;
+
+  /// 共享有效测站状态；非 null 时实时消费，忽略 [site] 的一次性快照。
+  final StationController? stationController;
   final Stream<DeviceOrientation>? orientationStream;
   final SkyAssetSource? assetSource;
   final double? targetAzDeg;
   final double? targetElDeg;
+
+  /// 真实目标星历；非 null 时每次站址/时刻变化都重新 SGP4 传播，
+  /// [targetAzDeg]/[targetElDeg] 只作为无星历调用方的静态几何。
+  final Tle? targetTle;
   final String? targetLabel;
   final DateTime Function()? clock;
 
@@ -167,6 +183,7 @@ class _PointingPageState extends State<PointingPage> {
   bool _gotOrientation = false;
   bool _sensorTimedOut = false;
   Timer? _sensorTimer;
+  Timer? _targetTicker;
 
   double _fov = kPointingFovs.first;
   DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
@@ -180,12 +197,23 @@ class _PointingPageState extends State<PointingPage> {
   @override
   void initState() {
     super.initState();
+    widget.stationController?.addListener(_onStationChanged);
     _bindOrientation();
     _loadAssets();
+    _syncTargetTicker();
     _sensorTimer = Timer(widget.sensorTimeout, () {
       if (!mounted || _gotOrientation) return;
       setState(() => _sensorTimedOut = true);
     });
+  }
+
+  void _syncTargetTicker() {
+    _targetTicker?.cancel();
+    _targetTicker = widget.targetTle == null
+        ? null
+        : Timer.periodic(const Duration(seconds: 1), (_) {
+            if (mounted) setState(() {});
+          });
   }
 
   void _bindOrientation() {
@@ -252,14 +280,48 @@ class _PointingPageState extends State<PointingPage> {
   /// 不参与本帧渲染，下一帧重算也无妨。
   CenterStarIdentification? _lastCenterId;
 
+  /// 准星优先命中 DSO 时缓存给位姿上报；不把旁边恒星冒充准星目标。
+  DsoHit? _lastCenterDso;
+
+  SkySite? get _effectiveSite {
+    final StationController? controller = widget.stationController;
+    if (controller == null) return widget.site;
+    final station = controller.station;
+    return station == null
+        ? null
+        : SkySite(latDeg: station.lat, lonDeg: station.lon);
+  }
+
+  void _onStationChanged() {
+    if (!mounted) return;
+    setState(() {
+      // 换站后旧准星识别不再对应当前天空，也不能继续附带给位姿上报。
+      _lastCenterDso = null;
+      _lastCenterId = null;
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant PointingPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stationController != widget.stationController) {
+      oldWidget.stationController?.removeListener(_onStationChanged);
+      widget.stationController?.addListener(_onStationChanged);
+      _onStationChanged();
+    }
+    if (oldWidget.targetTle != widget.targetTle) _syncTargetTicker();
+  }
+
   Future<void> _reportPose() async {
     final PoseReporter? reporter = widget.poseReporter;
     if (reporter == null || _poseBusy) return;
     final double? heading = _orientation.heading;
     final double? pitch = _orientation.pitch;
     if (heading == null || pitch == null) {
-      setState(() => _poseNote =
-          '上报失败：缺少${heading == null ? '罗盘航向' : 'IMU 俯仰角'}，不用 0° 顶替');
+      setState(
+        () => _poseNote =
+            '上报失败：缺少${heading == null ? '罗盘航向' : 'IMU 俯仰角'}，不用 0° 顶替',
+      );
       return;
     }
     setState(() {
@@ -278,8 +340,10 @@ class _PointingPageState extends State<PointingPage> {
         identification: _currentIdentification(reporter),
       );
       if (!mounted) return;
-      setState(() => _poseNote =
-          '已上报位姿：方位 ${az.toStringAsFixed(1)}° 高度 ${pitch.toStringAsFixed(1)}°');
+      setState(
+        () => _poseNote =
+            '已上报位姿：方位 ${az.toStringAsFixed(1)}° 高度 ${pitch.toStringAsFixed(1)}°',
+      );
     } on DeviceGatewayException catch (e) {
       if (!mounted) return;
       setState(() => _poseNote = '上报失败：${e.message}');
@@ -291,14 +355,21 @@ class _PointingPageState extends State<PointingPage> {
   /// 目镜角色才附带准星识别；镜头机不冒充认星结果。
   PoseIdentification? _currentIdentification(PoseReporter reporter) {
     if (reporter.settings.deviceGatewayRole != 'eyepiece') return null;
+    final DsoHit? dso = _lastCenterDso;
+    if (dso != null) {
+      return PoseIdentification(
+        name: dso.dso.displayName,
+        separationDeg: dso.separationDeg,
+      );
+    }
     final CenterStarIdentification? id = _lastCenterId;
     if (id == null) return null;
     final StarNameEntry? entry = id.name;
     final String? name = entry == null
         ? null
         : (entry.zh.isNotEmpty
-            ? entry.zh
-            : (entry.en.isNotEmpty ? entry.en : null));
+              ? entry.zh
+              : (entry.en.isNotEmpty ? entry.en : null));
     return PoseIdentification(
       name: name,
       hip: id.hip > 0 ? id.hip : null,
@@ -351,8 +422,9 @@ class _PointingPageState extends State<PointingPage> {
     final double? pitch = _orientation.pitch;
     if (heading == null || pitch == null) {
       if (!mounted) return;
-      setState(() => _autoNote =
-          '自动上报跳过：缺少${heading == null ? '罗盘航向' : 'IMU 俯仰角'}');
+      setState(
+        () => _autoNote = '自动上报跳过：缺少${heading == null ? '罗盘航向' : 'IMU 俯仰角'}',
+      );
       return;
     }
     _autoInFlight = true;
@@ -367,10 +439,17 @@ class _PointingPageState extends State<PointingPage> {
       );
       if (!mounted || !_autoReporting) return;
       _autoSent++;
-      setState(() => _autoNote = '自动上报中：已发送 $_autoSent 条'
-          '（最近方位 ${az.toStringAsFixed(0)}° 高度 ${pitch.toStringAsFixed(0)}°）');
+      setState(
+        () => _autoNote =
+            '自动上报中：已发送 $_autoSent 条'
+            '（最近方位 ${az.toStringAsFixed(0)}° 高度 ${pitch.toStringAsFixed(0)}°）',
+      );
     } on DeviceGatewayException catch (e) {
       if (!mounted || !_autoReporting) return;
+      if (e.status == 401) {
+        _stopAutoReport(note: '自动上报已停止：鉴权失效，请重新配对');
+        return;
+      }
       setState(() => _autoNote = '自动上报失败：${e.message}');
     } finally {
       _autoInFlight = false;
@@ -394,8 +473,11 @@ class _PointingPageState extends State<PointingPage> {
       if (!mounted) return;
       setState(() {
         _assets = assets;
-        _engine =
-            SkyOverlayEngine(stars: assets.stars, catalog: assets.catalog);
+        _engine = SkyOverlayEngine(
+          stars: assets.stars,
+          catalog: assets.catalog,
+          dsos: assets.dsos,
+        );
       });
     } on SkyAssetException catch (e) {
       if (!mounted) return;
@@ -408,8 +490,10 @@ class _PointingPageState extends State<PointingPage> {
 
   @override
   void dispose() {
+    widget.stationController?.removeListener(_onStationChanged);
     _autoTimer?.cancel();
     _sensorTimer?.cancel();
+    _targetTicker?.cancel();
     _sub?.cancel();
     _ownedService?.dispose();
     super.dispose();
@@ -431,7 +515,11 @@ class _PointingPageState extends State<PointingPage> {
           TextButton.icon(
             key: const Key('pointing-fov-button'),
             onPressed: _cycleFov,
-            icon: const Icon(Icons.zoom_out_map, color: AppTokens.accent, size: 18),
+            icon: const Icon(
+              Icons.zoom_out_map,
+              color: AppTokens.accent,
+              size: 18,
+            ),
             label: Text(
               '视场 ${_fov.toStringAsFixed(0)}°',
               style: AppTokens.auxiliary,
@@ -444,12 +532,14 @@ class _PointingPageState extends State<PointingPage> {
   }
 
   Widget _buildBody() {
-    if (widget.site == null) {
+    final SkySite? site = _effectiveSite;
+    if (site == null) {
       return const EmptyState(
         icon: Icons.location_disabled_outlined,
         title: '未设置本站坐标',
-        message: '星表要换算到“你头顶的天空”必须先有经纬度。'
-            '请在设置里填写本站坐标（或打开定位）后再进来。',
+        message:
+            '星表要换算到“你头顶的天空”必须先有经纬度。'
+            '请填写手填站址、开启系统定位或等待有效的 USB GNSS fix。',
       );
     }
     final String? assetError = _assetError;
@@ -484,21 +574,38 @@ class _PointingPageState extends State<PointingPage> {
         message: _orientation.hasCompass
             ? '罗盘有事件但没有有效航向角，无法把星图转到你面向的方向。'
             : '本机没有可用的罗盘/磁力计。到户外、校准系统罗盘后重试；'
-                '本页不会用 0° 假装朝北。',
+                  '本页不会用 0° 假装朝北。',
       );
     }
-    return _buildSky(assets, engine);
+    return _buildSky(assets, engine, site);
   }
 
-  Widget _buildSky(SkyAssets assets, SkyOverlayEngine engine) {
+  Widget _buildSky(SkyAssets assets, SkyOverlayEngine engine, SkySite site) {
     final double rawHeading = _orientation.heading!;
     final double heading = _effectiveHeading(rawHeading);
     final double? pitch = _orientation.pitch;
     final double roll = _orientation.roll ?? 0.0;
     final double? spreadDeg = headingSpreadDeg(_recentHeadings);
-    final SkySite site = widget.site!;
     final DateTime now = (widget.clock ?? DateTime.now)().toUtc();
     final double jd = julianDateFromUtc(now);
+    final Tle? targetTle = widget.targetTle;
+    AzEl? liveTarget;
+    if (targetTle != null) {
+      try {
+        liveTarget = azElAt(Sgp4(targetTle), now, Station(
+          lat: site.latDeg,
+          lon: site.lonDeg,
+        ));
+      } on Sgp4Exception {
+        liveTarget = null;
+      }
+    }
+    final double? targetAzDeg = targetTle == null
+        ? widget.targetAzDeg
+        : liveTarget?.az;
+    final double? targetElDeg = targetTle == null
+        ? widget.targetElDeg
+        : liveTarget?.el;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -520,6 +627,14 @@ class _PointingPageState extends State<PointingPage> {
         // 准星中心识别：只从「已经投影出来的星点」里挑最近的一颗，
         // 不另造一套坐标链；像素半径随视场缩放，避免广角下把很远的天区
         // 说成「就在准星上」。文案会带上真实角距，读者能自己判断准不准。
+        final AzAlt centerAltAz = AzAlt(azDeg: heading, altDeg: pitch ?? 0.0);
+        // DSO 是目录导航目标：在合理角半径内优先于恒星。角距来自球面
+        // 计算而非像素距离，窄视场 0.8°、广视场最多 5°，不拿远处目标凑数。
+        final DsoHit? centerDso = engine.pickDso(
+          center: centerAltAz,
+          projected: overlay.dsos,
+          maxSeparationDeg: math.min(5.0, view.fovDeg * 0.1),
+        );
         final SkyStar? centerStar = engine.pickStar(
           at: ScreenPoint(view.centerX, view.centerY),
           screenPoints: overlay.starScreenPoints,
@@ -528,8 +643,11 @@ class _PointingPageState extends State<PointingPage> {
         );
         CenterStarIdentification? centerId;
         if (centerStar != null) {
-          final AzAlt? starAltAz =
-              engine.starAltAz(hip: centerStar.hip, site: site, jdUt1: jd);
+          final AzAlt? starAltAz = engine.starAltAz(
+            hip: centerStar.hip,
+            site: site,
+            jdUt1: jd,
+          );
           if (starAltAz != null) {
             centerId = CenterStarIdentification(
               hip: centerStar.hip,
@@ -543,27 +661,32 @@ class _PointingPageState extends State<PointingPage> {
           }
         }
         // 缓存给「上报位姿」用（不 setState；只服务用户动作）。
+        _lastCenterDso = centerDso;
         _lastCenterId = centerId;
-        final String centerText = centerStarText(
-          namesAvailable: assets.hasStarNames,
-          identification: centerId,
-        );
+        final String centerText = centerDso == null
+            ? centerStarText(
+                namesAvailable: assets.hasStarNames,
+                identification: centerId,
+              )
+            : 'DSO ${centerDso.dso.displayName}'
+                  '（${centerDso.dso.nameEn.isNotEmpty ? centerDso.dso.nameEn : centerDso.dso.name}）'
+                  ' · 距中心 ${centerDso.separationDeg.toStringAsFixed(1)}°';
         final Map<int, SkyStar> byHip = <int, SkyStar>{
           for (final SkyStar s in assets.stars)
             if (s.hip != 0) s.hip: s,
         };
         final String? guidance =
-            (widget.targetAzDeg == null || widget.targetElDeg == null)
-                ? null
-                : _finalGuidance(
-                    pointingGuidanceText(
-                      headingDeg: heading,
-                      pitchDeg: pitch ?? 0.0,
-                      targetAzDeg: widget.targetAzDeg!,
-                      targetElDeg: widget.targetElDeg!,
-                    ),
-                    spreadDeg,
-                  );
+            (targetAzDeg == null || targetElDeg == null)
+            ? null
+            : _finalGuidance(
+                pointingGuidanceText(
+                  headingDeg: heading,
+                  pitchDeg: pitch ?? 0.0,
+                  targetAzDeg: targetAzDeg,
+                  targetElDeg: targetElDeg,
+                ),
+                spreadDeg,
+              );
         return Stack(
           fit: StackFit.expand,
           children: <Widget>[
@@ -572,8 +695,8 @@ class _PointingPageState extends State<PointingPage> {
                 overlay: overlay,
                 view: view,
                 byHip: byHip,
-                targetAzDeg: widget.targetAzDeg,
-                targetElDeg: widget.targetElDeg,
+                targetAzDeg: targetAzDeg,
+                targetElDeg: targetElDeg,
                 targetLabel: widget.targetLabel,
               ),
             ),
@@ -586,7 +709,9 @@ class _PointingPageState extends State<PointingPage> {
                     offset: const Offset(0, 44),
                     child: _CenterIdPill(
                       text: centerText,
-                      warn: !assets.hasStarNames || centerId == null,
+                      warn:
+                          centerDso == null &&
+                          (!assets.hasStarNames || centerId == null),
                     ),
                   ),
                 ),
@@ -601,6 +726,8 @@ class _PointingPageState extends State<PointingPage> {
                 pitch: pitch,
                 fov: _fov,
                 starCount: overlay.starScreenPoints.length,
+                dsoCount: overlay.dsos.length,
+                dsoError: assets.dsoError,
                 segmentCount: overlay.segmentCount,
                 license: assets.license,
                 spreadDeg: spreadDeg,
@@ -675,9 +802,7 @@ class _CenterIdPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppTokens.bgMain.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(AppTokens.radiusPill),
-        border: Border.all(
-          color: warn ? AppTokens.warning : AppTokens.accent,
-        ),
+        border: Border.all(color: warn ? AppTokens.warning : AppTokens.accent),
       ),
       child: Text(
         text,
@@ -696,6 +821,8 @@ class _StatusRow extends StatelessWidget {
     required this.pitch,
     required this.fov,
     required this.starCount,
+    required this.dsoCount,
+    required this.dsoError,
     required this.segmentCount,
     required this.license,
     required this.spreadDeg,
@@ -708,6 +835,8 @@ class _StatusRow extends StatelessWidget {
   final double? pitch;
   final double fov;
   final int starCount;
+  final int dsoCount;
+  final String dsoError;
   final int segmentCount;
   final String license;
 
@@ -729,22 +858,32 @@ class _StatusRow extends StatelessWidget {
     final String manualText = manualOffsetDeg == 0
         ? '未手动对齐'
         : '手动对齐 ${manualOffsetDeg > 0 ? '+' : ''}'
-            '${manualOffsetDeg.toStringAsFixed(0)}°';
+              '${manualOffsetDeg.toStringAsFixed(0)}°';
     final String namesWarn = namesError.length > 48
         ? '${namesError.substring(0, 48)}…'
         : namesError;
+    final String dsoWarn = dsoError.length > 48
+        ? '${dsoError.substring(0, 48)}…'
+        : dsoError;
     final List<Widget> chips = <Widget>[
       // 方位/仰角来自传感器实时读数（观测），不是目标几何预测值。
       _chip('方位 ${heading.toStringAsFixed(0)}°（罗盘观测）'),
-      _chip(pitch == null
-          ? '仰角未知（按水平显示）'
-          : '仰角 ${pitch!.toStringAsFixed(0)}°（姿态观测）'),
+      _chip(
+        pitch == null
+            ? '仰角未知（按水平显示）'
+            : '仰角 ${pitch!.toStringAsFixed(0)}°（姿态观测）',
+      ),
       _chip('视场 ${fov.toStringAsFixed(0)}°'),
-      _chip(spread == null
-          ? '罗盘精度：样本不足'
-          : '罗盘 ±${spread.toStringAsFixed(0)}°（近 2 s 波动）'),
+      _chip(
+        spread == null
+            ? '罗盘精度：样本不足'
+            : '罗盘 ±${spread.toStringAsFixed(0)}°（近 2 s 波动）',
+      ),
       _chip(manualText),
       _chip('星 $starCount · 线 $segmentCount'),
+      _chip('DSO $dsoCount', warn: dsoError.isNotEmpty),
+      if (dsoError.isNotEmpty)
+        _chip(dsoWarn.isEmpty ? 'DSO 不可用' : 'DSO 不可用：$dsoWarn', warn: true),
       if (license.isEmpty) _chip('许可缺失', warn: true),
       if (!namesAvailable)
         _chip(
@@ -949,7 +1088,8 @@ class _PoseReportBar extends StatelessWidget {
                 key: const Key('pointing-auto-note'),
                 textAlign: TextAlign.center,
                 style: AppTokens.auxiliary.copyWith(
-                  color: autoNote!.startsWith('自动上报失败') ||
+                  color:
+                      autoNote!.startsWith('自动上报失败') ||
                           autoNote!.startsWith('自动上报跳过') ||
                           autoNote!.startsWith('不能自动上报') ||
                           autoNote!.startsWith('自动上报已停止：')
@@ -978,6 +1118,7 @@ class PointingPainter extends CustomPainter {
   final OverlayResult overlay;
   final SkyView view;
   final Map<int, SkyStar> byHip;
+  List<ProjectedDso> get dsos => overlay.dsos;
   final double? targetAzDeg;
   final double? targetElDeg;
   final String? targetLabel;
@@ -987,6 +1128,7 @@ class PointingPainter extends CustomPainter {
     _paintBackground(canvas, size);
     _paintHorizon(canvas);
     _paintAsterisms(canvas);
+    _paintDsos(canvas);
     _paintStars(canvas);
     _paintCardinals(canvas);
     _paintCrosshair(canvas, size);
@@ -1047,8 +1189,139 @@ class PointingPainter extends CustomPainter {
       }
       final Offset center = Offset(sx / n, sy / n);
       if (!_inside(center, margin: 0)) continue;
-      _text(canvas, presence.name, center + const Offset(0, -14),
-          color: AppTokens.textSecondary, size: 10);
+      _text(
+        canvas,
+        presence.name,
+        center + const Offset(0, -14),
+        color: AppTokens.textSecondary,
+        size: 10,
+      );
+    }
+  }
+
+  /// 六类目录符号，与桌面 dso_type 对齐。统一颜色/线宽，不按星等伪造
+  /// 表面亮度，也不画“像星云”的装饰。角径/轴比只来自目录；未知轴比用虚线圆。
+  void _paintDsos(Canvas canvas) {
+    final Paint stroke = Paint()
+      ..color = AppTokens.accent.withValues(alpha: 0.85)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    final Paint fill = Paint()
+      ..color = AppTokens.accent
+      ..style = PaintingStyle.fill;
+    for (final ProjectedDso item in dsos) {
+      final Offset center = item.point.toOffset();
+      final double r = item.radiusPx;
+      final Rect circle = Rect.fromCircle(center: center, radius: r);
+      switch (item.dso.dsoType) {
+        case 'galaxy':
+          final ratio = item.dso.axisRatioSource == 'catalog'
+              ? item.dso.axisRatio
+              : null;
+          if (ratio == null) {
+            _dashedOval(canvas, circle, stroke);
+          } else {
+            canvas.save();
+            canvas.translate(center.dx, center.dy);
+            if (item.rotationDeg != null) {
+              canvas.rotate(item.rotationDeg! * math.pi / 180.0);
+            }
+            canvas.drawOval(
+              Rect.fromCenter(
+                center: Offset.zero,
+                width: r * 2,
+                height: r * 2 * ratio,
+              ),
+              stroke,
+            );
+            canvas.restore();
+          }
+          break;
+        case 'cluster':
+          for (var i = 0; i < 8; i++) {
+            final angle = math.pi * i / 4.0;
+            canvas.drawCircle(
+              center + Offset(math.cos(angle) * r, math.sin(angle) * r),
+              1.1,
+              fill,
+            );
+          }
+          break;
+        case 'nebula':
+          _dashedPolygon(canvas, <Offset>[
+            center + Offset(0, -r),
+            center + Offset(r, 0),
+            center + Offset(0, r),
+            center + Offset(-r, 0),
+          ], stroke);
+          break;
+        case 'cluster_nebula':
+          _dashedOval(
+            canvas,
+            Rect.fromCenter(center: center, width: r * 2, height: r * 1.56),
+            stroke,
+          );
+          for (var i = 0; i < 6; i++) {
+            final angle = math.pi * i / 3.0;
+            canvas.drawCircle(
+              center +
+                  Offset(
+                    math.cos(angle) * r * 0.55,
+                    math.sin(angle) * r * 0.55,
+                  ),
+              1.0,
+              fill,
+            );
+          }
+          break;
+        case 'double_star':
+          final separation = math.max(1.4, r * 0.55);
+          canvas.drawCircle(center + Offset(-separation, 0), 1.15, fill);
+          canvas.drawCircle(center + Offset(separation, 0), 1.15, fill);
+          break;
+        case 'supernova_remnant':
+          canvas.drawCircle(center, r, stroke);
+          if (r > 3.0) canvas.drawCircle(center, r * 0.5, stroke);
+          break;
+        default:
+          // 解析器拒绝未知类型；直接注入的非法对象也不画第六种以外的符号。
+          continue;
+      }
+      if (item.clamped && _inside(center, margin: 0)) {
+        _text(
+          canvas,
+          '角径已限幅',
+          center + Offset(r + 4, -r - 4),
+          color: AppTokens.warning,
+          size: 10,
+        );
+      }
+    }
+  }
+
+  void _dashedOval(Canvas canvas, Rect rect, Paint paint) {
+    final Path path = Path();
+    const dash = 0.30;
+    const gap = 0.16;
+    for (double start = 0; start < math.pi * 2; start += dash + gap) {
+      path.addArc(rect, start, dash);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  void _dashedPolygon(Canvas canvas, List<Offset> points, Paint paint) {
+    for (var i = 0; i < points.length; i++) {
+      _dashedLine(canvas, points[i], points[(i + 1) % points.length], paint);
+    }
+  }
+
+  void _dashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
+    final double length = (b - a).distance;
+    if (length <= 0) return;
+    final Offset direction = (b - a) / length;
+    for (double distance = 0; distance < length; distance += 7.0) {
+      final end = math.min(distance + 4.0, length);
+      canvas.drawLine(a + direction * distance, a + direction * end, paint);
     }
   }
 
@@ -1076,8 +1349,14 @@ class PointingPainter extends CustomPainter {
       final ScreenPoint? p = projectAzAlt(az, 0, view);
       if (p == null) continue;
       if (!_inside(p.toOffset(), margin: 16)) continue;
-      _text(canvas, label, p.toOffset() + const Offset(-4, -20),
-          color: AppTokens.textPrimary, size: 12, bold: true);
+      _text(
+        canvas,
+        label,
+        p.toOffset() + const Offset(-4, -20),
+        color: AppTokens.textPrimary,
+        size: 12,
+        bold: true,
+      );
     }
   }
 
@@ -1086,14 +1365,26 @@ class PointingPainter extends CustomPainter {
     final Paint paint = Paint()
       ..color = AppTokens.textPrimary.withValues(alpha: 0.55)
       ..strokeWidth = 1.0;
-    canvas.drawLine(center - const Offset(14, 0),
-        center - const Offset(4, 0), paint);
-    canvas.drawLine(center + const Offset(4, 0),
-        center + const Offset(14, 0), paint);
-    canvas.drawLine(center - const Offset(0, 14),
-        center - const Offset(0, 4), paint);
-    canvas.drawLine(center + const Offset(0, 4),
-        center + const Offset(0, 14), paint);
+    canvas.drawLine(
+      center - const Offset(14, 0),
+      center - const Offset(4, 0),
+      paint,
+    );
+    canvas.drawLine(
+      center + const Offset(4, 0),
+      center + const Offset(14, 0),
+      paint,
+    );
+    canvas.drawLine(
+      center - const Offset(0, 14),
+      center - const Offset(0, 4),
+      paint,
+    );
+    canvas.drawLine(
+      center + const Offset(0, 4),
+      center + const Offset(0, 14),
+      paint,
+    );
     canvas.drawCircle(
       center,
       2.0,
@@ -1109,9 +1400,14 @@ class PointingPainter extends CustomPainter {
     if (p == null) {
       // 目标在地平线下或背对相机：只在画面底部说明，不画假点。
       final String label = targetLabel ?? '目标';
-      _text(canvas, '$label 不在视场内（仰角 ${el.toStringAsFixed(0)}°）',
-          Offset(view.width / 2, view.height - 56),
-          color: AppTokens.warning, size: 11, center: true);
+      _text(
+        canvas,
+        '$label 不在视场内（仰角 ${el.toStringAsFixed(0)}°）',
+        Offset(view.width / 2, view.height - 56),
+        color: AppTokens.warning,
+        size: 11,
+        center: true,
+      );
       return;
     }
     final Paint ring = Paint()
@@ -1119,17 +1415,35 @@ class PointingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
     canvas.drawCircle(p.toOffset(), 14, ring);
-    canvas.drawLine(p.toOffset() - const Offset(20, 0),
-        p.toOffset() - const Offset(16, 0), ring);
-    canvas.drawLine(p.toOffset() + const Offset(16, 0),
-        p.toOffset() + const Offset(20, 0), ring);
-    canvas.drawLine(p.toOffset() - const Offset(0, 20),
-        p.toOffset() - const Offset(0, 16), ring);
-    canvas.drawLine(p.toOffset() + const Offset(0, 16),
-        p.toOffset() + const Offset(0, 20), ring);
+    canvas.drawLine(
+      p.toOffset() - const Offset(20, 0),
+      p.toOffset() - const Offset(16, 0),
+      ring,
+    );
+    canvas.drawLine(
+      p.toOffset() + const Offset(16, 0),
+      p.toOffset() + const Offset(20, 0),
+      ring,
+    );
+    canvas.drawLine(
+      p.toOffset() - const Offset(0, 20),
+      p.toOffset() - const Offset(0, 16),
+      ring,
+    );
+    canvas.drawLine(
+      p.toOffset() + const Offset(0, 16),
+      p.toOffset() + const Offset(0, 20),
+      ring,
+    );
     if (targetLabel != null) {
-      _text(canvas, targetLabel!, p.toOffset() + const Offset(0, 22),
-          color: AppTokens.success, size: 11, center: true);
+      _text(
+        canvas,
+        targetLabel!,
+        p.toOffset() + const Offset(0, 22),
+        color: AppTokens.success,
+        size: 11,
+        center: true,
+      );
     }
   }
 
@@ -1170,8 +1484,7 @@ class PointingPainter extends CustomPainter {
       ),
       textDirection: ui.TextDirection.ltr,
     )..layout();
-    final Offset origin =
-        center ? at - Offset(painter.width / 2, 0) : at;
+    final Offset origin = center ? at - Offset(painter.width / 2, 0) : at;
     painter.paint(canvas, origin);
   }
 

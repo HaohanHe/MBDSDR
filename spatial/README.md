@@ -1,6 +1,6 @@
 # MBDSDR Spatial（PICO 空间观测台）
 
-MBDSDR 的 PICO Spatial（Android/Kotlin）入口。它不是另一个产品：四块内容与桌面、手机共用同一套语义，数据默认来自导出的 **spatial bundle**，不联网、不接 SDR、不伪造星空。M4 的只读网关客户端与主窗网关面板已就绪，可在用户操作下读取权威端 `/panorama`、`/passes`（见下文「多设备网关」）；四窗未用增量数据替换 bundle。
+MBDSDR 的 PICO Spatial（Android/Kotlin）入口。它不是另一个产品：四块内容与桌面、手机共用同一套语义，数据默认来自导出的 **spatial bundle**；bundle 路径离线，网关与 SDR 只在用户操作下联网，不伪造星空。M4 的只读网关客户端与主窗网关面板已就绪，可在用户操作下读取权威端 `/panorama`、`/passes`；M4.2 已接授权、rtl_tcp 连接、调谐与相对幅度谱。四窗未用增量数据替换 bundle。
 
 ```
 头顶  —— 真实星表 + 站址/时刻算出的 alt/az
@@ -26,7 +26,7 @@ MBDSDR 的 PICO Spatial（Android/Kotlin）入口。它不是另一个产品：�
 ```powershell
 # 用 Android Studio 自带 JBR，不要用 PATH 上的 Oracle java
 $env:JAVA_HOME = '<Android Studio>\jbr'
-$env:GRADLE_USER_HOME = '<你的 Gradle 缓存目录>'
+$env:GRADLE_USER_HOME = 'D:/mbdsdr/toolchain/gradle-home' # 本机缓存放 D:，避免 C: 盘增长
 cd spatial
 .\gradlew.bat testDebugUnitTest --no-daemon
 .\gradlew.bat :app:assembleDebug --no-daemon
@@ -44,6 +44,8 @@ python scripts/export_spatial_bundle.py <档案>.observation.json -o <输出目�
   --audio-out <输出目录>\audio.wav --demod wfm
 ```
 
+导出目录是**自包含观测包**：PICO 应选择包含 `bundle.json` 的整个目录，而不是只选 JSON 文件。`--audio-out` 仍会把 WAV 写到指定路径；若该路径已在导出目录内，包内直接引用相对路径，若在目录外则复制到 `<输出目录>/audio/<basename>`，原文件可保留。复制失败会写入 `blockers`，不发布成功音频条目，也不会留下半截目标 WAV。
+
 产出 `bundle.json`，字段：
 
 - `site / time`：站址与时刻及其来源（`gnss|manual|system|none`）
@@ -52,7 +54,7 @@ python scripts/export_spatial_bundle.py <档案>.observation.json -o <输出目�
 - `sky.altaz_pm_applied` / `sky.altaz_pm_missing`：参与地平计算的星里，自行传播成功 / 未传播（无 `hyg_id`、查不到或侧车缺失）的条数；站址或时刻不可用时都为 0
 - `ra_deg/dec_deg` 仍是 J2000；只有 `alt/az` 含自行传播，与桌面同源，几何、不含折射
 - `spectrum`：`center_freq_hz/sample_rate_hz/total_samples/frames[{at_s, db[]}]`（真实能量，Hann+FFT+分箱）
-- `audio[]`：`path/label("demod:<mode>")/utc`（从真实 IQ 解调，非合成）
+- `audio[]`：`path/label("demod:<mode>")/utc`（从真实 IQ 解调，非合成；`path` 为包内 POSIX 相对路径）
 - `timeline[]`：与观测档案逐条一致
 - `evidence / blockers`
 
@@ -61,12 +63,43 @@ python scripts/export_spatial_bundle.py <档案>.observation.json -o <输出目�
 ## 演示脚本（约 3 分钟）
 
 1. **0:00** 启动应用：四窗空态，逐字显示「还没有加载观测包」——不画装饰星空。
-2. **0:20** 点「加载观测包」，选一份 `bundle.json`：头顶出现星点，听见出现频谱，回看列出事件，此刻显示站址来源。
+2. **0:20** 点「选择观测包目录」，选包含 `bundle.json` 的整个包目录：头顶出现星点，听见出现频谱，回看列出事件，此刻显示站址来源。
 3. **1:00** 抬头看星空：指出一颗有名字的星，念出 `alt/az`；说明「这是按档案里的站址与时刻算的，没联网」。
 4. **1:30** 点那颗星：显示「名称 · 星等 · alt/az」；回看只在某条事件的 `detail` 里确有同名目标时才用 `◆` 标出（当前导出的调谐/增益等频谱事件通常没有，所以不会高亮——不把两套东西硬绑在一起）。
-5. **2:00** 点「播放录音」：播放从这次观测 IQ 解调出的 WAV；标签显示录音时间与来源。
+5. **2:00** 点「播放录音」：播放从这次观测 IQ 解调出的包内 WAV；标签显示录音时间与来源。自然播完会复位按钮；异步播放器错误会显示原因。若条目存在但包内文件缺失或路径无效，按钮禁用并显示「包内录音不存在或路径无效」；没有音频条目仍显示「这次观测没有录音」。
 6. **2:30** 打开回看：指出 `调谐 / 解码命中 / 读空 / 数据间断`，说明「时间轴里的事件和录音文件、SigMF annotations 是同一份」；点一条 `调谐`，「听见」会跳到该时刻（秒数由 `samples / sample_rate` 换算，和 CLI 的 `replay_plan` 同口径）。事件中文名与桌面 `replay_timeline` 同一份词表（跨语言钉扎测试锁死）。
-7. **2:50** 收尾：说明边界——离线、只读包、不接 SDR、Mesh/ML 未验证。
+7. **2:50** 收尾：说明边界——四窗默认离线只读 bundle；网关与 SDR 需用户显式发起，Mesh/ML 未验证。
+
+## 三维地形预览（Tripo → PICO Spatial）
+
+主窗口「头顶」提供「查看地形 / 收起地形」入口，使用 `SpatialView(initial)` 通过
+`Entity.loadSuspend("asset://models/terrain-ground.glb")` 加载本地 GLB，并按米制设置
+位置与统一缩放；收起时通过 `DisposableEffect` 显式销毁根 Entity，加载完成前已收起时
+晚到实体也会直接销毁，不加入场景。资产为 Tripo P2 生成的**示意地景**：中央大平地、周边缓坡、稀疏树；
+不参与地平线、遮挡、天体位置或卫星轨迹计算。来源、任务 ID、SHA-256、面数与许可状态
+见 `app/src/main/assets/models/terrain-ground.provenance.json`；对外分发前必须复核
+Tripo 账号条款。当前完成资产结构/体积/哈希单测与编译接入，PICO 实机显示仍
+`not_verified`。
+
+## 硬件模型演示画廊
+
+主窗口「头顶」提供「查看硬件模型 / 收起硬件模型」入口。画廊以紧凑的响应式
+按钮行选择模型，用 `SpatialView` 加载 `app/src/main/assets/models/` 下的六件
+本地程序化 GLB（无需联网或付费生成）：
+
+| 模型 | 本地资产 |
+| --- | --- |
+| 天文望远镜 | `models/astronomical-telescope.glb` |
+| 八木天线 | `models/yagi-antenna.glb` |
+| 无线电台 | `models/radio-station.glb` |
+| 手机 | `models/phone.glb` |
+| 抛物面天线 | `models/parabolic-antenna.glb` |
+| 射电望远镜 | `models/radio-telescope.glb` |
+
+这些资产仅用于外观与空间交互演示，界面明确标注 **“示意模型，不参与天文/射频/测绘计算”**；
+它们不是仪器校准、方向图、链路预算、定位或测绘数据源。选择为空或未知时不显示旧模型，
+加载失败会显示原因；切换或收起预览会销毁旧实体，晚到的异步实体也不会加入场景。
+PICO 运行时显示与交互在获得可用真机前仍为 `not_verified`。
 
 ## 多设备网关（只读客户端，M4 数据层）
 
@@ -83,18 +116,20 @@ python scripts/export_spatial_bundle.py <档案>.observation.json -o <输出目�
 未启用时回 503，不拿假过境顶替。
 
 SDR 授权（M4.2 客户端）：面板「SDR 状态 / 申请 SDR / 释放 SDR」调用
-`GET /sdr/lease`、`POST /sdr/lease`、`POST /sdr/release`。只有 `headset`
+`GET /sdr/lease`、`POST /sdr/lease/v2`、`POST /sdr/release/v2`。只有 `headset`
 能申请（其它角色本地即拒）；显示「空闲 / 谁占用到何时 / 本机持有 + rtl_tcp
-地址」。**边界**：这里只走授权协议，头显尚未建立 rtl_tcp I/Q 连接，
-也不宣称能直接收频谱。
+地址」。v2 新会话不接管已有租约，续租与释放都必须绑定本会话的 `lease_id`，
+旧 ID 不会误释放新租约。主窗的「SDR 接收（头显直连）」已把授权、rtl_tcp
+连接、调谐和 1024 点相对幅度谱串起来；真实 I/Q 与硬件接收仍需端到端验证。
 
 融合位姿（M3.2 消费端）：面板「刷新融合」调用 `GET /fuse`，显示
 「方位/高度/精度/观测条数/来源」；不可用时只转述权威端原因
 （如「observations 为空」「陈旧」），不猜朝向。它只是读，不参与四窗星图。
 
 桌面状态（M2.5 消费端）：面板「桌面状态」调用 `GET /status`，显示站址 /
-SDR `rtl_tcp` 配置 / 缺项；`dongle_probed=false` 明确标「未探测 dongle」，
-不把配置地址当已连接。失败如实转述原因，不改写上次摘要。
+SDR 实时 connected/stalled/reconnect / GNSS connected/fix / 缺项；配置地址不等于
+已连接。配对后每 2 秒自动刷新，失败保留旧摘要并标陈旧；401 清失效凭据并停止
+轮询，明确要求重新配对。
 
 频谱快照（M2.6 消费端）：面板「频谱快照」调用 `GET /spectrum`，显示
 「中心/采样率/bin/峰值/噪声底/帧龄」，并明确标「只读·非实时」；`powers_db`
@@ -106,7 +141,11 @@ SDR `rtl_tcp` 配置 / 缺项；`dongle_probed=false` 明确标「未探测 dong
 （严格高于邻居、≥50% 全局峰）画黄色短标线；面板同时给「估算峰值 x.xxx MHz」。
 下方瀑布图为 256×48 环形缓冲：新行在底部向上滚，色阶 0→黑蓝…1→白，
 `downsampleMax` 抽取保住窄峰。峰值、高度与瀑布色阶都是相对量，不是 dBm，
-也不是校准过的载波频率。
+也不是校准过的载波频率。每个完整 IQ8 帧（含首帧）从读取前开始限时 10 秒；
+每次短读后与解码前用 `elapsedRealtime` 检查，超时或时钟回退都会明确中断，
+单次阻塞读取仍由 socket 的 6 秒超时兜底。读取或启动失败时，当前会话的旧
+`spectrum`、瀑布缓冲、瀑布 tick 与 `tunedCenterHz` 全部清空，不把停流旧图
+当作仍在更新的实时数据。
 
 rtl_tcp 线协议（M4.2 基础层）：`net/RtlTcpProtocol.kt` 只做纯字节编解码——
 解析 12 字节 `RTL0` 头、生成 5 字节命令（中心频率/采样率/增益模式/增益/
@@ -116,16 +155,18 @@ ppm/AGC），并把 8-bit 无符号 I/Q 归一化到 [-1, 1)。越界值本地�
 （短读安全，坏魔数/EOF 关闭并报原因）、`tune` 按「采样率→频率→增益→ppm」
 下发（先构造全部命令再写，参数越界时一个字节都不发）、`readIq` 允许短读、
 `close` 幂等。传输可注入（`RtlTcpTransport`），JVM 单测完全离线；
-**尚未接授权流程/面板 UI，也没有频谱显示**。
+已接 `SdrSession` 与主窗实时谱面板。
 
 `dsp/SpectrumAnalyzer.kt` 是显示前最后一块纯数值：Hamming 窗 + radix-2 FFT，
 输出**已搬移**的 N 点幅度谱（`N/2` 是中心频率，右正左负），并给逐点频率。
-它不依赖 Android、不做 dB/平滑；同样**未接 UI**。
+它不依赖 Android、不做 dB/平滑；已接主窗实时谱与瀑布图。
 
-`sdr/SdrSession.kt` 把「授权 → 连接 → 调谐」串成一次会话：`start` 先申请
-`/sdr/lease`，用回执里的 rtl_tcp 地址连接并调谐；任何一步失败都会关闭半开连接
-并尝试释放授权；`close` 关闭连接并释放，幂等。`readIq` 只读一段，不自己起
-循环、不做 FFT（循环在下面的面板里）。
+`sdr/SdrSession.kt` 把「授权 → 连接 → 调谐」串成一次会话：`start` 先调用
+`/sdr/lease/v2` 申请新租约，用回执里的 rtl_tcp 地址连接并调谐；续租必须带
+本会话 `lease_id`，任何一步失败都会关闭半开连接并尝试按同一 ID 释放授权；
+`close` 关闭连接并绑定 ID 释放，失败保留 ID 供重试。`readIq` 只读一段，
+不自己起循环、不做 FFT；完整帧拼装、租约到期检查与取消检查在
+`sdr/SpectrumReader.kt`，面板只负责把帧回调切到 UI 线程并更新状态。
 
 `sdr/SdrFormat.kt` + `ui/SdrPanel.kt` 是入口层：「头顶」主窗新增
 「SDR 接收（头显直连）」——输入 MHz、点「开始接收」→ 申请授权 → 连接
@@ -144,10 +185,17 @@ headset 都直接写原因，不发请求。**画的是按峰值归一化的相�
 **诚实边界**：token 只在进程内存；四窗星图/回看仍只读 bundle，未用增量数据替换；
 未在 PICO 真机验证。
 
+APK 已声明 `INTERNET` 并允许 HTTP 明文，否则 targetSdk 35 会直接阻断局域网
+网关。为把明文范围收窄，`DeviceGatewayClient` 只接受私有/回环/链路本地 IPv4
+（`10/8`、`127/8`、`169.254/16`、`172.16/12`、`192.168/16`）；公网地址、域名、
+`0.0.0.0`、前导零与歧义主机在构造时即拒，不发请求。配对后改 host 也会诚实报错，
+不卡在忙碌态。
+
 「此刻」窗口多一行「网关」：只转述 `/panorama` 的站址/太阳高度/缺项（外加
-`host:port` 与断网标记），**不覆盖**包内站址/时刻；从未取到时写「未取（在
-「头顶」配对后刷新全景）」，不拿包内数据冒充当面数据。网关控制器与快照放在
-进程级，窗口间共享；刷新仍由用户在「头顶」手动触发。
+`host:port` 与断网标记），并显示权威 `tonight.index` 的观星指数；**不覆盖**包内站址/时刻；从未取到时写「未取（在
+「头顶」配对后刷新全景）」，不拿包内数据冒充当面数据。另有独立「硬件」行，只投影
+SDR/GNSS/租约/缺项，**不含 station 坐标**；快照超过 6 秒自动标「状态已陈旧」，
+刷新成功或重新配对后恢复。网关控制器与快照放在进程级，窗口间共享。
 
 ## 与官方样本的关系
 
@@ -163,7 +211,9 @@ headset 都直接写原因，不发请求。**画的是按峰值归一化的相�
 
 ## 诚实边界
 
-- 本机构建与 JVM 单元测试可验证；**PICO 模拟器在本机（Intel UHD）启动即崩**，真机未到手，因此四窗实际显示、手势、空间音频均**未运行验证**。
+- 本机构建与 JVM 单元测试可验证；PICO CLI 0.7.0、Qoder CLI、Java 21、Android SDK 35 与 Spatial 6.2.8 工具链已配置。官方 PICO 6.2.1 模拟器包已下载、修复并完成 ZIP 全量 CRC 校验，QEMU 与系统镜像齐全；原 `Pico` AVD 未删除。C: 盘 SDK 已逐文件校验后迁到 `D:/mbdsdr/toolchain/pico-home/sdk`，原路径以目录联接保持 CLI 兼容；Gradle 缓存也改走 D:。
+- PICO 模拟器已确认能启动到 Android `sys.boot_completed=1`，但默认图形路径会在 Spatial 服务创建上下文后触发 gfxstream `ResetStatus: 8255`；关闭 `GLDirectMem` 后宿主不再立即崩溃，guest 的 `com.pico.spatial.runtime` 却在 `gfxstream::vk::ResourceTracker::getCoherentMemory` 反复 `SIGABRT`，日志为 `Unsupported virtual memory feature`。同一配置下 `screencap` 也会触发 `Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`，因此表现为开机后黑屏，应用进程无法留存。标准 Android Emulator 37.3.10 的 SwiftShader 路径会触发 `GLPipeChecksum` 崩溃；关闭该检查后宿主不再立即崩溃，但 PICO 镜像无法完成启动，并持续报 `Unhandled GL format 1`。本机已停止继续组合试验；下一步需要 PICO 真机或上游模拟器/镜像修复，当前安装、启动、显示与交互仍 `not_verified`。仓库已构建 `x86_64` APK（不是仅 `arm64-v8a`），但尚未在可用的 PICO 目标上安装。四窗、地形预览、手势、空间音频、SAF 与 WAV 播放仍**未在 PICO 运行验证**。
+- 官方兼容边界（2026-11-26 复核）：PICO Spatial 文档要求 **runtime ≥ SDK**，本工程使用 SDK **6.2.8**，现有模拟器 runtime **6.2.1** 属于明确不支持组合；Windows 开发环境最低 GPU 要求为 **NVIDIA GeForce GTX 1060**，本机 Intel UHD Graphics 低于该最低要求。官方知识库未收录 `getCoherentMemory`/`ResetStatus 8255`/`GLDirectMem` 的已知修复或后端矩阵，因此不能把继续切换图形参数当成受支持修复；精确安装 6.2.8 模拟器包返回 `no managed bundle discovered`。
 - 频谱是回放，不显示任何「实时/正在接收」字样。
 - `alt/az` 为几何值，不做大气折射；站址缺失时不渲染星空。
 - 空间音频（声源绑定方向）需要 PICO 真机 SDK，当前用 `MediaPlayer` 平面播放。声源世界锁定所需的坐标数学（地平坐标 → 世界单位向量、头相对旋转、距离衰减）已在 `audio/SpatialPlacement.kt` 用 JVM 单测固定；SDK 节点绑定与实际出声**未验证**。

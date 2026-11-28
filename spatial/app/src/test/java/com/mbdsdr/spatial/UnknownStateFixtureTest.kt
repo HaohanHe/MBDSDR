@@ -4,6 +4,7 @@ import com.mbdsdr.spatial.data.BundleParser
 import com.mbdsdr.spatial.data.SkyFormat
 import com.mbdsdr.spatial.data.StationFormat
 import com.mbdsdr.spatial.data.TimelineFormat
+import com.mbdsdr.spatial.data.visibleDsos
 import com.mbdsdr.spatial.data.visibleStars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +41,12 @@ class UnknownStateFixtureTest {
         assertNull(bundle.spectrum.totalSamples)
         assertEquals("unavailable", bundle.sky.altazSource)
         assertTrue(bundle.visibleStars().isEmpty())
+        assertEquals(117, bundle.sky.dso.size)
+        assertTrue(bundle.visibleDsos().isEmpty())
+        assertTrue(bundle.sky.dso.all { it.altDeg == null && it.azDeg == null && it.visible == null })
+        assertEquals("OpenNGC", bundle.sky.dsoSource?.source)
+        assertEquals("unavailable", bundle.sky.dsoHonesty?.altazSource)
+        assertEquals(false, bundle.sky.dsoHonesty?.refraction)
 
         assertFalse(StationFormat.hasKnownSite(bundle))
         val lines = StationFormat.lines(bundle)

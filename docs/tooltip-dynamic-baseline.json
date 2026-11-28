@@ -147,6 +147,13 @@
     },
     {
       "file": "desktop/main_window.py",
+      "expr": "tip",
+      "reason": "passthrough",
+      "note": "星象仪图层按钮的 tip 来自 _layer_btns 固定完整句子；由运行时逐按钮核对。解除条件：改为调用点直接传字面量或删除透传后移除此条。",
+      "runtime_test": "tests/test_tooltip_dynamic_runtime.py::test_main_window_passthrough_tooltips_self_describe"
+    },
+    {
+      "file": "desktop/main_window.py",
       "expr": "text",
       "reason": "passthrough",
       "runtime_test": "tests/test_tooltip_dynamic_runtime.py::test_main_window_passthrough_tooltips_self_describe"

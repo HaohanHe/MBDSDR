@@ -1,9 +1,10 @@
 // rtl_tcp 客户端 —— 真实协议实现（参考 osmo.com/osmocom rtl_tcp 公开协议）。
 //
 // 协议要点（来自 rtl_tcp 服务端约定）：
-//   * 下行命令均为 5 字节：1 字节命令号 + 4 字节大端 uint32 参数。
-//   * 上行数据为服务端持续推送的 uint8 交错 IQ 字节流（I,Q,I,Q,…），
+//   * 连接后先收 12 字节问候头：magic='RTL0' + 4 字节 tuner type + 4 字节 gain count。
+//   * 问候头之后才是服务端持续推送的 uint8 交错 IQ 字节流（I,Q,I,Q,…），
 //     每字节为无符号 8-bit 软采样，按 (b - 127.5) / 127.5 归一化到 [-1, 1]。
+//   * 下行命令均为 5 字节：1 字节命令号 + 4 字节大端 uint32 参数。
 //
 // 本类用 dart:io 的 Socket 直连，不依赖任何第三方 SDR 库。
 library;
@@ -33,6 +34,7 @@ abstract final class RtlTcpCommand {
 class RtlTcpClient {
   Socket? _socket;
   StreamSubscription<Uint8List>? _sub;
+  Completer<void>? _handshake;
 
   ConnectionStatus _status = ConnectionStatus.disconnected;
   String? _lastError;
@@ -83,33 +85,70 @@ class RtlTcpClient {
 
   // ------------------------------------------------------------- 连接
 
-  /// 连接到 rtl_tcp 服务端。连接成功后即开始接收 IQ 流。
+  /// 连接到 rtl_tcp 服务端。完整校验 12 字节 RTL0 问候头后才开始接收 IQ 流。
   Future<void> connect(String host, int port) async {
     if (_status == ConnectionStatus.connecting ||
         _status == ConnectionStatus.connected) {
       return;
     }
     _setStatus(ConnectionStatus.connecting);
+    final handshake = Completer<void>();
+    _handshake = handshake;
+    Socket? openedSocket;
+    StreamSubscription<Uint8List>? subscription;
     try {
       // Socket 保存在 _socket，由 disconnect()/dispose() 关闭（close_sinks 无法跨方法追踪）。
       // ignore: close_sinks
       final socket = await Socket.connect(host, port);
+      openedSocket = socket;
       // rtl_tcp 是持续大流量上行，关闭 nagle 以降低延迟。
       socket.setOption(SocketOption.tcpNoDelay, true);
       _socket = socket;
 
-      // 处理半包/粘包：最多携带 1 个未配对字节。
+      const greetingLength = 12;
+      final greeting = BytesBuilder(copy: false);
+      var greetingComplete = false;
+
+      // 问候头与 IQ 均按任意 TCP 分片/粘包处理；IQ 最多携带 1 个未配对字节。
       Uint8List carry = Uint8List(0);
-      _sub = socket.listen(
+      subscription = socket.listen(
         (data) {
-          final total = Uint8List(carry.length + data.length)
+          // 握手已失败时不再接受迟到的数据，避免错误后仍发布 IQ。
+          if (handshake.isCompleted && !greetingComplete) return;
+          if (_status == ConnectionStatus.error ||
+              _status == ConnectionStatus.disconnected) {
+            return;
+          }
+          var payload = data;
+          if (!greetingComplete) {
+            greeting.add(data);
+            if (greeting.length < greetingLength) return;
+            final header = greeting.takeBytes();
+            if (header[0] != 0x52 ||
+                header[1] != 0x54 ||
+                header[2] != 0x4c ||
+                header[3] != 0x30) {
+              final magic = String.fromCharCodes(header.sublist(0, 4));
+              final message = 'rtl_tcp 握手失败: magic="$magic"（期望 RTL0）';
+              final error = StateError(message);
+              _fail(message);
+              handshake.completeError(error, StackTrace.current);
+              socket.destroy();
+              return;
+            }
+            greetingComplete = true;
+            handshake.complete();
+            payload = Uint8List.sublistView(header, greetingLength);
+          }
+
+          final total = Uint8List(carry.length + payload.length)
             ..setRange(0, carry.length, carry)
-            ..setRange(carry.length, carry.length + data.length, data);
+            ..setRange(carry.length, carry.length + payload.length, payload);
           final pairCount = total.length ~/ 2;
           final used = pairCount * 2;
           if (pairCount > 0) {
-            final payload = Uint8List.sublistView(total, 0, used);
-            final decoded = decodeIq(payload);
+            final iqBytes = Uint8List.sublistView(total, 0, used);
+            final decoded = decodeIq(iqBytes);
             _iqCtrl.add(
               IqBlock(i: decoded.i, q: decoded.q, timestamp: DateTime.now()),
             );
@@ -119,13 +158,23 @@ class RtlTcpClient {
               : Uint8List(0);
         },
         onError: (Object e, StackTrace st) {
+          if (!handshake.isCompleted) {
+            handshake.completeError(e, st);
+            return;
+          }
           _fail('Socket 错误: $e');
           _iqCtrl.addError(e, st);
         },
         onDone: () {
-          // 服务端关闭：若非主动 disconnect，视为传输中断。主动 disconnect()
-          // 会先 cancel 本订阅，不会走到这里。向下游（控制器）发一个 error，
-          // 让上层据此进入自动重连。
+          // 主动 disconnect 会先 cancel 订阅；未完成握手就关闭是连接失败，不能
+          // 伪装成已连接后断流，也不能把半个问候头发布成 IQ。
+          if (!handshake.isCompleted) {
+            const message = 'rtl_tcp 握手未完成: 对端关闭了连接';
+            _fail(message);
+            handshake.completeError(StateError(message), StackTrace.current);
+            return;
+          }
+          // 握手完成后对端关闭：视为传输中断，通知上层自动重连。
           if (_status == ConnectionStatus.connected ||
               _status == ConnectionStatus.connecting) {
             _setStatus(ConnectionStatus.disconnected);
@@ -137,10 +186,22 @@ class RtlTcpClient {
         },
         cancelOnError: false,
       );
+      _sub = subscription;
+      await handshake.future;
+      if (identical(_handshake, handshake)) _handshake = null;
       _setStatus(ConnectionStatus.connected);
-    } catch (e) {
-      _fail('连接失败: $e');
-      _iqCtrl.addError(e, StackTrace.current);
+    } catch (e, st) {
+      final current = identical(_handshake, handshake);
+      if (current) _handshake = null;
+      if (identical(_socket, openedSocket)) _socket = null;
+      await subscription?.cancel();
+      if (identical(_sub, subscription)) _sub = null;
+      openedSocket?.destroy();
+      // 用户断开/新一轮连接已接管时，迟到的旧握手错误不得覆盖新状态。
+      if (current) {
+        _fail('连接失败: $e');
+        if (!_iqCtrl.isClosed) _iqCtrl.addError(e, st);
+      }
     }
   }
 
@@ -156,7 +217,9 @@ class RtlTcpClient {
 
   Future<void> _send(int cmd, int param) async {
     final socket = _socket;
-    if (socket == null) return;
+    if (socket == null || _status != ConnectionStatus.connected) {
+      throw StateError('rtl_tcp 未连接，无法发送命令 0x${cmd.toRadixString(16)}');
+    }
     socket.add(buildCommand(cmd, param));
     await socket.flush();
   }
@@ -203,6 +266,14 @@ class RtlTcpClient {
 
   /// 关闭并销毁 Socket，释放资源。
   Future<void> disconnect() async {
+    final handshake = _handshake;
+    _handshake = null;
+    if (handshake != null && !handshake.isCompleted) {
+      handshake.completeError(
+        StateError('rtl_tcp 连接在握手完成前已取消'),
+        StackTrace.current,
+      );
+    }
     await _sub?.cancel();
     _sub = null;
     final socket = _socket;

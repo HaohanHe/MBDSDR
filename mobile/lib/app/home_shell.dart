@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../audio/file_player.dart';
+import '../gnss/usb_gnss_controller.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/recording.dart';
 import '../models/satellite.dart';
@@ -16,14 +18,17 @@ import '../pages/sky_page.dart';
 import '../pages/spectrum_page.dart';
 import '../services/ai_client.dart';
 import '../services/chat_session_store.dart';
+import '../services/device_gateway_status_controller.dart';
 import '../services/pose_reporter.dart';
 import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/sat_passes_provider.dart';
 import '../services/settings_service.dart';
 import '../widgets/connection_status_line.dart';
+import '../widgets/desktop_hardware_status_line.dart';
 import '../widgets/first_run_guide.dart';
 import 'ai_tools.dart';
+import 'station_controller.dart';
 import 'tokens.dart';
 
 // ============================================================================
@@ -35,12 +40,21 @@ import 'tokens.dart';
 // ============================================================================
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, @visibleForTesting this.skyPageBuilder});
+  const HomeShell({
+    super.key,
+    @visibleForTesting this.skyPageBuilder,
+    @visibleForTesting this.settingsPageBuilder,
+  });
 
   /// 天空页构建注入（仅测试）：生产不传，走真实 SkyPage（系统定位/真实
   /// TLE/IMU）。「首次成功」端到端用例借此注入 fake 定位与固定时钟，
   /// 但仍走 HomeShell 的真实导航与页面栈，不会绕开被测路径。
-  final Widget Function(Station? manualStation, RadioApi? radio)? skyPageBuilder;
+  final Widget Function(Station? manualStation, RadioApi? radio)?
+  skyPageBuilder;
+
+  /// 设置页构建注入（仅测试）：生产走默认构造，状态仍从 Provider 读取。
+  final Widget Function(SettingsService settings, RadioApi radio)?
+  settingsPageBuilder;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -53,6 +67,16 @@ class _HomeShellState extends State<HomeShell> {
   RecordingMeta? _playing;
   StreamSubscription<PlaybackState>? _playSub;
 
+  /// 最近一次回放失败原因；正常完成、重试或主动停止后清空。
+  String? _playbackError;
+
+  /// 已由停止异常分支处理的快照；忽略广播流对同一对象的迟到重复投递。
+  PlaybackState? _handledStopState;
+
+  /// UI 播放请求代：每次播放/停止递增，只允许最新请求更新镜像状态。
+  /// 实际音频生命周期仍由 FilePlayer 的原生 generation 决定。
+  int _playRequestGeneration = 0;
+
   /// AI 工具 predict_passes 的数据源（Celestrak TLE + 本地 SGP4）。构造无副作用，
   /// 首次 predict 才联网；与天空页共用同一预测路径，不另造执行链。未注入前
   /// predict_passes 恒回「未配置」诚实空态（见 ai_tools.dart）。
@@ -61,11 +85,22 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 订阅原生回放完成事件，播完即清播放态（未注入 FilePlayer 时静默跳过）。
+    // 订阅原生回放终态：失败展示原因，正常完成不展示错误。
     _playSub?.cancel();
     final FilePlayer? player = _maybeRead();
     _playSub = player?.onState.listen((s) {
-      if (s.completed && mounted) setState(() => _playing = null);
+      if (!mounted || identical(s, _handledStopState)) return;
+      if (s.reason != null) {
+        setState(() {
+          _playing = null;
+          _playbackError = s.reason;
+        });
+      } else if (s.completed) {
+        setState(() {
+          _playing = null;
+          _playbackError = null;
+        });
+      }
     });
   }
 
@@ -83,6 +118,16 @@ class _HomeShellState extends State<HomeShell> {
     } catch (_) {
       return null;
     }
+  }
+
+  String _playbackErrorReason(Object error) {
+    if (error is PlatformException) {
+      final message = error.message;
+      return message == null || message.isEmpty
+          ? error.code
+          : '${error.code}: $message';
+    }
+    return error.toString();
   }
 
   /// 宽屏 NavigationRail 目的地（文案走 AppLocalizations，随 locale 重建）。
@@ -135,7 +180,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.waterfall_chart),
           label: l10n.navSpectrum,
         ),
-        stackIndex: 0
+        stackIndex: 0,
       ),
       (
         item: BottomNavigationBarItem(
@@ -143,7 +188,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.public),
           label: l10n.navSky,
         ),
-        stackIndex: 1
+        stackIndex: 1,
       ),
       (
         item: BottomNavigationBarItem(
@@ -151,7 +196,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.chat_bubble),
           label: l10n.navAi,
         ),
-        stackIndex: 2
+        stackIndex: 2,
       ),
       (
         item: BottomNavigationBarItem(
@@ -159,7 +204,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.fiber_manual_record),
           label: l10n.navRecordings,
         ),
-        stackIndex: 3
+        stackIndex: 3,
       ),
       (
         item: BottomNavigationBarItem(
@@ -167,7 +212,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.settings),
           label: l10n.navSettings,
         ),
-        stackIndex: 5
+        stackIndex: 5,
       ),
     ];
   }
@@ -177,20 +222,27 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   AppBar _buildAppBar(AppLocalizations l10n) {
+    final DeviceGatewayStatusController? desktopStatus =
+        _maybeRead<DeviceGatewayStatusController>();
     return AppBar(
       title: Row(
         children: <Widget>[
           const Text('MBDSDR'),
           const SizedBox(width: AppTokens.spacingM),
-          // 安静状态行：订阅 RadioController（ChangeNotifier），状态变化即
-          // 重建。连接中/已连接/掉线等待重插/真实失败原因，均为克制小字。
-          // Flexible：AppBar 动作区（帮助/历史图标）占位后，状态行让位并
-          // 省略号截断，不再整体溢出（360px 窄屏实测 30px 溢出回归）。
+          // 两行状态各自订阅真实来源：本机 rtl_tcp 与桌面 SDR/GNSS 不混判。
+          // 外层 Flexible 给动作区让位，两个状态行内部继续 ellipsis，窄屏不溢出。
           Flexible(
-            child: Consumer<RadioController>(
-              builder: (BuildContext context, RadioController radio, _) {
-                return ConnectionStatusLine(radio: radio);
-              },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Consumer<RadioController>(
+                  builder: (BuildContext context, RadioController radio, _) {
+                    return ConnectionStatusLine(radio: radio);
+                  },
+                ),
+                if (desktopStatus != null) const DesktopHardwareStatusLine(),
+              ],
             ),
           ),
         ],
@@ -201,9 +253,9 @@ class _HomeShellState extends State<HomeShell> {
         IconButton(
           icon: const Icon(Icons.help_outline),
           tooltip: l10n.tooltipHelp,
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const HelpPage()),
-          ),
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const HelpPage())),
         ),
         // 「活动记录」入口：窄屏底栏收敛到 5 项后它不在底栏里，从 AppBar 进入
         // （宽屏 Rail 本就有该项，这里作为快捷入口，行为一致）。
@@ -227,6 +279,8 @@ class _HomeShellState extends State<HomeShell> {
         // 任一缺失（导航单测）→ onPlay/onStop 为 null，录音页不渲染假播放按钮。
         final RecordingStore? store = _maybeRead<RecordingStore>();
         final FilePlayer? player = _maybeRead<FilePlayer>();
+        final UsbGnssController? usbGnss = _maybeRead<UsbGnssController>();
+        final StationController? stations = _maybeRead<StationController>();
         // 多会话存储可选注入：未提供（如导航单测）时 ChatPage 退化为纯内存单会话。
         final ChatSessionStore? chatSessions = _maybeRead<ChatSessionStore>();
         Station? station;
@@ -247,8 +301,7 @@ class _HomeShellState extends State<HomeShell> {
               controlHubHost: settings.controlHubHost,
               controlHubPort: settings.controlHubPort,
               bookmarks: settings.bookmarks,
-              onAddBookmark: (name, hz, mode, bw) =>
-                  settings.addBookmark(
+              onAddBookmark: (name, hz, mode, bw) => settings.addBookmark(
                 name: name,
                 frequencyHz: hz,
                 mode: mode,
@@ -270,6 +323,8 @@ class _HomeShellState extends State<HomeShell> {
                 SkyPage(
                   manualStation: station,
                   radio: radio,
+                  usbGnss: usbGnss,
+                  stationController: stations,
                   poseReporter: PoseReporter(settings: settings),
                 ),
             ChatPage(
@@ -282,11 +337,9 @@ class _HomeShellState extends State<HomeShell> {
                 tools: buildRadioTools(
                   radio,
                   manualMode: settings.aiManualMode,
-                  // 注入过境预测数据源与本站坐标：此前缺省导致 predict_passes
-                  // 在生产环境恒回「未配置」，工具形同未接线。station 未配置时
-                  // 传 null，工具自身回「未配置测站坐标」诚实空态。
+                  // 只注入共享仲裁快照；null 时明确拒绝，不回退未仲裁手填快照。
                   passesService: _passesService,
-                  station: station,
+                  stationSnapshotProvider: () => stations?.snapshot,
                   // 书签/录音索引的实时视图：每次发送现取（闭包捕获 settings），
                   // 保证 list_bookmarks / list_recordings 读到的是当前真值。
                   bookmarksProvider: () => settings.bookmarks,
@@ -300,37 +353,100 @@ class _HomeShellState extends State<HomeShell> {
             RecordingsPage(
               radio: radio,
               settings: settings,
+              store: store,
               // 有 wavFileName 的条目才渲染播放按钮；store/player 齐全才可点。
               onPlay: (store != null && player != null)
                   ? (RecordingMeta meta) async {
+                      final requestGeneration = ++_playRequestGeneration;
                       final wav = meta.wavFileName;
                       if (wav == null || wav.isEmpty) return;
+                      if (!mounted ||
+                          requestGeneration != _playRequestGeneration) {
+                        return;
+                      }
+                      setState(() => _playbackError = null);
                       try {
                         final dir = await store.recordingsDir();
+                        if (!mounted ||
+                            requestGeneration != _playRequestGeneration) {
+                          return;
+                        }
                         await player.startFile(
                           path: '${dir.path}/$wav',
                           sampleRate:
-                              meta.sampleRateHz ?? RadioController.audioSampleRateHz,
+                              meta.sampleRateHz ??
+                              RadioController.audioSampleRateHz,
                           channels: meta.channels ?? 1,
                         );
-                        if (mounted) setState(() => _playing = meta);
-                      } catch (_) {
-                        // 原生回放未就绪/文件缺失：保持不播，不假出声。
+                        if (!mounted ||
+                            requestGeneration != _playRequestGeneration) {
+                          return;
+                        }
+                        // 原生可能在 startFile 回复前已播完/失败，勿用迟到的
+                        // 成功回复重新选中该项；终态由 onState 统一处理。
+                        if (player.state.completed ||
+                            player.state.reason != null) {
+                          return;
+                        }
+                        setState(() {
+                          _playing = meta;
+                          _playbackError = null;
+                        });
+                      } catch (error) {
+                        if (!mounted ||
+                            requestGeneration != _playRequestGeneration) {
+                          return;
+                        }
+                        setState(() {
+                          _playing = null;
+                          _playbackError = _playbackErrorReason(error);
+                        });
                       }
                     }
                   : null,
               onStop: (player != null)
                   ? () async {
+                      final requestGeneration = ++_playRequestGeneration;
                       try {
                         await player.stopFile();
-                      } catch (_) {}
-                      if (mounted) setState(() => _playing = null);
+                      } catch (error) {
+                        if (!mounted ||
+                            requestGeneration != _playRequestGeneration) {
+                          return;
+                        }
+                        // 停止异常不一定代表仍在播放：以 FilePlayer 对账后的
+                        // 原生快照决定选中项，并保留原始停止错误。
+                        final state = player.state;
+                        _handledStopState = state;
+                        final stopReason = _playbackErrorReason(error);
+                        final reconciledReason = state.reason;
+                        setState(() {
+                          if (!state.playing) _playing = null;
+                          _playbackError = state.stopOutcomeUncertain
+                              ? (reconciledReason ?? stopReason)
+                              : (reconciledReason == null ||
+                                        reconciledReason.isEmpty
+                                    ? stopReason
+                                    : '$stopReason; $reconciledReason');
+                        });
+                        return;
+                      }
+                      if (!mounted ||
+                          requestGeneration != _playRequestGeneration) {
+                        return;
+                      }
+                      setState(() {
+                        _playing = null;
+                        _playbackError = null;
+                      });
                     }
                   : null,
               playing: _playing,
+              playbackError: _playbackError,
             ),
             const ActivityLogPage(),
-            SettingsPage(settings: settings, radio: radio),
+            widget.settingsPageBuilder?.call(settings, radio) ??
+                SettingsPage(settings: settings, radio: radio),
           ],
         );
         if (!showGuide) return stack;
@@ -355,7 +471,7 @@ class _HomeShellState extends State<HomeShell> {
         final AppBar appBar = _buildAppBar(l10n);
         final Widget body = _buildBody();
         final List<({BottomNavigationBarItem item, int stackIndex})>
-            barDestinations = _barDestinations(l10n);
+        barDestinations = _barDestinations(l10n);
         if (constraints.maxWidth >= 720) {
           return Scaffold(
             appBar: appBar,
@@ -364,8 +480,7 @@ class _HomeShellState extends State<HomeShell> {
                 NavigationRail(
                   extended: constraints.maxWidth >= 900,
                   selectedIndex: _index,
-                  onDestinationSelected: (int i) =>
-                      setState(() => _index = i),
+                  onDestinationSelected: (int i) => setState(() => _index = i),
                   destinations: _railDestinations(l10n),
                 ),
                 const VerticalDivider(
@@ -384,8 +499,9 @@ class _HomeShellState extends State<HomeShell> {
           bottomNavigationBar: BottomNavigationBar(
             // 底栏位置与 IndexedStack 页下标解耦；当前页不在底栏（活动记录）
             // 时 indexWhere 返回 -1，不高亮任何项。
-            currentIndex:
-                barDestinations.indexWhere((d) => d.stackIndex == _index),
+            currentIndex: barDestinations.indexWhere(
+              (d) => d.stackIndex == _index,
+            ),
             onTap: (int i) =>
                 setState(() => _index = barDestinations[i].stackIndex),
             items: <BottomNavigationBarItem>[

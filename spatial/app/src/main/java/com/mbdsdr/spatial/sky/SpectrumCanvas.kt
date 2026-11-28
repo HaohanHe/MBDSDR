@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.data.SpectrumFormat
 import com.mbdsdr.spatial.data.SpectrumFrame
@@ -21,8 +20,8 @@ private val TOP_INSET = 40.dp
 private val SIDE_INSET = 16.dp
 private val BOTTOM_INSET = 16.dp
 
-private val BarTop = Color(0xFF7CF6FF)
-private val BarBottom = Color(0xFF0B2A6F)
+private val BarTop = SpectrumColors.BarTop
+private val BarBottom = SpectrumColors.BarBottom
 
 /**
  * 频谱窗口：按回放位置画一帧，不表示任何实时接收状态。

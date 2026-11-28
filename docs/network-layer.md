@@ -383,12 +383,12 @@ python tests/network_hotplug_regression.py
 
 | 状态 | 后端事实 | 界面文案（修复后） | 修复前 |
 |---|---|---|---|
-| 连接中 | `connect()` 尚未返回（远端最长 5s） | `连接中 <设备>`（`QApplication.processEvents()` 后可见） | 远端/本地路径**没有**连接中，标签停在上一状态；只有 ai-sdr worker 路径有 |
+| 连接中 | `connect()` 尚未返回（远端最长 5s） | `连接中 <设备>`；先置连接闸门/代次，再由后台嵌套事件循环刷新界面 | 远端/本地路径**没有**连接中，标签停在上一状态；只有 ai-sdr worker 路径有 |
 | 已连接 | `link_state=connected` 且数据年龄 ≤2s | `<设备名>` | 诚实 |
 | 静默超时 5s | `link_state=stale`，`connected=True` | `数据流中断 5.2s（连接仍在）`；状态栏只报一次，附 `link_half_open` | **看不到**：health tick 先看 `error`（stale 会写 error）或 2s 年龄，直接按掉线收尾 |
-| 升级断开 10s | `link_state=disconnected/failed` 或 `connected=False` | `未连接` + `设备已断开：…（错误码 link_reset）（不会自动重连，请点工具栏「连接」重试）` | 已经在 2s 被提前判死，10s 这一刻没有独立文案 |
-| 自动重连中 | 桌面端**未接线** `ReconnectionManager` | 不显示（不伪造） | 同样不存在 |
-| 重连成功 / 放弃 | 只能用户手动点「连接」 | 手动连接成功后回到「已连接」 | 不存在自动成功/放弃 |
+| 升级断开 10s | `link_state=disconnected/failed` 或 `connected=False` | `未连接` + `设备已断开：…（错误码 link_reset）`；曾连到设备且用户未主动断开时显示“正在自动重连”，否则提示手动连接 | 已经在 2s 被提前判死，10s 这一刻没有独立文案 |
+| 自动重连中 | 桌面 `_schedule_sdr_reconnect` 已排定退避 | `正在自动重连（第 n 次，Ns 后）`；退避 1/2/4/8/16/30 秒封顶，插回立即触发 | 旧桌面未接线 |
+| 重连成功 / 放弃 | 自动连接成功或用户主动断开 | 自动成功回到 `已连接`；用户主动断开后不再自动重试；离线模式不碰硬件 | 旧桌面只能手动连接 |
 
 错误码上浮：顶栏在 stale / 断开时显示 `link_half_open` / `link_reset` 等码；
 环形缓冲积压到 `high`（数据还在流、但旧样本会被覆盖）单独提示
@@ -406,6 +406,8 @@ python tests/network_hotplug_regression.py
 已连接）；恢复分支后 6 条全绿（2026-11-13 于 `97fc5fc8` 复跑 `tests/test_link_state_visibility.py` → 7 passed；「6 条」是当时指向的子集，现整文件 7 条）。
 
 ### 重连策略实测（桌面 vs 库层）
+
+> **历史结论（2026-11-13，已被 2026-11-26 桌面常在线实现取代）**：下面“断了就放弃”“桌面未接线”只描述当时状态。当前桌面在曾连到设备且用户未主动断开时持续退避重连，插回立即触发；见 `docs/limitations-register.md` 附 N。库层 91 秒上限仍只属于 `ReconnectionManager`，不是当前桌面重连策略。
 
 桌面端没有把 `ReconnectionManager` 接到 `MainWindow`（`grep ReconnectionManager
 desktop/` 无命中），所以真实策略是**断了就放弃**：自动重试 0 次、间隔 N/A、不会
@@ -484,6 +486,17 @@ desktop/` 无命中），所以真实策略是**断了就放弃**：自动重试
 - **手动重连不等于自动恢复**：断开前的解调模式/频率是否在手动路径上保留，
   桌面未实测，本表**不写**「会自动恢复」。
 
+### 跨端实时硬件状态（2026-11-26）
+
+`GET /status` 的 `mbdsdr.desktop-status/1` 信封在既有站址/SDR 配置字段上新增实时硬件事实：
+
+- `sdr.connected/stalled/last_read_reason/last_update_utc/reconnect` 来自主窗当前 `_active_sdr_backend`，不是“配置过 rtl_tcp”或进程内另一个控制器的旧状态；`rtl_tcp/lease_active/lease` 仍只表示授权配置。
+- `gnss.connected/fix/port/satellites/hdop/antenna/last_update_utc/reason` 来自主窗当前 GNSS 监视器；`connected=true, fix=false` 只表示在线搜星，不表示定位有效。
+- GNSS 经纬度/海拔不进入 `/status` 的 `gnss` 段；站址仍走既有 `station` 字段与配对鉴权，不新增未鉴权硬件端点。
+- 无实时快照、快照读取失败或形状错误时，`sdr/gnss` 为 `null`，`missing` 明确列出 `sdr.live`/`gnss` 或具体错误；不得回退成 `connected=true`。
+
+真实硬件探针 `D:/mbdsdr/output/realtime_gateway_status_1126.json` 验证：启动后 SDR/GNSS 在线且 GNSS 有 fix；模拟 SDR 掉线后排定重连并恢复；恢复前后 `/status` 均 HTTP 200、`missing=[]`，GNSS 状态不含坐标。Android 15 模拟器装机 `D:/mbdsdr/output/mobile_realtime_status_acceptance_1126.json` 进一步验证：配对后自动刷新，暂停网关监听后旧摘要标“未联网·上次结果”，恢复后自动清除 stale 且无需重新配对。探针与截图未记录 token 或真实坐标。
+
 ## 9. 接入层四矩阵终局表（2026-11-06，HEAD `fc1f8076`）
 
 同一 HEAD 串行跑完四条矩阵，跑前/跑后 `git rev-parse --short HEAD` 均为 `fc1f8076`
@@ -535,7 +548,7 @@ rtl_test -t        # 期望枚举到 1 支，且无 LIBUSB_ERROR_IO/-3（-3 表�
 | 2 拔线 | 物理拔掉 USB，**不要关任何进程** | 界面状态依次：正常 → `stale`（数据旧）→ `断开`；库层日志出现 `EOF`/`reset` 类断开原因 | 拔线时刻、进入 stale 的秒数、进入断开的秒数 |
 | 3 拔后 | `rtl_test -t`；再点一次“连接” | 枚举数应为 `0`；连接必须失败并**明确报错**（不得显示“已连接”或空转） | 枚举数、错误文案原文、耗时 |
 | 4 插回 | 重新插入并等 5 s，再 `rtl_test -t` | 枚举数回到 `1`；PnP `Status=OK` | 枚举数、时刻 |
-| 5 重连 | 在界面点“连接”（桌面端**不自动重连**） | 连接成功 → 首帧在 1 s 内到达；首帧为 1024 点 complex64 且非全零 | 点击时刻、首帧耗时、首帧是否非零 |
+| 5 重连 | 插回后等待桌面自动重连；若用户主动断开则需手动点“连接” | 连接成功 → 首帧在 1 s 内到达；首帧为 1024 点 complex64 且非全零 | 自动/手动路径、首帧耗时、首帧是否非零 |
 | 6 收尾 | 关闭连接，复查步骤 0 的两条命令 | 无残留进程；设备可被新句柄打开 | 空进程列表、可重开 |
 
 **判定标准（全满足才算 PASS）**：
@@ -589,7 +602,7 @@ owner：UI 操作逻辑线（本线未改产品代码）。
 | 触发事件 | 状态机结果 | UI 文案 | 幽灵？ | 证据 |
 |---|---|---|---|---|
 | 源半开（设备还在、不再出数，读未返回） | 后端不写 `stale`（`_ring_read` 只在读返回空/异常时记账：`mbdsdr_ai/sdr_backend.py:2138-2160`）；UI 靠数据年龄在 2s 降级（`:8818-8822`） | `数据流中断 x.xs（连接仍在）` | 否（**前提：本段连接出过至少一帧**） | 代码路径 + 阈值 |
-| 对端被杀（= USB 拔出） | `read_samples` 抛异常 → `_mark_link_lost` → `connected=False, link_state=disconnected`（`:2140-2143,2171-2176`） | `设备已断开：…（不会自动重连…）`（`:8767-8782`） | 否 | 代码路径；真机拔线由 §9 人工步骤验证 |
+| 对端被杀（= USB 拔出） | `read_samples` 抛异常 → `_mark_link_lost` → `connected=False, link_state=disconnected`（`:2140-2143,2171-2176`）；桌面随后按常在线策略排定重连 | 先显示“设备已断开”；曾连到设备且用户未主动断开时显示“正在自动重连（第 n 次，Ns 后）” | 否 | 代码路径；真机拔线由 §9 人工步骤验证 |
 | stale 超时之后 | 本地后端无 stale 阶梯；UI 在 `age>10s` 时硬判（仅当后端不报 `link_state`，`:8814-8817`） | `设备已断开：超过 10.0s 未收到 IQ 数据（数据流中断）` | 否（出过帧时） | 代码路径 |
 | **连接成功但一帧都没出 + 原生读永久阻塞** | `_health_has_data=False` → `_on_health_tick` 第 2 行直接 `return`（`:8795-8797`），**宽限期检查（`:8798`）永远走不到**；`read_failed` 也发不出来（`desktop/receive_pipeline.py:152-167` 依赖 `read_fn` 返回） | 一直 `已连接`；星象仪浮层 `SDR 已连接` | **是（盲窗，无上限）** | **实测**：真实 `_on_health_tick` + 最小 harness（见 10.4）场景 1/4 |
 

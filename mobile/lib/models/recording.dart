@@ -33,13 +33,14 @@ abstract final class RecordingSource {
 /// 一次录音会话的元数据（不含音频采样本身，音频在配对的 .wav 文件里）。
 ///
 /// 前四个字段（[startedAtEpochMs]/[frequencyHz]/[mode]/[note]）是旧索引结构；
-/// 后七个可选字段是真实落盘 sidecar 的扩展（向后兼容：旧 JSON 缺这些键时为 null）。
+/// 后十个可选字段是真实落盘 sidecar 的扩展（向后兼容：旧 JSON 缺这些键时为 null）。
 class RecordingMeta {
   const RecordingMeta({
     required this.startedAtEpochMs,
     required this.frequencyHz,
     required this.mode,
     this.note = '',
+    this.sessionId,
     this.sampleRateHz,
     this.channels,
     this.bitsPerSample,
@@ -47,6 +48,8 @@ class RecordingMeta {
     this.durationMs,
     this.wavFileName,
     this.deviceSource,
+    this.complete,
+    this.abortedReason,
   });
 
   /// 录制开始时刻（UTC epoch 毫秒）。
@@ -60,6 +63,10 @@ class RecordingMeta {
 
   /// 备注（如卫星名）；可空。
   final String note;
+
+  /// 本次文件录音会话的唯一标识；与 WAV/sidecar 文件名的会话后缀一致。
+  /// 旧记录没有此字段时为 null。
+  final String? sessionId;
 
   // ---------------- 以下为真实落盘 sidecar 扩展字段（可空，旧索引没有） ----------------
 
@@ -84,6 +91,12 @@ class RecordingMeta {
   /// 音频来源：'connected'（真实 rtl_tcp）/ 'test_signal'（内部测试源）。
   final String? deviceSource;
 
+  /// 是否完整结束；null = 旧记录未知，不能擅自当作完整。
+  final bool? complete;
+
+  /// 非正常中断原因；仅 [complete] 为 false 时有意义。
+  final String? abortedReason;
+
   /// 开始时刻（本地显示用）。
   DateTime get startedAt =>
       DateTime.fromMillisecondsSinceEpoch(startedAtEpochMs, isUtc: true)
@@ -95,6 +108,7 @@ class RecordingMeta {
         'frequencyHz': frequencyHz,
         'mode': mode,
         'note': note,
+        if (sessionId != null) 'sessionId': sessionId,
         if (sampleRateHz != null) 'sampleRateHz': sampleRateHz,
         if (channels != null) 'channels': channels,
         if (bitsPerSample != null) 'bitsPerSample': bitsPerSample,
@@ -102,6 +116,8 @@ class RecordingMeta {
         if (durationMs != null) 'durationMs': durationMs,
         if (wavFileName != null) 'wavFileName': wavFileName,
         if (deviceSource != null) 'deviceSource': deviceSource,
+        if (complete != null) 'complete': complete,
+        if (abortedReason != null) 'abortedReason': abortedReason,
       };
 
   /// 从 JSON 读回；缺关键字段/非法频率返回 null，由上层丢弃。
@@ -122,6 +138,9 @@ class RecordingMeta {
       frequencyHz: hz.toInt(),
       mode: mode is String ? mode.trim().toLowerCase() : '',
       note: note is String ? note : '',
+      sessionId: raw['sessionId'] is String
+          ? raw['sessionId'] as String
+          : null,
       sampleRateHz: asInt(raw['sampleRateHz']),
       channels: asInt(raw['channels']),
       bitsPerSample: asInt(raw['bitsPerSample']),
@@ -133,6 +152,9 @@ class RecordingMeta {
       deviceSource: RecordingSource.normalize(raw['deviceSource'] is String
           ? raw['deviceSource'] as String
           : null),
+      complete: raw['complete'] is bool ? raw['complete'] as bool : null,
+      abortedReason:
+          raw['abortedReason'] is String ? raw['abortedReason'] as String : null,
     );
   }
 }

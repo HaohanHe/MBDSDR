@@ -15,6 +15,7 @@
 - `stars.bin`    定长记录的恒星子集（小端）
 - `asterisms.json` 星官/星区折线（HIP 序列）+ 名称
 - `star_names.json` HIP -> 中文星名 / 所属星官 / 西名
+- `dso.json`      深空天体目录（OpenNGC 唯一目录的完整字段导出）
 - `SKY_DATA_LICENSE.txt` 数据许可与来源（CC BY-SA 4.0，必须随包分发）
 
 坐标系
@@ -52,6 +53,44 @@ RECORD_STRUCT = struct.Struct("<ffffI")
 """每颗星一条定长记录：ra_deg, dec_deg, vmag, bv, hip（小端）。"""
 
 DEFAULT_OUT = os.path.join(_ROOT, "mobile", "assets", "sky")
+
+# 手机端不可缺少的坐标/形态/来源字段。数值只从 dso_catalog.json 读取，
+# 这里仅列字段名；null 原样序列化，不补 0/99 或估算值。
+DSO_MOBILE_FIELDS = (
+    "name", "name_en", "zh_name", "dso_type", "ra_deg", "dec_deg",
+    "magnitude", "size_arcmin", "size_minor_arcmin", "axis_ratio",
+    "position_angle_deg", "constellation", "distance_pc", "catalog_type",
+    "source_file", "source_row", "source_name", "magnitude_band",
+    "magnitude_source", "size_source", "axis_ratio_source",
+    "position_angle_source", "parallax_mas", "distance_uncertainty_pc",
+    "distance_source", "zh_name_source", "zh_name_ref",
+)
+
+
+def _build_dso_payload(source: dict, generated_utc: str) -> dict:
+    """完整导出 DSO 记录并逐条附上目录级来源；不另算任何天文数值。"""
+    meta = source["meta"]
+    provenance = {
+        "source": meta["source"],
+        "source_url": meta["source_url"],
+        "source_license": meta["source_license"],
+        "attribution": meta["attribution"],
+    }
+    objects = [dict(rec, **provenance) for rec in source["objects"]]
+    return {
+        "meta": {
+            "schema": "mbdsdr.mobile.dso.v1",
+            **provenance,
+            "license": meta["source_license"],
+            "source_schema": meta["schema"],
+            "source_license_url": meta["source_license_url"],
+            "source_data_sha256": meta["data_sha256"],
+            "coord_sys": "equatorial_j2000",
+            "count": len(objects),
+            "generated_utc": generated_utc,
+        },
+        "objects": objects,
+    }
 
 
 def _collect_asterism_hips(xg) -> Set[int]:
@@ -175,7 +214,8 @@ def _build_star_names_payload(cat, star_names: Dict[str, dict],
 
 
 def _write_license(out_path: str, star_count: int, segment_count: int,
-                   limit_mag: float, generated_utc: str) -> None:
+                   limit_mag: float, generated_utc: str,
+                   dso_meta: dict, dso_count: int) -> None:
     text = f"""MBDSDR 手机端天球数据 · 许可与来源
 =====================================
 
@@ -197,11 +237,19 @@ def _write_license(out_path: str, star_count: int, segment_count: int,
 本项目采用 Starry Night / Stellarium 中国星文化（skycultures/chinese）的对齐口径，
 许可：CC BY-SA 4.0
 
+深空天体数据
+------------
+来源：{dso_meta['source']}（{dso_meta['source_url']}）
+许可：{dso_meta['source_license']}（{dso_meta['source_license_url']}）
+归属声明：{dso_meta['attribution']}
+坐标：J2000 赤道坐标。未知星等/角径/位置角/距离保留 null，不估算，
+不伪造表面亮度。本导出 {dso_count} 条，完整保留唯一目录的来源字段。
+
 代码与数据分别授权
 ------------------
 本仓库代码为 MIT；本目录数据为 CC BY-SA 4.0。分发本应用时必须保留本文件。
 
-本导出统计：恒星 {star_count} 颗，星官连线 {segment_count} 段。
+本导出统计：恒星 {star_count} 颗，星官连线 {segment_count} 段，深空天体 {dso_count} 条。
 """
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(text)
@@ -212,6 +260,12 @@ def build(out_dir: str, limit_mag: float = 6.5) -> dict:
 
     from mbdsdr_ai.skyengine.star_catalog import get_catalog
     from mbdsdr_ai.skyengine.xingguan import get_xingguan
+    from mbdsdr_ai.astronomy import dso
+
+    # 先过唯一目录的 SHA/计数/字段校验，再导出；不读取第二份数值源。
+    dso.load_dso_catalog()
+    with open(dso.DEFAULT_DSO_PATH, encoding="utf-8") as fh:
+        dso_source = json.load(fh)
 
     cat = get_catalog()
     xg = get_xingguan()
@@ -250,20 +304,85 @@ def build(out_dir: str, limit_mag: float = 6.5) -> dict:
     with open(names_out, "w", encoding="utf-8") as fh:
         json.dump(names_payload, fh, ensure_ascii=False, separators=(",", ":"))
 
+    dso_payload = _build_dso_payload(dso_source, generated_utc)
+    dso_out = os.path.join(out_dir, "dso.json")
+    with open(dso_out, "w", encoding="utf-8") as fh:
+        json.dump(dso_payload, fh, ensure_ascii=False, separators=(",", ":"))
+
     _write_license(os.path.join(out_dir, "SKY_DATA_LICENSE.txt"),
-                   star_count, segment_count, limit_mag, generated_utc)
+                   star_count, segment_count, limit_mag, generated_utc,
+                   dso_payload["meta"], len(dso_payload["objects"]))
 
     return {
         "stars": star_count,
+        "dsos": len(dso_payload["objects"]),
         "segments": segment_count,
         "named_stars": len(names_payload),
         "bytes": {
             "stars.bin": os.path.getsize(stars_path),
             "asterisms.json": os.path.getsize(ast_path),
             "star_names.json": os.path.getsize(names_out),
+            "dso.json": os.path.getsize(dso_out),
         },
         "out_dir": out_dir,
     }
+
+
+def _verify_dso(out_dir: str) -> None:
+    """回读 DSO：计数、坐标、六类类型、null 与来源/许可必须同唯一目录一致。"""
+    from mbdsdr_ai.astronomy import dso
+
+    dso.load_dso_catalog()  # 源文件自身先过 SHA 与完整性门。
+    with open(dso.DEFAULT_DSO_PATH, encoding="utf-8") as fh:
+        source = json.load(fh)
+    path = os.path.join(out_dir, "dso.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"dso.json 回读失败：{exc}") from exc
+    meta = payload.get("meta") if isinstance(payload, dict) else None
+    objects = payload.get("objects") if isinstance(payload, dict) else None
+    if not isinstance(meta, dict) or not isinstance(objects, list):
+        raise SystemExit("dso.json 结构不符：缺 meta/objects")
+    if meta.get("schema") != "mbdsdr.mobile.dso.v1":
+        raise SystemExit(f"dso.json schema 不符：{meta.get('schema')!r}")
+    if meta.get("count") != len(objects):
+        raise SystemExit(f"dso.json 计数不符：{meta.get('count')} != {len(objects)}")
+    source_meta = source["meta"]
+    for key in ("source", "source_url", "source_license", "license", "attribution",
+                "source_schema", "source_data_sha256"):
+        expected = (source_meta["schema"] if key == "source_schema" else
+                    source_meta["data_sha256"] if key == "source_data_sha256" else
+                    source_meta["source_license"] if key == "license" else
+                    source_meta[key])
+        if meta.get(key) != expected:
+            raise SystemExit(f"dso.json meta.{key} 与唯一目录不一致")
+    if not str(meta.get("generated_utc") or "").endswith("Z"):
+        raise SystemExit("dso.json generated_utc 不是 UTC")
+    if len(objects) != len(source["objects"]):
+        raise SystemExit("dso.json 条目数与唯一目录不一致")
+    for index, (obj, original) in enumerate(zip(objects, source["objects"])):
+        missing = [key for key in DSO_MOBILE_FIELDS if key not in obj]
+        if missing:
+            raise SystemExit(f"dso.json 第 {index} 条缺字段：{missing}")
+        for key in ("ra_deg", "dec_deg", "dso_type"):
+            if obj[key] != original[key]:
+                raise SystemExit(f"dso.json 第 {index} 条 {key} 与唯一目录不一致")
+        if (source_meta["type_mapping"].get(obj.get("catalog_type"))
+                != obj.get("dso_type") or obj.get("dso_type") not in dso._RENDER_TYPES):
+            raise SystemExit(f"dso.json 第 {index} 条渲染类型非法")
+        for key, value in original.items():
+            if key in obj and obj[key] != value:
+                raise SystemExit(f"dso.json 第 {index} 条 {key} 被改写（含 null）")
+        for key in ("source", "source_url", "source_license", "attribution"):
+            if obj.get(key) != source_meta[key]:
+                raise SystemExit(f"dso.json 第 {index} 条 {key} 来源不符")
+    with open(os.path.join(out_dir, "SKY_DATA_LICENSE.txt"), encoding="utf-8") as fh:
+        license_text = fh.read()
+    if (source_meta["source_license"] not in license_text
+            or source_meta["attribution"] not in license_text):
+        raise SystemExit("dso.json 许可/归属声明未写入 SKY_DATA_LICENSE.txt")
 
 
 def _verify(out_dir: str) -> None:
@@ -308,6 +427,8 @@ def _verify(out_dir: str) -> None:
     if count != payload["meta"]["star_count"]:
         raise SystemExit(f"星数计数不符：{count} != {payload['meta']['star_count']}")
 
+    _verify_dso(out_dir)
+
 
 def main(argv: List[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="生成手机端天球数据资产")
@@ -319,12 +440,12 @@ def main(argv: List[str] | None = None) -> int:
     stats = build(args.out, args.limit_mag)
     _verify(args.out)
     print(f"输出目录：{stats['out_dir']}")
-    print(f"恒星 {stats['stars']} 颗 / 星官线段 {stats['segments']} 段 / "
-          f"有名星 {stats['named_stars']} 颗")
+    print(f"恒星 {stats['stars']} 颗 / 深空天体 {stats['dsos']} 条 / "
+          f"星官线段 {stats['segments']} 段 / 有名星 {stats['named_stars']} 颗")
     for name, size in stats["bytes"].items():
         print(f"  {name:<18} {size / 1024:8.1f} KB")
     print(f"  合计               {sum(stats['bytes'].values()) / 1024:8.1f} KB")
-    print("自校验通过：星官端点全部在星表内，计数自洽。")
+    print("自校验通过：星官端点全部在星表内；DSO 计数/坐标/类型/许可与唯一目录一致。")
     return 0
 
 

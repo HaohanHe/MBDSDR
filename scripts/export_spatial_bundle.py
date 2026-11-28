@@ -23,7 +23,8 @@
 星表默认取随仓 HYG v4.1 全天星表最亮的 ``--stars-limit`` 颗（可选
 ``--max-mag`` 过滤），``sky.source="hyg"``；``--stars-json`` 用外部 JSON
 （``sky.source="external"``，优先于默认星表）；``--no-stars`` 不附星
-（``sky.source="none"``）。
+（``sky.source="none"``）。无论是否附星，``sky.dso`` 都从随仓
+``DSOCatalog.builtin()`` 导出 OpenNGC 派生目录，并保留来源/许可与未知值。
 
 过境数据：``--passes-json`` 从外部 JSON 读（优先）；``--passes-hours N``
 从档案站址与观测时刻起算 N 小时内过境，只对 ``orbit.tle_cache_dir()`` 里
@@ -38,7 +39,9 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -449,6 +452,36 @@ def _write_wav_mono(path: str, audio: Any, sample_rate: int) -> None:
         wf.writeframes(pcm.tobytes())
 
 
+def _bundle_audio_path(audio_path: str, outdir: str) -> str:
+    """把 WAV 留在包内并返回 POSIX 相对路径；外部文件复制到 ``audio/``。"""
+    root = os.path.realpath(os.path.abspath(outdir))
+    source = os.path.realpath(os.path.abspath(audio_path))
+    try:
+        inside = os.path.commonpath(
+            [os.path.normcase(root), os.path.normcase(source)]
+        ) == os.path.normcase(root)
+    except ValueError:  # 不同盘符：只能在复制进包后引用
+        inside = False
+    if inside:
+        relative = os.path.relpath(source, root)
+    else:
+        basename = os.path.basename(os.path.abspath(audio_path))
+        target = os.path.join(root, "audio", basename)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        fd, temporary = tempfile.mkstemp(
+            prefix=f".{basename}.", suffix=".tmp",
+            dir=os.path.dirname(target))
+        os.close(fd)
+        try:
+            shutil.copyfile(source, temporary)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        relative = os.path.join("audio", basename)
+    return relative.replace(os.sep, "/").replace(os.altsep or os.sep, "/")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="把观测档案导出成 mbdsdr.spatial/1 离线观测包")
@@ -593,18 +626,26 @@ def main(argv=None) -> int:
                 except OSError as e:
                     audio_error = (f"解调音频写入失败：{type(e).__name__}: {e}")
                 else:
-                    audio_entries.append({
-                        "path": args.audio_out,
-                        "label": f"demod:{demod}",
-                        "utc": record.started_utc,
-                    })
+                    try:
+                        bundle_audio_path = _bundle_audio_path(
+                            args.audio_out, args.outdir)
+                    except (OSError, shutil.Error) as e:
+                        audio_error = (
+                            f"包内音频复制失败：{type(e).__name__}: {e}")
+                    else:
+                        audio_entries.append({
+                            "path": bundle_audio_path,
+                            "label": f"demod:{demod}",
+                            "utc": record.started_utc,
+                        })
 
     bundle = build_spatial_bundle(record, stars=stars, passes=passes,
                                   spectrum=spectrum,
                                   audio=audio_entries,
                                   max_stars=args.max_stars,
                                   stars_total=stars_total,
-                                  stars_source=stars_source)
+                                  stars_source=stars_source,
+                                  audio_base_dir=args.outdir)
     if audio_error:
         bundle["blockers"].append(audio_error)
     bundle["blockers"].extend(pass_blockers)
@@ -626,6 +667,7 @@ def main(argv=None) -> int:
     summary = (f"blockers={len(bundle['blockers'])} "
                f"frames={len(bundle['spectrum']['frames'])} "
                f"stars={len(sky['stars'])} "
+               f"dso={len(sky['dso'])} "
                f"passes={len(sky['passes'])} "
                f"audio={len(bundle['audio'])}")
     if any("alt_deg" in s for s in sky["stars"]):

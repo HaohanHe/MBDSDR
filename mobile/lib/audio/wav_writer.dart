@@ -24,6 +24,7 @@
 // 本 writer 只负责按 RIFF/WAVE 容器封装，不再做任何量化/缩放。
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -42,8 +43,8 @@ class WavWriter {
     this.sampleRateHz = 48000,
     this.channels = 1,
     this.bitsPerSample = 16,
-  })  : _out = out,
-        _header = ByteData(44) {
+  }) : _out = out,
+       _header = ByteData(44) {
     _writeHeader(_header, dataBytes: 0);
     _out.writeFromSync(_header.buffer.asUint8List());
   }
@@ -58,6 +59,10 @@ class WavWriter {
 
   int _dataBytes = 0;
   bool _closed = false;
+  Future<void>? _closeFuture;
+
+  /// 仅在头部回写和文件关闭都成功后为 true。
+  bool get isClosed => _closed;
 
   /// 已写入的 PCM 字节数（不含 44 字节头）。
   int get dataBytes => _dataBytes;
@@ -71,7 +76,7 @@ class WavWriter {
 
   /// 追加一帧 16-bit 小端 PCM 字节。[close] 后调用抛 [StateError]。
   void write16BitPcm(Uint8List pcm) {
-    if (_closed) {
+    if (_closed || _closeFuture != null) {
       throw StateError('WavWriter 已 close，不能再 write16BitPcm');
     }
     _out.writeFromSync(pcm);
@@ -81,9 +86,15 @@ class WavWriter {
   /// 回写头里的 chunkSize(=36+dataBytes) 与 subchunk2Size(=dataBytes)，再关闭文件。
   ///
   /// 空录音（dataBytes==0）允许 close，产出 44 字节合法头、dataSize=0。
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
+  /// 头部回写或文件关闭失败时保持未关闭，并允许后续 [close] 重试。
+  Future<void> close() {
+    if (_closed) return Future<void>.value();
+    return _closeFuture ??= _closeOwned().whenComplete(() {
+      _closeFuture = null;
+    });
+  }
+
+  Future<void> _closeOwned() async {
     // 回写 RIFF chunkSize（偏移 4，u32 LE）与 data subchunk2Size（偏移 40）。
     _writeHeader(_header, dataBytes: _dataBytes);
     _out
@@ -92,6 +103,8 @@ class WavWriter {
       ..setPositionSync(40)
       ..writeFromSync(_header.buffer.asUint8List(40, 4));
     await _out.close();
+    // 只有关键清理全部成功才发布关闭状态。
+    _closed = true;
   }
 
   /// 按当前格式把 44 字节 RIFF/WAVE 头写进 [hdr]（[dataBytes] 控制两个长度字段）。
@@ -109,9 +122,10 @@ class WavWriter {
       ..setUint16(22, channels, Endian.little)
       ..setUint32(24, sampleRateHz, Endian.little)
       ..setUint32(
-          28,
-          sampleRateHz * channels * (bitsPerSample ~/ 8),
-          Endian.little) // byteRate
+        28,
+        sampleRateHz * channels * (bitsPerSample ~/ 8),
+        Endian.little,
+      ) // byteRate
       ..setUint16(32, channels * (bitsPerSample ~/ 8), Endian.little)
       ..setUint16(34, bitsPerSample, Endian.little)
       ..setUint32(40, dataBytes, Endian.little); // data subchunk2Size

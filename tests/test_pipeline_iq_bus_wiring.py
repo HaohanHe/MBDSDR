@@ -56,6 +56,29 @@ def test_pipeline_frame_publishes_to_iq_bus(w_stubbed):
     assert frame.center_hz == float(w_stubbed.spectrum.generator.center_freq_hz)
 
 
+def test_retired_pipeline_frame_cannot_mark_new_link_healthy(w_stubbed):
+    from desktop.iq_bus import reset_iq_bus
+
+    bus = reset_iq_bus()
+    current = object()
+    retired = object()
+    w_stubbed._pipeline = current
+    w_stubbed._read_fail_signals = 3
+    w_stubbed._health_has_data = False
+
+    w_stubbed._on_pipeline_frame_ready(_frame(), 2.4e6, retired)
+
+    assert bus.latest() is None, "旧管线排队帧不得发布到当前 IQ 总线"
+    assert w_stubbed._read_fail_signals == 3
+    assert w_stubbed._health_has_data is False
+
+    accepted = _frame()
+    w_stubbed._on_pipeline_frame_ready(accepted, 2.4e6, current)
+    assert bus.latest() is not None and bus.latest().iq is accepted
+    assert w_stubbed._read_fail_signals == 0
+    assert w_stubbed._health_has_data is True
+
+
 def test_pipeline_frame_feeds_adsb_list_when_visible(w_stubbed, monkeypatch):
     from types import SimpleNamespace
     fed = []

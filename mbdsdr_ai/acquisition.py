@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from . import space_weather
+from .sat_profile import load_sat_profile
 from .tool_registry import ToolResult, clean_exc
 
 # 物理常数
@@ -76,6 +77,27 @@ class RxProfile:
 
 
 # ── 卫星接收剖面表（材料可核实参数；缺参数处留 None 并注明，不臆造）──
+def _qo100_rx_profile(profile_name: str, rx_name: str, protocol: str) -> RxProfile:
+    """从唯一 Hz 事实源派生 QO-100 中心频率，避免 RX 表重复数值。"""
+    profile = load_sat_profile(profile_name)
+    return RxProfile(
+        name=rx_name,
+        downlink_mhz=profile["downlink"]["freq_hz"] / 1e6,
+        uplink_mhz=profile["uplink"]["freq_hz"] / 1e6,
+        band=profile["band"],
+        protocol=protocol,
+        orbit=profile["orbit"],
+        pointing=profile["pointing"],
+        geo_longitude_deg=profile["geo_longitude_deg"],
+        altitude_km=profile["altitude_km"],
+        needs_tle=profile["needs_tle"],
+        notes=(f"{profile['honesty']} {profile['carrier_parameters_note']} "
+               f"{profile['frame_layout_note']}"),
+        source=(f"{profile['source']} ({profile['source_url']}; "
+                f"抓取于 {profile['source_retrieved_at']})"),
+    )
+
+
 RX_PROFILES: Dict[str, RxProfile] = {
     "ASTU-1": RxProfile(
         name="ASTU-1",
@@ -170,6 +192,10 @@ RX_PROFILES: Dict[str, RxProfile] = {
         notes="下行 S 波段 2200–2300 MHz，接收中心约 2271 MHz；定轨目标为 LRO。",
         source="《赛前培训-定轨》",
     ),
+    "QO-100-NB": _qo100_rx_profile(
+        "qo_100_nb", "QO-100-NB", "非反转模拟 SSB / CW / 窄带数字"),
+    "QO-100-WB": _qo100_rx_profile(
+        "qo_100_wb", "QO-100-WB", "DVB-S2/S2X DATV / 高速数据"),
 }
 
 

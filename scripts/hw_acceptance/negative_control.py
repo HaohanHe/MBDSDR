@@ -140,13 +140,18 @@ def case_r2():
     return _case("R2 频谱离线替代（真实样本换成全零）", baseline, mutate)
 
 
-def main() -> int:
+def build_parser():
+    """CLI 参数独立构造，便于行为测试默认站址而不读源码文本。"""
     ap = argparse.ArgumentParser(description="七环验收反证（改坏判据必须 FAIL）")
-    ap.add_argument("--lat", type=float, default=43.88)
-    ap.add_argument("--lon", type=float, default=125.32)
+    ap.add_argument("--lat", type=float, default=0.0)
+    ap.add_argument("--lon", type=float, default=0.0)
     ap.add_argument("--alt", type=float, default=0.0)
     ap.add_argument("--out", default="")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
 
     out_root = args.out or os.path.join(
         common.ARTIFACT_ROOT, "negctl_" + time.strftime("%Y%m%d_%H%M%S"))

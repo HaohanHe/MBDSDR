@@ -705,6 +705,54 @@ def register_sdr_tools(agent):
                 detail="后端 setter 返回 False（未提供底层原因）"),
             error="" if ok else "handler_error")
 
+    def _set_bandwidth_h(args):
+        from .modes_defaults import check_bandwidth
+
+        b = _get_backend(mgr)
+        if b is None:
+            return ToolResult(success=False,
+                              content="操作失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
+        reason = _session_lock_reason(b, "带宽")
+        if reason:
+            return ToolResult(success=False, content=reason,
+                              error="device_session_locked")
+        try:
+            bandwidth = float(args["bandwidth_hz"])
+        except (KeyError, TypeError, ValueError):
+            return ToolResult(success=False, content="带宽必须是数值，单位 Hz",
+                              error="bad_parameter")
+        if not math.isfinite(bandwidth) or bandwidth < 0:
+            return ToolResult(success=False,
+                              content="带宽必须是有限非负数；0 表示自动",
+                              error="bad_parameter")
+        status = getattr(b, "status", None)
+        mode = str(getattr(status, "demod_mode", "") or "")
+        check = ({"ok": True, "reason": ""} if bandwidth == 0
+                 else check_bandwidth(mode, bandwidth))
+        ok = bool(b.set_bandwidth(bandwidth))
+        if not ok:
+            return ToolResult(
+                success=False,
+                content=user_message(
+                    "handler_error", tool="set_bandwidth",
+                    detail="后端 setter 返回 False（未提供底层原因）"),
+                error="handler_error")
+        content = (f"带宽已设置: {bandwidth:g} Hz（自动）" if bandwidth == 0
+                   else f"带宽已设置: {bandwidth:g} Hz")
+        if not check.get("ok"):
+            content += f"；警告：{check['reason']}（仍按显式值生效）"
+        return ToolResult(
+            success=True,
+            content=content,
+            data={
+                "applied_bandwidth_hz": bandwidth,
+                "auto": bandwidth == 0,
+                "mode": mode,
+                "bandwidth_match": bool(check.get("ok")),
+                "suggested_bandwidth_hz": check.get("suggested_hz"),
+                "warning": "" if check.get("ok") else check["reason"],
+            })
+
     agent.tool_registry.register(
         name="sdr_set_bandwidth",
         description="设置接收带宽（低通滤波器带宽）。单位 Hz。0 表示自动（跟随采样率）。常用值：12500(12.5kHz 窄带FM), 2500(2.5kHz CW), 100000(100kHz 宽带FM)。"
@@ -718,7 +766,7 @@ def register_sdr_tools(agent):
             },
             "required": ["bandwidth_hz"],
         },
-        handler=lambda args: _guard_backend_set("set_bandwidth", args["bandwidth_hz"], f"带宽已设置: {args['bandwidth_hz']} Hz"),
+        handler=_set_bandwidth_h,
         category="sdr_frequency",
     )
 

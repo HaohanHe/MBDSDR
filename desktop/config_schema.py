@@ -198,6 +198,26 @@ ALL_ITEMS: Tuple[SettingItem, ...] = (
                       (9600, 19200, 38400, 57600, 115200)),
     ),
     SettingItem(
+        key="sdr_autoreconnect", group="通用", kind="bool",
+        label="SDR 自动恢复", default=False,
+        help=("开启后，桌面在设备断线或重新插入时按有限次数自动重连；"
+              "关闭时只允许手动连接。环境变量 MBDSDR_SDR_AUTORECONNECT 优先。"),
+        apply_note="立即生效；新策略会重置本轮重试预算",
+        storage="ai_config",
+        source="mbdsdr_ai/core/controller.py read_sdr_autoreconnect_setting；"
+               "PRD §10.6 要求重试可数、可停、可解释",
+    ),
+    SettingItem(
+        key="sdr_reconnect_max_attempts", group="通用", kind="int",
+        label="SDR 最大重试次数", default=6, minimum=1, maximum=20, step=1,
+        help=("每轮断线最多自动尝试的次数；达到上限后停止并提示手动重连，"
+              "不会无限循环。成功连接或新热插拔会开始新一轮预算。"),
+        apply_note="立即生效；建议 6（1/2/4/8/16/30 秒退避）",
+        storage="ai_config",
+        source="mbdsdr_ai/reconnection.py DEFAULT_MAX_ATTEMPTS=6；"
+               "PRD §10.7.3 AC-R11 gave_up",
+    ),
+    SettingItem(
         key="perf_profile", group="通用", kind="enum",
         label="接收性能档", default="eco",
         help=("决定**默认接收采样率 / 频谱与 GNSS 刷新率**。"

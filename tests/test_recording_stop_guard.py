@@ -67,7 +67,8 @@ def test_disconnect_while_recording_asks_and_cancel_keeps_recording(
     monkeypatch.setattr(mw.QMessageBox, "exec",
                         _fake_exec(boxes, mw.QMessageBox.Cancel))
     disconnected = []
-    monkeypatch.setattr(w, "_disconnect", lambda: disconnected.append(True))
+    monkeypatch.setattr(w, "_disconnect",
+                        lambda **kwargs: disconnected.append(True))
     _recording(w)
 
     w._on_disconnect_clicked()
@@ -91,7 +92,8 @@ def test_disconnect_while_recording_save_proceeds(window, monkeypatch):
     monkeypatch.setattr(mw.QMessageBox, "exec",
                         _fake_exec(boxes, mw.QMessageBox.Save))
     disconnected = []
-    monkeypatch.setattr(w, "_disconnect", lambda: disconnected.append(True))
+    monkeypatch.setattr(w, "_disconnect",
+                        lambda **kwargs: disconnected.append(True))
     _recording(w)
 
     w._on_disconnect_clicked()
@@ -132,7 +134,8 @@ def test_unplugged_while_recording_does_not_ask_and_reports_path(
     boxes = []
     monkeypatch.setattr(mw.QMessageBox, "exec", _fake_exec(boxes, 0))
     disconnected = []
-    monkeypatch.setattr(w, "_disconnect", lambda: disconnected.append(True))
+    monkeypatch.setattr(w, "_disconnect",
+                        lambda **kwargs: disconnected.append(True))
     _recording(w)
 
     w._on_device_unplugged()
@@ -147,7 +150,7 @@ def test_unplugged_while_recording_does_not_ask_and_reports_path(
 def test_unplugged_without_recording_does_not_claim_saved(
         window, monkeypatch):
     w, mw = window
-    monkeypatch.setattr(w, "_disconnect", lambda: None)
+    monkeypatch.setattr(w, "_disconnect", lambda **kwargs: None)
     w._recording = False
 
     w._on_device_unplugged()

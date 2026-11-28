@@ -1,0 +1,54 @@
+{
+  "bytes": 72344,
+  "components": [
+    "paraboloid-reflector",
+    "reflector-rim",
+    "azimuth-base",
+    "azimuth-bearing",
+    "pedestal",
+    "elevation-yoke-left",
+    "elevation-yoke-right",
+    "elevation-axle",
+    "elevation-wheel",
+    "elevation-actuator",
+    "feed-support-1",
+    "feed-support-2",
+    "feed-support-3",
+    "feed-support-4",
+    "feed-horn",
+    "lnb",
+    "waveguide-receiver",
+    "receiver-brace"
+  ],
+  "coordinate_system": "meters; +Y up; base at y=0",
+  "description": "Prime-focus parabolic antenna with feed at the focus, supports and elevation/azimuth pedestal; schematic only.",
+  "generator": "local procedural geometry; no third-party assets",
+  "license_status": "locally generated; no third-party model/texture assets",
+  "name": "parabolic-antenna",
+  "sha256": "840a179cc7b521505cbce7562562fb70bd8f2365d52d3fcf9d613d1dff17c1cd",
+  "source_parameters": {
+    "demo_normalization": {
+      "base_footprint_centered": true,
+      "source_height_m": 2.238,
+      "target_height_m": 2.45,
+      "uniform_scale": 1.094727435210009
+    },
+    "diameter_m": 1.8,
+    "feed_location": "prime focus at z=f from vertex",
+    "focal_length_m": 0.65,
+    "rim_depth_formula": "h = D^2 / (16 f)",
+    "rim_depth_m": 0.31153846153846154,
+    "schematic": true
+  },
+  "triangles": 2920,
+  "usage": "educational schematic; not engineering or scientific measurement geometry",
+  "validation": {
+    "base_min_y": 0.0,
+    "external_uris": false,
+    "glb_version": "2.0",
+    "max_height_m": 2.450000047683716,
+    "textures": false,
+    "under_1_mib": true,
+    "under_8000_triangles": true
+  }
+}

@@ -1,9 +1,15 @@
 package com.mbdsdr.spatial.net
 
+import android.os.SystemClock
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.mbdsdr.spatial.sdr.SdrFormat
+import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+internal const val GATEWAY_AUTH_INVALID_MESSAGE = "鉴权失效，请重新配对"
 
 /**
  * 头显侧「多设备网关」状态机（M4.1 UI 数据层）。
@@ -19,6 +25,8 @@ data class GatewayUiState(
     val role: String = "headset",
     val token: String = "",
     val paired: Boolean = false,
+    /** 权威端已拒绝进程内 token；必须重新配对，不能按普通断网重试。 */
+    val authInvalid: Boolean = false,
     val busy: Boolean = false,
     val status: String = "未配对：输入桌面地址与配对码",
     val panoramaText: String = "",
@@ -31,12 +39,22 @@ data class GatewayUiState(
     /** SDR 授权一行（M4.2 客户端）；未取到时为空。 */
     val sdrText: String = "",
     val sdrHeld: Boolean = false,
+    /** 仅从本机成功签发/续租的 v2 回执保留；只读状态不得填充。 */
+    val sdrLeaseId: String = "",
     /** 桌面只读频谱快照一行（M2.6）；未取到时为空。 */
     val spectrumText: String = "",
     /** 快照功率轴映射成画柱高度 [0,1]；空 = 没取到/没有帧。 */
     val spectrumLevels: List<Float> = emptyList(),
-    /** 桌面状态一行（站址/SDR 配置/缺项）；未取到时为空。 */
+    /** 桌面实时状态一行（站址/SDR/GNSS/租约/缺项）；未取到时为空。 */
     val statusText: String = "",
+    /** 「此刻」硬件行专用摘要：不含 station 坐标。 */
+    val hardwareText: String = "",
+    /** 最近一次 /status 成功回执的本地时刻；null = 本段连接尚无新鲜快照。 */
+    val statusUpdatedAtMs: Long? = null,
+    /** 同一成功点的单调时钟毫秒；用于避免系统时钟回拨复活旧快照。 */
+    val statusUpdatedElapsedMs: Long? = null,
+    /** 桌面状态刷新失败但留有旧摘要：面板标注「未联网·上次结果」。 */
+    val statusStale: Boolean = false,
     /** 两机融合位姿一行（M3.2 消费端）；未取到时为空。 */
     val fuseText: String = "",
     /** 权威端名册一行（角色·名称）；未取到时为空。 */
@@ -55,9 +73,75 @@ object GatewayFormat {
         return if (v.isFinite()) v else null
     }
 
+    private fun boolAt(obj: JsonObject?, key: String): Boolean? {
+        val el: JsonElement = obj?.get(key) ?: return null
+        if (!el.isJsonPrimitive || !el.asJsonPrimitive.isBoolean) return null
+        return el.asBoolean
+    }
+
+    private fun intAt(obj: JsonObject?, key: String): Int? =
+        num(obj, key)?.takeIf {
+            it >= Int.MIN_VALUE && it <= Int.MAX_VALUE && it % 1.0 == 0.0
+        }?.toInt()
+
+    private fun decimalText(value: Double?): String =
+        value?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "—"
+
+    private fun utcClock(value: String?): String? =
+        value?.substringAfter('T', "")?.take(8)?.takeIf { it.length == 8 }
+
+    private fun objectAt(obj: JsonObject?, key: String): JsonObject? =
+        obj?.get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+
+    private fun stringAt(obj: JsonObject?, key: String): String? {
+        val el = obj?.get(key) ?: return null
+        if (!el.isJsonPrimitive || !el.asJsonPrimitive.isString) return null
+        return el.asString.trim().takeIf { it.isNotEmpty() }
+    }
+
     private fun strings(arr: JsonArray?): List<String> =
-        arr?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
-            ?.filter { it.isNotBlank() } ?: emptyList()
+        arr?.mapNotNull {
+            if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else null
+        }?.filter { it.isNotBlank() } ?: emptyList()
+
+    /** `/status` 的完整信封；缺字段的截断/旧版回执不能刷新健康状态。 */
+    fun isDesktopStatusEnvelope(json: JsonObject): Boolean {
+        if (stringAt(json, "schema") != "mbdsdr.desktop-status/1" ||
+            stringAt(json, "authority") != "desktop" ||
+            desktopStatusAtMs(json) == null ||
+            !json.has("station") || !json.has("sdr") || !json.has("gnss") ||
+            json.get("missing")?.isJsonArray != true
+        ) return false
+        return listOf("station", "sdr", "gnss").all { key ->
+            val value = json.get(key)
+            value == null || value.isJsonNull || value.isJsonObject
+        }
+    }
+
+    fun desktopStatusAtMs(json: JsonObject): Long? = runCatching {
+        Instant.parse(stringAt(json, "at_utc") ?: error("missing at_utc")).toEpochMilli()
+    }.getOrNull()
+
+    /** 新鲜不仅指回执新，还指硬件数据时间没有过期；设备时钟可偏差最多 30 秒。 */
+    fun isDesktopStatusFresh(json: JsonObject, nowMs: Long): Boolean {
+        if (!isDesktopStatusEnvelope(json)) return false
+        fun fresh(timestamp: String?): Boolean {
+            val at = runCatching { Instant.parse(timestamp ?: error("missing")) }.getOrNull()
+                ?: return false
+            val age = nowMs - at.toEpochMilli()
+            return age in -30_000L..GatewayController.STATUS_TTL_MS
+        }
+        fun hardwareFresh(hardware: JsonObject?, required: Boolean): Boolean {
+            val timestamp = hardware?.get("last_update_utc")
+            if (timestamp == null || timestamp.isJsonNull) return !required
+            return fresh(stringAt(hardware, "last_update_utc"))
+        }
+        if (!fresh(stringAt(json, "at_utc"))) return false
+        val sdr = objectAt(json, "sdr")
+        if (!hardwareFresh(sdr, boolAt(sdr, "connected") == true)) return false
+        val gnss = objectAt(json, "gnss")
+        return hardwareFresh(gnss, boolAt(gnss, "fix") == true)
+    }
 
     fun panoramaSummary(json: JsonObject): String {
         val site = json.getAsJsonObject("site")
@@ -70,7 +154,35 @@ object GatewayFormat {
         val sunText = sunAlt?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "—"
         val missing = strings(json.getAsJsonArray("missing"))
         val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
-        return "站址 $siteText · 太阳高度 $sunText · 缺项 $missingText"
+        return "站址 $siteText · 太阳高度 $sunText · " +
+            "${stargazingIndexSummary(json)} · 缺项 $missingText"
+    }
+
+    private fun stargazingIndexSummary(json: JsonObject): String {
+        val index = objectAt(objectAt(json, "tonight"), "index")
+        val reason = stringAt(index, "reason")
+        fun unknown(): String = if (reason != null) {
+            "观星指数 未知 · $reason"
+        } else {
+            "观星指数 未知"
+        }
+        if (index == null) return unknown()
+        val known = index.get("known")?.takeIf { it.isJsonPrimitive }
+            ?.asJsonPrimitive?.isBoolean == true &&
+            index.getAsJsonPrimitive("known").asBoolean
+        val score = num(index, "score")
+        if (!known || score == null || score !in 0.0..100.0) return unknown()
+        val level = when (stringAt(index, "level")) {
+            "excellent" -> "极佳"
+            "good" -> "良好"
+            "fair" -> "一般"
+            "poor" -> "较差"
+            "bad" -> "不适合"
+            else -> return unknown()
+        }
+        val scoreText = String.format(java.util.Locale.US, "%.1f", score)
+        val detail = stringAt(index, "text")?.let { " · $it" }.orEmpty()
+        return "观星指数 $scoreText · $level$detail"
     }
 
     fun rosterSummary(json: JsonObject): String {
@@ -170,6 +282,63 @@ object GatewayFormat {
         return "$host:$port · ${state.panoramaText}$suffix"
     }
 
+    private fun statusExpired(
+        state: GatewayUiState,
+        nowMs: Long,
+        nowElapsedMs: Long?,
+    ): Boolean {
+        if (state.statusStale) return true
+        val updatedElapsedMs = state.statusUpdatedElapsedMs
+        if (updatedElapsedMs != null) {
+            // 已记录单调时钟时，缺少当前值不能退回墙钟冒充新鲜（JVM 调用也无需 Android API）。
+            if (nowElapsedMs == null) return true
+            val ageMs = nowElapsedMs - updatedElapsedMs
+            return ageMs < 0 || ageMs > GatewayController.STATUS_TTL_MS
+        }
+        val updatedAtMs = state.statusUpdatedAtMs ?: return false
+        val ageMs = nowMs - updatedAtMs
+        return ageMs < 0 || ageMs > GatewayController.STATUS_TTL_MS
+    }
+
+    /** 桌面状态；未刷新时不造行，过期/断网/鉴权失效都明确标注。 */
+    fun hardwareLine(
+        state: GatewayUiState,
+        nowMs: Long = System.currentTimeMillis(),
+        nowElapsedMs: Long? = null,
+    ): String? {
+        if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
+        if (state.hardwareText.isBlank()) return null
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) "（状态已陈旧）" else ""
+        return prefix + state.hardwareText
+    }
+
+    /** 完整桌面状态行；快照超过 TTL 后即使状态对象未变，也不再冒充新鲜。 */
+    fun statusLine(
+        state: GatewayUiState,
+        nowMs: Long = System.currentTimeMillis(),
+        nowElapsedMs: Long? = null,
+    ): String? {
+        if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
+        if (state.statusText.isBlank()) return null
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) "（状态已陈旧）" else ""
+        return prefix + state.statusText
+    }
+
+    /** 「此刻」硬件行只投影 SDR/GNSS/租约/缺项，绝不携带 station 坐标。 */
+    fun hardwareSummary(json: JsonObject): String {
+        val sdr = objectAt(json, "sdr")
+        val gnss = objectAt(json, "gnss")
+        val missing = strings(json.getAsJsonArray("missing"))
+        val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
+        return listOf(
+            "SDR ${sdrStatusText(sdr)}",
+            "rtl_tcp ${rtlTcpText(objectAt(sdr, "rtl_tcp"))}",
+            "租约 ${leaseText(sdr)}",
+            "GNSS ${gnssStatusText(gnss)}",
+            "缺项 $missingText",
+        ).joinToString(" · ")
+    }
+
     /**
      * SDR 授权（M4.2）压缩成一行：空闲 / 谁占用 / 本机持有时的 rtl_tcp 地址。
      * 缺字段一律「—」，不猜持有者；无 `active` 字段视为坏回执，明说读不到。
@@ -264,10 +433,12 @@ object GatewayFormat {
     }
 
     /**
-     * 桌面状态（`mbdsdr.desktop-status/1`）压成一行：站址 / SDR 配置 / 缺项。
+     * 桌面状态（`mbdsdr.desktop-status/1`）压成一行：站址 / SDR 实况 / rtl_tcp /
+     * 租约 / GNSS / 缺项。只转述权威端字段，不把 GNSS 坐标带进摘要。
      *
-     * `dongle_probed=false` 时明确写「未探测 dongle」——配置了 rtl_tcp 地址
-     * 不等于 dongle 在收；缺字段写「—」，不猜。
+     * `connected` 是唯一在线依据；`stalled` 只修饰在线状态。旧配置源没有实时字段时
+     * 保留 `dongle_probed=false` 的「未探测」说明，绝不据此推断离线或在线。
+     * 缺字段、null 与类型错误一律写「—」，不拿 false/0 顶替。
      */
     fun statusSummary(json: JsonObject): String {
         val station = json.get("station")
@@ -279,25 +450,97 @@ object GatewayFormat {
         } else {
             "—"
         }
-        var sdrText = "—"
-        val sdr = json.get("sdr")?.takeIf { it.isJsonObject }?.asJsonObject
-        if (sdr != null) {
-            val ep = sdr.get("rtl_tcp")
-                ?.takeIf { it.isJsonObject }?.asJsonObject
-            val host = ep?.get("host")
-                ?.takeIf { it.isJsonPrimitive }?.asString
-            val port = num(ep, "port")?.toInt()
-            if (!host.isNullOrBlank() && port != null) {
-                sdrText = "rtl_tcp $host:$port"
-            }
-            val probed = sdr.get("dongle_probed")
-                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
-                ?.asBoolean
-            if (probed == false) sdrText += "（未探测 dongle）"
-        }
+        val sdr = objectAt(json, "sdr")
+        val gnss = objectAt(json, "gnss")
         val missing = strings(json.getAsJsonArray("missing"))
         val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
-        return "桌面状态：站址 $stationText · SDR $sdrText · 缺项 $missingText"
+        return listOf(
+            "桌面状态：站址 $stationText",
+            "SDR ${sdrStatusText(sdr)}",
+            "rtl_tcp ${rtlTcpText(objectAt(sdr, "rtl_tcp"))}",
+            "租约 ${leaseText(sdr)}",
+            "GNSS ${gnssStatusText(gnss)}",
+            "缺项 $missingText",
+        ).joinToString(" · ")
+    }
+
+    private fun sdrStatusText(sdr: JsonObject?): String {
+        if (sdr == null) return "—"
+        val connected = boolAt(sdr, "connected")
+        val stalled = boolAt(sdr, "stalled")
+        val state = when (connected) {
+            false -> "离线"
+            true -> when (stalled) {
+                false -> "在线"
+                true -> "在线·读停顿"
+                null -> "在线·读状态 —"
+            }
+            null -> "—"
+        }
+        val reconnect = objectAt(sdr, "reconnect")
+        val reconnectText = if (connected == false &&
+            boolAt(reconnect, "enabled") == true
+        ) {
+            val attempts = intAt(reconnect, "attempts")
+            val retry = decimalText(num(reconnect, "next_retry_in_s"))
+            "·自动重连第 ${attempts?.toString() ?: "—"} 次（${retry}s 后）"
+        } else ""
+        val details = mutableListOf<String>()
+        if (connected == null && boolAt(sdr, "dongle_probed") == false) {
+            details.add("未探测 dongle")
+        }
+        stringAt(sdr, "device")?.let { details.add("设备 $it") }
+        if (connected == true && stalled == true) {
+            details.add("读停顿原因 ${stringAt(sdr, "last_read_reason") ?: "—"}")
+        } else if (connected != true) {
+            stringAt(sdr, "reason")?.let { details.add("原因 $it") }
+        }
+        details.add("更新 ${stringAt(sdr, "last_update_utc") ?: "—"}")
+        val detailText = if (details.isEmpty()) "" else "（${details.joinToString("，")}）"
+        return state + reconnectText + detailText
+    }
+
+    private fun rtlTcpText(endpoint: JsonObject?): String {
+        if (endpoint == null) return "—"
+        val host = stringAt(endpoint, "host") ?: "—"
+        val port = intAt(endpoint, "port")?.takeIf { it in 1..65535 }?.toString() ?: "—"
+        return "$host:$port"
+    }
+
+    private fun leaseText(sdr: JsonObject?): String {
+        if (sdr == null) return "—"
+        val active = boolAt(sdr, "lease_active")
+        val lease = objectAt(sdr, "lease")
+        if (active == false && lease == null) return "无"
+        if (lease == null) return "—"
+        val role = stringAt(lease, "role") ?: "—"
+        val name = stringAt(lease, "name") ?: "—"
+        val until = utcClock(stringAt(lease, "expires_utc")) ?: "—"
+        return "$role「$name」到 $until"
+    }
+
+    private fun gnssStatusText(gnss: JsonObject?): String {
+        if (gnss == null) return "—"
+        val connected = boolAt(gnss, "connected")
+        val state = when (connected) {
+            false -> "离线"
+            true -> when (boolAt(gnss, "fix")) {
+                false -> "在线·等待定位"
+                true -> "在线·已定位"
+                null -> "在线·定位 —"
+            }
+            null -> "—"
+        }
+        val satellites = intAt(gnss, "satellites")?.toString() ?: "—"
+        val hdop = decimalText(num(gnss, "hdop"))
+        val details = mutableListOf(
+            "端口 ${stringAt(gnss, "port") ?: "—"}",
+            "卫星 $satellites",
+            "HDOP $hdop",
+            "更新 ${stringAt(gnss, "last_update_utc") ?: "—"}",
+        )
+        stringAt(gnss, "reason")?.let { details.add("原因 $it") }
+        return state + "（${details.joinToString("，")}）"
     }
 
     /**
@@ -318,142 +561,406 @@ object GatewayFormat {
 }
 
 class GatewayController(
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val elapsedClock: () -> Long = SystemClock::elapsedRealtime,
     private val clientFactory: (String, Int) -> DeviceGatewayClient =
         { host, port -> DeviceGatewayClient(host, port) },
 ) {
-    var state: GatewayUiState = GatewayUiState()
-        private set
+    companion object {
+        /** 轮询间隔 2s；允许一次慢回执，但旧快照最多冒充新鲜 6s。 */
+        const val STATUS_TTL_MS = 6_000L
+    }
+
+    private val mutableState = MutableStateFlow(GatewayUiState())
+    val stateFlow: StateFlow<GatewayUiState> = mutableState
+
+    private data class AuthenticatedRequest(
+        val generation: Long,
+        val token: String,
+        val host: String,
+        val port: Int,
+        val role: String,
+        val deviceId: String,
+        val sdrLeaseId: String,
+    )
+
+    private data class PairRequest(
+        val generation: Long,
+        val host: String,
+        val port: Int,
+        val code: String,
+        val deviceName: String,
+        val role: String,
+    )
+
+    /** 保护代际、端点/凭据读取与状态提交；网络 I/O 与时钟读取均在锁外。 */
+    private val connectionLock = Any()
+
+    /** 地址、端口或凭据生命周期变化；旧请求的回执/错误不得覆盖新连接。 */
+    private var connectionGeneration = 0L
+
+    var state: GatewayUiState
+        get() = mutableState.value
+        private set(value) {
+            mutableState.value = value
+        }
+
+    private fun isCurrentLocked(request: AuthenticatedRequest): Boolean =
+        connectionGeneration == request.generation && state.token == request.token
+
+    private fun isCurrent(request: AuthenticatedRequest): Boolean =
+        synchronized(connectionLock) { isCurrentLocked(request) }
+
+    /** 租约写操作还要匹配发起时的 ID，迟到回执不能覆盖较新的签发/释放结果。 */
+    private fun isLeaseCurrentLocked(request: AuthenticatedRequest): Boolean =
+        isCurrentLocked(request) && state.sdrLeaseId == request.sdrLeaseId
+
+    private fun commitLeaseIfCurrent(
+        request: AuthenticatedRequest,
+        transform: (GatewayUiState) -> GatewayUiState,
+    ): Boolean = synchronized(connectionLock) {
+        if (!isLeaseCurrentLocked(request)) false else {
+            state = transform(state)
+            true
+        }
+    }
+
+    private fun beginLease(request: AuthenticatedRequest, message: String): Boolean =
+        commitLeaseIfCurrent(request) { it.copy(busy = true, status = message) }
+
+    /** 代际检查与状态提交必须同一个临界区，不能先检查再单独写 state。 */
+    private fun commitIfCurrent(
+        request: AuthenticatedRequest,
+        transform: (GatewayUiState) -> GatewayUiState,
+    ): Boolean = synchronized(connectionLock) {
+        if (!isCurrentLocked(request)) false else {
+            state = transform(state)
+            true
+        }
+    }
+
+    private fun commitForGeneration(
+        generation: Long,
+        rotateGeneration: Boolean = false,
+        transform: (GatewayUiState) -> GatewayUiState,
+    ): Boolean = synchronized(connectionLock) {
+        if (generation != connectionGeneration) false else {
+            if (rotateGeneration) connectionGeneration++
+            state = transform(state)
+            true
+        }
+    }
+
+    /** 端点数据只对产生它的地址有效；换地址后不能继续冒充新端点的现状。 */
+    private fun GatewayUiState.clearEndpointData(): GatewayUiState = copy(
+        busy = false,
+        panoramaText = "",
+        passesText = "",
+        panoramaStale = false,
+        passesStale = false,
+        sdrText = "",
+        sdrHeld = false,
+        sdrLeaseId = "",
+        spectrumText = "",
+        spectrumLevels = emptyList(),
+        statusText = "",
+        hardwareText = "",
+        statusUpdatedAtMs = null,
+        statusUpdatedElapsedMs = null,
+        statusStale = false,
+        fuseText = "",
+        rosterText = "",
+        posesText = "",
+    )
 
     fun updateHost(value: String) {
-        state = state.copy(host = value.trim())
+        synchronized(connectionLock) {
+            val host = value.trim()
+            if (host == state.host) return
+            connectionGeneration++
+            state = state.clearEndpointData().copy(
+                host = host,
+                status = "地址已更改：请刷新",
+            )
+        }
     }
 
     fun updatePortText(value: String) {
-        state = state.copy(portText = value.filter { it.isDigit() }.take(5))
+        synchronized(connectionLock) {
+            val port = value.filter { it.isDigit() }.take(5)
+            if (port == state.portText) return
+            connectionGeneration++
+            state = state.clearEndpointData().copy(
+                portText = port,
+                status = "地址已更改：请刷新",
+            )
+        }
     }
 
     fun updateCode(value: String) {
-        state = state.copy(code = value.filter { it.isDigit() }.take(6))
+        synchronized(connectionLock) {
+            state = state.copy(code = value.filter { it.isDigit() }.take(6))
+        }
     }
 
-    private fun fail(message: String) {
-        state = state.copy(busy = false, status = message)
+    private fun failIfCurrent(message: String, request: AuthenticatedRequest) {
+        commitIfCurrent(request) { it.copy(busy = false, status = message) }
+    }
+
+    private fun begin(request: AuthenticatedRequest, message: String): Boolean =
+        commitIfCurrent(request) { it.copy(busy = true, status = message) }
+
+    private fun authenticationFailureState(): GatewayUiState = state.copy(
+        token = "",
+        paired = false,
+        authInvalid = true,
+        deviceId = "",
+        status = GATEWAY_AUTH_INVALID_MESSAGE,
+    ).clearEndpointData()
+
+    /**
+     * 所有已认证请求的统一 401 出口：清掉本机凭据与旧摘要，停止后续请求。
+     * 返回 true 表示调用方必须覆盖原来的 403/503/断网处理。
+     * 内部请求用精确快照重载；公开入口可要求调用方所观察的代际。
+     */
+    /** 长生命周期 SDR 会话捕获代次，旧会话的 401 不得清除新配对。 */
+    fun currentConnectionGeneration(): Long = synchronized(connectionLock) {
+        connectionGeneration
+    }
+
+    fun handleAuthenticationFailure(
+        error: Throwable,
+        expectedGeneration: Long? = null,
+    ): Boolean = synchronized(connectionLock) {
+        if ((error as? DeviceGatewayException)?.status != 401 ||
+            (expectedGeneration != null && expectedGeneration != connectionGeneration)
+        ) {
+            false
+        } else {
+            connectionGeneration++
+            state = authenticationFailureState()
+            true
+        }
+    }
+
+    private fun handleAuthenticationFailure(
+        error: Throwable,
+        request: AuthenticatedRequest,
+    ): Boolean = synchronized(connectionLock) {
+        if ((error as? DeviceGatewayException)?.status != 401 || !isCurrentLocked(request)) {
+            false
+        } else {
+            connectionGeneration++
+            state = authenticationFailureState()
+            true
+        }
     }
 
     /** 用配对码换 token；成功后本机保留 token（进程内）并标记已配对。 */
     fun pair() {
-        val host = state.host.trim()
-        val port = state.portText.toIntOrNull()
-        if (host.isEmpty() || port == null || port !in 1..65535) {
-            fail("地址或端口不合法：请填主机与 1–65535 端口")
-            return
-        }
-        if (!Regex("^\\d{6}$").matches(state.code)) {
-            fail("配对码必须是 6 位数字")
-            return
-        }
-        state = state.copy(busy = true, status = "配对中…")
+        val request = synchronized(connectionLock) {
+            val host = state.host.trim()
+            val port = state.portText.toIntOrNull()
+            if (host.isEmpty() || port == null || port !in 1..65535) {
+                state = state.copy(busy = false, status = "地址或端口不合法：请填主机与 1–65535 端口")
+                return@synchronized null
+            }
+            if (!Regex("^\\d{6}$").matches(state.code)) {
+                state = state.copy(busy = false, status = "配对码必须是 6 位数字")
+                return@synchronized null
+            }
+            connectionGeneration++
+            state = state.copy(busy = true, status = "配对中…")
+            PairRequest(
+                generation = connectionGeneration,
+                host = host,
+                port = port,
+                code = state.code,
+                deviceName = state.deviceName,
+                role = state.role,
+            )
+        } ?: return
         try {
-            val response = clientFactory(host, port)
-                .pair(state.code, state.deviceName, state.role)
+            val response = clientFactory(request.host, request.port)
+                .pair(request.code, request.deviceName, request.role)
             val token = response.get("token").takeIf { it != null && it.isJsonPrimitive }
                 ?.asString.orEmpty()
             if (token.isEmpty()) {
-                fail("配对失败：回执缺少 token")
+                commitForGeneration(request.generation) {
+                    it.copy(busy = false, status = "配对失败：回执缺少 token")
+                }
                 return
             }
             val deviceId = response.get("device")
                 ?.takeIf { it.isJsonObject }?.asJsonObject
                 ?.get("id")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-            state = state.copy(
-                busy = false, token = token, paired = true,
-                deviceId = deviceId,
-                status = "已配对 · ${state.role} · $host:$port")
+            // 凭据替换必须再次旋转代际：配对请求悬挂期间，SDR 工作可能已用旧 token
+            // 捕获了本代次；仅提交新 token 会让它的迟到 401 误清新凭据。
+            commitForGeneration(request.generation, rotateGeneration = true) {
+                it.copy(
+                    busy = false, token = token, paired = true, authInvalid = false,
+                    deviceId = deviceId,
+                    sdrText = "",
+                    sdrHeld = false,
+                    sdrLeaseId = "",
+                    statusText = "",
+                    hardwareText = "",
+                    statusUpdatedAtMs = null,
+                    statusUpdatedElapsedMs = null,
+                    statusStale = false,
+                    status = "已配对 · ${request.role} · ${request.host}:${request.port}")
+            }
+        } catch (e: IllegalArgumentException) {
+            commitForGeneration(request.generation) {
+                it.copy(busy = false, status = "配对失败：${e.message}")
+            }
         } catch (e: DeviceGatewayException) {
-            fail("配对失败：${e.message}")
+            commitForGeneration(request.generation) {
+                it.copy(busy = false, status = "配对失败：${e.message}")
+            }
         }
     }
 
-    private fun readyClient(): DeviceGatewayClient? {
+    /** 必须在 readyClient/clientFactory 之前捕获代际、token 与端点。 */
+    private fun requestSnapshot(): AuthenticatedRequest? = synchronized(connectionLock) {
+        if (state.authInvalid) return@synchronized null
         if (!state.paired || state.token.isEmpty()) {
-            fail("未配对：先完成配对")
-            return null
+            state = state.copy(busy = false, status = "未配对：先完成配对")
+            return@synchronized null
         }
         val port = state.portText.toIntOrNull()
         if (state.host.isEmpty() || port == null || port !in 1..65535) {
-            fail("地址或端口不合法")
-            return null
+            state = state.copy(busy = false, status = "地址或端口不合法")
+            return@synchronized null
         }
-        return clientFactory(state.host.trim(), port)
+        AuthenticatedRequest(
+            generation = connectionGeneration,
+            token = state.token,
+            host = state.host.trim(),
+            port = port,
+            role = state.role,
+            deviceId = state.deviceId,
+            sdrLeaseId = state.sdrLeaseId,
+        )
+    }
+
+    private fun readyClient(request: AuthenticatedRequest): DeviceGatewayClient? {
+        if (!isCurrent(request)) return null
+        return try {
+            clientFactory(request.host, request.port)
+        } catch (e: IllegalArgumentException) {
+            failIfCurrent("地址不合法：${e.message}", request)
+            null
+        }
+    }
+
+    /**
+     * 已认证读取与 JSON 整理的唯一失败边界。HTTP 200 里的错误字段类型/数字格式
+     * 属于协议失败，不能以未检查异常逃出 UI 协程并留下 busy=true。
+     * 401 仍走统一鉴权出口；失败提交继续由调用方按各自 stale/清空语义处理。
+     */
+    private inline fun <T> readAuthenticatedPayload(
+        request: AuthenticatedRequest,
+        onFailure: (DeviceGatewayException) -> Unit,
+        read: () -> T,
+    ): T? {
+        try {
+            return read()
+        } catch (e: DeviceGatewayException) {
+            if (handleAuthenticationFailure(e, request)) return null
+            onFailure(e)
+        } catch (e: RuntimeException) {
+            onFailure(DeviceGatewayException(
+                "回执格式错误：${e.message ?: e.javaClass.simpleName}", 200))
+        }
+        return null
     }
 
     fun refreshPanorama() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取全景中…")
-        try {
-            val data = client.panorama(state.token)
-            state = state.copy(
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取全景中…")) return
+        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.panoramaStale,
+                    current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
+            }
+        }) {
+            GatewayFormat.panoramaSummary(client.panorama(request.token))
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
                 busy = false,
-                panoramaText = GatewayFormat.panoramaSummary(data),
+                panoramaText = summary,
                 panoramaStale = false,
                 status = "全景已更新")
-        } catch (e: DeviceGatewayException) {
-            state = staleOrFail(stale = state.panoramaStale,
-                hasLast = state.panoramaText.isNotBlank(),
-                kind = "全景", reason = e.message ?: "未知错误")
         }
     }
 
     fun refreshRoster() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取名册中…")
-        try {
-            val data = client.roster(state.token)
-            state = state.copy(
-                busy = false,
-                rosterText = GatewayFormat.rosterSummary(data),
-                status = "名册已更新")
-        } catch (e: DeviceGatewayException) {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取名册中…")) return
+        val summary = readAuthenticatedPayload(request, onFailure = { e ->
             // 名册没有「上次结果」语义：失败就清空，避免把旧名单当现状。
-            state = state.copy(
+            commitIfCurrent(request) {
+                it.copy(
+                    busy = false,
+                    rosterText = "",
+                    status = "名册读取失败：${e.message ?: "未知错误"}")
+            }
+        }) {
+            GatewayFormat.rosterSummary(client.roster(request.token))
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
                 busy = false,
-                rosterText = "",
-                status = "名册读取失败：${e.message ?: "未知错误"}")
+                rosterText = summary,
+                status = "名册已更新")
         }
     }
 
     fun refreshPoses() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取位姿中…")
-        try {
-            val data = client.poses(state.token)
-            state = state.copy(
-                busy = false,
-                posesText = GatewayFormat.posesSummary(data),
-                status = "位姿已更新")
-        } catch (e: DeviceGatewayException) {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取位姿中…")) return
+        val summary = readAuthenticatedPayload(request, onFailure = { e ->
             // 与名册同理：失败清空，不把旧位姿当现状。
-            state = state.copy(
+            commitIfCurrent(request) {
+                it.copy(
+                    busy = false,
+                    posesText = "",
+                    status = "位姿读取失败：${e.message ?: "未知错误"}")
+            }
+        }) {
+            GatewayFormat.posesSummary(client.poses(request.token))
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
                 busy = false,
-                posesText = "",
-                status = "位姿读取失败：${e.message ?: "未知错误"}")
+                posesText = summary,
+                status = "位姿已更新")
         }
     }
 
     fun refreshPasses() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取过境中…")
-        try {
-            val data = client.passes(state.token)
-            state = state.copy(
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取过境中…")) return
+        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.passesStale,
+                    current.passesText.isNotBlank(), "过境", e.message ?: "未知错误")
+            }
+        }) {
+            GatewayFormat.passesSummary(client.passes(request.token))
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
                 busy = false,
-                passesText = GatewayFormat.passesSummary(data),
+                passesText = summary,
                 passesStale = false,
                 status = "过境已更新")
-        } catch (e: DeviceGatewayException) {
-            state = staleOrFail(stale = state.passesStale,
-                hasLast = state.passesText.isNotBlank(),
-                kind = "过境", reason = e.message ?: "未知错误")
         }
     }
 
@@ -463,6 +970,7 @@ class GatewayController(
      * - 没有：明确说无上次结果，让用户回看包内内容（不凭空造摘要）。
      */
     private fun staleOrFail(
+        state: GatewayUiState,
         stale: Boolean,
         hasLast: Boolean,
         kind: String,
@@ -477,106 +985,264 @@ class GatewayController(
         val next = state.copy(
             busy = false,
             status = "$prefix：${kind}显示上次结果（$reason）")
-        return if (kind == "全景") next.copy(panoramaStale = true)
-        else next.copy(passesStale = true)
+        return when (kind) {
+            "全景" -> next.copy(panoramaStale = true)
+            "过境" -> next.copy(passesStale = true)
+            else -> next.copy(statusStale = true)
+        }
     }
 
     // ------------------------------------------------------------ SDR 授权
 
     /** 拉一次两机融合位姿（M3.2 的只读消费端）；不可用时只显示权威端原因。 */
     fun refreshFuse() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取融合位姿中…")
-        try {
-            val data = client.fusedPose(state.token)
-            state = state.copy(
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取融合位姿中…")) return
+        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+            failIfCurrent("融合位姿失败：${e.message}", request)
+        }) {
+            GatewayFormat.fuseSummary(client.fusedPose(request.token))
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
                 busy = false,
-                fuseText = GatewayFormat.fuseSummary(data),
+                fuseText = summary,
                 status = "融合位姿已更新")
-        } catch (e: DeviceGatewayException) {
-            fail("融合位姿失败：${e.message}")
         }
     }
 
     /** 拉一次桌面只读频谱快照（M2.6）；没有可读帧时如实报 503 原因。 */
     fun refreshSpectrum() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取频谱快照中…")
-        try {
-            val data = client.spectrum(state.token)
-            state = state.copy(
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取频谱快照中…")) return
+        val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
+            failIfCurrent("频谱快照失败：${e.message}", request)
+        }) {
+            val data = client.spectrum(request.token)
+            GatewayFormat.spectrumSummary(data) to GatewayFormat.spectrumLevels(data)
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
                 busy = false,
-                spectrumText = GatewayFormat.spectrumSummary(data),
-                spectrumLevels = GatewayFormat.spectrumLevels(data),
+                spectrumText = snapshot.first,
+                spectrumLevels = snapshot.second,
                 status = "频谱快照已更新")
-        } catch (e: DeviceGatewayException) {
-            fail("频谱快照失败：${e.message}")
         }
     }
 
-    /** 拉一次桌面状态（站址/SDR 配置/缺项）；失败如实报原因。 */
+    /** 拉一次桌面状态（站址/SDR/GNSS/租约/缺项）；失败保留旧值并标 stale。 */
     fun refreshStatus() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取桌面状态中…")
-        try {
-            val data = client.status(state.token)
-            state = state.copy(
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取桌面状态中…")) return
+        val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.statusStale,
+                    current.statusText.isNotBlank(), "桌面状态", e.message ?: "未知错误")
+            }
+        }) {
+            val data = client.status(request.token)
+            if (!GatewayFormat.isDesktopStatusEnvelope(data)) {
+                throw DeviceGatewayException("状态回执缺 schema/at_utc/authority/station/sdr/gnss/missing 字段", 200)
+            }
+            if (!GatewayFormat.isDesktopStatusFresh(data, clock())) {
+                throw DeviceGatewayException("状态快照源时间不新鲜或硬件数据时间缺失", 200)
+            }
+            val updatedAtMs = clock()
+            val updatedElapsedMs = elapsedClock()
+            StatusSnapshot(
+                GatewayFormat.statusSummary(data),
+                GatewayFormat.hardwareSummary(data),
+                updatedAtMs,
+                updatedElapsedMs,
+            )
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
                 busy = false,
-                statusText = GatewayFormat.statusSummary(data),
+                statusText = snapshot.statusText,
+                hardwareText = snapshot.hardwareText,
+                statusUpdatedAtMs = snapshot.updatedAtMs,
+                statusUpdatedElapsedMs = snapshot.updatedElapsedMs,
+                statusStale = false,
                 status = "桌面状态已更新")
-        } catch (e: DeviceGatewayException) {
-            fail("桌面状态失败：${e.message}")
         }
     }
+
+    private data class StatusSnapshot(
+        val statusText: String,
+        val hardwareText: String,
+        val updatedAtMs: Long,
+        val updatedElapsedMs: Long,
+    )
 
     fun refreshSdrStatus() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "读取 SDR 授权中…")
-        try {
-            val data = client.sdrStatus(state.token)
-            state = state.copy(
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!beginLease(request, "读取 SDR 授权中…")) return
+        val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
+            commitLeaseIfCurrent(request) {
+                it.copy(busy = false, status = "SDR 状态失败：${e.message}")
+            }
+        }) {
+            val data = client.sdrStatus(request.token)
+            val summary = GatewayFormat.sdrSummary(data, request.deviceId)
+            val active = data.get("active")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean == true &&
+                data.getAsJsonPrimitive("active").asBoolean
+            val lease = data.get("lease")?.takeIf { it.isJsonObject }?.asJsonObject
+            val held = active && request.deviceId.isNotBlank() &&
+                lease?.stringField("device_id") == request.deviceId
+            summary to held
+        } ?: return
+        commitLeaseIfCurrent(request) {
+            it.copy(
                 busy = false,
-                sdrText = GatewayFormat.sdrSummary(data, state.deviceId),
-                status = "SDR 授权已更新")
-        } catch (e: DeviceGatewayException) {
-            fail("SDR 状态失败：${e.message}")
+                sdrText = snapshot.first,
+                sdrHeld = snapshot.second,
+                sdrLeaseId = if (snapshot.second) it.sdrLeaseId else "",
+                status = "SDR 授权已更新",
+            )
         }
     }
 
-    /** 申请/续租 SDR 独占授权；非 headset 在本地即拒，一个字节都不发。 */
+    private data class IssuedSdrLease(
+        val leaseId: String,
+        val renewed: Boolean,
+        val summary: String,
+    )
+
+    private fun JsonObject.stringField(key: String): String? =
+        get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** v2 签发回执必须完整且确属本机；任何半成功回执都不改持有状态。 */
+    private fun validatedSdrIssuance(
+        data: JsonObject,
+        request: AuthenticatedRequest,
+    ): IssuedSdrLease {
+        if (data.stringField("schema") != "mbdsdr.sdr-lease/2") {
+            throw DeviceGatewayException("SDR 签发回执 schema 不是 mbdsdr.sdr-lease/2", 200)
+        }
+        if (data.get("ok")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean != true || !data.getAsJsonPrimitive("ok").asBoolean) {
+            throw DeviceGatewayException("SDR 签发回执 ok 不是 true", 200)
+        }
+        if (data.get("exclusive")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean != true ||
+            !data.getAsJsonPrimitive("exclusive").asBoolean) {
+            throw DeviceGatewayException("SDR 签发回执 exclusive 不是 true", 200)
+        }
+        val renewedEl = data.get("renewed")
+        if (renewedEl?.isJsonPrimitive != true || !renewedEl.asJsonPrimitive.isBoolean) {
+            throw DeviceGatewayException("SDR 签发回执 renewed 不是布尔值", 200)
+        }
+        val renewed = renewedEl.asBoolean
+        val lease = data.get("lease")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw DeviceGatewayException("SDR 签发回执缺 lease 明细", 200)
+        val leaseId = lease.stringField("lease_id")
+            ?: throw DeviceGatewayException("SDR 签发回执缺 lease.lease_id", 200)
+        if (request.deviceId.isBlank() || lease.stringField("device_id") != request.deviceId) {
+            throw DeviceGatewayException("SDR 签发回执 lease.device_id 不是本机", 200)
+        }
+        if (lease.stringField("role") != request.role) {
+            throw DeviceGatewayException("SDR 签发回执 lease.role 与当前角色不符", 200)
+        }
+        if (request.sdrLeaseId.isBlank()) {
+            if (renewed) {
+                throw DeviceGatewayException("SDR 新申请回执意外声明续租", 200)
+            }
+        } else if (!renewed || leaseId != request.sdrLeaseId) {
+            throw DeviceGatewayException("SDR 续租回执未确认同一 lease_id", 200)
+        }
+        return IssuedSdrLease(
+            leaseId = leaseId,
+            renewed = data.getAsJsonPrimitive("renewed").asBoolean,
+            summary = GatewayFormat.sdrSummary(wrapLeaseAsStatus(data), request.deviceId),
+        )
+    }
+
+    /** 申请/续租 SDR 独占授权；只续租本机已成功保留的 v2 lease_id。 */
     fun requestSdrLease(purpose: String? = null) {
-        if (state.role != "headset") {
-            fail("当前角色 ${state.role} 不能申请 SDR 授权（仅 headset）")
+        val request = requestSnapshot() ?: return
+        if (request.role != "headset") {
+            failIfCurrent("当前角色 ${request.role} 不能申请 SDR 授权（仅 headset）", request)
             return
         }
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "申请 SDR 授权中…")
-        try {
-            val data = client.sdrLease(state.token, state.role, purpose)
-            val renewed = data.get("renewed")?.takeIf { it.isJsonPrimitive }
-                ?.asBoolean ?: false
-            state = state.copy(
+        val client = readyClient(request) ?: return
+        if (!beginLease(request, "申请 SDR 授权中…")) return
+        val issued = readAuthenticatedPayload(request, onFailure = { e ->
+            commitLeaseIfCurrent(request) {
+                it.copy(busy = false, status = "SDR 授权失败：${e.message}")
+            }
+        }) {
+            val data = client.sdrLeaseV2(
+                request.token,
+                request.role,
+                purpose,
+                request.sdrLeaseId.takeIf { it.isNotBlank() },
+            )
+            validatedSdrIssuance(data, request)
+        } ?: return
+        commitLeaseIfCurrent(request) {
+            it.copy(
                 busy = false,
+                sdrLeaseId = issued.leaseId,
                 sdrHeld = true,
-                sdrText = GatewayFormat.sdrSummary(
-                    wrapLeaseAsStatus(data), state.deviceId),
-                status = if (renewed) "SDR 授权已续租" else "SDR 授权已签发")
-        } catch (e: DeviceGatewayException) {
-            fail("SDR 授权失败：${e.message}")
+                sdrText = issued.summary,
+                status = if (issued.renewed) "SDR 授权已续租" else "SDR 授权已签发",
+            )
         }
     }
 
     fun releaseSdrLease() {
-        val client = readyClient() ?: return
-        state = state.copy(busy = true, status = "释放 SDR 授权中…")
-        try {
-            client.sdrRelease(state.token)
-            state = state.copy(
-                busy = false, sdrHeld = false,
+        val request = requestSnapshot() ?: return
+        if (request.sdrLeaseId.isBlank()) {
+            commitIfCurrent(request) {
+                it.copy(
+                    busy = false,
+                    status = "SDR 释放失败：本机没有可释放的租约 ID（请先申请授权）",
+                )
+            }
+            return
+        }
+        val client = readyClient(request) ?: return
+        if (!beginLease(request, "释放 SDR 授权中…")) return
+        val released = readAuthenticatedPayload(request, onFailure = { e ->
+            // 409/陈旧 ID 只报错；保留原 ID 与摘要，不能冒充释放成功。
+            commitLeaseIfCurrent(request) {
+                it.copy(busy = false, status = "SDR 释放失败：${e.message}")
+            }
+        }) {
+            val data = client.sdrReleaseV2(request.token, request.sdrLeaseId)
+            if (data.stringField("schema") != "mbdsdr.sdr-lease/2" ||
+                data.get("ok")?.takeIf { it.isJsonPrimitive }
+                    ?.asJsonPrimitive?.isBoolean != true || !data.getAsJsonPrimitive("ok").asBoolean ||
+                data.stringField("lease_id") != request.sdrLeaseId
+            ) {
+                throw DeviceGatewayException(
+                    "SDR 释放回执未确认本机租约状态" +
+                        (data.stringField("reason")?.let { "：$it" }.orEmpty()),
+                    200,
+                )
+            }
+            val releasedEl = data.get("released")
+            if (releasedEl?.isJsonPrimitive != true || !releasedEl.asJsonPrimitive.isBoolean) {
+                throw DeviceGatewayException("SDR 释放回执 released 不是布尔值", 200)
+            }
+            releasedEl.asBoolean
+        } ?: return
+        commitLeaseIfCurrent(request) {
+            it.copy(
+                busy = false,
+                sdrLeaseId = "",
+                sdrHeld = false,
                 sdrText = "SDR 授权：本机已释放",
-                status = "SDR 授权已释放")
-        } catch (e: DeviceGatewayException) {
-            fail("SDR 释放失败：${e.message}")
+                status = if (released) "SDR 授权已释放"
+                else "SDR 授权已释放（权威端已无生效租约）",
+            )
         }
     }
 

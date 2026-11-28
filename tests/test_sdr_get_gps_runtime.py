@@ -8,8 +8,6 @@
 """
 from __future__ import annotations
 
-import time
-
 from mbdsdr_ai import runtime_sources as rs_mod
 from mbdsdr_ai.runtime_sources import RuntimeSources
 from mbdsdr_ai.sdr_tools import _get_gps
@@ -70,7 +68,7 @@ def test_record_fix_keeps_satellites_and_hdop():
     rs = RuntimeSources()
     rs.record_fix({
         "source": "real", "latitude": 1.0, "longitude": 2.0,
-        "satellites": 9, "hdop": 1.3, "timestamp": time.time(),
+        "satellites": 9, "hdop": 1.3, "timestamp": 1_764_140_400.0,
     })
     gnss = rs.snapshot()["gnss"]
     assert gnss["satellites"] == 9

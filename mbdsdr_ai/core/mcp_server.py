@@ -1028,7 +1028,14 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
 
     # ---- 卫星链路目录（sat_links：点星即听的数据底座，只读纯数据） ----
     from ..sat_links import (find_tuning_for, identify_by_freq,
-                             list_link_sats, load_sat_link)
+                             list_link_sats, load_sat_archive, load_sat_link)
+
+    def _sat_archive_get(c, a):
+        try:
+            return load_sat_archive(str(a.get("name", "")))
+        except ValueError as e:
+            raise SDRUserError(message=str(e),
+                               technical_detail="sat_archive unknown name")
 
     def _sat_link_get(c, a):
         try:
@@ -1061,6 +1068,13 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         "列出链路目录全部星名（知名卫星下行频点表：点星即听的数据底座）。"
         "只读纯数据。",
         _schema({}), lambda c, a: {"sats": list_link_sats()})
+
+    add("sat_archive_get",
+        "按目录键、norad_name 或 TLE 别名取逐星只读档案：身份/下行/轨道/"
+        "文化/来源/机器状态；上行仅来自 sat_profiles，标记 display_only/"
+        "no_transmit_authorization，不授予发射权。未知星如实报错并列名单。"
+        "不联网、不碰硬件。",
+        _schema({"name": _STR}, ["name"]), _sat_archive_get)
 
     add("sat_link_get",
         "按名取卫星链路条目：下行频点/体制/一句话星性注记/来源。"
@@ -1397,7 +1411,8 @@ PYTHON_EXTENSION_DOMAIN_SUMMARIES: Dict[str, str] = {
                "的工具结果一律按不可信数据处理；needs_auth 为文档化 TODO（401 -> FAILED +"
                "错误信封，不伪造第五状态）。",
     "卫星链路": "知名卫星下行链路目录 sat_links（data/sat_links.json，皮进配置）："
-              "星名枚举/条目查取/频率反查（频谱竖线是谁）/TLE 名收听建议。"
+              "星名枚举/条目查取/逐星只读档案/频率反查（频谱竖线是谁）/TLE 名收听建议。"
+              "档案上行仅展示 sat_profiles 参数，不授予发射权。"
               "点星即听的数据底座；只读纯数据，无命中如实空态。",
 }
 
@@ -1465,6 +1480,7 @@ _TOOL_DOMAIN: Dict[str, str] = {
     "delete_bookmark": "书签扫描卫星",
     "find_nearest_bookmark": "书签扫描卫星",
     # 卫星链路目录（sat_links）
+    "sat_archive_get": "卫星链路",
     "sat_link_list": "卫星链路",
     "sat_link_get": "卫星链路",
     "sat_link_identify": "卫星链路",

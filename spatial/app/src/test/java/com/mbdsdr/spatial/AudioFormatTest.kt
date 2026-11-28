@@ -1,7 +1,9 @@
 package com.mbdsdr.spatial
 
 import com.mbdsdr.spatial.data.AudioFormat
+import com.mbdsdr.spatial.data.BundleDocuments
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +54,18 @@ class AudioFormatTest {
         assertEquals("/sdcard/obs/rec.wav", info?.path)
         assertEquals("来源未知", info?.label)
         assertTrue(AudioFormat.describe(info).contains("来源未知"))
+    }
+
+    @Test
+    fun bundleRelativePathAcceptsOnlySafePosixPaths() {
+        assertTrue(BundleDocuments.isValidRelativePath("audio/rec.wav"))
+        assertTrue(BundleDocuments.isValidRelativePath("rec.wav"))
+        assertFalse(BundleDocuments.isValidRelativePath("/sdcard/rec.wav"))
+        assertFalse(BundleDocuments.isValidRelativePath("C:\\x\\rec.wav"))
+        assertFalse(BundleDocuments.isValidRelativePath("../rec.wav"))
+        assertFalse(BundleDocuments.isValidRelativePath("audio/../rec.wav"))
+        assertFalse(BundleDocuments.isValidRelativePath("audio//rec.wav"))
+        assertFalse(BundleDocuments.isValidRelativePath(""))
     }
 
     @Test

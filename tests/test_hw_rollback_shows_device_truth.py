@@ -247,6 +247,37 @@ def test_bandwidth_rejection_restores_device_readback(mw):
     assert "未生效" in mw.statusBar().currentMessage()
 
 
+def test_bandwidth_mismatch_is_visible_but_explicit_value_is_applied(mw):
+    """WFM 下显式 12.5 kHz 仍下发，但状态栏必须给出 150 kHz 建议。"""
+    class _Backend:
+        status = SimpleNamespace(error="")
+
+        def __init__(self):
+            self.calls = []
+
+        def set_bandwidth(self, value):
+            self.calls.append(float(value))
+            return True
+
+        def get_bandwidth(self):
+            return self.calls[-1]
+
+        def disconnect(self):
+            return None
+
+    mw._active_sdr_backend = None
+    mw._demod_cfg.mode = "WFM"
+    backend = _Backend()
+    mw._active_sdr_backend = backend
+
+    assert mw._on_vfo_bandwidth_changed(12_500.0) is True
+    assert backend.calls == [12_500.0]
+    assert mw._vfo_bw == pytest.approx(12_500.0)
+    assert "150000" in mw.statusBar().currentMessage()
+    mw._active_sdr_backend = None
+    mw._demod_cfg.mode = "FM"
+
+
 def test_bandwidth_rejection_without_readback_uses_last_known(mw):
     """回读也失败时，下拉退回最后已生效值（不回落到请求值）。"""
     cp = mw.control_panel

@@ -204,6 +204,7 @@ ts.call_tool("read_spectrum", {"nfft": 256})
 | `read_iq` | `n` | 读 n 个复基带样本（complex64，转 list）。 |
 | `read_spectrum` | `nfft` | 读一帧功率谱（dB 数组，长度 nfft）。 |
 | `remove_vfo` | `vfo_id` | 删除 VFO。 |
+| `sat_archive_get` | `name` | 按目录键、norad_name 或 TLE 别名取逐星只读档案：身份/下行/轨道/文化/来源/机器状态；上行仅来自 sat_profiles，标记 display_only/no_transmit_authorization，不授予发射权。未知星如实报错并列名单。不联网、不碰硬件。 |
 | `sat_link_get` | `name` | 按名取卫星链路条目：下行频点/体制/一句话星性注记/来源。未知星名如实报错并列出可用名单。只读纯数据。 |
 | `sat_link_identify` | `freq_hz` | 频率反查：频谱上观察到的频率 -> ±容差内所有已知卫星下行频点，回答「这条竖线是谁」。无命中如实返回空列表。只读纯数据。 |
 | `sat_link_list` | — | 列出链路目录全部星名（知名卫星下行频点表：点星即听的数据底座）。只读纯数据。 |

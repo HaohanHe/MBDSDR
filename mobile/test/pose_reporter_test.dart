@@ -73,22 +73,26 @@ class _Call {
 class _FakeGateway {
   _FakeGateway(this.respond);
 
-  final GatewayHttpResponse Function(_Call call) respond;
+  final FutureOr<GatewayHttpResponse> Function(_Call call) respond;
   final List<_Call> calls = <_Call>[];
 
   Future<GatewayHttpResponse> call(
-      Uri url, String method, Map<String, String> headers, String? body) async {
+    Uri url,
+    String method,
+    Map<String, String> headers,
+    String? body,
+  ) async {
     final _Call c = _Call(url, method, headers, body);
     calls.add(c);
-    return respond(c);
+    return await respond(c);
   }
 }
 
-SettingsService _pairedSettings({
+Future<SettingsService> _pairedSettings({
   String role = 'lens',
   bool paired = true,
   bool withDeviceId = true,
-}) {
+}) async {
   final SettingsService s = SettingsService(kv: _MemKv(), secure: _MemSecure());
   s.controlHubHost = '10.0.0.5';
   s.deviceGatewayPort = 8771;
@@ -96,46 +100,101 @@ SettingsService _pairedSettings({
   s.deviceGatewayName = '手机A';
   s.deviceGatewayToken = paired ? 'tok-1' : '';
   s.deviceGatewayDeviceId = withDeviceId ? 'dev-1' : '';
+  if (paired && withDeviceId) {
+    await s.confirmDeviceGatewayPairing(
+      token: 'tok-1',
+      deviceId: 'dev-1',
+      deviceName: '手机A',
+      role: role,
+    );
+  }
   return s;
 }
 
 PoseReporter _reporter(SettingsService s, _FakeGateway fake) => PoseReporter(
-      settings: s,
-      clock: () => DateTime.utc(2026, 1, 1),
-      clientBuilder: (String host, int port) =>
-          DeviceGatewayClient(host: host, port: port, transport: fake.call),
-    );
+  settings: s,
+  clock: () => DateTime.utc(2026, 1, 1),
+  clientBuilder: (String host, int port) =>
+      DeviceGatewayClient(host: host, port: port, transport: fake.call),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('PoseReporter 可用性', () {
-    test('已配对 + lens + 设备 id + 主机 → 可用', () {
-      final SettingsService s = _pairedSettings();
+    test('已配对 + lens + 设备 id + 主机 → 可用', () async {
+      final SettingsService s = await _pairedSettings();
       expect(s.deviceGatewayPaired, isTrue);
-      expect(_reporter(s, _FakeGateway((_) => const GatewayHttpResponse(200, '{}'))).available,
-          isTrue);
+      expect(
+        _reporter(
+          s,
+          _FakeGateway((_) => const GatewayHttpResponse(200, '{}')),
+        ).available,
+        isTrue,
+      );
     });
 
-    test('未配对 / 只读角色 / 缺设备 id / 缺主机各自给出具体原因', () {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{}'));
-      expect(_reporter(_pairedSettings(paired: false), fake).unavailableReason,
-          contains('未配对'));
-      expect(_reporter(_pairedSettings(role: 'handheld'), fake).unavailableReason,
-          contains('只读'));
+    test('未配对 / 只读角色 / 缺设备 id / 缺主机各自给出具体原因', () async {
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{}'),
+      );
       expect(
-          _reporter(_pairedSettings(withDeviceId: false), fake)
-              .unavailableReason,
-          contains('设备 id'));
-      final SettingsService noHost = _pairedSettings();
+        _reporter(await _pairedSettings(paired: false), fake).unavailableReason,
+        contains('未配对'),
+      );
+      expect(
+        _reporter(
+          await _pairedSettings(role: 'handheld'),
+          fake,
+        ).unavailableReason,
+        contains('只读'),
+      );
+      expect(
+        _reporter(
+          await _pairedSettings(withDeviceId: false),
+          fake,
+        ).unavailableReason,
+        contains('设备 id'),
+      );
+      final SettingsService noHost = await _pairedSettings();
       noHost.controlHubHost = '';
       expect(_reporter(noHost, fake).unavailableReason, contains('主机'));
       expect(fake.calls, isEmpty);
     });
 
-    test('解除配对（清 token）会清掉设备 id', () {
-      final SettingsService s = _pairedSettings();
+    test('旧版 token + lens + device id 没有确认标记时拒绝上报', () async {
+      final SettingsService s = SettingsService(
+        kv: _MemKv(),
+        secure: _MemSecure(),
+      );
+      s.controlHubHost = '10.0.0.5';
+      s.deviceGatewayRole = 'lens';
+      s.deviceGatewayToken = 'tok-legacy';
+      s.deviceGatewayDeviceId = 'dev-legacy';
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{}'),
+      );
+      final PoseReporter reporter = _reporter(s, fake);
+
+      expect(s.deviceGatewayPaired, isTrue);
+      expect(s.deviceGatewayPairingConfirmed, isFalse);
+      expect(reporter.available, isFalse);
+      expect(reporter.unavailableReason, contains('未获服务端确认'));
+      await expectLater(
+        reporter.report(headingDeg: 10, pitchDeg: 20),
+        throwsA(
+          isA<DeviceGatewayException>().having(
+            (DeviceGatewayException e) => e.message,
+            'message',
+            contains('未获服务端确认'),
+          ),
+        ),
+      );
+      expect(fake.calls, isEmpty);
+    });
+
+    test('解除配对（清 token）会清掉设备 id', () async {
+      final SettingsService s = await _pairedSettings();
       expect(s.deviceGatewayDeviceId, 'dev-1');
       s.deviceGatewayToken = '';
       expect(s.deviceGatewayDeviceId, '');
@@ -146,8 +205,9 @@ void main() {
   group('PoseReporter.report', () {
     test('载荷是 sky-pose/1：az 归一、alt/roll/精度/时刻/来源齐全', () async {
       final _FakeGateway fake = _FakeGateway(
-          (_) => const GatewayHttpResponse(200, '{"ok":true}'));
-      final PoseReporter r = _reporter(_pairedSettings(), fake);
+        (_) => const GatewayHttpResponse(200, '{"ok":true}'),
+      );
+      final PoseReporter r = _reporter(await _pairedSettings(), fake);
 
       await r.report(headingDeg: 370.0, pitchDeg: 40.5, rollDeg: 2.0);
 
@@ -168,29 +228,49 @@ void main() {
     });
 
     test('缺航向 / 缺俯仰 / 俯仰越界：本地拒绝，不发请求', () async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{}'));
-      final PoseReporter r = _reporter(_pairedSettings(), fake);
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{}'),
+      );
+      final PoseReporter r = _reporter(await _pairedSettings(), fake);
 
       await expectLater(
-          r.report(headingDeg: null, pitchDeg: 40.0),
-          throwsA(isA<DeviceGatewayException>()
-              .having((e) => e.message, 'message', contains('罗盘'))));
+        r.report(headingDeg: null, pitchDeg: 40.0),
+        throwsA(
+          isA<DeviceGatewayException>().having(
+            (e) => e.message,
+            'message',
+            contains('罗盘'),
+          ),
+        ),
+      );
       await expectLater(
-          r.report(headingDeg: 100.0, pitchDeg: null),
-          throwsA(isA<DeviceGatewayException>()
-              .having((e) => e.message, 'message', contains('俯仰'))));
+        r.report(headingDeg: 100.0, pitchDeg: null),
+        throwsA(
+          isA<DeviceGatewayException>().having(
+            (e) => e.message,
+            'message',
+            contains('俯仰'),
+          ),
+        ),
+      );
       await expectLater(
-          r.report(headingDeg: 100.0, pitchDeg: 120.0),
-          throwsA(isA<DeviceGatewayException>()
-              .having((e) => e.message, 'message', contains('越界'))));
+        r.report(headingDeg: 100.0, pitchDeg: 120.0),
+        throwsA(
+          isA<DeviceGatewayException>().having(
+            (e) => e.message,
+            'message',
+            contains('越界'),
+          ),
+        ),
+      );
       expect(fake.calls, isEmpty);
     });
 
     test('精度夹到 [1, 30]：过小抬到 1，过大压到 30', () async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{"ok":true}'));
-      final PoseReporter r = _reporter(_pairedSettings(), fake);
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{"ok":true}'),
+      );
+      final PoseReporter r = _reporter(await _pairedSettings(), fake);
 
       await r.report(headingDeg: 1, pitchDeg: 2, accuracyDeg: 0.2);
       await r.report(headingDeg: 1, pitchDeg: 2, accuracyDeg: 99);
@@ -200,73 +280,158 @@ void main() {
 
     test('服务端错误（403）透传 reason，不当成功', () async {
       final _FakeGateway fake = _FakeGateway(
-          (_) => const GatewayHttpResponse(403, '{"reason":"角色只读"}'));
-      final PoseReporter r = _reporter(_pairedSettings(), fake);
+        (_) => const GatewayHttpResponse(403, '{"reason":"角色只读"}'),
+      );
+      final PoseReporter r = _reporter(await _pairedSettings(), fake);
 
       await expectLater(
-          r.report(headingDeg: 1, pitchDeg: 2),
-          throwsA(isA<DeviceGatewayException>()
+        r.report(headingDeg: 1, pitchDeg: 2),
+        throwsA(
+          isA<DeviceGatewayException>()
               .having((e) => e.status, 'status', 403)
-              .having((e) => e.message, 'message', contains('角色只读'))));
+              .having((e) => e.message, 'message', contains('角色只读')),
+        ),
+      );
+    });
+
+    test('401 清除失效凭据，后续上报本地拒绝且不再发请求', () async {
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(401, '{"reason":"expired"}'),
+      );
+      final SettingsService settings = await _pairedSettings();
+      final PoseReporter reporter = _reporter(settings, fake);
+
+      await expectLater(
+        reporter.report(headingDeg: 1, pitchDeg: 2),
+        throwsA(
+          isA<DeviceGatewayException>().having((e) => e.status, 'status', 401),
+        ),
+      );
+      expect(settings.deviceGatewayToken, isEmpty);
+      expect(settings.deviceGatewayDeviceId, isEmpty);
+      expect(settings.deviceGatewayAuthorizationInvalid, isTrue);
+      await expectLater(
+        reporter.report(headingDeg: 1, pitchDeg: 2),
+        throwsA(
+          isA<DeviceGatewayException>().having(
+            (e) => e.message,
+            'message',
+            contains('鉴权'),
+          ),
+        ),
+      );
+      expect(fake.calls, hasLength(1));
+    });
+
+    test('迟到 401 不清除重配后的新 token', () async {
+      final Completer<GatewayHttpResponse> pending =
+          Completer<GatewayHttpResponse>();
+      final _FakeGateway fake = _FakeGateway((_) => pending.future);
+      final SettingsService settings = await _pairedSettings();
+      final PoseReporter reporter = _reporter(settings, fake);
+
+      final Future<Map<String, dynamic>> report = reporter.report(
+        headingDeg: 1,
+        pitchDeg: 2,
+      );
+      settings.deviceGatewayToken = 'tok-new';
+      settings.deviceGatewayDeviceId = 'dev-new';
+      pending.complete(const GatewayHttpResponse(401, '{"reason":"expired"}'));
+
+      await expectLater(
+        report,
+        throwsA(
+          isA<DeviceGatewayException>().having((e) => e.status, 'status', 401),
+        ),
+      );
+      expect(settings.deviceGatewayToken, 'tok-new');
+      expect(settings.deviceGatewayDeviceId, 'dev-new');
+      expect(settings.deviceGatewayAuthorizationInvalid, isFalse);
     });
 
     test('目镜识别随载荷发出；镜头机/空识别本地拒绝', () async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{"ok":true}'));
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{"ok":true}'),
+      );
       const PoseIdentification id = PoseIdentification(
-          name: '织女一', hip: 91262, separationDeg: 0.35);
+        name: '织女一',
+        hip: 91262,
+        separationDeg: 0.35,
+      );
 
-      final PoseReporter eye = _reporter(_pairedSettings(role: 'eyepiece'), fake);
+      final PoseReporter eye = _reporter(
+        await _pairedSettings(role: 'eyepiece'),
+        fake,
+      );
       await eye.report(headingDeg: 10, pitchDeg: 20, identification: id);
+      expect(fake.calls.single.json['role'], 'eyepiece');
       expect(fake.calls.single.json['identification'], <String, dynamic>{
         'name': '织女一',
         'hip': 91262,
         'separation_deg': 0.35,
       });
 
-      final PoseReporter lens = _reporter(_pairedSettings(), fake);
+      final PoseReporter lens = _reporter(await _pairedSettings(), fake);
       await expectLater(
-          lens.report(headingDeg: 10, pitchDeg: 20, identification: id),
-          throwsA(isA<DeviceGatewayException>()
-              .having((e) => e.message, 'message', contains('目镜'))));
+        lens.report(headingDeg: 10, pitchDeg: 20, identification: id),
+        throwsA(
+          isA<DeviceGatewayException>().having(
+            (e) => e.message,
+            'message',
+            contains('目镜'),
+          ),
+        ),
+      );
       await expectLater(
-          eye.report(
-              headingDeg: 10,
-              pitchDeg: 20,
-              identification: const PoseIdentification()),
-          throwsA(isA<DeviceGatewayException>()
-              .having((e) => e.message, 'message', contains('空识别'))));
+        eye.report(
+          headingDeg: 10,
+          pitchDeg: 20,
+          identification: const PoseIdentification(),
+        ),
+        throwsA(
+          isA<DeviceGatewayException>().having(
+            (e) => e.message,
+            'message',
+            contains('空识别'),
+          ),
+        ),
+      );
       expect(fake.calls, hasLength(1));
     });
   });
 
   group('指天视图上报条', () {
     testWidgets('点按钮把当前朝向发出，并显示真实结果', (tester) async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{"ok":true}'));
-      final PoseReporter reporter = _reporter(_pairedSettings(), fake);
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{"ok":true}'),
+      );
+      final PoseReporter reporter = _reporter(await _pairedSettings(), fake);
       final StreamController<DeviceOrientation> stream =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(stream.close);
 
-      await tester.pumpWidget(MaterialApp(
-        home: PointingPage(
-          site: const SkySite(latDeg: 45, lonDeg: 120),
-          orientationStream: stream.stream,
-          assetSource: _FakeAssetSource(_tinyAssets()),
-          clock: () => DateTime.utc(2026, 11, 18, 12),
-          minFrame: Duration.zero,
-          sensorTimeout: const Duration(seconds: 10),
-          poseReporter: reporter,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PointingPage(
+            site: const SkySite(latDeg: 45, lonDeg: 120),
+            orientationStream: stream.stream,
+            assetSource: _FakeAssetSource(_tinyAssets()),
+            clock: () => DateTime.utc(2026, 11, 18, 12),
+            minFrame: Duration.zero,
+            sensorTimeout: const Duration(seconds: 10),
+            poseReporter: reporter,
+          ),
         ),
-      ));
-      stream.add(const DeviceOrientation(
-        heading: 100,
-        pitch: 40,
-        roll: 2,
-        hasCompass: true,
-        hasImu: true,
-      ));
+      );
+      stream.add(
+        const DeviceOrientation(
+          heading: 100,
+          pitch: 40,
+          roll: 2,
+          hasCompass: true,
+          hasImu: true,
+        ),
+      );
       await tester.pump();
       await tester.pump();
 
@@ -283,32 +448,39 @@ void main() {
     });
 
     testWidgets('只读角色：按钮禁用并显示具体原因', (tester) async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{}'));
-      final PoseReporter reporter =
-          _reporter(_pairedSettings(role: 'handheld'), fake);
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{}'),
+      );
+      final PoseReporter reporter = _reporter(
+        await _pairedSettings(role: 'handheld'),
+        fake,
+      );
       final StreamController<DeviceOrientation> stream =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(stream.close);
 
-      await tester.pumpWidget(MaterialApp(
-        home: PointingPage(
-          site: const SkySite(latDeg: 45, lonDeg: 120),
-          orientationStream: stream.stream,
-          assetSource: _FakeAssetSource(_tinyAssets()),
-          minFrame: Duration.zero,
-          sensorTimeout: const Duration(seconds: 10),
-          poseReporter: reporter,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PointingPage(
+            site: const SkySite(latDeg: 45, lonDeg: 120),
+            orientationStream: stream.stream,
+            assetSource: _FakeAssetSource(_tinyAssets()),
+            minFrame: Duration.zero,
+            sensorTimeout: const Duration(seconds: 10),
+            poseReporter: reporter,
+          ),
         ),
-      ));
+      );
       // 有姿态才会渲染天空与底部控件。
-      stream.add(const DeviceOrientation(
-        heading: 100,
-        pitch: 40,
-        roll: 0,
-        hasCompass: true,
-        hasImu: true,
-      ));
+      stream.add(
+        const DeviceOrientation(
+          heading: 100,
+          pitch: 40,
+          roll: 0,
+          hasCompass: true,
+          hasImu: true,
+        ),
+      );
       await tester.pump();
       await tester.pump();
 
@@ -327,34 +499,38 @@ void main() {
       PoseReporter reporter,
       StreamController<DeviceOrientation> stream,
     ) async {
-      await tester.pumpWidget(MaterialApp(
-        home: PointingPage(
-          site: const SkySite(latDeg: 45, lonDeg: 120),
-          orientationStream: stream.stream,
-          assetSource: _FakeAssetSource(_tinyAssets()),
-          clock: () => DateTime.utc(2026, 11, 18, 12),
-          minFrame: Duration.zero,
-          sensorTimeout: const Duration(seconds: 10),
-          poseReporter: reporter,
-          autoReportPeriod: const Duration(milliseconds: 40),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PointingPage(
+            site: const SkySite(latDeg: 45, lonDeg: 120),
+            orientationStream: stream.stream,
+            assetSource: _FakeAssetSource(_tinyAssets()),
+            clock: () => DateTime.utc(2026, 11, 18, 12),
+            minFrame: Duration.zero,
+            sensorTimeout: const Duration(seconds: 10),
+            poseReporter: reporter,
+            autoReportPeriod: const Duration(milliseconds: 40),
+          ),
         ),
-      ));
-      stream.add(const DeviceOrientation(
-        heading: 100,
-        pitch: 40,
-        roll: 0,
-        hasCompass: true,
-        hasImu: true,
-      ));
+      );
+      stream.add(
+        const DeviceOrientation(
+          heading: 100,
+          pitch: 40,
+          roll: 0,
+          hasCompass: true,
+          hasImu: true,
+        ),
+      );
       await tester.pump();
       await tester.pump();
     }
 
-    testWidgets('默认关闭；显式开启后立即一条、按周期发送，停止后不再发',
-        (tester) async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{"ok":true}'));
-      final PoseReporter reporter = _reporter(_pairedSettings(), fake);
+    testWidgets('默认关闭；显式开启后立即一条、按周期发送，停止后不再发', (tester) async {
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{"ok":true}'),
+      );
+      final PoseReporter reporter = _reporter(await _pairedSettings(), fake);
       final StreamController<DeviceOrientation> stream =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(stream.close);
@@ -384,9 +560,10 @@ void main() {
     });
 
     testWidgets('缺航向时只跳过并标注，绝不发 0°', (tester) async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{"ok":true}'));
-      final PoseReporter reporter = _reporter(_pairedSettings(), fake);
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{"ok":true}'),
+      );
+      final PoseReporter reporter = _reporter(await _pairedSettings(), fake);
       final StreamController<DeviceOrientation> stream =
           StreamController<DeviceOrientation>.broadcast();
       addTearDown(stream.close);
@@ -398,13 +575,15 @@ void main() {
       expect(fake.calls, hasLength(1));
 
       // 罗盘掉线：页面切到「罗盘不可用」，定时器仍在；这一拍必须跳过。
-      stream.add(const DeviceOrientation(
-        heading: null,
-        pitch: 40,
-        roll: 0,
-        hasCompass: true,
-        hasImu: true,
-      ));
+      stream.add(
+        const DeviceOrientation(
+          heading: null,
+          pitch: 40,
+          roll: 0,
+          hasCompass: true,
+          hasImu: true,
+        ),
+      );
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
@@ -417,10 +596,34 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('401：自动上报立即停止且不再发送', (tester) async {
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(401, '{"reason":"expired"}'),
+      );
+      final SettingsService settings = await _pairedSettings();
+      final PoseReporter reporter = _reporter(settings, fake);
+      final StreamController<DeviceOrientation> stream =
+          StreamController<DeviceOrientation>.broadcast();
+      addTearDown(stream.close);
+      await pumpPage(tester, reporter, stream);
+
+      await tester.tap(find.byKey(const Key('pointing-auto-pose')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(fake.calls, hasLength(1));
+      expect(find.textContaining('自动上报已停止：鉴权失效'), findsOneWidget);
+      expect(find.text('自动上报 1 Hz'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 160));
+      await tester.pump();
+      expect(fake.calls, hasLength(1));
+    });
+
     testWidgets('配对失效：下一拍自动停止并说明原因', (tester) async {
-      final _FakeGateway fake =
-          _FakeGateway((_) => const GatewayHttpResponse(200, '{"ok":true}'));
-      final SettingsService settings = _pairedSettings();
+      final _FakeGateway fake = _FakeGateway(
+        (_) => const GatewayHttpResponse(200, '{"ok":true}'),
+      );
+      final SettingsService settings = await _pairedSettings();
       final PoseReporter reporter = _reporter(settings, fake);
       final StreamController<DeviceOrientation> stream =
           StreamController<DeviceOrientation>.broadcast();

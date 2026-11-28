@@ -14,7 +14,7 @@
   info 全部为 `deprecated_member_use`（`package:flutter/material.dart` 提示改用
   `material_ui`，SDK 标注 deprecated after v3.47.0-0.0.pre）；不影响编译，
   未批量改。原始输出仍在 `D:\mbdsdr\output\mobile_walk\flutter_analyze.log`。
-- `flutter test`（2026-11-24 复跑）：**613 passed / 0 failed**
+- `flutter test`（2026-11-24 复跑）：**614 passed / 0 failed**
   （11-22 的覆盖明细：天空投影对拍 84 点、反投影往返、四态裁剪、投影有效性域/跨域裁剪 4 条、
   指天视图 26 条、星名目录与中心识别 12 条、星表资产 4 条、asterism overlay 行为 11 条、
   首次成功端到端 5 条、小屏布局 + 标签避让 4 条；此后新增 M2 配对/名册、
@@ -29,7 +29,8 @@
   客户端 503 不伪造 + 设置页 503 不编摘要）→ 609（回环 HTTP 定长请求体回归 1 条）→
   610（手机只读 `/fuse`：不可用路径 1 条 + 全链路合法摘要）→
   611（全景天气/空间天气已知与部分两组断言）→
-  613（手机 `/poses` 位姿列表：逐设备+空列表 2 条）。
+  613（手机 `/poses` 位姿列表：逐设备+空列表 2 条）→
+  614（全景权威观星指数：已知/未知/缺测原因/畸形拒绝）。
 - `flutter build apk --debug`（2026-11-24 复跑）：**成功**（43.1 s；补手机
   `/fuse` 后 39.9 s；补全景天气/空间天气后 39.6 s；补位姿列表后 41.3 s）；
   同日 `spatial` 的 `gradlew :app:assembleDebug --offline` 也是

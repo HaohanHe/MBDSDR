@@ -18,17 +18,18 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 from typing import Any, Dict, List, Optional
 
-from . import sat_links_fetch
+from . import sat_links_fetch, sat_profile
 from .net_policy import network_allowed
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 __all__ = [
-    "list_link_sats", "load_sat_link", "identify_by_freq",
+    "list_link_sats", "load_sat_link", "load_sat_archive", "identify_by_freq",
     "find_tuning_for", "register_tool_registry",
     "machine_targets", "machine_status", "machine_status_text",
     "machine_entry_text", "machine_only_links", "refresh_machine_links",
@@ -66,6 +67,266 @@ def load_sat_link(name: str) -> Dict[str, Any]:
     return sat_links_fetch.merge_entry(entry)
 
 
+def _archive_match(table: Dict[str, Any], name: str) -> str:
+    """目录键优先，其次按 norad_name/tle_aliases 归一化精确匹配。"""
+    key = str(name).strip()
+    names = _names(table)
+    if key in table and not key.startswith("_"):
+        return key
+    needle = _norm_name(key)
+    matches = []
+    for candidate in names:
+        entry = table[candidate]
+        labels = [candidate, entry.get("display_name"), entry.get("norad_name")]
+        labels.extend(entry.get("tle_aliases") or [])
+        if needle and any(_norm_name(label) == needle for label in labels if label):
+            matches.append(candidate)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ValueError(
+            f"卫星档案匹配不唯一: {name}（命中: {', '.join(matches)}；"
+            f"请改用目录键；可用: {', '.join(names)}）")
+    raise ValueError(
+        f"未知卫星档案: {name}（可用: {', '.join(names)}；"
+        "新增请往 mbdsdr_ai/data/sat_links.json 增条目）")
+
+
+def _archive_profiles(entry_key: str, entry: Dict[str, Any],
+                      table: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """只按明确键/体制/名称匹配 profile；不做模糊猜测。"""
+    names = sat_profile._strip_meta(table)
+    matched: List[str] = []
+
+    def add(candidate: Any) -> None:
+        if candidate in table and not str(candidate).startswith("_") \
+                and candidate not in matched:
+            matched.append(candidate)
+
+    add(entry_key)
+    for link in entry.get("links") or []:
+        add(link.get("mode"))
+    labels = [entry_key, entry.get("display_name"), entry.get("norad_name")]
+    labels.extend(entry.get("tle_aliases") or [])
+    labels.extend(link.get("mode") for link in entry.get("links") or [])
+    normalized = {_norm_name(label) for label in labels if label}
+    for profile_name in names:
+        profile = table[profile_name]
+        profile_labels = [profile_name, profile.get("display_name")]
+        if any(_norm_name(label) in normalized
+               for label in profile_labels if label):
+            add(profile_name)
+    return [dict(table[profile_name], _profile_name=profile_name)
+            for profile_name in matched]
+
+
+def _common_profile_value(profiles: List[Dict[str, Any]], field: str,
+                          missing: Any = None) -> Any:
+    """多 profile 仅在同值时合并；缺失或冲突一律保持未知。"""
+    if not profiles:
+        return copy.deepcopy(missing)
+    values = [profile.get(field) for profile in profiles]
+    first = values[0]
+    if first is None or any(value != first for value in values[1:]):
+        return copy.deepcopy(missing)
+    return copy.deepcopy(first)
+
+
+def _archive_tle(norad: Any, needs_tle: Any,
+                 labels: List[Any]) -> Dict[str, Any]:
+    """只读本地 TLE 缓存/外部快照，报告来源、历元与可用边界，绝不联网。"""
+    from . import orbit
+    from .builtin_tle_meta import analyze_tle_provenance
+    from .sat_tracker import (BUILTIN_TLE_DATE, BUILTIN_TLE_ORIGIN_KIND,
+                              BUILTIN_TLE_SOURCE)
+    from .tle_fetch import tle_provenance
+    from .tle_integrity import accuracy, freshness, verify_identity
+
+    unknown = {
+        "status": "unknown", "source_kind": "unknown", "source": "unknown",
+        "epoch_utc": "unknown", "age_days": "unknown", "tier": "unknown",
+        "tracking_eligible": False, "identity_status": "unknown",
+        "network_used": False, "cospar": "unknown",
+    }
+    if norad is None:
+        return unknown
+    if needs_tle is False:
+        return dict(unknown, status="not_required", source_kind="sat_profiles",
+                    source="sat_profiles.needs_tle=false", tier="not_required")
+
+    record = None
+    cache_error = ""
+    try:
+        record = orbit.fetch_tle_record(int(norad), allow_network=False)
+    except Exception as exc:  # noqa: BLE001 - 无缓存/坏缓存均如实降级到快照
+        cache_error = type(exc).__name__
+
+    source_kind = "cache"
+    source = "local TLE cache"
+    snapshot_date = ""
+    if record is None:
+        for name, line1, line2 in __import__(
+                "mbdsdr_ai.sat_tracker", fromlist=["_BUILTIN_TLES"]
+        )._BUILTIN_TLES:
+            try:
+                if int(line1[2:7]) != int(norad):
+                    continue
+            except (TypeError, ValueError):
+                continue
+            record = {"name": name, "line1": line1, "line2": line2,
+                      "fetched_at": None, "source": BUILTIN_TLE_ORIGIN_KIND}
+            source_kind = BUILTIN_TLE_ORIGIN_KIND
+            source = BUILTIN_TLE_SOURCE
+            snapshot_date = BUILTIN_TLE_DATE
+            break
+    if record is None:
+        return dict(unknown, cache_error=cache_error or "no_local_tle")
+
+    line1 = str(record.get("line1") or "")
+    line2 = str(record.get("line2") or "")
+    object_name = str(record.get("name") or "")
+    declared = [str(label) for label in labels if label]
+    identities = [verify_identity(label, object_name) for label in declared]
+    identity = next((item for item in identities if item["verified"]),
+                    identities[0] if identities else verify_identity("", object_name))
+    fresh = freshness(line1)
+    provenance = tle_provenance(record, upstream="celestrak")
+    trust = analyze_tle_provenance(object_name, line1, line2, source=source)
+    eligible = bool(identity["verified"] and fresh["tracking_eligible"]
+                    and trust["usable_for_tracking"])
+    cospar = "unknown"
+    if identity["verified"]:
+        from .skyengine.satellites import cospar_from_tle
+        cospar = cospar_from_tle(line1) or "unknown"
+    return {
+        "status": fresh["tier"], "tier": fresh["tier"],
+        "source_kind": source_kind, "source": source,
+        "snapshot_date": snapshot_date or "unknown",
+        "cache_source": provenance["provenance"]["cache_source"] or "unknown",
+        "epoch_utc": fresh.get("epoch_utc") or "unknown",
+        "age_days": (fresh.get("age_days")
+                     if fresh.get("age_days") is not None else "unknown"),
+        "tracking_eligible": eligible,
+        "pass_eligible": bool(fresh["pass_eligible"] and eligible),
+        "identity_status": identity["status"],
+        "identity_reason": identity["reason"],
+        "trust": trust["trust"],
+        "accuracy_risk": accuracy(fresh)["risk"],
+        "network_used": False,
+        "refresh_status": str(record.get("refresh_status") or "not_updated"),
+        "refresh_error": str(record.get("refresh_error") or cache_error or "unknown"),
+        "cospar": cospar,
+    }
+
+
+def load_sat_archive(name: str) -> Dict[str, Any]:
+    """合并逐星只读档案；不联网、不碰硬件、不授予任何发射授权。
+
+    身份来自 sat_links，aliases/COSPAR 仅在 skyengine 索引有该 NORAD 时
+    读取；下行保持人工表原样。上行只从明确匹配的 sat_profiles 条目复制，
+    并逐条标记 display_only/no_transmit_authorization。未知字段为 None，
+    profile 未提供的 honesty/verification 明确记为 not_provided。
+    """
+    table = _load_table()
+    entry_key = _archive_match(table, name)
+    raw = table[entry_key]
+    profiles = _archive_profiles(entry_key, raw,
+                                 sat_profile._load_json("sat_profiles.json"))
+    labels = [entry_key, raw.get("display_name"), raw.get("norad_name")]
+    labels.extend(raw.get("tle_aliases") or [])
+    tle = _archive_tle(raw.get("norad_cat_id"),
+                       _common_profile_value(profiles, "needs_tle"), labels)
+
+    norad = raw.get("norad_cat_id")
+    meta = None
+    if norad is not None:
+        from .skyengine.satellites import SATELLITE_INDEX
+        meta = SATELLITE_INDEX.get(int(norad))
+    identity = {
+        "display_name": raw.get("display_name") or "unknown",
+        "norad_name": raw.get("norad_name") or "unknown",
+        "norad_cat_id": norad if norad is not None else "unknown",
+        "aliases": (list(meta.aliases) if meta is not None
+                    else (list(raw.get("tle_aliases"))
+                          if raw.get("tle_aliases") else "unknown")),
+        "cospar": ((meta.cospar_override or "unknown") if meta is not None
+                   else tle["cospar"]),
+    }
+
+    uplink: Any = "unknown"
+    if profiles:
+        uplink = []
+        for profile in profiles:
+            parameters = profile.get("uplink")
+            item = (copy.deepcopy(parameters)
+                    if isinstance(parameters, dict) else {
+                        "freq_hz": "unknown", "freq_range_hz": "unknown",
+                        "bandwidth_hz": "unknown",
+                    })
+            for field in ("freq_hz", "freq_range_hz", "bandwidth_hz"):
+                if item.get(field) is None:
+                    item[field] = "unknown"
+            item.update({
+                "profile_name": profile.get("_profile_name"),
+                "display_name": profile.get("display_name"),
+                "display_only": True,
+                "no_transmit_authorization": True,
+            })
+            uplink.append(item)
+
+    profile_sources: Any = "unknown"
+    if profiles:
+        profile_sources = [{
+            "profile_name": profile.get("_profile_name") or "unknown",
+            "source": profile.get("source") or "unknown",
+            "source_url": profile.get("source_url") or "unknown",
+            "source_retrieved_at": profile.get("source_retrieved_at") or "unknown",
+        } for profile in profiles]
+
+    merged_link = load_sat_link(entry_key)
+    machine = merged_link.get("_machine") or {}
+    honesty = _common_profile_value(profiles, "honesty", "unknown")
+    return {
+        "identity": identity,
+        "downlinks": copy.deepcopy(raw.get("links") or []),
+        "uplink": uplink,
+        "orbit": {
+            field: _common_profile_value(profiles, field, "unknown")
+            for field in ("orbit", "geo_longitude_deg", "altitude_km",
+                          "pointing", "needs_tle")
+        },
+        "tle": tle,
+        "culture": raw.get("culture") or "unknown",
+        "sources": {
+            "link": raw.get("source") or "unknown",
+            "source_url": raw.get("source_url") or "unknown",
+            "profile": profile_sources,
+            "tle": tle["source"],
+            "machine": sat_links_fetch.DEFAULT_SOURCE_URL,
+        },
+        "honesty": honesty,
+        "verification": {
+            "status": "unverified_here",
+            "source_verification": _common_profile_value(
+                profiles, "verification", "unknown"),
+            "boundary": honesty,
+            "network_used": False,
+            "hardware_used": False,
+            "ota_verified_here": False,
+        },
+        "machine_status": {
+            "state": machine.get("state") or "unknown",
+            "text": machine_entry_text(merged_link),
+            "fetched_at": machine.get("fetched_at"),
+            "fetched_at_utc": machine.get("fetched_at_utc") or "unknown",
+            "age_s": machine.get("age_s"),
+            "stale": machine.get("stale", "unknown"),
+            "detail": machine.get("detail") or "unknown",
+            "conflicts": machine.get("conflicts") or [],
+        },
+    }
+
+
 def identify_by_freq(freq_hz: float, tolerance_hz: float = 3000.0) -> List[Dict[str, Any]]:
     """反向查询：哪个卫星的下行频点落在 freq_hz ± tolerance_hz 内。
 
@@ -98,7 +359,13 @@ def identify_by_freq(freq_hz: float, tolerance_hz: float = 3000.0) -> List[Dict[
 
 
 def _link_contains(link: Dict[str, Any], freq: float, tol: float) -> bool:
-    """带宽优先：机器给了 low/high 就按区间判，否则退回人工频点 ±tol。"""
+    """人工频段优先，其次机器 low/high，最后人工中心频点 ±tol。"""
+    manual_range = link.get("freq_range_hz")
+    if isinstance(manual_range, (list, tuple)) and len(manual_range) == 2:
+        low, high = float(manual_range[0]), float(manual_range[1])
+        if low > high:
+            low, high = high, low
+        return (low - tol) <= freq <= (high + tol)
     low = link.get("low_hz")
     high = link.get("high_hz")
     if low is not None:
@@ -239,6 +506,16 @@ def register_tool_registry(registry) -> None:
             content=_json.dumps(entry, ensure_ascii=False, indent=2),
             data=entry)
 
+    def _archive_get(args):
+        try:
+            archive = load_sat_archive(str(args.get("name", "")))
+        except Exception as e:  # noqa: BLE001
+            return ToolResult(success=False, content=f"取卫星档案失败: {clean_exc(e)}")
+        return ToolResult(
+            success=True,
+            content=_json.dumps(archive, ensure_ascii=False, indent=2),
+            data=archive)
+
     def _identify(args):
         try:
             freq = float(args.get("freq_hz", 0.0))
@@ -294,6 +571,20 @@ def register_tool_registry(registry) -> None:
             "properties": {"name": {"type": "string", "description": "目录键名"}},
             "required": ["name"]},
         handler=_get, category="satellite")
+
+    registry.register(
+        name="sat_archive_get",
+        description=(
+            "按目录键、norad_name 或 tle_aliases 取逐星只读档案，合并身份、"
+            "下行、轨道、文化、来源与机器状态；上行仅从 sat_profiles 读取，"
+            "标记 display_only/no_transmit_authorization，不授予发射权。"
+            "未知星如实报错并列名单。副作用：纯只读，不联网、不碰硬件。"),
+        parameters={
+            "type": "object",
+            "properties": {"name": {"type": "string",
+                                     "description": "目录键、norad_name 或 TLE 别名"}},
+            "required": ["name"]},
+        handler=_archive_get, category="satellite")
 
     registry.register(
         name="sat_link_identify",

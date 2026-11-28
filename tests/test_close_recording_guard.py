@@ -79,7 +79,7 @@ def test_close_while_recording_save_then_exit(window, monkeypatch):
     monkeypatch.setattr(w, "_apply_recording", lambda on: applied.append(on))
     closed = []
     monkeypatch.setattr(w, "_disconnect", lambda: closed.append("disconnect"))
-    monkeypatch.setattr(w, "_release_runtime_resources", lambda: None)
+    monkeypatch.setattr(w, "_release_runtime_resources", lambda: True)
     w._recording = True
     w._record_file_path = r"D:\mbdsdr\recordings\baseband_test.iq"
 

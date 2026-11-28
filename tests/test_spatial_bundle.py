@@ -10,10 +10,12 @@ import importlib.util
 import json
 import math
 import os
+import struct
 import wave
 from datetime import datetime, timezone
 
 import numpy as np
+import pytest
 
 from mbdsdr_ai.astronomy import jd_to_lst, unix_to_jd
 from mbdsdr_ai.observation_record import (
@@ -129,15 +131,91 @@ def test_normal_archive_has_full_contract(tmp_path):
     assert bundle["spectrum"]["center_freq_hz"] == 100.1e6
     # 没有帧时来源写 none：头显不得在「没有频谱帧」旁声称「录制回放」。
     assert bundle["spectrum"]["source"] == "none"
-    assert bundle["sky"] == {"stars": [], "passes": [],
-                             "total_stars": 0, "truncated": False,
-                             "source": "none",
-                             "altaz_source": "geometric",
-                             "altaz_refraction": False,
-                             "altaz_pm_applied": 0,
-                             "altaz_pm_missing": 0}
+    sky = bundle["sky"]
+    assert set(sky) == {
+        "stars", "dso", "dso_source", "dso_honesty", "passes", "total_stars",
+        "truncated", "source", "altaz_source", "altaz_refraction",
+        "altaz_pm_applied", "altaz_pm_missing",
+    }
+    assert {k: v for k, v in sky.items()
+            if k not in ("dso", "dso_source", "dso_honesty")} == {
+        "stars": [], "passes": [],
+        "total_stars": 0, "truncated": False,
+        "source": "none",
+        "altaz_source": "geometric",
+        "altaz_refraction": False,
+        "altaz_pm_applied": 0,
+        "altaz_pm_missing": 0,
+    }
     assert bundle["audio"] == []
     assert bundle["blockers"] == []
+
+
+# ---------------------------------------------------------------------------
+# 1b. 内置 OpenNGC DSO：字段原样导出，未知值保持 null
+# ---------------------------------------------------------------------------
+def test_builtin_dso_export_preserves_catalog_fields_and_nulls():
+    from mbdsdr_ai.astronomy.dso import DSOCatalog
+
+    catalog = DSOCatalog.builtin()
+    sky = build_spatial_bundle(_record())["sky"]
+    entries = sky["dso"]
+
+    assert len(entries) == len(catalog) == catalog.meta["counts"]["total"]
+    assert sky["dso_source"]["source"] == catalog.meta["source"]
+    assert sky["dso_source"]["source_license"] == catalog.meta["source_license"]
+    assert sky["dso_source"]["attribution"] == catalog.meta["attribution"]
+    assert sky["dso_honesty"]["proper_motion_applied"] is False
+    assert sky["dso_honesty"]["surface_brightness"] == "unknown"
+    assert sky["dso_honesty"]["morphology"] == "unknown"
+    assert sky["dso_honesty"]["unknown_values"] == "null"
+
+    fields = (
+        "name", "name_en", "zh_name", "dso_type", "ra_deg", "dec_deg", "mag",
+        "size_arcmin", "size_minor_arcmin", "axis_ratio", "position_angle_deg",
+        "constellation", "distance_pc",
+    )
+    for got, source in zip(entries, catalog):
+        assert set(got) == set(fields) | {"alt_deg", "az_deg", "visible"}
+        assert got["name"] == source.name
+        assert got["name_en"] == source.name_en
+        assert got["zh_name"] == source.zh_name
+        assert got["dso_type"] == source.dso_type
+        assert got["ra_deg"] == source.ra_deg
+        assert got["dec_deg"] == source.dec_deg
+        assert got["mag"] == source.magnitude
+        assert got["size_arcmin"] == source.size_arcmin
+        assert got["size_minor_arcmin"] == source.size_minor_arcmin
+        assert got["axis_ratio"] == source.axis_ratio
+        assert got["position_angle_deg"] == source.position_angle_deg
+        assert got["constellation"] == source.constellation
+        assert got["distance_pc"] == source.distance_pc
+
+    assert sum(e["size_minor_arcmin"] is None for e in entries) == \
+        catalog.meta["missing"]["size_minor_arcmin"]["count"]
+    assert sum(e["distance_pc"] is None for e in entries) == \
+        catalog.meta["missing"]["distance_pc"]["count"]
+
+
+def test_dso_altaz_reuses_static_geometric_chain_without_proper_motion():
+    from mbdsdr_ai.astronomy.dso import DSOCatalog
+
+    source = next(iter(DSOCatalog.builtin()))
+    sky = build_spatial_bundle(_record_at_site())["sky"]
+    got = next(e for e in sky["dso"] if e["name"] == source.name)
+    alt, az = _altaz_geometric(source.ra_deg, source.dec_deg, _LAT, _LON,
+                               _jd_when())
+
+    assert got["ra_deg"] == source.ra_deg
+    assert got["dec_deg"] == source.dec_deg
+    assert got["alt_deg"] == alt
+    assert got["az_deg"] == az
+    assert got["visible"] is (alt > 0.0)
+    assert sky["dso_honesty"]["altaz_source"] == "geometric"
+    assert sky["dso_honesty"]["refraction"] is False
+    assert sky["dso_honesty"]["proper_motion_applied"] is False
+    assert sky["altaz_pm_applied"] == 0
+    assert sky["altaz_pm_missing"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -229,6 +307,89 @@ def test_missing_audio_kept_with_blocker(tmp_path):
     assert bundle["audio"][0]["path"] == missing
     assert bundle["audio"][0]["label"] == "FM 录音"
     assert f"录音文件不存在：{missing}" in bundle["blockers"]
+
+
+def _write_pcm_wav(path, frames=4):
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(8000)
+        wav.writeframes(struct.pack("<" + "h" * frames, *range(frames)))
+
+
+def _write_invalid_wav(path, kind):
+    if kind == "bad_magic":
+        path.write_bytes(b"RIFFtestWAVE")
+        return
+    _write_pcm_wav(path, frames=0 if kind == "empty_data" else 4)
+    if kind == "empty_data":
+        return
+    raw = bytearray(path.read_bytes())
+    if kind == "bad_riff":
+        struct.pack_into("<I", raw, 4, len(raw))
+    elif kind == "data_out_of_bounds":
+        data_size_at = raw.index(b"data") + 4
+        struct.pack_into("<I", raw, data_size_at, len(raw))
+    elif kind == "truncated":
+        del raw[-2:]
+    elif kind == "partial_frame":
+        data_size_at = raw.index(b"data") + 4
+        struct.pack_into("<I", raw, data_size_at, 7)
+        struct.pack_into("<I", raw, 4, len(raw) - 9)
+        del raw[-1:]
+    else:
+        raise AssertionError(f"unknown fixture: {kind}")
+    path.write_bytes(raw)
+
+
+@pytest.mark.parametrize("kind", [
+    "bad_magic", "bad_riff", "data_out_of_bounds", "truncated",
+    "partial_frame", "empty_data",
+])
+def test_invalid_audio_is_blocked_instead_of_merely_existing(tmp_path, kind):
+    path = tmp_path / f"{kind}.wav"
+    _write_invalid_wav(path, kind)
+
+    bundle = build_spatial_bundle(
+        _record(), audio=[{"path": path.name}], audio_base_dir=str(tmp_path))
+
+    assert bundle["audio"][0]["path"] == path.name
+    assert any(message.startswith(f"录音文件无效或不完整：{path.name}")
+               for message in bundle["blockers"])
+    assert not any(message.startswith(f"录音文件不存在：{path.name}")
+                   for message in bundle["blockers"])
+
+
+def test_audio_base_dir_checks_relative_paths_and_rejects_escape(tmp_path):
+    package = tmp_path / "bundle"
+    audio_dir = package / "audio"
+    audio_dir.mkdir(parents=True)
+    _write_pcm_wav(audio_dir / "rec.wav")
+    _write_pcm_wav(tmp_path / "outside.wav")
+
+    bundle = build_spatial_bundle(
+        _record(),
+        audio=[
+            {"path": "audio/rec.wav"},
+            {"path": "missing.wav"},
+            {"path": "../outside.wav"},
+        ],
+        audio_base_dir=str(package),
+    )
+
+    assert "录音文件不存在：audio/rec.wav" not in bundle["blockers"]
+    assert "录音文件不存在：missing.wav" in bundle["blockers"]
+    assert "录音文件不存在：../outside.wav" in bundle["blockers"]
+
+
+def test_relative_audio_without_base_dir_keeps_cwd_semantics(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _write_pcm_wav(tmp_path / "rec.wav")
+
+    bundle = build_spatial_bundle(_record(), audio=[{"path": "rec.wav"}])
+
+    assert bundle["audio"][0]["path"] == "rec.wav"
+    assert "录音文件不存在：rec.wav" not in bundle["blockers"]
 
 
 # ---------------------------------------------------------------------------
@@ -378,7 +539,7 @@ def test_cli_default_attaches_hyg_stars(tmp_path):
 # ---------------------------------------------------------------------------
 # 10. CLI：--no-stars 不附星
 # ---------------------------------------------------------------------------
-def test_cli_no_stars_yields_empty_sky(tmp_path):
+def test_cli_no_stars_yields_empty_sky(tmp_path, capsys):
     meta_path, _ = _write_sigmf(tmp_path)
     rec = _record(products=[product_from_sigmf(str(meta_path))])
     archive = tmp_path / "obs.observation.json"
@@ -394,6 +555,10 @@ def test_cli_no_stars_yields_empty_sky(tmp_path):
     assert bundle["sky"]["source"] == "none"
     assert bundle["sky"]["total_stars"] == 0
     assert bundle["sky"]["truncated"] is False
+    assert len(bundle["sky"]["dso"]) == 117
+    assert bundle["sky"]["dso_source"]["source"] == "OpenNGC"
+    assert bundle["sky"]["dso_source"]["source_license"] == "CC-BY-SA-4.0"
+    assert "dso=117" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +831,7 @@ def test_cli_audio_out_writes_real_demodulated_wav(tmp_path):
     bundle = json.loads((outdir / "bundle.json").read_text(encoding="utf-8"))
     assert len(bundle["audio"]) == 1
     audio = bundle["audio"][0]
-    assert audio["path"] == str(wav_path)
+    assert audio["path"] == "audio.wav"
     assert audio["label"].startswith("demod:")
     assert audio["label"] == "demod:wfm"
     assert audio["utc"] == rec.started_utc
@@ -696,7 +861,85 @@ def test_cli_audio_out_nfm_uses_narrowband_chain(tmp_path):
     assert pcm.size > 0
     assert np.any(pcm != 0)
     bundle = json.loads((outdir / "bundle.json").read_text(encoding="utf-8"))
+    assert bundle["audio"][0]["path"] == "audio_nfm.wav"
     assert bundle["audio"][0]["label"] == "demod:nfm"
+
+
+# ---------------------------------------------------------------------------
+# 16b. 外部 --audio-out：复制进包，移动包并删源文件后仍可独立读音频
+# ---------------------------------------------------------------------------
+def test_cli_external_audio_out_makes_relocatable_bundle(tmp_path):
+    meta_path, _, rate, n = _write_sigmf_fm(tmp_path)
+    rec = _fm_record(meta_path, rate, n)
+    archive = tmp_path / "obs_fm.observation.json"
+    archive.write_text(rec.to_json(), encoding="utf-8")
+    outdir = tmp_path / "bundle"
+    external_dir = tmp_path / "external"
+    external_dir.mkdir()
+    external_wav = external_dir / "foo.wav"
+
+    rc = _load_cli().main([
+        str(archive), "-o", str(outdir), "--no-stars",
+        "--frames", "2", "--bins", "4",
+        "--audio-out", str(external_wav), "--demod", "wfm",
+    ])
+
+    assert rc == 0
+    copied_wav = outdir / "audio" / "foo.wav"
+    assert external_wav.exists()  # 保留用户指定路径的源文件
+    assert copied_wav.read_bytes() == external_wav.read_bytes()
+    bundle = json.loads((outdir / "bundle.json").read_text(encoding="utf-8"))
+    assert bundle["audio"][0]["path"] == "audio/foo.wav"
+    assert not any("录音文件不存在" in b for b in bundle["blockers"])
+
+    moved = tmp_path / "moved_bundle"
+    outdir.rename(moved)
+    external_wav.unlink()
+    moved_bundle = json.loads(
+        (moved / "bundle.json").read_text(encoding="utf-8"))
+    relative = moved_bundle["audio"][0]["path"]
+    assert relative == "audio/foo.wav"
+    moved_wav = moved / relative
+    data = moved_wav.read_bytes()
+    assert data[:4] == b"RIFF"
+    assert data[8:12] == b"WAVE"
+    with wave.open(str(moved_wav), "rb") as wf:
+        assert wf.getnchannels() == 1
+        assert wf.getsampwidth() == 2
+        assert wf.getframerate() == 48000
+        assert wf.getnframes() > 0
+
+
+def test_cli_external_audio_copy_failure_is_blocker_not_success(
+        tmp_path, monkeypatch):
+    meta_path, _, rate, n = _write_sigmf_fm(tmp_path)
+    rec = _fm_record(meta_path, rate, n)
+    archive = tmp_path / "obs_fm.observation.json"
+    archive.write_text(rec.to_json(), encoding="utf-8")
+    outdir = tmp_path / "bundle"
+    external_dir = tmp_path / "external"
+    external_dir.mkdir()
+    external_wav = external_dir / "foo.wav"
+    cli = _load_cli()
+
+    def fail_copy(source, target):
+        with open(target, "wb") as fh:
+            fh.write(b"RIFF")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cli.shutil, "copyfile", fail_copy)
+    rc = cli.main([
+        str(archive), "-o", str(outdir), "--no-stars",
+        "--frames", "2", "--bins", "4",
+        "--audio-out", str(external_wav), "--demod", "wfm",
+    ])
+
+    assert rc == 0
+    bundle = json.loads((outdir / "bundle.json").read_text(encoding="utf-8"))
+    assert bundle["audio"] == []
+    assert any("包内音频复制失败" in b for b in bundle["blockers"])
+    assert external_wav.exists()
+    assert not (outdir / "audio" / "foo.wav").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -794,6 +1037,19 @@ def test_altaz_missing_time_keeps_stars_bare():
     assert bundle["sky"]["altaz_pm_applied"] == 0
     assert bundle["sky"]["altaz_pm_missing"] == 0
     assert any("没有观测时刻" in b for b in bundle["blockers"])
+
+
+def test_dso_without_time_has_no_altaz_and_honesty_says_unavailable():
+    rec = _record(started_utc=None,
+                  timeline=[{"kind": "record_start", "samples": 0}])
+
+    sky = build_spatial_bundle(rec)["sky"]
+
+    assert sky["dso"]
+    assert all("alt_deg" not in e and "az_deg" not in e and "visible" not in e
+               for e in sky["dso"])
+    assert sky["dso_honesty"]["altaz_source"] == "unavailable"
+    assert sky["dso_honesty"]["refraction"] is False
 
 
 # ---------------------------------------------------------------------------

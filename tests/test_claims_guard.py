@@ -195,6 +195,16 @@ def test_waivers_are_not_stale():
             + "\n  ".join(detail))
 
 
+def test_registered_red_entries_are_not_stale():
+    """K 编号登记也必须只减：断言补证/删除后保留标记不能继续放行。"""
+    measured, _ = _measured()
+    stale = _registered_red_fps() - set(measured)
+    assert not stale, (
+        "known-red 标记已失效（断言已补证或已删除），请删除对应 "
+        "claims-gate-exempt 标记并更新 K 小节：\n  "
+        + "\n  ".join(sorted(stale)))
+
+
 def test_new_claim_without_hash_turns_gate_red(tmp_path):
     """变异反证：新写一条无四元组断言 → 闸门必红。
 

@@ -59,6 +59,8 @@
   "settingsGatewayRoleEyepiece": "接眼（星の同定）",
   "settingsGatewayRoleHandheld": "ハンドヘルド（読み取り専用）",
   "settingsGatewayRoleHeadset": "ヘッドセット（読み取り専用）",
+  "settingsGatewayRoleRepairRequired": "役割の下書きは変更されましたが、保存済みの認証情報は変わりません。再ペアリングしてください。",
+  "settingsGatewayRoleUnconfirmed": "旧認証情報の役割はサーバー確認済みではありません。姿勢を送信する前に再ペアリングしてください。",
   "settingsGatewayCode": "ペアリングコード",
   "settingsGatewayPair": "ペアリング",
   "settingsGatewayUnpair": "ペアリング解除",
@@ -79,16 +81,32 @@
       "items": {"type": "String"}
     }
   },
-  "settingsGatewayPanoramaSummary": "観測地点 {site} · 太陽高度 {sunAlt}° · 天気 {weather} · 宇宙天気 {space} · 欠落 {missing}",
+  "settingsGatewayPanoramaSummary": "観測地点 {site} · 太陽高度 {sunAlt}° · 天気 {weather} · 宇宙天気 {space} · {index} · 欠落 {missing}",
   "@settingsGatewayPanoramaSummary": {
     "placeholders": {
       "site": {"type": "String"},
       "sunAlt": {"type": "String"},
       "weather": {"type": "String"},
       "space": {"type": "String"},
+      "index": {"type": "String"},
       "missing": {"type": "String"}
     }
   },
+  "settingsGatewayIndexKnown": "観星指数 {score} · {level}{detail}",
+  "@settingsGatewayIndexKnown": {
+    "description": "権威端の tonight.index の既知結果。score/level は再計算せず、detail は text を転記",
+    "placeholders": {
+      "score": {"type": "String"},
+      "level": {"type": "String"},
+      "detail": {"type": "String"}
+    }
+  },
+  "settingsGatewayIndexUnknown": "観星指数 不明",
+  "settingsGatewayIndexExcellent": "極良",
+  "settingsGatewayIndexGood": "良好",
+  "settingsGatewayIndexFair": "普通",
+  "settingsGatewayIndexPoor": "不良",
+  "settingsGatewayIndexBad": "不向き",
   "settingsGatewayUnknown": "不明",
   "settingsGatewayWeatherCloud": "雲量 {cloud}%",
   "@settingsGatewayWeatherCloud": {
@@ -127,12 +145,83 @@
     }
   },
   "settingsGatewayStatus": "デスクトップ状態を取得",
-  "settingsGatewayStatusSummary": "観測地点 {station} · SDR {sdr} · 欠落 {missing}",
+  "settingsGatewayStatusStale": "未接続・前回の結果",
+  "settingsGatewayAuthorizationExpired": "認証が無効です。再ペアリングしてください。",
+  "settingsGatewayStatusNoResult": "未接続・結果なし",
+  "settingsGatewayStatusSummary": "観測地点 {station} · SDR {sdr} · GNSS {gnss} · 欠落 {missing}",
+  "settingsGatewayStatusCompactMissing": " · 欠落 {missing}",
+  "@settingsGatewayStatusCompactMissing": {
+    "placeholders": {
+      "missing": {"type": "String"}
+    }
+  },
   "@settingsGatewayStatusSummary": {
     "placeholders": {
       "station": {"type": "String"},
       "sdr": {"type": "String"},
+      "gnss": {"type": "String"},
       "missing": {"type": "String"}
+    }
+  },
+  "settingsGatewayOnline": "オンライン",
+  "settingsGatewayOffline": "オフライン",
+  "settingsGatewaySdrStalled": "オンライン・読み取り停止",
+  "settingsGatewayGnssFix": "オンライン・fix 有効",
+  "settingsGatewayGnssWaitingFix": "オンライン・fix 待機中",
+  "settingsGatewayGnssFixUnknown": "オンライン・fix —",
+  "settingsGatewaySdrDevice": "デバイス {device}",
+  "@settingsGatewaySdrDevice": {
+    "placeholders": {
+      "device": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssPort": "ポート {port}",
+  "@settingsGatewayGnssPort": {
+    "placeholders": {
+      "port": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrReconnect": "自動再接続 {attempts}/{maxAttempts}",
+  "@settingsGatewaySdrReconnect": {
+    "placeholders": {
+      "attempts": {"type": "String"},
+      "maxAttempts": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrReconnectUnlimited": "自動再接続 {attempts} 回目・継続中",
+  "@settingsGatewaySdrReconnectUnlimited": {
+    "placeholders": {
+      "attempts": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrRetry": "{delay} s 後に再試行",
+  "@settingsGatewaySdrRetry": {
+    "placeholders": {
+      "delay": {"type": "String"}
+    }
+  },
+  "settingsGatewayUpdated": "更新 {time}",
+  "@settingsGatewayUpdated": {
+    "placeholders": {
+      "time": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssSatellites": "衛星 {count}",
+  "@settingsGatewayGnssSatellites": {
+    "placeholders": {
+      "count": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssHdop": "HDOP {hdop}",
+  "@settingsGatewayGnssHdop": {
+    "placeholders": {
+      "hdop": {"type": "String"}
+    }
+  },
+  "settingsGatewayReason": "理由 {reason}",
+  "@settingsGatewayReason": {
+    "placeholders": {
+      "reason": {"type": "String"}
     }
   },
   "toastGatewayStatusFailed": "デスクトップ状態の取得に失敗：{reason}",

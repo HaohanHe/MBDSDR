@@ -11,6 +11,10 @@ desktop 里零引用（``PRD-现状对照.md`` §2 第 19 行）。
 ## 诚实边界
 
 * **删除 = 移入 ``_trash/``**，不是物理删除；对话框明确写出这一点。
+* 回收站可单独查看并显式恢复；原路径已有文件时拒绝覆盖，恢复后按磁盘
+  事实重新标注完整/损坏状态。
+* **迁移 = 复制到副本库**，先展示源/目标、数量与容量预演；源文件和源索引
+  不移动、不删除、不覆盖，目标与源库互相包含时拒绝执行。
 * 文件已不存在的条目照样列出并标「文件不存在」，回放按钮置灰并说明原因。
 * 空目录/目录不存在时给出人话，不显示伪造的示例条目。
 * 首次打开若还没有 ``library.json``，会调用 ``reconcile(apply=True)``
@@ -26,11 +30,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from PySide6.QtCore import Qt, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import Qt, QTime, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout,
+    QHeaderView, QLabel, QMessageBox, QPushButton, QTableWidget,
+    QTableWidgetItem, QVBoxLayout,
 )
 
 _STATE_ZH = {
@@ -97,6 +102,8 @@ class RecordingLibraryDialog(QDialog):
         super().__init__(parent)
         self._root = str(root)
         self._entries: list[dict] = []
+        self._show_trashed = False
+        self._refresh_stamp = ""
         self.setWindowTitle("录音库")
         self.resize(940, 540)
         self._build_ui()
@@ -112,6 +119,12 @@ class RecordingLibraryDialog(QDialog):
         self.path_label.setWordWrap(True)
         self.path_label.setStyleSheet("color:#5B7B8C;font-size:11px;")
         outer.addWidget(self.path_label)
+
+        self.show_trash_check = QCheckBox("显示回收站（可恢复）")
+        self.show_trash_check.setToolTip(
+            "在列表中显示已移入回收站的条目；恢复前会再次确认且不覆盖原路径")
+        self.show_trash_check.toggled.connect(self._on_show_trash_toggled)
+        outer.addWidget(self.show_trash_check)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(
@@ -140,8 +153,16 @@ class RecordingLibraryDialog(QDialog):
         self.refresh_btn.setToolTip(
             "重新读取索引并与磁盘核对：新文件纳入、丢文件标出；"
             "只写索引与留痕，不移动/不删除录音")
-        self.refresh_btn.clicked.connect(self.refresh)
+        self.refresh_btn.clicked.connect(self._on_refresh)
         row.addWidget(self.refresh_btn)
+
+        self.migrate_btn = QPushButton("迁移 / 导出副本…")
+        self.migrate_btn.setEnabled(False)
+        self.migrate_btn.setToolTip(
+            "先显示副本预演，再把选中录音（未选则全部）复制到新目录；"
+            "源文件与源索引不移动、不删除、不覆盖")
+        self.migrate_btn.clicked.connect(self._on_migrate)
+        row.addWidget(self.migrate_btn)
 
         self.replay_btn = QPushButton("回放到主窗口")
         self.replay_btn.setEnabled(False)
@@ -152,6 +173,13 @@ class RecordingLibraryDialog(QDialog):
         self.trash_btn.setEnabled(False)
         self.trash_btn.clicked.connect(self._on_trash)
         row.addWidget(self.trash_btn)
+
+        self.restore_btn = QPushButton("恢复选中项")
+        self.restore_btn.setEnabled(False)
+        self.restore_btn.setToolTip(
+            "把选中的回收站录音移回原路径；先确认，遇到已有文件拒绝覆盖")
+        self.restore_btn.clicked.connect(self._on_restore)
+        row.addWidget(self.restore_btn)
 
         self.open_btn = QPushButton("打开目录")
         self.open_btn.clicked.connect(self._on_open_dir)
@@ -176,29 +204,49 @@ class RecordingLibraryDialog(QDialog):
         self.path_label.setText(root)
         self.refresh()
 
+    def _on_show_trash_toggled(self, checked: bool) -> None:
+        self._show_trashed = bool(checked)
+        self.refresh(announce=True)
+
     def _library(self):
         from mbdsdr_ai.recording_library import RecordingLibrary
         return RecordingLibrary(self._root)
 
-    def _set_error(self, text: str) -> None:
+    def _with_refresh_stamp(self, text: str) -> str:
+        return (f"{text} · 最近核对 {self._refresh_stamp}"
+                if self._refresh_stamp else text)
+
+    def _set_error(self, text: str, *, announce: bool = False) -> None:
         self._entries = []
         self.table.setRowCount(0)
         self.table.setVisible(False)
         self.empty_label.setText(text)
         self.empty_label.setVisible(True)
-        self.status.setText(text)
+        if announce:
+            self.status.setText(
+                f"刷新未完成：{self._refresh_stamp} {text}")
+        else:
+            self.status.setText(self._with_refresh_stamp(text))
         self.replay_btn.setEnabled(False)
         self.trash_btn.setEnabled(False)
-        self.replay_btn.setToolTip("没有可回放的条目")
-        self.trash_btn.setToolTip("没有可操作的条目")
+        self.restore_btn.setEnabled(False)
+        self.migrate_btn.setEnabled(False)
+        self.replay_btn.setToolTip("当前没有可回放的录音；请先选择一条已有录音")
+        self.trash_btn.setToolTip("当前没有可操作的录音；请先选择一条已有录音")
 
-    def refresh(self) -> None:
+    def _on_refresh(self) -> None:
+        self.refresh(announce=True)
+
+    def refresh(self, *, announce: bool = False) -> None:
         """重新加载索引并按磁盘核对（首次打开时自动建立索引）。"""
         self.path_label.setText(self._root)
+        self._refresh_stamp = QTime.currentTime().toString("HH:mm:ss.zzz")
+        self.status.setText("正在核对录音库…")
         if not self._root or not os.path.isdir(self._root):
             self._set_error(
                 f"录音目录还不存在：{self._root or '（未设置）'}\n"
-                "先在主窗口录一段，或到「设置 → 数据与操作」改录音目录。")
+                "先在主窗口录一段，或到「设置 → 数据与操作」改录音目录。",
+                announce=announce)
             return
         try:
             lib = self._library()
@@ -207,48 +255,64 @@ class RecordingLibraryDialog(QDialog):
             # 留痕，不移动/不删除录音；指纹只读首尾 64 KiB，不整盘吃 IO。
             made = lib.reconcile(apply=True, scan=True)
             if not made.ok:
-                self._set_error(f"核对录音库失败：{made.message}")
+                self._set_error(f"核对录音库失败：{made.message}",
+                                announce=announce)
                 return
             summary = made.data.get("summary") or {}
             changed = sum(int(v) for v in summary.values()
                           if isinstance(v, int))
             if changed:
                 notes.append(f"已核对磁盘：{changed} 项变化")
-            listed = lib.list_entries()
+            else:
+                notes.append("已核对磁盘：无变化")
+            listed = lib.list_entries(include_trashed=self._show_trashed)
             if not listed.ok:
-                self._set_error(f"读取录音库失败：{listed.message}")
+                self._set_error(f"读取录音库失败：{listed.message}",
+                                announce=announce)
                 return
         except Exception as exc:  # noqa: BLE001 - 必须可见
-            self._set_error(f"读取录音库失败：{type(exc).__name__}: {exc}")
+            self._set_error(f"读取录音库失败：{type(exc).__name__}: {exc}",
+                            announce=announce)
             return
         self._entries = [e for e in listed.data.get("entries", [])
-                         if isinstance(e, dict) and e.get("state") != "trashed"]
+                         if isinstance(e, dict)
+                         and (not self._show_trashed or e.get("state") == "trashed")]
         self._fill_table()
         base = f"共 {len(self._entries)} 条"
         if notes:
             base += " · " + "；".join(notes)
-        self.status.setText(base)
+        self.status.setText(self._with_refresh_stamp(
+            f"已刷新：{base}" if announce else base))
+
+    def _entry_display_path(self, entry: dict) -> str:
+        if entry.get("state") == "trashed" and entry.get("trash_path"):
+            return os.path.normpath(str(entry["trash_path"]))
+        try:
+            return self._library().entry_path(entry)
+        except Exception:
+            return ""
 
     def _fill_table(self) -> None:
         self.table.setRowCount(0)
-        try:
-            lib = self._library()
-        except Exception:
-            lib = None
         for entry in self._entries:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            try:
-                name = os.path.basename(lib.entry_path(entry)) if lib else ""
-            except Exception:
-                name = ""
+            path = self._entry_display_path(entry)
+            name = os.path.basename(path) if path else "（路径未知）"
+            trashed = entry.get("state") == "trashed"
+            if trashed:
+                location = ("回收站（文件存在）"
+                            if path and os.path.exists(path)
+                            else "回收站（文件缺失）")
+            else:
+                location = str(entry.get("notes") or "")
             cells = [
-                name or "（路径未知）",
+                name,
                 _start_time_text(entry),
                 format_duration(entry.get("duration_s")),
                 format_size(entry.get("size_bytes")),
                 state_text(str(entry.get("state") or "")),
-                str(entry.get("notes") or ""),
+                location,
             ]
             for col, text in enumerate(cells):
                 self.table.setItem(row, col, QTableWidgetItem(text))
@@ -257,6 +321,8 @@ class RecordingLibraryDialog(QDialog):
         self.empty_label.setVisible(not has_rows)
         if not has_rows:
             self.empty_label.setText(
+                "回收站里还没有条目。\n取消「显示回收站」可返回正常录音列表。"
+                if self._show_trashed else
                 "这个目录里还没有可列出的录音。\n"
                 "在主窗口录一段后会出现在这里；已移入回收站的条目不显示。")
         self._sync_actions()
@@ -271,20 +337,31 @@ class RecordingLibraryDialog(QDialog):
         return None
 
     def _sync_actions(self) -> None:
+        self.migrate_btn.setEnabled(
+            not self._show_trashed and bool(self._entries)
+            and os.path.isdir(self._root or ""))
+        self.restore_btn.setEnabled(False)
         entry = self._selected_entry()
         if entry is None:
             self.replay_btn.setEnabled(False)
             self.trash_btn.setEnabled(False)
-            self.replay_btn.setToolTip("先选一条录音")
-            self.trash_btn.setToolTip("先选一条录音")
+            self.replay_btn.setToolTip("请先在列表中选择一条录音，再执行回放操作")
+            self.trash_btn.setToolTip("请先在列表中选择一条录音，再执行移入回收站操作")
+            self.restore_btn.setToolTip("请先选择一条回收站录音，再执行恢复操作")
             return
         state = str(entry.get("state") or "")
-        path = ""
-        try:
-            path = self._library().entry_path(entry)
-        except Exception:
-            path = ""
+        path = self._entry_display_path(entry)
         exists = bool(path) and os.path.exists(path)
+        if state == "trashed":
+            self.replay_btn.setEnabled(False)
+            self.replay_btn.setToolTip("回收站条目不能直接回放；请先恢复到原路径")
+            self.trash_btn.setEnabled(False)
+            self.trash_btn.setToolTip("该条已经在回收站中，不能再次移入")
+            self.restore_btn.setEnabled(exists)
+            self.restore_btn.setToolTip(
+                "把这条录音移回原路径；遇到已有文件会拒绝覆盖" if exists else
+                "回收站文件不存在，无法恢复")
+            return
         can_replay = state in _REPLAYABLE and exists
         self.replay_btn.setEnabled(can_replay)
         self.replay_btn.setToolTip(
@@ -293,6 +370,99 @@ class RecordingLibraryDialog(QDialog):
              f"状态「{state_text(state)}」不可回放"))
         self.trash_btn.setEnabled(True)
         self.trash_btn.setToolTip("把文件移入 _trash/ 回收站（不是物理删除）")
+        self.restore_btn.setToolTip("只有回收站条目可以恢复，请先勾选显示回收站")
+
+    # ------------------------------------------------------------------
+    def _on_migrate(self) -> None:
+        """先展示副本预演，再调用库层复制；本方法绝不刷新或改写源库。"""
+        selected = self._selected_entry()
+        chosen = ([selected] if selected is not None else self._entries)
+        chosen = [e for e in chosen
+                  if e.get("state") not in ("trashed", "duplicate")]
+        if not chosen:
+            QMessageBox.information(
+                self, "无法迁移", "当前选择没有可复制的录音。")
+            return
+        dest = QFileDialog.getExistingDirectory(
+            self, "选择迁移副本的目标目录", os.path.dirname(self._root) or "")
+        if not dest:
+            return
+        dest = os.path.realpath(os.path.abspath(dest))
+        root = os.path.realpath(os.path.abspath(self._root))
+        try:
+            common = os.path.commonpath([root, dest])
+        except ValueError:
+            common = ""
+        if os.path.normcase(common) in {
+                os.path.normcase(root), os.path.normcase(dest)}:
+            QMessageBox.warning(
+                self, "目标目录不可用",
+                "目标目录不能是源库本身，也不能位于源库内部或是源库的上级。\n"
+                "请选择一个与源库互不包含的目录。")
+            return
+        try:
+            lib = self._library()
+            paths = [(e, lib.entry_path(e)) for e in chosen]
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "无法预演迁移", f"解析录音路径失败：{exc}")
+            return
+        copyable = []
+        missing = 0
+        total_bytes = 0
+        for entry, path in paths:
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                missing += 1
+                continue
+            copyable.append(entry)
+            total_bytes += size
+        if not copyable:
+            QMessageBox.warning(
+                self, "无法迁移", "所选录音的文件都不存在，未创建任何副本。")
+            return
+        if os.path.exists(os.path.join(dest, lib.filename)):
+            QMessageBox.warning(
+                self, "目标目录不可用",
+                f"目标目录已经有 {lib.filename}。\n"
+                "为避免覆盖，请选择一个没有录音库索引的新目录。")
+            return
+        scope = "当前选中的录音" if selected is not None else "全部可列出录音"
+        answer = QMessageBox.question(
+            self, "迁移副本预演",
+            f"源库：{self._root}\n"
+            f"目标库：{dest}\n"
+            f"范围：{scope}\n"
+            f"将复制：{len(copyable)} 条，合计 {format_size(total_bytes)}\n"
+            f"将跳过：{missing} 条文件不存在\n\n"
+            "此操作只复制数据与索引，不移动、不删除、不覆盖源文件或源索引。"
+            "目标已有同名文件也会跳过。\n"
+            "确认后开始复制吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        entry_ids = [str(e.get("entry_id") or "") for e in copyable]
+        try:
+            result = lib.export_to(dest, entry_ids=entry_ids)
+        except Exception as exc:  # noqa: BLE001
+            self.status.setText(f"迁移未完成：{type(exc).__name__}: {exc}")
+            QMessageBox.warning(
+                self, "迁移未完成",
+                f"{type(exc).__name__}: {exc}\n源库未改动，可修正问题后重试。")
+            return
+        self.status.setText(result.message)
+        if result.ok:
+            QMessageBox.information(
+                self, "副本迁移完成",
+                f"{result.message}\n目标库：{dest}\n源库保持不变。")
+        else:
+            failed = len(result.data.get("failed") or [])
+            skipped = len(result.data.get("skipped") or [])
+            QMessageBox.warning(
+                self, "迁移未完整完成",
+                f"{result.message}\n失败 {failed} 条；跳过 {skipped} 条。\n"
+                "源库未改动；请检查目标目录和磁盘空间后重试。")
 
     # ------------------------------------------------------------------
     def _on_replay(self) -> None:
@@ -311,6 +481,45 @@ class RecordingLibraryDialog(QDialog):
             return
         self.replay_requested.emit(path)
         self.accept()
+
+    def _on_restore(self) -> None:
+        entry = self._selected_entry()
+        if entry is None or entry.get("state") != "trashed":
+            return
+        entry_id = str(entry.get("entry_id") or "")
+        try:
+            lib = self._library()
+            trash_path = self._entry_display_path(entry)
+            original = lib.entry_path(entry)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "无法恢复", f"解析路径失败：{exc}")
+            return
+        if not trash_path or not os.path.exists(trash_path):
+            QMessageBox.warning(
+                self, "无法恢复", "回收站文件已不存在，未改动索引。")
+            self.refresh()
+            return
+        answer = QMessageBox.question(
+            self, "恢复录音",
+            f"把这条录音移回原路径？\n{os.path.basename(trash_path)}\n"
+            f"回收站：{trash_path}\n原路径：{original}\n\n"
+            "不会物理删除；如果原路径已有文件，将拒绝覆盖。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = lib.restore_entry(entry_id, confirm=True)
+        except Exception as exc:  # noqa: BLE001
+            self.status.setText(f"恢复未完成：{type(exc).__name__}: {exc}")
+            QMessageBox.warning(self, "恢复未完成", str(exc))
+            return
+        self.refresh()
+        self.status.setText(result.message)
+        if result.ok:
+            QMessageBox.information(self, "恢复完成", result.message)
+        else:
+            QMessageBox.warning(self, "恢复失败", result.message)
 
     def _on_trash(self) -> None:
         entry = self._selected_entry()

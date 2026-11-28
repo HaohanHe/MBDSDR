@@ -97,6 +97,19 @@ _NO_ENTRY_BY_REASON: Dict[str, tuple] = {
         "audio_start_failed", "audio_output_unavailable", "invalid_text",
         "scan_not_found", "decoder_not_found", "vfo_not_found",
     ),
+    "多设备网关协议细项：code 只经 HTTP JSON 交给手机/PICO；桌面网关显示"
+    "人话状态而非 code，客户端按 error_catalog.suggestion 操作，不设桌面帮助链接": (
+        "paired", "locked", "bad_role", "bad_name", "bad_code",
+        "method_not_allowed", "unauthorized", "panorama_unavailable",
+        "panorama_failed", "panorama_bad_shape", "bad_pose",
+        "passes_unavailable", "passes_failed", "passes_bad_shape",
+        "status_unavailable", "status_failed", "status_bad_shape",
+        "spectrum_unavailable", "spectrum_failed", "spectrum_bad_shape",
+        "sdr_busy_desktop", "sdr_leased", "sdr_lease_stale", "bad_lease_id",
+        "no_lease", "not_holder",
+        "sdr_lease_role_denied", "sdr_not_configured", "sdr_busy_unknown",
+        "bad_purpose",
+    ),
     "内部错误：只用于日志与开发排查，不面向用户操作": ("unexpected_error",),
 }
 

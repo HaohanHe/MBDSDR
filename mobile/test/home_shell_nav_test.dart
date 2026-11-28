@@ -1,11 +1,27 @@
 // 响应式外壳：窄屏底部导航收敛为 5 项（Material 3 建议 ≤5），
 // 「活动记录」收进 AppBar 历史入口；宽屏 NavigationRail 保留 6 项。
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/app/home_shell.dart';
+import 'package:mbdsdr_mobile/app/station_controller.dart';
+import 'package:mbdsdr_mobile/app/tokens.dart';
+import 'package:mbdsdr_mobile/gnss/nmea_parser.dart';
+import 'package:mbdsdr_mobile/gnss/usb_gnss_controller.dart';
+import 'package:mbdsdr_mobile/gnss/usb_serial_port.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
+import 'package:mbdsdr_mobile/models/satellite.dart';
+import 'package:mbdsdr_mobile/pages/chat_page.dart';
+import 'package:mbdsdr_mobile/pages/pointing_page.dart';
+import 'package:mbdsdr_mobile/pages/settings_page.dart';
+import 'package:mbdsdr_mobile/pages/sky_page.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
+import 'package:mbdsdr_mobile/widgets/desktop_hardware_status_line.dart';
 import 'package:provider/provider.dart';
 
 class _MemKv implements KvStore {
@@ -39,24 +55,493 @@ class _MemSecure implements SecureStore {
   Future<void> delete(String k) async {}
 }
 
+String _statusPayload({
+  DateTime? at,
+  bool sdrConnected = true,
+  bool? stalled = false,
+  bool gnssConnected = true,
+  bool fix = true,
+  List<String> missing = const <String>[],
+}) {
+  final DateTime timestamp = at ?? DateTime.utc(2026, 11, 26, 7);
+  final String atUtc = timestamp.toUtc().toIso8601String();
+  return jsonEncode(<String, Object?>{
+    'schema': 'mbdsdr.desktop-status/1',
+    'authority': 'desktop',
+    'at_utc': atUtc,
+    'station': null,
+    'sdr': <String, Object?>{
+      'connected': sdrConnected,
+      'stalled': stalled,
+      if (sdrConnected) 'last_update_utc': atUtc,
+    },
+    'gnss': <String, Object?>{
+      'connected': gnssConnected,
+      'fix': fix,
+      if (fix) 'last_update_utc': atUtc,
+    },
+    'missing': missing,
+  });
+}
+
+String _nmea(String body) =>
+    '\$$body*${nmeaChecksum(body).toRadixString(16).padLeft(2, '0').toUpperCase()}\r\n';
+
 /// 测试壳固定源语言 zh（gen-l10n delegates + 显式 locale），
 /// 既有标签断言与源语言真值一致。
-Widget _wrap(SettingsService settings, RadioController radio) => MaterialApp(
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('zh'),
-      home: MultiProvider(
-        providers: <ChangeNotifierProvider<ChangeNotifier>>[
-          ChangeNotifierProvider<SettingsService>.value(value: settings),
-          ChangeNotifierProvider<RadioController>.value(value: radio),
-        ],
-        child: const HomeShell(),
-      ),
-    );
+Widget _wrap(
+  SettingsService settings,
+  RadioController radio, {
+  DeviceGatewayStatusController? statusController,
+  UsbGnssController? usbGnss,
+  StationController? stations,
+  Widget Function(SettingsService settings, RadioApi radio)?
+  settingsPageBuilder,
+}) => MaterialApp(
+  debugShowCheckedModeBanner: false,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: const Locale('zh'),
+  home: MultiProvider(
+    providers: <ChangeNotifierProvider<ChangeNotifier>>[
+      ChangeNotifierProvider<SettingsService>.value(value: settings),
+      ChangeNotifierProvider<RadioController>.value(value: radio),
+      if (statusController != null)
+        ChangeNotifierProvider<DeviceGatewayStatusController>.value(
+          value: statusController,
+        ),
+      if (usbGnss != null)
+        ChangeNotifierProvider<UsbGnssController>.value(value: usbGnss),
+      if (stations != null)
+        ChangeNotifierProvider<StationController>.value(value: stations),
+    ],
+    child: HomeShell(settingsPageBuilder: settingsPageBuilder),
+  ),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('应用壳把同一有效站址状态接入天空、指天和 AI', (tester) async {
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    final radio = RadioController();
+    final port = FakeUsbSerialPort(
+      devices: const [
+        UsbDeviceInfo(
+          deviceId: 1,
+          productName: 'USB GNSS',
+          manufacturerName: 'test',
+          vidPid: '1546:01A9',
+          hasBulkIn: true,
+          serialCandidate: true,
+        ),
+      ],
+    );
+    final usb = UsbGnssController(port: port, clock: () => DateTime.utc(2026, 1, 1, 7, 25, 45));
+    final stations = StationController(
+      usbGnss: usb,
+      manualStationNotifier: settings,
+      manualStationProvider: () => settings.hasManualStation
+          ? Station(
+              lat: settings.stationLat!,
+              lon: settings.stationLon!,
+              alt: settings.stationAlt!,
+            )
+          : null,
+    );
+    addTearDown(port.dispose);
+    addTearDown(usb.dispose);
+    addTearDown(stations.dispose);
+    usb.start();
+
+    Future<Map<String, dynamic>> predictWithoutName() async {
+      final ChatPage chat = tester.widget<ChatPage>(
+        find.byType(ChatPage, skipOffstage: false),
+      );
+      final tool = chat.clientFactory().tools.firstWhere(
+        (tool) => tool.name == 'predict_passes',
+      );
+      return jsonDecode(await tool.execute(<String, dynamic>{}))
+          as Map<String, dynamic>;
+    }
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, usbGnss: usb, stations: stations),
+    );
+    await tester.pump();
+    final SkyPage sky = tester.widget<SkyPage>(
+      find.byType(SkyPage, skipOffstage: false),
+    );
+    expect(sky.stationController, same(stations));
+    expect(sky.usbGnss, same(usb));
+    expect((await predictWithoutName())['error'], contains('测站坐标'));
+
+    port.emit(
+      Uint8List.fromList(
+        utf8.encode(
+          _nmea(
+            'GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(stations.station?.lat, 10);
+    // 站址已有效，工具应通过站址门并继续校验参数；此处不联网、不预测。
+    expect((await predictWithoutName())['error'], contains('satellite_name'));
+
+    await tester.tap(find.text('天空'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('指天视图'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final PointingPage pointing = tester.widget<PointingPage>(
+      find.byType(PointingPage),
+    );
+    expect(pointing.stationController, same(stations));
+
+    await usb.stop();
+    await tester.pump();
+    expect(stations.station, isNull);
+    expect((await predictWithoutName())['error'], contains('测站坐标'));
+    expect(find.text('未设置本站坐标'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('桌面硬件状态健康分类覆盖在线、停顿、等待定位、离线与未知', () async {
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.deviceGatewayToken = 'tok-1';
+
+    Future<DeviceGatewayHealth> healthFor(String payload) async {
+      final controller = DeviceGatewayStatusController(
+        settings: settings,
+        clock: () => DateTime.utc(2026, 11, 26, 7),
+        clientBuilder: (String host, int port) => DeviceGatewayClient(
+          host: host,
+          port: port,
+          transport:
+              (
+                Uri url,
+                String method,
+                Map<String, String> headers,
+                String? body,
+              ) async => GatewayHttpResponse(200, payload),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.refresh();
+      return controller.health;
+    }
+
+    expect(await healthFor(_statusPayload()), DeviceGatewayHealth.online);
+    expect(
+      await healthFor(_statusPayload(stalled: true)),
+      DeviceGatewayHealth.warning,
+    );
+    expect(
+      await healthFor(_statusPayload(fix: false)),
+      DeviceGatewayHealth.warning,
+    );
+    expect(
+      await healthFor(_statusPayload(sdrConnected: false)),
+      DeviceGatewayHealth.offline,
+    );
+    expect(
+      await healthFor(_statusPayload(stalled: null)),
+      DeviceGatewayHealth.unknown,
+    );
+
+    var offline = false;
+    final staleController = DeviceGatewayStatusController(
+      settings: settings,
+      clock: () => DateTime.utc(2026, 11, 26, 7),
+      clientBuilder: (String host, int port) => DeviceGatewayClient(
+        host: host,
+        port: port,
+        transport:
+            (
+              Uri url,
+              String method,
+              Map<String, String> headers,
+              String? body,
+            ) {
+              if (offline) throw const DeviceGatewayException('offline');
+              return Future<GatewayHttpResponse>.value(
+                GatewayHttpResponse(200, _statusPayload()),
+              );
+            },
+      ),
+    );
+    addTearDown(staleController.dispose);
+    await staleController.refresh();
+    offline = true;
+    await staleController.refresh(automatic: true);
+    expect(staleController.stale, isTrue);
+    expect(staleController.health, DeviceGatewayHealth.warning);
+  });
+
+  testWidgets('未进入设置页时主界面常驻显示桌面 SDR/GNSS', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.deviceGatewayToken = 'tok-1';
+    final radio = RadioController();
+    int statusRequests = 0;
+    final statusController = DeviceGatewayStatusController(
+      settings: settings,
+      clock: () => DateTime.utc(2026, 11, 26, 7),
+      clientBuilder: (String host, int port) => DeviceGatewayClient(
+        host: host,
+        port: port,
+        transport:
+            (
+              Uri url,
+              String method,
+              Map<String, String> headers,
+              String? body,
+            ) async {
+              statusRequests += 1;
+              return GatewayHttpResponse(
+                200,
+                _statusPayload(
+                  stalled: true,
+                  missing: const <String>['station'],
+                ),
+              );
+            },
+      ),
+    );
+    addTearDown(statusController.dispose);
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, statusController: statusController),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(statusRequests, 1);
+    expect(
+      find.text('SDR 在线·读停顿 · GNSS 在线·fix 有效 · 缺项 station'),
+      findsOneWidget,
+    );
+    final dot = tester.widget<Container>(
+      find.descendant(
+        of: find.byType(DesktopHardwareStatusLine),
+        matching: find.byType(Container),
+      ),
+    );
+    expect((dot.decoration! as BoxDecoration).color, AppTokens.warning);
+    expect(find.text('rtl_tcp 未连接'), findsOneWidget);
+    expect(find.textContaining('tok-1'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    settings.deviceGatewayToken = '';
+    await tester.pump();
+    expect(find.text('SDR 在线·读停顿 · GNSS 在线·fix 有效 · 缺项 station'), findsNothing);
+    expect(find.text('rtl_tcp 未连接'), findsOneWidget);
+  });
+
+  testWidgets('HomeShell 与设置页共用 controller 时 3 秒只请求一次', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.deviceGatewayToken = 'tok-1';
+    final radio = RadioController();
+    int statusRequests = 0;
+    Future<GatewayHttpResponse> transport(
+      Uri url,
+      String method,
+      Map<String, String> headers,
+      String? body,
+    ) async {
+      statusRequests += 1;
+      return GatewayHttpResponse(200, _statusPayload(fix: false));
+    }
+
+    DeviceGatewayClient buildClient(String host, int port) =>
+        DeviceGatewayClient(host: host, port: port, transport: transport);
+    final statusController = DeviceGatewayStatusController(
+      settings: settings,
+      clock: () => DateTime.utc(2026, 11, 26, 7),
+      clientBuilder: buildClient,
+    );
+    addTearDown(statusController.dispose);
+
+    await tester.pumpWidget(
+      _wrap(
+        settings,
+        radio,
+        statusController: statusController,
+        settingsPageBuilder: (SettingsService s, RadioApi r) => SettingsPage(
+          settings: s,
+          radio: r,
+          gatewayClientBuilder: buildClient,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(statusRequests, 0);
+
+    // IndexedStack 会预先构建设置页，但两个页面只能共享应用级这一个轮询。
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(statusRequests, 1);
+  });
+
+  testWidgets('桌面状态快照超过 TTL 自动陈旧，刷新成功恢复', (tester) async {
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.deviceGatewayToken = 'tok-1';
+    var now = DateTime.utc(2026, 11, 26, 7);
+    Duration monotonic = Duration.zero;
+    final controller = DeviceGatewayStatusController(
+      settings: settings,
+      clock: () => now,
+      monotonicClock: () => monotonic,
+      statusTtl: const Duration(seconds: 6),
+      pollInterval: const Duration(hours: 1),
+      clientBuilder: (String host, int port) => DeviceGatewayClient(
+        host: host,
+        port: port,
+        transport:
+            (
+              Uri url,
+              String method,
+              Map<String, String> headers,
+              String? body,
+            ) async => GatewayHttpResponse(200, _statusPayload(at: now)),
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    expect(controller.health, DeviceGatewayHealth.online);
+    expect(controller.stale, isFalse);
+
+    monotonic = const Duration(seconds: 7);
+    now = now.add(const Duration(seconds: 7));
+    expect(controller.stale, isTrue);
+    expect(controller.health, DeviceGatewayHealth.warning);
+
+    await controller.refresh();
+    expect(controller.stale, isFalse);
+    expect(controller.health, DeviceGatewayHealth.online);
+
+    settings.deviceGatewayToken = '';
+    expect(controller.rawStatus, isNull);
+    expect(controller.stale, isFalse);
+  });
+
+  testWidgets('网关 401 清失效凭据、停止轮询，重新配对后恢复', (tester) async {
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.deviceGatewayToken = 'tok-1';
+    settings.deviceGatewayDeviceId = 'dev-1';
+    var unauthorized = false;
+    var requests = 0;
+    final controller = DeviceGatewayStatusController(
+      settings: settings,
+      clock: () => DateTime.utc(2026, 11, 26, 7),
+      pollInterval: const Duration(milliseconds: 10),
+      clientBuilder: (String host, int port) => DeviceGatewayClient(
+        host: host,
+        port: port,
+        transport:
+            (
+              Uri url,
+              String method,
+              Map<String, String> headers,
+              String? body,
+            ) async {
+              requests += 1;
+              return unauthorized
+                  ? const GatewayHttpResponse(401, '{"reason":"token expired"}')
+                  : GatewayHttpResponse(200, _statusPayload());
+            },
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    expect(controller.health, DeviceGatewayHealth.online);
+    unauthorized = true;
+    await controller.refresh(automatic: true);
+
+    expect(controller.authorizationExpired, isTrue);
+    expect(controller.summary, isNull);
+    expect(controller.stale, isFalse);
+    expect(controller.health, DeviceGatewayHealth.unknown);
+    expect(controller.lastError, contains('鉴权'));
+    expect(settings.deviceGatewayToken, isEmpty);
+    expect(settings.deviceGatewayDeviceId, isEmpty);
+    final int stoppedAt = requests;
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(requests, stoppedAt);
+
+    var notifications = 0;
+    controller.addListener(() => notifications += 1);
+    settings.clearDeviceGatewayAuthorizationFailure();
+    expect(controller.authorizationExpired, isFalse);
+    expect(notifications, 1);
+
+    unauthorized = false;
+    settings.deviceGatewayToken = 'tok-2';
+    settings.deviceGatewayDeviceId = 'dev-2';
+    expect(controller.authorizationExpired, isFalse);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(requests, greaterThan(stoppedAt));
+    expect(controller.health, DeviceGatewayHealth.online);
+  });
+
+  testWidgets('主界面把 401 显示为鉴权失效而非未联网', (tester) async {
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.deviceGatewayToken = 'tok-1';
+    final controller = DeviceGatewayStatusController(
+      settings: settings,
+      clientBuilder: (String host, int port) => DeviceGatewayClient(
+        host: host,
+        port: port,
+        transport:
+            (
+              Uri url,
+              String method,
+              Map<String, String> headers,
+              String? body,
+            ) async => const GatewayHttpResponse(401, '{"reason":"expired"}'),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh(automatic: true);
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, statusController: controller),
+    );
+    await tester.pump();
+
+    expect(find.text('鉴权失效，请重新配对'), findsOneWidget);
+    expect(find.textContaining('未联网·上次结果'), findsNothing);
+    final dot = tester.widget<Container>(
+      find.descendant(
+        of: find.byType(DesktopHardwareStatusLine),
+        matching: find.byType(Container),
+      ),
+    );
+    expect((dot.decoration! as BoxDecoration).color, AppTokens.textSecondary);
+  });
 
   testWidgets('窄屏(360)底栏 5 项，不含「活动」，AppBar 有历史入口', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -75,9 +560,11 @@ void main() {
       find.byType(BottomNavigationBar),
     );
     expect(bar.items.length, 5, reason: '窄屏底栏应收敛为 5 项');
-    expect(bar.items.any((BottomNavigationBarItem i) => i.label == '活动'),
-        isFalse,
-        reason: '「活动记录」应从窄屏底栏移除，收进 AppBar');
+    expect(
+      bar.items.any((BottomNavigationBarItem i) => i.label == '活动'),
+      isFalse,
+      reason: '「活动记录」应从窄屏底栏移除，收进 AppBar',
+    );
 
     // AppBar 历史入口存在（窄屏进入活动记录的通道）。
     expect(find.byIcon(Icons.history), findsOneWidget);
@@ -97,8 +584,7 @@ void main() {
 
     expect(find.byType(NavigationRail), findsOneWidget);
     final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-    expect(rail.destinations.length, 6,
-        reason: '宽屏 Rail 不拥挤，保留全部 6 个目的地');
+    expect(rail.destinations.length, 6, reason: '宽屏 Rail 不拥挤，保留全部 6 个目的地');
     // 宽屏不出现底栏。
     expect(find.byType(BottomNavigationBar), findsNothing);
   });

@@ -9,10 +9,13 @@
 1. connected=True + stalled=True → 含「无样本/超时」，用 warning token；
 2. connected=True + stalled=False → 保持原有连接文案，不误染；
 3. connected=False → 仍「未连接」，不冒读停顿告警；
-4. 快照读取抛异常 → 面板不抛，保持原样。
+4. 快照读取抛异常 → 面板不抛，保持原样；
+5. 注入 provider=stalled 而全局单例=healthy → 仍显示无样本；
+6. MainWindow 状态面板与 /status 共用当前后端专用快照。
 """
 import os
 import sys
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MBDSDR_NULL_AUDIO", "1")
@@ -26,8 +29,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import mbdsdr_ai.runtime_sources as runtime_sources  # noqa: E402
+from desktop import status_panel as status_panel_module  # noqa: E402
 from desktop.status_panel import StatusPanel  # noqa: E402
-from desktop.tokens import tokens  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -58,6 +61,23 @@ def _patch(monkeypatch, **sdr):
 
 
 class TestSdrStalled:
+    def test_injected_stalled_provider_overrides_healthy_global_singleton(
+            self, monkeypatch):
+        _patch(monkeypatch, connected=True, stalled=False)
+        device = _Snap({"connected": True, "stalled": True,
+                        "last_read_reason": "当前后端读超时"})
+        panel = StatusPanel(runtime_snapshot_provider=device.snapshot)
+        panel.on_connection_changed(True, "已连接: Fake SDR")
+        panel.update_from_backend(None)
+
+        assert panel.conn_status.text() == "已连接 · 无样本（超时）"
+        assert panel.conn_status.toolTip() == "当前后端读超时"
+
+        device.sdr.update(stalled=False, last_read_reason="")
+        panel.update_from_backend(None)
+        assert panel.conn_status.text() == "已连接: Fake SDR"
+        assert panel.conn_status.toolTip() == ""
+
     def test_stalled_shows_no_samples_with_warning_token(self, monkeypatch):
         _patch(monkeypatch, connected=True, stalled=True,
                last_read_reason="超时未收到样本（2.0s 内无返回）")
@@ -69,7 +89,7 @@ class TestSdrStalled:
         assert "无样本" in text
         assert "超时" in text
         assert "正常" not in text
-        assert tokens().status_color("warning") in panel.conn_status.styleSheet()
+        assert status_panel_module.tokens().status_color("warning") in panel.conn_status.styleSheet()
         # 原因落到 tooltip，排查时不用去翻日志
         assert "超时未收到样本" in panel.conn_status.toolTip()
 
@@ -80,7 +100,7 @@ class TestSdrStalled:
         panel.update_from_backend(None)
 
         assert panel.conn_status.text() == "已连接: Fake SDR"
-        assert tokens().status_color("warning") not in panel.conn_status.styleSheet()
+        assert status_panel_module.tokens().status_color("warning") not in panel.conn_status.styleSheet()
         assert panel.conn_status.toolTip() == ""
 
     def test_stall_clears_back_to_existing_text(self, monkeypatch):
@@ -136,6 +156,44 @@ class TestDirectBackendConnCard:
     卡，直连路径只调 ``set_sdr_connected``。
     """
 
+    def test_main_window_panel_uses_current_backend_snapshot(
+            self, monkeypatch, isolated_profile):
+        _patch(monkeypatch, connected=True, stalled=False)
+        import main_window as mw
+
+        window = mw.MainWindow()
+        try:
+            monkeypatch.setattr(
+                window, "_resolve_device_display_name",
+                lambda backend: ("Fake SDR", "audit-0001"))
+            window._active_sdr_backend = SimpleNamespace(
+                device=SimpleNamespace(name="Fake SDR", serial="audit-0001"),
+                status=SimpleNamespace(connected=True, link_state="stale",
+                                       error="", last_data_age_s=None),
+                stalled=True, last_read_reason="当前后端读超时")
+            window._gnss = SimpleNamespace(
+                is_connected=True, stop=lambda: None,
+                get_position=lambda: {
+                    "source": "real", "lat_deg": 31.230416,
+                    "lon_deg": 121.473701, "antenna": "open",
+                })
+            panel = window.status_panel
+            panel.on_connection_changed(True, "已连接: Fake SDR")
+            panel.update_from_backend(None)
+            assert panel.conn_status.text() == "已连接 · 无样本（超时）"
+
+            panel.update_gnss({
+                "source": "real", "latitude": 31.230416,
+                "longitude": 121.473701,
+            })
+            assert panel.gps_fix.text() == "已定位 · 天线开路"
+        finally:
+            window._active_sdr_backend = None
+            window._stop_sdr_auto_reconnect()
+            window.close()
+            window.deleteLater()
+            app.processEvents()
+
     def test_set_sdr_connected_true_marks_on(self, monkeypatch):
         _patch(monkeypatch, connected=True, stalled=False)
         panel = StatusPanel()
@@ -144,6 +202,7 @@ class TestDirectBackendConnCard:
 
         assert panel.conn_indicator.text() == "ON"
         assert panel.conn_status.text() == "已连接: RTL-SDR #0"
+        assert status_panel_module.tokens().status_color("success") in panel.conn_indicator.styleSheet()
 
     def test_set_sdr_connected_false_marks_off(self, monkeypatch):
         _patch(monkeypatch, connected=False, stalled=False)
@@ -153,6 +212,7 @@ class TestDirectBackendConnCard:
 
         assert panel.conn_indicator.text() == "OFF"
         assert panel.conn_status.text() == "未连接"
+        assert status_panel_module.tokens().status_color("danger") in panel.conn_indicator.styleSheet()
 
     def test_specific_failure_reason_not_overwritten(self, monkeypatch):
         """worker 给出的具体失败原因不能被直连路径的占位文案盖掉。"""

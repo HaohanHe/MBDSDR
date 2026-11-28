@@ -23,8 +23,9 @@
     同时声明整段工具，必须对上一个登记的真实 handler；一条 U 登记多个 handler
     时（U.8 的 7 个 `_lt_*`）允许在所在函数范围内对上登记名，单符号条目不放宽。
 
-历史缺口（`mcp_server.py` 解码器长尾）已由 U.8 补齐，`_PENDING` 现为空；
-新缺口不再给白名单，直接红。`_PENDING` 机制保留给将来「先报后补」的存量缺口：
+历史缺口（`mcp_server.py` 解码器长尾）已由 U.8 补齐。`_PENDING` 现仅保留
+三条 HEAD 既有 `docs/COORDINATION.md` 历史正文：它们没有可匹配的附 U 后端，
+且正文受追加约束，不能在本轮改写。新缺口不再给白名单，直接红；`_PENDING`
 条目必须仍然存在且仍未覆盖，补上 U 后本检查会红并提示销账（棘轮）。
 """
 import ast
@@ -43,10 +44,21 @@ CELL_KEYS = ("哪条路径", "验了什么", "没验什么", "怎么验")
 _PATH_RE = re.compile(r"([\w./]+\.py):([A-Za-z_][\w.]*)")
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{3,}")
 
-# 存量缺口白名单（棘轮）。当前为空：mcp_server 解码器长尾已由 U.8 补齐。
-# 将来「先报后补」时在此登记：(文件, 该行锚点, 缺什么)。锚点是字面量，行号会漂；
-# 条目消失或变得「已被 U 覆盖」都说明该销账了。
-_PENDING = []
+# 存量缺口白名单（棘轮）：仅三条 HEAD 既有协作正文，缺可匹配的附 U 后端。
+# 锚点是完整规范化历史行，行号会漂；条目消失、被 U 覆盖或同句追加新声明
+# 都说明该销账/重新收口，不能靠子串把新声明一起放行。
+_PENDING = [
+    ("docs/COORDINATION.md",
+     "- 指天视图的方位/仰角来自模拟器虚拟传感器（罗盘 ±0°、仰角 −0°），真机未验。",
+     "历史句未点名附 U 后端；由文档 owner 补 PICO 路径与验证四元组"),
+    ("docs/COORDINATION.md",
+     "和「真机未验」混在一起，也避免把「设计不采用」的项当成欠账。",
+     "规则解说被扫描为能力声明；由文档 owner 消歧或补对应后端"),
+    ("docs/COORDINATION.md",
+     "| 6 阶段 3 SDR 授权 / rtl_tcp | 网关授权用例 + 回环 TCP + "
+     "`SdrSession`/`SdrPanel`（峰值/瀑布） | 软件绿，真机未验 |",
+     "历史表只点名 SdrSession/SdrPanel；由文档 owner 补附 U 覆盖"),
+]
 
 # 显式豁免：文件/区段 + 理由（必须能打印出来，不是默默跳过）。
 _SELF_EXEMPT = "检查自身的判据文本与规则说明，不是能力声明"
@@ -263,6 +275,12 @@ def _scan(entries):
     return covered, violations, exemptions
 
 
+def _pending_covers(rel: str, text: str) -> bool:
+    """只放行完整历史行；同句追加的新声明必须重新收口。"""
+    return any(rel == pending_rel and text == anchor
+               for pending_rel, anchor, _ in _PENDING)
+
+
 def _report(rows):
     return "\n".join(
         f"  - {r['rel']}:{r['line']}  {r['text'][:100]}\n    缺：{r['why']}"
@@ -283,10 +301,8 @@ def test_unverified_claims_have_appendix_u_entry():
     """每处「代码已接、真机未验」都要有按后端/路径对得上的 U 条目。"""
     entries, _, _, _ = _u_entries()
     covered, violations, _ = _scan(entries)
-    pending_keys = {(rel, anchor) for rel, anchor, _ in _PENDING}
     unexplained = [v for v in violations
-                   if not any(v["rel"] == rel and anchor in v["text"]
-                              for rel, anchor in pending_keys)]
+                   if not _pending_covers(v["rel"], v["text"])]
     assert not unexplained, (
         f"{len(unexplained)} 处「代码已接、真机未验」没有对应的附 U 条目：\n"
         + _report(unexplained)
@@ -303,12 +319,22 @@ def test_existing_gaps_are_tracked_and_still_open():
     _, violations, _ = _scan(entries)
     problems = []
     for rel, anchor, need in _PENDING:
-        hits = [v for v in violations if v["rel"] == rel and anchor in v["text"]]
+        hits = [v for v in violations
+                if v["rel"] == rel and _pending_covers(rel, v["text"])]
         if not hits:
             problems.append(
                 f"{rel} 里的待补条目（锚点 {anchor!r}）已消失或已被附 U 覆盖——"
                 "若已补 U 条目，请从 _PENDING 移除该行（{0}）".format(need))
     assert not problems, "待补清单与现状不一致：\n  - " + "\n  - ".join(problems)
+
+
+def test_pending_requires_exact_historical_line():
+    """反证：历史行后追加新声明不能借子串锚点一起被放行。"""
+    rel, anchor, _ = _PENDING[0]
+    assert _pending_covers(rel, anchor)
+    appended = anchor + " 另一条路径也已接线，仍需真机验证。"
+    assert not _pending_covers(rel, appended)
+    assert not _pending_covers("docs/other.md", anchor)
 
 
 def test_rule_text_and_self_are_explicitly_exempted():

@@ -1512,13 +1512,18 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 sidecar + 采样率变更跟随的记录，然后在该行补
 `<hash> — <path>:<line> — <改动后字面量>` 四元组。缺任一项都保持红。
 
-**机器出口**：`tests/test_claims_guard.py::_registered_red_fps` 只认下面这一行标记。
-出口 fail closed，四条都查：① K 编号非空且本文件有该小节；② 该 K 的小节标题
-**有且只有一个**（重号无法消歧 → 红）；③ 标记必须落在该小节正文内（挂到别的小节
-下 → 红）；④ 该小节正文必须提到被登记的文档路径（只借号 → 红）。这条出口只放行
-**已登记**的那一条断言，不放行任何新断言。
+**原机器出口（2026-11-26 已销账）**：`tests/test_claims_guard.py::_registered_red_fps`
+曾只认 K25 小节内的 `claims-gate-exempt` 标记。该出口 fail closed，四条都查：
+① K 编号非空且本文件有该小节；② 该 K 的小节标题**有且只有一个**（重号无法
+消歧 → 红）；③ 标记必须落在该小节正文内（挂到别的小节下 → 红）；④ 该小节
+正文必须提到被登记的文档路径（只借号 → 红）。这条出口只放行**已登记**的那一条
+断言，不放行任何新断言；当前标记已按下方销账记录删除。
 
-<!-- claims-gate-exempt: K25 docs/real_hw_acceptance_20261103.md#37c1a8926f3a -->
+**2026-11-26 销账**：新增 known-red 失效棘轮后复跑，指纹 `37c1a8926f3a`
+已不在当前未证实断言集合中；对应 `claims-gate-exempt` 标记已删除。本节仅保留
+历史事故记录，不再放行任何断言。
+
+<!-- K25 原 claims-gate-exempt: docs/real_hw_acceptance_20261103.md#37c1a8926f3a（已销账） -->
 
 
 
@@ -1550,3 +1555,42 @@ sidecar + 采样率变更跟随的记录，然后在该行补
 
 <!-- claims-gate-exempt: K26 docs/COORDINATION.md#92c3474fea24 -->
 <!-- claims-gate-exempt: K26 docs/COORDINATION.md#e11553c8edbb -->
+
+---
+
+## K27 — 历史协作正文与 PRD 的十条存量断言缺四元组（2026-11-26，存量）
+
+**现象**：`tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims`
+在 `docs/COORDINATION.md` 与 `docs/PRD-现状对照.md` 报出十条「未证实（无 hash）」。
+该测试扫描整个工作树，不以名称为准判定增量；十条字面量均存在于 HEAD
+`e6cb0f31ceb066a0f1346017de9c9139469dc496`，本轮未改写。
+
+**分类**：存量。`docs/COORDINATION.md` 当前只追加 §6.1 登记行，正文历史行按
+§6.1.8 不得改写；`docs/PRD-现状对照.md` 的对应行也未在本轮改动。十条断言缺少
+可复核四元组，不能靠补一个任意 hash 冒充证据。
+
+**为什么不改历史正文**：协作正文有单写者与追加约束，PRD 行属于既有现状结论；
+在没有新证据前改写文字只会制造未经复核的新断言。此处按 K26 的机器出口登记
+精确指纹，不放行后续新增或改写。
+
+**复跑命令**：
+
+```bash
+PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest \
+  tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims -q
+```
+
+**转绿条件（唯一）**：文档 owner 为每条结论补齐可复核四元组，或在取得新证据后
+按正文约束改写并删除对应 K27 标记。任一标记失效时由
+`test_registered_red_entries_are_not_stale` 判红；本登记不覆盖新断言。
+
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#9cfa87155f6c -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#5a7f0b419127 -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#373bb1a62a77 -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#249bd7bb13ae -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#bac196bf4060 -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#a5d4cda57be6 -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#e3e9f64952b6 -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#a12c55f06485 -->
+<!-- claims-gate-exempt: K27 docs/COORDINATION.md#e1333f627f5a -->
+<!-- claims-gate-exempt: K27 docs/PRD-现状对照.md#127663634178 -->

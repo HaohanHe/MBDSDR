@@ -75,6 +75,16 @@ Repository = "https://github.com/mbdsdr/mbdsdr"
 [project.scripts]
 mbdsdr-ai = "mbdsdr_ai.core.cli:main"
 
+[tool.setuptools]
+# NOTICE 引用的 GPL/LGPL 全文必须进入 wheel 的 dist-info/licenses/ 与 sdist；
+# 只靠 setuptools 默认的 LICENSE/NOTICE 匹配会漏掉 third_party_licenses/。
+license-files = [
+    "LICENSE",
+    "NOTICE.md",
+    "LICENSING.md",
+    "third_party_licenses/*.txt",
+]
+
 [tool.setuptools.packages.find]
 include = ["mbdsdr_ai*"]
 exclude = ["mbdsdr_ai.tests*"]

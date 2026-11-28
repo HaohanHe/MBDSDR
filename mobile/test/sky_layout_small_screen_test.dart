@@ -18,7 +18,11 @@ class _AvailableLocation implements LocationService {
   @override
   LocationStatus get status => LocationStatus.available;
   @override
-  Station? get station => const Station(lat: 31.25, lon: 121.5);
+  Station? get station => StationObservation(
+    lat: 31.25,
+    lon: 121.5,
+    observedAt: DateTime.now(),
+  );
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override

@@ -216,6 +216,8 @@ def test_main_window_passthrough_tooltips_self_describe(qapp):
         w._refresh_tx_capability_label()
         w._show_no_rtl_hint(
             "SDR 未连接：按 Esc 回主界面，点工具栏「连接」选设备。")
+        w._apply_stargazing_chip(
+            {"ok": False, "reason": "未设置站址，不按别处云量给分"})
 
     _, calls = _record(MainWindow, [triggers])
     _check_file(calls, "desktop/main_window.py")

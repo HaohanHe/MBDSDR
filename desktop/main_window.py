@@ -1094,6 +1094,86 @@ class _ConnectRelay(QObject):
     finished = Signal(int)
 
 
+class _DesktopRuntimeSource:
+    """把主窗当前直连后端适配成 RuntimeSources 的只读 SDR 来源。"""
+
+    def __init__(self, window):
+        self._window = window
+
+    @property
+    def _backend(self):
+        return getattr(self._window, "_active_sdr_backend", None)
+
+    @property
+    def _device_name(self):
+        backend = self._backend
+        if backend is None:
+            return None
+        return self._window._resolve_device_display_name(backend)[0]
+
+    def is_connected(self) -> bool:
+        backend = self._backend
+        if backend is None:
+            return False
+        status = getattr(backend, "status", None)
+        if status is not None and hasattr(status, "connected"):
+            return bool(status.connected)
+        connected = getattr(backend, "is_connected", False)
+        return bool(connected() if callable(connected) else connected)
+
+    @property
+    def stalled(self) -> bool:
+        """把主窗健康阶梯与后端 link_state 统一投影给跨端状态。"""
+        if bool(getattr(self._window, "_link_degraded", False)):
+            return True
+        backend = self._backend
+        if backend is None:
+            return False
+        if bool(getattr(backend, "stalled", False)):
+            return True
+        status = getattr(backend, "status", None)
+        if str(getattr(status, "link_state", "") or "") == "stale":
+            return True
+        try:
+            age = float(getattr(status, "last_data_age_s", None))
+        except (TypeError, ValueError):
+            age = None
+        return age is not None and age > DATA_STALE_S
+
+    @property
+    def last_read_reason(self):
+        if bool(getattr(self._window, "_link_degraded", False)):
+            status = getattr(self._backend, "status", None)
+            return str(getattr(status, "error", "") or "数据流中断")
+        return getattr(self._backend, "last_read_reason", None)
+
+    def sdr_reconnect_status(self) -> dict:
+        window = self._window
+        disabled = bool(getattr(window, "_sdr_auto_reconnect_disabled", False))
+        wanted = bool(getattr(window, "_sdr_auto_reconnect_wanted", False))
+        enabled = bool(getattr(window, "_sdr_auto_reconnect_enabled", False))
+        next_retry = 0.0
+        due = float(getattr(window, "_sdr_reconnect_due_monotonic", 0.0) or 0.0)
+        if due > 0.0:
+            next_retry = max(0.0, due - time.monotonic())
+        backend = self._backend
+        status = getattr(backend, "status", None)
+        last_error = str(getattr(status, "error", "") or "")
+        if not last_error:
+            last_error = str(getattr(window, "_last_connect_code", "") or "")
+        return {
+            "enabled": enabled and wanted and not disabled,
+            "attempts": int(getattr(window, "_sdr_reconnect_attempts", 0)),
+            "max_attempts": int(getattr(window, "_sdr_reconnect_max_attempts", 6)),
+            "next_retry_in_s": next_retry,
+            "last_error": last_error,
+            "stopped_reason": ("用户主动断开" if disabled else str(
+                getattr(window, "_sdr_reconnect_stopped_reason", "") or "")),
+            "state": str(getattr(window, "_sdr_reconnect_state", "stopped")),
+            "source": str(getattr(window, "_sdr_auto_reconnect_source", "default")),
+        }
+
+
 #: 冷启动形态的合法取值；与设置项 app_mode_default 的枚举一致。
 _APP_MODE_DEFAULT_CHOICES = ("ide", "planetarium")
 
@@ -1135,7 +1215,9 @@ class MainWindow(QMainWindow):
     # 启动自动枚举：后台线程 → UI 线程（枚举实测 1.5 s，不能压首帧后的可交互时间）
     _auto_enum_ready = Signal(object)        # {"devices": [...]} 或 {"error": "..."}
     # GNSS 零配置自动连接：后台探测线程 → UI 线程（auto_detect 最坏 15 s）
-    _gnss_auto_done = Signal(bool, str)      # (是否连上, 失败细节)
+    _gnss_auto_done = Signal(bool, str, int)      # (是否连上, 失败细节, 会话代次)
+    # 显式“连接 GNSS”：同样后台 stop/start，结果排队回 GUI，绝不阻塞对话框。
+    _gnss_explicit_done = Signal(bool, str, int)
     # 授时信息：后台线程 → UI 线程（NTP 查询最坏数个秒级超时，绝不压 GUI）。
     # payload = 天空图 time_dict，或 {"error": "<类型>: <原因>"}。
     _time_info_ready = Signal(object)
@@ -1252,10 +1334,14 @@ class MainWindow(QMainWindow):
         self._event_filter_thread_id = threading.get_ident()
         # 启动自动选源的后台枚举线程（只做 enumerate，不碰控件）
         self._auto_enum_thread: Optional[threading.Thread] = None
+        self._auto_enum_attempt: int = 0
+        self._auto_enum_pending: bool = False
         self._auto_enum_ready.connect(
             self._on_auto_enum_ready, Qt.QueuedConnection)
         self._gnss_auto_done.connect(
             self._on_gnss_auto_done, Qt.QueuedConnection)
+        self._gnss_explicit_done.connect(
+            self._on_gnss_explicit_done, Qt.QueuedConnection)
         # 授时后台线程 → UI 线程（NTP 慢/离线时界面不得僵住）
         self._time_info_thread: Optional[threading.Thread] = None
         self._time_info_last_error: str = ""
@@ -1287,18 +1373,45 @@ class MainWindow(QMainWindow):
         self._gnss_baudrate: int = 9600
         # 自动连接状态机：后台线程 + 失败静默重试（用户手动断开/手动指定后停止）
         self._gnss_auto_thread: Optional[threading.Thread] = None
+        self._gnss_cleanup_thread: Optional[threading.Thread] = None
+        self._runtime_shutdown_error: Optional[str] = None
         self._gnss_auto_tries: int = 0
         self._gnss_auto_disabled: bool = False
         self._gnss_retry_timer: Optional[QTimer] = None
+        self._gnss_auto_generation: int = 0
+        self._gnss_start_lock = threading.Lock()
         # 地面站坐标是否由真实 GNSS 自动设定（True 时才允许 GNSS 写入；
         # 用户在 gui_config.json 手动配置的坐标优先，不被 GNSS 覆盖）。
         self._observer_from_gnss: bool = False
         # 真实 SDR 后端（SoapySDR/RTL-SDR/HackRF 等）。由设备选择对话框真实 connect 后填充；
         # 与 self._worker（ai-sdr Mini WebSocket）互斥。硬件失败绝不静默切 mock。
         self._active_sdr_backend: Optional[object] = None
+        # 曾连到设备且用户未主动断开时，掉线/插回都走自动恢复。
+        # wanted 只由真实设备/成功连接点亮，避免无硬件时空转重试。
+        self._sdr_auto_reconnect_wanted: bool = False
+        self._sdr_auto_reconnect_disabled: bool = False
+        self._sdr_auto_reconnect_enabled: bool = False
+        self._sdr_auto_reconnect_source: str = "default"
+        self._sdr_reconnect_max_attempts: int = 6
+        self._sdr_reconnect_stopped_reason: str = ""
+        self._sdr_reconnect_state: str = "stopped"
+        self._sdr_reconnect_attempts: int = 0
+        self._sdr_reconnect_due_monotonic: float = 0.0
+        self._sdr_reconnect_timer = QTimer(self)
+        self._sdr_reconnect_timer.setSingleShot(True)
+        self._sdr_reconnect_timer.timeout.connect(self._on_sdr_reconnect_timeout)
+        #: 桌面连接/占用与网关租约签发共用仲裁锁；预留令牌只由当前尝试释放。
+        self._sdr_arbitration_lock = threading.RLock()
+        self._sdr_connect_reservation = None
+        #: disconnect 失败的后端仍可能持硬件；保留重试所有者并持续占用仲裁。
+        self._sdr_disconnect_unknown: Dict[int, object] = {}
+        self._connect_in_flight: bool = False
+        self._reload_sdr_reconnect_policy()
+        # 成功连接后保存远端端点与本次构造参数；拆链路不等于忘记恢复目标。
+        self._sdr_recovery_target: Optional[dict] = None
+        self._sdr_recovery_session: int = 0
         # 硬件 connect 正在后台线程跑：并发点击/切换时直接拒绝，避免两个线程抢
         # 同一根棒子（第二个 open 会拿到 ACCESS(-3)）。
-        self._connect_in_flight: bool = False
         # 上一次 connect 的后台线程。超时返回后它可能仍卡在 connect() 里，
         # 保留引用才能把「仍在收尾」读出来，而不是把闸门复位成空闲。
         self._connect_worker: Optional[threading.Thread] = None
@@ -1320,6 +1433,9 @@ class MainWindow(QMainWindow):
         self._iq_poll_timer: Optional[QTimer] = None
         # baseband 录制状态
         self._recording: bool = False
+        # 每开/收尾一个录音段都递增；RecordTap 复制前绑定该代次，异步关停期间
+        # 的旧块不能在新段（尤其新采样率段）打开后继续写入。
+        self._record_generation: int = 0
         self._record_file_path: Optional[str] = None
         self._record_iq_buffer: list = []
         self._record_sr: float = float(DEFAULT_SAMPLE_RATE_HZ)
@@ -1494,7 +1610,7 @@ class MainWindow(QMainWindow):
         # _release_runtime_resources 统一停掉。
         self._startup_timers: list = []
         for _ms, _fn in ((100, self._load_gui_config_and_fit),
-                         (200, self._auto_enumerate_and_connect_async),
+                         (200, self._startup_connect_sdr),
                          (400, self._auto_connect_gnss_async),
                          (1200, self._update_sky_satellites)):
             _t = QTimer(self)
@@ -2468,6 +2584,10 @@ class MainWindow(QMainWindow):
 
         # 状态面板
         self.status_panel = self._create_panel("status")
+        # stalled 与 GNSS 天线都必须和 /status 网关看同一个当前后端，
+        # 不能退回进程级单例而漏报直连设备的读停顿/天线告警。
+        self.status_panel.set_runtime_snapshot_provider(
+            self._device_runtime_sources)
         self._add_right_tab("状态", self.status_panel, "status_dock")
 
         # AI 助手面板
@@ -6801,6 +6921,141 @@ class MainWindow(QMainWindow):
     # 对标 SDR++ 开箱体验：插上棒启动即收，不弹设备选择对话框。
     # 枚举失败（缺 pyrtlsdr / 缺驱动 / 无棒）时状态栏明确提示，绝不静默走假后端。
     # ------------------------------------------------------------------
+    def _reload_sdr_reconnect_policy(self) -> bool:
+        """从唯一 policy reader 热读 opt-in/上限；保存设置后无需重启。"""
+        try:
+            from mbdsdr_ai.core.controller import read_sdr_reconnect_policy
+            policy = read_sdr_reconnect_policy()
+        except Exception as exc:  # noqa: BLE001 - 未知策略按关闭处理
+            logger.warning("读取 SDR 自动恢复策略失败，按关闭: %s", exc)
+            policy = {"enabled": False, "source": "default",
+                      "max_attempts": 6}
+        self._sdr_auto_reconnect_enabled = bool(policy.get("enabled"))
+        self._sdr_auto_reconnect_source = str(policy.get("source") or "default")
+        self._sdr_reconnect_max_attempts = max(
+            1, min(20, int(policy.get("max_attempts", 6))))
+        if not self._sdr_auto_reconnect_enabled:
+            self._stop_sdr_auto_reconnect()
+        elif (self._sdr_auto_reconnect_wanted
+              and not self._sdr_auto_reconnect_disabled
+              and self._active_sdr_backend is None
+              and not self._connect_in_flight
+              and os.environ.get("MBDSDR_OFFLINE") != "1"):
+            # 设置变更代表新策略/新预算；若上一轮已 gave_up，允许立即重新开始。
+            self._stop_sdr_auto_reconnect()
+            self._sdr_reconnect_state = "retrying"
+            self._schedule_sdr_reconnect()
+        return True
+
+    def _stop_sdr_auto_reconnect(self) -> None:
+        self._sdr_reconnect_timer.stop()
+        self._sdr_reconnect_due_monotonic = 0.0
+        self._sdr_reconnect_attempts = 0
+        self._sdr_reconnect_state = "stopped"
+        self._sdr_reconnect_stopped_reason = ""
+
+    def _clear_sdr_recovery_target(self) -> None:
+        """用户新意图作废旧恢复目标，并作废已排队的恢复回调。"""
+        self._sdr_recovery_session += 1
+        self._sdr_recovery_target = None
+
+    def _mark_sdr_reconnect_gave_up(self, reason: str, detail: str) -> None:
+        """停止本轮自动恢复并给出可执行的手动下一步，不重置已用次数。"""
+        self._sdr_reconnect_timer.stop()
+        self._sdr_reconnect_due_monotonic = 0.0
+        self._sdr_reconnect_state = "gave_up"
+        self._sdr_reconnect_stopped_reason = reason
+        self.status_conn.setText("自动恢复已停止")
+        self.conn_label.setText("  状态: 自动恢复已停止  ")
+        self.statusBar().showMessage(detail, MSG_IMPORTANT)
+
+    def _schedule_sdr_reconnect(self) -> None:
+        if (not self._sdr_auto_reconnect_enabled
+                or not self._sdr_auto_reconnect_wanted
+                or self._sdr_auto_reconnect_disabled
+                or self._active_sdr_backend is not None
+                or self._connect_in_flight
+                or self._sdr_disconnect_unknown
+                or self._sdr_reconnect_state == "gave_up"
+                or os.environ.get("MBDSDR_OFFLINE") == "1"):
+            return
+        code = str(getattr(self, "_last_connect_code", "") or "")
+        if code:
+            from mbdsdr_ai.error_catalog import retryable, suggestion
+            if not retryable(code):
+                self._mark_sdr_reconnect_gave_up(
+                    code,
+                    f"自动恢复已停止（{code}）：{suggestion(code)}")
+                return
+        if self._sdr_reconnect_attempts >= self._sdr_reconnect_max_attempts:
+            self._mark_sdr_reconnect_gave_up(
+                "max_attempts",
+                f"自动恢复已在 {self._sdr_reconnect_max_attempts} 次尝试后停止；"
+                "请检查设备/网络后手动点「连接」重试")
+            return
+        thread = self._auto_enum_thread
+        if (self._auto_enum_pending
+                or (thread is not None and thread.is_alive())
+                or self._sdr_reconnect_timer.isActive()):
+            return
+        self._sdr_reconnect_attempts += 1
+        self._sdr_reconnect_state = "retrying"
+        exponent = min(self._sdr_reconnect_attempts - 1, 5)
+        delay_ms = min(30_000, 1_000 * (2 ** exponent))
+        self._sdr_reconnect_due_monotonic = time.monotonic() + delay_ms / 1000.0
+        self._sdr_reconnect_timer.setInterval(delay_ms)
+        self.status_conn.setText(
+            f"正在自动重连（第 {self._sdr_reconnect_attempts}/"
+            f"{self._sdr_reconnect_max_attempts} 次，{delay_ms // 1000}s 后）")
+        self.conn_label.setText("  状态: 正在自动重连  ")
+        self.statusBar().showMessage(
+            f"设备未连接，将在 {delay_ms // 1000}s 后自动重连", MSG_IMPORTANT)
+        self._sdr_reconnect_timer.start()
+
+    def _on_sdr_reconnect_timeout(self) -> None:
+        self._sdr_reconnect_due_monotonic = 0.0
+        if (not self._sdr_auto_reconnect_enabled
+                or not self._sdr_auto_reconnect_wanted
+                or self._sdr_auto_reconnect_disabled
+                or self._active_sdr_backend is not None
+                or self._connect_in_flight
+                or self._sdr_disconnect_unknown
+                or self._sdr_reconnect_state == "gave_up"
+                or os.environ.get("MBDSDR_OFFLINE") == "1"):
+            return
+        self.status_conn.setText("正在自动重连…")
+        self.conn_label.setText("  状态: 正在自动重连  ")
+        target = self._sdr_recovery_target
+        if (target and target.get("kind") == "rtl_tcp"
+                and target.get("session") == self._sdr_recovery_session):
+            try:
+                from mbdsdr_ai.rtltcp_client import RtlTcpBackend
+                backend = RtlTcpBackend(
+                    target["host"], target["port"], ppm=target["params"]["ppm"])
+                self._connect_backend(backend, recovery=True, **target["params"])
+                if (self._active_sdr_backend is None
+                        and not self.connect_still_settling):
+                    self._schedule_sdr_reconnect()
+                return
+            except Exception as exc:  # noqa: BLE001 - 服务未恢复时继续退避
+                logger.warning("rtl_tcp 自动重连失败（%s:%s）：%s: %s",
+                               target.get("host"), target.get("port"),
+                               type(exc).__name__, exc)
+                self._schedule_sdr_reconnect()
+                return
+        self._auto_enumerate_and_connect_async()
+
+    def _startup_connect_sdr(self) -> None:
+        """启动自动连接也受 opt-in 控制；关闭时不枚举、不打开硬件。"""
+        if (not self._sdr_auto_reconnect_enabled
+                or self._sdr_auto_reconnect_disabled
+                or os.environ.get("MBDSDR_OFFLINE") == "1"):
+            return
+        self._sdr_auto_reconnect_wanted = True
+        self._stop_sdr_auto_reconnect()
+        self._sdr_reconnect_state = "retrying"
+        self._auto_enumerate_and_connect_async()
+
     def _auto_enumerate_and_connect(self):
         """同步版：枚举 SDR 设备 → 找到 RTL-SDR 就直接连接，否则提示排查。
 
@@ -6820,81 +7075,71 @@ class MainWindow(QMainWindow):
         self._auto_select_and_connect(devices)
 
     def _auto_enumerate_and_connect_async(self):
-        """启动路径：枚举/连接放后台线程，UI 只做挂接。
-
-        实测启动单次枚举 74–114 ms、硬件 connect() 0.02–1.1 s（USB 打开/
-        调谐器探测，波动来自驱动与设备状态），两者都不该压 GUI 线程。
-        """
+        """后台枚举/构造后端；硬件连接回到 GUI 的统一连接闸门。"""
         if self._auto_enum_guard():
             return
         if self._auto_enum_thread is not None and self._auto_enum_thread.is_alive():
             return
-        # 后台连接期间（最长约 1 s）不能让状态栏空白：showMessage 不阻塞，
-        # 之后「已连接 / 连接失败 / 无设备提示」会直接覆盖它。
+        self._auto_enum_attempt += 1
+        attempt = self._auto_enum_attempt
+        self._auto_enum_pending = True
         self.statusBar().showMessage("正在连接设备…", MSG_NORMAL)
         self._auto_enum_thread = threading.Thread(
-            target=self._auto_enum_worker, name="auto-sdr-enum", daemon=True)
+            target=self._auto_enum_worker,
+            args=(attempt,),
+            name="auto-sdr-enum",
+            daemon=True,
+        )
         self._auto_enum_thread.start()
 
     def _auto_enum_guard(self) -> bool:
-        """已连接 / 离线模式 → 不枚举。返回 True 表示调用方直接返回。"""
-        if self._active_sdr_backend is not None:
+        """已连接、连接中或离线模式 → 不枚举。"""
+        if self._active_sdr_backend is not None or self._connect_in_flight:
+            return True
+        if self._auto_enum_pending:
             return True
         # 离线模式（conftest/CI 默认 MBDSDR_OFFLINE=1）：不碰真实硬件。
         # 否则启动 200ms 后就去枚举 USB —— 在测试进程里会同步阻塞（本机
         # RTL-SDR 处于异常态时阻塞发生在原生层、不释放 GIL，整个会话挂死，
         # 连 faulthandler 都转储不出栈）。离线就不该有硬件副作用。
         if os.environ.get("MBDSDR_OFFLINE") == "1":
-            # 不枚举硬件，但状态栏提示必须与"无设备"口径一致（含排查关键词）：
-            # 离线态同样没有连上后端，用户需要知道怎么排查，不能只说"跳过"。
             self._show_no_rtl_hint("离线模式（未枚举硬件）。" + _NO_SDR_HINT,
                                    brief=_NO_SDR_BRIEF,
                                    brief_wide=_NO_SDR_BRIEF_WIDE)
             return True
         return False
 
-    def _auto_enum_worker(self) -> None:
-        """后台线程：枚举 → 选源 → 构造后端 → 硬件 connect（全程不碰控件）。
+    def _auto_enum_worker(self, attempt: Optional[int] = None) -> None:
+        """后台线程只枚举和构造后端，不打开硬件；连接由 GUI 统一闸门执行。
 
-        本机实测：枚举 ~93 ms，真正的阻塞是 RTLSDRBackend.connect() ~2.0 s
-        （USB 打开/调谐器探测）。两者都在后台做完，GUI 只做 UI 挂接。
+        省略 attempt 供既有同步诊断调用方使用，默认绑定当前尝试代次。
         """
+        if attempt is None:
+            attempt = self._auto_enum_attempt
         try:
             from mbdsdr_ai.sdr_backend import (
                 enumerate_all_sdr_devices, build_backend_for_device)
             devices = enumerate_all_sdr_devices()
         except Exception as e:  # noqa: BLE001
-            self._emit_auto_enum({"error": f"{type(e).__name__}: {e}"})
+            self._emit_auto_enum({"error": f"{type(e).__name__}: {e}"}, attempt)
             return
         chosen = self._pick_auto_device(devices)
         if chosen is None:
-            self._emit_auto_enum({"devices": devices})
-            return
-        backend = build_backend_for_device(chosen)
-        if backend is None:
-            self._emit_auto_enum({"devices": devices})
+            self._emit_auto_enum({"devices": devices}, attempt)
             return
         try:
-            ok = backend.connect()
+            backend = build_backend_for_device(chosen)
         except Exception as e:  # noqa: BLE001
-            ok = False
-            try:
-                backend.status.error = f"connect 异常: {e}"
-            except Exception:
-                pass
-        if ok:
-            self._emit_auto_enum({"backend": backend, "device": chosen})
+            self._emit_auto_enum({"error": f"{type(e).__name__}: {e}"}, attempt)
             return
-        raw_err = ""
-        try:
-            raw_err = backend.get_status().error or ""
-        except Exception:
-            pass
-        self._emit_auto_enum({"backend": backend, "connect_error": raw_err})
+        if backend is None:
+            self._emit_auto_enum({"devices": devices}, attempt)
+            return
+        self._emit_auto_enum({"backend": backend, "device": chosen}, attempt)
 
-    def _emit_auto_enum(self, payload: dict) -> None:
+    def _emit_auto_enum(self, payload: dict, attempt: int) -> None:
         try:
-            self._auto_enum_ready.emit(payload)
+            self._auto_enum_ready.emit({"auto_attempt": attempt, **payload})
         except RuntimeError:
             # 窗口已销毁：Qt 拒绝向已删除对象排队，属正常退出路径。
             pass
@@ -6915,49 +7160,56 @@ class MainWindow(QMainWindow):
 
     @Slot(object)
     def _on_auto_enum_ready(self, payload: dict) -> None:
-        """GUI 线程：接收后台结果，只做 UI 挂接（硬件已连好）。"""
-        if self._active_sdr_backend is not None:
-            return
+        """GUI 线程接收枚举结果；过期结果关闭后端，当前结果走统一连接闸门。"""
         backend = payload.get("backend")
+        attempt = payload.get("auto_attempt")
+        # 旧回执只负责关闭自己的后端，绝不能清新尝试的 pending/连接闸门。
+        if attempt != self._auto_enum_attempt:
+            if backend is not None:
+                self._close_late_backend(backend, "迟到自动枚举结果")
+            return
+        self._auto_enum_pending = False
+        if (self._active_sdr_backend is not None
+                or self._connect_in_flight):
+            if backend is not None:
+                self._close_late_backend(backend, "迟到自动枚举结果")
+            return
+        if backend is not None or payload.get("device") is not None:
+            self._sdr_auto_reconnect_wanted = True
         if backend is not None:
-            if "connect_error" in payload:
-                self._on_auto_connect_failed(backend, payload["connect_error"])
-                return
-            self._connect_backend(
+            ok = self._connect_backend(
                 backend,
                 sample_rate=float(self._startup_sample_rate()),
                 gain=20.0,
                 ppm=0,
                 agc=True,
                 offset_tuning=False,
-                already_connected=True,
                 device=payload.get("device"),
             )
-            return
+            if not ok:
+                if not self.connect_still_settling:
+                    # 超时返回后 worker 可能已完成但回调尚未投递。关闭前先
+                    # 作废该尝试，避免迟到成功把已关闭后端重新安装为在线。
+                    attempt = self._connect_attempt
+                    context = self._connect_contexts.get(attempt)
+                    if context is not None and context.get("backend") is backend:
+                        self._connect_attempt += 1
+                        self._connect_contexts.pop(attempt, None)
+                        self._connect_in_flight = False
+                        self._close_late_backend(
+                            backend, "自动连接超时后完成，关闭前作废",
+                            reservation_token=context.get("reservation_token"))
+                    else:
+                        self._close_late_backend(backend, "自动连接确定失败")
+                    self._schedule_sdr_reconnect()
+                return
         if "error" in payload:
             self._show_no_rtl_hint(f"设备枚举失败：{payload['error']}")
+            self._schedule_sdr_reconnect()
             return
         self._auto_select_and_connect(payload.get("devices") or [])
-
-    def _on_auto_connect_failed(self, backend, raw_err: str) -> None:
-        """启动自动连接失败：与 _connect_backend 的失败分支保持同一套提示。"""
-        friendly = self._humanize_error(raw_err) if raw_err else \
-            "设备无响应：请检查 USB 棒、librtlsdr 驱动、以及设备是否被 SDR#/GQRX 占用。"
-        self._last_connect_code = classify_connect_error(raw_err)
-        self._show_error_status(f"连接失败：{friendly}",
-                                self._last_connect_code, 6000)
-        try:
-            backend.disconnect()
-        except Exception:
-            pass
-        try:
-            self.conn_label.setText("  状态: 未连接  ")
-            self.status_conn.setText("未连接")
-        except Exception:
-            pass
-        self._show_no_rtl_hint(
-            "RTL-SDR 连接失败：检查 Zadig WinUSB 驱动 / SoapySDR 驱动 / 设备是否被占用",
-            code=self._last_connect_code)
+        if self._active_sdr_backend is None:
+            self._schedule_sdr_reconnect()
 
     def _auto_select_and_connect(self, devices) -> None:
         """GUI 线程：按优先级选源 → 构造后端 → 连接（失败给排查提示）。"""
@@ -7082,6 +7334,9 @@ class MainWindow(QMainWindow):
         收尾态（上次超时但线程还卡在 connect()）**不能**当空闲：此时再起一根
         线程就是两根抢同一根棒子。线程真的退出后，闸门才回落成空闲。
         """
+        enum_thread = getattr(self, "_auto_enum_thread", None)
+        if self._auto_enum_pending and enum_thread is not None and enum_thread.is_alive():
+            return "正在自动枚举设备，请等本次连接结束"
         if self._connect_in_flight and not self._connect_worker_alive():
             self._connect_in_flight = False
         if not self._connect_in_flight:
@@ -7127,6 +7382,11 @@ class MainWindow(QMainWindow):
                 logger.warning("拒绝第二次连接：上一次 connect 仍在后台收尾，"
                                "不新增线程（避免两根线程抢同一根棒子）")
             return False
+        if (meta or {}).get("recovery"):
+            self._sdr_reconnect_timer.stop()
+            self._sdr_reconnect_due_monotonic = 0.0
+        else:
+            self._stop_sdr_auto_reconnect()
         self._connect_in_flight = True
         self._set_connect_busy(True)
         attempt = self._connect_attempt + 1
@@ -7194,6 +7454,13 @@ class MainWindow(QMainWindow):
         # 正常返回路径消费本次结果：迟到的重复回投不再改 UI。
         self._connect_settled_attempt = attempt
         self._connect_contexts.pop(attempt, None)
+        # 等待期间用户可能已断开/切换设备（_teardown_connection 会递增尝试号）。
+        # 这与超时回投的 stale 判定必须一致：尚未消费的 True 同样不能安装后端。
+        if attempt != self._connect_attempt:
+            self._close_late_backend(
+                backend, "连接完成，但已被新意图作废",
+                reservation_token=context.get("reservation_token"))
+            return False
         if "exc" in box:
             raise box["exc"]
         return bool(box.get("ok"))
@@ -7203,7 +7470,8 @@ class MainWindow(QMainWindow):
                          agc: bool = True, offset_tuning: bool = False,
                          bandwidth: float = 0.0,
                          already_connected: bool = False,
-                         device: Optional[dict] = None) -> bool:
+                         device: Optional[dict] = None,
+                         recovery: bool = False) -> bool:
         """通用后端连接流程：connect → 成功则切状态 + 下发参数 + 启动 IQ 流。
 
         被 _connect_dialog（用户手动选设备）和 _auto_enumerate_and_connect
@@ -7217,6 +7485,13 @@ class MainWindow(QMainWindow):
         if busy:
             self.statusBar().showMessage(busy, MSG_IMPORTANT)
             return False
+        if recovery:
+            self._sdr_reconnect_timer.stop()
+            self._sdr_reconnect_due_monotonic = 0.0
+        else:
+            self._stop_sdr_auto_reconnect()
+        self._auto_enum_attempt += 1
+        self._auto_enum_pending = False
         # B1：切换设备必须先幂等拆除旧连接（停读线程/释放硬件/清 UI 连接态）。
         # 不拆旧后端会出现两种坏状态：旧后端继续供数（界面换了、数据还是旧的）；
         # 同一根棒子被自己占着，新 connect 直接 ACCESS(-3) 失败。
@@ -7241,9 +7516,30 @@ class MainWindow(QMainWindow):
             if self._recording and not self._confirm_stop_recording("切换设备"):
                 self.statusBar().showMessage("已取消切换（录音继续）", MSG_NORMAL)
                 return False
-            self._teardown_connection()
+        #: 拆旧链路/开硬件前原子预留桌面占用；活动租约或未知状态都 fail-closed。
+        reservation_token, lease_code, lease_reason = self._reserve_sdr_connect()
+        if reservation_token is None:
+            self._last_connect_code = lease_code
+            self._show_error_status(lease_reason, lease_code, MSG_IMPORTANT)
+            return False
+        if previous is not None:
+            # 只有用户确认切换后才作废旧端点；取消必须保留当前设备的
+            # rtl_tcp 恢复目标，否则后续掉线会错误退回 USB 枚举。
+            if not recovery:
+                self._clear_sdr_recovery_target()
+            # 新尝试已持有预留，拆旧连接时不能把它释放掉。
+            self._teardown_connection(release_sdr_reservation=False)
+            if self._sdr_disconnect_unknown:
+                self._show_error_status(
+                    "旧 SDR 断开结果未知，未打开新设备；请先重试断开确认释放",
+                    "sdr_busy_unknown", MSG_IMPORTANT)
+                return False
+        # 未连接时没有确认门，非恢复连接同样应丢弃旧目标。
+        if not recovery and previous is None:
+            self._clear_sdr_recovery_target()
         # 连接是同步阻塞调用（本机 RTL-SDR 原生 connect 实测 2.0 s）：先把
         # 「连接中」写上并冲一次事件循环，否则用户在阻塞期内看到的仍是旧标签。
+        attempt_before_wait = self._connect_attempt
         if already_connected:
             # 启动自动连接路径：硬件 connect 已在后台线程完成，这里只做 UI 挂接。
             ok = True
@@ -7253,14 +7549,14 @@ class MainWindow(QMainWindow):
                 self.conn_label.setText(f"  状态: 连接中 {name}  ")
                 self.status_conn.setText(f"连接中 {name}")
                 self.statusBar().showMessage(f"正在连接 {name} ...", MSG_QUICK)
-                QApplication.processEvents()
             except Exception:
                 pass
             try:
                 ok = self._connect_backend_in_background(
                     backend,
                     meta={"previous": previous, "carried_freq": carried_freq,
-                          "device": device,
+                          "device": device, "recovery": recovery,
+                          "reservation_token": reservation_token,
                           "params": dict(
                               sample_rate=float(sample_rate),
                               gain=float(gain), ppm=int(ppm),
@@ -7284,7 +7580,13 @@ class MainWindow(QMainWindow):
                 "也可等收尾结束后点「连接」重试", MSG_IMPORTANT)
             return False
         if not ok:
-            self._report_connect_failure(backend, previous)
+            # 后台等待期间 _teardown_connection 已作废本次尝试：stale 路径
+            # 已关闭后端，不能再按「本次连接失败」拆一次/改用户当前 UI。
+            if (self._connect_settled_attempt > attempt_before_wait
+                    and self._connect_settled_attempt != self._connect_attempt):
+                return False
+            self._report_connect_failure(
+                backend, previous, reservation_token=reservation_token)
             return False
 
         # 连接成功（含超时后由后台回投的成功，见 _on_connect_finished）：
@@ -7296,7 +7598,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _report_connect_failure(self, backend, previous, *,
-                                late: bool = False) -> None:
+                                late: bool = False, reservation_token=None) -> None:
         """连接失败的唯一落点：状态栏 + 错误码 + 释放后端 + 回滚旧设备。"""
         raw_err = ""
         try:
@@ -7311,18 +7613,23 @@ class MainWindow(QMainWindow):
         prefix = "连接失败（后台收尾后返回）：" if late else "连接失败："
         self._show_error_status(f"{prefix}{friendly}",
                                 self._last_connect_code, 6000)
-        try:
-            backend.disconnect()
-        except Exception:
-            pass
+        if not self._disconnect_sdr_backend(backend, why="连接失败清理"):
+            self._show_error_status(
+                "连接失败且后端关闭结果未知；保持桌面 SDR 占用，禁止签发头显租约",
+                "sdr_busy_unknown", MSG_IMPORTANT)
+            return
         # 切换失败：回滚到拆掉的旧后端，绝不留"未连接"却以为还连着
         if previous is not None:
-            self._restore_backend_after_failed_switch(previous, friendly)
+            restored = self._restore_backend_after_failed_switch(previous, friendly)
+            if restored:
+                # 原设备重新占用 SDR，当前预留继续作为桌面占用凭据。
+                return
         else:
             # 没有可回滚的旧设备：必须把「连接中」收回「未连接」，
             # 不许让一次失败的连接把标签永久停在连接中。
             self.conn_label.setText("  状态: 未连接  ")
             self.status_conn.setText("未连接")
+        self._release_sdr_connect_reservation(reservation_token)
 
     @Slot(int)
     def _on_connect_finished(self, attempt: int) -> None:
@@ -7353,13 +7660,20 @@ class MainWindow(QMainWindow):
                 pass
         if "exc" in box or not box.get("ok"):
             if stale:
-                self._close_late_backend(backend, "迟到失败（已被新意图作废）")
+                self._close_late_backend(
+                    backend, "迟到失败（已被新意图作废）",
+                    reservation_token=context.get("reservation_token"))
                 return
-            self._report_connect_failure(backend, context.get("previous"),
-                                         late=True)
+            self._report_connect_failure(
+                backend, context.get("previous"), late=True,
+                reservation_token=context.get("reservation_token"))
+            if context.get("recovery"):
+                self._schedule_sdr_reconnect()
             return
         if stale:
-            self._close_late_backend(backend, "迟到成功，但已被用户新意图作废")
+            self._close_late_backend(
+                backend, "迟到成功，但已被用户新意图作废",
+                reservation_token=context.get("reservation_token"))
             return
         params = context.get("params") or {}
         self._finalize_connect_success(
@@ -7372,13 +7686,14 @@ class MainWindow(QMainWindow):
             bandwidth=float(params.get("bandwidth", 0.0)),
             device=context.get("device"))
 
-    def _close_late_backend(self, backend, why: str) -> None:
+    def _close_late_backend(self, backend, why: str, *,
+                            reservation_token=None) -> None:
         """迟到的结果已作废：由回投方负责释放后端，界面保持用户当前状态。"""
-        try:
-            backend.disconnect()
-        except Exception:
-            pass
-        logger.warning("后台 connect %s：已关闭该后端，界面不动", why)
+        if self._disconnect_sdr_backend(backend, why=why):
+            self._release_sdr_connect_reservation(reservation_token)
+            logger.warning("后台 connect %s：已关闭该后端，界面不动", why)
+        else:
+            logger.warning("后台 connect %s：关闭结果未知，保持桌面占用", why)
 
     def _finalize_connect_success(self, backend, *, sample_rate: float,
                                   gain: float, ppm: int, agc: bool,
@@ -7394,6 +7709,10 @@ class MainWindow(QMainWindow):
         面板只能显示「已连接: 设备」且不检测拔出（2026-11-22 真机日志实证）。
         """
         # 连接成功：停掉旧 worker，切换到真实后端
+        self._sdr_auto_reconnect_wanted = True
+        self._sdr_auto_reconnect_disabled = False
+        self._stop_sdr_auto_reconnect()
+        self._sdr_reconnect_state = "connected"
         self._last_connect_code = None
         # 新连接从「正常」开始，清掉上一条链路留下的降级态标记
         self._link_degraded = False
@@ -7417,6 +7736,27 @@ class MainWindow(QMainWindow):
         # 读不到时用后端类名兜底，并把「设备名称不可读」明确写进设备槽/状态栏。
         device_name, name_readable = self._resolve_device_display_name(backend)
         name_suffix = "" if name_readable else "（设备名称不可读）"
+        device_type = getattr(getattr(backend, "device", None), "device_type", "")
+        host = getattr(backend, "_host", None)
+        port = getattr(backend, "_port", None)
+        if device_type == "rtl_tcp" and host and port is not None:
+            self._sdr_recovery_target = {
+                "kind": "rtl_tcp",
+                "host": str(host),
+                "port": int(port),
+                "label": device_name,
+                "session": self._sdr_recovery_session,
+                "params": {
+                    "sample_rate": float(sample_rate),
+                    "gain": float(gain),
+                    "ppm": int(ppm),
+                    "agc": bool(agc),
+                    "offset_tuning": bool(offset_tuning),
+                    "bandwidth": float(bandwidth),
+                },
+            }
+        else:
+            self._sdr_recovery_target = None
         try:
             self.conn_label.setText(f"  状态: {device_name}{name_suffix}  ")
             self.conn_label.setStyleSheet(self._conn_label_qss(True))
@@ -7578,6 +7918,133 @@ class MainWindow(QMainWindow):
         return (self._observer_lat, self._observer_lon,
                 self._observer_alt_m)
 
+    def _device_sdr_busy(self) -> bool:
+        """网关租约仲裁的桌面占用真值：连接预留或真实后端已连接。
+
+        异常/未知形状不猜成空闲，直接上抛给网关的 ``sdr_busy_unknown`` 分支。
+        """
+        with self._sdr_arbitration_lock:
+            if self._sdr_connect_reservation is not None:
+                return True
+            if self._sdr_disconnect_unknown:
+                return True
+            backend = getattr(self, "_active_sdr_backend", None)
+            if backend is None:
+                return False
+            status = getattr(backend, "status", None)
+            if status is not None and hasattr(status, "connected"):
+                value = status.connected
+            else:
+                connected = getattr(backend, "is_connected", None)
+                value = connected() if callable(connected) else connected
+            if not isinstance(value, bool):
+                raise RuntimeError("无法确认桌面 SDR 后端连接状态")
+            return value
+
+    def _reserve_sdr_connect(self):
+        """原子检查活动租约并预留桌面连接；返回 ``(token, error_code, reason)``。"""
+        token = object()
+        with self._sdr_arbitration_lock:
+            if self._sdr_disconnect_unknown:
+                return None, "sdr_busy_unknown", (
+                    "桌面 SDR 仍有关闭结果未知的后端，未连接新设备；"
+                    "请先重试断开并确认硬件已释放")
+            dlg = getattr(self, "_device_gateway_dialog", None)
+            if dlg is not None and callable(getattr(dlg, "sdr_lease_status", None)):
+                try:
+                    state = dlg.sdr_lease_status()
+                    if not isinstance(state, dict) or not isinstance(
+                            state.get("active"), bool):
+                        raise RuntimeError("租约状态缺少有效 active 字段")
+                except Exception as exc:  # noqa: BLE001 - 未知就拒绝连接
+                    return None, "sdr_busy_unknown", (
+                        "无法确认头显 SDR 租约状态，未连接桌面 SDR："
+                        f"{type(exc).__name__}: {exc}")
+                if state["active"]:
+                    lease = state.get("lease")
+                    if not isinstance(lease, dict):
+                        return None, "sdr_leased", (
+                            "SDR 已被有效头显租约占用，未连接桌面 SDR；"
+                            "请等待持有者释放或租约到期")
+                    role = str(lease.get("role") or "headset")
+                    name = str(lease.get("name") or "头显")
+                    expires = lease.get("expires_utc") or "未知时间"
+                    return None, "sdr_leased", (
+                        f"SDR 已被有效头显租约占用（{role}「{name}」，"
+                        f"到 {expires}），未连接桌面 SDR")
+                self._sdr_connect_reservation = token
+                return token, "", ""
+            gw = getattr(dlg, "_gateway", None)
+            if gw is not None and getattr(gw, "sdr_lease_enabled", False):
+                try:
+                    state = gw.sdr_leases.status()
+                    if not isinstance(state, dict) or not isinstance(
+                            state.get("active"), bool):
+                        raise RuntimeError("租约状态缺少有效 active 字段")
+                except Exception as exc:  # noqa: BLE001 - 未知就拒绝连接
+                    return None, "sdr_busy_unknown", (
+                        "无法确认头显 SDR 租约状态，未连接桌面 SDR："
+                        f"{type(exc).__name__}: {exc}")
+                if state["active"]:
+                    lease = state.get("lease")
+                    if not isinstance(lease, dict):
+                        return None, "sdr_leased", (
+                            "SDR 已被有效头显租约占用，未连接桌面 SDR；"
+                            "请等待持有者释放或租约到期")
+                    role = str(lease.get("role") or "headset")
+                    name = str(lease.get("name") or "头显")
+                    expires = lease.get("expires_utc") or "未知时间"
+                    return None, "sdr_leased", (
+                        f"SDR 已被有效头显租约占用（{role}「{name}」，"
+                        f"到 {expires}），未连接桌面 SDR")
+            self._sdr_connect_reservation = token
+            return token, "", ""
+
+    def _disconnect_sdr_backend(self, backend, *, why: str) -> bool:
+        """关闭后端；失败时保留可重试所有者并持续标记桌面占用。"""
+        try:
+            backend.disconnect()
+        except Exception as exc:  # noqa: BLE001 - 关闭未知不能授权他人
+            with self._sdr_arbitration_lock:
+                self._sdr_disconnect_unknown[id(backend)] = backend
+            logger.error("SDR 后端关闭失败（%s）：%s: %s；保持桌面占用",
+                         why, type(exc).__name__, exc)
+            return False
+        with self._sdr_arbitration_lock:
+            self._sdr_disconnect_unknown.pop(id(backend), None)
+        return True
+
+    def _retry_sdr_disconnects(self) -> bool:
+        """显式重试所有关闭未知的后端；全部确认关闭后才解除占用。"""
+        with self._sdr_arbitration_lock:
+            pending = list(self._sdr_disconnect_unknown.values())
+        for backend in pending:
+            self._disconnect_sdr_backend(backend, why="重试关闭")
+        with self._sdr_arbitration_lock:
+            return not self._sdr_disconnect_unknown
+
+    def _release_sdr_connect_reservation(self, token) -> None:
+        """只释放当前尝试自己的预留，迟到清理不能撤销新会话。"""
+        with self._sdr_arbitration_lock:
+            if token is not None and self._sdr_connect_reservation is token:
+                self._sdr_connect_reservation = None
+
+    def _device_runtime_sources(self):
+        """网关硬件状态的唯一快照：主窗当前 SDR 后端 + 真实 GNSS 监视器。"""
+        from mbdsdr_ai.runtime_sources import RuntimeSources
+
+        sources = RuntimeSources()
+        sources.set_sdr(_DesktopRuntimeSource(self))
+        # 用户手动断开后，即使后台 stop 尚未完成，也不得把旧 monitor 当作
+        # 当前在线证据发布给 /status。
+        monitor = None if self._gnss_auto_disabled else getattr(self, "_gnss", None)
+        sources.set_gnss(monitor)
+        snapshot = sources.snapshot()
+        gnss = dict(snapshot.get("gnss") or {})
+        gnss.pop("lat_deg", None)
+        gnss.pop("lon_deg", None)
+        return {"sdr": snapshot.get("sdr"), "gnss": gnss}
+
     def _device_spectrum_frame(self):
         """网关 /spectrum 的唯一来源：主窗当前一帧真实幅度谱。
 
@@ -7611,7 +8078,10 @@ class MainWindow(QMainWindow):
         if dlg is None:
             dlg = DeviceGatewayDialog(
                 self._device_station_triplet, self,
-                spectrum_frame_provider=self._device_spectrum_frame)
+                spectrum_frame_provider=self._device_spectrum_frame,
+                runtime_sources_provider=self._device_runtime_sources,
+                desktop_sdr_busy_provider=self._device_sdr_busy,
+                sdr_arbitration_lock=self._sdr_arbitration_lock)
             self._device_gateway_dialog = dlg
         dlg.show()
         dlg.raise_()
@@ -8133,7 +8603,8 @@ class MainWindow(QMainWindow):
             if callable(set_applied):
                 set_applied(gain_db)
 
-    def _teardown_connection(self, *, stop_tracking: bool = True) -> None:
+    def _teardown_connection(self, *, stop_tracking: bool = True,
+                             release_sdr_reservation: bool = True) -> None:
         """幂等拆除当前连接：停回放/扫频/录制/流水线/跟踪 → 断开硬件 → UI 置未连接。
 
         设备切换必须在建新后端前走这里：旧后端不释放，同一根棒子再 connect
@@ -8188,10 +8659,11 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         if self._active_sdr_backend is not None:
-            try:
-                self._active_sdr_backend.disconnect()
-            except Exception:
-                pass
+            if not self._disconnect_sdr_backend(
+                    self._active_sdr_backend, why="活动连接拆除"):
+                self._show_error_status(
+                    "SDR 断开结果未知；保持桌面占用，请重试断开确认释放",
+                    "sdr_busy_unknown", MSG_IMPORTANT)
             self._active_sdr_backend = None
         # 频谱清空为"未连接/无 IQ 数据"，绝不保留旧假谱
         try:
@@ -8224,6 +8696,14 @@ class MainWindow(QMainWindow):
                 pass
         self._refresh_tx_readout()  # 无设备 → 发射读数回 "—"，不留旧频点
         self._refresh_tx_button_state()  # 无硬件 → 发射按钮置灰并说明原因
+        if release_sdr_reservation:
+            # 若有在途 connect 或关闭未知后端，迟到结果/重试仍可能持硬件；
+            # 保留占用直到其确认关闭。
+            if (not self._connect_in_flight
+                    and not self._connect_worker_alive()
+                    and not self._sdr_disconnect_unknown):
+                self._release_sdr_connect_reservation(
+                    self._sdr_connect_reservation)
 
     def _confirm_stop_tx(self, action: str) -> bool:
         """动作会停波时先确认；返回 True 表示用户选择继续。
@@ -8274,7 +8754,12 @@ class MainWindow(QMainWindow):
         """设备被拔出：不弹确认（录音已录不下去），停录落盘并在状态栏写明路径。"""
         path = getattr(self, "_record_file_path", "") or ""
         was_recording = bool(self._recording)
-        self._disconnect()
+        wanted = self._sdr_auto_reconnect_wanted
+        disabled = self._sdr_auto_reconnect_disabled
+        self._disconnect(clear_recovery=False)
+        self._sdr_auto_reconnect_wanted = wanted
+        self._sdr_auto_reconnect_disabled = disabled
+        self._schedule_sdr_reconnect()
         if was_recording:
             # 覆盖 _disconnect 里那句「已断开连接」：拔设备不是用户点断开的，
             # 必须让他知道录音停在哪，而不是自己去找。
@@ -8283,12 +8768,29 @@ class MainWindow(QMainWindow):
                  else "设备被拔出，录音已停止（本次没有可保存的样本）"),
                 MSG_IMPORTANT)
 
-    def _disconnect(self):
+    def _disconnect(self, *, clear_recovery: bool = True):
         """断开连接（用户点"断开"）：幂等拆除 + 未连接时如实说明。"""
+        self._auto_enum_attempt += 1
+        self._auto_enum_pending = False
+        if clear_recovery:
+            self._clear_sdr_recovery_target()
+        self._sdr_auto_reconnect_disabled = True
+        self._sdr_auto_reconnect_wanted = False
+        self._stop_sdr_auto_reconnect()
+        if self._sdr_disconnect_unknown:
+            if not self._retry_sdr_disconnects():
+                self.statusBar().showMessage(
+                    "SDR 关闭重试仍失败：保持桌面占用，请检查设备连接后再次断开",
+                    MSG_IMPORTANT)
         if self._active_sdr_backend is None and not self._recording:
             # 点了没反应是最糟的体验：没连上也说清楚
-            self.statusBar().showMessage("当前未连接 SDR，没有可断开的设备", MSG_NORMAL)
+            if not self._sdr_disconnect_unknown:
+                self.statusBar().showMessage("当前未连接 SDR，没有可断开的设备", MSG_NORMAL)
         self._teardown_connection()
+        if self._sdr_disconnect_unknown:
+            self.statusBar().showMessage(
+                "SDR 断开结果未知：保持桌面占用，未授权头显租约", MSG_IMPORTANT)
+            return
         # teardown 刷新的是底部状态标签，不覆盖消息区——连接成功时写的
         # 「已连接 <设备名>」会一直留着，用户点完「断开」看到的第一行还是
         # 「已连接」（2026-11-11 离屏实测）。这里只收拾这一句：消息区若已被
@@ -8305,6 +8807,9 @@ class MainWindow(QMainWindow):
         # 窄条状态灯跟着真实连接态走（颜色/可访问名/tooltip 三处同步）。
         self._sync_right_strip_link(bool(connected))
         if connected:
+            self._sdr_auto_reconnect_wanted = True
+            self._sdr_auto_reconnect_disabled = False
+            self._stop_sdr_auto_reconnect()
             self.conn_label.setText(f"  状态: {message}  ")
             self.conn_label.setStyleSheet(self._conn_label_qss(True))
             self.status_conn.setText(message)
@@ -9110,7 +9615,8 @@ class MainWindow(QMainWindow):
             if rate <= 0.0 or abs(rate - float(self._record_sr)) < 1.0:
                 return
             old_sr = float(self._record_sr)
-            # 1) 停旧流水线：shutdown join record tap，确保旧速率的块已落盘
+            # 1) 异步停旧流水线，再作废本段代次：shutdown 不等待 tap join，
+            #    已复制的旧块由 generation 守卫拒绝，不能混进下一速率段。
             self._stop_iq_streams()
             # 2) 关当前段（sidecar 固定旧速率），得到该段信息
             info = self._finalize_record_segment()
@@ -9450,6 +9956,14 @@ class MainWindow(QMainWindow):
             self.settings.set("bandwidth_hz", float(bw_hz))
         except Exception:
             pass
+        #: 显式带宽始终按用户值生效；与模式默认不一致时只警告并给建议，
+        #: 不把显式覆盖偷偷改成默认值。0=自动不参与模式一致性判断。
+        if math.isfinite(bw) and bw > 0:
+            from mbdsdr_ai.modes_defaults import check_bandwidth
+            mode = str(getattr(self._demod_cfg, "mode", "") or "")
+            check = check_bandwidth(mode, bw)
+            if not check.get("ok"):
+                self.statusBar().showMessage(check["reason"], MSG_IMPORTANT)
         return True
 
     @Slot(float)
@@ -10215,10 +10729,30 @@ class MainWindow(QMainWindow):
             on_record_iq=self._on_pipeline_record_iq,
             # 未录音时 RecordTap 只排水不复制（停止解调/纯看频谱时也别白烧 CPU）
             record_enabled=lambda: bool(getattr(self, "_recording", False)),
+            # 复制前截取段代次；旧 tap 的迟到块由 _on_pipeline_record_iq 拒绝。
+            record_generation=lambda: int(getattr(self, "_record_generation", 0)),
         )
-        pipe.frame_ready.connect(self._on_pipeline_frame_ready)
+        pipe.frame_ready.connect(
+            lambda iq, sr, source=pipe: self._on_pipeline_frame_ready(
+                iq, sr, source))
         # 读线程连续空读 ≈1s：查询后端真实 status，设备真掉线就如实断开（S8/S9）
-        pipe.read_failed.connect(self._on_pipeline_read_failed)
+        # 与 FFT/解调失败同一口径：绑定发出信号的流水线，旧 reader 的延迟
+        # read_failed 不得查询/拆掉刚替换上的健康后端。
+        pipe.read_failed.connect(
+            lambda reason, source=pipe: self._on_pipeline_read_failed(
+                reason, pipeline=source))
+        # FFT worker 失败时不再有可信频谱帧；绑定代数，旧管线延迟信号不得拆新链路。
+        pipe.frame_failed.connect(
+            lambda reason, source=pipe: self._on_pipeline_frame_failed(
+                source, reason))
+        # 解调 worker 终止后音频/tap 已死；绑定代数，旧管线延迟信号不得拆新链路。
+        pipe.demod_stopped.connect(
+            lambda reason, source=pipe: self._on_pipeline_demod_stopped(
+                source, reason))
+        # 录音 tap 终止后必须先把当前段标为不完整，再按链路故障恢复。
+        pipe.record_failed.connect(
+            lambda reason, source=pipe: self._on_pipeline_record_failed(
+                source, reason))
         pipe.start()
         self._pipeline = pipe
         # 首帧到来前给设备一段宽限，之后再按数据新鲜度判掉线（S8）
@@ -10252,24 +10786,83 @@ class MainWindow(QMainWindow):
         except Exception:
             return self._backend_center_hz
 
+    def _on_pipeline_frame_failed(self, pipeline, reason: str) -> None:
+        """FFT worker 已停止：当前链路不再有可信频谱，按真实故障收尾。"""
+        if pipeline is not self._pipeline:
+            return
+        self._health_has_data = False
+        detail = str(reason or "未知 FFT 失败")
+        self._handle_backend_lost(
+            f"频谱 FFT 工作线程失败：{detail}", "sdr_error")
+
+    def _on_pipeline_demod_stopped(self, pipeline, reason: str) -> None:
+        """解调 worker 已停止：当前管线不再有可信音频/tap，按故障收尾。"""
+        if pipeline is not self._pipeline:
+            return
+        self._health_has_data = False
+        detail = str(reason or "未知解调失败")
+        self._handle_backend_lost(
+            f"解调工作线程失败：{detail}", "sdr_error")
+
+    def _on_pipeline_record_failed(self, pipeline, reason: str) -> None:
+        """录音 tap 已终止：当前段先标不完整，再拆链路并走既有恢复。"""
+        if pipeline is not self._pipeline:
+            return
+        self._health_has_data = False
+        detail = str(reason or "未知录音失败")
+        message = f"录音数据线程失败：{detail}"
+        try:
+            if self._recording:
+                self._report_record_abort(message)
+        finally:
+            self._handle_backend_lost(message, "sdr_error")
+
     @Slot(str)
-    def _on_pipeline_read_failed(self, reason: str) -> None:
+    def _on_pipeline_read_failed(self, reason: str,
+                                 pipeline: Optional[object] = None) -> None:
         """读线程持续空读：核实后端 status，真掉线就如实断开并提示（S8/S9）。
 
+        只处理当前流水线的信号；``pipeline=None`` 保留既有直接调用口径。
         不信任"界面还显示已连接"：status 报错/未连接，或连续三个阈值周期
         （≈3s）都拿不到数据，就按掉线收尾；短暂空读只做状态栏告警。
         """
+        if pipeline is not None and pipeline is not self._pipeline:
+            return
         backend = self._active_sdr_backend
         if backend is None or self._pipeline is None:
             return
         error, connected, age, link, code, _buf = self._backend_status_facts(backend)
         self._read_fail_signals += 1
+        if link in ("failed", "disconnected") or not connected:
+            self._handle_backend_lost(error or reason or "设备已断开", code)
+            return
+        if not self._health_has_data:
+            if error:
+                self._handle_backend_lost(error, code)
+                return
+            now = time.monotonic()
+            if now < self._health_grace_until:
+                return
+            waited = max(0.0, now - self._health_grace_until + HEALTH_GRACE_S)
+            if waited >= DATA_LOST_S:
+                self._handle_backend_lost(
+                    f"连接后 {waited:.1f}s 仍未收到首个 IQ 帧（数据流中断）",
+                    code)
+                return
+            self._show_link_degraded(waited, reason, code)
+            return
         if link == "stale":
-            # 后端明确说「连接仍在、只是没数据」：这是等待态，不是掉线
+            # 后端明确说「连接仍在、只是没数据」：这是等待态，但 stale
+            # 不能绕过 10s 数据年龄硬判，否则半开连接可能永久不断。
+            if age is not None and age > DATA_LOST_S:
+                self._handle_backend_lost(
+                    f"超过 {age:.1f}s 未收到 IQ 数据（数据流中断）", code)
+                return
             self._show_link_degraded(age, error or reason, code)
             return
         if not error and connected and self._read_fail_signals < 3:
-            self.statusBar().showMessage(f"数据流中断，正在重试：{reason}", MSG_IMPORTANT)
+            self.statusBar().showMessage(
+                f"数据流中断，正在重试：{reason}", MSG_IMPORTANT)
             return
         self._handle_backend_lost(error or reason or "设备已断开", code)
 
@@ -10349,10 +10942,15 @@ class MainWindow(QMainWindow):
         finally:
             self._backend_lost_handled = False
         final = f"{msg}（错误码 {code}）" if code else msg
-        # 桌面端没有自动重连（ReconnectionManager 未接线），必须明说，
-        # 否则用户会以为界面正在后台重试。
-        self._hold_status(
-            f"设备已断开：{final}（不会自动重连，请点工具栏「连接」重试）")
+        if (self._sdr_auto_reconnect_enabled
+                and self._sdr_auto_reconnect_wanted
+                and not self._sdr_auto_reconnect_disabled
+                and os.environ.get("MBDSDR_OFFLINE") != "1"):
+            self._hold_status(f"设备已断开：{final}（正在自动重连）")
+            self._schedule_sdr_reconnect()
+        else:
+            self._hold_status(
+                f"设备已断开：{final}（不会自动重连，请点工具栏「连接」重试）")
 
     def _on_health_tick(self) -> None:
         """S8：每秒按后端真实 health 判链路状态（读线程卡死时的兜底）。
@@ -10366,7 +10964,22 @@ class MainWindow(QMainWindow):
         if backend is None or self._pipeline is None:
             return
         if not self._health_has_data:
-            # 本段连接还没出过一帧：空窗由 read_failed + 宽限期负责
+            now = time.monotonic()
+            if now < self._health_grace_until:
+                return
+            error, connected, age, link, code, _buffer_level = \
+                self._backend_status_facts(backend)
+            if link in ("failed", "disconnected") or not connected:
+                self._handle_backend_lost(
+                    error or "后端报告未连接（首帧之前）", code)
+                return
+            waited = max(0.0, now - self._health_grace_until + HEALTH_GRACE_S)
+            if waited >= DATA_LOST_S:
+                self._handle_backend_lost(
+                    f"连接后 {waited:.1f}s 仍未收到首个 IQ 帧（数据流中断）",
+                    code)
+                return
+            self._show_link_degraded(waited, error or "尚未收到首帧", code)
             return
         if time.monotonic() < self._health_grace_until:
             return
@@ -10376,6 +10989,10 @@ class MainWindow(QMainWindow):
             self._handle_backend_lost(error or "后端报告未连接", code)
             return
         if link == "stale":
+            if age is not None and age > DATA_LOST_S:
+                self._handle_backend_lost(
+                    f"超过 {age:.1f}s 未收到 IQ 数据（数据流中断）", code)
+                return
             self._show_link_degraded(age, error, code)
             return
         if not link:
@@ -10572,12 +11189,17 @@ class MainWindow(QMainWindow):
                 self._apply_primary_vfo(cur)
         self.statusBar().showMessage(f"已删除 VFO {vfo_id}", MSG_NORMAL)
 
-    @Slot(object, float)
-    def _on_pipeline_frame_ready(self, iq: np.ndarray, sr: float):
+    @Slot(object, float, object)
+    def _on_pipeline_frame_ready(self, iq: np.ndarray, sr: float,
+                                 pipeline=None):
         """FFT worker 算完一帧后跨线程回到 UI：只做轻量 repaint + tap。
 
         重活（窗×FFT×fftshift×dBFS×IIR）已在 FftWorker 线程完成，这里绝不做 FFT。
         """
+        # Qt 信号可能在后端替换后才被 GUI 线程派发。旧管线的帧既不能重置
+        # 新链路健康计数，也不能把旧设备 IQ 发布给当前频谱/ADS-B 消费者。
+        if pipeline is not None and pipeline is not self._pipeline:
+            return
         # 收到真实数据 = 链路恢复，清零掉线计数
         self._read_fail_signals = 0
         self._health_has_data = True
@@ -10701,14 +11323,17 @@ class MainWindow(QMainWindow):
         self._record_samples_total = \
             getattr(self, "_record_samples_total", 0) + int(len(iq))
 
-    def _on_pipeline_record_iq(self, iq: np.ndarray):
-        """录制 tap：RecordTap 线程把每帧 IQ（已是独立副本）交给 UI 累积。
+    def _on_pipeline_record_iq(self, iq: np.ndarray,
+                               generation: Optional[int] = None):
+        """录制 tap：把绑定录音段代次的 IQ 副本交给当前文件段。
 
-        写盘异常一律收口到 ``_report_record_abort``：``_record_write_chunk``
-        自己处理 OSError/ValueError，能漏到这里的属未预期异常；若像旧实现那样
-        ``except: pass``，录音会继续跑并最终报「录制完成」，用户以为整场都
-        在盘上——正是 S7 要消灭的假成功。
+        ``_stop_iq_streams`` 的 stop/join 是异步的：旧 tap 可能在复制完成后
+        才回调，而新采样率段已经打开。代次在复制前截取，此处只接受当前段；
+        无代次参数保留给既有单参调用/测试。
         """
+        if generation is not None and int(generation) != int(
+                getattr(self, "_record_generation", 0)):
+            return
         if self._recording and self._record_iq_buffer is not None:
             try:
                 self._record_write_chunk(iq)
@@ -11268,6 +11893,8 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             self._report_record_abort(f"录音文件打不开（{path}）: {exc}")
             return False
+        # 只有成功开段才进入新代次；失败路径由 _report_record_abort 收尾旧段。
+        self._record_generation = int(getattr(self, "_record_generation", 0)) + 1
         return True
 
     def _report_record_abort(self, reason: str) -> None:
@@ -11418,6 +12045,9 @@ class MainWindow(QMainWindow):
         字节），并截掉不足一个样本的残字节，保证 sidecar 与文件严格自洽。
         返回段信息（写入 ``_record_segments``）；无数据可落盘时返回 None。
         """
+        # 先作废本段，再关流/写 sidecar。RecordTap 可能已复制但尚未回调，
+        # 异步 join 不能保证它先结束；代次递增后这种旧块会被入口拒绝。
+        self._record_generation = int(getattr(self, "_record_generation", 0)) + 1
         path = self._record_file_path
         n = int(getattr(self, "_record_samples_total", 0))
         fh = getattr(self, "_record_stream_fh", None)
@@ -12476,6 +13106,15 @@ class MainWindow(QMainWindow):
             if dp is not None and hasattr(dp, "refresh_devices"):
                 dp.refresh_devices()
             self.statusBar().showMessage(f"检测到新设备: {label}", MSG_NORMAL)
+            if (not self._sdr_auto_reconnect_enabled
+                    or self._sdr_auto_reconnect_disabled
+                    or self._active_sdr_backend is not None
+                    or os.environ.get("MBDSDR_OFFLINE") == "1"):
+                return
+            self._sdr_auto_reconnect_wanted = True
+            self._stop_sdr_auto_reconnect()
+            self._sdr_reconnect_state = "retrying"
+            self._auto_enumerate_and_connect_async()
         except Exception:
             pass
 
@@ -14191,10 +14830,11 @@ class MainWindow(QMainWindow):
     # baseband 离线回放（任务 4）
     # ------------------------------------------------------------------
     def _open_recording_library(self) -> None:
-        """打开录音库对话框（M4）：列出 / 回放 / 移入回收站。
+        """打开录音库对话框：列出 / 回放 / 副本迁移 / 回收站恢复。
 
-        回放复用主窗口既有的 ``_replay_selected_path``；删除只进
-        ``_trash/``，不物理删除。首次打开由库自己把磁盘文件纳入索引。
+        回放复用主窗口既有的 ``_replay_selected_path``；迁移只复制到副本库，
+        源文件与源索引不动；删除只进 ``_trash/``，可从对话框显式恢复。
+        首次打开由库自己把磁盘文件纳入索引。
         """
         try:
             from recording_library_dialog import RecordingLibraryDialog
@@ -16085,7 +16725,8 @@ class MainWindow(QMainWindow):
         该关心的事。这里在**后台线程**调 ``RealGNSSMonitor.start(None, …)``
         （内部走 ``SerialGNSSReader.auto_detect``：候选端口 × 5 档波特率扫描
         + NMEA 校验和判据，只在读到 ≥3 条合法语句时才锁定），认出即静默
-        连上；没认出就等 15 s 再试（≈5 分钟后放手），全程不弹框、不阻塞首帧。
+        连上；没认出就每 15 s 再试，直到成功或用户手动断开/指定端口，
+        全程不弹框、不阻塞首帧。用户手动断开后不会偷偷重连。
 
         让位条件（尊重显式意图）：用户手动断开过、或手动指定过端口 → 不再自动。
         """
@@ -16105,29 +16746,57 @@ class MainWindow(QMainWindow):
         th = self._gnss_auto_thread
         if th is not None and th.is_alive():
             return
-        port = (self._gnss_port or "").strip()
-        baud = int(self._gnss_baudrate or 9600)
+        retry = self._gnss_retry_timer
+        if retry is not None and retry.isActive():
+            return
+        if getattr(self._gnss, "started", False):
+            # 失联恢复必须重拨上次真实打开的端点；配置口可能仍是空的自动探测值。
+            port = str(getattr(self._gnss, "port", None) or self._gnss_port or "").strip()
+            baud = int(getattr(self._gnss, "baudrate", None) or self._gnss_baudrate or 9600)
+        else:
+            port = (self._gnss_port or "").strip()
+            baud = int(self._gnss_baudrate or 9600)
+        self._gnss_auto_generation += 1
+        generation = self._gnss_auto_generation
         self._gnss_auto_thread = threading.Thread(
-            target=self._gnss_auto_worker, args=(port, baud),
+            target=self._gnss_auto_worker, args=(port, baud, generation),
             name="gnss-auto", daemon=True)
         self._gnss_auto_thread.start()
 
-    def _gnss_auto_worker(self, port: str, baud: int) -> None:
+    def _gnss_auto_worker(self, port: str, baud: int, generation: int) -> None:
         """后台线程：只做串口探测/打开，绝不碰控件（结果走信号回 GUI）。"""
         ok = False
         detail = ""
         try:
-            ok = bool(self._gnss.start(port or None, baud))
+            with self._gnss_start_lock:
+                if (generation != self._gnss_auto_generation
+                        or self._gnss_auto_disabled):
+                    return
+                ok = bool(self._gnss.start(port or None, baud))
+                if (generation != self._gnss_auto_generation
+                        or self._gnss_auto_disabled):
+                    # 用户在自动探测期间手动断开：迟到打开的串口立即关闭，
+                    # 不能继续保留在线状态或发布旧代次的成功结果。
+                    try:
+                        self._gnss.stop()
+                    except Exception as stop_error:  # noqa: BLE001
+                        logger.debug("GNSS 迟到连接清理失败: %s", stop_error)
+                    return
         except Exception as e:          # noqa: BLE001 - 探测失败不许崩
             detail = f"{type(e).__name__}: {e}"
         try:
-            self._gnss_auto_done.emit(ok, detail)
+            self._gnss_auto_done.emit(ok, detail, generation)
         except RuntimeError:
             pass                        # 窗口已销毁，正常退出路径
 
-    @Slot(bool, str)
-    def _on_gnss_auto_done(self, ok: bool, detail: str) -> None:
+    @Slot(bool, str, int)
+    def _on_gnss_auto_done(self, ok: bool, detail: str,
+                           generation: Optional[int] = None) -> None:
         """GUI 线程：自动连接结果落地 + 失败静默重试。"""
+        if generation is not None and (
+                generation != self._gnss_auto_generation
+                or self._gnss_auto_disabled):
+            return
         if ok:
             port = getattr(self._gnss, "port", None) or "自动识别"
             baud = getattr(self._gnss, "baudrate", None)
@@ -16141,18 +16810,20 @@ class MainWindow(QMainWindow):
             return
         # 没插 / 没认出来：静默重试，绝不弹框打扰（插上即用的前提是别烦人）
         self._gnss_auto_tries += 1
+        if self._gnss_auto_disabled:
+            return
+        exponent = min(self._gnss_auto_tries - 1, 5)
+        delay_ms = min(30_000, 1_000 * (2 ** exponent))
         if detail:
             logger.debug("GNSS 自动探测失败（第 %d 次）：%s",
                          self._gnss_auto_tries, detail)
-        if self._gnss_auto_tries > 20:   # 15 s × 20 ≈ 5 分钟
-            return
         try:
             if self._gnss_retry_timer is None:
                 self._gnss_retry_timer = QTimer(self)
                 self._gnss_retry_timer.setSingleShot(True)
                 self._gnss_retry_timer.timeout.connect(
                     self._auto_connect_gnss_async)
-            self._gnss_retry_timer.start(15000)
+            self._gnss_retry_timer.start(delay_ms)
         except RuntimeError:
             pass
 
@@ -16188,39 +16859,92 @@ class MainWindow(QMainWindow):
         baud = int(baud_combo.currentData())
         self._gnss_port = port
         self._gnss_baudrate = baud
-        # 用户显式指定了端口 → 自动探测让位（否则两边抢同一个串口）。
-        # 留空则仍归自动机制管，不在这里抢。
-        if port:
-            self._gnss_auto_disabled = True
-            try:
-                if self._gnss_retry_timer is not None:
-                    self._gnss_retry_timer.stop()
-            except RuntimeError:
-                pass
+        # 显式端口也是有效恢复目标；只有「手动断开」才永久关闭自动恢复。
+        self._gnss_auto_generation += 1
+        self._gnss_auto_disabled = False
+        try:
+            if self._gnss_retry_timer is not None:
+                self._gnss_retry_timer.stop()
+        except RuntimeError:
+            pass
         # 权威持久化源是 settings（desktop_settings.json）；gui_config 不再写
         self.settings.set("gnss_port", port)
         self.settings.set("gnss_baudrate", int(baud))
-        # 若已连着旧口，先干净断开再按新参数重开（reader 内部自带热插拔重连）
-        try:
-            self._gnss.stop()
-        except Exception:
-            pass
-        ok = False
-        try:
-            ok = bool(self._gnss.start(port or None, baud))
-        except Exception:
-            ok = False
-        if ok:
-            self.statusBar().showMessage(
-                f"GNSS 已连接: {port or '自动检测'} @ {baud}，正在搜星…", MSG_NORMAL)
-        else:
-            self.statusBar().showMessage(
-                f"GNSS 连接失败: {port or '自动检测'} @ {baud}"
-                f"（检查串口/波特率/接线，端口是否被占用）", MSG_IMPORTANT)
+        monitor = self._gnss
+        generation = self._gnss_auto_generation
+        # 复用单一 in-flight 槽：自动恢复/轮询/断开清理/关窗 join 都能看到
+        # 这次显式连接，避免第二个 worker 同时改串口或把代次抢走。
+        self._gnss_auto_thread = threading.Thread(
+            target=self._gnss_explicit_worker,
+            args=(monitor, port, baud, generation),
+            name="gnss-explicit", daemon=True)
+        self._gnss_auto_thread.start()
+        self.statusBar().showMessage(
+            f"正在连接 GNSS: {port or '自动检测'} @ {baud}…", MSG_NORMAL)
         try:
             self._save_gui_config()
         except Exception:
             pass
+
+    def _gnss_explicit_worker(self, monitor, port: str, baud: int,
+                              generation: int) -> None:
+        """后台执行显式 stop/start；锁内复核代次，迟到连接立即回滚。"""
+        ok = False
+        detail = ""
+        try:
+            with self._gnss_start_lock:
+                if (generation != self._gnss_auto_generation
+                        or self._gnss_auto_disabled
+                        or self._gnss is not monitor):
+                    return
+                monitor.stop()
+                if (generation != self._gnss_auto_generation
+                        or self._gnss_auto_disabled
+                        or self._gnss is not monitor):
+                    return
+                ok = bool(monitor.start(port or None, baud))
+                if (generation != self._gnss_auto_generation
+                        or self._gnss_auto_disabled
+                        or self._gnss is not monitor):
+                    try:
+                        monitor.stop()
+                    except Exception as stop_error:  # noqa: BLE001
+                        logger.debug("GNSS 显式迟到连接清理失败: %s", stop_error)
+                    return
+        except Exception as e:  # noqa: BLE001 - 连接失败只通过信号回 GUI
+            detail = f"{type(e).__name__}: {e}"
+        try:
+            self._gnss_explicit_done.emit(ok, detail, generation)
+        except RuntimeError:
+            pass
+
+    @Slot(bool, str, int)
+    def _on_gnss_explicit_done(self, ok: bool, detail: str,
+                               generation: Optional[int] = None) -> None:
+        """GUI 线程接收显式连接结果；失败接入同一退避重试状态机。"""
+        if generation is not None and (
+                generation != self._gnss_auto_generation
+                or self._gnss_auto_disabled):
+            return
+        if ok:
+            port = getattr(self._gnss, "port", None) or self._gnss_port or "自动识别"
+            baud = getattr(self._gnss, "baudrate", None) or self._gnss_baudrate
+            self._gnss_auto_tries = 0
+            try:
+                self.statusBar().showMessage(
+                    f"GNSS 已连接: {port} @ {baud}，正在搜星…", MSG_NORMAL)
+            except RuntimeError:
+                pass
+            return
+        try:
+            self.statusBar().showMessage(
+                f"GNSS 连接失败: {self._gnss_port or '自动检测'} @ {self._gnss_baudrate}"
+                f"（{detail or '未返回原因'}），将按退避重试",
+                MSG_IMPORTANT,
+            )
+        except RuntimeError:
+            pass
+        self._on_gnss_auto_done(False, detail, generation)
 
     def _disconnect_gnss(self):
         """手动断开 GNSS 串口（保留轮询定时器，状态栏回到“未连接”）。
@@ -16229,17 +16953,130 @@ class MainWindow(QMainWindow):
         """
         if self._gnss is None:
             return
+        self._gnss_auto_generation += 1
         self._gnss_auto_disabled = True
         try:
             if self._gnss_retry_timer is not None:
                 self._gnss_retry_timer.stop()
         except RuntimeError:
             pass
+        stop_failed = False
         try:
-            self._gnss.stop()
+            monitor = self._gnss
+            worker = self._gnss_auto_thread
+            cleanup_generation = self._gnss_auto_generation
+            if worker is not None and worker.is_alive():
+                # 自动探测可能长时间占用 start()；GUI 只负责失效代次，
+                # 真正 stop() 等 worker 返回后在后台线程完成。
+                self._gnss_cleanup_thread = threading.Thread(
+                    target=self._stop_gnss_after_worker,
+                    args=(monitor, worker, cleanup_generation),
+                    name="gnss-disconnect-cleanup", daemon=True)
+                self._gnss_cleanup_thread.start()
+            else:
+                with self._gnss_start_lock:
+                    if monitor.stop() is False:
+                        stop_failed = True
+                        logger.warning("GNSS 已断开，但串口释放未确认: %s",
+                                       getattr(monitor, "last_stop_error", ""))
+        except Exception as exc:  # noqa: BLE001
+            stop_failed = True
+            logger.warning("GNSS 断开清理请求失败: %s", exc)
+        try:
+            from mbdsdr_ai.runtime_sources import get_runtime_sources
+            runtime = get_runtime_sources()
+            # release() 只回退时间/站址，不清 _fix_record；静态站址时天空图
+            # 也不会调用 set_gnss_position，必须显式写 none 撤销旧 fix 缓存。
+            runtime.record_fix({"source": "none", "connected": False})
+            runtime.release("用户手动断开 GNSS")
         except Exception:
             pass
-        self.statusBar().showMessage("GNSS 已断开", MSG_NORMAL)
+        # 点击断开当下就撤销 UI/天空/runtime 的旧 fix，不等下一个轮询周期。
+        self._poll_gnss()
+        cleanup = self._gnss_cleanup_thread
+        releasing = cleanup is not None and cleanup.is_alive()
+        self.statusBar().showMessage(
+            "GNSS 已断开，但串口释放未确认" if stop_failed
+            else "GNSS 已断开（正在释放串口）" if releasing
+            else "GNSS 已断开",
+            MSG_NORMAL)
+
+    @staticmethod
+    def _finish_gnss_shutdown(owner, monitor, worker, generation: int, *,
+                              worker_timeout: float = 16.0,
+                              lock_timeout: float = 1.0,
+                              result=None):
+        """后台限时收尾；任何未完成步骤都返回 False，绝不假报关闭成功。"""
+        def finish(ok: bool, error: str):
+            if result is not None:
+                result.append((ok, error))
+            return ok, error
+
+        deadline = time.monotonic() + max(
+            0.0, worker_timeout if worker is not None else lock_timeout)
+        if worker is not None:
+            try:
+                worker.join(timeout=max(0.0, worker_timeout))
+            except Exception as exc:  # noqa: BLE001
+                return finish(False, f"GNSS worker join failed: {exc}")
+            if worker.is_alive():
+                return finish(False, "GNSS worker did not stop before timeout")
+        remaining = max(0.0, deadline - time.monotonic())
+        if not owner._gnss_start_lock.acquire(timeout=remaining):
+            return finish(False, "GNSS start lock did not become available")
+        try:
+            # 用户可能已显式重连；旧断开的清理不能关掉新一代会话。
+            if (generation != owner._gnss_auto_generation
+                    or owner._gnss is not monitor):
+                return finish(False, "GNSS shutdown generation is no longer current")
+            try:
+                stopped = monitor.stop()
+            except Exception as exc:  # noqa: BLE001
+                return finish(False, f"GNSS stop failed: {exc}")
+            if stopped is False:
+                detail = (getattr(monitor, "last_stop_error", None)
+                          or getattr(getattr(monitor, "_reader", None),
+                                     "last_stop_error", None)
+                          or "GNSS hardware shutdown is unconfirmed")
+                return finish(False, str(detail))
+            return finish(True, "")
+        finally:
+            owner._gnss_start_lock.release()
+
+    def _stop_gnss_after_worker(self, monitor, worker, generation: int) -> None:
+        """手动断开后的后台收尾：join 与锁等待均有界。"""
+        ok, error = self._finish_gnss_shutdown(
+            self, monitor, worker, generation, result=None)
+        if not ok:
+            logger.warning("GNSS 断开清理未完成: %s", error)
+
+    def _shutdown_gnss_bounded(self) -> bool:
+        """关窗只做短等待；慢硬件清理独立后台执行且阻止假成功。"""
+        monitor = self._gnss
+        if monitor is None:
+            self._runtime_shutdown_error = None
+            return True
+        cleanup = self._gnss_cleanup_thread
+        if cleanup is not None and cleanup.is_alive():
+            self._runtime_shutdown_error = "GNSS 串口仍在关闭中"
+            return False
+        worker = self._gnss_auto_thread
+        generation = self._gnss_auto_generation
+        result = []
+        cleanup = threading.Thread(
+            target=self._finish_gnss_shutdown,
+            args=(self, monitor, worker, generation),
+            kwargs={"result": result},
+            name="gnss-shutdown", daemon=True)
+        self._gnss_cleanup_thread = cleanup
+        cleanup.start()
+        cleanup.join(timeout=0.25)
+        if cleanup.is_alive() or not result:
+            self._runtime_shutdown_error = "GNSS 串口关闭尚未完成"
+            return False
+        ok, error = result[0]
+        self._runtime_shutdown_error = None if ok else error
+        return ok
 
     @Slot()
     def _poll_gnss(self):
@@ -16250,24 +17087,35 @@ class MainWindow(QMainWindow):
         """
         if self._gnss is None:
             return
-        try:
-            pos = self._gnss.get_position()
-        except Exception:
-            return
-
-        fix_dict = {
-            "source": pos.source,
-            "latitude": pos.lat,
-            "longitude": pos.lon,
-            "altitude_m": pos.alt,
-            "satellites": pos.sats,
-            "hdop": pos.hdop,
-            "speed_kmh": pos.speed,
-            "course_deg": pos.course,
-            "utc_time": pos.utc_time,
-            "fix_quality": 0,
-            "timestamp": pos.timestamp,
-        }
+        manual_disabled = bool(getattr(self, "_gnss_auto_disabled", False))
+        if manual_disabled:
+            # 手动断开是即时权威状态；后台 stop 可能仍在等待自动探测线程，
+            # 此期间不得再 get_position()，否则旧 fix 会重新发布到 UI/运行时。
+            pos = None
+            fix_dict = {
+                "source": "none", "latitude": None, "longitude": None,
+                "altitude_m": None, "satellites": None, "hdop": None,
+                "speed_kmh": None, "course_deg": None, "utc_time": None,
+                "fix_quality": 0, "timestamp": None,
+            }
+        else:
+            try:
+                pos = self._gnss.get_position()
+            except Exception:
+                return
+            fix_dict = {
+                "source": pos.source,
+                "latitude": pos.lat,
+                "longitude": pos.lon,
+                "altitude_m": pos.alt,
+                "satellites": pos.sats,
+                "hdop": pos.hdop,
+                "speed_kmh": pos.speed,
+                "course_deg": pos.course,
+                "utc_time": pos.utc_time,
+                "fix_quality": 0,
+                "timestamp": pos.timestamp,
+            }
         # 状态面板 GPS 组（real 绿 / none 灰）
         try:
             self.status_panel.update_gnss(fix_dict)
@@ -16277,10 +17125,21 @@ class MainWindow(QMainWindow):
         # is_connected 是 @property（gnss_monitor.py:488）：旧写法加成 () 会对
         # bool 调用抛 TypeError，被这里吞掉后**永远**显示「GNSS: 未连接」，
         # 哪怕串口真的开着、状态面板已有有效经纬度（2026-11-22 真机截图实证）。
-        try:
-            connected = bool(self._gnss.is_connected)
-        except Exception:
+        if manual_disabled:
             connected = False
+        else:
+            try:
+                connected = bool(self._gnss.is_connected)
+            except Exception:
+                connected = False
+        if not connected and not self._gnss_auto_disabled:
+            started = bool(getattr(self._gnss, "started", False))
+            thread = self._gnss_auto_thread
+            retry = self._gnss_retry_timer
+            if (started and os.environ.get("MBDSDR_OFFLINE") != "1"
+                    and (thread is None or not thread.is_alive())
+                    and (retry is None or not retry.isActive())):
+                self._auto_connect_gnss_async()
         try:
             if not connected:
                 self.status_gps.setText("GNSS: 未连接")
@@ -16306,7 +17165,8 @@ class MainWindow(QMainWindow):
         # GPS 就"不知道自己在哪"是错的语言。GNSS 丢 fix 只该收回 GNSS 自己
         # 写进去的坐标。
         try:
-            has_fix = (pos.source == "real" and pos.lat is not None
+            has_fix = (not manual_disabled and pos is not None
+                       and pos.source == "real" and pos.lat is not None
                        and pos.lon is not None)
             # 「用户显式选的位置」都算静态事实：手填(config)、地点搜索(place)、
             # 地图点选(manual)。GNSS 丢 fix 只能收回它自己写的坐标，
@@ -16339,27 +17199,41 @@ class MainWindow(QMainWindow):
                     self._apply_observer_location()
             elif not static_site:
                 self.sky_view.set_gnss_position(fix_dict)
+                observer_from_gnss = (self._observer_from_gnss
+                                      or self._observer_source == "gnss")
                 self._observer_source = None
+                if observer_from_gnss:
+                    self._observer_lat = None
+                    self._observer_lon = None
+                    self._observer_alt_m = None
+                    self._observer_from_gnss = False
+                    self._apply_observer_location()
         except Exception:
             pass
         # 真实 GNSS 卫星天空图：各星座可见卫星位置/信噪比 + GSA 定位卫星标记
         # （1s 轮询即 GSV 典型刷新率；无数据时天空图自行显示“GNSS 未连接”）
         try:
-            gsv_frames = self._gnss.get_gsv_frames()
-            gsa_frame = self._gnss.get_gsa()
-            # 同一帧 GSV/GSA 也发布给 AI 粗指向工具（10s 内有效，过期不读）。
-            try:
-                from mbdsdr_ai.runtime_sources import get_runtime_sources
-                get_runtime_sources().record_gsv(gsv_frames, gsa_frame)
-            except Exception:
-                pass
-            self.sky_view.update_gnss_satellites(gsv_frames, gsa_frame)
-            # 星座图页以 GNSS 为主视图：同一份 GSV/GSA 真值直接喂过去，
-            # 不再只靠 SDR 的 I/Q 画散点（SDR 全向天线收不到卫星）。
-            cp = getattr(self, "constellation_panel", None)
-            if cp is not None and hasattr(cp, "update_gnss"):
-                cp.update_gnss(gsv_frames, gsa_frame,
-                               bool(self._gnss.is_connected))
+            if manual_disabled:
+                self.sky_view.update_gnss_satellites([], None)
+                cp = getattr(self, "constellation_panel", None)
+                if cp is not None and hasattr(cp, "update_gnss"):
+                    cp.update_gnss([], None, False)
+            else:
+                gsv_frames = self._gnss.get_gsv_frames()
+                gsa_frame = self._gnss.get_gsa()
+                # 同一帧 GSV/GSA 也发布给 AI 粗指向工具（10s 内有效，过期不读）。
+                try:
+                    from mbdsdr_ai.runtime_sources import get_runtime_sources
+                    get_runtime_sources().record_gsv(gsv_frames, gsa_frame)
+                except Exception:
+                    pass
+                self.sky_view.update_gnss_satellites(gsv_frames, gsa_frame)
+                # 星座图页以 GNSS 为主视图：同一份 GSV/GSA 真值直接喂过去，
+                # 不再只靠 SDR 的 I/Q 画散点（SDR 全向天线收不到卫星）。
+                cp = getattr(self, "constellation_panel", None)
+                if cp is not None and hasattr(cp, "update_gnss"):
+                    cp.update_gnss(gsv_frames, gsa_frame,
+                                   bool(self._gnss.is_connected))
         except Exception:
             pass
 
@@ -16460,7 +17334,7 @@ class MainWindow(QMainWindow):
                 MSG_NORMAL,
             )
 
-    def _release_runtime_resources(self) -> None:
+    def _release_runtime_resources(self) -> bool:
         """关闭窗口时回收本实例的全部运行期资源（定时器 / 全局钩子 / 全局单例引用）。
 
         五件事，缺一件就会留下"关了还在跑/还被引用"的残留：
@@ -16481,6 +17355,26 @@ class MainWindow(QMainWindow):
         全部 RuntimeError 兜底：C++ 侧已销毁时不再重复清理。
         """
         # 回放读盘 worker 是 daemon 线程：窗口销毁前先叫停，避免它继续读大文件。
+        self._auto_enum_attempt += 1
+        self._auto_enum_pending = False
+        self._stop_sdr_auto_reconnect()
+        self._clear_sdr_recovery_target()
+        self._gnss_auto_generation += 1
+        self._gnss_auto_disabled = True
+        if self._gnss_retry_timer is not None:
+            try:
+                self._gnss_retry_timer.stop()
+            except RuntimeError:
+                pass
+        shutdown_errors = []
+        try:
+            if not self._shutdown_gnss_bounded():
+                shutdown_errors.append(
+                    self._runtime_shutdown_error or "GNSS 关闭未完成")
+        except Exception as exc:  # noqa: BLE001 - 关窗收尾必须继续
+            shutdown_errors.append(f"GNSS 关闭请求失败: {exc}")
+            logger.warning("关闭窗口时停止 GNSS 失败: %s: %s",
+                           type(exc).__name__, exc)
         if (getattr(self, "_replay_load_thread", None) is not None
                 and self._replay_load_thread.is_alive()):
             self._replay_load_cancel.set()
@@ -16561,7 +17455,10 @@ class MainWindow(QMainWindow):
         #    （daemon=True 会在进程退出时被强制终止，不会造成僵尸进程）。
         for _attr, _to in (
                 ("_auto_enum_thread", 5.0),       # enumerate + connect ≈ 2s + 余量
-                ("_gnss_auto_thread", 16.0),      # auto_detect 最长 15s
+                # GNSS worker/cleanup 由 _shutdown_gnss_bounded 独立托管；
+                # GUI 只探测，不再同步等待 16 秒。
+                ("_gnss_auto_thread", 0.0),
+                ("_gnss_cleanup_thread", 0.0),
                 ("_tx_thread", 3.0),
                 ("_replay_load_thread", 10.0),    # 大文件读盘
                 ("_tle_update_thread", 5.0),      # 网络拉取
@@ -16571,8 +17468,10 @@ class MainWindow(QMainWindow):
             if _th is not None and _th.is_alive():
                 try:
                     _th.join(timeout=_to)
-                except Exception:  # noqa: BLE001 - 关窗收尾不许因 join 异常中断
-                    pass
+                    if _th.is_alive():
+                        shutdown_errors.append(f"{_attr} did not stop before timeout")
+                except Exception as exc:  # noqa: BLE001 - 关窗收尾不许因 join 异常中断
+                    shutdown_errors.append(f"{_attr} join failed: {exc}")
         # 7. 面板级后台线程：NewSpacetimePanel 有 _refresh_thread（闭包捕获 self），
         #    没有 self 属性持有——通过 findChildren 按类名匹配调 shutdown()。
         try:
@@ -16584,6 +17483,13 @@ class MainWindow(QMainWindow):
                         pass
         except Exception:  # noqa: BLE001
             pass
+        if shutdown_errors:
+            self._runtime_shutdown_error = "; ".join(shutdown_errors)
+            logger.warning("关闭窗口时仍有运行期资源未结束: %s",
+                           self._runtime_shutdown_error)
+            return False
+        self._runtime_shutdown_error = None
+        return True
 
     def closeEvent(self, event):
         # 先收自由浮层：它们不是布局子控件，晚收会在窗口析构时撞上
@@ -16655,14 +17561,16 @@ class MainWindow(QMainWindow):
             self._disconnect()
         except Exception:
             pass
-        # 关闭即回收：断连路径抛异常也要跑到（上面已吞），否则定时器/全局钩子残留
-        self._release_runtime_resources()
-        # 停止真实串口 GNSS 后台读线程（定时器已在上面统一停掉）
-        try:
-            if self._gnss is not None:
-                self._gnss.stop()
-        except Exception:
-            pass
+        # 关闭即回收：断连路径抛异常也要跑到（上面已吞），否则定时器/全局钩子残留。
+        # 硬件/线程未在限时内结束时拒绝 accept，绝不让“关窗成功”掩盖泄漏。
+        if not self._release_runtime_resources():
+            QMessageBox.warning(
+                self, "关闭尚未完成",
+                "GNSS 串口或后台线程仍在停止中，窗口暂未关闭。\n"
+                f"原因：{self._runtime_shutdown_error or '未知'}\n"
+                "请稍后重试关闭；若持续失败，请检查设备占用后重试。")
+            event.ignore()
+            return
         # 星象仪独立天空窗是**无父顶层窗**：主窗口关掉后它若还显示着，
         # quitOnLastWindowClosed 就永远等不到"最后一个窗口"（进程赖着不走）。
         # 放在确认/收尾之后：前面任何一条 event.ignore() 返回都还没真退出。

@@ -18,6 +18,29 @@ import java.net.URL
  */
 data class GatewayResponse(val status: Int, val body: String)
 
+private fun privateIpv4Host(rawHost: String): String {
+    val host = rawHost.trim()
+    val parts = host.split('.')
+    require(parts.size == 4) { "网关主机必须是局域网 IPv4 地址" }
+    val octets = parts.map { part ->
+        require(part.isNotEmpty() && part.all(Char::isDigit)) {
+            "网关主机必须是局域网 IPv4 地址"
+        }
+        require(part.length == 1 || part.first() != '0') {
+            "网关主机必须是局域网 IPv4 地址"
+        }
+        part.toIntOrNull()?.takeIf { it in 0..255 }
+            ?: throw IllegalArgumentException("网关主机必须是局域网 IPv4 地址")
+    }
+    val (a, b, _, _) = octets
+    val allowed = a == 10 || a == 127 ||
+        (a == 169 && b == 254) ||
+        (a == 172 && b in 16..31) ||
+        (a == 192 && b == 168)
+    require(allowed) { "网关主机必须是局域网 IPv4 地址" }
+    return host
+}
+
 fun interface GatewayTransport {
     fun send(
         url: String,
@@ -27,16 +50,23 @@ fun interface GatewayTransport {
     ): GatewayResponse
 }
 
-class DeviceGatewayException(
+class DeviceGatewayException @JvmOverloads constructor(
     message: String,
     val status: Int? = null,
+    val errorCode: String? = null,
 ) : Exception(message)
 
 class DeviceGatewayClient(
-    private val host: String,
+    host: String,
     private val port: Int,
     private val transport: GatewayTransport = HttpGatewayTransport(),
 ) {
+    init {
+        require(port in 1..65535) { "网关端口必须在 1..65535" }
+    }
+
+    private val host = privateIpv4Host(host)
+
     companion object {
         /** 角色白名单，与桌面 `device_gateway.ROLES` 一致。 */
         val ROLES = listOf("lens", "eyepiece", "handheld", "headset")
@@ -79,7 +109,11 @@ class DeviceGatewayClient(
     /** 权威端过境预报（`mbdsdr.sat-passes/1`）。 */
     fun passes(token: String): JsonObject = decode(send("GET", "/passes", token, null))
 
-    /** 权威端状态（`mbdsdr.desktop-status/1`）：站址 + SDR 段 + `missing`。 */
+    /**
+     * 权威端状态（`mbdsdr.desktop-status/1`）：station + sdr + gnss + missing。
+     * SDR 的 connected/stalled/reconnect 与 GNSS 的 connected/fix 才是实时事实；
+     * 字段可缺/null，消费端不得猜在线或定位。GNSS 段不含坐标。
+     */
     fun status(token: String): JsonObject = decode(send("GET", "/status", token, null))
 
     /** 权威端只读频谱快照（`mbdsdr.spectrum-snapshot/1`）；没有可读帧时桌面回 503。 */
@@ -101,9 +135,78 @@ class DeviceGatewayClient(
         return decode(send("POST", "/sdr/lease", token, gson.toJson(payload)))
     }
 
-    /** 释放本机持有的 SDR 授权；非持有者会被权威端拒绝（403）。 */
-    fun sdrRelease(token: String): JsonObject =
-        decode(send("POST", "/sdr/release", token, null))
+    /**
+     * 释放本机持有的 SDR 授权；非持有者会被权威端拒绝（403）。
+     * 服务端租约已过期/已释放时返回 409/no_lease，等价于释放成功。
+     */
+    fun sdrRelease(token: String): JsonObject {
+        val response = send("POST", "/sdr/release", token, null)
+        return try {
+            decode(response)
+        } catch (e: DeviceGatewayException) {
+            if (e.status == 409 && e.errorCode == "no_lease") {
+                JsonObject().apply {
+                    addProperty("ok", true)
+                    addProperty("released", false)
+                    addProperty("reason", e.message)
+                }
+            } else {
+                throw e
+            }
+        }
+    }
+
+    /**
+     * v2 申请/续租 SDR 独占授权。只有 headset 角色可用。
+     * [renewLeaseId] 为 null 时省略 renew_lease_id，明确表示新申请；续租必须带原 ID。
+     */
+    fun sdrLeaseV2(
+        token: String,
+        role: String,
+        purpose: String? = null,
+        renewLeaseId: String? = null,
+    ): JsonObject {
+        if (role != "headset") {
+            throw DeviceGatewayException("角色 $role 不能直连 SDR；只有 headset 可申请授权")
+        }
+        if (renewLeaseId != null && renewLeaseId.isBlank()) {
+            throw DeviceGatewayException("续租租约标识 renew_lease_id 不能为空")
+        }
+        val payload = JsonObject().apply {
+            if (!purpose.isNullOrBlank()) addProperty("purpose", purpose.trim())
+            if (renewLeaseId != null) addProperty("renew_lease_id", renewLeaseId)
+        }
+        return decode(send("POST", "/sdr/lease/v2", token, gson.toJson(payload)))
+    }
+
+    /**
+     * v2 按确切 [leaseId] 释放授权，绝不退化为只凭设备身份释放。
+     * 409/no_lease 表示该 ID 已不存在，等价于释放成功；其它错误原样抛出。
+     */
+    fun sdrReleaseV2(token: String, leaseId: String): JsonObject {
+        if (leaseId.isBlank()) {
+            throw DeviceGatewayException("释放租约标识 lease_id 不能为空")
+        }
+        val payload = JsonObject().apply {
+            addProperty("lease_id", leaseId)
+        }
+        val response = send("POST", "/sdr/release/v2", token, gson.toJson(payload))
+        return try {
+            decode(response)
+        } catch (e: DeviceGatewayException) {
+            if (e.status == 409 && e.errorCode == "no_lease") {
+                JsonObject().apply {
+                    addProperty("schema", "mbdsdr.sdr-lease/2")
+                    addProperty("ok", true)
+                    addProperty("released", false)
+                    addProperty("lease_id", leaseId)
+                    addProperty("reason", e.message)
+                }
+            } else {
+                throw e
+            }
+        }
+    }
 
     /** lens+eyepiece 的融合位姿（`mbdsdr.pose-fusion/1`）。 */
     fun fusedPose(token: String): JsonObject =
@@ -171,8 +274,12 @@ class DeviceGatewayClient(
                 .mapNotNull { key -> o.get(key)?.takeIf { it.isJsonPrimitive }?.asString }
                 .firstOrNull()
         } ?: response.body
+        val errorCode = obj?.get("error")
+            ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString
+            ?.takeIf { it.isNotBlank() }
         throw DeviceGatewayException(
-            reason.ifBlank { "HTTP ${response.status}" }, response.status)
+            reason.ifBlank { "HTTP ${response.status}" }, response.status, errorCode)
     }
 }
 

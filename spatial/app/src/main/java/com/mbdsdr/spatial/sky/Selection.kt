@@ -9,35 +9,33 @@ data class PickedStar(val star: Star, val distancePx: Float)
 /**
  * 点选最近的星。
  *
- * [dots] 与 [stars] 按下标一一对应（[SkyRender.plan] 保证顺序一致且只含可见星）。
+ * 每个 [StarDot] 直接携带其原始 [Star]；规划跳过无效对象后仍保持身份不变。
  * 距离超过 [maxDistancePx]、空表、NaN 或负坐标一律返回 null，不做兜底猜测。
  */
 object Selection {
     fun pick(
         dots: List<StarDot>,
-        stars: List<Star>,
         x: Float,
         y: Float,
         maxDistancePx: Float = 32f,
     ): PickedStar? {
-        if (dots.isEmpty() || stars.isEmpty()) return null
+        if (dots.isEmpty()) return null
         if (!x.isFinite() || !y.isFinite()) return null
         if (x < 0f || y < 0f) return null
         if (!maxDistancePx.isFinite() || maxDistancePx < 0f) return null
 
-        var bestIndex = -1
+        var bestDot: StarDot? = null
         var bestDistance = Float.MAX_VALUE
-        val count = minOf(dots.size, stars.size)
-        for (i in 0 until count) {
-            val dot = dots[i]
+        for (dot in dots) {
             val distance = hypot(dot.x - x, dot.y - y)
             if (!distance.isFinite()) continue
             if (distance < bestDistance) {
                 bestDistance = distance
-                bestIndex = i
+                bestDot = dot
             }
         }
-        if (bestIndex < 0 || bestDistance > maxDistancePx) return null
-        return PickedStar(star = stars[bestIndex], distancePx = bestDistance)
+        val picked = bestDot ?: return null
+        if (bestDistance > maxDistancePx) return null
+        return PickedStar(star = picked.star, distancePx = bestDistance)
     }
 }

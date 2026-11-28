@@ -7,6 +7,7 @@
 #include <QTimeZone>
 
 #include <cctype>
+#include <utility>
 
 namespace mbdsdr {
 namespace gnss {
@@ -18,9 +19,8 @@ void NmeaParser::reset() {
     m_fix = GnssFix();
     m_accepted = 0;
     m_rejected = 0;
-    m_gsvExpected = 0;
-    m_gsvSeen = 0;
-    m_gsvTmp.clear();
+    m_gsvAssemblies.clear();
+    m_gsvCompleted.clear();
     m_usedPrns.clear();
 }
 
@@ -146,16 +146,19 @@ void NmeaParser::parseGga(const QByteArrayList& f) {
         }
     }
 
-    double lat = dmmToDegrees(f[2], f[3].isEmpty() ? 'N' : f[3][0]);
-    double lon = dmmToDegrees(f[4], f[5].isEmpty() ? 'E' : f[5][0]);
-    if (!f[2].isEmpty() && !f[4].isEmpty()) {
+    int q = 0;
+    toInt(f[6], q);
+    m_fix.fixQuality = static_cast<FixQuality>(q);
+
+    if (q == static_cast<int>(FixQuality::Invalid)) {
+        m_fix.hasPosition = false;
+    } else if (!f[2].isEmpty() && !f[4].isEmpty()) {
+        const double lat = dmmToDegrees(f[2], f[3].isEmpty() ? 'N' : f[3][0]);
+        const double lon = dmmToDegrees(f[4], f[5].isEmpty() ? 'E' : f[5][0]);
         m_fix.latitude = lat;
         m_fix.longitude = lon;
         m_fix.hasPosition = true;
     }
-
-    int q = 0;
-    if (toInt(f[6], q)) m_fix.fixQuality = static_cast<FixQuality>(q);
 
     int sats = 0;
     if (toInt(f[7], sats)) m_fix.satellitesInUse = sats;
@@ -176,14 +179,20 @@ void NmeaParser::parseRmc(const QByteArrayList& f) {
     // $GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A
     if (f.size() < 10) return;
 
-    if (f[2] == "A") { // valid
-        double lat = dmmToDegrees(f[3], f[4].isEmpty() ? 'N' : f[4][0]);
-        double lon = dmmToDegrees(f[5], f[6].isEmpty() ? 'E' : f[6][0]);
-        if (!f[3].isEmpty() && !f[5].isEmpty()) {
-            m_fix.latitude = lat;
-            m_fix.longitude = lon;
-            m_fix.hasPosition = true;
-        }
+    if (f[2] != "A") { // void/invalid: do not retain an earlier position
+        m_fix.hasPosition = false;
+        m_fix.fixQuality = FixQuality::Invalid;
+    } else if (!f[3].isEmpty() && !f[5].isEmpty()) { // valid
+        const double lat = dmmToDegrees(f[3], f[4].isEmpty() ? 'N' : f[4][0]);
+        const double lon = dmmToDegrees(f[5], f[6].isEmpty() ? 'E' : f[6][0]);
+        m_fix.latitude = lat;
+        m_fix.longitude = lon;
+        m_fix.hasPosition = true;
+        // RMC 不携带 GGA 的精细质量位：只在尚无有效质量时补一个保守的
+        // GPS fix；GGA 已报告的 DGPS/PPS/RTK 等质量必须保留，不能因句子
+        // 到达顺序不同而被降级。
+        if (m_fix.fixQuality == FixQuality::Invalid)
+            m_fix.fixQuality = FixQuality::GpsFix;
     }
 
     // time
@@ -239,12 +248,24 @@ void NmeaParser::parseGsa(const QByteArrayList& f) {
 
 void NmeaParser::parseGsv(const QByteArrayList& f) {
     // $GPGSV,total,msg,inView,prn,elev,azim,snr, ... *xx
-    if (f.size() < 4) return;
+    if (f.size() < 4 || f[0].size() < 5) return;
     int total = 0, msg = 0;
-    if (!toInt(f[1], total) || !toInt(f[2], msg)) return;
+    if (!toInt(f[1], total) || !toInt(f[2], msg) || total < 1 || msg < 1 || msg > total)
+        return;
 
-    if (msg == 1) { m_gsvTmp.clear(); m_gsvExpected = total; m_gsvSeen = 0; }
-    m_gsvSeen++;
+    const QByteArray talker = f[0].left(f[0].size() - 3);
+    auto it = m_gsvAssemblies.find(talker);
+    if (msg == 1) {
+        it = m_gsvAssemblies.emplace(talker, GsvAssembly()).first;
+        it->second = GsvAssembly();
+        it->second.expected = total;
+    } else if (it == m_gsvAssemblies.end() || it->second.expected != total ||
+               msg != it->second.nextMessage) {
+        return;
+    }
+
+    GsvAssembly& assembly = it->second;
+    ++assembly.nextMessage;
 
     // 4 fields per satellite, starting at index 4
     for (int i = 4; i + 3 < f.size(); i += 4) {
@@ -255,14 +276,17 @@ void NmeaParser::parseGsv(const QByteArrayList& f) {
         int snr = -1;
         if (toInt(f[i + 3], snr)) s.snr = snr;
         s.used = (m_usedPrns.find(s.prn) != m_usedPrns.end());
-        m_gsvTmp.push_back(s);
+        assembly.satellites.push_back(s);
     }
 
-    if (m_gsvExpected > 0 && msg >= m_gsvExpected) {
-        m_fix.visibleSatellites = m_gsvTmp;
-        m_gsvTmp.clear();
-        m_gsvExpected = 0;
-        m_gsvSeen = 0;
+    if (msg == total) {
+        m_gsvCompleted[talker] = std::move(assembly.satellites);
+        m_gsvAssemblies.erase(it);
+
+        m_fix.visibleSatellites.clear();
+        for (const auto& completed : m_gsvCompleted)
+            m_fix.visibleSatellites.insert(m_fix.visibleSatellites.end(),
+                                           completed.second.begin(), completed.second.end());
     }
 }
 

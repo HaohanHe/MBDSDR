@@ -93,9 +93,9 @@ Future<void> _pumpAndCapture(
     await tester.pump();
     expect(find.byType(SpectrumDisplay), findsOneWidget);
     expect(tester.takeException(), isNull);
-    final boundary = tester
-        .renderObject(find.byKey(const Key('spectrum-root')))
-        as RenderRepaintBoundary;
+    final boundary =
+        tester.renderObject(find.byKey(const Key('spectrum-root')))
+            as RenderRepaintBoundary;
     final image = await boundary.toImage(pixelRatio: 2.0);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     // scratch/ 为本地演示产物目录（.gitignore 排除，不入库）——先建目录再写，
@@ -113,13 +113,23 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('竖屏手机：渲染不溢出不抛异常，并出 PNG', (tester) async {
-    await _pumpAndCapture(tester, const Size(390, 844), 0, 200,
-        'scratch/spectrum_portrait.png');
+    await _pumpAndCapture(
+      tester,
+      const Size(390, 844),
+      0,
+      200,
+      'scratch/spectrum_portrait.png',
+    );
   });
 
   testWidgets('横屏：渲染不溢出不抛异常，并出 PNG', (tester) async {
-    await _pumpAndCapture(tester, const Size(844, 390), 30, 260,
-        'scratch/spectrum_landscape.png');
+    await _pumpAndCapture(
+      tester,
+      const Size(844, 390),
+      30,
+      260,
+      'scratch/spectrum_landscape.png',
+    );
   });
 
   testWidgets('SpectrumDisplay: 空 frame 不崩溃、不画假数据', (tester) async {
@@ -139,8 +149,7 @@ void main() {
     expect(find.byType(SpectrumDisplay), findsOneWidget);
   });
 
-  testWidgets('SpectrumPage: 未连接时显示诚实空态（复用 EmptyState）',
-      (tester) async {
+  testWidgets('SpectrumPage: 未连接时显示诚实空态（复用 EmptyState）', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -161,10 +170,54 @@ void main() {
     // 空态与控制面板都引导去设置（无 host 时）。
     expect(find.text('设置 rtl_tcp 地址'), findsWidgets);
   });
+  testWidgets('SpectrumPage: 断线调谐失败显示错误且不抛未捕获异常', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final radio = _FakeRadio()..frequencyError = StateError('未连接 rtl_tcp');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrumPage(
+            controller: radio,
+            rtlHost: '127.0.0.1',
+            rtlPort: 1234,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('+100k'));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('调谐失败'), findsOneWidget);
+    expect(radio.freqHz, 144000000);
+  });
+
+  testWidgets('SpectrumPage: 录音收尾失败显示明确错误', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final radio = _FakeConnectedRadio()
+      ..recordingError = StateError('sidecar write failed');
+    await tester.pumpWidget(_wrapPage(radio));
+    await tester.pump();
+
+    await tester.ensureVisible(find.byIcon(Icons.fiber_manual_record_outlined));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.fiber_manual_record_outlined));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('录音操作失败'), findsOneWidget);
+    expect(find.textContaining('sidecar write failed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
 
 /// 最小可控 fake：仅用于空态渲染，不产生任何假频谱流。
 class _FakeRadio extends ChangeNotifier implements RadioApi {
+  Object? recordingError;
   @override
   ConnectionStatus status = ConnectionStatus.disconnected;
 
@@ -173,6 +226,8 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
 
   @override
   int freqHz = 144000000;
+
+  Object? frequencyError;
 
   @override
   DemodMode mode = DemodMode.nfm;
@@ -229,7 +284,10 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
   Future<void> disconnect() async {}
 
   @override
-  Future<void> setFrequencyHz(int hz) async {}
+  Future<void> setFrequencyHz(int hz) async {
+    final error = frequencyError;
+    if (error != null) throw error;
+  }
 
   @override
   void setMode(DemodMode mode) {}
@@ -254,7 +312,9 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
   bool get recording => false;
 
   @override
-  Future<void> startRecording() async {}
+  Future<void> startRecording() async {
+    if (recordingError != null) throw recordingError!;
+  }
 
   @override
   Future<RecordingMeta?> stopRecording() async => null;
@@ -269,14 +329,15 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
   double get scanProgress => 0;
 
   @override
-  Future<void> startScan(
-          {required int startHz,
-          required int endHz,
-          required int stepHz,
-          required double thresholdDbfs,
-          int dwellMs = 300,
-          ScanDirection direction = ScanDirection.up,
-          int hitHoldMs = 0}) async {}
+  Future<void> startScan({
+    required int startHz,
+    required int endHz,
+    required int stepHz,
+    required double thresholdDbfs,
+    int dwellMs = 300,
+    ScanDirection direction = ScanDirection.up,
+    int hitHoldMs = 0,
+  }) async {}
 
   @override
   void stopScan() {}
@@ -290,6 +351,7 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
 
 /// 已连接 fake：持续吐合成频谱帧（测试专用，不进产品代码）。
 class _FakeConnectedRadio extends ChangeNotifier implements RadioApi {
+  Object? recordingError;
   final StreamController<SpectrumFrame> _ctrl =
       StreamController<SpectrumFrame>.broadcast();
   int _t = 0;
@@ -385,7 +447,9 @@ class _FakeConnectedRadio extends ChangeNotifier implements RadioApi {
   bool get recording => false;
 
   @override
-  Future<void> startRecording() async {}
+  Future<void> startRecording() async {
+    if (recordingError != null) throw recordingError!;
+  }
 
   @override
   Future<RecordingMeta?> stopRecording() async => null;
@@ -400,14 +464,15 @@ class _FakeConnectedRadio extends ChangeNotifier implements RadioApi {
   double get scanProgress => 0;
 
   @override
-  Future<void> startScan(
-          {required int startHz,
-          required int endHz,
-          required int stepHz,
-          required double thresholdDbfs,
-          int dwellMs = 300,
-          ScanDirection direction = ScanDirection.up,
-          int hitHoldMs = 0}) async {}
+  Future<void> startScan({
+    required int startHz,
+    required int endHz,
+    required int stepHz,
+    required double thresholdDbfs,
+    int dwellMs = 300,
+    ScanDirection direction = ScanDirection.up,
+    int hitHoldMs = 0,
+  }) async {}
 
   @override
   void stopScan() {}

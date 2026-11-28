@@ -130,6 +130,37 @@ def test_doc_has_no_same_number_different_meaning():
     assert labels.check_text(DOC.read_text(encoding="utf-8")) == []
 
 
+def test_hw_acceptance_defaults_use_neutral_station(monkeypatch):
+    """验收入口的默认站址必须中性；显式参数仍按调用者输入透传。"""
+    import acceptance_suite as suite
+    import negative_control
+    import ring6_sky_mode
+
+    calls = []
+
+    def fake_sky_run(lat, lon):
+        calls.append((lat, lon))
+        return {"metrics": {}, "checks": [], "artifacts": []}
+
+    monkeypatch.setattr(ring6_sky_mode, "run", fake_sky_run)
+    monkeypatch.delenv("MBDSDR_OBS_LAT", raising=False)
+    monkeypatch.delenv("MBDSDR_OBS_LON", raising=False)
+    suite.ring7()
+    assert calls[-1] == (0.0, 0.0)
+
+    monkeypatch.setenv("MBDSDR_OBS_LAT", "12.5")
+    monkeypatch.setenv("MBDSDR_OBS_LON", "-45.0")
+    suite.ring7()
+    assert calls[-1] == (12.5, -45.0)
+
+    for module in (ring6_sky_mode, negative_control):
+        defaults = module.build_parser().parse_args([])
+        assert (defaults.lat, defaults.lon) == (0.0, 0.0)
+        explicit = module.build_parser().parse_args(
+            ["--lat", "12.5", "--lon", "-45.0"])
+        assert (explicit.lat, explicit.lon) == (12.5, -45.0)
+
+
 def test_suites_still_spell_the_same_ring_names():
     """口径漂移守卫：环改名后，文档里的 R/A 对照必须跟着改。"""
     for n, keyword in labels.RUN_ALL_RINGS.items():

@@ -16,6 +16,7 @@ import ipaddress
 import os
 import socket
 import sys
+import threading
 import time
 from typing import Callable, List, Optional, Tuple
 
@@ -31,7 +32,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from mbdsdr_ai.device_gateway import (  # noqa: E402
-    DeviceGateway, build_desktop_spectrum_provider,
+    DeviceGateway, SdrLeaseRegistry, build_desktop_spectrum_provider,
     build_desktop_status_provider,
     build_station_panorama_provider, build_station_passes_provider,
 )
@@ -62,12 +63,24 @@ class DeviceGatewayDialog(QDialog):
                  hosts: Optional[List[str]] = None,
                  registry=None,
                  spectrum_frame_provider: Optional[
-                     Callable[[], Optional[dict]]] = None):
+                     Callable[[], Optional[dict]]] = None,
+                 runtime_sources_provider: Optional[
+                     Callable[[], dict]] = None,
+                 desktop_sdr_busy_provider: Optional[
+                     Callable[[], bool]] = None,
+                 sdr_arbitration_lock=None):
         super().__init__(parent)
         self._station_provider = station_provider
         self._registry = registry
         #: 桌面当前频谱帧（None = 未连接/已停止）；只转成只读快照，不造数据。
         self._spectrum_frame_provider = spectrum_frame_provider
+        #: 主窗当前真实 SDR/GNSS 快照；缺入口时 /status 明确标 missing。
+        self._runtime_sources_provider = runtime_sources_provider
+        #: 主窗真实 SDR 占用（含连接预留）；人工勾选只是额外强制占用。
+        self._desktop_sdr_busy_provider = desktop_sdr_busy_provider
+        self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
+        #: 停机只停监听，不抹掉未到期租约；远端 rtl_tcp 会话可能仍在。
+        self._sdr_leases = SdrLeaseRegistry()
         self._gateway: Optional[DeviceGateway] = None
         self.setWindowTitle("多设备网关（手机/头显配对）")
         self.resize(640, 460)
@@ -111,6 +124,8 @@ class DeviceGatewayDialog(QDialog):
 
         self.allow_live_check = QCheckBox(
             "允许 /panorama 现采网络数据（默认只读 15 分钟内缓存）")
+        self.allow_live_check.setObjectName("gatewayAllowLive")
+        self.allow_live_check.toggled.connect(self._on_policy_changed)
         form.addRow("", self.allow_live_check)
 
         tle_row = QHBoxLayout()
@@ -130,6 +145,8 @@ class DeviceGatewayDialog(QDialog):
         form.addRow("rtl_tcp", self.sdr_edit)
         self.desktop_busy_check = QCheckBox(
             "桌面自报正在占用 SDR（勾选后拒绝签发头显授权）")
+        self.desktop_busy_check.setObjectName("gatewayDesktopBusy")
+        self.desktop_busy_check.toggled.connect(self._on_policy_changed)
         form.addRow("", self.desktop_busy_check)
         outer.addLayout(form)
 
@@ -141,9 +158,11 @@ class DeviceGatewayDialog(QDialog):
         self.stop_btn.clicked.connect(self.stop_gateway)
         row.addWidget(self.stop_btn)
         self.rotate_btn = QPushButton("轮换配对码")
+        self.rotate_btn.setToolTip("请先启动网关，再轮换配对码使旧配对码失效")
         self.rotate_btn.clicked.connect(self.rotate_code)
         row.addWidget(self.rotate_btn)
         self.copy_btn = QPushButton("复制配对码")
+        self.copy_btn.setToolTip("请先启动网关，再复制当前配对码到剪贴板")
         self.copy_btn.clicked.connect(self.copy_code)
         row.addWidget(self.copy_btn)
         row.addStretch(1)
@@ -236,7 +255,21 @@ class DeviceGatewayDialog(QDialog):
             self.sdr_label.setText("SDR 授权：—")
             self.spectrum_label.setText("频谱快照：—")
             self.table.setRowCount(0)
-            self.status.setText("未启动。选地址后点「启动网关」。")
+            self._show_idle_policy_status()
+
+    def _show_idle_policy_status(self) -> None:
+        live_note = ("/panorama 允许现采网络数据"
+                     if self.allow_live_check.isChecked()
+                     else "/panorama 只读 15 分钟内缓存")
+        busy_note = ("是" if self.desktop_busy_check.isChecked() else "否")
+        self.status.setText(
+            f"未启动。{live_note}；桌面 SDR 占用：{busy_note}。"
+            "选地址后点「启动网关」。")
+
+    def _on_policy_changed(self, _checked: bool) -> None:
+        """启动前改策略立即可见；运行中两项锁定，不在后台偷改已生效配置。"""
+        if self._gateway is None:
+            self._show_idle_policy_status()
 
     def _refresh_spectrum_label(self) -> None:
         """频谱快照状态：只读当前帧，不造帧；与 `/spectrum` 的 503 口径一致。"""
@@ -286,7 +319,8 @@ class DeviceGatewayDialog(QDialog):
         passes_provider = self._build_passes_provider()
         status_provider = build_desktop_status_provider(
             self._safe_station,
-            sdr_status_provider=self._sdr_status_for_status)
+            sdr_status_provider=self._sdr_status_for_status,
+            runtime_sources_provider=self._runtime_sources_provider)
         spectrum_provider = (None if self._spectrum_frame_provider is None
                              else build_desktop_spectrum_provider(
                                  self._spectrum_frame_provider))
@@ -294,13 +328,14 @@ class DeviceGatewayDialog(QDialog):
             gw = DeviceGateway(host=host, port=self.port_spin.value(),
                                allow_lan=allow_lan,
                                registry=self._registry,
+                               sdr_lease=self._sdr_leases,
                                panorama_provider=provider,
                                passes_provider=passes_provider,
                                status_provider=status_provider,
                                spectrum_provider=spectrum_provider,
                                rtl_tcp_provider=rtl_provider,
-                               desktop_sdr_busy=(
-                                   lambda: self.desktop_busy_check.isChecked()))
+                               desktop_sdr_busy=self._desktop_sdr_busy,
+                               sdr_arbitration_lock=self._sdr_arbitration_lock)
             url = gw.start()
         except Exception as exc:  # noqa: BLE001 - 启动失败必须可见
             QMessageBox.warning(self, "网关启动失败",
@@ -350,6 +385,17 @@ class DeviceGatewayDialog(QDialog):
             return None, f"rtl_tcp 地址必须是 HOST:PORT（1–65535），当前是 {raw!r}"
         return (lambda h=host, p=port: (h, p)), None
 
+    def _desktop_sdr_busy(self) -> bool:
+        """真实后端占用或人工强制占用；读取异常原样上抛供网关 fail-closed。"""
+        if self.desktop_busy_check.isChecked():
+            return True
+        if self._desktop_sdr_busy_provider is None:
+            return False
+        value = self._desktop_sdr_busy_provider()
+        if not isinstance(value, bool):
+            raise RuntimeError("桌面 SDR 占用提供者必须返回 bool")
+        return value
+
     def _safe_station(self):
         try:
             return self._station_provider()
@@ -386,11 +432,16 @@ class DeviceGatewayDialog(QDialog):
             return None
         return build_station_passes_provider(path, self._safe_station)
 
+    def sdr_lease_status(self) -> dict:
+        """停机后仍返回未到期租约，供桌面连接仲裁 fail-closed。"""
+        return self._sdr_leases.status()
+
     def stop_gateway(self) -> None:
         gw = self._gateway
-        self._gateway = None
-        self._station_missing = False
-        self._passes_enabled = False
+        with self._sdr_arbitration_lock:
+            self._gateway = None
+            self._station_missing = False
+            self._passes_enabled = False
         if gw is not None:
             try:
                 gw.stop()
@@ -525,13 +576,17 @@ class DeviceGatewayDialog(QDialog):
             self.sdr_label.setText(f"SDR 授权：状态读取失败（{exc}）")
             return
         lease = data.get("lease")
+        try:
+            desktop_busy = self._desktop_sdr_busy()
+        except Exception as exc:  # noqa: BLE001 - 未知占用必须可见
+            suffix = f"（桌面占用状态未知：{type(exc).__name__}，暂停签发）"
+        else:
+            suffix = "（桌面占用，暂停签发）" if desktop_busy else ""
         if not lease:
             self.sdr_label.setText(
-                f"SDR 授权：空闲（rtl_tcp {endpoint_text}，可签发给头显）")
+                f"SDR 授权：空闲（rtl_tcp {endpoint_text}，可签发给头显）{suffix}")
             return
         remaining = max(0, int(float(lease["expires_unix"]) - time.time()))
-        suffix = "（桌面自报占用，暂停签发）" if (
-            self.desktop_busy_check.isChecked()) else ""
         self.sdr_label.setText(
             f"SDR 授权：{lease['role']}「{lease['name']}」占用中，"
             f"剩 {remaining}s（rtl_tcp {endpoint_text}）{suffix}")

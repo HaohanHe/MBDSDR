@@ -33,6 +33,26 @@ class Station {
   String toString() => 'Station($lat°, $lon°, alt=${alt}km)';
 }
 
+/// 带来源观测时刻的系统定位结果。
+///
+/// 坐标语义与 [Station] 完全相同；[observedAt] 必须来自 `Position.timestamp`，
+/// 不能用本机收到流事件的时刻替代。共享仲裁器仍单独保存来源和单调期限。
+class StationObservation extends Station {
+  const StationObservation({
+    required super.lat,
+    required super.lon,
+    super.alt,
+    required this.observedAt,
+  });
+
+  final DateTime observedAt;
+
+  @override
+  String toString() =>
+      'StationObservation($lat°, $lon°, alt=${alt}km, '
+      'observedAt=${observedAt.toUtc().toIso8601String()})';
+}
+
 /// 某一时刻某卫星相对测站的可见性几何结果（站心 ENU）。
 ///
 /// [az] 方位角（度，自北顺时针 0..360），[el] 仰角（度，-90..90），

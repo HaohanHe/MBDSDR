@@ -235,6 +235,37 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `pose_fit_failed` | tool | 位姿增量最小二乘失败（点集退化） | 位姿增量最小二乘失败（点集退化）：{detail} | 剔除离群星点或换一组内点后重试；不要用失败结果更新指向。 | 否 |
 | `subagent_depth_exceeded` | ai | 子代理嵌套深度超上限 | 子代理嵌套深度 {depth} 超过上限 {max_depth}。 | 减少嵌套层数：在子代理内直接完成任务，或由主 agent 调度后续步骤。 | 否 |
 
+| `paired` | access | 设备配对成功 | 设备已成功配对，后续请使用返回的设备 token 认证。 | 保存设备 ID 与 token；token 仅在网关内存中有效，过期后需重新配对。 | 否 |
+| `locked` | access | 配对失败过多，临时锁定 | 配对失败次数过多，配对入口已临时锁定：{detail} | 等待锁定到期后再用当前配对码配对；不要持续尝试。 | 是 |
+| `bad_role` | access | 配对角色不受支持 | 设备配对角色不合法：{detail} | 从 lens、eyepiece、handheld、headset 中选择一个受支持的角色。 | 否 |
+| `bad_name` | access | 设备名为空 | 设备名不能为空，未完成配对。 | 填写非空 device_name 后重新配对。 | 否 |
+| `bad_code` | access | 配对码不正确或已轮换 | 配对码不正确或已经轮换，未完成配对。 | 向权威端核对当前配对码；已轮换时使用新码，不要反复猜测。 | 否 |
+| `method_not_allowed` | access | 端点不支持该 HTTP 方法 | 该端点不接受此请求方法：{detail} | 按端点文档使用正确方法；只读端点用 GET，配对与位姿上报用 POST。 | 否 |
+| `unauthorized` | access | 设备 token 缺失、无效或已过期 | 设备认证未通过：{detail} | 先用配对码调用 POST /pair 获取新 token，再放入 Authorization Bearer 请求头。 | 否 |
+| `panorama_unavailable` | access | 全景数据提供者未接入 | 权威端尚未接入全景数据提供者：{detail} | 在权威端配置站址并接入全景提供者后再读取，不要使用示例站顶替。 | 否 |
+| `panorama_failed` | access | 全景数据提供失败 | 全景数据获取失败：{detail} | 检查权威端站址与数据源日志，修复后重试一次；持续失败请反馈上下文。 | 是 |
+| `panorama_bad_shape` | access | 全景提供者返回类型错误 | 全景数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回对象；不要将非对象响应当作全景数据。 | 否 |
+| `bad_pose` | access | 位姿报文校验失败 | 位姿报文不合法，未保存：{detail} | 按 sky-pose/1 修正 schema、来源、角色、时间与角度字段后再上报。 | 否 |
+| `passes_unavailable` | access | 过境数据提供者未接入 | 权威端尚未接入过境数据提供者：{detail} | 在权威端配置有效 TLE 与站址并接入过境提供者后再读取。 | 否 |
+| `passes_failed` | access | 过境预报失败 | 过境预报获取失败：{detail} | 检查 TLE 文件、站址与预报参数，修复后重试一次。 | 是 |
+| `passes_bad_shape` | access | 过境提供者返回类型错误 | 过境数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回包含 passes 列表的对象。 | 否 |
+| `status_unavailable` | access | 状态数据提供者未接入 | 权威端尚未接入状态提供者：{detail} | 在权威端接入实时状态提供者后再读取，不要把缺失状态报告为正常。 | 否 |
+| `status_failed` | access | 状态数据获取失败 | 权威端状态获取失败：{detail} | 检查站址与硬件状态提供者日志，修复后重试一次。 | 是 |
+| `status_bad_shape` | access | 状态提供者返回类型错误 | 状态数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回状态对象并显式列出缺失项。 | 否 |
+| `spectrum_unavailable` | access | 当前没有可读频谱快照 | 当前没有可读的频谱快照：{detail} | 连接 SDR 并启动采集后重试；无有效帧时保持空态，不要伪造谱线。 | 否 |
+| `spectrum_failed` | access | 频谱快照生成失败 | 频谱快照获取失败：{detail} | 检查频谱帧的中心频率、采样率与功率字段，修复后重试一次。 | 是 |
+| `spectrum_bad_shape` | access | 频谱提供者返回类型错误 | 频谱快照提供者必须返回 JSON 对象或 None：{detail} | 修正提供者返回值；无有效帧时返回 None，不要把其他类型当作频谱。 | 否 |
+| `sdr_busy_desktop` | access | 桌面权威端正占用 SDR | 桌面权威端正在占用 SDR，未签发授权：{detail} | 先结束桌面占用，再由头显重新申请租约。 | 是 |
+| `sdr_leased` | access | SDR 已被有效租约占用 | SDR 已被有效租约占用，未签发授权：{detail} | 等待现有租约到期或由持有者释放；v2 新会话不得接管已有租约。 | 是 |
+| `no_lease` | access | 当前没有生效的 SDR 租约 | 当前没有生效的 SDR 租约，无需释放：{detail} | 如需使用 SDR，请先申请租约；已有有效租约时再执行释放。 | 否 |
+| `not_holder` | access | 调用设备不是 SDR 租约持有者 | 只有当前租约持有者可以释放 SDR 授权：{detail} | 由持有设备执行释放，或等待租约到期；不要冒用他人租约。 | 否 |
+| `sdr_lease_role_denied` | access | 当前角色无权申请 SDR 租约 | 当前设备角色不能申请 SDR 直连授权：{detail} | 仅由允许的角色（headset）申请，或使用桌面权威端接收能力。 | 否 |
+| `sdr_not_configured` | access | 权威端未配置 rtl_tcp | 权威端未配置有效的 rtl_tcp 地址，不能签发 SDR 授权：{detail} | 先在权威端配置 rtl_tcp 主机与端口，再重新申请租约。 | 否 |
+| `sdr_busy_unknown` | access | 无法确认桌面是否占用 SDR | 无法确认桌面 SDR 占用状态，已拒绝授权：{detail} | 修复桌面占用状态提供者后重试；状态未知时不要绕过授权。 | 是 |
+| `bad_purpose` | access | SDR 租约用途不合法 | SDR 租约用途不合法：{detail} | 将 purpose 省略，或填写不超过 128 个字符的非空用途说明。 | 否 |
+| `sdr_lease_stale` | access | SDR 租约标识已过期或被替换 | SDR 租约标识已过期、被替换或与当前租约不匹配：{detail} | 重新读取租约状态；不要用旧 lease_id 续租或释放新租约。 | 否 |
+| `bad_lease_id` | access | SDR 租约标识不合法 | SDR 租约标识不合法：{detail} | 使用签发回执中的非空 lease_id；缺少标识时不要释放或续租。 | 否 |
+
 ## 4. 守卫测试（三条落地方式）
 
 文件：`tests/test_error_catalog_guard.py`。扫描范围：`mbdsdr_ai/` 生产代码

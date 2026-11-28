@@ -2,7 +2,7 @@ MBDSDR 手机端天球数据 · 许可与来源
 =====================================
 
 本目录数据由 scripts/build_mobile_sky_assets.py 从项目唯一星表导出，
-不是独立编篡的另一份星表。生成时间（UTC）：2026-11-16T11:36:39Z
+不是独立编篡的另一份星表。生成时间（UTC）：2026-11-25T03:22:48Z
 
 恒星数据
 --------
@@ -19,8 +19,16 @@ MBDSDR 手机端天球数据 · 许可与来源
 本项目采用 Starry Night / Stellarium 中国星文化（skycultures/chinese）的对齐口径，
 许可：CC BY-SA 4.0
 
+深空天体数据
+------------
+来源：OpenNGC（https://github.com/mattiaverga/OpenNGC）
+许可：CC-BY-SA-4.0（https://creativecommons.org/licenses/by-sa/4.0/）
+归属声明：Deep-sky object data from OpenNGC (https://github.com/mattiaverga/OpenNGC), by Mattia Verga and contributors, licensed CC BY-SA 4.0. Chinese names are Wikidata labels (CC0 1.0) matched by P528 catalog number; entries without a Wikidata label are marked 自译 or left empty. Missing magnitudes/sizes are taken verbatim from public catalogs: HEASARC MESSIER (compiled from Sky Catalogue 2000.0 Vol. 2, 1985skca.book.....H), the Washington Double Star Catalog (USNO), and Lynga's Catalogue of Open Cluster Data (VII/92A). Distances are derived only from OpenNGC Pax parallaxes (distance_pc = 1000 / Pax); no parallax uncertainty is provided by the source. This derived catalog is distributed under CC BY-SA 4.0.
+坐标：J2000 赤道坐标。未知星等/角径/位置角/距离保留 null，不估算，
+不伪造表面亮度。本导出 117 条，完整保留唯一目录的来源字段。
+
 代码与数据分别授权
 ------------------
 本仓库代码为 MIT；本目录数据为 CC BY-SA 4.0。分发本应用时必须保留本文件。
 
-本导出统计：恒星 8957 颗，星官连线 1193 段。
+本导出统计：恒星 8957 颗，星官连线 1193 段，深空天体 117 条。

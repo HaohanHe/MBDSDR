@@ -98,7 +98,7 @@ class SharedPreferencesKvStore implements KvStore {
 /// flutter_secure_storage 上的 SecureStore 实现。
 class FlutterSecureStorageStore implements SecureStore {
   FlutterSecureStorageStore([FlutterSecureStorage? storage])
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
 
@@ -140,10 +140,12 @@ const int kDefaultControlHubPort = 50732;
 
 /// 多设备网关（M2）：默认端口与桌面 `device_gateway.py` 一致。
 const int kDefaultDeviceGatewayPort = 8771;
+
 /// 默认角色：手持只读（镜头/目镜由用户按用途选）。
 const String kDefaultDeviceGatewayRole = 'handheld';
 const String _kDeviceGatewayPort = 'deviceGatewayPort';
 const String _kDeviceGatewayRole = 'deviceGatewayRole';
+const String _kDeviceGatewayRoleConfirmed = 'deviceGatewayRoleConfirmed';
 const String _kDeviceGatewayName = 'deviceGatewayName';
 const String _kDeviceGatewayToken = 'deviceGatewayToken';
 const String _kDeviceGatewayDeviceId = 'deviceGatewayDeviceId';
@@ -173,6 +175,7 @@ const List<String> kSupportedUiLocales = <String>['zh', 'en', 'ja'];
 
 /// 默认 UI 语言：简体中文（源语言，现行为不变）。
 const String kDefaultUiLocale = 'zh';
+
 /// AI 助手运行模式：是否处于「手动模式」。
 ///   * false（默认）= AI 接管：AI 的调谐/模式/增益等动作真正执行；
 ///   * true        = 手动：AI 仍可对话，但工具动作仅记录不执行。
@@ -218,8 +221,8 @@ const String _kDemodWfm = 'wfm';
 /// 应用设置：读写即持久化，UI 通过 ChangeNotifier 订阅。
 class SettingsService extends ChangeNotifier {
   SettingsService({required KvStore kv, required SecureStore secure})
-      : _kv = kv,
-        _secure = secure;
+    : _kv = kv,
+      _secure = secure;
 
   final KvStore _kv;
   final SecureStore _secure;
@@ -230,9 +233,12 @@ class SettingsService extends ChangeNotifier {
   int _controlHubPort = kDefaultControlHubPort;
   int _deviceGatewayPort = kDefaultDeviceGatewayPort;
   String _deviceGatewayRole = kDefaultDeviceGatewayRole;
+  bool _deviceGatewayRoleConfirmed = false;
   String _deviceGatewayName = '';
   String _deviceGatewayToken = '';
   String _deviceGatewayDeviceId = '';
+  bool _deviceGatewayAuthorizationInvalid = false;
+  int _deviceGatewayPairingRevision = 0;
   String _apiKey = '';
   String _apiModel = kDefaultApiModel;
   double? _stationLat;
@@ -249,6 +255,7 @@ class SettingsService extends ChangeNotifier {
 
   /// UI 语言代码（'zh'/'en'/'ja'），见 [uiLocaleCode]。
   String _uiLocale = kDefaultUiLocale;
+
   /// rtl_tcp 主机（已 trim）。
   String get rtlHost => _rtlHost;
   set rtlHost(String value) {
@@ -271,7 +278,10 @@ class SettingsService extends ChangeNotifier {
   /// 桌面 ControlHub HTTP 主机（已 trim）。空串 = 未配置远程解码查看。
   String get controlHubHost => _controlHubHost;
   set controlHubHost(String value) {
-    _controlHubHost = value.trim();
+    final String host = value.trim();
+    final bool changed = host != _controlHubHost;
+    _controlHubHost = host;
+    if (changed) _invalidateDeviceGatewayRoleConfirmation();
     unawaited(_kv.setString(_kControlHubHost, _controlHubHost));
     notifyListeners();
   }
@@ -293,19 +303,31 @@ class SettingsService extends ChangeNotifier {
     if (value < 1 || value > 65535) {
       throw FormatException('端口必须在 1–65535 之间，收到: $value');
     }
+    final bool changed = value != _deviceGatewayPort;
     _deviceGatewayPort = value;
+    if (changed) _invalidateDeviceGatewayRoleConfirmation();
     unawaited(_kv.setInt(_kDeviceGatewayPort, _deviceGatewayPort));
     notifyListeners();
   }
 
-  /// 本机在网关里的角色（lens/eyepiece/handheld/headset）。
+  void _invalidateDeviceGatewayRoleConfirmation() {
+    _deviceGatewayRoleConfirmed = false;
+    _deviceGatewayPairingRevision++;
+    unawaited(_kv.remove(_kDeviceGatewayRoleConfirmed));
+  }
+
+  /// 当前已确认的网关角色；只有服务端配对回执可以修改已配对设备的角色。
   String get deviceGatewayRole => _deviceGatewayRole;
   set deviceGatewayRole(String value) {
     final String role = value.trim();
     if (!kDeviceRoles.contains(role)) {
       throw FormatException('角色必须是 ${kDeviceRoles.join('/')}，收到: $value');
     }
+    if (_deviceGatewayToken.isNotEmpty) {
+      throw StateError('已配对设备的角色只能由服务端回执确认，请重新配对');
+    }
     _deviceGatewayRole = role;
+    _invalidateDeviceGatewayRoleConfirmation();
     unawaited(_kv.setString(_kDeviceGatewayRole, _deviceGatewayRole));
     notifyListeners();
   }
@@ -322,14 +344,31 @@ class SettingsService extends ChangeNotifier {
   String get deviceGatewayToken => _deviceGatewayToken;
   set deviceGatewayToken(String value) {
     _deviceGatewayToken = value.trim();
+    _invalidateDeviceGatewayRoleConfirmation();
     if (_deviceGatewayToken.isEmpty) {
       unawaited(_secure.delete(_kDeviceGatewayToken));
       // 解除配对时一并清掉设备 id，避免用旧 id 上报位姿。
       _deviceGatewayDeviceId = '';
       unawaited(_kv.remove(_kDeviceGatewayDeviceId));
     } else {
+      _deviceGatewayAuthorizationInvalid = false;
       unawaited(_secure.set(_kDeviceGatewayToken, _deviceGatewayToken));
     }
+    notifyListeners();
+  }
+
+  /// 权威端已明确拒绝旧凭据；重新配对前不得继续发认证请求。
+  bool get deviceGatewayAuthorizationInvalid =>
+      _deviceGatewayAuthorizationInvalid;
+
+  void invalidateDeviceGatewayAuthorization() {
+    _deviceGatewayAuthorizationInvalid = true;
+    deviceGatewayToken = '';
+  }
+
+  void clearDeviceGatewayAuthorizationFailure() {
+    if (!_deviceGatewayAuthorizationInvalid) return;
+    _deviceGatewayAuthorizationInvalid = false;
     notifyListeners();
   }
 
@@ -337,6 +376,7 @@ class SettingsService extends ChangeNotifier {
   String get deviceGatewayDeviceId => _deviceGatewayDeviceId;
   set deviceGatewayDeviceId(String value) {
     _deviceGatewayDeviceId = value.trim();
+    _invalidateDeviceGatewayRoleConfirmation();
     if (_deviceGatewayDeviceId.isEmpty) {
       unawaited(_kv.remove(_kDeviceGatewayDeviceId));
     } else {
@@ -346,6 +386,75 @@ class SettingsService extends ChangeNotifier {
   }
 
   bool get deviceGatewayPaired => _deviceGatewayToken.isNotEmpty;
+
+  /// 角色是否来自与当前 token/设备 id 同一份服务端配对回执。
+  ///
+  /// 旧版本只逐字段保存凭据，没有确认标记；这些凭据仍可读只读网关数据，
+  /// 但不能用于上报位姿，必须重新配对。
+  bool get deviceGatewayPairingConfirmed =>
+      _deviceGatewayRoleConfirmed &&
+      _deviceGatewayToken.isNotEmpty &&
+      _deviceGatewayDeviceId.isNotEmpty &&
+      kDeviceRoles.contains(_deviceGatewayRole) &&
+      !_deviceGatewayAuthorizationInvalid;
+
+  /// 校验并持久化一份完整的服务端配对凭据；任一字段非法时什么都不写。
+  ///
+  /// token 写安全存储，确认标记在全部写入成功后才置位；写入中断时
+  /// 重启后的凭据不会被误认为已确认。角色、设备 id 与设备名来自同一份回执，
+  /// 设置页不得再通过逐字段 setter 拼接凭据。
+  Future<void> confirmDeviceGatewayPairing({
+    required String token,
+    required String deviceId,
+    required String deviceName,
+    required String role,
+  }) async {
+    final String confirmedToken = token.trim();
+    final String confirmedDeviceId = deviceId.trim();
+    final String confirmedName = deviceName.trim();
+    if (confirmedToken.isEmpty ||
+        confirmedDeviceId.isEmpty ||
+        confirmedName.isEmpty ||
+        !kDeviceRoles.contains(role)) {
+      throw const DeviceGatewayException(
+        '配对回执缺少有效的 token/设备 id/设备名/支持角色，未保存任何凭据',
+        status: 200,
+      );
+    }
+    // 先清确认标记，避免重配中途失败后把旧 token 与新角色组合成凭据。
+    final int revision = ++_deviceGatewayPairingRevision;
+    _deviceGatewayRoleConfirmed = false;
+    await _kv.remove(_kDeviceGatewayRoleConfirmed);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setString(_kDeviceGatewayRole, role);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setString(_kDeviceGatewayDeviceId, confirmedDeviceId);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setString(_kDeviceGatewayName, confirmedName);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _secure.set(_kDeviceGatewayToken, confirmedToken);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setBool(_kDeviceGatewayRoleConfirmed, true);
+    if (revision != _deviceGatewayPairingRevision) {
+      // 标记写入期间端点/token 再次变化：收尾删除，绝不留旧回执的确认。
+      await _kv.remove(_kDeviceGatewayRoleConfirmed);
+      throw StateError('配对过程中端点或凭据已变化，本次回执未确认');
+    }
+
+    _deviceGatewayToken = confirmedToken;
+    _deviceGatewayDeviceId = confirmedDeviceId;
+    _deviceGatewayName = confirmedName;
+    _deviceGatewayRole = role;
+    _deviceGatewayRoleConfirmed = true;
+    _deviceGatewayAuthorizationInvalid = false;
+    notifyListeners();
+  }
+
+  void _ensureDeviceGatewayPairingRevision(int revision) {
+    if (revision != _deviceGatewayPairingRevision) {
+      throw StateError('配对过程中端点或凭据已变化，本次回执未确认');
+    }
+  }
 
   /// AI API key：只写安全存储，绝不进普通 KV。
   String get apiKey => _apiKey;
@@ -491,10 +600,12 @@ class SettingsService extends ChangeNotifier {
       _bookmarks.map((b) => b.frequencyHz).toList(growable: false);
 
   void _persistBookmarks() {
-    unawaited(_kv.setString(
-      _kBookmarksHz,
-      jsonEncode(_bookmarks.map((b) => b.toJson()).toList()),
-    ));
+    unawaited(
+      _kv.setString(
+        _kBookmarksHz,
+        jsonEncode(_bookmarks.map((b) => b.toJson()).toList()),
+      ),
+    );
   }
 
   /// 加入书签；同频率已存在则忽略（返回 false，不覆盖已有名称/模式）。
@@ -508,20 +619,21 @@ class SettingsService extends ChangeNotifier {
     if (frequencyHz <= 0) return false;
     if (_bookmarks.any((b) => b.frequencyHz == frequencyHz)) return false;
     _bookmarks = List<Bookmark>.of(_bookmarks)
-      ..add(Bookmark(
-        name: name.trim(),
-        frequencyHz: frequencyHz,
-        mode: mode.trim().toLowerCase(),
-        bandwidthHz: bandwidthHz,
-      ));
+      ..add(
+        Bookmark(
+          name: name.trim(),
+          frequencyHz: frequencyHz,
+          mode: mode.trim().toLowerCase(),
+          bandwidthHz: bandwidthHz,
+        ),
+      );
     _persistBookmarks();
     notifyListeners();
     return true;
   }
 
   /// 兼容旧调用方：只按频率加入（无名/无模式/无带宽）。
-  bool addBookmarkHz(int hz) =>
-      addBookmark(name: '', frequencyHz: hz);
+  bool addBookmarkHz(int hz) => addBookmark(name: '', frequencyHz: hz);
 
   /// 按频率移除书签。
   void removeBookmark(int frequencyHz) {
@@ -545,10 +657,12 @@ class SettingsService extends ChangeNotifier {
       List<RecordingMeta>.unmodifiable(_recordings);
 
   void _persistRecordings() {
-    unawaited(_kv.setString(
-      _kRecordings,
-      jsonEncode(_recordings.map((r) => r.toJson()).toList()),
-    ));
+    unawaited(
+      _kv.setString(
+        _kRecordings,
+        jsonEncode(_recordings.map((r) => r.toJson()).toList()),
+      ),
+    );
   }
 
   /// 追加一条录音元数据（真实录制落地时由录制路径调用）。
@@ -572,9 +686,11 @@ class SettingsService extends ChangeNotifier {
   void removeRecording(RecordingMeta meta) {
     final before = _recordings.length;
     _recordings = List<RecordingMeta>.of(_recordings)
-      ..removeWhere((r) =>
-          r.startedAtEpochMs == meta.startedAtEpochMs &&
-          r.frequencyHz == meta.frequencyHz);
+      ..removeWhere(
+        (r) =>
+            r.startedAtEpochMs == meta.startedAtEpochMs &&
+            r.frequencyHz == meta.frequencyHz,
+      );
     if (_recordings.length == before) return;
     _persistRecordings();
     notifyListeners();
@@ -588,10 +704,12 @@ class SettingsService extends ChangeNotifier {
       List<ActivityEntry>.unmodifiable(_activities);
 
   void _persistActivities() {
-    unawaited(_kv.setString(
-      _kActivityLog,
-      jsonEncode(_activities.map((a) => a.toJson()).toList()),
-    ));
+    unawaited(
+      _kv.setString(
+        _kActivityLog,
+        jsonEncode(_activities.map((a) => a.toJson()).toList()),
+      ),
+    );
   }
 
   /// 追加一条真实观察记录（newest-first，超过上限丢最旧）。
@@ -697,6 +815,11 @@ class SettingsService extends ChangeNotifier {
     _deviceGatewayName = _kv.getString(_kDeviceGatewayName) ?? '';
     _deviceGatewayToken = await _secure.get(_kDeviceGatewayToken) ?? '';
     _deviceGatewayDeviceId = _kv.getString(_kDeviceGatewayDeviceId) ?? '';
+    _deviceGatewayRoleConfirmed =
+        (_kv.getBool(_kDeviceGatewayRoleConfirmed) ?? false) &&
+        _deviceGatewayToken.isNotEmpty &&
+        _deviceGatewayDeviceId.isNotEmpty &&
+        kDeviceRoles.contains(_deviceGatewayRole);
     _apiModel = _kv.getString(_kApiModel) ?? kDefaultApiModel;
     _stationLat = _kv.getDouble(_kStationLat);
     _stationLon = _kv.getDouble(_kStationLon);
@@ -732,17 +855,18 @@ class SettingsService extends ChangeNotifier {
       try {
         final decoded = jsonDecode(rawBookmarks);
         if (decoded is List) {
-          _bookmarks = decoded.map((item) {
-            // 旧格式：数字 → 迁移为无名书签。
-            if (item is num) {
-              final hz = item.toInt();
-              return hz > 0
-                  ? Bookmark(name: '', frequencyHz: hz)
-                  : null;
-            }
-            // 新格式：对象。
-            return Bookmark.fromJson(item);
-          }).whereType<Bookmark>().toList();
+          _bookmarks = decoded
+              .map((item) {
+                // 旧格式：数字 → 迁移为无名书签。
+                if (item is num) {
+                  final hz = item.toInt();
+                  return hz > 0 ? Bookmark(name: '', frequencyHz: hz) : null;
+                }
+                // 新格式：对象。
+                return Bookmark.fromJson(item);
+              })
+              .whereType<Bookmark>()
+              .toList();
         }
       } on FormatException {
         _bookmarks = <Bookmark>[];
@@ -759,8 +883,7 @@ class SettingsService extends ChangeNotifier {
               .map(RecordingMeta.fromJson)
               .whereType<RecordingMeta>()
               .toList();
-          _recordings
-              .sort((a, b) => b.startedAtEpochMs - a.startedAtEpochMs);
+          _recordings.sort((a, b) => b.startedAtEpochMs - a.startedAtEpochMs);
         }
       } on FormatException {
         _recordings = <RecordingMeta>[];
@@ -786,7 +909,8 @@ class SettingsService extends ChangeNotifier {
     }
 
     // 固定频率标记：JSON 数字数组；解析失败/非法项静默丢弃，回退空列表。
-    final String? rawMarks = _kv.getString(_kFixedMarksHz);    if (rawMarks != null && rawMarks.isNotEmpty) {
+    final String? rawMarks = _kv.getString(_kFixedMarksHz);
+    if (rawMarks != null && rawMarks.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawMarks);
         if (decoded is List) {

@@ -200,6 +200,9 @@ class FftWorker(QThread):
     """
 
     frame_ready = Signal(object, float)  # (iq copy: np.ndarray complex64, sr)
+    #: 任一阶段失败：线程停止，并把阶段/异常类型/原因交给上层收尾。
+    #: 失败帧绝不发 frame_ready，避免 UI 把旧谱或未算完的 IQ 当成实时结果。
+    frame_failed = Signal(str)
 
     def __init__(self, in_stream: PingPongStream,
                  gen, sr: float,
@@ -214,30 +217,44 @@ class FftWorker(QThread):
 
     def run(self):
         self._running = True
-        while self._running:
-            buf, n = self._in.read()
-            if n < 0:
-                break
-            if n <= 0:
-                continue
-            # 复制一份：push_iq 与发给 UI 的信号共用这份稳定副本，
-            # flush 后底层 read_buf 会被 splitter 覆写，绝不能再引用视图。
-            iq = np.array(buf[:n], dtype=np.complex64)
-            try:
+        stage = "read"
+        try:
+            while self._running:
+                stage = "read"
+                buf, n = self._in.read()
+                if n < 0:
+                    break
+                if n <= 0:
+                    continue
+                # 中心频率未知时不能拿 0 Hz 冒充；失败由上层按链路故障收尾。
+                stage = "center"
                 center = float(self._center_getter())
-            except Exception:
-                center = 0.0
-            try:
+                if not np.isfinite(center):
+                    raise ValueError("中心频率不是有限值")
+                # 复制一份：push_iq 与发给 UI 的信号共用这份稳定副本，
+                # flush 后底层 read_buf 会被 splitter 覆写，绝不能再引用视图。
+                stage = "copy"
+                iq = np.array(buf[:n], dtype=np.complex64)
+                stage = "fft"
                 self._gen.push_iq(iq, center, self._sr)
-            except Exception:
-                pass
-            # 交给 UI 线程做轻量 tap（doppler feed_iq 碰 Qt，必须回 UI 线程）
-            try:
+                # 交给 UI 线程做轻量 tap（doppler feed_iq 碰 Qt，必须回 UI 线程）
+                stage = "publish"
                 self.frame_ready.emit(iq, self._sr)
-            except Exception:
-                pass
-            self._in.flush()
-        self._running = False
+                stage = "flush"
+                self._in.flush()
+        except Exception as exc:  # noqa: BLE001 - 线程边界必须上报后干净退出
+            reason = f"{stage}: {type(exc).__name__}: {exc}"
+            log.exception("FFT worker 失败（stage=%s）：%s", stage, exc)
+            try:
+                self.frame_failed.emit(reason)
+            except Exception:  # noqa: BLE001 - 信号失败也只能落日志
+                log.exception("FFT worker 失败信号发布失败：%s", reason)
+            try:
+                self._in.flush()
+            except Exception:  # noqa: BLE001 - 退出时释放流槽失败也必须可见
+                log.exception("FFT worker 失败后释放流槽失败")
+        finally:
+            self._running = False
 
     def shutdown(self):
         self._running = False
@@ -274,6 +291,8 @@ class DemodWorker(QThread):
 
     #: 单帧解调失败（可预期数据异常）：供状态栏/日志如实提示，不静默吞掉
     demod_failed = Signal(str)
+    #: 终止失败（编程错误）：worker 已永久停止，上层必须收尾并重建接收链
+    demod_stopped = Signal(str)
     #: 静噪基线标定状态（标定中/完成/失败）：失败必须用户可见
     squelch_state = Signal(str)
 
@@ -437,8 +456,15 @@ class DemodWorker(QThread):
     def _report_unexpected(self, exc: BaseException, mode: str) -> None:
         """编程错误：保留完整栈并上报，然后停止本 VFO（不在 QThread.run 边界外抛）。"""
         log.exception("解调线程未预期异常（mode=%s）：%s", mode, exc)
-        self.demod_failed.emit(
-            f"解调线程内部错误（{mode}）：{exc.__class__.__name__}: {exc}")
+        reason = f"解调线程内部错误（{mode}）：{exc.__class__.__name__}: {exc}"
+        try:
+            self.demod_failed.emit(reason)
+        except Exception:  # noqa: BLE001 - 信号失败也只能落日志
+            log.exception("解调线程失败信号发布失败：%s", reason)
+        try:
+            self.demod_stopped.emit(reason)
+        except Exception:  # noqa: BLE001 - 终止信号失败也必须可见
+            log.exception("解调线程终止信号发布失败：%s", reason)
         self._running = False
 
     def set_audio_enabled(self, on: bool) -> None:
@@ -472,7 +498,18 @@ class DemodWorker(QThread):
         return dsp.fm_demod(vfo_out, deviation=75000.0, sample_rate=48000)
 
     def run(self):
+        """线程边界：任何未预期异常都上报终止，并保证运行标记归零。"""
         self._running = True
+        mode = "FM"
+        try:
+            mode = str(getattr(self._cfg, "mode", "FM"))
+            self._run_loop()
+        except Exception as exc:  # noqa: BLE001 - QThread 边界必须收口
+            self._report_unexpected(exc, mode)
+        finally:
+            self._running = False
+
+    def _run_loop(self):
         from mbdsdr_ai import dsp as _dsp
         player = self._player
         # 每帧重算，不能在线程启动时算一次就固定：运行时「收听 / 停止收听」
@@ -602,10 +639,14 @@ class RecordTap(QThread):
     与解调解耦：即使解调 worker 卡顿/被静噪门住，录制也不被阻塞。
     """
 
+    #: 任一阶段失败：tap 已终止，上层必须中止录音并重建接收链
+    record_failed = Signal(str)
+
     def __init__(self, in_stream: PingPongStream,
-                 on_iq: Callable[[np.ndarray], None],
+                 on_iq: Callable[..., None],
                  enabled: Optional[Callable[[], bool]] = None,
-                 parent: Optional[QObject] = None):
+                 parent: Optional[QObject] = None, *,
+                 generation_getter: Optional[Callable[[], int]] = None):
         super().__init__(parent)
         self._in = in_stream
         self._on_iq = on_iq
@@ -613,26 +654,60 @@ class RecordTap(QThread):
         #: 关时只排水不复制：旧版不录制也整帧 np.array 拷贝 + 回调，
         #: 2.4 MS/s 下等于每秒白烧 ~18 MB 的 memcpy 和一次跨线程调用。
         self._enabled = enabled or (lambda: True)
+        #: 录音段代次。在发起读取前截取并绑定到本次读取，回调时交给 UI；
+        #: 若读取返回前发生改率，这块旧缓冲仍带旧代次。None 保留单参回调契约。
+        self._generation_getter = generation_getter
         self._running = False
+        self._stage = "read"
 
     def run(self):
+        """线程边界：任何未预期异常都上报终止，并保证运行标记归零。"""
         self._running = True
+        self._stage = "read"
+        try:
+            self._run_loop()
+        except Exception as exc:  # noqa: BLE001 - QThread 边界必须收口
+            stage = self._stage
+            reason = f"{stage}: {type(exc).__name__}: {exc}"
+            log.exception("录音 tap 失败（stage=%s）：%s", stage, exc)
+            try:
+                self.record_failed.emit(reason)
+            except Exception:  # noqa: BLE001 - 信号失败也只能落日志
+                log.exception("录音 tap 失败信号发布失败：%s", reason)
+        finally:
+            self._running = False
+
+    def _run_loop(self):
         while self._running:
+            # 代次属于本次读取，而不是 read 返回或回调执行时。只在 read 后
+            # 采样会留下一个窗口：旧缓冲已取出，改率开新段后才读到新代次，
+            # 于是旧速率样本被光明正大地写进新段。
+            self._stage = "generation"
+            generation = (self._generation_getter()
+                          if self._generation_getter is not None else None)
+            self._stage = "read"
             buf, n = self._in.read()
             if n < 0:
                 break
             if n <= 0:
                 continue
+            self._stage = "enabled"
             if not self._enabled():
+                self._stage = "flush"
                 self._in.flush()
                 continue
+            # 复制可能被调度暂停；generation 已绑定到本次读取，旧块不会因
+            # shutdown/开新段发生在复制期间而取得新身份。
+            self._stage = "copy"
             iq = np.array(buf[:n], dtype=np.complex64)
+            self._stage = "flush"
             self._in.flush()
-            try:
+            # 普通写盘错误由 MainWindow 回调自行收口；漏到这里的是未预期异常。
+            self._stage = "callback"
+            if generation is None:
                 self._on_iq(iq)
-            except Exception:
-                pass
-        self._running = False
+            else:
+                self._on_iq(iq, generation)
 
     def shutdown(self):
         self._running = False
@@ -668,8 +743,14 @@ class ReceivePipeline(QObject):
     frame_ready = Signal(object, float)
     #: 读线程连续无数据（≈1s）：上层应查询后端 status 并如实更新 UI
     read_failed = Signal(str)
+    #: FFT worker 任一阶段失败：停止消费并上报，上层按链路故障收尾
+    frame_failed = Signal(str)
     #: 单帧解调失败（限流后上报）：状态栏/日志据此给用户提示，不静默
     demod_failed = Signal(str)
+    #: 解调 worker 已终止：当前管线不再有可信音频/tap，上层按故障收尾
+    demod_stopped = Signal(str)
+    #: 录音 tap 已终止：当前录音必须标为不完整，上层按故障收尾
+    record_failed = Signal(str)
     #: 静噪基线标定状态（标定中/完成/失败）：失败必须可见
     squelch_state = Signal(str)
     #: 后台回收结束：True = 五个线程全部退出；False = 有线程超预算仍活着
@@ -686,10 +767,11 @@ class ReceivePipeline(QObject):
                  vfo2_dsp,
                  player,
                  config: SharedDemodConfig,
-                 on_record_iq: Callable[[np.ndarray], None],
+                 on_record_iq: Callable[..., None],
                  record_enabled: Optional[Callable[[], bool]] = None,
                  audio_enabled: bool = False,
-                 parent: Optional[QObject] = None):
+                 parent: Optional[QObject] = None, *,
+                 record_generation: Optional[Callable[[], int]] = None):
         super().__init__(parent)
         self._read_fn = read_fn
         self._sr = float(sr)
@@ -714,6 +796,7 @@ class ReceivePipeline(QObject):
         self._reader.read_failed.connect(self.read_failed)
         self._fft = FftWorker(self._spectrum_stream, gen, self._sr, center_getter)
         self._fft.frame_ready.connect(self._on_fft_frame)
+        self._fft.frame_failed.connect(self.frame_failed)
         # 设备连上 ≠ 开始收听（对照 SDR++ playing=false）：两路解调初始都不
         # 使能，等用户点「收听」由 _sync_listen_workers 打开。旧实现 _demod1
         # 默认 True，一旦上面的同步没跑到（或异步顺序变化）就会"没点收听
@@ -729,9 +812,12 @@ class ReceivePipeline(QObject):
         # 解调失败 / 静噪标定失败：如实转发布线（UI 侧可选择接状态栏）
         for w in (x for x in (self._demod1, self._demod2) if x is not None):
             w.demod_failed.connect(self.demod_failed)
+            w.demod_stopped.connect(self.demod_stopped)
             w.squelch_state.connect(self.squelch_state)
         self._record = RecordTap(self._record_stream, on_record_iq,
-                                 enabled=record_enabled)
+                                 enabled=record_enabled,
+                                 generation_getter=record_generation)
+        self._record.record_failed.connect(self.record_failed)
 
         self._started = False
         #: 后台 join 线程（shutdown 后才有）

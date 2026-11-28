@@ -14,6 +14,7 @@
 import json
 import os
 import sys
+import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -34,6 +35,75 @@ from mbdsdr_ai.observation_record import (  # noqa: E402
     make_event,
     normalize_timeline,
 )
+
+
+class _CountingBackend:
+    """有限、确定产出的假后端；记录真实返回样点及读取线程。
+
+    ``gate_first`` 让解码器的第一次 direct read 停在设备调用内，用来证明
+    start_recording 的 fan-out 发布会等这次读完成，之后不再有解码线程抢读。
+    所有等待都是 Event/条件轮询的死锁保护，不用墙钟推算录音样本数。
+    """
+
+    def __init__(self, *, block=1024, max_reads=32, gate_first=False,
+                 gate_pump=False):
+        self.last_read_reason = None
+        self._block = int(block)
+        self.max_reads = int(max_reads)
+        self._gate_first = bool(gate_first)
+        self._gate_pump = bool(gate_pump)
+        self.first_read_started = threading.Event()
+        self.release_first = threading.Event()
+        self.pump_read_started = threading.Event()
+        self.release_pump = threading.Event()
+        self._lock = threading.Lock()
+        self.reads = 0
+        self.produced_samples = 0
+        self.read_log = []
+        self.produced_by_thread = {}
+
+    def read_samples(self, n):
+        name = threading.current_thread().name
+        with self._lock:
+            index = self.reads
+            self.reads += 1
+        if self._gate_pump and name == "recorder-pump":
+            self.pump_read_started.set()
+            if not self.release_pump.wait(5.0):
+                return None
+        if index == 0 and self._gate_first:
+            self.first_read_started.set()
+            if not self.release_first.wait(5.0):
+                return None
+        if index >= self.max_reads:
+            self.last_read_reason = {"code": "read_timeout", "timeout_s": 0.1}
+            return None
+        self.last_read_reason = None
+        chunk = np.full(self._block, index + 1, dtype=np.complex64)
+        with self._lock:
+            self.produced_samples += int(chunk.size)
+            self.read_log.append((name, int(chunk.size)))
+            self.produced_by_thread[name] = (
+                self.produced_by_thread.get(name, 0) + int(chunk.size))
+        return chunk
+
+    def snapshot(self):
+        with self._lock:
+            return {
+                "reads": self.reads,
+                "produced_samples": self.produced_samples,
+                "read_log": list(self.read_log),
+                "produced_by_thread": dict(self.produced_by_thread),
+            }
+
+    def set_frequency(self, hz):
+        return True
+
+    def set_gain(self, db):
+        return True
+
+    def set_sample_rate(self, sr):
+        return True
 
 
 class _FakeBackend:
@@ -101,6 +171,7 @@ def ctrl():
     # start_recording 会开真线程，任何断言失败也必须收尾。
     if c._recorder is not None:
         c.stop_recording()
+    c._stop_all_decoders()
 
 
 def test_tune_and_gain_become_ordered_timeline_events(tmp_path, ctrl):
@@ -375,31 +446,602 @@ def test_events_carry_sample_index_and_annotations_use_it(tmp_path, ctrl):
 
 
 def test_decoder_shared_samples_are_disclosed(tmp_path, ctrl, monkeypatch):
-    """录制期间被流式解码分走的样本必须在档案里写明（不是静默丢包）。
+    """录制期解码不再分流设备读：录音样本数与泵实际产出逐样本相等。
 
-    回归背景（2026-11-20 真机）：控制器起的流式解码与录制泵共用同一设备读流，
-    12 s 录制只写进 3.5 s 样本。档案若不写这条，用户会以为是设备丢包。
+    解码器在录制开始前已存在，且第一次 direct read 被事件门控在设备调用内。
+    start_recording 必须等该读完成再发布 fan-out；发布后后端读取线程只能是
+    recorder-pump。正常 fan-out 复制不是分流，档案字段如实为 0 且无“分流”说明。
     """
-    monkeypatch.setattr(
-        SDRController, "_resolve_decode_fn",
-        staticmethod(lambda dt: (lambda iq, fs, params: [{"icao": "abc"}])))
+    decode_inputs = []
 
-    _attach(ctrl, _FakeBackend())
-    ctrl.start_recording(str(tmp_path / "cap.sigmf-data"))
+    def decode(iq, fs, params):
+        decode_inputs.append(int(iq[0].real))
+        return [{"icao": "abc", "sample": float(iq[0].real)}]
+
+    monkeypatch.setattr(
+        SDRController, "_resolve_decode_fn", staticmethod(lambda dt: decode))
+    backend = _CountingBackend(block=8192, max_reads=32, gate_first=True,
+                               gate_pump=True)
+    _attach(ctrl, backend)
     handle = ctrl.start_decoder("adsb")
+    state = ctrl._decoders[handle]
+    assert backend.first_read_started.wait(5.0), "解码器应先进入 direct read"
+
+    started = []
+    start_errors = []
+    start_attempted = threading.Event()
+    recording_lock = ctrl._recording_lock
+
+    class _ObservedRecordingLock:
+        def __enter__(self):
+            if threading.current_thread().name == "test-start-recording":
+                start_attempted.set()
+            recording_lock.acquire()
+
+        def __exit__(self, exc_type, exc, tb):
+            recording_lock.release()
+
+    ctrl._recording_lock = _ObservedRecordingLock()
+
+    def start():
+        try:
+            started.append(ctrl.start_recording(str(tmp_path / "cap.sigmf-data")))
+        except Exception as exc:  # pragma: no cover - 失败时原样带回断言
+            start_errors.append(exc)
+
+    starter = threading.Thread(target=start, name="test-start-recording")
+    starter.start()
+    assert start_attempted.wait(5.0), "start_recording 应尝试进入录制生命周期锁"
+    active_while_direct_read = ctrl._recording_active
+    backend.release_first.set()
+    starter.join(5.0)
+    assert not starter.is_alive(), "start_recording 被 direct read 卡住"
+    assert not start_errors, start_errors
+    opened = os.path.exists(tmp_path / "cap.sigmf-data")
+    assert opened and started and started[0].get("recording") is True, started
+    assert active_while_direct_read is False, "direct read 未完成前不能发布 fan-out"
+
+    # pump 先停在设备调用外，等旧解码器完成订阅后再放行，避免有限假后端
+    # 在订阅发布前瞬间产出完毕（真机是持续流，测试用事件精确模拟这个前提）。
+    assert backend.pump_read_started.wait(5.0)
+    assert _wait_until(lambda: state.get("subscription") is not None), \
+        "录制前已存在的解码器必须切换到 fan-out 订阅"
+    # 清掉录制开始前那次 direct-read 命中，之后必须收到 fan-out 样本。
+    state["messages"].clear()
+    read_start = len(backend.snapshot()["read_log"])
+    backend.release_pump.set()
+
+    def drained_and_decoded():
+        snap = backend.snapshot()
+        rec = ctrl._recorder
+        pump_samples = snap["produced_by_thread"].get("recorder-pump", 0)
+        direct_value_max = ((snap["produced_samples"] - pump_samples)
+                            // backend._block)
+        return (any(message.get("sample", 0) > direct_value_max
+                    for message in state["messages"])
+                and snap["reads"] >= backend.max_reads
+                and rec is not None and rec.n_samples == pump_samples)
+
     try:
-        assert _wait_until(
-            lambda: ctrl._decoder_samples_read > 0, timeout=5.0), \
-            "解码线程读走的样本必须被计数"
+        assert _wait_until(drained_and_decoded, timeout=5.0), \
+            ("解码器必须收到 fan-out 样本，且录音必须完整追上泵产出; "
+             "snapshot=%r recorded=%r messages=%r stopped=%r cursor=%r produced=%r "
+             "decode_count=%d last=%r" % (
+                 backend.snapshot(), getattr(ctrl._recorder, "n_samples", None),
+                 list(state["messages"]), state["stop"].is_set(),
+                 getattr(state.get("subscription"), "read_seq", None),
+                 getattr(ctrl._decoder_fanout, "_produced", None),
+                 len(decode_inputs), decode_inputs[-5:]))
     finally:
         ctrl.stop_decoder(handle)
         result = ctrl.stop_recording()
 
-    assert result.get("decoder_shared_samples", 0) > 0
+    snap = backend.snapshot()
+    pump_samples = snap["produced_by_thread"].get("recorder-pump", 0)
+    assert result["samples"] == pump_samples, \
+        "录音样本数必须等于 recorder-pump 从后端实际取得的样本数"
+    assert snap["produced_samples"] == result["samples"] + sum(
+        count for name, count in snap["produced_by_thread"].items()
+        if name != "recorder-pump"), "录制开始前的 direct read 单独记账"
+    assert snap["read_log"][read_start:], "录制发布后泵必须继续真实读后端"
+    assert all(name == "recorder-pump" for name, _ in snap["read_log"][read_start:]), \
+        "录制发布后解码线程不得再直接读后端"
+    assert decode_inputs and state["messages"], "解码器必须确实产生命中"
+    assert ctrl._decoder_samples_read == 0
+    assert result["decoder_shared_samples"] == 0
+    assert result["decoder_fanout_dropped"] == []
+
     data = json.loads(open(result["observation_record"], encoding="utf-8").read())
-    assert data["result"]["decoder_shared_samples"] == \
-        result["decoder_shared_samples"]
-    assert any("分流" in n for n in data["notes"]), data["notes"]
+    assert data["result"]["decoder_shared_samples"] == 0
+    assert data["result"]["decoder_fanout_dropped"] == []
+    assert not any("分流" in note for note in data["notes"]), data["notes"]
+    assert any(event["kind"] == "decode_hit" for event in data["timeline"])
+
+
+def test_multiple_decoders_share_recording_without_losing_samples(
+        tmp_path, ctrl, monkeypatch):
+    """两个解码器各有独立订阅/游标，均收到数据且录音仍与泵产出相等。"""
+
+    def decode(iq, fs, params):
+        return [{"icao": params["name"], "sample": float(iq[0].real)}]
+
+    monkeypatch.setattr(
+        SDRController, "_resolve_decode_fn", staticmethod(lambda dt: decode))
+    backend = _CountingBackend(block=8192, max_reads=24, gate_pump=True)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "cap.sigmf-data"))
+    first = ctrl.start_decoder("adsb", {"name": "first"})
+    second = ctrl.start_decoder("rds", {"name": "second"})
+    states = {handle: ctrl._decoders[handle] for handle in (first, second)}
+    assert backend.pump_read_started.wait(5.0)
+    assert all(state.get("subscription") is not None
+               for state in states.values()), "每个 decoder 都应有独立订阅"
+    backend.release_pump.set()
+
+    def both_decoded_and_drained():
+        snap = backend.snapshot()
+        rec = ctrl._recorder
+        return (all(state["messages"] for state in states.values())
+                and snap["reads"] >= backend.max_reads and rec is not None
+                and rec.n_samples == snap["produced_by_thread"].get(
+                    "recorder-pump", 0))
+
+    try:
+        assert _wait_until(both_decoded_and_drained, timeout=5.0), \
+            "两个订阅者都必须收到样本，录音不能等待慢订阅者"
+    finally:
+        ctrl.stop_decoder(first)
+        ctrl.stop_decoder(second)
+        result = ctrl.stop_recording()
+
+    snap = backend.snapshot()
+    assert result["samples"] == snap["produced_samples"] == \
+        snap["produced_by_thread"]["recorder-pump"]
+    assert all(state["messages"] for state in states.values())
+    assert all(message["sample"] > 0
+               for state in states.values() for message in state["messages"])
+    assert result["decoder_fanout_dropped"] == []
+    assert result["decoder_shared_samples"] == 0
+
+
+def test_slow_decoder_overrun_is_counted_without_hurting_recording(
+        tmp_path, ctrl, monkeypatch):
+    """慢订阅者被 ring 覆盖时只丢自己的样本，证据进入 stop 结果与档案。"""
+    monkeypatch.setattr(controller_mod, "DECODER_FANOUT_RING_SAMPLES", 16384)
+    slow_entered = threading.Event()
+    release_slow = threading.Event()
+
+    def decode(iq, fs, params):
+        if params.get("slow"):
+            slow_entered.set()
+            release_slow.wait(5.0)
+        return []
+
+    monkeypatch.setattr(
+        SDRController, "_resolve_decode_fn", staticmethod(lambda dt: decode))
+    backend = _CountingBackend(block=8192, max_reads=10, gate_pump=True)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "cap.sigmf-data"))
+    handle = ctrl.start_decoder("adsb", {"slow": True})
+    state = ctrl._decoders[handle]
+    ring = ctrl._decoder_fanout
+    assert backend.pump_read_started.wait(5.0)
+    assert state.get("subscription") is not None
+    backend.release_pump.set()
+    assert slow_entered.wait(5.0), "慢解码器应已消费第一块并进入可控背压"
+
+    def overrun_and_drained():
+        snap = backend.snapshot()
+        rec = ctrl._recorder
+        dropped = ring.dropped_by_subscriber()
+        return (any(item["handle"] == handle and item["dropped_samples"] > 0
+                    for item in dropped)
+                and snap["reads"] >= backend.max_reads and rec is not None
+                and rec.n_samples == snap["produced_samples"])
+
+    try:
+        assert _wait_until(overrun_and_drained, timeout=5.0), \
+            ("慢订阅者应触发覆盖，同时泵必须继续写完整录音",
+             backend.snapshot(), getattr(ctrl._recorder, "n_samples", None),
+             ring.dropped_by_subscriber(), ring.capacity())
+        assert ctrl.stop_decoder(handle) is True
+        assert handle not in ring.subscriber_handles(), "退订必须立即清理订阅"
+        result = ctrl.stop_recording()
+    finally:
+        release_slow.set()
+
+    state["thread"].join(5.0)
+    assert not state["thread"].is_alive(), "停止后解码线程不得悬挂"
+    snap = backend.snapshot()
+    assert result["samples"] == snap["produced_samples"], \
+        "订阅者覆盖丢样绝不能影响录音文件完整性"
+    dropped = {item["handle"]: item for item in result["decoder_fanout_dropped"]}
+    assert dropped[handle]["type"] == "adsb"
+    assert dropped[handle]["dropped_samples"] > 0
+    assert result["decoder_shared_samples"] == 0
+
+    data = json.loads(open(result["observation_record"], encoding="utf-8").read())
+    assert data["result"]["decoder_fanout_dropped"] == \
+        result["decoder_fanout_dropped"]
+    assert any("fan-out" in note and "覆盖" in note for note in data["notes"])
+    assert not any("分流" in note for note in data["notes"])
+
+
+def test_stop_recording_closes_ring_wakes_decoder_and_leaves_no_pump(
+        tmp_path, ctrl):
+    """停止录制必须关闭 ring、唤醒等待者，并回收 pump 与订阅。"""
+    backend = _CountingBackend(max_reads=0)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "cap.sigmf-data"))
+    handle = ctrl.start_decoder("adsb")
+    state = ctrl._decoders[handle]
+    ring = ctrl._decoder_fanout
+    sub = state["subscription"]
+    pump = ctrl._recorder_thread
+    assert sub is not None and handle in ring.subscriber_handles()
+
+    result = ctrl.stop_recording()
+    assert result["recording"] is False
+    assert ring.subscriber_handles() == ()
+    assert ring._closed is True and sub.closed is True
+    assert ctrl._decoder_fanout is None and ctrl._recorder_thread is None
+    assert pump is not None and not pump.is_alive(), "停止录制不得留下 pump 线程"
+    assert ctrl.stop_decoder(handle) is True
+    state["thread"].join(5.0)
+    assert not state["thread"].is_alive(), "ring 关闭后解码线程必须能退出"
+
+
+def test_disconnect_closes_fanout_and_cleans_decoder(tmp_path, ctrl):
+    """断开时同样关闭 ring、唤醒订阅者，并回收 pump/解码线程。"""
+    backend = _CountingBackend(max_reads=0)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "cap.sigmf-data"))
+    handle = ctrl.start_decoder("adsb")
+    state = ctrl._decoders[handle]
+    ring = ctrl._decoder_fanout
+    sub = state["subscription"]
+    pump = ctrl._recorder_thread
+
+    ctrl.disconnect()
+    assert ctrl._backend is None and ctrl._connected is False
+    assert ctrl._decoder_fanout is None and ctrl._decoders == {}
+    assert ring._closed is True and sub.closed is True
+    assert ring.subscriber_handles() == ()
+    assert not pump.is_alive() and ctrl._recorder_thread is None
+    state["thread"].join(5.0)
+    assert not state["thread"].is_alive(), "断开后解码线程不得悬挂"
+
+
+def test_stop_waits_for_inflight_pump_before_decoders_read_directly(
+        tmp_path, ctrl):
+    """pump 超时未退出时保留单读者生命周期，不能提前放解码器直读后端。"""
+    backend = _CountingBackend(block=8192, max_reads=1, gate_pump=True)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "cap.sigmf-data"))
+    handle = ctrl.start_decoder("adsb")
+    state = ctrl._decoders[handle]
+    pump = ctrl._recorder_thread
+    assert backend.pump_read_started.wait(5.0), "pump 应停在在途设备读"
+
+    stopped = []
+    stopper = threading.Thread(
+        target=lambda: stopped.append(ctrl.stop_recording()), name="test-stop")
+    stopper.start()
+    try:
+        stopper.join(5.0)
+        assert not stopper.is_alive(), "释放在途读前 stop 必须完成收尾"
+        assert stopped and stopped[0]["samples"] == 0
+        assert ctrl._recording_active is True, \
+            "在途 pump 退出前不能宣告单读者生命周期结束"
+        assert ctrl._recorder_thread is pump and pump.is_alive(), \
+            "join 超时后必须保留 pump 引用，供后续收尸与互斥"
+        assert not any(name != "recorder-pump"
+                       for name in backend.snapshot()["produced_by_thread"]), \
+            "pump 仍在设备读时，解码线程不得恢复 direct read"
+        blocked = ctrl.start_recording(str(tmp_path / "next.sigmf-data"))
+        assert blocked.get("error") == "recorder_stopping", blocked
+        assert not (tmp_path / "next.sigmf-data").exists()
+    finally:
+        backend.release_pump.set()
+        ctrl.stop_decoder(handle)
+
+    assert _wait_until(
+        lambda: not ctrl._recording_active and ctrl._recorder_thread is None), \
+        "在途 pump 返回后必须自动释放单读者生命周期"
+    state["thread"].join(5.0)
+    assert not state["thread"].is_alive(), "停止后解码线程不得悬挂"
+    assert not pump.is_alive()
+    assert not any(name != "recorder-pump"
+                   for name in backend.snapshot()["produced_by_thread"])
+
+
+def test_late_pump_read_after_stop_is_not_written(tmp_path, ctrl):
+    """stop 后迟到的最后一次在途读不得写已关闭录制器。"""
+    backend = _CountingBackend(block=8192, max_reads=1, gate_first=True)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "cap.sigmf-data"))
+    pump = ctrl._recorder_thread
+    assert backend.first_read_started.wait(5.0), "pump 应停在在途设备读"
+
+    stopped = []
+    stopper = threading.Thread(
+        target=lambda: stopped.append(ctrl.stop_recording()), name="test-stop")
+    stopper.start()
+    assert _wait_until(
+        lambda: ctrl._recorder_stop.is_set() and ctrl._decoder_fanout is None), \
+        "stop 应先关闭 fan-out 生命周期"
+    backend.release_first.set()
+    stopper.join(5.0)
+    assert not stopper.is_alive(), "释放在途读后 stop 必须完成"
+    assert stopped and stopped[0]["samples"] == 0, \
+        "stop 后才返回的块不能进入录音文件"
+    assert backend.produced_samples == 8192, "在途读确实返回过，但不能冒充已录音"
+    assert not pump.is_alive() and ctrl._recorder_thread is None
+
+
+def test_concurrent_starts_cannot_replace_recording_generation(
+        tmp_path, ctrl, monkeypatch):
+    """两个并发 start 只能有一代发布成功，失败代不得留下打开的录制器。"""
+    from mbdsdr_ai.recorder import IQRecorder
+
+    original_open = IQRecorder.open
+    opened = []
+    opened_lock = threading.Lock()
+    first_open_started = threading.Event()
+    second_open_started = threading.Event()
+    release_first = threading.Event()
+
+    def gated_open(rec):
+        with opened_lock:
+            opened.append(rec)
+            first = len(opened) == 1
+        if first:
+            first_open_started.set()
+            if not release_first.wait(5.0):
+                return False
+        else:
+            second_open_started.set()
+        return original_open(rec)
+
+    monkeypatch.setattr(IQRecorder, "open", gated_open)
+    _attach(ctrl, _CountingBackend(max_reads=0))
+    results = {}
+    errors = []
+    first = threading.Thread(
+        target=lambda: results.setdefault(
+            "first", ctrl.start_recording(str(tmp_path / "first.sigmf-data"))),
+        name="test-first-start",
+    )
+    second_attempted = threading.Event()
+
+    def start_second():
+        second_attempted.set()
+        try:
+            results["second"] = ctrl.start_recording(
+                str(tmp_path / "second.sigmf-data"))
+        except Exception as exc:  # pragma: no cover - 原样带回断言
+            errors.append(exc)
+
+    second = threading.Thread(target=start_second, name="test-second-start")
+    first.start()
+    try:
+        assert first_open_started.wait(5.0), "第一代应停在录制器打开边界"
+        second.start()
+        assert second_attempted.wait(5.0)
+        # 旧实现会让第二路穿过生命周期锁并打开第二代；修复后它必须等待。
+        second_open_started.wait(1.0)
+        release_first.set()
+        first.join(5.0)
+        second.join(5.0)
+        assert not first.is_alive() and not second.is_alive()
+        assert not errors, errors
+        assert sum(bool(item.get("recording")) for item in results.values()) == 1, \
+            results
+        rejected = next(item for item in results.values()
+                        if not item.get("recording"))
+        assert rejected.get("error") == "already_recording", rejected
+        assert len(opened) == 1, "失败代不应创建并打开第二个录制器"
+    finally:
+        release_first.set()
+        first.join(5.0)
+        if second.ident is not None:
+            second.join(5.0)
+        ctrl.stop_recording()
+        for rec in opened:
+            if rec._fp is not None:
+                rec.close()
+    assert all(rec._fp is None for rec in opened), "任何一代都不得泄漏文件句柄"
+
+
+def test_stop_cannot_close_a_new_recording_started_in_its_lock_gap(
+        tmp_path, ctrl, monkeypatch):
+    """旧 stop 跨过锁间隙后，不得 join、关闭或清掉新一代录制。"""
+    from mbdsdr_ai.recorder import IQRecorder
+
+    backend = _CountingBackend(block=8192, max_reads=1, gate_pump=True)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "old.sigmf-data"))
+    old_rec = ctrl._recorder
+    old_pump = ctrl._recorder_thread
+    assert backend.pump_read_started.wait(5.0)
+
+    gap_entered = threading.Event()
+    release_gap = threading.Event()
+    recording_lock = ctrl._recording_lock
+
+    class _GapAfterFirstRelease:
+        def __init__(self):
+            self.local = threading.local()
+
+        def __enter__(self):
+            recording_lock.acquire()
+            self.local.depth = getattr(self.local, "depth", 0) + 1
+
+        def __exit__(self, exc_type, exc, tb):
+            recording_lock.release()
+            self.local.depth -= 1
+            if (threading.current_thread().name == "test-stop-gap"
+                    and self.local.depth == 0 and not gap_entered.is_set()):
+                gap_entered.set()
+                if not release_gap.wait(5.0):
+                    raise TimeoutError("测试未释放 stop 锁间隙")
+
+    ctrl._recording_lock = _GapAfterFirstRelease()
+    stopped = []
+    stopper = threading.Thread(
+        target=lambda: stopped.append(ctrl.stop_recording()),
+        name="test-stop-gap",
+    )
+    stopper.start()
+    assert gap_entered.wait(5.0), "stop 应停在首次释放生命周期锁之后"
+    backend.release_pump.set()
+    assert _wait_until(
+        lambda: ctrl._recorder_thread is None and not old_pump.is_alive()), \
+        "旧 pump 必须先退出，才能复现旧 stop 读取新线程的间隙"
+
+    original_open = IQRecorder.open
+    next_open_started = threading.Event()
+    next_opened = []
+
+    def observed_open(rec):
+        next_opened.append(rec)
+        next_open_started.set()
+        return original_open(rec)
+
+    monkeypatch.setattr(IQRecorder, "open", observed_open)
+    started = []
+    starter = threading.Thread(
+        target=lambda: started.append(
+            ctrl.start_recording(str(tmp_path / "new.sigmf-data"))),
+        name="test-next-start",
+    )
+    starter.start()
+    try:
+        # 旧实现会趁 stop 暂停打开新一代；修复后 start 必须等 stop 完成。
+        entered_old_gap = next_open_started.wait(1.0)
+        if entered_old_gap:
+            assert _wait_until(lambda: ctrl._recorder is not old_rec), \
+                "第二代应已发布，才能暴露旧 stop 的跨代收尾"
+        release_gap.set()
+        stopper.join(5.0)
+        starter.join(5.0)
+        assert not stopper.is_alive() and not starter.is_alive()
+        assert stopped and started and started[0].get("recording") is True
+        assert stopped[0]["meta_path"] == old_rec.meta_path, \
+            "旧 stop 必须只落旧录制器的 meta"
+        assert len(next_opened) == 1
+        new_rec = next_opened[0]
+        assert ctrl._recorder is new_rec and new_rec._fp is not None, \
+            "旧 stop 不得关闭新一代录制器"
+        assert ctrl._recording_active is True and ctrl._recorder_thread.is_alive()
+    finally:
+        release_gap.set()
+        stopper.join(5.0)
+        starter.join(5.0)
+        ctrl.stop_recording()
+        for rec in [old_rec, *next_opened]:
+            if rec._fp is not None:
+                rec.close()
+
+
+def test_inflight_decode_from_old_recording_cannot_pollute_new_timeline(
+        tmp_path, ctrl, monkeypatch):
+    """旧代 decode_fn 在 stop/start 之后才返回时，命中不得进入新时间轴。"""
+    decode_entered = threading.Event()
+    release_decode = threading.Event()
+    old_result_recorded = threading.Event()
+
+    def decode(iq, fs, params):
+        decode_entered.set()
+        if not release_decode.wait(5.0):
+            return []
+        return [{"icao": "old", "sample": float(iq[0].real)}]
+
+    monkeypatch.setattr(
+        SDRController, "_resolve_decode_fn", staticmethod(lambda dt: decode))
+    original_record = ctrl._record_decode_hits
+
+    def observed_record(*args, **kwargs):
+        original_record(*args, **kwargs)
+        old_result_recorded.set()
+
+    ctrl._record_decode_hits = observed_record
+    backend = _CountingBackend(block=8192, max_reads=1, gate_pump=True)
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "old.sigmf-data"))
+    handle = ctrl.start_decoder("adsb")
+    decoder_state = ctrl._decoders[handle]
+    assert backend.pump_read_started.wait(5.0)
+    backend.release_pump.set()
+    assert decode_entered.wait(5.0), "旧代解码必须已阻塞在 decode_fn 内"
+
+    old_result = ctrl.stop_recording()
+    assert old_result["meta_path"]
+    ctrl.start_recording(str(tmp_path / "new.sigmf-data"))
+    release_decode.set()
+    assert old_result_recorded.wait(5.0), "旧代结果必须完成一次记账尝试"
+    assert not any(event["kind"] == "decode_hit" for event in _events(ctrl)), \
+        "旧代在途命中不得混入新一代观测时间轴"
+    ctrl.stop_decoder(handle)
+    decoder_state["thread"].join(5.0)
+    ctrl.stop_recording()
+
+
+def test_zero_sample_write_terminates_pump_and_wakes_subscribers(
+        tmp_path, ctrl, monkeypatch):
+    """非空 IQ 写入零样本必须终止本轮、关闭 ring，并保留真实写错原因。"""
+    from mbdsdr_ai.recorder import IQRecorder
+
+    write_called = threading.Event()
+
+    def fail_write(rec, iq):
+        write_called.set()
+        rec.state = "failed"
+        rec.error_code = "disk_full"
+        rec.last_error = "磁盘已满，测试写入失败"
+        return 0
+
+    monkeypatch.setattr(IQRecorder, "write", fail_write)
+    backend = _CountingBackend(block=8192, max_reads=100, gate_pump=True)
+    extra_read_started = threading.Event()
+    original_read = backend.read_samples
+
+    def observed_read(n):
+        if (threading.current_thread().name == "recorder-pump"
+                and backend.snapshot()["reads"] >= 1):
+            extra_read_started.set()
+        return original_read(n)
+
+    backend.read_samples = observed_read
+    _attach(ctrl, backend)
+    ctrl.start_recording(str(tmp_path / "failed.sigmf-data"))
+    handle = ctrl.start_decoder("adsb")
+    decoder_state = ctrl._decoders[handle]
+    ring = ctrl._decoder_fanout
+    sub = decoder_state["subscription"]
+    assert backend.pump_read_started.wait(5.0)
+    backend.release_pump.set()
+    assert write_called.wait(5.0), "pump 必须实际尝试写入非空 IQ"
+    assert not extra_read_started.wait(1.0), \
+        "终态零写入后不得继续空转读取并丢弃设备样本"
+    assert _wait_until(
+        lambda: ctrl._recorder_thread is None and not ctrl._recording_active), \
+        "零写入后 pump 必须自行终止"
+    assert ring._closed is True and sub.closed is True
+    assert ctrl._decoder_fanout is None
+    status = ctrl.get_recording_status()
+    assert status["recording"] is False
+    assert status["error_code"] == "disk_full"
+
+    result = ctrl.stop_recording()
+    assert result["recording_error"]["error_code"] == "disk_full"
+    assert "磁盘已满" in result["recording_error"]["message"]
+    meta = json.loads(open(result["meta_path"], encoding="utf-8").read())
+    assert meta["global"]["mbdsdr:complete"] is False
+    assert any(item["core:label"] == "record_error"
+               for item in meta["annotations"])
+    ctrl.stop_decoder(handle)
+    decoder_state["thread"].join(5.0)
 
 
 def test_make_event_and_normalize_timeline_units():

@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import shutil
+import tempfile
 import threading
 import time
 import uuid
@@ -1243,6 +1244,20 @@ class RecordingLibrary:
                 return candidate
         raise OSError(f"回收站目标文件名冲突无法解决: {name}")
 
+    @staticmethod
+    def _rollback_moves(moves: List[Tuple[str, str]]) -> List[Dict[str, str]]:
+        """回滚本次移动；逐项返回失败路径，绝不把失败吞成“已回滚”。"""
+        errors: List[Dict[str, str]] = []
+        for moved_to, moved_from in reversed(moves):
+            if not os.path.exists(moved_to):
+                continue
+            try:
+                os.makedirs(os.path.dirname(moved_to), exist_ok=True)
+                shutil.move(moved_to, moved_from)
+            except OSError as exc:
+                errors.append({"path": moved_to, "reason": str(exc)})
+        return errors
+
     def apply_retention(self, policy: RetentionPolicy, *,
                         confirm: bool = False,
                         plan: Optional[Dict[str, Any]] = None,
@@ -1292,6 +1307,7 @@ class RecordingLibrary:
                 moved: List[Dict[str, Any]] = []
                 failed: List[Dict[str, Any]] = []
                 rollback: List[Tuple[str, str]] = []
+                journal_errors: List[Dict[str, str]] = []
 
                 for c in fresh["candidates"]:
                     entry = by_id.get(c["entry_id"])
@@ -1310,17 +1326,27 @@ class RecordingLibrary:
                         failed.append({"entry_id": entry.entry_id,
                                        "path": orig, "reason": str(exc)})
                         continue
-                    rollback.append((dest, orig))
+                    entry_rollback = [(dest, orig)]
                     if entry.kind == "iq":
                         meta_orig = sigmf_meta_path(orig)
                         meta_dest = os.path.splitext(dest)[0] + ".sigmf-meta"
                         if os.path.exists(meta_orig):
                             try:
                                 shutil.move(meta_orig, meta_dest)
-                                rollback.append((meta_dest, meta_orig))
-                            except OSError:
-                                # 数据已移走；meta 留着也不影响（不删用户数据）
-                                pass
+                                entry_rollback.append((meta_dest, meta_orig))
+                            except OSError as exc:
+                                rollback_errors = self._rollback_moves(entry_rollback)
+                                reason = (f"SigMF meta 移入回收站失败"
+                                          f"（{type(exc).__name__}: {exc}）")
+                                if rollback_errors:
+                                    reason += "；回滚未完成，请人工核对"
+                                else:
+                                    reason += "；数据已回滚"
+                                failed.append({"entry_id": entry.entry_id,
+                                               "path": orig, "reason": reason,
+                                               "rollback_failed": rollback_errors})
+                                continue
+                    rollback.extend(entry_rollback)
                     entry.state = "trashed"
                     entry.trash_path = dest
                     entry.revision += 1
@@ -1339,42 +1365,52 @@ class RecordingLibrary:
                     try:
                         self._write_doc_unlocked(doc)
                     except OSError as exc:
-                        # 索引没落盘成功：把文件搬回原位，避免「文件在回收站、索引不知道」
-                        for dest, orig in reversed(rollback):
-                            try:
-                                shutil.move(dest, orig)
-                            except OSError:
-                                pass
+                        rollback_errors = self._rollback_moves(rollback)
+                        detail = (f"索引落盘失败"
+                                  f"（{type(exc).__name__}: {exc}）")
+                        if rollback_errors:
+                            detail += "；回滚未完成，请人工核对原路径与回收站"
+                        else:
+                            detail += "；已回滚移动"
                         return LibraryResult(
-                            False, "io_error",
-                            user_message(
-                                "io_error",
-                                detail=f"索引落盘失败，已回滚移动"
-                                       f"（{type(exc).__name__}: {exc}）"))
+                            False, "io_error", detail,
+                            {"moved": [], "failed": failed,
+                             "rollback_failed": rollback_errors})
                     for item in moved:
-                        self._append_journal_unlocked(
-                            "retention_move", entry_id=item["entry_id"],
-                            detail={"from": item["from"], "to": item["to"],
-                                    "size_bytes": item["size_bytes"],
-                                    "reasons": item["reasons"],
-                                    "trash": True},
-                        )
+                        try:
+                            self._append_journal_unlocked(
+                                "retention_move", entry_id=item["entry_id"],
+                                detail={"from": item["from"], "to": item["to"],
+                                        "size_bytes": item["size_bytes"],
+                                        "reasons": item["reasons"],
+                                        "trash": True})
+                        except OSError as exc:
+                            journal_errors.append({"entry_id": item["entry_id"],
+                                                   "reason": str(exc)})
                 for item in failed:
-                    self._append_journal_unlocked(
-                        "retention_failed", entry_id=item["entry_id"],
-                        detail={"path": item["path"],
-                                "reason": item["reason"]},
-                    )
+                    try:
+                        self._append_journal_unlocked(
+                            "retention_failed", entry_id=item["entry_id"],
+                            detail={"path": item["path"],
+                                    "reason": item["reason"]})
+                    except OSError as exc:
+                        journal_errors.append({"entry_id": item["entry_id"],
+                                               "reason": str(exc)})
                 ok = not failed
+                code = "applied" if ok else "partial_failure"
+                message = (f"已移入回收站 {len(moved)} 条"
+                           + (f"；{len(failed)} 条失败" if failed else "")
+                           + "（可从 _trash/ 恢复，未删除）")
+                if journal_errors:
+                    code = ("applied_journal_failed" if ok else
+                            "partial_failure_journal_failed")
+                    message += f"；{len(journal_errors)} 条留痕写入失败"
                 return LibraryResult(
-                    ok, "applied" if ok else "partial_failure",
-                    (f"已移入回收站 {len(moved)} 条"
-                     + (f"；{len(failed)} 条失败" if failed else "")
-                     + "（可从 _trash/ 恢复，未删除）"),
+                    ok, code, message,
                     {"moved": moved, "failed": failed, "trash_dir": trash_dir,
                      "plan": fresh, "journal": self.journal_path,
-                     "notes": fresh["notes"]},
-                )
+                     "journal_errors": journal_errors,
+                     "notes": fresh["notes"]})
         except LibraryBusyError as exc:
             return LibraryResult(False, exc.code, str(exc))
         except OSError as exc:
@@ -1433,9 +1469,17 @@ class RecordingLibrary:
                             try:
                                 shutil.move(meta_orig, meta_dest)
                                 rollback.append((meta_dest, meta_orig))
-                            except OSError:
-                                # 数据已移走；meta 留着不影响，不删用户数据
-                                pass
+                            except OSError as exc:
+                                rollback_errors = self._rollback_moves(rollback)
+                                detail = (f"SigMF meta 移入回收站失败"
+                                          f"（{type(exc).__name__}: {exc}）")
+                                if rollback_errors:
+                                    detail += "；回滚未完成，请人工核对原路径与回收站"
+                                else:
+                                    detail += "；已回滚数据移动"
+                                return LibraryResult(
+                                    False, "io_error", detail,
+                                    {"rollback_failed": rollback_errors})
                 entry.state = "trashed"
                 entry.trash_path = dest or None
                 entry.revision += 1
@@ -1444,18 +1488,16 @@ class RecordingLibrary:
                 try:
                     self._write_doc_unlocked(doc)
                 except OSError as exc:
-                    # 索引没落盘：把文件搬回原位，避免「文件在回收站、索引不知道」
-                    for moved_to, moved_from in reversed(rollback):
-                        try:
-                            shutil.move(moved_to, moved_from)
-                        except OSError:
-                            pass
+                    rollback_errors = self._rollback_moves(rollback)
+                    detail = (f"索引落盘失败"
+                              f"（{type(exc).__name__}: {exc}）")
+                    if rollback_errors:
+                        detail += "；回滚未完成，请人工核对原路径与回收站"
+                    else:
+                        detail += "；已回滚移动"
                     return LibraryResult(
-                        False, "io_error",
-                        user_message(
-                            "io_error",
-                            detail=f"索引落盘失败，已回滚移动"
-                                   f"（{type(exc).__name__}: {exc}）"))
+                        False, "io_error", detail,
+                        {"rollback_failed": rollback_errors})
                 payload = {"entry_id": entry.entry_id, "from": orig,
                            "to": dest, "trash": True}
                 try:
@@ -1479,6 +1521,105 @@ class RecordingLibrary:
         except OSError as exc:
             logger.error("移入回收站失败: %s", exc)
             return LibraryResult(False, "io_error", f"移入回收站失败: {exc}")
+
+    def restore_entry(self, entry_id: str, *,
+                      confirm: bool = False) -> LibraryResult:
+        """把一条回收站记录恢复到原路径，绝不覆盖已有文件。
+
+        恢复后重新读取磁盘事实并更新状态；``trash_path`` 只有在数据与索引
+        都成功落盘后才清空。任一步失败都会把本次移动的副本搬回回收站。
+        """
+        if confirm is not True:
+            return LibraryResult(
+                False, "confirmation_required",
+                "恢复会移动回收站文件，必须 confirm=True 显式确认后才执行")
+        try:
+            with self._lock():
+                doc, code, message = self._read_unlocked()
+                if doc is None:
+                    return LibraryResult(False, code, message)
+                entries = self._entries_of(doc)
+                entry = next((e for e in entries if e.entry_id == entry_id),
+                             None)
+                if entry is None:
+                    return LibraryResult(False, "not_found",
+                                         f"录音库中没有条目 {entry_id}")
+                if entry.state != "trashed":
+                    return LibraryResult(False, "not_trashed",
+                                         "该条不在回收站中")
+                if not entry.trash_path:
+                    return LibraryResult(
+                        False, "trash_file_missing",
+                        "该条没有可恢复的回收站文件（此前文件已不存在）")
+                trash_path = os.path.abspath(entry.trash_path)
+                if not self._is_within(trash_path, self.trash_root) or \
+                        not os.path.isfile(trash_path):
+                    return LibraryResult(
+                        False, "trash_file_missing",
+                        "回收站文件不存在或路径不在本库回收站内，未改动索引")
+                original = self._resolve_path(entry.path)
+                if not original or self._is_within(original, self.trash_root):
+                    return LibraryResult(False, "bad_param",
+                                         "原录音路径无效，拒绝恢复到回收站内部")
+                meta_trash = (sigmf_meta_path(trash_path)
+                              if entry.kind == "iq" else "")
+                meta_original = (sigmf_meta_path(original)
+                                 if entry.kind == "iq" else "")
+                conflicts = [p for p in (original, meta_original) if p and
+                             os.path.exists(p)]
+                if conflicts:
+                    return LibraryResult(
+                        False, "restore_conflict",
+                        f"原路径已有文件，未覆盖：{conflicts[0]}")
+                moved: List[Tuple[str, str]] = []
+                rollback_errors: List[str] = []
+                try:
+                    os.makedirs(os.path.dirname(original), exist_ok=True)
+                    shutil.move(trash_path, original)
+                    moved.append((trash_path, original))
+                    if meta_trash and os.path.exists(meta_trash):
+                        shutil.move(meta_trash, meta_original)
+                        moved.append((meta_trash, meta_original))
+                    facts = self._collect_file_facts(original)
+                    self._apply_facts(entry, facts)
+                    entry.trash_path = None
+                    entry.revision += 1
+                    entry.updated_at = _now_iso()
+                    doc["entries"] = [e.to_dict() for e in entries]
+                    self._write_doc_unlocked(doc)
+                except Exception as exc:  # noqa: BLE001 - 文件已移动必须先回滚
+                    for moved_to, moved_from in reversed(moved):
+                        try:
+                            os.makedirs(os.path.dirname(moved_to), exist_ok=True)
+                            shutil.move(moved_from, moved_to)
+                        except OSError as rollback_exc:
+                            rollback_errors.append(str(rollback_exc))
+                    detail = f"恢复失败（{type(exc).__name__}: {exc}）"
+                    if rollback_errors:
+                        detail += f"；回滚未完成：{'；'.join(rollback_errors)}"
+                    else:
+                        detail += "；已回滚移动"
+                    return LibraryResult(False, "io_error", detail)
+                payload = {"entry_id": entry.entry_id, "from": trash_path,
+                           "to": original, "state": entry.state}
+                try:
+                    self._append_journal_unlocked(
+                        "restore_entry", entry_id=entry.entry_id,
+                        detail={"from": trash_path, "to": original,
+                                "state": entry.state})
+                except OSError as exc:
+                    return LibraryResult(
+                        True, "applied_journal_failed",
+                        f"已恢复录音，但留痕写入失败：{exc}", payload)
+                return LibraryResult(
+                    True, "applied",
+                    f"已恢复：{os.path.basename(original)}"
+                    f"（磁盘状态：{entry.state}）", payload)
+        except LibraryBusyError as exc:
+            return LibraryResult(False, exc.code, str(exc))
+        except OSError as exc:
+            logger.error("恢复录音失败: %s", exc)
+            return LibraryResult(False, "io_error", f"恢复录音失败: {exc}")
 
     # ── 迁移、导出与格式版本 ─────────────────────────────────────────────
     @staticmethod
@@ -1568,12 +1709,22 @@ class RecordingLibrary:
                   overwrite: bool = False) -> LibraryResult:
         """把录音与索引复制到新目录（源库原样保留）。
 
-        复制后在新目录写一份自洽的 ``library.json``，条目全部使用相对路径，
-        因此跨盘符搬迁后仍然可用；源文件一个字节都不删。
+        目标锁覆盖暂存、提交与索引落盘；失败时在持锁状态下回滚本次副本。
+        目录联接先解析真实路径，源库与目标库互相包含时拒绝执行。
         """
-        dest_root = os.path.abspath(dest_root)
-        if os.path.normcase(dest_root) == os.path.normcase(self.root):
+        real_root = os.path.realpath(self.root)
+        dest_root = os.path.realpath(os.path.abspath(dest_root))
+        if os.path.normcase(dest_root) == os.path.normcase(real_root):
             return LibraryResult(False, "bad_param", "导出目标不能是源库根目录")
+        try:
+            common = os.path.commonpath([real_root, dest_root])
+        except ValueError:
+            common = ""
+        if common and os.path.normcase(common) in {
+                os.path.normcase(real_root), os.path.normcase(dest_root)}:
+            return LibraryResult(
+                False, "overlapping_destination",
+                "导出目标不能位于源库内部，也不能是源库的上级目录")
         loaded = self.load()
         if not loaded.ok:
             return loaded
@@ -1594,96 +1745,204 @@ class RecordingLibrary:
             return LibraryResult(
                 False, "dest_not_empty",
                 f"目标目录已有 {self.filename}；如需覆盖请显式 overwrite=True",
-                {"dest_root": dest_root},
-            )
-        os.makedirs(dest_root, exist_ok=True)
+                {"dest_root": dest_root})
+        try:
+            os.makedirs(dest_root, exist_ok=True)
+        except OSError as exc:
+            return LibraryResult(False, "io_error", f"创建导出目录失败: {exc}")
+        dest_lib = RecordingLibrary(dest_root, filename=self.filename,
+                                    lock_timeout_s=self.lock_timeout_s)
         exported: List[Dict[str, Any]] = []
         skipped: List[Dict[str, Any]] = []
         failed: List[Dict[str, Any]] = []
         new_entries: List[Dict[str, Any]] = []
-        for e in selected:
-            src = self._resolve_path(e.path)
-            if not os.path.exists(src):
-                skipped.append({"entry_id": e.entry_id, "path": src,
-                                "reason": "file_missing"})
-                continue
-            if self._is_within(src, self.root):
-                rel = os.path.relpath(src, self.root)
-            else:
-                # 库外文件（跨盘符绝对路径）放到 _external/，导出后仍是库内相对路径
-                rel = os.path.join("_external", e.entry_id[:8],
-                                   os.path.basename(src))
-            dst = os.path.join(dest_root, rel)
-            meta_src = (sigmf_meta_path(src) if e.kind == "iq" else "")
-            meta_dst = (os.path.splitext(dst)[0] + ".sigmf-meta"
-                        if meta_src else "")
-            if (not overwrite and os.path.exists(dst)) or \
-                    (meta_dst and not overwrite and os.path.exists(meta_dst)):
-                skipped.append({"entry_id": e.entry_id, "path": dst,
-                                "reason": "dest_exists"})
-                continue
-            try:
-                os.makedirs(os.path.dirname(dst) or dest_root, exist_ok=True)
-                shutil.copy2(src, dst)
-                if os.path.getsize(dst) != os.path.getsize(src):
-                    raise OSError("复制后大小不一致")
-                if meta_src and os.path.exists(meta_src):
-                    shutil.copy2(meta_src, meta_dst)
-                if meta_src and os.path.exists(meta_src) and \
-                        not os.path.exists(meta_dst):
-                    raise OSError("SigMF meta 复制失败")
-            except OSError as exc:
-                failed.append({"entry_id": e.entry_id, "path": src,
-                               "reason": str(exc)})
-                # 只清理本次自身复制出的半成品，不触碰源文件
-                for p in (dst, meta_dst):
-                    if p and os.path.exists(p):
-                        try:
-                            os.remove(p)
-                        except OSError:
-                            pass
-                continue
-            item = e.to_dict()
-            item["path"] = {"kind": "relative",
-                            "value": rel.replace(os.sep, "/")}
-            item["trash_path"] = None
-            item["updated_at"] = _now_iso()
-            new_entries.append(item)
-            exported.append({"entry_id": e.entry_id, "from": src, "to": dst,
-                             "size_bytes": int(e.size_bytes)})
+        pending: List[Dict[str, Any]] = []
+        committed: List[Tuple[str, str]] = []
+        backups: List[Tuple[str, str]] = []
+        rollback_failed: List[Dict[str, str]] = []
 
-        dest_lib = RecordingLibrary(dest_root, filename=self.filename,
-                                   lock_timeout_s=self.lock_timeout_s)
-        doc = dest_lib._empty_doc()
-        doc["entries"] = new_entries
-        doc["last_export"] = {"at": _now_iso(), "from_root": self.root,
-                              "exported": len(exported),
-                              "skipped": len(skipped),
-                              "failed": len(failed)}
+        def _rollback_export() -> None:
+            for final_path, staged_path in reversed(committed):
+                if not os.path.exists(final_path):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(staged_path), exist_ok=True)
+                    shutil.move(final_path, staged_path)
+                except OSError as exc:
+                    rollback_failed.append({"path": final_path,
+                                            "reason": str(exc)})
+            for backup_path, final_path in reversed(backups):
+                if not os.path.exists(backup_path):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(final_path), exist_ok=True)
+                    shutil.move(backup_path, final_path)
+                except OSError as exc:
+                    rollback_failed.append({"path": final_path,
+                                            "reason": str(exc)})
+
+        def _failure(message: str, code: str = "partial_failure",
+                     *, rolled_back: bool = False) -> LibraryResult:
+            if rollback_failed:
+                message += "；回滚未完成，目标目录保留残迹供人工处理"
+            elif rolled_back:
+                message += "；本次副本已回滚，源库未改动"
+            return LibraryResult(
+                False, code, message,
+                {"dest_root": dest_root, "exported": [], "skipped": skipped,
+                 "failed": failed, "unknown_entry_ids": missing_ids,
+                 "rollback_failed": rollback_failed})
+
         try:
+            # 锁覆盖复制与索引写入，防止复制期间出现的外部索引被覆盖。
             with dest_lib._lock():
-                dest_lib._write_doc_unlocked(doc)
-                dest_lib._append_journal_unlocked(
-                    "export", detail={"from_root": self.root,
-                                      "exported": len(exported),
-                                      "skipped": len(skipped),
-                                      "failed": len(failed)},
-                )
+                if not overwrite and os.path.exists(dest_lib.library_path):
+                    return LibraryResult(
+                        False, "dest_not_empty",
+                        f"目标目录已有 {self.filename}；如需覆盖请显式 overwrite=True",
+                        {"dest_root": dest_root})
+                stage_root = tempfile.mkdtemp(
+                    prefix=".mbdsdr-export-", dir=os.path.dirname(dest_root))
+                try:
+                    for index, e in enumerate(selected):
+                        src = self._resolve_path(e.path)
+                        if not os.path.exists(src):
+                            skipped.append({"entry_id": e.entry_id, "path": src,
+                                            "reason": "file_missing"})
+                            continue
+                        if self._is_within(src, self.root):
+                            rel = os.path.relpath(src, self.root)
+                        else:
+                            rel = os.path.join("_external", e.entry_id[:8],
+                                               os.path.basename(src))
+                        dst = os.path.join(dest_root, rel)
+                        meta_src = (sigmf_meta_path(src) if e.kind == "iq" else "")
+                        meta_dst = (os.path.splitext(dst)[0] + ".sigmf-meta"
+                                    if meta_src else "")
+                        if (not overwrite and os.path.exists(dst)) or \
+                                (meta_dst and not overwrite and
+                                 os.path.exists(meta_dst)):
+                            skipped.append({"entry_id": e.entry_id, "path": dst,
+                                            "reason": "dest_exists"})
+                            continue
+                        staged_data = os.path.join(stage_root, rel)
+                        staged_meta = (os.path.splitext(staged_data)[0] +
+                                       ".sigmf-meta" if meta_src else "")
+                        try:
+                            os.makedirs(os.path.dirname(staged_data),
+                                        exist_ok=True)
+                            shutil.copy2(src, staged_data)
+                            if os.path.getsize(staged_data) != os.path.getsize(src):
+                                raise OSError("复制后大小不一致")
+                            if meta_src and os.path.exists(meta_src):
+                                shutil.copy2(meta_src, staged_meta)
+                            if meta_src and os.path.exists(meta_src) and \
+                                    not os.path.exists(staged_meta):
+                                raise OSError("SigMF meta 复制失败")
+                        except OSError as exc:
+                            failed.append({"entry_id": e.entry_id, "path": src,
+                                           "reason": str(exc)})
+                            continue
+                        pending.append({
+                            "entry": e, "rel": rel, "src": src, "dst": dst,
+                            "meta_dst": meta_dst, "staged_data": staged_data,
+                            "staged_meta": staged_meta,
+                            "backup_dir": os.path.join(
+                                stage_root, "_backup", str(index))})
+                    if failed:
+                        return _failure(
+                            f"复制预演失败：{len(failed)} 条；目标库未写入，可修正后重试")
+                    if not overwrite and os.path.exists(dest_lib.library_path):
+                        return LibraryResult(
+                            False, "dest_not_empty",
+                            f"复制期间目标目录出现 {self.filename}，未覆盖",
+                            {"dest_root": dest_root})
+                    for item in pending:
+                        e = item["entry"]
+                        dst = item["dst"]
+                        meta_dst = item["meta_dst"]
+                        if (not overwrite and os.path.exists(dst)) or \
+                                (meta_dst and not overwrite and
+                                 os.path.exists(meta_dst)):
+                            skipped.append({"entry_id": e.entry_id, "path": dst,
+                                            "reason": "dest_exists"})
+                            continue
+                        try:
+                            for final_path, staged_path in (
+                                    (dst, item["staged_data"]),
+                                    (meta_dst, item["staged_meta"])):
+                                if not staged_path or not os.path.exists(staged_path):
+                                    continue
+                                if overwrite and os.path.exists(final_path):
+                                    os.makedirs(item["backup_dir"], exist_ok=True)
+                                    backup_path = os.path.join(
+                                        item["backup_dir"],
+                                        os.path.basename(final_path))
+                                    shutil.move(final_path, backup_path)
+                                    backups.append((backup_path, final_path))
+                                os.makedirs(os.path.dirname(final_path),
+                                            exist_ok=True)
+                                shutil.move(staged_path, final_path)
+                                committed.append((final_path, staged_path))
+                        except OSError as exc:
+                            failed.append({"entry_id": e.entry_id,
+                                           "path": item["src"],
+                                           "reason": str(exc)})
+                            _rollback_export()
+                            return _failure(
+                                f"导出提交失败：{len(failed)} 条", rolled_back=True)
+                        exported_entry = e.to_dict()
+                        exported_entry["path"] = {
+                            "kind": "relative",
+                            "value": item["rel"].replace(os.sep, "/")}
+                        exported_entry["trash_path"] = None
+                        exported_entry["updated_at"] = _now_iso()
+                        new_entries.append(exported_entry)
+                        exported.append({"entry_id": e.entry_id,
+                                         "from": item["src"], "to": dst,
+                                         "size_bytes": int(e.size_bytes)})
+                    doc = dest_lib._empty_doc()
+                    doc["entries"] = new_entries
+                    doc["last_export"] = {
+                        "at": _now_iso(), "from_root": self.root,
+                        "exported": len(exported), "skipped": len(skipped),
+                        "failed": len(failed)}
+                    try:
+                        dest_lib._write_doc_unlocked(doc)
+                    except OSError as exc:
+                        _rollback_export()
+                        return _failure(
+                            f"导出索引落盘失败: {exc}", "io_error",
+                            rolled_back=True)
+                    result_data = {
+                        "dest_root": dest_root, "exported": exported,
+                        "skipped": skipped, "failed": failed,
+                        "unknown_entry_ids": missing_ids,
+                        "library": dest_lib.library_path}
+                    try:
+                        dest_lib._append_journal_unlocked(
+                            "export", detail={"from_root": self.root,
+                                              "exported": len(exported),
+                                              "skipped": len(skipped),
+                                              "failed": len(failed)})
+                    except OSError as exc:
+                        return LibraryResult(
+                            True, "applied_journal_failed",
+                            f"已导出 {len(exported)} 条，但留痕写入失败：{exc}",
+                            result_data)
+                finally:
+                    shutil.rmtree(stage_root, ignore_errors=True)
         except LibraryBusyError as exc:
             return LibraryResult(False, exc.code, str(exc))
         except OSError as exc:
-            return LibraryResult(False, "io_error",
-                                 f"导出索引落盘失败: {exc}")
-        ok = not failed
+            return LibraryResult(False, "io_error", f"导出失败: {exc}")
         return LibraryResult(
-            ok, "exported" if ok else "partial_failure",
+            True, "exported",
             (f"已导出 {len(exported)} 条到 {dest_root}"
-             + (f"；跳过 {len(skipped)} 条" if skipped else "")
-             + (f"；失败 {len(failed)} 条" if failed else "")),
+             + (f"；跳过 {len(skipped)} 条" if skipped else "")),
             {"dest_root": dest_root, "exported": exported, "skipped": skipped,
              "failed": failed, "unknown_entry_ids": missing_ids,
-             "library": dest_lib.library_path},
-        )
+             "library": dest_lib.library_path})
 
     def upgrade_format(self) -> LibraryResult:
         """把旧版本库文件原地升级为当前格式（保留全部条目）。"""

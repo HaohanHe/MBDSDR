@@ -17,6 +17,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <map>
 #include <set>
 
 namespace mbdsdr {
@@ -66,10 +67,15 @@ private:
     int m_accepted = 0;
     int m_rejected = 0;
 
-    // GSV reassembly
-    int m_gsvExpected = 0;
-    int m_gsvSeen = 0;
-    std::vector<GnssSatellite> m_gsvTmp;
+    // GSV reassembly is independent per talker (GP/GN/GB/...). Completed
+    // talker reports remain visible while another constellation is interleaved.
+    struct GsvAssembly {
+        int expected = 0;
+        int nextMessage = 1;
+        std::vector<GnssSatellite> satellites;
+    };
+    std::map<QByteArray, GsvAssembly> m_gsvAssemblies;
+    std::map<QByteArray, std::vector<GnssSatellite>> m_gsvCompleted;
 
     // PRNs currently contributing to the fix (from GSA), used to flag GSV rows.
     std::set<int> m_usedPrns;
