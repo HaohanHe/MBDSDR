@@ -644,9 +644,14 @@ def real_config_snapshot(_real_config_guard_fixture):
     return _REAL_CONFIG_GUARD
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="module", autouse=True)
 def _isolate_backing_config(tmp_path_factory):
     """兜底隔离：不管用例有没有请求 isolated_profile，配置都写不到真实文件。
+
+    作用域是 **module 而非 session**（2026-11-12 实测改）：会话级只用一个临时
+    文件，会让模块 A 写进去的配置被模块 B 读到（``DesktopSettings.load()``
+    每次新建实例读文件，500ms 防抖自动落盘，不需要谁显式 flush）。按模块各分
+    一个文件后，跨模块共享配置这个错误假设不再可能成立。
 
     为什么需要兜底（2026-11-11 实测）：``MainWindow()`` 构造即
     ``DesktopSettings.load()``，随后一次 ``set('touch_mode', 同值)`` 会把配置
