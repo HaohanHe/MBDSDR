@@ -3428,6 +3428,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/{SdrPanel.kt,SstvImageCanvas.kt}` | 多机线/42（§360 彩色文案/预览注释） | 2026-11-29 15:19 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SstvRobot36DecoderTest.kt` | 多机线/42（§360 彩色合成用例） | 2026-11-29 15:19 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§360 本轮记录） | 2026-11-29 15:19 | 本笔 |
+| `spatial/README.md` | 多机线/42（§361 APT 云图说明） | 2026-11-29 15:26 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/AptDecoder.kt` | 多机线/42（§361 新增 APT 解码器） | 2026-11-29 15:26 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/{AptImageCanvas.kt,SdrPanel.kt}` | 多机线/42（§361 APT 预览与面板） | 2026-11-29 15:26 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/AptDecoderTest.kt` | 多机线/42（§361 APT 三条合成用例） | 2026-11-29 15:26 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§361 本轮记录） | 2026-11-29 15:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15753,3 +15758,30 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 **边界**：色差直流依赖全帧中值，40 秒传输中断只保留灰度；黑白电平与色度
 幅度未做斜率校准；只有合成编码验证，没有真实 SSTV 空中信号；PICO 真机
 预览未目验。参考实现里的 Robot36 组首式（两行一组）与 Robot72 仍未移植。
+
+## 361. NOAA APT 气象云图 A/B 双通道（2026-11-29）
+
+**改动**
+- 新增 `dsp/AptDecoder`：按桌面参考 `mbdsdr_ai/noaa_apt_lite.py` 同一条链
+  移植——线性重采样 12 480 Hz → 2400 Hz AM 包络 → 2080 Hz Kaiser 窗 sinc
+  低通 → 抽取到 4160 Hz（2 行/秒）→ 38 样本 ±1 同步方波归一化互相关；
+  取中间 15%–85% 的最强峰作锚，按 2080 样点网格回溯/前推，锁定率 <0.6
+  或行数 <4 判「无同步」，不拿噪声拼图。
+- 行结构 sync 39 + space 47 + 图像 909 + 遥测 45（A 偏移 86、B 偏移 1126），
+  2%–98% 分位定标；A │ 2 px 分界 │ B 并排灰度，letterbox 等比不拉伸。
+- 面板「APT 收集」仅在 NFM 收听时可用：60 s 累积缓冲（48 kHz 约 5.8 MB），
+  每 4 秒在 Default 线程解码一次；状态行写行数/锁率/已收秒数，无同步时
+  如实写「暂无同步」；停止收听/切非 NFM/断会话都清空并写明原因。
+
+**验证**
+- `AptDecoderTest` 3：60 行合成 AM（锁率 >0.6、行数 ≥10、A 列标准差 <15、
+  B 行标准差 >30、预览尺寸；纯噪声 `no_sync`；1 s 音频 `too_short`）。
+- headset `assembleDebug` + `testDebugUnitTest --offline` →
+  **530 用例 / 0 失败 / 2 跳过**。
+- 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012 1e6 样本、
+  峰-噪 31.3 dB、削顶 6.41%（WARN 建议降增益）；`gnss_diag.py COM4@9600`
+  五段全 PASS（43.774428, 125.393052，5 星，UTC 2026-11-29T07:25:43Z，
+  天线 OPEN 告警）。
+
+**边界**：只有合成 AM 音频，没有真实 NOAA 过境；遥测/温度、像素时钟微调、
+正北校正与地图投影未做；极性默认亮=高幅度；PICO 真机预览未目验。

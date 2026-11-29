@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.audio.LiveAudioSink
 import com.mbdsdr.spatial.dsp.AmDemodulator
+import com.mbdsdr.spatial.dsp.AptDecoder
 import com.mbdsdr.spatial.dsp.DemodMode
 import com.mbdsdr.spatial.dsp.IqAudioDemodulator
 import com.mbdsdr.spatial.dsp.NfmDemodulator
@@ -182,6 +183,12 @@ fun SdrPanel(
     val sstvDecoderRef = remember { AtomicReference<SstvRobot36Decoder?>(null) }
     var sstvRows by remember { mutableStateOf(0) }
     var sstvVersion by remember { mutableStateOf(0) }
+    // APT：只在 NFM 收听时收集；每 4 秒离线解一次，缓冲上限 60 秒。
+    var aptActive by remember { mutableStateOf(false) }
+    var aptText by remember { mutableStateOf<String?>(null) }
+    var aptResult by remember { mutableStateOf<AptDecoder.Result?>(null) }
+    var aptVersion by remember { mutableStateOf(0) }
+    val aptBufferRef = remember { AtomicReference<AptBuffer?>(null) }
 
     // 多普勒跟随：仅在有轨迹/下行频点且此刻在轨迹内时可用；每秒重调一次。
     var dopplerFollow by remember { mutableStateOf(false) }
@@ -311,6 +318,10 @@ fun SdrPanel(
         sstvHitRef.set(null)
         sstvDecoderRef.set(null)
         sstvRows = 0
+        aptActive = false
+        aptBufferRef.set(null)
+        aptText = null
+        aptResult = null
         if (note != null) audioText = note
     }
 
@@ -321,6 +332,30 @@ fun SdrPanel(
         sstvRows = 0
         sstvVersion++
         sstvText = null
+    }
+
+    /** 开始 APT 收集：只有 NFM 收听会话才允许（APT 是 2400 Hz 调幅副载波）。 */
+    fun startApt() {
+        if (aptActive) return
+        val current = session
+        val chain = audioChainRef.get()
+        if (current == null || chain == null || chain.demod !is NfmDemodulator) {
+            aptText = "APT 需要先「收听」且解调模式为 NFM"
+            return
+        }
+        val buffer = AptBuffer(chain.demod.audioRateHz)
+        aptBufferRef.set(buffer)
+        aptActive = true
+        aptResult = null
+        aptVersion++
+        aptText = "APT 收集中：0.0 s（每 4 秒解一次；上限 60 s，NOAA 137 MHz）"
+    }
+
+    fun stopApt(note: String? = null) {
+        if (!aptActive && aptBufferRef.get() == null) return
+        aptActive = false
+        aptBufferRef.set(null)
+        if (note != null) aptText = note
     }
 
     fun modeLabel(mode: DemodMode): String = when (mode) {
@@ -371,6 +406,7 @@ fun SdrPanel(
 
     fun chooseMode(mode: DemodMode) {
         if (mode == audioMode) return
+        val wasApt = aptActive || aptBufferRef.get() != null
         audioMode = mode
         if (listening) {
             stopListening()
@@ -378,6 +414,7 @@ fun SdrPanel(
         } else {
             audioText = "解调模式：${modeLabel(mode)}（开始收听时生效）"
         }
+        if (wasApt) aptText = "APT 已停止：解调模式不是 NFM"
     }
 
     fun stopDopplerFollow(restore: Boolean = true, note: String? = null) {
@@ -577,6 +614,38 @@ fun SdrPanel(
 
     LaunchedEffect(gateway.state.host, gateway.state.portText) {
         if (session != null || pendingSession != null) stop()
+    }
+
+    // APT 离线解码循环：每 4 秒把累积音频在 Default 线程上跑完整 DSP 链，
+    // 只把结果搬回 UI；解码期间不阻塞 SDR 读取/频谱。
+    LaunchedEffect(aptActive) {
+        if (!aptActive) return@LaunchedEffect
+        while (aptActive) {
+            delay(4_000)
+            val buffer = aptBufferRef.get() ?: break
+            val snapshot = buffer.snapshot()
+            if (snapshot.isEmpty()) continue
+            val result = withContext(Dispatchers.Default) {
+                AptDecoder(buffer.audioRateHz).decode(snapshot, snapshot.size)
+            }
+            if (aptBufferRef.get() !== buffer) continue
+            val secs = String.format(java.util.Locale.US, "%.1f", buffer.seconds)
+            if (result.present) {
+                aptResult = result
+                aptVersion++
+                aptText = "APT：${result.lines} 行 · 锁率 " +
+                    String.format(java.util.Locale.US, "%.2f", result.lockRatio) +
+                    " · 已收 $secs s"
+                if (buffer.isFull) aptText = "$aptText · 已到 60 s 上限"
+            } else {
+                aptText = when (result.reason) {
+                    "no_sync" -> "APT：已收 $secs s，暂无同步（对齐 ${result.lines} 行）"
+                    "too_few_lines" -> "APT：同步不足（${result.lines} 行）"
+                    else -> "APT：已收 $secs s（${result.reason}）"
+                }
+                if (buffer.isFull) aptText = "$aptText · 已到 60 s 上限，点「停止 APT」重开"
+            }
+        }
     }
 
     DisposableEffect(coordinator) {
@@ -779,6 +848,10 @@ fun SdrPanel(
                                             // 图传音频与出声共用同一份解调结果；解满 240 行后不再喂。
                                             sstvDecoderRef.get()?.let { decoder ->
                                                 if (!decoder.complete) decoder.push(out, n)
+                                            }
+                                            // APT 收集同样复用这份音频；只在 NFM 下累积。
+                                            aptBufferRef.get()?.let { buffer ->
+                                                if (chain.demod is NfmDemodulator) buffer.push(out, n)
                                             }
                                             val written = chain.sink.write(out, n)
                                             if (written < 0) {
@@ -1079,6 +1152,40 @@ fun SdrPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
+                onClick = { if (aptActive) stopApt("APT 已停止") else startApt() },
+                enabled = aptActive ||
+                    (listening && audioMode == DemodMode.NFM && session != null && !stopping),
+            ) {
+                Text(
+                    text = if (aptActive) "停止 APT" else "APT 收集",
+                    style = PicoTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                text = "NOAA 137 MHz · 2400 Hz AM · 仅 NFM；上限 60 s",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+        }
+        aptText?.let {
+            Text(
+                text = it,
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0xFF59E3FF),
+            )
+        }
+        aptResult?.takeIf { it.present }?.let { result ->
+            AptImageCanvas(
+                result = result,
+                version = aptVersion,
+                modifier = Modifier.fillMaxWidth().height(160.dp),
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
                 onClick = {
                     if (dopplerFollow) {
                         stopDopplerFollow(note = "已停止多普勒跟随，并恢复下行频点")
@@ -1257,3 +1364,31 @@ private class AudioChain(
     val sink: LiveAudioSink,
     val vis: SstvVisDetector,
 )
+
+/**
+ * APT 累积缓冲：最多 [maxSeconds] 秒，超出即丢。
+ * 解码要整段重采样/相关，所以先攒后解；按 48 kHz 算 60 s 约 5.8 MB。
+ */
+private class AptBuffer(val audioRateHz: Int, private val maxSeconds: Int = 60) {
+    private var buf = ShortArray(audioRateHz * 8)
+    var size = 0
+        private set
+
+    val seconds: Double get() = size.toDouble() / audioRateHz
+    val isFull: Boolean get() = seconds >= maxSeconds - 1e-9
+
+    fun push(samples: ShortArray, count: Int) {
+        val room = (maxSeconds * audioRateHz - size).coerceAtLeast(0)
+        val n = minOf(count, room)
+        if (n <= 0) return
+        if (size + n > buf.size) {
+            var cap = buf.size
+            while (cap < size + n) cap = cap shl 1
+            buf = buf.copyOf(cap)
+        }
+        System.arraycopy(samples, 0, buf, size, n)
+        size += n
+    }
+
+    fun snapshot(): ShortArray = buf.copyOf(size)
+}
