@@ -3388,6 +3388,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 多机线/42（过境切换用例（§351）） | 2026-11-29 14:13 | 本笔 |
 | `spatial/README.md` | 多机线/42（换过境口径（§351）） | 2026-11-29 14:13 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（passTargets 用例（§351）） | 2026-11-29 14:14 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（权威端时钟解析（§352）） | 2026-11-29 14:18 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（HUD 权威端时钟行（§352）） | 2026-11-29 14:18 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 多机线/42（时钟写入用例（§352）） | 2026-11-29 14:18 | 本笔 |
+| `spatial/README.md` | 多机线/42（权威端时钟口径（§352）） | 2026-11-29 14:18 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（时钟行用例（§352）） | 2026-11-29 14:18 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15488,3 +15493,27 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：只切换本次快照里的过境，不自动重新拉 `/passes`；切换不改站址/
 时间；HUD 按钮与真机点按未目验。
+## 352. 权威端时钟进天球 HUD（2026-11-29）
+
+**改动**
+- `GatewayFormat.authorityClockLine(json, localUnixSec)`：解析 `/panorama.at_utc`
+  与 `time_source`（`time_engine`→权威端时基、`wall_clock`→本机时钟、未知原样），
+  并给「取数时差 = 本机现在 − at_utc」；|差|≤5 s 只写「≤5 s」。
+  缺 `at_utc` 或 `Instant.parse` 失败返回空串，不猜时间。
+- `GatewayUiState.authorityClockText`；`refreshPanorama` 用注入时钟算时差后写入。
+- `Main.kt` 天球右上角在 UTC/LST 下显示这一行；不改变算星所用时刻。
+
+**验证**
+- `GatewaySiteTest` +1：time_engine/wall_clock/未知时基、+30 s/−9 s/≤5 s、
+  localUnixSec=0 不写时差、缺 at_utc 与坏时间串返回空。
+- `GatewayControllerTest` +1：注入 now=40 s、at_utc=10 s → 状态里
+  「权威端 1970-01-01T00:00:10Z（权威端时基） · 取数时差 +30 s」。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **510 用例 / 0 失败 / 1 跳过**。
+- 真实网关回环（127.0.0.1:8802，站址 43.7738/125.3936）：`at_utc`
+  `2026-11-29T06:17:22Z`、`time_source=wall_clock`，按同一口径拼出
+  「权威端 2026-11-29T06:17:22Z（本机时钟） · 取数时差 ≤5 s」。
+
+**边界**：时差含 HTTP 往返延迟，不是 NTP 校准，也不回写/纠正本机时间；
+CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包内/本机时刻，
+这一行只是把权威端时间摊开给人看；PICO 真机 HUD 未目验。

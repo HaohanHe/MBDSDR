@@ -80,6 +80,8 @@ data class GatewayUiState(
     val weatherText: String = "",
     /** 「今夜」一行：流星雨/极光；未取到时为空。 */
     val tonightText: String = "",
+    /** 权威端时钟一行（at_utc + 时基 + 取数时差）；未取到时为空。 */
+    val authorityClockText: String = "",
 )
 
 private data class PanoramaBits(
@@ -87,6 +89,7 @@ private data class PanoramaBits(
     val site: Pair<Double, Double>?,
     val weather: String,
     val tonight: String,
+    val clock: String,
 )
 
 /**
@@ -358,6 +361,34 @@ object GatewayFormat {
             " · " + String.format(java.util.Locale.US, "%.1f", it) + "°C"
         }.orEmpty()
         return "云量 " + String.format(java.util.Locale.US, "%.0f", cloud) + "%" + tempText
+    }
+
+    /**
+     * 权威端时钟一行：`at_utc` + `time_source` + 取数时差。
+     *
+     * 时差 = 本机「现在」− 权威端 `at_utc`，**含 HTTP 往返延迟**，只作「两边时钟
+     * 大概差多少」的提示，不是 NTP 校准；≤5 s 只写「≤5 s」。缺 `at_utc` 或
+     * 解析失败返回空串——不猜时间。
+     */
+    fun authorityClockLine(json: JsonObject, localUnixSec: Long): String {
+        val raw = stringAt(json, "at_utc") ?: return ""
+        val at = runCatching { java.time.Instant.parse(raw).epochSecond }.getOrNull()
+            ?: return ""
+        val source = when (val tag = stringAt(json, "time_source")) {
+            null -> ""
+            "time_engine" -> "权威端时基"
+            "wall_clock" -> "本机时钟"
+            else -> tag
+        }
+        val drift = if (localUnixSec > 0L) localUnixSec - at else null
+        val driftText = when {
+            drift == null -> ""
+            kotlin.math.abs(drift) <= 5L -> " · 取数时差 ≤5 s"
+            drift > 0L -> " · 取数时差 +$drift s"
+            else -> " · 取数时差 $drift s"
+        }
+        val sourceText = if (source.isBlank()) "" else "（$source）"
+        return "权威端 $raw$sourceText$driftText"
     }
 
     /** 「今夜」一行：流星雨与极光；缺项写未知，不编造。 */
@@ -1147,6 +1178,7 @@ class GatewayController(
                 GatewayFormat.siteFix(json),
                 GatewayFormat.weatherLine(json),
                 GatewayFormat.tonightLine(json),
+                GatewayFormat.authorityClockLine(json, clock() / 1000),
             )
         } ?: return
         commitIfCurrent(request) {
@@ -1158,6 +1190,7 @@ class GatewayController(
                 authorityLonDeg = parsed.site?.second,
                 weatherText = parsed.weather,
                 tonightText = parsed.tonight,
+                authorityClockText = parsed.clock,
                 status = "全景已更新")
         }
     }

@@ -3,7 +3,9 @@ package com.mbdsdr.spatial
 import com.google.gson.JsonParser
 import com.mbdsdr.spatial.net.GatewayFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** `/panorama` 站址消费：只接受合法经纬度，缺项/越界不拿 0,0 冒充。 */
@@ -79,6 +81,42 @@ class GatewaySiteTest {
         )
         assertEquals("流星雨 未知 · 极光 未知", text)
         assertEquals("", GatewayFormat.tonightLine(json("""{}""")))
+    }
+
+    @Test
+    fun authorityClockLineStatesSourceAndRoughDrift() {
+        val engine = json(
+            """{"at_utc":"1970-01-01T00:00:10Z","time_source":"time_engine"}""",
+        )
+        assertEquals(
+            "权威端 1970-01-01T00:00:10Z（权威端时基） · 取数时差 ≤5 s",
+            GatewayFormat.authorityClockLine(engine, 13),
+        )
+        assertEquals(
+            "权威端 1970-01-01T00:00:10Z（权威端时基） · 取数时差 +30 s",
+            GatewayFormat.authorityClockLine(engine, 40),
+        )
+        assertEquals(
+            "权威端 1970-01-01T00:00:10Z（权威端时基） · 取数时差 -9 s",
+            GatewayFormat.authorityClockLine(engine, 1),
+        )
+        // 未知时基原样保留；本机时间未知（<=0）时不写时差，不编。
+        val custom = json(
+            """{"at_utc":"1970-01-01T00:00:10Z","time_source":"gnss"}""",
+        )
+        assertEquals(
+            "权威端 1970-01-01T00:00:10Z（gnss） · 取数时差 +30 s",
+            GatewayFormat.authorityClockLine(custom, 40),
+        )
+        assertFalse(GatewayFormat.authorityClockLine(engine, 0).contains("取数时差"))
+        // 缺 at_utc 或时间串坏了就不写——不拿本机时间冒充权威端时间。
+        assertEquals("", GatewayFormat.authorityClockLine(
+            json("""{"time_source":"time_engine"}"""), 13))
+        assertEquals("", GatewayFormat.authorityClockLine(
+            json("""{"at_utc":"not-a-time"}"""), 13))
+        assertTrue(GatewayFormat.authorityClockLine(
+            json("""{"at_utc":"1970-01-01T00:00:10Z","time_source":"wall_clock"}"""), 13)
+            .contains("（本机时钟）"))
     }
 
     @Test

@@ -1063,6 +1063,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0x99F4EAD8),
             )
+            if (gateway.authorityClockText.isNotBlank()) {
+                Text(
+                    text = gateway.authorityClockText,
+                    style = PicoTheme.typography.bodySmall,
+                    color = Color(0x99F4EAD8),
+                )
+            }
             if (gateway.weatherText.isNotBlank()) {
                 Text(
                     text = gateway.weatherText,

@@ -575,6 +575,32 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun refreshPanoramaStoresAuthorityClockWithInjectedNow() {
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/panorama" -> GatewayResponse(
+                    200,
+                    """{"site":{"lat_deg":1.0,"lon_deg":2.0},
+                       "sun":{"alt_deg":-5.0},
+                       "at_utc":"1970-01-01T00:00:10Z","time_source":"time_engine",
+                       "missing":[]}""",
+                )
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        // 注入「本机现在 = 40 s」，权威端 at_utc = 10 s → 取数时差 +30 s。
+        val c = controller(fake, clock = { 40_000L })
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPanorama()
+        assertEquals(
+            "权威端 1970-01-01T00:00:10Z（权威端时基） · 取数时差 +30 s",
+            c.state.authorityClockText,
+        )
+    }
+
+    @Test
     fun refreshPassesSurfacesUnavailable() {
         val fake = FakeGateway { call ->
             when (call.path) {
