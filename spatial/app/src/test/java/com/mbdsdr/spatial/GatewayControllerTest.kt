@@ -507,6 +507,50 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun refreshPassesKeepsChoicesAndCyclesWithoutLeftovers() {
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
+            {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
+             "max_alt_deg":50.0,"downlink_hz":145800000.0,"downlink_mode":"nfm",
+             "track":[{"unix":2000,"az":30.0,"el":10.0}]},
+            {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+
+        assertEquals(listOf("A", "B"), c.state.passChoices.map { it.name })
+        assertEquals("A", c.state.nextPassName)
+        assertEquals(0, c.state.passChoiceIndex)
+        assertNull(c.state.nextPassDownlinkHz)
+
+        c.selectNextPass()
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+        assertEquals(145_800_000.0, c.state.nextPassDownlinkHz ?: 0.0, 1e-9)
+        assertEquals(1, c.state.nextPassTrack.size)
+
+        // 循环回 A：B 的下行频点/轨迹不能留在状态里。
+        c.selectNextPass()
+        assertEquals("A", c.state.nextPassName)
+        assertEquals(0, c.state.passChoiceIndex)
+        assertNull(c.state.nextPassDownlinkHz)
+        assertTrue(c.state.nextPassTrack.isEmpty())
+
+        // 再切一次回到 B，证明是循环而不是一次性。
+        c.selectNextPass()
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+    }
+
+    @Test
     fun refreshPanoramaStoresSummaryAndBearer() {
         val fake = FakeGateway { call ->
             when (call.path) {

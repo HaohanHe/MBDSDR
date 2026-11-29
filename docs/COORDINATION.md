@@ -3383,6 +3383,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrFormat.kt` | 多机线/42（peakToNoiseDb（§350）） | 2026-11-29 14:09 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（每秒峰-噪计算与显示（§350）） | 2026-11-29 14:09 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SdrFormatTest.kt` | 多机线/42（peakToNoiseDb 用例（§350）） | 2026-11-29 14:09 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（过境列表与切换（§351）） | 2026-11-29 14:13 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（HUD 换过境按钮（§351）） | 2026-11-29 14:13 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 多机线/42（过境切换用例（§351）） | 2026-11-29 14:13 | 本笔 |
+| `spatial/README.md` | 多机线/42（换过境口径（§351）） | 2026-11-29 14:13 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（passTargets 用例（§351）） | 2026-11-29 14:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15459,3 +15464,27 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：中位 bin 只是单帧显示用本底，不是校准噪声系数、未跨帧平均；
 相对幅度不是 dBm；PICO 真机 HUD 与面板未目验。
+## 351. 天球 HUD「换过境」（2026-11-29）
+
+**改动**
+- `GatewayFormat.passTargets(json, nowUnix, limit=8)`：把本次 `/passes` 里仍可追
+  的过境按 `rise_unix` 升序整理；缺 name/AOS 方位/峰值仰角、非有限值、
+  `peak` 已过去 60 s 以上的跳过；`limit<=0` 返回空表。`nextPass` 改为复用它
+  取第一条，口径不再两套。
+- `GatewayUiState` 新增 `passChoices` / `passChoiceIndex`；`refreshPasses`
+  成功后保存列表（index=0）。`selectNextPass()` 在锁内循环切换，并用
+  `withPassChoice` 整体替换 `nextPass*` 扁平字段，**不留下一条的下行频点/轨迹**。
+- `refreshPasses` 的「现在」改用注入时钟 `clock()`，测试可固定时间。
+- `Main.kt` HUD 加「换过境 i/n」（不足两条不显示）；切换前先停「跟过境」、
+  清空导览，再把 `state.gatewaySnapshot` 同步为控制器最新状态。
+
+**验证**
+- `PassTargetTest` +1：A(1500)/B(2000) 升序、过去条目剔除、缺 AOS 跳过、
+  `limit=0` 空表、空回执空表，`nextPass` 仍取第一条。
+- `GatewayControllerTest` +1：刷新后列表 A,B；A→B→A 循环；切到 A 时
+  B 的 145.8 MHz 与 track 不残留。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **508 用例 / 0 失败 / 1 跳过**。
+
+**边界**：只切换本次快照里的过境，不自动重新拉 `/passes`；切换不改站址/
+时间；HUD 按钮与真机点按未目验。

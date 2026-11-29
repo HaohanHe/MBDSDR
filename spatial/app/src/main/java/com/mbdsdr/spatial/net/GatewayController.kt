@@ -70,6 +70,9 @@ data class GatewayUiState(
     val nextPassDownlinkHz: Double? = null,
     val nextPassDownlinkMode: String = "",
     val nextPassTrack: List<TrackPoint> = emptyList(),
+    /** 本次 `/passes` 里所有仍可追的过境（升序）；HUD「换过境」在这里循环。 */
+    val passChoices: List<PassTarget> = emptyList(),
+    val passChoiceIndex: Int = 0,
     /** 权威端 `/panorama` 的站址；头显无观测包时用它算天球（不是 0,0 假站）。 */
     val authorityLatDeg: Double? = null,
     val authorityLonDeg: Double? = null,
@@ -470,8 +473,20 @@ object GatewayFormat {
      * 下一条还能追的过境：只在 `peak_unix` 尚未过去太久时返回；AOS 方位缺失
      * 就返回 null（没有方位就不能「对准」，不拿最高仰角硬凑一个方向）。
      */
-    fun nextPass(json: JsonObject, nowUnix: Long): PassTarget? {
-        val passes = json.getAsJsonArray("passes") ?: return null
+    fun nextPass(json: JsonObject, nowUnix: Long): PassTarget? =
+        passTargets(json, nowUnix, limit = 1).firstOrNull()
+
+    /**
+     * 本次 `/passes` 里所有仍可追的过境，按起飞时刻升序、最多 [limit] 条。
+     * 缺 AOS 方位/峰值仰角、时间非法或已经过去太久的条目直接跳过——不猜、不补。
+     */
+    fun passTargets(
+        json: JsonObject,
+        nowUnix: Long,
+        limit: Int = 8,
+    ): List<PassTarget> {
+        if (limit <= 0) return emptyList()
+        val passes = json.getAsJsonArray("passes") ?: return emptyList()
         val candidates = ArrayList<PassTarget>()
         for (el in passes) {
             if (!el.isJsonObject) continue
@@ -504,7 +519,7 @@ object GatewayFormat {
             candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
                 downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode, track))
         }
-        return candidates.minByOrNull { it.riseUnix }
+        return candidates.sortedBy { it.riseUnix }.take(limit)
     }
 
     /**
@@ -1197,7 +1212,8 @@ class GatewayController(
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
         if (!begin(request, "读取过境中…")) return
-        val nowUnix = System.currentTimeMillis() / 1000
+        // 用注入的时钟，测试才能固定「现在」；与状态刷新同一时间口径。
+        val nowUnix = clock() / 1000
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.passesStale,
@@ -1205,25 +1221,55 @@ class GatewayController(
             }
         }) {
             val json = client.passes(request.token)
-            GatewayFormat.passesSummary(json) to GatewayFormat.nextPass(json, nowUnix)
+            val targets = GatewayFormat.passTargets(json, nowUnix)
+            Triple(GatewayFormat.passesSummary(json), targets, targets.firstOrNull())
         } ?: return
-        val (summary, target) = parsed
+        val (summary, targets, first) = parsed
         commitIfCurrent(request) {
-            it.copy(
-                busy = false,
-                passesText = summary,
-                passesStale = false,
-                nextPassName = target?.name ?: "",
-                nextPassRiseUnix = target?.riseUnix ?: 0L,
-                nextPassPeakUnix = target?.peakUnix ?: 0L,
-                nextPassRiseAzDeg = target?.riseAzDeg,
-                nextPassMaxAltDeg = target?.maxAltDeg,
-                nextPassDownlinkHz = target?.downlinkHz,
-                nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
-                nextPassTrack = target?.track.orEmpty(),
-                status = "过境已更新")
+            withPassChoice(
+                it.copy(
+                    busy = false,
+                    passesText = summary,
+                    passesStale = false,
+                    passChoices = targets,
+                ),
+                first,
+                index = 0,
+            )
         }
     }
+
+    /**
+     * 在已取到的过境列表里切到下一条（HUD「换过境」）。
+     * 不足两条时什么都不做；切换后扁平字段整体换新，多普勒/轨迹/SDR 预填
+     * 自然跟着换，不保留上一条的残留。
+     */
+    fun selectNextPass() {
+        synchronized(connectionLock) {
+            val current = state
+            val choices = current.passChoices
+            if (choices.size <= 1) return
+            val next = (current.passChoiceIndex + 1) % choices.size
+            state = withPassChoice(current, choices[next], next)
+        }
+    }
+
+    /** 扁平 nextPass* 字段整体换成 [target]；null 表示清空，不留上一条残留。 */
+    private fun withPassChoice(
+        base: GatewayUiState,
+        target: PassTarget?,
+        index: Int = 0,
+    ): GatewayUiState = base.copy(
+        passChoiceIndex = if (target == null) 0 else index,
+        nextPassName = target?.name ?: "",
+        nextPassRiseUnix = target?.riseUnix ?: 0L,
+        nextPassPeakUnix = target?.peakUnix ?: 0L,
+        nextPassRiseAzDeg = target?.riseAzDeg,
+        nextPassMaxAltDeg = target?.maxAltDeg,
+        nextPassDownlinkHz = target?.downlinkHz,
+        nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
+        nextPassTrack = target?.track.orEmpty(),
+    )
 
     /**
      * 失败时的两种诚实结局（M4.3）：

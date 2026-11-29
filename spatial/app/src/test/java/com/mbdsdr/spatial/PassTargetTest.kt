@@ -160,6 +160,29 @@ class PassTargetTest {
     }
 
     @Test
+    fun passTargetsListsUpcomingInRiseOrderAndHonoursLimit() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":10.0,"max_alt_deg":30.0},
+              {"name":"OLD","rise_unix":100,"peak_unix":200,"rise_az_deg":10.0,"max_alt_deg":30.0},
+              {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,"max_alt_deg":40.0},
+              {"name":"NOAZ","rise_unix":1200,"peak_unix":1300,"max_alt_deg":40.0}
+            ]}
+            """,
+        )
+        assertEquals(listOf("A", "B"), GatewayFormat.passTargets(payload, nowUnix = 1000).map { it.name })
+        assertEquals(
+            listOf("A"),
+            GatewayFormat.passTargets(payload, nowUnix = 1000, limit = 1).map { it.name },
+        )
+        assertTrue(GatewayFormat.passTargets(payload, nowUnix = 1000, limit = 0).isEmpty())
+        assertTrue(GatewayFormat.passTargets(json("""{}"""), nowUnix = 1000).isEmpty())
+        // nextPass 仍是「第一条」，与列表口径一致。
+        assertEquals("A", GatewayFormat.nextPass(payload, nowUnix = 1000)?.name)
+    }
+
+    @Test
     fun visiblePointOnlyInsideTrackWindowAndAboveHorizon() {
         val payload = json(
             """

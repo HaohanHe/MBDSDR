@@ -1333,6 +1333,19 @@ private fun ImmersiveRoot(state: ObservationState) {
                             }
                         })
                     }
+                    if (nextPass.passChoices.size > 1) {
+                        Pill(
+                            text = "换过境 ${nextPass.passChoiceIndex + 1}/" +
+                                nextPass.passChoices.size,
+                            onClick = {
+                                // 换一颗卫星时先停掉「跟过境」，否则瞄准会跳回旧轨迹。
+                                followPass = false
+                                clearTour()
+                                state.gateway.selectNextPass()
+                                state.gatewaySnapshot = state.gateway.state
+                            },
+                        )
+                    }
                 }
                 // 只在过境时间窗内且地平线以上报「此刻在天球上」；否则不写，
                 // 不用夹住端点的旧位置冒充正在飞越。
