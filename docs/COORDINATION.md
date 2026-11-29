@@ -3457,6 +3457,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（§364 独立 APT 解调与离线按钮） | 2026-11-29 15:55 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RecordedAptDecoderTest.kt` | 多机线/42（§364 离线 APT 用例） | 2026-11-29 15:55 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§364 本轮记录） | 2026-11-29 15:55 | 本笔 |
+| `docs/COORDINATION.md` | HungerG/docs-consistency（U.16 PICO 未验条目登记 + ImmersiveRoot 声明绑定（本笔提交后释放）） | 2026-11-29 23:51 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14876,7 +14877,7 @@ A/B 分组跑（§315），不要整包直跑。
   恒等赤纬；赤道↔地平往返（Float 精度阈值 1e-4°）
 
 **诚实边界**
-- 模拟器渲染未目验、PICO 真机未验收；HUD 瞄准是步进按钮，不是头部/手柄射线
+- `ImmersiveRoot`：模拟器渲染未目验、PICO 真机未验；HUD 瞄准是步进按钮，不是头部/手柄射线
 - 贴图为 J2000 等距柱状投影，未含岁差/自行/大气折射
 - 阶段 5 的手机星识别、SSTV/基带录制/气象卫星下行、GNSS 反推朝向与云台
   工具仍未实现，只在 spec/tasks 里登记为待办

@@ -41,7 +41,7 @@ SELF = "tests/test_unverified_claim_contract.py"
 CLAIM_RE = re.compile(r"代码已接|真机未验(?!证)")
 U_HEADING_RE = re.compile(r"^### (U\.\d+)\s*(.*)$")
 CELL_KEYS = ("哪条路径", "验了什么", "没验什么", "怎么验")
-_PATH_RE = re.compile(r"([\w./]+\.py):([A-Za-z_][\w.]*)")
+_PATH_RE = re.compile(r"([\w./]+\.(?:py|kt)):([A-Za-z_][\w.]*)")
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{3,}")
 
 # 存量缺口白名单（棘轮）：仅三条 HEAD 既有协作正文，缺可匹配的附 U 后端。
@@ -110,7 +110,7 @@ def _u_entries():
         matches = list(_PATH_RE.finditer(path_line))
         assert matches, (
             f"附 U {e['id']}（{REGISTER}:{e['at']}）的「哪条路径」解析不到 "
-            f"`file.py:符号`，无法按路径对账：{path_line[:80]!r}")
+            f"`file.<ext>:符号`，无法按路径对账：{path_line[:80]!r}")
         # 一条 U 可以登记同文件里的多个 handler（如 U.8 的 7 个 _lt_*）。
         symbols = [m.group(2).split(".")[0] for m in matches]
         missing = [k for k in CELL_KEYS
@@ -295,6 +295,13 @@ def test_appendix_u_entries_are_complete():
         "附 U 条目缺必填字段（纪律要求写清①路径②验了什么③没验什么④怎么验）：\n"
         + "\n".join(f"  - {e['id']}（{REGISTER}:{e['at']}）缺 "
                     f"{'/'.join(e['missing_cells'])}" for e in incomplete))
+
+
+def test_appendix_u_accepts_kotlin_paths():
+    entries, _, _, _ = _u_entries()
+    entry = next(e for e in entries if e["id"] == "U.16")
+    assert entry["file"] == "spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt"
+    assert entry["symbols"] == ["ImmersiveRoot"]
 
 
 def test_unverified_claims_have_appendix_u_entry():
