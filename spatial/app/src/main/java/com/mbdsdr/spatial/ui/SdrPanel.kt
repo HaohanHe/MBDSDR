@@ -36,6 +36,7 @@ import com.mbdsdr.spatial.sdr.IqWavRecorder
 import com.mbdsdr.spatial.sdr.SdrBookmark
 import com.mbdsdr.spatial.sdr.SdrBookmarkCodec
 import com.mbdsdr.spatial.sdr.SdrFormat
+import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sdr.SdrSession
 import com.mbdsdr.spatial.sdr.WaterfallBuffer
 import com.mbdsdr.spatial.sdr.iqWavSummary
@@ -77,6 +78,7 @@ fun SdrPanel(
     passName: String = "",
     passTrack: List<TrackPoint> = emptyList(),
     passDownlinkHz: Double? = null,
+    onStatus: (SdrRuntimeStatus?) -> Unit = {},
 ) {
     var freqText by remember { mutableStateOf("145.800") }
     // 增益留空＝AGC；PPM 默认 0。两者都在「开始接收」时下发，运行中改不生效。
@@ -781,6 +783,23 @@ fun SdrPanel(
                 }
             }
         }
+    }
+
+    // 跨窗口摘要：只在天球 HUD 里显示实际会话状态，没有会话就清空。
+    val runtime = if (session != null && tunedCenterHz > 0L) {
+        SdrRuntimeStatus(
+            centerHz = tunedCenterHz,
+            recording = recording,
+            listening = listening,
+            demodMode = modeLabel(audioMode),
+            dopplerFollow = dopplerFollow,
+        )
+    } else {
+        null
+    }
+    LaunchedEffect(runtime) { onStatus(runtime) }
+    DisposableEffect(Unit) {
+        onDispose { onStatus(null) }
     }
 
     Column(

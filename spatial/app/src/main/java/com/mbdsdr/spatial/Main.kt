@@ -83,6 +83,8 @@ import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
 import com.mbdsdr.spatial.net.PassTrack
+import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
+import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
 import com.mbdsdr.spatial.sky.SkyCanvas
 import com.mbdsdr.spatial.sky.SkyRender
@@ -152,6 +154,8 @@ private class ObservationState {
     var audioUri: Uri? = null
     /** 天球「开收」写入的下行频点（MHz）；SDR 面板消费后清空。 */
     var sdrPresetMhz by mutableStateOf<Double?>(null)
+    /** SDR 面板上报的运行摘要；天球 HUD 直接读，没有会话时为 null。 */
+    var sdrRuntime by mutableStateOf<SdrRuntimeStatus?>(null)
 }
 
 private val appState = ObservationState()
@@ -523,6 +527,7 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     passName = state.gatewaySnapshot.nextPassName,
                     passTrack = state.gatewaySnapshot.nextPassTrack,
                     passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
+                    onStatus = { state.sdrRuntime = it },
                 )
             }
             if (showTerrain) {
@@ -1009,6 +1014,11 @@ private fun ImmersiveRoot(state: ObservationState) {
                         "${it.first.zh} ${String.format("%.0f", it.second)}°"
                     }
                 },
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0x99F4EAD8),
+            )
+            Text(
+                text = "SDR：" + SdrRuntimeFormat.line(state.sdrRuntime),
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0x99F4EAD8),
             )

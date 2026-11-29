@@ -3362,6 +3362,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SdrFormatTest.kt` | 多机线/42（点选映射用例（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（点选即重调（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补点选重调（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（HUD SDR 摘要接线（§343，提交后释放）） | 2026-11-29 13:37 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（上报 SDR 状态（§343，提交后释放）） | 2026-11-29 13:37 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补 HUD SDR 摘要（§343，提交后释放）） | 2026-11-29 13:37 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15301,3 +15304,19 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：频率框 3 位小数 MHz（约 1 kHz）；只改中心频率、不改采样率；
 触摸/重调 UI 未在 PICO 真机目验。
+## 343. 天球 HUD 的 SDR 摘要（2026-11-29）
+
+**改动**
+- `sdr/SdrRuntimeStatus` + `SdrRuntimeFormat.line`：只拼本机实际状态
+  （中心频率/接收中/收听模式/录制中/多普勒跟随），null 写「未连接
+  （在「工作台」开始接收）」。
+- `SdrPanel` 新增 `onStatus`：跨 Activity 上报摘要，无会话或销毁时清空。
+- `ObservationState.sdrRuntime` 进程级共享；Immersive HUD 显示「SDR：…」。
+- 口子写「只转述」，不推断信号质量；切换窗口不会留下上一次频率。
+
+**验证**
+- `SdrRuntimeStatusTest` 2：null 文案、固定顺序与组合。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **486 用例 / 0 失败 / 1 跳过**。
+
+**边界**：只转述面板状态；跨 Activity 的 Compose 状态与真机 HUD 未目验。
