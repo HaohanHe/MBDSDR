@@ -37,6 +37,16 @@ object SkyOrientation {
         )
     }
 
+    /** 世界方向 → 方位/高度（北 0、东 90、向上为正）；用于手部瞄准反解。 */
+    fun azAltFromWorld(dir: Vector3): Pair<Double, Double> {
+        val x = dir.x.toDouble(); val y = dir.y.toDouble(); val z = dir.z.toDouble()
+        val len = sqrt(x * x + y * y + z * z)
+        if (!len.isFinite() || len <= 1e-9) return 0.0 to 0.0
+        val alt = Math.toDegrees(asin((y / len).coerceIn(-1.0, 1.0)))
+        val az = ((Math.toDegrees(atan2(x, -z)) % 360.0) + 360.0) % 360.0
+        return alt to az
+    }
+
     private fun col(ra: Double, dec: Double, lat: Double, lon: Double, unix: Long): Triple<Double, Double, Double> {
         val (alt, az) = BaseSky.altAz(ra, dec, lat, lon, unix)
         val a = Math.toRadians(alt); val z = Math.toRadians(az)

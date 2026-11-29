@@ -3259,6 +3259,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `web/romantic-sky/build.py` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
 | `index.html` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
+| `spatial/app/src/main/AndroidManifest.xml` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/ImmersiveSky.kt` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyOrientationTest.kt` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/AndroidManifestTest.kt` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/app/build.gradle.kts` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/gradle/libs.versions.toml` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/README.md` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14703,3 +14712,35 @@ A/B 分组跑（§315），不要整包直跑。
   「此设备不支持 immersive-vr 会话；2D 天球仍可用。」
 
 **边界**：桌面浏览器无 WebXR，VR 会话未实测；PICO 浏览器待验。
+## 319. 头显默认入口改为 Full Space 天球 + 手部瞄准（2026-11-29）
+
+**动机**：用户纠正——问题在头显端，不是电脑/浏览器；戴上头显第一眼不能再是窗口。
+
+**改动**
+- `AndroidManifest.xml`：MAIN/LAUNCHER 从 `LaunchActivity` 移到
+  `ImmersiveActivity`；`ImmersiveActivity` 持 `pico.spatial.stage.id=immersive-sky`、
+  `stage.style=3`（FULL）；`LaunchActivity` 降为可选工作台（HUD「工作台」按需打开）。
+- `Main.kt`：`ImmersiveRoot` 接 `HandTrackingProvider`；`AimPose` 射线 →
+  `SkyOrientation.azAltFromWorld` → `nearestNamed`；不支持/未授权/需 Full Space
+  时如实显示状态并退回 HUD 步进；手部与 HUD 互斥（手动按钮自动关闭手随）。
+- `ImmersiveSky.kt`：新增 `azAltFromWorld`（世界方向 → 方位/高度）。
+- 依赖：`spatial-tracking`（BOM 6.2.8）。
+- `README`/spec/tasks/checklist 同步为「默认体验＝Full Space 天球」。
+
+**验证**
+- `assembleDebug --offline` 成功（BUILD SUCCESSFUL，1m16s）
+- `testDebugUnitTest`：33 suite / **419 用例 / 0 失败 / 1 跳过**
+- 新增 `AndroidManifestTest.immersiveStageIsTheLauncher`：钉死启动入口必须是
+  `ImmersiveActivity` 且 stage.id/style 正确
+- 新增 `SkyOrientationTest.worldVectorConvertsBackToAzAltForHandAim`
+- merged manifest 实测：`ImmersiveActivity` 带 MAIN/LAUNCHER + stage.id/style
+
+**硬件在位复核（同日）**
+- RTL-SDR：`enumerate_all_sdr_devices` → RTL-SDR #0 (FC0012)，serial
+  `77771111153705700`；rtl_tcp 1234 当前无监听（旧 PID 已退出）
+- GNSS：CH340 在 COM4；`gnss_diag.py`（自动探测）open/nmea PASS，但 10 s 内
+  `satellites=0`、`fix_quality=0`、`hdop=25.5` → `verdict=no_fix`；UTC 完整。
+  天线/视野问题如实记录，不把「收到 NMEA」说成「已定位」。
+
+**边界**：PICO 真机/模拟器渲染、手部追踪实际可达性与渲染朝向均未目验；
+浏览器预览不是本线交付，已停。

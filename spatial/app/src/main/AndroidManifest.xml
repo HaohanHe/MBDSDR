@@ -12,8 +12,9 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="35">
 
+        <!-- 默认入口＝Full Space 天球：戴上头显即全天星空，不是先看到一个窗口。 -->
         <activity
-            android:name=".LaunchActivity"
+            android:name=".ImmersiveActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
@@ -21,7 +22,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="pico.spatial.stage.id"
+                android:value="immersive-sky" />
+            <meta-data
+                android:name="pico.spatial.stage.style"
+                android:value="3" />
+            <meta-data
+                android:name="pico.spatial.stage.upperlimb"
+                android:value="2" />
+        </activity>
 
+        <!-- 可选工作台：由天球 HUD 的「工作台」按需打开，不再作为启动入口。 -->
+        <activity
+            android:name=".LaunchActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
             <!-- WindowContainer's name/id -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.id"
@@ -45,19 +62,6 @@
             <meta-data
                 android:name="pico.spatial.windowcontainer.materialbackground"
                 android:value="0" />
-        </activity>
-        <activity
-            android:name=".ImmersiveActivity"
-            android:exported="true">
-            <meta-data
-                android:name="pico.spatial.stage.id"
-                android:value="immersive-sky" />
-            <meta-data
-                android:name="pico.spatial.stage.style"
-                android:value="3" />
-            <meta-data
-                android:name="pico.spatial.stage.upperlimb"
-                android:value="2" />
         </activity>
     </application>
 

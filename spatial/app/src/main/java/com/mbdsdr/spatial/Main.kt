@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import com.mbdsdr.spatial.sky.BaseSky
 import com.mbdsdr.spatial.sky.SkyOrientation
 import com.mbdsdr.spatial.sky.SkySphereHolder
-import com.pico.spatial.ui.foundation.dsl.DefaultStage
 import com.pico.spatial.ui.foundation.dsl.Stage
 import androidx.compose.foundation.layout.Box
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -42,6 +41,9 @@ import com.mbdsdr.spatial.sky.quatPointing
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.DataProvider
+import com.pico.spatial.tracking.hand.HandTrackingData
+import com.pico.spatial.tracking.hand.HandTrackingProvider
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.launch
@@ -809,15 +811,54 @@ private fun ImmersiveRoot(state: ObservationState) {
     val lon = bundleSite?.lonDeg ?: sites[siteIdx].second
     val siteName = if (bundleSite?.latDeg != null) "包内站址" else sites[siteIdx].third
 
+    // 手部瞄准：抬起手/食指指向天空，直接用 AimPose 射线反解方位高度。
+    // 不支持/未授权时如实报状态，HUD 步进仍可用（绝不假装手部已就绪）。
+    var handAz by remember { mutableStateOf<Double?>(null) }
+    var handAlt by remember { mutableStateOf<Double?>(null) }
+    var handStatus by remember { mutableStateOf("未启动") }
+    var followHand by remember { mutableStateOf(true) }
+    val handProvider = remember { HandTrackingProvider() }
+    DisposableEffect(Unit) {
+        val listener = DataProvider.DataListener<HandTrackingData> { data ->
+            val aim = data.rightAim?.takeIf { it.isReady } ?: data.leftAim?.takeIf { it.isReady }
+            if (aim != null) {
+                val (alt, az) = SkyOrientation.azAltFromWorld(
+                    aim.aimPose.rotation.rotateVector(Vector3.FORWARD),
+                )
+                handAlt = alt
+                handAz = az
+            }
+        }
+        handProvider.addListener(listener)
+        val started = runCatching { handProvider.start() }.getOrNull()
+        handStatus = when {
+            handProvider.supportState == DataProvider.SupportState.WITHOUT_PERMISSION ->
+                "手部追踪未授权"
+            handProvider.supportState == DataProvider.SupportState.DEVICE_NOT_SUPPORTED ->
+                "设备不支持手部追踪"
+            handProvider.supportState == DataProvider.SupportState.NOT_IN_FULL_SPACE ->
+                "手部追踪需 Full Space"
+            started == DataProvider.StartResult.SUCCESS -> "手部追踪已就绪"
+            started == DataProvider.StartResult.PENDING -> "手部追踪启动中"
+            else -> "手部追踪不可用（HUD 步进仍可用）"
+        }
+        onDispose {
+            handProvider.removeListener(listener)
+            handProvider.stop()
+        }
+    }
+    val effectiveAz = if (followHand) handAz ?: aimAz else aimAz
+    val effectiveAlt = if (followHand) handAlt ?: aimAlt else aimAlt
+
     val bucket = nowUnix / 60
     LaunchedEffect(bucket, lat, lon) {
         holder.setRotation(SkyOrientation.quatFor(nowUnix, lat, lon))
     }
     LaunchedEffect(lines, labels) { holder.setVariant(lines, labels) }
-    LaunchedEffect(aimAz, aimAlt) { holder.setAim(aimAz, aimAlt) }
+    LaunchedEffect(effectiveAz, effectiveAlt) { holder.setAim(effectiveAz, effectiveAlt) }
 
     val aimEq = SkyOrientation.eqFromWorld(
-        SkyOrientation.worldDir(aimAz, aimAlt), nowUnix, lat, lon,
+        SkyOrientation.worldDir(effectiveAz, effectiveAlt), nowUnix, lat, lon,
     )
     val aimed = BaseSky.nearestNamed(aimEq.first, aimEq.second, 4.0)
     val info = aimed?.let { BaseSky.namedInfo[it] }
@@ -896,8 +937,10 @@ private fun ImmersiveRoot(state: ObservationState) {
                 Pill(text = "复位", onClick = {
                     nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
                     aimAz = 180.0; aimAlt = 30.0; lines = true; labels = true; siteIdx = 0
+                    followHand = true
                 })
                 Pill(text = "随机一夜", onClick = {
+                    followHand = false
                     nowUnix = System.currentTimeMillis() / 1000 - (Math.random() * 6 * 3600).toLong()
                     val n = BaseSky.namedZh.keys.toList().let { it[(Math.random() * it.size).toInt()] }
                     BaseSky.namedAltAz(n, lat, lon, nowUnix)?.let {
@@ -912,27 +955,40 @@ private fun ImmersiveRoot(state: ObservationState) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "连线", on = lines, onClick = { lines = !lines })
                 Pill(text = "星名", on = labels, onClick = { labels = !labels })
+                Pill(text = if (followHand) "手随" else "手随关", on = followHand,
+                    onClick = { followHand = !followHand })
                 Pill(text = "站址 · $siteName", onClick = { siteIdx = (siteIdx + 1) % sites.size })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(text = "方位 −10°", onClick = { aimAz = ((aimAz - 10) % 360 + 360) % 360 })
-                Pill(text = "方位 +10°", onClick = { aimAz = (aimAz + 10) % 360 })
-                Pill(text = "高度 −5°", onClick = { aimAlt = (aimAlt - 5).coerceIn(0.0, 89.0) })
-                Pill(text = "高度 +5°", onClick = { aimAlt = (aimAlt + 5).coerceIn(0.0, 89.0) })
+                Pill(text = "方位 −10°", onClick = {
+                    followHand = false; aimAz = ((aimAz - 10) % 360 + 360) % 360
+                })
+                Pill(text = "方位 +10°", onClick = {
+                    followHand = false; aimAz = (aimAz + 10) % 360
+                })
+                Pill(text = "高度 −5°", onClick = {
+                    followHand = false; aimAlt = (aimAlt - 5).coerceIn(0.0, 89.0)
+                })
+                Pill(text = "高度 +5°", onClick = {
+                    followHand = false; aimAlt = (aimAlt + 5).coerceIn(0.0, 89.0)
+                })
             }
             Text(
-                text = "瞄准 az ${String.format("%.0f", aimAz)}° / alt ${String.format("%.0f", aimAlt)}° → " +
+                text = "瞄准（${if (followHand && handAz != null) "手部" else "HUD"}）" +
+                    " az ${String.format("%.0f", effectiveAz)}° / alt ${String.format("%.0f", effectiveAlt)}° → " +
                     (info?.zh ?: aimed ?: "无命名星（角距 4° 内）"),
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0xFFF5C76A),
+            )
+            Text(
+                text = "手部追踪：$handStatus",
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0x99F4EAD8),
             )
         }
     }
 }
 
-private fun starMag(name: String?): Double {
-    return Double.NaN
-}
 /** 右侧指向镜：真实程序化 GLB（望远镜/八木），选中星后镜筒指向它。 */
 @Composable
 private fun PointingScope(modelId: String, azDeg: Double?, altDeg: Double?, modifier: Modifier) {

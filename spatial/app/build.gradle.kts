@@ -46,6 +46,7 @@ dependencies {
     implementation(libs.spatial.ui.platform)
     implementation(libs.spatial.ui.foundation)
     implementation(libs.spatial.ui.design)
+    implementation(libs.spatial.tracking)
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     testImplementation("junit:junit:4.13.2")

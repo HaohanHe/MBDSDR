@@ -59,4 +59,17 @@ class SkyOrientationTest {
             }
         }
     }
+
+    @Test
+    fun worldVectorConvertsBackToAzAltForHandAim() {
+        for (az in doubleArrayOf(0.0, 45.0, 123.0, 270.0, 359.0)) {
+            for (alt in doubleArrayOf(-5.0, 0.0, 33.0, 88.0)) {
+                val (backAlt, backAz) = SkyOrientation.azAltFromWorld(
+                    SkyOrientation.worldDir(az, alt),
+                )
+                assertEquals("az=$az alt=$alt", alt, backAlt, 1e-4)
+                assertEquals("az=$az alt=$alt", az, backAz, 1e-4)
+            }
+        }
+    }
 }
