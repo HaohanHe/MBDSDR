@@ -3286,6 +3286,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（工作台改由 LaunchActivity 开主窗（见 324）） | 2026-11-29 12:22 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（记录 §324 工作台入口纠正） | 2026-11-29 12:22 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（天球开收预填下行频点（见 325）） | 2026-11-29 12:23 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（天球开收预填下行频点（见 325）） | 2026-11-29 12:23 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（天球开收预填下行频点（见 325）） | 2026-11-29 12:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14862,3 +14865,19 @@ A/B 分组跑（§315），不要整包直跑。
 
 **验证**：`assembleDebug --offline` + `testDebugUnitTest` 成功（426 用例）。
 **边界**：Activity 在 Stage 上层的实际叠放/返回行为未在 PICO 真机验证。
+## 325. 天球「开收」：下行频点预填到 SDR 面板（2026-11-29）
+
+**动机**：HUD 已经显示下一过境的下行频点，但用户还要自己抄到工作台。把
+「对准 AOS → 开收」做成一步：频点自动预填，接收仍由人按「开始接收」。
+
+**改动**
+- `ObservationState.sdrPresetMhz`（进程级）：天球 HUD 的「开收」写入
+  `downlink_hz / 1e6`，并 `startActivity(LaunchActivity)` 打开主窗。
+- `SdrPanel(gateway, presetMhz, onPresetConsumed)`：只把输入框改成
+  `%.3f` 的 MHz 字面量并回调清空；**不自动调谐、不自动申请授权**。
+- 主窗 `SkyWindow` 把 `state.sdrPresetMhz` 传给 SDR 面板。
+
+**验证**：`assembleDebug --offline` + `testDebugUnitTest` 成功；
+**426 用例 / 0 失败 / 1 跳过**。
+**边界**：预填不等于已调谐；未配对/未授权时仍会在「开始接收」处如实报错；
+Activity 叠放与真机手部/渲染未目验。

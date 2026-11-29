@@ -148,6 +148,8 @@ private class ObservationState {
     /** SAF 目录授权与包内音频 URI 只随当前包保存；换包或失败时清空。 */
     var treeUri: Uri? = null
     var audioUri: Uri? = null
+    /** 天球「开收」写入的下行频点（MHz）；SDR 面板消费后清空。 */
+    var sdrPresetMhz by mutableStateOf<Double?>(null)
 }
 
 private val appState = ObservationState()
@@ -512,7 +514,11 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 GatewayPanel(controller = state.gateway, onChanged = { state.gatewaySnapshot = it })
             }
             if (showSdr) {
-                SdrPanel(state.gateway)
+                SdrPanel(
+                    gateway = state.gateway,
+                    presetMhz = state.sdrPresetMhz,
+                    onPresetConsumed = { state.sdrPresetMhz = null },
+                )
             }
             if (showTerrain) {
                 Text(
@@ -1012,7 +1018,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                 val passUtc = DateTimeFormatter.ofPattern("HH:mm")
                     .withZone(ZoneOffset.UTC)
                     .format(Instant.ofEpochSecond(nextPass.nextPassRiseUnix))
-                val downlink = nextPass.nextPassDownlinkHz?.let { hz ->
+                val downlinkHz = nextPass.nextPassDownlinkHz
+                val downlink = downlinkHz?.let { hz ->
                     " · 下行 " + String.format("%.3f", hz / 1e6) + " MHz" +
                         if (nextPass.nextPassDownlinkMode.isNotBlank()) {
                             "（${nextPass.nextPassDownlinkMode}）"
@@ -1037,6 +1044,16 @@ private fun ImmersiveRoot(state: ObservationState) {
                         aimAz = nextPass.nextPassRiseAzDeg!!
                         aimAlt = 5.0
                     })
+                    if (downlinkHz != null) {
+                        Pill(text = "开收", onClick = {
+                            state.sdrPresetMhz = downlinkHz / 1e6
+                            runCatching {
+                                context.startActivity(
+                                    Intent(context, LaunchActivity::class.java),
+                                )
+                            }
+                        })
+                    }
                 }
             }
         }

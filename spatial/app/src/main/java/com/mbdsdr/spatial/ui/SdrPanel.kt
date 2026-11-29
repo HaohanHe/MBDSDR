@@ -49,8 +49,21 @@ import kotlinx.coroutines.withContext
  * * 没有后台服务、不自动重连。
  */
 @Composable
-fun SdrPanel(gateway: GatewayController, modifier: Modifier = Modifier) {
+fun SdrPanel(
+    gateway: GatewayController,
+    modifier: Modifier = Modifier,
+    presetMhz: Double? = null,
+    onPresetConsumed: () -> Unit = {},
+) {
     var freqText by remember { mutableStateOf("145.800") }
+    // 天球「开收」带来的下行频点：只预填，不自动开始（接收仍要人确认）。
+    LaunchedEffect(presetMhz) {
+        val mhz = presetMhz
+        if (mhz != null && mhz.isFinite() && mhz > 0.0) {
+            freqText = String.format(java.util.Locale.US, "%.3f", mhz)
+            onPresetConsumed()
+        }
+    }
     var running by remember { mutableStateOf(false) }
     var status by remember {
         mutableStateOf("未连接：先在网关面板配对；点「开始接收」会申请 SDR 授权")
