@@ -4796,6 +4796,20 @@ class MainWindow(QMainWindow):
                 return True
         return False
 
+    def _handle_ui_undo_shortcut(self, event) -> bool:
+        from mbdsdr_ai.ui_actions import get_ui_bus
+        from PySide6.QtGui import QKeySequence
+        if (QKeySequence(event.keyCombination())
+                != QKeySequence(_key("layout.undo"))
+                or _is_text_entry_widget(_focus_widget())):
+            return False
+        result = get_ui_bus().undo()
+        message = ("已撤销最近一次界面动作" if result.get("ok")
+                   else result.get("reason", "撤销失败"))
+        self.statusBar().showMessage(message, MSG_NORMAL)
+        event.accept()
+        return True
+
     def eventFilter(self, obj, event):  # noqa: N802 (Qt 命名)
         # 只在自己被构造的线程上过滤（2026-11-07 真实闪退根因）。
         #
@@ -4859,6 +4873,8 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         elif etype == QEvent.KeyPress:
+            if self._handle_ui_undo_shortcut(event):
+                return True
             # Esc 关闭右栏浮层（浮层不抢焦点，所以只能在这里拦）。
             if (event.key() == Qt.Key_Escape
                     and self._close_right_overlay_if_open()):

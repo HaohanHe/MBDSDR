@@ -53,8 +53,12 @@ def _ensure_lock_byte(handle) -> None:
     """Windows 的字节锁需要文件里真的有那 1 个字节。"""
     handle.seek(0, os.SEEK_END)
     if handle.tell() == 0:
-        handle.write(b"\0")
-        handle.flush()
+        try:
+            handle.write(b"\0")
+        except OSError:
+            # 两个进程可能同时初始化；另一个已写入时无需重复初始化。
+            if os.fstat(handle.fileno()).st_size != 1:
+                raise
 
 
 @contextmanager
@@ -68,7 +72,7 @@ def file_lock(path: str, timeout: Optional[float] = 10.0) -> Iterator[None]:
     parent = os.path.dirname(os.path.abspath(lock_file))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    handle = open(lock_file, "a+b")
+    handle = open(lock_file, "a+b", buffering=0)
     try:
         _ensure_lock_byte(handle)
         deadline = None if timeout is None else time.monotonic() + timeout

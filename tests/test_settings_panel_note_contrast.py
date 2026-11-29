@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MIT
 """设置面板提示标签的字色验收（主题入口 + 正文级对比度）。
 
-config_schema 里有 8 个设置项会在行内渲染提示标签：2 个 requires_restart
-（ui_language / log_level）+ 6 个 apply_note（gnss_port / gnss_baudrate /
-perf_profile / record_dir / rc_port / web_port）。这些标签原先把 ``#D4956A``
+config_schema 里有 10 个设置项会在行内渲染提示标签：2 个 requires_restart
+（ui_language / log_level）+ 8 个 apply_note（gnss_port / gnss_baudrate /
+perf_profile / record_dir / rc_port / web_port / sdr_autoreconnect /
+sdr_reconnect_max_attempts）。这些标签原先把 ``#D4956A``
 写死在 settings_panel 里，在浅色主题 ``#F5F3EF`` 底上只有 2.29:1——属于
 看不清的级别。
 
@@ -82,7 +83,11 @@ def _check_note_colors(panel, theme: str):
 def test_one_note_label_per_schema_item(panel):
     """提示标签数量必须与 schema 里需要提示的项一一对应（守卫不空转）。"""
     expected_keys = {it.key for it in _note_items()}
-    assert len(expected_keys) == 8, f"需要提示的设置项变成 {len(expected_keys)} 个"
+    assert expected_keys == {
+        "ui_language", "log_level", "gnss_port", "gnss_baudrate",
+        "perf_profile", "record_dir", "rc_port", "web_port",
+        "sdr_autoreconnect", "sdr_reconnect_max_attempts",
+    }, f"需要提示的设置项集合发生变化：{sorted(expected_keys)}"
     assert len(panel._note_labels) == len(expected_keys), (
         f"面板渲染了 {len(panel._note_labels)} 个提示标签，"
         f"schema 需要 {len(expected_keys)} 个")

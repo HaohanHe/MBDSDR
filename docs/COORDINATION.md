@@ -3459,6 +3459,18 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 多机线/42（§364 本轮记录） | 2026-11-29 15:55 | 本笔 |
 | `docs/COORDINATION.md` | HungerG/docs-consistency（U.16 PICO 未验条目登记 + ImmersiveRoot 声明绑定（本笔提交后释放）） | 2026-11-29 23:51 | 本笔 |
 | `docs/COORDINATION.md` | HungerG/root-a-guards（root A 守卫收口：身份措辞消歧 + 过境阶段断言四元组（本笔提交后释放）） | 2026-11-30 00:24 | 本笔 |
+| `desktop/main_window.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `desktop/shortcuts.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/axioms.md` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/settings-inventory.md` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/shortcuts.md` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/source-pin-ratchet-baseline.json` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `mbdsdr_ai/rotating_jsonl.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_audit_log_rotation.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_destructive_confirm_guards.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_settings_panel_note_contrast.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_source_pin_ratchet.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_ui_layout_actions.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

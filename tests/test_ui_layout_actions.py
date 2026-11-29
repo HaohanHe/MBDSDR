@@ -34,7 +34,9 @@ sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 import pytest  # noqa: E402
 
 log = logging.getLogger(__name__)
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
 from mbdsdr_ai.ui_actions import (  # noqa: E402
     UI_ACTION_VERBS, UiActionBus, _reset_ui_bus_for_tests, get_ui_bus,
@@ -245,6 +247,34 @@ class TestExecutorWiring:
         r = bus.undo()
         assert r["ok"] is True, r
         assert act.isChecked() is True
+
+    def test_ctrl_z_undo_restores_last_ui_action(self, mw):
+        bus = get_ui_bus()
+        act = mw._panel_actions["weather"]
+        bus.enqueue({"verb": "hide_panel", "target": "weather"})
+        _drain(mw)
+        assert act.isChecked() is False
+        mw.setFocus()
+        mw.activateWindow()
+        QApplication.processEvents()
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key_Z, Qt.ControlModifier)
+        assert act.isChecked() is True
+
+    def test_ctrl_z_in_text_editor_keeps_native_undo(self, mw):
+        bus = get_ui_bus()
+        act = mw._panel_actions["weather"]
+        bus.enqueue({"verb": "hide_panel", "target": "weather"})
+        _drain(mw)
+        editor = QLineEdit(mw)
+        editor.show()
+        editor.setFocus()
+        QApplication.processEvents()
+        QTest.keyClicks(QApplication.focusWidget(), "abc")
+        assert editor.text() == "abc"
+        QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
+        assert editor.text() == ""
+        assert act.isChecked() is False
+        editor.deleteLater()
 
     def test_undo_empty_stack_honest(self):
         bus = UiActionBus()

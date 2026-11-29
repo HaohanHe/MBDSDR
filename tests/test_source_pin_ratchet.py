@@ -8,7 +8,8 @@
 文档判据（逐条带 `reason`，见基线末尾两条）。2026-11-22 追加 14 条：
 `test_pass_time_single_source.py` 的 TimelineEngine 台账行与三处消费方
 文本守卫（数值由 `grid_manifest` 拼出、定性语义与「整文件无旧文案」只能
-文本断言），基线 72 条，逐条带 owner/reason。
+文本断言），基线 72 条，逐条带 owner/reason。2026-11-30 登记 1 条
+SHA-pinned 数据的 CRLF 负向守卫，基线 73 条。
 
 * 每条必须带 `owner` + `reason`（新增/保留条目必须写明归属与理由）；
 * 当前扫描命中集 `-` 基线非空 → 红（新增源码 pin 必须先改成行为断言）；
@@ -28,7 +29,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import audit_source_text_pins as scanner  # noqa: E402
 
 BASELINE = ROOT / "docs" / "source-pin-ratchet-baseline.json"
-BUILT_AT = 72
+BUILT_AT = 73
 KEY_FIELDS = ("path", "func", "pinned")
 
 

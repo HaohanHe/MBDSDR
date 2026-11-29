@@ -99,6 +99,8 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
     # ---- 顶栏 ----
     Shortcut("layout.save", "Ctrl+Shift+S", "保存"),
     Shortcut("layout.delete", None, "删除", note="破坏性操作，内置布局本就置灰"),
+    Shortcut("layout.undo", "Ctrl+Z", "撤销界面动作",
+             note="文本框/数值输入控件获焦时保留其原生撤销；其余焦点撤销最近一次 AI 界面动作"),
     Shortcut("vfo.new", "Ctrl+Alt+V", "+ VFO", note="避开输入框里的 Ctrl+Shift+V 粘贴"),
     Shortcut("vfo.cycle", "Ctrl+Tab", "切换主听"),
     Shortcut("vfo.mute", "Ctrl+M", "静音"),

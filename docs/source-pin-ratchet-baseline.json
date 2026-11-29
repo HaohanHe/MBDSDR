@@ -2,7 +2,7 @@
   "schema": 1,
   "built_at": "2026-11-06",
   "scanner": "scripts/audit_source_text_pins.py",
-  "built_count": 72,
+  "built_count": 73,
   "entries": [
     {
       "path": "tests/test_ai_panel_behavior.py",
@@ -675,8 +675,17 @@
       "reason": "保留：跨文件真值源守卫——三个消费方必须引用 grid_manifest()['accuracy_note']；重新评估条件同左。",
       "legacy": false,
       "verdict": "keep"
+    },
+    {
+      "path": "tests/test_golden_provenance.py",
+      "func": "test_sha_pinned_data_snapshots_are_byte_frozen",
+      "pinned": "b\"\\r\\n\"",
+      "owner": "数据资产线",
+      "reason": "保留：跨平台原始字节指纹的负向守卫，必须检查三份 SHA-pinned 数据中没有 CRLF；Git clean 过滤器会掩盖工作区字节差异，行为测试无法替代文件字节检查。",
+      "legacy": false,
+      "verdict": "keep"
     }
   ],
-  "revised_at": "2026-11-22",
+  "revised_at": "2026-11-30",
   "classification_note": "分类器（_literal_of / 邻近 assert 归组）会把同一函数的多条 pin 重复计入不同判定：看条数前必须按 (path, func, pinned) 去重并回读 assert 原文。条数会虚高；砍条数时若只按 C/B 标签操作，可能删掉真判据。"
 }

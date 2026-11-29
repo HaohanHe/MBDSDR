@@ -104,9 +104,10 @@ def test_retention_cap_and_oldest_only(tmp_path):
 
 # ── 并发写：两个进程同时写同一账本 ────────────────────────────────────────
 def _writer_proc(path: str, prefix: str, count: int) -> None:
-    log = AuditLog(path, max_bytes=4096, keep_files=50, retention_days=0)
+    log = RotatingJsonlLog(path, max_bytes=4096, backups=49)
     for i in range(count):
-        log.record(_event(BASE_TS + i, f"{prefix}-{i}"))
+        log.append_line(json.dumps({"timestamp": BASE_TS + i,
+                                    "data": {"seq": f"{prefix}-{i}"}}))
 
 
 def test_concurrent_writers_no_partial_or_lost_lines(tmp_path):
@@ -142,6 +143,48 @@ def test_concurrent_writers_no_partial_or_lost_lines(tmp_path):
     assert len(set(seqs)) == 300, "并发写出现重复/覆盖"
     assert {f"a-{i}" for i in range(150)} <= set(seqs)
     assert {f"b-{i}" for i in range(150)} <= set(seqs)
+
+
+def test_lock_byte_init_accepts_only_peer_initialized_race(tmp_path):
+    from mbdsdr_ai.rotating_jsonl import _ensure_lock_byte
+
+    path = tmp_path / "init.lock"
+    with open(path, "w+b", buffering=0) as handle:
+        class PeerInitialized:
+            def seek(self, *args):
+                return handle.seek(*args)
+
+            def tell(self):
+                return handle.tell()
+
+            def fileno(self):
+                return handle.fileno()
+
+            def write(self, data):
+                handle.write(data)
+                raise PermissionError("peer won initialization")
+
+        _ensure_lock_byte(PeerInitialized())
+        assert path.stat().st_size == 1
+
+    path.write_bytes(b"")
+    with open(path, "r+b", buffering=0) as handle:
+        class StillEmpty:
+            def seek(self, *args):
+                return handle.seek(*args)
+
+            def tell(self):
+                return handle.tell()
+
+            def fileno(self):
+                return handle.fileno()
+
+            def write(self, data):
+                raise PermissionError("initialization really failed")
+
+        with pytest.raises(PermissionError):
+            _ensure_lock_byte(StillEmpty())
+        assert path.stat().st_size == 0
 
 
 def test_lock_timeout_is_explicit_not_silent(tmp_path):
