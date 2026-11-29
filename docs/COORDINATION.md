@@ -3335,6 +3335,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RtlTcpClientTest.kt` | 多机线/42（大端命令/头期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 多机线/42（大端命令/头期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RtlTcpSocketTransportTest.kt` | 多机线/42（回环 socket 大端期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 面板录制回放（§336，提交后释放）） | 2026-11-29 13:11 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补录制回放（§336，提交后释放）） | 2026-11-29 13:11 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15135,3 +15137,24 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：增益为 rtl_tcp 手动态，实际档位由 tuner 就近取；PPM 只下发，
 未用已知信标测频偏；头显 UI 未在 PICO 真机目验。
+## 336. 头显录制回放：IQ8 WAV → 频谱/瀑布（2026-11-29）
+
+**改动**
+- `IqWavReader`：只认本应用 44 字节 IQ8 WAV（2ch/8bit/PCM/data 紧跟 fmt）；
+  16-bit、单声道、追加块、截断、data=0（未收尾）都明确拒绝；`latest` 选目录
+  最新可播 WAV；`parseCenterHz` 只认 `iq_<MHz>MHz_...` 命名。
+- `playRecordedSpectrum`：按 5 帧/秒读盘，每步取末尾 1024 个复数样本做
+  幅度谱，按墙钟节流；尾部不足一帧正常结束，不补零造谱。
+- 面板「回放最近录制/停止回放」：复用频谱与瀑布画布，从文件名还原中心频率
+  以便估算峰值；回放与实时接收互斥，状态行显示位置/时长；只显示，不解调。
+
+**验证**
+- `IqWavReaderTest` 6：逐字节读回+EOF、五类坏布局拒绝、文件名中心频率、
+  最新文件选择、2 秒 +1 kHz 单音回放 10 帧且峰值 bin=640、0.3 秒尾部不足
+  一帧只出 1 帧。
+- `assembleDebug --offline` + `testDebugUnitTest` → **459 用例 / 0 失败 / 1 跳过**。
+- 真机：本机 rtl_tcp + FC0012 录 1,245,184 字节 IQ8 → 写 WAV → reader 读回
+  同字节数/0.259 s；Python `wave` 读回 2ch/8bit/2.4 MHz/622592 帧。
+
+**边界**：回放只做频谱/瀑布可视化，不是解调器、不出声；5 帧/秒是显示节流；
+未在 PICO 真机目验。

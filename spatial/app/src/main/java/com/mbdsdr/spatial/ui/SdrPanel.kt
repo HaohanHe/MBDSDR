@@ -23,10 +23,13 @@ import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
 import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
+import com.mbdsdr.spatial.sdr.IqWavReader
 import com.mbdsdr.spatial.sdr.IqWavRecorder
 import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.sdr.SdrSession
 import com.mbdsdr.spatial.sdr.WaterfallBuffer
+import com.mbdsdr.spatial.sdr.iqWavSummary
+import com.mbdsdr.spatial.sdr.playRecordedSpectrum
 import com.mbdsdr.spatial.sdr.readSpectrumLoop
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
@@ -36,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,6 +133,11 @@ fun SdrPanel(
         mutableStateOf("未录制：可把原始 IQ8 存成 WAV（未解调，供离线分析）")
     }
 
+    // 回放：只把已录 WAV 重新画成频谱/瀑布，不解调；与实时接收互斥。
+    var playbackJob by remember { mutableStateOf<Job?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var playbackText by remember { mutableStateOf<String?>(null) }
+
     fun recordDir(): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "iq")
 
@@ -204,6 +213,71 @@ fun SdrPanel(
             ?: "已停止录制"
     }
 
+    fun stopPlayback(note: String? = null) {
+        playbackJob?.cancel()
+        playbackJob = null
+        playing = false
+        if (note != null) playbackText = note
+    }
+
+    fun startPlayback() {
+        if (playing) return
+        if (running || pendingSession != null || stopping || cleanupFailed) {
+            playbackText = "先停止接收（并完成授权释放）再回放录制"
+            return
+        }
+        val file = IqWavReader.latest(recordDir())
+        if (file == null) {
+            playbackText = "还没有可回放的录制：先「开始接收」后点「录制 IQ8」"
+            return
+        }
+        playbackText = "正在打开 ${file.name}…"
+        playing = true
+        waterfall.clear()
+        waterfallTick = 0
+        playbackJob = scope.launch {
+            val opened = withContext(Dispatchers.IO) { runCatching { IqWavReader.open(file) } }
+            val reader = opened.getOrNull()
+            if (reader == null) {
+                playing = false
+                playbackJob = null
+                playbackText = "回放失败：${opened.exceptionOrNull()?.message ?: "无法打开文件"}"
+                return@launch
+            }
+            playbackText = "回放中：${file.name} · ${iqWavSummary(reader)}（仅频谱，不解调）"
+            IqWavReader.parseCenterHz(file.name)?.let { tunedCenterHz = it }
+            tunedSampleRateHz = reader.sampleRateHz
+            var finishedNormally = false
+            try {
+                playRecordedSpectrum(
+                    reader = reader,
+                    onFrame = { frame, position ->
+                        spectrum = frame
+                        val bars = SdrFormat.normalizedBars(frame)
+                        waterfall.push(SdrFormat.downsampleMax(bars, waterfall.columns))
+                        waterfallTick++
+                        playbackText = "回放中：${file.name} · " +
+                            String.format(java.util.Locale.US, "%.1f", position) + "/" +
+                            String.format(java.util.Locale.US, "%.1f",
+                                reader.durationSeconds) + " 秒（仅频谱，不解调）"
+                    },
+                )
+                finishedNormally = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                playbackText = "回放中断：${e.message ?: "读取失败"}"
+            } finally {
+                withContext(NonCancellable) { runCatching { reader.close() } }
+                playing = false
+                playbackJob = null
+                if (finishedNormally) {
+                    playbackText = "回放结束：${file.name}（仅频谱，不解调）"
+                }
+            }
+        }
+    }
+
     fun onCleanupFinished(result: SdrPanelSessionCoordinator.CleanupResult) {
         if (result.ticket != sessionOperation) return
         val failure = result.failure
@@ -265,6 +339,7 @@ fun SdrPanel(
         onDispose {
             // The registry retains this coordinator only if disposal cleanup fails.
             closeRecorderNow()
+            playbackJob?.cancel()
             coordinator.dispose()
             job?.cancel()
         }
@@ -481,7 +556,7 @@ fun SdrPanel(
             )
             Button(
                 onClick = { if (running || cleanupFailed) stop() else start() },
-                enabled = !stopping || cleanupFailed,
+                enabled = (!stopping || cleanupFailed) && !playing,
             ) {
                 Text(
                     text = when {
@@ -566,6 +641,34 @@ fun SdrPanel(
             } else {
                 recordText
             },
+            style = PicoTheme.typography.bodySmall,
+            color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    if (playing) stopPlayback("回放已停止") else startPlayback()
+                },
+                enabled = playing ||
+                    (!running && !recording && !stopping && !cleanupFailed),
+            ) {
+                Text(
+                    text = if (playing) "停止回放" else "回放最近录制",
+                    style = PicoTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                text = "仅频谱，不解调",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+        }
+        Text(
+            text = playbackText
+                ?: "回放：读取 iq/ 里最新的 WAV，按 5 帧/秒重画频谱与瀑布",
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )
