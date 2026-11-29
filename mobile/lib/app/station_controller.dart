@@ -367,7 +367,7 @@ class StationController extends ChangeNotifier {
       final Duration? deadline = candidate?.monotonicDeadline;
       if (deadline == null) continue;
       final Duration remaining = deadline - _monotonicClock();
-      if (remaining < Duration.zero && !_isValid(candidate!)) continue;
+      if (remaining <= Duration.zero && !_isValid(candidate!)) continue;
       if (nearest == null || remaining < nearest) nearest = remaining;
     }
     if (nearest == null) {

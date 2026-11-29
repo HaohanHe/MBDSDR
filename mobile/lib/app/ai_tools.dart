@@ -3,7 +3,6 @@ import 'dart:convert';
 import '../models/bookmark.dart';
 import '../models/radio_state.dart';
 import '../models/recording.dart';
-import '../models/satellite.dart';
 import '../services/ai_client.dart';
 import '../services/radio_controller.dart';
 import '../services/sat_passes_provider.dart';

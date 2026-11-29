@@ -33,7 +33,6 @@ import '../app/tokens.dart';
 import '../astro/asterism_overlay.dart';
 import '../astro/coordinates.dart';
 import '../astro/dso.dart';
-import '../astro/passes.dart';
 import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
 import '../astro/sky_projection.dart';

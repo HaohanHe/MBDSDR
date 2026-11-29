@@ -143,6 +143,7 @@ void main() {
     );
     final usb = UsbGnssController(port: port, clock: () => DateTime.utc(2026, 1, 1, 7, 25, 45));
     final stations = StationController(
+      clock: () => DateTime.utc(2026, 1, 1, 7, 25, 45),
       usbGnss: usb,
       manualStationNotifier: settings,
       manualStationProvider: () => settings.hasManualStation

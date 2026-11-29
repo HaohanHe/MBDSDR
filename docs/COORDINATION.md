@@ -3472,6 +3472,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_source_pin_ratchet.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
 | `tests/test_ui_layout_actions.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
 | `docs/PRD-现状对照.md` | HungerG/root-a-guards（refresh PRD status to cf4817c4 evidence） | 2026-11-30 01:12 | 本笔 |
+| `mobile/lib/app/ai_tools.dart` | HungerG/root-a-guards（clear Flutter analyze unused import warnings） | 2026-11-30 01:21 | 本笔 |
+| `mobile/lib/pages/pointing_page.dart` | HungerG/root-a-guards（clear Flutter analyze unused import warnings） | 2026-11-30 01:21 | 本笔 |
+| `mobile/lib/gnss/gnss_fix.dart` | HungerG/root-a-guards（fix NMEA fractional second unit bug） | 2026-11-30 01:36 | 本笔 |
+| `mobile/test/station_controller_test.dart` | HungerG/root-a-guards（make zero-delay expiry regression fail fast） | 2026-11-30 01:39 | 本笔 |
+| `mobile/lib/app/station_controller.dart` | HungerG/root-a-guards（fix zero-duration expiry timer loop） | 2026-11-30 01:39 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | HungerG/root-a-guards（align station test clock with USB fixture） | 2026-11-30 01:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
