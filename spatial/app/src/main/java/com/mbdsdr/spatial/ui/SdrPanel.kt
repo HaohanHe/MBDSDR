@@ -724,12 +724,12 @@ fun SdrPanel(
                                             sstvVersion++
                                             sstvText =
                                                 if (decoder.complete) {
-                                                    "SSTV Robot 36：已解出 320×240 灰度" +
-                                                        "（仅亮度 Y，色度未合成）"
+                                                    "SSTV Robot 36：已解出 320×240 彩色" +
+                                                        "（Cb/Cr 全帧中值对齐后合成）"
                                                 } else {
                                                     "SSTV Robot 36：解码中 $rows" +
                                                         "/${SstvRobot36Decoder.HEIGHT} 行" +
-                                                        "（仅亮度 Y）"
+                                                        "（先灰度预览，解满后合成彩色）"
                                                 }
                                         }
                                     }

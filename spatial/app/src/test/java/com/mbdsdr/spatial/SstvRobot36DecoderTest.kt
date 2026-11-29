@@ -19,8 +19,13 @@ class SstvRobot36DecoderTest {
     /**
      * 按 Robot 36 时序合成音频：同步/门廊/88 ms 亮度/分隔/门廊/44 ms 色度。
      * 相位连续，避免换频时的人为咔哒声污染过零估计。
+     * [chroma] 给每行每像素的色差 0..255（默认 128=中性）。
      */
-    private fun robot36Audio(image: IntArray, lines: Int): ShortArray {
+    private fun robot36Audio(
+        image: IntArray,
+        lines: Int,
+        chroma: (row: Int, px: Int) -> Int = { _, _ -> 128 },
+    ): ShortArray {
         val out = ShortArray(lines * lineSamples)
         var at = 0
         var phase = 0.0
@@ -43,7 +48,13 @@ class SstvRobot36DecoderTest {
             }
             tone(45 * rate / 10_000, 1_500.0) // 4.5 ms
             tone(15 * rate / 10_000, 1_900.0) // 1.5 ms
-            tone(44 * rate / 1000, 1_500.0)
+            val uvSamples = 44 * rate / 1000
+            for (i in 0 until uvSamples) {
+                val px = (i * SstvRobot36Decoder.WIDTH) / uvSamples
+                val v = chroma(row, px)
+                out[at++] = (8_000.0 * sin(phase)).roundToInt().toShort()
+                phase += 2.0 * PI * (1_500.0 + v / 255.0 * 800.0) / rate
+            }
         }
         return out
     }
@@ -80,6 +91,35 @@ class SstvRobot36DecoderTest {
     }
 
     @Test
+    fun decodesCbCrIntoColorWhenFullFrameArrives() {
+        val y = IntArray(SstvRobot36Decoder.WIDTH * SstvRobot36Decoder.HEIGHT) { 128 }
+        // 色差分布 40% 80 / 20% 128 / 40% 176：全帧中值稳定落在 128，
+        // 不受左右边界像素干扰（对半分时 np.median 会取到边界值）。
+        val audio = robot36Audio(y, SstvRobot36Decoder.HEIGHT) { _, px ->
+            when {
+                px < 128 -> 80
+                px < 192 -> 128
+                else -> 176
+            }
+        }
+        val decoder = SstvRobot36Decoder(rate)
+        decoder.push(audio, audio.size)
+        assertTrue("应解满 240 行，实际 ${decoder.rowsDecoded}", decoder.complete)
+
+        val left = decoder.imageArgb[64]
+        val right = decoder.imageArgb[256]
+        val lr = (left shr 16) and 0xFF
+        val lg = (left shr 8) and 0xFF
+        val lb = left and 0xFF
+        val rr = (right shr 16) and 0xFF
+        val rg = (right shr 8) and 0xFF
+        val rb = right and 0xFF
+        // BT.601：Y=128、Cb=Cr=-48 → R≈61/G≈179/B≈43；+48 时 R≈195/G≈77/B≈213。
+        assertTrue("左侧应偏绿：R=$lr G=$lg B=$lb", lr < 95 && lb < 95 && lg > 150)
+        assertTrue("右侧应偏品红：R=$rr G=$rg B=$rb", rr > 160 && rb > 170 && rg < 115)
+    }
+
+    @Test
     fun chunkedPushStillDecodesLines() {
         val gray = IntArray(SstvRobot36Decoder.WIDTH * 3) { 128 }
         val audio = robot36Audio(gray, 3)
@@ -93,6 +133,10 @@ class SstvRobot36DecoderTest {
         }
         assertEquals(3, decoder.rowsDecoded)
         assertFalse(decoder.complete)
+        // 未解满 240 行前只有灰度：R/G/B 三通道相同。
+        val mid = decoder.imageArgb[SstvRobot36Decoder.WIDTH / 2]
+        assertEquals(mid and 0xFF, (mid shr 16) and 0xFF)
+        assertEquals(mid and 0xFF, (mid shr 8) and 0xFF)
     }
 
     @Test

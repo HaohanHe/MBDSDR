@@ -10,9 +10,10 @@ import androidx.compose.ui.unit.IntSize
 import com.mbdsdr.spatial.dsp.SstvRobot36Decoder
 
 /**
- * Robot 36 灰度预览：把 [SstvRobot36Decoder.imageArgb] 画成位图。
+ * Robot 36 预览：把 [SstvRobot36Decoder.imageArgb] 画成位图。
  *
- * 未解到的行 alpha=0（透出面板背景），解到的行是不透明灰度。
+ * 解满前是逐行灰度（色度要先收齐全帧）；解满后同一数组变成彩色。
+ * 未解到的行 alpha=0（透出面板背景）。
  * [version] 每解出一行变化一次，Compose 只在这时重建位图；
  * 解码器本身是普通对象，内部写入 Compose 不感知。
  */

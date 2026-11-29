@@ -3423,6 +3423,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SstvRobot36DecoderTest.kt` | 多机线/42（§359 Robot36 四条合成用例） | 2026-11-29 15:02 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§359 本轮记录） | 2026-11-29 15:02 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/{dsp/SstvRobot36Decoder.kt,ui/SdrPanel.kt,ui/SstvImageCanvas.kt}` | 多机线/42（§359 Robot36 解码器 + 面板预览） | 2026-11-29 15:02 | 本笔 |
+| `spatial/README.md` | 多机线/42（§360 Robot36 彩色说明） | 2026-11-29 15:19 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/SstvRobot36Decoder.kt` | 多机线/42（§360 色度合成 + 瞬时频率） | 2026-11-29 15:19 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/{SdrPanel.kt,SstvImageCanvas.kt}` | 多机线/42（§360 彩色文案/预览注释） | 2026-11-29 15:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SstvRobot36DecoderTest.kt` | 多机线/42（§360 彩色合成用例） | 2026-11-29 15:19 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§360 本轮记录） | 2026-11-29 15:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15721,3 +15726,30 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 1500/2300 Hz 硬映射，未做斜率校准；只有合成编码验证，没有真实 SSTV
 空中信号（本机 FC0012 覆盖 22–948 MHz，暂无 SSTV 信标）；PICO 真机
 预览与扬声器未目验。
+
+## 360. SSTV Robot 36 彩色合成（2026-11-29）
+
+**改动**
+- `SstvRobot36Decoder` 按桌面参考 `mbdsdr_ai/sstv_decoder.py` 的
+  `_decode_robot36(per_line)` 同口径补色度：44 ms 色度 320 px（奇数行 Cb、
+  偶数行 Cr，缺的一路取相邻行）；全帧色差中值对齐 128 做直流恢复，再
+  BT.601 转 RGB；解满 240 行才把灰度预览替换成彩色（配对/直流要先收齐全帧）。
+- 估频从「每像素固定 26 点过零计数」改为**逐样点过零插值瞬时频率 +
+  ±40% 像素窗均值**：1500 Hz 在 48 kHz 下 32 样点/周期，26 点不足一周期，
+  会把黑区估成中间灰；新口径与参考实现一致。
+- 面板文案：解码中「先灰度预览，解满后合成彩色」，解满「已解出 320×240 彩色」。
+
+**验证**
+- `SstvRobot36DecoderTest` 5：渐变 240 行、503 样本分块、VIS 停止位前置、
+  Cb/Cr 彩色（40% 80 / 20% 128 / 40% 176，避开中值 50/50 边界）、
+  LCG 纯噪声 0 行。
+- headset `assembleDebug` + `testDebugUnitTest --offline` →
+  **527 用例 / 0 失败 / 2 跳过**。
+- 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
+  1e6 样本 0.42 s、峰-噪 33.9 dB、削顶 6.67%（WARN 建议降增益）；
+  `gnss_diag.py COM4@9600` 五段全 PASS（43.772847, 125.393437，8 星，
+  UTC 2026-11-29T07:18:26Z，天线 OPEN 告警）。
+
+**边界**：色差直流依赖全帧中值，40 秒传输中断只保留灰度；黑白电平与色度
+幅度未做斜率校准；只有合成编码验证，没有真实 SSTV 空中信号；PICO 真机
+预览未目验。参考实现里的 Robot36 组首式（两行一组）与 Robot72 仍未移植。
