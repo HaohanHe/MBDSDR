@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import com.mbdsdr.spatial.sky.BaseSky
 import com.mbdsdr.spatial.sky.SkyOrientation
 import com.mbdsdr.spatial.sky.SkySphereHolder
+import com.mbdsdr.spatial.sky.SolarSystem
 import com.pico.spatial.ui.foundation.dsl.Stage
 import androidx.compose.foundation.layout.Box
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -787,6 +788,7 @@ private fun ImmersiveRoot(state: ObservationState) {
     val context = LocalContext.current
     BaseSky.load(context)
     val holder = remember { SkySphereHolder() }
+    var skyBuilt by remember { mutableStateOf(false) }
     var nowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
     var rate by remember { mutableStateOf(1) }
     var running by remember { mutableStateOf(true) }
@@ -888,6 +890,16 @@ private fun ImmersiveRoot(state: ObservationState) {
         holder.setRotation(SkyOrientation.quatFor(nowUnix, lat, lon))
     }
     LaunchedEffect(lines, labels) { holder.setVariant(lines, labels) }
+    // 太阳/月亮每 60 秒重算一次；低精度公式只用于亮标记，不用于精密指向。
+    LaunchedEffect(nowUnix / 60, lat, lon, skyBuilt) {
+        if (!skyBuilt) return@LaunchedEffect
+        val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
+        val (sunAlt, sunAz) = BaseSky.altAz(sunRa, sunDec, lat, lon, nowUnix)
+        holder.setBody("sun", sunAz, sunAlt, 0.9f, com.pico.spatial.core.math.Color4(1f, 0.82f, 0.25f, 1f))
+        val (moonRa, moonDec) = SolarSystem.moonRaDec(nowUnix)
+        val (moonAlt, moonAz) = BaseSky.altAz(moonRa, moonDec, lat, lon, nowUnix)
+        holder.setBody("moon", moonAz, moonAlt, 0.8f, com.pico.spatial.core.math.Color4(0.9f, 0.92f, 1f, 1f))
+    }
     LaunchedEffect(effectiveAz, effectiveAlt) { holder.setAim(effectiveAz, effectiveAlt) }
 
     val aimEq = SkyOrientation.eqFromWorld(
@@ -897,7 +909,10 @@ private fun ImmersiveRoot(state: ObservationState) {
     val info = aimed?.let { BaseSky.namedInfo[it] }
 
     Box(modifier = Modifier.size(2400.dp, 1400.dp)) {
-        SpatialView(modifier = Modifier.fillMaxSize()) { content, _ -> holder.build(content) }
+        SpatialView(modifier = Modifier.fillMaxSize()) { content, _ ->
+            holder.build(content)
+            skyBuilt = true
+        }
 
         Text(
             text = "星穹 · 整个空间即天球",
@@ -926,6 +941,16 @@ private fun ImmersiveRoot(state: ObservationState) {
                     color = Color(0x99F4EAD8),
                 )
             }
+            val (sunRaNow, sunDecNow) = SolarSystem.sunRaDec(nowUnix)
+            val sunAltNow = BaseSky.altAz(sunRaNow, sunDecNow, lat, lon, nowUnix).first
+            val (moonRaNow, moonDecNow) = SolarSystem.moonRaDec(nowUnix)
+            val moonAltNow = BaseSky.altAz(moonRaNow, moonDecNow, lat, lon, nowUnix).first
+            Text(
+                text = "太阳 ${String.format("%.0f", sunAltNow)}° · 月亮 " +
+                    "${String.format("%.0f", moonAltNow)}°（低精度标记）",
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0x99F4EAD8),
+            )
             if (bundleSite?.latDeg == null && gwSite == null) {
                 Text(
                     text = "示例站址 0,0：不是你所在地，方位不代表你家窗外；" +

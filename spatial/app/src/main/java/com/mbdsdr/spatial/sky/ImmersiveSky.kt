@@ -10,6 +10,7 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.acos
 import kotlin.math.asin
@@ -104,9 +105,12 @@ class SkySphereHolder {
     private var mat: UnlitMaterial? = null
     private var marker: Entity? = null
     private var variant = ""
+    private var contentRef: com.pico.spatial.core.container.SpatialViewContent? = null
+    private val bodies = HashMap<String, Entity>()
 
     fun build(content: com.pico.spatial.core.container.SpatialViewContent) {
         if (sky != null) return
+        contentRef = content
         val mesh = MeshResource.createSphere(60f)
         val m = UnlitMaterial.create().apply {
             setCullingMode(MaterialCullingMode.NONE)   // 双面：球内球外都可见，排除绕向差异
@@ -146,6 +150,37 @@ class SkySphereHolder {
         val d = SkyOrientation.worldDir(azDeg, altDeg)
         marker?.components?.get(TransformComponent::class.java)?.position =
             Vector3(d.x * 55f, d.y * 55f, d.z * 55f)
+    }
+
+    /**
+     * 太阳/月亮等亮天体标记：只在天球内壁放一个小球，不贴纹理、不做光照。
+     * 低于地平线（alt < -1°）就移到看不见的位置，避免「地下还有太阳」。
+     */
+    fun setBody(
+        id: String,
+        azDeg: Double,
+        altDeg: Double,
+        radius: Float,
+        color: Color4,
+    ) {
+        val content = contentRef ?: return
+        var entity = bodies[id]
+        if (entity == null) {
+            val material = UnlitMaterial.create().apply {
+                setCullingMode(MaterialCullingMode.NONE)
+                setBaseColor(color)
+            }
+            entity = ModelEntity(MeshResource.createSphere(radius), material)
+            content.addEntity(entity)
+            bodies[id] = entity
+        }
+        val d = SkyOrientation.worldDir(azDeg, altDeg)
+        entity.components?.get(TransformComponent::class.java)?.position =
+            if (altDeg >= -1.0) {
+                Vector3(d.x * 54f, d.y * 54f, d.z * 54f)
+            } else {
+                Vector3(0f, -1000f, 0f)
+            }
     }
 }
 /** 把模型默认前向 (+Z) 旋到目标世界方向的四元数（轴角法）。 */

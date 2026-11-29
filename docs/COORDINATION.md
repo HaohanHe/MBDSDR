@@ -3303,6 +3303,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（云量/观星指数进 HUD + level_zh 修复（见 328）） | 2026-11-29 12:34 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（云量/观星指数进 HUD + level_zh 修复（见 328）） | 2026-11-29 12:34 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（云量/观星指数进 HUD + level_zh 修复（见 328）） | 2026-11-29 12:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/SolarSystem.kt` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/ImmersiveSky.kt` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14964,3 +14969,28 @@ Activity 叠放与真机手部/渲染未目验。
   1 跳过**。
 
 **边界**：云量来自权威端上游，缺测不推断；未配对时不显示；真机未目验。
+## 329. 天球太阳/月亮亮标记（2026-11-29）
+
+**动机**：用户要「Stellarium 的所有东西都包含」，而之前天球只有恒星。先把
+太阳/月亮这两个最有存在感的亮天体放上去，给「给小姑娘看星空」一个直接的画面。
+
+**改动**
+- 新增 `sky/SolarSystem.kt`：
+  - 太阳用 Meeus 短公式，并把黄经按岁差拉回 J2000（否则 2026 年 RA 偏 ~0.4°，
+    与 J2000 星表/altAz 口径不一致）；
+  - 月亮只保留主周期项（约 1–2°），明确标注不用于精密指向。
+- `SkySphereHolder.setBody`：在天球内壁 54 半径处放不发光小球（太阳 0.9、
+  月亮 0.8），`alt < -1°` 移到看不见的位置，不出现「地下太阳」。
+- 天球 HUD 显示「太阳 −12° · 月亮 +34°（低精度标记）」；标记每 60 s 重算。
+
+**验证**
+- `SolarSystemTest` 4 条：
+  - J2000 太阳 RA/Dec 对 skyfield de421 → 281.2827 / −23.0337（0.05°）；
+  - 2026-11-29 太阳 → 244.5246 / −21.3718（0.05°）；
+  - 同日月球 → 130.0267 / 19.8256（2.5° 低精度容差）；
+  - 月亮一天前进 ≈13.2°（±1.5°）。
+- `assembleDebug --offline` + `testDebugUnitTest` → **439 用例 / 0 失败 /
+  1 跳过**。
+
+**边界**：月亮约 1–2°，未含视差/折射/光行差；只用于「看见」，
+不用于掩星/精密指向；真机渲染未目验。
