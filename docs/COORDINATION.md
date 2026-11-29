@@ -3419,6 +3419,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（VIS 状态显示（§358）） | 2026-11-29 14:49 | 本笔 |
 | `spatial/README.md` | 多机线/42（VIS 口径（§358）） | 2026-11-29 14:49 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§358 协调日志） | 2026-11-29 14:49 | 本笔 |
+| `spatial/README.md` | 多机线/42（§359 Robot36 灰度出图说明） | 2026-11-29 15:02 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SstvRobot36DecoderTest.kt` | 多机线/42（§359 Robot36 四条合成用例） | 2026-11-29 15:02 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§359 本轮记录） | 2026-11-29 15:02 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/{dsp/SstvRobot36Decoder.kt,ui/SdrPanel.kt,ui/SstvImageCanvas.kt}` | 多机线/42（§359 Robot36 解码器 + 面板预览） | 2026-11-29 15:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15687,3 +15691,33 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 **边界**：只有合成握手验证，没有真实 SSTV 空中信号（本机 FC0012 覆盖
 22–948 MHz，暂时没有可听的 SSTV 信标）；VIS 之后的整行同步与图像像素
 解码未实现，所以文案明确写「尚未出图」；PICO 真机未目验。
+## 359. SSTV Robot 36 灰度出图（2026-11-29）
+
+**改动**
+- 新增 `dsp/SstvRobot36Decoder`：按 9 ms 1200 同步 → 3 ms 1500 门廊 →
+  88 ms 亮度（1500=黑…2300=白，320 px）解 320×240 灰度；任意分块流式，
+  解满 240 行停止。
+- 行首不是找「1200 段开头」，而是锚定 **1200→1500 跳变**再回退 9 ms：
+  VIS 停止位也是 30 ms 1200，锚在长 1200 中间会把第一行整体前移。跳变
+  两侧各 3 ms 窗要求 1200/1500 主导，且单频功率 ≥ 窗总功率 20%；白噪里
+  某个 bin 偶然高出 3 倍也只占总功率万分之几，冒充不了连续单音。
+- 面板：只有 **VIS 8 + NFM** 才创建解码器，逐行写
+  「SSTV Robot 36：解码中 n/240 行（仅亮度 Y）」，`SstvImageCanvas` 显示
+  灰度预览（未解到的行透明），解满写「已解出 320×240 灰度」；新增
+  「清除 SSTV」；停止收听/切模式/换 VIS 自动清空。
+
+**验证**
+- `SstvRobot36DecoderTest` 4：渐变 240 行（平均误差 <20、中间像素 ±25）、
+  503 样本任意分块、VIS 停止位 30 ms 1200 前置不偏移第一行、
+  LCG 伪随机噪声 0 行。
+- headset `assembleDebug` + `testDebugUnitTest --offline` →
+  **526 用例 / 0 失败 / 2 跳过**。
+- 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
+  1e6 样本 0.42 s、峰-噪 33.6 dB、削顶 0.00%；`gnss_diag.py COM4@9600`
+  五段全 PASS（43.772759, 125.393269，9 星，UTC 2026-11-29T07:01:15Z，
+  天线 OPEN 告警）。
+
+**边界**：色度 44 ms 未合成，出的是灰度不是彩色；黑/白电平按
+1500/2300 Hz 硬映射，未做斜率校准；只有合成编码验证，没有真实 SSTV
+空中信号（本机 FC0012 覆盖 22–948 MHz，暂无 SSTV 信标）；PICO 真机
+预览与扬声器未目验。

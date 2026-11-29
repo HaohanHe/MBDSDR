@@ -26,6 +26,7 @@ import com.mbdsdr.spatial.dsp.AmDemodulator
 import com.mbdsdr.spatial.dsp.DemodMode
 import com.mbdsdr.spatial.dsp.IqAudioDemodulator
 import com.mbdsdr.spatial.dsp.NfmDemodulator
+import com.mbdsdr.spatial.dsp.SstvRobot36Decoder
 import com.mbdsdr.spatial.dsp.WfmDemodulator
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
@@ -174,9 +175,13 @@ fun SdrPanel(
     var audioText by remember { mutableStateOf<String?>(null) }
     var audioGeneration by remember { mutableStateOf(0L) }
     var audioMode by remember { mutableStateOf(DemodMode.NFM) }
-    // SSTV VIS：只认「这是哪种模式」的握手，不承诺出图。
+    // SSTV VIS：只认「这是哪种模式」的握手；只有 VIS 8（Robot 36）+ NFM 才接灰度图。
     var sstvText by remember { mutableStateOf<String?>(null) }
     val sstvHitRef = remember { AtomicReference<SstvVisDetector.Hit?>(null) }
+    // Robot 36 解码器只在 VIS 8 到达时创建；行数与版本用状态驱动预览重建。
+    val sstvDecoderRef = remember { AtomicReference<SstvRobot36Decoder?>(null) }
+    var sstvRows by remember { mutableStateOf(0) }
+    var sstvVersion by remember { mutableStateOf(0) }
 
     // 多普勒跟随：仅在有轨迹/下行频点且此刻在轨迹内时可用；每秒重调一次。
     var dopplerFollow by remember { mutableStateOf(false) }
@@ -303,7 +308,19 @@ fun SdrPanel(
         listening = false
         chain?.sink?.let { runCatching { it.close() } }
         sstvText = null
+        sstvHitRef.set(null)
+        sstvDecoderRef.set(null)
+        sstvRows = 0
         if (note != null) audioText = note
+    }
+
+    /** 手动清除 SSTV 结果：VIS 文案与已解出的灰度图一起丢弃。 */
+    fun clearSstv() {
+        sstvHitRef.set(null)
+        sstvDecoderRef.set(null)
+        sstvRows = 0
+        sstvVersion++
+        sstvText = null
     }
 
     fun modeLabel(mode: DemodMode): String = when (mode) {
@@ -689,8 +706,32 @@ fun SdrPanel(
                                         audioText = "收听已停止：$audioFailure"
                                     }
                                     sstvHitRef.getAndSet(null)?.let { hit ->
-                                        sstvText = "检测到 SSTV VIS：${hit.modeName}" +
-                                            "（VIS ${hit.code}；只识别模式，尚未出图）"
+                                        sstvRows = 0
+                                        sstvVersion++
+                                        sstvText = if (sstvDecoderRef.get() != null) {
+                                            "检测到 SSTV Robot 36（VIS ${hit.code}）：正在找行同步…"
+                                        } else {
+                                            "检测到 SSTV VIS：${hit.modeName}" +
+                                                "（VIS ${hit.code}；只识别模式，尚未出图）"
+                                        }
+                                    }
+                                    // Robot 36 行进度：onFrame 与 onIq 在同一 IO 协程里顺序执行，
+                                    // 直接读解码器的 rowsDecoded 即可，不需要额外同步。
+                                    sstvDecoderRef.get()?.let { decoder ->
+                                        val rows = decoder.rowsDecoded
+                                        if (rows != sstvRows) {
+                                            sstvRows = rows
+                                            sstvVersion++
+                                            sstvText =
+                                                if (decoder.complete) {
+                                                    "SSTV Robot 36：已解出 320×240 灰度" +
+                                                        "（仅亮度 Y，色度未合成）"
+                                                } else {
+                                                    "SSTV Robot 36：解码中 $rows" +
+                                                        "/${SstvRobot36Decoder.HEIGHT} 行" +
+                                                        "（仅亮度 Y）"
+                                                }
+                                        }
                                     }
                                 }
                             },
@@ -720,7 +761,25 @@ fun SdrPanel(
                                         val n = chain.demod.processIq8(buffer, offset, length, out)
                                         if (n > 0) {
                                             // VIS 识别在音频域，与出声并行；只存结果，不阻塞解码。
-                                            chain.vis.push(out, n)?.let { sstvHitRef.set(it) }
+                                            val hit = chain.vis.push(out, n)
+                                            if (hit != null) {
+                                                sstvHitRef.set(hit)
+                                                // 只有 VIS 8 且当前是 NFM 才接 Robot 36 灰度图；
+                                                // 其它模式/模式码只报握手，不拿解码器硬解出乱图。
+                                                sstvDecoderRef.set(
+                                                    if (hit.code == SstvRobot36Decoder.VIS_CODE &&
+                                                        chain.demod is NfmDemodulator
+                                                    ) {
+                                                        SstvRobot36Decoder(chain.demod.audioRateHz)
+                                                    } else {
+                                                        null
+                                                    },
+                                                )
+                                            }
+                                            // 图传音频与出声共用同一份解调结果；解满 240 行后不再喂。
+                                            sstvDecoderRef.get()?.let { decoder ->
+                                                if (!decoder.complete) decoder.push(out, n)
+                                            }
                                             val written = chain.sink.write(out, n)
                                             if (written < 0) {
                                                 if (audioChainRef.compareAndSet(chain, null)) {
@@ -980,6 +1039,12 @@ fun SdrPanel(
             ) {
                 Text(text = "WFM", style = PicoTheme.typography.bodySmall)
             }
+            Button(
+                onClick = { clearSstv() },
+                enabled = sstvText != null,
+            ) {
+                Text(text = "清除 SSTV", style = PicoTheme.typography.bodySmall)
+            }
             Text(
                 text = "单声道 · NFM 4.5 kHz 信道低通 / WFM 去加重 · 无静噪",
                 style = PicoTheme.typography.bodySmall,
@@ -998,6 +1063,16 @@ fun SdrPanel(
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0xFF59E3FF),
             )
+        }
+        // 灰度预览：只有 VIS 8 + NFM 才会创建解码器；未解到的行透明。
+        if (sstvRows > 0) {
+            sstvDecoderRef.get()?.let { decoder ->
+                SstvImageCanvas(
+                    decoder = decoder,
+                    version = sstvVersion,
+                    modifier = Modifier.width(240.dp).height(180.dp),
+                )
+            }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
