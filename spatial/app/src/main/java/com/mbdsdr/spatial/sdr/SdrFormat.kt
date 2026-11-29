@@ -3,6 +3,7 @@ package com.mbdsdr.spatial.sdr
 import com.mbdsdr.spatial.net.RtlTcpProtocol
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * SDR 面板的纯展示/输入逻辑（不碰 Compose/网络），便于 JVM 单测。
@@ -50,6 +51,30 @@ object SdrFormat {
     /** 跨度（±Hz）→「±1.200 MHz」；用于状态行说明频谱覆盖范围。 */
     fun formatSpanMhz(spanHz: Double): String =
         String.format(java.util.Locale.US, "±%.3f MHz", abs(spanHz) / 1_000_000.0)
+
+    /**
+     * 录制时长 → 一行中文；用于停止后如实交代录了多久。
+     * 非有限/负值写「—」，不猜时长。
+     */
+    fun formatDurationSeconds(seconds: Double): String {
+        if (!seconds.isFinite() || seconds < 0.0) return "—"
+        val total = seconds.roundToLong()
+        return when {
+            total < 60L -> String.format(java.util.Locale.US, "%.1f 秒", seconds)
+            total < 3600L -> "${total / 60L} 分 ${String.format(java.util.Locale.US, "%02d", total % 60L)} 秒"
+            else -> "${total / 3600L} 时 ${String.format(java.util.Locale.US, "%02d", (total % 3600L) / 60L)} 分"
+        }
+    }
+
+    /** 文件大小 →「1.4 MB」；负值写「—」，按 1024 进制。 */
+    fun formatBytes(bytes: Long): String {
+        if (bytes < 0L) return "—"
+        return if (bytes < 1024L * 1024L) {
+            String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+        } else {
+            String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        }
+    }
 
     /**
      * 把任意长度 [values] 按列数做 max 抽取（窄峰不被抹平）；上采样时重复最近 bin。

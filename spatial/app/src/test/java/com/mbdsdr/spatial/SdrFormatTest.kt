@@ -121,6 +121,20 @@ class SdrFormatTest {
     }
 
     @Test
+    fun formatsRecordingDurationAndSize() {
+        assertEquals("0.0 秒", SdrFormat.formatDurationSeconds(0.0))
+        assertEquals("12.3 秒", SdrFormat.formatDurationSeconds(12.34))
+        assertEquals("1 分 05 秒", SdrFormat.formatDurationSeconds(65.0))
+        assertEquals("1 时 02 分", SdrFormat.formatDurationSeconds(3_720.0))
+        assertEquals("—", SdrFormat.formatDurationSeconds(Double.NaN))
+        assertEquals("—", SdrFormat.formatDurationSeconds(-1.0))
+
+        assertEquals("512.0 KB", SdrFormat.formatBytes(524_288L))
+        assertEquals("1.5 MB", SdrFormat.formatBytes(1_572_864L))
+        assertEquals("—", SdrFormat.formatBytes(-1L))
+    }
+
+    @Test
     fun peakFrequencyUsesBinCenterConvention() {
         val spectrum = floatArrayOf(0f, 10f, 20f, 30f)
         // bin 3 中心：100 MHz + ((3.5/4)-0.5)*1 MHz = 100.375 MHz

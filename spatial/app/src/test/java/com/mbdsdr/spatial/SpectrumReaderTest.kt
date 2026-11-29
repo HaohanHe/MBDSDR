@@ -60,6 +60,35 @@ class SpectrumReaderTest {
     }
 
     @Test
+    fun iqHookReceivesEveryReadSliceInOrder() = runBlocking {
+        val source = ByteArray(frameBytes) { (it * 13 + 5).toByte() }
+        val chunkSizes = listOf(3, 250, frameBytes - 253)
+        val recorded = mutableListOf<Byte>()
+        var chunkIndex = 0
+        var sourceOffset = 0
+
+        val failure = runCatching {
+            readSpectrumLoop(
+                read = { buffer, offset, length ->
+                    val count = minOf(chunkSizes[chunkIndex], length)
+                    source.copyInto(buffer, offset, sourceOffset, sourceOffset + count)
+                    sourceOffset += count
+                    chunkIndex++
+                    count
+                },
+                onFrame = { throw StopAfterFrame() },
+                onIq = { buffer, offset, length ->
+                    for (i in 0 until length) recorded += buffer[offset + i]
+                },
+                nowMs = { 0L },
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is StopAfterFrame)
+        assertTrue(source.contentEquals(recorded.toByteArray()))
+    }
+
+    @Test
     fun partialByteTrickleExceedsTenSecondsBeforeEmitting() = runBlocking {
         var elapsedMs = 0L
         var readCalls = 0

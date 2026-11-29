@@ -3324,6 +3324,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（今夜流星雨/极光一行（见 333）） | 2026-11-29 12:46 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（今夜流星雨/极光一行（见 333）） | 2026-11-29 12:46 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（今夜流星雨/极光一行（见 333）） | 2026-11-29 12:47 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（头显 SDR 基带录制 UI 与生命周期（本笔提交后释放）） | 2026-11-29 12:53 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SpectrumReader.kt` | 多机线/42（读帧循环新增 onIq 回调供基带录制（本笔提交后释放）） | 2026-11-29 12:53 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补基带录制口径与边界（本笔提交后释放）） | 2026-11-29 12:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15081,3 +15084,22 @@ Activity 叠放与真机手部/渲染未目验。
   0 失败 / 1 跳过**。
 
 **边界**：数据来自权威端上游，缺测不推断；真机未目验。
+## 334. 头显基带录制：IQ8 → 标准 WAV（2026-11-29）
+
+**改动**
+- `sdr/IqWavRecorder`：rtl_tcp 的无符号 8 位 I/Q 逐字节写成 8-bit 立体声
+  WAV（I=左、Q=右，采样率＝复数样本率），无解调/无量化；`close` 回填
+  RIFF/data 长度，奇数字节补 pad；`write`/`close` 互斥，关闭后拒写。
+- 文件名含中心频率/采样率/UTC 时刻；存应用私有 `iq/`，免存储权限。
+- `readSpectrumLoop` 新增 `onIq` 回调，与频谱解码共用同一份读取字节；
+  写盘失败只停录制、不中断接收，错误随下一帧回执给 UI。
+- 面板加「录制 IQ8/停止录制」与实时时长/大小；停止/断流/销毁都会收尾；
+  4 GiB 上限写满即抛错收尾，要求另开新文件。
+
+**验证**
+- `IqWavRecorderTest` 6（头字段/回填/奇数补齐/关闭幂等/跨缓冲顺序/上限/文件名）
+  + `SpectrumReaderTest` +1（onIq 顺序）+ `SdrFormatTest` +1（时长/大小）。
+- `assembleDebug --offline` + `testDebugUnitTest` → **452 用例 / 0 失败 / 1 跳过**。
+
+**边界**：只录不解调；2.4 Msps 下约 15 分钟到 4 GiB；中途杀进程留下长度 0
+的文件；未在 PICO 真机录过真实 IQ，写盘速率/剩余空间/长时间稳定性未验收。

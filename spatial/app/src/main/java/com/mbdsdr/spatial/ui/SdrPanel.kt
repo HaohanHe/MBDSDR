@@ -17,11 +17,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
 import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
+import com.mbdsdr.spatial.sdr.IqWavRecorder
 import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.sdr.SdrSession
 import com.mbdsdr.spatial.sdr.WaterfallBuffer
@@ -37,6 +39,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 头显直连 SDR 的最小面板（M4.2）：申请授权 → 连接 rtl_tcp → 调谐 → 画幅度谱。
@@ -110,6 +114,93 @@ fun SdrPanel(
         mutableStateOf(coordinator.cleanupFailed)
     }
 
+    // 基带录制：录的是未解调的原始 IQ8（标准 WAV），不是解调后的音频；
+    // 文件放在应用私有外部目录 iq/，不需要存储权限，卸载即清理。
+    val context = LocalContext.current
+    val recorderRef = remember { AtomicReference<IqWavRecorder?>(null) }
+    val recordWriteError = remember { AtomicReference<String?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    var recordBytes by remember { mutableStateOf(0L) }
+    var recordGeneration by remember { mutableStateOf(0L) }
+    var recordText by remember {
+        mutableStateOf("未录制：可把原始 IQ8 存成 WAV（未解调，供离线分析）")
+    }
+
+    fun recordDir(): File =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "iq")
+
+    fun canRecord(): Boolean =
+        tunedCenterHz > 0L && (session != null || pendingSession != null) &&
+            !stopping && !cleanupFailed
+
+    fun startRecording() {
+        if (recording || recorderRef.get() != null) return
+        if (tunedCenterHz <= 0L) {
+            recordText = "还不能录制：先开始接收并完成调谐"
+            return
+        }
+        val centerHz = tunedCenterHz
+        val sampleRateHz = tunedSampleRateHz
+        val target = File(recordDir(), IqWavRecorder.fileName(centerHz, sampleRateHz))
+        val generation = ++recordGeneration
+        recording = true
+        recordBytes = 0L
+        recordText = "正在建立录制文件…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { IqWavRecorder.open(target, sampleRateHz) }
+            }
+            val recorder = result.getOrNull()
+            if (generation != recordGeneration) {
+                // 开文件期间已停止：立即收尾，不让“录制中”成为孤儿文件。
+                withContext(Dispatchers.IO) { recorder?.let { runCatching { it.close() } } }
+                return@launch
+            }
+            if (recorder == null) {
+                recording = false
+                recordText = "无法创建录制文件：${result.exceptionOrNull()?.message ?: "未知错误"}"
+                return@launch
+            }
+            recorderRef.set(recorder)
+            recordText = "录制中：${target.name} · IQ8 原始基带（未解调）"
+        }
+    }
+
+    fun stopRecording() {
+        recordGeneration++
+        val recorder = recorderRef.getAndSet(null)
+        if (!recording && recorder == null) return
+        recording = false
+        if (recorder == null) {
+            recordText = "录制已取消（未写入数据）"
+            return
+        }
+        val name = recorder.file.name
+        recordText = "正在收尾录制文件…"
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { recorder.close() } }
+            val stats = outcome.getOrNull()
+            recordBytes = stats?.bytes ?: recordBytes
+            recordText = if (stats != null) {
+                "已保存 $name · ${SdrFormat.formatDurationSeconds(stats.seconds)}" +
+                    " · ${SdrFormat.formatBytes(stats.bytes)}（WAV/IQ8，未解调）"
+            } else {
+                "录制收尾失败：${outcome.exceptionOrNull()?.message ?: "未知错误"}"
+            }
+        }
+    }
+
+    /** 销毁时同步收尾：组合作用域已不可用，先回填 WAV 长度再走。 */
+    fun closeRecorderNow() {
+        recordGeneration++
+        val recorder = recorderRef.getAndSet(null) ?: return
+        recording = false
+        val outcome = runCatching { recorder.close() }
+        recordBytes = outcome.getOrNull()?.bytes ?: recordBytes
+        recordText = outcome.exceptionOrNull()?.let { "录制收尾失败：${it.message}" }
+            ?: "已停止录制"
+    }
+
     fun onCleanupFinished(result: SdrPanelSessionCoordinator.CleanupResult) {
         if (result.ticket != sessionOperation) return
         val failure = result.failure
@@ -149,6 +240,7 @@ fun SdrPanel(
         stopping = true
         cleanupFailed = false
         cleanupContext = null
+        stopRecording()
         job?.cancel()
         job = null
         session = null
@@ -169,6 +261,7 @@ fun SdrPanel(
     DisposableEffect(coordinator) {
         onDispose {
             // The registry retains this coordinator only if disposal cleanup fails.
+            closeRecorderNow()
             coordinator.dispose()
             job?.cancel()
         }
@@ -252,6 +345,33 @@ fun SdrPanel(
                                     waterfall.push(SdrFormat.downsampleMax(
                                         bars, waterfall.columns))
                                     waterfallTick++
+                                    val writeError = recordWriteError.getAndSet(null)
+                                    if (writeError != null) {
+                                        recording = false
+                                        recordBytes = recorderRef.get()?.bytesWritten
+                                            ?: recordBytes
+                                        recordText = "录制已停止：$writeError"
+                                    } else if (recording) {
+                                        recordBytes = recorderRef.get()?.bytesWritten
+                                            ?: recordBytes
+                                    }
+                                }
+                            },
+                            onIq = { buffer, offset, length ->
+                                // 写盘失败只停录制，不中断接收；错误交给 UI 帧回执。
+                                val recorder = recorderRef.get()
+                                if (recorder != null) {
+                                    try {
+                                        recorder.write(buffer, offset, length)
+                                    } catch (e: Exception) {
+                                        if (recorderRef.compareAndSet(recorder, null)) {
+                                            runCatching { recorder.close() }
+                                            recordWriteError.compareAndSet(
+                                                null,
+                                                e.message ?: "录制写入失败",
+                                            )
+                                        }
+                                    }
                                 }
                             },
                         )
@@ -265,6 +385,7 @@ fun SdrPanel(
                             }
                             if (cleanupTicket != null) {
                                 sessionOperation = cleanupTicket
+                                stopRecording()
                                 job = null
                                 session = null
                                 running = false
@@ -294,6 +415,7 @@ fun SdrPanel(
                 }
                 if (cleanupTicket != null) {
                     sessionOperation = cleanupTicket
+                    stopRecording()
                     pendingSession = null
                     session = null
                     running = false
@@ -359,6 +481,37 @@ fun SdrPanel(
             text = status,
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    if (recording || recorderRef.get() != null) stopRecording() else startRecording()
+                },
+                enabled = recording || canRecord(),
+            ) {
+                Text(
+                    text = if (recording) "停止录制" else "录制 IQ8",
+                    style = PicoTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                text = "WAV · 原始基带，不解调",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+        }
+        Text(
+            text = if (recording) {
+                "录制中 · ${SdrFormat.formatDurationSeconds(recordBytes / 2.0 / tunedSampleRateHz)}" +
+                    " · ${SdrFormat.formatBytes(recordBytes)}（IQ8，未解调）"
+            } else {
+                recordText
+            },
+            style = PicoTheme.typography.bodySmall,
+            color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )
         if (spectrum.isNotEmpty()) {
             Text(
