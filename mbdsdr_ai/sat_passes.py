@@ -904,17 +904,22 @@ def sample_pass_track(
     ground_station: GroundStation,
     pass_: SatellitePass,
     num_points: int = 48,
+    freq_hz: Optional[float] = None,
 ) -> List[Dict[str, float]]:
-    """采样一次过境的 (时刻, 方位角, 仰角) 轨迹，供极坐标图绘制。
+    """采样一次过境的 (时刻, 方位角, 仰角, 斜距, 径向速度) 轨迹。
 
-    与 :func:`compute_doppler_curve` 共用同一条传播/站心变换（``_alt_az``），
-    只是不计算距离与多普勒；方位角统一归一到 ``[0, 360)``。
-    无 TLE/传播失败/过境时长非正 → 返回空列表（调用方显示空轨迹，
-    不补点、不外推）。
+    与 :func:`compute_doppler_curve` 共用同一条传播/站心变换
+    （``_range_and_rate``），因此轨迹点可直接算多普勒；方位角统一归一到
+    ``[0, 360)``。无 TLE/传播失败/过境时长非正 → 返回空列表（调用方显示
+    空轨迹，不补点、不外推）。
+
+    参数 ``freq_hz`` 合法时，每点额外给 ``doppler_hz``（``f_d=-v_r/c·f0``，
+    远离为负）；不给就只给几何量，不按猜测的频率算多普勒。
 
     返回
     ----
-    ``[{"unix": float, "az": float, "el": float}, ...]``，按时间升序。
+    ``[{"unix", "az", "el", "range_km", "range_rate_km_s"[, "doppler_hz"]},
+    ...]``，按时间升序。
     """
     parsed = _parse_tle(tle_lines)
     if parsed is None:
@@ -936,19 +941,27 @@ def sample_pass_track(
     if dt_days <= 0 or num_points < 2:
         return []
 
+    use_freq = (isinstance(freq_hz, (int, float))
+                and math.isfinite(float(freq_hz)) and float(freq_hz) > 0.0)
     out: List[Dict[str, float]] = []
     for k in range(num_points):
         frac = k / (num_points - 1)
         t = ts.tt_jd(t0.tt + frac * dt_days)
-        r = _alt_az(diff, t)
+        r = _range_and_rate(diff, t)
         if r is None:
             continue
-        el, az = r          # _alt_az 返回 (仰角°, 方位角°)
-        out.append({
+        az, el, rng, rr, _ = r
+        point = {
             "unix": float(t.utc_datetime().timestamp()),
             "az": float(az) % 360.0,
             "el": float(el),
-        })
+            "range_km": float(rng),
+            "range_rate_km_s": float(rr),
+        }
+        if use_freq:
+            point["doppler_hz"] = float(
+                doppler_hz_from_range_rate(float(freq_hz), rr))
+        out.append(point)
     return out
 
 

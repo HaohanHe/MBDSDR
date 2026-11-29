@@ -5,6 +5,7 @@ import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.PassTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** `/passes` 的结构化消费：只挑还能追的过境，缺 AOS 方位不硬凑方向。 */
@@ -114,6 +115,48 @@ class PassTargetTest {
         assertEquals(350.0, PassTrack.pointAt(target.track, 900L)!!.first, 1e-9)
         assertEquals(10.0, PassTrack.pointAt(target.track, 1200L)!!.first, 1e-9)
         assertNull(PassTrack.pointAt(emptyList(), 1000L))
+    }
+
+    @Test
+    fun dopplerInterpolatesRangeRateAndKeepsPhysicalSign() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"ISS (ZARYA)","rise_unix":1000,"peak_unix":1100,
+               "rise_az_deg":10.0,"max_alt_deg":60.0,"downlink_hz":145800000.0,
+               "track":[
+                 {"unix":1000,"az":10.0,"el":10.0,"range_rate_km_s":-6.0},
+                 {"unix":1100,"az":90.0,"el":60.0,"range_rate_km_s":0.0},
+                 {"unix":1200,"az":170.0,"el":10.0,"range_rate_km_s":6.0}
+               ]}
+            ]}
+            """,
+        )
+        val target = GatewayFormat.nextPass(payload, nowUnix = 800)!!
+        assertEquals(-6.0, target.track.first().rangeRateKmS ?: 0.0, 1e-9)
+        assertEquals(-3.0, PassTrack.rangeRateAt(target.track, 1050L) ?: 0.0, 1e-9)
+        // AOS 接近 → 正多普勒；LOS 远离 → 负多普勒；中天附近过零。
+        assertTrue((PassTrack.dopplerHz(target.track, 1000L, 145_800_000.0) ?: 0.0) > 0.0)
+        assertTrue((PassTrack.dopplerHz(target.track, 1200L, 145_800_000.0) ?: 0.0) < 0.0)
+        assertEquals(0.0, PassTrack.dopplerHz(target.track, 1100L, 145_800_000.0) ?: 1.0, 1e-9)
+        assertNull(PassTrack.dopplerHz(target.track, 1000L, 0.0))
+    }
+
+    @Test
+    fun missingRangeRateMeansUnknownDoppler() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"NO RR","rise_unix":1000,"peak_unix":1100,
+               "rise_az_deg":10.0,"max_alt_deg":60.0,"downlink_hz":145800000.0,
+               "track":[{"unix":1000,"az":10.0,"el":10.0}]}
+            ]}
+            """,
+        )
+        val target = GatewayFormat.nextPass(payload, nowUnix = 800)!!
+        assertNull(target.track.first().rangeRateKmS)
+        assertNull(PassTrack.rangeRateAt(target.track, 1000L))
+        assertNull(PassTrack.dopplerHz(target.track, 1000L, 145_800_000.0))
     }
 
     @Test

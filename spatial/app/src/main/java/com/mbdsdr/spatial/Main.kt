@@ -1144,6 +1144,18 @@ private fun ImmersiveRoot(state: ObservationState) {
                 } ?: " · 下行频点缺测"
                 val track = nextPass.nextPassTrack
                 val current = PassTrack.pointAt(track, nowUnix)
+                // 只在轨迹时间范围内报多普勒；范围外夹端点会误导成「此刻」的值。
+                val doppler = if (track.size >= 2 &&
+                    nowUnix >= track.first().unix && nowUnix <= track.last().unix
+                ) {
+                    downlinkHz?.let { PassTrack.dopplerHz(track, nowUnix, it) }
+                } else {
+                    null
+                }
+                val dopplerText = doppler?.let {
+                    " · 多普勒 " + String.format(java.util.Locale.US, "%+.1f", it / 1000.0) +
+                        " kHz（此刻）"
+                } ?: ""
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1152,7 +1164,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                         text = "下一过境：${nextPass.nextPassName} $passUtc Z · 最高 " +
                             "${String.format("%.0f", nextPass.nextPassMaxAltDeg ?: 0.0)}° · " +
                             "AOS 方位 ${String.format("%.0f", nextPass.nextPassRiseAzDeg)}°" +
-                            downlink,
+                            downlink + dopplerText,
                         style = PicoTheme.typography.bodySmall,
                         color = Color(0xFF59E3FF),
                     )

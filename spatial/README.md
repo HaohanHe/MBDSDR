@@ -121,7 +121,10 @@ PICO 运行时显示与交互在获得可用真机前仍为 `not_verified`。
 
 `/passes` 由桌面权威端用本地 TLE 文件做离线 SGP4 预报（`--tle-file`），
 返回 `mbdsdr.sat-passes/1`（AOS/中天/LOS、方位、峰值仰角、时长、日照）；
-未启用时回 503，不拿假过境顶替。
+未启用时回 503，不拿假过境顶替。24 点轨迹除时刻/方位/仰角外，还带
+斜距与径向速度（远离为正）；若能查到公开下行频点，再给该频点的
+`doppler_hz`（`f_d=-v_r/c·f0`）。头显 HUD 只在轨迹时间范围内显示
+「多普勒 ±x.x kHz（此刻）」，只做提示，**不自动改调谐频率**。
 
 SDR 授权（M4.2 客户端）：面板「SDR 状态 / 申请 SDR / 释放 SDR」调用
 `GET /sdr/lease`、`POST /sdr/lease/v2`、`POST /sdr/release/v2`。只有 `headset`

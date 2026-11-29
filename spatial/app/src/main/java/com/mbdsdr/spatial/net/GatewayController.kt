@@ -86,8 +86,16 @@ private data class PanoramaBits(
     val tonight: String,
 )
 
-/** 过境轨迹的一个采样点（时刻/方位/仰角）；来自权威端 SGP4，不在头显外推。 */
-data class TrackPoint(val unix: Long, val azDeg: Double, val elDeg: Double)
+/**
+ * 过境轨迹的一个采样点（时刻/方位/仰角 + 可选径向速度）。
+ * 来自权威端 SGP4；`rangeRateKmS` 缺失就是缺测，不补 0、不据此算多普勒。
+ */
+data class TrackPoint(
+    val unix: Long,
+    val azDeg: Double,
+    val elDeg: Double,
+    val rangeRateKmS: Double? = null,
+)
 
 /** 一条可指向的过境：AOS 方位 + 最高仰角；不猜 AOS 以外的方位。 */
 data class PassTarget(
@@ -124,6 +132,39 @@ object PassTrack {
         }
         return track.last().azDeg to track.last().elDeg
     }
+
+    /** 径向速度（km/s，远离为正）线性插值；任一端缺测返回 null。 */
+    fun rangeRateAt(track: List<TrackPoint>, unix: Long): Double? {
+        if (track.isEmpty()) return null
+        val first = track.first()
+        val last = track.last()
+        if (unix <= first.unix) return first.rangeRateKmS
+        if (unix >= last.unix) return last.rangeRateKmS
+        for (i in 1 until track.size) {
+            val b = track[i]
+            if (unix <= b.unix) {
+                val a = track[i - 1]
+                val ra = a.rangeRateKmS ?: return null
+                val rb = b.rangeRateKmS ?: return null
+                val span = (b.unix - a.unix).toDouble()
+                if (span <= 0.0) return rb
+                return ra + (rb - ra) * ((unix - a.unix) / span)
+            }
+        }
+        return last.rangeRateKmS
+    }
+
+    /**
+     * 多普勒频移（Hz）：`f_d = -v_r/c · f0`，卫星远离为负。
+     * 径向速度缺测或频率非法时返回 null，不按 0 偏移冒充。
+     */
+    fun dopplerHz(track: List<TrackPoint>, unix: Long, freqHz: Double): Double? {
+        if (!freqHz.isFinite() || freqHz <= 0.0) return null
+        val rr = rangeRateAt(track, unix) ?: return null
+        return -rr * 1000.0 / SPEED_OF_LIGHT_MPS * freqHz
+    }
+
+    private const val SPEED_OF_LIGHT_MPS = 299_792_458.0
 }
 
 /** 把网关 JSON 压成一行摘要；缺字段写「—」，不猜值。 */
@@ -419,7 +460,8 @@ object GatewayFormat {
                 val el = num(s, "el") ?: return@forEach
                 if (!az.isFinite() || !el.isFinite()) return@forEach
                 if (az < 0.0 || az >= 360.0 || el < -90.0 || el > 90.0) return@forEach
-                track.add(TrackPoint(t, az, el))
+                val rangeRate = num(s, "range_rate_km_s")?.takeIf { it.isFinite() }
+                track.add(TrackPoint(t, az, el, rangeRate))
                 if (track.size >= 512) return@forEach
             }
             track.sortBy { it.unix }

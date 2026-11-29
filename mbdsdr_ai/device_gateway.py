@@ -1235,7 +1235,8 @@ def _compute_passes_payload(
         # 头显退回「只对 AOS」，不补点、不外推。
         try:
             row["track"] = sample_pass_track(
-                item["tle_lines"], station, item["pass"], num_points=24)
+                item["tle_lines"], station, item["pass"], num_points=24,
+                freq_hz=row.get("downlink_hz"))
         except Exception:
             row["track"] = []
         passes.append(row)

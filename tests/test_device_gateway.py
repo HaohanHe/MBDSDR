@@ -545,7 +545,13 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         for s in track:
             assert 0.0 <= s["az"] < 360.0
             assert -90.0 <= s["el"] <= 90.0
+            assert s["range_km"] > 0.0
+            assert -15.0 < s["range_rate_km_s"] < 15.0
+            assert -5_000.0 < s["doppler_hz"] < 5_000.0
         assert max(s["el"] for s in track) >= 9.0
+        # AOS 接近 → 正多普勒；LOS 远离 → 负多普勒（145.8 MHz 的 ISS）。
+        assert track[0]["doppler_hz"] > 0.0
+        assert track[-1]["doppler_hz"] < 0.0
 
 
 def test_tle_passes_provider_rejects_bad_args_and_empty_file(tmp_path):

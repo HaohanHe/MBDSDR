@@ -3343,6 +3343,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 多机线/42（README 补 NFM 收听（§338，提交后释放）） | 2026-11-29 13:20 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 面板 NFM/AM 模式（§339，提交后释放）） | 2026-11-29 13:23 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补 AM 收听（§339，提交后释放）） | 2026-11-29 13:23 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（HUD 过境多普勒提示（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（轨迹径向速度/多普勒解析（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（多普勒插值/符号用例（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补多普勒提示（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
+| `mbdsdr_ai/sat_passes.py` | 多机线/42（轨迹斜距/径向速度/多普勒（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 多机线/42（轨迹传入下行频点（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
+| `tests/test_device_gateway.py` | 多机线/42（轨迹多普勒断言（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15219,3 +15226,25 @@ PICO 真机出声与延迟未验收；AM/SSB/SSTV 仍不在头显。
 
 **边界**：AM 只有合成 IQ 单测，未在真实航空波段验收；无 AGC/静噪；
 PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
+## 340. 过境多普勒提示：SGP4 轨迹带径向速度（2026-11-29）
+
+**改动**
+- `sat_passes.sample_pass_track`：改走 `_range_and_rate`，每点增加
+  `range_km` / `range_rate_km_s`（远离为正）；传了合法 `freq_hz` 时再加
+  `doppler_hz`（唯一公式 `doppler_hz_from_range_rate`：`f_d=-v_r/c·f0`）。
+- `/passes` 生成轨迹时把该过境的公开 `downlink_hz` 传进去；查不到下行就
+  只给几何量，不算多普勒。
+- 头显 `TrackPoint` 收 `range_rate_km_s`；`PassTrack.rangeRateAt/dopplerHz`
+  线性插值，任一端缺测返回 null；HUD 只在轨迹时间范围内显示
+  「多普勒 ±x.x kHz（此刻）」，**不自动改调谐频率**。
+
+**验证**
+- 网关 `tests/test_device_gateway.py` **92 passed**：ISS 轨迹 24 点均有
+  range/range_rate/doppler，AOS 多普勒为正、LOS 为负，量级 <5 kHz。
+- `PassTargetTest` +2：-6→0→+6 km/s 轨迹在中点 -3、AOS 正/LOS 负、
+  频率非法为 null；缺 range_rate 时 `rangeRateAt/dopplerHz` 均为 null。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **479 用例 / 0 失败 / 1 跳过**。
+
+**边界**：只做提示、不自动补偿；轨迹外不外推；下行缺测不算 Doppler；
+真机 HUD 未目验。
