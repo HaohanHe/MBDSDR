@@ -3276,6 +3276,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（工作台不再重复打开主窗（见 322）） | 2026-11-29 12:16 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（记录 §322 工作台入口修正） | 2026-11-29 12:16 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14799,3 +14801,14 @@ A/B 分组跑（§315），不要整包直跑。
 **边界**
 - 只给 AOS 方位（不连续跟踪卫星）；依赖已配对权威端与本地 TLE 文件；
 - HUD 只在工作台配对并刷新过境后才有数据；未在 PICO 真机验证。
+## 322. 头显「工作台」不再重复打开主窗（2026-11-29）
+
+**问题**：`ImmersiveRoot` 的「工作台」先 `openSiblingWindows` 打开三个伴随窗，
+又额外 `openWindowContainer(SKY_ID="Default", tag="mbdsdr-sky")`。天球本身就是
+「头顶」，这条额外的 tag 既不是注册时的 tag，也没有必要；在真机上可能静默失败
+或开出重复主窗。
+
+**改动**：工作台只打开三个伴随窗（听见/回看/此刻），不碰主窗。
+
+**验证**：`assembleDebug --offline` 与 `testDebugUnitTest` 成功（424 用例）；
+窗口 tag 的真实落位仍需 PICO 真机验证。

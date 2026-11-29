@@ -976,8 +976,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                     }
                 })
                 Pill(text = "工作台", onClick = {
+                    // 天球本身就是「头顶」；工作台只补三个伴随窗，不再重复开主窗。
                     openSiblingWindows(navigator)
-                    navigator.openWindowContainer(WindowLayout.SKY_ID, "mbdsdr-sky", Bundle())
                 })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
