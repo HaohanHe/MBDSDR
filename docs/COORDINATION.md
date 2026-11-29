@@ -3414,6 +3414,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（收听文案（§357）） | 2026-11-29 14:45 | 本笔 |
 | `spatial/README.md` | 多机线/42（NFM 低通口径（§357）） | 2026-11-29 14:45 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§357 协调日志） | 2026-11-29 14:45 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/SstvVisDetector.kt` | 多机线/42（SSTV VIS 识别（§358）） | 2026-11-29 14:49 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SstvVisDetectorTest.kt` | 多机线/42（VIS 合成用例（§358）） | 2026-11-29 14:49 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（VIS 状态显示（§358）） | 2026-11-29 14:49 | 本笔 |
+| `spatial/README.md` | 多机线/42（VIS 口径（§358）） | 2026-11-29 14:49 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§358 协调日志） | 2026-11-29 14:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15662,3 +15667,23 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 
 **边界**：降低的是带外/邻道能量，安静频点仍不是静音（信道内底噪还在），
 所以静噪仍需另做；4.5 kHz 截止不适合音乐；真机听感与 PICO 扬声器未验收。
+## 358. SSTV VIS 模式识别（2026-11-29）
+
+**改动**
+- 新增 `dsp/SstvVisDetector`：48 kHz 单声道 PCM → 10 ms 窗 Goertzel
+  （1900/1200/1100/1300 Hz）→ 状态机走 VIS 握手（两段 1900 引导、
+  1200 间隔、7 位 LSB、偶校验、1200 停止位）；任意分块流式；
+  坏校验/缺停止位/中途跑偏都回到起点。
+- 识别到在 SDR 面板写「检测到 SSTV VIS：模式（VIS n；只识别模式，尚未出图）」；
+  未知码保留码值（不编造模式名）。停止收听/切模式即清空。
+- 面板“单声道”说明同步为「NFM 4.5 kHz 信道低通 / WFM 去加重 · 无静噪」。
+
+**验证**
+- `SstvVisDetectorTest` 5：Robot 36（带 1 kHz 前导）、未知码 77、
+  坏校验与缺停止位拒绝、纯噪声不触发、137 样本任意分块仍识别。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **522 用例 / 0 失败 / 2 跳过**。
+
+**边界**：只有合成握手验证，没有真实 SSTV 空中信号（本机 FC0012 覆盖
+22–948 MHz，暂时没有可听的 SSTV 信标）；VIS 之后的整行同步与图像像素
+解码未实现，所以文案明确写「尚未出图」；PICO 真机未目验。

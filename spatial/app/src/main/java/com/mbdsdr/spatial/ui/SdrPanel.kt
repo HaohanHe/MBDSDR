@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.audio.LiveAudioSink
@@ -37,6 +38,7 @@ import com.mbdsdr.spatial.sdr.IqWavRecorder
 import com.mbdsdr.spatial.sdr.SdrBookmark
 import com.mbdsdr.spatial.sdr.SdrBookmarkCodec
 import com.mbdsdr.spatial.sdr.SdrFormat
+import com.mbdsdr.spatial.dsp.SstvVisDetector
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sdr.SdrSession
 import com.mbdsdr.spatial.sdr.WaterfallBuffer
@@ -172,6 +174,9 @@ fun SdrPanel(
     var audioText by remember { mutableStateOf<String?>(null) }
     var audioGeneration by remember { mutableStateOf(0L) }
     var audioMode by remember { mutableStateOf(DemodMode.NFM) }
+    // SSTV VIS：只认「这是哪种模式」的握手，不承诺出图。
+    var sstvText by remember { mutableStateOf<String?>(null) }
+    val sstvHitRef = remember { AtomicReference<SstvVisDetector.Hit?>(null) }
 
     // 多普勒跟随：仅在有轨迹/下行频点且此刻在轨迹内时可用；每秒重调一次。
     var dopplerFollow by remember { mutableStateOf(false) }
@@ -297,6 +302,7 @@ fun SdrPanel(
         val chain = audioChainRef.getAndSet(null)
         listening = false
         chain?.sink?.let { runCatching { it.close() } }
+        sstvText = null
         if (note != null) audioText = note
     }
 
@@ -327,7 +333,7 @@ fun SdrPanel(
                     }
                     val sink = LiveAudioSink(demod.audioRateHz)
                     sink.start()
-                    AudioChain(demod, sink)
+                    AudioChain(demod, sink, SstvVisDetector(demod.audioRateHz))
                 }
             }
             val chain = opened.getOrNull()
@@ -682,6 +688,10 @@ fun SdrPanel(
                                         listening = false
                                         audioText = "收听已停止：$audioFailure"
                                     }
+                                    sstvHitRef.getAndSet(null)?.let { hit ->
+                                        sstvText = "检测到 SSTV VIS：${hit.modeName}" +
+                                            "（VIS ${hit.code}；只识别模式，尚未出图）"
+                                    }
                                 }
                             },
                             onIq = { buffer, offset, length ->
@@ -709,6 +719,8 @@ fun SdrPanel(
                                         )
                                         val n = chain.demod.processIq8(buffer, offset, length, out)
                                         if (n > 0) {
+                                            // VIS 识别在音频域，与出声并行；只存结果，不阻塞解码。
+                                            chain.vis.push(out, n)?.let { sstvHitRef.set(it) }
                                             val written = chain.sink.write(out, n)
                                             if (written < 0) {
                                                 if (audioChainRef.compareAndSet(chain, null)) {
@@ -969,7 +981,7 @@ fun SdrPanel(
                 Text(text = "WFM", style = PicoTheme.typography.bodySmall)
             }
             Text(
-                text = "单声道 · 未去加重/静噪",
+                text = "单声道 · NFM 4.5 kHz 信道低通 / WFM 去加重 · 无静噪",
                 style = PicoTheme.typography.bodySmall,
                 color = PicoTheme.colorTokens.LabelTertiaryAlpha,
             )
@@ -980,6 +992,13 @@ fun SdrPanel(
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )
+        sstvText?.let {
+            Text(
+                text = it,
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0xFF59E3FF),
+            )
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1161,4 +1180,5 @@ fun SdrPanel(
 private class AudioChain(
     val demod: IqAudioDemodulator,
     val sink: LiveAudioSink,
+    val vis: SstvVisDetector,
 )

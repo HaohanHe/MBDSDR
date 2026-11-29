@@ -272,6 +272,15 @@ NFM 解出 1309 个音频样本、RMS 29545。它验证的是协议/频谱/解�
 `SocketRtlTcpTransport` 另有一条**真实回环 TCP** 用例：本地假 rtl_tcp
 服务器走完问候头→3 条调谐命令→I/Q 读回，验证真实 socket 路径而非假连接。
 
+SSTV VIS 识别（实验）：收听时把 48 kHz PCM 同时喂给 `SstvVisDetector`，
+按 10 ms 窗做 Goertzel，走「1900 Hz 引导 → 1200 Hz 间隔 → 1900 Hz 引导 →
+7 位 + 偶校验 + 1200 Hz 停止位」的握手；识别到就在面板写
+「检测到 SSTV VIS：Robot 36（VIS 8；只识别模式，尚未出图）」。已登记
+Robot 36 / Martin M1/M2 / Scottie 1/2 / PD120/180，未知码保留码值。
+**只有合成握手验证**（含预置 1 kHz 前导、任意分块、坏校验/缺停止位拒绝、
+纯噪声不触发），没有接真实 SSTV 空中信号；VIS 之后的行同步与图像解码
+仍未实现。
+
 传输可注入（`GatewayTransport`），JVM 单测完全离线；默认实现是
 `HttpURLConnection`（6 s 超时）。主窗口「头顶」已接一个只读网关面板：
 填主机/端口/6 位配对码 →「配对」→「刷新全景」「刷新过境」，结果显示为
