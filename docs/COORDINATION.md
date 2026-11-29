@@ -3272,6 +3272,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（头显 HUD 授时/恒星时+示例站址诚实提示（见 320）） | 2026-11-29 12:11 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SkyOrientationTest.kt` | 多机线/42（头显 HUD 授时/恒星时+示例站址诚实提示（见 320）） | 2026-11-29 12:11 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（头显 HUD 授时/恒星时+示例站址诚实提示（见 320）） | 2026-11-29 12:11 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14774,3 +14778,24 @@ A/B 分组跑（§315），不要整包直跑。
   UTC `2026-11-29T04:10:22Z` 完整；`ANTENNA OPEN` 告警如实保留。
   30 s 前的 10 s 窗口曾 `no_fix`（0 星），说明冷启动/天线条件确实影响，
   不能把短窗口失败当成端口问题。
+## 321. 头显：下一过境 → 对准 AOS 方位（2026-11-29）
+
+**动机**：用户要的闭环是「点卫星 → 告诉我是啥/需要什么 → 指向 → 接收」。
+头显不能只显示一句过境摘要，至少要把「下一颗可追的卫星在哪个方位」变成可执行动作。
+
+**改动**
+- `GatewayUiState` 新增 `nextPassName/riseUnix/peakUnix/riseAzDeg/maxAltDeg`；
+  `refreshPasses` 只在成功回执上写入，失败保留旧值并由既有 `passesStale` 标记。
+- `GatewayFormat.nextPass(json, nowUnix)`：选 `peak_unix` 尚未过去（容差 60 s）
+  的最早过境；**缺 `rise_az_deg` 直接返回 null**，不拿最高仰角硬凑方向。
+- 天球 HUD 显示「下一过境：名称 HH:mm Z · 最高 x° · AOS 方位 y°」，
+  「对准 AOS」把瞄准标记转到 AOS 方位 + 5° 高度（手动接管，关闭手随）。
+
+**验证**
+- `assembleDebug --offline` / `testDebugUnitTest` 成功；
+  **424 用例 / 0 失败 / 1 跳过**。
+- 新增 `PassTargetTest` 4 条：最早可追、已过境拒绝、缺 AOS 方位不猜、空表。
+
+**边界**
+- 只给 AOS 方位（不连续跟踪卫星）；依赖已配对权威端与本地 TLE 文件；
+- HUD 只在工作台配对并刷新过境后才有数据；未在 PICO 真机验证。

@@ -61,6 +61,21 @@ data class GatewayUiState(
     val rosterText: String = "",
     /** 逐设备位姿一行（M3 消费端）；未取到时为空。 */
     val posesText: String = "",
+    /** 下一条仍可追的过境（来自 `/passes` 的结构化字段）；空名 = 没有。 */
+    val nextPassName: String = "",
+    val nextPassRiseUnix: Long = 0L,
+    val nextPassPeakUnix: Long = 0L,
+    val nextPassRiseAzDeg: Double? = null,
+    val nextPassMaxAltDeg: Double? = null,
+)
+
+/** 一条可指向的过境：AOS 方位 + 最高仰角；不猜 AOS 以外的方位。 */
+data class PassTarget(
+    val name: String,
+    val riseUnix: Long,
+    val peakUnix: Long,
+    val riseAzDeg: Double,
+    val maxAltDeg: Double,
 )
 
 /** 把网关 JSON 压成一行摘要；缺字段写「—」，不猜值。 */
@@ -265,6 +280,29 @@ object GatewayFormat {
         }
         val more = if (passes.size() > limit) " …" else ""
         return "过境 $count 条：" + rows.joinToString(" / ") + more
+    }
+
+    /**
+     * 下一条还能追的过境：只在 `peak_unix` 尚未过去太久时返回；AOS 方位缺失
+     * 就返回 null（没有方位就不能「对准」，不拿最高仰角硬凑一个方向）。
+     */
+    fun nextPass(json: JsonObject, nowUnix: Long): PassTarget? {
+        val passes = json.getAsJsonArray("passes") ?: return null
+        val candidates = ArrayList<PassTarget>()
+        for (el in passes) {
+            if (!el.isJsonObject) continue
+            val p = el.asJsonObject
+            val name = p.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val rise = num(p, "rise_unix")?.toLong() ?: continue
+            val peak = num(p, "peak_unix")?.toLong() ?: rise
+            val riseAz = num(p, "rise_az_deg") ?: continue
+            val maxAlt = num(p, "max_alt_deg") ?: continue
+            if (!riseAz.isFinite() || !maxAlt.isFinite()) continue
+            if (peak < nowUnix - 60L) continue
+            candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt))
+        }
+        return candidates.minByOrNull { it.riseUnix }
     }
 
     /**
@@ -947,19 +985,27 @@ class GatewayController(
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
         if (!begin(request, "读取过境中…")) return
-        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+        val nowUnix = System.currentTimeMillis() / 1000
+        val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.passesStale,
                     current.passesText.isNotBlank(), "过境", e.message ?: "未知错误")
             }
         }) {
-            GatewayFormat.passesSummary(client.passes(request.token))
+            val json = client.passes(request.token)
+            GatewayFormat.passesSummary(json) to GatewayFormat.nextPass(json, nowUnix)
         } ?: return
+        val (summary, target) = parsed
         commitIfCurrent(request) {
             it.copy(
                 busy = false,
                 passesText = summary,
                 passesStale = false,
+                nextPassName = target?.name ?: "",
+                nextPassRiseUnix = target?.riseUnix ?: 0L,
+                nextPassPeakUnix = target?.peakUnix ?: 0L,
+                nextPassRiseAzDeg = target?.riseAzDeg,
+                nextPassMaxAltDeg = target?.maxAltDeg,
                 status = "过境已更新")
         }
     }

@@ -1013,6 +1013,29 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0x99F4EAD8),
             )
+            val nextPass = state.gatewaySnapshot
+            if (nextPass.nextPassName.isNotBlank() && nextPass.nextPassRiseAzDeg != null) {
+                val passUtc = DateTimeFormatter.ofPattern("HH:mm")
+                    .withZone(ZoneOffset.UTC)
+                    .format(Instant.ofEpochSecond(nextPass.nextPassRiseUnix))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "下一过境：${nextPass.nextPassName} $passUtc Z · 最高 " +
+                            "${String.format("%.0f", nextPass.nextPassMaxAltDeg ?: 0.0)}° · " +
+                            "AOS 方位 ${String.format("%.0f", nextPass.nextPassRiseAzDeg)}°",
+                        style = PicoTheme.typography.bodySmall,
+                        color = Color(0xFF59E3FF),
+                    )
+                    Pill(text = "对准 AOS", onClick = {
+                        followHand = false
+                        aimAz = nextPass.nextPassRiseAzDeg!!
+                        aimAlt = 5.0
+                    })
+                }
+            }
         }
     }
 }
