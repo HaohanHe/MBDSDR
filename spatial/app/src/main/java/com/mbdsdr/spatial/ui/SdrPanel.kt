@@ -342,7 +342,7 @@ fun SdrPanel(
             audioChainRef.set(chain)
             listening = true
             audioText = "收听中：${modeLabel(mode)} · 音频 ${chain.demod.audioRateHz} Hz" +
-                "（未去加重/静噪；只在头显出声）"
+                "（NFM 4.5 kHz 信道低通；WFM 有去加重；静噪未做；只在头显出声）"
         }
     }
 

@@ -38,6 +38,59 @@ class NfmDemodulatorTest {
 
     private fun capacity(bytes: Int, decimation: Int): Int = bytes / 2 / decimation + 1
 
+    /** 单音 FM + 一个可选的加性单音干扰（模拟邻道强信号）。 */
+    private fun fmIqWithTone(
+        sampleRate: Int,
+        seconds: Double,
+        toneHz: Double,
+        deviationHz: Double,
+        interfererHz: Double,
+        interfererAmp: Double,
+        amplitude: Double = 40.0,
+    ): ByteArray {
+        val n = (sampleRate * seconds).roundToInt()
+        val bytes = ByteArray(n * 2)
+        var phase = 0.0
+        for (k in 0 until n) {
+            val t = k.toDouble() / sampleRate
+            phase += 2.0 * PI * deviationHz * sin(2.0 * PI * toneHz * t) / sampleRate
+            val i = amplitude * cos(phase) +
+                interfererAmp * cos(2.0 * PI * interfererHz * t)
+            val q = amplitude * sin(phase) +
+                interfererAmp * sin(2.0 * PI * interfererHz * t)
+            bytes[k * 2] = (127.5 + i).roundToInt().coerceIn(0, 255).toByte()
+            bytes[k * 2 + 1] = (127.5 + q).roundToInt().coerceIn(0, 255).toByte()
+        }
+        return bytes
+    }
+
+    private fun rmsOf(bytes: ByteArray): Double {
+        val demod = NfmDemodulator(240_000, 48_000)
+        val out = ShortArray(capacity(bytes.size, demod.decimation))
+        val n = demod.processIq8(bytes, 0, bytes.size, out)
+        var sum = 0.0
+        for (i in 0 until n) sum += out[i].toDouble() * out[i]
+        return sqrt(sum / n)
+    }
+
+    @Test
+    fun rejectsAdjacentChannelInterfererInsteadOfSaturating() {
+        val clean = fmIqWithTone(
+            240_000, 0.2, toneHz = 1_000.0, deviationHz = 1_000.0,
+            interfererHz = 0.0, interfererAmp = 0.0)
+        val interfered = fmIqWithTone(
+            240_000, 0.2, toneHz = 1_000.0, deviationHz = 1_000.0,
+            interfererHz = 20_000.0, interfererAmp = 60.0)
+        val cleanRms = rmsOf(clean)
+        val interferedRms = rmsOf(interfered)
+        assertTrue("干净信号应可解调（RMS=$cleanRms）", cleanRms in 1_000.0..15_000.0)
+        // 合成对照：不滤波时 +20 kHz 强干扰把鉴频器推到满幅（RMS≈32767）；
+        // 有 4.5 kHz 信道低通时应回到与干净信号同量级。
+        assertTrue("干扰未被抑制（clean=$cleanRms interfered=$interferedRms）",
+            interferedRms < cleanRms * 1.2)
+        assertTrue("鉴频器仍接近满幅（RMS=$interferedRms）", interferedRms < 20_000.0)
+    }
+
     @Test
     fun decimatesToRequestedAudioRate() {
         val demod = NfmDemodulator(sampleRateHz = 2_400_000, requestedAudioHz = 48_000)

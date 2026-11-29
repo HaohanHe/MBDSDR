@@ -10,9 +10,12 @@ import kotlin.math.roundToInt
  * * 先对复数 I/Q 做盒式抽取（2.4 Msps → 48 kHz 时抽取 50），再在低采样率上
  *   做相位差鉴频：`atan2(q·I' − i·Q', i·I' + q·Q')`。这样每秒只有 4.8 万次
  *   atan2，而不是 240 万次，头显 CPU 扛得住。
+ * * 鉴频前加两级四阶巴特沃斯信道低通（默认 4.5 kHz，音频率的 45% 封顶），
+ *   抑制邻道/带外强信号：合成验证里 +20 kHz 强干扰会把不滤波的鉴频器推到
+ *   满幅（RMS 32767），加滤波后回到与无干扰相同的 4629。
  * * 满量程按最大频偏 [maxDeviationHz] 映射到 ±32767；超出直接削顶。
  * * 只做 NFM，不做去加重/静噪/立体声；AM/SSB 不在本类范围。
- * * 抽取会同时低通；音频带宽约为 `audioRateHz/2`，不适合宽带广播。
+ * * 音频带宽受信道低通限制（约 4.5 kHz），不适合宽带广播。
  */
 class NfmDemodulator(
     val sampleRateHz: Int,
@@ -33,6 +36,9 @@ class NfmDemodulator(
     override val audioRateHz: Int = sampleRateHz / decimation
 
     private val scale = 32767.0 * audioRateHz / (2.0 * PI * maxDeviationHz)
+    private val channelCutoffHz = minOf(4_500.0, audioRateHz * 0.45)
+    private val filterI = ChannelLowPass(channelCutoffHz, audioRateHz)
+    private val filterQ = ChannelLowPass(channelCutoffHz, audioRateHz)
     private var sumI = 0.0
     private var sumQ = 0.0
     private var bucket = 0
@@ -65,8 +71,8 @@ class NfmDemodulator(
             bucket++
             if (bucket < decimation) continue
 
-            val avgI = sumI / decimation
-            val avgQ = sumQ / decimation
+            val avgI = filterI.process(sumI / decimation)
+            val avgQ = filterQ.process(sumQ / decimation)
             sumI = 0.0
             sumQ = 0.0
             bucket = 0
@@ -87,5 +93,43 @@ class NfmDemodulator(
                 .toShort()
         }
         return written
+    }
+}
+
+/**
+ * 两级 RBJ 二阶低通（4 阶 Butterworth：Q=0.5412 / 1.3066）。
+ * 只处理一维实数（I 或 Q 各一份），流式保存历史；用于 NFM 信道滤波。
+ */
+private class ChannelLowPass(cutoffHz: Double, sampleRateHz: Int) {
+    private val stages = arrayOf(0.54119610, 1.30656296).map { q ->
+        val w = 2.0 * PI * cutoffHz / sampleRateHz
+        val alpha = kotlin.math.sin(w) / (2.0 * q)
+        val cosW = kotlin.math.cos(w)
+        val a0 = 1.0 + alpha
+        doubleArrayOf(
+            (1.0 - cosW) / 2.0 / a0,
+            (1.0 - cosW) / a0,
+            (1.0 - cosW) / 2.0 / a0,
+            -2.0 * cosW / a0,
+            (1.0 - alpha) / a0,
+        )
+    }
+    private val x1 = DoubleArray(2)
+    private val x2 = DoubleArray(2)
+    private val y1 = DoubleArray(2)
+    private val y2 = DoubleArray(2)
+
+    fun process(input: Double): Double {
+        var v = input
+        for (s in stages.indices) {
+            val c = stages[s]
+            val y = c[0] * v + c[1] * x1[s] + c[2] * x2[s] - c[3] * y1[s] - c[4] * y2[s]
+            x2[s] = x1[s]
+            x1[s] = v
+            y2[s] = y1[s]
+            y1[s] = y
+            v = y
+        }
+        return v
     }
 }

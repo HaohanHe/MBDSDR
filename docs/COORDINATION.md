@@ -3409,6 +3409,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 多机线/42（融合指向用例（§356）） | 2026-11-29 14:39 | 本笔 |
 | `spatial/README.md` | 多机线/42（按手机指口径（§356）） | 2026-11-29 14:39 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§356 协调日志） | 2026-11-29 14:39 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/NfmDemodulator.kt` | 多机线/42（NFM 信道低通（§357）） | 2026-11-29 14:45 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/NfmDemodulatorTest.kt` | 多机线/42（邻道抑制用例（§357）） | 2026-11-29 14:45 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（收听文案（§357）） | 2026-11-29 14:45 | 本笔 |
+| `spatial/README.md` | 多机线/42（NFM 低通口径（§357）） | 2026-11-29 14:45 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§357 协调日志） | 2026-11-29 14:45 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15632,3 +15637,28 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 **边界**：融合是权威端对最近观测的加权快照，不是持续姿态；网关侧观测超过
 2 s 已丢弃，头显再叠 10 秒上限；不做后台轮询；手机 IMU/磁力计精度与真机
 指向误差未验收。
+## 357. NFM 信道低通（2026-11-29）
+
+**缘起（负结果先记）**：原打算加静噪，先用真机量 NFM 音频 RMS：
+145.8 MHz 30558、400 MHz 29557、100.1 MHz 28227——安静频点和强广播
+几乎一样，说明当前 NFM 输出被宽带噪声占满，按音频电平做静噪只会乱开合。
+根因是「盒式抽取后直接鉴频」，没有信道滤波。
+
+**改动**
+- `NfmDemodulator`：抽取到约 48 kHz 后，对 I/Q 各做两级 RBJ 二阶低通
+  （4 阶 Butterworth，Q=0.5412/1.3066，截止 4.5 kHz 或音频率 45% 取小），
+  再相位差鉴频；满量程/削顶口径不变。
+- 面板收听文案改为「NFM 4.5 kHz 信道低通；WFM 有去加重；静噪未做」。
+
+**验证**
+- `NfmDemodulatorTest` +1：干净 1 kHz 可解调（RMS 在 1k–15k）；
+  叠加 +20 kHz、幅度 1.5 倍于信号的干扰后，RMS < 干净值 ×1.2 且 <20000。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **517 用例 / 0 失败 / 2 跳过**（既有 NFM/AM/WFM 用例全绿）。
+- 合成对照（Python 同一算法，8-bit IQ）：不滤波时干扰把鉴频器推到
+  满幅 RMS 32767；加 4.5 kHz 低通后 4623，与无干扰 4622 一致。
+- 真机安静频点（FC0012，2.4 MS/s，同段 IQ）：未经/经滤波的 NFM RMS
+  145.8 MHz 29145→16897、400 MHz 28224→16453、100.1 MHz 28128→19631。
+
+**边界**：降低的是带外/邻道能量，安静频点仍不是静音（信道内底噪还在），
+所以静噪仍需另做；4.5 kHz 截止不适合音乐；真机听感与 PICO 扬声器未验收。
