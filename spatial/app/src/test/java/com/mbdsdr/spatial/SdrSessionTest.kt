@@ -35,8 +35,8 @@ class SdrSessionTest {
 
     private val header = bytes(
         0x52, 0x54, 0x4C, 0x30,
-        0x05, 0x00, 0x00, 0x00,
-        0x1D, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x05,
+        0x00, 0x00, 0x00, 0x1D,
     )
 
     private fun leaseJson(
@@ -286,8 +286,8 @@ class SdrSessionTest {
 
         // 调谐命令：采样率 → 频率 → 增益模式 → 增益 → ppm
         assertEquals(5, conn.writes.size)
-        assertArrayEquals(bytes(0x02, 0x00, 0x9F, 0x24, 0x00), conn.writes[0])
-        assertArrayEquals(bytes(0x01, 0x00, 0xE1, 0xF5, 0x05), conn.writes[1])
+        assertArrayEquals(bytes(0x02, 0x00, 0x24, 0x9F, 0x00), conn.writes[0])
+        assertArrayEquals(bytes(0x01, 0x05, 0xF5, 0xE1, 0x00), conn.writes[1])
 
         val iq = ByteArray(8)
         assertEquals(4, session.readIq(iq))

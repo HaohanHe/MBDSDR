@@ -36,8 +36,8 @@ class RtlTcpSocketTransportTest {
     fun realSocketHandshakeTuneAndIq() {
         val header = bytes(
             0x52, 0x54, 0x4C, 0x30,
-            0x05, 0x00, 0x00, 0x00,
-            0x1D, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x05,
+            0x00, 0x00, 0x00, 0x1D,
         )
         val iq = bytes(1, 2, 3, 4)
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
@@ -79,8 +79,8 @@ class RtlTcpSocketTransportTest {
             assertTrue(done.await(3, TimeUnit.SECONDS))
 
             assertEquals(3, commands.size)
-            assertArrayEquals(bytes(0x02, 0x00, 0x9F, 0x24, 0x00), commands[0])
-            assertArrayEquals(bytes(0x01, 0x40, 0xBB, 0xB0, 0x08), commands[1])
+            assertArrayEquals(bytes(0x02, 0x00, 0x24, 0x9F, 0x00), commands[0])
+            assertArrayEquals(bytes(0x01, 0x08, 0xB0, 0xBB, 0x40), commands[1])
             assertArrayEquals(bytes(0x03, 0x00, 0x00, 0x00, 0x00), commands[2])
 
             val buffer = ByteArray(4)

@@ -60,6 +60,9 @@ fun SdrPanel(
     onPresetConsumed: () -> Unit = {},
 ) {
     var freqText by remember { mutableStateOf("145.800") }
+    // 增益留空＝AGC；PPM 默认 0。两者都在「开始接收」时下发，运行中改不生效。
+    var gainText by remember { mutableStateOf("") }
+    var ppmText by remember { mutableStateOf("0") }
     // 天球「开收」带来的下行频点：只预填，不自动开始（接收仍要人确认）。
     LaunchedEffect(presetMhz) {
         val mhz = presetMhz
@@ -292,6 +295,16 @@ fun SdrPanel(
             status = "频率需为 MHz 数值（24–1766），例如 145.800"
             return
         }
+        val gain = SdrFormat.parseGainInput(gainText)
+        if (gain is SdrFormat.GainInput.Invalid) {
+            status = "增益需为 0–49.6 dB；留空或填 auto 表示自动（AGC）"
+            return
+        }
+        val gainTenthDb = (gain as? SdrFormat.GainInput.Manual)?.tenthDb
+        val ppm = SdrFormat.parsePpm(ppmText) ?: run {
+            status = "PPM 需为 -1000–1000 的整数（留空按 0）"
+            return
+        }
         val generation = gateway.currentConnectionGeneration()
         val operation = coordinator.beginStart() ?: return
         sessionOperation = operation
@@ -312,6 +325,8 @@ fun SdrPanel(
                         role = st.role,
                         centerHz = requestedHz,
                         sampleRateHz = SdrSession.DEFAULT_SAMPLE_RATE_HZ,
+                        gainTenthDb = gainTenthDb,
+                        ppm = ppm,
                     )
                 }
                 if (!coordinator.completeStart(operation, sdr) ||
@@ -327,7 +342,9 @@ fun SdrPanel(
                 val connectionText = "已连接 ${info.endpointHost}:${info.endpointPort}" +
                     " · tuner ${info.tunerType}" +
                     " · 中心 ${SdrFormat.formatCenterMhz(info.centerHz)}" +
-                    " · 跨度 ${SdrFormat.formatSpanMhz(info.sampleRateHz / 2.0)}"
+                    " · 跨度 ${SdrFormat.formatSpanMhz(info.sampleRateHz / 2.0)}" +
+                    " · 增益 ${SdrFormat.formatGainDb(gainTenthDb)}" +
+                    " · PPM $ppm"
                 status = "$connectionText · 等待频谱首帧"
                 job = scope.launch(Dispatchers.IO) {
                     try {
@@ -477,6 +494,45 @@ fun SdrPanel(
                 )
             }
         }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "增益",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+            )
+            TextField(
+                value = gainText,
+                onValueChange = { input ->
+                    gainText = input.filter { it.isDigit() || it == '.' }.take(5)
+                },
+                modifier = Modifier.width(70.dp),
+            )
+            Text(
+                text = "dB（空=自动）",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+            TextField(
+                value = ppmText,
+                onValueChange = { input ->
+                    ppmText = input.filter { it.isDigit() || it == '-' }.take(5)
+                },
+                modifier = Modifier.width(60.dp),
+            )
+            Text(
+                text = "PPM",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+        }
+        Text(
+            text = "增益 0–49.6 dB；PPM -1000–1000；都在「开始接收」时下发，运行中改下次生效",
+            style = PicoTheme.typography.bodySmall,
+            color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+        )
         Text(
             text = status,
             style = PicoTheme.typography.bodySmall,

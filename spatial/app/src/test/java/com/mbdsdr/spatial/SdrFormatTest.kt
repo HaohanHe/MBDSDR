@@ -3,6 +3,7 @@ package com.mbdsdr.spatial
 import com.mbdsdr.spatial.sdr.SdrFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** SDR 面板输入/展示（纯函数）：频率解析、归一化、跨度文案。 */
@@ -118,6 +119,40 @@ class SdrFormatTest {
             SdrFormat.peakBins(floatArrayOf(Float.NaN, 1f, Float.NaN)))
         assertEquals(listOf(1),
             SdrFormat.peakBins(floatArrayOf(Float.NaN, 10f, Float.NaN)))
+    }
+
+    @Test
+    fun parsesGainAndPpmWithoutGuessing() {
+        assertTrue(SdrFormat.parseGainInput("") is SdrFormat.GainInput.Auto)
+        assertTrue(SdrFormat.parseGainInput(" auto ") is SdrFormat.GainInput.Auto)
+        assertTrue(SdrFormat.parseGainInput("自动") is SdrFormat.GainInput.Auto)
+        assertEquals(
+            123,
+            (SdrFormat.parseGainInput("12.3") as SdrFormat.GainInput.Manual).tenthDb,
+        )
+        assertEquals(
+            0,
+            (SdrFormat.parseGainInput("0") as SdrFormat.GainInput.Manual).tenthDb,
+        )
+        assertEquals(
+            496,
+            (SdrFormat.parseGainInput("49.6") as SdrFormat.GainInput.Manual).tenthDb,
+        )
+        for (bad in listOf("49.7", "-0.1", "abc", "NaN", "Infinity")) {
+            assertTrue("应当拒绝：$bad",
+                SdrFormat.parseGainInput(bad) is SdrFormat.GainInput.Invalid)
+        }
+
+        assertEquals("自动", SdrFormat.formatGainDb(null))
+        assertEquals("12.3 dB", SdrFormat.formatGainDb(123))
+
+        assertEquals(0, SdrFormat.parsePpm(""))
+        assertEquals(0, SdrFormat.parsePpm("   "))
+        assertEquals(-12, SdrFormat.parsePpm("-12"))
+        assertEquals(1000, SdrFormat.parsePpm("1000"))
+        for (bad in listOf("1001", "-1001", "1.5", "abc")) {
+            assertNull("应当拒绝：$bad", SdrFormat.parsePpm(bad))
+        }
     }
 
     @Test

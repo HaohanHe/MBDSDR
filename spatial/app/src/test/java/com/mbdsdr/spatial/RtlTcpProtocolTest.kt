@@ -16,33 +16,33 @@ class RtlTcpProtocolTest {
         ByteArray(v.size) { v[it].toByte() }
 
     @Test
-    fun commandEncodesLittleEndianUint32() {
+    fun commandEncodesNetworkOrderUint32() {
         assertArrayEquals(
-            bytes(0x01, 0x00, 0xE1, 0xF5, 0x05),
+            bytes(0x01, 0x05, 0xF5, 0xE1, 0x00),
             RtlTcpProtocol.setCenterFrequency(100_000_000L),
         )
         assertArrayEquals(
-            bytes(0x02, 0x00, 0x9F, 0x24, 0x00),
+            bytes(0x02, 0x00, 0x24, 0x9F, 0x00),
             RtlTcpProtocol.setSampleRate(2_400_000),
         )
-        assertArrayEquals(bytes(0x03, 0x01, 0x00, 0x00, 0x00),
+        assertArrayEquals(bytes(0x03, 0x00, 0x00, 0x00, 0x01),
             RtlTcpProtocol.setGainMode(manual = true))
         assertArrayEquals(bytes(0x03, 0x00, 0x00, 0x00, 0x00),
             RtlTcpProtocol.setGainMode(manual = false))
-        assertArrayEquals(bytes(0x04, 0x2C, 0x01, 0x00, 0x00),
+        assertArrayEquals(bytes(0x04, 0x00, 0x00, 0x01, 0x2C),
             RtlTcpProtocol.setGainTenthDb(300))
-        assertArrayEquals(bytes(0x08, 0x01, 0x00, 0x00, 0x00),
+        assertArrayEquals(bytes(0x08, 0x00, 0x00, 0x00, 0x01),
             RtlTcpProtocol.setAgcMode(true))
     }
 
     @Test
     fun negativePpmIsTwoComplementUint32() {
         assertArrayEquals(
-            bytes(0x05, 0xFD, 0xFF, 0xFF, 0xFF),
+            bytes(0x05, 0xFF, 0xFF, 0xFF, 0xFD),
             RtlTcpProtocol.setFrequencyCorrection(-3),
         )
         assertArrayEquals(
-            bytes(0x05, 0x64, 0x00, 0x00, 0x00),
+            bytes(0x05, 0x00, 0x00, 0x00, 0x64),
             RtlTcpProtocol.setFrequencyCorrection(100),
         )
     }
@@ -73,8 +73,8 @@ class RtlTcpProtocolTest {
     fun parsesServerHeaderAndRejectsBadMagic() {
         val header = bytes(
             0x52, 0x54, 0x4C, 0x30, // RTL0
-            0x05, 0x00, 0x00, 0x00, // tuner type 5
-            0x1D, 0x00, 0x00, 0x00, // 29 档增益
+            0x00, 0x00, 0x00, 0x05, // tuner type 5（网络字节序）
+            0x00, 0x00, 0x00, 0x1D, // 29 档增益
         )
         val parsed = RtlTcpProtocol.parseHeader(header)!!
         assertEquals(5, parsed.tunerType)

@@ -10,6 +10,46 @@ import kotlin.math.roundToLong
  */
 object SdrFormat {
 
+    /** 增益输入：留空/auto/自动＝AGC；手填 dB 换算成 0.1 dB；其余非法不猜。 */
+    sealed class GainInput {
+        object Auto : GainInput()
+        data class Manual(val tenthDb: Int) : GainInput()
+        object Invalid : GainInput()
+    }
+
+    /**
+     * 解析增益输入（dB）：`""`/`auto`/`自动` → [GainInput.Auto]；
+     * `0`–`49.6` → [GainInput.Manual]（0.1 dB 步进）；非法/越界 → [GainInput.Invalid]。
+     */
+    fun parseGainInput(text: String): GainInput {
+        val raw = text.trim()
+        if (raw.isEmpty() || raw.equals("auto", ignoreCase = true) || raw == "自动") {
+            return GainInput.Auto
+        }
+        val db = raw.toDoubleOrNull() ?: return GainInput.Invalid
+        if (!db.isFinite() || db < 0.0 ||
+            db > RtlTcpProtocol.MAX_GAIN_TENTH_DB / 10.0
+        ) {
+            return GainInput.Invalid
+        }
+        return GainInput.Manual(Math.round(db * 10.0).toInt())
+    }
+
+    /**
+     * 解析 PPM 校正：留空 → 0；整数且在 -1000–1000 → 值；其余 null（不猜）。
+     */
+    fun parsePpm(text: String): Int? {
+        val raw = text.trim()
+        if (raw.isEmpty()) return 0
+        val ppm = raw.toIntOrNull() ?: return null
+        if (ppm !in RtlTcpProtocol.MIN_PPM..RtlTcpProtocol.MAX_PPM) return null
+        return ppm
+    }
+
+    /** 0.1 dB 单位 → 「自动」或「12.3 dB」。 */
+    fun formatGainDb(tenthDb: Int?): String =
+        tenthDb?.let { String.format(java.util.Locale.US, "%.1f dB", it / 10.0) } ?: "自动"
+
     /**
      * 把「MHz」输入解析成 Hz：允许 `145.8` / ` 145.800 ` / `24`。
      * 非法、非有限或超出 rtl_tcp 频率范围返回 null（不猜默认值）。

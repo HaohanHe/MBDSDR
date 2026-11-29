@@ -3327,6 +3327,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（头显 SDR 基带录制 UI 与生命周期（本笔提交后释放）） | 2026-11-29 12:53 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SpectrumReader.kt` | 多机线/42（读帧循环新增 onIq 回调供基带录制（本笔提交后释放）） | 2026-11-29 12:53 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补基带录制口径与边界（本笔提交后释放）） | 2026-11-29 12:53 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 面板增益/PPM 输入（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrFormat.kt` | 多机线/42（增益/PPM 解析（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/RtlTcpProtocol.kt` | 多机线/42（rtl_tcp 网络字节序修正（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 记录字节序修正与增益/PPM（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/RtlTcpProtocolTest.kt` | 多机线/42（大端字节序期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/RtlTcpClientTest.kt` | 多机线/42（大端命令/头期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 多机线/42（大端命令/头期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/RtlTcpSocketTransportTest.kt` | 多机线/42（回环 socket 大端期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15103,3 +15111,27 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：只录不解调；2.4 Msps 下约 15 分钟到 4 GiB；中途杀进程留下长度 0
 的文件；未在 PICO 真机录过真实 IQ，写盘速率/剩余空间/长时间稳定性未验收。
+## 335. 头显 SDR 增益/PPM + rtl_tcp 字节序修正（2026-11-29）
+
+**改动**
+- `SdrFormat.parseGainInput/parsePpm/formatGainDb`：增益留空/auto=AGC，
+  0–49.6 dB 手动态；PPM -1000–1000；越界/非数返回 Invalid/null。
+- `SdrPanel` 加增益/PPM 输入，启动时经 `SdrSession.start` 下发，
+  连接摘要写「增益 … · PPM …」；非法输入本地拒，不发请求。
+- **修正** `RtlTcpProtocol`：rtl_tcp 问候头与 5 字节命令参数都是网络字节序
+  （大端），原实现按小端收发。2026-11-29 用本机 rtl_tcp 实机探测：
+  FC0012 头为 `…00000002 00000005`；小端命令让服务端打印
+  `set sample rate 10429440` / `set freq -1603799291` / `set gain 2063597568` 等
+  垃圾值。修正后服务端日志为 `set sample rate 2400000` / `set freq 100100000` /
+  `set gain mode 1` / `set gain 123` / `set freq correction -3`，并读到 I/Q。
+- 单测与回环测试的期望字节全部改为大端。
+
+**验证**
+- `SdrFormatTest` +1；`RtlTcpProtocolTest`/`RtlTcpClientTest`/`SdrSessionTest`/
+  `RtlTcpSocketTransportTest` 改为大端期望。
+- `assembleDebug --offline` + `testDebugUnitTest` → **453 用例 / 0 失败 / 1 跳过**。
+- 真机：RTL-SDR FC0012，经本机 `rtl_tcp` 完整握手/调谐/读 512 字节 I/Q；
+  服务端命令日志逐条核对（见上）。
+
+**边界**：增益为 rtl_tcp 手动态，实际档位由 tuner 就近取；PPM 只下发，
+未用已知信标测频偏；头显 UI 未在 PICO 真机目验。

@@ -6,6 +6,11 @@ package com.mbdsdr.spatial.net
  * 只做**纯字节**编解码：12 字节头、5 字节命令、8-bit I/Q 归一化。
  * 不建立 socket、不决定连接时机——授权（`/sdr/lease`）与真正连接仍由上层负责。
  * 数值边界与桌面/手机端的 SDR 范围保持一致，越界直接抛错，不发半条命令。
+ *
+ * 字节序：rtl_tcp 的问候头与命令参数都是**网络字节序（大端）**。
+ * 2026-11-29 用本机 rtl_tcp 实机探测：FC0012 的头是
+ * `52 54 4c 30 00 00 00 02 00 00 00 05`（tuner=2、5 档增益），
+ * 按小端解析会得到 0x02000000/0x05000000；因此这里统一按大端编解码。
  */
 object RtlTcpProtocol {
     /** 服务端问候头魔数；ASCII `RTL0`。 */
@@ -47,8 +52,8 @@ object RtlTcpProtocol {
         for (i in MAGIC.indices) {
             if (bytes[offset + i] != MAGIC[i]) return null
         }
-        val tuner = uint32Le(bytes, offset + 4)
-        val gains = uint32Le(bytes, offset + 8)
+        val tuner = uint32Be(bytes, offset + 4)
+        val gains = uint32Be(bytes, offset + 8)
         return Header(tunerType = tuner, gainCount = gains)
     }
 
@@ -108,19 +113,20 @@ object RtlTcpProtocol {
         return pairs
     }
 
+    /** 命令 = 1 字节 cmd + 4 字节大端参数；rtl_tcp 端用 htonl 收发。 */
     private fun command(cmd: Int, value: Long): ByteArray {
         val out = ByteArray(COMMAND_BYTES)
         out[0] = cmd.toByte()
         for (i in 0 until 4) {
-            out[1 + i] = ((value shr (8 * i)) and 0xFF).toByte()
+            out[1 + i] = ((value shr (8 * (3 - i))) and 0xFF).toByte()
         }
         return out
     }
 
-    private fun uint32Le(bytes: ByteArray, offset: Int): Int {
+    private fun uint32Be(bytes: ByteArray, offset: Int): Int {
         var v = 0L
         for (i in 0 until 4) {
-            v = v or ((bytes[offset + i].toLong() and 0xFFL) shl (8 * i))
+            v = (v shl 8) or (bytes[offset + i].toLong() and 0xFFL)
         }
         return v.toInt()
     }
