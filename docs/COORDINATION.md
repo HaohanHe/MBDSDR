@@ -3393,6 +3393,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 多机线/42（时钟写入用例（§352）） | 2026-11-29 14:18 | 本笔 |
 | `spatial/README.md` | 多机线/42（权威端时钟口径（§352）） | 2026-11-29 14:18 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（时钟行用例（§352）） | 2026-11-29 14:18 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（过境阶段 phase（§353）） | 2026-11-29 14:24 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（过境结束提示（§353）） | 2026-11-29 14:24 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（phase 用例（§353）） | 2026-11-29 14:24 | 本笔 |
+| `spatial/README.md` | 多机线/42（过境收尾口径（§353）） | 2026-11-29 14:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15517,3 +15521,26 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 **边界**：时差含 HTTP 往返延迟，不是 NTP 校准，也不回写/纠正本机时间；
 CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包内/本机时刻，
 这一行只是把权威端时间摊开给人看；PICO 真机 HUD 未目验。
+## 353. 过境结束后不再假装还在跟（2026-11-29）
+
+**改动**
+- `PassTrack.phase(track, unix)`：按首尾采样判 BEFORE/LIVE/AFTER；
+  空轨迹、首尾时刻倒挂返回 null（不猜阶段）。
+- `Main.kt`：
+  * 跟随中一旦进入 AFTER，自动停止跟随并写「已结束过境，已停止跟随」；
+  * HUD 行首按阶段改「过境中/过境已结束/下一过境」，结束后追加
+    「回工作台刷新过境」；
+  * AFTER 时「对准此刻」与「跟过境」拒绝执行（原先 `pointAt` 会把瞄准夹在
+    最后一个点，容易被误读成「此刻还在那」）；
+  * 天球弧线在 AFTER 清空，避免静止弧线被当成仍在飞越；
+  * 新增 `passNote` 一次性提示，换过境/轨迹变化时清空。
+
+**验证**
+- `PassTargetTest` +1：边界 1000/1200 前后分别 BEFORE/LIVE/LIVE/LIVE/AFTER；
+  空表与首尾倒挂返回 null。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **511 用例 / 0 失败 / 1 跳过**。
+
+**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线（那交给
+`visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
+结束后不会自动拉新列表。

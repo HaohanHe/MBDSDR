@@ -881,6 +881,8 @@ private fun ImmersiveRoot(state: ObservationState) {
 
     // 连续过境跟踪：权威端给 24 点 SGP4 轨迹，头显只做时间插值，不外推。
     var followPass by remember { mutableStateOf(false) }
+    // 过境相关的一次性提示（例如「已结束，不能继续跟随」）。
+    var passNote by remember { mutableStateOf<String?>(null) }
     var tour by remember { mutableStateOf<List<SkyTour.Stop>>(emptyList()) }
     var tourIndex by remember { mutableStateOf(0) }
     var tourNote by remember { mutableStateOf<String?>(null) }
@@ -937,8 +939,18 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
     }
     val passTrack = state.gatewaySnapshot.nextPassTrack
-    LaunchedEffect(nowUnix, followPass, passTrack) {
+    val passPhase = PassTrack.phase(passTrack, nowUnix)
+    // 新的一条过境（或刷新出空表）就别再显示上一条的「已结束」提示。
+    LaunchedEffect(passTrack) { passNote = null }
+    LaunchedEffect(nowUnix, followPass, passTrack, passPhase) {
         if (followPass) {
+            if (passPhase == PassTrack.Phase.AFTER) {
+                // 过境结束后不再夹在最后一个点假装还在跟；明确停手并留提示。
+                followPass = false
+                passNote = "${state.gatewaySnapshot.nextPassName} 已结束过境，已停止跟随" +
+                    "（回工作台刷新过境）"
+                return@LaunchedEffect
+            }
             PassTrack.pointAt(passTrack, nowUnix)?.let { (az, el) ->
                 followHand = false
                 if (el >= 0.0) {
@@ -1005,7 +1017,11 @@ private fun ImmersiveRoot(state: ObservationState) {
     }
     // 过境弧线：把整条轨迹里地平线以上的采样点画成暗青小点，
     // 让人看见它从哪边升起、落到哪边；没有轨迹就全部移到看不见的位置。
-    val passArc = remember(passTrack) { PassTrack.visibleArc(passTrack) }
+    // 过境结束后不再留着整段弧：没有移动点时，静止的弧容易被误读成「它还在这条线上」。
+    val passArc = remember(passTrack, passPhase) {
+        if (passPhase == PassTrack.Phase.AFTER) emptyList()
+        else PassTrack.visibleArc(passTrack)
+    }
     LaunchedEffect(passArc, skyBuilt) {
         if (!skyBuilt) return@LaunchedEffect
         for (i in 0 until 24) {
@@ -1295,28 +1311,41 @@ private fun ImmersiveRoot(state: ObservationState) {
                     " · 多普勒 " + String.format(java.util.Locale.US, "%+.1f", it / 1000.0) +
                         " kHz（此刻）"
                 } ?: ""
+                val rowLabel = when (passPhase) {
+                    PassTrack.Phase.AFTER -> "过境已结束"
+                    PassTrack.Phase.LIVE -> "过境中"
+                    else -> "下一过境"
+                }
+                val phaseText = if (passPhase == PassTrack.Phase.AFTER) {
+                    " · 回工作台刷新过境"
+                } else ""
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "下一过境：${nextPass.nextPassName} $passUtc Z · 最高 " +
+                        text = "$rowLabel：${nextPass.nextPassName} $passUtc Z · 最高 " +
                             "${String.format("%.0f", nextPass.nextPassMaxAltDeg ?: 0.0)}° · " +
                             "AOS 方位 ${String.format("%.0f", nextPass.nextPassRiseAzDeg)}°" +
-                            downlink + dopplerText,
+                            downlink + dopplerText + phaseText,
                         style = PicoTheme.typography.bodySmall,
                         color = Color(0xFF59E3FF),
                     )
                     Pill(text = if (track.isEmpty()) "对准 AOS" else "对准此刻", onClick = {
-                        followHand = false
-                        clearTour()
-                        val point = current
-                        if (point != null) {
-                            aimAz = point.first
-                            aimAlt = point.second.coerceIn(0.0, 89.0)
+                        if (passPhase == PassTrack.Phase.AFTER) {
+                            // 夹在最后一个点会让人以为「此刻还在那」，明确拒绝。
+                            passNote = "过境已结束，未改瞄准（回工作台刷新过境）"
                         } else {
-                            aimAz = nextPass.nextPassRiseAzDeg!!
-                            aimAlt = 5.0
+                            followHand = false
+                            clearTour()
+                            val point = current
+                            if (point != null) {
+                                aimAz = point.first
+                                aimAlt = point.second.coerceIn(0.0, 89.0)
+                            } else {
+                                aimAz = nextPass.nextPassRiseAzDeg!!
+                                aimAlt = 5.0
+                            }
                         }
                     })
                     if (track.isNotEmpty()) {
@@ -1324,9 +1353,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                             text = if (followPass) "跟过境" else "跟过境关",
                             on = followPass,
                             onClick = {
-                                followPass = !followPass
-                                followHand = false
-                                if (followPass) clearTour()
+                                if (!followPass && passPhase == PassTrack.Phase.AFTER) {
+                                    passNote = "过境已结束，不能继续跟随（回工作台刷新过境）"
+                                } else {
+                                    followPass = !followPass
+                                    followHand = false
+                                    if (followPass) clearTour()
+                                }
                             },
                         )
                     }
@@ -1347,12 +1380,20 @@ private fun ImmersiveRoot(state: ObservationState) {
                             onClick = {
                                 // 换一颗卫星时先停掉「跟过境」，否则瞄准会跳回旧轨迹。
                                 followPass = false
+                                passNote = null
                                 clearTour()
                                 state.gateway.selectNextPass()
                                 state.gatewaySnapshot = state.gateway.state
                             },
                         )
                     }
+                }
+                passNote?.let {
+                    Text(
+                        text = it,
+                        style = PicoTheme.typography.bodySmall,
+                        color = Color(0xFFFFB86B),
+                    )
                 }
                 // 只在过境时间窗内且地平线以上报「此刻在天球上」；否则不写，
                 // 不用夹住端点的旧位置冒充正在飞越。

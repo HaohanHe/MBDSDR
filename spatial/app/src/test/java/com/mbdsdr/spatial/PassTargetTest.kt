@@ -183,6 +183,26 @@ class PassTargetTest {
     }
 
     @Test
+    fun phaseSaysBeforeLiveAfterAtExactBoundaries() {
+        val track = listOf(
+            com.mbdsdr.spatial.net.TrackPoint(1000L, 10.0, 10.0),
+            com.mbdsdr.spatial.net.TrackPoint(1200L, 90.0, 60.0),
+        )
+        assertEquals(PassTrack.Phase.BEFORE, PassTrack.phase(track, 999L))
+        assertEquals(PassTrack.Phase.LIVE, PassTrack.phase(track, 1000L))
+        assertEquals(PassTrack.Phase.LIVE, PassTrack.phase(track, 1100L))
+        assertEquals(PassTrack.Phase.LIVE, PassTrack.phase(track, 1200L))
+        assertEquals(PassTrack.Phase.AFTER, PassTrack.phase(track, 1201L))
+        assertNull(PassTrack.phase(emptyList(), 1100L))
+        // 首尾倒挂视为不可信时间，不猜阶段。
+        val reversed = listOf(
+            com.mbdsdr.spatial.net.TrackPoint(1200L, 10.0, 10.0),
+            com.mbdsdr.spatial.net.TrackPoint(1000L, 90.0, 60.0),
+        )
+        assertNull(PassTrack.phase(reversed, 1100L))
+    }
+
+    @Test
     fun visiblePointOnlyInsideTrackWindowAndAboveHorizon() {
         val payload = json(
             """

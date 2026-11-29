@@ -139,6 +139,25 @@ object PassTrack {
         return track.last().azDeg to track.last().elDeg
     }
 
+    /** 一条过境相对「此刻」的阶段：还没起飞 / 时间窗内 / 已经结束。 */
+    enum class Phase { BEFORE, LIVE, AFTER }
+
+    /**
+     * 用首尾采样时刻判断阶段。空轨迹、或首尾时刻倒挂时返回 null——
+     * 没有可信时间就不编阶段，也不据此说「过境中」。
+     */
+    fun phase(track: List<TrackPoint>, unix: Long): Phase? {
+        if (track.isEmpty()) return null
+        val first = track.first().unix
+        val last = track.last().unix
+        if (last < first) return null
+        return when {
+            unix < first -> Phase.BEFORE
+            unix > last -> Phase.AFTER
+            else -> Phase.LIVE
+        }
+    }
+
     /**
      * 此刻天上可见的卫星位置：**只在轨迹时间窗内**、且高度 ≥ [minAltDeg] 时返回。
      * 轨迹外返回 null 而不是夹端点——那是「过境还没开始/已经结束」，
