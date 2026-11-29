@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.audio.LiveAudioSink
+import com.mbdsdr.spatial.dsp.AmDemodulator
+import com.mbdsdr.spatial.dsp.DemodMode
+import com.mbdsdr.spatial.dsp.IqAudioDemodulator
 import com.mbdsdr.spatial.dsp.NfmDemodulator
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
@@ -155,6 +158,7 @@ fun SdrPanel(
     var listening by remember { mutableStateOf(false) }
     var audioText by remember { mutableStateOf<String?>(null) }
     var audioGeneration by remember { mutableStateOf(0L) }
+    var audioMode by remember { mutableStateOf(DemodMode.NFM) }
 
     fun recordDir(): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "iq")
@@ -278,20 +282,29 @@ fun SdrPanel(
         if (note != null) audioText = note
     }
 
+    fun modeLabel(mode: DemodMode): String = when (mode) {
+        DemodMode.NFM -> "NFM"
+        DemodMode.AM -> "AM"
+    }
+
     fun startListening() {
         if (listening || audioChainRef.get() != null) return
         val current = session
         if (current == null || tunedSampleRateHz <= 0) {
-            audioText = "先开始接收，再点「收听 NFM」"
+            audioText = "先开始接收，再点「收听」"
             return
         }
         val rate = tunedSampleRateHz
+        val mode = audioMode
         val generation = ++audioGeneration
         audioText = "正在打开音频输出…"
         scope.launch {
             val opened = withContext(Dispatchers.IO) {
                 runCatching {
-                    val demod = NfmDemodulator(rate, 48_000)
+                    val demod: IqAudioDemodulator = when (mode) {
+                        DemodMode.NFM -> NfmDemodulator(rate, 48_000)
+                        DemodMode.AM -> AmDemodulator(rate, 48_000)
+                    }
                     val sink = LiveAudioSink(demod.audioRateHz)
                     sink.start()
                     AudioChain(demod, sink)
@@ -308,8 +321,19 @@ fun SdrPanel(
             }
             audioChainRef.set(chain)
             listening = true
-            audioText = "收听中：NFM · 音频 ${chain.demod.audioRateHz} Hz" +
+            audioText = "收听中：${modeLabel(mode)} · 音频 ${chain.demod.audioRateHz} Hz" +
                 "（未去加重/静噪；只在头显出声）"
+        }
+    }
+
+    fun chooseMode(mode: DemodMode) {
+        if (mode == audioMode) return
+        audioMode = mode
+        if (listening) {
+            stopListening()
+            startListening()
+        } else {
+            audioText = "解调模式：${modeLabel(mode)}（开始收听时生效）"
         }
     }
 
@@ -798,9 +822,21 @@ fun SdrPanel(
                 enabled = listening || (session != null && !stopping),
             ) {
                 Text(
-                    text = if (listening) "停止收听" else "收听 NFM",
+                    text = if (listening) "停止收听" else "收听",
                     style = PicoTheme.typography.bodySmall,
                 )
+            }
+            Button(
+                onClick = { chooseMode(DemodMode.NFM) },
+                enabled = audioMode != DemodMode.NFM,
+            ) {
+                Text(text = "NFM", style = PicoTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = { chooseMode(DemodMode.AM) },
+                enabled = audioMode != DemodMode.AM,
+            ) {
+                Text(text = "AM", style = PicoTheme.typography.bodySmall)
             }
             Text(
                 text = "单声道 · 未去加重/静噪",
@@ -809,7 +845,8 @@ fun SdrPanel(
             )
         }
         Text(
-            text = audioText ?: "收听：只做 NFM 实时解调；音频缓冲满会丢段，优先保频谱",
+            text = audioText
+                ?: "收听：NFM 窄带话音 / AM 航空波段；音频缓冲满会丢段，优先保频谱",
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )
@@ -914,6 +951,6 @@ fun SdrPanel(
 
 /** 一次收听会话：解调器状态与音频输出成对创建/关闭。 */
 private class AudioChain(
-    val demod: NfmDemodulator,
+    val demod: IqAudioDemodulator,
     val sink: LiveAudioSink,
 )

@@ -3341,6 +3341,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 多机线/42（README 补常用频率（§337，提交后释放）） | 2026-11-29 13:14 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 面板 NFM 收听（§338，提交后释放）） | 2026-11-29 13:20 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补 NFM 收听（§338，提交后释放）） | 2026-11-29 13:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 面板 NFM/AM 模式（§339，提交后释放）） | 2026-11-29 13:23 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补 AM 收听（§339，提交后释放）） | 2026-11-29 13:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15199,3 +15201,21 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：只做 NFM；无去加重/静噪/立体声/音量管理；非阻塞写入会丢段；
 PICO 真机出声与延迟未验收；AM/SSB/SSTV 仍不在头显。
+## 339. 头显 AM 收听（NFM/AM 双模式，2026-11-29）
+
+**改动**
+- `dsp/IqAudioDemodulator`：两种解调共用的流式接口（decimation/audioRateHz/
+  processIq8），`DemodMode` 只列 NFM/AM，不把 SSB/数字模式写进来。
+- `dsp/AmDemodulator`：同样盒式抽取到约 48 kHz，取包络 `hypot(i,q)`，
+  用约 20 Hz 一阶高通去掉载波，满调制 AC≈0.5 映射到 ±32767 并削顶。
+- `SdrPanel`：NFM/AM 模式按钮；收听中切换会自动停止并按新模式重开音频；
+  收听状态行写明当前模式。
+
+**验证**
+- `AmDemodulatorTest` 6：抽取率、1 kHz 调幅过零 1000±20 Hz 与 RMS
+  8000–14000、未调制载波去直流后接近静音、满调制削顶、缓冲过小拒绝、
+  奇数字节忽略。
+- `assembleDebug --offline` + `testDebugUnitTest` → **477 用例 / 0 失败 / 1 跳过**。
+
+**边界**：AM 只有合成 IQ 单测，未在真实航空波段验收；无 AGC/静噪；
+PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
