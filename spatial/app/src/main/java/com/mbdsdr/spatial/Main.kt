@@ -1003,6 +1003,22 @@ private fun ImmersiveRoot(state: ObservationState) {
             com.pico.spatial.core.math.Color4(0.55f, 0.95f, 1f, 1f),
         )
     }
+    // 过境弧线：把整条轨迹里地平线以上的采样点画成暗青小点，
+    // 让人看见它从哪边升起、落到哪边；没有轨迹就全部移到看不见的位置。
+    val passArc = remember(passTrack) { PassTrack.visibleArc(passTrack) }
+    LaunchedEffect(passArc, skyBuilt) {
+        if (!skyBuilt) return@LaunchedEffect
+        for (i in 0 until 24) {
+            val p = passArc.getOrNull(i)
+            holder.setBody(
+                "pass-arc-$i",
+                p?.first ?: 0.0,
+                p?.second ?: -90.0,
+                0.18f,
+                com.pico.spatial.core.math.Color4(0.42f, 0.82f, 0.95f, 1f),
+            )
+        }
+    }
     LaunchedEffect(effectiveAz, effectiveAlt) { holder.setAim(effectiveAz, effectiveAlt) }
 
     val aimEq = SkyOrientation.eqFromWorld(
@@ -1322,11 +1338,12 @@ private fun ImmersiveRoot(state: ObservationState) {
                 // 不用夹住端点的旧位置冒充正在飞越。
                 val satNow = PassTrack.visiblePoint(track, nowUnix)
                 if (satNow != null) {
+                    val remainMin = ((track.last().unix - nowUnix) / 60).coerceAtLeast(0)
                     Text(
                         text = "${nextPass.nextPassName} 此刻在天球上：方位 " +
                             String.format(java.util.Locale.US, "%.0f", satNow.first) + "° · 高度 " +
-                            String.format(java.util.Locale.US, "%.0f", satNow.second) +
-                            "°（SGP4 轨迹插值，天球上的亮青点）",
+                            String.format(java.util.Locale.US, "%.0f", satNow.second) + "°" +
+                            " · 约 $remainMin 分钟后飞出 · 轨迹插值（亮青点+虚线弧）",
                         style = PicoTheme.typography.bodySmall,
                         color = Color(0xFF9BE9FF),
                     )

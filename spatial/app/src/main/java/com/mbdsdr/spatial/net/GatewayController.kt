@@ -151,6 +151,24 @@ object PassTrack {
         return point
     }
 
+    /**
+     * 整条过境在地平线以上的可见弧（按时间顺序）——用来在天球上画「它从哪来、到哪去」。
+     * 低于地平线或非有限的采样直接跳过；空轨迹给空表，不补点、不外推。
+     */
+    fun visibleArc(
+        track: List<TrackPoint>,
+        horizonDeg: Double = 0.0,
+    ): List<Pair<Double, Double>> {
+        if (track.isEmpty() || !horizonDeg.isFinite()) return emptyList()
+        val out = ArrayList<Pair<Double, Double>>(track.size)
+        for (point in track) {
+            if (!point.azDeg.isFinite() || !point.elDeg.isFinite()) continue
+            if (point.elDeg < horizonDeg) continue
+            out.add(point.azDeg to point.elDeg)
+        }
+        return out
+    }
+
     /** 径向速度（km/s，远离为正）线性插值；任一端缺测返回 null。 */
     fun rangeRateAt(track: List<TrackPoint>, unix: Long): Double? {
         if (track.isEmpty()) return null

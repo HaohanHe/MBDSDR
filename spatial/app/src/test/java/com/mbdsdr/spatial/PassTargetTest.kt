@@ -204,6 +204,33 @@ class PassTargetTest {
     }
 
     @Test
+    fun visibleArcKeepsOrderAndDropsBelowHorizonSamples() {
+        val track = listOf(
+            com.mbdsdr.spatial.net.TrackPoint(1000L, 10.0, -2.0),
+            com.mbdsdr.spatial.net.TrackPoint(1010L, 20.0, 5.0),
+            com.mbdsdr.spatial.net.TrackPoint(1020L, 40.0, 30.0),
+            com.mbdsdr.spatial.net.TrackPoint(1030L, 60.0, 1.0),
+            com.mbdsdr.spatial.net.TrackPoint(1040L, 80.0, -5.0),
+        )
+        val arc = PassTrack.visibleArc(track)
+        assertEquals(listOf(20.0, 40.0, 60.0), arc.map { it.first })
+        assertEquals(listOf(5.0, 30.0, 1.0), arc.map { it.second })
+        assertEquals(2, PassTrack.visibleArc(track, horizonDeg = 2.0).size)
+        assertTrue(PassTrack.visibleArc(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun visibleArcSkipsNonFiniteSamplesAndHorizon() {
+        val track = listOf(
+            com.mbdsdr.spatial.net.TrackPoint(1000L, Double.NaN, 20.0),
+            com.mbdsdr.spatial.net.TrackPoint(1010L, 30.0, Double.POSITIVE_INFINITY),
+            com.mbdsdr.spatial.net.TrackPoint(1020L, 45.0, 15.0),
+        )
+        assertEquals(listOf(45.0), PassTrack.visibleArc(track).map { it.first })
+        assertTrue(PassTrack.visibleArc(track, horizonDeg = Double.NaN).isEmpty())
+    }
+
+    @Test
     fun trackRejectsOutOfRangeSamples() {
         val payload = json(
             """
