@@ -114,6 +114,45 @@ class TestGimbalToggleSignals:
         assert events == []
 
 
+class TestReceiveButtonStates:
+    def test_hidden_disabled_by_default(self):
+        from desktop.rf_sky_view import RFSkyView
+        view = RFSkyView()
+        assert not view._receive_btn.isVisibleTo(view)
+        assert not view._receive_btn.isEnabled()
+        view.close()
+
+    def test_enabled_when_satellite_selected(self):
+        view = _make_view_with("NOAA 19")
+        assert view._receive_btn.isVisibleTo(view)
+        assert view._receive_btn.isEnabled()
+
+    def test_toggle_emits_intent(self):
+        view = _make_view_with("NOAA 19")
+        events = []
+        view.receive_toggled.connect(lambda on: events.append(on))
+        view._receive_btn.setChecked(True)
+        view._receive_btn.setChecked(False)
+        assert events == [True, False]
+
+    def test_external_sync_does_not_emit(self):
+        view = _make_view_with("NOAA 19")
+        events = []
+        view.receive_toggled.connect(lambda on: events.append(on))
+        view.set_receive_checked(True)
+        view.set_receive_checked(False)
+        assert events == []
+
+    def test_stop_track_ui_also_stops_receive_intent(self):
+        view = _make_view_with("NOAA 19")
+        events = []
+        view.receive_toggled.connect(lambda on: events.append(on))
+        view._receive_btn.setChecked(True)
+        view._stop_track_ui()
+        assert not view._receive_btn.isChecked()
+        assert events == [True, False]
+
+
 class FakeGimbal:
     """复刻 GimbalController 连接/握手语义的替身（monkeypatch 纪律）。"""
 

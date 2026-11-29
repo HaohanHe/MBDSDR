@@ -1294,6 +1294,9 @@ class MainWindow(QMainWindow):
         self._frame_timer: Optional[QTimer] = None
         self._frame_seq = 0
         self._sat_tracking = False
+        # 卫星接收任务：只由状态机串跟踪/云台/录音/解码，按钮仍走 Agent 协商。
+        self._sat_reception = None
+        self._sat_reception_last_result: Optional[dict] = None
         # 后端掉线处置（读线程空读 + status 核实/持续空读升级）
         self._backend_lost_handled = False
         self._read_fail_signals = 0
@@ -2942,6 +2945,7 @@ class MainWindow(QMainWindow):
         self._gimbal_task_thread: Optional[threading.Thread] = None
         self._gimbal_task: Optional[Dict] = None
         self._gimbal_pending_notified = False
+        self._init_satellite_reception()
 
     def _sky_selected_name(self) -> str:
         sv = getattr(self, "sky_view", None)
@@ -2994,6 +2998,28 @@ class MainWindow(QMainWindow):
             })
             return {"ok": True, "status": "DONE", "satellite": current}
 
+        if kind == "receive":
+            on = bool(action.get("on", True))
+            if not on:
+                result = self._stop_satellite_reception("agent_stop")
+                return {"ok": bool(result.get("ok")), "status": result.get("status", "IDLE"),
+                        "satellite": current, "reason": result.get("reason", "")}
+            base_hz = float(action.get("frequency_hz") or 0.0)
+            if base_hz <= 0 and res is not None:
+                base_hz = float(res.get("base_freq_hz", 0.0))
+            if base_hz <= 0:
+                return {"ok": False, "status": "UNAVAILABLE",
+                        "reason": "未知下行频点，无法开始接收任务"}
+            result = self._start_satellite_reception(
+                current, base_hz,
+                link_mode=str(action.get("link_mode") or ""),
+                follow_gimbal=bool(action.get("follow_gimbal", False)),
+                record=bool(action.get("record", True)),
+                decode=bool(action.get("decode", True)))
+            return {"ok": bool(result.get("ok")), "status": result.get("status", "ERROR"),
+                    "satellite": current, "reason": result.get("reason", ""),
+                    "code": result.get("code", "")}
+
         if kind == "track":
             on = bool(action.get("on", True))
             if on:
@@ -3023,6 +3049,168 @@ class MainWindow(QMainWindow):
 
         return {"ok": False, "status": "ERROR",
                 "reason": f"执行器不支持天空动作 {kind!r}"}
+
+    # ------------------------------------------------------------------
+    # 卫星接收任务：状态机串现有跟踪/云台/录音/解码入口
+    # ------------------------------------------------------------------
+    def _init_satellite_reception(self):
+        if self._sat_reception is not None:
+            return self._sat_reception
+        try:
+            from desktop.satellite_reception import SatelliteReceptionController
+        except ImportError:
+            from satellite_reception import SatelliteReceptionController
+        self._sat_reception = SatelliteReceptionController(
+            start_tracking=self._reception_start_tracking,
+            stop_tracking=self._reception_stop_tracking,
+            start_gimbal=self._reception_start_gimbal,
+            stop_gimbal=self._reception_stop_gimbal,
+            start_recording=self._reception_start_recording,
+            stop_recording=self._reception_stop_recording,
+            start_live_decode=self._reception_start_live_decode,
+            stop_live_decode=self._reception_stop_live_decode,
+            decode_iq=self._reception_decode_iq,
+            status=lambda msg: self.statusBar().showMessage(msg, MSG_NORMAL),
+        )
+        return self._sat_reception
+
+    def _reception_start_tracking(self, satellite, downlink_hz):
+        self._start_satellite_tracking(satellite, downlink_hz)
+        return self._sat_tracking
+
+    def _reception_stop_tracking(self):
+        self._stop_satellite_tracking()
+
+    def _reception_start_gimbal(self):
+        self._on_sky_gimbal_follow_toggled(True)
+        return self._gimbal_follow
+
+    def _reception_stop_gimbal(self):
+        self._on_sky_gimbal_follow_toggled(False)
+
+    def _reception_start_recording(self):
+        self._apply_recording(True)
+        return self._recording
+
+    def _reception_stop_recording(self):
+        self._apply_recording(False)
+        return self._record_file_path
+
+    def _reception_panel(self):
+        panel = getattr(self, "digital_sat_image_panel", None)
+        dock = getattr(self, "sat_image_dock", None)
+        if dock is not None:
+            try:
+                dock.show()
+                dock.raise_()
+            except Exception:
+                pass
+        return panel
+
+    def _reception_start_live_decode(self):
+        panel = self._reception_panel()
+        if panel is None:
+            return False
+        panel.select_satellite(self._sat_reception.satellite)
+        panel.set_sdr_connected(True)
+        panel.start_decode()
+        return bool(getattr(panel, "_running", False))
+
+    def _reception_stop_live_decode(self):
+        panel = self._reception_panel()
+        if panel is not None and getattr(panel, "_running", False):
+            panel.stop_decode()
+
+    def _reception_decode_iq(self, path):
+        panel = self._reception_panel()
+        if panel is None:
+            return False
+        panel.select_satellite("METEOR M2")
+        return bool(panel.decode_iq_file(path))
+
+    def _resolve_reception_link(self, satellite, link_mode=""):
+        from mbdsdr_ai.sat_links import find_tuning_options
+        found = find_tuning_options(satellite)
+        if not found:
+            return None, [], f"{satellite} 没有公开下行档案，不猜频率"
+        choices = list(found.get("downlinks") or [])
+        if link_mode:
+            wanted = str(link_mode).strip().lower()
+            for link in choices:
+                if str(link.get("mode", "")).lower() == wanted:
+                    return link, choices, ""
+            return None, choices, (f"链路模式 {link_mode!r} 不存在；可选："
+                                   + ", ".join(str(x.get("mode")) for x in choices))
+        if len(choices) == 1:
+            return choices[0], choices, ""
+        return None, choices, ("该卫星有多个公开下行，必须先选择 link_mode："
+                               + ", ".join(str(x.get("mode")) for x in choices))
+
+    def _start_satellite_reception(self, satellite, downlink_hz, *,
+                                   link_mode="", follow_gimbal=False,
+                                   record=True, decode=True):
+        controller = self._init_satellite_reception()
+        if controller.active:
+            return {"ok": False, "status": "REFUSED", "code": "already_active",
+                    "reason": f"已在接收 {controller.satellite}"}
+        if record and self._active_sdr_backend is None:
+            return {"ok": False, "status": "REFUSED", "code": "no_sdr",
+                    "reason": "未连接真实 SDR，拒绝开始接收任务"}
+        link, choices, error = self._resolve_reception_link(satellite, link_mode)
+        if error:
+            return {"ok": False, "status": "REFUSED", "code": "downlink_unavailable",
+                    "reason": error, "choices": choices}
+        try:
+            frequency = float(link.get("freq_hz") or downlink_hz or 0.0)
+        except (TypeError, ValueError):
+            frequency = 0.0
+        if frequency <= 0:
+            return {"ok": False, "status": "REFUSED", "code": "no_downlink",
+                    "reason": "缺少有效下行频率"}
+        mode = str(link.get("mode") or "").lower()
+        if mode.startswith("qo100"):
+            return {"ok": False, "status": "REFUSED",
+                    "code": "carrier_parameters_required",
+                    "reason": "QO-100 中心频率不是唯一载波；先确定实际载波频率/符号率/FEC/MODCOD"}
+        result = controller.start(
+            satellite, frequency, follow_gimbal=bool(follow_gimbal),
+            record=bool(record), decode_mode=mode if decode else "")
+        self._sat_reception_last_result = result
+        self._sync_sky_receive_btn(controller.active)
+        if not result.get("ok"):
+            result["status"] = "REFUSED"
+            result["reason"] = result.get("message") or "接收任务启动失败"
+        else:
+            result["status"] = "DONE"
+        return result
+
+    def _stop_satellite_reception(self, reason="user_stop"):
+        controller = self._sat_reception
+        if controller is None or not controller.active:
+            self._sync_sky_receive_btn(False)
+            return {"ok": False, "status": "IDLE", "code": "not_active"}
+        result = controller.stop(reason)
+        self._sat_reception_last_result = result
+        self._sync_sky_receive_btn(False)
+        result["status"] = "DONE" if result.get("ok") else "ERROR"
+        return result
+
+    def _sync_sky_receive_btn(self, on):
+        sv = getattr(self, "sky_view", None)
+        if sv is not None and hasattr(sv, "set_receive_checked"):
+            sv.set_receive_checked(on)
+
+    def _on_sky_receive_requested(self, on: bool):
+        if not on:
+            self._stop_satellite_reception("user_stop")
+            return
+        ctx = self._sky_action_context("receive")
+        if ctx is None:
+            self.statusBar().showMessage(
+                "无法发起接收：缺少卫星/观测站/链路数据", MSG_NORMAL)
+            self._sync_sky_receive_btn(False)
+            return
+        self._request_sky_action("receive", ctx)
 
     # ------------------------------------------------------------------
     # 天空按钮 → agent 能力协商（按钮不再直连硬件）
@@ -3080,7 +3268,8 @@ class MainWindow(QMainWindow):
         ok = bool(panel.request_sky_action(context))
         if not ok:
             self._reset_sky_pending_ui(action)
-            name = "跟踪" if action == "track" else "云台跟随"
+            name = {"track": "跟踪", "gimbal_follow": "云台跟随",
+                    "receive": "接收任务"}.get(action, "天空动作")
             text = (
                 f"{name}未启动：AI 没有接受这次请求"
                 "（可能未配置 API Key、正忙或需要先确认硬件）。"
@@ -3099,6 +3288,10 @@ class MainWindow(QMainWindow):
         elif action == "gimbal_follow":
             if not self._gimbal_follow:
                 self._sync_sky_gimbal_btn(False)
+        elif action == "receive":
+            controller = getattr(self, "_sat_reception", None)
+            if controller is None or not controller.active:
+                self._sync_sky_receive_btn(False)
 
     def _on_sky_action_resolved(self, action: str, satellite: str,
                                 requested: bool) -> None:
@@ -3114,6 +3307,14 @@ class MainWindow(QMainWindow):
             if not self._gimbal_follow:
                 self.statusBar().showMessage(
                     "AI 本轮尚未启动云台跟随（可能在确认硬件，详见对话）",
+                    MSG_IMPORTANT)
+        elif action == "receive":
+            controller = getattr(self, "_sat_reception", None)
+            active = controller is not None and controller.active
+            self._sync_sky_receive_btn(active)
+            if not active:
+                self.statusBar().showMessage(
+                    "AI 本轮尚未启动接收任务（可能在确认硬件/下行，详见对话）",
                     MSG_IMPORTANT)
 
     # ------------------------------------------------------------------
@@ -11816,12 +12017,12 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-        # 3) 卫星云图面板 tap（dock 可见才喂；面板内部 start 后才累积）
+        # 3) 卫星云图面板 tap：用户显式开始解码后就持续喂，即使切到别的
+        #    页签/进入星象仪形态也不能悄悄断掉音频（任务开始即视为需要）。
         try:
             sp = getattr(self, "digital_sat_image_panel", None)
             if (sp is not None and hasattr(sp, "feed_audio")
-                    and getattr(self, "sat_image_dock", None) is not None
-                    and self.sat_image_dock.isVisible()):
+                    and getattr(sp, "_running", False)):
                 sp.feed_audio(out, 48000)
         except Exception:
             pass
@@ -12845,6 +13046,8 @@ class MainWindow(QMainWindow):
                     self._on_sky_tune_requested)
             if sv is not None and hasattr(sv, "track_toggled"):
                 sv.track_toggled.connect(self._on_sky_track_requested)
+            if sv is not None and hasattr(sv, "receive_toggled"):
+                sv.receive_toggled.connect(self._on_sky_receive_requested)
             if sv is not None and hasattr(sv, "gimbal_follow_toggled"):
                 sv.gimbal_follow_toggled.connect(
                     self._on_sky_gimbal_follow_requested)
@@ -16389,7 +16592,10 @@ class MainWindow(QMainWindow):
         elif float(pos["elevation"]) < VISIBLE_MIN_ALT_DEG:
             # 仰角低于可见门：卫星不可见 → 跟踪与云台一起明确停止，不向地平线下发角
             el = float(pos["elevation"])
-            self._stop_satellite_tracking()
+            if self._sat_reception is not None and self._sat_reception.active:
+                self._stop_satellite_reception("pass_ended")
+            else:
+                self._stop_satellite_tracking()
             self.statusBar().showMessage(
                 f"卫星不可见（仰角 {el:.1f}° < {VISIBLE_MIN_ALT_DEG:g}°），"
                 "跟踪与云台跟随已停止",
@@ -16584,6 +16790,10 @@ class MainWindow(QMainWindow):
 
     def _stop_satellite_tracking(self):
         """停止闭环跟踪，恢复用户之前的接收频率。"""
+        controller = getattr(self, "_sat_reception", None)
+        if controller is not None and controller.active and not controller.stopping:
+            self._stop_satellite_reception("tracking_stopped")
+            return
         active = self._sat_tracking
         # 没在跟踪（无跟踪状态 + 无云台跟随）时不做回写/不刷"已停止"：断开/退出
         # 路径会无条件调用本方法。但"跟踪中"的可见状态必须无条件复位——
@@ -16645,6 +16855,10 @@ class MainWindow(QMainWindow):
         跑一次。改任一节流只影响该项，不会连带改掉另一项。
         """
         self._frame_seq += 1
+        controller = getattr(self, "_sat_reception", None)
+        if (controller is not None and controller.active and not controller.stopping
+                and controller.record_enabled and not self._recording):
+            self._stop_satellite_reception("recording_stopped")
         if self._sat_tracking:
             self._poll_satellite_track()
         if self._frame_seq % self._SKY_FRAME_EVERY == 0:
@@ -17528,6 +17742,9 @@ class MainWindow(QMainWindow):
                     "下一步：先不要关闭窗口，检查磁盘与目录后点「停止录音」重试。")
                 event.ignore()
                 return
+        if getattr(self, "_sat_reception", None) is not None \
+                and self._sat_reception.active:
+            self._stop_satellite_reception("app_close")
         # 跟踪中关窗：先把调谐/模式恢复成跟踪前的值，再落盘配置。
         # 否则下面的 settings.flush()/_save_gui_config() 会把当前多普勒频点
         # 当成「上次使用频率」写进设置，下次启动回不到用户原调谐。

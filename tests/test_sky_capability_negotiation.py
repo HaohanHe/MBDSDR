@@ -203,6 +203,11 @@ class TestSkyActionBus:
                                     "frequency_hz": -1}) is not None
         assert validate_sky_action({"action": "tune", "satellite": "X",
                                     "frequency_hz": 137.1e6}) is None
+        assert validate_sky_action({"action": "receive", "satellite": "X",
+                                    "on": True, "record": True,
+                                    "decode": True, "follow_gimbal": False}) is None
+        assert validate_sky_action({"action": "receive", "satellite": "X",
+                                    "record": "yes"}) is not None
 
     def test_enqueue_without_executor_is_honest(self):
         bus = SkyActionBus()
@@ -402,6 +407,23 @@ class TestSkyTools:
         results = bus.drain()
         assert seen == [{"action": "track", "satellite": "NOAA 19",
                          "on": True, "frequency_hz": 137.1e6}]
+        assert results[0]["status"] == "DONE"
+
+    def test_receive_tool_enqueues_composite_action(self, real_agent):
+        seen = []
+        bus = get_sky_bus()
+        bus.executor = lambda a: (seen.append(a) or
+                                 {"ok": True, "status": "DONE"})
+        r = real_agent.tool_registry.call("sky_receive_satellite", {
+            "satellite_name": "NOAA 19", "on": True,
+            "downlink_hz": 137.1e6, "follow_gimbal": True,
+            "record": True, "decode": True})
+        assert r.success is True and r.data["status"] == "QUEUED"
+        results = bus.drain()
+        assert seen == [{"action": "receive", "satellite": "NOAA 19",
+                         "on": True, "frequency_hz": 137.1e6,
+                         "link_mode": None, "follow_gimbal": True,
+                         "record": True, "decode": True}]
         assert results[0]["status"] == "DONE"
 
     def test_gimbal_tool_requires_target(self, real_agent):

@@ -233,3 +233,26 @@ class TestDecodeWiring:
         p._decode_worker = _FakeWorker({"family": "meteor"})
         p.closeEvent(QCloseEvent())
         assert not th.isRunning()
+
+
+class TestReceptionHelpers:
+    def test_select_satellite_maps_archive_names(self, qtapp):
+        p = sip.SatelliteImagePanel()
+        assert p.select_satellite("NOAA 19") is True
+        assert p.sat_combo.currentText() == "NOAA-19 (APT)"
+        assert p.select_satellite("METEOR M2") is True
+        assert p.sat_combo.currentText() == LRPT_SAT
+        assert p.select_satellite("UNKNOWN") is False
+
+    def test_decode_iq_file_starts_without_file_dialog(self, fake_chain):
+        p, _, _, iq = fake_chain
+        assert p.decode_iq_file(str(iq)) is True
+        assert len(_FakeWorker.seen) == 1
+        assert _FakeWorker.seen[0]["iq_file"] == str(iq)
+        assert _FakeWorker.seen[0]["sample_rate"] == pytest.approx(2_400_000.0)
+
+    def test_decode_iq_file_missing_is_honest(self, fake_chain):
+        p, tmp_path, _, _ = fake_chain
+        assert p.decode_iq_file(str(tmp_path / "missing.iq")) is False
+        assert "不存在" in p.stats_label.text()
+        assert _FakeWorker.seen == []

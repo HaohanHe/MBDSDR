@@ -2083,6 +2083,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     # 「云台跟随」开关：checked 后主窗口在同一 500ms 拍内驱动云台指向卫星。
     # 需要先有可用云台后端（ai-sdr-mini 板载 / rotctld），否则按钮置灰。
     gimbal_follow_toggled = Signal(bool)
+    # 「接收」任务开关：只表达意图，MainWindow 仍先交给 Agent 协商。
+    receive_toggled = Signal(bool)
     # 全天模式开关（立体投影 160°）；主窗口可据此同步按钮文案。
     all_sky_mode_changed = Signal(bool)
     # 点星信息卡上的「问模型」：只把问题送进对话栏，不自动执行、不预制流程。
@@ -2370,6 +2372,24 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             + _t.text("disabled") + "; }")
         self._track_btn.toggled.connect(self._on_track_toggled)
         self._track_btn.hide()
+        # 「接收」任务：Agent 协商后由 MainWindow 串起跟踪/录音/解码。
+        self._receive_btn = QPushButton("📥 接收", self)
+        self._receive_btn.setCheckable(True)
+        self._receive_btn.setEnabled(False)
+        self._receive_btn.setToolTip(
+            "卫星接收任务：闭环跟踪 + baseband 录音 + 对应解码；"
+            "过境结束自动收尾（先由 AI 确认真实硬件与下行链路）")
+        self._receive_btn.setStyleSheet(
+            "QPushButton { background: " + _t.COLORS["card_2"] + "; color: "
+            + _t.text("primary") + ";"
+            " border:none; padding:4px 10px; border-radius:3px; }"
+            "QPushButton:hover { background: " + _t.COLORS["card_hover"] + "; }"
+            "QPushButton:checked { background: " + _t.COLORS["accent"]
+            + "; color: " + _t.COLORS["bg_dark"] + "; }"
+            "QPushButton:disabled { background: " + _t.COLORS["card_1"] + "; color: "
+            + _t.text("disabled") + "; }")
+        self._receive_btn.toggled.connect(self._on_receive_toggled)
+        self._receive_btn.hide()
         # 「云台跟随」开关：checkable。未配置后端时置灰 + 诚实 tooltip。
         self._gimbal_btn = QPushButton("🛰 云台", self)
         self._gimbal_btn.setCheckable(True)
@@ -4284,6 +4304,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._tune_sat_name = None
             self._tune_btn.hide()
             self._track_btn.hide()
+            self._receive_btn.hide()
             self._gimbal_btn.hide()
             self._camera_btn.hide()
             self._doppler_label.hide()
@@ -4311,6 +4332,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._tune_sat_name = name
         self._tune_btn.show()
         self._track_btn.show()
+        self._receive_btn.show()
         self._gimbal_btn.show()
         self._camera_btn.show()
         self._camera_btn.setEnabled(True)
@@ -4319,6 +4341,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 下行频点解析不了（目录外卫星）→ 置灰，诚实空态不画饼
         tunable = self._compute_tune() is not None
         self._tune_btn.setEnabled(tunable)
+        self._receive_btn.setEnabled(tunable)
         # 跟踪中不随瞬时解析失败抖动禁用（环内多普勒已经接管）
         if not self._track_btn.isChecked():
             self._track_btn.setEnabled(tunable)
@@ -4333,6 +4356,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._track_btn.setChecked(False)
             self._track_btn.blockSignals(False)
             self.track_toggled.emit(False, self._track_target_name or "", 0.0)
+        if self._receive_btn.isChecked():
+            self._receive_btn.blockSignals(True)
+            self._receive_btn.setChecked(False)
+            self._receive_btn.blockSignals(False)
+            self.receive_toggled.emit(False)
         self._track_target_name = None
         self._track_btn.setEnabled(self._compute_tune() is not None)
 
@@ -4400,6 +4428,27 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._track_notice = ""
         self._track_notice_until = 0.0
         self.track_toggled.emit(True, name, float(res.get("base_freq_hz", 0.0)))
+
+    def _on_receive_toggled(self, checked: bool):
+        if not checked:
+            self.receive_toggled.emit(False)
+            return
+        if self._compute_tune() is None:
+            self._receive_btn.blockSignals(True)
+            self._receive_btn.setChecked(False)
+            self._receive_btn.blockSignals(False)
+            self._receive_btn.setEnabled(False)
+            self._track_notice = "无法接收：缺少观测站或真实下行/TLE，请先补齐"
+            self._track_notice_until = time.time() + 4.0
+            self.update()
+            return
+        self.receive_toggled.emit(True)
+
+    def set_receive_checked(self, on: bool) -> None:
+        """主窗口反向同步任务状态，不发射请求信号。"""
+        self._receive_btn.blockSignals(True)
+        self._receive_btn.setChecked(bool(on))
+        self._receive_btn.blockSignals(False)
 
     # ------------------------------------------------------------------ #
     # 「云台跟随」开关：跟随主窗口跟踪环同拍驱动天线
@@ -4596,6 +4645,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             bw = max(self._tune_btn.sizeHint().width(), 110)
             tw = max(self._track_btn.sizeHint().width(), 70) \
                 if self._track_btn.isVisibleTo(self) else 0
+            rw = max(self._receive_btn.sizeHint().width(), 64) \
+                if self._receive_btn.isVisibleTo(self) else 0
             gw = max(self._gimbal_btn.sizeHint().width(), 64) \
                 if self._gimbal_btn.isVisibleTo(self) else 0
             cw = max(self._camera_btn.sizeHint().width(), 84) \
@@ -4607,7 +4658,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._tune_btn.setGeometry(x, y, bw, h)
             tx = x + bw + 6
             self._track_btn.setGeometry(tx, y, tw, h)
-            gx = tx + tw + 6
+            rx = tx + tw + 6
+            self._receive_btn.setGeometry(rx, y, rw, h)
+            gx = rx + rw + 6
             self._gimbal_btn.setGeometry(gx, y, gw, h)
             cx = gx + gw + 6
             self._camera_btn.setGeometry(cx, y, cw, h)
