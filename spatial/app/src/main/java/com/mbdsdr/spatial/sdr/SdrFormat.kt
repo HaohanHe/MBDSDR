@@ -93,6 +93,28 @@ object SdrFormat {
         String.format(java.util.Locale.US, "±%.3f MHz", abs(spanHz) / 1_000_000.0)
 
     /**
+     * 频谱画布横向比例（0=左端、0.5=中心、1=右端）→ 频率（Hz）。
+     *
+     * 频轴口径与 [SpectrumAnalyzer] 一致：左端 = 中心 − sr/2，右端 = 中心 + sr/2。
+     * 比例非法/中心或采样率非正/结果超出 rtl_tcp 频率范围都返回 null，不夹到边界猜。
+     */
+    fun frequencyAtFraction(
+        fraction: Double,
+        centerHz: Long,
+        sampleRateHz: Int,
+    ): Long? {
+        if (!fraction.isFinite() || fraction < 0.0 || fraction > 1.0) return null
+        if (centerHz <= 0L || sampleRateHz <= 0) return null
+        val hz = centerHz + (fraction - 0.5) * sampleRateHz
+        if (hz < RtlTcpProtocol.MIN_FREQUENCY_HZ.toDouble() ||
+            hz > RtlTcpProtocol.MAX_FREQUENCY_HZ.toDouble()
+        ) {
+            return null
+        }
+        return Math.round(hz)
+    }
+
+    /**
      * 录制时长 → 一行中文；用于停止后如实交代录了多久。
      * 非有限/负值写「—」，不猜时长。
      */

@@ -3357,6 +3357,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（多普勒跟随 UI/循环（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（向面板传过境轨迹（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补多普勒跟随（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/LiveSpectrumCanvas.kt` | 多机线/42（画布点击回传比例（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrFormat.kt` | 多机线/42（比例→频率映射（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrFormatTest.kt` | 多机线/42（点选映射用例（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（点选即重调（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补点选重调（§342，提交后释放）） | 2026-11-29 13:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15277,3 +15282,22 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：每秒一次、线性插值；不处理 SDR 频响/多径；面板 UI 与真机卫星
 过境未目验；轨迹外不允许开启。
+## 342. 点频谱选频（2026-11-29）
+
+**改动**
+- `SdrFormat.frequencyAtFraction`：横向比例 0..1 → 中心±sr/2 的频率；
+  非法比例/中心/采样率/越界都返回 null，不夹到边界猜。
+- `LiveSpectrumCanvas`：新增可选 `onTapFraction`，点击画布回传比例；
+  画布本身不决定调谐目标。
+- `SdrPanel`：接收中点画布立即用一条 0x01 `retune`，并更新
+  `tunedCenterHz`；未接收只填频率框；录制中/多普勒跟随中只填表并写明
+  原因，不偷偷改调谐。
+
+**验证**
+- `SdrFormatTest` +1：0/0.5/1/0.75 映射、非法比例/中心/采样率、
+  左端低于 24 MHz 返回 null。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **484 用例 / 0 失败 / 1 跳过**。
+
+**边界**：频率框 3 位小数 MHz（约 1 kHz）；只改中心频率、不改采样率；
+触摸/重调 UI 未在 PICO 真机目验。

@@ -1057,6 +1057,40 @@ fun SdrPanel(
         LiveSpectrumCanvas(
             spectrum = spectrum,
             modifier = Modifier.fillMaxWidth().height(140.dp),
+            onTapFraction = { fraction ->
+                val hz = SdrFormat.frequencyAtFraction(
+                    fraction, tunedCenterHz, tunedSampleRateHz)
+                if (hz != null) {
+                    freqText = String.format(java.util.Locale.US, "%.3f", hz / 1e6)
+                    val sdr = session
+                    when {
+                        recording -> status =
+                            "已选 ${freqText} MHz；录制中不改调谐（先停止录制）"
+                        dopplerFollow -> status =
+                            "已选 ${freqText} MHz；多普勒跟随中不改调谐（先停止跟随）"
+                        sdr == null -> status =
+                            "已选 ${freqText} MHz；点「开始接收」下发"
+                        else -> {
+                            status = "正在重调至 ${freqText} MHz…"
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { sdr.retune(hz) }
+                                    if (session === sdr) {
+                                        tunedCenterHz = hz
+                                        status = "已重调至 " +
+                                            SdrFormat.formatCenterMhz(hz) +
+                                            "（点「停止」释放授权）"
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    status = "重调失败：${e.message ?: "连接不可用"}"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
         )
         if (waterfallTick > 0 && waterfall.count > 0) {
             Text(

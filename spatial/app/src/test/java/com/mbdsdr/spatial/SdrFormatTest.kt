@@ -122,6 +122,27 @@ class SdrFormatTest {
     }
 
     @Test
+    fun mapsSpectrumFractionToFrequencyWithoutGuessing() {
+        assertEquals(98_800_000L,
+            SdrFormat.frequencyAtFraction(0.0, 100_000_000L, 2_400_000))
+        assertEquals(100_000_000L,
+            SdrFormat.frequencyAtFraction(0.5, 100_000_000L, 2_400_000))
+        assertEquals(101_200_000L,
+            SdrFormat.frequencyAtFraction(1.0, 100_000_000L, 2_400_000))
+        assertEquals(100_600_000L,
+            SdrFormat.frequencyAtFraction(0.75, 100_000_000L, 2_400_000))
+
+        for (bad in listOf(-0.1, 1.1, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertNull("比例非法应拒绝：$bad",
+                SdrFormat.frequencyAtFraction(bad, 100_000_000L, 2_400_000))
+        }
+        assertNull(SdrFormat.frequencyAtFraction(0.5, 0L, 2_400_000))
+        assertNull(SdrFormat.frequencyAtFraction(0.5, 100_000_000L, 0))
+        // 左端落到 24 MHz 以下：不夹到边界，直接说不能调。
+        assertNull(SdrFormat.frequencyAtFraction(0.0, 24_000_000L, 2_400_000))
+    }
+
+    @Test
     fun parsesGainAndPpmWithoutGuessing() {
         assertTrue(SdrFormat.parseGainInput("") is SdrFormat.GainInput.Auto)
         assertTrue(SdrFormat.parseGainInput(" auto ") is SdrFormat.GainInput.Auto)

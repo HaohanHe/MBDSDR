@@ -1,6 +1,7 @@
 package com.mbdsdr.spatial.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.sky.SpectrumColors
@@ -27,9 +29,15 @@ private val PeakMarker = SpectrumColors.PeakMarker
  *
  * 只画「按峰值归一化后的相对高度」——不是 dBm，也没有天线/滤波校准；
  * 中心线对应调谐频率。空数组时明说还没数据，不画假噪声底。
+ * 传入 [onTapFraction] 时，点击画布会回传横向比例（0=左端、1=右端），
+ * 由调用方换算成频率；画布本身不猜调谐目标。
  */
 @Composable
-fun LiveSpectrumCanvas(spectrum: FloatArray, modifier: Modifier = Modifier) {
+fun LiveSpectrumCanvas(
+    spectrum: FloatArray,
+    modifier: Modifier = Modifier,
+    onTapFraction: ((Double) -> Unit)? = null,
+) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (spectrum.isEmpty()) {
             Text(
@@ -40,7 +48,23 @@ fun LiveSpectrumCanvas(spectrum: FloatArray, modifier: Modifier = Modifier) {
         } else {
             val bars = remember(spectrum) { SdrFormat.normalizedBars(spectrum) }
             val peaks = remember(spectrum) { SdrFormat.peakBins(spectrum) }
-            Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            val tapModifier = if (onTapFraction == null) {
+                Modifier
+            } else {
+                Modifier.pointerInput(onTapFraction) {
+                    detectTapGestures { offset ->
+                        val width = size.width
+                        if (width > 0) {
+                            onTapFraction.invoke(
+                                (offset.x / width).toDouble().coerceIn(0.0, 1.0),
+                            )
+                        }
+                    }
+                }
+            }
+            Canvas(
+                modifier = Modifier.fillMaxSize().padding(8.dp).then(tapModifier),
+            ) {
                 val plotWidth = size.width
                 val plotHeight = size.height
                 if (plotWidth <= 0f || plotHeight <= 0f) return@Canvas
