@@ -87,6 +87,7 @@ import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
 import com.mbdsdr.spatial.sky.SkyCanvas
+import com.mbdsdr.spatial.sky.SkyTour
 import com.mbdsdr.spatial.sky.SkyRender
 import com.mbdsdr.spatial.sky.SpectrumCanvas
 import com.mbdsdr.spatial.ui.ArchivePanel
@@ -880,6 +881,20 @@ private fun ImmersiveRoot(state: ObservationState) {
 
     // 连续过境跟踪：权威端给 24 点 SGP4 轨迹，头显只做时间插值，不外推。
     var followPass by remember { mutableStateOf(false) }
+    var tour by remember { mutableStateOf<List<SkyTour.Stop>>(emptyList()) }
+    var tourIndex by remember { mutableStateOf(0) }
+    var tourNote by remember { mutableStateOf<String?>(null) }
+
+    fun applyTourStop(stops: List<SkyTour.Stop>, index: Int) {
+        if (index !in stops.indices) return
+        val stop = stops[index]
+        followHand = false
+        followPass = false
+        aimAz = stop.azDeg
+        aimAlt = stop.altDeg.coerceIn(0.0, 89.0)
+        tourNote = "导览 ${index + 1}/${stops.size}：${stop.zh}（${stop.kind}）" +
+            String.format(java.util.Locale.US, " %.0f°", stop.altDeg)
+    }
     val passTrack = state.gatewaySnapshot.nextPassTrack
     LaunchedEffect(nowUnix, followPass, passTrack) {
         if (followPass) {
@@ -1090,7 +1105,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                 Pill(text = "复位", onClick = {
                     nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
                     aimAz = 180.0; aimAlt = 30.0; lines = true; labels = true; siteIdx = 0
-                    followHand = true
+                    followHand = true; tour = emptyList(); tourIndex = 0; tourNote = null
                 })
                 Pill(text = "随机一夜", onClick = {
                     followHand = false
@@ -1098,6 +1113,21 @@ private fun ImmersiveRoot(state: ObservationState) {
                     val n = BaseSky.namedZh.keys.toList().let { it[(Math.random() * it.size).toInt()] }
                     BaseSky.namedAltAz(n, lat, lon, nowUnix)?.let {
                         aimAz = it.second; aimAlt = it.first.coerceIn(5.0, 85.0)
+                    }
+                })
+                Pill(text = if (tour.isEmpty()) "今夜导览" else "下一站", onClick = {
+                    if (tour.isEmpty()) {
+                        val stops = SkyTour.tonight(nowUnix, lat, lon)
+                        if (stops.isEmpty()) {
+                            tourNote = "这一刻没有地平线以上的亮目标"
+                        } else {
+                            tour = stops
+                            tourIndex = 0
+                            applyTourStop(stops, 0)
+                        }
+                    } else {
+                        tourIndex = (tourIndex + 1) % tour.size
+                        applyTourStop(tour, tourIndex)
                     }
                 })
                 Pill(text = "工作台", onClick = {
@@ -1136,6 +1166,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0xFFF5C76A),
             )
+            tourNote?.let {
+                Text(
+                    text = it,
+                    style = PicoTheme.typography.bodySmall,
+                    color = Color(0xFF59E3FF),
+                )
+            }
             Text(
                 text = "手部追踪：$handStatus",
                 style = PicoTheme.typography.bodySmall,

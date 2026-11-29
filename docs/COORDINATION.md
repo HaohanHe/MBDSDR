@@ -3367,6 +3367,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 多机线/42（README 补 HUD SDR 摘要（§343，提交后释放）） | 2026-11-29 13:37 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（WFM 模式按钮（§344，提交后释放）） | 2026-11-29 13:41 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补 WFM（§344，提交后释放）） | 2026-11-29 13:41 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（今日导览按钮/瞄准（§345，提交后释放）） | 2026-11-29 13:44 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补今夜导览（§345，提交后释放）） | 2026-11-29 13:44 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15342,3 +15344,23 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：盒式抽取不是陡峭抗混叠；单声道、无 RDS/立体声；PICO 真机听感
 未验收；AM 仍只有合成验证。
+## 345. 头显「今夜导览」（2026-11-29）
+
+**改动**
+- `sky/SkyTour`：`compose` 纯选择逻辑——门槛月亮 5°、行星 10°、恒星 20°，
+  按 order（月亮 0 → 行星固定亮序 → 恒星按星等）排序，同序取更高者，
+  上限默认 6；`tonight` 组合太阳系与 BaseSky 命名星，星表未加载时不编造恒星。
+- HUD 控制坞加「今夜导览/下一站」：一键对准当前站，显示
+  「导览 i/n：目标（类型）高度」；点导览会关掉手随与过境跟随，避免抢瞄准；
+  「复位」清空导览。
+
+**验证**
+- `SkyTourTest` 5：高度门槛、月亮→行星→恒星顺序、同序按高度、亮星按星等、
+  上限与非正上限、NaN 丢弃。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **497 用例 / 0 失败 / 1 跳过**。
+- 另用 2026-11-29T13:00Z、43.77/125.39 跑 `tonight`：返回 1 个高度 44° 的
+  地平线以上目标（桌面未加载星表，只有月亮/行星，符合预期）。
+
+**边界**：导览不判断云量/遮挡；星表未加载时恒星站为空；HUD 按钮与对准
+未在 PICO 真机目验。
