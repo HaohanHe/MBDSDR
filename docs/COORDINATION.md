@@ -3295,6 +3295,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（权威端站址接管天球（见 327）） | 2026-11-29 12:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（权威端站址接管天球（见 327）） | 2026-11-29 12:30 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（权威端站址接管天球（见 327）） | 2026-11-29 12:30 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（权威端站址接管天球（见 327）） | 2026-11-29 12:30 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14912,3 +14916,27 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：轨迹由权威端 SGP4 计算，头显只插值不外推；24 点采样不是逐秒
 精密跟踪；未在 PICO 真机验证；接收后解调仍不在头显。
+## 327. 权威端站址接管头显天球（2026-11-29）
+
+**动机**：头显没有观测包时一直用示例站址 0,0，星空方位与用户所在地不符。
+配对权威端后 `/panorama` 已有真实站址，应该直接用它算天球。
+
+**改动**
+- `GatewayUiState` 新增 `authorityLatDeg/authorityLonDeg`；
+  `refreshPanorama` 同时解析 `GatewayFormat.siteFix`，成功后写入；
+  失败保留旧值并由 `panoramaStale` 标「上次」。
+- `siteFix`：缺项/JSON null/越界/非数字 → null；**site 不是对象（如数组）
+  抛 IllegalArgumentException**，走协议失败出口，保留上次结果，不静默当「无站址」。
+- `ImmersiveRoot` 站址优先级：包内站址 > 权威端站址 > 示例 0,0；
+  HUD 标「权威端站址」或「（上次）」；只有两者都没有时才显示
+  「示例站址 0,0 不是你所在地」的警告。
+
+**验证**
+- 新增 `GatewaySiteTest` 4 条（合法/缺项/越界/类型错误）。
+- `GatewayControllerMalformedPayloadTest` panorama 用例仍保留上次结果
+  （修复过程中先红后绿：最初把 `site:[]` 静默当无站址，破坏 stale 语义）。
+- `assembleDebug --offline` + `testDebugUnitTest` → **432 用例 / 0 失败 /
+  1 跳过**。
+
+**边界**：未配对/未刷新全景时仍是示例站址；权威站址过期会标「上次」；
+真机渲染未目验。

@@ -70,6 +70,9 @@ data class GatewayUiState(
     val nextPassDownlinkHz: Double? = null,
     val nextPassDownlinkMode: String = "",
     val nextPassTrack: List<TrackPoint> = emptyList(),
+    /** 权威端 `/panorama` 的站址；头显无观测包时用它算天球（不是 0,0 假站）。 */
+    val authorityLatDeg: Double? = null,
+    val authorityLonDeg: Double? = null,
 )
 
 /** 过境轨迹的一个采样点（时刻/方位/仰角）；来自权威端 SGP4，不在头显外推。 */
@@ -193,9 +196,7 @@ object GatewayFormat {
     }
 
     fun panoramaSummary(json: JsonObject): String {
-        val site = json.getAsJsonObject("site")
-        val lat = num(site, "lat_deg")
-        val lon = num(site, "lon_deg")
+        val (lat, lon) = siteFix(json) ?: (null to null)
         val siteText = if (lat != null && lon != null) {
             String.format(java.util.Locale.US, "%.2f, %.2f", lat, lon)
         } else "—"
@@ -205,6 +206,20 @@ object GatewayFormat {
         val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
         return "站址 $siteText · 太阳高度 $sunText · " +
             "${stargazingIndexSummary(json)} · 缺项 $missingText"
+    }
+
+    /** `/panorama` 的站址；缺项/越界返回 null，不拿 0,0 冒充。 */
+    fun siteFix(json: JsonObject): Pair<Double, Double>? {
+        val siteEl = json.get("site") ?: return null
+        if (siteEl.isJsonNull) return null
+        // 类型错误属于协议失败（保留上次结果并标 stale），不能静默当成「无站址」。
+        if (!siteEl.isJsonObject) throw IllegalArgumentException("site 不是 JSON 对象")
+        val site = siteEl.asJsonObject
+        val lat = num(site, "lat_deg") ?: return null
+        val lon = num(site, "lon_deg") ?: return null
+        if (!lat.isFinite() || !lon.isFinite()) return null
+        if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return null
+        return lat to lon
     }
 
     private fun stargazingIndexSummary(json: JsonObject): String {
@@ -969,19 +984,23 @@ class GatewayController(
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
         if (!begin(request, "读取全景中…")) return
-        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+        val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.panoramaStale,
                     current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
             }
         }) {
-            GatewayFormat.panoramaSummary(client.panorama(request.token))
+            val json = client.panorama(request.token)
+            GatewayFormat.panoramaSummary(json) to GatewayFormat.siteFix(json)
         } ?: return
+        val (summary, site) = parsed
         commitIfCurrent(request) {
             it.copy(
                 busy = false,
                 panoramaText = summary,
                 panoramaStale = false,
+                authorityLatDeg = site?.first,
+                authorityLonDeg = site?.second,
                 status = "全景已更新")
         }
     }

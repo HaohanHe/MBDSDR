@@ -808,9 +808,18 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
     }
     val bundleSite = state.bundle?.site
-    val lat = bundleSite?.latDeg ?: sites[siteIdx].first
-    val lon = bundleSite?.lonDeg ?: sites[siteIdx].second
-    val siteName = if (bundleSite?.latDeg != null) "包内站址" else sites[siteIdx].third
+    val gateway = state.gatewaySnapshot
+    val gwLat = gateway.authorityLatDeg
+    val gwLon = gateway.authorityLonDeg
+    val gwSite = if (gwLat != null && gwLon != null) gwLat to gwLon else null
+    val lat = bundleSite?.latDeg ?: gwSite?.first ?: sites[siteIdx].first
+    val lon = bundleSite?.lonDeg ?: gwSite?.second ?: sites[siteIdx].second
+    val siteName = when {
+        bundleSite?.latDeg != null -> "包内站址"
+        gwSite != null && gateway.panoramaStale -> "权威端站址（上次）"
+        gwSite != null -> "权威端站址"
+        else -> sites[siteIdx].third
+    }
     val utcText = DateTimeFormatter.ofPattern("HH:mm:ss")
         .withZone(ZoneOffset.UTC)
         .format(Instant.ofEpochSecond(nowUnix))
@@ -910,7 +919,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0x99F4EAD8),
             )
-            if (bundleSite?.latDeg == null) {
+            if (bundleSite?.latDeg == null && gwSite == null) {
                 Text(
                     text = "示例站址 0,0：不是你所在地，方位不代表你家窗外；" +
                         "请在工作台加载观测包或配对权威端",
