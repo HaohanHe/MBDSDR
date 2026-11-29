@@ -73,6 +73,8 @@ data class GatewayUiState(
     /** 权威端 `/panorama` 的站址；头显无观测包时用它算天球（不是 0,0 假站）。 */
     val authorityLatDeg: Double? = null,
     val authorityLonDeg: Double? = null,
+    /** 权威端全景的云量/气温一行；未取到时为空。 */
+    val weatherText: String = "",
 )
 
 /** 过境轨迹的一个采样点（时刻/方位/仰角）；来自权威端 SGP4，不在头显外推。 */
@@ -236,7 +238,8 @@ object GatewayFormat {
             index.getAsJsonPrimitive("known").asBoolean
         val score = num(index, "score")
         if (!known || score == null || score !in 0.0..100.0) return unknown()
-        val level = when (stringAt(index, "level")) {
+        // 权威端现在给中文 level_zh；兼容旧回执的英文 level，别把已知说成未知。
+        val level = stringAt(index, "level_zh") ?: when (stringAt(index, "level")) {
             "excellent" -> "极佳"
             "good" -> "良好"
             "fair" -> "一般"
@@ -247,6 +250,25 @@ object GatewayFormat {
         val scoreText = String.format(java.util.Locale.US, "%.1f", score)
         val detail = stringAt(index, "text")?.let { " · $it" }.orEmpty()
         return "观星指数 $scoreText · $level$detail"
+    }
+
+    /** 云量/气温一行；缺测写缺测并带权威端给出的原因，不按晴天假设。 */
+    fun weatherLine(json: JsonObject): String {
+        val weather = objectAt(json, "weather")
+            ?: return "云量缺测（回执缺 weather）"
+        val known = weather.get("known")?.takeIf { it.isJsonPrimitive }
+            ?.asJsonPrimitive?.isBoolean == true &&
+            weather.getAsJsonPrimitive("known").asBoolean
+        val cloud = num(weather, "cloud_cover_pct")
+        if (!known || cloud == null || cloud !in 0.0..100.0) {
+            val reason = stringAt(weather, "reason")
+            return if (reason.isNullOrBlank()) "云量缺测" else "云量缺测（$reason）"
+        }
+        val temp = num(weather, "temperature_c")
+        val tempText = temp?.let {
+            " · " + String.format(java.util.Locale.US, "%.1f", it) + "°C"
+        }.orEmpty()
+        return "云量 " + String.format(java.util.Locale.US, "%.0f", cloud) + "%" + tempText
     }
 
     fun rosterSummary(json: JsonObject): String {
@@ -991,9 +1013,13 @@ class GatewayController(
             }
         }) {
             val json = client.panorama(request.token)
-            GatewayFormat.panoramaSummary(json) to GatewayFormat.siteFix(json)
+            Triple(
+                GatewayFormat.panoramaSummary(json),
+                GatewayFormat.siteFix(json),
+                GatewayFormat.weatherLine(json),
+            )
         } ?: return
-        val (summary, site) = parsed
+        val (summary, site, weather) = parsed
         commitIfCurrent(request) {
             it.copy(
                 busy = false,
@@ -1001,6 +1027,7 @@ class GatewayController(
                 panoramaStale = false,
                 authorityLatDeg = site?.first,
                 authorityLonDeg = site?.second,
+                weatherText = weather,
                 status = "全景已更新")
         }
     }

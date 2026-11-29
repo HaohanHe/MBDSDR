@@ -3299,6 +3299,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（权威端站址接管天球（见 327）） | 2026-11-29 12:30 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（权威端站址接管天球（见 327）） | 2026-11-29 12:30 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（权威端站址接管天球（见 327）） | 2026-11-29 12:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（云量/观星指数进 HUD + level_zh 修复（见 328）） | 2026-11-29 12:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（云量/观星指数进 HUD + level_zh 修复（见 328）） | 2026-11-29 12:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（云量/观星指数进 HUD + level_zh 修复（见 328）） | 2026-11-29 12:34 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（云量/观星指数进 HUD + level_zh 修复（见 328）） | 2026-11-29 12:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14940,3 +14944,23 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：未配对/未刷新全景时仍是示例站址；权威站址过期会标「上次」；
 真机渲染未目验。
+## 328. 云量/气温/观星指数进头显 HUD；修 level_zh 解析（2026-11-29）
+
+**动机**：用户要「结合当天的气象、云层」，而头显之前只显示站址/太阳高度。
+另外按现状复核发现一个真缺陷：权威端 `tonight.index` 给的是 `level_zh`，
+头显只认旧字段 `level`，导致已知观星指数被说成「未知」。
+
+**改动**
+- `GatewayFormat.stargazingIndexSummary` 优先读 `level_zh`，兼容旧 `level`。
+- 新增 `GatewayFormat.weatherLine`：读 `weather.known/cloud_cover_pct/
+  temperature_c`；缺测带权威端 `reason`，不按晴天假设。
+- `refreshPanorama` 一次回执同时更新摘要、站址、云量；失败保留旧值 + stale。
+- `GatewayUiState.weatherText`；天球 HUD 右上显示「云量 25% · -3.2°C」，
+  与 UTC/LST 同一列。
+
+**验证**
+- `GatewaySiteTest` +3：云量已知/缺测带原因/`level_zh` 已知指数。
+- `assembleDebug --offline` + `testDebugUnitTest` → **435 用例 / 0 失败 /
+  1 跳过**。
+
+**边界**：云量来自权威端上游，缺测不推断；未配对时不显示；真机未目验。

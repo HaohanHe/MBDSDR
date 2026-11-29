@@ -39,4 +39,34 @@ class GatewaySiteTest {
     fun siteWrongTypeIsProtocolFailure() {
         GatewayFormat.siteFix(json("""{"site":[]}"""))
     }
+
+    @Test
+    fun weatherKnownShowsCloudAndTemperature() {
+        val text = GatewayFormat.weatherLine(
+            json("""{"weather":{"known":true,"cloud_cover_pct":25.0,"temperature_c":-3.2}}"""),
+        )
+        assertEquals("云量 25% · -3.2°C", text)
+    }
+
+    @Test
+    fun weatherUnknownKeepsAuthorityReason() {
+        val text = GatewayFormat.weatherLine(
+            json("""{"weather":{"known":false,"cloud_cover_pct":null,"reason":"快照里没有 cloud_cover"}}"""),
+        )
+        assertEquals("云量缺测（快照里没有 cloud_cover）", text)
+    }
+
+    @Test
+    fun panoramaUsesChineseStargazingLevel() {
+        val text = GatewayFormat.panoramaSummary(
+            json(
+                """{"site":{"lat_deg":43.78,"lon_deg":125.39},
+                   "sun":{"alt_deg":-20.0},"missing":[],
+                   "tonight":{"index":{"known":true,"score":72.5,
+                     "level_zh":"良好","text":"云少风小"}}}""",
+            ),
+        )
+        // 权威端给 level_zh；不能因为查不到旧字段 level 就把已知说成未知。
+        org.junit.Assert.assertTrue(text, text.contains("观星指数 72.5 · 良好 · 云少风小"))
+    }
 }

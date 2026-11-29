@@ -919,6 +919,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0x99F4EAD8),
             )
+            if (gateway.weatherText.isNotBlank()) {
+                Text(
+                    text = gateway.weatherText,
+                    style = PicoTheme.typography.bodySmall,
+                    color = Color(0x99F4EAD8),
+                )
+            }
             if (bundleSite?.latDeg == null && gwSite == null) {
                 Text(
                     text = "示例站址 0,0：不是你所在地，方位不代表你家窗外；" +
