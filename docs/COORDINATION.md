@@ -3339,6 +3339,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 多机线/42（README 补录制回放（§336，提交后释放）） | 2026-11-29 13:11 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 常用频率 UI（§337，提交后释放）） | 2026-11-29 13:14 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补常用频率（§337，提交后释放）） | 2026-11-29 13:14 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 面板 NFM 收听（§338，提交后释放）） | 2026-11-29 13:20 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补 NFM 收听（§338，提交后释放）） | 2026-11-29 13:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15175,3 +15177,25 @@ Activity 叠放与真机手部/渲染未目验。
 - `assembleDebug --offline` + `testDebugUnitTest` → **465 用例 / 0 失败 / 1 跳过**。
 
 **边界**：只存本机、卸载即丢；没有导入导出与单条删除；未在 PICO 真机目验。
+## 338. 头显实时 NFM 收听（2026-11-29）
+
+**改动**
+- `dsp/NfmDemodulator`：先对复数 IQ 做盒式抽取（2.4 Msps→48 kHz 抽取 50），
+  再在低采样率做相位差鉴频；满量程按 5 kHz 频偏映射到 ±32767 并削顶；
+  每秒只有 4.8 万次 atan2，避免头显 CPU 被 240 万次拖垮。
+- `audio/LiveAudioSink`：`AudioTrack` 单声道 16-bit、48 kHz、MODE_STREAM，
+  用 `WRITE_NON_BLOCKING`；缓冲满丢段也不阻塞读 SDR/画频谱。
+- `SdrPanel`：「收听 NFM/停止收听」；停止、断流、销毁都关闭音频；音频失败
+  只停收听、不中断频谱；开音频有代际令牌，防止停止后旧任务把声音又拉起来。
+
+**验证**
+- `NfmDemodulatorTest` 6：抽取率（2.4M→50/48k，2.048M→43/47627）、
+  1 kHz 单音过零频率 1000±20 Hz、静音全 0、4 万 Hz 频偏削顶不回绕、
+  输出缓冲过小拒绝、奇数字节忽略。
+- `assembleDebug --offline` + `testDebugUnitTest` → **471 用例 / 0 失败 / 1 跳过**。
+- 真机离线核对：本机 rtl_tcp + FC0012 在 100.1 MHz 收 2,424,832 字节 IQ8，
+  解调出 24,247 个 48 kHz 样本，RMS 22930；Python FFT 在音频里看到
+  19 kHz 立体声导频，证明解的是真实广播而不是放大噪声。
+
+**边界**：只做 NFM；无去加重/静噪/立体声/音量管理；非阻塞写入会丢段；
+PICO 真机出声与延迟未验收；AM/SSB/SSTV 仍不在头显。

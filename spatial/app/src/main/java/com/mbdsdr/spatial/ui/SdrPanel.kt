@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.mbdsdr.spatial.audio.LiveAudioSink
+import com.mbdsdr.spatial.dsp.NfmDemodulator
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
 import com.mbdsdr.spatial.net.GatewayController
@@ -147,6 +149,13 @@ fun SdrPanel(
     var playing by remember { mutableStateOf(false) }
     var playbackText by remember { mutableStateOf<String?>(null) }
 
+    // 收听：只做 NFM 实时解调；音频写入非阻塞，缓冲满就丢，不拖住频谱。
+    val audioChainRef = remember { AtomicReference<AudioChain?>(null) }
+    val audioFailureRef = remember { AtomicReference<String?>(null) }
+    var listening by remember { mutableStateOf(false) }
+    var audioText by remember { mutableStateOf<String?>(null) }
+    var audioGeneration by remember { mutableStateOf(0L) }
+
     fun recordDir(): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "iq")
 
@@ -261,6 +270,49 @@ fun SdrPanel(
             ?: "已停止录制"
     }
 
+    fun stopListening(note: String? = null) {
+        audioGeneration++
+        val chain = audioChainRef.getAndSet(null)
+        listening = false
+        chain?.sink?.let { runCatching { it.close() } }
+        if (note != null) audioText = note
+    }
+
+    fun startListening() {
+        if (listening || audioChainRef.get() != null) return
+        val current = session
+        if (current == null || tunedSampleRateHz <= 0) {
+            audioText = "先开始接收，再点「收听 NFM」"
+            return
+        }
+        val rate = tunedSampleRateHz
+        val generation = ++audioGeneration
+        audioText = "正在打开音频输出…"
+        scope.launch {
+            val opened = withContext(Dispatchers.IO) {
+                runCatching {
+                    val demod = NfmDemodulator(rate, 48_000)
+                    val sink = LiveAudioSink(demod.audioRateHz)
+                    sink.start()
+                    AudioChain(demod, sink)
+                }
+            }
+            val chain = opened.getOrNull()
+            if (chain == null) {
+                audioText = "无法打开音频输出：${opened.exceptionOrNull()?.message ?: "未知错误"}"
+                return@launch
+            }
+            if (generation != audioGeneration || session !== current) {
+                runCatching { chain.sink.close() }
+                return@launch
+            }
+            audioChainRef.set(chain)
+            listening = true
+            audioText = "收听中：NFM · 音频 ${chain.demod.audioRateHz} Hz" +
+                "（未去加重/静噪；只在头显出声）"
+        }
+    }
+
     fun stopPlayback(note: String? = null) {
         playbackJob?.cancel()
         playbackJob = null
@@ -366,6 +418,7 @@ fun SdrPanel(
         cleanupFailed = false
         cleanupContext = null
         stopRecording()
+        stopListening()
         job?.cancel()
         job = null
         session = null
@@ -387,6 +440,7 @@ fun SdrPanel(
         onDispose {
             // The registry retains this coordinator only if disposal cleanup fails.
             closeRecorderNow()
+            stopListening()
             playbackJob?.cancel()
             coordinator.dispose()
             job?.cancel()
@@ -495,6 +549,11 @@ fun SdrPanel(
                                         recordBytes = recorderRef.get()?.bytesWritten
                                             ?: recordBytes
                                     }
+                                    val audioFailure = audioFailureRef.getAndSet(null)
+                                    if (audioFailure != null) {
+                                        listening = false
+                                        audioText = "收听已停止：$audioFailure"
+                                    }
                                 }
                             },
                             onIq = { buffer, offset, length ->
@@ -513,6 +572,36 @@ fun SdrPanel(
                                         }
                                     }
                                 }
+                                // NFM 收听：音频失败也只停收听，不中断频谱。
+                                val chain = audioChainRef.get()
+                                if (chain != null) {
+                                    try {
+                                        val out = ShortArray(
+                                            length / 2 / chain.demod.decimation + 1,
+                                        )
+                                        val n = chain.demod.processIq8(buffer, offset, length, out)
+                                        if (n > 0) {
+                                            val written = chain.sink.write(out, n)
+                                            if (written < 0) {
+                                                if (audioChainRef.compareAndSet(chain, null)) {
+                                                    runCatching { chain.sink.close() }
+                                                    audioFailureRef.compareAndSet(
+                                                        null,
+                                                        "音频输出不可用（code=$written）",
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } catch (e: Exception) {
+                                        if (audioChainRef.compareAndSet(chain, null)) {
+                                            runCatching { chain.sink.close() }
+                                            audioFailureRef.compareAndSet(
+                                                null,
+                                                e.message ?: "音频处理失败",
+                                            )
+                                        }
+                                    }
+                                }
                             },
                         )
                     } catch (e: CancellationException) {
@@ -526,6 +615,7 @@ fun SdrPanel(
                             if (cleanupTicket != null) {
                                 sessionOperation = cleanupTicket
                                 stopRecording()
+                                stopListening()
                                 job = null
                                 session = null
                                 running = false
@@ -556,6 +646,7 @@ fun SdrPanel(
                 if (cleanupTicket != null) {
                     sessionOperation = cleanupTicket
                     stopRecording()
+                    stopListening()
                     pendingSession = null
                     session = null
                     running = false
@@ -702,6 +793,32 @@ fun SdrPanel(
         ) {
             Button(
                 onClick = {
+                    if (listening) stopListening("已停止收听") else startListening()
+                },
+                enabled = listening || (session != null && !stopping),
+            ) {
+                Text(
+                    text = if (listening) "停止收听" else "收听 NFM",
+                    style = PicoTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                text = "单声道 · 未去加重/静噪",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+        }
+        Text(
+            text = audioText ?: "收听：只做 NFM 实时解调；音频缓冲满会丢段，优先保频谱",
+            style = PicoTheme.typography.bodySmall,
+            color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
                     if (recording || recorderRef.get() != null) stopRecording() else startRecording()
                 },
                 enabled = recording || canRecord(),
@@ -794,3 +911,9 @@ fun SdrPanel(
         }
     }
 }
+
+/** 一次收听会话：解调器状态与音频输出成对创建/关闭。 */
+private class AudioChain(
+    val demod: NfmDemodulator,
+    val sink: LiveAudioSink,
+)
