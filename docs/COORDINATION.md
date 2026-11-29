@@ -3289,6 +3289,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（天球开收预填下行频点（见 325）） | 2026-11-29 12:23 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（天球开收预填下行频点（见 325）） | 2026-11-29 12:23 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（天球开收预填下行频点（见 325）） | 2026-11-29 12:23 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
+| `tests/test_device_gateway.py` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（过境轨迹+头显跟随（见 326）） | 2026-11-29 12:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14881,3 +14887,28 @@ A/B 分组跑（§315），不要整包直跑。
 **426 用例 / 0 失败 / 1 跳过**。
 **边界**：预填不等于已调谐；未配对/未授权时仍会在「开始接收」处如实报错；
 Activity 叠放与真机手部/渲染未目验。
+## 326. 过境 24 点 SGP4 轨迹，头显连续跟随（2026-11-29）
+
+**动机**：上一轮只对 AOS 方位，卫星升起后标记就停在原地。用户要的是
+「它开始指向」——至少要跟着卫星在天空里移动。
+
+**改动**
+- `device_gateway._compute_passes_payload`：每条过境调用既有
+  `sat_passes.sample_pass_track(..., num_points=24)`，写入 `track`
+  `[{unix, az, el}]`；失败给空表，不补点。
+- 头显 `GatewayUiState.nextPassTrack` / `PassTarget.track` 透传；
+  `PassTrack.pointAt` 按时间线性插值（方位跨 0° 走最短路径，
+  超出首尾夹到端点，不向外推）。
+- 天球 HUD：有轨迹时按钮变「对准此刻」（插值到当前秒）；新增「跟过境」
+  开关，每秒把瞄准标记移到卫星当前位置；与手部/手动瞄准互斥。
+
+**验证**
+- `pytest tests/test_device_gateway.py -q` → **92 passed**；
+  新增断言：轨迹 24 点、时刻升序、az∈[0,360)、el∈[-90,90]、
+  峰值仰角 ≥9°。
+- 头显 `assembleDebug --offline` + `testDebugUnitTest` → **428 用例 /
+  0 失败 / 1 跳过**；`PassTargetTest` 新增轨迹排序/跨北插值/
+  首尾夹住/越界样本拒收。
+
+**边界**：轨迹由权威端 SGP4 计算，头显只插值不外推；24 点采样不是逐秒
+精密跟踪；未在 PICO 真机验证；接收后解调仍不在头显。

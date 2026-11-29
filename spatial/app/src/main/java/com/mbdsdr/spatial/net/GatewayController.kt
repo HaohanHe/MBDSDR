@@ -69,7 +69,11 @@ data class GatewayUiState(
     val nextPassMaxAltDeg: Double? = null,
     val nextPassDownlinkHz: Double? = null,
     val nextPassDownlinkMode: String = "",
+    val nextPassTrack: List<TrackPoint> = emptyList(),
 )
+
+/** 过境轨迹的一个采样点（时刻/方位/仰角）；来自权威端 SGP4，不在头显外推。 */
+data class TrackPoint(val unix: Long, val azDeg: Double, val elDeg: Double)
 
 /** 一条可指向的过境：AOS 方位 + 最高仰角；不猜 AOS 以外的方位。 */
 data class PassTarget(
@@ -80,7 +84,33 @@ data class PassTarget(
     val maxAltDeg: Double,
     val downlinkHz: Double?,
     val downlinkMode: String,
+    val track: List<TrackPoint> = emptyList(),
 )
+
+/** 轨迹插值：方位按最短路径跨 0°，超出首尾就夹到端点（不向外推）。 */
+object PassTrack {
+    fun pointAt(track: List<TrackPoint>, unix: Long): Pair<Double, Double>? {
+        if (track.isEmpty()) return null
+        if (unix <= track.first().unix) return track.first().azDeg to track.first().elDeg
+        if (unix >= track.last().unix) return track.last().azDeg to track.last().elDeg
+        for (i in 1 until track.size) {
+            val b = track[i]
+            if (unix <= b.unix) {
+                val a = track[i - 1]
+                val span = (b.unix - a.unix).toDouble()
+                if (span <= 0.0) return b.azDeg to b.elDeg
+                val f = (unix - a.unix) / span
+                var delta = b.azDeg - a.azDeg
+                if (delta > 180.0) delta -= 360.0
+                if (delta < -180.0) delta += 360.0
+                val az = ((a.azDeg + delta * f) % 360.0 + 360.0) % 360.0
+                val el = a.elDeg + (b.elDeg - a.elDeg) * f
+                return az to el
+            }
+        }
+        return track.last().azDeg to track.last().elDeg
+    }
+}
 
 /** 把网关 JSON 压成一行摘要；缺字段写「—」，不猜值。 */
 object GatewayFormat {
@@ -307,8 +337,21 @@ object GatewayFormat {
             val downlink = num(p, "downlink_hz")
             val mode = p.get("downlink_mode")?.takeIf { it.isJsonPrimitive }
                 ?.asString?.trim().orEmpty()
+            val track = ArrayList<TrackPoint>()
+            p.getAsJsonArray("track")?.forEach { item ->
+                if (!item.isJsonObject) return@forEach
+                val s = item.asJsonObject
+                val t = num(s, "unix")?.toLong() ?: return@forEach
+                val az = num(s, "az") ?: return@forEach
+                val el = num(s, "el") ?: return@forEach
+                if (!az.isFinite() || !el.isFinite()) return@forEach
+                if (az < 0.0 || az >= 360.0 || el < -90.0 || el > 90.0) return@forEach
+                track.add(TrackPoint(t, az, el))
+                if (track.size >= 512) return@forEach
+            }
+            track.sortBy { it.unix }
             candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
-                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode))
+                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode, track))
         }
         return candidates.minByOrNull { it.riseUnix }
     }
@@ -1016,6 +1059,7 @@ class GatewayController(
                 nextPassMaxAltDeg = target?.maxAltDeg,
                 nextPassDownlinkHz = target?.downlinkHz,
                 nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
+                nextPassTrack = target?.track.orEmpty(),
                 status = "过境已更新")
         }
     }

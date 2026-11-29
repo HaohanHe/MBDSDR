@@ -1222,13 +1222,23 @@ def _compute_passes_payload(
         groups = parse_tle_groups(fh.read())
     if not groups:
         raise ValueError(f"TLE 文件里没有可解析的 TLE：{tle_file}")
-    from .sat_passes import GroundStation, predict_upcoming_passes
+    from .sat_passes import GroundStation, predict_upcoming_passes, sample_pass_track
 
     station = GroundStation(float(lat), float(lon), float(alt_m))
     entries = predict_upcoming_passes(
         groups, station, hours=hours_v, min_alt=min_alt_v,
         max_sats=max_sats)
-    passes = [_pass_to_dict(item["pass"]) for item in entries]
+    passes = []
+    for item in entries:
+        row = _pass_to_dict(item["pass"])
+        # 连续指向的采样轨：与过境预报同一条 SGP4/站心变换；失败给空表，
+        # 头显退回「只对 AOS」，不补点、不外推。
+        try:
+            row["track"] = sample_pass_track(
+                item["tle_lines"], station, item["pass"], num_points=24)
+        except Exception:
+            row["track"] = []
+        passes.append(row)
     passes.sort(key=lambda item: item["rise_unix"])
     return {
         "schema": PASSES_SCHEMA,

@@ -2,6 +2,7 @@ package com.mbdsdr.spatial
 
 import com.google.gson.JsonParser
 import com.mbdsdr.spatial.net.GatewayFormat
+import com.mbdsdr.spatial.net.PassTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -87,5 +88,51 @@ class PassTargetTest {
         val target = GatewayFormat.nextPass(payload, nowUnix = 800)
         assertNull(target?.downlinkHz)
         assertEquals("", target?.downlinkMode)
+    }
+
+    @Test
+    fun trackIsParsedSortedAndInterpolatedAcrossNorth() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"ISS (ZARYA)","rise_unix":1000,"peak_unix":1100,
+               "rise_az_deg":350.0,"max_alt_deg":60.0,
+               "track":[
+                 {"unix":1020,"az":10.0,"el":30.0},
+                 {"unix":1000,"az":350.0,"el":10.0}
+               ]}
+            ]}
+            """,
+        )
+        val target = GatewayFormat.nextPass(payload, nowUnix = 800)!!
+        assertEquals(listOf(1000L, 1020L), target.track.map { it.unix })
+        val mid = PassTrack.pointAt(target.track, 1010L)!!
+        // 350°→10° 走最短路径，中点是 0° 而不是 180°。
+        assertEquals(0.0, mid.first, 1e-9)
+        assertEquals(20.0, mid.second, 1e-9)
+        // 超出首尾夹到端点，不外推。
+        assertEquals(350.0, PassTrack.pointAt(target.track, 900L)!!.first, 1e-9)
+        assertEquals(10.0, PassTrack.pointAt(target.track, 1200L)!!.first, 1e-9)
+        assertNull(PassTrack.pointAt(emptyList(), 1000L))
+    }
+
+    @Test
+    fun trackRejectsOutOfRangeSamples() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"BAD TRACK","rise_unix":1000,"peak_unix":1100,
+               "rise_az_deg":45.0,"max_alt_deg":60.0,
+               "track":[
+                 {"unix":1000,"az":400.0,"el":10.0},
+                 {"unix":1010,"az":45.0,"el":95.0},
+                 {"unix":1020,"az":45.0,"el":20.0}
+               ]}
+            ]}
+            """,
+        )
+        val target = GatewayFormat.nextPass(payload, nowUnix = 800)!!
+        assertEquals(1, target.track.size)
+        assertEquals(1020L, target.track[0].unix)
     }
 }

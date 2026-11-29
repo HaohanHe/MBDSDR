@@ -81,6 +81,7 @@ import com.mbdsdr.spatial.data.visibleStars
 import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
+import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.sky.Selection
 import com.mbdsdr.spatial.sky.SkyCanvas
 import com.mbdsdr.spatial.sky.SkyRender
@@ -858,6 +859,21 @@ private fun ImmersiveRoot(state: ObservationState) {
     val effectiveAz = if (followHand) handAz ?: aimAz else aimAz
     val effectiveAlt = if (followHand) handAlt ?: aimAlt else aimAlt
 
+    // 连续过境跟踪：权威端给 24 点 SGP4 轨迹，头显只做时间插值，不外推。
+    var followPass by remember { mutableStateOf(false) }
+    val passTrack = state.gatewaySnapshot.nextPassTrack
+    LaunchedEffect(nowUnix, followPass, passTrack) {
+        if (followPass) {
+            PassTrack.pointAt(passTrack, nowUnix)?.let { (az, el) ->
+                followHand = false
+                if (el >= 0.0) {
+                    aimAz = az
+                    aimAlt = el.coerceIn(0.0, 89.0)
+                }
+            }
+        }
+    }
+
     val bucket = nowUnix / 60
     LaunchedEffect(bucket, lat, lon) {
         holder.setRotation(SkyOrientation.quatFor(nowUnix, lat, lon))
@@ -1027,6 +1043,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                             ""
                         }
                 } ?: " · 下行频点缺测"
+                val track = nextPass.nextPassTrack
+                val current = PassTrack.pointAt(track, nowUnix)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1039,11 +1057,27 @@ private fun ImmersiveRoot(state: ObservationState) {
                         style = PicoTheme.typography.bodySmall,
                         color = Color(0xFF59E3FF),
                     )
-                    Pill(text = "对准 AOS", onClick = {
+                    Pill(text = if (track.isEmpty()) "对准 AOS" else "对准此刻", onClick = {
                         followHand = false
-                        aimAz = nextPass.nextPassRiseAzDeg!!
-                        aimAlt = 5.0
+                        val point = current
+                        if (point != null) {
+                            aimAz = point.first
+                            aimAlt = point.second.coerceIn(0.0, 89.0)
+                        } else {
+                            aimAz = nextPass.nextPassRiseAzDeg!!
+                            aimAlt = 5.0
+                        }
                     })
+                    if (track.isNotEmpty()) {
+                        Pill(
+                            text = if (followPass) "跟过境" else "跟过境关",
+                            on = followPass,
+                            onClick = {
+                                followPass = !followPass
+                                followHand = false
+                            },
+                        )
+                    }
                     if (downlinkHz != null) {
                         Pill(text = "开收", onClick = {
                             state.sdrPresetMhz = downlinkHz / 1e6

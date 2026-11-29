@@ -523,7 +523,7 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     keys = {"name", "rise_utc", "set_utc", "peak_utc", "rise_unix",
             "set_unix", "peak_unix", "max_alt_deg", "rise_az_deg",
             "set_az_deg", "duration_s", "sunlit",
-            "downlink_hz", "downlink_mode", "downlink_note"}
+            "downlink_hz", "downlink_mode", "downlink_note", "track"}
     for p in passes:
         assert set(p) == keys
         assert p["name"] == "ISS (ZARYA)"
@@ -535,6 +535,17 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         # ISS 的公开下行 145.8 MHz（NFM），来自 sat_links 目录，不写死在网关里。
         assert p["downlink_hz"] == 145_800_000.0
         assert p["downlink_mode"] == "nfm"
+        # 连续指向轨：与过境同一条 SGP4；时刻升序、方位/仰角在合法范围。
+        track = p["track"]
+        assert len(track) == 24
+        times = [s["unix"] for s in track]
+        assert times == sorted(times)
+        assert track[0]["unix"] >= p["rise_unix"] - 1.0
+        assert track[-1]["unix"] <= p["set_unix"] + 1.0
+        for s in track:
+            assert 0.0 <= s["az"] < 360.0
+            assert -90.0 <= s["el"] <= 90.0
+        assert max(s["el"] for s in track) >= 9.0
 
 
 def test_tle_passes_provider_rejects_bad_args_and_empty_file(tmp_path):
