@@ -883,6 +883,14 @@ private fun ImmersiveRoot(state: ObservationState) {
     var followPass by remember { mutableStateOf(false) }
     // 过境相关的一次性提示（例如「已结束，不能继续跟随」）。
     var passNote by remember { mutableStateOf<String?>(null) }
+    // 手机融合位姿一键指向的一次性提示；8 秒后自动消失，不长期占屏。
+    var aimNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(aimNote) {
+        if (aimNote != null) {
+            kotlinx.coroutines.delay(8_000)
+            aimNote = null
+        }
+    }
     var tour by remember { mutableStateOf<List<SkyTour.Stop>>(emptyList()) }
     var tourIndex by remember { mutableStateOf(0) }
     var tourNote by remember { mutableStateOf<String?>(null) }
@@ -1246,6 +1254,26 @@ private fun ImmersiveRoot(state: ObservationState) {
                         if (followHand) releaseTour()
                     })
                 Pill(text = "站址 · $siteName", onClick = { siteIdx = (siteIdx + 1) % sites.size })
+                if (gateway.fusedAzDeg != null) {
+                    Pill(text = "按手机指", onClick = {
+                        val target = GatewayFormat.fusedAimTarget(gateway, nowUnix)
+                        if (target == null) {
+                            val age = nowUnix - gateway.fuseUpdatedUnix
+                            aimNote = "融合位姿已陈旧（${age.coerceAtLeast(0)} 秒前），" +
+                                "回工作台「刷新融合」再试"
+                        } else {
+                            followHand = false
+                            followPass = false
+                            clearTour()
+                            aimAz = target.first
+                            aimAlt = target.second.coerceIn(0.0, 89.0)
+                            aimNote = "已按手机融合位姿瞄准：方位 " +
+                                String.format(java.util.Locale.US, "%.1f", target.first) +
+                                "° · 高度 " +
+                                String.format(java.util.Locale.US, "%.1f", target.second) + "°"
+                        }
+                    })
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "方位 −10°", onClick = {
@@ -1271,6 +1299,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0xFFF5C76A),
             )
+            aimNote?.let {
+                Text(
+                    text = it,
+                    style = PicoTheme.typography.bodySmall,
+                    color = Color(0xFFFFB86B),
+                )
+            }
             tourNote?.let {
                 Text(
                     text = it,

@@ -3404,6 +3404,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RealSdrHardwareTest.kt` | 多机线/42（真机 rtl_tcp 冒烟（§355）） | 2026-11-29 14:35 | 本笔 |
 | `spatial/README.md` | 多机线/42（真机链口径（§355）） | 2026-11-29 14:35 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§355 协调日志） | 2026-11-29 14:35 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（融合可指向值（§356）） | 2026-11-29 14:39 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（HUD 按手机指（§356）） | 2026-11-29 14:39 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 多机线/42（融合指向用例（§356）） | 2026-11-29 14:39 | 本笔 |
+| `spatial/README.md` | 多机线/42（按手机指口径（§356）） | 2026-11-29 14:39 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§356 协调日志） | 2026-11-29 14:39 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15602,3 +15607,28 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 **边界**：只在 JVM 上验证协议/频谱/解调数值，不代表 PICO 头显 UI、触摸、
 扬声器出声或写盘性能；不覆盖 WFM/AM 真实空中信号；用例假设
 100.1 MHz 有广播，换环境可改频率或 env。
+## 356. 天球 HUD「按手机指」（2026-11-29）
+
+**改动**
+- `GatewayFormat.fuseFix`：只接受 `/fuse` 的 `valid=true` 且 az∈[0,360)、
+  alt∈[-90,90]；无效/越界/缺字段返回 null，不拿 reason 当朝向。
+- `GatewayUiState` 新增 `fusedAzDeg/fusedAltDeg/fuseUpdatedUnix`；
+  `refreshFuse` 成功后写入可指向值与注入时钟时刻，`valid=false` 时清零。
+- `GatewayFormat.fusedAimTarget(state, nowUnix, maxAgeSec=10)`：超 10 秒或
+  本机时钟比融合时刻早 5 秒以上都拒绝。
+- `Main.kt` HUD 增加「按手机指」：有效时把瞄准对到融合方位/高度并停手随/
+  跟过境/清导览；陈旧时只提示「回工作台刷新融合」，不改瞄准；提示 8 秒自动消失。
+
+**验证**
+- `GatewayControllerTest` +3：`fuseFix` 合法/越界/非布尔/缺字段；
+  `fusedAimTarget` 10 秒内可用、11 秒拒绝、时钟回退拒绝、缺值拒绝；
+  `refreshFuse` 写入 108.75/43.2/时刻 50 s，随后 `valid=false` 全部清零。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **516 用例 / 0 失败 / 2 跳过**（跳过＝真机 SDR 用例 + 既有跳过）。
+- 真实网关回环（127.0.0.1:8803，站址 43.7738/125.3936）：lens 设备上报
+  `az=108.75, alt=43.2`，`GET /fuse` 回 `valid=true, observations=1,
+  sources=[dev-…]`，按 Kotlin 同一判据「可指向」成立。
+
+**边界**：融合是权威端对最近观测的加权快照，不是持续姿态；网关侧观测超过
+2 s 已丢弃，头显再叠 10 秒上限；不做后台轮询；手机 IMU/磁力计精度与真机
+指向误差未验收。

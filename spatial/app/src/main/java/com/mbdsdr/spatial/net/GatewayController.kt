@@ -57,6 +57,11 @@ data class GatewayUiState(
     val statusStale: Boolean = false,
     /** 两机融合位姿一行（M3.2 消费端）；未取到时为空。 */
     val fuseText: String = "",
+    /** 融合位姿的可指向值（valid=true 且方位/高度合法才填）；供 HUD「按手机指」。 */
+    val fusedAzDeg: Double? = null,
+    val fusedAltDeg: Double? = null,
+    /** 上次成功取到有效融合位姿的本机 Unix 秒；用于拒绝陈旧指向。 */
+    val fuseUpdatedUnix: Long = 0L,
     /** 权威端名册一行（角色·名称）；未取到时为空。 */
     val rosterText: String = "",
     /** 逐设备位姿一行（M3 消费端）；未取到时为空。 */
@@ -700,6 +705,38 @@ object GatewayFormat {
         val sourceText = if (sources.isEmpty()) "—" else sources.joinToString(", ")
         return ("融合位姿：方位 ${deg(az, 1)} 高度 ${deg(alt, 1)}"
             + " · 精度 ${deg(acc, 2)} · $countText 条（$sourceText）")
+    }
+
+    /**
+     * `/fuse` 的可指向值：只有 `valid=true` 且方位/高度合法才返回。
+     * 不可用（含 observations 为空/陈旧）返回 null——不拿 reason 当朝向。
+     */
+    fun fuseFix(json: JsonObject): Pair<Double, Double>? {
+        val valid = json.get("valid")?.takeIf { it.isJsonPrimitive }
+            ?.takeIf { it.asJsonPrimitive.isBoolean }?.asBoolean ?: return null
+        if (!valid) return null
+        val az = num(json, "az_deg") ?: return null
+        val alt = num(json, "alt_deg") ?: return null
+        if (!az.isFinite() || !alt.isFinite()) return null
+        if (az < 0.0 || az >= 360.0 || alt < -90.0 || alt > 90.0) return null
+        return az to alt
+    }
+
+    /**
+     * HUD 用：只接受最近 [maxAgeSec] 内刷新到的有效融合位姿。
+     * 超时返回 null——融合结果是「那一刻的两机指向」，不是当前手机姿态。
+     */
+    fun fusedAimTarget(
+        state: GatewayUiState,
+        nowUnix: Long,
+        maxAgeSec: Long = 10L,
+    ): Pair<Double, Double>? {
+        val az = state.fusedAzDeg ?: return null
+        val alt = state.fusedAltDeg ?: return null
+        if (state.fuseUpdatedUnix <= 0L) return null
+        val age = nowUnix - state.fuseUpdatedUnix
+        if (age < -5L || age > maxAgeSec) return null
+        return az to alt
     }
 
     /**
@@ -1358,15 +1395,25 @@ class GatewayController(
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
         if (!begin(request, "读取融合位姿中…")) return
-        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+        val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             failIfCurrent("融合位姿失败：${e.message}", request)
         }) {
-            GatewayFormat.fuseSummary(client.fusedPose(request.token))
+            val json = client.fusedPose(request.token)
+            Triple(
+                GatewayFormat.fuseSummary(json),
+                GatewayFormat.fuseFix(json),
+                clock() / 1000,
+            )
         } ?: return
+        val (summary, fix, atUnix) = parsed
         commitIfCurrent(request) {
             it.copy(
                 busy = false,
                 fuseText = summary,
+                fusedAzDeg = fix?.first,
+                fusedAltDeg = fix?.second,
+                // 不可用时清零时间戳：HUD 不会拿上一次的有效指向继续用。
+                fuseUpdatedUnix = if (fix != null) atUnix else 0L,
                 status = "融合位姿已更新")
         }
     }

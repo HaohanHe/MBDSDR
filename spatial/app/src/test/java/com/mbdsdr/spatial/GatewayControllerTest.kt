@@ -2459,6 +2459,62 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun fuseFixOnlyAcceptsValidInRangePose() {
+        fun json(s: String) = JsonParser.parseString(s).asJsonObject
+        val ok = GatewayFormat.fuseFix(
+            json("""{"valid":true,"az_deg":108.75,"alt_deg":43.2}"""),
+        )
+        assertEquals(108.75, ok?.first ?: 0.0, 1e-9)
+        assertEquals(43.2, ok?.second ?: 0.0, 1e-9)
+        assertNull(GatewayFormat.fuseFix(json("""{"valid":false,"reason":"observations 为空"}""")))
+        assertNull(GatewayFormat.fuseFix(json("""{"valid":true,"az_deg":400.0,"alt_deg":10.0}""")))
+        assertNull(GatewayFormat.fuseFix(json("""{"valid":true,"az_deg":10.0,"alt_deg":-95.0}""")))
+        assertNull(GatewayFormat.fuseFix(json("""{"valid":true,"az_deg":null,"alt_deg":10.0}""")))
+        assertNull(GatewayFormat.fuseFix(json("""{}""")))
+    }
+
+    @Test
+    fun fusedAimRejectsStaleOrMissingPose() {
+        val fresh = GatewayUiState(
+            fusedAzDeg = 12.3, fusedAltDeg = 45.6, fuseUpdatedUnix = 1_000L)
+        val target = GatewayFormat.fusedAimTarget(fresh, nowUnix = 1_005L)
+        assertEquals(12.3, target?.first ?: 0.0, 1e-9)
+        assertEquals(45.6, target?.second ?: 0.0, 1e-9)
+        // 超过 10 秒就当陈旧；本机时钟比融合时间早太多也不信。
+        assertNull(GatewayFormat.fusedAimTarget(fresh, nowUnix = 1_011L))
+        assertNull(GatewayFormat.fusedAimTarget(fresh, nowUnix = 900L))
+        assertNull(GatewayFormat.fusedAimTarget(GatewayUiState(), nowUnix = 1_000L))
+        assertNull(GatewayFormat.fusedAimTarget(
+            fresh.copy(fusedAzDeg = null), nowUnix = 1_005L))
+    }
+
+    @Test
+    fun refreshFuseStoresAimTargetAndClearsWhenInvalid() {
+        var body = """{"schema":"mbdsdr.pose-fusion/1","valid":true,"az_deg":108.75,
+            "alt_deg":43.2,"accuracy_deg":0.87,"observations":2,"sources":["a"]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/fuse" -> GatewayResponse(200, body)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake, clock = { 50_000L })
+        c.updateCode("123456")
+        c.pair()
+        c.refreshFuse()
+        assertEquals(108.75, c.state.fusedAzDeg ?: 0.0, 1e-9)
+        assertEquals(43.2, c.state.fusedAltDeg ?: 0.0, 1e-9)
+        assertEquals(50L, c.state.fuseUpdatedUnix)
+
+        body = """{"valid":false,"reason":"observations 为空"}"""
+        c.refreshFuse()
+        assertNull(c.state.fusedAzDeg)
+        assertNull(c.state.fusedAltDeg)
+        assertEquals(0L, c.state.fuseUpdatedUnix)
+    }
+
+    @Test
     fun refreshFuseSurfacesReasonAndValue() {
         var fused = """{"valid":false,"reason":"observations 为空"}"""
         val fake = FakeGateway { call ->
