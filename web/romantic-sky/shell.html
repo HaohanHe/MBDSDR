@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>星穹 · MBDSDR — 真实星表天球</title>
+<style>
+:root{
+  --ink:#04060f; --night:#0a1024; --deep:#101a38; --veil:rgba(16,26,56,.72);
+  --star:#eaf2ff; --paper:#f4ead8; --dim:rgba(244,234,216,.62);
+  --gold:#f5c76a; --rose:#ff7a9c; --cyan:#59e3ff; --acid:#9dff57;
+  --warn:#ffb454; --danger:#ff5470; --info:#7aa2ff;
+  --edge:rgba(245,199,106,.28); --edge2:rgba(89,227,255,.22);
+  --serif:"Noto Serif SC","Songti SC","SimSun",serif;
+  --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+}
+body[data-theme="dusk"]{--gold:#ffb078;--edge:rgba(255,122,156,.32);--cyan:#ff7a9c;}
+body[data-theme="polar"]{--gold:#9dff57;--edge:rgba(157,255,87,.26);--cyan:#59e3ff;}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--paper);font-family:var(--sans)}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#sky:active{cursor:grabbing}
+/* 颗粒与暗角：层叠氛围，不遮挡交互 */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:3;opacity:.05;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:3;
+  background:radial-gradient(120% 90% at 50% 42%,transparent 55%,rgba(2,3,8,.55) 100%);}
+/* ---------- 顶栏 ---------- */
+header{position:fixed;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;gap:14px;
+  padding:12px 18px;background:linear-gradient(180deg,rgba(4,6,15,.86),rgba(4,6,15,0));
+  opacity:0;transform:translateY(-8px);transition:opacity .9s .15s,transform .9s .15s}
+body.ready header{opacity:1;transform:none}
+.brand{display:flex;align-items:baseline;gap:10px;flex:0 0 auto}
+.brand h1{font-family:var(--serif);font-size:26px;font-weight:600;letter-spacing:.14em;white-space:nowrap;
+  background:linear-gradient(100deg,var(--paper),var(--gold) 60%,var(--rose));
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.brand small{font-size:11px;color:var(--dim);letter-spacing:.22em}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.chip{font-size:11px;padding:5px 10px;border:1px solid var(--edge);border-radius:999px;
+  background:var(--veil);color:var(--paper);letter-spacing:.04em;white-space:nowrap}
+.chip.live{border-color:rgba(157,255,87,.5);color:var(--acid)}
+.chip.sim{border-color:rgba(255,180,84,.5);color:var(--warn)}
+.hbtn{font:12px var(--sans);padding:7px 12px;border-radius:10px;border:1px solid var(--edge2);
+  background:var(--veil);color:var(--cyan);cursor:pointer;transition:.2s;white-space:nowrap}
+.hbtn:hover{background:rgba(89,227,255,.14);transform:translateY(-1px)}
+.hbtn.off{color:var(--dim);border-color:rgba(244,234,216,.2)}
+/* ---------- 控制坞 ---------- */
+#dock{position:fixed;left:14px;top:70px;bottom:64px;width:272px;z-index:5;overflow-y:auto;
+  background:var(--veil);border:1px solid var(--edge);border-radius:16px;padding:14px 14px 18px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  opacity:0;transform:translateX(-16px);transition:opacity .9s .35s,transform .9s .35s;
+  scrollbar-width:thin;scrollbar-color:var(--gold) rgba(244,234,216,.08)}
+body.ready #dock{opacity:1;transform:none}
+#dock::-webkit-scrollbar{width:8px}
+#dock::-webkit-scrollbar-track{background:rgba(244,234,216,.06);border-radius:8px}
+#dock::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--gold),var(--rose));border-radius:8px}
+#dock::-webkit-scrollbar-thumb:hover{background:var(--cyan)}
+#dock h2{font-family:var(--serif);font-size:13px;letter-spacing:.3em;color:var(--gold);
+  margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+#dock h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--edge),transparent)}
+#dock h2:first-of-type{margin-top:10px}
+.row{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:12px}
+.row label{flex:0 0 62px;color:var(--dim)}
+.row output{flex:0 0 44px;text-align:right;color:var(--cyan);font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;
+  background:linear-gradient(90deg,var(--deep),var(--gold));outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+  background:var(--paper);border:2px solid var(--gold);box-shadow:0 0 10px rgba(245,199,106,.6);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--paper);border:2px solid var(--gold);cursor:pointer}
+select,input[type=search]{width:100%;font:12px var(--sans);color:var(--paper);background:rgba(4,6,15,.6);
+  border:1px solid var(--edge2);border-radius:9px;padding:7px 9px;outline:none}
+select:focus,input[type=search]:focus{border-color:var(--cyan)}
+select option{background:var(--night)}
+.tgl{display:flex;align-items:center;gap:9px;margin:8px 0;font-size:12px;color:var(--paper);cursor:pointer}
+.tgl input{display:none}
+.tgl i{width:32px;height:18px;border-radius:999px;background:rgba(244,234,216,.14);position:relative;transition:.25s;flex:0 0 32px}
+.tgl i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--dim);transition:.25s}
+.tgl input:checked+i{background:linear-gradient(90deg,var(--gold),var(--rose))}
+.tgl input:checked+i::after{left:16px;background:#fff}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.btn{font:12px var(--sans);padding:8px 6px;border-radius:10px;cursor:pointer;transition:.2s;
+  border:1px solid var(--edge);background:rgba(245,199,106,.1);color:var(--gold)}
+.btn:hover{background:rgba(245,199,106,.22);transform:translateY(-1px)}
+.btn.alt{border-color:var(--edge2);background:rgba(89,227,255,.08);color:var(--cyan)}
+.btn.alt:hover{background:rgba(89,227,255,.18)}
+#searchWrap{position:relative}
+#searchHits{position:absolute;left:0;right:0;top:36px;z-index:9;display:none;max-height:190px;overflow-y:auto;
+  background:rgba(6,9,20,.96);border:1px solid var(--edge2);border-radius:10px;
+  scrollbar-width:thin;scrollbar-color:var(--cyan) rgba(244,234,216,.08)}
+#searchHits.on{display:block}
+#searchHits button{display:block;width:100%;text-align:left;font:12px var(--sans);color:var(--paper);
+  background:none;border:0;border-bottom:1px solid rgba(244,234,216,.07);padding:8px 10px;cursor:pointer}
+#searchHits button:hover{background:rgba(89,227,255,.12)}
+#searchHits i{color:var(--dim);font-style:normal;font-size:10px;margin-left:6px}
+#searchHits span{display:block;padding:8px 10px;font-size:12px;color:var(--dim)}
+/* ---------- 信息卡 ---------- */
+#card{position:fixed;right:16px;bottom:70px;width:288px;z-index:5;padding:16px 16px 14px;
+  background:var(--veil);border:1px solid rgba(255,122,156,.35);border-radius:16px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  opacity:0;transform:translateY(14px) scale(.98);pointer-events:none;transition:.45s cubic-bezier(.2,.9,.25,1)}
+#card.on{opacity:1;transform:none;pointer-events:auto}
+#card .zh{font-family:var(--serif);font-size:24px;letter-spacing:.1em;color:var(--paper)}
+#card .en{font-size:11px;color:var(--rose);letter-spacing:.18em;margin:2px 0 10px}
+#card .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px}
+#card .grid div{border:1px solid rgba(244,234,216,.12);border-radius:10px;padding:7px 6px;text-align:center}
+#card .grid b{display:block;font-size:14px;color:var(--cyan);font-variant-numeric:tabular-nums}
+#card .grid span{font-size:10px;color:var(--dim)}
+#card .note{font-size:12px;line-height:1.75;color:var(--dim);font-family:var(--serif)}
+#cardClose{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--dim);font-size:15px;cursor:pointer}
+#cardClose:hover{color:var(--rose)}
+/* ---------- 诚实空态：射电 ---------- */
+#sdr{position:fixed;left:302px;bottom:70px;z-index:5;width:250px;padding:12px 14px;
+  background:var(--veil);border:1px solid rgba(157,255,87,.25);border-radius:14px;backdrop-filter:blur(12px)}
+#sdr h3{font-size:12px;letter-spacing:.2em;color:var(--acid);display:flex;gap:8px;align-items:center}
+#sdr h3::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--acid);box-shadow:0 0 8px var(--acid);animation:pulse 2.4s infinite}
+@keyframes pulse{0%,100%{opacity:.4}50%{opacity:1}}
+#sdr p{font-size:11px;line-height:1.7;color:var(--dim);margin-top:6px}
+#sdrWhy{margin-top:8px;font:11px var(--sans);color:var(--cyan);background:none;border:0;cursor:pointer;padding:0}
+#sdrWhy:hover{text-decoration:underline}
+#sdrBody{display:none;margin-top:8px;font-size:11px;line-height:1.7;color:var(--dim);
+  border-top:1px dashed rgba(157,255,87,.3);padding-top:8px;max-height:120px;overflow-y:auto;
+  scrollbar-width:thin;scrollbar-color:var(--acid) rgba(244,234,216,.08)}
+#sdrBody.on{display:block}
+/* ---------- 出处条 ---------- */
+footer{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:9px 18px;font-size:10.5px;line-height:1.6;
+  color:var(--dim);background:linear-gradient(0deg,rgba(4,6,15,.9),rgba(4,6,15,0));letter-spacing:.02em}
+footer b{color:var(--gold);font-weight:500}
+/* ---------- 窄屏 ---------- */
+@media (max-width:900px){
+  #dock{left:10px;right:10px;top:auto;bottom:66px;width:auto;max-height:38vh}
+  #sdr{display:none}
+  #card{right:10px;left:10px;width:auto;bottom:calc(38vh + 76px)}
+  .brand h1{font-size:19px;white-space:nowrap}
+  .brand small{display:none}
+  header{padding:8px 10px;gap:8px}
+  .chips{gap:5px}
+  .chip{font-size:10px;padding:4px 7px}
+  .chips .chip:nth-child(n+5){display:none}
+  .hbtn{font-size:11px;padding:6px 9px}
+  footer{font-size:9.5px;line-height:1.5;padding:6px 10px}
+}
+#xrNote{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:9;display:none;
+  max-width:70vw;padding:10px 16px;border-radius:12px;background:rgba(6,9,20,.92);
+  border:1px solid var(--edge2);color:var(--cyan);font-size:12px;line-height:1.6}
+#xrNote.on{display:block}
+</style>
+</head>
+<body data-theme="midnight">
+<canvas id="sky"></canvas>
+<div id="xrNote"></div>
+
+<header>
+  <div class="brand"><h1>星穹</h1><small>MBDSDR · 真实星表天球</small></div>
+  <div class="chips">
+    <span class="chip" id="hudTime">—</span>
+    <span class="chip live" id="hudMode">实时</span>
+    <span class="chip" id="hudSun">太阳 —</span>
+    <span class="chip" id="hudLimit">极限 —</span>
+    <span class="chip" id="hudCount">— 颗在画</span>
+    <span class="chip" id="hudLst">LST —</span>
+    <span class="chip" id="hudSite">—</span>
+    <button class="hbtn" id="mute">🔊 声音开</button>
+    <button class="hbtn" id="xrBtn">⛶ 全屏沉浸</button>
+    <button class="hbtn" id="export">⤓ 导出此刻</button>
+  </div>
+</header>
+
+<aside id="dock">
+  <div id="searchWrap">
+    <input type="search" id="search" placeholder="寻一颗星：天狼 / Sirius / 参宿四…" autocomplete="off">
+    <div id="searchHits"></div>
+  </div>
+
+  <h2>观测</h2>
+  <div class="row"><label>视场</label><input type="range" id="fov" min="1.5" max="160" step="0.5" value="100"><output id="fovVal">100°</output></div>
+  <div class="row"><label>光害 Bortle</label><input type="range" id="bortle" min="1" max="9" step="1" value="3"><output id="bortleVal">3</output></div>
+  <div class="row"><label>星辉</label><input type="range" id="glow" min="0" max="2" step="0.05" value="1"><output id="glowVal">1.00</output></div>
+
+  <h2>图层</h2>
+  <label class="tgl"><input type="checkbox" id="lines" checked><i></i>星座连线（真实连线表）</label>
+  <label class="tgl"><input type="checkbox" id="labels" checked><i></i>中文星名</label>
+  <label class="tgl"><input type="checkbox" id="dso" checked><i></i>深空天体（Messier/NGC）</label>
+  <label class="tgl"><input type="checkbox" id="twinkle" checked><i></i>星光闪烁</label>
+  <label class="tgl"><input type="checkbox" id="atmosphere" checked><i></i>晨昏大气（量级近似）</label>
+
+  <h2>时空</h2>
+  <div class="row"><label>倍率</label>
+    <select id="rate">
+      <option value="-3600">倒放 ×3600</option><option value="-60">倒放 ×60</option>
+      <option value="1" selected>实时 ×1</option><option value="60">×60</option>
+      <option value="600">×600</option><option value="3600">×3600</option>
+    </select>
+  </div>
+  <div class="btns">
+    <button class="btn alt" id="play">⏸ 暂停</button>
+    <button class="btn alt" id="now">回到此刻</button>
+  </div>
+  <div class="row" style="margin-top:10px"><label>站点</label>
+    <select id="city">
+      <option value="40|116.4|北京" selected>北京</option>
+      <option value="31.2|121.5|上海">上海</option>
+      <option value="23.1|113.3|广州">广州</option>
+      <option value="45.8|126.5|哈尔滨">哈尔滨</option>
+      <option value="29.6|91.1|拉萨">拉萨</option>
+      <option value="-33.9|151.2|悉尼">悉尼</option>
+      <option value="51.5|-0.1|伦敦">伦敦</option>
+      <option value="35.7|139.7|东京">东京</option>
+    </select>
+  </div>
+  <div class="row"><label>纬度</label><input type="range" id="lat" min="-90" max="90" step="0.5" value="40"><output id="latVal">40.0°</output></div>
+  <div class="row"><label>经度</label><input type="range" id="lon" min="-180" max="180" step="0.5" value="116.4"><output id="lonVal">116.4°</output></div>
+
+  <h2>氛围</h2>
+  <div class="row"><label>夜色</label>
+    <select id="theme">
+      <option value="midnight" selected>子夜 · 靛蓝</option>
+      <option value="dusk">晨昏 · 玫瑰</option>
+      <option value="polar">极夜 · 极光绿</option>
+    </select>
+  </div>
+  <div class="btns">
+    <button class="btn" id="rand">✦ 随机一夜</button>
+    <button class="btn" id="reset">复位</button>
+  </div>
+</aside>
+
+<section id="card">
+  <button id="cardClose">✕</button>
+  <div class="zh" id="cardZh">—</div>
+  <div class="en" id="cardEn">—</div>
+  <div class="grid">
+    <div><b id="cardMag">—</b><span>视星等</span></div>
+    <div><b id="cardLy">—</b><span>距离</span></div>
+    <div><b id="cardSp">—</b><span>光谱</span></div>
+  </div>
+  <div class="note" id="cardNote">—</div>
+  <div class="note" id="cardCon" style="margin-top:6px;color:var(--gold)"></div>
+</section>
+
+<section id="sdr">
+  <h3>射电频谱 · 空</h3>
+  <p>未连接 SDR，没有 IQ 数据。这里不画假瀑布、不编读数。</p>
+  <button id="sdrWhy">为什么是空的？</button>
+  <div id="sdrBody">频谱必须由真实 IQ 驱动。桌面端经 rtl_tcp / RTL-SDR 接入后，本页同语义的频谱才有内容；无数据时显式空态是本项目的诚实基线（AGENTS §2）。星空与射电共用同一套时刻与站址语义。</div>
+</section>
+
+<footer>
+  <b>事实源</b> HYG v4.1（CC BY-SA 4.0）25,792 颗 V≤7.5 · 岁差 IAU2006 / 章动 IAU2000B 简化六项 · 自行按 HYG 实测线性推进 ·
+  极限星等与晨昏压暗镜像内核 <b>skyengine</b>（晨昏为量级近似、未辐射标定）· 地平为示意非实测地形 · 银河无贴图，亮带由真实星表密度自然呈现 · 拖拽转视 / 滚轮缩放 / 点星读注 / 空格暂停
+</footer>
+
+<script>__CATALOG__</script>
+<script>__ASTRO__</script>
+<script>__CELESTIAL__</script>
+<script>__APP__</script>
+<script>__XR__</script>
+</body>
+</html>

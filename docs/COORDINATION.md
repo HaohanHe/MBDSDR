@@ -3253,6 +3253,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/assets/sky/stars_lines.png` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SkyOrientationTest.kt` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（新增 §317 沉浸天球移植记录（非纯表格追加）） | 2026-11-29 11:52 | 本笔 |
+| `web/romantic-sky/app.js` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
+| `web/romantic-sky/shell.html` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
+| `web/romantic-sky/xr.js` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
+| `web/romantic-sky/build.py` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
+| `index.html` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（全天球 WebXR 预览（见 318）） | 2026-11-29 11:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14676,3 +14682,24 @@ A/B 分组跑（§315），不要整包直跑。
 - 贴图为 J2000 等距柱状投影，未含岁差/自行/大气折射
 - 阶段 5 的手机星识别、SSTV/基带录制/气象卫星下行、GNSS 反推朝向与云台
   工具仍未实现，只在 spec/tasks 里登记为待办
+## 318. 全天天球 WebXR 预览（2026-11-29）
+
+**动机**：本地模拟器跑不动、PICO 真机不在手边；快照里已有一份纯浏览器
+全天天球（`web/romantic-sky/`，原生 WebGL + WebXR），先把「抬头就是星空」
+做成可立即打开的入口。
+
+**内容**
+- `web/romantic-sky/{shell.html,app.js,xr.js,build.py}`：复用仓库天文引擎
+  `web/product/src/12-sky-catalog.js`、`14-astro-frame.js`、`31-celestial.js`，
+  拼成单文件根 `index.html`（923,854 B）
+- 修快照 `xr.js:206` 的括号错误：`Math.acos(Math.max(...Math.min(...)))`
+  少一个右括号，整段 WebXR 脚本原本无法解析（星空 2D 仍可显示，但沉浸按钮
+  完全未接线）
+
+**验证**
+- `node --check web/romantic-sky/xr.js` / `app.js` 均退出 0
+- 浏览器实测 `http://127.0.0.1:8765/index.html`：星点/星座线/中文星名渲染，
+  「1056 颗在画」；控制台 0 未捕获异常；点「全屏沉浸」在桌面浏览器如实提示
+  「此设备不支持 immersive-vr 会话；2D 天球仍可用。」
+
+**边界**：桌面浏览器无 WebXR，VR 会话未实测；PICO 浏览器待验。
