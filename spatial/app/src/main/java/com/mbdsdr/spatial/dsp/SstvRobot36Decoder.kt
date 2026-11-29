@@ -1,9 +1,5 @@
 package com.mbdsdr.spatial.dsp
 
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.roundToInt
-
 /**
  * SSTV Robot 36 解码：亮度 Y 逐行输出 + 解满 240 行后按 Cb/Cr 合成彩色。
  *
@@ -25,7 +21,7 @@ import kotlin.math.roundToInt
  * 硬映射，未做斜率校准；色度 4.5 ms 分隔/1.5 ms 门廊按标准时序，未做
  * 时基漂移估计；只有合成编码验证，未接真实 SSTV 空中信号。
  */
-class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
+class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) : SstvImageDecoder {
 
     companion object {
         /** SSTV VIS 模式码：8 = Robot 36。 */
@@ -33,8 +29,6 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
 
         const val WIDTH = 320
         const val HEIGHT = 240
-        private const val Y_START_HZ = 1_500.0
-        private const val Y_SPAN_HZ = 800.0
         /** 色度前分隔 4.5 ms + 门廊 1.5 ms。 */
         private const val CHROMA_GAP_MS = 6
     }
@@ -50,15 +44,18 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
     private var buf = ShortArray(1 shl 16)
     private var size = 0
 
+    override val width: Int get() = WIDTH
+    override val height: Int get() = HEIGHT
+
     /** 已解出的行数（0..240）。 */
-    var rowsDecoded = 0
+    override var rowsDecoded = 0
         private set
 
     /** 240 行全部解完；之后 [imageArgb] 是彩色。 */
-    val complete: Boolean get() = rowsDecoded >= HEIGHT
+    override val complete: Boolean get() = rowsDecoded >= HEIGHT
 
     /** 320×240 ARGB：解满前是灰度，解满后是彩色；未解到的行为 0（透明）。 */
-    val imageArgb = IntArray(WIDTH * HEIGHT)
+    override val imageArgb = IntArray(WIDTH * HEIGHT)
 
     // 逐行缓存亮度与色度原始值（0..255），供解满后统一做色度直流恢复。
     private val rowY = Array(HEIGHT) { IntArray(WIDTH) }
@@ -68,7 +65,7 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
      * 追加 PCM；返回本次是否新解出至少一行。跨块状态保留，允许任意分块。
      * 识别不到同步时丢弃多余历史，只保留不到一行的尾部继续等。
      */
-    fun push(samples: ShortArray, count: Int): Boolean {
+    override fun push(samples: ShortArray, count: Int): Boolean {
         append(samples, count)
         var produced = false
         while (size >= lineSamples) {
@@ -91,7 +88,7 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
         return produced
     }
 
-    fun reset() {
+    override fun reset() {
         size = 0
         rowsDecoded = 0
         imageArgb.fill(0)
@@ -136,15 +133,15 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
         val win = 3 * ms
         var p = syncEnd
         while (p + win <= size) {
-            val pre1200 = powerAt(p - win, win, 1_200.0)
-            val pre1500 = powerAt(p - win, win, 1_500.0)
+            val pre1200 = SstvToneDsp.powerAt(buf, p - win, win, 1_200.0, audioRateHz)
+            val pre1500 = SstvToneDsp.powerAt(buf, p - win, win, 1_500.0, audioRateHz)
             if (pre1200 > 3.0 * pre1500 &&
-                pre1200 > 0.2 * meanSquareAt(p - win, win)
+                pre1200 > 0.2 * SstvToneDsp.meanSquareAt(buf, p - win, win)
             ) {
-                val post1500 = powerAt(p, win, 1_500.0)
-                val post1200 = powerAt(p, win, 1_200.0)
+                val post1500 = SstvToneDsp.powerAt(buf, p, win, 1_500.0, audioRateHz)
+                val post1200 = SstvToneDsp.powerAt(buf, p, win, 1_200.0, audioRateHz)
                 if (post1500 > 2.5 * post1200 &&
-                    post1500 > 0.2 * meanSquareAt(p, win)
+                    post1500 > 0.2 * SstvToneDsp.meanSquareAt(buf, p, win)
                 ) {
                     return p - syncEnd
                 }
@@ -156,16 +153,20 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
 
     /** 解一行：亮度写 [imageArgb]（灰度，先给预览），亮度/色度存行缓存。 */
     private fun decodeRowInto(row: Int) {
-        val yFreq = instantaneousFreq(porchEnd, yEnd - porchEnd)
+        val yFreq = SstvToneDsp.instantaneousFreq(
+            buf, porchEnd, yEnd - porchEnd, audioRateHz,
+        )
         val y = rowY[row]
-        pixelSeries(yFreq, (yEnd - porchEnd).toDouble() / WIDTH, y)
+        SstvToneDsp.pixelSeries(yFreq, (yEnd - porchEnd).toDouble() / WIDTH, WIDTH, y)
         val base = row * WIDTH
         for (p in 0 until WIDTH) {
             val v = y[p]
             imageArgb[base + p] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
         }
-        val uvFreq = instantaneousFreq(uvStart, uvEnd - uvStart)
-        pixelSeries(uvFreq, (uvEnd - uvStart).toDouble() / WIDTH, rowUv[row])
+        val uvFreq = SstvToneDsp.instantaneousFreq(
+            buf, uvStart, uvEnd - uvStart, audioRateHz,
+        )
+        SstvToneDsp.pixelSeries(uvFreq, (uvEnd - uvStart).toDouble() / WIDTH, WIDTH, rowUv[row])
     }
 
     /**
@@ -181,14 +182,9 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
             val crRow = if (r % 2 == 0) rowUv[(r + 1).coerceAtMost(HEIGHT - 1)] else rowUv[r]
             val base = r * WIDTH
             for (p in 0 until WIDTH) {
-                val yValue = rowY[r][p].toDouble()
-                val cb = cbRow[p] - cbDc - 128.0
-                val cr = crRow[p] - crDc - 128.0
-                val red = (yValue + 1.402 * cr).coerceIn(0.0, 255.0).roundToInt()
-                val green = (yValue - 0.344136 * cb - 0.714136 * cr)
-                    .coerceIn(0.0, 255.0).roundToInt()
-                val blue = (yValue + 1.772 * cb).coerceIn(0.0, 255.0).roundToInt()
-                imageArgb[base + p] = (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+                imageArgb[base + p] = SstvToneDsp.ycbcrToArgb(
+                    rowY[r][p], cbRow[p] - cbDc, crRow[p] - crDc,
+                )
             }
         }
     }
@@ -210,87 +206,5 @@ class SstvRobot36Decoder(private val audioRateHz: Int = 48_000) {
         values.sort()
         val mid = values.size / 2
         return (values[mid - 1] + values[mid]) / 2.0
-    }
-
-    /**
-     * 逐样点瞬时频率：去直流后找符号跳变，线性插值出过零位置，
-     * 每两个相邻过零点（半个周期）之间的样点填同一个频率。
-     * 首末过零点之外的样点保持 1500 Hz（中性/黑）。
-     */
-    private fun instantaneousFreq(from: Int, length: Int): FloatArray {
-        val fr = FloatArray(length) { Y_START_HZ.toFloat() }
-        if (length < 4) return fr
-        var mean = 0.0
-        for (i in 0 until length) mean += buf[from + i]
-        mean /= length
-        val positions = DoubleArray(length / 4 + 2)
-        var crossings = 0
-        var prev = buf[from] - mean
-        var prevPositive = prev >= 0.0
-        for (i in 1 until length) {
-            val cur = buf[from + i] - mean
-            val positive = cur >= 0.0
-            if (positive != prevPositive) {
-                val frac = if (cur != prev) prev / (prev - cur) else 0.0
-                if (crossings < positions.size) positions[crossings++] = i - 1 + frac
-                prevPositive = positive
-            }
-            prev = cur
-        }
-        for (k in 0 until crossings - 1) {
-            val a = positions[k]
-            val b = positions[k + 1]
-            if (b <= a) continue
-            val freq = (audioRateHz / (2.0 * (b - a))).toFloat()
-            val start = a.toInt().coerceIn(0, length - 1)
-            val end = b.toInt().coerceIn(start + 1, length)
-            for (i in start until end) fr[i] = freq
-        }
-        return fr
-    }
-
-    /** 按像素时钟取每像素中心 ±40% 像素窗的瞬时频率均值，映射到 0..255。 */
-    private fun pixelSeries(freq: FloatArray, pixelSamples: Double, out: IntArray) {
-        val half = (pixelSamples * 0.4).roundToInt().coerceAtLeast(1)
-        for (p in 0 until WIDTH) {
-            val center = ((p + 0.5) * pixelSamples).roundToInt()
-            val a = (center - half).coerceIn(0, freq.size - 1)
-            val b = (center + half + 1).coerceIn(a + 1, freq.size)
-            var sum = 0.0
-            for (i in a until b) sum += freq[i]
-            val meanF = sum / (b - a)
-            out[p] = ((meanF - Y_START_HZ) / Y_SPAN_HZ * 255.0)
-                .coerceIn(0.0, 255.0).roundToInt()
-        }
-    }
-
-    /**
-     * 单频点功率（Goertzel），按窗长平方归一化成幅度²，
-     * 这样 9 ms 同步窗与 3 ms 门廊窗可以互相比较。
-     */
-    private fun powerAt(from: Int, length: Int, freqHz: Double): Double {
-        if (length <= 0) return 0.0
-        val coeff = 2.0 * cos(2.0 * PI * freqHz / audioRateHz)
-        var s0 = 0.0
-        var s1 = 0.0
-        var s2 = 0.0
-        for (i in 0 until length) {
-            s0 = buf[from + i] / 32768.0 + coeff * s1 - s2
-            s2 = s1
-            s1 = s0
-        }
-        val raw = s1 * s1 + s2 * s2 - coeff * s1 * s2
-        return raw / (length.toDouble() * length)
-    }
-
-    /** 窗内平均功率（归一化到 1.0 满幅），用来判断单频分量的占比。 */
-    private fun meanSquareAt(from: Int, length: Int): Double {
-        if (length <= 0) return 0.0
-        var sum = 0.0
-        for (i in 0 until length) {
-            val v = buf[from + i] / 32768.0
-            sum += v * v
-        }
-        return sum / length
     }
 }

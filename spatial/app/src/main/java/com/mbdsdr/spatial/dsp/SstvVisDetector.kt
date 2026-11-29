@@ -188,6 +188,7 @@ class SstvVisDetector(private val audioRateHz: Int = 48_000) {
     /** 常见 SSTV 模式码；查不到就保留码值，不编造名字。 */
     private fun modeName(code: Int): String = when (code) {
         8 -> "Robot 36"
+        12 -> "Robot 72"
         40 -> "Martin M2"
         44 -> "Martin M1"
         56 -> "Scottie 2"

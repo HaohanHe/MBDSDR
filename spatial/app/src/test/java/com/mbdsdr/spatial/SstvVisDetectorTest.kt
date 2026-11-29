@@ -59,6 +59,14 @@ class SstvVisDetectorTest {
     }
 
     @Test
+    fun detectsRobot72VisCode() {
+        val data = vis(12)
+        val hit = SstvVisDetector(rate).push(data, data.size)
+        assertEquals(12, hit?.code)
+        assertEquals("Robot 72", hit?.modeName)
+    }
+
+    @Test
     fun unknownCodeKeepsRawValueWithoutInventingMode() {
         val detector = SstvVisDetector(rate)
         val data = vis(77)

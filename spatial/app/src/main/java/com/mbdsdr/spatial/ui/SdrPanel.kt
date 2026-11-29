@@ -27,7 +27,9 @@ import com.mbdsdr.spatial.dsp.AptDecoder
 import com.mbdsdr.spatial.dsp.DemodMode
 import com.mbdsdr.spatial.dsp.IqAudioDemodulator
 import com.mbdsdr.spatial.dsp.NfmDemodulator
+import com.mbdsdr.spatial.dsp.SstvImageDecoder
 import com.mbdsdr.spatial.dsp.SstvRobot36Decoder
+import com.mbdsdr.spatial.dsp.SstvRobot72Decoder
 import com.mbdsdr.spatial.dsp.WfmDemodulator
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
@@ -180,9 +182,10 @@ fun SdrPanel(
     var sstvText by remember { mutableStateOf<String?>(null) }
     val sstvHitRef = remember { AtomicReference<SstvVisDetector.Hit?>(null) }
     // Robot 36 解码器只在 VIS 8 到达时创建；行数与版本用状态驱动预览重建。
-    val sstvDecoderRef = remember { AtomicReference<SstvRobot36Decoder?>(null) }
+    val sstvDecoderRef = remember { AtomicReference<SstvImageDecoder?>(null) }
     var sstvRows by remember { mutableStateOf(0) }
     var sstvVersion by remember { mutableStateOf(0) }
+    var sstvMode by remember { mutableStateOf("Robot 36") }
     // APT：只在 NFM 收听时收集；每 4 秒离线解一次，缓冲上限 60 秒。
     var aptActive by remember { mutableStateOf(false) }
     var aptText by remember { mutableStateOf<String?>(null) }
@@ -777,14 +780,15 @@ fun SdrPanel(
                                     sstvHitRef.getAndSet(null)?.let { hit ->
                                         sstvRows = 0
                                         sstvVersion++
+                                        sstvMode = hit.modeName
                                         sstvText = if (sstvDecoderRef.get() != null) {
-                                            "检测到 SSTV Robot 36（VIS ${hit.code}）：正在找行同步…"
+                                            "检测到 SSTV ${hit.modeName}（VIS ${hit.code}）：正在找行同步…"
                                         } else {
                                             "检测到 SSTV VIS：${hit.modeName}" +
                                                 "（VIS ${hit.code}；只识别模式，尚未出图）"
                                         }
                                     }
-                                    // Robot 36 行进度：onFrame 与 onIq 在同一 IO 协程里顺序执行，
+                                    // Robot 36/72 行进度：onFrame 与 onIq 在同一 IO 协程里顺序执行，
                                     // 直接读解码器的 rowsDecoded 即可，不需要额外同步。
                                     sstvDecoderRef.get()?.let { decoder ->
                                         val rows = decoder.rowsDecoded
@@ -793,11 +797,12 @@ fun SdrPanel(
                                             sstvVersion++
                                             sstvText =
                                                 if (decoder.complete) {
-                                                    "SSTV Robot 36：已解出 320×240 彩色" +
+                                                    "SSTV $sstvMode：已解出 " +
+                                                        "${decoder.width}×${decoder.height} 彩色" +
                                                         "（Cb/Cr 全帧中值对齐后合成）"
                                                 } else {
-                                                    "SSTV Robot 36：解码中 $rows" +
-                                                        "/${SstvRobot36Decoder.HEIGHT} 行" +
+                                                    "SSTV $sstvMode：解码中 $rows" +
+                                                        "/${decoder.height} 行" +
                                                         "（先灰度预览，解满后合成彩色）"
                                                 }
                                         }
@@ -833,15 +838,17 @@ fun SdrPanel(
                                             val hit = chain.vis.push(out, n)
                                             if (hit != null) {
                                                 sstvHitRef.set(hit)
-                                                // 只有 VIS 8 且当前是 NFM 才接 Robot 36 灰度图；
+                                                // 只有 VIS 8/12 且当前是 NFM 才接图：
+                                                // 8→Robot 36（隔行 Cb/Cr），12→Robot 72（每行 Y/Cr/Cb）；
                                                 // 其它模式/模式码只报握手，不拿解码器硬解出乱图。
                                                 sstvDecoderRef.set(
-                                                    if (hit.code == SstvRobot36Decoder.VIS_CODE &&
-                                                        chain.demod is NfmDemodulator
-                                                    ) {
-                                                        SstvRobot36Decoder(chain.demod.audioRateHz)
-                                                    } else {
-                                                        null
+                                                    when {
+                                                        chain.demod !is NfmDemodulator -> null
+                                                        hit.code == SstvRobot36Decoder.VIS_CODE ->
+                                                            SstvRobot36Decoder(chain.demod.audioRateHz)
+                                                        hit.code == SstvRobot72Decoder.VIS_CODE ->
+                                                            SstvRobot72Decoder(chain.demod.audioRateHz)
+                                                        else -> null
                                                     },
                                                 )
                                             }

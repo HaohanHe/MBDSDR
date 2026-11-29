@@ -3433,6 +3433,17 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/{AptImageCanvas.kt,SdrPanel.kt}` | 多机线/42（§361 APT 预览与面板） | 2026-11-29 15:26 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/AptDecoderTest.kt` | 多机线/42（§361 APT 三条合成用例） | 2026-11-29 15:26 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§361 本轮记录） | 2026-11-29 15:26 | 本笔 |
+| `spatial/README.md` | 多机线/42（§362 Robot72 说明） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/SstvToneDsp.kt` | 多机线/42（§362 共用单音数值） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/SstvImageDecoder.kt` | 多机线/42（§362 解码器接口） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/SstvRobot72Decoder.kt` | 多机线/42（§362 Robot72 解码） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/SstvRobot36Decoder.kt` | 多机线/42（§362 改用共用数值） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/SstvVisDetector.kt` | 多机线/42（§362 VIS12 码表） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（§362 按 VIS 选解码器） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SstvImageCanvas.kt` | 多机线/42（§362 通用预览） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SstvVisDetectorTest.kt` | 多机线/42（§362 VIS12 用例） | 2026-11-29 15:33 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§362 本轮记录） | 2026-11-29 15:33 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SstvRobot72DecoderTest.kt` | 多机线/42（§362 Robot72 用例） | 2026-11-29 15:33 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15785,3 +15796,32 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 
 **边界**：只有合成 AM 音频，没有真实 NOAA 过境；遥测/温度、像素时钟微调、
 正北校正与地图投影未做；极性默认亮=高幅度；PICO 真机预览未目验。
+
+## 362. SSTV Robot 72 与共用单音数值（2026-11-29）
+
+**改动**
+- 新增 `dsp/SstvRobot72Decoder`：按桌面参考 `_decode_robot72` 移植——每行
+  300 ms（9 ms 同步 → 1 ms 门廊 → 96.67 ms Y → 96.67 ms Cr → 96.67 ms Cb，
+  色度不隔行共享）；行首扫 1200 段起点，要求前 3 ms 不是 1200（门廊只有
+  1 ms，Robot 36 的「跳变 + 回退 9 ms」会跨进亮度段）；全帧色差中值对齐
+  128 后 BT.601 转 RGB。
+- 抽出 `SstvToneDsp`（过零瞬时频率 / 像素窗均值 / Goertzel / YCbCr）与
+  `SstvImageDecoder` 接口，Robot 36 一并改用，避免两份数值代码各自漂移。
+- 面板按 VIS 8/12 创建对应解码器，文案显示制式名；VIS 码表补 12 →
+  Robot 72（此前会报「未知模式」）。
+
+**验证**
+- `SstvRobot72DecoderTest` 3：渐变 240 行（平均误差 <20、中间像素 ±25）、
+  Cb/Cr 彩色（40% 80 / 20% 128 / 40% 176）、LCG 纯噪声 0 行。
+- `SstvVisDetectorTest` +1：VIS 12 → Robot 72；Robot 36 5 条在抽出
+  `SstvToneDsp` 后仍全绿。
+- headset `assembleDebug` + `testDebugUnitTest --offline` →
+  **534 用例 / 0 失败 / 2 跳过**。
+- 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
+  峰-噪 36.2 dB、削顶 0.59%（本轮无 WARN）；`gnss_diag.py COM4@9600`
+  五段全 PASS（43.774017, 125.393433，9 星，HDOP 1.5，UTC
+  2026-11-29T07:32:00Z，天线 OPEN 告警）。
+
+**边界**：只认 Robot 36 逐行式与 Robot 72；Robot 36 组首式（两行一组）
+未移植；黑/白电平与时基漂移未校准；只有合成编码验证，没有真实 OTA 样本；
+PICO 真机预览未目验。

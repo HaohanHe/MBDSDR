@@ -7,38 +7,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
-import com.mbdsdr.spatial.dsp.SstvRobot36Decoder
+import com.mbdsdr.spatial.dsp.SstvImageDecoder
 
 /**
- * Robot 36 预览：把 [SstvRobot36Decoder.imageArgb] 画成位图。
+ * Robot 36 / 72 预览：把 [SstvImageDecoder.imageArgb] 画成位图。
  *
  * 解满前是逐行灰度（色度要先收齐全帧）；解满后同一数组变成彩色。
  * 未解到的行 alpha=0（透出面板背景）。
- * [version] 每解出一行变化一次，Compose 只在这时重建位图；
+ * [version] 每解出一行/换制式变化一次，Compose 只在这时重建位图；
  * 解码器本身是普通对象，内部写入 Compose 不感知。
  */
 @Composable
 fun SstvImageCanvas(
-    decoder: SstvRobot36Decoder,
+    decoder: SstvImageDecoder,
     version: Int,
     modifier: Modifier = Modifier,
 ) {
+    val width = decoder.width
+    val height = decoder.height
     val image = remember(version) {
         val pixels = decoder.imageArgb.copyOf()
-        val bitmap = Bitmap.createBitmap(
-            SstvRobot36Decoder.WIDTH,
-            SstvRobot36Decoder.HEIGHT,
-            Bitmap.Config.ARGB_8888,
-        )
-        bitmap.setPixels(
-            pixels,
-            0,
-            SstvRobot36Decoder.WIDTH,
-            0,
-            0,
-            SstvRobot36Decoder.WIDTH,
-            SstvRobot36Decoder.HEIGHT,
-        )
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         bitmap.asImageBitmap()
     }
     Canvas(modifier = modifier) {
