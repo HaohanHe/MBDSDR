@@ -3449,6 +3449,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（§363 离线按钮与预览） | 2026-11-29 15:43 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RecordedSstvDecoderTest.kt` | 多机线/42（§363 离线用例） | 2026-11-29 15:43 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§363 本轮记录） | 2026-11-29 15:43 | 本笔 |
+| `spatial/README.md` | 多机线/42（§364 APT 修正说明） | 2026-11-29 15:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/dsp/NfmDemodulator.kt` | 多机线/42（§364 可配信道带宽） | 2026-11-29 15:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/OfflineNfmAudio.kt` | 多机线/42（§364 共用离线解调） | 2026-11-29 15:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/RecordedAptDecoder.kt` | 多机线/42（§364 离线 APT） | 2026-11-29 15:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/RecordedSstvDecoder.kt` | 多机线/42（§364 改用共用流式解调） | 2026-11-29 15:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（§364 独立 APT 解调与离线按钮） | 2026-11-29 15:55 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/RecordedAptDecoderTest.kt` | 多机线/42（§364 离线 APT 用例） | 2026-11-29 15:55 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§364 本轮记录） | 2026-11-29 15:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15858,3 +15866,35 @@ PICO 真机预览未目验。
 
 **边界**：只做 NFM、只支持 VIS 8/12；最多 100 s；没有真实空中样本；
 PICO 真机未目验。
+
+## 364. APT 频偏/信道带宽修正 + 离线 APT（2026-11-29）
+
+**发现的真问题**
+- 实时 APT 复用了语音 NFM：`maxDeviation=5 kHz`、信道低通 4.5 kHz。
+  NOAA APT 是 ±17 kHz 频偏、边带到约 ±20 kHz；5 kHz 档削顶、4.5 kHz
+  低通把边带削掉只剩载波，2400 Hz AM 的包络随之丢失。合成验证：
+  修前 `no_sync`（peak 32768），修后 19 行、锁率 1.0、peak 29544。
+- 桌面参考 `tools/onboarding/onboard.py` 的 APT 路径本来就用 17 kHz；
+  头显此前只测了 `AptDecoder`（纯音频），没测 NFM 往返，所以漏掉了。
+
+**改动**
+- `NfmDemodulator` 增加可选 `channelCutoffHz`（默认仍 4.5 kHz、45% 封顶）。
+- 实时 APT 改用独立 `NfmDemodulator(rate, 48k, 17k, 20k)`，只在收集期间
+  运行；语音/SSTV 仍走 5 kHz / 4.5 kHz，听感不受影响。
+- 新增 `sdr/OfflineNfmAudio`（共用 WAV→NFM 流式解调，按信号给频偏/带宽）
+  与 `sdr/RecordedAptDecoder`（±17 kHz + 20 kHz，最多 120 s）；
+  `RecordedSstvDecoder` 改用它（5 kHz / 默认带宽）。面板加「离线解 APT」，
+  与离线 SSTV 任务互斥。
+
+**验证**
+- `RecordedAptDecoderTest` 2：20 行合成 APT 音频按 ±17 kHz 调成 192k FM
+  IQ8 → 真实 IQ8 WAV → NFM → 至少 8 行、通道 909 宽；2 s 音频 `too_short`。
+- 离线 SSTV 3 条在重构后全绿；`NfmDemodulatorTest` 既有用例全绿；
+  headset **539 用例 / 0 失败 / 2 跳过**。
+- 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
+  峰-噪 34.8 dB、削顶 0.01%；`gnss_diag.py COM4@9600` 五段全 PASS
+  （43.773851, 125.393525，10 星，HDOP 1.5，UTC 2026-11-29T07:54:17Z，
+  天线 OPEN 告警）。
+
+**边界**：只有合成音频，没有真实 NOAA 过境；遥测/温度、像素时钟微调、
+正北校正与地图投影未做；PICO 真机未目验。

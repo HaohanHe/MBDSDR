@@ -13,6 +13,9 @@ import kotlin.math.roundToInt
  * * 鉴频前加两级四阶巴特沃斯信道低通（默认 4.5 kHz，音频率的 45% 封顶），
  *   抑制邻道/带外强信号：合成验证里 +20 kHz 强干扰会把不滤波的鉴频器推到
  *   满幅（RMS 32767），加滤波后回到与无干扰相同的 4629。
+ * * 信道低通带宽可配（[channelCutoffHz]）：语音/SSTV 用默认 4.5 kHz；
+ *   NOAA APT 是 ±17 kHz 频偏、边带到 ±20 kHz，必须放宽到约 20 kHz，
+ *   否则带内边带被削掉、只剩载波，AM 包络直接丢失。
  * * 满量程按最大频偏 [maxDeviationHz] 映射到 ±32767；超出直接削顶。
  * * 只做 NFM，不做去加重/静噪/立体声；AM/SSB 不在本类范围。
  * * 音频带宽受信道低通限制（约 4.5 kHz），不适合宽带广播。
@@ -21,6 +24,7 @@ class NfmDemodulator(
     val sampleRateHz: Int,
     requestedAudioHz: Int = 48_000,
     private val maxDeviationHz: Double = 5_000.0,
+    channelCutoffHz: Double? = null,
 ) : IqAudioDemodulator {
     init {
         require(sampleRateHz > 0) { "采样率必须为正：$sampleRateHz" }
@@ -36,9 +40,16 @@ class NfmDemodulator(
     override val audioRateHz: Int = sampleRateHz / decimation
 
     private val scale = 32767.0 * audioRateHz / (2.0 * PI * maxDeviationHz)
-    private val channelCutoffHz = minOf(4_500.0, audioRateHz * 0.45)
-    private val filterI = ChannelLowPass(channelCutoffHz, audioRateHz)
-    private val filterQ = ChannelLowPass(channelCutoffHz, audioRateHz)
+    // 信道低通：必须宽于「频偏 + 音频带宽」，否则高偏频信号（如 APT ±17 kHz）
+    // 的边带被削掉，只剩载波，包络信息随之丢失。默认按语音 4.5 kHz。
+    private val channelCutoffHz = channelCutoffHz
+        ?: minOf(4_500.0, audioRateHz * 0.45)
+    private val filterI = ChannelLowPass(
+        minOf(this.channelCutoffHz, audioRateHz * 0.45), audioRateHz,
+    )
+    private val filterQ = ChannelLowPass(
+        minOf(this.channelCutoffHz, audioRateHz * 0.45), audioRateHz,
+    )
     private var sumI = 0.0
     private var sumQ = 0.0
     private var bucket = 0

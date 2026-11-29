@@ -1,6 +1,5 @@
 package com.mbdsdr.spatial.sdr
 
-import com.mbdsdr.spatial.dsp.NfmDemodulator
 import com.mbdsdr.spatial.dsp.SstvImageDecoder
 import com.mbdsdr.spatial.dsp.SstvRobot36Decoder
 import com.mbdsdr.spatial.dsp.SstvRobot72Decoder
@@ -13,12 +12,13 @@ import java.io.File
  *
  * 用途：真实 SSTV 多为偶发、单次几十秒，实时守听容易错过；先录基带，
  * 事后离线解，回放/解码都不改文件。链路与实时完全一致（同一个
- * [NfmDemodulator] / [SstvVisDetector] / [SstvRobot36Decoder]），
- * 所以离线能解，实时就能解，反之亦然。
+ * `NfmDemodulator` / `SstvVisDetector` / Robot 36/72），所以离线能解，
+ * 实时就能解，反之亦然。
  *
- * 诚实边界：只认本应用写出的规范 IQ8 WAV（格式不对直接报错）；只做 NFM；
- * 只支持 VIS 8/12（其它模式只报握手不出图）；最多处理 [maxSeconds] 秒，
- * 超过即停并如实标「limit」；未接真实 SSTV 空中样本。
+ * 诚实边界：只认本应用写出的规范 IQ8 WAV（格式不对直接报错）；只做 NFM、
+ * 频偏按语音/SSTV 的 5 kHz；只支持 VIS 8/12（其它模式只报握手不出图）；
+ * 最多处理 [maxSeconds] 秒，超过即停并如实标「limit」；未接真实 SSTV
+ * 空中样本。
  */
 object RecordedSstvDecoder {
 
@@ -42,67 +42,43 @@ object RecordedSstvDecoder {
 
     /** [maxSeconds] 限制处理时长（默认 100 s，覆盖一整幅 Robot 72）。 */
     fun decode(file: File, maxSeconds: Double = 100.0): Result {
-        if (maxSeconds <= 0.0) {
-            return Result(null, null, 0.0, 0.0, null, "maxSeconds 必须为正")
-        }
-        val reader = try {
-            IqWavReader.open(file)
-        } catch (e: Exception) {
-            return Result(null, null, 0.0, 0.0, null, e.message ?: "无法打开录制")
-        }
-        reader.use {
-            val demod = NfmDemodulator(reader.sampleRateHz, 48_000)
-            val vis = SstvVisDetector(demod.audioRateHz)
-            val iq = ByteArray(64 * 1024)
-            val audio = ShortArray(iq.size / 2 / demod.decimation + 1)
-            var decoder: SstvImageDecoder? = null
-            var hit: SstvVisDetector.Hit? = null
-            var processed = 0.0
-            var stopReason: String? = null
-            while (true) {
-                if (reader.positionSeconds >= maxSeconds) {
-                    stopReason = "limit"
-                    break
-                }
-                val n = reader.readIq(iq, 0, iq.size)
-                if (n <= 0) {
-                    stopReason = "eof"
-                    break
-                }
-                processed += n / 2.0 / reader.sampleRateHz
-                val count = demod.processIq8(iq, 0, n, audio)
-                if (count <= 0) continue
-                if (decoder == null) {
-                    val h = vis.push(audio, count)
-                    if (h != null &&
-                        (h.code == SstvRobot36Decoder.VIS_CODE ||
-                            h.code == SstvRobot72Decoder.VIS_CODE)
-                    ) {
-                        hit = h
-                        decoder = when (h.code) {
-                            SstvRobot36Decoder.VIS_CODE ->
-                                SstvRobot36Decoder(demod.audioRateHz)
-                            else -> SstvRobot72Decoder(demod.audioRateHz)
-                        }
-                        // VIS 命中点在同一段音频里，后面紧跟图像行，继续喂。
-                        decoder.push(audio, count)
+        var vis: SstvVisDetector? = null
+        var decoder: SstvImageDecoder? = null
+        var hit: SstvVisDetector.Hit? = null
+        val stats = OfflineNfmAudio.stream(file, maxSeconds, maxDeviationHz = 5_000.0) {
+                audio, count, rate ->
+            if (vis == null) vis = SstvVisDetector(rate)
+            if (decoder == null) {
+                val h = vis?.push(audio, count)
+                if (h != null &&
+                    (h.code == SstvRobot36Decoder.VIS_CODE ||
+                        h.code == SstvRobot72Decoder.VIS_CODE)
+                ) {
+                    hit = h
+                    decoder = when (h.code) {
+                        SstvRobot36Decoder.VIS_CODE -> SstvRobot36Decoder(rate)
+                        else -> SstvRobot72Decoder(rate)
                     }
-                } else {
-                    decoder.push(audio, count)
+                    // VIS 命中点在同一段音频里，后面紧跟图像行，继续喂。
+                    decoder?.push(audio, count)
                 }
-                if (decoder?.complete == true) {
-                    stopReason = "complete"
-                    break
-                }
+            } else {
+                decoder?.push(audio, count)
             }
-            return Result(
-                hit = hit,
-                decoder = decoder,
-                processedSeconds = processed,
-                durationSeconds = reader.durationSeconds,
-                stopReason = stopReason,
-                error = null,
-            )
+            decoder?.complete != true
         }
+        val reason = when {
+            stats.error != null -> null
+            decoder?.complete == true -> "complete"
+            else -> stats.stopReason
+        }
+        return Result(
+            hit = hit,
+            decoder = decoder,
+            processedSeconds = stats.processedSeconds,
+            durationSeconds = stats.durationSeconds,
+            stopReason = reason,
+            error = stats.error,
+        )
     }
 }

@@ -38,6 +38,7 @@ import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
 import com.mbdsdr.spatial.sdr.IqWavReader
+import com.mbdsdr.spatial.sdr.RecordedAptDecoder
 import com.mbdsdr.spatial.sdr.RecordedSstvDecoder
 import com.mbdsdr.spatial.sdr.IqWavRecorder
 import com.mbdsdr.spatial.sdr.SdrBookmark
@@ -177,6 +178,11 @@ fun SdrPanel(
     var offlineText by remember { mutableStateOf<String?>(null) }
     var offlineResult by remember { mutableStateOf<RecordedSstvDecoder.Result?>(null) }
     var offlineVersion by remember { mutableStateOf(0) }
+    // 离线 APT：录制 IQ8 → NFM ±17 kHz → 2400 Hz AM → A/B 云图。
+    var offlineAptJob by remember { mutableStateOf<Job?>(null) }
+    var offlineAptText by remember { mutableStateOf<String?>(null) }
+    var offlineAptResult by remember { mutableStateOf<RecordedAptDecoder.Result?>(null) }
+    var offlineAptVersion by remember { mutableStateOf(0) }
 
     // 收听：只做 NFM 实时解调；音频写入非阻塞，缓冲满就丢，不拖住频谱。
     val audioChainRef = remember { AtomicReference<AudioChain?>(null) }
@@ -199,6 +205,9 @@ fun SdrPanel(
     var aptResult by remember { mutableStateOf<AptDecoder.Result?>(null) }
     var aptVersion by remember { mutableStateOf(0) }
     val aptBufferRef = remember { AtomicReference<AptBuffer?>(null) }
+    // APT 专用 NFM：±17 kHz 频偏 + 20 kHz 信道低通（语音档的 5 kHz/4.5 kHz 会削掉边带）。
+    val aptDemodRef = remember { AtomicReference<NfmDemodulator?>(null) }
+    val aptFailureRef = remember { AtomicReference<String?>(null) }
 
     // 多普勒跟随：仅在有轨迹/下行频点且此刻在轨迹内时可用；每秒重调一次。
     var dopplerFollow by remember { mutableStateOf(false) }
@@ -330,6 +339,8 @@ fun SdrPanel(
         sstvRows = 0
         aptActive = false
         aptBufferRef.set(null)
+        aptDemodRef.set(null)
+        aptFailureRef.set(null)
         aptText = null
         aptResult = null
         if (note != null) audioText = note
@@ -349,22 +360,29 @@ fun SdrPanel(
         if (aptActive) return
         val current = session
         val chain = audioChainRef.get()
-        if (current == null || chain == null || chain.demod !is NfmDemodulator) {
+        val nfm = chain?.demod as? NfmDemodulator
+        if (current == null || chain == null || nfm == null) {
             aptText = "APT 需要先「收听」且解调模式为 NFM"
             return
         }
-        val buffer = AptBuffer(chain.demod.audioRateHz)
-        aptBufferRef.set(buffer)
+        val aptDemod = NfmDemodulator(
+            nfm.sampleRateHz, 48_000,
+            maxDeviationHz = 17_000.0,
+            channelCutoffHz = 20_000.0,
+        )
+        aptBufferRef.set(AptBuffer(aptDemod.audioRateHz))
+        aptDemodRef.set(aptDemod)
         aptActive = true
         aptResult = null
         aptVersion++
-        aptText = "APT 收集中：0.0 s（每 4 秒解一次；上限 60 s，NOAA 137 MHz）"
+        aptText = "APT 收集中：0.0 s（NFM ±17 kHz · 每 4 秒解一次；上限 60 s）"
     }
 
     fun stopApt(note: String? = null) {
         if (!aptActive && aptBufferRef.get() == null) return
         aptActive = false
         aptBufferRef.set(null)
+        aptDemodRef.set(null)
         if (note != null) aptText = note
     }
 
@@ -572,7 +590,7 @@ fun SdrPanel(
      * 与实时接收/回放/录制互斥（同一份 iq/ 目录，避免读着正在写的文件）。
      */
     fun startOfflineSstv() {
-        if (offlineJob != null) return
+        if (offlineJob != null || offlineAptJob != null) return
         if (running || pendingSession != null || playing || recording ||
             stopping || cleanupFailed
         ) {
@@ -607,7 +625,42 @@ fun SdrPanel(
         }
     }
 
-    fun onCleanupFinished(result: SdrPanelSessionCoordinator.CleanupResult) {        if (result.ticket != sessionOperation) return
+    /** 离线解 APT：录制 IQ8 → NFM ±17 kHz / 20 kHz 信道 → 2400 Hz AM。 */
+    fun startOfflineApt() {
+        if (offlineJob != null || offlineAptJob != null) return
+        if (running || pendingSession != null || playing || recording ||
+            stopping || cleanupFailed
+        ) {
+            offlineAptText = "先停止接收/回放/录制，再离线解 APT"
+            return
+        }
+        val file = IqWavReader.latest(recordDir())
+        if (file == null) {
+            offlineAptText = "还没有可解码的录制：先接收后点「录制 IQ8」"
+            return
+        }
+        offlineAptText = "离线解 APT：${file.name}（NFM ±17 kHz → 2400 Hz AM，最多 120 s）"
+        offlineAptResult = null
+        offlineAptJob = scope.launch {
+            val result = withContext(Dispatchers.IO) { RecordedAptDecoder.decode(file) }
+            offlineAptJob = null
+            offlineAptResult = result
+            offlineAptVersion++
+            offlineAptText = when {
+                result.error != null -> "离线 APT 失败：${result.error}"
+                result.apt?.present == true ->
+                    "离线 APT：${result.apt.lines} 行 · 锁率 " +
+                        String.format(java.util.Locale.US, "%.2f", result.apt.lockRatio)
+                else ->
+                    "离线 APT：未找到同步（${result.apt?.reason ?: "未知"}，处理 " +
+                        String.format(java.util.Locale.US, "%.1f", result.processedSeconds) +
+                        " s）"
+            }
+        }
+    }
+
+    fun onCleanupFinished(result: SdrPanelSessionCoordinator.CleanupResult) {
+        if (result.ticket != sessionOperation) return
         val failure = result.failure
         if (failure != null) {
             gateway.handleAuthenticationFailure(failure, sessionGeneration)
@@ -704,6 +757,7 @@ fun SdrPanel(
             stopListening()
             stopDopplerFollow(restore = false)
             offlineJob?.cancel()
+            offlineAptJob?.cancel()
             playbackJob?.cancel()
             coordinator.dispose()
             job?.cancel()
@@ -824,6 +878,11 @@ fun SdrPanel(
                                         listening = false
                                         audioText = "收听已停止：$audioFailure"
                                     }
+                                    aptFailureRef.getAndSet(null)?.let { failure ->
+                                        aptActive = false
+                                        aptDemodRef.set(null)
+                                        aptText = "APT 已停止：$failure"
+                                    }
                                     sstvHitRef.getAndSet(null)?.let { hit ->
                                         sstvRows = 0
                                         sstvVersion++
@@ -903,9 +962,28 @@ fun SdrPanel(
                                             sstvDecoderRef.get()?.let { decoder ->
                                                 if (!decoder.complete) decoder.push(out, n)
                                             }
-                                            // APT 收集同样复用这份音频；只在 NFM 下累积。
-                                            aptBufferRef.get()?.let { buffer ->
-                                                if (chain.demod is NfmDemodulator) buffer.push(out, n)
+                                            // APT 用独立的 ±17 kHz 频偏 / 20 kHz 信道解调：
+                                            // 语音档的 5 kHz + 4.5 kHz 会把 APT 边带削掉。
+                                            val aptDemod = aptDemodRef.get()
+                                            aptBufferRef.get()?.let { aptBuffer ->
+                                                if (aptDemod != null) {
+                                                    try {
+                                                        val aptOut = ShortArray(
+                                                            length / 2 / aptDemod.decimation + 1,
+                                                        )
+                                                        val m = aptDemod.processIq8(
+                                                            buffer, offset, length, aptOut,
+                                                        )
+                                                        if (m > 0) aptBuffer.push(aptOut, m)
+                                                    } catch (e: Exception) {
+                                                        if (aptBufferRef.compareAndSet(aptBuffer, null)) {
+                                                            aptFailureRef.compareAndSet(
+                                                                null,
+                                                                e.message ?: "APT 解调失败",
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                             val written = chain.sink.write(out, n)
                                             if (written < 0) {
@@ -1216,7 +1294,7 @@ fun SdrPanel(
                 )
             }
             Text(
-                text = "NOAA 137 MHz · 2400 Hz AM · 仅 NFM；上限 60 s",
+                text = "NOAA 137 MHz · 2400 Hz AM · 仅 NFM · ±17 kHz；上限 60 s",
                 style = PicoTheme.typography.bodySmall,
                 color = PicoTheme.colorTokens.LabelTertiaryAlpha,
             )
@@ -1333,13 +1411,20 @@ fun SdrPanel(
         ) {
             Button(
                 onClick = { startOfflineSstv() },
-                enabled = offlineJob == null && !running && !playing &&
-                    !recording && !stopping && !cleanupFailed,
+                enabled = offlineJob == null && offlineAptJob == null && !running &&
+                    !playing && !recording && !stopping && !cleanupFailed,
             ) {
                 Text(text = "离线解 SSTV", style = PicoTheme.typography.bodySmall)
             }
+            Button(
+                onClick = { startOfflineApt() },
+                enabled = offlineJob == null && offlineAptJob == null && !running &&
+                    !playing && !recording && !stopping && !cleanupFailed,
+            ) {
+                Text(text = "离线解 APT", style = PicoTheme.typography.bodySmall)
+            }
             Text(
-                text = "录制 IQ → NFM → VIS → Robot 36/72（最多 100 s）",
+                text = "录制 IQ → NFM → Robot 36/72 或 APT（最多 100/120 s）",
                 style = PicoTheme.typography.bodySmall,
                 color = PicoTheme.colorTokens.LabelTertiaryAlpha,
             )
@@ -1356,6 +1441,20 @@ fun SdrPanel(
                 decoder = decoder,
                 version = offlineVersion,
                 modifier = Modifier.width(240.dp).height(180.dp),
+            )
+        }
+        offlineAptText?.let {
+            Text(
+                text = it,
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0xFF59E3FF),
+            )
+        }
+        offlineAptResult?.apt?.takeIf { it.present }?.let { apt ->
+            AptImageCanvas(
+                result = apt,
+                version = offlineAptVersion,
+                modifier = Modifier.fillMaxWidth().height(160.dp),
             )
         }
         if (spectrum.isNotEmpty()) {
