@@ -292,8 +292,15 @@ FAIL_HINTS = {
            "对照 desktop/startup_paths.py 的候选顺序",
 }
 
-USER32 = ctypes.WinDLL("user32", use_last_error=True)
-WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+if sys.platform == "win32":
+    USER32 = ctypes.WinDLL("user32", use_last_error=True)
+    WNDENUMPROC = ctypes.WINFUNCTYPE(
+        wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+else:
+    # 日志扫描/发布检查的纯文件部分在 POSIX 也要可导入；窗口枚举 API
+    # 只在 Windows 绑定，非 Windows 调用时明确报错而不是 import 即炸。
+    USER32 = None
+    WNDENUMPROC = None
 
 
 # ----------------------------------------------------------------------
