@@ -191,6 +191,28 @@ object SdrFormat {
      * null/非有限一律 0（空 bin 不画）；范围非法（ceil<=floor）时全 0。
      * 这是**显示映射**：不是功率标定，也不改变「相对幅度非 dBm」的口径。
      */
+    /**
+     * 峰-噪裕度（dB，相对幅度）：最强 bin ÷ 中位 bin，再取 20·log10。
+     *
+     * 只说明「这一帧里有没有明显高于本底的东西」，**不是 dBm、不是噪声系数**：
+     * 中位数只是这一帧的显示用本底，未做校准/平均。样本太少（非有限/非正
+     * 被忽略后少于 8 个）或本底为 0 时返回 null，不硬凑一个数。
+     */
+    fun peakToNoiseDb(spectrum: FloatArray): Double? {
+        if (spectrum.isEmpty()) return null
+        val values = FloatArray(spectrum.size)
+        var n = 0
+        for (v in spectrum) {
+            if (v.isFinite() && v > 0f) values[n++] = v
+        }
+        if (n < 8) return null
+        values.sort(0, n)
+        val median = values[n / 2]
+        val peak = values[n - 1]
+        if (median <= 0f || peak <= 0f) return null
+        return 20.0 * kotlin.math.log10(peak.toDouble() / median.toDouble())
+    }
+
     fun decibelsToLevels(
         powersDb: List<Float?>,
         floorDb: Float = -100f,

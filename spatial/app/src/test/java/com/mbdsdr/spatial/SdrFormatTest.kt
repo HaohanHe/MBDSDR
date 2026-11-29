@@ -207,4 +207,18 @@ class SdrFormatTest {
         assertNull(SdrFormat.peakFrequencyHz(spectrum, 100_000_000L, 0))
         assertNull(SdrFormat.peakFrequencyHz(FloatArray(4), 100_000_000L, 1_000_000))
     }
+
+    @Test
+    fun peakToNoiseIsRelativeAndRejectsThinSamples() {
+        // 本底 1、最强 10 → 20·log10(10) = 20 dB。
+        val ten = FloatArray(16) { 1f }
+        ten[7] = 10f
+        assertEquals(20.0, SdrFormat.peakToNoiseDb(ten)!!, 1e-9)
+
+        // 非有限/非正被忽略后不足 8 个有效值 → null，不硬凑。
+        val sparse = floatArrayOf(1f, 2f, Float.NaN, -1f, 0f, 5f, 6f, 7f)
+        assertNull(SdrFormat.peakToNoiseDb(sparse))
+        assertNull(SdrFormat.peakToNoiseDb(FloatArray(0)))
+        assertNull(SdrFormat.peakToNoiseDb(FloatArray(16)))
+    }
 }

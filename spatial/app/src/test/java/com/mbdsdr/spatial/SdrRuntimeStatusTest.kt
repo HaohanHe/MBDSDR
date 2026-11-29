@@ -13,12 +13,14 @@ class SdrRuntimeStatusTest {
         listening: Boolean = false,
         demod: String = "NFM",
         doppler: Boolean = false,
+        marginDb: Double? = null,
     ) = SdrRuntimeStatus(
         centerHz = 145_800_000L,
         recording = recording,
         listening = listening,
         demodMode = demod,
         dopplerFollow = doppler,
+        peakToNoiseDb = marginDb,
     )
 
     @Test
@@ -39,5 +41,18 @@ class SdrRuntimeStatusTest {
                 status(recording = true, listening = true, doppler = true),
             ),
         )
+    }
+
+    @Test
+    fun appendsRelativePeakNoiseAndIgnoresNonFinite() {
+        assertEquals(
+            "145.800 MHz · 接收中 · 峰-噪 23 dB（相对）",
+            SdrRuntimeFormat.line(status(marginDb = 22.9)),
+        )
+        // NaN/Infinity 不写进 HUD，避免把没算出来的值说得像诊断结论。
+        assertEquals("145.800 MHz · 接收中",
+            SdrRuntimeFormat.line(status(marginDb = Double.NaN)))
+        assertEquals("145.800 MHz · 接收中",
+            SdrRuntimeFormat.line(status(marginDb = Double.POSITIVE_INFINITY)))
     }
 }

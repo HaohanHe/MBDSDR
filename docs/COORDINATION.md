@@ -3378,6 +3378,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 多机线/42（§347 协调日志） | 2026-11-29 13:58 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（PassTrack.visiblePoint（过境亮标记）） | 2026-11-29 14:03 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（visiblePoint 两条单测） | 2026-11-29 14:03 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrRuntimeStatus.kt` | 多机线/42（HUD 摘要加峰-噪（§350）） | 2026-11-29 14:09 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrRuntimeStatusTest.kt` | 多机线/42（峰-噪文案单测（§350）） | 2026-11-29 14:09 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrFormat.kt` | 多机线/42（peakToNoiseDb（§350）） | 2026-11-29 14:09 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（每秒峰-噪计算与显示（§350）） | 2026-11-29 14:09 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrFormatTest.kt` | 多机线/42（peakToNoiseDb 用例（§350）） | 2026-11-29 14:09 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15434,3 +15439,23 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：弧线用权威端 24 点采样直连，不是逐秒精密轨迹；小点大小/密度/颜色
 在 PICO 真机的可读性未目验；轨迹外不画未来过境。
+## 350. SDR 峰-噪诊断（2026-11-29）
+
+**改动**
+- `SdrFormat.peakToNoiseDb`：本帧最强 bin ÷ 中位 bin 的 20·log10；
+  非有限/非正样本先剔除，有效值少于 8 个或本底为 0 返回 null。
+- `SdrRuntimeStatus` 新增 `peakToNoiseDb`；HUD 摘要在「多普勒跟随」后
+  追加「峰-噪 x dB（相对）」，NaN/Infinity 不写。
+- `SdrPanel` 每秒（`System.currentTimeMillis` 节流）算一次，不逐帧刷 HUD；
+  面板谱下方同步显示同一口径；新会话开始时清空，避免沿用上一会话的裕度。
+
+**验证**
+- `SdrFormatTest` +1：已知 10:1 → 20 dB；稀疏/全零/空帧 → null。
+- `SdrRuntimeStatusTest` +1：22.9 → 「峰-噪 23 dB（相对）」；NaN/Infinity 不写。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **506 用例 / 0 失败 / 1 跳过**。
+- 真机 100.1 MHz 广播（2.4 MS/s、FC0012、AGC）100 万点：
+  64 帧峰-噪 15.1–37.8 dB，中位 33.9 dB。
+
+**边界**：中位 bin 只是单帧显示用本底，不是校准噪声系数、未跨帧平均；
+相对幅度不是 dBm；PICO 真机 HUD 与面板未目验。

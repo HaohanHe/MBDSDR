@@ -12,6 +12,8 @@ data class SdrRuntimeStatus(
     val listening: Boolean,
     val demodMode: String,
     val dopplerFollow: Boolean,
+    /** 当前帧的峰-噪裕度（dB，相对幅度，非 dBm）；还没算出来时为 null。 */
+    val peakToNoiseDb: Double? = null,
 )
 
 object SdrRuntimeFormat {
@@ -25,6 +27,9 @@ object SdrRuntimeFormat {
         if (status.listening) parts += "收听 ${status.demodMode}"
         if (status.recording) parts += "录制中"
         if (status.dopplerFollow) parts += "多普勒跟随"
+        status.peakToNoiseDb?.takeIf { it.isFinite() }?.let {
+            parts += String.format(java.util.Locale.US, "峰-噪 %.0f dB（相对）", it)
+        }
         return parts.joinToString(" · ")
     }
 }

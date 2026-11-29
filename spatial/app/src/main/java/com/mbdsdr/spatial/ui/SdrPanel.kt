@@ -98,6 +98,9 @@ fun SdrPanel(
         mutableStateOf("未连接：先在网关面板配对；点「开始接收」会申请 SDR 授权")
     }
     var spectrum by remember { mutableStateOf(FloatArray(0)) }
+    // 峰-噪裕度只用于 HUD 诊断，约每秒更新一次；样本不足/无会话时保持 null。
+    var peakToNoiseDb by remember { mutableStateOf<Double?>(null) }
+    var lastDiagAtMs by remember { mutableStateOf(0L) }
     var receivedFrame by remember { mutableStateOf(false) }
     var tunedCenterHz by remember { mutableStateOf(0L) }
     var tunedSampleRateHz by remember {
@@ -634,6 +637,8 @@ fun SdrPanel(
                 session = sdr
                 tunedCenterHz = info.centerHz
                 tunedSampleRateHz = info.sampleRateHz
+                peakToNoiseDb = null
+                lastDiagAtMs = 0L
                 val connectionText = "已连接 ${info.endpointHost}:${info.endpointPort}" +
                     " · tuner ${info.tunerType}" +
                     " · 中心 ${SdrFormat.formatCenterMhz(info.centerHz)}" +
@@ -653,6 +658,11 @@ fun SdrPanel(
                                         status = connectionText
                                     }
                                     spectrum = frame
+                                    val nowMs = System.currentTimeMillis()
+                                    if (nowMs - lastDiagAtMs >= 1_000L) {
+                                        lastDiagAtMs = nowMs
+                                        peakToNoiseDb = SdrFormat.peakToNoiseDb(frame)
+                                    }
                                     val bars = SdrFormat.normalizedBars(frame)
                                     waterfall.push(SdrFormat.downsampleMax(
                                         bars, waterfall.columns))
@@ -796,6 +806,7 @@ fun SdrPanel(
             listening = listening,
             demodMode = modeLabel(audioMode),
             dopplerFollow = dopplerFollow,
+            peakToNoiseDb = peakToNoiseDb,
         )
     } else {
         null
@@ -1077,6 +1088,17 @@ fun SdrPanel(
                 Text(
                     text = "估算峰值 ${SdrFormat.formatCenterMhz(Math.round(peakHz))}" +
                         "（按相对幅度，非校准）",
+                    style = PicoTheme.typography.bodySmall,
+                    color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                )
+            }
+            peakToNoiseDb?.let {
+                Text(
+                    text = String.format(
+                        java.util.Locale.US,
+                        "峰-噪 %.0f dB（本帧最强 bin ÷ 中位 bin；相对幅度，非 dBm）",
+                        it,
+                    ),
                     style = PicoTheme.typography.bodySmall,
                     color = PicoTheme.colorTokens.LabelTertiaryAlpha,
                 )
