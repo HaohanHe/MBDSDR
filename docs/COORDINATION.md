@@ -3401,6 +3401,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（DC 口径文案（§354）） | 2026-11-29 14:29 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SdrFormatTest.kt` | 多机线/42（DC 伪峰用例（§354）） | 2026-11-29 14:29 | 本笔 |
 | `spatial/README.md` | 多机线/42（DC 抑制口径（§354）） | 2026-11-29 14:29 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/RealSdrHardwareTest.kt` | 多机线/42（真机 rtl_tcp 冒烟（§355）） | 2026-11-29 14:35 | 本笔 |
+| `spatial/README.md` | 多机线/42（真机链口径（§355）） | 2026-11-29 14:35 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§355 协调日志） | 2026-11-29 14:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15574,3 +15577,28 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 **边界**：真实载波恰好落在中心 ±2 bin（2.4 MS/s、1024 点下约 ±4.7 kHz）
 会被一起跳过；安静频点的「最强 bin」仍是噪声起伏，只是不再是 DC；
 相对幅度不是 dBm，PICO 真机未目验。
+## 355. 头显 SDR 链的真机 JVM 冒烟（2026-11-29）
+
+**动机**：此前真实硬件只验过 Python 侧（`rtl_selfcheck`/pyrtlsdr）与 rtl_tcp
+命令日志；头显自己的 Kotlin 链（`RtlTcpClient`→`SpectrumAnalyzer`→
+`NfmDemodulator`）只在假传输/合成 IQ 上跑过。
+
+**改动**
+- 新增 `spatial/app/src/test/.../RealSdrHardwareTest.kt`：仅在环境变量
+  `MBDSDR_RTL_TCP=host:port` 存在时执行，否则 `Assume` 诚实跳过（不 mock）。
+- 用例流程：真实 socket 连接 → 校验 `RTL0` 头（tuner/gain 数）→ 调谐
+  100.1 MHz / 2.4 MS/s / AGC → 读 64 帧 IQ8 → 最后一帧 FFT（含 DC 跳过）→
+  断言峰值不在中心 ±5 kHz、峰-噪 ≥6 dB → 全 64 帧过 NFM，断言样本数与 RMS。
+- 打印关键量（tuner/gains、peak/margin、NFM 样本/RMS）便于排障。
+
+**验证**
+- 本机启动 `C:\rtl-sdr\bin\rtl_tcp.exe -a 127.0.0.1 -p 1234`，
+  `MBDSDR_RTL_TCP=127.0.0.1:1234` 实跑：**PASS**。
+  实测 `tuner=2 gains=5`、峰值 `99.091 MHz`、峰-噪 `34.6 dB`、
+  NFM `1309` 样本、`RMS 29545`。
+- 不设 env 全套：**513 用例 / 0 失败 / 2 跳过**（新增用例 + 既有跳过）。
+- `assembleDebug --offline` 通过（--rerun-tasks）。
+
+**边界**：只在 JVM 上验证协议/频谱/解调数值，不代表 PICO 头显 UI、触摸、
+扬声器出声或写盘性能；不覆盖 WFM/AM 真实空中信号；用例假设
+100.1 MHz 有广播，换环境可改频率或 env。

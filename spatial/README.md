@@ -255,8 +255,12 @@ SDR/画频谱的线程。NFM 抽取到约 48 kHz 后相位差鉴频（窄带话�
 削顶 1.44%、15 kHz 以上能量占 0.07%，NFM 则削顶 72.79%、19 kHz 导频附近
 占 24.5%——广播用 WFM 才不炸耳。AM 只有合成单音单测，**未在真实航空波段
 验过**；**PICO 真机是否出声/延迟也未验收**。**画的是按峰值归一化的相对幅度，不是 dBm**；
-面板只在编译与纯函数单测层面验证，未在 PICO 真机跑过；但协议与命令已用本机
-rtl_tcp + RTL-SDR FC0012 真机核对过。
+面板 UI 未在 PICO 真机跑过；但**头显 Kotlin 链已用真机验过**：设置
+`MBDSDR_RTL_TCP=host:port` 后运行 `RealSdrHardwareTest`，真实 socket 连
+本机 rtl_tcp（FC0012、tuner=2、5 档增益）→ 调谐 100.1 MHz/2.4 MS/s →
+读 64 帧 IQ → FFT（跳过 DC 伪峰）→ 峰值 99.091 MHz、峰-噪 34.6 dB →
+NFM 解出 1309 个音频样本、RMS 29545。它验证的是协议/频谱/解调链，
+**不是 PICO 头显里的 UI 或扬声器出声**；无硬件时该用例诚实 skip。
 `SocketRtlTcpTransport` 另有一条**真实回环 TCP** 用例：本地假 rtl_tcp
 服务器走完问候头→3 条调谐命令→I/Q 读回，验证真实 socket 路径而非假连接。
 
