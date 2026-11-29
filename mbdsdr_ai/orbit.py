@@ -575,6 +575,10 @@ def compute_satellite_state(
         另一个时刻的位置当成「现在」返回。
     """
     _require_sgp4()
+    # 缺省时刻先于 TLE 解析：时基是「现在」这个问题的前提，引擎坏了就必须
+    # 明确报 TimeBasisUnavailable，不能先因离线取不到 TLE 而冒充未知卫星。
+    if when is None:
+        when = _engine_now_unix()
     catnr = BUILTIN_SATS.get(satellite_name)
     if catnr is None:
         return None
@@ -583,8 +587,6 @@ def compute_satellite_state(
     except Exception:
         return None
     sat = Satrec.twoline2rv(line1, line2)
-    if when is None:
-        when = _engine_now_unix()
     # unix -> UTC 儒略日
     jd_utc = when / 86400.0 + 2440587.5
     return _state_from_satrec(sat, satellite_name, jd_utc,

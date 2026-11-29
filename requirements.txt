@@ -18,6 +18,7 @@ Pillow>=9.0.0           # 图像处理(NOAA APT/SSTV 解码输出 PNG)
 # tomllib 提供。这里用条件依赖而不是把 requires-python 提到 >=3.11：提下限是把
 # 「支持哪些 Python」这个产品承诺改小，属于产品决定；带 marker 对 3.11+ 零成本。
 tomli>=2.0; python_version < "3.11"
+psutil>=5.9.0           # 根 tests 的资源泄漏/进程护栏直接 import；CI 安装本文件
 
 # ===== 推荐依赖（可选，缺失时自动降级） =====
 # pysstv>=0.5.0         # SSTV 慢扫描电视编码

@@ -107,6 +107,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+        with:
+          # 历史证据/符号守卫要解析数月前的 commit；浅克隆会把真 hash 全判成
+          # 「不存在」，test_verify_claims / test_head_symbol_check 集体假红。
+          fetch-depth: 0
+
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
