@@ -1092,6 +1092,37 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         "下行频点与星性注记。目录没有就如实说没有。只读纯数据。",
         _schema({"norad_name": _STR}, ["norad_name"]), _sat_link_tuning)
 
+    def _satellite_receive_plan(c, a):
+        from ..sat_reception import build_reception_plan
+
+        return build_reception_plan(
+            str(a.get("satellite_name") or ""),
+            observer_lat=a.get("observer_lat"),
+            observer_lon=a.get("observer_lon"),
+            observer_alt_m=a.get("observer_alt_m"),
+            start_unix=a.get("start_unix"),
+            hours_ahead=a.get("hours_ahead", 24.0),
+            min_elevation_deg=a.get("min_elevation_deg", 5.0),
+            link_mode=a.get("link_mode"),
+            tle_line1=a.get("tle_line1"),
+            tle_line2=a.get("tle_line2"),
+            record=bool(a.get("record", True)),
+            follow_gimbal=bool(a.get("follow_gimbal", False)),
+        )
+
+    add("satellite_receive_plan",
+        "为选中卫星生成只读接收计划：逐星档案选下行/模式，结合站址、时基与"
+        "真实 TLE 预测过境，给出指向→跟踪→录制→解码步骤。多链路必须显式 "
+        "link_mode；QO-100 不猜载波；缺站址/时基/TLE 返回 blockers。"
+        "不联网、不碰硬件、不授予发射授权。",
+        _schema({
+            "satellite_name": _STR,
+            "observer_lat": _NUM, "observer_lon": _NUM, "observer_alt_m": _NUM,
+            "start_unix": _NUM, "hours_ahead": _NUM, "min_elevation_deg": _NUM,
+            "link_mode": _STR, "tle_line1": _STR, "tle_line2": _STR,
+            "record": _BOOL, "follow_gimbal": _BOOL,
+        }, ["satellite_name"]), _satellite_receive_plan)
+
     # ---- 书签 ----
     def _add_bookmark_tool(c: SDRController, a: Dict[str, Any]) -> Any:
         try:
@@ -1485,6 +1516,7 @@ _TOOL_DOMAIN: Dict[str, str] = {
     "sat_link_get": "卫星链路",
     "sat_link_identify": "卫星链路",
     "sat_link_tuning": "卫星链路",
+    "satellite_receive_plan": "卫星链路",
     # 系统设备
     "list_devices": "系统设备",
     "connect": "系统设备",

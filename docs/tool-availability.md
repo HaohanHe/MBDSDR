@@ -340,6 +340,7 @@
 | `pnt_update_source` | new_spacetime | 一类·真跑 | OK（188 字符，data=无） |  | — |
 | `satellite_predict_all` | new_spacetime | 一类·真跑 | OK（89 字符，data=无） |  | — |
 | `satellite_predict_pass` | new_spacetime | 一类·真跑 | OK（100 字符，data=无） |  | — |
+| `satellite_receive_plan` | new_spacetime | 一类·真跑 | OK（2801 字符，data=有） |  | — |
 | `sky_view_visible` | new_spacetime | 一类·真跑 | OK（90 字符，data=无） |  | — |
 | `time_get_info` | new_spacetime | 一类·真跑 | OK（124 字符，data=无） |  | — |
 | `time_ntp_sync` | new_spacetime | 一类·真跑 | OK（78 字符，data=无） |  | — |
