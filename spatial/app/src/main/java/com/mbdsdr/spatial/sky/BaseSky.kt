@@ -120,13 +120,21 @@ object BaseSky {
         }
     }
 
-    /** J2000 赤道 → 地平（标准时角法；无岁差/自行/折射，口径见类注释）。 */
-    fun altAz(raDeg: Double, decDeg: Double, latDeg: Double, lonDeg: Double, unixSec: Long): Pair<Double, Double> {
+    /** 格林尼治恒星时（度）；与 altAz 共用同一公式，供 HUD 显示与测试。 */
+    fun gmstDeg(unixSec: Long): Double {
         val jd = unixSec / 86400.0 + 2440587.5
         val d = jd - 2451545.0
-        var gmst = 280.46061837 + 360.98564736629 * d
-        gmst = ((gmst % 360.0) + 360.0) % 360.0
-        val lst = gmst + lonDeg
+        val gmst = 280.46061837 + 360.98564736629 * d
+        return ((gmst % 360.0) + 360.0) % 360.0
+    }
+
+    /** 当地恒星时（度）= GMST + 东经；HUD 以小时显示。 */
+    fun lstDeg(unixSec: Long, lonDeg: Double): Double =
+        ((gmstDeg(unixSec) + lonDeg) % 360.0 + 360.0) % 360.0
+
+    /** J2000 赤道 → 地平（标准时角法；无岁差/自行/折射，口径见类注释）。 */
+    fun altAz(raDeg: Double, decDeg: Double, latDeg: Double, lonDeg: Double, unixSec: Long): Pair<Double, Double> {
+        val lst = lstDeg(unixSec, lonDeg)
         val h = Math.toRadians(lst - raDeg)
         val lat = Math.toRadians(latDeg)
         val dec = Math.toRadians(decDeg)

@@ -3268,6 +3268,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/gradle/libs.versions.toml` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
 | `spatial/README.md` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（头显默认入口＝Full Space 天球+手部瞄准（见 319）） | 2026-11-29 12:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/BaseSky.kt` | 多机线/42（头显 HUD 授时/恒星时+示例站址诚实提示（见 320）） | 2026-11-29 12:11 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（头显 HUD 授时/恒星时+示例站址诚实提示（见 320）） | 2026-11-29 12:11 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyOrientationTest.kt` | 多机线/42（头显 HUD 授时/恒星时+示例站址诚实提示（见 320）） | 2026-11-29 12:11 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（头显 HUD 授时/恒星时+示例站址诚实提示（见 320）） | 2026-11-29 12:11 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14744,3 +14748,29 @@ A/B 分组跑（§315），不要整包直跑。
 
 **边界**：PICO 真机/模拟器渲染、手部追踪实际可达性与渲染朝向均未目验；
 浏览器预览不是本线交付，已停。
+## 320. 头显授时/恒星时 + 示例站址诚实提示；SDR/GNSS 在位复核（2026-11-29）
+
+**改动**
+- `BaseSky` 抽出 `gmstDeg(unix)` / `lstDeg(unix, lon)`，`altAz` 共用同一公式
+  （不另抄第二套恒星时）。
+- 天球 HUD 右上新增 `UTC HH:mm:ss · LST x.xx h`；无观测包时明写
+  「示例站址 0,0：不是你所在地，方位不代表你家窗外；请在工作台加载观测包或
+  配对权威端」。
+- 手部 `AimPose` 不再保留上一帧：手离开视野立即清空并退回 HUD，避免旧方向
+  冒充「正在指」。
+- 新增 `SkyOrientationTest.gmstAtJ2000EpochMatchesStandardFormula`
+  （J2000 历元 GMST=280.46061837°，LST(+180°)=100.46061837°）。
+
+**验证**
+- `assembleDebug --offline` / `testDebugUnitTest` 均成功；
+  **420 用例 / 0 失败 / 1 跳过**。
+
+**硬件在位复核（真机，非 mock）**
+- SDR `scripts/sdr_diag.py --json`：五段全 PASS；RTL-SDR #0 (FC0012)
+  `rtlsdr:77771111153705700` 真实调谐 100.100 MHz / 2.400 MS/s，
+  读到 256 样本，平均功率 −15.3 dBFS，`verdict=ok`。
+- GNSS `scripts/gnss_diag.py --timeout 30 --json`：COM4（自动探测）五段
+  全 PASS；`43.780849, 125.394847`，7 星，HDOP 2.9，`fix_quality=1`，
+  UTC `2026-11-29T04:10:22Z` 完整；`ANTENNA OPEN` 告警如实保留。
+  30 s 前的 10 s 窗口曾 `no_fix`（0 星），说明冷启动/天线条件确实影响，
+  不能把短窗口失败当成端口问题。

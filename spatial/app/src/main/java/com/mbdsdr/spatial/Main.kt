@@ -44,6 +44,9 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.hand.HandTrackingData
 import com.pico.spatial.tracking.hand.HandTrackingProvider
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.launch
@@ -810,6 +813,10 @@ private fun ImmersiveRoot(state: ObservationState) {
     val lat = bundleSite?.latDeg ?: sites[siteIdx].first
     val lon = bundleSite?.lonDeg ?: sites[siteIdx].second
     val siteName = if (bundleSite?.latDeg != null) "包内站址" else sites[siteIdx].third
+    val utcText = DateTimeFormatter.ofPattern("HH:mm:ss")
+        .withZone(ZoneOffset.UTC)
+        .format(Instant.ofEpochSecond(nowUnix))
+    val lstHours = BaseSky.lstDeg(nowUnix, lon) / 15.0
 
     // 手部瞄准：抬起手/食指指向天空，直接用 AimPose 射线反解方位高度。
     // 不支持/未授权时如实报状态，HUD 步进仍可用（绝不假装手部已就绪）。
@@ -827,6 +834,10 @@ private fun ImmersiveRoot(state: ObservationState) {
                 )
                 handAlt = alt
                 handAz = az
+            } else {
+                // 手离开视野就清掉旧方向：不能拿上一帧的指向继续冒充「正在指」。
+                handAz = null
+                handAlt = null
             }
         }
         handProvider.addListener(listener)
@@ -872,12 +883,29 @@ private fun ImmersiveRoot(state: ObservationState) {
             style = PicoTheme.typography.bodyLarge,
             color = Color(0xE6F4EAD8),
         )
-        Text(
-            text = "底图 HYG v4.1 真实星表 V≤6.0 · J2000 · 未含岁差/自行/折射 · $siteName",
+        Column(
             modifier = Modifier.align(Alignment.TopEnd).padding(20.dp),
-            style = PicoTheme.typography.bodySmall,
-            color = Color(0x99F4EAD8),
-        )
+            horizontalAlignment = Alignment.End,
+        ) {
+            Text(
+                text = "底图 HYG v4.1 真实星表 V≤6.0 · J2000 · 未含岁差/自行/折射 · $siteName",
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0x99F4EAD8),
+            )
+            Text(
+                text = "UTC $utcText · LST ${String.format("%.2f", lstHours)} h",
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0x99F4EAD8),
+            )
+            if (bundleSite?.latDeg == null) {
+                Text(
+                    text = "示例站址 0,0：不是你所在地，方位不代表你家窗外；" +
+                        "请在工作台加载观测包或配对权威端",
+                    style = PicoTheme.typography.bodySmall,
+                    color = Color(0xFFF5C76A),
+                )
+            }
+        }
 
         if (info != null) {
             Column(

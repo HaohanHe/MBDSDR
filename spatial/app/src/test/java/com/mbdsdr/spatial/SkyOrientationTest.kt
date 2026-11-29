@@ -61,6 +61,14 @@ class SkyOrientationTest {
     }
 
     @Test
+    fun gmstAtJ2000EpochMatchesStandardFormula() {
+        // 2000-01-01 12:00:00 UTC（J2000 历元），GMST 标准值 280.46061837°。
+        val unix = 946_728_000L
+        assertEquals(280.46061837, BaseSky.gmstDeg(unix), 1e-9)
+        assertEquals(100.46061837, BaseSky.lstDeg(unix, 180.0), 1e-9)
+    }
+
+    @Test
     fun worldVectorConvertsBackToAzAltForHandAim() {
         for (az in doubleArrayOf(0.0, 45.0, 123.0, 270.0, 359.0)) {
             for (alt in doubleArrayOf(-5.0, 0.0, 33.0, 88.0)) {
