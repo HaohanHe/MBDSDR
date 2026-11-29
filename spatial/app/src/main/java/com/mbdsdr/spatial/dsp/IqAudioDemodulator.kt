@@ -17,5 +17,5 @@ interface IqAudioDemodulator {
     fun processIq8(bytes: ByteArray, offset: Int, length: Int, out: ShortArray): Int
 }
 
-/** 界面只暴露两种解调；诚实起见不把 SSB/数字模式列进来。 */
-enum class DemodMode { NFM, AM }
+/** 界面只暴露三种解调；诚实起见不把 SSB/数字模式列进来。 */
+enum class DemodMode { NFM, AM, WFM }

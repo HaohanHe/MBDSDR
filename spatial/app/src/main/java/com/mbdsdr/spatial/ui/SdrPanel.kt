@@ -25,6 +25,7 @@ import com.mbdsdr.spatial.dsp.AmDemodulator
 import com.mbdsdr.spatial.dsp.DemodMode
 import com.mbdsdr.spatial.dsp.IqAudioDemodulator
 import com.mbdsdr.spatial.dsp.NfmDemodulator
+import com.mbdsdr.spatial.dsp.WfmDemodulator
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
 import com.mbdsdr.spatial.net.GatewayController
@@ -299,6 +300,7 @@ fun SdrPanel(
     fun modeLabel(mode: DemodMode): String = when (mode) {
         DemodMode.NFM -> "NFM"
         DemodMode.AM -> "AM"
+        DemodMode.WFM -> "WFM"
     }
 
     fun startListening() {
@@ -318,6 +320,7 @@ fun SdrPanel(
                     val demod: IqAudioDemodulator = when (mode) {
                         DemodMode.NFM -> NfmDemodulator(rate, 48_000)
                         DemodMode.AM -> AmDemodulator(rate, 48_000)
+                        DemodMode.WFM -> WfmDemodulator(rate, 48_000)
                     }
                     val sink = LiveAudioSink(demod.audioRateHz)
                     sink.start()
@@ -948,6 +951,12 @@ fun SdrPanel(
             ) {
                 Text(text = "AM", style = PicoTheme.typography.bodySmall)
             }
+            Button(
+                onClick = { chooseMode(DemodMode.WFM) },
+                enabled = audioMode != DemodMode.WFM,
+            ) {
+                Text(text = "WFM", style = PicoTheme.typography.bodySmall)
+            }
             Text(
                 text = "单声道 · 未去加重/静噪",
                 style = PicoTheme.typography.bodySmall,
@@ -956,7 +965,7 @@ fun SdrPanel(
         }
         Text(
             text = audioText
-                ?: "收听：NFM 窄带话音 / AM 航空波段；音频缓冲满会丢段，优先保频谱",
+                ?: "收听：NFM 窄带话音 / AM 航空 / WFM 广播（单声道）；缓冲满会丢段",
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )

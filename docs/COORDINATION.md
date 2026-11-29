@@ -3365,6 +3365,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（HUD SDR 摘要接线（§343，提交后释放）） | 2026-11-29 13:37 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（上报 SDR 状态（§343，提交后释放）） | 2026-11-29 13:37 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补 HUD SDR 摘要（§343，提交后释放）） | 2026-11-29 13:37 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（WFM 模式按钮（§344，提交后释放）） | 2026-11-29 13:41 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补 WFM（§344，提交后释放）） | 2026-11-29 13:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15320,3 +15322,23 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
   **486 用例 / 0 失败 / 1 跳过**。
 
 **边界**：只转述面板状态；跨 Activity 的 Compose 状态与真机 HUD 未目验。
+## 344. WFM 广播收听（2026-11-29）
+
+**改动**
+- `dsp/WfmDemodulator`：盒式抽取到约 240 kHz 中频 → 相位差鉴频
+  （75 kHz 满量程）→ 两级 RBJ 15 kHz 低通 + 5 倍抽取到约 48 kHz →
+  50 µs 去加重 → 削顶。只解 L+R 单声道，不解 19 kHz 立体声/RDS。
+- `DemodMode` 加 WFM；面板模式行 NFM/AM/WFM，收听中切换自动重开音频。
+
+**验证**
+- `WfmDemodulatorTest` 6：两级抽取率、1 kHz 广播音过零/RMS、无调制静音、
+  超频偏削顶、缓冲过小拒绝、奇数字节。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **492 用例 / 0 失败 / 1 跳过**。
+- 真机离线对比（100.1 MHz 广播，同一段 1.2 MB IQ8）：
+  WFM RMS 10315、削顶 1.44%、>15 kHz 能量 0.07%；
+  NFM RMS 29634、削顶 72.79%、19 kHz 导频附近 24.5%。
+  说明广播场景必须用 WFM，NFM 会把 19 kHz 导频和高频噪声一起放大。
+
+**边界**：盒式抽取不是陡峭抗混叠；单声道、无 RDS/立体声；PICO 真机听感
+未验收；AM 仍只有合成验证。
