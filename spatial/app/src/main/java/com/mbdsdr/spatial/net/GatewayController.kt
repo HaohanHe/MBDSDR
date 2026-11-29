@@ -133,6 +133,24 @@ object PassTrack {
         return track.last().azDeg to track.last().elDeg
     }
 
+    /**
+     * 此刻天上可见的卫星位置：**只在轨迹时间窗内**、且高度 ≥ [minAltDeg] 时返回。
+     * 轨迹外返回 null 而不是夹端点——那是「过境还没开始/已经结束」，
+     * 不是卫星停在地平线上不动。
+     */
+    fun visiblePoint(
+        track: List<TrackPoint>,
+        unix: Long,
+        minAltDeg: Double = 0.0,
+    ): Pair<Double, Double>? {
+        if (track.isEmpty()) return null
+        if (unix < track.first().unix || unix > track.last().unix) return null
+        val point = pointAt(track, unix) ?: return null
+        if (!point.first.isFinite() || !point.second.isFinite()) return null
+        if (point.second < minAltDeg) return null
+        return point
+    }
+
     /** 径向速度（km/s，远离为正）线性插值；任一端缺测返回 null。 */
     fun rangeRateAt(track: List<TrackPoint>, unix: Long): Double? {
         if (track.isEmpty()) return null

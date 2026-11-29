@@ -3376,6 +3376,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（导览跟随/交还控制权） | 2026-11-29 13:58 | 本笔 |
 | `spatial/README.md` | 多机线/42（导览跟随口径） | 2026-11-29 13:58 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§347 协调日志） | 2026-11-29 13:58 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（PassTrack.visiblePoint（过境亮标记）） | 2026-11-29 14:03 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（visiblePoint 两条单测） | 2026-11-29 14:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15394,3 +15396,24 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：几何高度、不含折射；导览仍不判断云量/遮挡；HUD 跟随与真机目视
 未在 PICO 真机验证。
+## 348. 过境卫星的天球亮标记（2026-11-29）
+
+**改动**
+- `PassTrack.visiblePoint(track, unix, minAltDeg=0.0)`：只在轨迹时间窗内、
+  高度 ≥ 门槛时返回方位/高度；窗口外返回 null（不夹端点），非有限值拒绝。
+- `Main.kt`：天球每秒按同一轨迹放一个亮青小球（半径 0.45），窗口外/地平线下
+  隐藏；HUD 在过境行下加「此刻在天球上：方位/高度（SGP4 轨迹插值）」。
+- 不新增网络或写端点：仍只消费 `/passes` 已有的 24 点轨迹。
+
+**验证**
+- `PassTargetTest` +2：窗口外 null、地平线上下判定、空轨迹；
+  自定义地平线门槛、NaN 样本拒绝。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **502 用例 / 0 失败 / 1 跳过**。
+- 真实网关（127.0.0.1:8801，`--tle-file` 11 组 TLE，站址 43.7738/125.3936）：
+  `/passes` 48 条；取一条覆盖此刻的过境，24 点轨迹 `el` 10.0°–33.5°、
+  `window_has_now=true`，`range_rate_km_s` AOS −2.41 / LOS +2.27 km/s。
+  （第一次配对失败已核实为请求体缺 `device_name`，不是网关缺陷。）
+
+**边界**：亮标记的大小/颜色/真机可见性未在 PICO 目验；轨迹仍是 24 点插值，
+不是逐秒精密星历；窗口外不显示、不预演未来轨迹。

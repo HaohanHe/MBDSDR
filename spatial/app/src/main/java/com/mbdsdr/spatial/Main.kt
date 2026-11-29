@@ -990,6 +990,19 @@ private fun ImmersiveRoot(state: ObservationState) {
             holder.setBody("planet-${body.id}", az, alt, radius, color)
         }
     }
+    // 过境卫星在天球上的亮标记：只在轨迹时间窗内且在地平线以上出现。
+    // 轨迹外不夹端点，避免「卫星停在地平线上不动」的假象。
+    LaunchedEffect(nowUnix, passTrack, skyBuilt) {
+        if (!skyBuilt) return@LaunchedEffect
+        val point = PassTrack.visiblePoint(passTrack, nowUnix)
+        holder.setBody(
+            "pass-sat",
+            point?.first ?: 0.0,
+            point?.second ?: -90.0,
+            0.45f,
+            com.pico.spatial.core.math.Color4(0.55f, 0.95f, 1f, 1f),
+        )
+    }
     LaunchedEffect(effectiveAz, effectiveAlt) { holder.setAim(effectiveAz, effectiveAlt) }
 
     val aimEq = SkyOrientation.eqFromWorld(
@@ -1304,6 +1317,19 @@ private fun ImmersiveRoot(state: ObservationState) {
                             }
                         })
                     }
+                }
+                // 只在过境时间窗内且地平线以上报「此刻在天球上」；否则不写，
+                // 不用夹住端点的旧位置冒充正在飞越。
+                val satNow = PassTrack.visiblePoint(track, nowUnix)
+                if (satNow != null) {
+                    Text(
+                        text = "${nextPass.nextPassName} 此刻在天球上：方位 " +
+                            String.format(java.util.Locale.US, "%.0f", satNow.first) + "° · 高度 " +
+                            String.format(java.util.Locale.US, "%.0f", satNow.second) +
+                            "°（SGP4 轨迹插值，天球上的亮青点）",
+                        style = PicoTheme.typography.bodySmall,
+                        color = Color(0xFF9BE9FF),
+                    )
                 }
             }
         }

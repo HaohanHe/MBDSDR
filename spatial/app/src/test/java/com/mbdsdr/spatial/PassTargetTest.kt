@@ -160,6 +160,50 @@ class PassTargetTest {
     }
 
     @Test
+    fun visiblePointOnlyInsideTrackWindowAndAboveHorizon() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"ISS","rise_unix":1000,"peak_unix":1100,"rise_az_deg":10.0,
+               "max_alt_deg":60.0,
+               "track":[
+                 {"unix":1000,"az":10.0,"el":-2.0},
+                 {"unix":1100,"az":90.0,"el":60.0},
+                 {"unix":1200,"az":170.0,"el":-3.0}
+               ]}
+            ]}
+            """,
+        )
+        val track = GatewayFormat.nextPass(payload, nowUnix = 800)!!.track
+        // 窗口内、地平线以上：给真实插值位置。
+        val mid = PassTrack.visiblePoint(track, 1100L)!!
+        assertEquals(90.0, mid.first, 1e-9)
+        assertEquals(60.0, mid.second, 1e-9)
+        // 还在窗口内但在地平线以下：不可见，不画到天上。
+        assertNull(PassTrack.visiblePoint(track, 1000L))
+        assertNull(PassTrack.visiblePoint(track, 1200L))
+        // 窗口外：null，而不是夹在端点冒充「停在那里」。
+        assertNull(PassTrack.visiblePoint(track, 999L))
+        assertNull(PassTrack.visiblePoint(track, 1201L))
+        assertNull(PassTrack.visiblePoint(emptyList(), 1100L))
+    }
+
+    @Test
+    fun visiblePointHonoursCustomHorizonAndRejectsBadSamples() {
+        val track = listOf(
+            com.mbdsdr.spatial.net.TrackPoint(1000L, 45.0, 1.0),
+            com.mbdsdr.spatial.net.TrackPoint(1100L, 90.0, 3.0),
+        )
+        assertNull(PassTrack.visiblePoint(track, 1050L, minAltDeg = 5.0))
+        assertEquals(45.0, PassTrack.visiblePoint(track, 1000L, minAltDeg = 0.5)!!.first, 1e-9)
+        val bad = listOf(
+            com.mbdsdr.spatial.net.TrackPoint(1000L, Double.NaN, 10.0),
+            com.mbdsdr.spatial.net.TrackPoint(1100L, 90.0, 10.0),
+        )
+        assertNull(PassTrack.visiblePoint(bad, 1000L))
+    }
+
+    @Test
     fun trackRejectsOutOfRangeSamples() {
         val payload = json(
             """
