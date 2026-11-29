@@ -152,6 +152,44 @@ object SolarSystem {
         }
     }
 
+    /** 太阳/月亮/五大行星的合并列表（J2000）。 */
+    fun allBodies(unixSec: Long): List<BodyPosition> {
+        val (sunRa, sunDec) = sunRaDec(unixSec)
+        val (moonRa, moonDec) = moonRaDec(unixSec)
+        return buildList {
+            add(BodyPosition("sun", "太阳", sunRa, sunDec))
+            add(BodyPosition("moon", "月亮", moonRa, moonDec))
+            addAll(planets(unixSec))
+        }
+    }
+
+    /** 角距（度）。 */
+    fun separationDeg(ra1: Double, dec1: Double, ra2: Double, dec2: Double): Double {
+        val r1 = ra1 * D2R; val d1 = dec1 * D2R
+        val r2 = ra2 * D2R; val d2 = dec2 * D2R
+        val cosSep = sin(d1) * sin(d2) + cos(d1) * cos(d2) * cos(r1 - r2)
+        return kotlin.math.acos(cosSep.coerceIn(-1.0, 1.0)) * R2D
+    }
+
+    /** 瞄准方向最近的太阳/月亮/行星；超过 maxDeg 返回 null（不硬凑）。 */
+    fun nearestBody(
+        raDeg: Double,
+        decDeg: Double,
+        unixSec: Long,
+        maxDeg: Double,
+    ): BodyPosition? {
+        var best: BodyPosition? = null
+        var bestSep = maxDeg
+        for (body in allBodies(unixSec)) {
+            val sep = separationDeg(raDeg, decDeg, body.raDeg, body.decDeg)
+            if (sep < bestSep) {
+                bestSep = sep
+                best = body
+            }
+        }
+        return best
+    }
+
     /** 日心黄道直角坐标（AU）；n/i/w 用度，m 用度。 */
     private fun helio(el: Elements): DoubleArray {
         val m = el.m * D2R

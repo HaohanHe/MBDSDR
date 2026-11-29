@@ -932,7 +932,17 @@ private fun ImmersiveRoot(state: ObservationState) {
         SkyOrientation.worldDir(effectiveAz, effectiveAlt), nowUnix, lat, lon,
     )
     val aimed = BaseSky.nearestNamed(aimEq.first, aimEq.second, 4.0)
+    val aimedBody = SolarSystem.nearestBody(aimEq.first, aimEq.second, nowUnix, 4.0)
     val info = aimed?.let { BaseSky.namedInfo[it] }
+    val aimLabel = aimedBody?.let {
+        val kind = when (it.id) {
+            "sun" -> "太阳"
+            "moon" -> "月亮"
+            else -> "行星"
+        }
+        "${it.zh}（$kind）"
+    } ?: aimed?.let { BaseSky.namedInfo[it]?.zh ?: it }
+        ?: "无命名星/行星（角距 4° 内）"
 
     Box(modifier = Modifier.size(2400.dp, 1400.dp)) {
         SpatialView(modifier = Modifier.fillMaxSize()) { content, _ ->
@@ -1099,7 +1109,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             Text(
                 text = "瞄准（${if (followHand && handAz != null) "手部" else "HUD"}）" +
                     " az ${String.format("%.0f", effectiveAz)}° / alt ${String.format("%.0f", effectiveAlt)}° → " +
-                    (info?.zh ?: aimed ?: "无命名星（角距 4° 内）"),
+                    aimLabel,
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0xFFF5C76A),
             )

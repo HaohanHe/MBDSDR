@@ -3312,6 +3312,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（五大行星亮标记（见 330）） | 2026-11-29 12:41 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（五大行星亮标记（见 330）） | 2026-11-29 12:41 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（五大行星亮标记（见 330）） | 2026-11-29 12:41 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/SolarSystem.kt` | 多机线/42（瞄准识别太阳/月亮/行星（见 331）） | 2026-11-29 12:43 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（瞄准识别太阳/月亮/行星（见 331）） | 2026-11-29 12:43 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（瞄准识别太阳/月亮/行星（见 331）） | 2026-11-29 12:43 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（瞄准识别太阳/月亮/行星（见 331）） | 2026-11-29 12:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15020,3 +15024,22 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：低精度（约 0.1–0.5°），未含视差/折射/光行差；只用于「看见」，
 不用于精密指向；真机渲染未目验。
+## 331. 头显瞄准识别太阳/月亮/行星（2026-11-29）
+
+**动机**：天球上已经有太阳/月亮/行星亮标记，但瞄准只匹配命名恒星；
+指着木星会说「无命名星」，等于白放。
+
+**改动**
+- `SolarSystem.separationDeg` 与 `nearestBody`：把太阳/月亮/五大行星
+  合并成 4° 角距匹配；超过 4° 返回 null，不硬凑。
+- `ImmersiveRoot` 瞄准优先显示亮天体：「木星（行星）」「月亮（月亮）」
+  「太阳（太阳）」；没有命中时再回落命名星，最后才是空态。
+- 纯函数、无 Android 依赖，JVM 用例直接钉住。
+
+**验证**
+- `SolarSystemTest` +1：太阳自身 RA/Dec 命中 sun；偏离 20° 返回 null。
+- `assembleDebug --offline` + `testDebugUnitTest` → **441 用例 / 0 失败 /
+  1 跳过**。
+
+**边界**：匹配用的是低精度坐标（月亮 1–2°、行星 0.1–0.5°），
+4° 阈值是识别用途，不是精密指向；真机未目验。

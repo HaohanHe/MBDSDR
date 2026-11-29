@@ -2,6 +2,7 @@ package com.mbdsdr.spatial
 
 import com.mbdsdr.spatial.sky.SolarSystem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -42,6 +43,14 @@ class SolarSystemTest {
         if (delta < -180.0) delta += 360.0
         if (delta > 180.0) delta -= 360.0
         assertEquals(13.2, delta, 1.5)
+    }
+
+    @Test
+    fun nearestBodyFindsSunAndRejectsFarAim() {
+        val (sunRa, sunDec) = SolarSystem.sunRaDec(sample)
+        assertEquals("sun",
+            SolarSystem.nearestBody(sunRa, sunDec, sample, 4.0)?.id)
+        assertNull(SolarSystem.nearestBody(sunRa + 20.0, sunDec, sample, 4.0))
     }
 
     @Test
