@@ -1,7 +1,7 @@
 # PRD 现状对照（P0 → 仓库现状 → 工单）
 
-> 复核时点：**2026-11-23** · 基准 HEAD：**3d26432e** · 口径：`MBDSDR_OFFLINE=1` 软件事实；真机项另标 `not_verified`。
-> 本版由两个独立复核子 agent 逐条对当前代码重定位（行号 + 字面量 + blame），主 agent 抽查决定性锚点（B2/S1/S12/S14/M4/M10）后汇总。上一版为 2026-11-04 快照（E4），数字与行号已全面刷新。
+> 复核时点：**2026-11-30** · 基准 HEAD：**cf4817c4** · 口径：`MBDSDR_OFFLINE=1` 软件事实；真机项另标 `not_verified`。
+> 本版在 2026-11-23 双 agent 复核基础上做增量事实刷新（M4/M5、Ctrl+Z、DSO、共享 fan-out、工具数）；未重跑全量硬件验收。
 > 状态列属 B 类完成断言（判据见 [evidence-standard.md](evidence-standard.md) §7.5），逐条绑四元组 `<结论> — <hash> — <path>:<line> — <字面量>`，基准取该行 blame（§7.7）；位置/对照列属 A 类，给可点开锚点。
 > 行号随提交漂移，以**函数名/符号**为语义锚点。测量数字的证据见 §6 复跑输出（E2；日志在仓库外 `D:/mbdsdr/output/refresh_20261123/`）。
 > 配套 [PRD.md](PRD.md)。本表回答三件事：**每条 P0 当前做到哪一步、证据在哪、差的那段谁接。**
@@ -33,8 +33,8 @@
 | P0-05 | 半有 → **有** | S14 收口：站址唯一写入口 `set_observer_site`（[main_window.py:14706](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L14706)），面板只读且已 unregister，AI Observer 同步回灌（`b263f3be`） |
 | P0-09 | 半有 → **有** | S10 忙锁统一、S11 两链均成功后同步、S12 缺参拒绝、S13 真人门 + 审计全在位（§2 对应行四元组） |
 | P0-10 | 半有 → **有\*** | S2 原子写 + 损坏备份拒写、S12 收口；H-3 未逐条复核，保留星号 |
-| P0-11 | 半有 → **有** | 比例校验与 `parse_layout_ratio` 共用解析（旧 `int()` 直转路径不再存在）；撤销栈 + `ui_layout_undo` 工具在位（桌面无 Ctrl+Z，见 M10） |
-| P0-07 | 半有 → **有** | M4 录音库对话框（列出/回放/移入回收站）与 M5 启动残留扫描都在位；S4/S6/S7/L3 早已收口（§2 第 19/20 行） |
+| P0-11 | 半有 → **有** | 比例校验与 `parse_layout_ratio` 共用解析；撤销栈 + `ui_layout_undo` 工具 + 焦点感知 Ctrl+Z 在位 — `cf4817c4` — desktop/main_window.py:4799 — `_handle_ui_undo_shortcut` |
+| P0-07 | 半有 → **有** | M4 录音库对话框（列出/回放/移入回收站）与 M5 启动残留扫描都在位 — `792186c6` — desktop/recording_library_dialog.py:96 — `class RecordingLibraryDialog`；S4/S6/S7/L3 早已收口（§2 第 19/20 行） |
 | P0-06/08 | 仍半有，缺口收窄 | P0-06 的 B1/S8/S9 在位，调谐语义待真机；P0-08 真 provider 未联调 |
 
 ---
@@ -53,7 +53,7 @@
 | P0-08 | AI 能力协商 | **半有** | 仅自测（假模型/规则替身） | 账本 [sky_negotiation.py:37](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/sky_negotiation.py#L37) `CAPABILITY_SLOTS`、`CapabilityLedger`:199；防问卷文案:383/402（「不是问卷、不是固定流程」「不要生成表单」） | 真 provider 未联调；AC-08.5 阈值待拍板 |
 | P0-09 | 一句话收星闭环 | **有** | 仅自测 | 双总线 [main_window.py:2552](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L2552)/2629；真人门 `_request_human_approval`:9343；GATE_PARAM 剥离:9383/9477；S12 缺参拒绝:9384 | S10/S11/S12/S13 修复在位（§2 四元组）；真机闭环演练未做 |
 | P0-10 | 真实性与诚实性基线 | **有\*** | 部分真机 + 部分仅自测 | 错误目录 [error-catalog.md](file:///D:/mbdsdr/MBDSDR/docs/error-catalog.md)；离线 A/B [offline-behavior.md](file:///D:/mbdsdr/MBDSDR/docs/offline-behavior.md)；原子写 [main_window.py:16295](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L16295) `_save_gui_config` | S2/S12 收口；H-3 未逐条复核（星号）；H-8 时间基准已统一（§5 P1-02） |
-| P0-11 | 动态 UI 边界 | **有** | 仅自测 | 比例校验 [main_window.py:2609](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L2609)；解析 [ui_actions.py:37](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/ui_actions.py#L37) `parse_layout_ratio`；撤销栈:60 `_undo_stack`；工具 [agent.py:2806](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/agent.py#L2806) `ui_layout_undo` | 比例非法返回 `PARAM_ERROR`；撤销栈在位但桌面无 Ctrl+Z（M10 部分） |
+| P0-11 | 动态 UI 边界 | **有** | 仅自测 | 比例校验 [main_window.py:2609](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L2609)；解析 [ui_actions.py:37](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/ui_actions.py#L37) `parse_layout_ratio`；撤销栈:60 `_undo_stack`；工具 [agent.py:2806](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/agent.py#L2806) `ui_layout_undo`；Ctrl+Z [main_window.py:4799](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L4799) `_handle_ui_undo_shortcut` | 比例非法返回 `PARAM_ERROR`；Ctrl+Z 撤销最近界面动作，文本/数值输入控件保留原生撤销 — `cf4817c4` — desktop/main_window.py:4799 — `_handle_ui_undo_shortcut` |
 
 > **§2.4 战略节证据**：[PRD.md §2.4](PRD.md) 的体验基准为仓库外产品工程 dist（自包含 HTML）；原型演示项与「不许照抄」清单以 PRD 该节为准。
 
@@ -62,7 +62,7 @@
 ## 2. 23 条流程缺陷 → P0 → 专线 → 完成判据（无孤儿）
 
 > 专线取值：**接入层**、**UI频谱**、**操作逻辑**、**天空**、**工具审计**、**数据**。
-> 23 = B1/B2 + S1–S15 + M2/M4/M5/M10 + L1/L3。本轮复核：**修复在位 22 / 仍待修 0 / 部分 1（M10）**。
+> 23 = B1/B2 + S1–S15 + M2/M4/M5/M10 + L1/L3。本轮复核：**修复在位 23 / 仍待修 0 / 部分 0**。
 > 「修复在位」= 当前代码含该修复实现（四元组可点开），**不等于真机回归通过**；回归口径见 §6。
 
 | # | P0 | 缺陷 | 专线 | 完成判据（DoD） | 现状 | 证据（四元组，基准取 blame） |
@@ -87,7 +87,7 @@
 | 18 | P0-01 | M2 星象仪恢复成窗口化 | 操作逻辑 | 启动恢复星象仪即全屏；退出后下次启动仍全屏 | 修复在位 | 修复在位 — `a2be554a` — desktop/main_window.py:3856 — `win.showFullScreen()`（基准 `a2be554a`） |
 | 19 | P0-07 | M4 无录音库列表 | 数据 | 录音库可列出/回放/删除；无文件时按钮置灰并说明 | 修复在位 | 新增工具栏「录音库」→ `RecordingLibraryDialog`（列出/回放/移入回收站）；删除走 `RecordingLibrary.trash_entry(confirm=True)` 只移 `_trash/`；空目录/目录不存在/文件丢失均置灰并写明原因（`desktop/recording_library_dialog.py`，`tests/test_desktop_recording_library_dialog.py` 7 passed，2026-11-23） |
 | 20 | P0-07 | M5 崩溃残留无提示 | 数据 | 启动扫描未完成 sidecar/残留文件并在 UI 提示（可恢复/可删除） | 修复在位 | 启动扫描 `find_incomplete_recordings`（sidecar `complete=false` + `*.part/*.partial/*.tmp`）→ 工具栏「未完成录音 N」+ 状态栏提示；点击看详情并可「打开录音目录」，**不自动删/改**（`desktop/recording_observation.py`，`tests/test_desktop_incomplete_recordings.py` 10 passed，2026-11-23） |
-| 21 | P0-11 | M10 无撤销栈/Ctrl+Z | UI频谱 | 有撤销栈并支持 Ctrl+Z；或移除一切可撤销暗示；两者择一且文档一致 | **部分** | 撤销栈 [ui_actions.py:60](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/ui_actions.py#L60) `_undo_stack` + `undo`:113 + 工具 `ui_layout_undo`（agent.py:2806）在位；`desktop/shortcuts.py` 无 undo（本轮 grep 0 命中）→ 缺 Ctrl+Z |
+| 21 | P0-11 | M10 无撤销栈/Ctrl+Z | UI频谱 | 有撤销栈并支持 Ctrl+Z；或移除一切可撤销暗示；两者择一且文档一致 | 修复在位 | Ctrl+Z 撤销最近界面动作，文本/数值输入保留原生撤销 — `cf4817c4` — desktop/main_window.py:4799 — `_handle_ui_undo_shortcut`；键位登记 — `cf4817c4` — desktop/shortcuts.py:102 — `layout.undo` |
 | 22 | P0-01 | L1 退出丢最大化 | 操作逻辑 | 退出星象仪恢复进入前的最大化/普通状态 | 修复在位 | 修复在位 — `a2be554a` — desktop/main_window.py:3944 — `showNormal`（基准 `a2be554a`；形态改独立窗，主窗最大化态不被触碰） |
 | 23 | P0-07 | L3 同秒录音覆盖 | 数据 | 同一秒两次录音生成两个文件，不覆盖 | 修复在位 | 修复在位 — `be5d8101` — desktop/main_window.py:11399 — `_unique_record_path`（基准 `be5d8101`） |
 
@@ -104,11 +104,11 @@
 | W-01 窗口与形态恢复 | 操作逻辑 | P0-01 / B2、M2、L1 | **关闭**（三条修复在位，保留回归用例） |
 | W-05 站址单例 | 天空 | P0-05 / S14 | **关闭**（唯一写入口 + AI 同步在位） |
 | W-06 连接与空态 | 接入层 + UI频谱 | P0-06 / S1、S8、S9 | **关闭**（引导切页 / 断源上报 / 失败置灰在位；真机回归待 §6） |
-| W-07 录音状态机与库 | 数据 + 操作逻辑 | P0-07 / S4、S6、S7、M4、M5、L3 | **仍开**：S4/S6/S7/L3 收口；**M4 录音库接线、M5 启动残留扫描待修** |
+| W-07 录音状态机与库 | 数据 + 操作逻辑 | P0-07 / S4、S6、S7、M4、M5、L3 | **关闭**：M4 录音库接线与 M5 启动残留扫描均在位；真机长时间录制/崩溃恢复回归仍按 §6 边界保留 |
 | W-08 真模型协商回归 | 工具审计 | P0-08 | **仍开**：真 provider 未联调；AC-08.5 阈值待拍板（不设阈值） |
 | W-09 收星并发与 UI 一致性 | 工具审计 + 操作逻辑 | P0-09 / S10、S11 | **关闭**（共享忙锁 + 失败零 UI 改动在位） |
 | W-10 诚实性反例 | 工具审计 + 数据 | P0-10 / S12 | **关闭**（缺参拒绝在位；S2 回归绿；H-3 复核另列） |
-| W-11 动态 UI 边界 | UI频谱 | P0-11 / M10 | **部分关闭**：比例校验 + 撤销栈在位；**Ctrl+Z 或移除暗示待二选一** |
+| W-11 动态 UI 边界 | UI频谱 | P0-11 / M10 | **关闭**：比例校验 + 撤销栈 + 焦点感知 Ctrl+Z 在位 |
 
 > 已关闭工单保留回归用例，不再派开发。W-02 星表接线、W-04 断连收跟踪维持关闭。
 
@@ -136,7 +136,7 @@
 | P1-04 dB 自动量程 | **收口**：[spectrum_widget.py:1726](file:///D:/mbdsdr/MBDSDR/desktop/spectrum_widget.py#L1726) `_auto_db_range` + 自动量程勾选:2840 + 手动让位:3040（代码参数定义：底噪锚 `10%`、跨度 `40–80 dB`、滞回 `3 dB`，非测量值） |
 | P1-05 真实录音库 | **桌面已接线（M4 + 迁移/恢复，2026-11-28）**：工具栏「录音库」列出/回放/移入回收站（`_trash/`，不物理删除）；「迁移 / 导出副本」先展示源/目标/数量/容量预演，再用暂存复制提交，源文件和源索引不改动，重叠目标/已有索引拒绝，复制失败不留半套目标索引；「显示回收站」可显式恢复，拒绝覆盖原路径、按磁盘事实重算状态、索引落盘失败回滚移动（`desktop/recording_library_dialog.py`、`mbdsdr_ai/recording_library.py`，2026-11-28 回归 91 passed + UI 交互审计通过） |
 | P1-06 真模型回归 | 仍仅自测（W-08） |
-| P1-07 MCP 面 | 工具总数 521（`tool_surface_audit` registry=521，2026-11-23）；MCP 控制器面与 AI 工具面的取舍仍待拍板（L21） |
+| P1-07 MCP 面 | 工具总数 524（`tool_surface_audit` registry=524，2026-11-30；一类 415 / 二类 109）；MCP 控制器面与 AI 工具面的取舍仍待拍板（L21） |
 | P1-09 DPI/触屏 | 本轮未复核，保留旧状（布局四档基线未跑） |
 | P1-11 多机互联 | **spec + M2 内核 + CLI + 桌面/手机 UI + 两机融合**（[spec.md](file:///D:/mbdsdr/.trae/specs/multi-device-interconnect/spec.md)）：`device_gateway.py` 配对码/token、角色、只读 `/roster` `/panorama` `/poses` `/fuse`、`POST /pose`；默认回环、私有网段需显式 allow_lan、无写端点；CLI 与「文件 → 多设备网关（配对）...」均可启动并显示配对码/名册，`/panorama` 共用 `build_panorama` 且每次调用重取当前站址（`tests/test_device_gateway.py` 26 + 对话框 7 passed）；手机 `DeviceGatewayClient` + 设置页配对分区（角色/配对码/解除/全景摘要，令牌只进 SecureStore，只读角色拒发位姿；离线 18 条、全量 `flutter test` 591 passed）；lens+eyepiece 两条位姿经同一 `fuse_poses` 内核加权，对话框显示参与来源与丢弃原因；手机可刷新名册（角色·设备名/条数，不回显 token）；指天视图可手动上报真实位姿（缺传感器/越界本地拒发，精度为观测波动估计或保守 10°）；可选 1 Hz 自动连续上报（显式开关、默认关闭，上一拍未回来就跳过，缺航向/俯仰不补 0°，配对失效自动停；全量 `flutter test` 604 passed）；目镜识别结果随位姿单列（`identification`，仅 eyepiece；桌面显示星名/HIP/角距，不并入粗指向）；头显只读客户端已备（pair/roster/panorama/passes/poses/fuse，10 条 JVM 离线用例）；权威端 `GET /passes` 用本地 TLE 离线 SGP4（桌面对话框可选 TLE 文件启用，每次请求取当前站址；未接线 503）；头显主窗已接只读网关面板（配对 + 手动刷新全景/过境摘要，token 仅内存）；断网刷新失败时保留上次摘要并标注「未联网·上次结果」，从未成功过则明说回看包内内容（M4.3，3 条 JVM 用例）；「此刻」窗口新增「网关」一行，只转述 `/panorama` 站址/太阳高度/缺项（带 host:port 与断网标记，不覆盖 bundle）；头显直连 SDR 的权威端**一次性授权协议**已落（headset 独占租约 300 s 可续，非 headset 403 / 他人持有 409 / 桌面占用或未知 503，网关 41 passed；桌面对话框可选 rtl_tcp 地址 + 自报桌面占用并显示租约状态，对话框 12 passed；头显端授权客户端已备（sdrStatus/sdrLease/sdrRelease + 面板三按钮，非 headset 本地拒发，headset 162 用例 0 失败）；头显主窗可只读消费 `/fuse`（「刷新融合」显示方位/高度/精度/条数/来源，不可用只转述 reason）；rtl_tcp 线协议、客户端、幅度谱、会话编排与头显面板已备（RTL0 头/5 类命令/IQ8 归一化 + 短读补头/调谐顺序/越界零写入/close 幂等 + Hamming/radix-2 FFT 搬移谱 + 授权→连接→调谐→释放 + 主窗 MHz 输入/开始停止/相对幅度谱/峰值标记/瀑布 + 真实回环 TCP 握手/调谐/IQ，headset 216 用例 0 失败；权威端只读 `/status`（站址+SDR 段+`missing`，`dongle_probed=false`，网关+对话框 59 passed）；权威端只读 `/spectrum` 快照（`mbdsdr.spectrum-snapshot/1`：桌面当前帧的中心/采样率/bin/峰值/噪声底/帧龄，非有限 bin 为 null，无帧 503，只读·非实时；头显面板「频谱快照」已消费，headset 216 用例 0 失败）；手机设置页可读 `/status`（站址/SDR 配置/缺项如实展示，SDR 租约空闲/占用，503 如实报错；全量 `flutter test` 606 passed）；手机可读 `/passes` 摘要（前 3 条，UTC/峰值仰角，空列表明说）；头显面板可读 `/status`（站址/SDR 配置/缺项，标「未探测 dongle」））。**未做**：真机配对/上报验证、头显 SDR 真机联调（真机刷新率/瀑布滚动观感）、四窗星图用增量数据替换 |
 | P1-12 模型全景信息 | **软件收口**：只读工具 `sky_panorama`（`mbdsdr.sky-panorama/1`）一次返回站址/时刻/太阳/月球/天气/空间天气（Kp/F10.7/SSN/X 射线）/传播/今夜 + `missing`；真实快照探针 1752 字符，缺云量/Kp 时如实列缺；真模型调用回归未做 |
@@ -200,7 +200,7 @@ python -m pytest tests/test_sample_rate_changes.py -q     # 3 passed（S4）
 
 ---
 
-## 8. 方向评估（2026-11-23，用户愿景对照）
+## 8. 方向评估（2026-11-30，用户愿景对照）
 
 > 本节是设计描述与优先级建议（A 类），不是测量断言。灵魂锚点：**这个项目最初的意义是给小姑娘看天空有多浪漫，不是救灾**——凡不服务于「一个什么都不懂的人，指一下就被温柔地告知」的功能，都不排在前面。三条硬约束（不许假数据 / 不许静默 / 显示可复算，见 PRD §0）无条件成立，不参与方向权衡，也不因任何愿景豁免。
 
@@ -211,18 +211,18 @@ python -m pytest tests/test_sample_rate_changes.py -q     # 3 passed（S4）
 | 激光笔式指星即认 | 软件链全绿（sky-ar-pointing-lifecycle：AR 142 + 工具面 59 测试通过；手机指哪认哪 567 passed） | 真实夜空端到端 not_verified |
 | 手机架望远镜，AI 教怎么架 | provider 契约 + 两星校准 + `2.3°` 窄视场参数在位 | 引导叙事未成型；目镜后 `~1°` 视场物理不可靠（spec 已如实写明） |
 | 当天云量气象（天文通式） | openapi_weather 工具 + tonight.py 云量阈值 + 空间天气在位；**综合观星指数（云量×月光，`stargazing_index`）已落内核并进 AI 讲解**（`TONIGHT_SCHEMA=3`，缺云量不给分、缺月光显式标注）；**星象仪顶部「观星指数」按钮已接线**（点一下按当前站址后台取数，未设站址/缺测都给「未知」并写明原因，站址变更即作废）；**手机设置页与 PICO 全景摘要已显示权威 `tonight.index`**，只消费分数/等级/说明，不重算；未知、缺测、越界、非有限值或未知等级均显示「未知」并保留权威端原因 | 视宁度/透明度无可信数据源未做；三端显示逻辑与单测已绿，手机/PICO 装机目视仍 `not_verified`；反编译参照在仓库外 scratch/twt-apk/FUNCTIONS.md |
-| Stellarium 全包含 | 星表 + 星官 + 时间引擎 + 投影互逆钉扎 | 银河无数据（P2-01）、DSO 表未接；按浪漫主线分批补，不宣称全包含 |
-| SDR++/OnAir 几乎全功能 + 全工具化 | 521 工具（`tool_surface_audit`，2026-11-23）；SSTV/气象星全链/FT8 族/ADS-B 族/数字语音外挂/GPS-RTK/VNA 在位；QO-100 NB/WB 剖面、GEO 固定指向与点星链路频段已接入参数库/工具面 | QO-100 仅完成公开参数与软件回归，OTA/真机 not_verified；数字电视/TETRA/IoT/蜂窝/军用 HF 缺（OnAir MODES 表为参照，非照单全收） |
+| Stellarium 全包含 | 星表 + 星官 + 时间引擎 + 投影互逆钉扎；OpenNGC DSO 已接手机指天图层与 PICO 天空窗（117 项目录） | 银河无数据（P2-01）；桌面 DSO 与其余 Stellarium 能力仍按浪漫主线分批补，不宣称全包含 |
+| SDR++/OnAir 几乎全功能 + 全工具化 | 524 工具（`tool_surface_audit`，2026-11-30）；SSTV/气象星全链/FT8 族/ADS-B 族/数字语音外挂/GPS-RTK/VNA 在位；QO-100 NB/WB 剖面、GEO 固定指向、点星链路频段与业余卫星逐星档案数据底座已接入参数库/工具面 | QO-100 仅完成公开参数与软件回归，OTA/真机 not_verified；数字电视/TETRA/IoT/蜂窝/军用 HF 缺（OnAir MODES 表为参照，非照单全收） |
 | GNSS 方位推姿态 | gnss_sky_fit 接实时 GSV，拟合结论「全向天线无角分辨力」→ 如实拒绝 | 单天线 GNSS 物理上无航向；正确路径 = GNSS 位置时间 + 星历算方位 + 罗盘航向（已在走） |
 | 云台/抛物面/射电望远镜指向工具化 | rotctld + Alpaca 赤道仪工具在位，三级承诺 + 一次性 token + Abort | 真机指向闭环 not_verified；射电望远镜走同一 rotctld 接缝 |
-| 点卫星→AI→指→收→解调→档案 | 每块积木在位（§1 P0-09 收口） | 端到端真机闭环未完整演练；HANDOFF §8 P1 共享环形缓冲真缺陷未修 |
+| 点卫星→AI→指→收→解调→档案 | 每块积木在位；共享 IQ fan-out 已分流录制与解调读流，并有完整性与丢样回归 | 端到端真机闭环未完整演练；不把软件回归冒充真机验收 |
 | 头显手一扒拉指星（PICO） | Kotlin 工程 + 数据契约三端钉扎 + 单测全绿 + APK 可构建 | 模拟器/真机目视、性能、空间音频、参赛材料未验；**硬截止 2026-12-19 09:00** |
 
 **冲刺序列建议（与 HANDOFF §8 队列对齐）**
 
 1. **P0 · PICO 窗口**：模拟器四窗目视 → 真机（若能借到）→ 3 分钟演示脚本（加载包 → 指星 → 听真实录音 → 跳档案）→ README + 身份红线 → 锁版本。截止不等人。
-2. **P0.5 · 收星闭环真机演练**：GNSS/SDR 已可插上——挑一颗真有下行的星（气象星 APT/LRPT 或 ISS SSTV），完整走「点选 → AI 讲解 → 指向 → 接收 → 出图 → 档案回放」，顺手修共享环形缓冲真缺陷。这一遍走通就是 demo 本体。
-3. **P1 · 浪漫主线功能面**：QO-100 NB/WB profile 与 GEO 固定指向已落；继续补业余星逐星档案、DSO 表（openngc）；综合观星指数已落内核并接入桌面/手机/PICO，后续只补可信视宁度/透明度数据源。
+2. **P0.5 · 收星闭环真机演练**：GNSS/SDR 已可插上——挑一颗真有下行的星（气象星 APT/LRPT 或 ISS SSTV），完整走「点选 → AI 讲解 → 指向 → 接收 → 出图 → 档案回放」。共享 IQ fan-out 缺陷已修 — `57ae20f3` — tests/test_dsp_stream.py:136 — `def test_continuous_producer_consumer_no_loss_no_dup`；下一刀是真机链路而非重复软件修补。
+3. **P1 · 浪漫主线功能面**：QO-100 NB/WB profile、GEO 固定指向、业余卫星逐星档案与手机/PICO OpenNGC DSO 已落；继续补桌面 DSO 与可信视宁度/透明度数据源。
 4. **明确不做**：LTE/5G、军用 HF、TETRA/trunking、IoT 长尾——不服务于「指一下就被温柔告知」的一律往后放；追平模式数量是造活，收星闭环才是意义。
 
 **仍压着的拍板项**：FZ-04 视觉解冻 20 项（§4）、L18/L19/L22（L23 已统一待销账）、AC-08.5 阈值。方向认可后按子 agent 制派工。
