@@ -307,6 +307,37 @@ class SdrSessionTest {
     }
 
     @Test
+    fun retuneSendsOnlyFrequencyAndUpdatesInfo() = runBlocking {
+        val conn = FakeConnection(listOf(header))
+        val port = FakePort { leaseJson() }
+        val session = SdrSession(port, FakeTransport(conn))
+        session.start("tok-h", "headset", 100_000_000L, 2_400_000)
+        val before = conn.writes.size
+
+        session.retune(100_002_900L)
+
+        assertEquals("只多发一条中心频率命令", before + 1, conn.writes.size)
+        assertArrayEquals(bytes(0x01, 0x05, 0xF5, 0xEC, 0x54), conn.writes.last())
+        assertEquals(100_002_900L, session.info?.centerHz)
+        session.close()
+    }
+
+    @Test
+    fun retuneAfterCloseIsRejected() = runBlocking {
+        val conn = FakeConnection(listOf(header))
+        val port = FakePort { leaseJson() }
+        val session = SdrSession(port, FakeTransport(conn))
+        session.start("tok-h", "headset", 100_000_000L, 2_400_000)
+        session.close()
+        try {
+            session.retune(100_002_900L)
+            throw AssertionError("关闭后重调谐应抛 RtlTcpException")
+        } catch (e: RtlTcpException) {
+            assertTrue(e.message!!.contains("未启动"))
+        }
+    }
+
+    @Test
     fun missingRtlTcpEndpointReleasesLeaseAndDoesNotConnect() = runBlocking {
         val port = FakePort {
             JsonParser.parseString(

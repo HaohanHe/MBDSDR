@@ -3350,6 +3350,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sat_passes.py` | 多机线/42（轨迹斜距/径向速度/多普勒（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
 | `mbdsdr_ai/device_gateway.py` | 多机线/42（轨迹传入下行频点（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
 | `tests/test_device_gateway.py` | 多机线/42（轨迹多普勒断言（§340，提交后释放）） | 2026-11-29 13:27 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrSession.kt` | 多机线/42（会话内重调谐（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/RtlTcpClient.kt` | 多机线/42（单频率命令 API（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 多机线/42（重调谐用例（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/RtlTcpClientTest.kt` | 多机线/42（单命令/越界用例（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（多普勒跟随 UI/循环（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（向面板传过境轨迹（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补多普勒跟随（§341，提交后释放）） | 2026-11-29 13:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15248,3 +15255,25 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：只做提示、不自动补偿；轨迹外不外推；下行缺测不算 Doppler；
 真机 HUD 未目验。
+## 341. 多普勒跟随：活动会话内每秒重调（2026-11-29）
+
+**改动**
+- `RtlTcpClient.setCenterFrequency`：只发一条 0x01；越界本地先拒、未连接报错；
+  连接字段改 `@Volatile`，读循环与重调可来自不同线程。
+- `SdrSession.retune`：活动会话内校验终止态/租约到期，只重发频率并更新
+  `info.centerHz`；关闭/未启动按同一终态错误处理。
+- `SdrPanel`：接收中且轨迹覆盖此刻时可开「多普勒跟随」，每秒按
+  `f0 + f_d` 重调并在状态行显示偏移/当前频率；过境结束或手动停止恢复到
+  原始下行频点；停止/断流/销毁都会先取消跟随。
+- `Main` 把 `nextPassName/Track/Downlink` 传进 SDR 面板。
+
+**验证**
+- `RtlTcpClientTest` +2：单命令 0x01 大端字节；未连接拒绝、越界不写任何字节。
+- `SdrSessionTest` +2：重调只多发一条且 `info.centerHz` 更新；关闭后拒绝。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **483 用例 / 0 失败 / 1 跳过**。
+- 真机 rtl_tcp：先 `set freq 100100000`，重调后 `set freq 100103000`，
+  且重调后仍读到 2048 字节 I/Q。
+
+**边界**：每秒一次、线性插值；不处理 SDR 频响/多径；面板 UI 与真机卫星
+过境未目验；轨迹外不允许开启。

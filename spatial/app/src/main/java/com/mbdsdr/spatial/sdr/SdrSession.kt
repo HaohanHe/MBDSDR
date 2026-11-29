@@ -281,6 +281,37 @@ class SdrSession(
     }
 
     /**
+     * 活动会话内重调谐中心频率（过境多普勒补偿）。
+     *
+     * 只发一条 0x01，不重新申请授权、不重发采样率/增益/ppm；
+     * 未启动/已停止/租约到期都按与 [readIq] 相同的终态错误处理，不静默继续。
+     */
+    fun retune(centerHz: Long) {
+        terminalFailure?.let { throw it }
+        val rtl = client ?: throw RtlTcpException("SDR 会话未启动")
+        renewLeaseIfNeeded(rtl)
+        val expiry = leaseExpiresUnix
+            ?: failLeaseExpired(rtl, "SDR 租约缺少到期时间，已停止接收")
+        if (clockSeconds() >= expiry) {
+            failLeaseExpired(rtl, "SDR 租约已到期，已停止接收")
+        }
+        try {
+            rtl.setCenterFrequency(centerHz)
+        } catch (e: RtlTcpException) {
+            val currentExpiry = leaseExpiresUnix
+            if (currentExpiry != null && clockSeconds() >= currentExpiry) {
+                failLeaseExpired(rtl, "SDR 租约已到期，已停止接收", e)
+            }
+            throw e
+        }
+        synchronized(lock) {
+            if (state == State.ACTIVE && client === rtl) {
+                info = info?.copy(centerHz = centerHz)
+            }
+        }
+    }
+
+    /**
      * 只在到期前 30 秒内尝试一次续租，并至少间隔 5 秒；绝不在到期后补申请。
      * 服务端必须明确回报同一 lease_id 的 renewed=true，且新到期时刻确实延长。
      */

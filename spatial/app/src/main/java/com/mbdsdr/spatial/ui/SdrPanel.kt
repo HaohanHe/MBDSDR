@@ -28,6 +28,8 @@ import com.mbdsdr.spatial.dsp.NfmDemodulator
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.GATEWAY_AUTH_INVALID_MESSAGE
 import com.mbdsdr.spatial.net.GatewayController
+import com.mbdsdr.spatial.net.PassTrack
+import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
 import com.mbdsdr.spatial.sdr.IqWavReader
 import com.mbdsdr.spatial.sdr.IqWavRecorder
@@ -49,6 +51,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -70,6 +74,9 @@ fun SdrPanel(
     modifier: Modifier = Modifier,
     presetMhz: Double? = null,
     onPresetConsumed: () -> Unit = {},
+    passName: String = "",
+    passTrack: List<TrackPoint> = emptyList(),
+    passDownlinkHz: Double? = null,
 ) {
     var freqText by remember { mutableStateOf("145.800") }
     // 增益留空＝AGC；PPM 默认 0。两者都在「开始接收」时下发，运行中改不生效。
@@ -159,6 +166,11 @@ fun SdrPanel(
     var audioText by remember { mutableStateOf<String?>(null) }
     var audioGeneration by remember { mutableStateOf(0L) }
     var audioMode by remember { mutableStateOf(DemodMode.NFM) }
+
+    // 多普勒跟随：仅在有轨迹/下行频点且此刻在轨迹内时可用；每秒重调一次。
+    var dopplerFollow by remember { mutableStateOf(false) }
+    var dopplerJob by remember { mutableStateOf<Job?>(null) }
+    var dopplerText by remember { mutableStateOf<String?>(null) }
 
     fun recordDir(): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "iq")
@@ -337,6 +349,81 @@ fun SdrPanel(
         }
     }
 
+    fun stopDopplerFollow(restore: Boolean = true, note: String? = null) {
+        val sdr = session
+        val base = passDownlinkHz
+        dopplerJob?.cancel()
+        dopplerJob = null
+        dopplerFollow = false
+        if (note != null) dopplerText = note
+        if (restore && sdr != null && base != null) {
+            tunedCenterHz = Math.round(base)
+            scope.launch(Dispatchers.IO) {
+                runCatching { sdr.retune(Math.round(base)) }
+            }
+        }
+    }
+
+    fun startDopplerFollow() {
+        if (dopplerFollow) return
+        val sdr = session
+        if (sdr == null) {
+            dopplerText = "先开始接收再跟随多普勒"
+            return
+        }
+        val base = passDownlinkHz
+        if (base == null || passTrack.size < 2) {
+            dopplerText = "没有可用的过境轨迹/下行频点"
+            return
+        }
+        val now = System.currentTimeMillis() / 1000
+        if (now < passTrack.first().unix || now > passTrack.last().unix) {
+            dopplerText = "此刻不在轨迹时间范围内，不能跟随"
+            return
+        }
+        val name = passName.ifBlank { "过境" }
+        dopplerFollow = true
+        dopplerText = "多普勒跟随：$name"
+        dopplerJob = scope.launch {
+            try {
+                while (isActive && session === sdr) {
+                    val t = System.currentTimeMillis() / 1000
+                    val shift = PassTrack.dopplerHz(passTrack, t, base)
+                    if (shift == null || t < passTrack.first().unix ||
+                        t > passTrack.last().unix
+                    ) {
+                        break
+                    }
+                    val target = Math.round(base + shift)
+                    withContext(Dispatchers.IO) {
+                        if (session === sdr) sdr.retune(target)
+                    }
+                    tunedCenterHz = target
+                    dopplerText = "多普勒跟随：$name " +
+                        String.format(java.util.Locale.US, "%+.1f", shift / 1000.0) +
+                        " kHz → " +
+                        String.format(java.util.Locale.US, "%.4f", target / 1e6) + " MHz"
+                    delay(1_000)
+                }
+                if (session === sdr) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { sdr.retune(Math.round(base)) }
+                    }
+                    tunedCenterHz = Math.round(base)
+                    dopplerText = "多普勒跟随结束：已恢复到 " +
+                        String.format(java.util.Locale.US, "%.4f", base / 1e6) + " MHz"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dopplerText = "多普勒跟随中断：${e.message ?: "重调谐失败"}"
+            } finally {
+                dopplerFollow = false
+                dopplerJob = null
+            }
+        }
+    }
+
     fun stopPlayback(note: String? = null) {
         playbackJob?.cancel()
         playbackJob = null
@@ -443,6 +530,7 @@ fun SdrPanel(
         cleanupContext = null
         stopRecording()
         stopListening()
+        stopDopplerFollow(restore = false)
         job?.cancel()
         job = null
         session = null
@@ -465,6 +553,7 @@ fun SdrPanel(
             // The registry retains this coordinator only if disposal cleanup fails.
             closeRecorderNow()
             stopListening()
+            stopDopplerFollow(restore = false)
             playbackJob?.cancel()
             coordinator.dispose()
             job?.cancel()
@@ -640,6 +729,7 @@ fun SdrPanel(
                                 sessionOperation = cleanupTicket
                                 stopRecording()
                                 stopListening()
+                                stopDopplerFollow(restore = false)
                                 job = null
                                 session = null
                                 running = false
@@ -671,6 +761,7 @@ fun SdrPanel(
                     sessionOperation = cleanupTicket
                     stopRecording()
                     stopListening()
+                    stopDopplerFollow(restore = false)
                     pendingSession = null
                     session = null
                     running = false
@@ -847,6 +938,39 @@ fun SdrPanel(
         Text(
             text = audioText
                 ?: "收听：NFM 窄带话音 / AM 航空波段；音频缓冲满会丢段，优先保频谱",
+            style = PicoTheme.typography.bodySmall,
+            color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    if (dopplerFollow) {
+                        stopDopplerFollow(note = "已停止多普勒跟随，并恢复下行频点")
+                    } else {
+                        startDopplerFollow()
+                    }
+                },
+                enabled = dopplerFollow ||
+                    (session != null && passDownlinkHz != null &&
+                        passTrack.size >= 2 && !stopping),
+            ) {
+                Text(
+                    text = if (dopplerFollow) "停止多普勒" else "多普勒跟随",
+                    style = PicoTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                text = if (passName.isBlank()) "无过境数据" else "过境：$passName",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+        }
+        Text(
+            text = dopplerText
+                ?: "多普勒跟随：按过境轨迹每秒重调中心频率；需接收中且轨迹覆盖此刻",
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )

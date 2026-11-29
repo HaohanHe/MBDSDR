@@ -33,7 +33,8 @@ class RtlTcpClient(
     private val transport: RtlTcpTransport = SocketRtlTcpTransport(),
 ) : AutoCloseable {
 
-    private var connection: RtlTcpConnection? = null
+    // 读循环与多普勒重调谐可能来自不同线程；置 volatile 保证连接可见性。
+    @Volatile private var connection: RtlTcpConnection? = null
 
     /** 服务端问候头；未连接为 null。 */
     var header: RtlTcpProtocol.Header? = null
@@ -114,6 +115,20 @@ class RtlTcpClient(
             } catch (e: Exception) {
                 throw RtlTcpException("发送调谐命令失败：${e.message}", e)
             }
+        }
+    }
+
+    /**
+     * 活动连接内只改中心频率（多普勒跟随用）：只发一条 0x01，不重发采样率/
+     * 增益/ppm。越界在本地就抛，一个字节都不写；未连接抛 [RtlTcpException]。
+     */
+    fun setCenterFrequency(centerHz: Long) {
+        val conn = connection ?: throw RtlTcpException("尚未连接 rtl_tcp")
+        val command = RtlTcpProtocol.setCenterFrequency(centerHz)
+        try {
+            conn.write(command)
+        } catch (e: Exception) {
+            throw RtlTcpException("发送中心频率命令失败：${e.message}", e)
         }
     }
 

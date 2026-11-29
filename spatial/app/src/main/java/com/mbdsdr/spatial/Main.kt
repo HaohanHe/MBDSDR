@@ -520,6 +520,9 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     gateway = state.gateway,
                     presetMhz = state.sdrPresetMhz,
                     onPresetConsumed = { state.sdrPresetMhz = null },
+                    passName = state.gatewaySnapshot.nextPassName,
+                    passTrack = state.gatewaySnapshot.nextPassTrack,
+                    passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
                 )
             }
             if (showTerrain) {

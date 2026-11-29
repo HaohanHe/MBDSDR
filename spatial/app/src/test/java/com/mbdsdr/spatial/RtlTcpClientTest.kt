@@ -141,6 +141,43 @@ class RtlTcpClientTest {
     }
 
     @Test
+    fun setCenterFrequencySendsSingleFrequencyCommand() {
+        val conn = FakeConnection(listOf(goodHeader))
+        val client = client(conn)
+        client.connect("127.0.0.1", 1234)
+        client.tune(centerHz = 100_000_000L, sampleRateHz = 2_400_000)
+        val before = conn.writes.size
+
+        client.setCenterFrequency(100_002_900L)
+
+        assertEquals(before + 1, conn.writes.size)
+        assertArrayEquals(bytes(0x01, 0x05, 0xF5, 0xEC, 0x54), conn.writes.last())
+    }
+
+    @Test
+    fun setCenterFrequencyRejectsBeforeConnectAndOutOfRange() {
+        val client = client(FakeConnection(emptyList()))
+        try {
+            client.setCenterFrequency(100_000_000L)
+            throw AssertionError("应当抛 RtlTcpException")
+        } catch (e: RtlTcpException) {
+            assertTrue(e.message!!.contains("尚未连接"))
+        }
+
+        val conn = FakeConnection(listOf(goodHeader))
+        val connected = client(conn)
+        connected.connect("127.0.0.1", 1234)
+        try {
+            connected.setCenterFrequency(1_000_000L)
+            throw AssertionError("应当抛 IllegalArgumentException")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("越界"))
+        }
+        assertTrue("越界不得写任何命令", conn.writes.isEmpty())
+        assertTrue(connected.isConnected)
+    }
+
+    @Test
     fun tuneAutoGainOmitsGainAndZeroPpm() {
         val conn = FakeConnection(listOf(goodHeader))
         val client = client(conn)
