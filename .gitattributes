@@ -20,3 +20,10 @@ mbdsdr_ai/tests/fixtures/** -text
 # autocrlf 在 checkout 时改写会损坏波形（sensitivity/lrpt.cf32 曾被判成文本）。
 tests/fixtures/**/*.wav -text
 tests/fixtures/**/*.cf32 -text
+
+# SHA-pinned 数据源快照同样按字节冻结：meta.source_files 记的是原始字节
+# 指纹，autocrlf 在 Windows 工作副本里塞 CRLF 会让本地绿、Linux CI 红。
+# 2026-11-29 实测：xingguan 成员 pin 与 DSO zh_labels pin 都是 CRLF/LF 分叉。
+mbdsdr_ai/data/xingguan_chinese.json -text
+mbdsdr_ai/data/dso_zh_wikidata.json -text
+mbdsdr_ai/data/dso_supplement.json -text

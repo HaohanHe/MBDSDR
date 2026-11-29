@@ -17,11 +17,11 @@
       },
       "members": {
         "path": "mbdsdr_ai/data/xingguan_chinese.json",
-        "sha256": "3a0eb632900e31e489539933bbc992645ba124c26b7877df5f7bc3871c701856"
+        "sha256": "71122f8d1b96f55a559d06b5652c15e1d73f0abec0554ebb882f6af6b55ae5e4"
       }
     },
     "name_policy": "Chinese star names come only from star_names.zh_CN.fab. Missing names are left empty and counted; proper/Bayer names are never substituted or presented as Chinese names.",
-    "generated_at": "2026-11-04",
+    "generated_at": "2026-11-29",
     "generator": "mbdsdr_ai.skyengine.build_xingguan_star_names",
     "member_occurrences": 2911,
     "total_members": 2910,
@@ -37,7 +37,7 @@
       115125
     ],
     "no_name_hips": [],
-    "data_sha256": "6f4c21298f2c597d4573372dbaafd00ec9fe0825593f703488cbda384b01b4e7"
+    "data_sha256": "1ff3f3b110d0c28645983d9f065a764f88304c38b675ff2bd699b1681ac9e39f"
   },
   "stars": {
     "43": {

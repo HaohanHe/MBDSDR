@@ -520,7 +520,7 @@ horizon / dateHorizon / ofDate / temeToJ2000 四类向量；容差为矩阵 `1e-
 | 产物 | 生成器 | 输入源 | 现文件里的可校验字段 | 缺什么钉 | 补钉后能拦哪类漂移 |
 |---|---|---|---|---|---|
 | `xingguan_chinese.json` | `build_constellation_data.py` | `reference/stellarium/skycultures/chinese/{index.json, star_names.zh_CN.fab, description.md}` + HYG v4.1 | `meta.source_files.{index,star_names,description}.sha256`、`meta.data_sha256`、`region_count` / `yuan_count` / `xiu_count` / 各 mapped 计数 | 上游快照 SHA 只写在产物里，没有随仓常量锁 | 静默改写产物内的快照 SHA、改动 payload（`data_sha256`）、reference 在机时上游文件换版 |
-| `xingguan_star_names_zh.json` | `build_xingguan_star_names.py` | 上述 `xingguan_chinese.json` + `star_names.zh_CN.fab` | `meta.source_file_sha256`、`meta.source_files.members.sha256`、`meta.data_sha256`、计数字段 | `members` 钉此前只记录、无测试对拍（本轮补 `test_xingguan_star_names_members_pin_matches_repo_input`） | **区域输入已变、names 没重跑**（离线可验）、payload 被改、计数与成员集合不一致（loader 抛 `ConstellationIntegrityError`） |
+| `xingguan_star_names_zh.json` | `build_xingguan_star_names.py` | 上述 `xingguan_chinese.json` + `star_names.zh_CN.fab` | `meta.source_file_sha256`、`meta.source_files.members.sha256`、`meta.data_sha256`、计数字段 | 无（`members` 已有离线对拍；2026-11-29 起源快照在 `.gitattributes` 里 `-text` 冻结 LF，消除 Windows CRLF / Linux LF 的指纹分叉） | 区域输入改了而 names 没重跑（测试已拦）、payload 被改、计数与成员集合不一致（loader 抛 `ConstellationIntegrityError`） |
 
 **反证（2026-11-06 实测，三项）**：
 

@@ -129,7 +129,7 @@ def test_satellite_passes_reports_start_time_basis(monkeypatch):
     assert "本地" in txt
 
 
-def test_predict_pass_accepts_explicit_start_unix():
+def test_predict_pass_accepts_explicit_start_unix(same_tle_for_orbit):
     """同类过境入口（new_spacetime/sdr 工具）也须接受显式时刻。"""
     from mbdsdr_ai.new_spacetime import predict_satellite_pass
     from mbdsdr_ai.sdr_tools import _satellite_predict_pass
@@ -157,7 +157,7 @@ def test_predict_pass_accepts_explicit_start_unix():
     assert isinstance(txt, str) and txt
 
 
-def test_predict_pass_default_matches_time_engine():
+def test_predict_pass_default_matches_time_engine(same_tle_for_orbit):
     """缺省时刻 = TimeEngine 仿真时刻（不是墙钟）。"""
     from mbdsdr_ai.new_spacetime import get_time_engine, predict_satellite_pass
 
@@ -191,3 +191,43 @@ def test_visible_satellites_honours_explicit_when(same_tle_for_orbit):
     assert [v["satellite"] for v in a] != [v["satellite"] for v in b] or \
         any(abs(v["elevation"] - w["elevation"]) > 1.0
             for v, w in zip(a, b))
+
+
+def test_injected_tle_is_used_offline_by_both_pass_and_sky_tools(monkeypatch):
+    """测试 TLE 注入缝必须真生效，且绝不能偷偷联网。
+
+    CI 实测（2026-11-29，Linux/Python 3.12）：本文件 3 条红，根因是
+    ``install_test_tle`` 只替换 ``decoders.BUILTIN_TLE``，而
+    ``decoders._resolve_tle`` 根本不读它，仍逐 30s 步调 ``orbit.fetch_tle``；
+    本地有网/缓存就绿，CI 离线就返回 no-tle。``any_tle_available`` 又认
+    BUILTIN_TLE，同一个模块里两套事实源。这里把 fetch_tle 摁成必炸的
+    offline，任何一次调用都会在 ``calls`` 留证。
+    """
+    from mbdsdr_ai import decoders
+    from mbdsdr_ai.new_spacetime import predict_satellite_pass
+    from mbdsdr_ai.sdr_tools import _sky_view_visible
+
+    install_test_tle(monkeypatch)
+    decoders._TLE_FAIL_UNTIL.clear()
+    calls = []
+
+    def offline(catnr):
+        calls.append(catnr)
+        raise OSError("offline: test TLE 注入生效时不许联网")
+
+    monkeypatch.setattr(orbit, "fetch_tle", offline)
+
+    start = datetime(2026, 9, 26, 0, 0, tzinfo=timezone.utc).timestamp()
+    p = predict_satellite_pass(NAME, GS.lat_deg, GS.lon_deg, GS.alt_m,
+                               24.0, 5.0, start_unix=start)
+    assert p is not None, "注入 NOAA 19 样本后，离线也必须算得出过境"
+    assert calls == [], "过境入口绕开测试 TLE，偷偷调了网络"
+
+    _, t_mid = _pass_and_time()
+    txt = _sky_view_visible({"observer_lat": GS.lat_deg,
+                             "observer_lon": GS.lon_deg,
+                             "min_elevation": 10.0,
+                             "timestamp": t_mid})
+    assert NAME in txt, "天空工具没吃到同一份注入 TLE，离线报 0 可见"
+    assert calls == [], "天空入口绕开测试 TLE，偷偷调了网络"
+

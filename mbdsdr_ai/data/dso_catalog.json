@@ -28,12 +28,12 @@
         "source": "Wikidata",
         "url": "https://query.wikidata.org/sparql",
         "license": "CC0-1.0",
-        "sha256": "809168bbe75964558b5ace2102d39cb644841cea5c313506d1bd301085f3611d",
+        "sha256": "ce260a3fd14eb8b31652eb72be234d2382f804f158108443f30642d9823c68d1",
         "fetched_at": "2026-11-04T15:40:54+00:00"
       },
       "supplement": {
         "path": "mbdsdr_ai/data/dso_supplement.json",
-        "sha256": "1a0389a03dd326caa3a92263e4a9caa8876e02b716959eff588ffb0d9e652bb1",
+        "sha256": "f31596a4ef219accc165cd1ec3c09f29a1755b247fa18ce846edf211b5d54f12",
         "fetched_at": "2026-11-05T17:31:49+00:00",
         "payload_sha256": "5ab576914c4d428dd6ad6e08094c43ca73db3f0c40eb63b89c69809cc8f73c2a",
         "fields": [
@@ -822,7 +822,7 @@
       "cross_ids 取 OpenNGC Name 中的编号；NGC/IC 列仅作交叉引用，在 Dup 行附近可能与 Name 互换，故不采用。",
       "距离仅由 OpenNGC Pax（视差，mas）换算：distance_pc = 1000 / Pax，保留 1 位小数，distance_source=openngc_parallax；OpenNGC 不提供视差误差 σ，distance_uncertainty_pc 恒为 null，不估算。无 Pax 的条目距离留 null 并计入 missing.distance_pc。"
     ],
-    "generated_at": "2026-11-21T07:55:23+00:00",
+    "generated_at": "2026-11-29T14:09:16+00:00",
     "generator": "mbdsdr_ai.astronomy.build_dso_catalog",
     "reproduction": {
       "commands": [
@@ -839,7 +839,7 @@
         "m73_size": "SELECT name, alt_name, ra, dec, angular_diameter, ref_angular_diameter, type_flag FROM lyngaclust WHERE name = 'NGC 6994'"
       }
     },
-    "data_sha256": "fe9428daf24c0e7a8da75d69f56b0ebc7a0280c2a363d6c80a2a452c8b016e6b"
+    "data_sha256": "024bf98da0c110598934cefea4ad364f524e93e67bc6ca6eb3c97514c3b1772a"
   },
   "objects": [
     {

@@ -68,14 +68,21 @@ _TLE_FAIL_COOLDOWN_S = 300.0
 
 
 def _resolve_tle(satellite_name: str):
-    """优先联网拉最新 TLE；失败/无来源返回 ``("", "", "no-tle")``。
+    """显式注入优先；否则联网拉最新 TLE。返回 ``(line1, line2, source)``。
 
-    仓内不再内置合成轨道根数：冷却期内或联网失败时没有「近似值」可回退，
-    调用方必须按无 TLE 处理（返回 None / 空列表），不得拿占位值算过境。
+    ``BUILTIN_TLE`` 是既有测试注入缝（生产表永远为空，仓内不再内置合成
+    轨道根数）。``any_tle_available`` 也认这张表；若解析入口不认，就会
+    出现「有 TLE」与「算不出位置」两套事实源，并逼着固定样本测试偷偷联网。
+    取不到真实 TLE 时仍返回 no-tle，调用方按空态处理，绝不占位补值。
     """
     catnr = SATELLITE_CATNR.get(satellite_name)
     if catnr is None:
         return "", "", "no-tle"
+    injected = BUILTIN_TLE.get(satellite_name)
+    if injected:
+        line1, line2 = injected
+        if line1 and line2:
+            return line1, line2, "test-injected"
     if time.monotonic() >= _TLE_FAIL_UNTIL.get(satellite_name, 0.0):
         try:
             from .orbit import fetch_tle

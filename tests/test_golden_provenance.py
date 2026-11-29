@@ -303,3 +303,27 @@ def test_known_self_generated_assets_are_labeled() -> None:
         assert row["truth"] != "ota_golden", f"{mode} 是合成往返，不得标真实"
         assert row["truth_source"] == "synthetic-loopback", (
             f"{mode} 的来历应为 synthetic-loopback，实际 {row['truth_source']}")
+
+
+def test_sha_pinned_data_snapshots_are_byte_frozen():
+    """SHA-pinned 数据源必须是 LF 字节冻结，不许 autocrlf 改写出平台分叉。
+
+    2026-11-29 CI 实测：xingguan members pin 在 Windows 工作副本是 CRLF
+    哈希，Linux checkout 是 LF 哈希；DSO zh_labels / supplement 同病。
+    这三份文件的原始字节就是出处指纹，必须在 .gitattributes 里 ``-text``，
+    且仓内字节本身保持 LF。少了任何一条，本测试即红。
+    """
+    attrs_path = os.path.join(_ROOT, ".gitattributes")
+    with open(attrs_path, "r", encoding="utf-8") as fh:
+        attrs = fh.read()
+    for rel in (
+        "mbdsdr_ai/data/xingguan_chinese.json",
+        "mbdsdr_ai/data/dso_zh_wikidata.json",
+        "mbdsdr_ai/data/dso_supplement.json",
+    ):
+        assert re.search(rf"(?m)^{re.escape(rel)}\s+-text\s*$", attrs), (
+            f"{rel} 的 SHA 是原始字节指纹，必须在 .gitattributes 里 -text")
+        with open(os.path.join(_ROOT, rel), "rb") as fh:
+            raw = fh.read()
+        assert b"\r\n" not in raw, (
+            f"{rel} 含 CRLF：跨平台原始字节 SHA 会分叉，必须归一为 LF")
