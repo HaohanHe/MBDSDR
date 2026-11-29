@@ -895,6 +895,13 @@ private fun ImmersiveRoot(state: ObservationState) {
         tourNote = "导览 ${index + 1}/${stops.size}：${stop.zh}（${stop.kind}）" +
             String.format(java.util.Locale.US, " %.0f°", stop.altDeg)
     }
+
+    // 站址一变，旧导览的方位/高度就不再成立；清空而不是继续指旧目标。
+    LaunchedEffect(lat, lon) {
+        tour = emptyList()
+        tourIndex = 0
+        tourNote = null
+    }
     val passTrack = state.gatewaySnapshot.nextPassTrack
     LaunchedEffect(nowUnix, followPass, passTrack) {
         if (followPass) {
@@ -1098,9 +1105,14 @@ private fun ImmersiveRoot(state: ObservationState) {
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = if (running) "暂停" else "继续", on = !running, onClick = { running = !running })
-                Pill(text = "回到此刻", onClick = { nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true })
+                Pill(text = "回到此刻", onClick = {
+                    nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
+                    tour = emptyList(); tourIndex = 0; tourNote = null
+                })
                 Pill(text = "倍率 ×$rate", onClick = {
                     rate = when (rate) { 1 -> 60; 60 -> 600; 600 -> 3600; 3600 -> -60; else -> 1 }
+                    // 时间倍率一改，导览的「此刻」就变了；清空重算，不指旧位置。
+                    tour = emptyList(); tourIndex = 0; tourNote = null
                 })
                 Pill(text = "复位", onClick = {
                     nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
@@ -1109,6 +1121,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                 })
                 Pill(text = "随机一夜", onClick = {
                     followHand = false
+                    tour = emptyList(); tourIndex = 0; tourNote = null
                     nowUnix = System.currentTimeMillis() / 1000 - (Math.random() * 6 * 3600).toLong()
                     val n = BaseSky.namedZh.keys.toList().let { it[(Math.random() * it.size).toInt()] }
                     BaseSky.namedAltAz(n, lat, lon, nowUnix)?.let {

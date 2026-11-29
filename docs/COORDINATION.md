@@ -3369,6 +3369,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 多机线/42（README 补 WFM（§344，提交后释放）） | 2026-11-29 13:41 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（今日导览按钮/瞄准（§345，提交后释放）） | 2026-11-29 13:44 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补今夜导览（§345，提交后释放）） | 2026-11-29 13:44 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（导览失效清理（§346，提交后释放）） | 2026-11-29 13:47 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补导览失效（§346，提交后释放）） | 2026-11-29 13:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15361,6 +15363,9 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
   **497 用例 / 0 失败 / 1 跳过**。
 - 另用 2026-11-29T13:00Z、43.77/125.39 跑 `tonight`：返回 1 个高度 44° 的
   地平线以上目标（桌面未加载星表，只有月亮/行星，符合预期）。
+
+**失效清理（同轮补）**：站址（lat/lon）变化用 `LaunchedEffect` 清空导览；
+「倍率」「随机一夜」「回到此刻」「复位」也清空；避免继续指向旧方位。
 
 **边界**：导览不判断云量/遮挡；星表未加载时恒星站为空；HUD 按钮与对准
 未在 PICO 真机目验。
