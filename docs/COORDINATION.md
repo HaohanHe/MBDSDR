@@ -3308,6 +3308,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（天球太阳/月亮亮标记（见 329）） | 2026-11-29 12:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/SolarSystem.kt` | 多机线/42（五大行星亮标记（见 330）） | 2026-11-29 12:41 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（五大行星亮标记（见 330）） | 2026-11-29 12:41 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（五大行星亮标记（见 330）） | 2026-11-29 12:41 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（五大行星亮标记（见 330）） | 2026-11-29 12:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14994,3 +14998,25 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：月亮约 1–2°，未含视差/折射/光行差；只用于「看见」，
 不用于掩星/精密指向；真机渲染未目验。
+## 330. 天球五大行星亮标记（2026-11-29）
+
+**动机**：太阳/月亮之后，Stellarium 最显眼的还剩金星/木星/火星/土星。先把
+五大行星放上天球，给「抬头就能看见」一个完整画面。
+
+**改动**
+- `SolarSystem.planets`：Schlyter 低精度轨道要素（水金火木土）；地球日心
+  向量取反后做地心差；黄经按岁差回拉 J2000；再转赤道。
+- `ImmersiveRoot` 每 60 s 更新：按行星给不同颜色/大小的小球
+  （金星 0.60、木星 0.70、土星 0.65、火星 0.50、水星 0.35）。
+- HUD 新增「可见行星：木星 +45° · 金星 +10°」；都在地平线下时明说。
+
+**验证**
+- `SolarSystemTest` +1：五大行星对 skyfield de421（2026-11-29T00:00Z），
+  容差 1.5°（Schlyter 口径）。
+- 调试中先红后绿：最初把 Schlyter 的「地球要素」当成地球日心向量，
+  水星 RA 从 226.9° 变成 89.1°；实际它给的是太阳地心向量，取反后对齐。
+- `assembleDebug --offline` + `testDebugUnitTest` → **440 用例 / 0 失败 /
+  1 跳过**。
+
+**边界**：低精度（约 0.1–0.5°），未含视差/折射/光行差；只用于「看见」，
+不用于精密指向；真机渲染未目验。

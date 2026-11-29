@@ -4,17 +4,36 @@ import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * 太阳/月亮的低精度地心赤道坐标（J2000 赤道系）。
+ * 太阳/月亮/五大行星的低精度地心赤道坐标（J2000 赤道系）。
  *
- * 口径：太阳用 Meeus 低精度公式（约 0.01°）；月亮只保留主周期项（约 1–2°），
- * 用于天球上的亮标记，不用于掩星/交点/精密指向。未含视差、折射、光行差。
+ * 口径：太阳用 Meeus 低精度公式（约 0.05°）；月亮只保留主周期项（约 1–2°）；
+ * 行星用 Schlyter 低精度轨道要素（约 0.1–0.5°）。用于天球上的亮标记，
+ * 不用于掩星/交点/精密指向。未含视差、折射、光行差。
  */
 object SolarSystem {
     private const val D2R = Math.PI / 180.0
     private const val R2D = 180.0 / Math.PI
+
+    /** 一颗可画在天球上的亮天体（J2000 RA/Dec，度）。 */
+    data class BodyPosition(
+        val id: String,
+        val zh: String,
+        val raDeg: Double,
+        val decDeg: Double,
+    )
+
+    private data class Elements(
+        val n: Double,
+        val i: Double,
+        val w: Double,
+        val a: Double,
+        val e: Double,
+        val m: Double,
+    )
 
     private fun norm360(v: Double): Double = ((v % 360.0) + 360.0) % 360.0
 
@@ -56,5 +75,100 @@ object SolarSystem {
             cos(lambda),
         )
         return norm360(ra * R2D) to dec * R2D
+    }
+
+    /** 五大行星（水金火木土）的地心 J2000 坐标；Schlyter 低精度。 */
+    fun planets(unixSec: Long): List<BodyPosition> {
+        val jd = unixSec / 86400.0 + 2440587.5
+        val d0 = jd - 2451543.5          // Schlyter 要素的历元：2000 Jan 0.0
+        val dJ = jd - 2451545.0
+        val earth = Elements(
+            0.0, 0.0,
+            282.9404 + 4.70935e-5 * d0,
+            1.000000,
+            0.016709 - 1.151e-9 * d0,
+            356.0470 + 0.9856002585 * d0,
+        )
+        val earthPos = helio(earth)
+        val specs = listOf(
+            "mercury" to "水星" to Elements(
+                48.3313 + 3.24587e-5 * d0,
+                7.0047 + 5.00e-8 * d0,
+                29.1241 + 1.01444e-5 * d0,
+                0.387098,
+                0.205635 + 5.59e-10 * d0,
+                168.6562 + 4.0923344368 * d0,
+            ),
+            "venus" to "金星" to Elements(
+                76.6799 + 2.46590e-5 * d0,
+                3.3946 + 2.75e-8 * d0,
+                54.8910 + 1.38374e-5 * d0,
+                0.723330,
+                0.006773 - 1.302e-9 * d0,
+                48.0052 + 1.6021302244 * d0,
+            ),
+            "mars" to "火星" to Elements(
+                49.5574 + 2.11081e-5 * d0,
+                1.8497 - 1.78e-8 * d0,
+                286.5016 + 2.92961e-5 * d0,
+                1.523688,
+                0.093405 + 2.516e-9 * d0,
+                18.6021 + 0.5240207766 * d0,
+            ),
+            "jupiter" to "木星" to Elements(
+                100.4542 + 2.76854e-5 * d0,
+                1.3030 - 1.557e-7 * d0,
+                273.8777 + 1.64505e-5 * d0,
+                5.20256,
+                0.048498 + 4.469e-9 * d0,
+                19.8950 + 0.0830853001 * d0,
+            ),
+            "saturn" to "土星" to Elements(
+                113.6634 + 2.38980e-5 * d0,
+                2.4886 - 1.081e-7 * d0,
+                339.3939 + 2.97661e-5 * d0,
+                9.55475,
+                0.055546 - 9.499e-9 * d0,
+                316.9670 + 0.0334442282 * d0,
+            ),
+        )
+        return specs.map { (idZh, elements) ->
+            val (id, zh) = idZh
+            val p = helio(elements)
+            // Schlyter 的地球要素给的是「太阳的地心向量」；地球日心 = 取反。
+            val xg = p[0] + earthPos[0]
+            val yg = p[1] + earthPos[1]
+            val zg = p[2] + earthPos[2]
+            val lon = atan2(yg, xg) - 3.82394e-5 * dJ * D2R
+            val lat = atan2(zg, sqrt(xg * xg + yg * yg))
+            val eps = (23.4393 - 3.563e-7 * dJ) * D2R
+            val sinDec = sin(lat) * cos(eps) + cos(lat) * sin(eps) * sin(lon)
+            val dec = asin(sinDec.coerceIn(-1.0, 1.0))
+            val ra = atan2(
+                sin(lon) * cos(eps) - tan(lat) * sin(eps),
+                cos(lon),
+            )
+            BodyPosition(id, zh, norm360(ra * R2D), dec * R2D)
+        }
+    }
+
+    /** 日心黄道直角坐标（AU）；n/i/w 用度，m 用度。 */
+    private fun helio(el: Elements): DoubleArray {
+        val m = el.m * D2R
+        var e = m
+        repeat(6) {
+            e -= (e - el.e * sin(e) - m) / (1.0 - el.e * cos(e))
+        }
+        val x = el.a * (cos(e) - el.e)
+        val y = el.a * sqrt(1.0 - el.e * el.e) * sin(e)
+        val r = sqrt(x * x + y * y)
+        val v = atan2(y, x)
+        val lon = v + el.w * D2R
+        val n = el.n * D2R
+        val inc = el.i * D2R
+        val xh = r * (cos(n) * cos(lon) - sin(n) * sin(lon) * cos(inc))
+        val yh = r * (sin(n) * cos(lon) + cos(n) * sin(lon) * cos(inc))
+        val zh = r * (sin(lon) * sin(inc))
+        return doubleArrayOf(xh, yh, zh)
     }
 }

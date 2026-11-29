@@ -900,6 +900,32 @@ private fun ImmersiveRoot(state: ObservationState) {
         val (moonAlt, moonAz) = BaseSky.altAz(moonRa, moonDec, lat, lon, nowUnix)
         holder.setBody("moon", moonAz, moonAlt, 0.8f, com.pico.spatial.core.math.Color4(0.9f, 0.92f, 1f, 1f))
     }
+    val planetAltAz = remember(nowUnix / 60, lat, lon) {
+        SolarSystem.planets(nowUnix).map { body ->
+            val (alt, az) = BaseSky.altAz(body.raDeg, body.decDeg, lat, lon, nowUnix)
+            Triple(body, alt, az)
+        }
+    }
+    LaunchedEffect(planetAltAz, skyBuilt) {
+        if (!skyBuilt) return@LaunchedEffect
+        for ((body, alt, az) in planetAltAz) {
+            val radius = when (body.id) {
+                "venus" -> 0.60f
+                "jupiter" -> 0.70f
+                "saturn" -> 0.65f
+                "mars" -> 0.50f
+                else -> 0.35f
+            }
+            val color = when (body.id) {
+                "mars" -> com.pico.spatial.core.math.Color4(1f, 0.45f, 0.30f, 1f)
+                "jupiter" -> com.pico.spatial.core.math.Color4(1f, 0.88f, 0.66f, 1f)
+                "saturn" -> com.pico.spatial.core.math.Color4(0.95f, 0.85f, 0.55f, 1f)
+                "venus" -> com.pico.spatial.core.math.Color4(1f, 0.97f, 0.82f, 1f)
+                else -> com.pico.spatial.core.math.Color4(0.75f, 0.78f, 0.82f, 1f)
+            }
+            holder.setBody("planet-${body.id}", az, alt, radius, color)
+        }
+    }
     LaunchedEffect(effectiveAz, effectiveAlt) { holder.setAim(effectiveAz, effectiveAlt) }
 
     val aimEq = SkyOrientation.eqFromWorld(
@@ -948,6 +974,18 @@ private fun ImmersiveRoot(state: ObservationState) {
             Text(
                 text = "太阳 ${String.format("%.0f", sunAltNow)}° · 月亮 " +
                     "${String.format("%.0f", moonAltNow)}°（低精度标记）",
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0x99F4EAD8),
+            )
+            val visiblePlanets = planetAltAz.filter { it.second >= 0.0 }
+            Text(
+                text = if (visiblePlanets.isEmpty()) {
+                    "可见行星：无（都在地平线下）"
+                } else {
+                    "可见行星：" + visiblePlanets.joinToString(" · ") {
+                        "${it.first.zh} ${String.format("%.0f", it.second)}°"
+                    }
+                },
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0x99F4EAD8),
             )
