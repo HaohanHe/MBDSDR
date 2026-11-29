@@ -18,7 +18,7 @@ class NfmDemodulator(
     val sampleRateHz: Int,
     requestedAudioHz: Int = 48_000,
     private val maxDeviationHz: Double = 5_000.0,
-) {
+) : IqAudioDemodulator {
     init {
         require(sampleRateHz > 0) { "采样率必须为正：$sampleRateHz" }
         require(requestedAudioHz > 0) { "音频采样率必须为正：$requestedAudioHz" }
@@ -26,10 +26,11 @@ class NfmDemodulator(
     }
 
     /** 抽取倍数：由输入采样率与目标音频率四舍五入得到，至少 1。 */
-    val decimation: Int = maxOf(1, (sampleRateHz.toDouble() / requestedAudioHz).roundToInt())
+    override val decimation: Int =
+        maxOf(1, (sampleRateHz.toDouble() / requestedAudioHz).roundToInt())
 
     /** 实际输出音频采样率（输入率整除抽取倍数）。 */
-    val audioRateHz: Int = sampleRateHz / decimation
+    override val audioRateHz: Int = sampleRateHz / decimation
 
     private val scale = 32767.0 * audioRateHz / (2.0 * PI * maxDeviationHz)
     private var sumI = 0.0
@@ -44,7 +45,7 @@ class NfmDemodulator(
      * [out] 至少要有 `length / 2 / decimation + 1` 个位置，否则直接拒绝，
      * 避免静默丢样本。返回写入的采样数。
      */
-    fun processIq8(bytes: ByteArray, offset: Int, length: Int, out: ShortArray): Int {
+    override fun processIq8(bytes: ByteArray, offset: Int, length: Int, out: ShortArray): Int {
         require(offset >= 0 && length >= 0 && offset + length <= bytes.size) {
             "IQ 片段越界：offset=$offset length=$length size=${bytes.size}"
         }
