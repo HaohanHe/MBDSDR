@@ -1087,7 +1087,7 @@ fun SdrPanel(
             if (peakHz != null) {
                 Text(
                     text = "估算峰值 ${SdrFormat.formatCenterMhz(Math.round(peakHz))}" +
-                        "（按相对幅度，非校准）",
+                        "（按相对幅度，非校准；已忽略中心 DC 尖峰）",
                     style = PicoTheme.typography.bodySmall,
                     color = PicoTheme.colorTokens.LabelTertiaryAlpha,
                 )
@@ -1096,7 +1096,7 @@ fun SdrPanel(
                 Text(
                     text = String.format(
                         java.util.Locale.US,
-                        "峰-噪 %.0f dB（本帧最强 bin ÷ 中位 bin；相对幅度，非 dBm）",
+                        "峰-噪 %.0f dB（本帧最强 bin（不含中心 DC）÷ 中位 bin；相对幅度，非 dBm）",
                         it,
                     ),
                     style = PicoTheme.typography.bodySmall,

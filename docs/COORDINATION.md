@@ -3397,6 +3397,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（过境结束提示（§353）） | 2026-11-29 14:24 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（phase 用例（§353）） | 2026-11-29 14:24 | 本笔 |
 | `spatial/README.md` | 多机线/42（过境收尾口径（§353）） | 2026-11-29 14:24 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrFormat.kt` | 多机线/42（DC 伪峰抑制（§354）） | 2026-11-29 14:29 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（DC 口径文案（§354）） | 2026-11-29 14:29 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrFormatTest.kt` | 多机线/42（DC 伪峰用例（§354）） | 2026-11-29 14:29 | 本笔 |
+| `spatial/README.md` | 多机线/42（DC 抑制口径（§354）） | 2026-11-29 14:29 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15544,3 +15548,29 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 **边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线（那交给
 `visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
 结束后不会自动拉新列表。
+## 354. SDR 峰值跳过中心 DC 伪峰（2026-11-29）
+
+**问题（真机实测）**：RTL-SDR 零中频的 DC 尖峰固定在谱中心，`peakFrequencyHz`
+与 `peakBins` 取全局最强 bin，于是调到 400 MHz 这种安静频点时「估算峰值」
+一直报中心频率。FC0012 实测 32 帧：**81% 的帧最强 bin 落在中心 ±2 bin 内**。
+
+**改动**
+- `SdrFormat.dcBins(n, halfBins)`：N ≥ 64 时返回中心 ±2 bin 的闭区间；
+  `peakBins`、`peakFrequencyHz`、`peakToNoiseDb` 都不把窗口内的值当峰/本底。
+- `peakBins` 的邻居比较：DC 窗口内的邻居按 0 处理，紧挨中心的真实小峰仍可检出。
+- 面板文案改为「已忽略中心 DC 尖峰」「最强 bin（不含中心 DC）÷ 中位 bin」。
+
+**验证**
+- `SdrFormatTest` +1：1024 点、中心 1000、真实峰 bin 640 →
+  `peakFrequencyHz` 只报 640；`peakBins` 只回 `[640]`；峰-噪 40 dB；
+  bin 516（紧邻 DC 窗口）仍能被检出。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **512 用例 / 0 失败 / 1 跳过**（此前一次红：既有 16 点单测被 DC 窗口排空，
+  已把生效阈值定为 N≥64 并保留原用例口径）。
+- 真机复测（同一批 32 帧）：400 MHz「峰在中心 ±2 bin」**81% → 0%**，
+  100.1 MHz 广播的峰位置不变（均在中心外约 425 bin）；峰-噪中位
+  15.2 → 13.1 dB（DC 原先虚抬约 2 dB）。
+
+**边界**：真实载波恰好落在中心 ±2 bin（2.4 MS/s、1024 点下约 ±4.7 kHz）
+会被一起跳过；安静频点的「最强 bin」仍是噪声起伏，只是不再是 DC；
+相对幅度不是 dBm，PICO 真机未目验。

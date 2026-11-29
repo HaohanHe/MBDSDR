@@ -209,6 +209,28 @@ class SdrFormatTest {
     }
 
     @Test
+    fun dcSpikeIsSkippedOnRealSizedSpectra() {
+        // 1024 点：中心 DC 尖峰 1000，真实峰在 bin 640（值 100）。
+        val spectrum = FloatArray(1024) { 1f }
+        spectrum[512] = 1000f
+        spectrum[511] = 900f
+        spectrum[513] = 900f
+        spectrum[640] = 100f
+        val expected = 100_000_000.0 + ((640 + 0.5) / 1024 - 0.5) * 2_400_000
+        assertEquals(expected,
+            SdrFormat.peakFrequencyHz(spectrum, 100_000_000L, 2_400_000)!!, 1.0)
+        assertEquals(listOf(640), SdrFormat.peakBins(spectrum))
+        // 峰值不含 DC：100 / 中位 1 → 40 dB，不会把伪峰算成 60 dB。
+        assertEquals(40.0, SdrFormat.peakToNoiseDb(spectrum)!!, 1e-6)
+
+        // 紧挨 DC 窗口（512±2）的真实小峰仍能被找到：窗口内邻居按 0 比较。
+        val near = FloatArray(1024) { 1f }
+        near[512] = 1000f
+        near[516] = 60f
+        assertEquals(listOf(516), SdrFormat.peakBins(near))
+    }
+
+    @Test
     fun peakToNoiseIsRelativeAndRejectsThinSamples() {
         // 本底 1、最强 10 → 20·log10(10) = 20 dB。
         val ten = FloatArray(16) { 1f }
