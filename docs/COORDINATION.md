@@ -3284,6 +3284,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（工作台改由 LaunchActivity 开主窗（见 324）） | 2026-11-29 12:22 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（记录 §324 工作台入口纠正） | 2026-11-29 12:22 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14841,3 +14843,22 @@ A/B 分组跑（§315），不要整包直跑。
 
 **边界**：下行频点来自公开目录，信道分配可能调整；只显示不调谐；未做 OTA
 接收验收；真机渲染与手部追踪仍未目验。
+## 324. 更正：工作台必须经 LaunchActivity 打开主窗（2026-11-29）
+
+**上轮 §322 的不足**：移除重复 `openWindowContainer` 后，工作台只剩三个伴随窗，
+但 SDR/网关/录音/观测包入口都在**主窗**（`LaunchActivity` → `SkyWindow`）。
+结果是「工作台」打不开接收入口。
+
+**SDK 事实**（platform/foundation 6.2.8 反查）：
+`DefaultWindowContainer` 走 `SUISpatialContainerManager.registerDefaultWindowContainer`，
+没有可用的 `openWindowContainer(id, tag)` 入口；主窗只能由 manifest 声明的
+`LaunchActivity` 启动。`WindowLayout.SKY_ID="Default"` 只是尺寸/锚点用的 id，
+不是可直接打开的 tag。
+
+**改动**：工作台的 `Pill` 改为
+`context.startActivity(Intent(context, LaunchActivity::class.java))`；
+删除已无调用者的 `openSiblingWindows`。伴随窗仍由主窗里的「复位布局」按
+`resetPlan()` 打开。
+
+**验证**：`assembleDebug --offline` + `testDebugUnitTest` 成功（426 用例）。
+**边界**：Activity 在 Stage 上层的实际叠放/返回行为未在 PICO 真机验证。

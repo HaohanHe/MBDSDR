@@ -2,6 +2,7 @@ package com.mbdsdr.spatial
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -262,15 +263,6 @@ fun mainApp(scope: SpatialAppScope) =
             }
         }
     }
-
-/** 打开三个伴随窗口；样本里也是在主窗口内容中调用 openWindowContainer。 */
-private fun openSiblingWindows(navigator: SpatialNavigator) {
-    for (op in WindowLayout.resetPlan()) {
-        if (op.kind == LayoutOpKind.OPEN) {
-            navigator.openWindowContainer(op.spec.id, op.spec.tag, Bundle())
-        }
-    }
-}
 
 /**
  * 默认布局复位：关闭三个伴随窗口后按注册的 `placement` 重新打开。
@@ -786,7 +778,6 @@ class SpatialApplication : Application() {
 @Composable
 private fun ImmersiveRoot(state: ObservationState) {
     val context = LocalContext.current
-    val navigator = LocalSpatialNavigator.current
     BaseSky.load(context)
     val holder = remember { SkySphereHolder() }
     var nowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
@@ -976,8 +967,11 @@ private fun ImmersiveRoot(state: ObservationState) {
                     }
                 })
                 Pill(text = "工作台", onClick = {
-                    // 天球本身就是「头顶」；工作台只补三个伴随窗，不再重复开主窗。
-                    openSiblingWindows(navigator)
+                    // 主窗（SDR/网关/录音都在这里）只能通过 LaunchActivity 打开；
+                    // DefaultWindowContainer 没有可用的 openWindowContainer tag。
+                    runCatching {
+                        context.startActivity(Intent(context, LaunchActivity::class.java))
+                    }
                 })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
