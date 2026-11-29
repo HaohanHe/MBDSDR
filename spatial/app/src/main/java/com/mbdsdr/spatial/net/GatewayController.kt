@@ -75,6 +75,15 @@ data class GatewayUiState(
     val authorityLonDeg: Double? = null,
     /** 权威端全景的云量/气温一行；未取到时为空。 */
     val weatherText: String = "",
+    /** 「今夜」一行：流星雨/极光；未取到时为空。 */
+    val tonightText: String = "",
+)
+
+private data class PanoramaBits(
+    val summary: String,
+    val site: Pair<Double, Double>?,
+    val weather: String,
+    val tonight: String,
 )
 
 /** 过境轨迹的一个采样点（时刻/方位/仰角）；来自权威端 SGP4，不在头显外推。 */
@@ -269,6 +278,33 @@ object GatewayFormat {
             " · " + String.format(java.util.Locale.US, "%.1f", it) + "°C"
         }.orEmpty()
         return "云量 " + String.format(java.util.Locale.US, "%.0f", cloud) + "%" + tempText
+    }
+
+    /** 「今夜」一行：流星雨与极光；缺项写未知，不编造。 */
+    fun tonightLine(json: JsonObject): String {
+        val tonight = objectAt(json, "tonight") ?: return ""
+        val showers = objectAt(tonight, "meteor_showers")
+        val showerText = if (showers?.get("known")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean == true &&
+            showers.getAsJsonPrimitive("known").asBoolean) {
+            stringAt(showers, "text")?.takeIf { it.isNotBlank() } ?: "流星雨 未知"
+        } else {
+            "流星雨 未知"
+        }
+        val aurora = objectAt(tonight, "aurora")
+        val auroraText = if (aurora?.get("known")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean == true &&
+            aurora.getAsJsonPrimitive("known").asBoolean) {
+            val chance = num(aurora, "chance")
+            if (chance != null) {
+                "极光 " + String.format(java.util.Locale.US, "%.0f", chance) + "%"
+            } else {
+                "极光 已知"
+            }
+        } else {
+            "极光 未知"
+        }
+        return "$showerText · $auroraText"
     }
 
     fun rosterSummary(json: JsonObject): String {
@@ -1013,21 +1049,22 @@ class GatewayController(
             }
         }) {
             val json = client.panorama(request.token)
-            Triple(
+            PanoramaBits(
                 GatewayFormat.panoramaSummary(json),
                 GatewayFormat.siteFix(json),
                 GatewayFormat.weatherLine(json),
+                GatewayFormat.tonightLine(json),
             )
         } ?: return
-        val (summary, site, weather) = parsed
         commitIfCurrent(request) {
             it.copy(
                 busy = false,
-                panoramaText = summary,
+                panoramaText = parsed.summary,
                 panoramaStale = false,
-                authorityLatDeg = site?.first,
-                authorityLonDeg = site?.second,
-                weatherText = weather,
+                authorityLatDeg = parsed.site?.first,
+                authorityLonDeg = parsed.site?.second,
+                weatherText = parsed.weather,
+                tonightText = parsed.tonight,
                 status = "全景已更新")
         }
     }

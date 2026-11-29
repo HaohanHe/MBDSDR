@@ -977,6 +977,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                     color = Color(0x99F4EAD8),
                 )
             }
+            if (gateway.tonightText.isNotBlank()) {
+                Text(
+                    text = "今夜：${gateway.tonightText}",
+                    style = PicoTheme.typography.bodySmall,
+                    color = Color(0x99F4EAD8),
+                )
+            }
             val (sunRaNow, sunDecNow) = SolarSystem.sunRaDec(nowUnix)
             val sunAltNow = BaseSky.altAz(sunRaNow, sunDecNow, lat, lon, nowUnix).first
             val (moonRaNow, moonDecNow) = SolarSystem.moonRaDec(nowUnix)

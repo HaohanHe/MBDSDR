@@ -3320,6 +3320,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（月相照亮比例+相名（见 332）） | 2026-11-29 12:45 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（月相照亮比例+相名（见 332）） | 2026-11-29 12:45 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（月相照亮比例+相名（见 332）） | 2026-11-29 12:45 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（今夜流星雨/极光一行（见 333）） | 2026-11-29 12:46 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（今夜流星雨/极光一行（见 333）） | 2026-11-29 12:46 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewaySiteTest.kt` | 多机线/42（今夜流星雨/极光一行（见 333）） | 2026-11-29 12:46 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（今夜流星雨/极光一行（见 333）） | 2026-11-29 12:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15062,3 +15066,18 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：角距近似月相，约 2% 量级；未含视差/折射；只用于「看见」，
 不用于精密预测；真机未目验。
+## 333. 头显「今夜」流星雨/极光一行（2026-11-29）
+
+**改动**
+- `GatewayFormat.tonightLine`：解析 `tonight.meteor_showers.text` 与
+  `tonight.aurora.chance`；缺项写未知，不编造。
+- `refreshPanorama` 一次回执同时更新摘要/站址/云量/今夜；
+  `GatewayUiState.tonightText`。
+- 天球 HUD 在云量下显示「今夜：狮子座流星雨 · 极光 20%」。
+
+**验证**
+- `GatewaySiteTest` +2：已知流星雨+极光、缺项写未知、无 tonight 返回空。
+- `assembleDebug --offline` + `testDebugUnitTest` → **444 用例 /
+  0 失败 / 1 跳过**。
+
+**边界**：数据来自权威端上游，缺测不推断；真机未目验。

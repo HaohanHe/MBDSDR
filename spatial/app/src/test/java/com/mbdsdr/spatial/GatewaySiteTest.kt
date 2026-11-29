@@ -57,8 +57,32 @@ class GatewaySiteTest {
     }
 
     @Test
-    fun panoramaUsesChineseStargazingLevel() {
-        val text = GatewayFormat.panoramaSummary(
+    fun tonightLineShowsShowersAndAurora() {
+        val text = GatewayFormat.tonightLine(
+            json(
+                """{"tonight":{
+                   "meteor_showers":{"known":true,"text":"狮子座流星雨"},
+                   "aurora":{"known":true,"chance":20.0}}}""",
+            ),
+        )
+        assertEquals("狮子座流星雨 · 极光 20%", text)
+    }
+
+    @Test
+    fun tonightUnknownDoesNotInvent() {
+        val text = GatewayFormat.tonightLine(
+            json(
+                """{"tonight":{
+                   "meteor_showers":{"known":false},
+                   "aurora":{"known":false}}}""",
+            ),
+        )
+        assertEquals("流星雨 未知 · 极光 未知", text)
+        assertEquals("", GatewayFormat.tonightLine(json("""{}""")))
+    }
+
+    @Test
+    fun panoramaUsesChineseStargazingLevel() {        val text = GatewayFormat.panoramaSummary(
             json(
                 """{"site":{"lat_deg":43.78,"lon_deg":125.39},
                    "sun":{"alt_deg":-20.0},"missing":[],
