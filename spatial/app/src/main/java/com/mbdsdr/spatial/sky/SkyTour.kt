@@ -98,6 +98,36 @@ object SkyTour {
         return compose(candidates, maxStops)
     }
 
+    /**
+     * 按同一站址/时刻重算某一站的位置。目标身份由 [Stop.name]/[Stop.kind] 决定：
+     * 月亮、行星 id（venus/jupiter/…）、其余按星名查星表。
+     *
+     * 查不到（星表未加载、行星 id 不存在）或站址非有限值时返回 `null`，
+     * **不拿上一站的旧坐标冒充当前位置**。高度仍是几何值，不含折射。
+     */
+    fun reposition(
+        stop: Stop,
+        unixSec: Long,
+        latDeg: Double,
+        lonDeg: Double,
+    ): Stop? {
+        if (!latDeg.isFinite() || !lonDeg.isFinite()) return null
+        val (alt, az) = when (stop.kind) {
+            "月亮" -> {
+                val (ra, dec) = SolarSystem.moonRaDec(unixSec)
+                BaseSky.altAz(ra, dec, latDeg, lonDeg, unixSec)
+            }
+            "行星" -> {
+                val planet = SolarSystem.planets(unixSec).firstOrNull { it.id == stop.name }
+                    ?: return null
+                BaseSky.altAz(planet.raDeg, planet.decDeg, latDeg, lonDeg, unixSec)
+            }
+            else -> BaseSky.namedAltAz(stop.name, latDeg, lonDeg, unixSec) ?: return null
+        }
+        if (!alt.isFinite() || !az.isFinite()) return null
+        return stop.copy(altDeg = alt, azDeg = az)
+    }
+
     private fun minAlt(kind: String): Double = when (kind) {
         "月亮" -> MOON_MIN_ALT
         "行星" -> PLANET_MIN_ALT

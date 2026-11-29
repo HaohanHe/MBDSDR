@@ -884,6 +884,21 @@ private fun ImmersiveRoot(state: ObservationState) {
     var tour by remember { mutableStateOf<List<SkyTour.Stop>>(emptyList()) }
     var tourIndex by remember { mutableStateOf(0) }
     var tourNote by remember { mutableStateOf<String?>(null) }
+    // 只有「跟着导览走」时才在时间推进时重算方位；人一动手/换瞄准来源就交还控制权。
+    var tourFollowing by remember { mutableStateOf(false) }
+
+    fun clearTour() {
+        tour = emptyList()
+        tourIndex = 0
+        tourNote = null
+        tourFollowing = false
+    }
+
+    /** 人一动手就交还控制权：保留路线，但不再自动改瞄准，也不留「正对着目标」的假象。 */
+    fun releaseTour() {
+        tourFollowing = false
+        tourNote = null
+    }
 
     fun applyTourStop(stops: List<SkyTour.Stop>, index: Int) {
         if (index !in stops.indices) return
@@ -892,15 +907,34 @@ private fun ImmersiveRoot(state: ObservationState) {
         followPass = false
         aimAz = stop.azDeg
         aimAlt = stop.altDeg.coerceIn(0.0, 89.0)
+        tourFollowing = true
         tourNote = "导览 ${index + 1}/${stops.size}：${stop.zh}（${stop.kind}）" +
             String.format(java.util.Locale.US, " %.0f°", stop.altDeg)
     }
 
     // 站址一变，旧导览的方位/高度就不再成立；清空而不是继续指旧目标。
-    LaunchedEffect(lat, lon) {
-        tour = emptyList()
-        tourIndex = 0
-        tourNote = null
+    LaunchedEffect(lat, lon) { clearTour() }
+    // 导览跟随时目标会随地球自转移动：按分钟重算方位/高度，别把旧位置当此刻。
+    // 落到地平线下就停止跟随并明说原因，不继续指向看不见的方位。
+    LaunchedEffect(nowUnix / 60, lat, lon, tour, tourIndex, tourFollowing) {
+        if (!tourFollowing) return@LaunchedEffect
+        val current = tour.getOrNull(tourIndex) ?: return@LaunchedEffect
+        val moved = SkyTour.reposition(current, nowUnix, lat, lon)
+        if (moved == null) {
+            tourFollowing = false
+            tourNote = "导览 ${tourIndex + 1}/${tour.size}：${current.zh} 位置暂不可算，已停止跟随"
+            return@LaunchedEffect
+        }
+        if (moved.altDeg >= 0.0) {
+            aimAz = moved.azDeg
+            aimAlt = moved.altDeg.coerceIn(0.0, 89.0)
+            tourNote = "导览 ${tourIndex + 1}/${tour.size}：${moved.zh}（${moved.kind}）" +
+                String.format(java.util.Locale.US, " %.0f°", moved.altDeg)
+        } else {
+            tourFollowing = false
+            tourNote = "导览 ${tourIndex + 1}/${tour.size}：${current.zh} 已落到地平线下，" +
+                "按「下一站」换目标"
+        }
     }
     val passTrack = state.gatewaySnapshot.nextPassTrack
     LaunchedEffect(nowUnix, followPass, passTrack) {
@@ -1107,21 +1141,21 @@ private fun ImmersiveRoot(state: ObservationState) {
                 Pill(text = if (running) "暂停" else "继续", on = !running, onClick = { running = !running })
                 Pill(text = "回到此刻", onClick = {
                     nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
-                    tour = emptyList(); tourIndex = 0; tourNote = null
+                    clearTour()
                 })
                 Pill(text = "倍率 ×$rate", onClick = {
                     rate = when (rate) { 1 -> 60; 60 -> 600; 600 -> 3600; 3600 -> -60; else -> 1 }
                     // 时间倍率一改，导览的「此刻」就变了；清空重算，不指旧位置。
-                    tour = emptyList(); tourIndex = 0; tourNote = null
+                    clearTour()
                 })
                 Pill(text = "复位", onClick = {
                     nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
                     aimAz = 180.0; aimAlt = 30.0; lines = true; labels = true; siteIdx = 0
-                    followHand = true; tour = emptyList(); tourIndex = 0; tourNote = null
+                    followHand = true; clearTour()
                 })
                 Pill(text = "随机一夜", onClick = {
                     followHand = false
-                    tour = emptyList(); tourIndex = 0; tourNote = null
+                    clearTour()
                     nowUnix = System.currentTimeMillis() / 1000 - (Math.random() * 6 * 3600).toLong()
                     val n = BaseSky.namedZh.keys.toList().let { it[(Math.random() * it.size).toInt()] }
                     BaseSky.namedAltAz(n, lat, lon, nowUnix)?.let {
@@ -1155,21 +1189,27 @@ private fun ImmersiveRoot(state: ObservationState) {
                 Pill(text = "连线", on = lines, onClick = { lines = !lines })
                 Pill(text = "星名", on = labels, onClick = { labels = !labels })
                 Pill(text = if (followHand) "手随" else "手随关", on = followHand,
-                    onClick = { followHand = !followHand })
+                    onClick = {
+                        followHand = !followHand
+                        if (followHand) releaseTour()
+                    })
                 Pill(text = "站址 · $siteName", onClick = { siteIdx = (siteIdx + 1) % sites.size })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "方位 −10°", onClick = {
-                    followHand = false; aimAz = ((aimAz - 10) % 360 + 360) % 360
+                    followHand = false; releaseTour()
+                    aimAz = ((aimAz - 10) % 360 + 360) % 360
                 })
                 Pill(text = "方位 +10°", onClick = {
-                    followHand = false; aimAz = (aimAz + 10) % 360
+                    followHand = false; releaseTour(); aimAz = (aimAz + 10) % 360
                 })
                 Pill(text = "高度 −5°", onClick = {
-                    followHand = false; aimAlt = (aimAlt - 5).coerceIn(0.0, 89.0)
+                    followHand = false; releaseTour()
+                    aimAlt = (aimAlt - 5).coerceIn(0.0, 89.0)
                 })
                 Pill(text = "高度 +5°", onClick = {
-                    followHand = false; aimAlt = (aimAlt + 5).coerceIn(0.0, 89.0)
+                    followHand = false; releaseTour()
+                    aimAlt = (aimAlt + 5).coerceIn(0.0, 89.0)
                 })
             }
             Text(
@@ -1233,6 +1273,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     )
                     Pill(text = if (track.isEmpty()) "对准 AOS" else "对准此刻", onClick = {
                         followHand = false
+                        clearTour()
                         val point = current
                         if (point != null) {
                             aimAz = point.first
@@ -1249,6 +1290,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                             onClick = {
                                 followPass = !followPass
                                 followHand = false
+                                if (followPass) clearTour()
                             },
                         )
                     }

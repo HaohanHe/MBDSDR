@@ -3371,6 +3371,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 多机线/42（README 补今夜导览（§345，提交后释放）） | 2026-11-29 13:44 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（导览失效清理（§346，提交后释放）） | 2026-11-29 13:47 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补导览失效（§346，提交后释放）） | 2026-11-29 13:47 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/SkyTour.kt` | 多机线/42（SkyTour.reposition（导览跟随重算）） | 2026-11-29 13:58 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyTourTest.kt` | 多机线/42（reposition 三条单测） | 2026-11-29 13:58 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（导览跟随/交还控制权） | 2026-11-29 13:58 | 本笔 |
+| `spatial/README.md` | 多机线/42（导览跟随口径） | 2026-11-29 13:58 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§347 协调日志） | 2026-11-29 13:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15369,3 +15374,23 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
 
 **边界**：导览不判断云量/遮挡；星表未加载时恒星站为空；HUD 按钮与对准
 未在 PICO 真机目验。
+## 347. 导览跟随重算（2026-11-29）
+
+**改动**
+- `sky/SkyTour.reposition`：按站址/时刻重算某一站——月亮走 `moonRaDec`、
+  行星按 id 查 `planets`、其余按星名查星表；站址非有限值、行星 id 不存在、
+  星表未加载都返回 `null`，不拿旧坐标冒充当前位置。
+- `Main.kt`：新增 `tourFollowing`；导览跟随时每分钟重算当前站方位/高度，
+  目标落到地平线下就停止跟随并写「已落到地平线下，按「下一站」换目标」；
+  算不出位置时写「位置暂不可算，已停止跟随」。
+- 交还控制权：手动方位/高度步进、开「手随」、对准 AOS/对准此刻、开「跟过境」
+  都停跟随（保留路线或直接清空），不再自动改瞄准，也不留「正对着目标」的假象。
+
+**验证**
+- `SkyTourTest` +3：六小时后月亮方位/高度改变且 name/kind/zh 不变；
+  行星按 id 解析且未知 id 拒绝；站址 NaN 与星表未加载返回 null。
+- headset `assembleDebug --offline` + `testDebugUnitTest` →
+  **500 用例 / 0 失败 / 1 跳过**。
+
+**边界**：几何高度、不含折射；导览仍不判断云量/遮挡；HUD 跟随与真机目视
+未在 PICO 真机验证。
