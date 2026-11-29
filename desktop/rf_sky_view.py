@@ -2380,13 +2380,13 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             "卫星接收任务：闭环跟踪 + baseband 录音 + 对应解码；"
             "过境结束自动收尾（先由 AI 确认真实硬件与下行链路）")
         self._receive_btn.setStyleSheet(
-            "QPushButton { background: " + _t.COLORS["card_2"] + "; color: "
+            "QPushButton { background: " + _t.semantic_color("card_2") + "; color: "
             + _t.text("primary") + ";"
             " border:none; padding:4px 10px; border-radius:3px; }"
-            "QPushButton:hover { background: " + _t.COLORS["card_hover"] + "; }"
-            "QPushButton:checked { background: " + _t.COLORS["accent"]
-            + "; color: " + _t.COLORS["bg_dark"] + "; }"
-            "QPushButton:disabled { background: " + _t.COLORS["card_1"] + "; color: "
+            "QPushButton:hover { background: " + _t.semantic_color("card_hover") + "; }"
+            "QPushButton:checked { background: " + _t.semantic_color("accent")
+            + "; color: " + _t.semantic_color("bg_dark") + "; }"
+            "QPushButton:disabled { background: " + _t.semantic_color("card_1") + "; color: "
             + _t.text("disabled") + "; }")
         self._receive_btn.toggled.connect(self._on_receive_toggled)
         self._receive_btn.hide()

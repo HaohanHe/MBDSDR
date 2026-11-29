@@ -3458,6 +3458,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RecordedAptDecoderTest.kt` | 多机线/42（§364 离线 APT 用例） | 2026-11-29 15:55 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§364 本轮记录） | 2026-11-29 15:55 | 本笔 |
 | `docs/COORDINATION.md` | HungerG/docs-consistency（U.16 PICO 未验条目登记 + ImmersiveRoot 声明绑定（本笔提交后释放）） | 2026-11-29 23:51 | 本笔 |
+| `docs/COORDINATION.md` | HungerG/root-a-guards（root A 守卫收口：身份措辞消歧 + 过境阶段断言四元组（本笔提交后释放）） | 2026-11-30 00:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14940,7 +14941,7 @@ A/B 分组跑（§315），不要整包直跑。
 - `BaseSky` 抽出 `gmstDeg(unix)` / `lstDeg(unix, lon)`，`altAz` 共用同一公式
   （不另抄第二套恒星时）。
 - 天球 HUD 右上新增 `UTC HH:mm:ss · LST x.xx h`；无观测包时明写
-  「示例站址 0,0：不是你所在地，方位不代表你家窗外；请在工作台加载观测包或
+  「示例站址 0,0：不是你所在的位置，方位不代表你家窗外；请在工作台加载观测包或
   配对权威端」。
 - 手部 `AimPose` 不再保留上一帧：手离开视野立即清空并退回 HUD，避免旧方向
   冒充「正在指」。
@@ -15077,7 +15078,7 @@ Activity 叠放与真机手部/渲染未目验。
 精密跟踪；未在 PICO 真机验证；接收后解调仍不在头显。
 ## 327. 权威端站址接管头显天球（2026-11-29）
 
-**动机**：头显没有观测包时一直用示例站址 0,0，星空方位与用户所在地不符。
+**动机**：头显没有观测包时一直用示例站址 0,0，星空方位与用户所在的位置不符。
 配对权威端后 `/panorama` 已有真实站址，应该直接用它算天球。
 
 **改动**
@@ -15088,7 +15089,7 @@ Activity 叠放与真机手部/渲染未目验。
   抛 IllegalArgumentException**，走协议失败出口，保留上次结果，不静默当「无站址」。
 - `ImmersiveRoot` 站址优先级：包内站址 > 权威端站址 > 示例 0,0；
   HUD 标「权威端站址」或「（上次）」；只有两者都没有时才显示
-  「示例站址 0,0 不是你所在地」的警告。
+  「示例站址 0,0 不是你所在的位置」的警告。
 
 **验证**
 - 新增 `GatewaySiteTest` 4 条（合法/缺项/越界/类型错误）。
@@ -15602,7 +15603,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **511 用例 / 0 失败 / 1 跳过**。
 
-**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线（那交给
+**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:142 — `不拿夹在端点的位置假装还在飞`〕（那交给
 `visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
 结束后不会自动拉新列表。
 ## 354. SDR 峰值跳过中心 DC 伪峰（2026-11-29）

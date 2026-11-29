@@ -209,6 +209,7 @@ ts.call_tool("read_spectrum", {"nfft": 256})
 | `sat_link_identify` | `freq_hz` | 频率反查：频谱上观察到的频率 -> ±容差内所有已知卫星下行频点，回答「这条竖线是谁」。无命中如实返回空列表。只读纯数据。 |
 | `sat_link_list` | — | 列出链路目录全部星名（知名卫星下行频点表：点星即听的数据底座）。只读纯数据。 |
 | `sat_link_tuning` | `norad_name` | 按 TLE 星名取收听建议（norad_name 对齐轨道工具卫星名）：第一条下行频点与星性注记。目录没有就如实说没有。只读纯数据。 |
+| `satellite_receive_plan` | `satellite_name` | 为选中卫星生成只读接收计划：逐星档案选下行/模式，结合站址、时基与真实 TLE 预测过境，给出指向→跟踪→录制→解码步骤。多链路必须显式 link_mode；QO-100 不猜载波；缺站址/时基/TLE 返回 blockers。不联网、不碰硬件、不授予发射授权。 |
 | `set_anr_enabled` | `enabled` | 开关自适应降噪。 |
 | `set_anr_strength` | `level` | 设置降噪强度 0-10。 |
 | `set_audio_output` | `index` | 选择音频输出设备索引。 |
