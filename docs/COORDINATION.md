@@ -3240,6 +3240,19 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/services/device_gateway_status_controller.dart` | 主界面常在线线/6fc90c2d（Task158 硬件状态圆点颜色反映真实链路质量） | 2026-11-26 06:59 | 本笔 |
 | `mobile/lib/widgets/desktop_hardware_status_line.dart` | 主界面常在线线/6fc90c2d（Task158 硬件状态圆点颜色反映真实链路质量） | 2026-11-26 06:59 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | 主界面常在线线/6fc90c2d（Task158 硬件状态圆点颜色反映真实链路质量） | 2026-11-26 06:59 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/BaseSky.kt` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/ImmersiveSky.kt` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/HorizonProjection.kt` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/SkyCanvas.kt` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/AndroidManifest.xml` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/assets/sky_base.json` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/assets/sky/stars.png` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/assets/sky/stars_both.png` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/assets/sky/stars_labels.png` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/main/assets/sky/stars_lines.png` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyOrientationTest.kt` | 多机线/42（移植沉浸天球（全天球默认体验，见 317）） | 2026-11-29 11:50 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（新增 §317 沉浸天球移植记录（非纯表格追加）） | 2026-11-29 11:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14627,3 +14640,39 @@ M4.3 此前保持未勾选，但它的软件要求都有可复跑证据：
 无网络 TLE 等，随环境浮动）；不把数字当能力宣传。
 **边界**：这只是内核基线；根 `tests/` 套件仍需按 `scripts/ci_pytest_groups.py`
 A/B 分组跑（§315），不要整包直跑。
+
+## 317. 沉浸天球移植（2026-11-29）
+
+**动机**：用户明确纠正「VR 不是再开一个窗口，而是全天所有星空包裹用户」，
+并要求对齐 Stellarium / 天文通 / Look4Sat / SDR++ / OnAir 的能力（工具化）。
+先核对快照 `D:\mbdsdr\MBDSDR-source-2026-11-29\MBDSDR` 与当前仓库：
+逐文件去 CRLF 比较后，快照多出的实质内容就是沉浸天球（其余差异是 CRLF、
+以及当前仓库更新的模拟器适配 `SKY_ID=Default` / 子窗尺寸 / x86_64 ABI）。
+
+**移植内容**
+- 新增 `sky/BaseSky.kt`（HYG v4.1 星表、GMST 时角法、命名星匹配）、
+  `sky/ImmersiveSky.kt`（世界系/四元数/天球 holder/瞄准）、
+  `sky/HorizonProjection.kt`（第一人称 gnomonic 投影）
+- `sky/SkyCanvas.kt` 换成快照版（等距柱状底图、星座线、星名、第一人称/FOV）
+- `assets/sky_base.json` + `assets/sky/stars{,_both,_labels,_lines}.png`
+- `Main.kt`：`Stage("immersive-sky")` + `ImmersiveActivity` + `ImmersiveRoot`
+  （转头看天、时间倍率、站址切换、HUD 瞄准→赤道反解→命名星）；
+  主窗 `SkyWindow` 改第一人称全天球 + 暗玻璃控制坞 + 指星卡片；
+  **删除启动时自动打开伴随窗**，四窗改为可选工作台
+- `AndroidManifest.xml`：主窗 2560x1440、隐藏标题栏、透明材质背景；
+  新增 `ImmersiveActivity`（`stage.id=immersive-sky`）
+- `.gitignore`：为 `spatial/app/src/main/assets/sky/*.png` 加数据资产例外
+  （`*.png` 默认忽略，但天球贴图是随包分发资产，不是截图）
+
+**验证**
+- `spatial> .\gradlew.bat :app:assembleDebug --offline` → BUILD SUCCESSFUL
+- `spatial> .\gradlew.bat :app:testDebugUnitTest --offline` → BUILD SUCCESSFUL；
+  33 suite / **417 用例 / 0 失败 / 1 跳过**（跳过为无外部真包）
+- 新增 `SkyOrientationTest` 3 条：世界系北=-Z/东=+X/天顶=+Y；北极点高度角
+  恒等赤纬；赤道↔地平往返（Float 精度阈值 1e-4°）
+
+**诚实边界**
+- 模拟器渲染未目验、PICO 真机未验收；HUD 瞄准是步进按钮，不是头部/手柄射线
+- 贴图为 J2000 等距柱状投影，未含岁差/自行/大气折射
+- 阶段 5 的手机星识别、SSTV/基带录制/气象卫星下行、GNSS 反推朝向与云台
+  工具仍未实现，只在 spec/tasks 里登记为待办
