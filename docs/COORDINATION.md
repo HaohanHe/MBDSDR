@@ -3278,6 +3278,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 多机线/42（头显下一过境→对准 AOS（见 321）） | 2026-11-29 12:14 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（工作台不再重复打开主窗（见 322）） | 2026-11-29 12:16 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（记录 §322 工作台入口修正） | 2026-11-29 12:16 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
+| `tests/test_device_gateway.py` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（过境下行频点进 HUD（见 323）） | 2026-11-29 12:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14812,3 +14818,26 @@ A/B 分组跑（§315），不要整包直跑。
 
 **验证**：`assembleDebug --offline` 与 `testDebugUnitTest` 成功（424 用例）；
 窗口 tag 的真实落位仍需 PICO 真机验证。
+## 323. 过境载荷带公开下行频点，头显 HUD 显示（2026-11-29）
+
+**动机**：用户要的「点卫星 → 告诉我是啥、需要什么」不能只说方位；还要知道
+该把收音机拧到哪。`sat_links` 目录本来就是「点星即听」的数据底座，把它接到
+`/passes` 回执与天球 HUD，链路才完整。
+
+**改动**
+- `mbdsdr_ai/device_gateway.py`：`_pass_to_dict` 通过 `sat_links.find_tuning_for`
+  查公开下行，新增 `downlink_hz/downlink_mode/downlink_note` 三字段；查不到
+  三项 null，不猜最近频点。源码不写频点字面量。
+- 头显 `GatewayUiState/PassTarget/nextPass` 透传下行；天球 HUD 在下一过境行
+  追加「下行 145.800 MHz（nfm）」，缺测写「下行频点缺测」。
+- 不自动调谐：只把频点告诉人，仍由工作台 SDR 面板显式开始接收。
+
+**验证**
+- `pytest tests/test_device_gateway.py -q` → **92 passed**；ISS 载荷断言
+  `downlink_hz=145800000.0`、`downlink_mode=nfm`（目录值，不是网关写死）。
+- 头显 `assembleDebug --offline` + `testDebugUnitTest` → **426 用例 / 0 失败 /
+  1 跳过**；`PassTargetTest` 6 条含「透传」与「缺下行不猜」。
+- APK 内天球资产仍齐全（sky_base.json + 4 张贴图）。
+
+**边界**：下行频点来自公开目录，信道分配可能调整；只显示不调谐；未做 OTA
+接收验收；真机渲染与手部追踪仍未目验。

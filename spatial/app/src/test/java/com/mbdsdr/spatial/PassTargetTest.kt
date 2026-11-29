@@ -57,4 +57,35 @@ class PassTargetTest {
         assertNull(GatewayFormat.nextPass(json("""{"passes":[]}"""), 0))
         assertNull(GatewayFormat.nextPass(json("""{}"""), 0))
     }
+
+    @Test
+    fun carriesDownlinkFrequencyWhenCatalogHasIt() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"ISS (ZARYA)","rise_unix":1000,"peak_unix":1200,
+               "rise_az_deg":45.0,"max_alt_deg":62.0,
+               "downlink_hz":145800000.0,"downlink_mode":"nfm"}
+            ]}
+            """,
+        )
+        val target = GatewayFormat.nextPass(payload, nowUnix = 800)
+        assertEquals(145_800_000.0, target?.downlinkHz ?: 0.0, 1e-9)
+        assertEquals("nfm", target?.downlinkMode)
+    }
+
+    @Test
+    fun missingDownlinkStaysNullInsteadOfGuessing() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"UNKNOWN SAT","rise_unix":1000,"peak_unix":1200,
+               "rise_az_deg":45.0,"max_alt_deg":62.0}
+            ]}
+            """,
+        )
+        val target = GatewayFormat.nextPass(payload, nowUnix = 800)
+        assertNull(target?.downlinkHz)
+        assertEquals("", target?.downlinkMode)
+    }
 }

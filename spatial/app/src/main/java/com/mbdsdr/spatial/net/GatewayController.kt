@@ -67,6 +67,8 @@ data class GatewayUiState(
     val nextPassPeakUnix: Long = 0L,
     val nextPassRiseAzDeg: Double? = null,
     val nextPassMaxAltDeg: Double? = null,
+    val nextPassDownlinkHz: Double? = null,
+    val nextPassDownlinkMode: String = "",
 )
 
 /** 一条可指向的过境：AOS 方位 + 最高仰角；不猜 AOS 以外的方位。 */
@@ -76,6 +78,8 @@ data class PassTarget(
     val peakUnix: Long,
     val riseAzDeg: Double,
     val maxAltDeg: Double,
+    val downlinkHz: Double?,
+    val downlinkMode: String,
 )
 
 /** 把网关 JSON 压成一行摘要；缺字段写「—」，不猜值。 */
@@ -300,7 +304,11 @@ object GatewayFormat {
             val maxAlt = num(p, "max_alt_deg") ?: continue
             if (!riseAz.isFinite() || !maxAlt.isFinite()) continue
             if (peak < nowUnix - 60L) continue
-            candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt))
+            val downlink = num(p, "downlink_hz")
+            val mode = p.get("downlink_mode")?.takeIf { it.isJsonPrimitive }
+                ?.asString?.trim().orEmpty()
+            candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
+                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode))
         }
         return candidates.minByOrNull { it.riseUnix }
     }
@@ -1006,6 +1014,8 @@ class GatewayController(
                 nextPassPeakUnix = target?.peakUnix ?: 0L,
                 nextPassRiseAzDeg = target?.riseAzDeg,
                 nextPassMaxAltDeg = target?.maxAltDeg,
+                nextPassDownlinkHz = target?.downlinkHz,
+                nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
                 status = "过境已更新")
         }
     }

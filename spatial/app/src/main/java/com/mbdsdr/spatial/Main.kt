@@ -1018,6 +1018,14 @@ private fun ImmersiveRoot(state: ObservationState) {
                 val passUtc = DateTimeFormatter.ofPattern("HH:mm")
                     .withZone(ZoneOffset.UTC)
                     .format(Instant.ofEpochSecond(nextPass.nextPassRiseUnix))
+                val downlink = nextPass.nextPassDownlinkHz?.let { hz ->
+                    " · 下行 " + String.format("%.3f", hz / 1e6) + " MHz" +
+                        if (nextPass.nextPassDownlinkMode.isNotBlank()) {
+                            "（${nextPass.nextPassDownlinkMode}）"
+                        } else {
+                            ""
+                        }
+                } ?: " · 下行频点缺测"
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1025,7 +1033,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                     Text(
                         text = "下一过境：${nextPass.nextPassName} $passUtc Z · 最高 " +
                             "${String.format("%.0f", nextPass.nextPassMaxAltDeg ?: 0.0)}° · " +
-                            "AOS 方位 ${String.format("%.0f", nextPass.nextPassRiseAzDeg)}°",
+                            "AOS 方位 ${String.format("%.0f", nextPass.nextPassRiseAzDeg)}°" +
+                            downlink,
                         style = PicoTheme.typography.bodySmall,
                         color = Color(0xFF59E3FF),
                     )

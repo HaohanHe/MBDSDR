@@ -1166,6 +1166,25 @@ def parse_tle_groups(text: str) -> List[List[str]]:
     return groups
 
 
+def _pass_downlink(name: str) -> Dict[str, Any]:
+    """按卫星名查公开下行频点；查不到就三项 null，不猜最近频点。"""
+    try:
+        from .sat_links import find_tuning_for
+        found = find_tuning_for(name) or {}
+        link = found.get("downlink") or {}
+        freq = link.get("freq_hz")
+        if isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
+                and 1e5 <= float(freq) <= 1e11:
+            return {
+                "downlink_hz": float(freq),
+                "downlink_mode": link.get("mode"),
+                "downlink_note": link.get("note"),
+            }
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        pass
+    return {"downlink_hz": None, "downlink_mode": None, "downlink_note": None}
+
+
 def _pass_to_dict(p) -> Dict[str, Any]:
     """`SatellitePass` → JSON 友好字典（ISO 与 Unix 秒都给，消费端自选）。"""
     def _stamp(t) -> Tuple[str, float]:
@@ -1190,6 +1209,7 @@ def _pass_to_dict(p) -> Dict[str, Any]:
         "set_az_deg": float(p.set_az),
         "duration_s": float(p.duration),
         "sunlit": p.sunlit,
+        **_pass_downlink(p.sat_name),
     }
 
 
