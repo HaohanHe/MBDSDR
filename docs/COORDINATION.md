@@ -3337,6 +3337,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RtlTcpSocketTransportTest.kt` | 多机线/42（回环 socket 大端期望（§335，提交后释放）） | 2026-11-29 13:05 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 面板录制回放（§336，提交后释放）） | 2026-11-29 13:11 | 本笔 |
 | `spatial/README.md` | 多机线/42（README 补录制回放（§336，提交后释放）） | 2026-11-29 13:11 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（SDR 常用频率 UI（§337，提交后释放）） | 2026-11-29 13:14 | 本笔 |
+| `spatial/README.md` | 多机线/42（README 补常用频率（§337，提交后释放）） | 2026-11-29 13:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15158,3 +15160,18 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：回放只做频谱/瀑布可视化，不是解调器、不出声；5 帧/秒是显示节流；
 未在 PICO 真机目验。
+## 337. 头显常用频率（本机便签，2026-11-29）
+
+**改动**
+- `sdr/SdrBookmarks.kt`：`SdrBookmark` 存 label/中心频率/增益（null=AGC）/PPM；
+  `SdrBookmarkCodec` 带 schema `mbdsdr.sdr-bookmarks/1`，坏条目逐条丢弃，
+  同频重存移到最前，最多 8 条，超长标签拒绝。
+- `SdrPanel`：「存当前」把已填的合法频率/增益/PPM 存进 SharedPreferences；
+  「清空」一次删完；标签按钮只填表、不自动开始。它不替用户判断该听什么。
+
+**验证**
+- `SdrBookmarksTest` 6：往返、坏条目丢弃、坏 schema/垃圾不抛、同频替换、
+  上限 8 条、超长标签拒绝。
+- `assembleDebug --offline` + `testDebugUnitTest` → **465 用例 / 0 失败 / 1 跳过**。
+
+**边界**：只存本机、卸载即丢；没有导入导出与单条删除；未在 PICO 真机目验。

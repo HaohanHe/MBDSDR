@@ -1,5 +1,6 @@
 package com.mbdsdr.spatial.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
 import com.mbdsdr.spatial.sdr.IqWavReader
 import com.mbdsdr.spatial.sdr.IqWavRecorder
+import com.mbdsdr.spatial.sdr.SdrBookmark
+import com.mbdsdr.spatial.sdr.SdrBookmarkCodec
 import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.sdr.SdrSession
 import com.mbdsdr.spatial.sdr.WaterfallBuffer
@@ -124,6 +127,12 @@ fun SdrPanel(
     // 基带录制：录的是未解调的原始 IQ8（标准 WAV），不是解调后的音频；
     // 文件放在应用私有外部目录 iq/，不需要存储权限，卸载即清理。
     val context = LocalContext.current
+    val bookmarkPrefs = remember {
+        context.getSharedPreferences("sdr_bookmarks", Context.MODE_PRIVATE)
+    }
+    var bookmarks by remember {
+        mutableStateOf(SdrBookmarkCodec.decode(bookmarkPrefs.getString("items", null)))
+    }
     val recorderRef = remember { AtomicReference<IqWavRecorder?>(null) }
     val recordWriteError = remember { AtomicReference<String?>(null) }
     var recording by remember { mutableStateOf(false) }
@@ -144,6 +153,45 @@ fun SdrPanel(
     fun canRecord(): Boolean =
         tunedCenterHz > 0L && (session != null || pendingSession != null) &&
             !stopping && !cleanupFailed
+
+    fun applyBookmark(bookmark: SdrBookmark) {
+        freqText = String.format(java.util.Locale.US, "%.3f", bookmark.centerHz / 1_000_000.0)
+        gainText = bookmark.gainTenthDb?.let {
+            String.format(java.util.Locale.US, "%.1f", it / 10.0)
+        } ?: ""
+        ppmText = bookmark.ppm.toString()
+        status = "已填入「${bookmark.label}」；点「开始接收」才会下发"
+    }
+
+    fun persistBookmarks(next: List<SdrBookmark>) {
+        bookmarks = next
+        bookmarkPrefs.edit().putString("items", SdrBookmarkCodec.encode(next)).apply()
+    }
+
+    fun saveCurrentBookmark() {
+        val hz = SdrFormat.parseCenterHz(freqText)
+        val gain = SdrFormat.parseGainInput(gainText)
+        val ppm = SdrFormat.parsePpm(ppmText)
+        if (hz == null || gain is SdrFormat.GainInput.Invalid || ppm == null) {
+            status = "先填好合法频率/增益/PPM，再存为常用"
+            return
+        }
+        val item = SdrBookmark(
+            label = SdrFormat.formatCenterMhz(hz),
+            centerHz = hz,
+            gainTenthDb = (gain as? SdrFormat.GainInput.Manual)?.tenthDb,
+            ppm = ppm,
+            createdMs = System.currentTimeMillis(),
+        )
+        val next = SdrBookmarkCodec.add(bookmarks, item)
+        persistBookmarks(next)
+        status = "已存常用：${item.label}（共 ${next.size} 条，只存本机）"
+    }
+
+    fun clearBookmarks() {
+        persistBookmarks(emptyList())
+        status = "已清空常用频率"
+    }
 
     fun startRecording() {
         if (recording || recorderRef.get() != null) return
@@ -608,6 +656,41 @@ fun SdrPanel(
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "常用频率",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+            )
+            Button(onClick = { saveCurrentBookmark() }) {
+                Text(text = "存当前", style = PicoTheme.typography.bodySmall)
+            }
+            Button(onClick = { clearBookmarks() }, enabled = bookmarks.isNotEmpty()) {
+                Text(text = "清空", style = PicoTheme.typography.bodySmall)
+            }
+            if (bookmarks.isEmpty()) {
+                Text(
+                    text = "无：存下当前频率，下次一点即填",
+                    style = PicoTheme.typography.bodySmall,
+                    color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                )
+            }
+        }
+        bookmarks.chunked(4).forEach { chunk ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                chunk.forEach { bookmark ->
+                    Button(onClick = { applyBookmark(bookmark) }) {
+                        Text(
+                            text = bookmark.label,
+                            style = PicoTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
         Text(
             text = status,
             style = PicoTheme.typography.bodySmall,
