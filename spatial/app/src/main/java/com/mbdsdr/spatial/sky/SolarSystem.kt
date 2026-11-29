@@ -77,6 +77,32 @@ object SolarSystem {
         return norm360(ra * R2D) to dec * R2D
     }
 
+    /** 月亮相位（照亮比例 + 中文相名）；用日月角距近似，约 2% 量级。 */
+    data class MoonPhase(
+        val illumination: Double,
+        val zh: String,
+        val waxing: Boolean,
+    )
+
+    fun moonPhase(unixSec: Long): MoonPhase {
+        val (sunRa, sunDec) = sunRaDec(unixSec)
+        val (moonRa, moonDec) = moonRaDec(unixSec)
+        val elongation = separationDeg(moonRa, moonDec, sunRa, sunDec)
+        val illumination = (1.0 - cos(elongation * D2R)) / 2.0
+        val waxing = norm360(moonRa - sunRa) < 180.0
+        val zh = when {
+            elongation < 7.0 -> "新月"
+            elongation > 173.0 -> "满月"
+            kotlin.math.abs(elongation - 90.0) < 7.0 ->
+                if (waxing) "上弦" else "下弦"
+            waxing && elongation < 90.0 -> "娥眉月"
+            waxing -> "盈凸月"
+            elongation < 90.0 -> "残月"
+            else -> "亏凸月"
+        }
+        return MoonPhase(illumination.coerceIn(0.0, 1.0), zh, waxing)
+    }
+
     /** 五大行星（水金火木土）的地心 J2000 坐标；Schlyter 低精度。 */
     fun planets(unixSec: Long): List<BodyPosition> {
         val jd = unixSec / 86400.0 + 2440587.5

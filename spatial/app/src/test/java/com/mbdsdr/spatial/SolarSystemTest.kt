@@ -2,6 +2,7 @@ package com.mbdsdr.spatial
 
 import com.mbdsdr.spatial.sky.SolarSystem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -46,8 +47,16 @@ class SolarSystemTest {
     }
 
     @Test
-    fun nearestBodyFindsSunAndRejectsFarAim() {
-        val (sunRa, sunDec) = SolarSystem.sunRaDec(sample)
+    fun moonPhaseAtSampleDateMatchesReference() {
+        // 2026-11-29T00:00Z：日月角距约 119.1°，照亮约 74.3%，亏凸月。
+        val phase = SolarSystem.moonPhase(sample)
+        assertEquals(0.743, phase.illumination, 0.03)
+        assertFalse(phase.waxing)
+        assertEquals("亏凸月", phase.zh)
+    }
+
+    @Test
+    fun nearestBodyFindsSunAndRejectsFarAim() {        val (sunRa, sunDec) = SolarSystem.sunRaDec(sample)
         assertEquals("sun",
             SolarSystem.nearestBody(sunRa, sunDec, sample, 4.0)?.id)
         assertNull(SolarSystem.nearestBody(sunRa + 20.0, sunDec, sample, 4.0))

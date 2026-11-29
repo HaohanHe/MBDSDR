@@ -981,9 +981,12 @@ private fun ImmersiveRoot(state: ObservationState) {
             val sunAltNow = BaseSky.altAz(sunRaNow, sunDecNow, lat, lon, nowUnix).first
             val (moonRaNow, moonDecNow) = SolarSystem.moonRaDec(nowUnix)
             val moonAltNow = BaseSky.altAz(moonRaNow, moonDecNow, lat, lon, nowUnix).first
+            val moonPhase = SolarSystem.moonPhase(nowUnix)
             Text(
                 text = "太阳 ${String.format("%.0f", sunAltNow)}° · 月亮 " +
-                    "${String.format("%.0f", moonAltNow)}°（低精度标记）",
+                    "${String.format("%.0f", moonAltNow)}° · 照亮 " +
+                    "${String.format("%.0f", moonPhase.illumination * 100)}% · " +
+                    "${moonPhase.zh}（低精度）",
                 style = PicoTheme.typography.bodySmall,
                 color = Color(0x99F4EAD8),
             )

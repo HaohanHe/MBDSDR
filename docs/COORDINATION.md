@@ -3316,6 +3316,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（瞄准识别太阳/月亮/行星（见 331）） | 2026-11-29 12:43 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（瞄准识别太阳/月亮/行星（见 331）） | 2026-11-29 12:43 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（瞄准识别太阳/月亮/行星（见 331）） | 2026-11-29 12:43 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sky/SolarSystem.kt` | 多机线/42（月相照亮比例+相名（见 332）） | 2026-11-29 12:45 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（月相照亮比例+相名（见 332）） | 2026-11-29 12:45 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SolarSystemTest.kt` | 多机线/42（月相照亮比例+相名（见 332）） | 2026-11-29 12:45 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（月相照亮比例+相名（见 332）） | 2026-11-29 12:45 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15043,3 +15047,18 @@ Activity 叠放与真机手部/渲染未目验。
 
 **边界**：匹配用的是低精度坐标（月亮 1–2°、行星 0.1–0.5°），
 4° 阈值是识别用途，不是精密指向；真机未目验。
+## 332. 头显月相：照亮比例 + 中文相名（2026-11-29）
+
+**改动**
+- `SolarSystem.moonPhase`：用日月角距近似照亮比例 `(1-cos elong)/2`，
+  并按盈/亏给出「新月/娥眉月/上弦/盈凸月/满月/亏凸月/下弦/残月」。
+- HUD 太阳/月亮行改为「月亮 34° · 照亮 74% · 亏凸月（低精度）」。
+
+**验证**
+- `SolarSystemTest` +1：2026-11-29T00:00Z 照亮 0.743（±0.03）、
+  非盈、亏凸月。
+- `assembleDebug --offline` + `testDebugUnitTest` → **442 用例 / 0 失败 /
+  1 跳过**。
+
+**边界**：角距近似月相，约 2% 量级；未含视差/折射；只用于「看见」，
+不用于精密预测；真机未目验。
