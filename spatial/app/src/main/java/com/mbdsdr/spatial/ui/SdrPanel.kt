@@ -38,6 +38,7 @@ import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
 import com.mbdsdr.spatial.sdr.IqWavReader
+import com.mbdsdr.spatial.sdr.RecordedSstvDecoder
 import com.mbdsdr.spatial.sdr.IqWavRecorder
 import com.mbdsdr.spatial.sdr.SdrBookmark
 import com.mbdsdr.spatial.sdr.SdrBookmarkCodec
@@ -170,6 +171,12 @@ fun SdrPanel(
     var playbackJob by remember { mutableStateOf<Job?>(null) }
     var playing by remember { mutableStateOf(false) }
     var playbackText by remember { mutableStateOf<String?>(null) }
+
+    // 离线 SSTV：录制 IQ8 → NFM → VIS → Robot 36/72；与接收/回放/录制互斥。
+    var offlineJob by remember { mutableStateOf<Job?>(null) }
+    var offlineText by remember { mutableStateOf<String?>(null) }
+    var offlineResult by remember { mutableStateOf<RecordedSstvDecoder.Result?>(null) }
+    var offlineVersion by remember { mutableStateOf(0) }
 
     // 收听：只做 NFM 实时解调；音频写入非阻塞，缓冲满就丢，不拖住频谱。
     val audioChainRef = remember { AtomicReference<AudioChain?>(null) }
@@ -560,8 +567,47 @@ fun SdrPanel(
         }
     }
 
-    fun onCleanupFinished(result: SdrPanelSessionCoordinator.CleanupResult) {
-        if (result.ticket != sessionOperation) return
+    /**
+     * 离线解 SSTV：录好的 IQ8 WAV → NFM → VIS → Robot 36/72。
+     * 与实时接收/回放/录制互斥（同一份 iq/ 目录，避免读着正在写的文件）。
+     */
+    fun startOfflineSstv() {
+        if (offlineJob != null) return
+        if (running || pendingSession != null || playing || recording ||
+            stopping || cleanupFailed
+        ) {
+            offlineText = "先停止接收/回放/录制，再离线解 SSTV"
+            return
+        }
+        val file = IqWavReader.latest(recordDir())
+        if (file == null) {
+            offlineText = "还没有可解码的录制：先接收后点「录制 IQ8」"
+            return
+        }
+        offlineText = "离线解码中：${file.name}（NFM → VIS → Robot 36/72，最多 100 s）"
+        offlineResult = null
+        offlineJob = scope.launch {
+            val result = withContext(Dispatchers.IO) { RecordedSstvDecoder.decode(file) }
+            offlineJob = null
+            offlineResult = result
+            offlineVersion++
+            offlineText = when {
+                result.error != null -> "离线解码失败：${result.error}"
+                result.hit == null ->
+                    "离线：未找到 SSTV VIS（处理了 " +
+                        String.format(java.util.Locale.US, "%.1f", result.processedSeconds) +
+                        " s）"
+                result.complete ->
+                    "离线：${result.mode} 已解出 " +
+                        "${result.decoder?.width}×${result.decoder?.height} 彩色"
+                else ->
+                    "离线：${result.mode} 解出 ${result.rows} 行" +
+                        "（录制不完整或不是整幅，未凑满 240 行）"
+            }
+        }
+    }
+
+    fun onCleanupFinished(result: SdrPanelSessionCoordinator.CleanupResult) {        if (result.ticket != sessionOperation) return
         val failure = result.failure
         if (failure != null) {
             gateway.handleAuthenticationFailure(failure, sessionGeneration)
@@ -657,6 +703,7 @@ fun SdrPanel(
             closeRecorderNow()
             stopListening()
             stopDopplerFollow(restore = false)
+            offlineJob?.cancel()
             playbackJob?.cancel()
             coordinator.dispose()
             job?.cancel()
@@ -1280,6 +1327,37 @@ fun SdrPanel(
             style = PicoTheme.typography.bodySmall,
             color = PicoTheme.colorTokens.LabelTertiaryAlpha,
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = { startOfflineSstv() },
+                enabled = offlineJob == null && !running && !playing &&
+                    !recording && !stopping && !cleanupFailed,
+            ) {
+                Text(text = "离线解 SSTV", style = PicoTheme.typography.bodySmall)
+            }
+            Text(
+                text = "录制 IQ → NFM → VIS → Robot 36/72（最多 100 s）",
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            )
+        }
+        offlineText?.let {
+            Text(
+                text = it,
+                style = PicoTheme.typography.bodySmall,
+                color = Color(0xFF59E3FF),
+            )
+        }
+        offlineResult?.decoder?.takeIf { it.rowsDecoded > 0 }?.let { decoder ->
+            SstvImageCanvas(
+                decoder = decoder,
+                version = offlineVersion,
+                modifier = Modifier.width(240.dp).height(180.dp),
+            )
+        }
         if (spectrum.isNotEmpty()) {
             Text(
                 text = "相对幅度谱（按峰值归一化，不是 dBm；黄线≈局部峰值）",

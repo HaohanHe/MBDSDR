@@ -3444,6 +3444,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SstvVisDetectorTest.kt` | 多机线/42（§362 VIS12 用例） | 2026-11-29 15:33 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§362 本轮记录） | 2026-11-29 15:33 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SstvRobot72DecoderTest.kt` | 多机线/42（§362 Robot72 用例） | 2026-11-29 15:33 | 本笔 |
+| `spatial/README.md` | 多机线/42（§363 离线 SSTV 说明） | 2026-11-29 15:43 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/RecordedSstvDecoder.kt` | 多机线/42（§363 新增离线解码） | 2026-11-29 15:43 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（§363 离线按钮与预览） | 2026-11-29 15:43 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/RecordedSstvDecoderTest.kt` | 多机线/42（§363 离线用例） | 2026-11-29 15:43 | 本笔 |
+| `docs/COORDINATION.md` | 多机线/42（§363 本轮记录） | 2026-11-29 15:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15825,3 +15830,31 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 **边界**：只认 Robot 36 逐行式与 Robot 72；Robot 36 组首式（两行一组）
 未移植；黑/白电平与时基漂移未校准；只有合成编码验证，没有真实 OTA 样本；
 PICO 真机预览未目验。
+
+## 363. 离线 SSTV：录制 IQ → NFM → VIS → Robot 36/72（2026-11-29）
+
+**改动**
+- 新增 `sdr/RecordedSstvDecoder`：读 `iq/` 里本应用录制的 IQ8 WAV，用与
+  实时完全相同的 `NfmDemodulator` → `SstvVisDetector` → Robot 36/72 解码；
+  最多 100 s（覆盖整幅 Robot 72），解满 240 行即停；与接收/回放/录制
+  互斥，非规范 WAV 直接报错，找不到 VIS 只报「未找到 + 处理时长」，
+  不拿噪声出图。
+- 面板「离线解 SSTV」按钮 + 结果预览（复用 `SstvImageCanvas`）；离开
+  面板取消后台任务。
+
+**验证**
+- `RecordedSstvDecoderTest` 3：合成 VIS 8 + 2 行 Robot 36，按 ±3 kHz 频偏
+  调成 192 kHz FM IQ8，用真实 `IqWavRecorder` 写 WAV 头再读回，断言
+  VIS 8 / Robot 36 / 至少 1 行；纯噪声无 VIS；非 WAV 拒绝。
+- 调试时抓到测试自身的量纲 bug：一开始逐音频样本生成 IQ 却标成 192 kHz，
+  等于把 48 kHz 音频压快 4 倍（解出 7.5 kHz 而非 1.9 kHz）；改成在 IQ
+  率上按 192k/48k 取样后通过。产品代码未改。
+- headset `assembleDebug` + `testDebugUnitTest --offline` →
+  **537 用例 / 0 失败 / 2 跳过**。
+- 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
+  峰-噪 38.5 dB、削顶 0.07%；`gnss_diag.py COM4@9600` 五段全 PASS
+  （43.773885, 125.393550，8 星，HDOP 1.7，UTC 2026-11-29T07:42:29Z，
+  天线 OPEN 告警）。
+
+**边界**：只做 NFM、只支持 VIS 8/12；最多 100 s；没有真实空中样本；
+PICO 真机未目验。
