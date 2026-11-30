@@ -409,7 +409,18 @@ _SPECS = (
     _spec("bad_pose", LAYER_ACCESS, False,
           "位姿报文校验失败",
           "位姿报文不合法，未保存：{detail}",
-          "按 sky-pose/1 修正 schema、来源、角色、时间与角度字段后再上报。"),
+          "按 sky-pose/1 修正 schema、来源、角色、时间与角度字段后再上报；"
+          "带 capture 时按 mbdsdr.camera-capture/1 修正帧元数据与 base64/SHA-256。"),
+    _spec("capture_not_found", LAYER_ACCESS, False,
+          "捕获帧不存在或已淘汰",
+          "没有该帧：{detail}",
+          "先 POST /pose 携带 capture 再读 /captures/<frame_id>；"
+          "网关只保留最近 8 帧。"),
+    _spec("payload_too_large", LAYER_ACCESS, False,
+          "请求体超过网关上限",
+          "请求体超过 {detail} 字节，未处理。",
+          "缩小观测帧（≤1 MiB 解码后）或移除多余字段后重试；"
+          "不要分片绕过上限。"),
     _spec("passes_unavailable", LAYER_ACCESS, False,
           "过境数据提供者未接入",
           "权威端尚未接入过境数据提供者：{detail}",
