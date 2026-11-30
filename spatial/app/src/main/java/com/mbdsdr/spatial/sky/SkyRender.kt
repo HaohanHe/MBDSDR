@@ -111,6 +111,42 @@ object SkyRender {
         return dots
     }
 
+    /**
+     * 第一人称（gnomonic）拾取：与 `SkyCanvas.drawFirstPersonScene` 使用同一套
+     * [HorizonProjection] 和同一像素映射，保证「看到的位置」就是「点中的位置」。
+     * 只收地平线以上、当前视场内的星；空输入/非法视场返回空表，不做兜底猜测。
+     */
+    fun planFirstPerson(
+        stars: List<Star>,
+        widthPx: Int,
+        heightPx: Int,
+        centerAzDeg: Double,
+        centerAltDeg: Double,
+        fovDeg: Double,
+    ): List<StarDot> {
+        if (stars.isEmpty() || widthPx <= 0 || heightPx <= 0) return emptyList()
+        if (!fovDeg.isFinite() || fovDeg <= 0.0) return emptyList()
+        if (!centerAzDeg.isFinite() || !centerAltDeg.isFinite()) return emptyList()
+
+        val w = widthPx.toFloat()
+        val h = heightPx.toFloat()
+        val dots = ArrayList<StarDot>(stars.size)
+        for (star in stars) {
+            val alt = star.altDeg ?: continue
+            val az = star.azDeg ?: continue
+            if (!alt.isFinite() || !az.isFinite() || alt < 0.0) continue
+            val p = HorizonProjection.project(alt, az, centerAzDeg, centerAltDeg, fovDeg)
+                ?: continue
+            val x = ((p.first * 0.5 + 0.5) * w).toFloat()
+            val y = ((0.5 - p.second * 0.5) * h).toFloat()
+            if (!x.isFinite() || !y.isFinite()) continue
+            val mag = star.mag ?: 6.0
+            val radius = (0.9 + (6.5 - mag) * 0.5).coerceIn(0.6, 4.2).toFloat()
+            dots.add(StarDot(x = x, y = y, radiusPx = radius, star = star))
+        }
+        return dots
+    }
+
     /** 星等越亮（数值越小）点越大；缺失星等按最小半径。 */
     private fun radiusFor(mag: Double?): Float {
         if (mag == null) return 1.5f

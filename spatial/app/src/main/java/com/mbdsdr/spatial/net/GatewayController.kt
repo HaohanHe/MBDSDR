@@ -6,19 +6,28 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.mbdsdr.spatial.sdr.SdrFormat
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal const val GATEWAY_AUTH_INVALID_MESSAGE = "鉴权失效，请重新配对"
 
 /**
  * 头显侧「多设备网关」状态机（M4.1 UI 数据层）。
  *
- * 职责：保存地址/端口/配对码与 token（进程内，不落盘），调用只读客户端并把
- * 结果整理成人类可读的一行；任何失败都写进 status，不伪造成功。
+ * 职责：保存地址/端口/设备 id（落盘）与配对码/token（仅进程内），调用只读
+ * 客户端并把结果整理成人类可读的一行；任何失败都写进 status，不伪造成功。
  */
 data class GatewayUiState(
-    val host: String = "127.0.0.1",
+    // 空 = 还没填；不再默认 127.0.0.1，避免头显把「自己」当成桌面网关。
+    val host: String = "",
     val portText: String = "8771",
     val code: String = "",
     val deviceName: String = "头显",
@@ -28,7 +37,7 @@ data class GatewayUiState(
     /** 权威端已拒绝进程内 token；必须重新配对，不能按普通断网重试。 */
     val authInvalid: Boolean = false,
     val busy: Boolean = false,
-    val status: String = "未配对：输入桌面地址与配对码",
+    val status: String = "未配对：输入桌面地址（局域网 IP）与配对码",
     val panoramaText: String = "",
     val passesText: String = "",
     /** 上次刷新失败但留有旧摘要：面板据此标注「未联网·上次结果」。 */
@@ -905,15 +914,21 @@ object GatewayFormat {
 class GatewayController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val elapsedClock: () -> Long = SystemClock::elapsedRealtime,
+    /** 仅测试/特殊入口用；生产默认空，避免头显把「自己」当成桌面网关。 */
+    private val initialHost: String = "",
     private val clientFactory: (String, Int) -> DeviceGatewayClient =
         { host, port -> DeviceGatewayClient(host, port) },
 ) {
     companion object {
         /** 轮询间隔 2s；允许一次慢回执，但旧快照最多冒充新鲜 6s。 */
         const val STATUS_TTL_MS = 6_000L
+        /** 进程级后台轮询：状态/融合 2s、过境 60s；面板没打开也照常跑。 */
+        const val STATUS_POLL_MS = 2_000L
+        const val FUSE_POLL_MS = 2_000L
+        const val PASSES_POLL_MS = 60_000L
     }
 
-    private val mutableState = MutableStateFlow(GatewayUiState())
+    private val mutableState = MutableStateFlow(GatewayUiState(host = initialHost))
     val stateFlow: StateFlow<GatewayUiState> = mutableState
 
     private data class AuthenticatedRequest(
@@ -941,11 +956,76 @@ class GatewayController(
     /** 地址、端口或凭据生命周期变化；旧请求的回执/错误不得覆盖新连接。 */
     private var connectionGeneration = 0L
 
+    /** 只持久化 host/port/deviceId；token 仍只在进程内。 */
+    private var pairingStore: GatewayPairingStore? = null
+
+    /** 进程级低频轮询；与网关面板是否可见无关。 */
+    private val pollScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pollMutex = Mutex()
+    private var polling = false
+
     var state: GatewayUiState
         get() = mutableState.value
         private set(value) {
             mutableState.value = value
         }
+
+    /**
+     * 恢复上次配对成功的桌面地址/端口/设备 id；token 不落盘，仍需重输 6 位码。
+     * 必须在 UI 可编辑地址之前调用（Application.onCreate）。
+     */
+    fun bindPairingStore(store: GatewayPairingStore) {
+        val saved = store.load()
+        synchronized(connectionLock) {
+            pairingStore = store
+            if (saved == null || state.host.isNotBlank()) return@synchronized
+            val port = saved.portText.ifBlank { state.portText }
+            state = state.copy(
+                host = saved.host,
+                portText = port,
+                deviceId = saved.deviceId,
+                status = "已记住 ${saved.host}:$port · 输入配对码",
+            )
+        }
+    }
+
+    /** 配对后进程级轮询：面板没打开，HUD 也持续拿到 /status 与 /passes。 */
+    fun startPolling() {
+        synchronized(connectionLock) {
+            if (polling) return
+            polling = true
+        }
+        pollScope.launch {
+            while (isActive) {
+                if (state.paired && !state.busy) {
+                    pollMutex.withLock {
+                        if (state.paired && !state.busy) refreshStatus(silent = true)
+                    }
+                }
+                delay(STATUS_POLL_MS)
+            }
+        }
+        pollScope.launch {
+            while (isActive) {
+                if (state.paired && !state.busy) {
+                    pollMutex.withLock {
+                        if (state.paired && !state.busy) refreshFuse(silent = true)
+                    }
+                }
+                delay(FUSE_POLL_MS)
+            }
+        }
+        pollScope.launch {
+            while (isActive) {
+                if (state.paired && !state.busy) {
+                    pollMutex.withLock {
+                        if (state.paired && !state.busy) refreshPasses(silent = true)
+                    }
+                }
+                delay(PASSES_POLL_MS)
+            }
+        }
+    }
 
     private fun isCurrentLocked(request: AuthenticatedRequest): Boolean =
         connectionGeneration == request.generation && state.token == request.token
@@ -1103,8 +1183,15 @@ class GatewayController(
         val request = synchronized(connectionLock) {
             val host = state.host.trim()
             val port = state.portText.toIntOrNull()
-            if (host.isEmpty() || port == null || port !in 1..65535) {
-                state = state.copy(busy = false, status = "地址或端口不合法：请填主机与 1–65535 端口")
+            if (host.isEmpty()) {
+                state = state.copy(
+                    busy = false,
+                    status = "请先填桌面地址（局域网 IP，如 192.168.1.20）",
+                )
+                return@synchronized null
+            }
+            if (port == null || port !in 1..65535) {
+                state = state.copy(busy = false, status = "端口不合法：请填 1–65535")
                 return@synchronized null
             }
             if (!Regex("^\\d{6}$").matches(state.code)) {
@@ -1138,7 +1225,7 @@ class GatewayController(
                 ?.get("id")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             // 凭据替换必须再次旋转代际：配对请求悬挂期间，SDR 工作可能已用旧 token
             // 捕获了本代次；仅提交新 token 会让它的迟到 401 误清新凭据。
-            commitForGeneration(request.generation, rotateGeneration = true) {
+            val committed = commitForGeneration(request.generation, rotateGeneration = true) {
                 it.copy(
                     busy = false, token = token, paired = true, authInvalid = false,
                     deviceId = deviceId,
@@ -1151,6 +1238,20 @@ class GatewayController(
                     statusUpdatedElapsedMs = null,
                     statusStale = false,
                     status = "已配对 · ${request.role} · ${request.host}:${request.port}")
+            }
+            if (committed) {
+                val store = synchronized(connectionLock) { pairingStore }
+                // 落盘失败只影响下次是否要重输地址，不能把已成功的配对改判为失败。
+                runCatching { store?.save(request.host, request.port.toString(), deviceId) }
+                // 生产环境已开轮询时，配对成功立刻抓一次过境，不用等 60s 的下个周期。
+                val pollingNow = synchronized(connectionLock) { polling }
+                if (pollingNow) {
+                    pollScope.launch {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                }
             }
         } catch (e: IllegalArgumentException) {
             commitForGeneration(request.generation) {
@@ -1297,10 +1398,11 @@ class GatewayController(
         }
     }
 
-    fun refreshPasses() {
+    fun refreshPasses(silent: Boolean = false) {
+        if (silent && state.busy) return
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取过境中…")) return
+        if (!silent && !begin(request, "读取过境中…")) return
         // 用注入的时钟，测试才能固定「现在」；与状态刷新同一时间口径。
         val nowUnix = clock() / 1000
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
@@ -1391,10 +1493,11 @@ class GatewayController(
     // ------------------------------------------------------------ SDR 授权
 
     /** 拉一次两机融合位姿（M3.2 的只读消费端）；不可用时只显示权威端原因。 */
-    fun refreshFuse() {
+    fun refreshFuse(silent: Boolean = false) {
+        if (silent && state.busy) return
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取融合位姿中…")) return
+        if (!silent && !begin(request, "读取融合位姿中…")) return
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             failIfCurrent("融合位姿失败：${e.message}", request)
         }) {
@@ -1414,7 +1517,8 @@ class GatewayController(
                 fusedAltDeg = fix?.second,
                 // 不可用时清零时间戳：HUD 不会拿上一次的有效指向继续用。
                 fuseUpdatedUnix = if (fix != null) atUnix else 0L,
-                status = "融合位姿已更新")
+                // 后台轮询不覆盖用户正在看的操作提示。
+                status = if (silent) it.status else "融合位姿已更新")
         }
     }
 
@@ -1439,10 +1543,11 @@ class GatewayController(
     }
 
     /** 拉一次桌面状态（站址/SDR/GNSS/租约/缺项）；失败保留旧值并标 stale。 */
-    fun refreshStatus() {
+    fun refreshStatus(silent: Boolean = false) {
+        if (silent && state.busy) return
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取桌面状态中…")) return
+        if (!silent && !begin(request, "读取桌面状态中…")) return
         val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.statusStale,
@@ -1473,7 +1578,8 @@ class GatewayController(
                 statusUpdatedAtMs = snapshot.updatedAtMs,
                 statusUpdatedElapsedMs = snapshot.updatedElapsedMs,
                 statusStale = false,
-                status = "桌面状态已更新")
+                // 后台轮询不覆盖用户正在看的操作提示。
+                status = if (silent) it.status else "桌面状态已更新")
         }
     }
 

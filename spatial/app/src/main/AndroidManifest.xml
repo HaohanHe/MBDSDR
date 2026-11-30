@@ -12,16 +12,12 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="35">
 
-        <!-- 默认入口＝Full Space 天球：戴上头显即全天星空，不是先看到一个窗口。 -->
+        <!-- 沉浸 Full Space 天球：默认不再抢启动入口，由工作台「沉浸模式」显式打开。 -->
         <activity
             android:name=".ImmersiveActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <meta-data
                 android:name="pico.spatial.stage.id"
                 android:value="immersive-sky" />
@@ -33,12 +29,16 @@
                 android:value="2" />
         </activity>
 
-        <!-- 可选工作台：由天球 HUD 的「工作台」按需打开，不再作为启动入口。 -->
+        <!-- 默认入口＝平面工作台：加载观测包、配对网关、SDR 都在这里。 -->
         <activity
             android:name=".LaunchActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
             <!-- WindowContainer's name/id -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.id"
@@ -49,7 +49,7 @@
                 android:value="1" />
             <meta-data
                 android:name="pico.spatial.windowcontainer.defaultsize"
-                android:value="2560x1440" />
+                android:value="1280x720" />
             <meta-data
                 android:name="pico.spatial.windowcontainer.resizetype"
                 android:value="2" />

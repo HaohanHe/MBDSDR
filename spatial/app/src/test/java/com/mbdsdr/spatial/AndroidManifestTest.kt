@@ -32,7 +32,7 @@ class AndroidManifestTest {
     }
 
     @Test
-    fun immersiveStageIsTheLauncher() {
+    fun planarWorkbenchIsTheLauncherAndImmersiveStageStaysDeclared() {
         val manifest = sequenceOf(
             File("src/main/AndroidManifest.xml"),
             File("app/src/main/AndroidManifest.xml"),
@@ -72,8 +72,8 @@ class AndroidManifestTest {
             if (isLauncher) launcherName = name
         }
 
-        // 头显默认体验＝Full Space 天球；窗口只是可选工作台，不能再抢启动入口。
-        assertEquals(".ImmersiveActivity", launcherName)
+        // 默认入口＝平面工作台；沉浸 Stage 仍声明在同一 APK，供「沉浸模式」显式打开。
+        assertEquals(".LaunchActivity", launcherName)
         assertEquals("immersive-sky", stageId)
         assertEquals("3", stageStyle)
     }

@@ -10,6 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import com.mbdsdr.spatial.sky.BaseSky
 import com.mbdsdr.spatial.sky.SkyOrientation
 import com.mbdsdr.spatial.sky.SkySphereHolder
@@ -31,14 +33,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.mbdsdr.spatial.sky.angularDiameterToRadius
 import com.mbdsdr.spatial.sky.quatPointing
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.Entity
@@ -51,19 +54,29 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.mbdsdr.spatial.R
+import com.mbdsdr.spatial.ui.UiTokens
+import com.mbdsdr.spatial.ui.UiType
 import com.mbdsdr.spatial.audio.MediaPlayerAudioPlayback
 import com.mbdsdr.spatial.audio.StopResult
 import com.mbdsdr.spatial.data.AudioFormat
@@ -83,10 +96,13 @@ import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
 import com.mbdsdr.spatial.net.PassTrack
+import com.mbdsdr.spatial.net.TrackPoint
+import com.mbdsdr.spatial.net.SharedPrefsGatewayPairingStore
 import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
 import com.mbdsdr.spatial.sky.SkyCanvas
+import com.mbdsdr.spatial.sky.sameStar
 import com.mbdsdr.spatial.sky.SkyTour
 import com.mbdsdr.spatial.sky.SkyRender
 import com.mbdsdr.spatial.sky.SpectrumCanvas
@@ -211,8 +227,9 @@ fun mainApp(scope: SpatialAppScope) =
         }
 
         // 沉浸 Full Space：整个空间即天球。显式入口；模拟器渲染未目验，真机待验。
+        // Stage 内容与普通窗口一样需要 PicoTheme，否则排版/字号回退到裸 Compose。
         Stage(id = "immersive-sky") {
-            ImmersiveRoot(state)
+            PicoTheme { ImmersiveRoot(state) }
         }
 
         WindowContainer(
@@ -288,6 +305,33 @@ private fun resetWindowLayout(navigator: SpatialNavigator) {
 
 /** 主窗口「头顶」：加载与播放入口放在这里，星图画布占据剩余空间。 */
 @Composable
+private fun nowMinuteEpoch(): Long {
+    val seconds = System.currentTimeMillis() / 1000
+    return seconds - seconds % 60
+}
+
+/** 过境弧点上限：12 个足够看出升落方向，实体/绘制量比 24 点减半。 */
+private const val PASS_ARC_POINTS = 12
+
+private fun List<Pair<Double, Double>>.downsampleArc(count: Int): List<Pair<Double, Double>> {
+    if (size <= count || count < 2) return this
+    val out = ArrayList<Pair<Double, Double>>(count)
+    for (i in 0 until count) {
+        val index = (i.toLong() * (size - 1) / (count - 1)).toInt()
+        out.add(this[index])
+    }
+    return out
+}
+
+/**
+ * 沉浸模拟时钟：秒级 [unix] 只给时钟/卫星标记这类叶子组件读，
+ * 天球/HUD 主体只订阅 [minute] 派生值，避免 1 Hz 整棵重组。
+ */
+private class ImmersiveClock(startUnix: Long) {
+    var unix by mutableStateOf(startUnix)
+    val minute = derivedStateOf { unix / 60 }
+}
+
 private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val navigator = LocalSpatialNavigator.current
@@ -341,18 +385,29 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     var showLines by remember { mutableStateOf(true) }
     var showLabels by remember { mutableStateOf(true) }
     var showBase by remember { mutableStateOf(true) }
-    var nowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    // 天文量按分钟桶推进：1 Hz 只用来判断「分钟变了没有」，
+    // 不再让整窗、星表列表和 Canvas 每秒重组一次。
+    var nowUnix by remember { mutableStateOf(nowMinuteEpoch()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1000)
-            nowUnix = System.currentTimeMillis() / 1000
+            delay(1_000)
+            val current = System.currentTimeMillis() / 1000
+            if (current / 60 != nowUnix / 60) nowUnix = current
         }
     }
-    BaseSky.load(context)
+    // 星表 JSON 解析移出主线程；首帧先显示 ready 状态，不阻塞合成。
+    var baseReady by remember { mutableStateOf(BaseSky.isLoaded) }
+    LaunchedEffect(Unit) {
+        if (!baseReady) {
+            withContext(Dispatchers.IO) { BaseSky.load(context) }
+            baseReady = BaseSky.isLoaded
+        }
+    }
     val siteLat = bundle?.site?.latDeg ?: 0.0
     val siteLon = bundle?.site?.lonDeg ?: 0.0
-    val baseStars = if (showBase) BaseSky.starsFor(nowUnix, siteLat, siteLon) else emptyList()
-    val stars = baseStars + skyContent.stars
+    val baseStars = if (showBase && baseReady) BaseSky.starsFor(nowUnix, siteLat, siteLon) else emptyList()
+    // 星表分钟桶返回同一实例；remember 避免每次重组都复制一遍 5k 颗列表。
+    val stars = remember(baseStars, skyContent.stars) { baseStars + skyContent.stars }
     val dockScroll = rememberScrollState()
     val immersiveScope = rememberCoroutineScope()
     var viewAz by remember { mutableStateOf(180.0) }
@@ -367,29 +422,56 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             reveal.animateTo(1f, tween(1400))
         }
     }
-    val pickedInfo = state.selectedStar?.name?.let { BaseSky.namedInfo[it] }
+    // 点空也要说话；2.5s 后自动收起，不挡天空。
+    var pickNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pickNote) {
+        if (pickNote != null) {
+            delay(2_500)
+            pickNote = null
+        }
+    }
+    // 星表每分钟桶会重建 Star 实例；选中按名字/坐标重新解析，环与信息卡同源。
+    val selectedNow = state.selectedStar?.let { sel -> stars.firstOrNull { sameStar(sel, it) } }
+    val pickedInfo = selectedNow?.name?.let { BaseSky.namedInfo[it] }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val density = LocalDensity.current
         val widthPx = constraints.maxWidth
         val heightPx = constraints.maxHeight
+        // 拾取阈值按窗口短边约 3% 算，并夹在 18–40dp；不再用固定 32px。
+        val pickRadiusPx = with(density) {
+            (minOf(widthPx, heightPx) * 0.03f).coerceIn(18.dp.toPx(), 40.dp.toPx())
+        }
+        // 手势从天空开始时避开坞、星信息卡与右上指向镜。
+        val dockGuardPx = with(density) { 256.dp.toPx() }
+        val cardGuardRightPx = with(density) { 316.dp.toPx() }
+        val cardGuardBottomPx = with(density) { 300.dp.toPx() }
+        val scopeGuardLeftPx = widthPx - with(density) { 216.dp.toPx() }
+        val scopeGuardBottomPx = with(density) { 276.dp.toPx() }
         SkyCanvas(
             stars = stars,
             totalStars = if (skyAllowed) bundle?.sky?.totalStars ?: 0 else 0,
             truncated = skyAllowed && bundle?.sky?.truncated == true,
-            selected = state.selectedStar,
-            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        viewAz = ((viewAz - drag.x * viewFov / size.width) % 360 + 360) % 360
-                        viewAlt = (viewAlt + drag.y * viewFov / size.height).coerceIn(-8.0, 89.0)
-                    }
-                },
+            selected = selectedNow,
+            modifier = Modifier.fillMaxSize(),
+            // 点击与拖拽由 SkyCanvas 同一个手势识别器按 touch slop 区分，
+            // 不再叠两个 pointerInput 全屏抢事件。
+            onPan = { dx, dy ->
+                viewAz = ((viewAz - dx * viewFov / widthPx) % 360 + 360) % 360
+                viewAlt = (viewAlt + dy * viewFov / heightPx).coerceIn(-8.0, 89.0)
+            },
+            gestureAllowed = { x, y ->
+                val inDock = y >= heightPx - dockGuardPx
+                val inCard = x <= cardGuardRightPx && y <= cardGuardBottomPx
+                val inScope = x >= scopeGuardLeftPx && y <= scopeGuardBottomPx
+                !inDock && !inCard && !inScope
+            },
             loaded = bundle != null,
             emptyHint = SkyFormat.emptyHint(bundle),
             dsos = skyContent.dsos,
             dsoSource = bundle?.sky?.dsoSource,
             dsoHonesty = bundle?.sky?.dsoHonesty,
-            baseCount = baseStars.size,
+            baseCount = if (baseReady) baseStars.size else 0,
             constellationLines = if (showBase) BaseSky.lines else emptyList(),
             starNames = BaseSky.namedZh,
             showLines = showLines,
@@ -399,89 +481,137 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             centerAz = viewAz,
             centerAlt = viewAlt,
             fov = viewFov,
-            baseNote = if (showBase) {
+            baseNote = if (showBase && !baseReady) {
+                "底图：星表解析中…（首帧不阻塞，稍后自动出现）"
+            } else if (showBase) {
                 "底图：HYG v4.1 真实星表 V≤6.0 · J2000 · 未含岁差/自行/折射 · " +
                     (if (bundle?.site?.latDeg != null) "包内站址" else "示例站址 0,0")
             } else {
                 null
             },
             onTap = { x, y ->
-                val dots = SkyRender.plan(stars, widthPx, heightPx)
-                state.selectedStar = Selection.pick(dots, x, y)?.star
+                // 必须与 SkyCanvas 的同一套投影，否则会点 A 选 B。
+                val dots = SkyRender.planFirstPerson(
+                    stars = stars,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    centerAzDeg = viewAz,
+                    centerAltDeg = viewAlt,
+                    fovDeg = viewFov,
+                )
+                val picked = Selection.pick(
+                    dots = dots,
+                    x = x,
+                    y = y,
+                    maxDistancePx = pickRadiusPx,
+                )
+                state.selectedStar = picked?.star
+                pickNote = if (picked == null) {
+                    "这里没有命名星：再对着星点试一次"
+                } else {
+                    null
+                }
             },
         )
 
         /* 指星即答：点一颗星，告诉不懂的人它是什么、多远、一句人话的故事。 */
         PointingScope(
             modelId = pointerModel,
-            azDeg = state.selectedStar?.azDeg,
-            altDeg = state.selectedStar?.altDeg,
-            modifier = Modifier.align(Alignment.Center).offset(x = 760.dp, y = (-60).dp)
-                .size(200.dp, 260.dp),
+            azDeg = selectedNow?.azDeg,
+            altDeg = selectedNow?.altDeg,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 16.dp)
+                .size(200.dp, 220.dp),
         )
-        if (state.selectedStar != null) {
-            val sel = state.selectedStar!!
+        if (selectedNow != null) {
+            val sel = selectedNow
             val info = pickedInfo
             Column(
-                modifier = Modifier.align(Alignment.Center).offset(x = 760.dp, y = 330.dp)
+                modifier = Modifier.align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 56.dp)
                     .widthIn(max = 300.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xE60A1024))
+                    .background(UiTokens.Panel)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = info?.zh ?: sel.name ?: "未命名星",
                     style = PicoTheme.typography.headlineSmall,
-                    color = Color(0xFFF4EAD8),
+                    color = UiTokens.TextPrimary,
                 )
                 Text(
                     text = (sel.name ?: "") + " · " +
                         (BaseSky.starConstellation[sel.name]?.let { BaseSky.constellationZh[it] } ?: "星座未知"),
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xFFF5C76A),
+                    style = UiType.Body,
+                    color = UiTokens.Selected,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column {
-                        Text(text = String.format("%.2f", sel.mag ?: Double.NaN), style = PicoTheme.typography.bodyLarge, color = Color(0xFF59E3FF))
-                        Text(text = "视星等", style = PicoTheme.typography.bodySmall, color = Color(0x99F4EAD8))
+                        Text(text = String.format("%.2f", sel.mag ?: Double.NaN), style = UiType.Value, color = UiTokens.Status)
+                        Text(text = "视星等", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                     Column {
-                        Text(text = info?.ly?.let { String.format("%.1f", it) } ?: "缺测", style = PicoTheme.typography.bodyLarge, color = Color(0xFF59E3FF))
-                        Text(text = "光年", style = PicoTheme.typography.bodySmall, color = Color(0x99F4EAD8))
+                        Text(text = info?.ly?.let { String.format("%.1f", it) } ?: "缺测", style = UiType.Value, color = UiTokens.Status)
+                        Text(text = "光年", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                     Column {
-                        Text(text = info?.sp ?: "缺测", style = PicoTheme.typography.bodyLarge, color = Color(0xFF59E3FF))
-                        Text(text = "光谱", style = PicoTheme.typography.bodySmall, color = Color(0x99F4EAD8))
+                        Text(text = info?.sp ?: "缺测", style = UiType.Value, color = UiTokens.Status)
+                        Text(text = "光谱", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                 }
                 Text(
                     text = info?.note ?: "该星在 HYG v4.1 中无专名注记；读数来自星表原值。",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xB8F4EAD8),
+                    style = UiType.Body,
+                    color = UiTokens.TextSecondary,
                 )
                 Text(
                     text = "想把它交给望远镜/云台：桌面端已把指向做成工具（tool call），选定即指向、接收、解调一条链。",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0x99F4EAD8),
+                    style = UiType.Body,
+                    color = UiTokens.TextTertiary,
                 )
             }
         }
 
+        pickNote?.let {
+            Text(
+                text = it,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 264.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(UiTokens.PanelSoft)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
+        }
+
         /* 控制坞：暗玻璃、可滚、常驻；天空才是主角。 */
         Column(
-            modifier = Modifier.align(Alignment.Center).offset(y = 680.dp)
-                .widthIn(max = 900.dp).heightIn(max = 300.dp)
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                .widthIn(max = 900.dp).heightIn(max = 240.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xD90A1024))
+                .background(UiTokens.PanelDock)
                 .verticalScroll(dockScroll)
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.Start,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(text = "选择观测包目录", onClick = { picker.launch(null) })
-                Pill(text = "复位布局", onClick = { resetWindowLayout(navigator) })
+                Pill(text = stringResource(R.string.btn_pick_dir), onClick = { picker.launch(null) })
+                Pill(text = stringResource(R.string.btn_reset_layout), onClick = { resetWindowLayout(navigator) })
+            }
+            // 三个伴随窗口的显式入口：不依赖「复位布局」间接重开。
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(text = stringResource(R.string.btn_hear), onClick = {
+                    navigator.openWindowContainer(SPECTRUM_SPEC.id, SPECTRUM_SPEC.tag, Bundle())
+                })
+                Pill(text = stringResource(R.string.btn_replay), onClick = {
+                    navigator.openWindowContainer(ARCHIVE_SPEC.id, ARCHIVE_SPEC.tag, Bundle())
+                })
+                Pill(text = stringResource(R.string.btn_this_moment), onClick = {
+                    navigator.openWindowContainer(STATION_SPEC.id, STATION_SPEC.tag, Bundle())
+                })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "连线", on = showLines, onClick = { showLines = !showLines })
@@ -493,12 +623,16 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 Pill(text = "射电", on = showSdr, onClick = { showSdr = !showSdr })
                 Pill(text = "地形", on = showTerrain, onClick = { showTerrain = !showTerrain })
                 Pill(text = "模型", on = showHardwareModels, onClick = { showHardwareModels = !showHardwareModels })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "沉浸模式", onClick = {
                     immersiveScope.launch { navigator.openStage("immersive-sky", style = StageStyle.Full) }
                 })
                 Pill(text = "张开双臂", onClick = { revealTrigger++ })
                 Pill(text = "抬头", onClick = { viewAlt = (viewAlt + 10).coerceIn(-8.0, 89.0) })
                 Pill(text = "低头", onClick = { viewAlt = (viewAlt - 10).coerceIn(-8.0, 89.0) })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "左环", onClick = { viewAz = ((viewAz - 15) % 360 + 360) % 360 })
                 Pill(text = "右环", onClick = { viewAz = (viewAz + 15) % 360 })
                 Pill(text = "视野", onClick = {
@@ -511,11 +645,11 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             }
             Text(
                 text = if (bundle == null) "底图·真实星表" else state.store.description(),
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0x99F4EAD8),
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
             )
             state.error?.let {
-                Text(text = it, style = PicoTheme.typography.bodySmall, color = PicoTheme.colorScheme.error)
+                Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
             }
             if (showGateway) {
                 GatewayPanel(controller = state.gateway, onChanged = { state.gatewaySnapshot = it })
@@ -534,16 +668,16 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             if (showTerrain) {
                 Text(
                     text = "地形三维预览（示意地景，不参与天文计算）",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xB8F4EAD8),
+                    style = UiType.Body,
+                    color = UiTokens.TextSecondary,
                 )
                 TerrainPreview()
             }
             if (showHardwareModels) {
                 Text(
                     text = "硬件模型演示画廊（六件本地程序化 GLB）",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xB8F4EAD8),
+                    style = UiType.Body,
+                    color = UiTokens.TextSecondary,
                 )
                 HardwareModelGallery()
             }
@@ -590,42 +724,62 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                         } else {
                             AudioFormat.buttonText(audio, state.playing)
                         },
-                        style = PicoTheme.typography.bodySmall,
+                        style = UiType.Body,
                     )
                 }
             }
             if (audio != null && audioUri == null) {
                 Text(
                     text = "包内录音不存在或路径无效",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Body,
                     color = PicoTheme.colorScheme.error,
                 )
             }
             state.audioError?.let {
-                Text(text = it, style = PicoTheme.typography.bodySmall, color = PicoTheme.colorScheme.error)
+                Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
             }
             Text(
-                text = selectionText(state.selectedStar),
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0xFFF5C76A),
+                text = selectionText(selectedNow),
+                style = UiType.Body,
+                color = UiTokens.Selected,
             )
         }
     }
 }
 
-/** 暗玻璃坞里的胶囊按钮：_on_ 态借金色，未态借纸白，反馈即时。 */
+/**
+ * 暗玻璃坞里的胶囊按钮：_on_ 态借金色，未态借纸白。
+ * 命中高度不低于 56dp；按下有可见底色；语义角色是 Button。
+ */
 @Composable
 private fun Pill(text: String, on: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text = text,
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background = when {
+        pressed -> UiTokens.SelectedPressed
+        on -> UiTokens.SelectedTrack
+        else -> UiTokens.NeutralTrack
+    }
+    Box(
         modifier = Modifier
+            .defaultMinSize(minWidth = 56.dp, minHeight = 56.dp)
             .clip(RoundedCornerShape(999.dp))
-            .background(if (on) Color(0x33F5C76A) else Color(0x1FFFFFFF))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        style = PicoTheme.typography.bodySmall,
-        color = if (on) Color(0xFFF5C76A) else Color(0xE6F4EAD8),
-    )
+            .background(background)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = UiType.Body,
+            color = if (on) UiTokens.Selected else UiTokens.TextPrimary,
+        )
+    }
 }/** 子窗口「听见」：只读回放共享 bundle 的频谱帧，进度与录制时刻分两处显示。 */
 @Composable
 private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifier) {
@@ -669,16 +823,16 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(text = "听见", style = PicoTheme.typography.bodyLarge)
+        Text(text = "听见", style = UiType.Value)
         if (info != null) {
             Text(
                 text = "${info.recordedAt} · 中心 ${info.centerFreq} · 采样 ${info.sampleRate} · ${info.source}",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Body,
                 color = PicoTheme.colorTokens.LabelSecondaryAlpha,
             )
             Text(
                 text = info.event,
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Body,
                 color = PicoTheme.colorTokens.LabelTertiaryAlpha,
             )
         }
@@ -705,7 +859,7 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
         ) {
             Text(
                 text = if (playing) "暂停" else "播放回放",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Body,
             )
         }
     }
@@ -776,8 +930,18 @@ private fun selectionText(star: Star?): String {
 }
 
 class SpatialApplication : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     override fun onCreate() {
         super.onCreate()
+        // host/port/deviceId 落盘；配对码与 token 仍只在进程内。
+        appState.gateway.bindPairingStore(SharedPrefsGatewayPairingStore(this))
+        // 配对后进程级轮询 /status、/passes；网关面板没打开也保持新鲜。
+        appState.gateway.startPolling()
+        // 把控制器状态同步到跨窗口共享快照，HUD 才能读到「下一过境 / 按手机指」。
+        appScope.launch {
+            appState.gateway.stateFlow.collect { appState.gatewaySnapshot = it }
+        }
         launch(::mainApp)
     }
 }
@@ -795,10 +959,20 @@ class SpatialApplication : Application() {
 @Composable
 private fun ImmersiveRoot(state: ObservationState) {
     val context = LocalContext.current
-    BaseSky.load(context)
+    val navigator = LocalSpatialNavigator.current
+    val scope = rememberCoroutineScope()
+    var baseReady by remember { mutableStateOf(BaseSky.isLoaded) }
+    LaunchedEffect(Unit) {
+        if (!baseReady) {
+            withContext(Dispatchers.IO) { BaseSky.load(context) }
+            baseReady = BaseSky.isLoaded
+        }
+    }
     val holder = remember { SkySphereHolder() }
     var skyBuilt by remember { mutableStateOf(false) }
-    var nowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    val clock = remember { ImmersiveClock(System.currentTimeMillis() / 1000) }
+    val minuteBucket by clock.minute
+    val nowUnix = minuteBucket * 60
     var rate by remember { mutableStateOf(1) }
     var running by remember { mutableStateOf(true) }
     var lines by remember { mutableStateOf(true) }
@@ -812,10 +986,10 @@ private fun ImmersiveRoot(state: ObservationState) {
         Triple(29.6, 91.1, "拉萨"),
         Triple(-33.9, 151.2, "悉尼"),
     )
-    LaunchedEffect(Unit) {
+    LaunchedEffect(running, rate) {
         while (true) {
-            delay(1000)
-            if (running) nowUnix += rate
+            delay(1_000)
+            if (running) clock.unix += rate
         }
     }
     val bundleSite = state.bundle?.site
@@ -831,9 +1005,6 @@ private fun ImmersiveRoot(state: ObservationState) {
         gwSite != null -> "权威端站址"
         else -> sites[siteIdx].third
     }
-    val utcText = DateTimeFormatter.ofPattern("HH:mm:ss")
-        .withZone(ZoneOffset.UTC)
-        .format(Instant.ofEpochSecond(nowUnix))
     val lstHours = BaseSky.lstDeg(nowUnix, lon) / 15.0
 
     // 手部瞄准：抬起手/食指指向天空，直接用 AimPose 射线反解方位高度。
@@ -896,6 +1067,8 @@ private fun ImmersiveRoot(state: ObservationState) {
     var tourNote by remember { mutableStateOf<String?>(null) }
     // 只有「跟着导览走」时才在时间推进时重算方位；人一动手/换瞄准来源就交还控制权。
     var tourFollowing by remember { mutableStateOf(false) }
+    // 打开工作台/退出沉浸失败时如实显示，不能像以前那样把异常吞掉。
+    var workbenchNote by remember { mutableStateOf<String?>(null) }
 
     fun clearTour() {
         tour = emptyList()
@@ -920,6 +1093,30 @@ private fun ImmersiveRoot(state: ObservationState) {
         tourFollowing = true
         tourNote = "导览 ${index + 1}/${stops.size}：${stop.zh}（${stop.kind}）" +
             String.format(java.util.Locale.US, " %.0f°", stop.altDeg)
+    }
+
+    /** 打开平面工作台；失败时把原因留在 HUD 上，用户才知道「点了没反应」是为什么。 */
+    fun openWorkbench() {
+        try {
+            context.startActivity(Intent(context, LaunchActivity::class.java))
+            workbenchNote = null
+        } catch (e: Exception) {
+            workbenchNote = "打开工作台失败：${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    /** 退出 Full Space 天球，回到进入沉浸前的工作台。 */
+    fun exitImmersive() {
+        scope.launch {
+            try {
+                navigator.closeStage()
+                workbenchNote = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                workbenchNote = "退出沉浸失败：${e.message ?: e.javaClass.simpleName}"
+            }
+        }
     }
 
     // 站址一变，旧导览的方位/高度就不再成立；清空而不是继续指旧目标。
@@ -950,24 +1147,24 @@ private fun ImmersiveRoot(state: ObservationState) {
     val passPhase = PassTrack.phase(passTrack, nowUnix)
     // 新的一条过境（或刷新出空表）就别再显示上一条的「已结束」提示。
     LaunchedEffect(passTrack) { passNote = null }
-    LaunchedEffect(nowUnix, followPass, passTrack, passPhase) {
-        if (followPass) {
-            if (passPhase == PassTrack.Phase.AFTER) {
-                // 过境结束后不再夹在最后一个点假装还在跟；明确停手并留提示。
-                followPass = false
-                passNote = "${state.gatewaySnapshot.nextPassName} 已结束过境，已停止跟随" +
-                    "（回工作台刷新过境）"
-                return@LaunchedEffect
-            }
-            PassTrack.pointAt(passTrack, nowUnix)?.let { (az, el) ->
-                followHand = false
-                if (el >= 0.0) {
-                    aimAz = az
-                    aimAlt = el.coerceIn(0.0, 89.0)
-                }
-            }
-        }
-    }
+    // 过境跟随/卫星标记按秒推进，但放在叶子组件里；主体 HUD 只按分钟重组。
+    ImmersiveLivePass(
+        clock = clock,
+        holder = holder,
+        skyBuilt = skyBuilt,
+        passTrack = passTrack,
+        passName = state.gatewaySnapshot.nextPassName,
+        followPass = followPass,
+        onFollow = { az, el ->
+            followHand = false
+            aimAz = az
+            aimAlt = el.coerceIn(0.0, 89.0)
+        },
+        onEnded = { name ->
+            followPass = false
+            passNote = "$name 已结束过境，已停止跟随（回工作台刷新过境）"
+        },
+    )
 
     val bucket = nowUnix / 60
     LaunchedEffect(bucket, lat, lon) {
@@ -979,10 +1176,20 @@ private fun ImmersiveRoot(state: ObservationState) {
         if (!skyBuilt) return@LaunchedEffect
         val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
         val (sunAlt, sunAz) = BaseSky.altAz(sunRa, sunDec, lat, lon, nowUnix)
-        holder.setBody("sun", sunAz, sunAlt, 0.9f, com.pico.spatial.core.math.Color4(1f, 0.82f, 0.25f, 1f))
+        holder.setBody(
+            "sun", sunAz, sunAlt,
+            angularDiameterToRadius(SolarSystem.sunAngularDiameterDeg(nowUnix)),
+            com.pico.spatial.core.math.Color4(1f, 0.82f, 0.25f, 1f),
+            halo = true,
+        )
         val (moonRa, moonDec) = SolarSystem.moonRaDec(nowUnix)
         val (moonAlt, moonAz) = BaseSky.altAz(moonRa, moonDec, lat, lon, nowUnix)
-        holder.setBody("moon", moonAz, moonAlt, 0.8f, com.pico.spatial.core.math.Color4(0.9f, 0.92f, 1f, 1f))
+        holder.setBody(
+            "moon", moonAz, moonAlt,
+            angularDiameterToRadius(SolarSystem.moonAngularDiameterDeg(nowUnix)),
+            com.pico.spatial.core.math.Color4(0.9f, 0.92f, 1f, 1f),
+            halo = true,
+        )
     }
     val planetAltAz = remember(nowUnix / 60, lat, lon) {
         SolarSystem.planets(nowUnix).map { body ->
@@ -1007,32 +1214,26 @@ private fun ImmersiveRoot(state: ObservationState) {
                 "venus" -> com.pico.spatial.core.math.Color4(1f, 0.97f, 0.82f, 1f)
                 else -> com.pico.spatial.core.math.Color4(0.75f, 0.78f, 0.82f, 1f)
             }
-            holder.setBody("planet-${body.id}", az, alt, radius, color)
+            // 行星真实角径只有几角秒，按真实大小会看不见；给最小标记半径 + 光晕，
+            // HUD 会写明「标记点，非角径放大」，不冒充真实大小。
+            holder.setBody(
+                "planet-${body.id}", az, alt,
+                angularDiameterToRadius(SolarSystem.angularDiameterDeg(body, nowUnix)),
+                color,
+                minRadius = radius,
+                halo = true,
+            )
         }
     }
-    // 过境卫星在天球上的亮标记：只在轨迹时间窗内且在地平线以上出现。
-    // 轨迹外不夹端点，避免「卫星停在地平线上不动」的假象。
-    LaunchedEffect(nowUnix, passTrack, skyBuilt) {
-        if (!skyBuilt) return@LaunchedEffect
-        val point = PassTrack.visiblePoint(passTrack, nowUnix)
-        holder.setBody(
-            "pass-sat",
-            point?.first ?: 0.0,
-            point?.second ?: -90.0,
-            0.45f,
-            com.pico.spatial.core.math.Color4(0.55f, 0.95f, 1f, 1f),
-        )
-    }
-    // 过境弧线：把整条轨迹里地平线以上的采样点画成暗青小点，
-    // 让人看见它从哪边升起、落到哪边；没有轨迹就全部移到看不见的位置。
+    // 过境弧线：只保留 12 个均匀采样点（原 24 点），减少天球实体与每帧绘制。
     // 过境结束后不再留着整段弧：没有移动点时，静止的弧容易被误读成「它还在这条线上」。
     val passArc = remember(passTrack, passPhase) {
         if (passPhase == PassTrack.Phase.AFTER) emptyList()
-        else PassTrack.visibleArc(passTrack)
+        else PassTrack.visibleArc(passTrack).downsampleArc(PASS_ARC_POINTS)
     }
     LaunchedEffect(passArc, skyBuilt) {
         if (!skyBuilt) return@LaunchedEffect
-        for (i in 0 until 24) {
+        for (i in 0 until PASS_ARC_POINTS) {
             val p = passArc.getOrNull(i)
             holder.setBody(
                 "pass-arc-$i",
@@ -1068,44 +1269,61 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
 
         Text(
-            text = "星穹 · 整个空间即天球",
+            text = stringResource(R.string.hud_title),
             modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
-            style = PicoTheme.typography.bodyLarge,
-            color = Color(0xE6F4EAD8),
+            style = UiType.Title,
+            color = UiTokens.TextPrimary,
         )
+        // 核心读数放在视线中心下方，不再贴着巨大台面的上边缘。
         Column(
-            modifier = Modifier.align(Alignment.TopEnd).padding(20.dp),
-            horizontalAlignment = Alignment.End,
+            modifier = Modifier.align(Alignment.Center)
+                .padding(top = 150.dp)
+                .widthIn(max = 760.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(UiTokens.PanelSoft)
+                .padding(16.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
             Text(
-                text = "底图 HYG v4.1 真实星表 V≤6.0 · J2000 · 未含岁差/自行/折射 · $siteName",
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0x99F4EAD8),
+                text = stringResource(R.string.hud_base_credit) + "\n" +
+                    stringResource(R.string.hud_base_limits, siteName),
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
             )
-            Text(
-                text = "UTC $utcText · LST ${String.format("%.2f", lstHours)} h",
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0x99F4EAD8),
-            )
+            if (!baseReady) {
+                Text(
+                    text = stringResource(R.string.hud_base_loading),
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
+            }
+            Row {
+                ImmersiveUtcClock(clock)
+                Text(
+                    text = stringResource(R.string.hud_lst, String.format("%.2f", lstHours)),
+                    style = UiType.Body,
+                    color = UiTokens.TextTertiary,
+                )
+            }
             if (gateway.authorityClockText.isNotBlank()) {
                 Text(
                     text = gateway.authorityClockText,
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0x99F4EAD8),
+                    style = UiType.Body,
+                    color = UiTokens.TextTertiary,
                 )
             }
             if (gateway.weatherText.isNotBlank()) {
                 Text(
                     text = gateway.weatherText,
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0x99F4EAD8),
+                    style = UiType.Body,
+                    color = UiTokens.TextTertiary,
                 )
             }
             if (gateway.tonightText.isNotBlank()) {
                 Text(
-                    text = "今夜：${gateway.tonightText}",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0x99F4EAD8),
+                    text = stringResource(R.string.hud_tonight, gateway.tonightText),
+                    style = UiType.Body,
+                    color = UiTokens.TextTertiary,
                 )
             }
             val (sunRaNow, sunDecNow) = SolarSystem.sunRaDec(nowUnix)
@@ -1114,36 +1332,71 @@ private fun ImmersiveRoot(state: ObservationState) {
             val moonAltNow = BaseSky.altAz(moonRaNow, moonDecNow, lat, lon, nowUnix).first
             val moonPhase = SolarSystem.moonPhase(nowUnix)
             Text(
-                text = "太阳 ${String.format("%.0f", sunAltNow)}° · 月亮 " +
-                    "${String.format("%.0f", moonAltNow)}° · 照亮 " +
-                    "${String.format("%.0f", moonPhase.illumination * 100)}% · " +
-                    "${moonPhase.zh}（低精度）",
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0x99F4EAD8),
+                text = stringResource(
+                    R.string.hud_sun_moon,
+                    Math.round(sunAltNow).toInt(),
+                    Math.round(moonAltNow).toInt(),
+                    Math.round(moonPhase.illumination * 100).toInt(),
+                    moonPhase.zh,
+                ),
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
             )
             val visiblePlanets = planetAltAz.filter { it.second >= 0.0 }
             Text(
                 text = if (visiblePlanets.isEmpty()) {
-                    "可见行星：无（都在地平线下）"
+                    stringResource(R.string.hud_planets_none)
                 } else {
-                    "可见行星：" + visiblePlanets.joinToString(" · ") {
-                        "${it.first.zh} ${String.format("%.0f", it.second)}°"
-                    }
+                    stringResource(
+                        R.string.hud_planets,
+                        visiblePlanets.joinToString(" · ") {
+                            "${it.first.zh} ${String.format("%.0f", it.second)}°"
+                        },
+                    )
                 },
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0x99F4EAD8),
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
+            )
+            val sunAngDeg = SolarSystem.sunAngularDiameterDeg(nowUnix)
+            val moonAngDeg = SolarSystem.moonAngularDiameterDeg(nowUnix)
+            val planetAng = visiblePlanets.joinToString(" · ") {
+                val d = SolarSystem.angularDiameterDeg(it.first, nowUnix)
+                val text = if (d >= 0.1) {
+                    String.format(java.util.Locale.US, "%.2f°", d)
+                } else {
+                    String.format(java.util.Locale.US, "%.1f″", d * 3600.0)
+                }
+                "${it.first.zh} $text"
+            }
+            Text(
+                text = stringResource(
+                    R.string.hud_angular,
+                    String.format(java.util.Locale.US, "%.2f°", sunAngDeg),
+                    String.format(java.util.Locale.US, "%.2f°", moonAngDeg),
+                    if (planetAng.isNotEmpty()) {
+                        stringResource(R.string.hud_angular_planets, planetAng)
+                    } else {
+                        ""
+                    },
+                ),
+                style = UiType.Body,
+                color = UiTokens.StatusSoft,
             )
             Text(
-                text = "SDR：" + SdrRuntimeFormat.line(state.sdrRuntime),
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0x99F4EAD8),
+                text = stringResource(R.string.hud_angular_note),
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
+            Text(
+                text = stringResource(R.string.hud_sdr, SdrRuntimeFormat.line(state.sdrRuntime)),
+                style = UiType.Body,
+                color = UiTokens.Status,
             )
             if (bundleSite?.latDeg == null && gwSite == null) {
                 Text(
-                    text = "示例站址 0,0：不是你所在地，方位不代表你家窗外；" +
-                        "请在工作台加载观测包或配对权威端",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xFFF5C76A),
+                    text = stringResource(R.string.hud_site_example),
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
                 )
             }
         }
@@ -1153,76 +1406,82 @@ private fun ImmersiveRoot(state: ObservationState) {
                 modifier = Modifier.align(Alignment.CenterEnd).padding(20.dp)
                     .widthIn(max = 320.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xE60A1024))
+                    .background(UiTokens.Panel)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = info.zh ?: aimed ?: "",
                     style = PicoTheme.typography.headlineSmall,
-                    color = Color(0xFFF4EAD8),
+                    color = UiTokens.TextPrimary,
                 )
                 Text(
                     text = (aimed ?: "") + " · " +
                         (BaseSky.starConstellation[aimed]?.let { BaseSky.constellationZh[it] } ?: "星座未知"),
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xFFF5C76A),
+                    style = UiType.Body,
+                    color = UiTokens.Selected,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column {
-                        Text(text = String.format("%.2f", info.mag ?: Double.NaN), style = PicoTheme.typography.bodyLarge, color = Color(0xFF59E3FF))
-                        Text(text = "视星等", style = PicoTheme.typography.bodySmall, color = Color(0x99F4EAD8))
+                        Text(text = String.format("%.2f", info.mag ?: Double.NaN), style = UiType.Value, color = UiTokens.Status)
+                        Text(text = "视星等", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                     Column {
-                        Text(text = info.ly?.let { String.format("%.1f", it) } ?: "缺测", style = PicoTheme.typography.bodyLarge, color = Color(0xFF59E3FF))
-                        Text(text = "光年", style = PicoTheme.typography.bodySmall, color = Color(0x99F4EAD8))
+                        Text(text = info.ly?.let { String.format("%.1f", it) } ?: "缺测", style = UiType.Value, color = UiTokens.Status)
+                        Text(text = "光年", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                     Column {
-                        Text(text = info.sp ?: "缺测", style = PicoTheme.typography.bodyLarge, color = Color(0xFF59E3FF))
-                        Text(text = "光谱", style = PicoTheme.typography.bodySmall, color = Color(0x99F4EAD8))
+                        Text(text = info.sp ?: "缺测", style = UiType.Value, color = UiTokens.Status)
+                        Text(text = "光谱", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                 }
                 Text(
                     text = info.note ?: "该星在 HYG v4.1 中无专名注记；读数来自星表原值。",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xB8F4EAD8),
+                    style = UiType.Body,
+                    color = UiTokens.TextSecondary,
                 )
             }
         }
 
+        // 按钮收进跟随视线中心的浮层：不再贴在台面最下边缘，避免低头/走位后
+        // 按钮落在视野外。Stage 内容本身是否世界锚定由系统决定，真机仍需复核。
         Column(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp)
+            modifier = Modifier.align(Alignment.Center)
+                .padding(top = 460.dp)
+                .widthIn(max = 1100.dp)
+                .heightIn(max = 220.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xD90A1024))
+                .background(UiTokens.PanelDock)
+                .verticalScroll(rememberScrollState())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(text = if (running) "暂停" else "继续", on = !running, onClick = { running = !running })
-                Pill(text = "回到此刻", onClick = {
-                    nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
+                Pill(text = stringResource(if (running) R.string.btn_pause else R.string.btn_continue), on = !running, onClick = { running = !running })
+                Pill(text = stringResource(R.string.btn_now), onClick = {
+                    clock.unix = System.currentTimeMillis() / 1000; rate = 1; running = true
                     clearTour()
                 })
-                Pill(text = "倍率 ×$rate", onClick = {
+                Pill(text = stringResource(R.string.btn_rate, rate), onClick = {
                     rate = when (rate) { 1 -> 60; 60 -> 600; 600 -> 3600; 3600 -> -60; else -> 1 }
                     // 时间倍率一改，导览的「此刻」就变了；清空重算，不指旧位置。
                     clearTour()
                 })
-                Pill(text = "复位", onClick = {
-                    nowUnix = System.currentTimeMillis() / 1000; rate = 1; running = true
+                Pill(text = stringResource(R.string.btn_reset), onClick = {
+                    clock.unix = System.currentTimeMillis() / 1000; rate = 1; running = true
                     aimAz = 180.0; aimAlt = 30.0; lines = true; labels = true; siteIdx = 0
                     followHand = true; clearTour()
                 })
-                Pill(text = "随机一夜", onClick = {
+                Pill(text = stringResource(R.string.btn_random_night), onClick = {
                     followHand = false
                     clearTour()
-                    nowUnix = System.currentTimeMillis() / 1000 - (Math.random() * 6 * 3600).toLong()
+                    clock.unix = System.currentTimeMillis() / 1000 - (Math.random() * 6 * 3600).toLong()
                     val n = BaseSky.namedZh.keys.toList().let { it[(Math.random() * it.size).toInt()] }
                     BaseSky.namedAltAz(n, lat, lon, nowUnix)?.let {
                         aimAz = it.second; aimAlt = it.first.coerceIn(5.0, 85.0)
                     }
                 })
-                Pill(text = if (tour.isEmpty()) "今夜导览" else "下一站", onClick = {
+                Pill(text = stringResource(if (tour.isEmpty()) R.string.btn_tour else R.string.btn_next_stop), onClick = {
                     if (tour.isEmpty()) {
                         val stops = SkyTour.tonight(nowUnix, lat, lon)
                         if (stops.isEmpty()) {
@@ -1237,25 +1496,24 @@ private fun ImmersiveRoot(state: ObservationState) {
                         applyTourStop(tour, tourIndex)
                     }
                 })
-                Pill(text = "工作台", onClick = {
+                Pill(text = stringResource(R.string.btn_exit_immersive), onClick = { exitImmersive() })
+                Pill(text = stringResource(R.string.btn_workbench), onClick = {
                     // 主窗（SDR/网关/录音都在这里）只能通过 LaunchActivity 打开；
                     // DefaultWindowContainer 没有可用的 openWindowContainer tag。
-                    runCatching {
-                        context.startActivity(Intent(context, LaunchActivity::class.java))
-                    }
+                    openWorkbench()
                 })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(text = "连线", on = lines, onClick = { lines = !lines })
-                Pill(text = "星名", on = labels, onClick = { labels = !labels })
-                Pill(text = if (followHand) "手随" else "手随关", on = followHand,
+                Pill(text = stringResource(R.string.btn_lines), on = lines, onClick = { lines = !lines })
+                Pill(text = stringResource(R.string.btn_stars), on = labels, onClick = { labels = !labels })
+                Pill(text = stringResource(if (followHand) R.string.btn_hand_on else R.string.btn_hand_off), on = followHand,
                     onClick = {
                         followHand = !followHand
                         if (followHand) releaseTour()
                     })
-                Pill(text = "站址 · $siteName", onClick = { siteIdx = (siteIdx + 1) % sites.size })
+                Pill(text = stringResource(R.string.btn_site, siteName), onClick = { siteIdx = (siteIdx + 1) % sites.size })
                 if (gateway.fusedAzDeg != null) {
-                    Pill(text = "按手机指", onClick = {
+                    Pill(text = stringResource(R.string.btn_point_phone), onClick = {
                         val target = GatewayFormat.fusedAimTarget(gateway, nowUnix)
                         if (target == null) {
                             val age = nowUnix - gateway.fuseUpdatedUnix
@@ -1276,47 +1534,60 @@ private fun ImmersiveRoot(state: ObservationState) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(text = "方位 −10°", onClick = {
+                Pill(text = stringResource(R.string.btn_az_minus), onClick = {
                     followHand = false; releaseTour()
                     aimAz = ((aimAz - 10) % 360 + 360) % 360
                 })
-                Pill(text = "方位 +10°", onClick = {
+                Pill(text = stringResource(R.string.btn_az_plus), onClick = {
                     followHand = false; releaseTour(); aimAz = (aimAz + 10) % 360
                 })
-                Pill(text = "高度 −5°", onClick = {
+                Pill(text = stringResource(R.string.btn_alt_minus), onClick = {
                     followHand = false; releaseTour()
                     aimAlt = (aimAlt - 5).coerceIn(0.0, 89.0)
                 })
-                Pill(text = "高度 +5°", onClick = {
+                Pill(text = stringResource(R.string.btn_alt_plus), onClick = {
                     followHand = false; releaseTour()
                     aimAlt = (aimAlt + 5).coerceIn(0.0, 89.0)
                 })
             }
             Text(
-                text = "瞄准（${if (followHand && handAz != null) "手部" else "HUD"}）" +
-                    " az ${String.format("%.0f", effectiveAz)}° / alt ${String.format("%.0f", effectiveAlt)}° → " +
+                text = stringResource(
+                    R.string.hud_aim,
+                    stringResource(
+                        if (followHand && handAz != null) R.string.hud_aim_hand else R.string.hud_aim_hud,
+                    ),
+                    Math.round(effectiveAz).toInt(),
+                    Math.round(effectiveAlt).toInt(),
                     aimLabel,
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0xFFF5C76A),
+                ),
+                style = UiType.Body,
+                color = UiTokens.Selected,
             )
             aimNote?.let {
                 Text(
                     text = it,
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xFFFFB86B),
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
+            }
+            workbenchNote?.let {
+                Text(
+                    text = it,
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
                 )
             }
             tourNote?.let {
                 Text(
                     text = it,
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xFF59E3FF),
+                    style = UiType.Body,
+                    color = UiTokens.Status,
                 )
             }
             Text(
-                text = "手部追踪：$handStatus",
-                style = PicoTheme.typography.bodySmall,
-                color = Color(0x99F4EAD8),
+                text = stringResource(R.string.hud_hand_tracking, handStatus),
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
             )
             val nextPass = state.gatewaySnapshot
             if (nextPass.nextPassName.isNotBlank() && nextPass.nextPassRiseAzDeg != null) {
@@ -1363,10 +1634,10 @@ private fun ImmersiveRoot(state: ObservationState) {
                             "${String.format("%.0f", nextPass.nextPassMaxAltDeg ?: 0.0)}° · " +
                             "AOS 方位 ${String.format("%.0f", nextPass.nextPassRiseAzDeg)}°" +
                             downlink + dopplerText + phaseText,
-                        style = PicoTheme.typography.bodySmall,
-                        color = Color(0xFF59E3FF),
+                        style = UiType.Body,
+                        color = UiTokens.Status,
                     )
-                    Pill(text = if (track.isEmpty()) "对准 AOS" else "对准此刻", onClick = {
+                    Pill(text = stringResource(if (track.isEmpty()) R.string.btn_aim_aos else R.string.btn_aim_now), onClick = {
                         if (passPhase == PassTrack.Phase.AFTER) {
                             // 夹在最后一个点会让人以为「此刻还在那」，明确拒绝。
                             passNote = "过境已结束，未改瞄准（回工作台刷新过境）"
@@ -1385,7 +1656,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     })
                     if (track.isNotEmpty()) {
                         Pill(
-                            text = if (followPass) "跟过境" else "跟过境关",
+                            text = stringResource(if (followPass) R.string.btn_follow_on else R.string.btn_follow_off),
                             on = followPass,
                             onClick = {
                                 if (!followPass && passPhase == PassTrack.Phase.AFTER) {
@@ -1399,13 +1670,9 @@ private fun ImmersiveRoot(state: ObservationState) {
                         )
                     }
                     if (downlinkHz != null) {
-                        Pill(text = "开收", onClick = {
+                        Pill(text = stringResource(R.string.btn_open_sdr), onClick = {
                             state.sdrPresetMhz = downlinkHz / 1e6
-                            runCatching {
-                                context.startActivity(
-                                    Intent(context, LaunchActivity::class.java),
-                                )
-                            }
+                            openWorkbench()
                         })
                     }
                     if (nextPass.passChoices.size > 1) {
@@ -1426,8 +1693,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                 passNote?.let {
                     Text(
                         text = it,
-                        style = PicoTheme.typography.bodySmall,
-                        color = Color(0xFFFFB86B),
+                        style = UiType.Body,
+                        color = UiTokens.Honest,
                     )
                 }
                 // 只在过境时间窗内且地平线以上报「此刻在天球上」；否则不写，
@@ -1440,14 +1707,67 @@ private fun ImmersiveRoot(state: ObservationState) {
                             String.format(java.util.Locale.US, "%.0f", satNow.first) + "° · 高度 " +
                             String.format(java.util.Locale.US, "%.0f", satNow.second) + "°" +
                             " · 约 $remainMin 分钟后飞出 · 轨迹插值（亮青点+虚线弧）",
-                        style = PicoTheme.typography.bodySmall,
-                        color = Color(0xFF9BE9FF),
+                        style = UiType.Body,
+                        color = UiTokens.StatusSoft,
                     )
                 }
             }
         }
     }
 }
+
+/** 沉浸 HUD 的 UTC 秒表：只有这一个叶子每秒重组，不带动整块 HUD。 */
+@Composable
+private fun ImmersiveUtcClock(clock: ImmersiveClock) {
+    val unix = clock.unix
+    Text(
+        text = "UTC " + UTC_CLOCK_FORMAT.format(Instant.ofEpochSecond(unix)),
+        style = UiType.Body,
+        color = UiTokens.TextTertiary,
+    )
+}
+
+/**
+ * 过境秒级同步：卫星标记与「跟过境」在这里按秒更新。
+ * 主体 HUD 只订阅分钟派生值；本组件自己读 [clock] 的秒级状态。
+ */
+@Composable
+private fun ImmersiveLivePass(
+    clock: ImmersiveClock,
+    holder: SkySphereHolder,
+    skyBuilt: Boolean,
+    passTrack: List<TrackPoint>,
+    passName: String,
+    followPass: Boolean,
+    onFollow: (Double, Double) -> Unit,
+    onEnded: (String) -> Unit,
+) {
+    val unix = clock.unix
+    LaunchedEffect(unix, passTrack, skyBuilt) {
+        if (!skyBuilt) return@LaunchedEffect
+        val point = PassTrack.visiblePoint(passTrack, unix)
+        holder.setBody(
+            "pass-sat",
+            point?.first ?: 0.0,
+            point?.second ?: -90.0,
+            0.45f,
+            com.pico.spatial.core.math.Color4(0.55f, 0.95f, 1f, 1f),
+        )
+    }
+    LaunchedEffect(unix, passTrack, followPass) {
+        if (!followPass) return@LaunchedEffect
+        if (PassTrack.phase(passTrack, unix) == PassTrack.Phase.AFTER) {
+            onEnded(passName)
+            return@LaunchedEffect
+        }
+        PassTrack.pointAt(passTrack, unix)?.let { (az, el) ->
+            if (el >= 0.0) onFollow(az, el)
+        }
+    }
+}
+
+private val UTC_CLOCK_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC)
 
 /** 右侧指向镜：真实程序化 GLB（望远镜/八木），选中星后镜筒指向它。 */
 @Composable

@@ -4,6 +4,7 @@ import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MaterialCullingMode
 import com.pico.spatial.core.ecs.resource.MaterialTextureParameter
 import com.pico.spatial.core.ecs.resource.MeshResource
@@ -107,6 +108,7 @@ class SkySphereHolder {
     private var variant = ""
     private var contentRef: com.pico.spatial.core.container.SpatialViewContent? = null
     private val bodies = HashMap<String, Entity>()
+    private val halos = HashMap<String, Entity>()
 
     fun build(content: com.pico.spatial.core.container.SpatialViewContent) {
         if (sky != null) return
@@ -126,6 +128,36 @@ class SkySphereHolder {
         val mk = ModelEntity(MeshResource.createSphere(0.5f), mm)
         content.addEntity(mk)
         marker = mk
+
+        // 地平面：把下半球从「地下星空」变成实地。真实天球贴图仍完整保留，
+        // 地面只遮住地平线以下，不裁掉上半球可看的星。
+        val groundMat = UnlitMaterial.create().apply {
+            setCullingMode(MaterialCullingMode.NONE)
+            setBaseColor(Color4(0.015f, 0.022f, 0.038f, 1f))
+        }
+        // 半径 30 的实地球体、球心在 (0,-30,0)：球顶正好落在 y=0，
+        // 完全包在天球（半径 60）内部，任何向下的视线都先打到地面，
+        // 不会先穿到天球内壁再看到「地下星空」。
+        val ground = ModelEntity(MeshResource.createSphere(30f), groundMat)
+        ground.components?.get(TransformComponent::class.java)?.position =
+            Vector3(0f, -30f, 0f)
+        content.addEntity(ground)
+
+        // 地平雾：贴着地平线的一圈半透明冷色光带，柔化天/地硬切边。
+        // 只做视觉过渡，不代表真实大气消光；null 结果不影响天文计算。
+        val fogMat = UnlitMaterial.create(BlendingMode.ADD).apply {
+            setCullingMode(MaterialCullingMode.NONE)
+            setDepthWrite(false)
+            setOpacity(0.35f)
+            setBaseColor(Color4(0.10f, 0.16f, 0.28f, 1f))
+        }
+        val fog = ModelEntity(MeshResource.createTorus(58f, 2.2f), fogMat)
+        fog.components?.get(TransformComponent::class.java)?.apply {
+            position = Vector3(0f, 0.6f, 0f)
+            // 默认圆环在 XY 平面；绕 X 转 90° 后与地平线平行。
+            quaternion = Quat(0.7071068f, 0f, 0f, 0.7071068f)
+        }
+        content.addEntity(fog)
     }
 
     fun setVariant(lines: Boolean, labels: Boolean) {
@@ -153,8 +185,14 @@ class SkySphereHolder {
     }
 
     /**
-     * 太阳/月亮等亮天体标记：只在天球内壁放一个小球，不贴纹理、不做光照。
-     * 低于地平线（alt < -1°）就移到看不见的位置，避免「地下还有太阳」。
+     * 太阳/月亮/行星标记：按真实角径换算成天球内壁的球半径，不贴纹理、不做光照。
+     *
+     * [minRadius] 是最小可见标记半径（世界单位）。行星真实角径往往只有几角秒，
+     * 按真实大小会小于一个像素；此时用 [minRadius] 保底，并配合 [halo] 让人
+     * 看得出「这是标记点」，HUD 会明确写「标记点，非角径放大」，不伪装成真实大小。
+     *
+     * 低于地平线（alt < -1°）就把本体与光晕一起移到看不见的位置，
+     * 避免「地下还有太阳」。
      */
     fun setBody(
         id: String,
@@ -162,26 +200,60 @@ class SkySphereHolder {
         altDeg: Double,
         radius: Float,
         color: Color4,
+        minRadius: Float = 0f,
+        halo: Boolean = false,
     ) {
         val content = contentRef ?: return
+        val shownRadius = radius.coerceAtLeast(minRadius).coerceAtLeast(0.01f)
         var entity = bodies[id]
         if (entity == null) {
             val material = UnlitMaterial.create().apply {
                 setCullingMode(MaterialCullingMode.NONE)
                 setBaseColor(color)
             }
-            entity = ModelEntity(MeshResource.createSphere(radius), material)
+            // 单位球 + scale：角径随距离/日期变化时就地改大小，不重建网格。
+            entity = ModelEntity(MeshResource.createSphere(1f), material)
             content.addEntity(entity)
             bodies[id] = entity
         }
-        val d = SkyOrientation.worldDir(azDeg, altDeg)
-        entity.components?.get(TransformComponent::class.java)?.position =
-            if (altDeg >= -1.0) {
-                Vector3(d.x * 54f, d.y * 54f, d.z * 54f)
-            } else {
-                Vector3(0f, -1000f, 0f)
+        entity.components?.get(TransformComponent::class.java)?.apply {
+            scaleVector = Vector3(shownRadius, shownRadius, shownRadius)
+            position = bodyWorldPosition(azDeg, altDeg)
+        }
+        if (halo) {
+            var glow = halos[id]
+            if (glow == null) {
+                val glowMat = UnlitMaterial.create(BlendingMode.ADD).apply {
+                    setCullingMode(MaterialCullingMode.NONE)
+                    setDepthWrite(false)
+                    setOpacity(0.30f)
+                    setBaseColor(color)
+                }
+                glow = ModelEntity(MeshResource.createSphere(1f), glowMat)
+                content.addEntity(glow)
+                halos[id] = glow
             }
+            val glowRadius = shownRadius * 2.6f
+            glow.components?.get(TransformComponent::class.java)?.apply {
+                scaleVector = Vector3(glowRadius, glowRadius, glowRadius)
+                position = bodyWorldPosition(azDeg, altDeg)
+            }
+        } else {
+            halos.remove(id)?.let { content.removeEntity(it) }
+        }
     }
+
+    private fun bodyWorldPosition(azDeg: Double, altDeg: Double): Vector3 {
+        if (altDeg < -1.0) return Vector3(0f, -1000f, 0f)
+        val d = SkyOrientation.worldDir(azDeg, altDeg)
+        return Vector3(d.x * 54f, d.y * 54f, d.z * 54f)
+    }
+}
+
+/** 给定天球内壁距离与真实角径（度），返回该天体应画的球半径（世界单位）。 */
+fun angularDiameterToRadius(diameterDeg: Double, distance: Float = 54f): Float {
+    if (!diameterDeg.isFinite() || diameterDeg <= 0.0) return 0f
+    return (distance * kotlin.math.tan(Math.toRadians(diameterDeg / 2.0))).toFloat()
 }
 /** 把模型默认前向 (+Z) 旋到目标世界方向的四元数（轴角法）。 */
 fun quatPointing(dir: Vector3): Quat {

@@ -18,12 +18,14 @@ object SolarSystem {
     private const val D2R = Math.PI / 180.0
     private const val R2D = 180.0 / Math.PI
 
-    /** 一颗可画在天球上的亮天体（J2000 RA/Dec，度）。 */
+    /** 一颗可画在天球上的亮天体（J2000 RA/Dec，度；地心距可选）。 */
     data class BodyPosition(
         val id: String,
         val zh: String,
         val raDeg: Double,
         val decDeg: Double,
+        /** 地心距（AU）；太阳/月亮/行星才有，缺测为 null。 */
+        val distanceAu: Double? = null,
     )
 
     private data class Elements(
@@ -174,7 +176,8 @@ object SolarSystem {
                 sin(lon) * cos(eps) - tan(lat) * sin(eps),
                 cos(lon),
             )
-            BodyPosition(id, zh, norm360(ra * R2D), dec * R2D)
+            val distanceAu = sqrt(xg * xg + yg * yg + zg * zg)
+            BodyPosition(id, zh, norm360(ra * R2D), dec * R2D, distanceAu)
         }
     }
 
@@ -183,11 +186,69 @@ object SolarSystem {
         val (sunRa, sunDec) = sunRaDec(unixSec)
         val (moonRa, moonDec) = moonRaDec(unixSec)
         return buildList {
-            add(BodyPosition("sun", "太阳", sunRa, sunDec))
-            add(BodyPosition("moon", "月亮", moonRa, moonDec))
+            add(BodyPosition("sun", "太阳", sunRa, sunDec, sunDistanceAu(unixSec)))
+            add(BodyPosition(
+                "moon", "月亮", moonRa, moonDec,
+                moonDistanceKm(unixSec) / KM_PER_AU,
+            ))
             addAll(planets(unixSec))
         }
     }
+
+    /**
+     * 天体真实角径（度）：`2·atan(D / 2d)`。
+     *
+     * 太阳/月亮用当日地心距；行星用 [BodyPosition.distanceAu]。缺测或非法距离
+     * 返回 0，不编一个「看起来差不多」的大小。行星真实角径通常只有几角秒，
+     * 画在天球上会小于一个像素——显示层需要显式说明这是标记点而不是角径放大。
+     */
+    fun angularDiameterDeg(body: BodyPosition, unixSec: Long): Double {
+        val diameterKm = PHYSICAL_DIAMETER_KM[body.id] ?: return 0.0
+        val distanceKm = when (body.id) {
+            "sun" -> sunDistanceAu(unixSec) * KM_PER_AU
+            "moon" -> moonDistanceKm(unixSec)
+            else -> (body.distanceAu ?: return 0.0) * KM_PER_AU
+        }
+        if (!distanceKm.isFinite() || distanceKm <= 0.0) return 0.0
+        return 2.0 * kotlin.math.atan(diameterKm / (2.0 * distanceKm)) * R2D
+    }
+
+    fun sunAngularDiameterDeg(unixSec: Long): Double =
+        2.0 * kotlin.math.atan(
+            PHYSICAL_DIAMETER_KM.getValue("sun") / (2.0 * sunDistanceAu(unixSec) * KM_PER_AU),
+        ) * R2D
+
+    fun moonAngularDiameterDeg(unixSec: Long): Double =
+        2.0 * kotlin.math.atan(
+            PHYSICAL_DIAMETER_KM.getValue("moon") / (2.0 * moonDistanceKm(unixSec)),
+        ) * R2D
+
+    /** 日地距（AU）；低精度，约 0.01%。 */
+    fun sunDistanceAu(unixSec: Long): Double {
+        val jd = unixSec / 86400.0 + 2440587.5
+        val n = jd - 2451545.0
+        val m = Math.toRadians(norm360(357.528 + 0.9856003 * n))
+        return 1.00014 - 0.01671 * cos(m) - 0.00014 * cos(2.0 * m)
+    }
+
+    /** 地月距（km）；只保留主周期项（±5%），用于角径而非精密历表。 */
+    fun moonDistanceKm(unixSec: Long): Double {
+        val jd = unixSec / 86400.0 + 2440587.5
+        val d = jd - 2451545.0
+        val m = Math.toRadians(norm360(134.963 + 13.064993 * d))
+        return 385000.56 - 20905.0 * cos(m)
+    }
+
+    private const val KM_PER_AU = 149_597_870.7
+    private val PHYSICAL_DIAMETER_KM = mapOf(
+        "sun" to 1_392_700.0,
+        "moon" to 3_474.8,
+        "mercury" to 4_879.0,
+        "venus" to 12_104.0,
+        "mars" to 6_779.0,
+        "jupiter" to 139_820.0,
+        "saturn" to 116_460.0,
+    )
 
     /** 角距（度）。 */
     fun separationDeg(ra1: Double, dec1: Double, ra2: Double, dec2: Double): Double {

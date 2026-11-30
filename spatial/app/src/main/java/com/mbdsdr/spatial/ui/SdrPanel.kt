@@ -55,6 +55,8 @@ import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import com.mbdsdr.spatial.ui.UiTokens
+import com.mbdsdr.spatial.ui.UiType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1168,8 +1170,8 @@ fun SdrPanel(
         }
         Text(
             text = "增益 0–49.6 dB；PPM -1000–1000；都在「开始接收」时下发，运行中改下次生效",
-            style = PicoTheme.typography.bodySmall,
-            color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1208,8 +1210,14 @@ fun SdrPanel(
         }
         Text(
             text = status,
-            style = PicoTheme.typography.bodySmall,
-            color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+            style = UiType.Body,
+            color = if (status.contains("失败") || status.contains("无法") ||
+                status.contains("中断") || status.contains("未")
+            ) {
+                UiTokens.Honest
+            } else {
+                UiTokens.Status
+            },
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -18,7 +18,10 @@ import kotlin.math.tan
  * 站址缺省用中性示例值 (0,0)，不写真实地理位置默认值（AGENTS §1）。
  */
 object BaseSky {
+    @Volatile
     private var loaded = false
+    /** 供 UI 在后台解析完成后切到 ready；解析前为 false。 */
+    val isLoaded: Boolean get() = loaded
     private var ra = DoubleArray(0)
     private var dec = DoubleArray(0)
     private var mag = DoubleArray(0)
@@ -51,7 +54,8 @@ object BaseSky {
 
     fun load(context: Context) {
         if (loaded) return
-        loaded = true
+        synchronized(this) {
+        if (loaded) return
         runCatching {
             val text = context.assets.open("sky_base.json").bufferedReader().use { it.readText() }
             val root = JSONObject(text)
@@ -117,6 +121,9 @@ object BaseSky {
             lines = ls
             constellationZh = cz
             starConstellation = sc
+        }
+        // 解析完成后才发布 ready；@Volatile 保证后台线程写入对 UI 可见。
+        loaded = true
         }
     }
 

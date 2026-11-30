@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.data.PassRow
+import com.mbdsdr.spatial.ui.UiTokens
+import com.mbdsdr.spatial.ui.UiType
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
@@ -27,15 +29,15 @@ fun PassesPanel(rows: List<PassRow>, modifier: Modifier = Modifier) {
         if (rows.isEmpty()) {
             Text(
                 text = "没有过境数据（缺少 TLE 或未计算）",
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.Honest,
             )
         } else {
             for (row in rows.take(MAX_ROWS)) {
                 val color = if (row.suspect) {
                     PicoTheme.colorTokens.SubRed60
                 } else {
-                    PicoTheme.colorTokens.LabelSecondaryAlpha
+                    UiTokens.TextSecondary
                 }
                 Text(
                     text = "${row.name}  ${row.startText}  ${row.durText}  最高 ${row.altText}",
