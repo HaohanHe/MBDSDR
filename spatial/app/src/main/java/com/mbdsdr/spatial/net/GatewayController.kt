@@ -40,6 +40,8 @@ data class GatewayUiState(
     val status: String = "未配对：输入桌面地址（局域网 IP）与配对码",
     val panoramaText: String = "",
     val passesText: String = "",
+    /** 上次成功取到 `/passes` 的本机 Unix 秒；HUD 用它报「数据年龄」。 */
+    val passesUpdatedUnix: Long = 0L,
     /** 上次刷新失败但留有旧摘要：面板据此标注「未联网·上次结果」。 */
     val panoramaStale: Boolean = false,
     val passesStale: Boolean = false,
@@ -71,6 +73,8 @@ data class GatewayUiState(
     val fusedAltDeg: Double? = null,
     /** 上次成功取到有效融合位姿的本机 Unix 秒；用于拒绝陈旧指向。 */
     val fuseUpdatedUnix: Long = 0L,
+    /** 上次刷新融合失败但留有旧摘要：与全景/过境共用同一套陈旧文案。 */
+    val fuseStale: Boolean = false,
     /** 权威端名册一行（角色·名称）；未取到时为空。 */
     val rosterText: String = "",
     /** 逐设备位姿一行（M3 消费端）；未取到时为空。 */
@@ -244,6 +248,71 @@ object PassTrack {
 
 /** 把网关 JSON 压成一行摘要；缺字段写「—」，不猜值。 */
 object GatewayFormat {
+
+    /** 与「此刻」硬件行/桌面状态行共用的过期文案；HUD 不再另造说法。 */
+    const val STALE_AGE_TAG = "（状态已陈旧）"
+    /** 与全景/过境面板共用的断网文案。 */
+    const val STALE_OFFLINE_TAG = "（未联网·上次结果）"
+
+    /** 数据年龄（秒级/分钟级）；没有成功时间戳时返回 null，不拿 0 冒充新鲜。 */
+    fun dataAgeText(nowUnix: Long, updatedUnix: Long): String? {
+        if (updatedUnix <= 0L) return null
+        val age = (nowUnix - updatedUnix).coerceAtLeast(0L)
+        return when {
+            age < 60L -> "${age} 秒前"
+            age < 3600L -> "${age / 60} 分 ${age % 60} 秒前"
+            else -> "${age / 3600} 小时 ${(age % 3600) / 60} 分前"
+        }
+    }
+
+    /**
+     * 统一的新鲜度后缀：` · 数据 3 秒前`；
+     * 断网或超过 TTL 时追加与其它面板相同的标签，避免 HUD 自造措辞。
+     */
+    fun freshnessSuffix(
+        nowUnix: Long,
+        updatedUnix: Long,
+        ttlSec: Long,
+        stale: Boolean,
+        unknownText: String = "数据时间未知",
+    ): String {
+        val age = dataAgeText(nowUnix, updatedUnix)
+        val tag = when {
+            stale -> STALE_OFFLINE_TAG
+            updatedUnix > 0L && nowUnix - updatedUnix > ttlSec -> STALE_AGE_TAG
+            else -> ""
+        }
+        return when {
+            age == null && stale -> " · $unknownText$STALE_OFFLINE_TAG"
+            age == null -> " · $unknownText"
+            tag.isNotEmpty() -> " · 数据 $age$tag"
+            else -> " · 数据 $age"
+        }
+    }
+
+    /**
+     * HUD「按手机指」失败原因：先说清没做成什么，再说现在能做什么。
+     * 融合阈值与面板/HUD 共用 [GatewayController.FUSE_TTL_SEC]。
+     */
+    fun fuseAimFailure(state: GatewayUiState, nowUnix: Long): String {
+        if (state.fusedAzDeg == null || state.fusedAltDeg == null) {
+            return "没改瞄准：还没有可用的融合位姿。" +
+                "现在可回工作台「网关 → 刷新融合」，并在手机上完成一次指向后再试。"
+        }
+        if (state.fuseUpdatedUnix <= 0L) {
+            return "没改瞄准：融合位姿缺时间戳，不能判断新鲜度。" +
+                "现在可回工作台「刷新融合」重新取一次。"
+        }
+        val age = nowUnix - state.fuseUpdatedUnix
+        if (age < -5L) {
+            return "没改瞄准：融合位姿时间在未来（两机时基不一致）。" +
+                "现在可先对齐两机时钟，再回工作台「刷新融合」。"
+        }
+        val ageText = dataAgeText(nowUnix, state.fuseUpdatedUnix) ?: "时间未知"
+        return "没改瞄准：融合位姿$STALE_AGE_TAG（$ageText，阈值 " +
+            "${GatewayController.FUSE_TTL_SEC} 秒）。" +
+            "现在可回工作台「刷新融合」再试，或改用手部/步进瞄准。"
+    }
 
     private fun num(obj: JsonObject?, key: String): Double? {
         val el: JsonElement = obj?.get(key) ?: return null
@@ -597,7 +666,7 @@ object GatewayFormat {
         if (state.panoramaText.isBlank()) {
             return "未取（在「头顶」配对后刷新全景）· $host:$port"
         }
-        val suffix = if (state.panoramaStale) "（未联网·上次结果）" else ""
+        val suffix = if (state.panoramaStale) STALE_OFFLINE_TAG else ""
         return "$host:$port · ${state.panoramaText}$suffix"
     }
 
@@ -627,7 +696,7 @@ object GatewayFormat {
     ): String? {
         if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
         if (state.hardwareText.isBlank()) return null
-        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) "（状态已陈旧）" else ""
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) STALE_AGE_TAG else ""
         return prefix + state.hardwareText
     }
 
@@ -639,7 +708,7 @@ object GatewayFormat {
     ): String? {
         if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
         if (state.statusText.isBlank()) return null
-        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) "（状态已陈旧）" else ""
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) STALE_AGE_TAG else ""
         return prefix + state.statusText
     }
 
@@ -738,7 +807,7 @@ object GatewayFormat {
     fun fusedAimTarget(
         state: GatewayUiState,
         nowUnix: Long,
-        maxAgeSec: Long = 10L,
+        maxAgeSec: Long = GatewayController.FUSE_TTL_SEC,
     ): Pair<Double, Double>? {
         val az = state.fusedAzDeg ?: return null
         val alt = state.fusedAltDeg ?: return null
@@ -926,6 +995,10 @@ class GatewayController(
         const val STATUS_POLL_MS = 2_000L
         const val FUSE_POLL_MS = 2_000L
         const val PASSES_POLL_MS = 60_000L
+        /** 融合位姿可指向的最大年龄；HUD 与面板共用，不各写一个 10。 */
+        const val FUSE_TTL_SEC = 10L
+        /** 过境列表仍算新鲜的最大年龄：三个轮询周期，留出一次慢回执。 */
+        const val PASSES_TTL_SEC = 3 * PASSES_POLL_MS / 1000L
     }
 
     private val mutableState = MutableStateFlow(GatewayUiState(host = initialHost))
@@ -1078,8 +1151,24 @@ class GatewayController(
         busy = false,
         panoramaText = "",
         passesText = "",
+        passesUpdatedUnix = 0L,
         panoramaStale = false,
         passesStale = false,
+        nextPassName = "",
+        nextPassRiseUnix = 0L,
+        nextPassPeakUnix = 0L,
+        nextPassRiseAzDeg = null,
+        nextPassMaxAltDeg = null,
+        nextPassDownlinkHz = null,
+        nextPassDownlinkMode = "",
+        nextPassTrack = emptyList(),
+        passChoices = emptyList(),
+        passChoiceIndex = 0,
+        authorityLatDeg = null,
+        authorityLonDeg = null,
+        weatherText = "",
+        tonightText = "",
+        authorityClockText = "",
         sdrText = "",
         sdrHeld = false,
         sdrLeaseId = "",
@@ -1091,6 +1180,10 @@ class GatewayController(
         statusUpdatedElapsedMs = null,
         statusStale = false,
         fuseText = "",
+        fusedAzDeg = null,
+        fusedAltDeg = null,
+        fuseUpdatedUnix = 0L,
+        fuseStale = false,
         rosterText = "",
         posesText = "",
     )
@@ -1421,6 +1514,7 @@ class GatewayController(
                 it.copy(
                     busy = false,
                     passesText = summary,
+                    passesUpdatedUnix = nowUnix,
                     passesStale = false,
                     passChoices = targets,
                 ),
@@ -1475,17 +1569,27 @@ class GatewayController(
         reason: String,
     ): GatewayUiState {
         if (!hasLast) {
-            return state.copy(
-                busy = false,
-                status = "${kind}失败：$reason（无上次结果，请回看包内内容）")
+            val status = if (kind == "融合位姿") {
+                "融合位姿失败：$reason。" +
+                    "现在可回工作台「刷新融合」重试，或确认手机端正在发送位姿。"
+            } else {
+                "${kind}失败：$reason（无上次结果，请回看包内内容）"
+            }
+            return state.copy(busy = false, status = status)
         }
         val prefix = if (stale) "仍未联网" else "未联网"
-        val next = state.copy(
-            busy = false,
-            status = "$prefix：${kind}显示上次结果（$reason）")
+        // 融合位姿保留「融合位姿失败」前缀（其它面板沿用「未联网：…上次结果」），
+        // 但陈旧标签仍统一走 GatewayFormat.STALE_OFFLINE_TAG。
+        val status = if (kind == "融合位姿") {
+            "融合位姿失败：$reason${GatewayFormat.STALE_OFFLINE_TAG}"
+        } else {
+            "$prefix：${kind}显示上次结果（$reason）"
+        }
+        val next = state.copy(busy = false, status = status)
         return when (kind) {
             "全景" -> next.copy(panoramaStale = true)
             "过境" -> next.copy(passesStale = true)
+            "融合位姿" -> next.copy(fuseStale = true)
             else -> next.copy(statusStale = true)
         }
     }
@@ -1499,7 +1603,10 @@ class GatewayController(
         val client = readyClient(request) ?: return
         if (!silent && !begin(request, "读取融合位姿中…")) return
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
-            failIfCurrent("融合位姿失败：${e.message}", request)
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.fuseStale,
+                    current.fuseText.isNotBlank(), "融合位姿", e.message ?: "未知错误")
+            }
         }) {
             val json = client.fusedPose(request.token)
             Triple(
@@ -1517,6 +1624,7 @@ class GatewayController(
                 fusedAltDeg = fix?.second,
                 // 不可用时清零时间戳：HUD 不会拿上一次的有效指向继续用。
                 fuseUpdatedUnix = if (fix != null) atUnix else 0L,
+                fuseStale = false,
                 // 后台轮询不覆盖用户正在看的操作提示。
                 status = if (silent) it.status else "融合位姿已更新")
         }

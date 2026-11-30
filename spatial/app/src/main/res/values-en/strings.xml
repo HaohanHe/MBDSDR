@@ -48,4 +48,14 @@
     <string name="btn_this_moment">This moment</string>
     <string name="btn_reset_layout">Reset layout</string>
     <string name="btn_pick_dir">Pick bundle folder</string>
+    <string name="btn_head_readout_on">Gaze readout on</string>
+    <string name="btn_head_readout_off">Gaze readout off</string>
+    <string name="btn_lock_aim">Lock aim</string>
+    <string name="btn_unlock_aim">Unlock</string>
+    <string name="hud_gaze_title">Gaze readout</string>
+    <string name="hud_gaze_anchor">Camera-anchored · stays in view when looking up</string>
+    <string name="hud_gaze_aim">Aiming: %1$s</string>
+    <string name="hud_lock_hint">Hold aim within 4° for 1.2 s to lock; or tap “Lock aim”</string>
+    <string name="hud_lock_title">%1$s · locked</string>
+    <string name="hud_lock_source">Lock source: %1$s · tap “Unlock” on the HUD to release</string>
 </resources>
