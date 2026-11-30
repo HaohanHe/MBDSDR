@@ -35,6 +35,8 @@ class _EmptyTle extends TleClient {
 
 class _NoopLocation implements LocationService {
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   LocationStatus get status => LocationStatus.available;
   @override
   Station? get station => _station;

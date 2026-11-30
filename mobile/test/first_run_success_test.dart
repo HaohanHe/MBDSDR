@@ -64,6 +64,8 @@ class _MemSecure implements SecureStore {
 /// 固定站址的系统定位（中性示例坐标 0,0）。
 class _SystemLocation implements LocationService {
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   LocationStatus get status => LocationStatus.available;
   @override
   Station? get station => StationObservation(
@@ -83,6 +85,8 @@ class _SystemLocation implements LocationService {
 
 /// 权限被永久拒绝：无站址，只能引导去系统设置。
 class _DeniedLocation implements LocationService {
+  @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
   @override
   LocationStatus get status => LocationStatus.deniedForever;
   @override

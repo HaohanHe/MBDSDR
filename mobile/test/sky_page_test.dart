@@ -19,6 +19,8 @@ import 'package:mbdsdr_mobile/services/tle_client.dart';
 
 class _DeniedLocation implements LocationService {
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   LocationStatus get status => LocationStatus.deniedForever;
   @override
   Station? get station => null;
@@ -33,6 +35,8 @@ class _DeniedLocation implements LocationService {
 }
 
 class _AvailableLocation implements LocationService {
+  @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
   @override
   LocationStatus get status => LocationStatus.available;
   @override
@@ -76,6 +80,8 @@ class _FakeTleClient extends TleClient {
 
 /// 记录 resolve 次数：切 TLE 分组不应重复解析定位。
 class _CountingLocation implements LocationService {
+  @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
   int resolves = 0;
 
   @override
@@ -103,6 +109,8 @@ class _CountingLocation implements LocationService {
 /// 首次定位永不返回：页面必须说「正在获取位置…」，不得谎称未开启。
 class _HangingLocation implements LocationService {
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   LocationStatus get status => LocationStatus.locating;
   @override
   Station? get station => null;
@@ -118,6 +126,8 @@ class _HangingLocation implements LocationService {
 
 /// 服务/权限正常但这次拿不到位置：应给「重试定位」而不是系统设置。
 class _UnavailableLocation implements LocationService {
+  @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
   int resolves = 0;
 
   @override

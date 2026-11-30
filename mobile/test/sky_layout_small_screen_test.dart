@@ -16,6 +16,8 @@ import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
 
 class _AvailableLocation implements LocationService {
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   LocationStatus get status => LocationStatus.available;
   @override
   Station? get station => StationObservation(
