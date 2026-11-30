@@ -11,8 +11,11 @@
 2. **角色**：`lens`（镜头粗指向）/ `eyepiece`（目镜认星）/ `handheld`（手持只读）
    / `headset`（空间化只读）。角色不符就拒绝对应动作。
 3. **只读 + 位姿**：`/panorama`、`/passes`、`/status`、`/spectrum`、`/roster`、
-   `/poses`、`/fuse` 是读；
-   只有 `lens/eyepiece` 能 `POST /pose`。**没有任何写硬件/改站址/调谐端点**——
+   `/poses`、`/captures/<frame_id>`、`/fuse` 是读；
+   只有 `lens/eyepiece` 能 `POST /pose`。`/pose` 可带可选 `capture`
+   （`mbdsdr.camera-capture/1`：拍摄时刻 + 设备/镜头标识 + 帧 SHA/尺寸 + base64
+   JPEG）；图像字节移入有界内存存储，`/poses` 只回元数据，原图走
+   `GET /captures/<frame_id>`。**没有任何写硬件/改站址/调谐端点**——
    那些仍归桌面权威端。
 4. **多机融合**：`/fuse` 把两条位姿喂给 `sky_pointing.fuse_poses`（与
    `sky_pose_fuse` 工具同一内核）；不可用时 `valid=false` + 原因，不猜朝向。
@@ -36,10 +39,14 @@
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import hmac
 import ipaddress
 import json
 import math
+import re
 import secrets
 import threading
 import time
@@ -52,6 +59,7 @@ from urllib.parse import urlparse
 __all__ = [
     "ROLES",
     "POSE_ROLES",
+    "CAPTURE_SCHEMA",
     "SDR_LEASE_SCHEMA",
     "SDR_LEASE_SCHEMA_V2",
     "SDR_LEASE_ROLES",
@@ -94,6 +102,16 @@ DEFAULT_SDR_LEASE_TTL_S = 300.0
 _LEASE_ID_MAX_LEN = 128
 POSE_MAX_AGE_S = 300.0
 _POSES_LIMIT = 64
+#: 手机相机观测帧（挂在 `sky-pose/1.capture`）的稳定 schema。
+CAPTURE_SCHEMA = "mbdsdr.camera-capture/1"
+#: 单帧解码后的上限；更大一律拒收，不截断、不下采样冒充原图。
+CAPTURE_MAX_BYTES = 1024 * 1024
+_CAPTURE_ID_MAX_LEN = 128
+#: 只在内存里保留最近几帧；`/poses` 永远不带图像字节。
+_CAPTURES_LIMIT = 8
+_CAPTURE_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+#: 请求体上限：1 MiB 帧 base64（≈1.33 MiB）+ JSON 元数据，4 MiB 留足余量。
+_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 
 
 def _utc_now() -> datetime:
@@ -505,6 +523,163 @@ def _normalize_lease_id(value: Any) -> Optional[str]:
     return lease_id
 
 
+def _validate_capture(payload: Any,
+                      now: float) -> Tuple[Optional[Dict[str, Any]], str]:
+    """`mbdsdr.camera-capture/1` 体检；合法返回规范化字典（含 `_frame_bytes`）。
+
+    历史上 `/pose` 只认 sky-pose/1 的固定字段，未知键会被静默丢掉；这里
+    显式校验 capture，避免手机以为上报了、桌面却什么都收不到。
+    """
+    if not isinstance(payload, dict):
+        return None, "capture 必须是对象（或省略）"
+    if str(payload.get("schema") or "") != CAPTURE_SCHEMA:
+        return None, f"capture.schema 必须是 {CAPTURE_SCHEMA}"
+    frame_id = payload.get("frame_id")
+    if (not isinstance(frame_id, str) or not frame_id.strip()
+            or len(frame_id) > _CAPTURE_ID_MAX_LEN):
+        return None, "capture.frame_id 必须是非空且 ≤128 字符的字符串"
+    captured = _finite(payload.get("captured_at_utc"))
+    if captured is None:
+        return None, "capture.captured_at_utc 必须是 Unix 秒"
+    if abs(now - captured) > POSE_MAX_AGE_S:
+        return None, f"capture.captured_at_utc 与权威端时钟相差超过 {POSE_MAX_AGE_S:g}s"
+    time_basis = payload.get("time_basis")
+    if time_basis not in ("app_clock_mid_take_picture",
+                          "exif_datetime_original"):
+        return None, "capture.time_basis 必须是受支持的时间来源"
+    window = _finite(payload.get("capture_window_ms"))
+    if window is None or not (0.0 <= window <= 60_000.0):
+        return None, "capture.capture_window_ms 必须在 [0, 60000]"
+    uncertainty = _finite(payload.get("timestamp_uncertainty_ms"))
+    if uncertainty is None or not (0.0 <= uncertainty <= 30_000.0):
+        return None, "capture.timestamp_uncertainty_ms 必须在 [0, 30000]"
+
+    camera = payload.get("camera")
+    if not isinstance(camera, dict):
+        return None, "capture.camera 必须是对象"
+    name = camera.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 128:
+        return None, "capture.camera.name 必须是非空且 ≤128 字符的字符串"
+    direction = camera.get("lens_direction")
+    if direction not in ("front", "back", "external"):
+        return None, "capture.camera.lens_direction 必须是 front/back/external"
+    lens_type = camera.get("lens_type")
+    if lens_type not in ("wide", "telephoto", "ultraWide", "unknown"):
+        return None, "capture.camera.lens_type 必须是 wide/telephoto/ultraWide/unknown"
+    orientation = camera.get("sensor_orientation_deg")
+    if (isinstance(orientation, bool) or not isinstance(orientation, int)
+            or orientation not in (0, 90, 180, 270)):
+        return None, "capture.camera.sensor_orientation_deg 必须是 0/90/180/270"
+
+    lens = payload.get("lens")
+    if not isinstance(lens, dict):
+        return None, "capture.lens 必须是对象"
+    scene = lens.get("scene")
+    if scene not in ("wide", "standard", "telephoto", "periscope"):
+        return None, "capture.lens.scene 必须是 wide/standard/telephoto/periscope"
+    zooms: Dict[str, float] = {}
+    for key in ("requested_zoom", "applied_zoom", "min_zoom", "max_zoom"):
+        value = _finite(lens.get(key))
+        if value is None or not (0.0 < value <= 200.0):
+            return None, f"capture.lens.{key} 必须在 (0, 200]"
+        zooms[key] = float(value)
+    if zooms["min_zoom"] > zooms["max_zoom"]:
+        return None, "capture.lens.min_zoom 不能大于 max_zoom"
+    if not (zooms["min_zoom"] - 1e-6
+            <= zooms["applied_zoom"] <= zooms["max_zoom"] + 1e-6):
+        return None, "capture.lens.applied_zoom 必须在 [min_zoom, max_zoom]"
+    optical = lens.get("optical_confirmed")
+    if not isinstance(optical, bool):
+        return None, "capture.lens.optical_confirmed 必须是布尔"
+    zoom_readback = lens.get("zoom_readback", False)
+    if not isinstance(zoom_readback, bool):
+        return None, "capture.lens.zoom_readback 必须是布尔"
+
+    image = payload.get("image")
+    if not isinstance(image, dict):
+        return None, "capture.image 必须是对象"
+    mime = image.get("mime")
+    if mime not in ("image/jpeg", "image/png"):
+        return None, "capture.image.mime 必须是 image/jpeg 或 image/png"
+    if image.get("encoding") != "base64":
+        return None, "capture.image.encoding 必须是 base64"
+    width = image.get("width_px")
+    height = image.get("height_px")
+    for label, value in (("width_px", width), ("height_px", height)):
+        if (isinstance(value, bool) or not isinstance(value, int)
+                or not (1 <= value <= 20_000)):
+            return None, f"capture.image.{label} 必须是 1..20000 的整数"
+    byte_length = image.get("byte_length")
+    if (isinstance(byte_length, bool) or not isinstance(byte_length, int)
+            or not (1 <= byte_length <= CAPTURE_MAX_BYTES)):
+        return None, f"capture.image.byte_length 必须在 1..{CAPTURE_MAX_BYTES}"
+    digest = image.get("sha256")
+    if not isinstance(digest, str) or not _CAPTURE_SHA256_RE.fullmatch(digest):
+        return None, "capture.image.sha256 必须是 64 位小写 hex"
+    data = image.get("data")
+    if not isinstance(data, str) or not data:
+        return None, "capture.image.data 必须是非空 base64 字符串"
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        return None, "capture.image.data 不是合法 base64"
+    if len(raw) != byte_length:
+        return None, "capture.image.byte_length 与 data 解码长度不一致"
+    if len(raw) > CAPTURE_MAX_BYTES:
+        return None, f"capture.image 解码后超过 {CAPTURE_MAX_BYTES} 字节"
+    if hashlib.sha256(raw).hexdigest() != digest:
+        return None, "capture.image.sha256 与帧内容不一致"
+    if not isinstance(image.get("downscaled"), bool):
+        return None, "capture.image.downscaled 必须是布尔"
+    quality = image.get("jpeg_quality")
+    if (isinstance(quality, bool) or not isinstance(quality, int)
+            or not (1 <= quality <= 100)):
+        return None, "capture.image.jpeg_quality 必须是 1..100 的整数"
+    source_dims: Dict[str, int] = {}
+    for key in ("source_width_px", "source_height_px"):
+        value = image.get(key)
+        if (isinstance(value, bool) or not isinstance(value, int)
+                or not (1 <= value <= 20_000)):
+            return None, f"capture.image.{key} 必须是 1..20000 的整数"
+        source_dims[key] = value
+
+    return {
+        "schema": CAPTURE_SCHEMA,
+        "frame_id": frame_id.strip(),
+        "captured_at_utc": float(captured),
+        "time_basis": time_basis,
+        "capture_window_ms": float(window),
+        "timestamp_uncertainty_ms": float(uncertainty),
+        "camera": {
+            "name": name.strip(),
+            "lens_direction": direction,
+            "lens_type": lens_type,
+            "sensor_orientation_deg": int(orientation),
+        },
+        "lens": {
+            "scene": scene,
+            "requested_zoom": zooms["requested_zoom"],
+            "applied_zoom": zooms["applied_zoom"],
+            "min_zoom": zooms["min_zoom"],
+            "max_zoom": zooms["max_zoom"],
+            "zoom_readback": zoom_readback,
+            "optical_confirmed": optical,
+        },
+        "image": {
+            "mime": mime,
+            "width_px": int(width),
+            "height_px": int(height),
+            "source_width_px": source_dims["source_width_px"],
+            "source_height_px": source_dims["source_height_px"],
+            "byte_length": int(byte_length),
+            "sha256": digest,
+            "downscaled": image.get("downscaled"),
+            "jpeg_quality": int(quality),
+            "_frame_bytes": raw,
+        },
+    }, ""
+
+
 def _validate_pose(payload: Any, device: Device,
                    now: float) -> Tuple[Optional[Dict[str, Any]], str]:
     """`sky-pose/1` 体检；合法返回规范化字典，否则给稳定原因。"""
@@ -571,7 +746,14 @@ def _validate_pose(payload: Any, device: Device,
             "separation_deg": None if sep is None else float(sep),
         }
 
-    return {
+    capture = payload.get("capture")
+    capture_v = None
+    if capture is not None:
+        capture_v, why = _validate_capture(capture, now)
+        if capture_v is None:
+            return None, why
+
+    pose = {
         "schema": "sky-pose/1",
         "source": source,
         "role": role,
@@ -582,7 +764,10 @@ def _validate_pose(payload: Any, device: Device,
         "roll_deg": float(roll),
         "fov_deg": fov_v,
         "identification": ident_v,
-    }, ""
+    }
+    if capture_v is not None:
+        pose["capture"] = capture_v
+    return pose, ""
 
 
 class DeviceGateway:
@@ -620,6 +805,10 @@ class DeviceGateway:
         self._allow_live = bool(allow_live)
         self._poses: Dict[str, Dict[str, Any]] = {}
         self._poses_lock = threading.Lock()
+        #: 相机观测帧字节（帧 id → {device_id, mime, bytes}），有界 FIFO。
+        #: `/poses` 只回元数据；原图走 `GET /captures/<frame_id>`。
+        self._captures: Dict[str, Dict[str, Any]] = {}
+        self._captures_lock = threading.Lock()
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -633,6 +822,30 @@ class DeviceGateway:
     def sdr_lease_endpoint(self) -> Optional[Tuple[str, int]]:
         """当前 rtl_tcp 地址（未配置/非法为 None）。"""
         return self._rtl_tcp_endpoint()
+
+    def _store_capture(self, capture: Dict[str, Any],
+                       device_id: str) -> None:
+        """把一帧图像移入有界内存存储；pose 里只留元数据。"""
+        image = capture.get("image") or {}
+        raw = image.pop("_frame_bytes", None)
+        image["stored"] = raw is not None
+        if raw is None:
+            return
+        with self._captures_lock:
+            self._captures[capture["frame_id"]] = {
+                "device_id": device_id,
+                "mime": image.get("mime"),
+                "bytes": raw,
+            }
+            while len(self._captures) > _CAPTURES_LIMIT:
+                oldest = next(iter(self._captures))
+                self._captures.pop(oldest, None)
+
+    def capture_frame(self, frame_id: str) -> Optional[Dict[str, Any]]:
+        """按帧 id 取回捕获（含 `mime`/`bytes`/`device_id`）；没有就是 None。"""
+        with self._captures_lock:
+            row = self._captures.get(str(frame_id))
+            return None if row is None else dict(row)
 
     def recent_poses(self) -> List[Dict[str, Any]]:
         with self._poses_lock:
@@ -756,6 +969,9 @@ class DeviceGateway:
                 return status, self._json({
                     "ok": False, "error": "bad_pose", "reason": why,
                 }), "application/json"
+            capture = pose.get("capture")
+            if capture is not None:
+                self._store_capture(capture, device.device_id)
             pose["received_at"] = _iso(_utc_now())
             with self._poses_lock:
                 self._poses[device.device_id] = pose
@@ -773,6 +989,18 @@ class DeviceGateway:
                 "schema": "mbdsdr.sky-poses/1",
                 "poses": self.recent_poses(),
             }), "application/json"
+
+        if route.startswith("/captures/"):
+            if method != "GET":
+                return 405, self._json({"ok": False, "error": "method_not_allowed"}), "application/json"
+            frame_id = route[len("/captures/"):]
+            row = self.capture_frame(frame_id)
+            if row is None:
+                return 404, self._json({
+                    "ok": False, "error": "capture_not_found",
+                    "reason": "没有该帧（未收到/已淘汰）；先 POST /pose 带 capture",
+                }), "application/json"
+            return 200, row["bytes"], str(row.get("mime") or "image/jpeg")
 
         if route == "/passes":
             if method != "GET":
@@ -1042,9 +1270,16 @@ class DeviceGateway:
 
             def _handle(self, method: str):
                 length = int(self.headers.get("Content-Length") or 0)
-                body = self.rfile.read(length) if length > 0 else b""
-                status, raw, ctype = gateway.dispatch(
-                    method, self.path, body, dict(self.headers))
+                if length > _MAX_REQUEST_BYTES:
+                    status, raw, ctype = 413, gateway._json({
+                        "ok": False,
+                        "error": "payload_too_large",
+                        "reason": f"请求体超过 {_MAX_REQUEST_BYTES} 字节",
+                    }), "application/json"
+                else:
+                    body = self.rfile.read(length) if length > 0 else b""
+                    status, raw, ctype = gateway.dispatch(
+                        method, self.path, body, dict(self.headers))
                 self.send_response(status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(raw)))

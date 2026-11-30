@@ -4,6 +4,10 @@
     <!-- 内置定位（geolocator）：过境预测测站坐标需要高精度定位；
          geolocator_android 合并清单只带 FOREGROUND_SERVICE_LOCATION，需显式声明本权限。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 相机采集（camera 插件）：指天页拍摄观测帧。required=false：无相机设备仍可安装，
+         打开相机面板时如实报错。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- DeviceGateway/ControlHub are user-configured LAN HTTP endpoints; targetSdk 36
          otherwise blocks them before pairing or status requests can run. -->
     <application

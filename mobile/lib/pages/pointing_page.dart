@@ -34,6 +34,9 @@ import '../astro/asterism_overlay.dart';
 import '../astro/coordinates.dart';
 import '../astro/dso.dart';
 import '../astro/sgp4.dart';
+import '../camera/camera_capture_service.dart';
+import '../camera/camera_scene.dart';
+import '../camera/captured_frame.dart';
 import '../astro/sky_assets.dart';
 import '../astro/sky_projection.dart';
 import '../astro/sky_transform.dart';
@@ -43,6 +46,7 @@ import '../models/satellite.dart';
 import '../services/device_gateway_client.dart';
 import '../services/orientation_service.dart';
 import '../services/pose_reporter.dart';
+import '../widgets/camera_capture_sheet.dart';
 import '../widgets/empty_state.dart';
 
 /// 三档视场（度，按短边）：广角找星 / 常规 / 望远镜视场。
@@ -135,6 +139,7 @@ class PointingPage extends StatefulWidget {
     this.minFrame = const Duration(milliseconds: 70),
     this.sensorTimeout = const Duration(milliseconds: 1500),
     this.poseReporter,
+    this.cameraCaptureService,
     this.autoReportPeriod = const Duration(seconds: 1),
   });
 
@@ -161,6 +166,9 @@ class PointingPage extends StatefulWidget {
 
   /// 已配对时的位姿上报器（lens/eyepiece）。null = 不显示上报控件。
   final PoseReporter? poseReporter;
+
+  /// 相机取帧服务；测试可注入，默认走真实 `camera` 插件。
+  final CameraCaptureService? cameraCaptureService;
 
   /// 自动连续上报的周期（默认 1 Hz；测试可缩短）。
   final Duration autoReportPeriod;
@@ -264,6 +272,14 @@ class _PointingPageState extends State<PointingPage> {
   /// 上报中标志与最近一次结果（成功/失败都如实写在这一行，不弹假成功）。
   bool _poseBusy = false;
   String? _poseNote;
+
+  /// 相机取帧服务（懒创建；只有用户打开相机面板才会碰平台通道）。
+  late final CameraCaptureService _cameraService =
+      widget.cameraCaptureService ?? CameraCaptureService();
+
+  /// 最近拍到的一帧与上报结果；只在拍过之后显示顶部缩略条。
+  CapturedFrame? _lastCapture;
+  String? _captureNote;
 
   /// 自动连续上报（M3.1 后续）：显式开关，默认关闭；只复用 [PoseReporter]，
   /// 不引入后台服务。传感器读不到时跳过该拍，不补 0°；条件失效则自动停。
@@ -374,6 +390,82 @@ class _PointingPageState extends State<PointingPage> {
       hip: id.hip > 0 ? id.hip : null,
       separationDeg: id.separationDeg,
     );
+  }
+
+  /// 打开相机采集弹层。相机只在用户显式打开后才启动（不后台常驻）。
+  Future<void> _openCameraSheet() async {
+    final PoseReporter? reporter = widget.poseReporter;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTokens.bgBar,
+      builder: (BuildContext context) => FractionallySizedBox(
+        heightFactor: 0.92,
+        child: CameraCaptureSheet(
+          service: _cameraService,
+          initialScene: _lastCapture?.scene ?? CameraScene.wide,
+          initialFrame: _lastCapture,
+          onCaptured: _onCaptured,
+          onCaptureAndReport: reporter == null ? null : _reportCapture,
+          reportAvailable: reporter?.available ?? false,
+          reportDisabledReason: reporter?.unavailableReason,
+        ),
+      ),
+    );
+  }
+
+  void _onCaptured(CapturedFrame frame) {
+    if (!mounted) return;
+    setState(() {
+      _lastCapture = frame;
+      _captureNote = '未上报';
+    });
+  }
+
+  /// 把最近一帧与当前姿态组织成 `sky-pose/1 + capture` 上报。
+  ///
+  /// 姿态取上报瞬间的最新传感器样本（不是曝光同步值）；`t_utc` 用帧的
+  /// 拍摄时刻。缺航向/俯仰就拒绝上报，帧只留在本机。
+  Future<void> _reportCapture(CapturedFrame frame) async {
+    final PoseReporter? reporter = widget.poseReporter;
+    if (reporter == null) {
+      throw const DeviceGatewayException('没有位姿上报器，观测帧只保存在本机');
+    }
+    final double? heading = _orientation.heading;
+    final double? pitch = _orientation.pitch;
+    if (heading == null || pitch == null) {
+      throw DeviceGatewayException(
+        '缺少${heading == null ? '罗盘航向' : 'IMU 俯仰角'}，观测帧只保存在本机',
+      );
+    }
+    final double az = _effectiveHeading(heading);
+    try {
+      await reporter.report(
+        headingDeg: az,
+        pitchDeg: pitch,
+        rollDeg: _orientation.roll,
+        accuracyDeg: headingSpreadDeg(_recentHeadings),
+        identification: _currentIdentification(reporter),
+        capturedAtUtc: frame.capturedAtUtc,
+        capture: frame.toCaptureJson(),
+      );
+      if (!mounted) return;
+      setState(
+        () => _captureNote =
+            '已上报 · ${frame.scene.label} '
+            '${frame.appliedZoom.toStringAsFixed(1)}x',
+      );
+    } on DeviceGatewayException catch (e) {
+      if (mounted) {
+        setState(() => _captureNote = '上报失败：${e.message}（帧只在本机）');
+      }
+      rethrow;
+    } catch (e) {
+      if (mounted) {
+        setState(() => _captureNote = '上报失败：$e（帧只在本机）');
+      }
+      rethrow;
+    }
   }
 
   void _resetManualOffset() => setState(() => _manualOffsetDeg = 0);
@@ -511,6 +603,16 @@ class _PointingPageState extends State<PointingPage> {
         backgroundColor: AppTokens.bgBar,
         title: const Text('指天视图', style: AppTokens.appTitle),
         actions: <Widget>[
+          IconButton(
+            key: const Key('pointing-camera-button'),
+            tooltip: '相机采集',
+            onPressed: _openCameraSheet,
+            icon: const Icon(
+              Icons.photo_camera_outlined,
+              color: AppTokens.accent,
+              size: AppTokens.iconSizeInlineLg,
+            ),
+          ),
           TextButton.icon(
             key: const Key('pointing-fov-button'),
             onPressed: _cycleFov,
@@ -720,19 +822,32 @@ class _PointingPageState extends State<PointingPage> {
               left: AppTokens.spacingM,
               right: AppTokens.spacingM,
               top: AppTokens.spacingM,
-              child: _StatusRow(
-                heading: heading,
-                pitch: pitch,
-                fov: _fov,
-                starCount: overlay.starScreenPoints.length,
-                dsoCount: overlay.dsos.length,
-                dsoError: assets.dsoError,
-                segmentCount: overlay.segmentCount,
-                license: assets.license,
-                spreadDeg: spreadDeg,
-                manualOffsetDeg: _manualOffsetDeg,
-                namesAvailable: assets.hasStarNames,
-                namesError: assets.namesError,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _StatusRow(
+                    heading: heading,
+                    pitch: pitch,
+                    fov: _fov,
+                    starCount: overlay.starScreenPoints.length,
+                    dsoCount: overlay.dsos.length,
+                    dsoError: assets.dsoError,
+                    segmentCount: overlay.segmentCount,
+                    license: assets.license,
+                    spreadDeg: spreadDeg,
+                    manualOffsetDeg: _manualOffsetDeg,
+                    namesAvailable: assets.hasStarNames,
+                    namesError: assets.namesError,
+                  ),
+                  if (_lastCapture != null) ...<Widget>[
+                    const SizedBox(height: AppTokens.spacingS),
+                    _CaptureStrip(
+                      frame: _lastCapture!,
+                      note: _captureNote,
+                    ),
+                  ],
+                ],
               ),
             ),
             Positioned(
@@ -777,6 +892,75 @@ class _PointingPageState extends State<PointingPage> {
         ? '罗盘波动未知'
         : '罗盘波动 ±${spreadDeg.toStringAsFixed(0)}°';
     return '已进入目标天区（±5°），$spreadText';
+  }
+}
+
+/// 顶部「刚拍到的这一帧」缩略条：镜头/倍率/时刻/尺寸 + 上报结果。
+///
+/// 只在真正拍过之后出现；没有帧时不占高度，不伪造占位图。
+class _CaptureStrip extends StatelessWidget {
+  const _CaptureStrip({required this.frame, required this.note});
+
+  final CapturedFrame frame;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('pointing-capture-strip'),
+      padding: const EdgeInsets.all(AppTokens.spacingS),
+      decoration: BoxDecoration(
+        color: AppTokens.card3,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: AppTokens.cardEdge),
+      ),
+      child: Row(
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+            child: Image.memory(
+              frame.uploadBytes,
+              width: 36,
+              height: 36,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+            ),
+          ),
+          const SizedBox(width: AppTokens.spacingM),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '${frame.scene.label} · '
+                  '${frame.appliedZoom.toStringAsFixed(1)}x · '
+                  '${frame.opticalConfirmed ? '光学确认' : '光学未确认'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTokens.auxiliary.copyWith(
+                    color: AppTokens.textPrimary,
+                  ),
+                ),
+                Text(
+                  '${frame.localTimeText} ±'
+                  '${frame.timestampUncertaintyMs.toStringAsFixed(0)} ms · '
+                  '${frame.widthPx}×${frame.heightPx}'
+                  '${note == null ? '' : ' · $note'}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTokens.auxiliary.copyWith(
+                    color: note != null && note!.startsWith('上报失败')
+                        ? AppTokens.warning
+                        : AppTokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
