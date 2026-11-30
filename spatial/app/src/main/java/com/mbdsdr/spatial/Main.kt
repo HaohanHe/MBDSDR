@@ -41,11 +41,15 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import com.mbdsdr.spatial.sky.angularDiameterToRadius
 import com.mbdsdr.spatial.sky.quatPointing
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.AnchorEntity
+import com.pico.spatial.core.ecs.anchor.AnchorTarget
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.hand.HandTrackingData
 import com.pico.spatial.tracking.hand.HandTrackingProvider
@@ -364,9 +368,11 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             } else {
                 state.bundle = null
                 state.error = if (text == null) {
-                    "无法读取包内 bundle.json（目录中不存在或不可读）"
+                    "没加载成功：目录里找不到可读的 bundle.json。" +
+                        "现在可重新选择观测包目录，确认根目录有 bundle.json 且可读。"
                 } else {
-                    state.store.lastError
+                    "没加载成功：${state.store.lastError ?: "未知错误"}。" +
+                        "现在可重新选择观测包目录，或换一个完整的观测包。"
                 }
             }
         }
@@ -681,6 +687,17 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 )
                 HardwareModelGallery()
             }
+            // 按钮变灰也要说明「没做成什么」和「现在能做什么」。
+            val audioDisabledReason = when {
+                state.audioStopUnknown -> null
+                audio != null && audioUri != null -> null
+                bundle == null -> "播放不可用：还没有加载观测包。" +
+                    "现在可点「选择观测包目录」加载包含 bundle.json 的整个目录。"
+                audio == null -> "播放不可用：这个观测包没有录音条目。" +
+                    "现在可换一个带录音的包，或先用「听见」看频谱。"
+                else -> "播放不可用：包内录音路径无效。" +
+                    "现在可重新选择观测包目录，并确认 audio/ 下的文件存在。"
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -728,15 +745,24 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            if (audio != null && audioUri == null) {
+            audioDisabledReason?.let {
                 Text(
-                    text = "包内录音不存在或路径无效",
+                    text = it,
                     style = UiType.Body,
-                    color = PicoTheme.colorScheme.error,
+                    color = UiTokens.Honest,
                 )
             }
             state.audioError?.let {
                 Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
+                Text(
+                    text = if (state.audioStopUnknown) {
+                        "现在可点「重试停止」；若仍失败，重新选择观测包目录后再播放。"
+                    } else {
+                        "现在可点「播放」重试；若反复失败，重新选择观测包目录。"
+                    },
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
             }
             Text(
                 text = selectionText(selectedNow),
@@ -862,6 +888,20 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
                 style = UiType.Body,
             )
         }
+        if (!playable) {
+            Text(
+                text = when {
+                    bundle == null -> "回放不可用：还没有加载观测包。" +
+                        "现在可点「选择观测包目录」加载含 bundle.json 的目录。"
+                    (spectrum?.frames?.size ?: 0) < 2 -> "回放不可用：包内频谱帧不足 2 帧。" +
+                        "现在可加载其它观测包，或先看静态首帧。"
+                    else -> "回放不可用：谱段时长为 0。" +
+                        "现在可加载其它观测包，或先用「回看」查看事件。"
+                },
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
+        }
     }
 }
 
@@ -952,8 +992,9 @@ class SpatialApplication : Application() {
 @SuppressLint("CustomSplashScreen") class ImmersiveActivity : SpatialLaunchActivity()
 /**
  * 沉浸主体验：Full Space 里整个空间即真实天球。
- * 头部转动由 SDK 相机天然承担；瞄准用 HUD 步进（方位/高度），
- * 瞄准方向反解赤道坐标后角距匹配命名星——「指哪颗，说哪颗」。
+ * 头部转动由 SDK 相机天然承担；瞄准支持手部/手机指 + HUD 步进，
+ * 指到 4° 内保持 1.2 秒即锁定（也可点「锁定指向」），并给出环标与取消入口。
+ * 核心读数放在相机锚定面板，抬头看星时仍留在视野下方。
  * 所有读数来自 BaseSky 真实星表；无命名星时如实说「无命名星」。
  */
 @Composable
@@ -1005,8 +1046,6 @@ private fun ImmersiveRoot(state: ObservationState) {
         gwSite != null -> "权威端站址"
         else -> sites[siteIdx].third
     }
-    val lstHours = BaseSky.lstDeg(nowUnix, lon) / 15.0
-
     // 手部瞄准：抬起手/食指指向天空，直接用 AimPose 射线反解方位高度。
     // 不支持/未授权时如实报状态，HUD 步进仍可用（绝不假装手部已就绪）。
     var handAz by remember { mutableStateOf<Double?>(null) }
@@ -1069,6 +1108,14 @@ private fun ImmersiveRoot(state: ObservationState) {
     var tourFollowing by remember { mutableStateOf(false) }
     // 打开工作台/退出沉浸失败时如实显示，不能像以前那样把异常吞掉。
     var workbenchNote by remember { mutableStateOf<String?>(null) }
+    // 「指向即选」的锁定目标：只存名字，方位/高度每次按当前分钟重算。
+    var lock by remember { mutableStateOf<ImmersiveLock?>(null) }
+    // 手动取消后短暂压制自动锁定，避免手还指着同一颗星时立刻又被锁上。
+    var autoLockSuppressed by remember { mutableStateOf<String?>(null) }
+    // 相机锚定的紧凑读数：默认开，用户可关掉以换取纯星空视野。
+    var headReadoutOn by remember { mutableStateOf(true) }
+    var headAnchorEntity by remember { mutableStateOf<Entity?>(null) }
+    val readoutModel = remember { ImmersiveReadoutModel() }
 
     fun clearTour() {
         tour = emptyList()
@@ -1101,7 +1148,8 @@ private fun ImmersiveRoot(state: ObservationState) {
             context.startActivity(Intent(context, LaunchActivity::class.java))
             workbenchNote = null
         } catch (e: Exception) {
-            workbenchNote = "打开工作台失败：${e.message ?: e.javaClass.simpleName}"
+            workbenchNote = "打开工作台失败：${e.message ?: e.javaClass.simpleName}。" +
+                "现在可再点「工作台」重试；若仍失败，可点「退出沉浸」回主窗口。"
         }
     }
 
@@ -1114,7 +1162,8 @@ private fun ImmersiveRoot(state: ObservationState) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                workbenchNote = "退出沉浸失败：${e.message ?: e.javaClass.simpleName}"
+                workbenchNote = "退出沉浸失败：${e.message ?: e.javaClass.simpleName}。" +
+                    "现在可再点「退出沉浸」重试；若仍失败，可先点「工作台」从平面窗口返回。"
             }
         }
     }
@@ -1129,7 +1178,8 @@ private fun ImmersiveRoot(state: ObservationState) {
         val moved = SkyTour.reposition(current, nowUnix, lat, lon)
         if (moved == null) {
             tourFollowing = false
-            tourNote = "导览 ${tourIndex + 1}/${tour.size}：${current.zh} 位置暂不可算，已停止跟随"
+            tourNote = "导览 ${tourIndex + 1}/${tour.size}：${current.zh} 位置暂不可算，已停止跟随。" +
+                "现在可换站址/时间，或直接手动指向。"
             return@LaunchedEffect
         }
         if (moved.altDeg >= 0.0) {
@@ -1139,8 +1189,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                 String.format(java.util.Locale.US, " %.0f°", moved.altDeg)
         } else {
             tourFollowing = false
-            tourNote = "导览 ${tourIndex + 1}/${tour.size}：${current.zh} 已落到地平线下，" +
-                "按「下一站」换目标"
+            tourNote = "导览 ${tourIndex + 1}/${tour.size}：${current.zh} 已落到地平线下。" +
+                "现在可按「下一站」换目标，或手动指向别处。"
         }
     }
     val passTrack = state.gatewaySnapshot.nextPassTrack
@@ -1162,7 +1212,8 @@ private fun ImmersiveRoot(state: ObservationState) {
         },
         onEnded = { name ->
             followPass = false
-            passNote = "$name 已结束过境，已停止跟随（回工作台刷新过境）"
+            passNote = "$name 过境已结束，已停止跟随。" +
+                "现在可回工作台「刷新过境」，或点「换过境」看下一颗。"
         },
     )
 
@@ -1244,14 +1295,11 @@ private fun ImmersiveRoot(state: ObservationState) {
             )
         }
     }
-    LaunchedEffect(effectiveAz, effectiveAlt) { holder.setAim(effectiveAz, effectiveAlt) }
-
     val aimEq = SkyOrientation.eqFromWorld(
         SkyOrientation.worldDir(effectiveAz, effectiveAlt), nowUnix, lat, lon,
     )
     val aimed = BaseSky.nearestNamed(aimEq.first, aimEq.second, 4.0)
     val aimedBody = SolarSystem.nearestBody(aimEq.first, aimEq.second, nowUnix, 4.0)
-    val info = aimed?.let { BaseSky.namedInfo[it] }
     val aimLabel = aimedBody?.let {
         val kind = when (it.id) {
             "sun" -> "太阳"
@@ -1262,9 +1310,88 @@ private fun ImmersiveRoot(state: ObservationState) {
     } ?: aimed?.let { BaseSky.namedInfo[it]?.zh ?: it }
         ?: "无命名星/行星（角距 4° 内）"
 
+    // 指向即选：手指/手机指到 4° 内的命名星或行星后，保持 1.2 秒自动锁定；
+    // 也可在 HUD 点「锁定指向」。锁定的是名字，不是锁定时那一刻的坐标。
+    val liveTargetKey = aimedBody?.let { "body:${it.id}" } ?: aimed?.let { "star:$it" }
+    val targetKeyNow by rememberUpdatedState(liveTargetKey)
+    val handAzNow by rememberUpdatedState(handAz)
+    val handAltNow by rememberUpdatedState(handAlt)
+    val followHandNow by rememberUpdatedState(followHand)
+    LaunchedEffect(liveTargetKey, followHand, lock, autoLockSuppressed) {
+        val key = liveTargetKey ?: return@LaunchedEffect
+        if (!followHand || lock != null || key == autoLockSuppressed) return@LaunchedEffect
+        delay(1_200)
+        if (!followHandNow || lock != null || targetKeyNow != key) return@LaunchedEffect
+        val az = handAzNow ?: return@LaunchedEffect
+        val alt = handAltNow ?: return@LaunchedEffect
+        val target = resolveLockTarget(az, alt, nowUnix, lat, lon, "指向即选")
+        if (target?.key == key) {
+            lock = target
+            aimNote = "指向即选：已锁定 ${target.label}（保持指向 1.2 秒）。" +
+                "环标在天球上；点「取消锁定」恢复自由指向。"
+        }
+    }
+    // 手动取消后 5 秒内不自动重锁同一目标，避免「刚取消又被锁上」。
+    LaunchedEffect(autoLockSuppressed) {
+        if (autoLockSuppressed != null) {
+            delay(5_000)
+            autoLockSuppressed = null
+        }
+    }
+
+    val lockPosition = lock?.let { lockAltAz(it, nowUnix, lat, lon) }
+    LaunchedEffect(effectiveAz, effectiveAlt, lock, skyBuilt) {
+        holder.setAim(effectiveAz, effectiveAlt, locked = lock != null)
+    }
+    LaunchedEffect(lock, nowUnix / 60, lat, lon, skyBuilt) {
+        if (!skyBuilt) return@LaunchedEffect
+        val pos = lockPosition
+        if (lock == null || pos == null || pos.first < -1.0) holder.setLock(null, null)
+        else holder.setLock(pos.second, pos.first)
+    }
+
+    LaunchedEffect(siteName, lat, lon, baseReady) {
+        readoutModel.siteName = siteName
+        readoutModel.lat = lat
+        readoutModel.lon = lon
+        readoutModel.baseReady = baseReady
+        readoutModel.synced = true
+    }
+    LaunchedEffect(state.sdrRuntime) {
+        readoutModel.sdrLine = SdrRuntimeFormat.line(state.sdrRuntime)
+    }
+    LaunchedEffect(aimLabel, lock) {
+        readoutModel.aimLabel = aimLabel
+        readoutModel.lock = lock
+    }
+    LaunchedEffect(headReadoutOn, headAnchorEntity) {
+        headAnchorEntity?.isEnabled = headReadoutOn
+    }
+
     Box(modifier = Modifier.size(2400.dp, 1400.dp)) {
-        SpatialView(modifier = Modifier.fillMaxSize()) { content, _ ->
+        // 真正的相机锚定读数：AttachmentPanel + AnchorEntity(camera)。
+        // 世界锚定的台面 UI 在抬头时会离开视野，这块面板会跟着头走。
+        SpatialView(
+            modifier = Modifier.fillMaxSize(),
+            attachments = {
+                AttachmentPanel(1, panelSize(520.dp, 260.dp)) {
+                    PicoTheme { ImmersiveHeadReadout(clock, readoutModel) }
+                }
+            },
+        ) { content, attachment ->
             holder.build(content)
+            if (headAnchorEntity == null) {
+                val anchor = AnchorEntity(AnchorTarget.createCameraTarget())
+                attachment.entity(1)?.let { panel ->
+                    panel.components.set(TransformComponent().apply {
+                        // 相机系：-Z 朝前，Y 向下偏移，落在视线下方约 15°。
+                        position = Vector3(0f, -0.30f, -1.05f)
+                    })
+                    anchor.addChild(panel)
+                }
+                content.addEntity(anchor)
+                headAnchorEntity = anchor
+            }
             skyBuilt = true
         }
 
@@ -1274,7 +1401,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             style = UiType.Title,
             color = UiTokens.TextPrimary,
         )
-        // 核心读数放在视线中心下方，不再贴着巨大台面的上边缘。
+        // 这里是世界锚定的细节卡；核心读数已移到相机锚定面板，抬头也能读。
         Column(
             modifier = Modifier.align(Alignment.Center)
                 .padding(top = 150.dp)
@@ -1295,14 +1422,6 @@ private fun ImmersiveRoot(state: ObservationState) {
                     text = stringResource(R.string.hud_base_loading),
                     style = UiType.Body,
                     color = UiTokens.Honest,
-                )
-            }
-            Row {
-                ImmersiveUtcClock(clock)
-                Text(
-                    text = stringResource(R.string.hud_lst, String.format("%.2f", lstHours)),
-                    style = UiType.Body,
-                    color = UiTokens.TextTertiary,
                 )
             }
             if (gateway.authorityClockText.isNotBlank()) {
@@ -1326,37 +1445,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     color = UiTokens.TextTertiary,
                 )
             }
-            val (sunRaNow, sunDecNow) = SolarSystem.sunRaDec(nowUnix)
-            val sunAltNow = BaseSky.altAz(sunRaNow, sunDecNow, lat, lon, nowUnix).first
-            val (moonRaNow, moonDecNow) = SolarSystem.moonRaDec(nowUnix)
-            val moonAltNow = BaseSky.altAz(moonRaNow, moonDecNow, lat, lon, nowUnix).first
-            val moonPhase = SolarSystem.moonPhase(nowUnix)
-            Text(
-                text = stringResource(
-                    R.string.hud_sun_moon,
-                    Math.round(sunAltNow).toInt(),
-                    Math.round(moonAltNow).toInt(),
-                    Math.round(moonPhase.illumination * 100).toInt(),
-                    moonPhase.zh,
-                ),
-                style = UiType.Body,
-                color = UiTokens.TextTertiary,
-            )
             val visiblePlanets = planetAltAz.filter { it.second >= 0.0 }
-            Text(
-                text = if (visiblePlanets.isEmpty()) {
-                    stringResource(R.string.hud_planets_none)
-                } else {
-                    stringResource(
-                        R.string.hud_planets,
-                        visiblePlanets.joinToString(" · ") {
-                            "${it.first.zh} ${String.format("%.0f", it.second)}°"
-                        },
-                    )
-                },
-                style = UiType.Body,
-                color = UiTokens.TextTertiary,
-            )
             val sunAngDeg = SolarSystem.sunAngularDiameterDeg(nowUnix)
             val moonAngDeg = SolarSystem.moonAngularDiameterDeg(nowUnix)
             val planetAng = visiblePlanets.joinToString(" · ") {
@@ -1387,11 +1476,6 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = UiType.Body,
                 color = UiTokens.Honest,
             )
-            Text(
-                text = stringResource(R.string.hud_sdr, SdrRuntimeFormat.line(state.sdrRuntime)),
-                style = UiType.Body,
-                color = UiTokens.Status,
-            )
             if (bundleSite?.latDeg == null && gwSite == null) {
                 Text(
                     text = stringResource(R.string.hud_site_example),
@@ -1401,7 +1485,10 @@ private fun ImmersiveRoot(state: ObservationState) {
             }
         }
 
-        if (info != null) {
+        // 锁定后详情卡跟着锁定目标走，不再被手上的晃动带跑。
+        val focusStar = lock?.starName ?: if (lock == null) aimed else null
+        val focusInfo = focusStar?.let { BaseSky.namedInfo[it] }
+        if (focusInfo != null) {
             Column(
                 modifier = Modifier.align(Alignment.CenterEnd).padding(20.dp)
                     .widthIn(max = 320.dp)
@@ -1411,32 +1498,33 @@ private fun ImmersiveRoot(state: ObservationState) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = info.zh ?: aimed ?: "",
+                    text = focusInfo.zh ?: focusStar ?: "",
                     style = PicoTheme.typography.headlineSmall,
                     color = UiTokens.TextPrimary,
                 )
                 Text(
-                    text = (aimed ?: "") + " · " +
-                        (BaseSky.starConstellation[aimed]?.let { BaseSky.constellationZh[it] } ?: "星座未知"),
+                    text = (focusStar ?: "") + " · " +
+                        (focusStar?.let { BaseSky.starConstellation[it] }
+                            ?.let { BaseSky.constellationZh[it] } ?: "星座未知"),
                     style = UiType.Body,
                     color = UiTokens.Selected,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column {
-                        Text(text = String.format("%.2f", info.mag ?: Double.NaN), style = UiType.Value, color = UiTokens.Status)
+                        Text(text = String.format("%.2f", focusInfo.mag ?: Double.NaN), style = UiType.Value, color = UiTokens.Status)
                         Text(text = "视星等", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                     Column {
-                        Text(text = info.ly?.let { String.format("%.1f", it) } ?: "缺测", style = UiType.Value, color = UiTokens.Status)
+                        Text(text = focusInfo.ly?.let { String.format("%.1f", it) } ?: "缺测", style = UiType.Value, color = UiTokens.Status)
                         Text(text = "光年", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                     Column {
-                        Text(text = info.sp ?: "缺测", style = UiType.Value, color = UiTokens.Status)
+                        Text(text = focusInfo.sp ?: "缺测", style = UiType.Value, color = UiTokens.Status)
                         Text(text = "光谱", style = UiType.Body, color = UiTokens.TextTertiary)
                     }
                 }
                 Text(
-                    text = info.note ?: "该星在 HYG v4.1 中无专名注记；读数来自星表原值。",
+                    text = focusInfo.note ?: "该星在 HYG v4.1 中无专名注记；读数来自星表原值。",
                     style = UiType.Body,
                     color = UiTokens.TextSecondary,
                 )
@@ -1485,7 +1573,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                     if (tour.isEmpty()) {
                         val stops = SkyTour.tonight(nowUnix, lat, lon)
                         if (stops.isEmpty()) {
-                            tourNote = "这一刻没有地平线以上的亮目标"
+                            tourNote = "没生成导览：这一刻没有地平线以上的亮目标。" +
+                                "现在可等时间推进、换一个站址，或直接手动指向。"
                         } else {
                             tour = stops
                             tourIndex = 0
@@ -1511,24 +1600,65 @@ private fun ImmersiveRoot(state: ObservationState) {
                         followHand = !followHand
                         if (followHand) releaseTour()
                     })
+                Pill(
+                    text = stringResource(
+                        if (headReadoutOn) R.string.btn_head_readout_on
+                        else R.string.btn_head_readout_off,
+                    ),
+                    on = headReadoutOn,
+                    onClick = { headReadoutOn = !headReadoutOn },
+                )
+                if (lock == null) {
+                    Pill(text = stringResource(R.string.btn_lock_aim), onClick = {
+                        val target = resolveLockTarget(
+                            effectiveAz, effectiveAlt, nowUnix, lat, lon, "手动锁定",
+                        )
+                        if (target == null) {
+                            aimNote = "没锁定：当前方向 4° 内没有命名星/行星。" +
+                                "现在可继续用手指向目标（保持 1.2 秒自动锁定），" +
+                                "或用「方位/高度」微调后再点「锁定指向」。"
+                        } else {
+                            lock = target
+                            aimNote = "已锁定：${target.label}。" +
+                                "环标在天球上；点「取消锁定」恢复自由指向。"
+                        }
+                    })
+                } else {
+                    Pill(text = stringResource(R.string.btn_unlock_aim), on = true, onClick = {
+                        val previous = lock
+                        lock = null
+                        autoLockSuppressed = previous?.key
+                        aimNote = "已取消锁定：${previous?.label ?: "目标"}。" +
+                            "现在可继续自由指向，或点「锁定指向」重新锁定。"
+                    })
+                }
                 Pill(text = stringResource(R.string.btn_site, siteName), onClick = { siteIdx = (siteIdx + 1) % sites.size })
-                if (gateway.fusedAzDeg != null) {
+                if (gateway.paired || gateway.fusedAzDeg != null) {
                     Pill(text = stringResource(R.string.btn_point_phone), onClick = {
                         val target = GatewayFormat.fusedAimTarget(gateway, nowUnix)
                         if (target == null) {
-                            val age = nowUnix - gateway.fuseUpdatedUnix
-                            aimNote = "融合位姿已陈旧（${age.coerceAtLeast(0)} 秒前），" +
-                                "回工作台「刷新融合」再试"
+                            aimNote = GatewayFormat.fuseAimFailure(gateway, nowUnix)
                         } else {
                             followHand = false
                             followPass = false
                             clearTour()
                             aimAz = target.first
                             aimAlt = target.second.coerceIn(0.0, 89.0)
-                            aimNote = "已按手机融合位姿瞄准：方位 " +
+                            val locked = resolveLockTarget(
+                                target.first, target.second, nowUnix, lat, lon, "手机指向",
+                            )
+                            lock = locked
+                            val pose = "方位 " +
                                 String.format(java.util.Locale.US, "%.1f", target.first) +
                                 "° · 高度 " +
                                 String.format(java.util.Locale.US, "%.1f", target.second) + "°"
+                            aimNote = if (locked != null) {
+                                "已按手机融合位姿瞄准并锁定：${locked.label}（$pose）。" +
+                                    "环标在天球上；点「取消锁定」恢复自由指向。"
+                            } else {
+                                "已按手机融合位姿瞄准：$pose。" +
+                                    "4° 内没有命名星/行星，未锁定；可继续用手机/步进微调。"
+                            }
                         }
                     })
                 }
@@ -1563,6 +1693,21 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = UiType.Body,
                 color = UiTokens.Selected,
             )
+            if (!headReadoutOn) {
+                Text(
+                    text = "视线读数已关：核心状态暂不显示。" +
+                        "现在可点「视线读数 开」恢复相机锚定面板。",
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
+            }
+            lock?.let {
+                Text(
+                    text = "已锁定：${it.label}（${it.source}）· 点「取消锁定」恢复自由指向",
+                    style = UiType.Body,
+                    color = UiTokens.Selected,
+                )
+            }
             aimNote?.let {
                 Text(
                     text = it,
@@ -1623,7 +1768,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     else -> "下一过境"
                 }
                 val phaseText = if (passPhase == PassTrack.Phase.AFTER) {
-                    " · 回工作台刷新过境"
+                    " · 现在可回工作台「刷新过境」"
                 } else ""
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1634,13 +1779,17 @@ private fun ImmersiveRoot(state: ObservationState) {
                             "${String.format("%.0f", nextPass.nextPassMaxAltDeg ?: 0.0)}° · " +
                             "AOS 方位 ${String.format("%.0f", nextPass.nextPassRiseAzDeg)}°" +
                             downlink + dopplerText + phaseText,
+                        modifier = Modifier.weight(1f),
                         style = UiType.Body,
                         color = UiTokens.Status,
                     )
+                    // 「下一过境」也带数据年龄：过境表可能是上一轮拉到的旧结果。
+                    ImmersivePassFreshness(clock, nextPass)
                     Pill(text = stringResource(if (track.isEmpty()) R.string.btn_aim_aos else R.string.btn_aim_now), onClick = {
                         if (passPhase == PassTrack.Phase.AFTER) {
                             // 夹在最后一个点会让人以为「此刻还在那」，明确拒绝。
-                            passNote = "过境已结束，未改瞄准（回工作台刷新过境）"
+                            passNote = "没改瞄准：这条过境已结束。" +
+                                "现在可回工作台「刷新过境」，或点「换过境」看下一颗。"
                         } else {
                             followHand = false
                             clearTour()
@@ -1660,7 +1809,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                             on = followPass,
                             onClick = {
                                 if (!followPass && passPhase == PassTrack.Phase.AFTER) {
-                                    passNote = "过境已结束，不能继续跟随（回工作台刷新过境）"
+                                    passNote = "没继续跟随：这条过境已结束。" +
+                                        "现在可回工作台「刷新过境」，或点「换过境」看下一颗。"
                                 } else {
                                     followPass = !followPass
                                     followHand = false
@@ -1716,15 +1866,266 @@ private fun ImmersiveRoot(state: ObservationState) {
     }
 }
 
-/** 沉浸 HUD 的 UTC 秒表：只有这一个叶子每秒重组，不带动整块 HUD。 */
+/** 「下一过境」的数据年龄：每秒只重组这个叶子，过境表可能是上一轮拉到的。 */
 @Composable
-private fun ImmersiveUtcClock(clock: ImmersiveClock) {
+private fun ImmersivePassFreshness(clock: ImmersiveClock, state: GatewayUiState) {
     val unix = clock.unix
+    val stale = state.passesStale ||
+        (state.passesUpdatedUnix > 0L &&
+            unix - state.passesUpdatedUnix > GatewayController.PASSES_TTL_SEC)
     Text(
-        text = "UTC " + UTC_CLOCK_FORMAT.format(Instant.ofEpochSecond(unix)),
+        text = GatewayFormat.freshnessSuffix(
+            unix,
+            state.passesUpdatedUnix,
+            GatewayController.PASSES_TTL_SEC,
+            state.passesStale,
+        ).removePrefix(" · "),
         style = UiType.Body,
-        color = UiTokens.TextTertiary,
+        color = if (stale) UiTokens.Honest else UiTokens.TextTertiary,
     )
+}
+
+/**
+ * 相机锚定读数面板的数据源：面板由独立 ComposeView 渲染，
+ * 这里用 Compose 状态把站址/SDR/锁定目标同步进去，避免捕获一次性旧值。
+ */
+private class ImmersiveReadoutModel {
+    var synced by mutableStateOf(false)
+    var siteName by mutableStateOf("—")
+    var lat by mutableStateOf(0.0)
+    var lon by mutableStateOf(0.0)
+    var sdrLine by mutableStateOf("SDR：状态读取中…")
+    var baseReady by mutableStateOf(false)
+    var aimLabel by mutableStateOf("")
+    var lock by mutableStateOf<ImmersiveLock?>(null)
+}
+
+/** 「指向即选」锁定的目标；存名字，方位/高度按当前分钟重算。 */
+private data class ImmersiveLock(
+    val label: String,
+    val starName: String? = null,
+    val bodyId: String? = null,
+    val source: String,
+    val atUnix: Long,
+) {
+    val key: String
+        get() = starName?.let { "star:$it" }
+            ?: bodyId?.let { "body:$it" }
+            ?: "label:$label"
+}
+
+/** 锁定目标的当前 alt/az；星表/行星都按给定时刻重算，不拿锁定时那一刻冒充现在。 */
+private fun lockAltAz(
+    lock: ImmersiveLock,
+    unix: Long,
+    lat: Double,
+    lon: Double,
+): Pair<Double, Double>? {
+    lock.starName?.let { return BaseSky.namedAltAz(it, lat, lon, unix) }
+    val id = lock.bodyId ?: return null
+    val raDec = when (id) {
+        "sun" -> SolarSystem.sunRaDec(unix)
+        "moon" -> SolarSystem.moonRaDec(unix)
+        else -> SolarSystem.planets(unix).firstOrNull { it.id == id }
+            ?.let { it.raDeg to it.decDeg } ?: return null
+    }
+    return BaseSky.altAz(raDec.first, raDec.second, lat, lon, unix)
+}
+
+/** 当前瞄准方向能锁定的命名星/行星；4° 内没有就返回 null，不硬凑。 */
+private fun resolveLockTarget(
+    azDeg: Double,
+    altDeg: Double,
+    unix: Long,
+    lat: Double,
+    lon: Double,
+    source: String,
+): ImmersiveLock? {
+    val eq = SkyOrientation.eqFromWorld(SkyOrientation.worldDir(azDeg, altDeg), unix, lat, lon)
+    val body = SolarSystem.nearestBody(eq.first, eq.second, unix, 4.0)
+    if (body != null) {
+        val kind = when (body.id) {
+            "sun" -> "太阳"
+            "moon" -> "月亮"
+            else -> "行星"
+        }
+        return ImmersiveLock(
+            label = "${body.zh}（$kind）",
+            bodyId = body.id,
+            source = source,
+            atUnix = unix,
+        )
+    }
+    val star = BaseSky.nearestNamed(eq.first, eq.second, 4.0) ?: return null
+    return ImmersiveLock(
+        label = BaseSky.namedInfo[star]?.zh ?: star,
+        starName = star,
+        source = source,
+        atUnix = unix,
+    )
+}
+
+/** 锁定目标的一行详情：星表给星等/距离/光谱，行星给视直径。 */
+private fun lockDetailText(lock: ImmersiveLock, unix: Long): String? {
+    lock.starName?.let { name ->
+        val info = BaseSky.namedInfo[name] ?: return null
+        val parts = ArrayList<String>()
+        BaseSky.starConstellation[name]?.let { base ->
+            BaseSky.constellationZh[base]?.let { parts += it }
+        }
+        info.mag?.let { parts += "视星等 " + String.format(java.util.Locale.US, "%.2f", it) }
+        info.ly?.let { parts += "距离 " + String.format(java.util.Locale.US, "%.1f", it) + " 光年" }
+        info.sp?.let { parts += "光谱 $it" }
+        return parts.joinToString(" · ").ifBlank { null }
+    }
+    val id = lock.bodyId ?: return null
+    val diameter = when (id) {
+        "sun" -> SolarSystem.sunAngularDiameterDeg(unix)
+        "moon" -> SolarSystem.moonAngularDiameterDeg(unix)
+        else -> SolarSystem.planets(unix).firstOrNull { it.id == id }
+            ?.let { SolarSystem.angularDiameterDeg(it, unix) }
+    } ?: return null
+    return if (diameter >= 0.1) {
+        String.format(java.util.Locale.US, "视直径 %.2f°", diameter)
+    } else {
+        String.format(java.util.Locale.US, "视直径 %.1f″", diameter * 3600.0)
+    }
+}
+
+/**
+ * 相机锚定的紧凑核心读数：跟着头走，抬头看星时仍在视野下方。
+ * 这是「读数跟随视线」在 Full Space 里能真做对的方式；
+ * 世界锚定的台面 UI 只能当细节卡，不能保证抬头可读。
+ */
+@Composable
+private fun ImmersiveHeadReadout(clock: ImmersiveClock, model: ImmersiveReadoutModel) {
+    val unix = clock.unix
+    val nowUnix = (unix / 60) * 60
+    val lstHours = BaseSky.lstDeg(nowUnix, model.lon) / 15.0
+    val (sunAlt, moonAlt, moonPhase) = remember(nowUnix, model.lat, model.lon) {
+        val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
+        val sunAlt = BaseSky.altAz(sunRa, sunDec, model.lat, model.lon, nowUnix).first
+        val (moonRa, moonDec) = SolarSystem.moonRaDec(nowUnix)
+        val moonAlt = BaseSky.altAz(moonRa, moonDec, model.lat, model.lon, nowUnix).first
+        Triple(sunAlt, moonAlt, SolarSystem.moonPhase(nowUnix))
+    }
+    val visiblePlanets = remember(nowUnix, model.lat, model.lon) {
+        SolarSystem.planets(nowUnix).mapNotNull { body ->
+            val alt = BaseSky.altAz(body.raDeg, body.decDeg, model.lat, model.lon, nowUnix).first
+            if (alt >= 0.0) body.zh to alt else null
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(UiTokens.Panel)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.hud_gaze_title),
+                style = UiType.Value,
+                color = UiTokens.Selected,
+            )
+            Text(
+                text = stringResource(R.string.hud_gaze_anchor),
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
+            )
+        }
+        Text(
+            text = "UTC " + UTC_CLOCK_FORMAT.format(Instant.ofEpochSecond(unix)) +
+                " · LST " + String.format(java.util.Locale.US, "%.2f", lstHours) +
+                " h · " + model.siteName,
+            style = UiType.Body,
+            color = UiTokens.StatusSoft,
+        )
+        Text(
+            text = "太阳 ${Math.round(sunAlt)}° · 月亮 ${Math.round(moonAlt)}° · " +
+                "照亮 ${Math.round(moonPhase.illumination * 100)}% ${moonPhase.zh}",
+            style = UiType.Body,
+            color = UiTokens.TextTertiary,
+        )
+        Text(
+            text = if (visiblePlanets.isEmpty()) {
+                "行星：地平线以上无亮行星"
+            } else {
+                "行星：" + visiblePlanets.joinToString(" · ") {
+                    "${it.first} ${Math.round(it.second)}°"
+                }
+            },
+            style = UiType.Body,
+            color = UiTokens.TextTertiary,
+        )
+        Text(
+            text = "SDR：" + model.sdrLine,
+            style = UiType.Body,
+            color = UiTokens.Status,
+        )
+        if (model.synced && !model.baseReady) {
+            Text(
+                text = "星表加载中：天球先出，星名与读数稍后补齐；现在可继续看天球或等加载完成。",
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
+        }
+        Text(
+            text = stringResource(R.string.hud_gaze_aim, model.aimLabel),
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
+        )
+        val currentLock = model.lock
+        if (currentLock == null) {
+            Text(
+                text = stringResource(R.string.hud_lock_hint),
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
+            )
+        } else {
+            val pos = lockAltAz(currentLock, nowUnix, model.lat, model.lon)
+            Text(
+                text = stringResource(R.string.hud_lock_title, currentLock.label),
+                style = UiType.Value,
+                color = UiTokens.Selected,
+            )
+            when {
+                pos == null -> Text(
+                    text = "目标位置暂不可算。现在可点「取消锁定」恢复自由指向。",
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
+                pos.first < 0.0 -> Text(
+                    text = "目标已落到地平线以下（高度 ${Math.round(pos.first)}°）。" +
+                        "现在可点「取消锁定」，或等它升起。",
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
+                else -> {
+                    lockDetailText(currentLock, nowUnix)?.let {
+                        Text(text = it, style = UiType.Body, color = UiTokens.StatusSoft)
+                    }
+                    currentLock.starName?.let { name ->
+                        BaseSky.namedInfo[name]?.note?.takeIf { it.isNotBlank() }?.let { note ->
+                            Text(
+                                text = if (note.length > 70) note.take(70) + "…" else note,
+                                style = UiType.Body,
+                                color = UiTokens.TextSecondary,
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.hud_lock_source, currentLock.source),
+                        style = UiType.Body,
+                        color = UiTokens.TextTertiary,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**

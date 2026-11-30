@@ -51,4 +51,14 @@
     <string name="btn_this_moment">此刻</string>
     <string name="btn_reset_layout">复位布局</string>
     <string name="btn_pick_dir">选择观测包目录</string>
+    <string name="btn_head_readout_on">视线读数 开</string>
+    <string name="btn_head_readout_off">视线读数 关</string>
+    <string name="btn_lock_aim">锁定指向</string>
+    <string name="btn_unlock_aim">取消锁定</string>
+    <string name="hud_gaze_title">视线读数</string>
+    <string name="hud_gaze_anchor">相机锚定 · 抬头也在视野内</string>
+    <string name="hud_gaze_aim">指向：%1$s</string>
+    <string name="hud_lock_hint">指向 4° 内保持 1.2 秒可直接锁定；也可点「锁定指向」</string>
+    <string name="hud_lock_title">%1$s · 已锁定</string>
+    <string name="hud_lock_source">锁定来源：%1$s · 点 HUD「取消锁定」恢复自由指向</string>
 </resources>

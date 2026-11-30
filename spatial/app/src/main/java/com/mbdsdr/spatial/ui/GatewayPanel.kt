@@ -27,6 +27,7 @@ import com.pico.spatial.ui.design.TextField
 import com.mbdsdr.spatial.ui.UiTokens
 import com.mbdsdr.spatial.ui.UiType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -192,6 +193,14 @@ fun GatewayPanel(
                 else -> UiTokens.Status
             },
         )
+        // 按钮变灰也要说清「为什么不可用」和「现在能做什么」，不让人靠猜。
+        disabledHint(state)?.let { hint ->
+            Text(
+                text = hint,
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
+        }
         if (state.panoramaText.isNotBlank()) {
             Text(
                 text = staleTag(state.panoramaStale) + state.panoramaText,
@@ -200,11 +209,21 @@ fun GatewayPanel(
             )
         }
         if (state.passesText.isNotBlank()) {
-            Text(
-                text = staleTag(state.passesStale) + state.passesText,
-                style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = staleTag(state.passesStale) + state.passesText,
+                    style = UiType.Body,
+                    color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                )
+                FreshnessLabel(
+                    updatedUnix = state.passesUpdatedUnix,
+                    ttlSec = GatewayController.PASSES_TTL_SEC,
+                    stale = state.passesStale,
+                )
+            }
         }
         if (state.rosterText.isNotBlank()) {
             Text(
@@ -221,11 +240,24 @@ fun GatewayPanel(
             )
         }
         if (state.fuseText.isNotBlank()) {
-            Text(
-                text = state.fuseText,
-                style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = state.fuseText,
+                    style = UiType.Body,
+                    color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                )
+                // 与 HUD/全景/过境共用同一套「数据年龄 + 陈旧标签」。
+                if (state.fuseUpdatedUnix > 0L || state.fuseStale) {
+                    FreshnessLabel(
+                        updatedUnix = state.fuseUpdatedUnix,
+                        ttlSec = GatewayController.FUSE_TTL_SEC,
+                        stale = state.fuseStale,
+                    )
+                }
+            }
         }
         GatewayFormat.statusLine(state, statusNow.first, statusNow.second)?.let { line ->
             Text(
@@ -298,4 +330,40 @@ internal fun rememberGatewayStatusClock(state: GatewayUiState): Pair<Long, Long>
 
 /** 旧摘要前缀：断网时如实标注，不让人误以为是刚取的。 */
 private fun staleTag(stale: Boolean): String =
-    if (stale) "（未联网·上次结果）" else ""
+    if (stale) GatewayFormat.STALE_OFFLINE_TAG else ""
+
+/** 数据年龄/陈旧标签；只让这一个叶子每秒重组，不带动整块面板。 */
+@Composable
+private fun FreshnessLabel(updatedUnix: Long, ttlSec: Long, stale: Boolean) {
+    val now by produceState(
+        initialValue = System.currentTimeMillis() / 1000,
+        key1 = updatedUnix,
+        key2 = stale,
+    ) {
+        while (true) {
+            value = System.currentTimeMillis() / 1000
+            delay(1_000)
+        }
+    }
+    val overTtl = updatedUnix > 0L && now - updatedUnix > ttlSec
+    Text(
+        text = GatewayFormat.freshnessSuffix(now, updatedUnix, ttlSec, stale),
+        style = UiType.Body,
+        color = if (stale || overTtl) UiTokens.Honest else PicoTheme.colorTokens.LabelSecondaryAlpha,
+    )
+}
+
+/**
+ * 灰掉按钮的原因 + 现在能做什么；只在有按钮确实不可用时给一行，
+ * 不把正常状态也写成警告。
+ */
+private fun disabledHint(state: GatewayUiState): String? = when {
+    state.busy -> "请求进行中：刷新/授权按钮暂时不可用，完成后自动恢复。"
+    state.authInvalid -> "鉴权失效：刷新/授权按钮不可用。现在可重新填写配对码并点「配对」。"
+    !state.paired -> "未配对：刷新/授权按钮不可用。现在可填桌面地址与配对码，点「配对」后再刷新。"
+    state.role != "headset" -> "「申请 SDR」不可用：当前角色是 ${state.role}。" +
+        "现在可用 headset 角色重新配对，或改在桌面端申请。"
+    !state.sdrHeld || state.sdrLeaseId.isBlank() -> "「释放 SDR」不可用：本机当前没有 SDR 租约。" +
+        "现在可先点「申请 SDR」，或刷新 SDR 状态确认持有者。"
+    else -> null
+}

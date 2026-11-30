@@ -105,6 +105,7 @@ class SkySphereHolder {
         private set
     private var mat: UnlitMaterial? = null
     private var marker: Entity? = null
+    private var lockRing: Entity? = null
     private var variant = ""
     private var contentRef: com.pico.spatial.core.container.SpatialViewContent? = null
     private val bodies = HashMap<String, Entity>()
@@ -178,10 +179,46 @@ class SkySphereHolder {
         sky?.components?.get(TransformComponent::class.java)?.quaternion = q
     }
 
-    fun setAim(azDeg: Double, altDeg: Double) {
+    fun setAim(azDeg: Double, altDeg: Double, locked: Boolean = false) {
         val d = SkyOrientation.worldDir(azDeg, altDeg)
-        marker?.components?.get(TransformComponent::class.java)?.position =
-            Vector3(d.x * 55f, d.y * 55f, d.z * 55f)
+        marker?.components?.get(TransformComponent::class.java)?.apply {
+            position = Vector3(d.x * 55f, d.y * 55f, d.z * 55f)
+            // 锁定时把瞄准点稍微放大，配合天球上的环标形成明确反馈。
+            val s = if (locked) 1.5f else 1.0f
+            scaleVector = Vector3(s, s, s)
+        }
+    }
+
+    /**
+     * 「指向即选」的锁定环：定位在目标方向上、环面朝向用户。
+     * 传 null 或地平线以下就隐藏，不留下一个静止的旧环。
+     */
+    fun setLock(azDeg: Double?, altDeg: Double?) {
+        val content = contentRef ?: return
+        if (azDeg == null || altDeg == null || altDeg < -1.0) {
+            lockRing?.isEnabled = false
+            return
+        }
+        var ring = lockRing
+        if (ring == null) {
+            val material = UnlitMaterial.create(BlendingMode.ADD).apply {
+                setCullingMode(MaterialCullingMode.NONE)
+                setDepthWrite(false)
+                setOpacity(0.85f)
+                setBaseColor(Color4(1f, 0.62f, 0.20f, 1f))
+            }
+            ring = ModelEntity(MeshResource.createTorus(1f, 0.045f), material)
+            content.addEntity(ring)
+            lockRing = ring
+        }
+        ring.isEnabled = true
+        val d = SkyOrientation.worldDir(azDeg, altDeg)
+        ring.components?.get(TransformComponent::class.java)?.apply {
+            position = Vector3(d.x * 54.6f, d.y * 54.6f, d.z * 54.6f)
+            // 圆环默认在 XY 平面；把 +Z 旋到目标方向，环面正对用户。
+            quaternion = quatPointing(d)
+            scaleVector = Vector3(1.5f, 1.5f, 1.5f)
+        }
     }
 
     /**
