@@ -31,6 +31,9 @@
 - [flutter_compass](https://pub.dev/packages/flutter_compass)（MIT）
 - [sensors_plus](https://pub.dev/packages/sensors_plus)（BSD-3）
 - [intl](https://pub.dev/packages/intl)（BSD-3）
+- [camera](https://pub.dev/packages/camera)（BSD-3）——指天页相机取帧；
+- [crypto](https://pub.dev/packages/crypto)（BSD-3）——观测帧 SHA-256；
+- [image](https://pub.dev/packages/image)（MIT）——上传副本的方向烘焙与缩放/重编码。
 
 仅测试期使用：
 - [fake_async](https://pub.dev/packages/fake_async)（BSD-3）——驱动重连退避状态机的

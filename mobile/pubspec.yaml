@@ -20,6 +20,9 @@ dependencies:
   flutter_secure_storage: ^11.2.0  # API key 安全存储（加密、不落仓库）
   path_provider: ^2.1.0       # 应用文档目录（真实录音落盘落点）
   intl: any                   # 与 flutter_localizations 锁定的 intl 对齐（官方 i18n 模板做法），锁文件定死具体版本
+  camera: ^0.11.3             # 真实相机取帧（iOS/Android）；lensType 仅 iOS 填充，Android 为 unknown
+  crypto: ^3.0.6              # 观测帧 SHA-256（载荷完整性，桌面端复核）
+  image: ^4.5.0               # 上传副本：烘焙 EXIF 方向、缩放、JPEG 重编码（纯 Dart）
 
 dev_dependencies:
   flutter_test:

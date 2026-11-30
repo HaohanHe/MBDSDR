@@ -245,7 +245,9 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `panorama_unavailable` | access | 全景数据提供者未接入 | 权威端尚未接入全景数据提供者：{detail} | 在权威端配置站址并接入全景提供者后再读取，不要使用示例站顶替。 | 否 |
 | `panorama_failed` | access | 全景数据提供失败 | 全景数据获取失败：{detail} | 检查权威端站址与数据源日志，修复后重试一次；持续失败请反馈上下文。 | 是 |
 | `panorama_bad_shape` | access | 全景提供者返回类型错误 | 全景数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回对象；不要将非对象响应当作全景数据。 | 否 |
-| `bad_pose` | access | 位姿报文校验失败 | 位姿报文不合法，未保存：{detail} | 按 sky-pose/1 修正 schema、来源、角色、时间与角度字段后再上报。 | 否 |
+| `bad_pose` | access | 位姿报文校验失败 | 位姿报文不合法，未保存：{detail} | 按 sky-pose/1 修正 schema、来源、角色、时间与角度字段后再上报；带 capture 时按 `mbdsdr.camera-capture/1` 修正帧元数据与 base64/SHA-256。 | 否 |
+| `capture_not_found` | access | 捕获帧不存在或已淘汰 | 没有该帧：{detail} | 先 `POST /pose` 携带 capture 再读 `/captures/<frame_id>`；网关只保留最近 8 帧。 | 否 |
+| `payload_too_large` | access | 请求体超过网关上限 | 请求体超过 {detail} 字节，未处理 | 缩小观测帧（≤1 MiB 解码后）或移除多余字段后重试；不要分片绕过上限。 | 否 |
 | `passes_unavailable` | access | 过境数据提供者未接入 | 权威端尚未接入过境数据提供者：{detail} | 在权威端配置有效 TLE 与站址并接入过境提供者后再读取。 | 否 |
 | `passes_failed` | access | 过境预报失败 | 过境预报获取失败：{detail} | 检查 TLE 文件、站址与预报参数，修复后重试一次。 | 是 |
 | `passes_bad_shape` | access | 过境提供者返回类型错误 | 过境数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回包含 passes 列表的对象。 | 否 |

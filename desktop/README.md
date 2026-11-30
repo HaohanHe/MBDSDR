@@ -102,7 +102,10 @@ python main.py --import-probe desktop.main_window  # 只做导入自检，不建
   可轮换配对码（旧码立即失效，已配对设备不受影响）或复制。
 - 名册每 2 s 刷新（角色/设备名/最近心跳）；关闭窗口会停止网关。
 - 端点：`/health`、`/pair`、`/roster`、`/panorama`、`/passes`、`/status`、
-  `/spectrum`、`/poses`、`/fuse`，以及仅镜头/目镜可用的 `POST /pose`。
+  `/spectrum`、`/poses`、`/captures/<frame_id>`、`/fuse`，以及仅镜头/目镜可用的
+  `POST /pose`。`/pose` 可带可选 `capture`（`mbdsdr.camera-capture/1`）：
+  带拍摄时刻、设备/镜头标识与 base64 JPEG；帧字节移入有界内存，`/poses` 只回
+  元数据，原图用 `GET /captures/<frame_id>` 取（只保留最近 8 帧）。
   **没有任何写硬件/改站址端点**。
 - `/status`（`mbdsdr.desktop-status/1`）：站址 + SDR 段 + `missing`；
   SDR 段明确 `dongle_probed=false`——只报「配置了 rtl_tcp 地址/租约状态」，
