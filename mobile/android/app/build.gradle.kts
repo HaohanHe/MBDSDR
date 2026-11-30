@@ -34,7 +34,9 @@ android {
         applicationId = "mbdsdr.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // camera 0.11.x（camera_android_camerax）只支持 Android API 24+；
+        // Flutter 默认值更低时抬到 24，避免清单合并/运行时相机不可用。
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)

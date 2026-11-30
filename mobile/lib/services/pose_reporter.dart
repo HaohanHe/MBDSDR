@@ -80,12 +80,17 @@ class PoseReporter {
   ///
   /// [identification] 仅在角色为 eyepiece 时允许（镜头机不冒充认星结果）；
   /// 内容为空对象也视为非法输入，不发送空识别块。
+  ///
+  /// [capture] 是 `mbdsdr.camera-capture/1` 观测帧（`CapturedFrame.toCaptureJson`）。
+  /// 带帧时 [capturedAtUtc] 应给拍摄时刻：`t_utc` 与帧同源，而不是发送时刻。
   Future<Map<String, dynamic>> report({
     required double? headingDeg,
     required double? pitchDeg,
     double? rollDeg,
     double? accuracyDeg,
     PoseIdentification? identification,
+    DateTime? capturedAtUtc,
+    Map<String, dynamic>? capture,
   }) async {
     final String? why = unavailableReason;
     if (why != null) throw DeviceGatewayException(why);
@@ -106,6 +111,9 @@ class PoseReporter {
         throw const DeviceGatewayException('识别结果为空，拒绝上报空识别块');
       }
     }
+    if (capture != null && capture.isEmpty) {
+      throw const DeviceGatewayException('观测帧载荷为空，拒绝上报空 capture');
+    }
     final double az = ((headingDeg % 360.0) + 360.0) % 360.0;
     final double roll = (rollDeg != null && rollDeg.isFinite) ? rollDeg : 0.0;
     final double rawAcc = (accuracyDeg != null && accuracyDeg.isFinite)
@@ -113,7 +121,10 @@ class PoseReporter {
         : kDefaultPoseAccuracyDeg;
     // 网关接受 (0, 30]；这里夹到 [1, 30]，既不送 0 也不送离谱大数。
     final double acc = rawAcc.clamp(1.0, 30.0);
-    final int t = (_clock().millisecondsSinceEpoch / 1000).floor();
+    // 带观测帧时，位姿时刻必须与帧同源；否则沿用原来「发送时刻整秒」。
+    final double t = capturedAtUtc == null
+        ? (_clock().millisecondsSinceEpoch / 1000).floorToDouble()
+        : capturedAtUtc.microsecondsSinceEpoch / 1000000.0;
 
     final SettingsService s = _settings;
     final DeviceGatewayClient client = _clientBuilder != null
@@ -128,12 +139,13 @@ class PoseReporter {
         token,
         deviceId: s.deviceGatewayDeviceId,
         role: s.deviceGatewayRole,
-        tUtcSeconds: t.toDouble(),
+        tUtcSeconds: t,
         azDeg: az,
         altDeg: pitchDeg,
         accuracyDeg: acc,
         rollDeg: roll,
         identification: identification?.toJson(),
+        capture: capture,
       );
     } on DeviceGatewayException catch (error) {
       if (error.status == 401 && s.deviceGatewayToken == token) {

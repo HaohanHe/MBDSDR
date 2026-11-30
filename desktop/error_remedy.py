@@ -102,6 +102,7 @@ _NO_ENTRY_BY_REASON: Dict[str, tuple] = {
         "paired", "locked", "bad_role", "bad_name", "bad_code",
         "method_not_allowed", "unauthorized", "panorama_unavailable",
         "panorama_failed", "panorama_bad_shape", "bad_pose",
+        "capture_not_found", "payload_too_large",
         "passes_unavailable", "passes_failed", "passes_bad_shape",
         "status_unavailable", "status_failed", "status_bad_shape",
         "spectrum_unavailable", "spectrum_failed", "spectrum_bad_shape",
