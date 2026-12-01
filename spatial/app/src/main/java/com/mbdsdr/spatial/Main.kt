@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import com.mbdsdr.spatial.sky.BaseSky
 import com.mbdsdr.spatial.sky.SkyOrientation
+import com.mbdsdr.spatial.equipment.EquipmentSceneHolder
 import com.mbdsdr.spatial.sky.SkySphereHolder
 import com.mbdsdr.spatial.sky.SolarSystem
 import com.pico.spatial.ui.foundation.dsl.Stage
@@ -127,6 +128,8 @@ import com.mbdsdr.spatial.sky.SkyRender
 import com.mbdsdr.spatial.sky.SpectrumCanvas
 import com.mbdsdr.spatial.ui.ArchivePanel
 import com.mbdsdr.spatial.ui.GatewayPanel
+import com.mbdsdr.spatial.ui.EquipmentWorkbenchCatalog
+import com.mbdsdr.spatial.ui.HardwareModelCatalog
 import com.mbdsdr.spatial.ui.HardwareModelGallery
 import com.mbdsdr.spatial.ui.LayoutOpKind
 import com.mbdsdr.spatial.ui.PassesPanel
@@ -862,11 +865,14 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             }
             if (showHardwareModels) {
                 Text(
-                    text = "硬件模型演示画廊（六件本地程序化 GLB）",
+                    text = "硬件模型演示画廊（六件旧 + 首批工作台件）",
                     style = UiType.Body,
                     color = UiTokens.TextSecondary,
                 )
-                HardwareModelGallery()
+                HardwareModelGallery(
+                    models = HardwareModelCatalog.models + EquipmentWorkbenchCatalog.models,
+                    title = "硬件模型演示画廊",
+                )
             }
             // 按钮变灰也要说明「没做成什么」和「现在能做什么」。
             val audioDisabledReason = when {
@@ -1216,6 +1222,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
     }
     val holder = remember { SkySphereHolder() }
+    val equipment = remember { EquipmentSceneHolder() }
     var skyBuilt by remember { mutableStateOf(false) }
     val clock = remember { ImmersiveClock(System.currentTimeMillis() / 1000) }
     val minuteBucket by clock.minute
@@ -1655,6 +1662,39 @@ private fun ImmersiveRoot(state: ObservationState) {
         lockPosition != null -> lockPosition
         else -> effectiveAlt to effectiveAz
     }
+    // 设备环：选中星 / 正在跟随的过境卫星驱动云台、赤道仪、天线阵转向。
+    // 20 Hz 步进只写节点变换与状态灯颜色，不进入整屏 Compose 状态。
+    val focusNow by rememberUpdatedState(focusAltAz)
+    val followPassNow by rememberUpdatedState(followPass)
+    val passTrackNow by rememberUpdatedState(passTrack)
+    LaunchedEffect(skyBuilt, equipment) {
+        if (!skyBuilt) return@LaunchedEffect
+        equipment.loadModels()
+        var lastNanos = System.nanoTime()
+        while (isActive) {
+            delay(50)
+            val nowNanos = System.nanoTime()
+            val dtMs = ((nowNanos - lastNanos) / 1_000_000L).coerceIn(0L, 200L)
+            lastNanos = nowNanos
+            val unix = clock.unix
+            val livePass = PassTrack.visiblePoint(passTrackNow, unix)
+            val target: Pair<Double, Double>? = when {
+                followPassNow && livePass != null -> livePass.second to livePass.first
+                focusNow != null -> focusNow
+                livePass != null -> livePass.second to livePass.first
+                else -> null
+            }
+            equipment.update(
+                targetAzDeg = target?.second,
+                targetAltDeg = target?.first,
+                dtMs = dtMs,
+                nowMs = System.currentTimeMillis(),
+            )
+            val previous = PassTrack.pointAt(passTrackNow, unix - 2)
+            val nextPoint = PassTrack.pointAt(passTrackNow, unix + 2)
+            equipment.placeSatellite(livePass?.first, livePass?.second, previous, nextPoint)
+        }
+    }
     // 锁定星时同步工作台的「选中星」，回看/档案高亮不再与沉浸天球脱节。
     LaunchedEffect(lock?.starName, nowUnix / 60, lat, lon) {
         val name = lock?.starName ?: return@LaunchedEffect
@@ -1775,6 +1815,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             },
         ) { content, attachment ->
             holder.build(content)
+            equipment.attach(content)
             state.spatialAudio.bind(content, "沉浸天球", priority = 1)
             if (headAnchorEntity == null) {
                 val anchor = AnchorEntity(AnchorTarget.createCameraTarget())
@@ -2635,7 +2676,7 @@ private fun ImmersiveLivePass(
             "pass-sat",
             point?.first ?: 0.0,
             point?.second ?: -90.0,
-            0.45f,
+            0.05f,
             com.pico.spatial.core.math.Color4(0.55f, 0.95f, 1f, 1f),
         )
     }

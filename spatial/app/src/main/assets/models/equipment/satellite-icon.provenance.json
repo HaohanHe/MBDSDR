@@ -1,0 +1,56 @@
+{
+  "bytes": 11600,
+  "components": [
+    "body",
+    "wing-left",
+    "wing-right",
+    "wing-strut-1",
+    "wing-strut-2",
+    "dish",
+    "antenna",
+    "beacon"
+  ],
+  "coordinate_system": "meters; +Y up; +Z pointing/forward; ground base centered at y=0",
+  "description": "Icon-level satellite: body, two solar wings, dish, antenna and beacon.",
+  "file": "satellite-icon.glb",
+  "generator": "local procedural geometry; no third-party assets",
+  "groups": [
+    "satellite"
+  ],
+  "license_status": "locally generated; no third-party model/texture assets",
+  "materials": 1,
+  "name": "satellite-icon",
+  "primitives": 1,
+  "sha256": "f9d2dce757d7031a36af06ed35b42f106b7808c7096251e284c1ec80de322bd4",
+  "source_parameters": {
+    "angular_size_deg": [
+      0.5,
+      0.8
+    ],
+    "body_m": [
+      0.25,
+      0.25,
+      0.35
+    ],
+    "device": "satellite icon",
+    "schematic": true,
+    "shell_radius_m": 54.0,
+    "wings_m": [
+      0.5,
+      0.02,
+      0.2
+    ]
+  },
+  "triangles": 244,
+  "usage": "educational schematic; not engineering or scientific measurement geometry",
+  "validation": {
+    "base_min_y": -0.24500000476837158,
+    "external_uris": false,
+    "glb_version": "2.0",
+    "max_height_m": 0.20000000298023224,
+    "textures": false,
+    "triangle_budget": 300,
+    "under_1_mib": true,
+    "vertex_colors": true
+  }
+}

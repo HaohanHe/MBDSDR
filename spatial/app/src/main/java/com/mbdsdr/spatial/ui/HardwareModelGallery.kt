@@ -96,19 +96,21 @@ private const val DEMO_BOUNDARY = "示意模型，不参与天文/射频/测绘�
 
 /** Compact selection rows plus one preview; no scrolling list or panel. */
 @Composable
-fun HardwareModelGallery(
+internal fun HardwareModelGallery(
     modifier: Modifier = Modifier,
     initialModelId: String? = HardwareModelCatalog.defaultModelId,
+    models: List<HardwareModel> = HardwareModelCatalog.models,
+    title: String = "硬件模型演示画廊",
 ) {
     var selectedId by remember { mutableStateOf(initialModelId) }
-    val selectedModel = HardwareModelCatalog.findById(selectedId)
+    val selectedModel = models.firstOrNull { it.id == selectedId }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "硬件模型演示画廊",
+            text = title,
             style = PicoTheme.typography.bodyLarge,
             color = PicoTheme.colorScheme.labelPrimary,
         )
@@ -120,7 +122,7 @@ fun HardwareModelGallery(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val columns = if (maxWidth >= 480.dp) 3 else 2
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HardwareModelCatalog.models.chunked(columns).forEach { rowModels ->
+                models.chunked(columns).forEach { rowModels ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -180,7 +182,7 @@ fun HardwareModelGallery(
 }
 
 @Composable
-private fun HardwareModelPreview(model: HardwareModel) {
+internal fun HardwareModelPreview(model: HardwareModel) {
     val owner = remember { ModelEntityOwner<Entity>() }
     var loadError by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
