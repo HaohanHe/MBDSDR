@@ -139,4 +139,24 @@ class PassFormatTest {
 
         assertEquals(listOf("A", "B", "C"), rows.map { it.name })
     }
+
+    @Test
+    fun livePassUsesUtcStartAndOnlyRealTrackSpan() {
+        val rise = 1_766_000_000L // 2025-12-17T19:33:20Z
+        val withTrack = PassFormat.liveRow(
+            name = "ISS",
+            riseUnix = rise,
+            trackUnix = listOf(rise, rise + 240L, rise + 480L),
+            maxAltDeg = 47.25,
+        )
+        assertEquals("ISS", withTrack.name)
+        assertEquals("12-17 19:33", withTrack.startText)
+        assertEquals("480 s", withTrack.durText)
+        assertEquals("47.3°", withTrack.altText)
+        assertFalse(withTrack.suspect)
+
+        val noTrack = PassFormat.liveRow("NOAA 19", rise, emptyList(), null)
+        assertEquals("—", noTrack.durText)
+        assertEquals("—", noTrack.altText)
+    }
 }

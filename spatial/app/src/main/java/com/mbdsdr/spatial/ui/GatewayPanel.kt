@@ -16,11 +16,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
+import com.mbdsdr.spatial.net.GatewayInputRules
 import com.mbdsdr.spatial.net.GatewayUiState
 import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import com.mbdsdr.spatial.ui.UiTokens
@@ -85,29 +88,41 @@ fun GatewayPanel(
                 style = UiType.Body,
                 color = UiTokens.TextSecondary,
             )
-            TextField(
+            GatewayField(
+                label = "桌面地址",
+                example = GatewayInputRules.HOST_EXAMPLE,
                 value = state.host,
-                onValueChange = {
+                error = GatewayInputRules.hostError(state.host)
+                    .takeIf { state.host.isNotBlank() },
+                width = 170.dp,
+                onChange = {
                     controller.updateHost(it)
                     publish()
                 },
-                modifier = Modifier.width(170.dp),
             )
-            TextField(
+            GatewayField(
+                label = "端口",
+                example = GatewayInputRules.PORT_EXAMPLE,
                 value = state.portText,
-                onValueChange = {
+                error = GatewayInputRules.portError(state.portText)
+                    .takeIf { state.portText.isNotBlank() },
+                width = 80.dp,
+                onChange = {
                     controller.updatePortText(it)
                     publish()
                 },
-                modifier = Modifier.width(80.dp),
             )
-            TextField(
+            GatewayField(
+                label = "配对码",
+                example = GatewayInputRules.CODE_EXAMPLE,
                 value = state.code,
-                onValueChange = {
+                error = GatewayInputRules.codeError(state.code)
+                    .takeIf { state.code.isNotBlank() },
+                width = 120.dp,
+                onChange = {
                     controller.updateCode(it)
                     publish()
                 },
-                modifier = Modifier.width(120.dp),
             )
             Button(
                 onClick = { run { controller.pair() } },
@@ -326,6 +341,36 @@ internal fun rememberGatewayStatusClock(state: GatewayUiState): Pair<Long, Long>
             delay(delayMs)
         }
     }.value
+}
+
+/**
+ * 带可读标签/示例/格式提示的输入框。
+ *
+ * 标签与示例常驻（不是只有 placeholder），非法值直接在框下写原因，
+ * 与 [GatewayInputRules] / 配对动作共用同一套规则。
+ */
+@Composable
+private fun GatewayField(
+    label: String,
+    example: String,
+    value: String,
+    error: String?,
+    width: Dp,
+    onChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(text = label, style = UiType.Body, color = UiTokens.TextSecondary)
+        TextField(
+            value = value,
+            onValueChange = onChange,
+            modifier = Modifier.width(width),
+        )
+        Text(
+            text = error ?: "如 $example",
+            style = UiType.Body,
+            color = if (error != null) PicoTheme.colorScheme.error else UiTokens.TextTertiary,
+        )
+    }
 }
 
 /** 旧摘要前缀：断网时如实标注，不让人误以为是刚取的。 */

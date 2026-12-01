@@ -113,6 +113,7 @@ import com.mbdsdr.spatial.data.BundleDocuments
 import com.mbdsdr.spatial.data.BundleStore
 import com.mbdsdr.spatial.data.EventRow
 import com.mbdsdr.spatial.data.PassFormat
+import com.mbdsdr.spatial.data.PassRow
 import com.mbdsdr.spatial.data.SkyFormat
 import com.mbdsdr.spatial.data.SpatialBundle
 import com.mbdsdr.spatial.data.SpectrumFormat
@@ -1413,6 +1414,24 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
         archived = false,
     )
 
+    // 「查过境」步的真实过境表：回放取 bundle 的 sky.passes，实时取网关已取到的
+    // 过境（第一页，条数由网关 max_items 限制）；两边都用同一套 PassRow 展示。
+    val taskPassRows: List<PassRow> = if (state.task.mode == TaskDataMode.LIVE) {
+        gw.passChoices.map { target ->
+            PassFormat.liveRow(
+                name = target.name,
+                riseUnix = target.riseUnix,
+                trackUnix = target.track.map { it.unix },
+                maxAltDeg = target.maxAltDeg,
+            )
+        }
+    } else {
+        PassFormat.rows(state.bundle?.sky?.passes.orEmpty())
+    }
+    val selectedPassIndex = remember(state.task.mode, taskPassRows.size) {
+        mutableStateOf(0)
+    }
+
     fun stepStates(): Map<TaskStepId, TaskStepState> =
         state.task.steps().associate { it.id to it.state }
 
@@ -1506,6 +1525,26 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
         runningStep = runningStep,
         soakSummary = state.soakSummary,
         liveAvailable = liveAvailable,
+        passRows = taskPassRows,
+        selectedPassIndex = selectedPassIndex.value,
+        onSelectPass = { index ->
+            selectedPassIndex.value = index
+            if (state.task.mode == TaskDataMode.LIVE && index in gw.passChoices.indices) {
+                // 实时模式：选中哪条就把网关的「下一过境」换成哪条，
+                // 后续指向/调谐读到的才是这一条，而不是列表第一行。
+                state.gateway.selectPass(index)
+                state.gatewaySnapshot = state.gateway.state
+            }
+            state.taskVersion++
+            if (state.task.stateOf(TaskStepId.CHECK_PASSES) != TaskStepState.SUCCESS) {
+                // 选中即推进：仍走真实执行器，「查过境」成功后才轮到「指向」。
+                state.task.requestRun(TaskStepId.CHECK_PASSES)?.let {
+                    runTicket(it, confirmed = false)
+                }
+            } else {
+                state.task.applyDisplay(TaskDisplayCommand.Focus(TaskStepId.POINT))
+            }
+        },
         archives = state.archiveList?.archives ?: emptyList(),
         archiveProblems = state.archiveProblems,
         archiveDetail = state.archiveDetail,

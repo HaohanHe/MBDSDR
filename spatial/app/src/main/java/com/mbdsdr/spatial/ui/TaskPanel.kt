@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.mbdsdr.spatial.data.PassRow
 import com.mbdsdr.spatial.task.ObservationArchive
 import com.mbdsdr.spatial.task.TaskDataMode
 import com.mbdsdr.spatial.task.TaskEvidenceKind
@@ -43,6 +44,9 @@ fun TaskPanel(
     runningStep: TaskStepId?,
     soakSummary: String?,
     liveAvailable: Boolean,
+    passRows: List<PassRow>,
+    selectedPassIndex: Int?,
+    onSelectPass: (Int) -> Unit,
     archives: List<ObservationArchive>,
     archiveProblems: List<String>,
     archiveDetail: ObservationArchive?,
@@ -109,11 +113,26 @@ fun TaskPanel(
             val blockedBy = steps.take(index)
                 .firstOrNull { it.state != TaskStepState.SUCCESS }
                 ?.id?.title
+            // 「查过境」这一步把已实现但此前无人引用的过境面板接进来：
+            // 点一条过境即选中并推进到下一步，不再只给一行文本摘要。
+            val passesContent: (@Composable () -> Unit)? =
+                if (step.id == TaskStepId.CHECK_PASSES) {
+                    {
+                        PassesPanel(
+                            rows = passRows,
+                            selectedIndex = selectedPassIndex,
+                            onSelect = onSelectPass,
+                        )
+                    }
+                } else {
+                    null
+                }
             StepCard(
                 step = step,
                 focused = focus == step.id,
                 running = runningStep == step.id,
                 blockedBy = blockedBy,
+                passesContent = passesContent,
                 onFocus = { onFocus(step.id) },
                 onRun = { onRun(step.id) },
                 onConfirm = { onConfirm(step.id) },
@@ -204,6 +223,7 @@ private fun StepCard(
     focused: Boolean,
     running: Boolean,
     blockedBy: String?,
+    passesContent: (@Composable () -> Unit)?,
     onFocus: () -> Unit,
     onRun: () -> Unit,
     onConfirm: () -> Unit,
@@ -241,6 +261,7 @@ private fun StepCard(
         if (step.detail.isNotBlank()) {
             Text(text = step.detail, style = UiType.Body, color = UiTokens.TextSecondary)
         }
+        passesContent?.invoke()
         step.reason?.let {
             Text(text = "原因：$it", style = UiType.Body, color = PicoTheme.colorScheme.error)
         }

@@ -33,6 +33,38 @@ object PassFormat {
         )
     }
 
+    /**
+     * 网关实时过境 → 展示行。时刻统一用 UTC（与 bundle 的 `start_utc` 同口径），
+     * 历时只从网关真实轨迹首尾取；没有轨迹就写 `—`，不按仰角/峰值时刻猜。
+     */
+    fun liveRow(
+        name: String,
+        riseUnix: Long,
+        trackUnix: List<Long>,
+        maxAltDeg: Double?,
+    ): PassRow {
+        val start = java.time.Instant.ofEpochSecond(riseUnix)
+            .atOffset(java.time.ZoneOffset.UTC)
+        val startText = String.format(
+            Locale.US,
+            "%02d-%02d %02d:%02d",
+            start.monthValue, start.dayOfMonth, start.hour, start.minute,
+        )
+        val durationS = if (trackUnix.size >= 2) {
+            (trackUnix.last() - trackUnix.first()).toDouble()
+        } else {
+            null
+        }
+        return PassRow(
+            name = name,
+            startText = startText,
+            durText = durationText(durationS),
+            altText = altText(maxAltDeg),
+            suspect = false,
+            suspectText = null,
+        )
+    }
+
     private fun nameText(pass: Map<String, Any?>): String {
         val name = (pass["name"] as? String)?.takeIf { it.isNotBlank() }
         if (name != null) return name

@@ -1365,22 +1365,14 @@ class GatewayController(
     fun pair() {
         val request = synchronized(connectionLock) {
             val host = state.host.trim()
-            val port = state.portText.toIntOrNull()
-            if (host.isEmpty()) {
-                state = state.copy(
-                    busy = false,
-                    status = "请先填桌面地址（局域网 IP，如 192.168.1.20）",
-                )
+            // 校验与界面提示同一份规则；这里只负责把第一条错误写进状态行。
+            val inputError = GatewayInputRules.firstError(host, state.portText, state.code)
+            if (inputError != null) {
+                state = state.copy(busy = false, status = inputError)
                 return@synchronized null
             }
-            if (port == null || port !in 1..65535) {
-                state = state.copy(busy = false, status = "端口不合法：请填 1–65535")
-                return@synchronized null
-            }
-            if (!Regex("^\\d{6}$").matches(state.code)) {
-                state = state.copy(busy = false, status = "配对码必须是 6 位数字")
-                return@synchronized null
-            }
+            // 上面已确认是 1–65535 的整数，这里不会再抛。
+            val port = state.portText.trim().toInt()
             connectionGeneration++
             state = state.copy(busy = true, status = "配对中…")
             PairRequest(
@@ -1626,6 +1618,15 @@ class GatewayController(
             if (choices.size <= 1) return
             val next = (current.passChoiceIndex + 1) % choices.size
             state = withPassChoice(current, choices[next], next)
+        }
+    }
+
+    /** 直接选中过境列表里的第 [index] 条（任务窗点选）；越界忽略。 */
+    fun selectPass(index: Int) {
+        synchronized(connectionLock) {
+            val current = state
+            if (index !in current.passChoices.indices) return
+            state = withPassChoice(current, current.passChoices[index], index)
         }
     }
 
