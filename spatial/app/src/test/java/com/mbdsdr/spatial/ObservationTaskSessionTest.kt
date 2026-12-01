@@ -3,6 +3,7 @@ package com.mbdsdr.spatial
 import com.mbdsdr.spatial.data.BundleParser
 import com.mbdsdr.spatial.data.SpatialBundle
 import com.mbdsdr.spatial.task.ArchiveStepExecutor
+import com.mbdsdr.spatial.task.ObservationArchiveStore
 import com.mbdsdr.spatial.task.ObservationTaskSession
 import com.mbdsdr.spatial.task.ReplayArchive
 import com.mbdsdr.spatial.task.StepOutcome
@@ -19,8 +20,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 
 class ObservationTaskSessionTest {
+
+    private val archiveStore: ObservationArchiveStore by lazy {
+        ObservationArchiveStore(Files.createTempDirectory("mbdsdr-session-archives").toFile())
+    }
 
     private fun bundle(
         withPointing: Boolean = true,
@@ -97,7 +103,7 @@ class ObservationTaskSessionTest {
         confirmed: Boolean = false,
     ): StepOutcome {
         val ticket = session.requestRun(step) ?: error("步骤 ${step.title} 未能开始")
-        val outcome = ArchiveStepExecutor(archive)
+        val outcome = ArchiveStepExecutor(archive, archiveStore)
             .execute(step, TaskRunContext(TaskDataMode.REPLAY, confirmed, archive.targetName()))
         assertTrue(session.complete(ticket, outcome))
         return outcome
@@ -122,14 +128,14 @@ class ObservationTaskSessionTest {
         runStep(session, archive, TaskStepId.CHECK_PASSES)
 
         val ticket = session.requestRun(TaskStepId.POINT)!!
-        val first = ArchiveStepExecutor(archive)
+        val first = ArchiveStepExecutor(archive, archiveStore)
             .execute(TaskStepId.POINT, TaskRunContext(TaskDataMode.REPLAY, false, null))
         assertTrue(first is StepOutcome.NeedsConfirmation)
         assertTrue(session.complete(ticket, first))
         assertEquals(TaskStepState.NEEDS_CONFIRM, session.stateOf(TaskStepId.POINT))
 
         val confirmed = session.confirm(TaskStepId.POINT)!!
-        val second = ArchiveStepExecutor(archive)
+        val second = ArchiveStepExecutor(archive, archiveStore)
             .execute(TaskStepId.POINT, TaskRunContext(TaskDataMode.REPLAY, true, null))
         assertTrue(second is StepOutcome.Success)
         assertTrue(session.complete(confirmed, second))

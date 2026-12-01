@@ -1,5 +1,7 @@
 package com.mbdsdr.spatial.task
 
+import java.time.Instant
+
 /** 执行器的唯一输出：成功 / 失败 / 需要人确认。没有「模型说成功」这一项。 */
 sealed interface StepOutcome {
     data class Success(val detail: String, val evidence: TaskEvidence) : StepOutcome
@@ -37,7 +39,12 @@ data class LiveHardwareSnapshot(
  * 实时链路执行器：没有网关/手机/SDR 时每一档都返回带原因的失败，
  * 并给出「改用回放档案」或「先配对/开收」的下一步，绝不假装成功。
  */
-class LiveStepExecutor(private val snapshot: () -> LiveHardwareSnapshot) : TaskStepExecutor {
+class LiveStepExecutor(
+    private val snapshot: () -> LiveHardwareSnapshot,
+    private val writer: ObservationArchiveWriter? = null,
+    private val stepStates: () -> Map<TaskStepId, TaskStepState> = { emptyMap() },
+    private val clock: () -> Instant = { Instant.now() },
+) : TaskStepExecutor {
     override fun execute(step: TaskStepId, context: TaskRunContext): StepOutcome {
         val live = snapshot()
         return when (step) {
@@ -128,13 +135,24 @@ class LiveStepExecutor(private val snapshot: () -> LiveHardwareSnapshot) : TaskS
             }
 
             TaskStepId.ARCHIVE -> {
-                if (!live.archived) {
-                    StepOutcome.Failure("任务档案尚未写入", "在射电面板停止录制并导出观测档案")
+                if (writer == null) {
+                    StepOutcome.Failure("没有配置观测档案存储，无法落盘", "检查应用初始化或重新打开任务窗")
                 } else {
-                    StepOutcome.Success(
-                        "观测档案已写入（实时链路）",
-                        TaskEvidence(TaskEvidenceKind.LIVE_DEVICE, "observation.json"),
+                    val archive = ObservationArchiveFactory.fromLive(
+                        live,
+                        stepStates(),
+                        clock(),
                     )
+                    when (val result = writer.save(archive)) {
+                        is ArchiveSaveResult.Saved -> StepOutcome.Success(
+                            "观测档案已落盘：${result.path} · sha256 ${result.sha256.take(12)}…",
+                            TaskEvidence(TaskEvidenceKind.LIVE_DEVICE, "observation.json"),
+                        )
+                        is ArchiveSaveResult.Failed -> StepOutcome.Failure(
+                            "观测档案写入失败：${result.reason}",
+                            "检查头显存储空间与应用私有目录权限，然后重试存档",
+                        )
+                    }
                 }
             }
         }
@@ -147,7 +165,14 @@ class LiveStepExecutor(private val snapshot: () -> LiveHardwareSnapshot) : TaskS
  * 每一步的成功都要求档案里确有对应数据；缺数据时返回失败原因与下一步，
  * 不拿「档案存在」冒充「这一步做到了」。
  */
-class ArchiveStepExecutor(private val archive: ReplayArchive) : TaskStepExecutor {
+class ArchiveStepExecutor(
+    private val archive: ReplayArchive,
+    private val writer: ObservationArchiveWriter,
+    private val stepStates: () -> Map<TaskStepId, TaskStepState> = { emptyMap() },
+    private val artifactSources: () -> List<ArchiveArtifactSource> = { emptyList() },
+    private val dataMode: String = "replay",
+    private val clock: () -> Instant = { Instant.now() },
+) : TaskStepExecutor {
     override fun execute(step: TaskStepId, context: TaskRunContext): StepOutcome = when (step) {
         TaskStepId.SELECT_TARGET -> {
             val target = archive.targetName()
@@ -251,11 +276,23 @@ class ArchiveStepExecutor(private val archive: ReplayArchive) : TaskStepExecutor
             if (archive.sourceId.isBlank()) {
                 StepOutcome.Failure("档案缺少 observation_id，不能作为任务档案", "换一个合规的观测档案")
             } else {
-                val events = archive.timelineKinds.joinToString("、").ifBlank { "无事件" }
-                StepOutcome.Success(
-                    "本次任务已写入会话档案：obs=${archive.sourceId} · 原始档案只读 · 事件 $events",
-                    TaskEvidence(TaskEvidenceKind.ARCHIVE_REPLAY, "task/session-archive"),
+                val document = ObservationArchiveFactory.fromReplay(
+                    archive,
+                    stepStates(),
+                    artifactSources(),
+                    dataMode,
+                    clock(),
                 )
+                when (val result = writer.save(document)) {
+                    is ArchiveSaveResult.Saved -> StepOutcome.Success(
+                        "观测档案已落盘：${result.path} · sha256 ${result.sha256.take(12)}…",
+                        TaskEvidence(TaskEvidenceKind.ARCHIVE_REPLAY, "task/session-archive"),
+                    )
+                    is ArchiveSaveResult.Failed -> StepOutcome.Failure(
+                        "观测档案写入失败：${result.reason}",
+                        "检查头显存储空间与应用私有目录权限，然后重试存档",
+                    )
+                }
             }
         }
     }

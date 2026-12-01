@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.mbdsdr.spatial.task.ObservationArchive
 import com.mbdsdr.spatial.task.TaskDataMode
 import com.mbdsdr.spatial.task.TaskEvidenceKind
 import com.mbdsdr.spatial.task.TaskStepId
@@ -42,6 +43,13 @@ fun TaskPanel(
     runningStep: TaskStepId?,
     soakSummary: String?,
     liveAvailable: Boolean,
+    archives: List<ObservationArchive>,
+    archiveProblems: List<String>,
+    archiveDetail: ObservationArchive?,
+    archiveDetailError: String?,
+    onRefreshArchives: () -> Unit,
+    onOpenArchive: (String) -> Unit,
+    onCloseArchive: () -> Unit,
     onSelectMode: (TaskDataMode) -> Unit,
     onRun: (TaskStepId) -> Unit,
     onConfirm: (TaskStepId) -> Unit,
@@ -104,6 +112,62 @@ fun TaskPanel(
                 onRun = { onRun(step.id) },
                 onConfirm = { onConfirm(step.id) },
             )
+        }
+
+        Text(text = "观测档案（头显本地）", style = UiType.Value, color = UiTokens.TextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onRefreshArchives) {
+                Text(text = "刷新档案列表", style = UiType.Body)
+            }
+        }
+        if (archives.isEmpty()) {
+            Text(
+                text = "本地还没有已落盘的观测档案",
+                style = UiType.Body,
+                color = UiTokens.TextTertiary,
+            )
+        }
+        for (archive in archives) {
+            Text(
+                text = "${archive.sortKey} · ${archive.target?.name ?: "无目标"} · " +
+                    (archive.result?.summary ?: archive.archiveId),
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(UiTokens.NeutralTrack)
+                    .clickable { onOpenArchive(archive.archiveId) }
+                    .padding(8.dp),
+            )
+        }
+        for (problem in archiveProblems) {
+            Text(
+                text = "坏档案：$problem",
+                style = UiType.Body,
+                color = PicoTheme.colorScheme.error,
+            )
+        }
+        archiveDetailError?.let {
+            Text(text = "读取档案失败：$it", style = UiType.Body, color = PicoTheme.colorScheme.error)
+        }
+        archiveDetail?.let { detail ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(UiTokens.SelectedTrack)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(text = "档案详情：${detail.archiveId}", style = UiType.Value, color = UiTokens.TextPrimary)
+                for (line in archiveDetailLines(detail)) {
+                    Text(text = line, style = UiType.Body, color = UiTokens.TextSecondary)
+                }
+                Button(onClick = onCloseArchive) {
+                    Text(text = "收起详情", style = UiType.Body)
+                }
+            }
         }
 
         hint?.let {
@@ -204,4 +268,52 @@ private fun evidenceTag(kind: TaskEvidenceKind): String = when (kind) {
     TaskEvidenceKind.ARCHIVE_REPLAY -> "· 档案回放"
     TaskEvidenceKind.USER_CONFIRMED -> "· 人工确认"
     TaskEvidenceKind.COMPUTED -> "· 计算"
+}
+
+/** 档案详情只逐字展示落盘字段；缺失显示「未记录」，不补默认值。 */
+private fun archiveDetailLines(archive: ObservationArchive): List<String> = buildList {
+    add("schema：${archive.schema}")
+    add("创建：${archive.createdUtc} · 观测：${archive.observedUtc ?: "未记录"}")
+    add("数据来源：${archive.dataMode}")
+    val time = archive.time
+    add(
+        "时间来源：${time?.source ?: "未记录"} · 精度 ${time?.precision ?: "未记录"}"
+    )
+    val site = archive.site
+    add(
+        "站点：${site?.source ?: "未记录"} · " +
+            "${site?.latDeg ?: "—"}, ${site?.lonDeg ?: "—"} · 海拔 ${site?.altM ?: "—"}"
+    )
+    add(
+        "目标：${archive.target?.name ?: "未记录"}" +
+            (archive.target?.kind?.let { "（$it）" } ?: "")
+    )
+    val device = archive.device
+    add(
+        "设备：driver ${device?.driver ?: "—"} · name ${device?.name ?: "—"} · " +
+            "serial ${device?.serial ?: "—"}"
+    )
+    val tuning = archive.tuning
+    add(
+        "参数：${tuning?.centerFreqHz ?: "—"} Hz · ${tuning?.sampleRateHz ?: "—"} Sa/s · " +
+            "${tuning?.durationS ?: "—"} s · 增益 ${tuning?.gainDb ?: "—"} dB"
+    )
+    val artifacts = archive.artifacts.orEmpty()
+    if (artifacts.isEmpty()) {
+        add("产物：无")
+    } else {
+        for (artifact in artifacts) {
+            add(
+                "产物：${artifact.kind} · ${artifact.path} · ${artifact.bytes ?: "—"} B · " +
+                    "sha256 ${artifact.sha256 ?: "未计算"} · present=${artifact.present}"
+            )
+        }
+    }
+    add("结论：${archive.result?.summary ?: "未记录"}")
+    add(
+        "七步：${archive.result?.steps?.entries?.joinToString("、") { "${it.key}=${it.value}" } ?: "未记录"}"
+    )
+    archive.evidence?.let { add("证据：$it") }
+    archive.source?.let { add("来源：${it.sourceId ?: "—"} · ${it.sourceLabel ?: "—"}") }
+    archive.notes.orEmpty().forEach { add("备注：$it") }
 }

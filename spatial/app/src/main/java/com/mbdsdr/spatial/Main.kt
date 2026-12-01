@@ -62,6 +62,7 @@ import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.hand.HandTrackingData
 import com.pico.spatial.tracking.hand.HandTrackingProvider
+import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicBoolean
@@ -138,10 +139,14 @@ import com.mbdsdr.spatial.ui.StationPanel
 import com.mbdsdr.spatial.ui.TerrainPreview
 import com.mbdsdr.spatial.ui.TaskPanel
 import com.mbdsdr.spatial.ui.WindowLayout
+import com.mbdsdr.spatial.task.ArchiveArtifactSource
+import com.mbdsdr.spatial.task.ArchiveList
 import com.mbdsdr.spatial.task.ArchiveStepExecutor
 import com.mbdsdr.spatial.task.BuiltinReplayArchive
 import com.mbdsdr.spatial.task.LiveHardwareSnapshot
 import com.mbdsdr.spatial.task.LiveStepExecutor
+import com.mbdsdr.spatial.task.ObservationArchive
+import com.mbdsdr.spatial.task.ObservationArchiveStore
 import com.mbdsdr.spatial.task.ObservationTaskSession
 import com.mbdsdr.spatial.task.ReplayArchive
 import com.mbdsdr.spatial.task.StabilitySoakRunner
@@ -152,6 +157,7 @@ import com.mbdsdr.spatial.task.TaskRunContext
 import com.mbdsdr.spatial.task.TaskRunTicket
 import com.mbdsdr.spatial.task.TaskStepExecutor
 import com.mbdsdr.spatial.task.TaskStepId
+import com.mbdsdr.spatial.task.TaskStepState
 import com.mbdsdr.spatial.ui.rememberGatewayStatusClock
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
@@ -220,6 +226,12 @@ private class ObservationState {
     /** 任务窗口与天球 HUD 共享的观测任务会话；窗口开关不重置它。 */
     val task = ObservationTaskSession()
     var taskArchive by mutableStateOf<ReplayArchive?>(null)
+    /** 头显本地观测档案存储；由 Application 用 filesDir 初始化。 */
+    var archiveStore: ObservationArchiveStore? = null
+    var archiveList by mutableStateOf<ArchiveList?>(null)
+    var archiveProblems by mutableStateOf<List<String>>(emptyList())
+    var archiveDetail by mutableStateOf<ObservationArchive?>(null)
+    var archiveReadError by mutableStateOf<String?>(null)
     /** 数据来源标注：内置回放档案 / 用户档案 / 实时链路。 */
     var taskSourceLabel by mutableStateOf("")
     /** 会话是普通 Kotlin 对象，用它把状态变化推给 Compose。 */
@@ -1252,6 +1264,19 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
 
     val version = state.taskVersion
     val steps = remember(version) { state.task.steps() }
+
+    fun refreshArchives() {
+        val store = state.archiveStore ?: return
+        scope.launch {
+            val list = withContext(Dispatchers.IO) { store.list() }
+            state.archiveList = list
+            state.archiveProblems = list.problems
+        }
+    }
+
+    // 任务窗每次打开都从磁盘重读，不拿进程内缓存冒充「重启后还在」。
+    LaunchedEffect(Unit) { refreshArchives() }
+
     val gw = state.gatewaySnapshot
     val sdr = state.sdrRuntime
     val liveAvailable = gw.paired
@@ -1269,14 +1294,45 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
         archived = false,
     )
 
-    fun executorFor(mode: TaskDataMode): TaskStepExecutor? = when (mode) {
-        TaskDataMode.REPLAY -> state.taskArchive?.let { ArchiveStepExecutor(it) }
-        TaskDataMode.LIVE -> LiveStepExecutor { liveSnapshot }
+    fun stepStates(): Map<TaskStepId, TaskStepState> =
+        state.task.steps().associate { it.id to it.state }
+
+    fun artifactSources(): List<ArchiveArtifactSource> {
+        // SAF content:// 读不到 File 哈希；只有 file:// 缓存产物参与校验。
+        val path = state.audioUri?.takeIf { it.scheme == "file" }?.path ?: return emptyList()
+        return listOf(ArchiveArtifactSource(path, "audio"))
+    }
+
+    fun dataMode(): String = when {
+        state.task.mode == TaskDataMode.LIVE -> "live"
+        state.task.sourceLabel == BuiltinReplayArchive.SOURCE_LABEL -> "replay"
+        else -> "file"
+    }
+
+    fun executorFor(
+        mode: TaskDataMode,
+        states: Map<TaskStepId, TaskStepState>,
+        artifacts: List<ArchiveArtifactSource>,
+        modeName: String,
+    ): TaskStepExecutor? = when (mode) {
+        TaskDataMode.REPLAY -> state.taskArchive?.let { archive ->
+            state.archiveStore?.let { store ->
+                ArchiveStepExecutor(archive, store, { states }, { artifacts }, modeName)
+            }
+        }
+        TaskDataMode.LIVE -> LiveStepExecutor(
+            { liveSnapshot },
+            state.archiveStore,
+            { states },
+        )
     }
 
     fun runTicket(ticket: TaskRunTicket, confirmed: Boolean) {
         val mode = state.task.mode
-        val executor = executorFor(mode)
+        val states = stepStates()
+        val artifacts = artifactSources()
+        val modeName = dataMode()
+        val executor = executorFor(mode, states, artifacts, modeName)
         if (executor == null) {
             state.task.complete(
                 ticket,
@@ -1296,7 +1352,11 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     TaskRunContext(mode, confirmed, state.task.targetText),
                 )
             }
-            state.task.complete(ticket, outcome)
+            val accepted = state.task.complete(ticket, outcome)
+            // 存档成功后立刻从磁盘重读列表，列表项来自真实文件。
+            if (accepted && ticket.step == TaskStepId.ARCHIVE && outcome is StepOutcome.Success) {
+                refreshArchives()
+            }
             runningStep = null
             state.taskVersion++
         }
@@ -1326,6 +1386,25 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
         runningStep = runningStep,
         soakSummary = state.soakSummary,
         liveAvailable = liveAvailable,
+        archives = state.archiveList?.archives ?: emptyList(),
+        archiveProblems = state.archiveProblems,
+        archiveDetail = state.archiveDetail,
+        archiveDetailError = state.archiveReadError,
+        onRefreshArchives = { refreshArchives() },
+        onOpenArchive = { archiveId ->
+            val store = state.archiveStore
+            if (store != null) {
+                scope.launch {
+                    val read = withContext(Dispatchers.IO) { store.read(archiveId) }
+                    state.archiveDetail = read.archive
+                    state.archiveReadError = read.error
+                }
+            }
+        },
+        onCloseArchive = {
+            state.archiveDetail = null
+            state.archiveReadError = null
+        },
         onSelectMode = { mode ->
             if (mode == TaskDataMode.REPLAY) {
                 val b = state.bundle
@@ -1397,6 +1476,8 @@ class SpatialApplication : Application() {
         super.onCreate()
         // host/port/deviceId 落盘；配对码与 token 仍只在进程内。
         appState.gateway.bindPairingStore(SharedPrefsGatewayPairingStore(this))
+        // 观测档案落到应用私有目录；重启后仍在，任务窗直接读磁盘。
+        appState.archiveStore = ObservationArchiveStore(File(filesDir, "observation-archives"))
         // 数所有 Activity（含 SDK 托管的多窗口/Stage），而不是只数两个自定义入口类。
         registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {

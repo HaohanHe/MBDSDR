@@ -30,10 +30,24 @@ data class ReplayArchive(
     val timelineKinds: List<String>,
     val evidence: String?,
     val blockers: List<String>,
+    val timeSource: String? = null,
+    val timePrecision: String? = null,
+    val siteSource: String? = null,
+    val siteLatDeg: Double? = null,
+    val siteLonDeg: Double? = null,
+    val siteAltM: Double? = null,
 ) {
     val hasPasses: Boolean get() = passNames.isNotEmpty()
     val hasAudio: Boolean get() = audioLabel != null
     val replay: Boolean get() = true
+
+    /** 档案能给出的目标类别：pass / star / frequency；都没有就是 null。 */
+    fun targetKind(): String? = when {
+        passNames.isNotEmpty() -> "pass"
+        pointing.isNotEmpty() -> "star"
+        centerHz != null -> "frequency"
+        else -> null
+    }
 
     /** 档案能给出的目标：过境名 → 可见星名 → 中心频点；都没有才返回 null。 */
     fun targetName(): String? {
@@ -78,6 +92,12 @@ data class ReplayArchive(
                 timelineKinds = bundle.timeline.map { it.kind }.distinct(),
                 evidence = bundle.evidence,
                 blockers = bundle.blockers,
+                timeSource = bundle.time.source,
+                timePrecision = bundle.time.precision,
+                siteSource = bundle.site.source,
+                siteLatDeg = bundle.site.latDeg,
+                siteLonDeg = bundle.site.lonDeg,
+                siteAltM = bundle.site.altM,
             )
         }
     }
