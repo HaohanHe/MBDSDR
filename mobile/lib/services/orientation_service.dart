@@ -18,10 +18,11 @@ class DeviceOrientation {
   /// 航向角（度，北=0，顺时针）；无罗盘为 null。
   final double? heading;
 
-  /// 俯仰角（度，手机抬头为正）；无 IMU 为 null。
+  /// 相机视轴仰角（度）：竖直握持看地平线 = 0，屏幕朝下平放朝天顶 = +90，
+  /// 屏幕朝上平放朝地 = -90；无 IMU 为 null。
   final double? pitch;
 
-  /// 横滚角（度）；无 IMU 为 null。
+  /// 绕相机视轴的横滚角（度）；无 IMU 为 null。
   final double? roll;
 
   final bool hasCompass;
@@ -50,9 +51,17 @@ class SensorVec {
 /// 由加速度计（重力）+ 磁力计向量解算姿态的纯函数（可离线单测）。
 ///
 /// 约定（设备系，Android/Flutter 惯用）：
-///   * 设备平放屏朝上：重力 ≈ (0, 0, +9.8)。
-///   * pitch 抬头为正，roll 右倾为正，heading 自北顺时针。
-/// 返回的 heading/pitch/roll 单位为度；mag 为 null 时仅返回 pitch/roll。
+///   * `accel` 是加速度计读数（比力）：静止时指向世界“上”在设备系中的方向。
+///     设备平放屏朝上 ≈ (0, 0, +9.8)；竖直握持（顶部朝上）≈ (0, +9.8, 0)。
+///   * 相机视轴是设备 -z。`pitch` 是**视轴相对地平线的仰角**：
+///     竖直握持看地平线 = 0°；屏幕朝下平放（视轴朝天顶）= +90°；
+///     屏幕朝上平放（视轴朝地）= -90°。
+///   * `roll` 是绕相机视轴的横滚（重力在屏幕平面内相对设备 +y 的夹角）。
+///     左右倾斜只改 `roll`，不改 `pitch`。
+///   * `heading` 是视轴在地平面上的投影，自北顺时针。
+///
+/// 返回的 heading/pitch/roll 单位为度；mag 为 null 或地磁水平分量为 0
+/// （无法定北）时 heading 返回 null，绝不补 0°。
 ({double? heading, double pitch, double roll}) attitudeFromVectors({
   required SensorVec accel,
   required SensorVec? mag,
@@ -62,28 +71,39 @@ class SensorVec {
   final az = accel.z;
   final norm = math.sqrt(ax * ax + ay * ay + az * az);
   if (norm < 1e-3) {
-    return (heading: mag == null ? null : 0.0, pitch: 0.0, roll: 0.0);
+    return (heading: null, pitch: 0.0, roll: 0.0);
   }
-  // 由重力向量求 pitch/roll。
-  final pitch = math.atan2(-ax, math.sqrt(ay * ay + az * az)) *
-      180.0 /
-      math.pi;
-  final roll = math.atan2(ay, az) * 180.0 / math.pi;
+  // u = 世界“上”在设备系中的单位方向。
+  final ux = ax / norm;
+  final uy = ay / norm;
+  final uz = az / norm;
+
+  // 视轴 c=(0,0,-1)：sin(el)=c·u=-uz。绕视轴滚转只改 ux/uy，不改 uz。
+  final double sinEl = (-uz).clamp(-1.0, 1.0).toDouble();
+  final double pitch = math.asin(sinEl) * 180.0 / math.pi;
+  // 横滚：屏幕平面内“上”相对顶边的角度；视轴朝天顶/地心时退化，取 0。
+  final double roll = math.atan2(ux, uy) * 180.0 / math.pi;
 
   double? heading;
   if (mag != null) {
-    // 倾斜补偿后的磁航向（Mahony 简化一阶）。
-    final p = pitch * math.pi / 180.0;
-    final r = roll * math.pi / 180.0;
-    final cosP = math.cos(p);
-    final sinP = math.sin(p);
-    final cosR = math.cos(r);
-    final sinR = math.sin(r);
-    final bx = mag.x * cosP + mag.z * sinP;
-    final by = mag.x * sinR * sinP + mag.y * cosR - mag.z * sinR * cosP;
-    var hd = math.atan2(by, bx) * 180.0 / math.pi;
-    hd = (hd + 360.0) % 360.0;
-    heading = hd;
+    // 地磁水平分量 n = m - (m·u)u 指向磁北。
+    final double mDotU = mag.x * ux + mag.y * uy + mag.z * uz;
+    final double nx = mag.x - mDotU * ux;
+    final double ny = mag.y - mDotU * uy;
+    final double nz = mag.z - mDotU * uz;
+    final double nNorm = math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (nNorm > 1e-6) {
+      // east = north × up（世界系右手：东 × 北 × 天）。
+      final double ex = ny * uz - nz * uy;
+      final double ey = nz * ux - nx * uz;
+      final double ez = nx * uy - ny * ux;
+      // 视轴 c=(0,0,-1) 的东/北分量。
+      final double cDotN = -nz;
+      final double cDotE = -ez;
+      var hd = math.atan2(cDotE, cDotN) * 180.0 / math.pi;
+      hd = (hd + 360.0) % 360.0;
+      heading = hd;
+    }
   }
   return (heading: heading, pitch: pitch, roll: roll);
 }

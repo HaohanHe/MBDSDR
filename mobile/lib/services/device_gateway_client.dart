@@ -117,6 +117,44 @@ bool isDeviceGatewayStatusEnvelope(Map<String, dynamic> data) {
       data['missing'] is List;
 }
 
+/// `POST /pose` 回执里的观测帧状态。
+///
+/// [stored] 表示网关真的把帧字节存进了捕获存储；[solveReported] 表示回执
+/// 带了 `capture.solve` 块；[solved] 只在 `capture.solve.solved == true`
+/// 时为真。缺字段一律按「未存/未解算」处理，绝不把上传成功当成解算成功。
+typedef CaptureReportState = ({
+  bool stored,
+  bool solveReported,
+  bool solved,
+  String? reason,
+});
+
+CaptureReportState readCaptureReport(Map<String, dynamic> response) {
+  final Object? pose = response['pose'];
+  final Object? capture = pose is Map ? pose['capture'] : null;
+  final Object? image = capture is Map ? capture['image'] : null;
+  final Object? solve = capture is Map ? capture['solve'] : null;
+  final String? reason = solve is Map && solve['reason'] is String
+      ? (solve['reason'] as String).trim()
+      : null;
+  return (
+    stored: image is Map && image['stored'] == true,
+    solveReported: solve is Map,
+    solved: solve is Map && solve['solved'] == true,
+    reason: reason == null || reason.isEmpty ? null : reason,
+  );
+}
+
+/// 把回执翻成界面上一句话：明确「已上传/未上传」与「已解算/未解算」。
+String captureReportNote(Map<String, dynamic> response) {
+  final CaptureReportState state = readCaptureReport(response);
+  if (!state.stored) return '已发送 · 网关未存帧 · 未解算';
+  if (state.solved) return '已上传 · 已解算';
+  if (!state.solveReported) return '已上传 · 未解算（网关未回报解算状态）';
+  final String reason = state.reason ?? '网关未给出原因';
+  return '已上传 · 未解算：$reason';
+}
+
 class DeviceGatewayClient {
   final String host;
   final int port;

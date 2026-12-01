@@ -56,7 +56,7 @@ const List<double> kPointingFovs = <double>[60, 25, 8];
 const int kHeadingWindowSize = 20;
 
 /// `pointingGuidanceText` 在方位与仰角都进入 ±5° 时返回的原样文案。
-const String kPointingAlignedGuidance = '方位已对准 · 仰角已对准';
+const String kPointingAlignedGuidance = '方位在 ±5° 内 · 仰角在 ±5° 内';
 
 /// 航向观测波动（度），用圆周统计而不是线性极差。
 ///
@@ -104,14 +104,14 @@ String pointingGuidanceText({
   final double deltaEl = targetElDeg - pitchDeg;
   final List<String> parts = <String>[];
   if (deltaAz.abs() <= toleranceDeg) {
-    parts.add('方位已对准');
+    parts.add('方位在 ±${toleranceDeg.toStringAsFixed(0)}° 内');
   } else if (deltaAz > 0) {
     parts.add('向右转 ${deltaAz.toStringAsFixed(0)}°');
   } else {
     parts.add('向左转 ${(-deltaAz).toStringAsFixed(0)}°');
   }
   if (deltaEl.abs() <= toleranceDeg) {
-    parts.add('仰角已对准');
+    parts.add('仰角在 ±${toleranceDeg.toStringAsFixed(0)}° 内');
   } else if (deltaEl > 0) {
     parts.add('抬头 ${deltaEl.toStringAsFixed(0)}°');
   } else {
@@ -418,7 +418,7 @@ class _PointingPageState extends State<PointingPage> {
     if (!mounted) return;
     setState(() {
       _lastCapture = frame;
-      _captureNote = '未上报';
+      _captureNote = '已拍摄 · 未上报 · 未解算';
     });
   }
 
@@ -440,7 +440,7 @@ class _PointingPageState extends State<PointingPage> {
     }
     final double az = _effectiveHeading(heading);
     try {
-      await reporter.report(
+      final Map<String, dynamic> receipt = await reporter.report(
         headingDeg: az,
         pitchDeg: pitch,
         rollDeg: _orientation.roll,
@@ -450,11 +450,8 @@ class _PointingPageState extends State<PointingPage> {
         capture: frame.toCaptureJson(),
       );
       if (!mounted) return;
-      setState(
-        () => _captureNote =
-            '已上报 · ${frame.scene.label} '
-            '${frame.appliedZoom.toStringAsFixed(1)}x',
-      );
+      // 回执里的 stored/solve 才是事实：上传成功不等于解算成功。
+      setState(() => _captureNote = captureReportNote(receipt));
     } on DeviceGatewayException catch (e) {
       if (mounted) {
         setState(() => _captureNote = '上报失败：${e.message}（帧只在本机）');
@@ -885,7 +882,7 @@ class _PointingPageState extends State<PointingPage> {
     );
   }
 
-  /// 对准时把纯函数的「已对准」换成 P3 口径：只承诺天区，并交代观测波动。
+  /// 仅 ±5° 内时把纯函数的「区间」换成 P3 口径：只承诺天区，并交代观测波动。
   String _finalGuidance(String guidance, double? spreadDeg) {
     if (guidance != kPointingAlignedGuidance) return guidance;
     final String spreadText = spreadDeg == null
@@ -1049,6 +1046,9 @@ class _StatusRow extends StatelessWidget {
         ? '${dsoError.substring(0, 48)}…'
         : dsoError;
     final List<Widget> chips = <Widget>[
+      // 本页的星点是星表按 IMU 姿态投影的合成图，不是相机画面，也没有解算。
+      // 必须常驻，避免第一次用的人把它当成相机 AR / 已认星。
+      _chip('星图：合成投影（无相机画面 · 未解算）'),
       // 方位/仰角来自传感器实时读数（观测），不是目标几何预测值。
       _chip('方位 ${heading.toStringAsFixed(0)}°（罗盘观测）'),
       _chip(

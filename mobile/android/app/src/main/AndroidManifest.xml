@@ -1,9 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 联网：Celestrak TLE、rtl_tcp、桌面网关与 AI 都必须走网络。
+         release 主清单必须自带；debug/profile 清单里的同名声明只服务调试构建，
+         不会并入 release。缺这一条时 debug 全绿、正式包所有联网功能静默失败。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- 外部 USB GNSS（USB-TTL 串口）。required=false：无 USB host 的设备仍可装。 -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- 内置定位（geolocator）：过境预测测站坐标需要高精度定位；
-         geolocator_android 合并清单只带 FOREGROUND_SERVICE_LOCATION，需显式声明本权限。 -->
+         geolocator_android 合并清单只带 FOREGROUND_SERVICE_LOCATION，需显式声明本权限。
+         Android 12+（targetSdk 36）只请求 FINE 会被系统忽略：必须同时声明
+         COARSE，权限弹窗才会给出「精确位置」选项（plugin example 也是两条都写）。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- 相机采集（camera 插件）：指天页拍摄观测帧。required=false：无相机设备仍可安装，
          打开相机面板时如实报错。 -->
     <uses-permission android:name="android.permission.CAMERA" />

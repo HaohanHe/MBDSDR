@@ -150,7 +150,7 @@ void main() {
           ? Station(
               lat: settings.stationLat!,
               lon: settings.stationLon!,
-              alt: settings.stationAlt!,
+              alt: settings.stationAlt! / 1000.0,
             )
           : null,
     );

@@ -251,11 +251,11 @@ void main() {
           targetAzDeg: 10,
           targetElDeg: 45,
         ),
-        '向右转 20° · 仰角已对准',
+        '向右转 20° · 仰角在 ±5° 内',
       );
     });
 
-    test('±5° 内判「已对准」', () {
+    test('±5° 内只报区间，不宣称「已对准」', () {
       expect(
         pointingGuidanceText(
           headingDeg: 100,
@@ -263,7 +263,7 @@ void main() {
           targetAzDeg: 105,
           targetElDeg: 41,
         ),
-        '方位已对准 · 仰角已对准',
+        '方位在 ±5° 内 · 仰角在 ±5° 内',
       );
     });
   });
@@ -322,8 +322,10 @@ void main() {
       expect(find.textContaining('方位 123°'), findsOneWidget);
       expect(find.textContaining('仰角 45°'), findsOneWidget);
       expect(find.textContaining('星 '), findsOneWidget);
+      // 合成星图必须常驻标注，不能让用户误以为这是相机画面或已解算。
+      expect(find.text('星图：合成投影（无相机画面 · 未解算）'), findsOneWidget);
       expect(_pointingCanvas(), findsOneWidget);
-      expect(find.text('向右转 7° · 仰角已对准'), findsOneWidget);
+      expect(find.text('向右转 7° · 仰角在 ±5° 内'), findsOneWidget);
     });
 
     testWidgets('指天页实时消费共享站址，失联后不沿用打开时快照', (tester) async {
@@ -517,14 +519,14 @@ void main() {
       await tester.pumpWidget(_page(stream: controller.stream));
       await tester.pump();
       await _feedHeadings(tester, controller, <double>[123]);
-      expect(find.text('向右转 7° · 仰角已对准'), findsOneWidget);
+      expect(find.text('向右转 7° · 仰角在 ±5° 内'), findsOneWidget);
       expect(find.text('未手动对齐'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('pointing-align-right')));
       await tester.pump();
 
-      expect(find.text('向右转 7° · 仰角已对准'), findsNothing);
-      expect(find.text('仰角已对准'), findsNothing);
+      expect(find.text('向右转 7° · 仰角在 ±5° 内'), findsNothing);
+      expect(find.text('仰角在 ±5° 内'), findsNothing);
       expect(find.text('手动对齐 +5°'), findsOneWidget);
       expect(find.textContaining('已进入目标天区'), findsOneWidget);
     });
@@ -540,7 +542,7 @@ void main() {
       await tester.tap(find.byKey(const Key('pointing-align-left')));
       await tester.pump();
 
-      expect(find.text('向右转 12° · 仰角已对准'), findsOneWidget);
+      expect(find.text('向右转 12° · 仰角在 ±5° 内'), findsOneWidget);
       expect(find.text('手动对齐 -5°'), findsOneWidget);
     });
 
@@ -557,7 +559,7 @@ void main() {
       await tester.tap(find.byKey(const Key('pointing-align-reset')));
       await tester.pump();
 
-      expect(find.text('向右转 7° · 仰角已对准'), findsOneWidget);
+      expect(find.text('向右转 7° · 仰角在 ±5° 内'), findsOneWidget);
       expect(find.text('未手动对齐'), findsOneWidget);
       expect(find.textContaining('手动对齐 +'), findsNothing);
     });

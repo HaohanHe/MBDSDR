@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
 import '../app/tokens.dart';
+import '../gnss/usb_gnss_controller.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/device_gateway_client.dart';
 import '../services/device_gateway_status_controller.dart';
@@ -23,6 +24,7 @@ class SettingsPage extends StatefulWidget {
     required this.settings,
     required this.radio,
     this.gatewayClientBuilder,
+    this.usbGnss,
     super.key,
   });
 
@@ -30,6 +32,10 @@ class SettingsPage extends StatefulWidget {
 
   /// 收音机接口：用于「设备信息」分区真实回读连接态/采样率/频率。
   final RadioApi radio;
+
+  /// USB GNSS 控制器；有真实 fix/UTC 时授时面板显示 hasFix，不再固定
+  /// 报「无 GNSS 授时」。null = 平台/测试未注入，保持原 noModule 口径。
+  final UsbGnssController? usbGnss;
 
   /// 多设备网关客户端工厂（host, port）→ 客户端。
   ///
@@ -900,7 +906,18 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast(l10n.toastModelSaved);
   }
 
-  void _saveCoordinate(TextEditingController ctrl, void Function(double?) set) {
+  // 站址范围：与 StationController/_validStation 同一判据。海拔存米，
+  // 覆盖死海（约 -430 m）到高高原，拒绝把 999 度/99999 m 当有效站址。
+  static bool _isValidLat(double v) => v.isFinite && v >= -90 && v <= 90;
+  static bool _isValidLon(double v) => v.isFinite && v >= -180 && v <= 180;
+  static bool _isValidAltM(double v) => v.isFinite && v >= -500 && v <= 9000;
+
+  void _saveCoordinate(
+    TextEditingController ctrl,
+    void Function(double?) set, {
+    required bool Function(double) accept,
+    required String rangeHint,
+  }) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final String raw = ctrl.text.trim();
     if (raw.isEmpty) {
@@ -913,6 +930,11 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast(l10n.toastCoordInvalid(raw), error: true);
       return;
     }
+    if (!accept(v)) {
+      // 不落盘、不显示「已生效」：越界值会让天空页与设置页互相矛盾。
+      _toast(l10n.toastCoordInvalid('$raw（$rangeHint）'), error: true);
+      return;
+    }
     set(v);
     _toast(l10n.toastCoordSaved);
   }
@@ -921,14 +943,16 @@ class _SettingsPageState extends State<SettingsPage> {
   ///
   /// 空串/半截输入（如「-」「40.」）先不写，也不弹 toast；等用户输入完整
   /// 数字后再落盘。清空仍走 [_saveCoordinate]（提交时空值 = 清除坐标）。
+  /// 越界值同样不写，避免界面摘要把非法坐标说成「已生效」。
   void _saveCoordinateSilent(
     TextEditingController ctrl,
-    void Function(double?) set,
-  ) {
+    void Function(double?) set, {
+    required bool Function(double) accept,
+  }) {
     final String raw = ctrl.text.trim();
     if (raw.isEmpty) return;
     final double? v = double.tryParse(raw);
-    if (v == null) return;
+    if (v == null || !accept(v)) return;
     set(v);
   }
 
@@ -1439,7 +1463,10 @@ class _SettingsPageState extends State<SettingsPage> {
               AppTokens.spacingL,
             ),
             children: <Widget>[
-              const TimingPanel(),
+              if (widget.usbGnss == null)
+                const TimingPanel()
+              else
+                TimingPanel(source: UsbGnssTimingSource(widget.usbGnss!)),
               const SizedBox(height: AppTokens.spacingS),
               Text(l10n.settingsTimingHelp, style: AppTokens.auxiliary),
             ],
@@ -1565,16 +1592,21 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (_) => _saveCoordinateSilent(
                 _latCtrl,
                 (double? v) => widget.settings.stationLat = v,
+                accept: _isValidLat,
               ),
               onTapOutside: (_) =>
                   FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: () => _saveCoordinate(
                 _latCtrl,
                 (double? v) => widget.settings.stationLat = v,
+                accept: _isValidLat,
+                rangeHint: '纬度应在 -90..90',
               ),
               onSubmitted: (_) => _saveCoordinate(
                 _latCtrl,
                 (double? v) => widget.settings.stationLat = v,
+                accept: _isValidLat,
+                rangeHint: '纬度应在 -90..90',
               ),
             ),
             const SizedBox(height: AppTokens.spacingM),
@@ -1587,16 +1619,21 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (_) => _saveCoordinateSilent(
                 _lonCtrl,
                 (double? v) => widget.settings.stationLon = v,
+                accept: _isValidLon,
               ),
               onTapOutside: (_) =>
                   FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: () => _saveCoordinate(
                 _lonCtrl,
                 (double? v) => widget.settings.stationLon = v,
+                accept: _isValidLon,
+                rangeHint: '经度应在 -180..180',
               ),
               onSubmitted: (_) => _saveCoordinate(
                 _lonCtrl,
                 (double? v) => widget.settings.stationLon = v,
+                accept: _isValidLon,
+                rangeHint: '经度应在 -180..180',
               ),
             ),
             const SizedBox(height: AppTokens.spacingM),
@@ -1609,16 +1646,21 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (_) => _saveCoordinateSilent(
                 _altCtrl,
                 (double? v) => widget.settings.stationAlt = v,
+                accept: _isValidAltM,
               ),
               onTapOutside: (_) =>
                   FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: () => _saveCoordinate(
                 _altCtrl,
                 (double? v) => widget.settings.stationAlt = v,
+                accept: _isValidAltM,
+                rangeHint: '海拔应在 -500..9000 米',
               ),
               onSubmitted: (_) => _saveCoordinate(
                 _altCtrl,
                 (double? v) => widget.settings.stationAlt = v,
+                accept: _isValidAltM,
+                rangeHint: '海拔应在 -500..9000 米',
               ),
             ),
             const SizedBox(height: AppTokens.spacingS),

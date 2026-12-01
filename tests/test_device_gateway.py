@@ -24,7 +24,7 @@ from mbdsdr_ai.device_gateway import (  # noqa: E402
     DeviceGateway, PairingRegistry, SdrLeaseRegistry,
     build_desktop_spectrum_provider, build_desktop_status_provider,
     build_station_passes_provider,
-    build_tle_passes_provider, parse_tle_groups,
+    build_tle_passes_provider, capture_solve_status, parse_tle_groups,
 )
 
 
@@ -1445,5 +1445,14 @@ def test_spectrum_builder_marks_nan_and_stale():
         build_desktop_spectrum_provider(
             lambda: {"center_freq_hz": 100e6, "sample_rate_hz": 0.0,
                      "powers_db": [-90.0]})()
+
+
+def test_capture_solve_status_is_explicitly_unsolved():
+    """上传成功 ≠ 解算成功：网关必须回报 solved=False 并给原因。"""
+    status = capture_solve_status()
+    assert status["schema"] == "mbdsdr.capture-solve/1"
+    assert status["status"] == "unavailable"
+    assert status["solved"] is False
+    assert "未解算" in status["reason"]
 
 

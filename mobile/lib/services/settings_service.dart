@@ -786,9 +786,26 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 三坐标是否齐全（用于决定是否把手动站点交给天空页）。
-  bool get hasManualStation =>
-      _stationLat != null && _stationLon != null && _stationAlt != null;
+  /// 三坐标是否齐全且范围合法（用于决定是否把手动站点交给天空页）。
+  ///
+  /// 只判 null 会让「纬度 999」也显示「已生效」，与 StationController
+  /// 的拒绝互相矛盾。范围与 StationController._validStation 同一判据；
+  /// 海拔存米，允许 -500..9000。
+  bool get hasManualStation {
+    final double? lat = _stationLat;
+    final double? lon = _stationLon;
+    final double? alt = _stationAlt;
+    if (lat == null || lon == null || alt == null) return false;
+    return lat.isFinite &&
+        lon.isFinite &&
+        alt.isFinite &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lon >= -180 &&
+        lon <= 180 &&
+        alt >= -500 &&
+        alt <= 9000;
+  }
 
   /// 启动时从存储中读回全部设置。
   ///

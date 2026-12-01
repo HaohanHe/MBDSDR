@@ -56,11 +56,16 @@ class CaptureApplied extends CaptureOutcome {
   final DemodMode mode;
 
   /// 面向 SnackBar 的简短说明。
+  ///
+  /// 判据：这里只做了 `setFrequency + setMode`。手机没有 APT/LRPT/SSTV
+  /// 解码器，也没有录音产物，因此只能说「已调到下行频率」，不能说
+  /// 「已捕获/已收到」。是否真的收到信号取决于 ISS 当时是否在发射以及
+  /// 天线/增益，界面不得替用户下结论。
   String describe() {
     final khz = (centerHz / 1e3).toStringAsFixed(3);
     final dKhz = (dopplerHz / 1e3).toStringAsFixed(2);
-    return '已捕获 $label：$khz kHz · ${mode.label}'
-        '（多普勒偏置 $dKhz kHz，仅一次性预测，未实时跟踪）';
+    return '已调到 $label 下行 $khz kHz · ${mode.label}'
+        '（仅调谐，未解码；多普勒偏置 $dKhz kHz，仅一次性预测，未实时跟踪）';
   }
 }
 

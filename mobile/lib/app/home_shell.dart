@@ -288,7 +288,8 @@ class _HomeShellState extends State<HomeShell> {
           station = Station(
             lat: settings.stationLat!,
             lon: settings.stationLon!,
-            alt: settings.stationAlt!,
+            // SettingsService 存米，Station.alt 的单位是 km：边界只换算一次。
+            alt: settings.stationAlt! / 1000.0,
           );
         }
         final Widget stack = IndexedStack(
@@ -446,7 +447,11 @@ class _HomeShellState extends State<HomeShell> {
             ),
             const ActivityLogPage(),
             widget.settingsPageBuilder?.call(settings, radio) ??
-                SettingsPage(settings: settings, radio: radio),
+                SettingsPage(
+                  settings: settings,
+                  radio: radio,
+                  usbGnss: usbGnss,
+                ),
           ],
         );
         if (!showGuide) return stack;
