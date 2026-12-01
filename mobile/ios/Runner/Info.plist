@@ -68,5 +68,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>拍摄夜空照片并交给桌面解算星点（仅在您主动点击「拍照解算」时使用相机）。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>从相册选择夜空照片并交给桌面解算星点（仅在您主动点击「选择夜空帧」时读取所选照片）。</string>
 </dict>
 </plist>

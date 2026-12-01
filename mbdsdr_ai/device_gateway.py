@@ -10,10 +10,11 @@
    token 只在内存里，带 TTL，可吊销。
 2. **角色**：`lens`（镜头粗指向）/ `eyepiece`（目镜认星）/ `handheld`（手持只读）
    / `headset`（空间化只读）。角色不符就拒绝对应动作。
-3. **只读 + 位姿**：`/panorama`、`/passes`、`/status`、`/spectrum`、`/roster`、
+3. **只读 + 位姿 + 夜空帧**：`/panorama`、`/passes`、`/status`、`/spectrum`、`/roster`、
    `/poses`、`/fuse` 是读；
-   只有 `lens/eyepiece` 能 `POST /pose`。**没有任何写硬件/改站址/调谐端点**——
-   那些仍归桌面权威端。
+   只有 `lens/eyepiece` 能 `POST /pose` 与 `POST /sky/frame`。**没有任何写
+   硬件/改站址/调谐端点**——那些仍归桌面权威端。`/sky/frame` 只把上传的
+   夜空帧交给既有检测/解算管线，返回真实解算结果或具体失败原因。
 4. **多机融合**：`/fuse` 把两条位姿喂给 `sky_pointing.fuse_poses`（与
    `sky_pose_fuse` 工具同一内核）；不可用时 `valid=false` + 原因，不猜朝向。
    目镜可选带 `identification`（星名/HIP/角距），**只存不融合**，
@@ -40,6 +41,7 @@ import hmac
 import ipaddress
 import json
 import math
+import os
 import secrets
 import threading
 import time
@@ -52,6 +54,9 @@ from urllib.parse import urlparse
 __all__ = [
     "ROLES",
     "POSE_ROLES",
+    "SKY_FRAME_ROLES",
+    "SKY_FRAME_SCHEMA",
+    "SKY_SOLVE_SCHEMA",
     "SDR_LEASE_SCHEMA",
     "SDR_LEASE_SCHEMA_V2",
     "SDR_LEASE_ROLES",
@@ -60,6 +65,7 @@ __all__ = [
     "PairingRegistry",
     "SdrLeaseRegistry",
     "DeviceGateway",
+    "solve_sky_frame",
     "build_default_panorama_provider",
     "build_desktop_spectrum_provider",
     "build_station_panorama_provider",
@@ -72,6 +78,8 @@ __all__ = [
 ROLES = ("lens", "eyepiece", "handheld", "headset")
 #: 允许上报位姿的角色。
 POSE_ROLES = ("lens", "eyepiece")
+#: 允许上传夜空帧求星点解算的角色（镜头/目镜）。
+SKY_FRAME_ROLES = ("lens", "eyepiece")
 #: 允许申请直连 SDR 租约的角色（头显；手机不直连 dongle）。
 SDR_LEASE_ROLES = ("headset",)
 
@@ -86,6 +94,14 @@ PASSES_SCHEMA = "mbdsdr.sat-passes/1"
 STATUS_SCHEMA = "mbdsdr.desktop-status/1"
 #: 权威端频谱只读快照 schema（`mbdsdr.spectrum-snapshot/1`）。
 SPECTRUM_SCHEMA = "mbdsdr.spectrum-snapshot/1"
+#: 手机上传夜空帧的请求信封 / 桌面解算回执 schema。
+SKY_FRAME_SCHEMA = "mbdsdr.sky-frame/1"
+SKY_SOLVE_SCHEMA = "mbdsdr.sky-solve/1"
+#: 单帧解码后的字节上限与像素上限（防止局域网内一次上传打爆内存）。
+MAX_SKY_FRAME_BYTES = 8 * 1024 * 1024
+MAX_SKY_FRAME_PIXELS = 16_000_000
+#: base64/JSON 膨胀后的请求体上限（1/3 冗余再留一点余量）。
+MAX_SKY_FRAME_BODY_BYTES = MAX_SKY_FRAME_BYTES * 2
 #: SDR 一次性授权信封 schema（v1 兼容查询 / v2 显式续租与释放）。
 SDR_LEASE_SCHEMA = "mbdsdr.sdr-lease/1"
 SDR_LEASE_SCHEMA_V2 = "mbdsdr.sdr-lease/2"
@@ -585,6 +601,258 @@ def _validate_pose(payload: Any, device: Device,
     }, ""
 
 
+def _sky_fail(code: str, reason: str, *, detected: int = 0) -> Dict[str, Any]:
+    """构造「请求已处理但未解算成功」的回执；不返回任何坐标。"""
+    return {
+        "ok": False,
+        "schema": SKY_SOLVE_SCHEMA,
+        "solved": False,
+        "solver": None,
+        "detected_stars": int(detected),
+        "matched_stars": 0,
+        "center": {"ra_deg": None, "dec_deg": None,
+                   "az_deg": None, "alt_deg": None},
+        "rotation_deg": None,
+        "residual_deg": None,
+        "residual_arcsec": None,
+        "within_tolerance": False,
+        "reason": str(reason),
+        "error": str(code),
+    }
+
+
+def _builtin_solver_ready() -> bool:
+    """内置 quad 解算所需的星表/自行表是否都在（缺一即依赖缺失）。"""
+    try:
+        from .skyengine import proper_motion, star_catalog
+
+        catalog = getattr(star_catalog, "_DEFAULT_CATALOG_PATH", "")
+        pm = getattr(proper_motion, "_DEFAULT_PM_PATH", "")
+        return bool(catalog) and bool(pm) and os.path.isfile(catalog) \
+            and os.path.isfile(pm)
+    except Exception:  # noqa: BLE001 - 探测失败按不可用处理，不猜能解
+        return False
+
+
+def _decode_sky_frame(image_b64: Any
+                      ) -> Tuple[Any, Optional[str], Optional[str]]:
+    """把 base64 图像解码成二维灰度数组。
+
+    Returns:
+        ``(frame, error_code, reason)``；成功时后两项为 None。
+        图像文件只在本进程内存里解码，不落盘、不写日志。
+    """
+    import base64
+    import binascii
+    import io
+
+    if not isinstance(image_b64, str) or not image_b64.strip():
+        return None, "bad_frame", "image_base64 必须是非空 base64 字符串"
+    encoded = "".join(image_b64.split())
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        return None, "bad_frame", f"image_base64 不是合法 base64：{exc}"
+    if not raw:
+        return None, "bad_frame", "image_base64 解码后为空"
+    if len(raw) > MAX_SKY_FRAME_BYTES:
+        return None, "frame_too_large", (
+            f"图像 {len(raw)} 字节超过上限 {MAX_SKY_FRAME_BYTES} 字节")
+    try:
+        import numpy as np
+        from PIL import Image, ImageOps
+    except ImportError as exc:
+        return None, "dependency_missing", f"缺少图像解码依赖：{exc}"
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            if img.width * img.height > MAX_SKY_FRAME_PIXELS:
+                return None, "frame_too_large", (
+                    f"图像 {img.width}×{img.height} 超过像素上限 "
+                    f"{MAX_SKY_FRAME_PIXELS}")
+            oriented = ImageOps.exif_transpose(img)
+            frame = np.asarray(oriented.convert("L"), dtype=float)
+    except Exception as exc:  # noqa: BLE001 - 解码失败要给具体原因
+        return None, "bad_frame", f"图像解码失败：{type(exc).__name__}: {exc}"
+    if frame.ndim != 2 or min(frame.shape) < 3:
+        return None, "bad_frame", f"图像尺寸不可用：{frame.shape}"
+    return frame, None, None
+
+
+def _parse_sky_camera(raw: Any) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
+    if not isinstance(raw, dict):
+        return None, "camera 必须是含 fov_deg 的对象"
+    fov = _finite(raw.get("fov_deg"))
+    if fov is None or not (0.0 < fov <= 180.0):
+        return None, "camera.fov_deg 必须在 (0, 180] 度内"
+    return {"fov_deg": float(fov)}, None
+
+
+def _parse_sky_prior(raw: Any) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
+    if not isinstance(raw, dict):
+        return None, "prior 必须是含 az_deg/alt_deg 的对象（先验粗指向）"
+    az = _finite(raw.get("az_deg"))
+    alt = _finite(raw.get("alt_deg"))
+    roll = _finite(raw.get("roll_deg", 0.0))
+    if az is None or alt is None or roll is None:
+        return None, "prior 的 az_deg/alt_deg/roll_deg 必须是有限数值"
+    if not (-90.0 <= alt <= 90.0):
+        return None, f"prior.alt_deg 越界（{alt}°，合法范围 -90..90）"
+    return {"az_deg": az % 360.0, "alt_deg": alt, "roll_deg": roll}, None
+
+
+def _parse_sky_observer(raw: Any
+                        ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    if not isinstance(raw, dict):
+        return None, "observer 必须是含 lat_deg/lon_deg/at_utc 的对象"
+    lat = _finite(raw.get("lat_deg"))
+    lon = _finite(raw.get("lon_deg"))
+    if lat is None or not (-90.0 <= lat <= 90.0):
+        return None, "observer.lat_deg 必须在 -90..90"
+    if lon is None or not (-360.0 <= lon <= 360.0):
+        return None, "observer.lon_deg 必须在 -360..360"
+
+    at_utc = raw.get("at_utc")
+    if isinstance(at_utc, str) and at_utc.strip():
+        text = at_utc.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError as exc:
+            return None, f"observer.at_utc 不是合法 ISO 8601：{exc}"
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        jd = _finite(raw.get("jd_ut1"))
+        if jd is None:
+            return None, "observer 需要 at_utc（ISO 8601）或 jd_ut1"
+        from .new_spacetime import jd_to_utc
+
+        dt = jd_to_utc(jd)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+    return {"lat_deg": lat, "lon_deg": lon, "at_utc": dt}, None
+
+
+def solve_sky_frame(payload: Any, *, solver: Optional[Callable[..., Any]] = None
+                    ) -> Tuple[int, Dict[str, Any]]:
+    """手机夜空帧 → 星点检测 → 复用既有解算管线 → 结构化回执。
+
+    帧只在本进程内存中解码，不落盘。检测复用
+    ``star_detect.detect_stars``，解算复用
+    ``sky_pointing_pipeline.solve_and_verify``（默认走 ``sky_solve`` 的
+    tetra3/ASTAP，外部不可用时回退到本仓内置 quad 解算），不另造求解器。
+
+    Returns:
+        ``(http_status, body)``。请求元数据不合法 → 400；图像过大 → 413；
+        其余「能处理但解不出」的情况一律 200 + ``solved=false`` + 具体原因
+        （``no_stars`` / ``too_few_stars`` / ``solve_failed`` /
+        ``dependency_missing`` / ``bad_frame``）。
+    """
+    if not isinstance(payload, dict):
+        return 400, _sky_fail("bad_request", "请求体必须是 JSON 对象")
+    if str(payload.get("schema") or "") != SKY_FRAME_SCHEMA:
+        return 400, _sky_fail("bad_request",
+                              f"schema 必须是 {SKY_FRAME_SCHEMA}")
+
+    camera, err = _parse_sky_camera(payload.get("camera"))
+    if err is not None:
+        return 400, _sky_fail("bad_request", err)
+    prior, err = _parse_sky_prior(payload.get("prior"))
+    if err is not None:
+        return 400, _sky_fail("bad_request", err)
+    observer, err = _parse_sky_observer(payload.get("observer"))
+    if err is not None:
+        return 400, _sky_fail("bad_request", err)
+    assert camera is not None and prior is not None and observer is not None
+
+    frame, code, reason = _decode_sky_frame(payload.get("image_base64"))
+    if frame is None:
+        status = 413 if code == "frame_too_large" else 400
+        return status, _sky_fail(code or "bad_frame", reason or "图像不可用")
+
+    from .sky_solve import MIN_SOLVE_STARS
+    from .star_detect import detect_stars
+
+    height, width = int(frame.shape[0]), int(frame.shape[1])
+    detected = detect_stars(frame)
+    if not detected.ok:
+        return 200, _sky_fail(
+            "no_stars", f"星点检测失败：{detected.reason}", detected=0)
+    count = len(detected.centroids)
+    if count < MIN_SOLVE_STARS:
+        return 200, _sky_fail(
+            "too_few_stars",
+            f"星点不足：检测到 {count} 颗，解算至少需要 {MIN_SOLVE_STARS} 颗",
+            detected=count)
+
+    solver_name: Optional[str]
+    if solver is not None:
+        solver_name = "injected"
+    else:
+        from .sky_solve import solver_status
+
+        status = solver_status()
+        if status.get("available"):
+            solver_name = str(status.get("name") or "unknown")
+        else:
+            if not _builtin_solver_ready():
+                return 200, _sky_fail(
+                    "dependency_missing",
+                    "未安装 tetra3/ASTAP，且内置解算星表不可用；无法解算",
+                    detected=count)
+            solver_name = "builtin"
+
+    from .sky_pointing_pipeline import CameraParams, solve_and_verify
+
+    try:
+        outcome = solve_and_verify(
+            detected.centroids,
+            CameraParams(width_px=float(width), height_px=float(height),
+                         fov_deg=float(camera["fov_deg"])),
+            prior["az_deg"], prior["alt_deg"],
+            observer["lat_deg"], observer["lon_deg"],
+            observer["at_utc"],
+            solver=solver,
+        )
+    except Exception as exc:  # noqa: BLE001 - 解算异常也要回具体原因
+        return 200, _sky_fail(
+            "solve_failed",
+            f"解算器异常：{type(exc).__name__}: {exc}", detected=count)
+
+    if not outcome.ok:
+        mapped = {
+            "too_few_points": "too_few_stars",
+            "solver_unavailable": "dependency_missing",
+        }.get(outcome.error, "solve_failed")
+        return 200, _sky_fail(
+            mapped, outcome.reason or "解算失败（解算器未给出原因）",
+            detected=count)
+
+    residual = outcome.residual_deg
+    return 200, {
+        "ok": True,
+        "schema": SKY_SOLVE_SCHEMA,
+        "solved": True,
+        "solver": solver_name,
+        "detected_stars": count,
+        "matched_stars": int(outcome.matched_stars),
+        "center": {
+            "ra_deg": outcome.ra_deg,
+            "dec_deg": outcome.dec_deg,
+            "az_deg": outcome.az_deg,
+            "alt_deg": outcome.alt_deg,
+        },
+        "rotation_deg": outcome.roll_deg,
+        "residual_deg": residual,
+        "residual_arcsec": None if residual is None else residual * 3600.0,
+        "within_tolerance": bool(outcome.within_tolerance),
+        "image_size": {"width_px": width, "height_px": height},
+        "reason": "",
+        "error": "",
+    }
+
+
 class DeviceGateway:
     """局域网设备网关：配对 + 角色只读 + 位姿。socket 与路由解耦，便于单测。"""
 
@@ -600,6 +868,7 @@ class DeviceGateway:
                  rtl_tcp_provider: Optional[Callable[[], Tuple[str, int]]] = None,
                  desktop_sdr_busy: Optional[Callable[[], bool]] = None,
                  sdr_arbitration_lock: Optional[threading.RLock] = None,
+                 sky_frame_solver: Optional[Callable[..., Any]] = None,
                  allow_live: bool = False):
         self.host = _validate_bind(host, allow_lan)
         self.port = int(port)
@@ -618,6 +887,10 @@ class DeviceGateway:
         #: 对方空闲”的检查/写入竞态。未注入时网关自身仍保证原子签发。
         self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
         self._allow_live = bool(allow_live)
+        #: 夜空帧解算注入点（测试用）；None 时走 ``sky_solve``/内置 quad。
+        self._sky_frame_solver = sky_frame_solver
+        #: 解算是 CPU 密集的纯计算：串行化，避免多台手机同时上传把桌面打满。
+        self._sky_solve_lock = threading.Lock()
         self._poses: Dict[str, Dict[str, Any]] = {}
         self._poses_lock = threading.Lock()
         self._server: Optional[ThreadingHTTPServer] = None
@@ -849,6 +1122,34 @@ class DeviceGateway:
             if method != "GET":
                 return 405, self._json({"ok": False, "error": "method_not_allowed"}), "application/json"
             return 200, self._json(self.fuse_now()), "application/json"
+
+        # ---------------------------------------------------- 夜空帧 → 解算
+        if route == "/sky/frame":
+            if method != "POST":
+                return 405, self._json({
+                    "ok": False, "error": "method_not_allowed"}), "application/json"
+            if device.role not in SKY_FRAME_ROLES:
+                return 403, self._json({
+                    "ok": False, "error": "sky_frame_role_denied",
+                    "reason": (f"角色 {device.role} 不能上传夜空帧；只有 "
+                               f"{'/'.join(SKY_FRAME_ROLES)} 可请求解算"),
+                }), "application/json"
+            if len(body) > MAX_SKY_FRAME_BODY_BYTES:
+                return 413, self._json(_sky_fail(
+                    "frame_too_large",
+                    f"请求体 {len(body)} 字节超过上限 "
+                    f"{MAX_SKY_FRAME_BODY_BYTES} 字节")), "application/json"
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return 400, self._json({
+                    "ok": False, "error": "bad_json",
+                    "reason": "请求体不是合法 UTF-8 JSON",
+                }), "application/json"
+            with self._sky_solve_lock:
+                status, data = solve_sky_frame(
+                    payload, solver=self._sky_frame_solver)
+            return status, self._json(data), "application/json"
 
         # ------------------------------------------------------------ SDR 租约
         if route == "/sdr/lease/v2":

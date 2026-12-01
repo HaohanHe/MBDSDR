@@ -3,8 +3,9 @@
 // ----------------------------------------------------------------------------
 // * 端点与桌面 mbdsdr_ai/device_gateway.py 一一对应：
 //     POST /pair  GET /roster  GET /panorama  GET /passes  GET /status
-//     GET /spectrum  GET /fuse  POST /pose  GET /poses
-// * 只读：唯一写动作是 /pair（换 token）与 /pose（自己的位姿）。
+//     GET /spectrum  GET /fuse  GET /poses  POST /pose  POST /sky/frame
+// * 只读：唯一写动作是 /pair（换 token）、/pose（自己的位姿）与
+//   /sky/frame（自己拍的夜空帧交给桌面解算）。
 //   没有调谐/录音/改站址端点——那些仍归桌面权威端。
 // * 传输缝可注入（与 ControlHubClient / AiClient 同范式），测试完全离线。
 // * 失败一律抛 [DeviceGatewayException]，文案优先取服务端 reason；
@@ -224,6 +225,41 @@ class DeviceGatewayClient {
       'roll_deg': rollDeg,
       'fov_deg': ?fovDeg,
       'identification': ?identification,
+    }, token: token);
+  }
+
+  /// 上传一帧夜空照片，交给桌面既有检测/解算管线。
+  ///
+  /// 回执只有两种：`solved=true` 带中心/旋转/残差/星点数，或
+  /// `solved=false` 带具体原因。桌面不解、解不动都会如实回，客户端不得
+  /// 把失败当成功。图像以 base64 放 JSON，桌面限制单帧 8 MiB。
+  Future<Map<String, dynamic>> solveSkyFrame(
+    String token, {
+    required String imageBase64,
+    required String imageFormat,
+    required double fovDeg,
+    required double azDeg,
+    required double altDeg,
+    required double rollDeg,
+    required double latDeg,
+    required double lonDeg,
+    required DateTime atUtc,
+  }) {
+    return _post('/sky/frame', <String, dynamic>{
+      'schema': 'mbdsdr.sky-frame/1',
+      'image_base64': imageBase64,
+      'image_format': imageFormat,
+      'camera': <String, dynamic>{'fov_deg': fovDeg},
+      'prior': <String, dynamic>{
+        'az_deg': azDeg,
+        'alt_deg': altDeg,
+        'roll_deg': rollDeg,
+      },
+      'observer': <String, dynamic>{
+        'lat_deg': latDeg,
+        'lon_deg': lonDeg,
+        'at_utc': atUtc.toUtc().toIso8601String(),
+      },
     }, token: token);
   }
 

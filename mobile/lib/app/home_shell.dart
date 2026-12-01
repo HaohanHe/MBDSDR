@@ -24,6 +24,7 @@ import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/sat_passes_provider.dart';
 import '../services/settings_service.dart';
+import '../services/sky_frame_solver.dart';
 import '../widgets/connection_status_line.dart';
 import '../widgets/desktop_hardware_status_line.dart';
 import '../widgets/first_run_guide.dart';
@@ -326,6 +327,7 @@ class _HomeShellState extends State<HomeShell> {
                   usbGnss: usbGnss,
                   stationController: stations,
                   poseReporter: PoseReporter(settings: settings),
+                  skyFrameSolver: SkyFrameSolver(settings: settings),
                 ),
             ChatPage(
               isConfigured: settings.apiKey.isNotEmpty,

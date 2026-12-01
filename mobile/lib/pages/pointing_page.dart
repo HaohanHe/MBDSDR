@@ -27,6 +27,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../app/station_controller.dart';
 import '../app/tokens.dart';
@@ -43,6 +44,7 @@ import '../models/satellite.dart';
 import '../services/device_gateway_client.dart';
 import '../services/orientation_service.dart';
 import '../services/pose_reporter.dart';
+import '../services/sky_frame_solver.dart';
 import '../widgets/empty_state.dart';
 
 /// 三档视场（度，按短边）：广角找星 / 常规 / 望远镜视场。
@@ -135,6 +137,7 @@ class PointingPage extends StatefulWidget {
     this.minFrame = const Duration(milliseconds: 70),
     this.sensorTimeout = const Duration(milliseconds: 1500),
     this.poseReporter,
+    this.skyFrameSolver,
     this.autoReportPeriod = const Duration(seconds: 1),
   });
 
@@ -161,6 +164,9 @@ class PointingPage extends StatefulWidget {
 
   /// 已配对时的位姿上报器（lens/eyepiece）。null = 不显示上报控件。
   final PoseReporter? poseReporter;
+
+  /// 已配对时的夜空帧解算器（lens/eyepiece）。null = 不显示取图解算控件。
+  final SkyFrameSolver? skyFrameSolver;
 
   /// 自动连续上报的周期（默认 1 Hz；测试可缩短）。
   final Duration autoReportPeriod;
@@ -279,6 +285,12 @@ class _PointingPageState extends State<PointingPage> {
   /// 不参与本帧渲染，下一帧重算也无妨。
   CenterStarIdentification? _lastCenterId;
 
+  /// 取图解算：上传中标志、最近一次回执文案、相机视场先验输入。
+  bool _frameBusy = false;
+  String? _frameNote;
+  final TextEditingController _frameFovController =
+      TextEditingController(text: '60');
+
   /// 准星优先命中 DSO 时缓存给位姿上报；不把旁边恒星冒充准星目标。
   DsoHit? _lastCenterDso;
 
@@ -349,6 +361,111 @@ class _PointingPageState extends State<PointingPage> {
     } finally {
       if (mounted) setState(() => _poseBusy = false);
     }
+  }
+
+  /// 取图 → 上传 → 等待桌面解算；只在拿到真实回执后切换状态。
+  ///
+  /// 「已上传，等待桌面解算…」是请求在途时的真实状态，不是预设成功；
+  /// 回执 `solved=false` 时按具体原因显示，绝不显示「已对准」。
+  Future<void> _pickAndSolveFrame(ImageSource source) async {
+    final SkyFrameSolver? solver = widget.skyFrameSolver;
+    if (solver == null || _frameBusy) return;
+    final String? why = solver.unavailableReason;
+    if (why != null) {
+      setState(() => _frameNote = '不能上传：$why');
+      return;
+    }
+    final double? heading = _orientation.heading;
+    final double? pitch = _orientation.pitch;
+    final SkySite? site = _effectiveSite;
+    final double? fov = double.tryParse(_frameFovController.text.trim());
+    if (heading == null || pitch == null) {
+      setState(
+        () => _frameNote =
+            '不能上传：缺少${heading == null ? '罗盘航向' : 'IMU 俯仰角'}，不用 0° 顶替',
+      );
+      return;
+    }
+    if (site == null) {
+      setState(() => _frameNote = '不能上传：没有有效站址（先定位或手填本站）');
+      return;
+    }
+    if (fov == null || !fov.isFinite || fov <= 0.0 || fov > 180.0) {
+      setState(() => _frameNote = '不能上传：相机视场先验必须是 (0, 180] 度的数');
+      return;
+    }
+
+    final XFile? picked = await ImagePicker().pickImage(source: source);
+    if (picked == null) return;             // 用户取消：不改状态、不报错
+    final List<int> bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    if (bytes.isEmpty) {
+      setState(() => _frameNote = '取图失败：图像为空');
+      return;
+    }
+    final String name = picked.name.toLowerCase();
+    final String format = name.endsWith('.png')
+        ? 'png'
+        : name.endsWith('.webp')
+        ? 'webp'
+        : 'jpeg';
+
+    setState(() {
+      _frameBusy = true;
+      _frameNote = '已上传，等待桌面解算…';
+    });
+    try {
+      final SkyFrameSolveResult result = await solver.solve(
+        imageBytes: bytes,
+        imageFormat: format,
+        fovDeg: fov,
+        azDeg: _effectiveHeading(heading),
+        altDeg: pitch,
+        rollDeg: _orientation.roll ?? 0.0,
+        latDeg: site.latDeg,
+        lonDeg: site.lonDeg,
+        atUtc: (widget.clock ?? DateTime.now)(),
+      );
+      if (!mounted) return;
+      setState(() => _frameNote = _describeSolveResult(result));
+    } on DeviceGatewayException catch (e) {
+      if (!mounted) return;
+      setState(() => _frameNote = '上传/解算失败：${e.message}');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _frameNote = '上传/解算失败：$e');
+    } finally {
+      if (mounted) setState(() => _frameBusy = false);
+    }
+  }
+
+  String _describeSolveResult(SkyFrameSolveResult result) {
+    if (!result.solved) {
+      const Map<String, String> labels = <String, String>{
+        'no_stars': '无星点',
+        'too_few_stars': '星点不足',
+        'solve_failed': '解算失败',
+        'dependency_missing': '依赖缺失',
+        'bad_frame': '帧不可用',
+        'bad_request': '请求非法',
+      };
+      final String label = labels[result.error] ?? result.error;
+      final String detail = result.reason.isEmpty ? '桌面未给出原因' : result.reason;
+      return '未解算：$label（$detail）';
+    }
+    final SkyFrameCenter? center = result.center;
+    final String where = center?.raDeg != null && center?.decDeg != null
+        ? 'RA ${center!.raDeg!.toStringAsFixed(2)}° Dec ${center.decDeg!.toStringAsFixed(2)}°'
+        : '天区中心缺失';
+    final String rotation = result.rotationDeg == null
+        ? '旋转未知'
+        : '旋转 ${result.rotationDeg!.toStringAsFixed(2)}°';
+    final String residual = result.residualArcsec == null
+        ? '残差未知'
+        : '残差 ${result.residualArcsec!.toStringAsFixed(1)}″';
+    return '解算成功：$where，$rotation，$residual，'
+        '匹配 ${result.matchedStars}/${result.detectedStars} 颗'
+        '${result.solver == null ? '' : '（${result.solver}）'}';
   }
 
   /// 目镜角色才附带准星识别；镜头机不冒充认星结果。
@@ -495,6 +612,7 @@ class _PointingPageState extends State<PointingPage> {
     _targetTicker?.cancel();
     _sub?.cancel();
     _ownedService?.dispose();
+    _frameFovController.dispose();
     super.dispose();
   }
 
@@ -759,6 +877,18 @@ class _PointingPageState extends State<PointingPage> {
                       autoRunning: _autoReporting,
                       autoNote: _autoNote,
                       onToggleAuto: _toggleAutoReport,
+                    ),
+                  ],
+                  if (widget.skyFrameSolver != null) ...<Widget>[
+                    const SizedBox(height: AppTokens.spacingS),
+                    _FrameSolveBar(
+                      available: widget.skyFrameSolver!.available,
+                      reason: widget.skyFrameSolver!.unavailableReason,
+                      busy: _frameBusy,
+                      note: _frameNote,
+                      fovController: _frameFovController,
+                      onCamera: () => _pickAndSolveFrame(ImageSource.camera),
+                      onGallery: () => _pickAndSolveFrame(ImageSource.gallery),
                     ),
                   ],
                 ],
@@ -1092,6 +1222,130 @@ class _PoseReportBar extends StatelessWidget {
                           autoNote!.startsWith('自动上报跳过') ||
                           autoNote!.startsWith('不能自动上报') ||
                           autoNote!.startsWith('自动上报已停止：')
+                      ? AppTokens.warning
+                      : AppTokens.textPrimary,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 取图解算条：拍照/相册 → 桌面既有检测+解算 → 如实显示回执。
+///
+/// 「已上传，等待桌面解算…」只表示请求在途；最终文案由 `solved` 与
+/// 具体原因决定，绝不预先假定成功。
+class _FrameSolveBar extends StatelessWidget {
+  const _FrameSolveBar({
+    required this.available,
+    required this.reason,
+    required this.busy,
+    required this.note,
+    required this.fovController,
+    required this.onCamera,
+    required this.onGallery,
+  });
+
+  final bool available;
+  final String? reason;
+  final bool busy;
+  final String? note;
+  final TextEditingController fovController;
+  final VoidCallback onCamera;
+  final VoidCallback onGallery;
+
+  bool get _noteIsFailure {
+    final String text = note ?? '';
+    return text.startsWith('未解算') ||
+        text.startsWith('不能上传') ||
+        text.startsWith('取图失败') ||
+        text.startsWith('上传/解算失败');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spacingM,
+        vertical: AppTokens.spacingS,
+      ),
+      decoration: BoxDecoration(
+        color: AppTokens.card3,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: AppTokens.cardEdge),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Text('相机视场', style: AppTokens.auxiliary),
+              const SizedBox(width: AppTokens.spacingS),
+              Expanded(
+                child: TextField(
+                  key: const Key('pointing-sky-frame-fov'),
+                  controller: fovController,
+                  enabled: !busy,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  style: AppTokens.auxiliary,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: '解算先验（度），需与相机实际视场一致',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.spacingS),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('pointing-sky-frame-camera'),
+                  onPressed: (available && !busy) ? onCamera : null,
+                  icon: busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.photo_camera_outlined, size: 18),
+                  label: Text(busy ? '解算中…' : '拍照解算'),
+                ),
+              ),
+              const SizedBox(width: AppTokens.spacingS),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('pointing-sky-frame-gallery'),
+                  onPressed: (available && !busy) ? onGallery : null,
+                  icon: const Icon(Icons.photo_library_outlined, size: 18),
+                  label: const Text('选择夜空帧'),
+                ),
+              ),
+            ],
+          ),
+          if (!available && reason != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppTokens.spacingS),
+              child: Text(
+                reason!,
+                textAlign: TextAlign.center,
+                style: AppTokens.auxiliary.copyWith(color: AppTokens.warning),
+              ),
+            ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppTokens.spacingS),
+              child: Text(
+                note!,
+                key: const Key('pointing-sky-frame-note'),
+                textAlign: TextAlign.center,
+                style: AppTokens.auxiliary.copyWith(
+                  color: _noteIsFailure
                       ? AppTokens.warning
                       : AppTokens.textPrimary,
                 ),

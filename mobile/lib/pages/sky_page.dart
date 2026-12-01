@@ -24,6 +24,7 @@ import 'package:mbdsdr_mobile/services/orientation_service.dart';
 import 'package:mbdsdr_mobile/services/pose_reporter.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/satellite_capture.dart';
+import 'package:mbdsdr_mobile/services/sky_frame_solver.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
 import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
@@ -543,6 +544,7 @@ class SkyPage extends StatefulWidget {
     this.stationController,
     @visibleForTesting DateTime Function()? clock,
     this.poseReporter,
+    this.skyFrameSolver,
   }) : _tleClient = tleClient,
        _locationService = locationService,
        _orientationService = orientationService,
@@ -569,6 +571,9 @@ class SkyPage extends StatefulWidget {
 
   /// 已配对手机的位姿上报器；透传给指天视图。null = 不显示上报控件。
   final PoseReporter? poseReporter;
+
+  /// 已配对手机的夜空帧解算器；透传给指天视图。null = 不显示取图解算控件。
+  final SkyFrameSolver? skyFrameSolver;
 
   @override
   State<SkyPage> createState() => _SkyPageState();
@@ -681,6 +686,7 @@ class _SkyPageState extends State<SkyPage> {
           targetLabel: v?.name,
           clock: widget._clock,
           poseReporter: widget.poseReporter,
+          skyFrameSolver: widget.skyFrameSolver,
         ),
       ),
     );
@@ -792,6 +798,7 @@ class _SkyPageState extends State<SkyPage> {
               controller: _c,
               clock: widget._clock,
               poseReporter: widget.poseReporter,
+              skyFrameSolver: widget.skyFrameSolver,
               embedded: scrollable,
             ),
           ),
@@ -1374,6 +1381,7 @@ class _PassList extends StatelessWidget {
     required this.controller,
     this.clock,
     this.poseReporter,
+    this.skyFrameSolver,
     this.embedded = false,
   });
   final List<Pass> passes;
@@ -1384,6 +1392,9 @@ class _PassList extends StatelessWidget {
 
   /// 位姿上报器；捕获后打开的指天视图同样能上报。
   final PoseReporter? poseReporter;
+
+  /// 夜空帧解算器；捕获后打开的指天视图同样能上传解算。
+  final SkyFrameSolver? skyFrameSolver;
 
   /// 嵌在外层整页滚动里时为 true：列表不自带滚动，整块展开。
   /// 否则内层 ListView 会吃掉竖屏下滑手势（用户回不到上面的雷达）。
@@ -1488,6 +1499,7 @@ class _PassList extends StatelessWidget {
           targetLabel: p.name,
           clock: clock,
           poseReporter: poseReporter,
+          skyFrameSolver: skyFrameSolver,
         ),
       ),
     );
