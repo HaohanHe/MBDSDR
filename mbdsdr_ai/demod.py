@@ -294,6 +294,16 @@ class QPSKDemodulator:
         返回:
             解调后的符号序列（复数）
         """
+        # 0. 输入功率归一化（AGC）。Gardner 定时环的增益是绝对幅度相关的：
+        #    实采 IQ 的幅度取决于 SDR 增益（可达数百），不归一化会让
+        #    mu 一步跳出 [0, sps) 工作区、符号输出崩塌（真实样本实测：
+        #    10 s 只出 2548 符号，而应为 72k×10）。这是与样本无关的
+        #    通用前端处理，合成往返里幅度≈1 时等价于原行为。
+        iq = np.asarray(iq, dtype=complex)
+        rms = float(np.sqrt(np.mean(np.abs(iq) ** 2))) if len(iq) else 0.0
+        if rms > 0:
+            iq = iq / rms
+
         # 1. 匹配滤波
         filtered = matched_filter(iq, self.num_taps, self.sps, self.beta)
 

@@ -227,9 +227,15 @@ def _am_discriminator(x: np.ndarray, fs: float,
 
 
 def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
-    """归一化互相关找同步头，返回 (行首样本位置, 网格锁定率)。
+    """归一化互相关找同步头，返回 (行首样本位置, 锁定率)。
 
     滑动窗与 38 样本 ±1 guard 互相关，最小峰距 = 行距 × 8/10。
+
+    行同步校验采用「相邻行距链」而非单一锚点 + 全局网格：真实 OTA 录音里
+    信号衰落、录音丢块都会让同步相位中断，单一锚点一旦落在某一段上，
+    其余段落即使同步峰很强也会被网格判为失配。这里把间距≈行距（容差
+    20%）的同步峰串成链，链长≥2 的峰全部计为有效行——这是对断续信号的
+    一般化跟踪，不含任何针对特定样本的偏置参数。
     """
     from scipy.signal import find_peaks
     v = video4160 - np.mean(video4160)
@@ -239,49 +245,71 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
     tpl = tpl / (np.linalg.norm(tpl) + 1e-12)
     half = len(_SYNC_GUARD) // 2
     corr = np.convolve(v / norm, tpl[::-1], mode="same")
-    # min_distance = samples_per_row*8/10
-    min_dist = int(APT_LINE_SAMPLES * 0.8)
+    # 峰距取下限 0.45 行（936 样本 < 半行 1040）：APT 每行 A/B 两个同步头，
+    # 只取「每行一个」会让找峰器在 A/B 之间摇摆，造成相邻峰距在
+    # 2080/3120 之间跳变、链断裂。这里先把两个通道的同步峰都收进来，
+    # 再由下面的「行距链」按 2080 的整数倍串成行网格。
+    min_dist = int(APT_LINE_SAMPLES * 0.45)
     PEAK_H = 4.0      # 真 sync 相关峰 ≈ sqrt(38)≈6.2，噪声 <3.5
-    peaks, props = find_peaks(corr, height=PEAK_H, distance=min_dist)
+    peaks, _props = find_peaks(corr, height=PEAK_H, distance=min_dist)
     if len(peaks) == 0:
         return np.array([], dtype=np.int64), 0.0
 
     n_v = len(video4160)
-    mid_lo, mid_hi = int(n_v * 0.15), int(n_v * 0.85)
-    mid_idx = [i for i, p in enumerate(peaks) if mid_lo <= p <= mid_hi]
-    if mid_idx:
-        ai = max(mid_idx, key=lambda i: props["peak_heights"][i])
-    else:
-        ai = int(np.argmax(props["peak_heights"]))
-    anchor_c = peaks[ai]
-    if props["peak_heights"][ai] < 5.0:
+    edge_guard = APT_LINE_SAMPLES
+    expected = sum(
+        1 for k in range(n_v // APT_LINE_SAMPLES + 1)
+        if k * APT_LINE_SAMPLES - edge_guard >= 0
+        and k * APT_LINE_SAMPLES + APT_LINE_SAMPLES + edge_guard <= n_v)
+
+    # 行距链：下一个峰与上一个峰之差若为行距的 1..8 倍（±20%），归入同链；
+    # 允许连丢若干行仍保持同一条链（相位不变）。半行间距的峰属于另一通道，
+    # 直接跳过。
+    tol = int(APT_LINE_SAMPLES * 0.2)
+    max_skip = 8
+    chains: List[List[int]] = []
+    cur: List[int] = [int(peaks[0])]
+    last = cur[0]
+    for p in peaks[1:]:
+        p = int(p)
+        delta = p - last
+        m = int(round(delta / APT_LINE_SAMPLES))
+        if 1 <= m <= max_skip and abs(delta - m * APT_LINE_SAMPLES) <= tol:
+            cur.append(p)
+            last = p
+        elif delta < APT_LINE_SAMPLES * 0.6:
+            # 同一行内另一通道的同步头，不属于本行网格
+            continue
+        else:
+            chains.append(cur)
+            cur = [p]
+            last = p
+    chains.append(cur)
+
+    valid = [c for c in chains if len(c) >= 2]
+    if not valid:
         return np.array([], dtype=np.int64), 0.0
 
-    edge_guard = APT_LINE_SAMPLES
+    # 不同链可能锁在 A 通道或 B 通道的同步头上（相差半行 1040 样本）。
+    # 以最长链为参考，把其余链平移到同一相位，避免逐行 A/B 交替错位。
+    ref = max(valid, key=len)
+    ref0 = ref[0]
+    half_line = APT_LINE_SAMPLES // 2
     centers: List[int] = []
     clean_locked = 0
-    expected = 0
-    max_k = n_v // APT_LINE_SAMPLES + 2
-    for k in range(-max_k, max_k + 1):
-        c0 = anchor_c + k * APT_LINE_SAMPLES
-        lo, hi = c0 - 20, c0 + 20
-        if lo < 0 or hi >= len(corr):
-            continue
-        seg = corr[lo:hi]
-        j = int(np.argmax(seg))
-        line_start = c0 - half
-        full_line = (line_start >= 0 and line_start + APT_LINE_SAMPLES <= n_v)
-        clean_line = (line_start - edge_guard >= 0
-                      and line_start + APT_LINE_SAMPLES + edge_guard <= n_v)
-        if seg[j] >= PEAK_H:
-            centers.append(lo + j)
-            if clean_line:
+    for chain in valid:
+        parity = int(round((chain[0] - ref0) / half_line)) % 2
+        shift = half_line if parity else 0
+        for c in chain:
+            c = c - shift
+            line_start = c - half
+            centers.append(c)
+            if (line_start - edge_guard >= 0
+                    and line_start + APT_LINE_SAMPLES + edge_guard <= n_v):
                 clean_locked += 1
-        if clean_line:
-            expected += 1
-    centers = sorted(set(centers))
+
     lock_ratio = clean_locked / max(expected, 1)
-    starts = np.array(sorted(c - half for c in centers), dtype=np.int64)
+    starts = np.array(sorted(set(c - half for c in centers)), dtype=np.int64)
     return starts, lock_ratio
 
 

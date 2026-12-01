@@ -494,13 +494,16 @@ def meteor_viterbi_decode(bits: np.ndarray,
         dist = np.abs(out - r[None, None, :]).sum(axis=2)   # (n,2)
         cand = pm[:, None] + dist                            # (n,2)
         newpm = np.full(n, np.inf)
+        # 蝶形更新向量化：nxt[:,b] = (s>>1)|(b<<(K-2))，同一目标状态只有
+        # s、s^1 两个前驱。原实现每个 t 做 K·2^K 次 Python 赋值
+        # （真实 105 s IQ ≈ 1500 万编码比特 → 数小时）；这里每步只做
+        # 常数个 numpy 运算，语义/回溯与前驱选择（含并列取先到者）不变。
         for b in (0, 1):
-            ns = nxt[:, b]
-            for s in range(n):
-                nst = int(ns[s])
-                if cand[s, b] < newpm[nst]:
-                    newpm[nst] = cand[s, b]
-                    pred[t, nst] = s
+            tgt = nxt[0::2, b]                    # 0..n/2-1
+            val2 = cand[:, b].reshape(-1, 2)      # (n/2, 2)
+            idx = val2.argmin(axis=1)             # 并列时取 s 较小的前驱
+            newpm[tgt] = val2[np.arange(n // 2), idx]
+            pred[t, tgt] = 2 * np.arange(n // 2) + idx
         pm = newpm
 
     state = int(np.argmin(pm))
@@ -714,22 +717,25 @@ def extract_cadu(bits: np.ndarray, cadu_length: int = 1024) -> List[np.ndarray]:
                      0,0,0,1,1,0,0,1,0,1,1,1,1,0,0,0], dtype=np.int8)
 
     cadus = []
-    bit_idx = 0
-    while bit_idx < len(bits) - len(ASM):
-        # 搜索ASM
-        for i in range(bit_idx, min(bit_idx + cadu_length * 8, len(bits) - len(ASM))):
-            if np.array_equal(bits[i:i+len(ASM)], ASM):
-                # 找到同步字，提取一帧
-                frame_start = i
-                frame_end = min(i + cadu_length * 8, len(bits))
-                cadu = bits[frame_start:frame_end]
-                cadus.append(cadu)
-                bit_idx = frame_end
-                break
-        else:
-            bit_idx += 1
+    # 向量化 ASM 搜索：逐比特扫描是 O(n·8192)，真实 LRPT 解出的比特流
+    # 可达上千万比特且无同步时永不相遇，纯 Python 双循环会跑到数小时。
+    # 用 ±1 相关（FFT 卷积）一次找出全部 64 bit 全匹配位置，语义不变。
+    sig = np.asarray(bits, dtype=np.float64) * 2.0 - 1.0
+    tpl = (ASM.astype(np.float64) * 2.0 - 1.0)
+    try:
+        from scipy.signal import fftconvolve
+        corr = fftconvolve(sig, tpl[::-1], mode="valid")
+    except Exception:  # noqa: BLE001 - scipy 缺失时退回 np.correlate
+        corr = np.correlate(sig, tpl, mode="valid")
+    hits = np.where(corr >= len(ASM) - 0.5)[0]
+    next_ok = 0
+    for hit in hits:
+        hit = int(hit)
+        if hit < next_ok:
             continue
-
+        frame_end = min(hit + cadu_length * 8, len(bits))
+        cadus.append(bits[hit:frame_end])
+        next_ok = frame_end
     return cadus
 
 
