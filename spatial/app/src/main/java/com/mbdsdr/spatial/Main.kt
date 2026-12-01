@@ -136,7 +136,22 @@ import com.mbdsdr.spatial.ui.PassesPanel
 import com.mbdsdr.spatial.ui.SdrPanel
 import com.mbdsdr.spatial.ui.StationPanel
 import com.mbdsdr.spatial.ui.TerrainPreview
+import com.mbdsdr.spatial.ui.TaskPanel
 import com.mbdsdr.spatial.ui.WindowLayout
+import com.mbdsdr.spatial.task.ArchiveStepExecutor
+import com.mbdsdr.spatial.task.BuiltinReplayArchive
+import com.mbdsdr.spatial.task.LiveHardwareSnapshot
+import com.mbdsdr.spatial.task.LiveStepExecutor
+import com.mbdsdr.spatial.task.ObservationTaskSession
+import com.mbdsdr.spatial.task.ReplayArchive
+import com.mbdsdr.spatial.task.StabilitySoakRunner
+import com.mbdsdr.spatial.task.StepOutcome
+import com.mbdsdr.spatial.task.TaskDataMode
+import com.mbdsdr.spatial.task.TaskDisplayCommand
+import com.mbdsdr.spatial.task.TaskRunContext
+import com.mbdsdr.spatial.task.TaskRunTicket
+import com.mbdsdr.spatial.task.TaskStepExecutor
+import com.mbdsdr.spatial.task.TaskStepId
 import com.mbdsdr.spatial.ui.rememberGatewayStatusClock
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
@@ -161,6 +176,7 @@ import kotlinx.coroutines.isActive
 private val SPECTRUM_SPEC = WindowLayout.companion("spectrum")!!
 private val ARCHIVE_SPEC = WindowLayout.companion("archive")!!
 private val STATION_SPEC = WindowLayout.companion("station")!!
+private val TASK_SPEC = WindowLayout.companion(WindowLayout.TASK_ID)!!
 
 /**
  * 应用级共享状态：一个 WindowContainer 对应一个独立 Activity，
@@ -201,6 +217,17 @@ private class ObservationState {
     var sdrPresetMhz by mutableStateOf<Double?>(null)
     /** SDR 面板上报的运行摘要；天球 HUD 直接读，没有会话时为 null。 */
     var sdrRuntime by mutableStateOf<SdrRuntimeStatus?>(null)
+    /** 任务窗口与天球 HUD 共享的观测任务会话；窗口开关不重置它。 */
+    val task = ObservationTaskSession()
+    var taskArchive by mutableStateOf<ReplayArchive?>(null)
+    /** 数据来源标注：内置回放档案 / 用户档案 / 实时链路。 */
+    var taskSourceLabel by mutableStateOf("")
+    /** 会话是普通 Kotlin 对象，用它把状态变化推给 Compose。 */
+    var taskVersion by mutableStateOf(0)
+    /** 内置回放档案只引导一次；用户换包后不再覆盖。 */
+    var replayBootstrapped = false
+    var taskWindowOpened = false
+    var soakSummary by mutableStateOf<String?>(null)
 }
 
 private val appState = ObservationState()
@@ -318,6 +345,27 @@ fun mainApp(scope: SpatialAppScope) =
                 )
             }
         }
+
+        // 任务窗口：一次观测的七步状态机。与工作台、Full Space 同时存在；
+        // 固定 tag 打开＝复用（SDK 契约），不会重复新建。
+        WindowContainer(
+            id = TASK_SPEC.id,
+            form = Form.Planar,
+            defaultSize = WindowContainerSize(TASK_SPEC.widthDp.dp, TASK_SPEC.heightDp.dp),
+            resizeType = ContainerResizeType.ContentSize,
+            enableMaterialBackground = true,
+            placement = { WindowLayout.placementFor(TASK_SPEC, containers) },
+        ) {
+            PicoTheme {
+                TaskWindow(
+                    state = state,
+                    modifier = Modifier.windowConstraints(
+                        width = TASK_SPEC.widthDp.dp,
+                        height = TASK_SPEC.heightDp.dp,
+                    ),
+                )
+            }
+        }
     }
 
 /**
@@ -333,7 +381,7 @@ private fun resetWindowLayout(navigator: SpatialNavigator) {
     }
 }
 
-/** 主窗口「头顶」：加载与播放入口放在这里，星图画布占据剩余空间。 */
+/** 「现在」对齐到整分钟：天文量按分钟桶推进。 */
 private fun nowMinuteEpoch(): Long {
     val seconds = System.currentTimeMillis() / 1000
     return seconds - seconds % 60
@@ -371,6 +419,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/** 主窗口「头顶」：加载与播放入口放在这里，星图画布占据剩余空间。 */
 @Composable
 private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -423,6 +472,8 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 }
                 state.treeUri = uri
                 state.bundle = loaded
+                state.taskSourceLabel =
+                    "用户档案 ${loaded?.observationId ?: "未知"} · SAF 目录（非实时回放）"
                 state.error = null
             } else {
                 state.bundle = null
@@ -466,6 +517,14 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
         if (!baseReady) {
             withContext(Dispatchers.IO) { BaseSky.load(context) }
             baseReady = BaseSky.isLoaded
+        }
+    }
+    // 默认把任务窗口开出来：工作台 + 任务窗 + 可选 Full Space 同时存在。
+    // 固定 tag 打开是复用模式；即使这里被重复触发也不会新建第二个窗口。
+    LaunchedEffect(Unit) {
+        if (!state.taskWindowOpened) {
+            state.taskWindowOpened = true
+            navigator.openWindowContainer(TASK_SPEC.id, TASK_SPEC.tag, Bundle())
         }
     }
     val siteLat = bundle?.site?.latDeg ?: 0.0
@@ -773,6 +832,10 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = stringResource(R.string.btn_pick_dir), onClick = { picker.launch(null) })
                 Pill(text = stringResource(R.string.btn_reset_layout), onClick = { resetWindowLayout(navigator) })
+                // 固定 tag：已打开时只调回前台，不新建第二个任务窗口。
+                Pill(text = "任务", onClick = {
+                    navigator.openWindowContainer(TASK_SPEC.id, TASK_SPEC.tag, Bundle())
+                })
             }
             // 三个伴随窗口的显式入口：不依赖「复位布局」间接重开。
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -837,6 +900,14 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 style = UiType.Body,
                 color = UiTokens.TextTertiary,
             )
+            // 数据来源必须显式：评审没有我们的硬件时，默认看到的是档案回放。
+            if (state.taskSourceLabel.isNotBlank()) {
+                Text(
+                    text = "任务数据：${state.taskSourceLabel}",
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
+            }
             state.error?.let {
                 Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
             }
@@ -1150,6 +1221,165 @@ private fun StationWindow(state: ObservationState, modifier: Modifier = Modifier
     )
 }
 
+/**
+ * 任务窗口：七步状态机 + 回放/实时两条数据源。
+ *
+ * 任务会话放在进程级 [ObservationState.task]，关窗再开不丢状态；执行结果只经
+ * [ObservationTaskSession.complete] 写回，展示原语只能改焦点。
+ */
+@Composable
+private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val bundle = state.bundle
+    val sourceLabel = state.taskSourceLabel
+    var runningStep by remember { mutableStateOf<TaskStepId?>(null) }
+
+    // 档案换绑：sourceId 变化会复位任务，不把上一份档案的成功带过来。
+    LaunchedEffect(bundle, sourceLabel) {
+        val b = bundle ?: return@LaunchedEffect
+        if (state.task.mode != TaskDataMode.REPLAY) return@LaunchedEffect
+        val label = sourceLabel.ifBlank { "档案 ${b.observationId}（非实时）" }
+        val archive = ReplayArchive.fromBundle(b, label)
+        state.taskArchive = archive
+        state.task.bindSource(
+            TaskDataMode.REPLAY,
+            archive.sourceId,
+            label,
+            archive.targetName() ?: "",
+        )
+        state.taskVersion++
+    }
+
+    val version = state.taskVersion
+    val steps = remember(version) { state.task.steps() }
+    val gw = state.gatewaySnapshot
+    val sdr = state.sdrRuntime
+    val liveAvailable = gw.paired
+    val liveSnapshot = LiveHardwareSnapshot(
+        gatewayPaired = gw.paired,
+        gatewayFresh = gw.paired && !gw.passesStale,
+        passName = gw.nextPassName.takeIf { it.isNotBlank() },
+        passMaxAltDeg = gw.nextPassMaxAltDeg,
+        passRiseAzDeg = gw.nextPassRiseAzDeg,
+        downlinkHz = gw.nextPassDownlinkHz,
+        sdrRunning = sdr != null,
+        sdrCenterHz = sdr?.centerHz?.toDouble(),
+        recording = sdr?.recording == true,
+        audioProduced = sdr?.listening == true,
+        archived = false,
+    )
+
+    fun executorFor(mode: TaskDataMode): TaskStepExecutor? = when (mode) {
+        TaskDataMode.REPLAY -> state.taskArchive?.let { ArchiveStepExecutor(it) }
+        TaskDataMode.LIVE -> LiveStepExecutor { liveSnapshot }
+    }
+
+    fun runTicket(ticket: TaskRunTicket, confirmed: Boolean) {
+        val mode = state.task.mode
+        val executor = executorFor(mode)
+        if (executor == null) {
+            state.task.complete(
+                ticket,
+                StepOutcome.Failure(
+                    "没有可用数据源：既没有回放档案，也没有实时链路",
+                    "载入观测包，或配对网关后切换到实时链路",
+                ),
+            )
+            state.taskVersion++
+            return
+        }
+        runningStep = ticket.step
+        scope.launch {
+            val outcome = withContext(Dispatchers.Default) {
+                executor.execute(
+                    ticket.step,
+                    TaskRunContext(mode, confirmed, state.task.targetText),
+                )
+            }
+            state.task.complete(ticket, outcome)
+            runningStep = null
+            state.taskVersion++
+        }
+    }
+
+    val archiveNote = state.taskArchive?.let { archive ->
+        buildList {
+            archive.evidence?.let { add("证据 $it") }
+            if (archive.blockers.isNotEmpty()) {
+                add("档案阻塞项：${archive.blockers.joinToString("；")}")
+            }
+            if (archive.timelineKinds.isNotEmpty()) {
+                add("档案事件：${archive.timelineKinds.joinToString("、")}")
+            }
+        }.joinToString(" · ")
+    }
+
+    TaskPanel(
+        steps = steps,
+        mode = state.task.mode,
+        sourceLabel = state.task.sourceLabel,
+        targetText = state.task.targetText.ifBlank { null },
+        focus = state.task.displayFocus,
+        hint = state.task.displayHint,
+        rejection = state.task.lastRejection,
+        archiveNote = archiveNote,
+        runningStep = runningStep,
+        soakSummary = state.soakSummary,
+        liveAvailable = liveAvailable,
+        onSelectMode = { mode ->
+            if (mode == TaskDataMode.REPLAY) {
+                val b = state.bundle
+                if (b != null) {
+                    val label = state.taskSourceLabel.ifBlank { "档案 ${b.observationId}（非实时）" }
+                    val archive = ReplayArchive.fromBundle(b, label)
+                    state.taskArchive = archive
+                    state.task.bindSource(
+                        TaskDataMode.REPLAY,
+                        archive.sourceId,
+                        label,
+                        archive.targetName() ?: "",
+                    )
+                }
+            } else {
+                state.task.bindSource(
+                    TaskDataMode.LIVE,
+                    "live-${gw.deviceId}",
+                    "网关 ${gw.host}:${gw.portText}",
+                    gw.nextPassName,
+                )
+            }
+            state.taskVersion++
+        },
+        onRun = { step ->
+            state.task.requestRun(step)?.let { runTicket(it, confirmed = false) }
+            state.taskVersion++
+        },
+        onConfirm = { step ->
+            state.task.confirm(step)?.let { runTicket(it, confirmed = true) }
+            state.taskVersion++
+        },
+        onFocus = { step ->
+            state.task.applyDisplay(TaskDisplayCommand.Focus(step))
+            state.taskVersion++
+        },
+        onReset = {
+            state.task.reset()
+            state.taskVersion++
+        },
+        onSoak = {
+            scope.launch {
+                val report = withContext(Dispatchers.Default) {
+                    StabilitySoakRunner.runEquivalent30Min()
+                }
+                state.soakSummary = report.summary() +
+                    " · 真机专属项：真实 GL/生命周期/30 分钟墙钟（见设计文档）"
+                state.taskVersion++
+            }
+        },
+        modifier = modifier,
+    )
+}
+
 /** 选中星的一行说明；未选中时是一句提示，不补默认星。 */
 private fun selectionText(star: Star?): String {
     if (star == null) return "点一颗星看它是什么"
@@ -1193,6 +1423,27 @@ class SpatialApplication : Application() {
         // 把控制器状态同步到跨窗口共享快照，HUD 才能读到「下一过境 / 按手机指」。
         appScope.launch {
             appState.gateway.stateFlow.collect { appState.gatewaySnapshot = it }
+        }
+        // 无硬件默认路径：载入内置真实 OTA 回放档案（只引导一次，不覆盖用户换包）。
+        appScope.launch {
+            if (appState.replayBootstrapped) return@launch
+            appState.replayBootstrapped = true
+            val loaded = withContext(Dispatchers.IO) { BuiltinReplayArchive.load(this@SpatialApplication) }
+                ?: return@launch
+            if (appState.bundle != null) return@launch
+            stopAudio(appState)
+            appState.treeUri = null
+            appState.audioUri = loaded.audioUri
+            // 先清旧包再载入；解析失败时保留 store 的原始错误，不显示假星空。
+            appState.bundle = null
+            appState.store.clear()
+            if (appState.store.load(loaded.json)) {
+                appState.bundle = appState.store.bundle
+                appState.taskSourceLabel = BuiltinReplayArchive.SOURCE_LABEL
+                appState.error = null
+            } else {
+                appState.error = appState.store.lastError
+            }
         }
         launch(::mainApp)
     }
@@ -1927,6 +2178,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 style = UiType.Body,
                 color = UiTokens.Honest,
             )
+            if (state.taskSourceLabel.isNotBlank()) {
+                Text(
+                    text = "任务数据：${state.taskSourceLabel}",
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
+            }
             if (bundleSite?.latDeg == null && gwSite == null) {
                 Text(
                     text = stringResource(R.string.hud_site_example),
@@ -1992,6 +2250,15 @@ private fun ImmersiveRoot(state: ObservationState) {
                     }
                 })
                 Pill(text = stringResource(R.string.btn_exit_immersive), onClick = { exitImmersive() })
+                // Full Space 可与 WindowContainer 并存：任务窗口在沉浸里也能打开/复用。
+                Pill(text = "任务", onClick = {
+                    try {
+                        navigator.openWindowContainer(TASK_SPEC.id, TASK_SPEC.tag, Bundle())
+                        workbenchNote = null
+                    } catch (e: Exception) {
+                        workbenchNote = "打开任务窗口失败：${e.message ?: e.javaClass.simpleName}"
+                    }
+                })
                 Pill(text = stringResource(R.string.btn_workbench), onClick = {
                     // 主窗（SDR/网关/录音都在这里）只能通过 LaunchActivity 打开；
                     // DefaultWindowContainer 没有可用的 openWindowContainer tag。

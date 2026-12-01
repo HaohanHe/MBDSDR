@@ -479,7 +479,7 @@ private fun placeLabels(
  * DrawScope 只负责画，不再逐帧投影、建 TextStyle 或 measure 文本。
  */
 private class FirstPersonFrame(
-    val starXY: FloatArray,
+    val starPoints: List<Offset>,
     val bright: List<BrightDot>,
     val labels: List<Pair<TextLayoutResult, Offset>>,
     val dsoSymbols: List<Pair<TextLayoutResult, Offset>>,
@@ -491,7 +491,7 @@ private class FirstPersonFrame(
 )
 
 private fun emptyFirstPersonFrame(): FirstPersonFrame = FirstPersonFrame(
-    starXY = FloatArray(0),
+    starPoints = emptyList(),
     bright = emptyList(),
     labels = emptyList(),
     dsoSymbols = emptyList(),
@@ -546,8 +546,8 @@ private fun buildFirstPersonFrame(
     }
     val horizonY = (firstHorizonY ?: (H * 0.62f)).coerceIn(H * 0.15f, H * 0.9f)
 
-    val xy = FloatArray(stars.size * 2)
-    var count = 0
+    val starPoints = ArrayList<Offset>(stars.size)
+
     val bright = ArrayList<BrightDot>(64)
     val labels = ArrayList<LabelCandidate>(64)
     val byName = HashMap<String, Offset>(stars.size)
@@ -557,8 +557,7 @@ private fun buildFirstPersonFrame(
         val az = st.azDeg ?: continue
         if (!alt.isFinite() || !az.isFinite() || alt < 0.0) continue
         val p = scr(alt, az) ?: continue
-        xy[count++] = p.x
-        xy[count++] = p.y
+        starPoints.add(p)
         st.name?.let { byName[it] = p }
         val m = st.mag ?: 6.0
         val r = (0.9 + (6.5 - m) * 0.5).coerceIn(0.6, 4.2).toFloat()
@@ -584,8 +583,6 @@ private fun buildFirstPersonFrame(
             selectedRing = p to r
         }
     }
-    val starXY = if (count == xy.size) xy else xy.copyOf(count)
-
     val linePath = if (showLines && lines.isNotEmpty()) {
         val path = Path()
         for ((a, b) in lines) {
@@ -616,7 +613,7 @@ private fun buildFirstPersonFrame(
     }
 
     return FirstPersonFrame(
-        starXY = starXY,
+        starPoints = starPoints,
         bright = bright,
         labels = placeLabels(labels, W, H),
         dsoSymbols = dsoSymbols,
@@ -661,18 +658,17 @@ private fun DrawScope.drawFirstPersonFrame(frame: FirstPersonFrame, reveal: Floa
     frame.linePath?.let {
         drawPath(it, LineGold.copy(alpha = 0.34f), style = Stroke(1.dp.toPx()))
     }
-    if (frame.starXY.isNotEmpty()) {
+    if (frame.starPoints.isNotEmpty()) {
         // 可见星点一次 drawPoints：辉光一层、内核一层，不再逐星 drawCircle ×2。
-        val starPoints = frame.starXY.asOffsets()
         drawPoints(
-            points = starPoints,
+            points = frame.starPoints,
             pointMode = PointMode.Points,
             color = StarGlow.copy(alpha = 0.16f * reveal),
             strokeWidth = 4.6.dp.toPx(),
             cap = StrokeCap.Round,
         )
         drawPoints(
-            points = starPoints,
+            points = frame.starPoints,
             pointMode = PointMode.Points,
             color = StarCore.copy(alpha = 0.90f * reveal),
             strokeWidth = 1.6.dp.toPx(),
@@ -704,6 +700,3 @@ private fun DrawScope.drawFirstPersonFrame(frame: FirstPersonFrame, reveal: Floa
         drawText(layout, topLeft = topLeft)
     }
 }
-
-private fun FloatArray.asOffsets(): List<Offset> =
-    List(size / 2) { Offset(this[2 * it], this[2 * it + 1]) }

@@ -33,6 +33,7 @@ data class LayoutOp(val kind: LayoutOpKind, val spec: WindowSpec)
  */
 object WindowLayout {
     const val SKY_ID = "Default"
+    const val TASK_ID = "task"
 
     const val SKY_MIN_WIDTH_DP = 960
     const val SKY_MIN_HEIGHT_DP = 560
@@ -60,6 +61,15 @@ object WindowLayout {
             widthDp = 520,
             heightDp = 320,
             side = LayoutSide.BELOW,
+            anchorId = "archive",
+        ),
+        // 任务窗口：与工作台、Full Space 并存；固定 tag 保证重复打开只复用不新建。
+        WindowSpec(
+            id = TASK_ID,
+            tag = "mbdsdr-task",
+            widthDp = 560,
+            heightDp = 620,
+            side = LayoutSide.RIGHT,
             anchorId = "archive",
         ),
     )
