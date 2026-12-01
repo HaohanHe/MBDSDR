@@ -107,12 +107,20 @@ class SkySphereHolder {
     private var marker: Entity? = null
     private var variant = ""
     private var contentRef: com.pico.spatial.core.container.SpatialViewContent? = null
+    private var root: Entity? = null
     private val bodies = HashMap<String, Entity>()
     private val halos = HashMap<String, Entity>()
 
     fun build(content: com.pico.spatial.core.container.SpatialViewContent) {
         if (sky != null) return
         contentRef = content
+        // 官方约定：DataProvider 数据在 Stage 坐标系，进入 ECS 前需转换。
+        // 用场景根实体承载换算，把手部 AimPose 的朝向转到天球所在坐标空间。
+        if (root == null) {
+            val r = Entity()
+            content.addEntity(r)
+            root = r
+        }
         val mesh = MeshResource.createSphere(60f)
         val m = UnlitMaterial.create().apply {
             setCullingMode(MaterialCullingMode.NONE)   // 双面：球内球外都可见，排除绕向差异
@@ -176,6 +184,18 @@ class SkySphereHolder {
 
     fun setRotation(q: Quat) {
         sky?.components?.get(TransformComponent::class.java)?.quaternion = q
+    }
+
+    /**
+     * 把 Stage 坐标系下的朝向转成天球（SpatialView 局部）坐标，供手部瞄准反解。
+     * 根实体就绪前返回 null，调用方应视为「暂不可用」而不是沿用未换算的方向。
+     */
+    fun aimDirection(stageRotation: Quat): Vector3? {
+        val root = root ?: return null
+        val local = runCatching {
+            root.convertRotationFrom(stageRotation, null)
+        }.getOrNull() ?: return null
+        return local.rotateVector(Vector3.FORWARD)
     }
 
     fun setAim(azDeg: Double, altDeg: Double) {
