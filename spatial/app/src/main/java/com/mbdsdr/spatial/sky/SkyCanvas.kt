@@ -663,15 +663,16 @@ private fun DrawScope.drawFirstPersonFrame(frame: FirstPersonFrame, reveal: Floa
     }
     if (frame.starXY.isNotEmpty()) {
         // 可见星点一次 drawPoints：辉光一层、内核一层，不再逐星 drawCircle ×2。
+        val starPoints = frame.starXY.asOffsets()
         drawPoints(
-            points = frame.starXY,
+            points = starPoints,
             pointMode = PointMode.Points,
             color = StarGlow.copy(alpha = 0.16f * reveal),
             strokeWidth = 4.6.dp.toPx(),
             cap = StrokeCap.Round,
         )
         drawPoints(
-            points = frame.starXY,
+            points = starPoints,
             pointMode = PointMode.Points,
             color = StarCore.copy(alpha = 0.90f * reveal),
             strokeWidth = 1.6.dp.toPx(),
@@ -703,3 +704,6 @@ private fun DrawScope.drawFirstPersonFrame(frame: FirstPersonFrame, reveal: Floa
         drawText(layout, topLeft = topLeft)
     }
 }
+
+private fun FloatArray.asOffsets(): List<Offset> =
+    List(size / 2) { Offset(this[2 * it], this[2 * it + 1]) }

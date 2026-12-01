@@ -218,7 +218,7 @@ class SkySphereHolder {
     fun setLock(azDeg: Double?, altDeg: Double?) {
         val content = contentRef ?: return
         if (azDeg == null || altDeg == null || altDeg < -1.0) {
-            lockRing?.isEnabled = false
+            lockRing?.enabled = false
             return
         }
         var ring = lockRing
@@ -233,7 +233,7 @@ class SkySphereHolder {
             content.addEntity(ring)
             lockRing = ring
         }
-        ring.isEnabled = true
+        ring.enabled = true
         val d = SkyOrientation.worldDir(azDeg, altDeg)
         ring.components?.get(TransformComponent::class.java)?.apply {
             position = Vector3(d.x * 54.6f, d.y * 54.6f, d.z * 54.6f)
@@ -321,7 +321,7 @@ class SkySphereHolder {
         if (modelId == null || azDeg == null || altDeg == null ||
             !azDeg.isFinite() || !altDeg.isFinite() || altDeg < -1.0
         ) {
-            current?.isEnabled = false
+            current?.enabled = false
             return null
         }
         var entity = current
@@ -346,7 +346,7 @@ class SkySphereHolder {
         }
         val target = entity ?: return "指向镜不可用：模型实体为空"
         val direction = SkyOrientation.worldDir(azDeg, altDeg)
-        target.isEnabled = true
+        target.enabled = true
         target.components.get(TransformComponent::class.java)?.apply {
             position = Vector3(direction.x * 3.2f, direction.y * 3.2f, direction.z * 3.2f)
             quaternion = quatPointing(direction)

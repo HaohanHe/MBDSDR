@@ -214,10 +214,10 @@ class EquipmentSceneHolder {
         val transform = satelliteTransform
         if (entity == null || transform == null) return
         if (azDeg == null || altDeg == null || !azDeg.isFinite() || !altDeg.isFinite() || altDeg < -1.0) {
-            entity.isEnabled = false
+            entity.enabled = false
             return
         }
-        entity.isEnabled = true
+        entity.enabled = true
         val placement = satellitePlacement(azDeg, altDeg, previous, next, EquipmentLayout.SATELLITE_SHELL_RADIUS_M)
         transform.position = Vector3(
             placement.position.x.toFloat(),

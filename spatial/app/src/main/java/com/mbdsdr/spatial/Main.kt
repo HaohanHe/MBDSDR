@@ -334,7 +334,6 @@ private fun resetWindowLayout(navigator: SpatialNavigator) {
 }
 
 /** 主窗口「头顶」：加载与播放入口放在这里，星图画布占据剩余空间。 */
-@Composable
 private fun nowMinuteEpoch(): Long {
     val seconds = System.currentTimeMillis() / 1000
     return seconds - seconds % 60
@@ -372,6 +371,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+@Composable
 private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val navigator = LocalSpatialNavigator.current
@@ -1737,11 +1737,11 @@ private fun ImmersiveRoot(state: ObservationState) {
     LaunchedEffect(focusStarName, focusAltAz, starCardEntity, skyBuilt) {
         val entity = starCardEntity ?: return@LaunchedEffect
         if (!skyBuilt || focusStarName == null || focusAltAz == null || focusAltAz.first < -1.0) {
-            entity.isEnabled = false
+            entity.enabled = false
             return@LaunchedEffect
         }
         val direction = SkyOrientation.worldDir(focusAltAz.second, focusAltAz.first)
-        entity.isEnabled = true
+        entity.enabled = true
         entity.components.get(TransformComponent::class.java)?.apply {
             // 卡贴在星的方向上，但放在 2.4 m 处，避免真的飞到 54 m 天球壁。
             position = Vector3(
@@ -1796,8 +1796,11 @@ private fun ImmersiveRoot(state: ObservationState) {
         readoutModel.lock = lock
     }
     LaunchedEffect(headReadoutOn, headAnchorEntity) {
-        headAnchorEntity?.isEnabled = headReadoutOn
+        headAnchorEntity?.enabled = headReadoutOn
     }
+
+    val headPanelSize = panelSize(520.dp, 260.dp)
+    val starPanelSize = panelSize(340.dp, 250.dp)
 
     Box(modifier = Modifier.size(2400.dp, 1400.dp)) {
         // 真正的相机锚定读数：AttachmentPanel + AnchorEntity(camera)。
@@ -1805,11 +1808,11 @@ private fun ImmersiveRoot(state: ObservationState) {
         SpatialView(
             modifier = Modifier.fillMaxSize(),
             attachments = {
-                AttachmentPanel(1, panelSize(520.dp, 260.dp)) {
+                AttachmentPanel(1, headPanelSize) {
                     PicoTheme { ImmersiveHeadReadout(clock, readoutModel) }
                 }
                 // 星信息卡：挂在世界实体下，随选中星方向走，不再固定在窗口右侧。
-                AttachmentPanel(2, panelSize(340.dp, 250.dp)) {
+                AttachmentPanel(2, starPanelSize) {
                     PicoTheme { ImmersiveStarCard(starCardModel) }
                 }
             },
@@ -1832,7 +1835,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             if (starCardEntity == null) {
                 val cardRoot = Entity()
                 cardRoot.components.set(TransformComponent())
-                cardRoot.isEnabled = false
+                cardRoot.enabled = false
                 attachment.entity(2)?.let { panel ->
                     panel.components.set(TransformComponent())
                     cardRoot.addChild(panel)
