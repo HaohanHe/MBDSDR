@@ -51,9 +51,14 @@ class EquipmentGeometryTest {
     @Test
     fun rotatorHomeKeepsPointingAxisOnNorthHorizon() {
         val pose = rotatorPose(0.0, 0.0)
-        // 方位组绕 Y 转 180°，俯仰组单位阵：局部 +Z 必须落到北（-Z）。
+        // 契约：home 姿态下方位组绕 Y 转 180°，俯仰组为单位阵；
+        // 指向轴由方位/俯仰两组分解承担，俯仰组本身不把 +Z 转到北。
         assertVec(Vec3d(0.0, 0.0, -1.0), pose.azimuthQuat.rotate(Vec3d.FORWARD))
-        assertVec(Vec3d(0.0, 0.0, -1.0), pose.elevationQuat.rotate(Vec3d.FORWARD))
+        assertEquals("home 姿态俯仰四元数必须是单位阵", 1.0, pose.elevationQuat.w, eps)
+        assertEquals("home 姿态俯仰四元数必须是单位阵", 0.0, pose.elevationQuat.x, eps)
+        assertEquals("home 姿态俯仰四元数必须是单位阵", 0.0, pose.elevationQuat.y, eps)
+        assertEquals("home 姿态俯仰四元数必须是单位阵", 0.0, pose.elevationQuat.z, eps)
+        assertVec(Vec3d(0.0, 0.0, 1.0), pose.elevationQuat.rotate(Vec3d.FORWARD))
     }
 
     @Test

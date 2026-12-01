@@ -140,6 +140,10 @@ data class GuidanceDecision(
  * 硬规则：
  * - 设备 `LOCKED` 不能推导 `ALIGNED`；必须几何误差 ≤ 容差并保持 300 ms。
  * - 几何 `ALIGNED` 不能推导设备 `LOCKED`；文字写“已对准 · 设备未锁定”。
+ * - 设备 `LOCKED` 且归一化误差 > 1.0：立即返回 `DEVICE_LOCK_GEOMETRY_OFFSET`，
+ *   不进入 1.25× 滞后带、不等待 200 ms（几何偏移是故障，不是抖动）。
+ * - 设备非 `LOCKED` 时，1.0 < e ≤ 1.25 仍保持 `ALIGNED`（滞后带）；
+ *   e > 1.25 持续 200 ms 才失锁。
  * - 容差为 null 时永不进入 `ALIGNED`，只写“方向指引（无精度指标）”。
  * - 姿态/target/设备数据陈旧时退出 `ALIGNED`，不沿用上一次结论。
  */

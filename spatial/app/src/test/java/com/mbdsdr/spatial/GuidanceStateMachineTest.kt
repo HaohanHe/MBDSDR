@@ -109,14 +109,19 @@ class GuidanceStateMachineTest {
     }
 
     @Test
-    fun breakingAlignmentLatchesLostThenRecovers() {
+    fun breakingAlignmentLatchesGeometryOffsetThenRecovers() {
         val machine = GuidanceStateMachine()
         machine.update(sample(0))
         assertEquals(GuidancePhase.ALIGNED, machine.update(sample(300)).phase)
-        // 偏出 5°（1.25 倍容差以上）：先等待 200 ms，再进入失锁。
-        assertEquals(GuidancePhase.POINTING, machine.update(sample(400, poseAz = 125.0)).phase)
-        assertEquals(GuidancePhase.LOST, machine.update(sample(600, poseAz = 125.0)).phase)
-        assertEquals(GuidancePhase.LOST, machine.update(sample(700, poseAz = 125.0)).phase)
+        // 契约：设备已 LOCKED 且 5° = 10× 容差，立即判几何偏移，不走 200 ms 等待。
+        assertEquals(
+            GuidancePhase.DEVICE_LOCK_GEOMETRY_OFFSET,
+            machine.update(sample(400, poseAz = 125.0)).phase,
+        )
+        assertEquals(
+            GuidancePhase.DEVICE_LOCK_GEOMETRY_OFFSET,
+            machine.update(sample(600, poseAz = 125.0)).phase,
+        )
         // 重新对准：稳定 300 ms 后恢复 ALIGNED。
         assertEquals(GuidancePhase.POINTING, machine.update(sample(800)).phase)
         assertEquals(GuidancePhase.ALIGNED, machine.update(sample(1_100)).phase)
@@ -127,11 +132,28 @@ class GuidanceStateMachineTest {
         val machine = GuidanceStateMachine()
         machine.update(sample(0))
         assertEquals(GuidancePhase.ALIGNED, machine.update(sample(300)).phase)
-        // 0.6° 误差 = 1.2 倍容差，落在滞后带内，仍是已对准。
-        assertEquals(GuidancePhase.ALIGNED, machine.update(sample(400, poseAlt = 40.6)).phase)
-        // 0.7° = 1.4 倍容差，200 ms 后失锁。
-        machine.update(sample(500, poseAlt = 40.7))
-        assertEquals(GuidancePhase.LOST, machine.update(sample(700, poseAlt = 40.7)).phase)
+        // 设备未 LOCKED：0.6° 误差 = 1.2 倍容差，落在 1.25× 滞后带内，仍是已对准。
+        assertEquals(
+            GuidancePhase.ALIGNED,
+            machine.update(sample(400, poseAlt = 40.6, deviceState = DeviceState.SLEWING)).phase,
+        )
+        // 设备未 LOCKED：0.7° = 1.4 倍容差，200 ms 后失锁。
+        machine.update(sample(500, poseAlt = 40.7, deviceState = DeviceState.SLEWING))
+        assertEquals(
+            GuidancePhase.LOST,
+            machine.update(sample(700, poseAlt = 40.7, deviceState = DeviceState.SLEWING)).phase,
+        )
+    }
+
+    @Test
+    fun lockedWithinHysteresisBandStillReportsGeometryOffsetImmediately() {
+        val machine = GuidanceStateMachine()
+        machine.update(sample(0))
+        assertEquals(GuidancePhase.ALIGNED, machine.update(sample(300)).phase)
+        // 设备已 LOCKED：0.6° = 1.2 倍容差，先判几何偏移，不被 1.25× 滞后带吸收。
+        val decision = machine.update(sample(400, poseAlt = 40.6))
+        assertEquals(GuidancePhase.DEVICE_LOCK_GEOMETRY_OFFSET, decision.phase)
+        assertEquals(1.2, decision.normalizedError!!, 1e-6)
     }
 
     @Test
