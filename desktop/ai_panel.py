@@ -50,6 +50,7 @@ try:
 except ImportError:  # pragma: no cover - 模块缺失时对话栏退化为旧行为
     LocalAgentBridge = None
 import ai_steps  # noqa: E402  # 步骤卡投影（Qt 无关）
+import confirm_flow  # noqa: E402  # 模型链路确认条状态机（Qt 无关）
 from tokens import tokens as _tok  # noqa: E402
 
 # AI 调用失败分流：按 error_code / HTTP 状态给出**不同的**下一步。
@@ -240,6 +241,52 @@ class LocalWorker(QObject):
             })
 
 
+class ConfirmedToolWorker(QObject):
+    """用户在确认条上点「允许执行」后，带一次性 token 重放那一次工具调用。
+
+    执行入口仍是 ``ToolRegistry.call_from_model``——与模型链路完全同一条门，
+    不在桌面另造放行逻辑。token 由 ``tx_guard.issue_confirmation`` 签发，
+    绑定工具名 + 参数摘要，消费一次即作废。
+    """
+    finished = Signal(str, dict)  # (request_id, ToolResult.to_dict())
+
+    def __init__(self, agent, request_id: str, tool_name: str,
+                 args: Dict[str, Any], token: str):
+        super().__init__()
+        self.agent = agent
+        self.request_id = request_id
+        self.tool_name = tool_name
+        self.args = dict(args or {})
+        self.token = token
+
+    @Slot()
+    def run(self):
+        request_id = self.request_id
+        try:
+            call_args = dict(self.args)
+            call_args["confirm_token"] = self.token
+            tool_call = {
+                "id": "confirm_" + request_id,
+                "type": "function",
+                "function": {
+                    "name": self.tool_name,
+                    "arguments": json.dumps(call_args, ensure_ascii=False),
+                },
+            }
+            result = self.agent.tool_registry.call_from_model(tool_call)
+            payload = (result.to_dict() if hasattr(result, "to_dict")
+                       else dict(result or {}))
+        except Exception as e:  # noqa: BLE001 —— 执行失败必须回执，不静默
+            payload = {
+                "success": False,
+                "content": f"确认后执行失败：{type(e).__name__}: {e}",
+                "tool_name": self.tool_name,
+                "args": dict(self.args),
+                "error": f"{type(e).__name__}: {e}",
+            }
+        self.finished.emit(request_id, payload)
+
+
 class AIWorker(QObject):
     """后台 AI 调用 Worker（避免 UI 卡顿）。"""
     finished = Signal(dict)  # 结果
@@ -410,6 +457,7 @@ class AIPanel(QWidget):
         self._local_busy = False
         self._saved_config = self._load_config()
         self._build_ui()
+        self._init_model_confirm()
         self._add_welcome_message()
 
     #: 本面板在 config.json 里**拥有**的键。写盘只提交这几个键，绝不整份写回
@@ -612,6 +660,15 @@ class AIPanel(QWidget):
         self._confirm_layout.setSpacing(6)
         self._confirm_layout.addStretch(1)
         layout.addWidget(self._confirm_bar)
+
+        # 模型链路确认条：每张卡写清「做什么 / 哪台设备或目标 / 多久 /
+        # 能不能撤回」，并保留执行后的状态流转（已受理·未完成 → 完成/失败）。
+        self._model_confirm_bar = QWidget()
+        self._model_confirm_bar.setVisible(False)
+        self._model_confirm_layout = QVBoxLayout(self._model_confirm_bar)
+        self._model_confirm_layout.setContentsMargins(0, 0, 0, 0)
+        self._model_confirm_layout.setSpacing(4)
+        layout.addWidget(self._model_confirm_bar)
 
         # 图片附件条：选中后显示「文件名 + 移除」chip，不预览大图。
         # 路径不写进对话文本；发送后整条清空。
@@ -1207,6 +1264,11 @@ class AIPanel(QWidget):
         """
         if not isinstance(result, dict):
             return
+        action_id = str(result.get("action_id") or "")
+        ctrl = getattr(self, "_model_confirm", None)
+        if ctrl is not None and action_id:
+            # 长时动作的完成/失败回填到确认条；卡片不因确认完就消失。
+            ctrl.record_action_result(action_id, result)
         action = str((result.get("action") or {}).get("action", "") or "")
         label = {"tune": "调谐", "track": "跟踪",
                  "gimbal_follow": "云台跟随", "receive": "接收",
@@ -1237,6 +1299,7 @@ class AIPanel(QWidget):
             ai_steps.STATUS_FAILED: _tok().status_color("danger", bg=_t["card_1"]),
             ai_steps.STATUS_RUNNING: _tok().status_color("warning", bg=_t["card_1"]),
             ai_steps.STATUS_ACCEPTED: _tok().status_color("warning", bg=_t["card_1"]),
+            ai_steps.STATUS_GATED: _tok().status_color("warning", bg=_t["card_1"]),
             ai_steps.STATUS_SKIPPED: _t["disabled_gray"],
         }.get(step.status, _t["text_muted"])
         status_label = {
@@ -1244,6 +1307,7 @@ class AIPanel(QWidget):
             ai_steps.STATUS_FAILED: "FAIL",
             ai_steps.STATUS_RUNNING: "运行中",
             ai_steps.STATUS_ACCEPTED: "已受理·未完成",
+            ai_steps.STATUS_GATED: "等待确认",
             ai_steps.STATUS_SKIPPED: "跳过",
         }.get(step.status, step.status)
 
@@ -1636,6 +1700,188 @@ class AIPanel(QWidget):
         self._refresh_live_bar()
         self.reply_received.emit(reply or "")
 
+    # ── 模型链路确认条（Qt 渲染；状态机在 confirm_flow）──────────────
+    def _init_model_confirm(self) -> None:
+        """接入模型链路的确认条状态机。
+
+        ``issue_token`` 复用桌面确认面（``issue_desktop_confirmation``），
+        ``execute`` 走 ``ToolRegistry.call_from_model``——与模型链路同一条
+        token 门，不新增任何放行分支。
+        """
+        self._model_confirm_cards: Dict[str, QFrame] = {}
+        self._model_confirm_status: Dict[str, QLabel] = {}
+        self._model_confirm_buttons: Dict[str, tuple] = {}
+        self._confirm_threads: Dict[str, tuple] = {}
+        self._model_confirm = confirm_flow.ConfirmController(
+            issue_token=issue_desktop_confirmation,
+            execute=self._start_confirmed_execution,
+            on_update=self._on_confirm_update,
+            on_message=self._add_system_message,
+        )
+        self._confirm_timer = QTimer(self)
+        self._confirm_timer.setInterval(1000)
+        self._confirm_timer.timeout.connect(self._expire_confirmations)
+        self._confirm_timer.start()
+
+    def _expire_confirmations(self) -> None:
+        ctrl = getattr(self, "_model_confirm", None)
+        if ctrl is not None:
+            ctrl.expire_due()
+
+    def _ingest_model_confirmations(self, tool_calls: List[Dict[str, Any]],
+                                    tool_results: List[Dict[str, Any]]) -> list:
+        """把模型这一轮被门拦下的动作变成确认条（不执行）。"""
+        ctrl = getattr(self, "_model_confirm", None)
+        if ctrl is None:
+            return []
+        try:
+            created = ctrl.ingest(tool_calls, tool_results)
+        except Exception as e:  # noqa: BLE001 —— 渲染失败要说清，不静默
+            self._add_system_message(
+                f"确认条生成失败：{type(e).__name__}: {e}。"
+                "这些动作没有被执行，可以重新发起。")
+            return []
+        if created:
+            self._add_system_message(
+                f"有 {len(created)} 个操作需要你确认：请在下方的确认条上选择"
+                "「允许执行」或「拒绝」；超时不会执行。")
+        return created
+
+    def _confirm_color(self, status: str) -> str:
+        _t = _tok().COLORS
+        if status == confirm_flow.STATUS_COMPLETED:
+            return _t["status_success"]
+        if status == confirm_flow.STATUS_FAILED:
+            return _tok().status_color("danger", bg=_t["card_1"])
+        if status in (confirm_flow.STATUS_PENDING,
+                      confirm_flow.STATUS_ALLOWED,
+                      confirm_flow.STATUS_ACCEPTED):
+            return _tok().status_color("warning", bg=_t["card_1"])
+        return _t["text_muted"]
+
+    def _on_confirm_update(self, record) -> None:
+        """状态机每次变化 → 新建或更新确认条卡片（卡片执行后不消失）。"""
+        rid = record.request_id
+        card = self._model_confirm_cards.get(rid)
+        if card is None:
+            _t = _tok().COLORS
+            _c = _chat_colors()
+            card = QFrame()
+            card.setStyleSheet(
+                f"QFrame {{ background: {_t['card_1']};"
+                f" border: 1px solid {_c['panel_border']};"
+                f" border-radius: 5px; }}")
+            lay = QVBoxLayout(card)
+            lay.setContentsMargins(8, 6, 8, 6)
+            lay.setSpacing(3)
+            grade_label = {
+                "hard_gate": "高危动作",
+                "confirm": "写入动作",
+            }.get(record.grade, record.grade)
+            title = QLabel(
+                f'<b style="color:{_t["text_primary"]};">确认执行：'
+                f'{_esc(record.tool)}</b> '
+                f'<span style="color:{_t["disabled_gray"]};">'
+                f'{_esc(grade_label)}</span>')
+            title.setWordWrap(True)
+            title.setTextFormat(Qt.RichText)
+            lay.addWidget(title)
+            details = QLabel(
+                f'<span style="color:{_t["gray_200"]};">'
+                f'要做什么：{_esc(record.what)}<br>'
+                f'设备/目标：{_esc(record.target)}<br>'
+                f'持续时间：{_esc(record.duration)}<br>'
+                f'能否撤回：{_esc(record.undo)}</span>')
+            details.setWordWrap(True)
+            details.setTextFormat(Qt.RichText)
+            lay.addWidget(details)
+            status = QLabel("")
+            status.setWordWrap(True)
+            status.setTextFormat(Qt.PlainText)
+            lay.addWidget(status)
+            btns = QHBoxLayout()
+            btns.setSpacing(6)
+            allow = QPushButton("允许执行")
+            allow.setMinimumHeight(24)
+            allow.setStyleSheet(
+                "font-size:8pt;padding:2px 10px;background:#B8792F;"
+                "color:#0B0E14;border:none;border-radius:5px;")
+            reject = QPushButton("拒绝")
+            reject.setMinimumHeight(24)
+            reject.setStyleSheet(
+                "font-size:8pt;padding:2px 10px;background:transparent;"
+                "color:palette(text);border:1px solid palette(mid);"
+                "border-radius:5px;")
+            allow.clicked.connect(
+                lambda _c=False, r=rid: self._confirm_allow(r))
+            reject.clicked.connect(
+                lambda _c=False, r=rid: self._confirm_reject(r))
+            btns.addWidget(allow)
+            btns.addWidget(reject)
+            btns.addStretch(1)
+            lay.addLayout(btns)
+            self._model_confirm_layout.addWidget(card)
+            self._model_confirm_cards[rid] = card
+            self._model_confirm_status[rid] = status
+            self._model_confirm_buttons[rid] = (allow, reject)
+            self._model_confirm_bar.setVisible(True)
+        status_label = self._model_confirm_status.get(rid)
+        if status_label is not None:
+            color = self._confirm_color(record.status)
+            status_label.setText(record.status_text())
+            status_label.setStyleSheet(
+                f"color: {color}; font-size: 8pt; background: transparent;")
+        allow, reject = self._model_confirm_buttons.get(rid, (None, None))
+        enabled = record.status == confirm_flow.STATUS_PENDING
+        for btn in (allow, reject):
+            if btn is not None:
+                btn.setEnabled(enabled)
+                btn.setVisible(enabled)
+
+    def _confirm_allow(self, request_id: str) -> None:
+        ctrl = getattr(self, "_model_confirm", None)
+        if ctrl is not None:
+            ctrl.allow(request_id)
+
+    def _confirm_reject(self, request_id: str) -> None:
+        ctrl = getattr(self, "_model_confirm", None)
+        if ctrl is not None:
+            ctrl.reject(request_id)
+
+    def _start_confirmed_execution(self, record) -> None:
+        """后台线程执行确认后的那一次工具调用（带一次性 token）。"""
+        agent = self.agent
+        if agent is None or not hasattr(agent, "tool_registry"):
+            self._model_confirm.record_result(record.request_id, {
+                "success": False, "error": "tool_registry_unavailable",
+                "content": "AI 内核不可用，本次未执行；可以重新发起。"})
+            return
+        thread = QThread()
+        worker = ConfirmedToolWorker(
+            agent, record.request_id, record.tool, record.args, record.token)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_confirmed_tool_finished)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(
+            lambda rid=record.request_id: self._confirm_threads.pop(rid, None))
+        self._confirm_threads[record.request_id] = (thread, worker)
+        thread.start()
+
+    @Slot(str, dict)
+    def _on_confirmed_tool_finished(self, request_id: str, result: dict) -> None:
+        ctrl = getattr(self, "_model_confirm", None)
+        if ctrl is None:
+            return
+        record = ctrl.get(request_id)
+        tool = record.tool if record is not None else ""
+        ctrl.record_result(request_id, result)
+        # 确认后的真实执行也进步骤卡；天空动作保留 ACCEPTED 态，
+        # 后续结果由主窗口排水回填到确认条。
+        self.on_tool_result(tool, result)
+
     def _confirm_execute(self, tool_name: str,
                          args: Optional[Dict[str, Any]]) -> bool:
         """用户点击「确认执行」：签发一次性 token 后再交给执行方。
@@ -1823,6 +2069,9 @@ class AIPanel(QWidget):
             steps = ai_steps.steps_from_chat(tool_calls, tool_results)
             for step in steps:
                 self._append_step_card(step)
+            # 被 token 门拦下的写动作 → 确认条（用户点允许才带一次性 token
+            # 重放同一调用；拒绝/超时都不执行）。
+            self._ingest_model_confirmations(tool_calls, tool_results)
             # 转发链只服务「模型请求但工具环未执行」的硬件调用（MCP 注册名）：
             # 已执行的调用在工具环内已经走 MCP handler 落到硬件，不再事后转发
             # （"先执行再转发"是被拆除的坏结构）；软件工具一律不过二次转发。

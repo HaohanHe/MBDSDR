@@ -43,6 +43,9 @@ STATUS_SKIPPED = "skipped"
 # 「已受理、尚未执行」：天空动作总线返回 ACCEPTED 时使用。它既不是成功
 # 也不是失败——执行结果稍后由主窗口回灌，不得在步骤卡上画成绿色成功。
 STATUS_ACCEPTED = "accepted"
+# 「等待人工确认」：写工具被门拦下（data.gated）时使用。它是「要不要执行」
+# 的提问态，不是失败；确认条会接住这个动作，用户允许后才真正执行。
+STATUS_GATED = "gated"
 
 # 多步工具（结果 JSON 里含子步骤，需展开投影）
 WORKFLOW_TOOLS = ("workflow_execute",)
@@ -193,6 +196,8 @@ def steps_from_chat(tool_calls: List[Dict[str, Any]],
         if ok and isinstance(data, dict) \
                 and str(data.get("status", "")).upper() == "ACCEPTED":
             status = STATUS_ACCEPTED
+        elif not ok and isinstance(data, dict) and data.get("gated"):
+            status = STATUS_GATED
         err = str(tr.get("error", "") or "")
         steps.append(StepRecord(
             tool=name,
@@ -227,10 +232,18 @@ def steps_from_tool_result(tool_name: str, result: Dict[str, Any]) -> StepRecord
     ok = tool_success(result)
     if ok is None:
         ok = not bool(result.get("error"))
+    data = result.get("data")
+    if ok:
+        accepted = (isinstance(data, dict)
+                    and str(data.get("status", "")).upper() == "ACCEPTED")
+        status = STATUS_ACCEPTED if accepted else STATUS_SUCCESS
+    else:
+        status = (STATUS_GATED if isinstance(data, dict) and data.get("gated")
+                  else STATUS_FAILED)
     return StepRecord(
         tool=str(tool_name),
         args_preview="",
-        status=STATUS_FAILED if not ok else STATUS_SUCCESS,
+        status=status,
         summary=summarize_result(text),
         elapsed_ms=latency_ms(result),
         error=str(result.get("error", "") or ""),
