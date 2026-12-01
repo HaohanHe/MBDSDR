@@ -81,7 +81,8 @@ python scripts/export_spatial_bundle.py <档案>.observation.json -o <输出目�
    的整个包目录：站址/时刻切换到包内口径，四窗显示频谱、事件与可播放录音。
 4. **1:40** 抬头看星空：念出选中星的 `alt/az`；说明「这是按站址与时刻现算的，没联网」。
 5. **2:10** 点「播放录音」：播放从真实观测 IQ 解调出的包内 WAV；若条目存在但文件
-   缺失，按钮禁用并说明原因。
+   缺失，按钮禁用并说明原因。有 3D 场景时回放走 PICO SpatialAudio，面板写明
+   声源方向（过境卫星此刻 / 选中星）；没有场景或绑定失败会写明「已降级为 2D」。
 6. **2:40** 收尾：说明边界——天球是 J2000 等距柱状贴图、无岁差/自行/折射；
    手部追踪/PICO 真机渲染尚未验收；网关与 SDR 需用户显式发起。
 
@@ -272,6 +273,19 @@ NFM 解出 1309 个音频样本、RMS 29545。它验证的是协议/频谱/解�
 `SocketRtlTcpTransport` 另有一条**真实回环 TCP** 用例：本地假 rtl_tcp
 服务器走完问候头→3 条调谐命令→I/Q 读回，验证真实 socket 路径而非假连接。
 
+空间音频（本次第七批）：工作台主窗里有一个 1 dp 的离屏 `SpatialView`，只负责
+把 `SpatialAudioAnchor` 的 Entity 挂进真实场景；沉浸天球则直接复用天球
+`SpatialView` 的 content。实时收听用 `SpatialAudioTrackExtension` 的 OBJECT
+模式把 `AudioTrack` 绑到该 Entity；包内回放改用 `AudioResource` +
+`ObjectAudioComponent`，不再走 2D `MediaPlayer`。声源方向统一由
+`SpatialPlacement.worldDirection` 计算，再经 `engineDirection` 翻 z 轴到
+PICO Stage（+z=南），界面写「方位/高度 + 来自哪颗过境卫星/选中星」。卫星
+真实斜距是数百到数千公里，按真实距离衰减会直接静音，因此节点固定在 3 m、
+用固定增益：**只保方向，不保距离感**。没有 3D 场景、Entity 绑定失败、或
+`enableSpatialAudio` 返回 false 时，实时收听与回放都会退回 2D，并在面板/回放
+按钮下写明原因，不假装已经空间化。**PICO 真机的声音方位、延迟、模型/窗口
+遮挡与 HRTF 效果仍未验收**。
+
 SSTV VIS 识别 + Robot 36 灰度/彩色出图（实验）：收听时把 48 kHz PCM 同时
 喂给 `SstvVisDetector`，按 10 ms 窗做 Goertzel，走「1900 Hz 引导 → 1200 Hz
 间隔 → 1900 Hz 引导 → 7 位 + 偶校验 + 1200 Hz 停止位」的握手；识别到就在
@@ -374,5 +388,14 @@ SDR/GNSS/租约/缺项，**不含 station 坐标**；快照超过 6 秒自动标
 - 官方兼容边界（2026-11-26 复核）：PICO Spatial 文档要求 **runtime ≥ SDK**，本工程使用 SDK **6.2.8**，现有模拟器 runtime **6.2.1** 属于明确不支持组合；Windows 开发环境最低 GPU 要求为 **NVIDIA GeForce GTX 1060**，本机 Intel UHD Graphics 低于该最低要求。官方知识库未收录 `getCoherentMemory`/`ResetStatus 8255`/`GLDirectMem` 的已知修复或后端矩阵，因此不能把继续切换图形参数当成受支持修复；精确安装 6.2.8 模拟器包返回 `no managed bundle discovered`。
 - 频谱是回放，不显示任何「实时/正在接收」字样。
 - `alt/az` 为几何值，不做大气折射；站址缺失时不渲染星空。
-- 空间音频（声源绑定方向）需要 PICO 真机 SDK，当前用 `MediaPlayer` 平面播放。声源世界锁定所需的坐标数学（地平坐标 → 世界单位向量、头相对旋转、距离衰减）已在 `audio/SpatialPlacement.kt` 用 JVM 单测固定；SDK 节点绑定与实际出声**未验证**。
+- 空间音频已接 PICO SpatialAudio 节点：实时收听走 `SpatialAudioTrackExtension`
+  （OBJECT），包内回放走 `AudioResource` + `ObjectAudioComponent`；声源方向由
+  `SpatialPlacement.worldDirection` 决定，经 `engineDirection` 翻 z 轴进 PICO
+  Stage。没有可用 3D 场景/绑定失败/启用失败时退回 2D 并显示原因；卫星斜距
+  不做真实距离衰减（会静音），节点固定 3 m、固定增益，只保方向。**PICO 真机
+  的声音方位、延迟、模型/窗口遮挡与 HRTF 效果未验证**。
+- 指向镜与星信息卡已按选中星方向世界锚定：工作台按第一人称投影把 200 dp
+  预览镜与信息卡贴到星的位置（视野外贴边并写「在左/右/上/下」）；沉浸天球把
+  GLB 放到星方向 3.2 m，信息卡挂在该方向的 AttachmentPanel 上，相机读数另给
+  转向指引。**世界锚定面板的朝向/遮挡与真机可读性未验证**。
 - 未在真实夜空、未在 PICO 设备上做端到端验收。

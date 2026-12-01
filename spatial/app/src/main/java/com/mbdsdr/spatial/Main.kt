@@ -81,6 +81,12 @@ import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.R
 import com.mbdsdr.spatial.ui.UiTokens
 import com.mbdsdr.spatial.ui.UiType
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import com.mbdsdr.spatial.audio.AudioPlayback
+import com.mbdsdr.spatial.audio.SpatialAudioAnchor
+import com.mbdsdr.spatial.audio.SpatialBundlePlayback
+import com.mbdsdr.spatial.sky.HorizonProjection
 import com.mbdsdr.spatial.audio.MediaPlayerAudioPlayback
 import com.mbdsdr.spatial.audio.StopResult
 import com.mbdsdr.spatial.data.AudioFormat
@@ -169,7 +175,12 @@ private class ObservationState {
      */
     val gateway = GatewayController()
     var gatewaySnapshot by mutableStateOf(GatewayUiState())
-    val player = MediaPlayerAudioPlayback()
+    /** PICO Spatial 音频节点：实时收听与包内回放共用同一个世界方向锚点。 */
+    val spatialAudio = SpatialAudioAnchor()
+    /** 回放优先空间音频；没有 3D 场景/绑定失败时退回原生 MediaPlayer。 */
+    val player: AudioPlayback = SpatialBundlePlayback(spatialAudio, MediaPlayerAudioPlayback())
+    /** 最近一次回放/收听的「空间音频或降级原因」，直接显示给用户。 */
+    var audioModeNote by mutableStateOf<String?>(null)
     /** SAF 目录授权与包内音频 URI 只随当前包保存；换包或失败时清空。 */
     var treeUri: Uri? = null
     var audioUri: Uri? = null
@@ -188,6 +199,7 @@ private fun stopAudio(state: ObservationState) {
         StopResult.Confirmed -> {
             state.audioStopUnknown = false
             state.audioError = null
+            state.audioModeNote = null
         }
         is StopResult.Unknown -> {
             state.audioStopUnknown = true
@@ -201,6 +213,7 @@ private fun audioPlaybackEnded(state: ObservationState, error: String?) {
     state.playing = false
     state.audioStopUnknown = !state.player.canStart
     state.audioError = error ?: state.player.lastError
+    state.audioModeNote = state.player.modeNote
 }
 
 /**
@@ -341,7 +354,10 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val navigator = LocalSpatialNavigator.current
     // 伴随窗不再自动开：默认体验是沉浸天球；工作台由 HUD 显式打开。
     DisposableEffect(Unit) {
-        onDispose { stopAudio(state) }
+        onDispose {
+            stopAudio(state)
+            state.spatialAudio.unbindScene("工作台")
+        }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -430,6 +446,8 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     }
     // 点空也要说话；2.5s 后自动收起，不挡天空。
     var pickNote by remember { mutableStateOf<String?>(null) }
+    // 指向镜模型加载失败时如实显示，不把空场景当成「模型就在那」。
+    var pointerError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pickNote) {
         if (pickNote != null) {
             delay(2_500)
@@ -439,6 +457,38 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     // 星表每分钟桶会重建 Star 实例；选中按名字/坐标重新解析，环与信息卡同源。
     val selectedNow = state.selectedStar?.let { sel -> stars.firstOrNull { sameStar(sel, it) } }
     val pickedInfo = selectedNow?.name?.let { BaseSky.namedInfo[it] }
+    // 空间音频方向：有当前过境就按卫星此刻方位；否则用选中星；都没有就退回正前方。
+    // 回放期间按秒刷新（只改非 Compose 的节点位置），不整窗重组。
+    LaunchedEffect(
+        selectedNow?.name,
+        selectedNow?.altDeg,
+        selectedNow?.azDeg,
+        state.gatewaySnapshot.nextPassTrack,
+        state.gatewaySnapshot.nextPassName,
+        state.playing,
+        nowUnix,
+    ) {
+        val track = state.gatewaySnapshot.nextPassTrack
+        val passName = state.gatewaySnapshot.nextPassName
+        while (true) {
+            val sat = PassTrack.visiblePoint(track, System.currentTimeMillis() / 1000)
+            when {
+                sat != null -> state.spatialAudio.updateDirection(
+                    sat.first,
+                    sat.second,
+                    passName.ifBlank { "过境卫星" } + "（此刻）",
+                )
+                selectedNow?.altDeg != null && selectedNow.azDeg != null -> state.spatialAudio.updateDirection(
+                    selectedNow.azDeg,
+                    selectedNow.altDeg,
+                    "选中星 ${selectedNow.name ?: "未命名"}",
+                )
+                else -> state.spatialAudio.updateDirection(null, null, null)
+            }
+            if (!state.playing) break
+            delay(1_000)
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -448,12 +498,61 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
         val pickRadiusPx = with(density) {
             (minOf(widthPx, heightPx) * 0.03f).coerceIn(18.dp.toPx(), 40.dp.toPx())
         }
-        // 手势从天空开始时避开坞、星信息卡与右上指向镜。
+        // 选中星在屏幕上的落点：视野内贴星，视野外贴边；不再把镜/卡钉在左右角。
+        val starLocate = selectedNow?.let { star ->
+            val alt = star.altDeg
+            val az = star.azDeg
+            if (alt == null || az == null || !alt.isFinite() || !az.isFinite()) {
+                null
+            } else {
+                HorizonProjection.locate(alt, az, viewAz, viewAlt, viewFov)
+            }
+        }
+        val starClampedPx = starLocate?.let { loc ->
+            val nx = loc.x.coerceIn(-1.0, 1.0)
+            val ny = loc.y.coerceIn(-1.0, 1.0)
+            (((nx * 0.5 + 0.5) * widthPx).toFloat()) to
+                (((0.5 - ny * 0.5) * heightPx).toFloat())
+        }
+        val scopeWidthDp = 200.dp
+        val scopeHeightDp = 220.dp
+        val cardWidthDp = 300.dp
+        val cardHeightDp = 250.dp
+        val edgeMarginDp = 12.dp
+        val widthDp = with(density) { widthPx.toDp() }
+        val heightDp = with(density) { heightPx.toDp() }
+        val maxCardX = (widthDp - cardWidthDp - edgeMarginDp).coerceAtLeast(edgeMarginDp)
+        // 给底部控制坞留出空间，避免信息卡压住「播放」。
+        val maxCardY = (heightDp - cardHeightDp - 200.dp).coerceAtLeast(56.dp)
+        val maxScopeX = (widthDp - scopeWidthDp - edgeMarginDp).coerceAtLeast(edgeMarginDp)
+        val maxScopeY = (heightDp - scopeHeightDp - edgeMarginDp).coerceAtLeast(56.dp)
+        val starDp = starClampedPx?.let { (x, y) ->
+            with(density) { x.toDp() to y.toDp() }
+        }
+        val cardX = starDp?.let { (it.first + 18.dp).coerceIn(edgeMarginDp, maxCardX) }
+            ?: edgeMarginDp
+        val cardY = starDp?.let { (it.second + 18.dp).coerceIn(56.dp, maxCardY) }
+            ?: 56.dp
+        val scopeX = starDp?.let { (it.first - scopeWidthDp - 12.dp).coerceIn(edgeMarginDp, maxScopeX) }
+            ?: maxScopeX
+        val scopeY = starDp?.let { (it.second - scopeHeightDp - 12.dp).coerceIn(56.dp, maxScopeY) }
+            ?: 56.dp
+        val scopeVisible = starClampedPx != null
+        val offscreenHint = when {
+            selectedNow == null -> null
+            starLocate == null -> "目标在当前朝向的身后：按「左环 / 右环」转向它"
+            !starLocate.inView -> "目标在视野${starLocate.edgeHint}：望远镜/八木已贴边指向"
+            else -> null
+        }
+        val cardGuardLeftPx = with(density) { cardX.toPx() }
+        val cardGuardTopPx = with(density) { cardY.toPx() }
+        val cardGuardRightPx = with(density) { (cardX + cardWidthDp).toPx() }
+        val cardGuardBottomPx = with(density) { (cardY + cardHeightDp).toPx() }
+        val scopeGuardLeftPx = with(density) { scopeX.toPx() }
+        val scopeGuardTopPx = with(density) { scopeY.toPx() }
+        val scopeGuardRightPx = with(density) { (scopeX + scopeWidthDp).toPx() }
+        val scopeGuardBottomPx = with(density) { (scopeY + scopeHeightDp).toPx() }
         val dockGuardPx = with(density) { 256.dp.toPx() }
-        val cardGuardRightPx = with(density) { 316.dp.toPx() }
-        val cardGuardBottomPx = with(density) { 300.dp.toPx() }
-        val scopeGuardLeftPx = widthPx - with(density) { 216.dp.toPx() }
-        val scopeGuardBottomPx = with(density) { 276.dp.toPx() }
         SkyCanvas(
             stars = stars,
             totalStars = if (skyAllowed) bundle?.sky?.totalStars ?: 0 else 0,
@@ -468,8 +567,12 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             },
             gestureAllowed = { x, y ->
                 val inDock = y >= heightPx - dockGuardPx
-                val inCard = x <= cardGuardRightPx && y <= cardGuardBottomPx
-                val inScope = x >= scopeGuardLeftPx && y <= scopeGuardBottomPx
+                val inCard = selectedNow != null &&
+                    x >= cardGuardLeftPx && x <= cardGuardRightPx &&
+                    y >= cardGuardTopPx && y <= cardGuardBottomPx
+                val inScope = scopeVisible &&
+                    x >= scopeGuardLeftPx && x <= scopeGuardRightPx &&
+                    y >= scopeGuardTopPx && y <= scopeGuardBottomPx
                 !inDock && !inCard && !inScope
             },
             loaded = bundle != null,
@@ -520,21 +623,25 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             },
         )
 
-        /* 指星即答：点一颗星，告诉不懂的人它是什么、多远、一句人话的故事。 */
-        PointingScope(
-            modelId = pointerModel,
-            azDeg = selectedNow?.azDeg,
-            altDeg = selectedNow?.altDeg,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 16.dp)
-                .size(200.dp, 220.dp),
-        )
+        /* 指星即答：镜与信息卡贴到选中星方向；视野外时贴边并给出转向提示。 */
+        if (scopeVisible) {
+            PointingScope(
+                modelId = pointerModel,
+                azDeg = selectedNow?.azDeg,
+                altDeg = selectedNow?.altDeg,
+                modifier = Modifier.align(Alignment.TopStart)
+                    .offset(x = scopeX, y = scopeY)
+                    .size(scopeWidthDp, scopeHeightDp),
+                onError = { pointerError = it },
+            )
+        }
         if (selectedNow != null) {
             val sel = selectedNow
             val info = pickedInfo
             Column(
                 modifier = Modifier.align(Alignment.TopStart)
-                    .padding(start = 16.dp, top = 56.dp)
-                    .widthIn(max = 300.dp)
+                    .offset(x = cardX, y = cardY)
+                    .width(cardWidthDp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(UiTokens.Panel)
                     .padding(16.dp),
@@ -570,12 +677,24 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     style = UiType.Body,
                     color = UiTokens.TextSecondary,
                 )
+                offscreenHint?.let {
+                    Text(text = it, style = UiType.Body, color = UiTokens.Honest)
+                }
+                pointerError?.let {
+                    Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
+                }
                 Text(
                     text = "想把它交给望远镜/云台：桌面端已把指向做成工具（tool call），选定即指向、接收、解调一条链。",
                     style = UiType.Body,
                     color = UiTokens.TextTertiary,
                 )
             }
+        }
+
+        // 1dp 的离屏 SpatialView：只用来给「听见」/包内回放挂一个真实的世界声源
+        // 节点。没有这块场景时，音频会如实降级为 2D 并显示原因。
+        SpatialView(modifier = Modifier.align(Alignment.TopStart).size(1.dp)) { content, _ ->
+            state.spatialAudio.bind(content, "工作台")
         }
 
         pickNote?.let {
@@ -669,6 +788,7 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     passTrack = state.gatewaySnapshot.nextPassTrack,
                     passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
                     onStatus = { state.sdrRuntime = it },
+                    audioAnchor = state.spatialAudio,
                 )
             }
             if (showTerrain) {
@@ -722,6 +842,7 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                             state.playing = true
                             state.audioStopUnknown = false
                             state.audioError = null
+                            state.audioModeNote = state.player.modeNote
                         } else {
                             audioPlaybackEnded(state, state.player.lastError)
                         }
@@ -751,6 +872,9 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     style = UiType.Body,
                     color = UiTokens.Honest,
                 )
+            }
+            state.audioModeNote?.let {
+                Text(text = "声音来源：$it", style = UiType.Body, color = UiTokens.StatusSoft)
             }
             state.audioError?.let {
                 Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
@@ -1084,6 +1208,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         onDispose {
             handProvider.removeListener(listener)
             handProvider.stop()
+            state.spatialAudio.unbindScene("沉浸天球")
         }
     }
     val effectiveAz = if (followHand) handAz ?: aimAz else aimAz
@@ -1116,6 +1241,11 @@ private fun ImmersiveRoot(state: ObservationState) {
     var headReadoutOn by remember { mutableStateOf(true) }
     var headAnchorEntity by remember { mutableStateOf<Entity?>(null) }
     val readoutModel = remember { ImmersiveReadoutModel() }
+    // 指向镜/星信息卡都按选中星做世界锚定；模型加载失败要如实说。
+    var pointerModel by remember { mutableStateOf("astronomical-telescope") }
+    var pointerError by remember { mutableStateOf<String?>(null) }
+    val starCardModel = remember { ImmersiveStarCardModel() }
+    var starCardEntity by remember { mutableStateOf<Entity?>(null) }
 
     fun clearTour() {
         tour = emptyList()
@@ -1350,6 +1480,100 @@ private fun ImmersiveRoot(state: ObservationState) {
         else holder.setLock(pos.second, pos.first)
     }
 
+    // 选中星/锁定星的当前方向：指向镜与信息卡都按它做世界锚定。
+    val focusStarName = lock?.starName ?: if (lock == null) aimed else null
+    val focusInfo = focusStarName?.let { BaseSky.namedInfo[it] }
+    val focusAltAz = when {
+        focusStarName == null -> null
+        lockPosition != null -> lockPosition
+        else -> effectiveAlt to effectiveAz
+    }
+    // 锁定星时同步工作台的「选中星」，回看/档案高亮不再与沉浸天球脱节。
+    LaunchedEffect(lock?.starName, nowUnix / 60, lat, lon) {
+        val name = lock?.starName ?: return@LaunchedEffect
+        val altAz = BaseSky.namedAltAz(name, lat, lon, nowUnix) ?: return@LaunchedEffect
+        state.selectedStar = Star(
+            name = name,
+            raDeg = null,
+            decDeg = null,
+            mag = BaseSky.namedInfo[name]?.mag,
+            altDeg = altAz.first,
+            azDeg = altAz.second,
+            visible = true,
+        )
+    }
+    LaunchedEffect(focusStarName, focusAltAz, pointerModel, skyBuilt) {
+        if (!skyBuilt || focusStarName == null || focusAltAz == null) {
+            holder.setPointerModel(null, null, null)
+            pointerError = null
+            return@LaunchedEffect
+        }
+        pointerError = holder.setPointerModel(pointerModel, focusAltAz.second, focusAltAz.first)
+    }
+    LaunchedEffect(focusStarName, focusInfo, focusAltAz) {
+        if (focusStarName == null) {
+            starCardModel.visible = false
+            return@LaunchedEffect
+        }
+        val name = focusStarName ?: return@LaunchedEffect
+        val constellation = BaseSky.starConstellation[name]
+            ?.let { BaseSky.constellationZh[it] } ?: "星座未知"
+        starCardModel.title = focusInfo?.zh ?: name
+        starCardModel.subtitle = "$name · $constellation"
+        starCardModel.magnitude = focusInfo?.mag?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "缺测"
+        starCardModel.distance = focusInfo?.ly?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "缺测"
+        starCardModel.spectral = focusInfo?.sp ?: "缺测"
+        starCardModel.note = focusInfo?.note
+            ?: "该星在 HYG v4.1 中无专名注记；读数来自星表原值。"
+        starCardModel.visible = true
+    }
+    LaunchedEffect(focusStarName, focusAltAz, starCardEntity, skyBuilt) {
+        val entity = starCardEntity ?: return@LaunchedEffect
+        if (!skyBuilt || focusStarName == null || focusAltAz == null || focusAltAz.first < -1.0) {
+            entity.isEnabled = false
+            return@LaunchedEffect
+        }
+        val direction = SkyOrientation.worldDir(focusAltAz.second, focusAltAz.first)
+        entity.isEnabled = true
+        entity.components.get(TransformComponent::class.java)?.apply {
+            // 卡贴在星的方向上，但放在 2.4 m 处，避免真的飞到 54 m 天球壁。
+            position = Vector3(
+                direction.x * 2.4f,
+                direction.y * 2.4f,
+                direction.z * 2.4f,
+            )
+            // 面板正面朝用户；SDK 对世界锚定面板的朝向仍需真机确认。
+            quaternion = quatPointing(Vector3(-direction.x, -direction.y, -direction.z))
+        }
+    }
+    LaunchedEffect(focusStarName, focusAltAz, effectiveAz, effectiveAlt) {
+        val hint = focusHint(
+            targetAzDeg = focusAltAz?.second,
+            targetAltDeg = focusAltAz?.first,
+            aimAzDeg = effectiveAz,
+            aimAltDeg = effectiveAlt,
+        )
+        // 手上抖动会让该 effect 每帧重启；只有文案真的变了才写 Compose state。
+        if (readoutModel.targetHint != hint) readoutModel.targetHint = hint
+    }
+    // 声音方向与画面同源：优先当前过境卫星，其次选中星；没有方向就退回正前方。
+    LaunchedEffect(passTrack, nowUnix, focusAltAz, focusStarName) {
+        val sat = PassTrack.visiblePoint(passTrack, System.currentTimeMillis() / 1000)
+        when {
+            sat != null -> state.spatialAudio.updateDirection(
+                sat.first,
+                sat.second,
+                state.gatewaySnapshot.nextPassName.ifBlank { "过境卫星" } + "（此刻）",
+            )
+            focusAltAz != null && focusStarName != null -> state.spatialAudio.updateDirection(
+                focusAltAz.second,
+                focusAltAz.first,
+                "选中星 $focusStarName",
+            )
+            else -> state.spatialAudio.updateDirection(null, null, null)
+        }
+    }
+
     LaunchedEffect(siteName, lat, lon, baseReady) {
         readoutModel.siteName = siteName
         readoutModel.lat = lat
@@ -1377,9 +1601,14 @@ private fun ImmersiveRoot(state: ObservationState) {
                 AttachmentPanel(1, panelSize(520.dp, 260.dp)) {
                     PicoTheme { ImmersiveHeadReadout(clock, readoutModel) }
                 }
+                // 星信息卡：挂在世界实体下，随选中星方向走，不再固定在窗口右侧。
+                AttachmentPanel(2, panelSize(340.dp, 250.dp)) {
+                    PicoTheme { ImmersiveStarCard(starCardModel) }
+                }
             },
         ) { content, attachment ->
             holder.build(content)
+            state.spatialAudio.bind(content, "沉浸天球", priority = 1)
             if (headAnchorEntity == null) {
                 val anchor = AnchorEntity(AnchorTarget.createCameraTarget())
                 attachment.entity(1)?.let { panel ->
@@ -1391,6 +1620,17 @@ private fun ImmersiveRoot(state: ObservationState) {
                 }
                 content.addEntity(anchor)
                 headAnchorEntity = anchor
+            }
+            if (starCardEntity == null) {
+                val cardRoot = Entity()
+                cardRoot.components.set(TransformComponent())
+                cardRoot.isEnabled = false
+                attachment.entity(2)?.let { panel ->
+                    panel.components.set(TransformComponent())
+                    cardRoot.addChild(panel)
+                }
+                content.addEntity(cardRoot)
+                starCardEntity = cardRoot
             }
             skyBuilt = true
         }
@@ -1486,51 +1726,6 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
 
         // 锁定后详情卡跟着锁定目标走，不再被手上的晃动带跑。
-        val focusStar = lock?.starName ?: if (lock == null) aimed else null
-        val focusInfo = focusStar?.let { BaseSky.namedInfo[it] }
-        if (focusInfo != null) {
-            Column(
-                modifier = Modifier.align(Alignment.CenterEnd).padding(20.dp)
-                    .widthIn(max = 320.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(UiTokens.Panel)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = focusInfo.zh ?: focusStar ?: "",
-                    style = PicoTheme.typography.headlineSmall,
-                    color = UiTokens.TextPrimary,
-                )
-                Text(
-                    text = (focusStar ?: "") + " · " +
-                        (focusStar?.let { BaseSky.starConstellation[it] }
-                            ?.let { BaseSky.constellationZh[it] } ?: "星座未知"),
-                    style = UiType.Body,
-                    color = UiTokens.Selected,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column {
-                        Text(text = String.format("%.2f", focusInfo.mag ?: Double.NaN), style = UiType.Value, color = UiTokens.Status)
-                        Text(text = "视星等", style = UiType.Body, color = UiTokens.TextTertiary)
-                    }
-                    Column {
-                        Text(text = focusInfo.ly?.let { String.format("%.1f", it) } ?: "缺测", style = UiType.Value, color = UiTokens.Status)
-                        Text(text = "光年", style = UiType.Body, color = UiTokens.TextTertiary)
-                    }
-                    Column {
-                        Text(text = focusInfo.sp ?: "缺测", style = UiType.Value, color = UiTokens.Status)
-                        Text(text = "光谱", style = UiType.Body, color = UiTokens.TextTertiary)
-                    }
-                }
-                Text(
-                    text = focusInfo.note ?: "该星在 HYG v4.1 中无专名注记；读数来自星表原值。",
-                    style = UiType.Body,
-                    color = UiTokens.TextSecondary,
-                )
-            }
-        }
-
         // 按钮收进跟随视线中心的浮层：不再贴在台面最下边缘，避免低头/走位后
         // 按钮落在视野外。Stage 内容本身是否世界锚定由系统决定，真机仍需复核。
         Column(
@@ -1607,6 +1802,18 @@ private fun ImmersiveRoot(state: ObservationState) {
                     ),
                     on = headReadoutOn,
                     onClick = { headReadoutOn = !headReadoutOn },
+                )
+                // 指向镜跟着选中/锁定星走；这里只切换模型，不代替锁定。
+                Pill(
+                    text = if (pointerModel == "astronomical-telescope") "指向镜·望远镜" else "指向镜·八木",
+                    on = focusStarName != null,
+                    onClick = {
+                        pointerModel = if (pointerModel == "astronomical-telescope") {
+                            "yagi-antenna"
+                        } else {
+                            "astronomical-telescope"
+                        }
+                    },
                 )
                 if (lock == null) {
                     Pill(text = stringResource(R.string.btn_lock_aim), onClick = {
@@ -1713,6 +1920,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                     text = it,
                     style = UiType.Body,
                     color = UiTokens.Honest,
+                )
+            }
+            pointerError?.let {
+                Text(
+                    text = it,
+                    style = UiType.Body,
+                    color = PicoTheme.colorScheme.error,
                 )
             }
             workbenchNote?.let {
@@ -1898,6 +2112,51 @@ private class ImmersiveReadoutModel {
     var baseReady by mutableStateOf(false)
     var aimLabel by mutableStateOf("")
     var lock by mutableStateOf<ImmersiveLock?>(null)
+    /** 选中星在视野外时的转向指引；视野内为 null。 */
+    var targetHint by mutableStateOf<String?>(null)
+}
+
+/** 星信息卡的数据模型：世界锚定面板只读这些字段，避免面板自己算天球。 */
+private class ImmersiveStarCardModel {
+    var visible by mutableStateOf(false)
+    var title by mutableStateOf("")
+    var subtitle by mutableStateOf("")
+    var magnitude by mutableStateOf("—")
+    var distance by mutableStateOf("—")
+    var spectral by mutableStateOf("—")
+    var note by mutableStateOf("")
+}
+
+/**
+ * 目标相对当前朝向的转向指引。沉浸模式没有固定 FOV，用 25°/20° 的近似阈值：
+ * 超过就提示，未超过不打扰。方位角差归一化到 [-180, 180]。
+ */
+private fun focusHint(
+    targetAzDeg: Double?,
+    targetAltDeg: Double?,
+    aimAzDeg: Double,
+    aimAltDeg: Double,
+): String? {
+    if (targetAzDeg == null || targetAltDeg == null) return null
+    if (!targetAzDeg.isFinite() || !targetAltDeg.isFinite() || targetAltDeg < 0.0) {
+        return "目标在地平线以下，当前看不到"
+    }
+    val dAz = (targetAzDeg - aimAzDeg + 540.0) % 360.0 - 180.0
+    val dAlt = targetAltDeg - aimAltDeg
+    if (Math.abs(dAz) <= 25.0 && Math.abs(dAlt) <= 20.0) return null
+    val horizontal = when {
+        dAz > 8.0 -> "右侧"
+        dAz < -8.0 -> "左侧"
+        else -> ""
+    }
+    val vertical = when {
+        dAlt > 8.0 -> "上方"
+        dAlt < -8.0 -> "下方"
+        else -> ""
+    }
+    val where = (horizontal + vertical).ifBlank { "附近" }
+    return "目标在${where}约 ${Math.abs(dAz).toInt()}° / ${Math.abs(dAlt).toInt()}°；" +
+        "转头朝向方位 ${Math.round(targetAzDeg)}°、高度 ${Math.round(targetAltDeg)}°"
 }
 
 /** 「指向即选」锁定的目标；存名字，方位/高度按当前分钟重算。 */
@@ -2078,6 +2337,13 @@ private fun ImmersiveHeadReadout(clock: ImmersiveClock, model: ImmersiveReadoutM
             style = UiType.Body,
             color = UiTokens.TextSecondary,
         )
+        model.targetHint?.let {
+            Text(
+                text = it,
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
+        }
         val currentLock = model.lock
         if (currentLock == null) {
             Text(
@@ -2129,6 +2395,57 @@ private fun ImmersiveHeadReadout(clock: ImmersiveClock, model: ImmersiveReadoutM
 }
 
 /**
+ * 世界锚定的星信息卡：面板实体挂在选中星方向，用户转头时它留在天球上。
+ * 字段由 [ImmersiveStarCardModel] 填好，面板本身不算天球，避免和主 HUD 两套读数。
+ */
+@Composable
+private fun ImmersiveStarCard(model: ImmersiveStarCardModel) {
+    if (!model.visible) return
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(UiTokens.Panel)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = model.title,
+            style = PicoTheme.typography.headlineSmall,
+            color = UiTokens.TextPrimary,
+        )
+        Text(
+            text = model.subtitle,
+            style = UiType.Body,
+            color = UiTokens.Selected,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column {
+                Text(text = model.magnitude, style = UiType.Value, color = UiTokens.Status)
+                Text(text = "视星等", style = UiType.Body, color = UiTokens.TextTertiary)
+            }
+            Column {
+                Text(text = model.distance, style = UiType.Value, color = UiTokens.Status)
+                Text(text = "光年", style = UiType.Body, color = UiTokens.TextTertiary)
+            }
+            Column {
+                Text(text = model.spectral, style = UiType.Value, color = UiTokens.Status)
+                Text(text = "光谱", style = UiType.Body, color = UiTokens.TextTertiary)
+            }
+        }
+        Text(
+            text = model.note,
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
+        )
+        Text(
+            text = "这张卡贴在星的方向上；视野外时看相机读数里的转向指引。",
+            style = UiType.Body,
+            color = UiTokens.TextTertiary,
+        )
+    }
+}
+
+/**
  * 过境秒级同步：卫星标记与「跟过境」在这里按秒更新。
  * 主体 HUD 只订阅分钟派生值；本组件自己读 [clock] 的秒级状态。
  */
@@ -2170,16 +2487,48 @@ private fun ImmersiveLivePass(
 private val UTC_CLOCK_FORMAT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC)
 
-/** 右侧指向镜：真实程序化 GLB（望远镜/八木），选中星后镜筒指向它。 */
+/** 指向镜：真实程序化 GLB（望远镜/八木），选中星后镜筒指向它。 */
 @Composable
-private fun PointingScope(modelId: String, azDeg: Double?, altDeg: Double?, modifier: Modifier) {
+private fun PointingScope(
+    modelId: String,
+    azDeg: Double?,
+    altDeg: Double?,
+    modifier: Modifier,
+    onError: (String?) -> Unit = {},
+) {
     val holder = remember(modelId) { mutableStateOf<Entity?>(null) }
-    SpatialView(modifier = modifier) { content, _ ->
-        if (holder.value == null) {
-            val e = Entity.load("asset://models/$modelId.glb")
-            e.components.get(TransformComponent::class.java)?.position = Vector3(0f, -0.4f, -2.5f)
-            content.addEntity(e)
-            holder.value = e
+    var loadError by remember(modelId) { mutableStateOf<String?>(null) }
+    var attempted by remember(modelId) { mutableStateOf(false) }
+    DisposableEffect(modelId) {
+        onDispose { holder.value?.let { runCatching { it.destroy(true) } } }
+    }
+    LaunchedEffect(loadError) { onError(loadError) }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        SpatialView(modifier = Modifier.fillMaxSize()) { content, _ ->
+            if (!attempted) {
+                attempted = true
+                runCatching { Entity.load("asset://models/$modelId.glb") }
+                    .onSuccess { e ->
+                        e.components.get(TransformComponent::class.java)?.position =
+                            Vector3(0f, -0.4f, -2.5f)
+                        content.addEntity(e)
+                        holder.value = e
+                    }
+                    .onFailure { e ->
+                        loadError = "指向镜模型加载失败：${e.message ?: e.javaClass.simpleName}"
+                    }
+            }
+        }
+        loadError?.let {
+            Text(
+                text = it,
+                modifier = Modifier.padding(8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(UiTokens.PanelSoft)
+                    .padding(8.dp),
+                style = UiType.Body,
+                color = PicoTheme.colorScheme.error,
+            )
         }
     }
     LaunchedEffect(azDeg, altDeg, modelId) {

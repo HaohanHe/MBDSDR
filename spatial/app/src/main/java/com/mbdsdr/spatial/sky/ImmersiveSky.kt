@@ -110,6 +110,8 @@ class SkySphereHolder {
     private var contentRef: com.pico.spatial.core.container.SpatialViewContent? = null
     private val bodies = HashMap<String, Entity>()
     private val halos = HashMap<String, Entity>()
+    private var pointerEntity: Entity? = null
+    private var pointerModelId: String? = null
 
     fun build(content: com.pico.spatial.core.container.SpatialViewContent) {
         if (sky != null) return
@@ -278,6 +280,59 @@ class SkySphereHolder {
         } else {
             halos.remove(id)?.let { content.removeEntity(it) }
         }
+    }
+
+    /**
+     * 指向镜模型：把本地 GLB 放到选中星的世界方向，并让模型 +Z 指向该方向。
+     *
+     * 与工作台的 200dp 预览不同，这里是真的世界坐标实体，转头不会跟着走。
+     * 加载失败返回一句可显示的原因；不把旧模型留在新方向上。
+     *
+     * @return null 表示成功或无目标（已隐藏）；非 null 为加载/定位失败原因。
+     */
+    suspend fun setPointerModel(
+        modelId: String?,
+        azDeg: Double?,
+        altDeg: Double?,
+        scale: Float = 0.8f,
+    ): String? {
+        val content = contentRef ?: return "指向镜不可用：场景尚未建立"
+        val current = pointerEntity
+        if (modelId == null || azDeg == null || altDeg == null ||
+            !azDeg.isFinite() || !altDeg.isFinite() || altDeg < -1.0
+        ) {
+            current?.isEnabled = false
+            return null
+        }
+        var entity = current
+        if (entity == null || pointerModelId != modelId) {
+            if (entity != null) {
+                content.removeEntity(entity)
+                runCatching { entity.destroy(true) }
+            }
+            val loaded: Entity = try {
+                Entity.loadSuspend("asset://models/$modelId.glb")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pointerEntity = null
+                pointerModelId = null
+                return "指向镜模型加载失败：${e.message ?: e.javaClass.simpleName}"
+            }
+            content.addEntity(loaded)
+            pointerEntity = loaded
+            pointerModelId = modelId
+            entity = loaded
+        }
+        val target = entity ?: return "指向镜不可用：模型实体为空"
+        val direction = SkyOrientation.worldDir(azDeg, altDeg)
+        target.isEnabled = true
+        target.components.get(TransformComponent::class.java)?.apply {
+            position = Vector3(direction.x * 3.2f, direction.y * 3.2f, direction.z * 3.2f)
+            quaternion = quatPointing(direction)
+            scaleVector = Vector3(scale, scale, scale)
+        }
+        return null
     }
 
     private fun bodyWorldPosition(azDeg: Double, altDeg: Double): Vector3 {

@@ -12,7 +12,33 @@ import kotlin.math.tan
  * 背后/视场外的点返回 null，不画假线。
  */
 object HorizonProjection {
+    /**
+     * 切平面坐标：x 右、y 上，均在 [-1, 1] 内表示可视范围；z 为视线前向分量。
+     * 只做数学，不做屏幕像素映射。
+     */
+    data class Located(
+        val x: Double,
+        val y: Double,
+        val inView: Boolean,
+        val edgeHint: String,
+    )
+
     fun project(
+        altDeg: Double, azDeg: Double,
+        centerAzDeg: Double, centerAltDeg: Double, fovDeg: Double,
+    ): Pair<Double, Double>? {
+        val raw = projectRaw(altDeg, azDeg, centerAzDeg, centerAltDeg, fovDeg) ?: return null
+        if (raw.first < -1.35 || raw.first > 1.35 || raw.second < -1.35 || raw.second > 1.35) {
+            return null
+        }
+        return raw.first to raw.second
+    }
+
+    /**
+     * 不做 [-1.35, 1.35] 截断的投影：视野外的目标也能拿到方向，用于贴边指引。
+     * 背后（前向分量 ≤0.02）返回 null，避免把身后目标画到前方。
+     */
+    fun projectRaw(
         altDeg: Double, azDeg: Double,
         centerAzDeg: Double, centerAltDeg: Double, fovDeg: Double,
     ): Pair<Double, Double>? {
@@ -24,7 +50,6 @@ object HorizonProjection {
         val e0 = cos(ca) * sin(cz); val n0 = cos(ca) * cos(cz); val u0 = sin(ca)
         // 右 = 东×上 的切向：right = (cos cz, -sin cz, 0)
         val rx = cos(cz); val ry = -sin(cz); val rz = 0.0
-        // up = forward × right
         // up = right × forward（右手系），写反会把天地颠倒
         val ux = ry * u0 - rz * n0
         val uy = rz * e0 - rx * u0
@@ -34,9 +59,29 @@ object HorizonProjection {
         val xf = e * rx + n * ry + u * rz
         val yf = e * ux + n * uy + u * uz
         val k = 1.0 / tan(Math.toRadians(fovDeg) / 2.0)
-        val x = (xf / zf) * k
-        val y = (yf / zf) * k
-        if (x < -1.35 || x > 1.35 || y < -1.35 || y > 1.35) return null
-        return x to y
+        return (xf / zf) * k to (yf / zf) * k
+    }
+
+    /**
+     * 目标在视野内/外的位置与贴边提示。
+     *
+     * [edgeHint] 在视野内为空串；视野外返回「左/右/上/下」中最突出的方向，
+     * 用于信息卡离开视野时给用户「往哪转」的指引。
+     */
+    fun locate(
+        altDeg: Double, azDeg: Double,
+        centerAzDeg: Double, centerAltDeg: Double, fovDeg: Double,
+    ): Located? {
+        val raw = projectRaw(altDeg, azDeg, centerAzDeg, centerAltDeg, fovDeg) ?: return null
+        val x = raw.first
+        val y = raw.second
+        val inView = x >= -1.0 && x <= 1.0 && y >= -1.0 && y <= 1.0
+        val hint = when {
+            inView -> ""
+            Math.abs(x) >= Math.abs(y) -> if (x >= 0) "右侧" else "左侧"
+            y >= 0 -> "上方"
+            else -> "下方"
+        }
+        return Located(x = x, y = y, inView = inView, edgeHint = hint)
     }
 }

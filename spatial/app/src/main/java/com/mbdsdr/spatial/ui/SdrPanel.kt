@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.audio.LiveAudioSink
+import com.mbdsdr.spatial.audio.SpatialAudioAnchor
 import com.mbdsdr.spatial.dsp.AmDemodulator
 import com.mbdsdr.spatial.dsp.AptDecoder
 import com.mbdsdr.spatial.dsp.DemodMode
@@ -90,6 +92,8 @@ fun SdrPanel(
     passTrack: List<TrackPoint> = emptyList(),
     passDownlinkHz: Double? = null,
     onStatus: (SdrRuntimeStatus?) -> Unit = {},
+    /** 有可用 3D 场景时，实时音频挂到这颗空间节点；null 时如实降级为 2D。 */
+    audioAnchor: SpatialAudioAnchor? = null,
 ) {
     var freqText by remember { mutableStateOf("145.800") }
     // 增益留空＝AGC；PPM 默认 0。两者都在「开始接收」时下发，运行中改不生效。
@@ -125,7 +129,12 @@ fun SdrPanel(
     // 瀑布：256 列 × 48 行，够看清滚动趋势又不至于每帧画几万个矩形。
     val waterfall = remember { WaterfallBuffer(columns = 256, rows = 48) }
     var waterfallTick by remember { mutableStateOf(0) }
+    // 收听期间每秒把声源方向贴到过境卫星此刻方位；不在听时不跑，不额外重组整窗。
+    var audioDirectionJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    // 方向跟随要读最新过境轨迹，不能一直用点「收听」那一刻捕获的旧列表。
+    val passTrackNow by rememberUpdatedState(passTrack)
+    val passNameNow by rememberUpdatedState(passName)
 
     fun newCoordinator(): SdrPanelSessionCoordinator<SdrSession> {
         lateinit var coordinator: SdrPanelSessionCoordinator<SdrSession>
@@ -332,6 +341,8 @@ fun SdrPanel(
 
     fun stopListening(note: String? = null) {
         audioGeneration++
+        audioDirectionJob?.cancel()
+        audioDirectionJob = null
         val chain = audioChainRef.getAndSet(null)
         listening = false
         chain?.sink?.let { runCatching { it.close() } }
@@ -413,8 +424,11 @@ fun SdrPanel(
                         DemodMode.AM -> AmDemodulator(rate, 48_000)
                         DemodMode.WFM -> WfmDemodulator(rate, 48_000)
                     }
-                    val sink = LiveAudioSink(demod.audioRateHz)
-                    sink.start()
+                    // SpatialAudioTrackExtension 必须在主线程绑定 Entity；AudioTrack
+                    // 的创建/启动也随之放回主线程，解调器构造仍留在 IO。
+                    val sink = withContext(Dispatchers.Main.immediate) {
+                        LiveAudioSink(demod.audioRateHz, context, audioAnchor).also { it.start() }
+                    }
                     AudioChain(demod, sink, SstvVisDetector(demod.audioRateHz))
                 }
             }
@@ -430,7 +444,27 @@ fun SdrPanel(
             audioChainRef.set(chain)
             listening = true
             audioText = "收听中：${modeLabel(mode)} · 音频 ${chain.demod.audioRateHz} Hz" +
-                "（NFM 4.5 kHz 信道低通；WFM 有去加重；静噪未做；只在头显出声）"
+                "（NFM 4.5 kHz 信道低通；WFM 有去加重；静噪未做）" +
+                (chain.sink.modeNote?.let { "；$it" } ?: "")
+            audioDirectionJob?.cancel()
+            val anchor = audioAnchor
+            audioDirectionJob = if (chain.sink.isSpatial && anchor != null) {
+                scope.launch {
+                    while (isActive && listening) {
+                        val sat = PassTrack.visiblePoint(passTrackNow, System.currentTimeMillis() / 1000)
+                        if (sat != null) {
+                            anchor.updateDirection(
+                                sat.first,
+                                sat.second,
+                                passNameNow.ifBlank { "过境卫星" } + "（此刻）",
+                            )
+                        }
+                        delay(1_000)
+                    }
+                }
+            } else {
+                null
+            }
         }
     }
 

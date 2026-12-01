@@ -75,6 +75,33 @@ class SpatialPlacementTest {
     }
 
     @Test
+    fun engineDirectionFlipsOnlyZForPicoStage() {
+        // SpatialPlacement 用 +z=北；PICO Stage 用 +z=身后/南，因此北天边落在 -z。
+        assertDirection(Direction(0.0, 0.0, -1.0), SpatialPlacement.engineDirection(0.0, 0.0))
+        assertDirection(Direction(1.0, 0.0, 0.0), SpatialPlacement.engineDirection(0.0, 90.0))
+        assertDirection(Direction(0.0, 0.0, 1.0), SpatialPlacement.engineDirection(0.0, 180.0))
+        assertDirection(Direction(0.0, 1.0, 0.0), SpatialPlacement.engineDirection(90.0, 0.0))
+        assertDirection(Direction(0.0, -1.0, 0.0), SpatialPlacement.engineDirection(-90.0, 0.0))
+    }
+
+    @Test
+    fun engineDirectionKeepsUnitLengthAndRejectsBadInput() {
+        for ((alt, az) in listOf(12.5 to 45.0, -30.0 to 123.4, 89.9 to -170.0)) {
+            val v = SpatialPlacement.engineDirection(alt, az)!!
+            val length = kotlin.math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+            assertEquals("alt=$alt az=$az", 1.0, length, eps)
+        }
+        assertNull(SpatialPlacement.engineDirection(null, 0.0))
+        assertNull(SpatialPlacement.engineDirection(0.0, null))
+        assertNull(SpatialPlacement.engineDirection(90.1, 0.0))
+    }
+
+    @Test
+    fun nodeDistanceIsFixedSoRealSlantRangeDoesNotMute() {
+        assertEquals(3.0, SpatialPlacement.NODE_DISTANCE_M, 0.0)
+    }
+
+    @Test
     fun zeroHeadRotationEqualsWorldDirection() {
         for ((alt, az) in listOf(0.0 to 0.0, 45.0 to 120.0, -20.0 to 300.0, 90.0 to 0.0)) {
             assertDirection(
