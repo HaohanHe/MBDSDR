@@ -264,10 +264,10 @@ class StationController extends ChangeNotifier {
     final Object? lon = station['lon_deg'];
     final Object? alt = station['alt_m'];
     final Station? coordinates = _validStation(lat, lon, alt)
-        ? Station(
+        ? Station.fromAltitudeMeters(
             lat: (lat! as num).toDouble(),
             lon: (lon! as num).toDouble(),
-            alt: alt == null ? 0.0 : (alt as num).toDouble(),
+            altMeters: alt == null ? null : (alt as num).toDouble(),
           )
         : null;
     final DateTime? observedAt = DateTime.tryParse(

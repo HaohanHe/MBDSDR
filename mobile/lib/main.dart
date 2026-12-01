@@ -63,10 +63,10 @@ Future<void> main() async {
     desktopGateway: desktopStatusController,
     manualStationNotifier: settings,
     manualStationProvider: () => settings.hasManualStation
-        ? Station(
+        ? Station.fromAltitudeMeters(
             lat: settings.stationLat!,
             lon: settings.stationLon!,
-            alt: settings.stationAlt!,
+            altMeters: settings.stationAlt,
           )
         : null,
   );

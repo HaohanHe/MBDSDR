@@ -391,10 +391,11 @@ class GroundStation:
       - timezone:   IANA 时区名 (仅记录, 不参与数学计算)
 
     关键旋转 (θ = 本地恒星时, φ = 纬度, 均为弧度):
-      E(东)   = (-cosθ,        0,      -sinθ)
+      E(东)   = ( cosθ,        0,       sinθ)
       Z(天顶) = ( cosφ·sinθ,  sinφ,  -cosφ·cosθ)
-      N(北)   = Z × E
+      N(北)   = E × Z
       地平->赤道 = [N | E | -Z] (列),  赤道->地平 = 其转置。
+    注: 本模块赤道基 (y=NCP, -z=春分点) 行列式为 -1，直接 Z×E 得到南。
     """
 
     def __init__(self, longitude_deg: float, latitude_deg: float,

@@ -14,6 +14,14 @@ import 'package:mbdsdr_mobile/astro/tle.dart';
 class Station {
   const Station({required this.lat, required this.lon, this.alt = 0.0});
 
+  /// 设置页与设备网关给出的海拔单位是米，而 [alt] 的单位是公里。
+  factory Station.fromAltitudeMeters({
+    required double lat,
+    required double lon,
+    double? altMeters,
+  }) =>
+      Station(lat: lat, lon: lon, alt: (altMeters ?? 0.0) / 1000.0);
+
   final double lat;
   final double lon;
   final double alt;

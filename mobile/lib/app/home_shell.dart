@@ -285,10 +285,10 @@ class _HomeShellState extends State<HomeShell> {
         final ChatSessionStore? chatSessions = _maybeRead<ChatSessionStore>();
         Station? station;
         if (settings.hasManualStation) {
-          station = Station(
+          station = Station.fromAltitudeMeters(
             lat: settings.stationLat!,
             lon: settings.stationLon!,
-            alt: settings.stationAlt!,
+            altMeters: settings.stationAlt,
           );
         }
         final Widget stack = IndexedStack(

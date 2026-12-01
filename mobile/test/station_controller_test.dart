@@ -39,12 +39,13 @@ Map<String, dynamic> _gatewayStatus({
   required DateTime observedAt,
   double lat = 3,
   double lon = 4,
+  double altMeters = 5.0,
 }) => <String, dynamic>{
   'at_utc': observedAt.toUtc().toIso8601String(),
   'station': <String, dynamic>{
     'lat_deg': lat,
     'lon_deg': lon,
-    'alt_m': 5.0,
+    'alt_m': altMeters,
     'observed_at_utc': observedAt.toUtc().toIso8601String(),
   },
 };
@@ -60,6 +61,28 @@ void main() {
       DateTime.utc(2026, 1, 2, 0, 0, 1),
     );
     expect(parseNmeaUtc('bad', DateTime.utc(2026)), isNull);
+  });
+
+  test('海拔米→公里：设置与网关的 alt_m 不能当成 km', () {
+    expect(
+      Station.fromAltitudeMeters(lat: 39.9, lon: 116.4, altMeters: 1500).alt,
+      1.5,
+    );
+    expect(
+      Station.fromAltitudeMeters(lat: 39.9, lon: 116.4, altMeters: null).alt,
+      0.0,
+    );
+    final DateTime now = DateTime.utc(2026, 1, 1, 7, 25, 45);
+    final stations = StationController(
+      clock: () => now,
+      usbGnss: null,
+      manualStationProvider: () => null,
+    );
+    stations.updateDesktopGatewayStatus(
+      _gatewayStatus(observedAt: now, altMeters: 1500),
+    );
+    expect(stations.station!.alt, 1.5);
+    stations.dispose();
   });
 
   test('手填设置变化会立即更新或撤销有效本站', () {
@@ -99,7 +122,7 @@ void main() {
 
     stations.clearSystemStation();
     stations.updateDesktopGatewayStatus(_gatewayStatus(observedAt: now));
-    expect(stations.station, const Station(lat: 3, lon: 4, alt: 5));
+    expect(stations.station, const Station(lat: 3, lon: 4, alt: 0.005));
     expect(stations.source, StationSource.desktopGateway);
     stations.dispose();
   });
@@ -149,7 +172,7 @@ void main() {
       expect(stations.source, StationSource.systemLocation);
 
       stations.clearSystemStation();
-      expect(stations.station, const Station(lat: 3, lon: 4, alt: 5));
+      expect(stations.station, const Station(lat: 3, lon: 4, alt: 0.005));
       expect(stations.source, StationSource.desktopGateway);
       stations.updateDesktopGatewayStatus(null);
       expect(stations.station, isNull);
