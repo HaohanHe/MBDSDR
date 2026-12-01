@@ -369,7 +369,7 @@ fun mainApp(scope: SpatialAppScope) =
     }
 
 /**
- * 默认布局复位：关闭三个伴随窗口后按注册的 `placement` 重新打开。
+ * 默认布局复位：关闭全部伴随窗口后按注册的 `placement` 重新打开。
  * 不关闭主窗口「头顶」，也不改 `ObservationState` 里的观测包与选中星。
  */
 private fun resetWindowLayout(navigator: SpatialNavigator) {
