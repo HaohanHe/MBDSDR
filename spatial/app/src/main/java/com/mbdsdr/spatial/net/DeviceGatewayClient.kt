@@ -12,7 +12,8 @@ import java.net.URL
  *
  * 与手机 `DeviceGatewayClient` / 桌面 `device_gateway.py` 共用同一 HTTP 契约：
  * `GET /health`、`POST /pair`、`GET /roster`、`GET /panorama`、`GET /passes`、
- * `GET /poses`、`GET /fuse`；`POST /pose` 只允许 lens/eyepiece。没有任何写硬件/改站址端点。
+ * `GET /poses`、`GET /fuse`、`GET /commands/next`；`POST /pose` 只允许角色白名单里的执行器。
+ * 没有任何写硬件/改站址端点。
  *
  * 传输可注入：单测用假传输完全离线，不碰真实网络。
  */
@@ -69,10 +70,15 @@ class DeviceGatewayClient(
 
     companion object {
         /** 角色白名单，与桌面 `device_gateway.ROLES` 一致。 */
-        val ROLES = listOf("lens", "eyepiece", "handheld", "headset")
+        val ROLES = listOf(
+            "lens", "eyepiece", "telescope-mount", "antenna-mount",
+            "handheld", "headset",
+        )
 
-        /** 允许上报位姿的角色。 */
-        val POSE_ROLES = listOf("lens", "eyepiece")
+        /** 允许上报位姿的角色（手机绑望远镜/天线时也是执行器）。 */
+        val POSE_ROLES = listOf(
+            "lens", "eyepiece", "telescope-mount", "antenna-mount",
+        )
     }
 
     private val gson = Gson()
@@ -211,6 +217,42 @@ class DeviceGatewayClient(
     /** lens+eyepiece 的融合位姿（`mbdsdr.pose-fusion/1`）。 */
     fun fusedPose(token: String): JsonObject =
         decode(send("GET", "/fuse", token, null))
+
+    /**
+     * 头显长轮询下行展示命令（`mbdsdr.command-wait/1`）。
+     *
+     * 与 `/status` 是两条独立通道：这里只取 agent 推送的展示原语，
+     * 不刷新桌面状态快照。`waitMs=0` 立即返回，便于测试与首屏。
+     */
+    fun nextCommands(token: String, waitMs: Int = 500, limit: Int = 16): JsonObject =
+        decode(send(
+            "GET",
+            "/commands/next?wait_ms=${waitMs.coerceIn(0, 10_000)}" +
+                "&limit=${limit.coerceIn(1, 32)}",
+            token,
+            null,
+        ))
+
+    /** 回执一条展示命令；`failed` 必须带原因，否则本地即拒。 */
+    fun ackCommand(
+        token: String,
+        cmdId: String,
+        status: String,
+        reason: String = "",
+    ): JsonObject {
+        if (status !in setOf("applied", "failed", "expired")) {
+            throw DeviceGatewayException("回执状态必须是 applied/failed/expired")
+        }
+        if (status == "failed" && reason.isBlank()) {
+            throw DeviceGatewayException("status=failed 必须带原因")
+        }
+        val payload = JsonObject().apply {
+            addProperty("cmd_id", cmdId)
+            addProperty("status", status)
+            if (reason.isNotBlank()) addProperty("reason", reason)
+        }
+        return decode(send("POST", "/commands/ack", token, gson.toJson(payload)))
+    }
 
     /** 上报一条 `sky-pose/1`；只读角色在本地即拒绝，一个字节都不发。 */
     fun postPose(

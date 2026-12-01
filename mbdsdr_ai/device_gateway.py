@@ -47,11 +47,27 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
+
+from .command_channel import (
+    COMMAND_SCHEMA,
+    DISPLAY_PRIMITIVES,
+    CommandChannel,
+    CommandValidationError,
+)
+from .role_policy import (
+    POSE_ROLES,
+    ROLES,
+    UNSPECIFIED_ROLE,
+    effective_accuracy,
+    profile_for,
+)
 
 __all__ = [
     "ROLES",
     "POSE_ROLES",
+    "COMMAND_CONSUMER_ROLES",
+    "COMMAND_SCHEMA",
     "SDR_LEASE_SCHEMA",
     "SDR_LEASE_SCHEMA_V2",
     "SDR_LEASE_ROLES",
@@ -68,12 +84,11 @@ __all__ = [
     "build_station_passes_provider",
 ]
 
-#: 可配对角色：桌面是权威端，不通过本网关配对。
-ROLES = ("lens", "eyepiece", "handheld", "headset")
-#: 允许上报位姿的角色。
-POSE_ROLES = ("lens", "eyepiece")
 #: 允许申请直连 SDR 租约的角色（头显；手机不直连 dongle）。
 SDR_LEASE_ROLES = ("headset",)
+#: 下行展示命令的唯一消费角色：头显。
+COMMAND_CONSUMER_ROLES = ("headset",)
+#: 允许上报位姿的角色在 role_policy 中唯一定义（此处 import 再导出）。
 
 PAIR_FAIL_WINDOW_S = 60.0
 PAIR_FAIL_LIMIT = 5
@@ -131,10 +146,13 @@ class Device:
     expires_at: float
 
     def public(self) -> Dict[str, Any]:
+        profile = profile_for(self.role)
         return {
             "id": self.device_id,
             "name": self.name,
             "role": self.role,
+            "role_profile": profile.public(),
+            "degraded": profile.degraded,
             "paired_at": _iso(datetime.fromtimestamp(self.paired_at, timezone.utc)),
             "last_seen": _iso(datetime.fromtimestamp(self.last_seen, timezone.utc)),
         }
@@ -170,16 +188,24 @@ class PairingRegistry:
             return self._code
 
     def pair(self, code: str, device_name: str, role: str) -> Dict[str, Any]:
-        """用配对码换 token；失败返回稳定原因，不做模糊提示。"""
+        """用配对码换 token；失败返回稳定原因，不做模糊提示。
+
+        `role` 缺失不是失败：降级为 `unspecified` 并如实标注，绝不当成
+        lens/eyepiece 等可信执行器。未知角色仍拒绝。
+        """
         name = str(device_name or "").strip()
         role = str(role or "").strip()
+        degraded = False
+        if not role:
+            role = UNSPECIFIED_ROLE
+            degraded = True
         with self._lock:
             now = float(self._now())
             if now < self._lock_until:
                 return {"ok": False, "code": "locked",
                         "reason": f"配对失败过多，已锁定到 "
                                   f"{_iso(datetime.fromtimestamp(self._lock_until, timezone.utc))}"}
-            if role not in ROLES:
+            if role not in ROLES and role != UNSPECIFIED_ROLE:
                 return {"ok": False, "code": "bad_role",
                         "reason": f"角色必须是 {'/'.join(ROLES)} 之一，收到 {role!r}"}
             if not name:
@@ -205,8 +231,11 @@ class PairingRegistry:
                 expires_at=now + self._token_ttl_s,
             )
             self._devices[token] = device
+            profile = profile_for(role)
             return {"ok": True, "code": "paired", "token": token,
-                    "device": device.public()}
+                    "device": device.public(),
+                    "degraded": degraded or profile.degraded,
+                    "role_profile": profile.public()}
 
     def authorize(self, token: str) -> Optional[Device]:
         """校验 token（Bearer 原样传入）；过期即删，返回 None。"""
@@ -515,11 +544,20 @@ def _validate_pose(payload: Any, device: Device,
     source = str(payload.get("source") or "")
     if source != device.device_id:
         return None, "source 必须是本设备的 device_id（不能替别人上报）"
-    role = str(payload.get("role") or "")
-    if role != device.role:
-        return None, f"role 与本设备配对角色不符（本设备是 {device.role}）"
-    if device.role not in POSE_ROLES:
-        return None, f"角色 {device.role} 只读，不能上报位姿"
+    raw_role = payload.get("role")
+    if raw_role is None or str(raw_role).strip() == "":
+        # 旧版客户端可能不写 role：用配对角色补齐，但回执里标 role_source。
+        role = device.role
+        role_source = "paired"
+    else:
+        role = str(raw_role).strip()
+        role_source = "payload"
+        if role != device.role:
+            return None, f"role 与本设备配对角色不符（本设备是 {device.role}）"
+    if role not in POSE_ROLES:
+        if profile_for(role).degraded:
+            return None, f"角色缺失/未知（{role!r}）：只读，不能上报位姿"
+        return None, f"角色 {role} 只读，不能上报位姿"
     t = _finite(payload.get("t_utc"))
     if t is None:
         return None, "t_utc 必须是 Unix 秒"
@@ -575,6 +613,7 @@ def _validate_pose(payload: Any, device: Device,
         "schema": "sky-pose/1",
         "source": source,
         "role": role,
+        "role_source": role_source,
         "t_utc": float(t),
         "az_deg": float(az),
         "alt_deg": float(alt),
@@ -600,6 +639,8 @@ class DeviceGateway:
                  rtl_tcp_provider: Optional[Callable[[], Tuple[str, int]]] = None,
                  desktop_sdr_busy: Optional[Callable[[], bool]] = None,
                  sdr_arbitration_lock: Optional[threading.RLock] = None,
+                 command_channel: Optional[CommandChannel] = None,
+                 command_operator_token: Optional[str] = None,
                  allow_live: bool = False):
         self.host = _validate_bind(host, allow_lan)
         self.port = int(port)
@@ -618,6 +659,12 @@ class DeviceGateway:
         #: 对方空闲”的检查/写入竞态。未注入时网关自身仍保证原子签发。
         self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
         self._allow_live = bool(allow_live)
+        #: 下行展示命令通道：与只读 /status 完全分离，头显长轮询 /commands/next。
+        self.command_channel = command_channel or CommandChannel()
+        #: agent 生产端令牌；不落日志、不进 /health、不通过设备 token 复用。
+        self.command_operator_token = (str(command_operator_token).strip()
+                                       if command_operator_token
+                                       else secrets.token_urlsafe(24))
         self._poses: Dict[str, Dict[str, Any]] = {}
         self._poses_lock = threading.Lock()
         self._server: Optional[ThreadingHTTPServer] = None
@@ -641,18 +688,43 @@ class DeviceGateway:
         return [dict(r) for r in rows]
 
     def fuse_now(self, now_utc: Optional[float] = None) -> Dict[str, Any]:
-        """把 lens/eyepiece 的最近位姿喂给 `fuse_poses`，输出融合信封。
+        """把可执行角色的最近位姿喂给 `fuse_poses`，输出融合信封。
 
-        与 `sky_pose_fuse` 工具共用同一份纯数值融合内核：精度加权、逐条
-        报告丢弃原因；不可用时 `valid=False` 且朝向字段全为 None，
-        绝不返回猜测朝向。默认陈旧阈值沿用 `fuse_poses` 的 2 s。
+        角色先过 `role_policy.effective_accuracy`：只读/缺角色/超出角色信任
+        上限的观测被剔除并写进 `dropped`；可信观测按角色权重换算等效精度后
+        再走与 `sky_pose_fuse` 同一个纯数值内核。`degraded`/`role_policy`
+        如实回执，绝不把缺角色观测当精密测量。
         """
         from .sky_pointing import PoseObservation, fuse_poses
 
         now = time.time() if now_utc is None else float(now_utc)
         observations = []
+        role_policy = []
+        role_dropped: List[Dict[str, Any]] = []
+        degraded_reasons: List[str] = []
         for row in self.recent_poses():
-            if row.get("role") not in POSE_ROLES:
+            role = str(row.get("role") or "")
+            raw_acc = float(row.get("accuracy_deg") or 0.0)
+            eff_acc, profile, why = effective_accuracy(role, raw_acc)
+            role_policy.append({
+                "source": str(row.get("source") or ""),
+                "role": profile.role,
+                "trust": profile.trust,
+                "fusion_weight": profile.fusion_weight,
+                "reported_accuracy_deg": raw_acc,
+                "effective_accuracy_deg": eff_acc,
+                "used": eff_acc is not None,
+                "degraded": profile.degraded,
+            })
+            if eff_acc is None:
+                role_dropped.append({
+                    "source": str(row.get("source") or ""),
+                    "t_utc": row.get("t_utc"),
+                    "role": profile.role,
+                    "reason": why or profile.reason,
+                })
+                if (why or profile.reason) and (why or profile.reason) not in degraded_reasons:
+                    degraded_reasons.append(why or profile.reason)
                 continue
             fov = row.get("fov_deg")
             observations.append(PoseObservation(
@@ -660,16 +732,20 @@ class DeviceGateway:
                 t_utc=float(row.get("t_utc") or 0.0),
                 az_deg=float(row.get("az_deg") or 0.0),
                 alt_deg=float(row.get("alt_deg") or 0.0),
-                accuracy_deg=float(row.get("accuracy_deg") or 0.0),
+                accuracy_deg=float(eff_acc),
                 roll_deg=float(row.get("roll_deg") or 0.0),
                 fov_deg=None if fov is None else float(fov),
             ))
         fused = fuse_poses(observations, now)
+        dropped = role_dropped + list(fused.get("dropped") or [])
         return {
             "schema": "mbdsdr.pose-fusion/1",
             "now_utc": now,
             "observations": len(observations),
-            **fused,
+            "role_policy": role_policy,
+            "degraded": bool(role_dropped),
+            "degraded_reasons": degraded_reasons,
+            **{**fused, "dropped": dropped},
         }
 
     # ------------------------------------------------------------------ 路由
@@ -689,6 +765,15 @@ class DeviceGateway:
                 "schema": "mbdsdr.device-gateway/1",
                 "pairing_required": True,
                 "roles": list(ROLES),
+                "pose_roles": list(POSE_ROLES),
+                "display_primitives": list(DISPLAY_PRIMITIVES),
+                "command_channel": {
+                    "schema": COMMAND_SCHEMA,
+                    "next": "/commands/next",
+                    "ack": "/commands/ack",
+                    "consumer_roles": list(COMMAND_CONSUMER_ROLES),
+                    "transport": "long-poll",
+                },
                 "lan": self.allow_lan,
                 "sdr_lease": self.sdr_lease_enabled,
             }), "application/json"
@@ -708,6 +793,11 @@ class DeviceGateway:
                 return 200, self._json(res), "application/json"
             status = 429 if res.get("code") == "locked" else 401
             return status, self._json(res), "application/json"
+
+        # 下行命令通道与 /status 分离：生产端用 operator token，消费端用
+        # headset 设备 token；不进入后续只读路由。
+        if route == "/commands" or route.startswith("/commands/"):
+            return self._dispatch_commands(method, path, route, body, hs)
 
         device = self.registry.authorize(_bearer(hs))
         if device is None:
@@ -991,6 +1081,122 @@ class DeviceGateway:
                 return 405, self._json({"ok": False, "error": "method_not_allowed"}), "application/json"
             code, data = self.sdr_leases.release(device)
             return code, self._json(data), "application/json"
+
+        return 404, self._json({"ok": False, "error": "not_found"}), "application/json"
+
+    # ------------------------------------------------------------- 命令通道
+    def _operator_authorized(self, headers: Dict[str, str]) -> bool:
+        token = _bearer(headers)
+        return bool(token) and hmac.compare_digest(
+            token, self.command_operator_token)
+
+    @staticmethod
+    def _query_int(query: Dict[str, List[str]], key: str,
+                   default: int) -> int:
+        raw = (query.get(key) or [None])[0]
+        if raw is None:
+            return default
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return default
+
+    def _dispatch_commands(self, method: str, path: str, route: str,
+                           body: bytes, headers: Dict[str, str]
+                           ) -> Tuple[int, bytes, str]:
+        """`/commands*` 路由：生产端 operator token，消费端 headset token。"""
+        if route == "/commands":
+            if method != "POST":
+                return 405, self._json({
+                    "ok": False, "error": "method_not_allowed"}), "application/json"
+            if not self._operator_authorized(headers):
+                return 401, self._json({
+                    "ok": False, "error": "operator_unauthorized",
+                    "reason": "下行命令只接受桌面 agent 的 operator token",
+                }), "application/json"
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return 400, self._json({
+                    "ok": False, "error": "bad_json"}), "application/json"
+            try:
+                result = self.command_channel.submit(payload)
+            except CommandValidationError as exc:
+                return 400, self._json({
+                    "ok": False, "error": "bad_command",
+                    "reason": str(exc),
+                }), "application/json"
+            if result.get("ok"):
+                status = 202 if result.get("accepted") else 200
+                return status, self._json(result), "application/json"
+            error = result.get("error")
+            status = 429 if error == "rate_limited" else (
+                503 if error == "command_backlog_full" else 400)
+            return status, self._json(result), "application/json"
+
+        if route == "/commands/status":
+            if method != "GET":
+                return 405, self._json({
+                    "ok": False, "error": "method_not_allowed"}), "application/json"
+            if not self._operator_authorized(headers):
+                return 401, self._json({
+                    "ok": False, "error": "operator_unauthorized",
+                    "reason": "命令状态只接受桌面 agent 的 operator token",
+                }), "application/json"
+            query = parse_qs(urlparse(path).query)
+            cmd_id = (query.get("cmd_id") or [None])[0]
+            return 200, self._json(
+                self.command_channel.status(cmd_id)), "application/json"
+
+        device = self.registry.authorize(_bearer(headers))
+        if device is None:
+            return 401, self._json({
+                "ok": False, "error": "unauthorized",
+                "reason": "缺少或无效的设备 token；先用配对码 POST /pair",
+            }), "application/json"
+        if device.role not in COMMAND_CONSUMER_ROLES:
+            return 403, self._json({
+                "ok": False, "error": "command_role_denied",
+                "reason": (f"角色 {device.role} 不能消费下行命令；只有 "
+                           f"{'/'.join(COMMAND_CONSUMER_ROLES)} 可长轮询"),
+            }), "application/json"
+
+        if route == "/commands/next":
+            if method != "GET":
+                return 405, self._json({
+                    "ok": False, "error": "method_not_allowed"}), "application/json"
+            query = parse_qs(urlparse(path).query)
+            wait_ms = self._query_int(query, "wait_ms", 500)
+            limit = self._query_int(query, "limit", 16)
+            data = self.command_channel.wait_next(
+                device.device_id, wait_ms=wait_ms, limit=limit)
+            return 200, self._json(data), "application/json"
+
+        if route == "/commands/ack":
+            if method != "POST":
+                return 405, self._json({
+                    "ok": False, "error": "method_not_allowed"}), "application/json"
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return 400, self._json({
+                    "ok": False, "error": "bad_json"}), "application/json"
+            if not isinstance(payload, dict):
+                return 400, self._json({
+                    "ok": False, "error": "bad_json"}), "application/json"
+            try:
+                result = self.command_channel.ack(
+                    device.device_id, payload.get("cmd_id"),
+                    payload.get("status"), payload.get("reason"))
+            except CommandValidationError as exc:
+                return 400, self._json({
+                    "ok": False, "error": "bad_ack",
+                    "reason": str(exc),
+                }), "application/json"
+            if result.get("ok") is False:
+                status = 410 if result.get("error") == "command_expired" else 404
+                return status, self._json(result), "application/json"
+            return 200, self._json(result), "application/json"
 
         return 404, self._json({"ok": False, "error": "not_found"}), "application/json"
 
@@ -1552,6 +1758,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
                     help="可选：本地 TLE 文件；提供则启用 GET /passes（离线 SGP4）")
     ap.add_argument("--rtl-tcp", default=None, metavar="HOST:PORT",
                     help="可选：rtl_tcp 地址；提供则允许头显申请 SDR 一次性授权")
+    ap.add_argument("--operator-token", default=None,
+                    help="可选：下行命令生产端 token；缺省进程内生成，供 agent 进程直接读取")
     args = ap.parse_args(argv)
     provider = build_default_panorama_provider(
         lat=args.lat, lon=args.lon, allow_live=args.allow_live)
@@ -1611,7 +1819,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
                            panorama_provider=provider,
                            passes_provider=passes_provider,
                            status_provider=status_provider,
-                           rtl_tcp_provider=rtl_tcp_provider)
+                           rtl_tcp_provider=rtl_tcp_provider,
+                           command_operator_token=args.operator_token)
     except ValueError as exc:
         print(f"绑定被拒绝：{exc}")
         return 2
@@ -1620,7 +1829,11 @@ def _main(argv: Optional[List[str]] = None) -> int:
     print(f"配对码：{gw.registry.code}（只给权威端看，不进 API 回执）")
     print("可用端点：GET /health、POST /pair、GET /roster、GET /panorama、"
           "GET /passes、GET /status、GET /spectrum、POST /pose、GET /poses、"
-          "GET /fuse、GET/POST /sdr/lease、POST /sdr/release；没有写硬件端点。")
+          "GET /fuse、GET/POST /sdr/lease、POST /sdr/release；"
+          "下行命令 POST /commands、GET /commands/next、POST /commands/ack、"
+          "GET /commands/status；没有写硬件端点。")
+    print("下行命令：" + ("已配置 operator token" if args.operator_token
+                         else f"进程内生成（agent 读 gw.command_operator_token）"))
     print("频谱快照：CLI 无实时频谱帧，/spectrum 回 503；"
           "桌面 UI 启动网关且 SDR 在收时可读。")
     print("全景数据：" + ("允许联网现采" if args.allow_live

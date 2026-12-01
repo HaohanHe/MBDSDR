@@ -470,6 +470,8 @@ object GatewayFormat {
     private fun roleLabel(role: String): String = when (role) {
         "lens" -> "镜头"
         "eyepiece" -> "目镜"
+        "telescope-mount" -> "望远镜夹具"
+        "antenna-mount" -> "天线夹具"
         "handheld" -> "手持"
         "headset" -> "头显"
         else -> if (role.isBlank()) "未知角色" else role

@@ -486,4 +486,43 @@ class DeviceGatewayClientTest {
             assertTrue(e.message!!.contains("192.168.1.20:8771"))
         }
     }
+
+    @Test
+    fun nextCommandsUsesLongPollPath() {
+        val fake = FakeGateway { call ->
+            assertEquals("/commands/next?wait_ms=250&limit=8", call.url.substringAfter(":8771"))
+            assertEquals("GET", call.method)
+            assertEquals("Bearer tok-h", call.headers["Authorization"])
+            GatewayResponse(200, """{"schema":"mbdsdr.command-wait/1","timeout":true,"commands":[]}""")
+        }
+        val out = client(fake).nextCommands("tok-h", waitMs = 250, limit = 8)
+        assertTrue(out.get("timeout").asBoolean)
+        assertEquals(0, out.getAsJsonArray("commands").size())
+    }
+
+    @Test
+    fun ackCommandRejectsFailedWithoutReason() {
+        val fake = FakeGateway { GatewayResponse(200, "{}") }
+        try {
+            client(fake).ackCommand("tok-h", "cmd-1", "failed")
+            fail("应当本地拒绝无原因失败回执")
+        } catch (e: DeviceGatewayException) {
+            assertTrue(e.message!!.contains("必须带原因"))
+        }
+        assertTrue(fake.calls.isEmpty())
+    }
+
+    @Test
+    fun ackCommandPostsStatusAndReason() {
+        val fake = FakeGateway { call ->
+            assertEquals("/commands/ack", call.url.substringAfter(":8771"))
+            assertEquals("POST", call.method)
+            val body = JsonParser.parseString(call.body).asJsonObject
+            assertEquals("cmd-1", body.get("cmd_id").asString)
+            assertEquals("failed", body.get("status").asString)
+            assertEquals("渲染器未就绪", body.get("reason").asString)
+            GatewayResponse(200, """{"ok":true,"status":"failed"}""")
+        }
+        client(fake).ackCommand("tok-h", "cmd-1", "failed", "渲染器未就绪")
+    }
 }

@@ -19,12 +19,19 @@ import 'dart:io';
 const List<String> kDeviceRoles = <String>[
   'lens',
   'eyepiece',
+  'telescope-mount',
+  'antenna-mount',
   'handheld',
   'headset',
 ];
 
-/// 允许上报位姿的角色。
-const List<String> kPoseRoles = <String>['lens', 'eyepiece'];
+/// 允许上报位姿的角色（手机绑望远镜/天线时也是执行器）。
+const List<String> kPoseRoles = <String>[
+  'lens',
+  'eyepiece',
+  'telescope-mount',
+  'antenna-mount',
+];
 
 /// HTTP 结果（状态码 + 响应体）。
 class GatewayHttpResponse {
