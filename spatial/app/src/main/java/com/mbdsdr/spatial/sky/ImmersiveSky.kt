@@ -142,6 +142,8 @@ class SkySphereHolder {
     private var mode: SkyDisplayMode = SkyDisplayMode.DEFAULT
     private var marker: Entity? = null
     private var lockRing: Entity? = null
+    private var pointRing: Entity? = null
+    private var pointRingMat: UnlitMaterial? = null
     private var variant = ""
     private var contentRef: com.pico.spatial.core.container.SpatialViewContent? = null
     private var root: Entity? = null
@@ -333,6 +335,45 @@ class SkySphereHolder {
             position = Vector3(d.x * 55f, d.y * 55f, d.z * 55f)
             // 锁定时把瞄准点稍微放大，配合天球上的环标形成明确反馈。
             val s = if (locked) 1.5f else 1.0f
+            scaleVector = Vector3(s, s, s)
+        }
+    }
+
+    /**
+     * 手部指向选中目标的高亮环：青色=正在指，金色=松手后的 3 秒保持。
+     * 环面朝向用户，位置按 [SkyOrientation.worldDir] 走同一条真北补偿。
+     */
+    fun setPointing(azDeg: Double?, altDeg: Double?, held: Boolean) {
+        val content = contentRef ?: return
+        if (azDeg == null || altDeg == null || !azDeg.isFinite() || !altDeg.isFinite() ||
+            altDeg < -1.0
+        ) {
+            pointRing?.enabled = false
+            return
+        }
+        var ring = pointRing
+        var material = pointRingMat
+        if (ring == null || material == null) {
+            material = UnlitMaterial.create(BlendingMode.ADD).apply {
+                setCullingMode(MaterialCullingMode.NONE)
+                setDepthWrite(false)
+                setOpacity(0.9f)
+                setBaseColor(Color4(0.30f, 0.95f, 1f, 1f))
+            }
+            ring = ModelEntity(MeshResource.createTorus(1f, 0.055f), material)
+            content.addEntity(ring)
+            pointRing = ring
+            pointRingMat = material
+        }
+        ring.enabled = true
+        material.setBaseColor(
+            if (held) Color4(1f, 0.62f, 0.20f, 1f) else Color4(0.30f, 0.95f, 1f, 1f)
+        )
+        val d = SkyOrientation.worldDir(azDeg, altDeg)
+        ring.components?.get(TransformComponent::class.java)?.apply {
+            position = Vector3(d.x * 54.4f, d.y * 54.4f, d.z * 54.4f)
+            quaternion = quatPointing(d)
+            val s = if (held) 1.25f else 1.55f
             scaleVector = Vector3(s, s, s)
         }
     }

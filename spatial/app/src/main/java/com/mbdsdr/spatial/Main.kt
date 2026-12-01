@@ -65,6 +65,7 @@ import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.AnchorEntity
 import com.pico.spatial.core.ecs.anchor.AnchorTarget
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.hand.HandTrackingData
@@ -126,6 +127,18 @@ import com.mbdsdr.spatial.net.GatewayUiState
 import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.net.SharedPrefsGatewayPairingStore
+import com.mbdsdr.spatial.pointing.Hand as PointingHand
+import com.mbdsdr.spatial.pointing.IdleReason
+import com.mbdsdr.spatial.pointing.LocalOnlyTransport
+import com.mbdsdr.spatial.pointing.NameplateOrientation
+import com.mbdsdr.spatial.pointing.PointingController
+import com.mbdsdr.spatial.pointing.PointingOutcome
+import com.mbdsdr.spatial.pointing.PointingState
+import com.mbdsdr.spatial.pointing.PointingTarget
+import com.mbdsdr.spatial.pointing.SharedMarkerCodec
+import com.mbdsdr.spatial.pointing.SharedSkyMarker
+import com.mbdsdr.spatial.pointing.TargetKind
+import com.mbdsdr.spatial.pointing.TransportResult
 import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
@@ -471,6 +484,10 @@ private data class HandAim(
     val alt: Double,
     /** 未补偿的 stage 方位；校准解算必须用这个观测值。 */
     val stageAz: Double,
+    /** 这一帧来自哪只手；指向状态机的右手优先策略需要它。 */
+    val hand: PointingHand,
+    /** 传感器帧序号；值不变时 snapshot 不发射，指向取样靠它判活。 */
+    val seq: Long,
 )
 
 /** LocalContext 可能被 ContextWrapper 套壳；生命周期事件需要真实的 Activity。 */
@@ -1759,9 +1776,13 @@ private fun ImmersiveRoot(state: ObservationState) {
     DisposableEffect(handProvider, handGranted) {
         var handRunning = false
         val handEnabled = AtomicBoolean(false)
+        var frameSeq = 0L
         val listener = DataProvider.DataListener<HandTrackingData> { data ->
             if (handEnabled.get()) {
-                val aim = data.rightAim?.takeIf { it.isReady } ?: data.leftAim?.takeIf { it.isReady }
+                val rightAim = data.rightAim?.takeIf { it.isReady }
+                val leftAim = data.leftAim?.takeIf { it.isReady }
+                val aim = rightAim ?: leftAim
+                val pointingHand = if (rightAim != null) PointingHand.RIGHT else PointingHand.LEFT
                 // DataProvider 的位姿在 Stage 坐标系；必须转到天球所在的 SpatialView 坐标后再反解。
                 // 根实体未就绪时 aimDirection 返回 null，视为「暂不可用」，不沿用上一帧方向。
                 val dir = aim?.let { holder.aimDirection(it.aimPose.rotation) }
@@ -1772,7 +1793,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     val trueAz = PointingCalibrationMath.trueAzForStageAz(
                         stageAz, StageYaw.offsetDeg,
                     )
-                    HandAim(trueAz, alt, stageAz)
+                    HandAim(trueAz, alt, stageAz, pointingHand, ++frameSeq)
                 }
             }
         }
@@ -2237,6 +2258,225 @@ private fun ImmersiveRoot(state: ObservationState) {
     } ?: aimed?.let { BaseSky.namedInfo[it]?.zh ?: it }
         ?: "无命名星/行星（角距 4° 内）"
 
+    // ── 指给身边的人看 ───────────────────────────────────────────────
+    // 手部 AimPose → 4° 锥内最近目标 → 高亮环 + 名牌；松手后保持 3 秒。
+    // 纯状态机在 pointing/PointingSession，这里只做取样、发布与渲染绑定。
+    val steadyPointingTargets = remember(nowUnix / 60, lat, lon, planetAltAz) {
+        buildList {
+            for (star in BaseSky.starsFor(nowUnix, lat, lon)) {
+                val name = star.name ?: continue
+                val alt = star.altDeg ?: continue
+                val az = star.azDeg ?: continue
+                if (!alt.isFinite() || !az.isFinite() || alt < 0.0) continue
+                add(
+                    PointingTarget(
+                        id = "star:$name",
+                        name = BaseSky.namedInfo[name]?.zh ?: name,
+                        kind = TargetKind.STAR,
+                        altDeg = alt,
+                        azDeg = az,
+                        mag = star.mag ?: BaseSky.namedInfo[name]?.mag,
+                        raDeg = star.raDeg,
+                        decDeg = star.decDeg,
+                    )
+                )
+            }
+            for ((body, alt, az) in planetAltAz) {
+                if (!alt.isFinite() || !az.isFinite() || alt < 0.0) continue
+                add(
+                    PointingTarget(
+                        id = "body:${body.id}",
+                        name = body.zh,
+                        kind = TargetKind.PLANET,
+                        altDeg = alt,
+                        azDeg = az,
+                        raDeg = body.raDeg,
+                        decDeg = body.decDeg,
+                    )
+                )
+            }
+        }
+    }
+    val pointing = remember { PointingController() }
+    var pointTarget by remember { mutableStateOf<PointingTarget?>(null) }
+    var pointHeld by remember { mutableStateOf(false) }
+    var pointReason by remember { mutableStateOf<IdleReason?>(null) }
+    var pointMarkerJson by remember { mutableStateOf<String?>(null) }
+    var pointMarkerStatus by remember { mutableStateOf("") }
+    var pointNameplateEntity by remember { mutableStateOf<Entity?>(null) }
+    var lastMarkerTarget by remember { mutableStateOf<String?>(null) }
+    val pointNameplateModel = remember { ImmersivePointNameplateModel() }
+    val pointingTargetsNow by rememberUpdatedState(steadyPointingTargets)
+    val passTrackForPoint by rememberUpdatedState(passTrack)
+    val passNameForPoint by rememberUpdatedState(state.gatewaySnapshot.nextPassName)
+    val latForPoint by rememberUpdatedState(lat)
+    val lonForPoint by rememberUpdatedState(lon)
+    val siteKnownForPoint by rememberUpdatedState(siteKnown)
+    val followHandForPoint by rememberUpdatedState(followHand)
+
+    fun currentPointingTargets(): List<PointingTarget> {
+        val sat = PassTrack.visiblePoint(passTrackForPoint, System.currentTimeMillis() / 1000)
+        if (sat == null || sat.first < 0.0 || !sat.second.isFinite()) return pointingTargetsNow
+        val name = passNameForPoint.ifBlank { "过境卫星" }
+        return pointingTargetsNow + PointingTarget(
+            id = "sat:$name",
+            name = name,
+            kind = TargetKind.SATELLITE,
+            altDeg = sat.first,
+            azDeg = sat.second,
+        )
+    }
+
+    fun buildPointingMarker(target: PointingTarget, nowMillis: Long, hand: PointingHand): String? {
+        if (!siteKnownForPoint) return null
+        val marker = SharedSkyMarker(
+            id = "m-${nowMillis / 1000}-${target.id}",
+            targetName = target.id.substringAfter(':', target.name),
+            displayName = target.name,
+            kind = target.kind,
+            azDeg = target.azDeg,
+            altDeg = target.altDeg,
+            raDeg = target.raDeg,
+            decDeg = target.decDeg,
+            mag = target.mag,
+            capturedAtUnix = nowMillis / 1000,
+            siteLatDeg = latForPoint,
+            siteLonDeg = lonForPoint,
+            sourceHand = hand,
+            note = "pointing",
+        )
+        return when (val result = LocalOnlyTransport().publish(marker)) {
+            TransportResult.LocalOnly -> {
+                pointMarkerStatus = "共享标记已生成（本机 · 未联机）"
+                SharedMarkerCodec.encode(marker)
+            }
+            TransportResult.Delivered -> {
+                pointMarkerStatus = "共享标记已生成"
+                SharedMarkerCodec.encode(marker)
+            }
+            is TransportResult.Failed -> {
+                pointMarkerStatus = "共享标记生成失败：${result.reason}"
+                null
+            }
+        }
+    }
+
+    fun publishPointing(outcome: PointingOutcome, nowMillis: Long, hand: PointingHand) {
+        val target = outcome.activeTarget
+        val targetChanged = target?.id != pointTarget?.id ||
+            target?.altDeg != pointTarget?.altDeg ||
+            target?.azDeg != pointTarget?.azDeg
+        if (targetChanged) {
+            pointTarget = target
+            if (target != null && target.id != lastMarkerTarget) {
+                lastMarkerTarget = target.id
+                pointMarkerJson = buildPointingMarker(target, nowMillis, hand)
+                if (pointMarkerJson == null && pointMarkerStatus.isEmpty()) {
+                    pointMarkerStatus = "站址未知，未生成共享标记"
+                }
+            }
+        }
+        val held = outcome.state is PointingState.Held
+        if (pointHeld != held) pointHeld = held
+        if (pointReason != outcome.reason) pointReason = outcome.reason
+
+        pointNameplateModel.visible = target != null
+        if (target != null) {
+            val positionText = String.format(
+                Locale.US, "高度 %.1f° · 方位 %.1f°", target.altDeg, target.azDeg,
+            )
+            val stateText = when (val s = outcome.state) {
+                is PointingState.Held -> {
+                    val seconds = ((s.holdUntilMillis - nowMillis + 999) / 1000).coerceAtLeast(1)
+                    "已松手 · 保持 ${seconds}s（旁人可看）"
+                }
+                is PointingState.Tracking -> "指向中 · " +
+                    if (s.hand == PointingHand.RIGHT) "右手" else "左手"
+                PointingState.Idle -> ""
+            }
+            if (pointNameplateModel.title != target.name) pointNameplateModel.title = target.name
+            if (pointNameplateModel.positionText != positionText) {
+                pointNameplateModel.positionText = positionText
+            }
+            if (pointNameplateModel.stateText != stateText) {
+                pointNameplateModel.stateText = stateText
+            }
+            if (pointNameplateModel.markerText != pointMarkerStatus) {
+                pointNameplateModel.markerText = pointMarkerStatus
+            }
+        }
+    }
+
+    LaunchedEffect(skyBuilt) {
+        if (!skyBuilt) return@LaunchedEffect
+        var lastSeq = -1L
+        var lastFrameAt = 0L
+        var lastHand = PointingHand.RIGHT
+        while (isActive) {
+            delay(100)
+            val now = System.currentTimeMillis()
+            val latest = handAimLatest.value
+            val fresh = latest != null &&
+                (latest.seq != lastSeq || now - lastFrameAt <= 500L)
+            if (!followHandForPoint || !fresh) {
+                pointing.release(lastHand, now)
+                publishPointing(pointing.tick(now), now, lastHand)
+            } else {
+                val aim = latest ?: continue
+                if (aim.seq != lastSeq) {
+                    lastSeq = aim.seq
+                    lastFrameAt = now
+                }
+                lastHand = aim.hand
+                pointing.aim(aim.hand, aim.az, aim.alt, currentPointingTargets(), now)
+                publishPointing(pointing.tick(now), now, aim.hand)
+            }
+        }
+    }
+
+    LaunchedEffect(pointTarget, pointHeld, skyBuilt, yawOffsetDeg) {
+        if (!skyBuilt) return@LaunchedEffect
+        val target = pointTarget
+        if (target == null) {
+            holder.setPointing(null, null, false)
+        } else {
+            holder.setPointing(target.azDeg, target.altDeg, pointHeld)
+        }
+    }
+
+    LaunchedEffect(pointTarget, pointNameplateEntity, skyBuilt, yawOffsetDeg) {
+        val entity = pointNameplateEntity ?: return@LaunchedEffect
+        val target = pointTarget
+        if (!skyBuilt || target == null) {
+            entity.enabled = false
+            return@LaunchedEffect
+        }
+        val placement = NameplateOrientation.place(
+            targetAzDeg = target.azDeg,
+            targetAltDeg = target.altDeg,
+            distanceMeters = 2.4,
+            yawOffsetDeg = yawOffsetDeg,
+        )
+        if (placement == null) {
+            entity.enabled = false
+            return@LaunchedEffect
+        }
+        entity.enabled = true
+        entity.components.get(TransformComponent::class.java)?.apply {
+            position = Vector3(
+                placement.x.toFloat(),
+                placement.y.toFloat(),
+                placement.z.toFloat(),
+            )
+            quaternion = Quat(
+                placement.qx.toFloat(),
+                placement.qy.toFloat(),
+                placement.qz.toFloat(),
+                placement.qw.toFloat(),
+            )
+        }
+    }
+
     // 指向即选：手指/手机指到 4° 内的命名星或行星后，保持 1.2 秒自动锁定；
     // 也可在 HUD 点「锁定指向」。锁定的是名字，不是锁定时那一刻的坐标。
     val liveTargetKey = aimedBody?.let { "body:${it.id}" } ?: aimed?.let { "star:$it" }
@@ -2434,6 +2674,8 @@ private fun ImmersiveRoot(state: ObservationState) {
     // 面板收在有限角度内：跟随视线的读数只占下方一条，不铺满 FOV。
     val headPanelSize = panelSize(430.dp, 210.dp)
     val starPanelSize = panelSize(300.dp, 220.dp)
+    // 「指给旁边的人看」名牌沿用 point2 的紧凑尺寸，与上面两块各自独立。
+    val pointPanelSize = panelSize(300.dp, 190.dp)
 
     Box(modifier = Modifier.size(2400.dp, 1400.dp)) {
         // 真正的相机锚定读数：AttachmentPanel + AnchorEntity(camera)。
@@ -2447,6 +2689,10 @@ private fun ImmersiveRoot(state: ObservationState) {
                 // 星信息卡：挂在世界实体下，随选中星方向走，不再固定在窗口右侧。
                 AttachmentPanel(2, starPanelSize) {
                     PicoTheme { ImmersiveStarCard(starCardModel) }
+                }
+                // 「指给旁边的人看」名牌：只需名称/高度/方位与保持状态。
+                AttachmentPanel(3, pointPanelSize) {
+                    PicoTheme { ImmersivePointNameplate(pointNameplateModel) }
                 }
             },
         ) { content, attachment ->
@@ -2476,6 +2722,17 @@ private fun ImmersiveRoot(state: ObservationState) {
                 }
                 content.addEntity(cardRoot)
                 starCardEntity = cardRoot
+            }
+            if (pointNameplateEntity == null) {
+                val plateRoot = Entity()
+                plateRoot.components.set(TransformComponent())
+                plateRoot.enabled = false
+                attachment.entity(3)?.let { panel ->
+                    panel.components.set(TransformComponent())
+                    plateRoot.addChild(panel)
+                }
+                content.addEntity(plateRoot)
+                pointNameplateEntity = plateRoot
             }
             skyBuilt = true
         }
@@ -2806,6 +3063,38 @@ private fun ImmersiveRoot(state: ObservationState) {
                     color = UiTokens.Honest,
                 )
             }
+            pointTarget?.let { target ->
+                Text(
+                    text = "指向：${target.name} · 高度 " +
+                        String.format(Locale.US, "%.1f", target.altDeg) + "° · 方位 " +
+                        String.format(Locale.US, "%.1f", target.azDeg) + "°" +
+                        if (pointHeld) " · 松手保持 3 秒（旁人可看）" else " · 指向中",
+                    style = UiType.Body,
+                    color = UiTokens.Selected,
+                )
+            } ?: run {
+                val reasonText = when (pointReason) {
+                    IdleReason.NO_TARGET -> "指向 4° 内没有命名星/行星/卫星"
+                    IdleReason.BELOW_HORIZON -> "指向地平线以下，不算看天上"
+                    IdleReason.AMBIGUOUS -> "两个目标太近，分不清指哪一个"
+                    IdleReason.INPUT_UNAVAILABLE -> "手部输入暂不可用"
+                    IdleReason.HOLD_EXPIRED, IdleReason.NONE, null -> null
+                }
+                if (reasonText != null && followHand) {
+                    Text(
+                        text = "指向未命中：$reasonText",
+                        style = UiType.Body,
+                        color = UiTokens.Honest,
+                    )
+                }
+            }
+            pointMarkerJson?.let {
+                Text(
+                    text = "共享标记已序列化（${it.length} 字符）· $pointMarkerStatus",
+                    style = UiType.Body,
+                    color = UiTokens.TextTertiary,
+                )
+            }
             lock?.let {
                 Text(
                     text = "已锁定：${it.label}（${it.source}）· 点「取消锁定」恢复自由指向",
@@ -3026,6 +3315,15 @@ private class ImmersiveStarCardModel {
     var distance by mutableStateOf("—")
     var spectral by mutableStateOf("—")
     var note by mutableStateOf("")
+}
+
+/** 「指给旁边的人看」名牌：名称、高度/方位、保持状态与共享标记状态。 */
+private class ImmersivePointNameplateModel {
+    var visible by mutableStateOf(false)
+    var title by mutableStateOf("")
+    var positionText by mutableStateOf("")
+    var stateText by mutableStateOf("")
+    var markerText by mutableStateOf("")
 }
 
 /**
@@ -3355,6 +3653,48 @@ private fun ImmersiveStarCard(model: ImmersiveStarCardModel) {
         )
         Text(
             text = "这张卡贴在星的方向上；视野外时看相机读数里的转向指引。",
+            style = UiType.Body,
+            color = UiTokens.TextTertiary,
+        )
+    }
+}
+
+/**
+ * 「指给旁边的人看」名牌：面向观察者、抬到地平线以上；
+ * 文本只保留旁人当场能用的信息（名称、高度、方位、保持状态）。
+ */
+@Composable
+private fun ImmersivePointNameplate(model: ImmersivePointNameplateModel) {
+    if (!model.visible) return
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(UiTokens.Panel)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = model.title,
+            style = PicoTheme.typography.headlineSmall,
+            color = UiTokens.TextPrimary,
+        )
+        Text(
+            text = model.positionText,
+            style = UiType.Value,
+            color = UiTokens.Selected,
+        )
+        Text(
+            text = model.stateText,
+            style = UiType.Body,
+            color = UiTokens.Status,
+        )
+        Text(
+            text = model.markerText,
+            style = UiType.Body,
+            color = UiTokens.TextTertiary,
+        )
+        Text(
+            text = "仅按本机观察者视角朝向；第二个人站在侧面时读数会变窄。",
             style = UiType.Body,
             color = UiTokens.TextTertiary,
         )
