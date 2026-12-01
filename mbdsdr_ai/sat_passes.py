@@ -36,6 +36,7 @@ Stellarium Satellites 插件与 gpredict 仅作为技术参考与致谢，本模
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -70,6 +71,14 @@ __all__ = [
     "PASS_BISECT_TOL_S",
     "PASS_SCAN_BATCH",
     "PASS_CHUNK_HOURS",
+    "PassesPageConfig",
+    "PASSES_PAGE_HOURS",
+    "PASSES_MAX_ITEMS",
+    "PASSES_MAX_TRACK_POINTS",
+    "PASSES_CACHE_TTL_S",
+    "PASSES_CACHE_MAX_ENTRIES",
+    "PASSES_START_BUCKET_S",
+    "PASSES_COMPUTE_BUDGET_S",
     "TRAIL_STEP_S",
     "TRAIL_STEP_MAX_ERR_DEG",
     "refine_culmination",
@@ -118,6 +127,11 @@ PASS_EDGE_PROBE_MARGIN_DEG = 15.0
 # 约 0.009°（θ²/8 弧度），远小于 0.5° 门槛。固定 24 点在高仰角过境上相邻点
 # 可达 17 s、方位扫幅巨大，是 2026-12-01 指向量化里 max 5.76° 的根因。
 PASS_TRACK_MAX_STEP_DEG = 2.0
+# 单条轨迹最多原始传播点数（整秒网格上限）。GEO/静止轨道卫星的「过境」可长达
+# 数小时——按 1 s 网格会一次传播上万点，是全窗慢查询的主因之一。超过该上限
+# 时按等间隔跳秒采样（LEO 常见的几百秒过境仍保持 1 s 精度），再由调用方的
+# max_points 均匀抽稀。
+PASS_TRACK_MAX_RAW_SAMPLES = 1200
 # 兼容旧调用点的私有别名（值只在这里定义一次，别名不构成第二事实源）
 _COARSE_STEP_S = PASS_COARSE_STEP_S
 _FINE_STEP_S = PASS_FINE_STEP_S
@@ -142,6 +156,54 @@ PASS_SCAN_BATCH = 2048
 # 单次计算窗口上限（小时）。与 PASS_WINDOW_MAX_HOURS 同值：任何更长的时间窗
 # 先切段再算，绝不把「一次请求」变成无界长任务。桌面 72 h 窗即 1 段。
 PASS_CHUNK_HOURS = 72.0
+
+# `/passes` 单页与缓存阈值（HTTP 网关的唯一事实源，不许在调用点另写一套）。
+# 背景：24 h 全窗一次返回 340 次过境 ≈ 3.2 MB / 实测 54 s，超过头显 6 s HTTP
+# 超时。这里把「任意查询」的计算量钉在固定上界：先按时间分页（只算一页窗口），
+# 再限制条数与单条轨迹点数，并用墙钟预算兜底；结果做短时效缓存，轮询直接命中。
+PASSES_PAGE_HOURS = 2.0          # 单次请求最多计算/返回的时间跨度（小时）
+PASSES_MAX_ITEMS = 120           # 单页最多过境条数（按 AOS 升序截断）
+PASSES_MAX_TRACK_POINTS = 160    # 单条轨迹点上限（均匀抽稀且保留首尾）
+PASSES_CACHE_TTL_S = 45.0        # 过境结果短时效缓存（秒），30–60 s 推荐区间
+PASSES_CACHE_MAX_ENTRIES = 16    # 缓存条目上限（LRU，防长窗口多站址撑爆内存）
+PASSES_START_BUCKET_S = 30.0     # 缺省 start_unix 的时间桶（秒）：让轮询命中缓存
+PASSES_COMPUTE_BUDGET_S = 4.5    # 单页计算软预算（秒），留 1.5 s 给序列化/网络
+
+
+@dataclass(frozen=True)
+class PassesPageConfig:
+    """`/passes` 单页/缓存阈值。网关 CLI 与测试都通过它显式注入，不散落常量。"""
+
+    page_hours: float = PASSES_PAGE_HOURS
+    max_items: int = PASSES_MAX_ITEMS
+    max_track_points: int = PASSES_MAX_TRACK_POINTS
+    cache_ttl_s: float = PASSES_CACHE_TTL_S
+    cache_max_entries: int = PASSES_CACHE_MAX_ENTRIES
+    start_bucket_s: float = PASSES_START_BUCKET_S
+    compute_budget_s: float = PASSES_COMPUTE_BUDGET_S
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(float(self.page_hours)) or self.page_hours <= 0:
+            raise ValueError(f"page_hours 必须 > 0，收到 {self.page_hours!r}")
+        if int(self.max_items) < 1:
+            raise ValueError(f"max_items 必须 ≥ 1，收到 {self.max_items!r}")
+        if int(self.max_track_points) < 2:
+            raise ValueError(
+                f"max_track_points 必须 ≥ 2，收到 {self.max_track_points!r}")
+        if not math.isfinite(float(self.cache_ttl_s)) or self.cache_ttl_s < 0:
+            raise ValueError(f"cache_ttl_s 必须 ≥ 0，收到 {self.cache_ttl_s!r}")
+        if int(self.cache_max_entries) < 1:
+            raise ValueError(
+                f"cache_max_entries 必须 ≥ 1，收到 {self.cache_max_entries!r}")
+        if not math.isfinite(float(self.start_bucket_s)) \
+                or self.start_bucket_s <= 0:
+            raise ValueError(
+                f"start_bucket_s 必须 > 0，收到 {self.start_bucket_s!r}")
+        if not math.isfinite(float(self.compute_budget_s)) \
+                or self.compute_budget_s <= 0:
+            raise ValueError(
+                f"compute_budget_s 必须 > 0，收到 {self.compute_budget_s!r}")
+
 
 
 def split_pass_window(start_unix: float, hours: Any,
@@ -914,6 +976,47 @@ def _track_angular_sep_deg(az1: float, el1: float,
     return math.degrees(math.acos(max(-1.0, min(1.0, c))))
 
 
+def _range_and_rate_batch(diff, ts, unix_secs: Sequence[int]):
+    """批量版 :func:`_range_and_rate`：一次 ``diff.at(times)`` 算整段轨迹。
+
+    skyfield 对时间数组的传播比逐点快数倍；返回
+    ``(az_deg[], el_deg[], range_km[], range_rate_km_s[])``。
+    形状不符/传播失败抛异常，由调用方退回逐点路径。
+    """
+    times = ts.from_datetimes([
+        datetime.fromtimestamp(float(u), tz=timezone.utc) for u in unix_secs])
+    geom = diff.at(times)
+    alt, az, _dist = geom.altaz()
+    pos_km = np.asarray(geom.position.au, dtype=float) * _AU_KM
+    vel_kms = np.asarray(geom.velocity.au_per_d, dtype=float) * _AU_KM / 86400.0
+    if pos_km.shape != (3, len(unix_secs)) or vel_kms.shape != (3, len(unix_secs)):
+        raise ValueError(f"批量几何形状不符: {pos_km.shape}/{vel_kms.shape}")
+    rng = np.sqrt(np.sum(pos_km * pos_km, axis=0))
+    rr = np.sum(pos_km * vel_kms, axis=0) / rng
+    return (np.asarray(az.degrees, dtype=float),
+            np.asarray(alt.degrees, dtype=float),
+            rng, rr)
+
+
+def _cap_track_points(points: List[Dict[str, float]],
+                      max_points: Optional[int]) -> List[Dict[str, float]]:
+    """把轨迹点均匀抽稀到 ``max_points``（保留首尾，时间顺序不变）。"""
+    if not isinstance(max_points, int) or max_points < 2 \
+            or len(points) <= max_points:
+        return points
+    n = int(max_points)
+    picked = [points[0]]
+    for k in range(1, n - 1):
+        idx = int(round(k * (len(points) - 1) / (n - 1)))
+        picked.append(points[idx])
+    picked.append(points[-1])
+    out = [picked[0]]
+    for point in picked[1:]:
+        if point is not out[-1]:
+            out.append(point)
+    return out
+
+
 def sample_pass_track(
     tle_lines: Sequence[str],
     ground_station: GroundStation,
@@ -921,6 +1024,7 @@ def sample_pass_track(
     num_points: int = 48,
     freq_hz: Optional[float] = None,
     max_step_deg: Optional[float] = None,
+    max_points: Optional[int] = None,
 ) -> List[Dict[str, float]]:
     """采样一次过境的 (时刻, 方位角, 仰角, 斜距, 径向速度) 轨迹。
 
@@ -937,6 +1041,9 @@ def sample_pass_track(
     自动稀疏；``num_points`` 被忽略。整秒时间戳同时消除了 App 侧 ``Long``
     截断带来的最多 ~0.5 s 时标误差（高仰角约 0.5°）。不传则保持旧的固定
     点数等分行为，桌面调用方不受影响。
+
+    参数 ``max_points``（≥2）限制返回点数：超出时按时间**均匀抽稀**并保留
+    首尾两点；用于 `/passes` 单页响应体上限。
 
     返回
     ----
@@ -985,19 +1092,46 @@ def sample_pass_track(
                 and float(max_step_deg) > 0.0)
     if adaptive:
         # 先按整秒网格算全量，再按角步长抽稀；端点保留真实过境窗口。
+        # 整段用一次批量传播（比逐点快数倍）；缺 skyfield/形状不符时退回逐点。
         start_s = t0.utc_datetime().timestamp()
         stop_s = t1.utc_datetime().timestamp()
         lo = int(math.ceil(start_s))
         hi = int(math.floor(stop_s))
         fine: List[Dict[str, float]] = []
         if hi - lo >= 1:
-            for u in range(lo, hi + 1):
-                t = ts.from_datetime(
-                    datetime.fromtimestamp(u, tz=timezone.utc))
-                r = _range_and_rate(diff, t)
-                if r is None:
-                    continue
-                fine.append(make_point(float(u), r))
+            n_secs = hi - lo + 1
+            cap = PASS_TRACK_MAX_RAW_SAMPLES
+            if isinstance(max_points, int) and max_points >= 2:
+                # 留出抽稀余量：先保证原始点数不少于最终上限的 2 倍。
+                cap = max(cap, int(max_points) * 2)
+            stride = max(1, int(math.ceil(n_secs / float(cap))))
+            secs = list(range(lo, hi + 1, stride))
+            if secs[-1] != hi:
+                secs.append(hi)
+            batch = None
+            try:
+                batch = _range_and_rate_batch(diff, ts, secs)
+            except Exception:
+                batch = None
+            if batch is not None and len(batch[0]) == len(secs):
+                azimuths, elevations, ranges, rates = batch
+                for k, u in enumerate(secs):
+                    if not (math.isfinite(float(azimuths[k]))
+                            and math.isfinite(float(elevations[k]))
+                            and math.isfinite(float(ranges[k]))
+                            and math.isfinite(float(rates[k]))):
+                        continue
+                    fine.append(make_point(float(u), (
+                        float(azimuths[k]), float(elevations[k]),
+                        float(ranges[k]), float(rates[k]), 0.0)))
+            else:
+                for u in secs:
+                    t = ts.from_datetime(
+                        datetime.fromtimestamp(u, tz=timezone.utc))
+                    r = _range_and_rate(diff, t)
+                    if r is None:
+                        continue
+                    fine.append(make_point(float(u), r))
         if len(fine) >= 2:
             step = float(max_step_deg)
             kept = [fine[0]]
@@ -1011,7 +1145,7 @@ def sample_pass_track(
                     last = pending
                 pending = point
             kept.append(fine[-1])
-            return kept
+            return _cap_track_points(kept, max_points)
         # 窗口不足 2 个整秒（极短擦边）：退回等分端点，仍不伪造点。
         num_points = 2
 
@@ -1025,7 +1159,7 @@ def sample_pass_track(
         if r is None:
             continue
         out.append(make_point(t.utc_datetime().timestamp(), r))
-    return out
+    return _cap_track_points(out, max_points)
 
 
 def predict_upcoming_passes(
@@ -1035,6 +1169,9 @@ def predict_upcoming_passes(
     min_alt: float = PASS_MIN_ALT_DEG,
     max_sats: Optional[int] = None,
     freq_hz: Optional[float] = None,
+    start_unix: Optional[float] = None,
+    deadline_monotonic: Optional[float] = None,
+    incomplete: Optional[Dict[str, Any]] = None,
 ) -> List[Dict]:
     """多颗卫星的未来过境事件列表，按 AOS 时间排序。
 
@@ -1057,6 +1194,16 @@ def predict_upcoming_passes(
         最多返回多少颗卫星的过境（取仰角峰值最高的前 N 颗）；None 不限制。
     freq_hz:
         若提供，对每条过境计算峰值多普勒（Hz）；否则不计算。
+    start_unix:
+        起始 UTC 秒；None 沿用 ``predict_passes`` 的 TimeEngine 时钟。
+        分页游标靠它把「下一页」钉在确定时刻，避免每页起点漂移。
+    deadline_monotonic:
+        ``time.monotonic()`` 截止时刻。每颗卫星开始前检查，超时即停止并把
+        ``incomplete["stopped"] = True``；调用方据此标 ``truncated``。
+        **必须在卫星粒度上检查**：这样无论 TLE 目录多大，单次调用都有墙钟上界。
+    incomplete:
+        可选输出字典，写回 ``{"stopped": bool, "scanned": int,
+        "total": int}``，让分页层知道结果是完整页还是被预算截断。
 
     返回
     ----
@@ -1071,18 +1218,33 @@ def predict_upcoming_passes(
     # 组键 = (line1, line2)，同一 TLE 重复列出仍算一颗星。
     groups: Dict[Tuple[str, str],
                  List[Tuple[float, float, SatellitePass, Sequence[str]]]] = {}
+    scanned = 0
+    stopped = False
     for tle_lines in tle_list:
+        if deadline_monotonic is not None \
+                and time.monotonic() >= deadline_monotonic:
+            stopped = True
+            break
+        scanned += 1
         parsed = _parse_tle(tle_lines)
         if parsed is None:
             continue
         try:
             passes = predict_passes(tle_lines, ground_station, hours=hours,
-                                    min_alt=min_alt)
+                                    min_alt=min_alt, start_unix=start_unix)
         except Exception:
             continue
         entries = [(p.max_alt, p.rise_time.tt, p, tle_lines) for p in passes]
         if entries:
             groups.setdefault((parsed[1], parsed[2]), []).extend(entries)
+
+    if incomplete is not None:
+        incomplete.clear()
+        incomplete.update({
+            "stopped": bool(stopped),
+            "scanned": int(scanned),
+            "total": int(len(tle_list)),
+        })
 
     collected = [item for bucket in groups.values() for item in bucket]
     if not collected:

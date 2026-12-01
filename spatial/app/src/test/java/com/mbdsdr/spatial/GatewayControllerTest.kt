@@ -512,6 +512,31 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun truncatedPassesAddsPagingHintWithoutBreakingOldRows() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,"truncated":true,
+               "next":{"start_unix":2000,"hours":1.0,"min_alt_deg":10.0},
+               "passes":[
+                 {"name":"ISS (ZARYA)","rise_utc":"2026-11-23T12:31:00+00:00","max_alt_deg":62.4}
+               ]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertTrue(text.contains("ISS (ZARYA) 12:31 最高 62°"))
+        assertTrue(text.contains("可翻页取更多"))
+    }
+
+    @Test
+    fun legacyPassesPayloadWithoutTruncatedRendersIdentically() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,
+               "passes":[
+                 {"name":"ISS (ZARYA)","rise_utc":"2026-11-23T12:31:00+00:00","max_alt_deg":62.4}
+               ]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertFalse(text.contains("可翻页"))
+        assertFalse(text.contains("truncated"))
+    }
+
+    @Test
     fun refreshPassesKeepsChoicesAndCyclesWithoutLeftovers() {
         val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
             {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,

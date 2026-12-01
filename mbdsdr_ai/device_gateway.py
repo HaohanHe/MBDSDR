@@ -41,20 +41,24 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import hashlib
 import hmac
+import inspect
 import ipaddress
 import json
 import math
+import os
 import re
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
 
 __all__ = [
     "ROLES",
@@ -90,6 +94,10 @@ DEFAULT_TOKEN_TTL_S = 12 * 3600.0
 
 #: 过境预报信封 schema（头显/手机增量拉取用）。
 PASSES_SCHEMA = "mbdsdr.sat-passes/1"
+
+
+class PassesQueryError(ValueError):
+    """`/passes` 查询参数非法（HTTP 400）；与「服务端 TLE 坏了」（500）区分。"""
 #: 权威端状态信封 schema（只读 /status）。
 STATUS_SCHEMA = "mbdsdr.desktop-status/1"
 #: 权威端频谱只读快照 schema（`mbdsdr.spectrum-snapshot/1`）。
@@ -770,6 +778,23 @@ def _validate_pose(payload: Any, device: Device,
     return pose, ""
 
 
+def _callable_accepts_params(fn: Optional[Callable[..., Any]]) -> bool:
+    """判断 provider 是否接受至少一个位置/关键字参数（用于兼容旧无参接口）。"""
+    if fn is None:
+        return False
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+            return True
+        if param.kind in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD,
+                          param.KEYWORD_ONLY):
+            return True
+    return False
+
+
 class DeviceGateway:
     """局域网设备网关：配对 + 角色只读 + 位姿。socket 与路由解耦，便于单测。"""
 
@@ -792,6 +817,9 @@ class DeviceGateway:
         self.registry = registry or PairingRegistry()
         self._panorama_provider = panorama_provider
         self._passes_provider = passes_provider
+        #: `/passes` provider 是否接受查询参数（分页/窗口覆盖）。旧的无参
+        #: lambda 仍按原样调用，不破坏既有测试与桌面接线。
+        self._passes_takes_params = _callable_accepts_params(passes_provider)
         self._status_provider = status_provider
         #: 只读频谱快照（M2.6）：返回 None 表示桌面当前没有可读帧 → 503。
         self._spectrum_provider = spectrum_provider
@@ -889,7 +917,9 @@ class DeviceGateway:
     def dispatch(self, method: str, path: str, body: bytes = b"",
                  headers: Optional[Dict[str, str]] = None
                  ) -> Tuple[int, bytes, str]:
-        route = urlparse(path).path
+        parsed_path = urlparse(path)
+        route = parsed_path.path
+        query = parse_qs(parsed_path.query, keep_blank_values=True)
         method = str(method or "").upper()
         hs = {k.lower(): v for k, v in (headers or {}).items()}
 
@@ -1011,7 +1041,15 @@ class DeviceGateway:
                     "reason": "权威端尚未接入过境数据提供者",
                 }), "application/json"
             try:
-                data = self._passes_provider()
+                if self._passes_takes_params:
+                    data = self._passes_provider(query)
+                else:
+                    data = self._passes_provider()
+            except PassesQueryError as exc:
+                return 400, self._json({
+                    "ok": False, "error": "bad_passes_args",
+                    "reason": str(exc),
+                }), "application/json"
             except Exception as exc:  # noqa: BLE001 - 失败要可见
                 return 500, self._json({
                     "ok": False, "error": "passes_failed",
@@ -1448,48 +1486,279 @@ def _pass_to_dict(p) -> Dict[str, Any]:
     }
 
 
+def _passes_now_unix() -> float:
+    """`/passes` 缺省起始时刻：与过境内核同一条时钟（模拟时刻优先）。"""
+    try:
+        from .new_spacetime import get_time_engine
+        return float(get_time_engine().now_unix())
+    except Exception:  # noqa: BLE001 - 时钟不可用时退回墙钟，不伪造时间
+        return float(time.time())
+
+
+def _passes_param_float(params: Mapping[str, Any], name: str,
+                        default: Optional[float]) -> Optional[float]:
+    """读取查询参数里的浮点数；空值回默认，非数值/NaN/inf 抛 ValueError。
+
+    ``parse_qs`` 把重复参数收成列表，这里取最后一个，语义与「后写覆盖」一致。
+    """
+    raw = params.get(name)
+    if isinstance(raw, (list, tuple)):
+        raw = raw[-1] if raw else None
+    if raw is None or raw == "":
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        raise PassesQueryError(f"{name} 必须是数字，收到 {raw!r}") from None
+    if not math.isfinite(value):
+        raise PassesQueryError(f"{name} 必须是有限数，收到 {raw!r}")
+    return value
+
+
+def _resolve_passes_request(
+        params: Optional[Mapping[str, Any]], *,
+        default_hours: float, default_min_alt: float,
+        cfg, now_unix: Optional[Callable[[], float]] = None
+) -> Dict[str, Any]:
+    """把 `/passes` 查询参数合并成一次计算请求（含分页起始时刻）。"""
+    from .sat_passes import clamp_pass_window_hours
+
+    p = params or {}
+    hours_raw = _passes_param_float(p, "hours", default_hours)
+    min_alt_raw = _passes_param_float(p, "min_alt", default_min_alt)
+    try:
+        hours_v, min_alt_v = _validate_passes_args(hours_raw, min_alt_raw)
+    except ValueError as exc:
+        raise PassesQueryError(str(exc)) from exc
+    # 与内核同一硬上界（1–72 h），不让查询参数绕过 clamp。
+    hours_v = clamp_pass_window_hours(hours_v)
+
+    start_raw = _passes_param_float(p, "start_unix", None)
+    if start_raw is None:
+        # 无显式游标时按时间桶取整：同一 TTL 内的轮询落在同一个键上，能命中缓存。
+        now = float((now_unix or _passes_now_unix)())
+        start = math.floor(now / cfg.start_bucket_s) * cfg.start_bucket_s
+        explicit_start = False
+    else:
+        start = float(start_raw)
+        explicit_start = True
+    return {
+        "hours": float(hours_v),
+        "min_alt": float(min_alt_v),
+        "start_unix": float(start),
+        "explicit_start": bool(explicit_start),
+    }
+
+
+def _passes_cache_key(tle_fp: Tuple[Any, ...], *, lat: float, lon: float,
+                      alt_m: float, request: Mapping[str, Any],
+                      max_sats: Optional[int], cfg) -> Tuple[Any, ...]:
+    """缓存键 = TLE 指纹 + 站址 + 时间窗/门限 + 分页与轨迹阈值 + schema 版本。
+
+    站址按 5 位小数（≈1 m）取整，避免浮点尾差导致「同一站」永不命中；
+    显式游标按毫秒取整，保证翻页参数可复现。
+    """
+    return (
+        PASSES_SCHEMA,
+        tle_fp,
+        round(float(lat), 5),
+        round(float(lon), 5),
+        round(float(alt_m), 1),
+        round(float(request["start_unix"]), 3),
+        round(float(request["hours"]), 4),
+        round(float(request["min_alt"]), 4),
+        max_sats,
+        round(float(cfg.page_hours), 4),
+        int(cfg.max_items),
+        int(cfg.max_track_points),
+    )
+
+
+def _tle_fingerprint(tle_file: str) -> Tuple[Any, ...]:
+    """TLE 文件指纹：路径 + mtime_ns + size。内容一变，旧缓存键自然失效。"""
+    path = os.path.abspath(tle_file)
+    try:
+        st = os.stat(path)
+        return (path, int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return (path, None, None)
+
+
+class PassesCache:
+    """`/passes` 短时效缓存：TTL + 有界 LRU，时钟可注入（测试用假时钟）。
+
+    失效策略：
+    * TTL 到期（默认 45 s，配置项 ``cache_ttl_s``）；
+    * TLE 文件指纹变化（键里带 mtime_ns/size，旧键不再被命中）；
+    * 条目数超过 ``cache_max_entries`` 时淘汰最久未用；
+    * ``clear()`` 显式清空（站址/GNSS 大跳变时调用方也可直接换 provider）。
+    """
+
+    def __init__(self, *, ttl_s: float = 45.0, max_entries: int = 16,
+                 clock: Callable[[], float] = time.monotonic):
+        self.ttl_s = float(ttl_s)
+        self.max_entries = int(max_entries)
+        self._clock = clock
+        self._rows: "OrderedDict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]]" = \
+            OrderedDict()
+        self._lock = threading.Lock()
+        self.hits = 0
+        self.misses = 0
+
+    def get(self, key: Tuple[Any, ...]) -> Optional[Dict[str, Any]]:
+        now = self._clock()
+        with self._lock:
+            row = self._rows.get(key)
+            if row is None:
+                self.misses += 1
+                return None
+            stored_at, payload = row
+            if self.ttl_s >= 0 and now - stored_at > self.ttl_s:
+                self._rows.pop(key, None)
+                self.misses += 1
+                return None
+            self._rows.move_to_end(key)
+            self.hits += 1
+            return copy.deepcopy(payload)
+
+    def put(self, key: Tuple[Any, ...], payload: Dict[str, Any]) -> None:
+        with self._lock:
+            self._rows[key] = (self._clock(), copy.deepcopy(payload))
+            self._rows.move_to_end(key)
+            while len(self._rows) > self.max_entries:
+                self._rows.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._rows.clear()
+
+
 def _compute_passes_payload(
         tle_file: str, *, lat: float, lon: float, alt_m: float,
         hours_v: float, min_alt_v: float,
-        max_sats: Optional[int]) -> Dict[str, Any]:
-    """读本地 TLE 现算 SGP4 并序列化（`/passes` 的单一实现）。"""
+        max_sats: Optional[int],
+        start_unix: Optional[float] = None,
+        page_hours: float = 2.0,
+        max_items: int = 120,
+        max_track_points: int = 160,
+        budget_s: float = 4.5,
+        include_in_progress: bool = True,
+        clock: Callable[[], float] = time.monotonic) -> Dict[str, Any]:
+    """读本地 TLE 现算 SGP4 并序列化（`/passes` 的单一实现）。
+
+    单次调用只计算**一页**：``page_hours`` 决定时间跨度，``max_items`` /
+    ``max_track_points`` 决定响应体，``budget_s`` 是墙钟软预算（卫星粒度 +
+    过境粒度检查）。超出任一项都置 ``truncated`` 并给出 ``next`` 游标，
+    保证任何查询都在 HTTP 超时前返回。
+
+    ``include_in_progress``：是否返回「请求时刻已在地平线上」的过境。
+    首帧取 True（它们仍在可追窗口内）；用 ``next`` 翻页时取 False，
+    避免把同一批「已升起」过境在每页边界重复返回。
+    """
+    from .sat_passes import (PASS_TRACK_MAX_STEP_DEG, GroundStation,
+                             clamp_pass_window_hours, predict_upcoming_passes,
+                             sample_pass_track)
+
     with open(tle_file, "r", encoding="utf-8", errors="replace") as fh:
         groups = parse_tle_groups(fh.read())
     if not groups:
         raise ValueError(f"TLE 文件里没有可解析的 TLE：{tle_file}")
-    from .sat_passes import (PASS_TRACK_MAX_STEP_DEG, GroundStation,
-                             predict_upcoming_passes, sample_pass_track)
+
+    requested_hours = clamp_pass_window_hours(hours_v)
+    page_h = min(float(requested_hours), max(0.1, float(page_hours)))
+    start = float(_passes_now_unix() if start_unix is None else start_unix)
+    deadline = clock() + float(budget_s)
 
     station = GroundStation(float(lat), float(lon), float(alt_m))
+    incomplete: Dict[str, Any] = {}
     entries = predict_upcoming_passes(
-        groups, station, hours=hours_v, min_alt=min_alt_v,
-        max_sats=max_sats)
-    passes = []
-    for item in entries:
+        groups, station, hours=page_h, min_alt=min_alt_v,
+        max_sats=max_sats, start_unix=start,
+        deadline_monotonic=deadline, incomplete=incomplete)
+
+    if not include_in_progress:
+        # predict_passes 会把「窗口起点已在地平线上」的过境 rise 钉在起点；
+        # 翻页时剔除它们，防止每页边界重复返回同一批过境。
+        entries = [item for item in entries
+                   if item["pass"].rise_time.utc_datetime().timestamp()
+                   > start + 1e-6]
+
+    passes: List[Dict[str, Any]] = []
+    cut_index: Optional[int] = None
+    budget_hit = False
+    for idx, item in enumerate(entries):
+        if len(passes) >= int(max_items):
+            cut_index = idx
+            break
         row = _pass_to_dict(item["pass"])
         # 连续指向的采样轨：与过境预报同一条 SGP4/站心变换；失败给空表，
         # 头显退回「只对 AOS」，不补点、不外推。
         # 按角步长自适应采样（而非固定 24 点）：过顶自动加密，低仰角稀疏；
         # 整秒时间戳避免 App 侧 Long 截断的时标误差。
-        try:
-            row["track"] = sample_pass_track(
-                item["tle_lines"], station, item["pass"],
-                max_step_deg=PASS_TRACK_MAX_STEP_DEG,
-                freq_hz=row.get("downlink_hz"))
-        except Exception:
+        # 预算用尽后不再采样轨迹（只给空表），但仍返回过境元数据——宁可
+        # 少一条曲线，也不把这一页的过境悄悄丢掉、让翻页游标无路可走。
+        if budget_hit or clock() >= deadline:
+            budget_hit = True
             row["track"] = []
+        else:
+            try:
+                row["track"] = sample_pass_track(
+                    item["tle_lines"], station, item["pass"],
+                    max_step_deg=PASS_TRACK_MAX_STEP_DEG,
+                    freq_hz=row.get("downlink_hz"),
+                    max_points=int(max_track_points))
+            except Exception:
+                row["track"] = []
         passes.append(row)
     passes.sort(key=lambda item: item["rise_unix"])
-    return {
+
+    page_end = start + page_h * 3600.0
+    requested_end = start + requested_hours * 3600.0
+    truncated = False
+    next_info: Optional[Dict[str, Any]] = None
+    if cut_index is not None:
+        truncated = True
+        # entries 已按 AOS 升序：被截断处是完整时间前缀，下一页从它的 AOS
+        # 重新开始即可。病态目录里整页过境可能同一秒起飞（窗口起点已升起），
+        # 至少推进 1 s，保证翻页不会原地踏步。
+        cut_rise = entries[cut_index]["pass"].rise_time.utc_datetime().timestamp()
+        next_start = max(float(cut_rise), start + 1.0)
+    elif page_end < requested_end - 1e-6:
+        truncated = True
+        next_start = page_end + 1.0      # +1 s：避开边界那条过境被两页重复返回
+    else:
+        next_start = requested_end
+    if truncated:
+        # 游标里的 hours 是「到原请求窗口末尾还剩多少」，不是单页长度：
+        # 客户端原样回灌即可继续向后翻，不会在第二页把剩余窗口截掉。
+        remaining_h = max(0.0, (requested_end - next_start) / 3600.0)
+        if remaining_h <= 1e-9:
+            truncated = False
+        else:
+            next_info = {
+                "start_unix": round(next_start, 3),
+                "hours": round(remaining_h, 4),
+                "min_alt_deg": float(min_alt_v),
+            }
+
+    payload = {
         "schema": PASSES_SCHEMA,
         "source": "sgp4",
         "count": len(passes),
-        "hours": hours_v,
-        "min_alt_deg": min_alt_v,
+        "hours": float(requested_hours),
+        "min_alt_deg": float(min_alt_v),
         "station": {"lat_deg": float(lat), "lon_deg": float(lon),
                     "alt_m": float(alt_m)},
+        "window_start_unix": float(start),
+        "window_hours": float(page_h),
+        "truncated": bool(truncated),
+        "next": next_info,
         "passes": passes,
     }
+    # 目录大到一页都算不完时，明确告诉消费端本页不完整（仍保证时间上界）。
+    if incomplete.get("stopped"):
+        payload["incomplete"] = True
+    return payload
 
 
 def _validate_passes_args(hours: float, min_alt: float) -> Tuple[float, float]:
@@ -1502,24 +1771,81 @@ def _validate_passes_args(hours: float, min_alt: float) -> Tuple[float, float]:
     return hours_v, min_alt_v
 
 
+def _build_passes_provider(
+        tle_file: str,
+        station_provider: Callable[[], Tuple[Optional[float], Optional[float],
+                                             Optional[float]]],
+        *, hours: float, min_alt: float, max_sats: Optional[int],
+        config, clock: Callable[[], float],
+        now_unix: Callable[[], float]) -> Callable[..., Dict[str, Any]]:
+    """固定站/动态站共用的 provider：参数解析 → 缓存 → 单页计算。"""
+    hours_v, min_alt_v = _validate_passes_args(hours, min_alt)
+    cache = PassesCache(ttl_s=config.cache_ttl_s,
+                        max_entries=config.cache_max_entries, clock=clock)
+
+    def provider(params: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        la, lo, alt = station_provider()
+        if la is None or lo is None:
+            raise RuntimeError(
+                "权威端未配置站址：先设置观测位置（GNSS/手填）后再取过境")
+        lat, lon, alt_m = float(la), float(lo), float(alt or 0.0)
+        request = _resolve_passes_request(
+            params, default_hours=hours_v, default_min_alt=min_alt_v,
+            cfg=config, now_unix=now_unix)
+        key = _passes_cache_key(
+            _tle_fingerprint(tle_file), lat=lat, lon=lon, alt_m=alt_m,
+            request=request, max_sats=max_sats, cfg=config)
+        hit = cache.get(key)
+        if hit is not None:
+            hit["cached"] = True
+            return hit
+        payload = _compute_passes_payload(
+            tle_file, lat=lat, lon=lon, alt_m=alt_m,
+            hours_v=request["hours"], min_alt_v=request["min_alt"],
+            max_sats=max_sats, start_unix=request["start_unix"],
+            page_hours=config.page_hours, max_items=config.max_items,
+            max_track_points=config.max_track_points,
+            budget_s=config.compute_budget_s,
+            include_in_progress=not request["explicit_start"])
+        payload["cached"] = False
+        cache.put(key, payload)
+        return payload
+
+    provider.cache = cache          # 测试/运维可读命中计数
+    provider.config = config
+    return provider
+
+
 def build_tle_passes_provider(
         tle_file: str, *, lat: float, lon: float, alt_m: float = 0.0,
         hours: float = 24.0, min_alt: float = 10.0,
         max_sats: Optional[int] = None,
-) -> Callable[[], Dict[str, Any]]:
+        config=None,
+        clock: Callable[[], float] = time.monotonic,
+        now_unix: Optional[Callable[[], float]] = None,
+) -> Callable[..., Dict[str, Any]]:
     """用本地 TLE 文件构造 `/passes` provider（不联网，站址固定）。
 
-    每次请求重新读文件并现算：用户换了 TLE 文件内容，下一次请求即生效。
+    每次请求读 TLE 指纹并查短时效缓存；未命中才现算一页。用户换了 TLE
+    文件内容（mtime/size 变）或缓存过期后，下一次请求自动重算。
     文件缺失/无有效 TLE 都抛错（网关回 500 带原因），返回空列表也不伪造。
+
+    ``provider(params)`` 接受可选查询参数（``hours``/``min_alt``/
+    ``start_unix``）；不传时用构造默认值。阈值全部来自
+    :class:`mbdsdr_ai.sat_passes.PassesPageConfig`，不在这里另写常量。
     """
+    if config is None:
+        from .sat_passes import PassesPageConfig
+        config = PassesPageConfig()
     hours_v, min_alt_v = _validate_passes_args(hours, min_alt)
 
-    def provider() -> Dict[str, Any]:
-        return _compute_passes_payload(
-            tle_file, lat=lat, lon=lon, alt_m=alt_m,
-            hours_v=hours_v, min_alt_v=min_alt_v, max_sats=max_sats)
+    def _station():
+        return lat, lon, alt_m
 
-    return provider
+    return _build_passes_provider(
+        tle_file, _station, hours=hours_v, min_alt=min_alt_v,
+        max_sats=max_sats, config=config, clock=clock,
+        now_unix=now_unix or _passes_now_unix)
 
 
 def build_station_passes_provider(
@@ -1528,25 +1854,28 @@ def build_station_passes_provider(
                                              Optional[float]]],
         *, hours: float = 24.0, min_alt: float = 10.0,
         max_sats: Optional[int] = None,
-) -> Callable[[], Dict[str, Any]]:
+        config=None,
+        clock: Callable[[], float] = time.monotonic,
+        now_unix: Optional[Callable[[], float]] = None,
+) -> Callable[..., Dict[str, Any]]:
     """同 [build_tle_passes_provider]，但**每次调用重取站址**（桌面权威端用）。
 
     桌面换站/GNSS fix 后 `/passes` 立刻用新坐标；缺站址抛 RuntimeError
-    （网关回 500 带原因），不拿示例站或旧坐标顶替。
+    （网关回 500 带原因），不拿示例站或旧坐标顶替。缓存键带站址，
+    换站不会误命中旧坐标的结果。
     """
+    if config is None:
+        from .sat_passes import PassesPageConfig
+        config = PassesPageConfig()
     hours_v, min_alt_v = _validate_passes_args(hours, min_alt)
 
-    def provider() -> Dict[str, Any]:
-        la, lo, alt = station_provider()
-        if la is None or lo is None:
-            raise RuntimeError(
-                "权威端未配置站址：先设置观测位置（GNSS/手填）后再取过境")
-        return _compute_passes_payload(
-            tle_file, lat=float(la), lon=float(lo),
-            alt_m=float(alt or 0.0), hours_v=hours_v,
-            min_alt_v=min_alt_v, max_sats=max_sats)
+    def _station():
+        return station_provider()
 
-    return provider
+    return _build_passes_provider(
+        tle_file, _station, hours=hours_v, min_alt=min_alt_v,
+        max_sats=max_sats, config=config, clock=clock,
+        now_unix=now_unix or _passes_now_unix)
 
 
 def build_desktop_status_provider(
@@ -1773,6 +2102,21 @@ def build_desktop_spectrum_provider(
     return provider
 
 
+def _passes_config_from_args(args) -> Any:
+    """把网关 CLI 的 `/passes` 阈值覆盖合并进 :class:`PassesPageConfig`。"""
+    from .sat_passes import PassesPageConfig
+
+    overrides = {
+        "cache_ttl_s": args.passes_cache_ttl,
+        "page_hours": args.passes_page_hours,
+        "max_items": args.passes_max_items,
+        "max_track_points": args.passes_max_track_points,
+        "compute_budget_s": args.passes_budget_s,
+    }
+    kwargs = {k: v for k, v in overrides.items() if v is not None}
+    return PassesPageConfig(**kwargs)
+
+
 def _main(argv: Optional[List[str]] = None) -> int:
     import argparse
 
@@ -1789,6 +2133,16 @@ def _main(argv: Optional[List[str]] = None) -> int:
                     help="允许 /panorama 现采网络数据（默认只读缓存快照）")
     ap.add_argument("--tle-file", default=None,
                     help="可选：本地 TLE 文件；提供则启用 GET /passes（离线 SGP4）")
+    ap.add_argument("--passes-cache-ttl", type=float, default=None,
+                    metavar="S", help="过境缓存 TTL 秒（默认 45，建议 30–60）")
+    ap.add_argument("--passes-page-hours", type=float, default=None,
+                    metavar="H", help="单页时间跨度小时（默认 2）")
+    ap.add_argument("--passes-max-items", type=int, default=None,
+                    help="单页最多过境条数（默认 120）")
+    ap.add_argument("--passes-max-track-points", type=int, default=None,
+                    help="单条轨迹点上限（默认 160）")
+    ap.add_argument("--passes-budget-s", type=float, default=None,
+                    metavar="S", help="单页计算软预算秒（默认 4.5）")
     ap.add_argument("--rtl-tcp", default=None, metavar="HOST:PORT",
                     help="可选：rtl_tcp 地址；提供则允许头显申请 SDR 一次性授权")
     args = ap.parse_args(argv)
@@ -1805,7 +2159,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
                   "~/.mbdsdr/config.json")
             return 2
         passes_provider = build_tle_passes_provider(
-            args.tle_file, lat=la, lon=lo)
+            args.tle_file, lat=la, lon=lo, config=_passes_config_from_args(args))
     rtl_tcp_provider = None
     if args.rtl_tcp:
         raw_host, _, raw_port = str(args.rtl_tcp).rpartition(":")

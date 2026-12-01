@@ -661,7 +661,15 @@ object GatewayFormat {
             val altText = alt?.let { String.format(java.util.Locale.US, "%.0f°", it) } ?: "—"
             rows.add("$name $rise 最高 $altText")
         }
-        val more = if (passes.size() > limit) " …" else ""
+        val more = buildString {
+            if (passes.size() > limit) append(" …")
+            // 服务端大时间窗会按时间分页：`truncated=true` 表示本页之后还有。
+            // 旧响应没有该字段 → false，渲染完全不变。
+            val truncated = json.get("truncated")
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
+                ?.asBoolean == true
+            if (truncated) append("（仅一页，可翻页取更多）")
+        }
         return "过境 $count 条：" + rows.joinToString(" / ") + more
     }
 

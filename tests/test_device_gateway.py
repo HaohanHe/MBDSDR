@@ -505,8 +505,10 @@ def test_parse_tle_groups_three_and_two_line():
 def test_tle_passes_provider_serializes_real_passes(tmp_path):
     path = tmp_path / "tle.txt"
     path.write_text("\n".join(_ISS_TLE), encoding="utf-8")
+    from mbdsdr_ai.sat_passes import PassesPageConfig
     provider = build_tle_passes_provider(
-        str(path), lat=40.0, lon=-100.0, hours=24.0, min_alt=10.0)
+        str(path), lat=40.0, lon=-100.0, hours=24.0, min_alt=10.0,
+        config=PassesPageConfig(page_hours=24.0))
     data = provider()
 
     assert data["schema"] == "mbdsdr.sat-passes/1"
@@ -537,7 +539,9 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         assert p["downlink_mode"] == "nfm"
         # 连续指向轨：与过境同一条 SGP4；时刻升序、方位/仰角在合法范围。
         track = p["track"]
-        assert len(track) == 24
+        # 自适应角步长采样（PASS_TRACK_MAX_STEP_DEG）取代旧的固定 24 点：
+        # 过顶加密、低仰角稀疏，点数随过境几何变化，只保证非空且有序。
+        assert len(track) >= 2
         times = [s["unix"] for s in track]
         assert times == sorted(times)
         assert track[0]["unix"] >= p["rise_unix"] - 1.0

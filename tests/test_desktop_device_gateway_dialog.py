@@ -171,13 +171,23 @@ def test_tle_file_enables_offline_passes(qapp, tmp_path):
         assert dlg.tle_browse_btn.isEnabled() is False
 
         paired = dlg._gateway.registry.pair("111111", "头显", "headset")
-        status, raw, _ = dlg._gateway.dispatch(
-            "GET", "/passes", b"",
-            {"Authorization": "Bearer " + paired["token"]})
-        assert status == 200
-        data = json.loads(raw)
-        assert data["schema"] == "mbdsdr.sat-passes/1"
-        assert data["count"] == len(data["passes"])
+        path = "/passes"
+        data = {}
+        for _ in range(20):      # 服务端按时间分页：最多翻完 24 h 的页
+            status, raw, _ = dlg._gateway.dispatch(
+                "GET", path, b"",
+                {"Authorization": "Bearer " + paired["token"]})
+            assert status == 200
+            data = json.loads(raw)
+            assert data["schema"] == "mbdsdr.sat-passes/1"
+            assert data["count"] == len(data["passes"])
+            if data["count"] >= 1:
+                break
+            nxt = data.get("next")
+            if not nxt:
+                break
+            path = (f"/passes?start_unix={nxt['start_unix']}"
+                    f"&hours={nxt['hours']}&min_alt={nxt['min_alt_deg']}")
         assert data["count"] >= 1
         assert data["station"]["lat_deg"] == 45.0
 
