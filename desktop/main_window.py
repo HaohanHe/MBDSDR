@@ -2933,7 +2933,8 @@ class MainWindow(QMainWindow):
         self._sky_bus = bus
         self._sky_bus_timer = QTimer(self)
         self._sky_bus_timer.setInterval(150)
-        self._sky_bus_timer.timeout.connect(bus.drain)
+        # 排水必须消费返回值：执行结果要回灌对话，不能被定时器静默丢掉。
+        self._sky_bus_timer.timeout.connect(self._drain_sky_actions)
         self._sky_bus_timer.start()
         # 云台跟随整形器：死区 + 最小间隔 + 速率上限，避免指令风暴
         self._gimbal_limiter = GimbalFollowLimiter()
@@ -2946,6 +2947,41 @@ class MainWindow(QMainWindow):
         self._gimbal_task: Optional[Dict] = None
         self._gimbal_pending_notified = False
         self._init_satellite_reception()
+
+    def _drain_sky_actions(self) -> None:
+        """UI 线程排水天空动作：每条执行结果都必须落到对话与状态栏。"""
+        bus = getattr(self, "_sky_bus", None)
+        if bus is None:
+            return
+        try:
+            results = bus.drain()
+        except Exception as e:  # noqa: BLE001 —— 排水失败也要让用户看见
+            self._notify_sky_action_result({
+                "ok": False, "status": "ERROR",
+                "reason": f"天空动作执行异常: {type(e).__name__}: {e}"})
+            return
+        for result in results or []:
+            if isinstance(result, dict):
+                self._notify_sky_action_result(result)
+
+    def _notify_sky_action_result(self, result: dict) -> None:
+        """把一次天空动作的真实执行结果写回对话（失败不只写状态栏）。"""
+        action = str((result.get("action") or {}).get("action", "") or "")
+        status = str(result.get("status") or "")
+        ok = bool(result.get("ok"))
+        reason = str(result.get("reason") or "").strip()
+        label = {"tune": "调谐", "track": "跟踪",
+                 "gimbal_follow": "云台跟随", "receive": "接收",
+                 "look_at": "视角"}.get(action, action or "天空动作")
+        panel = getattr(self, "ai_panel", None)
+        if panel is not None and hasattr(panel, "append_sky_action_result"):
+            panel.append_sky_action_result(result)
+        if ok:
+            self.statusBar().showMessage(f"{label}已执行完成", MSG_NORMAL)
+        else:
+            detail = reason or "执行器未确认成功"
+            self.statusBar().showMessage(
+                f"{label}未完成（{status or 'ERROR'}）：{detail}", MSG_IMPORTANT)
 
     def _sky_selected_name(self) -> str:
         sv = getattr(self, "sky_view", None)
@@ -2990,12 +3026,16 @@ class MainWindow(QMainWindow):
             if res is None:
                 return {"ok": False, "status": "UNAVAILABLE",
                         "reason": "缺少实时轨道/链路数据，无法计算多普勒调谐"}
-            self._on_sky_tune_satellite({
+            tuned = self._on_sky_tune_satellite({
                 "name": str(res.get("satellite") or current),
                 "tuned_freq_hz": float(res.get("tuned_freq_hz", 0.0)),
                 "doppler_shift_hz": float(res.get("doppler_shift_hz", 0.0)),
                 "mode": res.get("mode", "NFM"),
             })
+            if not tuned:
+                return {"ok": False, "status": "REFUSED", "satellite": current,
+                        "reason": "调谐未生效（设备未连接/调谐失败），"
+                                  "频率保持原值；请检查 SDR 连接后重试"}
             return {"ok": True, "status": "DONE", "satellite": current}
 
         if kind == "receive":
@@ -3301,21 +3341,22 @@ class MainWindow(QMainWindow):
             self._sync_sky_track_btn(active)
             if not active:
                 self.statusBar().showMessage(
-                    "AI 本轮尚未执行跟踪（可能在确认硬件，详见对话）", MSG_IMPORTANT)
+                    ("跟踪未启动：执行结果与原因见对话" if requested
+                     else "AI 本轮未提交跟踪动作（未执行）"), MSG_IMPORTANT)
         elif action == "gimbal_follow":
             self._sync_sky_gimbal_btn(self._gimbal_follow)
             if not self._gimbal_follow:
                 self.statusBar().showMessage(
-                    "AI 本轮尚未启动云台跟随（可能在确认硬件，详见对话）",
-                    MSG_IMPORTANT)
+                    ("云台跟随未启动：执行结果与原因见对话" if requested
+                     else "AI 本轮未提交云台跟随（未执行）"), MSG_IMPORTANT)
         elif action == "receive":
             controller = getattr(self, "_sat_reception", None)
             active = controller is not None and controller.active
             self._sync_sky_receive_btn(active)
             if not active:
                 self.statusBar().showMessage(
-                    "AI 本轮尚未启动接收任务（可能在确认硬件/下行，详见对话）",
-                    MSG_IMPORTANT)
+                    ("接收任务未启动：执行结果与原因见对话" if requested
+                     else "AI 本轮未提交接收任务（未执行）"), MSG_IMPORTANT)
 
     # ------------------------------------------------------------------
     # 双形态壳层：IDE 形态 / 星象仪形态
@@ -10470,7 +10511,10 @@ class MainWindow(QMainWindow):
         raw = worker.call_tool_sync(tool_name, args)
         ok = tool_success(raw)
         if ok is None:
-            ok = "error" not in raw      # 旧载荷兜底（worker 现在恒带 success）
+            # 没有 success 字段 = 未判定，绝不按 error 键二次派生成功。
+            return {"success": False, "error": "missing_success",
+                    "content": ("硬件返回缺少 success 字段，无法判定成败；"
+                                "未同步界面，请检查 worker 结果契约。")}
         ok = bool(ok) and not raw.get("skipped")
         if ok:
             # 只有硬件真执行成功才同步 UI：失败时先跳频的假状态必须避免（S11）
@@ -10564,10 +10608,8 @@ class MainWindow(QMainWindow):
             return
         if isinstance(result, dict):
             ok = tool_success(result)
-            if ok is None:
-                # 旧载荷没有 success：退回错误键判读（不看正文文本）。
-                ok = not bool(result.get("error"))
-            if not ok or result.get("skipped"):
+            # 没有 success 字段 = 未判定，不当成功同步 UI（唯一判据，不派生）。
+            if ok is not True or result.get("skipped"):
                 return
         self._sync_ui_for_tool(tool_name, params)
 
@@ -13545,20 +13587,25 @@ class MainWindow(QMainWindow):
                 "界面与已保存配置保持上次成功值。",
                 MSG_IMPORTANT)
 
-    def _on_sky_tune_satellite(self, info: dict):
-        """天空视图「调到该星」→ 用实时多普勒校正后的频率真正调谐。"""
+    def _on_sky_tune_satellite(self, info: dict) -> bool:
+        """天空视图「调到该星」→ 用实时多普勒校正后的频率真正调谐。
+
+        返回真实成败：失败时界面已回滚，调用方（天空动作总线）必须把
+        「未调谐」如实回给模型/用户，不能无条件报 DONE。
+        """
         freq = float(info.get("tuned_freq_hz", 0.0))
         if freq <= 0:
-            return
+            return False
         mode = info.get("mode", "NFM")
         dop = float(info.get("doppler_shift_hz", 0.0))
         if not self._on_tune_sdr(freq, mode):
             # 失败文案已由 `_apply_hw_action` 写出且界面已回滚；这里再补一句
             # 「已调谐」就会把上一秒的失败覆盖成成功。
-            return
+            return False
         self.statusBar().showMessage(
             f"已调谐 {info.get('name','卫星')}：{freq/1e6:.4f} MHz "
             f"(多普勒 {dop:+.0f} Hz)", MSG_NORMAL)
+        return True
 
     def _on_sky_track_toggled(self, on: bool, sat_name: str,
                               downlink_hz: float):

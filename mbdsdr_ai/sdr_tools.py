@@ -2523,7 +2523,7 @@ def register_sdr_tools(agent):
             },
             "required": ["mode"],
         },
-        handler=lambda args: ToolResult(success=True, content=_gimbal_connect(args)),
+        handler=_gimbal_connect,
         category="gimbal",
     )
 
@@ -2539,7 +2539,7 @@ def register_sdr_tools(agent):
             },
             "required": ["azimuth", "elevation"],
         },
-        handler=lambda args: ToolResult(success=True, content=_gimbal_point(args)),
+        handler=_gimbal_point,
         category="gimbal",
     )
 
@@ -2555,7 +2555,7 @@ def register_sdr_tools(agent):
             },
             "required": ["sat_azimuth", "sat_elevation"],
         },
-        handler=lambda args: ToolResult(success=True, content=_gimbal_track_satellite(args)),
+        handler=_gimbal_track_satellite,
         category="gimbal",
     )
 
@@ -2660,7 +2660,7 @@ def register_sdr_tools(agent):
             },
             "required": ["device"],
         },
-        handler=lambda args: ToolResult(success=True, content=_sdr_connect_hardware(args)),
+        handler=_sdr_connect_hardware,
         category="hal",
     )
 
@@ -2826,7 +2826,7 @@ def register_sdr_tools(agent):
             },
             "required": ["frequency_hz"],
         },
-        handler=lambda args: ToolResult(success=True, content=_radio_set_frequency(args)),
+        handler=_radio_set_frequency,
         category="radio_control",
     )
 
@@ -2842,7 +2842,7 @@ def register_sdr_tools(agent):
             },
             "required": ["mode"],
         },
-        handler=lambda args: ToolResult(success=True, content=_radio_set_mode(args)),
+        handler=_radio_set_mode,
         category="radio_control",
     )
 
@@ -2858,7 +2858,7 @@ def register_sdr_tools(agent):
             },
             "required": ["state"],
         },
-        handler=lambda args: ToolResult(success=True, content=_radio_ptt(args)),
+        handler=_radio_ptt,
         category="radio_control",
     )
 
@@ -6836,8 +6836,13 @@ def _sdr_list_hardware(args):
     return '\n'.join(lines)
 
 
-def _sdr_connect_hardware(args):
-    """连接 SDR 硬件。"""
+def _sdr_connect_hardware(args) -> "ToolResult":
+    """连接 SDR 硬件（成败只认 ``connect_sdr`` 的真实返回值）。
+
+    反证：把这里改回 ``ToolResult(success=True, content=...)`` 后，
+    tests/test_false_success_fixes.py::test_connect_hardware_failure_is_failure
+    会因为 success 恒真而失败。
+    """
     try:
         from mbdsdr_ai.hal import HardwareManager
     except ImportError:
@@ -6845,18 +6850,30 @@ def _sdr_connect_hardware(args):
 
     device = args['device']
     mgr = HardwareManager()
-    result = mgr.connect_sdr(device)
+    result = mgr.connect_sdr(device) or {}
+    ok = bool(result.get("success"))
 
     lines = [f"=== 连接硬件: {device} ==="]
-    if result.get("success"):
-        lines.append(f"状态: 成功")
+    if ok:
+        lines.append("状态: 成功")
         lines.append(f"设备: {result.get('device', '?')}")
         lines.append(f"TX能力: {'支持' if result.get('tx') else '不支持'}")
-    else:
-        lines.append(f"状态: 失败")
-        lines.append(f"原因: {result.get('error', '未知')}")
+        lines.append("未做成: —（设备已连接）")
+        lines.append("现在能做: 继续调用接收/发射工具")
+        return ToolResult(success=True, content='\n'.join(lines),
+                          data=dict(result))
 
-    return '\n'.join(lines)
+    reason = str(result.get("error") or "未知原因")
+    lines.append("状态: 失败")
+    lines.append(f"原因: {reason}")
+    lines.append(f"未做成: 没有连接上 {device}，后续收发工具都不可用")
+    lines.append("现在能做: 1) sdr_list_hardware 查可用设备；"
+                 "2) 检查 USB/权限/驱动后重试；3) 无设备时用 IQ 文件回放")
+    return ToolResult(
+        success=False, content='\n'.join(lines), error=reason,
+        data=dict(result),
+        next_step="先用 sdr_list_hardware 确认设备在位，再重试连接",
+    )
 
 
 def resolve_tx_doppler(nominal_hz: float,
@@ -7324,46 +7341,90 @@ def _radio_connect(args):
     return '\n'.join(lines)
 
 
-def _radio_set_frequency(args):
-    """设置电台频率。"""
+def _radio_set_frequency(args) -> "ToolResult":
+    """设置电台频率（成败只认 ``set_frequency`` 的真实返回值）。"""
     radio = _get_radio()
     freq = int(args['frequency_hz'])
-    radio.set_frequency(freq)
+    ok = bool(radio.set_frequency(freq))
 
     lines = ["=== 频率设置 ==="]
     lines.append(f"频率: {freq} Hz ({freq/1e6:.3f} MHz)")
-    lines.append(f"状态: 已设置")
+    if ok:
+        lines.append("状态: 已设置")
+        lines.append("未做成: —（电台已回读确认改频）")
+        lines.append("现在能做: 继续设置模式或 PTT")
+        return ToolResult(success=True, content='\n'.join(lines))
 
-    return '\n'.join(lines)
+    lines.append("状态: 失败（未改频）")
+    lines.append("未做成: 电台频率没有改变（未连接 / 无 ACK / 超出范围）")
+    lines.append("现在能做: 先 radio_connect 连接并确认串口/品牌/波特率，再重试")
+    return ToolResult(
+        success=False, content='\n'.join(lines),
+        error="radio_set_frequency_failed",
+        next_step="先 radio_connect，确认电台响应后再重试 radio_set_frequency",
+    )
 
 
-def _radio_set_mode(args):
-    """设置电台模式。"""
+def _radio_set_mode(args) -> "ToolResult":
+    """设置电台模式（成败只认 ``set_mode`` 的真实返回值）。"""
     radio = _get_radio()
     mode = args['mode'].upper()
-    radio.set_mode(mode)
+    ok = bool(radio.set_mode(mode))
 
     lines = ["=== 模式设置 ==="]
     lines.append(f"模式: {mode}")
-    lines.append(f"状态: 已设置")
+    if ok:
+        lines.append("状态: 已设置")
+        lines.append("未做成: —（电台已接受模式设置）")
+        lines.append("现在能做: 继续设置频率或 PTT")
+        return ToolResult(success=True, content='\n'.join(lines))
 
-    return '\n'.join(lines)
+    lines.append("状态: 失败（未改模式）")
+    lines.append("未做成: 电台模式没有改变（未连接 / 模式不被支持）")
+    lines.append("现在能做: 先 radio_connect；模式名用 USB/LSB/CW/AM/FM 再重试")
+    return ToolResult(
+        success=False, content='\n'.join(lines),
+        error="radio_set_mode_failed",
+        next_step="先 radio_connect，并用 USB/LSB/CW/AM/FM 之一重试",
+    )
 
 
-def _radio_ptt(args):
-    """PTT控制。"""
+def _radio_ptt(args) -> "ToolResult":
+    """PTT 控制（成败只认 ``set_ptt`` 的真实返回值）。
+
+    ``on=True`` 而 ``set_ptt`` 返回 False 时，正文绝不能出现「发射 (TX)」——
+    否则模型/用户会以为电台正在发波。反证见
+    tests/test_false_success_fixes.py::test_radio_ptt_failure_never_claims_tx。
+    """
     radio = _get_radio()
     state = args['state'].lower()
     on = state in ("on", "true", "1", "发射")
-    radio.set_ptt(on)
+    ok = bool(radio.set_ptt(on))
 
     lines = ["=== PTT 控制 ==="]
-    lines.append(f"状态: {'发射 (TX)' if on else '接收 (RX)'}")
-    lines.append("")
-    if on:
-        lines.append("注意: 发射前请确认频率和模式正确，遵守当地无线电法规。")
+    if ok:
+        lines.append(f"状态: {'发射 (TX)' if on else '接收 (RX)'}")
+        lines.append("未做成: —（电台已确认 PTT 切换）")
+        if on:
+            lines.append("")
+            lines.append("注意: 发射前请确认频率和模式正确，遵守当地无线电法规。")
+        return ToolResult(success=True, content='\n'.join(lines))
 
-    return '\n'.join(lines)
+    if on:
+        lines.append("状态: 失败（未发射）")
+        lines.append("未做成: 电台没有进入发射，当前没有发波")
+        lines.append("现在能做: 先 radio_connect 并确认电台支持发射；"
+                     "确认频率/模式合法后再重试")
+    else:
+        lines.append("状态: 失败（PTT 未切回接收）")
+        lines.append("未做成: 电台 PTT 状态未确认，仍可能停留在上一次状态")
+        lines.append("现在能做: 检查电台面板/串口后重试；"
+                     "必要时手动断开电台电源")
+    return ToolResult(
+        success=False, content='\n'.join(lines),
+        error="radio_ptt_failed",
+        next_step="先 radio_connect 并确认电台在线，再重试 PTT",
+    )
 
 
 def _radio_send_cw(args):
@@ -8465,40 +8526,85 @@ def _gimbal_modes(args):
     )
 
 
-def _gimbal_connect(args):
+def _gimbal_connect(args) -> "ToolResult":
+    """连接云台后端（成败只认控制器返回的 ``connected`` 真实状态）。"""
     gc = _get_gimbal_controller()
     mode = args.get('mode', 'manual')
 
     if mode == 'manual':
         st = gc.use_manual()
-        return f"已进入人工引导模式：{st.backend_info}\nAI 会给出方位/俯仰转动指引，IMU+磁力计回读闭环。"
+        return ToolResult(
+            success=bool(st.connected),
+            content=(f"已进入人工引导模式：{st.backend_info}\n"
+                     "AI 会给出方位/俯仰转动指引，IMU+磁力计回读闭环。"),
+            data={"mode": mode, "connected": bool(st.connected),
+                  "backend_info": st.backend_info},
+        )
 
     if mode == 'rotctld':
         host = args.get('host', '127.0.0.1')
         port = int(args.get('port', 4533))
         st = gc.use_rotctld(host, port)
         if st.connected:
-            return f"已连接 Hamlib 旋转器 {host}:{port}"
-        return (f"无法连接 rotctld {host}:{port}。\n"
-                f"请确认旋转器/rotctld 已启动（如 rotctld -m 1 -r /dev/ttyUSB0 -t 4533）。\n"
-                f"可先切换 manual 模式做人工引导。")
+            return ToolResult(
+                success=True,
+                content=f"已连接 Hamlib 旋转器 {host}:{port}",
+                data={"mode": mode, "connected": True,
+                      "backend_info": st.backend_info})
+        return ToolResult(
+            success=False,
+            content=(f"无法连接 rotctld {host}:{port}。\n"
+                     f"未做成: 云台没有连上，指向/跟踪工具不会驱动天线。\n"
+                     f"现在能做: 启动 rotctld（如 rotctld -m 1 -r /dev/ttyUSB0 "
+                     f"-t 4533）后重试；或改 mode=manual 先做人工引导。"),
+            error="rotctld_unreachable",
+            data={"mode": mode, "connected": False,
+                  "backend_info": st.backend_info},
+            next_step="启动 rotctld 后重试，或先用 manual 模式人工引导",
+        )
 
     if mode == 'board_pwm':
         st = gc.use_board()
         if st.connected:
-            return f"已连接板载舵机云台：{st.backend_info}"
-        return ("已选择板载舵机模式，但当前无板子 WebSocket 通道。\n"
-                "桌面端连接 ai-sdr-mini 后会自动注入通道；当前可用 manual 模式。")
+            return ToolResult(
+                success=True,
+                content=f"已连接板载舵机云台：{st.backend_info}",
+                data={"mode": mode, "connected": True,
+                      "backend_info": st.backend_info})
+        return ToolResult(
+            success=False,
+            content=("已选择板载舵机模式，但当前无板子 WebSocket 通道。\n"
+                     "未做成: 云台没有连上，指向/跟踪工具不会驱动舵机。\n"
+                     "现在能做: 在桌面端连接 ai-sdr-mini 注入通道后重试；"
+                     "或改 mode=manual 用人工引导。"),
+            error="board_channel_missing",
+            data={"mode": mode, "connected": False,
+                  "backend_info": st.backend_info},
+            next_step="连接 ai-sdr-mini 后重试，或先用 manual 模式人工引导",
+        )
 
-    return f"未知模式：{mode}（可选 board_pwm / rotctld / manual）"
+    return ToolResult(
+        success=False,
+        content=(f"未知模式：{mode}（可选 board_pwm / rotctld / manual）\n"
+                 "未做成: 云台没有连接。\n"
+                 "现在能做: 用 board_pwm / rotctld / manual 之一重试。"),
+        error="unknown_gimbal_mode",
+        next_step="mode 只能是 board_pwm / rotctld / manual",
+    )
 
 
-def _gimbal_point(args):
+def _gimbal_point(args) -> "ToolResult":
+    """把天线指向给定方位/仰角。
+
+    ``success`` 只表示**指令是否真的下发**（``dispatched``）；是否已对准
+    由 ``data.aligned`` 单独表达。manual/离线模式没动天线 → success=False。
+    """
     gc = _get_gimbal_controller()
     az = float(args['azimuth'])
     el = float(args['elevation'])
     bw = float(args.get('beamwidth_deg', 10.0))
     r = gc.point_to(az, el)
+    ok = bool(r.get("dispatched"))
 
     lines = ["=== 天线指向 ===", ""]
     lines.append(f"后端: {r.get('backend')}")
@@ -8506,32 +8612,58 @@ def _gimbal_point(args):
     lines.append(f"当前: 方位 {r.get('current_az', 0):.1f}°  仰角 {r.get('current_el', 0):.1f}°")
     lines.append(f"偏差: 方位 {r.get('az_error_deg', 0):+.1f}°  仰角 {r.get('el_error_deg', 0):+.1f}°")
     lines.append("")
-    if r.get('aligned'):
-        lines.append("已进入波束宽度（粗指向，未验证）。是否有信号请用频谱/解码确认。")
+    if ok:
+        if r.get('aligned'):
+            lines.append("已进入波束宽度（粗指向，未验证）。是否有信号请用频谱/解码确认。")
+        else:
+            lines.append(f"指令已下发，尚未对准。引导: {r.get('guidance', '')}")
+        lines.append("未做成: —（指向指令已下发；是否对准见 aligned）")
+        lines.append("现在能做: 用 gimbal_read_pose 读实际姿态，或重新指向")
     else:
-        lines.append(f"引导: {r.get('guidance', '')}")
+        lines.append("未做成: 天线没有被自动驱动/指向")
+        lines.append(f"原因: {r.get('error', '后端未确认执行')}")
         if r.get('backend') == 'manual':
-            lines.append("（人工模式：按指引转动天线，IMU 会实时回读偏差）")
-    return '\n'.join(lines)
+            lines.append(f"现在能做: 按引导人工转动——{r.get('guidance', '')}")
+        else:
+            lines.append("现在能做: 先用 gimbal_connect 连接后端，再重试指向")
+    return ToolResult(
+        success=ok, content='\n'.join(lines),
+        error="" if ok else str(r.get("error") or "gimbal_point_not_dispatched"),
+        data=dict(r),
+        next_step="" if ok else "先 gimbal_connect 连上后端；manual 模式按引导人工转动",
+    )
 
 
-def _gimbal_track_satellite(args):
+def _gimbal_track_satellite(args) -> "ToolResult":
+    """跟踪卫星：与 ``_gimbal_point`` 同口径，success 表示指令是否下发。"""
     gc = _get_gimbal_controller()
     az = float(args['sat_azimuth'])
     el = float(args['sat_elevation'])
     bw = float(args.get('beamwidth_deg', 10.0))
     r = gc.point_to_satellite(az, el, bw)
+    ok = bool(r.get("dispatched"))
 
     lines = ["=== 卫星跟踪 ===", ""]
     lines.append(f"卫星方位/仰角: {az:.1f}° / {el:.1f}°  波束宽度: {bw:.0f}°")
     lines.append(f"当前天线: 方位 {r.get('current_az', 0):.1f}°  仰角 {r.get('current_el', 0):.1f}°")
     lines.append(f"偏差: 方位 {r.get('az_error_deg', 0):+.1f}°  仰角 {r.get('el_error_deg', 0):+.1f}°")
     lines.append("")
-    if r.get('aligned'):
-        lines.append("已进入波束宽度（粗指向，未验证）。过境期间卫星持续移动，应按 sky_view_visible 刷新方位角后重复调用本工具跟踪。")
+    if ok:
+        if r.get('aligned'):
+            lines.append("已进入波束宽度（粗指向，未验证）。过境期间卫星持续移动，应按 sky_view_visible 刷新方位角后重复调用本工具跟踪。")
+        else:
+            lines.append(f"跟踪指令已下发，尚未对准。引导: {r.get('guidance', '')}")
+        lines.append("未做成: —（跟踪指令已下发；是否对准见 aligned）")
     else:
-        lines.append(f"引导: {r.get('guidance', '')}")
-    return '\n'.join(lines)
+        lines.append("未做成: 跟踪没有启动，天线没有被驱动")
+        lines.append(f"原因: {r.get('error', '后端未确认执行')}")
+        lines.append("现在能做: 先 gimbal_connect 连接后端；manual 模式按引导人工转动")
+    return ToolResult(
+        success=ok, content='\n'.join(lines),
+        error="" if ok else str(r.get("error") or "gimbal_track_not_dispatched"),
+        data=dict(r),
+        next_step="" if ok else "先 gimbal_connect 连上后端，再重试跟踪",
+    )
 
 
 def _gimbal_read_pose(args):

@@ -3026,12 +3026,26 @@ class MBDSDRAgent:
         )
 
         def _enqueue(action: Dict[str, Any]):
+            """把动作交给天空总线。
+
+            总线受理（``ACCEPTED``）≠ 执行完成：这里只如实回「已受理」，
+            执行结果由主窗口排水后用对话系统消息回灌。未经执行不报 DONE。
+            """
             r = bus.enqueue(action)
+            accepted = bool(r.get("ok"))
             reason = str(r.get("reason") or "")
-            return ToolResult(success=bool(r.get("ok")),
-                              content=_json.dumps(r, ensure_ascii=False),
+            status = str(r.get("status") or "")
+            payload = _json.dumps(r, ensure_ascii=False)
+            if accepted:
+                content = (f"已受理（{status}，尚未执行）：{payload}\n"
+                           "执行结果会随后写入对话；失败原因也会写进对话。")
+            else:
+                content = f"未受理（{status or 'ERROR'}）：{payload}"
+            return ToolResult(success=accepted, content=content,
                               data=r,
-                              error="" if r.get("ok") else reason)
+                              error="" if accepted else reason,
+                              next_step="" if accepted else
+                              "先按错误原因补齐目标/硬件，再重新发起该动作")
 
         _target_note = ("只在该动作的硬件现实已确认可执行后才调用；"
                         "缺硬件时不要调用，改用自然语言说明缺什么并给替代方案。")

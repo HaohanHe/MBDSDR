@@ -28,7 +28,7 @@ from mbdsdr_ai import history_snapshot as hs  # noqa: E402
 from mbdsdr_ai.file_tracker import ChangeType, FileChangeTracker  # noqa: E402
 from mbdsdr_ai.self_learning import SelfLearningEngine  # noqa: E402
 from mbdsdr_ai.tool_registry import (  # noqa: E402
-    MODEL_HARD_GATE_PATTERNS, WRITE_TOOL_NAME_PATTERNS,
+    MODEL_HARD_GATE_PATTERNS, WRITE_TOOL_GRADES, WRITE_TOOL_NAME_PATTERNS,
     _auto_write, _model_hard_gate,
 )
 
@@ -89,11 +89,18 @@ def _reference(name: str, patterns) -> bool:
 
 
 def test_write_classification_unchanged(agent):
+    """写工具判定 = 显式分级 ∪ 名字模式（单一事实源优先）。
+
+    2026-12-01 起 ``is_write_tool`` 先看 ``WRITE_TOOL_GRADES``：sky_* /
+    sdr_preconnect 只要登记了等级就是写工具，不再依赖名字表快照。
+    """
     names = sorted(agent.tool_registry.tools)
     assert len(names) > 400
     for name in names:
-        expected = _reference(name, WRITE_TOOL_NAME_PATTERNS)
-        assert _auto_write(name, {"properties": {}}) is expected, name
+        assert _auto_write(name, {"properties": {}}) is _reference(
+            name, WRITE_TOOL_NAME_PATTERNS), name
+        expected = (_reference(name, WRITE_TOOL_NAME_PATTERNS)
+                    or name in WRITE_TOOL_GRADES)
         assert agent.tool_registry.is_write_tool(name) is expected, name
 
 

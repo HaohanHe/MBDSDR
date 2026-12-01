@@ -123,9 +123,22 @@ def test_s11_success_syncs_ui(window):
     fake = _install(window)
     window._on_ai_tool_call("tune_fm", {"freq_mhz": 121.0})
     assert window.control_panel._freq_hz is None
-    window._on_worker_tool_result("tune_fm", {"ok": True, "freq_mhz": 121.0})
+    window._on_worker_tool_result("tune_fm", {"success": True, "freq_mhz": 121.0})
     assert window.control_panel._freq_hz == pytest.approx(121.0e6), \
         "硬件成功后 UI 未跟随真实频率"
+
+
+def test_result_without_success_field_is_not_treated_as_success(window):
+    """唯一判据是 ``success``：缺字段=未判定，不得按 error 键派生成功。
+
+    反证：把 ``_on_worker_tool_result`` 的 ``tool_success`` 换成
+    ``not result.get("error")``（旧派生判据），本用例因为 UI 被同步而变红。
+    """
+    fake = _install(window)
+    window._on_ai_tool_call("tune_fm", {"freq_mhz": 122.0})
+    window._on_worker_tool_result("tune_fm", {"freq_mhz": 122.0})
+    assert window.control_panel._freq_hz is None, \
+        "没有 success 字段的结果被当成了成功并同步 UI"
 
 
 def test_s3_mcp_result_without_error_key_still_fails(window):

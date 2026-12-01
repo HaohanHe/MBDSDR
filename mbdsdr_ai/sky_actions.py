@@ -106,34 +106,75 @@ def apply_look_at(sky_view: Any, action: Dict[str, Any]) -> Dict[str, Any]:
 
 @dataclass
 class SkyActionBus:
-    """进程级天空动作总线：校验 → 排队 → UI 线程排水执行。"""
+    """进程级天空动作总线：校验 → 排队 → UI 线程排水执行。
+
+    状态口径（诚实两态）：
+
+    * ``ACCEPTED``：只表示「已受理、尚未执行」，**不是**完成；
+    * ``DONE`` / 具体失败状态：执行器真正跑过一遍后的结果。
+
+    ``enqueue`` 永远不再返回 ``ok=True`` 冒充执行成功；``drain`` 的每条结果
+    通过 ``add_listener`` 注册的回调通知出去，主窗口据此把执行结果写回对话，
+    不再出现「结果只落在 last_result、定时器丢弃返回值」。
+    """
 
     executor: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _queue: List[Dict[str, Any]] = field(default_factory=list)
-    # 最近一次执行结果（供会话回执/诊断，不参与决策）
+    # 最近一次执行结果（供诊断）
     last_result: Dict[str, Any] = field(default_factory=dict)
+    # 按 action_id 保留执行结果，供会话/测试查询
+    results: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    # UI 侧监听：每条执行结果回调一次（成功/失败都回调）
+    _listeners: List[Callable[[Dict[str, Any]], None]] = field(
+        default_factory=list)
+    _seq: int = 0
+
+    def add_listener(self, callback: Callable[[Dict[str, Any]], None]) -> None:
+        """注册执行结果回调（UI 线程内调用，回调异常不影响其它监听者）。"""
+        with self._lock:
+            if callback not in self._listeners:
+                self._listeners.append(callback)
+
+    def remove_listener(self, callback: Callable[[Dict[str, Any]], None]) -> None:
+        with self._lock:
+            if callback in self._listeners:
+                self._listeners.remove(callback)
+
+    def result_for(self, action_id: str) -> Optional[Dict[str, Any]]:
+        """按 action_id 取执行结果；尚未执行返回 None（不编造结果）。"""
+        with self._lock:
+            found = self.results.get(str(action_id))
+            return dict(found) if found else None
 
     def enqueue(self, action: Dict[str, Any]) -> Dict[str, Any]:
-        """校验并入队（AIWorker 后台线程安全）。"""
+        """校验并入队（AIWorker 后台线程安全）。返回「已受理」而非「已完成」。"""
         err = validate_sky_action(action)
         if err is not None:
-            return {"ok": False, "status": "PARAM_ERROR", "reason": err}
+            return {"ok": False, "status": "PARAM_ERROR", "accepted": False,
+                    "completed": False, "reason": err}
         if self.executor is None:
-            return {"ok": False, "status": "UNAVAILABLE",
+            return {"ok": False, "status": "UNAVAILABLE", "accepted": False,
+                    "completed": False,
                     "reason": "天空动作执行器未挂载（非桌面环境），硬件未动作"}
         with self._lock:
-            self._queue.append(dict(action))
-        return {"ok": True, "status": "QUEUED",
+            self._seq += 1
+            action_id = f"sky-{self._seq}"
+            self._queue.append({"action_id": action_id, "action": dict(action)})
+        return {"ok": True, "status": "ACCEPTED", "accepted": True,
+                "completed": False, "action_id": action_id,
                 "action": dict(action),
-                "reason": "已提交到界面执行队列，由主窗口在 UI 线程落地"}
+                "reason": "已受理，等待界面在 UI 线程执行（尚未完成）"}
 
     def drain(self) -> List[Dict[str, Any]]:
-        """UI 线程排水：执行全部排队动作，返回每条的执行结果。"""
+        """UI 线程排水：执行全部排队动作，返回并向监听者通知每条结果。"""
         with self._lock:
             batch, self._queue = self._queue, []
+            listeners = list(self._listeners)
         results: List[Dict[str, Any]] = []
-        for action in batch:
+        for entry in batch:
+            action = dict(entry.get("action") or {})
+            action_id = str(entry.get("action_id") or "")
             if self.executor is None:
                 res: Dict[str, Any] = {
                     "ok": False, "status": "UNAVAILABLE",
@@ -144,9 +185,17 @@ class SkyActionBus:
                 except Exception as e:  # noqa: BLE001 —— 执行失败诚实回执
                     res = {"ok": False, "status": "ERROR",
                            "reason": f"{type(e).__name__}: {e}"}
-            result = {"action": dict(action), **res}
-            self.last_result = dict(result)
+            result = {"action_id": action_id, "action": action, **res}
+            with self._lock:
+                self.last_result = dict(result)
+                if action_id:
+                    self.results[action_id] = dict(result)
             results.append(result)
+            for callback in listeners:
+                try:
+                    callback(dict(result))
+                except Exception:  # noqa: BLE001 —— 单个监听者坏了不吞掉结果
+                    continue
         return results
 
     def pending(self) -> int:

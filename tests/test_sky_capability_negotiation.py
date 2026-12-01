@@ -223,7 +223,7 @@ class TestSkyActionBus:
 
         bus = SkyActionBus(executor=executor)
         queued = bus.enqueue({"action": "tune", "satellite": "NOAA 19"})
-        assert queued["status"] == "QUEUED"
+        assert queued["status"] == "ACCEPTED" and queued["completed"] is False
         results = bus.drain()
         assert seen == [{"action": "tune", "satellite": "NOAA 19"}]
         assert results[0]["status"] == "DONE"
@@ -300,7 +300,7 @@ class TestLookAtAction:
         bus = SkyActionBus(executor=lambda a: apply_look_at(sky, a))
         queued = bus.enqueue({"action": "look_at", "az_deg": 45.0,
                               "alt_deg": 45.0})
-        assert queued["status"] == "QUEUED"
+        assert queued["status"] == "ACCEPTED" and queued["completed"] is False
         res = bus.drain()[0]
         assert res["status"] == "DONE"
         assert sky.view_state.center_az == 45.0
@@ -403,7 +403,8 @@ class TestSkyTools:
         r = real_agent.tool_registry.call("sky_track_satellite", {
             "satellite_name": "NOAA 19", "on": True,
             "downlink_hz": 137.1e6})
-        assert r.success is True and r.data["status"] == "QUEUED"
+        assert r.success is True and r.data["status"] == "ACCEPTED"
+        assert r.data["completed"] is False
         results = bus.drain()
         assert seen == [{"action": "track", "satellite": "NOAA 19",
                          "on": True, "frequency_hz": 137.1e6}]
@@ -418,7 +419,8 @@ class TestSkyTools:
             "satellite_name": "NOAA 19", "on": True,
             "downlink_hz": 137.1e6, "follow_gimbal": True,
             "record": True, "decode": True})
-        assert r.success is True and r.data["status"] == "QUEUED"
+        assert r.success is True and r.data["status"] == "ACCEPTED"
+        assert r.data["completed"] is False
         results = bus.drain()
         assert seen == [{"action": "receive", "satellite": "NOAA 19",
                          "on": True, "frequency_hz": 137.1e6,

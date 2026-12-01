@@ -40,6 +40,9 @@ STATUS_RUNNING = "running"
 STATUS_SUCCESS = "success"
 STATUS_FAILED = "failed"
 STATUS_SKIPPED = "skipped"
+# 「已受理、尚未执行」：天空动作总线返回 ACCEPTED 时使用。它既不是成功
+# 也不是失败——执行结果稍后由主窗口回灌，不得在步骤卡上画成绿色成功。
+STATUS_ACCEPTED = "accepted"
 
 # 多步工具（结果 JSON 里含子步骤，需展开投影）
 WORKFLOW_TOOLS = ("workflow_execute",)
@@ -184,6 +187,12 @@ def steps_from_chat(tool_calls: List[Dict[str, Any]],
         # 文本启发式会把 success=True 翻成 FAILED，等于第二个判定点。
         ok = tool_success(tr)
         status = STATUS_SUCCESS if ok else STATUS_FAILED
+        # 「已受理≠已完成」：天空动作在 UI 线程执行前只回 ACCEPTED，
+        # 不能画成绿色成功卡（判定仍来自 tool_success，这里只改展示态）。
+        data = tr.get("data")
+        if ok and isinstance(data, dict) \
+                and str(data.get("status", "")).upper() == "ACCEPTED":
+            status = STATUS_ACCEPTED
         err = str(tr.get("error", "") or "")
         steps.append(StepRecord(
             tool=name,

@@ -422,6 +422,7 @@ WRITE_TOOL_GRADES = {
     "gimbal_stop": (WRITE_TOOL_GRADE_HARD_GATE, "立即改变云台运动状态，属于物理机构控制"),
     "gimbal_track_satellite": (WRITE_TOOL_GRADE_HARD_GATE, "持续驱动云台跟踪卫星，长时间物理运动"),
     "gimbal_rssi_sweep": (WRITE_TOOL_GRADE_HARD_GATE, "带动定向天线逐方位物理扫描"),
+    "sky_gimbal_follow": (WRITE_TOOL_GRADE_HARD_GATE, "让云台持续跟随卫星，属于物理机构运动"),
     "mount_slew": (WRITE_TOOL_GRADE_HARD_GATE, "驱动赤道仪/望远镜物理转动，需要人工确认"),
     "ntrip_connect": (WRITE_TOOL_GRADE_HARD_GATE, "向外部 NTRIP caster 发起带凭据的网络请求"),
     "scheduler_add": (WRITE_TOOL_GRADE_HARD_GATE, "新增可自动执行工具的定时任务，等同于延迟授权"),
@@ -445,6 +446,8 @@ WRITE_TOOL_GRADES = {
     "orbit_sky_plot": (WRITE_TOOL_GRADE_CONFIRM, "PNG 落盘写操作，handler 已要求一次性 token"),
     "observation_export": (WRITE_TOOL_GRADE_CONFIRM, "把观测档案写到磁盘，会落盘且可能覆盖同名文件，需确认目标路径"),
     "sky_calibration_save": (WRITE_TOOL_GRADE_CONFIRM, "写入指向校准档案（可能覆盖同名文件），需确认目标路径"),
+    "sky_track_satellite": (WRITE_TOOL_GRADE_CONFIRM, "启动闭环跟踪会持续占用接收链并反复调谐"),
+    "sky_receive_satellite": (WRITE_TOOL_GRADE_CONFIRM, "启动接收任务会持续占用设备、录音/解码并可能驱动云台"),
     "set_ppm_correction": (WRITE_TOOL_GRADE_CONFIRM, "把晶振频偏校准值下发设备，会影响后续频率精度"),
     "switch_model": (WRITE_TOOL_GRADE_CONFIRM, "切换当前 LLM 模型，改变后续对话行为"),
     "judge_evaluate": (WRITE_TOOL_GRADE_CONFIRM, "调用外部 LLM 评分，会产生费用并外发内容"),
@@ -464,6 +467,11 @@ WRITE_TOOL_GRADES = {
     "sdr_disconnect": (WRITE_TOOL_GRADE_LOW_RISK, "释放设备是幂等安全动作"),
     "mount_abort": (WRITE_TOOL_GRADE_LOW_RISK, "中止机械运动，属安全动作"),
     "sdr_open_iq_file": (WRITE_TOOL_GRADE_LOW_RISK, "打开本地 IQ 文件作为回放源，不改动原文件"),
+    # 2026-12-01：天空动作工具此前不在名字表里，模型通道把它们当只读直接执行。
+    # 现在按「显式分级」判定（is_write_tool 读 WRITE_TOOL_GRADES），不再靠名单/正则。
+    "sky_tune_satellite": (WRITE_TOOL_GRADE_LOW_RISK, "接收调谐可随时改回，不产生发射"),
+    "sky_look_at": (WRITE_TOOL_GRADE_LOW_RISK, "只改变本机天空视图视角，不碰硬件"),
+    "sdr_preconnect": (WRITE_TOOL_GRADE_LOW_RISK, "只写入下次连接的偏好配置，可覆盖/清除"),
     "sdr_play_audio": (WRITE_TOOL_GRADE_LOW_RISK, "音频播放可随时停止"),
     "sdr_record_stop": (WRITE_TOOL_GRADE_LOW_RISK, "停止录制是安全收尾动作"),
     "sdr_ai_sweep": (WRITE_TOOL_GRADE_LOW_RISK, "自动扫频只改变接收调谐，可随时停止"),
@@ -677,7 +685,10 @@ class ToolRegistry:
             },
         }
         if write is None:
-            write = _auto_write(name, parameters)
+            # 显式分级即写工具（单一事实源）；其余再按名字模式自动判定。
+            # 这样新增写工具只要登记 WRITE_TOOL_GRADES 就会被门覆盖，
+            # 不再依赖是否记得同步 WRITE_TOOL_NAME_PATTERNS。
+            write = (name in WRITE_TOOL_GRADES) or _auto_write(name, parameters)
         self.tools[name] = {
             "definition": definition,
             "handler": handler,
@@ -690,9 +701,15 @@ class ToolRegistry:
         }
 
     def is_write_tool(self, name: str) -> bool:
-        """该注册名是否写工具（未注册返回 False）。"""
+        """该注册名是否写工具（未注册返回 False）。
+
+        判据优先看显式分级（``WRITE_TOOL_GRADES``，单一事实源），其次看注册时
+        的 ``write`` 标记。名字通配只是历史兜底，不是门的唯一依据。
+        """
         tool = self.tools.get(name)
-        return bool(tool.get("write")) if tool else False
+        if tool is None:
+            return False
+        return bool(tool.get("write")) or (name in WRITE_TOOL_GRADES)
 
     def is_parallel_safe(self, name: str) -> bool:
         """该注册名是否可与同轮其它工具并发执行（未注册返回 False）。

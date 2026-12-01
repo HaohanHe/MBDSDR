@@ -38,12 +38,10 @@ STATUS_DENIED = "denied"         # Hooks 否决
 STATUS_FAILED = "failed"         # 真失败
 STATUS_NO_MATCH = "no_match"     # 没有对应能力，不编造
 
-# 写/硬件/发射类：本地协商绝不自动执行，必须用户显式确认
-_GATED_PAT = re.compile(
-    r"(^|_)(set|tune|transmit|start|stop|write|delete|remove|arm|uplink|"
-    r"config|save|reset|clear|switch|execute|apply|launch|kill|reboot|"
-    r"record|inject|send|upload|export)(_|$)", re.I)
-_GATED_WORDS = ("发射", "上行", "写入", "删除", "保存", "重启", "控制", "设置")
+# 写/硬件/发射类：门按**工具等级**判定（tool_registry.WRITE_TOOL_GRADES +
+# is_write_tool），不再用名字正则/描述关键词猜。旧正则漏掉了
+# gimbal_point（名字里没有 set/tune/start…）与 sky_receive_satellite，
+# 导致无 API Key 时这些物理动作不经确认直接执行。
 
 # 工具名语义词 → 中文说法（通用词典，不是意图→工具的流程表）
 _TRIGGER_ZH = {
@@ -285,10 +283,20 @@ class LocalAgentBridge:
 
     # ---------------------------------------------------------------- 执行
     @staticmethod
-    def _is_gated(tool: Dict[str, Any]) -> bool:
-        name = tool["name"].lower()
-        return bool(_GATED_PAT.search(name)) or any(
-            w in (tool.get("description") or "") for w in _GATED_WORDS)
+    def _is_gated(tool: Dict[str, Any], reg: Any = None) -> bool:
+        """是否必须人工确认：**按注册表里的工具等级/写标记**判定。
+
+        无 API Key 的本地协商与模型通道必须用同一份判据，禁止另起一套
+        名字正则或描述关键词——那会漏过 ``gimbal_point`` / ``mount_slew`` /
+        ``sky_receive_satellite`` 这类不含 set/tune 的动作。
+        """
+        name = str(tool.get("name") or "")
+        if reg is not None:
+            try:
+                return bool(reg.is_write_tool(name))
+            except Exception:  # noqa: BLE001 —— 判不了就 fail-closed
+                return True
+        return bool(tool.get("write"))
 
     def _emit_hook(self, event_type: str, data: Dict[str, Any]) -> Optional[Dict]:
         hm = getattr(self.agent, "hook_manager", None)
@@ -394,7 +402,7 @@ class LocalAgentBridge:
             args = dict(raw_args or {})
             call_args = {k: v for k, v in args.items() if k not in GATE_PARAMS}
             token = str(args.get("confirm_token") or args.get("tx_token") or "")
-            gated = self._is_gated(tool)
+            gated = self._is_gated(tool, reg)
             decision = None
             veto = self._emit_hook("agent.tool_call",
                                    {"tool": name, "args": call_args,

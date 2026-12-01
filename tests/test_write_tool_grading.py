@@ -73,7 +73,7 @@ def _call(reg: ToolRegistry, name: str, args=None):
 def test_all_write_tools_are_graded(agent):
     writes = {name for name, tool in agent.tool_registry.tools.items()
               if tool.get("write")}
-    assert len(writes) == 100, "写工具总数变化时需同步补分级并更新此断言"
+    assert len(writes) == 106, "写工具总数变化时需同步补分级并更新此断言"
 
     missing = sorted(writes - set(WRITE_TOOL_GRADES))
     assert missing == [], f"未分级写工具必须列名：{missing}"

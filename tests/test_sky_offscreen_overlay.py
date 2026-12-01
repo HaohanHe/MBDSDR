@@ -274,7 +274,7 @@ def test_look_at_action_really_moves_the_view(app):
     bus = SkyActionBus(executor=lambda a: apply_look_at(v, a))
     queued = bus.enqueue({"action": "look_at", "az_deg": 90.0,
                           "alt_deg": 10.0, "fov_deg": 30.0})
-    assert queued["status"] == "QUEUED"
+    assert queued["status"] == "ACCEPTED" and queued["completed"] is False
     res = bus.drain()[0]
     assert res["status"] == "DONE", res
     assert abs(v.view_state.center_az - 90.0) < 1e-6

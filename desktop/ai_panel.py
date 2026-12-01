@@ -1198,6 +1198,32 @@ class AIPanel(QWidget):
             f' border-radius: 4px; font-size: 8pt; color: {c["sys_text"]};'
             f'">{_esc(text)}</div>')
 
+    def append_sky_action_result(self, result: Dict[str, Any]) -> None:
+        """把天空动作的**执行结果**写进对话（定时器排水后调用）。
+
+        ``ACCEPTED`` 只是受理；这里收到的是执行器真正跑过后的结果。
+        失败必须落到对话里，而不是只写状态栏——否则用户看到成功卡、
+        模型也拿不到原因。
+        """
+        if not isinstance(result, dict):
+            return
+        action = str((result.get("action") or {}).get("action", "") or "")
+        label = {"tune": "调谐", "track": "跟踪",
+                 "gimbal_follow": "云台跟随", "receive": "接收",
+                 "look_at": "视角"}.get(action, action or "天空动作")
+        status = str(result.get("status") or "")
+        ok = bool(result.get("ok"))
+        reason = str(result.get("reason") or "").strip()
+        if ok:
+            text = f"{label}执行结果：已完成（{status or 'DONE'}）"
+            if reason:
+                text += f"｜{reason}"
+        else:
+            text = f"{label}执行结果：未完成（{status or 'ERROR'}）"
+            text += f"｜{reason}" if reason else "｜执行器未给出原因"
+            text += "。请按原因修正后重试。"
+        self._add_system_message(text)
+
     # ── 执行步骤卡（字段语义对齐 cpp StepResult / mobile TaskStep）─────
 
     def _append_step_card(self, step: ai_steps.StepRecord):
@@ -1210,12 +1236,14 @@ class AIPanel(QWidget):
             ai_steps.STATUS_SUCCESS: _t["status_success"],
             ai_steps.STATUS_FAILED: _tok().status_color("danger", bg=_t["card_1"]),
             ai_steps.STATUS_RUNNING: _tok().status_color("warning", bg=_t["card_1"]),
+            ai_steps.STATUS_ACCEPTED: _tok().status_color("warning", bg=_t["card_1"]),
             ai_steps.STATUS_SKIPPED: _t["disabled_gray"],
         }.get(step.status, _t["text_muted"])
         status_label = {
             ai_steps.STATUS_SUCCESS: "OK",
             ai_steps.STATUS_FAILED: "FAIL",
             ai_steps.STATUS_RUNNING: "运行中",
+            ai_steps.STATUS_ACCEPTED: "已受理·未完成",
             ai_steps.STATUS_SKIPPED: "跳过",
         }.get(step.status, step.status)
 
