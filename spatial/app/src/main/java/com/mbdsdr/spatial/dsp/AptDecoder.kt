@@ -296,10 +296,26 @@ class AptDecoder(private val audioRateHz: Int) {
                 if (clean) cleanLocked++
             }
         }
-        val starts = centers.map { it - half }.filter { it >= 0 && it + LINE_SAMPLES <= n }
-            .distinct().sorted().toIntArray()
         val lock = if (expected == 0) 0.0 else cleanLocked.toDouble() / expected
-        return Pair(starts, lock)
+        val starts = centers.map { it - half }.distinct().sorted()
+        // APT 每行有两个完全相同的 sync（A/B），互相关无法区分 A/B 相位。
+        // 若锚点落在 B sync，A/B 通道会被交换，且 B 通道相对 A 错一行。
+        // 定相规则（与 Python 自检同口径）：两个候选相位里取「离录制开头
+        // 最近的 sync」——行首位置更小的那个，不随中间最强峰落点漂移。
+        var phased = starts
+        if (phased.isNotEmpty()) {
+            val sameFirst = phased.firstOrNull { it >= 0 }
+            val alt = phased.map { it - LINE_SAMPLES / 2 }.filter { it >= 0 }.sorted()
+            if (alt.isNotEmpty() &&
+                (sameFirst == null || alt.first() < sameFirst)
+            ) {
+                phased = alt
+            }
+        }
+        return Pair(
+            phased.filter { it >= 0 && it + LINE_SAMPLES <= n }.toIntArray(),
+            lock,
+        )
     }
 
     /** 2%–98% 分位定标到 0..255。 */

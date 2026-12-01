@@ -78,6 +78,11 @@ _SYNC_WORD = np.concatenate([
     [0.0],                                  # 第 39 像素：尾随黑
 ])
 
+# 行同步检测阈值（模块常量，供自检做「改错阈值必须失败」的反证）。
+# 归一化互相关真 sync 峰 ≈ sqrt(38)≈6.2，纯噪声 <3.5。
+APT_SYNC_PEAK_H = 4.0
+APT_SYNC_ANCHOR_H = 5.0
+
 
 # --------------------------------------------------------------------------- #
 # FIR 滤波（Kaiser 窗 sinc，标准 FIR 设计）
@@ -170,16 +175,20 @@ def synthesize_test_images(n_lines: int = 80) -> Tuple[np.ndarray, np.ndarray]:
 
 def synthesize_apt_audio(image_a: np.ndarray, image_b: np.ndarray,
                          fs: int = 24000, noise_std: float = 0.0,
-                         rng: Optional[np.random.Generator] = None) -> np.ndarray:
-    """把 A/B 图像逐行 AM 调制到 2400Hz 副载波实音频（fs，默认 24kHz）。
+                         rng: Optional[np.random.Generator] = None,
+                         subcarrier_hz: float = APT_SUBCARRIER) -> np.ndarray:
+    """把 A/B 图像逐行 AM 调制到副载波实音频（fs，默认 24kHz）。
 
     卫星端用视频幅度调制 2400Hz 副载波，幅度=亮度。
     合成器产生可被 decode_apt() 完整往返解调的测试音频（合成信号，非硬件）。
+    [subcarrier_hz] 仅供自检做频偏/错误副载波反证，默认仍为 2400 Hz。
     """
     if rng is None:
         rng = np.random.default_rng(0)
     if fs < 8000:
         raise ValueError("音频采样率需 ≥8kHz 以承载 2400Hz 副载波")
+    if not (0.0 < subcarrier_hz < fs / 2.0):
+        raise ValueError(f"副载波需在 (0, fs/2) 内：{subcarrier_hz} Hz @ fs={fs}")
     n_lines = min(len(image_a), len(image_b))
     gray = np.concatenate([build_apt_line(image_a[i], image_b[i])
                            for i in range(n_lines)])
@@ -189,7 +198,7 @@ def synthesize_apt_audio(image_a: np.ndarray, image_b: np.ndarray,
                      0, len(amp_video) - 1)
     amp_aud = amp_video[px_idx]
     t = np.arange(n_aud) / float(fs)
-    audio = amp_aud * np.cos(2.0 * np.pi * APT_SUBCARRIER * t)
+    audio = amp_aud * np.cos(2.0 * np.pi * subcarrier_hz * t)
     if noise_std:
         audio = audio + noise_std * rng.standard_normal(len(audio))
     peak = np.max(np.abs(audio)) or 1.0
@@ -241,7 +250,7 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
     corr = np.convolve(v / norm, tpl[::-1], mode="same")
     # min_distance = samples_per_row*8/10
     min_dist = int(APT_LINE_SAMPLES * 0.8)
-    PEAK_H = 4.0      # 真 sync 相关峰 ≈ sqrt(38)≈6.2，噪声 <3.5
+    PEAK_H = APT_SYNC_PEAK_H   # 真 sync 相关峰 ≈ sqrt(38)≈6.2，噪声 <3.5
     peaks, props = find_peaks(corr, height=PEAK_H, distance=min_dist)
     if len(peaks) == 0:
         return np.array([], dtype=np.int64), 0.0
@@ -254,7 +263,7 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
     else:
         ai = int(np.argmax(props["peak_heights"]))
     anchor_c = peaks[ai]
-    if props["peak_heights"][ai] < 5.0:
+    if props["peak_heights"][ai] < APT_SYNC_ANCHOR_H:
         return np.array([], dtype=np.int64), 0.0
 
     edge_guard = APT_LINE_SAMPLES
@@ -282,6 +291,21 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
     centers = sorted(set(centers))
     lock_ratio = clean_locked / max(expected, 1)
     starts = np.array(sorted(c - half for c in centers), dtype=np.int64)
+
+    # APT 每行有两个完全相同的 sync（A/B），互相关无法区分 A/B 相位。
+    # 若锚点落在 B sync，A/B 通道会被交换，且 B 通道相对 A 错一行。
+    # 定相规则：取两个候选相位（相差半行）中「离录制开头最近的 sync」——
+    # 即行首位置更小的那个。从行首开始/中途开始的录制都会稳定锁到录制中
+    # 第一个出现的 sync，不随中间最强峰落点漂移。
+    if len(starts):
+        same = starts[starts >= 0]
+        alt = (starts - APT_LINE_SAMPLES // 2)
+        alt = alt[alt >= 0]
+        if len(alt) and (not len(same) or int(alt[0]) < int(same[0])):
+            starts = alt
+
+    # 负行首在 numpy 切片里会从尾部回绕，必须丢弃；同时保证整行在缓冲内。
+    starts = starts[(starts >= 0) & (starts + APT_LINE_SAMPLES <= n_v)]
     return starts, lock_ratio
 
 

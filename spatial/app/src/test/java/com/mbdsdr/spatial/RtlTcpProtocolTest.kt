@@ -25,6 +25,11 @@ class RtlTcpProtocolTest {
             bytes(0x02, 0x00, 0x24, 0x9F, 0x00),
             RtlTcpProtocol.setSampleRate(2_400_000),
         )
+        // 250 kS/s 低档：0x0003D090，确认新增档位真的能编码进 0x02 命令。
+        assertArrayEquals(
+            bytes(0x02, 0x00, 0x03, 0xD0, 0x90),
+            RtlTcpProtocol.setSampleRate(250_000),
+        )
         assertArrayEquals(bytes(0x03, 0x00, 0x00, 0x00, 0x01),
             RtlTcpProtocol.setGainMode(manual = true))
         assertArrayEquals(bytes(0x03, 0x00, 0x00, 0x00, 0x00),

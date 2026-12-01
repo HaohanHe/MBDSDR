@@ -76,7 +76,7 @@ class RecordedAptDecoderTest {
     }
 
     /** APT 的真实频偏约 ±17 kHz。 */
-    private fun fmIq8(audio: ShortArray): ByteArray {
+    private fun fmIq8(audio: ShortArray, iqRate: Int = this.iqRate): ByteArray {
         val n = (audio.size.toLong() * iqRate / audioRate).toInt()
         val out = ByteArray(n * 2)
         val step = 2.0 * PI / iqRate
@@ -92,8 +92,10 @@ class RecordedAptDecoderTest {
         return out
     }
 
-    private fun writeRecording(dir: File, iq: ByteArray): File {
-        val file = File(dir, "iq_137.100MHz_192ksps_20261129T000000Z.wav")
+    private fun writeRecording(dir: File, iq: ByteArray,
+                               iqRate: Int = this.iqRate): File {
+        val ksps = iqRate / 1000
+        val file = File(dir, "iq_137.100MHz_${ksps}ksps_20261129T000000Z.wav")
         val recorder = IqWavRecorder.open(file, iqRate)
         try {
             recorder.write(iq, 0, iq.size)
@@ -116,6 +118,25 @@ class RecordedAptDecoderTest {
             assertTrue("行数过少：${apt?.lines}", (apt?.lines ?: 0) >= 8)
             assertEquals(imageLen, apt?.channelA?.get(0)?.size)
             assertTrue("处理时长应覆盖整段文件", result.processedSeconds > 9.0)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun decodesAptFrom250kRecording() {
+        // 250 kS/s 是新增低档：NFM 抽取到 50 kHz 后仍必须能解出 A/B。
+        val audio = aptAudio(lines = 16)
+        val dir = createTempDirectory("mbdsdr-apt-250k").toFile()
+        val file = writeRecording(dir, fmIq8(audio, iqRate = 250_000), 250_000)
+        try {
+            val result = RecordedAptDecoder.decode(file)
+            assertNull("不应有错误：${result.error}", result.error)
+            val apt = result.apt
+            assertTrue("250 kS/s 应检测到 APT：${apt?.reason}", apt?.present == true)
+            assertTrue("行数过少：${apt?.lines}", (apt?.lines ?: 0) >= 8)
+            assertEquals(imageLen, apt?.channelA?.get(0)?.size)
+            assertTrue("处理时长应覆盖整段文件", result.processedSeconds > 7.0)
         } finally {
             dir.deleteRecursively()
         }

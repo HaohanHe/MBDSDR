@@ -73,6 +73,41 @@ class AptDecoderTest {
         return Pair(a, b)
     }
 
+    /** 每行前 64 px 编码 8 bit 行号：用于检查行错位与 A/B 相位。 */
+    private fun rowCodedImages(lines: Int): Pair<Array<IntArray>, Array<IntArray>> {
+        val a = Array(lines) { row ->
+            IntArray(imageLen) { p ->
+                if (p < 64) {
+                    val bit = (row shr (7 - p / 8)) and 1
+                    if (bit == 1) 255 else 0
+                } else {
+                    ((p - 64) * 255.0 / (imageLen - 65)).roundToInt()
+                }
+            }
+        }
+        val b = Array(lines) { row ->
+            IntArray(imageLen) { p ->
+                if (p < 64) {
+                    val bit = (row shr (7 - p / 8)) and 1
+                    if (bit == 1) 0 else 255
+                } else {
+                    val band = ((p - 64) * 12) / (imageLen - 64)
+                    if (band % 2 == 0) 255 else 0
+                }
+            }
+        }
+        return Pair(a, b)
+    }
+
+    private fun rowCode(row: IntArray): Int {
+        var code = 0
+        for (i in 0 until 8) {
+            val mean = (0 until 8).sumOf { row[i * 8 + it] } / 8.0
+            code = (code shl 1) or if (mean > 127.0) 1 else 0
+        }
+        return code
+    }
+
     @Test
     fun decodesSyntheticAptIntoTwoChannels() {
         val (a, b) = testImages(lines = 60)
@@ -118,8 +153,25 @@ class AptDecoderTest {
     }
 
     @Test
-    fun noiseWithoutSyncIsRejected() {
-        var x = 12_345
+    fun rowCodeStaysAlignedAcrossSampleRates() {
+        // 24 kHz（既有单测）/ 50 kHz（250 kS/s IQ 经 NFM 抽取）/ 250 kHz 音频。
+        for (fs in intArrayOf(24_000, 50_000, 250_000)) {
+            val (a, b) = rowCodedImages(lines = 10)
+            val audio = aptAudio(a, b, fs)
+            val result = AptDecoder(fs).decode(audio, audio.size)
+            assertTrue("$fs Hz 应检测到 APT：${result.reason}", result.present)
+            val codes = result.channelA.take(4).map { rowCode(it) }
+            // 允许边缘丢一行（首行 0 或 1），但后续必须逐行 +1，不能因
+            // B sync 锚点而整体错一行或把 A/B 交换。
+            assertTrue("$fs Hz 首行行号应 ≤1，实际 ${codes.first()}",
+                codes.first() in 0..1)
+            assertEquals("$fs Hz 行号应逐行 +1：$codes", 1, codes[1] - codes[0])
+            assertEquals("$fs Hz 行号应逐行 +1：$codes", 1, codes[2] - codes[1])
+        }
+    }
+
+    @Test
+    fun noiseWithoutSyncIsRejected() {        var x = 12_345
         val noise = ShortArray(rate * 8) {
             x = (x * 1_103_515_245 + 12_345) and 0x7FFF_FFFF
             ((x % 2_000) - 1_000).toShort()

@@ -46,6 +46,7 @@ import com.mbdsdr.spatial.sdr.SdrBookmarkCodec
 import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.dsp.SstvVisDetector
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
+import com.mbdsdr.spatial.sdr.SdrSampleRates
 import com.mbdsdr.spatial.sdr.SdrSession
 import com.mbdsdr.spatial.sdr.WaterfallBuffer
 import com.mbdsdr.spatial.sdr.iqWavSummary
@@ -113,6 +114,10 @@ fun SdrPanel(
     var lastDiagAtMs by remember { mutableStateOf(0L) }
     var receivedFrame by remember { mutableStateOf(false) }
     var tunedCenterHz by remember { mutableStateOf(0L) }
+    // 用户选择的采样率档位：默认仍是 2.4 MS/s；只在「开始接收」时下发。
+    var selectedSampleRateHz by remember {
+        mutableStateOf(SdrSampleRates.DEFAULT_HZ)
+    }
     var tunedSampleRateHz by remember {
         mutableStateOf(SdrSession.DEFAULT_SAMPLE_RATE_HZ)
     }
@@ -801,6 +806,11 @@ fun SdrPanel(
             status = "PPM 需为 -1000–1000 的整数（留空按 0）"
             return
         }
+        val sampleRateHz = selectedSampleRateHz
+        SdrSampleRates.validate(sampleRateHz)?.let { reason ->
+            status = "采样率不可用：$reason"
+            return
+        }
         val generation = gateway.currentConnectionGeneration()
         val operation = coordinator.beginStart() ?: return
         sessionOperation = operation
@@ -812,7 +822,7 @@ fun SdrPanel(
         pendingSession = sdr
         receivedFrame = false
         running = true
-        status = "申请授权并连接 rtl_tcp…"
+        status = "申请授权并连接 rtl_tcp…（请求采样率 ${SdrSampleRates.label(sampleRateHz)}）"
         scope.launch {
             try {
                 val info = withContext(Dispatchers.IO) {
@@ -820,7 +830,7 @@ fun SdrPanel(
                         token = st.token,
                         role = st.role,
                         centerHz = requestedHz,
-                        sampleRateHz = SdrSession.DEFAULT_SAMPLE_RATE_HZ,
+                        sampleRateHz = sampleRateHz,
                         gainTenthDb = gainTenthDb,
                         ppm = ppm,
                     )
@@ -840,6 +850,7 @@ fun SdrPanel(
                 val connectionText = "已连接 ${info.endpointHost}:${info.endpointPort}" +
                     " · tuner ${info.tunerType}" +
                     " · 中心 ${SdrFormat.formatCenterMhz(info.centerHz)}" +
+                    " · 采样率 ${SdrSampleRates.label(info.sampleRateHz)}（已下发）" +
                     " · 跨度 ${SdrFormat.formatSpanMhz(info.sampleRateHz / 2.0)}" +
                     " · 增益 ${SdrFormat.formatGainDb(gainTenthDb)}" +
                     " · PPM $ppm"
@@ -1134,6 +1145,44 @@ fun SdrPanel(
                 )
             }
         }
+        Text(
+            text = "采样率档位（默认 2.4 MS/s）",
+            style = PicoTheme.typography.bodySmall,
+            color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+        )
+        SdrSampleRates.all.chunked(3).forEach { chunk ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                chunk.forEach { option ->
+                    Button(
+                        onClick = {
+                            selectedSampleRateHz = option.hz
+                            status = if (session != null) {
+                                "已选 ${option.label}；当前会话仍为 " +
+                                    "${SdrSampleRates.label(tunedSampleRateHz)}，" +
+                                    "停止后重新开始生效"
+                            } else {
+                                "已选 ${option.label}；点「开始接收」下发"
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = if (selectedSampleRateHz == option.hz) {
+                                "[${option.label}]"
+                            } else {
+                                option.label
+                            },
+                            style = PicoTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = "250 kS/s 可覆盖 APT ±17 kHz，120 s 约 60 MB（2.4 MS/s 约 576 MB）。" +
+                "档位在「开始接收」时下发；rtl_tcp 不回读实际值。",
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

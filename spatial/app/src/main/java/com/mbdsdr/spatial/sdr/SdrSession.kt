@@ -587,8 +587,8 @@ class SdrSession(
         private const val RENEWAL_WINDOW_SECONDS = 30.0
         private const val MIN_RENEWAL_INTERVAL_SECONDS = 5.0
 
-        /** 默认采样率（Hz）：rtl_tcp 常用档。 */
-        const val DEFAULT_SAMPLE_RATE_HZ = 2_400_000
+        /** 默认采样率（Hz）：rtl_tcp 常用档，默认仍为 2.4 MS/s。 */
+        const val DEFAULT_SAMPLE_RATE_HZ = SdrSampleRates.DEFAULT_HZ
 
         /** 默认 FFT 点数（2 的幂）。 */
         const val DEFAULT_FFT_SIZE = 1024
