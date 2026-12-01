@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.audio.LiveAudioSink
+import com.mbdsdr.spatial.appLifecycle
 import com.mbdsdr.spatial.audio.SpatialAudioAnchor
 import com.mbdsdr.spatial.dsp.AmDemodulator
 import com.mbdsdr.spatial.dsp.AptDecoder
@@ -784,6 +785,29 @@ fun SdrPanel(
                 if (buffer.isFull) aptText = "$aptText · 已到 60 s 上限，点「停止 APT」重开"
             }
         }
+    }
+
+    // 应用退到后台：把能停的都停掉，回到前台不自动续跑（射频与录制都要人再确认）。
+    // 用生命周期回调而不是 LaunchedEffect：Activity STOP 后 Compose 帧时钟会暂停。
+    DisposableEffect(Unit) {
+        val onBackground = {
+            if (playing) stopPlayback("已退到后台，频谱回放已停止")
+            offlineJob?.let { job ->
+                job.cancel()
+                offlineJob = null
+                offlineText = "已退到后台，离线解码已取消"
+            }
+            offlineAptJob?.let { job ->
+                job.cancel()
+                offlineAptJob = null
+                offlineAptText = "已退到后台，离线解码已取消"
+            }
+            if (recording) stopRecording()
+            if (listening) stopListening("已退到后台，已停止收听")
+            if (running || pendingSession != null) stop()
+        }
+        appLifecycle.addBackgroundAction(onBackground)
+        onDispose { appLifecycle.removeBackgroundAction(onBackground) }
     }
 
     DisposableEffect(coordinator) {

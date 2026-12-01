@@ -1,6 +1,7 @@
 package com.mbdsdr.spatial
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -55,6 +56,7 @@ import com.pico.spatial.tracking.hand.HandTrackingData
 import com.pico.spatial.tracking.hand.HandTrackingProvider
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicBoolean
 import java.time.format.DateTimeFormatter
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
@@ -348,6 +350,9 @@ private class ImmersiveClock(startUnix: Long) {
     var unix by mutableStateOf(startUnix)
     val minute = derivedStateOf { unix / 60 }
 }
+
+/** 手部 AimPose 反解出的一个瞬时方向；高频写入，不直接参与整屏组合。 */
+private data class HandAim(val az: Double, val alt: Double)
 
 private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -1100,8 +1105,29 @@ class SpatialApplication : Application() {
         super.onCreate()
         // host/port/deviceId 落盘；配对码与 token 仍只在进程内。
         appState.gateway.bindPairingStore(SharedPrefsGatewayPairingStore(this))
-        // 配对后进程级轮询 /status、/passes；网关面板没打开也保持新鲜。
-        appState.gateway.startPolling()
+        // 数所有 Activity（含 SDK 托管的多窗口/Stage），而不是只数两个自定义入口类。
+        registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                appLifecycle.onActivityStarted()
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                appLifecycle.onActivityStopped()
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+        // 轮询与音频随后台可见性启停：首个 Activity onStart 开始，全部 onStop 后停止。
+        appLifecycle.addForegroundAction { appState.gateway.startPolling() }
+        appLifecycle.addBackgroundAction {
+            appState.gateway.stopPolling()
+            // 包内音频是进程级资源；退到后台立即释放，回到前台不自动续播。
+            stopAudio(appState)
+        }
         // 把控制器状态同步到跨窗口共享快照，HUD 才能读到「下一过境 / 按手机指」。
         appScope.launch {
             appState.gateway.stateFlow.collect { appState.gatewaySnapshot = it }
@@ -1171,48 +1197,98 @@ private fun ImmersiveRoot(state: ObservationState) {
         else -> sites[siteIdx].third
     }
     // 手部瞄准：抬起手/食指指向天空，直接用 AimPose 射线反解方位高度。
+    // 传感器帧只写入 latest（不参与组合）；Compose 最多 10 Hz 取一次快照，
+    // 场景环标由下面的 snapshotFlow 按传感器帧直驱，避免整屏按手部帧重组。
     // 不支持/未授权时如实报状态，HUD 步进仍可用（绝不假装手部已就绪）。
-    var handAz by remember { mutableStateOf<Double?>(null) }
-    var handAlt by remember { mutableStateOf<Double?>(null) }
+    val handAimLatest = remember { mutableStateOf<HandAim?>(null) }
+    var handAimUi by remember { mutableStateOf<HandAim?>(null) }
     var handStatus by remember { mutableStateOf("未启动") }
     var followHand by remember { mutableStateOf(true) }
     val handProvider = remember { HandTrackingProvider() }
     DisposableEffect(Unit) {
+        var handRunning = false
+        val handEnabled = AtomicBoolean(false)
         val listener = DataProvider.DataListener<HandTrackingData> { data ->
-            val aim = data.rightAim?.takeIf { it.isReady } ?: data.leftAim?.takeIf { it.isReady }
-            if (aim != null) {
-                val (alt, az) = SkyOrientation.azAltFromWorld(
-                    aim.aimPose.rotation.rotateVector(Vector3.FORWARD),
-                )
-                handAlt = alt
-                handAz = az
-            } else {
-                // 手离开视野就清掉旧方向：不能拿上一帧的指向继续冒充「正在指」。
-                handAz = null
-                handAlt = null
+            if (handEnabled.get()) {
+                val aim = data.rightAim?.takeIf { it.isReady } ?: data.leftAim?.takeIf { it.isReady }
+                handAimLatest.value = aim?.let {
+                    val (alt, az) = SkyOrientation.azAltFromWorld(
+                        it.aimPose.rotation.rotateVector(Vector3.FORWARD),
+                    )
+                    HandAim(az, alt)
+                }
             }
         }
-        handProvider.addListener(listener)
-        val started = runCatching { handProvider.start() }.getOrNull()
-        handStatus = when {
-            handProvider.supportState == DataProvider.SupportState.WITHOUT_PERMISSION ->
-                "手部追踪未授权"
-            handProvider.supportState == DataProvider.SupportState.DEVICE_NOT_SUPPORTED ->
-                "设备不支持手部追踪"
-            handProvider.supportState == DataProvider.SupportState.NOT_IN_FULL_SPACE ->
-                "手部追踪需 Full Space"
-            started == DataProvider.StartResult.SUCCESS -> "手部追踪已就绪"
-            started == DataProvider.StartResult.PENDING -> "手部追踪启动中"
-            else -> "手部追踪不可用（HUD 步进仍可用）"
+
+        fun startHand() {
+            if (handRunning) return
+            handEnabled.set(true)
+            val started = runCatching { handProvider.start() }.getOrNull()
+            handRunning = started == DataProvider.StartResult.SUCCESS ||
+                started == DataProvider.StartResult.PENDING
+            handStatus = when {
+                handProvider.supportState == DataProvider.SupportState.WITHOUT_PERMISSION ->
+                    "手部追踪未授权"
+                handProvider.supportState == DataProvider.SupportState.DEVICE_NOT_SUPPORTED ->
+                    "设备不支持手部追踪"
+                handProvider.supportState == DataProvider.SupportState.NOT_IN_FULL_SPACE ->
+                    "手部追踪需 Full Space"
+                started == DataProvider.StartResult.SUCCESS -> "手部追踪已就绪"
+                started == DataProvider.StartResult.PENDING -> "手部追踪启动中"
+                else -> "手部追踪不可用（HUD 步进仍可用）"
+            }
+            if (!handRunning) handEnabled.set(false)
         }
+
+        fun stopHand(note: String?) {
+            handEnabled.set(false)
+            if (handRunning) runCatching { handProvider.stop() }
+            handRunning = false
+            handAimLatest.value = null
+            handAimUi = null
+            if (note != null) handStatus = note
+        }
+
+        // 关键启停走前后台回调：Activity STOP 后 Compose 帧时钟会暂停，
+        // 只靠 LaunchedEffect 可能等不到执行；回调在 onStop 里同步跑。
+        val onForeground = { startHand() }
+        val onBackground = { stopHand("已退到后台，手部追踪暂停") }
+        handProvider.addListener(listener)
+        appLifecycle.addForegroundAction(onForeground)
+        appLifecycle.addBackgroundAction(onBackground)
+        if (appLifecycle.isForeground()) startHand()
         onDispose {
+            appLifecycle.removeForegroundAction(onForeground)
+            appLifecycle.removeBackgroundAction(onBackground)
             handProvider.removeListener(listener)
-            handProvider.stop()
+            stopHand(null)
             state.spatialAudio.unbindScene("沉浸天球")
         }
     }
-    val effectiveAz = if (followHand) handAz ?: aimAz else aimAz
-    val effectiveAlt = if (followHand) handAlt ?: aimAlt else aimAlt
+    // UI 侧降频：手不动不改，动了最多每 100 ms 更新一次，且变化 <0.5° 不重组。
+    // 手部关闭时不再把手部帧写进组合，整屏连 10 Hz 的重组都不发生。
+    val followHandNow by rememberUpdatedState(followHand)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(100)
+            val latest = handAimLatest.value
+            val shown = handAimUi
+            if (!followHandNow) {
+                if (shown != null) handAimUi = null
+                continue
+            }
+            if (latest == null) {
+                if (shown != null) handAimUi = null
+            } else if (shown == null ||
+                kotlin.math.abs(latest.az - shown.az) >= 0.5 ||
+                kotlin.math.abs(latest.alt - shown.alt) >= 0.5
+            ) {
+                handAimUi = latest
+            }
+        }
+    }
+    val effectiveAz = if (followHand) handAimUi?.az ?: aimAz else aimAz
+    val effectiveAlt = if (followHand) handAimUi?.alt ?: aimAlt else aimAlt
 
     // 连续过境跟踪：权威端给 24 点 SGP4 轨迹，头显只做时间插值，不外推。
     var followPass by remember { mutableStateOf(false) }
@@ -1444,17 +1520,15 @@ private fun ImmersiveRoot(state: ObservationState) {
     // 也可在 HUD 点「锁定指向」。锁定的是名字，不是锁定时那一刻的坐标。
     val liveTargetKey = aimedBody?.let { "body:${it.id}" } ?: aimed?.let { "star:$it" }
     val targetKeyNow by rememberUpdatedState(liveTargetKey)
-    val handAzNow by rememberUpdatedState(handAz)
-    val handAltNow by rememberUpdatedState(handAlt)
-    val followHandNow by rememberUpdatedState(followHand)
+    val handAimNow by rememberUpdatedState(handAimUi)
+    val lockedNow by rememberUpdatedState(lock != null)
     LaunchedEffect(liveTargetKey, followHand, lock, autoLockSuppressed) {
         val key = liveTargetKey ?: return@LaunchedEffect
         if (!followHand || lock != null || key == autoLockSuppressed) return@LaunchedEffect
         delay(1_200)
         if (!followHandNow || lock != null || targetKeyNow != key) return@LaunchedEffect
-        val az = handAzNow ?: return@LaunchedEffect
-        val alt = handAltNow ?: return@LaunchedEffect
-        val target = resolveLockTarget(az, alt, nowUnix, lat, lon, "指向即选")
+        val aim = handAimNow ?: return@LaunchedEffect
+        val target = resolveLockTarget(aim.az, aim.alt, nowUnix, lat, lon, "指向即选")
         if (target?.key == key) {
             lock = target
             aimNote = "指向即选：已锁定 ${target.label}（保持指向 1.2 秒）。" +
@@ -1470,7 +1544,18 @@ private fun ImmersiveRoot(state: ObservationState) {
     }
 
     val lockPosition = lock?.let { lockAltAz(it, nowUnix, lat, lon) }
+    // 手部方向按传感器帧直驱 3D 环标：只读 State、不进入组合，不触发整屏重组。
+    LaunchedEffect(skyBuilt, holder) {
+        if (!skyBuilt) return@LaunchedEffect
+        snapshotFlow { handAimLatest.value }.collect { aim ->
+            if (aim != null && followHandNow) {
+                holder.setAim(aim.az, aim.alt, locked = lockedNow)
+            }
+        }
+    }
+    // HUD 步进/手机指向/锁定变化仍走组合；手部在指时由上面的高频通道独占。
     LaunchedEffect(effectiveAz, effectiveAlt, lock, skyBuilt) {
+        if (followHand && handAimUi != null) return@LaunchedEffect
         holder.setAim(effectiveAz, effectiveAlt, locked = lock != null)
     }
     LaunchedEffect(lock, nowUnix / 60, lat, lon, skyBuilt) {
@@ -1891,7 +1976,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                 text = stringResource(
                     R.string.hud_aim,
                     stringResource(
-                        if (followHand && handAz != null) R.string.hud_aim_hand else R.string.hud_aim_hud,
+                        if (followHand && handAimUi != null) R.string.hud_aim_hand else R.string.hud_aim_hud,
                     ),
                     Math.round(effectiveAz).toInt(),
                     Math.round(effectiveAlt).toInt(),

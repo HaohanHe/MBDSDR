@@ -8,6 +8,7 @@ import com.mbdsdr.spatial.sdr.SdrFormat
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -991,7 +992,7 @@ class GatewayController(
     companion object {
         /** 轮询间隔 2s；允许一次慢回执，但旧快照最多冒充新鲜 6s。 */
         const val STATUS_TTL_MS = 6_000L
-        /** 进程级后台轮询：状态/融合 2s、过境 60s；面板没打开也照常跑。 */
+        /** 前台轮询：状态/融合 2s、过境 60s；面板没打开也照常跑，退到后台即停。 */
         const val STATUS_POLL_MS = 2_000L
         const val FUSE_POLL_MS = 2_000L
         const val PASSES_POLL_MS = 60_000L
@@ -1032,10 +1033,11 @@ class GatewayController(
     /** 只持久化 host/port/deviceId；token 仍只在进程内。 */
     private var pairingStore: GatewayPairingStore? = null
 
-    /** 进程级低频轮询；与网关面板是否可见无关。 */
+    /** 前台低频轮询；与网关面板是否可见无关，但应用退到后台必须停。 */
     private val pollScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pollMutex = Mutex()
     private var polling = false
+    private var pollJobs: List<Job> = emptyList()
 
     var state: GatewayUiState
         get() = mutableState.value
@@ -1062,42 +1064,60 @@ class GatewayController(
         }
     }
 
-    /** 配对后进程级轮询：面板没打开，HUD 也持续拿到 /status 与 /passes。 */
+    /** 配对后前台轮询：面板没打开，HUD 也持续拿到 /status 与 /passes。 */
     fun startPolling() {
         synchronized(connectionLock) {
             if (polling) return
             polling = true
         }
-        pollScope.launch {
-            while (isActive) {
-                if (state.paired && !state.busy) {
-                    pollMutex.withLock {
-                        if (state.paired && !state.busy) refreshStatus(silent = true)
+        pollJobs = listOf(
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshStatus(silent = true)
+                        }
                     }
+                    delay(STATUS_POLL_MS)
                 }
-                delay(STATUS_POLL_MS)
+            },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshFuse(silent = true)
+                        }
+                    }
+                    delay(FUSE_POLL_MS)
+                }
+            },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                    delay(PASSES_POLL_MS)
+                }
+            },
+        )
+    }
+
+    /**
+     * 应用退到后台时停掉三条轮询；已在途的网络请求可能跑到超时，
+     * 但不会再安排下一轮，也不会因取消而把连接代际改坏。
+     */
+    fun stopPolling() {
+        val jobs = synchronized(connectionLock) {
+            if (!polling) {
+                emptyList()
+            } else {
+                polling = false
+                pollJobs.also { pollJobs = emptyList() }
             }
         }
-        pollScope.launch {
-            while (isActive) {
-                if (state.paired && !state.busy) {
-                    pollMutex.withLock {
-                        if (state.paired && !state.busy) refreshFuse(silent = true)
-                    }
-                }
-                delay(FUSE_POLL_MS)
-            }
-        }
-        pollScope.launch {
-            while (isActive) {
-                if (state.paired && !state.busy) {
-                    pollMutex.withLock {
-                        if (state.paired && !state.busy) refreshPasses(silent = true)
-                    }
-                }
-                delay(PASSES_POLL_MS)
-            }
-        }
+        jobs.forEach { it.cancel() }
     }
 
     private fun isCurrentLocked(request: AuthenticatedRequest): Boolean =
