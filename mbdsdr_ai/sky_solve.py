@@ -59,10 +59,12 @@ import math
 import os
 import subprocess
 import tempfile
+import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 __all__ = [
     "ASTAP_ENV_VAR",
+    "ASTAP_DB_ENV_VAR",
     "DEFAULT_TIMEOUT_S",
     "MIN_SOLVE_STARS",
     "solver_status",
@@ -76,6 +78,9 @@ MIN_SOLVE_STARS: int = 8
 
 #: ASTAP 可执行文件路径的环境变量名。
 ASTAP_ENV_VAR: str = "MBDSDR_ASTAP_PATH"
+
+#: ASTAP 星表目录（``-d``）的环境变量名；缺省让 ASTAP 用自身默认数据库。
+ASTAP_DB_ENV_VAR: str = "MBDSDR_ASTAP_DB"
 
 #: ASTAP 子进程默认超时（秒）。
 DEFAULT_TIMEOUT_S: float = 10.0
@@ -217,6 +222,26 @@ def _parse_fov_image(fov_deg: Any, image_size: Any
     if width is None or height is None or width <= 0.0 or height <= 0.0:
         return None, None, f"输入非法：image_size 必须为正，收到 {image_size!r}"
     return fov, (width, height), None
+
+
+def _parse_image_size(image_size: Any
+                      ) -> Tuple[Optional[Tuple[float, float]], Optional[str]]:
+    """单独校验图像尺寸，供「无 FOV 先验」的 ASTAP 调用使用。"""
+    if image_size is None or isinstance(image_size, (str, bytes, dict)):
+        return None, (f"输入非法：image_size 必须是 (width, height)，"
+                      f"收到 {type(image_size).__name__}")
+    try:
+        size = list(image_size)
+    except TypeError:
+        return None, (f"输入非法：image_size 必须是 (width, height)，"
+                      f"收到 {type(image_size).__name__}")
+    if len(size) < 2:
+        return None, (f"输入非法：image_size 缺少 width/height"
+                      f"（收到 {len(size)} 个分量）")
+    width, height = _finite(size[0]), _finite(size[1])
+    if width is None or height is None or width <= 0.0 or height <= 0.0:
+        return None, f"输入非法：image_size 必须为正，收到 {image_size!r}"
+    return (width, height), None
 
 
 def _parse_prior(prior: Any) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
@@ -530,34 +555,71 @@ def _astap_output_file(out_base: str) -> Optional[str]:
     return None
 
 
+def _cd_from(data: Mapping[str, Any]) -> Optional[Tuple[float, float, float, float]]:
+    """从输出取 CD 矩阵；缺任一项返回 None。"""
+    vals = [_kv_float(data, name)
+            for name in ("CD1_1", "CD1_2", "CD2_1", "CD2_2")]
+    if any(v is None for v in vals):
+        return None
+    return (float(vals[0]), float(vals[1]), float(vals[2]), float(vals[3]))
+
+
+def _pixel_scale_from_cd(cd: Tuple[float, float, float, float]
+                         ) -> Optional[float]:
+    """CD 矩阵 → 像素尺度（角秒/像素）。"""
+    det = cd[0] * cd[3] - cd[1] * cd[2]
+    if not math.isfinite(det) or det == 0.0:
+        return None
+    return math.sqrt(abs(det)) * 3600.0
+
+
 def solve_astap(image_path: str,
                 image_size: Sequence[float],
-                fov_deg: float,
+                fov_deg: Optional[float] = None,
                 *,
                 astap_path: Optional[str] = None,
+                catalog_dir: Optional[str] = None,
                 prior: Optional[Mapping[str, Any]] = None,
                 observer: Optional[Mapping[str, Any]] = None,
-                timeout_s: float = DEFAULT_TIMEOUT_S) -> Dict[str, Any]:
+                timeout_s: float = DEFAULT_TIMEOUT_S,
+                min_matched_stars: Optional[int] = None,
+                horizon_optional: bool = False) -> Dict[str, Any]:
     """调用 ASTAP 外部进程解算一张图像。
 
     Args:
         image_path: 待解算的图像文件路径（ASTAP 需要图像，不是星点列表）。
         image_size: 图像尺寸 ``(width, height)``，用于从 CD 矩阵折算视场。
-        fov_deg: 视场先验（度），作为 ASTAP ``-fov`` 参数与缺省返回值。
+        fov_deg: 视场先验（度），作为 ASTAP ``-fov`` 参数；None 表示不给
+            先验，让 ASTAP 自己搜索（慢但可解）。
         astap_path: ASTAP 可执行文件路径；None 时读 ``MBDSDR_ASTAP_PATH``。
+        catalog_dir: 星表目录（ASTAP ``-d``）；None 时读
+            ``MBDSDR_ASTAP_DB``，都没有则用 ASTAP 自身默认数据库。
         prior: 先验位姿；用于把绝对解算结果折算成修正量。
         observer: 观测者位置/时刻；用于赤道→地平换算。
         timeout_s: 子进程超时（秒）。
+        min_matched_stars: 匹配星数下限；None 时不额外设限（沿用
+            ``MIN_SOLVE_STARS`` 的硬下限），给定时低于下限返回
+            ``too_few_stars``。硬下限本身不可被调到 ``MIN_SOLVE_STARS`` 以下。
+        horizon_optional: 无 observer 时允许只返回赤道解，``solved.az_deg``
+            / ``solved.alt_deg`` 为 None，而不是判失败。
 
     Returns:
-        成功返回固定契约；失败按 ``timeout`` / ``nonzero_exit`` /
-        ``parse_error`` / ``no_match`` / ``not_configured`` / ``missing_image``
-        等结构化 ``error`` 返回。ASTAP 原始输出不向上层泄漏。
+        成功返回固定契约（另含 ``ra_deg`` / ``dec_deg`` / ``rotation_deg`` /
+        ``pixel_scale_arcsec`` / ``cd`` / ``elapsed_ms``）；失败按
+        ``timeout`` / ``nonzero_exit`` / ``parse_error`` / ``no_match`` /
+        ``not_configured`` / ``missing_image`` / ``catalog_missing`` 等
+        结构化 ``error`` 返回。ASTAP 原始输出不向上层泄漏。
     """
-    fov, size, err = _parse_fov_image(fov_deg, image_size)
+    started = time.monotonic()
+
+    if fov_deg is None:
+        size, err = _parse_image_size(image_size)
+        fov = None
+    else:
+        fov, size, err = _parse_fov_image(fov_deg, image_size)
     if err is not None:
         return _fail(err, "bad_input")
-    assert fov is not None and size is not None
+    assert size is not None
 
     if not isinstance(image_path, (str, os.PathLike)):
         return _fail("ASTAP 需要图像文件路径（image_path）", "missing_image")
@@ -574,6 +636,21 @@ def solve_astap(image_path: str,
     if not os.path.isfile(exe):
         return _fail(f"ASTAP 可执行文件不存在：{exe}", "not_configured")
 
+    raw_db = catalog_dir if catalog_dir is not None \
+        else os.environ.get(ASTAP_DB_ENV_VAR)
+    db = None
+    if raw_db:
+        db = os.path.expanduser(str(raw_db))
+        if not os.path.isdir(db):
+            return _fail(f"ASTAP 星表目录不存在：{db}", "catalog_missing")
+        try:
+            has_entries = bool(os.listdir(db))
+        except OSError as exc:
+            return _fail(f"ASTAP 星表目录不可读：{type(exc).__name__}: {exc}",
+                         "catalog_missing")
+        if not has_entries:
+            return _fail(f"ASTAP 星表目录为空：{db}", "catalog_missing")
+
     prior_v, err = _parse_prior(prior)
     if err is not None:
         return _fail(f"ASTAP 解算需要先验位姿：{err}", "missing_prior")
@@ -586,8 +663,12 @@ def solve_astap(image_path: str,
 
     with tempfile.TemporaryDirectory(prefix="mbd-astap-") as workdir:
         out_base = os.path.join(workdir, "solve")
-        command = [exe, "-f", image, "-fov", f"{fov:.4f}",
-                   "-o", out_base, "-wcs", "-s", "500"]
+        command = [exe, "-f", image]
+        if fov is not None:
+            command += ["-fov", f"{fov:.4f}"]
+        command += ["-o", out_base, "-wcs", "-s", "500"]
+        if db is not None:
+            command += ["-d", db]
         try:
             proc = subprocess.run(command, capture_output=True, text=True,
                                   timeout=timeout, check=False)
@@ -627,9 +708,17 @@ def solve_astap(image_path: str,
         return _fail("ASTAP 无匹配：求解标志为假", "no_match")
 
     matches = _kv_int(data, "MATCHES", "MATCHED", "NUMSTARS", "STARS")
-    if matches is None or matches <= 0:
+    if min_matched_stars is not None:
+        floor = max(int(MIN_SOLVE_STARS), int(min_matched_stars))
+        if matches is None:
+            return _fail("ASTAP 输出缺少匹配星数，无法确认是否达到解算门槛",
+                         "too_few_stars")
+        if matches < floor:
+            return _fail((f"ASTAP 匹配星数不足：{matches} 颗，"
+                          f"至少需要 {floor} 颗"), "too_few_stars")
+    elif matches is None or matches <= 0:
         return _fail("ASTAP 输出缺少匹配星数或匹配星数为 0", "no_match")
-    if matches < MIN_SOLVE_STARS:
+    elif matches < MIN_SOLVE_STARS:
         return _fail((f"ASTAP 匹配星数不足：{matches} 颗，"
                       f"至少需要 {MIN_SOLVE_STARS} 颗"), "no_match")
 
@@ -638,8 +727,8 @@ def solve_astap(image_path: str,
         residual = _kv_float(data, "RMSE_DEG")
         if residual is not None:
             residual *= 3600.0
-    if residual is None or residual < 0.0:
-        return _fail("ASTAP 输出缺少可解析的残差", "parse_error")
+    if residual is not None and residual < 0.0:
+        return _fail("ASTAP 输出残差为负，不可信", "parse_error")
 
     roll = _kv_float(data, "ROLL", "CROTA2")
     if roll is None:
@@ -647,32 +736,62 @@ def solve_astap(image_path: str,
     if roll is None:
         return _fail("ASTAP 输出缺少横滚（ROLL/CD 矩阵）", "parse_error")
 
+    ra = _kv_float(data, "RA", "CRVAL1")
+    dec = _kv_float(data, "DEC", "CRVAL2")
+    if ra is None or dec is None:
+        return _fail("ASTAP 输出缺少 RA/Dec（CRVAL1/CRVAL2）", "parse_error")
+
     az = _kv_float(data, "AZ", "AZ_DEG", "AZIMUTH")
     alt = _kv_float(data, "ALT", "ALT_DEG", "ELEVATION")
     if az is None or alt is None:
-        ra = _kv_float(data, "RA", "CRVAL1")
-        dec = _kv_float(data, "DEC", "CRVAL2")
-        if ra is None or dec is None:
-            return _fail("ASTAP 输出缺少 RA/Dec（CRVAL1/CRVAL2）", "parse_error")
         observer_v, err = _parse_observer(observer)
         if err is not None:
-            return _fail(f"ASTAP 解算需要观测者位置/时刻：{err}",
-                         "missing_observer")
-        assert observer_v is not None
-        try:
-            az, alt = _radec_to_azalt(ra, dec, observer_v)
-        except Exception as exc:
-            return _fail(f"ASTAP 赤道→地平换算失败：{type(exc).__name__}: {exc}",
-                         "solver_error")
+            if not horizon_optional:
+                return _fail(f"ASTAP 解算需要观测者位置/时刻：{err}",
+                             "missing_observer")
+            az = alt = None
+        else:
+            assert observer_v is not None
+            try:
+                az, alt = _radec_to_azalt(ra, dec, observer_v)
+            except Exception as exc:
+                return _fail(
+                    f"ASTAP 赤道→地平换算失败：{type(exc).__name__}: {exc}",
+                    "solver_error")
 
     fov_used = _kv_float(data, "FOV")
     if fov_used is None or not (0.0 < fov_used <= 180.0):
         fov_used = _astap_fov_from_cd(data, size)
     if fov_used is None or not (0.0 < fov_used <= 180.0):
         fov_used = fov
+    if fov_used is None or not (0.0 < fov_used <= 180.0):
+        return _fail("ASTAP 输出缺少可解析的视场", "parse_error")
 
-    return _success("astap", float(az), float(alt), float(roll),
-                    int(matches), float(residual), float(fov_used), prior_v)
+    cd = _cd_from(data)
+    return {
+        "ok": True,
+        "solver": "astap",
+        "az_delta_deg": (None if az is None
+                         else _wrap180(az - prior_v["az_deg"])),
+        "alt_delta_deg": (None if alt is None
+                          else alt - prior_v["alt_deg"]),
+        "roll_delta_deg": _wrap180(roll - prior_v["roll_deg"]),
+        "matched_stars": None if matches is None else int(matches),
+        "residual_arcsec": residual,
+        "fov_deg": float(fov_used),
+        "solved": {
+            "az_deg": None if az is None else az % 360.0,
+            "alt_deg": alt,
+            "roll_deg": roll % 360.0,
+        },
+        "ra_deg": float(ra),
+        "dec_deg": float(dec),
+        "rotation_deg": float(roll) % 360.0,
+        "pixel_scale_arcsec": _pixel_scale_from_cd(cd) if cd else None,
+        "cd": list(cd) if cd is not None else None,
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "reason": "",
+    }
 
 
 def solve_frame(stars_px: Sequence[Sequence[float]],

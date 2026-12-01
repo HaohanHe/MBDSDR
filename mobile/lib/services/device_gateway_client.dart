@@ -122,11 +122,14 @@ bool isDeviceGatewayStatusEnvelope(Map<String, dynamic> data) {
 /// [stored] 表示网关真的把帧字节存进了捕获存储；[solveReported] 表示回执
 /// 带了 `capture.solve` 块；[solved] 只在 `capture.solve.solved == true`
 /// 时为真。缺字段一律按「未存/未解算」处理，绝不把上传成功当成解算成功。
+/// [deltaDeg] 是解算方向与 IMU 上报方向的球面角距（度）；只有网关同时
+/// 拿到了站址/时刻与 IMU 才可能出现，缺失就是 null，不补 0。
 typedef CaptureReportState = ({
   bool stored,
   bool solveReported,
   bool solved,
   String? reason,
+  double? deltaDeg,
 });
 
 CaptureReportState readCaptureReport(Map<String, dynamic> response) {
@@ -137,22 +140,31 @@ CaptureReportState readCaptureReport(Map<String, dynamic> response) {
   final String? reason = solve is Map && solve['reason'] is String
       ? (solve['reason'] as String).trim()
       : null;
+  final Object? delta = solve is Map ? solve['delta_deg'] : null;
   return (
     stored: image is Map && image['stored'] == true,
     solveReported: solve is Map,
     solved: solve is Map && solve['solved'] == true,
     reason: reason == null || reason.isEmpty ? null : reason,
+    deltaDeg: delta is num ? delta.toDouble() : null,
   );
 }
 
-/// 把回执翻成界面上一句话：明确「已上传/未上传」与「已解算/未解算」。
+/// 把回执翻成界面上一句话：明确「已存帧/未存帧」与「已解算/未解算」。
+///
+/// 已解算时优先给「偏差 x.x°」（解算方向与 IMU 的球面角距）；网关没有
+/// 站址/时刻算不出偏差时如实写「偏差未知」，不补 0。
 String captureReportNote(Map<String, dynamic> response) {
   final CaptureReportState state = readCaptureReport(response);
   if (!state.stored) return '已发送 · 网关未存帧 · 未解算';
-  if (state.solved) return '已上传 · 已解算';
   if (!state.solveReported) return '已上传 · 未解算（网关未回报解算状态）';
-  final String reason = state.reason ?? '网关未给出原因';
-  return '已上传 · 未解算：$reason';
+  if (!state.solved) {
+    final String reason = state.reason ?? '网关未给出原因';
+    return '未解算：$reason';
+  }
+  final double? delta = state.deltaDeg;
+  if (delta == null) return '已解算 · 偏差未知（缺站址或 IMU）';
+  return '已解算 · 偏差 ${delta.toStringAsFixed(1)}°';
 }
 
 class DeviceGatewayClient {

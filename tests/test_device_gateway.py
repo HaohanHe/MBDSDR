@@ -1447,12 +1447,15 @@ def test_spectrum_builder_marks_nan_and_stale():
                      "powers_db": [-90.0]})()
 
 
-def test_capture_solve_status_is_explicitly_unsolved():
-    """上传成功 ≠ 解算成功：网关必须回报 solved=False 并给原因。"""
+def test_capture_solve_status_reports_missing_backend(monkeypatch):
+    """能力探测必须说清缺什么：没装 ASTAP 时给 binary_missing，不装成可用。"""
+    monkeypatch.delenv("MBDSDR_ASTAP_PATH", raising=False)
+    monkeypatch.delenv("MBDSDR_ASTAP_DB", raising=False)
     status = capture_solve_status()
     assert status["schema"] == "mbdsdr.capture-solve/1"
-    assert status["status"] == "unavailable"
     assert status["solved"] is False
-    assert "未解算" in status["reason"]
+    assert status["status"] == "unavailable"
+    assert status["error"] == "binary_missing"
+    assert "ASTAP" in status["reason"]
 
 

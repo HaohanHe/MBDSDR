@@ -15,8 +15,10 @@
    只有 `lens/eyepiece` 能 `POST /pose`。`/pose` 可带可选 `capture`
    （`mbdsdr.camera-capture/1`：拍摄时刻 + 设备/镜头标识 + 帧 SHA/尺寸 + base64
    JPEG）；图像字节移入有界内存存储，`/poses` 只回元数据，原图走
-   `GET /captures/<frame_id>`。**没有任何写硬件/改站址/调谐端点**——
-   那些仍归桌面权威端。
+   `GET /captures/<frame_id>`。存帧后会调用外置解算桥（第一阶段 ASTAP），
+   回执里的 `capture.solve` 带**真实**结果或具体失败原因（未装 ASTAP /
+   星表缺 / 超时 / 星点太少），不再统一写 `unavailable`。**没有任何写
+   硬件/改站址/调谐端点**——那些仍归桌面权威端。
 4. **多机融合**：`/fuse` 把两条位姿喂给 `sky_pointing.fuse_poses`（与
    `sky_pose_fuse` 工具同一内核）；不可用时 `valid=false` + 原因，不猜朝向。
    目镜可选带 `identification`（星名/HIP/角距），**只存不融合**，
@@ -104,7 +106,9 @@ POSE_MAX_AGE_S = 300.0
 _POSES_LIMIT = 64
 #: 手机相机观测帧（挂在 `sky-pose/1.capture`）的稳定 schema。
 CAPTURE_SCHEMA = "mbdsdr.camera-capture/1"
-#: 帧到达网关后的解算状态（挂在 `sky-pose/1.capture.solve`）的稳定 schema。
+#: 帧解算回执（挂在 `sky-pose/1.capture.solve`）的稳定 schema。
+#: `solved=true` 时含中心 RA/Dec、地平方位/俯仰、旋转角、像素尺度、
+#: 匹配星数、耗时与相对 IMU 的 `delta_deg`；失败带 `error`/`reason`。
 CAPTURE_SOLVE_SCHEMA = "mbdsdr.capture-solve/1"
 #: 单帧解码后的上限；更大一律拒收，不截断、不下采样冒充原图。
 CAPTURE_MAX_BYTES = 1024 * 1024
@@ -682,22 +686,49 @@ def _validate_capture(payload: Any,
     }, ""
 
 
-def capture_solve_status() -> Dict[str, Any]:
-    """帧到达网关后的解算状态（诚实边界）。
+def capture_solve_status(config: Any = None) -> Dict[str, Any]:
+    """解算后端能力（不是某一帧的解算结果）。
 
-    本版网关只做校验与存帧：没有星点检测入口，`sky_solve.solve_frame`
-    的输入是星点质心/外部 ASTAP 路径，而不是原始 JPEG。因此这里如实回报
-    `unavailable`，让手机界面写「未解算」，绝不把上传成功当解算成功。
+    只回答「现在能不能解算、不能的话缺什么」：ASTAP 二进制/星表目录由
+    ``sky_solve_bridge.astap_availability`` 探测。某帧是否真的解出来，看
+    `/pose` 回执里的 ``capture.solve.solved``。
     """
+    from .sky_solve_bridge import astap_availability, resolve_config
+
+    cfg = config if config is not None else resolve_config()
+    availability = astap_availability(cfg)
+    if availability["available"]:
+        return {
+            "schema": CAPTURE_SOLVE_SCHEMA,
+            "status": "ready",
+            "solved": False,
+            "solver": "astap",
+            "error": "",
+            "reason": "",
+        }
     return {
         "schema": CAPTURE_SOLVE_SCHEMA,
         "status": "unavailable",
         "solved": False,
-        "reason": (
-            "网关已存帧但未解算：本版没有星点检测入口，"
-            "sky_solve 需要星点质心或外部 ASTAP"
-        ),
+        "solver": None,
+        "error": availability["error"],
+        "reason": availability["reason"],
     }
+
+
+def _default_capture_solver(timeout_s: float):
+    """网关默认解算器：ASTAP 外置（第一阶段正式路径）。
+
+    没有安装/配置 ASTAP 时，桥会如实返回 ``binary_missing``，不会把
+    「存帧成功」写成「已解算」。
+    """
+    from .sky_solve_bridge import solve_capture_frame
+
+    def solver(frame_bytes: bytes, metadata: Dict[str, Any]) -> Dict[str, Any]:
+        return solve_capture_frame(frame_bytes, metadata, backend="astap",
+                                   timeout_s=timeout_s)
+
+    return solver
 
 
 def _validate_pose(payload: Any, device: Device,
@@ -805,7 +836,12 @@ class DeviceGateway:
                  rtl_tcp_provider: Optional[Callable[[], Tuple[str, int]]] = None,
                  desktop_sdr_busy: Optional[Callable[[], bool]] = None,
                  sdr_arbitration_lock: Optional[threading.RLock] = None,
-                 allow_live: bool = False):
+                 allow_live: bool = False,
+                 capture_solver: Optional[Callable[[bytes, Dict[str, Any]],
+                                                   Dict[str, Any]]] = None,
+                 site_provider: Optional[Callable[[], Optional[Dict[str, Any]]]]
+                 = None,
+                 capture_solve_timeout_s: float = 10.0):
         self.host = _validate_bind(host, allow_lan)
         self.port = int(port)
         self.allow_lan = bool(allow_lan)
@@ -829,6 +865,13 @@ class DeviceGateway:
         #: `/poses` 只回元数据；原图走 `GET /captures/<frame_id>`。
         self._captures: Dict[str, Dict[str, Any]] = {}
         self._captures_lock = threading.Lock()
+        #: 帧解算器（`(bytes, metadata) -> mbdsdr.capture-solve/1`）；None
+        #: 时用 ASTAP 外置默认实现。测试可注入替身，不必装 ASTAP。
+        self._capture_solver = capture_solver
+        #: 观测站址提供者（返回 lat_deg/lon_deg/elevation_m 或 None）：
+        #: 没有站址就只能给赤道解，无法回答「和 IMU 差多少度」。
+        self._site_provider = site_provider
+        self._capture_solve_timeout_s = float(capture_solve_timeout_s)
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -866,6 +909,95 @@ class DeviceGateway:
         with self._captures_lock:
             row = self._captures.get(str(frame_id))
             return None if row is None else dict(row)
+
+    def _site_for_solve(self) -> Optional[Dict[str, Any]]:
+        """取当前站址；没配置/提供者抛错时按「未知」处理，不猜坐标。"""
+        if self._site_provider is None:
+            return None
+        try:
+            site = self._site_provider()
+        except Exception:  # noqa: BLE001 - 站址缺失只降级，不禁用解算
+            return None
+        if not isinstance(site, dict):
+            return None
+        lat = _finite(site.get("lat_deg"))
+        lon = _finite(site.get("lon_deg"))
+        if lat is None or lon is None:
+            return None
+        elev = _finite(site.get("elevation_m", 0.0))
+        return {"lat_deg": lat, "lon_deg": lon,
+                "elevation_m": 0.0 if elev is None else elev}
+
+    def _solve_capture(self, capture: Dict[str, Any],
+                       pose: Dict[str, Any]) -> Dict[str, Any]:
+        """对刚存下的帧跑解算，返回 `mbdsdr.capture-solve/1` 回执。
+
+        回执只陈述真实结果：成功才 `solved=true`；失败带机读 ``error``
+        与具体 ``reason``（ASTAP 未安装 / 星表缺 / 超时 / 星点太少 ...），
+        绝不把 HTTP 200 或「已存帧」当成「已解算」。
+        """
+        frame_id = str(capture.get("frame_id") or "")
+        row = self.capture_frame(frame_id) if frame_id else None
+        if row is None:
+            return {
+                "schema": CAPTURE_SOLVE_SCHEMA,
+                "status": "unsolved",
+                "solved": False,
+                "solver": None,
+                "reason": "网关没有该帧字节（未存帧或已淘汰），无法解算",
+                "error": "capture_not_stored",
+                "elapsed_ms": 0,
+            }
+        image = capture.get("image") or {}
+        metadata = {
+            "t_utc": pose.get("t_utc"),
+            "imu": {
+                "az_deg": pose.get("az_deg"),
+                "alt_deg": pose.get("alt_deg"),
+                "roll_deg": pose.get("roll_deg", 0.0),
+            },
+            "fov_deg": pose.get("fov_deg"),
+            "site": self._site_for_solve(),
+            "image_size": (image.get("width_px"), image.get("height_px")),
+        }
+        solver = self._capture_solver
+        if solver is None:
+            solver = _default_capture_solver(self._capture_solve_timeout_s)
+        try:
+            report = solver(row["bytes"], metadata)
+        except Exception as exc:  # noqa: BLE001 - 解算异常必须变成回执
+            return {
+                "schema": CAPTURE_SOLVE_SCHEMA,
+                "status": "unsolved",
+                "solved": False,
+                "solver": None,
+                "reason": f"解算器异常：{type(exc).__name__}: {exc}",
+                "error": "solver_error",
+                "elapsed_ms": 0,
+            }
+        if not isinstance(report, dict):
+            return {
+                "schema": CAPTURE_SOLVE_SCHEMA,
+                "status": "unsolved",
+                "solved": False,
+                "solver": None,
+                "reason": (f"解算器返回不可解析（收到 "
+                           f"{type(report).__name__}）"),
+                "error": "solver_error",
+                "elapsed_ms": 0,
+            }
+        if report.get("schema") != CAPTURE_SOLVE_SCHEMA:
+            return {
+                "schema": CAPTURE_SOLVE_SCHEMA,
+                "status": "unsolved",
+                "solved": False,
+                "solver": None,
+                "reason": (f"解算回执 schema 必须是 {CAPTURE_SOLVE_SCHEMA}，"
+                           f"收到 {report.get('schema')!r}"),
+                "error": "solver_error",
+                "elapsed_ms": 0,
+            }
+        return report
 
     def recent_poses(self) -> List[Dict[str, Any]]:
         with self._poses_lock:
@@ -992,9 +1124,9 @@ class DeviceGateway:
             capture = pose.get("capture")
             if capture is not None:
                 self._store_capture(capture, device.device_id)
-                # 解算状态随帧一起回给手机：本版只有「已存帧、未解算」，
-                # 不要用 pose 成功暗示解算成功。
-                capture["solve"] = capture_solve_status()
+                # 解算状态随帧一起回给手机：只有真解出来才 solved=true，
+                # 失败带具体原因（未装 ASTAP / 星表缺 / 超时 / 星点太少）。
+                capture["solve"] = self._solve_capture(capture, pose)
             pose["received_at"] = _iso(_utc_now())
             with self._poses_lock:
                 self._poses[device.device_id] = pose
@@ -1861,6 +1993,13 @@ def _main(argv: Optional[List[str]] = None) -> int:
                 "reason": "仅配置了 rtl_tcp 地址，未探测 dongle",
             }
 
+    def _site_for_solve():
+        la, lo, alt = _status_station()
+        if la is None or lo is None:
+            return None
+        return {"lat_deg": la, "lon_deg": lo,
+                "elevation_m": 0.0 if alt is None else alt}
+
     status_provider = build_desktop_status_provider(
         _status_station, sdr_status_provider=sdr_status_provider)
     try:
@@ -1869,7 +2008,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
                            panorama_provider=provider,
                            passes_provider=passes_provider,
                            status_provider=status_provider,
-                           rtl_tcp_provider=rtl_tcp_provider)
+                           rtl_tcp_provider=rtl_tcp_provider,
+                           site_provider=_site_for_solve)
     except ValueError as exc:
         print(f"绑定被拒绝：{exc}")
         return 2

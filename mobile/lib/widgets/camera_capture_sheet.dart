@@ -318,7 +318,7 @@ class _CameraCaptureSheetState extends State<CameraCaptureSheet>
     try {
       await callback(frame);
       if (!mounted) return;
-      setState(() => _note = '已上传姿态 + 观测帧（未解算）');
+      setState(() => _note = '已上传姿态 + 观测帧（解算状态见指天页回执）');
     } catch (e) {
       if (!mounted) return;
       setState(() => _note = '上报失败：${_shortError(e)}');

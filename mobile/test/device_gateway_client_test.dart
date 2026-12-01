@@ -448,7 +448,7 @@ void main() {
   });
 
   group('观测帧回执：上传 ≠ 解算', () {
-    test('网关存帧但未解算：明确写「已上传 · 未解算」并带原因', () {
+    test('网关存帧但未解算：明确写「未解算：原因」', () {
       final String note = captureReportNote(<String, dynamic>{
         'ok': true,
         'pose': <String, dynamic>{
@@ -456,15 +456,56 @@ void main() {
             'image': <String, dynamic>{'stored': true},
             'solve': <String, dynamic>{
               'solved': false,
-              'status': 'unavailable',
-              'reason': '网关已存帧但未解算',
+              'status': 'unsolved',
+              'error': 'binary_missing',
+              'reason': 'ASTAP 未安装或未配置',
             },
           },
         },
       });
-      expect(note, contains('已上传'));
       expect(note, contains('未解算'));
-      expect(note, contains('网关已存帧但未解算'));
+      expect(note, contains('ASTAP 未安装或未配置'));
+      expect(note, isNot(contains('已解算')));
+    });
+
+    test('已解算：显示与 IMU 的偏差角', () {
+      final String note = captureReportNote(<String, dynamic>{
+        'ok': true,
+        'pose': <String, dynamic>{
+          'capture': <String, dynamic>{
+            'image': <String, dynamic>{'stored': true},
+            'solve': <String, dynamic>{
+              'solved': true,
+              'status': 'solved',
+              'delta_deg': 7.34,
+            },
+          },
+        },
+      });
+      expect(note, '已解算 · 偏差 7.3°');
+    });
+
+    test('已解算但缺站址：偏差未知，不补 0', () {
+      final CaptureReportState state = readCaptureReport(<String, dynamic>{
+        'ok': true,
+        'pose': <String, dynamic>{
+          'capture': <String, dynamic>{
+            'image': <String, dynamic>{'stored': true},
+            'solve': <String, dynamic>{'solved': true, 'delta_deg': null},
+          },
+        },
+      });
+      expect(state.solved, isTrue);
+      expect(state.deltaDeg, isNull);
+      expect(captureReportNote(<String, dynamic>{
+        'ok': true,
+        'pose': <String, dynamic>{
+          'capture': <String, dynamic>{
+            'image': <String, dynamic>{'stored': true},
+            'solve': <String, dynamic>{'solved': true},
+          },
+        },
+      }), contains('偏差未知'));
     });
 
     test('未存帧：不能写成已上传', () {
