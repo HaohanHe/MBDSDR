@@ -16,7 +16,11 @@ android {
         versionName = libs.versions.spatialBom.get()
 
         vectorDrawables { useSupportLibrary = true }
-        ndk { abiFilters.add("arm64-v8a") }
+        // x86_64 仅用于模拟器联调（PICO 真机走 arm64-v8a），两者打包进同一 debug APK。
+        ndk {
+            abiFilters.add("arm64-v8a")
+            abiFilters.add("x86_64")
+        }
     }
 
     buildTypes {
