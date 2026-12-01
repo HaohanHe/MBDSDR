@@ -1,5 +1,7 @@
 package com.mbdsdr.spatial.sky
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.ModelComponent
@@ -134,6 +136,10 @@ class SkySphereHolder {
     var sky: Entity? = null
         private set
     private var mat: UnlitMaterial? = null
+    private var ground: Entity? = null
+    private var groundMat: UnlitMaterial? = null
+    private var fog: Entity? = null
+    private var mode: SkyDisplayMode = SkyDisplayMode.DEFAULT
     private var marker: Entity? = null
     private var lockRing: Entity? = null
     private var variant = ""
@@ -172,17 +178,27 @@ class SkySphereHolder {
 
         // 地平面：把下半球从「地下星空」变成实地。真实天球贴图仍完整保留，
         // 地面只遮住地平线以下，不裁掉上半球可看的星。
-        val groundMat = UnlitMaterial.create().apply {
+        // 透视模式下同一块地面改为「地平线透明、向下渐暗」的渐变，
+        // 既淡出地下星空，又不给真实环境盖一张不透明底板。
+        val groundMesh = MeshResource.createSphere(30f)
+        val gm = UnlitMaterial.create().apply {
             setCullingMode(MaterialCullingMode.NONE)
-            setBaseColor(Color4(0.015f, 0.022f, 0.038f, 1f))
+            setBaseColor(Color4(1f, 1f, 1f, 1f))
+            setBaseColorTextureParameter(
+                MaterialTextureParameter(
+                    groundFadeTexture(DomeOverlayParams.forMode(mode), groundTopV(groundMesh)),
+                ),
+            )
         }
-        // 半径 30 的实地球体、球心在 (0,-30,0)：球顶正好落在 y=0，
+        // 半径 30 的球体、球心在 (0,-30,0)：球顶正好落在 y=0，
         // 完全包在天球（半径 60）内部，任何向下的视线都先打到地面，
         // 不会先穿到天球内壁再看到「地下星空」。
-        val ground = ModelEntity(MeshResource.createSphere(30f), groundMat)
-        ground.components?.get(TransformComponent::class.java)?.position =
+        val ge = ModelEntity(groundMesh, gm)
+        ge.components?.get(TransformComponent::class.java)?.position =
             Vector3(0f, -30f, 0f)
-        content.addEntity(ground)
+        content.addEntity(ge)
+        ground = ge
+        groundMat = gm
 
         // 地平雾：贴着地平线的一圈半透明冷色光带，柔化天/地硬切边。
         // 只做视觉过渡，不代表真实大气消光；null 结果不影响天文计算。
@@ -192,13 +208,93 @@ class SkySphereHolder {
             setOpacity(0.35f)
             setBaseColor(Color4(0.10f, 0.16f, 0.28f, 1f))
         }
-        val fog = ModelEntity(MeshResource.createTorus(58f, 2.2f), fogMat)
-        fog.components?.get(TransformComponent::class.java)?.apply {
+        val fe = ModelEntity(MeshResource.createTorus(58f, 2.2f), fogMat)
+        fe.components?.get(TransformComponent::class.java)?.apply {
             position = Vector3(0f, 0.6f, 0f)
             // 默认圆环在 XY 平面；绕 X 转 90° 后与地平线平行。
             quaternion = Quat(0.7071068f, 0f, 0f, 0.7071068f)
         }
-        content.addEntity(fog)
+        content.addEntity(fe)
+        fog = fe
+        applyMode(mode)
+    }
+
+    /**
+     * 应用显示模式。可重复调用；实体尚未建好时只记住模式，build 末尾再套用。
+     *
+     * 只改材质/可见性，不重建网格：切换模式不需要重新加载天球贴图。
+     */
+    fun applyMode(newMode: SkyDisplayMode) {
+        mode = newMode
+        val p = DomeOverlayParams.forMode(newMode)
+        mat?.apply {
+            setBlendingMode(p.skyBlending.toSdk())
+            setDepthWrite(p.skyDepthWrite)
+            setOpacity(p.skyOpacity)
+        }
+        groundMat?.apply {
+            setBlendingMode(p.groundBlending.toSdk())
+            setDepthWrite(p.groundDepthWrite)
+            setOpacity(1f)
+        }
+        ground?.enabled = p.groundVisible
+        fog?.enabled = p.horizonFogVisible
+    }
+
+    /**
+     * 找出球面网格「天顶极点」对应的贴图 v（0 或 1）。
+     *
+     * `createSphere` 的 UV 从哪一极开始是引擎细节，不能靠猜；
+     * 直接读网格顶点里 y 最大的那个点的 uv.v，谁在上就用谁当 v=0。
+     * 读不到 UV 时返回 null，退回「v=0 为天顶」的约定。
+     */
+    private fun groundTopV(mesh: MeshResource): Float? {
+        if (!mesh.hasUv0()) return null
+        val positions = mesh.getPositions() ?: return null
+        val uvs = mesh.getUv0() ?: return null
+        val count = minOf(positions.size / 3, uvs.size / 2)
+        if (count <= 0) return null
+        var bestY = -Float.MAX_VALUE
+        var bestV = 0f
+        for (i in 0 until count) {
+            val y = positions[i * 3 + 1]
+            if (y > bestY) {
+                bestY = y
+                bestV = uvs[i * 2 + 1]
+            }
+        }
+        return bestV
+    }
+
+    /**
+     * 地面渐变贴图：极暗冷色 RGB + 按高度变化的 alpha。
+     *
+     * [topV] 是球顶极点对应的 v；未知时按 v=0 处理。
+     * 曲线本身由 [HorizonFade] 单测锁定，不随渲染细节漂移。
+     */
+    private fun groundFadeTexture(p: DomeOverlayParams, topV: Float?): TextureResource {
+        val width = 4
+        val height = 256
+        val pixels = IntArray(width * height)
+        val topIsLow = (topV ?: 0f) <= 0.5f
+        for (row in 0 until height) {
+            val v = (row + 0.5) / height
+            val s = if (topIsLow) v else 1.0 - v
+            val alt = HorizonFade.altitudeForTextureV(s)
+            val alpha = (HorizonFade.alphaAt(
+                altDeg = alt,
+                maxAlpha = p.horizonFadeMaxAlpha,
+                startDeg = p.horizonFadeStartDeg,
+                fullDeg = p.horizonFadeFullDeg,
+            ) * 255f).toInt().coerceIn(0, 255)
+            // 极暗的冷色而不是纯黑：纯 VR 下地面仍是深色实地，透视下也不会偏暖。
+            val color = Color.argb(alpha, 2, 3, 7)
+            val base = row * width
+            for (col in 0 until width) pixels[base + col] = color
+        }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        return TextureResource(bitmap)
     }
 
     fun setVariant(lines: Boolean, labels: Boolean) {
@@ -390,6 +486,13 @@ class SkySphereHolder {
         val d = SkyOrientation.worldDir(azDeg, altDeg)
         return Vector3(d.x * 54f, d.y * 54f, d.z * 54f)
     }
+}
+
+/** 纯 Kotlin 的混合描述 → SDK 枚举；只在渲染层做映射，单测不依赖 SDK。 */
+private fun DomeBlending.toSdk(): BlendingMode = when (this) {
+    DomeBlending.ADD -> BlendingMode.ADD
+    DomeBlending.TRANSPARENT -> BlendingMode.TRANSPARENT
+    DomeBlending.OPAQUE -> BlendingMode.OPAQUE
 }
 
 /** 给定天球内壁距离与真实角径（度），返回该天体应画的球半径（世界单位）。 */

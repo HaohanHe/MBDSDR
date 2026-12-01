@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -129,6 +130,8 @@ import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
 import com.mbdsdr.spatial.sky.SkyCanvas
+import com.mbdsdr.spatial.sky.SkyDisplayMode
+import com.mbdsdr.spatial.sky.SkyModeStateMachine
 import com.mbdsdr.spatial.sky.sameStar
 import com.mbdsdr.spatial.sky.SkyTour
 import com.mbdsdr.spatial.sky.SkyRender
@@ -252,6 +255,37 @@ private class ObservationState {
 }
 
 private val appState = ObservationState()
+
+/**
+ * 显示模式的跨窗口落盘：工作台决定「以哪种样式进入」，沉浸 HUD 读取并切换。
+ * 只存用户意图；真正生效的样式仍以 openStage 的 style 为准。
+ */
+private object SkyModeStore {
+    private const val PREFS = "sky-display"
+    private const val KEY = "mode"
+
+    @Volatile
+    private var cached: SkyDisplayMode? = null
+
+    fun load(context: Context): SkyDisplayMode {
+        cached?.let { return it }
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, null)
+        return SkyDisplayMode.fromPref(raw).also { cached = it }
+    }
+
+    fun save(context: Context, mode: SkyDisplayMode) {
+        cached = mode
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, mode.prefValue).apply()
+    }
+}
+
+/**
+ * 模式切换要「关 Stage → 重开 Stage」，必须活在 Stage 的组合作用域之外；
+ * 用进程级 scope，Stage 关闭不会把这个协程一起取消。
+ */
+private val modeSwitchScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /** 停止结果直接驱动 UI；未知时保留错误与重试入口，绝不显示成已停止。 */
 private fun stopAudio(state: ObservationState) {
@@ -452,6 +486,8 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val navigator = LocalSpatialNavigator.current
     val closeScope = rememberCoroutineScope()
+    // 下一次进入沉浸 Stage 的显示模式；落盘后 HUD 与工作台读到同一份意图。
+    var immersiveMode by remember { mutableStateOf(SkyModeStore.load(context)) }
     val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
     // 官方要求：宿主 WindowContainer 销毁时，若 Stage 仍打开应一并关闭，
     // 否则窗口栈中会残留一个无人承载的 Full Space。
@@ -463,6 +499,10 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                     closeScope.launch {
                         runCatching { navigator.closeStage() }
                     }
+                }
+                // 从沉浸 HUD 切换模式回来后，工作台要显示同一份落盘意图。
+                if (event == Lifecycle.Event.ON_START) {
+                    immersiveMode = SkyModeStore.load(context)
                 }
             }
         }
@@ -887,28 +927,43 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 Pill(text = "任务", onClick = {
                     navigator.openWindowContainer(TASK_SPEC.id, TASK_SPEC.tag, Bundle())
                 })
+                // 显式选择「透视叠加」或「纯 VR」，再按当前模式进入 Stage。
+                Pill(
+                    text = "模式：${immersiveMode.labelZh}",
+                    on = immersiveMode == SkyDisplayMode.PASSTHROUGH,
+                    onClick = {
+                        immersiveMode = immersiveMode.toggled()
+                        SkyModeStore.save(context, immersiveMode)
+                    },
+                )
                 // 首屏可见的旗舰入口：不再折在坞的第 5 行。
-                Pill(text = "沉浸模式", onClick = {
+                Pill(text = "进入${immersiveMode.labelZh}", onClick = {
                     immersiveScope.launch {
+                        SkyModeStore.save(context, immersiveMode)
+                        val style = if (immersiveMode == SkyDisplayMode.PASSTHROUGH) {
+                            StageStyle.Mixed
+                        } else {
+                            StageStyle.Full
+                        }
                         val result = try {
-                            navigator.openStage("immersive-sky", style = StageStyle.Full)
+                            navigator.openStage("immersive-sky", style = style)
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             stageNote = "没能进入沉浸：${e.message ?: e.javaClass.simpleName}。" +
-                                "现在可再点「沉浸模式」重试；仍失败时先留在天球窗口。"
+                                "现在可再点「进入${immersiveMode.labelZh}」重试；仍失败时先留在天球窗口。"
                             return@launch
                         }
                         stageNote = when (result) {
                             is OpenStageResult.Allowed -> null
                             is OpenStageResult.NotAllowed ->
                                 "没能进入沉浸：系统当前不允许全屏空间。" +
-                                    "现在可再点一次「沉浸模式」，或继续用窗口里的天球。"
+                                    "现在可再点一次「进入${immersiveMode.labelZh}」，或继续用窗口里的天球。"
                             is OpenStageResult.Error ->
                                 "没能进入沉浸：${result.code} ${result.reason}。" +
                                     "现在可再点一次重试；仍失败时继续用窗口里的天球。"
                             else -> "没能进入沉浸：系统没有给出原因。" +
-                                "现在可再点一次「沉浸模式」重试。"
+                                "现在可再点一次「进入${immersiveMode.labelZh}」重试。"
                         }
                     }
                 })
@@ -1607,6 +1662,10 @@ private fun ImmersiveRoot(state: ObservationState) {
     val holder = remember { SkySphereHolder() }
     val equipment = remember { EquipmentSceneHolder() }
     var skyBuilt by remember { mutableStateOf(false) }
+    // 当前显示模式：从工作台落盘的意图读取；切换必须重进 Stage（样式不能热改）。
+    var displayMode by remember { mutableStateOf(SkyModeStore.load(context)) }
+    val modeMachine = remember { SkyModeStateMachine(displayMode) }
+    var modeNote by remember { mutableStateOf<String?>(null) }
     val clock = remember { ImmersiveClock(System.currentTimeMillis() / 1000) }
     val minuteBucket by clock.minute
     val nowUnix = minuteBucket * 60
@@ -1985,6 +2044,57 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
     }
 
+    /**
+     * HUD 模式切换：样式不能在 Stage 打开后热改，所以必须先 closeStage 再按新样式重开。
+     * 先把「用户意图」落盘并立即改虚拟层，重进失败时回滚，避免显示成新模式却仍是旧样式。
+     */
+    fun switchDisplayMode() {
+        val target = displayMode.toggled()
+        if (!modeMachine.request(target)) return
+        SkyModeStore.save(context, target)
+        displayMode = target
+        holder.applyMode(target)
+        modeNote = "已请求切换到「${target.labelZh}」：Stage 样式不能热改，正在退出并重进。"
+        modeSwitchScope.launch {
+            val result = try {
+                navigator.closeStage()
+                delay(350)
+                navigator.openStage(
+                    "immersive-sky",
+                    style = if (target == SkyDisplayMode.PASSTHROUGH) StageStyle.Mixed else StageStyle.Full,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (result is OpenStageResult.Allowed) {
+                modeMachine.commit()
+            } else {
+                modeMachine.cancel()
+                SkyModeStore.save(context, modeMachine.current)
+                displayMode = modeMachine.current
+                modeNote = "没能切到「${target.labelZh}」：重进 Stage 失败，已保持原模式。"
+                runCatching {
+                    Toast.makeText(
+                        context.applicationContext,
+                        "没能切到「${target.labelZh}」：重进 Stage 失败。请回工作台按当前模式重新进入。",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    // 模式变化只改材质与可见性，不重建天球/贴图。
+    LaunchedEffect(displayMode, skyBuilt) {
+        holder.applyMode(displayMode)
+        readoutModel.displayMode = displayMode
+    }
+    LaunchedEffect(modeNote) {
+        readoutModel.modeNote = modeNote
+    }
+
     // 站址一变，旧导览的方位/高度就不再成立；清空而不是继续指旧目标。
     LaunchedEffect(lat, lon) { clearTour() }
     // 导览跟随时目标会随地球自转移动：按分钟重算方位/高度，别把旧位置当此刻。
@@ -2321,8 +2431,9 @@ private fun ImmersiveRoot(state: ObservationState) {
         headAnchorEntity?.enabled = headReadoutOn
     }
 
-    val headPanelSize = panelSize(520.dp, 260.dp)
-    val starPanelSize = panelSize(340.dp, 250.dp)
+    // 面板收在有限角度内：跟随视线的读数只占下方一条，不铺满 FOV。
+    val headPanelSize = panelSize(430.dp, 210.dp)
+    val starPanelSize = panelSize(300.dp, 220.dp)
 
     Box(modifier = Modifier.size(2400.dp, 1400.dp)) {
         // 真正的相机锚定读数：AttachmentPanel + AnchorEntity(camera)。
@@ -2346,8 +2457,9 @@ private fun ImmersiveRoot(state: ObservationState) {
                 val anchor = AnchorEntity(AnchorTarget.createCameraTarget())
                 attachment.entity(1)?.let { panel ->
                     panel.components.set(TransformComponent().apply {
-                        // 相机系：-Z 朝前，Y 向下偏移，落在视线下方约 15°。
-                        position = Vector3(0f, -0.30f, -1.05f)
+                        // 相机系：-Z 朝前，Y 向下偏移，落在视线下方约 15°；
+                        // 稍微拉远，缩小占角，避免遮挡抬头可见的星。
+                        position = Vector3(0f, -0.34f, -1.18f)
                     })
                     anchor.addChild(panel)
                 }
@@ -2378,7 +2490,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         Column(
             modifier = Modifier.align(Alignment.Center)
                 .padding(top = 150.dp)
-                .widthIn(max = 760.dp)
+                .widthIn(max = 560.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(UiTokens.PanelSoft)
                 .padding(16.dp),
@@ -2469,10 +2581,11 @@ private fun ImmersiveRoot(state: ObservationState) {
         // 按钮收进跟随视线中心的浮层：不再贴在台面最下边缘，避免低头/走位后
         // 按钮落在视野外。Stage 内容本身是否世界锚定由系统决定，真机仍需复核。
         Column(
-            modifier = Modifier.align(Alignment.Center)
-                .padding(top = 460.dp)
-                .widthIn(max = 1100.dp)
-                .heightIn(max = 220.dp)
+            // 控制坞贴底：中心视野留给星空，不再压一条宽面板在视线中央。
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = 18.dp)
+                .widthIn(max = 820.dp)
+                .heightIn(max = 190.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(UiTokens.PanelDock)
                 .verticalScroll(rememberScrollState())
@@ -2537,6 +2650,12 @@ private fun ImmersiveRoot(state: ObservationState) {
                 })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // HUD 直接显示并切换模式；按下会退出并重进 Stage（样式不支持热改）。
+                Pill(
+                    text = "显示：${displayMode.labelZh}",
+                    on = displayMode == SkyDisplayMode.PASSTHROUGH,
+                    onClick = { switchDisplayMode() },
+                )
                 Pill(text = stringResource(R.string.btn_lines), on = lines, onClick = { lines = !lines })
                 Pill(text = stringResource(R.string.btn_stars), on = labels, onClick = { labels = !labels })
                 Pill(text = stringResource(if (followHand) R.string.btn_hand_on else R.string.btn_hand_off), on = followHand,
@@ -2893,6 +3012,9 @@ private class ImmersiveReadoutModel {
     var lock by mutableStateOf<ImmersiveLock?>(null)
     /** 选中星在视野外时的转向指引；视野内为 null。 */
     var targetHint by mutableStateOf<String?>(null)
+    /** 当前显示模式：HUD 必须如实显示「透视」还是「纯 VR」。 */
+    var displayMode by mutableStateOf(SkyDisplayMode.DEFAULT)
+    var modeNote by mutableStateOf<String?>(null)
 }
 
 /** 星信息卡的数据模型：世界锚定面板只读这些字段，避免面板自己算天球。 */
@@ -3073,6 +3195,21 @@ private fun ImmersiveHeadReadout(clock: ImmersiveClock, model: ImmersiveReadoutM
                 text = stringResource(R.string.hud_gaze_anchor),
                 style = UiType.Body,
                 color = UiTokens.TextTertiary,
+            )
+        }
+        Text(
+            text = "显示：${model.displayMode.labelZh} · " + when (model.displayMode) {
+                SkyDisplayMode.PASSTHROUGH -> "星点叠加真实环境，地面淡出"
+                SkyDisplayMode.VR -> "真实环境被星空遮挡"
+            },
+            style = UiType.Value,
+            color = UiTokens.Selected,
+        )
+        model.modeNote?.let {
+            Text(
+                text = it,
+                style = UiType.Body,
+                color = UiTokens.Honest,
             )
         }
         Text(

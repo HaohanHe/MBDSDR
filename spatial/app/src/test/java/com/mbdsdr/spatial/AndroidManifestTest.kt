@@ -75,6 +75,7 @@ class AndroidManifestTest {
         // 默认入口＝平面工作台；沉浸 Stage 仍声明在同一 APK，供「沉浸模式」显式打开。
         assertEquals(".LaunchActivity", launcherName)
         assertEquals("immersive-sky", stageId)
-        assertEquals("3", stageStyle)
+        // Mixed=1：默认进入即透视叠加；纯 VR 由 openStage(Full) 显式切。
+        assertEquals("1", stageStyle)
     }
 }

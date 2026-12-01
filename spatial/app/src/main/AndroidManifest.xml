@@ -23,9 +23,11 @@
             <meta-data
                 android:name="pico.spatial.stage.id"
                 android:value="immersive-sky" />
+            <!-- 默认 Mixed=1：星图叠加在系统 VST 透视上；纯 VR 由工作台/ HUD
+                 显式以 Full=3 重进 Stage。样式打开后不能热改。 -->
             <meta-data
                 android:name="pico.spatial.stage.style"
-                android:value="3" />
+                android:value="1" />
             <meta-data
                 android:name="pico.spatial.stage.upperlimb"
                 android:value="2" />
