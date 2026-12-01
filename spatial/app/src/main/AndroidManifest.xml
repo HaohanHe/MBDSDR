@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 6.2.8 起手部追踪除 Manifest 声明外还需运行时授权（见官方 release-notes）。 -->
+    <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
 
     <application
         android:name=".SpatialApplication"

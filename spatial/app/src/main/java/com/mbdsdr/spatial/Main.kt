@@ -3,11 +3,18 @@ package com.mbdsdr.spatial
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -138,6 +145,7 @@ import com.pico.spatial.ui.foundation.dsl.WindowContainer
 import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
 import com.pico.spatial.ui.foundation.dsl.launch
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.pico.spatial.ui.platform.containers.StageStyle
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
 import com.pico.spatial.ui.platform.resize.ContainerResizeType
@@ -354,12 +362,39 @@ private class ImmersiveClock(startUnix: Long) {
 /** 手部 AimPose 反解出的一个瞬时方向；高频写入，不直接参与整屏组合。 */
 private data class HandAim(val az: Double, val alt: Double)
 
+/** LocalContext 可能被 ContextWrapper 套壳；生命周期事件需要真实的 Activity。 */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val navigator = LocalSpatialNavigator.current
-    // 伴随窗不再自动开：默认体验是沉浸天球；工作台由 HUD 显式打开。
-    DisposableEffect(Unit) {
+    val closeScope = rememberCoroutineScope()
+    val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
+    // 官方要求：宿主 WindowContainer 销毁时，若 Stage 仍打开应一并关闭，
+    // 否则窗口栈中会残留一个无人承载的 Full Space。
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner
+        val observer = owner?.let {
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_DESTROY) {
+                    closeScope.launch {
+                        runCatching { navigator.closeStage() }
+                    }
+                }
+            }
+        }
+        if (owner != null && observer != null) {
+            owner.lifecycle.addObserver(observer)
+        }
         onDispose {
+            if (owner != null && observer != null) {
+                owner.lifecycle.removeObserver(observer)
+            }
+            // 伴随窗不再自动开：默认体验是沉浸天球；工作台由 HUD 显式打开。
             stopAudio(state)
             state.spatialAudio.unbindScene("工作台")
         }
@@ -453,6 +488,8 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     var pickNote by remember { mutableStateOf<String?>(null) }
     // 指向镜模型加载失败时如实显示，不把空场景当成「模型就在那」。
     var pointerError by remember { mutableStateOf<String?>(null) }
+    // 打开 Stage 的结果必须回显：被系统策略拦截时不能表现为“点了没反应”。
+    var stageNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pickNote) {
         if (pickNote != null) {
             delay(2_500)
@@ -727,6 +764,9 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.Start,
         ) {
+            stageNote?.let {
+                Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = stringResource(R.string.btn_pick_dir), onClick = { picker.launch(null) })
                 Pill(text = stringResource(R.string.btn_reset_layout), onClick = { resetWindowLayout(navigator) })
@@ -756,7 +796,23 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "沉浸模式", onClick = {
-                    immersiveScope.launch { navigator.openStage("immersive-sky", style = StageStyle.Full) }
+                    immersiveScope.launch {
+                        val result = try {
+                            navigator.openStage("immersive-sky", style = StageStyle.Full)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            stageNote = "进入沉浸失败：${e.message ?: e.javaClass.simpleName}"
+                            return@launch
+                        }
+                        stageNote = when (result) {
+                            is OpenStageResult.Allowed -> null
+                            is OpenStageResult.NotAllowed -> "系统当前不允许打开沉浸空间"
+                            is OpenStageResult.Error ->
+                                "打开沉浸空间出错：${result.code} ${result.reason}"
+                            else -> "打开沉浸空间失败"
+                        }
+                    }
                 })
                 Pill(text = "张开双臂", onClick = { revealTrigger++ })
                 Pill(text = "抬头", onClick = { viewAlt = (viewAlt + 10).coerceIn(-8.0, 89.0) })
@@ -1196,7 +1252,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         gwSite != null -> "权威端站址"
         else -> sites[siteIdx].third
     }
-    // 手部瞄准：抬起手/食指指向天空，直接用 AimPose 射线反解方位高度。
+    // 手部瞄准：抬起手/食指指向天空，用 AimPose 射线反解方位高度。
     // 传感器帧只写入 latest（不参与组合）；Compose 最多 10 Hz 取一次快照，
     // 场景环标由下面的 snapshotFlow 按传感器帧直驱，避免整屏按手部帧重组。
     // 不支持/未授权时如实报状态，HUD 步进仍可用（绝不假装手部已就绪）。
@@ -1204,23 +1260,43 @@ private fun ImmersiveRoot(state: ObservationState) {
     var handAimUi by remember { mutableStateOf<HandAim?>(null) }
     var handStatus by remember { mutableStateOf("未启动") }
     var followHand by remember { mutableStateOf(true) }
+    // 6.2.8 起，手部数据除 Manifest 声明外还必须取得运行时授权。
+    val handPermission = "com.picovr.permission.HAND_TRACKING"
+    var handGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, handPermission) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val handPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> handGranted = granted }
+    LaunchedEffect(Unit) {
+        if (!handGranted) handPermissionLauncher.launch(handPermission)
+    }
     val handProvider = remember { HandTrackingProvider() }
-    DisposableEffect(Unit) {
+    // 授权状态变化时重建监听：未授权只报状态，不启动 provider。
+    DisposableEffect(handProvider, handGranted) {
         var handRunning = false
         val handEnabled = AtomicBoolean(false)
         val listener = DataProvider.DataListener<HandTrackingData> { data ->
             if (handEnabled.get()) {
                 val aim = data.rightAim?.takeIf { it.isReady } ?: data.leftAim?.takeIf { it.isReady }
-                handAimLatest.value = aim?.let {
-                    val (alt, az) = SkyOrientation.azAltFromWorld(
-                        it.aimPose.rotation.rotateVector(Vector3.FORWARD),
-                    )
+                // DataProvider 的位姿在 Stage 坐标系；必须转到天球所在的 SpatialView 坐标后再反解。
+                // 根实体未就绪时 aimDirection 返回 null，视为「暂不可用」，不沿用上一帧方向。
+                val dir = aim?.let { holder.aimDirection(it.aimPose.rotation) }
+                handAimLatest.value = dir?.let {
+                    val (alt, az) = SkyOrientation.azAltFromWorld(it)
                     HandAim(az, alt)
                 }
             }
         }
 
         fun startHand() {
+            if (!handGranted) {
+                handStatus = "手部追踪未授权（请在系统设置中允许后重新进入沉浸）"
+                return
+            }
             if (handRunning) return
             handEnabled.set(true)
             val started = runCatching { handProvider.start() }.getOrNull()
@@ -1249,18 +1325,24 @@ private fun ImmersiveRoot(state: ObservationState) {
             if (note != null) handStatus = note
         }
 
+        var listenerAdded = false
+        if (handGranted) {
+            handProvider.addListener(listener)
+            listenerAdded = true
+        } else {
+            handStatus = "手部追踪未授权（请在系统设置中允许后重新进入沉浸）"
+        }
         // 关键启停走前后台回调：Activity STOP 后 Compose 帧时钟会暂停，
         // 只靠 LaunchedEffect 可能等不到执行；回调在 onStop 里同步跑。
         val onForeground = { startHand() }
         val onBackground = { stopHand("已退到后台，手部追踪暂停") }
-        handProvider.addListener(listener)
         appLifecycle.addForegroundAction(onForeground)
         appLifecycle.addBackgroundAction(onBackground)
         if (appLifecycle.isForeground()) startHand()
         onDispose {
             appLifecycle.removeForegroundAction(onForeground)
             appLifecycle.removeBackgroundAction(onBackground)
-            handProvider.removeListener(listener)
+            if (listenerAdded) handProvider.removeListener(listener)
             stopHand(null)
             state.spatialAudio.unbindScene("沉浸天球")
         }
