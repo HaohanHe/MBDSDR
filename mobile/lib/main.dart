@@ -66,7 +66,8 @@ Future<void> main() async {
         ? Station(
             lat: settings.stationLat!,
             lon: settings.stationLon!,
-            alt: settings.stationAlt!,
+            // 设置页存米；Station.alt 是 km，统一在构造边界换算。
+            alt: settings.stationAlt! / 1000.0,
           )
         : null,
   );

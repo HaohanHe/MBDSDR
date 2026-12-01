@@ -267,7 +267,8 @@ class StationController extends ChangeNotifier {
         ? Station(
             lat: (lat! as num).toDouble(),
             lon: (lon! as num).toDouble(),
-            alt: alt == null ? 0.0 : (alt as num).toDouble(),
+            // 桌面 `alt_m` 是米；Station.alt 是 km，和 USB GNSS 同样 /1000。
+            alt: alt == null ? 0.0 : (alt as num).toDouble() / 1000.0,
           )
         : null;
     final DateTime? observedAt = DateTime.tryParse(

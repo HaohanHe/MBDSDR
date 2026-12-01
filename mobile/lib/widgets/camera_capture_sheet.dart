@@ -306,7 +306,7 @@ class _CameraCaptureSheetState extends State<CameraCaptureSheet>
     setState(() {
       _capturing = false;
       _lastFrame = frame;
-      _note = '已拍到一帧 ${frame.widthPx}×${frame.heightPx}';
+      _note = '已拍到一帧 ${frame.widthPx}×${frame.heightPx}（未解算）';
     });
     widget.onCaptured(frame);
 
@@ -318,7 +318,7 @@ class _CameraCaptureSheetState extends State<CameraCaptureSheet>
     try {
       await callback(frame);
       if (!mounted) return;
-      setState(() => _note = '已上报姿态 + 观测帧');
+      setState(() => _note = '已上传姿态 + 观测帧（未解算）');
     } catch (e) {
       if (!mounted) return;
       setState(() => _note = '上报失败：${_shortError(e)}');
@@ -369,6 +369,12 @@ class _CameraCaptureSheetState extends State<CameraCaptureSheet>
               _zoomLine,
               key: const Key('camera-zoom-text'),
               style: AppTokens.auxiliary,
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(
+              '只在本机取帧并上传；手机不做星点检测/解算，解算状态以上报回执为准。',
+              key: const Key('camera-solve-boundary'),
+              style: AppTokens.auxiliary.copyWith(color: AppTokens.textSecondary),
             ),
             const SizedBox(height: AppTokens.spacingM),
             _buildPreview(),

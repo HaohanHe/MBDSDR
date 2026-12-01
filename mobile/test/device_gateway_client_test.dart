@@ -446,4 +446,54 @@ void main() {
     expect(sent['device_name'], '手机C');
     expect(sent['role'], 'handheld');
   });
+
+  group('观测帧回执：上传 ≠ 解算', () {
+    test('网关存帧但未解算：明确写「已上传 · 未解算」并带原因', () {
+      final String note = captureReportNote(<String, dynamic>{
+        'ok': true,
+        'pose': <String, dynamic>{
+          'capture': <String, dynamic>{
+            'image': <String, dynamic>{'stored': true},
+            'solve': <String, dynamic>{
+              'solved': false,
+              'status': 'unavailable',
+              'reason': '网关已存帧但未解算',
+            },
+          },
+        },
+      });
+      expect(note, contains('已上传'));
+      expect(note, contains('未解算'));
+      expect(note, contains('网关已存帧但未解算'));
+    });
+
+    test('未存帧：不能写成已上传', () {
+      final String note = captureReportNote(<String, dynamic>{
+        'ok': true,
+        'pose': <String, dynamic>{
+          'capture': <String, dynamic>{
+            'image': <String, dynamic>{'stored': false},
+          },
+        },
+      });
+      expect(note, contains('未存帧'));
+      expect(note, contains('未解算'));
+      expect(note, isNot(contains('已上传')));
+    });
+
+    test('回执没有 solve 块：按未解算处理，不臆测成功', () {
+      final CaptureReportState state = readCaptureReport(<String, dynamic>{
+        'ok': true,
+        'pose': <String, dynamic>{
+          'capture': <String, dynamic>{
+            'image': <String, dynamic>{'stored': true},
+          },
+        },
+      });
+      expect(state.stored, isTrue);
+      expect(state.solveReported, isFalse);
+      expect(state.solved, isFalse);
+      expect(captureReportNote(<String, dynamic>{}), contains('未解算'));
+    });
+  });
 }

@@ -99,7 +99,7 @@ void main() {
 
     stations.clearSystemStation();
     stations.updateDesktopGatewayStatus(_gatewayStatus(observedAt: now));
-    expect(stations.station, const Station(lat: 3, lon: 4, alt: 5));
+    expect(stations.station, const Station(lat: 3, lon: 4, alt: 0.005));
     expect(stations.source, StationSource.desktopGateway);
     stations.dispose();
   });
@@ -149,7 +149,7 @@ void main() {
       expect(stations.source, StationSource.systemLocation);
 
       stations.clearSystemStation();
-      expect(stations.station, const Station(lat: 3, lon: 4, alt: 5));
+      expect(stations.station, const Station(lat: 3, lon: 4, alt: 0.005));
       expect(stations.source, StationSource.desktopGateway);
       stations.updateDesktopGatewayStatus(null);
       expect(stations.station, isNull);

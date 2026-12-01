@@ -104,6 +104,8 @@ POSE_MAX_AGE_S = 300.0
 _POSES_LIMIT = 64
 #: 手机相机观测帧（挂在 `sky-pose/1.capture`）的稳定 schema。
 CAPTURE_SCHEMA = "mbdsdr.camera-capture/1"
+#: 帧到达网关后的解算状态（挂在 `sky-pose/1.capture.solve`）的稳定 schema。
+CAPTURE_SOLVE_SCHEMA = "mbdsdr.capture-solve/1"
 #: 单帧解码后的上限；更大一律拒收，不截断、不下采样冒充原图。
 CAPTURE_MAX_BYTES = 1024 * 1024
 _CAPTURE_ID_MAX_LEN = 128
@@ -680,6 +682,24 @@ def _validate_capture(payload: Any,
     }, ""
 
 
+def capture_solve_status() -> Dict[str, Any]:
+    """帧到达网关后的解算状态（诚实边界）。
+
+    本版网关只做校验与存帧：没有星点检测入口，`sky_solve.solve_frame`
+    的输入是星点质心/外部 ASTAP 路径，而不是原始 JPEG。因此这里如实回报
+    `unavailable`，让手机界面写「未解算」，绝不把上传成功当解算成功。
+    """
+    return {
+        "schema": CAPTURE_SOLVE_SCHEMA,
+        "status": "unavailable",
+        "solved": False,
+        "reason": (
+            "网关已存帧但未解算：本版没有星点检测入口，"
+            "sky_solve 需要星点质心或外部 ASTAP"
+        ),
+    }
+
+
 def _validate_pose(payload: Any, device: Device,
                    now: float) -> Tuple[Optional[Dict[str, Any]], str]:
     """`sky-pose/1` 体检；合法返回规范化字典，否则给稳定原因。"""
@@ -972,6 +992,9 @@ class DeviceGateway:
             capture = pose.get("capture")
             if capture is not None:
                 self._store_capture(capture, device.device_id)
+                # 解算状态随帧一起回给手机：本版只有「已存帧、未解算」，
+                # 不要用 pose 成功暗示解算成功。
+                capture["solve"] = capture_solve_status()
             pose["received_at"] = _iso(_utc_now())
             with self._poses_lock:
                 self._poses[device.device_id] = pose

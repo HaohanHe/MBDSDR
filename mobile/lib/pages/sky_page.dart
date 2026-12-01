@@ -148,6 +148,7 @@ class SkyController extends ChangeNotifier {
   String? get selectedName => _selectedName;
   bool get refreshing => _refreshing;
   String? get error => _error;
+  bool get hasTleData => _tles.isNotEmpty;
   DateTime? get lastUpdated => _lastUpdated;
 
   /// TLE 新鲜度标注（基于真实 epoch）；无 TLE 为 null（诚实空态）。
@@ -1344,7 +1345,9 @@ class _GuidanceCard extends StatelessWidget {
               const Spacer(),
               if (aligned)
                 const Text(
-                  '已对准 ✓',
+                  // 只有拍星解算残差才能说「已对准」；这里仅罗盘/IMU 进入了
+                  // 目标天区，必须写清未解算，不能把近似当验证。
+                  '已进入目标天区（±6°，未解算）',
                   style: TextStyle(
                     color: AppTokens.success,
                     fontWeight: AppTokens.weightSemi,
@@ -1392,13 +1395,31 @@ class _PassList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (passes.isEmpty) {
-      const Widget empty = Text('未来 24h 无可见过境', style: AppTokens.auxiliary);
+      // 空列表 ≠「没有过境」：加载中、缺站址、TLE 失败都会得到空表。
+      // 只有「站址 + 星历都齐、几何确实算过」时才敢说确实为空。
+      final String text;
+      if (controller.refreshing) {
+        text = '正在计算可见过境…';
+      } else if (controller.station == null) {
+        text = '未知：缺少本站坐标，无法计算过境';
+      } else if (controller.error != null || !controller.hasTleData) {
+        text = '未知：卫星星历（TLE）未取得，无法计算过境';
+      } else if (controller.geometryTime == null) {
+        text = '未知：过境几何尚未计算（等待站址/星历）';
+      } else {
+        text = '未来 24h 确实没有可见过境（已按本站与当前星历计算）';
+      }
+      final Widget empty = Text(
+        text,
+        key: const Key('pass-empty'),
+        style: AppTokens.auxiliary,
+      );
       return embedded
-          ? const Padding(
-              padding: EdgeInsets.all(AppTokens.spacingS),
+          ? Padding(
+              padding: const EdgeInsets.all(AppTokens.spacingS),
               child: Center(child: empty),
             )
-          : const Center(child: empty);
+          : Center(child: empty);
     }
     return ListView.builder(
       shrinkWrap: embedded,
