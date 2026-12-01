@@ -303,8 +303,7 @@ private fun resetWindowLayout(navigator: SpatialNavigator) {
     }
 }
 
-/** 主窗口「头顶」：加载与播放入口放在这里，星图画布占据剩余空间。 */
-@Composable
+/** 「现在」对齐到整分钟：天文量按分钟桶推进。 */
 private fun nowMinuteEpoch(): Long {
     val seconds = System.currentTimeMillis() / 1000
     return seconds - seconds % 60
@@ -332,6 +331,7 @@ private class ImmersiveClock(startUnix: Long) {
     val minute = derivedStateOf { unix / 60 }
 }
 
+@Composable
 private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val navigator = LocalSpatialNavigator.current
