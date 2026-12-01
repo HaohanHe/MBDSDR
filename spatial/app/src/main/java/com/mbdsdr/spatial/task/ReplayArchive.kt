@@ -53,7 +53,7 @@ data class ReplayArchive(
     fun targetName(): String? {
         passNames.firstOrNull()?.let { return it }
         pointing.firstOrNull()?.let { return it.name }
-        centerHz?.let { return "档案例 · ${formatMhz(it)} MHz" }
+        centerHz?.let { return "档案中心频点 ${formatMhz(it)} MHz" }
         return null
     }
 

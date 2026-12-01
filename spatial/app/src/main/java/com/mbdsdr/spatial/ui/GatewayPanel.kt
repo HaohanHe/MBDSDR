@@ -21,7 +21,6 @@ import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
 import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import com.mbdsdr.spatial.ui.UiTokens
@@ -84,7 +83,7 @@ fun GatewayPanel(
             Text(
                 text = "多设备网关（只读）",
                 style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                color = UiTokens.TextSecondary,
             )
             TextField(
                 value = state.host,
@@ -206,7 +205,7 @@ fun GatewayPanel(
             Text(
                 text = staleTag(state.panoramaStale) + state.panoramaText,
                 style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.passesText.isNotBlank()) {
@@ -217,7 +216,7 @@ fun GatewayPanel(
                 Text(
                     text = staleTag(state.passesStale) + state.passesText,
                     style = UiType.Body,
-                    color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                    color = UiTokens.TextSecondary,
                 )
                 FreshnessLabel(
                     updatedUnix = state.passesUpdatedUnix,
@@ -230,14 +229,14 @@ fun GatewayPanel(
             Text(
                 text = state.rosterText,
                 style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.posesText.isNotBlank()) {
             Text(
                 text = state.posesText,
                 style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.fuseText.isNotBlank()) {
@@ -248,7 +247,7 @@ fun GatewayPanel(
                 Text(
                     text = state.fuseText,
                     style = UiType.Body,
-                    color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                    color = UiTokens.TextSecondary,
                 )
                 // 与 HUD/全景/过境共用同一套「数据年龄 + 陈旧标签」。
                 if (state.fuseUpdatedUnix > 0L || state.fuseStale) {
@@ -264,14 +263,14 @@ fun GatewayPanel(
             Text(
                 text = line,
                 style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.spectrumText.isNotBlank()) {
             Text(
                 text = state.spectrumText,
                 style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.spectrumLevels.isNotEmpty()) {
@@ -285,7 +284,7 @@ fun GatewayPanel(
             Text(
                 text = state.sdrText,
                 style = UiType.Body,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                color = UiTokens.TextSecondary,
             )
         }
     }
@@ -350,7 +349,7 @@ private fun FreshnessLabel(updatedUnix: Long, ttlSec: Long, stale: Boolean) {
     Text(
         text = GatewayFormat.freshnessSuffix(now, updatedUnix, ttlSec, stale),
         style = UiType.Body,
-        color = if (stale || overTtl) UiTokens.Honest else PicoTheme.colorTokens.LabelSecondaryAlpha,
+        color = if (stale || overTtl) UiTokens.Honest else UiTokens.TextSecondary,
     )
 }
 

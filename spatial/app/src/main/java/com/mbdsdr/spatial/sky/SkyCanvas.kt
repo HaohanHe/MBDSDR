@@ -226,12 +226,13 @@ fun SkyCanvas(
                 Text(
                     text = emptyHint ?: "还没有加载观测包",
                     style = PicoTheme.typography.bodyLarge,
+                    color = UiTokens.TextPrimary,
                 )
                 if (!loaded && emptyHint == null) {
                     Text(
-                        text = "下一步：spatial bundle（spec: spatial-observation-app S4）",
+                        text = "内置回放档案载入后会自动出现；也可以点下方「选择观测包目录」载入自己的观测包。",
                         style = PicoTheme.typography.bodySmall,
-                        color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                        color = UiTokens.TextSecondary,
                     )
                 }
             }
@@ -240,13 +241,13 @@ fun SkyCanvas(
                     text = "头顶",
                     modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
                     style = PicoTheme.typography.bodySmall,
-                    color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                    color = UiTokens.TextSecondary,
                 )
                 Text(
                     text = countText(stars.size, totalStars, truncated, dsos.size, baseCount),
                     modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
                     style = PicoTheme.typography.bodySmall,
-                    color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                    color = UiTokens.TextTertiary,
                 )
             }
         } else {
@@ -413,7 +414,7 @@ fun SkyCanvas(
                     Text(
                         text = baseNote,
                         style = PicoTheme.typography.bodySmall,
-                        color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                        color = UiTokens.TextSecondary,
                     )
                 }
                 if (dsos.isNotEmpty()) {
@@ -421,12 +422,12 @@ fun SkyCanvas(
                         text = "深空来源：${dsoSource?.source ?: "未知"} · " +
                             (dsoSource?.sourceLicense ?: "许可未知"),
                         style = PicoTheme.typography.bodySmall,
-                        color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                        color = UiTokens.TextSecondary,
                     )
                     Text(
                         text = dsoHonestyText(dsoHonesty),
                         style = PicoTheme.typography.bodySmall,
-                        color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                        color = UiTokens.TextTertiary,
                     )
                 }
             }

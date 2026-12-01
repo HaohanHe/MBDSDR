@@ -841,12 +841,61 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
             stageNote?.let {
                 Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
             }
+            // 首屏先说清「现在能用什么、不能用什么」，不让用户从按钮墙里猜。
+            // 只占一行，避免把下面的主操作挤出坞的可视区。
+            Text(
+                text = buildString {
+                    append(
+                        if (bundle != null) {
+                            "现在可用：回放档案（非实时）· 天球底图"
+                        } else {
+                            "现在可用：天球底图（观测包载入后才有任务/听见/回看）"
+                        },
+                    )
+                    if (state.gatewaySnapshot.paired) {
+                        append("；实时链路已配对，可去「射电」开始接收")
+                    } else {
+                        append("；实时链路与 SDR 未配对，暂不可用")
+                    }
+                    if (bundle != null && bundle.site.latDeg == null) {
+                        append("；星空按示例站址 0,0 计算，不是你所在地")
+                    }
+                    append("。")
+                },
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = stringResource(R.string.btn_pick_dir), onClick = { picker.launch(null) })
                 Pill(text = stringResource(R.string.btn_reset_layout), onClick = { resetWindowLayout(navigator) })
                 // 固定 tag：已打开时只调回前台，不新建第二个任务窗口。
                 Pill(text = "任务", onClick = {
                     navigator.openWindowContainer(TASK_SPEC.id, TASK_SPEC.tag, Bundle())
+                })
+                // 首屏可见的旗舰入口：不再折在坞的第 5 行。
+                Pill(text = "沉浸模式", onClick = {
+                    immersiveScope.launch {
+                        val result = try {
+                            navigator.openStage("immersive-sky", style = StageStyle.Full)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            stageNote = "没能进入沉浸：${e.message ?: e.javaClass.simpleName}。" +
+                                "现在可再点「沉浸模式」重试；仍失败时先留在天球窗口。"
+                            return@launch
+                        }
+                        stageNote = when (result) {
+                            is OpenStageResult.Allowed -> null
+                            is OpenStageResult.NotAllowed ->
+                                "没能进入沉浸：系统当前不允许全屏空间。" +
+                                    "现在可再点一次「沉浸模式」，或继续用窗口里的天球。"
+                            is OpenStageResult.Error ->
+                                "没能进入沉浸：${result.code} ${result.reason}。" +
+                                    "现在可再点一次重试；仍失败时继续用窗口里的天球。"
+                            else -> "没能进入沉浸：系统没有给出原因。" +
+                                "现在可再点一次「沉浸模式」重试。"
+                        }
+                    }
                 })
             }
             // 三个伴随窗口的显式入口：不依赖「复位布局」间接重开。
@@ -873,25 +922,6 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 Pill(text = "模型", on = showHardwareModels, onClick = { showHardwareModels = !showHardwareModels })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(text = "沉浸模式", onClick = {
-                    immersiveScope.launch {
-                        val result = try {
-                            navigator.openStage("immersive-sky", style = StageStyle.Full)
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            stageNote = "进入沉浸失败：${e.message ?: e.javaClass.simpleName}"
-                            return@launch
-                        }
-                        stageNote = when (result) {
-                            is OpenStageResult.Allowed -> null
-                            is OpenStageResult.NotAllowed -> "系统当前不允许打开沉浸空间"
-                            is OpenStageResult.Error ->
-                                "打开沉浸空间出错：${result.code} ${result.reason}"
-                            else -> "打开沉浸空间失败"
-                        }
-                    }
-                })
                 Pill(text = "张开双臂", onClick = { revealTrigger++ })
                 Pill(text = "抬头", onClick = { viewAlt = (viewAlt + 10).coerceIn(-8.0, 89.0) })
                 Pill(text = "低头", onClick = { viewAlt = (viewAlt - 10).coerceIn(-8.0, 89.0) })
@@ -908,7 +938,9 @@ private fun SkyWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 })
             }
             Text(
-                text = if (bundle == null) "底图·真实星表" else state.store.description(),
+                text = bundle?.let {
+                    "观测包 ${it.observationId} · 星表 ${it.sky.stars.size} 颗 · 事件 ${it.timeline.size} 条"
+                } ?: "底图·真实星表（未载入观测包）",
                 style = UiType.Body,
                 color = UiTokens.TextTertiary,
             )
@@ -1369,7 +1401,8 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
                 add("档案阻塞项：${archive.blockers.joinToString("；")}")
             }
             if (archive.timelineKinds.isNotEmpty()) {
-                add("档案事件：${archive.timelineKinds.joinToString("、")}")
+                // 档案里存的是 kind 枚举（decode_hit 等），展示前换成与「回看」同一套中文名。
+                add("档案事件：" + archive.timelineKinds.joinToString("、") { TimelineFormat.label(it) })
             }
         }.joinToString(" · ")
     }

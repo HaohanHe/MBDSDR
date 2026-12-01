@@ -103,11 +103,17 @@ fun TaskPanel(
             Text(text = it, style = UiType.Body, color = UiTokens.TextTertiary)
         }
 
-        for (step in steps) {
+        for ((index, step) in steps.withIndex()) {
+            // 前置没成功时按钮直接置灰并写出「先完成哪一步」，
+            // 不再让人先点到 6 个注定被拒的按钮、再去列表底部找红字原因。
+            val blockedBy = steps.take(index)
+                .firstOrNull { it.state != TaskStepState.SUCCESS }
+                ?.id?.title
             StepCard(
                 step = step,
                 focused = focus == step.id,
                 running = runningStep == step.id,
+                blockedBy = blockedBy,
                 onFocus = { onFocus(step.id) },
                 onRun = { onRun(step.id) },
                 onConfirm = { onConfirm(step.id) },
@@ -197,6 +203,7 @@ private fun StepCard(
     step: TaskStepSnapshot,
     focused: Boolean,
     running: Boolean,
+    blockedBy: String?,
     onFocus: () -> Unit,
     onRun: () -> Unit,
     onConfirm: () -> Unit,
@@ -248,12 +255,13 @@ private fun StepCard(
         if (canAct) {
             Button(
                 onClick = { if (step.state == TaskStepState.NEEDS_CONFIRM) onConfirm() else onRun() },
-                enabled = !running,
+                enabled = !running && blockedBy == null,
             ) {
                 Text(
-                    text = when (step.state) {
-                        TaskStepState.NEEDS_CONFIRM -> "确认后继续"
-                        TaskStepState.FAILED -> "重试这一步"
+                    text = when {
+                        blockedBy != null -> "先完成「$blockedBy」"
+                        step.state == TaskStepState.NEEDS_CONFIRM -> "确认后继续"
+                        step.state == TaskStepState.FAILED -> "重试这一步"
                         else -> "执行这一步"
                     },
                     style = UiType.Body,

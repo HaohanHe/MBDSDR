@@ -3,11 +3,14 @@ package com.mbdsdr.spatial.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.data.EventRow
@@ -77,8 +80,12 @@ fun ArchivePanel(
                         (row.note?.let { "（$it）" }.orEmpty()),
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 12sp 文字原本只有约 20dp 高的可点区，手部射线很难命中；
+                        // 抬到 48dp 最小热区，整行都可点，且文字保持垂直居中。
+                        .defaultMinSize(minHeight = 48.dp)
+                        .wrapContentHeight(Alignment.CenterVertically)
                         .clickable { onSelect(row) }
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = 6.dp),
                     style = PicoTheme.typography.bodySmall,
                     color = color,
                 )
