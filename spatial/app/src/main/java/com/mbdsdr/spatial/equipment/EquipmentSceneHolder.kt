@@ -1,5 +1,7 @@
 package com.mbdsdr.spatial.equipment
 
+import com.mbdsdr.spatial.sky.PointingCalibrationMath
+import com.mbdsdr.spatial.sky.StageYaw
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelEntity
@@ -10,6 +12,19 @@ import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.CancellationException
+
+/**
+ * 3D 设备/卫星的唯一方位补偿入口：真方位 → stage 方位。
+ *
+ * 与沉浸天球（`SkyOrientation.worldDir`）、空间音频（`SpatialPlacement.worldDirection`）
+ * 同读 [StageYaw]，且换算只走 [PointingCalibrationMath.stageAzForTrueAz] 一处，
+ * 不在设备侧另写一套 `az + yaw`。未校准/残差失效时 [StageYaw.safeOffsetDeg] 为 0，
+ * 行为与未补偿状态完全一致。
+ */
+object EquipmentYaw {
+    fun stageAzDeg(trueAzDeg: Double): Double =
+        PointingCalibrationMath.stageAzForTrueAz(trueAzDeg, StageYaw.safeOffsetDeg())
+}
 
 /**
  * 沉浸场景里的第一批设备环。
@@ -183,18 +198,21 @@ class EquipmentSceneHolder {
     }
 
     private fun applyPose(rig: Rig, step: MountStep) {
+        // 状态机内部（MountMotion/GuidanceStateMachine）始终用真方位互相比较；
+        // 只有落到节点变换这一步才换成 stage 方位，避免「两处各补一次」。
+        val stageAz = EquipmentYaw.stageAzDeg(step.azDeg)
         when (rig.placement.pointing) {
             EquipmentPointing.ALT_AZ -> {
                 if (rig.placement.id == "antenna-array") {
-                    rig.azimuth?.quaternion = toPico(antennaArrayYawQuat(step.azDeg))
+                    rig.azimuth?.quaternion = toPico(antennaArrayYawQuat(stageAz))
                 } else {
-                    val pose = rotatorPose(step.azDeg, step.altDeg)
+                    val pose = rotatorPose(stageAz, step.altDeg)
                     rig.azimuth?.quaternion = toPico(pose.azimuthQuat)
                     rig.elevation?.quaternion = toPico(pose.elevationQuat)
                 }
             }
             EquipmentPointing.EQUATORIAL -> {
-                val pose = equatorialPose(step.azDeg, step.altDeg, EquipmentLayout.EQUATORIAL_LATITUDE_DEG)
+                val pose = equatorialPose(stageAz, step.altDeg, EquipmentLayout.EQUATORIAL_LATITUDE_DEG)
                 rig.ra?.quaternion = toPico(pose.raQuat)
                 rig.dec?.quaternion = toPico(pose.decQuat)
             }
@@ -218,7 +236,15 @@ class EquipmentSceneHolder {
             return
         }
         entity.enabled = true
-        val placement = satellitePlacement(azDeg, altDeg, previous, next, EquipmentLayout.SATELLITE_SHELL_RADIUS_M)
+        // 卫星与轨迹切线方向也必须和天球/音频同一条残差：只补位置不补切线，
+        // 卫星虽在同一点，机头朝向仍会差同一个 yaw。
+        val placement = satellitePlacement(
+            EquipmentYaw.stageAzDeg(azDeg),
+            altDeg,
+            previous?.let { EquipmentYaw.stageAzDeg(it.first) to it.second },
+            next?.let { EquipmentYaw.stageAzDeg(it.first) to it.second },
+            EquipmentLayout.SATELLITE_SHELL_RADIUS_M,
+        )
         transform.position = Vector3(
             placement.position.x.toFloat(),
             placement.position.y.toFloat(),

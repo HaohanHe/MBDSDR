@@ -110,6 +110,9 @@ object PointingCalibrationMath {
 object StageYaw {
     @Volatile
     var offsetDeg: Double = 0.0
+
+    /** 安全读取：未校准、NaN/Inf 一律按 0，禁止把非有限值传进三角函数。 */
+    fun safeOffsetDeg(): Double = if (offsetDeg.isFinite()) offsetDeg else 0.0
 }
 
 /** 校准值落盘；与网关配对一样只存非凭据数据。 */

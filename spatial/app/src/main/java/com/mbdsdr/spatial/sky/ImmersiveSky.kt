@@ -34,18 +34,17 @@ object SkyOrientation {
     /**
      * 世界方向：方位从北顺时针、东正；高度角向上。
      *
-     * 这里的 [azDeg] 是**真方位**；函数内部按 [StageYaw.offsetDeg] 换成 stage 方位。
+     * 这里的 [azDeg] 是**真方位**；函数内部按 [StageYaw.safeOffsetDeg] 换成 stage 方位。
      * 未校准时 offset=0，行为与旧版完全一致。
      */
     fun worldDir(azDeg: Double, altDeg: Double): Vector3 =
-        worldDirWithOffset(azDeg, altDeg, StageYaw.offsetDeg)
+        worldDirWithOffset(azDeg, altDeg, StageYaw.safeOffsetDeg())
 
     /** 显式给定偏航补偿的版本，供校准流程与单元测试对拍。 */
     fun worldDirWithOffset(azDeg: Double, altDeg: Double, yawOffsetDeg: Double): Vector3 {
         val a = Math.toRadians(altDeg)
-        val z = Math.toRadians(
-            if (yawOffsetDeg.isFinite()) azDeg + yawOffsetDeg else azDeg,
-        )
+        val offset = if (yawOffsetDeg.isFinite()) yawOffsetDeg else 0.0
+        val z = Math.toRadians(PointingCalibrationMath.stageAzForTrueAz(azDeg, offset))
         return Vector3(
             (sin(z) * cos(a)).toFloat(),
             sin(a).toFloat(),
@@ -56,11 +55,7 @@ object SkyOrientation {
     /** stage 世界方向 → **真**方位/高度（北 0、东 90、向上为正）；用于手部瞄准反解。 */
     fun azAltFromWorld(dir: Vector3): Pair<Double, Double> {
         val (alt, stageAz) = stageAzAltFromWorld(dir)
-        val trueAz = if (StageYaw.offsetDeg.isFinite()) {
-            PointingCalibrationMath.trueAzForStageAz(stageAz, StageYaw.offsetDeg)
-        } else {
-            stageAz
-        }
+        val trueAz = PointingCalibrationMath.trueAzForStageAz(stageAz, StageYaw.safeOffsetDeg())
         return alt to trueAz
     }
 
@@ -81,9 +76,7 @@ object SkyOrientation {
         val (alt, az) = BaseSky.altAz(ra, dec, lat, lon, unix)
         val a = Math.toRadians(alt)
         // 星图贴图与所有方向标记共用同一条真北补偿，避免「星图转了、标记没转」。
-        val z = Math.toRadians(
-            if (StageYaw.offsetDeg.isFinite()) az + StageYaw.offsetDeg else az,
-        )
+        val z = Math.toRadians(PointingCalibrationMath.stageAzForTrueAz(az, StageYaw.safeOffsetDeg()))
         return Triple(sin(z) * cos(a), sin(a), -cos(z) * cos(a))
     }
 
