@@ -345,7 +345,7 @@ class SkyController extends ChangeNotifier {
   CapturePointingTarget currentPointingTarget(Pass p) {
     final st = station;
     if (st == null) {
-      return (target: null, reason: '缺少本站坐标，无法计算当前方位/仰角');
+      return (target: null, tle: null, reason: '缺少本站坐标，无法计算当前方位/仰角');
     }
     Tle? tle;
     for (final t in _tles) {
@@ -355,7 +355,7 @@ class SkyController extends ChangeNotifier {
       }
     }
     if (tle == null) {
-      return (target: null, reason: '缺少该卫星 TLE，无法计算当前方位/仰角');
+      return (target: null, tle: null, reason: '缺少该卫星 TLE，无法计算当前方位/仰角');
     }
     try {
       return (
@@ -364,7 +364,7 @@ class SkyController extends ChangeNotifier {
         reason: null,
       );
     } on Sgp4Exception {
-      return (target: null, reason: 'SGP4 传播失败，无法计算当前方位/仰角');
+      return (target: null, tle: null, reason: 'SGP4 传播失败，无法计算当前方位/仰角');
     }
   }
 

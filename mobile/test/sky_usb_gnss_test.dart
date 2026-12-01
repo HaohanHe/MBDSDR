@@ -24,6 +24,8 @@ class _UnavailableLocation implements LocationService {
   @override
   Stream<Station> get stationStream => const Stream<Station>.empty();
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   Future<LocationStatus> resolve() async => LocationStatus.unavailable;
   @override
   Future<void> openSettings() async {}
@@ -61,6 +63,7 @@ void main() {
     final stations = StationController(
       usbGnss: usb,
       manualStationProvider: () => null,
+      clock: () => DateTime.utc(2026, 1, 1, 7, 25, 45),
     );
     final sky = SkyController(
       tleClient: TleClient(),
@@ -103,11 +106,14 @@ void main() {
 
   testWidgets('USB GNSS 静默过期会清空天空站址且无需拔线', (tester) async {
     var now = DateTime.utc(2026, 1, 1, 7, 25, 45);
+    var mono = Duration.zero;
     final port = portWithGnss();
     final usb = UsbGnssController(port: port, clock: () => now);
     final stations = StationController(
       usbGnss: usb,
       manualStationProvider: () => null,
+      clock: () => now,
+      monotonicClock: () => mono,
     );
     final sky = SkyController(
       tleClient: TleClient(),
@@ -138,6 +144,7 @@ void main() {
     expect(stations.source, StationSource.usbGnss);
 
     now = now.add(const Duration(seconds: 10, milliseconds: 1));
+    mono += const Duration(seconds: 10, milliseconds: 1);
     await tester.pump(const Duration(seconds: 10, milliseconds: 1));
     expect(usb.session, same(session));
     expect(usb.status, UsbGnssStatus.connected);
@@ -156,6 +163,7 @@ void main() {
     final stations = StationController(
       usbGnss: usb,
       manualStationProvider: () => const Station(lat: 0, lon: 0),
+      clock: () => DateTime.utc(2026, 1, 1, 7, 25, 45),
     );
     final sky = SkyController(
       tleClient: TleClient(),

@@ -25,6 +25,8 @@ class _DeniedLocation implements LocationService {
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   Future<LocationStatus> resolve() async => LocationStatus.deniedForever;
   @override
   Future<void> openSettings() async {}
@@ -43,6 +45,8 @@ class _AvailableLocation implements LocationService {
   );
   @override
   Stream<Station> get stationStream => const Stream.empty();
+  @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
   @override
   Future<LocationStatus> resolve() async => LocationStatus.available;
   @override
@@ -89,6 +93,8 @@ class _CountingLocation implements LocationService {
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   Future<LocationStatus> resolve() async {
     resolves += 1;
     return LocationStatus.available;
@@ -109,6 +115,8 @@ class _HangingLocation implements LocationService {
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   Future<LocationStatus> resolve() => Completer<LocationStatus>().future;
   @override
   Future<void> openSettings() async {}
@@ -126,6 +134,8 @@ class _UnavailableLocation implements LocationService {
   Station? get station => null;
   @override
   Stream<Station> get stationStream => const Stream.empty();
+  @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
   @override
   Future<LocationStatus> resolve() async {
     resolves += 1;

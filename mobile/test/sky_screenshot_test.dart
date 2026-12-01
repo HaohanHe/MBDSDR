@@ -27,6 +27,8 @@ class _DeniedLocation implements LocationService {
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   Future<LocationStatus> resolve() async => LocationStatus.deniedForever;
   @override
   Future<void> openSettings() async {}

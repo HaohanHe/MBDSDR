@@ -39,6 +39,8 @@ class _EmptyLocation implements LocationService {
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   Future<LocationStatus> resolve() async => LocationStatus.available;
   @override
   Future<void> openSettings() async {}
