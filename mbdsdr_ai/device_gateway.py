@@ -1457,7 +1457,8 @@ def _compute_passes_payload(
         groups = parse_tle_groups(fh.read())
     if not groups:
         raise ValueError(f"TLE 文件里没有可解析的 TLE：{tle_file}")
-    from .sat_passes import GroundStation, predict_upcoming_passes, sample_pass_track
+    from .sat_passes import (PASS_TRACK_MAX_STEP_DEG, GroundStation,
+                             predict_upcoming_passes, sample_pass_track)
 
     station = GroundStation(float(lat), float(lon), float(alt_m))
     entries = predict_upcoming_passes(
@@ -1468,9 +1469,12 @@ def _compute_passes_payload(
         row = _pass_to_dict(item["pass"])
         # 连续指向的采样轨：与过境预报同一条 SGP4/站心变换；失败给空表，
         # 头显退回「只对 AOS」，不补点、不外推。
+        # 按角步长自适应采样（而非固定 24 点）：过顶自动加密，低仰角稀疏；
+        # 整秒时间戳避免 App 侧 Long 截断的时标误差。
         try:
             row["track"] = sample_pass_track(
-                item["tle_lines"], station, item["pass"], num_points=24,
+                item["tle_lines"], station, item["pass"],
+                max_step_deg=PASS_TRACK_MAX_STEP_DEG,
                 freq_hz=row.get("downlink_hz"))
         except Exception:
             row["track"] = []

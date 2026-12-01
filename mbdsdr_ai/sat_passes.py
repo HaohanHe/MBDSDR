@@ -64,6 +64,7 @@ __all__ = [
     "compute_doppler_curve",
     "sample_pass_track",
     "predict_upcoming_passes",
+    "PASS_TRACK_MAX_STEP_DEG",
     "PASS_COARSE_STEP_S",
     "PASS_FINE_STEP_S",
     "PASS_BISECT_TOL_S",
@@ -112,6 +113,11 @@ PASS_WINDOW_MAX_HOURS = 72.0
 # 时长 <60s 的擦边过境（实测峰值 10.4°/门限 10°/时长 50s 返回空）。只探测
 # 地平附近的少数区间，不把整个粗扫成本翻倍。这是工程近似（设计项），非物理定律。
 PASS_EDGE_PROBE_MARGIN_DEG = 15.0
+# 连续指向轨迹的角步长上限（度）。按「相邻采样点在天球上的角距」自适应采样，
+# 高仰角过顶时自动加密、低仰角时自动稀疏；2° 步长下线性/球面插值的弦高误差
+# 约 0.009°（θ²/8 弧度），远小于 0.5° 门槛。固定 24 点在高仰角过境上相邻点
+# 可达 17 s、方位扫幅巨大，是 2026-12-01 指向量化里 max 5.76° 的根因。
+PASS_TRACK_MAX_STEP_DEG = 2.0
 # 兼容旧调用点的私有别名（值只在这里定义一次，别名不构成第二事实源）
 _COARSE_STEP_S = PASS_COARSE_STEP_S
 _FINE_STEP_S = PASS_FINE_STEP_S
@@ -899,12 +905,22 @@ def compute_doppler_curve(
     return out
 
 
+def _track_angular_sep_deg(az1: float, el1: float,
+                           az2: float, el2: float) -> float:
+    """两个地平坐标之间的球面角距（度），只用于自适应采样。"""
+    e1, a1, e2, a2 = map(math.radians, (el1, az1, el2, az2))
+    c = (math.sin(e1) * math.sin(e2)
+         + math.cos(e1) * math.cos(e2) * math.cos(a1 - a2))
+    return math.degrees(math.acos(max(-1.0, min(1.0, c))))
+
+
 def sample_pass_track(
     tle_lines: Sequence[str],
     ground_station: GroundStation,
     pass_: SatellitePass,
     num_points: int = 48,
     freq_hz: Optional[float] = None,
+    max_step_deg: Optional[float] = None,
 ) -> List[Dict[str, float]]:
     """采样一次过境的 (时刻, 方位角, 仰角, 斜距, 径向速度) 轨迹。
 
@@ -915,6 +931,12 @@ def sample_pass_track(
 
     参数 ``freq_hz`` 合法时，每点额外给 ``doppler_hz``（``f_d=-v_r/c·f0``，
     远离为负）；不给就只给几何量，不按猜测的频率算多普勒。
+
+    参数 ``max_step_deg`` 合法（有限且 > 0）时启用**自适应整秒采样**：
+    相邻点在 1 秒网格上的球面角距不超过该值——高仰角过顶自动加密，低仰角
+    自动稀疏；``num_points`` 被忽略。整秒时间戳同时消除了 App 侧 ``Long``
+    截断带来的最多 ~0.5 s 时标误差（高仰角约 0.5°）。不传则保持旧的固定
+    点数等分行为，桌面调用方不受影响。
 
     返回
     ----
@@ -938,21 +960,16 @@ def sample_pass_track(
     t0 = pass_.rise_time
     t1 = pass_.set_time
     dt_days = t1.tt - t0.tt
-    if dt_days <= 0 or num_points < 2:
+    if dt_days <= 0:
         return []
 
     use_freq = (isinstance(freq_hz, (int, float))
                 and math.isfinite(float(freq_hz)) and float(freq_hz) > 0.0)
-    out: List[Dict[str, float]] = []
-    for k in range(num_points):
-        frac = k / (num_points - 1)
-        t = ts.tt_jd(t0.tt + frac * dt_days)
-        r = _range_and_rate(diff, t)
-        if r is None:
-            continue
+
+    def make_point(unix_v: float, r) -> Dict[str, float]:
         az, el, rng, rr, _ = r
         point = {
-            "unix": float(t.utc_datetime().timestamp()),
+            "unix": float(unix_v),
             "az": float(az) % 360.0,
             "el": float(el),
             "range_km": float(rng),
@@ -961,7 +978,53 @@ def sample_pass_track(
         if use_freq:
             point["doppler_hz"] = float(
                 doppler_hz_from_range_rate(float(freq_hz), rr))
-        out.append(point)
+        return point
+
+    adaptive = (isinstance(max_step_deg, (int, float))
+                and math.isfinite(float(max_step_deg))
+                and float(max_step_deg) > 0.0)
+    if adaptive:
+        # 先按整秒网格算全量，再按角步长抽稀；端点保留真实过境窗口。
+        start_s = t0.utc_datetime().timestamp()
+        stop_s = t1.utc_datetime().timestamp()
+        lo = int(math.ceil(start_s))
+        hi = int(math.floor(stop_s))
+        fine: List[Dict[str, float]] = []
+        if hi - lo >= 1:
+            for u in range(lo, hi + 1):
+                t = ts.from_datetime(
+                    datetime.fromtimestamp(u, tz=timezone.utc))
+                r = _range_and_rate(diff, t)
+                if r is None:
+                    continue
+                fine.append(make_point(float(u), r))
+        if len(fine) >= 2:
+            step = float(max_step_deg)
+            kept = [fine[0]]
+            last = fine[0]
+            pending = None
+            for point in fine[1:-1]:
+                if pending is not None and _track_angular_sep_deg(
+                        last["az"], last["el"],
+                        point["az"], point["el"]) >= step:
+                    kept.append(pending)
+                    last = pending
+                pending = point
+            kept.append(fine[-1])
+            return kept
+        # 窗口不足 2 个整秒（极短擦边）：退回等分端点，仍不伪造点。
+        num_points = 2
+
+    if num_points < 2:
+        return []
+    out: List[Dict[str, float]] = []
+    for k in range(num_points):
+        frac = k / (num_points - 1)
+        t = ts.tt_jd(t0.tt + frac * dt_days)
+        r = _range_and_rate(diff, t)
+        if r is None:
+            continue
+        out.append(make_point(t.utc_datetime().timestamp(), r))
     return out
 
 

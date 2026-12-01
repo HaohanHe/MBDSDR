@@ -108,9 +108,10 @@ class PassTargetTest {
         val target = GatewayFormat.nextPass(payload, nowUnix = 800)!!
         assertEquals(listOf(1000L, 1020L), target.track.map { it.unix })
         val mid = PassTrack.pointAt(target.track, 1010L)!!
-        // 350°→10° 走最短路径，中点是 0° 而不是 180°。
-        assertEquals(0.0, mid.first, 1e-9)
-        assertEquals(20.0, mid.second, 1e-9)
+        // 球面插值：350°/10° → 10°/30° 走大圆，跨 0° 不是 180°；
+        // 两端高度不同，所以中点略偏 359.35°、高度 20.28°（不是 az/el 线性的 0°/20°）。
+        assertEquals(359.3517, mid.first, 1e-3)
+        assertEquals(20.2824, mid.second, 1e-3)
         // 超出首尾夹到端点，不外推。
         assertEquals(350.0, PassTrack.pointAt(target.track, 900L)!!.first, 1e-9)
         assertEquals(10.0, PassTrack.pointAt(target.track, 1200L)!!.first, 1e-9)

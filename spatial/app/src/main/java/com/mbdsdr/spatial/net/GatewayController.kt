@@ -17,6 +17,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal const val GATEWAY_AUTH_INVALID_MESSAGE = "鉴权失效，请重新配对"
 
@@ -134,7 +140,16 @@ data class PassTarget(
     val track: List<TrackPoint> = emptyList(),
 )
 
-/** 轨迹插值：方位按最短路径跨 0°，超出首尾就夹到端点（不向外推）。 */
+/**
+ * 轨迹插值：在单位球面上按最短大圆路径插值（slerp），超出首尾就夹到端点（不向外推）。
+ *
+ * 为什么不是 az/el 线性插值
+ * ------------------------
+ * 过顶时方位角在相邻采样点之间扫得最快，直接插方位角会把圆弧当直线弦：
+ * 旧 24 点 + 线性插值在单条 73° ISS 过境上 max 2.0°、全 48 h max 5.76°。
+ * 球面插值只在两个方向之间走大圆，低仰角与过顶都不再有「方位角弦高」；
+ * 配合网关按 ≤2° 角步长自适应整秒采样，过顶误差压到 0.1° 量级。
+ */
 object PassTrack {
     fun pointAt(track: List<TrackPoint>, unix: Long): Pair<Double, Double>? {
         if (track.isEmpty()) return null
@@ -147,15 +162,62 @@ object PassTrack {
                 val span = (b.unix - a.unix).toDouble()
                 if (span <= 0.0) return b.azDeg to b.elDeg
                 val f = (unix - a.unix) / span
-                var delta = b.azDeg - a.azDeg
-                if (delta > 180.0) delta -= 360.0
-                if (delta < -180.0) delta += 360.0
-                val az = ((a.azDeg + delta * f) % 360.0 + 360.0) % 360.0
-                val el = a.elDeg + (b.elDeg - a.elDeg) * f
-                return az to el
+                if (!a.azDeg.isFinite() || !a.elDeg.isFinite() ||
+                    !b.azDeg.isFinite() || !b.elDeg.isFinite()
+                ) {
+                    // 非有限采样不参与球面插值；保留旧端点的可诊断性。
+                    return b.azDeg to b.elDeg
+                }
+                return sphericalPointAt(a, b, f)
             }
         }
         return track.last().azDeg to track.last().elDeg
+    }
+
+    /** 方位/高度 → 单位向量：北 = -Z、东 = +X、天顶 = +Y。 */
+    private fun unitVector(azDeg: Double, elDeg: Double): DoubleArray {
+        val a = Math.toRadians(azDeg)
+        val e = Math.toRadians(elDeg)
+        return doubleArrayOf(
+            sin(a) * cos(e),
+            sin(e),
+            -cos(a) * cos(e),
+        )
+    }
+
+    /** 两个地平方向之间的球面插值；退化时用归一化线性插值兜底。 */
+    private fun sphericalPointAt(a: TrackPoint, b: TrackPoint, f: Double): Pair<Double, Double> {
+        val v1 = unitVector(a.azDeg, a.elDeg)
+        val v2 = unitVector(b.azDeg, b.elDeg)
+        val dot = (v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2])
+            .coerceIn(-1.0, 1.0)
+        val v: DoubleArray = when {
+            dot > 0.999999 -> doubleArrayOf(
+                v1[0] + (v2[0] - v1[0]) * f,
+                v1[1] + (v2[1] - v1[1]) * f,
+                v1[2] + (v2[2] - v1[2]) * f,
+            )
+            dot < -0.999999 -> v1
+            else -> {
+                val omega = acos(dot)
+                val s = sin(omega)
+                val c1 = sin((1.0 - f) * omega) / s
+                val c2 = sin(f * omega) / s
+                doubleArrayOf(
+                    c1 * v1[0] + c2 * v2[0],
+                    c1 * v1[1] + c2 * v2[1],
+                    c1 * v1[2] + c2 * v2[2],
+                )
+            }
+        }
+        val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        if (!len.isFinite() || len <= 1e-12) return a.azDeg to a.elDeg
+        val x = v[0] / len
+        val y = v[1] / len
+        val z = v[2] / len
+        val alt = Math.toDegrees(asin(y.coerceIn(-1.0, 1.0)))
+        val az = ((Math.toDegrees(atan2(x, -z)) % 360.0) + 360.0) % 360.0
+        return az to alt
     }
 
     /** 一条过境相对「此刻」的阶段：还没起飞 / 时间窗内 / 已经结束。 */

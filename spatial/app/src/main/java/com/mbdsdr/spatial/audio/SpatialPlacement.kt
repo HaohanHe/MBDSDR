@@ -1,5 +1,6 @@
 package com.mbdsdr.spatial.audio
 
+import com.mbdsdr.spatial.sky.StageYaw
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -42,7 +43,10 @@ object SpatialPlacement {
         if (azDeg == null || !azDeg.isFinite()) return null
 
         val alt = Math.toRadians(altDeg)
-        val az = Math.toRadians(azDeg)
+        // 与沉浸天球共用同一条真北补偿：stage 偏航未校准时，声源也要跟着转，
+        // 否则「看到的卫星」和「听到的卫星」会差同一个 yaw。
+        val yaw = if (StageYaw.offsetDeg.isFinite()) StageYaw.offsetDeg else 0.0
+        val az = Math.toRadians(azDeg + yaw)
         val horizontal = cos(alt)
         return Direction(
             x = horizontal * sin(az),

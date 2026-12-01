@@ -29,7 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import com.mbdsdr.spatial.sky.BaseSky
+import com.mbdsdr.spatial.sky.CalibrationStatus
+import com.mbdsdr.spatial.sky.PointingCalibration
+import com.mbdsdr.spatial.sky.PointingCalibrationMath
+import com.mbdsdr.spatial.sky.PointingCalibrationStore
+import com.mbdsdr.spatial.sky.SharedPrefsPointingCalibrationStore
 import com.mbdsdr.spatial.sky.SkyOrientation
+import com.mbdsdr.spatial.sky.StageYaw
 import com.mbdsdr.spatial.equipment.EquipmentSceneHolder
 import com.mbdsdr.spatial.sky.SkySphereHolder
 import com.mbdsdr.spatial.sky.SolarSystem
@@ -240,6 +246,9 @@ private class ObservationState {
     var replayBootstrapped = false
     var taskWindowOpened = false
     var soakSummary by mutableStateOf<String?>(null)
+    /** 指向校准：stage 相对真北的偏航残差；null = 未校准。 */
+    var pointingCalibration by mutableStateOf<PointingCalibration?>(null)
+    var pointingCalibrationStore: PointingCalibrationStore? = null
 }
 
 private val appState = ObservationState()
@@ -422,7 +431,13 @@ private class ImmersiveClock(startUnix: Long) {
 }
 
 /** 手部 AimPose 反解出的一个瞬时方向；高频写入，不直接参与整屏组合。 */
-private data class HandAim(val az: Double, val alt: Double)
+private data class HandAim(
+    /** 已按当前校准换算到真北的方位，用于 HUD 显示与锁定。 */
+    val az: Double,
+    val alt: Double,
+    /** 未补偿的 stage 方位；校准解算必须用这个观测值。 */
+    val stageAz: Double,
+)
 
 /** LocalContext 可能被 ContextWrapper 套壳；生命周期事件需要真实的 Activity。 */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -1511,6 +1526,9 @@ class SpatialApplication : Application() {
         appState.gateway.bindPairingStore(SharedPrefsGatewayPairingStore(this))
         // 观测档案落到应用私有目录；重启后仍在，任务窗直接读磁盘。
         appState.archiveStore = ObservationArchiveStore(File(filesDir, "observation-archives"))
+        // 指向校准落盘；是否生效由站址/时间在沉浸界面里判定，不在这里盲用。
+        appState.pointingCalibrationStore = SharedPrefsPointingCalibrationStore(this)
+        appState.pointingCalibration = appState.pointingCalibrationStore?.load()
         // 数所有 Activity（含 SDK 托管的多窗口/Stage），而不是只数两个自定义入口类。
         registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -1624,6 +1642,37 @@ private fun ImmersiveRoot(state: ObservationState) {
         gwSite != null -> "权威端站址"
         else -> sites[siteIdx].third
     }
+    // 没有可信站址时不能判定校准是否仍适用；此时按「站址已变」处理并提示，
+    // 不用 0,0 站址悄悄沿用旧残差。
+    val siteKnown = bundleSite?.latDeg != null || gwSite != null
+    // 校准有效期按真实墙钟算，不跟着模拟时钟暂停：停表 25 小时也要能判过期。
+    var wallNowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            wallNowUnix = System.currentTimeMillis() / 1000
+        }
+    }
+    val calibrationStatus = PointingCalibrationMath.status(
+        state.pointingCalibration,
+        if (siteKnown) lat else Double.NaN,
+        if (siteKnown) lon else Double.NaN,
+        wallNowUnix,
+    )
+    var yawOffsetDeg by remember { mutableStateOf(0.0) }
+    var calNote by remember { mutableStateOf<String?>(null) }
+    // 校准值失效（换站址/超龄/未校准）一律回到 0 补偿，并在 HUD 明说；
+    // 绝不带着一条过期残差继续指天。
+    LaunchedEffect(calibrationStatus, state.pointingCalibration) {
+        val cal = state.pointingCalibration
+        val offset = if (calibrationStatus == CalibrationStatus.VALID) {
+            cal?.yawOffsetDeg ?: 0.0
+        } else {
+            0.0
+        }
+        StageYaw.offsetDeg = offset
+        yawOffsetDeg = offset
+    }
     // 手部瞄准：抬起手/食指指向天空，用 AimPose 射线反解方位高度。
     // 传感器帧只写入 latest（不参与组合）；Compose 最多 10 Hz 取一次快照，
     // 场景环标由下面的 snapshotFlow 按传感器帧直驱，避免整屏按手部帧重组。
@@ -1658,8 +1707,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 // 根实体未就绪时 aimDirection 返回 null，视为「暂不可用」，不沿用上一帧方向。
                 val dir = aim?.let { holder.aimDirection(it.aimPose.rotation) }
                 handAimLatest.value = dir?.let {
-                    val (alt, az) = SkyOrientation.azAltFromWorld(it)
-                    HandAim(az, alt)
+                    // stage 方位是「观测值」，真方位是「显示值」；两者都留着，
+                    // 否则重新校准会把上一版残差又算进新观测里。
+                    val (alt, stageAz) = SkyOrientation.stageAzAltFromWorld(it)
+                    val trueAz = PointingCalibrationMath.trueAzForStageAz(
+                        stageAz, StageYaw.offsetDeg,
+                    )
+                    HandAim(trueAz, alt, stageAz)
                 }
             }
         }
@@ -1719,6 +1773,109 @@ private fun ImmersiveRoot(state: ObservationState) {
             state.spatialAudio.unbindScene("沉浸天球")
         }
     }
+    /**
+     * 用「此刻手部指向的 stage 方位」对已知真方位解偏航残差。
+     * 观测值取 [HandAim.stageAz]（未补偿），保证重做校准不会把旧残差卷进来。
+     */
+    fun applyPointingCalibration(referenceTrueAzDeg: Double, referenceLabel: String) {
+        if (!referenceTrueAzDeg.isFinite()) {
+            calNote = "没校准：参考方向的真方位算不出来。现在可改用「校准·正北」。"
+            return
+        }
+        if (!siteKnown) {
+            calNote = "没校准：还没有可信站址（包内或权威端）。" +
+                "现在可先加载观测包/连上网关，再对准参考方向重试。"
+            return
+        }
+        val aim = handAimLatest.value
+        if (aim == null) {
+            calNote = "没校准：没有手部指向数据。" +
+                "现在可抬起右手、用食指指向参考方向后保持一下，再点校准按钮。"
+            return
+        }
+        val offset = PointingCalibrationMath.solveYawOffset(referenceTrueAzDeg, aim.stageAz)
+        if (!offset.isFinite()) {
+            calNote = "没校准：手部方位不是有效数值。现在可换个方向重新指向后重试。"
+            return
+        }
+        val calibration = PointingCalibration(
+            yawOffsetDeg = offset,
+            stationLatDeg = lat,
+            stationLonDeg = lon,
+            calibratedAtUnix = System.currentTimeMillis() / 1000,
+            referenceLabel = referenceLabel,
+        )
+        state.pointingCalibrationStore?.save(calibration)
+        state.pointingCalibration = calibration
+        // 立即生效，不等下一次状态轮询；也让 3D 环标/星图按同一残差重排。
+        StageYaw.offsetDeg = offset
+        yawOffsetDeg = offset
+        val signed = PointingCalibrationMath.normalizeSigned(offset)
+        calNote = "校准完成：stage 北相对真北 %+.1f°，已从所有指向中扣除。" +
+            if (kotlin.math.abs(signed) > 45.0) {
+                "偏差超过 45°，请确认刚才确实指向了 $referenceLabel；" +
+                    "若指错，点同一按钮重做即可覆盖。"
+            } else {
+                "残差已记录在 $siteName；换站址或超过 24 小时会自动失效并提示。"
+            }
+    }
+
+    fun calibrateToPolaris() {
+        val polaris = BaseSky.namedAltAz("Polaris", lat, lon, nowUnix)
+        if (polaris == null) {
+            calNote = "没校准：星表里没有北极星。现在可改用「校准·正北」。"
+            return
+        }
+        if (polaris.first < 5.0) {
+            calNote = "没校准：北极星此刻在地平线下（高度 " +
+                String.format(java.util.Locale.US, "%.1f", polaris.first) +
+                "°）。现在可改用「校准·正北」，或换个能看到北极星的站址/时间。"
+            return
+        }
+        applyPointingCalibration(
+            polaris.second,
+            "北极星（此刻真方位 " +
+                String.format(java.util.Locale.US, "%.1f", polaris.second) + "°）",
+        )
+    }
+
+    fun calibrateToNorth() {
+        applyPointingCalibration(0.0, "正北")
+    }
+
+    fun clearPointingCalibration() {
+        state.pointingCalibrationStore?.clear()
+        state.pointingCalibration = null
+        StageYaw.offsetDeg = 0.0
+        yawOffsetDeg = 0.0
+        calNote = "已清除指向校准：stage 的 -Z 重新被当作真北。" +
+            "现在可对准北极星/正北后点「校准」重建。"
+    }
+
+    val calibrationText = when (calibrationStatus) {
+        CalibrationStatus.NONE ->
+            "指向校准：未校准（stage 的 -Z 被当作真北，误差 = stage 偏航）。" +
+                "对准北极星或正北后点「校准」。"
+        CalibrationStatus.VALID -> {
+            val cal = state.pointingCalibration
+            val signed = cal?.yawOffsetDeg ?: 0.0
+            val at = cal?.calibratedAtUnix?.let {
+                DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneOffset.UTC)
+                    .format(Instant.ofEpochSecond(it)) + "Z"
+            } ?: "—"
+            "指向校准：残差 " + String.format(java.util.Locale.US, "%+.1f", signed) +
+                "° 已补偿（" + (cal?.referenceLabel ?: "—") + " · " + at + "）。" +
+                "重做请再指向参考方向；「清除」可退回未校准。"
+        }
+        CalibrationStatus.STATION_CHANGED ->
+            "指向校准失效：站址已变（保存于 " +
+                String.format(java.util.Locale.US, "%.2f, %.2f", state.pointingCalibration?.stationLatDeg ?: Double.NaN, state.pointingCalibration?.stationLonDeg ?: Double.NaN) +
+                "）。已停止补偿，请重新校准。"
+        CalibrationStatus.EXPIRED ->
+            "指向校准失效：已超过 " + (PointingCalibrationMath.MAX_AGE_SECONDS / 3600) +
+                " 小时。已停止补偿，请重新校准。"
+    }
+
     // UI 侧降频：手不动不改，动了最多每 100 ms 更新一次，且变化 <0.5° 不重组。
     // 手部关闭时不再把手部帧写进组合，整屏连 10 Hz 的重组都不发生。
     val followHandNow by rememberUpdatedState(followHand)
@@ -1878,12 +2035,12 @@ private fun ImmersiveRoot(state: ObservationState) {
     )
 
     val bucket = nowUnix / 60
-    LaunchedEffect(bucket, lat, lon) {
+    LaunchedEffect(bucket, lat, lon, yawOffsetDeg) {
         holder.setRotation(SkyOrientation.quatFor(nowUnix, lat, lon))
     }
     LaunchedEffect(lines, labels) { holder.setVariant(lines, labels) }
     // 太阳/月亮每 60 秒重算一次；低精度公式只用于亮标记，不用于精密指向。
-    LaunchedEffect(nowUnix / 60, lat, lon, skyBuilt) {
+    LaunchedEffect(nowUnix / 60, lat, lon, skyBuilt, yawOffsetDeg) {
         if (!skyBuilt) return@LaunchedEffect
         val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
         val (sunAlt, sunAz) = BaseSky.altAz(sunRa, sunDec, lat, lon, nowUnix)
@@ -1908,7 +2065,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             Triple(body, alt, az)
         }
     }
-    LaunchedEffect(planetAltAz, skyBuilt) {
+    LaunchedEffect(planetAltAz, skyBuilt, yawOffsetDeg) {
         if (!skyBuilt) return@LaunchedEffect
         for ((body, alt, az) in planetAltAz) {
             val radius = when (body.id) {
@@ -2008,11 +2165,11 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
     }
     // HUD 步进/手机指向/锁定变化仍走组合；手部在指时由上面的高频通道独占。
-    LaunchedEffect(effectiveAz, effectiveAlt, lock, skyBuilt) {
+    LaunchedEffect(effectiveAz, effectiveAlt, lock, skyBuilt, yawOffsetDeg) {
         if (followHand && handAimUi != null) return@LaunchedEffect
         holder.setAim(effectiveAz, effectiveAlt, locked = lock != null)
     }
-    LaunchedEffect(lock, nowUnix / 60, lat, lon, skyBuilt) {
+    LaunchedEffect(lock, nowUnix / 60, lat, lon, skyBuilt, yawOffsetDeg) {
         if (!skyBuilt) return@LaunchedEffect
         val pos = lockPosition
         if (lock == null || pos == null || pos.first < -1.0) holder.setLock(null, null)
@@ -2074,7 +2231,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             visible = true,
         )
     }
-    LaunchedEffect(focusStarName, focusAltAz, pointerModel, skyBuilt) {
+    LaunchedEffect(focusStarName, focusAltAz, pointerModel, skyBuilt, yawOffsetDeg) {
         if (!skyBuilt || focusStarName == null || focusAltAz == null) {
             holder.setPointerModel(null, null, null)
             pointerError = null
@@ -2099,7 +2256,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             ?: "该星在 HYG v4.1 中无专名注记；读数来自星表原值。"
         starCardModel.visible = true
     }
-    LaunchedEffect(focusStarName, focusAltAz, starCardEntity, skyBuilt) {
+    LaunchedEffect(focusStarName, focusAltAz, starCardEntity, skyBuilt, yawOffsetDeg) {
         val entity = starCardEntity ?: return@LaunchedEffect
         if (!skyBuilt || focusStarName == null || focusAltAz == null || focusAltAz.first < -1.0) {
             entity.enabled = false
@@ -2478,6 +2635,36 @@ private fun ImmersiveRoot(state: ObservationState) {
                     followHand = false; releaseTour()
                     aimAlt = (aimAlt + 5).coerceIn(0.0, 89.0)
                 })
+            }
+            // 指向校准：用右手食指指向已知真方位后确认；校准值随站址/时间失效。
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(
+                    text = "校准·北极星",
+                    on = calibrationStatus == CalibrationStatus.VALID,
+                    onClick = { calibrateToPolaris() },
+                )
+                Pill(
+                    text = "校准·正北",
+                    on = calibrationStatus == CalibrationStatus.VALID,
+                    onClick = { calibrateToNorth() },
+                )
+                Pill(text = "清除校准", onClick = { clearPointingCalibration() })
+            }
+            Text(
+                text = calibrationText,
+                style = UiType.Body,
+                color = if (calibrationStatus == CalibrationStatus.VALID) {
+                    UiTokens.Status
+                } else {
+                    UiTokens.Honest
+                },
+            )
+            calNote?.let {
+                Text(
+                    text = it,
+                    style = UiType.Body,
+                    color = UiTokens.Honest,
+                )
             }
             Text(
                 text = stringResource(
