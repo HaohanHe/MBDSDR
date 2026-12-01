@@ -309,7 +309,16 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
                 clean_locked += 1
 
     lock_ratio = clean_locked / max(expected, 1)
-    starts = np.array(sorted(set(c - half for c in centers)), dtype=np.int64)
+    # 只返回能完整切出一行的起点：链靠前的同步峰可能落在录音边界外，
+    # 其 line_start 为负；若原样返回，下游 v[s:s+行距] 会切出短行，
+    # np.array(rows) 因行长不齐直接抛 ValueError（合成扫描曾实测）。
+    starts = np.array(
+        sorted({
+            c - half for c in centers
+            if c - half >= 0 and c - half + APT_LINE_SAMPLES <= n_v
+        }),
+        dtype=np.int64,
+    )
     return starts, lock_ratio
 
 

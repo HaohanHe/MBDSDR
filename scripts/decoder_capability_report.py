@@ -220,8 +220,10 @@ SENSITIVITY_SNAPSHOT = {
         "first_failure_code": "nothing_detected", "monotonic": True,
     },
     "apt": {
-        "threshold_snr_db": 4.0, "threshold_100pct_snr_db": 8.0,
-        "first_success_snr_db": 4.0, "critical_band_db": [4.0, 8.0],
+        # 4ef92026 的「行距链」行同步让合成扫描在 4 dB 即 20/20 全解
+        # （旧单锚点网格为 8 dB）；实测同种子可复现，故按实测刷新。
+        "threshold_snr_db": 4.0, "threshold_100pct_snr_db": 4.0,
+        "first_success_snr_db": 4.0, "critical_band_db": [4.0, 4.0],
         "first_failure_code": "no_sync", "monotonic": True,
     },
     "wspr": {
