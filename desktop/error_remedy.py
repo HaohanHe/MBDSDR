@@ -206,7 +206,10 @@ CONNECT_ERROR_TEXT: Dict[str, str] = {
     "usb_permission": (
         "USB 权限不足：Linux 执行 sudo cp rtl-sdr.rules "
         "/etc/udev/rules.d/ 并重插；Windows 用 zadig 安装 WinUSB 驱动。"),
-    "device_busy": "设备被其他软件占用，请关闭 SDR#/GQRX/HDSDR 后重试。",
+    "device_busy": (
+        "打开设备失败，可能原因：其他程序占用 / USB 权限不足 / 驱动异常"
+        "（无法自动确认占用者）。请关闭 SDR#/SDR++/GQRX/SDRangel 后重试；"
+        "Linux 检查 udev 规则，Windows 检查 WinUSB 驱动。"),
     "device_not_found": (
         "未检测到 RTL-SDR 硬件，请确认 USB 棒已插入并识别"
         "（设备管理器中应为 RTL2838UHIDIR）。"),
@@ -214,7 +217,9 @@ CONNECT_ERROR_TEXT: Dict[str, str] = {
         "未找到设备驱动，请安装 librtlsdr / SoapySDR 驱动"
         "（Linux: sudo apt install librtlsdr0 soapy-sdk）。"),
     "usb_disconnected": "设备已断开，请检查 USB 连接（可换个 USB 口）后点刷新。",
-    "sample_rate_not_supported": "该采样率不被设备支持，已自动切换到最近合法档位。",
+    "sample_rate_not_supported": (
+        "该采样率不被设备支持，未切换。设备支持哪些档位以「控制」面板的"
+        "「采样率」下拉框为准；请选择其中一档后重试。"),
 }
 
 _EMPTY_ERROR_TEXT = "设备无响应（请检查 USB 棒、驱动与设备占用）"

@@ -597,6 +597,34 @@ AI_CONFIG_PATH = os.path.expanduser("~/.mbdsdr/config.json")
 GUI_CONFIG_PATH = os.path.expanduser("~/.mbdsdr/gui_config.json")
 
 
+def _describe_write_failure(exc: BaseException) -> str:
+    """把写盘异常翻成「原因 + 现在能做什么」，原始文本留在括号里备查。
+
+    只看异常类型与 ``errno``；不做猜路径的魔法。用户能自己处理的四种
+    情况（权限/空间/路径/目录）必须点名，其余统一说「写入未完成」。
+    """
+    import errno
+
+    raw = str(exc) or "（异常无文本描述）"
+    low = raw.lower()
+    code = getattr(exc, "errno", None)
+    if (isinstance(exc, PermissionError)
+            or code in (errno.EACCES, errno.EPERM)
+            or "permission" in low or "权限" in raw):
+        hint = "权限不足"
+    elif (code == errno.ENOSPC or "no space" in low
+          or "disk full" in low or "磁盘" in raw):
+        hint = "磁盘已满"
+    elif (isinstance(exc, FileNotFoundError) or code == errno.ENOENT
+          or "no such file" in low):
+        hint = "目录或文件不存在"
+    elif isinstance(exc, IsADirectoryError) or code == errno.EISDIR:
+        hint = "路径是目录，无法写入文件"
+    else:
+        hint = "写入未完成"
+    return f"{hint}；原始错误（{type(exc).__name__}）：{raw}"
+
+
 def _load_json_dict(path: str, on_error=None) -> Dict[str, Any]:
     """读 JSON 对象；缺失返回 {}。损坏分三档显式处理，绝不静默吞。
 
@@ -975,8 +1003,13 @@ class SettingsPanel(QWidget):
                 return ""
             reason = _config_last_error() if _config_last_error else None
         except (OSError, TypeError, ValueError) as exc:
-            reason = f"{type(exc).__name__}: {exc}"
-        return f"AI 配置写入失败：{reason or '未知原因'}（本次修改仅存在内存中）"
+            reason = _describe_write_failure(exc)
+        if not reason:
+            reason = "底层未返回原因（写入未完成）"
+        return (
+            f"AI 配置写入失败：未写入 {AI_CONFIG_PATH}（{reason}）。"
+            f"可打开 {os.path.dirname(AI_CONFIG_PATH)} 检查目录权限与磁盘空间；"
+            "本次修改仅存在内存中")
 
     def _store_value(self, item, value) -> str:
         """把一项配置写进对应存储；返回空串=已写入，否则返回失败原因。

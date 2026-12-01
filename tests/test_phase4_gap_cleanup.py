@@ -110,9 +110,14 @@ def test_d7_pose_descriptions_honest(agent):
         desc = tool["definition"]["function"]["description"]
         # 不得再宣称"数据来自"某硬件模块（假来源声明）
         assert "数据来自" not in desc
-        # 必须有诚实标注；芯片名仅允许在"无硬件驱动/需接硬件"的否定语境出现
-        assert "诚实标注" in desc
+        # 用行为事实说明边界：不是靠「诚实标注」这类自证标签，
+        # 而是明确写出没有硬件实时推流、数值由调用方提供。
         assert "手动喂入" in desc
+        assert "实时推流" in desc or "推流通道" in desc
+        assert "不代表真实" in desc
+        # 芯片名仅允许在"无硬件驱动/需接硬件"的否定语境出现
+        assert "无" in desc
+        assert "硬件驱动" in desc or "推流通道" in desc
 
 
 # ── D3: learning 假闭环工具摘除 ───────────────────────────────

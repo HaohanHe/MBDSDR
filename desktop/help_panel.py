@@ -250,7 +250,9 @@ def _build_dialog_class():
                 if key == "view.planetarium" and getattr(window, "_app_mode", None) not in ("ide", "planetarium"):
                     return None, "无法确认当前星象仪状态，为避免反向切换暂不可用。"
             if len(matches) != 1:
-                return None, "未找到唯一的真实命令入口。"
+                return None, (
+                    f"未打开“{source}”：主窗口里没有唯一的真实入口"
+                    "（可能重名或已被移除）；请先在主窗口打开对应面板后重试。")
             command = matches[0]
             if not command.available:
                 return None, command.reason or "命令当前不可用。"
@@ -295,7 +297,9 @@ def _build_dialog_class():
                         window.raise_()
                         window.activateWindow()
             self.last_route_result = result
-            note.setText(str(result.get("reason") or "入口执行失败，请在主窗口检查。"))
+            note.setText(str(result.get("reason") or (
+                f"未打开“{source}”：主窗口未返回原因；"
+                "请先在主窗口打开对应面板后重试。")))
             note.setVisible(True)
 
         def showEvent(self, event) -> None:

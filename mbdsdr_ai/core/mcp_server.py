@@ -1430,7 +1430,7 @@ FROZEN_DOMAIN_NAMES: List[str] = list(FROZEN_DOMAIN_SUMMARIES.keys())
 PYTHON_EXTENSION_DOMAIN_SUMMARIES: Dict[str, str] = {
     "解码器长尾": "Python 侧独立实现、C++ 10 域尚未覆盖的长尾协议解码器与硬件参数查表"
                  "（DAB+/NRSC-5/433.92MHz ISM/GK-2A LRIT/FST4/bladeRF 参数）。"
-                 "离线纯函数，真机验证多为 PENDING。",
+                 "离线纯函数，真机验证：未验证（0 项）。",
     "人机问答": "结构化提问原语（ask_question/answer_question/question_status）："
                "agent 在选项间请求人类决策，stdout 请求-响应式传输不阻塞——"
                "会话内存态，重启即丢 pending（如实文档化）。不走外部确认 token 门："

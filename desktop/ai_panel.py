@@ -1432,8 +1432,9 @@ class AIPanel(QWidget):
                 self._add_system_message(
                     f"本轮 {len(images)} 张图片未发送（AI 内核不可用）")
             self._add_ai_message(
-                "AI 内核模块未安装（mbdsdr_ai 不可用）。\n"
-                "请先安装依赖：pip install -r requirements.txt。"
+                "AI 组件（mbdsdr_ai）未安装，无法对话。\n"
+                "请重新运行安装程序或使用完整安装包后重启；"
+                "源码运行时请查看日志中的导入错误。"
             )
         else:
             # AI 内核可用但未配置 API Key —— 不编造回复，不假装执行工具

@@ -808,7 +808,7 @@ def generate_batch(
         else:
             failed += 1
             item["error"] = str(result.get("error") or "unknown")
-            item["reason"] = str(result.get("reason") or "未知原因")
+            item["reason"] = str(result.get("reason") or "底层未返回原因")
         results.append(item)
 
     return {

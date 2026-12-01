@@ -21,7 +21,13 @@ from typing import Optional
 SUPPORTED_UI_LANGUAGES = ("zh", "en", "ja")
 
 #: 语言自称（设置面板选项文案：各语言用自己的名字，不翻译）。
-LANGUAGE_SELF_NAMES = {"zh": "简体中文", "en": "English", "ja": "日本語"}
+#: 语言支持现状：只有少量界面字符串已翻译，未翻译部分仍显示中文；
+#: 选项名直接标「部分界面」，避免让人以为可完整切换。
+LANGUAGE_SELF_NAMES = {
+    "zh": "简体中文",
+    "en": "English（部分界面）",
+    "ja": "日本語（部分界面）",
+}
 
 #: 本应用语言标签 → Qt 自带翻译的语言目录名（``qtbase_<locale>.qm``）。
 #: Qt 只提供 zh_CN/zh_TW，简体中文固定取 zh_CN；en 是 Qt 的源语言（见下）。

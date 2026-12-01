@@ -201,7 +201,7 @@ def _station_warning_text(ev) -> str:
 def _tr_pair(pair) -> ToolResult:
     """把 (content_str, data_dict) 二元组包装成 ToolResult（D6 工作流 sidecar）。
 
-    关键工具（录制/干扰检测/多普勒/测向/扫描）在返回人类可读散文的同时，把工作流
+    常用工具（录制/干扰检测/多普勒/测向/扫描）在返回人类可读散文的同时，把工作流
     跨步需要的结构化字段（recording_path / doppler_freq / interference_freq_hz /
     rssi_by_azimuth 等）放在 data 里，供 workflow_engine 回填 {{var}} 模板。
     """
@@ -1211,7 +1211,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_spectrum_screenshot",
-        description="截取当前频谱图为 PNG 图片。可用于给多模态模型（如 GPT-4V、Qwen-VL）查看频谱，也可保存到本地。这是 AI 视觉分析 SDR 信号的关键工具。",
+        description="截取当前频谱图为 PNG 图片。输入：当前已渲染的频谱画面；输出：PNG 保存路径。限制：只截当前画面，不含历史帧；无法截取尚未渲染的频谱。",
         parameters={
             "type": "object",
             "properties": {
@@ -1719,7 +1719,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_identify_modulation",
-        description="识别当前信号的调制方式。读取 IQ 样本，提取幅度/相位/频率特征（均值、方差、峰度、过零率、频谱质心、频谱平坦度），基于特征猜测调制类型（FM/AM/SSB/CW/噪声等）。这是 AI 辅助信号分析的核心工具。",
+        description="识别当前信号的调制方式。输入：IQ 样本；输出：时域/频域/统计特征与调制类型猜测（FM/AM/SSB/CW/噪声等）。限制：基于特征猜测，仅支持常见类型；弱信号或混合信号可能判错，需人工复核。",
         parameters={
             "type": "object",
             "properties": {
@@ -1768,7 +1768,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_ai_sweep",
-        description="AI 辅助扫频找台。在指定频率范围内步进扫描，每步测量信号强度，自动找到最强信号并调谐过去。返回扫描结果（频率-功率列表）和找到的最强台。这是 AI 自主找台的核心工具，不需要人工干预。",
+        description="AI 辅助扫频找台。在指定频率范围内步进扫描，每步测量信号强度，调谐到最强峰并返回扫描结果（频率-功率列表）。阈值与步进可配置；弱信号、同频多台可能漏检或选错，需要人工复核。",
         parameters={
             "type": "object",
             "properties": {
@@ -1962,7 +1962,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_demodulate",
-        description="真实解调当前信号。支持 FM（调频广播）、NFM（窄带FM/对讲机）、WFM（宽带FM）、AM（调幅/航空/短波）、LSB（下边带）、USB（上边带）、CW（等幅报）。读取 IQ 样本，运行真实解调算法，输出音频样本和音频特征（RMS、峰值、均值）。这是 SDR 最核心的功能。",
+        description="真实解调当前信号。支持 FM（调频广播）、NFM（窄带FM/对讲机）、WFM（宽带FM）、AM（调幅/航空/短波）、LSB（下边带）、USB（上边带）、CW（等幅报）。输入 IQ 样本，输出音频样本与 RMS/峰值/均值特征；采样率与样本数可配置；不支持数字语音解码。",
         parameters={
             "type": "object",
             "properties": {
@@ -2336,7 +2336,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="pnt_get_state",
-        description="获取泛在 PNT（定位导航授时）融合状态，包括当前位置、精度、时间、激活的定位源（GNSS/LEO/IMU/WiFi/蓝牙/UWB/蜂窝）、融合模式。新时空核心功能，多源定位融合。",
+        description="读取泛在 PNT（定位导航授时）融合状态：当前位置、精度、时间、激活的定位源（GNSS/LEO/IMU/WiFi/蓝牙/UWB/蜂窝）与融合模式。无可用定位源时返回空态；不提供轨迹外推。",
         parameters={"type": "object", "properties": {}},
         handler=lambda args: ToolResult(success=True, content=_pnt_get_state(args)),
         category="new_spacetime",
@@ -3370,7 +3370,7 @@ def _sdr_preconnect(mgr, args):
                 content += "；仍有：" + preconnect.describe(profile)
             return ToolResult(success=True, content=content)
         return ToolResult(success=False,
-                          content="清除失败：" + "；".join(notes or ["未知原因"]))
+                          content="未清除预配置：" + "；".join(notes or ["底层未返回原因"]))
 
     if action == "set":
         changes = {k: args[k] for k in preconnect.WRITABLE if k in args}
@@ -3383,7 +3383,7 @@ def _sdr_preconnect(mgr, args):
         profile, issues = preconnect.load(store)
         if not ok:
             return ToolResult(success=False,
-                              content="保存失败：" + "；".join(notes or ["未知原因"]))
+                              content="未保存预配置：" + "；".join(notes or ["底层未返回原因"]))
         content = "已保存预配置：" + (preconnect.describe(profile) or "（空）")
         if notes:
             content += "；" + "；".join(notes)
@@ -8901,7 +8901,7 @@ def _fm_scan_tool(mgr, args) -> "ToolResult":
         if preset_error:
             lines.append(f"警告: 上次读取预设时文件损坏：{preset_error}")
     elif do_save:
-        lines.append(f"警告: FM 预设未保存：{preset_error or '未知原因'}")
+        lines.append(f"警告: FM 预设未保存：{preset_error or '底层未返回原因'}")
     elif preset_error:
         lines.append(f"警告: 上次读取预设时文件损坏：{preset_error}")
     acquire_state = getattr(acquire, "state", None) or {}
@@ -8973,7 +8973,7 @@ def _fm_preset_tool(mgr, args) -> "ToolResult":
     if not path:
         return ToolResult(
             success=False,
-            content=f"FM 预设未保存：{presets_last_error() or '未知原因'}",
+            content=f"FM 预设未保存：{presets_last_error() or '底层未返回原因'}",
             data={"stations": stations, "path": ""})
     return ToolResult(success=True,
                       content=f"已保存 {len(stations)} 个 FM 电台预设到 {path}",

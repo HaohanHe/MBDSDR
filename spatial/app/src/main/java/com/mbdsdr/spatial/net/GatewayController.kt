@@ -20,6 +20,14 @@ import kotlinx.coroutines.sync.withLock
 
 internal const val GATEWAY_AUTH_INVALID_MESSAGE = "鉴权失效，请重新配对"
 
+/** 网关读取失败的统一兜底：不猜原因，只说事实与下一步。
+ *
+ * 语言支持现状：控制器是进程级单例、初始化时没有 Context，这行仍是中文；
+ * UI 层（SdrPanel）的同类兜底已抽到 values/values-en 资源。英文界面下本行
+ * 会回退中文，待控制器注入 Context 后再切换到资源。
+ */
+internal const val GATEWAY_NO_REASON = "桌面未返回原因（超时或连接断开）；点刷新重试"
+
 /**
  * 头显侧「多设备网关」状态机（M4.1 UI 数据层）。
  *
@@ -771,7 +779,7 @@ object GatewayFormat {
         }
         if (!validEl.asBoolean) {
             val reason = json.get("reason")?.takeIf { it.isJsonPrimitive }?.asString
-            return "融合位姿：不可用（${reason?.takeIf { it.isNotBlank() } ?: "未知原因"}）"
+            return "融合位姿：不可用（${reason?.takeIf { it.isNotBlank() } ?: "未返回原因（缺 GNSS 位置/IMU 姿态/时间戳同步之一）"}）"
         }
         val az = num(json, "az_deg")
         val alt = num(json, "alt_deg")
@@ -1439,7 +1447,7 @@ class GatewayController(
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.panoramaStale,
-                    current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
+                    current.panoramaText.isNotBlank(), "全景", e.message ?: GATEWAY_NO_REASON)
             }
         }) {
             val json = client.panorama(request.token)
@@ -1475,7 +1483,7 @@ class GatewayController(
                 it.copy(
                     busy = false,
                     rosterText = "",
-                    status = "名册读取失败：${e.message ?: "未知错误"}")
+                    status = "名册读取失败：${e.message ?: GATEWAY_NO_REASON}")
             }
         }) {
             GatewayFormat.rosterSummary(client.roster(request.token))
@@ -1498,7 +1506,7 @@ class GatewayController(
                 it.copy(
                     busy = false,
                     posesText = "",
-                    status = "位姿读取失败：${e.message ?: "未知错误"}")
+                    status = "位姿读取失败：${e.message ?: GATEWAY_NO_REASON}")
             }
         }) {
             GatewayFormat.posesSummary(client.poses(request.token))
@@ -1521,7 +1529,7 @@ class GatewayController(
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.passesStale,
-                    current.passesText.isNotBlank(), "过境", e.message ?: "未知错误")
+                    current.passesText.isNotBlank(), "过境", e.message ?: GATEWAY_NO_REASON)
             }
         }) {
             val json = client.passes(request.token)
@@ -1625,7 +1633,7 @@ class GatewayController(
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.fuseStale,
-                    current.fuseText.isNotBlank(), "融合位姿", e.message ?: "未知错误")
+                    current.fuseText.isNotBlank(), "融合位姿", e.message ?: GATEWAY_NO_REASON)
             }
         }) {
             val json = client.fusedPose(request.token)
@@ -1679,7 +1687,7 @@ class GatewayController(
         val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.statusStale,
-                    current.statusText.isNotBlank(), "桌面状态", e.message ?: "未知错误")
+                    current.statusText.isNotBlank(), "桌面状态", e.message ?: GATEWAY_NO_REASON)
             }
         }) {
             val data = client.status(request.token)

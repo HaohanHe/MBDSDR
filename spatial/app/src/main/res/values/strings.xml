@@ -61,4 +61,10 @@
     <string name="hud_lock_hint">指向 4° 内保持 1.2 秒可直接锁定；也可点「锁定指向」</string>
     <string name="hud_lock_title">%1$s · 已锁定</string>
     <string name="hud_lock_source">锁定来源：%1$s · 点 HUD「取消锁定」恢复自由指向</string>
+
+    <!-- SDR 面板运行状态兜底：说清没拿到什么，并给下一步。 -->
+    <string name="sdr_reason_unavailable">设备未返回原因（可能是超时或连接断开）</string>
+    <string name="sdr_record_create_failed">无法创建录制文件：%1$s（检查存储权限与剩余空间）</string>
+    <string name="sdr_record_close_failed">录制收尾失败：%1$s（文件可能不完整，请检查存储空间）</string>
+    <string name="sdr_audio_open_failed">无法打开音频输出：%1$s（检查音频输出设备）</string>
 </resources>

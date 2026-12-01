@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../app/readout_source.dart';
 import '../app/tokens.dart';
 import '../dsp/fft_processor.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../models/bookmark.dart';
 import '../models/radio_state.dart';
 import '../services/control_hub_client.dart';
@@ -188,6 +189,10 @@ class _SpectrumPageState extends State<SpectrumPage> {
                   onMarkChanged: widget.onMarkChanged,
                   onRemoveFixedMark: widget.onRemoveFixedMark,
                   onOpenSettings: widget.onOpenSettings,
+                  onRetry: () => controller.connect(
+                    widget.rtlHost.trim(),
+                    widget.rtlPort,
+                  ),
                   cursorAHz: _cursorAHz,
                   cursorBHz: _cursorBHz,
                 );
@@ -227,6 +232,9 @@ class _DisplayArea extends StatelessWidget {
   final ValueChanged<double>? onRemoveFixedMark;
   final VoidCallback? onOpenSettings;
 
+  /// 已配置地址时的重试入口：错误/断开空态必须始终有一条可走的路。
+  final VoidCallback? onRetry;
+
   /// 只读测频差游标 A/B（Hz），透传到画布叠加；为空则不画。
   final double? cursorAHz;
   final double? cursorBHz;
@@ -240,6 +248,7 @@ class _DisplayArea extends StatelessWidget {
     required this.onMarkChanged,
     required this.onRemoveFixedMark,
     required this.onOpenSettings,
+    this.onRetry,
     this.cursorAHz,
     this.cursorBHz,
   });
@@ -250,16 +259,18 @@ class _DisplayArea extends StatelessWidget {
       case ConnectionStatus.disconnected:
       case ConnectionStatus.error:
         final hasHost = rtlHost.trim().isNotEmpty;
+        final l10n = AppLocalizations.of(context)!;
         return EmptyState(
           icon: Icons.waterfall_chart_outlined,
           title: controller.status == ConnectionStatus.error
-              ? '连接错误'
-              : '未连接 rtl_tcp',
+              ? l10n.spectrumErrorTitle
+              : l10n.emptyNotConnectedTitle,
           message: controller.status == ConnectionStatus.error
-              ? '${controller.errorMessage ?? '未知错误'}\n当前无实时 IQ，不显示模拟数据。'
-              : '当前无实时 IQ，不显示模拟数据。',
-          actionLabel: hasHost ? null : '设置 rtl_tcp 地址',
-          onAction: hasHost ? null : onOpenSettings,
+              ? l10n.spectrumNoIqError(
+                  controller.errorMessage ?? l10n.spectrumNoIqReasonUnknown)
+              : l10n.spectrumNoIqMessage,
+          actionLabel: hasHost ? l10n.spectrumRetry : l10n.spectrumSetHostAddress,
+          onAction: hasHost ? onRetry : onOpenSettings,
         );
       case ConnectionStatus.connecting:
       case ConnectionStatus.reconnecting:

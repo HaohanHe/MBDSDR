@@ -131,7 +131,7 @@ _SPECS = (
           "并发执行核自身异常（Sprint 5 并行工具面）",
           "工具并发执行异常: {detail}；该轮结果按失败处理，未伪装成功。",
           "这是执行核内部异常，不是参数问题：不要原样重试；"
-          "记录原始异常类型与上下文，改用串行执行并排查 _exec_one_tool。"),
+          "改用串行执行或重启应用，仍失败请把日志中的异常类型与上下文反馈开发者。"),
     _spec("empty_result_without_reason", LAYER_TOOL, False,
           "成功但无内容且无原因",
           "工具 '{tool}' 返回了空结果且未提供原因（已按失败处理）。",
@@ -176,9 +176,9 @@ _SPECS = (
           "是否为合法数字；配置文件损坏就修好 JSON 后重填，"
           "或直接在参数里传 observer_lat/observer_lon。"),
     _spec("workflow_executor_missing", LAYER_TOOL, False,
-          "工作流执行器未接线",
-          "工作流执行器未设置，无法执行工具步骤。",
-          "先调用 set_tool_executor() 完成接线。"),
+          "工作流执行器未就绪",
+          "工作流执行器未就绪，本轮未执行工具步骤。",
+          "重启应用后重试；仍失败请查看运行日志。"),
     _spec("NEED_HW", LAYER_TOOL, False,
           "需要真实硬件",
           "本操作需要真实硬件（{detail}），当前为无硬件/离线环境。",
@@ -526,8 +526,10 @@ _SPECS = (
           "不要用占位轨道算过境。"),
     _spec("sdr_error", LAYER_ACCESS, False,
           "SDR 通用错误",
-          "SDR 错误：{detail}",
-          "按错误详情处理；必要时重启程序。"),
+          "SDR 操作未完成：{detail}",
+          "按阶段处理：打开失败先拔插设备、换 USB 口并关闭占用程序；"
+          "读流失败降低采样率或重连；rtl_tcp 超时检查 host:port 与"
+          "远端服务是否在运行。"),
     _spec("driver_not_found", LAYER_ACCESS, False,
           "找不到 SDR 驱动",
           "找不到 SDR 驱动：{detail}",
@@ -683,9 +685,10 @@ _SPECS = (
           "由真人经外部确认通道签发一次性 confirm_token 后重试；"
           "token 有有效期且只能消费一次。"),
     _spec("internal_error", LAYER_ACCESS, True,
-          "内部异常",
-          "内部错误（{exc_type}）：{detail}",
-          "重试一次；仍失败请收集日志（含异常类型与上下文）反馈开发者。"),
+          "内部不变量被破坏",
+          "内部不变量被破坏（{exc_type}）：{detail}",
+          "这是程序内部状态异常，不是参数或硬件问题。重启应用后重试；"
+          "仍失败请把日志中的异常类型与上下文反馈开发者。"),
 
     # ── web 桥接面（web_bridge_host：同源 / token / 确认通道）────────
     _spec("forbidden", LAYER_ACCESS, False,
@@ -1028,13 +1031,15 @@ _SPECS = (
     _spec("llm_unexpected", LAYER_AI, False,
           "模型调用异常",
           "模型调用异常（{exc_type}）：{detail}",
-          "不要自动重试；把异常类型与请求信息反馈开发者，或换模型/缩短上下文。"),
+          "先按常见原因自查：401 检查 API Key，429 降低请求频率，"
+          "超时缩短上下文，模型不存在则改模型名，网络类问题检查代理；"
+          "仍无法归类时再反馈开发者。"),
 
     # ── 界面/通用 ─────────────────────────────────────────────────────
     _spec("unexpected_error", LAYER_UI, True,
           "未预期异常",
-          "意外错误（{exc_type}）：{detail}",
-          "重试一次；反复出现请把日志（含异常类型与上下文）提交开发者。"),
+          "未预期异常（{exc_type}）：{detail}",
+          "重启应用后重试；反复出现请把日志（含异常类型与上下文）提交开发者。"),
     _spec("missing_error_detail", LAYER_COMMON, False,
           "缺少错误详情",
           "{context} 未提供错误详情。",

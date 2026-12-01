@@ -33,6 +33,19 @@
   "emptyNoSatellitesMessage": "Orbital elements (TLE) have not been loaded. Check your network and refresh, or set the station location first.",
   "emptyRefresh": "Refresh",
 
+  "spectrumErrorTitle": "Connection error",
+  "spectrumNoIqReasonUnknown": "no reason returned by the backend (timeout or connection lost)",
+  "spectrumNoIqError": "No live IQ received: {reason} (spectrum display stopped).\nShowing no simulated data.",
+  "@spectrumNoIqError": {
+    "description": "Spectrum empty state on connection failure; reason is the backend reason or fallback",
+    "placeholders": {
+      "reason": { "type": "String" }
+    }
+  },
+  "spectrumNoIqMessage": "No live IQ right now; showing no simulated data.",
+  "spectrumRetry": "Retry",
+  "spectrumSetHostAddress": "Set rtl_tcp address",
+
   "settingsSectionRtlTcp": "rtl_tcp receiver",
   "settingsHostLabel": "Host address",
   "settingsHostHint": "e.g. 192.168.1.10",
@@ -451,7 +464,7 @@
   "chatSave": "Save",
   "chatManualModeStrip": "Manual mode: AI can chat, but tuning and other actions are not executed",
   "chatUnconfiguredTitle": "AI API key not configured yet",
-  "chatUnconfiguredMessage": "Configure a SiliconFlow API key to start chatting.",
+  "chatUnconfiguredMessage": "Configure an inference-service API key to start chatting (built-in endpoint: SiliconFlow; model is configurable).",
   "chatOpenSettings": "Open settings",
   "chatEmptyTitle": "Start a conversation",
   "chatEmptyMessage": "This is an empty session. Send your first message, or start another one.",

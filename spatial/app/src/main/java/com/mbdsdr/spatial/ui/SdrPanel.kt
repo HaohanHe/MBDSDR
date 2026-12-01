@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.mbdsdr.spatial.R
 import com.mbdsdr.spatial.audio.LiveAudioSink
 import com.mbdsdr.spatial.appLifecycle
 import com.mbdsdr.spatial.audio.SpatialAudioAnchor
@@ -297,7 +298,10 @@ fun SdrPanel(
             }
             if (recorder == null) {
                 recording = false
-                recordText = "无法创建录制文件：${result.exceptionOrNull()?.message ?: "未知错误"}"
+                recordText = context.getString(
+                    R.string.sdr_record_create_failed,
+                    result.exceptionOrNull()?.message
+                        ?: context.getString(R.string.sdr_reason_unavailable))
                 return@launch
             }
             recorderRef.set(recorder)
@@ -324,7 +328,10 @@ fun SdrPanel(
                 "已保存 $name · ${SdrFormat.formatDurationSeconds(stats.seconds)}" +
                     " · ${SdrFormat.formatBytes(stats.bytes)}（WAV/IQ8，未解调）"
             } else {
-                "录制收尾失败：${outcome.exceptionOrNull()?.message ?: "未知错误"}"
+                context.getString(
+                    R.string.sdr_record_close_failed,
+                    outcome.exceptionOrNull()?.message
+                        ?: context.getString(R.string.sdr_reason_unavailable))
             }
         }
     }
@@ -435,7 +442,10 @@ fun SdrPanel(
             }
             val chain = opened.getOrNull()
             if (chain == null) {
-                audioText = "无法打开音频输出：${opened.exceptionOrNull()?.message ?: "未知错误"}"
+                audioText = context.getString(
+                    R.string.sdr_audio_open_failed,
+                    opened.exceptionOrNull()?.message
+                        ?: context.getString(R.string.sdr_reason_unavailable))
                 return@launch
             }
             if (generation != audioGeneration || session !== current) {

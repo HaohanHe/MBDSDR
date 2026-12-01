@@ -58,4 +58,10 @@
     <string name="hud_lock_hint">Hold aim within 4° for 1.2 s to lock; or tap “Lock aim”</string>
     <string name="hud_lock_title">%1$s · locked</string>
     <string name="hud_lock_source">Lock source: %1$s · tap “Unlock” on the HUD to release</string>
+
+    <!-- SDR panel runtime fallbacks: state what was not received and the next step. -->
+    <string name="sdr_reason_unavailable">The device returned no reason (possibly timeout or disconnected)</string>
+    <string name="sdr_record_create_failed">Cannot create recording file: %1$s (check storage permission and free space)</string>
+    <string name="sdr_record_close_failed">Failed to finalize recording: %1$s (the file may be incomplete; check free space)</string>
+    <string name="sdr_audio_open_failed">Cannot open audio output: %1$s (check the audio output device)</string>
 </resources>

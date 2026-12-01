@@ -1,9 +1,9 @@
 // AI 工具能力清单（只读页）：对照桌面端 90 个 Agent 工具，逐项展示
-// 名称 / 一句话说明 / read|write 标记，并诚实标注哪些是移动端当前已接入。
+// 名称 / 一句话说明 / read|write 标记，并标注哪些是移动端当前已接入。
 //
-// 诚实性：本页**不构造 AiTool、不发请求、不执行任何动作**，纯只读展示。
+// 边界：本页**不构造 AiTool、不发请求、不执行任何动作**，纯只读展示。
 // 「已接入」仅指与移动端 buildRadioTools() 同名的工具；其余条目标注
-// 「桌面端提供 / 移动端未接入」——诚实缺口，绝不冒充。无数据时（catalog 为空）
+// 「桌面端提供 / 移动端未接入」——能力缺口，绝不冒充。无数据时（catalog 为空）
 // 走 EmptyState。
 library;
 
@@ -36,13 +36,13 @@ class ToolsCatalogPage extends StatelessWidget {
             )
           : ListView(
               children: [
-                // 顶部诚实说明：这是桌面端参考目录，不是移动端能力声明。
+                // 顶部说明：这是桌面端参考目录，不是移动端能力声明。
                 Padding(
                   padding: const EdgeInsets.all(AppTokens.spacingM),
                   child: Text(
                     '桌面端共 ${all.length} 个 Agent 工具；本页只读对照。'
                     '「已接入」表示与移动端 AI 当前注册工具同名；其余标注'
-                    '「桌面端提供 / 移动端未接入」，是诚实缺口而非能力声明。'
+                    '「桌面端提供 / 移动端未接入」，是能力缺口而非能力声明。'
                     'read=只读 / write=写动作（手动模式被拦截）。',
                     style: AppTokens.auxiliary,
                   ),
@@ -72,7 +72,7 @@ class _ToolTile extends StatelessWidget {
       ),
       title: Text(entry.name, style: AppTokens.mono),
       subtitle: Text(entry.description, style: AppTokens.auxiliary),
-      // 右侧两层诚实标注：read/write 属性 + 接入状态。
+      // 右侧两层标注：read/write 属性 + 接入状态。
       // 未接入条目明示「桌面端提供 / 移动端未接入」，绝不只留一个 read/write
       // 标记让读者误以为移动端也能调。
       trailing: SizedBox(

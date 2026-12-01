@@ -628,7 +628,7 @@ def refresh(targets: Iterable[Any],
     if not acquired:
         # fail-closed：无锁直写会用「只有本轮目标」的 satellites 覆盖并发
         # 进程刚写的星；宁可本轮不写盘，让旧缓存原样保留。
-        reason = lock.last_error or "未知原因"
+        reason = lock.last_error or "底层未返回原因"
         result["satellites"] = satellites
         result["failures"] = failures
         result["written"] = False
@@ -780,7 +780,7 @@ def status_text(state: Dict[str, Any]) -> str:
     if kind == "missing":
         return "SatNOGS 发射机库：未取到（无本地缓存），沿用人工目录"
     if kind == "invalid":
-        why = state.get("detail") or "未知原因"
+        why = state.get("detail") or "底层未返回原因"
         if state.get("reason") == "schema":
             return ("SatNOGS 发射机库：未取到（缓存结构不符："
                     f"{why}），沿用人工目录")

@@ -1612,7 +1612,7 @@ class MBDSDRAgent:
                 # 空结果必须说清楚原因，不能只回 "[]" 让模型误以为解码成功但没内容
                 return ToolResult(
                     True,
-                    "未检测到 ACARS 帧（诚实空态：输入音频无同步/CRC 未通过；"
+                    "未检测到 ACARS 帧（空态：输入音频无同步/CRC 未通过；"
                     "请用含真实报文的中频录音，合成正弦不会被当作报文）",
                 )
             return ToolResult(True, json.dumps(res, ensure_ascii=False, default=str))
@@ -2739,7 +2739,7 @@ class MBDSDRAgent:
             parameters={
                 "type": "object",
                 "properties": {
-                    "workflow_name": {"type": "string", "description": "工作流名称（workflow_list 可查；引擎无内置流程，未知名称返回诚实错误）"},
+                    "workflow_name": {"type": "string", "description": "工作流名称（workflow_list 可查；引擎无内置流程，未知名称返回错误）"},
                     "parameters": {"type": "object", "description": "工作流参数（覆盖默认值）"},
                 },
                 "required": ["workflow_name"],
@@ -2777,7 +2777,7 @@ class MBDSDRAgent:
                 "select_tab/focus_panel（切换/聚焦页签，target=面板 id）、"
                 "set_layout_ratio（调整三栏比例，value='左:中:右' 如 '2:2:1'）。"
                 "动作可撤销（ui_layout_undo）。未知动词/目标/比例如实拒绝；"
-                "非桌面环境诚实报 UNAVAILABLE，不假装界面已变。"
+                "非桌面环境返回 UNAVAILABLE，不假装界面已变。"
             ),
             parameters={
                 "type": "object",
@@ -2806,7 +2806,7 @@ class MBDSDRAgent:
             name="ui_layout_undo",
             description=(
                 "撤销最近一次 ui_layout_control 界面动作（弹出逆操作栈）。"
-                "空栈诚实 EMPTY，不假装撤销成功。"
+                "空栈返回 EMPTY，不假装撤销成功。"
             ),
             parameters={"type": "object", "properties": {}, "required": []},
             handler=_undo,
@@ -3379,7 +3379,7 @@ class MBDSDRAgent:
             description=(
                 "创建一个子代理（自主 AI 子代理：注入 model_manager 后运行真 LLM 循环，"
                 "维护独立隔离上下文，只能调用其 allowed_tools 白名单内的工具，步数超限"
-                "会诚实返回 status=truncated 的部分结果）。内置默认工具白名单的类型："
+                "会返回 status=truncated 的部分结果）。内置默认工具白名单的类型："
                 "spectrum_analyzer(频谱分析)、satellite_tracker(卫星跟踪)、"
                 "baseband_recorder(基带录制) 共 3 类；其余类型走通用 tool_name 路径"
                 "（agent_type 传任意名称即可，不会抛 NotImplementedError），"
@@ -3473,7 +3473,7 @@ class MBDSDRAgent:
 
         self.tool_registry.register(
             name="pose_get",
-            description="获取当前 6DOF 位姿融合状态（位置/姿态/四元数/速度/置信度）。【诚实标注】该状态由手动喂入的 IMU/GNSS 数据累计融合而成；当前原型无硬件传感器实时推流，不反映设备真实姿态。",
+            description="获取当前 6DOF 位姿融合状态（位置/姿态/四元数/速度/置信度）。状态由手动喂入的 IMU/GNSS 数据累计融合而成；当前原型无硬件传感器实时推流，不反映设备真实姿态。",
             parameters={"type": "object", "properties": {}, "required": []},
             handler=lambda args: ToolResult(success=True, content=json.dumps(pf.get_pose().to_dict(), ensure_ascii=False, indent=2)),
             category="pose",
@@ -3483,7 +3483,7 @@ class MBDSDRAgent:
             name="pose_update_imu",
             description=(
                 "手动喂入 IMU 数据（加速度计+陀螺仪+磁力计）到位姿融合器，更新 6DOF 姿态估计。"
-                "【诚实标注】当前原型无 BMI260/TMAG5273 硬件驱动，也无任何 I2C/SPI/串口传感器"
+                "当前原型无 BMI260/TMAG5273 硬件驱动，也无任何 I2C/SPI/串口传感器"
                 "实时推流通道：本工具不会自行读到任何传感器数据，传入的数值由调用方（LLM/脚本）"
                 "自行提供，仅用于位姿融合算法验证/仿真/演示，不代表真实硬件读数。接真实硬件需"
                 "HAL 侧补 IMU 驱动线程推流。"
@@ -3511,7 +3511,7 @@ class MBDSDRAgent:
             name="pose_update_gps",
             description=(
                 "手动喂入 GNSS 位置（经纬度/海拔/速度/航向/卫星数）到位姿融合器，融合绝对位置。"
-                "【诚实标注】当前原型无 ATGM336H 等 GNSS 模块串口 NMEA 推流通道：本工具不会自动"
+                "当前原型无 ATGM336H 等 GNSS 模块串口 NMEA 推流通道：本工具不会自动"
                 "读串口，传入的数值由调用方自行提供，仅用于融合算法验证/仿真，不代表真实定位。"
                 "接真实硬件需 serial_gnss/gnss_monitor 侧补 NMEA 推流线程。"
             ),
@@ -4239,7 +4239,7 @@ class MBDSDRAgent:
 
         self.tool_registry.register(
             name="amr_classify",
-            description="自动调制识别（AMR）。分析信号的调制方式，支持 AM/FM/SSB/CW/FSK/PSK/QAM/OFDM/NOISE。使用 KNN 机器学习分类器（25维真实FFT特征，内置128个多SNR训练模板），输出预测调制方式、置信度、前K候选。这是真正的机器学习分类器，不是规则猜测。",
+            description="自动调制识别（AMR）。对给定 IQ 样本提取 25 维特征（时域/频域/统计），用 KNN（k=5）在 8 类 × 16 段 = 128 个内置合成模板上分类；模板覆盖 10–30 dB SNR。输出预测调制方式、置信度与前 K 候选。未做 OTA 与弱信号验证；弱信号或混合信号可能判错，需人工复核。",
             parameters={
                 "type": "object",
                 "properties": {

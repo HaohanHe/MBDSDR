@@ -184,7 +184,8 @@ class DeviceBusyError(SDRUserError):
     code = "device_busy"
     category = "busy"
     title = "设备被占用"
-    default_message = "SDR 设备被其他程序占用，无法打开"
+    default_message = (
+        "打开 SDR 设备失败（可能被其他程序占用，也可能是 USB 权限或驱动问题）")
 
     def __init__(self, message: str = "", suggestion: str = "",
                  technical_detail: Any = None) -> None:
@@ -193,9 +194,10 @@ class DeviceBusyError(SDRUserError):
 
     def _default_suggestion(self) -> str:
         return (
-            "请先关闭正在使用该设备的程序，或在那个程序里释放该设备后重试"
-            "（如桌面端、GQRX、SDR#、另一个 mbdsdr 实例）；"
-            "也可以换用其它可用设备。"
+            "请先关闭可能占用该设备的程序（桌面端、GQRX、SDR#、SDR++、"
+            "SDRangel、另一个 mbdsdr 实例），或在那个程序里释放该设备；"
+            "仍失败时 Linux 检查 udev 权限规则、Windows 检查 WinUSB 驱动。"
+            "程序无法自动确认占用者。"
         )
 
 
@@ -359,15 +361,70 @@ class DecoderNotStreamableError(DecoderNotAvailableError):
 # ----------------------------------------------------------------------
 # 格式化与分类
 # ----------------------------------------------------------------------
+def _system_error_ui(error: BaseException) -> Optional[Dict[str, str]]:
+    """可定位的系统类异常 → 「发生了什么 + 现在能做什么」。
+
+    历史上所有非 :class:`SDRUserError` 都落进 ``unexpected_error``，把
+    用户能自己处理的权限/路径/磁盘/网络问题写成「内部故障、反馈开发者」。
+    这里只做类型与 ``errno`` 的确定性分类，认不出仍返回 ``None`` 走兜底，
+    不把未知异常硬塞进某个类别。
+    """
+    import errno
+
+    detail = str(error) or type(error).__name__
+    code = getattr(error, "errno", None)
+    path = getattr(error, "filename", None)
+    where = f" {path}" if path else ""
+    if isinstance(error, PermissionError) or code in (errno.EACCES, errno.EPERM):
+        return {
+            "title": "权限不足",
+            "message": f"没有权限访问{where or '目标路径'}，操作未完成。",
+            "suggestion": "换到有读写权限的目录，或以有权限的账户运行后重试；"
+                          "Linux 可用 ls -l 核对属主与权限位。",
+        }
+    if isinstance(error, FileNotFoundError) or code == errno.ENOENT:
+        return {
+            "title": "路径不存在",
+            "message": f"找不到{where or '目标路径'}，操作未完成。",
+            "suggestion": "确认路径拼写并创建缺失的目录后重试；"
+                          "也可改用「另存为」选择新的位置。",
+        }
+    if code == errno.ENOSPC:
+        return {
+            "title": "磁盘空间不足",
+            "message": f"磁盘已满，{where or '目标文件'}未写入。",
+            "suggestion": "清理磁盘或换到剩余空间更大的目录后重试。",
+        }
+    if isinstance(error, (ConnectionError, TimeoutError)):
+        return {
+            "title": "网络连接失败",
+            "message": f"网络请求未完成：{detail}",
+            "suggestion": "检查网络/代理与服务端是否在线后重试；"
+                          "离线场景请改用本地文件。",
+        }
+    if isinstance(error, OSError):
+        return {
+            "title": "系统 I/O 未完成",
+            "message": f"读写失败{where}：{detail}",
+            "suggestion": "检查路径、权限与磁盘空间后重试；"
+                          "反复失败请把日志中的异常类型与路径一并反馈。",
+        }
+    return None
+
+
 def format_error(error: Any) -> Dict[str, str]:
     """把任意异常格式化为 UI 可直接显示的 ``{title, message, suggestion}``。
 
     - :class:`SDRUserError`（含 ``mbdsdr_ai.core.errors`` 再导出的同一棵树）
       直接输出其文案；
-    - 其它异常包装成一个兜底错误，suggestion 提示"查看日志 / 重试"。
+    - 权限/路径/磁盘/网络类系统异常按可执行动作分类；
+    - 其余异常才包装成 ``unexpected_error``。
     """
     if isinstance(error, SDRUserError):
         return error.to_ui()
+    system_ui = _system_error_ui(error)
+    if system_ui is not None:
+        return system_ui
     # 非预期异常：必带原始异常类型与最小上下文，不用空话兜底。
     return {
         "title": spec("unexpected_error").meaning,

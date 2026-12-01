@@ -974,7 +974,7 @@ class WeatherPanel(QWidget):
             # 不出图：保持空白占位，如实说明，绝不补假图
             self._set_placeholder("无数据")
             self.meta_label.setText("卫星: — | 通道: — | 时间: — | 分辨率: —")
-            reason = str(res.get("error", "未知原因"))
+            reason = str(res.get("error") or "解码器未返回原因（未出图）")
             self._record_failure("未出图", reason, reason)
             self._update_status()
 

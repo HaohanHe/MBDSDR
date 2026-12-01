@@ -33,6 +33,19 @@
   "emptyNoSatellitesMessage": "軌道要素（TLE）をまだ読み込めていません。ネットワークを確認して更新するか、先に測定局の位置を設定してください。",
   "emptyRefresh": "更新",
 
+  "spectrumErrorTitle": "接続エラー",
+  "spectrumNoIqReasonUnknown": "バックエンドが理由を返していません（タイムアウトまたは切断の可能性）",
+  "spectrumNoIqError": "リアルタイム IQ を受信していません：{reason}（スペクトル表示を停止しました）。\nシミュレーションデータは表示しません。",
+  "@spectrumNoIqError": {
+    "description": "接続失敗時のスペクトラム空状態。reason はバックエンドの理由またはフォールバック",
+    "placeholders": {
+      "reason": { "type": "String" }
+    }
+  },
+  "spectrumNoIqMessage": "現在リアルタイム IQ がないため、シミュレーションデータは表示しません。",
+  "spectrumRetry": "再試行",
+  "spectrumSetHostAddress": "rtl_tcp アドレスを設定",
+
   "settingsSectionRtlTcp": "rtl_tcp 受信機",
   "settingsHostLabel": "ホスト",
   "settingsHostHint": "例：192.168.1.10",
@@ -451,7 +464,7 @@
   "chatSave": "保存",
   "chatManualModeStrip": "手動モード：AI は会話できますが、チューニングなどの操作は実行されません",
   "chatUnconfiguredTitle": "AI API key が未設定です",
-  "chatUnconfiguredMessage": "SiliconFlow API key を設定すると会話を開始できます。",
+  "chatUnconfiguredMessage": "推論サービス API key を設定すると会話を開始できます（現在の組み込みエンドポイント：SiliconFlow、モデルは変更可）。",
   "chatOpenSettings": "設定を開く",
   "chatEmptyTitle": "会話を始めましょう",
   "chatEmptyMessage": "空の会話です。最初のメッセージを送るか、新しい会話を作成してください。",

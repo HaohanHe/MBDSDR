@@ -1,13 +1,13 @@
 // ============================================================================
 // AI 工具能力清单（只读参考目录）—— 对齐桌面 cpp/src/ai/tool_schema.cpp。
 // ----------------------------------------------------------------------------
-// 诚实性说明：
+// 边界说明：
 //   * 这是**只读参考目录**，不是"移动端现在能调这些工具"的声明。
 //   * 桌面端（C++/Qt）注册了 90 个 Agent 工具；移动端 AiClient 实际接入的工具
 //     由 lib/app/ai_tools.dart 的 buildRadioTools() 决定（当前 14 个，见
 //     test/ai_tools_real_link_test.dart 的总数钉扎）。
 //   * 本目录逐项给出 name / 一句话说明 / read|write 标记；其中与移动端当前工具
-//     **同名**的条目会被 UI 标为「已接入」，其余条目诚实标注「桌面端提供 /
+//     **同名**的条目会被 UI 标为「已接入」，其余条目标注「桌面端提供 /
 //     移动端未接入」——未接入不是能力声明，绝不冒充移动端已有。
 //   * 数据为手写只读快照（与 tool_schema.cpp registeredToolSpecs 对齐）；不发请求、
 //     不构造 AiTool、不执行任何动作。
@@ -157,7 +157,7 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
       write: true),
   ToolCatalogEntry(
       name: 'get_ft8_status',
-      description: '只读：返回 FT8 检测层状态（enabled/active 是否检出候选帧/freq_offset_hz/sync_quality）。无信号 active 诚实为 false。',
+      description: '只读：返回 FT8 检测层状态（enabled/active 是否检出候选帧/freq_offset_hz/sync_quality）。无信号 active 为 false。',
       write: false),
   ToolCatalogEntry(
       name: 'set_lrpt',
@@ -165,7 +165,7 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
       write: true),
   ToolCatalogEntry(
       name: 'get_lrpt_status',
-      description: '只读：返回 LRPT 接收层状态（enabled/sync_locked 是否锁定位同步/decoded_frames 行数）。C++ 解码器未移植前 sync_locked 诚实为 false、decoded_frames 为 0。',
+      description: '只读：返回 LRPT 接收层状态（enabled/sync_locked 是否锁定位同步/decoded_frames 行数）。C++ 解码器未移植前 sync_locked 为 false、decoded_frames 为 0。',
       write: false),
   ToolCatalogEntry(
       name: 'set_vna_sweep',
@@ -173,15 +173,15 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
       write: true),
   ToolCatalogEntry(
       name: 'get_vna_data',
-      description: '只读：返回当前扫频数据（frequencies、S11/S21 及派生 VSWR/回波损耗/阻抗）。无设备时各数组诚实为空。',
+      description: '只读：返回当前扫频数据（frequencies、S11/S21 及派生 VSWR/回波损耗/阻抗）。无设备时各数组为空。',
       write: false),
   ToolCatalogEntry(
       name: 'get_vna_status',
-      description: '只读：返回 NanoVNA 状态（connected/model/version/cal/sweep）。未连接时 connected 诚实为 false。',
+      description: '只读：返回 NanoVNA 状态（connected/model/version/cal/sweep）。未连接时 connected 为 false。',
       write: false),
   ToolCatalogEntry(
       name: 'analyze_vna_resonance',
-      description: '只读：对当前扫频 S11 做谐振分析（串联/并联谐振 fr、ESR、-3dB 带宽、有载 Q）。无设备/点数不足时 valid 诚实为 false。',
+      description: '只读：对当前扫频 S11 做谐振分析（串联/并联谐振 fr、ESR、-3dB 带宽、有载 Q）。无设备/点数不足时 valid 为 false。',
       write: false),
   ToolCatalogEntry(
       name: 'vna_tdr_cable',
@@ -189,11 +189,11 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
       write: true),
   ToolCatalogEntry(
       name: 'analyze_vna_filter',
-      description: '只读：对当前扫频 S21 幅度做滤波器分析（自动识别 bandpass/bandstop/highpass/lowpass，-3dB 截止边/带宽/插损/阻带衰减）。无设备/平坦时 valid 诚实为 false。',
+      description: '只读：对当前扫频 S21 幅度做滤波器分析（自动识别 bandpass/bandstop/highpass/lowpass，-3dB 截止边/带宽/插损/阻带衰减）。无设备/平坦时 valid 为 false。',
       write: false),
   ToolCatalogEntry(
       name: 'analyze_vna_equivalent',
-      description: '只读：由当前扫频 S11 提取串联 RLC 等效电路（ESR=串联谐振点 |Z|，Q=fr/BW，L/C 谐振关系推出）。无设备/点数不足 valid 诚实为 false。',
+      description: '只读：由当前扫频 S11 提取串联 RLC 等效电路（ESR=串联谐振点 |Z|，Q=fr/BW，L/C 谐振关系推出）。无设备/点数不足 valid 为 false。',
       write: false),
   ToolCatalogEntry(
       name: 'analyze_vna_touchstone',
@@ -336,25 +336,25 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
   ToolCatalogEntry(
       name: 'get_ft8_history',
       description:
-          '只读：返回最近 N 条 FT8 解码历史（WSJT-X 风格，时间倒序，字段 time_ms/freq_hz/demod/text）。无历史 history=[] 诚实空态。区别于 get_ft8_status（当前帧即时状态）与 export_ft8_results（导出文件）。',
+          '只读：返回最近 N 条 FT8 解码历史（WSJT-X 风格，时间倒序，字段 time_ms/freq_hz/demod/text）。无历史 history=[] 空态。区别于 get_ft8_status（当前帧即时状态）与 export_ft8_results（导出文件）。',
       write: false),
   // ---- ADS-B 飞机快照（P2 #72，读）----
   ToolCatalogEntry(
       name: 'get_adsb_aircraft',
       description:
-          '只读：返回最近 N 架已解码 ADS-B 飞机（按最后看到时间倒序，字段 icao/callsign/altitude_ft/lat/lon/groundspeed_kt/heading_deg/vertical_rate_fpm/df/crc_ok/last_seen_ms）。1090 MHz 无信号或未调谐 aircraft=[] 诚实空态。',
+          '只读：返回最近 N 架已解码 ADS-B 飞机（按最后看到时间倒序，字段 icao/callsign/altitude_ft/lat/lon/groundspeed_kt/heading_deg/vertical_rate_fpm/df/crc_ok/last_seen_ms）。1090 MHz 无信号或未调谐 aircraft=[] 空态。',
       write: false),
   // ---- APRS/AX.25 消息（P3 #75，读）----
   ToolCatalogEntry(
       name: 'get_aprs_messages',
       description:
-          '只读：返回最近 N 条 APRS/AX.25 解码消息（时间倒序，字段 time_ms/src/dst/path/info）。1200/2400 baud FSK 位流经 HDLC 拆帧（CRC-16/X.25 校验）与 AX.25 解码；无解码 messages=[] 诚实空态。',
+          '只读：返回最近 N 条 APRS/AX.25 解码消息（时间倒序，字段 time_ms/src/dst/path/info）。1200/2400 baud FSK 位流经 HDLC 拆帧（CRC-16/X.25 校验）与 AX.25 解码；无解码 messages=[] 空态。',
       write: false),
   // ---- 瀑布色板目录（P3 #77，读）----
   ToolCatalogEntry(
       name: 'get_color_maps',
       description:
-          '只读：列出瀑布图可用色板——内置 3 个（经典/单色/Viridis，palette 0/1/2）与当前配置的外部 JSON 色板文件（如有：path/name/stops）。外部文件缺失或损坏时 external 为 null 并附诚实 note。',
+          '只读：列出瀑布图可用色板——内置 3 个（经典/单色/Viridis，palette 0/1/2）与当前配置的外部 JSON 色板文件（如有：path/name/stops）。外部文件缺失或损坏时 external 为 null 并附说明字段 note。',
       write: false),
   // ---- 本地记忆族 + checkpoint writer 控制面（P3 #73/#74，SQLite FTS5）----
   ToolCatalogEntry(
@@ -386,7 +386,7 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
   ToolCatalogEntry(
       name: 'arrange_workspace',
       description:
-          '写入：把一条 A2UI v1.0 子集布局消息应用到主界面三栏工作台——op 枚举 createSurface/updateComponents(默认)/deleteSurface；components 为扁平节点表，id 仅认编译期白名单，未知 id 进 placeholders 诚实空态。sizes 软下限 120px clamp，默认 280/800/280 stretch 1/3/1。只动 splitter 与右侧 tab 可见性，不碰 DSP/音频/硬件。手动模式被拦截。',
+          '写入：把一条 A2UI v1.0 子集布局消息应用到主界面三栏工作台——op 枚举 createSurface/updateComponents(默认)/deleteSurface；components 为扁平节点表，id 仅认编译期白名单，未知 id 进 placeholders 空态。sizes 软下限 120px clamp，默认 280/800/280 stretch 1/3/1。只动 splitter 与右侧 tab 可见性，不碰 DSP/音频/硬件。手动模式被拦截。',
       write: true),
   ToolCatalogEntry(
       name: 'get_workspace_layout',
@@ -406,7 +406,7 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
   ToolCatalogEntry(
       name: 'update_component_data',
       description:
-          '写入：A2UI v1.0 updateDataModel 最小子集——给一个编译期白名单组件 id 写入/清空内存数据槽。data 为 object 时整体替换（upsert）；data 为 null 时清空（删键）。未知组件 id 诚实报错。不碰 DSP/音频/硬件。手动模式被拦截。',
+          '写入：A2UI v1.0 updateDataModel 最小子集——给一个编译期白名单组件 id 写入/清空内存数据槽。data 为 object 时整体替换（upsert）；data 为 null 时清空（删键）。未知组件 id 返回错误。不碰 DSP/音频/硬件。手动模式被拦截。',
       write: true),
   // ---- 确定性任务模板（只读列举 / 登记执行，内部 plan* 复用）----
   ToolCatalogEntry(
@@ -417,13 +417,13 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
   ToolCatalogEntry(
       name: 'run_template',
       description:
-          '写入：按 template_name（sweep_find_record/target_capture/fixed_freq_record）构建并登记一个确定性任务计划，返回步骤序列（executed=false，本调用不同步调谐/录制，生产端经异步 TaskRunner 执行）。未知 template_name 或缺参数诚实报错。手动模式被拦截。',
+          '写入：按 template_name（sweep_find_record/target_capture/fixed_freq_record）构建并登记一个确定性任务计划，返回步骤序列（executed=false，本调用不同步调谐/录制，生产端经异步 TaskRunner 执行）。未知 template_name 或缺参数返回错误。手动模式被拦截。',
       write: true),
   // ---- G1: 任务执行历史（只读，task_runs 表跨重启保留）----
   ToolCatalogEntry(
       name: 'get_task_history',
       description:
-          '只读：查询 TaskRunner 已完成任务的历史。列表模式按完成时间倒序返回最近 limit 条（1..50 默认 10），每条含 id/name/state/finished_ms/step_count/summary；传 id 返回详情（含 steps 数组）。无记录 runs=[] 诚实空态，不编造历史。',
+          '只读：查询 TaskRunner 已完成任务的历史。列表模式按完成时间倒序返回最近 limit 条（1..50 默认 10），每条含 id/name/state/finished_ms/step_count/summary；传 id 返回详情（含 steps 数组）。无记录 runs=[] 空态，不编造历史。',
       write: false),
   // ---- G2: 记忆删除（写，手动 gate）+ 记忆统计（只读）----
   ToolCatalogEntry(
@@ -434,17 +434,17 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
   ToolCatalogEntry(
       name: 'memory_stats',
       description:
-          '只读：本地记忆库统计——total_entries 条目总数、by_scope 分层分布、last_updated_ms 最近写入、task_runs 已完成任务数。空库全 0 诚实返回。',
+          '只读：本地记忆库统计——total_entries 条目总数、by_scope 分层分布、last_updated_ms 最近写入、task_runs 已完成任务数。空库全 0 返回。',
       write: false),
   // ---- 卫星 TLE 目录（predict_passes 前置，读）----
   ToolCatalogEntry(
       name: 'list_satellites',
       description:
-          '只读：列出本地 TLE 缓存中的卫星目录（name/catalog_number/epoch_utc/age_days/fresh/downlink_hz）与 count/fresh_count/fetched_at 汇总。predict_passes 的前置——先列可用卫星再选名预测过境；只读磁盘缓存，陈旧的离线内置 TLE 绝不列出。无缓存时 ok=false、source=none 诚实空态，不编造卫星。',
+          '只读：列出本地 TLE 缓存中的卫星目录（name/catalog_number/epoch_utc/age_days/fresh/downlink_hz）与 count/fresh_count/fetched_at 汇总。predict_passes 的前置——先列可用卫星再选名预测过境；只读磁盘缓存，陈旧的离线内置 TLE 绝不列出。无缓存时 ok=false、source=none 空态，不编造卫星。',
       write: false),
 ];
 
-/// 与移动端 buildRadioTools() 当前注册工具**同名**的集合，用于在目录里诚实标注
+/// 与移动端 buildRadioTools() 当前注册工具**同名**的集合，用于在目录里标注
 /// 「已接入」。移动端 14 个工具中 10 个与桌面同名落在本集合；另 4 个为移动端
 /// 专有命名（set_frequency / set_gain / set_sample_rate / get_scan_status），
 /// 语义与桌面同类工具（tune_frequency 等）不一一对齐，不在目录里冒充对齐。

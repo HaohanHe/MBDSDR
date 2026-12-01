@@ -33,6 +33,19 @@
   "emptyNoSatellitesMessage": "尚未加载到卫星轨道参数（TLE）。请检查网络后刷新，或先设置本站位置。",
   "emptyRefresh": "刷新",
 
+  "spectrumErrorTitle": "连接错误",
+  "spectrumNoIqReasonUnknown": "底层未返回原因（可能是超时或连接断开）",
+  "spectrumNoIqError": "未收到实时 IQ：{reason}（已停止显示频谱）。\n当前无实时 IQ，不显示模拟数据。",
+  "@spectrumNoIqError": {
+    "description": "连接失败时的频谱空态；reason 为底层原因或兜底",
+    "placeholders": {
+      "reason": { "type": "String" }
+    }
+  },
+  "spectrumNoIqMessage": "当前无实时 IQ，不显示模拟数据。",
+  "spectrumRetry": "重试",
+  "spectrumSetHostAddress": "设置 rtl_tcp 地址",
+
   "settingsSectionRtlTcp": "rtl_tcp 接收机",
   "settingsHostLabel": "主机地址",
   "settingsHostHint": "如 192.168.1.10",
@@ -500,7 +513,7 @@
   "chatSave": "保存",
   "chatManualModeStrip": "手动模式：AI 可对话，但调谐等动作不会真正执行",
   "chatUnconfiguredTitle": "尚未配置 AI API key",
-  "chatUnconfiguredMessage": "配置硅基流动 API key 后即可开始对话。",
+  "chatUnconfiguredMessage": "配置推理服务 API Key 后开始对话（当前内置端点：硅基流动；模型可改）。",
   "chatOpenSettings": "去设置",
   "chatEmptyTitle": "开始一段对话吧",
   "chatEmptyMessage": "这是一段空会话。发送第一条消息，或新建另一段会话。",

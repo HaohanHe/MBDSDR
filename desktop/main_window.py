@@ -2149,7 +2149,8 @@ class MainWindow(QMainWindow):
         for tag in l10n.SUPPORTED_UI_LANGUAGES:
             self.lang_combo.addItem(l10n.LANGUAGE_SELF_NAMES[tag], tag)
         self.lang_combo.setMinimumHeight(28)
-        self.lang_combo.setToolTip(self.tr("更改语言后重启应用生效"))
+        self.lang_combo.setToolTip(
+            self.tr("更改语言后重启应用生效（当前仅少量界面已翻译，其余保持中文）"))
         self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
 
         self.layout_combo = QComboBox()
@@ -6712,7 +6713,9 @@ class MainWindow(QMainWindow):
         self.settings.set("ui_language", l10n.normalize_ui_language(tag))
         # 翻译器只在启动时装载（与 C++ 桌面端同口径）——不做假实时切换。
         try:
-            self.statusBar().showMessage(self.tr("更改语言后重启应用生效"), MSG_NORMAL)
+            self.statusBar().showMessage(
+                self.tr("更改语言后重启应用生效（当前仅少量界面已翻译，其余保持中文）"),
+                MSG_NORMAL)
         except Exception:
             pass
 
@@ -15818,7 +15821,8 @@ class MainWindow(QMainWindow):
             "<p>开源 MIT 许可的软件定义无线电平台（独立实现）</p>"
             "<p>呼号：在「设置」中配置</p>"
             "<p>对标 GNU Radio / SDR++ / SatDump 等开源项目能力，独立实现（未包含其源代码）</p>"
-            "<p>支持 MCP 工具调用，任意 AI IDE 可直接控制硬件</p>"
+            "<p>提供 MCP server；需在支持 MCP 的客户端中完成配置后才能调用工具；"
+            "实际可用性取决于客户端与硬件环境，未验证所有客户端</p>"
             "<p>星象仪模式视图借鉴 Stellarium 设计理念</p>"
             "<hr>"
             "<p>深空数据来自 OpenNGC（CC BY-SA 4.0）；中文名来自 Wikidata（CC0）。"

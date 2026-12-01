@@ -549,7 +549,8 @@ class DeviceGatewayDialog(QDialog):
             self.fuse_label.setText(f"融合位姿：计算失败（{exc}）")
             return
         if not fused.get("valid"):
-            reason = str(fused.get("reason") or "未知原因")
+            reason = str(fused.get("reason") or
+                         "未返回原因（缺 GNSS 位置 / IMU 姿态 / 时间戳同步之一）")
             self.fuse_label.setText(f"融合位姿：不可用（{reason}）")
             return
         level = {"single": "单条", "fused": "多机融合"}.get(

@@ -312,7 +312,8 @@ def format_decode_result(tool_name: str, result) -> dict:
     label = DECODE_ERROR_LABELS.get(code, code or "完成")
     if code:
         remedy = DECODE_ERROR_REMEDY.get(
-            code, f"未知错误码 {code}：请把「详情」原文反馈给开发者")
+            code, f"未知错误码 {code}：本次解码未完成；"
+                  "请先重试或更换样本，仍失败时把「详情」原文作为最后一步反馈。")
     else:
         remedy = ""
 

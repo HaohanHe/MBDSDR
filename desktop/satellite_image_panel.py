@@ -378,7 +378,7 @@ class SatelliteImagePanel(QWidget):
         # 不出图就是不出图：写明真实原因（帧约定未对齐 / 段不全 / 无 CADU），
         # 绝不补假图、绝不拿半幅图冒充；也不再显示「等待」，那是另一种误导。
         self.image_label.setText(SAT_FAILED_TEXT)
-        err = str(res.get("error") or "未知原因")
+        err = str(res.get("error") or "解码器未返回原因（未出图）")
         self.stats_label.setText(
             f"未出图（帧数 {res.get('frames', '—')}）: {err[:200]}")
         self.progress.setValue(0)
