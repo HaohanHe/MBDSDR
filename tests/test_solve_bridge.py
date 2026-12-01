@@ -173,9 +173,9 @@ def _assert_matches_truth(report: dict, *, center_tol: float = TRUTH_CENTER_TOL_
     sep = angular_distance_deg_scene(center["ra_deg"], center["dec_deg"],
                                      scene["truth_ra"], scene["truth_dec"])
     assert sep <= center_tol, f"中心偏差 {sep:.4f}° 超过 {center_tol}°"
-    sky = report["sky"]
-    assert abs(sky["az_deg"] - scene["truth_az"]) <= center_tol
-    assert abs(sky["alt_deg"] - scene["truth_alt"]) <= center_tol
+    center_obj = report["center"]
+    assert abs(center_obj["az_deg"] - scene["truth_az"]) <= center_tol
+    assert abs(center_obj["alt_deg"] - scene["truth_alt"]) <= center_tol
     roll = report.get("roll_deg")
     if roll is not None:
         err = abs(((roll - scene["truth_roll"] + 180.0) % 360.0) - 180.0)
@@ -225,7 +225,8 @@ def test_builtin_flat_frame_reports_too_few_stars():
                                  backend="builtin")
     assert report["solved"] is False
     assert report["error"] == "too_few_stars"
-    assert report["center"] is None and report["sky"] is None
+    assert report["center"]["ra_deg"] is None
+    assert report["center"]["az_deg"] is None
     assert report["delta_deg"] is None
     assert "星点" in report["reason"]
 
@@ -260,7 +261,7 @@ def test_astap_missing_binary_is_explicit(monkeypatch):
     assert report["status"] == "unsolved"
     assert report["error"] == "binary_missing"
     assert "ASTAP" in report["reason"]
-    assert report["center"] is None
+    assert report["center"]["ra_deg"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -346,8 +347,8 @@ def test_fake_astap_success_maps_full_wcs(tmp_path, monkeypatch):
         _central_pixel_scale(), rel=1e-3)
     assert report["fov_deg"] == pytest.approx(FOV)
     # 体例：地表坐标与 IMU 偏差都来自同一条坐标链。
-    assert report["sky"]["az_deg"] == pytest.approx(210.3, abs=0.02)
-    assert report["sky"]["alt_deg"] == pytest.approx(34.8, abs=0.02)
+    assert report["center"]["az_deg"] == pytest.approx(210.3, abs=0.02)
+    assert report["center"]["alt_deg"] == pytest.approx(34.8, abs=0.02)
     assert report["delta_deg"] == pytest.approx(
         angular_distance_deg(210.3, 34.8, IMU_AZ, IMU_ALT), abs=0.02)
     _assert_matches_truth(report)
@@ -396,7 +397,7 @@ def test_fake_astap_too_few_stars(tmp_path, monkeypatch):
     report, _ = _run_fake(tmp_path, monkeypatch, scene, matches=3)
     assert report["solved"] is False
     assert report["error"] == "too_few_stars"
-    assert report["center"] is None
+    assert report["center"]["ra_deg"] is None
 
 
 def test_fake_astap_not_solved_flag_is_no_match(tmp_path, monkeypatch):
@@ -424,7 +425,7 @@ def test_shuffled_cd_matrix_is_rejected(tmp_path, monkeypatch):
                           cd=[c11, c11, c21, c21])
     assert report["solved"] is False
     assert report["error"] == "inconsistent_wcs"
-    assert report["center"] is None
+    assert report["center"]["ra_deg"] is None
 
 
 def test_garbage_astap_output_is_rejected(tmp_path, monkeypatch):
@@ -476,7 +477,7 @@ def test_truth_guard_tolerances_are_not_vacuous():
 
 
 # ---------------------------------------------------------------------------
-# 网关回执贯通
+# 网关唯一解算入口：POST /sky/frame
 # ---------------------------------------------------------------------------
 def _gateway(registry=None, **kw) -> DeviceGateway:
     return DeviceGateway(registry=registry or _registry(), **kw)
@@ -488,7 +489,7 @@ def _registry():
                            token_factory=lambda: next(tokens))
 
 
-def _pair(gw, role="lens"):
+def _pair(gw, role="lens") -> dict:
     status, raw, _ = gw.dispatch(
         "POST", "/pair",
         json.dumps({"code": "123456", "device_name": "手机A",
@@ -497,145 +498,146 @@ def _pair(gw, role="lens"):
     return json.loads(raw)
 
 
-def _tiny_png() -> bytes:
-    from PIL import Image
-
-    buf = io.BytesIO()
-    Image.fromarray(np.zeros((8, 8), dtype=np.uint8), mode="L").save(
-        buf, format="PNG")
-    return buf.getvalue()
-
-
-def _capture_payload(frame_id="frame-1") -> dict:
+def _sky_payload(png: bytes, *, schema="mbdsdr.sky-frame/1") -> dict:
     import base64
-    import hashlib
 
-    png = _tiny_png()
     return {
-        "schema": "mbdsdr.camera-capture/1",
-        "frame_id": frame_id,
-        "captured_at_utc": time.time(),
-        "time_basis": "app_clock_mid_take_picture",
-        "capture_window_ms": 12.0,
-        "timestamp_uncertainty_ms": 6.0,
-        "camera": {"name": "后置广角", "lens_direction": "back",
-                   "lens_type": "wide", "sensor_orientation_deg": 0},
-        "lens": {"scene": "wide", "requested_zoom": 1.0,
-                 "applied_zoom": 1.0, "min_zoom": 1.0, "max_zoom": 2.0,
-                 "optical_confirmed": False, "zoom_readback": False},
-        "image": {
-            "mime": "image/png", "encoding": "base64",
-            "width_px": 8, "height_px": 8,
-            "byte_length": len(png),
-            "sha256": hashlib.sha256(png).hexdigest(),
-            "data": base64.b64encode(png).decode("ascii"),
-            "downscaled": True, "jpeg_quality": 90,
-            "source_width_px": 8, "source_height_px": 8,
-        },
+        "schema": schema,
+        "image_base64": base64.b64encode(png).decode("ascii"),
+        "image_format": "png",
+        "camera": {"fov_deg": FOV},
+        "prior": {"az_deg": IMU_AZ, "alt_deg": IMU_ALT, "roll_deg": 0.0},
+        "observer": {"lat_deg": LAT, "lon_deg": LON,
+                     "at_utc": _scene()["at_utc"].isoformat()},
     }
 
 
-def _pose_payload(device_id: str, capture: dict) -> dict:
-    return {
-        "schema": "sky-pose/1",
-        "source": device_id,
-        "role": "lens",
-        "t_utc": time.time(),
-        "az_deg": IMU_AZ,
-        "alt_deg": IMU_ALT,
-        "accuracy_deg": 5.0,
-        "roll_deg": 0.0,
-        "fov_deg": FOV,
-        "capture": capture,
-    }
+def _post_sky(gw, token, payload):
+    status, raw, _ = gw.dispatch(
+        "POST", "/sky/frame", json.dumps(payload).encode(),
+        {"Authorization": f"Bearer {token}"})
+    return status, json.loads(raw)
 
 
-def test_gateway_receipt_carries_real_solved_state():
+def test_sky_frame_entry_carries_injected_solution():
     def solver(frame_bytes, metadata):
         assert frame_bytes.startswith(b"\x89PNG")
         assert metadata["site"]["lat_deg"] == LAT
+        assert metadata["fov_deg"] == FOV
         return {
+            "ok": True,
             "schema": CAPTURE_SOLVE_SCHEMA,
             "status": "solved",
             "solved": True,
             "solver": "astap",
-            "center": {"ra_deg": 277.0, "dec_deg": -10.2},
-            "sky": {"az_deg": 210.3, "alt_deg": 34.8},
+            "center": {"ra_deg": 277.0, "dec_deg": -10.2,
+                       "az_deg": 210.3, "alt_deg": 34.8},
             "delta_deg": 0.36,
             "roll_deg": 1.5,
             "matched_stars": 14,
+            "detected_stars": 20,
             "elapsed_ms": 42,
             "reason": "",
             "error": "",
+            "attempts": [],
         }
 
-    gw = _gateway(capture_solver=solver,
-                  site_provider=lambda: {"lat_deg": LAT, "lon_deg": LON})
+    gw = _gateway(sky_frame_solver=solver)
     paired = _pair(gw)
-    device_id = paired["device"]["id"]
-    status, raw, _ = gw.dispatch(
-        "POST", "/pose",
-        json.dumps(_pose_payload(device_id, _capture_payload())).encode(),
-        {"Authorization": f"Bearer {paired['token']}"})
-    assert status == 200, raw
-    body = json.loads(raw)
-    solve = body["pose"]["capture"]["solve"]
-    assert solve["schema"] == CAPTURE_SOLVE_SCHEMA
-    assert solve["solved"] is True
-    assert solve["delta_deg"] == pytest.approx(0.36)
-    assert body["pose"]["capture"]["image"]["stored"] is True
-    # 原图仍可单独取回，不被回执吞掉。
-    status, stored, ctype = gw.dispatch(
-        "GET", "/captures/frame-1", b"",
-        {"Authorization": f"Bearer {paired['token']}"})
-    assert status == 200
-    assert stored.startswith(b"\x89PNG")
+    status, body = _post_sky(gw, paired["token"], _sky_payload(_scene()["png"]))
+    assert status == 200, body
+    assert body["schema"] == CAPTURE_SOLVE_SCHEMA
+    assert body["solved"] is True
+    assert body["solver"] == "astap"
+    assert body["delta_deg"] == pytest.approx(0.36)
 
 
-def test_gateway_receipt_preserves_failure_reason():
+def test_sky_frame_entry_preserves_failure_reason():
+    from mbdsdr_ai.sky_solve_bridge import unsolved_report
+
     def solver(frame_bytes, metadata):
-        return {
-            "schema": CAPTURE_SOLVE_SCHEMA,
-            "status": "unsolved",
-            "solved": False,
-            "solver": "astap",
-            "error": "timeout",
-            "reason": "ASTAP 解算超时（>10s）",
-            "elapsed_ms": 10000,
-        }
+        return unsolved_report("timeout", "ASTAP 解算超时（>10s）")
 
-    gw = _gateway(capture_solver=solver)
+    gw = _gateway(sky_frame_solver=solver)
     paired = _pair(gw)
-    device_id = paired["device"]["id"]
-    status, raw, _ = gw.dispatch(
-        "POST", "/pose",
-        json.dumps(_pose_payload(device_id, _capture_payload())).encode(),
-        {"Authorization": f"Bearer {paired['token']}"})
+    status, body = _post_sky(gw, paired["token"], _sky_payload(_scene()["png"]))
     assert status == 200
-    solve = json.loads(raw)["pose"]["capture"]["solve"]
-    assert solve["solved"] is False
-    assert solve["error"] == "timeout"
-    assert solve["status"] == "unsolved"
-    assert "超时" in solve["reason"]
-    # 不允许再出现旧的统一口径。
-    assert solve["status"] != "unavailable"
+    assert body["solved"] is False
+    assert body["error"] == "timeout"
+    assert body["status"] == "unsolved"
+    assert "超时" in body["reason"]
 
 
-def test_gateway_default_solver_reports_missing_astap(monkeypatch):
+def test_sky_frame_default_chain_falls_back_to_builtin(monkeypatch):
+    """无 ASTAP、无 tetra3 时，auto 链必须落到内置 quad 并写明 solver。"""
     monkeypatch.delenv("MBDSDR_ASTAP_PATH", raising=False)
     monkeypatch.delenv("MBDSDR_ASTAP_DB", raising=False)
     gw = _gateway()
     paired = _pair(gw)
-    device_id = paired["device"]["id"]
-    status, raw, _ = gw.dispatch(
-        "POST", "/pose",
-        json.dumps(_pose_payload(device_id, _capture_payload())).encode(),
-        {"Authorization": f"Bearer {paired['token']}"})
-    assert status == 200
-    solve = json.loads(raw)["pose"]["capture"]["solve"]
-    assert solve["solved"] is False
-    assert solve["error"] == "binary_missing"
-    assert solve["status"] == "unsolved"
+    status, body = _post_sky(gw, paired["token"], _sky_payload(_scene()["png"]))
+    assert status == 200, body
+    assert body["solved"] is True, body.get("reason")
+    assert body["solver"] == "builtin"
+    assert [a["solver"] for a in body["attempts"]] == \
+        ["astap", "tetra3", "builtin"]
+    assert body["attempts"][0]["ok"] is False
+    assert body["attempts"][-1]["solver"] == "builtin"
+    assert body["attempts"][-1]["ok"] is True
+
+
+def test_sky_frame_rejects_handheld_role():
+    gw = _gateway()
+    paired = _pair(gw, "handheld")
+    status, body = _post_sky(gw, paired["token"], _sky_payload(_scene()["png"]))
+    assert status == 403
+    assert body["error"] == "sky_frame_role_denied"
+
+
+def test_sky_frame_rejects_wrong_schema_and_bad_base64():
+    gw = _gateway()
+    paired = _pair(gw)
+    status, body = _post_sky(gw, paired["token"],
+                             _sky_payload(_scene()["png"], schema="wrong"))
+    assert status == 400
+    assert body["error"] == "bad_request"
+
+    payload = _sky_payload(_scene()["png"])
+    payload["image_base64"] = "not-base64!!!"
+    status, body = _post_sky(gw, paired["token"], payload)
+    assert status == 400
+    assert body["error"] == "frame_unreadable"
+    assert body["solved"] is False
+
+
+def test_auto_chain_prefers_astap_when_available(tmp_path, monkeypatch):
+    """回退顺序反证：把 ASTAP 放第一位时，成功回执的 solver 必须是 astap。"""
+    from mbdsdr_ai.sky_solve_bridge import BACKEND_ORDER
+
+    assert BACKEND_ORDER == ("astap", "tetra3", "builtin")
+    scene = _scene()
+    # 以 auto 跑一次并断言选中的就是 astap（内置 quad 也随时可用）。
+    log = tmp_path / "args.json"
+    exe = _fake_astap(tmp_path, "success", _fake_wcs(scene))
+    catalog = tmp_path / "catalog"
+    catalog.mkdir(exist_ok=True)
+    (catalog / "dummy.1476").write_text("db", encoding="utf-8")
+    monkeypatch.setenv("FAKE_ASTAP_MODE", "success")
+    monkeypatch.setenv("FAKE_ASTAP_WCS", json.dumps(_fake_wcs(scene)))
+    monkeypatch.setenv("FAKE_ASTAP_LOG", str(log))
+    config = SolveConfig(astap_path=exe, catalog_dir=str(catalog), timeout_s=5.0)
+    auto = solve_capture_frame(scene["png"], scene["metadata"],
+                               config=config, backend="auto")
+    assert auto["solved"] is True, auto.get("reason")
+    assert auto["solver"] == "astap"
+    assert [a["solver"] for a in auto["attempts"]] == ["astap"]
+
+
+def test_auto_chain_order_is_not_builtin_first():
+    """顺序守卫：内置 quad 不能排在 ASTAP 前面，否则 WCS 精度会被悄悄丢掉。"""
+    from mbdsdr_ai.sky_solve_bridge import BACKEND_ORDER
+
+    assert BACKEND_ORDER[0] == "astap"
+    assert BACKEND_ORDER[-1] == "builtin"
 
 
 def test_resolve_config_reads_env(monkeypatch, tmp_path):

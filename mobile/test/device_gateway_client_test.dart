@@ -535,6 +535,16 @@ void main() {
       expect(state.solveReported, isFalse);
       expect(state.solved, isFalse);
       expect(captureReportNote(<String, dynamic>{}), contains('未解算'));
+      final String note = captureReportNote(<String, dynamic>{
+        'ok': true,
+        'pose': <String, dynamic>{
+          'capture': <String, dynamic>{
+            'image': <String, dynamic>{'stored': true},
+          },
+        },
+      });
+      expect(note, contains('已存帧'));
+      expect(note, contains('夜空帧解算'));
     });
   });
 }

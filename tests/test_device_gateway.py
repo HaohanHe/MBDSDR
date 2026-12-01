@@ -24,7 +24,7 @@ from mbdsdr_ai.device_gateway import (  # noqa: E402
     DeviceGateway, PairingRegistry, SdrLeaseRegistry,
     build_desktop_spectrum_provider, build_desktop_status_provider,
     build_station_passes_provider,
-    build_tle_passes_provider, capture_solve_status, parse_tle_groups,
+    build_tle_passes_provider, parse_tle_groups,
 )
 
 
@@ -1447,15 +1447,6 @@ def test_spectrum_builder_marks_nan_and_stale():
                      "powers_db": [-90.0]})()
 
 
-def test_capture_solve_status_reports_missing_backend(monkeypatch):
-    """能力探测必须说清缺什么：没装 ASTAP 时给 binary_missing，不装成可用。"""
-    monkeypatch.delenv("MBDSDR_ASTAP_PATH", raising=False)
-    monkeypatch.delenv("MBDSDR_ASTAP_DB", raising=False)
-    status = capture_solve_status()
-    assert status["schema"] == "mbdsdr.capture-solve/1"
-    assert status["solved"] is False
-    assert status["status"] == "unavailable"
-    assert status["error"] == "binary_missing"
-    assert "ASTAP" in status["reason"]
+
 
 

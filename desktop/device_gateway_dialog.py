@@ -325,13 +325,6 @@ class DeviceGatewayDialog(QDialog):
                              else build_desktop_spectrum_provider(
                                  self._spectrum_frame_provider))
 
-        def site_for_solve():
-            la, lo, alt = self._safe_station()
-            if la is None or lo is None:
-                return None
-            return {"lat_deg": la, "lon_deg": lo,
-                    "elevation_m": 0.0 if alt is None else alt}
-
         try:
             gw = DeviceGateway(host=host, port=self.port_spin.value(),
                                allow_lan=allow_lan,
@@ -343,8 +336,7 @@ class DeviceGatewayDialog(QDialog):
                                spectrum_provider=spectrum_provider,
                                rtl_tcp_provider=rtl_provider,
                                desktop_sdr_busy=self._desktop_sdr_busy,
-                               sdr_arbitration_lock=self._sdr_arbitration_lock,
-                               site_provider=site_for_solve)
+                               sdr_arbitration_lock=self._sdr_arbitration_lock)
             url = gw.start()
         except Exception as exc:  # noqa: BLE001 - 启动失败必须可见
             QMessageBox.warning(self, "网关启动失败",

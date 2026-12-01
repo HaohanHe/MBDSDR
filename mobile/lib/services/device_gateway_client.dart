@@ -157,7 +157,8 @@ CaptureReportState readCaptureReport(Map<String, dynamic> response) {
 String captureReportNote(Map<String, dynamic> response) {
   final CaptureReportState state = readCaptureReport(response);
   if (!state.stored) return '已发送 · 网关未存帧 · 未解算';
-  if (!state.solveReported) return '已上传 · 未解算（网关未回报解算状态）';
+  // 解算唯一入口是 `/sky/frame`：/pose 只存帧，不再附带解算结果。
+  if (!state.solveReported) return '已存帧 · 未解算（请用夜空帧解算）';
   if (!state.solved) {
     final String reason = state.reason ?? '网关未给出原因';
     return '未解算：$reason';
@@ -278,6 +279,41 @@ class DeviceGatewayClient {
       'fov_deg': ?fovDeg,
       'identification': ?identification,
       'capture': ?capture,
+    }, token: token);
+  }
+
+  /// 上传一帧夜空照片到唯一解算入口 `/sky/frame`。
+  ///
+  /// 桌面内部按 ASTAP → tetra3 → 内置 quad 依次回退，回执 `solver` 是
+  /// 实际成功的那一级；`solved=false` 时 `error` 是统一词表的机读原因。
+  /// 图像以 base64 放 JSON，桌面限制单帧 8 MiB / 16M 像素。
+  Future<Map<String, dynamic>> solveSkyFrame(
+    String token, {
+    required String imageBase64,
+    required String imageFormat,
+    required double fovDeg,
+    required double azDeg,
+    required double altDeg,
+    required double rollDeg,
+    required double latDeg,
+    required double lonDeg,
+    required DateTime atUtc,
+  }) {
+    return _post('/sky/frame', <String, dynamic>{
+      'schema': 'mbdsdr.sky-frame/1',
+      'image_base64': imageBase64,
+      'image_format': imageFormat,
+      'camera': <String, dynamic>{'fov_deg': fovDeg},
+      'prior': <String, dynamic>{
+        'az_deg': azDeg,
+        'alt_deg': altDeg,
+        'roll_deg': rollDeg,
+      },
+      'observer': <String, dynamic>{
+        'lat_deg': latDeg,
+        'lon_deg': lonDeg,
+        'at_utc': atUtc.toUtc().toIso8601String(),
+      },
     }, token: token);
   }
 

@@ -2,8 +2,17 @@
 """网关侧「拍照 → 知道指哪儿」解算桥（第一阶段：ASTAP 外置）。
 
 这个模块只做一件事：把**手机上传的一帧原始图像 + 位姿元数据**变成一份
-结构化解算回执，供 `device_gateway.capture.solve` 原样回给手机。它不写
-硬件、不调站址、不碰 SDR。
+结构化解算回执，供 `POST /sky/frame` 原样回给手机。它不写硬件、不调
+站址、不碰 SDR。
+
+求解链（`backend="auto"`，默认）：**外部 ASTAP → tetra3 → 仓库内置
+quad**，逐级回退；`attempts` 记录每一级的成败与原因，回执 `solver` 是
+实际成功的那一级。回执 schema 统一为 `mbdsdr.capture-solve/1`，失败词表
+统一为：`bad_request` / `frame_unreadable` / `frame_too_large` /
+`too_few_stars` / `no_match` / `timeout` / `binary_missing` /
+`catalog_missing` / `nonzero_exit` / `parse_error` / `inconsistent_wcs` /
+`wcs_missing` / `missing_site` / `missing_fov_hint` / `solver_unavailable` /
+`solver_error`。
 
 坐标口径（**只有一套**，不另立坐标系）
 --------------------------------------
@@ -44,7 +53,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -52,6 +61,7 @@ from .celestial_geometry import (
     GroundStation,
     azalt_from_vec,
     j2000_to_altaz,
+    radec_from_vec,
     vec_from_radec,
 )
 from .new_spacetime import utc_to_jd
@@ -69,12 +79,15 @@ __all__ = [
     "ASTAP_ENV_VAR",
     "CAPTURE_SOLVE_SCHEMA",
     "DEFAULT_TIMEOUT_S",
+    "BACKEND_ORDER",
     "MIN_MATCHED_STARS_FLOOR",
+    "RESIDUAL_TOLERANCE_DEG",
     "SolveConfig",
     "astap_availability",
     "horizon_roll_from_wcs",
     "resolve_config",
     "solve_capture_frame",
+    "unsolved_report",
 ]
 
 #: 解算回执 schema；与 `device_gateway.CAPTURE_SOLVE_SCHEMA` 是同一个字符串。
@@ -83,6 +96,13 @@ CAPTURE_SOLVE_SCHEMA = "mbdsdr.capture-solve/1"
 #: 匹配星数硬下限。配置只能往上调，不能调到低于它——否则「放宽阈值」会
 #: 让一两颗星也冒充解算成功。
 MIN_MATCHED_STARS_FLOOR: int = MIN_SOLVE_STARS
+
+#: 回退顺序：外部 ASTAP → tetra3 → 仓库内置 quad。顺序是有意为之：
+#: 先精确 WCS（ASTAP 给 CD 矩阵），再星点库，最后不依赖外部依赖的内置解算。
+BACKEND_ORDER: Tuple[str, ...] = ("astap", "tetra3", "builtin")
+
+#: 残差分级阈值（度）；只用于 `within_tolerance`，不构成「已对准」结论。
+RESIDUAL_TOLERANCE_DEG: float = 0.5
 
 #: CD 矩阵校验：两轴尺度比与剪切容差（非方形像素/轻微畸变仍可接受）。
 _MAX_AXIS_RATIO: float = 5.0
@@ -383,34 +403,53 @@ def _validate_cd(cd: Any) -> str:
 # ---------------------------------------------------------------------------
 # 回执构造
 # ---------------------------------------------------------------------------
+_CENTER_KEYS = ("ra_deg", "dec_deg", "az_deg", "alt_deg")
+
+
+def _empty_center() -> Dict[str, Optional[float]]:
+    return {key: None for key in _CENTER_KEYS}
+
+
 def _envelope(*, status: str, solved: bool, solver: Optional[str],
               meta: Optional[Mapping[str, Any]],
               frame: Optional[Mapping[str, Any]],
               elapsed_ms: int, error: str = "", reason: str = "",
-              note: str = "") -> Dict[str, Any]:
+              note: str = "", detected_stars: int = 0,
+              attempts: Optional[List[Dict[str, Any]]] = None
+              ) -> Dict[str, Any]:
     imu = dict(meta["imu"]) if meta else None
     return {
+        "ok": bool(solved),
         "schema": CAPTURE_SOLVE_SCHEMA,
         "status": status,
         "solved": bool(solved),
         "solver": solver,
-        "center": None,
-        "sky": None,
+        # 成功才填；失败四项全 null，但仍保留对象形状，调用方无需判空。
+        "center": _empty_center(),
         "rotation_deg": None,
         "roll_deg": None,
         "pixel_scale_arcsec": None,
         "fov_deg": None,
+        "detected_stars": int(detected_stars),
         "matched_stars": None,
         "elapsed_ms": int(max(0, elapsed_ms)),
+        "residual_deg": None,
+        "residual_arcsec": None,
+        "within_tolerance": False,
         "imu": imu,
         "delta_deg": None,
         "roll_delta_deg": None,
+        "image_size": None if frame is None else {
+            "width_px": frame.get("width_px"),
+            "height_px": frame.get("height_px"),
+        },
         "frame": None if frame is None else {
             "width_px": frame.get("width_px"),
             "height_px": frame.get("height_px"),
             "mime": frame.get("mime"),
             "sha256": frame.get("sha256"),
         },
+        "attempts": list(attempts or []),
         "error": error,
         "reason": reason,
         "note": note,
@@ -420,11 +459,23 @@ def _envelope(*, status: str, solved: bool, solver: Optional[str],
 def _unsolved(code: str, reason: str, *, started: float,
               solver: Optional[str] = None,
               meta: Optional[Mapping[str, Any]] = None,
-              frame: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+              frame: Optional[Mapping[str, Any]] = None,
+              detected_stars: int = 0,
+              attempts: Optional[List[Dict[str, Any]]] = None
+              ) -> Dict[str, Any]:
     return _envelope(status="unsolved", solved=False, solver=solver, meta=meta,
                      frame=frame,
                      elapsed_ms=int((time.monotonic() - started) * 1000),
-                     error=code, reason=reason)
+                     error=code, reason=reason, detected_stars=detected_stars,
+                     attempts=attempts)
+
+
+def unsolved_report(code: str, reason: str,
+                    *, detected_stars: int = 0) -> Dict[str, Any]:
+    """请求在网关层就被拒时的回执（与解算回执同一 schema）。"""
+    return _envelope(status="unsolved", solved=False, solver=None, meta=None,
+                     frame=None, elapsed_ms=0, error=code, reason=reason,
+                     detected_stars=detected_stars)
 
 
 def _finish(report: Dict[str, Any], *, meta: Mapping[str, Any],
@@ -453,17 +504,18 @@ _ASTAP_ERROR_MAP = {
     "parse_error": ("parse_error", "ASTAP 输出不可解析"),
     "no_match": ("no_match", "星点未能在星表中找到匹配"),
     "too_few_stars": ("too_few_stars", "匹配星点太少"),
-    "missing_prior": ("bad_metadata", "缺少 IMU 先验位姿"),
+    "missing_prior": ("bad_request", "缺少 IMU 先验位姿"),
     "missing_observer": ("missing_site", "缺少观测站址/时刻"),
     "solver_error": ("solver_error", "ASTAP 解算内部错误"),
-    "bad_input": ("bad_metadata", "解算输入不合法"),
+    "bad_input": ("bad_request", "解算输入不合法"),
 }
 
 
 def _solve_with_astap(frame_info: Mapping[str, Any],
                       meta: Mapping[str, Any],
                       cfg: SolveConfig,
-                      started: float) -> Dict[str, Any]:
+                      started: float,
+                      detected_stars: int = 0) -> Dict[str, Any]:
     availability = astap_availability(cfg)
     if not availability["available"]:
         return _unsolved(availability["error"], availability["reason"],
@@ -548,11 +600,9 @@ def _solve_with_astap(frame_info: Mapping[str, Any],
     delta = None
     note = ""
     if sky_az is None or sky_alt is None:
-        sky = None
         note = ("缺观测站址/时刻：只能给出 J2000 赤道解，"
                 "无法折算地平方位/俯仰与 IMU 偏差")
     else:
-        sky = {"az_deg": sky_az % 360.0, "alt_deg": sky_alt}
         delta = angular_distance_deg(sky_az, sky_alt,
                                      meta["imu"]["az_deg"],
                                      meta["imu"]["alt_deg"])
@@ -564,39 +614,51 @@ def _solve_with_astap(frame_info: Mapping[str, Any],
     report = _envelope(status="solved", solved=True, solver="astap", meta=meta,
                        frame=frame_info, elapsed_ms=int(
                            (time.monotonic() - started) * 1000),
-                       note=note)
+                       note=note, detected_stars=detected_stars)
     report.update({
-        "center": {"ra_deg": ra % 360.0, "dec_deg": dec},
-        "sky": sky,
+        "center": {"ra_deg": ra % 360.0, "dec_deg": dec,
+                   "az_deg": (None if sky_az is None else sky_az % 360.0),
+                   "alt_deg": sky_alt},
         "rotation_deg": _finite(out.get("rotation_deg")),
         "pixel_scale_arcsec": _finite(out.get("pixel_scale_arcsec")),
         "fov_deg": _finite(out.get("fov_deg")),
         "matched_stars": out.get("matched_stars"),
+        "residual_deg": delta,
+        "residual_arcsec": None if delta is None else delta * 3600.0,
+        "within_tolerance": bool(delta is not None
+                                 and delta <= RESIDUAL_TOLERANCE_DEG),
     })
     return _finish(report, meta=meta, delta_deg=delta, roll=roll)
 
 
 def _solve_with_builtin(frame_info: Mapping[str, Any],
                         meta: Mapping[str, Any],
-                        started: float) -> Dict[str, Any]:
-    """仓库内置 quad 解算（HYG 星表）；离线验证与降级演示用。"""
+                        started: float,
+                        centroids: Optional[List[Tuple[float, float]]] = None,
+                        detected_stars: int = 0) -> Dict[str, Any]:
+    """仓库内置 quad 解算（HYG 星表）；离线验证与最后一级回退。"""
     site = meta.get("site")
     if site is None:
         return _unsolved("missing_site",
                          "内置解算需要观测站址与时刻才能把星表投到地平系",
                          started=started, solver="builtin", meta=meta,
-                         frame=frame_info)
+                         frame=frame_info, detected_stars=detected_stars)
     fov = meta.get("fov_deg")
     if fov is None:
         return _unsolved("missing_fov_hint",
                          "内置解算需要相机视场先验（metadata.fov_deg）",
                          started=started, solver="builtin", meta=meta,
-                         frame=frame_info)
+                         frame=frame_info, detected_stars=detected_stars)
 
-    from .sky_pointing_pipeline import CameraParams, solve_from_frame
+    from .sky_pointing_pipeline import CameraParams, solve_and_verify
 
-    outcome = solve_from_frame(
-        frame_info["array"],
+    if not centroids:
+        return _unsolved("too_few_stars",
+                         f"内置解算可用星点不足：{detected_stars} 颗",
+                         started=started, solver="builtin", meta=meta,
+                         frame=frame_info, detected_stars=detected_stars)
+    outcome = solve_and_verify(
+        [(float(x), float(y)) for x, y in centroids],
         CameraParams(width_px=frame_info["width_px"],
                      height_px=frame_info["height_px"], fov_deg=fov),
         meta["imu"]["az_deg"], meta["imu"]["alt_deg"],
@@ -611,51 +673,160 @@ def _solve_with_builtin(frame_info: Mapping[str, Any],
             "no_stars": "too_few_stars",
             "flat_image": "too_few_stars",
             "bad_image": "frame_unreadable",
+            "bad_camera": "missing_fov_hint",
             "no_site": "missing_site",
-            "solver_unavailable": "solver_error",
+            "solver_unavailable": "solver_unavailable",
+            "solver_failed": "solver_error",
+            "bad_solution": "no_match",
         }.get(code, "solver_error")
         return _unsolved(mapped, str(outcome.reason or "内置解算失败"),
                          started=started, solver="builtin", meta=meta,
-                         frame=frame_info)
+                         frame=frame_info, detected_stars=detected_stars)
 
-    sky = None
     delta = None
     if outcome.az_deg is not None and outcome.alt_deg is not None:
-        sky = {"az_deg": outcome.az_deg % 360.0, "alt_deg": outcome.alt_deg}
         delta = angular_distance_deg(outcome.az_deg, outcome.alt_deg,
                                      meta["imu"]["az_deg"],
                                      meta["imu"]["alt_deg"])
 
-    # 视场先验是「短边两端之间的张角」；透视相机中心像素尺度由
-    # ppr = (短边/2) / tan(fov/2) 给出，不能直接用 fov/短边（会偏小约
-    # tan(θ)/θ）。这里与 sky_interaction 的投影公式同源。
-    from .celestial_geometry import PerspectiveProjection
-
-    ppr = PerspectiveProjection().screen_scale(
-        float(min(frame_info["width_px"], frame_info["height_px"])),
-        float(fov))
-    pixel_scale = 206264.80624709636 / ppr if ppr > 0.0 else None
-    report = _envelope(status="solved", solved=True, solver="builtin",
-                       meta=meta, frame=frame_info,
-                       elapsed_ms=int((time.monotonic() - started) * 1000))
+    report = _envelope(
+        status="solved", solved=True, solver="builtin", meta=meta,
+        frame=frame_info, elapsed_ms=int((time.monotonic() - started) * 1000),
+        detected_stars=detected_stars)
     report.update({
         "center": {"ra_deg": float(outcome.ra_deg) % 360.0,
-                   "dec_deg": float(outcome.dec_deg)},
-        "sky": sky,
+                   "dec_deg": float(outcome.dec_deg),
+                   "az_deg": (None if outcome.az_deg is None
+                              else outcome.az_deg % 360.0),
+                   "alt_deg": outcome.alt_deg},
         "rotation_deg": None,
         "roll_deg": outcome.roll_deg,
-        "pixel_scale_arcsec": pixel_scale,
+        "pixel_scale_arcsec": _central_pixel_scale(frame_info, fov),
         "fov_deg": float(fov),
         "matched_stars": int(outcome.matched_stars),
+        "residual_deg": delta,
+        "residual_arcsec": None if delta is None else delta * 3600.0,
+        "within_tolerance": bool(delta is not None
+                                 and delta <= RESIDUAL_TOLERANCE_DEG),
         "note": "内置 quad 解算（HYG 星表）；像素尺度来自视场先验，非 WCS",
     })
     return _finish(report, meta=meta, delta_deg=delta,
                    roll=outcome.roll_deg)
 
 
+def _central_pixel_scale(frame_info: Mapping[str, Any],
+                         fov_deg: float) -> Optional[float]:
+    """视场先验 → 透视相机中心像素尺度（角秒/像素）。"""
+    from .celestial_geometry import PerspectiveProjection
+
+    ppr = PerspectiveProjection().screen_scale(
+        float(min(frame_info["width_px"], frame_info["height_px"])),
+        float(fov_deg))
+    return 206264.80624709636 / ppr if ppr > 0.0 else None
+
+
+def _solve_with_tetra3(frame_info: Mapping[str, Any],
+                       meta: Mapping[str, Any],
+                       started: float,
+                       centroids: Optional[List[Tuple[float, float]]] = None,
+                       detected_stars: int = 0) -> Dict[str, Any]:
+    """tetra3 星点解算（需已检测星点 + 视场先验 + 站址/时刻）。"""
+    site = meta.get("site")
+    if site is None:
+        return _unsolved("missing_site", "tetra3 解算需要观测站址与时刻",
+                         started=started, solver="tetra3", meta=meta,
+                         frame=frame_info, detected_stars=detected_stars)
+    fov = meta.get("fov_deg")
+    if fov is None:
+        return _unsolved("missing_fov_hint",
+                         "tetra3 解算需要相机视场先验（metadata.fov_deg）",
+                         started=started, solver="tetra3", meta=meta,
+                         frame=frame_info, detected_stars=detected_stars)
+    if not centroids:
+        return _unsolved("too_few_stars",
+                         f"tetra3 可用星点不足：{detected_stars} 颗",
+                         started=started, solver="tetra3", meta=meta,
+                         frame=frame_info, detected_stars=detected_stars)
+
+    from .sky_solve import solve_tetra3
+
+    jd = utc_to_jd(meta["at_utc"])
+    observer = {"lat_deg": site["lat_deg"], "lon_deg": site["lon_deg"],
+                "jd_ut1": jd, "elevation_m": site["elevation_m"]}
+    out = solve_tetra3(
+        [(float(x), float(y)) for x, y in centroids],
+        (frame_info["width_px"], frame_info["height_px"]), float(fov),
+        prior=meta["imu"], observer=observer,
+    )
+    if not out.get("ok"):
+        code = str(out.get("error") or "solver_error")
+        mapped = {
+            "not_configured": "solver_unavailable",
+            "too_few_stars": "too_few_stars",
+            "no_match": "no_match",
+            "parse_error": "parse_error",
+            "missing_observer": "missing_site",
+            "missing_prior": "bad_request",
+            "solver_error": "solver_error",
+            "bad_input": "bad_request",
+        }.get(code, "solver_error")
+        return _unsolved(mapped, str(out.get("reason") or "tetra3 解算失败"),
+                         started=started, solver="tetra3", meta=meta,
+                         frame=frame_info, detected_stars=detected_stars)
+
+    solved = out.get("solved") or {}
+    sky_az = _finite(solved.get("az_deg"))
+    sky_alt = _finite(solved.get("alt_deg"))
+    if sky_az is None or sky_alt is None:
+        return _unsolved("parse_error", "tetra3 回执缺少地平方位/俯仰",
+                         started=started, solver="tetra3", meta=meta,
+                         frame=frame_info, detected_stars=detected_stars)
+
+    station = GroundStation(float(site["lon_deg"]), float(site["lat_deg"]),
+                            float(site["elevation_m"]), "solve_bridge")
+    center_j2000 = altaz_to_j2000(vec_from_azalt(sky_az, sky_alt), station, jd)
+    ra, dec = radec_from_vec(center_j2000)
+    delta = angular_distance_deg(sky_az, sky_alt, meta["imu"]["az_deg"],
+                                 meta["imu"]["alt_deg"])
+
+    report = _envelope(
+        status="solved", solved=True, solver="tetra3", meta=meta,
+        frame=frame_info, elapsed_ms=int((time.monotonic() - started) * 1000),
+        detected_stars=detected_stars)
+    report.update({
+        "center": {"ra_deg": ra % 360.0, "dec_deg": dec,
+                   "az_deg": sky_az % 360.0, "alt_deg": sky_alt},
+        "rotation_deg": _finite(out.get("rotation_deg")),
+        "roll_deg": None,
+        "pixel_scale_arcsec": _central_pixel_scale(frame_info, fov),
+        "fov_deg": _finite(out.get("fov_deg")) or float(fov),
+        "matched_stars": out.get("matched_stars"),
+        "residual_deg": delta,
+        "residual_arcsec": delta * 3600.0,
+        "within_tolerance": bool(delta <= RESIDUAL_TOLERANCE_DEG),
+        "note": "tetra3 星点解算；旋转角为解算器报告值，未折算地平横滚",
+    })
+    return _finish(report, meta=meta, delta_deg=delta, roll=None)
+
+
+def _detect(frame_info: Mapping[str, Any]
+            ) -> Tuple[List[Tuple[float, float]], int, str]:
+    """检测星点；返回 ``(centroids, count, 失败原因)``，不抛异常。"""
+    try:
+        from .star_detect import detect_stars
+
+        result = detect_stars(frame_info["array"])
+    except Exception as exc:  # noqa: BLE001 - 检测失败转结构化原因
+        return [], 0, f"星点检测异常：{type(exc).__name__}: {exc}"
+    if not getattr(result, "ok", False):
+        return [], 0, str(getattr(result, "reason", "") or "星点检测失败")
+    centroids = [(float(c[0]), float(c[1])) for c in result.centroids]
+    return centroids, len(centroids), ""
+
+
 def solve_capture_frame(frame: Any, metadata: Any, *,
                         config: Optional[SolveConfig] = None,
-                        backend: str = "astap",
+                        backend: str = "auto",
                         astap_path: Optional[str] = None,
                         catalog_dir: Optional[str] = None,
                         timeout_s: Optional[float] = None
@@ -668,18 +839,21 @@ def solve_capture_frame(frame: Any, metadata: Any, *,
             "site": {"lat_deg","lon_deg","elevation_m"}?, "fov_deg"?}``。
         config: 已解析的配置；None 时由 ``astap_path``/``catalog_dir``/
             ``timeout_s`` 与环境变量解析。
-        backend: ``"astap"``（第一阶段正式路径）或 ``"builtin"``（离线
-            可验证/降级演示，不是对外承诺）。
+        backend: ``"auto"``（默认，按 ``BACKEND_ORDER`` 依次回退：
+            ASTAP → tetra3 → 内置 quad），或 ``"astap"`` / ``"tetra3"`` /
+            ``"builtin"`` 强制单一路径（测试与排障用）。
 
     Returns:
-        回执字典。任何失败都不抛异常，``solved=False`` 且带 ``error`` /
-        ``reason``；成功时含中心 RA/Dec、地平方位/俯仰、旋转角、横滚、
-        像素尺度、视场、匹配星数、耗时，以及与 IMU 的 ``delta_deg``。
+        回执字典。任何失败都不抛异常，``solved=False`` 且带机读 ``error``
+        与具体 ``reason``；``attempts`` 记录每一级解算器的尝试结果，
+        ``solver`` 是**实际成功**的那一级。成功时含中心 RA/Dec、
+        地平方位/俯仰、旋转角、横滚、像素尺度、视场、检测/匹配星数、
+        残差、耗时，以及与 IMU 的 ``delta_deg``。
     """
     started = time.monotonic()
-    if backend not in ("astap", "builtin"):
-        return _unsolved("bad_backend",
-                         f"未知解算后端 {backend!r}；可用 astap/builtin",
+    if backend not in ("auto", "astap", "tetra3", "builtin"):
+        return _unsolved("bad_request",
+                         f"未知解算后端 {backend!r}；可用 auto/astap/tetra3/builtin",
                          started=started)
 
     cfg = config or resolve_config(astap_path=astap_path,
@@ -688,17 +862,71 @@ def solve_capture_frame(frame: Any, metadata: Any, *,
 
     meta, why = _parse_metadata(metadata)
     if meta is None:
-        return _unsolved("bad_metadata", why, started=started)
+        return _unsolved("bad_request", why, started=started)
     frame_info, why = _decode_frame(frame)
     if frame_info is None:
         return _unsolved("frame_unreadable", why, started=started, meta=meta)
 
+    centroids, detected, detect_reason = _detect(frame_info)
+    order = BACKEND_ORDER if backend == "auto" else (backend,)
+    attempts: List[Dict[str, Any]] = []
+    failures: List[Dict[str, Any]] = []
+
     try:
-        if backend == "astap":
-            return _solve_with_astap(frame_info, meta, cfg, started)
-        return _solve_with_builtin(frame_info, meta, started)
+        for name in order:
+            if name == "astap":
+                report = _solve_with_astap(frame_info, meta, cfg, started,
+                                           detected_stars=detected)
+            elif name == "tetra3":
+                report = _solve_with_tetra3(frame_info, meta, started,
+                                            centroids=centroids,
+                                            detected_stars=detected)
+            else:
+                report = _solve_with_builtin(frame_info, meta, started,
+                                             centroids=centroids,
+                                             detected_stars=detected)
+            attempt = {
+                "solver": name,
+                "ok": bool(report.get("solved")),
+                "error": str(report.get("error") or ""),
+                "reason": str(report.get("reason") or ""),
+                "elapsed_ms": int(report.get("elapsed_ms") or 0),
+            }
+            attempts.append(attempt)
+            if report.get("solved"):
+                report["attempts"] = attempts
+                report["detected_stars"] = detected
+                return report
+            failures.append(attempt)
     except Exception as exc:  # noqa: BLE001 - 契约要求任何路径都不抛
         return _unsolved("solver_error",
                          f"解算桥内部异常：{type(exc).__name__}: {exc}",
                          started=started, solver=backend, meta=meta,
-                         frame=frame_info)
+                         frame=frame_info, detected_stars=detected,
+                         attempts=attempts)
+
+    code = _pick_failure(failures, detected)
+    detail = "；".join(
+        f"{item['solver']}：{item['reason'] or item['error']}"
+        for item in failures if item["error"] or item["reason"]) \
+        or detect_reason or "所有解算后端都未给出可用结果"
+    return _unsolved(code, detail, started=started, meta=meta,
+                     frame=frame_info, detected_stars=detected,
+                     attempts=attempts)
+
+
+def _pick_failure(failures: List[Mapping[str, Any]], detected: int) -> str:
+    """合并多级失败为一个主因；调用方仍能从 ``attempts`` 看全细节。"""
+    codes = [str(item.get("error") or "") for item in failures]
+    if detected < MIN_MATCHED_STARS_FLOOR:
+        return "too_few_stars"
+    for preferred in ("no_match", "timeout", "inconsistent_wcs", "parse_error",
+                      "nonzero_exit", "catalog_missing", "solver_error"):
+        if preferred in codes:
+            return preferred
+    if "binary_missing" in codes:
+        return "binary_missing"
+    for code in codes:
+        if code and code != "solver_unavailable":
+            return code
+    return "solver_unavailable"
