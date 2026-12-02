@@ -12,6 +12,7 @@ spatial-ui-platform = { group = "com.pico.spatial.ui", name = "platform" }
 spatial-ui-foundation = { group = "com.pico.spatial.ui", name = "foundation" }
 spatial-ui-design = { group = "com.pico.spatial.ui", name = "design" }
 spatial-tracking = { group = "com.pico.spatial.tracking", name = "tracking" }
+spatial-sense = { group = "com.pico.spatial.sense", name = "sense", version = "6.2.8" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
