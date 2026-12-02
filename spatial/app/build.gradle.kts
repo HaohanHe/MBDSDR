@@ -16,7 +16,11 @@ android {
         versionName = libs.versions.spatialBom.get()
 
         vectorDrawables { useSupportLibrary = true }
-        ndk { abiFilters.add("arm64-v8a") }
+        // x86_64 仅用于模拟器联调（PICO 真机走 arm64-v8a），两者打包进同一 debug APK。
+        ndk {
+            abiFilters.add("arm64-v8a")
+            abiFilters.add("x86_64")
+        }
     }
 
     buildTypes {
@@ -37,6 +41,13 @@ android {
     kotlinOptions { jvmTarget = "11" }
 
     buildFeatures { compose = true }
+
+    // 单测没有 Robolectric：android.os.SystemClock 返回默认值 0，
+    // 契约测试按仓库根目录解析 docs/gradle 文件。
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.all { it.workingDir = rootProject.projectDir }
+    }
 }
 
 dependencies {
@@ -47,6 +58,7 @@ dependencies {
     implementation(libs.spatial.ui.foundation)
     implementation(libs.spatial.ui.design)
     implementation(libs.spatial.tracking)
+    implementation(libs.spatial.sense)
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     testImplementation("junit:junit:4.13.2")

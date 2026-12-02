@@ -13,8 +13,8 @@ class WindowLayoutTest {
     private val companions = WindowLayout.companions
 
     @Test
-    fun definesThreeCompanionWindowsWithUniqueIdsAndTags() {
-        assertEquals(3, companions.size)
+    fun definesFourCompanionWindowsWithUniqueIdsAndTags() {
+        assertEquals(4, companions.size)
         val ids = listOf(WindowLayout.SKY_ID) + companions.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
         assertEquals(companions.size, companions.map { it.tag }.toSet().size)
@@ -29,6 +29,7 @@ class WindowLayoutTest {
         assertEquals(720 to 420, sizes["spectrum"])
         assertEquals(620 to 420, sizes["archive"])
         assertEquals(520 to 320, sizes["station"])
+        assertEquals(560 to 620, sizes[WindowLayout.TASK_ID])
     }
 
     @Test
@@ -46,6 +47,7 @@ class WindowLayoutTest {
         val spectrum = WindowLayout.companion("spectrum")!!
         val archive = WindowLayout.companion("archive")!!
         val station = WindowLayout.companion("station")!!
+        val task = WindowLayout.companion(WindowLayout.TASK_ID)!!
 
         assertEquals(WindowLayout.SKY_ID, spectrum.anchorId)
         assertEquals(LayoutSide.RIGHT, spectrum.side)
@@ -54,6 +56,10 @@ class WindowLayoutTest {
         // 站址窗挂在回看窗下方，而不是直接从头顶垂下。
         assertEquals(archive.id, station.anchorId)
         assertEquals(LayoutSide.BELOW, station.side)
+        // 任务窗挂在回看窗右侧；固定 tag 保证重复打开只复用。
+        assertEquals(archive.id, task.anchorId)
+        assertEquals(LayoutSide.RIGHT, task.side)
+        assertTrue(task.tag.isNotBlank())
     }
 
     @Test

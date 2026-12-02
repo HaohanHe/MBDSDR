@@ -6,14 +6,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.sky.SpectrumColors
 import com.pico.spatial.ui.design.PicoTheme
@@ -46,8 +56,26 @@ fun LiveSpectrumCanvas(
                 color = PicoTheme.colorTokens.LabelTertiaryAlpha,
             )
         } else {
-            val bars = remember(spectrum) { SdrFormat.normalizedBars(spectrum) }
-            val peaks = remember(spectrum) { SdrFormat.peakBins(spectrum) }
+            // 数据可能高于 30 Hz；只把最新一帧按 33ms 节奏送进绘制，
+            // 避免每来一帧就重组 Canvas。
+            val latest = rememberUpdatedState(spectrum)
+            var shown by remember { mutableStateOf(spectrum) }
+            LaunchedEffect(Unit) {
+                var lastNanos = 0L
+                snapshotFlow { latest.value }.collect { incoming ->
+                    if (incoming === shown) return@collect
+                    val now = System.nanoTime()
+                    val waitMs = 33L - (now - lastNanos) / 1_000_000
+                    if (waitMs > 0) delay(waitMs)
+                    shown = incoming
+                    lastNanos = System.nanoTime()
+                }
+            }
+            val bars = remember(shown) { SdrFormat.normalizedBars(shown) }
+            val peaks = remember(shown) { SdrFormat.peakBins(shown) }
+            // 路径对象缓存复用，绘制时只 reset + 重新填，不每帧新建。
+            val barsPath = remember { Path() }
+            val peaksPath = remember { Path() }
             val tapModifier = if (onTapFraction == null) {
                 Modifier
             } else {
@@ -70,35 +98,43 @@ fun LiveSpectrumCanvas(
                 if (plotWidth <= 0f || plotHeight <= 0f) return@Canvas
                 val slot = plotWidth / bars.size
                 val barWidth = (slot * 0.9f).coerceAtLeast(1f)
+                barsPath.reset()
                 for (i in bars.indices) {
                     val level = bars[i].coerceIn(0f, 1f)
                     if (level <= 0f) continue
                     val h = plotHeight * level
                     val x = slot * i
                     val y = plotHeight - h
-                    drawRect(
+                    barsPath.addRect(
+                        androidx.compose.ui.geometry.Rect(x, y, x + barWidth, y + h),
+                    )
+                }
+                // 一次 drawPath 画完所有柱，不再每根柱子建一个渐变 Brush。
+                if (!barsPath.isEmpty) {
+                    drawPath(
+                        path = barsPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(BarTop, BarBottom),
-                            startY = y,
-                            endY = y + h,
+                            startY = 0f,
+                            endY = plotHeight,
                         ),
-                        topLeft = Offset(x, y),
-                        size = Size(barWidth, h),
                     )
                 }
                 // 峰值标记：短竖线在柱顶上方；只是视觉提示，不写频率/功率数字。
+                peaksPath.reset()
+                var peaksStarted = false
                 for (i in peaks) {
                     if (i !in bars.indices) continue
                     val level = bars[i].coerceIn(0f, 1f)
                     if (level <= 0f) continue
                     val y = plotHeight * (1f - level)
                     val cx = slot * i + barWidth / 2f
-                    drawLine(
-                        color = PeakMarker,
-                        start = Offset(cx, (y - 2f).coerceAtLeast(0f)),
-                        end = Offset(cx, (y - 14f).coerceAtLeast(0f)),
-                        strokeWidth = 2f,
-                    )
+                    peaksPath.moveTo(cx, (y - 2f).coerceAtLeast(0f))
+                    peaksPath.lineTo(cx, (y - 14f).coerceAtLeast(0f))
+                    peaksStarted = true
+                }
+                if (peaksStarted) {
+                    drawPath(peaksPath, PeakMarker, style = Stroke(2f))
                 }
                 drawLine(
                     color = CenterLine,

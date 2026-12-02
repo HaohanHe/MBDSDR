@@ -1,5 +1,7 @@
 package com.mbdsdr.spatial.audio
 
+import com.mbdsdr.spatial.sky.PointingCalibrationMath
+import com.mbdsdr.spatial.sky.StageYaw
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -16,9 +18,10 @@ data class Direction(val x: Double, val y: Double, val z: Double)
  *
  * 不依赖 PICO SDK、不读 bundle、不引用任何 Android 类，JVM 单测可直接运行。
  *
- * 真机绑定方式（尚未验证）：把 [worldDirection] 的结果按固定半径放到 PICO
- * SpatialAudio 的音频节点位置上，并让引擎做世界锁定；转头只改变听者姿态，
- * 头相对方向可用 [headRelative] 做离线校验。真实出声与 SDK 行为**未在真机验证**。
+ * 生产调用见 [SpatialAudioAnchor] / [LiveAudioSink] / [SpatialAudioResourcePlayback]：
+ * 把 [engineDirection] 的结果按固定半径放到 PICO SpatialAudio 的音频节点位置上，
+ * 由引擎做世界锁定；转头只改变听者姿态。[headRelative] 仍用于离线校验。
+ * 真实出声、方位感与延迟**未在真机验证**。
  */
 object SpatialPlacement {
 
@@ -41,7 +44,9 @@ object SpatialPlacement {
         if (azDeg == null || !azDeg.isFinite()) return null
 
         val alt = Math.toRadians(altDeg)
-        val az = Math.toRadians(azDeg)
+        // 与沉浸天球共用同一条真北补偿：stage 偏航未校准时，声源也要跟着转，
+        // 否则「看到的卫星」和「听到的卫星」会差同一个 yaw。
+        val az = Math.toRadians(PointingCalibrationMath.stageAzForTrueAz(azDeg, StageYaw.safeOffsetDeg()))
         val horizontal = cos(alt)
         return Direction(
             x = horizontal * sin(az),
@@ -49,6 +54,30 @@ object SpatialPlacement {
             z = horizontal * cos(az),
         )
     }
+
+    /**
+     * 地平坐标 → PICO Spatial 引擎世界向量。
+     *
+     * 本文件的 [worldDirection] 用 **+z = 北**；PICO Stage 的世界轴是
+     * **+x = 右/东、+y = 上、+z = 身后/南**（开台面向 -Z）。因此这里只翻转 z，
+     * 其余轴不变。声源节点位置 = 本向量 × 固定半径，方向仍由
+     * [worldDirection] 决定，不另写一套三角公式。
+     *
+     * @return 引擎系单位向量；参数非法时返回 null（与 [worldDirection] 同口径）。
+     */
+    fun engineDirection(altDeg: Double?, azDeg: Double?): Direction? {
+        val world = worldDirection(altDeg, azDeg) ?: return null
+        return Direction(world.x, world.y, -world.z)
+    }
+
+    /**
+     * 空间音频节点的放置距离（米）。
+     *
+     * 卫星真实斜距是数百到数千公里；若按真实距离做距离衰减会直接落到 [MIN_GAIN]，
+     * 听不见。这里把声源放在固定半径上，只保留 **方向**，衰减模式用固定增益；
+     * 界面会写明「方向来自卫星/选中星，距离不按真实斜距」。
+     */
+    const val NODE_DISTANCE_M = 3.0
 
     /**
      * 地平坐标 → 头部相对单位向量。

@@ -1,14 +1,20 @@
 package com.mbdsdr.spatial.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.data.StationLines
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
 /**
@@ -26,38 +32,54 @@ fun StationPanel(
     gatewayLine: String? = null,
     hardwareLine: String? = null,
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = "此刻", style = PicoTheme.typography.bodyLarge)
-        StationLine("站址", lines.site)
-        StationLine("时间", lines.time)
-        StationLine("证据", lines.evidence)
-        if (lines.blockers.isNotEmpty()) {
-            StationLine("阻塞", lines.blockers.joinToString("；"))
-        }
-        if (!gatewayLine.isNullOrBlank()) {
-            StationLine("网关", gatewayLine)
-        }
-        if (!hardwareLine.isNullOrBlank()) {
-            StationLine("硬件", hardwareLine)
+    Box(modifier.fillMaxSize()) {
+        NightGlassBackdrop()
+        Column(
+            modifier = Modifier.fillMaxSize().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PanelHeader(
+                title = "此刻",
+                kicker = "This moment",
+                subtitle = "站址、时间与证据都按实际来源标注",
+            )
+            StationLine("站址", lines.site, UiTokens.Status)
+            StationLine("时间", lines.time, UiTokens.Status)
+            StationLine("证据", lines.evidence, UiTokens.TextPrimary)
+            if (lines.blockers.isNotEmpty()) {
+                StationLine("阻塞", lines.blockers.joinToString("；"), UiTokens.Honest)
+            }
+            if (!gatewayLine.isNullOrBlank()) {
+                StationLine("网关", gatewayLine, UiTokens.TextSecondary)
+            }
+            if (!hardwareLine.isNullOrBlank()) {
+                StationLine("硬件", hardwareLine, UiTokens.TextSecondary)
+            }
         }
     }
 }
 
 @Composable
-private fun StationLine(label: String, value: String) {
+private fun StationLine(label: String, value: String, tone: androidx.compose.ui.graphics.Color) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(UiTokens.NeutralTrack)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
             text = label,
-            style = PicoTheme.typography.bodySmall,
-            color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+            modifier = Modifier.width(52.dp),
+            style = UiType.Caption,
+            color = UiTokens.TextMuted,
         )
         Text(
             text = value,
-            style = PicoTheme.typography.bodySmall,
-            color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+            modifier = Modifier.weight(1f),
+            style = UiType.Body,
+            color = tone,
         )
     }
 }

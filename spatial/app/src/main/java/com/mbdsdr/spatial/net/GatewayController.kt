@@ -6,19 +6,35 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.mbdsdr.spatial.sdr.SdrFormat
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal const val GATEWAY_AUTH_INVALID_MESSAGE = "鉴权失效，请重新配对"
 
 /**
  * 头显侧「多设备网关」状态机（M4.1 UI 数据层）。
  *
- * 职责：保存地址/端口/配对码与 token（进程内，不落盘），调用只读客户端并把
- * 结果整理成人类可读的一行；任何失败都写进 status，不伪造成功。
+ * 职责：保存地址/端口/设备 id（落盘）与配对码/token（仅进程内），调用只读
+ * 客户端并把结果整理成人类可读的一行；任何失败都写进 status，不伪造成功。
  */
 data class GatewayUiState(
-    val host: String = "127.0.0.1",
+    // 空 = 还没填；不再默认 127.0.0.1，避免头显把「自己」当成桌面网关。
+    val host: String = "",
     val portText: String = "8771",
     val code: String = "",
     val deviceName: String = "头显",
@@ -28,9 +44,11 @@ data class GatewayUiState(
     /** 权威端已拒绝进程内 token；必须重新配对，不能按普通断网重试。 */
     val authInvalid: Boolean = false,
     val busy: Boolean = false,
-    val status: String = "未配对：输入桌面地址与配对码",
+    val status: String = "未配对：输入桌面地址（局域网 IP）与配对码",
     val panoramaText: String = "",
     val passesText: String = "",
+    /** 上次成功取到 `/passes` 的本机 Unix 秒；HUD 用它报「数据年龄」。 */
+    val passesUpdatedUnix: Long = 0L,
     /** 上次刷新失败但留有旧摘要：面板据此标注「未联网·上次结果」。 */
     val panoramaStale: Boolean = false,
     val passesStale: Boolean = false,
@@ -62,6 +80,8 @@ data class GatewayUiState(
     val fusedAltDeg: Double? = null,
     /** 上次成功取到有效融合位姿的本机 Unix 秒；用于拒绝陈旧指向。 */
     val fuseUpdatedUnix: Long = 0L,
+    /** 上次刷新融合失败但留有旧摘要：与全景/过境共用同一套陈旧文案。 */
+    val fuseStale: Boolean = false,
     /** 权威端名册一行（角色·名称）；未取到时为空。 */
     val rosterText: String = "",
     /** 逐设备位姿一行（M3 消费端）；未取到时为空。 */
@@ -120,7 +140,16 @@ data class PassTarget(
     val track: List<TrackPoint> = emptyList(),
 )
 
-/** 轨迹插值：方位按最短路径跨 0°，超出首尾就夹到端点（不向外推）。 */
+/**
+ * 轨迹插值：在单位球面上按最短大圆路径插值（slerp），超出首尾就夹到端点（不向外推）。
+ *
+ * 为什么不是 az/el 线性插值
+ * ------------------------
+ * 过顶时方位角在相邻采样点之间扫得最快，直接插方位角会把圆弧当直线弦：
+ * 旧 24 点 + 线性插值在单条 73° ISS 过境上 max 2.0°、全 48 h max 5.76°。
+ * 球面插值只在两个方向之间走大圆，低仰角与过顶都不再有「方位角弦高」；
+ * 配合网关按 ≤2° 角步长自适应整秒采样，过顶误差压到 0.1° 量级。
+ */
 object PassTrack {
     fun pointAt(track: List<TrackPoint>, unix: Long): Pair<Double, Double>? {
         if (track.isEmpty()) return null
@@ -133,15 +162,62 @@ object PassTrack {
                 val span = (b.unix - a.unix).toDouble()
                 if (span <= 0.0) return b.azDeg to b.elDeg
                 val f = (unix - a.unix) / span
-                var delta = b.azDeg - a.azDeg
-                if (delta > 180.0) delta -= 360.0
-                if (delta < -180.0) delta += 360.0
-                val az = ((a.azDeg + delta * f) % 360.0 + 360.0) % 360.0
-                val el = a.elDeg + (b.elDeg - a.elDeg) * f
-                return az to el
+                if (!a.azDeg.isFinite() || !a.elDeg.isFinite() ||
+                    !b.azDeg.isFinite() || !b.elDeg.isFinite()
+                ) {
+                    // 非有限采样不参与球面插值；保留旧端点的可诊断性。
+                    return b.azDeg to b.elDeg
+                }
+                return sphericalPointAt(a, b, f)
             }
         }
         return track.last().azDeg to track.last().elDeg
+    }
+
+    /** 方位/高度 → 单位向量：北 = -Z、东 = +X、天顶 = +Y。 */
+    private fun unitVector(azDeg: Double, elDeg: Double): DoubleArray {
+        val a = Math.toRadians(azDeg)
+        val e = Math.toRadians(elDeg)
+        return doubleArrayOf(
+            sin(a) * cos(e),
+            sin(e),
+            -cos(a) * cos(e),
+        )
+    }
+
+    /** 两个地平方向之间的球面插值；退化时用归一化线性插值兜底。 */
+    private fun sphericalPointAt(a: TrackPoint, b: TrackPoint, f: Double): Pair<Double, Double> {
+        val v1 = unitVector(a.azDeg, a.elDeg)
+        val v2 = unitVector(b.azDeg, b.elDeg)
+        val dot = (v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2])
+            .coerceIn(-1.0, 1.0)
+        val v: DoubleArray = when {
+            dot > 0.999999 -> doubleArrayOf(
+                v1[0] + (v2[0] - v1[0]) * f,
+                v1[1] + (v2[1] - v1[1]) * f,
+                v1[2] + (v2[2] - v1[2]) * f,
+            )
+            dot < -0.999999 -> v1
+            else -> {
+                val omega = acos(dot)
+                val s = sin(omega)
+                val c1 = sin((1.0 - f) * omega) / s
+                val c2 = sin(f * omega) / s
+                doubleArrayOf(
+                    c1 * v1[0] + c2 * v2[0],
+                    c1 * v1[1] + c2 * v2[1],
+                    c1 * v1[2] + c2 * v2[2],
+                )
+            }
+        }
+        val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        if (!len.isFinite() || len <= 1e-12) return a.azDeg to a.elDeg
+        val x = v[0] / len
+        val y = v[1] / len
+        val z = v[2] / len
+        val alt = Math.toDegrees(asin(y.coerceIn(-1.0, 1.0)))
+        val az = ((Math.toDegrees(atan2(x, -z)) % 360.0) + 360.0) % 360.0
+        return az to alt
     }
 
     /** 一条过境相对「此刻」的阶段：还没起飞 / 时间窗内 / 已经结束。 */
@@ -235,6 +311,71 @@ object PassTrack {
 
 /** 把网关 JSON 压成一行摘要；缺字段写「—」，不猜值。 */
 object GatewayFormat {
+
+    /** 与「此刻」硬件行/桌面状态行共用的过期文案；HUD 不再另造说法。 */
+    const val STALE_AGE_TAG = "（状态已陈旧）"
+    /** 与全景/过境面板共用的断网文案。 */
+    const val STALE_OFFLINE_TAG = "（未联网·上次结果）"
+
+    /** 数据年龄（秒级/分钟级）；没有成功时间戳时返回 null，不拿 0 冒充新鲜。 */
+    fun dataAgeText(nowUnix: Long, updatedUnix: Long): String? {
+        if (updatedUnix <= 0L) return null
+        val age = (nowUnix - updatedUnix).coerceAtLeast(0L)
+        return when {
+            age < 60L -> "${age} 秒前"
+            age < 3600L -> "${age / 60} 分 ${age % 60} 秒前"
+            else -> "${age / 3600} 小时 ${(age % 3600) / 60} 分前"
+        }
+    }
+
+    /**
+     * 统一的新鲜度后缀：` · 数据 3 秒前`；
+     * 断网或超过 TTL 时追加与其它面板相同的标签，避免 HUD 自造措辞。
+     */
+    fun freshnessSuffix(
+        nowUnix: Long,
+        updatedUnix: Long,
+        ttlSec: Long,
+        stale: Boolean,
+        unknownText: String = "数据时间未知",
+    ): String {
+        val age = dataAgeText(nowUnix, updatedUnix)
+        val tag = when {
+            stale -> STALE_OFFLINE_TAG
+            updatedUnix > 0L && nowUnix - updatedUnix > ttlSec -> STALE_AGE_TAG
+            else -> ""
+        }
+        return when {
+            age == null && stale -> " · $unknownText$STALE_OFFLINE_TAG"
+            age == null -> " · $unknownText"
+            tag.isNotEmpty() -> " · 数据 $age$tag"
+            else -> " · 数据 $age"
+        }
+    }
+
+    /**
+     * HUD「按手机指」失败原因：先说清没做成什么，再说现在能做什么。
+     * 融合阈值与面板/HUD 共用 [GatewayController.FUSE_TTL_SEC]。
+     */
+    fun fuseAimFailure(state: GatewayUiState, nowUnix: Long): String {
+        if (state.fusedAzDeg == null || state.fusedAltDeg == null) {
+            return "没改瞄准：还没有可用的融合位姿。" +
+                "现在可回工作台「网关 → 刷新融合」，并在手机上完成一次指向后再试。"
+        }
+        if (state.fuseUpdatedUnix <= 0L) {
+            return "没改瞄准：融合位姿缺时间戳，不能判断新鲜度。" +
+                "现在可回工作台「刷新融合」重新取一次。"
+        }
+        val age = nowUnix - state.fuseUpdatedUnix
+        if (age < -5L) {
+            return "没改瞄准：融合位姿时间在未来（两机时基不一致）。" +
+                "现在可先对齐两机时钟，再回工作台「刷新融合」。"
+        }
+        val ageText = dataAgeText(nowUnix, state.fuseUpdatedUnix) ?: "时间未知"
+        return "没改瞄准：融合位姿$STALE_AGE_TAG（$ageText，阈值 " +
+            "${GatewayController.FUSE_TTL_SEC} 秒）。" +
+            "现在可回工作台「刷新融合」再试，或改用手部/步进瞄准。"
+    }
 
     private fun num(obj: JsonObject?, key: String): Double? {
         val el: JsonElement = obj?.get(key) ?: return null
@@ -588,7 +729,7 @@ object GatewayFormat {
         if (state.panoramaText.isBlank()) {
             return "未取（在「头顶」配对后刷新全景）· $host:$port"
         }
-        val suffix = if (state.panoramaStale) "（未联网·上次结果）" else ""
+        val suffix = if (state.panoramaStale) STALE_OFFLINE_TAG else ""
         return "$host:$port · ${state.panoramaText}$suffix"
     }
 
@@ -618,7 +759,7 @@ object GatewayFormat {
     ): String? {
         if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
         if (state.hardwareText.isBlank()) return null
-        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) "（状态已陈旧）" else ""
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) STALE_AGE_TAG else ""
         return prefix + state.hardwareText
     }
 
@@ -630,7 +771,7 @@ object GatewayFormat {
     ): String? {
         if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
         if (state.statusText.isBlank()) return null
-        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) "（状态已陈旧）" else ""
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) STALE_AGE_TAG else ""
         return prefix + state.statusText
     }
 
@@ -729,7 +870,7 @@ object GatewayFormat {
     fun fusedAimTarget(
         state: GatewayUiState,
         nowUnix: Long,
-        maxAgeSec: Long = 10L,
+        maxAgeSec: Long = GatewayController.FUSE_TTL_SEC,
     ): Pair<Double, Double>? {
         val az = state.fusedAzDeg ?: return null
         val alt = state.fusedAltDeg ?: return null
@@ -905,15 +1046,25 @@ object GatewayFormat {
 class GatewayController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val elapsedClock: () -> Long = SystemClock::elapsedRealtime,
+    /** 仅测试/特殊入口用；生产默认空，避免头显把「自己」当成桌面网关。 */
+    private val initialHost: String = "",
     private val clientFactory: (String, Int) -> DeviceGatewayClient =
         { host, port -> DeviceGatewayClient(host, port) },
 ) {
     companion object {
         /** 轮询间隔 2s；允许一次慢回执，但旧快照最多冒充新鲜 6s。 */
         const val STATUS_TTL_MS = 6_000L
+        /** 前台轮询：状态/融合 2s、过境 60s；面板没打开也照常跑，退到后台即停。 */
+        const val STATUS_POLL_MS = 2_000L
+        const val FUSE_POLL_MS = 2_000L
+        const val PASSES_POLL_MS = 60_000L
+        /** 融合位姿可指向的最大年龄；HUD 与面板共用，不各写一个 10。 */
+        const val FUSE_TTL_SEC = 10L
+        /** 过境列表仍算新鲜的最大年龄：三个轮询周期，留出一次慢回执。 */
+        const val PASSES_TTL_SEC = 3 * PASSES_POLL_MS / 1000L
     }
 
-    private val mutableState = MutableStateFlow(GatewayUiState())
+    private val mutableState = MutableStateFlow(GatewayUiState(host = initialHost))
     val stateFlow: StateFlow<GatewayUiState> = mutableState
 
     private data class AuthenticatedRequest(
@@ -941,11 +1092,95 @@ class GatewayController(
     /** 地址、端口或凭据生命周期变化；旧请求的回执/错误不得覆盖新连接。 */
     private var connectionGeneration = 0L
 
+    /** 只持久化 host/port/deviceId；token 仍只在进程内。 */
+    private var pairingStore: GatewayPairingStore? = null
+
+    /** 前台低频轮询；与网关面板是否可见无关，但应用退到后台必须停。 */
+    private val pollScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pollMutex = Mutex()
+    private var polling = false
+    private var pollJobs: List<Job> = emptyList()
+
     var state: GatewayUiState
         get() = mutableState.value
         private set(value) {
             mutableState.value = value
         }
+
+    /**
+     * 恢复上次配对成功的桌面地址/端口/设备 id；token 不落盘，仍需重输 6 位码。
+     * 必须在 UI 可编辑地址之前调用（Application.onCreate）。
+     */
+    fun bindPairingStore(store: GatewayPairingStore) {
+        val saved = store.load()
+        synchronized(connectionLock) {
+            pairingStore = store
+            if (saved == null || state.host.isNotBlank()) return@synchronized
+            val port = saved.portText.ifBlank { state.portText }
+            state = state.copy(
+                host = saved.host,
+                portText = port,
+                deviceId = saved.deviceId,
+                status = "已记住 ${saved.host}:$port · 输入配对码",
+            )
+        }
+    }
+
+    /** 配对后前台轮询：面板没打开，HUD 也持续拿到 /status 与 /passes。 */
+    fun startPolling() {
+        synchronized(connectionLock) {
+            if (polling) return
+            polling = true
+        }
+        pollJobs = listOf(
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshStatus(silent = true)
+                        }
+                    }
+                    delay(STATUS_POLL_MS)
+                }
+            },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshFuse(silent = true)
+                        }
+                    }
+                    delay(FUSE_POLL_MS)
+                }
+            },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                    delay(PASSES_POLL_MS)
+                }
+            },
+        )
+    }
+
+    /**
+     * 应用退到后台时停掉三条轮询；已在途的网络请求可能跑到超时，
+     * 但不会再安排下一轮，也不会因取消而把连接代际改坏。
+     */
+    fun stopPolling() {
+        val jobs = synchronized(connectionLock) {
+            if (!polling) {
+                emptyList()
+            } else {
+                polling = false
+                pollJobs.also { pollJobs = emptyList() }
+            }
+        }
+        jobs.forEach { it.cancel() }
+    }
 
     private fun isCurrentLocked(request: AuthenticatedRequest): Boolean =
         connectionGeneration == request.generation && state.token == request.token
@@ -998,8 +1233,24 @@ class GatewayController(
         busy = false,
         panoramaText = "",
         passesText = "",
+        passesUpdatedUnix = 0L,
         panoramaStale = false,
         passesStale = false,
+        nextPassName = "",
+        nextPassRiseUnix = 0L,
+        nextPassPeakUnix = 0L,
+        nextPassRiseAzDeg = null,
+        nextPassMaxAltDeg = null,
+        nextPassDownlinkHz = null,
+        nextPassDownlinkMode = "",
+        nextPassTrack = emptyList(),
+        passChoices = emptyList(),
+        passChoiceIndex = 0,
+        authorityLatDeg = null,
+        authorityLonDeg = null,
+        weatherText = "",
+        tonightText = "",
+        authorityClockText = "",
         sdrText = "",
         sdrHeld = false,
         sdrLeaseId = "",
@@ -1011,6 +1262,10 @@ class GatewayController(
         statusUpdatedElapsedMs = null,
         statusStale = false,
         fuseText = "",
+        fusedAzDeg = null,
+        fusedAltDeg = null,
+        fuseUpdatedUnix = 0L,
+        fuseStale = false,
         rosterText = "",
         posesText = "",
     )
@@ -1103,8 +1358,15 @@ class GatewayController(
         val request = synchronized(connectionLock) {
             val host = state.host.trim()
             val port = state.portText.toIntOrNull()
-            if (host.isEmpty() || port == null || port !in 1..65535) {
-                state = state.copy(busy = false, status = "地址或端口不合法：请填主机与 1–65535 端口")
+            if (host.isEmpty()) {
+                state = state.copy(
+                    busy = false,
+                    status = "请先填桌面地址（局域网 IP，如 192.168.1.20）",
+                )
+                return@synchronized null
+            }
+            if (port == null || port !in 1..65535) {
+                state = state.copy(busy = false, status = "端口不合法：请填 1–65535")
                 return@synchronized null
             }
             if (!Regex("^\\d{6}$").matches(state.code)) {
@@ -1138,7 +1400,7 @@ class GatewayController(
                 ?.get("id")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             // 凭据替换必须再次旋转代际：配对请求悬挂期间，SDR 工作可能已用旧 token
             // 捕获了本代次；仅提交新 token 会让它的迟到 401 误清新凭据。
-            commitForGeneration(request.generation, rotateGeneration = true) {
+            val committed = commitForGeneration(request.generation, rotateGeneration = true) {
                 it.copy(
                     busy = false, token = token, paired = true, authInvalid = false,
                     deviceId = deviceId,
@@ -1151,6 +1413,20 @@ class GatewayController(
                     statusUpdatedElapsedMs = null,
                     statusStale = false,
                     status = "已配对 · ${request.role} · ${request.host}:${request.port}")
+            }
+            if (committed) {
+                val store = synchronized(connectionLock) { pairingStore }
+                // 落盘失败只影响下次是否要重输地址，不能把已成功的配对改判为失败。
+                runCatching { store?.save(request.host, request.port.toString(), deviceId) }
+                // 生产环境已开轮询时，配对成功立刻抓一次过境，不用等 60s 的下个周期。
+                val pollingNow = synchronized(connectionLock) { polling }
+                if (pollingNow) {
+                    pollScope.launch {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                }
             }
         } catch (e: IllegalArgumentException) {
             commitForGeneration(request.generation) {
@@ -1297,10 +1573,11 @@ class GatewayController(
         }
     }
 
-    fun refreshPasses() {
+    fun refreshPasses(silent: Boolean = false) {
+        if (silent && state.busy) return
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取过境中…")) return
+        if (!silent && !begin(request, "读取过境中…")) return
         // 用注入的时钟，测试才能固定「现在」；与状态刷新同一时间口径。
         val nowUnix = clock() / 1000
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
@@ -1319,6 +1596,7 @@ class GatewayController(
                 it.copy(
                     busy = false,
                     passesText = summary,
+                    passesUpdatedUnix = nowUnix,
                     passesStale = false,
                     passChoices = targets,
                 ),
@@ -1373,17 +1651,27 @@ class GatewayController(
         reason: String,
     ): GatewayUiState {
         if (!hasLast) {
-            return state.copy(
-                busy = false,
-                status = "${kind}失败：$reason（无上次结果，请回看包内内容）")
+            val status = if (kind == "融合位姿") {
+                "融合位姿失败：$reason。" +
+                    "现在可回工作台「刷新融合」重试，或确认手机端正在发送位姿。"
+            } else {
+                "${kind}失败：$reason（无上次结果，请回看包内内容）"
+            }
+            return state.copy(busy = false, status = status)
         }
         val prefix = if (stale) "仍未联网" else "未联网"
-        val next = state.copy(
-            busy = false,
-            status = "$prefix：${kind}显示上次结果（$reason）")
+        // 融合位姿保留「融合位姿失败」前缀（其它面板沿用「未联网：…上次结果」），
+        // 但陈旧标签仍统一走 GatewayFormat.STALE_OFFLINE_TAG。
+        val status = if (kind == "融合位姿") {
+            "融合位姿失败：$reason${GatewayFormat.STALE_OFFLINE_TAG}"
+        } else {
+            "$prefix：${kind}显示上次结果（$reason）"
+        }
+        val next = state.copy(busy = false, status = status)
         return when (kind) {
             "全景" -> next.copy(panoramaStale = true)
             "过境" -> next.copy(passesStale = true)
+            "融合位姿" -> next.copy(fuseStale = true)
             else -> next.copy(statusStale = true)
         }
     }
@@ -1391,12 +1679,16 @@ class GatewayController(
     // ------------------------------------------------------------ SDR 授权
 
     /** 拉一次两机融合位姿（M3.2 的只读消费端）；不可用时只显示权威端原因。 */
-    fun refreshFuse() {
+    fun refreshFuse(silent: Boolean = false) {
+        if (silent && state.busy) return
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取融合位姿中…")) return
+        if (!silent && !begin(request, "读取融合位姿中…")) return
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
-            failIfCurrent("融合位姿失败：${e.message}", request)
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.fuseStale,
+                    current.fuseText.isNotBlank(), "融合位姿", e.message ?: "未知错误")
+            }
         }) {
             val json = client.fusedPose(request.token)
             Triple(
@@ -1414,7 +1706,9 @@ class GatewayController(
                 fusedAltDeg = fix?.second,
                 // 不可用时清零时间戳：HUD 不会拿上一次的有效指向继续用。
                 fuseUpdatedUnix = if (fix != null) atUnix else 0L,
-                status = "融合位姿已更新")
+                fuseStale = false,
+                // 后台轮询不覆盖用户正在看的操作提示。
+                status = if (silent) it.status else "融合位姿已更新")
         }
     }
 
@@ -1439,10 +1733,11 @@ class GatewayController(
     }
 
     /** 拉一次桌面状态（站址/SDR/GNSS/租约/缺项）；失败保留旧值并标 stale。 */
-    fun refreshStatus() {
+    fun refreshStatus(silent: Boolean = false) {
+        if (silent && state.busy) return
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取桌面状态中…")) return
+        if (!silent && !begin(request, "读取桌面状态中…")) return
         val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
                 staleOrFail(current, current.statusStale,
@@ -1473,7 +1768,8 @@ class GatewayController(
                 statusUpdatedAtMs = snapshot.updatedAtMs,
                 statusUpdatedElapsedMs = snapshot.updatedElapsedMs,
                 statusStale = false,
-                status = "桌面状态已更新")
+                // 后台轮询不覆盖用户正在看的操作提示。
+                status = if (silent) it.status else "桌面状态已更新")
         }
     }
 

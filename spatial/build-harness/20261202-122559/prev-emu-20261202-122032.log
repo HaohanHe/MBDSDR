@@ -1,0 +1,157 @@
+12:20:32.022 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_PARSEOPTIONS | detail=QEMU2 glue started parsing launcher and Android options
+12:20:32.023 INFO         | getSdkRootDirectoryByEnv use env ANDROID_HOME:C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images
+12:20:32.023 INFO         | getSdkRootDirectory use getSdkRootDirectoryByEnv finaly === return:C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images
+12:20:32.023 INFO         | get avd root dir use env ANDROID_AVD_HOME:C:\Users\鍖楃殑鐭縗.pico\avd
+12:20:32.023 INFO         | get avd root dir finaly return :C:\Users\鍖楃殑鐭縗.pico\avd
+12:20:32.063 INFO         | getUser Directory userDir use current relative directory ====== return C:\Users\鍖楃殑鐭縗picoAvdConfig
+
+12:20:32.063 INFO         | getUser Directory finaly userDir  ====== return C:\Users\鍖楃殑鐭縗picoAvdConfig
+
+12:20:32.101 INFO         | getBuildPropValue:ro.system.build.version.sdk =  36
+12:20:32.101 INFO         | release patch, versionSdk: 36
+
+12:20:32.132 INFO         | IPv4 server found: 10.75.82.72
+12:20:32.136 INFO         | Ignore IPv6 address: 309d:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 309d:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 309d:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 20a3:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 20a3:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 20a3:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 10a9:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 10a9:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: 10a9:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: d8b8:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: d8b8:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | Ignore IPv6 address: d8b8:7a4f:1302:0:309d:7a4f:1302:0
+12:20:32.136 INFO         | getBuildPropValue:houdini.time =  20270501
+12:20:32.139 INFO         | getBuildPropValue:persist.pvr.isoversea =  0
+12:20:32.199 INFO         | Windows unhandled exception filter registered!
+12:20:32.199 INFO         | Storing crashdata in: C:\tmp\\AndroidEmulator\emu-crash-6.2.1.db, detection is enabled for process: 15772
+12:20:32.199 INFO         | Checking system compatibility:
+12:20:32.199 INFO         |   Checking: hasCompatibleHypervisor
+12:20:32.201 INFO         |      Ok: Hypervisor compatibility to run avd: `Pico_6_2` are met
+12:20:32.201 INFO         |   Checking: hasSufficientSystem
+12:20:32.201 INFO         |      Ok: System requirements to run avd: `Pico_6_2` are met
+12:20:32.201 INFO         |   Checking: hasSufficientHwGpu
+12:20:32.201 INFO         |      Ok: Hardware GPU compatibility checks are not required
+12:20:32.201 INFO         |   Checking: hasSufficientDiskSpace
+12:20:32.201 INFO         |      Ok: Disk space requirements to run avd: `Pico_6_2` are met
+12:20:32.229 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGENERAL | detail=Preparing persistent state and storage-backed runtime resources
+12:20:32.229 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITACCEL | detail=Initializing CPU acceleration and cache prerequisites
+12:20:32.236 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGPU | detail=Finalizing GPU mode, renderer selection, and display integration
+12:20:32.236 INFO         | getBuildPropValue:ro.build.flavor =  picosdk_spaceos_x86_64-user
+12:20:32.236 INFO         | TrackingEventClient::TrackingEventClient
+12:20:32.236 INFO         | TrackingEventClient workFunction
+12:20:32.236 INFO         | TrackingEventClient workFunction port 55874
+12:20:32.236 INFO         | TrackingEventClient start Client launcherDirectory C:\Users\鍖楃殑鐭縗.pico\6.2\emulator
+12:20:32.749 INFO         | getBuildPropValue:ro.product.name =  swan
+12:20:32.785 INFO         | read pico.displayMode=0, set PicoMonocularType.
+12:20:32.786 INFO         | Guest Driver: Auto (ext controls)
+12:20:32.787 INFO         | Initializing hardware OpenGLES emulation support
+12:20:32.789 INFO         | HealthMonitor disabled.
+12:20:32.789 INFO         | SharedLibrary::open for [vulkan-1.dll]
+
+12:20:32.789 INFO         | SharedLibrary::open for [vulkan-1.dll]: not found in map, open for the first time
+
+12:20:32.789 INFO         | SharedLibrary::open for [vulkan-1.dll] (win32): call LoadLibraryA
+
+12:20:32.790 INFO         | SharedLibrary::open succeeded for [vulkan-1.dll]. File name: [C:\Windows\SYSTEM32\vulkan-1.dll]
+
+12:20:32.790 INFO         | Added library: vulkan-1.dll
+12:20:32.888 INFO         | Selecting Vulkan device: NVIDIA GeForce RTX 5060 Laptop GPU, Version: 1.4.325
+12:20:32.888 INFO         | Enabling VK_EXT_robustness2 (1 1 1).
+12:20:32.935 INFO         | SharedLibrary::open for [libGLESv2.dll]: not found in map, open for the first time
+
+12:20:32.935 INFO         | SharedLibrary::open for [libGLESv2.dll] (win32): call LoadLibraryA
+
+12:20:32.936 INFO         | SharedLibrary::open succeeded for [libGLESv2.dll]. File name: [C:\Users\北的矿\.pico\6.2\emulator\lib64\gles_angle\libGLESv2.dll]
+
+12:20:32.936 INFO         | SharedLibrary::open for [libEGL.dll]: not found in map, open for the first time
+
+12:20:32.936 INFO         | SharedLibrary::open for [libEGL.dll] (win32): call LoadLibraryA
+
+12:20:32.936 INFO         | SharedLibrary::open succeeded for [libEGL.dll]. File name: [C:\Users\北的矿\.pico\6.2\emulator\lib64\gles_angle\libEGL.dll]
+
+12:20:33.056 INFO         | Initializing VkEmulation features:
+12:20:33.056 INFO         |     glInteropSupported: true
+12:20:33.056 INFO         |     useDeferredCommands: true
+12:20:33.056 INFO         |     createResourceWithRequirements: true
+12:20:33.056 INFO         |     useVulkanComposition: false
+12:20:33.056 INFO         |     useVulkanNativeSwapchain: false
+12:20:33.056 INFO         |     enable guestRenderDoc: false
+12:20:33.056 INFO         |     ASTC LDR emulation mode: Gpu
+12:20:33.056 INFO         |     ASTC HDR emulation mode: Gpu
+12:20:33.056 INFO         |     enable ETC2 emulation: true
+12:20:33.056 INFO         |     enable Ycbcr emulation: false
+12:20:33.056 INFO         |     guestVulkanOnly: false
+12:20:33.056 INFO         |     useDedicatedAllocations: true
+12:20:33.056 INFO         | Graphics Adapter Vendor Google (Google Inc. (NVIDIA))
+12:20:33.056 INFO         | Graphics Adapter Android Emulator OpenGL ES Translator Adreno (TM) 740 (ANGLE (NVIDIA, Vulkan 1.4.325 (NVIDIA NVIDIA GeForce RTX 5060 Laptop GPU (0x00002D19)), NVIDIA-591.86.0.0))
+12:20:33.056 INFO         | Graphics API Version OpenGL ES 3.0 V@0772.0 (OpenGL ES 3.2.0 (ANGLE 2.1.24113 git hash: 4362d7189c46))
+12:20:33.056 INFO         | Graphics API Extensions GL_OES_EGL_sync GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_texture_float GL_OES_texture_float_linear GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth_texture GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_packed_depth_stencil GL_OES_vertex_half_float GL_OES_standard_derivatives GL_OES_texture_npot GL_OES_rgb8_rgba8 GL_OVR_multiview GL_OVR_multiview2 GL_OVR_multiview_multisampled_render_to_texture GL_EXT_multisampled_render_to_texture GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 GL_EXT_texture_buffer GL_OES_texture_buffer GL_EXT_draw_buffers_indexed GL_EXT_clip_cull_distance GL_OES_surfaceless_context EGL_KHR_surfaceless_context GL_KHR_texture_compression_astc_ldr GL_EXT_copy_image GL_ANDROID_extension_pack_es31a 
+12:20:33.056 INFO         | Graphics Device Extensions N/A
+12:20:33.063 INFO         | Could not open C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images\system-images\VerifiedBootParams.textproto: No such file or directory
+12:20:33.063 INFO         | Sending adb public key [QAAAALPMbvqFPTNySyzlrTfikjplCBwfwIfIMz6RRPqFkOxBy6pjgl6qTitwRxUbaTEGnm81u665TrCKpGPivW5hPquD58ujGPwm0j0nGokuIVf+udI6OyqLpQpc75xj5UIa19Q8lm9YPW5EFoF5JC/X7TntY62UpmpC2jZ3MFZKuECJTjvgeNlvm21TnKvAi4oWMutRpLfcBBAHXc8nvomKJG4E+Es2Kd8bKI2kspk/+wlzwdmHXPxMYlS/QBDu+CLQYyK1bu5Qoic0jMm2NIMTJjEUY1IpAIHzxYNQatm9cbXmKC+/wTPZHOFruPXzRtji8gRXPWwTqRzayz6/OnOFG5FetCzuCzeDU1wSSIU9O9ri4wmCSJLnkhgofsDumYtAvdDifn7WgH8HoAtSviZpM5pktztoyzo5t4phNeLuyROQx0GK7oekB7Q/qG8D3Y/qmGOD5RmruTowNHJUxOLS8EMz32woQelruu2Pp0qqZZG02XIs9oRrvdorxbR7Bkq3qYKSMV8t6nMYLdaNo5k5Wxx1umrYA46uhievRTWClYz89IpvOJDuUvKbEmlpk9F142oqIOeuxzxuVi5u0iX2MZ5aw4MlVrtNFc7+9l49S+X/XrNRe1eDg8WT1WrnROn+sD7dz5I7Ho/6WQDaWldtrgajievfhboMYCPuaB79iJi6M5ThGgEAAQA= @unknown]
+12:20:33.078 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGENERAL | detail=Generating hardware-qemu.ini and finalizing QEMU launch arguments
+12:20:33.080 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_PARSEOPTIONS | detail=QEMU main started parsing backend command line arguments
+12:20:33.081 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGENERAL | detail=QEMU main entered core machine and device initialization
+12:20:33.138 WARNING      | AdbInterface platformPath no root specified: 
+12:20:33.756 WARNING      | Unable to connect to adb daemon on port: 5037
+12:20:33.757 WARNING      | saveSnToFile ------sn is null, return
+12:20:33.882 INFO         | Monitoring duration of emulator setup.
+12:20:33.885 INFO         | Using security allow list from: C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\lib\emulator_access.json
+12:20:33.888 INFO         | The active JSON Web Key Sets can be found here: C:\Users\鍖楃殑鐭縗AppData\Local\Temp\avd\pico_running\15772\jwks\c6d11bbd-c09c-404a-b78f-3e69eaba3711\active.jwk
+12:20:33.888 INFO         | Scanning C:\Users\鍖楃殑鐭縗AppData\Local\Temp\avd\pico_running\15772\jwks\c6d11bbd-c09c-404a-b78f-3e69eaba3711 for jwk keys.
+12:20:33.891 INFO         | Started GRPC server at 127.0.0.1:8554, security: Local, auth: +token
+12:20:33.893 INFO         | Advertising in: C:\Users\鍖楃殑鐭縗AppData\Local\Temp\avd\pico_running\pid_15772.ini
+12:20:33.918 INFO         | wf EmulatorWindow: setup get Max fps: 60
+12:20:33.918 INFO         | Setting display: 0 configuration to: 2160x2158, dpi: 320x320 
+12:20:33.918 INFO         | Setting display: 1 configuration to: 2160x2158, dpi: 320x320 
+12:20:33.918 INFO         | Setting display: 2 configuration to: 2160x2158, dpi: 320x320 
+12:20:33.918 INFO         | setDisplayActiveConfig 2
+12:20:35.478 INFO         | TrackingEventClient onHostServerConnection
+12:20:35.494 INFO         | TrackingEventClient on ReadDataCallback ret is 9
+12:20:35.494 INFO         | TrackingEventClient on ReadDataCallback receive data 9 bytes
+12:20:35.494 INFO         | TrackingEventClient message: type(888) len(1). msg is:0
+12:20:35.494 WARNING      | TrackingEventClient parseDataFromClient: Received data was 2 bytes but only 9 was used by parseDataFromClient
+12:20:35.494 INFO         | tracking_event_init: get device_id is 0
+
+12:20:35.494 INFO         | [SwanEmulator] density is 320
+
+12:20:35.506 INFO         | skin_window_create: window_dpr(1.000000), monitor(2560x1600), layout(2160x2158)
+12:20:35.506 INFO         | On primary screen => rect(x:0,y:0, w:1440, h:1438), dpr(1.500000)
+12:20:35.506 INFO         | Emulator read => (x:0,y:0, w:1365, h:815)
+12:20:35.507 INFO         | skin_window_create: last_window(0,0,1365x815), window(1365x815), scale_w(0.631944), scale_h(0.377665)
+12:20:35.569 INFO         | Checking system compatibility:
+12:20:35.569 INFO         |   Checking: hasCompatibleHypervisor
+12:20:35.569 INFO         |      Ok: Hypervisor compatibility to run avd: `Pico_6_2` are met
+12:20:35.569 INFO         |   Checking: hasSufficientSystem
+12:20:35.569 INFO         |      Ok: System requirements to run avd: `Pico_6_2` are met
+12:20:35.569 INFO         |   Checking: hasSufficientHwGpu
+12:20:35.569 INFO         |      Ok: Hardware GPU compatibility checks are not required
+12:20:35.569 INFO         |   Checking: hasSufficientDiskSpace
+12:20:35.570 INFO         |      Ok: Disk space requirements to run avd: `Pico_6_2` are met
+12:20:35.722 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_RUNNING | detail=Emulator is ready to start VM work
+12:20:35.722 INFO         | BOOT_MILESTONE | phase=SNAPSHOT_LOAD_START | detail=Trying Quick Boot snapshot load
+12:20:35.722 INFO         | BOOT_MILESTONE | phase=SNAPSHOT_LOAD_SUCCESS | detail=Quick Boot snapshot loaded
+12:20:35.722 INFO         | BOOT_MILESTONE | phase=ANDROID_GUEST_VM_START | detail=Starting VM and guest CPU execution
+12:20:36.461 WARNING      | Unable to connect to adb daemon on port: 5037
+12:20:38.614 WARNING      | adb command 'C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images\platform-tools\adb.exe -s emulator-5554 shell am start-foreground-service -e meter on com.android.emulator.radio.config/.MeterService ' failed: '* daemon not running; starting now at tcp:5037
+* daemon started successfully
+adb.: device offline'
+12:22:27.026 INFO         | System run sync status: 0, timer.elapsed(): 301
+12:22:27.026 INFO         | EmulatorQtWindow::slot_requestClose
+12:22:27.027 INFO         | Wait for emulator (pid 15772) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)
+12:22:27.027 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_EXIT | detail=QEMU main loop exited
+12:22:27.034 INFO         | Emulator process termination status: 1
+12:22:27.950 INFO         | EmulatorContainer::closeEvent()
+12:22:27.951 INFO         | EmulatorQtWindow::closeEvent
+12:22:27.975 INFO         | EmulatorQtWindow::slot_clearInstance
+12:22:27.980 INFO         | ToolWindow::~ToolWindow()
+12:22:27.981 INFO         | tracking_event_destroy
+12:22:27.981 INFO         | TrackingEventClient::~TrackingEventClient
+12:22:28.298 INFO         | ~TrackingEventClient looper force quit
+12:22:28.298 INFO         | TrackingEventClient::~TrackingEventClient looper thread join done
+12:22:28.422 INFO         | EmulatorQtWindow::~EmulatorQtWindow
+12:22:28.424 INFO         | WindowsExceptionFilter invoked. exception_code=0xc0000005 has_previous_filter=1
+12:22:29.426 INFO         | WindowsExceptionFilter chaining to previous filter.

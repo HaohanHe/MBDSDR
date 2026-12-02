@@ -32,7 +32,7 @@ class AndroidManifestTest {
     }
 
     @Test
-    fun immersiveStageIsTheLauncher() {
+    fun immersiveStageIsTheLauncherAndWorkbenchStaysDeclared() {
         val manifest = sequenceOf(
             File("src/main/AndroidManifest.xml"),
             File("app/src/main/AndroidManifest.xml"),
@@ -40,12 +40,14 @@ class AndroidManifestTest {
         val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
         val activities = document.getElementsByTagName("activity")
 
-        var launcherName: String? = null
+        var activityLauncher: String? = null
         var stageId: String? = null
         var stageStyle: String? = null
+        var workbenchDeclared = false
         for (i in 0 until activities.length) {
             val activity = activities.item(i)
             val name = activity.attributes.getNamedItem("android:name")?.nodeValue
+            if (name == ".LaunchActivity") workbenchDeclared = true
             val children = activity.childNodes
             var isLauncher = false
             for (j in 0 until children.length) {
@@ -69,12 +71,33 @@ class AndroidManifestTest {
                     }
                 }
             }
-            if (isLauncher) launcherName = name
+            if (isLauncher) activityLauncher = name
         }
 
-        // 头显默认体验＝Full Space 天球；窗口只是可选工作台，不能再抢启动入口。
-        assertEquals(".ImmersiveActivity", launcherName)
+        // 启动入口不再是平面工作台：不能先给用户一个窗口。
+        assertEquals(null, activityLauncher)
+        assertTrue("工作台仍须声明，供 HUD 显式打开", workbenchDeclared)
         assertEquals("immersive-sky", stageId)
-        assertEquals("3", stageStyle)
+        // Mixed=1：默认进入即透视叠加；纯 VR 由 openStage(Full) 显式切。
+        assertEquals("1", stageStyle)
+
+        // 唯一启动入口是直通沉浸 Stage 的 alias，戴上去就是 360° 天球。
+        val aliases = document.getElementsByTagName("activity-alias")
+        val launcherAliases = mutableListOf<org.w3c.dom.Element>()
+        for (i in 0 until aliases.length) {
+            val alias = aliases.item(i) as org.w3c.dom.Element
+            if (alias.getElementsByTagName("category").let { categories ->
+                    (0 until categories.length).any {
+                        categories.item(it).attributes?.getNamedItem("android:name")?.nodeValue ==
+                            "android.intent.category.LAUNCHER"
+                    }
+                }
+            ) launcherAliases.add(alias)
+        }
+        assertEquals(1, launcherAliases.size)
+        val launcher = launcherAliases.single()
+        assertEquals(".SkyDemoLauncher", launcher.getAttribute("android:name"))
+        assertEquals(".ImmersiveActivity", launcher.getAttribute("android:targetActivity"))
+        assertEquals("true", launcher.getAttribute("android:exported"))
     }
 }

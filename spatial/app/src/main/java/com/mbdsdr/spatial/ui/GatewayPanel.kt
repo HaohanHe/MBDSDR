@@ -21,9 +21,10 @@ import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
 import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import com.mbdsdr.spatial.ui.UiTokens
+import com.mbdsdr.spatial.ui.UiType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -34,8 +35,9 @@ import kotlinx.coroutines.withContext
 /**
  * 头显侧「多设备网关」只读面板（M4.1 UI）。
  *
- * 配对后每约 2 秒自动刷新桌面状态，也可手动读取其它只读端点（后台线程）。
- * 未配对/未接线时状态行显示具体原因，不冒充已连接。token 只在本进程内存里。
+ * 桌面状态由进程级轮询保持新鲜（面板关闭时也跑），面板只负责展示与手动
+ * 读取其它只读端点（后台线程）。未配对/未接线时状态行显示具体原因，不冒充
+ * 已连接。token 只在本进程内存里。
  * [onChanged] 把最新状态交给进程级共享，供「此刻」窗口只读转述（M4.1 收尾）。
  */
 @Composable
@@ -70,20 +72,6 @@ fun GatewayPanel(
         onChanged(state)
     }
 
-    LaunchedEffect(state.host, state.portText, state.paired) {
-        if (!state.paired) return@LaunchedEffect
-        while (isActive) {
-            delay(2_000)
-            if (controller.state.busy || !requestMutex.tryLock()) continue
-            try {
-                withContext(Dispatchers.IO) { controller.refreshStatus() }
-                publish()
-            } finally {
-                requestMutex.unlock()
-            }
-        }
-    }
-
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -94,8 +82,8 @@ fun GatewayPanel(
         ) {
             Text(
                 text = "多设备网关（只读）",
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
             )
             TextField(
                 value = state.host,
@@ -127,7 +115,7 @@ fun GatewayPanel(
             ) {
                 Text(
                     text = if (state.paired) "重新配对" else "配对",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Body,
                 )
             }
         }
@@ -139,116 +127,150 @@ fun GatewayPanel(
                 onClick = { run { controller.refreshPanorama() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "刷新全景", style = PicoTheme.typography.bodySmall)
+                Text(text = "刷新全景", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.refreshPasses() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "刷新过境", style = PicoTheme.typography.bodySmall)
+                Text(text = "刷新过境", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.refreshRoster() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "刷新名册", style = PicoTheme.typography.bodySmall)
+                Text(text = "刷新名册", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.refreshPoses() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "刷新位姿", style = PicoTheme.typography.bodySmall)
+                Text(text = "刷新位姿", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.refreshFuse() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "刷新融合", style = PicoTheme.typography.bodySmall)
+                Text(text = "刷新融合", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.refreshSdrStatus() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "SDR 状态", style = PicoTheme.typography.bodySmall)
+                Text(text = "SDR 状态", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.refreshSpectrum() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "频谱快照", style = PicoTheme.typography.bodySmall)
+                Text(text = "频谱快照", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.refreshStatus() } },
                 enabled = state.paired && !state.busy,
             ) {
-                Text(text = "桌面状态", style = PicoTheme.typography.bodySmall)
+                Text(text = "桌面状态", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.requestSdrLease() } },
                 enabled = state.paired && !state.busy && state.role == "headset",
             ) {
-                Text(text = "申请 SDR", style = PicoTheme.typography.bodySmall)
+                Text(text = "申请 SDR", style = UiType.Body)
             }
             Button(
                 onClick = { run { controller.releaseSdrLease() } },
                 enabled = state.paired && !state.busy &&
                     state.sdrHeld && state.sdrLeaseId.isNotBlank(),
             ) {
-                Text(text = "释放 SDR", style = PicoTheme.typography.bodySmall)
+                Text(text = "释放 SDR", style = UiType.Body)
             }
         }
         Text(
             text = state.status,
-            style = PicoTheme.typography.bodySmall,
-            color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+            style = UiType.Body,
+            color = when {
+                state.authInvalid || state.statusStale || !state.paired -> UiTokens.Honest
+                else -> UiTokens.Status
+            },
         )
+        // 按钮变灰也要说清「为什么不可用」和「现在能做什么」，不让人靠猜。
+        disabledHint(state)?.let { hint ->
+            Text(
+                text = hint,
+                style = UiType.Body,
+                color = UiTokens.Honest,
+            )
+        }
         if (state.panoramaText.isNotBlank()) {
             Text(
                 text = staleTag(state.panoramaStale) + state.panoramaText,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.passesText.isNotBlank()) {
-            Text(
-                text = staleTag(state.passesStale) + state.passesText,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = staleTag(state.passesStale) + state.passesText,
+                    style = UiType.Body,
+                    color = UiTokens.TextSecondary,
+                )
+                FreshnessLabel(
+                    updatedUnix = state.passesUpdatedUnix,
+                    ttlSec = GatewayController.PASSES_TTL_SEC,
+                    stale = state.passesStale,
+                )
+            }
         }
         if (state.rosterText.isNotBlank()) {
             Text(
                 text = state.rosterText,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.posesText.isNotBlank()) {
             Text(
                 text = state.posesText,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.fuseText.isNotBlank()) {
-            Text(
-                text = state.fuseText,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = state.fuseText,
+                    style = UiType.Body,
+                    color = UiTokens.TextSecondary,
+                )
+                // 与 HUD/全景/过境共用同一套「数据年龄 + 陈旧标签」。
+                if (state.fuseUpdatedUnix > 0L || state.fuseStale) {
+                    FreshnessLabel(
+                        updatedUnix = state.fuseUpdatedUnix,
+                        ttlSec = GatewayController.FUSE_TTL_SEC,
+                        stale = state.fuseStale,
+                    )
+                }
+            }
         }
         GatewayFormat.statusLine(state, statusNow.first, statusNow.second)?.let { line ->
             Text(
                 text = line,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.spectrumText.isNotBlank()) {
             Text(
                 text = state.spectrumText,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
             )
         }
         if (state.spectrumLevels.isNotEmpty()) {
@@ -261,8 +283,8 @@ fun GatewayPanel(
         if (state.sdrText.isNotBlank()) {
             Text(
                 text = state.sdrText,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelSecondaryAlpha,
+                style = UiType.Body,
+                color = UiTokens.TextSecondary,
             )
         }
     }
@@ -308,4 +330,40 @@ internal fun rememberGatewayStatusClock(state: GatewayUiState): Pair<Long, Long>
 
 /** 旧摘要前缀：断网时如实标注，不让人误以为是刚取的。 */
 private fun staleTag(stale: Boolean): String =
-    if (stale) "（未联网·上次结果）" else ""
+    if (stale) GatewayFormat.STALE_OFFLINE_TAG else ""
+
+/** 数据年龄/陈旧标签；只让这一个叶子每秒重组，不带动整块面板。 */
+@Composable
+private fun FreshnessLabel(updatedUnix: Long, ttlSec: Long, stale: Boolean) {
+    val now by produceState(
+        initialValue = System.currentTimeMillis() / 1000,
+        key1 = updatedUnix,
+        key2 = stale,
+    ) {
+        while (true) {
+            value = System.currentTimeMillis() / 1000
+            delay(1_000)
+        }
+    }
+    val overTtl = updatedUnix > 0L && now - updatedUnix > ttlSec
+    Text(
+        text = GatewayFormat.freshnessSuffix(now, updatedUnix, ttlSec, stale),
+        style = UiType.Body,
+        color = if (stale || overTtl) UiTokens.Honest else UiTokens.TextSecondary,
+    )
+}
+
+/**
+ * 灰掉按钮的原因 + 现在能做什么；只在有按钮确实不可用时给一行，
+ * 不把正常状态也写成警告。
+ */
+private fun disabledHint(state: GatewayUiState): String? = when {
+    state.busy -> "请求进行中：刷新/授权按钮暂时不可用，完成后自动恢复。"
+    state.authInvalid -> "鉴权失效：刷新/授权按钮不可用。现在可重新填写配对码并点「配对」。"
+    !state.paired -> "未配对：刷新/授权按钮不可用。现在可填桌面地址与配对码，点「配对」后再刷新。"
+    state.role != "headset" -> "「申请 SDR」不可用：当前角色是 ${state.role}。" +
+        "现在可用 headset 角色重新配对，或改在桌面端申请。"
+    !state.sdrHeld || state.sdrLeaseId.isBlank() -> "「释放 SDR」不可用：本机当前没有 SDR 租约。" +
+        "现在可先点「申请 SDR」，或刷新 SDR 状态确认持有者。"
+    else -> null
+}

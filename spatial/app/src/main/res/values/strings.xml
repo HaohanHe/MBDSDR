@@ -1,4 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">MBDSDR 空间观测台</string>
+
+    <!-- HUD / 按钮：只抽用户据此做判断的高频文案，其余留后续批次。 -->
+    <string name="hud_title">星穹 · 整个空间即天球</string>
+    <string name="hud_base_credit">底图 HYG v4.1 · V≤6.5 · J2000</string>
+    <string name="hud_base_limits">未含岁差/自行/折射 · %1$s</string>
+    <string name="hud_base_loading">星表：解析中…（首帧不阻塞，稍后自动出现）</string>
+    <string name="hud_lst"> · LST %1$s h</string>
+    <string name="hud_sdr">SDR：%1$s</string>
+    <string name="hud_sun_moon">太阳 %1$d° · 月亮 %2$d° · 照亮 %3$d%% · %4$s（低精度）</string>
+    <string name="hud_planets_none">可见行星：无（都在地平线下）</string>
+    <string name="hud_planets">可见行星：%1$s</string>
+    <string name="hud_angular">真实角径：太阳 %1$s · 月亮 %2$s%3$s</string>
+    <string name="hud_angular_planets"> · 行星 %1$s</string>
+    <string name="hud_angular_note">行星常小到不足一像素；画的是最小标记点+光晕，不是角径放大。</string>
+    <string name="hud_site_example">示例站址 0,0：不是你所在地，方位不代表你家窗外。\n请在工作台加载观测包或配对权威端。</string>
+    <string name="hud_aim">瞄准（%1$s） az %2$d° / alt %3$d° → %4$s</string>
+    <string name="hud_aim_hand">手部</string>
+    <string name="hud_aim_hud">HUD</string>
+    <string name="hud_hand_tracking">手部追踪：%1$s</string>
+    <string name="hud_tonight">今夜：%1$s</string>
+    <string name="btn_pause">暂停</string>
+    <string name="btn_continue">继续</string>
+    <string name="btn_now">回到此刻</string>
+    <string name="btn_rate">倍率 ×%1$d</string>
+    <string name="btn_reset">复位</string>
+    <string name="btn_random_night">随机一夜</string>
+    <string name="btn_tour">今夜导览</string>
+    <string name="btn_next_stop">下一站</string>
+    <string name="btn_exit_immersive">退出沉浸</string>
+    <string name="btn_workbench">工作台</string>
+    <string name="btn_lines">连线</string>
+    <string name="btn_stars">星名</string>
+    <string name="btn_hand_on">手随</string>
+    <string name="btn_hand_off">手随关</string>
+    <string name="btn_site">站址 · %1$s</string>
+    <string name="btn_point_phone">按手机指</string>
+    <string name="btn_az_minus">方位 −10°</string>
+    <string name="btn_az_plus">方位 +10°</string>
+    <string name="btn_alt_minus">高度 −5°</string>
+    <string name="btn_alt_plus">高度 +5°</string>
+    <string name="btn_aim_aos">对准 AOS</string>
+    <string name="btn_aim_now">对准此刻</string>
+    <string name="btn_follow_on">跟过境</string>
+    <string name="btn_follow_off">跟过境关</string>
+    <string name="btn_open_sdr">开收</string>
+    <string name="btn_hear">听见</string>
+    <string name="btn_replay">回看</string>
+    <string name="btn_this_moment">此刻</string>
+    <string name="btn_reset_layout">复位布局</string>
+    <string name="btn_pick_dir">选择观测包目录</string>
+    <string name="btn_head_readout_on">视线读数 开</string>
+    <string name="btn_head_readout_off">视线读数 关</string>
+    <string name="btn_lock_aim">锁定指向</string>
+    <string name="btn_unlock_aim">取消锁定</string>
+    <string name="hud_gaze_title">视线读数</string>
+    <string name="hud_gaze_anchor">相机锚定 · 抬头也在视野内</string>
+    <string name="hud_gaze_aim">指向：%1$s</string>
+    <string name="hud_lock_hint">指向 4° 内保持 1.2 秒可直接锁定；也可点「锁定指向」</string>
+    <string name="hud_lock_title">%1$s · 已锁定</string>
+    <string name="hud_lock_source">锁定来源：%1$s · 点 HUD「取消锁定」恢复自由指向</string>
 </resources>

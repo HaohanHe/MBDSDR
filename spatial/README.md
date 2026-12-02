@@ -81,7 +81,8 @@ python scripts/export_spatial_bundle.py <档案>.observation.json -o <输出目�
    的整个包目录：站址/时刻切换到包内口径，四窗显示频谱、事件与可播放录音。
 4. **1:40** 抬头看星空：念出选中星的 `alt/az`；说明「这是按站址与时刻现算的，没联网」。
 5. **2:10** 点「播放录音」：播放从真实观测 IQ 解调出的包内 WAV；若条目存在但文件
-   缺失，按钮禁用并说明原因。
+   缺失，按钮禁用并说明原因。有 3D 场景时回放走 PICO SpatialAudio，面板写明
+   声源方向（过境卫星此刻 / 选中星）；没有场景或绑定失败会写明「已降级为 2D」。
 6. **2:40** 收尾：说明边界——天球是 J2000 等距柱状贴图、无岁差/自行/折射；
    手部追踪/PICO 真机渲染尚未验收；网关与 SDR 需用户显式发起。
 
@@ -272,6 +273,19 @@ NFM 解出 1309 个音频样本、RMS 29545。它验证的是协议/频谱/解�
 `SocketRtlTcpTransport` 另有一条**真实回环 TCP** 用例：本地假 rtl_tcp
 服务器走完问候头→3 条调谐命令→I/Q 读回，验证真实 socket 路径而非假连接。
 
+空间音频（本次第七批）：工作台主窗里有一个 1 dp 的离屏 `SpatialView`，只负责
+把 `SpatialAudioAnchor` 的 Entity 挂进真实场景；沉浸天球则直接复用天球
+`SpatialView` 的 content。实时收听用 `SpatialAudioTrackExtension` 的 OBJECT
+模式把 `AudioTrack` 绑到该 Entity；包内回放改用 `AudioResource` +
+`ObjectAudioComponent`，不再走 2D `MediaPlayer`。声源方向统一由
+`SpatialPlacement.worldDirection` 计算，再经 `engineDirection` 翻 z 轴到
+PICO Stage（+z=南），界面写「方位/高度 + 来自哪颗过境卫星/选中星」。卫星
+真实斜距是数百到数千公里，按真实距离衰减会直接静音，因此节点固定在 3 m、
+用固定增益：**只保方向，不保距离感**。没有 3D 场景、Entity 绑定失败、或
+`enableSpatialAudio` 返回 false 时，实时收听与回放都会退回 2D，并在面板/回放
+按钮下写明原因，不假装已经空间化。**PICO 真机的声音方位、延迟、模型/窗口
+遮挡与 HRTF 效果仍未验收**。
+
 SSTV VIS 识别 + Robot 36 灰度/彩色出图（实验）：收听时把 48 kHz PCM 同时
 喂给 `SstvVisDetector`，按 10 ms 窗做 Goertzel，走「1900 Hz 引导 → 1200 Hz
 间隔 → 1900 Hz 引导 → 7 位 + 偶校验 + 1200 Hz 停止位」的握手；识别到就在
@@ -355,6 +369,24 @@ APK 已声明 `INTERNET` 并允许 HTTP 明文，否则 targetSdk 35 会直接�
 SDR/GNSS/租约/缺项，**不含 station 坐标**；快照超过 6 秒自动标「状态已陈旧」，
 刷新成功或重新配对后恢复。网关控制器与快照放在进程级，窗口间共享。
 
+## MR 持久世界锚点、追踪与电脑命令
+
+`sense:6.2.8` 提供持久 WorldAnchor；`AnchorEntity(camera)` 仍只用于跟随相机的 HUD，不能替代世界锚点。`WorldAnchorManager` 封装 `WorldTrackingManager` 的 `createAnchor/loadAnchor/removeAnchor/subscribeAnchorUpdate`，UUID 仅在 SDK 成功后写入应用私有存储；加载或订阅失败不会偷偷重建。沉浸 Stage 的「观测站」在 HMD 位姿可用时创建，之后优先按 UUID 恢复，并在 HUD 显示创建、加载、订阅、无位姿与失败原因。世界锚点与 HMD/Controller provider 的 Stage 位姿统一经 `convertPositionFrom/convertRotationFrom` 进入 ECS。`TrackingHub` 负责启停、支持状态与最新 pose，后台停止并清空旧帧。详见 `docs/pico-spatial-reference.md`。离线构建缓存缺少 Sense AAR，生产桥接的 SDK 签名与真机行为尚未验收。
+
+电脑命令使用同一已配对局域网网关与 Bearer token：
+
+- issuer：`POST /command`，body 为 `mbdsdr.headset-command/1`：`{schema,command_id,action,arguments,issued_at}`（`issued_at` 为有限非负 Unix 秒）。
+- headset：`GET /command/next?session_id=...`；当前 `session_id` 复用配对回执的 `deviceId`，权威端须按此会话路由。无命令回 204 或 `{command:null}`。
+- headset：`POST /command/ack`：`{command_id,status,result,error}`；`status` 为 `succeeded|rejected|failed`，`error` 为 `{code,message}` 或 `null`。
+
+已实现 `headset.point_target{target}`（真实星表反解并指向）、`headset.select_site{site}`（站点名或索引，清除旧包选择）、`headset.open_workbench`。`headset.start_pass` 明确返回 `rejected/not_implemented`，因为尚未接入权威过境执行链；未知动作同样拒绝。执行异常返回 `failed`，ACK 失败单独显示，不把“已执行但未确认”改成“未执行”。重复 `command_id` 不重复执行。命令仅在用户配对后由沉浸 Stage 轮询，不把输入命令当成硬件确认。
+
+头显「一指」结果用同一个 Bearer token 回传电脑：
+
+- headset：`POST /pointing`，body 为 `mbdsdr.headset-pointing/1`：`{schema,marker_id,target_name,display_name,kind,az_deg,alt_deg,ra_deg?,dec_deg?,mag?,captured_at_unix,site_lat_deg,site_lon_deg,source_hand,note?}`。只允许 `headset` 角色；`alt_deg` 必须在 `[0,90]`，站址缺失或时钟偏差超过 300 s 直接拒收，不用 0,0 兜底。
+- 电脑 Agent：`GET /pointing`（操作员 token）读取每台头显最近一条，并附 `age_s/fresh`；MCP 工具为 `headset_latest_pointing`。`fresh=false` 时必须如实告知“这是上一次指向”，不能当成当前指向。
+- 头显侧实现：`net/HeadsetPointingClient.kt`，每次目标变化异步 POST；未配对时只显示“本机 · 未配对”，发送失败显示具体原因，不显示“已发送”。
+
 ## 与官方样本的关系
 
 参照了 `PICO-Spatial-SDK-Sample-SpatialUI` / `SpatialAudio` / `WelcomeSpace` 的**调用方式**（`launch(::mainApp)`、`DefaultWindowContainer`、`WindowContainer` + `Placement`、`PicoTheme`、manifest 的 `pico.spatial.windowcontainer.*`）。样本为 Apache-2.0；本工程**未复制**其图片、3D 图标、模型或页面代码，也未引入 Coil/导航/Spotless 等示例模块。
@@ -374,5 +406,14 @@ SDR/GNSS/租约/缺项，**不含 station 坐标**；快照超过 6 秒自动标
 - 官方兼容边界（2026-11-26 复核）：PICO Spatial 文档要求 **runtime ≥ SDK**，本工程使用 SDK **6.2.8**，现有模拟器 runtime **6.2.1** 属于明确不支持组合；Windows 开发环境最低 GPU 要求为 **NVIDIA GeForce GTX 1060**，本机 Intel UHD Graphics 低于该最低要求。官方知识库未收录 `getCoherentMemory`/`ResetStatus 8255`/`GLDirectMem` 的已知修复或后端矩阵，因此不能把继续切换图形参数当成受支持修复；精确安装 6.2.8 模拟器包返回 `no managed bundle discovered`。
 - 频谱是回放，不显示任何「实时/正在接收」字样。
 - `alt/az` 为几何值，不做大气折射；站址缺失时不渲染星空。
-- 空间音频（声源绑定方向）需要 PICO 真机 SDK，当前用 `MediaPlayer` 平面播放。声源世界锁定所需的坐标数学（地平坐标 → 世界单位向量、头相对旋转、距离衰减）已在 `audio/SpatialPlacement.kt` 用 JVM 单测固定；SDK 节点绑定与实际出声**未验证**。
+- 空间音频已接 PICO SpatialAudio 节点：实时收听走 `SpatialAudioTrackExtension`
+  （OBJECT），包内回放走 `AudioResource` + `ObjectAudioComponent`；声源方向由
+  `SpatialPlacement.worldDirection` 决定，经 `engineDirection` 翻 z 轴进 PICO
+  Stage。没有可用 3D 场景/绑定失败/启用失败时退回 2D 并显示原因；卫星斜距
+  不做真实距离衰减（会静音），节点固定 3 m、固定增益，只保方向。**PICO 真机
+  的声音方位、延迟、模型/窗口遮挡与 HRTF 效果未验证**。
+- 指向镜与星信息卡已按选中星方向世界锚定：工作台按第一人称投影把 200 dp
+  预览镜与信息卡贴到星的位置（视野外贴边并写「在左/右/上/下」）；沉浸天球把
+  GLB 放到星方向 3.2 m，信息卡挂在该方向的 AttachmentPanel 上，相机读数另给
+  转向指引。**世界锚定面板的朝向/遮挡与真机可读性未验证**。
 - 未在真实夜空、未在 PICO 设备上做端到端验收。

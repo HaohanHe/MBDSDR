@@ -1,0 +1,59 @@
+{
+  "bytes": 37776,
+  "components": [
+    "tripod-leg-1",
+    "tripod-foot-1",
+    "tripod-leg-2",
+    "tripod-foot-2",
+    "tripod-leg-3",
+    "tripod-foot-3",
+    "tripod-hub",
+    "eq-base",
+    "control-box",
+    "status-led",
+    "ra-housing",
+    "ra-circle",
+    "polar-scope",
+    "cw-shaft",
+    "cw-1",
+    "cw-2",
+    "status-ring",
+    "dec-housing",
+    "saddle",
+    "dovetail"
+  ],
+  "coordinate_system": "meters; +Y up; +Z pointing/forward; ground base centered at y=0",
+  "description": "German equatorial mount, polar axis at a 40 degree latitude for illustration.",
+  "file": "equatorial-mount.glb",
+  "generator": "local procedural geometry; no third-party assets",
+  "groups": [
+    "static",
+    "ra",
+    "dec"
+  ],
+  "license_status": "locally generated; no third-party model/texture assets",
+  "materials": 1,
+  "name": "equatorial-mount",
+  "primitives": 3,
+  "sha256": "648d087040286e285663853a7ae7c9ba6de568ac5f1751d8c3d942cab6b454a0",
+  "source_parameters": {
+    "counterweight_kg": "4--5 x1--2 (nominal)",
+    "device": "German equatorial mount (EQ5 class)",
+    "head_m": 0.3,
+    "latitude_deg": 40.0,
+    "schematic": true,
+    "tripod_m": 1.12
+  },
+  "triangles": 960,
+  "usage": "educational schematic; not engineering or scientific measurement geometry",
+  "validation": {
+    "base_min_y": 0.0,
+    "external_uris": false,
+    "glb_version": "2.0",
+    "max_height_m": 1.441290584206581,
+    "textures": false,
+    "triangle_budget": 1800,
+    "under_1_mib": true,
+    "vertex_colors": true
+  }
+}

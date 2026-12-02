@@ -39,3 +39,15 @@ object Selection {
         return PickedStar(star = picked.star, distancePx = bestDistance)
     }
 }
+
+/**
+ * 两次星表快照是否指向同一颗星：先按专名，无专名再按坐标 + 星等。
+ * 星表每分钟桶会重建 [Star] 实例，选中态不能用引用相等判断。
+ */
+fun sameStar(a: Star, b: Star): Boolean {
+    if (a === b) return true
+    val an = a.name?.trim().orEmpty()
+    val bn = b.name?.trim().orEmpty()
+    if (an.isNotEmpty() && bn.isNotEmpty()) return an == bn
+    return a.altDeg == b.altDeg && a.azDeg == b.azDeg && a.mag == b.mag
+}

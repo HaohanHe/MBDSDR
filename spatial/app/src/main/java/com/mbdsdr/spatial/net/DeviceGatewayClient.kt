@@ -18,7 +18,7 @@ import java.net.URL
  */
 data class GatewayResponse(val status: Int, val body: String)
 
-private fun privateIpv4Host(rawHost: String): String {
+internal fun privateIpv4Host(rawHost: String): String {
     val host = rawHost.trim()
     val parts = host.split('.')
     require(parts.size == 4) { "网关主机必须是局域网 IPv4 地址" }

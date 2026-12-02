@@ -1,0 +1,53 @@
+{
+  "bytes": 29368,
+  "components": [
+    "base-plate",
+    "azimuth-bearing",
+    "azimuth-ring",
+    "control-box",
+    "status-led",
+    "cable-a",
+    "cable-b",
+    "cable-c",
+    "azimuth-housing",
+    "fork-left",
+    "fork-right",
+    "fork-crossbar",
+    "elevation-axle",
+    "payload-clamp",
+    "payload-adapter"
+  ],
+  "coordinate_system": "meters; +Y up; +Z pointing/forward; ground base centered at y=0",
+  "description": "Azimuth-elevation antenna rotator head; schematic, no load or pointing accuracy.",
+  "file": "rotator.glb",
+  "generator": "local procedural geometry; no third-party assets",
+  "groups": [
+    "base",
+    "azimuth",
+    "elevation"
+  ],
+  "license_status": "locally generated; no third-party model/texture assets",
+  "materials": 1,
+  "name": "rotator",
+  "primitives": 3,
+  "sha256": "eb2eed4475acc19fec6701200afd779b3e8681c66fc1d7f72194914975a980ab",
+  "source_parameters": {
+    "device": "azimuth-elevation antenna rotator",
+    "head_height_m": 0.5,
+    "mast_not_included": true,
+    "max_width_m": 0.3,
+    "schematic": true
+  },
+  "triangles": 728,
+  "usage": "educational schematic; not engineering or scientific measurement geometry",
+  "validation": {
+    "base_min_y": 0.0,
+    "external_uris": false,
+    "glb_version": "2.0",
+    "max_height_m": 0.499999997317791,
+    "textures": false,
+    "triangle_budget": 1200,
+    "under_1_mib": true,
+    "vertex_colors": true
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "bytes": 25764,
+  "components": [
+    "body",
+    "front-panel",
+    "screen",
+    "knob-1",
+    "knob-2",
+    "knob-3",
+    "connector-1",
+    "connector-2",
+    "handle",
+    "foot-1",
+    "foot-2",
+    "foot-3",
+    "foot-4",
+    "vent-1",
+    "vent-2",
+    "vent-3",
+    "vent-4",
+    "vent-5",
+    "status-led"
+  ],
+  "coordinate_system": "meters; +Y up; +Z pointing/forward; ground base centered at y=0",
+  "description": "3--4U desktop spectrum analyzer; screen is schematic, not a measured trace.",
+  "file": "spectrum-analyzer.glb",
+  "generator": "local procedural geometry; no third-party assets",
+  "groups": [
+    "body"
+  ],
+  "license_status": "locally generated; no third-party model/texture assets",
+  "materials": 1,
+  "name": "spectrum-analyzer",
+  "primitives": 1,
+  "sha256": "0c00a5915d408d20a9e1d88f0bcbf621e663ce9979fb37cacc1b5c0b57279050",
+  "source_parameters": {
+    "body_m": [
+      0.48,
+      0.18,
+      0.5
+    ],
+    "desktop_y_m": 0.75,
+    "device": "bench spectrum analyzer",
+    "schematic": true,
+    "screen_is_panel": true,
+    "screen_tilt_deg": 10.0
+  },
+  "triangles": 500,
+  "usage": "educational schematic; not engineering or scientific measurement geometry",
+  "validation": {
+    "base_min_y": 0.0,
+    "external_uris": false,
+    "glb_version": "2.0",
+    "max_height_m": 0.20499999821186066,
+    "textures": false,
+    "triangle_budget": 800,
+    "under_1_mib": true,
+    "vertex_colors": true
+  }
+}

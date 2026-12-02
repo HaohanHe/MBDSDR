@@ -1,17 +1,26 @@
 package com.mbdsdr.spatial.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.data.EventRow
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
 /**
@@ -33,55 +42,73 @@ fun ArchivePanel(
     loaded: Boolean = true,
     relatedIndices: Set<Int> = emptySet(),
 ) {
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(text = "回看", style = PicoTheme.typography.bodyLarge)
-        if (jumpNote != null || rows.isNotEmpty()) {
-            Text(
-                text = jumpNote ?: "点一条事件可跳到听见",
-                style = PicoTheme.typography.bodySmall,
-                color = if (jumpNote != null) {
-                    PicoTheme.colorTokens.LabelSecondaryAlpha
-                } else {
-                    PicoTheme.colorTokens.LabelTertiaryAlpha
-                },
+    Box(modifier.fillMaxSize()) {
+        NightGlassBackdrop()
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PanelHeader(
+                title = "回看",
+                kicker = "Timeline",
+                subtitle = jumpNote ?: "点一条事件可跳到「听见」",
             )
-        }
-        if (rows.isEmpty()) {
-            Text(
-                text = if (loaded) "这次观测没有事件" else "还没有加载观测包",
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
-            )
-        } else {
-            if (relatedIndices.isNotEmpty()) {
-                Text(
-                    text = "◆ 与选中目标同名的事件",
-                    style = PicoTheme.typography.bodySmall,
-                    color = PicoTheme.colorTokens.LabelTertiaryAlpha,
-                )
-            }
-            for (row in rows) {
-                val related = row.index in relatedIndices
-                val color = when {
-                    row.outOfRange -> PicoTheme.colorTokens.LabelTertiaryAlpha
-                    row.index == selectedIndex -> PicoTheme.colorTokens.LabelPrimary
-                    related -> PicoTheme.colorTokens.LabelPrimary
-                    else -> PicoTheme.colorTokens.LabelSecondaryAlpha
+            if (rows.isEmpty()) {
+                EmptyHint(if (loaded) "这次观测没有事件。时间轴为空也可以继续看星空。" else "还没有加载观测包。现在可回到工作台选择观测包目录。")
+            } else {
+                if (relatedIndices.isNotEmpty()) {
+                    Text(
+                        text = "◆ 与选中目标同名的事件",
+                        style = UiType.Caption,
+                        color = UiTokens.Selected,
+                    )
                 }
-                Text(
-                    text = (if (related) "◆ " else "") +
-                        "#${row.index}  ${row.label}  ${row.atText}  ${row.sampleText}" +
-                        (row.note?.let { "（$it）" }.orEmpty()),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(row) }
-                        .padding(vertical = 2.dp),
-                    style = PicoTheme.typography.bodySmall,
-                    color = color,
-                )
+                for (row in rows) {
+                    val related = row.index in relatedIndices
+                    val selected = row.index == selectedIndex
+                    val color = when {
+                        row.outOfRange -> UiTokens.TextMuted
+                        selected || related -> UiTokens.TextPrimary
+                        else -> UiTokens.TextSecondary
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                when {
+                                    selected -> UiTokens.Selected.copy(alpha = 0.16f)
+                                    else -> UiTokens.NeutralTrack
+                                },
+                            )
+                            // 48dp 最小热区：手部射线整行可点，文字垂直居中。
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clickable(role = Role.Button) { onSelect(row) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .wrapContentHeight(Alignment.CenterVertically),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "#${row.index}",
+                            style = UiType.Caption,
+                            color = if (selected) UiTokens.Selected else UiTokens.TextMuted,
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = (if (related) "◆ " else "") + row.label,
+                                style = UiType.Body,
+                                color = color,
+                            )
+                            Text(
+                                text = row.atText + " · " + row.sampleText +
+                                    (row.note?.let { "（$it）" }.orEmpty()),
+                                style = UiType.Caption,
+                                color = UiTokens.TextTertiary,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

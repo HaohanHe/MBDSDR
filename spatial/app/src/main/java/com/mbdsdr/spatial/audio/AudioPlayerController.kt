@@ -23,6 +23,12 @@ interface AudioPlayback {
 
     /** 最近一次失败或停止未知的原始原因，供 UI 如实显示。 */
     val lastError: String?
+
+    /**
+     * 最近一次播放走的是空间音频还是 2D，以及降级原因。
+     * 默认 null（不额外显示）；空间音频实现会覆盖。
+     */
+    val modeNote: String? get() = null
 }
 
 /**

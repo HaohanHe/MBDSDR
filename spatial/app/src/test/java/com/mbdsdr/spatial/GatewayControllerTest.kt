@@ -57,7 +57,12 @@ class GatewayControllerTest {
         clock: () -> Long = { 1_000L },
         elapsedClock: () -> Long = { 10_000L },
     ): GatewayController =
-        GatewayController(clock = clock, elapsedClock = elapsedClock) { host, port ->
+        GatewayController(
+            clock = clock,
+            elapsedClock = elapsedClock,
+            // 生产默认不再指向 127.0.0.1；测试显式给一个本机地址，保持原有用例语义。
+            initialHost = "127.0.0.1",
+        ) { host, port ->
             DeviceGatewayClient(host, port, fake)
         }
 
@@ -1263,7 +1268,11 @@ class GatewayControllerTest {
                 else -> GatewayResponse(404, "{}")
             }
         }
-        c = GatewayController(clock = { 1_000L }, elapsedClock = { 10_000L }) { host, port ->
+        c = GatewayController(
+            clock = { 1_000L },
+            elapsedClock = { 10_000L },
+            initialHost = "127.0.0.1",
+        ) { host, port ->
             clientCreations++
             if (clientCreations == 2) c.updateHost("192.168.1.20")
             DeviceGatewayClient(host, port, fake)
@@ -2920,7 +2929,11 @@ internal class GatewayControllerMalformedPayloadTest(
     @Test
     fun malformedSuccessfulPayloadFailsWithoutThrowAndRemainsUsable() {
         val fake = FakeGateway(case.malformedPayload)
-        val c = GatewayController(clock = { 1_000L }, elapsedClock = { 10_000L }) { host, port ->
+        val c = GatewayController(
+            clock = { 1_000L },
+            elapsedClock = { 10_000L },
+            initialHost = "127.0.0.1",
+        ) { host, port ->
             DeviceGatewayClient(host, port, fake)
         }
         c.updateCode("123456")
@@ -2942,7 +2955,11 @@ internal class GatewayControllerMalformedPayloadTest(
     @Test
     fun malformedSuccessfulPayloadHonorsExistingHistorySemantics() {
         val fake = FakeGateway(case.validPayload)
-        val c = GatewayController(clock = { 1_000L }, elapsedClock = { 10_000L }) { host, port ->
+        val c = GatewayController(
+            clock = { 1_000L },
+            elapsedClock = { 10_000L },
+            initialHost = "127.0.0.1",
+        ) { host, port ->
             DeviceGatewayClient(host, port, fake)
         }
         c.updateCode("123456")
@@ -2981,7 +2998,11 @@ internal class GatewayControllerMalformedPayloadTest(
         val fake = FakeGateway(case.malformedPayload) { path ->
             if (path != "/pair") c.updateHost("192.168.1.20")
         }
-        c = GatewayController(clock = { 1_000L }, elapsedClock = { 10_000L }) { host, port ->
+        c = GatewayController(
+            clock = { 1_000L },
+            elapsedClock = { 10_000L },
+            initialHost = "127.0.0.1",
+        ) { host, port ->
             DeviceGatewayClient(host, port, fake)
         }
         c.updateCode("123456")

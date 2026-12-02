@@ -33,6 +33,24 @@ data class LayoutOp(val kind: LayoutOpKind, val spec: WindowSpec)
  */
 object WindowLayout {
     const val SKY_ID = "Default"
+    const val TASK_ID = "task"
+
+    /**
+     * 工作台窗口：由主 Stage 按需打开。
+     *
+     * 启动入口是 Stage 之后，SDK 不再把 LaunchActivity 当作 Main Activity
+     * （Manifest 的 MAIN 是 Stage alias），"Default" 容器不会被注册，
+     * 直接 startActivity(LaunchActivity) 会抛 WindowContainer(Default) not registered。
+     * 因此工作台改成在 DSL 里注册的普通 WindowContainer，用 navigator 打开。
+     */
+    val WORKBENCH_SPEC = WindowSpec(
+        id = "workbench",
+        tag = "mbdsdr-workbench",
+        widthDp = 1280,
+        heightDp = 720,
+        side = LayoutSide.RIGHT,
+        anchorId = SKY_ID,
+    )
 
     const val SKY_MIN_WIDTH_DP = 960
     const val SKY_MIN_HEIGHT_DP = 560
@@ -41,8 +59,9 @@ object WindowLayout {
         WindowSpec(
             id = "spectrum",
             tag = "mbdsdr-spectrum",
-            widthDp = 720,
-            heightDp = 420,
+            // 小窗：星空是主角，SDR 只占手边一块。
+            widthDp = 560,
+            heightDp = 300,
             side = LayoutSide.RIGHT,
             anchorId = SKY_ID,
         ),
@@ -62,6 +81,15 @@ object WindowLayout {
             side = LayoutSide.BELOW,
             anchorId = "archive",
         ),
+        // 任务窗口：与工作台、Full Space 并存；固定 tag 保证重复打开只复用不新建。
+        WindowSpec(
+            id = TASK_ID,
+            tag = "mbdsdr-task",
+            widthDp = 560,
+            heightDp = 620,
+            side = LayoutSide.RIGHT,
+            anchorId = "archive",
+        ),
     )
 
     fun companion(id: String): WindowSpec? = companions.firstOrNull { it.id == id }
@@ -76,7 +104,10 @@ object WindowLayout {
         spec: WindowSpec,
         containers: List<ContainerProxy>,
     ): Placement {
-        val anchor = containers.firstOrNull { it.id == spec.anchorId } ?: return Placement.none()
+        val anchor = containers.firstOrNull { it.id == spec.anchorId }
+            // Stage-only 时没有 Default 主窗，退到 Stage 容器本身，避免 placement 悬空。
+            ?: containers.firstOrNull { it.id == "immersive-sky" }
+            ?: return Placement.none()
         return when (spec.side) {
             LayoutSide.RIGHT -> Placement.right(anchor)
             LayoutSide.BELOW -> Placement.bottom(anchor)
