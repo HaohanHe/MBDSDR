@@ -32,12 +32,14 @@
 
   /* ---------- 卫星天球轨迹（真实 SGP4，不是示意折线） ----------
    * 事实源：build/sync_sat_tracks.py 从仓库 _BUILTIN_TLES 用 sgp4 传播成
-   * TEME 地心 RA/Dec，按 90s 采样。前端与恒星共用同一套 eqToHorizon →
-   * 投影链，所以「天动星静」与卫星自身轨道运动同时成立。
+   * TEME 地心位置，再经仓库 IAU2006 逆岁差转成 **J2000 RA/Dec**，按 90s 采样。
+   * 前端与恒星共用同一套 eqToHorizon（含岁差/章动/LST）→ 投影链，
+   * 所以「天动星静」与卫星自身轨道运动同时成立，也不会对 TEME 重复施加岁差。
    *
-   * 诚实口径：这是**地心方向**，未做 TEME→J2000 岁差/章动、未做站址视差；
-   * 站址 trusted=false，绝不据此给升落 / 过境结论。无数据或模拟时刻跑出
-   * 采样窗口时返回 null —— 不画点、不伪造指向（not_verified 见 HUD）。
+   * 诚实口径：这是**地心方向**，未做站址视差；TEME→J2000 是逆岁差近似，
+   * 未做严格 TEME→ITRF 框架变换；站址 trusted=false，绝不据此给升落 /
+   * 过境结论。无数据或模拟时刻跑出采样窗口时返回 null —— 不画点、不伪造
+   * 指向（not_verified 见 HUD）。
    */
   const TRACKS = (MB.SATTRACKS && MB.SATTRACKS.tracks) || null;
   const TMETA = (MB.SATTRACKS && MB.SATTRACKS.meta) || null;
@@ -303,7 +305,9 @@
     if (!W || !H) return;
     frameT += dt;
     if (S.form === "sky") {
-      S.time.angle += dt * 0.000008 * Math.min(S.time.rate, 60);
+      // 模拟时刻推进（唯一的时钟增量）；天球的周日运动由 LST 刚性旋转体现，
+      // 不给单星独立角速度。旧版还有个 S.time.angle 自增，无任何读者（死变量），
+      // 已删——它曾让「星从中心飞散」那种错误模型看起来有数据在动。
       S.time.minutes += dt / 60000 * S.time.rate;
     }
     C.step(dt, S);
@@ -317,7 +321,7 @@
 
     const sun = C.sunAltAz(S);
     const sunAlt = sun.alt;
-    const day = clamp(sunAlt / 12, 0, 1);              // 0=夜 1=白天
+    const day = MB.astro.skyBrightnessFactor(sunAlt);  // 0=夜 1=白天（内核 atmosphere.py 分段线性）
     const twilight = clamp(1 - Math.abs(sunAlt) / 16, 0, 1);
     const hidden = C.daylightHidden(sunAlt);
 
@@ -374,7 +378,7 @@
     }
 
     /* --- 全天星：固定 J2000 星位，每帧仅按 LST 重投影 --- */
-    const L = C.effectiveLimit(C.V.fov, C.V.bortle);
+    const L = C.effectiveLimit(C.V.fov, C.V.bortle, sunAlt);
     let shownStars = 0;
     if (!hidden) {
       const info = C.eachStar(S, W, H, (x, y, st) => {
@@ -690,10 +694,8 @@
     const star = (C.CAT.named || []).find(s =>
       s.n.toLowerCase().includes(q) || (s.zh || "").includes(q));
     if (star) {
-      const v = C.eqToHorizon(Math.cos(star.ra * Math.PI / 180),
-                              Math.sin(star.ra * Math.PI / 180),
-                              Math.sin(star.dec * Math.PI / 180),
-                              Math.cos(star.dec * Math.PI / 180), C.frame(S));
+      const v = C.namedVector(star.n, S);
+      if (!v) return;
       const d = C.dirAltAz(v);
       C.panTo(d.az, d.alt); C.V.fovTarget = 20;
       MB.emit("star:goto", star.n);

@@ -24,7 +24,7 @@
 
 **P0 规模**：11 条。按**当前代码**逐条复核后为：**有 4 条、半有 7 条、无 0 条**。两条主轴的主体已经落地；剩下的 7 条半有集中在站址单一来源、断源状态、录音状态机、真模型协商、收星编排、诚实性反例与动态 UI 边界。`docs/interaction-flows.md` 按真实用户路径审出 **30 条缺陷（阻断 2 / 严重 15 / 一般 10 / 观感 3）**；其中与 P0 相关的 23 条（B1/B2、S1–S15、M2/M4/M5/M10、L1/L3）逐条工单化，见 [PRD-现状对照.md](PRD-现状对照.md) §2。
 
-> 复核口径提醒：审计文档与代码存在时间差。当前代码里 **B1、S2、S3、S5、S13、S15 已修**（详见对照表"现状"列），全星表 UI 也已接线（`desktop/rf_sky_view.py:3268-3292/3320-3345`）；`docs/star-catalog.md` §7 第 7 条仍写"UI 接线未做"，属**文档滞后**，以代码为准并应在该文档补记。
+> 复核口径提醒：审计文档与代码存在时间差。当前代码里 **B1、S2、S3、S5、S13、S15 改动在位**（详见对照表"现状"列），全星表 UI 也已接线（`desktop/rf_sky_view.py` 约 :5805 起走 `select_for_view`，绘制与拾取共用同一份 selection）；`docs/star-catalog.md` §7 第 2/7 条已同步为当前口径。
 
 **三条硬约束（任何功能不得违反）**
 
@@ -51,6 +51,8 @@ MBDSDR 是**桌面、手机与头显协同的观测台**，不是在线服务、
 - **在场**：头显 MR 透视与 6DoF 让用户看见真实设备、身边的人和共享星空，手机作为贴身传感器与指引器。
 
 三件事共享同一个**目标上下文**：你在天空里选中的那颗星或卫星，就是云台、天线、频谱侧要跟踪的同一个目标。
+
+再往下一层，它是一套**时空系统**：时刻（授时来源与精度）、位置（站址/GNSS/RTK）、频率（调谐与多普勒）共用同一套真值，界面上的每个数都指回同一个来源。天文与射电不是两个世界，而是同一时空的两种观测——同一颗星既在天空里有坐标，也在频谱上有多普勒。指向是这条轴的延伸：手机指天给出大致天区，云台把这一步落到度级，赤道仪在设备声明能力位时才做精调与跟踪，最后只有拍星解算的残差能证明「已对准」。每一级只承诺自己能证明的精度，不跨级冒充。
 
 ### 1.2 目标用户
 
@@ -88,6 +90,25 @@ MBDSDR 是**桌面、手机与头显协同的观测台**，不是在线服务、
 
 GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但不抢占演示主线；专业频谱效率、广谱解码与全设备兼容按后续路线推进。
 
+### 1.4 硬件路线（2026-11-19 用户确认）
+
+**软件优先，硬件后置。前期已经有一块可制板的 PCB，本轮不做量产、不做硬件适配。**
+
+| 阶段 | 做什么 | 不做什么 |
+|---|---|---|
+| 当前 | 软件与算法；硬件只到「技术预览板可制板」 | 量产、结构件、认证、AD9361/Zynq 驱动与固件、硬件验收 |
+| 硬件重启用（三条同时满足才谈） | ① AR 指向 L0–L4 真机夜空跑通；② RTL-SDR 之外的真机后端（HackRF/USRP/PlutoSDR/bladeRF/LimeSDR/SoapySDR）至少各一路真验通过；③ v2 Gerber 过嘉立创 DRC 实际投板无阻断 | 跳过前置条件直接上硬件 |
+
+已有硬件资产（按**技术预览资产**对待，不得据此宣称硬件能力已交付）：
+
+| 路径 | 内容 |
+|---|---|
+| `hardware/v2/` | MBDSDR v2 技术预览板：4 层 128.9 × 85.7 mm，457 器件 / 329 网络；XC7Z020（Zynq 7020）+ DDR3L 512 MB + QSPI；AD9361（70 MHz–6 GHz，2 收 2 发，56 MHz 瞬时带宽）；ATGM336H 北斗/GPS + UM980 RTK 双天线；BMI260 IMU + TMAG5273 磁力计；CH334 USB Hub、RTL8211F 千兆网口、CH343 串口。交付 Gerber / BOM / PickPlace |
+| `ai-sdr-mini-kicad/` | v1 双层板（ESP32-S3 + SI4732，仅接收）KiCad 工程 + 固件 v0.5 WebOTA + 网表 / BOM |
+| `ai-sdr-mini-PCB重排指令-v0.9.md` | v1 布局体检结论与重排坐标（USB 差分、晶振、北斗 RF 走线约束） |
+
+**软件不得等硬件**：无板时必须给诚实空态；任何功能不得因为「等硬件」而阻塞或不交付。完整的待办与前置条件见 [spec.md](../.trae/specs/mbdsdr-system-lifecycle/spec.md) 「硬件路线」一节。
+
 ---
 
 ## 2. 问题与产品决策
@@ -100,7 +121,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | 2 | 天空与频谱是两套世界：天空按时间引擎算，部分工具按墙钟算 | `docs/limitations-register.md` L23：同一时刻两工具给出不同可见结论 | 用户看到"天上明明有"，AI 说"不可见" |
 | 3 | 能力缺口容易被"看起来正常"掩盖 | `docs/limitations-register.md` L24–L34：白天整层消隐、无银河、DSO 仅符号、受晒未知 | 用户把"简化模型"当成"真实观测" |
 | 4 | 硬件现实与界面状态可能分裂 | 站址有两个输入面（见 P0-05 证据）；无设备时按钮置灰但理由分散 | 用户不知道到底缺什么 |
-| 5 | AI 工具面很大但真实模型未验 | 495 个工具、404 可跑/91 诚实不可用（`docs/tool-availability.md`）；L12–L15 均"仅自测" | "AI 能收星"目前是工程假设，不是已验证结论 |
+| 5 | AI 工具面很大但真实模型未验 | 515 个工具、407 可跑/108 诚实不可用/0 环境性不可写（`docs/tool-availability.md`）；L12–L15 均"仅自测" | "AI 能收星"目前是工程假设，不是已验证结论 |
 
 ### 2.2 产品决策（本 PRD 拍板）
 
@@ -212,6 +233,27 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | 读数可复算 | 抽 10 个读数后端独立算一遍 | H-6（半格对拍） | 显示值与后端算值对不上 |
 | 不冒充首创 | §2.4.3 表逐项有出处 | 对外材料对照本表审查 | 把 SDRangel/Gpredict/Stellarium 已有能力写成"我们首创" |
 | 原型只作意图基准 | §2.4.4 的演示项全部有真实替代或空态 | 按 §2.4.4 表逐项走查 | 用假站址/假 IQ/示意卫星/脚本对话撑验收 |
+
+### 2.5 设计对齐：新时空服务体系
+
+本节说明本产品按曹冲公开提出的「新时空服务体系」中的哪几条原则组织，以及每条原则在本仓库里对应哪个**可检查**的设计。引用其公开论述只作为设计原则来源，不代表其本人或所在机构对本项目的认可；凡属我们把体系思想落到工程上的引申，都标注为「本项目的引申，非其原话」。
+
+曹冲（1940 年生，上海崇明人；中国卫星导航定位协会首席专家、环球新时空研究院院长、北斗重大专项专家委员会委员）在 2013 年论文《全球导航卫星系统体系化发展趋势探讨》中首次给出「新时空服务体系」定义：以北斗为核，融合非 GNSS 时空技术，覆盖室内外、地下、水下、深空，做到「泛在智能、精准确保、实时动态、融合共享」；2015 年专著《中国新时空服务体系概论》（科学出版社，ISBN 9787030456298）将其系统化。2016/2018/2024 年的访谈与文章把融合路线概括为「GNSS 一体、天地基一体、室内室外一体、时空空间一体、国计民生一体」，并提出 2035 年前建成中国新时空服务体系。官方口径（北斗官网、《新时代的中国北斗》白皮书 2022）把北斗定位为「国家重要时空基础设施」，目标是「基准统一、覆盖无缝、弹性智能、安全可信、便捷高效」的综合时空信息服务。
+
+下表左列是公开表述，右两列是本项目的工程化引申，非其原话：
+
+| 曹冲体系的原则（公开表述） | 本项目对应的可检查设计 | 证据/落点 |
+|---|---|---|
+| 基准统一 | 时刻、站址、频率各有唯一权威来源；天空、过境、多普勒与 AI 读同一个 `TimeEngine` 和同一份运行时快照，不另起第二套 | `mbdsdr_ai/new_spacetime.py` 的 `TimeEngine`；`mbdsdr_ai/runtime_sources.py` 的 `site_source` / `time_source`；`mbdsdr_ai/gmst.py`（CRS 唯一真值）；`tests/test_gmst_single_source.py`、`tests/test_runtime_sources.py`、`tests/test_frequency_manager_single_source.py`、`tests/test_sample_rate_single_source.py` |
+| 覆盖无缝 / 泛在 | 离线优先：默认路径无网络可用；无 SDR、无 GNSS、无 TLE 时降级并说清缺什么，不给假数据 | `MBDSDR_OFFLINE`（`docs/offline-behavior.md`、`tests/test_offline_privacy.py`）；`tests/test_tle_offline_guard.py`；`tests/test_disconnected_panels_honest.py` |
+| 弹性智能 | AI 协商 + 全部能力工具化 + 写门分级；模型只能提议，写操作必须过门 | `scripts/tool_surface_audit.py`（registry / 能力目录 / 文档 515/515/515）；99 个写工具分 `hard_gate` / `confirm` / `low_risk`（`tests/test_write_tool_grading.py`） |
+| 安全可信 | 结论可复算、写操作人工确认、不伪造数据 | `scripts/verify_claims.py`、`scripts/check_red_lifecycle.py`；`desktop/ai_panel.issue_desktop_confirmation` 的确认 token（`tests/test_desktop_confirm_token.py`） |
+| 便捷高效 | 冷启动到「看见真实星空」或「听见真实信号」≤3 步，不先填技术参数 | spec「应然形态」P1 判据；`tests/test_first_open_welcome.py`、`tests/test_startup_first_frame.py` 只覆盖首屏与首帧，3 步自动化用例**待建** |
+| 时空空间一体 | 天空与频谱是同一目标上下文的两个面；指向延伸到硬件时按三级承诺逐级收紧精度 | spec D4「指向闭环的三级承诺」；`tests/test_four_entry_state_parity.py`（四端同一状态模型） |
+| 天地基一体 | 天基：TLE / 过境 / 多普勒；地基：云台粗指向 → 赤道仪精调 → 图像解算验证 | spec D4 三级承诺；`mbdsdr_ai/gimbal.py` 的 `RotctldClient` / `GimbalPose.angular_error`（`tests/test_gimbal_rotctld_sim.py`）；赤道仪 Alpaca 客户端 `mbdsdr_ai/mount.py` 已接入 AI 工具面（三个工具，真机未验） |
+| 国计民生一体 | 科普教学/社团场景（§1.2 第 3 类用户）能把一次观测存档复算 | PRD §1.2 第 3 类用户；P1-08「观测会话导出」（JSON/CSV 含来源与证据强度） |
+
+**边界**：以上对齐只把公开的体系思想当作设计约束。本项目不宣称自己是北斗系统的一部分，也不宣称获得曹冲本人、中国卫星导航定位协会或任何官方机构的认可；「新时空」在本仓库一律按官方术语「新时空服务体系 / 综合时空体系」使用。
 
 ---
 
@@ -326,7 +368,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 4. 拉远到 180°：看到全天暗星与地平线；拖拽/双击接管摄像机。
 5. 输入或点选 NOAA 19：信息卡给出 az/el、距离、过境窗口、调谐频点；过境面板给出下一次 rise（秒级）与峰值仰角。
 6. 把时间拨到 ×300：轨迹按模拟时刻重算；锁定目标逐帧直贴并提示「快转下平滑跟随跟不上，已改为逐帧直贴」。
-7. 时间跳转 +10 分钟：若目标仍在地平线上，继续锁定并直接贴住；已落地则诚实解锁并说明。
+7. 时间跳转 +10 分钟：若目标仍在地平线上，继续锁定并直接贴住；若目标落到地平线下则诚实解锁并说明。
 8. 点「📡 调到该星」：链路按多普勒校正调谐（或 AI 协商后执行）；HUD 两行常驻显示视角/调谐状态。
 
 **失败怎么表现（必须可演示）**
@@ -436,7 +478,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   - AC-03.2 跳时后目标落地必解锁；仍在地平线上必继续锁定，位置差 ≤0.05°（独立 SGP4 对拍）。
   - AC-03.3 暂停后连续 10 帧模拟时刻不变。
   - AC-03.4 所有时间输入测试注入固定时刻；`tests/test_time_input_guard.py` 绿。
-- **现状**：有｜证据：`mbdsdr_ai/new_spacetime.py:142-190`（`set_rate` 含 rate=0 暂停与负值倒流）；`desktop/rf_sky_view.py:1702-1703`（`_time_rate` 读取）、`:6002-6040`（倍率按钮与"倍率=模拟时间推进速度，不是帧率"文案）、`:6101-6128`（`_set_rate`）、`:1987`（`notify_time_jump` 跳时）；`docs/time-source.md`（18 个场景审计 + 14 条违反项已修）；`docs/limitations-register.md` L32。
+- **现状**：有｜证据：`mbdsdr_ai/new_spacetime.py:142-190`（`set_rate` 含 rate=0 暂停与负值倒流）；`desktop/rf_sky_view.py:1702-1703`（`_time_rate` 读取）、`:6002-6040`（倍率按钮与"倍率=模拟时间推进速度，不是帧率"文案）、`:6101-6128`（`_set_rate`）、`:1987`（`notify_time_jump` 跳时）；`docs/time-source.md`（18 个场景审计 + 14 条违反项处置见该文档）；`docs/limitations-register.md` L32。
 - **依赖**：无。
 
 ### P0-04 目标锁定：摄像机环 + 调谐环
@@ -450,7 +492,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   - AC-04.4 反选/站址失效：双环收口，原因可读。
   - AC-04.5 外部停止（启动失败/过境结束）回写 `set_tracking_checked(False)`，不得出现单边假状态。
   - AC-04.6 断开设备后跟踪定时器停止；`frequency_hz` 不再被多普勒值改写（S15）。
-- **现状**：有｜证据：`docs/limitations-register.md` L31；`desktop/rf_sky_view.py:1855`（`loop_state_lines` 四组合文案）、`:2220`（`_on_station_lost` 站址失效收环）、`:2767-2777`（`_stop_track_ui` / `set_tracking_checked`）、`:1987`（跳时后重锁）；`tests/test_sky_dual_loops.py`。**S15 已修**：`desktop/main_window.py:3299-3305` 在 `_teardown_connection` 内先停跟踪再断硬件，并注释说明"跟踪环会继续写频"。证据强度：仅自测（无真机断连探针复跑）。
+- **现状**：有｜证据：`docs/limitations-register.md` L31；`desktop/rf_sky_view.py:1855`（`loop_state_lines` 四组合文案）、`:2220`（`_on_station_lost` 站址失效收环）、`:2767-2777`（`_stop_track_ui` / `set_tracking_checked`）、`:1987`（跳时后重锁）；`tests/test_sky_dual_loops.py`。**S15 改动在位**：`desktop/main_window.py:3299-3305` 在 `_teardown_connection` 内先停跟踪再断硬件，并注释说明"跟踪环会继续写频"。证据强度：仅自测（无真机断连探针复跑）。
 - **依赖**：P0-05（站址）、P0-03（时间）。
 
 ### P0-05 观测站：单一来源、可失效、不猜坐标
@@ -495,7 +537,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   - AC-06.7 拔线/连接失败：依赖控件禁用 + 状态「已断开（原因）」+ 重连入口；频谱不保留旧帧冒充实时（S8/S9）。
   - AC-06.8 流水线重建后用户 VFO 数量与解调模式不变（S3）。
   - AC-06.9 首启时引导横幅在当前页可见（S1）。
-- **现状**：半有｜证据：`desktop/spectrum_widget.py:872`（`tune_mode` 默认 `center`）、`:1818-1825`（中心/VFO 切换按钮）、`:1939-1941`（切换槽）、`:915-972`（1/2/5 刻度与自动单位）、`:438-528`（双通道峰值）、`:1406-1432`（峰值标签避让）；`docs/reference-mechanisms.md` P1–P5、P9–P11、P14。**已修**：B1（`main_window.py:2637-2639` 建新后端前先 `_teardown_connection`，失败回滚 `:2662-2664`）；S3（`:4149` 注释与实现均为"后端 `status.demod_mode` 只读、不覆盖用户选择"，`:4472-4477` 只解绑 DSP 保留用户 VFO）。**仍未收口**：S1 首启引导仍挂在频谱页（默认页 `:1003` 天空模式；横幅 `:1038-1047`；频谱页 `:1069`）；S8/S9 连接失败/掉线只改三个标签（`:3338-3349`），读线程仍把 `None` 当暂时无数据无限重试（`receive_pipeline.py:87-94`）。证据强度：仅自测（本轮无真机；见 L1/L3）。
+- **现状**：半有｜证据：`desktop/spectrum_widget.py:872`（`tune_mode` 默认 `center`）、`:1818-1825`（中心/VFO 切换按钮）、`:1939-1941`（切换槽）、`:915-972`（1/2/5 刻度与自动单位）、`:438-528`（双通道峰值）、`:1406-1432`（峰值标签避让）；`docs/reference-mechanisms.md` P1–P5、P9–P11、P14。**改动在位**：B1（`main_window.py:2637-2639` 建新后端前先 `_teardown_connection`，失败回滚 `:2662-2664`）；S3（`:4149` 注释与实现均为"后端 `status.demod_mode` 只读、不覆盖用户选择"，`:4472-4477` 只解绑 DSP 保留用户 VFO）。**仍未收口**：S1 首启引导仍挂在频谱页（默认页 `:1003` 天空模式；横幅 `:1038-1047`；频谱页 `:1069`）；S8/S9 连接失败/掉线只改三个标签（`:3338-3349`），读线程仍把 `None` 当暂时无数据无限重试（`receive_pipeline.py:87-94`）。证据强度：仅自测（本轮无真机；见 L1/L3）。
 - **依赖**：P0-07（录音）、P0-10（空态话术）。
 
 ### P0-07 录音、回放与录音库
@@ -521,7 +563,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   - AC-07.7 写盘失败 → 停录 + 报告已写字节；内存缓冲不得冒充落盘（S7）。
   - AC-07.8 12 万样本以上文件加载不阻塞 UI（S6）。
   - AC-07.9 同一秒起录两次 → 两个文件，不覆盖（L3）。
-- **现状**：半有｜证据：`desktop/main_window.py:4950-5037`（`_start_recording`，流式写盘）、`:5039-5085`（`_stop_recording` 写 sidecar）、`:6044-6120`（`_replay_recording`）；`mbdsdr_ai/baseband_io.py:172-210`（`load_iq`）；`mbdsdr_ai/recording_library.py` 存在但 `desktop/` 无引用；`docs/limitations-register.md` L10（迁移/回收站/损坏索引**仅自测**）。**已修**：S5（开始录音先停回放 `:4953-4956`；开始回放先落盘停录 `:6085-6091`）。**仍未收口**：S4 录音中改率仍写同一文件（`:3608-3619`，`load_iq` 不读 `sample_rate_changes`）；S6 `load_iq` 仍返回 `iq.tolist()`（`baseband_io.py:202`），回放在 UI 线程同步读（`:6066/6075`）；S7 流打开失败仍退回内存缓冲（`:5014-5018`）；M4 无录音库列表入口；M5 启动不扫描未完成 sidecar；L3 文件名仍到秒（`:5002-5003`）。证据强度：仅自测。
+- **现状**：半有｜证据：`desktop/main_window.py:4950-5037`（`_start_recording`，流式写盘）、`:5039-5085`（`_stop_recording` 写 sidecar）、`:6044-6120`（`_replay_recording`）；`mbdsdr_ai/baseband_io.py:172-210`（`load_iq`）；`mbdsdr_ai/recording_library.py` 存在但 `desktop/` 无引用；`docs/limitations-register.md` L10（迁移/回收站/损坏索引**仅自测**）。**改动在位**：S5（开始录音先停回放 `:4953-4956`；开始回放先落盘停录 `:6085-6091`）。**仍未收口**：S4 录音中改率仍写同一文件（`:3608-3619`，`load_iq` 不读 `sample_rate_changes`）；S6 `load_iq` 仍返回 `iq.tolist()`（`baseband_io.py:202`），回放在 UI 线程同步读（`:6066/6075`）；S7 流打开失败仍退回内存缓冲（`:5014-5018`）；M4 无录音库列表入口；M5 启动不扫描未完成 sidecar；L3 文件名仍到秒（`:5002-5003`）。证据强度：仅自测。
 - **依赖**：P0-06；P1 真实库副本。
 
 ### P0-08 AI 能力协商
@@ -558,7 +600,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   - AC-09.6 模型调用写工具默认拦截；界面弹窗确认后才下发；模型传入的 `arm_manual`/`confirmed` 必须在入口剥离且不参与放行（S13）。
   - AC-09.7 工具失败时界面频率/模式/音量不变（S11）。
   - AC-09.8 并发送出的两条命令只有一条执行，另一条排队或拒绝（S10）。
-- **现状**：半有｜证据：动作总线 `desktop/main_window.py:1330-1340` 与执行器 `:1341-1402`（`TARGET_MISMATCH`/`UNAVAILABLE`/`REFUSED` 分支）；工具面 `sdr_tools.py` sky 系列 8 个（`docs/limitations-register.md` 附 A）。**S13 已修**：写工具入口先 `args.pop(GATE_PARAM)`（`:3915`、`:3961`），再经 `_request_human_approval`（`:3875-3900` 后台线程投递 UI 弹窗、超时=拒绝）才下发。**仍未收口**：S11 旧链路 `_on_ai_tool_call` 仍在下发前先 `_sync_ui_for_tool`（`:3968`；硬件链路已改为成功后同步 `:3929-3931`）；S10 星象仪命令条直调 `ai_panel._call_ai`（`:3450-3455`），`_call_ai` 入口无忙锁（`ai_panel.py:659-661`）。真人机联调未做（L1/L2/L13/L14）。证据强度：仅自测。
+- **现状**：半有｜证据：动作总线 `desktop/main_window.py:1330-1340` 与执行器 `:1341-1402`（`TARGET_MISMATCH`/`UNAVAILABLE`/`REFUSED` 分支）；工具面 `sdr_tools.py` sky 系列 8 个（`docs/limitations-register.md` 附 A）。**S13 改动在位**：写工具入口先 `args.pop(GATE_PARAM)`（`:3915`、`:3961`），再经 `_request_human_approval`（`:3875-3900` 后台线程投递 UI 弹窗、超时=拒绝）才下发。**仍未收口**：S11 旧链路 `_on_ai_tool_call` 仍在下发前先 `_sync_ui_for_tool`（`:3968`；硬件链路现为成功后同步 `:3929-3931`）；S10 星象仪命令条直调 `ai_panel._call_ai`（`:3450-3455`），`_call_ai` 入口无忙锁（`ai_panel.py:659-661`）。真人机联调未做（L1/L2/L13/L14）。证据强度：仅自测。
 - **依赖**：P0-08；L18/L19；P0-04。
 
 ### P0-10 真实性与诚实性基线
@@ -566,7 +608,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 - **用户故事**：作为用户/评审者，我要能验证"屏幕上说的和真的一样"，而不是相信文案。
 - **行为规则**：完整规格见 §8。
 - **验收标准**：AC-10.1 ~ AC-10.12，逐条对应 §8.2 的 H-1 ~ H-12。
-- **现状**：半有｜证据：错误码单一来源 `docs/error-catalog.md` + `tests/test_error_catalog_guard.py`；离线 A/B 二分 `docs/offline-behavior.md`（联网功能 A/B 判定、9 项违反已修）；读数单点格式化与半格对拍 `docs/limitations-register.md` L30 + `tests/test_sky_readouts.py`（21 条）。**S2 已修**：损坏配置先备份再返回（`desktop/main_window.py:6995-7016`、`:7024-7033`），保存走临时文件 + `os.replace`（`:6956`），且"损坏且备份失败"时跳过保存（`:6939-6943`）。**仍未收口**：S12 缺 `freq_mhz` 时 UI 仍回落到 `tokens().AI["demo_freq_mhz"]`（`:3940-3943`）；H-3（截断/限幅）与 H-8（时间基准）未全绿。证据强度：部分真机（RTL-SDR/外部样本）、部分仅自测。
+- **现状**：半有｜证据：错误码单一来源 `docs/error-catalog.md` + `tests/test_error_catalog_guard.py`；离线 A/B 二分 `docs/offline-behavior.md`（联网功能 A/B 判定、9 项违反项处置见该文档）；读数单点格式化与半格对拍 `docs/limitations-register.md` L30 + `tests/test_sky_readouts.py`（21 条）。**S2 改动在位**：损坏配置先备份再返回（`desktop/main_window.py:6995-7016`、`:7024-7033`），保存走临时文件 + `os.replace`（`:6956`），且"损坏且备份失败"时跳过保存（`:6939-6943`）。**仍未收口**：S12 缺 `freq_mhz` 时 UI 仍回落到 `tokens().AI["demo_freq_mhz"]`（`:3940-3943`）；H-3（截断/限幅）与 H-8（时间基准）未收口。证据强度：部分真机（RTL-SDR/外部样本）、部分仅自测。
 - **依赖**：全功能线。
 
 ### P0-11 动态 UI 的边界
@@ -594,9 +636,10 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | P1-04 | dB 自动量程 + Y 轴拖动 | 强信号进来后不要整屏发黑 | P5/P95 ±5 dB，滞回 ≥3 dB；拖动线性、越界回夹；与滑杆双向同步 | 无（只有两个滑杆 `spectrum_widget.py:1699-1711`，量程默认写死） |
 | P1-05 | 录音库真实副本迁移 | 我不想因为升级丢录音 | 副本预演通过；原件零改动；回收站可恢复 | 有实现/仅自测（L10） |
 | P1-06 | AI 真模型回归 | "AI 收星"要真能跑 | 语料规模建议 ≥40 条（**未拍板，不设阈值**）+ 流式中断/取消/超时终态正确 + token 计数对上 | 无（L12–L15） |
-| P1-07 | MCP 面与 AI 面统一 | 我用外部工具也该能调这些能力 | 决定是否镜像 495 工具；若不镜像，文档写明边界 | 半有（L21，82 vs 495） |
-| P1-08 | 观测会话导出 | 我要把一次观测（时刻/站址/目标/频点/结果）存档复算 | 导出 JSON/CSV，字段含来源与证据强度；无产物则拒绝导出 | 无 |
+| P1-07 | MCP 面与 AI 面统一 | 我用外部工具也该能调这些能力 | 决定是否镜像 515 工具；若不镜像，文档写明边界 | 半有（L21，83 vs 515） |
+| P1-08 | 观测会话导出 | 我要把一次观测（时刻/站址/目标/频点/结果）存档复算 | 导出 JSON/CSV，字段含来源与证据强度；无产物则拒绝导出；档案带可回放的时间轴 | 半有（`mbdsdr_ai/observation_record.py` 数据模型与 `observation_export` 工具在位；`controller.stop_recording()` 在录制停止后自动在同目录生成 `*.observation.json`，桌面/CLI/MCP 共用；档案 `timeline` 已接中途事件——调谐/增益/采样率变更、解码命中（同解码器 1 s 聚合、排除未命中）、读空 `read_gap`，事件落点用真实样本索引并同步写进 SigMF `annotations`；录制中被流式解码分流的样本数在 `result.decoder_shared_samples` 与 `notes` 里明示；22 条以上测试覆盖「无产物拒绝 / 来源不冒充 / 原子写 / SigMF 读产物 / 不完整录制不落档 / 时间轴排序与上限 / 未命中去噪 / 命中聚合与 flush / 样本索引锚点 / 分流披露」；**非录制类观测仍靠工具手动导出**；按档案重演已有 `replay_context`（输入契约）与 `replay_plan`（逐事件步骤 + 状态演进）+ 只读 CLI `scripts/replay_observation.py`（`--list/--at/--read/--json`），桌面回放对话框也能直接打开 `*.observation.json`（有 blockers 逐条弹窗，能放则按档案事件切中心频率回放，采样率保持文件值不加变速）；仍不做「解码命中标在频谱上」与多产物串联） |
 | P1-09 | 触屏/DPI 适配回归 | 在小屏/高分屏上按钮不挤、字不糊 | 100%/125%/150%/200% 四档布局基线通过；触屏模式可用 | 半有（`main.py:94-95` PassThrough；触屏管理器在） |
+| P1-10 | 指向闭环（云台粗指向 → 赤道仪精调 → 解算验证） | 我要把望远镜架到云台上，先粗对准再精调 | 云台只报度级；赤道仪仅在能力位允许时动；解算成功才显示「已对准」并给残差；全流程人工确认 + Abort | 半有（`mbdsdr_ai/gimbal.py` 的 `RotctldClient`/`GimbalPose.angular_error` 已在；赤道仪 Alpaca 客户端 `mbdsdr_ai/mount.py` 已接入 AI 工具面；`sky_solve.py` 的 tetra3 为可选依赖、ASTAP 外部；真机未验） |
 
 ### P2（能交付）
 
@@ -606,7 +649,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | P2-02 | JSON 导览（观测会话） | 步骤 `select/goto/wait/set_rate/label`；可中断可回放；不引入脚本语言 | 无（S11/I5） |
 | P2-03 | 受晒驱动的光学可见性 | 只有 `sunlit=True` 且仰角够高才标"可见"；未知不标 | 无 |
 | P2-04 | 多显示器/窗口状态恢复 | 布局、Dock、DPI、显示器变化后恢复正确 | 半有 |
-| P2-05 | 打包与许可交付 | 星表已进 wheel/sdist 并有包内断言（`test_star_catalog_packaging.py`）；再分发需保留 HYG 署名与 CC BY-SA 声明；第三方许可清单 [TBD] | 有（`star-catalog.md` §7 第 10 条：已修） |
+| P2-05 | 打包与许可交付 | 星表已进 wheel/sdist 并有包内断言（`test_star_catalog_packaging.py`）；再分发需保留 HYG 署名与 CC BY-SA 声明；第三方许可清单以 `NOTICE.md` 为唯一事实源（含 `cpp/NOTICE.md`、`mobile/NOTICE.md`，共 10.8 KB，列 GPL/librtlsdr 逐项登记与 Qt LGPL 动态链接说明） | 有（`star-catalog.md` §7 第 10 条：改动在位；`NOTICE.md` 存在且完整） |
 | P2-06 | 只读远程视图 | 手机/浏览器只读天空与状态；不上传录音 | 无 |
 
 ---
@@ -749,7 +792,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | 时间倍率/暂停/倒放 | 有 | 部分（Star Tracker 可设观测时刻；倍速未核） | 有（实时/模拟快进快退/手动） | 无 | 有（J/K/L 时间倍速、回到当前） | 无 | 无 |
 | 卫星解码广度 | 少（NOAA/Meteor/LRPT 等，未全验） | 多（含 ADS-B/数字语音等） | 无 | 极广（90+ 卫星） | 无 | 无 | 无 |
 | 发射 | 受限（人工门；链路未真验） | 有（TX） | 无 | 无 | 无 | 无 | 无 |
-| AI/模型可调 | 有（495 工具 + 协商） | 有（MCP server） | 无 | 无 | 无 | 无 | 无 |
+| AI/模型可调 | 有（514 工具 + 协商） | 有（MCP server） | 无 | 无 | 无 | 无 | 无 |
 | 许可 | MIT | GPLv3 | GPL-2.0-or-later | GPL-3.0 | GPL-2.0 | GPLv3 | GPL |
 
 ### 9.2 逐家：他们强在哪 / 我们强在哪 / 我们不打算跟
@@ -775,6 +818,33 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 
 **结论**：不要用"首创"做卖点。可用的卖点是：**同一个时空里，AI 协商 + 可复算的诚实读数**。
 
+### 9.4 消费级与通用参照物
+
+> 这一组不是同赛道的竞品，而是用户会拿来对照的参照物；比较只用于确定取舍。
+
+| 参照物 | 它强在哪 | 我们强在哪 | 我们不跟 |
+|---|---|---|---|
+| **QGIS** | GIS 平台与插件生态（插件约 4518）；Temporal Controller 只管图层时间轴，Live GPS 无授时（qgis.org / plugins.qgis.org / docs.qgis.org） | 把 CRS、时空区间与 GeoJSON 契约搬进天文 + 射电场景 | 不做空间分析平台 |
+| **天文通** | 闭源消费级观星 App：HYG v4.2 11.5 万星、本地相机解算（`skysolve`）、15 天天气/极光/79 个暗夜点、订阅 6 元每月（twtapp.com、App Store id1478601599） | 射频闭环 + 授时 + 可编程 + 开源 | 不做内容生态、插画、音效、广告内购 |
+| **Look4Sat** | GPL-3.0、Kotlin、离线过境 + 多普勒调谐，2026-10 仍维护（github.com/rt-bishop/Look4Sat） | 调谐之后还有解调/录音/解码，且与天空同源 | 不重做纯过境 App |
+| **振旺光电 ZWO** | 四层产品把「拍到照片」全链路焊死：Seestar S30/S30 Pro/S50/S50 Pro（$299–844，一体机）、ASIAIR + AM5/AM3 赤道仪 + ASI 相机的模块化生态（$300–2000+）、ASI2600/6200 Pro 专业制冷相机（$600–5600）、ASI2600 Air 把相机+导星+控制器+电源+WiFi 压进一个盒子（$1699–1999）。统一承诺是「插上电 10 分钟出图」。封闭性明确：ASIAIR 官方 FAQ 写明不支持第三方相机/电调，单反新机型长期不响应（[zwoastro.com](https://www.zwoastro.com/)、[ZWO Product FAQs](https://www.zwoastro.com/product-faqs/)） | 开放工具面（514 工具 + MCP，与硬件品牌解耦）、可复算的诚实读数、射频维度（ZWO 全系不碰 SDR/频谱/卫星信号接收）、一次观测的可回放时间轴 | 不做成品相机、不做堆栈、不做一体化智能望远镜、不做硬件。这条赛道 ZWO 用软硬一体与供应链成本焊死，软件侧单点切入没有胜算 |
+| **通用 agent** | 工具由宿主执行，computer use 需沙箱/VM，无本机硬件权限模型（platform.openai.com/docs/guides/tools、platform.claude.com/docs/en/agents-and-tools/tool-use/overview） | 514 工具 + 写门 + 离线 | 不拼通用语言能力 |
+
+**结论**：优势在交叉点，不在单项。
+
+### 9.5 从 ZWO 学什么、不学什么
+
+ZWO 是这组参照物里唯一「卖结果而不是卖过程」、也是唯一有完整商业闭环的一家。只学三件，不学第四件：
+
+| 学什么 | ZWO 的做法 | 我们怎么落（不许照搬） |
+|---|---|---|
+| **Air 化：把 N 个盒子压成 1 个** | ASI2600 Air 把相机/导星/控制器/电源/WiFi 压进一个 SKU，解决「线缆地狱」 | 我们的「盒子」不是硬件，是**认知**：把天空视图 / 频谱 / 过境 / AI 对话 / 录音 / 解算结果压成**一条可回放的时间轴**。现状：档案导出仍在 P1，尚未成为第一公民 |
+| **10 分钟开箱** | Seestar 开箱到出图 10 分钟 | 对齐 spec P1 判据「冷启动到看见真实星空或听见真实信号 ≤3 步」。现状：只有首屏/首帧测试（`test_first_open_welcome.py`、`test_startup_first_frame.py`），**3 步自动化用例待建** |
+| **吃它的封闭性** | ASIAIR 不认第三方相机 → 存在一批「设备手里有、但不在 ZWO 名单里」的用户 | 用开放工具面（514 工具 + MCP）接住这类人。前置条件：真机后端要扩——现在只有 RTL-SDR（RTL2832U + FC0012）真验过，其余后端全部 `not_verified` |
+| **不学：自己造硬件** | ZWO 垂直整合相机 / 赤道仪 / 盒子 / 软件 | 我们软件优先、硬件后置。量产、结构件、认证一律不做（见 §1.4 硬件路线） |
+
+**一个 PRD 尚未回答的商业模式问题**：ZWO 卖硬件、软件免费送；我们没有硬件，软件凭什么收费？目前唯一说得通的答案是 §1.2 第 3 类用户——**科普教学 / 社团**。只有这个群体会为「可复算、可存档、断网能演的观测记录」付费，而不会为「一张更漂亮的星云图」付费（后者他们会直接买 Seestar）。这条尚未拍板，标注为开放项。
+
 ---
 
 ## 10. 非功能需求
@@ -793,7 +863,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 ### 10.2 容量与并发
 
 - 星表：83,479 颗；单次绘制预算 `max_count` 默认 20,000。
-- 同时 VFO 数量：`[TBD]`（现状未定义上限，需拍板）。
+- 同时 VFO 数量：**当前不设上限**（实现按无上限运行，不阻塞、不报错）。这是一个已登记的开放项：上限应由真实硬件（RTL-SDR 2.4 MS/s 下多 VFO 的 CPU 占用）实测后再定，不要凭空拍一个数字。在那之前，UI 与文档都不得宣称「支持 N 个 VFO」。
 - 并发：UI 单线程；模型动作经 150 ms 总线排空；录音/解码在后台线程；AI 流式必须可取消。
 - 长时运行：≥8 小时连续接收不得内存单调增长（以录音与瀑布缓冲为观察点）。
 
@@ -806,7 +876,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | 会话内容 | 仅在用户配置模型时发送给该 provider；离线模式拒绝 |
 | 联网调用 | 逐次可感知（工具名可见）；`MBDSDR_OFFLINE=1` 全拒 |
 
-验收：强制离线 + 网络桩抛错，全链路无出站调用；日志不得含完整路径以外的隐私字段（`[TBD]`：日志脱敏范围）。
+验收：强制离线 + 网络桩抛错，全链路无出站调用；日志不得含完整路径以外的隐私字段。**日志脱敏范围当前口径**（这是当前实现，不是待定项）：站址经纬度、录音/IQ 绝对路径、会话内容一律不入日志；异常栈里的本地路径保留（排查必需），但只保留到文件名层级。新增日志点按此口径执行，改动需同步 `tests/test_offline_privacy.py`。
 
 ### 10.4 平台
 
@@ -838,7 +908,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 
 | 机制 | 实现位置 | 实际行为 |
 |---|---|---|
-| 私有模块冒烟 | `desktop/main.py:_RISKY_IMPORTS`（13 项）、`_run_import_smoke` | 在创建 `QApplication` 之前逐项 `importlib.import_module`；结果写成 `[smoke] 私有模块导入自检 n/13 通过`，失败项列名，**不阻断启动** |
+| 私有模块导入自检（拆两段） | `desktop/main.py:_SPEC_FIRST_DEPENDENCIES`（scipy 系 4 项，`find_spec`）、`_RISKY_IMPORTS`（13 项，首帧后真 import）、`_start_deferred_imports` | **在创建 `QApplication` 与 splash 之后**只做 `find_spec` 存在性检查（缺件 → 中止并弹缺件窗）；私有子树的真 import 推迟到主窗首个 `Paint` 派发完毕之后，由工作线程逐个做；失败只写启动日志 + 状态栏提示（60 s），不阻断启动。改前把 13 项真 import 压在 splash 前，实测 0.93–0.97 s（`docs/perf-evidence/2026-11-12/deferred-import-verify.json`） |
 | 缺件归因三分类 | `desktop/main.py:_packaging_verdict`、`_import_error_text` | `defect`（整棵子树缺失）/ `incomplete`（只缺单文件、同子树其余仍可导入）/ `unknown`（判不了），三类文案与行动建议不同 |
 | Qt 平台插件判定 | `desktop/main.py:_qt_platform_plugin_problem` | 仅 Windows 生效；区分"平台插件缺失"与一般启动失败 |
 | 日志落点策略 | `desktop/startup_paths.py:log_candidates` / `startup_log_path` / `append_startup_log` | 候选顺序：`MBDSDR_STARTUP_LOG` 覆盖 → 各固定/可移动盘 `X:\mbdsdr\logs\` → 程序目录 `logs\` → `%PROGRAMDATA%\MBDSDR\logs\`；**不写用户目录**；全不可写时回退内存环形缓冲（200 行），`startup_log_path()` 返回空串 |
@@ -848,8 +918,8 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 **已知限制（必须写进结论）**：`desktop/startup_paths.py:_dll_search_dirs` 把 `PATH` 各目录计入搜索范围，所以报告只能说明"本机某处有"，**不能证明"随包携带"**；系统级 DLL 会掩盖安装包缺件。对外只说"本机缺少"，不说"安装包缺件"。
 
 **验收**
-- AC-R1（已有自动化）：`QT_QPA_PLATFORM=offscreen python -m pytest tests/test_startup_log_policy.py -q` 全绿。`test_runtime_dll_report_finds_and_misses` 用临时目录构造"缺/不缺"两种布局，精确断言两个列表；`test_candidates_never_under_user_profile` 钉住日志不落用户目录。
-- AC-R2（可复跑脚本）：源码启动一次，启动日志出现 `[smoke] 私有模块导入自检 13/13 通过`；人为改名任一私有模块后重启，日志列出该模块名，主窗口仍能打开。
+- AC-R1（已有自动化）：`QT_QPA_PLATFORM=offscreen python -m pytest tests/test_startup_log_policy.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 8 passed）。`test_runtime_dll_report_finds_and_misses` 用临时目录构造"缺/不缺"两种布局，精确断言两个列表；`test_candidates_never_under_user_profile` 钉住日志不落用户目录。
+- AC-R2（可复跑脚本）：`scripts/repro/2026-11-12-deferred-import-verify.py` —— **历史声明（2026-11-12 记录，未在现树复核）**：三条反证当时全绿——`gate_missing` 模拟缺件 → 3/3 退出码 3、弹窗文案含「缺了会怎样 / 怎么修」、不导入主窗口；`defer_broken` 模拟「文件在但加载失败」→ 3/3 首帧已出后报 1 条、状态栏有提示、进程不崩；`frame_gap` 量延后期间最坏帧间隔 87.0–90.1 ms（无延后对照 88.7–93.0 ms），无切片超过 100 ms。**2026-11-13 复跑数字已漂移**：同一脚本得 `frame_gap worst_gap=114.5 ms`、`defer_broken=132.0 ms`，原「无切片超过 100 ms」不成立于当前机，需在稳定机重测后再下结论。
 - AC-R3（已有自动化）：`tests/test_startup_log_policy.py::test_all_unwritable_uses_memory_buffer` 断言三处都不可写时回退内存缓冲且不抛异常。
 - 提交：`c295423`（ProgramData 日志兜底、异步可写探测、运行库 DLL 自检）。
 
@@ -857,15 +927,15 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 
 **契约**（`desktop/receive_pipeline.py:DemodWorker`）
 - 可预期单帧异常 `_FRAME_ERRORS=(ValueError, IndexError, FloatingPointError)` 与设备边界 `_DEVICE_ERRORS=(OSError, RuntimeError)` → `_report_demod_failure`：**2 秒限流**，一条 warning + 一次 `demod_failed` 信号，然后继续跑。
-- 编程错误（其余 `Exception`）→ `_report_unexpected`：`log.exception` 保留完整栈 + `demod_failed` + `_running=False`，`run()` 干净退出；**不越过 QThread 边界**。
+- 编程错误（其余 `Exception`）→ `_report_unexpected`：`log.exception` 保留完整栈 + `demod_failed` + `demod_stopped`，`run()` 边界统一捕获并清 `_running`；`MainWindow` 仅对当前管线收尾，**不越过 QThread 边界**。
 - 读线程断源：`IqReaderThread.STALL_TIMEOUT_S=1.0` + `read_failed`；按时间判定而非固定次数（Windows `msleep` 粒度约 15ms）。
 
-**已知例外（未收口）**：`desktop/receive_pipeline.py:FftWorker.run` 对 `self._gen.push_iq(...)` 与 `frame_ready.emit` 都是 `except Exception: pass`。频谱计算失败时既无 warning 也无信号，违反红线 2，列为待补。
+**当前工作树状态（未提交）**：`FftWorker.run` 按 read/center/copy/fft/publish/flush 分段捕获异常，发 `frame_failed` 后停止且不发 `frame_ready`；`ReceivePipeline` 转发，`MainWindow` 按管线代次收尾。NaN/Inf 中心频率按失败处理，不再回落 0 Hz。
 
 **验收**
-- AC-R4（已有自动化）：`python -m pytest tests/test_demod_worker_failure_visibility.py -q` 全绿（4 条：恰好 1 次上报且线程继续；helper 层编程错误原样上抛；`run()` 捕获后干净退出；连发 20 块只 1 条 warning）。
-- AC-R5（已有自动化）：`python -m pytest tests/test_s8_backend_loss.py tests/test_backend_resilience.py -q` 全绿。`test_s8_backend_loss.py` 覆盖：后端异常上报为断开、陈旧数据不依赖信号、未连接态、新鲜数据保持、宽限期不误报、未知新鲜度交给信号路径、尚无帧不算丢、短停顿只警告且第三次才断开、星象仪模式不误报、切换静默后端时健康位复位、健康定时器生命周期。
-- AC-R6（待补）：给 `FftWorker` 注入抛异常的 `push_iq` → 应有 1 次可见失败信号；当前无信号、无测试，不算通过。
+- AC-R4（当前工作树自动化）：`python -m pytest tests/test_demod_worker_failure_visibility.py -q`；覆盖可预期错误继续、编程错误与 read/flush/mode/WFM 构造失败终止、独立停止信号、管线转发和旧管线隔离。
+- AC-R5（已有自动化）：`python -m pytest tests/test_s8_backend_loss.py tests/test_backend_resilience.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 38 passed）。`test_s8_backend_loss.py` 覆盖：后端异常上报为断开、陈旧数据不依赖信号、未连接态、新鲜数据保持、宽限期不误报、未知新鲜度交给信号路径、尚无帧不算丢、短停顿只警告且第三次才断开、星象仪模式不误报、切换静默后端时健康位复位、健康定时器生命周期。
+- AC-R6（当前工作树自动化）：`python -m pytest tests/test_fft_worker_failure_visibility.py -q`；注入 FFT、中心频率与信号发布异常，断言只发失败、不发假帧、释放流槽并停止；另覆盖管线转发与旧管线隔离。
 - 提交：`52cc888`（接收链单帧失败可见化）；`7f518fe`（掉线如实断开）。
 
 #### 10.7.3 外部接入降级
@@ -874,16 +944,16 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 |---|---|---|
 | rtl_tcp 断链 | `mbdsdr_ai/rtltcp_client.py:RtlTcpClient.link_state`（`mbdsdr_ai/link_state.py` 五态）、`_mark_stale`（空闲超时）、`_mark_disconnected`（带 category）、`connect()` 重连前先释放旧 socket | 无自动重连循环；断链经 `read_failed` 上报后拆除连接，由用户点"连接" |
 | SpyServer 断链 | `mbdsdr_ai/spyserver_client.py:SpyServerClient.link_state/_mark_stale/read_samples`；`SpyServerBackend.connect` 重连前释放旧 client 与 ring reader | 同上；`_reconnect_count` 只是指标字段，当前未见递增逻辑 |
-| 重连状态机 | `mbdsdr_ai/reconnection.py:ReconnectionManager`、`compute_backoff`：1/2/4/8/16/30s，达上限 `gave_up` | **桌面端未接入**：除 tests/scripts 外没有 import；当前断链 = 拆除 + 手动重连 |
+| 重连状态机 | `mbdsdr_ai/reconnection.py:ReconnectionManager`、`compute_backoff`：1/2/4/8/16/30s，达上限 `gave_up`；桌面 `main_window.py:_reload_sdr_reconnect_policy/_schedule_sdr_reconnect` 使用同一有界口径 | **桌面已接入**：opt-in 默认关闭，`sdr_reconnect_max_attempts` 默认 6、范围 1–20；启动/热插拔/断线恢复均走统一连接闸门，达上限或不可重试错误停止并提示手动重连 |
 | 设备热插拔 | `mbdsdr_ai/device_manager.py:DeviceManager.start_monitor` 轮询 + `added/removed` 回调 | **桌面端未调用 `start_monitor`**；现有替代是启动枚举 `_auto_enumerate_and_connect` + 手动刷新 |
 | 无设备横幅 | `desktop/main_window.py:_show_no_rtl_hint` + `_NO_SDR_HINT`；离线 `MBDSDR_OFFLINE=1` 不碰 USB，也走同一文案 | 无 |
 
 **验收**
-- AC-R7（已有自动化）：`python -m pytest tests/test_reconnection.py tests/test_reconnection_e2e.py -q` 全绿；`test_default_reconnect_is_bounded_not_infinite` 断言总等待有上限且必然 `gave_up`。
-- AC-R8（已有自动化）：`python -m pytest tests/test_backend_resilience.py -q` 全绿：loopback 假服务制造拒绝连接/半开/掉线/RST，断言 `link_state` 与真实数据流一致。
+- AC-R7（已有自动化）：`python -m pytest tests/test_reconnection.py tests/test_reconnection_e2e.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 18 passed）；`test_default_reconnect_is_bounded_not_infinite` 断言总等待有上限且必然 `gave_up`。
+- AC-R8（已有自动化）：`python -m pytest tests/test_backend_resilience.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑，与 `test_s8_backend_loss.py` 合跑 → 38 passed）：loopback 假服务制造拒绝连接/半开/掉线/RST，断言 `link_state` 与真实数据流一致。
 - AC-R9（库层已有，桌面待补）：`python -m pytest tests/test_device_manager.py::test_monitor_callback_no_crash -q` 通过。桌面接入判据：拔掉正在收的设备 → 4s 内横幅/状态栏显示"已断开"并保留最后真实频点；**当前无调用方，故不算通过**。
 - AC-R10（已有自动化）：`python -m pytest tests/test_no_device_onboarding.py::test_no_device_banner_is_plain_and_actionable -q` 通过：横幅含"没找到 SDR 设备"、可能原因、下一步。
-- AC-R11（待补）：自动重连接入后，断网 30s 内状态依次 `retrying → gave_up`；重连成功回填真实频率（不得回填 0 Hz，`4abde1a` 已修假 0 Hz）。
+- AC-R11（待补）：自动重连接入后，断网 30s 内状态依次 retrying → gave_up；重连成功回填真实频率（不得回填 0 Hz）。已修假 0 Hz — `4abde1a` — `desktop/main_window.py:7070` — `绝不用 0 Hz`（基准 `4abde1aa`）。
 
 #### 10.7.4 诚实性红线（可执行定义）
 
@@ -897,9 +967,9 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | 发射能力不冒充 | `desktop/main_window.py:ptt_state`：`verified` 只读，未验证显示"真机未验证" | `d0b585a` 文案区分未连接/不支持 |
 
 **验收**
-- AC-R12（已有自动化）：`python -m pytest tests/test_doppler_readout.py -q` 全绿（8 条）。
+- AC-R12（已有自动化）：`python -m pytest tests/test_doppler_readout.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 8 passed）。
 - AC-R13（待补自动化）：脚本直接调 `SpectrumGenerator._resample_max`，构造"3 个 bin 只有 1 个有样本"→ 输出必须含 `nan`，峰检测不得落 nan。当前只有代码注释。
-- AC-R14（已有自动化）：`python -m pytest tests/test_tune_failure_no_commit.py -q` 全绿（`d0445ba`）。
+- AC-R14（已有自动化）：`python -m pytest tests/test_tune_failure_no_commit.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 4 passed；原始修复 `d0445ba`）。
 - AC-R15（待补）：给 `_ntp` 注入 `reachable=False`，断言 `ToolResult.success is False` 且无"已同步"文案。
 
 #### 10.7.5 测试隔离
@@ -912,7 +982,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | 内存上限 | `tests/conftest.py` 会话内 RSS 上限（1.8 GB） | 防止用例把整表/整段 IQ 常驻内存 |
 
 **验收**
-- AC-R16（已有自动化）：`python -m pytest tests/test_ui_settings_isolation_guard.py tests/test_modal_dialog_guard.py -q` 全绿。
+- AC-R16（已有自动化）：`python -m pytest tests/test_ui_settings_isolation_guard.py tests/test_modal_dialog_guard.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 8 passed）。
 - AC-R17（可复跑脚本）：跑完代表性 UI 子集后 `git status --porcelain` 与 `%APPDATA%\mbdsdr` 目录清单均无变化。
 - AC-R18（可复跑脚本）：两个终端并发启动 pytest，第二个进入等待而非并行开 Qt；`MBDSDR_TEST_LOCK=0` 时可并行（反向证明锁生效）。
 - 提交：`7d19ea9`（禁止真模态 + 禁止写真实配置）。
@@ -952,14 +1022,14 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 2. 有 SDR 时演示"选星 → 调谐 → 录音 → 回放"。
 3. 断网演示：所有联网能力要么本地可用并标注，要么明确拒绝。
 4. 三条演示脚本留存（有硬件 / 无硬件 / 断网），每条 12 分钟内。
-5. 全星表接入（P0-02 AC 全绿）。
+5. 全星表接入（P0-02 AC 全绿；出口判据，不是当前树实跑结论）。
 
 **M2 能自用**
 
 1. 真实 LLM + 真实 SDR 完成一次"一句话收星"（成功或完整降级）。
 2. L12–L17 真验销账；L18/L19 策略拍板并落到默认值。
 3. 真实录音库副本迁移通过（P0-07 AC-07.3）。
-4. 站址单一来源（P0-05 AC 全绿）。
+4. 站址单一来源（P0-05 AC 全绿；出口判据，不是当前树实跑结论）。
 5. 受晒字段接通（P1-01）或明确延后并保持"未知"。
 6. 人工门为界面真人确认并剥离模型自报参数（S13，已实现）；设备切换复位旧后端（B1，已实现）；断连收跟踪环（S15，已实现）；三条均补回归用例。
 
@@ -967,7 +1037,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 
 1. 许可与署名完整（HYG CC BY-SA、外部数据清单、NOTICE）。
 2. 打包内含星表（P2-05）；从安装包冷启动通过 M1 演示。
-3. 错误码/离线/读数/截断四类诚实性用例全绿。
+3. 错误码/离线/读数/截断四类诚实性用例全绿（出口判据，不是当前树实跑结论）。
 4. 已知限制总账每条都有状态（真验/仅自测/未验证）与复跑条件。
 5. `docs/interaction-flows.md` 中落到 P0 的缺陷全部关闭；其余缺陷有归属（P1/后续）与复现步骤。
 6. 文档与汇报中不存在把未验证写成已验证的表述。
@@ -995,7 +1065,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | Q1 | `arm_manual` 是否允许会话 token 自动 arm（接收 vs 发射如何分级） | 决定 P0-09 能否成立 | L18 |
 | Q2 | 发射频段/合规边界（`MBDSDR_TX_BANDS` 未设一律拒发是否保持） | 决定发射相关演示口径 | L19 |
 | Q3 | 工具面是否全量暴露（预算裁剪保留哪些分类） | 影响误选率与 token 成本 | L20 |
-| Q4 | MCP 面是否镜像 AI 工具（82 vs 495） | 影响外部集成能力 | L21 |
+| Q4 | MCP 面是否镜像 AI 工具（83 vs 514） | 影响外部集成能力 | L21 |
 | Q5 | 本轮集成验收红线（哪些红必须清零） | 影响 M2 出口 | L22 |
 | Q6 | 过境/可见性时间基准统一口径 | 影响 P1-02 与 AI 结论一致性 | L23 |
 | Q7 | 同时 VFO 上限、日志脱敏范围 | NFR 未定项 | — |
@@ -1023,10 +1093,10 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 | 主题 | 文件 | 用途 |
 |---|---|---|
 | 已知限制（34 条） | `docs/limitations-register.md` | L1–L34，含 L18–L23 待拍板、L24–L34 模型简化 |
-| 工具面总账 | `docs/tool-availability.md` | 495 工具、404/91、五组补齐、0 项虚构 |
+| 工具面总账 | `docs/tool-availability.md` | 514 工具、406/107（另 1 环境性不可写）、五组补齐、0 项虚构 |
 | 参考机制 | `docs/reference-mechanisms.md` | 34 条机制与"不抄"清单 |
 | 星表 | `docs/star-catalog.md` | HYG 83,479、许可、性能；UI 已接线（§7 第 7 条"未接线"待补记） |
-| 时间源 | `docs/time-source.md` | 18 场景、14 条违反已修、测试纪律 |
+| 时间源 | `docs/time-source.md` | 18 场景、14 条违反项处置、测试纪律 |
 | 离线行为 | `docs/offline-behavior.md` | 联网功能 A/B 判定与 9 项修复 |
 | 错误话术 | `docs/error-catalog.md` | 稳定错误码与"下一步建议" |
 | 交互审计 | `docs/interaction-audit.md` | 127 动作、死按钮 0、置灰理由 |

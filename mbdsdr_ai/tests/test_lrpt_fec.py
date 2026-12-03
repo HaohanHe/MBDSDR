@@ -34,14 +34,16 @@ def sample_payload() -> bytes:
 
 
 @pytest.fixture
-def sample_cadu(decoder: LrptCaduDecoder, sample_payload: bytes) -> bytes:
-    """组装完整 CADU：ASM + 交织 + 加扰。"""
-    blocks = [sample_payload[i*223:(i+1)*223] for i in range(4)]
-    encoded = [decoder.rs.encode(b) for b in blocks]
-    data = decoder._interleave_4(encoded)
-    scrambled = decoder.scrambler.scramble(data)
-    asm = bytes([0x1A, 0xCF, 0xFC, 0x1D])
-    return asm + scrambled
+def sample_cadu(sample_payload: bytes) -> bytes:
+    """组装完整 CADU：**走生产编码器** ``build_cadu``。
+
+    旧实现在测试里自带一份「连续 223 字节切 4 块」的建帧逻辑，与
+    ``build_cadu`` 各写一遍——2026-11-07 生产端改成 CCSDS 往返切分
+    （``payload[j] → 块 j%4``）后，这份副本立刻漂成「测试全绿、真机全错」。
+    测试只该验语义，不该复制实现。
+    """
+    from mbdsdr_ai.lrpt_pipeline import LrptE2EPipeline
+    return LrptE2EPipeline().build_cadu(sample_payload)
 
 
 # --------------------------------------------------------------------------- #
@@ -217,9 +219,13 @@ def test_viterbi_signature_has_no_dead_depth_param():
 
     本测试防止它悄悄复活：语义是「全帧回溯」，任何滑窗深度必须先在模块
     docstring 里写明并与 SatDump chainback（cc_decoder.cpp:228-276）对齐。
+
+    参数白名单同时防「加了形参却不用」：``return_reliability`` 是
+    2026-11-07 为擦除辅助 RS 加的实参，函数体内真的用它分配/回填度量差
+    表，不属于死参数。
     """
     import inspect
     from mbdsdr_ai.lrpt_fec import viterbi_decode
     params = inspect.signature(viterbi_decode).parameters
     assert "traceback_depth" not in params
-    assert list(params) == ["soft_bits", "poly1", "poly2"]
+    assert list(params) == ["soft_bits", "poly1", "poly2", "return_reliability"]

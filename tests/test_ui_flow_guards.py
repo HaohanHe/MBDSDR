@@ -58,6 +58,10 @@ def window(isolated_profile, qtapp):
     except Exception as exc:  # noqa: BLE001 - 收尾失败必须留证，不静默
         log.warning("fixture 收尾失败（MainWindow._teardown_connection）：%s: %s",
                     type(exc).__name__, exc)
+    # 必须在 isolated_profile 撤销之前关窗：本用例把 _observer_lat/lon 设成
+    # 中性 0,0，窗口活到解释器退出才析构时，closeEvent 会走真实 HOME 把 0,0
+    # 写进用户 gui_config.json（2026-11-11 会话守卫实测抓到）。
+    w.close()
 
 
 @pytest.mark.usefixtures("qtapp", "window")
@@ -172,6 +176,27 @@ class TestUiFlowGuards:
         finally:
             panel._is_processing = False
 
+    def test_busy_local_blocks_model_call(self, window, monkeypatch):
+        """S10：本地协商在途（_local_busy）时模型路径也不得起 AIWorker。
+
+        本地能力协商分支曾排在忙锁之前：_is_processing=True 时命令栏照样
+        起 LocalWorker；反向 _local_busy=True 时模型 worker 也照起。两把锁
+        任一忙都必须拒绝（先结束的那个会提前解锁 send_btn）。
+        """
+        from types import SimpleNamespace
+        w = self._window(window)
+        panel = w.ai_panel
+        stub = SimpleNamespace(config=SimpleNamespace(api_key="test-key"))
+        monkeypatch.setattr(panel, "agent", stub)
+        panel._local_busy = True
+        panel._worker = None
+        try:
+            ret = panel._call_ai("再来一条")
+            assert ret is False, "S10：本地协商忙期间仍启动了模型 AIWorker"
+            assert panel._worker is None, "S10：第二个 AIWorker 覆盖了在途引用"
+        finally:
+            panel._local_busy = False
+
     def test_panel_submit_dispatches_single_ai_call(self, window, monkeypatch):
         """S10：面板提交曾被"信号 + 直调"派发两次，一次提交起两个 worker。"""
         import ai_panel as ap
@@ -200,18 +225,18 @@ class TestUiFlowGuards:
         assert act is not None, "视图菜单缺少「全天模式（160°）」"
         assert btn.isCheckable() and act.isCheckable()
         assert act.shortcut().toString() == "A", "菜单项应提示与视图内一致的 A 键"
-        assert "已进入" not in btn.text()
+        assert "正在" not in btn.text()
 
         # 视图状态 → 按钮 / 菜单
         sv.set_all_sky_mode(True)
         assert sv.all_sky_active
-        assert btn.isChecked() is True and "已进入" in btn.text()
+        assert btn.isChecked() is True and "正在看整片天" in btn.text()
         assert act.isChecked() is True
 
         # 按钮 → 视图状态（再次点击退出全天）
         btn.click()
         assert sv.all_sky_active is False
-        assert "已进入" not in btn.text()
+        assert "正在" not in btn.text()
         assert act.isChecked() is False
 
         # 菜单 → 视图状态
@@ -289,6 +314,16 @@ class TestUiFlowGuards:
                 self.selected_name = name
                 return True
 
+            def tracking_policy_for(self, name=None):
+                # P0-01 星历闸门（2026-11-12）：生产 tracker 有这个方法，
+                # 桩缺了就会按 no_data 全禁，_start_satellite_tracking 在
+                # 闸门处早退，停止动作永远到不了「跟踪中」。给一份新鲜星历，
+                # 让本用例继续只测「停止动作跟随跟踪状态」这一件事。
+                from mbdsdr_ai.tle_integrity import tracking_policy
+                return tracking_policy(
+                    {"tier": "fresh", "age_days": 0.1, "reason": ""},
+                    "verified")
+
             def set_downlink_freq(self, hz):
                 self.freq = float(hz)
 
@@ -297,6 +332,10 @@ class TestUiFlowGuards:
 
         monkeypatch.setattr(mw, "LoopSatTracker", _StubTracker)
         monkeypatch.setattr(w, "_poll_satellite_track", lambda: None)
+        # 模块级窗口的启动轮询可能已经建过真 tracker；不清掉的话，
+        # _start_satellite_tracking 会沿用旧实例、闸门问到的仍是 no_data，
+        # 桩永远不生效（2026-11-12 实测：这是本用例恒红的第二个原因）。
+        w._loop_sat_tracker = None
         w._observer_lat, w._observer_lon = 0.0, 0.0  # 中性示例站点
         w._start_satellite_tracking("ISS (ZARYA)", 145_800_000.0)
 

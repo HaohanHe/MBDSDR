@@ -104,6 +104,32 @@ BRIGHT_STARS: list[BrightStar] = [
     BrightStar("Ankaa",     6.5708,   -42.3060,  2.40,  1.08,     84.7, "K0III..."),  # K0III... Phe
 ]
 
+# 亮星到 HYG 主表 `hyg_id` 的对照（供搜索兜底结果查自行侧车）。
+# 生成方式：按 proper 名精确匹配 HYG v4.1，`Regor`（HYG 无 proper 名）
+# 按坐标 1″ 内吸附；54 颗全部命中，坐标差均 <0.2″。测试会复核
+# 「每颗亮星都有 id、id 不重复、按 id 取出的坐标与亮星表 1″ 内一致」。
+# 不含 EXTENSION_STARS（当前兜底搜索只遍历 BRIGHT_STARS）。
+BRIGHT_STAR_HYG_IDS: Dict[str, int] = {
+    "Sirius": 32263, "Canopus": 30365, "Arcturus": 69451, "Vega": 90979,
+    "Capella": 24549, "Rigel": 24378, "Procyon": 37173,
+    "Betelgeuse": 27919, "Achernar": 7574, "Hadar": 68483,
+    "Altair": 97338, "Acrux": 60530, "Aldebaran": 21368,
+    "Antares": 80519, "Spica": 65269, "Pollux": 37718,
+    "Fomalhaut": 113008, "Deneb": 101767, "Mimosa": 62239,
+    "Regulus": 49528, "Adhara": 33492, "Castor": 36744,
+    "Shaula": 85665, "Gacrux": 60893, "Bellatrix": 25273,
+    "Elnath": 25364, "Miaplacidus": 45106, "Alnilam": 26246,
+    "Alnair": 108922, "Regor": 39840, "Alioth": 62757,
+    "Alnitak": 26662, "Dubhe": 53905, "Mirfak": 15824,
+    "Wezen": 34354, "Kaus Australis": 89906, "Alkaid": 67088,
+    "Avior": 40921, "Sargas": 85965, "Menkalinan": 28288,
+    "Alhena": 31601, "Peacock": 100425, "Alphard": 46259,
+    "Polaris": 11734, "Hamal": 9861, "Diphda": 3413,
+    "Alpheratz": 676, "Mirach": 5436, "Algieba": 50440,
+    "Denebola": 57459, "Algol": 14540, "Mizar": 65173,
+    "Naos": 39318, "Ankaa": 2076,
+}
+
 
 def mag_to_lux(vmag: float) -> float:
     """照度 E(lux) = 10.7646e4/R2AS^2 * 10^(-0.4*vmag)（Pogson 定律）。"""
@@ -147,8 +173,10 @@ def culture_label(name: str) -> str:
 # ---------------------------------------------------------------------------
 # 光害可见性口径（**唯一事实源**）
 # ---------------------------------------------------------------------------
-# 裸眼极限星等基线：Bortle<=3（暗空）按 6.5 等，每高一档降 0.35 等
-# （Bortle 9 城市天 ≈ 4.4 等，Stellarium StelSkyDrawer 同语义）。
+# 裸眼极限星等基线：**Bortle 3 为 6.5 等**，每档 -0.35 等，上下都不截断
+# （Bortle 1 暗空 ≈ 7.2 等，Bortle 9 城市天 ≈ 4.4 等，Stellarium
+# StelSkyDrawer 同语义）。Bortle 1/2 当初被 max(0, bortle-3) 夹成与 3 同值，
+# 于是把光害从 3 调到 1 画面一颗星都不多（P1-46），此处按同一线性律放开。
 # 所有"这颗星画不画/点不点得中"的门都必须走 naked_eye_limit_mag()，
 # 不许在别处复制这条公式（历史上 star_catalog.py 曾自带一份同式副本，
 # 改一处漏一处就会让绘制门与拾取门各说各话）。
@@ -163,12 +191,14 @@ MAG_SPAN_TO_FULL_BRIGHT = 8.0
 def naked_eye_limit_mag(bortle: int = DEFAULT_BORTLE) -> float:
     """光害等级 → 裸眼极限星等（天顶方向）。
 
-    Bortle<=3 时恒为 6.5；更高光害按 0.35 等/档递减。这是**唯一**定义，
-    绘制层（``star_draw``/``star_draw_many``）与星表 LOD 层
-    （``star_catalog``）都调用本函数。
+    以 Bortle 3 = 6.5 等为基线，每档 -0.35 等，**1..9 全程单调**：
+    Bortle 1 = 7.2、2 = 6.85、3 = 6.5、…、9 = 4.4。更暗的天空必须露出
+    更暗的恒星，不能把 Bortle 1/2 夹成与 3 同值（否则光害设置在最该
+    体现差别的暗空区间完全失效）。这是**唯一**定义，绘制层
+    （``star_draw``/``star_draw_many``）与星表 LOD 层（``star_catalog``）
+    都调用本函数。
     """
-    return NAKED_EYE_LIMIT_SCALE - NAKED_EYE_BORTLE_SLOPE * max(
-        0, int(bortle) - 3)
+    return NAKED_EYE_LIMIT_SCALE - NAKED_EYE_BORTLE_SLOPE * (int(bortle) - 3)
 
 
 def bortle_dim_factor(bortle: float) -> float:
@@ -291,6 +321,39 @@ def bv_to_rgb_many(bv) -> tuple:
     rgb = np.trunc(rgb).astype(np.int64)     # 与 int() 一致（值域全非负）
     rgb[bad] = (255, 255, 255)
     return rgb[:, 0], rgb[:, 1], rgb[:, 2]
+
+
+def saturate_for_brightness_many(bright) -> tuple:
+    """可视亮度 → 星色饱和度系数（0..1，1 = 保留原色，0 = 纯白）。
+
+    为什么需要这一步：星表里有三分之一的恒星 B-V >= 1.0，映射成
+    (255,210,130)..(255,150,80) 的满饱和橙色。按满饱和画出来，整片天就是
+    "一堆橙红点"—— 这不符合肉眼所见。暗视觉（scotopic）下色觉几乎失效，
+    人眼看到的暗星基本是白色或极淡的色调，只有亮星才看得出橙/蓝。
+    Stellarium 的 saturation 参数是同一思路。
+
+    口径：0 等左右（bright≈1）保留 100% 颜色，6.5 等（bright≈0）压到 10%，
+    中间按 bright 的 0.70 次幂过渡（暗端更平，避免"突然变白"的断层）。
+    """
+    # nan_to_num 不能省：上游一旦给了 NaN，np.clip 会原样留着，
+    # power(NaN) 再传进颜色计算，整帧星色一起变坏（测试钉住）。
+    raw = np.nan_to_num(np.asarray(bright, dtype=float).reshape(-1),
+                        nan=0.0, posinf=1.0, neginf=0.0)
+    b = np.clip(raw, 0.0, 1.0)
+    return 0.10 + 0.90 * np.power(b, 0.70)
+
+
+def desaturate_rgb_many(r, g, b, sat) -> tuple:
+    """把颜色按饱和度系数向白插值：``out = 255 - (255 - c) * sat``。"""
+    s = np.clip(np.asarray(sat, dtype=float).reshape(-1), 0.0, 1.0)[:, None]
+    rgb = np.stack([
+        np.asarray(r, dtype=float).reshape(-1),
+        np.asarray(g, dtype=float).reshape(-1),
+        np.asarray(b, dtype=float).reshape(-1),
+    ], axis=1)
+    out = 255.0 - (255.0 - rgb) * s
+    out = np.clip(np.round(out), 0.0, 255.0).astype(np.int64)
+    return out[:, 0], out[:, 1], out[:, 2]
 
 
 def star_draw_many(vmag, bortle: int = DEFAULT_BORTLE) -> tuple:

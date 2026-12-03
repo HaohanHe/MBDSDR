@@ -78,23 +78,37 @@
     "lrpt_meteor_real_soft_0.f32": {
       "provenance": "external-truth",
       "source_name": "TU Berlin lar-tech/satellite-decoder meteor_m2_72k.wav（真录派生软比特）",
-      "sha256": "3353bd9fc45481718b2830cd9f5d399fa7e71c37d6ace9f7463a6c0db081a9be",
-      "derivation": "https://raw.githubusercontent.com/lar-tech/satellite-decoder/main/data/meteor_m2_72k.wav（SHA-256 c8be339e69db2b192f852c8ab5d2cb7c7b547552bab41fadd584e0296df0cdf8）真录过境导出软比特",
-      "date": "2026-11-03"
+      "sha256": "1cd8665b31a1cba5b51c4583c7c64d40fea6a8a467897433b89e86e97e6e4167",
+      "derivation": "https://raw.githubusercontent.com/lar-tech/satellite-decoder/main/data/meteor_m2_72k.wav（SHA-256 c8be339e69db2b192f852c8ab5d2cb7c7b547552bab41fadd584e0296df0cdf8）真录过境导出软比特；2026-11-07 重取帧（sym_index=114110, variant=swap+inv）——旧帧的真值被法证证明为 RS 误纠",
+      "date": "2026-11-07"
     },
     "lrpt_meteor_real_soft_1.f32": {
       "provenance": "external-truth",
       "source_name": "TU Berlin lar-tech/satellite-decoder meteor_m2_72k.wav（真录派生软比特）",
-      "sha256": "38bd96067b9f31608eb3b471fe4d5e391d428020da3c83c0e25857fd8b536f17",
-      "derivation": "同上真录；第二帧候选（candidate=5, variant=swap+inv），见 lrpt_meteor_real_soft_manifest.json",
-      "date": "2026-11-03"
+      "sha256": "f8f96a932b191a9e9830298007e4844743c6fabf1a44b8fe9fc17875b57b23ad",
+      "derivation": "同上真录；2026-11-07 重取帧（sym_index=187838, variant=swap+inv），见 lrpt_meteor_real_soft_manifest.json",
+      "date": "2026-11-07"
     },
     "lrpt_meteor_real_soft_manifest.json": {
       "provenance": "self-generated",
       "source_name": "仓内脚本对 TU Berlin 真录软比特生成的清单",
-      "sha256": "05d526d7d5a994b4881ed07be5cfb35958747ff08ea87baafe75ff4cc5bf679a",
-      "derivation": "由真录导出的软比特之后，仓内生成的元数据清单（n_soft/candidate/variant/rs_errors）；描述外部真值，但文件本身非外部产出",
-      "date": "2026-11-03"
+      "sha256": "f937ccb138bbfc1f8f4d588ab24f4441ab014146eb5666672192f58600ced2a4",
+      "derivation": "由真录导出的软比特之后，仓内生成的元数据清单（n_soft/sym_index/variant/rs_errors/erasures_used）；描述外部真值，但文件本身非外部产出。2026-11-07 随帧重钉，解码口径改为 woven + 擦除辅助 + 伴随式验证",
+      "date": "2026-11-07"
+    },
+    "lrpt_meteor_content_golden.json": {
+      "provenance": "external-truth",
+      "source_name": "meteor_decode (dbdexter-dev, MIT) @e7ca456 独立 JPEG 解码像素",
+      "sha256": "0adcb3b78633e94587cbdae2064cc6bc2876398f2b269f00441013cb0cafad2f",
+      "derivation": "TU Berlin meteor_m2_72k.wav（SHA-256 c8be339e…）→ meteor_demod 8-bit soft-QPSK → meteor_decode（独立 Viterbi/RS/JPEG，commit e7ca456ea969dc4834b5544c3789de1dd5d2f663）；instrumented process_mpdu 每 MPDU 落 identical-bit 记录（entropy + 14×8×8 像素），我方对同一 entropy 逐块对拍 35178 块中 35177 块 MAD<2（地板~0.5），1 块边际流分叉排除；挑 60 条全块吻合记录钉成 fixture。pixels_hex 是 meteor_decode 输出（非我方编码器自生成），entropy_hex 是独立 FEC 链回收的真录派生输入。生成脚本 D:/mbdsdr/output/_make_lrpt_content_golden.py（仓库外）。用途：tests/test_lrpt_meteor_content_golden.py 像素域回归——揪出 zigzag 逆置换 + 双重 +128 两处 round-trip 照不到的真 bug",
+      "date": "2026-11-08"
+    },
+    "celestial_ofdate_golden.json": {
+      "provenance": "external-truth",
+      "source_name": "skyfield 1.54 · precessionlib.compute_precession（IAU 2006 四角度式）",
+      "sha256": "e911e252285ad269d67da94d180810d5bd2ebd78fcbb2068d79f15ff9b5a46d4",
+      "derivation": "对 Skyfield 的 precessionlib.compute_precession(jd_tt) 逐元素取矩阵，并把它左乘 5 颗恒星的 ICRS 单位向量后换成 of-date 赤经/赤纬（纯岁差，不含章动/自行/光行差），与仓库 precession_matrix 的职责严格对齐。生成脚本 D:/mbdsdr/output/tmp/gen_ofdate_golden.py（仓库外，不进版本控制）。用途：tests/test_celestial_precession_truth.py 的绝对位置回归——2026-11-06 修掉了岁差矩阵转轴(rot_x→rot_y)+左手基缺变换，旧值偏差 0.31°。",
+      "date": "2026-11-06"
     }
   }
 }

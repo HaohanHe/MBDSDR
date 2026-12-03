@@ -89,7 +89,7 @@ def isolated_persisted_state(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def main_window(qapp, isolated_persisted_state):
+def main_window(qapp, isolated_profile, isolated_persisted_state):
     from main_window import MainWindow
     w = MainWindow()
     w.show()
@@ -101,6 +101,53 @@ def main_window(qapp, isolated_persisted_state):
         log.warning("fixture 收尾失败（MainWindow._disconnect）：%s: %s",
                     type(exc).__name__, exc)
     w.close()
+
+
+# ---------------------------------------------------------------------------
+class TestSpatialExportEntry:
+    """文件 → 导出头显观测包：菜单项存在，且真的交给共用壳模块。"""
+
+    @staticmethod
+    def _file_menu(window):
+        for act in window.menuBar().actions():
+            if act.text().startswith("文件"):
+                return act.menu()
+        return None
+
+    def test_file_menu_has_export_spatial_action(self, main_window):
+        menu = self._file_menu(main_window)
+        assert menu is not None, "没有文件菜单"
+        texts = [a.text() for a in menu.actions()]
+        assert "导出头显观测包..." in texts
+
+    def test_action_delegates_to_shared_shell(self, main_window, monkeypatch):
+        """点菜单项必须调 desktop.spatial_export（CLI 同一份实现），
+        而不是在窗口里另写一套导出。"""
+        import desktop.spatial_export as shell
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+        calls = []
+
+        def _fake_export(archive, out_dir, **kwargs):
+            calls.append((archive, out_dir))
+            return True, "已导出：/tmp/bundle.json"
+
+        monkeypatch.setattr(shell, "export_spatial_bundle", _fake_export)
+        monkeypatch.setattr(
+            QFileDialog, "getOpenFileName",
+            staticmethod(lambda *a, **k: ("/tmp/obs.observation.json", "")))
+        monkeypatch.setattr(
+            QFileDialog, "getExistingDirectory",
+            staticmethod(lambda *a, **k: "/tmp/out"))
+        monkeypatch.setattr(
+            QMessageBox, "information",
+            staticmethod(lambda *a, **k: QMessageBox.Ok))
+
+        action = next(a for a in self._file_menu(main_window).actions()
+                      if a.text() == "导出头显观测包...")
+        action.trigger()
+
+        assert calls == [("/tmp/obs.observation.json", "/tmp/out")]
 
 
 # ---------------------------------------------------------------------------
@@ -119,20 +166,38 @@ class TestThreeColumnSplitter:
         assert main_window._main_splitter.handleWidth() == expect
 
     def test_three_panes_present(self, main_window):
-        """左栏 / 中栏 / 右栏三个子 widget 都在。"""
-        children = main_window._main_splitter.children()
-        widgets = [c for c in children if isinstance(c, QSplitter)]
+        """左栏 / 中栏 / 右栏三个子 widget 都在。
+
+        右栏外面还有一层 ``rightColumnHost``（c204e945 引入的两种形态容器：
+        QStackedLayout 里 0=展开态长列、1=48px 图标条）。这里必须点名这一层
+        本身：若只断言「right_tab 的父件就是 splitter 第 2 栏」，把这层拆掉
+        也照样绿，回归就被吃掉了。
+        """
         # addWidget 的三个直接子 widget
         sp = main_window._main_splitter
+        assert sp.count() == 3
         assert sp.widget(0) is main_window.left_tab
-        assert sp.widget(2) is main_window.right_tab
+        host = sp.widget(2)
+        assert host is main_window._right_stack_host
+        assert host.objectName() == "rightColumnHost"
+        assert host.layout() is main_window._right_stack
+        # 两种形态都在这一层里，顺序固定：展开态长列 / 收窄态图标条
+        assert main_window._right_stack.count() == 2
+        assert main_window._right_stack.widget(0) is main_window._right_col
+        assert main_window._right_stack.widget(1) is main_window.right_strip
+        # right_tab 不是 splitter 的直接子件：host → rightColumn → right_tab
+        assert main_window.right_tab.parent() is main_window._right_col
 
     def test_left_tab_has_sky_tabs(self, main_window):
         texts = [main_window.left_tab.tabText(i)
                  for i in range(main_window.left_tab.count())]
-        # 定轨去功能化（iron rule）：左栏只有这三个页签。
-        for expected in ("星象仪模式", "卫星跟踪", "频谱"):
+        # 定轨去功能化（iron rule）：左栏只留工作面两个页签。
+        # 卫星跟踪 2026-11-10 用户要求移到右栏（「卫星追踪，你应该往右边放」），
+        # 不再占左栏页签位置。
+        for expected in ("星象仪模式", "频谱"):
             assert expected in texts, f"左栏缺页签 {expected}: {texts}"
+        assert "卫星跟踪" not in texts, (
+            f"卫星跟踪应挂右栏（2026-11-10 用户裁决），不该在左栏: {texts}")
         # 守卫：任何页签文本都不得含"定轨"——定轨只能由用户开口触发，
         # 绝不在 UI 上作为功能位/页签出现（用户明确要求，最高优先级）。
         assert not any("定轨" in t for t in texts), \
@@ -141,17 +206,30 @@ class TestThreeColumnSplitter:
     def test_right_tab_has_core_apps(self, main_window):
         texts = [main_window.right_tab.tabText(i)
                  for i in range(main_window.right_tab.count())]
-        for expected in ("控制", "状态", "AI 助手", "扫频", "调制识别",
-                          "设备", "增益"):
+        for expected in ("控制", "状态", "AI 智能体", "卫星跟踪", "扫频",
+                          "调制识别", "设备", "增益"):
             assert expected in texts, f"右栏缺页签 {expected}: {texts}"
 
-    def test_right_panels_wrapped_in_scrollarea(self, main_window):
-        """右栏每个页签内容都是无框 QScrollArea（纵向可滚）。"""
+    def test_right_panels_stack_in_one_scroll_column(self, main_window):
+        """右栏是一根可滚动长列（SDR++ 侧栏形态），不是"一页签一滚动区"。
+
+        2026-11-10 用户裁决：侧栏要能一路滚下去，而不是一次只活一个页签。
+        因此只有一个 QScrollArea（RightColumn 本身），每个面板直接作为
+        可折叠的一节，不再各自套一层滚动区。
+        """
         from PySide6.QtCore import Qt
-        for i in range(main_window.right_tab.count()):
-            w = main_window.right_tab.widget(i)
-            assert isinstance(w, QScrollArea), f"页签 {i} 内容应为 QScrollArea"
-            assert w.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+        from PySide6.QtWidgets import QScrollArea
+        col = main_window.right_tab
+        assert isinstance(col, QScrollArea), "右栏本体应是唯一滚动区"
+        assert col.horizontalScrollBarPolicy() == Qt.ScrollBarAsNeeded
+        assert col.verticalScrollBarPolicy() == Qt.ScrollBarAsNeeded
+        for i in range(col.count()):
+            w = col.widget(i)
+            assert w is not None and not isinstance(w, QScrollArea), \
+                f"第 {i} 节不应再套一层 QScrollArea"
+            assert col.isAncestorOf(w), f"第 {i} 节不在长列里"
+        # 后面的节默认折叠，避免 19 个面板的轮询同时跑
+        assert col.count() > 2
 
     def test_splitter_sizes_resizable(self, main_window):
         """QSplitter 可 setSizes（用户拖宽生效；受最小宽约束，不要求精确像素）。"""
@@ -224,9 +302,20 @@ class TestSpectrumSplitter:
         expect = int(tokens().SIZE["splitter_handle"])
         assert main_window.spectrum._splitter.handleWidth() == expect
 
-    def test_double_click_reset_does_not_crash(self, main_window):
+    def test_double_click_reset_restores_token_ratio(self, main_window):
+        """双击复位必须真的按 tokens 的 FFT/瀑布比例重排，不是「不崩就算过」。"""
+        from tokens import tokens
+        sp = main_window.spectrum._splitter
+        sp.setSizes([10, max(10, sp.height() - 10)])   # 先拨成明显偏离的比例
         main_window.spectrum.reset_splitter()
-        assert True
+        sizes = sp.sizes()
+        assert len(sizes) == 2 and sum(sizes) > 0, sizes
+        fft = float(tokens().RATIO["spectrum_fft"])
+        wf = float(tokens().RATIO["spectrum_wf"])
+        want = fft / (fft + wf)
+        got = sizes[0] / sum(sizes)
+        assert abs(got - want) < 0.1, (
+            f"复位后 FFT 占比 {got:.3f} ≠ tokens {want:.3f}（sizes={sizes}）")
 
 
 # ---------------------------------------------------------------------------
@@ -367,6 +456,29 @@ class TestPlanetariumSkyVisibility:
             main_window.showNormal()
             main_window.show()
             _pump(qapp, 50)
+
+
+class TestDeviceGatewaySpectrumFrame:
+    """网关 `/spectrum` 的唯一来源：主窗真实帧；没有帧必须是 None。"""
+
+    def test_none_until_live_then_clears(self, main_window):
+        import numpy as np
+
+        gen = main_window.spectrum.generator
+        gen.clear_data()
+        assert main_window._device_spectrum_frame() is None
+
+        gen.push_iq(np.ones(1024, dtype=np.complex64), 100e6, 2.4e6)
+        frame = main_window._device_spectrum_frame()
+        assert frame is not None
+        assert frame["center_freq_hz"] == 100e6
+        assert frame["sample_rate_hz"] == 2.4e6
+        assert frame["source"] == "live"
+        assert frame["captured_monotonic"] == gen.last_frame_monotonic
+        assert len(frame["powers_db"]) == gen.num_bins
+
+        gen.clear_data()
+        assert main_window._device_spectrum_frame() is None
 
 
 if __name__ == "__main__":

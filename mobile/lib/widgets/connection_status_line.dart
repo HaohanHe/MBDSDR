@@ -28,18 +28,35 @@ class ConnectionStatusLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final liveAudioErrorMessage = radio is LiveAudioStatusSource
+        ? (radio as LiveAudioStatusSource).liveAudioErrorMessage
+        : null;
+    final hasLiveAudioError =
+        radio.status == ConnectionStatus.connected &&
+        liveAudioErrorMessage != null;
+    // Audio output health is not transport health. Always derive the primary line from
+    // transport; a connected stream may add a separate warning without replacing it.
     final (String text, Color dotColor) = switch (radio.status) {
       ConnectionStatus.connected => (
-          l10n.statusConnected,
-          AppTokens.success.withValues(alpha: 0.8),
-        ),
-      ConnectionStatus.connecting => (l10n.statusConnecting, AppTokens.textSecondary),
-      ConnectionStatus.reconnecting => (l10n.statusReconnecting, AppTokens.textSecondary),
+        l10n.statusConnected,
+        AppTokens.success.withValues(alpha: 0.8),
+      ),
+      ConnectionStatus.connecting => (
+        l10n.statusConnecting,
+        AppTokens.textSecondary,
+      ),
+      ConnectionStatus.reconnecting => (
+        l10n.statusReconnecting,
+        AppTokens.textSecondary,
+      ),
       ConnectionStatus.error => (
-          _trimmedError(l10n, radio.errorMessage),
-          AppTokens.warning,
-        ),
-      ConnectionStatus.disconnected => (l10n.statusDisconnected, AppTokens.textAt(AppTokens.textAlphaFaint)),
+        _trimmedError(l10n, radio.errorMessage),
+        AppTokens.warning,
+      ),
+      ConnectionStatus.disconnected => (
+        l10n.statusDisconnected,
+        AppTokens.textAt(AppTokens.textAlphaFaint),
+      ),
     };
 
     return Row(
@@ -64,12 +81,32 @@ class ConnectionStatusLine extends StatelessWidget {
             ),
           ),
         ),
+        if (hasLiveAudioError) ...<Widget>[
+          const SizedBox(width: AppTokens.spacingM),
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: AppTokens.annotationFontSize,
+            color: AppTokens.warning,
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          Flexible(
+            child: Text(
+              _trimmedError(l10n, liveAudioErrorMessage, fallback: '实时音频输出失败'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTokens.auxiliary.copyWith(
+                fontSize: AppTokens.annotationFontSize,
+                color: AppTokens.warning,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 
-  String _trimmedError(AppLocalizations l10n, String? msg) {
-    if (msg == null || msg.isEmpty) return l10n.statusConnectFailed;
+  String _trimmedError(AppLocalizations l10n, String? msg, {String? fallback}) {
+    if (msg == null || msg.isEmpty) return fallback ?? l10n.statusConnectFailed;
     final String oneLine = msg.replaceAll('\n', ' ').trim();
     return oneLine.length > _errorMaxChars
         ? '${oneLine.substring(0, _errorMaxChars)}…'

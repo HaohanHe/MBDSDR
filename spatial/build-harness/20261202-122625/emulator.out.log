@@ -1,0 +1,175 @@
+12:26:27.837 INFO         | Get AccelToolPath: C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\hwAccelTool\hwAccelSetup.exe, Run AccelTool.
+
+12:26:27.837 INFO         | hyperv is enable ,nothing todo
+
+12:26:27.838 INFO         | checkStatusAndRunAccel return 1
+
+12:26:27.838 INFO         | Android emulator version 6.2.1.0 (build_id 2611101711) (CL:N/A)
+12:26:27.839 INFO         | get avd root dir use env ANDROID_AVD_HOME:C:\Users\鍖楃殑鐭縗.pico\avd
+12:26:27.839 INFO         | get avd root dir finaly return :C:\Users\鍖楃殑鐭縗.pico\avd
+main-emulator.cpp avd folder is D:/PICO-EMULATOR/pico-avd/Pico_6_2.avd
+12:26:27.839 INFO         | getSdkRootDirectoryByEnv use env ANDROID_HOME:C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images
+12:26:27.839 INFO         | getSdkRootDirectory use getSdkRootDirectoryByEnv finaly === return:C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images
+12:26:27.839 INFO         | Found systemPath C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images\system-images
+log__save config init
+LogSaveConfig======   initialize currentLogFile  C:\tmp\\AndroidEmulator\qemu-log\emu-20261202-122635.log
+12:26:35.520 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_PARSEOPTIONS | detail=QEMU2 glue started parsing launcher and Android options
+12:26:35.521 INFO         | getSdkRootDirectoryByEnv use env ANDROID_HOME:C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images
+12:26:35.521 INFO         | getSdkRootDirectory use getSdkRootDirectoryByEnv finaly === return:C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images
+12:26:35.521 INFO         | get avd root dir use env ANDROID_AVD_HOME:C:\Users\鍖楃殑鐭縗.pico\avd
+12:26:35.521 INFO         | get avd root dir finaly return :C:\Users\鍖楃殑鐭縗.pico\avd
+_avdInfo_getSearchPaths; sdk root path is:C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images
+12:26:35.529 INFO         | getUser Directory userDir use current relative directory ====== return C:\Users\鍖楃殑鐭縗picoAvdConfig
+
+12:26:35.529 INFO         | getUser Directory finaly userDir  ====== return C:\Users\鍖楃殑鐭縗picoAvdConfig
+
+12:26:35.599 INFO         | getBuildPropValue:ro.system.build.version.sdk =  36
+12:26:35.599 INFO         | release patch, versionSdk: 36
+
+12:26:35.630 INFO         | IPv4 server found: 10.75.82.72
+12:26:35.633 INFO         | Ignore IPv6 address: 80b0:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 80b0:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 80b0:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 70b6:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 70b6:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 70b6:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 60bc:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 60bc:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 60bc:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 28cc:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 28cc:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.633 INFO         | Ignore IPv6 address: 28cc:cd87:ec01:0:80b0:cd87:ec01:0
+12:26:35.634 INFO         | getBuildPropValue:houdini.time =  20270501
+12:26:35.636 INFO         | getBuildPropValue:persist.pvr.isoversea =  0
+12:26:35.651 INFO         | Windows unhandled exception filter registered!
+12:26:35.651 INFO         | Storing crashdata in: C:\tmp\\AndroidEmulator\emu-crash-6.2.1.db, detection is enabled for process: 41652
+12:26:35.652 INFO         | Checking system compatibility:
+12:26:35.652 INFO         |   Checking: hasCompatibleHypervisor
+12:26:35.654 INFO         |      Ok: Hypervisor compatibility to run avd: `Pico_6_2` are met
+12:26:35.654 INFO         |   Checking: hasSufficientSystem
+12:26:35.654 INFO         |      Ok: System requirements to run avd: `Pico_6_2` are met
+12:26:35.654 INFO         |   Checking: hasSufficientHwGpu
+12:26:35.654 INFO         |      Ok: Hardware GPU compatibility checks are not required
+12:26:35.654 INFO         |   Checking: hasSufficientDiskSpace
+12:26:35.654 INFO         |      Ok: Disk space requirements to run avd: `Pico_6_2` are met
+12:26:35.657 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGENERAL | detail=Preparing persistent state and storage-backed runtime resources
+12:26:35.658 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITACCEL | detail=Initializing CPU acceleration and cache prerequisites
+12:26:35.683 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGPU | detail=Finalizing GPU mode, renderer selection, and display integration
+12:26:35.683 INFO         | getBuildPropValue:ro.build.flavor =  picosdk_spaceos_x86_64-user
+12:26:35.683 INFO         | TrackingEventClient::TrackingEventClient
+12:26:35.683 INFO         | TrackingEventClient workFunction
+12:26:35.683 INFO         | TrackingEventClient workFunction port 53258
+12:26:35.683 INFO         | TrackingEventClient start Client launcherDirectory C:\Users\鍖楃殑鐭縗.pico\6.2\emulator
+12:26:36.183 INFO         | getBuildPropValue:ro.product.name =  swan
+12:26:36.222 INFO         | read pico.displayMode=0, set PicoMonocularType.
+12:26:36.224 INFO         | Guest Driver: Auto (ext controls)
+library_mode angle_indirect gpu mode angle_indirect
+12:26:36.225 INFO         | Initializing hardware OpenGLES emulation support
+12:26:36.227 INFO         | HealthMonitor disabled.
+12:26:36.227 INFO         | SharedLibrary::open for [vulkan-1.dll]
+
+12:26:36.227 INFO         | SharedLibrary::open for [vulkan-1.dll]: not found in map, open for the first time
+
+12:26:36.227 INFO         | SharedLibrary::open for [vulkan-1.dll] (win32): call LoadLibraryA
+
+12:26:36.229 INFO         | SharedLibrary::open succeeded for [vulkan-1.dll]. File name: [C:\Windows\SYSTEM32\vulkan-1.dll]
+
+12:26:36.229 INFO         | Added library: vulkan-1.dll
+12:26:36.345 INFO         | Selecting Vulkan device: NVIDIA GeForce RTX 5060 Laptop GPU, Version: 1.4.325
+12:26:36.345 INFO         | Enabling VK_EXT_robustness2 (1 1 1).
+12:26:36.392 INFO         | SharedLibrary::open for [libGLESv2.dll]: not found in map, open for the first time
+
+12:26:36.392 INFO         | SharedLibrary::open for [libGLESv2.dll] (win32): call LoadLibraryA
+
+12:26:36.394 INFO         | SharedLibrary::open succeeded for [libGLESv2.dll]. File name: [C:\Users\北的矿\.pico\6.2\emulator\lib64\gles_angle\libGLESv2.dll]
+
+12:26:36.394 INFO         | SharedLibrary::open for [libEGL.dll]: not found in map, open for the first time
+
+12:26:36.394 INFO         | SharedLibrary::open for [libEGL.dll] (win32): call LoadLibraryA
+
+12:26:36.395 INFO         | SharedLibrary::open succeeded for [libEGL.dll]. File name: [C:\Users\北的矿\.pico\6.2\emulator\lib64\gles_angle\libEGL.dll]
+
+12:26:36.513 INFO         | Initializing VkEmulation features:
+12:26:36.513 INFO         |     glInteropSupported: true
+12:26:36.513 INFO         |     useDeferredCommands: true
+12:26:36.513 INFO         |     createResourceWithRequirements: true
+12:26:36.513 INFO         |     useVulkanComposition: false
+12:26:36.513 INFO         |     useVulkanNativeSwapchain: false
+12:26:36.513 INFO         |     enable guestRenderDoc: false
+12:26:36.513 INFO         |     ASTC LDR emulation mode: Gpu
+12:26:36.513 INFO         |     ASTC HDR emulation mode: Gpu
+12:26:36.513 INFO         |     enable ETC2 emulation: true
+12:26:36.513 INFO         |     enable Ycbcr emulation: false
+12:26:36.513 INFO         |     guestVulkanOnly: false
+12:26:36.513 INFO         |     useDedicatedAllocations: true
+12:26:36.514 INFO         | Graphics Adapter Vendor Google (Google Inc. (NVIDIA))
+12:26:36.514 INFO         | Graphics Adapter Android Emulator OpenGL ES Translator Adreno (TM) 740 (ANGLE (NVIDIA, Vulkan 1.4.325 (NVIDIA NVIDIA GeForce RTX 5060 Laptop GPU (0x00002D19)), NVIDIA-591.86.0.0))
+12:26:36.514 INFO         | Graphics API Version OpenGL ES 3.0 V@0772.0 (OpenGL ES 3.2.0 (ANGLE 2.1.24113 git hash: 4362d7189c46))
+12:26:36.514 INFO         | Graphics API Extensions GL_OES_EGL_sync GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_texture_float GL_OES_texture_float_linear GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth_texture GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_packed_depth_stencil GL_OES_vertex_half_float GL_OES_standard_derivatives GL_OES_texture_npot GL_OES_rgb8_rgba8 GL_OVR_multiview GL_OVR_multiview2 GL_OVR_multiview_multisampled_render_to_texture GL_EXT_multisampled_render_to_texture GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 GL_EXT_texture_buffer GL_OES_texture_buffer GL_EXT_draw_buffers_indexed GL_EXT_clip_cull_distance GL_OES_surfaceless_context EGL_KHR_surfaceless_context GL_KHR_texture_compression_astc_ldr GL_EXT_copy_image GL_ANDROID_extension_pack_es31a 
+12:26:36.514 INFO         | Graphics Device Extensions N/A
+12:26:36.519 INFO         | Could not open C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images\system-images\VerifiedBootParams.textproto: No such file or directory
+12:26:36.520 INFO         | Sending adb public key [QAAAALPMbvqFPTNySyzlrTfikjplCBwfwIfIMz6RRPqFkOxBy6pjgl6qTitwRxUbaTEGnm81u665TrCKpGPivW5hPquD58ujGPwm0j0nGokuIVf+udI6OyqLpQpc75xj5UIa19Q8lm9YPW5EFoF5JC/X7TntY62UpmpC2jZ3MFZKuECJTjvgeNlvm21TnKvAi4oWMutRpLfcBBAHXc8nvomKJG4E+Es2Kd8bKI2kspk/+wlzwdmHXPxMYlS/QBDu+CLQYyK1bu5Qoic0jMm2NIMTJjEUY1IpAIHzxYNQatm9cbXmKC+/wTPZHOFruPXzRtji8gRXPWwTqRzayz6/OnOFG5FetCzuCzeDU1wSSIU9O9ri4wmCSJLnkhgofsDumYtAvdDifn7WgH8HoAtSviZpM5pktztoyzo5t4phNeLuyROQx0GK7oekB7Q/qG8D3Y/qmGOD5RmruTowNHJUxOLS8EMz32woQelruu2Pp0qqZZG02XIs9oRrvdorxbR7Bkq3qYKSMV8t6nMYLdaNo5k5Wxx1umrYA46uhievRTWClYz89IpvOJDuUvKbEmlpk9F142oqIOeuxzxuVi5u0iX2MZ5aw4MlVrtNFc7+9l49S+X/XrNRe1eDg8WT1WrnROn+sD7dz5I7Ho/6WQDaWldtrgajievfhboMYCPuaB79iJi6M5ThGgEAAQA= @unknown]
+12:26:36.536 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGENERAL | detail=Generating hardware-qemu.ini and finalizing QEMU launch arguments
+12:26:36.539 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_PARSEOPTIONS | detail=QEMU main started parsing backend command line arguments
+12:26:36.540 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_INITGENERAL | detail=QEMU main entered core machine and device initialization
+WHPX: setting APIC emulation mode in the hypervisor
+Windows Hypervisor Platform accelerator is operational
+12:26:36.599 WARNING      | AdbInterface platformPath no root specified: 
+12:26:36.910 WARNING      | saveSnToFile ------sn is null, return
+host doesn't support requested feature: CPUID.07H:EBX.tsc-adjust [bit 1]
+host doesn't support requested feature: CPUID.07H:EBX.tsc-adjust [bit 1]
+host doesn't support requested feature: CPUID.07H:EBX.tsc-adjust [bit 1]
+host doesn't support requested feature: CPUID.07H:EBX.tsc-adjust [bit 1]
+host doesn't support requested feature: CPUID.07H:EBX.tsc-adjust [bit 1]
+host doesn't support requested feature: CPUID.07H:EBX.tsc-adjust [bit 1]
+12:26:37.143 INFO         | Monitoring duration of emulator setup.
+12:26:37.145 INFO         | Sending message to ADB server: host:emulator:5555
+12:26:37.148 INFO         | Using security allow list from: C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\lib\emulator_access.json
+12:26:37.157 INFO         | The active JSON Web Key Sets can be found here: C:\Users\鍖楃殑鐭縗AppData\Local\Temp\avd\pico_running\41652\jwks\877bb436-7817-4c28-90e3-062918232a88\active.jwk
+12:26:37.158 INFO         | Scanning C:\Users\鍖楃殑鐭縗AppData\Local\Temp\avd\pico_running\41652\jwks\877bb436-7817-4c28-90e3-062918232a88 for jwk keys.
+12:26:37.160 INFO         | Started GRPC server at 127.0.0.1:8554, security: Local, auth: +token
+12:26:37.163 INFO         | Advertising in: C:\Users\鍖楃殑鐭縗AppData\Local\Temp\avd\pico_running\pid_41652.ini
+12:26:37.190 INFO         | wf EmulatorWindow: setup get Max fps: 60
+12:26:37.190 INFO         | Setting display: 0 configuration to: 2160x2158, dpi: 320x320 
+12:26:37.190 INFO         | Setting display: 1 configuration to: 2160x2158, dpi: 320x320 
+12:26:37.190 INFO         | Setting display: 2 configuration to: 2160x2158, dpi: 320x320 
+12:26:37.190 INFO         | setDisplayActiveConfig 2
+12:26:38.923 INFO         | TrackingEventClient onHostServerConnection
+12:26:38.939 INFO         | TrackingEventClient on ReadDataCallback ret is 9
+12:26:38.939 INFO         | TrackingEventClient on ReadDataCallback receive data 9 bytes
+12:26:38.939 INFO         | TrackingEventClient message: type(888) len(1). msg is:0
+12:26:38.940 WARNING      | TrackingEventClient parseDataFromClient: Received data was 2 bytes but only 9 was used by parseDataFromClient
+12:26:38.940 INFO         | tracking_event_init: get device_id is 0
+
+12:26:38.940 INFO         | [SwanEmulator] density is 320
+
+12:26:38.952 INFO         | skin_window_create: window_dpr(1.000000), monitor(2560x1600), layout(2160x2158)
+12:26:38.953 INFO         | Geometry rect(x:0,y:0, w:1707, h:1067)
+12:26:38.953 INFO         | Emulator read => (x:0,y:0, w:816, h:815)
+12:26:38.953 INFO         | skin_window_create: last_window(0,0,816x815), window(816x815), scale_w(0.377778), scale_h(0.377665)
+12:26:39.025 INFO         | Checking system compatibility:
+12:26:39.025 INFO         |   Checking: hasCompatibleHypervisor
+12:26:39.025 INFO         |      Ok: Hypervisor compatibility to run avd: `Pico_6_2` are met
+12:26:39.026 INFO         |   Checking: hasSufficientSystem
+12:26:39.026 INFO         |      Ok: System requirements to run avd: `Pico_6_2` are met
+12:26:39.026 INFO         |   Checking: hasSufficientHwGpu
+12:26:39.026 INFO         |      Ok: Hardware GPU compatibility checks are not required
+12:26:39.026 INFO         |   Checking: hasSufficientDiskSpace
+12:26:39.026 INFO         |      Ok: Disk space requirements to run avd: `Pico_6_2` are met
+12:26:39.195 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_RUNNING | detail=Emulator is ready to start VM work
+12:26:39.196 INFO         | BOOT_MILESTONE | phase=SNAPSHOT_LOAD_START | detail=Trying Quick Boot snapshot load
+12:26:39.196 INFO         | BOOT_MILESTONE | phase=SNAPSHOT_LOAD_SUCCESS | detail=Quick Boot snapshot loaded
+12:26:39.196 INFO         | BOOT_MILESTONE | phase=ANDROID_GUEST_VM_START | detail=Starting VM and guest CPU execution
+12:26:39.630 WARNING      | adb command 'C:\Users\鍖楃殑鐭縗.pico\6.2\emulator\system-images\platform-tools\adb.exe -s emulator-5554 shell am start-foreground-service -e meter on com.android.emulator.radio.config/.MeterService ' failed: 'adb.: device offline'
+12:36:32.116 INFO         | TrackingEventClient on ReadDataCallback ret is -1
+12:36:32.116 INFO         | TrackingEventClient on ReadDataCallback Error reading from client
+worker_thread.cc Start
+worker_thread.cc Start
+handler_main.cc invoke exception_handler_server.Run
+handler_main.cc invoke exception_handler_server.Run. exit
+worker_thread.cc Stop send SignalSemaphore
+worker_thread.cc Stop Join
+worker_thread.cc Stop reset
+worker_thread.cc Stop send SignalSemaphore
+worker_thread.cc Stop Join
+worker_thread.cc Stop reset

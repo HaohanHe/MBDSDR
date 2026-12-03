@@ -21,20 +21,59 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    from .new_spacetime_tle import parse_tle_epoch
+    from .tle_epoch import TLE_FUTURE_TOL_DAYS, parse_tle_epoch
 except ImportError:  # 旧脚本以扁平模块方式 import time_basis
-    from new_spacetime_tle import parse_tle_epoch
+    from tle_epoch import TLE_FUTURE_TOL_DAYS, parse_tle_epoch
+
+# 显示格式化是叶子能力（time_format 不依赖任何 mbdsdr_ai 模块），放在本模块
+# 会让「只要一个 ISO 字符串」的调用方拖上整块时间系统。原处再导出，保持
+# `from .time_basis import format_local` 的既有调用方不变。
+# 时区降级查询也从这里透出：调用方以 time_basis 为时间系统单一入口时，
+# 不必再单独 import time_format 才能知道「本地时间是不是固定偏移」。
+try:  # 包内正常路径
+    from .time_format import (
+        DEGRADED_TZ_NOTE,
+        TZ_STATE_FIXED_OFFSET,
+        TZ_STATE_SYSTEM_RULES,
+        TZ_STATE_UNAVAILABLE,
+        as_utc as _as_utc,
+        format_local,
+        local_time_note,
+        resolve_tz as _resolve_tz,
+        resolve_tz_info,
+        tz_degradation,
+    )
+except ImportError:  # 旧脚本/内核测试以扁平模块方式 import（mbdsdr_ai/ 在 sys.path 上）
+    from time_format import (
+        DEGRADED_TZ_NOTE,
+        TZ_STATE_FIXED_OFFSET,
+        TZ_STATE_SYSTEM_RULES,
+        TZ_STATE_UNAVAILABLE,
+        as_utc as _as_utc,
+        format_local,
+        local_time_note,
+        resolve_tz as _resolve_tz,
+        resolve_tz_info,
+        tz_degradation,
+    )
 
 __all__ = [
     "UTC",
     "LEAP_SECOND_TABLE",
     "TLE_EPOCH_YEAR_PIVOT",
+    "TZ_STATE_SYSTEM_RULES",
+    "TZ_STATE_FIXED_OFFSET",
+    "TZ_STATE_UNAVAILABLE",
+    "DEGRADED_TZ_NOTE",
     "leap_seconds_at",
     "utc_to_gps_seconds",
     "gps_seconds_to_utc",
     "tle_epoch_utc",
     "tle_epoch_report",
     "format_local",
+    "local_time_note",
+    "resolve_tz_info",
+    "tz_degradation",
     "local_to_utc",
     "validate_pass_window",
     "ClockGuard",
@@ -73,11 +112,6 @@ LEAP_SECOND_TABLE: Tuple[Tuple[datetime, int], ...] = (
 _GPS_EPOCH = datetime(1980, 1, 6, tzinfo=UTC)
 
 
-def _as_utc(dt: datetime) -> datetime:
-    """无时区的 datetime 按 UTC 解释（不按本地时区猜）。"""
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
-
-
 def leap_seconds_at(dt_utc: datetime) -> int:
     """返回某 UTC 时刻的 GPS-UTC 累积闰秒（1980 前为 0，2017 后为 18）。"""
     dt = _as_utc(dt_utc)
@@ -111,7 +145,7 @@ def tle_epoch_utc(line1: str) -> Optional[datetime]:
 
 
 def tle_epoch_report(line1: str, now: Optional[datetime] = None,
-                     future_tol_days: float = 2.0) -> Dict[str, Any]:
+                     future_tol_days: float = TLE_FUTURE_TOL_DAYS) -> Dict[str, Any]:
     """TLE 历元解析报告：年份规则、年龄、是否在将来、是否可信。
 
     ``now`` 默认系统 UTC。返回::
@@ -166,27 +200,70 @@ def tle_epoch_report(line1: str, now: Optional[datetime] = None,
     }
 
 
-def _resolve_tz(tz: Optional[Any]) -> Any:
-    if tz is not None:
-        return tz
-    return datetime.now().astimezone().tzinfo
+def local_to_utc(dt_local: datetime, tz: Optional[Any] = None,
+                 *, fold: Optional[int] = None) -> datetime:
+    """本地时区 datetime → UTC。无时区的输入按 ``tz``（缺省系统本地）解释。
 
+    夏令时切换处的本地时刻有两种**不可静默处理**的情况：
 
-def format_local(dt_utc: datetime, tz: Optional[Any] = None) -> str:
-    """UTC → 本地时区 ISO 字符串（带偏移，可往返验证）。
+    * **歧义时刻**（回拨，同一墙上时间出现两次）：必须由调用方用 ``fold=0``
+      （第一次）或 ``fold=1``（第二次）明确选一次，否则抛 ``ValueError``；
+      也可在输入上 ``dt_local.replace(fold=1)`` 表达同样意图。
+    * **不存在时刻**（前拨，墙上时间被跳过）：任何映射都会悄悄挪动时刻，
+      一律抛 ``ValueError``，由调用方改用切换前/后的真实时刻。
 
-    例：``2026-11-04T20:00:00+08:00``。``tz`` 缺省用系统本地时区。
-    轨道计算永远用输入 UTC；本函数只做显示变换。
+    带时区的输入偏移已确定，按其自带 ``fold`` 直接换算；``fold`` 参数若给出
+    则覆盖输入的 ``fold``。
+
+    **降级前提**：``tz`` 缺省时用 :func:`time_format.resolve_tz_info` 解析系统
+    时区。若系统时区规则不可发现，会退到冻结偏移（``state='fixed-offset'``，
+    ``degraded=True``）——此时 ``fold=0/1`` 的偏移必然相同，上面两种夏令时
+    异常**无法被检测**，本函数会把该墙上时间当作唯一对应时刻返回。调用方
+    若在意这一点，先用 :func:`tz_degradation` / :func:`local_time_note` 查询，
+    并在呈现时说明「当前为固定偏移，不随夏令时调整」。
     """
-    dt = _as_utc(dt_utc).astimezone(_resolve_tz(tz))
-    return dt.isoformat()
+    if dt_local.tzinfo is not None:
+        if fold is not None:
+            dt_local = dt_local.replace(fold=fold)
+        return dt_local.astimezone(UTC)
 
+    if fold not in (None, 0, 1):
+        raise ValueError(f"fold 只能是 None/0/1，收到 {fold!r}")
+    zone = _resolve_tz(tz)
+    first = dt_local.replace(tzinfo=zone, fold=0)
+    second = dt_local.replace(tzinfo=zone, fold=1)
+    off0, off1 = first.utcoffset(), second.utcoffset()
 
-def local_to_utc(dt_local: datetime, tz: Optional[Any] = None) -> datetime:
-    """本地时区 datetime → UTC。无时区的输入按 ``tz``（缺省系统本地）解释。"""
-    if dt_local.tzinfo is None:
-        dt_local = dt_local.replace(tzinfo=_resolve_tz(tz))
-    return dt_local.astimezone(UTC)
+    if off0 != off1:
+        # PEP 495：回拨重叠时 fold=0 是较早（较大）偏移，fold=1 是较晚（较小）偏移；
+        # 前拨缺口相反（fold=0 是切换前偏移，fold=1 是切换后偏移）。
+        if off0 < off1:
+            raise ValueError(
+                f"本地时刻 {dt_local.isoformat()} 在时区 {zone} 不存在"
+                f"（夏令时前拨跳过该时段，可用偏移 "
+                f"{first.astimezone(UTC).isoformat()} 与 "
+                f"{second.astimezone(UTC).isoformat()} 之间没有对应时刻）："
+                f"请改用切换前或切换后的真实时刻"
+            )
+        chosen = fold if fold is not None else (1 if dt_local.fold == 1 else None)
+        if chosen is None:
+            raise ValueError(
+                f"本地时刻 {dt_local.isoformat()} 在时区 {zone} 有歧义（夏令时回拨，"
+                f"出现两次）：请显式传 fold=0（第一次，UTC "
+                f"{first.astimezone(UTC).isoformat()}）或 fold=1（第二次，UTC "
+                f"{second.astimezone(UTC).isoformat()}）"
+            )
+        return dt_local.replace(tzinfo=zone, fold=chosen).astimezone(UTC)
+
+    # 偏移唯一，但仍可能是「前拨被跳过」的不存在时刻：UTC 往返后墙上时间会变。
+    roundtrip = first.astimezone(UTC).astimezone(zone).replace(tzinfo=None)
+    if roundtrip != dt_local:
+        raise ValueError(
+            f"本地时刻 {dt_local.isoformat()} 在时区 {zone} 不存在"
+            f"（夏令时前拨跳过该时段，换算后墙上时间是 {roundtrip.isoformat()}）："
+            f"请改用切换前或切换后的真实时刻"
+        )
+    return first.astimezone(UTC)
 
 
 def validate_pass_window(rise_unix: float, set_unix: float,

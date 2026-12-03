@@ -165,14 +165,8 @@ class FakeGimbal:
         return self.status
 
 
-@pytest.fixture(autouse=True)
-def _isolated(isolated_profile):
-    """MainWindow 会读写 DesktopSettings/QSettings，必须隔离到 tmp_path。"""
-    yield
-
-
 @pytest.fixture(scope="module")
-def mw():
+def mw(isolated_profile):
     from main_window import MainWindow
     from PySide6.QtCore import QTimer
     w = MainWindow()
@@ -188,30 +182,35 @@ def mw():
 
 
 def _active_tracking(mw, monkeypatch, pos, gimbal):
-    from PySide6.QtCore import QTimer
-    t = QTimer(mw)
-    t.setInterval(500)
-    t.start()
-    monkeypatch.setattr(mw, "_sat_track_timer", t)
+    monkeypatch.setattr(mw, "_sat_tracking", True, raising=False)
     monkeypatch.setattr(mw, "_gimbal_controller", lambda: gimbal)
     monkeypatch.setattr(mw, "_on_tune_sdr", lambda *a, **k: None)
     monkeypatch.setattr(mw, "_loop_sat_tracker", SimpleNamespace(
         current_position=lambda: dict(pos),
         downlink_freq_hz=lambda: 137.1e6,
-        selected_name="NOAA 19"))
+        selected_name="NOAA 19",
+        # 云台闸门（P0-01）按「当前跟踪目标」判：替身必须复刻目录接口，
+        # 否则被判「星历状态无法判定」而禁用云台（与指向/误差无关）。
+        list_satellites=lambda: [{"name": "NOAA 19"}],
+        tracking_policy_for=lambda *_a, **_k: {
+            "allow_gimbal": True, "label": "星历新鲜",
+            "next_action": "可直接跟踪"}))
     mw._observer_lat, mw._observer_lon = 39.9, 116.4
     mw._observer_from_gnss = False
     # mw 是 module 级夹具：每个用例前清空误差记录，避免上一用例的回读样本串味。
     if getattr(mw, "_gimbal_error", None) is not None:
         mw._gimbal_error.reset()
     mw._last_gimbal_cycle = None
-    return t
 
 
 def _pos(az=123.0, el=30.0):
+    # 真实 current_position() 必带 policy；替身漏键会被执行层闸门判为缺数据。
     return {"valid": True, "azimuth": az, "elevation": el,
             "doppler_hz": 0.0, "corrected_freq_hz": 137.1e6,
-            "range_km": 1050.0}
+            "range_km": 1050.0,
+            "policy": {"allow_tune": True, "allow_gimbal": True,
+                       "label": "星历新鲜", "reason": "TLE 年龄 0.3 天",
+                       "next_action": "可直接跟踪"}}
 
 
 class TestTrackChainData:
@@ -321,7 +320,7 @@ class TestFailurePaths:
         assert g.pointed == [], "卫星不可见时不得下发角度"
         assert g.stopped >= 1
         assert not mw.sky_view._gimbal_btn.isChecked()
-        assert not mw._sat_track_timer.isActive()
+        assert not mw._sat_tracking
         assert "不可见" in self._stop_msg(mw) and "停止" in self._stop_msg(mw)
 
     def test_untrusted_station_refuses_gimbal(self, mw, monkeypatch):

@@ -70,6 +70,7 @@ from .satdump_adapter import (    # 复用 NOAA HRPT 帧同步骨架
     HRPT_MINOR_FRAME_SYNC,
     HRPT_SYMBOL_RATE,
 )
+from .station import station_from_config
 
 logger = logging.getLogger(__name__)
 
@@ -667,7 +668,12 @@ def decode_fy4_vcdus(vcdus: List[bytes]) -> List[FY4Image]:
 
 
 def fy4_lrit_pipeline(segments: List[bytes]) -> List[FY4Image]:
-    """给定若干完整 FY-4 xRIT 段文件字节，直接重组出图（跳过传输层）。"""
+    """给定若干完整 FY-4 xRIT 段文件字节，直接重组出图（跳过传输层）。
+
+    保留（入口角色，见 docs/redundancy-register.md §5.8.1）：本函数是 FY-4 LRIT
+    的对外流水线入口，可被外部按名调用；tests/test_fy4_iq_chain.py 覆盖的是
+    链路零件，不能用「零件有测试」推导「入口可删」，零文本命中不等于无调用方。
+    """
     asm = FY4SegmentAssembler()
     out: List[FY4Image] = []
     for s in segments:
@@ -767,7 +773,7 @@ def fy3_track(tle: Tuple[str, str], observer_lat: float, observer_lon: float,
     返回 dict：azimuth/elevation/range/range_rate/doppler_shift_hz/altitude。
     """
     from sgp4.api import Satrec
-    from .orbit import _state_from_satrec, C_LIGHT
+    from .orbit import _state_from_satrec, C_LIGHT_KMPS
     sat = Satrec.twoline2rv(tle[0], tle[1])
     jd_utc = t_unix / 86400.0 + 2440587.5
     st = _state_from_satrec(sat, "FENGYUN-3", jd_utc,
@@ -775,7 +781,7 @@ def fy3_track(tle: Tuple[str, str], observer_lat: float, observer_lon: float,
                             epoch=tle[0][18:32].strip())
     if st is None:
         return {"error": "SGP4 传播失败"}
-    shift = -nominal_freq_hz * st["range_rate_kms"] / C_LIGHT
+    shift = -nominal_freq_hz * st["range_rate_kms"] / C_LIGHT_KMPS
     return {
         "elevation_deg": st["elevation"],
         "azimuth_deg": st["azimuth"],
@@ -823,7 +829,7 @@ def save_png(image: np.ndarray, path: str) -> str:
 def register_tool_registry(registry) -> None:
     """把风云卫星接收工具注册到 MBDSDR ToolRegistry。"""
     import json as _json
-    from .tool_registry import ToolResult
+    from .tool_results import ToolResult
 
     def _fy4_handler(args):
         try:
@@ -847,7 +853,7 @@ def register_tool_registry(registry) -> None:
         """
         import base64
         import json as _json
-        from .tool_registry import ToolResult
+        from .tool_results import ToolResult
 
         iq_path = args.get("iq_path")
         iq_b64 = args.get("iq_base64")
@@ -919,20 +925,18 @@ def register_tool_registry(registry) -> None:
 
     def _pass_handler(args):
         # 地面站坐标：优先用参数，否则从配置读取；都没有则报错
-        cfg_lat = cfg_lon = None
-        cfg_path = os.path.expanduser("~/.mbdsdr/config.json")
-        try:
-            if os.path.exists(cfg_path):
-                import json as _cfg_json
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    _cfg = _cfg_json.load(f)
-                cfg_lat = _cfg.get("ground_station_lat")
-                cfg_lon = _cfg.get("ground_station_lon")
-        except Exception:
-            pass
-        lat = args.get("observer_lat", cfg_lat)
-        lon = args.get("observer_lon", cfg_lon)
+        fix = station_from_config()
+        lat = args.get("observer_lat", fix.lat)
+        lon = args.get("observer_lon", fix.lon)
         if lat is None or lon is None:
+            if fix.error:
+                # 配置在但读不出来：提示修复，而不是让用户以为「没配」
+                return ToolResult(
+                    success=False,
+                    content=f"地面站配置读取失败：{fix.error}。请修复 {fix.origin}，"
+                            "或在参数中传入 observer_lat/observer_lon。",
+                    error="station_config_unreadable",
+                )
             return ToolResult(
                 success=False,
                 content="未配置地面站坐标。请在参数中传入 observer_lat/observer_lon，"

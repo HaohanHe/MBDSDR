@@ -11,7 +11,9 @@
   1. 核心工具永远保留（list_tools / context_status / model_status / tool_log），
      保证模型始终能自行发现被裁掉的工具名；
   2. 其余工具按请求关键词打分（工具名权重 4、描述权重 1、命中类目权重 3）；
-  3. 按分数从高到低装入，直到 token 预算用完；命中不足时用注册顺序补足最小数量；
+  3. 先装「名称命中请求关键词」的工具（强证据），再按分数从高到低装描述/类目
+     命中（弱证据），直到 token 预算用完；命中不足时用注册顺序补足最小数量；
+     弱证据不能把强证据挤出预算——否则整类类目加成会把无关工具抬进候选；
   4. 返回裁剪报告（保留/裁掉数量、估算 token、命中类目、可解释 note）。
 
 裁剪不是「删除能力」：工具执行仍按注册表全量解析，模型只要知道名字就能调用；
@@ -34,6 +36,12 @@ DEFAULT_BUDGET_RATIO = 0.25    # 工具 schema 最多占上下文窗口的 25%
 MIN_BUDGET_TOKENS = 1000       # 窗口再小也至少给工具留这么多
 MIN_TOOLS = 8                  # 相关命中不足时，至少保留这么多工具
 NAME_WEIGHT = 4
+# 类目加成刻意高于 MIN_SCORE：类目命中通常意味着整个工具族都值得给模型看，
+# 所以「描述 + 类目」就足以让工具进候选。**代价是这类工具的总分可以和名称
+# 真命中的工具同档（甚至更高）**，因此「类目凑分不得挤掉名称命中」不能靠分数
+# 保证，只能靠 select_tools 的两轮分层（见该函数里的排序注释与 _name_hits）。
+# 调大/调小 CATEGORY_WEIGHT 只影响同层内的相对顺序；若要改分层规则，
+# 必须重跑 tests/test_ai_tool_budget.py 的意图基准集（dev-03 就是被类目凑分挤掉的）。
 CATEGORY_WEIGHT = 5            # 类目命中比描述命中更可靠
 DESC_WEIGHT = 1
 DESC_CAP = 3                   # 描述命中封顶，防长描述互相引用造成噪声
@@ -41,6 +49,10 @@ MIN_SCORE = 4                  # 低于此分视为「本请求无关」，不�
 
 CORE_TOOLS: Tuple[str, ...] = (
     "list_tools", "context_status", "model_status", "tool_log",
+    # 技能正文加载器是「模型决定引导深度」的最后一跳：技能目录已常驻系统
+    # 提示词（skill_registry.catalog_prompt），所以只需保证 skill_load 恒在；
+    # skill_list 仍可按请求/类目进入候选，但不必占每个请求的常驻额度。
+    "skill_load",
 )
 
 # 请求词 -> (匹配关键词, 相关类目)。按命中累加，多个领域可同时命中。
@@ -69,6 +81,22 @@ _TERM_RULES: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], Tuple[str, ...]], ...
     (("卫星", "轨道", "过境", "tle", "天空", "云图", "多普勒", "假彩色", "satellite", "orbit", "doppler"),
      ("satellite", "orbit", "tle", "sky", "pass", "doppler", "卫星", "轨道", "过境", "天空", "云图", "多普勒", "星历", "假彩色", "falsecolor"),
      ("satellite", "orbit", "sky", "sdr_satellite", "doppler", "sat_groundstation", "sat_profile", "pointing")),
+    # 星空/观星：弱模型实测「看星星/架望远镜」请求一个 sky 工具都没进候选，
+    # 于是把人推给外部 App。这里给足触发词与 sky 类目，让 sky_* / 相机工具可见。
+    (("星星", "星空", "看星", "观星", "天文", "望远镜", "星图", "认星", "指天", "星座",
+      "流星雨", "月光", "云量", "极光", "天气", "气象", "stargazing", "star", "meteor",
+      "aurora", "constellation", "planet", "telescope"),
+     ("sky", "astronomy", "star", "stargazing", "meteor", "aurora", "moon", "cloud",
+      "weather", "planet", "constellation", "telescope"),
+     ("sky", "astronomy", "camera", "capture", "weather")),
+    # 传播/空间天气：用户问「今天传播怎么样」「太阳活动强不强」「有没有地磁暴」时，
+    # 既要 sky_panorama（一次给全景），也要 acquisition 里的链路诊断工具。
+    (("传播", "空间天气", "太阳活动", "太阳粒子", "地磁", "电离层", "太阳黑子",
+      "短波吸收", "space weather", "propagation", "solar", "kp", "f10.7",
+      "x-ray", "xray"),
+     ("传播", "空间天气", "太阳活动", "太阳粒子", "地磁", "电离层", "太阳黑子",
+      "space_weather", "propagation", "solar", "kp", "f107", "f10.7", "xray"),
+     ("sky", "acquisition", "weather")),
     (("工作流", "任务", "定时", "自动化", "调度", "workflow", "schedule", "subagent"),
      ("workflow", "task", "schedule", "cron", "工作流", "任务", "定时", "自动化", "子代理", "调度"),
      ("workflow", "workflow_recorder", "scheduler", "subagent")),
@@ -133,6 +161,17 @@ def _score(definition: Dict[str, Any], keywords: set, categories: set) -> int:
     return score
 
 
+def _name_hits(definition: Dict[str, Any], keywords: set) -> int:
+    """工具名里命中的请求关键词个数（唯一的「强证据」判据）。
+
+    为什么单列而不是从 score 反推：类目加成 5 分已经高于 MIN_SCORE，
+    「名称 0 命中、仅描述 + 类目」的工具也会拿到 8 分，与真相关工具同档；
+    只看总分会把这类弱证据工具和强证据混在一起排，预算先被弱证据占满。
+    """
+    name = ((definition.get("function", {}) or {}).get("name") or "").lower()
+    return sum(1 for kw in keywords if kw in name)
+
+
 @dataclass
 class ToolSelection:
     """一次工具集选择的结果（可序列化，供诊断与 UI 展示）。"""
@@ -144,6 +183,16 @@ class ToolSelection:
     matched_categories: List[str] = field(default_factory=list)
     trimmed: bool = False
     note: str = ""
+    # 逐工具决策（保持注册顺序）：{name, kept, reason}。恒在工具理由固定为
+    # 「core:恒在工具」，其余保留/丢弃都带可复现的分数或预算依据。
+    decisions: List[Dict[str, Any]] = field(default_factory=list)
+
+    def decision_for(self, name: str) -> Dict[str, Any] | None:
+        """按工具名查询本次裁剪决策（不存在返回 None）。"""
+        for d in self.decisions:
+            if d.get("name") == name:
+                return dict(d)
+        return None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -156,6 +205,7 @@ class ToolSelection:
             "matched_categories": list(self.matched_categories),
             "trimmed": self.trimmed,
             "note": self.note,
+            "decisions": [dict(d) for d in self.decisions],
         }
 
 
@@ -189,50 +239,80 @@ def select_tools(definitions: Sequence[Dict[str, Any]], request: str,
 
     core_defs = [d for s, _, d in scored
                  if ((d.get("function") or {}).get("name") or "") in core]
-    others = [(s, i, d) for s, i, d in scored
+    others = [(s, i, d, _name_hits(d, keywords)) for s, i, d in scored
               if ((d.get("function") or {}).get("name") or "") not in core]
-    others.sort(key=lambda t: (-t[0], t[1]))
+    # 两轮分层（跨层不变式，改动前请先读模块顶部的 CATEGORY_WEIGHT 注释）：
+    #   第一轮 = 工具名命中请求关键词（强证据）；第二轮 = 名称 0 命中、只靠
+    #   描述/类目凑分（弱证据）。第一轮装完才轮到第二轮，所以 CATEGORY_WEIGHT
+    #   再大也只改变**同层内**顺序，永远挤不掉名称命中的工具（dev-03 就是被
+    #   类目凑分的发射工具挤出预算的）。层内仍按分数降序 + 注册序号升序；
+    #   名称命中个数已经通过 NAME_WEIGHT 计入分数，故层内无需再按个数分层。
+    #   反向约束：第二轮自身不能被第一轮饿死——基准集里 rec-04/baseband_save、
+    #   dev-05/sdr_status 这两条「名称 0 命中、靠描述命中」的期望工具，修复前后
+    #   都仍在候选内（见 tests/test_ai_tool_budget.py 的意图基准集）。
+    others.sort(key=lambda t: (t[3] == 0, -t[0], t[1]))
 
     kept_defs: List[Dict[str, Any]] = []
     kept_tokens = 0
     evicted: List[str] = []
+    reasons: Dict[str, str] = {}
 
     def _tok(d: Dict[str, Any]) -> int:
         return estimate_definitions_tokens([d]) + 4
 
     for d in core_defs:
+        name = (d.get("function") or {}).get("name", "")
         kept_defs.append(d)
         kept_tokens += _tok(d)
+        reasons[name] = "core:恒在工具（CORE_TOOLS，预算再紧也保留）"
 
-    has_scored = any(s >= MIN_SCORE for s, _, _ in others)
+    has_scored = any(s >= MIN_SCORE for s, _, _, _ in others)
     kept_others = 0
-    for s, _, d in others:
+    for s, _, d, nh in others:
+        name = (d.get("function") or {}).get("name", "")
         t = _tok(d)
         # 只保留被本请求明显命中的工具。描述弱命中（< MIN_SCORE）也不进候选：
         # 否则「查频谱」时候选里会混进录音/开设备工具，等于给模型制造误调机会。
         if s < MIN_SCORE and has_scored:
-            evicted.append((d.get("function") or {}).get("name", ""))
+            evicted.append(name)
+            reasons[name] = (f"evicted:相关度 {s} < MIN_SCORE {MIN_SCORE}"
+                             f"（本请求已有强命中）")
             continue
         if kept_tokens + t > budget_tokens:
-            evicted.append((d.get("function") or {}).get("name", ""))
+            evicted.append(name)
+            reasons[name] = (f"evicted:预算不足（需 {t} tokens，"
+                             f"剩余 {max(0, budget_tokens - kept_tokens)}"
+                             f"/{budget_tokens}）")
             continue
         kept_defs.append(d)
         kept_tokens += t
         kept_others += 1
+        reasons[name] = (f"kept:{'name_hit' if nh else 'desc_or_category'}"
+                         f"（score={s}）")
 
     # 请求完全没命中任何工具（寒暄/空串）：用注册顺序兜底 min_tools 个，
     # 保证模型仍有一组基础工具可看，而不是只拿到 4 个核心工具。
     if not has_scored:
-        for s, _, d in others[kept_others:]:
+        for s, _, d, _nh in others[kept_others:]:
+            name = (d.get("function") or {}).get("name", "")
             t = _tok(d)
             if kept_others >= min_tools or kept_tokens + t > budget_tokens:
-                evicted.append((d.get("function") or {}).get("name", ""))
+                evicted.append(name)
+                reasons[name] = (f"evicted:兜底阶段超限（min_tools={min_tools}，"
+                                 f"已保留 {kept_others} 个）")
                 continue
             kept_defs.append(d)
             kept_tokens += t
             kept_others += 1
+            reasons[name] = "kept:fallback（请求无命中，按注册顺序兜底）"
 
     kept_names = [(d.get("function") or {}).get("name", "") for d in kept_defs]
+    kept_set = set(kept_names)
+    decisions = [
+        {"name": name, "kept": name in kept_set,
+         "reason": reasons.get(name, "evicted:未选择")}
+        for name in ((d.get("function") or {}).get("name", "") for d in defs)
+    ]
     total = len(defs)
     trimmed = len(kept_defs) < total
     note = ""
@@ -252,4 +332,5 @@ def select_tools(definitions: Sequence[Dict[str, Any]], request: str,
         matched_categories=sorted(wanted_cats),
         trimmed=trimmed,
         note=note,
+        decisions=decisions,
     )

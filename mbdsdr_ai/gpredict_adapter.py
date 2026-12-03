@@ -48,14 +48,14 @@ AE = 1.0                   # 距离归一化单位 (ER)
 CK2 = 5.413079e-4          # = J2/2
 CK4 = 6.209887e-7          # = -3*J4/8
 F_FLAT = 3.352779e-3       # WGS-72 扁率 f ≈ 1/298.26
-GE = 3.986008e5            # GM = 398600.8 km^3/s^2
+GE_KM3_S2 = 3.986008e5    # WGS-72 规范值 GM = 398600.8 km^3/s^2（值不动，只改名）
 S_PHYS = 1.012229          # 大气模型 s 系数
 QOMS2T = 1.880279e-9       # 大气模型 q0-s0 项
 SEC_DAY = 8.6400e4          # 每天秒数
 OMEGA_E_DAY = 1.0027379    # 地球自转(圈/天,恒星)
 THDT = 4.3752691e-3        # 地球自转角速度 rad/min (=omega_ER)
 MFACTOR = 7.292115e-5      # 地球自转角速度 rad/s
-C_LIGHT = 299792.458       # km/s（真空光速，多普勒用）
+C_LIGHT_KMPS = 299792.458       # km/s（真空光速，多普勒用）
 
 
 # =====================================================================
@@ -127,7 +127,13 @@ def julian_date_of_year(year: float) -> float:
 
 
 def thetajd(jd: float) -> float:
-    """ThetaG_JD: 格林尼治平恒星时(弧度)。 时间/GMST"""
+    """ThetaG_JD: 格林尼治平恒星时(弧度)。**口径 D**。
+
+    这是 gpredict ``ThetaG_JD`` 的独立数值路径（当日 0h 起算 + 地球自转项），
+    与 IAU 1982 折叠式（``gmst.gmst_rad_iau1982``）实测差约 0.0076"，
+    **不是逐位相同**。本模块整体镜像 gpredict 的 SGP4/SDP4 算法链，
+    为保持与上游逐式对应，保留原式，不委托、不合并。
+    """
     ut = frac(jd + 0.5)
     jd0 = jd - ut
     tu = (jd0 - 2451545.0) / 36525.0
@@ -186,6 +192,10 @@ class TLEData:
     revnum: int = 0
     elset: int = 0
     deep_space: bool = False
+    # 原始两行（不含标题）。下游（如 skyfield 传播）需要原文时直接用，
+    # 不按解析字段重新编码——重新编码会丢 bstar/n-dot 的原始写法。
+    line1: str = ""
+    line2: str = ""
 
 
 class TLEParser:
@@ -234,6 +244,8 @@ class TLEParser:
             raise ValueError(f"TLE 校验和失败: {line1!r} / {line2!r}")
         if not line1.startswith("1") or not line2.startswith("2"):
             raise ValueError("TLE 行号列应为 '1'/'2'")
+        t.line1 = line1.strip()
+        t.line2 = line2.strip()
 
         # --- line 1 (行内列号 0..68) ---
         # catnr: [2:7]   
@@ -775,7 +787,7 @@ def doppler_shift(obs: Observation, source_freq_hz: float) -> float:
     视线速度多普勒关系；
     远离(range_rate>0)时接收频率降低。
     """
-    return source_freq_hz * (1.0 - obs.range_rate_kms / C_LIGHT)
+    return source_freq_hz * (1.0 - obs.range_rate_kms / C_LIGHT_KMPS)
 
 
 # =====================================================================

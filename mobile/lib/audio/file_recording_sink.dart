@@ -41,19 +41,32 @@ class FileRecordingSink implements PcmSink {
     required Directory dir,
     required RecordingMeta Function() metaFactory,
     PcmSink? delegate,
-  })  : _dir = dir,
-        _metaFactory = metaFactory,
-        _delegate = delegate;
+    String? sessionId,
+  }) : _dir = dir,
+       _metaFactory = metaFactory,
+       _delegate = delegate,
+       _sessionId = sessionId;
+
+  /// 同一进程内连续会话使用单调序号；跨进程同名由排他创建与重试兜底。
+  static final String _sessionNamespace = DateTime.now().microsecondsSinceEpoch
+      .toRadixString(36);
+  static int _sessionSequence = 0;
 
   final Directory _dir;
   final RecordingMeta Function() _metaFactory;
   final PcmSink? _delegate;
+  final String? _sessionId;
 
   WavWriter? _writer;
   String? _wavPath;
   String? _stem;
+  String? _activeSessionId;
   int _sampleRateHz = 48000;
   int _channels = 1;
+  bool _disposeRequested = false;
+  bool _delegateDisposed = false;
+  String? _disposeAbortedReason;
+  Future<void>? _disposeFuture;
 
   /// 本次会话结束后产出的元数据（含 sidecar 扩展字段）；未 [dispose] 完成前为 null。
   RecordingMeta? result;
@@ -63,29 +76,157 @@ class FileRecordingSink implements PcmSink {
 
   @override
   Future<void> start({int sampleRateHz = 48000, int channels = 1}) async {
+    if (_writer != null || _disposeFuture != null) {
+      throw StateError('上一录音尚未完成收尾，请先重试 dispose');
+    }
     _sampleRateHz = sampleRateHz;
     _channels = channels;
+    _disposeRequested = false;
+    _delegateDisposed = false;
+    _disposeAbortedReason = null;
+    result = null;
     await _delegate?.start(sampleRateHz: sampleRateHz, channels: channels);
 
-    // 时间戳文件名：<epochms>_<freq>_<mode>.wav。
+    // 人类可读前缀 + 每次 start 唯一的会话 ID：
+    // <epochms>_<freq>_<mode>_<session>.wav。
     final base = _metaFactory();
     final stamp = base.startedAtEpochMs;
     final safeMode = base.mode.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '');
-    _stem = '${stamp}_${base.frequencyHz}_$safeMode';
-    _wavPath = '${_dir.path}/$_stem.wav';
-    if (!_dir.existsSync()) await _dir.create(recursive: true);
-    final file = File(_wavPath!);
-    final raf = file.openSync(mode: FileMode.write);
-    _writer = WavWriter(
-      raf,
-      sampleRateHz: sampleRateHz,
-      channels: channels,
-      bitsPerSample: 16,
+    final sequence = _sessionSequence++;
+    final requestedSessionId =
+        _sessionId ?? '$_sessionNamespace-${sequence.toRadixString(36)}';
+    final sessionId = requestedSessionId.replaceAll(
+      RegExp(r'[^A-Za-z0-9_-]'),
+      '_',
     );
+    final baseSessionId = sessionId.isEmpty ? 'session' : sessionId;
+    final baseStem = '${stamp}_${base.frequencyHz}_${safeMode}_$baseSessionId';
+    if (!_dir.existsSync()) await _dir.create(recursive: true);
+    try {
+      await _openExclusiveSession(
+        baseStem: baseStem,
+        baseSessionId: baseSessionId,
+        sampleRateHz: sampleRateHz,
+        channels: channels,
+      );
+    } catch (error) {
+      try {
+        await _disposeDelegate();
+      } catch (cleanupError) {
+        throw StateError(
+          '录音启动失败：$error；实时监听器清理也失败：$cleanupError',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  String? _rollbackFailedStart(
+    File wav,
+    File sidecar,
+    RandomAccessFile? raf, {
+    required bool sidecarCreated,
+  }) {
+    final errors = <String>[];
+    if (raf != null) {
+      try {
+        raf.closeSync();
+      } catch (error) {
+        errors.add('关闭 WAV 失败：$error');
+      }
+    }
+    if (sidecarCreated) {
+      try {
+        sidecar.deleteSync();
+      } catch (error) {
+        errors.add('删除本轮 sidecar 失败：$error');
+      }
+    }
+    try {
+      wav.deleteSync();
+    } catch (error) {
+      errors.add('删除本轮 WAV 失败：$error');
+    }
+    return errors.isEmpty ? null : errors.join('；');
+  }
+
+  /// WAV 与 sidecar 作为一对排他创建；任一冲突都换会话后缀重试，
+  /// 绝不截断已有文件。sidecar 先占位，dispose 时只写回本会话的预留文件。
+  Future<void> _openExclusiveSession({
+    required String baseStem,
+    required String baseSessionId,
+    required int sampleRateHz,
+    required int channels,
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      final suffix = attempt == 0 ? '' : '-$attempt';
+      final stem = '$baseStem$suffix';
+      final wav = File('${_dir.path}/$stem.wav');
+      final sidecar = File('${_dir.path}/$stem.json');
+      try {
+        await wav.create(exclusive: true);
+      } on FileSystemException {
+        if (wav.existsSync()) continue;
+        rethrow;
+      }
+      RandomAccessFile? raf;
+      var sidecarCreated = false;
+      try {
+        raf = wav.openSync(mode: FileMode.writeOnly);
+        await sidecar.create(exclusive: true);
+        sidecarCreated = true;
+        final writer = WavWriter(
+          raf,
+          sampleRateHz: sampleRateHz,
+          channels: channels,
+          bitsPerSample: 16,
+        );
+        _stem = stem;
+        _activeSessionId = '$baseSessionId$suffix';
+        _wavPath = wav.path;
+        _writer = writer;
+        return;
+      } on FileSystemException {
+        if (!sidecarCreated && sidecar.existsSync()) {
+          final cleanupError = _rollbackFailedStart(
+            wav,
+            sidecar,
+            raf,
+            sidecarCreated: false,
+          );
+          if (cleanupError != null) {
+            throw FileSystemException(cleanupError, wav.path);
+          }
+          continue;
+        }
+        final cleanupError = _rollbackFailedStart(
+          wav,
+          sidecar,
+          raf,
+          sidecarCreated: sidecarCreated,
+        );
+        if (cleanupError != null) {
+          throw FileSystemException(cleanupError, wav.path);
+        }
+        rethrow;
+      } catch (_) {
+        final cleanupError = _rollbackFailedStart(
+          wav,
+          sidecar,
+          raf,
+          sidecarCreated: sidecarCreated,
+        );
+        if (cleanupError != null) {
+          throw FileSystemException(cleanupError, wav.path);
+        }
+        rethrow;
+      }
+    }
   }
 
   @override
   void write(Float32List frame) {
+    if (_disposeRequested) return;
     // 转发 delegate（实时收听）；录制本身即便 delegate 未 start 也安全。
     _delegate?.write(frame);
     final w = _writer;
@@ -101,34 +242,65 @@ class FileRecordingSink implements PcmSink {
   void setMuted(bool m) => _delegate?.setMuted(m);
 
   @override
-  Future<void> dispose() async {
+  Future<void> dispose({String? abortedReason}) {
+    // 同步停止接收帧，但在全部关键清理成功前保留 writer/result 的重试所有权。
+    _disposeRequested = true;
+    if (abortedReason != null) _disposeAbortedReason = abortedReason;
+    final pending = _disposeFuture;
+    if (pending != null) return pending;
+    late final Future<void> completion;
+    completion = _disposeOwned().whenComplete(() {
+      if (identical(_disposeFuture, completion)) _disposeFuture = null;
+    });
+    _disposeFuture = completion;
+    return completion;
+  }
+
+  Future<void> _disposeOwned() async {
     final w = _writer;
-    if (w == null) {
-      await _delegate?.dispose();
+    if (w != null) {
+      await w.close();
+      await _disposeDelegate();
+
+      // 用 metaFactory() 取基础字段，再补落盘统计，写 sidecar。
+      final base = _metaFactory();
+      final effectiveAbortedReason =
+          _disposeAbortedReason ??
+          (w.sampleCount == 0 ? 'no_samples: 未收到音频样本' : null);
+      final meta = RecordingMeta(
+        startedAtEpochMs: base.startedAtEpochMs,
+        frequencyHz: base.frequencyHz,
+        mode: base.mode,
+        note: base.note,
+        sessionId: _activeSessionId,
+        sampleRateHz: _sampleRateHz,
+        channels: _channels,
+        bitsPerSample: 16,
+        sampleCount: w.sampleCount,
+        durationMs: w.durationMs,
+        wavFileName: '$_stem.wav',
+        deviceSource:
+            RecordingSource.normalize(base.deviceSource) ??
+            RecordingSource.connected,
+        complete: effectiveAbortedReason == null,
+        abortedReason: effectiveAbortedReason,
+      );
+      final sidecar = File('${_dir.path}/$_stem.json');
+      await sidecar.writeAsString(
+        jsonEncode(meta.toJson()),
+        mode: FileMode.writeOnly,
+      );
+      // sidecar 成功后才发布结果并释放 writer；任一步失败都留给下次 dispose 重试。
+      result = meta;
+      _writer = null;
       return;
     }
-    _writer = null;
-    await w.close();
-    await _delegate?.dispose();
+    await _disposeDelegate();
+  }
 
-    // 用 metaFactory() 取基础字段，再补落盘统计，写 sidecar。
-    final base = _metaFactory();
-    final meta = RecordingMeta(
-      startedAtEpochMs: base.startedAtEpochMs,
-      frequencyHz: base.frequencyHz,
-      mode: base.mode,
-      note: base.note,
-      sampleRateHz: _sampleRateHz,
-      channels: _channels,
-      bitsPerSample: 16,
-      sampleCount: w.sampleCount,
-      durationMs: w.durationMs,
-      wavFileName: '$_stem.wav',
-      deviceSource: RecordingSource.normalize(base.deviceSource) ??
-          RecordingSource.connected,
-    );
-    final sidecar = File('${_dir.path}/$_stem.json');
-    await sidecar.writeAsString(jsonEncode(meta.toJson()));
-    result = meta;
+  Future<void> _disposeDelegate() async {
+    if (_delegateDisposed) return;
+    await _delegate?.dispose();
+    _delegateDisposed = true;
   }
 }

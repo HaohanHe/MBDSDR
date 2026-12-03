@@ -114,8 +114,9 @@
 
 | 位置 | 值 | 语义 |
 |---|---|---|
-| `desktop/spectrum_widget.py:1005` | `peak_rel_db = 6.0` | Python 峰阈值（**裁定值，保留**） |
-| `desktop/spectrum_widget.py:550` | `max_peaks: int = 8` | Python 峰数量 |
+| `desktop/spectrum_widget.py`（`_PEAK_REL_DB_DEFAULT`） | `6.0` | Python 峰阈值（**裁定值，保留**） |
+| `desktop/spectrum_widget.py`（`_PEAK_ABS_FLOOR_DBFS` / `_PEAK_MIN_SEEN_FRAMES` / `_PEAK_MATCH_BINS` / `_PEAK_MAX_MISS_FRAMES`） | `-100.0` / `3` / `5` / `10` | Python 检测器其余定义（与 C++ 同一套） |
+| `desktop/spectrum_widget.py`（`_PEAK_MAX_LABELS`） | `6` | Python 峰标签数（按 30% 可读性实测，见下） |
 | `desktop/config_schema.py:195-200` | `peak_threshold_db` 默认 6.0，范围 1–30 | 已经暴露（A）；`source` 指针仍写 `spectrum_widget.py:859`（行号漂移） |
 | `cpp/src/core/tokens.h:365` | `kPeakRelDb = 6.0` | C++ **显示检测器**门限（新增常量；显示路径不再用 15） |
 | `cpp/src/core/tokens.h:371` | `kPeakThresholdDefault = 15.0` | **频率校准参考门**（有意保留，注释明确禁止与显示门合并） |
@@ -158,6 +159,23 @@ rel 6.0 dB / abs -100 dBFS / 3 帧确认 / 5 bin 匹配 / 10 帧遗忘
 数量上限 8 vs 12 属显示密度，不是物理量（同一检测器下 CSS 列表能放几条），
 收成常量并在文档登记"有意不同"。
 
+**cap 由可读性实测决定（1360 px 面板、8 pt、带 SNR、标签矩形互交口径）**：
+256 帧平均丢弃率 12 个 **47.4%**、8 个 **35.3%**、6 个 **28.0%**；
+最拥挤的一帧（12 峰）12 个 **50.0%**、8 个 **37.5%**、6 个 **16.7%**。按 30% 判据，
+Python 标签数取 **6**；C++ 仍为 12，因为它只画三角形不画文字
+（`spectrum_display.cpp:1527-1557`），不存在文字互交。回归门：
+`tests/test_spectrum_scale_peak_range.py::test_peak_label_cap_is_the_largest_that_meets_30pct`。
+
+**两处必须记住的实测事实：**
+
+1. **绝对门的固有副作用**：底噪中位数 `-110 dBFS` 时，`+8 dB` 载波
+   = `-102 dBFS` 会被 `-100 dBFS` 绝对门挡掉（同余量在 `-100` 底噪下可标）。
+   这是绝对电平门的行为，不是 bug。钉子：
+   `test_abs_floor_rejects_minus_102_carrier_under_minus_110_floor`。
+2. **6 dB 的真实代价**：88.1 MHz OTA 录音里 `87.700 MHz` 那条 bin 的中位数
+   比全帧中位数还低 `0.3 dB`，6 dB + 10 帧跟踪会把它升成常驻标签；同一段
+   录音 **228/256 帧撞满标签上限**。这是**已知代价**，不是漏掉的 bug。
+
 
 ### 2.4 其余"两套数"（次严重，P2/P3）
 
@@ -165,17 +183,18 @@ rel 6.0 dB / abs -100 dBFS / 3 帧确认 / 5 bin 匹配 / 10 帧遗忘
 |---|---|---|---|
 | D-1 | 默认采样率 | `2.048 MS/s` vs `2.4 MS/s` | `config_schema.py:260` vs `tokens.h:301` |
 | D-2 | ~~调谐步进默认 10 kHz vs 100 kHz~~ **已撤回（见下）** | Python 10 kHz；C++ `kFreqCoarseStepHz = 10000` | `control_panel.py:323` vs `tokens.h:816` |
-| D-3 | ~~FFT 档位数量~~ **已统一（2026-11-05，见下）** | 两端均三档 `1024/2048/4096`（Python `FFT_SIZES` == schema `fft_size.choices`） | `spectrum_widget.py`（`FFT_SIZES`） vs `config_schema.py:176` / `settings_dialog.cpp:250` |
+| D-3 | ~~FFT 档位数量~~ **已统一（2026-11-05，见下）** | 两端均三档 `1024/2048/4096`（Python `FFT_SIZES` == schema `fft_size.choices`） | `e883a62b` — `desktop/spectrum_widget.py:218` — `FFT_SIZES = (1024, 2048, 4096)`；两端对照 `config_schema.py:176` / `settings_dialog.cpp:250` |
 | D-4 | dB 默认量程 | `-100..-20` vs `-45..0` | `spectrum_widget.py:916-917` + 默认值 vs `tokens.h:329-330` |
 | D-5 | 瀑布行数 | 固定 `256` vs 可选 `128..4096` | `spectrum_widget.py:161` vs `tokens.h:698` |
 | D-6 | 过境预测采样 | 粗 `60 s` / 细 `2 s` vs 粗 `300 s` / 细 `30 s` | `sat_passes.py:88-90` vs `rf_sky_view`（`PASS_COARSE_STEP_S`/`PASS_FINE_STEP_S`） |
 | D-7 | "光谱空值"哨兵 | `-120.0` vs 无哨兵 | `spectrum_widget.py:419` vs C++ 用 `-100` 只作**安静带默认读数**（真实值） |
-| D-7b | RTL 设备基线采样率 | 三套：`2.048` / `1.024` / `2.048` 硬编码 | `sdr_backend.py` / `osmosdr_source.py` / `rtltcp_client.py`。**已统一为 2.4 MS/s 首选**（§10-3） |
+| D-7b | RTL 设备基线采样率 | 三套：`2.048` / `1.024` / `2.048` 硬编码 | `sdr_backend.py` / `osmosdr_source.py` / `rtltcp_client.py`。**已统一为 2.4 MS/s 首选**（§10-3）；证据 `bb7dda23` — `mbdsdr_ai/sdr_status.py:21` — `DEFAULT_SAMPLE_RATE_HZ = 2_400_000`（基准 `bb7dda23`；原始落地 `6ed9ee7d`）（2.048 只作基类最后兜底 `_FALLBACK_SAMPLE_RATE_HZ`） |
 | D-8 | 状态提示时长 | `3000/4000/6000/8000 ms` 散落 20+ 处 | `main_window.py:2061,2490-2624` 等 |
-| D-9 | AI 工具重试 | 2 次 / 0.4 s vs 3 次 / 1 s→8 s | `agent.py:4050-4061` vs `tokens.h:1335-1337` |
+| D-9-AI | AI 工具重试 | 2 次 / 0.4 s vs 3 次 / 1 s→8 s | `agent.py:4050-4061` vs `tokens.h:1335-1337` |
 | D-10 | AI 上下文 | Python 8192（`max_context_tokens`） vs C++ `32768×0.75` | `config.py:20` / `config_schema.py:237` vs `tokens.h:1321-1322` |
 
-D-9 **不是**同一语义：Python 是"工具调用可重试判定"，C++ 是"LLM 请求瞬时错误退避"。
+D-9-AI **不是**同一语义：Python 是"工具调用可重试判定"，C++ 是"LLM 请求瞬时错误退避"。
+此处曾与录音 D-9 重名，2026-11-12 让号给录音格式裁决 D-9（现名 D-9-AI，见 `docs/research/2026-11-12-d9-recording-format-ruling.md`）。
 两者都合理，只需在文档写清（已写）。其余 8 组是真·同一语义两套数。
 
 **D-2 撤回（本线自我纠错）**：先把 `tokens.h:283 kFreqStepHz = 100e3` 当成"调谐步进"，
@@ -198,11 +217,12 @@ AI 工具的三档逐项相等（含顺序）。旧配置引用已删档位时�
 
 **D-4 结论（dB 默认量程）**：先定基准——Python `db_min/db_max`
 （`spectrum_widget.py:840-841`，默认 `-100..-20`）与 C++ `kDbLowerDefault/`
-`kDbUpperDefault`（`tokens.h:329-330`，`-45..0`）**都是 dBFS、都以满量程正弦
-为 0 dBFS**，基准相同，不是静噪那种"测量点不同"的问题。差异只是**默认视窗的
-跨度与位置**（Python 80 dB 偏低、C++ 45 dB 贴近满量程），属于显示选择。
-结论：不强行统一成一个数，而是**把"默认视窗"交给自动量程**——C++ 已有
-`spectrum_display.cpp:32-45` 的 24 帧/10 dB 自动量程，Python 首次收到谱帧时
+`kDbViewUpperDefault`（`tokens.h`，`-100..-20`）**都是 dBFS、都以满量程正弦
+为 0 dBFS**，基准相同，不是静噪那种"测量点不同"的问题。默认视窗已按同一口径
+对齐（2026-11-05 `65163cf6`）；显示能画到的最高值另由 `kDbCeilingMax = 0`
+（满量程硬上限）承担，**不要**把它和默认视窗上限合成一个常量（合成会让显式
+`setDbRange(-100, 0)` 被夹成 -20）。C++ 已有
+`spectrum_display.cpp` 的 24 帧/10 dB 自动量程，Python 首次收到谱帧时
 按噪底 + 目标余量设一次初值；两端的**夹取边界**（Python `-160..0`、C++
 spin `-140..20`）才是 B 类锁死项，各写清理由。
 
@@ -254,7 +274,7 @@ spin `-140..20`）才是 B 类锁死项，各写清理由。
 | P-6 | `256` | `spectrum_widget.py:161` | 瀑布环形行数 | 绘制/LUT | △ | A（建议加档位） |
 | P-7 | `0.7/0.3` | `spectrum_widget.py:389-391` | 瀑布 IIR 平滑 | 瀑布 | △（字面量） | C |
 | P-8 | `-120.0` | `spectrum_widget.py:511` | 无数据哨兵 | 重采样/绘制 | ✗ | B |
-| P-9 | `8` | `spectrum_widget.py:550` | 峰值数量上限 | 峰值表 | ✗ | C |
+| P-9 | `6` | `spectrum_widget.py`（`_PEAK_MAX_LABELS`） | 峰值标签数量上限（可读性实测定；C++ 12 只画三角形） | 峰值表 | ✗ | C |
 | P-10 | `6.0` | `spectrum_widget.py:1005` | 峰值相对门限 | 峰值检测 | ✓（schema） | A（已暴露；**裁定值**，C++ 显示门同步为 6） |
 | P-11 | `10_000.0` | `spectrum_widget.py:865` | 吸附网格 | 滚轮/箭头调谐 | ✓（步进控件写入） | A（已暴露，见 LOCKED） |
 | P-12 | `-160.0` / `0.0` | `spectrum_widget.py:916-917` | dB 轴夹取上下限 | 全轴交互 | ✓ | B（跨语言差异 D-4） |
@@ -365,6 +385,8 @@ spin `-140..20`）才是 B 类锁死项，各写清理由。
 设置线已有 `desktop/config_schema.py` 作为唯一事实源（`exposed` / `LOCKED` 两套登记），
 下列建议按该 schema 的字段格式给出。**已暴露的项不重复列**，只列缺口与需要改默认值的。
 
+> 证据等级 E4：本段数字未验证，引用前须复核（判据见 docs/evidence-standard.md）。
+
 | # | 建议 key | 人话名 | 默认 | 范围 | 单位 | 分组 | 文案建议 | 为什么该暴露 |
 |---|---|---|---|---|---|---|---|---|
 | A1 | `pass_min_elevation_deg` | 过境筛选：最低峰值仰角 | `10` | 0–45 | ° | 卫星与多普勒 | "低于这个仰角的过境不列出：仰角越低，大气损耗和多普勒越大，可用时间也更短。" | 城市/山区用户的有效仰角差别很大；这是选过境的第一决策量。**同时解决 2.2 的 5°/10° 分裂。** |
@@ -376,7 +398,7 @@ spin `-140..20`）才是 B 类锁死项，各写清理由。
 | A7 | `waterfall_depth_rows` | 瀑布历史行数 | `256` | 128–4096（2 的幂） | 行 | 频谱与解码 | "瀑布能回看多久；越大越吃内存。" | C++ 侧已可选（`tokens.h:698`），Python 固定 256，建议对齐。 |
 | A8 | `sky_extinction_k` | 大气消光系数 | `0.2` | 0.0–0.5 | mag/airmass | 星象仪（高级） | "低仰角星光被大气削弱的程度；城郊 0.2–0.3，高山 0.15。" | 影响地平附近恒星的可见性判断；有物理定义的合理默认。**低优先**（Bortle 尚被锁，先解锁 Bortle 更值）。 |
 | A9 | `show_low_elevation_passes` | 显示低仰角过境 | `关` | 布尔 | — | 卫星与多普勒 | "默认只列峰值 ≥10° 的过境；开启后连 5–10° 的一起显示（更适合固定天线/低噪环境）。" | 决策人要求：列表筛选必须可见且可放宽。与 A1 联动（A1 是门槛值，A9 是"是否显示门槛以下"）。 |
-| A10 | `default_sample_rate_msps` | 默认采样率 | `2.4` | 设备支持档位 | MS/s | 设备与后端 | "启动时优先用 2.4 MS/s；设备不支持就自动取最接近的支持值，并在状态栏显示实际值。" | 决策人裁定 3。**内核默认与能力回落已落地**（§10-3）；设置在 schema 里只写首选值，实际值以后端状态为准，不要复制一份"默认 2.4"的字面量。 |
+| A10 | `default_sample_rate_msps` | 默认采样率 | `2.4` | 设备支持档位 | MS/s | 设备与后端 | "启动时优先用 2.4 MS/s；设备不支持就自动取最接近的支持值，并在状态栏显示实际值。" | 决策人裁定 3。**内核默认与能力回落已落地**（§10-3）；设置在 schema 里只写首选值，实际值以后端状态为准，不要复制一份"默认 2.4"的字面量。 取证 `bb7dda23` — `mbdsdr_ai/sdr_status.py:21` — `DEFAULT_SAMPLE_RATE_HZ = 2_400_000`（基准 `bb7dda23`；原始落地 `6ed9ee7d`） |
 | A11 | `tuning_step_hz` | 调谐步进 | `10 kHz` | 10 Hz–1 MHz | Hz | 频谱与解码 | "与频谱吸附网格同值；滚轮/箭头按它走。" | 已一致（§D-2 撤回），只需把三步（视图吸附 / 工具面 / 默认档）确认共用一处。 |
 
 > **A-备注（受阻项，不重复报）**：Bortle 等级、调谐吸附步进、dB 量程、录音目录
@@ -445,6 +467,17 @@ spin `-140..20`）才是 B 类锁死项，各写清理由。
 - 同时收口：`bortle_dim_factor()`（`0.06` 压暗系数）、
   `MAG_SPAN_TO_FULL_BRIGHT`（`8.0`，原在标量/向量各写一次）、
   `DEFAULT_BORTLE`（原来 6 处签名写 `bortle: int = 3`）。
+- **2026-11-11 口径修正（P1-46）**：上面收口时公式仍是
+  `6.5 - 0.35*max(0,int(bortle)-3)`，Bortle 1/2/3 同值、星数完全相同。
+  现改为 `6.5 - 0.35*(int(bortle)-3)`（Bortle 1 = 7.2、2 = 6.85、
+  3 = 6.5、9 = 4.4 不变），仍是**同一函数、同一条线性律**，只是不再对
+  Bortle<3 截断。下文「口径未变证据」那组 `limit_diff=0` 是收口当时
+  （旧口径）的差分记录，保留为历史；新口径的钉扎见
+  `tests/test_hardcoded_parameter_registry.py` 与
+  `mbdsdr_ai/tests/test_star_catalog.py::test_limit_magnitude_bortle_monotone`。
+  `web/product/src/14-astro-frame.js` 的 JS 镜像与
+  `web/product/build/limit-mag-golden.json` 仍按旧式，需由 Web 线重生成
+  （跨线交接，不在本次改动范围）。
 
 **口径未变证据**（差分探针 `output/_probe_star_limit_equiv.py`，
 用 `git show HEAD:mbdsdr_ai/skyengine/stars.py` 加载旧实现，与本工作树逐点比较）：
@@ -470,7 +503,7 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 
 | # | 文件 | 问题 | 建议 |
 |---|---|---|---|
-| P-1 | `cpp/src/core/tokens.h`（频谱线已改） | Python `6.0` 与 C++ 原 `15.0` 两套显示峰阈值；原"统一到 15 dB"已被实测驳回 | **裁定：统一检测器定义 `rel 6.0 / abs -100 dBFS / 3 帧确认 / 5 bin 匹配 / 10 帧遗忘`**，两条路径都按这套。Python `6.0` 保留；C++ 新增显示门 `kPeakRelDb = 6.0`（`tokens.h:365`，源码注释已写入 24/24 帧 0 峰、3043 vs 3029 无洪泛证据）。`kPeakThresholdDefault = 15.0` 仍留给**频率校准参考门**，两条门职责不同、禁止合并。数量 `8` vs `12` 登记为"有意差异：UI 显示密度"，不属物理量。 |
+| P-1 | `cpp/src/core/tokens.h`（频谱线已改） | Python `6.0` 与 C++ 原 `15.0` 两套显示峰阈值；原"统一到 15 dB"已被实测驳回 | **裁定：统一检测器定义 `rel 6.0 / abs -100 dBFS / 3 帧确认 / 5 bin 匹配 / 10 帧遗忘`**，两条路径都按这套。Python `6.0` 保留；C++ 新增显示门 `kPeakRelDb = 6.0`（`tokens.h:365`，源码注释已写入 24/24 帧 0 峰、3043 vs 3029 无洪泛证据）。`kPeakThresholdDefault = 15.0` 仍留给**频率校准参考门**，两条门职责不同、禁止合并。数量 `8` vs `12` 登记为"有意差异：UI 显示密度"，不属物理量。 〔证：`b8bc5140` — `cpp/src/core/tokens.h:378` — `kPeakRelDb = 6.0`〕 |
 | P-2 | `desktop/rf_sky_view.py` | `_bortle = 3` 私有硬编码；`(4.5-mag)/9.0` 在同文件两处 | `from mbdsdr_ai.skyengine.stars import DEFAULT_BORTLE`；提供 `set_bortle()` 后即可解锁设置项。拾取评分提成一个 `_pick_score(mag)` 函数（两处同式）。 |
 | P-3 | `desktop/main_window.py` | 状态提示时长 `3000/4000/6000/8000` 散落 20+ 处 | 提到 `desktop/constants.py` 的 `TOAST_SHORT_MS / TOAST_INFO_MS / TOAST_WARN_MS / TOAST_ERROR_MS` 四档；`desktop/constants.py` 已有互斥钩子测试，按同法登记。 |
 | P-4 | `desktop/main_window.py` | 刷新周期 `50/150/1000/2000/5000 ms` 散落 | 同上，收成 `UI_FPS`、`BUS_COALESCE_MS`、`STATUS_REFRESH_MS`、`SKY_REFRESH_MS`。 |
@@ -478,7 +511,7 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 | P-6 | `cpp/src/dsp/spectrum_engine.cpp` | `kChunk = 8192` 在两处函数里各写一次 | 提到文件级 `constexpr std::size_t kReadChunk`。 |
 | P-7 | `mbdsdr_ai/skyengine/star_catalog.py` | `0.5 * log2(...)` 的斜率字面量 | 提成 `DETAIL_GAIN_SLOPE = 0.5`（与 `MAX_DETAIL_GAIN_MAG` 同段）。 |
 | P-2b | `desktop/rf_sky_view.py` | 私有 `PASS_MIN_ALT_DEG = 10.0` 字面量 | 改为 `from mbdsdr_ai.sat_passes import PASS_MIN_ALT_DEG`；与 `sat_track_panel` / `new_spacetime_panel` 共用同一常量。星象仪的 `PASS_COARSE_STEP_S/FINE_STEP_S` 属 D-6，**不要**顺手合并。 |
-| P-2c | `mbdsdr_ai/sat_consistency.py:141` | `check_next_pass_consistency(min_alt=5.0)` 仍把 5 传进默认 10 的 `predict_passes` | 这正是裁定 2 禁止的形态（"下一次过境"却用可见门）。改默认 `PASS_MIN_ALT_DEG`，或明确改名为"从 5° 起算的下一次过境"并加注释。**诊断工具口径需与 `next_pass()` 一致，否则对拍结论不可信。** |
+| P-2c | `mbdsdr_ai/sat_consistency.py:143` | `check_next_pass_consistency(min_alt=5.0)` 仍把 5 传进默认 10 的 `predict_passes` | **已完成**：默认值改为 `sat_passes.PASS_MIN_ALT_DEG`（10°），诊断工具与 `next_pass()` 对同一次过境对拍；`tests/test_hardcoded_parameter_registry.py::test_consistency_tool_uses_pass_gate_not_visible_gate` 钉住（改回 5.0 必红）。 |
 | P-8a | `desktop/main_window.py` | `_squelch_db = -80.0`（约 507 行）是权威初值，滑杆已显示 -50 | 改为 `DEFAULT_SQUELCH_DBFS`（一行）。**必须与 P-8d 迁移提示同批**：否则旧配置读入后仍按 -80 门控，UI 显示与行为继续分裂。 |
 | P-8b | `mbdsdr_ai/sdr_backend.py` + `osmosdr_source.py` + `rtltcp_client.py` | RTL 基线三套（2.048 / 1.024 / 2.048 硬编码） | **已完成**（§10-3）：统一为 2.4 MS/s 首选 + `nearest_sample_rate()` 回落 + 状态回报实际值；三处不再各写字面量。相关测试期望已成对更新（100 passed）。 |
 | P-8c | `desktop/spectrum_widget.py:419` | 无数据哨兵 `-120.0` 落在可显示量程内 | 改为 `float("nan")`（绘制/重采样对 NaN 显式判空）。C++ `rssiDbfs_{-100.0f}` 是**真实安静读数**，不得当哨兵；若要哨兵请用量程外的 `-999` 并注释。 |
@@ -486,7 +519,7 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 
 ### 6.3 暂缓（需要跨线决策，本线不动）
 
-- ~~**D-3 FFT 档位**~~ **已收口（2026-11-05）**：`FFT_SIZES` 已删掉 8192/16384，
+- ~~**D-3 FFT 档位**~~ **已收口（2026-11-05）**：`FFT_SIZES` 已删掉 8192/16384〔证：`e883a62b` — `desktop/spectrum_widget.py:258` — `FFT_SIZES = (1024, 2048, 4096)`〕，
   与 schema / C++ / AI 三档逐项一致；旧值回落最近档 4096 并记录原因
   （§2.4 D-3）。
 - **D-6 过境预测两套采样**：`rf_sky_view` 为 UI 流畅用 300 s/30 s，
@@ -514,16 +547,19 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 | 静噪默认 | `-50`（`squelch.py`） | `-50`（`tokens.h:396`） | ✓ | 见 2.1 二次裁定 |
 | **峰值门限基准** | `median + rel_db`（`spectrum_widget.py:487-488`） | `dB above median`（`tokens.h:365`） | ✓（同一基准） | 统一检测器定义（P-1） |
 | 峰值门限值 | `6.0`（裁定值） | `6.0`（`kPeakRelDb`，显示门；校准门 15 另计） | ✓ | 裁定 `rel 6.0 / abs -100 / 3 帧 / 5 bin / 10 帧`；15 dB 实测 24 帧 0 峰 |
-| 默认采样率 | 2.4 MS/s | 2.4 MS/s（`tokens.h:301`） | ✓ | 已统一；两端都按设备能力回落 |
+| 默认采样率 | 2.4 MS/s（`bb7dda23` — `mbdsdr_ai/sdr_status.py:21` — `DEFAULT_SAMPLE_RATE_HZ = 2_400_000`（基准 `bb7dda23`；原始落地 `6ed9ee7d`）） | 2.4 MS/s（`tokens.h:301`，C++ 常量由 `12610725` 引入 `kDefaultSampleRateHz = 2.4e6`） | ✓ | 已统一；两端都按设备能力回落（本行 HEAD:518；工作区 :536 是别线未提交插入导致的漂移，不是现状行号） |
 | 默认调谐步进 | 10 kHz | 10 kHz（`kFreqCoarseStepHz`） | ✓（D-2 撤回） | 保持；100 kHz 是扫描步进 |
 | 无数据哨兵 | `-120.0`（待改 NaN） | 无哨兵（`-100` 是真实读数） | ✗ → 待 P-8c | 哨兵必须落在量程外 |
 | 上下文窗口 | 8192 | 32768（×0.75 预算） | ✗（有意） | 按模型能力，登记 |
 
 对拍测试：`tests/test_hardcoded_parameter_registry.py::test_cpp_tokens_match_documented_values`
-把 C++ 侧 15 个 token 的**当前值**冻结；任何一侧改数先红，强制回到本表。
-新增的显示门 `kPeakRelDb=6.0` **尚未纳入冻结表**（`kPeakThresholdDefault`
-仍冻结为 15.0，校准门未变，所以不会红）——建议频谱线提交 `tokens.h` 时
-同批把 `kPeakRelDb` 加进映射，否则这把锁看不到显示门的改动。
+把 C++ 侧 token 的**当前值**冻结；任何一侧改数先红，强制回到本表。
+显示门 `kPeakRelDb=6.0`、绝对门与跨帧参数（`kPeakAbsFloorDbfs=-100.0`、
+`kPeakMatchBins=5`、`kPeakMinSeenFrames=3`、`kPeakMaxMissFrames=10`）已纳入
+同一张冻结表；`test_display_gate_and_calibration_gate_are_locked_apart` 另外
+分别断言显示门 6.0 与校准门 15.0，并检查两条门各自的调用点没有串线
+（反证：分别改任一条门，测试各自红）。`test_python_peak_detector_definition_matches_cpp`
+再把 Python 的 `_PEAK_*` 常量与 C++ 值逐个对齐，防止只对齐一个数字。
 
 ---
 
@@ -531,9 +567,9 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 
 | # | 议题 | 状态 |
 |---|---|---|
-| 1 | 静噪门限统一到「相对该模式噪声基线的余量」（刻度 `-100..-20`，默认 `-50` ≈ 6 dB 余量） | **已落地**（§10-1）。剩余：`main_window` 初值 `-80` 需 1 行 patch（P-8a），`gain_db` 写入需设置线接 1 行。 |
-| 2 | 过境仰角拆成 `VISIBLE=5°` / `PASS=10°`，`next_pass()` 用 10° | **已落地**（§10-2）。剩余：`rf_sky_view` 的 `PASS_MIN_ALT_DEG` 改引用常量（P-2b）。 |
-| 3 | 默认采样率 2.4 MS/s（按设备能力回落） | **已落地**（§10-3）：内核默认 2.4M + `nearest_sample_rate()` 回落 + 状态回报实际值；三套 RTL 基线收口；`test` 100 passed。 |
+| 1 | 静噪门限统一到「相对该模式噪声基线的余量」（刻度 `-100..-20`，默认 `-50` ≈ 6 dB 余量） | **已落地**（§10-1）。剩余：`main_window` 初值 `-80` 需 1 行 patch（P-8a），`gain_db` 写入需设置线接 1 行。 取证 `12a43a00` — `mbdsdr_ai/squelch.py:56` — `DEFAULT_SQUELCH_DBFS = -50.0` |
+| 2 | 过境仰角拆成 `VISIBLE=5°` / `PASS=10°`，`next_pass()` 用 10° | **已落地**（§10-2）。剩余：`rf_sky_view` 的 `PASS_MIN_ALT_DEG` 改引用常量（P-2b）。 取证 `12a43a00` — `mbdsdr_ai/sat_passes.py:287` — `PASS_MIN_ALT_DEG = 10.0`（基准 `12a43a00`） |
+| 3 | 默认采样率 2.4 MS/s（按设备能力回落） | **已落地**（§10-3）：内核默认 2.4M + `nearest_sample_rate()` 回落 + 状态回报实际值；三套 RTL 基线收口；`test` 100 passed。 取证 `bb7dda23` — `mbdsdr_ai/sdr_status.py:21` — `DEFAULT_SAMPLE_RATE_HZ = 2_400_000`（基准 `bb7dda23`；原始落地 `6ed9ee7d`） |
 | 3b | 调谐步进统一 10 kHz | **前提不成立，撤回**（§D-2）：C++ 调谐步进本就是 `kFreqCoarseStepHz=10 kHz`；100 kHz 是扫描步进。 |
 | 4 | 峰值 6 dB vs 15 dB | **裁定：统一检测器定义 `rel 6.0 / abs -100 dBFS / 3 帧 / 5 bin / 10 帧`**；Python 6.0 保留，C++ 显示门新增 `kPeakRelDb=6.0`（校准参考门 15 保留不合并）。15 dB + 绝对底 = -85 dBFS，+8 dB 弱载波 -92 dBFS → 24 帧 0 峰，故不取 15。 |
 | 5 | "无数据"哨兵 | **结论：改用 NaN/None，禁止用落在量程内的 dB 数**；改 Python 侧 → P-8c。C++ `-100` 是真实安静读数，加注释区分。 |
@@ -659,11 +695,11 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 - 显式传 `min_alt=5` 的调用方行为不变（只是默认值变了）；
 - 星象仪 `PASS_MIN_ALT_DEG=10.0` 数值不变（仍是私有字面量 → P-2b）。
 
-**残留（已登记，未改）**：`mbdsdr_ai/sat_consistency.py:141`
-`check_next_pass_consistency(min_alt=5.0)` 仍是"5 传进默认 10"的形态。
-→ P-2c。诊断工具不先对齐，它对"下一次过境"的对拍结论就不可信。
+**残留（已修）**：`mbdsdr_ai/sat_consistency.py` 的〔证：`1bc9b693` — `mbdsdr_ai/sat_consistency.py:143` — `min_alt: float = PASS_MIN_ALT_DEG,`〕
+`check_next_pass_consistency` 默认门已改为 `PASS_MIN_ALT_DEG`〔证：`1bc9b693` — `mbdsdr_ai/sat_consistency.py:143` — `min_alt: float = PASS_MIN_ALT_DEG,`〕
+（→ P-2c），诊断工具与 `next_pass()` 对的是同一次过境。
 
-### 10-3 默认采样率：已落地 2.4 MS/s + 能力回落
+### 10-3 默认采样率：统一为 2.4 MS/s + 能力回落
 
 **口径变了**
 
@@ -741,7 +777,7 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
   不用等价性伪装。静噪改口的影响用差分读数给出：同一合成源 `gain ×2` 时
   旧 WFM/窄带读数各涨 `+6.02 dB`；二次裁定后的存在度余量 6 模式均为
   `0.00 dB`；旧口径纯噪声两端差 `21.64 dB`（≈ 10log10(2.048M/15k)），
-  新口径不再随带宽改变含义。静噪验收矩阵见 §10-1（6 模式 × 3 场景全绿）。
+  新口径不再随带宽改变含义。静噪验收矩阵见 §10-1（6 模式 × 3 场景全绿；历史实测记录于 2026-11-05 提交 `3cdc3a6e`，未在现树复核）。
 
 ### 10-8 「五套数」残留核查（2026-11-05 二次核）
 
@@ -752,7 +788,7 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 
 | # | 文件:行 | 原文（节选） | 量纲 / 归属 | 处置 |
 |---|---|---|---|---|
-| 1 | `mbdsdr_ai/analog_demod.py:123-131` | `"am" ... sql_db=-40.0` / `"wfm" ... sql_db=-30.0` / `"usb"/"lsb"/"cw" ... sql_db=-60.0` | 信道 **IQ 功率 dBFS**（无头 gqrx 兼容路径，AGC 前） | **保留**（另一概念，不受桌面滑杆驱动）；量纲注释已改为"桌面滑杆 = 相对噪声基线余量"（`:119-122`） |
+| 1 | `mbdsdr_ai/analog_demod.py:123-131` | `"am" ... sql_db=-40.0` / `"wfm" ... sql_db=-30.0` / `"usb"/"lsb"/"cw" ... sql_db=-60.0` | 信道 **IQ 功率 dBFS**（无头 gqrx 兼容路径，AGC 前） | **保留**（另一概念，不受桌面滑杆驱动）；量纲注释已改为"桌面滑杆 = 相对噪声基线余量"（`:119-122`） 〔证：`17709482` — `mbdsdr_ai/analog_demod.py:120` — `相对该模式噪声基线的余量`〕 |
 | 2 | `mbdsdr_ai/analog_demod.py:230` | `self.squelch_db = -150.0` | 同上；构造初值 = 常开 | **保留**（测试钉 `tests/test_benchmark_essence_defaults.py:204`） |
 | 3 | `mbdsdr_ai/analog_demod.py:236` | `self.last_signal_power_db = -150.0` | 同上；首块功率估计占位 | **保留** |
 | 4 | `mbdsdr_ai/analog_demod.py:365-367` | `if not self._sql_open and self.last_signal_power_db >= self.squelch_db:` / `elif ... < self.squelch_db - self._sql_hyst_db:` | 同上；IF 域滞回门 | **保留**；不读桌面 `SharedDemodConfig.squelch_db` |
@@ -760,7 +796,7 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 | 6 | `cpp/src/core/tokens.h:394-396` | `kSquelchMinDb=-100` / `kSquelchMaxDb=-20` / `kSquelchDefaultDb=-50`，注释 "AUDIO-BLOCK RMS dBFS domain" | C++ 48 kHz **解调音频块 RMS 绝对 dBFS** | **保留**；auto 门 = 同域噪声底 + `kSquelchAutoMarginDb=8.0`（`spectrum_engine.cpp:1892-1896`），是"绝对底+余量"，与 Python 滑杆余量不同量纲（§7 已登记） |
 | 7 | `cpp/src/dsp/spectrum_engine.h:951` | `float squelchThreshold_ = -50.0f;` | 同上；token 默认值的缓存镜像 | **保留** |
 | 8 | `desktop/main_window.py:567` | `self._squelch_db: float = -80.0` | 旧单线程演示路径的**绝对 IQ dBFS** 门 | **P-8a**（操作逻辑线，本线不动） |
-| 9 | `desktop/main_window.py:5534-5535` | `dbfs = 10.0 * math.log10(p + 1e-12)` / `if dbfs < self._squelch_db:` | 同上（全带宽 IQ 功率） | **P-8a**；多线程 `ReceivePipeline` 路径已改余量 |
+| 9 | `desktop/main_window.py:5534-5535` | `dbfs = 10.0 * math.log10(p + 1e-12)` / `if dbfs < self._squelch_db:` | 同上（全带宽 IQ 功率） | **P-8a**；多线程 `ReceivePipeline` 路径已改余量 〔证：`b696e488` — `desktop/main_window.py:10199` — `dbfs = 10.0 * math.log10(p + 1e-12)`〕 |
 | 10 | `mbdsdr_ai/receive_chain.py:153` + `:239-243` | `squelch_db: float = -150.0` → `Squelch(threshold_db=self._squelch_db, ... sample_rate=if_sr)` | AI 后端（`sdr_backend.py:159/646`）**IF RMS 绝对 dBFS** | **保留**；另一后端链，工具面 `sdr_tools.py:654` 描述 "静噪阈值，单位 dB。-100=关闭静噪" |
 | 11 | `mbdsdr_ai/gated_recorder.py:252-257` | `AutoSquelch(margin_db=self.cfg["margin"], ...)` / `NoiseSquelch(...)` | 音频域**自跟踪噪声底 + 余量** / 频谱形态判据 | **保留**；不是固定绝对阈值 |
 | 12 | `mbdsdr_ai/agent.py:1796-1813` | `th = float(args.get("threshold_db", -50.0))`，描述 "门控阈值 dBFS" | `sdr_squelch_gate` 对**传入 IQ** 按块 RSSI 判门 | **保留**；独立工具，不驱动桌面静噪 |

@@ -17,8 +17,8 @@ class TestLrptRealCross : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() {}
-    void realSoftFrame0DecodesToPinnedVcdu();
-    void realSoftFrame1DecodesToPinnedVcdu();
+    void realSoftFrame0NotBlindCorrectable();
+    void realSoftFrame1NotBlindCorrectable();
     void asmRecoveredOnBothFrames();
     void cleanupTestCase() {}
 };
@@ -46,36 +46,33 @@ static std::optional<std::vector<uint8_t>> decodeSoft(const std::vector<float>& 
     return lrptDecodeCadu(raw.data(), (int)raw.size());
 }
 
-// 真录 VCDU 载荷头 32B（manifest 真值，2026-11-03 实证）
-static const uint8_t PIN0[32] = {
-    0x40,0x73,0x00,0xec,0xc3,0x2d,0xf0,0xd3,0xad,0xce,0x12,0x02,0x95,0x87,0x1f,0x42,
-    0x67,0x55,0x21,0x26,0xd2,0x23,0xf8,0x98,0x9b,0x94,0x2f,0xfe,0x5e,0xc7,0xf6,0x04
-};
-static const uint8_t PIN1[32] = {
-    0x40,0x62,0x00,0x0a,0x26,0x08,0x76,0x08,0x00,0x02,0x00,0x00,0xfd,0xda,0xcc,0x73,
-    0x71,0x4b,0xe1,0xa5,0x67,0x41,0x3e,0x5b,0x43,0x33,0x57,0x92,0xbd,0x92,0x79,0x13
-};
-
-void TestLrptRealCross::realSoftFrame0DecodesToPinnedVcdu() {
+// 真录 VCDU 载荷头 32B（manifest 真值，2026-11-07 重钉）
+// 旧钉子（407300ec… / 4062000a…，以及后续 400509c0…）已全部作废：法证证明
+// 那是 RS 误纠产物（4 块纠正后重编码与收到码字距离 31-32 字节，远超 t=16，
+// 见 D:/mbdsdr/output/_probe_vcdu_forensics.log）。补上伴随式验证后，这两帧
+// 在**盲解**下不可纠——C++ 侧尚无擦除路径（Python 有，2e+f ≤ 32），所以这里
+// 只钉「不许假成功」，不钉假 VCDU。
+void TestLrptRealCross::realSoftFrame0NotBlindCorrectable() {
     auto soft = loadF32(GOLDENDIR "/lrpt_meteor_real_soft_0.f32");
     if (soft.empty()) QSKIP("真录软位流 fixture 未提供");
     auto d = decodeSoft(soft);
-    QVERIFY2(d.has_value(), "真录帧 0 应解出 VCDU");
-    QCOMPARE((int)d->size(), 892);
-    for (int i = 0; i < 32; ++i) {
-        QCOMPARE((*d)[i], PIN0[i]);
-    }
+    // 2026-11-07 真值重钉（与 Python 侧同步）：
+    // 这两帧**盲解不可纠**——旧实现缺伴随式归零验证，超 t=16 时 BM 仍给
+    // 不自洽解并当成功，钉在这里的 PIN 其实是误纠产物（4 块重编码距离
+    // 31–32 > t=16，见 D:/mbdsdr/output/_probe_vcdu_forensics.log）。
+    // 现在 C++ 与 Python 一致：盲解超预算就诚实返回 nullopt；
+    // 真录要救回来需要擦除（2e+f ≤ 32），C++ 侧尚未实现，故此处钉「不许
+    // 假成功」而不是钉一串假 VCDU。
+    QVERIFY2(!d.has_value(),
+             "该真录帧盲解不可纠：返回 payload 即为 RS 误纠假成功");
 }
 
-void TestLrptRealCross::realSoftFrame1DecodesToPinnedVcdu() {
+void TestLrptRealCross::realSoftFrame1NotBlindCorrectable() {
     auto soft = loadF32(GOLDENDIR "/lrpt_meteor_real_soft_1.f32");
     if (soft.empty()) QSKIP("真录软位流 fixture 未提供");
     auto d = decodeSoft(soft);
-    QVERIFY2(d.has_value(), "真录帧 1 应解出 VCDU");
-    QCOMPARE((int)d->size(), 892);
-    for (int i = 0; i < 32; ++i) {
-        QCOMPARE((*d)[i], PIN1[i]);
-    }
+    QVERIFY2(!d.has_value(),
+             "该真录帧盲解不可纠：返回 payload 即为 RS 误纠假成功");
 }
 
 void TestLrptRealCross::asmRecoveredOnBothFrames() {

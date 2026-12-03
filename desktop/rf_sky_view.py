@@ -80,20 +80,27 @@ import numpy as np
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Tuple, Set
 
-from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal
+from mbdsdr_ai.time_format import resolve_tz_info
+
+from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal, QEvent
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QPainterPath, QPolygonF, QTransform,
     QLinearGradient, QRadialGradient,
-    QMouseEvent, QWheelEvent, QResizeEvent,
+    QMouseEvent, QWheelEvent, QResizeEvent, QAction,
 )
-from PySide6.QtWidgets import QWidget, QFrame, QVBoxLayout, QLabel
+from PySide6.QtWidgets import QWidget, QFrame, QVBoxLayout, QLabel, QMenu
+
+from constants import cons_of_talker
 
 # 交互控制复用 mbdsdr_ai/sky_interaction.py (Stellarium 视角模型独立重实现):
 from mbdsdr_ai.celestial_geometry import (
     AzimuthalEquidistantProjection,
     PerspectiveProjection,
+    PROJECTION_INFO,
     StereographicProjection,
+    make_projection,
+    projection_names,
     GroundStation,
     gmst,
     vec_from_radec,
@@ -107,17 +114,29 @@ from mbdsdr_ai.celestial_geometry import (
 from mbdsdr_ai.sky_interaction import (
     ViewState,
     SkyInteractionHandler,
+    build_view_rotation,
+    clip_segment_to_domain,
+    direction_is_drawable,
     pick_object,
     sky_to_screen,
     sky_to_screen_many,
     screen_to_sky,
 )
+from mbdsdr_ai.sky_hud import build_hud as build_sky_hud
+from mbdsdr_ai.sky_calibration import load_profile as sky_load_calibration_profile
+from mbdsdr_ai.sky_pointing import apply_calibration as sky_apply_calibration
+from mbdsdr_ai.sky_pointing import view_params as sky_view_params
 from mbdsdr_ai import skyengine
+from mbdsdr_ai import dso_orientation
+from mbdsdr_ai.sat_catalog import (
+    BUILTIN_CATNRS as _SAT_BUILTIN_CATNRS,
+)
 from mbdsdr_ai.skyengine import stars as _stars
 from mbdsdr_ai.skyengine import constellations as _constel
 from mbdsdr_ai.skyengine import xingguan as _xingguan
 from mbdsdr_ai.skyengine import satellites as _sats
 from mbdsdr_ai.skyengine import jtime as _jtime
+from mbdsdr_ai.skyengine import twilight as _twilight
 # 过境峰值仰角门与采样步长：与 sat_passes 同一事实源（本视图不再私藏 300/30）。
 # 注意区分 VISIBLE_MIN_ALT_DEG=5°（当前可见/跟踪门）——本视图过境列表用的是
 # 用户设置 effective_pass_min_elevation_deg（默认 10°，「这次过境值不值得列出来」）。
@@ -127,6 +146,7 @@ from mbdsdr_ai.sat_passes import (
 )
 
 try:
+    import settings as _desktop_settings
     from settings import (
         effective_pass_min_elevation_deg,
         effective_pass_visibility_gate_deg,
@@ -134,6 +154,7 @@ try:
         effective_show_low_elevation_passes,
     )
 except ImportError:  # pragma: no cover - 兼容 desktop 目录直接上 sys.path
+    from . import settings as _desktop_settings  # type: ignore
     from .settings import (  # type: ignore
         effective_pass_min_elevation_deg,
         effective_pass_visibility_gate_deg,
@@ -141,6 +162,7 @@ except ImportError:  # pragma: no cover - 兼容 desktop 目录直接上 sys.pat
         effective_show_low_elevation_passes,
     )
 
+from themes import relative_luminance
 from tokens import tokens
 
 _log = logging.getLogger(__name__)
@@ -150,6 +172,12 @@ try:
     from touch_helpers import PinchZoomMixin
 except Exception:  # pragma: no cover
     PinchZoomMixin = object  # type: ignore
+
+# 情境音效（FR-11）：认出目标时按类别播自制短音；缺 QtMultimedia 时静默降级。
+try:
+    from situation_sound import SituationSound
+except ImportError:  # pragma: no cover - 兼容 desktop 目录直接上 sys.path
+    from .situation_sound import SituationSound  # type: ignore
 
 
 # ============================================================================
@@ -374,19 +402,6 @@ def _star_pen(r: int, g: int, b: int, width_x2: int, alpha: int) -> QPen:
     return pen
 
 
-def _star_brush(r: int, g: int, b: int, alpha: int) -> QBrush:
-    """按 (颜色, alpha) 复用亮星辉光刷。"""
-    key = (r, g, b, alpha)
-    brush = _star_brush_cache.get(key)
-    if brush is not None:
-        return brush
-    if len(_star_brush_cache) >= _STAR_STYLE_CACHE_MAX:
-        _star_brush_cache.clear()
-    brush = QBrush(QColor(r, g, b, alpha))
-    _star_brush_cache[key] = brush
-    return brush
-
-
 def _star_label_limit_mag(fov_deg: float) -> float:
     """星名标签的视星等上限（按视场自适应）。
 
@@ -405,6 +420,51 @@ def _star_label_limit_mag(fov_deg: float) -> float:
     if f >= 5.0:
         return 4.0
     return 5.5
+
+
+# 中文**口语常用名** → 专名（搜索别名层）。
+# 与 star_culture.json 的分工：那里是星官名（天狼/勾陈一/玉衡），是「读懂」
+# 层；这里是大众日常说法（北极星/北斗七星/牛郎星），星表里查不到，但用户
+# 就是这么叫的。只收录有明确专名一一对应（或整组）的说法，不猜、不编。
+COMMON_STAR_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "北极星": ("Polaris",),
+    "北斗七星": ("Dubhe", "Merak", "Phecda", "Megrez",
+                 "Alioth", "Mizar", "Alkaid"),
+    "北斗": ("Dubhe", "Merak", "Phecda", "Megrez",
+             "Alioth", "Mizar", "Alkaid"),
+    "牛郎星": ("Altair",),
+    "牵牛星": ("Altair",),
+}
+
+
+def star_search_terms(text: str) -> Tuple[str, ...]:
+    """搜索词归一：返回原词 + 去掉末尾「星」的词（天狼星→天狼）。
+
+    星官名通常不带「星」字（天狼/老人/大角/织女一），而口语常带。只去
+    一个后缀、只对中文生效；不把「星星」「卫星」这类词剥成空串。
+    """
+    q = str(text or "").strip().lower()
+    if not q:
+        return ()
+    if len(q) > 1 and q.endswith("星") and q[-2] not in "星星卫行":
+        return (q, q[:-1])
+    return (q,)
+
+
+def common_star_alias_targets(text: str) -> Tuple[str, ...]:
+    """搜索词命中的口语常用名对应的专名（无命中返回空）。
+
+    按「完全相等或前缀」匹配别名键："北斗"与"北斗七"都指向北斗七星，
+    "极星"不会误中来历不明的目标。
+    """
+    out: List[str] = []
+    for term in star_search_terms(text):
+        for alias, members in COMMON_STAR_ALIASES.items():
+            if term == alias or alias.startswith(term):
+                for nm in members:
+                    if nm not in out:
+                        out.append(nm)
+    return tuple(out)
 
 
 def star_catalog_status_text(selection, daylight_hidden: bool = False,
@@ -615,13 +675,14 @@ def angular_separation_deg(az1_deg: float, alt1_deg: float,
 
 
 # ---------------------------------------------------------------------------
-# 恒星：白天消隐（只按太阳地平阈值整层开关，**不做**天空亮度→极限星等模型）
+# 恒星：白天消隐 + 晨昏连续压暗
 # ---------------------------------------------------------------------------
 # -0.833° 是「日落」的标准天文定义：太阳中心低于地平 50′（34′ 大气折射 +
 # 16′ 日面半径）。太阳高于该值按白天处理，恒星整层不画。
-# 这是**保守近似**，不是光度的标准模型：项目里没有公开的天空亮度→极限
-# 星等数据，所以不做暮光渐变、不按 Bortle/太阳高度连续压暗恒星——要么按
-# 夜空的极限星等画，要么整层关掉。留痕见 docs/limitations-register.md L24。
+# 低于该值后**不再一档到底**：天空亮度仍随太阳高度连续变化，极限星等按
+# ``skyengine.twilight`` 的背景亮度模型连续压低（晨昏各约 1 小时的真实过程）。
+# 2026-11-06 之前只有这一个布尔门，太阳 −1° 时画出「白蓝天空 + 满屏 6.5 等星」
+# 的物理不可能画面。模型本身是量级近似，口径与限制写在该模块 docstring 里。
 STAR_DAYLIGHT_SUN_ALT_DEG = -0.833
 
 
@@ -645,6 +706,76 @@ def stars_hidden_by_daylight(sun_alt_deg: Optional[float]) -> bool:
     if not math.isfinite(alt):
         return False
     return alt >= STAR_DAYLIGHT_SUN_ALT_DEG
+
+
+def sky_phase_word(sun_alt_deg: Optional[float]) -> str:
+    """太阳高度 -> 天色用词（标准晨昏分界，不是文学修辞）。
+
+    分界取通行定义：日落 0°(图上含 -0.83° 蒙气差/半径修正)、民用 -6°、
+    航海 -12°、天文 -18°。未知返回 "—"，绝不猜"夜"。
+    """
+    if sun_alt_deg is None:
+        return "—"
+    try:
+        alt = float(sun_alt_deg)
+    except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(alt):
+        return "—"
+    if alt >= 0.0:
+        return "白昼"
+    if alt >= -6.0:
+        return "民用暮光"
+    if alt >= -12.0:
+        return "航海暮光"
+    if alt >= -18.0:
+        return "天文暮光"
+    return "深夜"
+
+
+#: 校准档案的文件名；默认与 desktop_settings.json 同目录（用户配置目录）。
+SKY_CALIBRATION_FILENAME = "sky_calibration.json"
+
+#: 默认校准档案路径的显式覆盖点（测试/CI 用；生产进程不设即沿用配置目录）。
+SKY_CALIBRATION_PATH_ENV = "MBDSDR_SKY_CALIBRATION_PATH"
+
+
+def default_sky_calibration_path() -> str:
+    """返回校准档案的默认绝对路径。
+
+    沿用仓库既有的用户配置目录约定：与 ``settings.default_config_path()``
+    （desktop_settings.json）同目录，文件名 ``sky_calibration.json``。
+    ``MBDSDR_SKY_CALIBRATION_PATH`` 可显式覆盖整条路径；
+    ``MBDSDR_SETTINGS_DIR`` 仍会把整个配置目录改到临时目录（测试兜底，
+    保证不会写/读用户真实配置）。
+    """
+    override = os.environ.get(SKY_CALIBRATION_PATH_ENV)
+    if override:
+        return override
+    # 走 settings 模块属性（而非 import 时绑定的函数），测试对
+    # default_config_path 的隔离替换才能一并生效。
+    return os.path.join(
+        os.path.dirname(_desktop_settings.default_config_path()),
+        SKY_CALIBRATION_FILENAME)
+
+
+def calibration_note(profile: Dict[str, object]) -> str:
+    """校准档案 → 界面文案「已校准（YYYY-MM-DD）」。
+
+    日期取 ``verified_utc``；缺失/不可解析再取 ``created_utc``。两者都不
+    可用时只说「已校准」——不拿今天冒充校准日期，也不显示偏置数值。
+    """
+    for key in ("verified_utc", "created_utc"):
+        value = profile.get(key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        try:
+            moment = datetime.fromisoformat(
+                value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        return f"已校准（{moment.year:04d}-{moment.month:02d}-{moment.day:02d}）"
+    return "已校准"
 
 
 def moon_lit_path(cos_alpha: float) -> QPainterPath:
@@ -717,13 +848,76 @@ def label_tier(priority: float) -> int:
     return 4
 
 
+#: 宽 FOV 标签分桶网格（列, 行）。见 label_tier_keep 的 spread 参数。
+LABEL_SPREAD_GRID = (4, 3)
+#: 启用屏幕分桶的 FOV 门。取 65° = 座名渐显上界（CONSTEL_LABEL_FOV[1]）：
+#: 再往里就是"盯着某一个座看"，名字本来就该跟着那个座集中，不该摊满屏。
+LABEL_SPREAD_MIN_FOV_DEG = 65.0
+
+
+def _spread_pick(rows, items, cap: int,
+                 bounds: Tuple[float, float, float, float]) -> List[int]:
+    """宽 FOV 名额分配：按屏幕网格轮转，别把名额全给中心那一圈。
+
+    成因（实测，见 docs/learn/stellarium-constellation-labels.md）：旧逻辑只
+    保留"离视场中心最近"的 cap 条，而标签是画在自己的锚点上的——150° 投影下
+    中心角距压缩、星座名本就更靠近中心，于是 24 条名额被中心一圈吃光，
+    屏幕边缘全空、中心挤成一坨。这里把屏幕划成 LABEL_SPREAD_GRID 个格子，
+    每格内按"到格心距离"排序，然后逐轮每格取一条直到 cap：
+    条数上限不变，但名字摊到全屏。
+    """
+    x0, y0, x1, y1 = bounds
+    cols, nrows = LABEL_SPREAD_GRID
+    cw = max(1.0, (float(x1) - float(x0)) / cols)
+    ch = max(1.0, (float(y1) - float(y0)) / nrows)
+    cells: Dict[Tuple[int, int], List[Tuple[float, int]]] = {}
+    for _d, i in rows:
+        pos = items[i][1]
+        px, py = float(pos.x()), float(pos.y())
+        cx = min(cols - 1, max(0, int((px - float(x0)) // cw)))
+        cy = min(nrows - 1, max(0, int((py - float(y0)) // ch)))
+        cell_cx = float(x0) + (cx + 0.5) * cw
+        cell_cy = float(y0) + (cy + 0.5) * ch
+        cells.setdefault((cy, cx), []).append(
+            (math.hypot(px - cell_cx, py - cell_cy), i))
+    for lst in cells.values():
+        lst.sort()
+    order = sorted(cells)
+    picked: List[int] = []
+    r = 0
+    while len(picked) < cap:
+        progressed = False
+        for key in order:
+            lst = cells[key]
+            if r < len(lst):
+                picked.append(lst[r][1])
+                progressed = True
+                if len(picked) >= cap:
+                    break
+        if not progressed:
+            break
+        r += 1
+    return picked
+
+
 def label_tier_keep(items, center_x: float, center_y: float,
-                    caps: Tuple[int, ...] = LABEL_TIER_CAPS) -> List[int]:
+                    caps: Tuple[int, ...] = LABEL_TIER_CAPS,
+                    bounds: Optional[Tuple[float, float, float, float]] = None,
+                    spread: bool = False,
+                    spread_tiers: Tuple[int, ...] = (2,)) -> List[int]:
     """按档限流：每档只保留离视场中心最近的 cap 条。
 
     items: [(priority, pos, lines, color)]，pos 有 x()/y()。同档按距离升序，
     距离相同再按登记顺序（稳定）。这样被丢的是**远处**座名，不是随机或
     按目录顺序硬截断；近处用户正在看的名字不会被远处挤掉。
+
+    spread=True（配合 bounds 屏幕矩形）改走 :func:`_spread_pick` 的屏幕分桶：
+    条数上限不变，但名额摊到全屏。只在宽 FOV 用——窄 FOV 下"中心优先"仍然
+    是对的语义，调用方按 LABEL_SPREAD_MIN_FOV_DEG 决定。
+
+    spread_tiers 默认只作用于 P2（星座/星官名）：宽 FOV 下唯一会挤满 24 条
+    名额的就是这一档（实测 31 区域名），而行星/卫星/星名本来就稀疏且分布
+    全屏，改它们的挑选口径没有收益。
     """
     buckets: Dict[int, List[Tuple[float, int]]] = {}
     for i, (prio, pos, _lines, _color) in enumerate(items):
@@ -734,6 +928,10 @@ def label_tier_keep(items, center_x: float, center_y: float,
     keep: List[int] = []
     for tier, rows in buckets.items():
         cap = int(caps[tier]) if tier < len(caps) else 0
+        if (spread and bounds is not None and cap > 0
+                and tier in spread_tiers):
+            keep.extend(_spread_pick(rows, items, max(0, cap), bounds))
+            continue
         rows.sort(key=lambda r: (r[0], r[1]))
         keep.extend(i for _d, i in rows[:max(0, cap)])
     return sorted(keep)
@@ -772,6 +970,57 @@ def _traj_alpha(i: int, n: int, base: int = 110,
     return int(base * min(1.0, ramp / float(fade)))
 
 
+def _horizon_crossing(az1: float, el1: float,
+                      az2: float, el2: float) -> Tuple[float, float]:
+    """两点间 el=0 的穿越点（az 取最短弧插值），用于把轨迹精确截到地平线。
+
+    单纯"过滤掉 el<=0 的点再连线"会在「落下—升起」之间拉出一条横跨天空的
+    直弦（实测 10 分钟弧里 ISS 落/升各一次很常见）；这里按仰角线性插值出
+    穿越点，两端都补到 el=0，线就不会离开地平线。
+    """
+    denom = float(el1) - float(el2)
+    t = 0.0 if abs(denom) < 1e-12 else float(el1) / denom
+    t = max(0.0, min(1.0, t))
+    # 方位取最短弧（跨 0/360 时不绕远路）
+    d_az = ((float(az2) - float(az1) + 180.0) % 360.0) - 180.0
+    az = (float(az1) + t * d_az) % 360.0
+    return az, 0.0
+
+
+def split_visible_track(points: List[Tuple[float, float]]
+                        ) -> List[List[Tuple[float, float]]]:
+    """把 (az, el) 序列按地平线拆成若干可见段，两段端部补到 el=0。
+
+    返回的每段都满足：所有点 el >= 0，且首尾点（若能穿越）正好在地平线上。
+    这样绘制层逐段连线，既不会连出跨天空的直弦，也不会在线离开地平处
+    出现"悬空"的端点。
+    """
+    runs: List[List[Tuple[float, float]]] = []
+    cur: List[Tuple[float, float]] = []
+    prev: Optional[Tuple[float, float]] = None
+    for az, el in points:
+        p = (float(az), float(el))
+        if p[1] > 0.0:
+            if prev is not None and prev[1] <= 0.0:
+                if cur:
+                    cur.append(_horizon_crossing(cur[-1][0], cur[-1][1],
+                                                 p[0], p[1]))
+                else:
+                    cur.append(_horizon_crossing(prev[0], prev[1], p[0], p[1]))
+            cur.append(p)
+        else:
+            if cur:
+                cur.append(_horizon_crossing(cur[-1][0], cur[-1][1],
+                                             p[0], p[1]))
+                if len(cur) >= 2:
+                    runs.append(cur)
+                cur = []
+        prev = p
+    if len(cur) >= 2:
+        runs.append(cur)
+    return runs
+
+
 def selection_crosshair_geometry(t: float, base_radius: float = 14.0,
                                  amp: float = 1.6, period: float = 2.0,
                                  dash_sweep: float = 30.0
@@ -796,6 +1045,27 @@ def breathing_ring_radius(t: float, base_radius: float = 16.0,
     时间注入不读墙钟，便于确定性断言。"""
     return float(base_radius) + float(amp) * math.sin(
         2.0 * math.pi * float(t) / float(period))
+
+
+def observer_alt_m(observer: Optional[Dict[str, float]],
+                   default: float = 0.0) -> float:
+    """观测站海拔（米），**None 安全**。
+
+    ``dict.get("alt_m", default)`` 只兜「键缺失」，不兜「键存在但值是 None」——
+    而 GNSS 只给 RMC 级定位时 ``altitude_m`` 正是 None。``float(None)`` 会直接
+    抛 TypeError，``None / 1000.0`` 也是。本函数是全视图唯一的取海拔入口；
+    新代码不要再写 ``observer.get("alt_m", 0.0)``。
+    """
+    if not observer:
+        return default
+    alt = observer.get("alt_m")
+    if alt is None:
+        return default
+    try:
+        val = float(alt)
+    except (TypeError, ValueError):
+        return default
+    return val if math.isfinite(val) else default
 
 
 def format_observer_chip(observer: Optional[Dict[str, float]]) -> str:
@@ -840,6 +1110,8 @@ AU_KM = 149597870.7
 # 16 方位名：方位角语义（N/NE/E…）与度数同时显示，不让人猜 0° 是哪边。
 _COMPASS_16 = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
                "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
+# 8 方位中文名（人话视轴行用：比 16 方位短，不会撑破卡宽）。
+_COMPASS_8_CN = ("北", "东北", "东", "东南", "南", "西南", "西", "西北")
 
 
 def _round_half_up(value: float, digits: int) -> float:
@@ -955,8 +1227,58 @@ def local_sidereal_time_deg(jd_ut1: float, lon_deg: float) -> float:
 
 
 def format_view_axis(az_deg: float, alt_deg: float) -> str:
-    """摄像机视轴读数：AZ（16 方位）+ ALT（几何高度）。"""
+    """摄像机视轴读数：AZ（16 方位）+ ALT（几何高度）。
+
+    例 ``AZ 123.4° ESE · ALT 45.0°``。专业数值行只放数值与单位，保证
+    240px 卡片里不超宽；中文人话另见 :func:`format_view_axis_human`。
+    """
     return f"AZ {format_azimuth(az_deg)} · ALT {format_angle_deg(alt_deg)}"
+
+
+def _compass_name_8_cn(azimuth_deg: float) -> str:
+    """方位角的中文 8 方位名（0°=北，顺时针，每档 45°）。"""
+    try:
+        az = float(azimuth_deg)
+    except (TypeError, ValueError):
+        return ""
+    if not math.isfinite(az):
+        return ""
+    return _COMPASS_8_CN[int((az % 360.0 + 22.5) // 45.0) % 8]
+
+
+def _altitude_short_cn(alt_deg: float) -> str:
+    """高度角的短档中文名（区间左闭右开，边界值归入上界所在档）。
+
+    < -6° 地平线下；[-6°, 5°) 贴近地平；[5°, 30°) 低空；
+    [30°, 60°) 中天；[60°, 85°) 高空；>= 85° 天顶。
+    """
+    try:
+        alt = float(alt_deg)
+    except (TypeError, ValueError):
+        return ""
+    if not math.isfinite(alt):
+        return ""
+    if alt < -6.0:
+        return "地平线下"
+    for upper, label in ((5.0, "贴近地平"), (30.0, "低空"),
+                         (60.0, "中天"), (85.0, "高空")):
+        if alt < upper:
+            return label
+    return "天顶"
+
+
+def format_view_axis_human(az_deg: float, alt_deg: float) -> str:
+    """视轴的人话短句：``朝向东南 · 仰角中天``。
+
+    方位用 8 方位（比 16 方位短），高度用 6 个短档；中文词间不加空格，
+    保证最长档（``朝向西南 · 仰角贴近地平``）也不超过卡内 158px。
+    非有限值返回空串（不编造方向，由调用方给空态）。
+    """
+    az_cn = _compass_name_8_cn(az_deg)
+    alt_cn = _altitude_short_cn(alt_deg)
+    if not az_cn or not alt_cn:
+        return ""
+    return f"朝向{az_cn} · 仰角{alt_cn}"
 
 
 def star_catalog_credit_text() -> str:
@@ -997,6 +1319,47 @@ def dso_size_arcmin(entry) -> Optional[float]:
         if not math.isfinite(v) or v <= 0.0:
             return None
         return v
+    except (TypeError, ValueError):
+        return None
+
+
+def dso_distance_ly(entry) -> Optional[float]:
+    """DSO 距离（ly）：只认目录视差换算值；缺失/非法/来源不明 → None。"""
+    try:
+        pc = getattr(entry, "distance_pc", None)
+        if pc is None:
+            return None
+        pc = float(pc)
+        source = str(getattr(entry, "distance_source", "") or "")
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(pc) or pc <= 0.0 or source != "openngc_parallax":
+        return None
+    return pc * 3.26156
+
+
+def format_dso_distance_ly(ly: float) -> str:
+    """视差距离只保留两位有效数字（5866.5 → 5900），不假装精确到光年。"""
+    try:
+        v = float(ly)
+    except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(v) or v <= 0.0:
+        return "—"
+    exp = math.floor(math.log10(v))
+    step = 10.0 ** (exp - 1)
+    rounded = _round_half_up(v / step, 0) * step
+    return _format_number(rounded, max(0, 1 - exp), "")
+
+
+def dso_position_angle(entry) -> Optional[float]:
+    """DSO 长轴位置角（度）；缺失/非有限/越界返回 None（不猜）。"""
+    try:
+        v = getattr(entry, "position_angle_deg", None)
+        if v is None:
+            return None
+        v = float(v)
+        return v if math.isfinite(v) and 0.0 <= v < 360.0 else None
     except (TypeError, ValueError):
         return None
 
@@ -1204,16 +1567,25 @@ def format_local_time(when, tz=None, fmt: str = "%H:%M:%S") -> str:
 
     tz 缺省用系统本地时区；偏移由 tzinfo 在该时刻给出，夏令时切换自动正确
     （调用 `astimezone`，不手算固定偏移）。
+
+    系统时区规则不可发现时，时区退到冻结偏移（``resolve_tz_info`` 的
+    ``fixed-offset``），此时在读数后追加降级说明——这行时钟不代表跨夏令时
+    仍正确，不能让用户误读。
     """
     dt = _utc_datetime(when)
     if dt is None:
         return "—"
-    local = dt.astimezone(tz) if tz is not None else dt.astimezone()
+    if tz is not None:
+        local, note = dt.astimezone(tz), ""
+    else:
+        res = resolve_tz_info()
+        local, note = dt.astimezone(res.tz), res.note
     off = local.utcoffset()
     secs = int((off or timedelta(0)).total_seconds())
     sign = "+" if secs >= 0 else "-"
     mins = abs(secs) // 60
-    return f"{local.strftime(fmt)} (UTC{sign}{mins // 60:02d}:{mins % 60:02d})"
+    text = f"{local.strftime(fmt)} (UTC{sign}{mins // 60:02d}:{mins % 60:02d})"
+    return f"{text} · {note}" if note else text
 
 
 def format_satellite_description(alt_deg: float, range_km: float,
@@ -1255,18 +1627,22 @@ class SkyObject:
         azimuth_deg: float,
         elevation_deg: float,
         obj_type: str = "satellite",
-        frequency_hz: float = 0.0,
+        frequency_hz: Optional[float] = None,
         signal_strength_db: float = 0.0,
         description: str = "",
         color: str = "",
         sunlit: Optional[bool] = None,
         sunlit_status: Optional[str] = None,
         boundary_uncertainty_s: Optional[float] = None,
+        range_rate_kms: Optional[float] = None,
+        range_km: Optional[float] = None,
     ):
         self.name = name
         self.azimuth_deg = azimuth_deg  # 方位角 0-360°（北=0，东=90）
         self.elevation_deg = elevation_deg  # 仰角 -90..90°
         self.obj_type = obj_type  # satellite / signal / interferer / sun / moon / custom
+        # 下行频率（Hz）：None = 目录未登记。**不是 0 Hz**——0 会被排序/多普勒/
+        # 调谐等消费方当成真实频点。所有消费方必须先判 None 再比较大小。
         self.frequency_hz = frequency_hz
         self.signal_strength_db = signal_strength_db
         self.description = description
@@ -1283,6 +1659,14 @@ class SkyObject:
         # 卫星刚进/出影时三态跳变（相邻两帧状态翻面仍在 ±uncertainty 内
         # 属正常抖动，不是数据错误）。只消费后端快照字段。
         self.boundary_uncertainty_s = boundary_uncertainty_s
+        # 站心径向速度 (km/s)：正值 = 远离观测者。None = 未提供（不拿 0 冒充）。
+        # 多普勒必须读这个字段，**不要**再从 description 文本里正则抠数字：
+        # 文案只保留 2 位小数（10 m/s），437 MHz 上就是 ~14 Hz 量化误差，
+        # 且改一次文案就会静默变成 0 Hz。
+        self.range_rate_kms = range_rate_kms
+        # 站心距离 (km)：同上，**字段优先于从 description 文本里正则抠**。
+        # 文案只有 2 位小数且改文案会静默让卡片退回占位；None = 未提供。
+        self.range_km = range_km
         self.visible = True
 
     def is_above_horizon(self) -> bool:
@@ -1290,7 +1674,21 @@ class SkyObject:
 
 
 class AntennaPointing:
-    """天线指向状态。"""
+    """天线指向状态。
+
+    ``has_pointing`` 是「这个指向是真实测得的」开关：默认 False 表示**没有**
+    旋转器/天线指向数据。此时视图不画波束、不画十字指针、状态卡显示「—」，
+    而不是拿构造函数的占位值（正北 45°、30° 波束、5 dBi）当真数据画出来。
+    只有 ``RFSkyView.set_antenna_pointing()`` 或测试显式构造 ``has_pointing=True``
+    时才算已知指向。
+
+    ``pointing_source`` 记录这个角**从哪来**，状态卡按它换标签，绝不混口径：
+
+    - ``"readback"``：IMU/旋转器实测回读 → 「指向(实测)」；
+    - ``"simulated"``：模拟服务器回读（协议是回读、机械不是真机）→「指向(模拟)」；
+    - ``"command"``：只下发了指令、没有回读 → 「指向(指令)」（指令角不是机械位置）；
+    - ``""``：来源未标 → 「指向(几何)」。
+    """
 
     def __init__(
         self,
@@ -1300,6 +1698,8 @@ class AntennaPointing:
         gain_dbi: float = 5.0,
         is_tracking: bool = False,
         target_name: str = "",
+        has_pointing: bool = False,
+        pointing_source: str = "",
     ):
         self.azimuth_deg = azimuth_deg
         self.elevation_deg = elevation_deg
@@ -1307,6 +1707,18 @@ class AntennaPointing:
         self.gain_dbi = gain_dbi
         self.is_tracking = is_tracking
         self.target_name = target_name
+        self.has_pointing = has_pointing
+        self.pointing_source = pointing_source
+
+
+def antenna_pointing_label(antenna) -> str:
+    """状态卡「指向」行标签：按来源分档，不把指令角/模拟回读写成实测。"""
+    if not getattr(antenna, "has_pointing", False):
+        return "指向(几何)"
+    src = str(getattr(antenna, "pointing_source", "") or "")
+    return {"readback": "指向(实测)",
+            "simulated": "指向(模拟)",
+            "command": "指向(指令)"}.get(src, "指向(几何)")
 
 
 class HeatmapCell:
@@ -1325,77 +1737,25 @@ class HeatmapCell:
 
 
 # ============================================================================
-# 地面站配置（从用户配置读取，不写死城市）
-# ============================================================================
-
-
-def load_ground_station_config() -> Optional[Dict[str, float]]:
-    """从 ~/.mbdsdr/gui_config.json / config.json 与环境变量读取地面站坐标。
-
-    优先级（后者覆盖前者）：
-      1) gui_config.json: observer_lat / observer_lon
-      2) config.json: ground_station_lat / ground_station_lon / ground_station_alt_m
-      3) 环境变量: MBDSDR_GS_LAT / MBDSDR_GS_LON / MBDSDR_GS_ALT_M
-
-    未配置或坐标非法时返回 None（调用方据此显示"地面站未设置"，不造假）。
-    """
-    lat = lon = alt = None
-
-    # 1) gui_config.json (main_window.py 写入 observer_lat/lon)
-    gui_cfg = os.path.expanduser("~/.mbdsdr/gui_config.json")
-    try:
-        if os.path.exists(gui_cfg):
-            import json
-            with open(gui_cfg, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            lat = cfg.get("observer_lat")
-            lon = cfg.get("observer_lon")
-    except Exception:
-        pass
-
-    # 2) config.json (通用地面站配置)
-    cfg_path = os.path.expanduser("~/.mbdsdr/config.json")
-    try:
-        if os.path.exists(cfg_path):
-            import json
-            with open(cfg_path, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            if lat is None:
-                lat = cfg.get("ground_station_lat")
-            if lon is None:
-                lon = cfg.get("ground_station_lon")
-            if alt is None:
-                alt = cfg.get("ground_station_alt_m")
-    except Exception:
-        pass
-
-    # 3) 环境变量覆盖
-    env_lat = os.environ.get("MBDSDR_GS_LAT")
-    env_lon = os.environ.get("MBDSDR_GS_LON")
-    env_alt = os.environ.get("MBDSDR_GS_ALT_M")
-    if env_lat is not None:
-        lat = env_lat
-    if env_lon is not None:
-        lon = env_lon
-    if env_alt is not None:
-        alt = env_alt
-
-    try:
-        lat = float(lat) if lat is not None else None
-        lon = float(lon) if lon is not None else None
-        alt = float(alt) if alt is not None else 0.0
-    except (TypeError, ValueError):
-        return None
-    if lat is None or lon is None:
-        return None
-    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
-        return None
-    return {"lat": lat, "lon": lon, "alt_m": alt}
-
-
-# ============================================================================
 # TLE 加载（无硬编码 TLE 元素）
 # ============================================================================
+
+
+def _positive_mhz_or_none(value) -> Optional[float]:
+    """目录频率（MHz）→ 正数或 None：缺值/空串/非数值/非正数一律「未登记」。
+
+    绝不用 0.0 冒充「没有频率」：0 Hz 会被下游当真实频点参与排序、多普勒、
+    调谐与连线计算。``None`` 是本模块唯一认可的「未登记」语义。
+    """
+    if value is None or value == "":
+        return None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f) or f <= 0.0:
+        return None
+    return f
 
 
 def _load_user_tle_catalog() -> List[Dict[str, object]]:
@@ -1431,15 +1791,12 @@ def _load_user_tle_catalog() -> List[Dict[str, object]]:
             if not (line1.startswith("1 ") and line2.startswith("2 ")):
                 continue
             # 尝试从名称行解析频率（如 "NOAA 15  137.62MHz"）
-            freq_mhz = 0.0
+            freq_mhz = None
             kind = "custom"
             import re
             m = re.search(r"([\d.]+)\s*MHz", name_line, re.IGNORECASE)
             if m:
-                try:
-                    freq_mhz = float(m.group(1))
-                except ValueError:
-                    pass
+                freq_mhz = _positive_mhz_or_none(m.group(1))
             # 去掉频率注释，保留纯名称
             clean_name = re.sub(r"\s*[\d.]+\s*MHz.*$", "", name_line,
                                flags=re.IGNORECASE).strip()
@@ -1456,7 +1813,9 @@ def _load_user_tle_catalog() -> List[Dict[str, object]]:
                 "tle_source": f"用户 TLE 文件（~/.mbdsdr/tle/{fn}）",
                 "tle_epoch": _tle_epoch_iso(line1),
             })
-        except Exception:
+        except Exception as e:
+            # 单条解析失败就跳过会让「加载了 3 条」与「加载了 30 条但坏了 27 条」不可区分。
+            _log.warning("跳过无法解析的 TLE：%s: %s", type(e).__name__, e)
             continue
     return catalog
 
@@ -1519,31 +1878,34 @@ def _load_celestrak_tle_catalog() -> List[Dict[str, object]]:
     except Exception:
         return catalog
 
-    # 已知卫星元数据（名称 -> CATNR / 默认频率 / 类型）
-    # 注意：这里只存目录索引，不存 TLE 元素本身。
+    # 目录真值只在 `mbdsdr_ai/sat_catalog.py`：本函数不再抄一份名字/CATNR 表，
+    # 只把 `merged_catalog()` 的结果取 TLE 后给绘制层用。
+    #
     # CATNR 与名称的一致性由 tests/test_satellite_catnr_identity.py 用
     # 真实 TLE line0 双向钉扎（44016/54234 错配事故的回归锁）：
     #   METEOR M2 = 40069（不是 44016 箭体碎片 ATLAS 5 CENTAUR DEB）；
     #   FENGYUN 3D = 43010（不是 54234 NOAA 21 JPSS-2）。
-    SATELLITE_META: Dict[str, Dict[str, object]] = {
-        "NOAA 15":      {"catnr": 25338, "freq_mhz": 137.620, "kind": "weather"},
-        "NOAA 18":      {"catnr": 28654, "freq_mhz": 137.9125, "kind": "weather"},
-        "NOAA 19":      {"catnr": 33591, "freq_mhz": 137.100, "kind": "weather"},
-        "ISS (ZARYA)":  {"catnr": 25544, "freq_mhz": 145.800, "kind": "amateur"},
-        "METEOR M2":    {"catnr": 40069, "freq_mhz": 137.900, "kind": "weather"},
-        "FENGYUN 3D":   {"catnr": 43010, "freq_mhz": 136.900, "kind": "weather"},
-    }
 
-    for name, meta in SATELLITE_META.items():
-        catnr = int(meta["catnr"])
+    # 目录 = 内置基线 + 磁盘缓存里发现的星（`sat_catalog.merged_catalog`）。
+    #
+    # 这一步是"卫星只有 6 颗"的解药：用户把任意 `<NORAD>.tle` 放进
+    # `~/.mbdsdr/tle_cache/` 就算导入，天空图/过境/跟踪都能看到它。
+    # 目录里不含 TLE 元素本身（元素有时效），每颗仍走 `orbit.fetch_tle` 取。
+    from mbdsdr_ai.sat_catalog import merged_catalog as _merged_sat_catalog
+
+    for entry in _merged_sat_catalog():
+        name = entry.name
+        catnr = int(entry.catnr)
         try:
             line1, line2 = orbit.fetch_tle(catnr)
         except Exception:
-            # Celestrak 不可用或缓存过期：跳过此卫星，不造假
+            # Celestrak 不可用且无缓存：跳过此卫星，不造假
             continue
-        # 下行频点优先取链路目录 sat_links（皮进配置，源码表只留兜底）；
-        # 目录没有的星才用表里默认值。
-        freq_mhz = float(meta["freq_mhz"])
+        # 下行频点优先取链路目录 sat_links（进了配置，源码表只留兜底）；
+        # 缓存发现的星表里没有频率，`entry.freq_mhz` 就是 None——
+        # 下游已按 None 处理（`_positive_mhz_or_none` / frequency_hz=None），
+        # **不要在这里猜一个 137.x 顶上**：猜错频点会让用户按错频去听。
+        freq_mhz = entry.freq_mhz
         try:
             from mbdsdr_ai.sat_links import find_tuning_for
             found = find_tuning_for(name)
@@ -1551,13 +1913,17 @@ def _load_celestrak_tle_catalog() -> List[Dict[str, object]]:
                 freq_mhz = float(found["downlink"]["freq_hz"]) / 1e6
         except Exception:
             pass
+        builtin = catnr in _SAT_BUILTIN_CATNRS
         catalog.append({
             "name": name,
             "line1": line1,
             "line2": line2,
             "freq_mhz": freq_mhz,
-            "kind": str(meta["kind"]),
-            "tle_source": f"Celestrak CATNR {catnr}（在线/缓存 ~/.mbdsdr/tle_cache/）",
+            "kind": entry.kind,
+            "tle_source": (
+                f"Celestrak CATNR {catnr}（内置基线，在线/缓存）"
+                if builtin else
+                f"本地缓存 CATNR {catnr}（用户导入 ~/.mbdsdr/tle_cache/）"),
             "tle_epoch": orbit.tle_epoch_iso(line1),
         })
     return catalog
@@ -1640,6 +2006,29 @@ def _landscape_alpha(fov_deg: float, center_alt_deg: float) -> float:
     return max(0.0, min(1.0, a_fov * a_down))
 
 
+@lru_cache(maxsize=1)
+def _incomplete_asterism_count() -> int:
+    """数据层 `unresolved_tokens` 非空的区域/星官个数（数据事实，只算一次）。
+
+    为什么不去数"画的时候跳过了几条折线"：实测那几颗未映射星根本不进
+    折线（解析阶段已剔除），按折线跳过计数恒为 0，是死信号。这里读的是
+    数据层自己记账的未解析 token，那才是"这一官的数据不全"的事实源。
+    地域/星官都算：三台、西咸、积尸、羽林军这类是**数据**缺项，不是缺星。
+    """
+    try:
+        data = _xingguan.get_xingguan()
+    except Exception:
+        return 0
+    count = 0
+    for region in getattr(data, "regions", ()) or ():
+        if getattr(region, "unresolved_tokens", ()):
+            count += 1
+        for xg in getattr(region, "xingguan", ()) or ():
+            if getattr(xg, "unresolved_tokens", ()):
+                count += 1
+    return count
+
+
 # ============================================================================
 # 天空模式视图主组件
 # ============================================================================
@@ -1677,6 +2066,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     TRAJ_MIN_STALE_S = 10.0            # 低倍率下限（避免每帧重算）
     TRAJ_MAX_STALE_S = 120.0           # 高倍率上限（≥2 帧，保证不画过期曲线）
     TRAJ_SPAN_S = 600.0                # 未来 10 分钟（与控制器喂入口径一致）
+    # 1× 下卫星点重算节拍（4Hz）：外部跟踪器 10s 一拍会让点位落后 5–10°。
+    SAT_POS_REFRESH_MS_1X = 250.0
 
     object_clicked = Signal(object)  # SkyObject
     pointing_changed = Signal(float, float)  # az, el
@@ -1686,12 +2077,30 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     # 「跟踪」开关：checked 开始 / unchecked 停止卫星闭环跟踪。
     # (on, sat_name, downlink_hz)——downlink_hz 用目录基准下行频点，
     # 多普勒校正是主窗口跟踪环（_sat_track_timer）的职责，这里不越权。
+    #: 中国星官图层开关变化（按钮与快捷键共用一条状态，面板据此同步按钮）
+    chinese_layer_changed = Signal(bool)
     track_toggled = Signal(bool, str, float)
     # 「云台跟随」开关：checked 后主窗口在同一 500ms 拍内驱动云台指向卫星。
     # 需要先有可用云台后端（ai-sdr-mini 板载 / rotctld），否则按钮置灰。
     gimbal_follow_toggled = Signal(bool)
     # 全天模式开关（立体投影 160°）；主窗口可据此同步按钮文案。
     all_sky_mode_changed = Signal(bool)
+    # 点星信息卡上的「问模型」：只把问题送进对话栏，不自动执行、不预制流程。
+    question_requested = Signal(str)
+    # 未定位空态里的「先看看示例天空」：用户主动点才加载**明确标注过**的
+    # 示例站址；默认绝不塞默认坐标冒充"我的位置"。能力位，不是预制向导。
+    preview_sky_requested = Signal()
+    # 未定位空态里的「📍 地点」：直接开选地点面板（与右上角「地点」同一个
+    # 落点），省掉"先退出星象仪找设置"的一跳。
+    location_requested = Signal()
+    # 夜视开关：天空自身在本控件的 paintEvent 里压红光，但浮层按钮条 / AI
+    # 命令栏 / 回复卡都是**子控件**（Qt 里子控件在父 paintEvent 之后才画），
+    # 盖不到。主窗口据此把这些浮层也压成红光——否则夜里一点按钮，白底按钮
+    # 就在瞳孔上炸开，暗适应白保了。
+    night_vision_changed = Signal(bool)
+    # 本控件在界面上被看见/被收起。卫星跟踪器据此启停自己的刷新定时器：
+    # 星象仪页签没展开时还在跑 sgp4 与过境粗扫，就是拿用户的 CPU 烤火。
+    visibility_changed = Signal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1719,6 +2128,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._view_satrec_cache: Dict[str, Tuple[str, str, object]] = {}
         # 最近一次按模拟时刻重算卫星位置的时刻（测试与面板一致性对拍用）
         self._sat_positions_unix: Optional[float] = None
+        # 1× 下卫星点重算的节流时间戳（monotonic ms；见 _refresh_fast_time_positions）
+        self._sat_pos_refresh_ms: float = 0.0
 
         # === SkyInteractionHandler 所需的宿主属性 ===
         # Stellarium StelProjector 透视投影 (pinhole camera); FOV 0.5..120°。
@@ -1732,6 +2143,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self.view_state = ViewState(center_alt=90.0, fov_deg=120.0,
                                     min_fov=0.5, max_fov=120.0)
         self.projection = PerspectiveProjection()
+        # 两种模式各自记住投影名（用户选了球极看星座，进全天再回来不该被改掉）
+        self._pro_projection_name = "perspective"
+        self._all_sky_projection_name = "stereographic"
         # 全天模式：独立 ViewState（隔离专业模式的指向/FOV）+ 立体投影。
         # 主视场仍是透视 120° 上限，只有该模式内部允许到 160°。
         self.ALL_SKY_FOV_DEG = 160.0
@@ -1739,7 +2153,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._all_sky_state = ViewState(
             center_alt=90.0, fov_deg=self.ALL_SKY_FOV_DEG,
             min_fov=0.5, max_fov=self.ALL_SKY_FOV_DEG)
-        self._all_sky_projection = StereographicProjection()
+        self._all_sky_projection = make_projection(
+            self._all_sky_projection_name)
         self._pro_state_backup = None
         self._pro_projection_backup = None
         self.setFocusPolicy(Qt.StrongFocus)
@@ -1748,6 +2163,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._status_card_scroll = 0.0
         self._status_card_rect = QRectF()
         self._status_card_view_h = float(self.INFO_CARD_H)
+        self._immersive_card_rect = QRectF()
+        # 沉浸态（星象仪形态）：看天，不看仪表。
+        # True 时收掉天线波束、过境列表、"GNSS 未连接"喊话，状态卡退成
+        # 三行紧凑卡——星空才铺得开。IDE 形态恒 False，一切照旧。
+        self._immersive: bool = False
         self.sky_objects = self._objects
         SkyInteractionHandler.__init__(self)
 
@@ -1765,6 +2185,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._show_landscape: bool = True
         self._show_eqgrid: bool = False     # 赤道网格 (RA 时圈 + 赤纬圈)
         self._show_azgrid: bool = True      # 方位网格 (self._show_grid 同步)
+        # 标签层 / 卫星层 / 夜视模式：与原型的 10 颗工具栏一一对应
+        # （原型 skyToolbar：轨道线/标签/银河/大气/地景/赤纬网格/夜视/卫星层/
+        #   时间流速/全屏）。银河仍「无数据·不提供」，不给一颗假按钮。
+        self._show_labels: bool = True
+        self._show_satellites: bool = True
+        self._night_vision: bool = False
+        self._show_constellations: bool = True
+        self._show_dso: bool = True
+        self._show_hud: bool = True
         self._bortle: int = 3
         # 大气消光系数 k：Δm = k / sin(alt)，逐星按各自仰角算（0=无消光）。
         # 与 Bortle 独立：Bortle 定天顶极限星等，k 只压低低仰角天体。
@@ -1798,13 +2227,27 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 逐步开放, 批 1 先行星)。body 为 {"kind","key","ra_deg","dec_deg",...}
         self._picked_body: Optional[Dict[str, object]] = None
         self._body_info: Optional[Dict[str, object]] = None
+        #: 信息卡对应的 (时刻, 站址) 指纹；跳时/换址后重算，不每帧重扫升降。
+        self._body_info_key = None
         # 信号出现点亮的卫星名集合（跟踪闭环下半场：频带里听到它，星就亮）
         self._signal_sats: set = set()
         # HUD 命中区 (绘制时刷新; None = 该控件当前不可点)
         self._info_card_rect: Optional[QRectF] = None
         self._info_close_rect: Optional[QRectF] = None
+        # D3 卡内动作按钮命中区（key: tune/track/gimbal，绘制时刷新）
+        self._info_action_rects: Dict[str, QRectF] = {}
+        self._ask_rect: Optional[QRectF] = None
+        self._preview_rect: Optional[QRectF] = None
+        self._location_rect: Optional[QRectF] = None
         self._fov_minus_rect: Optional[QRectF] = None
         self._fov_plus_rect: Optional[QRectF] = None
+        # 宿主浮层占用的右下区域（星象仪按钮条）。⊖⊕ 与之相交时左移，
+        # 否则窗口矮（如 600px 高 + 底部频谱条）时会被浮层盖住又点不到。
+        self._hud_avoid_rect: Optional[QRectF] = None
+
+        # 站址口径标注：示例/预览位置时必须一直显式写明，绝不让它被读成
+        # "我的位置"。空串 = 站址来自真实 GNSS 或手填，无需额外说明。
+        self._site_note: str = ""
 
         # 数据来源状态
         # "none" = 无观测站位置; "real" = 真实GNSS或手动配置
@@ -1835,6 +2278,35 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._moon: Optional[Dict[str, float]] = None
         self._sky_brightness: float = 0.0
 
+        # AR 指向模式（Task 55）：默认关闭。关闭时 paintEvent 不画 HUD，
+        # look_at/pan/zoom/pick 的既有路径一行都不改。
+        self._sky_pointing_mode: bool = False
+        self._sky_pose: Optional[Dict[str, object]] = None
+        self._sky_targets: List[object] = []
+        self._sky_level: str = "L0"          # 当前绘制级别（手动时为 L4）
+        self._sky_pose_level: str = "L0"     # 位姿链路最近一次自报级别
+        self._sky_manual_override: bool = False
+        self._sky_hud: Optional[Dict[str, object]] = None
+        self._sky_hud_error: str = ""
+        # 最近一次校准应用失败的原因（成功/未传档案时为空串）。
+        self._sky_calibration_error: str = ""
+        # 已加载的校准档案（schema v1）与只读展示文案。__init__ 不读盘；
+        # 必须由调用方显式调用 load_sky_calibration() 触发（测试会大量
+        # 实例化本视图，构造期不碰文件系统）。
+        self._sky_calibration_profile: Optional[Dict[str, object]] = None
+        self._sky_calibration_note: str = ""
+        # 最近一次显式加载失败的原因；保留到下次显式加载，不被普通位姿
+        # 帧抹掉（否则首帧就把「档案坏了」的诊断吞了）。
+        self._sky_calibration_load_error: str = ""
+        # 显式加载过自定义路径的档案：指向模式开启时不再用默认路径覆盖
+        # （显式优先）。只在 load_sky_calibration(自定义路径) 时置位。
+        self._sky_calibration_explicit: bool = False
+        # 准星自动识别的最近一帧缓存（同量化键直接复用，避免每帧重算
+        # 星表）；只存最近一帧，不跨站址/时刻累积。
+        self._sky_identify_cache: Optional[Dict[str, object]] = None
+        # 最近一次准星识别失败的原因（成功/无站址时为空串）。
+        self._sky_identify_error: str = ""
+
         # 显示层折射（只影响天球对象的绘制位置与视高度读数，不回写后端）。
         # 默认口径 1013.25 hPa / 10 °C，可用 set_refraction_params 覆盖。
         self._refraction_enabled: bool = True
@@ -1843,10 +2315,18 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         # 未来过境列表
         self._upcoming_passes: List[Dict[str, float]] = []
+        # 情境音效：默认开启、低音量；静音开关在面板底部控制条。
+        self._situation_sound = SituationSound()
+        # 同一目标 3 秒内只响一次；换目标立即响（准星扫过一条星官时不连响）。
+        self._last_sound_key: Optional[Tuple[str, str]] = None
+        self._last_sound_ts: float = 0.0
         # 列表口径（供面板标题显示）：峰值门 / 搜索窗口 / 是否含低仰角
         self._pass_gate_deg: Optional[float] = None
         self._pass_window_hours: Optional[float] = None
         self._pass_show_low: bool = False
+        # 预测扫描覆盖范围（前 N 颗 / 目录共 M 颗）：M>N 时标题必须写明
+        self._pass_scanned: Optional[int] = None
+        self._pass_catalog_size: Optional[int] = None
 
         # === 「调到该星」覆盖按钮（自包含，不依赖 main_window）===
         # 选中带 TLE 的卫星且有观测站时才启用；否则置灰。
@@ -2029,12 +2509,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._gnss_label_font.setPointSize(8)
 
         self.setMouseTracking(True)
-        self.setMinimumSize(400, 400)
+        # 天空画布最小高 376（不是正方形 368）：高度链按「天空 −24 + 底坞 −8」
+        # 拆两块，合计 −32 到 696 并留 4px；368 会让画布变成 400×368 非方形，
+        # 投影与标签密度都会退化。见 docs/research/2026-11-11-gap-layout.md §2.5。
+        self.setMinimumSize(400, 376)
 
         # 搜索框 + 分类下拉 (自包含, 不依赖外部面板)
         self._build_search_widgets()
 
-        # 自动刷新
+        # 自动刷新。基准 33ms（30fps）；实际间隔按上一帧实测耗时自适应：
+        # 帧耗时超过预算时拉长间隔，避免 30fps 定时器持续把事件循环塞满。
+        self._paint_ms_ema = 0.0
+        self._pacing_interval_ms = 33
+        # 最近一次用户交互（拖/缩/点）的墙钟时刻：交互窗口内保持 30fps，
+        # 之后降到空闲节拍——静止的天空没必要每秒重画 30 次（py-spy 实测
+        # 旧实现主线程约 100% 在 _draw_stars，等于插着棒子就烤一个核）。
+        self._interact_until = 0.0
         self._refresh_timer = QTimer(self)
         self._refresh_timer.timeout.connect(self._on_refresh_tick)
         self._refresh_timer.start(33)
@@ -2048,12 +2538,101 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 呼吸动画。留成缝以便测试注入固定时间（不绑墙钟）。
         self._breath_clock = lambda: time.monotonic()
 
+    # --- 显隐与重绘节拍 -------------------------------------------------
+    # 星象仪在主窗口里是一个页签：切走后本控件不可见，但 33ms 定时器原先照跑
+    # （每帧 update() + 快转时逐帧 sgp4 + 整帧 paint 被调度），把 GUI 线程白烧。
+    # 隐藏即停表、显示即按当前自适应间隔恢复——不改变任何画面内容。
+    #: 需要在交互时保持 30fps 的事件（之后 1.2s 内仍按 30fps，然后转空闲节拍）。
+    _INTERACT_EVENTS = frozenset((
+        QEvent.MouseButtonPress, QEvent.MouseButtonDblClick, QEvent.MouseMove,
+        QEvent.Wheel, QEvent.TouchBegin, QEvent.TouchUpdate,
+    ))
+
+    def event(self, ev):
+        """记下交互时刻；收起搜索后消费原结果行上的双击尾部。"""
+        tail = getattr(self, "_search_click_tail", None)
+        if tail and ev.type() in (QEvent.MouseButtonPress,
+                                  QEvent.MouseButtonRelease,
+                                  QEvent.MouseButtonDblClick):
+            deadline, rect = tail
+            if time.monotonic() <= deadline and rect.contains(ev.position().toPoint()):
+                ev.accept()
+                return True
+            self._search_click_tail = None
+        if ev.type() in self._INTERACT_EVENTS:
+            self._interact_until = time.monotonic() + self.FRAME_INTERACT_HOLD_S
+        return super().event(ev)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._refresh_timer.isActive():
+            self._refresh_timer.start(int(self._pacing_interval_ms))
+        self.visibility_changed.emit(True)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if self._refresh_timer.isActive():
+            self._refresh_timer.stop()
+        self.visibility_changed.emit(False)
+
     def _on_refresh_tick(self):
         """33ms 节拍：快转重算位置/轨迹 + 步进 goto 动画 + 摄像机锁定跟随。"""
         self._refresh_fast_time_positions()
         self._step_goto_anim()
         self._apply_camera_lock()
+        self._adapt_refresh_interval()
         self.update()
+
+    # 帧预算：上一帧耗时超过该值就认为 30fps 不再可持续。
+    FRAME_BUDGET_MS = 20.0
+    FRAME_MIN_INTERVAL_MS = 33
+    FRAME_MAX_INTERVAL_MS = 250
+    #: 无动画、无交互时的重绘间隔（2.5fps）。实测单帧 paint ≈ 57ms（星表/星座/
+    #: 方位网格全量重画），30fps 连绘时主线程几乎全耗在这里；而 1× 实时速率下
+    #: 星点每秒移动 ≈0.02px，400ms 一帧肉眼无差别。
+    FRAME_IDLE_INTERVAL_MS = 400
+    #: 交互后继续保持 30fps 的时长（秒），覆盖拖拽/缩放的连贯手感。
+    FRAME_INTERACT_HOLD_S = 1.2
+
+    def _sky_busy(self) -> bool:
+        """天空当前是否需要连续平滑重绘（动画/跟随/交互窗口/快转）。
+
+        不忙时降到 ``FRAME_IDLE_INTERVAL_MS``：内容不变，只是少画。
+        """
+        if self._goto_anim is not None or self._camera_lock:
+            return True
+        if self._selected_info is not None:
+            return True
+        if time.monotonic() < self._interact_until:
+            return True
+        try:
+            return abs(self._time_rate() - 1.0) > 1e-9
+        except Exception:
+            return True
+
+    def _adapt_refresh_interval(self) -> None:
+        """按「是否忙 + 实测帧耗时」调整重绘间隔（只改调度，不改绘制内容）。
+
+        实测：700×700 / 120° 视场单帧 paint ≈ 57 ms，而定时器固定 33 ms
+        触发——Qt 会把重绘请求连续排队，GUI 线程约 100% 忙于画天空，其它
+        按钮/面板事件被饿死。这里用上一帧耗时的 EMA 定步长：帧便宜时保持
+        30fps；帧贵时把间隔拉长到 ``上帧 × 1.35``，给事件循环留出余量。
+        动画本身按墙钟推进（goto / 呼吸时钟），拉长间隔只影响刷新频率，
+        不改变任何位置或画面内容。
+        """
+        ema = self._paint_ms_ema
+        if not self._sky_busy():
+            target = self.FRAME_IDLE_INTERVAL_MS
+        elif ema <= 0.0:
+            return
+        elif ema <= self.FRAME_BUDGET_MS:
+            target = self.FRAME_MIN_INTERVAL_MS
+        else:
+            target = int(min(self.FRAME_MAX_INTERVAL_MS, ema * 1.35))
+        # 滞回：变化不足 6ms 不重设定时器，避免逐帧抖动。
+        if abs(target - self._pacing_interval_ms) >= 6:
+            self._pacing_interval_ms = target
+            self._refresh_timer.setInterval(target)
 
     # ------------------------------------------------------------------ #
     # 快转（|rate|>1）一致性：位置、轨迹、过境面板都要跟当前模拟时刻同拍
@@ -2081,17 +2660,24 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         return sat
 
     def _refresh_fast_time_positions(self) -> None:
-        """快转下按当前模拟时刻重算卫星点与过期轨迹（1x 完全不走这里）。
+        """按当前模拟时刻重算卫星点与过期轨迹（快转逐帧、1× 下 4Hz）。
 
-        1x 时外部 5s 刷新已把位置误差压在「5s 视运动」内（LEO <0.01°）；
-        快转时 5s 墙钟 = 5×rate 模拟秒，天空点与轨迹会明显过期。此处用
-        同一 TLE + 同一坐标链（orbit._state_from_satrec）现算，不画旧帧。
+        为什么 1× 也要走这里：外部 ``SatelliteTracker`` 的默认节拍是 10 s
+        （``interval_ms=10000``），ISS 过顶角速度 0.5–1°/s —— 点位最多落后
+        5–10°，120° 视场/700px 下 30–60 px，肉眼就是"星点跑在轨迹前面或后面"，
+        跳时（+10m）后也要等 10 s 才追上。天空图自己按模拟时刻现算（同一 TLE +
+        同一坐标链 ``orbit._state_from_satrec``），1× 下 4Hz 足够，代价是
+        每拍几颗 × sgp4 ≈ 0.2 ms。轨迹仍按 ``TRAJ_MIN_STALE_S``(10s) 重算。
+
         无 TLE/无法解算 → 撤掉该轨迹（宁可不画，不画过期曲线）。
         """
         rate = self._time_rate()
-        if abs(rate) <= 1.0:
+        slow_1x = abs(rate) <= 1.0
+        if slow_1x:
             self._lock_snap_rate = None
-            return
+            now_ms = time.monotonic() * 1000.0
+            if now_ms - self._sat_pos_refresh_ms < self.SAT_POS_REFRESH_MS_1X:
+                return
         obs = self._observer
         if obs is None or not self._sat_catalog:
             return
@@ -2118,7 +2704,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             try:
                 st = orbit._state_from_satrec(
                     sat, obj.name, jd, obs["lat"], obs["lon"],
-                    obs.get("alt_m", 0.0) / 1000.0)
+                    observer_alt_m(obs) / 1000.0)
             except Exception:
                 st = None
             if st is None:
@@ -2130,8 +2716,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             obj.azimuth_deg = float(st["azimuth"])
             obj.elevation_deg = alt_d
             obj.visible = True
+            # 全精度径向速度：绘制/信息卡文案只到 0.01 km/s，多普勒不能吃这个量化
+            obj.range_rate_kms = rr
+            # 站心距离同口径落字段：信息卡读字段，不再依赖文案正则
+            obj.range_km = dist_km
             # 与 SatelliteTracker 喂入的文案同口径（信息卡不因刷新来源而变）
             obj.description = format_satellite_description(alt_d, dist_km, rr)
+
+        # 本拍已把卫星点对齐到模拟时刻：1× 下据此节流下一拍（快转逐帧不节流）
+        self._sat_pos_refresh_ms = time.monotonic() * 1000.0
 
         # --- 轨迹：锚点落后当前模拟时刻超过 ~2 帧模拟推进 → 重算未来 10 分钟 ---
         stale_s = min(self.TRAJ_MAX_STALE_S,
@@ -2160,7 +2753,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 try:
                     st = orbit._state_from_satrec(
                         sat, name, jd_k, obs["lat"], obs["lon"],
-                        obs.get("alt_m", 0.0) / 1000.0)
+                        observer_alt_m(obs) / 1000.0)
                 except Exception:
                     st = None
                 if st is not None:
@@ -2229,6 +2822,23 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         elif cam:
             lines.append("调谐跟踪: 未开启（仅视角，未在调谐）")
         return lines
+
+    def picked_camera_lock_row(self, obj_name: Optional[str]):
+        """选中卡里的「视角」行（D4）：锁定态必须写进卡片本身。
+
+        状态卡在左下角、信息卡在左上角，用户单看一张卡时无法判断视图是否
+        被锁定。三种口径（同一事实源 ``_camera_lock``）：
+          * 未锁定 → None（不占行，状态卡已写「未锁定」）；
+          * 锁的是本目标 → ``("视角", "锁定 · 天动星静")``；
+          * 锁的是别的目标 → ``("视角", "未锁定（锁在 <名字>）")``，
+            不许靠「没有这行」去猜。
+        """
+        cam = self._camera_lock
+        if not cam:
+            return None
+        if obj_name is not None and str(cam) == str(obj_name):
+            return ("视角", "锁定 · 天动星静")
+        return ("视角", f"未锁定（锁在 {cam}）")
 
     def set_camera_lock(self, name: Optional[str]) -> bool:
         """设定/解除摄像机锁定。成功锁定返回 True；目标不可解算返回 False。"""
@@ -2309,7 +2919,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         try:
             from mbdsdr_ai.station import StationFix, trust_for_calculation
             ev = trust_for_calculation(StationFix(
-                obs["lat"], obs["lon"], obs.get("alt_m", 0.0),
+                obs["lat"], obs["lon"], observer_alt_m(obs),
                 source="user"))
         except Exception as e:  # noqa: BLE001 - 守卫失败要留痕，不能默认可信
             return f"站址校验失败（{type(e).__name__}: {e}）"
@@ -2342,7 +2952,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             sat = Satrec.twoline2rv(line1, line2)
             st = orbit._state_from_satrec(
                 sat, name, self._current_jd(),
-                obs["lat"], obs["lon"], obs.get("alt_m", 0.0) / 1000.0)
+                obs["lat"], obs["lon"], observer_alt_m(obs) / 1000.0)
         except Exception:
             return None
         if st is None:
@@ -2486,7 +3096,21 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     # ========================================================================
     def _build_search_widgets(self):
         """顶部搜索框 + 分类结果下拉。"""
-        from PySide6.QtWidgets import QLineEdit, QListWidget, QListWidgetItem
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import (
+            QLineEdit, QListWidget, QListWidgetItem, QStyledItemDelegate)
+
+        class _WrapDelegate(QStyledItemDelegate):
+            """行宽交给视图：长文本的默认 sizeHint 会把整行撑出视口。
+
+            水平滚动条已关，撑出去的部分等于看不到；把宽度报成 0 让
+            QListView 按 viewport 宽折行，高度仍按真实换行后的行数算。
+            """
+
+            def sizeHint(self, option, index):  # noqa: N802 (Qt 命名)
+                hint = super().sizeHint(option, index)
+                return QSize(0, hint.height())
+
         self._QLineEdit = QLineEdit
         self._QListWidget = QListWidget
         self._QListWidgetItem = QListWidgetItem
@@ -2494,11 +3118,90 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._search_edit.setPlaceholderText("搜索天体: ISS / Vega / NOAA…")
         self._search_edit.setMinimumHeight(22)
         self._search_edit.setMaximumHeight(32)
+        # 深色输入框：默认 QLineEdit 是白底，压在星空上像贴了张纸；
+        # 星象仪底部唤出时尤其刺眼（夜空中间一块白）。
+        self._search_edit.setStyleSheet(
+            "QLineEdit { background-color: rgba(18,20,26,0.92);"
+            " color: #E6EAF2; border: 1px solid rgba(255,255,255,0.34);"
+            " border-radius: 8px; padding: 3px 9px; }"
+            "QLineEdit:focus { border-color: rgba(120,170,255,0.78); }")
         self._search_edit.textChanged.connect(self._on_search_text)
         self._search_popup = QListWidget(self)
-        self._search_popup.setWindowFlags(Qt.Popup)
+        # 子浮层沿用 _show_search_popup 的视图内坐标；不让 Qt.Popup 抢走
+        # 键盘抓取，连续输入和输入法始终留在 QLineEdit。
+        self._search_popup.setFocusProxy(self._search_edit)
+        self._search_popup.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # 长说明折行显示，绝不靠横向滚动/省略号藏字（用户看不到的那截等于没说）。
+        self._search_popup.setWordWrap(True)
+        self._search_popup.setTextElideMode(Qt.ElideNone)
+        self._search_popup.setItemDelegate(_WrapDelegate(self._search_popup))
+        self._search_popup.hide()
+        self._search_edit.installEventFilter(self)
+        # 结果是夜空上的浮层，跟输入框同一套深色；白底黑字会把星辰全压掉。
+        self._search_popup.setStyleSheet(
+            "QListWidget { background-color: #14161c; color: #D8DEEA;"
+            " border: 1px solid rgba(255,255,255,0.34); border-radius: 8px;"
+            " padding: 4px; }"
+            "QListWidget::item { padding: 5px 8px; border-radius: 6px; }"
+            "QListWidget::item:selected {"
+            " background-color: rgba(90,140,255,0.38); color: #FFFFFF; }")
         self._search_popup.clicked.connect(self._on_search_picked)
         self._search_results: List[Dict[str, object]] = []
+        self._search_click_tail = None
+        # 独立浮层表头，不占结果行号；长说明可滚动，输入焦点仍在找星框。
+        from PySide6.QtWidgets import QTextEdit
+        self._target_header = QTextEdit(self._search_popup)
+        self._target_header.setReadOnly(True)
+        self._target_header.setFocusPolicy(Qt.NoFocus)
+        self._target_header.setTextInteractionFlags(Qt.NoTextInteraction)
+        self._target_header.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._target_header.setStyleSheet(
+            "QTextEdit { background: #14161c; color: #D8DEEA; border: none; }")
+        self._target_header.hide()
+        self._target_snapshot = None
+        # 只在已有绘制事件中检查快照，不加推荐 timer，不在绘制中计算候选。
+        self.installEventFilter(self)
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt 命名)
+        if watched is self:
+            if event.type() in (QEvent.Hide, QEvent.WindowDeactivate):
+                self._search_popup.hide()
+            elif event.type() == QEvent.Paint:
+                self._check_target_snapshot()
+        if watched is getattr(self, "_search_edit", None):
+            popup = self._search_popup
+            if event.type() == QEvent.FocusOut:
+                popup.hide()
+            elif event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+                key = event.key()
+                if (key == Qt.Key_F5 and popup.isVisible()
+                        and not self._search_edit.text().strip()):
+                    event.accept()
+                    if event.type() == QEvent.KeyPress:
+                        self._show_target_results()
+                    return True
+                if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Return,
+                           Qt.Key_Enter, Qt.Key_Escape):
+                    # 不把搜索导航键交给天空/时间快捷键。
+                    event.accept()
+                    if event.type() == QEvent.ShortcutOverride:
+                        return True
+                    if key == Qt.Key_Escape:
+                        if popup.isVisible():
+                            popup.hide()
+                        else:
+                            self.hide_search()
+                    elif popup.isVisible() and self._search_results:
+                        if key in (Qt.Key_Return, Qt.Key_Enter):
+                            self._on_search_picked(popup.currentIndex())
+                        else:
+                            row = popup.currentRow()
+                            step = 1 if key == Qt.Key_Down else -1
+                            row = max(0, min(popup.count() - 1, row + step))
+                            popup.setCurrentRow(row)
+                            popup.scrollToItem(popup.item(row))
+                    return True
+        return super().eventFilter(watched, event)
 
     def set_satellite_catalog(self, catalog: List[Dict[str, object]]):
         """SatelliteTracker 喂入当前 TLE 目录, 供信息卡/搜索分类。"""
@@ -2520,7 +3223,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 "aliases": list(meta.aliases) if meta else [name],
                 "line1": line1,
                 "line2": str(e.get("line2", "")),
-                "freq_mhz": float(e.get("freq_mhz", 0.0)),
+                "freq_mhz": _positive_mhz_or_none(e.get("freq_mhz")),
                 # TLE 可追溯（B2）：来源/历元透传（缺省空串，不编造）
                 "tle_source": str(e.get("tle_source", "")),
                 "tle_epoch": str(e.get("tle_epoch", "")),
@@ -2544,8 +3247,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._data_source = source
         self.update()
 
+    def set_site_note(self, note: str) -> None:
+        """站址口径标注（例：「示例位置 · 北京 39.9°N 116.4°E · 非你的位置」）。
+
+        非空时沉浸卡的位置行与右下角常显它。示例站址只供看天，不能让
+        方位/高度读数看起来像是从用户实际位置量出来的；真实 GNSS 或手填
+        坐标就位后由主窗口传空串清掉。
+        """
+        self._site_note = str(note or "").strip()
+        self.update()
+
+    def get_site_note(self) -> str:
+        return self._site_note
+
     def set_callsign(self, callsign: str):
         """设置操作员呼号（由主窗口从 desktop_settings.json 注入）。
+        仅用于日志/通联标识，天空信息卡不再常驻绘制这一行。
 
         空串/空白 = 未设置，左下角信息卡显“呼号：未设置”。绝不写死呼号。
         """
@@ -2582,6 +3299,41 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 self.set_data_source("real")
         self.update()
 
+    def set_antenna_pointing(self, azimuth_deg: float, elevation_deg: float,
+                             beamwidth_deg: Optional[float] = None,
+                             gain_dbi: Optional[float] = None,
+                             is_tracking: bool = False,
+                             target_name: str = "",
+                             pointing_source: str = "") -> None:
+        """注入**真实**天线指向（旋转器/云台/跟踪环），并标记为已知指向。
+
+        这是「波束 + 十字指针 + 状态卡 AZ/EL」唯一的事实来源。没人调用时
+        视图一律按「无指向数据」处理：不画占位波束、状态卡写「—」，
+        绝不把构造函数的默认值（正北 45°、30° 波束、5 dBi）当真数据。
+
+        ``pointing_source``（``readback`` / ``simulated`` / ``command`` / ``""``）
+        决定状态卡标签，见 ``AntennaPointing``：指令角不得标成实测。
+        """
+        self._antenna = AntennaPointing(
+            azimuth_deg=float(azimuth_deg) % 360.0,
+            elevation_deg=float(elevation_deg),
+            beamwidth_deg=(self._antenna.beamwidth_deg
+                           if beamwidth_deg is None else float(beamwidth_deg)),
+            gain_dbi=(self._antenna.gain_dbi
+                      if gain_dbi is None else float(gain_dbi)),
+            is_tracking=bool(is_tracking),
+            target_name=str(target_name),
+            has_pointing=True,
+            pointing_source=str(pointing_source or ""),
+        )
+        self.update()
+
+    def clear_antenna_pointing(self) -> None:
+        """旋转器断开时清除指向：波束/指针消失，状态卡回到「—」。"""
+        self._antenna.has_pointing = False
+        self._antenna.pointing_source = ""
+        self.update()
+
     def _on_station_lost(self) -> None:
         """站址失效：两个环各自收口，不留单边假状态。
 
@@ -2596,20 +3348,47 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._update_tune_button()
 
     def set_gnss_position(self, fix_dict: dict):
-        """由真实串口 GNSS fix 驱动观测站坐标与数据来源标注。"""
+        """由真实串口 GNSS fix 驱动观测站坐标与数据来源标注。
+
+        海拔归一化（2026-11-06 修）：``gnss_monitor`` 只给 RMC 级定位时
+        ``altitude_m`` 是 **None**（有经纬、无海拔）。此前原样塞进
+        ``_observer["alt_m"]``，下游 ``float(None)`` / ``None / 1000.0`` 每帧
+        抛 TypeError —— 而 ``_ground_station()`` 被星表/DSO/行星/日月绘制和
+        拾取每帧调用，等于整张星图每帧报错。这里统一按海平面 0 m 归一化，
+        并在 ``alt_assumed`` 留痕（不冒充"已解算海拔"）。
+        """
         source = fix_dict.get("source", "none")
         if source == "real" and fix_dict.get("latitude") is not None \
                 and fix_dict.get("longitude") is not None:
+            raw_alt = fix_dict.get("altitude_m")
+            alt_assumed = raw_alt is None
             self._observer = {
-                "lat": fix_dict["latitude"],
-                "lon": fix_dict["longitude"],
-                "alt_m": fix_dict.get("altitude_m"),
+                "lat": float(fix_dict["latitude"]),
+                "lon": float(fix_dict["longitude"]),
+                "alt_m": 0.0 if alt_assumed else float(raw_alt),
+                # 供状态卡/读数如实标注「海拔未解，按 0 m」
+                "alt_assumed": alt_assumed,
             }
             self.set_data_source("real")
         else:
-            self._observer = None
-            self.set_data_source("none")
-            self._on_station_lost()
+            # 用户主动选过「先看看示例天空」时，别让"没插 GNSS"把展示态
+            # 打回纯空屏：那是带标注的示例坐标，不是定位结论。真实 GNSS
+            # 一旦来 fix，上面的分支会直接覆盖它，主窗口随即清掉标注。
+            if self._site_note:
+                self.update()
+            else:
+                self._observer = None
+                self.set_data_source("none")
+                self._on_station_lost()
+        self._record_runtime_fix(fix_dict)
+
+    def _record_runtime_fix(self, fix_dict: dict) -> None:
+        """把 fix 交给进程级运行时快照（时间/站址/来源），失败不影响绘制。"""
+        try:
+            from mbdsdr_ai.runtime_sources import get_runtime_sources
+            get_runtime_sources().record_fix(fix_dict)
+        except Exception:  # 模块缺失或记录失败都不得打断星图绘制
+            pass
 
     def get_observer(self) -> Optional[Dict[str, float]]:
         return self._observer
@@ -2626,17 +3405,25 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     def set_upcoming_passes(self, passes: List[Dict],
                             gate_deg: Optional[float] = None,
                             show_low: bool = False,
-                            window_hours: Optional[float] = None):
+                            window_hours: Optional[float] = None,
+                            scanned: Optional[int] = None,
+                            catalog_size: Optional[int] = None):
         """喂入未来过境列表（rise 时刻 HH:MM:SS(UTC) + max_alt + duration_min）。
 
         ``gate_deg`` / ``show_low`` / ``window_hours`` 只用于标题口径：列表按
         **峰值仰角** ≥ 门筛选，窗口为用户设置的小时数（1–72h）；低仰角开关
         打开时 5°–用户门的过境会额外列出并标注「低仰角」。
+
+        ``scanned`` / ``catalog_size``：预测只扫 TLE 目录的前 N 颗（24h 粗扫是
+        每颗 ~1500 次 sgp4，全目录扫会拖垮 5s 刷新）。目录比 N 大时必须在标题
+        里写明「仅扫前 N/M 颗」，否则用户会把"没列出"读成"没有过境"。
         """
         self._upcoming_passes = list(passes)[:12]
         self._pass_gate_deg = gate_deg
         self._pass_window_hours = window_hours
         self._pass_show_low = bool(show_low)
+        self._pass_scanned = scanned
+        self._pass_catalog_size = catalog_size
         self.update()
 
     # ------------------------------------------------------------------ #
@@ -2645,25 +3432,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
     @staticmethod
     def _talker_to_constellation(talker: str, prn: int) -> str:
-        """NMEA talker 前缀 -> 星座名。"""
-        t = (talker or "").upper()
-        if t == "GP":
-            return "GPS"
-        if t == "GL":
-            return "GLONASS"
-        if t == "GA":
-            return "Galileo"
-        if t in ("GB", "BD"):
-            return "BeiDou"
-        if t == "GN":
-            try:
-                p = int(prn)
-            except (TypeError, ValueError):
-                return "未知"
-            if 65 <= p <= 96:
-                return "GLONASS"
-            return "未知"
-        return "未知"
+        """NMEA talker 前缀 -> 星座名（口径见 desktop/constants.cons_of_talker）。"""
+        return cons_of_talker(talker, prn)
 
     def update_gnss_satellites(self, gsv_frames: List[Dict],
                                gsa_frame: Optional[Dict] = None):
@@ -2824,6 +3594,88 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._show_eqgrid = bool(show)
         self.update()
 
+    # ---- 图层总入口（对齐原型 skyToolbar 的按钮集合）--------------------
+    # 名字固定成原型的 data-tb 语义，UI/测试/以后的 AI 工具都按同一套键说话。
+    # milkyway 不在其中：仓库内没有银河亮度数据，按钮都不给（能力目录写明
+    # 「无数据·不提供」），不给一个点了没反应的假开关。
+    LAYER_KEYS = ("orbits", "labels", "atmosphere", "landscape",
+                  "constellations", "dso", "azgrid", "eqgrid",
+                  "sats", "hud", "night")
+
+    def layer_state(self) -> Dict[str, bool]:
+        """当前各图层开关状态（UI 回显与 AI 查询共用同一份事实源）。"""
+        return {
+            "orbits": bool(self._show_trajectories),
+            "labels": bool(self._show_labels),
+            "atmosphere": bool(self._show_atmosphere),
+            "landscape": bool(self._show_landscape),
+            "constellations": bool(self._show_constellations),
+            "dso": bool(self._show_dso),
+            "azgrid": bool(self._show_azgrid and self._show_grid),
+            "eqgrid": bool(self._show_eqgrid),
+            "sats": bool(self._show_satellites),
+            "hud": bool(self._show_hud),
+            "night": bool(self._night_vision),
+        }
+
+    def set_layer(self, name: str, on: bool) -> bool:
+        """按原型键名开关图层，返回实际生效值。
+
+        未知键直接 ValueError：宁可让调用方当场炸，也不静默忽略一个
+        「以为开了其实没开」的开关。
+        """
+        key = str(name)
+        on = bool(on)
+        if key == "orbits":
+            self._show_trajectories = on
+        elif key == "labels":
+            self._show_labels = on
+        elif key == "atmosphere":
+            self._show_atmosphere = on
+        elif key == "landscape":
+            self._show_landscape = on
+        elif key == "constellations":
+            self._show_constellations = on
+        elif key == "dso":
+            self._show_dso = on
+        elif key == "hud":
+            self._show_hud = on
+        elif key == "azgrid":
+            self._show_azgrid = on
+            self._show_grid = on
+        elif key == "eqgrid":
+            self._show_eqgrid = on
+        elif key == "sats":
+            self._show_satellites = on
+        elif key == "night":
+            self._apply_night_vision(on)
+        else:
+            raise ValueError(f"未知图层：{name!r}；可用：{self.LAYER_KEYS}")
+        self.update()
+        return on
+
+    def _apply_night_vision(self, on: bool, *, emit: bool = True) -> None:
+        """夜视状态唯一写入口：改状态 + 重绘 + 通知主窗口压下浮层。
+
+        两条入口（图层按钮 ``set_layer("night")`` 与外部 ``set_night_vision``）
+        都走这里，状态与信号不会分叉；值没变就不发信号，避免每帧重设特效。
+        """
+        on = bool(on)
+        changed = on != bool(self._night_vision)
+        self._night_vision = on
+        self.update()
+        if changed and emit:
+            self.night_vision_changed.emit(on)
+
+    def set_night_vision(self, on: bool) -> None:
+        """夜视模式：整幅画面压成单一红光（户外保暗适应）。
+
+        不是滤镜贴图：把画面乘成红通道再把暗部提上来，等于把亮度信息
+        全部搬到红光上——屏幕发光以红为主时瞳孔不收缩，这才是夜视仪
+        真正在做的事。浮层控件由主窗口按 ``night_vision_changed`` 同步。
+        """
+        self._apply_night_vision(on)
+
     def reset_view(self):
         """重置摄像机：回到天顶居中 + FOV=120°，并解除摄像机锁定。
 
@@ -2838,10 +3690,119 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
     def enter_horizon_view(self, az_deg: float = 0.0):
         """星象仪模式入口视角：朝地平（与 Stellarium 默认构图一致——
-        地景剪影与辉光带入画；天顶俯视留给 RF 全域工具）。"""
+        地景剪影与辉光带入画；天顶俯视留给 RF 全域工具）。
+
+        构图按"天多地少"定：中心仰角 25°、FOV 90°——地平线压到画面下方
+        约四分之三处，天上留出 0°–70° 的整片可见天区。地平线以下的地下
+        区域再多也是纯黑，不该占掉半屏（旧值 alt=20/FOV=120 时地平线正好
+        压在画面正中，星象仪像在半空悬着）。
+        """
         self._cancel_goto_anim()
-        self.view_state.look_at(float(az_deg) % 360.0, 20.0)
-        self.view_state.zoom_to(120.0)
+        self.view_state.look_at(float(az_deg) % 360.0, 25.0)
+        self.view_state.zoom_to(90.0)
+        self.update()
+
+    def set_immersive(self, on: bool) -> None:
+        """切换沉浸态（星象仪形态用）。
+
+        沉浸 = 只留星空与必要读数：天线波束、过境列表、"GNSS 未连接"居中
+        喊话全部收起，左下状态卡退成三行紧凑卡。退出即原样恢复，不改任何
+        数据开关（图层/网格/星表与 IDE 形态共用同一份状态）。
+        """
+        on = bool(on)
+        if on == self._immersive:
+            return
+        self._immersive = on
+        # 搜索框在星象仪里默认收起（顶部要留给 AI 胶囊和天空），但**不是
+        # 消失**：按钮条那颗「🔍 找星」和 Ctrl+F 随时能把它唤到画面底部。
+        # 藏起来 ≠ 能力不存在——Stellarium 的 SearchDialog 也是按了才出来。
+        for attr in ("_search_edit", "_search_popup"):
+            wdg = getattr(self, attr, None)
+            if wdg is not None:
+                try:
+                    wdg.setVisible(not on and attr == "_search_edit")
+                except RuntimeError:
+                    pass
+        self._place_search_ui()
+        if on:
+            try:
+                self._search_popup.hide()
+            except (AttributeError, RuntimeError):
+                pass
+        # 收起的浮层不该继续吃鼠标：拾取矩形同步失效，免得点空白处命中
+        # 一张看不见的过境表。
+        self.update()
+
+    # ---- 搜索框的显隐与几何（两种形态共用同一套搜索链路）----------------
+    def _place_search_ui(self) -> None:
+        """搜索框位置：IDE 形态贴顶居中；星象仪形态落到底部居中。
+
+        星象仪顶部已经被 AI 胶囊和「今夜 / 时间流速」占了，搜索框再挤上去
+        会叠成半行灰字；底部中间是唯一不被信息卡和示例位置标注占用的
+        横向通道，和 Stellarium 把搜索框放在可视区下方的做法一致。
+        """
+        edit = getattr(self, "_search_edit", None)
+        if edit is None:
+            return
+        try:
+            if self._immersive:
+                w = max(240, min(420, self.width() - 240))
+                x = (self.width() - w) // 2
+                y = max(56, self.height() - 92)
+            else:
+                w = min(260, max(120, self.width() - 200))
+                x = max(60, (self.width() - w) // 2)
+                y = 8
+            edit.setGeometry(int(x), int(y), int(w), 26)
+        except (RuntimeError, AttributeError):
+            pass
+
+    def search_visible(self) -> bool:
+        """搜索框当前是否开着（按键路由与测试共用）。"""
+        edit = getattr(self, "_search_edit", None)
+        try:
+            return bool(edit is not None and edit.isVisible())
+        except RuntimeError:
+            return False
+
+    def reveal_search(self, focus: bool = True) -> bool:
+        """唤出搜索框（星象仪「🔍 找星」/ Ctrl+F）；返回是否可用。
+
+        只负责把已有的搜索框抬上来，不新建第二条搜索链——候选、分类图标、
+        选中后居中出卡，全部复用 ``_on_search_text`` / ``_on_search_picked``。
+        """
+        edit = getattr(self, "_search_edit", None)
+        if edit is None:
+            return False
+        try:
+            edit.setVisible(True)
+            self._place_search_ui()
+            edit.raise_()
+            if focus:
+                edit.setFocus(Qt.ShortcutFocusReason)
+                edit.selectAll()
+            if not edit.text().strip():
+                self._show_target_results()
+            self.update()
+            return True
+        except RuntimeError:
+            return False
+
+    def hide_search(self) -> None:
+        """收起搜索：星象仪里连输入框一起收；IDE 形态只收结果下拉。"""
+        popup = getattr(self, "_search_popup", None)
+        try:
+            if popup is not None:
+                popup.hide()
+        except RuntimeError:
+            pass
+        if self._immersive:
+            edit = getattr(self, "_search_edit", None)
+            try:
+                if edit is not None:
+                    edit.hide()
+            except RuntimeError:
+                pass
         self.update()
 
     # ========================================================================
@@ -2871,17 +3832,141 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         if self._observer is None:
             return None
         return GroundStation(self._observer["lon"], self._observer["lat"],
-                             self._observer.get("alt_m", 0.0))
+                             observer_alt_m(self._observer))
 
     # ------------------------------------------------------------------ #
     # 搜索 (分类: 空间站 / 人造卫星 / 恒星, 图标区分)
     # ------------------------------------------------------------------ #
+    def _show_search_popup(self) -> None:
+        """结果下拉贴着输入框弹出；下方放不下就翻到上方。
+
+        星象仪形态搜索框在画面底部，按老代码往下弹会跑到窗口外——
+        用户只看见输入框、以为搜坏了。
+        """
+        popup = getattr(self, "_search_popup", None)
+        edit = getattr(self, "_search_edit", None)
+        if popup is None or edit is None:
+            return
+        try:
+            popup.setMinimumWidth(edit.width())
+            popup.setMaximumWidth(max(edit.width(), 200))
+            popup.ensurePolished()
+            rows = popup.count()
+            row_h = popup.sizeHintForRow(0) if rows else 0
+            row_h = row_h if row_h and row_h > 0 else 22
+            frame = 2 * popup.frameWidth()
+            # 浮层永远不超出视图：窗口矮时先压缩表头，至少保住一行结果。
+            max_h = max(frame + row_h, self.height() - 2)
+            header_w = max(1, edit.width() - 12)
+            header_h = 0
+            if not self._target_header.isHidden():
+                self._target_header.document().setTextWidth(max(1, edit.width() - 24))
+                header_h = int(self._target_header.document().size().height()) + 12
+            want_h = min(row_h * min(max(rows, 1), 8) + frame + header_h, max_h)
+            header_h = min(header_h, max(0, want_h - frame - row_h))
+            if not self._target_header.isHidden():
+                self._target_header.setGeometry(6, 6, header_w, header_h)
+            popup.setViewportMargins(0, header_h, 0, 0)
+            popup.setFixedHeight(want_h)
+            below = edit.mapTo(self, edit.rect().bottomLeft())
+            above = edit.mapTo(self, edit.rect().topLeft())
+            y = below.y()
+            if y + want_h > self.height():
+                y = max(0, above.y() - want_h)
+            y = max(0, min(y, max(0, self.height() - want_h)))
+            popup.move(below.x(), y)
+            popup.show()
+            popup.raise_()
+        except RuntimeError:
+            pass
+
+    def _target_site_key(self):
+        # 包括海拔与预览口径；GNSS 与手动站址路径都在这里校验。
+        obs = self._observer or {}
+        return tuple(str(obs.get(k)) for k in ("lat", "lon", "alt_m")), self._site_note
+
+    def _check_target_snapshot(self) -> bool:
+        """快照最多保留 60 模拟秒；跳时/换址立即失效，选中前再检查。
+
+        与墙钟按倍率推进的差 >2 秒视为跳时（容纳事件派发误差）。
+        失效只撤掉旧行，不自动重新推荐；打开入口/F5 才计算下一份。
+        """
+        snapshot = self._target_snapshot
+        if snapshot is None or not self._search_popup.isVisible():
+            return False
+        jd, site, clock, rate = snapshot
+        delta = (self._current_jd() - jd) * 86400.0
+        elapsed = time.monotonic() - clock
+        if (site == self._target_site_key() and self._time_rate() == rate
+                and abs(delta) < 60.0 and abs(delta - elapsed * rate) < 2.0):
+            return True
+        self._target_snapshot = None
+        self._search_results = []
+        self._search_popup.clear()
+        tip = self._QListWidgetItem("候选已失效；按 F5 或重新打开找星刷新")
+        tip.setFlags(Qt.NoItemFlags)
+        self._search_popup.addItem(tip)
+        self._target_header.setPlainText(
+            "此时目标 · 已失效（时刻或站址已变化）\n"
+            "按 F5 或重新打开找星刷新；下方为旧快照说明，不能选中\n"
+            + self._target_header.toPlainText())
+        self._show_search_popup()
+        return False
+
+    def _show_target_results(self) -> None:
+        """按需计算空查询候选，沿用找星的行索引与选中链路。"""
+        if not self.isVisible() or not self.search_visible():
+            return
+        from desktop.sky_target_candidates import build_target_results
+        obs = self._observer or {}
+        jd = self._current_jd()
+        self._target_snapshot = (jd, self._target_site_key(), time.monotonic(),
+                                 self._time_rate())
+        result = build_target_results(
+            jd, obs.get("lat"), obs.get("lon"),
+            planet_labels={key: str(style["zh"])
+                           for key, style in _PLANET_STYLE.items()})
+        stamp = format_utc_time(_jtime.jd_to_unix(jd), "%Y-%m-%d %H:%M:%S UTC")
+        site = (f"已有站址：纬度 {obs['lat']:.4f}°，经度 {obs['lon']:.4f}°"
+                if obs else "未设置观测地点")
+        valid_site = (obs and math.isfinite(obs["lat"]) and math.isfinite(obs["lon"])
+                      and -90 <= obs["lat"] <= 90 and -180 <= obs["lon"] <= 180)
+        if not valid_site:
+            status = "观测地点未设置或无效；请先设置站址"
+        elif result.errors:
+            status = "部分来源失败" if result.rows else "候选计算失败；请查看来源错误"
+        else:
+            status = "计算快照" if result.rows else "此时无符合条件的候选"
+        self._target_header.setPlainText(
+            f"此时目标 · {status}\n{stamp}\n{site}\n"
+            + (f"{self._site_note}\n" if self._site_note else "")
+            + result.caveat
+            + ("\n" + "\n".join(result.errors) if result.errors else ""))
+        self._target_header.show()
+        self._search_results = result.rows
+        self._search_popup.clear()
+        for row in result.rows:
+            self._search_popup.addItem(self._QListWidgetItem(
+                f"{row['label']} · {row['kind_label']}\n{row['sub']}"))
+        if result.rows:
+            self._search_popup.setCurrentRow(0)
+        else:
+            tip = self._QListWidgetItem(status)
+            tip.setFlags(Qt.NoItemFlags)
+            self._search_popup.addItem(tip)
+        self._show_search_popup()
+
     def _on_search_text(self, text: str):
         text = (text or "").strip().lower()
         self._search_results = []
         if not text:
-            self._search_popup.hide()
+            if self._search_edit.hasFocus():
+                self._show_target_results()
+            else:
+                self._search_popup.hide()
             return
+        self._target_header.hide()
+        self._target_snapshot = None
         # 1) 卫星: 按名称 + 别名 + NORAD 号匹配
         for name, info in self._sat_catalog.items():
             hay = (name + " " + " ".join(info.get("aliases", [])) + " "
@@ -2892,19 +3977,67 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     "label": name, "sub": info["kind_label"],
                     "az": None, "alt": None, "obj_name": name,
                 })
-        # 2) 恒星: 亮星星表按名匹配 (西名 + 中国星名双匹配, 读懂层)
-        for s in _stars.BRIGHT_STARS:
+        # 2) 恒星: 口语常用名（北极星/北斗七星/天狼星…）先解析成专名，
+        #    再搜全天星表 proper 名（83,479 颗里 430 个专名，前缀匹配），
+        #    最后叠亮星表的中文星官名（星表没有中文名，读懂层只在亮星表里）。
+        #    旧实现只遍历 54 颗 BRIGHT_STARS —— 搜 Sadr / Alcyone 一律 0 结果，
+        #    而能力目录写的是「按名称搜索恒星」，属于看得见的能力没接上；
+        #    中文口语名（P1-45）同样 0 命中，因为星表里只有西方专名。
+        seen_star = set()
+        terms = star_search_terms(text)
+        alias_names = common_star_alias_targets(text)
+        try:
+            from mbdsdr_ai.skyengine.star_catalog import get_catalog
+            catalog = get_catalog()
+            # 别名整组要一颗不漏：Merak/Phecda/Megrez 不在 54 颗亮星表里，
+            # 只能从全天星表按专名精确取（北斗七星 = 7 颗，少一颗就是谎报）。
+            matches = []
+            for nm in alias_names:
+                matches.extend(catalog.search_by_name(nm, limit=1)[:1])
+            matches.extend(catalog.search_by_name(text, limit=20))
+            for cs in matches:
+                if cs.name.lower() in seen_star:
+                    continue
+                seen_star.add(cs.name.lower())
+                zh = ""
+                c = _stars.star_culture(cs.name)
+                if c:
+                    zh = c.get("zh", "")
+                self._search_results.append({
+                    "kind": "star", "kind_label": "恒星",
+                    "label": zh if zh else cs.name,
+                    "sub": (f"Star · {cs.name} · {cs.con}" if zh
+                            else f"Star · {cs.con}"),
+                    "ra": cs.ra_deg, "dec": cs.dec_deg, "vmag": cs.vmag,
+                    # 选中卡与定位共用这一条 HYG 结果，不退回旧亮星索引。
+                    "name": cs.name, "hyg_id": cs.hyg_id, "hip": cs.hip,
+                    "ra_deg": cs.ra_deg, "dec_deg": cs.dec_deg,
+                    "bv": cs.bv, "dist_pc": cs.dist_pc,
+                    "con": cs.con, "spect": cs.spect,
+                })
+        except Exception as exc:      # 星表不可用不该让整个搜索失效
+            self._camera_notice = (
+                f"全天星表不可用（{type(exc).__name__}）：只能搜亮星表")
+            self._camera_notice_until = time.time() + 4.0
+        for st in _stars.BRIGHT_STARS:
+            if st.name.lower() in seen_star:
+                continue
             zh = ""
-            c = _stars.star_culture(s.name)
+            c = _stars.star_culture(st.name)
             if c:
                 zh = c.get("zh", "")
-            if text in s.name.lower() or (zh and text in zh.lower()):
+            if (st.name in alias_names
+                    or any(t in st.name.lower() for t in terms)
+                    or (zh and any(t in zh.lower() for t in terms))):
                 self._search_results.append({
-                    "kind": "star", "kind_label": "Star",
-                    "label": zh if zh else s.name,
-                    "sub": f"Star · {s.name}" if zh else "Star",
-                    "ra": s.ra_deg, "dec": s.dec_deg, "vmag": s.vmag,
-                    "name": s.name,
+                    "kind": "star", "kind_label": "恒星",
+                    "label": zh if zh else st.name,
+                    "sub": f"Star · {st.name}" if zh else "Star",
+                    "ra": st.ra_deg, "dec": st.dec_deg, "vmag": st.vmag,
+                    "name": st.name,
+                    # 兜底结果也带 hyg_id，选中定位与星图同一自行口径；
+                    # 对照表覆盖全部 54 颗亮星（测试复核）。
+                    "hyg_id": _stars.BRIGHT_STAR_HYG_IDS.get(st.name),
                 })
         # 3) 行星: 西名 + 中文名双匹配 (文化对位层)
         for en, style in _PLANET_STYLE.items():
@@ -2915,18 +4048,24 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     "label": f"{zh} {en.capitalize()}", "sub": "Planet",
                     "key": en, "zh": zh,
                 })
-        # 4) 梅西耶天体: M 编号匹配 (深空搜索)
-        if re.match(r"^m\s*\d{1,3}$", text):
+        # 4) 深空: 编号（M/NGC/IC/C）+ 英文名 + 中文名 + 别名。
+        #    旧实现只认 M 编号且只做全等匹配，所以 NGC 7000 / 北美洲星云
+        #    都搜不到；目录里其实有 117 条（含 cross_ids 与中英别名）。
+        try:
             from mbdsdr_ai.astronomy import dso as _dso
-            for e in _dso.BUILTIN_CATALOG:
-                if text.replace(" ", "") == e.name.lower():
-                    self._search_results.append({
-                        "kind": "dso", "kind_label": "Deep Sky Object",
-                        "label": e.name,
-                        "sub": f"{e.dso_type.replace('_', ' ').title()}",
-                        "key": e.name, "dso_type": e.dso_type,
-                        "con": e.constellation,
-                    })
+            for e in _dso.BUILTIN_CATALOG.search(text, limit=12):
+                self._search_results.append({
+                    "kind": "dso", "kind_label": "Deep Sky Object",
+                    "label": e.zh_name or e.name,
+                    "sub": (f"{e.name} · "
+                            f"{e.dso_type.replace('_', ' ').title()}"),
+                    "key": e.name, "dso_type": e.dso_type,
+                    "con": e.constellation,
+                })
+        except Exception as exc:      # 目录坏掉时明确说，不静默退成「没找到」
+            self._camera_notice = (
+                f"深空目录不可用（{type(exc).__name__}）：仅卫星/恒星/行星可搜")
+            self._camera_notice_until = time.time() + 4.0
         # 填充下拉
         self._search_popup.clear()
         for r in self._search_results[:40]:
@@ -2936,18 +4075,39 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             item = self._QListWidgetItem(f"{icon}  {r['label']}   —   {r['sub']}")
             self._search_popup.addItem(item)
         if self._search_results:
+            self._search_popup.setCurrentRow(0)
             # 下拉弹窗跟随搜索框宽度（弹性，不写死像素）
-            self._search_popup.setMinimumWidth(self._search_edit.width())
-            self._search_popup.setMaximumWidth(max(self._search_edit.width(), 200))
-            pos = self._search_edit.mapTo(self, self._search_edit.rect().bottomLeft())
-            self._search_popup.move(pos)
-            self._search_popup.show()
+            self._show_search_popup()
+        elif text:
+            # 没匹配 ≠ 坏了：也把弹窗拉起来，给一条不可选提示，
+            # 否则用户只看到搜索框没反应，分不清「没这颗」和「功能挂了」。
+            self._search_popup.clear()
+            tip = self._QListWidgetItem("无匹配：卫星 / 恒星专名 / 行星 / 深空编号")
+            tip.setFlags(Qt.NoItemFlags)
+            self._search_popup.addItem(tip)
+            self._show_search_popup()
 
     def _on_search_picked(self, item):
+        # 首次激活即收起，后续 Enter/双击释放事件不能重复定位。
+        if self._search_popup.isHidden():
+            return
+        if not self._target_header.isHidden() and not self._check_target_snapshot():
+            return
         row = self._search_popup.currentRow()
-        if row < 0 or row >= len(self._search_results):
+        current = self._search_popup.currentItem()
+        if (row < 0 or row >= len(self._search_results) or current is None
+                or not current.flags() & Qt.ItemIsEnabled
+                or not current.flags() & Qt.ItemIsSelectable):
             return
         r = self._search_results[row]
+        if self.sender() is self._search_popup:
+            # 单击即关闭后，原行上的第二击会落到天空；不能再触发天空 goto。
+            from PySide6.QtWidgets import QApplication
+            rect = self._search_popup.visualItemRect(current)
+            rect.moveTopLeft(self._search_popup.viewport().mapTo(self, rect.topLeft()))
+            self._search_click_tail = (
+                time.monotonic() + QApplication.doubleClickInterval() / 1000.0,
+                rect)
         self._search_popup.hide()
         # 卫星 -> 统一选中入口（清 body/发 object_clicked/居中, 不绕过）
         if r["kind"] in ("space_station", "satellite", "weather", "amateur"):
@@ -2956,16 +4116,31 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     self.on_object_picked(obj)
                     return
         # 恒星 -> 居中 + 选中出卡 (点星即读)
-        if r["kind"] == "star" and self._ground_station() is not None:
-            self.on_body_picked({"kind": "star", "key": r["name"]})
+        if r["kind"] == "star" and self._require_station_for_search():
+            self.on_body_picked(dict(r, key=r["name"]))
             jd = self._current_jd()
             gs = self._ground_station()
-            v = j2000_to_altaz(vec_from_radec(r["ra"], r["dec"]), gs, jd)
+            ra, dec = r["ra"], r["dec"]
+            # 搜索定位与星图同一自行口径（J2000 -> jd）；缺 hyg_id/自行表或
+            # 查询异常时退回静态 J2000（与含自行最多差 ~0.02°，不宣称）。
+            hyg_id = r.get("hyg_id")
+            if hyg_id is not None:
+                try:
+                    from mbdsdr_ai.skyengine import proper_motion
+                    table = proper_motion.load_pm_table()
+                    if table is not None:
+                        pmra, pmdec = proper_motion.pm_for_hyg_ids(
+                            np.asarray([int(hyg_id)]), table)
+                        ra, dec = proper_motion.propagate_radec_many(
+                            float(ra), float(dec), pmra[0], pmdec[0], jd)
+                except Exception:
+                    ra, dec = r["ra"], r["dec"]
+            v = j2000_to_altaz(vec_from_radec(ra, dec), gs, jd)
             from mbdsdr_ai.celestial_geometry import azalt_from_vec
             az, alt = azalt_from_vec(v)
             self.goto_animated(az, alt)
         # 行星 -> 居中 + 选中出信息卡 (Stellarium 搜索行星同款交互)
-        if r["kind"] == "planet" and self._ground_station() is not None:
+        if r["kind"] == "planet" and self._require_station_for_search():
             self.on_body_picked({"kind": "planet", "key": r["key"],
                                  "zh": r["zh"]})
             jd = self._current_jd()
@@ -2978,7 +4153,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                    gs, jd))
                 self.goto_animated(az, alt)
         # 梅西耶天体 -> 居中 + 选中出卡 (标记环+角大小)
-        if r["kind"] == "dso" and self._ground_station() is not None:
+        if r["kind"] == "dso" and self._require_station_for_search():
             body = {"kind": "dso", "key": r["key"],
                     "dso_type": r.get("dso_type"), "con": r.get("con")}
             e = self._dso_entry(r["key"])
@@ -3012,11 +4187,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             "boundary_uncertainty_s": getattr(
                 obj, "boundary_uncertainty_s", None),
             "norad": None, "cospar": "", "aliases": [],
-            "dist_km": self._parse_distance_km(obj),
+            # 距离优先读 SkyObject.range_km（sgp4 原值）；description 正则只是
+            # 兜底（兼容只喂了文案的外部构造路径），改文案不会让卡片变「—」。
+            "dist_km": (obj.range_km
+                        if getattr(obj, "range_km", None) is not None
+                        else self._parse_distance_km(obj)),
             "az": obj.azimuth_deg, "alt": obj.elevation_deg,
             "ra": None, "dec": None, "mag": None,
             "rise": None, "set": None,
             "downlink_mhz": None, "downlink_mode": "",
+            "downlink_machine": "",
             "culture": "",
         }
         meta = self._sat_catalog.get(obj.name)
@@ -3031,15 +4211,21 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 链路目录 sat_links：下行频点/体制 + 一句话星性注记（点星即听
         # 的文化层；目录没有的星如实缺省，不编造）。
         try:
-            from mbdsdr_ai.sat_links import find_tuning_for
-            link = find_tuning_for(obj.name)
+            from mbdsdr_ai import sat_links as _sat_links
+            link = _sat_links.find_tuning_for(obj.name)
         except Exception:
+            _sat_links = None
             link = None
         if link is not None:
             dl = link["downlink"]
             info["downlink_mhz"] = float(dl["freq_hz"]) / 1e6
             info["downlink_mode"] = dl.get("mode", "")
             info["culture"] = link["entry"].get("culture", "")
+            # 机器库数据龄：界面唯一一处状态，失败也只在信息卡说一句
+            info["downlink_machine"] = _sat_links.machine_entry_text(
+                link["entry"])
+            # 首次用到机器库时补一次后台刷新；离线/已有新鲜缓存则不起线程
+            _sat_links.ensure_machine_refresh()
         # Ra/Dec: 地平 -> 当前赤道 -> J2000
         gs = self._ground_station()
         if gs is not None:
@@ -3057,7 +4243,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 try:
                     from sgp4.api import Satrec
                     sat = Satrec.twoline2rv(meta["line1"], meta["line2"])
-                    alt_km = (self._observer.get("alt_m", 0.0)) / 1000.0
+                    alt_km = (observer_alt_m(self._observer)) / 1000.0
                     rs = _sats.next_rise_set(sat, self._observer["lat"],
                                              self._observer["lon"], alt_km, jd)
                     info["rise"] = rs["rise_jd"]
@@ -3191,10 +4377,23 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return
         res = self._compute_tune()
         if res is None:
-            # 目录外卫星/无观测站：诚实拒绝，按钮弹回
+            # 目录外卫星/无观测站：诚实拒绝，按钮弹回**并置灰**。
+            # 只回弹不置灰会留下一个「看着能点、点了必弹」的按钮：
+            # 用户读成操作方式不对，而不是数据缺失。置灰把原因钉在按钮上，
+            # 并在 HUD 写一句可执行的下一步（TLE 放哪 / 观测站怎么设）。
             self._track_btn.blockSignals(True)
             self._track_btn.setChecked(False)
             self._track_btn.blockSignals(False)
+            self._track_btn.setEnabled(False)
+            if self._selected_sat_tle() is None:
+                why = ("选中目标缺少 TLE（放到 ~/.mbdsdr/tle/ "
+                       "或联网获取后再试）")
+            else:
+                why = ("观测地点未设置，无法计算跟踪频点"
+                       "（设置 → 卫星与多普勒 → 观测地点纬度/经度）")
+            self._track_notice = f"无法跟踪：{why}"
+            self._track_notice_until = time.time() + 4.0
+            self.update()
             return
         name = str(res.get("satellite") or self._tune_sat_name or "")
         self._track_target_name = name
@@ -3282,7 +4481,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return None
         gs = GroundStation(float(self._observer["lat"]),
                            float(self._observer["lon"]),
-                           float(self._observer.get("alt_m", 0.0)) / 1000.0)
+                           float(observer_alt_m(self._observer)) / 1000.0)
         try:
             res = tune_command(tr, gs)
         except Exception:
@@ -3428,6 +4627,50 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     def all_sky_active(self) -> bool:
         return self._all_sky_active
 
+    @property
+    def projection_name(self) -> str:
+        """当前生效的投影名（专业/全天各存一份，取正在用的那份）。"""
+        return (self._all_sky_projection_name if self._all_sky_active
+                else self._pro_projection_name)
+
+    def set_projection(self, name: str, all_sky: Optional[bool] = None) -> bool:
+        """切换投影；两种模式各自记忆，互不覆盖。
+
+        - ``all_sky=None`` → 改当前生效的那一模式；
+        - 未知名字抛 ``ValueError``（与 ``set_layer`` 同一口径：宁可当场炸，
+          也不留一个"点了没变"的假开关）；
+        - FOV 上限跟随投影的 ``fov_max``（透视 120°、球极 160°、正射 180°、
+          等距方位 180°），并当场夹住当前 FOV，避免切完还在一个该投影
+          表示不了的角度上。
+        """
+        inst = make_projection(name)          # 未知名字在这里抛 ValueError
+        target_all = self._all_sky_active if all_sky is None else bool(all_sky)
+        info = PROJECTION_INFO.get(inst.name, {})
+        fov_max = float(info.get("fov_max") or 180.0)
+        # 等距方位名义 360°，但绘制层只承诺到 180°（其余是不可见半球背面），
+        # 这里按承诺值夹，不宣称画面里能看见背后。
+        fov_max = min(fov_max, 180.0)
+
+        if target_all:
+            self._all_sky_projection = inst
+            self._all_sky_projection_name = inst.name
+            if self._all_sky_active:
+                self.projection = inst
+                self.view_state.max_fov = min(self.ALL_SKY_FOV_DEG, fov_max)
+        else:
+            self.projection = inst
+            self._pro_projection_name = inst.name
+            if not self._all_sky_active:
+                self.view_state.max_fov = fov_max
+        try:
+            self.view_state._clamp()
+        except AttributeError:
+            pass
+        self._proj = self.projection
+        self._cancel_goto_anim()
+        self.update()
+        return True
+
     def set_all_sky_mode(self, enabled: bool) -> None:
         """切换全天模式（立体投影，FOV 上限 160°）。
 
@@ -3465,12 +4708,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self.all_sky_mode_changed.emit(enabled)
 
     def keyPressEvent(self, event):  # noqa: N802 (Qt 命名)
+        if (event.key() == Qt.Key_Escape and self._immersive
+                and self.search_visible()):
+            # Esc 先收搜索（最上面一层），再按一次才退出形态。
+            self.hide_search()
+            event.accept()
+            return
         if event.key() == Qt.Key_Escape and self._all_sky_active:
             self.set_all_sky_mode(False)
             event.accept()
             return
         if event.key() == Qt.Key_A:
             self.set_all_sky_mode(not self._all_sky_active)
+            event.accept()
+            return
+        if event.key() == Qt.Key_C:
+            self.set_chinese_layer(not self.chinese_layer_visible())
             event.accept()
             return
         super().keyPressEvent(event)
@@ -3482,7 +4735,14 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         return min(self.width(), self.height()) / 2.0
 
     def _sky_to_screen(self, azimuth_deg: float, elevation_deg: float) -> QPointF:
-        """(az, alt) -> 屏幕像素。委托 sky_interaction.sky_to_screen。"""
+        """(az, alt) -> 屏幕像素。委托 sky_interaction.sky_to_screen。
+
+        投影失败（相机背后的天区，``sky_to_screen`` 返回 NaN）时兜到屏幕
+        中心。**这份兜底只给「一定要有个像素点」的绘制路径用**；任何带
+        「在不在屏上」判定的覆盖层（罗盘/标签/标记）必须用
+        ``_sky_to_screen_finite``，否则背向天区会被搬到正中，``_on_screen``
+        又只能判出「在屏上」，结果是全叠在画面中心（2026-11-11 真机实证）。
+        """
         px, py = sky_to_screen(azimuth_deg, elevation_deg,
                                self.view_state, self.projection,
                                self._widget_size_tuple())
@@ -3510,6 +4770,614 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         xs, ys = self._sky_to_screen_many(az_deg, alt_deg)
         return [QPointF(float(x), float(y)) for x, y in zip(xs, ys)]
 
+    # ---- 指向绑定：让外部解算结果直接驱动视图（PRD v2 F7）----------------
+    #
+    # 为什么要这一层：星官连线图层早就有了（`_draw_constellations`），但它的
+    # 视图中心一直由鼠标 pan/zoom 决定——那是"看天"，不是"这把线该画在望远镜
+    # 真实指向的哪里"。把解算出的光轴/A FOV 绑到 view_state 上，既有图层不用改
+    # 一行代码就落到正确位置。
+    #
+    # 边界：只接受已经过校验的有限值；拒绝时返回 False 并保持原状，绝不"尽力
+    # 凑一个"——指向错了，线就会整体偏移，那比不画更糟。
+
+    POINTING_DRIFT_TOLERANCE_DEG = 0.5
+    """视图与绑定值的偏差超过它就视为"用户已接管"（手动拖过/缩过）。"""
+
+    CONFIDENT_FOV_FRACTION = 0.10
+    """光轴误差 ≤ 视场×这个比例 → 线按实线画（"你看到的形状是对的"）。"""
+
+    COARSE_FOV_FRACTION = 0.33
+    """误差 ≤ 视场×这个比例 → 线画虚线（"方向大致对，形状别当真"）；
+    再大就一条线都不画。
+
+    门槛用**视场比例**而不是绝对角度：2.3° 目镜要求 0.23°，60° 广角允许 6°，
+    同一个绝对阈值在两种视场下一个太松一个太紧。用比例就不需要按倍率重新标定。
+
+    这两个数字是**起点**，不是实测结论——PRD v2 §14.2 要求门槛由真实目镜画面
+    实测后写进常量登记；在那之前它们只用来把"准/不准"三档分开，不参与任何
+    精度宣称。
+    """
+
+    def _constellation_confidence(self) -> Tuple[str, Optional[float]]:
+        """星官连线当前该用什么置信度形态。
+
+        返回 ``(档位, 误差/视场比)``，档位含义：
+
+        ``ideal``      虚拟天空（没绑定真实指向）——星表算出来的，本身精确，实线
+        ``confident``  已绑定且误差小——实线
+        ``coarse``     已绑定但误差较大——虚线
+        ``unknown``    已绑定但**没自报误差**——虚线（不敢说准）
+        ``none``       误差超限——一条都不画
+
+        "没自报误差就画虚线"是刻意的：一旦进入"指向识别"语义，
+        "不知道准不准"和"准"必须长得不一样。画成实线等于替解算器担保。
+        """
+        binding = self.pointing_binding
+        if binding is None:
+            return ("ideal", None)
+        if not binding.get("still_bound"):
+            # 用户拖过/缩过 = 已接管，回到"看天"语义，星表几何仍然精确。
+            return ("ideal", None)
+
+        uncertainty = binding.get("uncertainty_deg")
+        if uncertainty is None:
+            return ("unknown", None)
+        try:
+            unc = float(uncertainty)
+        except (TypeError, ValueError):
+            return ("unknown", None)
+        if not math.isfinite(unc) or unc < 0.0:
+            return ("unknown", None)
+
+        fov = binding.get("view_fov_deg") or binding.get("fov_deg") or 0.0
+        try:
+            fov = float(fov)
+        except (TypeError, ValueError):
+            return ("unknown", None)
+        if fov <= 0.0:
+            return ("unknown", None)
+
+        ratio = unc / fov
+        if ratio <= float(self.CONFIDENT_FOV_FRACTION):
+            return ("confident", ratio)
+        if ratio <= float(self.COARSE_FOV_FRACTION):
+            return ("coarse", ratio)
+        return ("none", ratio)
+
+
+    def bind_pointing(self, azimuth_deg: float, elevation_deg: float,
+                      fov_deg: float, *, roll_deg: Optional[float] = None,
+                      source: str = "",
+                      uncertainty_deg: Optional[float] = None,
+                      now_unix: Optional[float] = None) -> bool:
+        """把视图指向绑定到外部解算结果（望远镜/相机求出的真实光轴）。
+
+        Args:
+            azimuth_deg / elevation_deg: 光轴地平坐标（度）。
+            fov_deg: 视场直径（度）；允许小于视图默认下限之外的任何合法值。
+            roll_deg: 画面旋转（度）；None = 不动当前旋转。
+            source: 自由标签（"solve:field" / "hint:imu" / …），只记录不解释。
+            uncertainty_deg: 自报不确定度，用于上层决定线的置信度形态。
+            now_unix: 绑定时刻（测试可注入）。
+
+        Returns:
+            是否绑定成功。任一输入非有限/越界 → False，视图保持原状。
+        """
+        try:
+            az = float(azimuth_deg) % 360.0
+            alt = float(elevation_deg)
+            fov = float(fov_deg)
+        except (TypeError, ValueError):
+            return False
+        if not (math.isfinite(az) and math.isfinite(alt) and math.isfinite(fov)):
+            return False
+        if not (-90.0 <= alt <= 90.0):
+            return False
+        if not (0.0 < fov <= float(self.view_state.max_fov)):
+            return False
+
+        prev = getattr(self, "_pointing_binding", None)
+        if not prev or not prev.get("active"):
+            self._pointing_restore = (
+                float(self.view_state.center_az),
+                float(self.view_state.center_alt),
+                float(self.view_state.fov_deg),
+                float(getattr(self, "_rotation", 0.0) or 0.0),
+            )
+
+        self.view_state.look_at(az, alt)
+        self.view_state.zoom_to(max(float(self.view_state.min_fov), fov))
+        if roll_deg is not None:
+            try:
+                roll = float(roll_deg)
+            except (TypeError, ValueError):
+                roll = None
+            if roll is not None and math.isfinite(roll):
+                self._rotation = roll
+                self.view_state.rotation = roll
+
+        self._pointing_binding = {
+            "active": True,
+            "az_deg": az,
+            "alt_deg": alt,
+            "fov_deg": float(self.view_state.fov_deg),
+            "requested_fov_deg": fov,
+            "roll_deg": None if roll_deg is None else float(roll_deg),
+            "source": str(source or ""),
+            "uncertainty_deg": (None if uncertainty_deg is None
+                                else float(uncertainty_deg)),
+            "bound_at_unix": time.time() if now_unix is None else float(now_unix),
+        }
+        self.update()
+        return True
+
+    def clear_pointing_binding(self, *, restore: bool = True) -> None:
+        """解除绑定。``restore=True`` 时回到绑定前的视角（用户手动接管后不该被拽走）。"""
+        prev = getattr(self, "_pointing_binding", None)
+        if prev:
+            prev["active"] = False
+        if restore:
+            saved = getattr(self, "_pointing_restore", None)
+            if saved:
+                az, alt, fov, rot = saved
+                try:
+                    self.view_state.look_at(az, alt)
+                    self.view_state.zoom_to(fov)
+                    self._rotation = rot
+                    self.view_state.rotation = rot
+                except (TypeError, ValueError):  # pragma: no cover - 恢复失败不阻断
+                    pass
+        self._pointing_restore = None
+        self.update()
+
+    @property
+    def pointing_binding(self) -> Optional[Dict[str, object]]:
+        """当前绑定快照，含"用户是否已接管"的实时判定。
+
+        偏差判定不靠 pan/zoom 里挂钩子（那会侵入交互代码），而是每次读的时候
+        比一次：视图当前 az/alt/fov 与绑定值差超过容差 → ``still_bound=False``。
+        这样"用户拖了一下就自动算接管"，不需要额外的状态机。
+        """
+        info = getattr(self, "_pointing_binding", None)
+        if not info or not info.get("active"):
+            return None
+        out = dict(info)
+        az_now = float(self.view_state.center_az)
+        alt_now = float(self.view_state.center_alt)
+        d_az = abs((az_now - float(info["az_deg"]) + 180.0) % 360.0 - 180.0)
+        d_alt = abs(alt_now - float(info["alt_deg"]))
+        d_fov = abs(float(self.view_state.fov_deg) - float(info["fov_deg"]))
+        drift = max(d_az, d_alt, d_fov)
+        out["view_az_deg"] = az_now
+        out["view_alt_deg"] = alt_now
+        out["view_fov_deg"] = float(self.view_state.fov_deg)
+        out["drift_deg"] = drift
+        out["still_bound"] = drift <= float(self.POINTING_DRIFT_TOLERANCE_DEG)
+        return out
+
+    # ---- AR 指向模式与 HUD（Task 55）--------------------------------------
+    #
+    # 默认关闭：开关为 False 时 paintEvent 不调用任何 HUD 绘制，update_sky_pose
+    # 也直接返回 False，既有 look_at/pan/zoom/pick 路径不受影响。
+
+    @property
+    def sky_pointing_mode(self) -> bool:
+        """指向模式是否开启（默认 False）。"""
+        return bool(getattr(self, "_sky_pointing_mode", False))
+
+    @property
+    def sky_manual_override(self) -> bool:
+        """是否已由用户手动接管（L4）。"""
+        return bool(getattr(self, "_sky_manual_override", False))
+
+    @property
+    def sky_hud(self) -> Optional[Dict[str, object]]:
+        """最近一帧的 HUD 绘制指令；模式关闭或尚未更新时为 None。"""
+        return getattr(self, "_sky_hud", None)
+
+    @property
+    def sky_calibration_error(self) -> str:
+        """最近一次校准应用/加载失败的原因；成功或未加载时为空串。"""
+        return str(getattr(self, "_sky_calibration_error", "")
+                   or getattr(self, "_sky_calibration_load_error", ""))
+
+    @property
+    def sky_calibration_note(self) -> str:
+        """HUD 上的校准展示文案：「已校准（YYYY-MM-DD）」或空串。
+
+        只含日期，不含 boresight/roll 等偏置数值；未加载档案时为空串。
+        """
+        return str(getattr(self, "_sky_calibration_note", ""))
+
+    def load_sky_calibration(self, path: Optional[str] = None) -> bool:
+        """显式加载校准档案（schema v1），成功返回 True。
+
+        构造 RFSkyView 时**不读盘**——加载必须由调用方显式触发，避免每个
+        视图实例都碰文件系统。``path=None`` 时沿用
+        :func:`default_sky_calibration_path` 的约定（与 desktop_settings.json
+        同目录的 ``sky_calibration.json``，可用 ``MBDSDR_SKY_CALIBRATION_PATH``
+        或 ``MBDSDR_SETTINGS_DIR`` 重定向）。
+
+        成功后档案用于 ``update_sky_pose`` 的缺省校准（显式传参优先），
+        展示文案只写「已校准（日期）」，绝不显示偏置数值。失败（未找到/
+        损坏/字段非法）返回 False，``reason`` 记进 ``sky_calibration_error``，
+        不抛异常、不覆盖原文件、不自动修复；后续位姿按未校准处理。
+        """
+        target = (path if path is not None
+                  else default_sky_calibration_path())
+        result = sky_load_calibration_profile(target)
+        # 显式给了自定义路径 → 记录显式优先，指向模式开关不再读默认档案。
+        self._sky_calibration_explicit = path is not None
+        loaded = self._adopt_sky_calibration_result(result)
+        self._refresh_sky_hud()
+        self.update()
+        return loaded
+
+    def _adopt_sky_calibration_result(self, result: dict) -> bool:
+        """把一次 load_profile 结果写进视图状态，返回是否加载成功。
+
+        只做纯状态落地，不碰文件系统、不抛异常；「未找到档案算不算错误」
+        由调用方先判定。
+        """
+        profile = result.get("profile") if result.get("ok") else None
+        if isinstance(profile, dict):
+            self._sky_calibration_profile = dict(profile)
+            self._sky_calibration_note = calibration_note(profile)
+            self._sky_calibration_error = ""
+            self._sky_calibration_load_error = ""
+            return True
+        self._sky_calibration_profile = None
+        self._sky_calibration_note = ""
+        self._sky_calibration_error = ""
+        self._sky_calibration_load_error = str(
+            result.get("reason") or "校准档案加载失败")
+        return False
+
+    def _autoload_default_sky_calibration(self) -> None:
+        """指向模式开启时按默认路径读一次档案（每段开启只读一次）。
+
+        默认档案不存在是正常状态（未校准），不记错误；损坏/字段非法才把
+        中文原因记进 ``sky_calibration_error``，位姿仍按未校准处理。
+        显式加载过自定义档案时直接跳过——显式优先，不被默认路径覆盖。
+        """
+        if getattr(self, "_sky_calibration_explicit", False):
+            return
+        result = sky_load_calibration_profile(default_sky_calibration_path())
+        if not result.get("ok") and result.get("error") == "not_found":
+            # 「没有档案」= 未校准，不是故障：清掉旧错误但保留空文案。
+            self._sky_calibration_profile = None
+            self._sky_calibration_note = ""
+            self._sky_calibration_error = ""
+            self._sky_calibration_load_error = ""
+            return
+        self._adopt_sky_calibration_result(result)
+
+    def set_sky_pointing_mode(self, enabled: bool) -> None:
+        """开关指向模式（默认关闭）。
+
+        关闭时只清空 HUD 状态并重绘，不恢复/不改动当前视角——用户关掉
+        指向模式后仍是刚才看到的天空。开启时先按「还没有位姿」生成一帧
+        诚实空态（准星 +「还没对准」），不画任何假目标。
+
+        开启这一刻会按默认路径读一次校准档案（每段开启只读一次，绝不在
+        每帧读盘）；未显式加载过自定义档案时才读，显式优先。
+        """
+        enabled = bool(enabled)
+        if enabled == self._sky_pointing_mode:
+            return
+        self._sky_pointing_mode = enabled
+        if not enabled:
+            self._sky_pose = None
+            self._sky_targets = []
+            self._sky_level = "L0"
+            self._sky_pose_level = "L0"
+            self._sky_manual_override = False
+            self._sky_hud = None
+            self._sky_hud_error = ""
+            self._sky_calibration_error = ""
+            self._sky_identify_cache = None
+            self._sky_identify_error = ""
+        else:
+            self._autoload_default_sky_calibration()
+            self._refresh_sky_hud()
+        self.update()
+
+    def set_situation_sound_enabled(self, enabled: bool) -> None:
+        """情境音效静音开关（FR-11）：默认开启、低音量。"""
+        self._situation_sound.set_enabled(bool(enabled))
+
+    def situation_sound_enabled(self) -> bool:
+        return self._situation_sound.enabled
+
+    def set_situation_sound_volume(self, volume: float) -> None:
+        self._situation_sound.set_volume(volume)
+
+    def _maybe_play_identify_sound(self, targets) -> None:
+        """认出目标时按类别播短音；同一目标 3 秒内只响一次。
+
+        未知类别（卫星等）由 ``SituationSound.play`` 静默返回 False，不硬凑音。
+        """
+        if not targets:
+            return
+        top = targets[0]
+        if not isinstance(top, dict):
+            return
+        kind = str(top.get("kind") or "")
+        name = str(top.get("name") or top.get("key") or top.get("zh") or "")
+        key = (kind, name)
+        now = time.monotonic()
+        if key == self._last_sound_key and now - self._last_sound_ts < 3.0:
+            return
+        if self._situation_sound.play(kind):
+            self._last_sound_key = key
+            self._last_sound_ts = now
+
+    def set_manual_override(self, enabled: bool) -> None:
+        """手动接管开关（L4）：开启后位姿更新不再覆盖当前视角。
+
+        用户微调（滚轮/拖拽/FOV 按钮/双击 goto/触屏手势）会自动进入 L4；
+        也可由外部显式调用。关闭后回到位姿链路最近一次自报的级别。
+        """
+        enabled = bool(enabled)
+        if enabled == self._sky_manual_override:
+            return
+        self._sky_manual_override = enabled
+        self._sky_level = "L4" if enabled else self._sky_pose_level
+        self._refresh_sky_hud()
+        self.update()
+
+    def _note_sky_manual_adjust(self) -> None:
+        """用户动了视角 → 进入 L4；指向模式关闭时是完全的空操作。"""
+        if self._sky_pointing_mode and not self._sky_manual_override:
+            self.set_manual_override(True)
+
+    def update_sky_pose(self, pose: dict,
+                        targets: Optional[List[object]] = None,
+                        level: str = "L1",
+                        calibration: Optional[dict] = None) -> bool:
+        """喂入一帧位姿/目标；模式关闭时不做任何事并返回 False。
+
+        Args:
+            pose: ``sky_pointing.fuse_poses`` 的输出（或至少含
+                ``az_deg``/``alt_deg`` 的 dict）。
+            targets: 识别目标序列；``None`` = 保留上一帧目标。
+            level: 链路自报级别 L0–L4（默认 L1）。
+            calibration: 可选校准档案（``sky_calibration`` schema v1）。
+                传入时先用 ``sky_pointing.apply_calibration`` 叠加偏置，
+                再按校准后的视场套用视图；档案损坏/字段非法则退回未校准
+                的原行为，原因记在 ``sky_calibration_error``——不静默
+                采用半套偏置。为 ``None`` 时改用 ``load_sky_calibration``
+                已加载的档案（显式传参优先）；都没有则逐字保持未校准行为。
+
+        Returns:
+            本帧是否真的驱动了视图。手动接管（L4）或位姿不可用时返回
+            False，但 HUD 仍会更新（分别是「手动」/「还没对准」）。
+        """
+        if not self._sky_pointing_mode:
+            return False
+        effective: object = pose
+        # 显式传参优先；未传时用已加载档案（未加载时行为与旧版逐字一致）。
+        calibration_used = (calibration if calibration is not None
+                            else self._sky_calibration_profile)
+        if calibration_used is not None:
+            calibrated = (sky_apply_calibration(pose, calibration_used)
+                          if isinstance(pose, dict)
+                          else {"valid": False, "error": "bad_pose",
+                                "reason": "位姿不是 dict"})
+            if calibrated.get("valid"):
+                effective = calibrated
+                self._sky_calibration_error = ""
+            else:
+                # 只有「档案本身有问题」才记成校准错误；位姿不可用交给
+                # HUD 的「还没对准」，不把责任推给校准档案。
+                self._sky_calibration_error = (
+                    str(calibrated.get("reason") or "校准失败")
+                    if calibrated.get("error") == "bad_calibration" else "")
+        else:
+            self._sky_calibration_error = ""
+        self._sky_pose = (dict(effective) if isinstance(effective, dict)
+                          else effective)
+        if targets is not None:
+            try:
+                self._sky_targets = list(targets)
+            except TypeError:
+                self._sky_targets = []
+        self._sky_pose_level = str(level)
+        applied = False
+        if self._sky_manual_override:
+            self._sky_level = "L4"
+        else:
+            self._sky_level = self._sky_pose_level
+            applied = self._apply_sky_pose(effective)
+        # 没外部喂 targets 时，按准星自动识别（含手动接管 L4）；显式传
+        # targets 的路径行为完全不变，不被自动识别覆盖。
+        if targets is None:
+            self._sky_targets = self._identify_at_crosshair()
+        self._refresh_sky_hud()
+        self.update()
+        return applied
+
+    def _apply_sky_pose(self, pose: object) -> bool:
+        """把位姿套到 view_state；非法/缺视场时保持原状（不猜）。"""
+        if not isinstance(pose, dict):
+            return False
+        if pose.get("valid") is False:
+            return False
+        candidate = dict(pose)
+        if "valid" not in candidate:
+            # 也接受只含 az/alt 的简单位姿；但只有数值合法才算「有效」，
+            # 缺字段/NaN/越界一律当没有位姿。
+            try:
+                az = float(candidate.get("az_deg"))
+                alt = float(candidate.get("alt_deg"))
+            except (TypeError, ValueError):
+                return False
+            if not (math.isfinite(az) and math.isfinite(alt)
+                    and -90.0 <= alt <= 90.0):
+                return False
+            candidate["valid"] = True
+        # 位姿没给视场就沿用当前视图 FOV——不凭空发明一个「标准视场」。
+        fov = candidate.get("fov_deg")
+        if fov is None:
+            fov = self.view_state.fov_deg
+        # 校准档案给的视场就是本帧的目标视场；把它同时作为 min_fov，
+        # 2.3° 这类窄视场才不会被桌面默认的 30° 下限夹掉。
+        min_fov = fov if candidate.get("calibration_applied") else None
+        try:
+            params = sky_view_params(
+                candidate, fov_deg=fov,
+                min_fov=min_fov if min_fov is not None
+                else self.view_state.min_fov)
+        except (TypeError, ValueError):
+            return False
+        if not params.get("valid"):
+            return False
+        self.view_state.look_at(params["center_az"], params["center_alt"])
+        self.view_state.zoom_to(params["fov_deg"])
+        if pose.get("roll_deg") is not None:
+            roll = float(params["rotation_deg"])
+            self._rotation = roll
+            self.view_state.rotation = roll
+        return True
+
+    def _identify_at_crosshair(self) -> List[dict]:
+        """按当前视图中心（准星）识别恒星与行星/月球。
+
+        没有站址或拿不到时间时返回空列表——不猜站址/时刻；识别异常也
+        返回空列表，原因记在 ``_sky_identify_error``，绝不抛给调用方。
+        识别键按（整秒, 站址, 0.2° 方位, 0.2° 俯仰, 0.1° 视场）量化：静止画面
+        连续重绘直接复用上一帧结果，不每帧重算星表；缓存只留最近一帧。
+        """
+        observer = self._observer
+        if not observer:
+            # 无站址不是错误，但也不能沿用上一站址的缓存。
+            self._sky_identify_cache = None
+            self._sky_identify_error = ""
+            return []
+        try:
+            jd = float(self._current_jd())
+            lat = float(observer["lat"])
+            lon = float(observer["lon"])
+            az = float(self.view_state.center_az)
+            alt = float(self.view_state.center_alt)
+            fov = float(self.view_state.fov_deg)
+            key = (int(round(jd * 86400.0)),
+                   round(lat, 4), round(lon, 4),
+                   int(round(az / 0.2)),
+                   int(round(alt / 0.2)),
+                   int(round(fov / 0.1)))
+            cache = self._sky_identify_cache
+            if isinstance(cache, dict) and cache.get("key") == key:
+                targets = cache.get("targets")
+                if isinstance(targets, list):
+                    self._maybe_play_identify_sound(targets)
+                    return list(targets)
+                return []
+
+            from mbdsdr_ai import sky_satellites
+            from mbdsdr_ai.sky_bodies import identify_bodies
+            from mbdsdr_ai.sky_pointing import identify_direction
+            from mbdsdr_ai.sky_targets import merge_targets
+
+            self._sky_identify_error = ""
+            stars = identify_direction(az, alt, fov, jd, lat, lon, limit=4)
+            bodies = identify_bodies(az, alt, fov, jd, lat, lon, limit=4)
+            # 卫星识别独立成段：TLE 缺失/位置计算失败只丢掉卫星这一路，
+            # 绝不拖垮已经算出的恒星/行星。时刻必须用引擎模拟秒
+            # （_engine_unix），与恒星/行星的 JD 同源；站址高度是米，
+            # 单位换算交给 identify_satellites 内部完成。
+            satellites: List[dict] = []
+            try:
+                sat_report = sky_satellites.identify_satellites(
+                    az, alt, fov, self._engine_unix(), lat, lon, limit=3,
+                    observer_alt_m=observer.get("alt_m") or 0.0)
+                satellites = list(sat_report.get("satellites") or [])
+            except Exception as sat_exc:  # noqa: BLE001 - 卫星失败不影响其余目标
+                satellites = []
+                if not self._sky_identify_error:
+                    self._sky_identify_error = (
+                        f"{type(sat_exc).__name__}: {sat_exc}")
+                _log.debug("准星卫星识别失败：%s", self._sky_identify_error)
+            targets = merge_targets(stars.get("stars") or [],
+                                    bodies.get("bodies") or [],
+                                    satellites, limit=6)
+            self._sky_identify_cache = {"key": key, "targets": targets}
+            self._maybe_play_identify_sound(targets)
+            return targets
+        except Exception as exc:  # noqa: BLE001 - 识别失败不得拖垮位姿链路
+            self._sky_identify_cache = None
+            self._sky_identify_error = f"{type(exc).__name__}: {exc}"
+            _log.debug("准星识别失败：%s", self._sky_identify_error)
+            return []
+
+    def _refresh_sky_hud(self) -> None:
+        """按当前视图与最新位姿生成绘制指令；失败不进入绘制层。"""
+        if not self._sky_pointing_mode:
+            self._sky_hud = None
+            return
+        params = {
+            "center_az": float(self.view_state.center_az),
+            "center_alt": float(self.view_state.center_alt),
+            "fov_deg": float(self.view_state.fov_deg),
+            "rotation_deg": float(self.view_state.rotation),
+            "min_fov": float(getattr(self.view_state, "min_fov", 0.5)),
+            "projection": self.projection,
+        }
+        level = "L4" if self._sky_manual_override else self._sky_level
+        # 数据源快照只用来在 HUD 上如实显示「SDR/GNSS 此刻是否在线」；
+        # 读不到就不传（不编造），失败也不得影响 HUD 与整帧绘制。
+        try:
+            from mbdsdr_ai.runtime_sources import get_runtime_sources
+            runtime_sources = get_runtime_sources().snapshot()
+        except Exception as exc:  # noqa: BLE001 - 快照失败按「没有数据」处理
+            runtime_sources = None
+            _log.debug("运行时数据源快照读取失败：%s", exc)
+        try:
+            self._sky_hud = build_sky_hud(
+                self._sky_pose, self._sky_targets, level, params,
+                self._widget_size_tuple(), runtime_sources=runtime_sources)
+            self._sky_hud_error = ""
+        except Exception as exc:  # noqa: BLE001 - HUD 失败不得拖垮整帧绘制
+            self._sky_hud = None
+            self._sky_hud_error = f"{type(exc).__name__}: {exc}"
+            _log.warning("HUD 绘制指令生成失败：%s", self._sky_hud_error)
+
+    def overlay_for_current_view(self, *, site, jd_ut1: float,
+                                 axis_error_deg: Optional[float] = None,
+                                 min_confident_axis_deg: Optional[float] = None,
+                                 culture: str = "chinese",
+                                 include_regions: bool = True):
+        """按**当前视图指向**构造星官叠加数据（PRD v2 T08）。
+
+        投影直接用本视图的 ``_sky_to_screen_many``——不另造第二套投影，
+        这是"线要落在星上"的前提。
+
+        返回 ``OverlayResult``；数据不可用/拒画时 ``drawable=False`` 且不含折线。
+        """
+        from mbdsdr_ai.overlay_asterisms import OverlayViewport, build_overlay
+
+        binding = self.pointing_binding
+        if binding and binding.get("uncertainty_deg") is not None:
+            if axis_error_deg is None:
+                axis_error_deg = float(binding["uncertainty_deg"])
+        vp = OverlayViewport(
+            width_px=int(self.width()),
+            height_px=int(self.height()),
+            fov_deg=float(self.view_state.fov_deg),
+            center_az_deg=float(self.view_state.center_az),
+            center_alt_deg=float(self.view_state.center_alt),
+            roll_deg=float(getattr(self, "_rotation", 0.0) or 0.0),
+            projection=str(self.projection_name),
+        )
+        return build_overlay(
+            site=site, jd_ut1=float(jd_ut1), viewport=vp,
+            project=self._sky_to_screen_many,
+            axis_error_deg=axis_error_deg,
+            min_confident_axis_deg=min_confident_axis_deg,
+            culture=culture, include_regions=include_regions,
+        )
+
+
     def _sky_to_screen_finite(self, azimuth_deg: float,
                               elevation_deg: float) -> Optional[QPointF]:
         """同 _sky_to_screen, 但视界外/相机背后返回 None。
@@ -3522,6 +5390,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                self._widget_size_tuple())
         if not (math.isfinite(px) and math.isfinite(py)):
             return None
+        # 与批量路径同口径的坐标钳位（sky_interaction.SCREEN_OFFSCREEN_CLAMP_FACTOR）：
+        # 透视在 -v[2] 极小时会给出"有限但巨大"的坐标（0.5° 视场下可达 1e6 px），
+        # Qt 定点栅格可能在那种量级上溢出成屏内一个假点。超出 4 个屏宽的一律
+        # 按"不可投影"处理——反正肉眼看不见。
+        min_dim = float(min(self.width(), self.height()))
+        if min_dim > 0:
+            lim = 4.0 * min_dim
+            if abs(px) > lim or abs(py) > lim:
+                return None
         return QPointF(px, py)
 
     def _screen_to_sky(self, screen_x: float, screen_y: float) -> Tuple[float, float]:
@@ -3567,11 +5444,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         bl = int(night.blue() * (1 - b) + day.blue() * b)
         return QColor(r, g, bl)
 
+    def _card_ink(self) -> QColor:
+        """深色卡片上的文字色：固定浅灰，不随天色切换。
+
+        卡片底色恒为 ``card_2`` 半透明黑（见各 ``_draw_*`` 里的 bg），
+        而 ``_ink()`` 在白天会切到 #3A4550——深灰落在深底上等于没字
+        （2026-11-11 正午实拍：沉浸卡的时间/位置值、空态卡标题、过境面板
+        全都糊成一团）。凡是画在卡片底上的字都用这个。
+        """
+        return QColor(tokens().COLORS["gray_100"])
+
     # ========================================================================
     # 绘制
     # ========================================================================
 
     def paintEvent(self, event):
+        _t_paint = time.perf_counter()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.TextAntialiasing, True)
@@ -3585,6 +5473,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._draw_stars(painter)
             self._draw_constellations(painter)
             self._draw_dso(painter)
+            # 2.4) 流星雨辐射点：只在活动期且在地平线上才画（数据驱动，无手动开关）
+            self._draw_meteor_radiants(painter)
             # 2.5) 大气加法辉光：日落/日出方位暖红，加法叠在星空之上
             #      （SWE §4「加法混合 (ONE,ONE) 画在星空后」）——洗淡近辉光
             #      的星、给地平抹上暖色；地景随后盖在其上（山影遮地平辉光）。
@@ -3594,6 +5484,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._draw_horizon_line(painter)
             if self._show_landscape:
                 self._draw_landscape(painter)
+            # 3.5) 近地平雾带：加法混合，画在地景之后（把剪影底边提亮，
+            #      与 Stellarium「fog 在 ground 之后」一致）、网格之前，
+            #      避免把网格线一起洗淡。
+            self._draw_horizon_haze(painter)
             # 4) 网格: 方位 / 赤道 (独立开关)
             if self._show_grid and self._show_azgrid:
                 self._draw_az_grid(painter)
@@ -3601,6 +5495,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 self._draw_eq_grid(painter)
             if self._show_trajectories:
                 self._draw_trajectories(painter)
+            # 4.5) 热力图：只有外部 set_heatmap() 喂入真实扫描数据时才开
+            #      （_show_heatmap 由数据驱动，没有手动图层开关）
+            if self._show_heatmap:
+                self._draw_heatmap(painter)
             # 5) 天体/卫星层
             self._draw_antenna_beam(painter)
             self._draw_celestial_bodies(painter)
@@ -3619,15 +5517,201 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 self._draw_body_info(painter)
 
         # 6) 常驻叠加: FOV 显示 / 摄像机锁定 / 信息卡 / 过境 / GNSS / 空状态
-        self._draw_fov(painter)
-        self._draw_camera_hud(painter)
-        self._draw_fov_control(painter)
+        if self._show_hud:
+            # 视场角只画在一处：右下角 ⊖⊕ 控件的中文读数。以前右上角还有
+            # 一个 "FOV xx.x°"，既与它重复（顶栏/底栏不许重复字段），又被
+            # 星象仪按钮条压住、贴着屏幕上边缘被裁掉——截图里只剩半行字。
+            self._draw_camera_hud(painter)
+            self._draw_fov_control(painter)
         self._draw_info_overlay(painter)
         self._draw_passes_panel(painter)
         self._draw_gnss_overlay(painter)
         self._draw_data_source_overlay(painter)
+        # 未定位空态（仅星象仪）：画在最上层，保证「先看看示例天空」可点。
+        self._draw_unlocated_state(painter)
+        # AR 指向 HUD（Task 55）：模式关闭时不画任何像素。
+        if self._sky_pointing_mode:
+            self._draw_sky_pointing_hud(painter)
+
+        # 7) 夜视：最后一道，盖住包括卡片在内的全部像素
+        if self._night_vision:
+            self._paint_night_vision(painter)
 
         painter.end()
+        # 实测帧耗时（EMA α=0.3）→ 驱动 _adapt_refresh_interval 的步长决策。
+        _dt_ms = (time.perf_counter() - _t_paint) * 1000.0
+        self._paint_ms_ema = (0.7 * self._paint_ms_ema + 0.3 * _dt_ms
+                              if self._paint_ms_ema > 0.0 else _dt_ms)
+
+    def _paint_night_vision(self, painter: QPainter) -> None:
+        """夜视模式：整幅画面转成单一红光（保暗适应），两步缺一不可。
+
+        1) Multiply (255,32,32)：留下 R 通道、把 G/B 压到约 12%，屏幕上
+           只剩红光在发光——红光对暗适应破坏最小，这是夜视仪的做法；
+        2) Plus 一层极暗红：纯 multiply 会把暗星连同背景一起压进黑里，
+           暗部反而更难看清，抬一点点才有"红底上的亮星"。
+        """
+        painter.setCompositionMode(QPainter.CompositionMode_Multiply)
+        painter.fillRect(self.rect(), QColor(255, 34, 34))
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)
+        painter.fillRect(self.rect(), QColor(22, 0, 0))
+        painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
+
+    def _draw_sky_pointing_hud(self, painter: QPainter) -> None:
+        """绘制 AR 指向 HUD（准星/星官线/标签/卫星/人话提示）。
+
+        只在 ``_sky_pointing_mode`` 为真时由 paintEvent 调用；指令全部来自
+        ``sky_hud.build_hud``，本方法只负责像素，不重算投影或级别。
+        """
+        hud = self._sky_hud
+        if not hud:
+            return
+        painter.save()
+        _t = tokens()
+        accent = QColor(_t.COLORS["accent"])
+        ink = QColor(_t.COLORS["gray_100"])
+        manual = bool(hud.get("manual"))
+        mark = QColor(_t.COLORS["light_accent"] if manual else _t.COLORS["accent"])
+
+        # 1) 星官线段：只画 build_hud 已投影/裁剪过的可见段。
+        seg_col = QColor(accent)
+        seg_col.setAlpha(150)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(seg_col, 1.2))
+        for seg in hud.get("asterism_segments") or []:
+            pts = [QPointF(float(p[0]), float(p[1]))
+                   for p in (seg.get("points") or [])]
+            if len(pts) >= 2:
+                painter.drawPolyline(QPolygonF(pts))
+
+        # 2) 准星：圆环 + 四向刻度；L4 用手动色。
+        ch = hud.get("crosshair") or {}
+        cx = float(ch.get("x", self.width() / 2.0))
+        cy = float(ch.get("y", self.height() / 2.0))
+        radius = float(ch.get("radius", 12.0))
+        painter.setPen(QPen(mark, 1.6))
+        painter.drawEllipse(QPointF(cx, cy), radius, radius)
+        for dx, dy in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+            painter.drawLine(
+                QPointF(cx + dx * radius * 0.6, cy + dy * radius * 0.6),
+                QPointF(cx + dx * radius * 1.8, cy + dy * radius * 1.8))
+
+        # 3) 标签：精确级用浅色，粗级用强调色；先画一层深色描边保证可读。
+        f = QFont(self._font)
+        f.setPointSize(max(8, f.pointSize() - 1))
+        painter.setFont(f)
+        for lab in hud.get("labels") or []:
+            text = str(lab.get("text") or "")
+            if not text:
+                continue
+            x = float(lab.get("x", cx))
+            y = float(lab.get("y", cy)) - 8.0
+            painter.setPen(QColor(0, 0, 0, 170))
+            painter.drawText(QPointF(x + 1.0, y + 1.0), text)
+            painter.setPen(ink if lab.get("detail") == "precise" else accent)
+            painter.drawText(QPointF(x, y), text)
+
+        # 4) 卫星标记：小方块 + 名字。
+        sat_col = QColor(_t.COLORS["success"])
+        for sat in hud.get("satellite_markers") or []:
+            x = float(sat.get("x", cx))
+            y = float(sat.get("y", cy))
+            painter.setPen(QPen(sat_col, 1.2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(QRectF(x - 4.0, y - 4.0, 8.0, 8.0))
+            text = str(sat.get("text") or sat.get("name") or "")
+            if text:
+                painter.setPen(sat_col)
+                painter.drawText(QPointF(x + 8.0, y + 4.0), text)
+
+        # 5) 底部提示：借用底部角标上方的空位，避开 FOV 控件。
+        hint = str(hud.get("hint") or "")
+        if hint:
+            fh = QFont(self._font)
+            fh.setBold(True)
+            fh.setPointSize(max(9, fh.pointSize()))
+            painter.setFont(fh)
+            fm = QFontMetrics(fh)
+            tw = float(fm.horizontalAdvance(hint))
+            th = float(fm.height())
+            bx = cx - tw / 2.0 - 10.0
+            by = max(8.0, float(self.height()) - th - 54.0)
+            bg = QColor(_t.COLORS["card_2"])
+            bg.setAlpha(220)
+            painter.setPen(QPen(mark, 1.0))
+            painter.setBrush(QBrush(bg))
+            painter.drawRoundedRect(QRectF(bx, by, tw + 20.0, th + 8.0), 6, 6)
+            painter.setPen(mark)
+            painter.drawText(QPointF(bx + 10.0, by + th - 2.0), hint)
+
+        # 5.1) 口语提示：在 hint 框上方一行，正常字重、比 hint 小一号；
+        #      文案由 sky_hud 的 narrative 提供，已把 az/alt 等术语译成人话。
+        narrative = str(hud.get("narrative") or "")
+        narrative_drawn = False
+        if hint and narrative and narrative != hint:
+            fn = QFont(self._font)
+            fn.setPointSize(max(8, fn.pointSize() - 1))
+            fn.setBold(False)
+            painter.setFont(fn)
+            fmn = QFontMetrics(fn)
+            tw2 = float(fmn.horizontalAdvance(narrative))
+            th2 = float(fmn.height())
+            bx2 = cx - tw2 / 2.0 - 10.0
+            by2 = by - th2 - 6.0
+            if by2 >= 8.0:
+                # 复用 hint 框已算好的底色，避免新增直接读全局 COLORS 的点位
+                # （对照度守卫来说，颜色必须走既有 token/统一入口）。
+                bg2 = QColor(bg)
+                painter.setPen(QPen(mark, 1.0))
+                painter.setBrush(QBrush(bg2))
+                painter.drawRoundedRect(
+                    QRectF(bx2, by2, tw2 + 20.0, th2 + 8.0), 6, 6)
+                painter.setPen(ink)
+                painter.drawText(QPointF(bx2 + 10.0, by2 + th2 - 2.0),
+                                 narrative)
+                narrative_drawn = True
+
+        # 5.2) 校准状态：只显示「已校准（日期）」，绝不显示 boresight/
+        #      roll 等偏置数值；文案为空时不画这一行。
+        calibration = self.sky_calibration_note
+        if calibration and hint:
+            fc = QFont(self._font)
+            fc.setPointSize(max(8, fc.pointSize() - 1))
+            fc.setBold(False)
+            painter.setFont(fc)
+            fmc = QFontMetrics(fc)
+            tw3 = float(fmc.horizontalAdvance(calibration))
+            th3 = float(fmc.height())
+            bx3 = cx - tw3 / 2.0 - 10.0
+            by3 = (by2 - th3 - 4.0) if narrative_drawn else (by - th3 - 6.0)
+            if by3 >= 8.0:
+                bg3 = QColor(bg)
+                painter.setPen(QPen(mark, 1.0))
+                painter.setBrush(QBrush(bg3))
+                painter.drawRoundedRect(
+                    QRectF(bx3, by3, tw3 + 20.0, th3 + 8.0), 6, 6)
+                painter.setPen(ink)
+                painter.drawText(QPointF(bx3 + 10.0, by3 + th3 - 2.0),
+                                 calibration)
+
+        # 6) 数据源行：让「SDR/GNSS 此刻插没插着」在指向 HUD 上一眼可见。
+        sources_text = str(hud.get("sources_text") or "")
+        if sources_text:
+            fs = QFont(self._font)
+            fs.setPointSize(max(8, fs.pointSize() - 1))
+            painter.setFont(fs)
+            fm_s = QFontMetrics(fs)
+            tw_s = float(fm_s.horizontalAdvance(sources_text))
+            th_s = float(fm_s.height())
+            sx, sy = 12.0, 8.0
+            bg_s = QColor(_t.COLORS["card_2"])
+            bg_s.setAlpha(200)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(bg_s))
+            painter.drawRoundedRect(QRectF(sx, sy, tw_s + 16.0, th_s + 6.0), 6, 6)
+            painter.setPen(ink)
+            painter.drawText(QPointF(sx + 8.0, sy + th_s - 2.0), sources_text)
+        painter.restore()
 
     # ------------------------------------------------------------------ #
     # 天空背景: 透视窗口全屏, 近地平线大气散射渐变 (Preetham 简化)
@@ -3636,12 +5720,45 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 暮光渐变 hex 表 (S4): 多段 stops, 夜/昼按太阳高度混合
         painter.save()
         painter.setPen(Qt.NoPen)
-        grad = QLinearGradient(0, 0, 0, self.height())
-        for pos, color in _twilight_stops(self._sky_brightness):
-            grad.setColorAt(pos, color)
-        painter.setBrush(QBrush(grad))
+        painter.setBrush(QBrush(self._sky_gradient(_twilight_stops(
+            self._sky_brightness))))
         painter.drawRect(self.rect())
         painter.restore()
+
+    def _sky_gradient(self, stops) -> QLinearGradient:
+        """把「pos: 天顶 0 → 地平 1」的色表锚到真实仰角上。
+
+        旧实现把渐变铺满整屏（0 → height），于是 pos=1 的地平色落在屏幕
+        底边。星象仪入口是 alt=25 / fov=90，真实地平在约 73% 高度，底边
+        已是 alt≈-20°——可见地平拿到的是更暗的一档颜色（Stellarium 对照见
+        `docs/learn/2026-11-17-stellarium-planetarium-visuals.md` §3.1）。
+
+        做法：逐 stop 反算仰角 `alt = 90*(1-pos)`，投到当前视轴下的屏幕 y。
+        视轴背面/超屏的 stop 直接跳过（Qt 会用端点色延展）；有效点不足
+        2 个或纵向跨度 < 8px 时回退到旧的全屏渐变，保证极端视角不崩。
+        """
+        az = float(self.view_state.center_az)
+        projected = []
+        for pos, color in stops:
+            p = self._sky_to_screen_finite(az, 90.0 * (1.0 - float(pos)))
+            if p is not None:
+                projected.append((p.y(), color))
+        legacy = QLinearGradient(0, 0, 0, self.height())
+        if len(projected) < 2:
+            for pos, color in stops:
+                legacy.setColorAt(pos, color)
+            return legacy
+        projected.sort(key=lambda item: item[0])
+        y_first, y_last = projected[0][0], projected[-1][0]
+        if y_last - y_first < 8.0:
+            for pos, color in stops:
+                legacy.setColorAt(pos, color)
+            return legacy
+        grad = QLinearGradient(0, y_first, 0, y_last)
+        span = y_last - y_first
+        for y, color in projected:
+            grad.setColorAt((y - y_first) / span, color)
+        return grad
 
     # ------------------------------------------------------------------ #
     # 大气加法辉光: 日落/日出方位暖红 (SWE §4 加法混合, 画在星空后)
@@ -3664,7 +5781,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         strength = sun_glow_strength(float(alt))
         if strength <= 0.01:
             return
-        center = self._sky_to_screen(float(az), max(0.0, float(alt)))
+        center = self._sky_to_screen_finite(float(az), max(0.0, float(alt)))
+        if center is None:
+            return      # 太阳在视轴背面：兜到中心会变成整屏假霞光
         radius = max(self.width(), self.height()) * 0.55
         if radius <= 1.0:
             return
@@ -3690,19 +5809,27 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         星表缺失/加载失败时返回 None，并在状态卡如实写「星表不可用」——
         不静默回退到内置 141 颗亮星子集（那是另一套坐标/另一套可见性）。
+
+        极限星等 = ``limit_magnitude(fov, bortle)`` − 晨昏压制量。
+        太阳高度未知时压制量为 0（维持夜空口径，不假装）。
         """
         try:
-            from mbdsdr_ai.skyengine.star_catalog import select_for_view
+            from mbdsdr_ai.skyengine.star_catalog import (
+                limit_magnitude, select_for_view)
         except Exception:
             self._star_catalog_error = "星表模块不可用"
             return None
         try:
+            base_limit = limit_magnitude(float(self.view_state.fov_deg),
+                                         bortle=int(self._bortle))
+            limit = base_limit - self._twilight_penalty_mag()
             sel = select_for_view(
                 gs, jd,
                 float(self.view_state.center_az),
                 float(self.view_state.center_alt),
                 float(self.view_state.fov_deg),
                 bortle=int(self._bortle),
+                limit_mag=limit,
                 extinction_k=float(self._extinction_k),
                 max_count=self.STAR_MAX_DRAW,
             )
@@ -3712,19 +5839,114 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._star_catalog_error = ""
         return sel
 
+    def _twilight_penalty_mag(self) -> float:
+        """晨昏压制量（等）：天空比无月夜亮多少等，极限星等就压低多少等。"""
+        return float(_twilight.twilight_limit_penalty_mag(self._sun_alt_deg()))
+
+    def limit_magnitude_snapshot(self) -> Dict[str, object]:
+        """当前天顶极限星等（只读，供界面如实显示）。
+
+        与 ``_star_selection`` **同一条公式**（``limit_magnitude`` 减晨昏
+        压制），不另算一套。``effective`` 是这一帧真正生效的值，``base``
+        是 Bortle 单独定出的天顶值，两者之差就是晨昏压掉的部分。
+
+        为什么不给旋钮：``detail_gain`` 是渲染 LOD 经验式、不是光度学模型，
+        做进界面等于暗示"调大就能看得更暗"，那是口径增益的错觉。
+        """
+        from mbdsdr_ai.skyengine.star_catalog import (
+            CATALOG_DEPTH_MAG, limit_magnitude)
+        bortle = int(self._bortle)
+        try:
+            base = float(limit_magnitude(float(self.view_state.fov_deg),
+                                         bortle=bortle))
+        except (TypeError, ValueError):
+            base = float("nan")
+        penalty = float(self._twilight_penalty_mag())
+        return {
+            "base": base,
+            "effective": base - penalty,
+            "twilight_penalty": penalty,
+            "bortle": bortle,
+            "sun_alt": self._sun_alt_deg(),
+            "daylight": bool(self._stars_hidden_by_daylight()),
+            "catalog_depth": float(CATALOG_DEPTH_MAG),
+            "fov_deg": float(self.view_state.fov_deg),
+        }
+
+    # 星表求出的「本帧应画星集合」只随（时刻、视线中心、视场、Bortle、消光）
+    # 变化；实测 select_for_view 单次 4.98 ms（1794 颗，700px/120°），而
+    # 120° 刷新一次只挪 0.008°。按 2 s 分箱缓存：同箱内星位最多偏 0.05 px
+    # （远小于屏幕像素），肉眼与拾取都不可辨，但省掉整段星表重算。
+    STAR_SEL_CACHE_BIN_S = 2.0
+
+    def _star_selection_cached(self, gs, jd):
+        """``_star_selection`` 的分箱缓存版（键覆盖全部输入，不做跨参数复用）。"""
+        key = (int(jd * 86400.0 / self.STAR_SEL_CACHE_BIN_S),
+               round(float(self.view_state.center_az), 3),
+               round(float(self.view_state.center_alt), 3),
+               round(float(self.view_state.fov_deg), 3),
+               int(self._bortle), round(float(self._extinction_k), 4),
+               round(float(getattr(gs, "lon", 0.0)), 4),
+               round(float(getattr(gs, "lat", 0.0)), 4),
+               # 晨昏压制量必须进键：否则日落前后 2s 分箱内会复用上一个极限星等。
+               # 量化到 0.05°（晨昏时太阳高度约 0.1°/min → 约 30s），对应
+               # 极限星等变化 <0.1 等，肉眼不可辨。
+               round(float(self._sun_alt_deg() or 0.0), 2))
+        if key == getattr(self, "_star_sel_key", None):
+            return self._star_sel_cached
+        sel = self._star_selection(gs, jd)
+        # 星表不可用（None / 空）不缓存失败：下一帧要能重试并如实刷新错误文案。
+        if sel is None or len(sel) == 0:
+            return sel
+        self._star_sel_key = key
+        self._star_sel_cached = sel
+        return sel
+
     # 视场 LOD 放出的暗星（有效星等已超过裸眼基线）用最小可辨点表示：
     # 半径 0.5px、无辉光，alpha 随接近本帧极限而衰减。判据只有一条——
     # ``eff_mag <= selection.limit_mag``（limit 来自 star_catalog 的
     # 视场+Bortle+消光模型），不是第二套阈值；裸眼基线以内仍走
     # stars.star_draw 原模型，视觉不变。
     STAR_LOD_MIN_R_PX = 0.5
+    # 星点落笔增益：star_draw 的半径是"相对亮度编码"（1.2–2.4px），在高 DPI
+    # 屏上整片天会细成一层灰噪点，亮星也立不起来。这里只放大屏幕落笔半径，
+    # 不动星等/亮度/极限任何数值口径。
+    # **必须放在共享视觉模型里**：拾取层（_find_body_at）用的就是这里的 r，
+    # 只在绘制层乘一份增益，会变成"画得更大但点不中边缘"——画得出就点得中
+    # 是硬契约（test_planet_brightness_model）。
+    STAR_RENDER_GAIN = 1.15
+    #: 星点随视场放大的观感增益（Stellarium `lnfovFactor` 的等价物：只改落笔/
+    #: 拾取半径，不动星等、亮度、极限任何数值口径）。参考 60° 时增益恰为 1，
+    #: 既有 90°/120° 构图逐像素不变；指数 0.45 比 Stellarium 等效的 0.84 保守，
+    #: 避免 8px 上限 + 3.6r 辉光下亮星糊成一团。
+    STAR_FOV_REF_DEG = 60.0
+    STAR_FOV_GAIN_MAX = 2.4
+    STAR_FOV_GAIN_EXP = 0.45
+
+    @classmethod
+    def _star_fov_gain(cls, fov_deg: float) -> float:
+        """视场越紧，星点落笔半径越大（1.0 → 2.4 封顶）。
+
+        `None`/非法值给 1.0：只传星等的纯函数调用逐像素不变。
+        """
+        try:
+            fov = max(0.5, float(fov_deg))
+        except (TypeError, ValueError):
+            return 1.0
+        return min(cls.STAR_FOV_GAIN_MAX,
+                   max(1.0, (cls.STAR_FOV_REF_DEG / fov)
+                       ** cls.STAR_FOV_GAIN_EXP))
 
     def _star_visual(self, mag_eff: float, limit_mag: float,
-                     bortle: int) -> Tuple[float, float, float, int]:
+                     bortle: int,
+                     fov_deg: Optional[float] = None
+                     ) -> Tuple[float, float, float, int]:
         """(半径, 亮度, 辉光, alpha) —— 绘制与拾取共用同一份视觉模型。"""
+        gain = 1.0 if fov_deg is None else self._star_fov_gain(fov_deg)
         r, bright, bloom = _stars.star_draw(mag_eff, bortle)
         if r > 0.0:
-            return r, bright, bloom, int(255 * (0.35 + 0.65 * bright))
+            return (r * self.STAR_RENDER_GAIN * gain, bright, bloom,
+                    int(255 * (0.35 + 0.65 * bright)))
         try:
             from mbdsdr_ai.skyengine.star_catalog import naked_eye_limit_mag
             base = naked_eye_limit_mag(int(bortle))
@@ -3736,11 +5958,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         span = max(1e-6, lim - base)
         fade = max(0.0, min(1.0, (lim - float(mag_eff)) / span))
         # 22..94 /255：暗星可见但不假装和裸眼星一样亮。
-        return self.STAR_LOD_MIN_R_PX, 0.0, 0.0, int(255 * (0.09 + 0.28 * fade))
+        return (self.STAR_LOD_MIN_R_PX * self.STAR_RENDER_GAIN * gain,
+                0.0, 0.0, int(255 * (0.09 + 0.28 * fade)))
 
     def _star_visual_many(self, mag_eff, limit_mag: float,
-                          bortle: int) -> Tuple[np.ndarray, ...]:
+                          bortle: int,
+                          fov_deg: Optional[float] = None
+                          ) -> Tuple[np.ndarray, ...]:
         """`_star_visual` 的向量化镜像（标量版是事实源，测试逐点对拍）。"""
+        gain = 1.0 if fov_deg is None else self._star_fov_gain(fov_deg)
         m = np.asarray(mag_eff, dtype=float).reshape(-1)
         r, bright, bloom = _stars.star_draw_many(m, int(bortle))
         alpha = (255.0 * (0.35 + 0.65 * bright)).astype(np.int64)
@@ -3763,6 +5989,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     (255.0 * (0.09 + 0.28 * fade)).astype(np.int64))
                 r = np.where(lod, lod_r, r)
                 alpha = np.where(lod, lod_a, alpha)
+        # 与标量版同一份增益（r<=0 的隐藏星保持 0，不因乘增益复活）
+        r = np.where(r > 0.0, r * float(self.STAR_RENDER_GAIN) * gain, r)
         return r, bright, bloom, alpha
 
     def _draw_stars(self, painter: QPainter):
@@ -3776,16 +6004,19 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._star_sel = None
             return
         jd = self._current_jd()
-        sel = self._star_selection(gs, jd)
+        sel = self._star_selection_cached(gs, jd)
         self._star_sel = sel
         if sel is None or len(sel) == 0:
             return
         painter.save()
         painter.setFont(self._font)
-        label_mag = _star_label_limit_mag(self.view_state.fov_deg)
+        # 星名门不能超过本帧的绘制门：晨昏时极限星等被压到 2 等以下，
+        # 若还用视场自适应上限（≥60° 时 2.0），会出现"没有星点却有星名"。
+        label_mag = min(_star_label_limit_mag(self.view_state.fov_deg),
+                        float(sel.limit_mag))
         # 批量落笔：把颜色/直径/alpha 量化成桶，每桶一次 drawPoints。
         # 120° 时逐星 setBrush+drawEllipse 实测 71ms；分桶后状态切换从
-        # ~1200 次降到几十次。量化步长（色 8、直径 0.5px、alpha 8）
+        # ~1200 次降到几十次。量化步长（色 16、直径 0.5px、alpha 16）
         # 小于 1px 显示精度，视觉上不可辨。
         dot_buckets: Dict[Tuple[int, int, int, int, int], List[QPointF]] = {}
         n = len(sel)
@@ -3793,8 +6024,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         alt_draw_arr = self._display_alt_many(sel.alt_deg)
         px_arr, py_arr = self._sky_to_screen_many(sel.az_deg, alt_draw_arr)
         r_arr, bright_arr, bloom_arr, alpha_arr = self._star_visual_many(
-            sel.eff_mag, sel.limit_mag, self._bortle)
+            sel.eff_mag, sel.limit_mag, self._bortle,
+            fov_deg=self.view_state.fov_deg)
         cr_arr, cg_arr, cb_arr = _stars.bv_to_rgb_many(sel.bv)
+        # 星色按可视亮度去饱和：暗视觉下色觉失效，暗星应近白，只有亮星
+        # 才看得出橙/蓝。少了这一步，B-V>=1.0 的三分之一恒星全画成满饱和
+        # 橙色 —— 整片天就是"一堆橙红点"（2026-11-10 截图实证）。
+        _sat = _stars.saturate_for_brightness_many(bright_arr)
+        cr_arr, cg_arr, cb_arr = _stars.desaturate_rgb_many(
+            cr_arr, cg_arr, cb_arr, _sat)
         vmag_arr = np.asarray(sel.vmag, dtype=float)
         # numpy 标量在 Python 循环里逐次装箱（~0.1µs/次 × 1515 星 × 多字段）；
         # 一次性转 list 后循环只碰 Python 数值。
@@ -3827,24 +6065,35 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 continue
             # select_for_view 已含消光与极限星等（eff_mag）；不再叠加第二次。
             # 裸眼基线内走 star_draw 原模型，LOD 放出的更暗星走最小可辨点。
+            # 落笔增益已在 _star_visual_many 里乘过（与拾取层同一份模型）。
             r = r_l[i]
             if r <= 0:
                 continue
             pos = QPointF(px, py)
             cr, cg, cb = cr_l[i], cg_l[i], cb_l[i]
-            # 亮星辉光（bloom）：同心圆递减 alpha，由内向外晕开。
-            # 只有亮星（r>=_BLOOM_MIN_R）走这条慢路径，数量 <1%。
+            # 亮星辉光（bloom）：径向渐变一次晕开。
+            # 旧实现是 3 个同心实心圆（半径 1.7r/2.6r/3.5r，alpha 70/35/17），
+            # 半径不连续、alpha 在边界突跳 —— 在深色天空上被看成"靶心双环"，
+            # 亮星像被标了选中标记，整片天像雷达屏而不是夜空。渐变把边缘抹平，
+            # 才是"星"，不是"标记"。只有亮星走这条路径（数量 <1%）。
             bloom = bloom_l[i]
             if bloom > 0.0:
-                for ring in range(3):
-                    rr = r * (1.7 + 0.9 * ring)
-                    glow_a = int(70 * bloom * (0.5 ** ring))
-                    painter.setBrush(_star_brush(cr, cg, cb, glow_a))
-                    painter.drawEllipse(pos, rr, rr)
+                rr = float(r) * 3.6
+                grad = QRadialGradient(pos, rr)
+                grad.setColorAt(0.0, QColor(cr, cg, cb, int(120 * bloom)))
+                grad.setColorAt(0.25, QColor(cr, cg, cb, int(64 * bloom)))
+                grad.setColorAt(0.55, QColor(cr, cg, cb, int(26 * bloom)))
+                grad.setColorAt(1.0, QColor(cr, cg, cb, 0))
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QBrush(grad))
+                painter.drawEllipse(pos, rr, rr)
+            # 分桶粒度：色 40 / alpha 48 / 直径 2px。星点直径 1–3px，
+            # 这三级量化在屏幕上不可辨，但把首帧后的 drawPoints 桶数从
+            # ~260 降到几十——每帧 260 次状态切换是白付的开销。
             dot_buckets.setdefault(
-                (cr // 8 * 8, cg // 8 * 8, cb // 8 * 8,
-                 max(1, int(round(max(1.0, 2.0 * r) * 2.0))),
-                 max(1, alpha_l[i] // 8 * 8)), []).append(pos)
+                (cr // 40 * 40, cg // 40 * 40, cb // 40 * 40,
+                 max(1, int(round(max(1.0, 2.0 * r) * 2.0)) // 2 * 2),
+                 max(1, alpha_l[i] // 48 * 48)), []).append(pos)
             # 星名标签：只给 named 星，阈值随 FOV 收放（拉远不糊屏；
             # 放大后允许更暗的具名星出现）。无名星不编造名字。
             name = label_info.get(i)
@@ -3884,11 +6133,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     # 全天星表每帧最多返回/绘制条数（与 star_catalog.DEFAULT_MAX_COUNT 同口径）。
     # 超出时 StarSelection.truncated=True,界面如实写「已按上限显示 N / 可用 M」。
     STAR_MAX_DRAW = 20000
+    # 流星雨辐射点标签：座名(1.0)之后、深空天体(1.5)之前——它是「今夜去哪看」
+    # 的导航信息，比单个 DSO 名字更该先占位。
+    METEOR_LABEL_PRIORITY = 1.2
 
     # 左下信息卡尺寸（绘制与测试的唯一事实源，避免测试写死像素值漂移）
     INFO_CARD_W = 240
     # +54：恒星时/视轴/星表来源三行（时空读数与署名，见 docs/prototype-gap.md 批1）
-    INFO_CARD_H = 330
+    # +18：儒略日独立成行（合在恒星时行会超出卡宽被裁，2026-11-17 真实字体实测）
+    # +18：视轴人话行独立（「朝向东南 · 仰角中天」不挤 AZ/ALT 数值行）
+    INFO_CARD_H = 366
 
     def _dso_symbol_geometry(self, az: float, alt: float,
                              dia_arcmin: Optional[float]) -> Tuple[float, bool]:
@@ -3937,7 +6191,63 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.drawText(QRectF(bx, by, tw, th), Qt.AlignCenter, "已限幅")
         painter.restore()
 
+    def _draw_meteor_radiants(self, painter: QPainter):
+        """活动期流星雨的辐射点（静态星历 + 当日活动包络）。
+
+        门与恒星/DSO 同一套：没有站点不画、白天不画、辐射点地平线下不画。
+        不做手动图层开关——没有活动项时整层自然为空（数据驱动）。
+        符号是**虚线圆 + 四向刻线**，与实心星点/DSO 类型符号可区分；
+        文案只写「接近峰值/活动期 + 峰值 ZHR」，不编造今晚每小时流星数。
+        """
+        gs = self._ground_station()
+        if gs is None:
+            return
+        if self._stars_hidden_by_daylight():
+            return
+        try:
+            from mbdsdr_ai.astronomy import meteor_showers as _ms
+        except Exception:
+            return
+        now = datetime.fromtimestamp(self._engine_unix(), timezone.utc)
+        active = _ms.active_showers(now, min_fraction=_ms.DRAW_MIN_ACTIVITY)
+        if not active:
+            return
+        vecs = np.array([vec_from_radec(s.ra_deg, s.dec_deg)
+                         for s, _f in active], dtype=float)
+        altaz = j2000_to_altaz_many(vecs, gs, self._current_jd())
+        az_arr, alt_arr = azalt_from_vec_many(altaz)
+        painter.save()
+        for (s, frac), az, alt in zip(active, az_arr, alt_arr):
+            alt = float(alt)
+            if not math.isfinite(alt) or alt < 0.0:
+                continue
+            alt_draw = self._display_alt_deg(alt)
+            if alt_draw < 0.0:
+                continue
+            pos = self._sky_to_screen(float(az), alt_draw)
+            if pos is None or not self._on_screen(pos, 12.0):
+                continue
+            alpha = int(round(90.0 + 140.0 * float(frac)))
+            pen = QPen(QColor(196, 132, 92, alpha))
+            pen.setWidthF(1.2)
+            pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(pos, 7.0, 7.0)
+            # 四向刻线：辐射点更像「方向标记」而非第 13 种 DSO 符号
+            for dx, dy in ((11.0, 0.0), (-11.0, 0.0), (0.0, 11.0), (0.0, -11.0)):
+                painter.drawLine(QPointF(pos.x() + dx * 0.36, pos.y() + dy * 0.36),
+                                 QPointF(pos.x() + dx, pos.y() + dy))
+            self._queue_label(self.METEOR_LABEL_PRIORITY,
+                              QPointF(pos.x() + 10.0, pos.y() - 10.0),
+                              _ms.describe(s, float(frac)), self._ink(),
+                              small=True)
+        painter.restore()
+
     def _draw_dso(self, painter: QPainter):
+        if not self._show_dso:
+            return
+
         gs = self._ground_station()
         if gs is None:
             return
@@ -3952,12 +6262,34 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 不再逐条重建矩阵（124 条 × 3 个矩阵曾占单帧 ~11ms）。
         entries: List[object] = []
         vecs: List[np.ndarray] = []
+        # 星系长轴朝向：候选条目的北点/东点先攒起来，后面与主表分开各做
+        # 一次批量投影（不能逐条建矩阵，见下方 altaz/落屏的批量注释）。
+        rot_vecs: List[np.ndarray] = []
+        rot_slots: Dict[int, int] = {}
         for e in _dso.BUILTIN_CATALOG:
             try:
                 vecs.append(vec_from_radec(e.ra_deg, e.dec_deg))
-                entries.append(e)
             except Exception:
                 continue
+            entry_index = len(entries)
+            entries.append(e)
+            # 只有「星系 + 目录 PA 有效 + 轴比已知/估计」才值得换算朝向；
+            # 其余条目（星团/星云/无 PA）保持旧的水平椭圆或虚线圆。
+            if (e.dso_type == "galaxy"
+                    and dso_position_angle(e) is not None
+                    and dso_axis_ratio(e) is not None
+                    and dso_axis_ratio_source(e) in (
+                        AXIS_RATIO_SOURCE_CATALOG,
+                        AXIS_RATIO_SOURCE_ESTIMATED)):
+                try:
+                    n_ra, n_dec, ea_ra, ea_dec = dso_orientation.basis_offsets(
+                        e.ra_deg, e.dec_deg)
+                    n_vec = vec_from_radec(n_ra, n_dec)
+                    ea_vec = vec_from_radec(ea_ra, ea_dec)
+                except Exception:
+                    continue
+                rot_slots[entry_index] = len(rot_vecs) // 2
+                rot_vecs.extend((n_vec, ea_vec))
         if not entries:
             return
         altaz = j2000_to_altaz_many(np.array(vecs, dtype=float), gs, jd)
@@ -3974,6 +6306,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         az_k, alt_k = az_k[keep], alt_k[keep]
         alt_draw_k = alt_draw_k[keep]
         px_k, py_k = self._sky_to_screen_many(az_k, alt_draw_k)
+        # 北点/东点：一次批量赤道->地平 + 一次批量投影，北点同样过显示层折射。
+        rot_px: Optional[np.ndarray] = None
+        rot_py: Optional[np.ndarray] = None
+        if rot_vecs:
+            rot_altaz = j2000_to_altaz_many(
+                np.array(rot_vecs, dtype=float), gs, jd)
+            rot_az, rot_alt = azalt_from_vec_many(rot_altaz)
+            rot_alt_draw = np.array(
+                [self._display_alt_deg(float(a)) for a in rot_alt], dtype=float)
+            rot_px, rot_py = self._sky_to_screen_many(rot_az, rot_alt_draw)
         painter.save()
         for j in range(len(idx)):
             e = entries[int(idx[j])]
@@ -3997,8 +6339,17 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     continue            # 与恒星同一亮度门（看不清的不画）
             r, clamped = self._dso_symbol_geometry(az, alt_draw, dso_size_arcmin(e))
             alpha = int(round(70.0 + 150.0 * bright))
+            rotation_deg: Optional[float] = None
+            slot = rot_slots.get(int(idx[j]))
+            if slot is not None and rot_px is not None and rot_py is not None:
+                k = 2 * slot
+                rotation_deg = dso_orientation.major_axis_screen_deg(
+                    dso_position_angle(e),
+                    float(rot_px[k]) - px, float(rot_py[k]) - py,
+                    float(rot_px[k + 1]) - px, float(rot_py[k + 1]) - py)
             self._draw_dso_glyph(painter, pos, r, e.dso_type, alpha,
-                                 dso_axis_ratio(e), dso_axis_ratio_source(e))
+                                 dso_axis_ratio(e), dso_axis_ratio_source(e),
+                                 rotation_deg)
             if clamped:
                 self._draw_dso_clamp_marker(painter, pos, r, alpha)
             # 小而不亮的条目（1.6px 符号）不挂名，避免宽 FOV 下满屏缩写；
@@ -4012,7 +6363,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     def _draw_dso_glyph(self, painter: QPainter, pos: QPointF, r: float,
                         dso_type: str, alpha: int,
                         axis_ratio: Optional[float] = None,
-                        axis_ratio_source: str = AXIS_RATIO_SOURCE_UNKNOWN) -> None:
+                        axis_ratio_source: str = AXIS_RATIO_SOURCE_UNKNOWN,
+                        rotation_deg: Optional[float] = None) -> None:
         """按类型画不同符号；r 为星表视大小换算出的像素半径。
 
         形状约定（只用轮廓，不做亮度渐变——本视图没有表面亮度模型）：
@@ -4023,6 +6375,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
           cluster_nebula      虚线椭圆 + 内部星点（星团+星云复合体）
           double_star         两个实心点（双星）
           supernova_remnant   双同心圆
+
+        星系长轴朝向：``rotation_deg`` 是目录 PA（从北向东量）经本帧投影
+        换算出**屏幕**上的角度。屏幕 y 向下，故与 ``QPainter.rotate()``
+        同口径——正角顺时针。``None`` = 不旋转（水平椭圆，旧口径）。
         """
         col = self._ink()
         pen = QPen(QColor(col.red(), col.green(), col.blue(), min(255, alpha)), 1)
@@ -4033,9 +6389,20 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             if axis_ratio_source in (AXIS_RATIO_SOURCE_CATALOG,
                                      AXIS_RATIO_SOURCE_ESTIMATED) \
                     and axis_ratio is not None:
-                painter.drawEllipse(pos, max(1.0, r), max(0.7, r * float(axis_ratio)))
+                major = max(1.0, r)
+                minor = max(0.7, r * float(axis_ratio))
+                if rotation_deg is not None and math.isfinite(rotation_deg):
+                    # 绕符号中心旋转后再画椭圆；save/restore 不污染其它符号。
+                    painter.save()
+                    painter.translate(pos)
+                    painter.rotate(float(rotation_deg))
+                    painter.drawEllipse(QPointF(0.0, 0.0), major, minor)
+                    painter.restore()
+                else:
+                    painter.drawEllipse(pos, major, minor)
             else:
                 # 轴比未知：中性虚线圆（圆率=1），信息卡同时标「轴比未知」。
+                # 圆没有长轴，不套 PA，避免伪造朝向。
                 pen.setStyle(Qt.DashLine)
                 painter.setPen(pen)
                 rr = max(1.2, r)
@@ -4121,22 +6488,33 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                               self.CONSTEL_LABEL_FOV[1])
         return detail, label
 
-    def _constellation_screen_points(self, az, alt) \
-            -> List[Optional[QPointF]]:
-        """批量落屏；地平以下（视高度 < -6°）或相机背后返回 None。"""
+    def _layer_points_full(self, prepared: Dict[str, object], gs, jd):
+        """预备几何 -> (本帧点表, 本帧 az 数组, 本帧 alt 数组)。
+
+        点表值：``QPointF`` = 可画；``None`` = 地平以下（视高度 < -6°）、
+        投影无定义（相机背后/对跖点）或落在投影有效域之外。**有效性由
+        ``projection.validity_mask`` 统一判定**，不再用「坐标是否有限」
+        去猜（球极对跖点会给出有限哨兵值）。
+        """
+        keys = prepared["keys"]
+        if len(keys) == 0:
+            return {}, None, None
+        altaz = j2000_to_altaz_many(prepared["vecs"], gs, jd)
+        az, alt = azalt_from_vec_many(altaz)
         alt_draw = np.array([self._display_alt_deg(float(a)) for a in alt],
                             dtype=float)
+        rotation = build_view_rotation(self.view_state)
+        valid = self.projection.validity_mask(altaz @ rotation.T)
+        valid = np.asarray(valid, dtype=bool) & (alt_draw >= -6.0)
         px, py = self._sky_to_screen_many(az, alt_draw)
-        out: List[Optional[QPointF]] = []
-        for i in range(len(px)):
+        points: Dict[object, Optional[QPointF]] = {}
+        for i, key in enumerate(keys):
             x, y = float(px[i]), float(py[i])
-            if not (math.isfinite(x) and math.isfinite(y)):
-                out.append(None)
-            elif float(alt_draw[i]) < -6.0:
-                out.append(None)
+            if valid[i] and math.isfinite(x) and math.isfinite(y):
+                points[key] = QPointF(x, y)
             else:
-                out.append(QPointF(x, y))
-        return out
+                points[key] = None
+        return points, az, alt
 
     def _layer_points(self, prepared: Dict[str, object], gs, jd) \
             -> Dict[object, Optional[QPointF]]:
@@ -4146,12 +6524,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         每帧在变，但恒星几何不变，不再每帧从 RA/Dec 重算一遍向量
         （实测这段重建占本层耗时的一半）。
         """
-        keys = prepared["keys"]
-        if len(keys) == 0:
-            return {}
-        altaz = j2000_to_altaz_many(prepared["vecs"], gs, jd)
-        az, alt = azalt_from_vec_many(altaz)
-        return dict(zip(keys, self._constellation_screen_points(az, alt)))
+        points, _az, _alt = self._layer_points_full(prepared, gs, jd)
+        return points
 
     def _constellation_prepared(self, layer) -> Dict[str, object]:
         """按体系预计算折线拓扑与标签锚点，缓存后跨帧复用。
@@ -4183,7 +6557,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 if anchor is not None:
                     refs[anchor.hyg_id] = (anchor.ra_deg, anchor.dec_deg)
                     labels.append((con.abbr, anchor.hyg_id))
-        else:
+        elif sid == _constel.SYSTEM_CHINESE:
             seen: Set[Tuple[int, int]] = set()
             for region in layer.items:
                 for sa, sb in region.segments():
@@ -4210,6 +6584,20 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 if anchor is not None:     # None 时数据层给原因码，这里如实不画
                     refs[anchor.hip] = (anchor.ra_deg, anchor.dec_deg)
                     labels.append((region.key, anchor.hip))
+        else:
+            # 文件文化包（日本/印度/北欧/...）：与 IAU、中国走同一套
+            # prepared 结构，只是数据来自统一注册表。没有「区域/细节」两层，
+            # 全部进 region；星表缺 HIP 的段已在适配层跳过，这里拿到的
+            # 每个端点都带坐标。标签用该组在本文化下的名称。
+            for item in layer.items:
+                for sa, sb in item.segments:
+                    refs[sa.hip] = (sa.ra_deg, sa.dec_deg)
+                    refs[sb.hip] = (sb.ra_deg, sb.dec_deg)
+                    region_segs.append((sa.hip, sb.hip))
+                anchor = item.anchor()
+                if anchor is not None:
+                    refs[anchor.hip] = (anchor.ra_deg, anchor.dec_deg)
+                    labels.append((item.display_name, anchor.hip))
 
         # RA/Dec 是静态几何：这里一次性转成单位向量，避免每帧重算 N 次。
         keys = tuple(refs.keys())
@@ -4219,6 +6607,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         prepared = {
             "keys": keys,
             "vecs": vecs,
+            # 本帧 az/alt 数组与 keys 同序；裁剪时按端点键取回坐标，不再
+            # 每帧建一份 key->坐标的字典。
+            "index": {k: i for i, k in enumerate(keys)},
             "region": tuple(region_segs),
             "detail": tuple(detail_segs),
             "labels": tuple(labels),
@@ -4226,21 +6617,79 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._constel_prepared[sid] = prepared
         return prepared
 
-    @staticmethod
-    def _constel_path(segments, points) -> QPainterPath:
-        """已加载折线元组 + 本帧投影点 -> 一个 QPainterPath（一次绘制）。"""
+    CONSTEL_CLIP_ITERATIONS = 12
+    """跨有效域边界的线段二分次数。
+
+    12 次 ≈ 段长的 2.4e-4：最长星官段 35° 时边界误差 ≤ 0.0085°，在 120°
+    视场/900px 下 ≈ 0.06 px；而透视/球极的有效域边界（90°/180° 离轴）
+    本来就在画布之外，可见部分由画布边缘决定，边界精度不影响像素。
+    """
+
+    def _constel_project(self, az_deg: float, alt_deg: float):
+        """裁剪落屏：与绘制端同一条「显示高度（折射）+ 投影」链。"""
+        return sky_to_screen(float(az_deg),
+                             self._display_alt_deg(float(alt_deg)),
+                             self.view_state, self.projection,
+                             self._widget_size_tuple())
+
+    def _constel_drawable(self, az_deg: float, alt_deg: float) -> bool:
+        """线段点是否可画：地平以上 + 投影有效域内（唯一判据）。"""
+        alt_draw = self._display_alt_deg(float(alt_deg))
+        if alt_draw < -6.0:
+            return False
+        return direction_is_drawable(float(az_deg), alt_draw,
+                                     self.view_state, self.projection)
+
+    def _constel_path(self, segments, points, prepared, az, alt) -> QPainterPath:
+        """已加载折线元组 + 本帧投影点 -> 一个 QPainterPath（一次绘制）。
+
+        两端都可画 → 整段画；两端都不可画 → 跳过；**一端可画** → 用
+        ``clip_segment_to_domain`` 裁到有效域边界后在边界处落笔，不再把
+        整条线丢掉（参考 aladin-lite 的 SDF 有效性域思路，代码重写）。
+        """
         path = QPainterPath()
+        if az is None or alt is None:
+            return path
+        index = prepared.get("index") or {}
         for ka, kb in segments:
             pa = points.get(ka)
             pb = points.get(kb)
-            if pa is None or pb is None:
+            if pa is not None and pb is not None:
+                path.moveTo(pa)
+                path.lineTo(pb)
                 continue
-            path.moveTo(pa)
-            path.lineTo(pb)
+            if pa is None and pb is None:
+                continue
+            ia = index.get(ka)
+            ib = index.get(kb)
+            if ia is None or ib is None:
+                continue
+            # 可画端已经远在画布外：裁出来的段也看不见，省掉二分开销。
+            anchor = pa if pa is not None else pb
+            if not self._on_screen(anchor, margin=64.0):
+                continue
+            clipped = clip_segment_to_domain(
+                float(az[ia]), float(alt[ia]),
+                float(az[ib]), float(alt[ib]),
+                drawable=self._constel_drawable,
+                project=self._constel_project,
+                iterations=self.CONSTEL_CLIP_ITERATIONS,
+            )
+            if len(clipped) == 2:
+                path.moveTo(QPointF(clipped[0][0], clipped[0][1]))
+                path.lineTo(QPointF(clipped[1][0], clipped[1][1]))
         return path
 
     def _draw_constellations(self, painter: QPainter):
-        """星座/星官图层：按 FOV 分层浮现 + 座名标签（低于天体名优先级）。"""
+        """星座/星官图层：按 FOV 分层浮现 + 座名标签（低于天体名优先级）。
+
+        本函数是唯一的实时渲染实现；``mbdsdr_ai.overlay_asterisms.build_overlay``
+        （T08）只是共享数据契约/参考实现，不要为了「统一实现」把它接进热路径
+        （每帧约 170 ms，本层同款批量坐标换算约 0.05 ms）；依据见
+        ``overlay_asterisms`` 模块文档与 ``tests/test_asterism_overlay_drift.py``。
+        """
+        if not self._show_constellations:
+            return
         systems = tuple(s for s in _constel.system_ids()
                         if s in self._constellation_systems)
         if not systems:
@@ -4260,27 +6709,49 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         detail_alpha, label_alpha = self._constellation_layer_alpha()
         night = self._sky_brightness < 0.5
 
+        # 置信度形态：线是自证的，所以"准"与"不准"不能长得一样。
+        # 误差超限时**一条线都不画**——画一条偏十几度的线比不画更糟，
+        # 用户会记住错的形状（PRD v2 §13.2）。
+        confidence, _ratio = self._constellation_confidence()
+        if confidence == "none":
+            return
+        dashed = confidence in ("coarse", "unknown")
+
         for layer in layers:
             if layer.system_id == _constel.SYSTEM_IAU:
                 base_line = QColor(112, 142, 190, 95 if night else 55)
                 base_label = QColor(150, 170, 205, 165 if night else 105)
-            else:  # 中国星官：暖色系，与 IAU 蓝灰在视觉上即可区分
+            elif layer.system_id == _constel.SYSTEM_CHINESE:
+                # 中国星官：暖色系，与 IAU 蓝灰在视觉上即可区分
                 base_line = QColor(196, 150, 96, 105 if night else 60)
                 base_label = QColor(214, 176, 122, 175 if night else 115)
+            else:
+                # 其余文件文化包统一青绿：不按文化各写一条分支，
+                # 新增文化包自动获得可辨识配色（alpha 沿用上面两套比例）。
+                base_line = QColor(96, 186, 160, 105 if night else 60)
+                base_label = QColor(126, 206, 182, 175 if night else 115)
 
             prepared = self._constellation_prepared(layer)
-            points = self._layer_points(prepared, gs, jd)
+            points, az_arr, alt_arr = self._layer_points_full(prepared, gs, jd)
 
             painter.save()
-            painter.setPen(QPen(base_line, 1))
-            painter.drawPath(self._constel_path(prepared["region"], points))
+            pen = QPen(base_line, 1)
+            if dashed:
+                pen.setStyle(Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            painter.drawPath(self._constel_path(prepared["region"], points,
+                                               prepared, az_arr, alt_arr))
             if detail_alpha > 0.0 and prepared["detail"]:
                 dcol = QColor(base_line)
                 dcol.setAlpha(int(base_line.alpha() * detail_alpha))
                 if dcol.alpha() >= 8:
-                    painter.setPen(QPen(dcol, 1))
+                    dpen = QPen(dcol, 1)
+                    if dashed:
+                        dpen.setStyle(Qt.PenStyle.DashLine)
+                    painter.setPen(dpen)
                     painter.drawPath(
-                        self._constel_path(prepared["detail"], points))
+                        self._constel_path(prepared["detail"], points,
+                                           prepared, az_arr, alt_arr))
             painter.restore()
 
             if label_alpha <= 0.0:
@@ -4296,15 +6767,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 if layer.system_id == _constel.SYSTEM_IAU:
                     text = _constel.iau_constellation_label(
                         key, with_system_tag=multi)
-                else:
+                elif layer.system_id == _constel.SYSTEM_CHINESE:
                     text = _xingguan.xingguan_label(
                         key, with_system_tag=multi)
+                else:
+                    # 文件文化包：key 在 prepared 阶段存的就是 display_name，
+                    # 直接使用；多体系同开时按同一语义加体系徽标前缀。
+                    text = f"[{layer.tag}] {key}" if multi else key
                 self._queue_label(LABEL_PRIORITY_CONSTELLATION,
                                   QPointF(pos.x() + 8, pos.y() - 8),
                                   text, col, small=True)
 
 
-    def _on_screen(self, pos: QPointF, margin: float = 4.0) -> bool:
+    def _on_screen(self, pos: Optional[QPointF], margin: float = 4.0) -> bool:
+        # None = 相机背后/投影失败（见 _sky_to_screen_finite）：没有位置就不可见。
+        if pos is None:
+            return False
         return (-margin <= pos.x() <= self.width() + margin
                 and -margin <= pos.y() <= self.height() + margin)
 
@@ -4382,13 +6860,46 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._constellation_systems = wanted
         self.update()
 
+    def set_chinese_layer(self, visible: bool) -> None:
+        """开关中国星官体系（保留 IAU 现状，不把另一套一起关掉）。"""
+        systems = set(self.constellation_systems())
+        if visible:
+            systems.add(_constel.SYSTEM_CHINESE)
+        else:
+            systems.discard(_constel.SYSTEM_CHINESE)
+        self.set_constellation_systems(systems)
+        if not getattr(self, "_chinese_emit_guard", False):
+            self._chinese_emit_guard = True
+            try:
+                self.chinese_layer_changed.emit(bool(visible))
+            finally:
+                self._chinese_emit_guard = False
+
+    def chinese_layer_visible(self) -> bool:
+        """中国星官是否在显示（测试与状态卡用，不另存一份状态）。"""
+        return _constel.SYSTEM_CHINESE in self.constellation_systems()
+
+    def _require_station_for_search(self) -> bool:
+        """搜索跳转需要地面站算方位；没有就明确提示，不静默 return。"""
+        if self._ground_station() is not None:
+            return True
+        self._camera_notice = (
+            "未设置观测地点：无法计算方位（设置 → 卫星与多普勒 → 观测地点纬度/经度）")
+        self._camera_notice_until = time.time() + 6.0
+        self.update()
+        return False
+
     def constellation_systems(self) -> Tuple[str, ...]:
         """当前打开的体系（按数据层固定顺序，便于状态卡与测试）。"""
         return tuple(s for s in _constel.system_ids()
                      if s in self._constellation_systems)
 
     def constellation_systems_text(self) -> str:
-        """状态卡用体系徽标：单开给 tag，双开写「IAU + 中国星官」。"""
+        """状态卡用体系徽标：单开给 tag，双开写「IAU + 中国星官」。
+
+        徽标只说明"开了哪层"，不改口径；后面按当前画面追加状态后缀
+        （误差超限/虚线/数据不全），让卡片与画布说同一句话。
+        """
         ids = self.constellation_systems()
         if not ids:
             return "关闭"
@@ -4400,7 +6911,104 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 tags.append(str(_constel.system_info(sid).get("tag", sid)))
             except Exception:
                 tags.append(sid)
-        return " + ".join(tags)
+        return " + ".join(tags) + self._constellation_status_suffix()
+
+    # -- 天空文化右键菜单（视图内直接开关，不经过主窗口） ------------------
+    CULTURE_MENU_TITLE = "天空文化"
+    CULTURE_CLOSE_ALL_TEXT = "关闭全部天空文化"
+
+    def _build_culture_menu(self, parent=None) -> QMenu:
+        """构建「天空文化」菜单：每套体系一个勾选项 + 一键关闭全部。
+
+        菜单项跟随 ``_constel.system_ids()``，不写死文化清单。构建本身不改
+        视图状态（勾选只是当前状态的镜像）：只有 action 被触发才写入。
+        返回的菜单由调用方持有并 exec。
+        """
+        menu = QMenu(self if parent is None else parent)
+        menu.setTitle(self.CULTURE_MENU_TITLE)
+        enabled = set(self.constellation_systems())
+        for sid in _constel.system_ids():
+            info = _constel.system_info(sid)
+            label = str(info.get("display_name_zh") or sid)
+            tag = str(info.get("tag") or sid)
+            act = menu.addAction(f"{label}（{tag}）")
+            act.setCheckable(True)
+            act.setChecked(sid in enabled)
+            act.setData(sid)
+            act.triggered.connect(
+                lambda _checked=False, _a=act: self._on_culture_action(_a))
+        close_all = menu.addAction(self.CULTURE_CLOSE_ALL_TEXT)
+        close_all.triggered.connect(
+            lambda _checked=False, _m=menu: self._close_all_cultures(_m))
+        menu.aboutToShow.connect(
+            lambda _m=menu: self._sync_culture_menu(_m))
+        return menu
+
+    def _sync_culture_menu(self, menu: QMenu) -> None:
+        """把菜单勾选状态对齐到视图当前打开的体系集合。"""
+        enabled = set(self.constellation_systems())
+        for act in menu.actions():
+            sid = act.data()
+            if isinstance(sid, str):
+                act.setChecked(sid in enabled)
+
+    def _on_culture_action(self, action: QAction) -> None:
+        """菜单项触发：按 action 当前勾选态开关对应文化体系。"""
+        sid = action.data()
+        if not isinstance(sid, str):
+            return
+        self.set_constellation_layer_visible(sid, action.isChecked())
+        # 让勾选以视图状态为准（未知体系等异常不会留下假勾选）
+        action.setChecked(sid in self.constellation_systems())
+
+    def _close_all_cultures(self, menu: Optional[QMenu] = None) -> None:
+        """清空全部天空文化并刷新（图层整体回到"关闭"）。"""
+        self.set_constellation_systems(())
+        if menu is not None:
+            for act in menu.actions():
+                if isinstance(act.data(), str):
+                    act.setChecked(False)
+
+    def contextMenuEvent(self, event) -> None:
+        """右键在鼠标位置弹出天空文化菜单；其它鼠标事件不在此改变。"""
+        menu = self._build_culture_menu()
+        try:
+            pos = event.globalPos() if hasattr(event, "globalPos") else \
+                self.mapToGlobal(event.pos())
+            menu.exec(pos)
+        finally:
+            menu.deleteLater()
+
+    def _constellation_status_suffix(self) -> str:
+        """状态卡后缀：画面当前实际形态（至多一条精度措辞 + 数据不全）。
+
+        未绑定 / 用户已接管时返回空串——那是"看天"语义，星表几何本身精确，
+        徽标必须与改动前逐字相同。已绑定时只复用 ``_constellation_confidence``
+        的档位与既有阈值常量，不新造第二套判定。
+        """
+        binding = self.pointing_binding
+        if binding is None or not binding.get("still_bound"):
+            return ""
+
+        confidence, _ratio = self._constellation_confidence()
+        parts: List[str] = []
+        if confidence == "none":
+            unc = float(binding["uncertainty_deg"])
+            parts.append(f"未画线(误差 {unc:.2f}° 超限)")
+        elif confidence == "unknown":
+            parts.append("虚线(未自报误差)")
+        elif confidence == "coarse":
+            unc = float(binding["uncertainty_deg"])
+            parts.append(f"虚线(误差 {unc:.2f}°)")
+
+        if self.chinese_layer_visible():
+            n = _incomplete_asterism_count()
+            if n > 0:
+                parts.append(f"数据不全 {n} 官")
+
+        if not parts:
+            return ""
+        return " · " + " · ".join(parts)
 
     def _display_alt_deg(self, geom_alt_deg: float) -> float:
         """天球对象（恒星/DSO/行星/太阳/月亮）绘制与读数用的**视高度**。
@@ -4446,8 +7054,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return None
 
     def _stars_hidden_by_daylight(self) -> bool:
-        """恒星是否因白天整层隐藏（绘制层与拾取层共用同一条判据）。"""
-        return stars_hidden_by_daylight(self._sun_alt_deg())
+        """恒星是否因白天整层隐藏（绘制层与拾取层共用同一条判据）。
+
+        示例/预览位置额外一条保守门：太阳历表没就绪时不猜天色。否则
+        ``stars_hidden_by_daylight(None)`` 会按"无法断言是白天"放行，
+        正午也能铺出一片星空——那是假信息，宁可不画。
+        """
+        alt = self._sun_alt_deg()
+        if alt is None and self._site_note:
+            return True
+        return stars_hidden_by_daylight(alt)
 
     def _queue_label(self, priority: float, pos: QPointF, text: str,
                      color: QColor, small: bool = False) -> None:
@@ -4480,11 +7096,21 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         """
         items = self._label_items
         self._label_items = []
+        if not self._show_labels:
+            # 标签层关掉：本帧排队的标签直接丢弃（不清空会让下一帧把旧标签
+            # 重新吐出来，变成"关了还在"）。
+            return
         if not items:
             return
-        # 先按档限流（每档只留离视场中心最近的 N 条），再做二维避让。
-        # 限流先于避让：否则远处座名会先占掉像素位，把近处名字挤没。
-        kept = label_tier_keep(items, self.width() / 2.0, self.height() / 2.0)
+        # 先按档限流（每档只留 N 条），再做二维避让。限流先于避让：否则远处
+        # 座名会先占掉像素位，把近处名字挤没。宽 FOV 改用屏幕分桶摊开名额
+        # （否则 24 条名额会被中心一圈吃光，中心挤、边缘空）。
+        fov = float(getattr(self.view_state, "fov_deg", 0.0) or 0.0)
+        w, h = float(self.width()), float(self.height())
+        kept = label_tier_keep(
+            items, w / 2.0, h / 2.0,
+            bounds=(0.0, 0.0, w, h),
+            spread=fov >= LABEL_SPREAD_MIN_FOV_DEG)
         items = [items[i] for i in kept]
         fonts = {False: self._font, True: self._gnss_label_font}
         metrics = {k: QFontMetrics(f) for k, f in fonts.items()}
@@ -4520,7 +7146,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         """
         _t = tokens()
         col = QColor(_t.COLORS["gray_400"])
-        col.setAlpha(110)
+        # 深夜淡化：地平基准线在白天要看得清（对照太阳高度/地景），但天文夜
+        # 里一条 110 alpha 的灰线横贯全屏，会把"满天星"割成上下两半。
+        col.setAlpha(110 if self._sky_brightness >= 0.5 else 58)
         painter.save()
         painter.setPen(QPen(col, 1))
         path = QPainterPath()
@@ -4564,34 +7192,46 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.save()
         painter.setOpacity(alpha)
 
-        # 暮光辉光带：剪影后方暖灰渐变，向上渐隐（仅夜；昼由天空渐变自带亮度）
-        if night:
-            glow_h = int(self.height() * 0.14)
-            glow = QLinearGradient(0, horizon_y - glow_h, 0, horizon_y)
-            gc = QColor(_t.COLORS["sky_night_glow"])
-            glow.setColorAt(0.0, QColor(gc.red(), gc.green(), gc.blue(), 0))
-            glow.setColorAt(1.0, QColor(gc.red(), gc.green(), gc.blue(), 170))
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QBrush(glow))
-            painter.drawRect(0, int(horizon_y - glow_h), self.width(), glow_h)
+        # 近地平增亮已上移为独立的等仰角雾带 `_draw_horizon_haze`（画在剪影
+        # 之后、按 0–18° 分带，任何 fov 下形状都对）。旧实现按像素高度画在
+        # 剪影**之前**，紧 fov 下会糊成一条灰墙，且白天完全没有。
 
         layer_cols = ((None if not night else "ground_far_night"),
                       (None if not night else "ground_mid_night"),
                       (None if not night else "ground_near_night"))
         painter.setPen(Qt.NoPen)
+        # 地景轮廓与视角无关（只取决于固定 seed 的噪声），按层缓存一次：
+        # 每帧重算是 3 层 × 121 个方位 × 3 octaves 的纯 Python 调用，
+        # 实测占掉单帧约 6 ms——天空本身不动，这份计算没有理由每帧重做。
+        cache = getattr(self, "_land_edge_cache", None)
+        if cache is None or len(cache) != len(_LANDSCAPE_LAYERS):
+            cache = []
+            for (seed, base, amp, lat, octaves, quant) in _LANDSCAPE_LAYERS:
+                az_seq = np.arange(0, 361, 3, dtype=float)
+                cache.append((az_seq, np.array([
+                    _landscape_layer_profile(
+                        float(az), seed=seed, base_alt=base, amp_alt=amp,
+                        lattice_deg=lat, octaves=octaves, quant_deg=quant)
+                    for az in az_seq], dtype=float)))
+            self._land_edge_cache = cache
         for idx, (seed, base, amp, lat, octaves, quant) in enumerate(_LANDSCAPE_LAYERS):
             key = layer_cols[idx]
             col = (QColor(_t.COLORS["ground_shadow_day"]) if key is None
                    else QColor(_t.COLORS[key]))
-            painter.setBrush(QBrush(col))
+            # 每层从地平线向下回到本色：纯色填充在深色天空下看不出起伏，
+            # 像"地平线以下贴了一块黑板"；纵向轻微渐亮给出"地"的纵深。
+            # 终点必须落在 tokens 原色上——测试 _is_ground 按色表 ±2 判定
+            # "这一条像素是地景不是天空"，把底部压到 darker(190) 会让判据
+            # 失效（而且底部变成纯黑洞，本来也不好看）。
+            grad = QLinearGradient(0.0, float(horizon_y),
+                                   0.0, float(max(horizon_y + 1.0,
+                                                  self.height())))
+            grad.setColorAt(0.0, col.lighter(135))
+            grad.setColorAt(1.0, col)
+            painter.setBrush(QBrush(grad))
             path = QPainterPath()
             edge: List[QPointF] = []
-            az_seq = np.arange(0, 361, 3, dtype=float)
-            alt_seq = np.array([
-                _landscape_layer_profile(
-                    float(az), seed=seed, base_alt=base, amp_alt=amp,
-                    lattice_deg=lat, octaves=octaves, quant_deg=quant)
-                for az in az_seq], dtype=float)
+            az_seq, alt_seq = cache[idx]
             for p in self._screen_points_many(az_seq, alt_seq):
                 if self._on_screen(p):
                     edge.append(p)
@@ -4609,6 +7249,63 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             painter.drawPath(path)
         painter.restore()
 
+    #: 近地平雾带的仰角分带（度）与逐带透明度系数（相对峰值）。
+    #: 上界 18° 与 Stellarium 的 fog 覆盖范围（约 -3°..+17°）对齐；我们只画
+    #: alt≥0，以下部分本来就被地面/剪影盖住。
+    _HAZE_BANDS = ((0.0, 2.0), (2.0, 4.0), (4.0, 6.0),
+                   (6.0, 9.0), (9.0, 13.0), (13.0, 18.0))
+    _HAZE_FALLOFF = (0.55, 0.42, 0.30, 0.20, 0.12, 0.06)
+
+    def _draw_horizon_haze(self, painter: QPainter) -> None:
+        """地平上方 0–18° 的柔和光带（加法混合，Stellarium fog 的等价物）。
+
+        为什么按等仰角分带而不是按像素高度：紧 fov 下「窗口高的 14%」可能
+        只有几度，旧夜光带会糊成一块灰墙；等仰角带在任何视角下形状都对，
+        全天模式下还会自然连成整圈。亮度保持克制（白天峰值 alpha≈45、
+        深夜≈6 的暖灰底光），避免重蹈「固定 alpha=170 灰墙」的覆辙。
+
+        逐段四边形而不是整圈路径：相机背后的方位会返回 NaN/超屏坐标，
+        整圈 QPainterPath 会斜穿画面；四个角都在屏内（`_on_screen`）才画。
+        """
+        if not self._show_atmosphere:
+            return
+        b = max(0.0, min(1.0, float(self._sky_brightness)))
+        sun_alt = self._sun["alt"] if self._sun else None
+        twi = 0.0
+        if sun_alt is not None:
+            try:
+                twi = _smoothstep(-18.0, -2.0, float(sun_alt))
+            except (TypeError, ValueError):
+                twi = 0.0
+        # 没有太阳数据时也按昼夜给雾：白天（b=1）不该比夜里还干净。
+        bright = max(twi, b * 0.55)
+        peak = 10.0 + 62.0 * bright
+        horizon = QColor(_twilight_stops(b)[-1][1])
+        night = QColor(tokens().COLORS["sky_night_glow"])
+        k = 0.55 * (1.0 - b)          # 越夜越偏向暖灰光害
+        base = QColor(
+            int(round(horizon.red() * (1.0 - k) + night.red() * k)),
+            int(round(horizon.green() * (1.0 - k) + night.green() * k)),
+            int(round(horizon.blue() * (1.0 - k) + night.blue() * k)))
+        az_seq = np.arange(0.0, 360.5, 6.0, dtype=float)
+        painter.save()
+        painter.setPen(Qt.NoPen)
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)
+        for (lo, hi), fac in zip(self._HAZE_BANDS, self._HAZE_FALLOFF):
+            alpha = int(round(peak * fac))
+            if alpha <= 0:
+                continue
+            col = QColor(base)
+            col.setAlpha(min(255, alpha))
+            painter.setBrush(QBrush(col))
+            bottom = self._screen_points_many(az_seq, np.full_like(az_seq, lo))
+            top = self._screen_points_many(az_seq, np.full_like(az_seq, hi))
+            for i in range(len(az_seq) - 1):
+                quad = [bottom[i], bottom[i + 1], top[i + 1], top[i]]
+                if all(self._on_screen(p) for p in quad):
+                    painter.drawPolygon(QPolygonF(quad))
+        painter.restore()
+
     # ------------------------------------------------------------------ #
     # 方位网格 (等方位射线 + 等高圈), lines.c azimuthal
     # ------------------------------------------------------------------ #
@@ -4616,14 +7313,20 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.save()
         grid_col = QColor(88, 92, 99, 90)  # gray_400 带 alpha
         painter.setPen(QPen(grid_col, 1, Qt.DashLine))
-        # 等方位射线 (每 30°), 从地平 alt=0 向天顶 alt=90
+        # 全部射线与等高圈合成**一个** QPainterPath 再一次性 drawPath：
+        # 逐段 drawPath 是 15 次独立的描边提交（每帧约 0.8 ms/次），
+        # 同色同笔宽的线没有任何理由分开提交。
+        path = QPainterPath()
+        # 等方位射线 (每 30°), 从地平 alt=0 向天顶采样。
+        # 不采到 alt=90：12 条射线全在天顶汇成一点，而默认视线正是天顶
+        # （ViewState.center_alt=90），放大后就是"12 条线在正中扎成一朵"。
+        # 极点留空 6°，网格仍完整，且不会和视线中心叠出假十字。
         n_alt = 21
-        alt_km = np.arange(n_alt, dtype=float) * 4.5
+        alt_km = np.linspace(0.0, 84.0, n_alt)
         ray_az = np.repeat(np.arange(0, 360, 30, dtype=float), n_alt)
         ray_alt = np.tile(alt_km, 12)
         ray_pts = self._screen_points_many(ray_az, ray_alt)
         for i in range(12):
-            path = QPainterPath()
             first = True
             for p in ray_pts[i * n_alt:(i + 1) * n_alt]:
                 if not self._on_screen(p):
@@ -4633,13 +7336,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     path.moveTo(p); first = False
                 else:
                     path.lineTo(p)
-            painter.drawPath(path)
         # 等高圈 (alt = 0,30,60)
         ring_az = np.tile(np.arange(0, 361, 4, dtype=float), 3)
         ring_alt = np.repeat(np.array([0.0, 30.0, 60.0]), 91)
         ring_pts = self._screen_points_many(ring_az, ring_alt)
         for i in range(3):
-            path = QPainterPath()
             first = True
             for p in ring_pts[i * 91:(i + 1) * 91]:
                 if not self._on_screen(p):
@@ -4649,13 +7350,21 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     path.moveTo(p); first = False
                 else:
                     path.lineTo(p)
-            painter.drawPath(path)
+        painter.drawPath(path)
         painter.restore()
 
     # ------------------------------------------------------------------ #
     # 赤道网格 (RA 时圈 + 赤纬圈), lines.c equatorial
     # ------------------------------------------------------------------ #
     def _draw_eq_grid(self, painter: QPainter):
+        """赤道网格（RA 时圈 + 赤纬圈）。
+
+        W80：整环一次批量变换。旧版逐点 ``j2000_to_altaz`` + ``azalt_from_vec``，
+        每帧 6×25 + 12×17 = 354 次 Python 调用，每次都重建岁差/章动/地平矩阵；
+        改成每环一次 ``j2000_to_altaz_many`` + ``azalt_from_vec_many``（共 18 次）。
+        绘制语义逐点不变：出画即断线（first=True），与旧版一致。
+        用视高度绘制（与恒星同帧），否则地平附近网格与星点错开约 0.5°。
+        """
         gs = self._ground_station()
         if gs is None:
             return
@@ -4663,64 +7372,43 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.save()
         grid_col = QColor(88, 92, 99, 70)  # gray_400 带 alpha（赤道网格）
         painter.setPen(QPen(grid_col, 1, Qt.DotLine))
+
+        def _ring_path(ras_deg, decs_deg):
+            try:
+                vecs = np.array([vec_from_radec(float(ra), float(dec))
+                                 for ra, dec in zip(ras_deg, decs_deg)], dtype=float)
+                altaz = j2000_to_altaz_many(vecs, gs, jd)
+                azs, alts = azalt_from_vec_many(altaz)
+            except Exception:
+                return None
+            path = QPainterPath()
+            first = True
+            for az, alt in zip(azs, alts):
+                p = self._sky_to_screen_finite(float(az),
+                                               self._display_alt_deg(float(alt)))
+                if p is None or not self._on_screen(p):
+                    # None = 视轴背面。_sky_to_screen 会在背后兜到中心，
+                    # 于是星座连线会「凭空拉一根线到屏幕正中」。
+                    first = True
+                    continue
+                if first:
+                    path.moveTo(p); first = False
+                else:
+                    path.lineTo(p)
+            return path
+
         # 赤纬圈: 每 30°, RA 扫一圈
         for dec in range(-60, 91, 30):
-            path = QPainterPath()
-            first = True
-            for rah in range(0, 25):  # 0..24h
-                ra = rah * 15.0
-                try:
-                    v = j2000_to_altaz(vec_from_radec(float(ra), float(dec)), gs, jd)
-                    from mbdsdr_ai.celestial_geometry import azalt_from_vec
-                    az, alt = azalt_from_vec(v)
-                except Exception:
-                    continue
-                # 赤道网格与恒星同帧绘制：用视高度，否则网格与星点在
-                # 地平附近错开约 0.5°。
-                p = self._sky_to_screen(az, self._display_alt_deg(alt))
-                if not self._on_screen(p):
-                    first = True
-                    continue
-                if first:
-                    path.moveTo(p); first = False
-                else:
-                    path.lineTo(p)
-            painter.drawPath(path)
+            path = _ring_path([rah * 15.0 for rah in range(0, 25)],
+                              [float(dec)] * 25)
+            if path is not None:
+                painter.drawPath(path)
         # RA 时圈: 每 2h, dec 扫一圈
         for rah in range(0, 24, 2):
-            ra = rah * 15.0
-            path = QPainterPath()
-            first = True
-            for dec in range(-80, 81, 10):
-                try:
-                    v = j2000_to_altaz(vec_from_radec(float(ra), float(dec)), gs, jd)
-                    from mbdsdr_ai.celestial_geometry import azalt_from_vec
-                    az, alt = azalt_from_vec(v)
-                except Exception:
-                    continue
-                p = self._sky_to_screen(az, self._display_alt_deg(alt))
-                if not self._on_screen(p):
-                    first = True
-                    continue
-                if first:
-                    path.moveTo(p); first = False
-                else:
-                    path.lineTo(p)
-            painter.drawPath(path)
-        painter.restore()
-
-    # ------------------------------------------------------------------ #
-    # FOV 常驻显示 (右上角 "FOV xx.x°")
-    # ------------------------------------------------------------------ #
-    def _draw_fov(self, painter: QPainter):
-        painter.save()
-        _t = tokens()
-        f = QFont(self._mono_font)
-        f.setPointSize(9)
-        painter.setFont(f)
-        painter.setPen(QColor(_t.COLORS["gray_100"]))
-        painter.drawText(self.width() - 92, 18,
-                         f"FOV {format_angle_deg(self.view_state.fov_deg)}")
+            path = _ring_path([float(rah * 15.0)] * 17,
+                              list(range(-80, 81, 10)))
+            if path is not None:
+                painter.drawPath(path)
         painter.restore()
 
     def _draw_camera_hud(self, painter: QPainter):
@@ -4755,56 +7443,115 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             painter.drawText(QPointF(14.0, y), str(self._track_notice))
         painter.restore()
 
+    def set_hud_avoid_rect(self, rect: Optional[QRectF]) -> None:
+        """声明一块被宿主浮层占用的区域（视图坐标）；None = 无占用。
+
+        只影响右下 ⊖⊕ FOV 控件的位置：与之相交时整体左移到浮层左侧，
+        避免"画在浮层底下、点也点不到"（窄窗 + 底部频谱条时实测发生）。
+        """
+        new = QRectF(rect) if rect is not None else None
+        if new == self._hud_avoid_rect:
+            return
+        self._hud_avoid_rect = new
+        self.update()
+
     def _draw_fov_control(self, painter: QPainter):
         """右下角 ⊖ ⊕ FOV 步进控件 (Stellarium 底部 FOV 条的精简版)。
 
         与滚轮同一缩放律 (view_state.zoom ±1 步)，夹在 min_fov..max_fov。
         命中区暴露给 mousePressEvent 的 _hud_hit。
+
+        中间两行：上「视野：整片天/拉近看」（人话状态），下「120.0°」
+        （精确读数）。此前底边角标另画一遍「视野：…」，与控件矩形几乎
+        完全重合，实拍是文字压在按钮上的乱码 —— 同一角落只留一处。
         """
         painter.save()
         _t = tokens()
         btn = 26.0
+        btn_h = 34.0
         gap = 6.0
-        label_w = 64.0
+        label_w = 88.0
         total = btn * 2 + gap * 2 + label_w
         x0 = float(self.width()) - total - 12.0
-        y0 = float(self.height()) - btn - 12.0
+        y0 = float(self.height()) - btn_h - 12.0
+        # 宿主浮层（星象仪按钮条）压到右下角时整组左移：宁可离开默认角落，
+        # 也不能画在别人的按钮底下——那里既看不清也点不到。
+        avoid = self._hud_avoid_rect
+        if avoid is not None and QRectF(x0, y0, total, btn_h).intersects(avoid):
+            x0 = max(8.0, avoid.left() - total - 8.0)
         bg = QColor(_t.COLORS["card_2"])
         bg.setAlpha(220)
         border = QColor(_t.COLORS["gray_400"])
         painter.setBrush(QBrush(bg))
         painter.setPen(QPen(border, 1))
 
-        self._fov_minus_rect = QRectF(x0, y0, btn, btn)
-        self._fov_plus_rect = QRectF(x0 + btn + gap * 2 + label_w, y0, btn, btn)
+        self._fov_minus_rect = QRectF(x0, y0, btn, btn_h)
+        self._fov_plus_rect = QRectF(x0 + btn + gap * 2 + label_w, y0,
+                                     btn, btn_h)
         for r in (self._fov_minus_rect, self._fov_plus_rect):
             painter.drawRoundedRect(r, 4, 4)
 
         f = QFont(self._font)
         f.setBold(True)
+        # 用「−/+」而不是「⊖/⊕」：两个带圈数学符号在 Windows 上会落到
+        # 不同回退字体（一个圆、一个方），同组按钮字形不统一还偏小。
+        f.setPointSize(f.pointSize() + 2)
         painter.setFont(f)
         painter.setPen(QColor(_t.COLORS["gray_100"]))
-        painter.drawText(self._fov_minus_rect, Qt.AlignCenter, "⊖")
-        painter.drawText(self._fov_plus_rect, Qt.AlignCenter, "⊕")
+        painter.drawText(self._fov_minus_rect, Qt.AlignCenter, "\u2212")
+        painter.drawText(self._fov_plus_rect, Qt.AlignCenter, "+")
 
-        painter.setFont(self._mono_font)
-        label = QRectF(x0 + btn + gap, y0, label_w, btn)
-        painter.drawText(label, Qt.AlignCenter,
-                         format_angle_deg(self.view_state.fov_deg, digits=0))
+        mode = QFont(self._font)
+        mode.setPointSize(9)
+        painter.setFont(mode)
+        painter.setPen(QColor(_t.COLORS["gray_100"]))
+        view = "视野：整片天" if self._all_sky_active else "视野：拉近看"
+        painter.drawText(QRectF(x0 + btn + gap, y0 + 2.0, label_w, 16.0),
+                         int(Qt.AlignCenter), view)
+        angle = QFont(self._mono_font)
+        angle.setPointSize(8)
+        painter.setFont(angle)
+        # 读数直接画在天光渐变上（FOV 组只有两个按钮有底，中间标签无底），
+        # 固定 gray_300 夜里 1.65–3.19:1、白天地平 5.00:1 但天顶只有
+        # 1.18:1，两头必有一头看不清。用本文件既有的昼夜自适应墨色
+        # （夜 gray_100 7.35:1 / 昼 sky_day_ink 7.77:1）。
+        painter.setPen(self._ink())
+        painter.drawText(QRectF(x0 + btn + gap, y0 + 17.0, label_w, 15.0),
+                         int(Qt.AlignCenter),
+                         format_angle_deg(self.view_state.fov_deg, digits=1))
         painter.restore()
 
     def _draw_grid(self, painter: QPainter):
         """兼容旧接口: 方位网格已由 _draw_az_grid (透视) 实现。"""
         self._draw_az_grid(painter)
 
+    def _compass_dim_ink(self) -> QColor:
+        """罗盘非主方位数字：在既有 gray_200 / card_1 里取对当前天光更清楚的一个。
+
+        这圈数字贴在**地平**（alt 1.3–2.0°），压在暮光渐变最亮的一段：
+        固定 gray_300 对夜地平只有 1.65:1、对白天地平 5.00 但白天更暗的
+        天顶 2.44，两个固定值都有一头看不清。两个既有值极性相反（浅墨/
+        深墨），不能像 _ink() 那样按亮度插值（中点必与天光同色），所以按
+        「对当前地平渐变色谁更清楚」二选一：夜侧 gray_200、昼侧 card_1。
+        不新增色值，也不用拍脑袋的亮度阈值。
+        """
+        _t = tokens()
+        night = QColor(_t.COLORS["gray_200"])
+        day = QColor(_t.COLORS["card_1"])
+        horizon = _twilight_stops(self._sky_brightness)[-1][1]
+        lum = relative_luminance(horizon.name())
+        gap_night = abs(relative_luminance(night.name()) - lum)
+        gap_day = abs(relative_luminance(day.name()) - lum)
+        return night if gap_night >= gap_day else day
+
     def _draw_compass(self, painter: QPainter):
         """方位罗盘: 地平圈上的 N/E/S/W + 每 30° 数字度数，N 红色。"""
         painter.save()
         _t = tokens()
-        dim = QColor(_t.COLORS["gray_300"])
+        dim = self._compass_dim_ink()
         for az, label, cardinal in compass_labels():
             alt = 2.0 if cardinal else 1.3
-            pos = self._sky_to_screen(float(az), alt)
+            pos = self._sky_to_screen_finite(float(az), alt)
             if not self._on_screen(pos, margin=14.0):
                 continue
             if cardinal:
@@ -5091,12 +7838,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
     def _draw_selection_crosshair(self, painter: QPainter, pos: QPointF,
                                   base_radius: float, color: QColor) -> None:
-        """选中标记：4 段圆弧十字 + 2s 呼吸（SWE 选中标记同形）。
+        """选中标记：4 段圆弧十字（静态，不做呼吸缩放）。
 
-        时间取自 self._breath_clock()（monotonic 秒），_refresh_timer 30fps
-        重绘驱动呼吸；纯几何走 selection_crosshair_geometry 以便确定性测试。
+        之前按 2s 呼吸半径，30fps 下满屏标记一涨一缩，像节日跑马灯里
+        一颗颗轮流亮（用户 2026-11-10 实指）。现在几何固定在 t=0，
+        纯几何仍走 selection_crosshair_geometry 以便确定性测试。
         圆头粗线（.figma 设计语言）。"""
-        geo = selection_crosshair_geometry(self._breath_clock(), base_radius)
+        # 静态十字：不做「呼吸」缩放。30fps 下半径一涨一缩，满屏标记看起来
+        # 像节日跑马灯里一颗颗轮流亮（用户 2026-11-10 实指）；对星图来说
+        # 标记只需要稳定可辨，不需要动。
+        geo = selection_crosshair_geometry(0.0, base_radius)
         r = max(1.0, float(geo["radius"]))
         rect = QRectF(pos.x() - r, pos.y() - r, 2.0 * r, 2.0 * r)
         pen = QPen(color, 2)
@@ -5111,11 +7862,19 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
     def _draw_objects(self, painter: QPainter):
         """绘制天空对象（卫星/信号源/干扰源）。"""
+        # 卫星层可单独关（原型 skyToolbar 的 sats）：信号源/干扰源标记
+        # 属于射频语义，不跟着卫星层一起消失。
+        skip_sats = not self._show_satellites
         painter.save()
         for obj in self._objects:
             if not obj.visible or not obj.is_above_horizon():
                 continue
-            pos = self._sky_to_screen(obj.azimuth_deg, obj.elevation_deg)
+            if skip_sats and obj.obj_type == "satellite":
+                continue
+            pos = self._sky_to_screen_finite(obj.azimuth_deg, obj.elevation_deg)
+            if pos is None:
+                # 相机背后：没有可信落点，标记与标签都不画（不兜到中心）。
+                continue
             color = QColor(obj.color) if obj.color else self._colors.get(
                 obj.obj_type, self._colors["custom"])
 
@@ -5162,7 +7921,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                      f"AZ {format_azimuth(obj.azimuth_deg)}",
                      True, 22.0),
                 ]
-                if obj.frequency_hz > 0:
+                if obj.frequency_hz is not None and obj.frequency_hz > 0:
                     lines.append((format_frequency_mhz(obj.frequency_hz),
                                   True, 36.0))
                 self._queue_label_block(0.5, QPointF(pos.x() + 10, pos.y()),
@@ -5196,10 +7955,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 选中对象：4 段圆弧十字 + 2s 呼吸（SWE 选中标记同形）
         if self._hovered_object is not None and self._hovered_object.visible \
                 and self._hovered_object.is_above_horizon():
-            hp = self._sky_to_screen(self._hovered_object.azimuth_deg,
-                                     self._hovered_object.elevation_deg)
-            self._draw_selection_crosshair(
-                painter, hp, 14.0, self._colors["accent"])
+            hp = self._sky_to_screen_finite(self._hovered_object.azimuth_deg,
+                                         self._hovered_object.elevation_deg)
+            if hp is not None:
+                self._draw_selection_crosshair(
+                    painter, hp, 14.0, self._colors["accent"])
         painter.restore()
 
     def _draw_picked_info(self, painter: QPainter):
@@ -5208,8 +7968,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         if not obj:
             self._info_card_rect = None
             self._info_close_rect = None
+            self._info_action_rects = {}
             return
-        pos = self._sky_to_screen(obj.azimuth_deg, obj.elevation_deg)
+        pos = self._sky_to_screen_finite(obj.azimuth_deg, obj.elevation_deg)
+        if pos is None:
+            # 选中的对象转到相机背后：信息卡没有可信锚点，收起而不是钉在正中。
+            self._info_card_rect = None
+            self._info_close_rect = None
+            self._info_action_rects = {}
+            return
 
         # 选中标记（4 段圆弧十字 + 2s 呼吸）由 _draw_objects 统一绘制，
         # 此处不再重复画环，避免双标记。
@@ -5228,28 +7995,36 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return format_utc_time(_jtime.jd_to_unix(jd))
 
         kv = [
-            ("Magnitude (mag)", "—" if info.get("mag") is None
+            ("星等 (mag)", "—" if info.get("mag") is None
              else format_magnitude(info["mag"])),
-            ("Distance (km)", format_distance_km(info.get("dist_km", 0.0))),
-            ("Ra/Dec (hms / °′″)",
+            ("距离 (km)", "—" if info.get("dist_km") is None
+             else format_distance_km(info["dist_km"])),
+            ("赤经/赤纬",
              f"{format_hms_ra(info['ra'])}  {format_dms_deg(info['dec'])}"
              if info.get("ra") is not None else "—"),
-            ("Az/Alt 几何 (Az 0°=N)",
+            ("方位/高度（几何，0°=北）",
              f"{format_azimuth(obj.azimuth_deg)}  "
              f"{format_angle_deg(obj.elevation_deg)}"),
-            ("Rise/Set (UTC)", f"Rise {_hm(rise)}   Set {_hm(sset)}"),
+            ("升起/落下 (UTC)", f"升 {_hm(rise)}   落 {_hm(sset)}"),
         ]
         # 点星即听：该把收音机拧到哪（无则缺省行不画）
-        if info.get("downlink_mhz"):
-            dl = format_frequency_mhz(info['downlink_mhz'] * 1e6, digits=4)
+        dl_mhz = info.get("downlink_mhz")
+        if dl_mhz is not None and dl_mhz > 0:
+            dl = format_frequency_mhz(dl_mhz * 1e6, digits=4)
             if info.get("downlink_mode"):
                 dl += f" ({info['downlink_mode']})"
             kv.append(("Downlink", dl))
+        if info.get("downlink_machine"):
+            kv.append(("发射机库", str(info["downlink_machine"])))
         # TLE 可追溯（B2）：来源 + 历元（有则画，无则如实缺省不画）
         if info.get("tle_epoch"):
             kv.append(("TLE 历元", str(info["tle_epoch"])))
         if info.get("tle_source"):
             kv.append(("TLE 来源", str(info["tle_source"])))
+        # D4：视角锁定语义写进卡内（状态卡在左下角，单看这张卡会漏读）
+        lock_row = self.picked_camera_lock_row(obj.name)
+        if lock_row:
+            kv.append(lock_row)
 
         painter.save()
         painter.setFont(self._font)
@@ -5259,14 +8034,17 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         key_col_w = max(fm.horizontalAdvance(k) for k, _ in kv)
 
         head = [title, kind_label,
-                "Also known as: " + " · ".join(info.get("aliases", [obj.name]))
+                "又名：" + (" · ".join(info.get("aliases") or []) or "—")
                 + (f" · COSPAR {info['cospar']}" if info.get("cospar") else "")]
         widths = [fm.horizontalAdvance(t) for t in head]
         widths += [key_col_w + 10 + fm.horizontalAdvance(v) for _, v in kv]
         if info.get("culture"):
             widths.append(fm.horizontalAdvance(f"星性 {info['culture']}"))
         body_w = max(widths)
-        box_w = body_w + pad * 2 + close_reserve
+        # D3：卫星卡底部要有「接收 / 追踪 / 指向」一排按钮，卡宽至少容纳三格
+        show_actions = (str(getattr(obj, "obj_type", "")) == "satellite")
+        min_w = (3 * 52 + 2 * 6) + pad * 2 + close_reserve
+        box_w = max(body_w + pad * 2 + close_reserve, min_w)
         text_w = box_w - pad * 2 - close_reserve   # 描述换行用的正文宽度
 
         desc_lines: List[str] = []
@@ -5289,7 +8067,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         row_h = 17.0
         n_rows = 3 + len(kv) + (1 if info.get("culture") else 0) \
             + (len(desc_lines) + 1 if desc_lines else 0)
-        box_h = n_rows * row_h + 18
+        action_h = 24.0
+        action_gap = 6.0
+        box_h = n_rows * row_h + 18 \
+            + ((action_h + action_gap) if show_actions else 0.0)
         box_x, box_y = 14.0, 40.0
         bg = QColor(_t.COLORS["card_1"])
         bg.setAlpha(235)
@@ -5337,6 +8118,41 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             for dl in desc_lines:
                 painter.drawText(QPointF(box_x + pad, ty), dl)
                 ty += row_h
+
+        # D3：卡内动作按钮（原型把「追踪 / 接收 / 指向」放在卡里）。
+        # 执行体与左下浮动按钮完全同源：点击只切换同一个 QPushButton 的
+        # 勾选态（信号已接到主窗口），不另造第二条动作链。
+        if show_actions:
+            inner_w = box_w - pad * 2
+            bw = (inner_w - action_gap * 2.0) / 3.0
+            by = box_y + box_h - 8.0 - action_h
+            specs = (
+                ("tune", "接收", self._tune_btn.isEnabled(), False,
+                 _t.COLORS["accent"]),
+                ("track", "追踪", self._track_btn.isEnabled(),
+                 self._track_btn.isChecked(), _t.COLORS["success"]),
+                ("gimbal", "指向", self._gimbal_btn.isEnabled(),
+                 self._gimbal_btn.isChecked(), _t.COLORS["light_accent"]),
+            )
+            rects: Dict[str, QRectF] = {}
+            for i, (key, label, enabled, checked, hi) in enumerate(specs):
+                rect = QRectF(box_x + pad + i * (bw + action_gap),
+                              by, bw, action_h)
+                if not enabled:
+                    fill, fg = _t.COLORS["card_1"], _t.text("disabled")
+                elif checked:
+                    fill, fg = hi, _t.COLORS["bg_dark"]
+                else:
+                    fill, fg = _t.COLORS["card_2"], _t.text("primary")
+                painter.setBrush(QBrush(QColor(fill)))
+                painter.setPen(QPen(QColor(_t.COLORS["gray_400"]), 1))
+                painter.drawRoundedRect(rect, 4, 4)
+                painter.setPen(QColor(fg))
+                painter.drawText(rect, Qt.AlignCenter, label)
+                rects[key] = rect
+            self._info_action_rects = rects
+        else:
+            self._info_action_rects = {}
         painter.restore()
 
     # ------------------------------------------------------------------ #
@@ -5464,7 +8280,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             alt_draw = self._display_alt_deg(alt)
             if alt_draw < 0.0:
                 continue        # 地平线下不画（视高度门，与恒星/月亮同一判据）
-            scr = self._sky_to_screen(az, alt_draw)
+            scr = self._sky_to_screen_finite(az, alt_draw)
+            if scr is None:
+                # 视轴背面：_sky_to_screen 会把它兜到屏幕正中，画出一颗
+                # 假的「中心行星」。宁可这颗不画，也不在中心造假天体。
+                continue
             if not self._on_screen(scr):
                 continue
             mag = getattr(pos_eph, "magnitude", None)
@@ -5540,9 +8360,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             _log.warning("拾取降级：%s", self._pick_degrade, exc_info=True)
         # 恒星候选改由当帧 select_for_view 集合直接给出（见循环尾部）；
         # 不再从 merged_star_index 另取一套坐标。
-        # DSO 图层已画 → 星表里画得出来的都能点（与绘制层同一门：白天/地平/
-        # 星等亮度三条都在下面循环里统一判）。
-        if not self._stars_hidden_by_daylight():
+        # DSO 图层已画 → 星表里画得出来的都能点（可见性开关也须与绘制同门）。
+        # 关闭时不为普通拾取加载/遍历目录；显式选中标记是下面的独立入口。
+        dso_layer_visible = self._show_dso and not self._stars_hidden_by_daylight()
+        if dso_layer_visible:
             # DSO 目录是可选模块（外部边界）：缺模块只记日志 + 状态位，
             # 不把整个星球候选清空；目录内单条数据的编程错误照常抛出。
             try:
@@ -5557,16 +8378,17 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     candidates.append(("dso", e.name, e.ra_deg, e.dec_deg,
                                        dso_magnitude(e),
                                        None if size is None else size / 60.0))
-        # 已选 DSO 有标记环, 可再点中（星表内条目用真实星等；目录外不给点）
+        # 隐层时只保留 _draw_body_info 真正绘制的已选标记，不恢复整颗
+        # DSO 的隐藏符号命中区。坐标同信息卡；原有地平/星等门仍在下面。
         pb = self._picked_body
-        if pb and pb.get("kind") == "dso":
-            ra_d, de_d = pb.get("ra_deg"), pb.get("dec_deg")
-            ent = self._dso_entry(str(pb.get("key")))
-            if ra_d is not None and ent is not None:
-                size = dso_size_arcmin(ent)
-                candidates.append(("dso", ent.name, float(ra_d),
-                                   float(de_d), dso_magnitude(ent),
-                                   None if size is None else size / 60.0))
+        info = self._body_info or {}
+        if not dso_layer_visible and pb and pb.get("kind") == "dso":
+            ra_d, de_d = info.get("ra"), info.get("dec")
+            if ra_d is not None and de_d is not None:
+                ent = self._dso_entry(str(pb.get("key")))
+                if ent is not None:
+                    candidates.append(("dso", ent.name, float(ra_d),
+                                       float(de_d), dso_magnitude(ent), None))
 
         best: Optional[Dict[str, object]] = None
         best_score: Optional[float] = None
@@ -5625,7 +8447,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             # 拾取半径跟随"画出来的大小"：已分辨的行星圆面用圆面半径，
             # 与 _draw_planets 里 disc["r"] >= 2.0 走真实圆面同一条判据。
             limit = max(float(tolerance), r_pick)
-            if kind == "planet" and dia_deg is not None and dia_deg > 0.0:
+            if kind == "dso" and not dso_layer_visible:
+                # 与 _draw_body_info 的静态选中环同半径，而非已隐藏的角大小。
+                limit = max(float(tolerance), breathing_ring_radius(0.0, 16.0))
+            elif kind == "planet" and dia_deg is not None and dia_deg > 0.0:
                 disc = self._planet_screen_disc(az, alt_draw, float(dia_deg))
                 if disc is not None and float(disc["r"]) >= 2.0:
                     limit = max(limit, float(disc["r"]))
@@ -5711,8 +8536,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     alt_draw = float(alt_draw_arr[i])
                     px_i, py_i = float(px_arr[i]), float(py_arr[i])
                 # 与 _draw_stars 同一份 _star_visual（含 LOD 放出的暗星）。
+                # fov 必须一起传：只在绘制层乘增益会变成「画得更大但点不中」。
                 r_pick = self._star_visual(
-                    mag_eff, sel.limit_mag, self._bortle)[0]
+                    mag_eff, sel.limit_mag, self._bortle,
+                    fov_deg=self.view_state.fov_deg)[0]
                 if r_pick <= 0:
                     continue
                 limit = max(float(tolerance), r_pick)
@@ -5744,6 +8571,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                       else f"star@{i}")),
                         "name": name,
                         "hyg_id": hyg,
+                        "hip": int(sel.hip[i]),
                         "ra_deg": float(sel.ra_deg[i]),
                         "dec_deg": float(sel.dec_deg[i]),
                         "vmag": vmag,
@@ -5762,11 +8590,13 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         if body is None:
             self._picked_body = None
             self._body_info = None
+            self._body_info_key = None
             self.update()
             return
         self._hovered_object = None
         self._selected_info = None
         # 选中体不可调谐: 隐藏卫星三件套, 不残留假状态
+        self._info_action_rects = {}
         self._tune_sat_name = None
         self._stop_track_ui()
         self._track_btn.hide()
@@ -5779,7 +8609,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._doppler_label.hide()
         self._tune_refresh_timer.stop()
         self._picked_body = dict(body)
+        # 点中目标也给一声（与准星识别共用 3 秒去重，不连响）。
+        self._maybe_play_identify_sound([self._picked_body])
         self._build_body_info(self._picked_body)
+        self._body_info_key = self._body_context_key()
         self.update()
 
     def _body_rise_set(self, ra_deg: float, dec_deg: float, jd_now: float,
@@ -5819,6 +8652,87 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 break
         return out
 
+    #: 中国星官名不重复进「当前文化星名」行：卡片既有的 ``star_culture``
+    #: 默认中文名已经承担了这一套口径，同一颗星不在一张卡里报两种中文名。
+    _CULTURE_NAME_SKIP = (_constel.SYSTEM_CHINESE,)
+
+    def _culture_names_for_hip(self, hip, max_cultures: int = 3) -> str:
+        """当前开启文化下该 HIP 的星名，形如 ``日本：枢 · 印度：ध्रुवः``。
+
+        只查 ``self.constellation_systems()`` 里的文化；每种文化取一个名字
+        （优先 ``native``，其次 ``zh``/``en``，再退到任意非空字段），最多
+        ``max_cultures`` 个。没有名字、坏数据或异常一律返回空串（卡片少一行
+        而不是整卡报错）。中国星官见 ``_CULTURE_NAME_SKIP``。
+        """
+        try:
+            hip = int(hip)
+        except (TypeError, ValueError):
+            return ""
+        if hip <= 0:
+            return ""
+        try:
+            from mbdsdr_ai.skyengine.sky_culture import names_for_hip
+            enabled = set(self.constellation_systems())
+            all_names = names_for_hip(hip) or {}
+        except Exception:
+            return ""
+        if not isinstance(all_names, dict):
+            return ""
+        try:
+            limit = int(max_cultures)
+        except (TypeError, ValueError):
+            return ""
+        if limit <= 0:
+            return ""
+        bits: List[str] = []
+        for pack_id, entry in all_names.items():
+            if pack_id not in enabled or pack_id in self._CULTURE_NAME_SKIP:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            name = ""
+            for key in ("native", "zh", "en"):
+                value = entry.get(key)
+                if isinstance(value, str) and value.strip():
+                    name = value.strip()
+                    break
+            if not name:
+                for value in entry.values():
+                    if isinstance(value, str) and value.strip():
+                        name = value.strip()
+                        break
+            if not name:
+                continue
+            try:
+                tag = str(_constel.system_info(pack_id).get("tag") or pack_id)
+            except Exception:
+                tag = str(pack_id)
+            bits.append(f"{tag}：{name}")
+            if len(bits) >= limit:
+                break
+        return " · ".join(bits)
+
+    def _body_context_key(self):
+        """信息卡的上下文指纹：时刻（分钟粒度）+ 站址三元组。
+
+        分钟粒度是刻意取舍：1× 实时下每帧时刻都变，按秒重算会让 24 h
+        升降扫描每帧跑一次；跳时（≥1 分钟）和换址仍能立刻识别。
+        """
+        jd = self._current_jd()
+        obs = self._observer or {}
+        return (int(math.floor(jd * 1440.0)), obs.get("lat"), obs.get("lon"),
+                obs.get("alt_m"))
+
+    def _ensure_body_info_current(self) -> None:
+        """跳时/换址后重算选中天体信息卡；上下文未变则复用（不重扫升降）。"""
+        if not self._picked_body:
+            return
+        key = self._body_context_key()
+        if key == self._body_info_key:
+            return
+        self._build_body_info(self._picked_body)
+        self._body_info_key = key
+
     def _build_body_info(self, body: Dict[str, object]) -> None:
         """构建行星信息卡字段 (Stellarium 规格同款行: Mag/Dist/RaDec/AzAlt/
         Visibility)。无值给占位, 不编造。"""
@@ -5833,6 +8747,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             key = str(body.get("key"))
             jd = self._current_jd()
             pos = self._planet_positions(jd).get(key)
+            if pos is None:
+                # 没算过 ≠ 观测到的「不升不落」：缺历表时卡片必须说未知。
+                info["rise_set_unknown"] = "未知（历表缺测，未计算升降）"
             if key == "moon":
                 # 月球走同一条历表（compute_all 含 moon）与同一张信息卡骨架，
                 # 但它不是行星：标题给中文"月亮"、类别标"Moon"。_PLANET_STYLE
@@ -5881,13 +8798,13 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 info["set"] = rs["set_jd"]
         elif kind == "star":
             if body.get("ra_deg") is not None:
-                # 全天星表选中：数据全部来自当帧 select_for_view 行，
+                # 全天星表选中：数据来自当帧 select_for_view 或搜索结果行，
                 # 不另查第二套坐标/第二份星等。
                 name = str(body.get("name") or "")
                 label = name if name else f"HYG {body.get('hyg_id')}"
                 c = _stars.star_culture(name) if name else None
                 info["title"] = c["zh"] if c else label
-                info["kind_label"] = "Star"
+                info["kind_label"] = "恒星"
                 info["aliases"] = [name] if name else []
                 info["mag"] = float(body["vmag"])
                 info["ra"] = float(body["ra_deg"])
@@ -5905,6 +8822,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 con = _constel.CONSTELLATION_NAMES.get(str(body.get("con") or ""), "")
                 if con:
                     desc_bits.append(f"星座 {con}")
+                culture_names = self._culture_names_for_hip(body.get("hip"))
+                if culture_names:
+                    desc_bits.append(culture_names)
                 if c and c.get("note"):
                     desc_bits.append(c["note"])
                 desc_bits.append("HYG v4.1")
@@ -5916,7 +8836,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 if star is not None:
                     c = _stars.star_culture(name)
                     info["title"] = c["zh"] if c else name
-                    info["kind_label"] = "Star"
+                    info["kind_label"] = "恒星"
                     info["aliases"] = [name]
                     info["mag"] = float(star.vmag)
                     info["ra"] = float(star.ra_deg)
@@ -5957,6 +8877,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 size = dso_size_arcmin(entry)
                 bits = [("角大小 " + format_arcmin(size)) if size is not None
                         else "角大小 未知"]
+                dist_ly = dso_distance_ly(entry)
+                if dist_ly is not None:
+                    bits.append(
+                        f"距离 约 {format_dso_distance_ly(dist_ly)} 光年"
+                        f"（目录视差）")
                 if str(dso_type) == "galaxy":
                     ratio = dso_axis_ratio(entry)
                     src = dso_axis_ratio_source(entry)
@@ -5966,6 +8891,12 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                         tag = ("目录" if src == AXIS_RATIO_SOURCE_CATALOG
                                else "估计")
                         bits.append(f"轴比 {ratio:.2f}（{tag}）")
+                    # 只有目录给出位置角时才写；缺失不占位（轴比未知已够）。
+                    pa = dso_position_angle(entry)
+                    if pa is not None:
+                        digits = 0 if pa.is_integer() else 1
+                        bits.append(
+                            f"长轴方向 {format_angle_deg(pa, digits)}（目录）")
                 if mag is None:
                     bits.append("星等未知")
                 bits.append("公开星表数据")
@@ -5989,6 +8920,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     info["ra"], info["dec"] = float(ra_s), float(de_s)
                 except (TypeError, ValueError):
                     pass
+            if info["ra"] is None or info["dec"] is None:
+                # 缺太阳历表时根本没做 24h 扫描，不能报成「拱极或不可见」。
+                info["rise_set_unknown"] = "未知（太阳历表缺测，未计算升降）"
             dist_au = s.get("distance_au")
             if dist_au:
                 info["dist_text"] = format_distance_au(float(dist_au), digits=5)
@@ -6018,11 +8952,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
     def _draw_body_info(self, painter: QPainter):
         """行星/恒星/DSO 信息卡: 与卫星卡同骨架 (Stellarium 规格)。"""
+        # 跳时/换址后先让卡片跟上当前历表与站址，再取绘制数据。
+        self._ensure_body_info_current()
         body = self._picked_body
         info = self._body_info or {}
         if not body or not info:
             self._info_card_rect = None
             self._info_close_rect = None
+            self._info_action_rects = {}
+            self._ask_rect = None
             return
         # 高亮环: 实时位置重算 (快转时跟着走)
         gs = self._ground_station()
@@ -6032,11 +8970,14 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 v = j2000_to_altaz(vec_from_radec(info["ra"], info["dec"]),
                                    gs, self._current_jd())
                 az, alt = azalt_from_vec(v)
-                pos = self._sky_to_screen(az,
-                                          max(self._display_alt_deg(alt), -2.0))
-                # 选中呼吸环（SWE 月/行星标记同形：2s 一吸一呼的虚线环）；
-                # 卫星用 4 段十字（_draw_selection_crosshair），天体用呼吸环区分。
-                rr = max(1.0, breathing_ring_radius(self._breath_clock(), 16.0))
+                # None = 选中天体在视轴背面：不兜到中心画假环，信息卡照常出。
+                pos = self._sky_to_screen_finite(
+                    az, max(self._display_alt_deg(alt), -2.0))
+            except Exception:
+                pos = None
+            if pos is not None:
+                # 选中环同样是静态的：不再按 2s 呼吸缩放（理由同上）。
+                rr = max(1.0, breathing_ring_radius(0.0, 16.0))
                 pen = QPen(self._colors["accent"], 2, Qt.DashLine)
                 pen.setCapStyle(Qt.RoundCap)
                 painter.save()
@@ -6044,8 +8985,6 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 painter.setBrush(Qt.NoBrush)
                 painter.drawEllipse(pos, rr, rr)
                 painter.restore()
-            except Exception:
-                pass
 
         _t = tokens()
 
@@ -6055,19 +8994,34 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return format_utc_time(_jtime.jd_to_unix(jd))
 
         rise = info.get("rise"); sset = info.get("set")
-        if rise is None and sset is None:
+        if info.get("rise_set_unknown"):
+            vis = str(info["rise_set_unknown"])
+        elif rise is None and sset is None:
             vis = "24h 内无升降 (拱极或不可见)"
         else:
-            vis = f"Rise {_hm(rise)}   Set {_hm(sset)}"
+            vis = f"升 {_hm(rise)}   落 {_hm(sset)}"
+        # 实时方位/高度必须在算卡宽之前求出：kv 里若先塞占位符 "—"，
+        # box_w 按 "—" 算，绘制时再换成 "323.5° NW 几何…/视(折射)…"
+        # 就会把这一行右端切掉（用户点名的「那一行字儿被切掉了」）。
+        azalt_text = "—"
+        if gs is not None and info.get("ra") is not None:
+            try:
+                from mbdsdr_ai.celestial_geometry import azalt_from_vec
+                vv = j2000_to_altaz(vec_from_radec(info["ra"], info["dec"]),
+                                    gs, self._current_jd())
+                az, alt = azalt_from_vec(vv)
+                azalt_text = f"{format_azimuth(az)}  {self._format_alt_pair(alt)}"
+            except Exception:
+                azalt_text = "—"
         kv = [
-            ("Magnitude (mag)", "—" if info.get("mag") is None
+            ("星等 (mag)", "—" if info.get("mag") is None
              else format_magnitude(info["mag"])),
-            ("Distance", str(info.get("dist_text") or "—")),
-            ("Ra/Dec (hms / °′″)",
+            ("距离", str(info.get("dist_text") or "—")),
+            ("赤经/赤纬",
              f"{format_hms_ra(info['ra'])}  {format_dms_deg(info['dec'])}"
              if info.get("ra") is not None else "—"),
-            ("Az/Alt (视/几何, Az 0°=N)", "—"),   # 实时值在绘制循环尾部刷新
-            ("Rise/Set (UTC)" + (f" · {info['rise_set_frame']}"
+            ("方位/高度（视/几何，0°=北）", azalt_text),
+            ("升起/落下 (UTC)" + (f" · {info['rise_set_frame']}"
                                  if info.get("rise_set_frame") else ""), vis),
         ]
 
@@ -6079,7 +9033,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         key_col_w = max(fm.horizontalAdvance(k) for k, _ in kv)
 
         head = [str(info.get("title") or ""), str(info.get("kind_label") or ""),
-                "Also known as: " + " · ".join(info.get("aliases") or ["—"])]
+                "又名：" + " · ".join(info.get("aliases") or ["—"])]
         widths = [fm.horizontalAdvance(t) for t in head]
         widths += [key_col_w + 10 + fm.horizontalAdvance(v) for _, v in kv]
         raw_desc = str(info.get("desc") or "")
@@ -6105,7 +9059,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 desc_lines[-1] = desc_lines[-1].rstrip("。，,;； ") + " …"
 
         row_h = 17.0
-        n_rows = 3 + len(kv) + (len(desc_lines) + 1 if desc_lines else 0)
+        # 多留一行给「问模型」入口：点完星之后往哪走，不能是个死胡同
+        n_rows = 3 + len(kv) + (len(desc_lines) + 1 if desc_lines else 0) + 1
         box_h = n_rows * row_h + 18
         box_x, box_y = 14.0, 40.0
         bg = QColor(_t.COLORS["card_1"])
@@ -6136,20 +9091,12 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         key_pen = QColor(_t.COLORS["gray_300"])
         val_pen = QColor(_t.COLORS["text_primary"])
         for idx, (k, v) in enumerate(kv):
-            if k.startswith("Az/Alt (视/几何"):
-                # 实时坐标: 与行星标记同一坐标链现算；两个口径同时给出：
-                # 绘制位置用视高度，几何高度保留给指向/对照。
-                v = "—"
-                if gs is not None and info.get("ra") is not None:
-                    try:
-                        from mbdsdr_ai.celestial_geometry import azalt_from_vec
-                        vv = j2000_to_altaz(vec_from_radec(info["ra"],
-                                                           info["dec"]),
-                                            gs, self._current_jd())
-                        az, alt = azalt_from_vec(vv)
-                        v = f"{format_azimuth(az)}  {self._format_alt_pair(alt)}"
-                    except Exception:
-                        v = "—"
+            # 键名中文化后判据必须跟着改：原来写死英文前缀 "Az/Alt (视/几何"，
+            # 改名后这一行永远显示 "—"，点了星却看不到它此刻在天上哪儿。
+            if k.startswith(("方位/高度", "Az/Alt")):
+                # 用预计算的实时坐标（同一坐标链，几何/视高度两个口径），
+                # 卡宽已按这个真实长度算过，不会再裁字。
+                v = azalt_text
             painter.setPen(key_pen)
             painter.drawText(QPointF(box_x + pad, ty), k)
             painter.setPen(val_pen)
@@ -6164,8 +9111,35 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 ty += row_h
         painter.restore()
 
+        # 「问模型」入口：只是把问题填进对话栏，用户按回车才发。
+        # 不自动执行、不预制向导 —— 能力而非流程（用户 2026-11-04 铁律）。
+        title = str(info.get("title") or "这颗星")
+        ask = "问模型：%s 有什么故事？   ›" % title
+        ask_rect = QRectF(box_x + pad, ty + 2, text_w, row_h + 6)
+        painter.save()
+        ask_bg = QColor(self._colors["accent"])
+        ask_bg.setAlpha(38)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(ask_bg))
+        painter.drawRoundedRect(ask_rect, 4, 4)
+        painter.setPen(QColor(self._colors["accent"]))
+        f_ask = QFont(self._font)
+        f_ask.setPointSize(max(8, f_ask.pointSize() - 1))
+        painter.setFont(f_ask)
+        painter.drawText(ask_rect.adjusted(8, 0, -4, 0),
+                         int(Qt.AlignLeft | Qt.AlignVCenter), ask)
+        painter.restore()
+        self._ask_rect = ask_rect
+
     @staticmethod
-    def _parse_distance_km(obj: SkyObject) -> float:
+    def _parse_distance_km(obj: SkyObject) -> Optional[float]:
+        """从对象文案读距离（**兜底路径**）；读不到返回 None。
+
+        主路径是 ``SkyObject.range_km``（sgp4 原值，见 ``_build_selected_info``）；
+        这里只服务「外部 set_objects 只喂了 description」的兼容场景。文案由
+        ``format_satellite_description`` 生成时必含「距离 X km」，缺这行就返回
+        None，信息卡显示「—」，绝不拿 0.00 km 冒充。
+        """
         import re
         m = re.search(r"距离\s*([0-9,]+(?:\.[0-9]+)?)\s*km",
                       obj.description or "")
@@ -6174,40 +9148,68 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 return float(m.group(1).replace(",", ""))
             except ValueError:
                 pass
-        return 0.0
+        return None
 
     @staticmethod
-    def _estimate_doppler_hz(obj: SkyObject) -> float:
-        if obj.frequency_hz <= 0:
-            return 0.0
-        import re
-        v_rel = 0.0
-        m = re.search(r"径向速度\s*([+-]?[0-9.]+)\s*km/s",
-                      obj.description or "")
-        if m:
-            v_rel = float(m.group(1)) * 1000.0
-        else:
-            m = re.search(r"v_rel\s*=?\s*(-?[0-9.]+)\s*m/s", obj.description or "")
+    def _estimate_doppler_hz(obj: SkyObject) -> Optional[float]:
+        """多普勒偏移 (Hz)；频率未登记或径向速度未知时返回 None。
+
+        径向速度优先取 ``obj.range_rate_kms``（sgp4 原值，全精度）。
+        文本正则只是**兜底**（兼容只喂了 description 的外部构造路径），
+        它只能拿到 2 位小数，不再是主路径。
+        """
+        hz = obj.frequency_hz
+        if hz is None or hz <= 0:
+            return None
+        rr = getattr(obj, "range_rate_kms", None)
+        if rr is None:
+            import re
+            m = re.search(r"径向速度\s*([+-]?[0-9.]+)\s*km/s",
+                          obj.description or "")
             if m:
-                v_rel = float(m.group(1))
+                try:
+                    rr = float(m.group(1))
+                except ValueError:
+                    rr = None
+            if rr is None:
+                m = re.search(r"v_rel\s*=?\s*(-?[0-9.]+)\s*m/s",
+                              obj.description or "")
+                if m:
+                    try:
+                        rr = float(m.group(1)) / 1000.0
+                    except ValueError:
+                        rr = None
+        if rr is None:
+            return None
         c = 299792458.0
-        return -v_rel * obj.frequency_hz / c
+        return -float(rr) * 1000.0 * hz / c
 
     def _draw_antenna_beam(self, painter: QPainter):
+        # 沉浸态不画波束：星象仪是"看天"，未跟踪时的默认指向块（正北 45°）
+        # 在画面正中糊一块灰色四边形，会被误读成渲染故障。
+        if self._immersive:
+            return
+        if not getattr(self._antenna, "has_pointing", False):
+            return
         if self._antenna.elevation_deg <= 0:
             return
-        painter.save()
         half_bw = self._antenna.beamwidth_deg / 2.0
+        # 背向相机的角点投影是 inf，_sky_to_screen 会兜到屏幕正中——四个角
+        # 全兜到同一点就退化成一个「中心的灰块」。这里改用 finite 版本，
+        # 任一角点不可投影就整块不画（宁缺，不造假）。
         corners = [
-            self._sky_to_screen(self._antenna.azimuth_deg - half_bw,
-                                self._antenna.elevation_deg + half_bw),
-            self._sky_to_screen(self._antenna.azimuth_deg + half_bw,
-                                self._antenna.elevation_deg + half_bw),
-            self._sky_to_screen(self._antenna.azimuth_deg + half_bw,
-                                max(0, self._antenna.elevation_deg - half_bw)),
-            self._sky_to_screen(self._antenna.azimuth_deg - half_bw,
-                                max(0, self._antenna.elevation_deg - half_bw)),
+            self._sky_to_screen_finite(self._antenna.azimuth_deg - half_bw,
+                                       self._antenna.elevation_deg + half_bw),
+            self._sky_to_screen_finite(self._antenna.azimuth_deg + half_bw,
+                                       self._antenna.elevation_deg + half_bw),
+            self._sky_to_screen_finite(self._antenna.azimuth_deg + half_bw,
+                                       max(0, self._antenna.elevation_deg - half_bw)),
+            self._sky_to_screen_finite(self._antenna.azimuth_deg - half_bw,
+                                       max(0, self._antenna.elevation_deg - half_bw)),
         ]
+        if any(c is None for c in corners):
+            return
+        painter.save()
         painter.setBrush(QBrush(self._colors["antenna_beam"]))
         painter.setPen(Qt.NoPen)
         path = QPainterPath()
@@ -6219,10 +9221,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.restore()
 
     def _draw_antenna_pointer(self, painter: QPainter):
+        # 沉浸态（星象仪）：未跟踪时的默认指向（正北 45°）会被误读成渲染故障
+        # ——正中一个「十字 + 圆点」，正是用户报的"一根竖线中间一个点"。
+        # 波束层早已为同一原因在沉浸态主动不画，指针层必须同一道守卫。
+        if self._immersive:
+            return
+        if not getattr(self._antenna, "has_pointing", False):
+            return
         if self._antenna.elevation_deg <= 0:
             return
-        pos = self._sky_to_screen(self._antenna.azimuth_deg,
-                                  self._antenna.elevation_deg)
+        # 天线指向在视轴背面时，_sky_to_screen 会把人指向兜到屏幕正中，画成
+        # 「一根竖线 + 中心圆点」——这正是用户报的"中间总有一根线带个点"。
+        # 指向不在当前视场就如实不画。
+        pos = self._sky_to_screen_finite(self._antenna.azimuth_deg,
+                                         self._antenna.elevation_deg)
+        if pos is None or not self._on_screen(pos, margin=16):
+            return
         painter.save()
         painter.setPen(QPen(self._colors["antenna"], 2))
         s = 12
@@ -6246,9 +9260,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     def _draw_trajectories(self, painter: QPainter):
         """卫星轨迹（半透明虚线，端部淡出）。
 
-        只画地平线以上的可见段（el<=0 断开）；端部 ~15% 段数做
-        alpha 渐入/渐出（Stellarium 轨道线端部淡出同效果），中段满
-         alpha=110。逐段插 alpha，n 段 n-1 条线段。
+        只画地平线以上的可见段：按 ``split_visible_track`` 把序列拆成若干段，
+        每段两端精确截到 el=0（不再"滤掉地平以下点后连折线"，那会在落/升之间
+        拉出横跨天空的直弦）。端部 ~15% 段数做 alpha 渐入/渐出，中段满
+        alpha=110。逐段插 alpha，n 段 n-1 条线段。
         """
         painter.save()
         for name, points in self._trajectories.items():
@@ -6259,23 +9274,39 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 if obj.name == name:
                     color = QColor(obj.color) if obj.color else color
                     break
-            seg = []
-            for az, el in points:
-                if el <= 0:
-                    continue
-                seg.append(self._sky_to_screen(az, el))
-            if len(seg) < 2:
-                continue
-            n = len(seg)
-            for i in range(n - 1):
-                a = _traj_alpha(i, n)
-                c = QColor(color.red(), color.green(), color.blue(), a)
-                painter.setPen(QPen(c, 1, Qt.DashLine))
-                painter.drawLine(seg[i], seg[i + 1])
+            for run in split_visible_track(points):
+                # 逐点投影；背向相机的点（视轴背面）在 _sky_to_screen 下会
+                # 被兜到屏幕正中，若直接连线就会出现「所有轨迹汇聚到中心一点」
+                # 的假图案。这里在 None 处断开，绝不跨背后连线。
+                seg = []
+                for az, el in run:
+                    p = self._sky_to_screen_finite(az, el)
+                    if p is None:
+                        if len(seg) >= 2:
+                            self._draw_traj_run(painter, seg, color)
+                        seg = []
+                        continue
+                    seg.append(p)
+                if len(seg) >= 2:
+                    self._draw_traj_run(painter, seg, color)
         painter.restore()
 
+    def _draw_traj_run(self, painter: QPainter, seg: List[QPointF],
+                       color: QColor) -> None:
+        """画一段连续可投影的轨迹（端部淡出，中段满 alpha）。"""
+        n = len(seg)
+        for i in range(n - 1):
+            a = _traj_alpha(i, n)
+            c = QColor(color.red(), color.green(), color.blue(), a)
+            painter.setPen(QPen(c, 1, Qt.DashLine))
+            painter.drawLine(seg[i], seg[i + 1])
+
     def _draw_heatmap(self, painter: QPainter):
-        """热力图：仅当外部喂入真实射频扫描数据时才绘制。"""
+        """热力图：仅当外部喂入真实射频扫描数据时才绘制。
+
+        由 paintEvent 在 ``_show_heatmap`` 为真时调用（``set_heatmap`` 按
+        数据是否为空同步该标志）；本层不再自持第二道开关。
+        """
         if not self._heatmap:
             return
         painter.save()
@@ -6283,7 +9314,13 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         for cell in self._heatmap:
             if cell.elevation_deg <= 0:
                 continue
-            pos = self._sky_to_screen(cell.azimuth_deg, cell.elevation_deg)
+            pos = self._sky_to_screen_finite(cell.azimuth_deg,
+                                             cell.elevation_deg)
+            if pos is None:
+                continue        # 视轴背面：兜到中心会变成一堆假热点
+            # 完全在视口外的不提交（半径 15px，边缘部分可见仍保留）
+            if not self._on_screen(pos, 15.0):
+                continue
             norm = max(0.0, min(1.0, (cell.signal_db + 100) / 70))
             lo, mid, hi = (self._colors["heatmap_low"],
                            self._colors["heatmap_mid"],
@@ -6302,12 +9339,308 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             painter.drawEllipse(pos, 15, 15)
         painter.restore()
 
+    def _immersive_card_geometry(self) -> dict:
+        """沉浸态读数卡的几何 + 内容（绘制与浮层避让的唯一事实源）。
+
+        主窗口要让 AI 回复卡避开这块卡片，而窗口刚 resize、还没重绘时
+        ``_immersive_card_rect`` 仍是上一个尺寸的旧值——所以几何必须能独立
+        算出来，不能只信上一次 paint 留下的矩形（实测 1600→1000 时避让失效，
+        回复卡直接压在「时间/位置/星等」上）。
+        """
+        # 时钟跟时间引擎走：时间穿梭 / ☾ 今夜 下还写墙钟就是假读数。
+        # 与 IDE 状态卡同一判据：模拟时刻与真实时刻分叉就显式标「模拟」。
+        now_unix = self._engine_unix()
+        clock = format_local_time(now_unix, fmt="%H:%M")
+        if abs(now_unix - time.time()) > 2.0:
+            clock += " · 模拟"
+        # 日期必须跟着时间引擎走：能跳到任意一天时，只写 "20:00 · 模拟"
+        # 会让人分不清是今晚还是三个月后的那晚。星期用中文，不靠系统 locale。
+        try:
+            _local = datetime.fromtimestamp(now_unix)
+            date_text = (f"{_local.year}-{_local.month:02d}-{_local.day:02d}"
+                         f" 周{'一二三四五六日'[_local.weekday()]}")
+        except (OverflowError, OSError, ValueError):
+            date_text = ""
+        place = ("示例位置 · 未校准" if self._site_note
+                 else format_observer_chip(self._observer))
+        hidden = self._stars_hidden_by_daylight()
+        if self._site_note and self._sun_alt_deg() is None:
+            # 示例位置历表没就绪：说「没算出来」，别冒充「白天」
+            stars = "天色未算 · 暂不显示星"
+        else:
+            stars = star_catalog_status_text(self._star_sel, hidden)
+        sun_alt = self._sun["alt"] if self._sun else None
+        phase = (sky_phase_word(self._display_alt_deg(sun_alt))
+                 if sun_alt is not None else "—")
+        rows = (("位置", place), ("星空", stars), ("天色", phase))
+
+        f_big = QFont(self._font)
+        f_big.setPointSize(15)
+        f_small = QFont(self._font)
+        f_small.setPointSize(9)
+        fm_big = QFontMetrics(f_big)
+        fm_small = QFontMetrics(f_small)
+        text_w = fm_big.horizontalAdvance(clock)
+        text_w = max(text_w, fm_small.horizontalAdvance(date_text) + 14)
+        for k, v in rows:
+            text_w = max(text_w,
+                         fm_small.horizontalAdvance(f"{k}  {v}") + 14)
+        card_w = min(max(196.0, float(text_w) + 30.0),
+                     max(120.0, float(self.width()) - 24.0))
+        row_h = 18.0
+        # 操作提示改放画面底边的角标（_draw_bottom_chips），不占信息卡：
+        # 地平线以下那片黑色正好用来承载"能干什么"，卡片也不再被压。
+        # 时钟下面多一行日期（16px），行序：时钟 → 日期 → 位置/星空/天色。
+        card_h = 26.0 + 16.0 + row_h * len(rows) + 8.0
+        x = 12.0
+        y = max(12.0, float(self.height()) - card_h - 12.0)
+        return {"clock": clock, "date_text": date_text, "rows": rows,
+                "f_big": f_big, "f_small": f_small, "row_h": row_h,
+                "rect": QRectF(x, y, card_w, card_h)}
+
+    def immersive_card_rect(self) -> QRectF:
+        """左下读数卡当前占用矩形（布局避让用；尺寸随窗口变，随时可算）。"""
+        try:
+            return QRectF(self._immersive_card_geometry()["rect"])
+        except Exception:  # pragma: no cover - 字体/历表异常不外溢到布局
+            return QRectF()
+
+    def _draw_immersive_card(self, painter: QPainter) -> None:
+        """沉浸态左下紧凑卡：现在几点 / 我在哪 / 头顶几颗星 / 什么天色。
+
+        星象仪是给"不懂星象仪原理的人"用的界面，读数只回答最朴素的问题；
+        视轴、受晒、调谐、数据源这些工程读数留在 IDE 形态的完整状态卡里，
+        不在这里挤掉星空。数值全部走既有格式化函数，不另拼一套口径。
+        """
+        painter.save()
+        _t = tokens()
+        # 卡片底恒为深色半透明：文字不跟天色走（见 _card_ink）。
+        ink = self._card_ink()
+        label_col = QColor(_t.COLORS["gray_100"])
+        # 沉浸卡没有任何可滚动内容：清掉旧拾取矩形，免得滚轮/点击在空白处
+        # 命中一张已经不在屏幕上的卡。
+        self._status_card_rect = QRectF()
+
+        geo = self._immersive_card_geometry()
+        clock = geo["clock"]
+        date_text = geo["date_text"]
+        rows = geo["rows"]
+        f_big = geo["f_big"]
+        f_small = geo["f_small"]
+        row_h = geo["row_h"]
+        rect = geo["rect"]
+        x, y, card_w, card_h = rect.x(), rect.y(), rect.width(), rect.height()
+
+        # 单独记一份给底部角标避让；_status_card_rect 仍保持空（沉浸卡
+        # 不参与滚轮/点选拾取），两件事别混在一个矩形里。
+        self._immersive_card_rect = QRectF(rect)
+        bg = QColor(_t.COLORS["card_2"])
+        bg.setAlpha(150)
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(QColor(_t.COLORS["gray_400"]), 1))
+        painter.drawRoundedRect(QRectF(x, y, card_w, card_h), 8, 8)
+
+        painter.setFont(f_big)
+        painter.setPen(ink)
+        painter.drawText(QRectF(x + 14.0, y + 6.0, card_w - 28.0, 24.0),
+                         int(Qt.AlignLeft | Qt.AlignVCenter), clock)
+        painter.setFont(f_small)
+        if date_text:
+            painter.setPen(label_col)
+            painter.drawText(QRectF(x + 14.0, y + 28.0, card_w - 28.0, 16.0),
+                             int(Qt.AlignLeft | Qt.AlignVCenter), date_text)
+        cy = y + 46.0
+        for k, v in rows:
+            painter.setPen(label_col)
+            painter.drawText(QRectF(x + 14.0, cy, 48.0, row_h),
+                             int(Qt.AlignLeft | Qt.AlignVCenter), k)
+            painter.setPen(ink)
+            painter.drawText(QRectF(x + 68.0, cy, card_w - 82.0, row_h),
+                             int(Qt.AlignLeft | Qt.AlignVCenter), v)
+            cy += row_h
+        painter.restore()
+        # 地平线以下的空间不是"留白"，是给人的落脚处：操作提示与视野
+        # 状态贴底边放（对齐原型 .corner-chip.loc / .corner-chip.time）。
+        self._draw_bottom_chips(painter)
+
+    def _draw_bottom_chips(self, painter: QPainter) -> None:
+        """底部角标：把操作提示与"现在能看多宽"放到下方空白区。
+
+        用户原话：「『全天 160 度』啥意思？我没明白，它不得往下放吗？
+        中下面那么大空，你是一点儿都没看吗？」——所以不写 FOV 度数，
+        用中文说人话；也不再浮在信息卡上方，改贴画面底边。
+        """
+        y = float(self.height()) - 34.0
+        if y < 4.0:
+            return
+        _t = tokens()
+        painter.save()
+        f = QFont(self._font)
+        f.setPointSize(9)
+        painter.setFont(f)
+        fm = QFontMetrics(f)
+        ink = QColor(_t.COLORS["gray_100"])
+        bg = QColor(_t.COLORS["card_2"])
+        bg.setAlpha(175)
+
+        def chip(text: str, x: float) -> float:
+            w = float(fm.horizontalAdvance(text)) + 30.0
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(bg))
+            painter.drawRoundedRect(QRectF(x, y, w, 24.0), 12.0, 12.0)
+            painter.setPen(ink)
+            painter.drawText(QRectF(x, y, w, 24.0),
+                             int(Qt.AlignCenter), text)
+            return w
+
+        hint = "拖动看天 · 滚轮缩放 · 点星星看详情"
+        hw = float(fm.horizontalAdvance(hint)) + 30.0
+        hx = max(8.0, (float(self.width()) - hw) / 2.0)
+        # 窄栏时左下信息卡会一直伸到底边，居中的提示条正好压在卡上
+        # （2026-11-10 真机截图：时间/位置文字与"拖动看天"叠成一团）。
+        # 先试着挪到卡的右边，右边放不下就整行抬到卡上方；都不行就不画。
+        card = (getattr(self, "_immersive_card_rect", None)
+                or getattr(self, "_status_card_rect", None))
+        if card is not None and card.isValid():
+            if QRectF(hx, y, hw, 24.0).intersects(card):
+                right = card.right() + 8.0
+                if right + hw <= float(self.width()) - 8.0:
+                    hx = right
+                elif card.top() - 30.0 >= 4.0:
+                    y = card.top() - 30.0
+                else:
+                    hint = ""
+        if hint:
+            chip(hint, hx)
+        # 「视野：整片天 / 拉近看」已并入右下 ⊖⊕ 控件（同一角落只留一处
+        # 视图状态）。此前两者都画在底边右侧且矩形几乎完全重合，实拍是
+        # 「视野：拉近看」压在 ⊖⊕ 按钮上的乱码；信息也重复了一遍。
+        painter.restore()
+
+    def _draw_unlocated_state(self, painter: QPainter) -> None:
+        """未定位空态（仅星象仪沉浸态）：把「一片空蓝」变成看得懂的天穹。
+
+        诚实红线：没有观测站就算不出真实方位/高度，所以这里**一颗天体都
+        不画**，只画圆形视场与地平大圆这类视角几何（走真实球面投影，
+        不依赖站址），再给一个「先看看示例天空」能力位。用户不点，绝不
+        偷偷塞默认坐标——能力而非流程，也不冒充"我的位置"。
+        """
+        self._preview_rect = None
+        self._location_rect = None
+        if (not self._immersive or self._observer is not None
+                or self._site_note):
+            return
+        w, h = float(self.width()), float(self.height())
+        cx, cy = w / 2.0, h * 0.46
+        radius = min(w * 0.32, h * 0.38)
+        if radius < 100.0 or w < 420.0:
+            return
+        _t = tokens()
+        painter.save()
+
+        # 1) 圆形视场轮廓（天圆地圆；只是视场边界，不是天体）
+        ring = QColor(_t.COLORS["gray_400"])
+        ring.setAlpha(120)
+        painter.setPen(QPen(ring, 1.2))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawEllipse(QPointF(cx, cy), radius, radius)
+
+        # 2) 地平大圆弧：alt=0 逐点走同一个球面投影核，视界外断开
+        horizon = QColor(_t.COLORS["gray_300"])
+        horizon.setAlpha(110)
+        painter.setPen(QPen(horizon, 1.4))
+        pts = [self._sky_to_screen_finite(float(i % 360), 0.0)
+               for i in range(0, 361, 3)]
+        for a, b in zip(pts, pts[1:]):
+            if a is not None and b is not None:
+                painter.drawLine(a, b)
+
+        # 3) 方位字：视角方向，不是天体位置
+        f_az = QFont(self._font)
+        f_az.setPointSize(9)
+        painter.setFont(f_az)
+        painter.setPen(QColor(_t.COLORS["gray_200"]))
+        for az, letter in ((0.0, "北"), (90.0, "东"),
+                           (180.0, "南"), (270.0, "西")):
+            p = self._sky_to_screen_finite(az, 0.0)
+            if p is not None and 20 <= p.x() <= w - 20 and 20 <= p.y() <= h - 20:
+                painter.drawText(QRectF(p.x() - 18, p.y() - 11, 36, 22),
+                                 int(Qt.AlignCenter), letter)
+
+        # 4) 说明卡 + 能力按钮
+        card_w = min(400.0, w - 48.0)
+        card_h = 172.0
+        card_x = (w - card_w) / 2.0
+        card_y = cy - card_h / 2.0 + radius * 0.10
+        bg = QColor(_t.COLORS["card_2"])
+        bg.setAlpha(232)
+        painter.setPen(QPen(QColor(_t.COLORS["gray_400"]), 1))
+        painter.setBrush(QBrush(bg))
+        painter.drawRoundedRect(QRectF(card_x, card_y, card_w, card_h), 12, 12)
+
+        f_title = QFont(self._font)
+        f_title.setPointSize(14)
+        f_title.setBold(True)
+        painter.setFont(f_title)
+        painter.setPen(self._card_ink())
+        painter.drawText(QRectF(card_x + 18, card_y + 12, card_w - 36, 28),
+                         int(Qt.AlignLeft | Qt.AlignVCenter), "这片天还没定位")
+
+        f_body = QFont(self._font)
+        f_body.setPointSize(9)
+        painter.setFont(f_body)
+        painter.setPen(QColor(_t.COLORS["gray_100"]))
+        painter.drawText(QRectF(card_x + 18, card_y + 44, card_w - 36, 56),
+                         int(Qt.AlignLeft | Qt.AlignTop),
+                         "接上 GNSS，或直接选一个地点，\n"
+                         "就能看到你头顶此刻真实的星空。\n"
+                         "天还亮着？点右上 ☾ 今夜 切到天黑。")
+
+        # 两枚能力位并排：示例天空（明确标注的示例站址）/ 直接选地点。
+        # 空态文案原本写"在设置里填经纬度"，可星象仪是全屏的，设置根本不在
+        # 视野里；这里给出和右上「📍 地点」同一个落点。
+        accent = QColor(self._colors["accent"])
+        fill = QColor(accent)
+        fill.setAlpha(46)
+        gap = 10.0
+        btn_w = (card_w - 36.0 - gap) / 2.0
+        btn = QRectF(card_x + 18, card_y + 112, btn_w, 32)
+        painter.setPen(QPen(accent, 1))
+        painter.setBrush(QBrush(fill))
+        painter.drawRoundedRect(btn, 6, 6)
+        f_btn = QFont(self._font)
+        f_btn.setPointSize(10)
+        painter.setFont(f_btn)
+        painter.setPen(accent)
+        painter.drawText(btn, int(Qt.AlignCenter), "先看看示例天空  ›")
+        self._preview_rect = btn
+
+        loc_btn = QRectF(card_x + 18 + btn_w + gap, card_y + 112, btn_w, 32)
+        painter.setPen(QPen(QColor(_t.COLORS["gray_400"]), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(loc_btn, 6, 6)
+        painter.setPen(QColor(_t.COLORS["gray_100"]))
+        painter.drawText(loc_btn, int(Qt.AlignCenter), "📍 选地点")
+        self._location_rect = loc_btn
+
+        f_note = QFont(self._font)
+        f_note.setPointSize(8)
+        painter.setFont(f_note)
+        painter.setPen(QColor(_t.COLORS["gray_300"]))
+        painter.drawText(QRectF(card_x + 18, card_y + 148, card_w - 36, 16),
+                         int(Qt.AlignCenter),
+                         "示例位置会全程标注，不会当成你的位置")
+        painter.restore()
+
     def _draw_info_overlay(self, painter: QPainter):
         """左下角信息卡片。
 
         内容高度超过视口可用高度时只滚动、不裁掉数据：光标在卡内用滚轮
         上下滚（卡右侧有滚动条）；卡高最多占视口高度减 24px，不挡天空。
         """
+        if self._immersive:
+            self._draw_immersive_card(painter)
+            return
         painter.save()
         _t = tokens()
         card_w = self.INFO_CARD_W
@@ -6326,7 +9659,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.setPen(QPen(border, 1))
         painter.drawRoundedRect(card_x, card_y, card_w, card_h, 6, 6)
 
-        ink = self._ink()
+        ink = self._card_ink()
         dim = QColor(_t.COLORS["gray_300"])
         label_col = QColor(_t.COLORS["gray_100"])
 
@@ -6338,12 +9671,19 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         y = card_y + 20
         painter.setPen(label_col)
         painter.setFont(self._font)
-        painter.drawText(card_x + 12, y, "指向(几何)")
+        # 标签跟着来源走：指令角绝不能标成「实测」，模拟服务器也不等于真机。
+        has_pt = bool(getattr(self._antenna, "has_pointing", False))
+        painter.drawText(card_x + 12, y, antenna_pointing_label(self._antenna))
         painter.setFont(self._mono_font)
-        painter.setPen(QPen(self._colors["antenna"], 2).color())
-        painter.drawText(card_x + 80, y,
-                         f"AZ {format_azimuth(self._antenna.azimuth_deg)} "
-                         f"EL {format_angle_deg(self._antenna.elevation_deg)}")
+        if not has_pt:
+            # 没接旋转器就没有指向数据：写「—」而不是把占位的正北 45° 当真值。
+            painter.setPen(dim)
+            painter.drawText(card_x + 80, y, "—（无指向数据）")
+        else:
+            painter.setPen(QPen(self._colors["antenna"], 2).color())
+            painter.drawText(card_x + 80, y,
+                             f"AZ {format_azimuth(self._antenna.azimuth_deg)} "
+                             f"EL {format_angle_deg(self._antenna.elevation_deg)}")
 
         y += 18
         painter.setFont(self._font)
@@ -6379,10 +9719,26 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.drawText(card_x + 12, y, "UTC")
         painter.setFont(self._mono_font)
         painter.setPen(dim)
-        utc_now = self._time_info.get("utc_time") or datetime.now(timezone.utc)
+        # 同一张卡上的 UTC / 本地 / 恒星时 / JD 必须来自**同一个时刻基准**。
+        # 此前 UTC 与「本地」读注入的墙钟（new_spacetime.get_time_info 只用
+        # datetime.now()+NTP，完全无视模拟时间），而恒星时/JD 读 TimeEngine——
+        # 一按 ×60 或 +10m，同一张卡就自相矛盾（UTC 12:00 而 JD 已是 12:30）。
+        # 现在四行统一由 _current_jd() 反算；只有引擎不可用时才回落到墙钟。
+        jd_now = self._current_jd()
+        try:
+            # JD↔Unix 有 ~20µs 的浮点往返误差；卡片只显示到秒，取整到秒免得
+            # 边界上"18:05:00"被截成"18:04:59"（同屏另一个时钟却显示 18:05）。
+            sim_unix = round(_jtime.jd_to_unix(jd_now))
+            utc_now = datetime.fromtimestamp(sim_unix, tz=timezone.utc)
+        except Exception:
+            sim_unix = None
+            utc_now = self._time_info.get("utc_time") or datetime.now(timezone.utc)
+        # 模拟时刻与真实时刻分叉时必须显式标注，否则"看起来是当前时间"。
+        tag = str(self._time_info.get("ntp_status", "system"))
+        if sim_unix is not None and abs(sim_unix - time.time()) > 2.0:
+            tag = "模拟"
         painter.drawText(card_x + 52, y,
-                         f"{format_utc_time(utc_now, '%H:%M:%S')} "
-                         f"[{self._time_info.get('ntp_status', 'system')}]")
+                         f"{format_utc_time(utc_now, '%H:%M:%S')} [{tag}]")
 
         # 本地时刻与 UTC 同时给，偏移由系统时区/DST 现算（不写死 +08:00）
         y += 18
@@ -6393,19 +9749,18 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.setPen(dim)
         painter.drawText(card_x + 52, y, format_local_time(utc_now))
 
-        # 恒星时 + 儒略日：同一 TimeEngine 时刻的独立读数（H-6 可复算）。
-        # 无站址时 LST 无定义，写「—（无站址）」，不拿 0° 冒充。
+        # 恒星时 + 儒略日：与上面同一个 jd_now（同基，不重算第二次）。
+        # 分两行：合在一行时 "23h 30m 14.6s · JD 2461362.00756" 超出卡宽被裁。
         y += 18
         painter.setFont(self._font)
         painter.setPen(label_col)
         painter.drawText(card_x + 12, y, "恒星时")
         painter.setFont(self._mono_font)
-        jd_now = self._current_jd()
         if self._observer is not None:
             lst = local_sidereal_time_deg(jd_now, self._observer["lon"])
             painter.setPen(dim)
             painter.drawText(card_x + 52, y,
-                             f"{format_hms_ra(lst, digits=1)} · JD {jd_now:.5f}")
+                             format_hms_ra(lst, digits=1))
         else:
             painter.setPen(dim)
             painter.drawText(card_x + 52, y, "—（无站址）")
@@ -6413,11 +9768,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         y += 18
         painter.setFont(self._font)
         painter.setPen(label_col)
-        painter.drawText(card_x + 12, y, "呼号")
+        painter.drawText(card_x + 12, y, "儒略日")
         painter.setFont(self._mono_font)
-        painter.setPen(ink)
-        painter.drawText(card_x + 52, y,
-                         self._callsign if self._callsign else "未设置")
+        painter.setPen(dim)
+        painter.drawText(card_x + 52, y, f"JD {jd_now:.5f}")
+
+        # 呼号是身份配置，归「设置 → 通用 → 操作员呼号」，不再在天空
+        # 信息卡上占一行（用户 2026-11-07：页面只展示用户想看的频谱/天空，
+        # 注意力有限，别往上看板上堆身份字段）。set_callsign 仍保留注入
+        # 接口，供日志/导出标识使用，但绘制层不读它。
 
         # 观测站读数（Stellarium 左下角 location chip 同位）：有坐标给经纬度，
         # 未设置给「未设置」——诚实空状态，绝不编造城市/坐标。
@@ -6441,6 +9800,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.drawText(card_x + 76, y,
                          format_view_axis(self.view_state.center_az,
                                           self.view_state.center_alt))
+
+        # 视轴人话版（8 方位 + 高度短档）：独立一行，不挤占上面 AZ/ALT
+        # 数值行——卡宽 240 时数值行只有 158px，塞不下中文括注。
+        y += 18
+        painter.setFont(self._mono_font)
+        painter.setPen(dim)
+        painter.drawText(card_x + 12, y,
+                         format_view_axis_human(self.view_state.center_az,
+                                                self.view_state.center_alt))
 
         # 两个环的状态各占一行（与 HUD 同一事实源 _camera_lock/_track_btn）：
         # 一个开着另一个没开时必须写出「未锁定 / 未开启」，不合并成一句
@@ -6471,7 +9839,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         y += 18
         painter.setFont(self._font)
         painter.setPen(label_col)
-        painter.drawText(card_x + 12, y, "受晒")
+        painter.drawText(card_x + 12, y, "光照")
         painter.setFont(self._mono_font)
         sel = self._selected_info or {}
         sunlit_txt = sunlit_state_label(sel.get("sunlit"),
@@ -6521,11 +9889,13 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         y += 18
         painter.setFont(self._font)
         painter.setPen(label_col)
+        # 「星表来源」四字标签比两字宽：值列右移到 +76，否则压住标签
+        #（真实字体截图实测 "星表来源" 与 "HYG…" 重叠）。
         painter.drawText(card_x + 12, y, "星表来源")
         painter.setFont(self._gnss_label_font)
         credit_txt = star_catalog_credit_text()
         painter.setPen(dim if credit_txt.startswith("来源") else ink)
-        painter.drawText(card_x + 52, y, credit_txt)
+        painter.drawText(card_x + 76, y, credit_txt)
 
         # 星座/星官图层：写明当前打开的体系（两套同开时必须能看到徽标），
         # 数据不可用时如实说，不把空图层写成「无星座」。
@@ -6557,10 +9927,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         y += 18
         painter.setFont(self._font)
         painter.setPen(dim)
-        painter.drawText(card_x + 12, y,
-                         ("全天 160° · A/Esc 退出 | 滚轮缩放"
-                          if self._all_sky_active else
-                          "滚轮缩放 | 拖拽转动摄像机 | 双击居中 | A 全天"))
+        # 卡宽固定：提示语拆两行，宁可多一行也不把「按 A 看整片天」裁半截
+        hint_lines = (["正在看整片天 · 按 Esc 退回 | 滚轮缩放"]
+                      if self._all_sky_active else
+                      ["滚轮缩放 | 拖动看天", "双击居中 | 按 A 看整片天"])
+        fm_hint = QFontMetrics(self._font)
+        for i, ln in enumerate(hint_lines):
+            painter.drawText(
+                card_x + 12, y + 18 * i,
+                fm_hint.elidedText(ln, Qt.ElideRight,
+                                   max(1, int(card_w - 24))))
         # 结束内容裁剪与滚动偏移；滚动条画在裁剪区外，贴卡片右缘。
         painter.restore()
 
@@ -6628,6 +10004,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
     def _draw_passes_panel(self, painter: QPainter):
         """右侧未来过境列表。"""
+        if self._immersive:
+            return      # 沉浸态：过境表让位给天空（数据仍在，退出即见）
         if not self._upcoming_passes:
             return
         painter.save()
@@ -6635,7 +10013,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         rows = self._upcoming_passes[:8]
         row_h = 18
         panel_w = 250
-        panel_h = 26 + len(rows) * row_h
+        # 26 = 标题行；16 = 列头行（"峰值UTC / 卫星 / 峰值°"）
+        panel_h = 42 + len(rows) * row_h
         panel_x = self.width() - panel_w - 12
         panel_y = 56
         bg = QColor(_t.COLORS["card_2"])
@@ -6644,7 +10023,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.setPen(QPen(QColor(_t.COLORS["gray_400"]), 1))
         painter.drawRoundedRect(panel_x, panel_y, panel_w, panel_h, 6, 6)
 
-        ink = self._ink()
+        ink = self._card_ink()
         dim = QColor(_t.COLORS["gray_300"])
         painter.setFont(self._font)
         painter.setPen(ink)
@@ -6652,8 +10031,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 再写死固定小时数；未注入窗口时省略时长，避免显示与实际搜索范围不符
         span = (f"{self._pass_window_hours:g}h"
                 if self._pass_window_hours is not None else "")
+        # 「UTC」必须两个分支都写：正常路径恒带 gate，此前只有 gate=None 的分支
+        # 才写 UTC，于是最常用的路径显示 HH:MM:SS 却不标时区——本地时间差 8h。
         if self._pass_gate_deg is not None:
-            title = f"未来过境{(' ' + span) if span else ''} · 峰值≥{self._pass_gate_deg:g}°"
+            title = (f"未来过境{(' ' + span) if span else ''} UTC · "
+                     f"峰值≥{self._pass_gate_deg:g}°")
         else:
             title = f"未来过境{(' ' + span) if span else ''} UTC · 峰值(几何)"
         if self._pass_show_low:
@@ -6662,10 +10044,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 细扫采到的（无 sat_passes 的 0.5 秒升落二分）。不标就是同屏混用
         # 两种精度却让人以为都是同一口径。
         title += f" · {_SAT_PASS_FINE_STEP_S:g}s采样"
+        # 扫描覆盖范围：目录大于预测预算时如实写「前 N/M 颗」，不让"没列出"
+        # 被读成"没有过境"。
+        if (self._pass_scanned is not None and self._pass_catalog_size
+                and self._pass_catalog_size > self._pass_scanned):
+            title += f" · 仅扫前{self._pass_scanned}/{self._pass_catalog_size}颗"
         painter.drawText(panel_x + 10, panel_y + 16, title)
 
         painter.setFont(self._mono_font)
+        # 列头：rise 字段实为**峰值**时刻（不是升起 AOS），面板原先没有任何
+        # 表头，用户无法区分"峰值 UTC"与"本地升起"。这一行是口径声明，不是装饰。
         ty = panel_y + 16 + row_h
+        painter.setPen(QColor(_t.COLORS["gray_400"]))
+        painter.drawText(panel_x + 10, ty, "峰值UTC")
+        painter.drawText(panel_x + 66, ty, "卫星")
+        painter.drawText(panel_x + panel_w - 78, ty, "峰值°".rjust(8))
+        ty += 16
         for p in rows:
             painter.setPen(dim)
             # rise 为 HH:MM:SS：峰值时刻给到秒，避免「分钟取整」在近天顶过境上
@@ -6689,44 +10083,48 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         使用与其他卫星相同的 _sky_to_screen 投影（支持 pan/zoom），
         而非独立的极坐标投影，保证视角一致。
         """
-        if not self._gnss_connected or not self._gnss_satellites:
+        # 卫星层关掉时 GNSS 点也一起消失：它们同属"卫星标记"，不能一方
+        # 被用户关掉、另一方还在画面上（2026-11-16 用户实指）。
+        if (not self._show_satellites or not self._gnss_connected
+                or not self._gnss_satellites):
             return
         painter.save()
-        painter.setFont(self._gnss_label_font)
-        dot_r = 7.0
+        # 数据点是背景标记，不是天体：2026-11-16 用户反馈实心大点 + PRN
+        # 数字像"跑马灯"，把星空压成雷达屏。改成小尺寸空心细环、低透明度，
+        # 不再逐星写 PRN 数字（需要具体编号时看 GNSS 图例/状态面板）。
+        dot_r = 2.2
         for sat in self._gnss_satellites:
-            pos = self._sky_to_screen(sat["azimuth"], sat["elevation"])
+            pos = self._sky_to_screen_finite(sat["azimuth"], sat["elevation"])
+            if pos is None:
+                # 视轴背面：不兜到中心，否则小视场/偏转视角下所有 GNSS 星
+                # 会堆成屏幕正中一圈「火星」。
+                continue
             base = self._gnss_colors.get(sat["constellation"],
                                          self._gnss_colors["未知"])
             snr = sat.get("snr_db")
             snr = float(snr) if snr is not None else 0.0
-            alpha = int(255.0 * max(0.3, min(1.0, snr / 50.0)))
+            # 110..200：弱星几乎融进背景，强星也只是细环，不做实心填充。
+            alpha = int(110.0 + 90.0 * max(0.0, min(1.0, snr / 50.0)))
             used = sat["prn"] in self._gnss_sats_used
 
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(QColor(base.red(), base.green(), base.blue(),
+                                       alpha), 1.0))
+            painter.drawEllipse(pos, dot_r, dot_r)
             if used:
-                fill = QBrush(QColor(base.red(), base.green(), base.blue(), alpha))
-                painter.setBrush(fill)
-                painter.setPen(QPen(QColor(base.red(), base.green(),
-                                           base.blue(), 255), 1.4))
-                painter.drawEllipse(pos, dot_r, dot_r)
-                painter.setPen(QPen(QColor(base.red(), base.green(),
-                                           base.blue(), 255), 2.4))
-                painter.setBrush(Qt.NoBrush)
-                painter.drawEllipse(pos, dot_r + 3.5, dot_r + 3.5)
-            else:
-                pen_col = QColor(base.red(), base.green(), base.blue(), alpha)
-                painter.setPen(QPen(pen_col, 1.2))
-                painter.setBrush(Qt.NoBrush)
-                painter.drawEllipse(pos, dot_r, dot_r)
-
-            # PRN 与卫星点同属操作对象（0.5 优先级），并入统一避让。
-            self._queue_label(0.5, QPointF(pos.x() + dot_r + 3,
-                                          pos.y() - dot_r - 2),
-                              str(sat["prn"]), self._ink(), small=True)
+                # 参与定位的星只加一圈更淡的外环，仍不填充。
+                painter.setPen(QPen(QColor(base.red(), base.green(), base.blue(),
+                                           max(60, alpha - 70)), 1.0))
+                painter.drawEllipse(pos, dot_r + 1.6, dot_r + 1.6)
         painter.restore()
 
     def _draw_gnss_overlay(self, painter: QPainter):
         """GNSS 状态与图例。"""
+        # 沉浸态：站址已经就位（星空按配置/定位正常铺开），此时在画面中央
+        # 喊"GNSS 未连接"只是噪音——它既不阻止看星，也不影响任何读数。
+        # 连接状态在 IDE 形态状态栏与状态卡里都有，不在这里重复。
+        if self._immersive:
+            return
         painter.save()
         _t = tokens()
         # 无地面站坐标时，中心区域由 _draw_data_source_overlay 的
@@ -6740,7 +10138,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             f = QFont(self._font)
             f.setPointSize(11)
             painter.setFont(f)
-            painter.setPen(QColor(_t.COLORS["gray_300"]))
+            # 这行字直接画在天光渐变上，没有卡片底：固定 gray_300 夜间
+            # 1.65–3.19:1、白天（天顶 #3F6E9E 起）低到 1.18:1。改用昼夜自适应墨色。
+            painter.setPen(self._ink())
             painter.drawText(QRectF(0, self.height() * 0.30, self.width(), 60),
                              Qt.AlignHCenter | Qt.AlignVCenter, "GNSS 未连接")
             painter.restore()
@@ -6768,7 +10168,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.drawRoundedRect(QRectF(x0, y0, card_w, card_h), 6, 6)
 
         painter.setFont(self._font)
-        painter.setPen(self._ink())
+        painter.setPen(self._card_ink())
         painter.drawText(QPointF(x0 + 10, y0 + 19),
                          f"GNSS: 已连接 | 可见 {n_vis} 颗 | "
                          f"定位 {n_used} 颗 | 固定: {fix_txt}")
@@ -6778,7 +10178,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QBrush(col))
             painter.drawRect(QRectF(x0 + 12, ty - 9, 10, 10))
-            painter.setPen(self._ink())
+            painter.setPen(self._card_ink())
             painter.drawText(QPointF(x0 + 30, ty), f"{cons}  {counts[cons]} 颗")
             ty += row_h
         painter.restore()
@@ -6792,6 +10192,26 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         """
         painter.save()
         _t = tokens()
+
+        # 沉浸态（星象仪）：站址/TLE/sgp4 的缺失是 IDE 形态要处理的事，
+        # 在这里横一条红字只会把"看天"变成"看报错"，而它们都不阻止看星
+        # ——有星表就能画天。唯一保留的是"位置未定"：那种情况下方位/地平线
+        # 全算不出来，满天星看起来会像"位置正确"，那是假信息，必须说。
+        if self._immersive:
+            if self._site_note:
+                # 示例位置：常显标注，别让示例坐标被读成「我的位置」。
+                f = QFont(self._font)
+                f.setPointSize(10)
+                painter.setFont(f)
+                painter.setPen(self._colors["accent"])
+                painter.drawText(
+                    QRectF(0, self.height() - 96, self.width() - 24, 24),
+                    int(Qt.AlignRight | Qt.AlignVCenter), self._site_note)
+            # observer 为 None 且无标注时，居中的未定位卡
+            # （_draw_unlocated_state）已经把「要定位」讲清楚，这里不再横
+            # 一条红字，把「看天」变成「看报错」。
+            painter.restore()
+            return
 
         if self._data_source == "none" or self._observer is None:
             # 空状态：地面站未设置（最高优先级，独占中心区域）
@@ -6863,11 +10283,30 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         SkyInteractionHandler.mousePressEvent(self, event)
 
     def _hud_hit(self, px: float, py: float) -> bool:
-        """HUD 控件命中测试：信息卡 × / FOV ⊖⊕。命中则消费事件并返回 True。"""
+        """HUD 控件命中测试：信息卡 × / FOV ⊖⊕ / 示例天空入口。命中则消费。"""
+        r = self._preview_rect
+        if r is not None and r.contains(px, py):
+            self.preview_sky_requested.emit()
+            return True
+        r = self._location_rect
+        if r is not None and r.contains(px, py):
+            self.location_requested.emit()
+            return True
+        r = self._ask_rect
+        if r is not None and r.contains(px, py):
+            info = self._body_info or {}
+            title = str(info.get("title") or "这颗星")
+            self.question_requested.emit("%s 有什么故事？" % title)
+            return True
         r = self._info_close_rect
         if r is not None and r.contains(px, py):
             self.on_object_picked(None)
             return True
+        # D3：卡内动作按钮（接收/追踪/指向）
+        for key, rect in (self._info_action_rects or {}).items():
+            if rect.contains(px, py):
+                self._on_info_action(key)
+                return True
         # 卡身任意处点击只消费事件：点的是面板不是天空，不应反选天体
         r = self._info_card_rect
         if r is not None and r.contains(px, py):
@@ -6876,16 +10315,39 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         if r is not None and r.contains(px, py):
             self.view_state.zoom(1.0)     # 放大：FOV 变小
             self.on_view_changed()
+            self._note_sky_manual_adjust()
             return True
         r = self._fov_plus_rect
         if r is not None and r.contains(px, py):
             self.view_state.zoom(-1.0)    # 缩小：FOV 变大
             self.on_view_changed()
+            self._note_sky_manual_adjust()
             return True
         return False
 
+    def _on_info_action(self, key: str) -> None:
+        """卡内动作按钮（D3）：与左下浮动按钮共用同一执行体。
+
+        ``tune`` 走 ``_on_tune_satellite``（发调谐请求）；``track`` / ``gimbal``
+        只是切换同一个 QPushButton 的勾选态，由既有 ``toggled`` 处理器发信号，
+        因此两处入口的状态天然同源，不存在第二份布尔。
+        按钮不可用时点击是空操作（置灰即不可点）。
+        """
+        if key == "tune":
+            if self._tune_btn.isEnabled():
+                self._on_tune_satellite()
+            return
+        btn = self._track_btn if key == "track" else self._gimbal_btn
+        if not btn.isEnabled():
+            return
+        btn.setChecked(not btn.isChecked())
+        self._position_tune_overlay()
+        self.update()
+
     def mouseMoveEvent(self, event: QMouseEvent):
         SkyInteractionHandler.mouseMoveEvent(self, event)
+        if self._dragging:
+            self._note_sky_manual_adjust()
 
     def mouseReleaseEvent(self, event: QMouseEvent):
         """左键释放: 未拖拽 = 点击拾取。优先级: SkyObject(卫星) ->
@@ -6932,6 +10394,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         az, alt = screen_to_sky(px, py, self.view_state,
                                 self.projection, size)
         self.goto_animated(az, alt)
+        self._note_sky_manual_adjust()
 
     def wheelEvent(self, event: QWheelEvent):
         # 光标在状态卡内且卡内容超高时，滚轮只滚卡片，不改 FOV。
@@ -6939,6 +10402,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return
         self._cancel_goto_anim()  # 滚轮缩放打断飞行
         SkyInteractionHandler.wheelEvent(self, event)
+        self._note_sky_manual_adjust()
 
     # ------------------------------------------------------------------ 触屏手势
     def _on_touch_pinch_zoom(self, scale_factor: float, center_pos: QPointF) -> None:
@@ -6952,6 +10416,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             cursor = ((float(center_pos.x()), float(center_pos.y()))
                       if center_pos is not None else None)
             self.zoom_at_cursor(num_steps, cursor)
+            self._note_sky_manual_adjust()
         except Exception:
             pass
 
@@ -6977,6 +10442,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             dalt = alt1 - alt2
             self.view_state.pan(daz, dalt)
             self.on_view_changed()
+            self._note_sky_manual_adjust()
         except Exception:
             pass
 
@@ -6992,6 +10458,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._selected_info = None
             self._info_card_rect = None
             self._info_close_rect = None
+            self._info_action_rects = {}
             # 卫星/行星选中态互斥清理
             self._picked_body = None
             self._body_info = None
@@ -7055,13 +10522,12 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         return best
 
     def resizeEvent(self, event: QResizeEvent):
-        # 搜索框: 顶部居中 (自包含 UI)
-        try:
-            w = min(260, self.width() - 200)
-            self._search_edit.setGeometry(max(60, (self.width() - w) // 2), 8,
-                                          w, 26)
-        except Exception:
-            pass
+        # 搜索框几何随形态/尺寸走（顶部居中 / 星象仪底部居中）
+        self._place_search_ui()
+        # 已弹出的结果浮层必须跟着重排，窗口缩小后不能留在视图外。
+        popup = getattr(self, "_search_popup", None)
+        if popup is not None and popup.isVisible():
+            self._show_search_popup()
         # 调谐按钮覆盖层跟随尺寸
         self._position_tune_overlay()
         self.update()
@@ -7164,17 +10630,70 @@ class RFSkyViewPanel(QFrame):
             lb = QPushButton(label)
             lb.setCheckable(True)
             lb.setChecked(bool(getattr(self.sky_view, attr)))
-            lb.setToolTip(f"显示/隐藏{label}图层")
+            lb.setToolTip("勾选后叠加到天空画面；取消勾选即隐藏")
             lb.clicked.connect(
                 lambda _c=False, s=setter, btn=lb: s(btn.isChecked()))
             bar.addWidget(lb)
             self._layer_buttons[label] = lb
+        # 中国星官：渲染层（_draw_constellations）与数据层（xingguan.py 287 官）
+        # 早就做完了，但历史上没有任何入口能打开第二套体系，用户永远只看到
+        # IAU 88 座。这里给它一个可勾选按钮，走的是既有的
+        # set_constellation_systems（不新增第二套开关状态）。
+        xb = QPushButton("星官")
+        xb.setCheckable(True)
+        xb.setChecked(_constel.SYSTEM_CHINESE in self.sky_view.constellation_systems())
+        xb.setToolTip("叠加中国星官体系（287 官）；与 IAU 88 座可同时显示")
+        xb.clicked.connect(lambda _c=False, btn=xb: self.set_chinese_layer(btn.isChecked()))
+        bar.addWidget(xb)
+        self._xingguan_button = xb
+        # 快捷键 C 改的是画布状态，这里跟着同步按钮，避免两套显示
+        self.sky_view.chinese_layer_changed.connect(self._sync_xingguan_button)
+        # 情境音效开关（FR-11）：默认开、低音量；取消勾选即静音。
+        sb = QPushButton("提示音")
+        sb.setCheckable(True)
+        sb.setChecked(self.sky_view.situation_sound_enabled())
+        sb.setToolTip(
+            "认出目标时按类别播自制短音（恒星/行星/深空），默认低音量；"
+            "取消勾选即静音。音效不经过任何第三方素材。")
+        sb.clicked.connect(
+            lambda _c=False, btn=sb:
+            self.sky_view.set_situation_sound_enabled(btn.isChecked()))
+        bar.addWidget(sb)
+        self._sound_button = sb
         self.layout().addWidget(control_bar)
         self._offset = 0.0
         # 快转时 UTC 标签随模拟时钟滚动（500ms 刷新足够读出秒级流动）
         self._time_ui_timer = QTimer(self)
         self._time_ui_timer.timeout.connect(self._update_label)
         self._time_ui_timer.start(500)
+
+    def showEvent(self, event):  # noqa: N802 - Qt 命名
+        """面板可见时恢复 500ms 时间标签刷新，并立即刷一遍。"""
+        super().showEvent(event)
+        if not self._time_ui_timer.isActive():
+            self._time_ui_timer.start(500)
+        self._update_label()
+
+    def hideEvent(self, event):  # noqa: N802 - Qt 命名
+        """星象仪页签收起就停表：不替看不见的标签每 500ms 重算。"""
+        if self._time_ui_timer.isActive():
+            self._time_ui_timer.stop()
+        super().hideEvent(event)
+
+    # -- 中国星官图层（画布持有状态，面板只做入口与按钮同步） -----------
+    def set_chinese_layer(self, visible: bool) -> None:
+        self.sky_view.set_chinese_layer(visible)
+        btn = getattr(self, "_xingguan_button", None)
+        if btn is not None and btn.isChecked() != bool(visible):
+            btn.setChecked(bool(visible))
+
+    def chinese_layer_visible(self) -> bool:
+        return self.sky_view.chinese_layer_visible()
+
+    def _sync_xingguan_button(self, visible: bool) -> None:
+        btn = getattr(self, "_xingguan_button", None)
+        if btn is not None and btn.isChecked() != bool(visible):
+            btn.setChecked(bool(visible))
 
     def _adjust(self, seconds: float):
         self._offset += seconds
@@ -7370,9 +10889,13 @@ class SatelliteTracker:
     # 快转下按模拟时间差重算（墙钟下限防止高倍率每帧扫 24h）
     PASS_REFRESH_SIM_S = 300.0
     PASS_REFRESH_WALL_S = 1.0
+    # 24h 粗扫每颗卫星约 1500 次 sgp4，全目录扫会拖垮 5s 刷新节拍；
+    # 因此只扫目录前 N 颗。目录更大时 UI 标题必须写明「仅扫前 N/M 颗」。
+    PASS_MAX_SATS = 6
 
     def __init__(self, sky_view, lat: Optional[float], lon: Optional[float],
-                 alt_km: float = 0.0, interval_ms: int = 10000):
+                 alt_km: float = 0.0, interval_ms: int = 10000,
+                 catalog_source=None):
         self.sky_view = sky_view
         self.lat = lat
         self.lon = lon
@@ -7380,15 +10903,26 @@ class SatelliteTracker:
         self._interval_ms = interval_ms
         self._catalog: List[Dict[str, object]] = []  # [{name, line1, line2, freq_mhz, kind}]
         self._satrec_cache: Dict[str, object] = {}   # name -> sgp4 Satrec
+        # TLE 目录的单一 owner（执行侧 tracker）。给了 provider，本类只是
+        # 只读投影；没给才退回启动时读盘（独立实例化/测试路径）。
+        self._catalog_source = catalog_source
+        self._catalog_sig = None
         # 过境面板的预测基准时刻与墙钟（快转节流用；None=尚未预测）
         self._passes_anchor_unix: Optional[float] = None
         self._passes_wall: float = 0.0
 
         self._timer = QTimer(self.sky_view)
         self._timer.timeout.connect(self.refresh)
+        # 视图收起就停表、展开就恢复并立刻算一帧：没在看星象仪时不该有
+        # 每 10s 一轮的 sgp4 + 过境粗扫在后台烧 CPU（用户明确要求）。
+        hook = getattr(self.sky_view, "visibility_changed", None)
+        if hook is not None:
+            hook.connect(self._on_view_visibility)
 
-        # 加载 TLE 目录
-        self._reload_catalog()
+        # 加载 TLE 目录：优先向 owner 投影（不自己算一份会过期的），
+        # owner 尚未就绪时才退回磁盘/用户文件。
+        if not self._sync_catalog():
+            self._reload_catalog()
 
         if lat is None or lon is None:
             self.lat = None
@@ -7405,22 +10939,85 @@ class SatelliteTracker:
 
     # ------------------------------------------------------------------ TLE
     def _reload_catalog(self):
-        """加载 TLE 目录：用户文件优先，Celestrak 缓存补充。"""
+        """加载 TLE 目录：内置基线 + 缓存发现的星 + 用户文件，**合并**而非二选一。
+
+        以前是「用户有 TLE 就完全不用内置」——`if not self._catalog` 那段。
+        后果不是"只有 6 颗"，而是更别扭的**二选一**：用户想加一颗自己的星，
+        NOAA/ISS/METEOR/FY-3D 就全部消失。想同时要，做不到。
+
+        现在按归一化名称去重，**同名时用户文件优先**（用户可能自己改了频率
+        或换了 TLE 源）。这样：
+          * 什么都没放 → 内置 6 颗（开箱可用）
+          * 放了一颗   → 内置 6 颗 + 这一颗
+          * 放了同名   → 用用户那份覆盖内置那份
+        """
         self._catalog = []
         self._satrec_cache = {}
 
-        # 1) 用户 TLE 文件
-        user_cat = _load_user_tle_catalog()
-        if user_cat:
-            self._catalog.extend(user_cat)
+        combined: List[Dict[str, object]] = []
+        index_by_name: Dict[str, int] = {}
 
-        # 2) Celestrak 目录（仅当用户未提供任何 TLE 时尝试在线获取）
-        #    如果用户已有自定义 TLE 文件，不覆盖
-        if not self._catalog:
-            cel_cat = _load_celestrak_tle_catalog()
-            self._catalog.extend(cel_cat)
+        def _key(row: Dict[str, object]) -> str:
+            return _norm_sat_name(row.get("name") or "")
 
+        # 1) 内置基线 + 磁盘缓存里发现的星（后者是"用户把 tle 放进
+        #    `~/.mbdsdr/tle_cache/` 就算导入"的那条路径）。
+        for row in _load_celestrak_tle_catalog():
+            key = _key(row)
+            if key and key in index_by_name:
+                continue
+            if key:
+                index_by_name[key] = len(combined)
+            combined.append(row)
+
+        # 2) 用户 TLE 文件（`~/.mbdsdr/tle/*.tle`）：同名覆盖上一步的条目。
+        for row in _load_user_tle_catalog():
+            key = _key(row)
+            if key and key in index_by_name:
+                combined[index_by_name[key]] = row
+            else:
+                if key:
+                    index_by_name[key] = len(combined)
+                combined.append(row)
+
+        self._catalog = combined
         self.sky_view.set_tle_loaded(len(self._catalog) > 0)
+
+    def set_catalog_source(self, provider):
+        """绑定执行侧 TLE 目录所有者（单一 owner，显示层只读投影）。
+
+        ``provider()`` 返回 ``[{name, line1, line2, freq_mhz, kind, ...}]``；
+        返回 ``None`` 表示 owner 尚未就绪（保持当前目录，不假装空）。
+
+        本类只比对 ``(name, line1, line2)`` 签名，变了才重建目录。**不做 TTL**：
+        显示层缓存一旦自己过期，就是「刷新成功后天空图仍画 47 天前根数」
+        那起事故的成因（执行侧已换新，显示侧还在用自己的副本）。
+        """
+        self._catalog_source = provider
+        self._catalog_sig = None
+        self._sync_catalog()
+
+    def _sync_catalog(self) -> bool:
+        """向 owner 取目录；签名变化才重建。返回是否发生重建。"""
+        provider = self._catalog_source
+        if provider is None:
+            return False
+        try:
+            rows = provider()
+        except Exception:
+            return False
+        if rows is None:
+            return False
+        rows = [dict(r) for r in rows]
+        sig = tuple((str(r.get("name", "")), str(r.get("line1", "")),
+                     str(r.get("line2", ""))) for r in rows)
+        if sig == self._catalog_sig:
+            return False
+        self._catalog = rows
+        self._satrec_cache = {}
+        self._catalog_sig = sig
+        self.sky_view.set_tle_loaded(len(self._catalog) > 0)
+        return True
 
     def _get_satrec(self, name: str, line1: str, line2: str):
         """返回 sgp4 Satrec；失败返回 None。"""
@@ -7505,6 +11102,17 @@ class SatelliteTracker:
         return sun, moon, brightness
 
     # ------------------------------------------------------------------ 主刷新
+    def _on_view_visibility(self, visible: bool) -> None:
+        """星象仪页签显隐 → 启停定时刷新（手动 ``refresh()`` 不受影响）。"""
+        if visible:
+            if self.lat is None or self.lon is None:
+                return
+            if not self._timer.isActive():
+                self._timer.start(self._interval_ms)
+            self.refresh()
+        elif self._timer.isActive():
+            self._timer.stop()
+
     def set_location(self, lat: Optional[float], lon: Optional[float],
                      alt_km: Optional[float] = None):
         """更新观测站坐标；None 则停止计算并清空（空状态）。"""
@@ -7521,12 +11129,21 @@ class SatelliteTracker:
             self.sky_view.set_celestial_bodies(None, None, 0.0)
             self.sky_view.set_data_source("none")
             return
-        if not self._timer.isActive():
-            self._timer.start(self._interval_ms)
-        self.refresh()
+        # 视图收起时换址只更新坐标，不重启周期刷新（收起=停表是硬约定；
+        # 重新显示由 _on_view_visibility 恢复并立即算一帧）。
+        try:
+            visible = self.sky_view.isVisible()
+        except RuntimeError:
+            visible = False
+        if visible:
+            if not self._timer.isActive():
+                self._timer.start(self._interval_ms)
+            self.refresh()
 
     def refresh(self):
         """每帧：取时间 -> sgp4 算卫星 -> 投影喂给天空图。"""
+        # 先跟 owner 对齐目录（执行侧刷新后本帧即换新根数，不等定时器）
+        self._sync_catalog()
         if self.lat is None or self.lon is None:
             return
         t_unix = self._engine_unix()
@@ -7564,7 +11181,7 @@ class SatelliteTracker:
             name = entry["name"]
             line1 = entry["line1"]
             line2 = entry["line2"]
-            freq_mhz = float(entry.get("freq_mhz", 0.0))
+            freq_mhz = _positive_mhz_or_none(entry.get("freq_mhz"))
             kind = str(entry.get("kind", "custom"))
 
             sat = self._get_satrec(name, line1, line2)
@@ -7596,7 +11213,7 @@ class SatelliteTracker:
                 azimuth_deg=az_d,
                 elevation_deg=alt_d,
                 obj_type="satellite",
-                frequency_hz=freq_mhz * 1e6,
+                frequency_hz=(freq_mhz * 1e6) if freq_mhz is not None else None,
                 color=color,
                 description=format_satellite_description(
                     alt_d, dist_km, range_rate),
@@ -7605,6 +11222,10 @@ class SatelliteTracker:
                 sunlit=state.get("sunlit"),
                 sunlit_status=state.get("sunlit_status"),
                 boundary_uncertainty_s=state.get("boundary_uncertainty_s"),
+                # 全精度径向速度（km/s）：多普勒读字段，不从文案正则抠
+                range_rate_kms=range_rate,
+                # 站心距离（km）：信息卡读字段，文案正则只作外部构造的兜底
+                range_km=dist_km,
             ))
 
             # 未来 10 分钟轨迹（每 60s 一点）
@@ -7694,11 +11315,19 @@ class SatelliteTracker:
                 win_s=float(window_hours) * 3600.0,
                 coarse_step_s=self.PASS_COARSE_STEP_S,
                 fine_step_s=self.PASS_FINE_STEP_S,
+                max_sats=self.PASS_MAX_SATS,
             )
             self._passes_anchor_unix = t0_unix
             self._passes_wall = time.monotonic()
             self.sky_view.set_upcoming_passes(
                 rows[:8], gate_deg=gate, show_low=show_low,
-                window_hours=window_hours)
-        except Exception:
+                window_hours=window_hours,
+                scanned=self.PASS_MAX_SATS,
+                catalog_size=len(self._catalog))
+        except Exception as exc:
+            # 失败不能静默成"没有过境"：这里曾经把任何异常（含 set_upcoming_passes
+            # 与假视图的签名不匹配）都吞掉并清空列表，用户看到的是"未来过境：无"，
+            # 与"真的没有过境"无法区分。现在留一条日志再说空。
+            _log.warning("过境预测失败，列表清空：%s: %s",
+                         type(exc).__name__, exc)
             self.sky_view.set_upcoming_passes([])

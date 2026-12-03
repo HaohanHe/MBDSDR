@@ -15,7 +15,8 @@ rtklib_adapter.py — GNSS 时间/坐标/RINEX/SPP/NTRIP（独立 Python 实现�
 
 约定：
   - 物理常数采用公开 GPS/WGS-84 值：光速 c、GM、地球自转角速度、椭球参数。
-  - SPP 可用（合成星历 + 伪距 -> 解算位置）；PPP/RTK 仅留接口。
+  - SPP 可用（合成星历 + 伪距 -> 解算位置）；RTK 浮点解可用；
+    PPP 未实现：``ppp_locate`` 如实返回 ``unavailable`` 与原因，不冒充能力。
 
 RTKLIB 仅作技术参考与致谢，本仓未包含其源代码。
 """
@@ -31,27 +32,27 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+# 物理/几何常数与 CoordinateConverter 定义在叶子模块 geodesy（本处再导出）：
+# rtk_solver 需要它们，若留在这里，就会被 rtk_solver 反向依赖成
+# rtklib_adapter <-> rtk_solver 两模块环。
+from .geodesy import (
+    CLIGHT, D2R, FE_WGS84, OMGE, PI, R2D, RE_WGS84, CoordinateConverter,
+)
+# 环已断（本模块 -> rtk_solver -> geodesy，无回路），原先函数体内的延迟
+# import 提到模块级：不再把一条真实依赖藏在检测器看不见的地方。
+from .rtk_solver import RTKFloatSolver, RTKInput, RTKObs
+# rtcm3_decoder 只依赖 numpy，与 rtklib_adapter 之间没有反向边；原先函数体内的
+# 延迟 import 不隐藏任何环，提到模块级。
+from .rtcm3_decoder import RTCM3Decoder
+# 环境层：电离层广播参数 + 实测气象 -> 误差预算（缺项 uncorrected）
+from .gnss_environment import GnssAtmosphere, uncorrected_error_budget
+
 # ============================================================
 # 物理与几何常数 —— 逐字抄自 RTKLIB 源码，禁止改动数值
+#   数值定义在 geodesy.py（保持同一对象），此处仅说明出处：
+#   rtklib.h:56 PI / :57 D2R / :58 R2D / :59 CLIGHT / :64 OMGE
+#   rtklib.h:66 RE_WGS84 / :67 FE_WGS84
 # ============================================================
-
-# rtklib.h:56 #define PI 3.1415926535897932  /* pi */
-PI = 3.1415926535897932
-# rtklib.h:57 #define D2R (PI/180.0)
-D2R = PI / 180.0
-# rtklib.h:58 #define R2D (180.0/PI)
-R2D = 180.0 / PI
-
-# rtklib.h:59 #define CLIGHT 299792458.0  /* speed of light (m/s) */
-CLIGHT = 299792458.0
-
-# rtklib.h:64 #define OMGE 7.2921151467E-5  /* earth angular velocity (IS-GPS) (rad/s) */
-OMGE = 7.2921151467e-5
-
-# rtklib.h:66 #define RE_WGS84 6378137.0  /* earth semimajor axis (WGS84) (m) */
-RE_WGS84 = 6378137.0
-# rtklib.h:67 #define FE_WGS84 (1.0/298.257223563)  /* earth flattening (WGS84) */
-FE_WGS84 = 1.0 / 298.257223563
 
 #define MU_GPS 3.9860050E14  /* gravitational constant ref[1] */
 MU_GPS = 3.9860050e14
@@ -223,106 +224,10 @@ class TimeSystem:
 
 
 # ============================================================
-# CoordinateConverter —— 
+# CoordinateConverter —— 定义在叶子模块 geodesy（本处再导出）。
+# 原类在本文件内时，rtk_solver 反向 import 它 + 本模块延迟 import
+# rtk_solver，构成两模块环；类与常数一起下沉后环断开。
 # ============================================================
-class CoordinateConverter:
-    """ECEF(地心地固直角) <-> LLH(经纬高) <-> ENU(站心东北天)。WGS84 椭球。"""
-
- # ----  ecef2pos() ----
-    @staticmethod
-    def ecef_to_llh(x: float, y: float, z: float) -> Tuple[float, float, float]:
-        """ECEF(m) -> (lat[rad], lon[rad], h[m])。 ecef2pos()。
-
-        WGS84 逆解用 Bowring 迭代（），1e-4 m 内收敛。
-        """
-        a = RE_WGS84 # rtklib.h:66
-        f = FE_WGS84 # rtklib.h:67
-        e2 = f * (2.0 - f) #   e2=FE_WGS84*(2-FE_WGS84)
-        r2 = x * x + y * y
-        rz = z # 原始 z（ 循环内恒用 r[2]）
-        z = rz
-        zk = 0.0
-        v = a
- #   Bowring 迭代（注意 z 每轮重置为 r[2]+...，非累加）
-        while abs(z - zk) >= 1e-4:
-            zk = z
-            sinp = z / math.sqrt(r2 + z * z)
-            v = a / math.sqrt(1.0 - e2 * sinp * sinp)
-            z = rz + v * e2 * sinp
- # 
-        lat = math.atan(z / math.sqrt(r2)) if r2 > 1e-12 else (PI / 2.0 if z > 0 else -PI / 2.0)
-        lon = math.atan2(y, x) if r2 > 1e-12 else 0.0
-        h = math.sqrt(r2 + z * z) - v
-        return lat, lon, h
-
- # ----  pos2ecef() ----
-    @staticmethod
-    def llh_to_ecef(lat: float, lon: float, h: float) -> Tuple[float, float, float]:
-        """(lat[rad], lon[rad], h[m]) -> ECEF(m)。 pos2ecef()。"""
-        a = RE_WGS84
-        f = FE_WGS84
-        e2 = f * (2.0 - f)
-        sinp = math.sin(lat); cosp = math.cos(lat)
-        sinl = math.sin(lon); cosl = math.cos(lon)
-        v = a / math.sqrt(1.0 - e2 * sinp * sinp) # 
-        x = (v + h) * cosp * cosl # 
-        y = (v + h) * cosp * sinl # 
-        z = (v * (1.0 - e2) + h) * sinp # 
-        return x, y, z
-
- # ----  xyz2enu() + 1686 ecef2enu() ----
-    @staticmethod
-    def ecef_to_enu(lat: float, lon: float, dx: float, dy: float, dz: float
-                    ) -> Tuple[float, float, float]:
-        """ECEF 向量 -> ENU 向量。 ecef2enu()（经 xyz2enu 旋转阵）。"""
-        sinp = math.sin(lat); cosp = math.cos(lat)
-        sinl = math.sin(lon); cosl = math.cos(lon)
- #   E 矩阵（行主序 3x3）
-        e = -sinl * dx + cosl * dy
-        n = -sinp * cosl * dx - sinp * sinl * dy + cosp * dz
-        u = cosp * cosl * dx + cosp * sinl * dy + sinp * dz
-        return e, n, u
-
- # ----  enu2ecef() ----
-    @staticmethod
-    def enu_to_ecef(lat: float, lon: float, e: float, n: float, u: float
-                    ) -> Tuple[float, float, float]:
-        """ENU 向量 -> ECEF 向量（旋转阵转置）。 enu2ecef()。"""
-        sinp = math.sin(lat); cosp = math.cos(lat)
-        sinl = math.sin(lon); cosl = math.cos(lon)
-        dx = -sinl * e - sinp * cosl * n + cosp * cosl * u
-        dy = cosl * e - sinp * sinl * n + cosp * sinl * u
-        dz = cosp * n + sinp * u
-        return dx, dy, dz
-
- # ----  geodist() ----
-    @staticmethod
-    def geodist(rs: np.ndarray, rr: np.ndarray) -> Tuple[float, np.ndarray]:
-        """几何距离（含 Sagnac 改正）+ 接收机到卫星单位向量。
-
-         geodist(): r + OMGE*(rs[0]*rr[1]-rs[1]*rr[0])/CLIGHT。
-        """
-        d = rs - rr
-        r = float(np.linalg.norm(d))
-        e = d / r
- #   Sagnac
-        r_sagnac = r + OMGE * (rs[0] * rr[1] - rs[1] * rr[0]) / CLIGHT
-        return r_sagnac, e
-
- # ----  satazel() ----
-    @classmethod
-    def satazel(cls, lat: float, lon: float, e: np.ndarray) -> Tuple[float, float]:
-        """接收机到卫星单位向量 e(ECEF) -> (方位角 az[rad], 仰角 el[rad])。
-
-         satazel(): az=atan2(enu_e, enu_n), el=asin(enu_u)。
-        """
-        enu = np.array(cls.ecef_to_enu(lat, lon, float(e[0]), float(e[1]), float(e[2])))
-        horiz = float(np.dot(enu[:2], enu[:2]))
-        az = 0.0 if horiz < 1e-12 else math.atan2(enu[0], enu[1])
-        if az < 0.0:
-            az += 2.0 * PI
-        el = math.asin(max(-1.0, min(1.0, enu[2])))
-        return az, el
 
 
 # ============================================================
@@ -429,17 +334,30 @@ class SatelliteOrbit:
 # ============================================================
 # Klobuchar 电离层模型 ——  ionmodel()
 # ============================================================
-def klobuchar_ion_delay(t_gpst: float, ion_par: List[float],
-                        lat: float, lon: float, az: float, el: float) -> float:
+def klobuchar_ion_delay(t_gpst: float, ion_par: Optional[List[float]],
+                        lat: float, lon: float, az: float, el: float
+                        ) -> Optional[float]:
     """Klobuchar 单频电离层延迟(m)。 ionmodel()。
 
     ion_par: 8 个电离层参数 [alpha0..3, beta0..3]（广播导航文件 1/2 行）。
+
+    缺参数纪律（A1）：``ion_par`` 缺失/长度不足/非有限/全零时返回 ``None``，
+    表示**未校正**。这里不保留任何固定典型系数——典型值不是当天值。
+    调用方必须把 ``None`` 如实标成 uncorrected，不得当成 0 或代填。
     """
-    ion_default = [0.1118e-7, -0.7451e-8, -0.5961e-7, 0.1192e-6,
-                   0.1167e6, -0.2294e6, -0.1311e6, 0.1049e7] # 
     if el <= 0.0:
         return 0.0
-    ion = ion_par if ion_par and np.linalg.norm(ion_par) > 0 else ion_default
+    if ion_par is None:
+        return None
+    try:
+        ion = [float(v) for v in ion_par]
+    except (TypeError, ValueError):
+        return None
+    if len(ion) < 8 or not all(math.isfinite(v) for v in ion[:8]):
+        return None
+    # 全零 = 广播未给出有效模型（非「零延迟」），按未校正处理
+    if not any(v != 0.0 for v in ion[:8]):
+        return None
 
     psi = 0.0137 / (el / PI + 0.11) - 0.022 # 
     phi = lat / PI + psi * math.cos(az) # 
@@ -612,6 +530,7 @@ class SPPInput:
     dts: np.ndarray # (n,)  卫星钟差(s)
     pr: np.ndarray # (n,)  伪距 P(m)
     name: List[str] = field(default_factory=list)
+    t_gpst: Optional[float] = None # 观测时刻（GPST 连续秒），Klobuchar 需要
 
 
 class SPPLocator:
@@ -628,21 +547,43 @@ class SPPLocator:
         self.conv_tol = conv_tol
 
     def locate(self, data: SPPInput,
-               x0: Tuple[float, float, float] = (0.0, 0.0, 0.0)) -> Dict[str, Any]:
-        """解算。返回 {x,y,z, b, pos_llh, rms, n_sat, iters}。"""
+               x0: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+               atmosphere: Optional[GnssAtmosphere] = None,
+               t_gpst: Optional[float] = None) -> Dict[str, Any]:
+        """解算。返回 {x,y,z, b, pos_llh, rms, n_sat, iters, error_budget}。
+
+        ``atmosphere`` 为已注入的当天环境；缺省/缺项时结果里的
+        ``error_budget.status`` 如实写 uncorrected，不退回典型值。
+        """
         n = len(data.pr)
+        # 4 个未知数（X,Y,Z,钟差）。n<4 时 H 欠定，np.linalg.lstsq 会返回
+        # 最小范数解，且残差≈0——那是一个「数学上自洽、物理上无意义」的
+        # 假定位（1 颗星也能解出坐标）。宁可显式失败，不返回假位置。
+        if n < 4:
+            raise ValueError(
+                f"伪距单点定位至少需要 4 颗卫星（X,Y,Z,钟差 4 个未知数），"
+                f"收到 {n} 颗；少于 4 颗需已知高程/钟差约束，本实现不支持")
+        t_use = data.t_gpst if t_gpst is None else t_gpst
  # 状态 x = [X, Y, Z, 接收机钟差 dtr(m)]
         x = np.array([x0[0], x0[1], x0[2], 0.0])
 
         for it in range(self.max_iter):
             H = np.zeros((n, 4))
             v = np.zeros(n)
+            lat_i, lon_i, h_i = CoordinateConverter.ecef_to_llh(*x[:3])
             for i in range(n):
                 rs = data.rs[i]
                 rr = x[:3]
                 r, e = CoordinateConverter.geodist(rs, rr) #  geodist
- #   v = P - (r + dtr - c*dts)
-                v[i] = data.pr[i] - (r + x[3] - CLIGHT * data.dts[i])
+ #   v = P - (r + dtr - c*dts + dion + dtrp)
+                dion = dtrop = 0.0
+                if atmosphere is not None:
+                    az, el = CoordinateConverter.satazel(lat_i, lon_i, e)
+                    di = atmosphere.iono_delay(lat_i, lon_i, az, el, t_use)
+                    dt = atmosphere.tropo_delay(lat_i, h_i, el)
+                    dion = di if di is not None else 0.0
+                    dtrop = dt if dt is not None else 0.0
+                v[i] = data.pr[i] - (r + x[3] - CLIGHT * data.dts[i] + dion + dtrop)
  #   H 行 = [-e_x,-e_y,-e_z, 1]
                 H[i, 0] = -e[0]
                 H[i, 1] = -e[1]
@@ -654,15 +595,28 @@ class SPPLocator:
             if float(np.linalg.norm(dx[:3])) < self.conv_tol:
                 break
 
- # 残差 RMS
+ # 残差 RMS + 逐星环境延迟（最终位置处）
         rr = x[:3]
-        res = []
+        lat, lon, h = CoordinateConverter.ecef_to_llh(*rr)
+        res: List[float] = []
+        iono_delays: List[Optional[float]] = []
+        tropo_delays: List[Optional[float]] = []
         for i in range(n):
-            r, _ = CoordinateConverter.geodist(data.rs[i], rr)
-            res.append(data.pr[i] - (r + x[3] - CLIGHT * data.dts[i]))
+            r, e = CoordinateConverter.geodist(data.rs[i], rr)
+            dion = dtrop = 0.0
+            di = dt = None
+            if atmosphere is not None:
+                az, el = CoordinateConverter.satazel(lat, lon, e)
+                di = atmosphere.iono_delay(lat, lon, az, el, t_use)
+                dt = atmosphere.tropo_delay(lat, h, el)
+                dion = di if di is not None else 0.0
+                dtrop = dt if dt is not None else 0.0
+            iono_delays.append(di)
+            tropo_delays.append(dt)
+            res.append(data.pr[i] - (r + x[3] - CLIGHT * data.dts[i]
+                                     + dion + dtrop))
         rms = float(np.sqrt(np.mean(np.square(res))))
 
-        lat, lon, h = CoordinateConverter.ecef_to_llh(x[0], x[1], x[2])
         return {
             "x": float(x[0]), "y": float(x[1]), "z": float(x[2]),
             "b_m": float(x[3]), # 接收机钟差等价距离(m)
@@ -670,6 +624,11 @@ class SPPLocator:
             "lat_rad": lat, "lon_rad": lon, "h": h,
             "lat_deg": lat * R2D, "lon_deg": lon * R2D,
             "rms_m": rms, "n_sat": n, "iters": it + 1,
+            "t_gpst": t_use,
+            "error_budget": (atmosphere.summary(iono_delays, tropo_delays)
+                             if atmosphere is not None
+                             else uncorrected_error_budget(
+                                 "未注入电离层/对流层环境输入")),
         }
 
  # ----------------------------------------------------------
@@ -678,7 +637,9 @@ class SPPLocator:
  # ----------------------------------------------------------
     def locate_multi(self, obs: List[Dict[str, Any]],
                      x0: Tuple[float, float, float] = (0.0, 0.0, 0.0),
-                     use_wls: bool = True) -> Dict[str, Any]:
+                     use_wls: bool = True,
+                     atmosphere: Optional[GnssAtmosphere] = None,
+                     t_gpst: Optional[float] = None) -> Dict[str, Any]:
         """多星座伪距单点定位。
 
         每条观测 dict 字段：
@@ -727,12 +688,19 @@ class SPPLocator:
 
         for it in range(self.max_iter):
             rows: List[Tuple[np.ndarray, float, float]] = [] # (H_row, v, weight)
-            lat0, lon0 = 0.0, 0.0
+            lat0, lon0, h0 = CoordinateConverter.ecef_to_llh(*x[:3])
             for o in valid:
                 rs = o["rs"]; rr = x[:3]
                 r, e = CoordinateConverter.geodist(rs, rr) #   v = P - (r + dtr - c*dts)
                 dtr = x[3]
-                v = o["pr"] - (r + dtr - CLIGHT * o["dts"])
+                az, el = CoordinateConverter.satazel(lat0, lon0, e)
+                dion = dtrop = 0.0
+                if atmosphere is not None:
+                    di = atmosphere.iono_delay(lat0, lon0, az, el, t_gpst)
+                    dt = atmosphere.tropo_delay(lat0, h0, el)
+                    dion = di if di is not None else 0.0
+                    dtrop = dt if dt is not None else 0.0
+                v = o["pr"] - (r + dtr - CLIGHT * o["dts"] + dion + dtrop)
                 Hrow = np.zeros(NX)
                 Hrow[0] = -e[0]; Hrow[1] = -e[1]; Hrow[2] = -e[2]
                 Hrow[3] = 1.0
@@ -741,9 +709,6 @@ class SPPLocator:
                 if col != 3:
                     v -= x[col]
                     Hrow[col] = 1.0
- # 仰角加权（ varerr 简化版：仰角越低方差越大）
-                lat0, lon0, _ = CoordinateConverter.ecef_to_llh(*rr)
-                _, el = CoordinateConverter.satazel(lat0, lon0, e)
  # var = 1/sin(el)^2 近似（ EFACT_GPS/GLO）
                 w = 1.0 / max(0.1, math.sin(el) ** 2) if use_wls else 1.0
                 rows.append((Hrow, v, w))
@@ -767,13 +732,25 @@ class SPPLocator:
             if float(np.linalg.norm(dx[:3])) < self.conv_tol:
                 break
 
- # 残差 RMS 与 HDOP
+ # 残差 RMS、HDOP 与逐星环境延迟
         res = []
+        iono_delays: List[Optional[float]] = []
+        tropo_delays: List[Optional[float]] = []
         lat, lon, h = CoordinateConverter.ecef_to_llh(x[0], x[1], x[2])
         Hpos = np.zeros((n, 3))
         for i, o in enumerate(valid):
             r, e = CoordinateConverter.geodist(o["rs"], x[:3])
-            res.append(o["pr"] - (r + x[3] - CLIGHT * o["dts"]))
+            az, el = CoordinateConverter.satazel(lat, lon, e)
+            dion = dtrop = 0.0
+            di = dt = None
+            if atmosphere is not None:
+                di = atmosphere.iono_delay(lat, lon, az, el, t_gpst)
+                dt = atmosphere.tropo_delay(lat, h, el)
+                dion = di if di is not None else 0.0
+                dtrop = dt if dt is not None else 0.0
+            iono_delays.append(di)
+            tropo_delays.append(dt)
+            res.append(o["pr"] - (r + x[3] - CLIGHT * o["dts"] + dion + dtrop))
             Hpos[i] = -e
         rms = float(np.sqrt(np.mean(np.square(res)))) if res else 0.0
         try:
@@ -792,6 +769,11 @@ class SPPLocator:
             "rms_m": rms, "n_sat": n, "iters": it + 1,
             "hdop": hdop,
             "systems_present": [s for s, p in present.items() if p],
+            "t_gpst": t_gpst,
+            "error_budget": (atmosphere.summary(iono_delays, tropo_delays)
+                             if atmosphere is not None
+                             else uncorrected_error_budget(
+                                 "未注入电离层/对流层环境输入")),
         }
 
 
@@ -1066,6 +1048,30 @@ def spp_locate(rs_list: List[List[float]], dts_list: List[float],
     return SPPLocator().locate(data)
 
 
+PPP_UNAVAILABLE_REASON = "PPP 未实现：仅有接口"
+
+
+def ppp_locate(observations: Optional[List[Dict[str, Any]]] = None,
+               **_: Any) -> Dict[str, Any]:
+    """PPP 精密单点定位接口 —— 如实返回不可用，不冒充能力。
+
+    本仓没有 PPP 实现（需要精密星历/钟差、无电离层组合与相位模糊度处理）。
+    提供该入口只是为了契约完整：调用即返回结构化 ``unavailable``，绝不返回
+    ``None``，也绝不拿 SPP/RTK 结果顶替 PPP。
+
+    返回::
+
+        {"ok": False, "status": "unavailable", "fix_type": "NONE",
+         "reason": "PPP 未实现：仅有接口"}
+    """
+    return {
+        "ok": False,
+        "status": "unavailable",
+        "fix_type": "NONE",
+        "reason": PPP_UNAVAILABLE_REASON,
+    }
+
+
 def ntrip_connect(host: str, port: int = NTRIP_DEFAULT_PORT,
                   mountpoint: str = "", user: str = "", password: str = ""
                   ) -> Dict[str, Any]:
@@ -1100,12 +1106,13 @@ class GNSSPipeline:
     """
 
     def __init__(self) -> None:
- # 延迟导入避免循环依赖
-        from .rtcm3_decoder import RTCM3Decoder
         self.decoder = RTCM3Decoder()
         self.base_ecef: Optional[np.ndarray] = None
         self.base_obs_by_sys: Dict[str, List[Dict[str, Any]]] = {}
         self.last_solution: Dict[str, Any] = {}
+        # 注入点：由调用方按当天环境设置（None = 未注入，结果标 uncorrected）
+        self.atmosphere: Optional[GnssAtmosphere] = None
+        self.t_gpst: Optional[float] = None
 
  # ----------------------------------------------------------
     def feed_rtcm(self, data: bytes) -> List[Dict[str, Any]]:
@@ -1147,7 +1154,6 @@ class GNSSPipeline:
 
         if has_base:
             try:
-                from .rtk_solver import RTKFloatSolver, RTKInput, RTKObs
  # 对齐基站/流动站观测（按 prn）
                 base_flat: List[RTKObs] = []
                 for sysname, olist in self.base_obs_by_sys.items():
@@ -1168,12 +1174,13 @@ class GNSSPipeline:
                     base_ecef=np.asarray(self.base_ecef, dtype=float),
                     base_obs=base_flat, rover_obs=rover_flat,
                 )
-                sol = RTKFloatSolver().solve(inp)
+                sol = RTKFloatSolver().solve(inp, atmosphere=self.atmosphere)
                 if sol.get("fix_type") == "RTK_FLOAT":
                     self.last_solution = {
                         "lat_deg": sol["lat_deg"], "lon_deg": sol["lon_deg"],
                         "alt": sol["alt"], "fix_type": "RTK_FLOAT",
                         "num_sats": sol["num_sats"], "hdop": sol["hdop"],
+                        "error_budget": sol.get("error_budget"),
                     }
                     return self.last_solution
             except Exception:
@@ -1181,13 +1188,17 @@ class GNSSPipeline:
 
  # SPP 兜底
         if len(spp_obs) >= 4:
-            sol = SPPLocator().locate_multi(spp_obs)
+            sol = SPPLocator().locate_multi(
+                spp_obs, atmosphere=self.atmosphere, t_gpst=self.t_gpst)
             self.last_solution = {
                 "lat_deg": sol["lat_deg"], "lon_deg": sol["lon_deg"],
                 "alt": sol["h"], "fix_type": "SPP",
                 "num_sats": sol["n_sat"], "hdop": sol["hdop"],
+                "error_budget": sol.get("error_budget"),
             }
             return self.last_solution
 
         return {"lat_deg": 0.0, "lon_deg": 0.0, "alt": 0.0,
-                "fix_type": "NONE", "num_sats": len(spp_obs), "hdop": 99.0}
+                "fix_type": "NONE", "num_sats": len(spp_obs), "hdop": 99.0,
+                "error_budget": (self.atmosphere.summary() if self.atmosphere
+                                 else uncorrected_error_budget("未获得可用观测"))}

@@ -42,11 +42,11 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 
 | `gimbal_stop_failed` | tool | 云台停止失败 | 云台停止指令未执行（{detail}）。 | 确认云台后端可用后重试。 | 是 |
 | `handler_error` | tool | handler 返回失败 | 工具 '{tool}' 执行失败：{detail} | 按报错修正参数或换工具；不要把失败当成已执行。 | 否 |
-| `invalid_arguments` | tool | 参数内容不合法 | 工具 '{tool}' 参数不合法：{detail} | 按参数说明修正后重试；不要原样重发同一组坏参数。 | 否 |
+| `invalid_arguments` | tool | 参数内容不合法 | 工具 '{tool}' 参数不合法：{detail} | 按参数说明修正后重试；detail 已列出具体参数名与允许范围。 | 否 |
 | `invalid_arguments_type` | tool | 调用参数不是 JSON 对象 | 工具 '{tool}' 的调用参数必须是 JSON 对象，收到 {actual}；未执行该工具。 | 重新生成键值对形式的 JSON 对象（参数名作键、数值作值，单位按参数说明）；不要传数组、字符串或裸标量。 | 否 |
 | `invalid_json_arguments` | tool | 工具调用参数 JSON 非法 | 工具 '{tool}' 的参数不是合法 JSON，未执行。收到原文（前 200 字符）：{preview} | 重新生成完整、闭合的 JSON 对象参数；不要截断字符串，不要用单引号/尾逗号/Python 字面量。 | 否 |
 | `invalid_rs_shape` | tool | RS 矩阵形状错误 | 参数 '{param}' 的形状不符合要求：{detail} | 按说明传入二维 RS 矩阵后重试。 | 否 |
-| `missing_required_params` | tool | 缺少必填参数 | 工具 '{tool}' 缺少必填参数：{missing}。参数说明：{hints} | 按上面的参数说明补齐必填项后重试；可选参数不确定时省略即可，不要编造取值。 | 否 |
+| `missing_required_params` | tool | 缺少必填参数 | 工具 '{tool}' 缺少必填参数：{missing}；各项允许范围见 {hints} | 按上面的参数说明补齐必填项后重试；可选参数不确定时省略即可，不要编造取值。 | 否 |
 | `no_rssi` | tool | 未采到 RSSI | 本次扫描没有采到任何 RSSI 样本。 | 检查 SDR 连接与增益后重试。 | 是 |
 | `not_connected` | tool | 未连接设备 | 尚未连接设备，无法执行 {action}。 | 先调用连接工具，连接成功后再执行。 | 否 |
 | `offline_or_api_error` | tool | 联网接口失败或离线 | 联网接口未返回数据（{detail}）。 | 联网后重试；离线时改用本地数据并标注来源。 | 否 |
@@ -55,6 +55,9 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `param_type_mismatch` | tool | 参数类型不符 | 参数 '{param}' 需要 {expected}，收到 {actual}；未执行该工具。 | 按参数类型修正后重试。 | 否 |
 | `recording_not_found` | tool | 录像或模板不存在 | 记录/模板 '{name}' 不存在。 | 用列表工具确认名称后重试。 | 否 |
 | `subagent_not_found` | tool | 子代理不存在 | 子代理 '{name}' 不存在或已结束。 | 先创建/列出子代理，再用其 ID 调用。 | 否 |
+| `station_config_unreadable` | tool | 地面站配置存在但读不出来 | 地面站配置读取失败：{detail}。请修复 {origin}，或在参数中传入地面站坐标。 | 在「设置」页「卫星与多普勒」核对「观测地点纬度」「观测地点经度」是否为合法数字；配置文件损坏就修好 JSON 后重填，或直接在参数里传 observer_lat/observer_lon。 | 否 |
+| `tool_timeout` | tool | 工具执行超时 | 工具 '{tool}' 执行超时（{timeout_s} 秒），已中止。 | 检查硬件是否响应；若工具本身耗时长，可增大超时或分步操作。 | 是 |
+| `parallel_exec_error` | tool | 并发执行核自身异常（Sprint 5 并行工具面） | 工具并发执行异常: {detail}；该轮结果按失败处理，未伪装成功。 | 这是执行核内部异常，不是参数问题：不要原样重试；记录原始异常类型与上下文，改用串行执行并排查 _exec_one_tool。 | 否 |
 | `tool_not_found` | tool | 工具名未注册 | 工具 '{tool}' 不存在。可用工具：{available} | 用 list_tools 查看全部工具名或按类别检索；确认名称拼写与前缀（如 sdr_/vna_）后重试。 | 否 |
 | `tool_unavailable` | tool | 工具存在但当前不可用 | 工具 '{tool}' 当前不可用（设备未连接或功能未启用）。 | 先调用连接/枚举工具（如 sdr_list_devices → sdr_connect，或 vna_connect）；无硬件时改用返回诚实空态的只读工具，不要虚构数据。 | 否 |
 | `unknown_tool` | tool | 工具名未知 | 未知工具 '{tool}'。 | 用 list_tools 确认工具名后重试。 | 否 |
@@ -75,9 +78,10 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `missing_sample` | decode | 缺少输入样本 | 输入样本不存在或为空：{path}（这是缺样本，不是解码失败）。 | 先录制或指定存在的样本文件后重试。 | 否 |
 | `no_frame_recovered` | decode | 未能恢复完整帧 | {mode} 未能恢复完整帧：{detail} | 补足样本或改善信噪比后重试。 | 否 |
 | `not_implemented` | decode | 能力未接线 | {mode} 的通用入口未接线（实现文件 {impl}）。 | 改用已接线入口或外部工具；不要宣称已完成解码。 | 否 |
-| `nothing_detected` | decode | 未检测到帧 | {mode} 未检测到帧：{detail} | 检查频点、增益与调制参数后重试。 | 否 |
+| `nothing_detected` | decode | 空结果（无信号） | {mode} 输入没有信号能量（静音/全零）：空结果，未检测到帧。 | 空结果不是解码失败：确认频点、天线与增益后重新录制，或换一段含信号的录音。 | 否 |
 | `ogn_decode_failed` | decode | OGN 报文解码失败 | OGN 报文解码失败：{detail} | 检查信号质量与增益后重试。 | 是 |
-| `preamble_not_found` | decode | 未找到前导 | {mode} 未找到前导/同步模板：{detail} | 确认频点与采样率正确、信号存在后重试。 | 否 |
+| `preamble_not_found` | decode | 未找到前导 | {mode} 未找到前导/同步模板：{detail} | 这是「有信号但输入约定不满足」，不是没有信号：确认解调方式（AM/NFM/音频）与协议前导（如 ACARS 需 SYN,SYN,SOH）后重新采集。 | 否 |
+| `signal_present_no_frame` | decode | 有信号但未解出 | {mode} 输入有信号能量，但解出 0 帧：调制/前导与本模式不符，或解码器未锁定。 | 这是「有信号但没解出」，既不是空结果也不是成功：先在「控制」页签核对调制方式、频偏与采样率，再确认协议前导（如 ACARS 需 SYN,SYN,SOH）后重试。 | 否 |
 | `sample_rate_mismatch` | decode | 采样率不满足整数倍约束 | {mode} 要求 {rule}，收到 fs={actual} Hz（按当前采样率取整为 sps={sps}，拒绝静默取整）。 | 按解码器要求的整数倍采样率重新录制或重采样后重试。 | 否 |
 | `schedule_failed` | decode | 云图排程失败 | 排程失败：{detail} | 检查时间与卫星参数后重试。 | 否 |
 | `truncated_frame` | decode | 帧被截断 | {mode} 帧被截断：{detail} | 延长采集时长后重试。 | 否 |
@@ -89,19 +93,29 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `bad_command` | access | 指令不合法 | 指令不合法：{detail} | 从支持的指令列表中选择后重试。 | 否 |
 | `bad_config` | access | 配置不合法 | 配置不合法：{detail} | 修正配置项后重试。 | 否 |
 | `bad_json` | access | JSON 解析失败 | JSON 解析失败：{detail} | 确认输入为合法 JSON 后重试。 | 否 |
+| `bad_payload` | access | 请求体不是 JSON 对象 | 桥接请求体不是 JSON 对象。 | 以 JSON 对象（键值对）提交参数后重试。 | 是 |
+| `bad_token` | access | token 校验失败 | 一次性 token 校验失败（缺失、过期或已消费）。 | 刷新页面重新获取一次性 token 后重试，不要复用旧 token。 | 否 |
 | `config_not_found` | access | 配置文件不存在 | 配置文件不存在：{detail} | 先创建配置或确认路径后重试。 | 否 |
+| `confirm_disabled` | access | 确认通道被禁用（只读模式） | 确认通道已禁用（只读模式）：{detail} | 需要执行写操作时由宿主启用确认通道（MBDSDR_BRIDGE_CONFIRM）后重试。 | 否 |
+| `confirm_rejected` | access | 确认请求被拒绝 | 确认请求被拒绝：{detail} | 等当前确认过期或完成后再提交同一操作。 | 是 |
 | `decoder_not_available` | access | 解码器不可用 | 解码器不可用：{detail} | 安装对应解码依赖后重试。 | 否 |
+| `decoder_not_streamable` | access | 解码器没有流式入口 | {mode} 只有文件级解码，没有流式 IQ 入口。 | 改用文件级入口：--decode-file <文件> --mode {mode}；流式 start_decoder 仅支持 adsb/rds。 | 否 |
 | `denied_by_policy` | access | 策略拒绝执行 | denied_by_policy：策略拒绝执行 {tool}（规则集不可被 armed 覆盖）。 | 换用允许的工具或修改策略；不要重复尝试同一个被拒调用。 | 否 |
 | `device_busy` | access | 设备被占用 | 设备被其它进程占用：{detail} | 关闭占用进程后重试；不要并发打开同一设备。 | 是 |
 | `device_not_found` | access | 找不到设备 | 找不到 SDR 设备：{detail} | 检查 USB/驱动后重新枚举。 | 否 |
+| `device_session_locked` | tool | 设备会话进行中，写参数被冻结 | 设备会话进行中（{detail}），本次写操作未下发；采样率/增益/PPM/带宽保持会话生效值。 | 先在「设备」面板断开（结束会话）再改参数；会话期间不要并发下发写操作，也不要绕过面板直接写后端。 | 是 |
+| `dist_missing` | access | 前端构建产物缺失 | 前端构建产物缺失：{detail} | 运行 cd web/product && python run_all.py 生成 dist 后刷新页面。 | 是 |
 | `doppler_compensation_failed` | access | 接收链多普勒补偿失败（预测不可用） | 多普勒补偿失败：{detail}。本块音频已跳过，未按 0 补偿。 | 检查卫星目标/TLE 是否有效、本站位置是否已设置；修复后重开补偿。 | 是 |
 | `driver_not_found` | access | 找不到 SDR 驱动 | 找不到 SDR 驱动：{detail} | 安装驱动/DLL 后重启程序。 | 否 |
 | `export_path_out_of_root` | access | 导出路径越界 | 导出路径越界，拒绝写入：{detail} | 把路径改到允许根目录内，或先设置 MBDSDR_EXPORT_ROOT。 | 否 |
+| `forbidden` | access | 跨源/同源校验拒绝 | 请求被拒绝（同源校验未通过）：{detail} | 从宿主注入的本地页面发起请求，不要跨源调用桥接接口。 | 否 |
 | `frequency_out_of_range` | access | 频率超出范围 | 频率 {freq} Hz 超出设备范围：{detail} | 改用设备可调范围内的频率。 | 否 |
+| `hook_vetoed` | tool | 工具调用被 Hooks 否决 | 工具「{tool}」的调用被 Hooks 否决（{reason}），未执行。 | 检查 agent.pre_tool_use 的进程内钩子与 ~/.mbdsdr/hooks.json 规则，调整或关闭对应 hook 后再调用；改规则前不要原样重复同一被否决调用。 | 否 |
 | `identity_mismatch` | access | 站点身份不匹配 | 站点身份不匹配：{detail} | 确认站点 ID 与数据库一致后重试。 | 否 |
 | `internal_error` | access | 内部异常 | 内部错误（{exc_type}）：{detail} | 重试一次；仍失败请收集日志（含异常类型与上下文）反馈开发者。 | 是 |
 | `invalid_argument` | access | 参数校验失败 | 参数校验失败：{detail} | 按参数说明修正后重试（本库不做静默钳位）。 | 否 |
 | `manual_gate_required` | access | 需要外部确认 | 未执行 {tool}：缺少外部确认（{reason}）。模型自报的 arm_manual 不构成确认。 | 由真人经外部确认通道签发一次性 confirm_token 后重试；token 有有效期且只能消费一次。 | 否 |
+| `manual_gate_unavailable` | access | 宿主未接确认通道 | 本宿主未接确认通道，写操作无法确认执行。 | 在支持确认通道的宿主里发起写操作；本宿主保持只读。 | 否 |
 | `no_audio_output` | access | 没有可用音频输出 | 没有可用音频输出设备：{detail} | 检查系统音频设备后重试。 | 否 |
 | `no_downlink_known` | access | 无已知下行频点 | 没有该卫星的已知下行频点：{detail} | 先补全频点库或显式指定频率。 | 否 |
 | `no_pass` | access | 当前无过境 | 当前时间窗内没有可用过境：{detail} | 扩大时间窗或换卫星后重试。 | 否 |
@@ -109,24 +123,30 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `ptt_not_on` | access | PTT 未打开 | PTT 未打开，发射未执行。 | 确认 PTT 控制可用后再发射。 | 否 |
 | `sample_rate_not_supported` | access | 采样率不支持 | 设备不支持采样率 {rate} Hz：{detail} | 改用设备支持的采样率。 | 否 |
 | `sdr_error` | access | SDR 通用错误 | SDR 错误：{detail} | 按错误详情处理；必要时重启程序。 | 否 |
+| `sdr_frequency_out_of_range` | access | 请求频率超出当前设备实际可调范围 | 当前{front_end}可调范围 {range_mhz} MHz，无法调谐到 {requested_mhz} MHz；未向硬件下发该请求。 | 改选范围内的频率；若必须收该频段，需换用覆盖它的前端（本机 FC0012 类 tuner 的上限实测约 948.5 MHz）。 | 否 |
+| `sdr_set_agc_failed` | access | 设置 AGC 失败 | 设置 AGC 失败（{detail}），已回滚到原 AGC 状态。 | 确认设备支持 AGC 开关后重试；各后端是否支持 AGC 见 docs/backend-capability-matrix.md。 | 是 |
 | `sdr_set_bandwidth_failed` | access | 设置带宽失败 | 设置带宽失败（{detail}），已回滚到原带宽。 | 确认带宽被设备支持后重试。 | 是 |
 | `sdr_set_frequency_failed` | access | 设置频率失败 | 设置频率失败（{detail}），已回滚到原频率。 | 确认频率在设备可调范围内后重试。 | 是 |
-| `sdr_set_gain_failed` | access | 设置增益失败 | 设置增益失败（{detail}），已回滚到原增益。 | 确认增益在设备范围内后重试。 | 是 |
-| `sdr_set_sample_rate_failed` | access | 设置采样率失败 | 设置采样率失败（{detail}），已回滚到原采样率。 | 确认采样率被设备支持后重试。 | 是 |
+| `sdr_set_gain_failed` | access | 设置增益失败 | 设置增益失败（{detail}），已回滚到原增益。 | 确认增益在设备范围内后重试；各后端的增益区间见 docs/backend-capability-matrix.md。 | 是 |
+| `sdr_set_sample_rate_failed` | access | 设置采样率失败 | 设置采样率失败（{detail}），已回滚到原采样率。 | 确认采样率被设备支持后重试；各后端的采样率区间见 docs/backend-capability-matrix.md。 | 是 |
 | `spill_write_failed` | access | 溢出数据落盘失败 | 大字段落盘失败：{detail} | 检查磁盘/临时目录后重试。 | 是 |
 | `station_untrusted` | access | 站点不在可信列表 | 站点不在可信列表（{detail}）。 | 先把该站点加入可信列表，或换用可信站点。 | 否 |
 | `unknown_command` | access | 未知指令 | 未知指令 '{detail}'。 | 从支持的指令列表中选择。 | 否 |
+| `unknown_method` | access | 未知桥接方法 | 未知桥接方法：{detail} | 只调用 manifest 里列出的桥接方法名。 | 否 |
 | `unknown_server` | access | 未知服务器 | 未知服务器 '{detail}'。 | 从已配置服务器列表中选择。 | 否 |
 | `unsupported` | access | 不支持的操作 | 不支持的操作：{detail} | 改用受支持的操作。 | 否 |
 | `usb_disconnected` | access | USB 已断开 | USB 设备已断开：{detail} | 重新插拔设备并重新连接。 | 是 |
+| `usb_probe_failed` | access | USB 物理在位探针调用失败 | USB 物理在位探针调用失败：{detail} | 拔插一次设备或重启程序后看状态行是否恢复；持续失败时拔插只能按枚举判断（可能把「被占用」误报成「已拔出」），请把诊断页日志反馈开发者。 | 是 |
+| `usb_permission` | access | USB 权限不足 | 没有权限打开 SDR 设备：{detail} | Linux 装 udev 规则（sudo cp rtl-sdr.rules /etc/udev/rules.d/）并重插设备；Windows 用 Zadig 给 RTL2838 装 WinUSB 驱动。 | 否 |
 | `buffer_overflow` | access | 环形缓冲积压丢样 | 环形缓冲积压接近上限，旧样本被覆盖：{detail} | 降低采样率或减少订阅者，让读侧跟上；积压不降时会持续丢样。 | 否 |
 | `link_half_open` | access | 链路半开 | 链路半开（连接仍在但没有 IQ 数据）：{detail} | 确认对端仍在采数、网络未丢包；连续两倍心跳仍无数据会自动断开，届时重新连接。 | 是 |
 | `link_refused` | access | 远端拒绝连接 | 远端 SDR 拒绝连接：{detail} | 确认 rtl_tcp/SpyServer 服务已启动、地址与端口正确后重试。 | 否 |
 | `link_reset` | access | 链路被对端重置 | 远端重置了连接：{detail} | 确认服务端未重启/未踢出本机后重新连接。 | 是 |
 | `link_timeout` | access | 链路超时（连接/握手） | 与远端 SDR 的连接超时：{detail} | 检查网络、防火墙与对端服务是否在监听；对端无响应时不要反复立即重试。 | 是 |
-| `bad_field` | recorder | 字段不合法 | 字段不合法：{detail} | 按字段说明修正后重试。 | 否 |
-| `bad_param` | recorder | 参数不合法（录音库） | 参数不合法：{detail} | 修正参数后重试。 | 否 |
-| `bad_parameter` | recorder | 参数不合法 | 参数不合法：{detail} | 修正参数后重试。 | 否 |
+| `already_exists` | recorder | 同名文件已存在，拒绝覆盖 | 同名文件已存在，拒绝覆盖：{detail} | 换一个文件名/路径，或显式指定 overwrite=True 再录制。 | 是 |
+| `bad_field` | recorder | 字段不合法 | 录音库字段不合法：{detail}；只允许字段说明里列出的字段 | 按字段说明改用允许的字段名后重试。 | 否 |
+| `bad_param` | recorder | 参数不合法（录音库） | 录音库参数不合法：{detail}；允许范围见该参数说明 | 修正参数取值后重试。 | 否 |
+| `bad_parameter` | recorder | 参数不合法 | 发射/回放参数不合法：{detail}；具体参数名与允许范围见 detail | 按参数说明修正取值后重试。 | 否 |
 | `corrupt` | recorder | 文件损坏 | 文件损坏：{detail} | 换一个完整的录制文件。 | 否 |
 | `datatype` | recorder | SigMF 数据类型不支持 | SigMF 数据类型不支持：{detail} | 使用 cf32/complex64 录制。 | 否 |
 | `deleted` | recorder | 回放文件被删除 | 回放文件在读取过程中被删除或移走。 | 恢复文件或改用其他文件。 | 否 |
@@ -136,6 +156,7 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `entry_not_found` | recorder | 条目不存在 | 录音条目不存在：{detail} | 刷新列表后用有效条目 ID 重试。 | 否 |
 | `eof` | recorder | 读到文件末尾 | 已读到文件末尾（未循环）。 | 开启 loop 或重新开始回放。 | 否 |
 | `file_missing` | recorder | 录音文件不存在 | 录音文件不存在：{detail} | 刷新录音库或确认文件路径后重试。 | 否 |
+| `freq_reported_only` | recorder | 回放频率仅为上报值 | 回放源不能真的变频：数据实际中心频率仍是录制时的 {actual}，{requested} 仅为上报元数据。 | 频谱/解码请按录制时的中心频率解释，勿把上报值当真实调谐。 | 否 |
 | `io` | recorder | 文件读写失败 | 录制文件读写失败（{detail}）。 | 检查磁盘与路径后重试。 | 是 |
 | `io_error` | recorder | 录音库操作失败 | 录音库操作失败：{detail} | 检查路径、权限与索引后重试。 | 是 |
 | `library_busy` | recorder | 录音库被占用 | 录音库正被另一进程占用（{detail}） | 等对方释放或关闭另一个实例后重试。 | 是 |
@@ -186,6 +207,64 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 > 表中 `exception` 一行覆盖 `exception:<原始异常类型>`（如
 > `exception:ValueError`）；`playback` 一行覆盖 `playback_<底层码>`。
 > 两者都会把异常类型/底层码带进文案，不允许只剩一句「失败」。
+| `owner_registry_unavailable` | access | 设备占用登记不可读（无法判断是否被占用） | 设备占用登记表不可用，无法判断设备是否已被占用：{detail}。这不是硬件故障，也没有可指认的占用者。 | 修复或移除设备占用登记文件（下次启动会重建），或到桌面端「设备」面板点「查看诊断」按提示处理；不要按「设备被占用」去关闭其它程序——两件事的补救动作不同。 | 否 |
+| `no_tle` | access | 无 TLE，无法预报 | 无 TLE，无法预报：在线/缓存均未取到该星轨道根数，且仓内不再内置合成 TLE。 | 联网刷新 TLE 或导入用户 TLE 文件后重试；不要用占位轨道算过境。 | 否 |
+| `read_error` | access | 读样本失败（设备可能已拔出） | 读样本失败，设备可能已拔出：{detail} | 重新插拔/重连设备后重试。 | 是 |
+| `short_read` | access | 读样本不足，按设备断开处理 | 读样本不足（{actual}/{requested} 字节），设备断开。 | 重新插拔/重连设备后重试；短读不当作正常数据使用。 | 是 |
+| `invalid_jd` | tool | jd_ut1 参数不是数值 | jd_ut1 必须是儒略日数值，收到 {actual}。 | 传入数值型儒略日（如 2460000.5）后重试。 | 否 |
+| `jd_out_of_range` | tool | jd_ut1 超出可换算区间 | jd_ut1 超出可换算区间 {min}..{max}（2000-01-01 .. 2100-01-01），收到 {actual}。 | 把 jd_ut1 调到该区间后重试；不要让它换算到本地时间。 | 否 |
+| `bad_input` | tool | 校准输入非法 | 校准输入不合法：{detail} | 按参数说明修正校准点/设备名/视场后重试。 | 否 |
+| `too_few_points` | tool | 校准方向不足两个 | 校准至少需要 2 个方向，收到 {actual} 个。 | 补足至少两个不同方向（夹角 ≥ 5°）后重试。 | 否 |
+| `pathological` | tool | 校准几何病态（方向过近/共线/近天顶） | 校准几何病态：{detail} | 换两个夹角足够大且不接近天顶的方向重新校准。 | 否 |
+| `residual_too_large` | tool | 校准残差超过阈值 | 校准残差过大：最大 {worst}° > 阈值 {limit}°；拒绝写入。 | 核对观测目标后重新校准；不要放宽阈值硬存。 | 否 |
+| `invalid` | tool | 校准档案未通过 schema 校验 | 校准档案字段未通过 schema 校验：{detail} | 按 schema v1 修正版本/设备名/视场/偏置/时间戳/来源后重试。 | 否 |
+| `bad_path` | tool | 校准档案路径非法 | 校准档案路径非法：{detail} | 传入非空文件路径后重试（目录不存在会在写入时创建）。 | 否 |
+| `write_failed` | tool | 校准档案写入失败，原文件未改动 | 校准档案写入失败（原文件未改动）：{detail} | 检查目标目录权限与磁盘后重试。 | 是 |
+| `unreadable` | tool | 校准档案读取失败 | 校准档案读取失败：{detail} | 检查文件权限/编码后重试。 | 是 |
+| `unsupported_version` | tool | 校准档案版本不支持或高于本机 | 不支持的校准档案版本：{detail} | 用支持的 schema 版本重新导出档案；不要改写原文件。 | 否 |
+| `verify_failed` | tool | 校准档案写后读回校验失败，目标文件未替换 | 校准档案写后读回校验失败：{detail} | 检查磁盘/编码后重试；持续失败说明写盘或归一化有缺陷，不要强行替换原文件。 | 是 |
+| `clock_skew` | tool | 读数时间戳晚于本机时钟（保留原值并告警） | 读数时间戳 {t_utc} 晚于当前时刻 {now_utc}，已保留原值并记录时钟偏移。 | 校准设备/系统时钟后重新读取；不要静默改写时间戳。 | 是 |
+| `no_pose` | tool | 没有上一级位姿，无法应用解算结果 | 没有上一级位姿，不能用一次解算凭空造位姿。 | 先获得 IMU/GNSS/相机任一有效位姿，再应用解算修正。 | 否 |
+| `residual_missing` | tool | 解算结果缺少残差，无法判断可信度 | 解算未给出残差，无法判断是否超阈值，未采用本次解算。 | 换用能报告残差的解算器，或检查其输出格式。 | 否 |
+| `bad_points` | tool | 星点输入非法（不是 N×2 数值点集） | 星点输入非法：{detail} | 传入 (x, y) 数值序列或 StarCentroid 列表后重试；不要传标量/字符串。 | 否 |
+| `no_match` | tool | quad 描述子没有落在容差内的候选 | 星场匹配失败：{detail} | 确认先验位姿误差小于视场量级、星表覆盖该天区后重试。 | 否 |
+| `no_consistent_transform` | tool | quad 候选缺少足够内点的一致相似变换 | quad 匹配未得到一致的相似变换：{detail} | 增加检测星数或检查先验；镜像星场不受支持，不要硬套反射矩阵。 | 否 |
+| `too_few_catalog_stars` | tool | 先验视场内可投影的星表星不足 | 先验视场内星表星不足：{detail} | 检查星表是否覆盖该天区，或缩小先验偏差后重试。 | 否 |
+| `bad_widget_size` | tool | 画布/相机尺寸非法 | 画布尺寸非法：{detail} | 传入正的宽高（像素）后重试。 | 否 |
+| `bad_projection` | tool | 投影缩放非法（先验视场/画幅不可用） | 投影缩放非法：{detail} | 检查视场与画幅参数后重试。 | 否 |
+| `pose_fit_failed` | tool | 位姿增量最小二乘失败（点集退化） | 位姿增量最小二乘失败（点集退化）：{detail} | 剔除离群星点或换一组内点后重试；不要用失败结果更新指向。 | 否 |
+| `subagent_depth_exceeded` | ai | 子代理嵌套深度超上限 | 子代理嵌套深度 {depth} 超过上限 {max_depth}。 | 减少嵌套层数：在子代理内直接完成任务，或由主 agent 调度后续步骤。 | 否 |
+
+| `paired` | access | 设备配对成功 | 设备已成功配对，后续请使用返回的设备 token 认证。 | 保存设备 ID 与 token；token 仅在网关内存中有效，过期后需重新配对。 | 否 |
+| `locked` | access | 配对失败过多，临时锁定 | 配对失败次数过多，配对入口已临时锁定：{detail} | 等待锁定到期后再用当前配对码配对；不要持续尝试。 | 是 |
+| `bad_role` | access | 配对角色不受支持 | 设备配对角色不合法：{detail} | 从 lens、eyepiece、handheld、headset 中选择一个受支持的角色。 | 否 |
+| `bad_name` | access | 设备名为空 | 设备名不能为空，未完成配对。 | 填写非空 device_name 后重新配对。 | 否 |
+| `bad_code` | access | 配对码不正确或已轮换 | 配对码不正确或已经轮换，未完成配对。 | 向权威端核对当前配对码；已轮换时使用新码，不要反复猜测。 | 否 |
+| `method_not_allowed` | access | 端点不支持该 HTTP 方法 | 该端点不接受此请求方法：{detail} | 按端点文档使用正确方法；只读端点用 GET，配对与位姿上报用 POST。 | 否 |
+| `unauthorized` | access | 设备 token 缺失、无效或已过期 | 设备认证未通过：{detail} | 先用配对码调用 POST /pair 获取新 token，再放入 Authorization Bearer 请求头。 | 否 |
+| `panorama_unavailable` | access | 全景数据提供者未接入 | 权威端尚未接入全景数据提供者：{detail} | 在权威端配置站址并接入全景提供者后再读取，不要使用示例站顶替。 | 否 |
+| `panorama_failed` | access | 全景数据提供失败 | 全景数据获取失败：{detail} | 检查权威端站址与数据源日志，修复后重试一次；持续失败请反馈上下文。 | 是 |
+| `panorama_bad_shape` | access | 全景提供者返回类型错误 | 全景数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回对象；不要将非对象响应当作全景数据。 | 否 |
+| `bad_pose` | access | 位姿报文校验失败 | 位姿报文不合法，未保存：{detail} | 按 sky-pose/1 修正 schema、来源、角色、时间与角度字段后再上报。 | 否 |
+| `passes_unavailable` | access | 过境数据提供者未接入 | 权威端尚未接入过境数据提供者：{detail} | 在权威端配置有效 TLE 与站址并接入过境提供者后再读取。 | 否 |
+| `passes_failed` | access | 过境预报失败 | 过境预报获取失败：{detail} | 检查 TLE 文件、站址与预报参数，修复后重试一次。 | 是 |
+| `passes_bad_shape` | access | 过境提供者返回类型错误 | 过境数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回包含 passes 列表的对象。 | 否 |
+| `status_unavailable` | access | 状态数据提供者未接入 | 权威端尚未接入状态提供者：{detail} | 在权威端接入实时状态提供者后再读取，不要把缺失状态报告为正常。 | 否 |
+| `status_failed` | access | 状态数据获取失败 | 权威端状态获取失败：{detail} | 检查站址与硬件状态提供者日志，修复后重试一次。 | 是 |
+| `status_bad_shape` | access | 状态提供者返回类型错误 | 状态数据提供者必须返回 JSON 对象：{detail} | 修正提供者实现，使其返回状态对象并显式列出缺失项。 | 否 |
+| `spectrum_unavailable` | access | 当前没有可读频谱快照 | 当前没有可读的频谱快照：{detail} | 连接 SDR 并启动采集后重试；无有效帧时保持空态，不要伪造谱线。 | 否 |
+| `spectrum_failed` | access | 频谱快照生成失败 | 频谱快照获取失败：{detail} | 检查频谱帧的中心频率、采样率与功率字段，修复后重试一次。 | 是 |
+| `spectrum_bad_shape` | access | 频谱提供者返回类型错误 | 频谱快照提供者必须返回 JSON 对象或 None：{detail} | 修正提供者返回值；无有效帧时返回 None，不要把其他类型当作频谱。 | 否 |
+| `sdr_busy_desktop` | access | 桌面权威端正占用 SDR | 桌面权威端正在占用 SDR，未签发授权：{detail} | 先结束桌面占用，再由头显重新申请租约。 | 是 |
+| `sdr_leased` | access | SDR 已被有效租约占用 | SDR 已被有效租约占用，未签发授权：{detail} | 等待现有租约到期或由持有者释放；v2 新会话不得接管已有租约。 | 是 |
+| `no_lease` | access | 当前没有生效的 SDR 租约 | 当前没有生效的 SDR 租约，无需释放：{detail} | 如需使用 SDR，请先申请租约；已有有效租约时再执行释放。 | 否 |
+| `not_holder` | access | 调用设备不是 SDR 租约持有者 | 只有当前租约持有者可以释放 SDR 授权：{detail} | 由持有设备执行释放，或等待租约到期；不要冒用他人租约。 | 否 |
+| `sdr_lease_role_denied` | access | 当前角色无权申请 SDR 租约 | 当前设备角色不能申请 SDR 直连授权：{detail} | 仅由允许的角色（headset）申请，或使用桌面权威端接收能力。 | 否 |
+| `sdr_not_configured` | access | 权威端未配置 rtl_tcp | 权威端未配置有效的 rtl_tcp 地址，不能签发 SDR 授权：{detail} | 先在权威端配置 rtl_tcp 主机与端口，再重新申请租约。 | 否 |
+| `sdr_busy_unknown` | access | 无法确认桌面是否占用 SDR | 无法确认桌面 SDR 占用状态，已拒绝授权：{detail} | 修复桌面占用状态提供者后重试；状态未知时不要绕过授权。 | 是 |
+| `bad_purpose` | access | SDR 租约用途不合法 | SDR 租约用途不合法：{detail} | 将 purpose 省略，或填写不超过 128 个字符的非空用途说明。 | 否 |
+| `sdr_lease_stale` | access | SDR 租约标识已过期或被替换 | SDR 租约标识已过期、被替换或与当前租约不匹配：{detail} | 重新读取租约状态；不要用旧 lease_id 续租或释放新租约。 | 否 |
+| `bad_lease_id` | access | SDR 租约标识不合法 | SDR 租约标识不合法：{detail} | 使用签发回执中的非空 lease_id；缺少标识时不要释放或续租。 | 否 |
 
 ## 4. 守卫测试（三条落地方式）
 

@@ -9,7 +9,10 @@ celestial_geometry.py — Celestial sphere projection & coordinate transform sys
 
 坐标约定:
   - 所有方向向量均为单位球面上的 Vec3d = np.array([x, y, z])
-  - J2000 赤道惯性系 (ICRS): +x 指向春分点, +y 指向赤经 6h, +z 指向北天极
+  - J2000 赤道惯性系 (ICRS): **+y 指向北天极, +x 指向春分点, -z 指向赤经 6h**
+    （与 ``vec_from_radec`` 的实际公式一致；这组基的行列式为 -1，是**左手系**，
+      2026-11-06 更正：旧注释写成 "+y=赤经6h, +z=北天极"（右手系），与代码相反，
+      正是岁差矩阵误用右手式 rot_x 的根源）
   - 地平系 (alt/az): +x=北, +y=东, +z=天底 (nadir); 投影视方向为 -z (天顶)
     -> az = atan2(y, x), alt = asin(-z / |v|)
 
@@ -199,6 +202,10 @@ def gmst(jd_ut1: float) -> float:
     """格林尼治平恒星时 GMST (度)。输入 JD 为 UT1 (即民用世界时的 Julian Date)。
 
     注意: 高精度应使用 TT; 此处简化用 UT 直接计算（忽略 ΔT，约 1 分钟，对演示足够）。
+
+    **口径 C：Capitaine 2003，与 IAU 1982 是不同物理模型。** 实测与
+    gmst.gmst_rad_iau1982 差 0.0145"–0.1261"（随历元漂移），属星象仪
+    IAU 2006 岁差 / 章动链的一环，**绝不合并到 gmst.py**。
     """
     jd_tt = jd_ut1  # 简化: 忽略 ΔT (约 1 分钟, 对演示足够)
     t = (jd_tt - J2000) / 36525.0          # T (Julian centuries, TT)
@@ -225,15 +232,38 @@ def gmst(jd_ut1: float) -> float:
 
 # ---------------------------------------------------------------------------
 # 岁差: IAU 2006 / P03 模型 (Capitaine et al. 2003)
-#   rotLocalToParent = Rz(-psi_A) * Rx(-omega_A) * Rz(chi_A)
-# 这里用 Montenbruck & Pfleger / Explanatory Supplement 标准 zeta_A, z_A, theta_A
-# 多项式 (arcsec), 构造 J2000 -> 当前赤道 的岁差矩阵 P。
+#   标准形式 (右手系, z=NCP): P_std = Rz(z_A) · Ry(-θ_A) · Rz(ζ_A)
+# 绕**天极**的两次旋转是 Rz、中间的倾角是绕 y 轴（不是绕 x —— 见函数注释里
+# 2026-11-06 的修正记录）。本模块基 y=NCP 是左手系，故还要做一次基变换。
 # ---------------------------------------------------------------------------
+
+# 标准天球基 (x=RA0h, y=RA6h, z=NCP, 右手) <- 本模块基 (x=RA0h, y=NCP, z=-RA6h, 左手)
+#   v_std = S @ v_mod  ⇒  P_mod = Sᵀ · P_std · S
+# 本矩阵行列式为 -1（两个基的手性不同，不是纯旋转）。用 det=+1 的近似置换
+# 去代换会让天狼星 of-date 赤经再偏 2349" —— 已实测，别改成"看起来更正交"的写法。
+_S_STD_FROM_MOD = np.array([[0.0, 0.0, -1.0],
+                            [1.0, 0.0, 0.0],
+                            [0.0, 1.0, 0.0]])
+
+
 def precession_matrix(jd_tt: float) -> np.ndarray:
     """J2000 (ICRS) -> 赤道坐标(当前春分点/赤道) 的岁差矩阵 P。
 
-    采用 IAU 2006 P03 岁差角 (Montenbruck & Pfleger, Astronomy on the Personal Computer)。
+    采用 IAU 2006 P03 岁差角 (Capitaine et al. 2003, eqs. 4/37/39 的三角度形式)。
     返回 3x3 旋转矩阵, v_date = P @ v_j2000。
+
+    2026-11-06 修正（转轴错 + 基变换缺失）：此前写作
+    ``rot_z(z_A) @ rot_x(-theta_A) @ rot_z(-zeta_A)``，两处错：
+      1. θ_A 是**赤道与黄道的夹角**，在标准式里绕 y 轴（``Ry``），旧码用了 ``rot_x``；
+      2. 本模块基 (y=NCP, -z=春分点) 行列式为 -1，是左手系，标准右手矩阵不能直接
+         拿来左乘本模块向量，必须先做基变换 ``Sᵀ·P_std·S``。
+    旧码在 J2000 时刻恰好等于单位阵，所以往返一致性测试查不出它；实测 2026 年
+    Sirius 的 of-date 赤经偏 **+1112"（0.31°）**、赤纬偏 -628"，即整张恒星系相对
+    日月/卫星/地平线转过约 0.35°（≈ 2/3 个月面直径），且随年代线性增长。
+
+    现行实现与 skyfield 1.54 的 ``precessionlib.compute_precession``（IAU 2006 四角度
+    式）对拍，1850–2132 区间最大偏差 **0.005"**；见
+    ``tests/test_celestial_precession_truth.py``。
     """
     T = (jd_tt - J2000) / 36525.0
 
@@ -258,17 +288,30 @@ def precession_matrix(jd_tt: float) -> np.ndarray:
                 - 0.000006059 * T**4
                 - 0.00000014543 * T**5)) * DEG / 3600.0
 
-    # P = Rz(z_A) * Rx(-theta_A) * Rz(-zeta_A)  (标准 IAU 2006 形式)
-    P = rot_z(z_a) @ rot_x(-theta_a) @ rot_z(-zeta_a)
+    # 标准 IAU 2006 三角度式（右手基：x=RA0h, y=RA6h, z=NCP）：
+    #   P_std = Rz(z_A) · Ry(-θ_A) · Rz(ζ_A)
+    # 本模块的 rot_* 自身即右手矩阵的转置（左手系），故 Rz_std(a)=rot_z(-a)、
+    # Ry_std(a)=rot_y(-a)；代入后 ζ_A 与 z_A 的符号都已吸收进调用里。
+    P_std = rot_z(-z_a) @ rot_y(theta_a) @ rot_z(-zeta_a)
+    # 基变换：左手系模块基 ← 标准右手基
+    P = _S_STD_FROM_MOD.T @ P_std @ _S_STD_FROM_MOD
     return P
 
 
 def obliquity(jd_tt: float) -> float:
-    """当前平黄赤交角 ε_A (rad)。
-    简化: ε_A = ε0 - 0.01306°*T (近似, 精度 ~0.1 角秒)。
+    """当前平黄赤交角 ε_A (rad)，IAU 2006 P03 一次项。
+
+        ε_A = 84381.406" − 46.836769"·T   (T = TT 儒略世纪)
+        dε/dT = −46.836769 / 206264.806 ≈ −2.2707e-4 rad/century
+
+    只取一次项，高阶项与完整 IAU2000A 章动序列未实现；**不宣称 mas 级精度**，
+    够 UI 天球显示用，不用于精确指向 / 定轨 / 过境结论。
+
+    2026-11 修正：此前写作 ``EPS0 - 0.0000003439 * T``，换算仅
+    0.071"/century，比标准量级小约 660 倍；注释却写 46.8"/century，自相矛盾。
     """
     T = (jd_tt - J2000) / 36525.0
-    return EPS0 - 0.0000003439 * T  # rad/century ≈ 46.8"/century
+    return EPS0 - (46.836769 / 206264.806) * T
 
 
 # ---------------------------------------------------------------------------
@@ -278,8 +321,15 @@ def obliquity(jd_tt: float) -> float:
 def nutation_angles_2000b(jd_tt: float) -> tuple[float, float]:
     """返回 (delta_psi, delta_eps) 章动角 (rad)。
 
-    IAU 2000B 简化模型, 精度 ~1 mas (1995-2050)。
-    参考 McCarthy & Luzum 2003, Cel.Mech.Dyn.Astr. 85:37-49。
+    IAU 2000B **简化主项模型**：只取最大的几项正弦/余弦项，不是完整 77 项，
+    也未做 IAU2000A 的补充项与周期外推。用于 UI 天球显示足够，
+    **不宣称 1 mas 精度**，不用于精确指向 / 定轨 / 过境结论。
+    参考：McCarthy & Luzum 2003, Cel.Mech.Dyn.Astr. 85:37-49。
+
+    2026-11 修正（单位错误）：系数表里的 -17.2066 等数值是**角秒**量级
+    （IAU2000B 主项 Δψ ≈ -17.2"），旧代码却按 ``0.0001 角秒`` 缩放，
+    结果 dpsi 只有 0.0003"、章动矩阵 N 与单位阵之差仅 1.5e-9 rad，
+    等于**章动完全没生效**。现按角秒换算。
     """
     T = (jd_tt - J2000) / 36525.0
 
@@ -294,13 +344,12 @@ def nutation_angles_2000b(jd_tt: float) -> tuple[float, float]:
     # 太阳平角距 D
     D = (297.85036 + 445267.111480 * T) * DEG
 
-    # IAU 2000B 主项 (系数单位: 0.0001 arcsec = 微角秒*1e-3)
-    # 取最大的几项即可达到 ~0.5" 精度
-    # 标准 IAU 2000B 完整 77 项这里取前 8 项
+    # IAU 2000B 主项（本简化模型只保留最大的几项；系数单位 = 角秒 arcsec）
+    # 完整 IAU2000B 表有 77 项，这里不是全量表，勿据此宣称 mas 级精度。
     dp = 0.0
     de = 0.0
-    # 项格式: (角度组合系数 l, l', F, D, Ω, dpsi*1e4 mas, deps*1e4 mas)
-    # l=l_mon, l'=l_sun
+    # 项格式: (角度组合系数 l, l', F, D, Ω, dpsi[arcsec], deps[arcsec])
+    # l=l_mon（月球平近点角）, l'=l_sun（太阳平近点角）
     terms = [
         (0, 0, 0, 0, 1, -17.2066,  0.0000),
         (0, 0, 2, 0, 2, -1.3170,   0.5774),
@@ -308,17 +357,15 @@ def nutation_angles_2000b(jd_tt: float) -> tuple[float, float]:
         (0, 0, 2, 0, 0,  0.2074,   0.0),
         (0, 1, 0, 0, 0,  0.1478,   0.0),
         (1, 0, 0, 0, 0,  0.1299,   0.0),
-        (0, 1, 2, 0, 2,  0.0000,   0.0000),
-        (0, 0, 0, 0, 2,  0.0000,  -0.0000),
     ]
     for (al, als, aF, aD, aOm, cdpsi, cdeps) in terms:
         arg = al * l_mon + als * l_sun + aF * F + aD * D + aOm * Omega
         dp += cdpsi * math.sin(arg)
         de += cdeps * math.cos(arg)
 
-    # 系数是 0.0001 arcsec; 转 rad
-    dp_r = dp * 0.0001 / 3600.0 * DEG
-    de_r = de * 0.0001 / 3600.0 * DEG
+    # 系数是角秒 -> rad
+    dp_r = dp * DEG / 3600.0
+    de_r = de * DEG / 3600.0
     return dp_r, de_r
 
 
@@ -363,17 +410,25 @@ class GroundStation:
         """地平系 -> 当前赤道系 旋转矩阵。
 
         地平系基 (x=北, y=东, z=天底) 在当前赤道系 (y=NCP) 中的表达:
-          E = (-cosθ, 0, -sinθ),  Z = (cosφ·sinθ, sinφ, -cosφ·cosθ),
+          E = (cosθ, 0, sinθ),  Z = (cosφ·sinθ, sinφ, -cosφ·cosθ),
           N = Z×E,  矩阵列 = [N, E, -Z]。
         校验: 北天极 (0,1,0) 经转置后到 (cosφ, 0, -sinφ) = alt=φ 正北。
+
+        2026-11-06 修正: E 旧值是 ``(-cosθ, 0, -sinθ)``, 与本模块自己的
+        赤道基 (y=NCP, -z=春分点) 差一个符号 —— 数值对拍 x/z 与标准天文
+        方位一致、y(东) 恰好相反, 即旧实现把"东"算成了"西"。方位角 Az
+        自北向东增, 东向分量取负会让所有 az 镜像。北向 N = Z×E 与 zenith
+        均未受影响 (两者一起变号会抵消), 所以只改这一处。
         """
         theta = deg2rad(gmst(jd_ut1) + self.longitude)   # 本地恒星时 (弧度)
         phi = deg2rad(self.latitude)
-        east = np.array([-math.cos(theta), 0.0, -math.sin(theta)])
+        east = np.array([math.cos(theta), 0.0, math.sin(theta)])
         zenith = np.array([math.cos(phi) * math.sin(theta),
                            math.sin(phi),
                            -math.cos(phi) * math.cos(theta)])
-        north = np.cross(zenith, east)
+        # 注意手性: 本模块赤道基 (y=NCP, -z=春分点) 的行列式为 -1,
+        # 直接 Z×E 得到的是「南」。用 E×Z 补偿一次, 得真正的北向。
+        north = np.cross(east, zenith)
         return np.column_stack([north, east, -zenith])
 
     def equatorial_to_altaz_matrix(self, jd_ut1: float) -> np.ndarray:
@@ -510,6 +565,38 @@ class _BaseProjection:
             return 1.0
         return min_dim_px / deg2rad(fov_deg)
 
+    # -- 有效性域（三层判定的第 2、3 层）------------------------------------
+    # 参考 aladin-lite（LGPLv3）`math/projection/domain/` 的 ProjDef 思路，
+    # **只读思路、代码重写**：那里把「投影在画面上的有效区域」写成有符号距离
+    # 函数（sdf <= 0 为域内），越界顶点沿方向推回边界。
+    #
+    # 我们沿用同一分层，但判据放在本仓已有的归一化坐标上：
+    #   1. `is_valid_vec`：这个 3D 视方向有没有屏幕坐标（相机背后 / 对跖点）；
+    #   2. `domain_sdf` / `is_in_domain`：有了坐标之后，它在不在投影的
+    #      有效域里（正射是单位圆盘、等距方位是半径 π 的圆盘；透视/球极
+    #      的有限坐标处处有效）。
+    # 绘制层据此「裁剪到边界」，而不是把整条线丢掉。
+    def domain_sdf(self, x_n: float, y_n: float) -> float:
+        """归一化屏幕坐标到有效域的有符号距离（``<= 0`` 表示域内）。
+
+        默认全平面有效：有限坐标都有定义（透视/球极）。
+        """
+        return -math.inf
+
+    def is_in_domain(self, x_n: float, y_n: float) -> bool:
+        """归一化屏幕坐标是否落在本投影的有效域内（唯一判据）。"""
+        return self.domain_sdf(x_n, y_n) <= 0.0
+
+    def is_valid_vec(self, v: np.ndarray) -> bool:
+        """视空间单位方向是否有屏幕坐标（相机背后/对跖点 -> False）。"""
+        x, y = self._forward(np.asarray(v, dtype=float))
+        return math.isfinite(x) and math.isfinite(y)
+
+    def validity_mask(self, vv) -> np.ndarray:
+        """批量版 ``is_valid_vec``（子类给解析式，避免逐点 Python 循环）。"""
+        arr = np.atleast_2d(np.asarray(vv, dtype=float))
+        return np.array([self.is_valid_vec(v) for v in arr], dtype=bool)
+
     # -- 对外接口 (接受 az/alt 角度或 Vec3d) --------------------------------
     def project_azalt(self, az_deg: float, alt_deg: float) -> tuple[float, float]:
         """(az, alt) 度 -> 归一化屏幕坐标 (x, y)。"""
@@ -570,6 +657,17 @@ class StereographicProjection(_BaseProjection):
         v /= (lqq + 1.0)
         return v
 
+    def is_valid_vec(self, v: np.ndarray) -> bool:
+        """对跖点 (h == 0) 是球极投影的固有奇点：没有屏幕坐标。"""
+        v = np.asarray(v, dtype=float)
+        r = math.sqrt(float(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]))
+        return 0.5 * (r - float(v[2])) > 1e-15
+
+    def validity_mask(self, vv) -> np.ndarray:
+        arr = np.atleast_2d(np.asarray(vv, dtype=float))
+        r = np.sqrt(np.sum(arr * arr, axis=1))
+        return 0.5 * (r - arr[:, 2]) > 1e-15
+
     def screen_scale(self, min_dim_px: float, fov_deg: float) -> float:
         """半视场角 -> min_dim/2 像素。
 
@@ -612,9 +710,28 @@ class OrthographicProjection(_BaseProjection):
     max_fov_deg = 179.999
 
     def _forward(self, v: np.ndarray) -> tuple[float, float]:
+        # 正射只显示前半球（视轴 -z）。背面 v[2] > 0 没有画面位置：
+        # 若不判，h=1/‖v‖ 会把对跖点算成 (0,0)——正中凭空多出一个点，
+        # 同时背面天体被镜像叠到前半球（实测 project_vec([0,0,1])==(0,0)）。
+        # 与 PerspectiveProjection 同口径：不可见返回 inf，绘制端按"不画"丢弃。
+        # v[2] == 0 是天球边缘（limb，恰在 90°），仍可见。
+        if v[2] > 0.0:
+            return math.inf, math.inf
         r = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
         h = 1.0 / r
         return v[0] * h, v[1] * h
+
+    def project_vec_many(self, vv) -> tuple[np.ndarray, np.ndarray]:
+        """批量正射（解析式）：背面保持 NaN，绝不折到圆心。"""
+        arr = np.atleast_2d(np.asarray(vv, dtype=float))
+        r = np.sqrt(np.sum(arr * arr, axis=1))
+        ok = (arr[:, 2] <= 0.0) & (r > 1e-12)
+        xs = np.full(len(arr), np.nan, dtype=float)
+        ys = np.full(len(arr), np.nan, dtype=float)
+        f = 1.0 / r[ok]
+        xs[ok] = arr[ok, 0] * f
+        ys[ok] = arr[ok, 1] * f
+        return xs, ys
 
     def _backward(self, x: float, y: float) -> np.ndarray:
         dq = x * x + y * y
@@ -623,6 +740,34 @@ class OrthographicProjection(_BaseProjection):
             s = 1.0 / math.sqrt(dq)
             return np.array([x * s, y * s, 0.0])
         return np.array([x, y, -math.sqrt(1.0 - dq)])
+
+    def domain_sdf(self, x_n: float, y_n: float) -> float:
+        """正射有效域 = 单位圆盘（归一化半径 = sin(离轴角) <= 1）。"""
+        return math.hypot(x_n, y_n) - 1.0
+
+    def is_valid_vec(self, v: np.ndarray) -> bool:
+        v = np.asarray(v, dtype=float)
+        r = math.sqrt(float(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]))
+        return float(v[2]) <= 0.0 and r > 1e-12
+
+    def validity_mask(self, vv) -> np.ndarray:
+        arr = np.atleast_2d(np.asarray(vv, dtype=float))
+        r = np.sqrt(np.sum(arr * arr, axis=1))
+        return (arr[:, 2] <= 0.0) & (r > 1e-12)
+
+    def screen_scale(self, min_dim_px: float, fov_deg: float) -> float:
+        """半视场角 -> min_dim/2 像素。
+
+        正射的归一化半径 = sin(离轴角)，不是弧度（基类默认按等距方位算，
+        直接用会把正射的星点整体压缩、边缘挤成一条）。视场边缘 θ=fov/2，
+        故 scale = (min_dim/2) / sin(fov/2)；fov≥180° 时 sin=1，
+        圆盘半径恰好是 min_dim/2。
+        """
+        if min_dim_px <= 0:
+            return 1.0
+        fov = min(max(float(fov_deg), 1e-6), 179.999)
+        half = min(90.0, fov / 2.0)
+        return (min_dim_px * 0.5) / max(1e-9, math.sin(deg2rad(half)))
 
 
 class AzimuthalEquidistantProjection(_BaseProjection):
@@ -659,6 +804,44 @@ class AzimuthalEquidistantProjection(_BaseProjection):
         f = (math.sin(a) / a) if a > 1e-15 else 1.0
         return np.array([x * f, y * f, -math.cos(a)])
 
+    def domain_sdf(self, x_n: float, y_n: float) -> float:
+        """等距方位有效域 = 半径 π 的圆盘（半张天球以外没有定义）。"""
+        return math.hypot(x_n, y_n) - math.pi
+
+    def is_valid_vec(self, v: np.ndarray) -> bool:
+        v = np.asarray(v, dtype=float)
+        rq1 = float(v[0] * v[0] + v[1] * v[1])
+        return rq1 > 1e-30 or float(v[2]) < 0.0
+
+    def validity_mask(self, vv) -> np.ndarray:
+        arr = np.atleast_2d(np.asarray(vv, dtype=float))
+        rq1 = arr[:, 0] * arr[:, 0] + arr[:, 1] * arr[:, 1]
+        return (rq1 > 1e-30) | (arr[:, 2] < 0.0)
+
+    def project_vec_many(self, vv) -> tuple[np.ndarray, np.ndarray]:
+        """批量等距方位投影（解析式，与 `_forward` 同源）。
+
+        星象仪的星点/网格每帧上千点都走这条（QGIS 对照见
+        ``docs/learn/2026-11-17-qgis-local-study.md`` §2.4：PROJ 的
+        ``proj_trans_generic`` 一次变换整条数组，我们原来在基类里逐点循环）。
+        中心 x=y=0 按 v[2] 分流，与 `_forward` 完全一致：
+          - 天顶 (v[2]<0) → (0,0)；
+          - 对跖点 (v[2]>0) → inf，绘制端按「不可见」丢弃。
+        """
+        arr = np.atleast_2d(np.asarray(vv, dtype=float))
+        rq1 = arr[:, 0] * arr[:, 0] + arr[:, 1] * arr[:, 1]
+        h = np.sqrt(rq1)
+        ok = rq1 > 1e-30
+        xs = np.full(len(arr), np.inf, dtype=float)
+        ys = np.full(len(arr), np.inf, dtype=float)
+        c = np.arctan2(h[ok], -arr[ok, 2]) / h[ok]
+        xs[ok] = arr[ok, 0] * c
+        ys[ok] = arr[ok, 1] * c
+        center_zenith = (~ok) & (arr[:, 2] < 0.0)
+        xs[center_zenith] = 0.0
+        ys[center_zenith] = 0.0
+        return xs, ys
+
 
 class PerspectiveProjection(_BaseProjection):
     """透视投影 (Pinhole camera)。
@@ -687,6 +870,14 @@ class PerspectiveProjection(_BaseProjection):
     def _backward(self, x: float, y: float) -> np.ndarray:
         d = math.sqrt(1.0 + x * x + y * y)
         return np.array([x / d, y / d, -1.0 / d])
+
+    def is_valid_vec(self, v: np.ndarray) -> bool:
+        v = np.asarray(v, dtype=float)
+        return -float(v[2]) > 1e-12
+
+    def validity_mask(self, vv) -> np.ndarray:
+        arr = np.atleast_2d(np.asarray(vv, dtype=float))
+        return -arr[:, 2] > 1e-12
 
     def screen_scale(self, min_dim_px: float, fov_deg: float) -> float:
         """半视场角 -> min_dim/2 像素。
@@ -720,6 +911,9 @@ def make_projection(name: str) -> _BaseProjection:
     table = {
         "stereographic": StereographicProjection,
         "orthographic": OrthographicProjection,
+        # 标准名 azimuthal_equidistant（类名同源）；旧表键少了 "al"，
+        # 用标准名反而找不到 —— 两个都留，老调用不受影响。
+        "azimuthalequidistant": AzimuthalEquidistantProjection,
         "azimuthequidistant": AzimuthalEquidistantProjection,
         "fisheye": AzimuthalEquidistantProjection,
         "perspective": PerspectiveProjection,
@@ -728,6 +922,38 @@ def make_projection(name: str) -> _BaseProjection:
     if name not in table:
         raise ValueError(f"未知投影: {name!r}; 可选: {list(table.keys())}")
     return table[name]()
+
+
+#: 投影的中文名与"适合看什么"。给 UI 用，避免界面自己另写一份说法。
+#: ``fov_max`` 只是该投影的**渲染建议上限**，视图侧还会按 ViewState 再夹一次。
+PROJECTION_INFO = {
+    "perspective": {
+        "zh": "透视",
+        "hint": "窄视场看月面 / 行星，中心无畸变",
+        "fov_max": 120.0,
+    },
+    "stereographic": {
+        "zh": "球极",
+        "hint": "认星座：形状保角，大圆成弧",
+        "fov_max": 160.0,
+    },
+    "orthographic": {
+        "zh": "正射",
+        "hint": "像看天球仪：一次只半个天球",
+        "fov_max": 179.999,
+    },
+    "azimuthal_equidistant": {
+        "zh": "等距方位",
+        "hint": "鱼眼：量角距最准，边缘拉伸大",
+        "fov_max": 360.0,
+    },
+}
+
+
+def projection_names() -> tuple[str, ...]:
+    """UI 下拉用的稳定顺序（先常用后特殊）。"""
+    return ("perspective", "stereographic", "orthographic",
+            "azimuthal_equidistant")
 
 
 # ---------------------------------------------------------------------------

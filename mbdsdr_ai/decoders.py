@@ -5,7 +5,7 @@ MBDSDR AI 内核 - 数字信号解码器模块
 Decoders：各种数字模式的解码器。
 
 实现：
-1. 卫星轨道计算（sgp4 + 内置 TLE）
+1. 卫星轨道计算（sgp4 + 外部/缓存 TLE；不内置轨道根数）
 2. NOAA APT 气象卫星图像解码
 3. SSTV 慢扫描电视解码（简化版）
 4. 跳频信号检测（FHSS）
@@ -20,48 +20,29 @@ import numpy as np
 from typing import Dict, Any, List, Optional, Sequence, Tuple
 from dataclasses import dataclass
 
+# WAV 读取是通用音频原语，定义在叶子 audio_io。
+from .audio_io import read_wav_audio
+
 # sgp4 卫星轨道计算
 try:
-    from sgp4.api import Satrec, jday
+    from sgp4.api import Satrec
     HAS_SGP4 = True
 except ImportError:
     HAS_SGP4 = False
 
 
 # ═══════════════════════════════════════════════════════
-# 1. 常用卫星 TLE 数据（内置，无需联网）
+# 1. 卫星名称 ↔ NORAD 编号（仅映射，不含轨道根数）
 # ═══════════════════════════════════════════════════════
 
-# TLE 数据格式：(名称, 第一行, 第二行)
-# 内置仅作离线回退（近似值）。真实使用优先从 celestrak 联网拉最新 TLE。
-BUILTIN_TLE = {
-    "NOAA 15": (
-        "1 25338U 98030A   26250.50000000  .00000050  00000-0  10000-3 0  9993",
-        "2 25338  98.7000 100.0000 0010000  90.0000 270.0000 14.25000000400000",
-    ),
-    "NOAA 18": (
-        "1 28654U 05018A   26250.50000000  .00000050  00000-0  10000-3 0  9994",
-        "2 28654  99.1000 100.0000 0010000  90.0000 270.0000 14.10000000400000",
-    ),
-    "NOAA 19": (
-        "1 33591U 09005A   26250.50000000  .00000050  00000-0  10000-3 0  9995",
-        "2 33591  99.2000 100.0000 0010000  90.0000 270.0000 14.10000000400000",
-    ),
-    "ISS (ZARYA)": (
-        "1 25544U 98067A   26250.50000000  .00000050  00000-0  10000-3 0  9996",
-        "2 25544  51.6400 100.0000 0006700  90.0000 270.0000 15.50000000400000",
-    ),
-    "METEOR M2": (
-        "1 44016U 17008A   26250.50000000  .00000050  00000-0  10000-3 0  9997",
-        "2 44016  98.7000 100.0000 0001000  90.0000 270.0000 14.20000000400000",
-    ),
-    "FENGYUN 3D": (
-        "1 54234U 22152A   26250.50000000  .00000050  00000-0  10000-3 0  9998",
-        "2 54234  98.9000 100.0000 0010000  90.0000 270.0000 14.20000000400000",
-    ),
-}
+#: 历史 ``BUILTIN_TLE`` 表**已清空**：仓内不再内置任何合成/凑整轨道根数。
+#: 需要 TLE 时只走真实来源（Celestrak 在线/缓存、用户自备 .tle、或
+#: ``sat_tracker`` 里标注为 ``external_snapshot`` 的 Celestrak 静态快照）；
+#: 取不到就返回空态「无 TLE，无法预报」，绝不拿占位值凑过境。
+#: 测试所需的 TLE 样本放在 ``tests/fixtures/tle_samples.py``，不回到生产路径。
+BUILTIN_TLE: Dict[str, Tuple[str, str]] = {}
 
-# 卫星名称 -> NORAD CATNR（用于从 celestrak 联网拉最新 TLE）
+# 卫星名称 -> NORAD CATNR（用于从 celestrak 联网拉最新 TLE；只是编号映射）
 SATELLITE_CATNR = {
     "NOAA 15": 25338,
     "NOAA 18": 28654,
@@ -71,27 +52,38 @@ SATELLITE_CATNR = {
     "FENGYUN 3D": 54234,
 }
 
+#: 可解析/可联网取 TLE 的卫星名集合（不再依赖内置根数表是否存在）。
+KNOWN_SATELLITE_NAMES = frozenset(SATELLITE_CATNR)
+
 
 # TLE 联网拉取失败冷却表：satellite_name -> monotonic 到期时刻。
 # 卫星预测以 30s 步长扫窗口（24h = 2880 步），每步都过 _resolve_tle；
 # 失败若不进冷却，外网不可达时每步都要等满一次网络超时（fetch_tle 的
 # urlopen timeout=15s），单星预测被拖到小时量级、工具调用实际不可用
 # （tests/ 根 test_tool_callability dry-call 即因此挂起 10 分钟以上）。
-# 冷却期内直接回退内置 TLE，source 仍如实标 "builtin-fallback"——失败
-# 缓存只省重试，不伪造联网来源；成功拉取即清冷却，冷却到期自动恢复重试。
+# 冷却期内不再重试网络，且没有内置根数可回退——如实返回 ``("", "", "no-tle")``。
+# 失败缓存只省重试，不伪造联网来源；成功拉取即清冷却，冷却到期自动恢复重试。
 _TLE_FAIL_UNTIL: Dict[str, float] = {}
 _TLE_FAIL_COOLDOWN_S = 300.0
 
 
 def _resolve_tle(satellite_name: str):
-    """优先联网拉最新 TLE；失败回退内置近似值。返回 (line1, line2, source)。
+    """显式注入优先；否则联网拉最新 TLE。返回 ``(line1, line2, source)``。
 
-    联网失败进入 _TLE_FAIL_COOLDOWN_S（5 分钟）负缓存冷却：预测循环逐步
-    解析时不会每步重试网络；冷却到期后恢复重试。冷却期内 source 为
-    "builtin-fallback"（诚实标注回退路径，不冒充 celestrak）。
+    ``BUILTIN_TLE`` 是既有测试注入缝（生产表永远为空，仓内不再内置合成
+    轨道根数）。``any_tle_available`` 也认这张表；若解析入口不认，就会
+    出现「有 TLE」与「算不出位置」两套事实源，并逼着固定样本测试偷偷联网。
+    取不到真实 TLE 时仍返回 no-tle，调用方按空态处理，绝不占位补值。
     """
     catnr = SATELLITE_CATNR.get(satellite_name)
-    if catnr is not None and time.monotonic() >= _TLE_FAIL_UNTIL.get(satellite_name, 0.0):
+    if catnr is None:
+        return "", "", "no-tle"
+    injected = BUILTIN_TLE.get(satellite_name)
+    if injected:
+        line1, line2 = injected
+        if line1 and line2:
+            return line1, line2, "test-injected"
+    if time.monotonic() >= _TLE_FAIL_UNTIL.get(satellite_name, 0.0):
         try:
             from .orbit import fetch_tle
             tle = fetch_tle(catnr)
@@ -99,13 +91,25 @@ def _resolve_tle(satellite_name: str):
             _TLE_FAIL_UNTIL[satellite_name] = time.monotonic() + _TLE_FAIL_COOLDOWN_S
         else:
             _TLE_FAIL_UNTIL.pop(satellite_name, None)
-            return (*tle, "celestrak")
-    return (*BUILTIN_TLE[satellite_name], "builtin-fallback")
+            if tle and tle[0] and tle[1]:
+                return (*tle, "celestrak")
+    return "", "", "no-tle"
+
+
+def any_tle_available() -> bool:
+    """是否存在任何可解析的真实 TLE（在线/缓存/测试注入），不伪造。
+
+    生产表为空时用于区分「无 TLE」与「有 TLE 但当前不可见/无过境」。
+    """
+    if BUILTIN_TLE:
+        return True
+    return any(_resolve_tle(name)[0] for name in SATELLITE_CATNR)
+
 
 def _load_satellite_frequencies() -> Dict[str, float]:
     """卫星下行频点表（MHz）：皮进加载自链路目录 sat_links.json，源码零字面量。
 
-    键是 TLE 名拼法（BUILTIN_TLE 的键）：目录 norad_name 与可选
+    键是 ``SATELLITE_CATNR`` 的名字拼法：目录 norad_name 与可选
     tle_aliases 都桥接进来。目录查不到的卫星不进表，消费方
     ``.get(name, 0.0)`` 软降级——FENGYUN 3D 即此类：其 AHRPT 下行在
     1698–1710 MHz L 波段（NSMC 公开资料），不在本目录 137/145 MHz
@@ -154,6 +158,51 @@ class SatellitePass:
     altitude_km: float
 
 
+def _raw_state(
+    satellite_name: str,
+    observer_lat: float,
+    observer_lon: float,
+    observer_alt_m: float,
+    timestamp: float = None,
+):
+    """解析 TLE（联网优先/无则空态）+ 统一时刻 -> orbit 内核原始状态。
+
+    本模块只保留「TLE 来源」这一处差异：无真实 TLE 就返回 None（诚实空态），
+    绝不再回退内置近似根数。几何/多普勒一律走
+    ``orbit.satellite_raw_state``，不再在 decoders 内联一份。
+    """
+    if not HAS_SGP4:
+        return None
+
+    if timestamp is None:
+        # 与天空视图/过境链同一时间源：TimeEngine 优先（懒导入避免模块环）
+        try:
+            from .new_spacetime import get_time_engine
+            timestamp = float(get_time_engine().now_unix())
+        except Exception:  # noqa: BLE001
+            timestamp = time.time()
+
+    # 转换为 Julian Date：直接从 Unix 秒算，保留亚秒。
+    # 不能用 time.gmtime(timestamp) + jday：gmtime 把秒截成整数，而 TimeEngine
+    # 拨表后 now_unix() 常落在整秒下方几微秒（JD 往返误差），截断会整整退回
+    # 1 秒——与 orbit.compute_satellite_state 同刻直算相差 1 秒，仰角差
+    # 0.07~0.23°（K13：同一用例随当天过境几何在绿/红之间摇摆）。
+    jd_utc = timestamp / 86400.0 + 2440587.5
+
+    # 从 TLE 创建卫星对象（联网/缓存；无 TLE 即空态）
+    line1, line2, _src = _resolve_tle(satellite_name)
+    if not line1 or not line2:
+        return None
+    satellite = Satrec.twoline2rv(line1, line2)
+
+    try:
+        from .orbit import satellite_raw_state
+    except ImportError:  # 脚本 / 直接运行时（mbdsdr_ai 目录已在 sys.path）
+        from orbit import satellite_raw_state  # type: ignore
+    return satellite_raw_state(satellite, jd_utc, observer_lat, observer_lon,
+                               observer_alt_m / 1000.0)
+
+
 def compute_satellite_position(
     satellite_name: str,
     observer_lat: float,
@@ -169,102 +218,38 @@ def compute_satellite_position(
     if not HAS_SGP4:
         return None
 
-    if satellite_name not in BUILTIN_TLE:
+    if satellite_name not in KNOWN_SATELLITE_NAMES:
         return None
 
-    if timestamp is None:
-        # 与天空视图/过境链同一时间源：TimeEngine 优先（懒导入避免模块环）
-        try:
-            from .new_spacetime import get_time_engine
-            timestamp = float(get_time_engine().now_unix())
-        except Exception:  # noqa: BLE001
-            timestamp = time.time()
+    try:
+        from .orbit import C_LIGHT_KMPS, wgs72_ecef_km_to_llh
+    except ImportError:  # 脚本 / 直接运行时（mbdsdr_ai 目录已在 sys.path）
+        from orbit import C_LIGHT_KMPS, wgs72_ecef_km_to_llh  # type: ignore
 
-    # 转换为 Julian Date
-    dt = time.gmtime(timestamp)
-    jd, fr = jday(dt.tm_year, dt.tm_mon, dt.tm_mday,
-                   dt.tm_hour, dt.tm_min, dt.tm_sec)
-
-    # 从 TLE 创建卫星对象（优先联网最新，回退内置）
-    line1, line2, _src = _resolve_tle(satellite_name)
-    satellite = Satrec.twoline2rv(line1, line2)
-
-    # 计算卫星位置（TEME/ECI 坐标系，单位 km）
-    e, r_teme, v_teme = satellite.sgp4(jd, fr)
-    if e != 0:
+    raw = _raw_state(satellite_name, observer_lat, observer_lon,
+                     observer_alt, timestamp)
+    if raw is None:
         return None
 
-    # TEME -> ECEF：绕 z 轴转 -GMST
-    jd_utc = timestamp / 86400.0 + 2440587.5
-    t_ut1 = (jd_utc - 2451545.0) / 36525.0
-    gmst_sec = (67310.54841 + (876600.0 * 3600.0 + 8640184.812866) * t_ut1
-                + 0.093104 * t_ut1 * t_ut1 - 6.2e-6 * t_ut1 ** 3)
-    gmst = math.radians((gmst_sec % 86400.0) / 240.0) % (2.0 * math.pi)
-    cg, sg = math.cos(-gmst), math.sin(-gmst)
-    sat_x = cg * r_teme[0] - sg * r_teme[1]
-    sat_y = sg * r_teme[0] + cg * r_teme[1]
-    sat_z = r_teme[2]
-
-    # 速度 TEME -> ECEF（含 Coriolis：v_ECEF = R·v_TEME - Ω×r）
-    omega_earth = 7.2921159e-5
-    vx = cg * v_teme[0] - sg * v_teme[1] + omega_earth * sat_y
-    vy = sg * v_teme[0] + cg * v_teme[1] - omega_earth * sat_x
-    vz = v_teme[2]
-
-    # 观测点 ECEF（WGS84 椭球）
-    obs_lat_rad = math.radians(observer_lat)
-    obs_lon_rad = math.radians(observer_lon)
-    earth_radius = 6378.137  # km
-    ecc2 = 0.00669437999014
-    sin_lat = math.sin(obs_lat_rad)
-    cos_lat = math.cos(obs_lat_rad)
-    n = earth_radius / math.sqrt(1.0 - ecc2 * sin_lat * sin_lat)
-    alt_km = observer_alt / 1000.0
-    obs_x = (n + alt_km) * cos_lat * math.cos(obs_lon_rad)
-    obs_y = (n + alt_km) * cos_lat * math.sin(obs_lon_rad)
-    obs_z = (n * (1.0 - ecc2) + alt_km) * sin_lat
-
-    # 站心矢量
-    dx = sat_x - obs_x
-    dy = sat_y - obs_y
-    dz = sat_z - obs_z
-    distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-
-    # ENU 变换（正确基向量）
-    sin_lon, cos_lon = math.sin(obs_lon_rad), math.cos(obs_lon_rad)
-    east_comp = -sin_lon * dx + cos_lon * dy
-    north_comp = -sin_lat * cos_lon * dx - sin_lat * sin_lon * dy + cos_lat * dz
-    up_comp = cos_lat * cos_lon * dx + cos_lat * sin_lon * dy + sin_lat * dz
-
-    elevation = math.degrees(math.asin(max(-1.0, min(1.0, up_comp / distance)))) if distance > 0 else 0.0
-    azimuth = (math.degrees(math.atan2(east_comp, north_comp)) + 360.0) % 360.0
-
-    # 视线速度 = 卫星 ECEF 速度投影到站星方向
-    if distance > 0:
-        range_rate = (vx * dx + vy * dy + vz * dz) / distance  # km/s, 远离为正
-    else:
-        range_rate = 0.0
-
-    # 多普勒频移
+    # 多普勒：真视线速度（远离为正，故这里符号为 +）——与
+    # orbit.doppler_correction 的 doppler_shift_hz（频率偏移，靠近为正）相反。
     if satellite_name in SATELLITE_FREQUENCIES:
         freq_hz = SATELLITE_FREQUENCIES[satellite_name] * 1e6
-        c = 299792.458  # km/s
-        doppler = freq_hz * range_rate / c
+        doppler = freq_hz * raw.range_rate_kms / C_LIGHT_KMPS
     else:
         doppler = 0.0
-        freq_hz = 0
 
-    # 卫星经纬度（从 ECEF 反算，简化为球坐标）
-    sat_lon = math.degrees(math.atan2(sat_y, sat_x))
-    sat_r = math.sqrt(sat_x**2 + sat_y**2 + sat_z**2)
-    sat_lat = math.degrees(math.asin(sat_z / sat_r)) if sat_r > 0 else 0.0
-    sat_alt = sat_r - earth_radius
+    # 卫星星下点：与地面轨迹同一底层（ECEF → WGS-72 大地坐标）。
+    # 旧实现按球坐标反解（半径用 WGS-84 赤道半径），同刻同 TLE 与
+    # ground_track.satellite_subpoint 差 lat 0.17° 量级（探针 0.176°、
+    # 回归用例 0.1708°）、高度差约 13 km。
+    sat_lat, sat_lon, sat_alt = wgs72_ecef_km_to_llh(*raw.r_ecef_km)
 
     return SatellitePass(
         name=satellite_name,
-        elevation=elevation,
-        azimuth=azimuth,
-        distance_km=distance,
+        elevation=raw.elevation_deg,
+        azimuth=raw.azimuth_deg,
+        distance_km=raw.range_km,
         doppler_hz=doppler,
         latitude=sat_lat,
         longitude=sat_lon,
@@ -276,19 +261,31 @@ def list_visible_satellites(
     observer_lat: float,
     observer_lon: float,
     observer_alt: float = 0.0,
-    min_elevation: float = 0.0,
+    *,
+    min_elevation: float,
     satellite_type: str = "all",
     timestamp: float = None,
 ) -> List[SatellitePass]:
     """
     列出当前天空中可见的卫星。
 
-    计算所有内置卫星的位置，筛选仰角大于 min_elevation 的卫星。
+    计算名称映射中已知卫星的位置（每颗按真实 TLE 解析），筛选仰角大于
+    min_elevation 的卫星；解析不到 TLE 的星跳过，不拿占位根数补。
+    默认离线优先：TLE 只读本地缓存，未显式开启 ``MBDSDR_ALLOW_NETWORK``
+    时不发起网络；无缓存时返回空列表（原因见
+    ``new_spacetime.compute_visible_satellite_count`` 的 ``reason``）。
+    ``min_elevation`` 是**必传关键字**：本模块不再替调用方决定仰角门
+    （历史上默认 0.0，等于留了一个没人认领的第三道门）。天空图枚举
+    报 0°，桌面过境列表报 ``settings.effective_pass_visibility_gate_deg()``，
+    移动端报自己的 effective 值——门必须由调用方声明。
     timestamp: Unix 时间戳（秒，UTC）。None 时用 time.time()（向后兼容）。
               时间穿梭时由 TimeEngine.now_unix() 注入。
     """
     visible = []
-    for name in BUILTIN_TLE:
+    # 枚举名单来自「名称↔编号」映射，而不是 TLE 表：TLE 表可以为空（不再
+    # 内置合成根数），每颗星的真实 TLE 由 compute_satellite_position 按
+    # 在线/缓存解析；解析不到就跳过，绝不用占位值补。
+    for name in KNOWN_SATELLITE_NAMES:
         if satellite_type == "weather" and "NOAA" not in name and "METEOR" not in name and "FENGYUN" not in name:
             continue
         if satellite_type == "amateur" and "ISS" not in name:
@@ -310,41 +307,48 @@ def compute_doppler_correction(
     observer_lat: float,
     observer_lon: float,
     observer_alt: float = 0.0,
+    timestamp: float = None,
 ) -> Dict[str, Any]:
-    """
-    计算卫星多普勒修正频率。
+    """计算卫星多普勒修正频率（真视线速度，与 orbit 同一内核）。
 
-    返回当前修正后的接收频率（考虑多普勒频移）。
+    返回 ``doppler_shift_hz`` 是**频率偏移**：正 = 接收频率变高（卫星靠近）。
+    注意与 :class:`SatellitePass` 的 ``doppler_hz`` 符号口径相反——后者是
+    距离变化率符号（远离为正），由过境链的上限统计使用，别混用。
+
+    ``timestamp`` 为 Unix UTC 秒；缺省取 TimeEngine（与天空视图同一时刻）。
     """
-    pos = compute_satellite_position(satellite_name, observer_lat, observer_lon, observer_alt)
-    if pos is None:
+    if satellite_name not in KNOWN_SATELLITE_NAMES:
         return {"error": f"无法计算卫星 {satellite_name} 的位置"}
 
-    # 简化的多普勒计算（基于卫星高度和距离的近似）
-    # 实际多普勒需要卫星速度向量，这里用经验公式近似
-    earth_radius = 6378.137
-    orbital_radius = earth_radius + pos.altitude_km
-    orbital_speed = math.sqrt(398600.4418 / orbital_radius)  # km/s
+    try:
+        from .orbit import C_LIGHT_KMPS
+    except ImportError:  # 脚本 / 直接运行时（mbdsdr_ai 目录已在 sys.path）
+        from orbit import C_LIGHT_KMPS  # type: ignore
 
-    # 最大多普勒（卫星正上方时）
-    max_doppler = nominal_freq_hz * orbital_speed / 299792.458
+    raw = _raw_state(satellite_name, observer_lat, observer_lon,
+                     observer_alt, timestamp)
+    if raw is None:
+        return {"error": f"无法计算卫星 {satellite_name} 的位置"}
 
-    # 当前多普勒（基于仰角的近似：仰角越高，多普勒变化率越大）
-    elev_rad = math.radians(pos.elevation)
-    current_doppler = max_doppler * math.cos(elev_rad) * 0.5  # 简化
-
-    corrected_freq = nominal_freq_hz + current_doppler
+    # 频率偏移 = -f·v_los/c（远离时 v_los>0 -> 频率降低）
+    shift = -nominal_freq_hz * raw.range_rate_kms / C_LIGHT_KMPS
+    corrected_freq = nominal_freq_hz + shift
+    # 上界：轨道速度对应的最大可能频移（不是本次过境实测峰值）。
+    # 视线速度 |v_los| ≤ |v_inertial|，故这是解析上界。
+    speed_kms = math.sqrt(sum(v * v for v in raw.v_teme_kmps))
+    max_doppler = nominal_freq_hz * speed_kms / C_LIGHT_KMPS
 
     return {
         "satellite": satellite_name,
         "nominal_freq_mhz": nominal_freq_hz / 1e6,
         "corrected_freq_mhz": corrected_freq / 1e6,
-        "doppler_shift_hz": current_doppler,
+        "doppler_shift_hz": shift,
         "max_doppler_hz": max_doppler,
-        "elevation_deg": pos.elevation,
-        "azimuth_deg": pos.azimuth,
-        "distance_km": pos.distance_km,
-        "note": "多普勒为近似值，实际需要卫星速度向量",
+        "elevation_deg": raw.elevation_deg,
+        "azimuth_deg": raw.azimuth_deg,
+        "distance_km": raw.range_km,
+        "method": "sgp4-teme-ecef-real-velocity",
+        "note": "真视线速度（sgp4 TEME→ECEF），非经验近似",
     }
 
 
@@ -390,7 +394,8 @@ def decode_noaa_apt(
         else:
             from .sdr_backend import FileIQBackend
             fb = FileIQBackend(input_path)
-            fb.connect()
+            if not fb.connect():
+                return {"error": fb.status.error or f"IQ 文件打开失败: {input_path}"}
             sr_iq = float(fb.get_sample_rate())
             fb.seek(0); fb._loop = False
             chunks = []
@@ -429,147 +434,6 @@ def decode_noaa_apt(
     ]
     return {"lines_decoded": res["lines_aligned"],
             "lock_ratio": res["lock_ratio"], "outputs": outputs}
-
-    # ── 以下为早期占位实现（AM/10行每秒/包络等物理假设错误），保留不可达，勿用 ──
-    if False:
-        if output_dir is None:
-            output_dir = os.path.expanduser("~/.mbdsdr/noaa_apt")
-
-    # 读取音频数据
-    try:
-        ext = os.path.splitext(input_path)[1].lower()
-        if ext == ".wav":
-            import wave
-            with wave.open(input_path, 'rb') as wf:
-                n_frames = wf.getnframes()
-                raw = wf.readframes(n_frames)
-                audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32767.0
-                if wf.getnchannels() == 2:
-                    audio = audio[0::2]  # 取左声道
-                file_sample_rate = wf.getframerate()
-        elif ext == ".cf32":
-            raw = np.fromfile(input_path, dtype=np.float32)
-            # cf32 是交错 I/Q，取幅度（包络）
-            iq = raw[0::2] + 1j * raw[1::2]
-            audio = np.abs(iq)
-            file_sample_rate = sample_rate
-        else:
-            return {"error": f"不支持的格式: {ext}（支持 .wav/.cf32）"}
-    except Exception as e:
-        return {"error": f"读取文件失败: {e}"}
-
-    if len(audio) == 0:
-        return {"error": "文件中没有音频数据"}
-
-    # 重采样到 20800 Hz（如果需要）
-    if file_sample_rate != 20800:
-        ratio = 20800 / file_sample_rate
-        new_len = int(len(audio) * ratio)
-        audio = np.interp(np.linspace(0, len(audio) - 1, new_len),
-                           np.arange(len(audio)), audio)
-
-    # APT 参数
-    pixels_per_line = 2080
-    lines_per_second = 10
-    sync_a_width = 39  # 同步A宽度（像素）
-    space_a_width = 909  # 空间A宽度
-    sync_b_width = 39  # 同步B宽度
-    space_b_width = 909  # 空间B宽度
-    telemetry_width = 128  # 遥测宽度
-
-    # 计算行数
-    total_samples = len(audio)
-    num_lines = total_samples // pixels_per_line
-
-    if num_lines < 1:
-        return {"error": f"数据太少，无法解码（需要至少 {pixels_per_line} 样本）"}
-
-    # 提取图像数据
-    # 每行结构：[同步A(39)][空间A(909)][同步B(39)][空间B(909)][遥测(128)?]
-    # 实际 NOAA APT: 同步A(39) + 空间A(909) + 同步B(39) + 空间B(909) = 1896，剩余 184 为间隔
-
-    img_a = []
-    img_b = []
-
-    for line_idx in range(num_lines):
-        start = line_idx * pixels_per_line
-        line_data = audio[start:start + pixels_per_line]
-
-        if len(line_data) < pixels_per_line:
-            break
-
-        # 空间A：从同步A结束到同步B开始
-        # 简化：直接取固定位置
-        space_a_start = sync_a_width
-        space_a_end = space_a_start + space_a_width
-        channel_a = line_data[space_a_start:space_a_end]
-
-        # 空间B
-        space_b_start = sync_a_width + space_a_width + sync_b_width
-        space_b_end = space_b_start + space_b_width
-        channel_b = line_data[space_b_start:space_b_end]
-
-        # 归一化到 0-255
-        if len(channel_a) > 0:
-            a_min, a_max = np.min(channel_a), np.max(channel_a)
-            if a_max > a_min:
-                channel_a = ((channel_a - a_min) / (a_max - a_min) * 255).astype(np.uint8)
-            else:
-                channel_a = np.zeros_like(channel_a, dtype=np.uint8)
-            img_a.append(channel_a)
-
-        if len(channel_b) > 0:
-            b_min, b_max = np.min(channel_b), np.max(channel_b)
-            if b_max > b_min:
-                channel_b = ((channel_b - b_min) / (b_max - b_min) * 255).astype(np.uint8)
-            else:
-                channel_b = np.zeros_like(channel_b, dtype=np.uint8)
-            img_b.append(channel_b)
-
-    if not img_a and not img_b:
-        return {"error": "无法提取图像数据"}
-
-    # 保存图像
-    timestamp = int(time.time())
-    results = {"lines_decoded": num_lines, "outputs": []}
-
-    try:
-        from PIL import Image
-
-        if img_a and channel in ("a", "both"):
-            img_a_array = np.array(img_a)
-            im_a = Image.fromarray(img_a_array, mode='L')
-            path_a = os.path.join(output_dir, f"NOAA_CH-A_{timestamp}.png")
-            im_a.save(path_a)
-            results["outputs"].append({"channel": "A", "path": path_a, "size": img_a_array.shape})
-
-        if img_b and channel in ("b", "both"):
-            img_b_array = np.array(img_b)
-            im_b = Image.fromarray(img_b_array, mode='L')
-            path_b = os.path.join(output_dir, f"NOAA_CH-B_{timestamp}.png")
-            im_b.save(path_b)
-            results["outputs"].append({"channel": "B", "path": path_b, "size": img_b_array.shape})
-
-        # 合成图（A为红色通道，B为蓝色通道）
-        if img_a and img_b and channel == "both":
-            min_lines = min(len(img_a), len(img_b))
-            min_width = min(len(img_a[0]), len(img_b[0]))
-            combined = np.zeros((min_lines, min_width, 3), dtype=np.uint8)
-            for i in range(min_lines):
-                combined[i, :, 0] = img_a[i][:min_width]  # R = A
-                combined[i, :, 2] = img_b[i][:min_width]  # B = B
-            im_combined = Image.fromarray(combined, mode='RGB')
-            path_combined = os.path.join(output_dir, f"NOAA_COMBINED_{timestamp}.png")
-            im_combined.save(path_combined)
-            results["outputs"].append({"channel": "combined", "path": path_combined, "size": combined.shape})
-
-    except ImportError:
-        # PIL 不可用，保存为原始数据
-        results["note"] = "PIL 不可用，图像未保存为 PNG"
-        if img_a:
-            np.save(os.path.join(output_dir, f"NOAA_CH-A_{timestamp}.npy"), np.array(img_a))
-
-    return results
 
 
 # ═══════════════════════════════════════════════════════
@@ -718,33 +582,6 @@ def detect_fhss(
 # 6. 通用数字解码框架（FT4/FT8/WSPR/APRS/ADS-B）
 # ═══════════════════════════════════════════════════════
 
-def _read_wav_audio(input_path: str) -> Tuple[Optional[np.ndarray], float, Optional[str]]:
-    """读 .wav 为单声道浮点音频。返回 (audio, sample_rate, error)。"""
-    try:
-        import wave
-        with wave.open(input_path, "rb") as wf:
-            n_frames = wf.getnframes()
-            raw = wf.readframes(n_frames)
-            sw = wf.getsampwidth()
-            ch = wf.getnchannels()
-            sr = float(wf.getframerate())
-        if sw == 2:
-            audio = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32767.0
-        elif sw == 1:
-            audio = (np.frombuffer(raw, dtype=np.uint8).astype(np.float64) - 128.0) / 128.0
-        elif sw == 4:
-            audio = np.frombuffer(raw, dtype=np.int32).astype(np.float64) / 2147483647.0
-        else:
-            return None, 0.0, f"不支持的 WAV 采样宽度: {sw} 字节"
-        if ch > 1:
-            audio = audio.reshape(-1, ch).mean(axis=1)
-    except Exception as e:
-        return None, 0.0, f"读取 WAV 失败: {e}"
-    if audio.size == 0:
-        return None, sr, "WAV 中没有音频样本"
-    return audio, sr, None
-
-
 def _demod_iq_to_audio(input_path: str, sample_rate: float,
                        out_sr: int = 12500) -> Tuple[Optional[np.ndarray], float, Optional[str]]:
     """把 .cf32/.cfile 复基带做宽带 FM 鉴频并重采样到 out_sr（送音频级解码器用）。
@@ -767,6 +604,40 @@ def _demod_iq_to_audio(input_path: str, sample_rate: float,
         audio = resample_poly(inst, out_sr // g, int(sample_rate) // g)
     except Exception as e:
         return None, 0.0, f"IQ 鉴频失败: {e}"
+    return np.asarray(audio, dtype=np.float64), float(out_sr), None
+
+
+def _demod_am_to_audio(input_path: str, sample_rate: float,
+                       out_sr: int = 12500) -> Tuple[Optional[np.ndarray], float, Optional[str]]:
+    """把 .cf32/.cfile 复基带做 AM 包络检波并重采样到 out_sr（ACARS 等 AM 下行）。
+
+    ACARS 是 VHF AM（载波 + MSK 调幅），信息在包络上；FM 鉴频对它只会得到
+    与信号无关的频偏直流。包络 ``|z|`` 与载波相位/频偏无关，所以这里**不**
+    先去复均值——那会把直流载波本身一并消掉。去的是包络的均值（未调幅载波
+    的直流分量），再带通 300–4500 Hz 留下 1200/2400 Hz MSK 音调。
+
+    返回 (audio, out_sr, error)。
+    """
+    try:
+        raw = np.fromfile(input_path, dtype=np.float32)
+        if raw.size < 4:
+            return None, 0.0, "IQ 样本太少"
+        iq = raw[0::2] + 1j * raw[1::2]
+        env = np.abs(iq).astype(np.float64)
+        env -= np.mean(env)
+        from scipy.signal import butter, sosfiltfilt, resample_poly
+        from math import gcd
+        nyq = float(sample_rate) / 2.0
+        high = min(4500.0, nyq - 1.0)
+        if nyq > 600.0:
+            sos = butter(4, [300.0 / nyq, high / nyq], btype="band", output="sos")
+        else:
+            sos = butter(4, high / nyq, btype="low", output="sos")
+        env = sosfiltfilt(sos, env)
+        g = gcd(int(out_sr), int(sample_rate))
+        audio = resample_poly(env, out_sr // g, int(sample_rate) // g)
+    except Exception as e:
+        return None, 0.0, f"IQ 包络检波失败: {e}"
     return np.asarray(audio, dtype=np.float64), float(out_sr), None
 
 
@@ -872,7 +743,7 @@ def _decode_ft4_wav(input_path: str, ext: str, result: Dict[str, Any],
             f"FT4 窄带入口仅支持 .wav 实音频，收到 {ext or '无扩展名'}；"
             "不支持把原始 IQ 或宽带 FM 鉴频当作已验证的 FT4 输入。",
         )
-    audio, audio_rate, error = _read_wav_audio(input_path)
+    audio, audio_rate, error = read_wav_audio(input_path)
     if error:
         return _narrowband_reject(result, "ft4", "invalid_wav", error)
     result["audio_sample_rate_hz"] = float(audio_rate)
@@ -1038,7 +909,7 @@ def _decode_wspr_wav(input_path: str, ext: str, result: Dict[str, Any],
             f"WSPR 窄带入口仅支持 .wav 实音频，收到 {ext or '无扩展名'}；"
             "不支持把原始 IQ 或宽带 FM 鉴频当作已验证的 WSPR 输入。",
         )
-    audio, audio_rate, error = _read_wav_audio(input_path)
+    audio, audio_rate, error = read_wav_audio(input_path)
     if error:
         return _narrowband_reject(result, "wspr", "invalid_wav", error)
     result["audio_sample_rate_hz"] = float(audio_rate)

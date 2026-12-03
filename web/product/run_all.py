@@ -28,11 +28,20 @@ STEPS = [
     ("仓库事实源同步", [PY, "build/sync_from_repo.py"]),
     ("全天星表同步", [PY, "build/sync_sky_catalog.py"]),
     ("卫星轨迹同步", [PY, "build/sync_sat_tracks.py"]),
+    ("天文框架金标准", [PY, "build/gen_astro_golden.py"]),
+    ("恒星自行金标准", [PY, "build/gen_proper_motion_golden.py"]),
+    ("极限星等金标准", [PY, "build/gen_limit_mag_golden.py"]),
+    ("晨昏亮度金标准", [PY, "build/gen_twilight_golden.py"]),
     ("骨架与样式", [PY, "build/scaffold.py"]),
     ("文档/wiki 生成", [PY, "build/gen_docs.py"]),
     ("单文件构建", [PY, "build/build.py"]),
     ("静态守卫", [PY, "tests/verify_product.py"]),
     ("性能基准", [NODE or "node", "tests/perf_bench.js"]),
+    ("天文框架跨语言自检", [NODE, "tests/astro_selftest.js"] if NODE else None),
+    ("恒星自行跨语言自检", [NODE, "tests/proper_motion_selftest.js"] if NODE else None),
+    ("极限星等跨语言自检", [NODE, "tests/limit_mag_selftest.js"] if NODE else None),
+    ("晨昏亮度跨语言自检", [NODE, "tests/twilight_selftest.js"] if NODE else None),
+    ("星点可见性跨语言集合自检", [NODE, "tests/star_visibility_selftest.js"] if NODE else None),
     ("天球投影自检", [NODE, "tests/proj_selftest.js"] if NODE else None),
     ("无头运行时", [NODE, "tests/verify_runtime.js"] if NODE else None),
     ("视觉夹具", [PY, "tests/make_visual_fixture.py"]),
@@ -42,8 +51,13 @@ STEPS = [
 def run(name: str, cmd: list[str] | None) -> tuple[bool, str]:
     if cmd is None or any(c is None for c in cmd):
         return False, "依赖缺失（node 未找到）"
-    p = subprocess.run([str(c) for c in cmd], cwd=ROOT, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=300)
+    try:
+        p = subprocess.run([str(c) for c in cmd], cwd=ROOT, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=300)
+    except subprocess.TimeoutExpired:
+        # 单步卡死（例如并发测试把 CPU 抢光）应记为 FAIL，不能让整条流水线
+        # 抛异常崩掉——否则后面的步骤根本不跑，也看不到明确失败原因。
+        return False, f"TIMEOUT after 300s: {' '.join(str(c) for c in cmd)}"
     out = (p.stdout or "") + (p.stderr or "")
     return p.returncode == 0, out.strip()
 
@@ -103,7 +117,7 @@ def main() -> int:
         f"- **全天星表 HYG v4.1**：{cm['starCount']:,} 颗（V ≤ {cm['hyg']['cutoff']}），"
         f"J2000，CC BY-SA 4.0 · sha256 `{cm['hyg']['sha256'][:16]}…`",
         f"- 天球：球心相机 → 视图空间 → 全屏平面投影（≤{_persp_max}° 针孔透视 / 以上立体投影鱼眼）"
-        f" / 窗口矩形裁剪 / 地景绕 360° 方位 / 星位固定 J2000 / 缩放改 FOV / LST 刚性旋转",
+        f" / 窗口矩形裁剪 / 地景绕 360° 方位 / 星位 J2000 + HYG 实测自行推进到当前历元 / 缩放改 FOV / LST 刚性旋转",
         f"- 文档 {len(docs)} 篇 · i18n 三语 · 视觉截图 {len(shots)} 张",
         "",
         "## 步骤结果",
@@ -126,18 +140,48 @@ def main() -> int:
         " 映射成 `window.mbdsdrBridge` 形状并做 16 条单测对拍，但 QWebChannel / JS 全局注入、"
         " `confirm_channel` 接到 `mcp_server.call_tool` 均未实现；写工具恒返回 `gated`。",
         "- **频谱与瀑布无 IQ 输入**：专业模式显示诚实空态，未展示任何实时或合成谱线。",
-        "- **卫星目录为离线演示条目**：TLE 与下行频率取自 `sat_tracker.py`；"
-        "合成/凑整 TLE 不用于精确过境，站址未校准时不给可信过境结论。",
+        "- **卫星轨迹是真实 SGP4 传播**：TLE 取自 `sat_tracker.py::_BUILTIN_TLES`"
+        "（静态快照），经仓库 IAU2006 逆岁差转 J2000；地心方向未做站址视差，"
+        "站址未校准时不给可信过境结论。",
         "- **规划能力位**：6DOF 视觉引导 / 视觉校准 / VR·XR 在原仓库为设计项，"
         "UI 中标注「规划 · 未验证」且禁用。",
-        "- **星表数据是真的**（HYG v4.1 下载 + SHA256），但坐标链为 J2000 直算 LST，"
-        "未接 `celestial_geometry.py` 的完整岁差/章动/自行链。",
+        "- **星表数据是真的**（HYG v4.1 下载 + SHA256）；坐标链已接仓库 "
+        "`celestial_geometry.py` 的 IAU2006 岁差 + IAU2000B 简化章动 + Capitaine GMST，"
+        "由 `build/gen_astro_golden.py` 与 `tests/astro_selftest.js` 跨语言对拍（3.3e-16）。"
+        "**恒星自行已接 HYG 实测 pmra/pmdec**（线性 RA/Dec 近似推进到当前历元），"
+        "由 `build/gen_proper_motion_golden.py`（skyfield 严格空间运动，独立无星历基准）"
+        "与 `tests/proper_motion_selftest.js` 对拍：JS↔Python 线性紧钉扎 1e-9°，"
+        "对 skyfield 残差实测 worst 记录于金标准 meta（显示级 ≤2″，亚像素）；"
+        "线性近似忽略透视加速度/视差长期项，章动非完整 77 项，忽略 ΔT/大气折射/站址视差。",
         "- **地景是示意轮廓**：仓库与产品都没有真实 360° 全景数据，地平高度场是确定性"
         "示意曲线（非实测地形、非照片），UI 已明写「示意轮廓」，不冒充实拍。",
         "- **太阳位置是低精度解析式**（Meeus 简化，约 ±0.5°）：只用于昼夜/晨昏蒙影判定，"
         "不用于日出时刻表或日食计算。",
-        "- **FOV→极限星等**是自研视觉适应显示门限（设计项，未验证），"
-        "非望远镜口径增益，也不代表该时刻肉眼可见下限。",
+        "- **极限星等已接内核事实源**：Bortle 裸眼基线（`skyengine/stars.py::naked_eye_limit_mag`，"
+        "6.5-0.35·(b-3)，不夹 Bortle<3，Stellarium StelSkyDrawer 同语义）+ FOV 渲染 LOD 增益"
+        "（`star_catalog.py::detail_gain_mag`，clamp(0.5·log2(30/fov),0,1.5)，广角恒 0、永不为负），"
+        "由 `build/gen_limit_mag_golden.py`（直接 import 内核真值）与 `tests/limit_mag_selftest.js` "
+        "跨语言紧钉扎（分量/合成 1e-12 等）；前端以随仓 HYG 截断 MAG_CAP=7.5 作 depthCap。"
+        "**仍未做**：完整天空亮度→极限星等光度学模型（月相/实际标定天光表面亮度，内核 limitations L24；"
+        "晨昏连续压暗已接内核 twilight 事实源，见下条）；"
+        "入场暗适应淡入是 Web 呈现层。LOD 增益非望远镜口径增益，也不代表该时刻肉眼可见下限。",
+        "- **晨昏连续压暗已接内核事实源**：可见极限 = 内核 limit_magnitude（Bortle 基线 + FOV LOD）"
+        "减晨昏惩罚（`skyengine/twilight.py::twilight_limit_penalty_mag` = max(0, 21.6 − 天顶亮度)，"
+        "天顶亮度是分段线性太阳高度表），与桌面 `rf_sky_view.py:4246` 同式 limit = base − penalty(sun_alt)。"
+        "由 `build/gen_twilight_golden.py`（直接 import 内核真值）与 `tests/twilight_selftest.js` "
+        "跨语言紧钉扎（分量/合成 1e-12 等）+ 镜像内核 `TestTwilightPenalty` 不变量"
+        "（天文夜 ≤−18° 惩罚恒 0、None/NaN→夜、单调、民用 −6°→裸眼极限 ∈[−2,1]、白天→裸眼极限 <−6）。"
+        "布尔白天门（日落 −0.833° 整层不画）保留，低于该阈值后不再一档到底，由惩罚连续压暗"
+        "（晨昏各约 1 小时的真实过程；旧版只有布尔门，太阳 −1° 时画出「白蓝天空 + 满屏 6.5 等星」的物理不可能画面）。"
+        "**仍未做 / 未标定**：惩罚是量级近似文献曲线（Krisciunas & Schaefer 1991 / Patat et al. 2006），"
+        "非辐射标定（气溶胶/臭氧/纬度/方位约 ±1 等）、天顶等效、无方位依赖、无月光；只用于显示层，"
+        "不参与指向/定轨/过境结论。入场暗适应淡入（intro 0→1 基线由 2 等放开）是 Web 呈现层，非内核。",
+        "- **星点「画/不画」已与内核同律**：地平门统一到内核 −0.6°（旧版 −1.2°、"
+        "命名星/DSO 的 z>−0.02≈−1.15° 已改），逐星消光后星等门同口径；"
+        "`build/gen_star_visibility_golden.py` 直接 import 内核常量/消光/极限星等，"
+        "`tests/star_visibility_selftest.js` 断言同星表/同时刻/同 L 下两边可见星集**完全相等**，"
+        "并做「改回 −1.2° 必红」的变异反证。星点半径/亮度/色偏仍为呈现层（有意分层，已登记），"
+        "不逐像素镜像内核 `star_draw`。",
         "- **桌面端未联调**：未与 Qt6 天空模式 `rf_sky_view.py` 做端到端对拍；"
         "设计令牌与时间倍率为代码事实源同步，非运行时连线。",
         "- **截图为 headless 静态态**：用于版式验收，不代表真机交互或信号接收结果。",

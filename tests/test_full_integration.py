@@ -20,6 +20,7 @@ import os
 import json
 import time
 import math
+import shutil
 import tempfile
 import traceback
 
@@ -37,11 +38,39 @@ def result():
     return TestResult()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _fail_if_any_recorded_failure(result):
+    """收集器不是断言：模块结束时 result.failed 非空，必须让 pytest 真的红。
+
+    脚本模式由 ``main()`` 自己打印报告并返回非零；pytest 模式下没有这一步，
+    所有 ``result.record(False)`` 都会被静默吞掉。本 fixture 补上收尾断言。
+    """
+    yield
+    assert not result.failures, (
+        "集成测试记录到失败项（收集器不会自动判红，这里补上）：\n"
+        + "\n".join(f"  - {name}: {detail[:200]}"
+                    for name, detail in result.failures))
+
+
 @pytest.fixture(scope="module")
-def agent():
-    """pytest 兼容：与 main() 一致地构造一个测试用 Agent。"""
+def agent(isolated_profile):
+    """pytest 兼容：与 main() 一致地构造一个测试用 Agent。
+
+    全工具 dry-call 会写书签库；Agent/工具注册表可能在构造时缓存
+    ``Path.home()``，所以隔离必须先于 Agent 生效（2026-11-11 实证
+    只给用例加隔离仍会写脏 ~/.mbdsdr/bookmarks.json）。
+    """
     config = AgentConfig(api_key="sk-test", model="test-model")
-    return MBDSDRAgent(config)
+    a = MBDSDRAgent(config)
+    yield a
+    # 本模块的 SDR 用例会真连设备。不断开就会把 ring-producer 线程和 USB
+    # 句柄留到同一 pytest 进程里的后续模块——test_backend_resilience 的
+    # 「重连后只应有一个生产者线程」会数到 2 个而假红（2026-11-12 实测）。
+    try:
+        if a.tool_registry.has_tool("sdr_disconnect"):
+            a.tool_registry.call("sdr_disconnect", {})
+    except Exception as exc:  # noqa: BLE001 - 收尾失败必须留证，不静默
+        print(f"  ! 模块收尾 sdr_disconnect 失败: {type(exc).__name__}: {exc}")
 
 
 class TestResult:
@@ -197,14 +226,24 @@ def test_fake_tool_face_removed(result: TestResult, agent: MBDSDRAgent):
         result.record(f"D1 录制工具仍注册 {n}", tr.has_tool(n))
 
 
+def _sdr_connect_or_skip(tr) -> None:
+    """连接枚举到的第一台真实设备（实现见 tests/sdr_toolchain.py）。
+
+    旧实现把 device_id 写死 ``rtl_0``、连不上就 skip：设备身份键一换，用例
+    永远绿着空转。现在只有「枚举为空」才 skip；枚举到设备却连不上必须红。
+    """
+    from sdr_toolchain import connect_first_device_or_skip
+    connect_first_device_or_skip(tr)
+
+
 def test_sdr_tools(result: TestResult, agent: MBDSDRAgent):
     """测试 SDR 核心工具。"""
     print("\n[4] SDR 核心工具测试")
     tr = agent.tool_registry
+    _sdr_connect_or_skip(tr)
 
-    # 设备控制
+    # 设备控制（连接已由 _sdr_connect_or_skip 完成，这里不重复 connect）
     tests = [
-        ("sdr_connect", {}, "连接 SDR"),
         ("sdr_status", {}, "获取状态"),
         ("sdr_set_frequency", {"frequency_hz": 98500000}, "设置频率"),
         ("sdr_set_sample_rate", {"sample_rate": 2048000}, "设置采样率"),
@@ -374,12 +413,14 @@ def test_decoders_module(result: TestResult, agent: MBDSDRAgent):
         detect_fhss, decode_digital_mode, BUILTIN_TLE,
     )
 
-    # 内置 TLE
-    result.record("内置 TLE 数量 >= 5", len(BUILTIN_TLE) >= 5, f"实际 {len(BUILTIN_TLE)}")
+    # 生产路径不内置合成 TLE（D4）；测试样本在 tests/fixtures
+    result.record("内置 TLE 为空（不伪造）", len(BUILTIN_TLE) == 0,
+                  f"实际 {len(BUILTIN_TLE)}")
 
     # 可见卫星列表
     try:
-        sats = list_visible_satellites(observer_lat=45.0, observer_lon=120.0, observer_alt=0.25)
+        sats = list_visible_satellites(observer_lat=45.0, observer_lon=120.0,
+                                       observer_alt=0.25, min_elevation=0.0)
         result.record("list_visible_satellites", isinstance(sats, list))
     except Exception as e:
         result.record("list_visible_satellites", False, str(e))
@@ -795,8 +836,11 @@ def test_astronomy_module(result: TestResult, agent: MBDSDRAgent):
         compute_refraction, compute_airmass, compute_pointing_guidance,
     )
 
-    # 观测者
-    obs = Observer(latitude_deg=45.0, longitude_deg=120.0, height_m=250)
+    # 观测者（气象必须带采集时刻与来源，否则折射按 uncorrected 处理）
+    obs = Observer(latitude_deg=45.0, longitude_deg=120.0, height_m=250,
+                   pressure_hpa=1008.0, temperature_c=6.0, humidity=45.0,
+                   weather_at_utc="2026-11-14T05:30:00Z",
+                   weather_source="测试气象站", weather_max_age_s=None)
     result.record("创建观测者", obs.latitude_deg == 45.0)
 
     # 时间系统
@@ -1227,19 +1271,21 @@ def test_ft8_roundtrip(result: TestResult):
                   f"best={best}/{n_sym}")
 
 
-def test_tool_callability(result: TestResult, agent: MBDSDRAgent):
+def test_tool_callability(result: TestResult, agent: MBDSDRAgent,
+                         isolated_profile):
     """全部工具 dry-call：无硬件时不得 traceback 崩溃，只友好返回。"""
     bad = ("traceback (most recent", "isadirectoryerror", "permissionerror",
            "keyerror", "indexerror", "typeerror", "attributeerror",
            "math domain")
     crashes = []
     tr = agent.tool_registry
-    # dry-call 通用字符串值必须落在 tmp：曾用仓库内真实文件 "README.md"
-    # （读类工具能真跑）——但写类工具会把它当真路径落盘，tracked 文件被
-    # 写坏后又被 code_git_commit（git add -A）自动提交（phase64 实测）。
-    # tmp 探针同样满足"存在的小文件"语义；写工具现已带外部确认 token 门，
-    # 这里是纵深防御。
-    probe = os.path.join(tempfile.gettempdir(), "mbdsdr_drycall_probe.txt")
+    # dry-call 通用字符串值必须落在**项目根内**：读类工具的安全边界会拒绝
+    # 根目录外的路径（PermissionError）——那是设计行为，不是崩溃。曾放系统
+    # 临时目录，code_read_file 每次都因此判红。这里在项目根下建临时子目录，
+    # 跑完删除；写类工具仍有 confirm_token 门，不会留下真实改动。
+    probe_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    probe_dir = tempfile.mkdtemp(dir=probe_root, prefix=".drycall_probe_")
+    probe = os.path.join(probe_dir, "mbdsdr_drycall_probe.txt")
     with open(probe, "w", encoding="utf-8") as f:
         f.write("dry-call 探针文件（读类工具的真跑目标）\n")
     # 门存在性回归：四个写工具必须都声明 confirm_token 门（AGENTS.md §3）。
@@ -1275,6 +1321,7 @@ def test_tool_callability(result: TestResult, agent: MBDSDRAgent):
             crashes.append((name, repr(e)[:120]))
     result.record("全部工具无硬件不崩溃", len(crashes) == 0,
                   "" if not crashes else "; ".join(f"{n}:{m}" for n, m in crashes[:5]))
+    shutil.rmtree(probe_dir, ignore_errors=True)
 
 
 def test_sstv_robot72_roundtrip(result: TestResult):

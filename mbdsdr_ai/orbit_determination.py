@@ -23,7 +23,7 @@ MBDSDR AI 内核 - 深空追迹多普勒定轨系统
 物理常数：
   c            = 299792458 m/s
   f0 (LRO S 波段下行) = 2271e6 Hz
-  GM_EARTH     = 398600.4418 km^3/s^2
+  GM_EARTH_KM3_S2     = 398600.4418 km^3/s^2
   omega_earth  = 7.292115e-5 rad/s
 """
 from __future__ import annotations
@@ -33,19 +33,27 @@ import os
 from typing import List, Tuple, Dict, Any, Optional
 
 import numpy as np
+try:
+    from .gmst import gmst_rad_iau1982
+except ImportError:  # 扁平导入（部分脚本直挂 mbdsdr_ai 目录）
+    from gmst import gmst_rad_iau1982
+
+from .station import station_from_config
+from .geodesy import WGS84, geodetic_to_ecef_km
 
 # 课件/物理常数（统一 km-s 单位制）
-C_LIGHT_MS = 299792458.0          # m/s
-C_LIGHT_KMS = 299792.458          # km/s
+C_LIGHT_MPS = 299792458.0          # m/s
+C_LIGHT_KMPS = 299792.458          # km/s
 F0_DEFAULT_HZ = 2271.0e6          # LRO S 波段下行标称频率
-GM_EARTH = 398600.4418            # km^3/s^2
+GM_EARTH_KM3_S2 = 398600.4418            # km^3/s^2
 OMEGA_E = 7.292115e-5             # rad/s 地球自转角速度
-WGS84_A = 6378.137                # km 赤道半径
-WGS84_F = 1.0 / 298.257223563
-WGS84_E2 = WGS84_F * (2.0 - WGS84_F)
+# WGS-84 椭球：唯一定义在 geodesy.WGS84（米制），这里换算成 km 保留旧名。
+WGS84_A = WGS84.a_m / 1000.0      # km 赤道半径
+WGS84_F = WGS84.f
+WGS84_E2 = WGS84.e2
 
 # 月球常数（LRO 参考轨道用）
-GM_MOON = 4902.8005                # km^3/s^2
+GM_MOON_KM3_S2 = 4902.8005                # km^3/s^2
 MOON_RADIUS = 1737.4               # km
 LRO_ORBIT_ALT = 50.0               # km（LRO 标称绕月高度 ~50km）
 LRO_PERIOD_S = 113.0 * 60.0        # ~113 min
@@ -58,14 +66,8 @@ ARTIFACT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "artifac
 # ═══════════════════════════════════════════════════════
 
 def gmst_rad(jd_ut1: float) -> float:
-    """Greenwich 平恒星时（弧度），IAU1982 折叠式。jd_ut1 为儒略日。"""
-    t = (jd_ut1 - 2451545.0) / 36525.0
-    gmst_sec = (67310.54841
-                + (876600.0 * 3600.0 + 8640184.812866) * t
-                + 0.093104 * t * t
-                - 6.2e-6 * t * t * t)
-    gmst = math.radians((gmst_sec % 86400.0) / 240.0)
-    return gmst % (2.0 * math.pi)
+    """Greenwich 平恒星时（弧度）。口径 A，委托 gmst.gmst_rad_iau1982。"""
+    return gmst_rad_iau1982(jd_ut1)
 
 
 def jd_from_unix(unix_s: float) -> float:
@@ -104,15 +106,8 @@ def eci_to_ecef(pos_eci: np.ndarray, vel_eci: np.ndarray,
 
 
 def geodetic_to_ecef(lat_deg: float, lon_deg: float, alt_km: float) -> np.ndarray:
-    """WGS-84 大地坐标 -> ECEF (km)。"""
-    lat = math.radians(lat_deg)
-    lon = math.radians(lon_deg)
-    sin_lat, cos_lat = math.sin(lat), math.cos(lat)
-    n = WGS84_A / math.sqrt(1.0 - WGS84_E2 * sin_lat * sin_lat)
-    x = (n + alt_km) * cos_lat * math.cos(lon)
-    y = (n + alt_km) * cos_lat * math.sin(lon)
-    z = (n * (1.0 - WGS84_E2) + alt_km) * sin_lat
-    return np.array([x, y, z])
+    """WGS-84 大地坐标(°,°,km) -> ECEF(km)。委托 ``geodesy.geodetic_to_ecef_km``。"""
+    return np.array(geodetic_to_ecef_km(lat_deg, lon_deg, alt_km, WGS84))
 
 
 def ecef_to_enu_axes(lat_deg: float, lon_deg: float) -> np.ndarray:
@@ -292,14 +287,14 @@ def extract_doppler_observations(iq: np.ndarray, fs: float,
 def fd_to_rangerate(fd_hz: float, f0: float = F0_DEFAULT_HZ) -> float:
     """频偏 -> 伪距率 αdot（**m/s**，与观测模型的 SI 口径一致）。
 
-    αdot = -c·fd/f0，c = 299792458 m/s。注：易写成 C_LIGHT_KMS（km/s）会把观测放小
+    αdot = -c·fd/f0，c = 299792458 m/s。注：易写成 C_LIGHT_KMPS（km/s）会把观测放小
     1000 倍，与模型的 m/s 量纲错位 -> 定轨发散（材料数据集实测）。
     """
-    return -C_LIGHT_KMS * fd_hz / f0
+    return -C_LIGHT_KMPS * fd_hz / f0
 
 def rangerate_to_fd(rho_dot_kms: float, f0: float = F0_DEFAULT_HZ) -> float:
     """伪距率(km/s) -> 频偏 fd (Hz)。fd = -f0·αdot/c。"""
-    return -f0 * rho_dot_kms / C_LIGHT_KMS
+    return -f0 * rho_dot_kms / C_LIGHT_KMPS
 
 def pseudorange_rate_and_jacobian(state: np.ndarray,
                                   rx_pos: np.ndarray,
@@ -342,7 +337,7 @@ def pseudorange_rate_and_jacobian(state: np.ndarray,
 # ═══════════════════════════════════════════════════════
 
 J2 = 1.08262668e-3                 # 地球二阶带谐系数
-WGS84_RE = 6378.137                # km，J2 归一化赤道半径
+WGS84_RE = WGS84_A                 # km，J2 归一化赤道半径（与椭球同源）
 
 
 def _ecef_accel(r: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -355,11 +350,11 @@ def _ecef_accel(r: np.ndarray, v: np.ndarray) -> np.ndarray:
     r = np.asarray(r, dtype=float)
     v = np.asarray(v, dtype=float)
     rmag = float(np.linalg.norm(r))
-    acc = -GM_EARTH / rmag ** 3 * r
+    acc = -GM_EARTH_KM3_S2 / rmag ** 3 * r
     # J2 摄动（标准矢量形式）
     z = r[2]
     z2r2 = z * z / rmag ** 2
-    k = -1.5 * J2 * GM_EARTH * WGS84_RE ** 2 / rmag ** 5
+    k = -1.5 * J2 * GM_EARTH_KM3_S2 * WGS84_RE ** 2 / rmag ** 5
     acc[0] += k * r[0] * (1.0 - 5.0 * z2r2)
     acc[1] += k * r[1] * (1.0 - 5.0 * z2r2)
     acc[2] += k * z * (3.0 - 5.0 * z2r2)
@@ -793,63 +788,6 @@ def residual_statistics(residuals: np.ndarray) -> Dict[str, float]:
     }
 
 
-def ecef_state_to_keplerian(state_ecef: np.ndarray, unix_s: float) -> Dict[str, float]:
-    """把 7 维 ECEF 状态 [x,y,z,vx,vy,vz,b] 转成经典轨道根数（ECI 下解算）。
-
-    返回 dict：a(km), e, i(deg), raan(deg), argp(deg), M(deg)，以及 r/v。
-    仅作结果展示用；不参与滤波更新。
-    """
-    state_ecef = np.asarray(state_ecef, dtype=float)
-    r_ecef = state_ecef[0:3]
-    v_ecef = state_ecef[3:6]
-    jd = jd_from_unix(unix_s)
-    r_eci, v_eci = ecef_to_eci(r_ecef, v_ecef, jd)
-
-    rm = float(np.linalg.norm(r_eci))
-    vm2 = float(v_eci @ v_eci)
-    energy = vm2 / 2.0 - GM_EARTH / rm
-    a = -GM_EARTH / (2.0 * energy) if abs(energy) > 1e-12 else float("nan")
-
-    h = np.cross(r_eci, v_eci)
-    hm = float(np.linalg.norm(h))
-    incl = math.degrees(math.acos(max(-1.0, min(1.0, h[2] / hm)))) if hm > 0 else float("nan")
-
-    k = np.array([0.0, 0.0, 1.0])
-    n = np.cross(k, h)
-    nm = float(np.linalg.norm(n))
-    if nm > 1e-9:
-        raan = math.degrees(math.atan2(n[1], n[0])) % 360.0
-    else:
-        raan = float("nan")
-
-    e_vec = np.cross(v_eci, h) / GM_EARTH - r_eci / rm
-    e = float(np.linalg.norm(e_vec))
-
-    if nm > 1e-9 and e > 1e-9:
-        argp = math.degrees(math.atan2(
-            float(np.dot(n / nm, e_vec)),
-            float(np.dot(e_vec, r_eci) / (e * rm)))) % 360.0
-    else:
-        argp = float("nan")
-
-    if e > 1e-9:
-        nu = math.atan2(
-            float(np.dot(e_vec, r_eci)) / (e * rm),
-            float(np.dot(r_eci, v_eci)) / (e * hm))
-        nu = (nu + 2.0 * math.pi) % (2.0 * math.pi)
-        E = 2.0 * math.atan2(
-            math.sqrt(1.0 + e) * math.sin(nu / 2.0),
-            math.sqrt(1.0 - e) * math.cos(nu / 2.0))
-        M = math.degrees(E - e * math.sin(E)) % 360.0
-    else:
-        M = float("nan")
-    return {
-        "a_km": float(a), "e": float(e), "i_deg": float(incl),
-        "raan_deg": float(raan), "argp_deg": float(argp), "M_deg": float(M),
-        "r_ecef_km": r_ecef.tolist(), "v_ecef_kmps": v_ecef.tolist(),
-    }
-
-
 def sky_plot(az: np.ndarray, el: np.ndarray,
              save_path: Optional[str] = None, title: str = "Sky Plot") -> np.ndarray:
     """方位/仰角天空图数据（保存 PNG）。返回 az/el 数组本身。"""
@@ -895,7 +833,7 @@ def plot_convergence_curve(t: np.ndarray, pos_err_rls: np.ndarray,
     axes[0].set_title("多普勒定轨收敛曲线 (Iridium 风格 LEO)")
     axes[0].legend()
     axes[0].grid(True, which="both", alpha=0.3)
-    fd_res = -f0 * np.asarray(residuals_ekf) / C_LIGHT_KMS   # 残差换算回 Hz
+    fd_res = -f0 * np.asarray(residuals_ekf) / C_LIGHT_KMPS   # 残差换算回 Hz
     axes[1].plot(t / 60.0, fd_res, lw=0.9, color="teal")
     axes[1].axhline(0, color="k", lw=0.6)
     axes[1].set_xlabel("时间 (min)")
@@ -1007,13 +945,17 @@ def doppler_orbit_determine(observations: List[Tuple[float, float]],
     if init_P is None:
         # 默认先验与"初值来自 TLE 传播"相称（TLE 位置误差为公里级）：
         # 位置 σ=30 km、速度 σ=30 m/s、钟差项 σ=30/C · s。
+        # 量纲是 km / km/s（ECEF 内部单位）：位置 30（km）不是 30e3，
+        # 速度 0.03（km/s）不是 30。写成 30e3/30 会让先验比观测宽 3 个量级，
+        # 一次观测就能把状态拉出轨道（实测 20s 内半径 6737→5539 km）。
         # 之前取 10 m 位置先验，比观测还"自信"，会把 RLS 拉离 TLE 先验并锁到
         # 多普勒不可观测的方向上（材料数据集上表现为位置偏 2.5e6 km）。
-        init_P = np.diag([30e3 ** 2] * 3 + [30.0 ** 2] * 3 + [(30.0 / C_LIGHT_KMS) ** 2])
+        init_P = np.diag([30.0 ** 2] * 3 + [0.03 ** 2] * 3
+                         + [(0.03 / C_LIGHT_KMPS) ** 2])
     # 测量噪声（**m/s**，与观测模型输出量纲一致）：
     # 可显式给定；否则按"频移 σ=10Hz"折算。
     if observation_sigma_mps is None:
-        observation_sigma_mps = C_LIGHT_MS / f0 * 10.0
+        observation_sigma_mps = C_LIGHT_MPS / f0 * 10.0
     r_sigma = float(observation_sigma_mps) / 1000.0  # km/s（内部量纲，对外报 m/s）
     q_sigma = np.array([1e-5, 1e-5, 1e-5, 1e-6, 1e-6, 1e-6, 1e-6])
 
@@ -1089,23 +1031,24 @@ def doppler_orbit_determine(observations: List[Tuple[float, float]],
 
 def register_tool_registry(registry) -> None:
     """把多普勒定轨 / LRO 跟踪工具注册到 MBDSDR ToolRegistry。"""
-    from .tool_registry import ToolResult, clean_exc
+    from .tool_results import ToolResult, clean_exc
 
     def _latlon(args: Dict[str, Any]):
         """地面站坐标：优先用 args 显式传入；否则从 ~/.mbdsdr/config.json 读；
-        都没有就报错，绝不默认写死北京坐标。"""
+        都没有就报错，绝不默认写死北京坐标。配置坏了与没配置给不同提示。"""
         lat = args.get("rx_lat")
         lon = args.get("rx_lon")
+        fix = None
         if lat is None or lon is None:
-            try:
-                import json, os
-                with open(os.path.expanduser("~/.mbdsdr/config.json"), encoding="utf-8") as f:
-                    cfg = json.load(f)
-                lat = lat if lat is not None else cfg.get("ground_station_lat")
-                lon = lon if lon is not None else cfg.get("ground_station_lon")
-            except Exception:
-                pass
+            fix = station_from_config()
+            lat = lat if lat is not None else fix.lat
+            lon = lon if lon is not None else fix.lon
         if lat is None or lon is None:
+            if fix is not None and fix.error:
+                raise ValueError(
+                    f"地面站配置读取失败：{fix.error}。请修复 {fix.origin}，"
+                    "或传 rx_lat/rx_lon。"
+                )
             raise ValueError(
                 "未提供地面站坐标：请在设置里配置地面站，或传 rx_lat/rx_lon。"
             )
@@ -1173,20 +1116,17 @@ def register_tool_registry(registry) -> None:
     def _lro_track(args: Dict[str, Any]) -> ToolResult:
         hours = float(args.get("hours", 24.0))
         # 地面站坐标：优先用参数，否则从配置读取；都没有则报错
-        cfg_lat = cfg_lon = None
-        cfg_path = os.path.expanduser("~/.mbdsdr/config.json")
-        try:
-            if os.path.exists(cfg_path):
-                import json as _cfg_json
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    _cfg = _cfg_json.load(f)
-                cfg_lat = _cfg.get("ground_station_lat")
-                cfg_lon = _cfg.get("ground_station_lon")
-        except Exception:
-            pass
-        rx_lat = args.get("rx_lat", cfg_lat)
-        rx_lon = args.get("rx_lon", cfg_lon)
+        fix = station_from_config()
+        rx_lat = args.get("rx_lat", fix.lat)
+        rx_lon = args.get("rx_lon", fix.lon)
         if rx_lat is None or rx_lon is None:
+            if fix.error:
+                return ToolResult(
+                    success=False,
+                    content=f"地面站配置读取失败：{fix.error}。请修复 {fix.origin}，"
+                            "或在参数中传入 rx_lat/rx_lon。",
+                    error="station_config_unreadable",
+                )
             return ToolResult(
                 success=False,
                 content="未配置地面站坐标。请在参数中传入 rx_lat/rx_lon，"

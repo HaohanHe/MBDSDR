@@ -26,10 +26,12 @@ def _link_literals() -> set:
         if name.startswith("_"):
             continue
         for link in entry.get("links", []):
-            v = link.get("freq_hz")
-            if isinstance(v, (int, float)) and abs(v) >= 1e7:
-                lits.add(repr(v))
-                lits.add(repr(int(v)))
+            values = [link.get("freq_hz")]
+            values.extend(link.get("freq_range_hz") or [])
+            for v in values:
+                if isinstance(v, (int, float)) and abs(v) >= 1e7:
+                    lits.add(repr(v))
+                    lits.add(repr(int(v)))
     return lits
 
 
@@ -63,6 +65,10 @@ def test_every_entry_has_source_norad_and_downlink():
                 f"{name} 含非下行链路（上行严禁入表）"
             assert link.get("mode"), f"{name} 链路缺 mode"
             assert float(link["freq_hz"]) > 1e6
+            if "freq_range_hz" in link:
+                low, high = link["freq_range_hz"]
+                assert low < high
+                assert low <= link["freq_hz"] <= high
 
 
 def test_unknown_link_honest_error():
@@ -86,6 +92,162 @@ def test_identify_respects_tolerance_boundary():
     assert SL.identify_by_freq(137.100e6 + 3100.0, tolerance_hz=3000.0) == []
     # 放宽容差即命中
     assert SL.identify_by_freq(137.100e6 + 3100.0, tolerance_hz=4000.0)
+
+
+def test_qo100_band_links_are_identifiable():
+    """QO-100 的两个转发器是频段，不是单个固定载波。"""
+    entry = SL.load_sat_link("qo_100")
+    assert [link["mode"] for link in entry["links"]] == [
+        "qo100_nb", "qo100_wb",
+    ]
+    for freq in (10_489_500_000.0, 10_489_750_000.0, 10_490_000_000.0,
+                 10_491_000_000.0, 10_495_000_000.0, 10_499_000_000.0):
+        hits = SL.identify_by_freq(freq, tolerance_hz=1_000.0)
+        assert any(hit["_link_name"] == "qo_100" for hit in hits), freq
+    assert SL.identify_by_freq(10_490_500_000.0, tolerance_hz=1_000.0) == []
+
+
+def test_qo100_archive_merges_links_and_display_only_profiles():
+    """QO-100 档案合并两条下行与两条 profile 上行，绝不授予发射权。"""
+    archive = SL.load_sat_archive("QO-100")
+    assert [link["mode"] for link in archive["downlinks"]] == [
+        "qo100_nb", "qo100_wb",
+    ]
+    assert [item["profile_name"] for item in archive["uplink"]] == [
+        "qo_100_nb", "qo_100_wb",
+    ]
+    assert all(item["display_only"] is True for item in archive["uplink"])
+    assert all(item["no_transmit_authorization"] is True
+               for item in archive["uplink"])
+    assert archive["orbit"] == {
+        "orbit": "GEO", "geo_longitude_deg": 25.9, "altitude_km": 35786.0,
+        "pointing": "固定指向", "needs_tle": False,
+    }
+    assert archive["honesty"] == "公开频段与 GEO 定点参数；未做 OTA 或真机验证。"
+    assert archive["verification"]["source_verification"] == "unknown"
+    assert archive["verification"]["boundary"] == archive["honesty"]
+    assert archive["identity"]["norad_cat_id"] == 43700
+    assert archive["identity"]["aliases"] == ["QO-100", "QO100", "ES'HAIL 2"]
+    assert archive["identity"]["cospar"] == "unknown"
+    assert archive["sources"]["link"].startswith("AMSAT Live Linear Satellites")
+    assert archive["sources"]["source_url"].startswith("https://www.amsat.org/")
+    assert [source["profile_name"] for source in archive["sources"]["profile"]] == [
+        "qo_100_nb", "qo_100_wb",
+    ]
+    assert all(source["source_retrieved_at"] == "2026-11-25T02:51:18Z"
+               for source in archive["sources"]["profile"])
+    assert isinstance(archive["machine_status"], dict)
+    assert archive["machine_status"]["text"] == SL.machine_entry_text(
+        SL.load_sat_link("qo_100"))
+
+
+def test_archive_reports_local_tle_state_without_network(monkeypatch, tmp_path):
+    """逐星档案交代 TLE 来源/历元/可用性；无缓存也不联网补数据。"""
+    from mbdsdr_ai import orbit
+
+    monkeypatch.setenv("MBDSDR_TLE_CACHE_DIR", str(tmp_path))
+    orbit.reset_tle_cache()
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("只读档案不得联网获取 TLE")
+
+    monkeypatch.setattr(orbit, "_tle_opener", forbidden)
+    archive = SL.load_sat_archive("FUNCUBE-1 (AO-73)")
+    tle = archive["tle"]
+    assert tle["source_kind"] == "external_snapshot"
+    assert tle["network_used"] is False
+    assert tle["epoch_utc"]
+    assert tle["tier"] in {"fresh", "usable", "expired", "dead"}
+    assert isinstance(tle["tracking_eligible"], bool)
+    assert "line1" not in tle and "line2" not in tle
+
+    geo = SL.load_sat_archive("QO-100")["tle"]
+    assert geo["status"] == "not_required"
+    assert geo["source_kind"] == "sat_profiles"
+    orbit.reset_tle_cache()
+
+
+def test_ao73_archive_without_profile_marks_missing_fields_unknown():
+    """AO-73 没有 profile：上行/轨道/验证来源未知必须明确为 unknown。"""
+    archive = SL.load_sat_archive("FUNCUBE-1 (AO-73)")
+    assert archive["uplink"] == "unknown"
+    assert archive["orbit"] == {
+        "orbit": "unknown", "geo_longitude_deg": "unknown",
+        "altitude_km": "unknown", "pointing": "unknown",
+        "needs_tle": "unknown",
+    }
+    assert archive["honesty"] == "unknown"
+    assert archive["verification"]["source_verification"] == "unknown"
+    assert archive["verification"]["boundary"] == "unknown"
+    assert archive["verification"]["network_used"] is False
+    assert archive["verification"]["hardware_used"] is False
+    assert archive["verification"]["ota_verified_here"] is False
+    assert archive["identity"]["aliases"] == "unknown"
+    assert archive["identity"]["cospar"] == "unknown"
+    assert archive["sources"]["profile"] == "unknown"
+    merged = SL.load_sat_link("funcube_1")
+    assert archive["machine_status"]["state"] == merged["_machine"]["state"]
+    assert archive["machine_status"]["text"] == SL.machine_entry_text(merged)
+
+
+def test_unknown_archive_honest_error_lists_available_names():
+    with pytest.raises(ValueError, match="未知卫星档案") as exc:
+        SL.load_sat_archive("no_such_sat_xyz")
+    message = str(exc.value)
+    assert "qo_100" in message and "funcube_1" in message
+
+
+def test_archive_is_read_only_and_returns_detached_data(monkeypatch):
+    """读取档案不触发刷新/写回；调用方修改返回值也不污染配置。"""
+    paths = [DATA_DIR / "sat_links.json", DATA_DIR / "sat_profiles.json"]
+    before = [path.read_bytes() for path in paths]
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("只读档案不得启动机器库刷新")
+
+    monkeypatch.setattr(SL, "ensure_machine_refresh", forbidden)
+    monkeypatch.setattr(SL, "start_machine_refresh", forbidden)
+    monkeypatch.setattr(SL, "network_allowed", forbidden)
+    archive = SL.load_sat_archive("qo_100")
+    archive["downlinks"][0]["freq_hz"] = 0
+    archive["uplink"][0]["freq_hz"] = 0
+    fresh = SL.load_sat_archive("qo_100")
+    assert fresh["downlinks"][0]["freq_hz"] != 0
+    assert fresh["uplink"][0]["freq_hz"] != 0
+    assert [path.read_bytes() for path in paths] == before
+
+
+def test_archive_uses_skyengine_identity_when_available():
+    archive = SL.load_sat_archive("NOAA 19")
+    assert archive["identity"]["aliases"] == ["NOAA 19"]
+    assert archive["identity"]["cospar"] == "2009-005A"
+
+
+def test_archive_missing_fields_are_explicitly_unknown(monkeypatch):
+    """合成缺字段配置只用于测试：未知值不得补 0 或默认轨道。"""
+    links = {"test_sat": {
+        "display_name": None, "norad_name": "TEST SAT", "norad_cat_id": None,
+        "culture": None, "source": None,
+        "links": [{"direction": "downlink", "freq_hz": 1.0, "mode": "test"}],
+    }}
+    profiles = {"test_sat": {"uplink": {"bandwidth_hz": None}}}
+    monkeypatch.setattr(SL, "_load_table", lambda: links)
+    monkeypatch.setattr(SL.sat_profile, "_load_json", lambda filename: profiles)
+    archive = SL.load_sat_archive("test_sat")
+    assert archive["identity"]["display_name"] == "unknown"
+    assert archive["identity"]["norad_cat_id"] == "unknown"
+    assert archive["identity"]["aliases"] == "unknown"
+    assert archive["identity"]["cospar"] == "unknown"
+    assert archive["downlinks"] == links["test_sat"]["links"]
+    assert archive["uplink"][0]["freq_hz"] == "unknown"
+    assert archive["uplink"][0]["freq_range_hz"] == "unknown"
+    assert archive["uplink"][0]["bandwidth_hz"] == "unknown"
+    assert archive["orbit"]["needs_tle"] == "unknown"
+    assert archive["culture"] == "unknown"
+    assert archive["sources"]["link"] == "unknown"
+    assert archive["sources"]["source_url"] == "unknown"
+    assert archive["sources"]["profile"][0]["source"] == "unknown"
+    assert archive["sources"]["profile"][0]["source_retrieved_at"] == "unknown"
 
 
 def test_find_tuning_for_by_norad_name():
@@ -129,6 +291,47 @@ def test_decoders_freq_table_derives_from_catalog():
     # FENGYUN 3D 是诚实缺口：其 AHRPT 在 1698–1710 MHz L 波段，不在目录
     # 收听面内；旧源码硬记的 137.100 系讹误，迁移后不得复活。
     assert "FENGYUN 3D" not in SATELLITE_FREQUENCIES
+
+
+def test_sat_archive_tool_is_read_only_and_translated():
+    from mbdsdr_ai.tool_registry import ToolRegistry
+
+    reg = ToolRegistry()
+    SL.register_tool_registry(reg)
+    assert reg.tools["sat_archive_get"]["write"] is False
+    result = reg.call("sat_archive_get", {"name": "QO-100"})
+    assert result.success is True
+    assert len(result.data["downlinks"]) == 2
+    assert len(result.data["uplink"]) == 2
+    missing = reg.call("sat_archive_get", {"name": "no_such_sat_xyz"})
+    assert missing.success is False
+    assert "未知卫星档案" in missing.content
+
+    from mbdsdr_ai.i18n import load_catalog
+
+    for language in ("en", "zh", "ja"):
+        descriptions = {tool["name"]: tool["description"]
+                        for tool in reg.list_tools(language=language)}
+        description = descriptions["sat_archive_get"]
+        expected = load_catalog(language)["tool.sat_archive_get.description"]
+        assert description == expected
+        assert description != reg.tools["sat_archive_get"]["definition"]["function"]["description"]
+    en_description = {tool["name"]: tool["description"]
+                      for tool in reg.list_tools(language="en")}["sat_archive_get"]
+    assert not any("\u4e00" <= char <= "\u9fff" for char in en_description)
+    assert "read-only" in en_description.lower()
+
+
+def test_mcp_archive_tool_is_read_only_and_in_satellite_domain():
+    from mbdsdr_ai.core import mcp_server
+
+    table = mcp_server._build_tool_table()
+    tool = next(item for item in table if item["name"] == "sat_archive_get")
+    assert tool["write"] is False
+    assert mcp_server._TOOL_DOMAIN["sat_archive_get"] == "卫星链路"
+    archive = tool["handler"](None, {"name": "QO-100"})
+    assert len(archive["downlinks"]) == 2
+    assert len(archive["uplink"]) == 2
 
 
 def test_tool_registry_smoke():

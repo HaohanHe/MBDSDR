@@ -255,7 +255,7 @@ class BladeRFParams:
         return self.min_freq_hz <= float(freq_hz) <= self.max_freq_hz
 
     def is_valid_sample_rate(self, rate_hz: float) -> bool:
-        """采样率是否落在量程内（bladeRF2: 520834-61.44 MHz）。"""
+        """采样率是否落在量程内（bladeRF2: 0.520834-61.44 MS/s）。"""
         return self.min_sr_hz <= float(rate_hz) <= self.max_sr_hz
 
     def is_valid_bandwidth(self, bw_hz: float) -> bool:
@@ -388,6 +388,11 @@ class BladeRFBackend:
         self._lib: Optional[ctypes.CDLL] = None
         self._dev: Optional[ctypes.c_void_p] = None
         self.connected = False
+        # 设备占用登记（跨进程）：本类不是 SDRBackend 子类，判据在这里显式做。
+        self.last_error: str = ""
+        self.last_claim_conflict: str = ""
+        self._claimed_device_id: str = ""
+        self._owner_guard_warned: bool = False
         self._freq_hz: int = 100_000_000
         self._sample_rate_hz: int = self.params.default_sr_hz
         self._bandwidth_hz: int = self.params.max_bw_hz
@@ -462,14 +467,77 @@ class BladeRFBackend:
                                         ctypes.POINTER(ctypes.c_uint)]
         lib.bladerf_sync_rx.restype = ctypes.c_int
 
+    # ── 跨进程占用登记（与 SDRBackend.connect() 同一套判据）──────────────
+    def _owner_identity(self) -> str:
+        """占用登记里的身份键。
+
+        工厂 ``build_backend_for_device`` 会把枚举算出的键填进
+        ``_owner_device_id``（有序列号时是 ``bladerf|serial:...``）。直接构造
+        （未经枚举）时只能按打开串/auto 记，属 provisional——它跟着配置走、
+        不跟着物理设备走，同型号两台会互相挡住（宁可多拦，不可双开）。
+        """
+        key = getattr(self, "_owner_device_id", "")
+        if key:
+            return str(key)
+        # 键不许在这里手拼：统一入口算（无序列号/URI/序号时落到
+        # ``bladerf|label:<打开串>``，provisional 口径由 canonical 决定）。
+        from .device_identity import describe
+        return describe({"driver": "bladerf",
+                         "label": self.device_identifier or "auto"}).key
+
+    def _claim_hardware(self) -> bool:
+        """先登记，冲突时**连库都不加载**。"""
+        key = self._owner_identity()
+        try:
+            from .device_owner import acquire_hardware_owner
+        except ImportError:
+            # 直接以脚本方式运行本文件（``python bladerf_params.py`` 自检）时
+            # 没有包上下文，登记接口不可用。那不是应用路径，放行并告警一次。
+            if not self._owner_guard_warned:
+                self._owner_guard_warned = True
+                logger.warning("无包上下文（脚本直跑），跳过设备占用登记")
+            return True
+        ok, conflict, _untrusted = acquire_hardware_owner(key)
+        if ok:
+            self._claimed_device_id = key
+            self.last_claim_conflict = ""
+            return True
+        self.last_claim_conflict = conflict
+        self.last_error = conflict
+        self.connected = False
+        # conflict 里已区分「被谁持有」与「登记不可读」，日志不要替它下结论。
+        logger.warning("设备占用判据未通过，未发起 open：%s", conflict)
+        return False
+
+    def _release_hardware_claim(self) -> None:
+        key, self._claimed_device_id = self._claimed_device_id, ""
+        if not key:
+            return
+        try:
+            from .device_owner import release_hardware_owner
+        except ImportError:
+            return
+        release_hardware_owner(key)
+
     # ── 连接 / 断开 ────────────────────────────────────────────────────
     def connect(self) -> bool:
-        """真实打开 libbladeRF 设备；失败（无库/无硬件）返回 False，不造假。"""
-        lib = self._load_lib()
-        if lib is None:
-            self.connected = False
+        """真实打开 libbladeRF 设备；失败（无库/无硬件）返回 False，不造假。
+
+        占用判据在真正 open 之前（``_claim_hardware``），与
+        ``SDRBackend.connect()`` 同一组登记函数，而不是「这条路没人用就先
+        不接」——漏掉的判据不会报错，只会静默少一层保护。
+
+        验证状态（两档）：假后端已验（登记冲突时 ``_load_lib`` 不被调用、
+        ``last_claim_conflict`` 原样保留）；**代码已接、真机未验**（需真实
+        bladeRF + libbladeRF 才能验证跨进程互斥与真机收流）。
+        """
+        if not self._claim_hardware():
             return False
         try:
+            lib = self._load_lib()
+            if lib is None:
+                self.connected = False
+                return False
             dev = ctypes.c_void_p()
             ident = self.device_identifier.encode("ascii") if self.device_identifier else None
             rc = lib.bladerf_open(ctypes.byref(dev), ident)  # libbladeRF.h:211
@@ -479,11 +547,16 @@ class BladeRFBackend:
                 return False
             self._dev = dev
             self.connected = True
+            self.last_error = ""
             return True
         except Exception as e:  # pragma: no cover - 依赖硬件环境
             logger.warning("BladeRF connect 异常: %s", e)
             self.connected = False
             return False
+        finally:
+            # 没开成功就把登记还回去；开成功则留到 disconnect() 归还。
+            if not self.connected:
+                self._release_hardware_claim()
 
     def disconnect(self) -> None:
         if self._rx_running:
@@ -495,6 +568,18 @@ class BladeRFBackend:
                 pass
         self._dev = None
         self.connected = False
+        self._release_hardware_claim()
+
+    def get_status(self):
+        """最小状态（``connected`` / ``error`` 真实，其余不伪造）。
+
+        桌面端连接失败时读 ``get_status().error`` 作为提示来源；本类没有
+        ``SDRStatus``，若不给这条通道，占用冲突会被改写成「请检查 USB 棒」
+        这种错误建议——恰恰是最不该发生的二次改写。
+        """
+        from types import SimpleNamespace
+        return SimpleNamespace(connected=bool(self.connected),
+                               error=self.last_error or "")
 
     # ── 频率 / 采样率 / 带宽 ───────────────────────────────────────────
     def set_frequency(self, freq_hz: float) -> bool:

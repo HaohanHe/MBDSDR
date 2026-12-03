@@ -29,11 +29,13 @@ from .errors import (
     DriverNotFoundError,
     DeviceNotFoundError,
     DeviceBusyError,
+    OwnerRegistryUnavailableError,
     USBDisconnectedError,
     NoAudioOutputError,
     SampleRateNotSupportedError,
     FrequencyOutOfRangeError,
     DecoderNotAvailableError,
+    DecoderNotStreamableError,
 )
 from .controller import (
     SDRController,
@@ -44,9 +46,11 @@ from .controller import (
     SystemStatus,
     VALID_MODES,
     SUPPORTED_DECODERS,
+    STREAMABLE_DECODERS,
+    FILE_ONLY_DECODERS,
 )
 
-__version__ = "0.1.0"
+from ..version import __version__
 
 __all__ = [
     # errors
@@ -54,11 +58,13 @@ __all__ = [
     "DriverNotFoundError",
     "DeviceNotFoundError",
     "DeviceBusyError",
+    "OwnerRegistryUnavailableError",
     "USBDisconnectedError",
     "NoAudioOutputError",
     "SampleRateNotSupportedError",
     "FrequencyOutOfRangeError",
     "DecoderNotAvailableError",
+    "DecoderNotStreamableError",
     # controller + types
     "SDRController",
     "AudioDeviceInfo",
@@ -68,4 +74,6 @@ __all__ = [
     "SystemStatus",
     "VALID_MODES",
     "SUPPORTED_DECODERS",
+    "STREAMABLE_DECODERS",
+    "FILE_ONLY_DECODERS",
 ]

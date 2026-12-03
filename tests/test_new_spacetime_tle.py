@@ -169,6 +169,7 @@ def test_fetch_group_parse(tmp_path, monkeypatch):
     """用预置文本模拟群组响应，验证解析出多颗卫星。"""
     mgr = _make_manager(tmp_path)
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+    monkeypatch.setenv("MBDSDR_ALLOW_NETWORK", "1")   # 默认离线优先，须显式允许
 
     def _fake_urlopen(req, *args, **kwargs):
         assert "GROUP=" in req.full_url
@@ -205,6 +206,7 @@ def test_fetch_keeps_true_object_name_and_flags_mismatch(tmp_path, monkeypatch):
     """P10 回归锁：按 44016 取件、声明名 METEOR M2，但真实对象是 ATLAS 残骸——
     不得用声明名覆盖 TLE line0，必须留痕 identity_status=mismatch 且不可用时。"""
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+    monkeypatch.setenv("MBDSDR_ALLOW_NETWORK", "1")   # 默认离线优先，须显式允许
     atlas_text = (
         "ATLAS 5 CENTAUR DEB\n"
         "1 44016U 14055BX  26251.53597745 -.00000086  00000+0  00000+0 0  9994\n"
@@ -224,4 +226,33 @@ def test_fetch_keeps_true_object_name_and_flags_mismatch(tmp_path, monkeypatch):
     # 缓存文件也保存真实对象名（下次离线读取仍可核对）
     with open(os.path.join(str(tmp_path), "44016.tle"), encoding="utf-8") as f:
         assert f.readline().strip() == "ATLAS 5 CENTAUR DEB"
+
+
+def test_future_epoch_age_is_single_sourced_and_non_negative():
+    """同一颗未来历元 TLE 的年龄只有一个值，且不出现负年龄。
+
+    反证：把 tle_age_days 改回自算 ``(ref - epoch)``，未来历元得 -69.25，
+    与 tle_integrity.freshness 的 0.0 分叉，本用例必红。
+    """
+    from datetime import datetime, timezone
+
+    from mbdsdr_ai.new_spacetime_tle import tle_age_days, tle_freshness
+    from mbdsdr_ai.tle_integrity import freshness
+
+    # 历元 27001.5 = 2027-01-01 12:00 UTC，相对 now 在将来 69 天。
+    future_l1 = ("1 25544U 98067A   27001.50000000  .00011731  00000+0"
+                 "  21853-3 0  9991")
+    now = datetime(2026, 10, 24, 6, 0, 0, tzinfo=timezone.utc)
+
+    age = tle_age_days(future_l1, now=now)
+    view = tle_freshness(future_l1, now=now)
+    integrity = freshness(future_l1, now=now)
+
+    assert integrity["epoch_in_future"] is True
+    assert age is not None and age >= 0.0, f"未来历元年龄为负：{age}"
+    assert age == integrity["age_days"] == 0.0
+    assert view["age_days"] == age
+    assert view["epoch_in_future"] is True
+    assert view["status"] == "fresh"
+    assert view["threshold_days"] == 7.0
 

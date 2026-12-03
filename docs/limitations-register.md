@@ -1,5 +1,6 @@
 # 限制总账（Limitations Register）
 
+> 证据状态：E4——本文件数字未逐条绑定原始件/复跑命令，引用前须复核（判据见 docs/evidence-standard.md）。
 > 本篇结论未经 commit 取证，引用前须复核（判据见 `scripts/verify_claims.py`；补齐四元组 `<结论> — <hash> — <path>:<line> — <改动后字面量>` 后可摘除本行）。
 
 > 维护口径：**P11 集成体检（2026-11-04）汇总**。本表只回答一个问题：
@@ -19,7 +20,7 @@
 | --- | --- |
 | 真验过 | RTL-SDR（FC0012）七环验收 R1–R5/R7；NanoVNA 真机 SOLT；FT8 外采 WSJT-X 官方样本；ADS-B 外采 dump1090 全量清单；LRPT 外采 TU Berlin 实录；GPS C/A IS-GPS-200E 矢量；DVB-S2 BCH/LDPC KAT |
 | 仅自测 | 全量工具面与 schema 一致性；AI 上下文预算/工具裁剪/并发取消/错误恢复；录音库 P9 全系列；TLE 编号三方校验；发射门/状态机/半双工互斥（假后端）；天空/云台编排；端到端场景 A/B/C（假模型 + 合成 IQ/音频 + 时间拨盘，跨模块数值自洽） |
-| 未验证 | 真实发射（PlutoSDR）；1090 MHz ADS-B；云台/rotator 闭环；真过境 APRS/NOAA-APT/Meteor OTA；真实 LLM 联调（工具选择/流式取消/token 计数）；celestrak/NTP/open API 实时网络；arm64 Chromebook 真机；听感验收 |
+| 未验证 | 真实发射（PlutoSDR）；云台/rotator 闭环；真过境 APRS/NOAA-APT/Meteor OTA；真实 LLM 联调（工具选择/流式取消/token 计数）；celestrak/NTP/open API 实时网络；arm64 Chromebook 真机；听感验收；HackRF / USRP / Soapy / Pluto / BladeRF / LimeSDR 六个后端的**真机链路**（跨进程占用判据只用假后端验过，见附 U） |
 
 ## 1. 待真机（有代码、无硬件）
 
@@ -27,11 +28,25 @@
 | --- | --- | --- | --- | --- |
 | L1 | 发射链路真发（CW/IQ/回放发射/TC 上行） | 发射线 `2aa912c`/`6094b87`/`322aba4`/`899882c`；`tests/test_tx_no_hardware.py` 用假后端 | 仅自测 | PlutoSDR + 衰减器/假负载 + 一台接收机；设 `MBDSDR_TX_BANDS` 与 `MBDSDR_TX_TOKEN`，先失败路径（未 arm/错 token/超频段）再真发 |
 | L2 | 云台/rotator 闭环（`gimbal_track_satellite`、`sky_gimbal_follow`、`gimbal_rssi_sweep`） | 天空/云台线；`sdr_tools._gimbal_rssi_sweep`（`agent.sdr_manager.get_active()` 先例） | 仅自测（误差口径边界见 L43） | 真 rotator（串口 RPRT）+ 真实过境；先验 `gimbal_read_pose` 回读一致，再验跟踪 |
-| L3 | ADS-B 1090 MHz 接收 | `docs/real_hw_acceptance_20261103.md` 环 6 = UNVERIFIABLE（FC0012 上限约 948.6 MHz） | 未验证 | 换 R820T/R820T2 棒，`python scripts/real_hw_acceptance.py --ring 6` |
 | L4 | 听感验收（链内 AGC、长时音高漂移） | 同上文档「不可验声明」；本轮全程 `MBDSDR_NULL_AUDIO=1` | 未验证 | 用户放行声卡后人工听；数据面（导频/RMS/频谱含量）已另行验证 |
 | L5 | NanoVNA 命令细节（`vbat`/`freqoffset`/`edelay`/`averages`） | `docs/learn/nanovna/protocol-study.md` 逐行标「待真机验证」；SOLT 已于 2026-10-23 真机验过 | 部分真验 | 真机逐条发命令并记录回显；单位/上限语义以实测为准 |
 | L6 | 物理 arm64 Chromebook 启动/USB 直收/rtl_tcp | `docs/CHROMEOS_CROSTINI_SDR.md`（qemu 交叉编译已过，物理机未验） | 未验证 | 真机启动 + `QT_QPA_PLATFORM=offscreen` ctest + USB 直收 |
 | L43 | 云台追踪误差口径：指令侧 vs 机械侧 | 天空/云台线 `25740f82`/`cac5d1a7`；`PointingErrorRecorder` + `MainWindow.gimbal_tracking_report()` / `gimbal_accuracy_text()`；模拟服务器 `scripts/hw_acceptance/rotctld_sim.py` + `ring5_gimbal_sim.py` | 仅自测 | 真 rotator/IMU；`pose_error_by_source.readback.samples > 0` 后 `pose_*` 才可作机械精度；模拟过境的 0.2° 不得对外称云台精度；UI 与文档在不可报时都写原因（tooltip/停机文案），绝不显示 0°。**模拟 rotctld 服务器只给「理想电机 + 传输延迟 + 量化 + 抖动」，不含齿隙/风力/电机曲线；其结论状态恒为 `SIMULATED`，不计 PASS，且 `mechanical_accuracy_claimable` 在模拟下永远 False**（`rotctld_sim` 的姿势样本进 `pose_error_by_source.simulated`，`readback` 桶必须 0 样本） |
+
+## 1.1 已结案：ADS-B 1090 MHz（本机物理不可达，不是待办）
+
+| 编号 | 条目 | 结论 | 证据 | 后续 |
+| --- | --- | --- | --- | --- |
+| ~~L3~~ | ADS-B 1090 MHz 接收 | **结案**：本机物理不可达——当前棒子（FC0012）频率上限不足，需 R820T 系 | 2026-11-06 本机实测：948.5 MHz 写频回读一致；948.6/950/1000/1090 MHz 均报 `LIBUSB_ERROR_IO "Could not set center_freq"` + `[FC0012] no valid PLL combination found`（`docs/pending-patches/2026-11-06-limitation-adsb-1090-fc0012.md`；探针原件未入库，E3 不可复跑） | **不是待办**，不等设备；换 R820T/R820T2 后另起验收 `python scripts/real_hw_acceptance.py --ring 6` |
+
+## 1.2 外部阻塞登记（Task 62；只登记，不以合成数据宣称完成）
+
+| 编号 | 阻塞项 | 已验证到哪一步 | 未验证什么 | 不得如何宣称 | 解除条件 / 复跑 |
+| --- | --- | --- | --- | --- | --- |
+| X1 | **QGIS 本体不可导入** | GeoJSON 导出契约按 RFC 7946 生成（`scripts/export_geojson.py`），字段/坐标单测通过，产物是合法 JSON；只交付契约与导入说明 | 未在 QGIS（本机无 QGIS 本体）里实际打开图层、核对 CRS、中文属性、几何有效性 | 不得用合成/手写 GeoJSON 或本仓导出样本宣称「QGIS 互操作已验证」；验收清单对应项保持未勾选 | 安装 QGIS LTR 后，按 `docs` 导入说明逐项截图核对；在此之前互操作状态只算 `not_verified` |
+| X2 | **真实 DeepSeek 权重/服务缺失** | 已验证到 provider 协议与请求构造、离线拒绝信封、假模型端到端链路、工具选择规则替身；token 估算仅为启发式 | 未联调真实 DeepSeek 服务或本地权重：工具选择准确率、流式取消/中断、真实 token 用量与计费、错误恢复 | 不得用假模型、脚本回放或合成回复宣称模型效果；不得把启发式估算当真实 usage | 提供真实 API key/endpoint 或本地权重后，跑 `scripts/ai_intent_regression.py` 与流式取消用例并记录真实 usage |
+| X3 | **真实多类 IQ 样本缺失** | 已验证到合成 fixture 链路，以及单类真实 FM OTA 样本（`tests/fixtures/real_fm_88m1`）的 12 项真实性验证；AMR/DAB/DMR 等在无样本时显式拒绝 | 未验证多类真实 OTA/IQ（AMR、DAB、DMR、FT8、APRS、Meteor 等）的解码正确率与误码边界 | 不得用正弦/合成 IQ、空结果或「链路跑通」宣称解码通过；证据等级只能标 `synthetic_only` / `no_sample` | 采集真实多类样本后接 `scripts/decode_captures.py` 与对应 golden 用例，逐类登记命中/失败 |
+| X4 | **手机端无 Flutter SDK** | 已验证到源码与跨语言 catalog 的静态钉扎（工具面/域集合一致性）；帮助页与 i18n 门禁测试在有 SDK 环境可跑 | 未编译、未跑 `flutter test`、未安装到真机；相机/GNSS/权限路径未验证 | 不得用未编译源码、UI mockup 或模拟截图宣称手机端可运行；验收清单对应项保持未勾选 | 安装 Flutter（SDK 约束 >=3.9）后执行 `flutter gen-l10n && flutter test`，再接真机验证相机/定位 |
 
 ## 2. 待真样本（有链路、无真实信号）
 
@@ -76,15 +91,15 @@
 | --- | --- | --- | --- | --- |
 | L24 | 白天恒星消隐：只有「太阳高度整层开关」，**没有**天空亮度→极限星等模型 | `desktop/rf_sky_view.py` 的 `STAR_DAYLIGHT_SUN_ALT_DEG` / `stars_hidden_by_daylight`；`tests/test_sky_daylight_stars.py` | 保守近似：太阳高度 ≥ -0.833°（日落标准定义 = 34′ 大气折射 + 16′ 日面半径）时恒星整层不画、不可点选，状态卡明示「白天·无恒星」。不做暮光渐变，也不按太阳高度/光害反推白天可见极限星等。因此白天画面**不可**解读为「该时刻肉眼可见的星等下限」 | 若要真模型：接入公开天空亮度模型（Krischunas & Schaefer / Schaefer 1989）换算极限星等，替换整层开关并同步改该测试与状态卡文案；在此之前不得把白天画面当作亮度判据 |
 | L25 | **没有银河图层**：仓库内无银河亮度/尘埃带数据 | `grep -i "milky\|银河\|nebula\|星云" desktop/` 无命中；星表仅 ~250 颗亮星，密度不足以合成银河带 | 按「不编造数据」原则，`rf_sky_view` **不提供**银河图层（不画装饰性光带）。因此宽 FOV 夜空没有银河表现，属**已知能力缺口**，不是渲染错误 | 若引入公开低分辨率银河亮度贴图（须先核对来源与授权，例如 Gaia 派生图 / 公开域 ESO 图），再加图层、许可说明与测试；在此之前不要以"像银河"的渐变色带代替 |
-| L26 | 深空天体图层是「精简星表 + 类型符号」，不是形态或表面亮度还原 | `dso.BUILTIN_CATALOG`（Messier 110 + 7 个常用亮 NGC；坐标/星等/视大小/类型来自 OpenNGC `NGC.csv` + `addendum.csv`（CC BY-SA 4.0），英文常用名取 `Common names` 列（36/117），中文名为 Wikidata 标签（29）与自译（5）共 34/117，缺失字段一律 `null`；旧版 Stellarium/GPL 来源数据已废弃，不再引用，源文件 SHA 见 `mbdsdr_ai/data/dso_catalog.json` 的 meta）；`desktop/rf_sky_view.py::_draw_dso`；`tests/test_sky_dso_layer.py`、`mbdsdr_ai/tests/test_dso_catalog.py` | 数据层有 6 类渲染类型（`galaxy`/`cluster`/`nebula`/`supernova_remnant`，以及新增的 `cluster_nebula`/`double_star`）；视图当前只实现前 4 类符号，新增两类落到星云虚线菱形 fallback，属已知视图缺口（本轮只改数据，不改视图）。符号为星系椭圆 / 星团点环 / 星云虚线菱形 / 超遗双圆；尺寸口径是**「真实视大小 + 超限时限幅并标注」**：角分→像素按投影采样，真实视半径 ≤ 视口短边 40% 时按真实视大小画；只有超出这一阈值的条目才截到 40%（`DSO_CLAMP_VIEW_FRAC`），并画虚线外框 +「已限幅」角标，拾取半径与画出的符号同源（`_dso_symbol_geometry`，不许「符号小、命中大」）。亮度取视星等并过与恒星同一套 Bortle 亮度门、同一地平门、同一白天门。不模拟表面亮度分布、不做曝光/滤镜效果，也不还原旋臂、尘埃带、电离区形态 | 若要形态：接入 DSS/POSS 图像或形状参数目录（位置角/轴比），并补授权与对拍；在此之前符号只作"类型提示"，不可当外观判据。若调整限幅阈值：同步改 `_dso_symbol_geometry` 与 `tests/test_sky_dso_layer.py` 的限幅/拾取用例，别让文档与实现打架 |
+| L26 | 深空天体图层是「精简星表 + 类型符号」，不是形态或表面亮度还原 | `dso.BUILTIN_CATALOG`（Messier 110 + 7 个常用亮 NGC；坐标/星等/视大小/类型来自 OpenNGC `NGC.csv` + `addendum.csv`（CC BY-SA 4.0），英文常用名取 `Common names` 列（36/117），中文名为 Wikidata 标签（29）与自译（5）共 34/117，缺失字段一律 `null`；旧版 Stellarium/GPL 来源数据已废弃，不再引用，源文件 SHA 见 `mbdsdr_ai/data/dso_catalog.json` 的 meta）；`desktop/rf_sky_view.py::_draw_dso`；`tests/test_sky_dso_layer.py`、`mbdsdr_ai/tests/test_dso_catalog.py` | 数据层有 6 类渲染类型（`galaxy`/`cluster`/`nebula`/`supernova_remnant`/`cluster_nebula`/`double_star`），视图 6 类全部有独立符号（`_draw_dso_glyph`：星系椭圆、星团点环、星云虚线菱形、超遗双圆、复合体虚线椭圆+内点环、双星两点），与 `tests/test_sky_dso_layer.py` 的 34 条断言同源（旧版「新增两类落到星云菱形 fallback」的描述已被批 2 实现取代）。符号为星系椭圆 / 星团点环 / 星云虚线菱形 / 超遗双圆 / 复合体椭圆+点环 / 双星两点；尺寸口径是**「真实视大小 + 超限时限幅并标注」**：角分→像素按投影采样，真实视半径 ≤ 视口短边 40% 时按真实视大小画；只有超出这一阈值的条目才截到 40%（`DSO_CLAMP_VIEW_FRAC`），并画虚线外框 +「已限幅」角标，拾取半径与画出的符号同源（`_dso_symbol_geometry`，不许「符号小、命中大」）。亮度取视星等并过与恒星同一套 Bortle 亮度门、同一地平门、同一白天门。不模拟表面亮度分布、不做曝光/滤镜效果，也不还原旋臂、尘埃带、电离区形态 | 若要形态：接入 DSS/POSS 图像或形状参数目录（位置角/轴比），并补授权与对拍；在此之前符号只作"类型提示"，不可当外观判据。若调整限幅阈值：同步改 `_dso_symbol_geometry` 与 `tests/test_sky_dso_layer.py` 的限幅/拾取用例，别让文档与实现打架 |
 | L27 | 太阳地平门按**视高度 + 上缘**（旧的「圆心夹到地平」已删除） | `desktop/rf_sky_view.py::_sun_screen_geom`、`display_apparent_alt_deg`；`tests/test_sky_sun.py`、`tests/test_sky_refraction.py` | 太阳先经显示层折射得视高度，再判「上缘是否在地平上」：几何 -0.833°（标准日落）→ 视高度约 -0.213°，圆心画在地平线**下方**、上缘刚贴地平；不再用 `max(0.0, alt)` 把圆心整体抬高。视直径来自 `solar_system.get_sun_position`（随日地距离变），信息卡视星等 -26.74 仍是**标准常数**、非历表计算。地平门与恒星/行星/月亮/DSO 同一条「视高度 < 0 不画」，无夹取特例 | 若调整折射口径：同步改 `DISPLAY_REFRACTION_*`、`tests/test_sky_refraction.py` 与 `tests/test_sky_sun.py`；不得把圆心夹取加回来 |
 | L28 | **银河图层接入所需（当前仍未接入，L25 的交接单）** | `desktop/rf_sky_view.py::GALAXY_LAYER_NOTE`（状态卡如实标注「无数据·不提供」）；`tests/test_sky_dso_layer.py::test_status_card_states_no_galaxy_layer` | 数据形式三选一：① **等积柱状图**（HEALPix 或经纬格网，每格平均表面亮度 mag/arcmin²）——与现有球面投影链最贴合、逐格投影即可，代价是窄 FOV 下格子分辨率不足；② **低分辨率亮度贴图**（等距圆柱/银河带纹理，1–2°/格）——实现最快，但透视投影需重采样、天极附近畸变；③ **星表密度合成**（用真实星表按密度/亮度积分渲染）——最贵，要海量星表与亮度模型，超出本仓「精简星表」预算。**来源与授权**：只用公开域/可再分发的数据（如 ESO 公开图、Gaia 派生合成、NASA/GSFC 银河图），逐项核对许可并写入 NOTICE 与本总账；不得用 GPL 或版权不明素材，也不得自绘「像银河」的装饰带。**接入点**：`desktop/rf_sky_view.py` 绘制层，顺序 `_draw_stars` → `_draw_constellations` → **银河** → `_draw_dso`；坐标链 `vec_from_radec` + `j2000_to_altaz`（与恒星同一链，不另建）；可见性门与恒星同一套（白天 `stars_hidden_by_daylight()` 整层不画，地平线下不画）；性能按视场裁剪可见网格块，不做全天空逐格。**交接测试**：固定时刻合成小网格 fixture，断言投影落点与亮度梯度方向（不做像素级金样），并保留授权出处字符串 | 若用户拍板接入：先定数据形式与许可，再补绘制层/测试/状态卡文案（把「无数据·不提供」替换为实际来源与口径），最后更新 L25/L28 |
 | L29 | 快转（×60/×300/×1800）一致性是**按模拟时刻重算 + 诚实提示**，不是「延平滑」 | `desktop/rf_sky_view.py`：`LOCK_SMOOTH_K/LOCK_SMOOTH_MAX_STEP_DEG=0.25°/LOCK_FAST_SLIDE_STEP_DEG=25°`、`TRAJ_MIN/MAX_STALE_S`、`PASS_REFRESH_SIM_S=300s/PASS_REFRESH_WALL_S=1s`；`tests/test_sky_fast_time.py`（15 条） | 三处口径：① 锁定靶位每 tick 现算真 SGP4（无缓存）；|rate|>1 且单帧目标位移 >0.25° 时由 25% 指数平滑改为**逐帧直贴**，并一次性提示「×N 快转下单帧位移 X°，平滑跟随跟不上，已改为逐帧直贴」；位移 >25°/帧再加「画面按帧跳进，建议降速观察」——**不静默改手感，也不让滞后/追赶造成抽搐**。② 轨迹带 `anchor_unix`，快转下锚点落后当前模拟时刻 >max(10s, 2 帧模拟推进)（cap 120s）即用同一 TLE/坐标链重算未来 10 分钟；无 TLE 可重算则撤线（不画过期曲线）；1x 与不带锚点的旧调用语义不变。③ 过境面板峰值由 5 分钟粗采样 + 邻域 30 秒细化，行内 `peak_unix` 精确、`rise` 显示到**秒**（分钟取整会让近天顶过境与天空差出数度，实测 NOAA19 87° 峰整分钟处低 11.9°）；快转下按模拟时间差 ≥300s 重算（墙钟下限 1s 防每帧扫 24h），已过峰值由视图侧按 `peak_unix` 过滤，不再冒充「未来过境」。**已知量化边界**：×1800 时每帧模拟 60s，直贴也只能按帧跳进（这是倍率本身的表现）；面板基准在墙钟下限内最多滞后 ~30 分钟模拟时间（过期行已过滤，消失的行属诚实缺口而非错误）；轨迹重算频率受 33ms 帧节拍约束 | 若调整阈值：同步改 `rf_sky_view.py` 常量与 `tests/test_sky_fast_time.py`（含「1x 仍是 25% 平滑」「无 TLE 撤线」「秒级显示」三条钉死用例）；若要更频繁的面板重算，先量 `_refresh_passes` 单次成本再定 `PASS_REFRESH_WALL_S` |
 | L30 | 屏幕读数：**单一格式化实现 + 显示值对拍 + 防误导舍入** | `desktop/rf_sky_view.py` 的 `_format_number/format_angle_deg/format_azimuth/format_distance_km/format_distance_au/format_magnitude/format_arcsec/format_arcmin/format_percent/format_utc_time/format_local_time`；`tests/test_sky_readouts.py`（21 条） | 所有界面数值只经这一处格式化：角度写 `°`、方位同时给 16 方位名（`210.3° SW`）、距离写 `km` / `AU · 万·亿 km`、星等写 `mag`、角径写 `″/′`；时间行标签写明 **UTC**，状态卡另给本地时刻与 `UTC±HH:MM` 偏移（偏移由 tzinfo 现算，夏令时切换自动正确）。舍入策略：非零但按显示精度会舍成 0 的量显示 `<0.1°`（负值 `>-0.1°`），百分数在 0/100 边界自动多给一位（`99.6%` 不显示 `100%`，`0.04%` 不显示 `0.0%`），角径至少 1 位小数（`1.4″` 不显示 `1″`）。对拍口径：同一时刻/站址、与后端同源（SGP4/历表/星表/过境峰值）独立算一遍，再把**显示串解析回来**按「半格显示精度」比对；卫星标签、对象文案、信息卡、过境面板、状态卡、时间标签逐项覆盖。**边界**：本视图不显示卫星自身视星等（无光度模型，信息卡如实 `—`）；本地行用系统时区，若运行环境 TZ 配置错误则本地行随系统错（UTC 行不受影响） | 新增读数必须走同一组 `format_*` 并补对拍用例；改显示精度时同步改 `tests/test_sky_readouts.py` 的半格容差与「一个显示单位可见」用例；校验格式化单点实现：`strftime(` 仅允许 3 处（UTC/UTC datetime/local）、度分秒模板仅 1 处 |
 | L31 | 摄像机锁定与多普勒跟踪**双环并行**的状态一致性（四种组合 / 顺序 / 换目标 / 站址失效 / 诚实边界） | `desktop/rf_sky_view.py`：`loop_state_lines/track_target_name`、HUD 两行常驻状态、信息卡新增「视角 / 调谐」两行、`_track_notice`、`set_tracking_checked` 的诚实回写、`_on_station_lost`、`_update_tune_button` 的换星/失效分支；`tests/test_sky_dual_loops.py` | **确定语义**：① 两个环语义独立：勾选态、目标、解锁条件互不连带；只开一个时 HUD/状态卡必须写「仅视角，未在调谐」或「未锁定（仅调谐）」，不允许界面看起来两个都在跑。② 开环顺序无关：先视角后调谐、先调谐后视角的最终状态与状态行一致（只有用户可见提示的先后差）。③ 换选另一颗星：**摄像机跟随新选中并重锁**；调谐跟踪**停止且不偷偷换频**，提示「目标由 A 切换到 B，需重新开启跟踪」，云台跟随随跟踪停。反选（`on_object_picked(None)`）/站址失效（`set_observer(None…)`）：两个环都收口，摄像机解锁并说明原因（反选 / 观测站失效）。④ 诚实边界：调谐环启动失败（无 SDR / 启动被拒）或过境自动结束时，主窗口回写 `set_tracking_checked(False)`；若摄像机仍锁定，必须提示「调谐跟踪已停止（或未启动）…摄像机锁定仍保持（仅视角跟随，不会自动换频）」，且 HUD 调谐行显示「未开启」。反向同理：摄像机锁定被拒（轨道数据/站址不可信）时跟踪保持勾选，状态行显示「摄像机: 未锁定（仅调谐）」。**附修**：HUD 通知原用不存在的 `COLORS["warning"]` 键，任何通知一显示就 `KeyError`（潜伏崩溃）；本轮改用 `COLORS["danger"]`。**边界**：外部停止原因由主窗口判定，视图只能知道「原本勾选→被回写 False」，故文案用「已停止（或未启动）」而不臆测具体硬件原因；云台跟随是跟踪环的从属，不构成第三个独立环 | 新增任何跳过/停止路径必须走 `set_tracking_checked(False)` 或 `_stop_track_ui()`，否则会出现「看起来都在跑」的单边假状态；改 HUD/状态卡时同步改 `tests/test_sky_dual_loops.py` 的四种组合、顺序无关、换星停跟踪、反选/站址失效、外部回写五组断言；新增调色板键先查 `tokens.COLORS` 实际键名，勿用未定义键 |
-| L32 | 时间控制与摄像机锁定的交互语义（倍率切换 / 一次性跳时 / 暂停 / 倒放） | `desktop/rf_sky_view.py`：`notify_time_jump/_pending_time_jump`、`_apply_camera_lock` 的跳转分支、`_set_rate` 暂停先钉时刻、`_update_label` 的「实时 / ⏸ 暂停 / ×N 模拟时间 / 倒放 ×N 模拟时间」；`tests/test_sky_time_lock.py` | **确定语义**：① 倍率切换只改 rate、不重置模拟时刻，锁定不断；|rate|>1 时逐帧直贴，切档首帧只吸收切档前的 1x 平滑残差（单向，不上冲、不回弹），之后画面位移 = 目标真实位移；回 1x 时 `_refresh_fast_time_positions` 复位直贴状态，恢复 25% 指数平滑（运动目标稳态滞后 ≈ 3 倍单帧位移，LEO 30fps 约 0.1–0.15°，已按实测修正旧注释里「<0.02°」的口径）。② 一次性跳时（面板 ±10m / 跳到此刻 / 引擎 set_unix）统一走 `notify_time_jump`：目标仍在地平线上 → 继续锁定并**直接贴住**新时刻位置，提示「时间跳转 X：…仍在天空…已按新时刻直接贴住并继续锁定」；目标已落地/轨道失效 → **诚实解锁**并提示「时间跳转 X 后…地平线下/数据失效」；未锁定则无副作用。③ 倍率是**模拟时间推进速度**、不是画面帧率：×1 标「· 实时」，暂停标「⏸ 暂停」，快转标「· ×N 模拟时间」，倒放标「· 倒放 ×N 模拟时间」；时间标签与各倍率按钮 tooltip 均写明「与画面帧率无关」。④ 暂停：跟随墙钟态（`_sim_jd=None`）下先 `set_unix(now)` 钉住再 `pause()`，否则 `tick` 早退导致「⏸ 点了没反应」（本轮修复）。倒放：引擎支持负 rate，锁定与轨迹按当前模拟时刻重算成立（独立 SGP4 对拍 <0.05°）；**界面不提供倒放按钮**（不留点了没反应的控件），仅在外部把引擎设为负倍率时标签如实显示。**边界**：×1800 每帧模拟 60s，直贴也只能按帧跳进（倍率本身的表现，提示文案已说明）；1x 平滑滞后是 25% 语义的固有量，不是跟踪失败 | 若调整 `LOCK_SMOOTH_K`/跳转语义：同步改 `tests/test_sky_time_lock.py`（切档首帧只许吸收残差、回 1x 走 0.025°/0.1°、落地必解锁、暂停冻结时刻四条）与 `tests/test_sky_fast_time.py`；新增一次性跳时入口必须调用 `notify_time_jump`，否则目标落地会假跟踪 |
+| L32 | 时间控制与摄像机锁定的交互语义（倍率切换 / 一次性跳时 / 暂停 / 倒放） | `desktop/rf_sky_view.py`：`notify_time_jump/_pending_time_jump`、`_apply_camera_lock` 的跳转分支、`_set_rate` 暂停先钉时刻、`_update_label` 的「实时 / ⏸ 暂停 / ×N 模拟时间 / 倒放 ×N 模拟时间」；`tests/test_sky_time_lock.py` | **确定语义**：① 倍率切换只改 rate、不重置模拟时刻，锁定不断；|rate|>1 时逐帧直贴，切档首帧只吸收切档前的 1x 平滑残差（单向，不上冲、不回弹），之后画面位移 = 目标真实位移；回 1x 时 `_refresh_fast_time_positions` 复位直贴状态，恢复 25% 指数平滑（运动目标稳态滞后 ≈ 3 倍单帧位移，LEO 30fps 约 0.1–0.15°，已按实测修正旧注释里「<0.02°」的口径）。② 一次性跳时（面板 ±10m / 跳到此刻 / 引擎 set_unix）统一走 `notify_time_jump`：目标仍在地平线上 → 继续锁定并**直接贴住**新时刻位置，提示「时间跳转 X：…仍在天空…已按新时刻直接贴住并继续锁定」；目标已落地/轨道失效 → **诚实解锁**并提示「时间跳转 X 后…地平线下/数据失效」；未锁定则无副作用。③ 倍率是**模拟时间推进速度**、不是画面帧率：×1 标「· 实时」，暂停标「⏸ 暂停」，快转标「· ×N 模拟时间」，倒放标「· 倒放 ×N 模拟时间」；时间标签与各倍率按钮 tooltip 均写明「与画面帧率无关」。④ 暂停：跟随墙钟态（`_sim_jd=None`）下先 `set_unix(now)` 钉住再 `pause()`，否则 `tick` 早退导致「⏸ 点了没反应」（本轮修复）。倒放：引擎支持负 rate，锁定与轨迹按当前模拟时刻重算成立（独立 SGP4 对拍 <0.05°）；**界面不提供倒放按钮**（不留点了没反应的控件），仅在外部把引擎设为负倍率时标签如实显示。**边界**：×1800 每帧模拟 60s，直贴也只能按帧跳进（倍率本身的表现，提示文案已说明）；1x 平滑滞后是 25% 语义的固有量，不是跟踪失败 | 若调整 `LOCK_SMOOTH_K`/跳转语义：同步改 `tests/test_sky_time_lock.py`（切档首帧只许吸收残差、回 1x 走 0.025°/0.1°、落地必解锁、暂停冻结时刻四条）与 `tests/test_sky_fast_time.py`；新增一次性跳时入口必须调用 `notify_time_jump`，否则目标落地会假跟踪 〔证：`f6688f79` — `desktop/rf_sky_view.py:2554` — `notify_time_jump`〕 |
 | L33 | goto 动画改为**最短大圆向量插值**（不再 az/alt 各自线性） | `mbdsdr_ai/sky_interaction.py`：`GotoAnimation.__post_init__` 的 `_v_from/_v_to`、`_slerp_unit()`、`step()` 的终点精确落位；`mbdsdr_ai/tests/test_goto_animation.py`、`tests/test_sky_goto_path.py` | 中心指向走单位向量 SLERP（最短大圆），fov 仍线性；OutCubic 200ms 时长与首段手感不变（1x 与 ×1800 都按墙钟驱动）。近天顶不再先俯冲再爬升，跨 0°/360° 不走 340° 远路，相邻帧路径连续；终点用 `target_az % 360 / target_alt` 精确落位，不走 SLERP 浮点尾差。对跖点（θ≈180°）大圆不唯一：取一条确定垂面路径，保证有限/连续（不做「物理正确」的随机选择）。**边界**：`rotation` 不参与插值（既有语义）；`_az_delta` 仍保留为最短弧展示量，但实际路径由向量插值决定 | 调时长/缓动同步改 `DEFAULT_GOTO_DURATION_MS` 与两个测试文件（中点 0.875、跨 0° 路径长=直连、近天顶不俯冲、终点精确）；不要把 az/alt 线性插值加回来 |
-| L34 | 卫星受晒/地影**只做渲染侧**，判据由后端提供 | `desktop/rf_sky_view.py`：`SkyObject.sunlit`（True/False/None）+ `sunlit_status`（后端 `Illumination.status` 原文）、`_draw_objects` 卫星分支（仅本影压暗本体 + 暗色虚线描边）、状态卡「受晒」行、`sunlit_state_label()/sunlit_is_eclipsed()`；`tests/test_sky_sunlit_state.py` | **接入现状**：`mbdsdr_ai` 里实时轨道快照（`orbit._state_from_satrec` / 天空图卫星快照）**没有** `sunlit` 字段；后端另有在途模块 `mbdsdr_ai/sat_illumination.py`（`Illumination.status/sunlit`，圆锥影同 gpredict `sat-vis.c`，半影→`sunlit=None`，文档 `docs/sat-illumination.md` 明确「渲染层只依赖 status/basis，unknown 必须显示未知」），但尚未写入本视图消费的快照。**本线口径**：只消费 `SkyObject.sunlit/sunlit_status`；`status=sunlit`→「受晒」、`umbra`→「地影」+ 暗色描边、`penumbra`→「半影（部分受照）」（**不画阴影**）、`unknown`/`None`→「未知（无受晒数据）」且**不画阴影**；非卫星→「—」。**绝不**在本视图自算太阳/地球阴影几何，也不把默认值当受晒。**待后端**：轨道快照同时输出 `sunlit: Optional[bool]` 与 `status: str`（`_build_selected_info` 已透传两字段）。**边界**：地影描边是状态提示，不表示亮度/信号衰减；后端未接时全为「未知」，属已知能力缺口 | 后端快照接入：只改快照构造处透传两字段，本线无需再改绘制；若后端改字段名，同步改 `SkyObject` 与 `_build_selected_info`；若后端只给 status 不给 sunlit，`sunlit_state_label()` 的 status 优先级已覆盖；不得用几何近似在渲染层补算 |
+| L34 | 卫星受晒/地影**只做渲染侧**，判据由后端提供 | `desktop/rf_sky_view.py`：`SkyObject.sunlit`（True/False/None）+ `sunlit_status`（后端 `Illumination.status` 原文）、`_draw_objects` 卫星分支（仅本影压暗本体 + 暗色虚线描边）、状态卡「受晒」行、`sunlit_state_label()/sunlit_is_eclipsed()`；`tests/test_sky_sunlit_state.py` | **接入现状（已接通）**〔证：`fd3574db` — `mbdsdr_ai/orbit.py:531` — `boundary_uncertainty_s`〕：`orbit._state_from_satrec` 用内核已算出的 TEME 位置 + `sat_illumination.evaluate_illumination`（圆锥影，同 gpredict `sat-vis.c`，半影→`sunlit=None`）在快照里直接输出 `sunlit` / `sunlit_status` / `illumination_model` / `boundary_uncertainty_s`（`mbdsdr_ai/orbit.py:496-517`）；`SatelliteTracker` 构造 `SkyObject` 时透传四字段（`desktop/rf_sky_view.py:9802-9806`）。对拍：`mbdsdr_ai/tests/test_orbit_sunlit_snapshot.py`（快照 vs 同时刻直算逐字段一致）、`mbdsdr_ai/tests/test_sat_illumination.py`、`tests/test_sky_sunlit_state.py`。**本线口径**：只消费 `SkyObject.sunlit/sunlit_status`；`status=sunlit`→「受晒」、`umbra`→「地影」+ 暗色描边、`penumbra`→「半影（部分受照）」（**不画阴影**）、`unknown`/`None`→「未知（无受晒数据）」且**不画阴影**；非卫星→「—」。**绝不**在本视图自算太阳/地球阴影几何，也不把默认值当受晒。**已落地**：快照同时输出 `sunlit: Optional[bool]` 与 `sunlit_status: str`（`_build_selected_info` 透传两字段）；后端未给时保持 `unknown`，界面显示「未知」，不猜受晒。**边界**：地影描边是状态提示，不表示亮度/信号衰减；快照缺字段时如实显示「未知」，不在渲染层补算 | 若后端改字段名，同步改 `SkyObject`、`_build_selected_info` 与 `orbit._state_from_satrec` 三处；若后端只给 status 不给 sunlit，`sunlit_state_label()` 的 status 优先级已覆盖；不得用几何近似在渲染层补算 |
 
 
 | L35 | 大气折射**只在显示层**，且只作用于天球对象；卫星/指向保持几何 | `desktop/rf_sky_view.py`：`display_refraction_delta_deg/display_apparent_alt_deg/format_alt_pair`、`RFSkyView._display_alt_deg/_format_alt_pair/set_refraction_params`；绘制点：`_draw_stars/_draw_dso/_draw_planets/_draw_constellations/_draw_eq_grid/_sun_screen_geom/_moon_screen_frame/_find_body_at`；`tests/test_sky_refraction.py`（9 条） | **口径**：Stellarium `RefractionExtinction.cpp:154-184` 同款分段式（> -3.54° Saemundsson 全式，-5.0°～-3.54° 线性过渡，≤ -5° 归零），默认 **1013.25 hPa / 10 °C**（Stellarium 构造默认 1013/10，差异 <0.03%，显示精度不可见）；可用 `set_refraction_params` 覆盖。**反证**：几何 0.5° → 视 0.918°（旧无折射差 0.418°≈25′）；几何 -0.5° → 视 +0.063°（"尚未升起却可见"）；0° → 0.485°。**读数**：天体信息卡显式「几何 X / 视(折射) Y」，卫星卡与标签显式「几何」，状态卡太阳高度标「视」，过境面板标「峰值(几何)」，天线行标「指向(几何)」——同一数字绝不跨口径。**取舍**：日出日落时刻仍用**几何 -0.833°**（Meeus 标准已含 34′ 折射 + 16′ 视半径，再叠显示折射即重复计一次）；实测 2026-03-20 40°N/116°E：标准 22:18:30 UTC，视高度上缘判据 22:18:10 UTC（差 20s，同事件），改用视高度圆心 0° 为 22:19:50 UTC（晚 80s），改用几何 0° 为 22:22:50 UTC（晚 260s）。卫星/过境/天线/GNSS/热力图仍是几何：这些是指向/跟踪数据，gpredict 对卫星指向也显式忽略折射（`sat-vis.c` 注释 + 本仓 `docs/learn/gpredict.md`），不能让画面位置与指向指令分叉 | 若接实时气象：调用 `set_refraction_params(气压, 温度)` 并在状态卡注明来源；改公式/默认值同步改 `DISPLAY_REFRACTION_*` 与 `tests/test_sky_refraction.py`；不要把折射写回 `SkyObject.elevation_deg`、`self._sun["alt"]` 或任何后端快照 |
@@ -98,7 +113,7 @@
 | L38 | 10 万字符文本输入在纯 Python 文本调制/解调器上超出 60s 预算 | `scripts/tool_param_fuzz.py`；`docs/tool-param-fuzz.md`；涉及 `feldhell_decode`、`psk31_decode`、`rtty_decode`、`bell103_modulate_text` | 仅自测（隔离进程）：用例 `long_string` 60s 内不返回。输入本身合法，只是量级过大，属吞吐型 DoS，不是死锁或静默接受 | `python scripts/tool_param_fuzz.py --only feldhell_decode --no-write`；修法是给这 4 个工具补 `maxLength`（如 4096）或入口按字符数拒绝并返回 `param_out_of_range` |
 | L39 | `pcm_psk_pm_modulate` 合法基线本身约 15.5s | `scripts/tool_param_fuzz.py`；`docs/tool-param-fuzz.md` | 仅自测：默认 10s 单次上限会把 `extra_unknown_keys`（160 bit、1.024 MS/s、1.2 kbaud 合法基线）记成超时，放宽到 60s 可返回，属纯 Python PM 调制吞吐问题，不是挂死 | `python scripts/tool_param_fuzz.py --only pcm_psk_pm_modulate --timeout 60 --no-write`；隔离复测以 60s 预算覆盖 |
 | L40 | handler 内部异常仍以 `exception:<类型>` 形式返回（结构化，但非固定码） | 工具注册表兜底；`docs/tool-param-fuzz.md` | 仅自测：少数工具对语义非法的枚举/几何参数未在 schema 声明 `enum`/`minimum`，非法值进入 handler 抛 `ValueError`/`IndexError`，被兜住返回 `exception:<类型>` + 中文原因。满足「不崩溃、失败结构化」，但错误码随异常类型变化 | 给 `amr_add_sample.label`、`mfsk_decode.mode` 等补 `enum` 并补非法枚举值回归测试 |
-| L41 | 单点观测/单源快拍类数组仍可能在 handler 内抛 `IndexError` | 工具注册表兜底；`docs/tool-param-fuzz.md` | 仅自测：`spp_locate` 等传入单点数组时几何解算抛 `IndexError`，注册表兜住并返回结构化失败，但「至少需要 2 点」的约束没有写进 schema | 对这些工具的数组参数补 `minItems: 2`（或 3）后复跑 `scripts/tool_param_fuzz.py` |
+| L41 | **已修（2026-11-17，`18d1a06b`）**：数组下限写进 schema；欠定 SPP 从「静默假解」改为显式失败 | `mbdsdr_ai/tool_registry.py:2228-2238`（`spp_locate` rs/dts/pr `minItems:4`）、`mbdsdr_ai/rtklib_adapter.py:557-564`（`n<4` 抛 `ValueError`）、`mbdsdr_ai/df_position.py:406-411`（阵元/快拍 `minItems:2`）、`:431-434`（TDOA 站数/时延 `minItems:3`）；`tests/rtklib_test.py::test_spp_below_four_satellites_fails_loudly`、`tests/test_tool_param_fuzz_guard.py` 2b 节四条 | 旧行为比 `IndexError` 更糟：`H` 为 `(n,4)` 时 `np.linalg.lstsq` 返回最小范数解且残差≈0，**1 颗星也能「解出」坐标并报 `rms_m=0.0`**。现 4 个未知数（X,Y,Z,钟差）的下限同时写在 schema（模型可读，注册层拒绝，`param_out_of_range`）与解算器（直接调用也失败），4 星合法输入仍正常解算（`n_sat=4`）。阵列测向 K<2、TDOA 站数<3 同理写进 schema。**证据**：`python -m pytest tests/test_tool_param_fuzz_guard.py tests/rtklib_test.py` → 56 passed（3.02 s） | 若将来支持「已知高程/钟差约束」的少星解算，须新增显式参数（如 `fixed_height_m`）并单独测试；不得放开 `minItems` 当作支持 |
 | L42 | **C++ 桌面发射路径无多普勒预偏；仅接收侧 `vfoSetOffset`** | `cpp/src/ui/main_window.cpp`（无 TX 侧调谐/预偏调用）；对照 `mbdsdr_ai/sdr_tools.py::resolve_tx_doppler`（`sdr_transmit_cw` 与 `sdr_transmit_iq` 均已走 `doppler_link.tx_freq`）、`mbdsdr_ai/tc_uplink.py`（TC 上行缺省按跟踪状态自动预偏）；`mbdsdr_ai/tests/test_transmit_doppler.py` | **严重但不阻断**（用户判定倾向）。桌面形态发射不会自动预偏：145.8 MHz 下 ISS 视向速度 ~2 km/s 约偏 0.97 kHz、极限可到 ~1.5 kHz，对方可能收不到而用户以为在发射；比赛等场景外发射使用频率低，但一旦使用就是错频。**影响**：桌面形态发射需人工手动预偏，或改走 Python 工具面 `sdr_transmit_cw`/`sdr_transmit_iq`/`tc_uplink_transmit`（已自动预偏并在读数明示 `applied/mode/delta`）。C++ 接收侧 `vfoSetOffset` 不受影响 | C++ 侧在 TX 调谐处接同一预测源（或明确禁止 C++ TX 并路由到 Python 工具面）；**前提：若 C++ 侧加入 TX 预偏，必须先引入独立的 `tx_backend_comp_active`，否则接收侧的 `backend_comp_active` 闸会误关 Python TX 预偏**（当前无生产者，不加死代码）；验收用已知频偏反证：发波频率 − 标称 == 预测 Δ（接近压低），显式关预偏严格等于标称；Python 侧 `test_transmit_doppler.py` 可作对拍基线 |
 
 ## 附 A：工具面总账（本轮实测快照）
@@ -110,6 +125,11 @@
 - sky 相关 8 个：`orbit_sky_plot`、`sdr_satellite_sky_view`、`sky_capability_report`、
   `sky_capability_state`、`sky_gimbal_follow`、`sky_track_satellite`、
   `sky_tune_satellite`、`sky_view_visible`。
+
+> 复核（2026-11-17 重跑 `scripts/tool_availability_audit.py`）：实时注册表已是
+> **503 个 / 76 类**，sky 相关 9 个（新增 `sky_look_at`：只改视角、不碰硬件）。
+> 本节其余数字是更早的快照，引用前按当次审计输出核对。
+
 - `tx` 前缀工具：**0**。发射能力不按 `tx_` 命名，实际入口是
   `sdr_transmit_cw`、`sdr_transmit_iq`、`tc_uplink_transmit`、`radio_ptt`。
 - 不可用原因：注册表层面无（`available` 全 True）；**运行时**受硬件/样本/模型/网络限制，
@@ -136,7 +156,7 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 - `tests/` A 组：1708 passed、1 skipped（约 10 分 50 秒）。
 - `tests/` B 组：2 failed、1521 passed、3 skipped（约 12 分 28 秒）。两红：
   ① `test_costas_track_bad_psk_order_is_honest`——与 dtmf 同因（P7.2 注册层
-     enum 校验先于 handler），**真红、已修**；
+     enum 校验先于 handler），**真红、已修**〔证：`269bcc6f` — `tests/test_costas_track_tool.py:71` — `param_not_in_enum`〕；
   ② `test_mainwindow_real_hardware_loop`——`LIBUSB_ERROR_ACCESS` 抢设备，
     单跑该文件 1 passed，判**环境特有**（A/B 两个套件并行共用同一 RTL-SDR）。
 - `experiments/tests`：34 passed（17.22 秒）。
@@ -434,10 +454,10 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 
 **反证测试写法（四条，任一失败即方案 ② 失效）**
 
-1. 新增 `tests/test_squelch_applied_by.py`：fake backend 记录"是否收到绝对门"。
+1. 新增 `tests/test_squelch_domain.py`（原计划名 test_squelch_applied_by.py，未单独建文件）：fake backend 记录"是否收到绝对门"。
    滑杆 -50→-20 后断言 `status.squelch_db == -20`、`applied_by == "desktop-margin"`、
    绝对门下发记录为空、`squelch_threshold_dbfs` 只可能等于"底噪 + 16"而不是 -20。
-2. 新增 `tests/test_receive_chain_squelch_domain.py`：同一段噪声 IQ 用 -50 与 -20
+2. 同文件 `test_margin_scale_gates_noise_but_opens_weak_signal`（原计划名 test_receive_chain_squelch_domain.py，未单独建文件）：同一段噪声 IQ 用 -50 与 -20
    各跑一次 `ReceiveChain`，断言 -20 的**开门帧数严格更少**（今天会更开放门，
    这条会红，正是要修的）。
 3. C++ 侧在现有静噪测试里加：`cmdSetSquelch({auto:true, threshold_db:-20})` 之后
@@ -457,8 +477,8 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 
 ### H.5 与清零表的对应
 
-- 本条目对应 `docs/parameter-unification.md` 第 1 组；方案 ② 落地后该组状态改为
-  `已统一`（按"桌面一条链、C++ 一条链、界面明示"的口径），并在变更记录追加一行。
+- 本条目对应 `docs/parameter-unification.md` 第 1 组；该组状态列按「统一（收敛态）」口径登记
+  （"桌面一条链、C++ 一条链、界面明示"），逐行四元组见该文件 §1。
 - `receive_pipeline` 基线未动：当前 17 ERROR / 3 WARN / 1 INFO，`tests/test_swallow_guard.py` 21 passed。
   （2026-11-05 操作逻辑线 A 笔收口后为 **13 ERROR / 1 WARN / 1 INFO**，棘轮只降未升。）
 
@@ -480,26 +500,26 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 | --- | --- | --- | --- | --- |
 | 关闭窗口（空闲 / 录音中 / 回放解码中 / 设备已拔出 / 发射中） | **低** | 5/5 路径退出码 0、无残留线程；录音空文件按 S7 删除，状态栏无报错 | 无需修 | 正常使用；收尾时等状态栏提示消失再关机 |
 | 文件菜单「退出」 | **低** | `exit_action.triggered.connect(self.close)`，与关窗同一 `closeEvent` 路径 | 无需修 | 等同关窗 |
-| 控制台 Ctrl+C（仅 `python desktop/main.py` 开发场景；pythonw/打包版无控制台） | **中，已降为低** | 修前：中断被 PySide 吞，可能吃掉退出回调 → 事件循环不退出（卡住）；修后（`10efa40c`）：2/2 退出码 0、无残留线程、override 报错 0 条 | **已修**（`desktop/main.py::_install_sigint_graceful_quit`） | 用户侧遇不到；开发时按一次 Ctrl+C 即优雅退出 |
+| 控制台 Ctrl+C（仅 `python desktop/main.py` 开发场景；pythonw/打包版无控制台） | **中，已降为低** | 修前：中断被 PySide 吞，可能吃掉退出回调 → 事件循环不退出（卡住）；修后（`10efa40c`）：2/2 退出码 0、无残留线程、override 报错 0 条〔证：`10efa40c` — `desktop/main.py:781` — `def _install_sigint_graceful_quit(app):`〕 | **已修**（`desktop/main.py::_install_sigint_graceful_quit`） | 用户侧遇不到；开发时按一次 Ctrl+C 即优雅退出 |
 | 任务管理器结束进程 / CI 看门狗强杀 | **中（不可修）** | 20 次强退：**11 次 `0xC0000005`（`shiboken6.abi3.dll+0x2fe08`）**，9 次正常（55%，CI 34–74%）；裸 `QWidget` 8/8 不崩；无 PDB，无法定位到函数 | **不能修**：Windows `ExitProcess` 期间 PySide/shiboken 活对象收尾竞态 | 尽量用关窗/菜单退出；强杀出现 0xC0000005 属已知家族，**不代表数据损坏或新回归** |
 | 断电 / 蓝屏 / 系统崩溃 | 不可评估 | 无数据 | 无法修 | 不属于本项 |
 
 
 
 
-## 附 J：历表月相照度反转（已修，2026-11-05，天空线追加）
+## 附 J：历表月相照度反转（已修 `056e0732`，2026-11-05，天空线追加）
 
 | 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
 | --- | --- | --- | --- | --- |
-| L46 | **`solar_system` 三个后端把「日月距角」当成「月处相位角」直接套 `0.5*(1+cos)`，照度整条反转**：2026-11-09 13:30 UTC 新月（距角 6.05°）历表给 `illum=0.997`，渲染成满月；满月时刻给 0.003 | 天空线：旧矩阵「蛾眉」格真实距角 121.8–143.1°（物理是凸月）却被标成 0.10–0.24；同一旧 `phase_angle_deg` 字段实际存的是距角，字段名与语义也错位 | **已修**：换算收敛到 `moon_illum_from_elongation` 一处（`illum = 0.5*(1-cos 距角)`，月处相位角 `≈180°-距角`），skyfield/jplephem/astropy 三后端共用；渲染层 `cos α = 2·illum-1` 未改。顺带修好 jplephem 段方向（`spk[center, target]` 曾写反，后端整条不可用） | `pytest tests/test_moon_illumination_real_ephemeris.py`：新月 ≤0.02、满月 ≥0.98、上下弦 0.5±0.03、单调递增、skyfield/jplephem 差 ≤0.01、新月亮区面积 ≤0.02（旧值 0.997 必红）；astropy 未安装按环境 skip |
+| L46 | **`solar_system` 三个后端把「日月距角」当成「月处相位角」直接套 `0.5*(1+cos)`，照度整条反转**：2026-11-09 13:30 UTC 新月（距角 6.05°）历表给 `illum=0.997`，渲染成满月；满月时刻给 0.003 | 天空线：旧矩阵「蛾眉」格真实距角 121.8–143.1°（物理是凸月）却被标成 0.10–0.24；同一旧 `phase_angle_deg` 字段实际存的是距角，字段名与语义也错位 | **已修**：换算收敛到 `moon_illum_from_elongation` 一处（`illum = 0.5*(1-cos 距角)`，月处相位角 `≈180°-距角`），skyfield/jplephem/astropy 三后端共用；渲染层 `cos α = 2·illum-1` 未改。顺带修好 jplephem 段方向（`spk[center, target]` 曾写反，后端整条不可用） | `pytest tests/test_moon_illumination_real_ephemeris.py`：新月 ≤0.02、满月 ≥0.98、上下弦 0.5±0.03、单调递增、skyfield/jplephem 差 ≤0.01、新月亮区面积 ≤0.02（旧值 0.997 必红）；astropy 未安装按环境 skip 〔证：`056e0732` — `mbdsdr_ai/solar_system.py:577` — `def moon_illum_from_elongation(elong_deg: float) -> float:`〕 |
 
 > 口径说明（月相「细牙不可辨」）：新月 24 格实测 `illum 0.002–0.011`、**亮区面积 0.000–0.005**。意思是渲染**确实画了**亮区，但面积 <0.01（满盘约 10⁴ px² 时仅数 px²），视觉上不可辨——**不是「渲染没画」**。判词一律按「面积 <0.01 导致不可辨」表述。
 
-## 附 K：历表行星照度三角形退化（已修，2026-11-05，天空线追加）
+## 附 K：历表行星照度三角形退化（已修 `12040e7d`，2026-11-05，天空线追加）
 
 | 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
 | --- | --- | --- | --- | --- |
-| L47 | **`get_planet_position` 把行星日心距与地心距都填成 `pos.distance_au`**，日-行星-地球三角形退化为 `cos χ = R/(2Δ)`：内行星下合余弦被夹到 1（金星下合报告 1.000，物理应 0.006），外行星恒报 0.53–0.87 的假「半亮」（木星方照 0.549，实应 0.991） | 天空线：DE421 逐日扫描地心距角极值定位的真实时刻（2026-10-25 金星下合、2027-05-26 火星方照等）；外行星「合日」被误当新月处理（物理上仍接近满相，最小照度在方照） | **已修**：三边分别取日心距 / 地心距 / 日地距，唯一换算入口 `planet_illum_from_geometry`（`illum = 0.5*(1+cos χ)`），三后端共用；退化三角形直接报错，不静默兜底。天空视图经 `astronomy/planets.py`（Meeus，本就用真实日心距）未受此缺陷影响；该模块现也不再自写余弦定理，改为调用同一入口（交叉校验 9 时刻最大照度差 2.43×10⁻⁵；另加 4 时刻 × 4 行星的模型精度带约束：`|Δcos χ| ≤ 5×10⁻⁴`、`|Δillum| ≤ 3×10⁻⁴`，实测最坏 2.900×10⁻⁴ / 1.450×10⁻⁴，均出现在 mercury @ 2026-10-25。**这不是误差上限声明，是两套实现的最大分歧**（两条路径各自内部并不以此为准；该带宽只用于「谁悄悄改坏了一边」的回归判定，不能引用为「行星照度误差 ≤5×10⁻⁴」）。**1×10⁻⁶ 不可达**——公式已单源，剩余差只来自 Meeus ch.31 与 DE421 的星历精度；谁把任一侧改出该带宽，测试即红。**带宽不是「宽到能过」**：两条路径在固定时刻/固定星历下是确定性的，2.900×10⁻⁴ 是常量而非抽样，1.72 倍不是统计裕度；带宽要防的是 1e-2~1e0 量级的传参/公式错——反向变异实测最小 8.48×10⁻³（`r_sun`/`delta` 互换），`r_geo` 填进 `r_helio` 位有一个近退化例 2.24×10⁻⁵（土星 2026-12-30，r_helio≈delta），由同源 1e-12 精确网 `test_ephemeris_illum_matches_same_source_triangle` 兜住；历史错误值 0.86697 / 1.00000 / 0.60227 与当前正确值差 8.66×10⁻¹ / 9.94×10⁻¹ / 3.98×10⁻¹，带宽必红。**若有意升级星历或模型**（换 DE440、换高精度级数），重测后同时更新阈值与本条文档，不许为绿放宽） | `pytest tests/test_planet_illumination_real_ephemeris.py`：金星下合 ≤0.02、上合 ≥0.99 且严格 <1，水星上下合两极端，火星冲日 ≥0.99 / 方照 <0.95，木星土星方照 ≥0.98 且与 1 的差 ≥0.002（证明不是夹值），三后端同刻差 ≤0.01（astropy 未安装按环境 skip） |
+| L47 | **`get_planet_position` 把行星日心距与地心距都填成 `pos.distance_au`**，日-行星-地球三角形退化为 `cos χ = R/(2Δ)`：内行星下合余弦被夹到 1（金星下合报告 1.000，物理应 0.006），外行星恒报 0.53–0.87 的假「半亮」（木星方照 0.549，实应 0.991） | 天空线：DE421 逐日扫描地心距角极值定位的真实时刻（2026-10-25 金星下合、2027-05-26 火星方照等）；外行星「合日」被误当新月处理（物理上仍接近满相，最小照度在方照） | **已修**：三边分别取日心距 / 地心距 / 日地距，唯一换算入口 `planet_illum_from_geometry`（`illum = 0.5*(1+cos χ)`），三后端共用；退化三角形直接报错，不静默兜底。天空视图经 `astronomy/planets.py`（Meeus，本就用真实日心距）未受此缺陷影响；该模块现也不再自写余弦定理，改为调用同一入口（交叉校验 9 时刻最大照度差 2.43×10⁻⁵；另加 4 时刻 × 4 行星的模型精度带约束：`|Δcos χ| ≤ 5×10⁻⁴`、`|Δillum| ≤ 3×10⁻⁴`，实测最坏 2.900×10⁻⁴ / 1.450×10⁻⁴，均出现在 mercury @ 2026-10-25。**这不是误差上限声明，是两套实现的最大分歧**（两条路径各自内部并不以此为准；该带宽只用于「谁悄悄改坏了一边」的回归判定，不能引用为「行星照度误差 ≤5×10⁻⁴」）。**1×10⁻⁶ 不可达**——公式已单源，剩余差只来自 Meeus ch.31 与 DE421 的星历精度；谁把任一侧改出该带宽，测试即红。**带宽不是「宽到能过」**：两条路径在固定时刻/固定星历下是确定性的，2.900×10⁻⁴ 是常量而非抽样，1.72 倍不是统计裕度；带宽要防的是 1e-2~1e0 量级的传参/公式错——反向变异实测最小 8.48×10⁻³（`r_sun`/`delta` 互换），`r_geo` 填进 `r_helio` 位有一个近退化例 2.24×10⁻⁵（土星 2026-12-30，r_helio≈delta），由同源 1e-12 精确网 `test_ephemeris_illum_matches_same_source_triangle` 兜住；历史错误值 0.86697 / 1.00000 / 0.60227 与当前正确值差 8.66×10⁻¹ / 9.94×10⁻¹ / 3.98×10⁻¹，带宽必红。**若有意升级星历或模型**（换 DE440、换高精度级数），重测后同时更新阈值与本条文档，不许为绿放宽） | `pytest tests/test_planet_illumination_real_ephemeris.py`：金星下合 ≤0.02、上合 ≥0.99 且严格 <1，水星上下合两极端，火星冲日 ≥0.99 / 方照 <0.95，木星土星方照 ≥0.98 且与 1 的差 ≥0.002（证明不是夹值），三后端同刻差 ≤0.01（astropy 未安装按环境 skip） 〔证：`12040e7d` — `mbdsdr_ai/solar_system.py:631` — `planet_illum_from_geometry`〕 |
 
 ## 附 L：频谱面板几何漂移（既有，冻结期不修；2026-11-05，可发现性线追加）
 
@@ -546,20 +566,23 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 
 ### M.4 C++ 内核采样率「失败可见 + 硬件读回」证据（2026-11-06，内核线追加）
 
+> 编号说明（2026-11-06，与限制总账 owner 对齐）：本附表原用 L50–L52，与附 O 的 L50–L52 撞号；按「全表编号唯一」规则改为 **L58–L60**，内容不变。
+
 | 编号 | 条目 | 证据 | 现状 | 边界（必须照实说） |
 | --- | --- | --- | --- | --- |
-| L50 | **C++ 侧采样率写入失败此前不可见** | 旧形态：`cpp/src/dsp/rtl_sdr_source.cpp` 运行时 `setSampleRate` 调 `rtlsdr_set_sample_rate` 不看返回值；`control_hub.cpp:cmdSetSampleRate` 只 `needDbl` 后回填请求值 | **已修**：`RtlSdrSource::pushSampleRate` 检查 rc；rc≠0 **保留原采样率**、记 `sampleRateError_`、`qWarning`，并由 `SpectrumEngine` 发 `sourceError`；`control_hub::set_sample_rate` 按 `tokens::kSampleRatesHz` 逐档比对、档外显式拒绝（与 `agent_tools.cpp:3342-3354` 同文案） | 注入反证：`test_rtl_sdr_tune.cpp:sampleRateRcFailureIsVisible/FailsStart`（假 ops 返回 `-22`）；`test_control_hub.cpp:setSampleRateRejectsOutOfTier` |
-| L51 | **硬件采样率读回此前被当作「不可用」** | 实测：`C:\Users\xxhzb\src\librtlsdr\include\rtl-sdr.h` 声明 `uint32_t rtlsdr_get_sample_rate(rtlsdr_dev_t*)`（注释 “Get actual sample rate the device is configured to”）；`librtlsdr.c` 中 `rtlsdr_set_sample_rate` 末尾把**真实速率**写回 `dev->rate`，`rtlsdr_get_sample_rate` 直接返回它。`build-local/CMakeCache.txt` 锁定该移植树（`C:\Users\xxhzb\src\librtlsdr`） | **已用**：`rtl_sdr_ops.h` 新增 `getSampleRate`（追加在结构体末尾，旧位置初始化自动为 null）；`RtlSdrSource` 写入后读回，不一致时同时报「请求值/读回值」；`get_status` 增加 `sample_rate_readback_available` / `sample_rate_status` / `sample_rate_error` | 读回是**驱动自报值**（已含 PPM 修正、取整），不是独立时钟测量；ops 表无该项（旧假表/无 RTL 后端）时状态串必须是「采样率=请求值，硬件读回不可用」，**禁止**把请求值伪装成读回值。反证：`test_rtl_sdr_tune.cpp:sampleRateReadbackMismatchIsExposed/UnavailableIsHonest` |
-| L52 | **真机逐档读回仍未做** | 同 M.2 步 1/3/4：需直插 RTL 实机逐档 `set → get` 并记 dropped；本轮仅代码与假设备注入验证 | **未核实（真机）** | 11 档候选表 / 4 档 AI 控制面的「驱动接受」可以在假设备上证明，但「硬件真的跑到该速率」只能真机证明；未跑前不得对外称「硬件已读回验证」 |
+| L58 | **C++ 侧采样率写入失败此前不可见** | 旧形态：cpp/src/dsp/rtl_sdr_source.cpp 运行时 setSampleRate 调 rtlsdr_set_sample_rate 不看返回值；control_hub.cpp:cmdSetSampleRate 只 needDbl 后回填请求值 | **已修 — `dd72ba1c` — `cpp/src/dsp/rtl_sdr_source.cpp:489` — `pushSampleRate`**：RtlSdrSource::pushSampleRate 检查 rc；rc≠0 **保留原采样率**、记 sampleRateError_、qWarning，并由 SpectrumEngine 发 sourceError；control_hub::set_sample_rate 按 tokens::kSampleRatesHz 逐档比对、档外显式拒绝（与 agent_tools.cpp:3342-3354 同文案） | 注入反证：`test_rtl_sdr_tune.cpp:sampleRateRcFailureIsVisible/FailsStart`（假 ops 返回 `-22`）；`test_control_hub.cpp:setSampleRateRejectsOutOfTier` |
+| L59 | **硬件采样率读回此前被当作「不可用」** | 实测：`C:\Users\xxhzb\src\librtlsdr\include\rtl-sdr.h` 声明 `uint32_t rtlsdr_get_sample_rate(rtlsdr_dev_t*)`（注释 “Get actual sample rate the device is configured to”）；`librtlsdr.c` 中 `rtlsdr_set_sample_rate` 末尾把**真实速率**写回 `dev->rate`，`rtlsdr_get_sample_rate` 直接返回它。`build-local/CMakeCache.txt` 锁定该移植树（`C:\Users\xxhzb\src\librtlsdr`） | **已用**：`rtl_sdr_ops.h` 新增 `getSampleRate`（追加在结构体末尾，旧位置初始化自动为 null）；`RtlSdrSource` 写入后读回，不一致时同时报「请求值/读回值」；`get_status` 增加 `sample_rate_readback_available` / `sample_rate_status` / `sample_rate_error` | 读回是**驱动自报值**（已含 PPM 修正、取整），不是独立时钟测量；ops 表无该项（旧假表/无 RTL 后端）时状态串必须是「采样率=请求值，硬件读回不可用」，**禁止**把请求值伪装成读回值。反证：`test_rtl_sdr_tune.cpp:sampleRateReadbackMismatchIsExposed/UnavailableIsHonest` |
+| L60 | **真机逐档读回**（E2 可复跑，2026-11-06 03:05） | 脚本 `scripts/sample_rate_readback_check.py`（入库 `754f64e6`）；先验独占：`rtl_test -t` → `Found 1 device(s)` / `Generic RTL2832U` / `Found Fitipower FC0012 tuner` / `SN: 77771111153705700`；命令 `python scripts/sample_rate_readback_check.py --mode real`；**stdout 入库** `docs/evidence/sample-rate-readback-20261106-0305.txt`（867 B），**SHA-256 `17C6456A70FEC060A8092175E4E46CA46BF1439AB774EECCC41468DF009692A7`**；结果 **12 档：11 一致 + 1 不一致**（请求 `2,800,000` 读回 `2,880,000`，+80,000 Hz），退出码 **1**（失败点是这一档，不是 USB 打不开） | **E2 可复跑（仅限同型号 FC0012 + 相同驱动）**。历史 **E3**（2026-11-06 01:05–01:10）：原始 stdout 落 `D:\mbdsdr\.tmp\rb_real.txt`，按临时文件当删纪律已删除、未入库无哈希；复跑曾被 `LIBUSB_ERROR_IO (-1)` / `LIBUSB_ERROR_ACCESS (-3)` 挡住 → 该段只能按「当时有证据、现不可复跑」引用（保留为历史，不再作最新判据） | 独占 RTL（无 `rtl_tcp`/SDR 进程）→ 重跑同一命令 → **重算 SHA-256 并更新本行**；`2.8M` 档两次实跑均吸附到 `2.88M`（+80,000 Hz），与 `--mode clamp` 假后端同档抓到的一致，判为设备/驱动取整行为；读回是**驱动自报值**（含 PPM 修正/取整），不是独立时钟测量，引用须带日志路径与上面的 SHA-256 |
 
-## 附 N：桌面自动重连 / 热插拔未接入（2026-11-05，接入层线追加）
+## 附 N：桌面自动重连 / 热插拔恢复（2026-11-26 接入）
 
 | 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
 | --- | --- | --- | --- | --- |
-| L48 | **自动重连 / 设备热插拔：库层可用，桌面未接入，实际是「拆连接 + 手动重连」** | 调用点普查（`grep -n "ReconnectionManager\|DeviceManager\|start_monitor\|stop_monitor" desktop/`）：**0 处**；库层定义在 `mbdsdr_ai/reconnection.py`、`mbdsdr_ai/device_manager.py`。桌面掉线路径 `desktop/main_window.py:5245 _handle_backend_lost()` 只做 `_teardown_connection()` + 状态栏「设备已断开：{原因}」，重连靠用户点「连接」。反证用例 `tests/test_desktop_hotplug_autorecovery.py` 模拟「拔出→插回→等 2 个健康周期」，当前断言 `_active_sdr_backend is not None` 必红（原始红原文：`AssertionError: 设备插回后主窗口未自动恢复连接`）；本文件以 `xfail(strict=True)` 记录，不拖红套件 | 未接入（本轮明确不接） | 接线后去掉 xfail 并转绿：在 `_handle_backend_lost` 后登记「上次设备 id」，由 `_health_timer`（1s/拍）或 `DeviceManager.start_monitor` 在设备重新出现时调用现有连接路径；同时恢复依赖控件状态。复跑 `pytest tests/test_desktop_hotplug_autorecovery.py --runxfail` |
-| L49 | **状态栏文案不构成假承诺**（核查结论：通过） | `desktop/main_window.py:5255` 仅 `设备已断开：{msg}`；全 `desktop/` 搜「将自动重连 / 自动恢复 / 重新连接」：**0 处**匹配自动重连承诺；`main_window.py:3554` 明说「请检查后手动连接」、`:3914` 明说「点刷新」 | 诚实 | 若未来接入自动重连，必须同时把文案改成可兑现的承诺（如「正在尝试重连（第 n 次）」），不得只改文档 |
+| L48 | **自动重连 / 设备热插拔：桌面已接入** | `desktop/main_window.py` 的 `_schedule_sdr_reconnect` / `_on_sdr_reconnect_timeout` / `_on_device_plugged` / `_on_auto_enum_ready`：曾连到设备且用户未主动断开时，掉线按 1/2/4/8/16/30 秒退避持续重试，插回信号立即触发；自动枚举只构造后端，硬件连接统一走 `_connect_backend` 的连接闸门与代次。`tests/test_desktop_hotplug_autorecovery.py` 已去掉 xfail，覆盖插回、主动断开抑制、退避封顶、离线禁硬件、迟到结果关闭、超时收尾不抢设备 | **已接入**。真实硬件探针验证启动自动连上 RTL-SDR，模拟掉线后自动重新打开成功；GNSS 自动探测也从“约 5 分钟放手”改为持续重试，直到成功或用户手动断开/指定端口 | 真机拔插回归：`pytest tests/test_desktop_hotplug_autorecovery.py tests/test_link_state_visibility.py -q`；硬件探针只记录连接状态，不把坐标写入 tracked 文件 |
+| L49 | **状态栏文案不构成假承诺**（核查结论：通过） | `_handle_backend_lost` 仅在 `_sdr_auto_reconnect_wanted=True` 且未主动断开、非离线时显示“正在自动重连”；`_schedule_sdr_reconnect` 显示真实退避秒数；用户主动 `_disconnect()` 会置 disabled 并停定时器 | 诚实 | 任何自动重连文案必须保留对应定时器/闸门；删除实现时同步删文案与回归 |
+| L68 | **跨端实时 SDR/GNSS 状态：配置不等于在线** | `desktop/main_window.py:_device_runtime_sources` 从主窗当前 `_active_sdr_backend` 与 `_gnss` 构造只读快照；`mbdsdr_ai/device_gateway.py:build_desktop_status_provider` 将实时 SDR 与 rtl_tcp/租约配置合并，GNSS 只投影端口/fix/卫星/HDOP/天线/更新时间，明确剔除经纬度与海拔。`tests/test_device_gateway.py`、`tests/test_desktop_device_gateway_dialog.py`、`tests/test_desktop_hotplug_autorecovery.py` 钉扎缺快照、坏形状、坐标不泄露与真实后端来源 | **已接入**。真实硬件探针 `D:/mbdsdr/output/realtime_gateway_status_1126.json`：启动后 SDR/GNSS 均在线，GNSS 有 fix；模拟 SDR 掉线后自动恢复并再次发布在线；两次 `/status` 均 HTTP 200、`missing=[]`、GNSS 无坐标。Android 15 模拟器装机证据 `D:/mbdsdr/output/mobile_realtime_status_acceptance_1126.json`：配对后自动读到真实 SDR/GNSS，暂停网关后标“未联网·上次结果”，恢复后自动清除且无需重新配对；截图/token/真实坐标均未落仓库 | `pytest tests/test_device_gateway.py tests/test_desktop_device_gateway_dialog.py tests/test_desktop_hotplug_autorecovery.py -q`；`flutter test test/settings_page_gateway_test.dart`；PICO 以 `GatewayControllerTest` 与 JVM 全量回归为准；PICO 真机/模拟器运行仍受任务 #130 的既有环境边界约束 |
 
-> 与热插拔 10 次基线的关系：`tests/test_backend_reconnect_stress.py`（线程 1→1、句柄 333→333）证明的是 **`SDRBackend`/接收流水线不泄漏**，不是「桌面产品能热插拔」。两者不可互相替代；本条登记的桌面缺口以 L48 的必红用例为准。
+> 与热插拔 10 次基线的关系：`tests/test_backend_reconnect_stress.py` 证明的是 **`SDRBackend`/接收流水线不泄漏**，不是「桌面产品能热插拔」。本条登记的桌面行为以 `test_desktop_hotplug_autorecovery.py` 与真实硬件探针为准。
 
 ## 附 O：卫星过境数据/文案三条实测（2026-11-05，卫星过境线追加）
 
@@ -570,9 +593,9 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 
 | 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
 | --- | --- | --- | --- | --- |
-| L50 | **TLE 老化后过境仍照算，且看起来和新 TLE 一样** | 30 天：首条预测 20:47:47 / 12.18°（较新鲜首条 +7h12m），真实中天时刻 **-43.38°**（地平线下）。90 天：01:28:54 / 88.55°（+11h53m），真实中天时刻 **-27.95°**。365 天：01:24:20 / 10.87°（+11h49m），真实中天时刻 **-25.30°**。三者 `tier=dead`、`accuracy_risk=unusable`、`time_precision_s=60`。注意 `time_precision_s=60` 是**预测时刻精度**约 60 秒，不是卫星位置精度 | **已修（可见性）**：`SatellitePass` 带 `tle_age_days/tle_tier/accuracy_note`（05f3a6b5）；面板表格追加「（TLE 失效 365 天）」，提示区按**年龄判定表**分级给文案（2026-11-06 补 `age_band`/`band_note`），365 天原文「TLE 提醒：1 颗（ISS (ZARYA)，逐条年龄见卫星名后标注）。TLE 已失效（365 天，超过 90 天）：轨道已严重不可信，过境时刻仅供占位，禁止用于跟踪/调谐，必须刷新星历（time_precision_s=60 是预测时刻精度约 60 秒，不是卫星位置精度）。」 | `pytest tests/test_tle_age_visibility.py tests/test_pass_ui_warnings.py`；把老 TLE 的 age/tier 去掉或改回「新鲜」即红；365 天不落到 dead 档即红 |
+| L50 | **TLE 老化后过境仍照算，且看起来和新 TLE 一样** | 30 天：首条预测 20:47:47 / 12.18°（较新鲜首条 +7h12m），真实中天时刻 **-43.38°**（地平线下）。90 天：01:28:54 / 88.55°（+11h53m），真实中天时刻 **-27.95°**。365 天：01:24:20 / 10.87°（+11h49m），真实中天时刻 **-25.30°**。三者 `tier=dead`、`accuracy_risk=unusable`、`time_precision_s=60`。注意 `time_precision_s=60` 是**预测时刻精度**约 60 秒，不是卫星位置精度 | **已修（可见性）**：`SatellitePass` 带 `tle_age_days/tle_tier/accuracy_note`（05f3a6b5）〔证：`05f3a6b5` — `mbdsdr_ai/new_spacetime_timeline.py:123` — `tle_age_days: Optional[float] = None`〕；面板表格追加「（TLE 失效 365 天）」，提示区按**年龄判定表**分级给文案（2026-11-06 补 `age_band`/`band_note`），365 天原文「TLE 提醒：1 颗（ISS (ZARYA)，逐条年龄见卫星名后标注）。TLE 已失效（365 天，超过 90 天）：轨道已严重不可信，过境时刻仅供占位，禁止用于跟踪/调谐，必须刷新星历（time_precision_s=60 是预测时刻精度约 60 秒，不是卫星位置精度）。」 | `pytest tests/test_tle_age_visibility.py tests/test_pass_ui_warnings.py`；把老 TLE 的 age/tier 去掉或改回「新鲜」即红；365 天不落到 dead 档即红 |
 | L51 | **全表 ×72h 预算：面板只能走 TimelineEngine，禁止改回 `sat_passes`** | N=6（`DEFAULT_SATELLITES` **全表**，不是只算选中）：TimelineEngine 60s 步长 总 **0.187s** / 均 **0.028s** / 最慢 ISS **0.038s** / 83 条；N=12 实测 **0.232s** / 164 条。`orbit.predict_passes_report`（60s+2s）**1.311s** / 均 0.218s / 最慢 NOAA19 0.234s。`sat_passes.predict_passes`（单星控制器路径，含细扫）**16.5s** / 均 2.75s / 最慢 NOAA18 3.26s；线性外推 N=12 约 **33s** | **已确认 + 已约束**：面板对 `DEFAULT_SATELLITES` 全表计算；N 翻倍对 TimelineEngine 仍 <0.3s，可接受；`sat_passes` 路径**不可用于 UI 同步**（N=12 约 33s），只允许单星按需（`get_satellite_pass`）。谁把面板引擎换成 `sat_passes` 或改成只算选中，须重测并更新本条 | 按本条数字复跑；面板路径实测 <0.3s、全表条数随 N 翻倍；若改路径后 >1s 或条数不随 N 增长即红 |
-| L52 | **`station_warning` 的真实可见面（不是「进了日志就算」）** | (0,0) 控制器实测返回 **2 条**并带 `station_warning="null_island_0_0（显式输入坐标恰为 0,0（几内亚湾）；照常计算，但位置可疑）"`。可见面：SDR 工具 `_satellite_passes` 首行、agent `_passes` 顶层字段、MCP `get_satellite_pass` 返回字段、控制器返回值、面板提示区（新增）；不可见面：状态栏不展示过境结果（仅天空图 3s 瞬态提醒）；仓库无过境导出功能，MCP JSON 是唯一导出面（含该字段） | **已修（面板 + AI 文本）**：`sdr_tools` 首行「站址提醒：…」（cff501fc）；面板提示区原文「站址提醒：null_island_0_0（…几内亚湾）…」（0232887c）；`orbit.degraded` 中站址条目改到末尾，不再抢 `identity_mismatch`/`tle_dead` 首条（f2c65c46） | `pytest tests/test_station_warning_visibility.py tests/test_pass_ui_warnings.py mbdsdr_ai/tests/test_tle_integrity.py`；删掉首行文案、面板不显示，或站址条目回到 degraded 首位即红 |
+| L52 | **`station_warning` 的真实可见面（不是「进了日志就算」）** | (0,0) 控制器实测返回 **2 条**并带 `station_warning="null_island_0_0（显式输入坐标恰为 0,0（几内亚湾）；照常计算，但位置可疑）"`。可见面：SDR 工具 `_satellite_passes` 首行、agent `_passes` 顶层字段、MCP `get_satellite_pass` 返回字段、控制器返回值、面板提示区（新增）；不可见面：状态栏不展示过境结果（仅天空图 3s 瞬态提醒）；仓库无过境导出功能，MCP JSON 是唯一导出面（含该字段） | **已修（面板 + AI 文本）**：`sdr_tools` 首行「站址提醒：…」（cff501fc）〔证：`cff501fc` — `mbdsdr_ai/sdr_tools.py:4779` — `out = f"站址提醒：{station_warning}\n\n" + out`〕；面板提示区原文「站址提醒：null_island_0_0（…几内亚湾）…」（0232887c）；`orbit.degraded` 中站址条目改到末尾，不再抢 `identity_mismatch`/`tle_dead` 首条（f2c65c46） | `pytest tests/test_station_warning_visibility.py tests/test_pass_ui_warnings.py mbdsdr_ai/tests/test_tle_integrity.py`；删掉首行文案、面板不显示，或站址条目回到 degraded 首位即红 |
 
 > **TLE 年龄分级判定表（单一事实源：`mbdsdr_ai/tle_integrity.py` 的 `age_band()` /
 > `band_note()`；面板、SDR 文本、AI/控制器返回与本文档同源，禁止各处另写一版）**
@@ -593,8 +616,8 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 
 | 路径 | 用户可见面 | 采样/细化 | 实测偏差 | 界面标注 |
 | --- | --- | --- | --- | --- |
-| `TimelineEngine`（`new_spacetime_timeline`） | 新时空面板表格 + 提示区 | **60 秒网格，无细扫** | 相对 2 秒细扫（24 h / 28 条过境）：峰值时刻 **≤30 秒**、升落 **≤58 秒**、峰值仰角最大差 **7.6°** | 面板提示区原文：「时刻来源：本面板 TimelineEngine（60 秒网格，未细扫）；峰值时刻偏差 ≤30 秒、升落 ≤58 秒、峰值仰角最大差 7.6°（不是卫星位置精度）。」 |
-| `sat_passes.predict_passes` | SDR 工具文本 / controller / MCP `get_satellite_pass` / agent `_passes` | 60 秒粗扫 + **2 秒细扫** + 0.5 秒二分 | 升落二分容差 0.5 秒；中天为 2 秒细采样的一格（≤1 秒） | SDR 文本「时刻来源：sat_passes（60 秒粗扫 + 2 秒细扫 + 0.5 秒二分；…不是卫星位置精度）」；controller/MCP 带 `pass_time_source` 与 `pass_time_sampling_precision_s=1.0`；agent `_passes` 同名字段 |
+| `TimelineEngine`（`new_spacetime_timeline`） | 新时空面板表格 + 提示区 | 60 秒粗扫网格 + **AOS/LOS 二分**（容差 0.5 秒，单一来源 `sat_passes.PASS_BISECT_TOL_S`）+ **2 秒细扫**校正中天/峰值仰角（与 `sat_passes.refine_culmination` 同一实现） | 中天时刻约 ±1 秒（2 秒网格半格）；AOS/LOS 二分容差 0.5 秒——固定 ISS 夹具（2008-09-20 06:00Z，39.9°N/116.4°E）实测升落仰角残差 ≤0.014°，同一过境最近的 60 秒网格点残差为 1.6°/2.4°；峰值仰角同 2 秒细扫口径。若二分区间不成立/端点仰角异常/传播失败，**保留粗扫网格点**并置 `aos_refined=False`/`los_refined=False`（`crossing_tol_s=0`），窗末截断的落下同样不标收敛，不静默声称已收敛 | 面板提示区已同步：全部收敛时给「±0.5 秒」；存在未收敛过境时明说「退回粗扫网格点，按 ≤60 秒承诺」。完整口径见本行。这是预测时刻精度，不是卫星位置精度。与 `sat_passes.predict_passes` 的逐条对拍已做（2026-11-22，同一 ISS TLE/站址/UTC 起点/仰角门，24 h 窗）：2008 TLE 夹具 6 条过境 AOS 差 ≤0.469 s、LOS 差 0 s、中天差 ≤1.531 s、最大仰角差 ≤0.0055°；2026 TLE 夹具 4 条过境时刻差全 0 s、最大仰角差 ≤0.0010°（`tests/test_pass_time_single_source.py::test_timeline_matches_sat_passes_predict_passes`）。仍未覆盖：非 ISS 倾角（极轨/太阳同步）、高轨与大偏心率、<5° 的极低仰角擦边门、超过 24 h 的窗末截断配对。 |
+| `sat_passes.predict_passes` | SDR 工具文本 / controller / MCP `get_satellite_pass` / agent `_passes` | 60 秒粗扫 + **2 秒细扫** + 0.5 秒二分 | 升落二分容差 0.5 秒；中天为 2 秒细采样的一格（≤1 秒） | SDR 文本、controller 与 agent 的 `pass_time_source` 均消费 `sat_passes.grid_manifest()['accuracy_note']`，不再各自写秒数；controller/MCP 另带 `pass_time_sampling_precision_s=1.0` |
 | `compute_pass_peaks`（`rf_sky_view`） | 天空图「未来过境」列表 | 60 秒粗扫 + 2 秒细扫（无二分） | 同 sat_passes 细扫口径（无 0.5 秒升落二分） | 列表标题追加「· 2s采样」；完整口径见本表与面板提示区 |
 
 ---
@@ -712,7 +735,7 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 | NanoVNA RH770 半拉谐振（深坑） | 408MHz / -28dB | 文档自述（侦察细扫，未入 24 平均存档） | `experiments/nanovna_rh770/README.md:32,50,53` | 否：无原始单扫数据，且需 VNA+手持 | **未验证（证据不足）** |
 | NanoVNA RH770 全展谐振 | ≈419.5MHz | 文档自述，无采集件 | `docs/learn/agent-onboarding-runbook.md:192`；`docs/learn/sdr-rtltcp-agent-path.md:48` | 否 | **与存档矛盾**：存档 400–455MHz 总体单调下降（|S11| 全局最小在 400.0MHz 端 = 0.1786，RL 14.96dB；455MHz 最差 RL 4.94dB），仅 418–419MHz 有 0.1dB 级浅平台（418.0MHz |S11|=0.3046、RL 10.32dB、VSWR≈1.86），未见 419.5MHz 谐振；1MHz 步长也无法分辨 419.5 |
 | RH770 430 段回损（全展，24 平均存档） | 400MHz 14.96dB；418MHz 10.32dB；419MHz 10.32dB；435MHz 6.66dB；455MHz 4.94dB | 入库扫频 JSON | `experiments/nanovna_rh770/data/rh770.json`（seg1，400–500MHz，101 点/1MHz，前 56 点 400–455） | 是（自动化：`pytest experiments/tests/test_measured_archive_evidence.py::test_rh770_419_5mhz_resonance_is_untrusted`；容差由数据二阶差分 MAD 推出） | **有证据**（不支持 419.5MHz 谐振） |
-| 馈线 TDR 单程时延 | 4.89ns（复算 4.885–4.886ns） | 入库 S11 相位斜率 + 分析脚本 | `experiments/nanovna_rh770/data/cable_open.json`；`scripts/vna_cable_analyze.py` | 是（`python -m experiments.nanovna_rh770.scripts.vna_cable_analyze`；自动化 `…::test_cable_tau_electrical_and_physical_length`，τ=4.866ns→Le=1.459m→L=0.963–1.021m） | **有证据（时延本体）**；长度换算两口径矛盾，见下注 |
+| 馈线 TDR 单程时延 | 4.89ns（复算 4.885–4.886ns） | 入库 S11 相位斜率 + 分析脚本 | `experiments/nanovna_rh770/data/cable_open.json`；`experiments/nanovna_rh770/scripts/vna_cable_analyze.py` | 是（`python -m experiments.nanovna_rh770.scripts.vna_cable_analyze`；自动化 `…::test_cable_tau_electrical_and_physical_length`，τ=4.866ns→Le=1.459m→L=0.963–1.021m） | **有证据（时延本体）**；长度换算两口径矛盾，见下注 |
 | 相位残差 | 0.033rad | 无脚本、无输出记录 | 仅见于论文/说明文档 | 部分：复核复算 max 0.037rad / std 0.0155rad（段1） | **未核实** |
 | NanoVNA TCXO 回读 | 26000000Hz | 文档自述 + 回放夹具 | `docs/learn/nanovna/feature-parity.md:674,705`；`mbdsdr_ai/nanovna_dump.py:247`（夹具） | 否：无原始串口日志 | **未验证（证据不足）**（夹具不算真机证据） |
 | 设备抓帧 | 4 帧 320×240、每帧 153600B | 二进制采集件 + PNG | `experiments/nanovna_rh770/data/vna_screen_{live,detail,wide,2m}.{rgb,png}` | 是（自动化：`…::test_capture_frames_size_content_and_bmp_derivation`；尺寸/非空白比例/BMP=54+W·H·3） | **有证据** |
@@ -748,9 +771,321 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 | `docs/learn/phase63/windows-core-refactor-check.md:6` | Linux 侧已验证 | clean configure + 133/133 ctest | **无原始件**（构建日志未入库）；可复跑，已加注 |
 | `docs/doppler-compensation.md:293,328,352` | 真机已验证（UI 文案） | `verified=true` 时的按钮文案 | **不可达文案**（当前无 `verified=True` 后端，`docs/PRD.md:919`）；不构成对外事实，无需改代码 |
 | `docs/hw-acceptance.md:66`；`docs/real_hw_acceptance_20261103.md:68` | 已验证（数据面） | R4 导频/音频 RMS/频谱 | **有原始件（当时）**：`.tmp-tool-results/hw_acceptance/20261103_191805/`；人耳听感仍**无原始件**，原文已标「需人工放行」 |
-| `experiments/nanovna_rh770/README.md:37`；`scripts/vna_screenshot.py:10` | 真机验证 | `capture_screen()` 代码路径 | **有原始件**：`data/vna_screen_*.rgb/.png` |
+| `experiments/nanovna_rh770/README.md:37`；`experiments/nanovna_rh770/scripts/vna_screenshot.py:10` | 真机验证 | `capture_screen()` 代码路径 | **有原始件**：`data/vna_screen_*.rgb/.png` |
 
 > 其余「已验证」均为测试/静态引用（如 `test_acars_consistency.py`、`network-layer.md` 46 用例、
 > `redsea_real.md` 1024 双射、`protocol_analysis.md` 往返测试、`audit_r2` 源码事实），
 > 属可复跑的软件证据，不列入真机证据链。
+
+## 附 R：接入层健壮性（2026-11-06，接入层线追加）
+
+> 编号说明：委托方原拟 L46/L47，但这两号已被附 J/附 K（天空线）占用（`L46` 见 494 行、
+> `L47` 见 502 行），按「全表唯一」规则改用 L60 之后的两个空闲号 L61/L62；
+> 落位改到文末新节，避免插进附 I（中断/强杀线）造成归属混淆。
+
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
+| --- | --- | --- | --- | --- |
+| L61 | **真机 USB 拔插**（物理拔线 → 界面断开 → 重插恢复，含六状态文案逐帧核对） | 接入层健壮性线：`tests/test_s8_backend_loss.py`、`tests/test_reconnection.py`（假后端）、`scripts/hw_acceptance/manual_usb_cycle.py`；本机探测（`Get-PnpDevice` / `usbipd` / `pnputil`，2026-11-06） | **E4-with-procedure / `synthetic-only`** —— 硬件**在位**（`USB\VID_0BDA&PID_2832\77771111153705700`，RTL2832U，Status OK），但程序化拔插三路全不通：① `usbipd` 未安装且服务不存在，`winget` 源更新失败（装不上）；② 无 VirtualBox/VMware/Parallels，`HypervisorPresent=True` 但 `vmms` 不存在（没有可挂 USB 的 VM）；③ 非管理员，PnP 禁用被拒——`Disable-PnpDevice` → `常规故障`、`pnputil /disable-device` → `Access is denied.`，设备状态仍 `OK`（无副作用）。**结论：本机无法做程序化拔插，L61 只能到 E4-with-procedure**；`manual_usb_cycle.py --mode usb` 实跑 `SKIPPED(no_operator)`，结果落 `.tmp-tool-results/hw_acceptance/hotplug_usb/result.json` | 升 E2 需：① **管理员权限** + 任选一条注入通道（`usbipd-win` 的 `attach/detach`，或管理员下 `Disable-PnpDevice/Enable-PnpDevice`；Zadig 重绑不做）；② 独占 RTL-SDR（关掉 SDR++/SDR#/rtl_tcp 占用）；③ 注入脚本按时间戳 detach/attach，`manual_usb_cycle.py` 只计时判定；④ 期望值先用 loopback 上界（拔线 stale ≤5.10 s、硬判 ≤10.05 s、重插首帧 ≤1.0 s），真机须重取并落 `result.json`。升 E3 须保留 `result.json` + 时点 + 截图。注入原型未写：三路均不通，写了也无法实跑 |
+| L62 | **真机设备身份校验**（`device_id`/`serial_number`，重连到陌生设备须拒绝下发设置） | `mbdsdr_ai/reconnection.py::_identity_mismatch`、`tests/test_reconnection.py` 三条用例（含半侧可读） | **E4 / `synthetic-only`**，且 **FC0012 无 EEPROM、大概率读不到 SN，真机上这条校验只能落到「不判定」** | 升 E2 需两台带 EEPROM 的 RTL（R820T/R820T2）依次接入同一路径，期望第二台接入时 `gave_up=True` 且 `set_frequency` 调用 0 次；缺 SN 时 `last_error=""` |
+
+> **2026-11-06 修后终局复跑（HEAD `fc1f8076`，接入层四矩阵）**：
+> `python tests/network_hotplug_regression.py` → `usb-unplug SKIP(MBDSDR_NO_HW=1)`，
+> `port-switch` / `backend-crash` / `half-open` 三条 **PASS**（耗时 0.120s / 0.112s / 20.088s）；
+> 同轮 `python -m pytest tests/test_backend_reconnect_stress.py -q` → 2 passed，
+> 10 轮句柄 `+0`（基线改在首次建链后采样）。真机拔线仍**只能人工**按 L61 复跑条件执行，
+> 终局表见 `docs/network-layer.md` §9。
+
+## 附 S：真机采集链吞吐与丢样（2026-11-06，验收线追加）
+
+> 与 §6.2 导频测法无关：那条已经定了「折叠假峰 + 段数不足」，本附录记的是另一层——
+> **采集链供给能力**。本轮已把它摊开查清：**不是 USB 带宽不足**（异步读 2.370–2.398 MS/s、
+> 丢样 0），主体是「MPX 转换占住读循环」（每 6 s 0.63–0.92 s，占 10.5–15.3%），
+> 再加同步块读的传输间死区 1.3–3%。已用独立读线程 + 有界队列修复到 1.7–3.5%。
+> 产品主路径另测（`capture_throughput.py --modes product`，开产品类 `RTLSDRBackend`）：
+> 6 s 丢 **0.0–1.7%**（ring 供给 2.355–2.403 MS/s），audio/fft 订阅者 dropped **0.0 s**
+> ——产品本来就是 ring 生产者 + 独立 worker，本次修复属验收仪器，不是产品性能证据
+> （见 `docs/hw-acceptance.md` §6.2.2）。该探针是**非门限可选证据项**（不计入七环
+> PASS/FAIL，判据见 §6.2.4）。`ring.dropped_total()` 的记账口径同轮改为
+> 「Σ 各订阅者 `dropped`」，不再跟单消费者 `_count` 记账；旧口径会把订阅者读走的
+> 整段误报成丢弃（假数字实例见 §6.2.2 判据 4）。
+
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
+| --- | --- | --- | --- | --- |
+| L63 | **采集链吞吐/丢样：已归因并修复（12.6–16.3% → 1.7–3.5%）；本机同步块读边界 2.27–2.36 MS/s** | 归因仪器 `scripts/hw_acceptance/capture_throughput.py`：同台 93.305 MHz / 2.4 MS/s / 请求 6 s，块 65536/262144/1048576 各 3 次——sync+conv（旧 ring3）丢 **14.9–15.3 / 16.3–14.4 / 12.6 %**（三种块大小同阶，因为每 6 s 转换总量恒为 0.63–0.92 s）；sync_only（只读）丢 **1.2–1.7 %**、吞吐 **2.317–2.361 MS/s**；async（librtlsdr 异步）丢 **0.0 %**、吞吐 **2.370–2.398 MS/s**；逐块读耗时中位 27.7 / 112.9 / 451 ms，262144 的 112.9 ms = 109.2 ms 信号 + 3.7 ms 固定开销。修复前 ring3 5 次：captured **5.243/5.134/5.134/5.134/5.024 s**、丢 **12.6–16.3 %**（均值 14.4）。修复后 4 次有效：captured **5.898/5.789/5.898/5.789 s**、丢 **1.7/3.5/1.7/3.5 %**、吞吐 **2.272–2.285**、段数 **17–18**。产品主路径（`--modes product`，开产品类 `RTLSDRBackend`；3 个独立进程各 1 次 + 同进程连跑 5 次）：ring 供给 **5.888–6.001 s（2.355–2.403 MS/s）**、解调消费 **5.898–6.007 s**、丢 **0.0/0.0/1.7 %**（连跑批 0.0–0.4%）、audio 与 fft 订阅者 dropped **0.0 s**、CPU **2.61–3.25 s**、RSS 峰值 **126.5–127.4 MB**（独立进程）、ring 积压 max **≤6.8 ms**。`_pilot_from_ctrl` 记录 `pilot_requested_s / pilot_captured_s / pilot_wall_s / pilot_mpx_points / pilot_throughput_msps / pilot_drop_pct / pilot_reader_error`，判定文案打印实际采集时长 | **已量化、已修复（真机、可重复）**。修法：独立读线程 + 有界队列（6×262144 complex64 ≈ 12 MB，满则读线程阻塞，内存不随时间堆积；窗口仍是 6 s 墙钟，不引入额外延迟），窗口前预热 0.7 s（scipy 首次滤波设计），不把一次性成本算成丢样。**残留边界**：同步块读 2.27–2.36 MS/s < 请求 2.4（异步多缓冲可达 2.37–2.40，代价与决策见 `docs/hw-acceptance.md` §6.2.3：默认不做，满足条件再做），所以 6 s 墙钟最多拿约 5.9 s；再加 1 块量化（1.8%），3.5% 是上界。**对段数的直接影响**：修复前 15 段、修复后 17–18 段，dB 估计方差随之下降（93.305 MHz：5 段 10.4 dB、14 段 15.2 dB、22–26 段 16.7–20.1 dB），10 dB 门限未动。丢样不改变导频频率（每块各自鉴频，修复前后 18999.2–19002.1 Hz，极差 <3 Hz） | `python scripts\hw_acceptance\capture_throughput.py --seconds 6 --blocks 65536,262144,1048576 --modes sync,sync_only,thread,async --mode-runs sync=3,sync_only=1,thread=3,async=1`；`python scripts\hw_acceptance\capture_throughput.py --seconds 6 --blocks 16384 --modes product --mode-runs product=3`（产品主路径）；`python scripts\hw_acceptance\ring3_demod_audio.py --freq 93.305e6`，看 `pilot_captured_s/pilot_drop_pct/pilot_welch_segments`；契约测试 `test_pilot_capture_accounting_is_measured_not_faked`（假控制器只给 6 块）锁住「captured_s/drop 必须由真实样本数算出」，写成等于请求值即红；证据：`26fc39fc` — `scripts/hw_acceptance/capture_throughput.py:9` — `有界队列` |
+
+> **〔推断〕口径修正（口算作废）**：上一轮用「15 × 65536 = 4.92 s」当实际采集时长，推出「约 18% 丢样」——
+> 4.92 s 只是 **Welch 用掉的整段部分**，不含末尾不足一段的余量。真实 `pilot_mpx_points=1,026,762`
+> → 5.13 s → 丢样 **14.4%**。以后这类数字只从 `result.json` 取，不再口算。依据：同轮 `result.json` 的 `pilot_mpx_points` 与 `pilot_captured_s` 实测值（口径修正非代码提交，故标推断）。
+
+## 附 T：同型号多台无法区分（bus/port 别名数据源，2026-11-12，接入层线追加）
+
+**一句话结论：同型号多台设备同时插着时，只能报「无法唯一确定设备」并拒绝，无法分辨是哪一台。**
+
+背景是跨进程互斥（桌面端 / AI 抢同一根 RTL-SDR）。设备被占用时，竞争者枚举
+读不到 serial（libusb 打不开），只能算出 `rtlsdr|index:0`；因此占用登记会带
+别名（序号 / bus:port / 标签），任一命中即视为同一台。其中 bus/port 是唯一
+「不需要 open 也读得到、且跟着物理插口走」的依据。
+
+数据源查证（2026-11-12）：
+
+| 途径 | 结论 |
+| --- | --- |
+| `requirements.txt` / `desktop/requirements.txt` | 无 `pyusb` / `libusb1` / `usb1` |
+| 运行期 `importlib.util.find_spec` | `usb` / `pyusb` / `libusb1` / `usb1` 全部取不到 |
+| librtlsdr C API | 不导出 bus/port（只有 count / usb_strings / open / tuner / close） |
+
+**决策：不为这一个场景新增运行期依赖。** 引入 pyusb 只为「两根同型号同时插着
+且其中一根被占用」这一种情况，代价（打包体积、许可证与驱动兼容面）大于收益。
+
+因此：原生 RTL 目前只有 `index` / `label` 别名，没有 bus/port。当同一组别名
+命中多条登记时，`mbdsdr_ai/sdr_backend.py` 返回 `AmbiguousOwners`（不是占用
+记录，误当 holder 用会当场 AttributeError），`claim` 拒绝，用户可见文案给出
+三条出路：断开其中一台、只想用一根时先拔掉另一根再刷新、或改用带独立地址的
+设备（rtl_tcp / SpyServer）。
+
+复跑条件：`pytest tests/test_device_owner_lock.py -q`（`test_ambiguous_alias_refuses_instead_of_guessing`
+钉住「拒绝而不猜」+「文案给出路」）；若将来 pyusb 进入依赖，再用 libusb 设备
+列表按 serial 反查 bus/port 补进 `device_identity_aliases`，届时本附录删除。
+
+
+## 附 U：未验证能力清单（「代码已接、真机未验」落账，2026-11-12，接入层线）
+
+**纪律（自本附录起）：代码注释、提交说明或汇报里写「代码已接、真机未验」，必须同时在
+本附录加一行**——写清①哪条路径②验了什么③没验什么④怎么验。缺这一行，那句话不算数。
+本附录只记「有代码、没真机」的部分；判据本身（先登记再 open）已用假后端验过，不在此列。
+
+**背景**：跨进程设备占用判据已集中到 `mbdsdr_ai/sdr_backend.py:SDRBackend.connect()`
+（先 `_claim_hardware()` 再 `_open_hardware()`，失败在 finally 归还，`disconnect()` 归还）。
+六个硬件后端都在「真 open 之前」登记；`unverified` 的是**真机行为**，不是判据本身。
+
+### U.0 通用复现骨架（U.1–U.6 只换「构造」与「通过判据」）
+
+```powershell
+# 终端 A：占住设备（保持 600 s；看到 KEY/CLAIM True 后用 Ctrl+C 结束）
+python -c "import os,time;from mbdsdr_ai import sdr_backend as sb;from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_index=0);key=be.hardware_owner_identity()[0];print('HOLDER',os.getpid(),'KEY',key);print('CLAIM',sb.claim_active_owner('desktop',key));time.sleep(600)"
+
+# 终端 B：同一构造再 connect，必须拦在 open 之前
+python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_index=0);print('CONNECT',be.connect());print('ERR',be.status.error)"
+
+# 终端 B（A 结束后）：应能真开并收流
+python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_index=0);assert be.connect();be.set_frequency(100e6);be.set_sample_rate(2e6);x=be.read_samples(65536);print('SAMPLES',0 if x is None else len(x));be.disconnect()"
+```
+
+**A 仍在跑时 B 的通过判据（六条通用）**：`CONNECT False`；`ERR` 含
+「设备当前由桌面端持有（pid <A 的 HOLDER>，进程仍在运行）」；`be.last_claim_conflict`
+非空；**期间设备没有任何 open 迹象**（无收流、系统 USB 无新 handle、A 的流不中断）。
+若出现的是驱动自己的英文错（`LIBUSB_ERROR` / `no devices found` / `Device busy`）或
+「检查 USB 棒」这类改写，即为**不通过**。
+
+### U.1 HackRF（`sdr_backend.HackRFBackend._open_hardware`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/sdr_backend.py:HackRFBackend._open_hardware()`（内层 `mbdsdr_ai/hackrf_params.HackRFBackend` 的 ctypes/libhackrf） |
+| 验了什么（假后端） | 占用命中时 `_open_hardware` 不被调用、`hackrf_params.HackRFBackend` 未被构造（libhackrf 未加载）；冲突文案分类为 None 且原文透传（`tests/test_owner_conflict_before_open.py::test_hackrf_refuses_before_libhackrf`）；反证：摘掉判据该用例立刻真进入 open |
+| 没验什么 | 真机打开/收流；真机「A 已开流时 B 被拒且 A 不断流」；拔插后身份键从 `hackrf|index:0` 升到 `hackrf|serial:...` 的切换 |
+| 怎么验 | 插 HackRF One（USB 2.0）。A 端用 U.0 骨架；B 端同骨架。通过判据见 U.0。A 结束后 B 应 `CONNECT True`、`SAMPLES ≥ 65536`；再 `python -c "from mbdsdr_ai import sdr_backend as sb;print(sb.get_active_owner('hackrf|index:0'))"` 应为 `None`。若 `sdr_list_devices` 显示带序列号，键以实际输出为准重复一遍 |
+
+### U.2 USRP（`sdr_backend.USRPBackend._open_hardware`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/sdr_backend.py:USRPBackend._open_hardware()`（`uhd.usrp.MultiUSRP`） |
+| 验了什么（假后端） | 占用命中时不构造 `uhd.MultiUSRP`（`sys.modules["uhd"]` 注入记录器）；文案不被二次分类（`test_usrp_refuses_before_uhd`）；反证同上 |
+| 没验什么 | 真机（B210/N310 等）打开、收流、双进程互斥；`usrp|label:{args}` 在真实 args 串下的匹配 |
+| 怎么验 | 插 USRP（USB3 或 1GbE），先 `uhd_find_devices` 必须列出。A 端把 U.0 的构造换成 `from mbdsdr_ai.sdr_backend import USRPBackend as K;be=K()`；B 端同。通过判据：B 的 `ERR` 是「设备当前由桌面端持有（pid N）」，**不是** UHD 的 `no devices found` / `Device busy`——UHD 自己也会拦，但只有这条判据能在开设备前给出中文结论。A 结束后 B 收流 `SAMPLES ≥ 65536` |
+
+### U.3 SoapySDR（`sdr_backend.SoapySDRBackend._open_hardware`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/sdr_backend.py:SoapySDRBackend._open_hardware()`（`SoapySDR.Device`；具体驱动 rtlsdr/hackrf/airspy 等由 `device_args` 决定） |
+| 验了什么（假后端） | 占用命中时不构造 `SoapySDR.Device`（`test_soapy_refuses_before_device_open`）；身份键规则 `{driver}|serial:...`（有序列号，精确匹配）> `{driver}|label:{name}`（无序列号，别名匹配） |
+| 没验什么 | 任一真实 Soapy 驱动的打开/收流；无序列号时 label 匹配在真机的唯一性；双进程互斥 |
+| 怎么验 | 先 `SoapySDRUtil --info`、`SoapySDRUtil --probe=driver=hackrf` 能列出设备。A/B 端构造 `SoapySDRBackend(device_args={"driver":"hackrf"}, device_info={"label":"..."})`（`label` 填 `SoapySDRUtil` 打印的名字）。通过判据见 U.0；A 结束后收流 `SAMPLES ≥ 65536`。**若两进程都没有序列号**，键会退到 label——必须在结论里写明「此设备无序列号，只能按名字匹配」 |
+
+### U.4 PlutoSDR（`sdr_backend.PlutoSDRBackend._open_hardware`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/sdr_backend.py:PlutoSDRBackend._open_hardware()`（优先 `iio.Context`，回退 `SoapySDR.Device(driver="plutosdr")`） |
+| 验了什么（假后端） | 占用命中时不进入 `iio.Context`（`test_plutosdr_refuses_before_iio_open`，走 `build_backend_for_device` 顺带验工厂填的 `uri:usb:...` 键与直接构造一致）；`ip:`/`host:` 网络 URI 的 `hardware_owner_identity()` 为 None、不被本机登记拦（`test_plutosdr_network_uri_does_not_claim`） |
+| 没验什么 | 真机 USB 打开/收流；真机双进程互斥；网络 URI 下**两台机器**同时连（本机登记表管不到别的机器，这是一条已知边界，不是待修 bug） |
+| 怎么验 | 插 ADALM-PLUTO，`iio_info -s` 能列出（USB 会打印 `usb:x.y.z`）。A 端构造 `PlutoSDRBackend()`（`uri=None` 会自动枚举）；B 端同。通过判据见 U.0，且冲突键应为 `uri:usb:...`。A 结束后 B 应 `CONNECT True`、`SAMPLES ≥ 65536`。网络机：`PlutoSDRBackend("ip:192.168.2.1")` 的 `hardware_owner_identity()` 必须返回 None（不登记），并记录两台机器同连时实际能否同时收流到数据 |
+
+### U.5 bladeRF（`bladerf_params.BladeRFBackend.connect`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/bladerf_params.py:BladeRFBackend.connect()`（ctypes/libbladeRF；不是 `SDRBackend` 子类，显式调用 `sdr_backend.acquire_hardware_owner`） |
+| 验了什么（假后端） | 占用命中时 `_load_lib` 不被调用（libbladeRF 未加载），`last_claim_conflict`/`get_status().error` 原样（`test_bladerf_refuses_before_lib_load`）；开成功后占用保留到 `disconnect()` 才归还（`test_bladerf_claim_held_until_disconnect`）；反证：摘掉判据立刻 `仍加载了 libbladeRF` |
+| 没验什么 | 真机 bladeRF 1.0/2.0 打开、收流、双进程互斥；`device_identifier` 非空时的打开串 |
+| 怎么验 | 插 bladeRF（USB3），`bladeRF-cli -p`（probe）能列出。A 端 `from mbdsdr_ai.bladerf_params import BladeRFBackend as K;be=K()`（键 `bladerf|label:auto`）；B 端同；A 结束后 `be.connect()` 为 True，`be.start_rx()` 后 `read_samples(65536)` 非空，`be.disconnect()` 后 `get_active_owner("bladerf|label:auto")` 为 None。另在 B 拒绝期间用 `bladeRF-cli -p` 确认设备未被 B 打开 |
+
+### U.6 LimeSDR（`limesuite_params.LimeSDRBackend.connect`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/limesuite_params.py:LimeSDRBackend.connect()`（ctypes/libLimeSuite；同样不是 `SDRBackend` 子类） |
+| 验了什么（假后端） | 占用命中时 `_load_lib` 不被调用（libLimeSuite 未加载）、文案原样（`test_limesdr_refuses_before_lib_load`）；反证：摘掉判据立刻 `仍加载了 libLimeSuite` |
+| 没验什么 | 真机 LimeSDR-USB/Mini 打开、收流、双进程互斥；`limesdr|index:N` 在拔插后序号变化的后果（多台同型号时会退化成「按序号区分」） |
+| 怎么验 | 插 LimeSDR，`LimeUtil --find` 能列出。A 端 `from mbdsdr_ai.limesuite_params import LimeSDRBackend as K;be=K(device_index=0)`；B 端同（键 `limesdr|index:0`）。A 结束后 `connect()` True、`start_rx()` 后 `read_samples(65536)` 非空、`disconnect()` 后 `get_active_owner("limesdr|index:0")` 为 None |
+
+### U.7 待立项：`hal.SoapySDRBackend` 与 RX 共用设备时的占用引用计数
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/hal.py:SoapySDRBackend.connect()`（继承 `SDRBackendBase`；TX/HAL 通用层，当前无生产接线，`grep` 不到 `hal.SoapySDRBackend` 的 import） |
+| 验了什么 | 只做了代码审计：它与 `sdr_backend.SoapySDRBackend` 可能打开**同一台物理设备**（同进程 TX/RX）。因此**故意没有**直接套用登记：同 pid 的第二次 claim 会覆盖第一条记录，先 disconnect 的一方会把另一方的占用提前释放 —— 那会把「互斥」变成「看起来有」 |
+| 没验什么 | 同进程 TX/RX 共用设备时的占用生命周期；跨进程 TX 持有 vs RX 连接 |
+| 怎么验（先实现再验） | ①实现引用计数（key → 本进程 hold 计数，计数归零才 release）；②假后端测试：同进程两个实例先后 connect 同一 key，第一个 disconnect 后 `get_active_owner(key)` 仍非 None，第二个 disconnect 后才为 None；③跨进程：TX 侧持有期间，另一进程 RX `connect()` 必须 False 且文案表明是占用；④真机：一台 Pluto/HackRF 同时走 RX 与 HAL TX 通道，两端各自收/发不互相踢掉。未实现前，见到「TX 能开、RX 也能开」不算 bug 结论，只是未覆盖 |
+
+### U.8 解码器长尾 MCP 工具（`mcp_server._lt_*` 共 7 个 handler）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/core/mcp_server.py:_lt_dab_fic()`、`mbdsdr_ai/core/mcp_server.py:_lt_nrsc5_parse()`、`mbdsdr_ai/core/mcp_server.py:_lt_rtl433_list()`、`mbdsdr_ai/core/mcp_server.py:_lt_rtl433_decode()`、`mbdsdr_ai/core/mcp_server.py:_lt_gk2a_headers()`、`mbdsdr_ai/core/mcp_server.py:_lt_fst4_encode()`、`mbdsdr_ai/core/mcp_server.py:_lt_bladerf_params()`；登记在 `_build_tool_table()`「解码器长尾」段，工具名为 `decoder_dab_fic_decode` / `decoder_nrsc5_frame_parse` / `decoder_rtl433_list` / `decoder_rtl433_decode` / `decoder_gk2a_parse_headers` / `decoder_fst4_encode_text` / `device_bladerf_params_query` |
+| 验了什么（合成钉扎） | `docs/learn/phase63/python-decoder-longtail.md` §2 记「合成钉扎可过」；§6 记 7 个长尾工具在表内且归属扩展域「解码器长尾」、该扩展域独立于冻结 8 域、默认/domain/detailed 三分支不丢工具、坏 hex/空输入/未知 device_type 返回诚实错误，`python3 -m pytest mbdsdr_ai/tests/ -q` 335 → 342 passed。handler 末尾仍固定回 `real_hardware_verified: false`（`mcp_server.py` 各 `_lt_*` 的 return），未因合成用例通过而改写 |
+| 没验什么 | §5 PENDING 原文逐项：DAB 需真实 DAB 信号 + 已分帧 ETI；NRSC-5 需真实 HD Radio 信号；rtl433 需真实 433.92MHz 设备报文（`decoder_rtl433_list` 只返回协议元数据，不碰硬件）；GK-2A 需真实 LRIT 下行；FST4 需真机收发并待 WSJT-X 互操作；bladeRF 参数表未与真机 libbladeRF 读数逐项比对（设备连接由 `BladeRFBackend` 另判，见 U.5）。以上全部未在真机上跑过 |
+| 怎么验 | 通用调用（已实测可调用）：`echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"<工具名>","arguments":{...}}}' \| python -m mbdsdr_ai.core.mcp_server`。①DAB：RTL-SDR 调本地 DAB 复用（如 12B/225.648MHz），`rtl_tcp -f 225648000 -s 2048000` 录 IQ 后按 EN 300 401 取 FIC 字节 hex → `decoder_dab_fic_decode`；通过=`ensemble.label`/`services` 与同频商用 DAB 收音机显示的台名/服务列表一致且无 `error`；不通过=返回 `bad_hex`、服务列表为空或台名不符。②NRSC-5：RTL-SDR 调本地 HD Radio 台，取一帧 L3/HDLC 字节 hex → `decoder_nrsc5_frame_parse`；通过=PSD 节目文字与收音机显示一致；不通过=空 PSD 或字段不符。③rtl433：真实 433.92MHz 传感器（如 Oregon 天气站）在场，`rtl_433 -f 433920000 -F json` 能收到同一设备；把该报文原始字节 hex 与 `decoder_rtl433_list` 给出的 device_type 传给 `decoder_rtl433_decode`；通过=设备 id/温度/湿度与传感器本体显示或 `rtl_433` 输出一致；不通过=`message_not_matched` 或数值不一致。④GK-2A：SDR 在 1692.14MHz 收 GK-2A LRIT 下行，取文件头缓冲 hex → `decoder_gk2a_parse_headers`；通过=输出的列数/行数/位深/分段数与随后落盘的 LRIT 图像实际尺寸一致且图像能按该尺寸打开；不通过=尺寸与落盘文件不符或字段异常。⑤FST4：用本工具生成 160 tones，按 FST4 时序在 15s 时隙内由 HF 电台（或声卡回环）发出，另一台接收机用 WSJT-X 解码；通过=WSJT-X 解出原文（如 `CQ BI1AAA OM74`）且无 CRC 错误；不通过=无解码或文本不一致。⑥bladeRF：接 bladeRF 2.0 micro（或 1.0），用 `bladeRF-cli -e "info"` 及 libbladeRF 的 `bladerf_get_frequency_range`/`bladerf_get_sample_rate_range` 读数与 `device_bladerf_params_query` 返回值逐项比对；通过=各 min/max 一致；不通过=任一量程不符。每项必须把「设备型号 + 命令 + 实际输出」贴回本条目才算验过，只跑合成用例不算 |
+
+### U.9 运行期热插拔监听（`mbdsdr_ai/usb_hotplug.py`；接线 `desktop/device_panel.py`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | 判定核心 `mbdsdr_ai/usb_hotplug.py:HotplugMonitor.observe()`（身份 `resolve_hotplug_identities()` / `hotplug_grade()`，在位探针 `WindowsSetupApiProbe.probe()` 与 `LinuxSysfsProbe.probe()`→`scan_sysfs_usb()`）；接线 `desktop/device_panel.py:_hotplug_monitor()`、`_on_hotplug_devices()`、`set_connected()`（预登记 `expect()`）；旧 `mbdsdr_ai/usb_watchdog.py` 不在此列，也不再被面板使用 |
+| 验了什么（假探针 + 临时目录，全部离线） | ①身份：有序列号→`driver\|serial:<serial>`（换口/换插拔顺序不变）；`uri:usb:1.2.5` 判为**端口级**且文案写明「换口会被当成另一台」；无序列号→`index`/`label` 判为 provisional，只出 `ambiguous`、永不判拔出。②单台拔出只影响单台：两台同型号（序列号 A/B）拔 A，事件只有 A 的 `unplugged(verified=True)`，B 连续多拍零事件；面板层同一场景下已连接 B 时拔 A，`_connected` 与 `_current_dev_key` 均不变、`device_unplugged` 不发射。③反证：把身份临时退回枚举序号后，上面两条当场变红——监听侧把拔出结论记成 `disappeared_unverified`（真正的 A 没被识别），面板侧直接把**正在用的 B** 断开（`_connected` 变 False），即被删 watchdog 的病根复现。④unplug vs 在位打不开：探针报该序列号仍在→`present_unopenable` 且不断开；权限不足/探针异常→`disappeared_unverified` 且连续多拍也不判拔出。⑤失败归因：`classify_poll_error` 把 `OSError`/`PermissionError`/`ImportError` 分到 `poll_failed`/`permission`/`unsupported` 三种文案；平台无探针时启动即发 `probe_problem(unsupported)`（文案含「本平台没有 USB 物理在位探针…只能按枚举判断」），随后按枚举连续 2 拍消失判 `unplugged(verified=False)`；枚举失败只报 `poll_problem` 并保留上一次快照，不产生任何拔出事件。⑥Windows SetupAPI 探针在本机（**未插 SDR**）跑通 ctypes 调用并返回可归因结果；Linux sysfs 解析用临时目录离线验证（含跳过根 hub/接口目录、无 `serial` 文件、权限/路径缺失）。⑦模块源码不含 `reconnection`/`reconnect`，不产出连接动作。`pytest tests/test_usb_hotplug.py tests/test_device_panel_unplug_identity.py -q` = 32 passed |
+| 没验什么 | 真实 SDR 在运行中被拔/插（本机当前没插设备）；SetupAPI 的 InstanceId 末段与各驱动上报序列号是否逐一相同（RTL/HackRF 等若未实现 iSerialNumber，探针会答「不在」，会不会误判拔出**未验**）；Linux 真实 sysfs 拓扑与 libiio `usb:x.y.z` 的对应关系；两台真实同型号设备拔一台时下变频/音频数据流是否真不中断（只验到面板状态与事件层）；真实「设备在位但被别的进程占用」时枚举形态与探针结论是否一致；权限不足在真实 Windows/Linux 上如何触发（只用假探针验过归因） |
+| 怎么验 | ①探针预检（不启动主程序）：插上两台后跑 `python -c "from mbdsdr_ai.usb_hotplug import WindowsSetupApiProbe as P;p=P().probe();print(p.status,sorted(p.serials))"`，通过=`ok` 且两台的序列号都出现（与 `rtlsdr_test`/`hackrf_info`/`bladeRF-cli -e info` 打印的序列号逐字相同）；若某台序列号不出现，说明它没暴露 iSerialNumber，本条对该设备按 `usb_path`/provisional 路径复核，不得直接判「已拔出」。②两台同类设备（两台 RTL-SDR 先用 `rtl_eeprom -s <8位不同序列号>` 写入并各自 `rtlsdr_test` 确认），主程序连接**第二台**，然后物理拔掉第一台：通过=`status_label` 仍为「已连接: <第二台>」、运行日志无 `device_unplugged`、第二台瀑布/音频继续 ≥30s、探针预检不再列出第一台序列号；不通过=正在用的第二台冻结、状态变「设备已拔出」或事件键是第二台。③拔掉正在用的第二台：通过=≤1 个轮询周期（2s + 本次枚举耗时）内状态为「设备已拔出」且只触发一次 `device_unplugged`，再插回只提示「发现新设备」、不自动连接（`tests/test_desktop_hotplug_autorecovery.py` 的 xfail 语义）。④在位打不开：另一进程先 `python -c "from mbdsdr_ai.sdr_backend import RTLSDRBackend as K;b=K(device_index=0);print(b.connect());import time;time.sleep(60)"` 占住设备，再刷新面板：通过=状态**不是**「设备已拔出」，探针预检仍列出该序列号，工具提示为「设备仍在，但枚举里读不到它」；不通过=给出拔出/权限结论。⑤失败归因（不依赖设备）：`python -m pytest tests/test_usb_hotplug.py -q -k "poll_failure or probe"` 覆盖三种文案；平台不支持一项在 macOS 上启动主程序，通过=状态行出现「本平台没有 USB 物理在位探针 · 拔插只能按枚举判断」，不通过=状态行没有任何与探针相关的字。⑥真机拔插通过后，把设备型号 + 上述命令实际输出 + 监听日志贴回本行；只跑假探针用例不算真机已验 |
+
+### U.10 设备身份统一入口（`mbdsdr_ai/device_identity.py`；代码已接、真机未验）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | 唯一入口 `mbdsdr_ai/device_identity.py:describe()` / `describe_all()`（稳定键仍委托 `mbdsdr_ai/sdr_backend.py:device_identity_key` / `resolve_device_identities`，不复制规则）；消费方 `mbdsdr_ai/usb_hotplug.py:resolve_hotplug_identities()` / `HotplugMonitor._port_change_events()`、`desktop/connect_request_store.py:_identity_of()` / `resolve()`、`mbdsdr_ai/device_manager.py:DeviceInfo.device_key`（拼写定义 `device_identity.manager_key`）；反证用例 `tests/test_device_identity_unified.py` |
+| 验了什么（合成枚举项，全部离线） | ①四套系统的稳定键逐字相同：`describe_all()` 与 `resolve_device_identities()` 的 `(key, quality)` 一致，`DeviceManager.device_key` 的拼写只在一处定义（`manager_key`）。②分歧点如实分开：`uri:usb:1.2.5` 的 `quality=stable`（占用可用作互斥键）而 `grade=usb_path`（热插拔按端口），两者同时给出，不再各算一套。③端口身份：`uri:usb:1.2.5` 与 `bus=1,port=2.5` 都给出 `port_key=1-2.5`；原生 RTL 枚举不给端口时 `port_key=""`（不猜）。④反证「同一台设备换 USB 口」三问：占用侧另一个活进程持有旧口上的同一台，换口后 `_claim_hardware()` 仍返回 False（拒绝双开），而按端口键 claim 会被放行（说明按端口算身份必然双开）；热插拔侧只出一条 `unplugged(port_changed=True, verified=True)`，文案含 `1-2.5 → 1-2.6` 与「仍是同一台设备」、不嵌内部键，不出 `plugged`；面板侧断开旧链路并把该文案写进状态行，参数仍挂在同一序列号键下（`request_for(key).sample_rate_hz` 不变）。⑤单台换口不影响邻居：A 换口时 B 零事件。⑥端口未知时序号/显示名变化不产生任何事件（不假装检测到换口）。⑦反证跑红：把 `resolve_hotplug_identities` 临时退回枚举序号，换口/邻机两条用例变红；去掉 `_port_change_events` 的端口比较，反证用例与面板用例变红（状态下停在「已连接」、旧口死链路无人断开）。本线 `pytest tests/test_device_identity_unified.py -q` = 7 passed；连同 `test_usb_hotplug` / `test_connect_request_store` / `test_device_manager` = 64 passed（另有 2 条 `test_device_panel_unplug_identity` 红在该文件被他人改动的基线里同样红，与本路径无关，见 git stash A/B）⑧制度机检（离线）落在 `tests/test_device_identity_guard.py`：身份拼写只许 `device_identity.py` / `sdr_backend.py` 两处实现（AST 扫 `mbdsdr_ai/` + `desktop/` 生产代码，现状 2 处未迁移按**计数**白名单登记、只报不改），`unplugged` 构造侧不得用 provisional 且必须显式声明 grade，行为侧多拍事件流断言 provisional 永不判拔出；两条反证均实测变红（临时在 `device_manager.py` 手拼 `f"{driver}|serial:{...}"` → 点名该行；把 provisional 分支改成发 `unplugged` → 两条行为用例红） |
+| 没验什么 | 真实设备换口：原生 RTL 枚举不导出 bus/port，`port_key` 为空，换口检测对 RTL **当前不生效**；Pluto 枚举 `_make_entry` 固定 `serial=""`，只有 `uri:usb:`，换口会被当成另一台（走拔出/插入而非 `port_changed`）——两条都要等枚举补上「序列号 + 端口」才能真验。Windows SetupAPI 报的口路径与 `uri:usb:x.y.z` 的对应关系；真实拔线时下变频/音频数据流是否确实中断；两个真实进程 + 带序列号设备换口的双开对抗（只用活子进程登记模拟）；`DeviceManager.device_key` 除测试外的真实消费方；macOS 平台。**以上均为「代码已接、真机未验」** |
+| 怎么验 | ①看真实枚举里到底有什么：`python -c "from mbdsdr_ai.sdr_backend import enumerate_all_sdr_devices as e;[print(d) for d in e()]"`，再用 `python -c "from mbdsdr_ai.device_identity import describe;import json;print(describe(json.loads(input())))"` 逐条喂入；通过=`serial` 存在时 `grade=serial`、`port_key` 仅在条目含 `uri:usb:` 或 `bus`/`port` 时非空；不通过=`port_key` 凭空出现或 `grade` 与字段不符。②换口（需要条目同时有序列号与端口，如 `iio_info -s` 列出 `usb:1.2.5` 的 Pluto）：记下 `describe(...).key` 与 `port_key`，把线换到另一个口后重跑同一命令；通过=`key` 逐字不变、`port_key` 变化。③双开对抗：进程 1 连接该设备；进程 2 跑 `python -c "from mbdsdr_ai.sdr_backend import claim_active_owner;print(claim_active_owner('ai','<步骤②的 key>'))"`；通过=`(False, ...)` 且原因含占用方 pid；换口后重跑仍为 False；不通过=换口后返回 True（即按端口算身份的双开）。④面板：连接后换口，通过=状态行为「换到了另一个 USB 口（旧 → 新）· 仍是同一台设备」，采样率/增益输入框数值不变，点「刷新」后新端口可重新连接；不通过=状态仍为「已连接」或参数被重置。⑤DeviceManager 拼写对照：`python -c "from mbdsdr_ai.device_manager import DeviceManager;print([d.device_key for d in DeviceManager().list_devices()])"` 与 `describe(...).manager_key` 逐台比对；通过=同一台两个拼写都指向同一 `serial`。每项把设备型号 + 命令 + 实际输出贴回本行才算真机已验；只跑合成用例不算 |
+
+
+### U.11 CLI 占用闸门的最终文案（`device_manager.py:_claim_owner` 尚未传渠道）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/device_manager.py:_claim_owner()`（`DeviceManager.open()` 的占用前置）→ `mbdsdr_ai/core/cli.py:run()` 的 `错误:` / `建议:` 排版；结论文本唯一来源 `mbdsdr_ai/sdr_backend.py:owner_conflict_text()` |
+| 验了什么（假设备 + 临时登记） | 闸门四条（活 pid 拒绝且不进入打开/枚举、登记不可读按 unknown 拒绝、打开前登记且 close 归还、打开失败归还）见 `tests/test_cli_open_owner_gate.py`；两种拒绝文案可区分、渠道只替换「可执行提示」一句见 `tests/test_cli_owner_conflict_text.py`；`0934ec8c` 实测相关四文件 56 passed |
+| 没验什么 | **真实装配下的 CLI 最终文案**：`_claim_owner` 尚未给 `acquire_hardware_owner` 传 `channel=OWNER_CHANNEL_CLI`（该文件此刻被其它线持有），真实路径仍输出 MCP 工具名 `sdr_list_devices`。端到端用例已写成骨架并标 `xfail(strict=True)`；`--runxfail` 下实测失败，红在 `sdr_list_devices` 出现，不是空转 |
+| 怎么验 | ①`device_manager.py` 的 claim 释放后（或心跳超 TTL + 30 分钟宽限后）先 `python scripts/file_claim.py claim mbdsdr_ai/device_manager.py --owner <线名>`；②`_claim_owner` 里 `acquire_hardware_owner(...)` 补 `channel=OWNER_CHANNEL_CLI`；③`python -m pytest tests/test_cli_open_owner_gate.py -q`——strict xfail 会先以 `XPASS(strict)` 报出，摘掉标记后应 `5 passed`；④手动：进程 A 跑 `python -c "from mbdsdr_ai import sdr_backend as sb;from mbdsdr_ai.sdr_backend import RTLSDRBackend as K;b=K(device_index=0);k=b.hardware_owner_identity()[0];print('KEY',k);sb.claim_active_owner('desktop',k);import time;time.sleep(120)"` 占住设备，进程 B 跑 `python -m mbdsdr_ai --connect rtlsdr:<序列号>`；通过=stderr 的 `建议:` 行含 `--list-devices` 且全文无 `sdr_list_devices`；不通过=出现 `sdr_list_devices`（即渠道未接线） |
+
+### U.12 云台 rotctld 真机指向（`mbdsdr_ai/gimbal.py:RotctldClient`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/gimbal.py:RotctldClient`（Hamlib rotctld TCP 客户端；`GimbalPose.angular_error` 同在此文件）；接线 `mbdsdr_ai/agent.py:_register_pointing_tools` 的云台工具（`gimbal_move` / `gimbal_point` / `gimbal_stop` / `gimbal_track_satellite` / `gimbal_rssi_sweep`）。对应声明位置：`docs/COORDINATION.md` §101（8659 行）、§103、§104；`docs/PRD.md` 217 行与 606 行（P1-10）；`docs/spec-status.md` 的 D4「第 71 行」生成项；`.trae/specs/mbdsdr-system-lifecycle/checklist.md` 第 71 行；`tasks.md` Task 140 / Task 141 |
+| 验了什么（模拟服务器） | `python -m pytest tests/test_gimbal_rotctld_sim.py -q` → 6 passed：`scripts/hw_acceptance/rotctld_sim.py` 起本地假 rotctld，验 `P` / `p` 协议往返、角度插值的数值关系、`GimbalPose.angular_error` 的计算，以及连接超时/无应答时 `last_error` 如实上报；`tests/test_mount_tools.py` 另在假 Alpaca 上验 `mount_*` 工具注册、写分级与文案。模拟服务器只含理想电机 + 传输延迟 + 量化 + 抖动，不含齿隙、风力、电机曲线，其结论恒为 `SIMULATED`，不计机械精度 |
+| 没验什么 | 真 rotctld + 真赤道仪/云台的物理指向：`p` 回读是否等于机械位置、重复定位误差、限位与急停的真实行为、长时跟踪的漂移；无编码器设备的回读只是模型推算，不能当机械真值；`angular_error` 的误差口径也只在模拟过境下对过账。以上均无真机证据 |
+| 怎么验 | ①接真 rotctld（`rotctld -m 202 -r COM3 -s 9600 -t 4533`，型号与串口按实际改）；②跑 `python -c "from mbdsdr_ai.gimbal import RotctldClient;c=RotctldClient('127.0.0.1',4533);print(c.get_position())"`，通过=`az`/`el` 与手控器读数在度级一致且 `last_error` 为空；③从「AI 助手」页签依次调用 `gimbal_point`、`gimbal_stop`，通过=物理转动方向正确、`gimbal_stop` 后 1 s 内停住；④跟踪一次真实过境，记录 `pose_error_by_source.readback.samples > 0` 后才可谈机械误差，模拟器结果不计 PASS |
+
+### U.13 赤道仪 Alpaca 客户端与 AI 工具面（`mbdsdr_ai/mount.py:AlpacaMount`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/mount.py:AlpacaMount`（ASCOM Alpaca `ITelescope` 最小客户端；`MountCapabilities` / `MountPosition` / `MountError` 同在此文件）；AI 工具面 `mbdsdr_ai/agent.py:_register_mount_tools`（`mount_status` 只读、`mount_slew` / `mount_abort` 写）；假服务用例 `tests/test_mount_alpaca.py` 与 `tests/test_mount_tools.py`。对应声明位置：`docs/COORDINATION.md` §103、§104；`docs/PRD.md` 217 行与 606 行（P1-10）；`docs/spec-status.md` 的 D4「第 71 行」生成项；`.trae/specs/mbdsdr-system-lifecycle/checklist.md` 第 71 行；`tasks.md` Task 140 / Task 141 |
+| 验了什么（假 Alpaca 服务） | `python -m pytest tests/test_mount_alpaca.py -q` → 16 passed（`http.server` 后台假服务，端口 0）：能力位全 true、五类能力位为 false 时 PUT 数为 0、RA/Dec 与 Alt/Az 官方字段、坏信封、HTTP 500、不可达端口 0.2 s 超时、encoder/model 两态、读失败抛错；`python -m pytest tests/test_mount_tools.py -q` → 11 passed：三个工具的注册与写分级、能力位拒绝时零 PUT、abort 两态、`source=model`、连不上不报 0°、文案不含「已对准」 |
+| 没验什么 | 真赤道仪/望远镜（ASCOM Alpaca 真服务或 ASCOM Remote）：`connect` 握手、`CanSlew*` 等能力位的真实取值、真实 slew 的异步完成时刻、`AbortSlew` 的物理停止距离、`hasencoder` 等非标准扩展是否上报；`source=model` 只是模型推算不是机械真值；「已对准」需 `mbdsdr_ai/sky_solve.py` 的图像解算残差，本轮只有假服务闭环。以上均无真机证据 |
+| 怎么验 | ①准备真 Alpaca 服务（ASCOM Remote 或望远镜厂商驱动，默认 `http://<host>:11111`）或 ASCOM Alpaca 模拟器；②跑 `python -c "from mbdsdr_ai.mount import AlpacaMount;m=AlpacaMount('http://<host>:11111',0);m.connect();print(m.capabilities());print(m.position())"`，通过=能力位与厂商手册一致、无编码器时 `position().source` 为 `model`；③从「AI 助手」页签调用 `mount_status` 核对读数，再以小角度、有人看守为前提调 `mount_slew` 核对物理转动，最后 `mount_abort` 验证 1 s 内停止；④用 `sky_solve.py`（tetra3 或外部 ASTAP）解星点图，残差达标才可说「已对准」；无设备时保持未验证 |
+
+### U.14 星点检测与帧级解算接线（`mbdsdr_ai/star_detect.py`；`sky_pointing_pipeline.solve_from_frame`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/star_detect.py:detect_stars`（二维数组 → 亚像素质心；`DetectConfig` / `DetectResult` 同在此文件）；`mbdsdr_ai/sky_pointing_pipeline.py:solve_from_frame`（检测 → `solve_and_verify`，检测失败不调解算器）；用例 `tests/test_star_detect.py`。对应声明位置：`.trae/specs/mbdsdr-system-lifecycle/spec.md` D4「帧级星点检测的输入边界」；`.trae/specs/mbdsdr-system-lifecycle/checklist.md` 第 136 行 |
+| 验了什么（合成图） | `python -m pytest tests/test_star_detect.py tests/test_sky_pointing_pipeline.py -q` → 38 passed：已知真值高斯 PSF 的质心偏差 < 0.3 px、背景/噪声稳健估计、纯平场→`flat_image`、NaN/Inf/非二维/过小→`bad_image`、纯噪声→`no_stars`、单像素热点与超大面积块被面积过滤、贴边星被边界过滤、阈值单调性、`max_stars` 按流量降序截断、检测失败时解算器零调用、成功路径残差可算。全部为固定种子合成图，不接相机、不读磁盘、不联网 |
+| 没验什么 | 真机相机采集（桌面无取景通道，手机端未接线）：曝光/增益、滚动快门、镜头畸变与暗角、真实 PSF 与拖线；真实夜空帧与真实星表上的检测率/误检率；高背景梯度（月光/光污染）下 MAD 噪声估计与四连通分割的行为；饱和星点的质心偏移；解算精度本身（tetra3/ASTAP 未在真实星表/二进制上验证）。以上均无真机证据，「合成图通过」不等于夜空可用 |
+| 怎么验 | ①在真实夜空用固定三脚架拍一帧（建议 5–15 s，FOV 先验已知），存为 `.npy`；②`python -c "import numpy as np; from mbdsdr_ai.star_detect import detect_stars; r=detect_stars(np.load('frame.npy')); print(r.ok, len(r.centroids), r.background, r.noise_sigma, r.error)"`，通过=检出星数与同一天区星表目视计数同阶、无大面积误检；③把该帧交给 `solve_from_frame`（注入真实解算器或 `sky_solve.solve_frame`）看残差是否可算；④只有残差与重复性达标才可对用户说「指向准确」，检测成功本身不构成对准结论 |
+
+### U.15 观测档案的接线与未覆盖形态（`mbdsdr_ai/observation_record.py`；`controller.stop_recording`；工具 `observation_export`）
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪条路径 | `mbdsdr_ai/observation_record.py`（`ObservationRecord` / `validate_for_export` / `record_from_snapshot` / `product_from_sigmf`）；`mbdsdr_ai/core/controller.py:stop_recording` 在录制结束后自动落 `*.observation.json`；`mbdsdr_ai/agent.py:_register_observation_tools` 注册 `observation_export`（`confirm` 级）。对应声明位置：`docs/PRD.md` P1-08；`.trae/specs/mbdsdr-system-lifecycle/tasks.md` Task 164 |
+| 验了什么 | ①单元：`tests/test_observation_record.py` 14 条 + `tests/test_recording_observation.py` 6 条——空产物拒绝导出（JSON/CSV 都不留文件）、非法证据强度拒绝、`time.source=system` 不冒充 GNSS、`site.source=none` 时经纬度留 `None`、设备断开后从 SigMF meta 回填并在 `notes` 标注来源、`sdr.device` 是字符串的真实形状、原子写无 `.tmp` 残留、0 样本录制不落档、录制开始快照不被结束时的空快照覆盖、`timeline` 起止事件有序且空时不编造；②工具面：`tool_surface_audit.py` → registry/能力目录/文档 515/515/515 一致；③**真机端到端（无 GNSS）**：RTL-SDR 录 2 s IQ（4,849,664 样本 @2.4 MS/s、100.1 MHz）→ SigMF meta → `write_json` 成功；④**真机端到端（GNSS 在线）**：`RealGNSSMonitor` 18 星定位 → `controller.start_recording` → `stop_recording` → 档案内 `time.source=gnss` / `time_source=nmea` / 精度「约 0.1–1 秒级（无 PPS 对齐）」、`site.source=gnss` 带真实经纬度、`device.driver=rtlsdr`、`evidence=real_hw`；`timeline` 为 `record_start`+`record_stop` 两条，UTC 间隔与录制时长一致 |
+| 没验什么 | ①**非录制类观测**没有自动落档：只解码不录 IQ、只看过境不录信号、只做指向解算这几种情形仍需手动调 `observation_export`，且参数（`observation_id` / `products`）要调用方自己填；②时间轴现在接入 `record_start`/`tune`/`gain`/`sample_rate`/`decode_hit`/`read_gap`/`record_stop`（`controller.note_observation_event`，`decode_hit` 按解码器节流聚合）；仍没验真实解码链路上 `decode_hit`/`read_gap` 的字段完整性与节流行为端到端；③回放现在有实现：`observation_record.replay_plan()` 产出按时间轴的调谐/增益/解码步骤，桌面 `main_window` 按计划重放（`tests/test_replay_plan.py`、`test_replay_timeline.py`、`test_replay_archive_ui.py`）；仍没验回放驱动真实电台/天线的硬件联动，以及跨文件缺失时的用户可见降级；④档案 `site.alt_m` 现在随站址输出（gnss 取 GGA 海拔、manual 原样透传、无站址 `None`）；仍没验 GNSS 海拔是 MSL、未做椭球高/正高换算，真机 GNSS 海拔链路未复测；⑤多产物合并（一次观测同时录 IQ + 解码输出）只在单元测试里用合成 meta 验过，没有真实多产物样本；⑥CSV 每观测一行，多产物只给总数/总字节，明细要读 JSON |
+| 怎么验 | ①真机录一段同时开着 GNSS：`python scripts/sdr_diag.py --timeout 2.0` 确认设备后再录，检查生成的 `*.observation.json` 里 `time.source` 是否为 `nmea`、`site.source` 是否为 `gnss`、经纬度是否来自 GNSS 而非手填；②非录制类：带 `products` 指向一份真实 SigMF meta 调 `observation_export`，确认档案落盘且 `evidence` 与产物完整性一致；③时间轴回放：`replay_plan` + 桌面重放已有可复跑用例（见上），对外可写「可回放」，但不得声称「驱动真实硬件重演」——真机电台/天线联动仍未验 |
+
+## 附 V：RTL-SDR 3.2 MS/s 标称上限（代码照写、不二次确认；2026-11-13，G1采样率线追加）
+
+**一句话结论：RTL-SDR 的 3.2 MS/s 是 librtlsdr 声明的合法区间上限，不是「这一档一定不丢样」的保证。代码层按驱动声明照写并如实回报请求值/吸附值，不做二次确认（不测丢样、不做时钟回读校验）；硬件侧是否丢样、丢多少，本仓尚未在 3.2 MS/s 档单独实测。这是已知边界，不是待修缺陷。**
+
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
+| --- | --- | --- | --- | --- |
+| L64 | **RTL-SDR 3.2 MS/s：驱动声明合法 ≠ 硬件不丢样；代码层不做二次确认** | ①声明：`RTLSDRBackend.__init__` 的设备字典 `sample_rate_range=(225_001, 3_200_000)`、`capability_status={"sample_rate_range": "declared"}`、`capability_note` 原文「librtlsdr 合法区间（驱动常量）」——来自驱动常量，不是逐台探测。②下发：`RTLSDRBackend._apply_sample_rate` 先 `nearest_sample_rate` 吸附到 11 个离散档、再 `_clamp_sample_rate` 做死区/越界钳位，最后 `self._sdr.sample_rate = clamped`；只有赋值抛异常才返回 False。③回报：`RTLSDRBackend._resolve_applied_sample_rate` 用请求值按「吸附 + 钳位」推算生效值，**不读回设备**。④能力口径：`mbdsdr_ai/device_capabilities.py` 的 `STATUS_DECLARED` 文案是「声明支持，未验证」，`check_range` 对 declared 只做范围比较（3.2M 落在声明区间内即判通过）。⑤本机吞吐实测（见 L63，请求 2.4 MS/s，非 3.2 档）：同步块读 **2.27–2.36 MS/s**、异步 **2.370–2.398 MS/s**、产品路径 ring 供给 **2.355–2.403 MS/s** | **代码层行为已核实（单测 + 假驱动 + 源码）**：接受 3.2 MS/s 时全链路不报错、无失败事件；生效值按吸附/钳位推算。**硬件丢样未单独实测**：3.2 MS/s 档没有跑过 `capture_throughput.py`（该仪器当前固定请求 2.4 MS/s，未暴露速率参数）。**推断（非实测）**：若该机 2.4 档的供给上限 2.27–2.40 MS/s 在 3.2 档不变，则请求 3.2 MS/s 已高于供给能力，预期出现源端缓冲溢出/丢样——此推断在真机 3.2 档复跑前**不得**写成「已确认丢样」，也不得反向写成「无丢样」。**与面板持久标记的关系**：`desktop/device_panel.py::_on_connect_clicked` 的「本次能力未校验（采样率 X Hz）」只在来源缺失（`verdict is None`）时出现；RTL 是 `declared`，判定为通过，**不会触发该标记**——这正是本条必须单独落账的原因 | **用户自查现象（判据模板，不是本仓实测结论）**：把采样率切到 3.2 MS/s 后，若出现下列任意一条，优先怀疑「该档超出本机稳定供给」而非信号/天线问题：① 音频周期性断续或咔嗒（缓冲欠载），同一频点在 2.4 MS/s 下正常；② 数字模式（FT8 / ADS-B / APRS）CRC/FCS 失败率相对 2.4 档明显升高、成功条数下降；③ 瀑布图/频谱出现**规律性**缺口或水平条纹（与被丢弃的 URB 块同周期），而不是随机噪声起伏；④ 可量化项：`ring.dropped_total()` / `capture_throughput.py` 的 `pilot_drop_pct` 在 3.2 档高于 2.4 档（这是本仓可复跑的判据；当前仪器请求速率固定 2.4 MS/s，复跑 3.2 档前需先让仪器按 3.2 MS/s 请求）。**处置口径**：先降回 2.4 MS/s 或更低档对照，再判断是不是设备/驱动上限；不要在没有对照的情况下把问题归给解码器或天线 | 真机独占（关闭 SDR++/SDR#/rtl_tcp 等占用），同一根 RTL：先用现状仪器复跑 `python scripts\hw_acceptance\capture_throughput.py --seconds 6 --blocks 262144 --modes product,sync_only,async` 记录 2.4 档基线；再让仪器按 3.2 MS/s 请求（当前脚本 `FS` 固定 2.4e6，需支持速率参数后才能跑该档）复跑同一命令，比较 `pilot_drop_pct` / `pilot_captured_s` / `ring.dropped_total()`。通过判据：3.2 档与 2.4 档丢样同阶且音频/解码无可见退化；不通过判据：丢样显著升高或音频/解码退化——此时本条保持「可能丢样、代码不二次确认」口径，并在面板/文档继续按「声明支持，未验证」表述，**不得**把 3.2 MS/s 写成「已验可用」 |
+
+## 附 W：claim 台账历史遗留「无凭据 claim」的处置口径（2026-11-13，claim 台账线追加）
+
+**一句话结论：不给缺 `token_sha256` 的老 claim 开「凭 owner 名 release」的后门——凭名字判身份等于没有判据；这类 claim 只能等 TTL 自然过期，过期后走正常 `takeover`（三条判据 + 理由）。**
+
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
+| --- | --- | --- | --- | --- |
+| L65 | **历史遗留无凭据 claim（`current` 缺 `token_sha256`）：等 TTL，不开名字释放后门** | ①写方：`scripts/file_claim.py::_marker_payload` 只在拿到 token 时写 `token_sha256`，早期 claim 没有该字段。②读方均**单条降级、原因可读**，不判死整本台账：`release` 对无凭据 claim 一律拒（不能凭 owner 名放行）；`takeover` 对「持有者无 token」跳过「同 owner 带 token 拒绝」那一条检查；`legacy-token-repair` 要求 token，否则可读拒绝。③P2 之外的旁证：`pid_dead_or_reused` 恒真导致正常持有被抢，说明「凭名字/凭猜测判身份」会造出真实事故 | **2026-11-13 03:52 快照：`claims.json` 的 `current` 缺 `token_sha256` 的记录 67 条；按 `max(acquired_at, heartbeat_at) + ttl_min*60` 计算，67 条全部已过 TTL，最晚一条到期 2026-11-12 23:14:44**——即「最坏要等到几点」的答案是「已经过去，无需再等」。规则：过期前该文件归持有方，任何线不得接管；过期后按正常 takeover 走（三条判据 + 理由），仍**不得**以「我知道 owner 是谁」为由释放 | 复跑计数（只读，不改台账）：`python -c "import json,datetime,pathlib;d=json.loads(pathlib.Path(r'D:\mbdsdr\.locks\claims.json').read_text(encoding='utf-8'));now=datetime.datetime.now().timestamp();rows=[];[rows.append((max(float(v['current'].get('acquired_at') or 0),float(v['current'].get('heartbeat_at') or v['current'].get('acquired_at') or 0))+float(v['current'].get('ttl_min') or 0)*60,k)) for k,v in d['claims'].items() if isinstance(v.get('current'),dict) and not v['current'].get('token_sha256')];rows.sort();print('N=',len(rows),'未过期=',sum(1 for e,_ in rows if e>now),'最晚=',datetime.datetime.fromtimestamp(rows[-1][0]).strftime('%Y-%m-%d %H:%M:%S') if rows else None)"`。通过判据：未过期数只减不增，且没有任何代码路径能凭 owner 名释放无凭据 claim |
+
+## 附 X：工具审计账本容量上限与查询入口（2026-11-14，审计账本轮转线追加）
+
+**一句话结论：工具审计账本按 8 MiB 切文件、保留 5 份（当前 + 4 个备份）且不超过 180 天，单账本磁盘占用硬上限 40 MiB；查询只走 `query_audit_events()` / `AuditLog.query()` 一个入口，给时间范围就跨轮转文件取，调用方不需要知道 `.1`/`.2` 的存在。轮转与并发写由 `<ledger>.lock` 上的操作系统文件锁串行化，两个进程同写不丢行、不出半行。**
+
+| 项 | 值 / 行为 | 依据 |
+| --- | --- | --- |
+| 轮转条件 | **写前**当前文件 `>= 8 MiB` 才轮转（`AUDIT_LOG_MAX_BYTES`）；单文件最坏为 8 MiB + 一行 | `mbdsdr_ai/tool_guard.py` 常量 + `rotating_jsonl.RotatingJsonlLog.append_line` |
+| 切法（不丢记录） | 删最旧备份 → 依次改名后移 → 当前文件改名 `.1`；**不截断、不覆盖未到期备份** | 同上 `_rotate`；反证见下行 |
+| 反证 | 把 `_rotate` 改成「直接截断当前文件」：`tests/test_audit_log_rotation.py` **3 条红**（轮转前后的记录查不到），并发写场景 300 条只剩 16 条 | 本轮实跑，恢复后 5 passed |
+| 保留策略 | 份数：当前 + 4 份备份（`AUDIT_LOG_KEEP_FILES=5`）；天数：备份 mtime 早于 180 天在下次轮转时删除（`AUDIT_LOG_RETENTION_DAYS=180`）；两者**先到者**生效 | 同上 |
+| 磁盘占用上限 | **40 MiB / 账本**（`AUDIT_LOG_DISK_CAP_BYTES = 8 MiB × 5`）。TX 审计账本另算（50 MB × 10 ≈ 500 MB，见附 G），两份账本各守各的上限 | 同上 + `tx_guard.TX_AUDIT_*` |
+| 查询入口 | `tool_guard.query_audit_events(start, end, path=None)`；实例侧 `AuditLog.query(start, end)`。`start`/`end` 接受 epoch 秒、`datetime`、ISO-8601 字符串，闭区间，`None` 不限；返回 `(事件, 坏行数)`；按 `timestamp` 排序 | `mbdsdr_ai/tool_guard.py`、`mbdsdr_ai/rotating_jsonl.py:read_events` |
+| 并发写（两个进程同写） | 「判大小 → 轮转 → 追加」整段在 `<ledger>.lock` 的 OS 文件锁内完成（Windows `msvcrt.locking` / POSIX `fcntl.flock`）；等不到锁按超时处理——工具审计账本 fail-open（跳过本次写入，但**漏记要计数**，见下节），TX 账本 fail-closed（拒绝发射） | `rotating_jsonl.file_lock`；`tests/test_audit_log_rotation.py::test_concurrent_writers_no_partial_or_lost_lines`（2 进程 × 150 条，300 条全在、无坏行） |
+| 读侧并发 | 查询**不加写锁**：轮转是改名，读到正在写的最后一行可能是半行；这类行计入返回值的「坏行数」，不猜不补 | `read_events` 的 `skipped` |
+| 与 TX 审计的关系 | 轮转/保留/文件锁只有一份实现（`mbdsdr_ai/rotating_jsonl.py`），`TxAuditLog` 与 `AuditLog` 都在用；TX 的 fail-closed 语义、token 打码、计数器仍在 `tx_guard`，未搬动 | 本线重构，`tests/test_tx_audit.py` 全绿 |
+| 已知边界 | ① 跨进程 rename 与同文件追加在 Windows 本地盘上实测无丢行；网络盘 / 同步盘（OneDrive、SMB）未验，那里的 rename 原子性不保证。② 查询以事件自带 `timestamp` 为准，系统时钟回拨会让排序与范围过滤失真（账本本身不改正时钟）。③ 180 天清理依赖备份文件的 mtime，被外部工具 touch 过会延寿。④ 账本未开启（`MBDSDR_AUDIT_LOG` 未设）时不存在任何账本，本附录的容量约束只在开启后成立 | 本轮实测范围 |
+| 复跑判据 | `python -m pytest tests/test_audit_log_rotation.py tests/test_tx_audit.py -q`（5 + 79 passed）；并发那条用 `multiprocessing` spawn 起两个真实进程 | 本轮实跑 |
+
+### 附 X.1：fail-open 的漏记计数与界面可见（2026-11-14，审计漏记可见线追加）
+
+**一句话结论：工具审计账本写不进时仍然 fail-open（不阻断工具调用），但每次漏记都会在账本之外的独立健康文件里 +1，并记录最近一次的时刻与原因（锁超时 / 磁盘满 / 权限 / 其他）。累计条数有统一查询入口，达到阈值（当前是 1 条）时桌面端状态栏常驻显示，不再只留一行 GUI 看不见的 stderr。**
+
+| 项 | 值 / 行为 | 依据 |
+| --- | --- | --- |
+| 计数落点 | `~/.mbdsdr/audit_health.json`（`MBDSDR_AUDIT_HEALTH` 可覆盖）。**独立文件 + 独立 `<路径>.lock`**，不写进那个写不进去的账本——账本的锁/权限故障不会连带健康文件 | `mbdsdr_ai/audit_health.py::candidate_paths` |
+| 一起失效时的退路 | 用户目录写不进 → 系统临时目录（`%TEMP%/mbdsdr/audit_health.json`）；两处都写不进 → 留在本次会话内存，界面仍显示；下次任一落点可写时**补记**这些增量 | `note_audit_drop` 的候选路径循环 + `_MEM.pending` |
+| 记什么 | `dropped`（累计，只增不减）、`last_at`/`last_iso`（最近时刻）、`last_reason`/`last_reason_text`（`lock_timeout` / `disk_full` / `permission` / `other`）、`last_detail`、`last_ledger`、`by_reason`（按原因分组）、`state`（`ok` / `unknown`） | `audit_drop_snapshot()` 返回值 |
+| 计数文件读不到时 | 文件存在但损坏/无权限读 → `state="unknown"` 且强制可见，界面显示「历史漏记状态未知」（若本次会话另有漏记，附「本次会话已漏记 N 条」）。**绝不显示 0 条**：0 会被读成「审计一直正常」 | `audit_health._read_file` 三态（`ok`/`missing`/`unreadable`）、`audit_alarm.alarm_text` |
+| 查询入口（一个） | `python -m mbdsdr_ai.audit_health` 输出 JSON；代码内 `audit_drop_count()` / `audit_drop_snapshot()`；实例侧 `AuditLog.health()` | `mbdsdr_ai/audit_health.py::_main` |
+| 界面可见 | 阈值 `AUDIT_DROP_VISIBLE_THRESHOLD = 1`（漏一条就显示，审计是「调用过就该有记录」的承诺）。`desktop/main.py` 启动时把 `audit_alarm` 的常驻标签挂到状态栏右侧，每 15 s 读一次健康文件；计数为 0 隐藏，命中显示「审计漏记 N 条 · 最近原因 · 时刻」，tooltip 给按原因分组、计数文件路径与查询命令 | `desktop/audit_alarm.py`、`desktop/main.py`（`install_audit_alarm`） |
+| 为什么 audit 是 fail-open | 工具审计记录的是**已经发生**的调用。为留痕而阻断工具，是用「现在不能用」换「以后能查」，代价与收益倒挂；审计面自身故障应降级，不该成为工具链的单点。失效由计数 + 状态栏可见兜住 | `tool_guard.AuditLog` 类文档字符串 |
+| 为什么 TX 是 fail-closed（**不是待统一项**） | TX 账本记录的是**即将发出的射频能量**。没有账本就无法证明谁在何时发了什么，这类不可逆操作必须先有账、后发射。把 TX 改成 fail-open 等于允许「无记录发射」，把 audit 改成 fail-closed 等于让审计故障阻断所有工具——两个方向都不许 | `tx_guard.TxAuditLog.write`（失败抛 `TxAuditError`）；`tests/test_audit_health.py::test_tx_audit_remains_fail_closed` |
+| 判据（锁超时） | 同进程另持账本锁 + `lock_timeout=0.05` → `record()` 后 `dropped == 1`、`last_reason == "lock_timeout"`、时刻非空；健康文件原文里同样是 1；释放锁再写成功，`dropped` 仍为 1 | `tests/test_audit_health.py::test_lock_timeout_lands_in_health_file_not_only_stderr`、`..._count_survives_ledger_recovery` |
+| 判据（磁盘满 / 权限） | 账本追加抛 `OSError(ENOSPC)` → 原因 `disk_full`；抛 `EACCES` → 原因 `permission`；恢复后计数不变 | `test_disk_full_counts_and_reason_is_queryable`、`test_permission_denied_counts_and_reason_is_queryable` |
+| 判据（健康文件也写不进） | 父路径是普通文件 → 建目录失败：本次会话 `dropped == 1`、`visible == True`；换到可写路径后下一次写入把积压的 2 条一并补记 | `test_unwritable_health_file_still_visible_in_session`、`test_pending_drops_are_flushed_on_next_success` |
+| 判据（跨进程查询） | 子进程执行 `python -m mbdsdr_ai.audit_health`，读到同一计数与原因 | `test_query_entry_reports_cumulative_count_in_new_process` |
+| 界面端到端判据（真漏记） | 走生产路径造一次锁超时 → 状态栏子树里能找到告警标签且 `isVisible()`，文案同时含「审计漏记 1 条」、原因「等不到账本写锁（超时）」、ISO 时刻；账本恢复写入后，标签仍在、文案仍是 1 条 | `tests/test_audit_alarm.py::test_e2e_real_lock_timeout_appears_and_survives_recovery`（定时器 40ms 真实跑一拍） |
+| 界面端到端判据（启动即有历史） | 启动前计数文件里已有 3 条 → `install` 返回时（不等轮询）状态栏就显示「审计漏记 3 条 · 磁盘空间不足 · 2026-11-14T09:05:06+08:00」 | `test_e2e_startup_with_history_shows_immediately` |
+| 界面端到端判据（计数文件读不到） | 计数文件是坏 JSON → 标签可见、文案含「历史漏记状态未知」，且**不含**「审计漏记 0 条」 | `test_e2e_unreadable_count_file_shows_unknown_not_zero` |
+| 反证（摘掉挂载） | 把 `install_audit_alarm` 里的 `bar.addPermanentWidget(label)` 摘掉 → 上面三条全红（`statusBar().findChild(QLabel, "audit_drop_alarm")` 为 None） | 本轮实跑：3 failed；恢复后 18 passed |
+| 反证 | 把 `AuditLog.record` 的异常分支改回「只打 stderr」：`tests/test_audit_health.py` 10 条里 **5 条红**（读的是健康文件原文，不读内存：计数为 0 或文件不存在）；恢复后全绿 | 本轮实跑（5 failed, 5 passed → 恢复后 45 passed） |
+| 已知边界 | ① 健康文件记录的是**本机累计**，不按账本路径分组（`last_ledger` 只保留最近一个）；多账本场景下 `by_reason` 是合计。② 健康文件损坏时先改名 `<path>.corrupt` 再按 0 起算，旧计数需人工从副本恢复。③ 计数文件本身也在用户磁盘上：整块盘写满且临时目录同样不可写时，只有本次会话内存可见（界面仍显示，重启归零）——这是「至少别完全消失」的下限，不冒充持久化。④ 界面轮询 15 s，别的进程刚发生的漏记最迟一个轮询周期后出现 | 本轮实测范围 |
+| 复跑判据 | `python -m pytest tests/test_audit_health.py tests/test_audit_alarm.py tests/test_tx_audit.py -q`（39 passed） | 本轮实跑 |
+
+## 附 Y：后端设备读仍无超时（Pluto IIO / bladeRF；2026-11-18，Task 93）
+
+**一句话结论：RTL-SDR 的环缓冲生产线程已改为有界读**〔证：`18d1a06b` — `mbdsdr_ai/sdr_backend.py:1637` — `self._last_read_reason`〕**（超时置 `stalled` + `last_read_reason`，见 Task 91/92），但 PlutoSDR 的 `buffer.refill()` 与 bladeRF 的 `bladerf_sync_rx` 仍未加超时；本轮只登记，未修改，不得宣称「所有后端读都已不阻塞」。**
+
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 / 解除条件 |
+| --- | --- | --- | --- | --- |
+| L66 | **PlutoSDR IIO 读无超时：`iio.Buffer.refill()` 可永久阻塞** | `mbdsdr_ai/sdr_backend.py::PlutoSDRBackend._read_samples_iio`（`self._buffer.refill()`；注释原文「buffer.refill() 阻塞直到填充满」）。`read_samples` 上层只捕获异常转 `status.error`，没有等待上限 | **`not_verified`**：真机未验；代码审计确认该调用无 timeout 形参。本轮 Task 91–93 **不改** | 真机（ADALM-PLUTO）断开/停流瞬间调用 `read_samples`，确认是否卡住；解除需给 IIO 读套有界等待（与 `bounded_read` 同机制）并在假设备上钉 pin「超时置 stalled」 |
+| L67 | **bladeRF 同步读无超时：`bladerf_sync_rx` 依赖驱动自身超时，本仓未设上界** | `mbdsdr_ai/bladerf_params.py::BladeRFBackend.read_samples`（`self._lib.bladerf_sync_rx(...)`；`bladerf_sync_config` 的 `timeout_ms` 只影响驱动侧缓冲，不是调用方保证） | **`not_verified`**：真机未验；无仓库层等待上限。本轮 Task 91–93 **不改** | 真机 bladeRF 拔线/停流时调用 `read_samples` 记录实际返回耗时；解除需在调用侧加有界等待或显式短 `timeout_ms` + 超时原因，并用假设备测试锁死 |
+
+> 口径：本附录只登记，不代表缺陷已被处理；`stalled` / `last_read_reason` 目前只覆盖 RTLSDR 环缓冲与兜底同步读。Pluto / bladeRF 的读停顿在修好前仍可能把调用方线程拖住，任何「已全部有界」的表述都属越界宣称。
+
+
+
+
+
 

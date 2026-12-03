@@ -3,21 +3,24 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/home_shell.dart';
+import 'app/station_controller.dart';
 import 'app/theme.dart';
 import 'audio/file_player.dart';
 import 'audio/platform_pcm_sink.dart';
+import 'gnss/usb_gnss_controller.dart';
+import 'gnss/usb_serial_port.dart';
 import 'l10n/gen/app_localizations.dart';
+import 'models/satellite.dart';
 import 'services/chat_session_store.dart';
-import 'services/orientation_service.dart';
+import 'services/device_gateway_status_controller.dart';
 import 'services/radio_controller.dart';
 import 'services/recording_store.dart';
-import 'services/sensor_gateway_service.dart';
 import 'services/settings_service.dart';
 
 // ============================================================================
 // MBDSDR 移动端入口
 //   * 启动：先初始化绑定 → SharedPreferences 取普通 KV → 读设置 → 建射频控制器；
-//   * 提供者：SettingsService / RadioController 两个 ChangeNotifier；
+//   * 提供者：SettingsService / RadioController / DeviceGatewayStatusController；
 //   * 音频：PlatformPcmSink（MethodChannel mbdsdr/audio）注入 RadioController，
 //     由控制器在 connect 成功后 start、断开/dispose 时释放；
 //   * 会话恢复：启动时把上次频率/模式/音量/静音通过 applySession 灌给控制器；
@@ -36,12 +39,9 @@ Future<void> main() async {
   );
   await settings.load();
 
-  // 全应用唯一姿态源：天空页只订阅，网关上报也只订阅这一份真实传感器。
-  final OrientationService orientation = ImuOrientationService();
-  final SensorGatewayService sensorGateway = SensorGatewayService(
-    settings: settings,
-    orientation: orientation,
-  );
+  // 桌面状态是应用级单一真值：HomeShell 与设置页只消费此 controller。
+  final DeviceGatewayStatusController desktopStatusController =
+      DeviceGatewayStatusController(settings: settings);
 
   // AI 多会话存储：与桌面同形的 JSON 文档，存进同一个 KvStore。
   final ChatSessionStore chatSessionStore = ChatSessionStore(
@@ -54,6 +54,23 @@ Future<void> main() async {
   // 录音文件库（应用文档目录/recordings/）与文件回放器（复用 mbdsdr/audio 通道）。
   final RecordingStore recordingStore = RecordingStore();
   final FilePlayer filePlayer = FilePlayer();
+  final UsbGnssController usbGnssController = UsbGnssController(
+    port: PlatformUsbSerialPort(),
+  );
+  // 天空、指天与 AI 共用同一有效测站状态；手填设置变化也会立即重新仲裁。
+  final StationController stationController = StationController(
+    usbGnss: usbGnssController,
+    desktopGateway: desktopStatusController,
+    manualStationNotifier: settings,
+    manualStationProvider: () => settings.hasManualStation
+        ? Station(
+            lat: settings.stationLat!,
+            lon: settings.stationLon!,
+            alt: settings.stationAlt!,
+          )
+        : null,
+  );
+  usbGnssController.start();
   final RadioController radioController = RadioController(
     sink: pcmSink,
     recordingsDirProvider: () => recordingStore.recordingsDir(),
@@ -93,12 +110,17 @@ Future<void> main() async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider<SettingsService>.value(value: settings),
-        Provider<OrientationService>.value(value: orientation),
-        ChangeNotifierProvider<SensorGatewayService>.value(
-          value: sensorGateway,
+        ChangeNotifierProvider<DeviceGatewayStatusController>.value(
+          value: desktopStatusController,
         ),
         ChangeNotifierProvider<ChatSessionStore>.value(value: chatSessionStore),
         ChangeNotifierProvider<RadioController>.value(value: radioController),
+        ChangeNotifierProvider<UsbGnssController>.value(
+          value: usbGnssController,
+        ),
+        ChangeNotifierProvider<StationController>.value(
+          value: stationController,
+        ),
         Provider<RecordingStore>.value(value: recordingStore),
         Provider<FilePlayer>.value(value: filePlayer),
       ],
@@ -107,25 +129,8 @@ Future<void> main() async {
   );
 }
 
-class MbdsdrApp extends StatefulWidget {
+class MbdsdrApp extends StatelessWidget {
   const MbdsdrApp({super.key});
-
-  @override
-  State<MbdsdrApp> createState() => _MbdsdrAppState();
-}
-
-class _MbdsdrAppState extends State<MbdsdrApp> {
-  @override
-  void dispose() {
-    // 这些服务由 main 以 .value 注入，Provider 不负责销毁；应用卸载时统一释放。
-    try {
-      context.read<SensorGatewayService>().dispose();
-    } catch (_) {}
-    try {
-      context.read<OrientationService>().dispose();
-    } catch (_) {}
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {

@@ -1,8 +1,9 @@
 # python.exe 原生崩溃取证（2026-11-05）
 
+> 证据状态：E4——本文件数字未逐条绑定原始件/复跑命令，引用前须复核（判据见 docs/evidence-standard.md）。
 > 本篇结论未经 commit 取证，引用前须复核（判据见 `scripts/verify_claims.py`；补齐四元组 `<结论> — <hash> — <path>:<line> — <改动后字面量>` 后可摘除本行）。
 
-**结论一句话**：不是单条用例的确定性崩溃，也不是显卡/平台插件问题；直接崩溃点是 PySide6 绑定层空指针解引用（`pyside6.abi3.dll+0x1c91e`，落在导出符号 `PySide::SignalManager::retrieveMetaObject(PyObject*)` 的 +0xAA 处）；同一时段反复伴随**系统级提交内存耗尽**（WER 2004：python.exe 单进程 17–28 GB、同一时刻两个 python.exe 合计 28.8 GB，本机 commit 上限 38.1 GB）——因果链"OOM→空指针"是机制推断，未证实。隔离条件下复现率 **0/44**（未复现）。防线（Qt 测试跨进程互斥锁 + 提交内存看门狗）已落地并**逐项验证生效**。
+**结论一句话**：不是单条用例的确定性崩溃，也不是显卡/平台插件问题；直接崩溃点是 PySide6 绑定层空指针解引用（`pyside6.abi3.dll+0x1c91e`，落在导出符号 `PySide::SignalManager::retrieveMetaObject(PyObject*)` 的 +0xAA 处）；同一时段反复伴随**系统级提交内存耗尽**（WER 2004：python.exe 单进程 17–28 GB、同一时刻两个 python.exe 合计 28.8 GB，本机 commit 上限 38.1 GB）——因果链"OOM→空指针"是机制推断，未证实。隔离条件下复现率 **0/44**（未复现）。防线（Qt 测试跨进程互斥锁 + 提交内存看门狗）已落地并**逐项验证生效**。〔证：`11472b89` — `tests/conftest.py:689` — `# 防线 2：单进程提交内存看门狗`〕
 
 ---
 
@@ -376,7 +377,7 @@ python -u scripts\tool_param_fuzz.py --only feldhell_decode psk31_decode rtty_de
 | --- | --- | --- | --- | --- | --- |
 | 基线 | 无 | 0 | 无 | **1 条** | 中断被吞，事件循环继续；退出靠别的回调 |
 | ① | `eventFilter` 外层 `try/except BaseException: return False` | 0 | 无 | 1 条（最小控件上 0 条） | 机制可行（异常不再出界），但**只覆盖 `eventFilter`**，覆盖不到其它回调；且本轮**未落地**——`desktop/main_window.py` 是另一条线的未提交改动，按纪律不动 |
-| ② | `desktop/main.py::_install_sigint_graceful_quit()`：`signal.SIGINT` 只置标志 + 0.2 s `QTimer` 调 `app.quit()` | **0** | **无** | **0 条** | **已落地**（仅入口文件）；同时消除“中断吃掉退出回调 → Ctrl+C 没反应/卡死” |
+| ② | `desktop/main.py::_install_sigint_graceful_quit()`：`signal.SIGINT` 只置标志 + 0.2 s `QTimer` 调 `app.quit()` | **0** | **无** | **0 条** | **已落地**（`10efa40c`，仅入口文件）；同时消除“中断吃掉退出回调 → Ctrl+C 没反应/卡死” |
 
 ②的其它行为：`pythonw`/打包版无控制台 → 收不到 SIGINT，行为不变；只在 `python desktop/main.py` 的开发场景生效。
 

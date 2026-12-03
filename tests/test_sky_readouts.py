@@ -31,6 +31,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
+sys.path.insert(0, os.path.join(_ROOT, "tests", "fixtures"))
 
 import math  # noqa: E402
 
@@ -44,10 +45,12 @@ from rf_sky_view import (  # noqa: E402
     RFSkyView, format_angle_deg, format_azimuth, format_arcmin, format_arcsec,
     format_distance_au, format_distance_km, format_magnitude, format_percent,
     format_speed_kms, format_utc_time, format_local_time, format_hms_ra,
-    format_view_axis, local_sidereal_time_deg, star_catalog_credit_text,
+    format_dms_deg, format_view_axis, format_view_axis_human,
+    local_sidereal_time_deg,
+    star_catalog_credit_text,
     format_satellite_description, compass_point,
 )
-from mbdsdr_ai.decoders import BUILTIN_TLE  # noqa: E402
+from tle_samples import ISS_TLE, NOAA19_TLE, TEST_TLE  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from mbdsdr_ai import orbit  # noqa: E402
 from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
@@ -56,8 +59,8 @@ from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
 LAT, LON = 43.9, 125.3
 ISS = "ISS (ZARYA)"
 NOAA19 = "NOAA 19"
-LINE1_ISS, LINE2_ISS = BUILTIN_TLE[ISS]
-LINE1_N19, LINE2_N19 = BUILTIN_TLE[NOAA19]
+LINE1_ISS, LINE2_ISS = ISS_TLE
+LINE1_N19, LINE2_N19 = NOAA19_TLE
 
 # 与快转用例同一锚点：ISS 仰角≈55°，避免地平附近的折射/几何退化
 UNIX = 1790532300.0
@@ -223,6 +226,8 @@ class TestSatelliteReadouts:
         # 内部值本身也必须是当帧后端值（不是缓存/上一帧）
         assert abs(obj.elevation_deg - el) < 1e-9
         assert abs(obj.azimuth_deg - az) < 1e-9
+        # 距离也落字段（全精度），信息卡不再依赖文案正则
+        assert obj.range_km == km
 
         # 对象文案（视图快转重算与 tracker 同一口径）逐项对拍
         desc = obj.description or ""
@@ -249,9 +254,66 @@ class TestSatelliteReadouts:
         # UTC 与本地（+08:00）确实不同：证明行里标的 UTC 不是本地时间
         local = format_local_time(rise_u, ZoneInfo("Asia/Shanghai"), "%H:%M")
         assert local != expect
-        # 源码锁：行标签必须写明 UTC
-        src = inspect.getsource(RFSkyView._draw_picked_info)
-        assert "Rise/Set (UTC)" in src
+        # 真实渲染锁：卡里画出来的是 UTC 时刻，不是本地时刻
+        v._hovered_object = obj
+        rec = _TextRecorder()
+        v._draw_picked_info(rec)
+        assert "升起/落下 (UTC)" in rec.texts
+        joined = "\n".join(rec.texts)
+        assert f"升 {format_utc_time(rise_u)}" in joined
+        assert format_local_time(rise_u, ZoneInfo("Asia/Shanghai"),
+                                 "%H:%M") not in joined
+
+
+    def test_missing_distance_is_dash_not_zero(self, sky):
+        """文案里没有「距离 X km」时，卡片不许把未知写成 0.00 km。"""
+        v, _ = sky
+        obj = rsv.SkyObject(
+            name="TEST-NO-DIST", azimuth_deg=180.0, elevation_deg=45.0,
+            obj_type="satellite",
+            description="仰角 45.0° · 径向速度 1.0 km/s")
+        v._build_selected_info(obj)
+        assert v._selected_info["dist_km"] is None, \
+            "读不到距离时必须返回 None，不能用 0.0 冒充"
+        v._hovered_object = obj
+        rec = _TextRecorder()
+        v._draw_picked_info(rec)
+        joined = "\n".join(rec.texts)
+        assert "0.00 km" not in joined, "缺距离时信息卡不许写 0.00 km"
+
+
+    def test_range_field_wins_over_description_text(self, sky):
+        """range_km 字段是主路径：文案缺失或带旧值时卡片仍读真值。"""
+        v, _ = sky
+        obj = rsv.SkyObject(
+            name="TEST-RANGE-FIELD", azimuth_deg=180.0, elevation_deg=45.0,
+            obj_type="satellite",
+            description="仰角 45.0° · 距离 999.99 km · 径向速度 1.0 km/s",
+            range_km=412.3456)
+        v._build_selected_info(obj)
+        assert v._selected_info["dist_km"] == 412.3456, \
+            "有 range_km 时不许退回文案正则"
+        v._hovered_object = obj
+        rec = _TextRecorder()
+        v._draw_picked_info(rec)
+        joined = "\n".join(rec.texts)
+        # 卡片距离行画的是字段值（412.35）；描述原文那句仍按对象自述显示，
+        # 不在这条断言里——两者在真实喂入路径同源（同一个 state 快照）。
+        assert "412.35 km" in joined, joined
+
+
+    def test_missing_aliases_shows_dash(self, sky):
+        """无别名时不许留空白的「又名：」，要和距离一样给占位。"""
+        v, _ = sky
+        obj = rsv.SkyObject(
+            name="TEST-NO-ALIAS", azimuth_deg=180.0, elevation_deg=45.0,
+            obj_type="satellite", description="")
+        v._build_selected_info(obj)
+        v._hovered_object = obj
+        rec = _TextRecorder()
+        v._draw_picked_info(rec)
+        joined = "\n".join(rec.texts)
+        assert "又名：—" in joined, f"缺别名时必须写占位，实测：{joined!r}"
 
 
 def _parse_km(obj):
@@ -361,7 +423,7 @@ class TestPassPanelReadouts:
         row = rows[0]
         peak = float(row["peak_unix"])
         name = str(row["name"])
-        st = _state_at(name, *BUILTIN_TLE[name], peak)
+        st = _state_at(name, *TEST_TLE[name], peak)
         assert st is not None
         true_el = float(st["elevation"])
 
@@ -374,50 +436,137 @@ class TestPassPanelReadouts:
         assert row["rise"] == format_utc_time(peak, "%H:%M:%S")
 
     def test_pass_panel_labels_and_single_formatter(self):
-        src = inspect.getsource(RFSkyView._draw_passes_panel)
-        assert "未来过境" in src
-        # 窗口来自用户设置，标题不许写死 24h（否则 6h 窗口仍显示「24h」）
-        assert "24h" not in src
-        assert "_pass_window_hours" in src
-        assert "峰值(几何)" in src
-        assert "format_angle_deg(" in src
-        assert ":4.0f} deg" not in src
+        # 真实渲染：注入 6h 窗口，标题必须跟着变成 6h（写死 24h 会立刻红）
+        v = RFSkyView()
+        v._upcoming_passes = [{"name": "ISS", "rise": "12:00:00",
+                               "max_alt": 30.0}]
+        v._pass_gate_deg = 10.0
+        v._pass_show_low = False
+        v._pass_window_hours = 6.0
+        rec = _TextRecorder()
+        v._draw_passes_panel(rec)
+        texts = "\n".join(rec.texts)
+        assert "未来过境 6h" in texts
+        assert "24h" not in texts
+        assert "峰值≥10°" in texts
+        assert "峰值(几何)" not in texts
+        # 行内角度走唯一格式化器：30.0°，不是 "30 deg"
+        assert "30.0°" in texts
+        assert all(" deg" not in t for t in rec.texts), rec.texts
 
 
 # ---------------------------------------------------------------------------
-# 6. 单位标注 + 格式化单点实现（绘制源核查）
+# 6. 单位标注 + 格式化单点实现（按渲染结果核查）
 # ---------------------------------------------------------------------------
+class _TextRecorder:
+    """假画家：记录所有 drawText 的字符串，其余绘制调用空操作。"""
+
+    def __init__(self):
+        self.texts = []
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+    def drawText(self, *args):  # noqa: N802 (Qt 命名)
+        for arg in args:
+            if isinstance(arg, str):
+                self.texts.append(arg)
+                return
+
+
 class TestSingleFormatterAndUnitLabels:
-    def test_picked_satellite_card_units(self):
-        src = inspect.getsource(RFSkyView._draw_picked_info)
-        assert "Magnitude (mag)" in src
-        assert "Distance (km)" in src
-        assert "Rise/Set (UTC)" in src
-        assert "Az/Alt 几何 (Az 0°=N)" in src
-        assert "format_azimuth(" in src
-        assert "format_angle_deg(" in src
-        assert "format_hms_ra(" in src and "format_dms_deg(" in src
-        # 不再有本地拼的度分秒/秒级 UTC
-        assert '"°{m:02d}' not in src
-        assert 'strftime("%H:%M")' not in src
+    def test_picked_satellite_card_units(self, sky):
+        """渲染选中卫星卡，逐行核对「标签 + 与格式化函数一致的显示值」。"""
+        v, _trk = sky
+        obj = next(o for o in v._objects if o.name == ISS)
+        v._build_selected_info(obj)
+        info = v._selected_info
+        assert info["rise"] is not None and info["set"] is not None
+        # 用可控读数钉住每一行的显示值，避免依赖后端偶然数值
+        info["mag"] = 1.23
+        info["ra"] = 123.456
+        info["dec"] = -45.678
+        v._hovered_object = obj
 
-    def test_body_card_units(self):
-        src = inspect.getsource(RFSkyView._draw_body_info)
-        assert "Magnitude (mag)" in src
-        assert "Rise/Set (UTC)" in src
-        assert "Az/Alt (视/几何, Az 0°=N)" in src
-        assert "format_azimuth(" in src
-        # 高度角统一走 _format_alt_pair（内部仍只调 format_angle_deg 单点实现）
-        assert "_format_alt_pair(" in src
-        assert "format_hms_ra(" in src and "format_dms_deg(" in src
+        rec = _TextRecorder()
+        v._draw_picked_info(rec)
+        texts = rec.texts
 
-    def test_status_card_states_utc_and_local_offset(self):
-        src = inspect.getsource(RFSkyView._draw_info_overlay)
-        assert "format_utc_time(" in src
-        assert "format_local_time(" in src
-        assert '"本地"' in src
-        assert "format_azimuth(" in src and "format_angle_deg(" in src
-        assert 'deg"' not in src
+        rise_u = _jtime.jd_to_unix(info["rise"])
+        set_u = _jtime.jd_to_unix(info["set"])
+        expect = {
+            "星等 (mag)": format_magnitude(info["mag"]),
+            "距离 (km)": format_distance_km(info["dist_km"]),
+            "升起/落下 (UTC)": f"升 {format_utc_time(rise_u)}   "
+                              f"落 {format_utc_time(set_u)}",
+            "赤经/赤纬": f"{format_hms_ra(info['ra'])}  "
+                        f"{format_dms_deg(info['dec'])}",
+            "方位/高度（几何，0°=北）": f"{format_azimuth(obj.azimuth_deg)}  "
+                                      f"{format_angle_deg(obj.elevation_deg)}",
+        }
+        for label, value in expect.items():
+            assert label in texts, f"信息卡缺少行标签: {label!r}"
+            assert value in texts, (
+                f"信息卡 {label!r} 的显示值不是格式化函数的输出: "
+                f"期望 {value!r}，实际文本 {texts!r}")
+
+        # 方位同时给 16 方位名，高度走统一 ° 格式
+        az_line = expect["方位/高度（几何，0°=北）"]
+        assert compass_point(obj.azimuth_deg) in az_line
+        assert az_line.endswith(format_angle_deg(obj.elevation_deg))
+        # 赤经/赤纬各自走 hms/dms 单点实现（不是本地拼的 °′″）
+        assert "h " in expect["赤经/赤纬"]
+        assert '"' in expect["赤经/赤纬"]
+        # 升降时刻按 UTC 显示（本地时刻不应出现在卡里）
+        assert format_local_time(rise_u) not in texts
+
+    def test_body_card_units(self, engine):
+        """渲染天体卡：行标签与显示值都必须是真实格式化路径的输出。"""
+        v = RFSkyView()
+        v.set_observer(LAT, LON, 0.0)
+        v._picked_body = {"kind": "planet", "key": "moon"}
+        v._build_body_info(v._picked_body)
+        rec = _TextRecorder()
+        v._draw_body_info(rec)
+        texts = rec.texts
+        info = v._body_info
+        assert "星等 (mag)" in texts
+        assert "升起/落下 (UTC)" in texts
+        assert "方位/高度（视/几何，0°=北）" in texts
+        assert format_magnitude(info["mag"]) in texts
+        assert (f"{format_hms_ra(info['ra'])}  "
+                f"{format_dms_deg(info['dec'])}") in texts
+        # 视/几何高度同给，角度只走 ° 单点实现，不出现 "deg"
+        azalt = next(t for t in texts if "几何" in t and "视(" in t)
+        assert "°" in azalt and "ALT" not in azalt
+        assert all(" deg" not in t for t in texts), texts
+
+    def test_status_card_states_utc_and_local_offset(self, engine):
+        """渲染状态卡：UTC 与本地（带偏移）两个时刻都要真的画出来。
+
+        2026-11-06 口径变更：状态卡的 UTC/本地不再读注入的墙钟，而是**统一由
+        TimeEngine 反算**（同一张卡上的 UTC / 本地 / 恒星时 / JD 必须同基）。
+        本用例里引擎被固定在 UNIX（≠ 当前墙钟），因此角标正确显示「模拟」而不是
+        时间源标签——这正是修掉"两个时间基准分叉"后应有的表现。
+        """
+        import datetime as _dt
+        v = RFSkyView()
+        v.set_observer(LAT, LON, 0.0)
+        utc_dt = _dt.datetime.fromtimestamp(UNIX, tz=_dt.timezone.utc)
+        v._time_info = {"utc_time": utc_dt}
+        rec = _TextRecorder()
+        v._draw_info_overlay(rec)
+        texts = rec.texts
+        assert "UTC" in texts
+        assert "本地" in texts
+        # 引擎时刻（= UNIX，模拟）必须画出来，且明确标注不是真实当前时刻
+        assert f"{format_utc_time(utc_dt, '%H:%M:%S')} [模拟]" in texts
+        assert format_local_time(utc_dt) in texts
+        axis = next(t for t in texts if t.startswith("AZ ") and "· ALT " in t)
+        # 专业数值行恢复旧格式：只有一个数值 + 单位，行尾是「°」。
+        assert axis.endswith("°")
+        assert "°" in axis
+        assert all(" deg" not in t for t in texts), texts
 
     def test_no_ad_hoc_numeric_formatting_left(self):
         """全文件只有一套时间/角度格式化（禁止各处自己 strftime/拼度数）。"""
@@ -458,16 +607,86 @@ class TestSpacetimeReadouts:
         assert txt.startswith("AZ 123.4°")
         assert "SE" in txt                 # 16 方位名与度数同给
         assert "ALT 45.0°" in txt
+        assert txt.endswith("°")            # 旧格式：专业行不带中文括注
         assert "几何" not in txt             # 口径在行标签上，不重复塞进值里
+        assert "（" not in txt               # 中文说明已移到独立人话行
 
-    def test_card_rows_use_single_fact_source(self):
-        src = inspect.getsource(RFSkyView._draw_info_overlay)
-        assert '"恒星时"' in src
-        assert "local_sidereal_time_deg(" in src and "_current_jd(" in src
-        assert '"视轴(几何)"' in src and "format_view_axis(" in src
-        assert '"星表来源"' in src and "star_catalog_credit_text(" in src
-        # 无站址时 LST 必须显式空态，不许拿 0° 冒充
-        assert "—（无站址）" in src
+    def test_view_axis_exact_text_keeps_numeric_format(self):
+        """恢复旧格式后整行文案可钉死，不多一个字符。"""
+        assert format_view_axis(135.0, 45.0) == "AZ 135.0° SE · ALT 45.0°"
+        # 359.96° 折回 0.0° N（不写越界方位）
+        assert format_view_axis(359.96, 0.0) == "AZ 0.0° N · ALT 0.0°"
+
+    @pytest.mark.parametrize("az, name", [
+        (0.0, "北"), (22.5, "东北"), (45.0, "东北"), (90.0, "东"),
+        (135.0, "东南"), (180.0, "南"), (225.0, "西南"), (270.0, "西"),
+        (315.0, "西北"), (337.4, "西北"), (337.5, "北"), (359.9, "北"),
+    ])
+    def test_view_axis_human_compass_uses_8_points(self, az, name):
+        """人话行用 8 方位（比 16 方位短），45° 一档左闭右开。"""
+        assert format_view_axis_human(az, 45.0) == f"朝向{name} · 仰角中天"
+
+    @pytest.mark.parametrize("alt, label", [
+        (-6.5, "地平线下"), (-90.0, "地平线下"),
+        (-6.0, "贴近地平"), (0.0, "贴近地平"), (4.9, "贴近地平"),
+        (5.0, "低空"), (29.9, "低空"),
+        (30.0, "中天"), (59.9, "中天"),
+        (60.0, "高空"), (84.9, "高空"),
+        (85.0, "天顶"), (90.0, "天顶"),
+    ])
+    def test_view_axis_human_altitude_bands_and_boundaries(self, alt, label):
+        """高度短档：区间左闭右开，5°/30°/60°/85° 各归上一档。"""
+        assert format_view_axis_human(180.0, alt) == f"朝向南 · 仰角{label}"
+
+    @pytest.mark.parametrize("az, alt", [
+        (float("nan"), 45.0), (180.0, float("nan")),
+        (float("inf"), 45.0), (180.0, float("-inf")),
+        (None, 45.0), (180.0, None),
+    ])
+    def test_view_axis_human_non_finite_is_empty(self, az, alt):
+        assert format_view_axis_human(az, alt) == ""
+
+    def test_card_rows_use_single_fact_source(self, engine):
+        """渲染状态卡：恒星时/视轴/星表来源都来自单一事实源，无站址给空态。"""
+        v = RFSkyView()
+        v.set_observer(LAT, LON, 0.0)
+        rec = _TextRecorder()
+        v._draw_info_overlay(rec)
+        texts = rec.texts
+        assert "恒星时" in texts
+        assert "视轴(几何)" in texts
+        assert "星表来源" in texts
+        joined = "\n".join(texts)
+        assert format_hms_ra(local_sidereal_time_deg(_jd(UNIX), LON),
+                             digits=1) in joined
+        assert any(t.startswith("AZ ") and "· ALT " in t for t in texts)
+        assert star_catalog_credit_text() in texts
+        # 无站址：LST 必须显式空态，不许拿 0° 冒充
+        v2 = RFSkyView()
+        rec2 = _TextRecorder()
+        v2._draw_info_overlay(rec2)
+        assert "—（无站址）" in rec2.texts
+
+    def test_status_card_has_human_axis_line_fitting_card_width(self):
+        """状态卡把「朝向… · 仰角…」单独一行画出，且宽度 ≤ 158px。"""
+        from PySide6.QtGui import QFontMetrics
+        v = RFSkyView()
+        v.resize(900, 900)
+        v.set_observer(LAT, LON, 0.0)
+        rec = _TextRecorder()
+        v._draw_info_overlay(rec)
+        human = next(t for t in rec.texts if t.startswith("朝向"))
+        assert " · 仰角" in human
+        # 值列从 card_x+76 起，卡内可用宽 = 240-82 = 158px
+        assert RFSkyView.INFO_CARD_W - 82 == 158
+        width = QFontMetrics(v._mono_font).horizontalAdvance(human)
+        assert width <= 158, f"人话视轴行超宽 {width}px: {human!r}"
+        # 专业行仍是旧格式，没有把中文塞回去
+        axis = next(t for t in rec.texts
+                    if t.startswith("AZ ") and "· ALT " in t)
+        assert axis.endswith("°") and "（" not in axis
+        # 人话行独立于专业行：两行是不同文本，不是同一行拼接
+        assert human != axis
 
     def test_catalog_credit_from_meta(self):
         txt = star_catalog_credit_text()
@@ -479,6 +698,21 @@ class TestSpacetimeReadouts:
 # ---------------------------------------------------------------------------
 # 8. 状态卡超高滚动（批 2：卡片只占视口高度，不无限长挡住天空）
 # ---------------------------------------------------------------------------
+class _RoundedRectRecorder:
+    """假画家：除记录 drawRoundedRect(QRectF, ...) 外全部是空操作。"""
+
+    def __init__(self):
+        self.rects = []
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+    def drawRoundedRect(self, *args):  # noqa: N802 (Qt 命名)
+        from PySide6.QtCore import QRectF
+        if args and isinstance(args[0], QRectF):
+            self.rects.append(QRectF(args[0]))
+
+
 class TestStatusCardScroll:
     """内容 330px 但窗口更矮时，卡片收缩并滚动；滚轮在卡内只滚卡不缩放。"""
 
@@ -561,17 +795,71 @@ class TestStatusCardScroll:
         finally:
             v.close()
 
-    def test_scrollbar_drawn_only_when_content_overflows(self):
-        """滚动条受 max_scroll 门控（绘制源单点核查 + 短/高窗口两侧）。"""
-        src = inspect.getsource(RFSkyView._draw_info_overlay)
-        assert "if max_scroll > 0.0:" in src
-        assert "track_x" in src and "thumb_y" in src
+    @staticmethod
+    def _scrollbar_rects(v):
+        """用假画家跑一次状态卡绘制，只返回滚动条的 QRectF（宽 3px）。"""
+        rec = _RoundedRectRecorder()
+        v._draw_info_overlay(rec)
+        return [r for r in rec.rects if abs(r.width() - 3.0) < 1e-6]
+
+    def test_scrollbar_drawn_only_when_content_overflows(self, monkeypatch):
+        """滚动条受 max_scroll 门控：不超高不画；超高画轨+拇指且随滚动移动。"""
+        v = self._short_view(monkeypatch)      # 内容 600px、窗口 400px
+        try:
+            assert v._status_card_max_scroll() > 0.0
+            rects = self._scrollbar_rects(v)
+            assert len(rects) == 2, \
+                f"内容超高时必须画轨道+拇指两个滚动条矩形，实际 {rects}"
+            track, thumb = rects
+            assert track.x() == pytest.approx(
+                v._status_card_rect.right() - 7.0), \
+                "轨道没贴在状态卡右缘"
+            v._scroll_status_card(40.0)
+            moved = self._scrollbar_rects(v)
+            assert len(moved) == 2
+            assert moved[1].y() > thumb.y(), \
+                f"滚动后拇指没下移：{thumb.y()} -> {moved[1].y()}"
+        finally:
+            v.close()
+
+        tall = RFSkyView()
+        try:
+            tall.resize(900, 900)
+            tall.set_observer(LAT, LON, 0.0)
+            assert tall._status_card_max_scroll() == 0.0
+            assert self._scrollbar_rects(tall) == [], \
+                "内容不超高时不许画滚动条"
+        finally:
+            tall.close()
+
+
+class TestCardTextContrast:
+    """深色卡片上的字不跟天色切换。
+
+    2026-11-11 正午实拍：沉浸卡的时间/位置值、空态卡标题、过境与 GNSS
+    面板在白天全糊——卡片底恒为半透明黑，``_ink()`` 却切到深灰
+    ``sky_day_ink``。这里钉住「卡内文字与天色无关」。
+    """
+
+    def test_card_ink_stays_light_when_sky_is_bright(self):
         v = RFSkyView()
         try:
-            v.resize(900, 900)
-            v.set_observer(LAT, LON, 0.0)
-            self._render(v)
-            assert v._status_card_max_scroll() == 0.0
+            v._sky_brightness = 1.0
+            day = v._ink()
+            card = v._card_ink()
+            assert day.lightness() < 120, (
+                f"白天天空前景应为深色（既有行为），实际 {day.getRgb()}")
+            assert card.lightness() >= 180, (
+                f"深色卡片上的文字必须保持浅色，实际 {card.getRgb()}")
+        finally:
+            v.close()
+
+    def test_card_ink_is_identical_at_night(self):
+        """夜间观感不变：卡内文字与原来的 _ink() 同色。"""
+        v = RFSkyView()
+        try:
+            v._sky_brightness = 0.0
+            assert v._card_ink().getRgb() == v._ink().getRgb()
         finally:
             v.close()
 

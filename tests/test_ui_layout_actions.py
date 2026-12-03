@@ -93,7 +93,7 @@ def qapp():
 
 
 @pytest.fixture(scope="module")
-def mw(qapp):
+def mw(qapp, isolated_profile):
     from main_window import MainWindow
     # 隔离持久化状态（QSettings 几何/分栏、gui_config window 键、
     # desktop_settings 的 app_mode）：否则用户真机/其他测试落盘的状态
@@ -203,8 +203,13 @@ class TestExecutorWiring:
     def test_set_layout_ratio(self, mw):
         bus = get_ui_bus()
         # 小窗口下三栏全被 Qt 夹到最小宽度，任何比例都会钳回最小态——
-        # 先放大窗口留出弹性空间，再验证比例生效
-        mw.resize(1600, 900)
+        # 先放大窗口留出弹性空间，再验证比例生效。
+        # 为什么是 1800 而不是 1600：右栏是「可滚动竖列」，最小宽 326px
+        # （窄屏设计口径 320 + 边框/滚动条）。1600 的 20% 只有 318px，比
+        # 最小宽还窄 8px，任何比例都会被钳回最小态——这条用例在 1600 下
+        # 无论代码怎么改都不可能通过（HEAD 上实测 [576, 636, 380] 同样是
+        # 最小宽钳制）。1800 的 20% = 360px，才真正留出弹性。
+        mw.resize(1800, 950)
         assert bus.enqueue({"verb": "set_layout_ratio",
                             "value": "2:2:1"})["ok"] is True
         results = _drain(mw)
@@ -215,6 +220,20 @@ class TestExecutorWiring:
         assert abs(sizes[0] - total * 0.4) <= 2, sizes
         assert abs(sizes[1] - total * 0.4) <= 2, sizes
         assert abs(sizes[2] - total * 0.2) <= 2, sizes
+
+    def test_executor_rejects_bad_ratio_like_validator(self, mw):
+        """A3：执行器复用校验器的解析，直连也不许坏比例/除零。
+
+        总线入口有 validate 挡着，但 _execute_ui_action 是公开执行器（未来
+        新增调用方可能直连）。旧实现自己 int() 拆分：档数不对或 '0:0:0'
+        会在 sum(parts) 处 ZeroDivisionError。
+        反证：把执行器换回 [int(p) for p in ...split(':')] → 本用例红。
+        """
+        for bad in ("0:0:0", "1:2", "a:b:c", "", None):
+            r = mw._execute_ui_action(
+                {"verb": "set_layout_ratio", "value": bad})
+            assert r["ok"] is False, (bad, r)
+            assert r["status"] == "PARAM_ERROR", (bad, r)
 
     def test_undo_restores(self, mw):
         bus = get_ui_bus()

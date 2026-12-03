@@ -18,13 +18,15 @@ import '../models/recording.dart';
 
 class RecordingStore {
   /// 测试可直接注入一个临时 [dir]；真机留空则用 path_provider 应用文档目录。
-  RecordingStore({Directory? dir})
-      : _injectedDir = dir;
+  RecordingStore({Directory? dir}) : _injectedDir = dir;
 
   final Directory? _injectedDir;
 
-  Future<Directory> get _baseDir async => _injectedDir ??
-      Directory('${(await getApplicationDocumentsDirectory()).path}/recordings');
+  Future<Directory> get _baseDir async =>
+      _injectedDir ??
+      Directory(
+        '${(await getApplicationDocumentsDirectory()).path}/recordings',
+      );
 
   /// 录音目录（recordings/），不存在则递归创建。
   Future<Directory> recordingsDir() async {
@@ -53,30 +55,44 @@ class RecordingStore {
     return out;
   }
 
-  /// 按「开始时刻 + 频率」定位 sidecar，配对删除其 .wav 与 .json。
+  /// 删除索引条目对应的本库 WAV 与 sidecar JSON。
   ///
-  /// 只删本库录音目录内的文件；未命中静默返回；任一文件缺失不报错。
+  /// 文件名必须是库内 basename，防止损坏索引把删除引到目录外。sidecar 存在时
+  /// 校验身份后才删；sidecar 缺失时允许清理同名孤儿 WAV。任一删除失败都抛出，
+  /// 调用方必须保留索引以便重试。
   Future<void> delete(RecordingMeta m) async {
-    final dir = await recordingsDir();
-    for (final entity in dir.listSync()) {
-      if (entity is! File || !entity.path.endsWith('.json')) continue;
-      RecordingMeta? cand;
-      try {
-        cand = RecordingMeta.fromJson(jsonDecode(await entity.readAsString()));
-      } catch (_) {
-        continue;
-      }
-      if (cand == null) continue;
-      if (cand.startedAtEpochMs != m.startedAtEpochMs ||
-          cand.frequencyHz != m.frequencyHz) {
-        continue;
-      }
-      // sidecar 文件名即配对 stem：xxx.json → xxx.wav。两者都在录音目录内。
-      final stem = entity.uri.pathSegments.last.replaceAll(RegExp(r'\.json$'), '');
-      final wav = File('${dir.path}/$stem.wav');
-      if (await entity.exists()) await entity.delete();
-      if (await wav.exists()) await wav.delete();
-      return;
+    final fileName = m.wavFileName;
+    if (fileName == null ||
+        fileName.isEmpty ||
+        !RegExp(r'^[^/\\]+\.wav$').hasMatch(fileName)) {
+      throw ArgumentError('录音缺少安全的 WAV 文件名，无法配对删除');
     }
+    final dir = await recordingsDir();
+    final wav = File('${dir.path}/$fileName');
+    final sidecar = File(
+      '${dir.path}/${fileName.substring(0, fileName.length - 4)}.json',
+    );
+
+    if (await sidecar.exists()) {
+      final RecordingMeta? stored;
+      try {
+        stored = RecordingMeta.fromJson(
+          jsonDecode(await sidecar.readAsString()),
+        );
+      } catch (error) {
+        throw FormatException('录音 sidecar 损坏，未删除：$error');
+      }
+      if (stored == null ||
+          stored.startedAtEpochMs != m.startedAtEpochMs ||
+          stored.frequencyHz != m.frequencyHz ||
+          stored.wavFileName != fileName ||
+          (m.sessionId != null &&
+              stored.sessionId != null &&
+              stored.sessionId != m.sessionId)) {
+        throw StateError('录音 sidecar 与索引身份不一致，未删除');
+      }
+      await sidecar.delete();
+    }
+    if (await wav.exists()) await wav.delete();
   }
 }

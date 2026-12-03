@@ -19,13 +19,16 @@ sidecar（<path>.json）字段：
 """
 from __future__ import annotations
 import numpy as np
+import logging
 import os
 import json
 import struct
 import tempfile
 import wave as _wave
 from datetime import datetime, timezone
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 
 def _to_complex(iq) -> np.ndarray:
@@ -40,14 +43,80 @@ def _to_complex(iq) -> np.ndarray:
     return flat[0::2] + 1j * flat[1::2]
 
 
-def _format_from_path(path: str) -> str:
-    """按扩展名判定录制格式：.wav -> wav；.cs16 -> cs16；其余（.cf32/.iq/无扩展名）-> cf32。"""
+def _format_from_path(path: str) -> Optional[str]:
+    """按扩展名判定录制格式；无法判定时返回 None（由调用方如实报错）。
+
+    ``cu8`` 是录制器的**默认格式**（rtl_sdr / SDR# / GQRX 通用 unsigned8
+    交错，2 字节/样本）。旧式把 cu8 一律回落 cf32（8 字节/样本），文件被
+    读成 1/4 样本且数值全乱，还不报错。无扩展名仍按历史惯例当 cf32。
+    """
     ext = os.path.splitext(path)[1].lower()
     if ext == ".wav":
         return "wav"
     if ext == ".cs16":
         return "cs16"
-    return "cf32"
+    if ext in (".cu8", ".u8", ".bin"):
+        return "cu8"
+    if ext in (".cf32", ".cfile", ".iq", ""):
+        return "cf32"
+    return None
+
+
+#: load_iq 支持的格式（与录制器 sdr_backend 的写出格式对齐）。
+SUPPORTED_IQ_FORMATS = ("wav", "cs16", "cf32", "cu8")
+
+
+#: SigMF ``core:datatype`` → load_iq 内部格式名。
+#: 只映射**小端**、且与录制器写出量纲一致的写法；``*_be`` 需要先转字节序，
+#: 本模块不做——宁可如实拒绝，也不按错字节序读出一份垃圾 IQ。
+_SIGMF_DATATYPE_TO_FMT = {
+    "cf32_le": "cf32",
+    "ci16_le": "cs16",
+    "cs16_le": "cs16",
+    "cu8": "cu8",
+}
+
+
+def _sigmf_meta_global(data_path: str) -> Dict[str, Any]:
+    """从同名 ``.sigmf-meta`` 的 global 段取回放需要的信息。
+
+    录制器（``recorder`` / ``sdr_backend``）写 ``<name>.sigmf-data`` +
+    ``<name>.sigmf-meta``，**不写** ``.json`` sidecar。旧 ``load_iq`` 只认
+    ``.json``，于是自己录出来的文件自己放不了——2026-11-09 真机七环 R4
+    实测报 ``不支持的 IQ 格式 None``。这里按 SigMF 规范读
+    ``global.core:datatype`` / ``core:sample_rate``。
+
+    meta 缺失/损坏/未知 datatype 一律返回空 dict，由调用方如实报错，
+    绝不猜一个格式顶上。
+    """
+    if not data_path.endswith(".sigmf-data"):
+        return {}
+    meta_path = data_path[: -len(".sigmf-data")] + ".sigmf-meta"
+    try:
+        with open(meta_path, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning("SigMF meta 读取失败 %s: %s: %s",
+                       meta_path, type(e).__name__, e)
+        return {}
+    if not isinstance(meta, dict):
+        logger.warning("SigMF meta 顶层不是对象（%s），按未知处理", meta_path)
+        return {}
+    g = meta.get("global") or {}
+    if not isinstance(g, dict):
+        return {}
+    datatype = str(g.get("core:datatype") or "").strip().lower()
+    out: Dict[str, Any] = {
+        "datatype": datatype,
+        "format": _SIGMF_DATATYPE_TO_FMT.get(datatype),
+    }
+    try:
+        rate = float(g.get("core:sample_rate") or 0.0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    if rate > 0:
+        out["sample_rate"] = rate
+    return out
 
 
 def write_sidecar(path: str, metadata: Dict) -> str:
@@ -241,8 +310,107 @@ def _segments_from_changes(changes, total_samples: int):
     return segments, duration
 
 
-def load_iq(path: str, sample_rate: float = None) -> Dict:
+def _iq_file_samples(path: str, fmt: str) -> int:
+    """按格式推算文件里的完整样本数（尾部不足一个样本的字节不计）。"""
+    if fmt == "wav":
+        with _wave.open(path, "rb") as wf:
+            return int(wf.getnframes())
+    size = os.path.getsize(path)
+    bytes_per_sample = {"cs16": 4, "cu8": 2, "cf32": 8}.get(fmt, 8)
+    return int(size // bytes_per_sample)
+
+
+def _read_iq_stream(path: str, fmt: str, wav_scale: float, chunk: int,
+                    max_samples: Optional[int],
+                    progress: Optional[callable],
+                    should_cancel: Optional[callable]):
+    """分块读 IQ；返回 (complex64 数组, 文件样本数, 是否被取消)。
+
+    每块只把「本块」的 int16/float32 原样转成 complex64，绝不把整个文件
+    先转 float64。``max_samples`` 限制本次分配上限，超出部分不读、如实告知。
+    """
+    file_samples = _iq_file_samples(path, fmt)
+    limit = file_samples
+    if max_samples is not None:
+        try:
+            limit = max(0, min(file_samples, int(max_samples)))
+        except (TypeError, ValueError):
+            limit = file_samples
+    out = np.empty(limit, dtype=np.complex64)
+    loaded = 0
+    cancelled = False
+    wf = _wave.open(path, "rb") if fmt == "wav" else None
+    fh = open(path, "rb") if wf is None else None
+    try:
+        while loaded < limit:
+            n = min(chunk, limit - loaded)
+            if should_cancel is not None and should_cancel():
+                cancelled = True
+                break
+            if fmt == "wav":
+                raw = np.frombuffer(wf.readframes(n), dtype=np.int16)
+                if raw.size < 2:
+                    break
+                n = raw.size // 2
+                seg = raw.astype(np.float32)
+                seg = (seg[0::2] + 1j * seg[1::2]) * np.float32(wav_scale)
+            elif fmt == "cs16":
+                # complex signed 16-bit I/Q 交错；之前被当 float32 读=误码。
+                # 归一化到 [-1,1]（32768 满幅），与 cf32 分支同量纲。
+                raw = np.fromfile(fh, dtype=np.int16, count=2 * n)
+                if raw.size < 2:
+                    break
+                n = raw.size // 2
+                seg = (raw[:2 * n].astype(np.float32) / np.float32(32768.0))
+                seg = seg[0::2] + 1j * seg[1::2]
+            elif fmt == "cu8":
+                # unsigned 8-bit 交错，中心 127.5（与录制器
+                # sdr_backend.py 的 `z*127.5+127.5` 严格互逆）。
+                raw = np.fromfile(fh, dtype=np.uint8, count=2 * n)
+                if raw.size < 2:
+                    break
+                n = raw.size // 2
+                seg = ((raw[:2 * n].astype(np.float32) - np.float32(127.5))
+                       / np.float32(127.5))
+                seg = seg[0::2] + 1j * seg[1::2]
+            else:
+                raw = np.fromfile(fh, dtype=np.float32, count=2 * n)
+                if raw.size < 2:
+                    break
+                n = raw.size // 2
+                seg = raw[0::2] + 1j * raw[1::2]
+            out[loaded:loaded + n] = seg
+            loaded += n
+            if progress is not None:
+                progress(loaded, limit)
+    finally:
+        if wf is not None:
+            wf.close()
+        if fh is not None:
+            fh.close()
+    if loaded < limit:
+        # 截断/取消都只返回真实读到的部分；不补零、不假装读全
+        out = out[:loaded].copy()
+    return out, file_samples, cancelled
+
+
+def load_iq(path: str, sample_rate: float = None, *,
+            max_samples: Optional[int] = None,
+            chunk_samples: int = 1 << 20,
+            progress: Optional[callable] = None,
+            should_cancel: Optional[callable] = None) -> Dict:
     """读回 IQ 文件为复数 IQ。优先读 sidecar 拿采样率/格式。
+
+    内存口径（S6）：
+      * 分块读取，单块默认 104 万样本；不再整文件 ``astype(np.float64)``
+        （旧实现 1.1 GB cf32 的峰值可达文件大小 6 倍以上）；
+      * 输出统一为 ``complex64``（8 字节/样本，与 cf32 文件同量纲），
+        峰值约为「文件大小 + 2×单块」；
+      * ``max_samples`` 给出本次加载上限，超出部分如实标
+        ``truncated``/``truncation_reason``，绝不假装读全；
+      * ``progress(loaded, total)`` 每块回调一次（供后台线程推进度条）；
+      * ``should_cancel()`` 每块调用一次，返回真则提前收尾并标
+        ``cancelled``。
 
     分段语义（S4）：
       * ``segments`` 清单（分段落盘的录音）：返回每段 path/速率/样本/时长，
@@ -259,25 +427,43 @@ def load_iq(path: str, sample_rate: float = None) -> Dict:
     if os.path.exists(path + ".json"):
         with open(path + ".json", encoding="utf-8") as f:
             meta = json.load(f)
+    # SigMF 录制没有 .json sidecar：类型/速率在 .sigmf-meta 的 global 段。
+    # 不读它等于「自己录的自己放不了」（2026-11-09 真机 R4 实测）。
+    # 显式 sidecar 优先：它才是用户/工具亲手写的期望值。
+    sig_global = _sigmf_meta_global(path)
+    if sig_global:
+        if not meta.get("format"):
+            meta["format"] = sig_global.get("format")
+        if not meta.get("sample_rate"):
+            meta["sample_rate"] = sig_global.get("sample_rate")
+    rate_assumed = False
     if sample_rate is None:
-        sample_rate = meta.get("sample_rate", 2.4e6)
+        sample_rate = meta.get("sample_rate")
+        rate_source = "sigmf-meta" if sig_global else "sidecar"
+        if sample_rate is None:
+            # 没有有效 sidecar 时仍要能起播（回放定时器需要速率），但必须
+            # 把「这是假设值」写进返回值，不许让调用方当成实测元数据。
+            sample_rate, rate_source, rate_assumed = 2.4e6, "default", True
+    else:
+        rate_source = "argument"
 
     fmt = meta.get("format") or _format_from_path(path)
-    if fmt == "wav":
-        with _wave.open(path, "rb") as wf:
-            raw = wf.readframes(wf.getnframes())
-        stereo = np.frombuffer(raw, dtype=np.int16).astype(np.float64)
-        iq = stereo[0::2] + 1j * stereo[1::2]
-        scale = float(meta.get("wav_scale", 1.0))
-        iq = iq * scale
-    elif fmt == "cs16":
-        # complex signed 16-bit I/Q 交错；之前被当 float32 读=误码。
-        # 归一化到 [-1,1]（32768 满幅），与 cf32 分支同量纲。
-        raw = np.fromfile(path, dtype=np.int16).astype(np.float64)
-        iq = (raw[0::2] + 1j * raw[1::2]) / 32768.0
-    else:
-        raw = np.fromfile(path, dtype=np.float32).astype(np.float64)
-        iq = raw[0::2] + 1j * raw[1::2]
+    if fmt not in SUPPORTED_IQ_FORMATS:
+        # 旧式 `fmt = "cf32"` 把 cu8 / 未知格式全部静默按 8 字节/样本解读：
+        # 录完回放得到垃圾 IQ 且没有一句报错。宁可明确拒绝。
+        return {"error": (
+            f"不支持的 IQ 格式 {fmt!r}（{path}）；支持 "
+            f"{'/'.join(SUPPORTED_IQ_FORMATS)}。旧实现会静默按 cf32 解析并"
+            "把数据整体读错，现在如实拒绝。若是原始 IQ 流，请补 sidecar 的 "
+            "format 字段或改用已识别扩展名（.cf32/.cfile/.cu8/.cs16/.wav）；"
+            "SigMF 录制请确保同名 .sigmf-meta 的 global.core:datatype 是 "
+            "cf32_le / ci16_le / cu8（*_be 必须先转字节序，本模块不做）。"
+            + (f" 本次读到 datatype={sig_global.get('datatype')!r}。"
+               if sig_global else ""))}
+    wav_scale = float(meta.get("wav_scale", 1.0))
+    chunk = max(1, int(chunk_samples))
+    iq, file_samples, cancelled = _read_iq_stream(
+        path, fmt, wav_scale, chunk, max_samples, progress, should_cancel)
 
     total = int(len(iq))
     result = {
@@ -286,6 +472,16 @@ def load_iq(path: str, sample_rate: float = None) -> Dict:
         # 12 万样本即可放大到几十 MB，长录音在回放线程里就是 OOM（S6）。
         "iq": iq,
         "sample_rate": float(sample_rate),
+        "sample_rate_source": rate_source,
+        "sample_rate_assumed": rate_assumed,
+        "metadata_missing": not bool(meta),
+        "format": fmt,
+        # 录制中止的半成品：sidecar 显式记 complete=false/aborted_reason。
+        # 老 sidecar 没有这两个字段，按「完整」读（当时也没有中止路径）。
+        "complete": bool(meta.get("complete", True)),
+        "aborted_reason": str(meta.get("aborted_reason") or ""),
+        "center_freq_known": "center_freq_hz" in meta,
+        "gain_known": "gain_db" in meta,
         "center_freq_hz": meta.get("center_freq_hz", 0),
         "start_time": meta.get("start_time", ""),
         "gain_db": meta.get("gain_db", 0.0),
@@ -293,7 +489,24 @@ def load_iq(path: str, sample_rate: float = None) -> Dict:
         "driver": meta.get("driver", ""),
         "samples": total,
         "duration_s": round(total / (sample_rate or 1), 3),
+        "file_samples": int(file_samples),
     }
+    if file_samples > total:
+        result["truncated"] = True
+        result["truncation_reason"] = (
+            f"文件共 {file_samples} 样本，本次只读前 {total} 样本"
+            f"（加载上限 max_samples={max_samples}）")
+        result["file_duration_s"] = round(file_samples / (sample_rate or 1), 3)
+    else:
+        result["truncated"] = False
+    if cancelled:
+        result["cancelled"] = True
+        result["cancel_reason"] = f"读取被取消，只完成 {total}/{file_samples} 样本"
+
+    # 截断/取消时只返回部分样本：段表描述的是整个文件，混在一起会给出
+    # 与本次数据不符的时长，直接不返回段表（调用方按 truncated 提示）。
+    if result["truncated"] or cancelled:
+        return result
 
     manifest = meta.get("segments")
     changes = meta.get("sample_rate_changes")

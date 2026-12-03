@@ -25,22 +25,28 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from .geodesy import WGS72, ecef_to_geodetic_m, geodetic_to_ecef_m
+
 try:
     from scipy.integrate import solve_ivp
     _HAS_SCIPY = True
 except Exception:  # noqa: BLE001 - scipy 为可选，缺失时走纯 numpy RK4
     _HAS_SCIPY = False
 
-# 物理常量（SI：m、m/s、rad/s）
-MU_EARTH = 398600.4418        # km^3/s^2, 地球引力常数（全链口径统一为 km）
-OMEGA_E = 7.2921151467e-5     # rad/s, 地球自转角速度
-C_LIGHT = 299792458.0         # m/s, 真空光速（仅供频率换算用）
-C_LIGHT_KMS = 299792.458       # km/s, 真空光速（内部量线统一用这个）
+# 物理常量（单位由名字后缀钉死：_MPS=m/s，_KMPS=km/s，_KM3_S2=km^3/s^2）
+MU_EARTH_KM3_S2 = 398600.4418        # km^3/s^2, 地球引力常数（全链口径统一为 km）
+OMEGA_E = 7.2921151467e-5     # rad/s, IS-GPS/RTKLIB 口径；非 SGP4 的 7.292115e-5
+C_LIGHT_MPS = 299792458.0         # m/s, 真空光速（仅供频率换算用）
+C_LIGHT_KMPS = 299792.458       # km/s, 真空光速（内部量线统一用这个）
 
-# WGS-72 椭球（与 orbit.py / SGP4 内核一致，避免米级系统差）
-WGS72_A = 6378135.0           # m, 赤道半径
-WGS72_F = 1.0 / 298.26        # 扁率
-WGS72_E2 = WGS72_F * (2.0 - WGS72_F)
+# WGS-72 椭球：唯一定义在 geodesy.WGS72（米制 a_m）。
+# 口径边界：这里的 WGS72_A 是**米**（a_m），而 orbit.WGS72_A 是**公里**
+# （a_m/1000）——同名不同单位，差 1000 倍，两链禁止直接互传。
+# 旧名保留是因 tests/test_orbit_dynamics.py、
+# tests/test_geodesy_ecef_lla.py 直接引用；ground_track.py 引的是 orbit 的 km 版。
+WGS72_A = WGS72.a_m           # m, 赤道半径
+WGS72_F = WGS72.f             # 扁率
+WGS72_E2 = WGS72.e2
 
 # 状态各分量量纲缩放（RLS 收敛判据用）：[m,m,m,m/s,m/s,m/s,s]
 STATE_SCALE = np.array([1e6, 1e6, 1e6, 1e3, 1e3, 1e3, 1e-6])
@@ -62,9 +68,9 @@ def two_body_dynamics_stm(_t: float, augmented: np.ndarray) -> np.ndarray:
     if radius < 6.0e3:
         raise ValueError(f"轨道半径异常: {radius:.3f} km")
 
-    accel = -MU_EARTH * r / radius**3
+    accel = -MU_EARTH_KM3_S2 * r / radius**3
     # 引力梯度 d(-mu*r/|r|^3)/dr = mu*(3 r r^T/|r|^5 - I/|r|^3)
-    grav_grad = MU_EARTH * (
+    grav_grad = MU_EARTH_KM3_S2 * (
         3.0 * np.outer(r, r) / radius**5 - np.eye(3) / radius**3
     )
     a_mat = np.zeros((6, 6))
@@ -185,11 +191,16 @@ def propagate_state_and_stm(
 def pseudorange_rate_and_jacobian(
     sat_state_ecef: np.ndarray,
     receiver_ecef: np.ndarray,
+    receiver_velocity: Optional[np.ndarray] = None,
 ) -> Tuple[float, np.ndarray]:
-    """伪距率观测模型：rate = los·v + c·clock_drift。
+    """伪距率观测模型：rate = los·(v_sat − v_rx) + clock_drift。
 
     sat_state_ecef: 7 维 ECEF 卫星状态（含 clock_drift）。
     receiver_ecef: 3 维 ECEF 接收机位置。
+    receiver_velocity: 3 维 ECEF 接收机速度；``None`` 表示静止接收机。
+        两种形态共用同一实现：此前 orbit_determination 另有一份 3 参版本，
+        orbit_dynamics 用函数体内 import 反向取它；两份公式一旦只改一处，
+        先验传播与观测模型就会不自洽（多普勒定轨发散的常见根因）。
     返回 (伪距率 m/s, 对 7 维状态的 1x7 雅可比)。
     """
     state = np.asarray(sat_state_ecef, dtype=float)
@@ -200,11 +211,14 @@ def pseudorange_rate_and_jacobian(
         raise ValueError("卫星与接收机距离异常")
 
     los = rel / dist
+    v_rel = state[3:6]
+    if receiver_velocity is not None:
+        v_rel = v_rel - np.asarray(receiver_velocity, dtype=float)
     # 单位统一：状态为 km / km/s；第 7 维 = 速率偏置 b（km/s），
     # 直接相加（不乘光速），与 orbit_determination 的第 7 维语义一致。
-    estimate = float(los @ state[3:6] + state[6])
+    estimate = float(los @ v_rel + state[6])
     jac = np.zeros(7)
-    jac[:3] = ((np.eye(3) - np.outer(los, los)) @ state[3:6]) / dist
+    jac[:3] = ((np.eye(3) - np.outer(los, los)) @ v_rel) / dist
     jac[3:6] = los
     jac[6] = 1.0
     return estimate, jac
@@ -215,13 +229,13 @@ def observed_pseudorange_rate(frequency: float, center_frequency: float) -> floa
 
     range_rate = -c * (f_obs - f_center) / f_center（远离为正）。
     """
-    return (-C_LIGHT_KMS * (float(frequency) - float(center_frequency))
+    return (-C_LIGHT_KMPS * (float(frequency) - float(center_frequency))
             / float(center_frequency))
 
 
 def range_rate_to_doppler_hz(range_rate: float, center_frequency: float) -> float:
     """伪距率(m/s) -> 多普勒频移(Hz)（observed_pseudorange_rate 的逆）。"""
-    return -float(range_rate) * float(center_frequency) / C_LIGHT_KMS
+    return -float(range_rate) * float(center_frequency) / C_LIGHT_KMPS
 
 
 def _tle_mean_motion_token(line2: str) -> float:
@@ -403,12 +417,8 @@ def reference_epoch_rls_recursive(state, P, reference_timestamp, observations,
 
     def _predict(state):
         """按当前模型口径预测伪距率与雅可比（2 参/3 参统一入口）。"""
-        if use_receiver_velocity:
-            from .orbit_determination import (pseudorange_rate_and_jacobian
-                                              as _jac_rx)
-            est, Hj = _jac_rx(state, rec, rx_vel)
-        else:
-            est, Hj = pseudorange_rate_and_jacobian(state, rec)
+        est, Hj = pseudorange_rate_and_jacobian(
+            state, rec, rx_vel if use_receiver_velocity else None)
         if clock_fixed:
             # 钟差不参与估计（初值即校时偏置）：雅可比的第 7 列清零
             Hj = np.asarray(Hj, dtype=float).copy()
@@ -581,23 +591,15 @@ def eci_to_ecef(pos_eci, vel_eci, timestamp: float):
 
 
 def geodetic_to_ecef(lat_deg: float, lon_deg: float, alt_m: float) -> np.ndarray:
-    """WGS-72 大地坐标(°,°,m) -> ECEF(m)。"""
-    lat = math.radians(lat_deg)
-    lon = math.radians(lon_deg)
-    sin_lat, cos_lat = math.sin(lat), math.cos(lat)
-    n = WGS72_A / math.sqrt(1.0 - WGS72_E2 * sin_lat * sin_lat)
-    return np.array([
-        (n + alt_m) * cos_lat * math.cos(lon),
-        (n + alt_m) * cos_lat * math.sin(lon),
-        (n * (1.0 - WGS72_E2) + alt_m) * sin_lat,
-    ])
+    """WGS-72 大地坐标(°,°,m) -> ECEF(m)。委托 ``geodesy.geodetic_to_ecef_m``。"""
+    return np.array(geodetic_to_ecef_m(lat_deg, lon_deg, alt_m, WGS72))
 
 
 def ecef_to_enu(target_ecef, receiver_ecef) -> np.ndarray:
     """ECEF 相对向量 -> 站心 ENU（东/北/天，m）。"""
     rec = np.asarray(receiver_ecef, dtype=float)
     tgt = np.asarray(target_ecef, dtype=float)
-    lon, lat, _ = ecef_to_geodetic(rec)
+    lat, lon, _ = ecef_to_geodetic(rec)
     lon_r, lat_r = math.radians(lon), math.radians(lat)
     d = tgt - rec
     rot = np.array([
@@ -609,20 +611,16 @@ def ecef_to_enu(target_ecef, receiver_ecef) -> np.ndarray:
 
 
 def ecef_to_geodetic(pos_ecef) -> Tuple[float, float, float]:
-    """ECEF(m) -> (经度°, 纬度°, 高度 m)。WGS-72，迭代法。"""
+    """ECEF(m) -> **(纬度°, 经度°, 高度 m)**。WGS-72，委托
+    ``geodesy.ecef_to_geodetic_m``（Bowring 迭代）。
+
+    返回顺序与 ``satdump_adapter.ecef_to_lla`` / ``geodesy.ecef_to_geodetic_m``
+    一致。历史上本函数返回 (经度, 纬度, 高度)，两个直接调用方
+    （``ecef_to_enu`` 与 ``orbit_tools._coord_ecef_to_geodetic``）已随之改正；
+    接错就是经纬对调且不会报错，故不留旧顺序别名。
+    """
     x, y, z = (float(v) for v in np.asarray(pos_ecef, dtype=float)[:3])
-    lon = math.atan2(y, x)
-    p = math.hypot(x, y)
-    lat = math.atan2(z, p * (1.0 - WGS72_E2))
-    for _ in range(6):
-        sin_lat = math.sin(lat)
-        n = WGS72_A / math.sqrt(1.0 - WGS72_E2 * sin_lat * sin_lat)
-        alt = p / math.cos(lat) - n
-        lat = math.atan2(z, p * (1.0 - WGS72_E2 * n / (n + alt)))
-    sin_lat = math.sin(lat)
-    n = WGS72_A / math.sqrt(1.0 - WGS72_E2 * sin_lat * sin_lat)
-    alt = p / math.cos(lat) - n
-    return math.degrees(lon), math.degrees(lat), alt
+    return ecef_to_geodetic_m(x, y, z, WGS72)
 
 
 def enu_to_az_el(enu) -> Tuple[float, float]:

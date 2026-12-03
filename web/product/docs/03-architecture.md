@@ -132,11 +132,17 @@
 
 ## 5. 渲染管线（星象仪 · 时空主导）
 
-数学与坐标链集中在 `31-celestial.js`，数据来自 `12-sky-catalog.js`（[星表口径](10-sky-catalog.md)）。
+数学与坐标链：`14-astro-frame.js`（仓库 `celestial_geometry.py` 口径）负责岁差/章动/GMST，
+`31-celestial.js` 负责视图空间与投影；数据来自 `12-sky-catalog.js`（[星表口径](10-sky-catalog.md)）。
 星位固定 J2000，**一帧都不动**；变的只有视角、视场角、模拟时刻。
 
-1. **时间**：唯一缺省 `simUnix()`（TimeEngine 契约）；`JD → GMST → LST → 时角 H = LST − RA`。
-   周日视运动是整个天球共用一个 LST 的**刚性旋转**，不给单星独立角速度。
+1. **时间与坐标框架**：唯一缺省 `simUnix()`（TimeEngine 契约）。
+   `J2000(ICRS) → IAU2006 岁差 P → IAU2000B 简化章动 N → Capitaine GMST → LST → 地平`，
+   每帧合成一个 3×3 总矩阵 `M = Rf · QᵀNPQ`（`Q` 把仓库赤道基换到前端标准 ICRS 基），
+   恒星、星座、DSO、已转 J2000 的卫星轨迹共用它；太阳是 of-date 位置，走只含 `Rf` 的
+   `dateToHorizon`，不重复施加岁差。跨语言金标准见 `build/gen_astro_golden.py` /
+   `tests/astro_selftest.js`（对拍 3.3e-16），`not_verified` 见 `10-sky-catalog.md`。
+   周日视运动仍是一整个天球共用一个 LST 的**刚性旋转**，不给单星独立角速度。
 2. **视角/视场**：`ViewState{center_az, center_alt, fov_deg}`，缩放改 `fov_deg`，不做相机推拉。
    倍率五档来自 `desktop/rf_sky_view.py`（事实源同步）。
 3. **投影两级，同一套视图空间**：相机在球心，`(forward, right, up)` → 视图空间 `(X,Y,Z)`。
@@ -158,8 +164,17 @@
 6. **银河**：**无数据·不提供**，不画任何装饰光带（原仓库 `limitations-register.md` L25/L28）。
 7. **入场「展开」**：视场由 160° 收束到 100° + 暗适应（显示门限由 2 等放开到当前 FOV 门限），
    星按真实星等依次浮现——不是星从中心飞散。
-8. **可见判据（同一套门）**：视锥/地平门 + 白天整层消隐 + 大气消光 +
-   Bortle 基线 + FOV 视觉适应门限（**设计项，未验证**，非望远镜口径增益）。
+8. **可见判据（同一套门）**：视锥/地平门 + 白天整层消隐（布尔日落门 −0.833°）+ 大气消光 +
+   极限星等（**内核事实源**：`skyengine/stars.py` Bortle 裸眼基线 + `star_catalog.py`
+   FOV 渲染 LOD 增益，`14-astro-frame.js` 逐式镜像、`gen_limit_mag_golden.py` +
+   `limit_mag_selftest.js` 跨语言钉扎 1e-12 等；前端 depthCap = 星表截断 7.5）
+   **减晨昏连续惩罚**（**内核事实源**：`skyengine/twilight.py::twilight_limit_penalty_mag`
+   = max(0, 21.6 − 分段线性天顶亮度)，`14-astro-frame.js` 逐式镜像、`gen_twilight_golden.py` +
+   `twilight_selftest.js` 跨语言钉扎 1e-12 等；与桌面 `rf_sky_view.py:4246` 同式 base − penalty）。
+   布尔白天门保留（太阳高于 −0.833° 整层不画），低于该阈值后不再一档到底，由惩罚连续压暗
+   （晨昏各约 1 小时的真实过程）。LOD 增益非望远镜口径增益；晨昏惩罚是量级近似文献曲线、
+   未辐射标定（±1 等、天顶等效、无方位依赖、无月光），只用于显示层；完整天空亮度→极限星等
+   光度学模型（月相/实际标定天光表面亮度）仍未做（内核 limitations L24）；入场暗适应淡入是 Web 呈现层。
 9. **选中指针**：2D 逐帧重投影，2 秒呼吸；摄像机锁星后天球在背后转、星在画面中心静止。
 
 反投影 `unproject()` 支持 **grab-the-sky**（按下点钉在光标下）与 **zoom-to-cursor**。

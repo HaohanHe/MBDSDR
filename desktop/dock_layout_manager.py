@@ -24,6 +24,8 @@ MBDSDR 桌面端 Dock 布局管理器
 
 from __future__ import annotations
 
+import os
+import time
 import logging
 from typing import Dict, List, Optional
 
@@ -87,6 +89,12 @@ class DockLayoutManager:
         # 折叠窄条（36px 图标条），按需创建
         self._strip: Optional[QWidget] = None
         self._strip_buttons: Dict[str, QPushButton] = {}
+        #: 最近一次 save_state 的可见失败原因；成功时为 None。GUI 无控制台，
+        #: 至少留一条可查询状态 + warning 日志，不许把「写盘失败」吞成无事发生。
+        self.last_save_error: Optional[str] = None
+        #: 最近一次从 layouts.json 读到的损坏/读失败说明；启动时贴状态栏后保留，
+        #: 便于没有控制台的 GUI 事后查询。
+        self.last_load_error: Optional[str] = None
 
     # ------------------------------------------------------------------
     # 引用便捷访问
@@ -420,6 +428,13 @@ class DockLayoutManager:
             if ok:
                 self.current_preset = name
                 self.store.set_active(name)
+            else:
+                self.last_save_error = (
+                    getattr(self.store, "last_error", None)
+                    or f"布局「{name}」未能写入 "
+                       f"{getattr(self.store, 'path', 'layouts.json')}")
+                logger.warning("%s", self.last_save_error)
+                self._notify_store_error(self.last_save_error)
             return ok
         except Exception:  # noqa: BLE001
             logger.warning("保存布局 %s 失败", name, exc_info=True)
@@ -462,10 +477,18 @@ class DockLayoutManager:
                 return
 
     def _preset_focus(self) -> None:
-        """专注：全屏频谱 + 右侧 36px 图标窄条。"""
+        """专注：频谱/天空占主区、收起工程读数，但**不隐藏右栏**。
+
+        旧实现把右栏三个 Dock 全部 setVisible(False)，只留 36px 窄条。新三栏
+        布局里右栏是页签容器，全部隐藏后整栏仍是 380px 空白，控制/AI 面板
+        直接找不到（用户 2026-11-10：「有的东西没展示全」「AI 面板在哪」）。
+        专注只该收注意力，不该把整栏功能藏起来；36px 窄条仅用于真正的
+        QDockWidget 老布局。
+        """
         self._move_sky_to_tab()
         self._raise_center_tab("spectrum")
-        # 右侧三个 Dock 默认折叠（隐藏），只留窄条图标
+        if not any(isinstance(d, QDockWidget) for d in self.docks.values()):
+            return
         for pid, dock in self.docks.items():
             dock.setVisible(False)
             if pid in self._strip_buttons:
@@ -566,35 +589,112 @@ class DockLayoutManager:
     # ------------------------------------------------------------------
     # 状态持久化（QSettings + layout_store JSON）
     # ------------------------------------------------------------------
-    def save_state(self) -> None:
-        """落 QSettings（窗口 dock 状态）+ 记录 active 布局名到 layout_store。"""
+    def _notify_store_error(self, message: str) -> None:
+        """把布局持久化错误贴到主窗口状态栏（复用既有界面，不新建控件）。
+
+        优先走主窗口的持久化错误入口：除消息外还会挂上「查看诊断 →」，
+        提示超时后用户仍知道该去哪查；老窗口没有该方法时退回裸消息。
+        """
+        try:
+            show = getattr(self.mw, "_show_persistence_error_status", None)
+            if callable(show):
+                show(message, 15000)
+                return
+            bar = self.mw.statusBar()
+            if bar is not None:
+                bar.showMessage(message, 15000)
+        except Exception:  # noqa: BLE001 - 状态栏不可用时至少留日志
+            logger.warning("布局错误无法显示到状态栏：%s", message)
+
+    def _surface_store_error(self) -> bool:
+        """store 若记录了读/写失败，贴状态栏并返回 True。
+
+        ``LayoutStore`` 每次操作都重新 ``_load()``，损坏/读失败状态挂在 store
+        实例上；这里只在启动恢复与保存失败时把它交给已有状态栏，不新建界面。
+        """
+        message = getattr(self.store, "last_error", None)
+        if not message:
+            return False
+        self.last_load_error = message
+        logger.warning("布局持久化异常：%s", message)
+        self._notify_store_error(message)
+        return True
+
+    def _store_mtime(self) -> float:
+        """layouts.json 的最后修改时间；文件不存在/不可读时返回 0。"""
+        try:
+            return os.path.getmtime(self.store.path)
+        except (OSError, TypeError, AttributeError):
+            return 0.0
+
+    def save_state(self) -> bool:
+        """落 QSettings（窗口 dock 状态）+ 记录 active 布局名到 layout_store。
+
+        QSettings 每次必写；layout_store 是独立 JSON，旧实现把写盘失败
+        ``except: pass`` 静默吞掉 —— 用户切换布局后重启回到旧布局，全程无
+        任何提示。现在：失败返回 False 并留 ``last_save_error``；同时在
+        QSettings 记时间戳，供 :meth:`restore_state` 判定哪边更新、自动修复。
+        """
         s = QSettings("MBDSDR", "Desktop")
         s.setValue("layout_preset", self.current_preset)
         s.setValue("dock_state", self.mw.saveState())
+        s.setValue("layout_preset_ts", time.time())
+        s.sync()
+        self.last_save_error = None
         try:
-            self.store.set_active(self.current_preset)
-        except Exception:  # noqa: BLE001
-            pass
+            ok = self.store.set_active(self.current_preset)
+            if ok is False:
+                raise OSError("layout_store.set_active 返回 False（原子写失败）")
+        except Exception as exc:  # noqa: BLE001
+            # store 的 last_error 说明根因（损坏已备份 / 备份失败拒绝写），
+            # 比「set_active 返回 False」更能让用户知道该去处理哪个文件。
+            self.last_save_error = (
+                getattr(self.store, "last_error", None)
+                or f"布局名写入 layouts.json 失败（{type(exc).__name__}: {exc}）："
+                   "本次布局仍生效，但重启可能回到上一次的布局")
+            logger.warning("%s", self.last_save_error)
+            self._notify_store_error(self.last_save_error)
+            return False
+        return True
 
     def restore_state(self) -> None:
-        """从 layout_store 读 active 布局并恢复；回退 QSettings。"""
-        # 优先 layout_store 的 active 名
+        """从 layout_store 读 active 布局并恢复；QSettings 兜底 + 交叉校验。"""
+        s = QSettings("MBDSDR", "Desktop")
+        qs_preset = s.value("layout_preset")
+        try:
+            qs_ts = float(s.value("layout_preset_ts", 0) or 0)
+        except (TypeError, ValueError):
+            qs_ts = 0.0
+
         active = None
         try:
             active = self.store.get_active()
         except Exception:  # noqa: BLE001
             active = None
-        if active and active in self.list_layouts():
+        layouts = self.list_layouts()
+        if active and active in layouts:
+            # QSettings 是「每次必写」的权威通道；JSON 写盘失败时停在旧值。
+            # 只有当 QSettings 的时间戳确实比 layouts.json 更新、且两边不一致
+            # 时，才判定上次 JSON 写失败：按 QSettings 恢复并顺手回写 JSON。
+            # 反之（用户另存布局只写了 JSON）JSON 更新，保持其 active 不被覆盖。
+            if (qs_preset in layouts and qs_preset != active and qs_ts > 0
+                    and qs_ts > self._store_mtime()):
+                logger.warning(
+                    "布局状态分叉：QSettings=%r 比 layouts.json(%r) 新，"
+                    "判定上次 JSON 写盘失败，按 QSettings 恢复并回写",
+                    qs_preset, active)
+                active = qs_preset
+                try:
+                    self.store.set_active(active)
+                except Exception:  # noqa: BLE001
+                    logger.warning("回写 layouts.json 失败，布局仍按 QSettings 恢复",
+                                   exc_info=True)
             self.current_preset = active
+        elif qs_preset in layouts:
+            self.current_preset = qs_preset
         else:
-            s = QSettings("MBDSDR", "Desktop")
-            preset = s.value("layout_preset")
-            if preset in self.list_layouts():
-                self.current_preset = preset
-            else:
-                self.current_preset = BUILTIN_LAYOUTS[0]
+            self.current_preset = BUILTIN_LAYOUTS[0]
         # 恢复 QMainWindow dock 状态（三栏布局下多数为空，无害）
-        s = QSettings("MBDSDR", "Desktop")
         state = s.value("dock_state")
         if state is not None:
             try:
@@ -615,3 +715,5 @@ class DockLayoutManager:
             except Exception:  # noqa: BLE001
                 logger.warning("启动恢复布局 %s 失败",
                                self.current_preset, exc_info=True)
+        # 读盘发生过损坏/读失败：贴到已有状态栏（不新建界面）。
+        self._surface_store_error()

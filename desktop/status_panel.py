@@ -10,6 +10,7 @@ SDR 设备信息、UTC 时钟。
 """
 
 import datetime
+import logging
 import math
 
 from PySide6.QtCore import Qt, Signal, Slot, QTimer
@@ -22,9 +23,20 @@ from PySide6.QtGui import QFont
 from tokens import tokens
 from mbdsdr_ai.squelch import margin_threshold_db
 from constants import format_sample_rate
+from readouts import (
+    EMPTY as _EMPTY,
+    format_bandwidth_hz,
+    format_dbfs,
+    format_frequency_hz,
+    format_gain_db,
+    gain_differs,
+    gain_not_applied_hint,
+)
 
 # 空态唯一记号（N-03）：不可用/未测到一律「—」，不再混用两套横线。
-_EMPTY = "—"
+# 频率/带宽/电平/增益的格式化统一在 readouts（单一来源），这里不再内联。
+
+logger = logging.getLogger(__name__)
 
 
 def _fmt_number(value, digits: int, unit: str = "") -> str:
@@ -46,10 +58,23 @@ def _fmt_number(value, digits: int, unit: str = "") -> str:
     return f"{v:.{digits}f}{unit}"
 
 
-def _fmt_dbfs(value) -> str:
-    """引擎/IQ 路径电平：dBFS、1 位小数，缺值「—」（从不拿 0 兜底）。"""
-    txt = _fmt_number(value, 1)
-    return _EMPTY if txt == _EMPTY else txt + " dBFS"
+# GNSS 天线告警（Task 106）：GPTXT 回包里的 open/short 才告警；ok/unknown 不报。
+_GNSS_ANTENNA_ALARMS = {"open": "天线开路", "short": "天线短路"}
+
+# SDR 读停顿（Task 107）：socket/USB 还在（connected=True）但设备读超时、
+# 一直没样本时，连接行不能只写「已连接」——那会让人以为链路正常。
+_SDR_STALLED_TEXT = "已连接 · 无样本（超时）"
+
+
+def _valid_gnss_coordinates(lat, lon) -> bool:
+    """只有有限且落在 WGS84 经纬度范围内的坐标才算有效定位。"""
+    try:
+        lat = float(lat)
+        lon = float(lon)
+    except (TypeError, ValueError):
+        return False
+    return (math.isfinite(lat) and math.isfinite(lon)
+            and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0)
 
 
 # MCP 固件状态里的 RSSI 是 SI4732 的 dBµV（0–127），不是 dBFS：
@@ -66,6 +91,39 @@ def _fmt_rssi_mcp(value) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 读数来源口径（P2）：上屏的每个数都要能说清「从哪来、准不准」。
+# 文案统一由 _provenance() 追加，面板各处只传常量，不再各自拼后缀。
+# ---------------------------------------------------------------------------
+_SRC_LOCAL_CLOCK = "本机时钟（未校准）"
+_SRC_MEASURED = "实测"
+_SRC_DEVICE = "设备报告"
+_SRC_BACKEND = "后端报告"
+_SRC_SETPOINT = "设定值"
+_SRC_SMETER = "按 dBFS 校准参考"
+_SRC_AUTO = "自动"
+_SRC_USER = "用户配置"
+_SRC_GNSS_ELLIPSOID = "GNSS 椭球高"
+_SRC_RECEIVER = "接收机报告"
+_SRC_IMU_RAW = "未校准原始读数"
+
+
+def _provenance(text, source: str) -> str:
+    """给读数追加中文来源后缀；空态原样返回，不把空值包装成读数。
+
+    ``text`` 为空/已是空态（「—」）或文本本身就等于来源（如带宽的「自动」）
+    时不做包装——宁可少一个后缀，也不把「没有读数」写成「—（实测）」。
+    """
+    if text is None:
+        return _EMPTY
+    txt = str(text)
+    if txt in ("", _EMPTY):
+        return _EMPTY
+    if txt == source:
+        return txt
+    return f"{txt}（{source}）"
+
+
+# ---------------------------------------------------------------------------
 # S-meter 校准参考（业余无线电通用约定）
 #   S9  = -73 dBFS（在 500 Hz 带宽内）
 #   S0  = -127 dBFS
@@ -79,43 +137,9 @@ _LEVEL_MIN = -120.0
 _LEVEL_MAX = 0.0
 
 
-def _fmt_freq(hz):
-    """把 Hz 格式化为易读频率字符串（N-01：≥1 MHz 固定 6 位小数）。"""
-    if hz is None:
-        return _EMPTY
-    try:
-        hz = float(hz)
-    except (TypeError, ValueError):
-        return _EMPTY
-    if not math.isfinite(hz):
-        return _EMPTY
-    if hz >= 1e6:
-        return f"{hz / 1e6:.6f} MHz"
-    if hz >= 1e3:
-        return f"{hz / 1e3:.3f} kHz"
-    return f"{hz:.0f} Hz"
-
-
 def _fmt_rate(hz):
     """采样率显示：唯一口径「MS/s」固定 3 位小数（U-03）。"""
     return format_sample_rate(hz)
-
-
-def _fmt_bw(hz):
-    """解调带宽格式化。0/None 视为自动。"""
-    if hz is None:
-        return _EMPTY
-    try:
-        hz = float(hz)
-    except (TypeError, ValueError):
-        return _EMPTY
-    if not math.isfinite(hz):
-        return _EMPTY
-    if hz <= 0:
-        return "自动"
-    if hz >= 1e6:
-        return f"{hz / 1e6:.3f} MHz"
-    return f"{hz / 1e3:.0f} kHz"
 
 
 def _fmt_squelch(squelch_db, applied_by="none", threshold_dbfs=None):
@@ -197,16 +221,50 @@ DECODE_ERROR_LABELS = {
     "param_not_in_enum": "参数不在允许取值内",
     "preamble_not_found": "未找到前导/同步模板",
     "nothing_detected": "未检测到帧",
+    "signal_present_no_frame": "有信号但未解出（调制/前导不符）",
     "no_frame_recovered": "未能恢复完整帧",
     "truncated_frame": "帧被截断",
     "crc_failed": "校验失败（CRC/FCS）",
+    # P1-22：此前漏标，用户只看到裸 code。
+    "address_not_recovered": "未能恢复地址（前导/位定时不足）",
+    "not_connected": "未连接 SDR",
+    "decoder_not_available": "解码器不可用",
 }
 
-# 证据等级 → 人话（与 P2 真样本盘点口径一致）
+# 错误码 → 补救动作（用户下一步该动哪个旋钮/走哪个入口）。
+# 与 DECODE_ERROR_LABELS 一一对应；新增错误码忘了补 → 覆盖测试红。
+DECODE_ERROR_REMEDY = {
+    "unknown_mode": "核对模式名（能力表/`list_decoders` 里的名字），别用缩写",
+    "missing_dependency": "安装可选依赖后重试（见 requirements.txt 对应模块）",
+    "missing_sample": "先录制一段 IQ/WAV 再解码，别对着空文件解",
+    "unsupported_format": "改用 cf32（复数 float32）或 16-bit/float32 单声道 WAV",
+    "decode_error": "展开「详情」看错误原文；反复出现请连同记录方式反馈",
+    "not_implemented": "该模式只有文件级入口：用 --decode-file 或对应专用入口",
+    "sample_rate_mismatch": "把采样率调到该模式要求的整数倍档位（见能力表）",
+    "insufficient_samples": "延长录制到至少一帧的长度（各模式时长不同）",
+    "invalid_wav": "换成 16-bit PCM 或 float32 单声道 WAV 重新导出",
+    "invalid_input": "检查文件路径是否存在、参数类型是否正确",
+    "param_not_in_enum": "从能力表列出的允许取值里选，别手填自由文本",
+    "preamble_not_found": "确认模式与信号匹配（如 ACARS 需 SYN,SYN,SOH 前导），"
+                          "并对准频点、必要时校 PPM",
+    "nothing_detected": "输入没有信号能量：确认中心频率、增益与天线是否接好",
+    "signal_present_no_frame": "有能量但解不出：换成正确解调（AM/NFM）并微调中心频率",
+    "no_frame_recovered": "同上：提高信噪比（对准频点、缩短馈线、避开干扰）",
+    "truncated_frame": "延长录制时长，避免把帧截断在中间",
+    "crc_failed": "误码过高：降低增益避免过载、避开强干扰后再录",
+    "address_not_recovered": "确认模式与采样率正确；信号太弱时先提高信噪比",
+    "not_connected": "先连接 SDR（工具栏「连接」）再解码",
+    "decoder_not_available": "换用 list_decoders 里登记的模式名",
+}
+
+# 证据等级 → 人话（超级 spec D2 口径）
 DECODE_EVIDENCE_LABELS = {
-    "real": "真实（真录/真值对拍）",
-    "partial": "部分（合成链自洽，无 OTA 实绩）",
+    "ota_golden": "真实（真录/金标对拍）",
+    "synthetic_only": "部分（合成链自洽，无 OTA 实绩）",
     "no_sample": "缺样本（无真录，仅协议性质钉扎）",
+    # 兼容旧结果载荷（real/partial），显示语义不变。
+    "real": "真实（真录/金标对拍）",
+    "partial": "部分（合成链自洽，无 OTA 实绩）",
 }
 
 
@@ -252,6 +310,11 @@ def format_decode_result(tool_name: str, result) -> dict:
     code = str(res.get("error_code") or "")
     ok = bool(res.get("ok", not code and "error" not in res))
     label = DECODE_ERROR_LABELS.get(code, code or "完成")
+    if code:
+        remedy = DECODE_ERROR_REMEDY.get(
+            code, f"未知错误码 {code}：请把「详情」原文反馈给开发者")
+    else:
+        remedy = ""
 
     summary = f"{mode} · {label}"
     ev = res.get("evidence_level")
@@ -273,6 +336,9 @@ def format_decode_result(tool_name: str, result) -> dict:
         lines.append(f"错误码 {code}: {res['error']}")
     elif res.get("error"):
         lines.append(f"错误: {res['error']}")
+    if code and remedy:
+        # 补救紧跟错误：用户看完原因就能知道下一步动哪个旋钮。
+        lines.append(f"补救: {remedy}")
     if isinstance(msgs, list):
         lines.extend(_render_message(m) for m in msgs[:50])
         if len(msgs) > 50:
@@ -287,16 +353,97 @@ def format_decode_result(tool_name: str, result) -> dict:
     if not lines:
         lines.append("本次解码无输出")
     return {"mode": mode, "ok": ok, "error_code": code,
-            "summary": summary, "detail": "\n".join(lines)}
+            "summary": summary, "detail": "\n".join(lines),
+            "remedy": remedy}
+
+
+def format_fec_quality(stats) -> str:
+    """真录链 FEC 纠错统计 → 一行质量读数（第二批 12.1）。
+
+    ``stats`` 来自 ``lrpt_pipeline.summarize_rs_errors``。缺键/无帧一律「—」，
+    不拿 0 冒充「零纠错」；不可纠帧数单独露出，别让用户以为「纠错 0 帧」
+    等于「信号没问题」。
+    """
+    if not isinstance(stats, dict):
+        return _EMPTY
+    frames = stats.get("rs_frames")
+    if not isinstance(frames, int) or frames <= 0:
+        return _EMPTY
+    corrected = stats.get("rs_corrected_frames")
+    uncorrectable = stats.get("rs_uncorrectable_frames")
+    max_errors = stats.get("rs_max_errors")
+    try:
+        corrected_txt = str(int(corrected or 0))
+        uncorrectable_txt = str(int(uncorrectable or 0))
+    except (TypeError, ValueError):
+        return _EMPTY
+    max_txt = _EMPTY if max_errors is None else str(int(max_errors))
+    return (f"纠错 {corrected_txt}/{frames} 帧 / 最大 {max_txt} 符号 / "
+            f"不可纠 {uncorrectable_txt} 帧")
+
+
+def format_reassembly_quality(stats) -> str:
+    """文件级重组健康度 → 一行（第二批 12.2）：丢了几次、为什么。
+
+    ``stats`` 来自 ``goes_lrit.LRITParser.stats()``。缺键一律「—」，不拿 0
+    冒充「没丢过」；丢帧、断链、丢文件、长度异常、CRC 失败分开列，用户
+    一眼能看出是没信号、丢包太多还是 CRC 不过。
+    """
+    if not isinstance(stats, dict):
+        return _EMPTY
+    try:
+        ok = int(stats["files_ok"])
+        missing = int(stats["vcdus_missing"])
+        breaks = int(stats["continuity_breaks"])
+        dropped = int(stats["files_dropped"])
+        bad_len = int(stats["session_len_mismatch"])
+        bad_crc = int(stats["tpdu_crc_fail"]) + int(stats["session_crc_fail"])
+    except (KeyError, TypeError, ValueError):
+        return _EMPTY
+    return (f"成文 {ok} / 丢帧 {missing}（断链 {breaks} 次）/ 丢文件 {dropped} / "
+            f"长度异常 {bad_len} / CRC 失败 {bad_crc}")
+
+
+def format_gst_error(gst) -> str:
+    """GST 各轴 1σ 误差 → 「纬 ±0.8 m · 经 ±0.6 m · 高 ±5.0 m」。
+
+    只读接收机 GST 真实报告的标准差；HDOP 是几何因子，不能乘系数冒充精度。
+    缺字段/非 dict/值不可解析 → 「—」，绝不补 0。
+    """
+    if not isinstance(gst, dict):
+        return "—"
+    parts = []
+    for key, name in (("lat_sigma", "纬"), ("lon_sigma", "经"),
+                      ("alt_sigma", "高")):
+        value = gst.get(key)
+        if value is None:
+            continue
+        try:
+            parts.append(f"{name} ±{float(value):.1f} m")
+        except (TypeError, ValueError):
+            continue
+    return " · ".join(parts) if parts else "—"
 
 
 class StatusPanel(QWidget):
     """设备状态面板。"""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, runtime_snapshot_provider=None):
         super().__init__(parent)
+        # 未注入时保留进程级单例兼容独立面板；主窗会绑定当前后端专用来源。
+        self._runtime_snapshot_provider = runtime_snapshot_provider
         self._sdr_connected = False
+        # 增益「配置意图」只由主窗口注入（用户拖滑杆/AI 设增益的落点），
+        # 面板自己不读配置、不读别的面板——否则就是第三个真值源。
+        self._gain_intent_db = None
+        self._last_gain_db = None        # 最近一次后端回读值，供意图变化时重判
         self.decode_last = None          # 最近一次解码结果的显示快照（测试可查）
+        self.fec_last = None             # 最近一次 FEC 纠错统计（12.1，测试可查）
+        self.reassembly_last = None      # 最近一次文件重组统计（12.2，测试可查）
+        # 连接行的「读停顿」覆盖态：进入时记下原文/原样式，恢复时原样还回去。
+        self._sdr_stall_shown = False
+        self._sdr_stall_prev_text = ""
+        self._sdr_stall_prev_style = ""
         self._build_ui()
         self._start_utc_clock()
         # 初始即未连接：SDR 相关卡片整组置灰，绝不错误呈现"有数据"
@@ -375,6 +522,20 @@ class StatusPanel(QWidget):
         self._set_level_bar_color(tokens().COLORS["gray_300"])  # 灰色（无信号）
         signal_layout.addWidget(self.level_bar, 2, 3)
 
+        # FEC 纠错量（12.1）：真录链每帧 RS 纠了多少，直接决定「这信号还能不能救」
+        signal_layout.addWidget(QLabel("FEC 纠错:"), 3, 0)
+        self.fec_value = QLabel("—")
+        self.fec_value.setObjectName("statusValue")
+        self.fec_value.setWordWrap(True)
+        signal_layout.addWidget(self.fec_value, 3, 1, 1, 3)
+
+        # 文件级重组（12.2）：丢了几次、为什么——不再让失败静默
+        signal_layout.addWidget(QLabel("文件重组:"), 4, 0)
+        self.reassembly_value = QLabel("—")
+        self.reassembly_value.setObjectName("statusValue")
+        self.reassembly_value.setWordWrap(True)
+        signal_layout.addWidget(self.reassembly_value, 4, 1, 1, 3)
+
         layout.addWidget(self.signal_group)
 
         # ---- SDR 接收参数（新增）----
@@ -407,7 +568,7 @@ class StatusPanel(QWidget):
         self.rx_gain.setObjectName("statusValue")
         rx_layout.addWidget(self.rx_gain, 2, 1)
 
-        rx_layout.addWidget(QLabel("AGC:"), 2, 2)
+        rx_layout.addWidget(QLabel("硬件 AGC:"), 2, 2)
         self.rx_agc = QLabel("—")
         self.rx_agc.setObjectName("statusValue")
         rx_layout.addWidget(self.rx_agc, 2, 3)
@@ -467,20 +628,32 @@ class StatusPanel(QWidget):
         gps_layout.addWidget(QLabel("HDOP:"), 3, 2)
         self.gps_hdop = QLabel("—")
         self.gps_hdop.setObjectName("statusValue")
+        self.gps_hdop.setToolTip(
+            "几何精度因子：只反映卫星几何，不是定位误差；真实误差见下方"
+            "「定位误差」（接收机 GST）。")
         gps_layout.addWidget(self.gps_hdop, 3, 3)
 
+        # 真实定位误差（GST 各轴 1σ）与 HDOP 并列：几何因子不能冒充精度
+        gps_layout.addWidget(QLabel("定位误差:"), 4, 0)
+        self.gps_error = QLabel("—")
+        self.gps_error.setObjectName("statusValue")
+        self.gps_error.setToolTip(
+            "接收机 GST 报告的各轴 1σ 误差（米）；无 GST 时显示「—」，"
+            "不拿 HDOP 推算。")
+        gps_layout.addWidget(self.gps_error, 4, 1, 1, 3)
+
         # 数据时间戳（来源/更新时间）
-        gps_layout.addWidget(QLabel("更新:"), 4, 0)
+        gps_layout.addWidget(QLabel("更新:"), 5, 0)
         self.gps_timestamp = QLabel("—")
         self.gps_timestamp.setObjectName("statusValue")
-        gps_layout.addWidget(self.gps_timestamp, 4, 1, 1, 3)
+        gps_layout.addWidget(self.gps_timestamp, 5, 1, 1, 3)
 
         # 卫星信号强度（可选）：fix_dict 带 satellite_signals 时显示最强 5 颗 SNR；
         # 无该字段时保持 "—"，不报错。
-        gps_layout.addWidget(QLabel("信号:"), 5, 0)
+        gps_layout.addWidget(QLabel("信号:"), 6, 0)
         self.gps_signals = QLabel("—")
         self.gps_signals.setObjectName("statusValue")
-        gps_layout.addWidget(self.gps_signals, 5, 1, 1, 3)
+        gps_layout.addWidget(self.gps_signals, 6, 1, 1, 3)
 
         layout.addWidget(self.gps_group)
 
@@ -636,11 +809,42 @@ class StatusPanel(QWidget):
 
     def _update_utc(self):
         now = datetime.datetime.now(datetime.timezone.utc)
-        self.utc_label.setText(f"UTC: {now.strftime('%H:%M:%S')}")
+        self.utc_label.setText(_provenance(
+            f"UTC: {now.strftime('%H:%M:%S')}", _SRC_LOCAL_CLOCK))
 
     # ========================================================================
     # 统一后端驱动入口（新增）
     # ========================================================================
+
+    def set_gain_intent(self, db) -> None:
+        """注入用户「配置意图」增益（dB）。只存不读。
+
+        来源只能是主窗口：它在用户拖滑杆（``_on_gain_changed``）、启动恢复、
+        连接下发、AI 设增益四个落点知道意图。本面板**不得**自读
+        desktop_settings.json（配置可能落后于正在生效的意图，会造出第三个
+        真值源），也**不得**读控制面板滑杆（AI 改增益后滑杆是陈旧值，会
+        误报「未生效」，比不报更坏）。
+        """
+        if db is None:
+            self._gain_intent_db = None
+        else:
+            try:
+                self._gain_intent_db = float(db)
+            except (TypeError, ValueError):
+                self._gain_intent_db = None
+        self._apply_gain_readout(self._last_gain_db)
+
+    def _apply_gain_readout(self, gain_db) -> None:
+        """渲染增益读数；有意图且与后端回读不一致时标「未生效」。"""
+        self._last_gain_db = gain_db
+        self.rx_gain.setText(format_gain_db(gain_db))
+        if (gain_db is None or self._gain_intent_db is None
+                or not gain_differs(gain_db, self._gain_intent_db)):
+            self.rx_gain.setToolTip("")
+            return
+        hint = gain_not_applied_hint(gain_db, self._gain_intent_db)
+        logger.warning("%s", hint)
+        self.rx_gain.setToolTip(f"⚠ {hint}")
 
     def update_from_backend(self, backend):
         """从 SDRBackend 读取全部可用字段并刷新本面板。
@@ -648,6 +852,9 @@ class StatusPanel(QWidget):
         backend 为 None 或任意属性缺失时，对应字段显 "—"，绝不抛异常。
         主窗口应在 IQ 轮询周期 / 状态变化时调用本方法。
         """
+        # 连接行先按运行时快照刷新读停顿态：连着但读超时不能只写「已连接」。
+        self._refresh_sdr_stall_state()
+
         # ---- SDR 接收参数 ----
         status = None
         try:
@@ -661,16 +868,25 @@ class StatusPanel(QWidget):
             self.rx_bw.setText("—")
             self.rx_demod.setText("—")
             self.rx_gain.setText("—")
+            self.rx_gain.setToolTip("")
+            self._last_gain_db = None
             self.rx_agc.setText("—")
             self.rx_squelch.setText("—")
             self.rx_volume.setText("—")
         else:
-            self.rx_freq.setText(_fmt_freq(self._safe_get(status, "frequency_hz")))
-            self.rx_srate.setText(_fmt_rate(self._safe_get(status, "sample_rate_hz")))
-            self.rx_bw.setText(_fmt_bw(self._safe_get(status, "bandwidth_hz")))
+            self.rx_freq.setText(_provenance(
+                format_frequency_hz(self._safe_get(status, "frequency_hz")),
+                _SRC_SETPOINT))
+            self.rx_srate.setText(_provenance(
+                _fmt_rate(self._safe_get(status, "sample_rate_hz")),
+                _SRC_DEVICE))
+            self.rx_bw.setText(_provenance(
+                format_bandwidth_hz(
+                    self._safe_get(status, "bandwidth_hz"), zero_text=_SRC_AUTO),
+                _SRC_AUTO))
             self.rx_demod.setText(self._safe_get(status, "demod_mode") or "—")
             gain = self._safe_get(status, "gain_db")
-            self.rx_gain.setText(f"{gain:.1f} dB" if gain is not None else "—")
+            self._apply_gain_readout(gain)
             agc = self._safe_get(status, "agc_enabled")
             self.rx_agc.setText("开" if agc else ("关" if agc is False else "—"))
             squelch = self._safe_get(status, "squelch_db")
@@ -692,12 +908,13 @@ class StatusPanel(QWidget):
             # SNR（从 status 读取，保持信号质量组同步）
             snr = self._safe_get(status, "snr_db")
             if snr is not None:
-                self.snr_value.setText(f"{snr:.1f} dB")
+                self.snr_value.setText(_provenance(f"{snr:.1f} dB", _SRC_BACKEND))
 
             # 频率/模式同步到信号质量组（避免主窗口重复槽函数）
             freq = self._safe_get(status, "frequency_hz")
             if freq is not None:
-                self.freq_value.setText(_fmt_freq(freq))
+                self.freq_value.setText(_provenance(
+                    format_frequency_hz(freq), _SRC_SETPOINT))
             demod = self._safe_get(status, "demod_mode")
             if demod:
                 self.mode_value.setText(str(demod))
@@ -708,7 +925,8 @@ class StatusPanel(QWidget):
             self.rx_ppm.setText("—")
         else:
             try:
-                self.rx_ppm.setText(f"{float(ppm):+.0f} ppm")
+                self.rx_ppm.setText(_provenance(
+                    f"{float(ppm):+.0f} ppm", _SRC_USER))
             except (TypeError, ValueError):
                 self.rx_ppm.setText("—")
 
@@ -801,8 +1019,9 @@ class StatusPanel(QWidget):
             self._set_level_bar_color(tokens().COLORS["gray_300"])
             return
 
-        self.rssi_value.setText(_fmt_dbfs(dbfs))
-        self.smeter_value.setText(_dbfs_to_smeter(dbfs))
+        self.rssi_value.setText(_provenance(format_dbfs(dbfs), _SRC_MEASURED))
+        self.smeter_value.setText(_provenance(
+            _dbfs_to_smeter(dbfs), _SRC_SMETER))
 
         # 电平条映射：[-120, 0] -> [0, 120]
         clamped = max(_LEVEL_MIN, min(_LEVEL_MAX, dbfs))
@@ -826,9 +1045,48 @@ class StatusPanel(QWidget):
         else:
             self.rssi_value.setStyleSheet("color: " + _t.COLORS["danger"] + ";")
 
+    #: 「连接」卡片里由本面板自己写的占位文案。真实连接/断开结果来自
+    #: ``on_connection_changed``（MCP worker 路径）或 ``set_sdr_connected``
+    #: （直连后端路径）；只有停在这些占位值上时才允许改写，避免盖掉
+    #: worker 给出的具体失败原因（「连接失败：…」）。
+    _CONN_PLACEHOLDER_TEXTS = frozenset({"", "未连接", "OFF"})
+
+    def _mark_conn_card(self, connected: bool) -> None:
+        """同步「连接」卡片指示灯与占位文案（直连后端路径的唯一出口）。
+
+        2026-11-22 真机：RTL-SDR 已连、频谱在动、设备信息齐全，卡片却仍
+        显示 `OFF / 未连接`——因为只有 MCP worker 的 ``connection_changed``
+        会写这张卡，而直连后端走的是 ``set_sdr_connected``。这里把两条路径
+        收口到同一张卡。
+        """
+        try:
+            if connected:
+                self.conn_indicator.setStyleSheet(
+                    "color: " + tokens().status_color("success")
+                    + "; font-size: 12pt; font-weight: 600;")
+                self.conn_indicator.setText("ON")
+                if self.conn_status.text().strip() in self._CONN_PLACEHOLDER_TEXTS:
+                    name = self.dev_name.text().strip()
+                    self.conn_status.setText(
+                        f"已连接: {name}" if name and name != "未连接" else "已连接")
+            else:
+                self.conn_indicator.setStyleSheet(
+                    "color: " + tokens().status_color("danger")
+                    + "; font-size: 12pt; font-weight: 600;")
+                self.conn_indicator.setText("OFF")
+                text = self.conn_status.text().strip()
+                # 「已连接 …」「已连接 · 无样本（超时）」都要收回「未连接」；
+                # 具体失败原因（不以「已连接」开头）保持原样。
+                if text in self._CONN_PLACEHOLDER_TEXTS or text.startswith("已连接"):
+                    self.conn_status.setText("未连接")
+                    self.conn_status.setStyleSheet("")
+        except Exception:
+            pass
+
     def set_sdr_connected(self, connected: bool):
         """连接状态切换：连接时正常显示；断开时把 SDR 相关字段全部 "—" 并整组置灰。"""
         self._sdr_connected = bool(connected)
+        self._mark_conn_card(bool(connected))
         if connected:
             # 连接：恢复信号质量 / 接收参数 / GPS / 设备信息四组的可用视觉
             for grp in (self.signal_group, self.rx_group, self.gps_group, self.info_group):
@@ -839,7 +1097,10 @@ class StatusPanel(QWidget):
         self.rx_srate.setText("—")
         self.rx_bw.setText("—")
         self.rx_demod.setText("—")
-        self.rx_gain.setText("—")
+        # 走同一个读数出口：它同时清掉上一次「未生效」告警 tooltip。
+        # 只 setText("—") 会把「当前增益 30 dB 超出能力，已按 20 dB 显示」
+        # 留在控件上——断开后界面上已经没有这两个数字了。
+        self._apply_gain_readout(None)
         self.rx_agc.setText("—")
         self.rx_squelch.setText("—")
         self.rx_volume.setText("—")
@@ -869,19 +1130,20 @@ class StatusPanel(QWidget):
 
     @staticmethod
     def _set_card_enabled(card: QGroupBox, enabled: bool):
-        """断连时把卡片整组禁用并把 QGroupBox 标题置灰 (#9AA0A6)；连接时恢复。
+        """断连时把卡片整组禁用（标题变灰），连接时恢复。
 
         setEnabled(False) 会连带禁用卡片内所有子控件（视觉上整体变灰）；
         conn_group 不传入此方法，保持始终可用。
+
+        标题置灰走全局 QSS 的 ``QGroupBox:disabled::title``，**不**给单个卡片
+        设 widget 级样式表：Qt 一旦发现控件自带样式表，就会换一条"样式化"
+        绘制路径，QGroupBox 标题从边框上方挪到边框内侧——于是卡片顶边在标题
+        下面被擦出一个黑色缺口、字底贴着边框（2026-11-11 实拍「信号质量」）。
+        全局伪状态选择器不触发这条路径。
         """
         if card is None:
             return
         card.setEnabled(enabled)
-        if enabled:
-            card.setStyleSheet("")
-        else:
-            card.setStyleSheet(
-                "QGroupBox::title { color: " + tokens().text("disabled") + "; }")
 
     # ========================================================================
     # 内部工具
@@ -896,6 +1158,61 @@ class StatusPanel(QWidget):
             return getattr(obj, attr, None)
         except Exception:
             return None
+
+    def set_runtime_snapshot_provider(self, provider) -> None:
+        """绑定当前硬件后端的快照来源（None 恢复全局单例兼容模式）。"""
+        self._runtime_snapshot_provider = provider
+
+    def _runtime_snapshot(self) -> dict:
+        """读取面板绑定的运行时快照；独立面板默认沿用全局单例。"""
+        if self._runtime_snapshot_provider is not None:
+            snapshot = self._runtime_snapshot_provider()
+        else:
+            from mbdsdr_ai.runtime_sources import get_runtime_sources
+            snapshot = get_runtime_sources().snapshot()
+        return snapshot or {}
+
+    def _refresh_sdr_stall_state(self) -> None:
+        """按运行时快照刷新「连接」行，暴露「连着但读不出样本」。
+
+        数据源是面板注入的当前后端快照（未注入时为全局单例）：
+        ``snapshot["sdr"]`` 的 ``connected=True`` 且 ``stalled=True`` 时显示
+        「已连接 · 无样本（超时）」并用 warning token；恢复有样本后还回
+        原文案。读快照失败就保持原样——既不打断刷新，也不把「读失败」
+        猜成「正常」。
+        """
+        try:
+            snapshot = self._runtime_snapshot()
+            sdr = snapshot.get("sdr") or {}
+        except Exception:
+            return
+
+        connected = bool(sdr.get("connected"))
+        stalled = bool(sdr.get("stalled"))
+        if connected and stalled:
+            if not self._sdr_stall_shown:
+                self._sdr_stall_prev_text = self.conn_status.text()
+                self._sdr_stall_prev_style = self.conn_status.styleSheet()
+                self._sdr_stall_shown = True
+            self.conn_status.setText(_SDR_STALLED_TEXT)
+            self.conn_status.setStyleSheet(
+                "color: " + tokens().status_color("warning") + ";")
+            self.conn_status.setToolTip(str(sdr.get("last_read_reason") or ""))
+            return
+
+        if not self._sdr_stall_shown:
+            return
+        self._sdr_stall_shown = False
+        self.conn_status.setToolTip("")
+        if not connected:
+            # 断开时连接行文案归 on_connection_changed 管：只有还停在我们写的
+            # 停顿文案上才改成「未连接」，别拿旧文本盖掉断开原因。
+            if self.conn_status.text() == _SDR_STALLED_TEXT:
+                self.conn_status.setText("未连接")
+                self.conn_status.setStyleSheet("")
+            return
+        self.conn_status.setText(self._sdr_stall_prev_text)
+        self.conn_status.setStyleSheet(self._sdr_stall_prev_style)
 
     def _set_level_bar_color(self, hex_color: str):
         """用 stylesheet 设置 QProgressBar 高亮色（保留默认底色）。"""
@@ -949,10 +1266,12 @@ class StatusPanel(QWidget):
 
         # U-02：此路径是 MCP 固件 get_status，RSSI 为 SI4732 dBµV（0–127）；
         # 缺键/None/NaN 显「—」，绝不用 0 兜底。引擎 IQ 路径仍是 dBFS。
-        self.rssi_value.setText(_fmt_rssi_mcp(rssi))
-        self.snr_value.setText(_fmt_number(snr, 1, " dB"))
+        self.rssi_value.setText(_provenance(_fmt_rssi_mcp(rssi), _SRC_DEVICE))
+        self.snr_value.setText(_provenance(
+            _fmt_number(snr, 1, " dB"), _SRC_BACKEND))
         self.mode_value.setText(mode if mode else _EMPTY)
-        self.freq_value.setText(freq if freq else _EMPTY)
+        self.freq_value.setText(_provenance(
+            freq if freq else _EMPTY, _SRC_SETPOINT))
 
         # 运行时间
         try:
@@ -979,51 +1298,68 @@ class StatusPanel(QWidget):
             except TypeError:
                 pass
 
+    def _show_gnss_without_fix(self, *, connected: bool) -> None:
+        """无有效定位时清空全部读数；区分未连接与已连接但等待定位。"""
+        self.gps_fix.setText("已连接 · 等待定位" if connected else "未连接")
+        self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
+        self.gps_sats.setText("—")
+        self.gps_lat.setText("—")
+        self.gps_lon.setText("—")
+        self.gps_alt.setText("—")
+        self.gps_hdop.setText("—")
+        self.gps_error.setText("—")
+        self.gps_signals.setText("—")
+        self.gps_group.setTitle("GPS / 北斗")
+
     @Slot(dict)
     def on_gps_updated(self, gps: dict):
         """GPS 数据更新。
 
         两要素：来源（real/none）、定位状态、数据时间戳。
-        source=="none" 或无 fix 时一律显示 "—"，绝不用 0 伪装。
+        source=="none" 显示未连接；real 但无 fix/无有效有限坐标时显示
+        「已连接 · 等待定位」。两种空态都清坐标，绝不用 0 伪装。
         """
+        if not isinstance(gps, dict):
+            gps = {}
         source = gps.get("source", "real")
         fix = gps.get("fix", False)
 
         # 数据时间戳
         self._update_timestamp(self.gps_timestamp, gps.get("timestamp"))
 
-        if source == "none" or not fix:
-            # 未连接 / 未定位：灰色，全部 "—"
-            self.gps_fix.setText("未连接")
-            self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
-            self.gps_sats.setText("—")
-            self.gps_lat.setText("—")
-            self.gps_lon.setText("—")
-            self.gps_alt.setText("—")
-            self.gps_hdop.setText("—")
-            self.gps_group.setTitle("GPS / 北斗")
+        if (source == "none" or not fix
+                or not _valid_gnss_coordinates(gps.get("lat"), gps.get("lon"))):
+            self._show_gnss_without_fix(connected=source != "none")
         else:
             # source=="real" 且 fix==True：绿色"已定位"，真实坐标
             self.gps_fix.setText("已定位")
             self.gps_fix.setStyleSheet("color: " + tokens().COLORS["success"] + ";")
             self.gps_group.setTitle("GPS / 北斗")
-            lat = gps.get("lat")
-            lon = gps.get("lon")
+            lat = float(gps["lat"])
+            lon = float(gps["lon"])
             alt = gps.get("alt")
             hdop = gps.get("hdop")
             sats = gps.get("sats")
-            self.gps_sats.setText(str(sats) if sats is not None else "—")
+            self.gps_sats.setText(_provenance(
+                str(sats) if sats is not None else _EMPTY, _SRC_RECEIVER))
             self.gps_lat.setText(f"{lat:.6f}" if lat is not None else "—")
             self.gps_lon.setText(f"{lon:.6f}" if lon is not None else "—")
-            self.gps_alt.setText(f"{alt:.1f} m" if alt is not None else "—")
+            self.gps_alt.setText(_provenance(
+                f"{alt:.1f} m" if alt is not None else _EMPTY,
+                _SRC_GNSS_ELLIPSOID))
             self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
+            self.gps_error.setText(format_gst_error(gps.get("gst")))
+            self.gps_signals.setText("—")
 
     def update_gnss(self, fix_dict: dict):
         """由真实串口 GNSS（mbdsdr_ai.serial_gnss.get_fix）驱动 GPS 组。
 
         fix_dict 口径：{source, latitude, longitude, altitude_m, satellites,
-                       hdop, speed_kmh, course_deg, utc_time, fix_quality, timestamp}
-        source=="real"  → 绿色(#6BA89A)显示真实坐标/卫星数/HDOP/高度；
+                       hdop, gst, speed_kmh, course_deg, utc_time,
+                       fix_quality, timestamp}
+        source=="real"  → 坐标有限且在 WGS84 范围内才显示真实坐标并标「已定位」；
+        无有效坐标时显示「已连接 · 等待定位」，绝不保留旧坐标；
+        ``gst`` 是接收机自报的各轴 1σ 误差，缺省时显示「—」，不拿 HDOP 推算；
         source=="none"  → 灰色“未连接/无数据”，坐标一律空，绝不造假。
         fix_dict 为 None / 空字典 / 非 dict 时一律按"无数据"处理，绝不抛异常、
         绝不保留旧坐标。
@@ -1034,35 +1370,54 @@ class StatusPanel(QWidget):
         ts = fix_dict.get("timestamp")
         self._update_timestamp(self.gps_timestamp, ts)
 
-        if source != "real":
-            # 未连接 / 无定位：灰色，坐标一律空，绝不保留旧值
-            self.gps_fix.setText("未连接")
-            self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
-            self.gps_sats.setText("—")
-            self.gps_lat.setText("—")
-            self.gps_lon.setText("—")
-            self.gps_alt.setText("—")
-            self.gps_hdop.setText("—")
-            self.gps_signals.setText("—")
-            self.gps_group.setTitle("GPS / 北斗")
+        if (source != "real"
+                or not _valid_gnss_coordinates(fix_dict.get("latitude"),
+                                               fix_dict.get("longitude"))):
+            # 未连接 / 已连接但无有效定位：清空读数，绝不保留旧值
+            self._show_gnss_without_fix(connected=source == "real")
             return
 
-        # 已定位：绿色（token success）
-        self.gps_fix.setText("已定位")
-        self.gps_fix.setStyleSheet("color: " + tokens().COLORS["success"] + ";")
+        # 已定位：绿色（token success）；天线开/短路时在定位文本后追告警并转
+        # warning 色——天线失效会让定位时有时无，比“已定位”更该被看见。
+        antenna_alarm = _GNSS_ANTENNA_ALARMS.get(self._gnss_antenna_state())
+        if antenna_alarm:
+            self.gps_fix.setText(f"已定位 · {antenna_alarm}")
+            self.gps_fix.setStyleSheet(
+                "color: " + tokens().status_color("warning") + ";")
+        else:
+            self.gps_fix.setText("已定位")
+            self.gps_fix.setStyleSheet(
+                "color: " + tokens().COLORS["success"] + ";")
         self.gps_group.setTitle("GPS / 北斗")
-        lat = fix_dict.get("latitude")
-        lon = fix_dict.get("longitude")
+        lat = float(fix_dict["latitude"])
+        lon = float(fix_dict["longitude"])
         alt = fix_dict.get("altitude_m")
         hdop = fix_dict.get("hdop")
         sats = fix_dict.get("satellites")
-        self.gps_sats.setText(str(sats) if sats is not None else "—")
+        self.gps_sats.setText(_provenance(
+            str(sats) if sats is not None else _EMPTY, _SRC_RECEIVER))
         self.gps_lat.setText(f"{lat:.6f}" if lat is not None else "—")
         self.gps_lon.setText(f"{lon:.6f}" if lon is not None else "—")
-        self.gps_alt.setText(f"{alt:.1f} m" if alt is not None else "—")
+        self.gps_alt.setText(_provenance(
+            f"{alt:.1f} m" if alt is not None else _EMPTY, _SRC_GNSS_ELLIPSOID))
         self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
+        self.gps_error.setText(format_gst_error(fix_dict.get("gst")))
         # 可选：最强 5 颗卫星 SNR（无 satellite_signals 字段时显示 '--'，不报错）
         self._update_signal_strength(fix_dict.get("satellite_signals"))
+
+    def _gnss_antenna_state(self) -> str:
+        """读面板绑定的运行时 GNSS 快照里的 ``antenna``。
+
+        主窗面板与网关共用当前后端专用来源；独立面板未注入时沿用全局
+        单例。延迟读取 + 全部异常吞掉：读不到就按 ``unknown`` 处理、
+        不显示告警，绝不打断每秒刷新，也绝不把「读失败」猜成「开路」。
+        """
+        try:
+            snapshot = self._runtime_snapshot()
+            gnss = snapshot.get("gnss") or {}
+            return str(gnss.get("antenna") or "unknown")
+        except Exception:
+            return "unknown"
 
     def _update_signal_strength(self, signals):
         """可选：显示最强 5 颗卫星的 SNR。
@@ -1086,7 +1441,7 @@ class StatusPanel(QWidget):
             self.gps_signals.setText("—")
             return
         parts = [f"#{s.get('id', '?')} {float(s['snr_db']):.0f}dB" for s in ranked]
-        self.gps_signals.setText("  ".join(parts))
+        self.gps_signals.setText(_provenance("  ".join(parts), _SRC_RECEIVER))
 
     @Slot(dict)
     def on_imu_updated(self, imu: dict):
@@ -1126,7 +1481,9 @@ class StatusPanel(QWidget):
         temp = imu.get("temp")
 
         def _fmt(v, nd):
-            return f"{v:.{nd}f}" if v is not None else "—"
+            txt = f"{v:.{nd}f}" if v is not None else _EMPTY
+            # 九轴与温度都是未经标定的原始读数：不标就等同于宣称已校准。
+            return _provenance(txt, _SRC_IMU_RAW)
 
         self.acc_x.setText(_fmt(acc[0], 2))
         self.acc_y.setText(_fmt(acc[1], 2))
@@ -1162,6 +1519,11 @@ class StatusPanel(QWidget):
             self.fw_version.setText(result.get("firmware", "—"))
             self.sdr_chip.setText(result.get("sdr", "—"))
             self.mcu_chip.setText(result.get("mcu", "—"))
+        # 12.2：GOES 解析结果自带文件级重组统计 → 质量行落数值
+        if str(tool_name or "").startswith("goes_"):
+            data = result.get("data") if isinstance(result, dict) else None
+            if isinstance(data, dict):
+                self.set_reassembly_quality(data.get("reassembly"))
 
     def render_decode_result(self, tool_name: str, result: dict) -> None:
         """解码类工具结果 → 「解码结果」卡片（摘要 + 详情 + 诚实错误态）。
@@ -1174,4 +1536,14 @@ class StatusPanel(QWidget):
         self.decode_summary.setText(view["summary"])
         self.decode_detail.setPlainText(view["detail"])
         self.decode_detail.setVisible(True)
+
+    def set_fec_quality(self, stats) -> None:
+        """真录链 FEC 纠错统计上屏（12.1）；无统计一律「—」，不伪造读数。"""
+        self.fec_last = stats if isinstance(stats, dict) else None
+        self.fec_value.setText(format_fec_quality(stats))
+
+    def set_reassembly_quality(self, stats) -> None:
+        """文件级重组健康度上屏（12.2）；无统计一律「—」，不伪造读数。"""
+        self.reassembly_last = stats if isinstance(stats, dict) else None
+        self.reassembly_value.setText(format_reassembly_quality(stats))
 

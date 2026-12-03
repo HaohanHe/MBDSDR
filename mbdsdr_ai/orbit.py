@@ -23,10 +23,20 @@ import os
 import time
 import urllib.request
 import ssl
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Any, Optional, Tuple
 
-from .sat_illumination import evaluate_illumination, sun_direction_eci
+try:  # 包内正常路径
+    from .sat_illumination import evaluate_illumination, sun_direction_eci
+    from .time_format import iso_utc_z
+    from .gmst import gmst_rad_iau1982
+    from .geodesy import WGS72 as _WGS72_ELLIPSOID
+except ImportError:  # 脚本 / 直接运行时（mbdsdr_ai 目录已在 sys.path）
+    from sat_illumination import evaluate_illumination, sun_direction_eci
+    from time_format import iso_utc_z
+    from gmst import gmst_rad_iau1982
+    from geodesy import WGS72 as _WGS72_ELLIPSOID
 
 try:
     from sgp4.api import Satrec, jday
@@ -47,12 +57,18 @@ def _require_sgp4() -> None:
 # WGS-72 椭球参数（SGP4/SDP4 标准，Spacetrack Report #3）。
 # SGP4 内核全程 WGS-72，站心椭球必须一致，否则 ECEF 站位置与卫星
 # TEME→ECEF 旋转后的坐标存在 ~米级系统差。
-WGS72_A = 6378.135          # km, WGS-72 赤道半径
-WGS72_F = 1.0 / 298.26      # WGS-72 扁率
-WGS72_B = WGS72_A * (1.0 - WGS72_F)
-WGS72_E2 = WGS72_F * (2.0 - WGS72_F)
-OMEGA_E = 7.292115e-5       # rad/s, 地球自转角速度 (WGS-72)
-C_LIGHT = 299792.458          # km/s
+#
+# 椭球唯一真值在 geodesy.WGS72（**米制**定义，a_m / f）；本模块走 km 链，
+# 只在这里做一次显式 /1000 换算，禁止再写 6378.135 / 298.26 字面量。
+# 口径边界：orbit_dynamics.WGS72_A 是同名但**米制**（a_m），差 1000 倍，
+# 两链禁止直接互传（详见 tests/test_physical_constant_registry.py）。
+_M_PER_KM = 1000.0
+WGS72_A = _WGS72_ELLIPSOID.a_m / _M_PER_KM   # km, WGS-72 赤道半径
+WGS72_F = _WGS72_ELLIPSOID.f                 # 无量纲, WGS-72 扁率
+WGS72_B = WGS72_A * (1.0 - WGS72_F)          # km, 保持原派生式（逐位不变）
+WGS72_E2 = WGS72_F * (2.0 - WGS72_F)         # 无量纲
+OMEGA_E = 7.292115e-5       # rad/s, 地球自转角速度 (WGS-72/SGP4 口径)
+C_LIGHT_KMPS = 299792.458          # km/s
 
 
 class TLEUnavailableError(RuntimeError):
@@ -64,21 +80,82 @@ class TLEUnavailableError(RuntimeError):
 
 
 # 内置卫星 -> NORAD CATNR（真实编号，TLE 在线拉取）
+#
+# **唯一真值已搬到 `mbdsdr_ai/sat_catalog.BUILTIN_META`**（那里同时带下行频率
+# 与类别）。这里保留 `BUILTIN_SATS` 这个名字与顺序，是因为它在多处被引用；
+# 但值必须从 sat_catalog 派生，不许再手抄一份编号表——历史上同一份 6 颗星
+# 被抄了三遍，改一处漏两处。
+#
 # 编号必须与真实对象一致（2026-11 校正）：
-#   METEOR-M 2 = 40069（44016 实为 ATLAS 5 CENTAUR DEB 残骸）
+#   METEOR M2 = 40069（44016 实为 ATLAS 5 CENTAUR DEB 残骸）
 #   FENGYUN 3D = 43010（54234 实为 NOAA 21/JPSS-2）
 # 三方校验见 tle_integrity.scan_catalog；改动前先跑全目录扫描。
+from .sat_catalog import BUILTIN_META as _BUILTIN_META
+
 BUILTIN_SATS: Dict[str, int] = {
-    "NOAA 15": 25338,
-    "NOAA 18": 28654,
-    "NOAA 19": 33591,
-    "ISS (ZARYA)": 25544,
-    "METEOR M2": 40069,
-    "FENGYUN 3D": 43010,
+    name: meta.catnr for name, meta in _BUILTIN_META.items()
 }
+
+# 内置目录的**唯一取数入口**（P0-02 最小收敛）：其它模块（new_spacetime_tle 等）
+# 要通过它取清单，不得再各自硬编码一份名字表；筛选口径也只在这里写一次。
+SATELLITE_KIND_FILTERS: Dict[str, Tuple[str, ...]] = {
+    "weather": ("NOAA", "METEOR", "FENGYUN"),
+    "amateur": ("ISS",),
+}
+
+
+def builtin_satellite_names(satellite_type: str = "all") -> List[str]:
+    """按类别取内置卫星名（保持 ``BUILTIN_SATS`` 的声明顺序）。
+
+    ``all`` 返回全部；``weather``/``amateur`` 按 ``SATELLITE_KIND_FILTERS``
+    的关键词匹配。类别与名字的对应关系只此一处，避免多个调用点各写一套
+    ``any(k in name ...)`` 造成「同一颗星在不同入口归到不同组」。
+    """
+    if satellite_type not in SATELLITE_KIND_FILTERS:
+        return list(BUILTIN_SATS)
+    keys = SATELLITE_KIND_FILTERS[satellite_type]
+    return [n for n in BUILTIN_SATS if any(k in n for k in keys)]
+
+
+# 过境预测网格与精度档：全部来自 sat_passes 的唯一事实源，orbit 不再自写一套。
+# 旧值 bisect=0.25 s 与主链 0.5 s 不一致，而 PASS_ALGORITHM 字符串对外只宣称
+# 其中一个值——同一次过境的二分口径在两个面板里成了两个答案。
+try:  # 包内正常路径
+    from .sat_passes import (
+        PASS_BISECT_TOL_S,
+        PASS_COARSE_STEP_S,
+        PASS_FINE_STEP_S,
+    )
+except ImportError:  # 脚本 / 直接运行时（mbdsdr_ai 目录已在 sys.path）
+    from sat_passes import (
+        PASS_BISECT_TOL_S,
+        PASS_COARSE_STEP_S,
+        PASS_FINE_STEP_S,
+    )
+
+PASS_ALGORITHM = (f"sgp4-coarse{PASS_COARSE_STEP_S:g}"
+                  f"-fine{PASS_FINE_STEP_S:g}"
+                  f"-bisect{PASS_BISECT_TOL_S:g}")
 
 _TLE_CACHE: Dict[str, Tuple[float, Tuple[str, str]]] = {}
 _CACHE_DIR = os.path.join(os.path.expanduser("~"), ".mbdsdr", "tle_cache")
+
+#: 测试/嵌入方隔离磁盘缓存的官方环境变量（优先于默认目录）。
+TLE_CACHE_DIR_ENV = "MBDSDR_TLE_CACHE_DIR"
+
+
+def tle_cache_dir() -> str:
+    """TLE 磁盘缓存目录的唯一读取入口。
+
+    默认 ``~/.mbdsdr/tle_cache``；``MBDSDR_TLE_CACHE_DIR`` 可覆盖。测试用
+    ``monkeypatch.setenv`` 指向 tmp，不再改写本模块私有名。
+    """
+    override = os.environ.get(TLE_CACHE_DIR_ENV)
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    return _CACHE_DIR
+
+
 _CTX = ssl.create_default_context()
 
 # 网络门（杜绝无限阻塞 / 假造 TLE）：
@@ -87,14 +164,15 @@ _CTX = ssl.create_default_context()
 #     避免 dry-call/全量套件因联网挂死（2026-10-20 实测 CI 全量 pytest 永久卡死）。
 #   - 在线时用 _bounded_urlopen：urllib 的 timeout 不覆盖 getaddrinfo(DNS)，
 #     无网/黑洞网络下 DNS 解析可无限阻塞；线程 join 硬截止覆盖含 DNS 的全链路。
-_OFFLINE_ENV = "MBDSDR_OFFLINE"
 _FETCH_TIMEOUT_S = 15.0          # socket 层（连接/读）软超时
 _FETCH_HARD_DEADLINE_S = 20.0    # 含 DNS 的墙钟硬截止
 
 
-def _network_disabled() -> bool:
-    """是否禁网（MBDSDR_OFFLINE=1/true/yes/on）。"""
-    return os.environ.get(_OFFLINE_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+# 禁网判定是通用策略，定义在叶子 net_policy；这里直接用公开名。
+try:  # 包内正常路径
+    from .net_policy import network_allowed, network_disabled
+except ImportError:  # 脚本 / 直接运行时（mbdsdr_ai 目录已在 sys.path）
+    from net_policy import network_allowed, network_disabled
 
 
 def _bounded_urlopen(req, timeout_s: float, hard_deadline_s: float):
@@ -126,19 +204,32 @@ def _bounded_urlopen(req, timeout_s: float, hard_deadline_s: float):
     return box["r"]
 
 
+def _iso_utc(unix_ts: float) -> str:
+    """Unix UTC 秒 → ISO-8601 UTC（带 ``Z``、带日期）。
+
+    过境时刻的权威表示：跨日不会丢掉日期，也不依赖本机时区（P1-14）。
+    格式本身是 ``time_format.iso_utc_z`` 的事：同一时间戳在
+    ``sat_links_fetch`` / ``tle_fetch`` / 本模块三个出口必须逐字节相同。
+    """
+    return iso_utc_z(unix_ts)
+
+
 def _gmst_days(jd_ut1: float) -> float:
-    """Greenwich 平恒星时（弧度），基于儒略日。"""
-    t = (jd_ut1 - 2451545.0) / 36525.0
-    gmst_sec = (67310.54841
-                + (876600.0 * 3600.0 + 8640184.812866) * t
-                + 0.093104 * t * t
-                - 6.2e-6 * t * t * t)
-    gmst_rad = math.radians((gmst_sec % 86400.0) / 240.0)
-    return gmst_rad % (2.0 * math.pi)
+    """Greenwich 平恒星时（弧度）。口径 A，委托 gmst.gmst_rad_iau1982。
+
+    与 SGP4/TEME 同族。口径 B（简化式）/ C（Capitaine 2003）不在此收敛，
+    见 mbdsdr_ai/gmst.py 的口径登记表。
+    """
+    return gmst_rad_iau1982(jd_ut1)
 
 
-def geodetic_to_ecef(lat_deg: float, lon_deg: float, alt_km: float) -> Tuple[float, float, float]:
-    """WGS-72 大地坐标 -> ECEF (km)。椭球与 SGP4 输出一致。"""
+def wgs72_geodetic_to_ecef_km(lat_deg: float, lon_deg: float,
+                              alt_km: float) -> Tuple[float, float, float]:
+    """WGS-72 椭球：大地坐标(°,°,km) -> ECEF (km)。与 SGP4/TEME 同族。
+
+    禁止与 ``geodesy.CoordinateConverter.llh_to_ecef_m``（WGS-84、米）
+    互相转发；两者差约米级且不会报错。反解见 :func:`wgs72_ecef_km_to_llh`。
+    """
     lat = math.radians(lat_deg)
     lon = math.radians(lon_deg)
     sin_lat = math.sin(lat)
@@ -148,6 +239,50 @@ def geodetic_to_ecef(lat_deg: float, lon_deg: float, alt_km: float) -> Tuple[flo
     y = (n + alt_km) * cos_lat * math.sin(lon)
     z = (n * (1.0 - WGS72_E2) + alt_km) * sin_lat
     return x, y, z
+
+
+def wgs72_ecef_km_to_llh(x: float, y: float, z: float
+                         ) -> Tuple[float, float, float]:
+    """WGS-72 椭球坐标反解：ECEF (km) -> (lat_deg, lon_deg, alt_km)。
+
+    与 ``wgs72_geodetic_to_ecef_km`` 严格互逆；与 WGS-84 的
+    ``CoordinateConverter.ecef_to_llh``（米）不是同一条链。
+    """
+    a = WGS72_A
+    e2 = WGS72_E2
+    r2 = x * x + y * y
+    lon = math.atan2(y, x)
+    if r2 < 1e-12:
+        lat = math.pi / 2.0 if z >= 0 else -math.pi / 2.0
+        return math.degrees(lat), 0.0, abs(z) - WGS72_B
+    # Bowring 迭代：与 geodesy.ecef_to_llh 同一算法，仅椭球/单位不同。
+    zk = 0.0
+    v = a
+    zz = z
+    while abs(zz - zk) >= 1e-9:       # 1e-9 km = 1 µm
+        zk = zz
+        sinp = zz / math.sqrt(r2 + zz * zz)
+        v = a / math.sqrt(1.0 - e2 * sinp * sinp)
+        zz = z + v * e2 * sinp
+    lat = math.atan2(zz, math.sqrt(r2))
+    h = math.sqrt(r2 + zz * zz) - v
+    return math.degrees(lat), math.degrees(lon), h
+
+
+def _rotate_teme_to_ecef(v: Tuple[float, float, float], gmst: float
+                         ) -> Tuple[float, float, float]:
+    """TEME -> ECEF：绕 z 轴转 -GMST（供位置与速度共用同一旋转）。"""
+    cg, sg = math.cos(-gmst), math.sin(-gmst)
+    return (cg * v[0] - sg * v[1], sg * v[0] + cg * v[1], v[2])
+
+
+def teme_to_ecef_km(r_teme: Tuple[float, float, float], jd_utc: float
+                    ) -> Tuple[float, float, float]:
+    """WGS-72/TEME 卫星位置 (km) -> ECEF (km)，只做 GMST 旋转。
+
+    星下点/地面轨迹必须走这条（与 SGP4 同族），不要接 WGS-84 的米制链。
+    """
+    return _rotate_teme_to_ecef(r_teme, _gmst_days(jd_utc))
 
 
 def tle_epoch_iso(line1: str) -> str:
@@ -177,20 +312,28 @@ def _tle_opener(url: str, timeout_s: float, deadline_s: float) -> bytes:
 _TLE_FETCHER: Optional[Any] = None
 
 
+def reset_tle_cache() -> None:
+    """清空进程内 TLE 缓存并丢弃已构造的 fetcher（测试/嵌入方官方入口）。"""
+    global _TLE_FETCHER
+    _TLE_CACHE.clear()
+    _TLE_FETCHER = None
+
+
 def _get_fetcher():
     """单例 TLE 获取器；缓存目录/内存字典用 provider 动态读取。
 
-    provider 形式让测试仍可 monkeypatch ``orbit._CACHE_DIR`` /
-    ``orbit._TLE_CACHE`` 生效（与重构前行为一致）。
+    provider 形式让测试用 ``MBDSDR_TLE_CACHE_DIR`` + :func:`reset_tle_cache`
+    切换隔离环境，不再改写本模块私有名。
     """
     global _TLE_FETCHER
     if _TLE_FETCHER is None:
         from .tle_fetch import FetchPolicy, TleFetcher
         _TLE_FETCHER = TleFetcher(
             opener=_tle_opener,
-            cache_dir_provider=lambda: _CACHE_DIR,
+            cache_dir_provider=lambda: tle_cache_dir(),
             memory_provider=lambda: _TLE_CACHE,
-            offline_provider=_network_disabled,
+            offline_provider=network_disabled,
+            network_allowed_provider=network_allowed,
             clock=time.time,
             error_cls=TLEUnavailableError,
             source="celestrak",
@@ -211,19 +354,24 @@ def refresh_tle_round(entries, reason: str = "startup",
     return _get_fetcher().refresh_round(entries, reason=reason, now=now)
 
 
-def fetch_tle(catnr: int, max_age_hours: float = 24.0) -> Tuple[str, str]:
+def fetch_tle(catnr: int, max_age_hours: float = 24.0,
+              allow_network: Optional[bool] = None) -> Tuple[str, str]:
     """按 CATNR 从 celestrak 拉真实 TLE，内存+磁盘缓存。失败抛异常。
 
-    离线（MBDSDR_OFFLINE）或下载失败时：仅认缓存，无可用缓存即抛
-    TLEUnavailableError——绝不假造 TLE、绝不无限阻塞。刷新门槛、失败
-    退避与限速由 :mod:`mbdsdr_ai.tle_fetch` 统一执行。
+    离线优先：只有显式开启（``MBDSDR_ALLOW_NETWORK=1`` 或本次
+    ``allow_network=True``）才会联网；``MBDSDR_OFFLINE`` 始终优先。
+    其余情况只认缓存，无可用缓存即抛 TLEUnavailableError——绝不假造
+    TLE、绝不无限阻塞。刷新门槛、失败退避与限速由
+    :mod:`mbdsdr_ai.tle_fetch` 统一执行。
     """
-    rec = _get_fetcher().fetch_record(catnr, max_age_hours=max_age_hours)
+    rec = _get_fetcher().fetch_record(catnr, max_age_hours=max_age_hours,
+                                      allow_network=allow_network)
     return rec["line1"], rec["line2"]
 
 
 def fetch_tle_record(catnr: int, max_age_hours: float = 24.0,
-                     now: Optional[float] = None) -> Dict[str, Any]:
+                     now: Optional[float] = None,
+                     allow_network: Optional[bool] = None) -> Dict[str, Any]:
     """按 CATNR 取 TLE 并附带「是否刷新成功」的诚实记录（不静默）。
 
     与 :func:`fetch_tle` 的区别：取新数据失败时**保留旧缓存值**并在记录里
@@ -233,28 +381,58 @@ def fetch_tle_record(catnr: int, max_age_hours: float = 24.0,
     返回::
 
         {"catnr", "name"(line0 对象名), "line1", "line2", "source",
-         "fetched_at", "refresh_status", "refresh_error", "cache_path"}
+         "fetched_at", "fetched_utc", "refresh_status", "refresh_error",
+         "cache_path", "epoch_utc", "age_days", "cache_age_days",
+         "stale", "stale_threshold_days", "upstream_source", "provenance"}
 
     ``refresh_status``: ``memory`` / ``cache``（缓存未过期）/ ``network``
-    （本次联网成功）/ ``not_updated``（联网失败或离线，沿用旧值）。
+    （本次联网成功）/ ``not_updated``（联网失败、离线或未显式允许联网，
+    沿用旧值）。``network_used`` 如实标注本次是否真的发起了网络请求。
+
+    TLE 来历四要素（``upstream_source`` / ``epoch_utc`` / ``fetched_utc`` /
+    ``age_days``）由 :func:`mbdsdr_ai.tle_fetch.tle_provenance` 统一计算；
+    ``stale`` 只表示「按刷新门槛该重拉了」，不是 ``tle_integrity`` 的
+    可用性档位。
     """
     return _get_fetcher().fetch_record(catnr, max_age_hours=max_age_hours,
-                                       now=now)
+                                       now=now, allow_network=allow_network)
 
 
-def _state_from_satrec(
+@dataclass(frozen=True)
+class RawSatelliteState:
+    """SGP4 单次传播出的原始几何量（WGS-72，km / km/s / 度）。
+
+    这是「卫星在某时刻相对某站」的唯一一份算术：仰角/方位/距离/视线速度/
+    星下点都从它派生。``orbit`` 与 ``decoders`` 两条入口只做返回类型转换，
+    不再各算一份（旧 decoders 自己内联了 GMST + ECEF + ENU，且把 v_teme
+    整个丢掉、多普勒改用经验式——同刻同星与真视线速度可差到 kHz 量级）。
+    """
+
+    r_teme_km: Tuple[float, float, float]
+    v_teme_kmps: Tuple[float, float, float]
+    gmst_rad: float
+    r_ecef_km: Tuple[float, float, float]
+    v_ecef_kmps: Tuple[float, float, float]
+    elevation_deg: float
+    azimuth_deg: float
+    range_km: float
+    #: 视线速度，**远离为正**（与频率偏移符号相反：频率偏移 = -f·v_los/c）。
+    range_rate_kms: float
+
+
+def satellite_raw_state(
     sat: Satrec,
-    satellite_name: str,
     jd_utc: float,
     observer_lat: float,
     observer_lon: float,
-    observer_alt: float = 0.0,
-    epoch: str = "",
-) -> Optional[Dict[str, Any]]:
+    observer_alt_km: float = 0.0,
+) -> Optional[RawSatelliteState]:
     """核心坐标变换：TEME -> ECEF(绕 z 转 -GMST) -> ENU -> 仰角/方位/距离/视线速度。
 
     路线 (a)：把卫星 TEME 转到 ECEF（与把地面站转到 TEME 互为逆，数学等价）。
     GMST 折叠式见 _gmst_days。
+
+    ``observer_alt_km`` 是**公里**，站址配置存的是米，调用方先 /1000。
     """
     _require_sgp4()
     jd = int(jd_utc)
@@ -276,7 +454,7 @@ def _state_from_satrec(
     vy += -OMEGA_E * r_ecef[0]   # - (Ω×r)_y = -ω·x
     v_ecef = (vx, vy, v_teme[2])
     # 站 ECEF（WGS-72 椭球，与 SGP4 一致）
-    s_ecef = geodetic_to_ecef(observer_lat, observer_lon, observer_alt)
+    s_ecef = wgs72_geodetic_to_ecef_km(observer_lat, observer_lon, observer_alt_km)
     # 站心矢量
     rx_s = r_ecef[0] - s_ecef[0]
     ry_s = r_ecef[1] - s_ecef[1]
@@ -297,18 +475,55 @@ def _state_from_satrec(
     # 视线速度：卫星速度投影到站星方向单位矢量（远离为正）
     los = (rx_s / dist, ry_s / dist, rz_s / dist)
     range_rate = (v_ecef[0] * los[0] + v_ecef[1] * los[1] + v_ecef[2] * los[2])
+    return RawSatelliteState(
+        r_teme_km=tuple(r_teme),        # type: ignore[arg-type]
+        v_teme_kmps=tuple(v_teme),      # type: ignore[arg-type]
+        gmst_rad=gmst,
+        r_ecef_km=r_ecef,
+        v_ecef_kmps=v_ecef,
+        elevation_deg=elevation,
+        azimuth_deg=azimuth,
+        range_km=dist,
+        range_rate_kms=range_rate,
+    )
+
+
+def _state_from_satrec(
+    sat: Satrec,
+    satellite_name: str,
+    jd_utc: float,
+    observer_lat: float,
+    observer_lon: float,
+    observer_alt: float = 0.0,
+    epoch: str = "",
+) -> Optional[Dict[str, Any]]:
+    """站心状态 dict（orbit 的返回类型壳）：内核几何 + 受晒判定。
+
+    返回键与历史契约一致（``elevation``/``azimuth``/``range_km``/
+    ``range_rate_kms``/``altitude_km`` 等），下游 sat_tracker、sdr_tools、
+    天空视图都吃这一份。
+    """
+    raw = satellite_raw_state(sat, jd_utc, observer_lat, observer_lon,
+                              observer_alt)
+    if raw is None:
+        return None
     # 受晒/地影：与天空视图、sat_passes 共用 sat_illumination 的唯一口径
-    # （圆锥影，边界 ±2 s）。这里用 sgp4 已算出的 TEME 位置，不再二次传播。
+    # （圆锥影，边界 ±2 s）。这里用内核已算出的 TEME 位置，不再二次传播。
     at_unix = (jd_utc - 2440587.5) * 86400.0
     illum = evaluate_illumination(
-        r_teme, sun_direction_eci(at_unix), at_unix=at_unix)
+        raw.r_teme_km, sun_direction_eci(at_unix), at_unix=at_unix)
+    r = raw.r_ecef_km
     return {
         "satellite": satellite_name,
-        "elevation": elevation,
-        "azimuth": azimuth,
-        "range_km": dist,
-        "range_rate_kms": range_rate,
-        "altitude_km": math.sqrt(r_ecef[0]**2 + r_ecef[1]**2 + r_ecef[2]**2) - WGS72_A,
+        "elevation": raw.elevation_deg,
+        "azimuth": raw.azimuth_deg,
+        "range_km": raw.range_km,
+        "range_rate_kms": raw.range_rate_kms,
+        # 历史口径：地心距 - 赤道半径（不是椭球高）。decoders.SatellitePass
+        # 的 altitude_km 是 WGS-72 大地高，两者差 ~f·a·sin²φ（ISS 量级 ~9 km）。
+        # 两个都被下游钉住（sdr_tools 显示 / ground_track 星下点用例），
+        # 不在这笔里统一，见交付说明里的「不合的理由」。
+        "altitude_km": math.sqrt(r[0]**2 + r[1]**2 + r[2]**2) - WGS72_A,
         "epoch": epoch,
         "sunlit": illum.sunlit,
         "sunlit_status": illum.status,
@@ -317,13 +532,23 @@ def _state_from_satrec(
     }
 
 
+class TimeBasisUnavailable(RuntimeError):
+    """时间引擎不可用：拒绝退回系统时钟继续算。
+
+    位置/过境都是时间的函数。取不到统一时基时退回墙钟，算出来的
+    方位角、过境时刻**看起来完全正常**，但对应的是另一个时刻——尤其
+    在时间穿梭/快转之后，这是一条会被当成真值读的假答案。宁可显式失败。
+    """
+
+
 def _engine_now_unix() -> float:
-    """全链路统一缺省时间：TimeEngine 模拟时刻优先，不可用才退系统时钟。"""
+    """全链路统一缺省时间：只认 TimeEngine；不可用就抛，绝不退回墙钟。"""
     try:
         from .new_spacetime import get_time_engine
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001 - 引擎不可用不阻断位置计算
-        return time.time()
+    except Exception as exc:  # noqa: BLE001 - 统一转成显式时基故障
+        raise TimeBasisUnavailable(
+            f"时间引擎不可用（{type(exc).__name__}: {exc}）；不退回系统时钟") from exc
 
 
 def compute_satellite_state(
@@ -335,8 +560,19 @@ def compute_satellite_state(
 ) -> Optional[Dict[str, Any]]:
     """用 sgp4 真传播，返回站坐标下的仰角/方位/距离/视线速度/多普勒。
 
+    Parameters
+    ----------
+    observer_alt :
+        观测站海拔，**公里**——内部 ``wgs72_geodetic_to_ecef_km`` 走 WGS-72、与
+        sgp4/TEME 同为 km 量纲。站址配置（``GroundStation`` / ``StationFix``）
+        存的是**米**，调用方必须先 ``/1000.0``。传米会把站址抬高 1000 倍：
+        仰角错到几十度、升起时刻错到小时级，而高度恰好为 0 时完全看不出来
+        （2026-11-09 真机复核抓到的就是这么一处）。
+
     When:
         unix 秒；缺省取 TimeEngine（模拟时刻优先，未穿越即墙钟）。
+        引擎不可用时抛 ``TimeBasisUnavailable``——不退回墙钟，免得把
+        另一个时刻的位置当成「现在」返回。
     """
     _require_sgp4()
     catnr = BUILTIN_SATS.get(satellite_name)
@@ -374,16 +610,20 @@ def doppler_correction(
     if st is None:
         return {"error": f"无法计算卫星 {satellite_name} 位置（TLE 不可用或不在内置列表）"}
     v_los = st["range_rate_kms"]
-    shift = -nominal_freq_hz * v_los / C_LIGHT  # 远离时频率降低
+    shift = -nominal_freq_hz * v_los / C_LIGHT_KMPS  # 远离时频率降低
+    # 数值不做展示性取整：旧实现按 round(..., 4) 输出 MHz（=100 Hz 量化），
+    # 工具链拿 corrected_freq_mhz 直接调谐时会偏到 ±50 Hz，且与控制器
+    # （decoders.compute_doppler_correction，未取整）对不上。展示层各自
+    # 格式化（sdr_tools 用 :.1f / :.6f），契约只保证数值本身。
     return {
         "satellite": satellite_name,
-        "nominal_freq_mhz": round(nominal_freq_hz / 1e6, 4),
-        "corrected_freq_mhz": round((nominal_freq_hz + shift) / 1e6, 4),
-        "doppler_shift_hz": round(shift, 1),
-        "range_rate_kms": round(v_los, 3),
-        "elevation_deg": round(st["elevation"], 1),
-        "azimuth_deg": round(st["azimuth"], 1),
-        "range_km": round(st["range_km"], 1),
+        "nominal_freq_mhz": nominal_freq_hz / 1e6,
+        "corrected_freq_mhz": (nominal_freq_hz + shift) / 1e6,
+        "doppler_shift_hz": shift,
+        "range_rate_kms": v_los,
+        "elevation_deg": st["elevation"],
+        "azimuth_deg": st["azimuth"],
+        "range_km": st["range_km"],
         "epoch": st["epoch"],
         "method": "sgp4-teme-ecef-real-velocity",
     }
@@ -403,12 +643,7 @@ def visible_satellites(
     否则与 ``sky_view_visible``（TimeEngine 口径）结果分叉。
     """
     out = []
-    for name in BUILTIN_SATS:
-        if satellite_type == "weather" and not any(
-                k in name for k in ("NOAA", "METEOR", "FENGYUN")):
-            continue
-        if satellite_type == "amateur" and "ISS" not in name:
-            continue
+    for name in builtin_satellite_names(satellite_type):
         st = compute_satellite_state(name, observer_lat, observer_lon,
                                      observer_alt, when=when)
         if st and st["elevation"] >= min_elevation:
@@ -418,7 +653,7 @@ def visible_satellites(
 
 
 def _bisect_threshold(el_fn, t_lo: float, t_hi: float, target: float,
-                      tol_s: float = 0.25, max_iter: int = 40) -> float:
+                      tol_s: float = PASS_BISECT_TOL_S, max_iter: int = 40) -> float:
     """二分法求仰角过零（阈值）时刻。
 
     细扫到 |el|<0.005°。
@@ -458,11 +693,16 @@ def _predict_passes_impl(
     nominal_freq_hz: Optional[float] = None,
     allow_stale: bool = True,
     start_unix: Optional[float] = None,
+    tle_records: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """过境预测内核：返回 ``(passes, degraded)``。
 
     ``degraded`` 逐条说明「这颗星为什么没算/为什么不可信」——身份错配
     （编号指向另一颗对象）直接跳过；TLE 过期/失效仍出预报但降精度并标注。
+
+    ``tle_records`` 是**权威覆盖**（按 CATNR 索引）：给了就不联网取数，
+    缺失的星如实记 ``tle_unavailable``。验收证据快照靠它把「实跑用的那份
+    TLE」原样回放，保证同一份快照复算出的过境与实跑逐场一致。
     """
     _require_sgp4()
     from .tle_integrity import accuracy, freshness, verify_identity
@@ -471,26 +711,33 @@ def _predict_passes_impl(
     except ImportError:  # 扁平导入（脚本直接 import orbit）
         from time_basis import validate_pass_window
 
-    coarse_step = 60.0   # 粗扫量级（~0.5min）
-    fine_step = 2.0      # pass 内采样步长，找中天/多普勒极值
+    coarse_step = PASS_COARSE_STEP_S   # 粗扫量级（~0.5min）
+    fine_step = PASS_FINE_STEP_S      # pass 内采样步长，找中天/多普勒极值
     # 显式时刻优先（仿真/测试口径）；缺省取 TimeEngine，与天空视图同一时间源
     t0 = _engine_now_unix() if start_unix is None else float(start_unix)
     t_end = t0 + hours * 3600.0
-    names = [n for n in BUILTIN_SATS
-             if not (satellite_type == "weather" and not any(
-                 k in n for k in ("NOAA", "METEOR", "FENGYUN")))
-             and not (satellite_type == "amateur" and "ISS" not in n)]
+    names = builtin_satellite_names(satellite_type)
     passes: List[Dict[str, Any]] = []
     degraded: List[Dict[str, Any]] = []
     for name in names:
         catnr = BUILTIN_SATS[name]
-        try:
-            rec = fetch_tle_record(catnr)
-        except Exception as e:  # noqa: BLE001 - 无数据如实留痕
-            degraded.append({
-                "satellite": name, "catnr": catnr,
-                "reason": "tle_unavailable", "detail": str(e)})
-            continue
+        if tle_records is not None:
+            rec = tle_records.get(catnr)
+            if rec is None:
+                degraded.append({
+                    "satellite": name, "catnr": catnr,
+                    "reason": "tle_unavailable",
+                    "detail": "注入的 TLE 记录里没有该星（权威覆盖，不联网补齐）",
+                })
+                continue
+        else:
+            try:
+                rec = fetch_tle_record(catnr)
+            except Exception as e:  # noqa: BLE001 - 无数据如实留痕
+                degraded.append({
+                    "satellite": name, "catnr": catnr,
+                    "reason": "tle_unavailable", "detail": str(e)})
+                continue
         line1, line2 = rec["line1"], rec["line2"]
         object_name = str(rec.get("name") or "")
         identity = verify_identity(name, object_name)
@@ -595,12 +842,25 @@ def _predict_passes_impl(
             s_set = _state_at(t_set) or seg_states[-1][1]
             dop = None
             if nominal_freq_hz and seg_states:
-                shifts = [-nominal_freq_hz * s["range_rate_kms"] / C_LIGHT
+                shifts = [-nominal_freq_hz * s["range_rate_kms"] / C_LIGHT_KMPS
                           for _, s in seg_states]
                 dop = {"min_hz": round(min(shifts), 1),
                        "max_hz": round(max(shifts), 1)}
             passes.append({
                 "satellite": name,
+                # 内部排序键：rise_time 只有 HH:MM:SS，跨午夜按字符串排序会把
+                # 明天 05:34 排到今晚 20:48 前面。按真实 epoch 排序，输出前删除。
+                "_rise_epoch": t_rise,
+                # UTC 规范字段（P1-14）：全链唯一权威时刻，带 Z、带日期。
+                # 本地字段仅为兼容旧消费方保留，禁止在 AI/界面文案里当权威值。
+                "rise_utc": _iso_utc(t_rise),
+                "culmination_utc": _iso_utc(t_cul),
+                "set_utc": _iso_utc(t_set),
+                "rise_epoch_unix": round(t_rise, 3),
+                "culmination_epoch_unix": round(t_cul, 3),
+                "set_epoch_unix": round(t_set, 3),
+                "time_basis": "utc",
+                "legacy_time_fields_tz": "local",
                 "rise_time": time.strftime(tfmt, time.localtime(t_rise)),
                 "rise_azimuth": round(s_rise["azimuth"], 1),
                 "culmination_time": time.strftime(tfmt, time.localtime(t_cul)),
@@ -617,18 +877,26 @@ def _predict_passes_impl(
                 "tle_tier_label": fresh["label"],
                 "tle_age_days": fresh["age_days"],
                 "tle_cache_time_utc": (
-                    datetime.fromtimestamp(float(rec["fetched_at"]),
-                                           tz=timezone.utc)
-                    .strftime("%Y-%m-%dT%H:%M:%SZ")
+                    iso_utc_z(rec["fetched_at"])
                     if rec.get("fetched_at") is not None else None),
                 "refresh_status": rec.get("refresh_status", "unknown"),
                 "refresh_error": rec.get("refresh_error", ""),
                 "accuracy_risk": acc["risk"],
                 "accuracy_note": acc["note"],
                 "time_precision_s": acc["time_precision_s"],
+                # 精度档（P1-13）：面板/AI 都读同一份算法与网格声明，
+                # 不再各自猜「这个时刻到底准到秒还是准到分」。
+                "precision_tier": ("second" if acc["time_precision_s"] <= 1
+                                   else "minute"),
+                "algorithm": PASS_ALGORITHM,
+                "coarse_step_s": coarse_step,
+                "fine_step_s": fine_step,
+                "bisect_tol_s": PASS_BISECT_TOL_S,
             })
             i = j
-    passes.sort(key=lambda p: p["rise_time"])
+    passes.sort(key=lambda p: p["_rise_epoch"])
+    for p in passes:
+        p.pop("_rise_epoch", None)
     return passes, degraded
 
 
@@ -641,10 +909,20 @@ def predict_passes(
     satellite_type: str = "all",
     nominal_freq_hz: Optional[float] = None,
     start_unix: Optional[float] = None,
+    tle_records: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """预测未来 hours 小时内的卫星过境事件（列表兼容接口）。
 
-    ``start_unix`` 显式 UTC 秒；缺省取 TimeEngine（模拟时刻优先，未穿越即墙钟）。
+    ``observer_alt`` 单位是**公里**（与 ``compute_satellite_state`` /
+    ``wgs72_geodetic_to_ecef_km`` 同一 WGS-72 km 口径）。站址配置存米，调用方先
+    ``/1000.0``——传米会把站址抬到几百公里，仰角与升起时刻全错。
+
+    ``start_unix`` 显式 UTC 秒；缺省取 TimeEngine。引擎不可用时抛
+    ``TimeBasisUnavailable``，绝不用墙钟顶替（否则「下一颗什么时候过境」
+    会得到一个看似正常、实则对应另一时刻的答案）。
+
+    ``tle_records`` 为 CATNR → 记录 的权威覆盖（证据快照回放用）：给了就
+    不联网取数，缺的星记 ``tle_unavailable``。
 
     自适应粗/细扫描（60s 粗扫 + 二分收敛 + 2s 中天采样）。每条结果都附带
     TLE 身份/历元/新鲜度/精度风险字段；过期或失效时时刻自动降到分钟级。
@@ -652,7 +930,36 @@ def predict_passes(
     return _predict_passes_impl(
         observer_lat, observer_lon, observer_alt, hours,
         min_elevation, satellite_type, nominal_freq_hz,
-        start_unix=start_unix)[0]
+        start_unix=start_unix, tle_records=tle_records)[0]
+
+
+def _report_tle_policy(allow_stale: bool) -> Dict[str, Any]:
+    """报告层暴露的 TLE 新鲜度阈值快照；唯一真值在 ``tle_integrity``。
+
+    旧实现在 ``predict_passes_report`` 的三条返回路径各写一份
+    ``24.0 / 7.0 / 30.0`` 字面量：权威常量一改，报告会静默说谎，而且
+    三处必须同时改对。这里用**模块属性**动态读取（不是 ``from ... import``
+    绑定值），常量变更或 monkeypatch 都会实时跟随 —— 这是从 QGIS 3.44.15
+    「CRS/口径唯一真值 + 常态对拍」学到的治理次序，不是照搬它的坐标栈。
+
+    口径边界（同名 policy 但不同事实源，不许合并）：
+    * 本字典 = 新鲜度 tier 的四档阈值报告快照，键集合与数值保持原样；
+    * ``desktop/sat_track_panel._tle_policy`` 走 ``tracking_policy()``，
+      返回 short_tag / label / severity 等展示与闸门字段；
+    * ``builtin_tle_meta.synthetic_tle_policy`` 是合成 TLE 处置策略；
+    * ``tle_integrity.age_band`` 是 31-90d / >90d 的**展示五档**，
+      不进本字典，调用方要展示档位请直接用 ``age_band``。
+    """
+    try:
+        from . import tle_integrity as _ti
+    except ImportError:  # 扁平导入（脚本直接把 mbdsdr_ai 挂进 sys.path）
+        import tle_integrity as _ti
+    return {
+        "allow_stale": bool(allow_stale),
+        "fresh_max_hours": _ti.FRESH_MAX_HOURS,
+        "usable_max_days": _ti.USABLE_MAX_DAYS,
+        "expired_max_days": _ti.EXPIRED_MAX_DAYS,
+    }
 
 
 def predict_passes_report(
@@ -691,17 +998,26 @@ def predict_passes_report(
                 "detail": "；".join(station_ev["reasons"]),
             }],
             "station": station_ev,
-            "tle_policy": {
-                "allow_stale": bool(allow_stale),
-                "fresh_max_hours": 24.0,
-                "usable_max_days": 7.0,
-                "expired_max_days": 30.0,
-            },
+            "tle_policy": _report_tle_policy(allow_stale),
         }
-    passes, degraded = _predict_passes_impl(
-        observer_lat, observer_lon, observer_alt, hours,
-        min_elevation, satellite_type, nominal_freq_hz, allow_stale,
-        start_unix)
+    try:
+        passes, degraded = _predict_passes_impl(
+            observer_lat, observer_lon, observer_alt, hours,
+            min_elevation, satellite_type, nominal_freq_hz, allow_stale,
+            start_unix)
+    except TimeBasisUnavailable as exc:
+        # 报告层走现有 degraded 通道如实留痕：不返回「0 次过境」的假答案。
+        return {
+            "n_passes": 0,
+            "passes": [],
+            "degraded": [{
+                "satellite": "（时间基准）", "catnr": 0,
+                "reason": "time_basis_unavailable",
+                "detail": str(exc),
+            }],
+            "station": station_ev,
+            "tle_policy": _report_tle_policy(allow_stale),
+        }
     if station_ev.get("station_warning"):
         # 放宽必须留痕：位置被启发式怀疑也要进降级清单，用户看得见。
         # 放在末尾：站址 warning 是「照常计算但位置可疑」，不该抢掉
@@ -716,10 +1032,5 @@ def predict_passes_report(
         "passes": passes,
         "degraded": degraded,
         "station": station_ev,
-        "tle_policy": {
-            "allow_stale": bool(allow_stale),
-            "fresh_max_hours": 24.0,
-            "usable_max_days": 7.0,
-            "expired_max_days": 30.0,
-        },
+        "tle_policy": _report_tle_policy(allow_stale),
     }

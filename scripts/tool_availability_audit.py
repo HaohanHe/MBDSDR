@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # -*- coding: utf-8 -*-
-"""P13：495 个 AI 工具的逐个可执行性审计。
+"""AI 工具的逐个可执行性审计（工具数以注册表实取为准）。
 
 离线 + 无硬件 + 静音 + offscreen，用替身（假设备 id / 合成 IQ 与音频 /
 临时目录 / 仓库内真实小样本）逐个调用注册表里的每个工具，按四类归档：
@@ -47,6 +47,7 @@ RUNS, HONEST, STUB, BROKEN = "RUNS", "HONEST", "STUB", "BROKEN"
 
 # 缺什么才能跑——按提示词归类，用于 md 的「缺什么」列
 _MISSING_HINTS = (
+    (("赤道仪",), "硬件：赤道仪/望远镜（Alpaca）"),
     (("无设备", "未连接", "not connected", "no device", "no sdr", "设备未", "未发现可用",
       "无连接设备", "无连接仪器", "请先连接", "未找到设备", "could not open", "failed to open",
       "无法打开", "permission denied", "需先连接", "未插", "无可用设备", "实时 sdr",
@@ -120,8 +121,9 @@ GROUP_ACTION = {
 }
 
 # 名字先于文案判定：这些工具缺的是外设而不是「基本 SDR」
-_G2_NAME_PREFIX = ("gimbal_", "sky_gimbal", "sky_track", "sky_tune", "vna_",
-                   "radio_", "instrument", "satdump")
+# sky_look_at 不碰硬件，只缺桌面 UI 执行器 → 按 G2 的「界面类需在桌面端运行」归类。
+_G2_NAME_PREFIX = ("gimbal_", "mount_", "sky_gimbal", "sky_track", "sky_tune", "sky_look_at",
+                   "vna_", "radio_", "instrument", "satdump")
 
 
 def _group_for(name, reason):
@@ -335,7 +337,40 @@ _VERIFIABLE = {
     "baudot_decode": lambda t, d: "HELLO" in t.upper() or "HELLO" in str(d).upper(),
     "diff_encode": lambda t, d: bool(d),
     "ft8_encode": lambda t, d: "CQ" in t.upper() or bool(d),
+    "sat_archive_get": lambda t, d: (
+        isinstance(d, dict) and len(d.get("downlinks") or []) == 2
+        and len(d.get("uplink") or []) == 2
+        and all(item.get("display_only") is True
+                and item.get("no_transmit_authorization") is True
+                for item in d.get("uplink") or [])),
 }
+
+# 审计替身：造一份最小完整 SigMF 录制，给观测档案当产物
+def _audit_sigmf_meta(tmpdir) -> str:
+    """审计用的最小完整 SigMF 录制（8 个样本 + meta），给观测档案当产物。"""
+    d = str(tmpdir)
+    with open(os.path.join(d, "audit_cap.sigmf-data"), "wb") as f:
+        f.write(b"\x00" * 64)
+    meta = os.path.join(d, "audit_cap.sigmf-meta")
+    with open(meta, "w", encoding="utf-8") as f:
+        json.dump({
+            "global": {
+                "core:datatype": "cf32_le",
+                "core:sample_rate": 2_400_000.0,
+                "core:frequency": 100_100_000.0,
+                "core:total_num_samples": 8,
+                "core:dataset": "audit_cap.sigmf-data",
+                "mbdsdr:gain_db": 20.0,
+                "mbdsdr:device": "audit-sdr",
+                "mbdsdr:driver": "rtlsdr",
+                "mbdsdr:complete": True,
+            },
+            "captures": [{"core:sample_start": 0,
+                          "core:datetime": "2026-11-19T12:00:00+00:00"}],
+            "annotations": [],
+        }, f, ensure_ascii=False)
+    return meta
+
 
 # 需要专门替身参数（真实样本 / 合法文本），否则只能得到"缺样本"而非真跑
 _SPECIAL_ARGS = {
@@ -356,6 +391,66 @@ _SPECIAL_ARGS = {
     "ccsds_encode_frame": lambda tmp: {"data": [1, 2, 3, 4, 5]},
     "groestl_hash": lambda tmp: {"data": "test"},
     "wfreq_demod": lambda tmp: {"iq": _cplx_iq(2048)},
+    # 星点解算需要合法星点/时刻/站址；替身只用来走到 solver 探测，
+    # 不证明夜空已对准（tetra3 未装时如实报 solver_unavailable）。
+    "sky_pointing_check": lambda tmp: {
+        "stars": [[100.0 + 10.0 * i, 200.0 + 7.0 * i] for i in range(8)],
+        "width_px": 1920, "height_px": 1080, "fov_deg": 8.0,
+        "commanded_az_deg": 180.0, "commanded_el_deg": 45.0,
+        "site_lat_deg": 45.0, "site_lon_deg": 0.0,
+        "at_utc": "2026-11-19T12:00:00Z",
+    },
+    # AR 只读工具（Task 15.1）：喂合法的合成观测/指向，验证纯计算链路能跑；
+    # sky_identify_at 的 az/alt 是织女星在固定 jd/站址下的地平坐标，
+    # 保证视场内确有星表恒星（替身不代表真机对准）。
+    "sky_pose_fuse": lambda tmp: {
+        "observations": [
+            {"source": "imu", "t_utc": 1.7e9, "az_deg": 100.0,
+             "alt_deg": 45.0, "accuracy_deg": 2.0, "roll_deg": 0.0,
+             "fov_deg": 8.0},
+            {"source": "camera", "t_utc": 1.7e9 + 0.5, "az_deg": 101.0,
+             "alt_deg": 44.5, "accuracy_deg": 3.0},
+        ],
+        "now_utc": 1.7e9 + 1.0,
+    },
+    "sky_identify_at": lambda tmp: {
+        "az_deg": 300.244, "alt_deg": 25.594, "fov_deg": 10.0,
+        "jd": 2461361.0416666665, "lat_deg": 45.0, "lon_deg": 120.0,
+    },
+    "sky_solve_status": lambda tmp: {},
+    "sky_health": lambda tmp: {
+        "observations": [
+            {"source": "imu", "t_utc": 1.7e9, "az_deg": 100.0,
+             "alt_deg": 45.0, "accuracy_deg": 2.0},
+            {"source": "camera", "t_utc": 1.7e9 + 0.5, "az_deg": 101.0,
+             "alt_deg": 44.5, "accuracy_deg": 3.0},
+        ],
+        "now_utc": 1.7e9 + 1.0,
+        "camera_last_frame_utc": 1.7e9,
+        "manual_override": False,
+        "solve_within_tolerance": True,
+    },
+    # 校准档案写工具（Task 15.2）：两个整体偏 1° 的合成校准点足以解出档案；
+    # path 指向本次审计的临时目录，绝不写真实用户目录。
+    "sky_calibration_save": lambda tmp: {
+        "observations": [
+            {"known_az_deg": 100.0, "known_alt_deg": 40.0,
+             "read_az_deg": 99.0, "read_alt_deg": 39.0},
+            {"known_az_deg": 130.0, "known_alt_deg": 50.0,
+             "read_az_deg": 129.0, "read_alt_deg": 49.0},
+        ],
+        "device_id": "audit-device",
+        "fov_deg": 8.0,
+        "path": os.path.join(str(tmp), "audit_calibration.json"),
+    },
+    # 观测档案导出需要「真实存在的完整产物」；替身造一份最小 SigMF 录制，
+    # 只用来验证导出链路能跑通，不代表真机观测（evidence 标 self_test）。
+    "observation_export": lambda tmp: {
+        "observation_id": "audit-obs-1",
+        "path": os.path.join(str(tmp), "audit_obs.json"),
+        "products": [_audit_sigmf_meta(tmp)],
+        "evidence": "self_test",
+    },
     # ── P13 复核批：把「替身不满足输入」改成「合法替身」，验证是真能跑 ──
     "coord_ecef_to_eci": lambda tmp: {"pos_ecef": [7000.0, 0.0, 0.0],
                                       "vel_ecef": [0.0, 6.0, 0.0],
@@ -481,6 +576,7 @@ _SPECIAL_ARGS = {
     "osmosdr_create_source": lambda tmp: {"device_string": "rtl=0"},
     "sat_rx_profile": lambda tmp: {"name": "ASTU-1"},
     "sat_link_get": lambda tmp: {"name": "noaa_19"},
+    "sat_archive_get": lambda tmp: {"name": "QO-100"},
     "sat_profile_load": lambda tmp: {"name": "astu_1"},
     "frame_layout_load": lambda tmp: {"name": "ccsds_tc_classic"},
     "fe_diagnose": lambda tmp: {"symptom": "无信号"},

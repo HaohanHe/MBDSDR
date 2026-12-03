@@ -44,6 +44,54 @@ class GnssFix {
   static const GnssFix empty = GnssFix(source: 'none');
 }
 
+/// 把 NMEA 的 `hhmmss[.sss]` UTC 字段还原为完整 UTC 时刻。
+///
+/// NMEA RMC/GGA 本身不带日期，因此以接收时刻所在日期为基准，并从前一日/当日/
+/// 后一日中选差值最小者，正确处理跨午夜。非法或缺失时间返回 null，调用方
+/// 不得用快照生成时间顶替观测时间。
+DateTime? parseNmeaUtc(String? raw, DateTime receivedUtc) {
+  if (raw == null) return null;
+  final Match? match = RegExp(
+    r'^(\d{2})(\d{2})(\d{2})(?:\.(\d{1,6}))?$',
+  ).firstMatch(raw.trim());
+  if (match == null) return null;
+  final int hour = int.parse(match.group(1)!);
+  final int minute = int.parse(match.group(2)!);
+  final int second = int.parse(match.group(3)!);
+  if (hour > 23 || minute > 59 || second > 60) return null;
+  final String fraction = (match.group(4) ?? '').padRight(6, '0');
+  final int microsecond = fraction.isEmpty ? 0 : int.parse(fraction);
+  final DateTime received = receivedUtc.toUtc();
+  final DateTime base = DateTime.utc(
+    received.year,
+    received.month,
+    received.day,
+    hour,
+    minute,
+    second.clamp(0, 59),
+    microsecond,
+  );
+  DateTime? nearest;
+  Duration? nearestDistance;
+  for (final int dayOffset in <int>[-1, 0, 1]) {
+    final DateTime candidate = DateTime.utc(
+      base.year,
+      base.month,
+      base.day + dayOffset,
+      base.hour,
+      base.minute,
+      base.second,
+      base.microsecond,
+    );
+    final Duration distance = candidate.difference(received).abs();
+    if (nearestDistance == null || distance < nearestDistance) {
+      nearest = candidate;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
 /// 合并逐帧 NMEA → 最新 fix。可注入时钟便于测试过期逻辑。
 class GnssFixMerger {
   GnssFixMerger({
@@ -65,24 +113,16 @@ class GnssFixMerger {
 
   /// 喂入一条解析后的 NMEA 记录。
   void feed(NmeaRecord rec) {
-    _lastSeen = _now();
+    // 天空图语句只更新缓存，不延续定位快照有效期。
+    if (rec is! GsaRecord && rec is! GsvRecord) {
+      _lastSeen = _now();
+    }
     if (rec is GgaRecord) {
       final gga = rec;
-      _fix = GnssFix(
-        source: 'real',
-        latitude: gga.latitude ?? _fix.latitude,
-        longitude: gga.longitude ?? _fix.longitude,
-        altitudeM: gga.altitudeM ?? _fix.altitudeM,
-        satellites: gga.satellites,
-        hdop: gga.hdop ?? _fix.hdop,
-        speedKmh: _fix.speedKmh,
-        courseDeg: _fix.courseDeg,
-        utcTime: gga.utcTime.isEmpty ? _fix.utcTime : gga.utcTime,
-        // no-fix 诚实态：fixQuality=0 时坐标字段不保留（未定位）。
-        fixQuality: gga.fixQuality,
-      );
-      // fixQuality=0 → 不保留旧坐标（未定位）。
-      if (gga.fixQuality == 0) {
+      final hasPosition = gga.latitude != null && gga.longitude != null;
+      final quality = hasPosition ? gga.fixQuality : 0;
+      _lastSeen = _now();
+      if (quality == 0) {
         _fix = GnssFix(
           source: 'real',
           satellites: gga.satellites,
@@ -90,22 +130,39 @@ class GnssFixMerger {
           utcTime: gga.utcTime.isEmpty ? _fix.utcTime : gga.utcTime,
           fixQuality: 0,
         );
+      } else {
+        _fix = GnssFix(
+          source: 'real',
+          latitude: gga.latitude,
+          longitude: gga.longitude,
+          altitudeM: gga.altitudeM,
+          satellites: gga.satellites,
+          hdop: gga.hdop,
+          speedKmh: _fix.speedKmh,
+          courseDeg: _fix.courseDeg,
+          utcTime: gga.utcTime.isEmpty ? _fix.utcTime : gga.utcTime,
+          fixQuality: quality,
+        );
       }
     } else if (rec is RmcRecord) {
       final rmc = rec;
-      final lat = rmc.valid ? rmc.latitude : null;
-      final lon = rmc.valid ? rmc.longitude : null;
+      final hasRmcPosition =
+          rmc.valid && rmc.latitude != null && rmc.longitude != null;
       _fix = GnssFix(
         source: 'real',
-        latitude: lat ?? _fix.latitude,
-        longitude: lon ?? _fix.longitude,
-        altitudeM: _fix.altitudeM,
+        // status=V 是显式无定位态：坐标及依附于旧 fix 的字段全部清空。
+        latitude: rmc.valid ? rmc.latitude : null,
+        longitude: rmc.valid ? rmc.longitude : null,
+        altitudeM: rmc.valid ? _fix.altitudeM : null,
         satellites: _fix.satellites,
         hdop: _fix.hdop,
-        speedKmh: rmc.speedKmh ?? _fix.speedKmh,
-        courseDeg: rmc.courseDeg ?? _fix.courseDeg,
+        speedKmh: rmc.valid ? (rmc.speedKmh ?? _fix.speedKmh) : null,
+        courseDeg: rmc.valid ? (rmc.courseDeg ?? _fix.courseDeg) : null,
         utcTime: rmc.utcTime.isEmpty ? _fix.utcTime : rmc.utcTime,
-        fixQuality: _fix.fixQuality,
+        // RMC 不含 GGA 的精细质量位；失效后恢复只保守声明 GPS fix。
+        fixQuality: hasRmcPosition
+            ? (_fix.fixQuality == 0 ? 1 : _fix.fixQuality)
+            : 0,
       );
     } else if (rec is VtgRecord) {
       final vtg = rec;

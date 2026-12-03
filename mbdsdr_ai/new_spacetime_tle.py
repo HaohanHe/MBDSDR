@@ -11,7 +11,7 @@
   - 缓存有效期 24 小时；网络失败时即便缓存过期也尽量回退（旧数据好过没有）
 
 注意：不做轨道传播；取数/缓存统一委托 mbdsdr_ai.tle_fetch（P12），离线判定
-复用 orbit._network_disabled（延迟导入，避免模块加载期循环依赖）。
+复用 net_policy.network_disabled（叶子模块，无反向依赖）。
 """
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple, Dict, Any
@@ -21,19 +21,27 @@ import urllib.request
 import ssl
 from datetime import datetime, timezone, timedelta
 
+from .tle_epoch import parse_tle_epoch  # noqa: F401  (原位再导出，identity 不变)
+
 CELESTRAK_BASE = "https://celestrak.org/NORAD/elements/gp.php"
 
 # 默认关注卫星列表 (名称, NORAD CATNR)
 # 编号校正（2026-11）：METEOR-M 2 = 40069（44016 是 ATLAS 5 CENTAUR DEB），
 # FENGYUN 3D = 43010（54234 是 NOAA 21/JPSS-2）。
-DEFAULT_SATELLITES: List[Tuple[str, int]] = [
-    ("ISS (ZARYA)", 25544),
-    ("NOAA 19", 33591),
-    ("NOAA 18", 28654),
-    ("NOAA 15", 25338),
-    ("METEOR M2", 40069),
-    ("FENGYUN 3D", 43010),
-]
+#
+# P0-02：本模块**不再保存第二份编号表**——(名称, CATNR) 的唯一事实源是
+# ``orbit.BUILTIN_SATS``，这里只保留面板的展示顺序（ISS 置顶，其后
+# NOAA 19/18/15、METEOR-M 2、FY-3D）。``DEFAULT_SATELLITES`` 由模块级
+# ``__getattr__`` 惰性投影，见文件末尾。历史上这里与 orbit 各写一份编号，
+# 才出现「同一颗星两处编号不一致」。
+_DEFAULT_SATELLITE_ORDER: Tuple[str, ...] = (
+    "ISS (ZARYA)",
+    "NOAA 19",
+    "NOAA 18",
+    "NOAA 15",
+    "METEOR M2",
+    "FENGYUN 3D",
+)
 
 # 缓存有效期：24 小时
 _CACHE_TTL = 24 * 3600.0
@@ -89,11 +97,12 @@ class TLEManager:
         """P12：TLE 取数统一走 tle_fetch（24h 门槛 + 退避 + 离线标注）。"""
         if self._tle_store is None:
             from .tle_fetch import FetchPolicy, TleFetcher
-            from .orbit import _network_disabled
+            from .net_policy import network_allowed, network_disabled
             self._tle_store = TleFetcher(
                 opener=lambda url, t, d: self._http_get(url),
                 cache_dir_provider=lambda: self.cache_dir,
-                offline_provider=_network_disabled,
+                offline_provider=network_disabled,
+                network_allowed_provider=network_allowed,
                 policy=FetchPolicy(
                     fresh_max_hours=_CACHE_TTL / 3600.0,
                     request_timeout_s=self.timeout,
@@ -366,47 +375,10 @@ class TLEManager:
 #
 # 统一新鲜度阈值（天）。LEO 轨道受大气阻力摄动显著，TLE 历元越旧，SGP4 外推
 # 误差越大：经验上 <~3 天预报可靠，>~7 天过境方位/多普勒开始明显漂移，>2 周
-# 不建议用于对准。这里取 7 天作为"新鲜/陈旧"分界（保守，便于 SDR 对准）。
-# 该常量是全仓唯一阈值，predict_passes_report 与日志/测试共用。
+# 不建议用于对准。这里取 7 天作为"新鲜/陈旧"分界（保守，便于 SDR 对准），
+# 与 tle_integrity 的 USABLE_MAX_DAYS 同值；「年龄」本身不再在此计算，
+# 统一委托 tle_integrity.freshness。
 TLE_FRESHNESS_MAX_DAYS = 7.0
-
-
-def _is_leap_year(year: int) -> bool:
-    """公历闰年（4 年一闰，百年不闰，四百年再闰）。"""
-    return (year % 4 == 0 and year % 100 != 0) or (year % 400 == 0)
-
-
-def parse_tle_epoch(line1: str) -> Optional[datetime]:
-    """从 TLE 第 1 行解析历元（epoch）为 UTC datetime。
-
-    TLE 第 1 行历元占**固定列**第 19–32 列（1 基），格式 ``YYDOO.DDDDDDDD``：
-    两位年份 + 一年中的第几天（含小数）。按 Spacetrack Report #3 的列布局取子串，
-    不依赖空格分词（intl designator 等字段间空格数不固定）。
-    yy>=57 归 1900s，否则 2000s。解析失败返回 None —— 调用方据此标 "none"，绝不猜历元。
-    """
-    if not line1 or not line1.startswith("1 "):
-        return None
-    # 固定列：第 19~32 列（0 基 [18:32]）
-    if len(line1) < 32:
-        return None
-    ep = line1[18:32].strip()
-    try:
-        if len(ep) < 5 or "." not in ep:
-            return None
-        yy = int(ep[0:2])
-        doy = float(ep[2:])
-    except (ValueError, IndexError):
-        return None
-    year = (1900 + yy) if yy >= 57 else (2000 + yy)
-    if doy <= 0:
-        return None
-    # 年积日越界（如 DDD=367）必须判解析失败，不能顺延到下一年冒充历元。
-    max_doy = 366.0 if _is_leap_year(year) else 365.0
-    if doy >= max_doy + 1.0:
-        return None
-    # doy=1.0 = 1 月 1 日 00:00；(doy-1) 天后的小数时刻
-    base = datetime(year, 1, 1, tzinfo=timezone.utc)
-    return base + timedelta(days=(doy - 1.0))
 
 
 def tle_age_days(line1: str,
@@ -414,12 +386,16 @@ def tle_age_days(line1: str,
     """TLE 历元到 ``now`` 的天数。历元解析失败返回 None。
 
     ``now`` 默认本机 UTC；测试时注入固定时刻以做确定性断言。
+
+    年龄口径委托 :func:`mbdsdr_ai.tle_integrity.freshness`：全仓只有那一个
+    年龄实现（钳到 ≥0、未来历元单列 ``epoch_in_future``）。旧实现在这里
+    自算 ``(ref - epoch)``，未来历元会返回负年龄（实测 -32.75 天），与
+    面板读到的 0.0 天是同一个词的两个量。
     """
-    epoch = parse_tle_epoch(line1)
-    if epoch is None:
-        return None
-    ref = now or datetime.now(timezone.utc)
-    return (ref - epoch).total_seconds() / 86400.0
+    from .tle_integrity import freshness
+
+    age = freshness(line1, now=now).get("age_days")
+    return None if age is None else float(age)
 
 
 def tle_freshness(line1: str,
@@ -431,18 +407,45 @@ def tle_freshness(line1: str,
         {"status": "fresh"|"stale"|"none",
          "epoch_utc": "ISO..."|None,
          "age_days": float|None,
-         "threshold_days": float}
+         "threshold_days": float,
+         "epoch_in_future": bool}
 
     - 历元可解析且 age <= max_days → "fresh"；
     - 历元可解析但 age > max_days → "stale"（仍可用，但预报精度下降，需告警）；
     - 历元解析失败（无/坏 TLE）→ "none"。
+
+    年龄来自 ``tle_integrity.freshness``（唯一实现），因此未来历元的
+    ``age_days`` 为 0.0 且 ``epoch_in_future=True``，不再出现负年龄。
     """
-    epoch = parse_tle_epoch(line1)
-    if epoch is None:
+    from .tle_integrity import freshness
+
+    report = freshness(line1, now=now)
+    epoch_utc = report.get("epoch_utc")
+    age = report.get("age_days")
+    if age is None or epoch_utc is None:
         return {"status": "none", "epoch_utc": None, "age_days": None,
-                "threshold_days": float(max_days)}
-    age = tle_age_days(line1, now=now)
-    status = "fresh" if (age is not None and age <= max_days) else "stale"
-    return {"status": status, "epoch_utc": epoch.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "age_days": round(age, 3) if age is not None else None,
-            "threshold_days": float(max_days)}
+                "threshold_days": float(max_days), "epoch_in_future": False}
+    age = float(age)
+    status = "fresh" if age <= max_days else "stale"
+    return {"status": status, "epoch_utc": epoch_utc,
+            "age_days": age, "threshold_days": float(max_days),
+            "epoch_in_future": bool(report.get("epoch_in_future"))}
+
+
+def __getattr__(name: str):
+    """惰性导出 ``DEFAULT_SATELLITES``（P0-02 单源收敛，PEP 562）。
+
+    编号只认 ``orbit.BUILTIN_SATS``。不能在本模块顶部 ``from .orbit import``：
+    ``orbit → tle_integrity → 本模块`` 是既有的链式依赖，顶部导入会让某个
+    导入顺序下的 orbit 处于半初始化状态而缺少 ``BUILTIN_SATS``。惰性投影
+    在真正取用时才 import，两种导入顺序都安全。取用一次后写回模块字典，
+    之后就是普通常量（``monkeypatch.setattr`` 依旧可覆盖）。
+    """
+    if name != "DEFAULT_SATELLITES":
+        raise AttributeError(name)
+    from .orbit import BUILTIN_SATS
+    value: List[Tuple[str, int]] = [
+        (n, int(BUILTIN_SATS[n])) for n in _DEFAULT_SATELLITE_ORDER
+    ]
+    globals()[name] = value
+    return value

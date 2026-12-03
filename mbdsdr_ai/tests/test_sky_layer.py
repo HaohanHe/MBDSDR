@@ -33,7 +33,7 @@ from mbdsdr_ai.celestial_geometry import (
 )
 from mbdsdr_ai.time_baseline import TimeBaseline
 from mbdsdr_ai.tool_registry import ToolRegistry
-from mbdsdr_ai.sky_tools import register_sky_layer_tools
+from mbdsdr_ai.sky_layer_tools import register_sky_layer_tools
 
 LAT = 39.9
 LON = 116.4
@@ -359,7 +359,7 @@ def test_sky_layer_tools_registered_and_callable():
 
 
 def test_split_user_tle_records():
-    from mbdsdr_ai.sky_tools import _split_tle_records
+    from mbdsdr_ai.sky_layer_tools import _split_tle_records
     lines = [
         "SAT-A",
         "1 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -379,9 +379,9 @@ def test_sky_tools_missing_station_is_honest(monkeypatch):
     monkeypatch.setattr(station_mod, "station_from_config",
                         lambda *a, **k: station_mod.StationFix(source="none"))
     # 无参数且无配置/观测者时，必须报缺坐标而不是用默认城市
-    from mbdsdr_ai import sky_tools
+    from mbdsdr_ai import sky_layer_tools
     reg = ToolRegistry()
-    sky_tools.register_sky_layer_tools(reg)
+    sky_layer_tools.register_sky_layer_tools(reg)
     res = reg.call("astro_visible_objects", {})
     assert res.success is False
     assert "observer_lat" in res.content or "观测者" in res.content

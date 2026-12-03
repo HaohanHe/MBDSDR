@@ -1,5 +1,22 @@
 cmake_minimum_required(VERSION 3.16)
-project(mbdsdr VERSION 0.2.0 LANGUAGES CXX)
+# 版本单一事实源：mbdsdr_ai/VERSION（Python/打包/EXE 版本资源同源派生）
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../mbdsdr_ai/VERSION" MBDSDR_VERSION)
+string(STRIP "${MBDSDR_VERSION}" MBDSDR_VERSION)
+# project(VERSION) 只接受数字段（major[.minor[.patch[.tweak]]]）。预发布后缀
+# （如 x.y.z-verify）留在 MBDSDR_VERSION 里供显示/打包，交给 project() 的只是
+# 数字前缀；后缀写进 project() 会直接 configure 失败。
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" MBDSDR_VERSION_NUMERIC "${MBDSDR_VERSION}")
+if(NOT MBDSDR_VERSION_NUMERIC)
+    message(FATAL_ERROR "mbdsdr_ai/VERSION 不是 x.y.z 开头：${MBDSDR_VERSION}")
+endif()
+project(mbdsdr VERSION ${MBDSDR_VERSION_NUMERIC} LANGUAGES CXX)
+message(STATUS "MBDSDR_VERSION=${MBDSDR_VERSION} (project VERSION ${MBDSDR_VERSION_NUMERIC})")
+
+# C++ 侧的版本只能来自这里：generate 一个头文件，源码里不许再手抄版本字面量。
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mbdsdr_version.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/mbdsdr_version.h"
+    @ONLY)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -311,7 +328,7 @@ set(HEADERS
 set(CORE_SRCS ${SOURCES})
 list(REMOVE_ITEM CORE_SRCS src/main.cpp)
 add_library(mbdsdr_core STATIC ${CORE_SRCS} ${HEADERS})
-target_include_directories(mbdsdr_core PUBLIC src)
+target_include_directories(mbdsdr_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(mbdsdr_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Multimedia Qt6::Network Qt6::Concurrent
     ${SQLite3_LIBRARY})
@@ -553,6 +570,11 @@ target_link_libraries(test_dc_blocker PRIVATE mbdsdr_core)
 target_include_directories(test_dc_blocker PRIVATE src)
 target_link_libraries(test_dc_blocker PRIVATE Qt6::Test Qt6::Core)
 add_test(NAME dc_blocker COMMAND test_dc_blocker)
+
+add_executable(test_text_util tests/test_text_util.cpp)
+target_include_directories(test_text_util PRIVATE src)
+target_link_libraries(test_text_util PRIVATE Qt6::Test Qt6::Core)
+add_test(NAME text_util COMMAND test_text_util)
 
 # Phase35 W2: block-level lookahead anti-clip for dsp::Agc. Pure DSP (no Qt
 # widgets) -- burst first-sample no-clip, steady-state no over-suppression,

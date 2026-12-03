@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -101,8 +102,26 @@ def _load(rel_dir: str) -> dict:
 
 
 def _sha256(rel_file: str) -> str:
-    with open(os.path.join(_ROOT, rel_file), "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
+    """对 git blob 的原始字节取 SHA-256，不做换行归一。
+
+    `git hash-object` 会按仓库的 clean 过滤器（如 core.autocrlf）把工作区
+    内容归一成「将要入库的 blob」，再对 blob 原始字节取哈希。这样同一份
+    资产在任何平台、任何检出方式下指纹一致；如果有人真的提交了不同的
+    行尾字节，blob 会变，指纹也跟着变，仍然能抓住。
+
+    这里用 ``-w`` 把归一后的 blob 写进对象库：新入仓、尚未 commit 的
+    fixture 也能被校验（否则 ``cat-file`` 找不到对象，新资产入库前必红）。
+    写进去的是可被 gc 回收的悬空 blob，不改 index、不改工作区。
+    """
+    oid = subprocess.run(
+        ["git", "hash-object", "-w", "--", rel_file],
+        cwd=_ROOT, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    blob = subprocess.run(
+        ["git", "cat-file", "blob", oid],
+        cwd=_ROOT, capture_output=True, check=True,
+    ).stdout
+    return hashlib.sha256(blob).hexdigest()
 
 
 def _all_declarations() -> dict:
@@ -207,14 +226,14 @@ def test_self_generated_never_claimed_external() -> None:
 
 
 def test_capability_real_rows_are_external_truth() -> None:
-    """能力表 evidence=real ⇒ truth_source=external-truth；点名资产同口径。"""
+    """能力表 evidence=ota_golden ⇒ truth_source=external-truth；点名资产同口径。"""
     registry = _all_declarations()
     problems = []
     for row in _matrix_rows():
-        if row["truth"] != "real":
+        if row["truth"] != "ota_golden":
             continue
         if row["truth_source"] != "external-truth":
-            problems.append(f"{row['mode']}: evidence=real 但 truth_source={row['truth_source']}")
+            problems.append(f"{row['mode']}: evidence=ota_golden 但 truth_source={row['truth_source']}")
         for asset in EXTERNAL_TRUTH_ASSETS.get(row["mode"], []):
             entry = registry.get(asset)
             if entry is None:
@@ -281,6 +300,30 @@ def test_known_self_generated_assets_are_labeled() -> None:
     # AIS / POCSAG / ACARS / NAVTEX 的合成往返不得混进「真实」
     for mode in ("ais", "pocsag", "acars", "navtex"):
         row = next(r for r in _matrix_rows() if r["mode"] == mode)
-        assert row["truth"] != "real", f"{mode} 是合成往返，不得标真实"
+        assert row["truth"] != "ota_golden", f"{mode} 是合成往返，不得标真实"
         assert row["truth_source"] == "synthetic-loopback", (
             f"{mode} 的来历应为 synthetic-loopback，实际 {row['truth_source']}")
+
+
+def test_sha_pinned_data_snapshots_are_byte_frozen():
+    """SHA-pinned 数据源必须是 LF 字节冻结，不许 autocrlf 改写出平台分叉。
+
+    2026-11-29 CI 实测：xingguan members pin 在 Windows 工作副本是 CRLF
+    哈希，Linux checkout 是 LF 哈希；DSO zh_labels / supplement 同病。
+    这三份文件的原始字节就是出处指纹，必须在 .gitattributes 里 ``-text``，
+    且仓内字节本身保持 LF。少了任何一条，本测试即红。
+    """
+    attrs_path = os.path.join(_ROOT, ".gitattributes")
+    with open(attrs_path, "r", encoding="utf-8") as fh:
+        attrs = fh.read()
+    for rel in (
+        "mbdsdr_ai/data/xingguan_chinese.json",
+        "mbdsdr_ai/data/dso_zh_wikidata.json",
+        "mbdsdr_ai/data/dso_supplement.json",
+    ):
+        assert re.search(rf"(?m)^{re.escape(rel)}\s+-text\s*$", attrs), (
+            f"{rel} 的 SHA 是原始字节指纹，必须在 .gitattributes 里 -text")
+        with open(os.path.join(_ROOT, rel), "rb") as fh:
+            raw = fh.read()
+        assert b"\r\n" not in raw, (
+            f"{rel} 含 CRLF：跨平台原始字节 SHA 会分叉，必须归一为 LF")

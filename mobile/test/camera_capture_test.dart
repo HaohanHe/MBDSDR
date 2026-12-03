@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/services/camera_capture.dart';
-import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 
 Map<String, Object?> _raw({int byteLength = 4}) {
   final List<int> bytes = <int>[0xff, 0xd8, 0xff, 0xd9];
@@ -74,33 +73,6 @@ void main() {
         <String, Object?>{..._raw(), 'mime': 'image/gif'},
       ),
       throwsA(isA<CameraCaptureException>()),
-    );
-  });
-
-  test('sendCapture posts capture envelope to /capture with bearer token', () async {
-    GatewayRequest? seen;
-    final DeviceGatewayClient client = DeviceGatewayClient(
-      baseUrl: 'http://192.168.1.20:8771',
-      transport: (GatewayRequest request) async {
-        seen = request;
-        return const GatewayResponse(
-          statusCode: 200,
-          body: '{"ok":true,"frame_id":"frame-1"}',
-        );
-      },
-    );
-    final Map<String, Object?> result = await client.sendCapture(
-      <String, Object?>{'schema': 'mbdsdr.camera-capture/1'},
-      token: 'device-token',
-    );
-    expect(result['ok'], isTrue);
-    expect(seen, isNotNull);
-    expect(seen!.path, '/capture');
-    expect(seen!.token, 'device-token');
-    expect(seen!.body['schema'], 'mbdsdr.camera-capture/1');
-    expect(
-      (seen!.body['capture']! as Map<String, Object?>)['schema'],
-      'mbdsdr.camera-capture/1',
     );
   });
 }

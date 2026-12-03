@@ -6,7 +6,8 @@ AudioPlayer 无设备安全降级测试
 对照上游：
 - sdrpp/sink_modules/new_portaudio_sink/src/main.cpp:106-109
     Pa_OpenStream 失败时 flog::error 并 return（不崩溃、不假成功）。
-- audio_out.py:149-174 start()：打开失败时 available=False 并 return False。
+- `mbdsdr_ai.audio_out.AudioPlayer.start()`：打开失败时 available=False 并
+  return False（不写裸行号：行号随插行必漂，按符号名查）。
 
 测试在无声卡（CI 沙箱）环境下：
 - AudioPlayer.available 可能为 False（sounddevice 不可用或无设备）
@@ -24,6 +25,25 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from mbdsdr_ai.audio_out import AudioPlayer
+
+
+def test_start_reprobes_hardware_instead_of_staying_unavailable(monkeypatch):
+    """available 不能是"一次失败终身钉死"。
+
+    旧实现 start() 首行 `if not self.available: return False`，而 available
+    只在构造时探一次；之后声卡被占用/拔插一次，用户再点「收听」永远没声音。
+    这里只证"会重新探测"（真实打开设备与否取决于本机有无声卡）。
+    """
+    from mbdsdr_ai import audio_out
+
+    player = AudioPlayer(sample_rate=48000)
+    player.available = False
+    probes = []
+    monkeypatch.setattr(audio_out, "sd_available",
+                        lambda: (probes.append(1), False)[1])
+    assert player.start() is False
+    assert len(probes) == 1, "不可用时 start() 必须重新探测硬件，不能直接返回"
+    player.stop()
 
 
 def test_player_start_returns_bool():

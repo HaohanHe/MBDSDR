@@ -21,10 +21,19 @@ _log = logging.getLogger(__name__)
 
 from constants import DEFAULT_SAMPLE_RATE_HZ
 
+# 频率读数唯一口径（6 位小数 MHz = 1 Hz）。谱面标签/悬停/频段气泡都不再
+# 就地拼小数位——同一峰在两处显示成不同精度比少显示一位更难解释。
+from readouts import (
+    format_bandwidth_hz,
+    format_frequency_hz,
+    format_frequency_range_hz,
+)
+
 from PySide6.QtCore import Qt, QRectF, QPointF, Signal, Slot, QTimer
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetricsF, QLinearGradient,
-    QImage, QPainterPath, QPolygonF, QCursor, QShortcut, QKeySequence,
+    QImage, QPainterPath, QPolygon, QPolygonF, QRegion, QCursor, QShortcut,
+    QKeySequence,
 )
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QCheckBox, QLabel,
@@ -80,6 +89,15 @@ _LOCAL_MODE_SHORTCUTS = (
     ("spectrum.sideband.usb", "USB"),
 )
 
+#: 登记 id -> 跨度缩放倍率。
+#: 注意本仓约定：`new_span = span * factor`，factor > 1 = **跨度变大**（视野
+#: 变宽 / 放大倍数变小），factor < 1 = 跨度变小（看得更细）。滚轮是上滚
+#: → 1.1，键盘必须同向：Ctrl+= 看得更细（1/1.1），Ctrl+- 看得更宽（1.1）。
+_LOCAL_ZOOM_FACTORS = (
+    ("spectrum.zoom.in", 1 / 1.1),
+    ("spectrum.zoom.out", 1.1),
+)
+
 #: 登记 id -> Qt 键码（keyPressEvent 用；键位串只在 shortcuts.py 维护）
 _LOCAL_KEY_CODES = {
     _sid: QKeySequence(_bind_shortcut(_sid))[0].key()
@@ -130,9 +148,20 @@ PAL_GRID = _c["gray_400"]     # 网格/文字
 PAL_LINE = _c["accent"]       # 谱线/游标（冷蓝灰）
 PAL_PEAK = _c["success"]      # 峰值标注
 PAL_OFFLINE = _c["danger"]    # 未连接提示
+# 空态第三行（「显示设置已保存，接入后生效」）：比网格亮一档。
+# 用 gray_400 时 8pt 小字在 #1f1f1f 上对比度仅约 2.4:1，用户容易漏看，
+# 而这句话的作用就是"改了之后必须被看见"。
+PAL_OFFLINE_NOTE = _c["gray_200"]
 PAL_MAXHOLD = _c["spectrum_max_hold"]   # Max hold 包络线（SDR++ 同款语义）
 PAL_MINHOLD = _c["spectrum_min_hold"]   # Min hold 包络线
 PAL_BOOKMARK = _c["spectrum_bookmark"]  # 书签标签（gqrx 书签竖旗）
+
+# 谱迹（SDR++ FFT 线签名）：1px 亮青实线 + 同色低透明度向下渐变填充。
+# 不跟主题走：SDR++ 里谱迹是信号读数的"主角"，换 UI 主题也不该变灰。
+PAL_TRACE = "#4FE3F0"
+
+# 网格线：SDR++ 是极淡 1px 实线（不是虚线），只用来读刻度不抢谱迹。
+PAL_GRID_ALPHA = 60
 
 # 频段彩带分类色（SDR++ bandplan 仿妆: 截图同款语义——
 # 航空绿 / 低轨卫星灰 / 广播蓝 / 40m 业余红, 短波广播青, 海事紫灰, 对讲机琥珀）
@@ -149,16 +178,27 @@ BANDPLAN_CATEGORY_COLORS = {
 # 书签药丸高度（像素）：谱面顶部这一条带内点击 = 激活书签（不进调谐/拖拽）。
 _BM_TAG_H = 16.0
 
-# 瀑布图色带（低饱和，从冷到暖）
+# 「显示」弹层里三根横滑杆（缩放/上限/下限）的最小宽（px）。
+# QSlider 自身的 minimumSizeHint 只有 84 px：-160..0 的量程落到 84 px 时
+# 每像素跳近 2 dB，拖不准；120 px 让上限/下限各留约 1.3 dB/px 的行程。
+# 竖排时这里曾是「最小高 90/80/80 把面板最小高撑到 347、303 档裁掉末根
+# 滑杆 44 px」的元凶；迁进弹层后高度不再参与面板最小尺寸。
+_SLIDER_MIN_W = 120
+
+# 瀑布图默认色带：SDR++ 启动时加载的 Turbo 色表（waterfall.cpp:11-25 的
+# 经典色表在 SDR++ 里已被 Turbo 取代，见 docs/learn/sdrpp.md §3.5）。
+# 深紫蓝 → 蓝 → 青 → 绿 → 黄 → 橙 → 红 → 深红：弱信号（底噪）落在冷端，
+# 强信号一路烧到红端，层次比低饱和灰调清楚得多。
 WATERFALL_COLORS = [
-    "#EDEAE4", "#D8DCD8", "#AFC0C4", "#8FA8B0",
-    "#6BA89A", "#9FB07A", "#C4B85C", "#C4845C", "#B85C5C",
+    "#30123B", "#3A32A8", "#4272E8", "#399FF8", "#1FCFD2", "#22EBA5",
+    "#5CFC6C", "#A2FC3C", "#D0E834", "#F2C53A", "#FD9A2D", "#F26215",
+    "#D83706", "#B01901", "#7A0402",
 ]
 
-# SDR++ 经典瀑布调色板（深蓝→青→绿→黄→橙→红，对标 SDR++ 默认色带）
-WATERFALL_COLORS_SDRPP = [
-    "#000000", "#000033", "#000066", "#000099", "#0000CC", "#0033FF", "#0099FF",
-    "#00FFFF", "#66FF66", "#FFFF00", "#FF9900", "#FF3300", "#FF0000", "#CC0000",
+# 旧低饱和色带（保留为第二选项：打印/长时间盯屏不刺眼）
+WATERFALL_COLORS_SOFT = [
+    "#EDEAE4", "#D8DCD8", "#AFC0C4", "#8FA8B0",
+    "#6BA89A", "#9FB07A", "#C4B85C", "#C4845C", "#B85C5C",
 ]
 
 
@@ -223,6 +263,10 @@ class SpectrumDataGenerator:
         # 单位：Hz（SDR++ main_window.cpp:84-85 默认带宽 8MHz，这里给个常见 FM 广播中心）
         self.center_freq_hz = 98.5e6
         self.sample_rate_hz = DEFAULT_SAMPLE_RATE_HZ
+        # 显示跨度（SDR++「缩放」滑杆同语义）：None = 全带宽（= 采样率）。
+        # 与 sample_rate_hz 分开：采样率是硬件事实（每帧被 push_iq 覆写），
+        # 缩放大小时用户意图，**不能被下一帧数据冲掉**。
+        self._zoom_span_hz: Optional[float] = None
         # FFT 参数；默认窗 Nuttall（main_window.cpp:91 IQFrontEnd::FFTWindow::NUTTALL）
         self.window_name = "Nuttall"
         self.fft_size = 2048
@@ -242,7 +286,15 @@ class SpectrumDataGenerator:
         self._wf_count = 0         # 已写入的有效行数（<= max_waterfall_lines）
         self._wf_base = 0          # 槽位 0 对应的绝对行号（改变深度后重算）
         self.wf_rows_written = 0   # 单调递增计数，供瀑布画布做增量同步
+        # 瀑布**实测**行率（行/秒）：读数与"可回看时长"必须用它算。
+        # 行是每个 IQ 帧写一行（2.4 MS/s ÷ 16384 ≈ 146 行/s），与 FFT 重绘
+        # 定时器（50 ms）无关——按定时器算会把 1.75 s 说成 12.8 s（差 7 倍）。
+        self._wf_rate_t0: Optional[float] = None
+        self._wf_rate_n0: int = 0
+        self._wf_row_rate_hz: float = 0.0
         self._has_real_data = False
+        # 最近一帧真实谱线的进程内单调时刻（供 /spectrum 只读快照算年龄）。
+        self._last_frame_time: Optional[float] = None
         # ---- 跨帧峰跟踪（C++ rescanPeaks 同款语义）----
         # 每数据帧推进一次（push_iq 内），不随瀑布行号节流。
         self.peak_rel_db = _PEAK_REL_DB_DEFAULT   # 跟踪用相对门（面板随滑杆同步）
@@ -415,6 +467,9 @@ class SpectrumDataGenerator:
         self._wf_count = 0
         self._wf_base = 0
         self.wf_rows_written = 0
+        self._wf_rate_t0 = None
+        self._wf_rate_n0 = 0
+        self._wf_row_rate_hz = 0.0
         self._prev_wf_row = None
         self.max_hold = None
         self.min_hold = None
@@ -422,18 +477,42 @@ class SpectrumDataGenerator:
         self._reset_average()
 
     # ------------------------------------------------------------------ 状态
+    @property
+    def has_live_data(self) -> bool:
+        """是否有可绘制的真实 IQ 谱线——「画不画谱线」的**唯一判定点**。
+
+        两个条件同时成立才算有数据：确有一帧真实 IQ 进入（``push_iq`` 置位），
+        且当前频谱里至少有一个有限值。断开/清空后 ``clear_data`` 把谱线全部
+        填回 NaN 并复位标志，因此空态下渲染只走网格 + 「未连接 SDR」提示，
+        不会进入谱线/峰值/瀑布绘制分支。渲染层只读这一个属性，不各自判断。
+        """
+        if not self._has_real_data:
+            return False
+        spec = np.asarray(self.spectrum)
+        return bool(spec.size) and bool(np.any(np.isfinite(spec)))
+
     def has_data(self) -> bool:
-        return self._has_real_data
+        """兼容旧调用名；语义与 ``has_live_data`` 相同。"""
+        return self.has_live_data
+
+    @property
+    def last_frame_monotonic(self) -> Optional[float]:
+        """最近一帧真实谱线的单调时刻；无数据为 None（只读，供 `/spectrum`）。"""
+        return self._last_frame_time
 
     def clear_data(self):
         """断开/清空：回到"未连接"，不保留旧谱线。"""
         self._has_real_data = False
+        self._last_frame_time = None
         self.spectrum = np.full(self.num_bins, np.nan, dtype=np.float32)
         self._wf_buf.fill(np.nan)
         self._wf_head = 0
         self._wf_count = 0
         self._wf_base = 0
         self.wf_rows_written = 0
+        self._wf_rate_t0 = None
+        self._wf_rate_n0 = 0
+        self._wf_row_rate_hz = 0.0
         self._prev_wf_row = None
         self.max_hold = None
         self.min_hold = None
@@ -535,6 +614,7 @@ class SpectrumDataGenerator:
         # 重采样到 num_bins（max 抽取，窄脉冲不被平均抹平）
         self.spectrum = self._resample_max(power_db)
         self._has_real_data = True
+        self._last_frame_time = time.monotonic()
         self._update_hold()
         # 峰跟踪随每个数据帧推进（不挂在瀑布行号上，避免 10 帧绘制缓存）。
         self.advance_peak_tracks()
@@ -552,6 +632,42 @@ class SpectrumDataGenerator:
         self._wf_head = (self._wf_head + 1) % self.max_waterfall_lines
         self._wf_count = min(self._wf_count + 1, self.max_waterfall_lines)
         self.wf_rows_written += 1
+        self._wf_tick_rate()
+
+    def _wf_tick_rate(self) -> None:
+        """按实测行数/墙钟估瀑布行率（每 0.25 s 更新一次，EMA 平滑）。
+
+        读数方（``wf_row_rate_hz()``）在拿到第一个样本前返回 0.0，调用方
+        必须显示「--」而不是编一个秒数。
+        """
+        now = time.monotonic()
+        if self._wf_rate_t0 is None:
+            self._wf_rate_t0 = now
+            self._wf_rate_n0 = self.wf_rows_written
+            return
+        dt = now - self._wf_rate_t0
+        n = self.wf_rows_written - self._wf_rate_n0
+        if dt < 0.25 or n <= 0:
+            return
+        inst = n / dt
+        self._wf_row_rate_hz = (inst if self._wf_row_rate_hz <= 0.0
+                                else 0.8 * self._wf_row_rate_hz + 0.2 * inst)
+        self._wf_rate_t0 = now
+        self._wf_rate_n0 = self.wf_rows_written
+
+    def wf_row_rate_hz(self) -> float:
+        """瀑布实测行率（行/秒）；未测到返回 0.0。"""
+        return float(self._wf_row_rate_hz)
+
+    def wf_span_seconds(self) -> Optional[float]:
+        """当前深度（max_waterfall_lines 行）对应的**真实**可回看时长（秒）。
+
+        行率未测到（刚启动/无数据）时返回 None —— 不拿定时器间隔冒充。
+        """
+        rate = self._wf_row_rate_hz
+        if rate <= 0.0:
+            return None
+        return self.max_waterfall_lines / rate
 
     def _resample_max(self, spec: np.ndarray) -> np.ndarray:
         """谱线抽取：每 bin 取区间最大值（窄脉冲不被平均抹平）。
@@ -576,6 +692,30 @@ class SpectrumDataGenerator:
         return out
 
     # ------------------------------------------------------------------ 频率轴
+    @property
+    def span_hz(self) -> float:
+        """当前显示跨度（Hz）。
+
+        未缩放 = 采样率；缩放后 = 用户选定值（夹在 [48 kHz, 采样率] 内）。
+        所有「画在哪一列」的几何必须用它；所有「第几号 bin」的换算必须用
+        sample_rate_hz——两者混用会把缩放后的谱线画到错误频率上。
+        """
+        sr = float(self.sample_rate_hz)
+        z = self._zoom_span_hz
+        if z is not None and 0.0 < float(z) < sr:
+            return float(z)
+        return sr
+
+    def set_span(self, span_hz: Optional[float]) -> None:
+        """设置显示跨度；None 或 >= 采样率 = 取消缩放（全带宽）。"""
+        sr = float(self.sample_rate_hz)
+        try:
+            hz = float(span_hz) if span_hz is not None else sr
+        except (TypeError, ValueError):
+            hz = sr
+        hz = max(48_000.0, min(sr, hz))
+        self._zoom_span_hz = None if hz >= sr * 0.999 else hz
+
     def bin_to_freq(self, idx: int) -> float:
         """第 idx 个 bin 中心频率（Hz）。center ± sample_rate/2。"""
         idx = max(0, min(self.num_bins - 1, idx))
@@ -583,13 +723,31 @@ class SpectrumDataGenerator:
                 + self.sample_rate_hz * (idx + 0.5) / self.num_bins)
 
     def freq_to_bin(self, freq_hz: float) -> int:
+        """频率 → bin 索引，与 :meth:`bin_to_freq` 互逆。
+
+        bin i 覆盖 ``[f0 + i·sr/N, f0 + (i+1)·sr/N)``，而 bin_to_freq 给的是
+        该区间中点 ``(i+0.5)``。因此取整必须用 floor 而非 round：round 会把
+        每根 bin 的上半段整段判到下一根（中点恰好 i+0.5，银行家舍入还会在
+        奇偶之间跳）。2026-11-12 G15 反证实测：峰值提示 -12.4 dBFS，而悬停
+        在同一频率上读到 -58.7 dBFS——就是踩到了邻 bin。
+        """
         f0 = self.center_freq_hz - self.sample_rate_hz / 2.0
-        idx = int(round((freq_hz - f0) / self.sample_rate_hz * self.num_bins))
+        idx = int(math.floor(
+            (freq_hz - f0) / self.sample_rate_hz * self.num_bins))
         return max(0, min(self.num_bins - 1, idx))
 
     def value_at_freq(self, freq_hz: float) -> Optional[float]:
-        """返回该频率的功率(dBFS)；无数据返回 None。读取真实频谱数组。"""
+        """返回该频率的功率(dBFS)；无数据返回 None。读取真实频谱数组。
+
+        2026-11-06：越出采集带宽一律返回 None。此前 `freq_to_bin` 会把越界
+        频率**夹到边缘 bin**，Ctrl 平移让半屏落在带外后，悬停仍显示一个
+        数字——而且它是"另一个频率的功率"，比显示「--」更具欺骗性。
+        """
         if not self._has_real_data:
+            return None
+        half = self.sample_rate_hz / 2.0
+        if not (self.center_freq_hz - half <= float(freq_hz)
+                <= self.center_freq_hz + half):
             return None
         v = self.spectrum[self.freq_to_bin(freq_hz)]
         return float(v) if np.isfinite(v) else None
@@ -867,7 +1025,7 @@ def _vfo_px_range(state: "_PlotState", rect: QRectF,
                   center_hz: float, bw_hz: float) -> Optional[Tuple[float, float]]:
     """返回某个 VFO 矩形在谱面的 (x0, x1) 像素坐标；完全在视口外返回 None。"""
     gen = state.panel.generator
-    span = gen.sample_rate_hz
+    span = gen.span_hz
     view_center = _view_center_hz(state)
     x_center = _freq_to_x(rect, view_center, span, center_hz)
     x_half = (bw_hz / 2.0) / span * rect.width()
@@ -940,7 +1098,7 @@ def _draw_vfo_band(painter: QPainter, state: "_PlotState", rect: QRectF):
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(QRectF(x0, rect.y(), x1 - x0, rect.height()))
         # 标签：矩形顶部内部
-        label = f"VFO {letter}  {center_hz/1e6:.3f} MHz"
+        label = f"VFO {letter}  {format_frequency_hz(center_hz)}"
         painter.setPen(QPen(edge, 1))
         painter.drawText(QPointF(x0 + 3, rect.y() + 12), label)
 
@@ -949,7 +1107,7 @@ def _draw_vfo_band(painter: QPainter, state: "_PlotState", rect: QRectF):
         f_lo, f_hi = state.vfo_create_band
         c0 = min(f_lo, f_hi); c1 = max(f_lo, f_hi)
         view_center = _view_center_hz(state)
-        span = gen.sample_rate_hz
+        span = gen.span_hz
         xa = _freq_to_x(rect, view_center, span, c0)
         xb = _freq_to_x(rect, view_center, span, c1)
         fill = QColor(PAL_GRID); fill.setAlpha(35)
@@ -1078,11 +1236,24 @@ def _band_x_range(rect: QRectF, view_center_hz: float, span_hz: float,
     return (max(rect.x(), x0), min(rect.x() + rect.width(), x1))
 
 
+#: 未连接时谱面第二行提示的默认文案（IDE 形态：工具栏就在上方）。
+OFFLINE_HINT_DEFAULT = "点击工具栏「连接」选择设备"
+
+#: 未连接时谱面第三行说明（G12）：纯显示项（调色板/平滑/峰值/保持/书签/
+#: 频段/量程）断连时仍可改，但没有数据画不出来。不写这句，用户改完看不到
+#: 任何变化，会以为控件坏了——「可改」必须配「改了何时生效」。
+OFFLINE_SETTINGS_NOTE = "未连接：显示设置已保存，接入后生效"
+
+#: 谱面高度低于此值时不画第三行（星象仪紧凑条只有约 110px，三行会挤出去）。
+_OFFLINE_NOTE_MIN_H = 96.0
+
+
 class _PlotState:
     """两个渲染路径共享的交互状态。"""
 
     def __init__(self, panel: "SpectrumPanel"):
         self.panel = panel
+        # dB 显示量程（自动量程接管前的手动初值；SDR++ 同款 -100…-20 起步）
         self.db_min = -100.0
         self.db_max = -20.0
         # dB 轴拖动中：绘制时叠加当前量程读数（跟手反馈）。
@@ -1090,21 +1261,28 @@ class _PlotState:
         # Ctrl+竖拖 = 锚点缩放：光标旁弹数值气泡（与轴区读数同格式）。
         self.db_drag_zoom = False
         self.db_drag_cursor_y = 0.0
+        # 无数据时谱面第二行提示：宿主可替换（星象仪全屏窗没有工具栏，
+        # 同一句「点击工具栏」在那里不可执行），见 SpectrumPanel.set_offline_hint。
+        self.offline_hint: str = OFFLINE_HINT_DEFAULT
         self.show_waterfall = True
         self.mouse_x_ratio: Optional[float] = None     # 鼠标悬停 x 比例
         self.mouse_in_spectrum = False
         self.markers: List[float] = []                 # 固定 marker 频率 Hz
-        # ---- 书签标签（gqrx 书签竖旗；[(freq_hz, name), ...]）----
-        # 与固定 marker 是两套系统：marker 是扫频结果的瞬时标注，
-        # 书签是用户收藏的持久频点，点击药丸直接调谐。
-        self.bookmarks: List[Tuple[float, str]] = []
+        # ---- 书签标签（gqrx 书签竖旗；[(freq_hz, name, mode, bandwidth_hz)]）----
+        # 带宽是后加字段（0.0=未记录）；与固定 marker 是两套系统：marker 是
+        # 扫频结果的瞬时标注，书签是用户收藏的持久频点，点击药丸直接调谐。
+        self.bookmarks: List[Tuple[float, str, str, float]] = []
         self.show_bookmarks = True
         # ---- 频段彩带（SDR++ bandplan 仿妆；皮进 bandplan.json）----
         self.bandplan: List[Dict[str, object]] = _load_bandplan()
         self.show_bandplan = True
         self.bandplan_hover: Optional[int] = None      # 悬停频段索引（提亮+气泡）
         self.bandplan_selected: Optional[int] = None   # 点击选中频段（常驻描边）
-        self.show_peaks = True
+        # 自动峰值标注默认关：它不是用户放上去的标记，而是按每帧门限现算的
+        # 浮标——谱线一抖，竖线与「98.687891 MHz」就会逐帧换位置，读都没法读
+        # （用户原话："我没往上放你别显示…跟着频谱一跳一点用都没有"）。
+        # 要看的用户可以在显示设置里自己打开。
+        self.show_peaks = False
         # 门限 = 本帧全谱中位数 + 6 dB（本侧默认比 C++ 的 15 dB 敏感）。
         # 不照抄 C++ tokens.h:352 的 15 dB / 12 峰：那边另有 -100 dBFS 绝对
         # 门与 kPeakMinSeenFrames=3 的持续门，宽带噪声不会碎成假峰；本侧
@@ -1114,6 +1292,11 @@ class _PlotState:
         # ---- 瀑布调色板 / 时间平滑 ----
         self.wf_colors: List[str] = list(WATERFALL_COLORS)   # 当前瀑布色带
         self.wf_smooth: bool = False                 # IIR 时间平滑（仅瀑布）
+        # 自动量程（SDR++ autoRange 语义）：把底噪锚在色带冷端 ~22% 处，
+        # 固定量程做不到——-100…-20 时常见 -60 dBFS 底噪正好落在色带中段，
+        # 整幅瀑布糊成一片亮绿（2026-11-10 实拍）。用户动过任一 dB 滑杆/轴上
+        # 拖动即永久转手动（apply_db_range 负责关掉），不再抢量程。
+        self.auto_db_range: bool = True
         # ---- 调谐步进网格（对标 SDR++ waterfall.h:38 snapInterval）----
         # 普通滚轮/左右箭头按此步进调谐；Shift ×10，Alt ×0.1。
         self.snap_interval = 10_000.0                   # Hz，默认 10 kHz
@@ -1146,6 +1329,13 @@ class _PlotState:
         self._wf_map_key: Optional[Tuple[float, float, int, int, int]] = None
         self._wf_lut: Optional[np.ndarray] = None   # db→RGB 查找表 (256,3)
         self._wf_lut_key: Tuple[float, float] = (0.0, 0.0)
+        # ---- 谱迹填充：1×h 渐变贴图 + 整数裁剪区域（都按画布高度缓存）----
+        # 原实现把渐变笔刷挂在 drawPolygon 上，噪声谱每扫描线数百个跨度，
+        # 光栅器逐跨度算渐变实测 6–8 ms/帧；改成「贴图 + 裁剪」后只剩一次
+        # blit。剪裁必须用整数 QRegion：QPainterPath 的路径→区域转换单次
+        # 6–11 ms（实测），比它省下的还贵。
+        self._spec_fill_img: Optional[QImage] = None
+        self._spec_fill_h: int = -1
 
     # ------------------------------------------------------------------ setter
     def set_snap_interval(self, hz: float):
@@ -1165,6 +1355,10 @@ class _PlotState:
 # FFT 谱面底部预留高度（像素）：用于画频率轴刻度，避免标签被裁剪。
 _SPEC_BOTTOM_PAD = 18
 
+# 频率轴右端留白（像素）：贴着右缘画「MHz」时，右侧竖滑杆列的「最小」标签
+# 只隔 2px，实拍读成「MHz最小」一串。轴内退这么多，让单位与滑杆标签分开。
+_AXIS_RIGHT_PAD = 6.0
+
 # 左侧 dB 轴拖拽热区宽度（像素）：gqrx plotter.cpp:350-368 YAXIS 捕获区。
 # 在频谱左缘这条带内按住拖动 = 整体平移 dB 量程（不调谐、不改 span）；
 # Ctrl+竖拖 = 以按下处 dB 为锚缩放跨度；该带上的滚轮同样只缩跨度。
@@ -1174,6 +1368,11 @@ _DB_AXIS_DRAG_W = 40.0
 _DB_AXIS_MIN = -160.0
 _DB_AXIS_MAX = 0.0
 _DB_MIN_SPAN = 10.0       # 与右栏滑杆最小间隔一致（SDR++ main_window.cpp:639）
+
+#: 右侧「缩放」滑杆刻度数（整数 0..N，对数映射到 [48 kHz, 采样率]）
+_SPAN_SLIDER_STEPS = 1000
+#: 显示跨度下限（Hz）：再窄就只剩 FFT 泄漏和窗函数旁瓣，没有可读信息
+_SPAN_MIN_HZ = 48_000.0
 _DB_MAX_SPAN = _DB_AXIS_MAX - _DB_AXIS_MIN
 # Ctrl+竖拖满量程一屏 = 跨度 ×4（或 ÷4）；半屏 = ×2，手感线性于像素。
 _DB_ZOOM_PER_HEIGHT = 4.0
@@ -1302,6 +1501,36 @@ def _freq_scale_ticks(view_center_hz: float, span_hz: float, width_px: float,
     return span_hz, [lo, hi], [f"{lo / unit:.0f}", f"{hi / unit:.0f}"], uname
 
 
+def _offline_text_lines(state: "_PlotState", spec_h: float) -> List[Tuple[str, int, str]]:
+    """未连接空态的文字行 ``(文案, 字号, 颜色)``，供绘制与用例共用。
+
+    第三行 ``OFFLINE_SETTINGS_NOTE`` 只在确实断开、且谱面放得下时出现：
+    它解释「显示项可改，但接入后才生效」——纯显示项断连时已保持可用
+    （见 ``SpectrumPanel._set_controls_enabled``），没有这句用户改完看不到
+    任何画面变化，会以为控件坏了。高度不足（星象仪紧凑条约 110px）时省掉，
+    不让三行互相挤压。
+    """
+    lines: List[Tuple[str, int, str]] = [
+        ("未连接 SDR", 13, PAL_OFFLINE),
+        (getattr(state, "offline_hint", "") or OFFLINE_HINT_DEFAULT, 9, PAL_OFFLINE),
+    ]
+    if (not getattr(state.panel, "_connected", False)) and spec_h >= _OFFLINE_NOTE_MIN_H:
+        lines.append((OFFLINE_SETTINGS_NOTE, 9, PAL_OFFLINE_NOTE))
+    return lines
+
+
+def _draw_offline(painter: QPainter, state: _PlotState, spec_rect, w: int):
+    """无数据空态：居中逐行画提示，不画任何谱线/瀑布/峰值/VFO。"""
+    y = spec_rect.y() + spec_rect.height() / 2.0 - 4
+    for i, (msg, pt, color) in enumerate(_offline_text_lines(state, spec_rect.height())):
+        f = QFont()
+        f.setPointSize(pt)
+        painter.setFont(f)
+        painter.setPen(QPen(QColor(color), 1))
+        tw = painter.fontMetrics().horizontalAdvance(msg)
+        painter.drawText(QPointF((w - tw) / 2.0, y + i * 20), msg)
+
+
 def _render_spectrum(painter: QPainter, state: _PlotState, w: int, h: int):
     """上方 FFT 频谱曲线 widget 的完整绘制（整个 widget 即谱面）。
 
@@ -1311,7 +1540,12 @@ def _render_spectrum(painter: QPainter, state: _PlotState, w: int, h: int):
     """
     panel = state.panel
     gen = panel.generator
-    has_data = gen.has_data()
+    # 唯一判定点：无连接/无真实谱线时只画网格与「未连接 SDR」，不画谱线。
+    has_data = gen.has_live_data
+
+    # 自动量程先于一切几何：谱线/瀑布/刻度都吃同一份 db_min/db_max。
+    if has_data:
+        _auto_db_range(state)
 
     bg = QColor(panel.color_bg)
     grid = QColor(panel.color_grid)
@@ -1324,10 +1558,15 @@ def _render_spectrum(painter: QPainter, state: _PlotState, w: int, h: int):
     # 与 _freq_at_x 的“x=0 ↔ 视口左缘”映射保持一致。
     spec_rect = QRectF(0, 0, w, max(1, h - _SPEC_BOTTOM_PAD))
 
-    view_center = _view_center_hz(state)
-    span = gen.sample_rate_hz
+    # 缩放后视口只显示带宽中间一段：所有以频率落位的元素（谱线、VFO、
+    # 书签、峰值）都可能落到谱面矩形之外，必须整体裁剪，不能画到杆上。
+    painter.save()
+    painter.setClipRect(spec_rect)
 
-    _draw_grid(painter, spec_rect, grid)
+    view_center = _view_center_hz(state)
+    span = gen.span_hz
+
+    _draw_grid(painter, spec_rect, grid, state)
     # 频段彩带垫底（SDR++ bandplan 仿妆）: 网格之上、谱线之下
     _draw_bandplan(painter, state, spec_rect)
 
@@ -1335,25 +1574,18 @@ def _render_spectrum(painter: QPainter, state: _PlotState, w: int, h: int):
     if has_data:
         # VFO 带宽矩形（先画在谱线下方；无数据时不画，保持"未连接"干净）
         _draw_vfo_band(painter, state, spec_rect)
-        _draw_spectrum(painter, state, spec_rect, line)
+        # 谱线/填充只关几何 AA：900×400 实测 45.8→25.0 ms/帧（-45%），
+        # 差异仅在填充边缘 1px 由混叠变硬（4× 放大才看得出，见
+        # docs/perf-evidence/aa_*_crop4x.png）；峰点/刻度/文字仍走原 AA。
+        _aa = bool(painter.renderHints() & QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        _draw_spectrum(painter, state, spec_rect)
+        painter.setRenderHint(QPainter.Antialiasing, _aa)
         _draw_hold_lines(painter, state, spec_rect)
         _draw_peaks(painter, state, spec_rect, QColor(PAL_PEAK))
     else:
-        # 无数据：空白谱面 + 红色两行提示（不画任何谱线/瀑布/峰值/VFO）
-        painter.setPen(QPen(QColor(PAL_OFFLINE), 1))
-        f1 = QFont()
-        f1.setPointSize(13)
-        painter.setFont(f1)
-        msg1 = "未连接 SDR"
-        tw1 = painter.fontMetrics().horizontalAdvance(msg1)
-        y1 = spec_rect.y() + spec_rect.height() / 2.0 - 4
-        painter.drawText(QPointF((w - tw1) / 2.0, y1), msg1)
-        f2 = QFont()
-        f2.setPointSize(9)
-        painter.setFont(f2)
-        msg2 = "点击工具栏「连接」选择设备"
-        tw2 = painter.fontMetrics().horizontalAdvance(msg2)
-        painter.drawText(QPointF((w - tw2) / 2.0, y1 + 20), msg2)
+        # 无数据：空白谱面 + 居中的未连接提示（不画任何谱线/瀑布/峰值/VFO）
+        _draw_offline(painter, state, spec_rect, w)
 
     # 中心频率游标
     _draw_bandplan(painter, state, spec_rect, overlay=True)
@@ -1364,6 +1596,7 @@ def _render_spectrum(painter: QPainter, state: _PlotState, w: int, h: int):
         _draw_hover_readout(painter, state, spec_rect, text, line)
         _draw_fixed_markers(painter, state, spec_rect, line)
     _draw_bookmark_tags(painter, state, spec_rect)
+    painter.restore()
 
     # 频率轴（画在谱面底部预留区）+ dB 轴
     _draw_freq_scale(painter, spec_rect, view_center, span, text)
@@ -1379,49 +1612,191 @@ def _render_wf_only(painter: QPainter, state: _PlotState, w: int, h: int):
     panel = state.panel
     bg = QColor(panel.color_bg)
     painter.fillRect(0, 0, w, h, bg)
+    # 瀑布与谱面是两块独立 widget，绘制顺序不由我们决定：自动量程必须
+    # 在这里也算一次，否则瀑布先画时仍用旧量程上色，谱面再改量程 →
+    # 同一帧里上下两半用两个色标（实拍：瀑布亮绿、刻度已到 0 dBFS）。
+    if panel.generator.has_live_data:
+        _auto_db_range(state)
     if h > 0:
         # 瀑布不再单独画一条频率轴：谱面底部那条轴就在两区之间，是二者
         # 共用的唯一刻度；瀑布画布按同一 _px_to_freq 落列（见
         # _wf_paint_row_into），Ctrl 平移后仍与上方刻度对齐。
         wf_rect = QRectF(0, 0, w, h)
-        if state.show_waterfall:
+        if not panel.generator.has_live_data:
+            _draw_wf_placeholder(painter, state, wf_rect)
+        elif state.show_waterfall:
             _draw_waterfall(painter, wf_rect, state)
         # 顶缘频段彩带是视口装饰不是数据，瀑布关着也画（频率锚不丢）
         _draw_bandplan_wf_strip(painter, state, wf_rect)
 
 
-def _draw_grid(painter, rect, grid):
-    painter.setPen(QPen(grid, 1, Qt.DashLine))
-    for i in range(1, 5):
-        x = rect.x() + rect.width() * i / 5
-        painter.drawLine(QPointF(x, rect.y()),
-                         QPointF(x, rect.y() + rect.height()))
-    for i in range(1, 4):
-        y = rect.y() + rect.height() * i / 4
-        painter.drawLine(QPointF(rect.x(), y),
-                         QPointF(rect.x() + rect.width(), y))
+def _draw_wf_placeholder(painter, state, rect):
+    """无 IQ 数据时瀑布的诚实空态。
+
+    一整块 200px 高的纯黑在界面里读起来像"渲染坏了"，而 SDR++ 那块永远
+    有噪声。没有硬件就不画噪声（红线），但可以让它读起来是"在等数据"：
+    与谱面同几何的极淡频率网格 + 一行说明。网格用同一套 _freq_scale_ticks，
+    所以接上硬件后噪声行落下时不会跳位。
+    """
+    gen = state.panel.generator
+    grid = QColor(state.panel.color_grid)
+    grid.setAlpha(26)
+    painter.setPen(QPen(grid, 1))
+    old_font = painter.font()
+    f = QFont()
+    f.setPointSize(8)
+    painter.setFont(f)
+    fm = painter.fontMetrics()
+    reserve = fm.horizontalAdvance("MHz") + 8.0 + _AXIS_RIGHT_PAD
+    view_center = _view_center_hz(state)
+    _step, ticks, _labels, _unit = _freq_scale_ticks(
+        view_center, gen.span_hz, rect.width(),
+        fm.horizontalAdvance, reserve_px=reserve)
+    for tick_hz in ticks:
+        x = rect.center().x() + (tick_hz - view_center) / gen.span_hz * rect.width()
+        if rect.x() < x < rect.x() + rect.width():
+            painter.drawLine(QPointF(x, rect.y()),
+                             QPointF(x, rect.y() + rect.height()))
+
+    text = QColor(state.panel.color_text)
+    text.setAlpha(120)
+    painter.setPen(QPen(text, 1))
+    f1 = QFont()
+    f1.setPointSize(9)
+    painter.setFont(f1)
+    msg = "瀑布图 · 等待 IQ 数据"
+    cy = rect.center().y()
+    painter.drawText(QPointF(rect.center().x()
+                             - painter.fontMetrics().horizontalAdvance(msg) / 2.0,
+                             cy), msg)
+    f2 = QFont()
+    f2.setPointSize(8)
+    painter.setFont(f2)
+    text.setAlpha(90)
+    painter.setPen(QPen(text, 1))
+    # 紧凑槽（星象仪底部条约 50px 高）只放得下一行：第二行会被裁进频率轴，
+    # 宁可不写也不叠字；第一行「等待 IQ 数据」已说明状态。
+    if rect.height() >= 64:
+        sub = "没有真实采样就不画噪声条"
+        painter.drawText(QPointF(rect.center().x()
+                                 - painter.fontMetrics().horizontalAdvance(sub) / 2.0,
+                                 cy + 16), sub)
+    painter.setFont(old_font)
+
+
+def _draw_grid(painter, rect, grid, state):
+    """刻度网格：竖线对频率刻度、横线对 dB 刻度，极淡 1px 实线。
+
+    网格不是装饰、也不是等分的四六格：每一根都必须落在 _draw_freq_scale /
+    _draw_db_scale 实际画出的刻度值上，否则"线在这里、数字在那里"就是
+    2026-11-10 用户说的"垃圾玩意"。两条轴共用同一套刻度生成器与映射。
+    """
+    g = QColor(grid)
+    g.setAlpha(PAL_GRID_ALPHA)
+    painter.setPen(QPen(g, 1))
+    gen = state.panel.generator
+    # 与 _draw_freq_scale 完全同参：8pt 字度量 + 右端单位预留，否则刻度
+    # 会被挤掉一格、网格线又对不上数字。
+    old_font = painter.font()
+    f = QFont()
+    f.setPointSize(8)
+    painter.setFont(f)
+    fm = painter.fontMetrics()
+    reserve = fm.horizontalAdvance("MHz") + 8.0 + _AXIS_RIGHT_PAD
+    _step, ticks, _labels, _unit = _freq_scale_ticks(
+        _view_center_hz(state), gen.span_hz, rect.width(),
+        fm.horizontalAdvance, reserve_px=reserve)
+    for tick_hz in ticks:
+        x = rect.center().x() + (tick_hz - _view_center_hz(state)) \
+            / gen.span_hz * rect.width()
+        if rect.x() < x < rect.x() + rect.width():
+            painter.drawLine(QPointF(x, rect.y()),
+                             QPointF(x, rect.y() + rect.height()))
+    _step, dbs = _nice_ticks(state.db_min, state.db_max, 5)
+    for db in dbs:
+        y = _db_to_y(rect, db, state.db_min, state.db_max)
+        if rect.y() < y < rect.y() + rect.height():
+            painter.drawLine(QPointF(rect.x(), y),
+                             QPointF(rect.x() + rect.width(), y))
+    painter.setFont(old_font)
+
+
+# 自动量程把底噪锚在量程的这个位置（0=底、1=顶）。SDR++ autoRange 的观感：
+# 底噪贴着底边（深紫/深蓝），只有抬头的信号才走到青绿黄红；锚太高（实测
+# 0.22 在 Turbo 色表上已是整片亮青）整幅瀑布又变成一块发光板。
+_AUTO_DB_NOISE_POS = 0.10
+# 自动量程的最小/最大跨度。跨度必须能收窄：0 dBFS 是硬天花板，底噪 -56 时
+# 想把噪声压到 10% 处，跨度最多只剩 ~62 dB；硬撑 80 dB 会被天花板顶回去，
+# 噪声又回到色带 30% 的整片亮青（2026-11-10 实拍两次）。
+_AUTO_DB_MIN_SPAN = 40.0
+_AUTO_DB_MAX_SPAN = 80.0
+
+
+def _auto_db_range(state) -> None:
+    """自动量程（SDR++ autoRange 的显示语义）：把底噪锚在色带下 10% 处。
+
+    只在用户没动过 dB 滑杆/轴拖动时生效（``auto_db_range``，apply_db_range
+    一旦被手动调用就永久关掉）。跨度在手动态量程的 40–80 dB 之间收放，
+    只整体平移窗口：底噪落在冷端 → 强信号一路烧到红端，与 SDR++ 观感一致。
+    滞回 3 dB，避免量程随噪声每次都在 10 Hz 刷新里来回跳。
+    """
+    if not state.auto_db_range:
+        return
+    if getattr(state.panel, "_db_min_slider", None) is None:
+        return
+    spec = state.panel.generator.spectrum
+    finite = spec[np.isfinite(spec)]
+    if finite.size < 64:
+        return
+    span = min(max(state.db_max - state.db_min, _AUTO_DB_MIN_SPAN),
+               _AUTO_DB_MAX_SPAN)
+    noise = float(np.percentile(finite, 20))
+    # 先按"底噪落 10%、顶到 0 dBFS"反推跨度，再夹进可用区间。
+    span = min(span, (_DB_AXIS_MAX - noise) / (1.0 - _AUTO_DB_NOISE_POS))
+    span = max(span, _AUTO_DB_MIN_SPAN)
+    lo = noise - _AUTO_DB_NOISE_POS * span
+    if lo + span > _DB_AXIS_MAX:
+        lo = _DB_AXIS_MAX - span
+    lo = max(_DB_AXIS_MIN, lo)
+    hi = lo + span
+    if abs(lo - state.db_min) < 3.0 and abs(hi - state.db_max) < 3.0:
+        return
+    lo, hi = float(round(lo)), float(round(hi))
+    state.db_min, state.db_max = lo, hi
+    # 滑杆是唯一状态源的共享显示：状态变了必须同帧跟上（阻断回调环，
+    # 也不走 apply_db_range —— 那是"手动"入口，会关掉自动量程）。
+    panel = state.panel
+    for slider, val in ((panel._db_max_slider, hi),
+                        (panel._db_min_slider, lo)):
+        slider.blockSignals(True)
+        slider.setValue(int(val))
+        slider.blockSignals(False)
 
 
 def _db_to_y(rect, db, db_min, db_max):
     h = rect.height()
     ratio = (db - db_min) / (db_max - db_min)
     ratio = max(0.0, min(1.0, ratio))
-    return rect.y() + rect.height() - ratio * h * 0.92
+    # 上下各留 4%：谱线、hold、峰值、VFO 带与 dB 轴刻度共用这一条映射，
+    # 刻度文字才真正落在它标的那条电平上（旧式 1-0.92r 与轴上 0.04+0.92f
+    # 差 0.04h，1400×360 的谱面上就是 14px 的错位）。
+    return rect.y() + rect.height() * (0.04 + 0.92 * (1.0 - ratio))
 
 
-def _draw_spectrum(painter, state, rect, line_color):
-    """向量化画频谱折线 + 渐变填充。numpy 一次算完全部 x/y，QPolygonF
-    单次 drawPolyline/drawPolygon，避免逐 bin 函数调用与路径拼接。"""
+def _spectrum_xy(state, rect):
+    """谱迹几何：(x, y, floor_y, finite)，按显示跨度把 bin 映射到画布像素。
+
+    绘制与「填充边界 ±1 px」回归测试共用这一份映射，测试才能拿来建边界带，
+    而不是自己抄一份公式。
+    """
     gen = state.panel.generator
     spec = gen.spectrum
     n = len(spec)
-    if n == 0:
-        return
     rx0, rw = rect.x(), rect.width()
     ry0, rh = rect.y(), rect.height()
-    view_center = _view_center_hz(state)
-    span = gen.sample_rate_hz
-    f_left = view_center - span / 2.0
+    # x 几何用显示跨度（缩放后变窄），bin→频率仍用采样率（bins 覆盖全带宽）。
+    span = gen.span_hz
+    f_left = _view_center_hz(state) - span / 2.0
     ii = np.arange(n, dtype=np.float64)
     freq = (gen.center_freq_hz - gen.sample_rate_hz / 2.0
             + gen.sample_rate_hz * (ii + 0.5) / n)
@@ -1430,22 +1805,79 @@ def _draw_spectrum(painter, state, rect, line_color):
     x = rx0 + (freq - f_left) / span * rw
     ratio = np.clip((db - state.db_min) / (state.db_max - state.db_min),
                     0.0, 1.0)
-    y = ry0 + rh - ratio * rh * 0.92
-    # 低饱和橙渐变填充
-    grad = QLinearGradient(0, ry0, 0, ry0 + rh)
-    grad.setColorAt(0.0, QColor(PAL_LINE).lighter(130))
-    grad.setColorAt(1.0, QColor(PAL_LINE).darker(160))
-    # PySide6 QPainter 无 fillPolygon(poly, brush)：把渐变设为当前 brush，
-    # drawPolygon 会按当前 brush 填充，语义与原 fillPolygon 一致。
-    painter.setPen(QPen(line_color, 2))
+    y = ry0 + rh * (0.96 - 0.92 * ratio)
+    return x, y, ry0 + rh * 0.96, finite
+
+
+#: 谱迹填充渐变的上下端点透明度（SDR++ 同款：顶部 96、底部 10）。
+_TRACE_FILL_TOP_ALPHA = 96
+_TRACE_FILL_BOT_ALPHA = 10
+
+
+def _trace_fill_image(state, h: int) -> QImage:
+    """谱迹填充用的 1×h 竖直渐变贴图（缓存在 ``_PlotState`` 上）。
+
+    渐变只取决于高度与谱迹色/透明度，与 dB 量程无关（量程只改 y 几何），
+    所以整幅重绘期间只在高度变化时重建一次；绘制时横向拉伸到画布宽。
+    """
+    h = max(1, int(round(h)))
+    if state._spec_fill_img is not None and state._spec_fill_h == h:
+        return state._spec_fill_img
+    img = QImage(1, h, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    p = QPainter(img)
+    grad = QLinearGradient(0, 0, 0, h)
+    top = QColor(PAL_TRACE)
+    top.setAlpha(_TRACE_FILL_TOP_ALPHA)
+    bot = QColor(PAL_TRACE)
+    bot.setAlpha(_TRACE_FILL_BOT_ALPHA)
+    grad.setColorAt(0.0, top)
+    grad.setColorAt(1.0, bot)
+    p.fillRect(0, 0, 1, h, QBrush(grad))
+    p.end()
+    state._spec_fill_img = img
+    state._spec_fill_h = h
+    return img
+
+
+def _fill_spectrum_under(painter, state, fillpoly, rect):
+    """按 ``fillpoly`` 裁剪后一次贴上渐变贴图（替代渐变笔刷 drawPolygon）。
+
+    只负责填充：轮廓与谱线由调用方用纯色描边，两者分离后光栅器不再
+    逐跨度计算渐变。裁剪走整数 ``QRegion``——多边形顶点在这里被取整，
+    填充边界因此有 1 px 量级的位移（非抗锯齿，见 docs 的等价口径）。
+    """
+    reg = QRegion(QPolygon([q.toPoint() for q in fillpoly]))
+    painter.save()
+    painter.setClipRegion(reg, Qt.ClipOperation.IntersectClip)
+    painter.drawImage(QRectF(rect.x(), rect.y(), rect.width(), rect.height()),
+                      _trace_fill_image(state, rect.height()))
+    painter.restore()
+
+
+def _draw_spectrum(painter, state, rect):
+    """向量化画频谱折线 + 渐变填充。numpy 一次算完全部 x/y，QPolygonF
+    单次 drawPolyline，填充走「渐变贴图 + 整数区域裁剪」。"""
+    gen = state.panel.generator
+    if len(gen.spectrum) == 0:
+        return
+    x, y, floor_y, finite = _spectrum_xy(state, rect)
+    rx0, rw = rect.x(), rect.width()
+    n = len(x)
+    # SDR++ 签名：1px 亮青实线 + 同色低透明度向下渐变（越靠底越淡），
+    # 不再用整块不透明灰蓝把谱面糊成一面墙。
+    trace = QColor(PAL_TRACE)
+    # 填充与描边分离：填充贴渐变图，描边用纯色。
+    painter.setPen(QPen(trace, 1))
+    painter.setBrush(Qt.NoBrush)
     if finite.all():
         poly = QPolygonF([QPointF(float(a), float(b))
                           for a, b in zip(x, y)])
         fillpoly = QPolygonF()
-        fillpoly.append(QPointF(rx0, ry0 + rh))
+        fillpoly.append(QPointF(rx0, floor_y))
         fillpoly += poly
-        fillpoly.append(QPointF(rx0 + rw, ry0 + rh))
-        painter.setBrush(QBrush(grad))
+        fillpoly.append(QPointF(rx0 + rw, floor_y))
+        _fill_spectrum_under(painter, state, fillpoly, rect)
         painter.drawPolygon(fillpoly)
         painter.drawPolyline(poly)
         return
@@ -1462,16 +1894,14 @@ def _draw_spectrum(painter, state, rect, line_color):
                              for j in range(a, b)])
             if b - a >= 2:
                 fillpoly = QPolygonF()
-                fillpoly.append(QPointF(float(x[a]), ry0 + rh))
+                fillpoly.append(QPointF(float(x[a]), floor_y))
                 fillpoly += seg
-                fillpoly.append(QPointF(float(x[b - 1]), ry0 + rh))
-                painter.setBrush(QBrush(grad))
+                fillpoly.append(QPointF(float(x[b - 1]), floor_y))
+                _fill_spectrum_under(painter, state, fillpoly, rect)
                 painter.drawPolygon(fillpoly)
                 painter.drawPolyline(seg)
             else:
-                painter.setBrush(Qt.NoBrush)
                 painter.drawPoint(QPointF(float(x[a]), float(y[a])))
-    painter.setBrush(Qt.NoBrush)
 
 
 def _draw_hold_lines(painter, state, rect):
@@ -1487,17 +1917,18 @@ def _draw_hold_lines(painter, state, rect):
         if n == 0:
             return
         view_center = _view_center_hz(state)
-        span = gen.sample_rate_hz
+        span = gen.span_hz
+        sr = gen.sample_rate_hz
         f_left = view_center - span / 2.0
         ii = np.arange(n, dtype=np.float64)
-        freq = (gen.center_freq_hz - span / 2.0
-                + span * (ii + 0.5) / n)
+        freq = (gen.center_freq_hz - sr / 2.0
+                + sr * (ii + 0.5) / n)
         finite = np.isfinite(hold)
         db = np.where(finite, hold, state.db_min)
         x = rect.x() + (freq - f_left) / span * rect.width()
         ratio = np.clip((db - state.db_min) / (state.db_max - state.db_min),
                         0.0, 1.0)
-        y = rect.y() + rect.height() - ratio * rect.height() * 0.92
+        y = rect.y() + rect.height() * (0.96 - 0.92 * ratio)
         painter.setPen(QPen(color, 1))
         if finite.all():
             poly = QPolygonF([QPointF(float(a), float(b))
@@ -1539,7 +1970,7 @@ def _draw_bandplan(painter, state, rect, overlay=False):
     if not state.show_bandplan or not state.bandplan:
         return
     view_center = _view_center_hz(state)
-    span = state.panel.generator.sample_rate_hz
+    span = state.panel.generator.span_hz
     hover = getattr(state, "bandplan_hover", None)
     selected = getattr(state, "bandplan_selected", None)
     if not overlay:
@@ -1605,7 +2036,7 @@ def _draw_bandplan_wf_strip(painter, state, rect):
     if not state.show_bandplan or not state.bandplan:
         return
     view_center = _view_center_hz(state)
-    span = state.panel.generator.sample_rate_hz
+    span = state.panel.generator.span_hz
     hover = getattr(state, "bandplan_hover", None)
     selected = getattr(state, "bandplan_selected", None)
     painter.setPen(Qt.NoPen)
@@ -1621,6 +2052,24 @@ def _draw_bandplan_wf_strip(painter, state, rect):
         painter.drawRect(QRectF(x0, rect.y(), x1 - x0, 4.0))
 
 
+def _bookmark_fields(entry) -> tuple:
+    """书签条目 → ``(freq_hz, name, mode, bandwidth_hz)``。
+
+    兼容旧数据：2 元组 ``(freq, name)`` / 3 元组按缺省 mode=""、bw=0.0 补齐。
+    bw=0.0 表示「未记录带宽」，不是 0 Hz 滤波——点击时不去改设备带宽。
+    """
+    freq_hz = float(entry[0])
+    name = str(entry[1])
+    mode = str(entry[2]) if len(entry) > 2 else ""
+    try:
+        bw = float(entry[3]) if len(entry) > 3 else 0.0
+    except (TypeError, ValueError):
+        bw = 0.0
+    if not math.isfinite(bw) or bw <= 0:
+        bw = 0.0
+    return (freq_hz, name, mode, bw)
+
+
 def _draw_bookmark_tags(painter, state, rect):
     """书签竖旗（gqrx 书签签名）：谱面顶部暗金药丸 + 贯顶虚线。
 
@@ -1631,7 +2080,7 @@ def _draw_bookmark_tags(painter, state, rect):
         return
     gen = state.panel.generator
     view_center = _view_center_hz(state)
-    span = gen.sample_rate_hz
+    span = gen.span_hz
     f_left = view_center - span / 2.0
     color = QColor(PAL_BOOKMARK)
     f = QFont()
@@ -1640,7 +2089,8 @@ def _draw_bookmark_tags(painter, state, rect):
     fm = painter.fontMetrics()
     painter.setBrush(QBrush(color))
     entries = []
-    for freq_hz, name in state.bookmarks:
+    for freq_hz, name, _mode, _bw in (_bookmark_fields(e)
+                                      for e in state.bookmarks):
         x = rect.x() + (float(freq_hz) - f_left) / span * rect.width()
         if x < rect.x() or x > rect.x() + rect.width():
             continue
@@ -1736,19 +2186,43 @@ def _peak_label_placements(peaks_xy, measure, x_min: float, x_max: float,
     return out
 
 
+#: 纵轴刻度文字画在谱内左上（距左边 4px）；峰标签必须让开它。
+_DB_AXIS_INSET = 4.0
+#: 峰标签与刻度文字之间至少留的横向空隙（像素）。
+_DB_AXIS_GAP = 6.0
+
+
+def _peak_label_left_bound(rect, state, fm) -> float:
+    """峰标签左界：让开谱内左上那列 dBFS 刻度文字。
+
+    实拍缺陷（2026-11-11，星象仪 180px 紧凑频谱条）：靠近左缘的峰标签
+    「97.730 MHz」直接压在「-40 dBFS」上，两串读数互相污染。刻度画在
+    ``rect.x() + 4``，而峰标签只让了 2px。这里按当前量程实测最宽刻度，
+    把标签起点推到刻度右侧；推不过去的峰按既有策略诚实丢弃（不漂移、
+    不叠字），与 ``_peak_label_placements`` 的锚定规则一致。
+    """
+    _step, dbs = _nice_ticks(state.db_min, state.db_max, 5)
+    if not dbs:
+        dbs = [state.db_min, state.db_max]
+    axis_w = max(float(fm.horizontalAdvance(_fmt_axis_tick(db)))
+                 for db in dbs)
+    return rect.x() + _DB_AXIS_INSET + axis_w + _DB_AXIS_GAP
+
+
 def _peak_annotations(state):
     """峰值标注唯一数据源：[(freq_hz, db, snr_db, label), ...]。
 
     绘制与命中（_peak_at / 悬停 / 点击提示）都读这一份，标签里的 SNR
     与命中返回的 SNR 因此不可能分叉。SNR 基准见
     SpectrumDataGenerator.noise_floor_db（本帧全谱中位数）。
+
+    常驻标签只写频率（SDR++ 峰值标签是站名/频点短签，不是读数表）：
+    dBFS/SNR 这类每秒跳几十次的量只在悬停提示里出现，绝不挂在谱面上。
     """
     gen = state.panel.generator
-    if not state.show_peaks or not gen.has_data():
+    if not state.show_peaks or not gen.has_live_data:
         return []
-    return [(freq_hz, db, snr,
-             f"{freq_hz/1e6:.3f}MHz {db:.1f}{_DBFS_UNIT} "
-             f"SNR({_REL_BASE}) {snr:.1f}dB")
+    return [(freq_hz, db, snr, format_frequency_hz(freq_hz))
             for freq_hz, db, snr in gen.find_peaks_with_snr(state.peak_rel_db)]
 
 
@@ -1764,7 +2238,7 @@ def _draw_peaks(painter, state, rect, color):
     painter.setFont(f)
     fm = painter.fontMetrics()
     view_center = _view_center_hz(state)
-    span = gen.sample_rate_hz
+    span = gen.span_hz
     pts = []
     for freq_hz, db, _snr, label in ann:
         x = _freq_to_x(rect, view_center, span, freq_hz)
@@ -1775,7 +2249,7 @@ def _draw_peaks(painter, state, rect, color):
     pts.sort(key=lambda p: p[0])
     row_h = fm.height() + 2.0
     for tx, ty, label, _row in _peak_label_placements(
-            pts, fm.horizontalAdvance, rect.x() + 2.0,
+            pts, fm.horizontalAdvance, _peak_label_left_bound(rect, state, fm),
             rect.x() + rect.width() - 2.0, row_h,
             text_ascent=fm.ascent(), text_descent=fm.descent()):
         painter.drawText(QPointF(tx, ty), label)
@@ -1800,9 +2274,25 @@ def _fmt_axis_tick(db: float) -> str:
 def _fmt_peak_text(freq_hz: float, power_db: float, snr_db: float,
                    verb: str = "峰值") -> str:
     """峰值提示唯一出口：绝对量标 dBFS，SNR 标「相对本帧中位」。"""
-    return (f"{verb} {freq_hz / 1e6:.4f} MHz"
+    return (f"{verb} {format_frequency_hz(freq_hz)}"
             f"（{power_db:.1f} {_DBFS_UNIT} · "
             f"SNR（{_REL_BASE}）{snr_db:.1f} dB）")
+
+
+def _fmt_hover_text(freq_hz: float, val_db: Optional[float],
+                    noise_floor_db: Optional[float]) -> Tuple[str, str]:
+    """悬停读数唯一出口：首行频率 + 绝对电平，次行 SNR。
+
+    SNR 的噪声底**必须由调用方传入** ``SpectrumDataGenerator.noise_floor_db()``
+    的返回值，本函数不自己取中位：悬停与峰值提示各自再算一次中位，就会出现
+    「两个都正确但数值不同」的读数，比只显示频率更糟（2026-11-12 裁定）。
+    无电平 / 无底噪 → 次行返回空串（不编造 SNR）。
+    """
+    first = (f"{format_frequency_hz(freq_hz)}   "
+             + (_fmt_abs_db(val_db) if val_db is not None else "--"))
+    if val_db is None or noise_floor_db is None:
+        return first, ""
+    return first, f"SNR（{_REL_BASE}）{val_db - noise_floor_db:.1f} dB"
 
 
 def _draw_hover_readout(painter, state, rect, text_color, line_color):
@@ -1810,7 +2300,7 @@ def _draw_hover_readout(painter, state, rect, text_color, line_color):
         return
     gen = state.panel.generator
     view_center = _view_center_hz(state)
-    span = gen.sample_rate_hz
+    span = gen.span_hz
     freq_hz = view_center - span / 2.0 + state.mouse_x_ratio * span
     x = rect.x() + state.mouse_x_ratio * rect.width()
     val = gen.value_at_freq(freq_hz)
@@ -1821,15 +2311,17 @@ def _draw_hover_readout(painter, state, rect, text_color, line_color):
     f = QFont()
     f.setPointSize(9)
     painter.setFont(f)
-    db_txt = _fmt_abs_db(val) if val is not None else "--"
-    painter.drawText(QPointF(rect.x() + 6, rect.y() + 14),
-                     f"{freq_hz/1e6:.4f} MHz   {db_txt}")
+    # 底噪只取 gen 的这一个出口：与 _peak_annotations 里的 SNR 同源同值。
+    first, second = _fmt_hover_text(freq_hz, val, gen.noise_floor_db())
+    painter.drawText(QPointF(rect.x() + 6, rect.y() + 14), first)
+    if second:
+        painter.drawText(QPointF(rect.x() + 6, rect.y() + 28), second)
 
 
 def _draw_fixed_markers(painter, state, rect, color):
     gen = state.panel.generator
     view_center = _view_center_hz(state)
-    span = gen.sample_rate_hz
+    span = gen.span_hz
     f = QFont()
     f.setPointSize(8)
     for freq_hz in state.markers:
@@ -1841,7 +2333,7 @@ def _draw_fixed_markers(painter, state, rect, color):
         painter.setFont(f)
         db_txt = f"{val:.1f}{_DBFS_UNIT}" if val is not None else "--"
         painter.drawText(QPointF(x + 4, rect.y() + 26),
-                         f"{freq_hz/1e6:.3f}MHz {db_txt}")
+                         f"{format_frequency_hz(freq_hz)} {db_txt}")
 
 
 def _wf_build_lut(state: "_PlotState"):
@@ -1868,12 +2360,13 @@ def _wf_paint_row_into(state: "_PlotState", row_db: np.ndarray, dst_row: np.ndar
     n = len(row_db)
     gen = state.panel.generator
     view_center = _view_center_hz(state)
-    span = gen.sample_rate_hz
+    span = gen.span_hz
+    sr = gen.sample_rate_hz
     # 像素中心 → 频率 → bin；与 _freq_at_x 的像素含义严格一致。
     x = np.arange(w, dtype=np.float64) + 0.5
     freq = _px_to_freq(x, w, view_center, span)
-    f0 = gen.center_freq_hz - span / 2.0
-    idx = np.floor((freq - f0) / span * n).astype(np.int64)
+    f0 = gen.center_freq_hz - sr / 2.0
+    idx = np.floor((freq - f0) / sr * n).astype(np.int64)
     valid = (idx >= 0) & (idx < n)
     # NaN = 未采到：该像素画背景色（不是色图最低档，避免与真实弱信号混淆）。
     raw = np.where(valid, row_db[np.clip(idx, 0, max(0, n - 1))], np.nan)
@@ -1882,7 +2375,7 @@ def _wf_paint_row_into(state: "_PlotState", row_db: np.ndarray, dst_row: np.ndar
     dmin, dmax = state.db_min, state.db_max
     t = np.clip((vals - dmin) / (dmax - dmin + 1e-9), 0.0, 1.0)
     li = (t * 255.0).astype(np.int64)
-    bg = QColor(PAL_BG)
+    bg = QColor(state.panel.color_bg)
     dst_row[:, 0:3] = (bg.red(), bg.green(), bg.blue())
     dst_row[ok, 0:3] = state._wf_lut[li[ok]]
     dst_row[:, 3] = 255
@@ -1896,7 +2389,7 @@ def _wf_ensure_canvas(state: "_PlotState", w: int, h: int) -> bool:
     if (state._wf_cw == w and state._wf_ch == h
             and state._wf_buf is not None and state._wf_canvas is not None):
         return True
-    bg = QColor(PAL_BG)
+    bg = QColor(state.panel.color_bg)
     buf = np.empty((h, w, 4), dtype=np.uint8)
     buf[:, :, 0] = bg.red()
     buf[:, :, 1] = bg.green()
@@ -1928,7 +2421,7 @@ def _draw_waterfall(painter, rect, state):
         _wf_build_lut(state)
 
     buf = state._wf_buf
-    bg = QColor(PAL_BG)
+    bg = QColor(state.panel.color_bg)
     total = gen.wf_rows_written
 
     # 历史回看：滚轮在瀑布上滚到旧行时，按绝对窗口重绘，不再增量跟随最新。
@@ -1953,8 +2446,15 @@ def _draw_waterfall(painter, rect, state):
 
     # x→频率映射变化（Ctrl 平移 / 改调谐中心 / 换采样率）时，旧画布是按老
     # 映射画成的，必须按环形缓冲全量重绘，否则瀑布与上方光谱会横向错开。
+    #
+    # 2026-11-06：键里补上 dB 量程。此前只含几何与频率映射，拖动 Min/Max
+    # 后 LUT 虽已重建，但已画进 buf 的历史行仍是旧配色 —— 瀑布上出现一条
+    # 永久的水平色带断层，直到平移/改深度才消失。回看键（_wf_hist_key）与
+    # 改配色处（_on_palette_changed）本来就是含配色的，这里属于漏项。
     map_key = (round(_view_center_hz(state), 3),
-               float(gen.sample_rate_hz), int(gen.num_bins), w, h)
+               float(gen.span_hz), float(gen.sample_rate_hz),
+               int(gen.num_bins), w, h,
+               float(state.db_min), float(state.db_max))
     if state._wf_map_key != map_key:
         state._wf_map_key = map_key
         buf[:, :, 0] = bg.red()
@@ -2005,9 +2505,16 @@ def _draw_waterfall(painter, rect, state):
     painter.drawImage(rect, state._wf_canvas)
 
 
+def _axis_pen(text_color) -> QPen:
+    """刻度字用半透明文字色：SDR++ 的轴字是"能读但不抢"的灰，不是纯白。"""
+    c = QColor(text_color)
+    c.setAlpha(175)
+    return QPen(c, 1)
+
+
 def _draw_freq_scale(painter, rect, view_center_hz: float, span_hz: float,
                      text_color):
-    painter.setPen(text_color)
+    painter.setPen(_axis_pen(text_color))
     f = QFont()
     f.setPointSize(8)
     painter.setFont(f)
@@ -2015,7 +2522,7 @@ def _draw_freq_scale(painter, rect, view_center_hz: float, span_hz: float,
     # 1/2/5×10ⁿ 阶梯 + 按量程自动单位（SDR++ waterfall.cpp:40-62）。
     # 单位只在轴右端画一次；刻度的可用宽度扣掉单位区，避免标签贴上去。
     unit_w = fm.horizontalAdvance("MHz")   # 取最长单位宽度做统一预留
-    reserve = unit_w + 8.0
+    reserve = unit_w + 8.0 + _AXIS_RIGHT_PAD
     _step, ticks, labels, unit = _freq_scale_ticks(
         view_center_hz, span_hz, rect.width(), fm.horizontalAdvance,
         reserve_px=reserve)
@@ -2027,30 +2534,34 @@ def _draw_freq_scale(painter, rect, view_center_hz: float, span_hz: float,
         tw = fm.horizontalAdvance(s)
         tx = max(rect.x(), min(x - tw / 2.0, right_bound - tw))
         painter.drawText(QPointF(tx, rect.y() + rect.height() + 14), s)
-    # 自动单位（kHz / MHz / GHz）只标一次，右端对齐。
+    # 自动单位（kHz / MHz / GHz）只标一次，右端对齐（留 _AXIS_RIGHT_PAD，
+    # 避免与右侧滑杆列的「最小」标签贴成一串）。
     uw = fm.horizontalAdvance(unit)
     painter.drawText(
-        QPointF(rect.x() + rect.width() - uw, rect.y() + rect.height() + 14),
+        QPointF(rect.x() + rect.width() - uw - _AXIS_RIGHT_PAD,
+                rect.y() + rect.height() + 14),
         unit)
 
 
 def _draw_db_scale(painter, rect, state, text_color):
-    painter.setPen(text_color)
+    painter.setPen(_axis_pen(text_color))
     f = QFont()
     f.setPointSize(8)
     painter.setFont(f)
     fm = painter.fontMetrics()
-    # dB 轴同理：1/2/5×10ⁿ 阶梯（默认 -100…-20 会选出 20 dB 步长，
+    # dB 轴同理：1/2/5×10ⁿ 阶梯（默认 -80…-20 会选出 20 dB 步长，
     # 与原 5 等分位置一致；量程变了也不会出现非整数刻度）。
-    span_db = state.db_max - state.db_min
     _step, dbs = _nice_ticks(state.db_min, state.db_max, 5)
     if not dbs:
         dbs = [state.db_min, state.db_max]
     for db in dbs:
-        # 4%…96% 内缩：与旧实现同几何，顶部/底部刻度不被边界裁半。
-        y = rect.y() + rect.height() * (
-            0.04 + 0.92 * (state.db_max - db) / max(1e-9, span_db))
-        painter.drawText(QPointF(rect.x() + 4, y + 4), _fmt_axis_tick(db))
+        y = _db_to_y(rect, db, state.db_min, state.db_max)
+        # 顶端/底端刻度都贴边：baseline 固定在 y+4 时，「0 dBFS」上半截
+        # 被谱面上缘切掉、「-60 dBFS」下半截掉进频率轴（2026-11-11 星象仪
+        # 紧凑条实拍）。按 ascent/descent 夹住 baseline，整行字落在谱内。
+        by = min(max(y + 4.0, rect.y() + fm.ascent() + 1.0),
+                 rect.y() + rect.height() - fm.descent() - 1.0)
+        painter.drawText(QPointF(rect.x() + 4, by), _fmt_axis_tick(db))
     # 拖动时读数跟手：把当前量程直接画在轴区右上，位置不随值移动，
     # 内容随每一帧重算（几何断言 + 离屏截图可验，不靠肉眼）。
     if getattr(state, "db_drag_active", False):
@@ -2070,7 +2581,7 @@ def _draw_db_scale(painter, rect, state, text_color):
             bw = tw + 12.0
             bh = fm.height() + 4.0
             painter.setPen(QPen(QColor(PAL_GRID), 1))
-            painter.setBrush(QBrush(QColor(PAL_BG)))
+            painter.setBrush(QBrush(QColor(state.panel.color_bg)))
             painter.drawRoundedRect(
                 QRectF(bx, y - bh / 2.0, bw, bh), 4.0, 4.0)
             painter.setPen(QPen(text_color, 1))
@@ -2093,7 +2604,9 @@ class SpectrumPanel(QWidget):
     vfo_selected = Signal(str)                # vfo_id（用户点击设为主听）
     vfo_removed = Signal(str)                 # vfo_id（用户右键删除）
     mode_hotkey_requested = Signal(str)       # 键盘单键切解调（gqrx A/N/W/S/C）
-    bookmark_activated = Signal(float)        # 点击书签竖旗 (freq_hz) → 主窗口调谐
+    bookmark_activated = Signal(float, str, float)
+    # 点击书签竖旗 (freq_hz, mode, bandwidth_hz) → 主窗口调谐；
+    # 与书签面板 tune_requested 同一参数集，主窗口接同一个槽。
 
     def __init__(self, parent=None, prefer_opengl: bool = False):
         super().__init__(parent)
@@ -2110,12 +2623,27 @@ class SpectrumPanel(QWidget):
         self.color_line = PAL_LINE
 
         self._state = _PlotState(self)
+        # 紧凑形态（星象仪底部条）标志：见 set_compact。
+        self._compact = False
+        # 上一帧是否已有真实数据：用于「无数据 → 有数据」时补画首帧。
+        # 重绘唯一驱动是面板定时器（_plot._timer），但首帧/重连首帧可能还没
+        # 排到定时器上，靠这个标记保证首屏一定画出来（见 _refresh_status_labels）。
+        self._label_has_data = False
+        # 当前性能档索引（0 高 / 1 均衡 / 2 低）：送绘根数的上限由它决定
+        # （见 _apply_render_bins；性能下拉创建时默认也是第 0 项）。
+        self._perf_level = 0
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(2)
 
-        root.addLayout(self._build_toolbar())
+        # 工具栏装进独立 QWidget：布局对象本身没有 minimumSizeHint/geometry，
+        # 而「窄档 331px 下不许裁切」只能用控件几何反证（见
+        # tests/test_spectrum_slider_overflow.py 反证一）。
+        self._toolbar = QWidget()
+        self._toolbar.setObjectName("spectrumToolbar")
+        self._toolbar.setLayout(self._build_toolbar())
+        root.addWidget(self._toolbar)
 
         # SDR++ 风格：垂直 QSplitter 上下分屏 ——
         #   上方 = FFT 频谱曲线（承载全部调谐 / VFO 拖拽交互）
@@ -2140,17 +2668,21 @@ class SpectrumPanel(QWidget):
         self._splitter.setStretchFactor(0, 3)
         self._splitter.setStretchFactor(1, 2)
         self._fft_plot.setMinimumHeight(120)
-        self._wf_plot.setMinimumHeight(60)
+        # 瀑布地板 60→40（裁定 B，2026-11-11）：150% 档面板高度余量 6→26px，
+        # 代价只在贴地板时兑现（可见历史 60→40 行 = 6s→4s，1 行 = 1px）。
+        # 数据与两方案取舍见 docs/research/2026-11-11-gap-layout.md §3.9。
+        self._wf_plot.setMinimumHeight(40)
 
-        # 右侧 dB Max/Min 垂直滑杆（对标 SDR++ main_window.cpp:635-656）
+        # 右侧滑杆列已迁到工具栏「显示」弹出层（2026-11-11）：常驻会白占 30px
+        # 宽、把面板最小高撑到 247px，窄档 331px 下绘图区被挤。滑杆对象与信号
+        # 保持不变，只是换了父容器（见 _build_db_sliders）。
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(2)
         body.addWidget(self._splitter, stretch=1)
-        body.addLayout(self._build_db_sliders())
         root.addLayout(body, stretch=1)
 
-        # 初始：未连接 → 控件置灰
+        # 初始：未连接 → DSP 项置灰（纯显示项保持可用，见 _set_controls_enabled）
         self._connected = False
         self._set_controls_enabled(False)
 
@@ -2159,31 +2691,57 @@ class SpectrumPanel(QWidget):
         self._fft_plot.update()
         self._wf_plot.update()
 
+    # ------------------------------------------------------------------ 宿主适配
+    def set_offline_hint(self, text: Optional[str]) -> None:
+        """设置「未连接」时谱面第二行提示；None/空串恢复默认文案。
+
+        星象仪全屏窗里没有工具栏，默认的「点击工具栏…」在那里不可执行，
+        由宿主换成「按 Esc 回主界面…」。提示只在无数据时出现，有数据时
+        改它无需重绘；无数据才重绘，避免每帧白刷。
+        """
+        hint = (text or "").strip() or OFFLINE_HINT_DEFAULT
+        if hint == self._state.offline_hint:
+            return
+        self._state.offline_hint = hint
+        if not self.generator.has_data():
+            self._fft_plot.update()
+
+    def set_compact(self, on: bool) -> None:
+        """紧凑形态（星象仪底部 180px 条）：压低谱面/瀑布分区下限。
+
+        三根量程滑杆已迁出面板（工具栏「显示」弹出层，见 _build_db_sliders），
+        面板最小高不再包含滑杆列；但非紧凑的 120+60 两区加上工具栏仍装不进
+        180px 槽，所以紧凑形态把分区下限降到 80/40 并切成 [110, 50]：
+        否则 QSplitter 按各自最小高溢出，谱面与瀑布互相覆盖、频率轴被压进
+        瀑布（截图可判）。缩放改用 Ctrl+滚轮/双指捏合。
+
+        只改布局，不动数据与控制器。
+        """
+        on = bool(on)
+        if on == self._compact:
+            return
+        self._compact = on
+        if on:
+            self._fft_plot.setMinimumHeight(80)
+            self._wf_plot.setMinimumHeight(40)
+            self._splitter.setSizes([110, 50])
+        else:
+            self._fft_plot.setMinimumHeight(120)
+            self._wf_plot.setMinimumHeight(40)
+            # 不恢复像素值：分区拉伸比是 3:2（见 __init__），回到 IDE 后
+            # 面板变高，QSplitter 按拉伸比重新分配；硬塞回紧凑时的 [110,50]
+            # 反而会把两区钉在贴底的位置。
+
     # ------------------------------------------------------------------ 工具栏
     def _build_toolbar(self) -> QHBoxLayout:
         bar = QHBoxLayout()
         bar.setContentsMargins(4, 0, 4, 0)
         bar.setSpacing(6)
 
-        bar.addWidget(QLabel("窗:"))
-        self._win_combo = QComboBox()
-        self._win_combo.addItems(SpectrumDataGenerator.WINDOWS)
-        # SDR++ main_window.cpp:91 默认 NUTTALL
-        self._win_combo.setCurrentText(self.generator.window_name)
-        self._win_combo.currentTextChanged.connect(self.generator.set_window)
-        bar.addWidget(self._win_combo)
-
-        bar.addWidget(QLabel("FFT:"))
-        self._fft_combo = QComboBox()
-        self._fft_combo.addItems([str(s) for s in SpectrumDataGenerator.FFT_SIZES])
-        self._fft_combo.setCurrentText("2048")
-        self._fft_combo.currentTextChanged.connect(
-            lambda t: self.generator.set_fft_size(int(t)))
-        bar.addWidget(self._fft_combo)
-
-        # 窄屏重排：自「平均」起不再常驻工具栏，统一收进「更多 ⋯」菜单。
-        # 控件本体不删、信号接线不变；QWidgetAction 直接承载原控件，
-        # 「原来在栏上 → 现在在菜单里」仍可操作，属性名也不变（测试照旧可取）。
+        # 窗函数 / FFT 点数也不再常驻工具栏：它们各自要 100+px，把频谱面板的
+        # 最小宽顶到 364px，而 1000 宽窗口下左栏只有约 340px——频谱被直接
+        # 裁掉右边（用户 2026-11-10「默认布局直接冲上，显示不全」）。
+        # 控件本体与信号不变，只是换成在「更多」菜单里出现。
         more_rows: list[QWidget] = []
 
         def _row(*widgets: QWidget) -> QWidget:
@@ -2196,6 +2754,34 @@ class SpectrumPanel(QWidget):
             hl.addStretch(1)
             return holder
 
+        # 窗函数（SDR++ main_window.cpp:91 默认 NUTTALL）
+        self._win_combo = QComboBox()
+        self._win_combo.addItems(SpectrumDataGenerator.WINDOWS)
+        self._win_combo.setCurrentText(self.generator.window_name)
+        self._win_combo.currentTextChanged.connect(self.generator.set_window)
+        more_rows.append(_row(QLabel("窗:"), self._win_combo))
+
+        # FFT 点数
+        self._fft_combo = QComboBox()
+        self._fft_combo.addItems([str(s) for s in SpectrumDataGenerator.FFT_SIZES])
+        self._fft_combo.setCurrentText("2048")
+        self._fft_combo.setToolTip(
+            "FFT 点数 = 计算分辨率（RBW/峰值测量精度）。\n"
+            "它不是屏幕上的列数：谱线会按画布像素宽与性能档 max 抽取后再画。")
+        self._fft_combo.currentTextChanged.connect(self._on_fft_size_changed)
+        # 真实口径标注：「计算 N / 显示 M」。M 是实际送绘根数（generator.num_bins），
+        # 用户能直接看出 4096 点并不等于 4096 列（2026-11-11 用户裁决：不许让
+        # 用户误以为看到的是 4096 的显示分辨率）。
+        self._fft_bin_label = QLabel()
+        self._fft_bin_label.setObjectName("fftBinTruthLabel")
+        self._fft_bin_label.setToolTip(
+            "计算 = FFT 点数（决定 RBW 与峰值测量精度）；\n"
+            "显示 = 实际送绘的谱线根数（由画布像素宽与性能档决定，max 抽取）。\n"
+            "两者不同不代表设置没生效：仍按 N 点计算，只是画布放不下那么多列。")
+        self._update_fft_bin_label()
+        more_rows.append(_row(QLabel("FFT:"), self._fft_combo,
+                              self._fft_bin_label))
+
         avg_label = QLabel("平均:")
         self._avg_combo = QComboBox()
         self._avg_combo.addItems([str(a) for a in SpectrumDataGenerator.AVG_FRAMES])
@@ -2204,7 +2790,7 @@ class SpectrumPanel(QWidget):
             lambda t: self.generator.set_avg_frames(int(t)))
         more_rows.append(_row(avg_label, self._avg_combo))
 
-        # 性能模式（高/均衡/低）：切换 FFT 点数 / 谱线数 / 刷新间隔
+        # 性能模式（高/均衡/低）：切换刷新间隔与送绘根数上限，不动 FFT 点数
         perf_label = QLabel("性能:")
         self._perf_combo = QComboBox()
         self._perf_combo.addItems(["高", "均衡", "低"])
@@ -2212,10 +2798,10 @@ class SpectrumPanel(QWidget):
         self._perf_combo.currentIndexChanged.connect(self.set_performance_mode)
         more_rows.append(_row(perf_label, self._perf_combo))
 
-        # 瀑布调色板（默认低饱和 / SDR++ 经典蓝-青-绿-黄-红）
+        # 瀑布调色板（默认 SDR++ Turbo 色表 / 旧低饱和色带）
         palette_label = QLabel("调色板:")
         self._palette_combo = QComboBox()
-        self._palette_combo.addItems(["默认", "经典SDR++"])
+        self._palette_combo.addItems(["SDR++ 经典", "低饱和"])
         self._palette_combo.currentIndexChanged.connect(self._on_palette_changed)
         more_rows.append(_row(palette_label, self._palette_combo))
 
@@ -2258,11 +2844,21 @@ class SpectrumPanel(QWidget):
             lambda on: (setattr(self._state, "show_bandplan", bool(on)),
                         self._redraw()))
 
+        # 自动量程（SDR++ autoRange 语义）：底噪锚在色带冷端，强信号烧到红端。
+        # 动过任一 dB 滑杆/轴上拖动后自动关掉（手动优先，不跟用户抢量程）。
+        self._auto_db_chk = QCheckBox("自动量程")
+        self._auto_db_chk.setChecked(True)
+        self._auto_db_chk.setToolTip(
+            "跟着底噪自动平移 dB 显示量程（跨度不变）：底噪落色带冷端、"
+            "强信号到红端。手动拖过 dB 滑杆/轴后即转手动，勾回来可恢复")
+        self._auto_db_chk.toggled.connect(self._on_auto_db_toggled)
+
         # 每行 3 个开关，菜单总高控制在 ~3 行（窄屏纵向也省）
         more_rows.append(_row(self._wf_smooth_chk, self._peak_chk,
                               self._maxhold_chk))
         more_rows.append(_row(self._minhold_chk, self._bookmark_chk,
                               self._bandplan_chk))
+        more_rows.append(_row(self._auto_db_chk))
 
         gate_label = QLabel("峰值门(相对本帧中位):")
         gate_label.setObjectName("peakGateLabel")
@@ -2293,15 +2889,15 @@ class SpectrumPanel(QWidget):
         self._tune_mode_btn.toggled.connect(self._on_tune_mode_toggled)
         more_rows.append(_row(self._tune_mode_btn))
 
-        # 「更多 ⋯」入口：常驻工具栏只多这一个按钮（约 70px），
-        # 换来 ②③ 与 ① 的平均/性能共 11 个控件不再占宽。
+        # 「更多 ⋯」入口：工具栏只剩这一个按钮（约 70px），全部显示参数
+        # 都收在这里，频谱面板才能缩到左栏实际宽度而不被裁。
         self._more_btn = QToolButton()
         self._more_btn.setText("更多")
         self._more_btn.setObjectName("spectrumMoreButton")
         self._more_btn.setPopupMode(QToolButton.InstantPopup)
         self._more_btn.setToolTip(
-            "频谱显示选项：平均 / 性能 / 调色板 / 瀑布平滑 / 峰值 / Max·Min 保持 / "
-            "书签 / 频段 / 峰值门 / 调谐模式")
+            "频谱显示选项：窗 / FFT 点数 / 平均 / 性能 / 调色板 / 瀑布平滑 / "
+            "峰值 / Max·Min 保持 / 书签 / 频段 / 峰值门 / 调谐模式")
         more_menu = QMenu(self._more_btn)
         more_menu.setToolTipsVisible(True)
         for row in more_rows:
@@ -2312,73 +2908,137 @@ class SpectrumPanel(QWidget):
         self._more_menu = more_menu
         bar.addWidget(self._more_btn)
 
+        # 「显示」入口：三根量程滑杆（缩放 / 上限 / 下限）收进弹出层。
+        # 常驻竖排时它们白占 30px 宽、把面板最小高撑到 247px（窄档 331px 下
+        # 绘图区被挤，303 档还会裁掉末根滑杆）；收进弹层后工具栏最小宽只从
+        # 约 59px 涨到约 120px，绘图区宽度与高度都不再被它影响。
+        # 点击一次弹出 + 拖动一次即生效（与常驻滑杆相比只多「点开」这一步）。
+        self._display_btn = QToolButton()
+        self._display_btn.setText("显示")
+        self._display_btn.setObjectName("spectrumDisplayButton")
+        self._display_btn.setPopupMode(QToolButton.InstantPopup)
+        self._display_btn.setToolTip(
+            "显示量程与缩放：缩放跨度 / 显示上限 / 显示下限。\n"
+            "三者都只改怎么看，不改硬件采样率与接收增益。")
+        self._db_slider_col = self._build_db_sliders()
+        display_menu = QMenu(self._display_btn)
+        display_menu.setToolTipsVisible(True)
+        display_action = QWidgetAction(display_menu)
+        display_action.setDefaultWidget(self._db_slider_col)
+        display_menu.addAction(display_action)
+        self._display_btn.setMenu(display_menu)
+        self._display_menu = display_menu
+        bar.addWidget(self._display_btn)
+
         bar.addStretch(1)
 
-        # 只读状态显示：当前中心频率 / span / SNR（无数据时显 --）
-        # 对标 SDR++ main_window.cpp 顶部频率读数；这里只读展示，由 _refresh_status_labels 刷新。
-        self._freq_label = QLabel("--")
-        self._span_label = QLabel("--")
-        self._snr_label = QLabel("SNR --")
-        _lbl_color = _c["gray_200"]
-        self._freq_label.setStyleSheet(f"color:{_lbl_color};")
-        self._span_label.setStyleSheet(f"color:{_lbl_color};")
-        self._snr_label.setStyleSheet(f"color:{_c['spectrum_max_hold']};")
-        bar.addWidget(self._freq_label)
-        bar.addSpacing(12)
-        bar.addWidget(self._span_label)
-        bar.addSpacing(12)
-        bar.addWidget(self._snr_label)
-        # FFT 仪器化读数（gqrx 把瀑布当测量仪器）：RBW = span/FFT 点数，
-        # 瀑布时间跨度 = 环形缓冲行数 × 绘图定时器间隔。
-        self._fft_info_label = QLabel("RBW --")
-        self._fft_info_label.setStyleSheet(f"color:{_lbl_color};")
-        bar.addSpacing(12)
-        bar.addWidget(self._fft_info_label)
+        # 顶栏不放任何实时读数（2026-11-10 用户裁决）：
+        # SNR / 跨度 / RBW / 瀑布秒数每秒跳几十次，没人读得过来，SDR++ 顶上
+        # 也没有这些数字。频率看谱面刻度与主窗顶栏；电平看左边 dB 轴；
+        # 细节只在鼠标悬停时临时出现（_draw_hover_readout）。
         return bar
 
     # ------------------------------------------------------------------ dB 滑杆
-    def _build_db_sliders(self) -> QVBoxLayout:
-        """右侧 Max/Min 垂直滑杆，对标 SDR++ main_window.cpp:635-656。
+    def _build_db_sliders(self) -> QWidget:
+        """三根横滑杆：缩放 / 上限 / 下限（装在工具栏「显示」弹出层里）。
 
-        SDR++ 行为（main_window.cpp:638-656）：
-          - VSliderFloat 范围 0.0 ~ -160.0（顶部 0 dB，底部 -160 dB）
-          - 拖 Max 时 fftMax = max(fftMax, fftMin + 10)   （line 639）
-          - 拖 Min 时 fftMin = min(fftMax - 10, fftMin)   （line 652）
+        语义沿用 SDR++ 主窗右侧竖排（main_window.cpp:635-656）：
+          - 缩放：收窄显示跨度（起始/截止频率靠拢），不碰硬件采样率
+          - 上限 / 下限：纵轴 dBFS 量程；拖动时的 10 dB 最小间隔由
+            _on_db_max_changed / _on_db_min_changed 保证（同 main_window.cpp:639/652）
+        方向：左端 = 最小值、右端 = 最大值。
+
+        标签只写「缩放/上限/下限」，**不写数值**：这三根每秒都可能变，
+        挂在界面上就是噪声；当前位置由滑杆拇指本身表达。
         """
-        col = QVBoxLayout()
-        col.setContentsMargins(2, 0, 2, 0)
-        col.setSpacing(2)
+        col = QWidget()
+        col.setObjectName("dbSliderCol")
+        lay = QVBoxLayout(col)
+        lay.setContentsMargins(8, 2, 8, 4)
+        lay.setSpacing(4)
 
-        col.addWidget(QLabel("Max", alignment=Qt.AlignHCenter))
-        self._db_max_slider = QSlider(Qt.Vertical)
-        # Qt 垂直滑杆：minimum 在底部、maximum 在顶部。
-        # 我们用 dB 整数值：-160（底）.. 0（顶）。
-        # 方向（用户裁决）：向上推 = 显示增益增大（图形上移）——
-        # invertedAppearance 让滑块顶=最小值、底=最大值，
-        # Max 上推 → db_max 减小 → 信号在纵轴被放大靠上。
-        self._db_max_slider.setInvertedAppearance(True)
+        def _add(caption: str, tip: str, slider: QSlider) -> None:
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            lbl = QLabel(caption)
+            lbl.setObjectName("dbCapLabel")
+            lbl.setToolTip(tip)
+            lbl.setMinimumWidth(28)
+            slider.setMinimumWidth(_SLIDER_MIN_W)
+            slider.setToolTip(tip)
+            row.addWidget(lbl)
+            row.addWidget(slider, stretch=1)
+            lay.addLayout(row)
+
+        # ① 缩放：显示跨度（起始/截止频率区间）
+        self._span_slider = QSlider(Qt.Horizontal)
+        self._span_slider.setRange(0, _SPAN_SLIDER_STEPS)
+        self._span_slider.setValue(0)
+        self._span_slider.valueChanged.connect(self._on_span_slider_changed)
+        _add("缩放",
+             "显示跨度：右推收窄（放大细节），左端回到全带宽。\n"
+             "只改变显示范围，不改变硬件采样率。",
+             self._span_slider)
+
+        # ② 上限：纵轴上限（dBFS）
+        self._db_max_slider = QSlider(Qt.Horizontal)
         self._db_max_slider.setRange(-160, 0)
         self._db_max_slider.setValue(int(self._state.db_max))
-        # 100 而非 150：1000×600 下频谱页扣掉头部只剩 292px，
-        # 两根 150 滑杆 + Max/Min 字条会把滑杆底端顶出面板 36px（被裁）。
-        self._db_max_slider.setMinimumHeight(100)
-        self._db_max_slider.setToolTip(
-            "Max：上推=图形上移（显示增益增大），下拉=压缩量程")
         self._db_max_slider.valueChanged.connect(self._on_db_max_changed)
-        col.addWidget(self._db_max_slider, stretch=1)
+        _add("上限",
+             "显示上限（dBFS，纵轴顶部）：右推=整个谱面下移，左推=放大弱信号。\n"
+             "它只改显示刻度，不改增益。",
+             self._db_max_slider)
 
-        col.addWidget(QLabel("Min", alignment=Qt.AlignHCenter))
-        self._db_min_slider = QSlider(Qt.Vertical)
-        self._db_min_slider.setInvertedAppearance(True)
+        # ③ 下限：纵轴下限（dBFS）
+        self._db_min_slider = QSlider(Qt.Horizontal)
         self._db_min_slider.setRange(-160, 0)
         self._db_min_slider.setValue(int(self._state.db_min))
-        self._db_min_slider.setMinimumHeight(100)
-        self._db_min_slider.setToolTip(
-            "Min：上推=弱信号也被放大（底噪抬高），下拉=隐藏弱信号")
         self._db_min_slider.valueChanged.connect(self._on_db_min_changed)
-        col.addWidget(self._db_min_slider, stretch=1)
+        _add("下限",
+             "显示下限（dBFS，纵轴底部）：右推=隐藏弱信号，左推=弱信号也显示。\n"
+             "它只改显示刻度，不改增益。",
+             self._db_min_slider)
 
         return col
+
+    # ------------------------------------------------------------------ 缩放滑杆
+    def _span_from_slider(self, value: int) -> float:
+        """滑杆整数 → 显示跨度（对数刻度，0=全带宽，1000=48 kHz）。"""
+        sr = max(_SPAN_MIN_HZ, float(self.generator.sample_rate_hz))
+        f = max(0.0, min(1.0, float(value) / _SPAN_SLIDER_STEPS))
+        return sr * (_SPAN_MIN_HZ / sr) ** f
+
+    def _slider_from_span(self, span_hz: float) -> int:
+        """显示跨度 → 滑杆整数（与 ``_span_from_slider`` 互逆）。"""
+        sr = max(_SPAN_MIN_HZ, float(self.generator.sample_rate_hz))
+        span = max(_SPAN_MIN_HZ, min(sr, float(span_hz)))
+        if sr <= _SPAN_MIN_HZ * 1.001:
+            return 0
+        ratio = math.log(span / sr) / math.log(_SPAN_MIN_HZ / sr)
+        return int(round(max(0.0, min(1.0, ratio)) * _SPAN_SLIDER_STEPS))
+
+    @Slot(int)
+    def _on_span_slider_changed(self, value: int) -> None:
+        if getattr(self, "_syncing_span_slider", False):
+            return
+        span = self._span_from_slider(value)
+        if abs(span - self.generator.span_hz) < 1.0:
+            return
+        self.generator.set_span(span)
+        # 保持视图中心不动（缩放是"拉近看"，不是"换台"）。
+        self._redraw()
+
+    def sync_span_slider(self) -> None:
+        """外部改跨度（Ctrl+滚轮/捏合/换采样率）后，把滑杆拉到对应位置。"""
+        slider = getattr(self, "_span_slider", None)
+        if slider is None:
+            return
+        self._syncing_span_slider = True
+        try:
+            slider.setValue(self._slider_from_span(self.generator.span_hz))
+        finally:
+            self._syncing_span_slider = False
 
     def apply_db_range(self, db_min: float, db_max: float):
         """dB 量程的唯一状态源：滑杆、轴上拖动、外部调用都走这里。
@@ -2386,6 +3046,13 @@ class SpectrumPanel(QWidget):
         先把值规范成整数（滑杆本身是整数刻度，状态若留小数就会出现
         "状态一套、滑杆一套"的假量程），再同步状态与两根滑杆。
         """
+        # 手动改量程 = 自动量程让位（勾选框同步取消，避免"勾着却在手调"）。
+        self._state.auto_db_range = False
+        chk = getattr(self, "_auto_db_chk", None)
+        if chk is not None and chk.isChecked():
+            chk.blockSignals(True)
+            chk.setChecked(False)
+            chk.blockSignals(False)
         lo = max(_DB_AXIS_MIN, min(float(db_min), _DB_AXIS_MAX))
         hi = max(_DB_AXIS_MIN, min(float(db_max), _DB_AXIS_MAX))
         if hi - lo < _DB_MIN_SPAN:        # SDR++ main_window.cpp:639 最小间隔 10
@@ -2402,6 +3069,7 @@ class SpectrumPanel(QWidget):
             slider.blockSignals(True)
             slider.setValue(int(val))
             slider.blockSignals(False)
+        # 标签只写「缩放/上限/下限」，位置由滑杆拇指表达（不挂实时数值）。
         self._redraw()
 
     def db_range(self) -> Tuple[float, float]:
@@ -2416,52 +3084,128 @@ class SpectrumPanel(QWidget):
         # SDR++ main_window.cpp:652: fftMin = min(fftMax - 10, fftMin)
         self.apply_db_range(int(val), self._state.db_max)
 
+    def _on_auto_db_toggled(self, on: bool):
+        """自动量程开关：勾回来下一帧就按底噪重新锚定（不立刻改量程）。"""
+        self._state.auto_db_range = bool(on)
+        self._redraw()
+
     def _set_controls_enabled(self, on: bool):
+        """连接状态只决定「依赖数据的 DSP 项」是否可用，纯显示项始终可用。
+
+        2026-11-12 用户裁定（G12）：断连时用户仍要能预先配置调色板 / 瀑布平滑 /
+        峰值 / Max·Min 保持 / 书签 / 频段 / 自动量程 / 峰值门——它们只改
+        ``_state`` 与 LUT，接入后第一帧就按新设置绘制。旧实现把 14 个控件一律
+        ``setEnabled(False)``，没插设备时一项都配不了，「更多」点开还是大半灰，
+        且没有任何一句说明。配套的「改了何时生效」写在谱面空态第三行
+        （``OFFLINE_SETTINGS_NOTE``）。
+        """
+        # DSP / 数据链路：没有 IQ 就没有意义，随连接状态置灰。
+        # 调谐模式也在这里：它改的是点击语义，没数据时预设置没有收益。
         for w_ in (self._win_combo, self._fft_combo, self._avg_combo,
-                   self._perf_combo, self._palette_combo, self._wf_smooth_chk,
-                   self._peak_chk, self._peak_spin, self._tune_mode_btn,
-                   self._maxhold_chk, self._minhold_chk, self._bookmark_chk,
-                   self._bandplan_chk):
+                   self._perf_combo, self._tune_mode_btn):
             w_.setEnabled(on)
+        # 纯显示项不参与禁用：set_connected(True/False) 都不碰它们。
 
     def _on_tune_mode_toggled(self, checked: bool):
         self._state.tune_mode = "center" if checked else "normal"
         self._tune_mode_btn.setText("调谐:中心" if checked else "调谐:VFO")
 
+    def _on_fft_size_changed(self, text: str):
+        """FFT 点数变更：改计算点数，并按当前画布重算送绘根数。"""
+        self.generator.set_fft_size(int(text))
+        self._apply_render_bins()
+        self._update_fft_bin_label()
+
+    def _update_fft_bin_label(self):
+        """把真实口径「计算 N / 显示 M」写进菜单行（M = 实际送绘根数）。"""
+        lbl = getattr(self, "_fft_bin_label", None)
+        if lbl is None:
+            return
+        lbl.setText(
+            f"计算 {self.generator.fft_size} / 显示 {self.generator.num_bins}")
+
     # ------------------------------------------------------------------ 性能模式
-    # level 0=高 / 1=均衡 / 2=低：FFT 点数、谱线数、刷新间隔三档联动。
+    # level 0=高 / 1=均衡 / 2=低：送绘根数上限、刷新间隔档位。
+    # 第一列的 FFT 点数只是档位设计参考值，**不再参与下发**：FFT 的单一
+    # 真值源是设置项 fft_size（见 set_performance_mode 注释）。
+    # 第二列是**上限**而不是固定值：实际根数 = min(FFT 点数, 画布像素宽, 上限)，
+    # 见 _bins_for_width / _apply_render_bins（2026-11-11 用户裁决：画布放不下
+    # 的谱线不许假装画出来，也不许把 4096 点全送出去）。
     _PERF_LEVELS = (
-        # (fft_size, num_bins, refresh_ms)
-        (2048, 512, 50),
-        (1024, 384, 66),
-        (512, 256, 100),
+        # (fft_size, bins_cap, refresh_ms)
+        (2048, 2048, 50),
+        (1024, 512, 66),
+        # 低档（默认 eco）：根数上限保持 256，不因画布变宽而加倍，守住省电预算。
+        (1024, 256, 100),
     )
+    #: 送绘根数的合法档：必须整除 FFT 点数，才能走 _resample_max 的
+    #: reshape+max 快速路径（非整除会退回逐 bin 循环，明显更慢）。
+    _BINS_STEPS = (64, 128, 256, 512, 1024, 2048, 4096)
+
+    @classmethod
+    def _bins_for_width(cls, fft_size: int, width_px: int, cap: int) -> int:
+        """送绘根数 = min(FFT 点数, 画布像素宽, 档位上限)，取最接近的整除档。
+
+        画布上每多一根谱线最多对应 1 px——比像素还密的列只会互相覆盖，
+        没有信息量，却要付折线与重采样的成本。因此以画布像素宽为目标，
+        在能整除 FFT 点数的 2 的幂里取**比值最接近**的一档（256/512/1024…），
+        既不多送，也保住 _resample_max 的 reshape+max 快速路径。
+        """
+        fft_size = int(fft_size)
+        limit = max(cls._BINS_STEPS[0], min(fft_size, int(cap)))
+        target = float(max(1, int(width_px)))
+        cands = [d for d in cls._BINS_STEPS
+                 if d <= limit and fft_size % d == 0]
+        if not cands:
+            return min(limit, fft_size)
+        return min(cands, key=lambda d: abs(math.log(d / target)))
+
+    def _apply_render_bins(self) -> int:
+        """按当前画布宽度重算送绘根数；变化时重建 spectrum/瀑布缓冲。
+
+        量化到 _BINS_STEPS，所以拖动窗口时只在跨档（512↔1024）时重建一次，
+        不会每个像素都清空瀑布历史。
+        """
+        if not hasattr(self, "_fft_plot"):
+            return self.generator.num_bins
+        cap = self._PERF_LEVELS[self._perf_level][1]
+        want = self._bins_for_width(
+            self.generator.fft_size, self._fft_plot.width(), cap)
+        if want != self.generator.num_bins:
+            self.generator.reconfigure(self.generator.fft_size, want)
+            self._update_fft_bin_label()
+        return want
+
+    def resizeEvent(self, event):  # noqa: N802 - Qt 命名
+        super().resizeEvent(event)
+        self._apply_render_bins()
 
     def set_performance_mode(self, level: int):
-        """切换渲染性能档位：重建 FFT/谱线与瀑布环形缓冲，调刷新定时器。
+        """切换渲染性能档位：只调绘图刷新间隔与送绘根数上限（不改 FFT 点数）。
 
-        保持 center_freq_hz / sample_rate_hz 不变。level: 0 高 / 1 均衡 / 2 低。
+        FFT 点数的单一真值源是设置项的 fft_size（经 SettingsPanel.
+        _apply_fft_size 下发）。性能档若顺手 reconfigure，启动时回推的
+        fft_size=4096 就会被档位默认覆盖成 1024（实测缺口 S-01）。
         """
         level = int(level)
         if not (0 <= level < len(self._PERF_LEVELS)):
             return
-        fft_size, num_bins, refresh_ms = self._PERF_LEVELS[level]
-        self.generator.reconfigure(fft_size, num_bins)
+        self._perf_level = level
+        _, _bins_cap, refresh_ms = self._PERF_LEVELS[level]
         # 调整绘图定时器刷新间隔（QTimer.setInterval 即时生效）
         timer = getattr(self._plot, "_timer", None)
         if timer is not None:
             timer.setInterval(refresh_ms)
-        # 同步 FFT 下拉（512 不在 FFT_SIZES 列表时保持原显示，不报错）
-        self._fft_combo.blockSignals(True)
-        self._fft_combo.setCurrentText(str(fft_size))
-        self._fft_combo.blockSignals(False)
+        # 档位上限可能变窄：按当前画布重算送绘根数（FFT 点数保持不变）
+        self._apply_render_bins()
+        self._update_fft_bin_label()
         self._refresh_status_labels()
 
     # ------------------------------------------------------------------ 调色板 / 平滑
     def _on_palette_changed(self, idx: int):
         """切换瀑布调色板：重建 LUT 并清空 key，使整幅瀑布用新色带重绘。"""
         self._state.wf_colors = list(
-            WATERFALL_COLORS_SDRPP if idx == 1 else WATERFALL_COLORS)
+            WATERFALL_COLORS_SOFT if idx == 1 else WATERFALL_COLORS)
         # 强制 LUT 重建 + 让画布从空白重绘（旧行随新数据以新色带重涂）
         self._state._wf_lut = None
         self._state._wf_lut_key = (0.0, 0.0)
@@ -2480,12 +3224,21 @@ class SpectrumPanel(QWidget):
     # ------------------------------------------------------------------ 对外接口
     @Slot(bool)
     def set_connected(self, connected: bool):
-        """外部通知 SDR 连接状态。断开时清空频谱并禁用控件。"""
+        """外部通知 SDR 连接状态。断开时清空频谱，只禁用依赖数据的 DSP 项。
+
+        纯显示项（调色板/平滑/峰值/保持/书签/频段/自动量程/峰值门）保持可用：
+        断连时改的只是画法，接入后第一帧按新设置绘制（见 _offline_text_lines
+        里同屏说明「显示设置已保存，接入后生效」）。
+        """
         self._connected = bool(connected)
         self._set_controls_enabled(self._connected)
         if not self._connected:
             self.generator.clear_data()
             self._state.markers.clear()
+        # 断开必须立刻重画成「未连接」空态：_refresh_status_labels 只管
+        # 数据通路，无数据时它不会再排重绘（重绘驱动只有面板定时器）。
+        self._label_has_data = False
+        self._redraw()
         self._refresh_status_labels()
 
     def clear(self):
@@ -2506,6 +3259,14 @@ class SpectrumPanel(QWidget):
     def set_iq_data(self, iq, sample_rate: float = float(DEFAULT_SAMPLE_RATE_HZ)):
         cf = self.generator.center_freq_hz
         self.update_iq(iq, cf, sample_rate)
+        # 把同一块 IQ 广播给其它消费者（中栏 ADS-B 地图等）。主窗口每帧
+        # 无条件调本方法，这里是「一行接线」的唯一稳定点：新增消费者不必
+        # 再改主窗口。总线只存引用、只留最新帧，不 copy、不排队。
+        try:
+            from desktop.iq_bus import get_iq_bus
+            get_iq_bus().publish(iq, sample_rate, cf)
+        except Exception:
+            pass
 
     def set_markers(self, freqs_hz):
         """外部批量设置活动频点 marker（Hz 列表）。空列表/None 清空。
@@ -2517,13 +3278,17 @@ class SpectrumPanel(QWidget):
         self._redraw()
 
     def set_bookmarks(self, bookmarks):
-        """外部批量设置书签标签 [(freq_hz, name), ...]；空列表/None 清空。
+        """外部批量设置书签标签 ``[(freq_hz, name[, mode, bandwidth_hz])]``。
 
-        与 marker 两套系统：书签是用户收藏的持久频点，点击药丸发
-        bookmark_activated 调谐；marker 是扫频瞬时标注。
+        缺省字段容错：旧调用给的 2 元组按 mode=""、bandwidth_hz=0.0 归一化
+        （``mode`` 空时主窗口用当前解调模式；带宽 0 表示未记录，不去改设备）。
+        书签是用户收藏的持久频点，点击药丸发 bookmark_activated 调谐；
+        marker 是扫频瞬时标注，两套系统互不影响。
         """
-        self._state.bookmarks = [
-            (float(hz), str(name)) for hz, name in (bookmarks or [])]
+        normalized = []
+        for item in (bookmarks or []):
+            normalized.append(_bookmark_fields(item))
+        self._state.bookmarks = normalized
         self._redraw()
 
     def clear_markers(self):
@@ -2633,25 +3398,19 @@ class SpectrumPanel(QWidget):
         return float(vals.max() - np.median(vals))
 
     def _refresh_status_labels(self):
-        """刷新顶部中心频率/span/SNR 只读读数并触发重绘。无数据时显 --。"""
-        if self.generator.has_data():
-            self._freq_label.setText(f"{self.generator.center_freq_hz/1e6:.3f} MHz")
-            self._span_label.setText(f"{self.generator.sample_rate_hz/1e6:.3f} MHz")
-            snr = self.compute_snr_db()
-            self._snr_label.setText(
-                f"SNR {snr:.1f} dB" if snr is not None else "SNR --")
-            rbw = self.generator.sample_rate_hz / max(1, self.generator.fft_size)
-            timer = getattr(self._plot, "_timer", None)
-            ms = timer.interval() if timer is not None else 50
-            wf_s = self.generator.max_waterfall_lines * ms / 1000.0
-            self._fft_info_label.setText(
-                f"RBW {rbw:g} Hz · 瀑布 {wf_s:g} s")
-        else:
-            self._freq_label.setText("--")
-            self._span_label.setText("--")
-            self._snr_label.setText("SNR --")
-            self._fft_info_label.setText("RBW --")
-        self._redraw()
+        """本帧数据已更新：对齐缩放滑杆 + 「无数据 → 有数据」时补画首帧。
+
+        重绘的唯一驱动是面板自己的 ``_plot._timer``（性能档决定 10/20 fps）。
+        旧实现在这里无条件 ``_redraw()``：等于每个 IQ 帧（2.4 MS/s 下约
+        146 帧/s）都排一次重绘，把性能档的刷新让路完全冲掉（2026-11-11 回归）。
+        首帧必须画（面板定时器可能还没排到），靠 ``_label_has_data`` 标记补一帧；
+        调用方另按 10 Hz 节流（见 main_window._on_pipeline_frame_ready）。
+        """
+        self.sync_span_slider()
+        has_data = bool(self.generator.has_data())
+        if has_data and not self._label_has_data:
+            self._redraw()
+        self._label_has_data = has_data
 
     # ------------------------------------------------------------------ 交互转发
     def on_plot_freq_changed(self, freq_mhz: float):
@@ -2672,17 +3431,20 @@ class _TuningPlotMixin:
     def _tuning_common_init(self):
         # 接收键盘事件需要 StrongFocus（否则 keyPressEvent 不触发）
         self.setFocusPolicy(Qt.StrongFocus)
+        # 键盘调谐是可发现性盲区：方向键只在焦点落到本控件时生效，焦点在
+        # 输入框/表格时归那边（QLineEdit 移光标、表格移选择），不会调谐。
+        # 鼠标点击由 mousePressEvent 显式补 setFocus，这条 tooltip 说明前提。
+        self.setToolTip(
+            "键盘调谐需焦点在谱面：点击谱面或瀑布后，"
+            "←/→ 整格、↑/↓ 细调（Shift ×10 / Alt ×0.1）")
         # 局部快捷键（A/N/F/W/C、S/Shift+S）：装成 QShortcut + WidgetShortcut，
         # 只有本控件自身获焦时才匹配——这是 Qt 里最具体的上下文，优先于主窗
         # 的全天模式 A（WidgetWithChildrenShortcut）。键位来自 shortcuts.py。
         # 同时打上作用域标记，供主窗槽内兜底判断（见 owns_local_shortcuts）。
         setattr(self, LOCAL_SHORTCUT_SCOPE_ATTR, True)
         self._local_mode_shortcuts: List[QShortcut] = []
-        for _sid, _mode in _LOCAL_MODE_SHORTCUTS:
-            _sc = QShortcut(QKeySequence(_bind_shortcut(_sid)), self)
-            _sc.setContext(Qt.WidgetShortcut)
-            _sc.activated.connect(lambda m=_mode: self._apply_mode_hotkey(m))
-            self._local_mode_shortcuts.append(_sc)
+        self._local_zoom_shortcuts: List[QShortcut] = []
+        self._rebuild_local_shortcuts()
         self.setMinimumHeight(300)
         self.setMouseTracking(True)
         self._press_x: Optional[float] = None
@@ -2713,6 +3475,68 @@ class _TuningPlotMixin:
         self._peak_hover_key = None      # 当前悬停峰（避免每帧重弹气泡）
 
     # ------------------------------------------------------------------ 工具
+    def _rebuild_local_shortcuts(self) -> None:
+        """按 shortcuts.py 的**当前生效**键位重建局部键。
+
+        两类：
+          * 解调模式（``_LOCAL_MODE_SHORTCUTS``）；
+          * 跨度缩放（``_LOCAL_ZOOM_FACTORS``，Ctrl+= / Ctrl+-）。
+
+        改键界面保存后由主窗转调（见 apply_shortcut_overrides）：局部键是
+        QShortcut 对象，键位在构造时就固定了，不重建就还是旧键。
+        键位为空（登记表里 ``key=None`` 或用户主动解绑）则不建 —— 这样
+        「摘掉键位」是真的摘掉，而不是留一个空序列的快捷键。
+        """
+        for sc in (getattr(self, "_local_mode_shortcuts", [])
+                   + getattr(self, "_local_zoom_shortcuts", [])):
+            try:
+                sc.setParent(None)
+                sc.deleteLater()
+            except RuntimeError:
+                pass        # 已随控件销毁：忽略，不影响后续重建
+        self._local_mode_shortcuts = []
+        self._local_zoom_shortcuts = []
+        for _sid, _mode in _LOCAL_MODE_SHORTCUTS:
+            _key = _bind_shortcut(_sid)
+            if not _key:
+                continue
+            _sc = QShortcut(QKeySequence(_key), self)
+            _sc.setContext(Qt.WidgetShortcut)
+            _sc.activated.connect(lambda m=_mode: self._apply_mode_hotkey(m))
+            self._local_mode_shortcuts.append(_sc)
+        for _sid, _factor in _LOCAL_ZOOM_FACTORS:
+            _key = _bind_shortcut(_sid)
+            if not _key:
+                continue
+            _sc = QShortcut(QKeySequence(_key), self)
+            _sc.setContext(Qt.WidgetShortcut)
+            _sc.activated.connect(
+                lambda f=_factor: self._zoom_span_keyboard(f))
+            self._local_zoom_shortcuts.append(_sc)
+
+    def apply_shortcut_overrides(self) -> int:
+        """热更新本控件的局部键，返回改动条数（主窗改键后调用）。
+
+        两类键各自刷新：
+          * ``_LOCAL_KEY_CODES``：keyPressEvent 里比对的键码（调谐/滤波）；
+          * ``_local_mode_shortcuts``：解调模式的 QShortcut 对象。
+        """
+        changed = 0
+        for sid in list(_LOCAL_KEY_CODES):
+            new = QKeySequence(_bind_shortcut(sid))[0].key()
+            if new != _LOCAL_KEY_CODES[sid]:
+                _LOCAL_KEY_CODES[sid] = new
+                changed += 1
+        before = [sc.key().toString()
+                  for sc in (getattr(self, "_local_mode_shortcuts", [])
+                             + getattr(self, "_local_zoom_shortcuts", []))]
+        self._rebuild_local_shortcuts()
+        after = [sc.key().toString()
+                 for sc in (self._local_mode_shortcuts
+                            + self._local_zoom_shortcuts)]
+        changed += sum(1 for a, b in zip(before, after) if a != b)
+        return changed
+
     def _x_ratio(self, event):
         return event.position().x() / max(1, self.width())
 
@@ -2725,7 +3549,40 @@ class _TuningPlotMixin:
         """谱面某 x 像素对应的绝对频率（含视图平移偏移）。"""
         gen = self.state.panel.generator
         return _px_to_freq(x_px, self.width(),
-                           _view_center_hz(self.state), gen.sample_rate_hz)
+                           _view_center_hz(self.state), gen.span_hz)
+
+    # ------------------------------------------------------------------ 跨度缩放
+    def _zoom_span(self, factor: float, x_ratio: float) -> None:
+        """以 ``x_ratio`` 处为锚缩放显示跨度；滚轮与键盘共用这一条路径。
+
+        参数含义与滚轮分支完全一致（倍率 1.1、48 kHz–采样率钳位、锚点处
+        绝对频率保持不变）。**锚点约定**：
+          * 滚轮：取光标位置（缩放前后光标下的频率不动）；
+          * 键盘：没有光标可取，固定取 ``0.5``（谱面中心）——此时
+            ``anchor_freq == view_center``，结果就是中心频率不动、只改跨度，
+            这是键盘操作唯一可预期的锚点。
+        """
+        gen = self.state.panel.generator
+        sr = float(gen.sample_rate_hz)
+        span = float(gen.span_hz)
+        new_span = max(48_000.0, min(sr, span * factor))
+        r = max(0.0, min(1.0, float(x_ratio)))
+        view_center = _view_center_hz(self.state)
+        anchor_freq = view_center + (r - 0.5) * span
+        # 保持锚点频率不变：new_view_center = anchor - (r-0.5)*new_span
+        new_view_center = anchor_freq - (r - 0.5) * new_span
+        # 缩放是**显示跨度**，不是硬件采样率：采样率每帧被 push_iq 覆写，
+        # 写在那里等于下一帧就被抹掉（真机缩放失灵的根因）。
+        gen.set_span(new_span)
+        # view_offset 保持不变，反解出真调谐中心
+        gen.center_freq_hz = new_view_center - self.state.view_offset_hz
+        self._emit_tuned(gen.center_freq_hz)
+        self.state.panel.sync_span_slider()
+        self._show_tune_tip(f"缩放 {format_bandwidth_hz(new_span)}")
+
+    def _zoom_span_keyboard(self, factor: float) -> None:
+        """键盘缩放：锚点固定取谱面中心（见 :meth:`_zoom_span` 的约定）。"""
+        self._zoom_span(factor, 0.5)
 
     # ------------------------------------------------------------------ dB 轴拖动
     def _begin_db_drag(self, y_px: float, zoom: bool = False) -> None:
@@ -2821,6 +3678,14 @@ class _TuningPlotMixin:
             if rng is None:
                 continue
             x0, x1 = rng
+            # 窄带保护：宽度 ≤ 2×边沿容差时左右手柄互相覆盖，body 永远进不去
+            # （2.4 MHz span 落在 1000 px 上时 1 px≈2.4 kHz，2.7 kHz USB 通带
+            # 只有约 1.1 px）。此时整条按 body 处理，不提供边沿手柄；命中
+            # footprint 与旧手柄一致（±edge），不额外放大拦截范围。
+            if x1 - x0 <= 2 * edge:
+                if x0 - edge <= x_px <= x1 + edge:
+                    return vfo, 'body'
+                continue
             if abs(x_px - x0) <= edge:
                 return vfo, 'left'
             if abs(x_px - x1) <= edge:
@@ -2829,9 +3694,10 @@ class _TuningPlotMixin:
                 return vfo, 'body'
         return None, None
 
-    def _bookmark_tag_at(self, x_px: float):
-        """命中谱面顶部书签药丸 → 返回其 freq_hz；未命中 None。
+    def _bookmark_entry_at(self, x_px: float):
+        """命中谱面顶部书签药丸 → 返回整条 ``(freq, name, mode, bw)``；否则 None。
 
+        点击要用完整条目（模式/带宽一起下发），所以命中判定返回条目本身；
         与 _draw_bookmark_tags 同一几何：±30px 容差，视口外不算。
         """
         state = self.state
@@ -2839,18 +3705,24 @@ class _TuningPlotMixin:
             return None
         gen = state.panel.generator
         view_center = _view_center_hz(state)
-        span = gen.sample_rate_hz
+        span = gen.span_hz
         w = max(1, self.width())
         f_left = view_center - span / 2.0
         best = None
         best_d = 30.0
-        for freq_hz, _name in state.bookmarks:
-            x = (float(freq_hz) - f_left) / span * w
+        for entry in state.bookmarks:
+            entry = _bookmark_fields(entry)
+            x = (float(entry[0]) - f_left) / span * w
             d = abs(x - x_px)
             if d <= best_d:
                 best_d = d
-                best = float(freq_hz)
+                best = entry
         return best
+
+    def _bookmark_tag_at(self, x_px: float):
+        """命中书签药丸 → 返回其 freq_hz；未命中 None（几何见 _bookmark_entry_at）。"""
+        entry = self._bookmark_entry_at(x_px)
+        return float(entry[0]) if entry is not None else None
 
     def _band_at(self, x_px: float) -> Optional[int]:
         """命中频段彩带：返回最窄包含光标频率的频段索引（子带比母带更具体，
@@ -2871,8 +3743,7 @@ class _TuningPlotMixin:
     def _band_tip_text(b: Dict[str, object]) -> str:
         """频段气泡/提示文案：名称 · 频率范围 · 调制 · 描述（缺省字段不编造）。"""
         parts = [str(b["label"]),
-                 f"{float(b['start_hz']) / 1e6:.4f}–"
-                 f"{float(b['stop_hz']) / 1e6:.4f} MHz"]
+                 format_frequency_range_hz(b["start_hz"], b["stop_hz"])]
         if b.get("modulation"):
             parts.append(str(b["modulation"]))
         if b.get("desc"):
@@ -2948,21 +3819,10 @@ class _TuningPlotMixin:
                 return
             # Ctrl+滚轮 = 以光标为中心缩放 span（对标 SDR++ waterfall.cpp
             # processInputs 的鼠标锚点缩放：缩放前后光标处绝对频率不变）。
-            factor = 1.1 if dy > 0 else 1 / 1.1
-            span = gen.sample_rate_hz
-            new_span = max(48_000.0, min(20_000_000.0, span * factor))
-            # 光标处绝对频率（含 Ctrl 拖动的视图平移偏移）
-            r = event.position().x() / max(1, self.width())
-            view_center = _view_center_hz(self.state)
-            anchor_freq = view_center + (r - 0.5) * span
-            # 保持光标频率不变：new_view_center = anchor - (r-0.5)*new_span
-            new_view_center = anchor_freq - (r - 0.5) * new_span
-            gen.sample_rate_hz = new_span
-            # view_offset 保持不变，反解出真调谐中心
-            gen.center_freq_hz = new_view_center - self.state.view_offset_hz
-            self._emit_tuned(gen.center_freq_hz)
-            self._show_tune_tip(
-                f"缩放 {new_span / 1e6:.3f} MHz")
+            # 缩放数学统一在 _zoom_span 里，键盘 Ctrl+= / Ctrl+- 走同一条路径。
+            self._zoom_span(1.1 if dy > 0 else 1 / 1.1,
+                            event.position().x() / max(1, self.width()))
+            return
         else:
             if vfo is not None:
                 if edge_region in ('left', 'right'):
@@ -2984,7 +3844,7 @@ class _TuningPlotMixin:
                         vfo.vfo_id, float(new_center))
                     self.update()
                     self._show_tune_tip(
-                        f"VFO {new_center / 1e6:.4f} MHz"
+                        f"VFO {format_frequency_hz(new_center)}"
                         f"（搬移 {step / 1e3:g} kHz）")
                     return
 
@@ -2995,7 +3855,7 @@ class _TuningPlotMixin:
             gen.center_freq_hz = nfreq
             self._emit_tuned(nfreq)
             self._show_tune_tip(
-                f"{nfreq / 1e6:.4f} MHz（步进 {step / 1e3:g} kHz）")
+                f"{format_frequency_hz(nfreq)}（步进 {step / 1e3:g} kHz）")
         self.update()
 
     # ------------------------------------------------------------------ 键盘
@@ -3041,7 +3901,7 @@ class _TuningPlotMixin:
             gen.center_freq_hz = nfreq
             self._emit_tuned(nfreq)
             self._show_tune_tip(
-                f"{nfreq / 1e6:.4f} MHz（步进 {interval / 1e3:g} kHz）")
+                f"{format_frequency_hz(nfreq)}（步进 {interval / 1e3:g} kHz）")
             self.update()
             return
         # 滤波宽窄档（, 窄 / . 宽，gqrx </./> 惯例；按模式预设表步进）
@@ -3126,6 +3986,10 @@ class _TuningPlotMixin:
         super().contextMenuEvent(event)
 
     def mousePressEvent(self, event):
+        # 显式拿焦点：键盘调谐（方向键）只发给焦点控件。StrongFocus 下 Qt
+        # 通常会在点击时自动给焦点，这里不依赖该平台默认——否则焦点留在
+        # 工具栏/表格时，用户点完谱面按方向键会去移动那边的选择。
+        self.setFocus(Qt.MouseFocusReason)
         if event.button() == Qt.LeftButton:
             x = event.position().x()
             y = event.position().y()
@@ -3135,10 +3999,11 @@ class _TuningPlotMixin:
                 # 不进 VFO 拖拽 / 橡皮筋 / 平移。
                 if y <= _BM_TAG_H and not (
                         event.modifiers() & Qt.ShiftModifier):
-                    bm_freq = self._bookmark_tag_at(x)
-                    if bm_freq is not None:
-                        self.state.panel.bookmark_activated.emit(bm_freq)
-                        self._show_tune_tip(f"书签 {bm_freq / 1e6:.4f} MHz")
+                    bm = self._bookmark_entry_at(x)
+                    if bm is not None:
+                        self.state.panel.bookmark_activated.emit(
+                            float(bm[0]), str(bm[2]), float(bm[3]))
+                        self._show_tune_tip(f"书签 {format_frequency_hz(bm[0])}")
                         return
                 # dB 轴热区（左缘竖条）：按住拖动 = 平移量程，不进调谐/VFO；
                 # Ctrl+竖拖 = 以按下处 dB 为锚缩放跨度。
@@ -3194,7 +4059,7 @@ class _TuningPlotMixin:
                 return
             if self._vfo_drag_mode == 'move':
                 # 移动 VFO：硬件中心随光标平移（保持 VFO 在视口内可见）
-                shift = -(x - self._vfo_press_x) / max(1, self.width()) * gen.sample_rate_hz
+                shift = -(x - self._vfo_press_x) / max(1, self.width()) * gen.span_hz
                 gen.center_freq_hz = self._vfo_press_gen_center + shift
                 vfo.center_hz = self._vfo_press_vfo_center + shift
                 self.state.panel.vfo_moved.emit(vfo.vfo_id, float(vfo.center_hz))
@@ -3293,7 +4158,7 @@ class _TuningPlotMixin:
         if self._is_panning:
             dx = event.position().x() - self._press_anchor_x
             gen = self.state.panel.generator
-            shift = -dx / max(1, self.width()) * gen.sample_rate_hz
+            shift = -dx / max(1, self.width()) * gen.span_hz
             if self._rf_shift:
                 # 仅平移视图偏移，不调谐、不 emit（对标 center tuning 平移）
                 self.state.view_offset_hz += shift
@@ -3370,7 +4235,7 @@ class _TuningPlotMixin:
         if y_px > rect.height():
             return None
         view_center = _view_center_hz(state)
-        span = gen.sample_rate_hz
+        span = gen.span_hz
         f = QFont()
         f.setPointSize(8)
         fm = QFontMetricsF(f)
@@ -3383,7 +4248,8 @@ class _TuningPlotMixin:
         pts.sort(key=lambda p: p[0])
         placed = _peak_label_placements(
             [(p[0], p[1], p[2]) for p in pts], fm.horizontalAdvance,
-            rect.x() + 2.0, rect.x() + rect.width() - 2.0, row_h,
+            _peak_label_left_bound(rect, state, fm),
+            rect.x() + rect.width() - 2.0, row_h,
             text_ascent=fm.ascent(), text_descent=fm.descent())
         hits = []
         for p in pts:
@@ -3404,15 +4270,33 @@ class _TuningPlotMixin:
         best = hits[0][1]
         return best[3], best[4], best[5]
 
+    def _end_all_gestures(self):
+        """松手统一清拖拽态（release 入口无条件调用，分支只负责副作用）。
+
+        返回 (vfo, vfo_mode, rf_shift, was_create)：这些上下文决定分支副作用，
+        必须在清空前读出——尤其 `_vfo_drag_vfo`，先清后读会丢拖拽目标，
+        发不出 vfo_moved / vfo_bw_changed。
+        """
+        ctx = (self._vfo_drag_vfo, self._vfo_drag_mode,
+               self._rf_shift, self._vfo_create_mode)
+        self._vfo_drag_vfo = None
+        self._vfo_drag_mode = None
+        self._vfo_create_mode = False
+        self._rf_shift = False
+        self._is_panning = False
+        return ctx
+
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
+            # 先无条件清全部拖拽态：任一分支提前 return 都不会留下
+            # `_is_panning=True`（否则松手后鼠标一动整屏跟着平移）。
+            vfo, vfo_mode, rf_shift, was_create = self._end_all_gestures()
             # dB 轴拖动结束：量程已随每帧写入唯一状态源，这里只清拖拽态。
             if self._db_drag_active:
                 self._end_db_drag()
                 return
             # 橡皮筋新建 VFO 结束：按 rubber-band 区间 center/bw 创建
-            if self._vfo_create_mode:
-                self._vfo_create_mode = False
+            if was_create:
                 band = self.state.vfo_create_band
                 self.state.vfo_create_band = None
                 if band is not None:
@@ -3432,11 +4316,8 @@ class _TuningPlotMixin:
                 return
 
             # VFO 移动/缩放结束：对齐网格并 emit 最终值
-            if self._vfo_drag_mode is not None:
-                was_resize = self._vfo_drag_mode in ('resize_l', 'resize_r')
-                self._vfo_drag_mode = None
-                vfo = self._vfo_drag_vfo
-                self._vfo_drag_vfo = None
+            if vfo_mode is not None:
+                was_resize = vfo_mode in ('resize_l', 'resize_r')
                 gen = self.state.panel.generator
                 snapped = self._snap_center()
                 if vfo is not None:
@@ -3454,9 +4335,8 @@ class _TuningPlotMixin:
                 return
 
             moved = abs(event.position().x() - (self._press_x or 0))
-            self._is_panning = False
             if moved > 4:
-                if not self._rf_shift:
+                if not rf_shift:
                     # 拖拽结束：对齐网格并 emit 最终中心频率
                     snapped = self._snap_center()
                     self._emit_tuned(snapped)
@@ -3532,6 +4412,13 @@ class _TuningPlotMixin:
         if getattr(self.state, "bandplan_hover", None) is not None:
             self.state.bandplan_hover = None
             hover_stale = True
+        # 光标读数（左上角「频率 · dBFS / SNR」）是"指着哪里读哪里"的东西：
+        # 鼠标一走就必须收回，否则它会留在原地按每一帧的值跳——用户原话
+        # "我没往上放你别显示"。读数一并清掉，下一次真正悬停再出现。
+        if getattr(self.state, "mouse_in_spectrum", False):
+            self.state.mouse_in_spectrum = False
+            self.state.mouse_x_ratio = None
+            hover_stale = True
         if self._peak_hover_key is not None:
             self._peak_hover_key = None
             hover_stale = True
@@ -3579,6 +4466,17 @@ class SpectrumCurveWidget(*_PinchBases, _TuningPlotMixin, QWidget):
         self._timer.timeout.connect(self.update)
         self._timer.start(50)
 
+    def showEvent(self, event):
+        """重新可见时恢复重绘；隐藏时由 hideEvent 停表，不为看不见的谱面烧 CPU。"""
+        super().showEvent(event)
+        if not self._timer.isActive():
+            self._timer.start(50)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if self._timer.isActive():
+            self._timer.stop()
+
     # ---- 触屏手势回调：复用既有 wheel 缩放 / mouseMove 平移数学 ----
     def _on_touch_pinch_zoom(self, scale_factor: float, center_pos: QPointF) -> None:
         """双指捏合：以捏合中心为锚点缩放频率 span（与 Ctrl+滚轮同数学）。
@@ -3586,23 +4484,24 @@ class SpectrumCurveWidget(*_PinchBases, _TuningPlotMixin, QWidget):
         QPinchGesture.scaleFactor>1 = 双指张开 = 内容放大 = 收窄 span（看更细）。
         """
         gen = self.state.panel.generator
-        span = gen.sample_rate_hz
+        span = gen.span_hz
         # 捏合张开(scale>1) → span 缩小；捏合收拢(scale<1) → span 放大。
         new_span = span / max(0.2, min(5.0, scale_factor))
-        new_span = max(48_000.0, min(20_000_000.0, new_span))
+        new_span = max(48_000.0, min(float(gen.sample_rate_hz), new_span))
         r = center_pos.x() / max(1, self.width())
         view_center = _view_center_hz(self.state)
         anchor_freq = view_center + (r - 0.5) * span
         new_view_center = anchor_freq - (r - 0.5) * new_span
-        gen.sample_rate_hz = new_span
+        gen.set_span(new_span)
         gen.center_freq_hz = new_view_center - self.state.view_offset_hz
         self._emit_tuned(gen.center_freq_hz)
+        self.state.panel.sync_span_slider()
         self.update()
 
     def _on_touch_pan(self, dx: float, dy: float) -> None:
         """单指拖动：平移中心频率（与 mouseMoveEvent 普通拖动同数学）。"""
         gen = self.state.panel.generator
-        shift = -dx / max(1, self.width()) * gen.sample_rate_hz
+        shift = -dx / max(1, self.width()) * gen.span_hz
         gen.center_freq_hz += shift
         snapped = self._snap_center()
         self._emit_tuned(snapped)
@@ -3634,11 +4533,34 @@ class WaterfallWidget(QWidget):
         self._timer.timeout.connect(self.update)
         self._timer.start(100)
 
+    def showEvent(self, event):
+        """同 SpectrumCurveWidget：隐藏即停表，显示即恢复。"""
+        super().showEvent(event)
+        if not self._timer.isActive():
+            self._timer.start(100)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if self._timer.isActive():
+            self._timer.stop()
+
     def freq_at_x(self, x_px: float) -> float:
         """瀑布某 x 像素对应的绝对频率：与上方谱面 _freq_at_x 同一公式。"""
         gen = self.state.panel.generator
         return _px_to_freq(x_px, self.width(),
-                           _view_center_hz(self.state), gen.sample_rate_hz)
+                           _view_center_hz(self.state), gen.span_hz)
+
+    def mousePressEvent(self, event):
+        """点瀑布把键盘焦点交给上方谱面（方向键调谐的唯一入口）。
+
+        瀑布本身没有调谐交互（见类 docstring）。不转交焦点的话，点击后
+        焦点仍留在工具栏/表格，方向键会去移动那边的选择，表现为
+        「点完瀑布键盘调谐失灵」。
+        """
+        plot = getattr(self.state.panel, "_fft_plot", None)
+        if plot is not None:
+            plot.setFocus(Qt.MouseFocusReason)
+        event.accept()
 
     def paintEvent(self, event):
         p = QPainter(self)

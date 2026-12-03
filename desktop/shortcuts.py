@@ -28,7 +28,7 @@ QShortcut 与本表是否一致——新增按钮忘了登记会直接红。
 的情形兜底。这样输入框里按 A 只会输入字母，频谱里按 A 只切 AM。
 """
 
-from typing import NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 
 class Shortcut(NamedTuple):
@@ -43,6 +43,10 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
     # ---- 文件菜单 ----
     Shortcut("file.connect", "Ctrl+C", "连接设备...", note="焦点在文本框时放行复制"),
     Shortcut("file.disconnect", "Ctrl+D", "断开连接"),
+    Shortcut("file.export_spatial", None, "导出头显观测包...",
+             note="需要选择观测包与输出目录，低频文件操作，不配快捷键避免误导出"),
+    Shortcut("file.device_gateway", None, "多设备网关（配对）...",
+             note="配对涉及局域网凭据与 SDR 授权，必须显式点击，不配快捷键"),
     Shortcut("file.quit", "Ctrl+Q", "退出"),
     # ---- 视图菜单 ----
     Shortcut("view.waterfall", "Ctrl+Shift+W", "显示瀑布图"),
@@ -55,6 +59,10 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
     Shortcut("view.planetarium", "Ctrl+Shift+P", "星象仪模式"),
     Shortcut("view.planetarium_exit", "Esc", "星象仪形态退出", scope="planetarium",
              note="只在该形态启用；先关 AI 回复卡再退出形态"),
+    Shortcut("planetarium.search", "Ctrl+F", "找天体（星象仪）",
+             scope="planetarium",
+             note="只在该形态启用：把天空搜索框抬到画面底部并聚焦；"
+                  "IDE 形态不劫持 Ctrl+F，留给文本/列表自身的查找语义"),
     # ---- 工具菜单 ----
     Shortcut("tools.sweep", "Ctrl+Shift+F", "FM 扫频找台"),
     Shortcut("tools.record", "Ctrl+R", "开始/停止录音"),
@@ -74,11 +82,19 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
              note="帮助菜单常驻入口；低频操作，不占系统帮助键 F1"),
     Shortcut("help.catalog", None, "能力目录",
              note="帮助菜单常驻入口；从注册表实时生成，低频操作"),
+    Shortcut("help.howto", None, "怎么办",
+             note="帮助面板第三页的菜单入口；错误提示也可直达，"
+                  "补此入口让用户能主动排查"),
+    Shortcut("help.diagnostics", None, "诊断…",
+             note="只读诊断页：损坏备份与理由/日志落点/最近一次持久化错误；"
+                  "低频自查，不占快捷键"),
     Shortcut("help.shortcuts", None, "快捷键一览",
              note="帮助菜单常驻入口；内容由本表生成，低频操作"),
     Shortcut("help.command_palette", "Ctrl+K", "命令面板",
              note="一个搜索框定位菜单命令/面板页签/能力/快捷键；想不起入口在哪时用"),
     # ---- 面板菜单 ----
+    Shortcut("panel.capability_matrix", None, "能力矩阵（◧ 事实源）",
+             note="能力只读清单，低频入口，不占快捷键"),
     Shortcut("panel.reset_layout", None, "恢复出厂布局", note="破坏性操作，要求点击确认"),
     # ---- 顶栏 ----
     Shortcut("layout.save", "Ctrl+Shift+S", "保存"),
@@ -117,17 +133,174 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
              note="频谱获焦时生效；按当前模式的带宽预设表步进"),
     Shortcut("spectrum.filter.wide", ".", "滤波放宽一档", scope="spectrum",
              note="频谱获焦时生效；按当前模式的带宽预设表步进"),
+    # 跨度缩放只有滚轮/右键时是纯键盘硬缺口（2026-11-12 普查）。这两个键
+    # 走与滚轮完全相同的缩放数学（×1.1、锚点、48 kHz–采样率上下限），
+    # 区别只是键盘没有光标，锚点固定取谱面中心（中心频率不动，只改跨度）。
+    Shortcut("spectrum.zoom.in", "Ctrl+=", "频谱跨度放大", scope="spectrum",
+             note="频谱获焦时生效；与滚轮缩放同一路径，锚点取谱面中心"),
+    Shortcut("spectrum.zoom.out", "Ctrl+-", "频谱跨度缩小", scope="spectrum",
+             note="频谱获焦时生效；下限 48 kHz，上限为采样率"),
 )
 
 #: id -> Shortcut（构建期按 id 取键）
 BY_ID = {s.id: s for s in SHORTCUTS}
 
+#: 局部 scope：只在某个控件自身获焦 / 某个形态下生效。不在此集合里的 scope
+#: 视为「全局生效」——两个全局 scope 绑同一序列是真冲突（谁生效取决于装配
+#: 顺序）；局部与全局同键则是设计允许的（局部优先）。
+LOCAL_SCOPES = frozenset({"spectrum", "planetarium"})
 
-def bind(shortcut_id: str) -> Optional[str]:
-    """按登记 id 取键序列；未登记的 id 直接抛 KeyError（构建期就暴露）。"""
+# ---------------------------------------------------------------------------
+# 用户覆写层（「设置 → 快捷键」可改键）
+# ---------------------------------------------------------------------------
+# 默认键位写在上面的表里，是**唯一事实源**；用户改过的键只叠一层覆写存在
+# QSettings（`shortcuts/<id>`）。「恢复默认」= 删掉覆写键，不改代码、不留
+# 第二份默认表——否则两份默认值迟早不一致。
+_OVERRIDES: Optional[Dict[str, str]] = None
+
+
+def _store():
+    """QSettings 句柄：与 FloatingPanel / 布局记忆同一个 node。"""
+    from PySide6.QtCore import QSettings
+    return QSettings("MBDSDR", "Desktop")
+
+
+def load_overrides(force: bool = False) -> Dict[str, str]:
+    """读用户覆盖表（id -> 键序列）。损坏/未知 id 一律忽略，不抛。"""
+    global _OVERRIDES
+    if _OVERRIDES is not None and not force:
+        return _OVERRIDES
+    out: Dict[str, str] = {}
+    try:
+        st = _store()
+        st.beginGroup("shortcuts")
+        for key in st.childKeys():
+            if key not in BY_ID:
+                continue          # 旧版本遗留 id：静默丢弃，别让它复活
+            val = str(st.value(key) or "").strip()
+            if val:
+                out[key] = val
+        st.endGroup()
+    except Exception as e:  # noqa: BLE001 - 读配置失败按「没有覆写」降级，但要留证
+        import logging
+        logging.getLogger(__name__).warning(
+            "读取快捷键覆写失败（按默认键位继续）: %s: %s", type(e).__name__, e)
+    _OVERRIDES = out
+    return out
+
+
+def default_key(shortcut_id: str) -> Optional[str]:
+    """出厂键位（用于「恢复默认」按钮与差异显示）。"""
     return BY_ID[shortcut_id].key
 
 
-def registered_keys() -> Tuple[str, ...]:
-    """所有已配置的键序列（不含 key=None 的条目）。"""
-    return tuple(s.key for s in SHORTCUTS if s.key)
+def bind(shortcut_id: str) -> Optional[str]:
+    """按登记 id 取**当前生效**键序列（覆写优先，其次出厂值）。
+
+    未登记的 id 直接抛 KeyError（构建期就暴露）。
+    """
+    entry = BY_ID[shortcut_id]
+    overrides = load_overrides()
+    if shortcut_id in overrides:
+        return overrides[shortcut_id]
+    return entry.key
+
+
+def is_overridden(shortcut_id: str) -> bool:
+    return shortcut_id in load_overrides()
+
+
+def set_override(shortcut_id: str, key: Optional[str]) -> None:
+    """写入一条覆写；``key`` 为空 = 取消绑定（用户主动解绑）。"""
+    if shortcut_id not in BY_ID:
+        raise KeyError(shortcut_id)
+    key = (key or "").strip()
+    st = _store()
+    st.beginGroup("shortcuts")
+    if key:
+        st.setValue(shortcut_id, key)
+    else:
+        st.remove(shortcut_id)
+    st.endGroup()
+    st.sync()
+    load_overrides(force=True)
+
+
+def clear_override(shortcut_id: str) -> None:
+    """恢复某条出厂键位。"""
+    set_override(shortcut_id, None)
+    # set_override 写空串等价于删除；这里再显式清一次缓存，语义更直白
+    load_overrides(force=True)
+
+
+def clear_all_overrides() -> None:
+    st = _store()
+    st.beginGroup("shortcuts")
+    st.remove("")           # 清空该 group 下全部键
+    st.endGroup()
+    st.sync()
+    load_overrides(force=True)
+
+
+def conflicts(overrides: Optional[Dict[str, str]] = None) -> List[Tuple[str, str, str, str]]:
+    """键位冲突：同 scope 重复，或两个**非局部** scope 抢同一序列。
+
+    返回 ``[(scope, 键序列, id 甲, id 乙)...]``，甲 = 先登记的、乙 = 后登记的。
+
+    判据（2026-11-12 W104）：
+      * **同一 scope** 下同一序列登记两次 → 冲突：后登记的那条永远收不到键；
+      * **两个 scope 都不在** ``LOCAL_SCOPES`` **里**却绑同一序列 → 冲突：两份
+        全局绑定抢同一次按键，谁生效取决于装配顺序，不可预期；
+      * 局部 scope 与全局 scope 同键**不算冲突**——这是设计允许的（见文件
+        顶部「焦点在哪，局部优先」：``A`` 频谱获焦归 AM，否则归全天模式）。
+        这类重叠用 :func:`scope_overlaps` 单独列，别混进冲突。
+    没配键（None/空）的动作不参与，避免「多个解绑」被算成冲突。
+    """
+    ov = load_overrides() if overrides is None else overrides
+    seen: Dict[Tuple[str, str], str] = {}
+    out: List[Tuple[str, str, str, str]] = []
+    for s in SHORTCUTS:
+        key = (ov.get(s.id, s.key) or "").strip()
+        if not key:
+            continue
+        norm = _normalize_key(key)
+        slot = (s.scope, norm)
+        if slot in seen:
+            out.append((s.scope, key, seen[slot], s.id))
+            continue
+        if s.scope not in LOCAL_SCOPES:
+            for (other_scope, other_norm), other_id in seen.items():
+                if other_norm == norm and other_scope not in LOCAL_SCOPES:
+                    out.append((s.scope, key, other_id, s.id))
+        seen[slot] = s.id
+    return out
+
+
+def scope_overlaps(overrides: Optional[Dict[str, str]] = None
+                   ) -> List[Tuple[str, str, str, str]]:
+    """跨 scope 同键但**被规则允许**的重叠（局部优先），供文档/报告如实列出。
+
+    与 :func:`conflicts` 互补：``conflicts`` 只报真冲突，这里报「设计上允许、
+    但值得知道」的重叠，避免把「A 在频谱里是 AM」误当成冲突去改键。
+    """
+    ov = load_overrides() if overrides is None else overrides
+    seen: Dict[Tuple[str, str], Tuple[str, str]] = {}
+    out: List[Tuple[str, str, str, str]] = []
+    for s in SHORTCUTS:
+        key = (ov.get(s.id, s.key) or "").strip()
+        if not key:
+            continue
+        norm = _normalize_key(key)
+        for (other_scope, other_norm), (other_id, _other_key) in seen.items():
+            if other_norm == norm and other_scope != s.scope:
+                if other_scope in LOCAL_SCOPES or s.scope in LOCAL_SCOPES:
+                    out.append((s.scope, key, other_id, s.id))
+        seen[(s.scope, norm)] = (s.id, key)
+    return out
+
+
+def _normalize_key(key: str) -> str:
+    """比较用归一化：大小写、空格不影响「是不是同一个键」。"""
+    return key.strip().upper().replace(" ", "")
+
+

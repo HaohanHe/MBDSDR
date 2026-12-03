@@ -101,22 +101,30 @@ class TestLatencyLag:
 # 主窗口：丢指令停机 + UI 永不出现度数
 # ---------------------------------------------------------------------------
 def _pos(az=123.0, el=30.0):
+    # 真实 current_position() 必带 policy（sat_tracker.py 的 current_position）；
+    # 替身漏掉该键会被执行层闸门判为「缺数据」并拒发调谐（见 d1fcba5b），
+    # 与云台指向/精度记账无关，故此处按真实契约补齐。
     return {"valid": True, "azimuth": az, "elevation": el,
             "doppler_hz": 0.0, "corrected_freq_hz": 137.1e6,
-            "range_km": 1050.0}
+            "range_km": 1050.0,
+            "policy": {"allow_tune": True, "allow_gimbal": True,
+                       "label": "星历新鲜", "reason": "TLE 年龄 0.3 天",
+                       "next_action": "可直接跟踪"}}
 
 
 def _prep_tracking(mw, monkeypatch, pos):
-    from PySide6.QtCore import QTimer
-    t = QTimer(mw)
-    t.setInterval(500)
-    t.start()
-    monkeypatch.setattr(mw, "_sat_track_timer", t)
+    monkeypatch.setattr(mw, "_sat_tracking", True, raising=False)
     monkeypatch.setattr(mw, "_on_tune_sdr", lambda *a, **k: None)
     monkeypatch.setattr(mw, "_loop_sat_tracker", SimpleNamespace(
         current_position=lambda: dict(pos),
         downlink_freq_hz=lambda: 137.1e6,
-        selected_name="NOAA 19"))
+        selected_name="NOAA 19",
+        # 云台闸门（P0-01）按「当前跟踪目标」判：替身必须复刻目录接口，
+        # 否则被判「星历状态无法判定」而禁用云台（与指向/精度记账无关）。
+        list_satellites=lambda: [{"name": "NOAA 19"}],
+        tracking_policy_for=lambda *_a, **_k: {
+            "allow_gimbal": True, "label": "星历新鲜",
+            "next_action": "可直接跟踪"}))
     mw._observer_lat, mw._observer_lon = 39.9, 116.4
     mw._observer_from_gnss = False
     if getattr(mw, "_gimbal_error", None) is not None:
@@ -131,13 +139,8 @@ def _sim_controller(server):
     return gc
 
 
-@pytest.fixture(autouse=True)
-def _isolated(isolated_profile):
-    yield
-
-
 @pytest.fixture(scope="module")
-def mw():
+def mw(isolated_profile):
     from main_window import MainWindow
     from PySide6.QtCore import QTimer
     w = MainWindow()

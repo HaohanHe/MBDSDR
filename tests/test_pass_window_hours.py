@@ -38,19 +38,16 @@ def qapp():
     yield app
 
 
-def _fixed_datetime_class():
-    class _FixedDateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return FIXED_UTC
+def _pin_engine(fixed=FIXED_UTC):
+    """把全局 TimeEngine 钉在固定时刻（F1 之后预测起点只认 TimeEngine）。"""
+    from mbdsdr_ai.new_spacetime import get_time_engine
 
-    return _FixedDateTime
+    get_time_engine().set_unix(fixed.timestamp())
 
 
 def _refresh_panel(panel, monkeypatch, settings: dict) -> int:
     """在固定时刻跑一次 refresh_passes，返回列表条数。"""
     from desktop import new_spacetime_panel as nsp
-    import mbdsdr_ai.new_spacetime_timeline as nst
     from mbdsdr_ai.new_spacetime_tle import TLEEntry
 
     panel._settings = dict(settings)
@@ -60,7 +57,7 @@ def _refresh_panel(panel, monkeypatch, settings: dict) -> int:
         panel._tle_mgr, "fetch",
         lambda catnr, name="": TLEEntry(name=ISS_NAME, line1=ISS_L1,
                                         line2=ISS_L2, catnr=25544))
-    monkeypatch.setattr(nst, "datetime", _fixed_datetime_class())
+    _pin_engine()
     panel.refresh_passes()
     return panel.passes_table.rowCount()
 
@@ -74,9 +71,14 @@ class _FakeSkyView:
         return SimpleNamespace(settings=self._settings)
 
     def set_upcoming_passes(self, rows, gate_deg=None, show_low=False,
-                            window_hours=None):
+                            window_hours=None, scanned=None,
+                            catalog_size=None):
+        # 2026-11-06：接口新增 scanned / catalog_size（标题要如实写「仅扫前
+        # N/M 颗」）。假视图必须跟着签名走——否则 _refresh_passes 里被吞掉的
+        # TypeError 会让"过境列表清空"伪装成"没有过境"。
         self.rows = list(rows)
         self.window_hours = window_hours
+        self.scan_note = (scanned, catalog_size)
 
 
 def _rf_rows(settings: dict):

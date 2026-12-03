@@ -138,12 +138,24 @@ checkout 时 CRLF 改写导致 SHA 分叉。
 
 | 字段 | 缺条数 | 后果 | 缺的条目 |
 |---|---|---|---|
-| `magnitude` | 0 | 已补齐：HEASARC `MESSIER` 表 `vmag`（V 波段），逐条 `magnitude_source=heasarc_messier` | — |
-| `size_arcmin` | 0 | 已补齐：M40←WDS 双星分离 0.887′、M73←Lynga `VII/92A` 2.8′ | — |
+| `magnitude` | 0 | 已补齐（`16f075f3` — `mbdsdr_ai/data/dso_catalog.json:44` — `heasarc_messier`）：HEASARC `MESSIER` 表 `vmag`（V 波段），逐条 `magnitude_source=heasarc_messier` | — |
+| `size_arcmin` | 0 | 已补齐（`16f075f3` — `mbdsdr_ai/data/dso_catalog.json:54` — `lynga`）：M40←WDS 双星分离 0.887′、M73←Lynga `VII/92A` 2.8′ | — |
 | `size_minor_arcmin` | 66 | 无短轴，不能画椭圆 | 与 `axis_ratio` 同一批 |
 | `axis_ratio` | 66 | 按圆形绘制；查询/推荐不读该字段（有钉扎测试） | 30 GCl / 27 OCl / 5 PN / 1 Neb / 1 `**` / 1 Other / 1 RfN |
+| `position_angle_deg` | 74 | OpenNGC `PosAng` 原值（度，长轴位置角），43/117 有值；缺失留 `null` + `position_angle_source="unknown"`，不做推算 | 见 `meta.missing.position_angle_deg.designations` |
+| `distance_pc` | 46 | OpenNGC `Pax`（视差，mas）换算 `1000/Pax`，71/117 有值并标 `distance_source="openngc_parallax"`；无 `Pax` 留 `null`，不估算 | 见 `meta.missing.distance_pc.designations` |
 | `zh_name` | 83 | 界面回退 `name_en`；中文名覆盖 34/117 | — |
 | `aliases_en` | 107 | 仅 10 条有英文别名，别名搜索覆盖有限 | — |
+
+- `size_source` 分布：`catalog` 115 / `wds` 1 / `lynga` 1（合计 117）。
+- `position_angle_source` 分布：`openngc` 43 / `unknown` 74。
+- `distance_source` 分布：`openngc_parallax` 71 / `unknown` 46；
+  `distance_uncertainty_pc` 恒为 `null`（OpenNGC 不提供视差误差 σ，
+  不编数字）。Caldwell 目录**本轮仍未提供**：没有本地权威源，不估算、
+  不联网抓取。
+- 坐标实测域：RA `[10.0920°, 351.2017°]`、Dec `[−69.1009°, +69.6794°]`，
+  全部落在 RA ∈ [0°, 360°)、Dec ∈ [−90°, 90°]，无越界、无非有限值
+  （实测值，随星表更新需重算）。
 
 补字段口径：**只填 OpenNGC 为 `null` 的字段**，原值来自公开星表快照
 `mbdsdr_ai/data/dso_supplement.json`（含逐条原始行、`fetched_at`、
@@ -164,11 +176,11 @@ Cstar U-Mag, Cstar B-Mag, Cstar V-Mag, M, NGC, IC, Cstar Names,
 Identifiers, Common names, NED notes, OpenNGC notes, Sources
 ```
 
-测试实际读取的 13 列：
+测试实际读取的 14 列：
 
 ```
 Name, Type, RA, Dec, Const, MajAx, MinAx, B-Mag, V-Mag, M, NGC, IC,
-Common names
+Common names, Pax
 ```
 
 钉扎测试：`mbdsdr_ai/tests/test_dso_catalog.py`
@@ -191,7 +203,8 @@ Common names
 
 `NGC.csv` 中不存在 `M == 102` 的非 `Dup` 行。本项目按历史约定把
 `M102` 映射到 `NGC 5866`（`dso_catalog.json` 中 `source_name == "NGC5866"`、
-`cross_ids == (("ngc", 5866), ("m", 102))`），条目数保持 117。
+JSON `cross_ids == {"ngc": 5866, "ic": null, "m": 102}`；API 层
+`DSOEntry.cross_ids == (("ngc", 5866), ("m", 102))`），条目数保持 117。
 
 钉扎测试：`test_m102_raw_addendum_record`（原始行字段）与
 `test_m102_convention_pinned`（目录映射 + `meta.m102_convention`）。
@@ -236,6 +249,7 @@ python scripts/check_data_licenses.py --list
 | 文件 | license | source |
 |---|---|---|
 | `mbdsdr_ai/data/full_sky_hyg_v41.npz` | CC BY-SA 4.0 | HYG Database v4.1 |
+| `mbdsdr_ai/data/hyg_pm_v41.npz` | CC BY-SA 4.0（HYG v4.1 衍生：pmra/pmdec） | HYG Database v4.1（源 CSV SHA 与主星表 meta 一致） |
 | `mbdsdr_ai/data/dso_catalog.json` | CC-BY-SA-4.0 | OpenNGC |
 | `mbdsdr_ai/data/constellations_iau.json` | CC BY-SA 4.0（连线；中文名 Wikidata CC0，见 `docs/constellations.md` §1.1.1） | Stellarium skyculture modern_iau |
 | `mbdsdr_ai/data/constellation_names_cc0.json` | CC0-1.0 | Wikidata |
@@ -303,6 +317,232 @@ scanned data files: 384
 
 ---
 
+## 3a. 非星表配置数据（声明 vs 实测）
+
+`mbdsdr_ai/data/` 除星表外还有 6 份配置表（卫星链路、卫星剖面、帧布局、
+DVB-S2 BCH/LDPC 表、月面反照率），另有 `desktop/bandplan.json` 频段表。
+下面是逐文件实测值与文档/内嵌声明的对拍。
+
+| 文件 | 声明 | 实测 | 差 |
+|---|---|---|---|
+| `sat_links.json` | 无条数声明；每条带 `source`/`culture`，只含下行 | 8 星 / 9 条链路，全部 `direction=downlink`；卫星级 `source` 8/8、`culture` 8/8；频点 137.1–436.795 MHz | 0 |
+| `sat_profiles.json` | 7 剖面，逐条带 `source` | 7 剖面，`source` 7/7；`baud` 缺 5、`coding` 缺 5（DVB-S2/模拟体制本就不适用） | 0 |
+| `frame_layouts.json` | 无条数声明；逐条 `honesty`；`_note` 解释 `len=-1` 与位级字段 | 5 顶层 = 示例 1（`astu_1_tm_example`，非真实星）+ 通用协议帧 2（`ccsds_tc_classic` 基座 / `ccsds_tc_segmented` 派生）+ 星上遥测 2（`funcube1_ao73_frame` 基座 / `funcube1_ao73_fitter` 派生）；派生共 2 条；`source` 3/5（既有 2 条无 `source`，按红线冻结）；字段字节/位段不重叠；声明 CRC 的布局均可解析 | 0（W91 星覆盖 1 颗 = 达下限，其余待公开规范；NOAA KLM 手册 37.4MB 本环境实测 1.8KB/s，5 分钟时限内不可取得；**规范未给示例帧，FUNcube 布局无法端到端验证，仅通过 schema 校验**） |
+| `dvbs2_bch.json` | 21 模式码 | normal 11 + short 10；short 的 9/10 标 `unavailable` 并带原因（表 5b 全 NA、表 7b 无 q 条目） | 0 |
+| `dvbs2_ldpc_tables.json` | 21 张表 + `source_files.sha256` | 21 = normal 11 + short 10；`n>k>0`、`q>0` 全部成立；短帧缺 9/10 与 BCH 一致 | 0（外部源不可复核，见下） |
+| `moon_albedo_lola_2ppd.npz` | LRO-L-LOLA-4-GDR-V1.0，Public Domain | `albedo` (360,720) float32，范围 [0.1359, 0.4716] | 0 |
+| `desktop/bandplan.json` | 文档无条数声明 | 30 条 bands | — |
+
+口径要点：
+
+1. **`frame_layouts.json` 的 `len=-1` 是哨兵值**，含义为「从该 `offset` 到
+   帧尾的剩余全部字节」，不是长度未知。当前解释器
+   （`mbdsdr_ai/verify_chain.py::extract_fields`）只展开 `name=data` 的字段，
+   其它字段名写 `-1` 会按越界报错。实例：`ccsds_tc_classic` 的 `data`
+   （`offset=5`）从第 6 字节取到帧尾，因此**含帧尾 2 字节 FECF**，取纯数据
+   需去掉末 2 字节。该口径写在文件 `_note` 里，并由
+   `test_negative_len_sentinel_is_documented` 钉住：新增 `len=-1` 字段而
+   `_note` 不解释即红。
+2. **`dvbs2_ldpc_tables.json` 的 `source_files.sha256` 是生成时记录，
+   外部源文件（`ldpc_normal.json` / `ldpc_short.json`）不随仓分发**：
+   本仓只能验证表内容自洽（21 张 = normal 11 + short 10、`n>k>0` 且
+   `q>0`）以及与 BCH 表的短帧缺 9/10 一致；**不能验证与上游同源**。
+   将来把源文件入库、或让生成脚本在构建时校验，再升级为可复核。
+3. **同频不是重复**：`sat_links.json` 的 137.100 MHz 同属 NOAA-19（APT）与
+   METEOR-M N2（LRPT）；`sat_profiles.json` 的 1697 MHz 同属 FY-4A 与
+   FY-4B（LRIT）。`identify_by_freq` 返回完整命中列表，**只取第一条的调用方
+   会漏**；`mbdsdr_ai/tests/test_sat_links.py::test_identify_by_freq_hits_and_empty`
+   钉住「同频共存，诚实并列，不强行裁决」。
+4. **`bandplan.json` 的 30 条与「38 项」不是同一口径**：38 是
+   `tests/test_spectrum_bandplan.py` 的**用例数**（实测 collect 与 run 均 38），
+   与频段条数无关；`bandplan.json` 历史只有 19 条（`4d23308f`）→ 30 条
+   （`a72996fb`）两档，从未有过 38 条。因此两边都不过期，是两件事被混称。
+5. **位级字段口径**：声明 `bit_len` 的字段走 `bit_offset`（以帧首为 0、
+   MSB-first）+ `bit_len` 的位级路径，`type` 须为 `uint`；`bit_offset +
+   bit_len` 超出载荷位数必须报错，**绝不截断或补零**；未声明 `bit_len`
+   的字段仍走原字节路径，旧布局行为不变。`funcube1_ao73_frame` 的 60 个
+   位字段 + 1 个载荷字段按 AMSAT-UK《FUNcube-1 Downlink Data》§4 表逐段
+   累加（头 8bit + 实时遥测 440bit + 载荷 200 字节 = 2048bit），源 PDF 的
+   URL/SHA-256/抓取时间写在条目 `source` 里；文档未给换算系数，故只输出
+   原始计数，单位为空。
+6. **FUNcube 布局的验证边界**：AMSAT-UK《FUNcube-1 Downlink Data》全文
+   只有位宽表，**没有示例帧字节，也没有字段取值示例**（§6「Fitter Message
+   Slot 9 data」为「To be added」），因此该布局**无法用规范样例做端到端
+   验证，仅通过 schema 校验**。测试里的 256 字节帧是字段抽取机制的用例，
+   不是规范样例，不能当验证证据。此结论同步写在 `funcube1_ao73_frame` 与
+   `funcube1_ao73_fitter` 的 `honesty` 字段中。
+7. **验证等级口径（机器字段）**：每个顶层布局必填 `verification`，只允许
+   `schema_only`（仅过结构校验）/ `spec_example`（用规范示例数据逐字段
+   对上）/ `ota`（真实接收数据验证过）；`spec_example` 与 `ota` 必须同时
+   给 `verification_evidence` 证据文件路径，否则加载即报错。`honesty`
+   保留为人读说明，`verification` 才是可机检口径。当前 5 条布局全部为
+   `schema_only`——没有任何一条做过规范示例逐字段对拍或 OTA 验证。
+
+## 3b. Web 产品生成产物（`web/product/build/*.json`）
+
+四个 JSON 都有生成器，不是手写产物；触发链在 `web/product/run_all.py:27-31`
+（`web/product/build/build.py:118-121` 也会重跑前两个）。审计过程只读：
+重跑后已按 sha256 逐文件恢复原字节，产物本身未改。
+
+| 产物 | 生成器 | 输入 |
+|---|---|---|
+| `repo-facts.json` | `build/sync_from_repo.py` | `mbdsdr_ai/core/mcp_server.py`、`tool_registry.py`、`desktop/tokens.py`、`cpp/src/core/tokens.h`、`station.py` 等源码 |
+| `sky-catalog.json` | `build/sync_sky_catalog.py` | `web/product/data/hygdata_v41.csv` + `mbdsdr_ai/skyengine/{stars,constellations}.py` + `mbdsdr_ai/data/dso_catalog.json` + `*_culture.json` |
+| `sat-tracks.json` | `build/sync_sat_tracks.py` | `mbdsdr_ai/sat_tracker.py::_BUILTIN_TLES`（6 条）+ sgp4 2.27 + `celestial_geometry.py` |
+| `astro-golden.json` | `build/gen_astro_golden.py` | `mbdsdr_ai/celestial_geometry.py`（岁差 / 章动 / GMST） |
+
+**生成器输入 → 产物 → 文档**（2026-11-06 实测，只列关键字段；
+`03`/`06`/`07`/`09`/`10` 分别指 `web/product/docs/03-architecture.md`、`web/product/docs/06-compliance.md`、
+`web/product/docs/07-roadmap.md`、`web/product/docs/09-repo-alignment.md`、`web/product/docs/10-sky-catalog.md`）：
+
+| 字段 | 产物 | 输入复核 | 文档声明 |
+|---|---|---|---|
+| 全天星 | 25,792（V ≤ 7.5） | HYG CSV 逐行复点：119,626 行中 25,792 行 | 一致（`03:159`、`03:176`、`06:41`、`07:66`、`README:89`、`10:10`、`10:37`） |
+| 命名星 | 141 | `stars.py` | 一致（`03:176`、`10:15`） |
+| 星座 / 连线 | 27 座 / 115 段 | `constellations.py::CONSTELLATION_LINES` 27 组 | 一致（`03:160`、`03:176`、`07:70`、`10:16`） |
+| DSO | 117 | `dso_catalog.json.objects` 117 条 | 一致（`03:176`、`07:70`、`10:17`） |
+| HYG SHA | `eb086d46…` | CSV 实测 sha256 与 `data/hygdata_v41.sha256` 三方同值 | 一致 |
+| 工具域 | 14（冻结 10 + Python 扩展 4） | `mcp_server.py` 两个 domain 汇总 dict | **文档无声明**（红线「不硬编码能力数字」，`09:107`；仅 `VERIFY-REPORT.md:6` 自动写出） |
+| 工具→域 | 82 | `mcp_server.py::_TOOL_DOMAIN` 82 条 | 文档无声明（同上） |
+| 写工具模式 | 82 | `tool_registry.py::WRITE_TOOL_NAME_PATTERNS` 82 条 | 一致（`09:79`，自动生成页）；手写页无声明 |
+| ControlHub 端口 | 50732 | `cpp/src/core/tokens.h:1422` | 一致（`09:62` 自动生成；`wiki/faq.md:43`） |
+| 时间倍率 | 5 档 | 仓库时间引擎常量 | 文档无声明（仅自动报告 `VERIFY-REPORT.md:7`） |
+| 默认站点 | 0.0, 0.0 / trusted=false | `station.py` 守卫 | 一致（`09:105`） |
+| 卫星轨迹 | 6 星 × 481 采样 @ 90 s | `_BUILTIN_TLES` 6 条；481 = 2×240+1 | 文档无声明（仅自动报告 `VERIFY-REPORT.md:18`） |
+| 天文金标准 | 24 例 | `celestial_geometry.py` | 文档无声明（仅自动报告 `VERIFY-REPORT.md:19`） |
+
+**产物是否被手改**：`git log -p` 逐提交看，产物变更只随生成器或输入变化。
+未发现「只改产物、不改脚本/输入」的手改。
+
+**单独记一条事故形态**：`16f075f3` 曾把一份**落后于输入的旧产物**入库
+（`generatedAt` 00:42:04、attribution 缺 supplement 段），`a5d062e8` 已撤回。
+「产物落后于输入」是生成物最容易复发的事故：脚本没改、输入改了、产物忘了重跑，
+常规代码走查看不出来，只有重跑比对能发现。
+
+**长期守卫（`--check`，返回码非 0 即漂移）**：
+
+```powershell
+python web/product/tests/verify_build_json.py --check
+```
+
+脚本先把 10 个输出按 sha256 备份到 `.build-json-backup/`（manifest + 原字节 +
+`READY` 哨兵，目录已 gitignore）→ 重跑四个生成器（与 `run_all.py:27-31`
+同一条链）→ 把豁免字段替换为占位符后**逐字节比对** → `finally` 按备份写回并
+校验 sha。豁免字段只有：`repo-facts.json` 的 `generatedAt` / `repo.head`、
+`sky-catalog.json` 的 `meta.generatedAt`，以及自动生成文档里的
+「生成时间 / 仓库基线」（同一戳的文本形态）。返回码 `0` = 一致，
+`1` = 生成器失败或漂移，`2` = 备份/恢复失败；**不联网**，星表读本地
+`data/hygdata_v41.csv`。
+**进程级恢复**：若中途被 kill（`finally` 不会执行），备份目录会连同 `READY`
+留在磁盘；下次运行会先自动恢复再继续检查，也可手工执行
+`python web/product/tests/verify_build_json.py --restore`。
+2026-11-06 实测：正向 10/10 一致，本机约 2 秒；手工往 `sat-tracks.json`
+注入一个空格 → 返回 1 并打印 DRIFT；`--simulate-crash`（仅手工显式传参，
+`--check` 路径不会触发）在第一个生成器后硬退出 → 返回 137、3 个文件已变脏、
+`READY` 在位；`--restore` 后 10 个文件 sha 全部回到原值、备份目录清空；
+再跑 `--check` 也能先自动恢复。
+`web/product/tests/verify_product.py` 另钉内容红线：`starCount>10000`、HYG 许可/SHA、
+`notVerified` 条数、`satCount`/`count` 下限、`caseCount≥6` 且事实源为
+`celestial_geometry.py`。`build/astro-golden.json` 与
+`build/gen_astro_golden.py` 已作为同一笔提交 `f4ef0d13` 入库（两者必须同进
+同出，缺一复现链断裂），入库后重跑产物字节一致。
+
+**天文框架跨语言对拍（JS ↔ Python）**：
+
+```powershell
+node web/product/tests/astro_selftest.js
+```
+
+纯 Node（无 npm 依赖、不联网、不需要浏览器）。它与 Python 生成器读**同一份**
+`build/astro-golden.json`；样本是 `gen_astro_golden.py` 里固定的
+6 JD × 4 站 × 6 个 RA/Dec 参考方向 = 24 case / 144 向量
+（**固定参考方向，不是 HYG 星表行抽样**；两侧吃同一批输入，不存在各挑各的
+样本）。断言：GMST、P/N/Mpn/Rf/M/Pinv 与 dpsi/deps/eps，以及
+horizon / dateHorizon / ofDate / temeToJ2000 四类向量；容差为矩阵 `1e-11`、
+向量 `1e-10`、GMST `1e-8` 度；另钉章动 `|dpsi| ∈ (0.1″, 30″)` 与总矩阵保长
+（`1e-10`）。2026-11-06 实测 `worst 3.33e-16 (horizon 2461500/40.7 ra=300[2])`
+→ **一致**，距向量容差还有约 5 个数量级。前端与 selftest 已作为同一笔提交
+`3d0735e5` 入库。
+
+**现行状态（2026-11-06，不是待办）**：这条对拍目前是**手动运行**
+（`node web/product/tests/astro_selftest.js`），因为 `run_all.py` /
+`scaffold.py` / `index.html` / `verify_product.py` 四处接线在工作区仍是别线
+在途（`M`），HEAD 里没有。解除条件：这四处随所属线落库后，改由 `run_all.py`
+的第 4 步（金标准）与第 10 步（selftest）驱动，本节改为「全链自动」；接线细节与
+验收输出见 `docs/pending-patches/2026-11-06-handoff-astro-wiring.md`。
+
+## 3c. 生成物漂移守卫盘点（2026-11-06）
+
+判定口径：只看「生成器或输入发生变更、产物没重跑」这类漂移能否被现有守卫抓到；
+手改产物后再跑生成器不算守卫覆盖。
+
+| 生成物 | 生成器 / 触发 | 现有守卫 | 缺口 | 风险 |
+|---|---|---|---|---|
+| `web/product/build/*.json` + `src/05`、`src/12`、`src/13`、`docs/09`、`docs/10`、`data/hyg*.sha256` | `sync_from_repo.py` / `sync_sky_catalog.py` / `sync_sat_tracks.py` / `gen_astro_golden.py`；`run_all.py` 第 1–4 步 | `tests/verify_build_json.py --check`：重跑→归一→逐字节，含备份/恢复 | 无 | 低 |
+| `web/product/index.html` | `build/scaffold.py`（第 5 步） | `verify_product.py` 只查脚本顺序 / DOM id | 手改或未重跑无字节比对 | 中 |
+| `web/product/src/70-docs-data.js`、`dist/index.html` | `build/build.py`（第 7 步） | `verify_product.py` 只查 dist 存在 + DOM | 文档改了没重 build → 70 数据陈旧 | 中 |
+| `web/product/docs/wiki/capabilities/*`、`glossary`、`faq`、`scenarios`、`README.en/ja`、`08` | `build/gen_docs.py`（第 6 步） | `verify_product.py` 只校能力页集合==事实源、断链 | 正文漂移无守卫 | 中高 |
+| `docs/learn/decoder-capability-matrix.md` | `scripts/decoder_capability_report.py --write` | `tests/test_decoder_capability_matrix.py` 逐字比对 | 无；当前工作区因未提交输入改动而红 | 低 |
+| `docs/settings-inventory.md` | `scripts/settings_inventory.py --write` | `--check` + 测试 | 无；当前因桌面线在途输入而红 | 低-中 |
+| `docs/mcp_tools.md` 生成块 | `scripts/gen_mcp_tools_doc.py` | `--check` + `tests/test_mcp_tools_doc.py`（2026-11-06 新增） | 已补 | 低 |
+| `mbdsdr_ai/data/xingguan_chinese.json` | `build_constellation_data.py`（需 `D:\mbdsdr\reference\stellarium`） | `meta.source_files.*.sha256` 快照钉 + `test_xingguan_source_snapshot_pins_frozen`；reference 在机时另有 `test_source_files_sha_traceable` | 不能离线重跑；上游快照变了只能在 reference 在机时发现 | 中 |
+| `mbdsdr_ai/data/xingguan_star_names_zh.json` | `build_xingguan_star_names.py`（输入：上述文件 + `star_names.zh_CN.fab`） | `meta.source_files.members.sha256` 对拍随仓输入（`test_xingguan_star_names_members_pin_matches_repo_input`）+ payload 摘要 + 快照钉 | 见下方残余风险 | 中 |
+| `mbdsdr_ai/data/dso_catalog.json` 等 | `build_dso_catalog.py`（需 `reference/openngc`） | 源 SHA + payload 摘要自洽（`test_dso_catalog.py`） | 不能离线重跑 | 中 |
+| `mbdsdr_ai/data/full_sky_hyg_v41.npz` 等 | 对应 builder | `test_star_catalog.py`：源 SHA + 摘要 + 篡改拒绝 | 不能重跑 | 中 |
+| `docs/perf-evidence/*.json` | `scripts/perf_probe_deep.py` 等（手动测量） | **无，且不应加重跑守卫**：机器/工具链相关，**证据快照，不可确定性复现** | 不适用 | 低 |
+| `docs/source-pin-ratchet-baseline.json` | `scripts/audit_source_text_pins.py` 快照 | `tests/test_source_pin_ratchet.py` 棘轮 | 只抓增长，不抓下降 | 低 |
+
+**挂起项（接手条件写死）**：`gen_docs.py` 正文漂移守卫：待 `scaffold.py` /
+`gen_docs.py` / `index.html` / docs 四处接线落库后补，接手条件=`git status`
+对这四个路径为空且 `run_all.py` 已驱动。接线线在途，别抢。
+
+## 3d. 生成物对账统一入口（2026-11-13）
+
+§3c 判的是「有没有守卫」，本节回答「跑一次就知道现在同步没有」。统一入口
+`python scripts/check_generated_artifacts.py`：`--list` 看登记表与豁免理由，
+`--changed` 只查输入有改动的生成物，`--json` 给闸门解析。
+
+- 判据是**重跑生成器、比对产物**（`--check` 形态；只能整篇写盘的走
+  「快照→重跑→比对→还原」；`docs/error-catalog.md` 无独立脚本，按 `ERRORS`
+  重建表行逐行对），不是人眼看内容对不对；
+- 自动闸门挂在 `scripts/release_check.py` 的 `gen_reconcile` 步骤（发版前，
+  约 3 秒）；**不挂 pre-commit**——钩子变慢会诱发 `--no-verify`（既有裁定）；
+- 受查 6 项：shortcuts / mcp_tools / settings_inventory / incident_card_anchors /
+  decoder_matrix / error_catalog；豁免 6 项（运行时审计报告、星文化快照、
+  perf 证据、棘轮基线、时点报告、前端文档构建链），理由逐条写在脚本 `EXEMPT`；
+- 首跑实测（HEAD `9c287c66`）：**1 个生成物不同步**——`docs/error-catalog.md`
+  有 5 行（`bad_field` / `bad_param` / `bad_parameter` / `invalid_arguments` /
+  `missing_required_params`）的文案与建议落后于 `ERRORS`，其余 5 项一致。
+  这 5 行已按模块重建，复查全绿（历史记录：2026-11-13 于 `9c287c66` 首跑后复查，未在现树复核）。
+
+**xingguan 源快照钉逐项**（本轮补的是「离线可验的那一段」，不是重跑守卫）：
+
+| 产物 | 生成器 | 输入源 | 现文件里的可校验字段 | 缺什么钉 | 补钉后能拦哪类漂移 |
+|---|---|---|---|---|---|
+| `xingguan_chinese.json` | `build_constellation_data.py` | `reference/stellarium/skycultures/chinese/{index.json, star_names.zh_CN.fab, description.md}` + HYG v4.1 | `meta.source_files.{index,star_names,description}.sha256`、`meta.data_sha256`、`region_count` / `yuan_count` / `xiu_count` / 各 mapped 计数 | 上游快照 SHA 只写在产物里，没有随仓常量锁 | 静默改写产物内的快照 SHA、改动 payload（`data_sha256`）、reference 在机时上游文件换版 |
+| `xingguan_star_names_zh.json` | `build_xingguan_star_names.py` | 上述 `xingguan_chinese.json` + `star_names.zh_CN.fab` | `meta.source_file_sha256`、`meta.source_files.members.sha256`、`meta.data_sha256`、计数字段 | 无（`members` 已有离线对拍；2026-11-29 起源快照在 `.gitattributes` 里 `-text` 冻结 LF，消除 Windows CRLF / Linux LF 的指纹分叉） | 区域输入改了而 names 没重跑（测试已拦）、payload 被改、计数与成员集合不一致（loader 抛 `ConstellationIntegrityError`） |
+
+**反证（2026-11-06 实测，三项）**：
+
+- S1 改一个区域数值、names 不重跑 → **红**（`xingguan_chinese.json 已变但 xingguan_star_names_zh.json 未重跑`）。
+- S3 静默改写产物里的上游快照 SHA → **红**（`description 源快照钉被改动`）。
+- S2 同时改输入 + `members` 钉 + `data_sha256`、但不重跑 payload → **绿**。这是**残余风险**：
+  纯 SHA 钉无法区分「一整套钉都一致地改」与「真的重跑」；只有「重跑生成器并逐字节比对」能拦。
+  本线不宣称覆盖 S2；若以后要拦，只能加重跑守卫（需 `reference/` 在机）。
+- 条件覆盖：`test_source_files_sha_traceable` 在 `reference/` 缺失时 skip（只锁产物内记录值，不验上游实体）。
+
+复跑：
+
+```powershell
+python -m pytest mbdsdr_ai/tests/test_constellations_data.py -q -k "source_snapshot_pins or members_pin"
+```
+
+`docs/perf-evidence/*.json` 是带时间/机器/工具链条件的**证据快照**（`conditions` 里写明
+CPU、Qt offscreen、同机负载），不同次运行数值本就不同。**不要**给它加重跑/逐字节守卫，
+否则只会对合法波动报警；验收时只引用，不重算。
+
+---
+
 ## 4. 已知边界
 
 - 星表覆盖只到 V ≤ 9.0（`CATALOG_DEPTH_MAG`）。`select_for_view` 收到更深
@@ -327,4 +567,9 @@ python scripts/check_data_licenses.py
 python scripts/check_data_licenses.py --list
 python scripts/check_data_licenses.py --probe
 python -m pytest tests/test_data_licenses.py -q
+# 3a) 帧布局哨兵口径 + 链路同频并列
+python -m pytest mbdsdr_ai/tests/test_sat_profile.py mbdsdr_ai/tests/test_sat_links.py -q
+# 3b) Web 产物复现：重跑生成器，豁免 generatedAt / repo.head 后逐字节比对
+python web/product/tests/verify_build_json.py --check
+git diff --stat -- web/product/build
 ```

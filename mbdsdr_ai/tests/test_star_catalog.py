@@ -239,7 +239,9 @@ def test_count_below_is_layer_boundary(catalog):
 # ---------------------------------------------------------------------------
 def test_limit_matches_star_draw_baseline():
     for bortle in range(0, 10):
-        baseline = 6.5 - 0.35 * max(0, int(bortle) - 3)
+        # 与 stars.naked_eye_limit_mag 同一线性律（Bortle 3 = 6.5，逐档 -0.35，
+        # 暗空段不再截断；P1-46）。
+        baseline = 6.5 - 0.35 * (int(bortle) - 3)
         assert sc.naked_eye_limit_mag(bortle) == pytest.approx(baseline)
         # 宽视场必须回到同一条基线，不立第二套阈值。
         assert sc.limit_magnitude(120.0, bortle) == pytest.approx(baseline)
@@ -261,9 +263,12 @@ def test_limit_magnitude_monotone_and_bounded():
 
 def test_limit_magnitude_bortle_monotone():
     vals = [sc.limit_magnitude(120.0, b) for b in range(0, 10)]
-    assert all(b <= a for a, b in zip(vals, vals[1:])), \
-        "Bortle 越差极限星等只能更低"
-    assert vals[0] == vals[3]  # 与 star_draw 一致：<=3 都按 6.5 处理
+    # Bortle 越差极限星等只能更低，且 1..9 必须**严格**下降（P1-46：旧实现
+    # 用 max(0, bortle-3) 把 Bortle 1/2/3 夹成同一个 6.5，暗空段星数完全相同）。
+    assert all(b < a for a, b in zip(vals, vals[1:])), \
+        "Bortle 越差极限星等只能更低，不能出现相同档"
+    assert vals[3] == pytest.approx(6.5)
+    assert vals[1] == pytest.approx(7.2)
 
 
 def test_extinction_vector_matches_scalar():
@@ -283,7 +288,10 @@ def test_effective_limit_increases_with_altitude():
 # 视场选择
 # ---------------------------------------------------------------------------
 def _assert_selection_invariants(sel, center_az, center_alt, fov, margin=1.0):
-    assert np.all(sel.alt_deg >= 0.0)
+    # 地平门取 _HORIZON_GATE_DEG（−0.6°）而非 0°：绘制层按视高度落笔
+    # （地平处大气折射约 34′），与 DSO 层同口径。断言跟随生产常量，
+    # 改门时这里自动同步（旧断言 alt>=0 是 −0.6° 门落地前的滞后）。
+    assert np.all(sel.alt_deg >= sc._HORIZON_GATE_DEG - 1e-9)
     assert np.all(sel.eff_mag <= sel.limit_mag + 1e-9)
     assert sel.requested_limit_mag == pytest.approx(
         sc.limit_magnitude(sel.fov_deg, sel.bortle))
@@ -318,11 +326,34 @@ def test_selection_order_faint_to_bright(catalog):
 
 
 def test_selection_uses_existing_coordinate_chain(catalog):
+    """批量选择的 az/alt 必须等于既有单星链（含恒星自行传播）。
+
+    ``select_for_view`` 的 az/alt 已含 J2000→观测时刻的自行；参考链若只做
+    ``j2000_to_altaz`` 会漏掉这步，低自行星看不出来、高自行星（如天狼星）
+    会差到角秒级。这里用同一份自行表复算，断言仍按 1e-6 度钉死。
+    """
+    from mbdsdr_ai.skyengine.proper_motion import (
+        load_pm_table,
+        pm_for_hyg_ids,
+        propagate_vectors_many,
+    )
+
     sel = sc.select_for_view(GS, JD, 180.0, 45.0, 60.0, bortle=3)
     assert len(sel) > 0
+    pm_table = load_pm_table()
     for i in (0, len(sel) // 2, len(sel) - 1):
-        v = j2000_to_altaz(vec_from_radec(float(sel.ra_deg[i]),
-                                          float(sel.dec_deg[i])), GS, JD)
+        ra = float(sel.ra_deg[i])
+        dec = float(sel.dec_deg[i])
+        v = vec_from_radec(ra, dec)
+        if pm_table is not None:
+            pmra, pmdec = pm_for_hyg_ids(
+                np.asarray([sel.hyg_id[i]], dtype=np.int64), pm_table)
+            v = propagate_vectors_many(
+                np.asarray([v], dtype=float),
+                np.asarray([ra], dtype=float),
+                np.asarray([dec], dtype=float),
+                pmra, pmdec, JD)[0]
+        v = j2000_to_altaz(v, GS, JD)
         az, alt = azalt_from_vec(v)
         assert sel.az_deg[i] == pytest.approx(az, abs=1e-6)
         assert sel.alt_deg[i] == pytest.approx(alt, abs=1e-6)

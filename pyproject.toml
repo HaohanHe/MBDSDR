@@ -4,15 +4,16 @@
 # 等独立入口脚本与 tests/ 不进包。硬依赖只列主包导入链必需（numpy/scipy/
 # requests），其余第三方按功能面进 optional-dependencies 分组，
 # 依赖对账由 tests/test_pyproject_packaging.py 双向钉住。
-# 版本与 cpp/CMakeLists.txt 的 project(mbdsdr VERSION x.y.z) 对齐，
-# tests/test_pyproject_packaging.py 钉住一致性与依赖对账。
+# 版本单一事实源为 mbdsdr_ai/VERSION：本文件用 setuptools dynamic 读取，
+# cpp/CMakeLists.txt 用 file(READ) 读取，Python 侧由 mbdsdr_ai/version.py 读取。
+# tests/test_pyproject_packaging.py 钉住派生关系，禁止再写死版本字面量。
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mbdsdr-ai"
-version = "0.2.0"
+dynamic = ["version"]
 description = "MBDSDR AI 智能体内核：LLM 工具面 / 工作流引擎 / 协议解码（AI-defined SDR）"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -39,11 +40,33 @@ dependencies = [
 # classic osmocom librtlsdr builds lack (AttributeError on RtlSdr()).
 hardware = ["pyserial", "pyrtlsdr<0.4", "pylibiio", "pyvisa", "sounddevice"]
 satellite = ["sgp4", "skyfield", "jplephem", "astropy"]
+# product.cbor 元数据（可选增强）：satdump_integration 已做 try/except 降级，
+# 缺 cbor2 只少「按 product.cbor 的 images 清单精确取图」，仍走文件名规则。
+satdump = ["cbor2>=5.0"]
+# viz：matplotlib 只在出图路径按需 import —— orbit_determination.py:1245/1292
+# 与 sdr_tools.py:4219 均在函数内 try/except ImportError，缺它时工具返回
+# 「未安装，不伪造图片」；另有 sky_plot 等函数内直接 import，缺包时仅该次调用
+# 报 ImportError，不影响主包导入。psutil 在 core/controller.py:1687 与
+# hal_enhanced.py:183 的 try/except 里读 CPU/内存，缺失只让对应字段留空。
 viz = ["matplotlib", "Pillow", "psutil"]
 desktop = ["PySide6"]
 llm = ["tiktoken"]
+# net：zstandard 仅在 baseband_io.py:687/757 的压缩读写分支内导入，缺失时抛
+# OSError 明说需要该包（不拿裸数据冒充压缩流）；websocket 面缺包只废长连接。
 net = ["websocket-client", "websockets", "zstandard"]
+# http：requests/urllib3 的可选加速与 TLS 后端（urllib3.response 与
+# urllib3.util.request 里 brotli 是 try/except ImportError，urllib3.contrib.pyopenssl
+# 的 cryptography 同理）。缺失时自动退回 gzip / 内置 ssl，不阻断任何请求。
+http = ["brotli", "cryptography"]
 configs = ["PyYAML"]  # frame_layout_tool 布局表 YAML 面（可选，缺失显式报错）
+# time_format.py 的 Windows 本地时区回退用 dateutil.tz（tzwinlocal/tzlocal），
+# try/except 降级；缺它只废该回退路径，不影响主包导入。
+timezone = ["python-dateutil"]
+# pointing：星点解算只在 sky_solve.py 的函数内探测（import tetra3 被
+# try/except ImportError 包住），缺失时 solver_status() 返回
+# available=False 并给出原因，ASTAP 外部可执行文件仍可用；因此是可选
+# 依赖，不进核心依赖。
+pointing = ["tetra3"]
 test = ["pytest"]
 
 [project.urls]
@@ -52,9 +75,33 @@ Repository = "https://github.com/mbdsdr/mbdsdr"
 [project.scripts]
 mbdsdr-ai = "mbdsdr_ai.core.cli:main"
 
+[tool.setuptools]
+# NOTICE 引用的 GPL/LGPL 全文必须进入 wheel 的 dist-info/licenses/ 与 sdist；
+# 只靠 setuptools 默认的 LICENSE/NOTICE 匹配会漏掉 third_party_licenses/。
+license-files = [
+    "LICENSE",
+    "NOTICE.md",
+    "LICENSING.md",
+    "third_party_licenses/*.txt",
+]
+
 [tool.setuptools.packages.find]
 include = ["mbdsdr_ai*"]
 exclude = ["mbdsdr_ai.tests*"]
 
 [tool.setuptools.package-data]
-mbdsdr_ai = ["locale/*.json", "data/*.json", "data/*.npz"]
+mbdsdr_ai = ["locale/*.json", "data/*.json", "data/*.npz", "VERSION"]
+
+[tool.setuptools.dynamic]
+version = {file = "mbdsdr_ai/VERSION"}
+
+# 从仓库根跑 pytest 时的收集边界：仓库里可能残留一份 sdist 解压目录
+# （文件名形如 mbdsdr_ai-<版本>/，内含整套旧 tests/），同名模块会顶掉真测试，
+# 实测 499 个 import file mismatch，把权威全量直接打断在收集阶段。
+# 显式排除非源码树；其余保留 pytest 默认 norecursedirs 口径。
+[tool.pytest.ini_options]
+norecursedirs = [
+    "mbdsdr_ai-[0-9]*",
+    "*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules",
+    "venv", "{arch}", "cpp/build", "cpp/build-local", "cmake-build-*",
+]

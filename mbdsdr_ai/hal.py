@@ -22,6 +22,28 @@ MBDSDR AI - 硬件抽象层（HAL）
 - RX/TX 能力由设备能力标志决定
 - 无硬件时显式未连接，绝不降级模拟
 - 嵌入式部署（树莓派/Jetson/ARM）自动检测并优化
+
+双栈边界（与 :mod:`mbdsdr_ai.sdr_backend` 的分工）
+---------------------------------------------------
+* **产品接收（RX）走 ``sdr_backend``**：桌面/CLI/Web 的连续接收、频谱、解调、
+  录制、设备占用与热插拔都在那里统一实现，生命周期是长连接 + 环形缓冲。
+* **产品发射（TX）走本模块（HAL）**：``HardwareManager`` 打开设备后，由
+  ``TxSession`` 在 ``tx_guard`` 授权上下文内调用 ``write_tx`` 发短促波形。
+* 原因：接收链与发射链的生命周期、线程模型、失败语义完全不同。把 TX 塞进
+  桌面接收后端会让「播放/录制/频谱」线程与发射授权门互相纠缠；而 HAL 只负责
+  「打开一台能发的设备 + 按授权写流」，边界更窄、更容易审计。
+* 注意：``sdr_backend`` 里少数具体后端（HackRF/PlutoSDR/USRP）仍保留
+  ``write_tx``，那是驱动级直写能力，且同样先过 ``tx_guard``；它不是产品发射
+  入口，工具面一律经 ``HardwareManager``。
+* 两个栈必须同口径的字段：
+  - 设备身份：``driver`` 采用 ``soapy_<driver>``，序列号原样保留；稳定身份键
+    统一由 :func:`mbdsdr_ai.device_identity.device_identity_key` 生成
+    （``driver|serial:<sn>``）。
+  - 采样率：单位 Hz；默认值 RX 为 ``sdr_status.DEFAULT_SAMPLE_RATE_HZ``
+    （2.4 MS/s），TX（HAL）沿用历史默认 2.048 MS/s。默认值可以不同，**单位与
+    下发语义必须一致**：显式设置时一律按 Hz 原样下发，不接受 MHz 或档位编号。
+  - 增益：单位 dB（含小数，不是十分之一 dB），默认值只是初始目标，最终以
+    设备回读/接受值为准。
 """
 
 import numpy as np
@@ -85,6 +107,9 @@ class SDRBackendBase(ABC):
         self._rx_stream = None
         self._tx_stream = None
         self._center_freq = 100e6
+        # TX 侧沿用 HAL 的历史默认 2.048 MS/s：这是发射链的既有默认行为，
+        # 与 RX 的 2.4 MS/s 默认值不同不等于口径不一致——两边单位都是 Hz，
+        # 显式设置时都按 Hz 原样下发。改默认值属于行为变更，先不动。
         self._sample_rate = 2.048e6
         self._gain = 30.0
         self._running = False
@@ -179,15 +204,24 @@ class SoapySDRBackend(SDRBackendBase):
     }
 
     def list_devices(self) -> List[DeviceInfo]:
-        """通过 SoapySDR 列出所有可用设备。"""
+        """通过 SoapySDR 列出所有可用设备。
+
+        身份口径（唯一事实源 ``mbdsdr_ai/device_identity.py``，与
+        ``device_manager.DeviceInfo.has_stable_identity`` 同口径）：稳定身份
+        只取序列号这类跟着设备走的唯一事实；label 仅作显示；枚举下标是
+        「这一次的位置」，拔插/换口就会变，不能当身份。旧写法拿
+        ``f"{driver}-{i}"`` 兜底：两台同 driver 设备交换枚举顺序后名字互换，
+        按名字挑选设备的流程会连到另一台物理设备。缺序列号的条目仍在列表
+        里可见，但标为不可用并给出可归因提示，绝不静默生成伪身份。
+        """
         devices = []
         try:
             import SoapySDR
             results = SoapySDR.Device.enumerate()
-            for i, result in enumerate(results):
+            for result in results:
                 driver = result.get("driver", "unknown")
-                serial = result.get("serial", "")
-                name = result.get("label", f"{driver}-{i}")
+                serial = str(result.get("serial") or "").strip()
+                label = str(result.get("label") or "").strip()
 
                 rx_range = self.RANGE_MAP.get(driver, (0.0, 0.0))
                 tx_capable = driver in ("hackrf", "plutosdr", "bladerf", "lime", "uhd", "redpitaya")
@@ -203,6 +237,28 @@ class SoapySDRBackend(SDRBackendBase):
                 if rx_range[1] > 300e6:
                     caps.append("uhf")
 
+                if serial:
+                    # 有稳定身份：显示名优先用 label（仅作显示）；缺 label
+                    # 时用「驱动+序列号」——序列号跟着设备走，枚举顺序变了
+                    # 名字不变。
+                    name = label or f"{driver} {serial}"
+                    is_available = True
+                    description = self.DRIVER_MAP.get(driver, driver)
+                else:
+                    # 缺稳定身份：不拿枚举下标或可改 label 造身份。设备仍
+                    # 可见，但标不可用并说清原因；按名选择的流程不得把它当
+                    # 可选设备。
+                    name = label or self.DRIVER_MAP.get(driver, driver)
+                    is_available = False
+                    description = (
+                        f"{self.DRIVER_MAP.get(driver, driver)}："
+                        "枚举未给出序列号，身份不可分辨；"
+                        "为防止按枚举下标连错设备，本条不参与连接选择。"
+                    )
+                    logger.warning(
+                        "SoapySDR 设备缺序列号，身份不可分辨，标为不可用："
+                        "driver=%s label=%r", driver, label)
+
                 devices.append(DeviceInfo(
                     name=name,
                     driver=f"soapy_{driver}",
@@ -212,8 +268,8 @@ class SoapySDRBackend(SDRBackendBase):
                     tx_range=tx_range,
                     sample_rates=[2e6, 4e6, 8e6, 10e6, 20e6],
                     capabilities=caps,
-                    is_available=True,
-                    description=self.DRIVER_MAP.get(driver, driver),
+                    is_available=is_available,
+                    description=description,
                 ))
         except ImportError:
             logger.info("SoapySDR 未安装，列出已知设备类型")
@@ -270,44 +326,59 @@ class SoapySDRBackend(SDRBackendBase):
         self._running = False
         logger.info("设备已断开")
 
-    def set_frequency(self, freq_hz: float):
+    def set_frequency(self, freq_hz: float) -> bool:
+        """下发接收频率；返回硬件是否真的接受（未连接时只记目标值）。"""
+        if not self._device:
+            self._center_freq = freq_hz
+            return True
+        SoapySDR = _import_soapy()
+        if SoapySDR is None:
+            logger.warning("SoapySDR 未安装，无法下发频率")
+            return False
+        try:
+            self._device.setFrequency(SoapySDR.SOAPY_SDR_RX, 0, freq_hz)
+        except Exception as e:
+            logger.warning(f"设置频率失败: {e}")
+            return False
         self._center_freq = freq_hz
-        if self._device:
-            SoapySDR = _import_soapy()
-            if SoapySDR is None:
-                logger.warning("SoapySDR 未安装，无法下发频率")
-                return
-            try:
-                self._device.setFrequency(SoapySDR.SOAPY_SDR_RX, 0, freq_hz)
-            except Exception as e:
-                logger.warning(f"设置频率失败: {e}")
+        return True
 
-    def set_sample_rate(self, rate_hz: float):
+    def set_sample_rate(self, rate_hz: float) -> bool:
+        """下发采样率；返回硬件是否真的接受。"""
+        if not self._device:
+            self._sample_rate = rate_hz
+            return True
+        SoapySDR = _import_soapy()
+        if SoapySDR is None:
+            logger.warning("SoapySDR 未安装，无法下发采样率")
+            return False
+        try:
+            self._device.setSampleRate(SoapySDR.SOAPY_SDR_RX, 0, rate_hz)
+        except Exception as e:
+            logger.warning(f"设置采样率失败: {e}")
+            return False
         self._sample_rate = rate_hz
-        if self._device:
-            SoapySDR = _import_soapy()
-            if SoapySDR is None:
-                logger.warning("SoapySDR 未安装，无法下发采样率")
-                return
-            try:
-                self._device.setSampleRate(SoapySDR.SOAPY_SDR_RX, 0, rate_hz)
-            except Exception as e:
-                logger.warning(f"设置采样率失败: {e}")
+        return True
 
-    def set_gain(self, gain_db: float, stage: str = ""):
+    def set_gain(self, gain_db: float, stage: str = "") -> bool:
+        """下发增益；返回硬件是否真的接受。"""
+        if not self._device:
+            self._gain = gain_db
+            return True
+        SoapySDR = _import_soapy()
+        if SoapySDR is None:
+            logger.warning("SoapySDR 未安装，无法下发增益")
+            return False
+        try:
+            if stage:
+                self._device.setGain(SoapySDR.SOAPY_SDR_RX, 0, gain_db, stage)
+            else:
+                self._device.setGain(SoapySDR.SOAPY_SDR_RX, 0, gain_db)
+        except Exception as e:
+            logger.warning(f"设置增益失败: {e}")
+            return False
         self._gain = gain_db
-        if self._device:
-            SoapySDR = _import_soapy()
-            if SoapySDR is None:
-                logger.warning("SoapySDR 未安装，无法下发增益")
-                return
-            try:
-                if stage:
-                    self._device.setGain(SoapySDR.SOAPY_SDR_RX, 0, gain_db, stage)
-                else:
-                    self._device.setGain(SoapySDR.SOAPY_SDR_RX, 0, gain_db)
-            except Exception as e:
-                logger.warning(f"设置增益失败: {e}")
+        return True
 
     def setupStream(self, direction: str = "RX", format: str = "CF32",
                     channels: Optional[List[int]] = None) -> bool:
@@ -568,8 +639,11 @@ def detect_embedded_platform() -> Dict[str, Any]:
         if "BCM" in cpuinfo or "Raspberry Pi" in cpuinfo:
             info["is_embedded"] = True
             info["platform_name"] = "raspberry_pi"
-    except Exception:
-        pass
+    except Exception as e:
+        # 读不到 /proc 不等于「不是树莓派」，原因要带回调用方，别让两者等同。
+        logger.debug("读 /proc/cpuinfo 失败：%s: %s", type(e).__name__, e)
+        info.setdefault("detection_notes", []).append(
+            f"/proc/cpuinfo 不可读（{type(e).__name__}）：未判定是否树莓派")
 
     # 检测 Jetson
     try:
@@ -579,8 +653,10 @@ def detect_embedded_platform() -> Dict[str, Any]:
             info["is_embedded"] = True
             info["platform_name"] = "jetson"
             info["gpu_available"] = True
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("读 /proc/device-tree/model 失败：%s: %s", type(e).__name__, e)
+        info.setdefault("detection_notes", []).append(
+            f"/proc/device-tree/model 不可读（{type(e).__name__}）：未判定是否 Jetson")
 
     # 检测 Windows ARM
     if platform.system() == "Windows" and platform.machine() == "ARM64":
@@ -733,7 +809,14 @@ class HardwareManager:
             self.last_tx_error = "采样率未知，无法生成 CW 时间轴"
             self.last_tx_code = "capability_unknown"
             return False
-        self._active_backend.set_frequency(freq_hz)
+        applied = self._active_backend.set_frequency(freq_hz)
+        if applied is False:
+            self.last_tx_error = (
+                getattr(getattr(self._active_backend, "status", None), "error", "")
+                or f"发射频率 {freq_hz / 1e6:.6f} MHz 未落到硬件，已拒绝发射"
+            )
+            self.last_tx_code = "tx_set_frequency_failed"
+            return False
         n = int(rate * duration_sec)
         t = np.arange(n) / rate
         iq = amplitude * np.exp(2j * np.pi * 0 * t)  # 零中频CW
@@ -772,7 +855,14 @@ class HardwareManager:
             self.last_tx_error = "当前设备不支持 TX 或未连接"
             self.last_tx_code = "no_tx_backend"
             return False
-        self._active_backend.set_frequency(freq_hz)
+        applied = self._active_backend.set_frequency(freq_hz)
+        if applied is False:
+            self.last_tx_error = (
+                getattr(getattr(self._active_backend, "status", None), "error", "")
+                or f"发射频率 {freq_hz / 1e6:.6f} MHz 未落到硬件，已拒绝发射"
+            )
+            self.last_tx_code = "tx_set_frequency_failed"
+            return False
         peak = float(np.max(np.abs(iq_samples))) + 1e-12
         scaled = amplitude * iq_samples / peak
         with tx_authorization(gate):

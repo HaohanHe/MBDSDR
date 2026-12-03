@@ -120,8 +120,9 @@ def test_rescan_without_results_starts_without_prompt(monkeypatch):
 
     class _WorkerStub(QObject):
         progress = Signal(float, float)
-        done = Signal(list)
-        failed = Signal(str)
+        done = Signal(list, int)
+        cancelled = Signal(list, int)
+        failed = Signal(str, int)
         finished = Signal()
 
         def __init__(self, *args, **kwargs):
@@ -273,7 +274,7 @@ def test_close_while_tx_confirmed_exits(window, monkeypatch):
     monkeypatch.setattr(
         mw.QMessageBox, "question",
         lambda *a, **k: mw.QMessageBox.Yes)
-    monkeypatch.setattr(w, "_release_runtime_resources", lambda: None)
+    monkeypatch.setattr(w, "_release_runtime_resources", lambda: True)
     monkeypatch.setattr(w, "_save_window_state", lambda: None)
     monkeypatch.setattr(w, "_save_gui_config", lambda: None)
     monkeypatch.setattr(w, "settings", type("S", (), {"flush": lambda self: None})())
@@ -461,3 +462,307 @@ def test_record_filename_collision_does_not_overwrite(window, monkeypatch,
     finally:
         w._active_sdr_backend = None
         w._recording = False
+
+
+# ======================================================================
+# P 组：其余面板忙锁 / 重复点击实测
+#   调制：识别 worker 在跑时重复点击必须幂等；
+#   星座：无异步操作，重复「清空」是空操作；
+#   ADS-B：无异步操作，重复喂同一帧不得造出两架飞机；
+#   频谱：扫频 worker 在跑时重复点击不得再弹参数框；
+#   卫星：跟踪中重复「开始」不得重复发 track_requested。
+# ======================================================================
+def test_modulation_identify_is_idempotent_while_running():
+    """识别线程在跑时再点「识别」→ 不替换 worker、不新起线程、按钮置灰。"""
+    import modulation_panel as mp
+
+    panel = mp.ModulationPanel()
+    panel._backend = object()
+    panel._connected = True
+
+    class _RunningWorker:
+        def __init__(self):
+            self.start_calls = 0
+
+        def isRunning(self):  # noqa: N802 - 模拟 QThread 接口
+            return True
+
+        def start(self):
+            self.start_calls += 1
+
+    stub = _RunningWorker()
+    panel._worker = stub
+    panel.status_label.setText("就绪：对准信号后点「识别信号」")
+    panel._on_identify_clicked()
+
+    assert panel._worker is stub, "识别中重复点击不得替换 worker"
+    assert stub.start_calls == 0, "识别中重复点击不得再起线程"
+    assert panel.identify_btn.isEnabled() is False, "识别中按钮必须置灰"
+    assert "识别中" in panel.status_label.text(), \
+        "识别中重复点击必须有可见反馈（不能静默 return）"
+
+
+def test_constellation_clear_is_idempotent():
+    """星座面板没有异步操作：连点「清空」只是重复的空操作。"""
+    from constellation_panel import ConstellationPanel
+
+    panel = ConstellationPanel()
+    signals = []
+    panel.cleared.connect(lambda: signals.append(1))
+    panel._on_clear()
+    panel._on_clear()
+
+    assert panel.view._points == []
+    assert panel.view._has_data is False
+    assert signals == [1, 1], "重复清空不得改其它状态或抛异常"
+
+
+def test_adsb_duplicate_frame_does_not_duplicate_aircraft():
+    """ADS-B 面板无异步操作：同一 ICAO 的重复帧必须合并成一架。"""
+    from adsb_panel import AdsbPanel
+
+    panel = AdsbPanel()
+    frame = {"icao": "abc123", "callsign": "CCA123", "altitude_ft": 30000}
+    panel.submit_decoded_frame(frame)
+    panel.submit_decoded_frame(frame)
+
+    assert panel.aircraft_count() == 1, "同一 ICAO 重复帧不得变成两架"
+    assert panel.table.rowCount() == 1
+
+
+def test_spectrum_sweep_is_idempotent_while_running(window, monkeypatch):
+    """扫频在跑时再点「扫频找台」→ 直接返回，不再弹参数框、不重起 worker。"""
+    w, mw = window
+
+    class _RunningSweep:
+        def isRunning(self):  # noqa: N802 - 模拟 QThread 接口
+            return True
+
+        def cancel(self):
+            pass
+
+        def wait(self, *_):
+            pass
+
+    class _Backend:
+        def read_samples(self, n):
+            return []
+
+        def set_frequency(self, hz):
+            pass
+
+    class _SweepDialogSpy:
+        """扫频进行中若仍构造参数框，说明忙锁失守 → 直接失败（不阻塞事件循环）。"""
+
+        def __init__(self, *a, **k):
+            raise AssertionError("扫频在跑时不得再弹参数框")
+
+    stub = _RunningSweep()
+    w._sweep_worker = stub
+    w._active_sdr_backend = _Backend()
+    w.statusBar().clearMessage()
+    monkeypatch.setattr(mw, "QDialog", _SweepDialogSpy)
+    try:
+        w._start_sweep()
+        assert w._sweep_worker is stub, "扫频中重复点击不得重起/替换 worker"
+        assert "扫频进行中" in w.statusBar().currentMessage(), \
+            "扫频中重复点击必须有状态栏提示（不能静默 return）"
+    finally:
+        w._sweep_worker = None
+        w._active_sdr_backend = None
+
+
+def test_sat_track_start_is_idempotent_while_tracking():
+    """跟踪中重复「开始」→ 幂等不发请求（面板层，菜单/外部调用也走这里）。"""
+    from sat_track_panel import SatTrackPanel
+
+    panel = SatTrackPanel()
+    panel.populate_satellites(["NOAA 19"])
+    sent = []
+    panel.track_requested.connect(lambda name, hz: sent.append(name))
+
+    panel._on_start_clicked()
+    assert sent == ["NOAA 19"], "首次开始应发一次请求"
+
+    panel.set_tracking_state(True)
+    panel.state_label.setText("空闲")
+    panel._on_start_clicked()
+    assert sent == ["NOAA 19"], "跟踪中重复开始不得再发请求"
+    assert "忽略重复开始" in panel.state_label.text(), \
+        "跟踪中重复开始必须有可见反馈（不能静默 return）"
+    assert panel.start_btn.isEnabled() is False, "跟踪中开始按钮必须置灰"
+
+    panel.set_tracking_state(False)
+    panel._on_start_clicked()
+    assert sent == ["NOAA 19", "NOAA 19"], "停止后应能再次开始"
+
+
+# ======================================================================
+# Q 组：误触收口（回放连点 / 跟踪中关窗）
+# ======================================================================
+def test_replay_second_click_stops_without_file_dialog(window, monkeypatch):
+    """回放中再点「回放」→ 只停当前回放，绝不再弹文件框。
+
+    旧行为：先 _stop_replay 再 getOpenFileName；用户点取消 = 误触停播，
+    且界面没有显式「停止回放」入口。二次点击现在是确定的停止动作。
+    """
+    w, mw = window
+    stopped, dialogs = [], []
+    monkeypatch.setattr(w, "_stop_replay", lambda: stopped.append(1))
+    monkeypatch.setattr(
+        mw.QFileDialog, "getOpenFileName",
+        staticmethod(lambda *a, **k: dialogs.append(1) or ("", "")))
+    w._replay_timer = object()
+    try:
+        w._replay_recording()
+        assert stopped == [1], "回放中再点必须先停止回放"
+        assert dialogs == [], "停止回放后不得再弹文件框"
+        assert "已停止回放" in w.statusBar().currentMessage(), \
+            "停止后必须给出可逆操作说明"
+    finally:
+        w._replay_timer = None
+
+
+def test_satellite_start_is_idempotent_while_tracking(window, monkeypatch):
+    """跟踪中重复开始同一颗星：不重建定时器、不覆盖跟踪前频率。"""
+    w, mw = window
+    assert mw.LoopSatTracker is not None, "前提：测试环境装有 skyfield"
+
+    class _Tracker:
+        selected_name = "NOAA 19"
+        ground_station = None
+
+        def select_satellite(self, name):
+            return True
+
+        def set_downlink_freq(self, hz):
+            pass
+
+    tracker = _Tracker()
+    monkeypatch.setattr(w, "_poll_satellite_track", lambda: None)
+    w._loop_sat_tracker = tracker
+    w._sat_tracking = True
+    w._observer_lat, w._observer_lon = 30.0, 120.0
+    w._vfo_center_hz = 145_000_000.0
+    w._sat_track_prev_freq_hz = 145_000_000.0
+    try:
+        w._start_satellite_tracking("NOAA 19", 137.1e6)
+        assert w._sat_tracking is True, "跟踪中重复开始不得改变跟踪状态"
+        assert w._sat_track_prev_freq_hz == 145_000_000.0, \
+            "重复开始不得覆盖「跟踪前频率」（否则停止回不到原调谐）"
+        assert "忽略重复开始" in w.statusBar().currentMessage()
+    finally:
+        w._loop_sat_tracker = None
+        w._sat_tracking = False
+        w._observer_lat = w._observer_lon = None
+        w._sat_track_prev_freq_hz = None
+
+
+def test_close_while_tracking_restores_tuning_before_save(window, monkeypatch):
+    """跟踪中关窗：先停跟踪（写回原调谐）再落盘，否则下次启动停在卫星频点。
+
+    重判结论：跟踪停止不丢录音/数据（只停定时器 + 云台 + 写回频率），
+    真正会丢的是「跟踪前调谐」——旧顺序先 flush/_save_gui_config 再
+    _disconnect，保存的是多普勒频点。故修顺序，不加二次确认。
+    """
+    from PySide6.QtGui import QCloseEvent
+    w, mw = window
+    order = []
+    monkeypatch.setattr(w, "_stop_satellite_tracking",
+                        lambda: order.append("stop_track"))
+    monkeypatch.setattr(w, "_save_window_state",
+                        lambda: order.append("save_window"))
+    monkeypatch.setattr(w, "_save_gui_config", lambda: order.append("save_gui"))
+    monkeypatch.setattr(w, "_disconnect", lambda: order.append("disconnect"))
+    monkeypatch.setattr(w, "_release_runtime_resources", lambda: None)
+    monkeypatch.setattr(w, "settings",
+                        type("S", (), {"flush": lambda self: order.append("flush")})())
+    w._tx_session = None
+    w._recording = False
+    try:
+        w.closeEvent(QCloseEvent())
+        assert "stop_track" in order, "跟踪中关窗必须先停跟踪并写回原调谐"
+        assert order.index("stop_track") < order.index("flush"), \
+            "先停跟踪再 flush，否则保存的是多普勒频点"
+        assert order.index("stop_track") < order.index("save_gui"), \
+            "先停跟踪再存运行参数"
+    finally:
+        w._tx_session = None
+        w._recording = False
+
+
+# ======================================================================
+# R 组：未连接 / 无设备时可点性（矩阵里三条"真缺陷"的收口）
+# ======================================================================
+def test_modulation_apply_disabled_after_disconnect():
+    """识别成功后断开设备 → 「应用」必须置灰，不能点半截旧结果冒充已下发。"""
+    import modulation_panel as mp
+
+    panel = mp.ModulationPanel()
+    panel.set_backend(object())
+    panel.set_sdr_connected(True)
+    panel._last = object()
+    panel.apply_btn.setEnabled(True)
+
+    panel.set_sdr_connected(False)
+    assert panel.apply_btn.isEnabled() is False, \
+        "断开后「应用」必须置灰（否则点了只回一句已应用解调 = 假应用）"
+
+
+def test_spectrum_click_without_backend_warns_not_fake_tuned(window):
+    """无设备时频谱拖动/滚轮：显示频率可以更新，但状态栏必须明说没下发。"""
+    w, _mw = window
+    w._active_sdr_backend = None
+    w.statusBar().clearMessage()
+    w._on_spectrum_freq_changed(100.0)
+    msg = w.statusBar().currentMessage()
+    assert "未连接 SDR" in msg and "未下发" in msg, \
+        "无设备调谐必须显式提示，不能只改频率标签冒充已调谐"
+    assert "100.000" in w.freq_label.text(), "显示频率仍应更新（可预置）"
+
+
+def test_sat_track_start_without_backend_warns(window, monkeypatch):
+    """无设备仍可看跟踪预测，但开始跟踪时必须明说未下发硬件调谐。"""
+    w, mw = window
+    assert mw.LoopSatTracker is not None, "前提：测试环境装有 skyfield"
+
+    class _Tracker:
+        selected_name = ""
+        ground_station = None
+
+        def __init__(self, *_a, **_k):
+            pass
+
+        def select_satellite(self, name):
+            self.selected_name = name
+            return True
+
+        def set_downlink_freq(self, hz):
+            pass
+
+        def tracking_policy_for(self, _name=None):
+            # 与真实 SatelliteTracker 同契约：能开始跟踪的前提是有可用星历策略。
+            # 本用例考的是「无设备时的提示」，不是星历闸门，故给新鲜档。
+            return {"level": "fresh", "allow_tune": True, "allow_gimbal": True,
+                    "require_confirm": False, "command_allowed": True,
+                    "label": "星历新鲜", "reason": "TLE 年龄 0.3 天",
+                    "next_action": "可直接跟踪"}
+
+    monkeypatch.setattr(mw, "LoopSatTracker", _Tracker)
+    monkeypatch.setattr(w, "_poll_satellite_track", lambda: None)
+    w._loop_sat_tracker = None
+    w._sat_tracking = False
+    w._observer_lat, w._observer_lon = 30.0, 120.0
+    w._active_sdr_backend = None
+    w.statusBar().clearMessage()
+    try:
+        w._start_satellite_tracking("NOAA 19", 137.1e6)
+        msg = w.statusBar().currentMessage()
+        assert "开始跟踪 NOAA 19" in msg
+        assert "未连接 SDR" in msg and "未下发" in msg, \
+            "无设备开始跟踪必须显式提示，不能让人以为硬件已跟着卫星调谐"
+    finally:
+        w._loop_sat_tracker = None
+        w._sat_tracking = False
+        w._observer_lat = w._observer_lon = None
+        w.sat_track_panel.set_tracking_state(False)

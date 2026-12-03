@@ -1,5 +1,36 @@
 #!/usr/bin/env python
-"""pre-commit 机械闸：提交涉及 ≥2 个仍在 TTL 内的 claim owner 时拒绝提交。
+"""pre-commit 机械闸：①跨线范围检查 ②逐个文件查 claim 台账 ③明文凭据扫描
+④协调台账 §6.1 登记检查 ⑤§6.1 表格只增检查。
+
+① `scripts/check_commit_scope.py --staged`：暂存区涉及 ≥2 个仍在 TTL 内的
+   claim owner 时拒绝。
+② `scripts/claim_gate.py --staged`：**逐文件**查台账——某文件仍被别的 owner
+   持有、未过期、且没有有效 takeover 时拒绝（同一 owner 提交自己持有的文件放行；
+   台账读不到/格式不认识/pid 存活判不了一律拒）。② 是 ① 的补丁：① 只拦
+   「一次提交里出现 ≥2 个 owner」，单文件夹带别人的 claim 时 ① 看不见。
+   提交者身份用 `MBDSDR_CLAIM_OWNER`（或 `git config mbdsdr.owner`）声明，
+   必须与台账 owner 原文一致。
+③ `scripts/secret_scan.py --staged`：扫**暂存区内容**（不是工作树）的明文凭据
+   形状；命中只打印「文件:行 + 规则名」，不打印值。测试夹具/文档占位需在命中行
+   加 `# pragma: allowlist secret` 逐行豁免，不支持目录级豁免。
+④ `scripts/check_claim_coordination.py --staged`：暂存文件里仍有活跃 claim 的，
+   必须在 `docs/COORDINATION.md` §6.1 已有行（逐条，或对只读批量目录的目录级行）。
+   这条以前只能事后扫全量，等发现时已经提交了。**最近 60 分钟内被同一 owner
+   持有过又释放的暂存文件同样要行**——否则「先 release 再提交」能在提交前一刻
+   把行要求一起释放掉。**缺行即阻塞**（2026-11-13 起）；只有「本步超出
+   `COORD_BUDGET_S` 预算」或「检查脚本/文档/台账不可用」才降级为告警并说明原因，
+   否则工具一坏就完全没法提交。
+
+   2026-11-13 升为**阻塞**：窄锁工具（`scripts/append_coordination_row.py`）
+   把「补一行」的成本从整文件 claim（分钟级）压到 40ms 量级，催行成本的借口
+   没了；缺行就 `return 3`，并把可直接执行的补登命令打在拒绝信息里。
+   **不自动补行**：机器替你写「这行是我占的」，等于代替持有人签名——这行必须
+   由真正占着这个文件的人写。预算从 0.30s 抬到 1.0s，是因为实测检查本身
+   306–346ms，0.30s 几乎永远落进降级支，闸形同告警。
+⑤ `scripts/check_coordination_append_only.py`：§6.1 表格**只允许增长**——
+   比较基线与暂存区（剥离行末释放标记后按多重集比对），删行或改写已有行即拒绝。
+   释放不删行，在行末追加 `〔释放 <时间> <方式>〕`，所以「追加标记」必须绿。
+   只在本笔暂存了该文档时执行；工具读取失败降级为告警（与 ④ 同口径）。
 
 安装：python scripts/install_git_hooks.py
 绕过：git commit --no-verify（会由 post-commit 写入 bypass 日志）
@@ -12,6 +43,83 @@ import time
 from pathlib import Path
 
 MANAGED = "MBDSDR-MANAGED-HOOK pre-commit"
+#: ④ 的耗时预算（秒）：实测 0.30–0.35s，抬到 1.0s 留出冷启动与文档增长余量。
+#: 超预算仍只告警（降级），但每次运行都记一条趋势（见 `_log_coord_timing`）：
+#: 预算只是把门槛挪远，真正要盯的是「检查自身耗时」有没有随文档增长而上涨。
+COORD_BUDGET_S = 1.0
+#: 趋势记录的探针大小（字节）：每次读固定一段，用来区分「机器忙」与「检查变慢」。
+COORD_PROBE_BYTES = 262144
+
+
+def _locks_dir():
+    env = os.environ.get("MBDSDR_LOCKS_DIR")
+    return Path(env) if env else Path(r"D:\mbdsdr\.locks")
+
+
+def _probe_ms(root):
+    """固定工作量探针：读 256 KiB（优先台账，缺失则读协调文档）。
+
+    返回毫秒。它和 ④ 走同样的磁盘/调度路径，但不随文档结构变化；
+    `elapsed/probe` 比值上升才说明「检查本身变慢」，两者同涨是机器忙。
+    """
+    candidate = _locks_dir() / "claims.json"
+    if not candidate.exists():
+        candidate = root / "docs" / "COORDINATION.md"
+    started = time.perf_counter()
+    try:
+        with candidate.open("rb") as fh:
+            fh.read(COORD_PROBE_BYTES)
+    except OSError:
+        return 0.0
+    return (time.perf_counter() - started) * 1000.0
+
+
+def _recent_ratios(path, limit=20):
+    """趋势文件里最近若干条的 elapsed/probe 比值。"""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            item = json.loads(line)
+            ratio = float(item.get("ratio") or 0)
+        except (ValueError, TypeError):
+            continue
+        if ratio > 0:
+            out.append(ratio)
+    return out
+
+
+def _log_coord_timing(elapsed_ms, probe_ms, rc):
+    """每次运行都记一条；只在超预算时才说话 = 没有趋势，只有事故。"""
+    path = _locks_dir() / "coord_check_trend.jsonl"
+    ratio = elapsed_ms / probe_ms if probe_ms > 0 else 0.0
+    history = _recent_ratios(path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "at": time.time(), "elapsed_ms": round(elapsed_ms, 1),
+                "probe_ms": round(probe_ms, 1), "ratio": round(ratio, 2),
+                "rc": rc,
+            }, ensure_ascii=False) + "\n")
+        # 只留最近 200 条：趋势不需要全史，无限增长的文件本身会拖慢钩子。
+        if path.stat().st_size > 200 * 200:
+            tail = path.read_text(encoding="utf-8").splitlines()[-200:]
+            path.write_text("\n".join(tail) + "\n", encoding="utf-8")
+    except OSError:
+        pass  # 记不下来不影响提交判断
+    print(
+        f"[pre-commit] ④ §6.1 检查 {elapsed_ms:.0f}ms / 预算 "
+        f"{COORD_BUDGET_S * 1000:.0f}ms（探针 {probe_ms:.1f}ms，比值 {ratio:.1f}"
+        + (f"，近 {len(history)} 次中位 {sorted(history)[len(history) // 2]:.1f}"
+           if history else "")
+        + f"；趋势 {path}）"
+    )
+    return history, ratio
+
 
 
 def _git(*args):
@@ -25,6 +133,48 @@ def _root():
     return Path(proc.stdout.strip()) if proc.returncode == 0 else Path.cwd()
 
 
+def _declared_identity():
+    """本进程的提交者身份：与 claim 闸同源（环境变量优先，其次 git config）。"""
+    owner = (os.environ.get("MBDSDR_CLAIM_OWNER") or "").strip()
+    if owner:
+        return owner
+    proc = _git("config", "mbdsdr.owner")
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _index_claim_hints(names):
+    """逐条打印暂存路径在台账里的**当前** owner；只提示，不改退出码。
+
+    只认 ``current``：``history`` 里的 owner 是「曾经有人占过」，不等于现在
+    占着——``safe_commit`` 的 ``[warn]`` 用的是同一判据。台账读不到时只打一行
+    提示，后面的闸门与退出码完全不受影响。
+    """
+    registry = _locks_dir() / "claims.json"
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("[index] 台账不可读，跳过归属提示。")
+        return
+    by_path = {}
+    for entry in (data.get("claims") or {}).values():
+        if isinstance(entry, dict) and entry.get("path"):
+            by_path[str(entry["path"]).replace("\\", "/").casefold()] = entry
+    me = _declared_identity()
+    for name in names:
+        entry = by_path.get(name.replace("\\", "/").casefold()) or {}
+        current = entry.get("current")
+        owner = ""
+        if isinstance(current, dict) and current.get("owner"):
+            owner = str(current["owner"])
+        if not owner:
+            print(f"[index] 无 claim 记录：{name}")
+        elif me and owner == me:
+            continue
+        else:
+            print(f"[index] 他人占用中：{name}（owner: {owner}）")
+
+
+
 def main():
     root = _root()
     scope = Path(os.environ.get("MBDSDR_SCOPE_SCRIPT") or root / "scripts" / "check_commit_scope.py")
@@ -34,19 +184,196 @@ def main():
     for name in names:
         print(f"  {name}")
 
+    if not names:
+        # 标记以 tree 命名：空暂存也写标记时，会覆盖同名 tree 的正常标记，
+        # 让一笔真提交被消费方误判为「已审计」（2026-11-12，98d95982 实例）。
+        print("[pre-commit] 暂存内容为空，不写闸门标记。")
+        return 0
+
+    # 归属提示：只打印，不参与退出码。此时还没跑 ①~⑤，被闸门拒的提交也能看到。
+    _index_claim_hints(names)
+
     if not scope.exists():
         print(f"[pre-commit] 拒绝：找不到 {scope}，无法执行 claim 闸门。")
         return 1
 
     proc = subprocess.run([sys.executable, str(scope), "--staged"], cwd=str(root))
     if proc.returncode == 1:
-        print("[pre-commit] 拒绝提交：暂存范围不合规（跨线持有，或出现声明清单外的文件）。")
-        print("[pre-commit] 见上方 EXTRA / MULTI 清单：先剔除或补进声明清单，再提交。")
+        print("[pre-commit] 拒绝提交：暂存范围不合规（跨线持有、出现声明清单外的文件、")
+        print("[pre-commit] 出现未声明为意图删除的删除条目（陈旧私有 index 的幻影删除），")
+        print("[pre-commit] 或声明的私有 index 与实际读取的 index 不一致）。")
+        print("[pre-commit] 见上方 MULTI / EXTRA / DELETE / DECLARED-ACTUAL：先剔除文件或改对 index。")
+        print("[pre-commit] 真删文件：用 `--intent-delete <path>`（可重复）或环境变量")
+        print("[pre-commit]   MBDSDR_INTENT_DELETIONS（换行 / ; 分隔）逐条声明；")
+        print("[pre-commit]   用 `python scripts/safe_commit.py --files ...` 提交会自动导出，不用手写。")
+        print("[pre-commit] 幻影删除：先 `git read-tree HEAD` 重建私有 index，再重新 add；")
+        print("[pre-commit]   索引基于旧 HEAD 时，新提交的树 = 旧树 + 你的改动，别人新增的文件会被记成删除。")
+        print("[pre-commit] 私有 index 每次都要基于当前 HEAD `git read-tree HEAD` 重建，不要复用旧文件。")
+        print("[pre-commit] 私有 index 不要依赖 shell 变量，用 `GIT_INDEX_FILE=<path> git commit ...`。")
         print("[pre-commit] 确认无在途改动后，可用 git commit --no-verify 绕过（会留痕）。")
         return 1
     if proc.returncode != 0:
         print(f"[pre-commit] claim 检查失败，退出码 {proc.returncode}，按失败关闭。")
         return proc.returncode
+
+    # claim 闸脚本解析顺序：显式 override → hooks 目录里的安装副本 → 本树 scripts/。
+    # hooks 是 common-dir 共享的，旧工作树里没有 scripts/claim_gate.py，只有安装副本
+    # 才能保证「每棵树都能跑」而不是每棵树都失败关闭。
+    candidates = [os.environ.get("MBDSDR_CLAIM_GATE")]
+    common = _git("rev-parse", "--git-common-dir").stdout.strip()
+    common_dir = None
+    if common:
+        common_dir = Path(common)
+        if not common_dir.is_absolute():
+            common_dir = root / common_dir
+        candidates.append(str(common_dir / "hooks" / "claim_gate.py"))
+    candidates.append(str(root / "scripts" / "claim_gate.py"))
+    gate = next((Path(c) for c in candidates if c and Path(c).exists()), None)
+    if gate is None:
+        print(
+            "[pre-commit] 拒绝：找不到 claim 闸（试试 python scripts/install_git_hooks.py），"
+            "按失败关闭。"
+        )
+        return 1
+    sys.stdout.flush()
+    proc = subprocess.run([sys.executable, str(gate), "--staged"], cwd=str(root))
+    if proc.returncode != 0:
+        print(
+            f"[pre-commit] claim 闸拒绝/失败（退出码 {proc.returncode}），按失败关闭；"
+            "台账读不到、格式不认识、pid 存活判不了一律拒。"
+        )
+        return proc.returncode
+
+    # 凭据扫描：优先用安装副本，保证旧工作树（没有 scripts/secret_scan.py）也能跑。
+    scanner_candidates = [
+        os.environ.get("MBDSDR_SECRET_SCAN"),
+        str(common_dir / "hooks" / "secret_scan.py") if common_dir else None,
+        str(root / "scripts" / "secret_scan.py"),
+    ]
+    scanner = next(
+        (Path(c) for c in scanner_candidates if c and Path(c).exists()), None
+    )
+    if scanner is None:
+        print(
+            "[pre-commit] 拒绝：找不到凭据扫描器（试试 python scripts/install_git_hooks.py），"
+            "按失败关闭。"
+        )
+        return 1
+    sys.stdout.flush()
+    proc = subprocess.run([sys.executable, str(scanner), "--staged"], cwd=str(root))
+    if proc.returncode != 0:
+        print("[pre-commit] 拒绝提交：暂存内容命中凭据形状规则。")
+        print("[pre-commit] 报告只有「文件:行 + 规则名」，不含命中的值。")
+        print("[pre-commit] 确认是测试夹具/文档占位时，在**那一行**加 `# pragma: allowlist secret`；")
+        print("[pre-commit] 不支持目录级/文件级豁免。真凭据请先轮换，不要只删字面量。")
+        return proc.returncode
+
+    # ④ 协调台账登记：暂存文件里的活跃 claim 必须已有 §6.1 行。
+    #    顺序放在最后：前面三道是安全闸（fail-closed），这道是登记一致性（超预算/读不到降级告警）。
+    coord = Path(
+        os.environ.get("MBDSDR_CLAIM_COORD") or root / "scripts" / "check_claim_coordination.py"
+    )
+    if coord.exists():
+        sys.stdout.flush()
+        coord_args = [sys.executable, str(coord), "--staged"]
+        # 只为可测性：临时树里跑钩子时，把文档/台账/占位目录指到别处。
+        for env_name, flag in (
+            ("MBDSDR_COORD_DOC", "--doc"),
+            ("MBDSDR_COORD_REGISTRY", "--registry"),
+            ("MBDSDR_COORD_MARKERS", "--markers"),
+        ):
+            value = os.environ.get(env_name)
+            if value:
+                coord_args += [flag, value]
+        started = time.perf_counter()
+        proc = subprocess.run(coord_args, cwd=str(root))
+        elapsed = time.perf_counter() - started
+        probe = _probe_ms(root)
+        history, ratio = _log_coord_timing(elapsed * 1000.0, probe, proc.returncode)
+        # 预算内的耗时不等于「没问题」：贴近预算时要能分清是检查自身变慢，
+        # 还是整台机器忙。比值（检查耗时/固定探针）只随检查本身变化。
+        if history and elapsed >= 0.75 * COORD_BUDGET_S:
+            median = sorted(history)[len(history) // 2]
+            if ratio > median * 1.6:
+                print(f"[pre-commit] ④ 接近预算：比值 {ratio:.1f} 是近 {len(history)} 次"
+                      f"中位 {median:.1f} 的 {ratio / median:.1f} 倍 → 检查自身变慢"
+                      "（文档增长/台账变大），不是机器忙。")
+            else:
+                print(f"[pre-commit] ④ 接近预算：比值 {ratio:.1f} 与中位 {median:.1f} 同处"
+                      "高位 → 机器整体变慢（探针同比上升），检查本身没退化。")
+        if proc.returncode == 3:
+            if elapsed <= COORD_BUDGET_S:
+                print(
+                    f"[pre-commit] 拒绝提交：活跃 claim 在 docs/COORDINATION.md §6.1 缺行"
+                    f"（见上，本步 {elapsed:.2f}s）。"
+                )
+                print("[pre-commit] 上面 [补登记] 列的每条命令就是补法：窄锁追加一行，"
+                      "毫秒级，不需要整文件 claim。")
+                print("[pre-commit] 目录级行只对 docs/<子目录>/** 只读批量成立，"
+                      "代码根与 docs 顶层共享文档必须逐条。")
+                print("[pre-commit] 本钩子**不会**替你自动写这行：机器写「这行是我占的」"
+                      "等于代签，登记行必须由真正占着该文件的人写。")
+                print("[pre-commit] 若补登记工具本身不可用（锁文件不可写/文档路径不存在/"
+                      "台账读不了），那是工具坏了不是提交不合格：可用 git commit --no-verify")
+                print("[pre-commit]   绕过（post-commit 会留 bypass 记录），并在事故卡登记工具故障。")
+                return 3
+            print(
+                f"[pre-commit] 警告：§6.1 缺行，但本步 {elapsed:.2f}s 超 "
+                f"{COORD_BUDGET_S:.2f}s 预算，本次降级为告警（补上台账，下笔会再拦）。"
+            )
+        elif proc.returncode != 0:
+            print(
+                f"[pre-commit] 警告：协调台账检查退出 {proc.returncode}"
+                "（文档/台账读不到或路径不对），本步降级为告警，**不拦提交**；"
+                "文件占用由 claim_gate fail-closed 保底。"
+            )
+            print("[pre-commit] 若这是路径/权限问题，修好后再提交；期间闸门对 §6.1 不设防。")
+    else:
+        print("[pre-commit] 警告：找不到 check_claim_coordination.py，"
+              "§6.1 登记检查本步降级为不执行（不拦提交）。")
+
+    # ⑤ §6.1 表格只允许增长：行不许删、不许改写；释放请在行末追加标记。
+    #    只在本笔确实动了该文档时检查（没动就没有可删的行）；工具故障降级为
+    #    告警，与 ④ 同口径——机械判据坏了是工具坏了，不该逼人 --no-verify。
+    doc_rel = (os.environ.get("MBDSDR_COORD_DOC") or "docs/COORDINATION.md").replace("\\", "/")
+    if any(n.replace("\\", "/").lower() == doc_rel.lower() for n in names):
+        append_only = Path(
+            os.environ.get("MBDSDR_COORD_APPEND_ONLY")
+            or root / "scripts" / "check_coordination_append_only.py"
+        )
+        if append_only.exists():
+            started = time.perf_counter()
+            proc = subprocess.run(
+                [sys.executable, str(append_only), "--doc", doc_rel], cwd=str(root),
+                capture_output=True, text=True, encoding="utf-8", errors="replace")
+            elapsed = time.perf_counter() - started
+            if proc.stdout:
+                print(proc.stdout.rstrip())
+            if proc.stderr:
+                print(proc.stderr.rstrip(), file=sys.stderr)
+            print(f"[pre-commit] ⑤ §6.1 只增检查 {elapsed * 1000.0:.0f}ms")
+            # 纯追加提示：只告诉人「这笔不用整档 claim」，**不改变退出码**。
+            # 判据来自 ⑤ 自己打印的 PURE_APPEND 机器行（同一个 is_pure_append），
+            # 这里不再另写一份「是不是纯追加」。
+            if proc.returncode == 0 and "PURE_APPEND=yes" in (proc.stdout or ""):
+                print("[pre-commit] 本次为纯追加，可免 claim"
+                      "（§6.1 追加行由 append_coordination_row.py 的窄锁互斥；"
+                      "本提示不改变退出码）。")
+            if proc.returncode == 1:
+                print("[pre-commit] 拒绝提交：§6.1 表格有行被删除或改写。")
+                print("[pre-commit] 规则（§6.1.8）：表格行只许追加；释放时在行末追加"
+                      "「〔释放 <时间> <方式>〕」再提交，不要删行。")
+                print("[pre-commit] 确实需要改历史行时，先人工裁定并在事故记录里写明，"
+                      "不要靠改写表格绕过。")
+                return 1
+            if proc.returncode != 0:
+                print(f"[pre-commit] 警告：只增检查退出 {proc.returncode}"
+                      "（读取失败），本步降级为告警，**不拦提交**。")
+        else:
+            print("[pre-commit] 警告：找不到 check_coordination_append_only.py，"
+                  "⑤ 只增检查本步不执行（不拦提交）。")
+    else:
+        print("[pre-commit] ⑤ §6.1 未改动，只增检查跳过。")
 
     tree = _git("write-tree")
     if tree.returncode != 0:

@@ -324,7 +324,7 @@ def test_gll_gst_support():
 # ============================================================
 
 def _run_reader_with_lines(lines, settle=0.3):
-    """注入 MockSerial，跑后台读线程，喂数据，返回 (reader, mock_ser)。"""
+    """注入 MockSerial，跑后台读线程，返回关闭前快照及 (reader, mock_ser)。"""
     reader = SerialGNSSReader()
     ser = MockSerial()
     reader._ser = ser
@@ -334,16 +334,16 @@ def _run_reader_with_lines(lines, settle=0.3):
     try:
         ser.feed_all(lines)
         time.sleep(settle)  # 等线程消费队列
+        fix = reader.get_fix()  # 会话关闭会清空观测，先取真实读线程快照
     finally:
         reader._running.clear()
         t.join(timeout=2.0)
         ser.close()
-    return reader, ser
+    return reader, ser, fix
 
 
 def test_reader_e2e_fix():
-    reader, _ = _run_reader_with_lines(E2E_CYCLE)
-    fix = reader.get_fix()
+    _, _, fix = _run_reader_with_lines(E2E_CYCLE)
     assert fix["source"] == "real"
     assert abs(fix["latitude"] - EXPECT_LAT) < 1e-3
     assert abs(fix["longitude"] - EXPECT_LON) < 1e-3
@@ -358,8 +358,7 @@ def test_reader_e2e_fix():
 
 def test_reader_no_fix_still_real_but_no_coords():
     """无定位序列：合法 NMEA 但 fix_quality=0 / RMC=V。"""
-    reader, _ = _run_reader_with_lines([mk(NOFIX_GGA_BODY), mk(NOFIX_RMC_BODY)])
-    fix = reader.get_fix()
+    _, _, fix = _run_reader_with_lines([mk(NOFIX_GGA_BODY), mk(NOFIX_RMC_BODY)])
     # 收到合法 NMEA => source 仍为 real
     assert fix["source"] == "real"
     assert fix["fix_quality"] == 0
@@ -367,6 +366,43 @@ def test_reader_no_fix_still_real_but_no_coords():
     assert fix["latitude"] is None
     assert fix["longitude"] is None
     assert fix["altitude_m"] is None
+
+
+def test_reader_invalid_rmc_clears_motion_without_refreshing_it(gnss_clock):
+    """无效 RMC 的速度/航向不可信；不得刷新运动新鲜度或靠时间复萌。"""
+    t0 = gnss_clock.now
+    reader = SerialGNSSReader()
+    _merge_body(reader, RMC_E2E_BODY)
+    valid = reader.get_fix()
+    assert valid["speed_kmh"] == pytest.approx(5.0 * 1.852)
+    assert valid["course_deg"] == pytest.approx(30.0)
+    valid_motion_time = reader._motion_time
+    assert valid_motion_time == t0
+
+    gnss_clock.now = t0 + 1.0
+    _merge_body(reader, "GNRMC,072546.00,V,4352.0000,N,12519.0000,E,"
+                    "5.0,30.0,240926,,A")
+    assert reader._motion_time == valid_motion_time
+    fix = reader.get_fix()
+    assert fix["latitude"] is None
+    assert fix["longitude"] is None
+    assert fix["speed_kmh"] is None
+    assert fix["course_deg"] is None
+
+    for elapsed in (2.0, 11.0):
+        gnss_clock.now = t0 + elapsed
+        _merge_body(reader, GSV_GL_BODY)
+        fix = reader.get_fix()
+        assert fix["source"] == "real"
+        assert fix["speed_kmh"] is None
+        assert fix["course_deg"] is None
+
+    gnss_clock.now = t0 + 12.0
+    _merge_body(reader, "GNVTG,300.0,T,,M,50.0,N,92.60,K")
+    fix = reader.get_fix()
+    assert fix["speed_kmh"] == pytest.approx(92.60)
+    assert fix["course_deg"] == pytest.approx(300.0)
+    assert reader._motion_time == gnss_clock.now
 
 
 def test_reader_data_timeout_to_none():
@@ -383,6 +419,233 @@ def test_reader_data_timeout_to_none():
         fix = reader.get_fix()
     assert fix["source"] == "none"
     reader._running.clear()
+
+
+@pytest.fixture
+def gnss_clock(monkeypatch):
+    """固定串口模块的墙钟；测试直接推进时钟，不等待真实时间。"""
+    class Clock:
+        now = 1_700_000_000.0
+
+    monkeypatch.setattr("mbdsdr_ai.serial_gnss.time.time", lambda: Clock.now)
+    return Clock
+
+
+def _merge_body(reader, body):
+    rec = reader.parser.parse(mk(body).decode("ascii"))
+    assert rec is not None, body
+    reader._merge(rec)
+
+
+def test_reader_freshness_gsv_does_not_revive_position_or_utc(gnss_clock):
+    """GSV 只续连接/天空新鲜度，不续旧坐标、GGA 统计或 UTC。"""
+    t0 = gnss_clock.now
+    reader = SerialGNSSReader()
+    _merge_body(reader, GGA_BODY)
+    _merge_body(reader, RMC_E2E_BODY)
+    initial = reader.get_fix()
+    assert initial["source"] == "real"
+    assert initial["latitude"] == pytest.approx(EXPECT_LAT)
+    assert initial["utc_datetime"] is not None
+
+    reader._running.set()  # 天空图按读线程活跃状态执行 10s 过期
+    try:
+        for elapsed in (11.0, 12.0):
+            gnss_clock.now = t0 + elapsed
+            _merge_body(reader, GSV_GL_BODY)
+            fix = reader.get_fix()
+            assert fix["source"] == "real"
+            assert fix["timestamp"] == pytest.approx(gnss_clock.now)
+            for key in ("latitude", "longitude", "altitude_m", "satellites",
+                        "hdop", "speed_kmh", "course_deg", "gst",
+                        "utc_time", "utc_datetime", "date"):
+                assert fix[key] is None, (elapsed, key, fix[key])
+            assert fix["fix_quality"] == 0
+            assert reader.get_gsv_frames(), "GSV 新鲜度应继续跟随任意 NMEA"
+
+        # 距最后一条 GSV 已 11s：连 source='real' 也不能继续保留。
+        gnss_clock.now = t0 + 23.0
+        assert reader.get_fix() == SerialGNSSReader._empty_fix()
+        assert reader.get_gsv_frames() == []
+    finally:
+        reader._running.clear()
+
+
+def test_reader_session_close_clears_observations_before_new_gsv(gnss_clock):
+    """会话边界后，新 GSV 只证明新会话有真实 NMEA，不能复萌旧观测。"""
+    reader = SerialGNSSReader()
+    ser = MockSerial()
+    reader._ser = ser
+    for body in (GGA_BODY, RMC_E2E_BODY, VTG_BODY, ZDA_BODY,
+                 GSA_BODY, GSV_GL_BODY, "GPTXT,01,01,01,ANTENNA OPEN"):
+        _merge_body(reader, body)
+    reader._buf = b"$GNGGA,0725"
+    reader._last_rmc = mk(RMC_E2E_BODY).decode("ascii").strip()
+    initial = reader.get_fix()
+    assert initial["source"] == "real"
+    assert initial["latitude"] == pytest.approx(EXPECT_LAT)
+    assert initial["speed_kmh"] is not None
+    assert initial["utc_datetime"] is not None
+    assert initial["antenna"] == "open"
+    assert reader.get_gsv_frames()
+    assert reader.get_gsa()
+    assert reader.get_last_rmc() is not None
+
+    reader._close_ser()
+
+    assert ser.closed is True
+    assert reader.get_fix() == SerialGNSSReader._empty_fix()
+    assert reader.get_last_rmc() is None
+    assert reader.get_gsv_frames() == []
+    assert reader.get_gsa() == {}
+    assert reader._buf == b""
+
+    _merge_body(reader, GSV_GB_BODY)
+    fix = reader.get_fix()
+    assert fix["source"] == "real"
+    for key in ("latitude", "longitude", "altitude_m", "satellites",
+                "hdop", "speed_kmh", "course_deg", "gst",
+                "utc_time", "utc_datetime", "date", "antenna_text"):
+        assert fix[key] is None, (key, fix[key])
+    assert fix["fix_quality"] == 0
+    assert fix["antenna"] == "unknown"
+    assert [fr["talker"] for fr in reader.get_gsv_frames()] == ["GB"]
+    assert reader.get_gsa() == {}
+
+
+def test_reader_freshness_gga_stale_keeps_rmc_position(gnss_clock):
+    """GGA 停发后 RMC 继续：位置与 UTC 保留，高度/卫星/HDOP 清空。"""
+    t0 = gnss_clock.now
+    reader = SerialGNSSReader()
+    _merge_body(reader, GGA_BODY)
+    _merge_body(reader, RMC_E2E_BODY)
+
+    for elapsed in (11.0, 12.0):
+        gnss_clock.now = t0 + elapsed
+        _merge_body(reader, RMC_E2E_BODY)
+        fix = reader.get_fix()
+        assert fix["source"] == "real"
+        assert fix["latitude"] == pytest.approx(EXPECT_LAT)
+        assert fix["longitude"] == pytest.approx(EXPECT_LON)
+        assert fix["altitude_m"] is None
+        assert fix["satellites"] is None
+        assert fix["hdop"] is None
+        assert fix["fix_quality"] == 0
+        assert fix["utc_time"] == "072545.00"
+        assert fix["utc_datetime"] is not None
+        assert fix["date"] == "240926"
+
+
+@pytest.mark.parametrize("utc_bodies", [
+    (RMC_E2E_BODY,),
+    (ZDA_BODY,),
+    (RMC_E2E_BODY, ZDA_BODY),
+], ids=["rmc", "zda", "rmc-and-zda"])
+def test_reader_freshness_utc_stale_keeps_gga_position(gnss_clock, utc_bodies):
+    """RMC/ZDA 停发后 GGA 继续：位置保留，所有 UTC 字段清空。"""
+    t0 = gnss_clock.now
+    reader = SerialGNSSReader()
+    _merge_body(reader, GGA_BODY)
+    for body in utc_bodies:
+        _merge_body(reader, body)
+    assert reader.get_fix()["utc_datetime"] is not None
+
+    for elapsed in (11.0, 12.0):
+        gnss_clock.now = t0 + elapsed
+        _merge_body(reader, GGA_BODY)
+        fix = reader.get_fix()
+        assert fix["source"] == "real"
+        assert fix["latitude"] == pytest.approx(EXPECT_LAT)
+        assert fix["longitude"] == pytest.approx(EXPECT_LON)
+        assert fix["altitude_m"] == pytest.approx(150.0)
+        assert fix["satellites"] == 9
+        assert fix["hdop"] == pytest.approx(0.9)
+        assert fix["utc_time"] is None
+        assert fix["utc_datetime"] is None
+        assert fix["date"] is None
+
+
+@pytest.mark.parametrize("stage", ["parse", "merge"])
+def test_reader_terminal_parse_or_merge_failure_allows_restart(gnss_clock, stage):
+    """意外解析/合并异常必须终止线程、关串口、报错，并允许再次 start。"""
+    class OneLineSerial:
+        def __init__(self, line):
+            self.line = line
+            self.closed = False
+            self._release = threading.Event()
+
+        def readline(self):
+            if self.line is not None:
+                line, self.line = self.line, None
+                return line
+            self._release.wait()
+            return b""
+
+        def close(self):
+            self.closed = True
+            self._release.set()
+
+    entered = threading.Event()
+    merged = threading.Event()
+    parser = NMEAParser()
+    calls = {"parse": 0, "merge": 0}
+
+    class FailOnceParser:
+        def parse(self, line):
+            calls["parse"] += 1
+            if stage == "parse" and calls["parse"] == 1:
+                entered.set()
+                raise RuntimeError("injected parse failure")
+            return parser.parse(line)
+
+    reader = SerialGNSSReader(parser=FailOnceParser())
+    original_merge = reader._merge
+
+    def fail_once_merge(rec):
+        calls["merge"] += 1
+        if stage == "merge" and calls["merge"] == 1:
+            entered.set()
+            raise RuntimeError("injected merge failure")
+        original_merge(rec)
+        merged.set()
+
+    reader._merge = fail_once_merge
+    serials = [OneLineSerial(mk(GGA_BODY)), OneLineSerial(mk(GGA_BODY))]
+    opened = []
+
+    def fake_open(port, baudrate):
+        ser = serials[len(opened)]
+        opened.append(ser)
+        return ser
+
+    reader._open_serial = fake_open
+    try:
+        assert reader.start("fake-gnss", 9600) is True
+        assert entered.wait(timeout=2.0)
+        reader._thread.join(timeout=2.0)
+        assert not reader._thread.is_alive()
+        assert reader.is_connected() is False
+        assert reader._running.is_set() is False
+        assert reader._connected is False
+        assert reader._ser is None
+        assert opened[0].closed is True
+        assert reader.last_error is not None
+        assert stage in reader.last_error
+        assert "RuntimeError" in reader.last_error
+        assert f"injected {stage} failure" in reader.last_error
+
+        assert reader.start("fake-gnss", 9600) is True
+        assert merged.wait(timeout=2.0)
+        assert reader.is_connected() is True
+        assert reader.last_error is None
+        assert reader.get_fix()["source"] == "real"
+    finally:
+        reader._running.clear()
+        for ser in opened:
+            ser.close()
+        if reader._thread is not None:
+            reader._thread.join(timeout=2.0)
+        reader.stop()
 
 
 def test_reader_empty_default_is_none():
@@ -531,6 +794,205 @@ def test_reader_unplug_does_not_crash_and_reconnects():
     finally:
         reader._running.clear()
         t.join(timeout=2.0)
+
+
+def test_reader_reconnect_starts_with_empty_observation_state():
+    """读异常重连后，新 GSV/GSA 不得复用上一会话的定位、运动和 UTC。"""
+    reader = SerialGNSSReader()
+    reader._reconnect_interval = 0.02
+    reader._data_timeout = 1.0
+    first = _UnplugThenReopen([
+        mk(GGA_BODY), mk(RMC_E2E_BODY), mk(VTG_BODY), mk(ZDA_BODY),
+        mk(GSA_BODY), mk(GSV_GL_BODY), OSError("USB disconnected"),
+    ])
+    new_gsa_body = "GPGSA,A,2,11,12" + "," * 10 + ",1.0,2.0,3.0"
+    second = _UnplugThenReopen([mk(GSV_GB_BODY), mk(new_gsa_body)])
+    opened = []
+    merged_new_session = threading.Event()
+    original_merge = reader._merge
+
+    def fake_open(port, baud):
+        opened.append(second)
+        return second
+
+    def merge_and_signal(rec):
+        original_merge(rec)
+        if rec.get("sentence") == "GSA" and rec.get("talker") == "GP":
+            merged_new_session.set()
+
+    reader._open_serial = fake_open
+    reader._merge = merge_and_signal
+    reader._ser = first
+    reader._connected = True
+    reader._running.set()
+    t = threading.Thread(target=reader._read_loop, daemon=True)
+    t.start()
+    try:
+        assert merged_new_session.wait(timeout=2.0)
+        fix = reader.get_fix()
+        assert fix["source"] == "real"
+        for key in ("latitude", "longitude", "altitude_m", "speed_kmh",
+                    "course_deg", "utc_time", "utc_datetime", "date"):
+            assert fix[key] is None, (key, fix[key])
+        assert reader.get_last_rmc() is None
+        assert [fr["talker"] for fr in reader.get_gsv_frames()] == ["GB"]
+        gsa = reader.get_gsa()
+        assert "GN" not in gsa
+        assert gsa["GP"]["fix_type"] == 2
+        assert gsa["satellites_used"] == [11, 12]
+        assert opened == [second]
+    finally:
+        reader._running.clear()
+        t.join(timeout=2.0)
+
+
+def test_reader_start_refuses_replacement_while_old_thread_is_alive():
+    """旧线程未退出时不得开新串口，且 stop/start 必须保留其引用。"""
+    class PendingThread:
+        def __init__(self):
+            self.alive = True
+            self.joins = []
+
+        def is_alive(self):
+            return self.alive
+
+        def join(self, timeout=None):
+            self.joins.append(timeout)
+
+    reader = SerialGNSSReader()
+    old_thread = PendingThread()
+    reader._thread = old_thread
+    reader._running.clear()  # stop() 已超时，但旧线程仍在 finally/读调用中
+    with mock.patch.object(reader, "_open_serial",
+                           side_effect=AssertionError("replacement opened")) as open_serial:
+        assert reader.start("fake-gnss", 9600) is False
+
+    open_serial.assert_not_called()
+    assert reader.last_error is not None
+    assert "thread" in reader.last_error.lower()
+    assert reader._thread is old_thread
+    assert old_thread.joins
+    assert all(timeout is not None and timeout <= 1.5
+               for timeout in old_thread.joins)
+
+    reader.stop()
+    assert reader._thread is old_thread
+    old_thread.alive = False
+    reader.stop()
+    assert reader._thread is None
+
+
+def test_reader_stop_reports_unfinished_read_thread():
+    """读线程未在限时内退出时，stop 不得返回假成功。"""
+    reader = SerialGNSSReader()
+
+    class PendingThread:
+        def is_alive(self):
+            return True
+
+        def join(self, timeout=None):
+            self.timeout = timeout
+
+    pending = PendingThread()
+    reader._thread = pending
+    reader._running.set()
+
+    assert reader.stop() is False
+    assert reader.last_stop_error
+    assert "thread" in reader.last_stop_error.lower()
+    assert reader._thread is pending
+    assert pending.timeout is not None and pending.timeout <= 1.5
+
+
+def test_reader_reconnect_closes_handle_opened_after_cancellation():
+    """取消发生在串口 open 期间时，迟到句柄必须关闭且不得发布。"""
+    reader = SerialGNSSReader()
+    reader._port = "fake-gnss"
+    reader._baudrate = 9600
+    reader._reconnect_interval = 0.01
+    reader._running.set()
+    opened = MockSerial()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked_open(port, baud):
+        entered.set()
+        assert release.wait(2.0)
+        return opened
+
+    reader._open_serial = blocked_open
+    result = []
+    worker = threading.Thread(
+        target=lambda: result.append(reader._reconnect()), daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(1.0)
+        reader._running.clear()
+        release.set()
+        worker.join(2.0)
+    finally:
+        reader._running.clear()
+        release.set()
+        worker.join(2.0)
+
+    assert not worker.is_alive()
+    assert result == [False]
+    assert reader._ser is None
+    assert reader.is_connected() is False
+    assert opened.closed is True
+
+
+def test_reader_stop_reports_serial_close_failure():
+    """串口 close 抛错时不得假装硬件已经释放。"""
+    class CloseFailureSerial(MockSerial):
+        def close(self):
+            raise OSError("device still busy")
+
+    reader = SerialGNSSReader()
+    reader._ser = CloseFailureSerial()
+    reader._connected = True
+    reader._running.set()
+
+    assert reader.stop() is False
+    assert reader.last_stop_error
+    assert "device still busy" in reader.last_stop_error
+    assert reader.is_connected() is False
+
+
+def test_monitor_stop_preserves_reader_shutdown_failure():
+    from mbdsdr_ai.gnss_monitor import RealGNSSMonitor
+
+    class StopFailureReader:
+        def stop(self):
+            return False
+
+    monitor = RealGNSSMonitor()
+    monitor._reader = StopFailureReader()
+    monitor._started = True
+
+    assert monitor.stop() is False
+    assert monitor.last_stop_error
+    assert monitor.is_connected is False
+
+
+def test_reader_close_detaches_handle_before_closing_it():
+    """延迟关闭旧句柄时，不得清掉或误关已安装的新串口。"""
+    reader = SerialGNSSReader()
+    old_ser = MockSerial()
+    replacement = MockSerial()
+    reader._ser = old_ser
+    close_calls = []
+
+    def install_replacement_during_close():
+        close_calls.append(True)
+        reader._ser = replacement
+
+    old_ser.close = install_replacement_during_close
+    reader._close_ser()
+
+    assert close_calls == [True]
+    assert reader._ser is replacement
+    assert replacement.closed is False
 
 
 def test_reader_explicit_port_does_not_autodetect():

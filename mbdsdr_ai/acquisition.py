@@ -31,10 +31,12 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from . import space_weather
+from .sat_profile import load_sat_profile
 from .tool_registry import ToolResult, clean_exc
 
 # 物理常数
-C_LIGHT = 299_792_458.0
+C_LIGHT_MPS = 299_792_458.0
 # 圆波导 TE11 模第一根零位（贝塞尔函数 J1 的第一个非零根）
 TE11_ROOT = 1.8412
 # 地球平均半径（m）
@@ -75,6 +77,27 @@ class RxProfile:
 
 
 # ── 卫星接收剖面表（材料可核实参数；缺参数处留 None 并注明，不臆造）──
+def _qo100_rx_profile(profile_name: str, rx_name: str, protocol: str) -> RxProfile:
+    """从唯一 Hz 事实源派生 QO-100 中心频率，避免 RX 表重复数值。"""
+    profile = load_sat_profile(profile_name)
+    return RxProfile(
+        name=rx_name,
+        downlink_mhz=profile["downlink"]["freq_hz"] / 1e6,
+        uplink_mhz=profile["uplink"]["freq_hz"] / 1e6,
+        band=profile["band"],
+        protocol=protocol,
+        orbit=profile["orbit"],
+        pointing=profile["pointing"],
+        geo_longitude_deg=profile["geo_longitude_deg"],
+        altitude_km=profile["altitude_km"],
+        needs_tle=profile["needs_tle"],
+        notes=(f"{profile['honesty']} {profile['carrier_parameters_note']} "
+               f"{profile['frame_layout_note']}"),
+        source=(f"{profile['source']} ({profile['source_url']}; "
+                f"抓取于 {profile['source_retrieved_at']})"),
+    )
+
+
 RX_PROFILES: Dict[str, RxProfile] = {
     "ASTU-1": RxProfile(
         name="ASTU-1",
@@ -169,6 +192,10 @@ RX_PROFILES: Dict[str, RxProfile] = {
         notes="下行 S 波段 2200–2300 MHz，接收中心约 2271 MHz；定轨目标为 LRO。",
         source="《赛前培训-定轨》",
     ),
+    "QO-100-NB": _qo100_rx_profile(
+        "qo_100_nb", "QO-100-NB", "非反转模拟 SSB / CW / 窄带数字"),
+    "QO-100-WB": _qo100_rx_profile(
+        "qo_100_wb", "QO-100-WB", "DVB-S2/S2X DATV / 高速数据"),
 }
 
 
@@ -396,7 +423,7 @@ def _geo_pointing(args):
 
         el = math.degrees(math.asin(max(-1.0, min(1.0, d_u / rng))))
         az = math.degrees(math.atan2(d_e, d_n)) % 360.0
-        one_way_ms = rng / C_LIGHT * 1000.0
+        one_way_ms = rng / C_LIGHT_MPS * 1000.0
         return ToolResult(
             success=True,
             content=(
@@ -426,13 +453,13 @@ def _geo_pointing(args):
 # ═══════════════════════════════════════════════════════════
 def dish_gain_db(diameter_m: float, freq_mhz: float, efficiency: float = 0.6) -> float:
     """抛物面天线增益（dBi）：G = η (π D f / c)^2。"""
-    lam = C_LIGHT / (freq_mhz * 1e6)
+    lam = C_LIGHT_MPS / (freq_mhz * 1e6)
     return 10.0 * math.log10(efficiency * (math.pi * diameter_m / lam) ** 2)
 
 
 def beamwidth_deg(diameter_m: float, freq_mhz: float) -> float:
     """半功率波束宽度（度）：θ3dB ≈ 70 λ / D（工程经验式）。"""
-    lam = C_LIGHT / (freq_mhz * 1e6)
+    lam = C_LIGHT_MPS / (freq_mhz * 1e6)
     return 70.0 * lam / diameter_m
 
 
@@ -459,7 +486,7 @@ def _dish_gain(args):
                 "f_over_d": fd,
                 "focal_length_m": fd * d,
                 "efficiency": eta,
-                "wavelength_m": C_LIGHT / (f * 1e6),
+                "wavelength_m": C_LIGHT_MPS / (f * 1e6),
             },
         )
     except Exception as e:
@@ -674,8 +701,25 @@ DIAGNOSIS: List[Dict[str, Any]] = [
 ]
 
 
+def _resolve_propagation(args) -> tuple:
+    """取传播条件：显式快照回放 > 新鲜快照 > 现采。
+
+    返回 ``(snapshot_or_None, path, note)``。取不到时 snapshot 为 ``None``，
+    由 :func:`space_weather.assess` 统一输出「未知（原因）」，这里不补默认值。
+    """
+    supplied = args.get("propagation")
+    if isinstance(supplied, dict):
+        if supplied.get("samples"):
+            return supplied, "", "快照回放"
+        return None, "", "传入的快照为空"
+    try:
+        return space_weather.snapshot_for_diagnosis(allow_live=bool(args.get("live", True)))
+    except Exception as e:
+        return None, "", f"采集失败：{type(e).__name__}: {e}"
+
+
 def _fe_diagnose(args):
-    """前端故障诊断：症状 → 排查步骤（按环节顺序）。"""
+    """前端故障诊断：症状 → 排查步骤（按环节顺序）+ 实时传播条件。"""
     try:
         sym = str(args.get("symptom", "")).strip()
         if not sym:
@@ -692,11 +736,18 @@ def _fe_diagnose(args):
                 data={"known_symptoms": [d["symptom"] for d in DIAGNOSIS]},
             )
         d = hits[0]
+        snap, snap_path, snap_note = _resolve_propagation(args)
+        assessment = space_weather.assess(snap)
+        steps = "\n".join(f"{i+1}. {s}" for i, s in enumerate(d["steps"]))
+        prop_text = space_weather.format_propagation_section(
+            assessment, snapshot_path=snap_path, note=snap_note)
         return ToolResult(
             success=True,
-            content=f"症状「{sym}」→ 排查环节（按顺序）：\n"
-                    + "\n".join(f"{i+1}. {s}" for i, s in enumerate(d["steps"])),
+            content=f"症状「{sym}」→ 排查环节（按顺序）：\n{steps}\n\n{prop_text}",
             data={"symptom": d["symptom"], "steps": d["steps"],
+                  "propagation": assessment,
+                  "snapshot_path": snap_path,
+                  "snapshot_note": snap_note,
                   "other_symptoms": [x["symptom"] for x in DIAGNOSIS
                                      if x["symptom"] != d["symptom"]]},
         )
@@ -709,7 +760,7 @@ def _fe_diagnose(args):
 # ═══════════════════════════════════════════════════════════
 def te11_cutoff_hz(diameter_m: float) -> float:
     """圆波导 TE11 模截止频率：fc = 1.8412 c / (π D)。"""
-    return TE11_ROOT * C_LIGHT / (math.pi * diameter_m)
+    return TE11_ROOT * C_LIGHT_MPS / (math.pi * diameter_m)
 
 
 def guide_wavelength_m(freq_hz: float, cutoff_hz: float) -> float:
@@ -717,7 +768,7 @@ def guide_wavelength_m(freq_hz: float, cutoff_hz: float) -> float:
     if freq_hz <= cutoff_hz:
         raise ValueError(
             f"工作频率 {freq_hz/1e6:.1f} MHz 必须高于 TE11 截止 {cutoff_hz/1e6:.1f} MHz")
-    lam0 = C_LIGHT / freq_hz
+    lam0 = C_LIGHT_MPS / freq_hz
     return lam0 / math.sqrt(1.0 - (cutoff_hz / freq_hz) ** 2)
 
 
@@ -734,7 +785,7 @@ def _cantenna_design(args):
             raise ValueError(
                 f"{freq/1e6:.1f} MHz 低于 TE11 截止 {fc/1e6:.1f} MHz，无 TE11 模")
         lam_g = guide_wavelength_m(freq, fc)
-        lam0 = C_LIGHT / freq
+        lam0 = C_LIGHT_MPS / freq
         findings = []
         rec_len = round(0.75 * lam_g * 1000.0 / 5.0) * 5.0
         rec_probe = round(0.25 * lam_g * 1000.0 / 5.0) * 5.0
@@ -974,9 +1025,18 @@ def register_acquisition_tools(registry) -> None:
     R(
         name="fe_diagnose",
         description="前端故障诊断：症状（无信号/SNR 极低/图像条纹/全黑全白/设备列表为空）"
-                    "→ 按环节排序的排查步骤。原子积木。",
+                    "→ 按环节排序的排查步骤，并附实时传播条件（Kp/F10.7/太阳黑子数/"
+                    "X 射线/本地天气，每项带观测时刻与来源；取不到就写未知，不按平静处理）。"
+                    "原子积木。",
         parameters={"type": "object", "properties": {
             "symptom": {"type": "string"},
+            "propagation": {
+                "type": "object",
+                "description": "回放用快照（space_weather 快照 JSON）。传入则不再联网，"
+                               "同一快照两次回放结论一致。",
+            },
+            "live": {"type": "boolean", "default": True,
+                     "description": "没有新鲜快照时是否现采；false 时只用已有快照或报未知"},
         }, "required": ["symptom"]},
         handler=_fe_diagnose, category="acquisition",
     )

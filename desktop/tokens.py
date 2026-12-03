@@ -30,6 +30,32 @@ from __future__ import annotations
 from typing import Dict
 
 
+# ----------------------------------------------------------------------
+# 颜色数学（WCAG 2.1 对比度）
+# ----------------------------------------------------------------------
+# 纯函数住在令牌层。themes（上层）从这里取，tokens 的 status_color(bg=...)
+# 也用它；放在 themes 里会迫使 tokens 反向 import themes，形成环。
+def _srgb_channel(value: int) -> float:
+    c = value / 255.0
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def relative_luminance(color: str) -> float:
+    """sRGB 相对亮度（WCAG 2.1 定义）。"""
+    h = color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return 0.2126 * _srgb_channel(r) + 0.7152 * _srgb_channel(g) + 0.0722 * _srgb_channel(b)
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """两色对比度，1.0–21.0。设计约束住在令牌层，脚本与测试都从这里取。"""
+    a, b = relative_luminance(fg), relative_luminance(bg)
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 class DesignTokens:
     """CarWith 设计令牌单例。
 
@@ -57,6 +83,12 @@ class DesignTokens:
     # 令牌本体（数值严格对照 Figma / SCSS）
     # ------------------------------------------------------------------
     def _build(self) -> None:
+        # ---- 主题语境（由 themes 下推，令牌层不得 import themes）----
+        # tokens 是下层、themes 是上层；tokens 反过来读 themes 会成环
+        # （详见 set_theme_name / set_font_scale）。
+        self._theme_name = ""
+        self._font_scale = 1.0
+
         # ---- 颜色（深色方向）----
         # bg 纯黑；卡片四级明度从 #1f1f1f 起逐级提亮；强调用冷蓝灰 #919cac。
         self.COLORS: Dict[str, str] = {
@@ -90,7 +122,10 @@ class DesignTokens:
             "light_accent_hover": "#D4946C",   # 主操作按钮 hover（连接按钮高亮）
             "light_hint_bg":   "#F0E8DC",      # 无设备引导横幅底色
             "light_hint_text": "#8A6D4A",      # 无设备引导横幅文字
-            "disabled_gray":   "#999999",      # 次要置灰文字/指示
+            # 禁用态专用：WCAG 对禁用控件不要求 4.5:1，这是**豁免、不是达标**。
+            # 控件一旦变为可用，同样的字必须换回主题角色（如 palette(placeholder-text)），
+            # 门禁见 tests/test_ui_contrast.py::test_gain_range_hint_exempt_only_when_stage_unsupported。
+            "disabled_gray":   "#999999",      # 次要置灰文字/指示（仅禁用态）
             # ---- 新增语义 token（控制面板/各面板收口用）----
             "light_grid":       "#D8D2C8",      # 浅色主题网格线/分隔线
             "light_hover":      "#F0EDE8",      # 浅色主题按钮 hover 底色
@@ -145,7 +180,7 @@ class DesignTokens:
 
         # ---- 主题语义色映射（单一来源）----
         # themes.py 的每套主题只从这里取色，不再各自写 hex。键名固定为下面
-        # 17 个语义槽位；新增主题只需在 THEME_COLORS 里加一列。
+        # 19 个语义槽位；新增主题只需在 THEME_COLORS 里加一列。
         # 2026-11 可读性修正：default 的正文/次级正文与 dark 的次级正文
         # 都压暗到 ≥4.5:1（见 tests/test_ui_contrast.py 的门禁）。
         self.THEME_COLORS: Dict[str, Dict[str, str]] = {
@@ -157,14 +192,28 @@ class DesignTokens:
                 "text": "#4F6B79",
                 "text_secondary": "#5F707A",
                 "text_disabled": "#A0A0A0",
-                "border": "#C8C0B4", "grid": "#D8D2C8",
-                "primary": "#C4845C", "accent": "#C4845C",
+                # 2026-11-12 WCAG 1.4.11（非文本 3:1）：border 是 Mid，承载
+                # 输入框/勾选框/单选框/下拉框的**唯一**边界（这些控件填充与
+                # 底色差 1.0–1.1，描边看不见就等于控件不存在）。原 #C8C0B4
+                # on card 只有 1.80:1。沿明度压暗、色相不动，到四邻面
+                # （card/bg/bg_alt/button）均 ≥3.0（最差 3.01）。
+                # 代价：卡片/分组框描边一并变深——它们不是识别手段，可接受。
+                "border": "#918B82", "grid": "#D8D2C8",
+                # 2026-11-09 WCAG 审计：强调色 2.79、成功色 2.46 都低于
+                # 非文本可辨门槛 3:1（图标/描边/状态点用它们时看不见边界）。
+                # 按同色相压暗到 3.10 / 3.05，色相与饱和度不动。
+                "primary": "#C4845C", "accent": "#BF7A4F",
                 "accent_hover": "#B0754E",
-                "success": "#6BA89A", "danger": "#B85C5C",
+                "success": "#599788", "danger": "#B85C5C",
                 "button": "#FFFFFF", "button_hover": "#F0EDE8",
                 "button_pressed": "#E8E4DD", "button_disabled": "#D8D2C8",
                 # 品牌橙作正文底色不足 4.5:1：文字态另取压暗档（fill 仍是原橙）
                 "primary_text": "#9A5F33",    # 4.67:1 on bg
+                # 2026-11-12：这两个状态色原先只走全局 COLORS，不随主题 remap。
+                # 浅底上 warning 2.21:1、danger 4.21:1（bg），连图标级 3:1 都
+                # 不够；沿明度压暗、色相与饱和度不动，到正文级 4.5:1。
+                "status_warning": "#876B27",  # 4.55:1 on bg
+                "status_danger": "#BD4848",   # 4.53:1 on bg
             },
             # 深色
             "dark": {
@@ -172,13 +221,22 @@ class DesignTokens:
                 "text": "#D0D0D0",
                 "text_secondary": "#9A9A9A",  # 原 #888888，4.15 → 5.22:1
                 "text_disabled": "#555555",
-                "border": "#3A3A3E", "grid": "#3A3A3E",
+                # 2026-11-09 WCAG 审计：卡片描边 1.30 低于"能看出边界"的 1.5。
+                # 提到 #44444A（on card 1.52 / on bg 1.72），明暗关系不变。
+                # 2026-11-12：按 WCAG 1.4.11 再提到 3:1——#44444A 作控件边界
+                # 只有 1.52（card）/1.30（button），勾选框描边在深底上几乎不见。
+                # 沿明度提亮到四邻面均 ≥3.0（最差 3.03）。
+                "border": "#7D7D81", "grid": "#44444A",
                 "primary": "#7A9CAC", "accent": "#D4956A",
                 "accent_hover": "#C4845C",
                 "success": "#6BA89A", "danger": "#D47070",
                 "button": "#333336", "button_hover": "#3D3D41",
                 "button_pressed": "#2A2A2D", "button_disabled": "#262629",
                 "primary_text": "#7A9CAC",
+                # 2026-11-12：warning 沿用全局取值（card 上 5.99:1 已达标）；
+                # danger 提亮到正文级 4.5:1，色相与饱和度不动。
+                "status_warning": "#C8A040",  # 5.99:1 on card
+                "status_danger": "#CE7676",   # 4.53:1 on card
             },
             # 高对比（无障碍）
             "high_contrast": {
@@ -192,19 +250,29 @@ class DesignTokens:
                 "button": "#222222", "button_hover": "#333333",
                 "button_pressed": "#444444", "button_disabled": "#1A1A1A",
                 "primary_text": "#00BFFF",
+                # 2026-11-12：warning 在 bg/bg_alt 上均 ≥7.70:1；danger 提亮
+                # 到正文级 4.5:1（最严苛背景是 bg_alt #111111）。
+                "status_warning": "#C8A040",  # 7.70:1 on bg_alt
+                "status_danger": "#C45C5C",   # 4.53:1 on bg_alt
             },
             # CarWith 深色（docs/design_ref/carwith_figma）
             "dark_car": {
                 "bg": "#000000", "bg_alt": "#1f1f1f", "card": "#2b2c2f",
                 "text": "#ffffff", "text_secondary": "#c7c7c7",
                 "text_disabled": "#666666",
-                "border": "#585c63", "grid": "#35373c",
+                # 2026-11-12：控件边界按 WCAG 1.4.11 提到 3:1（原 #585c63
+                # on card 2.08 / on button 1.77），沿明度提亮，色相不动。
+                "border": "#7E8186", "grid": "#35373c",
                 "primary": "#919cac", "accent": "#919cac",
                 "accent_hover": "#a8b3c2",
                 "success": "#6BA89A", "danger": "#B85C5C",
                 "button": "#35373c", "button_hover": "#3d3f44",
                 "button_pressed": "#36383a", "button_disabled": "#1f1f1f",
                 "primary_text": "#919cac",
+                # 2026-11-12：warning 在 card 上 5.69:1 已达标；danger 提亮到
+                # 正文级 4.5:1，色相与饱和度不动。
+                "status_warning": "#C8A040",  # 5.69:1 on card
+                "status_danger": "#CF7B7B",   # 4.50:1 on card
             },
             # Figma 原生深色（.figma/284_1xx…284_6xx 导出稿的取值）
             "figma": {
@@ -213,7 +281,9 @@ class DesignTokens:
                 # 0.78 白叠在 #1f1f1f 上的等效实色；10.58:1
                 "text_secondary": "#CFCFCF",
                 "text_disabled": "#707070",   # 0.3 白叠卡底（禁用态豁免）
-                "border": "#404040", "grid": "#2C2C2C",
+                # 2026-11-12：控件边界按 WCAG 1.4.11 提到 3:1（原 #404040
+                # on card 1.59 / on button 1.35），沿明度提亮，色相不动。
+                "border": "#757575", "grid": "#2C2C2C",
                 "primary": "#D9D9D9",         # 导出稿的占位灰语法
                 "accent": "#D9D9D9",
                 "accent_hover": "#E6E6E6",
@@ -222,6 +292,10 @@ class DesignTokens:
                 "button": "#2C2C2C", "button_hover": "#404040",
                 "button_pressed": "#4F4F4F", "button_disabled": "#1F1F1F",
                 "primary_text": "#D9D9D9",
+                # 2026-11-12：warning 在 #1f1f1f 上 6.72:1 已达标；danger 提亮
+                # 到正文级 4.5:1，色相与饱和度不动。
+                "status_warning": "#C8A040",  # 6.72:1 on #1f1f1f
+                "status_danger": "#C96A6A",   # 4.52:1 on #1f1f1f
             },
         }
 
@@ -315,7 +389,13 @@ class DesignTokens:
             "dock_h":          64,    # 底部 Dock 高度
             "splitter_handle": 4,     # QSplitter handle 厚度
             "collapse_strip":  36,    # 副窗折叠窄条宽度
-            "min_dock_w":      300,   # 停靠面板最小宽
+            # 停靠面板最小宽（基准）。150% 档需要 +27（300→327）才能让
+            # 竖排后的书签组不裁字；但写死 327 会把 125% 档的最小窗宽推到
+            # 940，1024 屏连 125% 都放不下、被迫降到 100%。所以 +27 只在
+            # 150% 生效，由 themes.fit_scale_to_screen() 按选中档动态设置
+            # right_tab.setMinimumWidth()。见 gap-layout.md §3.10。
+            "min_dock_w":      300,
+
             # 星象仪形态浮层窄条：外边距 6×2 + 按钮 sizeHint 136 + 边框 2，
             # 再留 2px 余量；用 collapse_strip(36) 会把「退出星象仪」裁掉。
             "planetarium_strip_w": 152,
@@ -378,13 +458,70 @@ class DesignTokens:
         base = self.THEME_COLORS.get(name, self.THEME_COLORS["default"])
         return dict(base)
 
-    @staticmethod
-    def _px_to_pt(px_str: str) -> float:
-        """'39px' -> 29.25pt（QSS font-size 用 pt）。"""
+    def semantic_color(self, key: str) -> str:
+        """当前主题的语义色（accent/success/danger/grid 等），供绘制路径取色。
+
+        与 :meth:`status_color` 同一口径：优先当前生效主题的
+        ``THEME_COLORS[name][key]``；主题没这个键（如 ``gray_400``/``card_2``
+        这类中性档）回落全局 ``COLORS[key]``。绘制代码用它可以不再直读全局
+        ``COLORS``——浅色主题下 accent/success 的压暗档才会生效。
+        """
+        palette = self.theme_colors(self._theme_name)
+        if key in palette:
+            return palette[key]
+        if key in self.COLORS:
+            return self.COLORS[key]
+        raise KeyError(f"未知颜色 token: {key}")
+
+    def status_color(self, kind: str, bg: str = "", theme: str = "") -> str:
+        """状态色统一入口（status_warning / status_danger / status_success）。
+
+        业务代码只调这里，不直接读 ``COLORS["status_*"]``：
+        * 不传 ``bg``：取当前生效主题的 ``THEME_COLORS[...][key]``；主题没这个
+          键就回落全局 ``COLORS[key]``（旧主题/新增键时的兜底）。
+        * 传 ``bg``：用于不随主题变的异形表面（AI 对话面板是固定深色岛屿）。
+          浅色主题的压暗档放到深底上只有 3.2:1，所以在「主题值 + 全局值 +
+          其它主题的同名值」里取对该背景对比度最高的一个——候选全是设计过
+          的状态色，不新造颜色，也不需要调用点各写一遍 if。
+        """
+        key = kind if kind.startswith("status_") else f"status_{kind}"
+        if key not in self.COLORS:
+            raise KeyError(f"未知状态色 token: {key}")
+        fallback = self.COLORS[key]
+        if not theme:
+            theme = self._theme_name
+        base = self.theme_colors(theme).get(key, fallback) if theme else fallback
+        if not bg:
+            return base
+        candidates = {base, fallback}
+        for palette in self.THEME_COLORS.values():
+            if key in palette:
+                candidates.add(palette[key])
+        return max(candidates, key=lambda color: contrast_ratio(color, bg))
+
+    def set_theme_name(self, name: str) -> None:
+        """记录当前生效主题名（由 themes 在状态变化时下推）。
+
+        令牌层是下层：``import themes`` 会与 ``themes -> tokens`` 成环，
+        所以主题语境改成自上而下推送，tokens 只读自己记下的值。
+        """
+        self._theme_name = str(name or "")
+
+    def set_font_scale(self, scale: float) -> None:
+        """记录界面字号倍率（同样由 themes 下推，见 :meth:`set_theme_name`）。"""
+        self._font_scale = float(scale)
+
+    def _px_to_pt(self, px_str: str) -> float:
+        """'39px' -> 29.25pt（QSS font-size 用 pt），并按界面字号倍率缩放。
+
+        QSS 不认 em/%，写死的 pt 会让控件无视用户的字号设置。倍率由
+        themes 下推（``self._font_scale``），本层不 import themes。
+        """
         try:
-            return round(float(px_str.replace("px", "")) * 0.75, 1)
+            pt = float(px_str.replace("px", "")) * 0.75
         except Exception:
             return 10.0
+        return round(pt * self._font_scale, 1)
 
     # ------------------------------------------------------------------
     # QSS 生成
@@ -421,9 +558,18 @@ QWidget#topBar {{
     border-bottom: 1px solid {c['gray_400']};
 }}
 QWidget#bottomDock {{
-    background-color: {c['card_1']};
+    background-color: {c['bg_dark']};
     border: none;
     border-top: 1px solid {c['gray_400']};
+}}
+QLabel#dockMode {{
+    color: rgba(255,255,255,{self.TEXT_ALPHA['secondary']});
+    font-weight: {self.FONT_WEIGHT['title']};
+}}
+QLabel#dockNow {{
+    font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+    color: rgba(255,255,255,{self.TEXT_ALPHA['primary']});
+    font-weight: {self.FONT_WEIGHT['title']};
 }}
 QFrame#card, QFrame#sectionCard {{
     background-color: {c['card_2']};
@@ -514,6 +660,24 @@ QComboBox QAbstractItemView {{
     selection-color: {c['bg_dark']};
     border: none;
 }}
+/* 下拉项必须「点得中」：默认行高只有 ~20px，中文项挤在一起像列表而不是
+   菜单，鼠标点选容易点偏（用户 2026-11-10：为什么必须滚轮才能选？）。
+   给足 30px 行高与左右内边距，展开后一眼一条、直接点击即可。 */
+QComboBox QAbstractItemView::item {{
+    min-height: 30px;
+    padding: 4px 10px;
+}}
+/* 右栏面板选择器（替代被截断的页签条）：整栏唯一的导航入口，要比普通输入框
+   更醒目一点，但不能抢内容区的注意力。 */
+QComboBox#rightTabNav {{
+    background-color: {c['card_1']};
+    color: rgba(255,255,255,{self.TEXT_ALPHA['primary']});
+    border: 1px solid {c['border']};
+    border-radius: {r['card_sm']}px;
+    padding: 4px 12px;
+    font-size: {self._px_to_pt(self.FONT['body'])}pt;
+}}
+QComboBox#rightTabNav:hover {{ border-color: {c['accent']}; }}
 QSlider::groove:horizontal {{
     height: {self.SIZE['splitter_handle']}px;
     background: {c['gray_400']};

@@ -23,11 +23,15 @@ subagent_execute 的多步 JSON 结果，投影成步骤卡字段（StepRecord�
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from tokens import tokens as _tok  # noqa: E402  # 截断长度收口在 tokens 层
+from mbdsdr_ai.tool_results import tool_success  # noqa: E402  # 成败唯一判据
+
+logger = logging.getLogger(__name__)
 
 # 状态语义：与 cpp StepState（Running/Succeeded/Failed/Pending-Aborted）和
 # mobile TaskStepStatus（running/success/failed）对齐；skipped 对应
@@ -96,19 +100,6 @@ def args_preview(args: Any) -> str:
     return truncate_text(text, int(_tok().AI["args_preview_chars"]))
 
 
-def is_failure_result(text: str) -> bool:
-    """真实结果文本是否表明失败（对齐 mobile isFailureResult，不臆造成功）。
-
-    覆盖：显式 {"ok": false}（含手动模式 gated，容忍空格）、执行层 "Error..." 文本。
-    """
-    s = (text or "").strip()
-    if not s:
-        return False
-    if s.startswith("Error"):
-        return True
-    return re.search(r'"ok"\s*:\s*false', s) is not None
-
-
 def summarize_result(text: str) -> str:
     """从真实结果提取一行短摘要（对齐 mobile summarizeResult）。
 
@@ -126,6 +117,12 @@ def summarize_result(text: str) -> str:
 # ── 投影：agent.chat() 结果 ────────────────────────────────────────
 
 def _parse_args(raw: Any) -> Dict[str, Any]:
+    """把 tool_calls 里的 arguments 归一成 dict；解析不了按空参数投影。
+
+    空参数是「展示层降级」而不是工具真收到空参数：模型/上游给的字符串不是
+    JSON 时，步骤卡只能显示「无参数」，但原因必须可查（否则坏参数看起来
+    和「本来就没参数」一模一样）。
+    """
     if isinstance(raw, dict):
         return raw
     if isinstance(raw, str) and raw.strip():
@@ -133,7 +130,8 @@ def _parse_args(raw: Any) -> Dict[str, Any]:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
                 return parsed
-        except Exception:
+        except ValueError as exc:
+            logger.debug("工具调用参数不是 JSON，步骤卡按空参数投影：%s", exc)
             return {}
     return {}
 
@@ -146,7 +144,11 @@ def _payload_from_content(content: Any) -> Optional[Dict[str, Any]]:
         return None
     try:
         parsed = json.loads(content)
-    except Exception:
+    except ValueError as exc:
+        # 只有「自称是 JSON 却坏了」（以 { / [ 开头）才算降级事件；
+        # 纯自然语言结果本来就是这样，记日志等于给常规路径刷噪音。
+        if content.lstrip()[:1] in ("{", "["):
+            logger.debug("工具结果 content 声称是 JSON 但解析失败，按原文透传：%s", exc)
         return None
     return parsed if isinstance(parsed, dict) else None
 
@@ -177,10 +179,12 @@ def steps_from_chat(tool_calls: List[Dict[str, Any]],
             continue
 
         content = tr.get("content", "")
-        success = bool(tr.get("success", False))
-        err = str(tr.get("error", "") or "")
         text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
-        status = STATUS_SUCCESS if (success and not is_failure_result(text)) else STATUS_FAILED
+        # 成败只看 success（tool_success），不再拿正文文本二次判读：
+        # 文本启发式会把 success=True 翻成 FAILED，等于第二个判定点。
+        ok = tool_success(tr)
+        status = STATUS_SUCCESS if ok else STATUS_FAILED
+        err = str(tr.get("error", "") or "")
         steps.append(StepRecord(
             tool=name,
             args_preview=args_preview(tr.get("args", args) or args),
@@ -205,18 +209,19 @@ def steps_from_tool_result(tool_name: str, result: Dict[str, Any]) -> StepRecord
     """把一次异步工具调用结果（UI→worker 转发链）投影成单张步骤卡。"""
     result = result if isinstance(result, dict) else {"result": str(result)}
     text = json.dumps(result, ensure_ascii=False)
-    # 只有"真有错误内容"才算失败：`{"error": None}` / `{"error": ""}` 的空错误键
-    # 不应判失败——那会给明明成功的结果画一张 FAIL 卡（steps_from_chat 同口径：
-    # 只按 error 取真值）。
-    failed = bool(result.get("error")) or is_failure_result(text)
     if result.get("skipped"):
         # 软件工具不二次转发：不是一次硬件执行，不进步骤卡
         return StepRecord(tool=str(tool_name), status=STATUS_SKIPPED,
                           summary=str(result.get("reason", "")), error="")
+    # 成败只看 success：worker 三条返回（未连接/失败/成功）现在都带这个字段。
+    # 只有旧载荷读不到 success 时才退回 error 键判读（不再看正文文本）。
+    ok = tool_success(result)
+    if ok is None:
+        ok = not bool(result.get("error"))
     return StepRecord(
         tool=str(tool_name),
         args_preview="",
-        status=STATUS_FAILED if failed else STATUS_SUCCESS,
+        status=STATUS_FAILED if not ok else STATUS_SUCCESS,
         summary=summarize_result(text),
         elapsed_ms=latency_ms(result),
         error=str(result.get("error", "") or ""),
@@ -228,15 +233,14 @@ def steps_from_tool_result(tool_name: str, result: Dict[str, Any]) -> StepRecord
 def steps_from_workflow(payload: Dict[str, Any]) -> List[StepRecord]:
     """WorkflowResult.to_dict() → 子步骤卡（parent=workflow_execute）。
 
-    `success: true` 但 bool(step.result) 文本自己说失败（{"ok": false} / "Error..."）
-    时按失败渲染——与 steps_from_chat 同一口径：执行器不抛异常不等于工具成功
-    （workflow_engine 只看 tool_executor 有没有抛异常，ToolResult.success=False
-    的失败结果会带着 success:true 落到 step_results）。
-
     step_results 条目（见 mbdsdr_ai/workflow_engine.py）：
-      * {"step_id", "tool", "success": true, "result"}          → success
-      * {"step_id", "tool", "success": false, "error", ...}     → failed
-      * {"step_id", "tool", "skipped": true, "reason"}          → skipped
+      * {"step_id", "tool", "success": true, "tool_success": bool, "result"} → success
+      * {"step_id", "tool", "success": false, "error", ...}                 → failed
+      * {"step_id", "tool", "skipped": true, "reason"}                      → skipped
+
+    `success` 只表示「执行器没抛异常」；工具自己的成败看 `tool_success`
+    （由 workflow_engine 从 ToolResult.success 落账）。这里不再拿结果文本猜：
+    旧载荷没有 tool_success 字段时按执行层成功渲染，不引入第二个判据。
     """
     out: List[StepRecord] = []
     wf_name = str(payload.get("workflow_name", "") or "")
@@ -249,14 +253,13 @@ def steps_from_workflow(payload: Dict[str, Any]) -> List[StepRecord]:
                                     str(entry.get("reason", "") or "条件不满足，未执行"), "")
         elif entry.get("success"):
             step_text = str(entry.get("result", "") or "")
-            if is_failure_result(step_text):
+            if entry.get("tool_success") is False:
                 status = STATUS_FAILED
-                summary = summarize_result(step_text)
                 err = ""
             else:
                 status = STATUS_SUCCESS
-                summary = summarize_result(step_text)
                 err = ""
+            summary = summarize_result(step_text)
         else:
             status = STATUS_FAILED
             err = str(entry.get("error", "") or "")

@@ -11,11 +11,11 @@
 | 项 | 数量 | 说明 |
 |---|---|---|
 | 盘点的配置/持久化入口 | **6 处** | DesktopSettings、gui_config、AI config、QSettings、layout_store、bookmarks |
-| 盘点出的"硬编码但用户会想改"条目 | **37 条** | 见 §3 清单（新增 #33 瀑布深度、#34 大气消光、#35–#37 过境筛选） |
-| 其中已暴露到设置面板 | **31 条** | 23 条落 DesktopSettings，2 条落 gui_config，5 条落 AI config；去重后 35 个 schema 项 |
+| 盘点出的"硬编码但用户会想改"条目 | **39 条** | 见 §3 清单（2026-11-28 新增 #38 SDR 自动恢复、#39 最大重试次数） |
+| 其中已暴露到设置面板 | **33 条** | 当前 schema 共 44 个 exposed 项：35 个 settings、7 个 ai_config、2 个 gui_config |
 | 判定锁死、不暴露 | **6 类** | 理由见 §4（不是偷懒，每条都有具体消费点缺失或双入口风险） |
-| schema 总条目 | **48** | 35 暴露 + 13 内部键（频率/增益/音量等已有即时控件） |
-| 设置面板新增测试 | **116 个** | `tests/test_settings_schema.py`，全绿（含 10 对联动提示钉扎 + 14 项手改 JSON 非法值矩阵 + 5 项内部键消费端实测 + 6 项 demod_mode 枚举收口 + 39 项全枚举覆盖：13 个枚举 × 归一/合法值/落盘读回） |
+| schema 总条目 | **58** | 44 暴露 + 14 内部键 |
+| 设置面板新增测试 | **116 个**（当时快照；2026-11-13 于 `97fc5fc8` 复跑为 136） | `tests/test_settings_schema.py` 2026-11-13 复跑 **136 passed**（含 10 对联动提示钉扎 + 14 项手改 JSON 非法值矩阵 + 5 项内部键消费端实测 + 6 项 demod_mode 枚举收口 + 39 项全枚举覆盖：13 个枚举 × 归一/合法值/落盘读回） |
 | 相关回归 | **96 + 29 个** | 配置/主题/布局/触屏/i18n 96；三栏与面板集成 29 |
 
 **接手时的现状（已在本轮修复，记录备查）**：用户点"设置"当时**不是空面板，而是只有
@@ -59,9 +59,11 @@
 > `bookmarks.json` 是**用户数据**而非默认值型配置，因此没有纳入 schema，
 > 也不应出现在"设置"面板（放进去会把"数据"和"配置"混淆）。
 
-## 3. 硬编码清单（37 条）
+## 3. 硬编码清单（39 条）
 
 "现在在哪定义"一列给出当前证据；"改动方式"区分"改配置即可"与"要动消费代码"。
+
+> 证据等级 E4：本段数字未验证，引用前须复核（判据见 docs/evidence-standard.md）。
 
 | # | 用户会想改的东西 | 现在在哪定义 | 现在能改吗 | 结论 |
 |---|---|---|---|---|
@@ -71,7 +73,7 @@
 | 4 | FFT 点数 | `spectrum_widget.py:151` 2048 | 工具栏即时，不持久 | **暴露** `fft_size` |
 | 5 | 窗函数 | `spectrum_widget.py:150` Nuttall | 工具栏即时，不持久 | **暴露** `fft_window` |
 | 6 | 平均帧数 | `spectrum_widget.py:152` 1 | 工具栏即时，不持久 | **暴露** `fft_avg_frames` |
-| 7 | 瀑布配色 | `spectrum_widget.py:1789` 第 0 项 | 工具栏即时，不持久 | **暴露** `waterfall_palette` |
+| 7 | 瀑布配色 | `spectrum_widget.py` 第 0 项「SDR++ 经典」 | 工具栏即时，不持久 | **暴露** `waterfall_palette` |
 | 8 | 峰值阈值 | `spectrum_widget.py:859` 6.0 dB | 工具栏即时，不持久 | **暴露** `peak_threshold_db` |
 | 9 | 显示峰值 | `spectrum_widget.py:858` True | 工具栏即时，不持久 | **暴露** `show_peaks` |
 | 10 | 瀑布平滑 | `spectrum_widget.py:173` False | 工具栏即时，不持久 | **暴露** `waterfall_smooth` |
@@ -91,7 +93,7 @@
 | 24 | 星象仪图层四开关 | `rf_sky_view.py:6944-6957` | 底栏即时，不持久 | **锁死**（双入口） |
 | 25 | 调谐吸附步进 | 旧 `spectrum_widget.py:921` `snap_interval=10_000`；控制面板步进下拉 | 控制面板即时；本轮起也持久化 | **暴露** `tuning_step_hz`（与顶部「步进」双向同步，改哪边都落盘） |
 | 26 | Max/Min hold、dB 范围 | `spectrum_widget.py` 会话态 | 工具栏 | **锁死**（测量态非偏好） |
-| 27 | 录音目录 | `main_window.py:5749` 旧值 `~/mbdsdr_recordings`；新默认由 `settings.py:default_record_dir()` 给出 | 设置面板可改 + 选择/打开目录 | **暴露** `record_dir`（默认 `D:\mbdsdr\recordings`，只影响新录音） |
+| 27 | 录音目录 | `main_window.py:5749` 旧值 `~/mbdsdr_recordings`；新默认由 `settings.py:default_record_dir()` 给出 | 设置面板可改 + 选择/打开目录 | **暴露** `record_dir`（默认 `<用户目录>\MBDSDR\recordings`，删/升级程序目录不丢；手选到程序目录内时首次录音弹窗确认，见 `record_dir_inside_program_ack`，前者只影响新录音） |
 | 28 | 日志级别 | 无 `basicConfig`，只有分散 `getLogger` | 不能 | **锁死**（没有消费点） |
 | 29 | 采样率/带宽/增益/解调/音量 | 旧 `settings.py` + 设备/控制面板 | 面板即时且已持久 | **锁死**（已有单一入口） |
 | 30 | AI provider/model/key/base_url | `ai_panel.py` 配置对话框 | 已有 UI | **锁死**（避免密钥双入口） |
@@ -102,8 +104,10 @@
 | 35 | 过境最低仰角 | `new_spacetime_panel.refresh_passes()` 硬编码 `PASS_MIN_ALT_DEG` | 改前不可调 | **暴露** `pass_min_elevation_deg`（0–45°；读取入口 `settings.effective_pass_min_elevation_deg()`，消费点待卫星线接一行） |
 | 36 | 过境搜索窗口 | `new_spacetime_panel.refresh_passes()` 硬编码 `hours_ahead=24.0`；`rf_sky_view.PASS_WIN_HOURS=24.0` | 改前不可调 | **暴露** `pass_window_hours`（1–72 小时；读取入口 `settings.effective_pass_window_hours()`） |
 | 37 | 显示低仰角过境 | 两处过滤都只认 `PASS_MIN_ALT_DEG`（10°/5° 各自硬编码） | 改前不可调 | **暴露** `show_low_elevation_passes`（开时门降到 5°：`settings.effective_pass_visibility_gate_deg()`） |
+| 38 | SDR 自动恢复 | `main_window.py` 原启动无条件枚举、断线无限退避 | 改前不可配 | **暴露** `sdr_autoreconnect`（`config.json`，默认关闭；环境变量 `MBDSDR_SDR_AUTORECONNECT` 优先） |
+| 39 | SDR 最大重试次数 | `main_window.py:_sdr_reconnect_attempts` 原无上限 | 改前不可配 | **暴露** `sdr_reconnect_max_attempts`（`config.json`，默认 6、范围 1–20；达上限 `gave_up`） |
 
-**统计口径**：37 条中 31 条暴露（#1–#23、#25、#27、#32–#37），6 类锁死（#24、#26、#28–#31）。
+**统计口径**：39 条中 33 条暴露（#1–#23、#25、#27、#32–#39），6 类锁死（#24、#26、#28–#31）。
 
 ## 4. 为什么锁死（逐条理由，当前真实状态）
 
@@ -135,6 +139,8 @@
 
 ## 5. 暴露项三问（何时改 / 默认依据 / 改错校验）
 
+> 证据等级 E4：本段数字未验证，引用前须复核（判据见 docs/evidence-standard.md）。
+
 | 设置项 | ① 用户何时会改 | ② 默认值及依据 | ③ 改错会怎样（校验/范围） |
 |---|---|---|---|
 | 界面语言 | 换母语/给外国朋友演示 | zh：`tr()` 源文即中文（`l10n.py:5`） | 枚举 zh/en/ja；未知回 zh；重启生效并在行内提示 |
@@ -144,11 +150,11 @@
 | 大气压 | 高原/低压天气 | 1013.25：标准大气（`rf_sky_view` 常量） | 800–1100，越界夹住并提示；即时 `set_refraction_params` |
 | 气温 | 冬夏/高低温 | 10 ℃：该常量注释的标准大气 | -50–50，越界夹住；即时 |
 | 光害等级（Bortle） | 换观测地（城里/乡下/山顶） | 3：`stars.py DEFAULT_BORTLE=3`（城郊） | 1–9，越界夹住；即时 `set_bortle`；同一 120° 视场实测可见星 Bortle 3=1456 颗、Bortle 8=194 颗 |
-| 录音目录 | 换盘符/避免写满系统盘 | 留空 = 程序目录同级 `recordings`（本机 `D:\mbdsdr\recordings`），不写 C 盘用户目录 | 文本路径；留空回默认；选择/打开目录失败弹可读原因；只影响新录音 |
+| 录音目录 | 换盘符/避免写满系统盘 | 留空 = 用户目录下 `MBDSDR\recordings`（删/升级程序目录不会连带删除录音）；旧配置相对路径按旧根解析；手选到程序目录内会首次弹窗确认 | 文本路径；留空回默认；选择/打开目录失败弹可读原因；只影响新录音 |
 | FFT 点数 | 找弱信号/看细节 vs 要流畅 | 2048：现有默认；档位与 C++ `settings_dialog` 对齐 | 1024/2048/4096 三档枚举；未知/8192/16384 回 2048 并记原因；即时 `set_fft_size` |
 | 窗函数 | 测幅度（Flattop）/低旁瓣（Nuttall） | Nuttall：现有默认 | 6 种枚举；未知回 Nuttall；即时 |
 | 平均帧数 | 弱信号平滑 vs 快速响应 | 1：现有默认 | 1/4/8/16；未知回 1；即时 |
-| 瀑布配色 | 弱信号层次 vs 不刺眼 | default：现有第 0 项 | default/sdrpp；未知回 default；即时 |
+| 瀑布配色 | 弱信号层次 vs 不刺眼 | sdrpp：SDR++ Turbo 色表（默认） | sdrpp/soft；未知回 sdrpp；即时 |
 | 峰值阈值 | 噪声大/信号密集 | 6.0 dB：既有 `peak_rel_db` | 1–30 dB，越界夹住；即时 |
 | 标注峰值 | 只想看强信号 | True：既有默认 | 布尔；即时 |
 | 瀑布平滑 | 追踪弱轨迹 | False：既有默认 | 布尔；即时 |
@@ -252,9 +258,7 @@
 
 ## 8. 与其它线的边界 / 在途冲突
 
-- `desktop/main_window.py` 仅做了**最小停靠接线**（已提交 `49eddcf`，9 insertions /
-  1 deletion）：新增 `SettingsPanel` 导入 + 在服务页签之后创建"设置"页签，未改任何
-  既有逻辑。
+- `desktop/main_window.py` 仅做了**最小停靠接线**（已提交 `49eddcf`，9 insertions / 1 deletion）：新增 `SettingsPanel` 导入 + 在服务页签之后创建"设置"页签，未改任何既有逻辑。〔证：`49eddcf` — `desktop/main_window.py:697` — `from settings_panel import ServiceSettingsPanel, SettingsPanel`〕
 - `desktop/spectrum_widget.py`：既有配置仍走它的公开方法/控件；本轮按 A7 只**新增**
   `set_waterfall_depth()` / `wf_rows_at()` / `SpectrumPanel.set_waterfall_depth_rows()`
   与瀑布滚轮回看，不改既有绘制语义（实时增量绘制路径不变）。
@@ -268,9 +272,10 @@
 - **`gain_db` 一行接线**：已派给操作逻辑线，位置 `main_window.py::_on_gain_changed`
   （增益改动写回 `SharedDemodConfig.gain_db`，变化才触发静噪基线重标）。本线只登记
   契约，不改该文件。
-- 录音目录消费点仍是 `desktop/main_window.py:5749` 的 `~/mbdsdr_recordings` 与
-  `:6957` 回放对话框（归操作逻辑线）。本线已提供 `settings.record_dir` /
-  `ensure_record_dir()` 读取入口，**未改消费代码**；接入说明见 §8.1。
+- 录音目录消费点：`desktop/main_window.py::_start_recording` 走
+  `settings.ensure_record_dir()`，默认由 `settings.default_record_dir()` 给
+  用户目录 `MBDSDR/recordings`（2026-11-06 起，删/升级程序目录不再连带删录音）；
+  回放对话框仍归操作逻辑线。旧值 `~/mbdsdr_recordings` 不再出现。
 - 现场另有他人未提交改动（`desktop/spectrum_widget.py` 峰值检测重写归频谱线、
   `desktop/rf_sky_view.py` 标签分级归天空线、`desktop/receive_pipeline.py` 等），
   本线**只提交自己的 hunk**：共享文件先用 `git hash-object` 构造「HEAD + 本线改动」
@@ -308,17 +313,17 @@ A1/A2/A9 例外：读取入口已做成真实函数（`settings.effective_pass_*
 
 | # | 条目 | 处置 | schema 键 / 默认 / 范围 / 单位 | 生效方式 | 消费点与证据 |
 |---|---|---|---|---|---|
-| A1 | 过境最低仰角 | **已落地（读取入口）** | `pass_min_elevation_deg` / 10 / 0–45 / 度 | 设置面板写盘；消费方下次刷新调用函数读值 | `settings.effective_pass_min_elevation_deg()`（真实函数，越界夹取）；消费点待接一行：`new_spacetime_panel.refresh_passes`、`rf_sky_view._refresh_passes`（§9.1） |
-| A2 | 过境搜索窗口 | **已落地（读取入口）** | `pass_window_hours` / 24 / 1–72 / 小时 | 同上 | `settings.effective_pass_window_hours()`；消费点待接一行：`refresh_passes` 的 `hours_ahead`、`rf_sky_view.PASS_WIN_HOURS`（§9.1） |
+| A1 | 过境最低仰角 | **已落地（读取入口）** | `pass_min_elevation_deg` / 10 / 0–45 / 度 | 设置面板写盘；消费方下次刷新调用函数读值 | `settings.effective_pass_min_elevation_deg()`（真实函数，越界夹取）；消费点待接一行：`new_spacetime_panel.refresh_passes`、`rf_sky_view._refresh_passes`（§9.1） 取证 `2614c7f8` — `desktop/config_schema.py:478` — `pass_min_elevation_deg`（基准 `2614c7f8`，该行 blame） |
+| A2 | 过境搜索窗口 | **已落地（读取入口）** | `pass_window_hours` / 24 / 1–72 / 小时 | 同上 | `settings.effective_pass_window_hours()`；消费点待接一行：`refresh_passes` 的 `hours_ahead`、`rf_sky_view.PASS_WIN_HOURS`（§9.1） 取证 `2614c7f8` — `desktop/config_schema.py:487` — `pass_window_hours`（基准 `2614c7f8`，该行 blame） |
 | A3 | 录音总容量保留上限 | **不做**（无消费点） | 拟 `recording_retention_total_gb` / 0–2000 / GB | — | `RetentionPolicy` 存在但 desktop 无调用者；加了也没人执行 |
 | A4 | 录音保留天数 | **不做**（无消费点） | 拟 `recording_retention_days` / 0–3650 / 天 | — | 同上 |
-| A5 | 静噪门限 | **已落地** | `squelch_default_db` / `int(DEFAULT_SQUELCH_DBFS)`=-50 / `int(SQUELCH_MIN_DBFS)`=-100 ～ `int(SQUELCH_MAX_DBFS)`=-20 / 刻度=**相对噪声基线余量**（-100≈0、-50≈6、-20≈16 dB），不是绝对 dBFS | **即时**：滑杆 + 门控；滑杆反写设置 | `control_panel.squelch_slider` → `main_window._on_squelch_changed`；默认/范围/换算取自 `mbdsdr_ai/squelch.py`，schema 无第二份字面量 |
+| A5 | 静噪门限 | **已落地** | `squelch_default_db` / `int(DEFAULT_SQUELCH_DBFS)`=-50 / `int(SQUELCH_MIN_DBFS)`=-100 ～ `int(SQUELCH_MAX_DBFS)`=-20 / 刻度=**相对噪声基线余量**（-100≈0、-50≈6、-20≈16 dB），不是绝对 dBFS | **即时**：滑杆 + 门控；滑杆反写设置 | `control_panel.squelch_slider` → `main_window._on_squelch_changed`；默认/范围/换算取自 `mbdsdr_ai/squelch.py`，schema 无第二份字面量 取证 `45832a57` — `desktop/config_schema.py:375` — `squelch_default_db`（基准 `45832a57`，该行 blame） |
 | A6 | AI 工具超时 | **不做**（无消费点） | 拟 `ai_tool_timeout_s` / 120 / 10–600 / 秒 | — | `mbdsdr_ai/agent.py:630` 为常量，无配置字段可读，改了不生效 |
-| A7 | 瀑布深度行数 | **已落地** | `waterfall_depth_rows` / 256 / 128–4096 / 行 | **即时**：`spectrum.set_waterfall_depth_rows()`；保留最近历史、重建环形缓冲 | `SpectrumDataGenerator.set_waterfall_depth()` + `wf_rows_at()` + 瀑布滚轮回看。实测（512 bin、真实 IQ 灌 2048/4096 帧）：256 行 = 0.5 MiB，整段历史重绘 3.2 ms；2048 行 = 4 MiB，整段重绘 21.6 ms、实际视口(240 行) 2.3 ms；4096 行 = 8 MiB，整段重绘 28–40 ms、视口 2.1–2.8 ms；实时每帧只画 1 行 0.09–0.15 ms（不随深度变慢）。2048 bin 时内存线性放大 4×（2048 行 16 MiB、4096 行 32 MiB）。4096 是实测可用上限（整段重绘 <100 ms），越界夹取；截图 `a7_history_256.png` / `a7_history_2048.png` 对应历史长度 256 vs 2048 行（高度 8×） |
-| A8 | 大气消光系数 | **已落地** | `sky_extinction_k` / 0.2 / 0.0–0.5 / 星等 | **即时**：`sky_view.set_extinction_k()`，重算星表可见性与亮度 | `star_catalog.effective_limit_mag()/select_for_view(extinction_k=)` + `stars.extinction_delta_mag(alt,k)`。实测同 FOV 120°、alt 20°：k=0 见 1650 颗、k=0.5 见 488 颗；alt 60° 2292→858；天顶 2372→1076。极限星等 Δm：天顶 -0.50、60° -0.58、20° -1.46、15° -1.93、5° -3.50（证明按 airmass 逐星衰减，Bortle 只定天顶极限，两者不重复） |
-| A9 | 显示低仰角过境 | **已落地（读取入口）** | `show_low_elevation_passes` / False / 布尔 | 同上 | `settings.effective_show_low_elevation_passes()` + `effective_pass_visibility_gate_deg()`（开时门降到 5°）；消费点与 A1 同一调用点（§9.1） |
-| A10 | 默认采样率 | **已落地（统一 2.4 MS/s）** | 复用既有 `sample_rate_hz`，默认**派生自** `desktop/constants.py: DEFAULT_SAMPLE_RATE_HZ`（2.4 MS/s，源头 `sdr_backend`），不写字面量 | 即时 | 三值相等有测试：schema 默认 / `settings.DEFAULTS` / `control_panel.sample_rate_combo.currentData()`。**遗留（他线文件）**：`desktop/main_window.py` 兜底项文案仍写「2.048 MS/s」却绑 `DEFAULT_SAMPLE_RATE_HZ`（2.4M）数据，需操作逻辑线统一为同一常量，本线未越界修改 |
-| A11 | 调谐步进 | **已落地** | `tuning_step_hz` / 10 000 / 10–1 000 000 / Hz（六档） | **即时**：`step_combo` + `spectrum.set_snap_interval`；顶部下拉反写设置 | `control_panel.step_combo`、`spectrum_widget.py:921 snap_interval`；无代码缺口（本项为「无缺口更正」） |
+| A7 | 瀑布深度行数 | **已落地** | `waterfall_depth_rows` / 256 / 128–4096 / 行 | **即时**：`spectrum.set_waterfall_depth_rows()`；保留最近历史、重建环形缓冲 | `SpectrumDataGenerator.set_waterfall_depth()` + `wf_rows_at()` + 瀑布滚轮回看。实测（512 bin、真实 IQ 灌 2048/4096 帧）：256 行 = 0.5 MiB，整段历史重绘 3.2 ms；2048 行 = 4 MiB，整段重绘 21.6 ms、实际视口(240 行) 2.3 ms；4096 行 = 8 MiB，整段重绘 28–40 ms、视口 2.1–2.8 ms；实时每帧只画 1 行 0.09–0.15 ms（不随深度变慢）。2048 bin 时内存线性放大 4×（2048 行 16 MiB、4096 行 32 MiB）。4096 是实测可用上限（整段重绘 <100 ms），越界夹取；截图 `a7_history_256.png` / `a7_history_2048.png` 对应历史长度 256 vs 2048 行（高度 8×） 取证 `d4b2a807` — `desktop/config_schema.py:401` — `waterfall_depth_rows`（基准 `d4b2a807`，该行 blame） |
+| A8 | 大气消光系数 | **已落地** | `sky_extinction_k` / 0.2 / 0.0–0.5 / 星等 | **即时**：`sky_view.set_extinction_k()`，重算星表可见性与亮度 | `star_catalog.effective_limit_mag()/select_for_view(extinction_k=)` + `stars.extinction_delta_mag(alt,k)`。实测同 FOV 120°、alt 20°：k=0 见 1650 颗、k=0.5 见 488 颗；alt 60° 2292→858；天顶 2372→1076。极限星等 Δm：天顶 -0.50、60° -0.58、20° -1.46、15° -1.93、5° -3.50（证明按 airmass 逐星衰减，Bortle 只定天顶极限，两者不重复） 取证 `d4b2a807` — `desktop/config_schema.py:416` — `sky_extinction_k`（基准 `d4b2a807`，该行 blame） |
+| A9 | 显示低仰角过境 | **已落地（读取入口）** | `show_low_elevation_passes` / False / 布尔 | 同上 | `settings.effective_show_low_elevation_passes()` + `effective_pass_visibility_gate_deg()`（开时门降到 5°）；消费点与 A1 同一调用点（§9.1） 取证 `2614c7f8` — `desktop/config_schema.py:494` — `show_low_elevation_passes`（基准 `2614c7f8`，该行 blame） |
+| A10 | 默认采样率 | **已落地（统一 2.4 MS/s）** | 复用既有 `sample_rate_hz`，默认**派生自** `desktop/constants.py: DEFAULT_SAMPLE_RATE_HZ`（2.4 MS/s，源头 `sdr_status`），不写字面量 | 即时 | 三值相等有测试：schema 默认 / `settings.DEFAULTS` / `control_panel.sample_rate_combo.currentData()`。**遗留（他线文件）**：`desktop/main_window.py` 兜底项文案仍写「2.048 MS/s」却绑 `DEFAULT_SAMPLE_RATE_HZ`（2.4M）数据，需操作逻辑线统一为同一常量，本线未越界修改 取证 `bb7dda23` — `mbdsdr_ai/sdr_status.py:21` — `DEFAULT_SAMPLE_RATE_HZ = 2_400_000`（基准 `bb7dda23`；原始落地 `6ed9ee7d`，D1 下沉后常量移到 `sdr_status`） |
+| A11 | 调谐步进 | **已落地** | `tuning_step_hz` / 10 000 / 10–1 000 000 / Hz（六档） | **即时**：`step_combo` + `spectrum.set_snap_interval`；顶部下拉反写设置 | `control_panel.step_combo`、`desktop/spectrum_widget.py` 的 `snap_interval`；无代码缺口（本项为「无缺口更正」） 取证 `45832a57` — `desktop/config_schema.py:387` — `tuning_step_hz`（基准 `45832a57`，该行 blame） |
 
 ### 9.1 A1 / A2 / A9「待接线清单」（转操作逻辑线）
 
@@ -408,7 +413,7 @@ from settings import (
 断言下列 10 对项**两侧 help 都点名对方 label 且含「联动」**。面板每行 help 是
 `QLabel(item.help)`，所以提示直接可见，不涉及布局/颜色/尺寸。
 
-| # | 项对（A ↔ B） | 约束 | 只改 A 不改 B 的后果 | 面板联动提示（已落地） |
+| # | 项对（A ↔ B） | 约束 | 只改 A 不改 B 的后果 | 面板联动提示（当前实现） |
 |---|---|---|---|---|
 | 1 | `show_low_elevation_passes` ↔ `pass_min_elevation_deg` | 开启低仰角时实际门降到 5°（`PASS_LOW_ELEVATION_FLOOR_DEG`）；`pass_min` 本身 ≤5° 时开低仰角不再增加任何过境 | 门已是 5° 时勾选开关「没反应」，用户以为坏了 | `show_low...` 点名「过境最低仰角」；`pass_min...` 点名「显示低仰角过境」 |
 | 2 | `sky_extinction_k` ↔ `bortle` | 两项独立叠加：Bortle 定天顶极限星等，k 只按 `Δm=k/sin(仰角)` 压低低空天体 | 只调 Bortle 时低仰角变化不足；只调 k 时天顶星数不变——都正常，但不能互相替代 | `bortle` 点名「大气消光系数 k」；`sky_extinction_k` 点名「光害等级（Bortle）」 |
@@ -580,7 +585,7 @@ setter + `main_window` 的 `bw > 0` 守卫），不是 schema。**因此本轮�
 | `fft_size` | `desktop/spectrum_widget.py:151`；C++ `settings_dialog` | strip → 数字字符串转数值 | `2048` | 是 |
 | `fft_window` | `desktop/spectrum_widget.py:150` | strip → 大小写不敏感 | `Nuttall` | 是 |
 | `fft_avg_frames` | `desktop/spectrum_widget.py:152` | strip → 数字字符串转数值 | `1` | 是 |
-| `waterfall_palette` | `desktop/spectrum_widget.py` `_PlotState.wf_colors` | strip → 大小写不敏感 | `default` | 是 |
+| `waterfall_palette` | `desktop/spectrum_widget.py` `_PlotState.wf_colors` | strip → 大小写不敏感 | `sdrpp`（SDR++ Turbo） | 是 |
 | `tuning_step_hz` | 控制面板步进下拉（`step_combo`） | strip → 数字字符串转数值 | `10000` | 是 |
 | `waterfall_depth_rows` | `desktop/spectrum_widget.py` 六档 `WF_DEPTH_*` | strip → 数字字符串转数值 | `256` | 是 |
 | `demod_mode` | `mode_registry.py` analog ∩ `mbdsdr_ai/core/controller.py:43`（§13.2） | strip → 大小写不敏感 | `FM` | 是 |
@@ -649,12 +654,12 @@ setter + `main_window` 的 `bw > 0` 守卫），不是 schema。**因此本轮�
 
 | 指标 | 数值 | 口径 |
 |---|---|---|
-| schema 字段数 | **48** | `config_schema.ALL_ITEMS` 全量 |
-| 有 UI 入口 | **47** | 设置面板渲染 + 服务页签控件 + 内部键控件锚点 |
-| 无 UI 但有明确理由 | **1** | 理由见「字段 → 位置」表的「说明」列 |
+| schema 字段数 | **56** | `config_schema.ALL_ITEMS` 全量 |
+| 有 UI 入口 | **51** | 设置面板渲染 + 服务页签控件 + 内部键控件锚点 |
+| 无 UI 但有明确理由 | **5** | 理由见「字段 → 位置」表的「说明」列 |
 | 缺失（无入口且无理由） | **0** | >0 即守卫红 |
 | 幽灵键（未在 schema 声明） | **0** | 扫描 desktop/*.py 的 settings 字面键 |
-| source_commit | `6089dd6d` | `git log -1 --format=%h -- desktop/config_schema.py` |
+| source_commit | `6b21ddfd` | `git log -1 --format=%h -- desktop/config_schema.py` |
 
 <!-- settings-guard:end -->
 
@@ -675,12 +680,28 @@ setter + `main_window` 的 `bw > 0` 守卫），不是 schema。**因此本轮�
 | 旧格式 `volume: -5`（无 v2 标记） | 夹到 0 → 换算 0 | 两条说明：超出 0–63 已夹取 + 量纲换算 | 可接受（本轮修：原来静默变 0） |
 | 缺键 | 按默认补齐 | 不写 notes（这是版本升级的正常路径）；`has_file_key()` 可区分"原文件里有"与"补齐" | 可接受 |
 | 多余未知键 | 不进设置表面；`migration_notes` 列出键名 | 写盘时按磁盘现值合并，未知键**保留在文件中**（旧版本不吃掉新版本设置） | 可接受（本轮修：原来静默丢） |
-| `sample_rate_hz: 999000000`（999 MS/s） | **接受，不改不夹** | 无 notes | 已知边界，见下 |
+| `sample_rate_hz: 999000000`（999 MS/s） | 配置层**接受，不改不夹**；控制面板显示时按设备能力打 ⚠ | `migration_notes` 无记录；控制面板 `sr_label` 变"采样率 ⚠"、双 tooltip 写原因并 `logger.warning` | 可接受（不拦是设计，失败可见） |
 
 **采样率为什么没有上限**：采样率的事实源是"当前设备能力"，不是 schema。
 `mbdsdr_ai/sdr_backend.py` 的 `network_iq` 后端声明可达 1 GHz，所以 schema 层
-无法把 999 MS/s 判成非法；`set_sample_rate` 会取最近可用档并向状态栏回报实际值。
-这不是"静默变成默认值"（值仍是用户写的 999 MS/s），故不在此处伪造上限。
+无法把 999 MS/s 判成非法。**实测（2026-11-06，offscreen）**：把
+`sample_rate_hz: 1000000000` 写进配置文件、以 RTL 11 档（0.250–3.200 MS/s）
+启动，修复前的真实 `MainWindow` 会**静默吸附**到 3.200 MS/s：磁盘仍是
+1 GHz、状态栏无提示、UI 与磁盘不一致。修复后（`ControlPanel.set_sample_rate`
+能力前置校验）：
+
+```
+applied= 3200000.0
+label= '采样率 ⚠'
+combo_text= '3.200 MS/s'
+label_tip= 配置请求 1000.000 MS/s 超出当前设备能力 [0.250 MS/s, 3.200 MS/s]，
+           已按最近档 3.200 MS/s 显示（配置文件未改）
+combo_tip= 同上
+```
+
+即：**不静默接受，也不回写配置**——用户意图（1 GHz）留在文件里，界面用
+⚠ + tooltip 说明"当前设备做不到、显示的是最近档"。选回合法档位时提示自动
+清除。断言见 `tests/test_settings_robustness_extras.py::test_out_of_capability_sample_rate_is_flagged`。
 
 ### 18.1 原子写与并发（生产侧）
 
@@ -692,7 +713,7 @@ setter + `main_window` 的 `bw > 0` 守卫），不是 schema。**因此本轮�
 |---|---|---|
 | 两个进程各写 100 次 | 63 + 13 次 `PermissionError`；最终文件只剩后写者的字段（A 的 `frequency_hz`/`callsign` 被 B 的旧快照顶回默认） | 0–2 次锁超时（`last_error` 报"本次未写入，稍后重试"，保留脏标记下次重试）；最终 JSON 完整，A/B 四字段全在，无 `.tmp` 残留 |
 | `os.replace` 失败（磁盘满/只读） | — | 不抛；`last_error` 报"设置保存失败"；旧文件字节不变；临时文件被清理 |
-| 同一次写同一个键 | — | 后写者胜（逐键 last-write-wins），不同键互不影响 |
+| 同一次写同一个键 | — | 后写者胜（逐键 last-write-wins），不同键互不影响；**输的那次留痕**：赢了但看到磁盘现值偏离自己基线时 `logger.warning("设置键 X 被并发写入覆盖：磁盘值 <输家值> → 本次值 <赢家值>")` |
 
 ### 18.2 迁移链
 
@@ -710,4 +731,216 @@ setter + `main_window` 的 `bw > 0` 守卫），不是 schema。**因此本轮�
 临时改成 `text`（等价于删掉数字类型校验），同一份 `"abc"` 文件立刻被原样接受、
 且不再留痕——证明上面"类型错 → 回默认 + note"确实由校验代码兜住，不是测试
 自己写死的期望。
+
+### 18.4 锁超时后重试是否真的发生（实测）
+
+`test_lock_timeout_keeps_dirty_and_next_flush_writes` 用 monkeypatch 让第一次
+`_exclusive_lock` 返回"未拿到锁"，实测序列：
+
+1. 第一次 `flush()`：`last_error` = "配置写锁等待超过 2s … 本次未写入，稍后重试"，
+   `_dirty` 仍为 `True`、`_dirty_keys == {"theme"}`，配置文件**未被创建**；
+2. 第二次 `flush()`：同一份内存状态重试，文件出现且 `theme == "dark"`，
+   `_dirty == False`、`_dirty_keys` 清空、`last_error == None`。
+
+即：脏标记不是摆设，下一次 flush（防抖定时器或退出）**确实会把那次没写进去的
+改动落盘**。另有 `test_single_instance_edit_is_not_a_false_overwrite` 反证
+并发告警不会把"自己改自己的值"误判成覆盖。
+
+### 18.5 同名键并发覆盖：谁赢、有没有留痕（两进程实测）
+
+探针：两个独立 Python 进程各自 `load`（基线都是 SEED）→ 同一时刻各写
+`callsign` → `flush`，跑 20 轮。
+
+| 指标 | 实测（20 轮） |
+|---|---|
+| 谁赢 | 后拿到写锁并落盘者：A 13 / B 7（随机分布，没有固定赢家） |
+| 覆盖留痕 | **20/20 轮**出现一条 `被并发写入覆盖` warning，且文案里带**输家的值**（`磁盘值 STATION-A → 本次值 STATION-B`） |
+| 是否引入冲突解决 | 否（无法判断谁"对"；后写者胜，只保证失败可见） |
+
+补充：若第二个进程是在第一个进程**写完之后**才 `load`，它读到的是对方的
+新值、再改成自己的值——这属于"看到现值后的正常编辑"，不产生告警；只有
+"我们 load 之后、flush 之前磁盘被别人改过"（真正的丢更新）才告警。
+这个无法区分的情形已登记为已知限制，见 §18.8。
+
+### 18.6 显示采样率的入口清单（逐个核对，2026-11-06）
+
+| # | 入口 | 是否可能显示"设备做不到的值" | 现状 |
+|---|---|---|---|
+| 1 | 控制面板采样率下拉 + "采样率"标签（`control_panel.py`） | 是（配置恢复/外部 `set_sample_rate` 可塞任意值） | **已加能力前置校验**：不在当前档位时标签变"采样率 ⚠"、双 tooltip 写请求值/能力区间/实际显示档，`logger.warning` 留痕；配置原值不回写。突变见 §18.7 |
+| 2 | 顶栏状态栏 `status_sr`（`main_window.py`） | 否 | 取值是后端回报的**实际生效** `SDRStatus.sample_rate_hz`，不显示请求值；所以不会出现 1 GHz 这种"不可能的值"。但它也不提示"配置里的请求值未生效"——这是剩余缺口，`main_window.py` 当时被其他线持有，本轮未改 |
+| 3 | 连接设备参数档的采样率下拉（`main_window.py` 的 `sr_combo`） | 否 | 选项来自 `device_capabilities.sample_rate_options(device)`（设备能力表），没有自由输入；设备不报范围时只显示"未知（默认）"一项 |
+| 4 | 设备面板手工输入（`device_panel.py` 的 `sr_edit`） | 否 | 连接前用 `check_range(report,"sample_rate_range",sr)` 校验：越界弹"采样率超出设备能力"并拒绝；范围未知时状态栏写"采样率范围未知，无法校验；将以 … 下发"，不假装通过 |
+| 5 | 设置页（`settings_panel.py`） | 否 | `sample_rate_hz` 是内部项（`exposed=False`），设置页没有该行；只能手改 JSON，手改值启动后由 #1 入口提示 |
+| 6 | SDR 工具栏 / 顶栏工具栏 | 否 | 工具栏只有频率/模式/带宽，没有采样率字段 |
+
+结论：能"凭空显示一个设备做不到的采样率"的只有 #1（配置恢复路径），已修（取证 `bf2db0d2` — `desktop/control_panel.py:1900` — `超出当前设备能力`（基准 `b4c2d1f9`，该行 blame））；
+其余入口要么读设备真值、要么只提供能力档、要么显式拒绝并报错。
+
+### 18.7 schema 为什么不加 1 GHz 上限：按后端能力逐条判定
+
+采样率的事实源是"当前设备的可接受范围"，schema 只能声明"这个字段是浮点 Hz"。
+同一数值在不同后端合法/非法如下（声明值取自 `mbdsdr_ai/sdr_backend.py` 各
+`SDRDevice(... sample_rate_range=...)`）：
+
+| 后端 | 声明的采样率范围（Hz） | 1 GHz（1 000 000 000） |
+|---|---|---|
+| `network_iq`（`NetworkIQBackend`） | 1 – 1 000 000 000 | **合法**（恰为上界） |
+| `rtl_sdr`（`RTLSDRBackend`） | 225 001 – 3 200 000 | 非法（超出上限） |
+| `ai_sdr_mini`（`AISDRMiniBackend`） | 48 000 – 48 000 | 非法 |
+| `hackrf`（`HackRFBackend`） | 2 000 000 – 20 000 000 | 非法 |
+| `usrp`（`USRPBackend`） | 100 000 – 56 000 000 | 非法 |
+| `plutosdr`（`PlutoSDRBackend`） | 521 000 – 61 440 000 | 非法 |
+| `file`（`FileIQBackend`，离线回放） | 1 – 61 440 000 | 非法（采样率来自录制文件） |
+| `soapy`（`SoapySDRBackend`） | 由驱动上报，可能未知 | 取决于驱动；未知时 UI 只显示"未知"并拒绝编造档位 |
+
+如果 schema 硬写 `maximum=1e9`，对 `network_iq` 恰好合法、对其它所有后端都
+"合法但设备做不到"——上限拦不住真正的错误（数值合法、能力不满足），反而
+让 schema 冒充能力事实源。所以判定放在"有当前后端能力表"的 UI/连接路径。
+
+非法时提示走哪条路径：
+
+1. **配置恢复 / 外部塞值** → `ControlPanel.set_sample_rate`：选最近可见档显示，
+   标签 `采样率 ⚠` + 两个 tooltip（`配置请求 X 超出当前设备能力 [lo, hi]，已按
+   最近档 Y 显示（配置文件未改）`）+ `logger.warning`；磁盘原值不回写。
+   - 范围内但非精确档（连续后端只暴露两端，如 network_iq 请求 999 MS/s）文案
+     是"不在当前可见档位"，不诬称"超出能力"。
+2. **用户在下拉里选档** → 只能选到能力表里的值；若设备实际拒绝（声明范围
+   边缘但不接受），`_on_sample_rate_changed` 显示"该采样率未被设备接受
+   （保持 …）"并把控制面板回读为实际生效值。
+3. **连接前手工填** → `device_panel` 的 `check_range` 直接拒绝并弹
+   "采样率超出设备能力"；范围未知则如实提示"无法校验"后放行。
+
+断言：`test_out_of_capability_sample_rate_is_flagged`（RTL 1 GHz → ⚠）、
+`test_in_range_rate_outside_visible_gears_is_not_called_over_capability`
+（network_iq 999 MS/s → "不在当前可见档位"）、
+`test_exact_upper_bound_of_network_iq_is_not_flagged`（1 GHz 合法 → 无 ⚠）。
+
+### 18.8 已知限制：后写者若在对方落盘之后才 `load`，覆盖无痕
+
+**现象**：两个进程同时改同一个键，只有"先 `load`、后 `flush`，且 flush 前
+磁盘已被别人改过"的那一方会触发 `被并发写入覆盖` warning。若 B 在 A 落盘
+**之后**才 `load`，B 读到的基线就是 A 的新值，B 再改成自己的值——文件层面
+与"看到现值后的正常编辑"完全一样，无痕。
+
+**为什么无法区分**：磁盘上只有值，没有"这行是谁、什么时候写的"。`load` 之后
+的基线只能证明"此后没人写过"，无法证明"此前这个值是并发写还是上次会话遗留"。
+区分需要额外的持久化元数据。
+
+**真要解决需要什么**（本轮不做）：单靠"世代号/版本号"**不够**——B `load`
+到 `rev=5` 时仍无法判断这 5 是 A 刚写的还是昨天写的。要识别"写发生在本实例
+启动之后"，需要落盘**写入时间 + 写者身份**：
+
+```json
+"_meta": {"rev": 5, "last_write_at": 1762400000.123, "writer": "<pid-or-uuid>"}
+```
+
+本实例在启动时记下 `started_at`；`load` 读 `_meta.last_write_at`，若它晚于
+`started_at`（同机时钟偏差可忽略），就说明"本进程启动后别的进程写过文件"，
+B 也能对这次覆盖留痕（但仍无法还原 A 的意图，只能证明"被并发覆盖"）。
+更严格的做法是活动实例表（锁文件 + 心跳），成本更高。
+
+代价：文件格式变更、旧版迁移、依赖墙钟；收益只是"多一条 warning"，写盘仍是
+last-write-wins。故本轮只登记、不实现。
+
+**边界**：当前告警覆盖窗口 = 本实例 `load` → `flush`；窗口外（含"对方先写、
+我方后 load"）不可见。即便无痕，也不会丢"多份配置"：每次写入都是完整 payload，
+丢的是被覆盖的那个键的旧值，磁盘上仍有赢家的完整配置。
+
+### 18.9 数值型恢复项的逐个审计（除采样率外，2026-11-06）
+
+口径与 §18.6 的采样率一致：**恢复 setter 只改控件显示，不向 main_window 发
+变更信号，因此不直接下发后端**；真正的下发发生在 `_connect_backend`（连接时
+参数）或用户再次操作控件时。逐项判"会不会塞进后端做不到的值 / 有没有可见
+提示 / 缺口在哪"：
+
+| 项名（settings 键） | 恢复路径 | 现在会不会塞进后端做不到的值 | 有没有可见提示 | 缺口在哪 |
+|---|---|---|---|---|
+| `frequency_hz`（取证 `abc52bd8` — `desktop/control_panel.py:1590` — `全局调谐范围`（基准 `abc52bd8`，该行 blame）） | `_apply_restored_settings` → `control_panel.set_frequency_hz`（全局钳位 10 kHz–6 GHz）；连接时 `_connect_backend` 把 `control_panel.get_frequency_hz()` 交给 `backend.set_frequency` | 恢复本身不下发；连接时会把钳位后的值下发。若超出 `backend.device.frequency_range`，基类 `set_frequency` 直接 `return False`（不设 `status.error`），调用处只 catch 异常、不检查返回值 → **后端未生效、界面仍显示配置值** | 本轮补：恢复被全局钳位时 `freq_input` tooltip 追加「⚠ 配置请求 X 低于/高于全局调谐范围 […]，已按边界 Y 显示（配置文件未改）」+ `logger.warning`；合法值还原静态说明。**设备能力层越界下发仍无提示** | 设备能力校验缺在 `main_window._connect_backend`（该文件被操作逻辑线持有，补丁口径见 §18.10 末尾）。本行其余部分已修 |
+| `sample_rate_hz`（取证 `bf2db0d2` — `desktop/control_panel.py:1900` — `超出当前设备能力`（基准 `b4c2d1f9`，该行 blame）） | `control_panel.set_sample_rate`（最近档 + ⚠/tooltip/warning） | 恢复值不下发；连接时下发的是对话框档位（`device_panel.sr_edit` 已有 `check_range`）或自动连接常量 2.048 MS/s | 有（§18.6 已修） | 无（"恢复值不参与连接"见 §18.10 的 `status_sr` 口径） |
+| `gain_db` | `control_panel.set_gain`（未连接按 [0, 49] dB 钳位）；连接后 `main_window` 调 `control_panel.set_gain_range(0, device.max_gain)` 收放滑杆 | 恢复值不下发（连接用 `gain` 参数=对话框值/常量 20；AGC 开时更不下发）。连接后收放滑杆时，QSlider.setRange 会把超界值夹到设备上限并触发 `valueChanged`——此前会经 `_on_gain_changed` 写回 `settings` | 本轮补：`set_gain` 被钳位时 `gain_slider` tooltip 追加「⚠ 配置请求 X dB 超出未连接时的显示范围 [0, 49] dB，已按 Y dB 显示（配置文件未改）」；`set_gain_range` 夹值时追加「⚠ 当前增益 X dB 超出所连设备能力 […] dB，已按 Y dB 显示（配置文件未改）」，并 **blockSignals 防回写** | 无能力越界缺口；"恢复值不参与连接下发"属 main_window 面（行为与 `agc_enabled` 同：恢复的是界面意图，不是连接参数） |
+| `bandwidth_hz`（取证 `abc52bd8` — `desktop/control_panel.py:1945` — `解调带宽不在当前可见档位`（基准 `abc52bd8`，该行 blame）） | `control_panel.set_vfo_bandwidth`（无精确档位时选最近可见档） | 恢复本身不下发；连接时 `_connect_backend(bandwidth=…)` 默认 0.0（自动），恢复值不下发。用户之后再选档才走 `_on_vfo_bandwidth_changed` → `backend.set_bandwidth` | 本轮补：替换时 `vfo_bw_combo` tooltip 追加「⚠ 配置请求 X Hz 解调带宽不在当前可见档位，已按最近档 Y Hz 显示（配置文件未改）」+ `logger.warning`；精确命中/用户选档/切模式时还原静态说明 | 静默替换已修；"恢复值不下发"在 main_window 面（与之相对，用户手动选档的值是下发的） |
+| `ppm` | **无 settings 键**（`config_schema.py` 无此键），无恢复路径 | 否：只有连接对话框 `ppm_spin`（控件范围 -1000–1000）与 rtl_tcp 构造参数 | 不适用 | 无 |
+| `offset_tuning` / `dc_removal` / `iq_balance` | **无 settings 键**，无恢复路径（`set_offset_tuning` 等只在用户操作时下发） | 否（每次启动回到默认） | 不适用 | 无（如需持久化，属功能缺口而非能力缺口） |
+| `agc_enabled` | `control_panel.set_agc`（bool） | 否（无越界概念）；恢复值不参与连接下发 | 静态 tooltip 说明勾选语义 | 无能力缺口；"恢复值不下发"同上 |
+| `agc_speed` | `control_panel.set_agc_speed`（枚举归一，非法回落 medium） | 否（音频 AGC 档位，非硬件能力） | 下拉自解释 | 无 |
+| `volume` | `main_window` 恢复 → `control_panel.set_volume`；schema 0–100、slider 0–100 | 否（音频增益，非 SDR 后端能力） | 滑块即时读数 | 无 |
+| `squelch_default_db` | 桌面 DSP 默认余量；schema [-100, -20] | 否（不下发 SDR 硬件；语义为余量刻度） | 滑块即时读数 | 无 |
+
+**落库状态（2026-11-06 03:00）**：`desktop/control_panel.py` 被 `采样率真值线`
+claim（pid=7052，acquired 02:49，TTL 至 03:49）。表中标注「本轮补」的
+control_panel 改动**已完成并本地验证**，但按占用纪律不在持有期内提交；等释放后
+与 `tests/test_settings_robustness_extras.py` 同一提交落库，交接说明见
+`docs/pending-patches/2026-11-06-restore-capability-hints.md`。`frequency_hz` 的
+设备能力层与 `status_sr` 仍按 §18.10 转给 `main_window.py` 持有线。
+
+**不在本表**：`sky_pressure_hpa`、`sky_temperature_c`、`bortle`、`peak_threshold_db`、
+`sky_extinction_k`、`pass_min_elevation_deg`、`pass_window_hours`、`rc_port`、
+`web_port` —— 这些是本地天文计算/服务端口项，**不向 SDR 后端下发**，schema
+边界即校验，不适用"设备能力"判定。
+
+**本轮修复的共同做法**（与 §18.6 采样率一致）：恢复值被替换/钳位时——
+① 控件 tooltip 追加「⚠ 配置请求 … 已按 … 显示（配置文件未改）」，保留原静态说明；
+② `logger.warning` 留痕；③ **不把替换后的值写回 `desktop_settings.json`**（用户
+原始意图保留）；④ 请求值与显示值相等时不得添加任何字符（用户再次操作后提示清除）。
+`set_gain_range` 还额外 `blockSignals`，阻断 QSlider 夹值经 `_on_gain_changed`
+写回配置。
+
+### 18.10 `status_sr`（`main_window.py:2710`）判定口径（转操作逻辑线）
+
+**目标**：状态栏的采样率读数必须能回答"配置请求的采样率到底生效了没有"，
+且**不得**给正常情况添加任何修饰。
+
+**比对对象**
+- 请求值：`self.settings.get("sample_rate_hz")`（配置文件原值，不做归一）；
+- 生效值：当前活跃后端的真实值 `backend.get_sample_rate()`（等价于
+  `SDRStatus.sample_rate_hz`，各后端在 `connect()`/`set_sample_rate()` 后写入
+  实际生效档，不保证等于请求值）。
+
+**判定规则**
+1. 无活跃后端、或生效值为 `None`/NaN/≤0（后端未报告）→ **不比较**，保持现状
+   （`采样率: —`），不追加任何字符；
+2. 请求值缺失/非法（`None`/NaN/≤0）→ **不比较**，不追加；
+3. 否则按浮点近似比较：`math.isclose(requested, effective, rel_tol=1e-6,
+   abs_tol=1.0)`（采样率是整数 Hz，1 Hz 以内视为相等；禁止逐字符串比较）；
+4. 相等 → 文本必须是 `采样率: {format_sample_rate(effective)}`，**不得**追加
+   括号、空格、星号或任何字符；
+5. 不等 → 在既有读数后追加固定格式：
+   `采样率: {format_sample_rate(effective)}（配置请求 {format_sample_rate(requested)} 未生效）`
+   （两个数值都走 `format_sample_rate`，即 `MS/s`、3 位小数，与 §18.6/§U-03
+   同一口径；中文全角括号，前后无额外空格）。
+
+**为什么是"追加"而不是"替换"**：状态栏的主读数永远是**后端实际生效值**，
+配置请求只作为括号里的解释；绝不能把请求值伪装成生效值。
+
+**反证设想**（给持有线的验收用例）
+- 配置 `sample_rate_hz = 1_000_000_000`（1 GHz），假后端 `get_sample_rate()`
+  返回 `3_200_000`（3.2 MS/s）→ `_update_status_bar` 后 `status_sr.text()`
+  必须包含 `未生效`，且同时出现 `3.200 MS/s` 与 `1000.000 MS/s`；
+- 配置 1 GHz、后端生效 1 GHz（如 network_iq 真实支持该档）→ 文本**不得**包含
+  `未生效`，且与"不比较"分支输出逐字符相同（例如
+  `采样率: 1000.000 MS/s`）——用 `==` 断言整串，防止偷偷加空格/符号。
+
+**与恢复链的关系（已知设计缺口，一并转交）**：目前启动自动连接固定用
+`sample_rate=DEFAULT_SAMPLE_RATE_HZ`，手动连接用对话框档位；`_apply_restored_settings`
+恢复的 `sample_rate_hz` 并不参与连接下发。因此上述口径一旦落地，只要配置文件
+与连接参数不同，状态栏就会持续显示「未生效」——这是**如实反映**，不是误报。
+两条出路由持有线裁定：(a) 连接时把恢复值作为首选档下发（先过 §18.7 的设备
+能力校验，后端不支持则由后端按最近档回落）；(b) 保留现状，把持续「未生效」
+作为可观测的已知限制。无论选哪条，**不得**通过改写配置文件来消除这句提示。
+
+**同批转交：`frequency_hz` 连接下发缺口补丁口径**
+- 位置：`_connect_backend` 中 `backend.set_frequency(default_freq)`（约 3673 行）；
+- 改法：记录返回值 `ok = backend.set_frequency(default_freq)`；调用前用
+  `backend.device.frequency_range` 判定，越界或 `ok is False` 时向状态栏追加
+  `初始频率 {请求值} 超出设备能力 [{lo}, {hi}]，未下发`，并**保留配置原值**
+  （不写回、不把界面显示改成钳位值之外的值）；基类 `set_frequency` 越界时
+  只是 `return False`，不写 `status.error`，所以调用处必须自己检查返回值；
+- 反证：假设备 `frequency_range=(24e6, 1766e6)` + 配置 `frequency_hz=2.4e9`
+  → 连接后状态栏必须出现「超出设备能力 / 未下发」；配置落在范围内且
+  `set_frequency` 返回 True → 不得出现。
+- 同位置如要一并修 `bandwidth_hz` 恢复值不下发：把调用处
+  `backend.set_bandwidth(float(bandwidth))` 的实参改为"恢复后可见档位"
+  （当前 `_connect_backend` 默认 `bandwidth=0.0`），取值来源必须是
+  `control_panel` 的当前解调带宽，不得直接读配置原值（原值可能不在可见档位）。
+
 

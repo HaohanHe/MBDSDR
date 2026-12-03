@@ -40,12 +40,14 @@
 | 卫星编号 / 频段 / 体制 | 公开卫星资料与仓库协议栈口径 | 演示值，非实时 |
 | **恒星 RA/Dec / V 星等 / B-V** | **HYG v4.1**（真下载，25,792 颗，J2000） | **真实星表**，CC BY-SA 4.0 署名；见 [10-sky-catalog.md](10-sky-catalog.md) |
 | 星座连线 / 中文星官 / DSO | 仓库 `constellations.py` / `dso.py` / `data/*_culture.json` | 常识级对照，端点全部可查 |
-| 卫星位置 / 过境时刻 / Az-Alt | 演示目录（确定性示意方位） | **不宣称 TLE/SGP4 解算** |
-| TLE | 未接入（Celestrak / 内核缓存为将来落点） | `getTle()` 返回 `null`，UI 明确提示 |
+| 卫星天球轨迹 | `sat_tracker.py::_BUILTIN_TLES`（Celestrak 真实抓取，`BUILTIN_TLE_DATE`）+ sgp4 2.27 + 仓库逆岁差转 J2000 | **真实地心方向**；未做站址视差 / 严格 TEME→ITRF，不给升落·过境结论 |
+| TLE（运行时） | 离线时 `getTle()` 返回 `null` | **诚实空态**；构建期轨迹用仓库内置快照，不是实时 TLE |
+| `decoders.BUILTIN_TLE` 占位值 | 历史合成/凑整根数（`builtin_tle_meta.py`） | 保留仅供离线演示，**禁止**精确过境；与上两行不是同一份数据 |
 | 站址 | 中性示例 `0.0, 0.0`，`trusted=false`（身份红线） | 未校准时拒绝给出可信锁定/过境结论 |
 | 频谱 / 瀑布 | 无 IQ 输入时只画网格 | **诚实空态**，不合成谱线 |
 | 银河图层 | 无数据 | **不提供**，不画装饰光带 |
-| 时空 HUD 显示门限 | 自研视觉适应近似 | **设计项 · 未验证**，非望远镜口径增益 |
+| 极限星等（Bortle 基线 + FOV LOD） | 内核 `skyengine` 事实源镜像（`stars.py::naked_eye_limit_mag` + `star_catalog.py::detail_gain_mag/limit_magnitude`），跨语言金标准钉扎 1e-12 等 | **已对齐内核**；LOD 增益非望远镜口径增益；完整天空亮度→极限星等光度学模型（月相/实际标定天光）仍未做（内核 limitations L24；晨昏见下条）；入场暗适应淡入是 Web 呈现层 |
+| 晨昏连续压暗（天顶亮度→惩罚） | 内核 `skyengine/twilight.py` 事实源镜像（`sky_brightness_mag_arcsec2` 分段线性表 + `twilight_limit_penalty_mag`=max(0,21.6−L)），与桌面 `rf_sky_view.py:4246` 同式 base−penalty，跨语言金标准钉扎 1e-12 等 + 镜像 `TestTwilightPenalty` 不变量 | **已对齐内核**；布尔白天门（−0.833°）保留，低于阈值连续压暗（不再一档到底）；量级近似文献曲线、未辐射标定（±1 等/天顶等效/无方位依赖/无月光），仅显示层，不参与指向/定轨/过境 |
 | 状态栏数值 | 已移除历史金样数字 | 不硬编码能力数字、不暗示页面正在实时解码 |
 
 ## 5. 隐私

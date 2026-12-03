@@ -41,10 +41,14 @@ from freq_display import FreqDisplay  # noqa: E402
 
 
 @pytest.fixture
-def clean_window_settings(tmp_path):
+def clean_window_settings(isolated_profile):
     """隔离窗口几何与顶层形态持久化（QSettings + gui_config.json +
-    DesktopSettings 三通道）：备份→清空→跑→还原，并把 ``%APPDATA%``
-    重定向到临时目录——测试绝不碰用户真实的 ``desktop_settings.json``。
+    DesktopSettings 三通道）：备份→清空→跑→还原。
+
+    ``isolated_profile``（module 级）已把 HOME/USERPROFILE/APPDATA/
+    LOCALAPPDATA、QSettings 与 layout_store 全部重定向到本模块专属临时目录，
+    下面这些路径都在临时 profile 内——真实用户配置一个字节都不碰；真去写
+    真实路径会被 conftest 的写保护（防线 4c）当场拦下。
 
     为什么必须隔离 ``app_mode``（2026-11-05 实测，P0）：星象仪形态会把
     ``app_mode=planetarium`` 持久化到 ``%APPDATA%/mbdsdr/desktop_settings.json``；
@@ -57,9 +61,6 @@ def clean_window_settings(tmp_path):
     注意：**不要用 PowerShell 直接改这个 JSON**（``Set-Content -Encoding
     UTF8`` 在 PS 5.1 会写 BOM，应用会把它当损坏文件改名备份）。
     """
-    appdata_backup = os.environ.get("APPDATA")
-    os.environ["APPDATA"] = str(tmp_path / "appdata")
-    os.makedirs(os.environ["APPDATA"], exist_ok=True)
     s = QSettings("MBDSDR", "Desktop")
     keys = ("window_geometry", "three_column_sizes",
             "three_column_layout_version")
@@ -69,12 +70,10 @@ def clean_window_settings(tmp_path):
     s.sync()
     import json as _json
     gui_cfg = os.path.expanduser("~/.mbdsdr/gui_config.json")
-    cfg_backup = None
     if os.path.exists(gui_cfg):
-        with open(gui_cfg, "r", encoding="utf-8") as f:
-            cfg_backup = f.read()
         try:  # 摘掉 window 键：_load_gui_config 的 100ms 定时器不再改几何
-            data = _json.loads(cfg_backup)
+            with open(gui_cfg, "r", encoding="utf-8") as f:
+                data = _json.load(f)
             if "window" in data:
                 data.pop("window")
                 with open(gui_cfg, "w", encoding="utf-8") as f:
@@ -88,13 +87,6 @@ def clean_window_settings(tmp_path):
         else:
             s.setValue(k, v)
     s.sync()
-    if cfg_backup is not None:
-        with open(gui_cfg, "w", encoding="utf-8") as f:
-            f.write(cfg_backup)
-    if appdata_backup is None:
-        os.environ.pop("APPDATA", None)
-    else:
-        os.environ["APPDATA"] = appdata_backup
 
 
 def _stop_startup_timers(win):
@@ -167,21 +159,29 @@ class TestPeakLabelPlacements:
 # 2. Max/Min 滑块方向（三档单调性）
 # ---------------------------------------------------------------------------
 class TestSliderDirectionMonotonic:
-    def test_inverted_appearance_flags(self):
-        """两个滑杆都开启 invertedAppearance（顶=最小值）。"""
+    def test_horizontal_slider_runs_min_to_max(self):
+        """方向契约：横滑杆左端=最小值、右端=最大值。
+
+        2026-11-11 三根量程滑杆迁到工具栏「显示」弹层，竖排专用的
+        invertedAppearance（顶=最小值）随之取消；这里改为钉住新的方向
+        语义，防止旧 flag 被原样搬回来把横滑杆左右反转。
+        """
+        from PySide6.QtCore import Qt
         from spectrum_widget import SpectrumPanel
         w = SpectrumPanel()
-        assert w._db_max_slider.invertedAppearance() is True
-        assert w._db_min_slider.invertedAppearance() is True
+        for slider in (w._db_max_slider, w._db_min_slider):
+            assert slider.orientation() == Qt.Horizontal
+            assert slider.invertedAppearance() is False
+            assert (slider.minimum(), slider.maximum()) == (-160, 0)
         w.deleteLater()
 
-    def test_knob_top_converges_to_min_edge(self):
-        """invertedAppearance：旋钮推到顶（Max 档）→ 取量程最小端，
-        夹逻辑（max >= min+10，SDR++ fftMax 同款）收敛到 db_min+10。"""
+    def test_knob_min_edge_converges_to_lower_bound(self):
+        """把「上限」推到最小端 → 夹逻辑（max >= min+10，SDR++ fftMax 同款）
+        收敛到 db_min+10。"""
         from spectrum_widget import SpectrumPanel
         w = SpectrumPanel()
         db_min0 = float(w._state.db_min)
-        # 顶档（用户「推到 Max」）：inverted 下 setValue(minimum) 即旋钮在顶
+        # 最小端（用户「推到上限最小」）：横滑杆左端 = 最小值
         w._db_max_slider.setValue(w._db_max_slider.minimum())
         assert w._db_max_slider.value() == int(db_min0) + 10
         assert w._state.db_max == db_min0 + 10.0
@@ -274,6 +274,20 @@ class TestThreeColumnLayout:
 
     def test_stretch_gives_left_the_flex(self, qapp, clean_window_settings):
         """窗口加宽 600px：增量必须全部进左栏（stretch=1 的行为证据）。"""
+        from PySide6.QtGui import QGuiApplication
+        scr = QGuiApplication.primaryScreen()
+        # 这个用例要在两档窗口宽度之间比较增量。窗口宽度被屏幕可用区收口
+        # （main_window._fit_window_to_screen），屏幕放不下 1600 宽时两档会被
+        # 钳成同一个最小宽，增量恒为 0——那是屏幕的事实，不是布局的缺陷。
+        # 800x800 的 offscreen 平台就是这种情形；此时跳过并说明原因。
+        if scr is None or scr.availableGeometry().width() < 1700:
+            avail_w = 0 if scr is None else scr.availableGeometry().width()
+            pytest.skip(
+                f"缺：屏幕可用宽 {avail_w}px < 1700px，两档窗口都被 "
+                "_fit_window_to_screen 钳成同一最小宽，增量恒为 0｜"
+                "可跑：在可用宽 ≥1700px 的屏幕上跑；offscreen 平台需换更大的虚拟屏｜"
+                "区分：这是屏幕尺寸的事实，不是布局增量漂移——真漂移在够宽的屏上会红"
+            )
         s1 = self._sizes_at(qapp, 1000, 600)
         s2 = self._sizes_at(qapp, 1600, 900)
         d_left = s2[0] - s1[0]

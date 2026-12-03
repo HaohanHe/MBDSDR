@@ -32,7 +32,13 @@ IAU_PATH = DATA_DIR / "constellations_iau.json"
 NAME_SNAPSHOT_PATH = DATA_DIR / "constellation_names_cc0.json"
 XG_PATH = DATA_DIR / "xingguan_chinese.json"
 XG_NAMES_PATH = DATA_DIR / "xingguan_star_names_zh.json"
-REFERENCE = Path(r"D:\mbdsdr\reference\stellarium")
+# Stellarium 参考数据不在仓库里（体积/许可）：默认取仓库同级的
+# ``reference/stellarium``，可用 MBDSDR_STELLARIUM_REF 指到别处。
+# 原先硬编码 D:\mbdsdr\... 绝对路径，换机器就 FileNotFoundError。
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+REFERENCE = Path(os.environ.get("MBDSDR_STELLARIUM_REF")
+                 or (_REPO_ROOT.parent / "reference" / "stellarium"))
+REFERENCE_MISSING = "本机无 Stellarium 参考数据（设 MBDSDR_STELLARIUM_REF 可指路）"
 
 # B1 前后连线结构的规范化哈希（改前实测 8a5ce5…，改后必须逐字节一致）。
 IAU_LINES_SHA256 = {
@@ -324,16 +330,25 @@ def test_two_systems_are_separate(iau, xg):
 
 
 def test_overlay_layers_are_tagged(iau, xg):
+    """``overlay_layers()`` 是「所有可叠加层清单」，不是「当前启用层」。
+
+    启用状态由渲染方持有（``desktop/rf_sky_view.py`` 的
+    ``_constellation_systems`` 默认 ``{SYSTEM_IAU}``），数据层不记录开关。
+    """
+    ids = c.system_ids()
     layers = c.overlay_layers()
-    assert [l.system_id for l in layers] == [c.SYSTEM_IAU, c.SYSTEM_CHINESE]
+    assert [l.system_id for l in layers] == list(ids)
+    assert len(layers) == len(set(ids))
+    assert c.SYSTEM_IAU in ids and c.SYSTEM_CHINESE in ids
+    by_id = {l.system_id: l for l in layers}
     assert all(l.display_name and l.tag for l in layers)
-    assert layers[0].tag == "IAU"
-    assert layers[1].tag == "中国星官"
-    assert layers[0].source != layers[1].source
-    assert isinstance(layers[0].items[0], c.IAUConstellation)
-    assert isinstance(layers[1].items[0], x.XingguanRegion)
-    assert len(layers[0].items) == 88
-    assert len(layers[1].items) == 31
+    assert by_id[c.SYSTEM_IAU].tag == "IAU"
+    assert by_id[c.SYSTEM_CHINESE].tag == "中国星官"
+    assert by_id[c.SYSTEM_IAU].source != by_id[c.SYSTEM_CHINESE].source
+    assert isinstance(by_id[c.SYSTEM_IAU].items[0], c.IAUConstellation)
+    assert isinstance(by_id[c.SYSTEM_CHINESE].items[0], x.XingguanRegion)
+    assert len(by_id[c.SYSTEM_IAU].items) == 88
+    assert len(by_id[c.SYSTEM_CHINESE].items) == 31
     # 顺序可调，但逐层标注不变
     rev = c.overlay_layers((c.SYSTEM_CHINESE, c.SYSTEM_IAU))
     assert [l.system_id for l in rev] == [c.SYSTEM_CHINESE, c.SYSTEM_IAU]
@@ -365,6 +380,47 @@ def test_data_sha_matches_payload():
     for path in (IAU_PATH, XG_PATH):
         raw = json.loads(path.read_text(encoding="utf-8"))
         assert c.payload_sha256(raw) == raw["meta"]["data_sha256"]
+
+
+# 源快照 SHA 钉：随仓常量，锁住「这份产物是用哪一版上游快照生成的」。
+# 上游快照升级时，必须同笔改这里并说明来源变更，不能只改数据文件里的 meta。
+XG_SOURCE_SHA = {
+    "index": "28121629c86f4ba6e45d89f54b847d946dd724e5c10aae6fd2d375e033a9af8c",
+    "star_names": "11ed413bbf056228166abc6e34af7992ba829b7838f3fb720a2f6f2900f08292",
+    "description": "06130eb52fc52d1f16bf6d3e3f10c9f721ad96bad07037d645bbe94a9bdbd3c5",
+}
+XG_NAMES_SOURCE_SHA = \
+    "11ed413bbf056228166abc6e34af7992ba829b7838f3fb720a2f6f2900f08292"
+
+
+def test_xingguan_source_snapshot_pins_frozen():
+    """记录在产物里的上游快照 SHA 不得被静默改写。"""
+    raw = json.loads(XG_PATH.read_text(encoding="utf-8"))
+    for name, digest in XG_SOURCE_SHA.items():
+        info = raw["meta"]["source_files"][name]
+        assert info["sha256"] == digest, f"{name} 源快照钉被改动"
+        assert info["path"].startswith("reference/stellarium/")
+    names = json.loads(XG_NAMES_PATH.read_text(encoding="utf-8"))
+    assert names["meta"]["source_file_sha256"] == XG_NAMES_SOURCE_SHA
+    assert names["meta"]["source_files"]["star_names"]["sha256"] == \
+        XG_NAMES_SOURCE_SHA
+
+
+def test_xingguan_star_names_members_pin_matches_repo_input():
+    """names 产物的 members 钉必须等于随仓 xingguan_chinese.json 的字节哈希。
+
+    这是不依赖 reference/ 的离线那一段：区域数据改了而 names 没重跑，本测试即红。
+    注意：若有人同时改输入、改 members 钉、再重算 data_sha256 而不重跑产物，
+    本测试会通过——那是残余风险，只有「重跑并逐字节比对」能拦。
+    """
+    from mbdsdr_ai.skyengine.build_xingguan_star_names import canonical_sha256
+
+    names = json.loads(XG_NAMES_PATH.read_text(encoding="utf-8"))
+    pin = names["meta"]["source_files"]["members"]
+    assert pin["path"] == "mbdsdr_ai/data/xingguan_chinese.json"
+    assert pin["sha256"] == _sha256_file(XG_PATH), \
+        "xingguan_chinese.json 已变但 xingguan_star_names_zh.json 未重跑"
+    assert canonical_sha256(names) == names["meta"]["data_sha256"]
 
 
 def _write_with_meta_change(src: Path, dst: Path, mutate) -> None:
@@ -435,7 +491,7 @@ def test_boundary_status_is_recorded_per_system(iau, xg):
     assert iau.meta["boundary_note"] != xg.meta["boundary_note"]
 
 
-@pytest.mark.skipif(not REFERENCE.exists(), reason="本机无 Stellarium 参考数据")
+@pytest.mark.skipif(not REFERENCE.exists(), reason=REFERENCE_MISSING)
 def test_source_files_sha_traceable(iau, xg):
     def sha(path: Path) -> str:
         h = hashlib.sha256()
@@ -564,8 +620,8 @@ def test_cache_survives_system_and_layer_switching(iau, xg):
 def test_overlay_toggle_does_not_reload(iau, xg):
     before = (c.load_iau_constellations.cache_info().misses,
               x.load_xingguan.cache_info().misses)
-    layers = c.overlay_layers()                       # 两套全开
-    assert [l.system_id for l in layers] == [c.SYSTEM_IAU, c.SYSTEM_CHINESE]
+    layers = c.overlay_layers()                       # 全部可叠加层
+    assert [l.system_id for l in layers] == list(c.system_ids())
     layers = c.overlay_layers((c.SYSTEM_CHINESE,))    # 只开星官
     assert len(layers) == 1 and layers[0].system_id == c.SYSTEM_CHINESE
     layers = c.overlay_layers((c.SYSTEM_IAU,))        # 再切回只开 IAU
@@ -621,10 +677,6 @@ def test_star_names_coverage_and_meta(xg):
     assert meta["duplicate_occurrences_deduped"] == 1
     assert meta["unmapped_hips"] == XG_UNRESOLVED
     assert meta["no_name_hips"] == []
-    # 与源文件 SHA 对拍
-    src = REFERENCE / "skycultures" / "chinese" / "star_names.zh_CN.fab"
-    assert meta["source_file_sha256"] == _sha256_file(src)
-    assert meta["source_files"]["star_names"]["sha256"] == _sha256_file(src)
     # 成员集合与区域数据完全一致（没有多存也没有漏存）
     members = {s.hip for r in xg.regions for s in r.stars}
     assert set(idx.by_hip) == members
@@ -632,16 +684,38 @@ def test_star_names_coverage_and_meta(xg):
     assert set(idx.by_hyg_id) == hayg
 
 
+@pytest.mark.skipif(not REFERENCE.exists(), reason=REFERENCE_MISSING)
+def test_star_names_source_sha_matches_reference(xg):
+    """随仓 meta 里记的源文件 SHA 必须与 Stellarium 原文件逐字节对得上。
+
+    与 ``test_star_names_coverage_and_meta`` 拆开：那条只依赖随仓数据，
+    在没有参考数据的机器/CI 上仍要跑；本条依赖仓外参考数据，缺了就诚实
+    skip，不许把 FileNotFoundError 当红、也不许把断言悄悄放宽。
+    """
+    meta = x.load_xingguan_star_names().meta
+    src = REFERENCE / "skycultures" / "chinese" / "star_names.zh_CN.fab"
+    assert meta["source_file_sha256"] == _sha256_file(src)
+    assert meta["source_files"]["star_names"]["sha256"] == _sha256_file(src)
+
+
 def test_star_names_thirty_sample(xg):
-    """30 颗人工抽样：主名与源文件一致，且落在成员集合里。"""
+    """30 颗人工抽样：随仓记录的主名/星官/区域与人工核对值一致。"""
     idx = x.load_xingguan_star_names()
-    fab = _fab_hip_names()
     for hip, expected in SAMPLE_30.items():
         rec = idx.by_hip[hip]
         assert rec.zh_name == expected, f"HIP {hip}"
-        assert expected in fab[hip], f"HIP {hip} 的主名不在源文件"
         assert rec.xingguan, f"HIP {hip} 缺少所属星官"
         assert rec.regions, f"HIP {hip} 缺少所属区域"
+
+
+@pytest.mark.skipif(not REFERENCE.exists(), reason=REFERENCE_MISSING)
+def test_star_names_thirty_sample_matches_source_fab(xg):
+    """同一批抽样再与 Stellarium 源 .fab 对拍：随仓主名必须在源文件候选里。"""
+    idx = x.load_xingguan_star_names()
+    fab = _fab_hip_names()
+    for hip, expected in SAMPLE_30.items():
+        assert expected in fab[hip], f"HIP {hip} 的主名不在源文件"
+        assert idx.by_hip[hip].zh_name == expected, f"HIP {hip}"
 
 
 def _fab_hip_names():

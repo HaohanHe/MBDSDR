@@ -29,6 +29,7 @@ VFO 解调 → 声卡）重构为 SDR++ 风格的多线程流水线：
 import logging
 import threading
 import time
+import weakref
 from typing import Callable, Dict, Optional
 
 import numpy as np
@@ -45,6 +46,52 @@ log = logging.getLogger(__name__)
 
 # 每块读取样点数：与 spectrum_widget FFT 16384 档位对齐（原 _poll_sdr_iq 同值）
 READ_BLOCK_SAMPLES = 16384
+
+#: 关停时单线程 join 预算（秒）。下游只是「读回流 + 看标志位」，200 ms 足够
+#: （实测唤醒 <50 ms）；reader 的阻塞点是设备 read（rtl_tcp 套接字 2.0 s 超时），
+#: 给 2.0 s + 0.5 s 余量，并且必须**最后** join——它是最慢的那个。
+STOP_TIMEOUT_DOWNSTREAM_S = 0.2
+STOP_TIMEOUT_READER_S = 2.5
+
+
+def _reap_pipeline_threads(pipe_ref, downstream, reader):
+    """后台 join（模块级函数：**不许**持有 ReceivePipeline 的强引用）。
+
+    管线对象可能在这 3 s 内被上层释放（重连压力测试就是这么查泄漏的），
+    所以这里只拿 weakref：管线已经没了就只记日志，不去碰它的信号。
+    """
+    for t in downstream:
+        try:
+            t.wait(int(STOP_TIMEOUT_DOWNSTREAM_S * 1000))
+        except Exception:
+            pass
+    # reader 最后 join：它的阻塞点是设备 read（rtl_tcp 套接字 2.0 s 超时），
+    # 先等它没有意义，只会把前面的预算叠加到最坏值上。
+    if reader is not None:
+        try:
+            reader.wait(int(STOP_TIMEOUT_READER_S * 1000))
+        except Exception:
+            pass
+
+    stale = [t for t in ([reader] + downstream)
+             if t is not None and t.isRunning()]
+    names = ", ".join(t.objectName() or type(t).__name__ for t in stale)
+    if stale:
+        log.warning("流水线关停超时：%s 仍未退出（已放弃等待，不阻塞界面；"
+                    "下次重建流水线前该线程可能仍在设备 read 中）", names)
+    pipe = pipe_ref()
+    if pipe is None:          # 上层已释放：不碰信号，日志已经记过了
+        return
+    pipe._stale_threads = stale
+    if stale:
+        try:
+            pipe.threads_stale.emit([type(t).__name__ for t in stale])
+        except Exception:
+            pass
+    try:
+        pipe.shutdown_finished.emit(not stale)
+    except Exception:
+        pass
 
 
 class SharedDemodConfig:
@@ -153,6 +200,9 @@ class FftWorker(QThread):
     """
 
     frame_ready = Signal(object, float)  # (iq copy: np.ndarray complex64, sr)
+    #: 任一阶段失败：线程停止，并把阶段/异常类型/原因交给上层收尾。
+    #: 失败帧绝不发 frame_ready，避免 UI 把旧谱或未算完的 IQ 当成实时结果。
+    frame_failed = Signal(str)
 
     def __init__(self, in_stream: PingPongStream,
                  gen, sr: float,
@@ -167,30 +217,44 @@ class FftWorker(QThread):
 
     def run(self):
         self._running = True
-        while self._running:
-            buf, n = self._in.read()
-            if n < 0:
-                break
-            if n <= 0:
-                continue
-            # 复制一份：push_iq 与发给 UI 的信号共用这份稳定副本，
-            # flush 后底层 read_buf 会被 splitter 覆写，绝不能再引用视图。
-            iq = np.array(buf[:n], dtype=np.complex64)
-            try:
+        stage = "read"
+        try:
+            while self._running:
+                stage = "read"
+                buf, n = self._in.read()
+                if n < 0:
+                    break
+                if n <= 0:
+                    continue
+                # 中心频率未知时不能拿 0 Hz 冒充；失败由上层按链路故障收尾。
+                stage = "center"
                 center = float(self._center_getter())
-            except Exception:
-                center = 0.0
-            try:
+                if not np.isfinite(center):
+                    raise ValueError("中心频率不是有限值")
+                # 复制一份：push_iq 与发给 UI 的信号共用这份稳定副本，
+                # flush 后底层 read_buf 会被 splitter 覆写，绝不能再引用视图。
+                stage = "copy"
+                iq = np.array(buf[:n], dtype=np.complex64)
+                stage = "fft"
                 self._gen.push_iq(iq, center, self._sr)
-            except Exception:
-                pass
-            # 交给 UI 线程做轻量 tap（doppler feed_iq 碰 Qt，必须回 UI 线程）
-            try:
+                # 交给 UI 线程做轻量 tap（doppler feed_iq 碰 Qt，必须回 UI 线程）
+                stage = "publish"
                 self.frame_ready.emit(iq, self._sr)
-            except Exception:
-                pass
-            self._in.flush()
-        self._running = False
+                stage = "flush"
+                self._in.flush()
+        except Exception as exc:  # noqa: BLE001 - 线程边界必须上报后干净退出
+            reason = f"{stage}: {type(exc).__name__}: {exc}"
+            log.exception("FFT worker 失败（stage=%s）：%s", stage, exc)
+            try:
+                self.frame_failed.emit(reason)
+            except Exception:  # noqa: BLE001 - 信号失败也只能落日志
+                log.exception("FFT worker 失败信号发布失败：%s", reason)
+            try:
+                self._in.flush()
+            except Exception:  # noqa: BLE001 - 退出时释放流槽失败也必须可见
+                log.exception("FFT worker 失败后释放流槽失败")
+        finally:
+            self._running = False
 
     def shutdown(self):
         self._running = False
@@ -215,12 +279,20 @@ class DemodWorker(QThread):
       - WFM：信道就是全带宽，对原始 IQ 算功率做门控。
       - AudioPlayer 内部 5ms ramp 消咔哒。
 
-    audio_enabled=False 时仍完整跑 DDC+解调（验证并行链路），但不写声卡、
-    不做静噪门控——供第二 VFO 静音并行解调使用。
+    audio_enabled=False（未点「收听」/ 静音 VFO）时，run() 每帧重算门控后
+    直接 flush 让路，连 DDC+解调都不跑——把 CPU 让给频谱与 GNSS（对照
+    SDR++ main_window.cpp:51 playing=false）。当前共享单一声卡，只允许一个
+    VFO 出声；门控每帧重算，运行时收听开关即时生效。
+
+    ``frames_demod`` / ``frames_skipped`` 是「停止解调是否真的停了」的可观测
+    证据：idle 下前者必须不再增长、后者按帧增长（此前界面只有「待机」两个字，
+    用户无法分辨是真停还是只静音）。
     """
 
     #: 单帧解调失败（可预期数据异常）：供状态栏/日志如实提示，不静默吞掉
     demod_failed = Signal(str)
+    #: 终止失败（编程错误）：worker 已永久停止，上层必须收尾并重建接收链
+    demod_stopped = Signal(str)
     #: 静噪基线标定状态（标定中/完成/失败）：失败必须用户可见
     squelch_state = Signal(str)
 
@@ -237,6 +309,8 @@ class DemodWorker(QThread):
         self._cfg = config
         self._sr = float(sr)
         self._audio_enabled = bool(audio_enabled)
+        # 「不收听」：解调照跑（解码/录制/星座图要数据），只是不写声卡
+        self._muted = False
         self._running = False
         # 主窗口统一音频后处理缝（ANR 降噪/tap 分发）；None=不处理后直接写声卡
         self.audio_tap = None
@@ -244,6 +318,10 @@ class DemodWorker(QThread):
         self.last_demod_mode: str = "FM"
         # 解调失败日志限流时间戳（monotonic）
         self._last_demod_fail_ts = 0.0
+        # 帧计数（仅作可观测性/断言，GIL 下自增足够精确）：
+        # frames_demod = 真正走完 DDC+解调的帧；frames_skipped = idle 门控跳过。
+        self.frames_demod = 0
+        self.frames_skipped = 0
         # 有状态 WFM 接收器（WFM 模式下懒创建一次）
         self._wfm_rx = None
         # 静噪：唯一滑杆刻度（-100..-20，默认 -50）= 相对该模式噪声基线的余量。
@@ -252,6 +330,7 @@ class DemodWorker(QThread):
                                         mode=self._cfg.mode,
                                         sample_rate=48000.0)
         self._last_squelch_label = ""
+        self._last_squelch_key = None
         self._last_gain_db = float(self._cfg.gain_db)
         # 解调后音频 AGC（gqrx 式三档+关）：每档一个实例，档位各自保留
         # 增益状态，来回切换不跳变；off 直通。
@@ -275,8 +354,11 @@ class DemodWorker(QThread):
         agc = self._audio_agc.get(speed)
         if agc is None:
             attack, release = self._AGC_SPEED_PARAMS[speed]
-            agc = AGC(target_level=0.5, attack=attack, release=release,
-                      max_gain=60.0)
+            # max_gain 60 倍会把静噪边界的噪声直接顶到满幅，再叠音量增益
+            # 就是持续削波。gqrx 音频链 AF 增益默认 -6 dB；这里 AGC 只做
+            # 温和补平：目标 0.25（-12 dB 余量），最多补 4 倍（+12 dB）。
+            agc = AGC(target_level=0.25, attack=attack, release=release,
+                      max_gain=4.0)
             self._audio_agc[speed] = agc
         if audio.ndim == 2:
             # WFM 立体声：各声道共用同一 AGC 实例顺序处理（增益状态连续）
@@ -295,7 +377,12 @@ class DemodWorker(QThread):
         self._squelch.track = bool(self._cfg.auto_squelch)
         open_g = bool(self._squelch.update(audio, int(audio.shape[0])))
         label = self._squelch.state_label()
-        if label != self._last_squelch_label:
+        # 只在「状态」变化时上报：label 里带基线数值（每帧都在微调），
+        # 拿整串比较会让日志每 20ms 刷一行（2026-11-10 真机实测）。
+        key = (self._squelch.mode, self._squelch.calibrating,
+               self._squelch.calibration_failed)
+        if key != self._last_squelch_key:
+            self._last_squelch_key = key
             self._last_squelch_label = label
             log.info("%s", label)
             self.squelch_state.emit(label)
@@ -345,35 +432,57 @@ class DemodWorker(QThread):
         """静噪门控：判定失败限流上报（保持上次静音状态）；编程错误上抛。"""
         try:
             open_g = self._squelch_open(audio)
-            player.set_muted(not open_g)
+            # 全局静音（「不收听」）优先：解调继续，但声卡不出声
+            player.set_muted(self._muted or not open_g)
         except self._FRAME_ERRORS as exc:
             self._report_demod_failure(mode, exc, stage="静噪判定")
 
     def _push_audio(self, audio, player, mode: str) -> None:
-        """AGC → tap → 写卡：设备/数据异常限流上报；编程错误原样上抛。"""
+        """AGC → tap → 写卡：设备/数据异常限流上报；编程错误原样上抛。
+
+        「不收听」只掐最后一步写卡：AGC 与 ``audio_tap`` 必须照跑——APRS /
+        卫星 APT 等解码器就是靠 tap 拿音频的。旧实现在 tap 之前就 return，
+        等于"静音"连解码一起停了，和 UI 文案、``set_muted`` docstring 都不符。
+        """
         try:
             audio = self._apply_audio_agc(audio)
             if self.audio_tap is not None:
                 audio = self.audio_tap(audio)
-            player.write(audio)
+            if not getattr(self, "_muted", False):
+                player.write(audio)
         except self._DEVICE_ERRORS + self._FRAME_ERRORS as exc:
             self._report_demod_failure(mode, exc, stage="音频处理/写卡")
 
     def _report_unexpected(self, exc: BaseException, mode: str) -> None:
         """编程错误：保留完整栈并上报，然后停止本 VFO（不在 QThread.run 边界外抛）。"""
         log.exception("解调线程未预期异常（mode=%s）：%s", mode, exc)
-        self.demod_failed.emit(
-            f"解调线程内部错误（{mode}）：{exc.__class__.__name__}: {exc}")
+        reason = f"解调线程内部错误（{mode}）：{exc.__class__.__name__}: {exc}"
+        try:
+            self.demod_failed.emit(reason)
+        except Exception:  # noqa: BLE001 - 信号失败也只能落日志
+            log.exception("解调线程失败信号发布失败：%s", reason)
+        try:
+            self.demod_stopped.emit(reason)
+        except Exception:  # noqa: BLE001 - 终止信号失败也必须可见
+            log.exception("解调线程终止信号发布失败：%s", reason)
         self._running = False
 
     def set_audio_enabled(self, on: bool) -> None:
-        """运行时切换本 VFO 是否把解调结果写声卡（主听/次听切换）。
+        """运行时切换本 VFO 是否解调并写声卡（收听 / 停止收听、主听/次听）。
 
-        主听 VFO 置 True（写声卡），次听 VFO 置 False（仍跑 DDC+解调验证并行
-        链路，但不写声卡）。GIL 下 bool 赋值原子，worker 循环每帧读到新值。
-        多 VFO 各自独立 DDC 真解调；当前共享单一声卡，只允许一个 VFO 出声。
+        GIL 下 bool 赋值原子，worker 循环每帧读到新值。False 时直接跳过解调，
+        把 CPU 让给频谱与 GNSS（对照 SDR++ playing=false 的资源口径）。
+        多 VFO 各自独立 DDC；当前共享单一声卡，只允许一个 VFO 出声。
         """
         self._audio_enabled = bool(on)
+
+    def set_muted(self, muted: bool) -> None:
+        """「不收听」：解调/AGC/tap 照跑，只是不写声卡（给解码/录制/星座图用）。
+
+        与 ``set_audio_enabled(False)``（连解调都停）是两件事：
+        前者让出一次声卡写，后者让出整个 DSP。
+        """
+        self._muted = bool(muted)
 
     def _demod_48k(self, dsp, mode: str, vfo_out: np.ndarray) -> np.ndarray:
         """VFO 输出已是 48k complex IQ，按模式解调。
@@ -389,17 +498,43 @@ class DemodWorker(QThread):
         return dsp.fm_demod(vfo_out, deviation=75000.0, sample_rate=48000)
 
     def run(self):
+        """线程边界：任何未预期异常都上报终止，并保证运行标记归零。"""
         self._running = True
+        mode = "FM"
+        try:
+            mode = str(getattr(self._cfg, "mode", "FM"))
+            self._run_loop()
+        except Exception as exc:  # noqa: BLE001 - QThread 边界必须收口
+            self._report_unexpected(exc, mode)
+        finally:
+            self._running = False
+
+    def _run_loop(self):
         from mbdsdr_ai import dsp as _dsp
         player = self._player
-        player_ok = (player is not None and getattr(player, "available", False)
-                     and self._audio_enabled)
+        # 每帧重算，不能在线程启动时算一次就固定：运行时「收听 / 停止收听」
+        # 会改 _audio_enabled 与声卡流状态，旧写法让开关永远不生效（真 bug）。
+        def _player_ok() -> bool:
+            # 门控只看 available + _audio_enabled：收听开关由
+            # set_audio_enabled() 推送到这里，不需要再查 is_playing
+            # （有些合法 player 实现没有该属性，多一层判断会把所有帧挡掉）。
+            return bool(player is not None
+                        and getattr(player, "available", False)
+                        and self._audio_enabled)
 
         while self._running:
             buf, n = self._in.read()
             if n < 0:
                 break
             if n <= 0:
+                continue
+            # 停止解调 / 不收听（idle）：只归还缓冲区，不做任何数组转换、增益
+            # 检查或静噪档切换。旧实现先转换、再发现"没在解调"，白烧 CPU，
+            # 也让人怀疑"点了停止还在解调"。对照 SDR++ playing=false。
+            # 每帧重算 _player_ok()：运行时收听开关 / 声卡流状态会变。
+            if not _player_ok():
+                self.frames_skipped += 1
+                self._in.flush()
                 continue
             iq = np.asarray(buf[:n], dtype=np.complex64)
             self._in.flush()
@@ -422,14 +557,6 @@ class DemodWorker(QThread):
                 if self._wfm_rx is None:
                     self._wfm_rx = _dsp.WFMReceiver(
                         sample_rate=self._sr, audio_sr=48000)
-                if not player_ok:
-                    # 无设备 / 静音 VFO：仍跑鉴频验证链路，但不写声卡、不做静噪门控
-                    try:
-                        self._wfm_audio(iq)
-                    except Exception as exc:  # noqa: BLE001
-                        self._report_unexpected(exc, mode)
-                        break
-                    continue
                 try:
                     audio = self._wfm_audio(iq)
                 except Exception as exc:  # noqa: BLE001
@@ -437,6 +564,7 @@ class DemodWorker(QThread):
                     break
                 if audio is None or audio.size == 0:
                     continue
+                self.frames_demod += 1
                 # 静噪门控（唯一刻度）：相对该模式噪声基线的余量。
                 # WFM 与窄带用同一判定，差别只在分析带/标定（见 squelch.py）。
                 try:
@@ -465,11 +593,6 @@ class DemodWorker(QThread):
             if vfo_out is None or len(vfo_out) <= 16:
                 continue
 
-            if not player_ok:
-                # 无设备 / 静音 VFO：上面已跑完 VFO.process 验证 DDC 链路，
-                # 不写声卡、也不做静噪门控。
-                continue
-
             try:
                 audio = self._demod_48k(_dsp, mode, vfo_out)
             except (ValueError, IndexError, FloatingPointError) as exc:
@@ -484,6 +607,7 @@ class DemodWorker(QThread):
             if audio is None or audio.size == 0:
                 continue
 
+            self.frames_demod += 1
             # 静噪门控（唯一刻度）：相对该模式噪声基线的余量（与 WFM 同口径）。
             try:
                 self._squelch_gate(audio, player, mode)
@@ -515,29 +639,75 @@ class RecordTap(QThread):
     与解调解耦：即使解调 worker 卡顿/被静噪门住，录制也不被阻塞。
     """
 
+    #: 任一阶段失败：tap 已终止，上层必须中止录音并重建接收链
+    record_failed = Signal(str)
+
     def __init__(self, in_stream: PingPongStream,
-                 on_iq: Callable[[np.ndarray], None],
-                 parent: Optional[QObject] = None):
+                 on_iq: Callable[..., None],
+                 enabled: Optional[Callable[[], bool]] = None,
+                 parent: Optional[QObject] = None, *,
+                 generation_getter: Optional[Callable[[], int]] = None):
         super().__init__(parent)
         self._in = in_stream
         self._on_iq = on_iq
+        #: 录制开关来源（UI 侧 _recording）。None = 恒开（兼容既有调用）。
+        #: 关时只排水不复制：旧版不录制也整帧 np.array 拷贝 + 回调，
+        #: 2.4 MS/s 下等于每秒白烧 ~18 MB 的 memcpy 和一次跨线程调用。
+        self._enabled = enabled or (lambda: True)
+        #: 录音段代次。在发起读取前截取并绑定到本次读取，回调时交给 UI；
+        #: 若读取返回前发生改率，这块旧缓冲仍带旧代次。None 保留单参回调契约。
+        self._generation_getter = generation_getter
         self._running = False
+        self._stage = "read"
 
     def run(self):
+        """线程边界：任何未预期异常都上报终止，并保证运行标记归零。"""
         self._running = True
+        self._stage = "read"
+        try:
+            self._run_loop()
+        except Exception as exc:  # noqa: BLE001 - QThread 边界必须收口
+            stage = self._stage
+            reason = f"{stage}: {type(exc).__name__}: {exc}"
+            log.exception("录音 tap 失败（stage=%s）：%s", stage, exc)
+            try:
+                self.record_failed.emit(reason)
+            except Exception:  # noqa: BLE001 - 信号失败也只能落日志
+                log.exception("录音 tap 失败信号发布失败：%s", reason)
+        finally:
+            self._running = False
+
+    def _run_loop(self):
         while self._running:
+            # 代次属于本次读取，而不是 read 返回或回调执行时。只在 read 后
+            # 采样会留下一个窗口：旧缓冲已取出，改率开新段后才读到新代次，
+            # 于是旧速率样本被光明正大地写进新段。
+            self._stage = "generation"
+            generation = (self._generation_getter()
+                          if self._generation_getter is not None else None)
+            self._stage = "read"
             buf, n = self._in.read()
             if n < 0:
                 break
             if n <= 0:
                 continue
+            self._stage = "enabled"
+            if not self._enabled():
+                self._stage = "flush"
+                self._in.flush()
+                continue
+            # 复制可能被调度暂停；generation 已绑定到本次读取，旧块不会因
+            # shutdown/开新段发生在复制期间而取得新身份。
+            self._stage = "copy"
             iq = np.array(buf[:n], dtype=np.complex64)
+            self._stage = "flush"
             self._in.flush()
-            try:
+            # 普通写盘错误由 MainWindow 回调自行收口；漏到这里的是未预期异常。
+            self._stage = "callback"
+            if generation is None:
                 self._on_iq(iq)
-            except Exception:
-                pass
-        self._running = False
+            else:
+                self._on_iq(iq, generation)
 
     def shutdown(self):
         self._running = False
@@ -573,10 +743,21 @@ class ReceivePipeline(QObject):
     frame_ready = Signal(object, float)
     #: 读线程连续无数据（≈1s）：上层应查询后端 status 并如实更新 UI
     read_failed = Signal(str)
+    #: FFT worker 任一阶段失败：停止消费并上报，上层按链路故障收尾
+    frame_failed = Signal(str)
     #: 单帧解调失败（限流后上报）：状态栏/日志据此给用户提示，不静默
     demod_failed = Signal(str)
+    #: 解调 worker 已终止：当前管线不再有可信音频/tap，上层按故障收尾
+    demod_stopped = Signal(str)
+    #: 录音 tap 已终止：当前录音必须标为不完整，上层按故障收尾
+    record_failed = Signal(str)
     #: 静噪基线标定状态（标定中/完成/失败）：失败必须可见
     squelch_state = Signal(str)
+    #: 后台回收结束：True = 五个线程全部退出；False = 有线程超预算仍活着
+    shutdown_finished = Signal(bool)
+    #: 超预算仍未退出的线程类名。上层收到即按「链路不可再用」呈现
+    #: （``link_state=disconnected`` 口径），不弹模态、不假装还连着。
+    threads_stale = Signal(list)
 
     def __init__(self, read_fn: Callable[[int], Optional[np.ndarray]],
                  sr: float,
@@ -586,8 +767,11 @@ class ReceivePipeline(QObject):
                  vfo2_dsp,
                  player,
                  config: SharedDemodConfig,
-                 on_record_iq: Callable[[np.ndarray], None],
-                 parent: Optional[QObject] = None):
+                 on_record_iq: Callable[..., None],
+                 record_enabled: Optional[Callable[[], bool]] = None,
+                 audio_enabled: bool = False,
+                 parent: Optional[QObject] = None, *,
+                 record_generation: Optional[Callable[[], int]] = None):
         super().__init__(parent)
         self._read_fn = read_fn
         self._sr = float(sr)
@@ -612,23 +796,56 @@ class ReceivePipeline(QObject):
         self._reader.read_failed.connect(self.read_failed)
         self._fft = FftWorker(self._spectrum_stream, gen, self._sr, center_getter)
         self._fft.frame_ready.connect(self._on_fft_frame)
+        self._fft.frame_failed.connect(self.frame_failed)
+        # 设备连上 ≠ 开始收听（对照 SDR++ playing=false）：两路解调初始都不
+        # 使能，等用户点「收听」由 _sync_listen_workers 打开。旧实现 _demod1
+        # 默认 True，一旦上面的同步没跑到（或异步顺序变化）就会"没点收听
+        # 却在解调"，这正是真机上"点了停止还在解调"的温床。
+        # 非 GUI 消费者（基准/浸泡脚本）确实要"一造出来就解调"，用
+        # audio_enabled=True 显式声明；默认仍是不解调，避免悄悄开跑。
         self._demod1 = DemodWorker(self._vfo1_stream, main_vfo_dsp, player,
-                                   config, self._sr, audio_enabled=True)
+                                   config, self._sr,
+                                   audio_enabled=bool(audio_enabled))
         self._demod2 = (DemodWorker(self._vfo2_stream, vfo2_dsp, player,
                                     config, self._sr, audio_enabled=False)
                         if vfo2_dsp is not None else None)
         # 解调失败 / 静噪标定失败：如实转发布线（UI 侧可选择接状态栏）
         for w in (x for x in (self._demod1, self._demod2) if x is not None):
             w.demod_failed.connect(self.demod_failed)
+            w.demod_stopped.connect(self.demod_stopped)
             w.squelch_state.connect(self.squelch_state)
-        self._record = RecordTap(self._record_stream, on_record_iq)
+        self._record = RecordTap(self._record_stream, on_record_iq,
+                                 enabled=record_enabled,
+                                 generation_getter=record_generation)
+        self._record.record_failed.connect(self.record_failed)
 
         self._started = False
+        #: 后台 join 线程（shutdown 后才有）
+        self._reaper = None
+        #: 关停超预算仍未退出的线程
+        self._stale_threads: list = []
 
     @Slot(object, float)
     def _on_fft_frame(self, iq: np.ndarray, sr: float):
         # 转发给 UI（跨线程 queued 连接自动 marshal）
         self.frame_ready.emit(iq, sr)
+
+    def set_demod_enabled(self, on: bool) -> None:
+        """idle（停止解调）时把 VFO 通道从 splitter 解绑，收听时重新绑定。
+
+        DemodWorker 在 idle 下本就不跑 DDC（run() 门控），但 splitter 仍会为
+        它每帧做一次 128 KiB 拷贝（2.4 MS/s ≈ 146 帧/s，≈18 MB/s 纯 memcpy）。
+        SDR++ 的口径是"停止解调 = 不再为解调做任何工作"，所以这里把通道摘掉。
+        worker 会阻塞在 read()，重新 bind 后自动恢复，不需要重启线程。
+        """
+        streams = [self._vfo1_stream]
+        if self._vfo2_stream is not None:
+            streams.append(self._vfo2_stream)
+        for st in streams:
+            if on:
+                self._splitter.bind(st)
+            else:
+                self._splitter.unbind(st)
 
     def start(self):
         if self._started:
@@ -649,7 +866,23 @@ class ReceivePipeline(QObject):
         self._started = True
 
     def shutdown(self):
-        """停全部线程 + 停乒乓流，join 回收。幂等。"""
+        """请求关停并**立刻返回**：join 交给后台回收线程，GUI 侧不等。
+
+        旧实现在 GUI 线程上逐个 ``wait(2000)`` × 5：五个线程只要有一个卡在
+        不可打断的调用里，断连/重建流水线时界面就会连同整条事件循环冻住，
+        最坏 10 s。现在这里只做不阻塞的事——置停止标志、唤醒各阻塞点、
+        把 join 交给 ``_reap_threads()``。
+
+        边界（明说，调用方要知道）：
+          - join 不再同步完成，``shutdown()`` 返回后**不得**假设线程已死。
+            重建流水线时旧 reader 可能还在设备 read 里，最长到设备自己的
+            读超时（rtl_tcp 2.0 s）；这条窗口由 ``threads_stale`` 上报，
+            不静默。
+          - 绝不强杀线程（Python 无 detach，强杀会留半初始化的内核态）。
+            超预算仍未退出的记入 ``stale_threads``，发 ``shutdown_finished(False)``，
+            上层据此把链路如实标成断开（``link_state=disconnected`` 口径）。
+          - 幂等：重复调用只唤醒一次，不会重复起回收线程。
+        """
         if not self._started:
             return
         self._started = False
@@ -671,14 +904,7 @@ class ReceivePipeline(QObject):
                 w.shutdown()
             except Exception:
                 pass
-        # 4) join 所有线程
-        for t in (x for x in (self._reader, self._fft, self._demod1,
-                              self._demod2, self._record) if x is not None):
-            try:
-                t.wait(2000)
-            except Exception:
-                pass
-        # 5) 清停止标志，便于下次重建流水线时复用对象（我们这里每次都新建，防御性调用）
+        # 4) 清停止标志并关流：先清标志再关，免得关流途中又灌进一帧。
         for s in (x for x in (self._input, self._spectrum_stream,
                               self._vfo1_stream, self._vfo2_stream,
                               self._record_stream) if x is not None):
@@ -687,3 +913,42 @@ class ReceivePipeline(QObject):
                 s.stop_writer()
             except Exception:
                 pass
+        # 5) join 交给后台回收线程（GUI 线程到此返回，耗时 ≈ 0）。
+        #    只把 weakref 交给回收线程：管线对象随时可能被上层释放。
+        reaper = self._reaper
+        if reaper is None or not reaper.is_alive():
+            downstream = [t for t in (self._fft, self._demod1, self._demod2,
+                                      self._record) if t is not None]
+            self._reaper = threading.Thread(
+                target=_reap_pipeline_threads,
+                args=(weakref.ref(self), downstream, self._reader),
+                name="mbdsdr-pipeline-reap", daemon=True)
+            self._reaper.start()
+
+    def wait_for_shutdown(self, timeout_ms: int = 3000) -> bool:
+        """等后台回收线程结束，**并**确认没有线程还活着（仅测试/退出前用）。
+
+        返回 True 的充要条件是「回收线程已结束 且 五个线程全部退出」。
+        只有回收线程结束不算数：超预算的线程会被记进 ``stale_threads``，
+        它们仍然是野线程；旧实现只判回收线程存活（且回收线程为 None 时直接
+        返回 True），会让调用方把「等够了」当成「干净了」——这正是安静地
+        留野线程的口子。GUI 槽里不要调本方法。
+        """
+        reaper = self._reaper
+        if reaper is not None:
+            reaper.join(timeout_ms / 1000.0)
+            if reaper.is_alive():
+                return False
+        return not self.alive_threads
+
+    @property
+    def stale_threads(self):
+        """关停超预算仍未退出的线程（空列表 = 干净退出）。"""
+        return list(self._stale_threads)
+
+    @property
+    def alive_threads(self):
+        """当前仍在运行的流水线线程（不依赖回收线程的记账）。"""
+        return [t for t in (self._reader, self._fft, self._demod1,
+                            self._demod2, self._record)
+                if t is not None and t.isRunning()]

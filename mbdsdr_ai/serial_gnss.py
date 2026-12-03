@@ -29,6 +29,7 @@ direwolf / RTKLIB 仅作为技术参考与致谢，本模块未包含其源代�
 from __future__ import annotations
 
 import os
+import logging
 import threading
 import time
 import socket
@@ -36,6 +37,8 @@ import base64
 import math
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, Callable, List, Tuple
+
+logger = logging.getLogger(__name__)
 
 try:
     import serial  # pyserial 3.5+
@@ -64,12 +67,26 @@ _AUTODETECT_READ_CHUNK = 0.2  # 单次 readline 阻塞上限（秒），便于�
 # 丢弃不完整缓冲，避免天空图把半截帧当成完整卫星列表而闪烁。
 _GSV_AGG_TIMEOUT = 2.0
 
+# fix / 天空图统一使用 10s 新鲜度；各类观测另有独立时间戳，不能被 GSV/GSA 续命。
+_NMEA_MAX_AGE = 10.0
+
 # 多星座 talker 前缀（公开约定；BD=北斗部分厂商私有前缀）
 TALKER_IDS = ("GP", "GL", "GA", "GB", "BD", "GN")
 
 # NMEA 语句类型（去掉 2 位 talker 后的 3 字母类型）
 KNOWN_SENTENCE_TYPES = ("GGA", "RMC", "GSA", "GSV", "VTG", "ZDA",
                         "GLL", "GST", "TXT")
+
+# GPTXT 里的天线状态词（大小写/多余空格由 _parse_antenna_status 归一）。
+# 只认这三种明确状态，其余文本一律 unknown——不拿“没有告警”冒充“天线正常”。
+_ANTENNA_STATUS_TOKENS = (
+    ("ANTENNA OPEN", "open"),
+    ("ANTENNA SHORT", "short"),
+    ("ANTENNA OK", "ok"),
+)
+
+# antenna_text 只保留原文前 80 字：够定位问题，又不把整段厂商文本塞进快照。
+_ANTENNA_TEXT_LIMIT = 80
 
 # auto_detect 优先探测的 GNSS 关键字（出现在 description/manufacturer 中即优先）
 _GNSS_KEYWORDS = (
@@ -96,6 +113,46 @@ def nmea_checksum(body: str) -> int:
     for ch in body:
         cs ^= ord(ch)
     return cs & 0xFF
+
+
+def _utc_iso(dt: Optional[datetime]) -> Optional[str]:
+    """tz-aware UTC datetime → ISO-8601 串；None 原样返回 None。"""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def _rmc_utc_datetime(utc_time: str, date_str: str) -> Optional[datetime]:
+    """RMC 的 hhmmss.ss + ddmmyy → UTC datetime。
+
+    直接复用 :mod:`mbdsdr_ai.gnss_timestamps` 的合并规则（含 yy 世纪归并、
+    字段合法性校验），不另造一套解析；任一字段缺失/非法返回 None
+    （绝不拿接收时刻或当天日期冒充）。
+    """
+    try:
+        from .gnss_timestamps import combine_nmea_time_date
+    except ImportError:  # pragma: no cover - 包外直接运行时降级
+        from gnss_timestamps import combine_nmea_time_date  # type: ignore
+    return combine_nmea_time_date(utc_time or "", date_str or "")
+
+
+def _parse_antenna_status(text: str) -> str:
+    """从 GPTXT 文本提取天线状态：``open``/``short``/``ok``/``unknown``。
+
+    容错：大小写不敏感、连续空白/制表符按单个空格归一。同一文本出现多个
+    状态词时取最先出现的一个；找不到返回 ``unknown``（不编造“正常”）。
+    """
+    norm = " ".join(str(text or "").upper().split())
+    best: Optional[Tuple[int, str]] = None
+    for token, status in _ANTENNA_STATUS_TOKENS:
+        idx = norm.find(token)
+        if idx < 0:
+            continue
+        if best is None or idx < best[0]:
+            best = (idx, status)
+    return best[1] if best is not None else "unknown"
 
 
 def _ddmm_to_deg(value: str, hemi: str, is_latitude: bool) -> Optional[float]:
@@ -225,15 +282,23 @@ class NMEAParser:
                 return None
 
         status = f[2] if len(f) > 2 else "V"
+        valid = status == "A"
+        # status=V 明确表示"导航数据不可信"。不少模块在 V 状态仍把**上一次**
+        # 的经纬度填进字段（字段非空但定位已丢）；解析层必须掐掉，否则下游
+        # 会把旧站址当当前站址，整张星图/过境预测按错位置算。
+        lat = _ddmm_to_deg(f[3], f[4], True) if valid and len(f) > 4 else None
+        lon = _ddmm_to_deg(f[5], f[6], False) if valid and len(f) > 6 else None
+        knots = _f(7)
         return {
             "talker": talker, "sentence": "RMC",
             "utc_time": f[1] if len(f) > 1 else "",
             "status": status,                 # A=有效 V=无效
-            "valid": status == "A",
-            "latitude": _ddmm_to_deg(f[3], f[4], True) if len(f) > 4 else None,
-            "longitude": _ddmm_to_deg(f[5], f[6], False) if len(f) > 6 else None,
-            "speed_knots": _f(7),
-            "speed_kmh": (_f(7) or 0.0) * 1.852,
+            "valid": valid,
+            "latitude": lat,
+            "longitude": lon,
+            "speed_knots": knots,
+            # 空字段不是 0 节：缺值必须留 None，不许把"不知道"显示成静止。
+            "speed_kmh": None if knots is None else knots * 1.852,
             "course_deg": _f(8),
             "date": f[9] if len(f) > 9 else "",
         }
@@ -358,11 +423,17 @@ class NMEAParser:
     # $--TXT,...任意逗号分隔文本...*CC
     def _parse_txt(self, talker: str, f: List[str]) -> Dict[str, Any]:
         # 把 f[1:] 全部拼成文本（TXT 载荷本身可能含逗号）
-        text = ",".join(f[1:]) if len(f) > 1 else ""
-        return {
+        text = (",".join(f[1:]) if len(f) > 1 else "").strip()
+        rec: Dict[str, Any] = {
             "talker": talker, "sentence": "TXT",
             "text": text,
         }
+        status = _parse_antenna_status(text)
+        if status != "unknown":
+            # 只在确实出现状态词时才带字段：普通厂商文本不冒充天线状态。
+            rec["antenna"] = status
+            rec["antenna_text"] = text[:_ANTENNA_TEXT_LIMIT]
+        return rec
 
     # ---- VTG: 航迹角 + 地面速度 ----
     # $GNVTG,c,T,m,M,k,K,N*CC
@@ -419,16 +490,49 @@ class SerialGNSSReader:
         self.parser = parser or NMEAParser()
         self._ser = None  # type: ignore
         self._thread: Optional[threading.Thread] = None
+        self._lifecycle_lock = threading.Lock()
         self._running = threading.Event()
+        self._stop_requested = threading.Event()
         self._lock = threading.Lock()
         self._port: Optional[str] = None
         self._baudrate: Optional[int] = None
+        # 最近一次 start() 打开失败的原因（类型: 消息）。诊断脚本据此把
+        # 「被占用 PermissionError 13」与「本机没有该口」区分开，而不是统一
+        # 报成一句无信息量的 False。
+        self.last_error: Optional[str] = None
+        # 停止是硬件生命周期操作：读线程超时或 close 失败都必须显式暴露，
+        # 不能让调用方把“已请求停止”误当成“串口已释放”。
+        self.last_stop_error: Optional[str] = None
+        self._close_error: Optional[str] = None
+        self._close_retry: List[Any] = []
+        # 行缓冲：批量读进来的原始字节先攒着，再按 \n 切行（见 _read_loop）
+        self._buf = b""
         # 热插拔状态
         self._connected = False          # 串口真正打开且近期有数据
         self._data_timeout = 5.0         # 连续无数据超过此秒数视为断线
         self._reconnect_interval = 2.0   # 重连尝试间隔（秒）
         # 最新融合状态
         self._fix: Dict[str, Any] = self._empty_fix()
+        # 各类观测的独立墙钟新鲜度。_fix["timestamp"] 只表示“最近有合法 NMEA”，
+        # 供连接/天空图使用；GGA、RMC、UTC 必须各自过期，不能被 GSV/GSA 续命。
+        self._gga_time: Optional[float] = None
+        self._rmc_time: Optional[float] = None
+        self._motion_time: Optional[float] = None
+        self._rmc_utc_time: Optional[float] = None
+        self._zda_utc_time: Optional[float] = None
+        # 完整 UTC 缓存：ZDA 与 RMC 各存一份，融合时 ZDA 优先；断线重连清空，
+        # 避免上一段会话的旧日期继续冒充当前 UTC。
+        self._zda_dt: Optional[datetime] = None
+        self._rmc_dt: Optional[datetime] = None
+        # 最近一条**原始** RMC 语句（不含 CR/LF）。
+        #
+        # 为什么保留原文：新时空面板的授时状态要判断"这条 RMC 有效吗"，
+        # 而有效性（A/V 标志位）在解析成 fix 之后就丢了——fix 里只剩
+        # "有没有经纬度"。不保留原文就只剩两条路：让面板去猜（伪造），
+        # 或者让面板永远显示"未同步"（现在的 bug）。
+        # 所以这里存原文，让面板用**真语句**判断，而不是用一堆已解析字段
+        # 拼一条假 NMEA 出来。
+        self._last_rmc: Optional[str] = None
         # 最新 GSV/GSA 缓存：供天空图绘制真实卫星天空图
         # _latest_gsv: talker -> 最近一次聚合完成的 GSV frame（sats 完整列表）
         self._latest_gsv: Dict[str, Dict[str, Any]] = {}
@@ -445,6 +549,12 @@ class SerialGNSSReader:
             "satellites": None, "hdop": None,
             "speed_kmh": None, "course_deg": None,
             "utc_time": None, "fix_quality": 0,
+            # 完整 UTC（ZDA 优先，其次 RMC 日期+时间）；只有 hhmmss 时为 None。
+            "utc_datetime": None, "date": None,
+            "gst": None,
+            # 天线状态：只有 GPTXT 明确报出 OPEN/SHORT/OK 才有值，
+            # 否则 unknown（不拿“没收到告警”冒充“天线正常”）。
+            "antenna": "unknown", "antenna_text": None,
             "timestamp": None,
         }
 
@@ -581,9 +691,11 @@ class SerialGNSSReader:
                             valid += 1
                             if valid >= _AUTODETECT_MIN_NMEA:
                                 return {"port": port, "baudrate": baud}
-                except Exception:
-                    # 端口被占用/无权限/非 GNSS：试下一个
-                    pass
+                except Exception as e:
+                    # 端口被占用/无权限/非 GNSS：试下一个，但原因要留痕，
+                    # 否则「全部探测失败」与「本机没有 GNSS」不可区分。
+                    logger.debug("探测 %s@%s 失败：%s: %s",
+                                 port, baud, type(e).__name__, e)
                 finally:
                     if ser is not None:
                         try:
@@ -603,57 +715,143 @@ class SerialGNSSReader:
         - ``port`` 指定（如 Windows "COM10"）：直接打开该口；``baudrate`` 缺省用 9600。
         打开失败（占用/无权限/不存在）返回 False，不抛异常。
         """
-        if self._running.is_set():
-            return
-        # 空串 / 纯空格视为未指定 → auto_detect
-        if isinstance(port, str) and port.strip() == "":
-            port = None
-        if port is None:
-            info = self.auto_detect()
-            if info is None:
+        with self._lifecycle_lock:
+            # A previous loop may still be in read()/finally after stop() timed
+            # out. It must be fully dead before a replacement serial exists.
+            self._running.clear()
+            if not self._close_ser():
+                self.last_error = (self._close_error
+                                   or "previous GNSS serial did not close")
                 return False
-            port, baudrate = info["port"], info["baudrate"]
-        elif baudrate is None:
-            # 用户指定了串口号但没给波特率：CH340 GNSS 模块默认 9600
-            baudrate = 9600
-        try:
-            self._ser = self._open_serial(port, baudrate)
-        except Exception:
-            self._ser = None
-            return False
-        self._port, self._baudrate = port, baudrate
-        self._connected = True
-        self._running.set()
-        self._thread = threading.Thread(target=self._read_loop, daemon=True)
-        self._thread.start()
-        return True
-
-    def stop(self):
-        self._running.clear()
-        if self._thread is not None:
-            self._thread.join(timeout=1.5)
-            self._thread = None
-        if self._ser is not None:
+            if self._thread is not None and not self._join_thread(self._thread):
+                self.last_error = "previous GNSS read thread is still stopping"
+                return False
+            # 空串 / 纯空格视为未指定 → auto_detect
+            if isinstance(port, str) and port.strip() == "":
+                port = None
+            if port is None:
+                info = self.auto_detect()
+                if info is None:
+                    self.last_error = "自动探测未找到任何可用串口"
+                    return False
+                port, baudrate = info["port"], info["baudrate"]
+            elif baudrate is None:
+                # 用户指定了串口号但没给波特率：CH340 GNSS 模块默认 9600
+                baudrate = 9600
+            self.last_error = None
             try:
-                self._ser.close()
-            except Exception:
-                pass
-            self._ser = None
-        self._connected = False
+                self._ser = self._open_serial(port, baudrate)
+            except Exception as exc:
+                self._ser = None
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                return False
+            self._port, self._baudrate = port, baudrate
+            self._connected = True
+            self._stop_requested.clear()
+            self._running.set()
+            self._thread = threading.Thread(target=self._read_loop, daemon=True)
+            self._thread.start()
+            return True
+
+    def stop(self) -> bool:
+        """请求停止并限时等待；返回 False 表示硬件关闭尚未确认。
+
+        兼容旧调用方：返回值可忽略。但 Monitor/关窗路径必须消费该结果，
+        不能把超时或 ``close()`` 异常当作已释放。
+        """
+        with self._lifecycle_lock:
+            self._running.clear()
+            self._stop_requested.set()
+            # Detach/close first so a blocked read can wake, then give the loop
+            # a bounded chance to finish its finally block.
+            self._close_ser()
+            thread_pending = False
+            if self._thread is not None:
+                thread_pending = not self._join_thread(self._thread)
+            with self._lock:
+                close_error = self._close_error
+                close_pending = bool(self._close_retry)
+            errors = []
+            if thread_pending:
+                errors.append("GNSS read thread is still stopping")
+            if close_pending or close_error:
+                errors.append(close_error or "GNSS serial close is unconfirmed")
+            self.last_stop_error = "; ".join(errors) or None
+            return self.last_stop_error is None
+
+    def _join_thread(self, thread: threading.Thread) -> bool:
+        """Join one loop briefly; drop its reference only after it is dead."""
+        if thread is threading.current_thread():
+            return False
+        thread.join(timeout=1.5)
+        if thread.is_alive():
+            return False
+        if self._thread is thread:
+            self._thread = None
+        return True
 
     def is_connected(self) -> bool:
         """返回串口是否真正打开且在读数据（后台线程维护状态）。"""
         return self._running.is_set() and self._connected
 
-    def _close_ser(self):
-        """关闭当前串口并标记断开（不阻塞调用方，供后台线程调用）。"""
-        if self._ser is not None:
+    @property
+    def port(self) -> Optional[str]:
+        """**实际打开**的串口名（自动探测时是探测结果，不是调用方传的 None）。
+
+        UI 要显示"连到哪个口"，不能显示"自动识别"——那是过程不是事实。
+        """
+        return self._port
+
+    @property
+    def baudrate(self) -> Optional[int]:
+        """实际生效的波特率（自动探测时是探测命中值）。"""
+        return self._baudrate
+
+    def _close_ser(self) -> bool:
+        """Detach/reset the session and close every known handle.
+
+        Close failures remain queued for a later stop/start retry and are
+        reported to lifecycle callers. Closing outside ``_lock`` lets a blocked
+        driver wake the reader without deadlocking state publication.
+        """
+        with self._lock:
+            handles = self._close_retry
+            self._close_retry = []
+            ser = self._ser
+            if ser is not None:
+                handles.append(ser)
+            self._ser = None
+            self._connected = False
+            self._buf = b""
+            self._fix = self._empty_fix()
+            self._gga_time = None
+            self._rmc_time = None
+            self._motion_time = None
+            self._rmc_utc_time = None
+            self._zda_utc_time = None
+            self._zda_dt = None
+            self._rmc_dt = None
+            self._last_rmc = None
+            self._latest_gsv.clear()
+            self._latest_gsa.clear()
+            # A partially aggregated GSV sequence belongs to the old session too.
+            gsv_buf = getattr(self.parser, "_gsv_buf", None)
+            if gsv_buf is not None:
+                gsv_buf.clear()
+        # Close only detached handles: delayed cleanup must never close or
+        # erase a replacement serial installed after the lock was released.
+        failed = []
+        errors = []
+        for handle in handles:
             try:
-                self._ser.close()
-            except Exception:
-                pass
-        self._ser = None
-        self._connected = False
+                handle.close()
+            except Exception as exc:  # noqa: BLE001 - failure is returned below
+                failed.append(handle)
+                errors.append(f"{type(exc).__name__}: {exc}")
+        with self._lock:
+            self._close_retry.extend(failed)
+            self._close_error = "; ".join(errors) or None
+        return not failed
 
     def _reconnect(self) -> bool:
         """后台线程内重连：每隔 _reconnect_interval 秒尝试重开当前 port/baud。
@@ -662,81 +860,203 @@ class SerialGNSSReader:
         返回 True=重连成功可继续读；False=被 stop() 打断。
         """
         while self._running.is_set():
-            time.sleep(self._reconnect_interval)
+            # A dedicated stop event makes the retry delay interruptible;
+            # waiting on _running itself would return immediately while set.
+            if self._stop_requested.wait(self._reconnect_interval):
+                return False
             if not self._running.is_set():
                 return False
             try:
-                self._ser = self._open_serial(self._port, self._baudrate)  # type: ignore[arg-type]
-                self._connected = True
-                return True
+                opened = self._open_serial(self._port, self._baudrate)  # type: ignore[arg-type]
             except Exception:
-                self._ser = None
-                self._connected = False
+                with self._lock:
+                    self._ser = None
+                    self._connected = False
                 continue
+            # Opening a USB/serial device can block. Admission and publication
+            # must be atomic with cancellation: a late handle is closed, never
+            # installed into an already stopped reader.
+            with self._lock:
+                cancelled = (not self._running.is_set()
+                             or self._stop_requested.is_set())
+                if not cancelled:
+                    self._ser = opened
+                    self._connected = True
+            if cancelled:
+                try:
+                    opened.close()
+                except Exception as exc:  # noqa: BLE001
+                    with self._lock:
+                        self._close_retry.append(opened)
+                        self._close_error = f"{type(exc).__name__}: {exc}"
+                return False
+            return True
         return False
 
     def _read_loop(self):
-        """后台读循环：读 NMEA → 合并；断线自动重连，不阻塞调用方。"""
-        last_data = time.time()
-        while self._running.is_set():
-            if self._ser is None:
-                # 断线态：进入重连循环（无限重试直到成功或 stop）
-                self._connected = False
-                if not self._reconnect():
-                    break
-                last_data = time.time()
-                continue
-            try:
-                raw = self._ser.readline()
-            except Exception:
-                # 读异常（拔线/USB 断开）→ 关掉，进入重连
-                self._close_ser()
-                continue
-            if not raw:
-                # readline 超时（timeout=1s 返回空）：检查是否长时间无数据
-                if time.time() - last_data > self._data_timeout:
-                    self._close_ser()
-                continue
+        """后台读循环：读 NMEA → 合并；断线自动重连，不阻塞调用方。
+
+        整个循环体设有终止边界：正常读异常仍走热插拔重连，但解析/合并等
+        意外异常必须留下阶段化错误、关闭串口并清理运行状态，不能静默死线程。
+        """
+        stage = "init"
+        try:
             last_data = time.time()
-            self._connected = True
+            while self._running.is_set():
+                if self._ser is None:
+                    # 断线态：进入重连循环（无限重试直到成功或 stop）
+                    stage = "reconnect"
+                    self._connected = False
+                    if not self._reconnect():
+                        break
+                    last_data = time.time()
+                    continue
+                stage = "read"
+                try:
+                    # 批量读 + 行切分：pyserial 的 readline() 是逐字节 C 调用
+                    # （一行 NMEA ~80 B），9600 波特 10 行/s 意味着后台线程每秒
+                    # 要进 800 次 read。实测这会让 GUI 主线程每帧多等 ~100 ms
+                    # （GIL 争用），星象仪拖到 8 fps。改成"有多少收多少"后
+                    # read 调用降到 ~10 次/s，主线程不再被串口拖住。
+                    # 只实现 readline 的替身（测试里的 MockSerial）走回退分支。
+                    ser = self._ser
+                    try:
+                        waiting = int(getattr(ser, "in_waiting", 0) or 0)
+                        raw = ser.read(waiting or 1)
+                    except AttributeError:
+                        raw = ser.readline()
+                except Exception:
+                    # 读异常（拔线/USB 断开）→ 关掉，进入重连
+                    stage = "close"
+                    self._close_ser()
+                    continue
+                if not raw:
+                    # read 超时（timeout=1s 返回空）：检查是否长时间无数据
+                    stage = "timeout"
+                    if time.time() - last_data > self._data_timeout:
+                        stage = "close"
+                        self._close_ser()
+                    continue
+                stage = "buffer"
+                last_data = time.time()
+                self._connected = True
+                self._buf += raw
+                # 只处理完整行；半行留在缓冲里等下一批。缓冲上限防御：
+                # 若对端一直不发 \n（非 NMEA 设备/波特率不匹配），截断避免无限增长。
+                if len(self._buf) > 65536 and b"\n" not in self._buf:
+                    self._buf = b""
+                while b"\n" in self._buf:
+                    raw_line, self._buf = self._buf.split(b"\n", 1)
+                    stage = "decode"
+                    try:
+                        line = raw_line.decode("ascii", errors="ignore")
+                    except Exception:
+                        continue
+                    stage = "parse"
+                    rec = self.parser.parse(line)
+                    if rec is not None:
+                        # RMC 原文留一份：面板授时判断需要 A/V 标志位，
+                        # 那是解析成 fix 之后就丢失的信息（见 _last_rmc 注释）。
+                        if rec.get("sentence") == "RMC":
+                            stage = "rmc_cache"
+                            with self._lock:
+                                self._last_rmc = line.strip()
+                        stage = "merge"
+                        self._merge(rec)
+        except Exception as exc:
+            self.last_error = (f"read_loop/{stage}: {type(exc).__name__}: {exc}")
+            logger.exception("GNSS 读线程终止（stage=%s）：%s: %s",
+                             stage, type(exc).__name__, exc)
+        finally:
+            # 先关串口再放行 _running，避免调用方看到 False 后立刻 start，
+            # 被旧线程的收尾关闭新串口。
             try:
-                line = raw.decode("ascii", errors="ignore")
-            except Exception:
-                continue
-            rec = self.parser.parse(line)
-            if rec is not None:
-                self._merge(rec)
+                self._close_ser()
+            finally:
+                self._running.clear()
+                self._connected = False
 
     def _merge(self, rec: Dict[str, Any]):
         """把单条语句合并进最新 fix 状态。"""
         with self._lock:
+            now = time.time()
             f = self._fix
             f["source"] = "real"
-            f["timestamp"] = time.time()
+            f["timestamp"] = now
             s = rec.get("sentence")
             if s == "GGA":
-                if rec.get("latitude") is not None:
-                    f["latitude"] = rec["latitude"]
-                if rec.get("longitude") is not None:
-                    f["longitude"] = rec["longitude"]
-                if rec.get("altitude_m") is not None:
-                    f["altitude_m"] = rec["altitude_m"]
+                self._gga_time = now
+                quality = rec.get("fix_quality", 0) or 0
+                f["fix_quality"] = quality
                 f["satellites"] = rec.get("satellites", f["satellites"])
                 f["hdop"] = rec.get("hdop", f["hdop"])
-                f["fix_quality"] = rec.get("fix_quality", f["fix_quality"])
-            elif s == "RMC":
-                if rec.get("latitude") is not None:
+                if (quality > 0 and rec.get("latitude") is not None
+                        and rec.get("longitude") is not None):
                     f["latitude"] = rec["latitude"]
-                if rec.get("longitude") is not None:
                     f["longitude"] = rec["longitude"]
-                f["speed_kmh"] = rec.get("speed_kmh")
-                f["course_deg"] = rec.get("course_deg")
+                    f["altitude_m"] = rec.get("altitude_m")
+                else:
+                    # 明确无定位（quality=0 或字段空）：**清空**上一帧坐标。
+                    # 旧实现只在"新值非 None"时覆盖，于是失锁后 fix 里一直
+                    # 挂着最后一次有效站址，而 timestamp 却被 GSV/GSA 不断
+                    # 续命 → 上游读成"当前站址"，星图/过境按错位置算。
+                    f["latitude"] = None
+                    f["longitude"] = None
+                    f["altitude_m"] = None
+                    f["gst"] = None
+            elif s == "RMC":
+                self._rmc_time = now
+                if rec.get("utc_time"):
+                    self._rmc_utc_time = now
+                if (rec.get("valid") and rec.get("latitude") is not None
+                        and rec.get("longitude") is not None):
+                    f["latitude"] = rec["latitude"]
+                    f["longitude"] = rec["longitude"]
+                else:
+                    # status=V 同 GGA quality=0：宁可短暂丢站址，不拿旧位置
+                    # 冒充实时定位（高度来自 GGA，位置无效时一并清）。
+                    f["latitude"] = None
+                    f["longitude"] = None
+                    f["altitude_m"] = None
+                    f["gst"] = None
+                if rec.get("valid"):
+                    # Only a valid RMC with actual motion fields may refresh
+                    # motion freshness. V=字段里的旧速度/航向一律不可信。
+                    speed = rec.get("speed_kmh")
+                    course = rec.get("course_deg")
+                    f["speed_kmh"] = speed
+                    f["course_deg"] = course
+                    if speed is not None or course is not None:
+                        self._motion_time = now
+                else:
+                    f["speed_kmh"] = None
+                    f["course_deg"] = None
                 f["utc_time"] = rec.get("utc_time")
+                # RMC 自带 ddmmyy 日期：与 hhmmss 合并出完整 UTC（ZDA 在场时
+                # 仍以 ZDA 为准，见下方统一取值）。日期非法/缺失 → 保持 None。
+                self._rmc_dt = _rmc_utc_datetime(rec.get("utc_time", ""),
+                                                 rec.get("date", ""))
+            elif s == "ZDA":
+                # ZDA 自带完整年月日时分：授时优先级最高。
+                dt = rec.get("datetime_utc")
+                if isinstance(dt, datetime):
+                    self._zda_dt = dt
+                    self._zda_utc_time = now
             elif s == "VTG":
+                self._motion_time = now
                 if rec.get("speed_kmh") is not None:
                     f["speed_kmh"] = rec["speed_kmh"]
                 if rec.get("course_deg") is not None:
                     f["course_deg"] = rec["course_deg"]
+            elif s == "GST":
+                # GST 是「本历元接收机自报的伪距噪声统计」（1σ，米）。只在
+                # 当前确实有坐标时接收：没有定位的历元，误差数字没有含义，
+                # 留着旧值会被读成"当前精度"。
+                if f.get("latitude") is not None and \
+                        f.get("longitude") is not None:
+                    f["gst"] = dict(rec)
+                else:
+                    f["gst"] = None
             elif s == "GSV":
                 # 只缓存聚合完成（或单帧）的完整 GSV；中间帧 parser 已返回 None
                 talker = rec.get("talker")
@@ -748,22 +1068,64 @@ class SerialGNSSReader:
                 talker = rec.get("talker")
                 if talker:
                     self._latest_gsa[talker] = dict(rec)
+            elif s == "TXT":
+                # 天线状态以**最新一条**带状态词的 GPTXT 为准：
+                # OPEN/SHORT 告警之后收到 OK 必须清除，不能被旧语句钉住。
+                antenna = str(rec.get("antenna") or "").strip().lower()
+                if antenna in ("open", "short", "ok"):
+                    f["antenna"] = antenna
+                    f["antenna_text"] = rec.get("antenna_text")
+
+    @staticmethod
+    def _fresh(timestamp: Optional[float], now: float) -> bool:
+        """观测墙钟新鲜度；时钟回拨时保守判旧，不无限续命。"""
+        return (timestamp is not None
+                and 0.0 <= now - timestamp <= _NMEA_MAX_AGE)
 
     def get_fix(self) -> Dict[str, Any]:
-        """返回最新 fix 快照。
+        """返回按观测类型分别过滤新鲜度后的最新 fix 快照。
 
-        无有效 RMC/GGA（从未收到任何 NMEA）或数据过期（>10s 无新 NMEA）时，
-        返回 ``source="none"`` 且所有坐标字段为 None——绝不返回 (0,0) 或旧坐标。
-        只要 10s 内收到过合法 NMEA，就返回最新合并结果（即便 fix 未定，
-        source 仍为 "real"、坐标为 None，符合“收到语句但未定位”的状态）。
+        最近 10s 无任何合法 NMEA 时返回 ``source="none"``。仍有新 NMEA 时
+        ``source`` 可为 ``"real"``，但过期的 GGA 高度/卫星/HDOP、过期位置与
+        过期 UTC 必须清空；GSV/GSA 只能刷新连接和天空图的新鲜度。
         """
         with self._lock:
+            now = time.time()
             ts = self._fix["timestamp"]
-            stale = ts is None or (time.time() - ts > 10.0)
-            if stale:
-                # 过期/无数据：显式返回空 fix，杜绝旧坐标残留
+            if not self._fresh(ts, now):
                 return self._empty_fix()
-            return dict(self._fix)
+
+            fix = dict(self._fix)
+            gga_fresh = self._fresh(self._gga_time, now)
+            rmc_fresh = self._fresh(self._rmc_time, now)
+            if not gga_fresh:
+                fix["altitude_m"] = None
+                fix["satellites"] = None
+                fix["hdop"] = None
+                fix["fix_quality"] = 0
+            if not (gga_fresh or rmc_fresh):
+                fix["latitude"] = None
+                fix["longitude"] = None
+                fix["altitude_m"] = None
+                fix["gst"] = None
+            if not self._fresh(self._motion_time, now):
+                fix["speed_kmh"] = None
+                fix["course_deg"] = None
+
+            # RMC 与 ZDA 各自计时；ZDA 仍保持既有授时优先级，ZDA 过期后
+            # 才回退到仍新鲜的 RMC，避免旧缓存无限冒充当前 UTC。
+            rmc_utc_fresh = self._fresh(self._rmc_utc_time, now)
+            zda_utc_fresh = self._fresh(self._zda_utc_time, now)
+            dt = None
+            if zda_utc_fresh and self._zda_dt is not None:
+                dt = self._zda_dt
+            elif rmc_utc_fresh:
+                dt = self._rmc_dt
+            fix["utc_time"] = (fix.get("utc_time") or None) \
+                if rmc_utc_fresh else None
+            fix["utc_datetime"] = _utc_iso(dt)
+            fix["date"] = dt.strftime("%d%m%y") if dt is not None else None
+            return fix
 
     def _gsv_stale(self) -> bool:
         """天空图数据新鲜度：仅当“读线程在跑但连续 >10s 无新 NMEA”才视为过期。
@@ -771,7 +1133,21 @@ class SerialGNSSReader:
         未启动线程时不算 stale（兼容直接 _merge 的单元测试/喂数据场景）。
         """
         return (self._running.is_set() and self._fix["timestamp"] is not None
-                and time.time() - self._fix["timestamp"] > 10.0)
+                and not self._fresh(self._fix["timestamp"], time.time()))
+
+    def get_last_rmc(self) -> Optional[str]:
+        """最近一条原始 RMC 语句（已去 CR/LF）；从未收到返回 None。
+
+        给"授时状态"用：RMC 的 A/V 标志位是"这句话可不可信"的唯一凭据，
+        解析成 fix 之后就丢了。调用方拿到原文自己判，不要拿一堆已解析字段
+        拼一条假 NMEA 出来——那是伪造观测。
+
+        与 ``get_fix()`` 的过期口径不同：这里**不做 10s 过期判断**，
+        由调用方结合 ``get_fix()["timestamp"]`` 自己决定。理由是本方法只
+        回答"最后一句长什么样"，不回答"现在还有效吗"。
+        """
+        with self._lock:
+            return self._last_rmc
 
     def get_gsv_frames(self) -> List[Dict[str, Any]]:
         """返回各 talker 最新一帧（聚合后）GSV 的列表，供天空图绘制卫星位置。

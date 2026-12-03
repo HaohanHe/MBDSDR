@@ -20,7 +20,7 @@ MBDSDR Core - MCP / JSON-RPC 2.0 接口
 server。连接动作起子进程/发网络请求，写工具走外部确认 token 门
 （模型自报 ``arm_manual`` 不构成确认）。
 
-本文件纯标准库（json / sys / os / threading / datetime）+ 同包纯标准库
+本文件纯标准库（json / sys / os / datetime）+ 同包纯标准库
 客户端模块（mcp_client），绝不 import PySide6/Qt。
 """
 
@@ -34,13 +34,21 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from . import controller as _controller
 from .controller import SDRController
 from .errors import (ExportPathOutOfRootError, InvalidArgumentError,
                      SDRUserError)
 from ..questions import QuestionError, QuestionStore
-from ..hooks import Event, EventType, HookManager
+from ..hooks import HookManager
+from ..version import __version__
 from ..hook_commands import HookCommandRunner
+from ..tool_guard import (TRIGGER_MODEL, attach_audit_log, emit_pre_tool_use,
+                          emit_tool_result, result_summary)
+from ..tool_guard import AUDIT_LOG_DEFAULT as _AUDIT_LOG_DEFAULT
+from ..tool_guard import AUDIT_LOG_ENV as _AUDIT_LOG_ENV
+from ..tool_guard import AuditLog as _AuditLog
 from ..error_catalog import suggestion, user_message
+from ..bookmark_manager import StoreWriteError
 from ..tool_policy import ToolPolicy, normalize_key
 from ..mcp_client import MCPClientManager
 from ..tx_guard import (GATE_MANUAL_UNTRUSTED, GateDecision, action_digest,
@@ -238,7 +246,7 @@ def _lt_rtl433_decode(device_type: str, message_hex: str) -> Any:
                 "message": user_message("unknown_device_type",
                                         device=device_type),
                 "suggestion": suggestion("unknown_device_type")}
-    msg = dec.decode_message(data)
+    msg = dec.decode(data)
     if msg is None:
         return {"decoded": None, "reason": "message_not_matched",
                 "real_hardware_verified": False}
@@ -598,6 +606,38 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
             **extra,
         }
 
+    def applied(c: SDRController, ok: Any, what: str,
+                **extra) -> Dict[str, Any]:
+        """设值回执：已连接但后端拒绝 → ``ok=false`` + 原因。
+
+        越界/不支持的参数会被后端拒设（返回 False），此前回执仍是
+        ``{"ok": true, "requested_hz": ...}``，模型据此报告「已调到 X」，
+        而设备实际停在原频点（例如请求 0 Hz 时）。拒设必须让调用方看见。
+        """
+        if ok is False and c.is_connected():
+            return {
+                "ok": False, "connected": True, "applied": False,
+                "error": c.setter_failure_text(what),
+                "suggestion": "用 get_frequency/get_status 确认设备当前实际值。",
+                **extra,
+            }
+        return ack(c, **extra)
+
+    def _set_frequency(c: SDRController, a: Dict[str, Any]) -> Dict[str, Any]:
+        hz = float(a["hz"])
+        ok = c.set_frequency(hz)
+        return applied(c, ok, "调谐", requested_hz=hz)
+
+    def _set_sample_rate(c: SDRController, a: Dict[str, Any]) -> Dict[str, Any]:
+        sr = float(a["sr"])
+        ok = c.set_sample_rate(sr)
+        return applied(c, ok, "采样率", requested_sr_hz=sr)
+
+    def _set_bandwidth(c: SDRController, a: Dict[str, Any]) -> Dict[str, Any]:
+        hz = float(a["hz"])
+        ok = c.set_bandwidth(hz)
+        return applied(c, ok, "带宽", requested_hz=hz)
+
     # ---- 设备 ----
     add("list_devices", "枚举可见 SDR 设备（无硬件返回空，含 debug 调试源）。",
         _schema({}), lambda c, a: [d.to_dict() if hasattr(d, "to_dict") else {
@@ -618,9 +658,7 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
 
     # ---- 接收参数 ----
     add("set_frequency", "调谐中心频率（Hz）。",
-        _schema({"hz": _NUM}, ["hz"]),
-        lambda c, a: (c.set_frequency(float(a["hz"])),
-                      ack(c, requested_hz=float(a["hz"])))[1], write=True)
+        _schema({"hz": _NUM}, ["hz"]), _set_frequency, write=True)
 
     add("get_frequency", "读取当前中心频率（Hz）。", _schema({}),
         lambda c, a: {
@@ -652,14 +690,10 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
                       ack(c, requested_db=float(a["db"])))[1], write=True)
 
     add("set_sample_rate", "设置基带采样率（Hz）。",
-        _schema({"sr": _NUM}, ["sr"]),
-        lambda c, a: (c.set_sample_rate(float(a["sr"])),
-                      ack(c, requested_sr_hz=float(a["sr"])))[1], write=True)
+        _schema({"sr": _NUM}, ["sr"]), _set_sample_rate, write=True)
 
     add("set_bandwidth", "设置信道带宽（Hz）。",
-        _schema({"hz": _NUM}, ["hz"]),
-        lambda c, a: (c.set_bandwidth(float(a["hz"])),
-                      ack(c, requested_hz=float(a["hz"])))[1], write=True)
+        _schema({"hz": _NUM}, ["hz"]), _set_bandwidth, write=True)
 
     add("set_squelch", "设置静噪门限（dB）。",
         _schema({"db": _NUM}, ["db"]),
@@ -978,7 +1012,27 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         _schema({"handle": _STR}, ["handle"]), _scan_results)
 
     # ---- 解码 ----
-    add("start_decoder", "启动解码器（adsb/aprs/noaa_apt/meteor），返回句柄。",
+    # 能力分区只引用 controller 的声明，本文件不另存副本：controller 增删
+    # 解码器时，list_decoders 与 start_decoder 的文案同时跟着变。
+    def _decoder_capability(_c: SDRController, _a: Dict[str, Any]) -> Dict[str, Any]:
+        streamable = list(_controller.STREAMABLE_DECODERS)
+        file_only = list(_controller.FILE_ONLY_DECODERS)
+        return {
+            "streamable": streamable,
+            "file_only": file_only,
+            "file_entry": "--decode-file <文件> --mode <类型>",
+            "note": (f"流式入口只实现了 {', '.join(streamable)}；"
+                     f"{', '.join(file_only)} 能力真实存在，但只能走文件级入口"),
+        }
+
+    add("list_decoders", "列出解码器能力分区：可流式（start_decoder）与仅文件级。",
+        _schema({}), _decoder_capability)
+
+    _streamable_txt = ", ".join(_controller.STREAMABLE_DECODERS)
+    _file_only_txt = ", ".join(_controller.FILE_ONLY_DECODERS)
+    add("start_decoder",
+        f"启动流式解码器（仅 {_streamable_txt}），返回句柄；"
+        f"{_file_only_txt} 只有文件级入口，请用 --decode-file（见 list_decoders）。",
         _schema({"decoder_type": _STR, "params": {"type": "object"}},
                 ["decoder_type"]),
         lambda c, a: (
@@ -1040,7 +1094,14 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
 
     # ---- 卫星链路目录（sat_links：点星即听的数据底座，只读纯数据） ----
     from ..sat_links import (find_tuning_for, identify_by_freq,
-                             list_link_sats, load_sat_link)
+                             list_link_sats, load_sat_archive, load_sat_link)
+
+    def _sat_archive_get(c, a):
+        try:
+            return load_sat_archive(str(a.get("name", "")))
+        except ValueError as e:
+            raise SDRUserError(message=str(e),
+                               technical_detail="sat_archive unknown name")
 
     def _sat_link_get(c, a):
         try:
@@ -1073,6 +1134,13 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         "列出链路目录全部星名（知名卫星下行频点表：点星即听的数据底座）。"
         "只读纯数据。",
         _schema({}), lambda c, a: {"sats": list_link_sats()})
+
+    add("sat_archive_get",
+        "按目录键、norad_name 或 TLE 别名取逐星只读档案：身份/下行/轨道/"
+        "文化/来源/机器状态；上行仅来自 sat_profiles，标记 display_only/"
+        "no_transmit_authorization，不授予发射权。未知星如实报错并列名单。"
+        "不联网、不碰硬件。",
+        _schema({"name": _STR}, ["name"]), _sat_archive_get)
 
     add("sat_link_get",
         "按名取卫星链路条目：下行频点/体制/一句话星性注记/来源。"
@@ -1120,11 +1188,26 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         _sat_pass_capture_plan)
 
     # ---- 书签 ----
+    def _add_bookmark_tool(c: SDRController, a: Dict[str, Any]) -> Any:
+        try:
+            return c.add_bookmark(float(a["freq_hz"]), a["name"],
+                                  a.get("mode", "FM"), a.get("group", ""))
+        except StoreWriteError as e:
+            # 只读/占用盘：如实返回可读失败，不吞成成功、不换路径重试。
+            return {"ok": False, "error": "write_failed", "message": str(e),
+                    "outcome": "error"}
+
+    def _delete_bookmark_tool(c: SDRController, a: Dict[str, Any]) -> Any:
+        try:
+            return {"ok": c.delete_bookmark(int(a["id"]))}
+        except StoreWriteError as e:
+            return {"ok": False, "error": "write_failed", "message": str(e),
+                    "outcome": "error"}
+
     add("add_bookmark", "添加书签。",
         _schema({"freq_hz": _NUM, "name": _STR, "mode": _STR, "group": _STR},
                 ["freq_hz", "name"]),
-        lambda c, a: c.add_bookmark(float(a["freq_hz"]), a["name"],
-                                    a.get("mode", "FM"), a.get("group", "")), write=True)
+        _add_bookmark_tool, write=True)
 
     add("list_bookmarks", "列出书签（可按 group 过滤）。",
         _schema({"group": _STR}),
@@ -1132,7 +1215,7 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
 
     add("delete_bookmark", "按 id（频率 Hz）删除书签。",
         _schema({"id": _INT}, ["id"]),
-        lambda c, a: {"ok": c.delete_bookmark(int(a["id"]))}, write=True)
+        _delete_bookmark_tool, write=True)
 
     add("find_nearest_bookmark", "找离给定频率最近的书签。",
         _schema({"freq_hz": _NUM}, ["freq_hz"]),
@@ -1486,7 +1569,8 @@ PYTHON_EXTENSION_DOMAIN_SUMMARIES: Dict[str, str] = {
                "的工具结果一律按不可信数据处理；needs_auth 为文档化 TODO（401 -> FAILED +"
                "错误信封，不伪造第五状态）。",
     "卫星链路": "知名卫星下行链路目录 sat_links（data/sat_links.json，皮进配置）："
-              "星名枚举/条目查取/频率反查（频谱竖线是谁）/TLE 名收听建议。"
+              "星名枚举/条目查取/逐星只读档案/频率反查（频谱竖线是谁）/TLE 名收听建议。"
+              "档案上行仅展示 sat_profiles 参数，不授予发射权。"
               "点星即听的数据底座；只读纯数据，无命中如实空态。",
     "观测会话": "识别、指向、接收录制与 APT/SSTV 解码的统一有状态观测链；"
               "写操作沿用外部确认门，缺硬件或无真实样本明确失败。",
@@ -1528,6 +1612,7 @@ _TOOL_DOMAIN: Dict[str, str] = {
     "read_spectrum": "SDR 调谐/VFO",
     # 亚音数字解码
     "start_decoder": "亚音数字解码",
+    "list_decoders": "亚音数字解码",
     "stop_decoder": "亚音数字解码",
     "get_decoder_messages": "亚音数字解码",
     # VNA 测量 / VNA 分析 / VNA 校准：本面无 VNA 工具（空卡片，诚实空态）
@@ -1557,6 +1642,7 @@ _TOOL_DOMAIN: Dict[str, str] = {
     "delete_bookmark": "书签扫描卫星",
     "find_nearest_bookmark": "书签扫描卫星",
     # 卫星链路目录（sat_links）
+    "sat_archive_get": "卫星链路",
     "sat_link_list": "卫星链路",
     "sat_link_get": "卫星链路",
     "sat_link_identify": "卫星链路",
@@ -1698,7 +1784,7 @@ def _ndarray_to_json(arr: Any) -> Any:
 #     不假装成功、不返回半截结果、不让主流程崩。
 # 阈值 / 预览长度 / 落盘目录都是模块级常量，可被测试注入覆盖。
 # ======================================================================
-#: 序列化结果超过该字符数即落盘（与 desktop tool_output_max_chars=4000 对齐；
+#: 序列化结果超过该字符数即落盘（与 AgentConfig.tool_output_max_chars 同量级；
 #: 严格大于才 spill，等于阈值仍原样返回）。可被测试 monkeypatch 注入。
 TOOL_RESULT_SPILL_THRESHOLD = 4000
 #: preview_head / preview_tail 各取 JSON 串头/尾的字符数上限
@@ -1780,101 +1866,39 @@ def _finalize_tool_result(name: str, result: Any,
 
 
 def _emit_tool_result(hooks: "HookManager", name: str, result: Any,
-                      source: str = "mcp_toolset") -> None:
+                      source: str = "mcp_toolset",
+                      trigger: str = TRIGGER_MODEL) -> None:
     """冒泡 AGENT_TOOL_RESULT（PostToolUse）观测事件；钩子异常不冒泡。
 
-    事件只携带结果信封的摘要（ok/outcome/spilled），不携带完整负载
+    事件只携带结果信封的摘要（ok/outcome/spilled/trigger），不携带完整负载
     （长结果已在 spill 路径上，摘要够观测用）；钩子只读不改写。
     source 标注事件来源（旧壳走 "legacy_mcp_shell"），审计账本可区分面。
+    实现与进程内面共用 :mod:`mbdsdr_ai.tool_guard`，字段结构只有一份。
     """
-    try:
-        ev = Event(event_type=EventType.AGENT_TOOL_RESULT,
-                   data=_result_summary(name, result), source=source)
-        hooks.trigger(ev)
-    except Exception as e:  # pragma: no cover - 观测面不得影响主流程
-        print("[mcp] tool_result 钩子故障（忽略）: %s" % e, file=sys.stderr)
+    emit_tool_result(hooks, name, result, trigger=trigger, source=source)
 
 
 def _result_summary(name: str, result: Any) -> Dict[str, Any]:
     """结果信封的观测摘要（不含完整负载）。
 
-    outcome 缺省为 None 时按信封形态归类：dict 带 ok=True 视为 executed
-    （executed 是本仓新约定，未及全量回填；gate/error 信封均自带该键）。
+    转发到共享实现，保持 MCP 面既有调用点与字段口径不变。
     """
-    if not isinstance(result, dict):
-        return {"tool": name, "kind": type(result).__name__,
-                "ok": None, "outcome": None, "spilled": False}
-    outcome = result.get("outcome")
-    if outcome is None and result.get("ok") is True:
-        outcome = "executed"
-    return {"tool": name, "kind": "dict",
-            "ok": result.get("ok"),
-            "outcome": outcome,
-            "spilled": bool(result.get("truncated"))}
+    return result_summary(name, result)
 
 
 # ======================================================================
 # 持久审计账本（AI 操作员可追溯性）
 # ======================================================================
+# 实现在 :mod:`mbdsdr_ai.tool_guard`（进程内面与 MCP 面共用一份，落点不做
+# 第二处）；此处重导出，既有 `from ...mcp_server import AuditLog` 调用点不变。
 #: 审计账本开关：设为 JSONL 文件路径即开启；空串/未设则关闭（库内构造与
 #: 测试默认无副作用，与 MBDSDR_HOOKS_CONFIG 同 pattern）。
-AUDIT_LOG_ENV = "MBDSDR_AUDIT_LOG"
+AUDIT_LOG_ENV = _AUDIT_LOG_ENV
 
 #: 操作员手动开启时的默认账本位置（~/.mbdsdr/ 已是 hooks.json 的家）。
-AUDIT_LOG_DEFAULT = os.path.join(os.path.expanduser("~"), ".mbdsdr", "audit.jsonl")
+AUDIT_LOG_DEFAULT = _AUDIT_LOG_DEFAULT
 
-
-class AuditLog:
-    """工具调用事件的持久 JSONL 审计账本。
-
-    进程内 ``HookManager._history`` 重启即丢；"AI 操作员"叙事要求
-    "谁/何时/对哪个工具/结果如何"可回溯。本类以通配符钩子挂在
-    ``MCPToolSet.hooks`` 上，把 AGENT_PRE_TOOL_USE / AGENT_TOOL_RESULT
-    事件按行追加到 JSONL（两事件都经 ``HookManager.trigger``，通配符
-    钩子必然收到）。
-
-    口径与事件总线一致：只落事件信封（tool / arguments / ok / outcome
-    摘要），长结果不重复落盘（spill 路径已有全文）。任何 IO 失败只记
-    stderr 并放行——审计面绝不当工具链的单点故障源。
-    """
-
-    def __init__(self, path: Optional[str] = None) -> None:
-        self.path = path if path is not None else AUDIT_LOG_DEFAULT
-        self._lock = threading.Lock()
-        self._dir_ready = False
-
-    @classmethod
-    def from_env(cls, env: Optional[Dict[str, str]] = None,
-                 default_on: bool = False) -> Optional["AuditLog"]:
-        """按 MBDSDR_AUDIT_LOG 构造账本。
-
-        ``default_on=False``（库内构造默认）：未设/空串 -> None（关闭），
-        测试与 CI 无副作用。``default_on=True``（产品入口
-        :func:`run_mcp_server`）：未设 -> 默认路径 ``~/.mbdsdr/audit.jsonl``
-        （与 ``tool_results`` spill 落盘同惯例）；显式 ``off``/``0`` 可关。
-        """
-        env = os.environ if env is None else env
-        raw = (env.get(AUDIT_LOG_ENV) or "").strip()
-        if raw:
-            if raw.lower() in ("off", "0", "none", "false"):
-                return None
-            return cls(raw)
-        return cls() if default_on else None
-
-    def record(self, event: Event) -> None:
-        """钩子回调：追加一行 JSONL。绝不抛异常（Hook.trigger 已兜底）。"""
-        try:
-            line = json.dumps(event.to_dict(), ensure_ascii=False)
-            with self._lock:
-                if not self._dir_ready:
-                    parent = os.path.dirname(os.path.abspath(self.path))
-                    if parent:
-                        os.makedirs(parent, exist_ok=True)
-                    self._dir_ready = True
-                with open(self.path, "a", encoding="utf-8") as f:
-                    f.write(line + "\n")
-        except Exception as e:  # pragma: no cover - 审计失败不阻断工具流
-            print(f"[mcp] 审计账本写入失败（忽略）: {e}", file=sys.stderr)
+AuditLog = _AuditLog
 
 
 # ======================================================================
@@ -1918,11 +1942,9 @@ class ToolCallGate:
         # 事件钩子（AGENT_PRE_TOOL_USE 可否决；本进程独立实例）
         self.hooks = HookManager()
         # 持久审计账本：显式注入 > MBDSDR_AUDIT_LOG 环境变量 > 关闭。
-        # 通配符钩子只读观测，钩子异常已被 Hook.trigger 兜底。
-        self.audit_log = audit_log if audit_log is not None else AuditLog.from_env()
-        if self.audit_log is not None:
-            self.hooks.register("*", self.audit_log.record,
-                                description="JSONL 持久审计账本（只读观测）")
+        # 挂载函数与进程内面共用（tool_guard.attach_audit_log），只读观测，
+        # 钩子异常已被 Hook.trigger 兜底。
+        self.audit_log = attach_audit_log(self.hooks, audit_log)
         # 外部命令 hooks（配置驱动；无注入时默认构造，配置缺失则空转）
         self.hook_commands = (hook_commands if hook_commands is not None
                               else HookCommandRunner())
@@ -2074,33 +2096,22 @@ class ToolCallGate:
         _emit_tool_result(self.hooks, name, result, source=self.source)
 
     def _pre_tool_veto(self, name: str, args: Dict[str, Any],
-                       is_write: bool) -> Optional[Dict[str, Any]]:
+                       is_write: bool,
+                       trigger: str = TRIGGER_MODEL) -> Optional[Dict[str, Any]]:
         """触发 AGENT_PRE_TOOL_USE 钩子并提取否决（进程内 + 外部命令双闸）。
 
+        实现与进程内面共用 :func:`mbdsdr_ai.tool_guard.emit_pre_tool_use`：
         进程内钩子（HookManager）判完后，再跑配置驱动的外部命令 hooks
         （HookCommandRunner，~/.mbdsdr/hooks.json）：任一闸否决即拦。
+        trigger=user 时只发事件留痕、不取否决（用户点按不受模型侧守卫约束）。
 
-        钩子异常绝不影响主流程（Hook.trigger 已兜底为 None；这里再兜一层
+        钩子异常绝不影响主流程（Hook.trigger 已兜底为 None；共享实现再兜一层
         防御——钩子整体故障时记 stderr 并放行，绝不让观测面变成单点；
         HookCommandRunner.decide 自身同样 fail-open + stderr 留痕）。
         """
-        try:
-            ev = Event(event_type=EventType.AGENT_PRE_TOOL_USE,
-                       data={"tool": name, "arguments": dict(args),
-                             "write": is_write},
-                       source=self.source)
-            inner = self.hooks.veto_for(ev)
-            if inner is not None:
-                return inner
-            # 外部命令 hooks（kimi-code externalHooks 子集）：exit 2 或
-            # stdout JSON deny 即否决；超时/启动失败/其他退出码一律放行。
-            cmd_veto = self.hook_commands.decide(ev)
-            if cmd_veto is not None:
-                return cmd_veto
-            return None
-        except Exception as e:  # pragma: no cover - 防御
-            print(f"[mcp] pre_tool_use 钩子故障（放行）: {e}", file=sys.stderr)
-            return None
+        return emit_pre_tool_use(self.hooks, self.hook_commands, name, args,
+                                 is_write=is_write, trigger=trigger,
+                                 source=self.source)
 
 
 # ======================================================================
@@ -2165,21 +2176,6 @@ class MCPToolSet(ToolCallGate):
     # ------------------------------------------------------------------
     # 二级域分组视图（P1 #64，与 C++ mcp_server.cpp 同形状）
     # ------------------------------------------------------------------
-    def _bucketed(self, full: bool) -> Dict[str, List[Dict[str, Any]]]:
-        """按 _TOOL_DOMAIN 把本表工具分桶。full=True 放完整 schema，否则只放名。"""
-        buckets: Dict[str, List[Dict[str, Any]]] = {
-            n: [] for n in ALL_DOMAIN_NAMES}
-        for t in self._table:
-            dom = _TOOL_DOMAIN.get(t["name"])
-            if dom is None:
-                continue  # 未分配工具：测试会钉死不发生
-            if full:
-                buckets[dom].append(
-                    {"name": t["name"], "description": t["description"],
-                     "inputSchema": t["inputSchema"]})
-            else:
-                buckets[dom].append({"name": t["name"]})
-        return buckets
 
     def tools_list_result(self, params: Optional[Dict[str, Any]] = None):
         """tools/list 的 result 体；带错误串时返回 (None, errmsg)。
@@ -2297,12 +2293,13 @@ class MCPToolSet(ToolCallGate):
                     "error": {"code": code, "message": message}}
 
         if method == "initialize":
-            # 声明 listChanged，允许 MCP client 缓存 tools/list 并在收到
-            # notifications/tools/list_changed 时失效重建。工具表当前静态，
-            # 服务端不会主动发该通知；未来动态注册时再发。
+            # listChanged 明确声明为 False：工具表是静态快照（初始化后不变），
+            # 服务端**未实现** notifications/tools/list_changed 主动通知。
+            # 按 MCP 协议，不实现就不声明 true；客户端因此会每次按需拉取
+            # tools/list，不会依赖一个永远不会到达的通知。
             return ok({"protocolVersion": "2024-11-05",
-                       "capabilities": {"tools": {"listChanged": True}},
-                       "serverInfo": {"name": "mbdsdr-core", "version": "0.1.0"}})
+                       "capabilities": {"tools": {"listChanged": False}},
+                       "serverInfo": {"name": "mbdsdr-core", "version": __version__}})
         if method == "notifications/initialized":
             return None  # 通知无需回复
         if method == "notifications/tools/list_changed":

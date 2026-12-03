@@ -11,8 +11,22 @@ import pytest
 from mbdsdr_ai.sdr_backend import (
     RTL_TCP_ENV,
     SDRBackendManager,
+    enumerate_all_sdr_devices,
     parse_rtl_tcp_env,
+    resolve_device_identities,
 )
+
+
+def _rtl_tcp_ids():
+    """按生产口径算 rtl_tcp 源的 device_id（同一枚举 + 同一身份键）。
+
+    device_id 已统一为身份键（``rtlsdr|serial:rtl_tcp_host_port``），
+    不能再按 ``rtl_tcp_`` 前缀过滤——那正是「换了 id 就静默空转」的写法。
+    """
+    devices = enumerate_all_sdr_devices()
+    return [key for dev, (key, _q, _w)
+            in zip(devices, resolve_device_identities(devices))
+            if dev.get("source") == "rtl_tcp"]
 
 
 # ---------------------------------------------------------------------------
@@ -56,9 +70,11 @@ def test_parse_garbage_entries_skipped_not_faked():
 
 def test_discover_registers_rtl_tcp_source(monkeypatch):
     monkeypatch.setenv(RTL_TCP_ENV, "127.0.0.1:1234")
+    expected = _rtl_tcp_ids()
+    assert len(expected) == 1
     mgr = SDRBackendManager()
     dev = mgr.list_devices()
-    rtl_tcp = [d for d in dev if d["device_id"] == "rtl_tcp_127.0.0.1_1234"]
+    rtl_tcp = [d for d in dev if d["device_id"] == expected[0]]
     assert len(rtl_tcp) == 1
     d = rtl_tcp[0]
     assert d["type"] == "rtl_sdr"
@@ -69,9 +85,10 @@ def test_discover_registers_rtl_tcp_source(monkeypatch):
 
 def test_discover_without_env_has_no_rtl_tcp_source(monkeypatch):
     monkeypatch.delenv(RTL_TCP_ENV, raising=False)
+    assert _rtl_tcp_ids() == []
     mgr = SDRBackendManager()
     assert not [d for d in mgr.list_devices()
-                if d["device_id"].startswith("rtl_tcp_")]
+                if d["name"].startswith("rtl_tcp ")]
 
 
 def test_registered_backend_connects_to_live_rtl_tcp():
@@ -81,11 +98,19 @@ def test_registered_backend_connects_to_live_rtl_tcp():
     """
     entries = parse_rtl_tcp_env(os.environ.get(RTL_TCP_ENV, ""))
     if not entries:
-        pytest.skip("MBDSDR_RTL_TCP 未配置")
+        pytest.skip(
+            "缺：环境变量 MBDSDR_RTL_TCP 未配置，没有可连的 rtl_tcp 端点｜"
+            "可跑：在跑着 rtl_tcp 的机器上设 "
+            "MBDSDR_RTL_TCP=127.0.0.1:1234 后重跑｜"
+            "区分：这是「没给端点」；「端点给了但服务不在跑」是下一条 skip，"
+            "两者修法不同——前者配 env，后者起服务"
+        )
     mgr = SDRBackendManager()
-    dev = [d for d in mgr.list_devices() if d["device_id"].startswith("rtl_tcp_")]
-    if not dev:
-        pytest.skip("rtl_tcp 源未登记")
+    rtl_ids = _rtl_tcp_ids()
+    # env 已配置 → 登记是确定性的，算不出 id 就是契约坏了，必须红（不许 skip）
+    assert rtl_ids, "MBDSDR_RTL_TCP 已配置却算不出 rtl_tcp 身份键——登记契约被改坏"
+    dev = [d for d in mgr.list_devices() if d["device_id"] in rtl_ids]
+    assert dev, f"env 已配置 {entries} 但设备表里没有对应条目（契约问题，不许 skip）"
     # 契约即 docstring：无服务时 honest skip（开发机 env 全局挂着但服务器不在跑）
     import socket
     _host, _port = entries[0]
@@ -93,7 +118,13 @@ def test_registered_backend_connects_to_live_rtl_tcp():
         _probe = socket.create_connection((_host, _port), timeout=2)
         _probe.close()
     except OSError as e:
-        pytest.skip(f"rtl_tcp 服务不在跑（honest skip）: {e}")
+        pytest.skip(
+            f"缺：MBDSDR_RTL_TCP 已配为 {_host}:{_port}，但该端口连不上"
+            f"（rtl_tcp 服务没起）: {e}｜"
+            f"可跑：先在该机启动 `rtl_tcp -a {_host} -p {_port}` 再重跑｜"
+            "区分：端点已给、服务未起 = skip；服务在跑但握手/收发失败会在下面的 "
+            "assert 里红，不会落到这条"
+        )
     assert mgr.connect(dev[0]["device_id"]) is True
     try:
         assert mgr.get_active() is not None
@@ -134,16 +165,29 @@ def test_device_manager_garbage_env_registers_nothing(monkeypatch):
 def test_device_manager_open_rtl_tcp_live():
     """端到端（rtl_tcp 服务在跑时）：DeviceManager.open -> OpenDevice 读到 IQ。"""
     if not parse_rtl_tcp_env(os.environ.get(RTL_TCP_ENV, "")):
-        pytest.skip("MBDSDR_RTL_TCP 未配置")
+        pytest.skip(
+            "缺：环境变量 MBDSDR_RTL_TCP 未配置，没有可连的 rtl_tcp 端点｜"
+            "可跑：在跑着 rtl_tcp 的机器上设 "
+            "MBDSDR_RTL_TCP=127.0.0.1:1234 后重跑｜"
+            "区分：这是「没给端点」；「端点给了但服务不在跑」是下面那条 skip，"
+            "两者修法不同——前者配 env，后者起服务"
+        )
     from mbdsdr_ai.device_manager import DeviceManager
     dm = DeviceManager()
     target = [d for d in dm.list_devices() if d.driver == "rtltcp"]
-    if not target:
-        pytest.skip("rtl_tcp 源未登记")
+    # env 已配置 → 登记确定性；拿不到条目是契约问题，必须红（不许 skip）
+    assert target, "MBDSDR_RTL_TCP 已配置但 DeviceManager 未登记 rtl_tcp 源（契约问题）"
     try:
         dev = dm.open(target[0])
-    except Exception as e:
-        pytest.skip(f"rtl_tcp 服务不在跑（honest skip）: {e}")
+    except (OSError, ConnectionError, TimeoutError) as e:
+        pytest.skip(
+            f"缺：MBDSDR_RTL_TCP={os.environ.get(RTL_TCP_ENV)} 指向的服务开不出流"
+            f"（连接层失败）: {e}｜"
+            "可跑：确认 rtl_tcp 在监听该端口、且没被别的客户端独占"
+            "（rtl_tcp 是单客户端服务）｜"
+            "区分：连不上/端口不可达 = skip（服务没起）；连上之后的契约性错误"
+            "（字段缺失、类型不对等）不在上面捕获范围内，会直接红"
+        )
     try:
         dev.set_sample_rate(2_048_000)
         dev.set_frequency(435_000_000)

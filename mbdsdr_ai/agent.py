@@ -16,31 +16,37 @@ MBDSDR AI 内核 - Agent 主循环
 这是 MBDSDR 的智能体核心，桌面端/移动端/CLI 都通过这个 Agent 交互。
 """
 
+import base64
 import json
 import logging
 import math
 import os
+import re
 import time
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Any, Optional, Callable
 
 from .config import AgentConfig
+from .answer_guard import StreamGuard, sanitize_answer, wants_numbered_steps
 from .context_manager import (
     ContextManager,
     SYSTEM_PROMPT,
     get_model_context_window,
     estimate_tokens,
 )
-from .model_manager import ModelManager
+from .model_manager import ModelManager, is_local_endpoint
 from .tool_registry import ToolRegistry, ToolResult, hex_bytes, clean_exc
 from .conversation import ConversationStore
+from .session_log import SessionLog
 from .tool_budget import select_tools, tool_budget_tokens
 from .memory import MemoryStore
 from .self_evolution import SelfEvolutionEngine
 from .guardian import Guardian
 from .workflow_engine import WorkflowEngine
 from .scheduler import Scheduler
+from .diagnostics import register_store
 from .sdr_backend import SDRBackendManager
 from .spectrum_processor import SpectrumProcessor
 from .sdr_tools import register_sdr_tools
@@ -57,7 +63,9 @@ from .orchestrator import Orchestrator, Task, TaskPriority
 from .code_editor import CodeEditor, EditRecord, EditStatus
 from .astronomy import Observer, EquatorialCoord, AltAzCoord, AntennaParams, unix_to_jd, jd_to_mjd, jd_to_gmst, jd_to_lst, lst_to_hms, compute_refraction, compute_airmass, compute_pointing_guidance
 from .amr import AMRClassifier, AMRResult, ModulationType
-from .error_catalog import suggestion, user_message
+from .error_catalog import (exception_code, retryable, suggestion,
+                            user_message)
+from .tool_guard import TRIGGER_MODEL
 
 
 logger = logging.getLogger(__name__)
@@ -104,6 +112,45 @@ def _git_clone_failure_zh(returncode: int, stderr: Optional[str]) -> str:
     return f"克隆失败: git 退出码 {returncode}{hint}——未识别的失败模式，请把该输出人工排查"
 
 
+def _clone_target_problem(path: str, url: str) -> str:
+    """检查已存在的克隆目标是否**可用**；返回空串表示可用，否则返回原因。
+
+    「目录存在」不等于「仓库可用」：``--depth 1`` 克隆中途失败会留下一个
+    有 ``.git`` 但 HEAD 无效 / remote 缺失的残目录。之前只看 ``os.path.exists``
+    就报「已存在」，用户以为能读源码，实际拿到的是残缺内容。判据两条：
+    ``rev-parse HEAD`` 能过（有完整提交），``remote.origin.url`` 与请求一致。
+    """
+    if not os.path.isdir(path):
+        return "路径存在但不是目录"
+    import subprocess  # 与文件内其他子进程调用保持同样的局部导入风格
+
+    try:
+        r = subprocess.run(["git", "-C", path, "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=15)
+    except FileNotFoundError:
+        return "本机找不到 git 命令，无法校验"
+    except Exception as e:  # noqa: BLE001
+        return f"运行 git 失败: {clean_exc(e)}"
+    if r.returncode != 0:
+        return "rev-parse HEAD 失败（不是 Git 仓库，或克隆中断没有完整提交）"
+    try:
+        r = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"],
+                           capture_output=True, text=True, timeout=15)
+    except Exception as e:  # noqa: BLE001
+        return f"读取 origin 失败: {clean_exc(e)}"
+    if r.returncode != 0 or not (r.stdout or "").strip():
+        return "没有 origin 远端（克隆未完成或被改过）"
+
+    def _norm(u: str) -> str:
+        u = (u or "").strip().rstrip("/").lower()
+        return u[:-4] if u.endswith(".git") else u
+
+    got = (r.stdout or "").strip()
+    if _norm(got) != _norm(url):
+        return f"origin 指向 {got}，与请求的 {url} 不一致"
+    return ""
+
+
 def _tool_result_to_model_content(result) -> str:
     """工具结果转模型可见文本。
 
@@ -116,6 +163,35 @@ def _tool_result_to_model_content(result) -> str:
     if ns:
         content = content + "\n[下一步建议] " + ns
     return content
+
+
+def _structured_error_code(result) -> str:
+    """从 ToolResult 提取可重试判据用的结构化错误码。
+
+    只认三类来源（Task 40）：``error_code`` 字段、``timed_out`` 标记、
+    ToolResult 数据里的 ``error_code``/``code``。``error`` 字段仅当它本身
+    就是 ASCII 结构化标识（如 ``device_busy`` / ``exception:ValueError``）
+    时才采用；面向用户的中文文案一律不参与匹配——避免「文案改一个字，
+    重试行为就变」。
+    """
+    if getattr(result, "success", False):
+        return ""
+    code = str(getattr(result, "error_code", "") or "").strip()
+    if code:
+        return code
+    if bool(getattr(result, "timed_out", False)):
+        return "tool_timeout"
+    data = getattr(result, "data", None)
+    if isinstance(data, dict):
+        if data.get("timed_out") is True or data.get("timeout") is True:
+            return "tool_timeout"
+        cand = data.get("error_code") or data.get("code") or ""
+        if isinstance(cand, str) and cand.strip():
+            return cand.strip()
+    err = str(getattr(result, "error", "") or "").strip()
+    if err and all(c.isascii() and (c.isalnum() or c in "_:-") for c in err):
+        return err
+    return ""
 
 
 # 并发/取消相关的运行时字段是惰性创建的（测试里有些 agent 用 object.__new__
@@ -145,6 +221,92 @@ def _percentile(values: List[float], q: float) -> Optional[float]:
     frac = pos - lo
     return round(xs[lo] + (xs[hi] - xs[lo]) * frac, 1)
 
+
+# ── 图片输入（多模态）───────────────────────────────────────
+# 只接受明确列出的图片类型；未列出的一律拒绝，不按魔数猜格式。
+SUPPORTED_IMAGE_EXTS = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+
+_IMAGE_DATA_URL_RE = re.compile(
+    r"^data:image/(png|jpeg|jpg|webp|gif);base64,(.+)$",
+    re.IGNORECASE | re.DOTALL)
+
+
+class ImageInputError(ValueError):
+    """图片输入不合法（不存在 / 类型不支持 / data URL 格式坏）。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def image_to_data_url(item) -> str:
+    """把本地图片路径或 data URL 归一成 OpenAI 兼容的 data URL。
+
+    本地文件读取后 base64 编码，不依赖外网/图床。类型只按扩展名判定
+    （png/jpg/jpeg/webp/gif）；不支持的类型、缺失的文件都抛
+    ``ImageInputError``，绝不静默跳过。
+    """
+    if isinstance(item, os.PathLike):
+        item = os.fspath(item)
+    if not isinstance(item, str) or not item.strip():
+        raise ImageInputError(
+            "image_invalid", "图片输入必须是非空路径字符串或 data URL")
+    raw_item = item.strip()
+
+    if raw_item[:5].lower() == "data:":
+        m = _IMAGE_DATA_URL_RE.match(raw_item)
+        if not m or not m.group(2).strip():
+            raise ImageInputError(
+                "image_invalid",
+                "data URL 需形如 data:image/png;base64,<数据>，"
+                "且仅支持 png/jpg/jpeg/webp/gif")
+        return raw_item
+
+    path = os.path.expanduser(raw_item)
+    if not os.path.isfile(path):
+        raise ImageInputError("image_not_found", f"图片文件不存在: {path}")
+    ext = os.path.splitext(path)[1].lower()
+    mime = SUPPORTED_IMAGE_EXTS.get(ext)
+    if not mime:
+        raise ImageInputError(
+            "image_type_unsupported",
+            f"不支持的图片类型 {ext or '（无扩展名）'}；"
+            "仅支持 png/jpg/jpeg/webp/gif")
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError as e:
+        raise ImageInputError(
+            "image_read_failed", f"读取图片失败: {type(e).__name__}: {e}")
+    if not raw:
+        raise ImageInputError("image_invalid", f"图片文件为空: {path}")
+    return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+
+
+def build_user_content(user_input: str, images=None):
+    """构造 user 消息 content。
+
+    没有图片时原样返回字符串（与旧消息形状逐字节一致，向后兼容）；
+    有图片时返回 OpenAI 多模态 parts：文本 part + 每个图片一个
+    ``{"type": "image_url", "image_url": {"url": <data URL>}}``。
+    """
+    if not images:
+        return user_input
+    if isinstance(images, (str, os.PathLike)):
+        images = [images]
+    parts: List[Dict[str, Any]] = [{"type": "text", "text": user_input}]
+    for item in images:
+        parts.append({
+            "type": "image_url",
+            "image_url": {"url": image_to_data_url(item)},
+        })
+    return parts
 
 
 class MBDSDRAgent:
@@ -186,7 +348,7 @@ class MBDSDRAgent:
             pass
         return (None, None)
 
-    def __init__(self, config: AgentConfig = None):
+    def __init__(self, config: AgentConfig = None, sdr_session=None):
         self.config = config or AgentConfig()
 
         # 初始化各子系统
@@ -216,14 +378,16 @@ class MBDSDRAgent:
             timeout=self.config.timeout,
         )
 
-        # 从真实 API 获取模型列表（失败则 fallback 到内置列表，不阻塞初始化）
-        try:
-            self.model_manager.fetch_models(force_refresh=True)
-        except Exception:
-            pass
+        # 模型列表**按需**查询：/models 命令与 list_models 工具会显式拉取。
+        # 旧实现在构造里 fetch_models(force_refresh=True)，每次启动都同步
+        # GET /v1/models（超时上限 config.timeout，默认 60s）；离线、代理
+        # 不通或接口慢时直接把 UI 启动卡住，注释却写「不阻塞初始化」。
+        # 构造期不联网，available_models 保持内置静态列表（本地、无时效
+        # 问题）；用户开口要模型列表时才走真实网络，符合「能力而非流程」。
 
         self.tool_registry = ToolRegistry(
             tool_output_max_chars=self.config.tool_output_max_chars,
+            default_timeout_s=getattr(self.config, "tool_timeout_s", 0.0) or None,
         )
 
         self.memory = MemoryStore()
@@ -237,13 +401,26 @@ class MBDSDRAgent:
         # 调度器（定时任务）
         self.scheduler = Scheduler()
 
+        # 诊断数据层（W106）：无参聚合要能拿到这些实例的 last_error。
+        # 弱引用登记，不改变对象生命周期。
+        for _name, _store in (("memory", self.memory),
+                              ("guardian", self.guardian),
+                              ("workflow_engine", self.workflow_engine),
+                              ("scheduler", self.scheduler)):
+            register_store(_name, _store)
+
         # Hook 事件钩子系统（白皮书第四章 4.4）
         self.hook_manager = HookManager(max_history=2000)
 
         # Subagents 子代理框架（白皮书第四章 4.5）
+        # Sprint 6：注入 on_event 冒泡回调，把子代理内部 LLM 循环（创建/任务
+        # 起止/工具调用与结果/错误）串进父代理的会话日志与 hook 观测面——
+        # 子代理不再是黑盒；每个子代理另落一份独立 JSONL（见 SubagentManager）。
         self.subagent_manager = SubagentManager(
             tool_registry=self.tool_registry,
             model_manager=self.model_manager,
+            on_event=self._on_subagent_event,
+            enable_session_log=getattr(self.config, "enable_session_log", True),
         )
 
         # 6DOF 位姿融合 + AR 投影（白皮书第八章）
@@ -309,6 +486,13 @@ class MBDSDRAgent:
         if self.evolution:
             self._register_evolution_tools()
 
+        # SDR 会话注入：桌面传入 sdr_session 时，agent.sdr_manager 就是它，
+        # 而不是另起一个后端管理器——否则 AI 断开的和桌面正在收的不是同一个
+        # 实例（AI 回成功、电台还在收）。必须发生在 register_sdr_tools 之前：
+        # 工具 handler 是注册时闭包捕获 mgr 的，事后再换对象不会生效。
+        if sdr_session is not None:
+            self.sdr_manager = sdr_session
+
         # 注册 SDR 专用工具（38个）
         register_sdr_tools(self)
 
@@ -331,12 +515,36 @@ class MBDSDRAgent:
         self.phone_bridge_tools = register_phone_bridge_tools(
             self.tool_registry)
 
+        # 注册星空工具（只读）：让模型能回答"我指的这一片有什么"。
+        # 此前星表 83479 颗星对 AI 完全不可见（grep skyengine 在
+        # agent/sdr_tools/tool_registry 零命中），模型能查卫星却答不了
+        # "那颗星是什么"——"AI 讲解层"这个差异点缺的正是这一块。
+        from .sky_tools import register_sky_tools
+        register_sky_tools(self)
+
+        # 注册 IQ 样本清单工具（只读）：把 Hugging Face 方向的「清单体检 +
+        # 按 iq_path 分组切分」接成模型可调用的入口，而不是只留 Python 函数。
+        from .iq_tools import register_iq_tools
+        register_iq_tools(self)
+
+        # 注册相机导演（只读规划）：让模型能决定用哪颗镜头、多大倍率。
+        # 相机在手机端，这里只产出方案与拒绝理由，不假装已经拍到了。
+        from .camera_tools import register_camera_tools
+        register_camera_tools(self)
+
+        # 注册 GNSS 粗指向：把 GSV 的每颗卫星仰角/SNR + 手机 IMU 变成可解释的
+        # 粗指向（或明确的拒绝理由）。只做计算，不自己去开串口。
+        from .gnss_tools import register_gnss_tools
+        register_gnss_tools(self)
+
         # 注册多模式数字解码（PSK31/RTTY/MFSK/FeldHell，依据公开无线电传标准实现）
         register_fldigi_modes_tools(self.tool_registry)
 
-        # Hook 事件钩子：按 A2(D2) 摘除 LLM 工具面。当前零生产事件源（grep 无 sdr.signal_detected
-        # 等事件发射点），hook_* 仅让 LLM 对着空气喊话。保留 HookManager 类（self.hook_manager）与
-        # hooks.py 事件总线供内部/未来接线；不再向 LLM 注册 hook_list/hook_trigger/hook_history/hook_stats。
+        # Hook 事件钩子：按 A2(D2) 摘除 LLM 工具面（不再向 LLM 注册
+        # hook_list/hook_trigger/hook_history/hook_stats——那是让模型对着空气喊话）。
+        # 但 HookManager 事件总线本身是活的：Sprint 4 起 _chat_impl 在真实节点
+        # （工具调用/结果、上下文压缩、错误、助手消息）通过 self._hook() 发射生产
+        # 事件，供内部钩子（自动录制/告警/审计）实时联动。SDR.* 事件源仍待硬件层接线。
         # self._register_hook_tools()  # 已摘除（D2）
 
         # 注册 Subagents 子代理工具（白皮书第四章 4.5）
@@ -376,7 +584,7 @@ class MBDSDRAgent:
 
         # 天文/定位/指向计算层：星表反查、今晚观测计划、GNSS 朝向、
         # 云台指向解算、可持续时间基准（全部 tool call 化，输出 JSON）。
-        from mbdsdr_ai.sky_tools import register_sky_layer_tools
+        from mbdsdr_ai.sky_layer_tools import register_sky_layer_tools
         register_sky_layer_tools(self.tool_registry, agent_ref=self)
 
         # 注册 AMR 自动调制识别工具
@@ -401,6 +609,9 @@ class MBDSDRAgent:
         self._register_signal_quality_tools()
         self._register_orbit_tools()
         self._register_pointing_tools()
+        self._register_pointing_check_tool()
+        self._register_observation_tools()
+        self._register_mount_tools()
         self._register_doppler_tools()
         # 轨道动力学原子积木（多普勒换算/取状态/STM/观测模型/RLS单步/校时/坐标）：
         # 每块一个独立小工具，模型现场编排，不打包成「定轨工具」大黑盒。
@@ -494,6 +705,10 @@ class MBDSDRAgent:
         self._mcp_client = None
         # 多会话持久化存储
         self.conversation_store = ConversationStore()
+        # 会话事件日志（append-only JSONL，"Model-visible ⟺ logged"）
+        # 懒创建：按当前 conversation_id 取，会话切换时自动换文件。
+        self._session_log = None
+        self._session_log_conv = None
 
         # 验证配置
         errors = self.config.validate()
@@ -594,8 +809,8 @@ class MBDSDRAgent:
             url = (args.get("url") or "").strip()
             if not url:
                 return ToolResult(False, "url 不能为空")
-            from mbdsdr_ai.orbit import _network_disabled
-            if _network_disabled():
+            from mbdsdr_ai.net_policy import network_disabled
+            if network_disabled():
                 return ToolResult(
                     False,
                     "离线模式（MBDSDR_OFFLINE）：web_fetch_url 需要联网，已拒绝；"
@@ -644,8 +859,8 @@ class MBDSDRAgent:
             url = (args.get("url") or "").strip()
             if not url:
                 return ToolResult(False, "url 不能为空")
-            from mbdsdr_ai.orbit import _network_disabled
-            if _network_disabled():
+            from mbdsdr_ai.net_policy import network_disabled
+            if network_disabled():
                 return ToolResult(
                     False,
                     "离线模式（MBDSDR_OFFLINE）：git clone 需要联网，已拒绝；"
@@ -657,7 +872,14 @@ class MBDSDRAgent:
             name = (args.get("dest") or "").strip() or url.rstrip("/").split("/")[-1].replace(".git", "")
             dest = os.path.join(self.workspace_root if hasattr(self, "workspace_root") else ".", "repos", name)
             if os.path.exists(dest):
-                return ToolResult(True, f"已存在: {dest}")
+                problem = _clone_target_problem(dest, url)
+                if problem:
+                    return ToolResult(
+                        False,
+                        f"目录存在但不是可用仓库: {dest}\n原因: {problem}\n"
+                        "如果确认这个目录没用（例如上次克隆中断留下的残目录），"
+                        "删除后重新克隆；需要读源码时不要拿它继续用。")
+                return ToolResult(True, f"仓库已存在且可用: {dest}")
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             try:
                 subprocess.run(["git", "clone", "--depth", "1", url, dest],
@@ -701,7 +923,8 @@ class MBDSDRAgent:
         self.tool_registry.register(
             name="skill_list",
             description="列出当前所有可用技能的名称和简短描述。技能是按需加载的操作指引，"
-                        "比如找干扰源、卫星过境跟踪、SSTV 解码。先看目录，需要细节时再 skill_load。",
+                        "比如第一次看天空/架手机望远镜、找干扰源、卫星过境跟踪、SSTV 解码。"
+                        "先看目录，需要细节时再 skill_load。",
             parameters={"type": "object", "properties": {}},
             handler=lambda args: ToolResult(
                 success=True,
@@ -1562,7 +1785,7 @@ class MBDSDRAgent:
 
     def _register_orbit_tools(self):
         """新时空核心：TLE 卫星过境预测（仰角/方位/多普勒）。"""
-        from mbdsdr_ai.orbit import predict_passes
+        from mbdsdr_ai.orbit import predict_passes, TimeBasisUnavailable
 
         def _passes(args):
             try:
@@ -1584,28 +1807,38 @@ class MBDSDRAgent:
                                       "。请显式传入可信 observer_lat/observer_lon。")
                 lat = float(fix.lat)
                 lon = float(fix.lon)
-                alt = float(fix.alt_m or 0)
+                # orbit.predict_passes 的海拔口径是**公里**（内部
+                # geodetic_to_ecef 用 WGS-72 km，与 sgp4/TEME 同量纲），
+                # 而站址配置存的是米。2026-11-09 真机复核抓到：这里原来
+                # 直接传米，高度非零时站址被抬高 1000 倍，仰角错到几十度、
+                # 升起时刻错到小时级（高度为 0 时看不出来，所以一直没暴露）。
+                # 与 sdr_tools / main_window 的 alt_m/1000 口径对齐。
+                alt = float(fix.alt_m or 0) / 1000.0
                 hours = float(args.get("hours", 24) or 24)
                 min_el = float(args.get("min_elevation", 10) or 10)
                 stype = str(args.get("satellite_type", "all") or "all")
                 freq = float(args.get("frequency_hz", 137.1e6) or 137.1e6)
-                # P11：过境预测用 TimeEngine 模拟时刻，与天空视图同一时间基准
+                # P11：时间基准由 orbit 统一解析（与天空视图同一 TimeEngine）。
+                # 引擎不可用时必须如实说「算不了」——绝不退回墙钟给出一个
+                # 看起来正常的过境时刻。
                 try:
-                    from mbdsdr_ai.new_spacetime import get_time_engine
-                except ImportError:
-                    from new_spacetime import get_time_engine
-                ps = predict_passes(lat, lon, alt, hours, min_el, stype,
-                                    nominal_freq_hz=freq,
-                                    start_unix=get_time_engine().now_unix())
+                    ps = predict_passes(lat, lon, alt, hours, min_el, stype,
+                                        nominal_freq_hz=freq)
+                except TimeBasisUnavailable as e:
+                    return ToolResult(False, f"时间基准不可用，无法计算过境：{e}")
             except Exception as e:
                 return ToolResult(False, f"过境预测失败: {e}")
+            # 时刻口径与采样精度同源：文案从 sat_passes.grid_manifest() 取，
+            # 不在 AI 侧再写一份「60 秒 / 2 秒 / 0.5 秒」。
+            from .sat_passes import grid_manifest
+            time_basis = grid_manifest()["accuracy_note"]
             return ToolResult(True, json.dumps(
                 {"passes": ps, "count": len(ps),
                  "station_warning": ev.get("station_warning") or "",
                  # 时刻来源与采样精度：AI 回答里贴出的时刻必须能追问出处，
                  # 不能与面板的 60 秒网格（±30 秒）混为一谈。
                  "pass_time_source": (
-                     "sat_passes.predict_passes（60 秒粗扫 + 2 秒细扫 + 0.5 秒二分）"),
+                     f"orbit.predict_passes（{time_basis}）"),
                  "pass_time_sampling_precision_s": 1.0},
                 ensure_ascii=False, default=str))
 
@@ -1633,7 +1866,8 @@ class MBDSDRAgent:
 
     def _register_pointing_tools(self):
         """新时空：当前时刻卫星位置 + 天线指向建议（AI 反向指挥人）。"""
-        from mbdsdr_ai.orbit import compute_satellite_state, BUILTIN_SATS
+        from mbdsdr_ai.orbit import (compute_satellite_state, BUILTIN_SATS,
+                                     TimeBasisUnavailable)
 
         def _point(args):
             try:
@@ -1653,11 +1887,9 @@ class MBDSDRAgent:
                 lat = float(fix.lat)
                 lon = float(fix.lon)
                 try:
-                    from mbdsdr_ai.new_spacetime import get_time_engine
-                except ImportError:
-                    from new_spacetime import get_time_engine
-                s = compute_satellite_state(name, lat, lon,
-                                            when=get_time_engine().now_unix())
+                    s = compute_satellite_state(name, lat, lon)
+                except TimeBasisUnavailable as e:
+                    return ToolResult(False, f"时间基准不可用，无法计算卫星位置：{e}")
                 if s is None:
                     return ToolResult(False, f"未知卫星: {name}")
                 visible = s["elevation"] >= 0
@@ -1703,7 +1935,7 @@ class MBDSDRAgent:
                 el = float(args["elevation_deg"])
                 ok = c.set_position(az, el)
                 if ok:
-                    return ToolResult(True, f"云台已指向 方位{az:.0f}° 仰角{el:.0f}°")
+                    return ToolResult(True, f"云台指向指令已下发（未验证）：方位{az:.0f}° 仰角{el:.0f}°")
                 return ToolResult(False, "云台连接失败，检查 rotctld 是否运行")
             except Exception as e:
                 return ToolResult(False, f"云台控制失败: {clean_exc(e)}")
@@ -1725,9 +1957,372 @@ class MBDSDRAgent:
             category="pointing",
         )
 
+    def _register_pointing_check_tool(self):
+        """拍星解算 → 指向残差（只读）：只报数字，不判定「已对准」。"""
+
+        def _parse_utc(value):
+            from datetime import datetime, timezone
+
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("at_utc 需要 ISO 8601 字符串")
+            text = value.strip()
+            if text.endswith(("Z", "z")):
+                text = text[:-1] + "+00:00"
+            parsed = datetime.fromisoformat(text)
+            return (parsed.replace(tzinfo=timezone.utc)
+                    if parsed.tzinfo is None else parsed)
+
+        def _pointing_check(args):
+            from mbdsdr_ai.sky_pointing_pipeline import (
+                CameraParams,
+                RESIDUAL_TOLERANCE_DEG,
+                solve_and_verify,
+            )
+
+            try:
+                at_utc = _parse_utc(args.get("at_utc"))
+            except (TypeError, ValueError) as exc:
+                return ToolResult(
+                    False,
+                    f"未解算：bad_command（at_utc 不是合法 ISO 8601：{exc}）")
+            try:
+                outcome = solve_and_verify(
+                    args.get("stars"),
+                    CameraParams(width_px=args.get("width_px"),
+                                 height_px=args.get("height_px"),
+                                 fov_deg=args.get("fov_deg")),
+                    args.get("commanded_az_deg"),
+                    args.get("commanded_el_deg"),
+                    args.get("site_lat_deg"),
+                    args.get("site_lon_deg"),
+                    at_utc,
+                )
+            except Exception as exc:
+                return ToolResult(
+                    False,
+                    f"未解算：solver_failed（{type(exc).__name__}: {exc}）")
+            if not outcome.ok:
+                return ToolResult(
+                    False, f"未解算：{outcome.error}（{outcome.reason}）")
+            return ToolResult(
+                True,
+                f"解算中心 RA={outcome.ra_deg:.4f}° Dec={outcome.dec_deg:+.4f}°；"
+                f"残差 {outcome.residual_deg:.2f}°"
+                f"（阈值 {RESIDUAL_TOLERANCE_DEG}°，仅分级）；未判定已对准")
+
+        self.tool_registry.register(
+            name="sky_pointing_check",
+            description=(
+                "用一帧星点像素坐标做拍星解算，计算解算指向与指令指向的球面"
+                "角距残差。只算解算残差，不判定「已对准」：残差小于阈值也只"
+                "做分级，是否对准由上层结合系统误差决定。tetra3 未安装、星点"
+                "不足或输入不合法时返回结构化原因（too_few_points / no_site / "
+                "bad_camera / solver_unavailable / bad_command），不猜坐标。"),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "stars": {
+                        "type": "array",
+                        "description": "星点像素坐标数组，每项 [x_px, y_px]；"
+                                       "至少 5 个，解算管线实际下限为 "
+                                       "MIN_SOLVE_STARS=8（不足时由管线返回 "
+                                       "too_few_points，不猜坐标）",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "minItems": 2,
+                        },
+                    },
+                    "width_px": {"type": "number", "description": "图像宽度（像素）"},
+                    "height_px": {"type": "number", "description": "图像高度（像素）"},
+                    "fov_deg": {"type": "number",
+                                "description": "相机视场直径（度，0–180]）"},
+                    "commanded_az_deg": {"type": "number",
+                                         "description": "云台/赤道仪指令方位（度）"},
+                    "commanded_el_deg": {"type": "number",
+                                         "description": "云台/赤道仪指令仰角（度，-90–90）"},
+                    "site_lat_deg": {"type": "number",
+                                     "description": "观测站纬度（度）"},
+                    "site_lon_deg": {"type": "number",
+                                     "description": "观测站经度（度）"},
+                    "at_utc": {"type": "string",
+                               "description": "观测时刻（ISO 8601，如 "
+                                              "2026-11-19T12:00:00Z）"},
+                },
+                "required": ["stars", "width_px", "height_px", "fov_deg",
+                             "commanded_az_deg", "commanded_el_deg",
+                             "site_lat_deg", "site_lon_deg", "at_utc"],
+            },
+            handler=_pointing_check,
+            category="pointing",
+            write=False,
+        )
+
+    def _register_observation_tools(self):
+        """观测档案导出（PRD P1-08）：一次观测 → 可复算 JSON/CSV。"""
+
+        def _export(args):
+            from mbdsdr_ai.observation_record import (
+                product_from_sigmf,
+                record_from_snapshot,
+            )
+            from mbdsdr_ai.runtime_sources import get_runtime_sources
+
+            fmt = str(args.get("format") or "json").strip().lower()
+            if fmt not in ("json", "csv"):
+                return ToolResult(
+                    False, "未导出：bad_command（format 只支持 json / csv）")
+            path = str(args.get("path") or "").strip()
+            if not path:
+                return ToolResult(False, "未导出：bad_command（缺少 path）")
+
+            products = [product_from_sigmf(str(p))
+                        for p in (args.get("products") or [])]
+            try:
+                snap = get_runtime_sources().snapshot()
+            except Exception as exc:  # noqa: BLE001 - 快照失败要如实报
+                return ToolResult(
+                    False,
+                    f"未导出：snapshot_failed（{type(exc).__name__}: {exc}）")
+
+            rec = record_from_snapshot(
+                str(args.get("observation_id") or ""),
+                snap,
+                started_utc=args.get("started_utc"),
+                ended_utc=args.get("ended_utc"),
+                target=args.get("target"),
+                tuning=args.get("tuning"),
+                products=products,
+                result=args.get("result"),
+                evidence=str(args.get("evidence") or "unverified"),
+            )
+            ok, err = (rec.write_csv(path) if fmt == "csv"
+                       else rec.write_json(path))
+            if not ok:
+                return ToolResult(False, f"未导出：{err}")
+            return ToolResult(
+                True,
+                f"已导出 {fmt.upper()}：{path}（产物 {len(products)} 个）；"
+                f"时间来源 {rec.time.get('source')}、"
+                f"站址来源 {rec.site.get('source')}")
+
+        self.tool_registry.register(
+            name="observation_export",
+            description=(
+                "把一次观测导出成可复算档案（JSON 或 CSV）。字段覆盖时刻、站址、"
+                "设备、目标、频点、产物与结果；时间/站址/设备取自本进程运行时"
+                "快照，频率与样本数取自 SigMF meta，各组字段保留自己的来源标注。"
+                "**没有任何产物时拒绝导出**，不产出「什么也没收到」的空档案。"
+                "证据强度只接受 real_hw / self_test / unverified，其余值会被"
+                "校验拒绝（不静默降级）。"),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "observation_id": {
+                        "type": "string",
+                        "description": "本次观测的唯一标识（必填）"},
+                    "path": {
+                        "type": "string",
+                        "description": "导出文件路径（必填）"},
+                    "format": {
+                        "type": "string",
+                        "enum": ["json", "csv"],
+                        "description": "导出格式，默认 json"},
+                    "products": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "SigMF meta 文件路径列表；为空时导出被拒绝"},
+                    "started_utc": {"type": "string",
+                                    "description": "观测开始（ISO 8601）"},
+                    "ended_utc": {"type": "string",
+                                  "description": "观测结束（ISO 8601）"},
+                    "target": {
+                        "type": "object",
+                        "description": "目标：name / norad_id"},
+                    "tuning": {
+                        "type": "object",
+                        "description": "center_freq_hz / sample_rate_hz / "
+                                       "gain_db / doppler_residual_hz"},
+                    "result": {
+                        "type": "object",
+                        "description": "result.summary：这次收到了什么"},
+                    "evidence": {
+                        "type": "string",
+                        "enum": ["real_hw", "self_test", "unverified"],
+                        "description": "证据强度，默认 unverified"},
+                },
+                "required": ["observation_id", "path"],
+            },
+            handler=_export,
+            category="observation",
+            write=True,
+        )
+
+    def _register_mount_tools(self):
+        """赤道仪/望远镜（ASCOM Alpaca）：只读状态 + 指向 + 中止。
+
+        指向工具只承诺「已下发」，对准与否必须由图像解算残差判定；本层
+        不宣称「已对准/已锁定」。能力位与位置来源的诚实语义在
+        ``mbdsdr_ai/mount.py`` 里实现，这里只做工具面适配。
+        """
+        from mbdsdr_ai.mount import AlpacaMount, MountError
+
+        def _mount_of(args):
+            return AlpacaMount(host=str(args.get("host", "127.0.0.1")),
+                               port=int(args.get("port", 11111)),
+                               device_id=int(args.get("device_id", 0)))
+
+        def _mount_status(args):
+            try:
+                client = _mount_of(args)
+                caps = client.capabilities()
+                pos = client.position()
+            except MountError as e:
+                return ToolResult(False, f"赤道仪未连接：{e.code}: {e.message}")
+            except Exception as e:
+                return ToolResult(False, f"赤道仪状态读取失败: {clean_exc(e)}")
+            source_text = ("encoder（编码器读数）" if pos.source == "encoder"
+                           else "model（模型推算，非机械真值）")
+            caps_text = (
+                f"RA/Dec指向={'是' if caps.can_slew_radec else '否'}, "
+                f"地平指向={'是' if caps.can_slew_altaz else '否'}, "
+                f"中止={'是' if caps.can_abort else '否'}, "
+                f"跟踪={'是' if caps.can_track else '否'}, "
+                f"归位={'是' if caps.can_park else '否'}, "
+                f"位置回读={'是' if caps.can_read_position else '否'}, "
+                f"编码器={'是' if caps.has_encoder else '否'}")
+            if pos.ra_deg is not None and pos.dec_deg is not None:
+                where = f"RA {pos.ra_deg:.4f}° / Dec {pos.dec_deg:.4f}°"
+            else:
+                where = "位置不可读（设备未返回 RA/Dec）"
+            return ToolResult(
+                True,
+                f"赤道仪状态：能力[{caps_text}]\n"
+                f"当前位置：{where}\n"
+                f"来源：{source_text}；slewing={'true' if pos.slewing else 'false'}\n"
+                "（source=model 是模型推算，不能当作角分级精度证据）",
+                data={
+                    "capabilities": {
+                        "can_slew_radec": caps.can_slew_radec,
+                        "can_slew_altaz": caps.can_slew_altaz,
+                        "can_abort": caps.can_abort,
+                        "can_track": caps.can_track,
+                        "can_park": caps.can_park,
+                        "can_read_position": caps.can_read_position,
+                        "has_encoder": caps.has_encoder,
+                    },
+                    "position": {
+                        "ra_deg": pos.ra_deg,
+                        "dec_deg": pos.dec_deg,
+                    },
+                    "source": pos.source,
+                    "slewing": pos.slewing,
+                })
+
+        def _mount_slew(args):
+            mode = str(args.get("mode", "") or "").strip().lower()
+            try:
+                client = _mount_of(args)
+                if mode == "radec":
+                    if args.get("ra_hours") is None or args.get("dec_deg") is None:
+                        return ToolResult(False, "mode=radec 需要 ra_hours 与 dec_deg")
+                    client.slew_to_radec(float(args["ra_hours"]),
+                                         float(args["dec_deg"]))
+                    target = (f"RA {float(args['ra_hours']):.4f}h / "
+                              f"Dec {float(args['dec_deg']):.4f}°")
+                elif mode == "altaz":
+                    if args.get("az_deg") is None or args.get("el_deg") is None:
+                        return ToolResult(False, "mode=altaz 需要 az_deg 与 el_deg")
+                    client.slew_to_altaz(float(args["az_deg"]),
+                                         float(args["el_deg"]))
+                    target = (f"Az {float(args['az_deg']):.4f}° / "
+                              f"El {float(args['el_deg']):.4f}°")
+                else:
+                    return ToolResult(False, "mode 必须是 'radec' 或 'altaz'")
+            except MountError as e:
+                return ToolResult(False, f"赤道仪指向指令未下发：{e.code}: {e.message}")
+            except Exception as e:
+                return ToolResult(False, f"赤道仪指向失败: {clean_exc(e)}")
+            return ToolResult(
+                True,
+                f"已下发指向指令（未验证对准）：{target}。"
+                "是否真正对准需由图像解算残差判定，本工具不做该判定；"
+                "可用 mount_status 复核设备回读。")
+
+        def _mount_abort(args):
+            try:
+                _mount_of(args).abort_slew()
+            except MountError as e:
+                return ToolResult(False, f"赤道仪中止指令未下发：{e.code}: {e.message}")
+            except Exception as e:
+                return ToolResult(False, f"赤道仪中止失败: {clean_exc(e)}")
+            return ToolResult(
+                True,
+                "已下发中止指令（abortslew）；"
+                "设备是否已停止需用 mount_status 复核 slewing。")
+
+        mount_common = {
+            "host": {"type": "string", "default": "127.0.0.1"},
+            "port": {"type": "integer", "default": 11111},
+            "device_id": {"type": "integer", "default": 0},
+        }
+
+        self.tool_registry.register(
+            name="mount_status",
+            description="读取赤道仪/望远镜（ASCOM Alpaca）状态：能力位摘要 + 当前 RA/Dec "
+                        "+ 读数来源（encoder 编码器 / model 模型推算）+ slewing。"
+                        "连不上或读失败会如实报错，不把失败读成 0°。",
+            parameters={
+                "type": "object",
+                "properties": dict(mount_common),
+            },
+            handler=_mount_status,
+            category="pointing",
+        )
+
+        self.tool_registry.register(
+            name="mount_slew",
+            description="向赤道仪/望远镜下发指向指令（mode=radec 用 ra_hours/dec_deg，"
+                        "mode=altaz 用 az_deg/el_deg）。只表示「已下发」，不表示已对准；"
+                        "对准与否需图像解算残差判定。",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["radec", "altaz"],
+                             "description": "指向坐标系：radec 或 altaz"},
+                    "ra_hours": {"type": "number",
+                                 "description": "赤经，小时（0–24），mode=radec 时必填"},
+                    "dec_deg": {"type": "number",
+                                "description": "赤纬，度，mode=radec 时必填"},
+                    "az_deg": {"type": "number",
+                               "description": "方位角，度，mode=altaz 时必填"},
+                    "el_deg": {"type": "number",
+                               "description": "高度角，度，mode=altaz 时必填"},
+                    **mount_common,
+                },
+                "required": ["mode"],
+            },
+            handler=_mount_slew,
+            category="pointing",
+            write=True,
+        )
+
+        self.tool_registry.register(
+            name="mount_abort",
+            description="中止赤道仪/望远镜当前机械运动（ASCOM Alpaca AbortSlew）。"
+                        "属安全动作，应立即执行。",
+            parameters={
+                "type": "object",
+                "properties": dict(mount_common),
+            },
+            handler=_mount_abort,
+            category="pointing",
+            write=True,
+        )
+
     def _register_doppler_tools(self):
         """新时空：多普勒补偿调谐频率。"""
-        from mbdsdr_ai.orbit import doppler_correction
+        from mbdsdr_ai.orbit import doppler_correction, TimeBasisUnavailable
 
         def _doppler(args):
             try:
@@ -1744,7 +2339,10 @@ class MBDSDRAgent:
                     )
                 lat = float(lat)
                 lon = float(lon)
-                r = doppler_correction(name, f0, lat, lon)
+                try:
+                    r = doppler_correction(name, f0, lat, lon)
+                except TimeBasisUnavailable as e:
+                    return ToolResult(False, f"时间基准不可用，无法计算多普勒：{e}")
             except Exception as e:
                 return ToolResult(False, f"多普勒计算失败: {e}")
             return ToolResult(True, json.dumps(r, ensure_ascii=False, default=str))
@@ -2010,8 +2608,9 @@ class MBDSDRAgent:
     def _register_baseband_tools(self):
         """Baseband 录制/回放。"""
         from mbdsdr_ai.baseband_io import save_iq
-        # 统一默认采样率（修复#8：项目有意选 2.048M）。局部导入避免循环依赖。
-        from mbdsdr_ai.sdr_backend import DEFAULT_SAMPLE_RATE_HZ
+        # 统一默认采样率（修复#8）：值取自项目常量，当前 2.400 MS/s。
+        # 局部导入避免循环依赖。
+        from mbdsdr_ai.sdr_status import DEFAULT_SAMPLE_RATE_HZ
 
         def _save(args):
             iq = args.get("iq")
@@ -2102,7 +2701,8 @@ class MBDSDRAgent:
         回填。失败抛异常，由 workflow_engine 走重试/失败分支。
         """
         t0 = time.time()
-        result = self.tool_registry.call(tool_name, params)
+        result = self.tool_registry.call(tool_name, params,
+                                         trigger=TRIGGER_MODEL)
         # 录制工作流：记录本次工具调用（D1 接真实）。
         # 仅当 workflow_record_start 已开始录制时落步骤；未在录制时 record_tool_call 内部直接返回，
         # 因此这是真实记录而非假数据。参数对照 workflow_recorder.py: record_tool_call(tool_name,
@@ -2237,6 +2837,67 @@ class MBDSDRAgent:
             category="ui",
         )
 
+    def probe_hardware_capabilities(self, *, force: bool = False,
+                                    min_interval_s: float = 60.0) -> Dict[str, Any]:
+        """用**真实探测结果**填 `sky_ledger`，而不是让模型自己说"我有/没有"。
+
+        为什么需要这一步：能力账本以前的唯一写入方是 `sky_capability_report`
+        工具——模型把"用户说的"或"它以为的"写成 available/missing。于是
+        "有机/无机"是**转述**，不是探测。模型据此劝用户买设备、或拒绝一个
+        本来能做的动作时，没人能纠正它。
+
+        本方法只探测**这个进程能查的**东西：
+
+        * ``sdr`` —— `enumerate_all_sdr_devices()`（现成的枚举入口，不另造）；
+        * 其余槽位（gnss / gimbal / imu / antenna）在桌面侧，由主窗口在拿到
+          真实状态时补写。**这里不越权猜**：查不到就不写，保持 unknown。
+
+        枚举硬件不便宜（要碰 USB/网络），所以按 `min_interval_s` 缓存，
+        避免模型每问一次"你有什么"就扫一遍设备。
+        """
+        ledger = getattr(self, "sky_ledger", None)
+        if ledger is None:
+            from .sky_negotiation import CapabilityLedger
+
+            ledger = CapabilityLedger()
+            self.sky_ledger = ledger
+
+        now = time.time()
+        last = float(getattr(self, "_capability_probe_at", 0.0) or 0.0)
+        cached = getattr(self, "_capability_probe_result", None)
+        if (not force) and cached is not None and (now - last) < float(min_interval_s):
+            return dict(cached)
+
+        from .sky_negotiation import probe_capabilities
+
+        probes: Dict[str, Optional[bool]] = {}
+        detail: Dict[str, Any] = {}
+
+        # SDR：枚举失败 ≠ 没有设备。失败时给 None（保持 unknown），
+        # 因为"驱动装坏了"和"没插设备"是两件事，对用户意味着完全不同的下一步。
+        try:
+            from .sdr_backend import enumerate_all_sdr_devices
+
+            devices = enumerate_all_sdr_devices() or []
+            probes["sdr"] = bool(devices)
+            detail["sdr_devices"] = len(devices)
+        except Exception as exc:  # noqa: BLE001 - 探测失败要如实留痕
+            probes["sdr"] = None
+            detail["sdr_error"] = f"{type(exc).__name__}: {exc}"
+
+        ok_count, rejected = probe_capabilities(ledger, probes,
+                                                source="auto_probe")
+        result = {
+            "probed": sorted(k for k, v in probes.items() if v is not None),
+            "skipped": sorted(k for k, v in probes.items() if v is None),
+            "written": ok_count,
+            "rejected": rejected,
+            **detail,
+        }
+        self._capability_probe_at = now
+        self._capability_probe_result = dict(result)
+        return result
+
     def _register_sky_negotiation_tools(self):
         """注册天空模式硬件能力协商工具（会话状态 + 动作执行，原子化）。
 
@@ -2278,9 +2939,17 @@ class MBDSDRAgent:
             }
 
         def _state(_args):
+            # 先做一次真实探测，再把快照交出去：账本里的结论应该来自"查过"，
+            # 而不是模型自己的记忆。探测有缓存，不会每次扫设备。
+            probe = self.probe_hardware_capabilities()
             payload = _snapshot()
-            payload["note"] = ("只反映本会话已确认的结论；未确认项为 unknown，"
-                               "需要时先用工具探测或问用户，不要假设型号")
+            payload["probe"] = probe
+            payload["note"] = (
+                "只反映本会话已确认的结论；未确认项为 unknown。"
+                "**unknown / 未确认 ≠ 未连接 / 没有**：不得据此说设备不存在。"
+                "probe 段是本次自动探测的结果：probed 里的槽位来自真实枚举，"
+                "skipped 里的槽位**本进程没有探测手段**（不等于没有硬件，"
+                "需要在桌面侧补写或问用户）。不要假设型号。")
             return ToolResult(success=True,
                               content=_json.dumps(payload, ensure_ascii=False,
                                                   indent=2),
@@ -2390,6 +3059,34 @@ class MBDSDRAgent:
 
         _target_note = ("只在该动作的硬件现实已确认可执行后才调用；"
                         "缺硬件时不要调用，改用自然语言说明缺什么并给替代方案。")
+
+        self.tool_registry.register(
+            name="sky_look_at",
+            description=(
+                "把天空视图的视轴转到指定方位/仰角（可选同时设定视场），"
+                "只改变本机视角，不碰任何硬件、不改变调谐。"
+                "用户说「看向天顶偏南」「把视角转到东边低空」这类话时调用。"
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "az_deg": {"type": "number",
+                               "description": "方位角（度，北=0，东=90）"},
+                    "alt_deg": {"type": "number",
+                                "description": "仰角（度，地平=0，天顶=90）"},
+                    "fov_deg": {"type": "number",
+                                "description": "可选：视场角（度）。越小越放大"},
+                },
+                "required": ["az_deg", "alt_deg"],
+            },
+            handler=lambda args: _enqueue({
+                "action": "look_at",
+                "az_deg": args.get("az_deg"),
+                "alt_deg": args.get("alt_deg"),
+                "fov_deg": args.get("fov_deg"),
+            }),
+            category="sky",
+        )
 
         self.tool_registry.register(
             name="sky_tune_satellite",
@@ -3342,16 +4039,21 @@ class MBDSDRAgent:
 
         self.tool_registry.register(
             name="astro_set_observer",
-            description="设置观测者位置（经纬度/高度）和气象参数（气压/温度/湿度）。用于卫星指向、坐标转换、大气折射计算。获取 GPS 后应调用此工具更新位置。",
+            description=("设置观测者位置（经纬度/高度）和**当天实测**气象参数（气压/温度/湿度）。"
+                         "用于卫星指向、坐标转换、大气折射计算。获取 GPS 后应调用此工具更新位置。"
+                         "气象必须带采集时刻与来源；未提供时优先复用 space_weather 已有本地天气采集，"
+                         "仍取不到则标 unknown（折射不校正），不会用 1013.25hPa/10℃ 等典型值代填。"),
             parameters={
                 "type": "object",
                 "properties": {
                     "latitude_deg": {"type": "number", "description": "纬度（度，北纬为正）"},
                     "longitude_deg": {"type": "number", "description": "经度（度，东经为正）"},
                     "height_m": {"type": "number", "description": "海拔高度（米）", "default": 0},
-                    "pressure_hpa": {"type": "number", "description": "气压（百帕）", "default": 1013.25},
-                    "temperature_c": {"type": "number", "description": "温度（摄氏度）", "default": 10},
-                    "humidity": {"type": "number", "description": "相对湿度（0-1）", "default": 0.2},
+                    "pressure_hpa": {"type": "number", "description": "当天实测气压（百帕）"},
+                    "temperature_c": {"type": "number", "description": "当天实测气温（摄氏度）"},
+                    "humidity": {"type": "number", "description": "当天实测相对湿度（%，0-100）"},
+                    "weather_at_utc": {"type": "string", "description": "气象采集时刻（UTC ISO8601，如 2026-11-14T05:30:00Z）"},
+                    "weather_source": {"type": "string", "description": "气象数据来源（站名或 URL）"},
                 },
                 "required": ["latitude_deg", "longitude_deg"],
             },
@@ -3407,7 +4109,7 @@ class MBDSDRAgent:
                 },
                 "required": ["alt_deg"],
             },
-            handler=lambda args: ToolResult(success=True, content=f"仰角 {args['alt_deg']}° 的大气折射修正: {compute_refraction(args['alt_deg'], obs)*60:.2f} 弧分 ({compute_refraction(args['alt_deg'], obs):.4f}°)"),
+            handler=lambda args: ToolResult(success=True, content=self._refraction_handler(args)),
             category="astronomy",
         )
 
@@ -3571,16 +4273,69 @@ class MBDSDRAgent:
             category="amr",
         )
 
+    def _reuse_weather_from_space_weather(self) -> str:
+        """把已有的空间天气快照（含本地天气测量）桥接进观测者气象。
+
+        只读快照，不新开采集点；没有新鲜快照/快照缺测量时返回说明，
+        观测者气象保持 None（unknown）。
+        """
+        from .environment_facts import EnvironmentSnapshot
+        from .space_weather import latest_snapshot
+
+        cached = latest_snapshot(max_age_h=3.0)
+        if not cached:
+            return "没有 3 小时内的空间天气快照可复用"
+        payload, path = cached
+        snapshot = EnvironmentSnapshot.from_space_weather(payload)
+        status = self.observer.apply_weather_snapshot(snapshot)
+        if status == "known":
+            return f"已复用空间天气快照 {path}"
+        return f"空间天气快照缺可用气象测量（状态 {status}），不做推测"
+
+    def _weather_summary(self) -> str:
+        """观测者气象的一行诚实描述（供工具结果直接回给模型）。"""
+        obs = self.observer
+        status = obs.refraction_weather_status()
+        if status != "known":
+            why = {"unknown": "缺当天实测气压/气温或采集时刻/来源",
+                   "stale": "实测气象已过期"}.get(status, status)
+            return (f"气象未知（{why}）：大气折射不校正（uncorrected）；"
+                    "不用典型值代填")
+        humidity = (f"{obs.humidity:g}%" if obs.humidity is not None
+                    else "未知")
+        return (f"气象 {status}：气压 {obs.pressure_hpa:g} hPa，"
+                f"气温 {obs.temperature_c:g} ℃，湿度 {humidity}，"
+                f"采集 {obs.weather_at_utc}，来源 {obs.weather_source}")
+
     def _set_observer_handler(self, args: Dict[str, Any]) -> str:
         """设置观测者的 handler（避免复杂 lambda）。"""
         obs = self.observer
         obs.latitude_deg = args["latitude_deg"]
         obs.longitude_deg = args["longitude_deg"]
         obs.height_m = args.get("height_m", 0)
-        obs.pressure_hpa = args.get("pressure_hpa", 1013.25)
-        obs.temperature_c = args.get("temperature_c", 10)
-        obs.humidity = args.get("humidity", 0.2)
-        return f"观测者已设置: 纬度 {obs.latitude_deg}°, 经度 {obs.longitude_deg}°, 高度 {obs.height_m}m, 气压 {obs.pressure_hpa}hPa, 温度 {obs.temperature_c}°C"
+
+        weather_keys = ("pressure_hpa", "temperature_c", "humidity")
+        if any(k in args for k in weather_keys):
+            obs.pressure_hpa = args.get("pressure_hpa")
+            obs.temperature_c = args.get("temperature_c")
+            obs.humidity = args.get("humidity")
+            obs.weather_at_utc = args.get("weather_at_utc")
+            obs.weather_source = str(args.get("weather_source") or "")
+            weather_note = "使用调用方提供的实测气象"
+        else:
+            weather_note = self._reuse_weather_from_space_weather()
+        return (f"观测者已设置: 纬度 {obs.latitude_deg}°, 经度 {obs.longitude_deg}°, "
+                f"高度 {obs.height_m}m；{self._weather_summary()}（{weather_note}）")
+
+    def _refraction_handler(self, args: Dict[str, Any]) -> str:
+        """折射工具：气象未知时如实报 uncorrected，不返回标准大气结果。"""
+        alt = args["alt_deg"]
+        refraction = compute_refraction(alt, self.observer)
+        if refraction is None:
+            return (f"仰角 {alt}°：大气折射未校正（uncorrected）——"
+                    f"{self._weather_summary()}；不按标准大气代算")
+        return (f"仰角 {alt}° 的大气折射修正: {refraction * 60:.2f} 弧分 "
+                f"({refraction:.4f}°)；{self._weather_summary()}")
 
     # ── 核心对话循环 ────────────────────────────────────
 
@@ -3785,14 +4540,86 @@ class MBDSDRAgent:
             except Exception:
                 pass
 
+    def _slog(self, event_type: str, **fields) -> None:
+        """向当前会话的 append-only 事件日志追加一条事件。
+
+        懒创建 SessionLog（按 conversation_id），会话切换时自动换文件。
+        任何异常都吞掉——写日志绝不能拖垮 chat 主循环。
+        """
+        try:
+            if not getattr(self.config, "enable_session_log", True):
+                return
+            cid = self.conversation_id
+            if self._session_log is None or self._session_log_conv != cid:
+                self._session_log = SessionLog(cid)
+                self._session_log_conv = cid
+            self._session_log.emit(event_type, **fields)
+        except Exception:
+            pass
+
+    def _hook(self, event_type: str, **data) -> None:
+        """向内部 HookManager 事件总线发一条事件（观测/联动用）。
+
+        与 _slog 并列：_slog 落不可变 JSONL 供审计/重放，_hook 走进程内事件
+        总线供内部钩子实时联动（如自动录制、告警）。这里只发「真实生产事件」，
+        把 hook_manager 从「对着空气喊话」变成活的观测层。任何异常都吞掉——
+        钩子/发射绝不能拖垮 chat 主循环（Hook.trigger 自身也已兜底）。
+        """
+        try:
+            hm = getattr(self, "hook_manager", None)
+            if hm is None:
+                return
+            # EventType 是 str-Enum，但 str(Enum.X) 得到 "EventType.X" 而非值；
+            # 事件总线按值路由（"agent.tool_call"），这里显式取 .value。
+            etype = getattr(event_type, "value", event_type)
+            hm.trigger(Event(event_type=str(etype), data=data, source="agent"))
+        except Exception:
+            pass
+
+    def _on_subagent_event(self, subagent_id: str, event_type: str,
+                           fields: Optional[Dict[str, Any]] = None) -> None:
+        """子代理观测事件冒泡入口（SubagentManager 注入的 on_event 回调）。
+
+        两条落地，与父代理自身的 _slog/_hook 同构：
+        - 父会话日志以 ``subagent.<type>`` 落账并带 subagent_id，形成从父到子
+          的完整审计链（子代理另有独立 JSONL，这里只记冒泡摘要）。
+        - hook 总线仅对**有专门 SUBAGENT_* 枚举**的类型触发：用 getattr 把
+          created/task_start/tool_call/tool_result/task_end/error 映射到对应
+          EventType，step/assistant_message/destroyed 等无专门枚举的自动跳过
+          （返回 None 即不发），避免往总线灌无路由的事件。
+        任何异常都吞掉——子代理观测绝不能拖垮父 chat 主循环。
+        """
+        try:
+            fields = dict(fields or {})
+            self._slog("subagent." + str(event_type),
+                       subagent_id=subagent_id, **fields)
+            et = getattr(EventType, "SUBAGENT_" + str(event_type).upper(), None)
+            if et is not None:
+                self._hook(et, subagent_id=subagent_id, **fields)
+        except Exception:
+            pass
+
+    def get_session_events(self) -> List[Dict[str, Any]]:
+        """读回当前会话的事件流（审计/重放/测试用）。"""
+        try:
+            cid = self.conversation_id
+            if self._session_log is None or self._session_log_conv != cid:
+                self._session_log = SessionLog(cid)
+                self._session_log_conv = cid
+            return self._session_log.read_events()
+        except Exception:
+            return []
+
     def chat(self, user_input: str, max_tool_rounds: int = 10,
-             on_delta=None) -> Dict[str, Any]:
+             on_delta=None, images=None) -> Dict[str, Any]:
         """处理用户输入（并发安全 + 可取消的外壳）。
 
         - 同一 agent 同时只允许一个请求执行；第二个请求**不排队、不共享
           上下文**，立刻返回 ``error=agent_busy``（调用方可提示稍后再试）。
         - 执行期间可用 request_cancel() 请求取消；取消在安全点生效，
           返回 ``cancelled=True`` 且本轮不算成功。
+        - ``images``：可选图片输入，接受本地文件路径或 data URL（png/jpg/
+          jpeg/webp/gif）。为空时消息形状与旧版完全一致。
         """
         self._ensure_concurrency_state()
         if not self._chat_lock.acquire(blocking=False):
@@ -3811,6 +4638,7 @@ class MBDSDRAgent:
                 "latency_ms": 0,
                 "compacted": False,
                 "error": BUSY_ERROR,
+                "error_code": BUSY_ERROR,
                 "interrupted": False,
                 "cancelled": False,
                 "busy": True,
@@ -3820,19 +4648,198 @@ class MBDSDRAgent:
             # 只有拿到锁、真正开始处理时才清取消标志：空闲时的取消是 no-op
             self._cancel_event.clear()
             self._chat_active = True
-            return self._chat_impl(user_input, max_tool_rounds, on_delta)
+            # 低参数模型会把 unknown 说成「未检测到/未连接」；流式与非流式
+            # 都过同一条窄护栏（只改 unknown 槽位的硬件断言，missing 保留原话）。
+            guard = None
+            # 用户明确要“完整步骤/清单”时才保留编号；否则按系统提示词去掉。
+            allow_numbered = wants_numbered_steps(user_input)
+            if on_delta is not None:
+                guard = StreamGuard(on_delta, self._unknown_slots(),
+                                    allow_numbered=allow_numbered)
+                on_delta = guard.feed
+            try:
+                result = self._chat_impl(user_input, max_tool_rounds, on_delta,
+                                         images=images)
+            finally:
+                if guard is not None:
+                    guard.flush()
+            if isinstance(result, dict) and isinstance(result.get("content"), str):
+                result["content"] = sanitize_answer(
+                    result["content"], self._unknown_slots(),
+                    allow_numbered=allow_numbered)
+            return result
         finally:
             self._chat_active = False
             self._cancel_event.clear()
             self._chat_lock.release()
 
+    def _unknown_slots(self):
+        """本会话账本里仍未确认（unknown）的硬件槽位。"""
+        try:
+            ledger = getattr(self, "sky_ledger", None)
+            return ledger.unknown_slots() if ledger is not None else ()
+        except Exception:
+            return ()
+
+    def _exec_one_tool(self, tc: Dict[str, Any], tc_id: str):
+        """执行单个工具（含 retryable 重试与取消安全点）。返回 (result, elapsed_ms)。
+
+        Sprint 5：串行与并行分支共用此执行核，保证语义逐字节一致。
+        **线程安全**：只读 tool_registry / _cancel_pending，只创建本地 ToolResult，
+        不碰任何跨调用共享可变状态——故可放进 ThreadPoolExecutor 并发跑（仅对
+        is_parallel_safe 的工具）。registry 侧 call_log 的并发写由
+        ToolRegistry._call_log_lock 保护；handler 自身线程安全由 parallel_safe 背书。
+        """
+        def _safe_tool_call(_tc=tc):
+            try:
+                return self.tool_registry.call_from_model(_tc)
+            except Exception as _e:
+                _code = exception_code(_e)
+                return ToolResult(
+                    success=False,
+                    content=f"工具执行异常: {type(_e).__name__}: {_e}",
+                    error=_code,
+                    error_code=_code,
+                )
+
+        tool_start = time.time()
+        result = _safe_tool_call()
+        for _attempt in range(2):  # 最多再重试 2 次
+            if getattr(result, "success", False):
+                break
+            # Task 40：只按结构化码（error_code / timed_out / exception:）判重试，
+            # 不再从中文 error 文案里匹配「超时/失败」等关键字。
+            err_code = _structured_error_code(result)
+            if not err_code or not retryable(err_code):
+                break  # 无码或不可重试：交给模型改，不空转
+            if self._cancel_pending():
+                break
+            time.sleep(0.4)
+            if self._cancel_pending():
+                break
+            result = _safe_tool_call()
+        return result, (time.time() - tool_start) * 1000.0
+
+    def _finalize_one_tool(self, tool_name: str, tc_id: str, fn: Dict[str, Any],
+                           result, round_num: int,
+                           all_tool_results: List[Dict[str, Any]]) -> None:
+        """收尾单个工具结果：登记/状态捕获/重复守卫/回写上下文/双通道日志。
+
+        Sprint 5：**必须在主线程串行调用**——碰 context_manager、repeat 守卫、
+        _capture_tool_state 等跨调用共享状态，并发会乱序/竞态。并行分支先在 worker
+        线程跑完 _exec_one_tool，再按 tool_call 原序逐个 finalize，因此上下文链与
+        日志序与串行逐字节一致。
+        """
+        all_tool_results.append(result.to_dict())
+
+        # P7.3：把状态型工具真实生效的参数登记为跨压缩状态
+        if getattr(result, "success", False):
+            self._capture_tool_state(tool_name, result)
+
+        # repeat-call guard：检测连续相同工具+参数，递增提醒
+        try:
+            canon = json.dumps(fn.get("arguments", ""), sort_keys=True, ensure_ascii=False)
+        except Exception:
+            canon = str(fn.get("arguments", ""))
+        key = tool_name + "|" + canon
+        if key == self._repeat_key:
+            self._repeat_count += 1
+        else:
+            self._repeat_key = key
+            self._repeat_count = 1
+        if self._repeat_count in (3, 5, 8):
+            nudge = ("[guard] 你已连续用相同参数调用 %s 第 %d 次。若任务未完成，请换方法或换参数，"
+                     "不要重复同一调用；若证据已足够就给最终答案。" % (tool_name, self._repeat_count))
+            result.content = nudge + "\n---\n" + result.content
+
+        # 添加工具结果到上下文（_tool_result_to_model_content 内含 DSH nextStep 注入）
+        self.context_manager.add_tool_message(
+            tool_call_id=tc_id,
+            content=_tool_result_to_model_content(result),
+            tool_name=tool_name,
+        )
+        self._slog("tool_result", tool=tool_name, tool_call_id=tc_id,
+                   success=bool(getattr(result, "success", False)),
+                   error=str(getattr(result, "error", "") or ""),
+                   latency_ms=round(float(getattr(result, "latency_ms", 0.0) or 0.0), 1),
+                   round=round_num + 1)
+        _ok = bool(getattr(result, "success", False))
+        self._hook(EventType.AGENT_TOOL_RESULT, tool=tool_name,
+                   tool_call_id=tc_id, ok=_ok,
+                   error=str(getattr(result, "error", "") or ""),
+                   outcome=("executed" if _ok else "error"),
+                   latency_ms=round(float(getattr(result, "latency_ms", 0.0) or 0.0), 1),
+                   round=round_num + 1)
+
+    def _run_tool_batch_parallel(self, tool_calls: List[Dict[str, Any]], round_num: int,
+                                 all_tool_calls: List[Dict[str, Any]],
+                                 all_tool_results: List[Dict[str, Any]]) -> float:
+        """Sprint 5：并发执行同一轮内全部 parallel_safe 的工具，保序回收。
+
+        返回本轮工具阶段的**墙钟**耗时（ms）。三段式，共享状态全留在主线程：
+        1) 预阶段（主线程串行）：预分配 tc_id、登记 all_tool_calls、落 tool_call
+           双通道日志——顺序确定，与串行一致。
+        2) 执行阶段（ThreadPoolExecutor 并发）：每 worker 跑 _exec_one_tool（只读
+           registry，线程安全）；按 tool_call 原序回收 future，结果与输入一一对应。
+        3) 后阶段（主线程串行）：按原序逐个 _finalize_one_tool——上下文链、repeat
+           守卫、_capture_tool_state、tool_result 日志全在主线程，与串行逐字节一致。
+        """
+        n = len(tool_calls)
+        # 1) 预阶段：tc_id 预分配（并行下不能依赖循环内时间戳顺序）
+        tc_ids: List[str] = []
+        for i, tc in enumerate(tool_calls):
+            fn = tc.get("function", {})
+            tool_name = fn.get("name", "")
+            all_tool_calls.append({"name": tool_name,
+                                   "arguments": fn.get("arguments", "")})
+            tc_id = tc.get("id", "") or f"call_{int(time.time()*1000)}_p{i}"
+            tc["id"] = tc_id
+            tc_ids.append(tc_id)
+            self._slog("tool_call", tool=tool_name, tool_call_id=tc_id,
+                       arguments=fn.get("arguments", ""), round=round_num + 1,
+                       parallel=True)
+            self._hook(EventType.AGENT_TOOL_CALL, tool=tool_name,
+                       tool_call_id=tc_id, arguments=fn.get("arguments", ""),
+                       round=round_num + 1, parallel=True)
+
+        # 2) 执行阶段：并发跑，按原序回收
+        phase_start = time.time()
+        with ThreadPoolExecutor(max_workers=n) as ex:
+            futures = [ex.submit(self._exec_one_tool, tc, tc_ids[i])
+                       for i, tc in enumerate(tool_calls)]
+            outcomes = []
+            for i, fut in enumerate(futures):
+                try:
+                    outcomes.append(fut.result())
+                except Exception as _e:
+                    # 执行核按构造吞掉一切异常并返回结构化失败；真到这里说明
+                    # _exec_one_tool 自身有 bug——如实降级为失败结果，绝不让单个
+                    # worker 的意外掀翻整轮对话（诚实失败，不伪装成功）。
+                    _fn = tool_calls[i].get("function", {})
+                    outcomes.append((ToolResult(
+                        success=False,
+                        content=f"工具并发执行异常: {type(_e).__name__}: {_e}",
+                        tool_name=_fn.get("name", ""),
+                        error="parallel_exec_error",
+                    ), 0.0))
+        wall_ms = (time.time() - phase_start) * 1000.0
+
+        # 3) 后阶段：主线程按原序串行收尾
+        for i, tc in enumerate(tool_calls):
+            fn = tc.get("function", {})
+            tool_name = fn.get("name", "")
+            result, _elapsed = outcomes[i]
+            self._finalize_one_tool(tool_name, tc_ids[i], fn, result,
+                                    round_num, all_tool_results)
+        return wall_ms
+
     def _chat_impl(self, user_input: str, max_tool_rounds: int = 10,
-                   on_delta=None) -> Dict[str, Any]:
+                   on_delta=None, images=None) -> Dict[str, Any]:
         """
         处理用户输入，返回 Agent 回复。
 
         流程：
-        1. 添加用户消息到上下文
+        1. 添加用户消息到上下文（有 images 时构造多模态 parts）
         2. 检索相关记忆
         3. 构建系统提示词（含记忆）
         4. 调用 LLM
@@ -3849,6 +4856,7 @@ class MBDSDRAgent:
             "latency_ms": float,      # 总耗时
             "compacted": bool,        # 是否触发了压缩
             "error": str,             # 错误信息（如果有）
+            "error_code": str,        # 错误码（llm_* / api_key_not_set 等，供 UI 分流）
             "interrupted": bool,      # 流中断/取消导致本轮未完成
             "cancelled": bool,        # 是否由 request_cancel() 主动取消
             "busy": bool,             # 是否因并发（已有请求在跑）被拒
@@ -3857,8 +4865,30 @@ class MBDSDRAgent:
         start_time = time.time()
         self.total_agent_calls += 1
 
-        # 检查 API key
-        if not self.config.api_key:
+        # 0. 图片输入校验/编码：坏输入在写上下文之前就明确拒绝，不静默降级
+        #    成纯文本，也不把半张图带进后续轮次。
+        try:
+            user_content = build_user_content(user_input, images)
+        except ImageInputError as e:
+            return {
+                "content": f"错误: {e}",
+                "tool_calls": [],
+                "tool_results": [],
+                "usage": {},
+                "latency_ms": 0,
+                "compacted": False,
+                "error": e.code,
+                "error_code": e.code,
+                "interrupted": False,
+                "cancelled": False,
+                "busy": False,
+                "rounds": 0,
+            }
+
+        # 检查 API key：本机/内网端点（Ollama / vLLM / LM Studio）默认无鉴权，
+        # 不能因为没填 Key 就把「本地 DeepSeek 已可用」当成未配置。
+        if not self.config.api_key \
+                and not is_local_endpoint(getattr(self.config, "base_url", "")):
             return {
                 "content": "错误: API key 未设置。请配置硅基流动 API key 后使用。",
                 "tool_calls": [],
@@ -3867,6 +4897,7 @@ class MBDSDRAgent:
                 "latency_ms": 0,
                 "compacted": False,
                 "error": "api_key_not_set",
+                "error_code": "api_key_not_set",
                 "interrupted": False,
                 "cancelled": False,
                 "busy": False,
@@ -3874,7 +4905,12 @@ class MBDSDRAgent:
             }
 
         # 1. 添加用户消息
-        self.context_manager.add_user_message(user_input)
+        self.context_manager.add_user_message(user_content)
+        self._slog("turn_start", max_tool_rounds=max_tool_rounds,
+                   model=getattr(self.model_manager, "model", ""))
+        self._slog("user_message", content=user_input,
+                   images=(len(user_content) - 1)
+                   if isinstance(user_content, list) else 0)
 
         # 2. 检索相关记忆
         memory_context = self.memory.build_memory_context(user_input)
@@ -3892,6 +4928,14 @@ class MBDSDRAgent:
         if memory_context:
             system_prompt += memory_context
         system_prompt += f"\n\n当前可用工具数: {len(self.tool_registry.get_tool_names())}。调用工具前先用 list_tools 确认工具列表。"
+        # 技能目录常驻系统提示词（只 name+when_to_use，正文仍按需 skill_load）。
+        # 实测弱模型不会主动调 skill_list，目录不进提示词等于技能不存在。
+        try:
+            catalog = self.skill_registry.catalog_prompt()
+            if catalog:
+                system_prompt += "\n\n" + catalog
+        except Exception as e:  # noqa: BLE001 - 技能目录失败不阻断对话
+            logger.debug("技能目录注入失败: %s", e)
         if tool_selection is not None and tool_selection.trimmed:
             system_prompt += "\n\n" + tool_selection.note
         self.context_manager.set_system_prompt(system_prompt)
@@ -3905,6 +4949,7 @@ class MBDSDRAgent:
         interrupted = False
         cancelled = False
         last_error = None
+        last_error_code = ""
         round_metrics: List[Dict[str, Any]] = []
 
         def _emit_round(model_latency_ms, usage, n_tools=0, tool_ms=0.0,
@@ -3927,12 +4972,17 @@ class MBDSDRAgent:
                 cancelled = True
                 interrupted = True
                 last_error = CANCEL_ERROR
+                last_error_code = CANCEL_ERROR
                 final_content = "已按请求取消本轮对话（尚未开始新的模型轮次）。"
                 break
             # 检查是否需要压缩
             if self.context_manager.needs_compaction():
                 self.context_manager.compact()
                 compacted = True
+                self._slog("compaction", trigger="pressure",
+                           round=round_num + 1)
+                self._hook(EventType.AGENT_CONTEXT_COMPACT,
+                           trigger="pressure", round=round_num + 1)
                 self._check_state_after_compaction()
             messages = self.context_manager.build_api_messages()
 
@@ -3962,6 +5012,11 @@ class MBDSDRAgent:
                                 on_delta(ev["delta"])
                             except Exception:
                                 pass
+                        # 回调可能同步请求取消；本轮事件处理完立即停，
+                        # 不再预取下一个可能阻塞的流事件。
+                        if self._cancel_pending():
+                            cancelled = True
+                            break
             except Exception as e:
                 response = {"success": False, "content": "", "tool_calls": [],
                             "usage": {}, "error": str(e)}
@@ -3980,6 +5035,7 @@ class MBDSDRAgent:
             if cancelled:
                 interrupted = True
                 last_error = CANCEL_ERROR
+                last_error_code = CANCEL_ERROR
                 # 取消前已收到的部分输出按真实字符估算 completion，标记 estimated
                 _emit_round(model_latency_ms, {
                     "prompt_tokens": self.context_manager.get_total_tokens(),
@@ -4025,6 +5081,9 @@ class MBDSDRAgent:
             if not response.get("success"):
                 _emit_round(model_latency_ms, usage)
                 last_error = response.get("error", "unknown_error")
+                # 与 last_error 成对保留：UI 按码分流下一步（401 与 429 的
+                # 处置完全不同），只把中文串丢给界面就没法区分。
+                last_error_code = str(response.get("error_code") or "")
                 partial = (response.get("content") or "").strip()
                 if partial:
                     # P7.2：流中断/失败时保留已收到的部分内容并明确标注未完成，
@@ -4056,98 +5115,83 @@ class MBDSDRAgent:
                 final_content = content
                 # 添加 assistant 消息到上下文
                 self.context_manager.add_assistant_message(content)
+                self._slog("assistant_message", content=content,
+                           round=round_num + 1, tool_calls=0,
+                           model_latency_ms=round(float(model_latency_ms), 1))
+                self._hook(EventType.AGENT_MESSAGE, role="assistant",
+                           content=content, round=round_num + 1)
                 break
 
             # 有工具调用，执行工具
             # 先添加 assistant 消息（含 tool_calls）到上下文
             self.context_manager.add_assistant_message(content, tool_calls=tool_calls)
+            self._slog("assistant_message", content=content,
+                       round=round_num + 1, tool_calls=len(tool_calls),
+                       model_latency_ms=round(float(model_latency_ms), 1))
 
             tool_ms = 0.0
-            for i, tc in enumerate(tool_calls):
-                fn = tc.get("function", {})
-                tool_name = fn.get("name", "")
-                all_tool_calls.append({"name": tool_name, "arguments": fn.get("arguments", "")})
+            n_tc = len(tool_calls)
 
-                # 确保 tool_call_id 非空（文本解析的工具调用可能缺 id）
-                tc_id = tc.get("id", "") or f"call_{int(time.time()*1000)}_{i}"
-                tc["id"] = tc_id
+            # Sprint 5：本批是否可并发——>1 个、全部 parallel_safe、且当前未取消。
+            # parallel_safe 默认 False ⇒ 恒走串行（既有行为，零回归）；仅当显式标记
+            # 的纯计算/独立子进程类工具同轮 multiple 时才并发（保序回收，见
+            # _run_tool_batch_parallel）。SDR 硬件/写工具单一设备非线程安全，保持 False。
+            can_parallel = (
+                n_tc > 1
+                and not self._cancel_pending()
+                and all(self.tool_registry.is_parallel_safe(
+                    tc.get("function", {}).get("name", "")) for tc in tool_calls)
+            )
 
-                # P7.4：取消后不再执行剩余工具，但仍为每个 tool_call_id 写回
-                # 一条「已取消」结果，保证 assistant(tool_calls) ↔ tool 链完整
-                # （否则历史无法再作为合法请求发给模型）。
+            if can_parallel:
+                tool_ms = self._run_tool_batch_parallel(
+                    tool_calls, round_num, all_tool_calls, all_tool_results)
+                # 并发批已整体派发，结果均为真实执行；若期间收到取消，仍如实写回
+                # 全部结果（保证 assistant(tool_calls)↔tool 链完整），再于轮末停循环。
                 if self._cancel_pending():
                     cancelled = True
-                    cancelled_content = "[已取消] 用户中途取消，该工具未执行。"
-                    all_tool_results.append(ToolResult(
-                        success=False, content=cancelled_content,
-                        tool_name=tool_name,
-                        error=CANCEL_ERROR).to_dict())
-                    self.context_manager.add_tool_message(
-                        tool_call_id=tc_id, content=cancelled_content,
-                        tool_name=tool_name)
-                    continue
+            else:
+                for i, tc in enumerate(tool_calls):
+                    fn = tc.get("function", {})
+                    tool_name = fn.get("name", "")
+                    all_tool_calls.append({"name": tool_name, "arguments": fn.get("arguments", "")})
 
-                # 工具执行安全调用：异常时返回错误给 LLM 而非卡死主循环
-                def _safe_tool_call(_tc=tc):
-                    try:
-                        return self.tool_registry.call_from_model(_tc)
-                    except Exception as _e:
-                        return ToolResult(
-                            success=False,
-                            content=f"工具执行异常: {type(_e).__name__}: {_e}",
-                            error=str(_e),
-                        )
+                    # 确保 tool_call_id 非空（文本解析的工具调用可能缺 id）
+                    tc_id = tc.get("id", "") or f"call_{int(time.time()*1000)}_{i}"
+                    tc["id"] = tc_id
+                    self._slog("tool_call", tool=tool_name, tool_call_id=tc_id,
+                               arguments=fn.get("arguments", ""), round=round_num + 1)
+                    self._hook(EventType.AGENT_TOOL_CALL, tool=tool_name,
+                               tool_call_id=tc_id, arguments=fn.get("arguments", ""),
+                               round=round_num + 1)
 
-                # 执行工具（可重试：临时不可用/超时/忙；参数错误不重试，直接喂模型改）
-                RETRY_BAD = ("未知", "不是一个", "必须", "可选", "为空", "不能为空",
-                             "不存在", "找不到", "不支持")
-                RETRY_OK = ("未连接", "无设备", "没有设备", "暂时", "重试",
-                            "timeout", "timed out", "busy", "忙", "不可用", "未就绪")
-                tool_start = time.time()
-                result = _safe_tool_call()
-                for _attempt in range(2):  # 最多再重试 2 次
-                    if getattr(result, "success", False):
-                        break
-                    low = (getattr(result, "content", "") or "").lower()
-                    if any(h in low for h in RETRY_BAD) or not any(h in low for h in RETRY_OK):
-                        break  # 参数错误或非临时错误：交给模型改，不空转
-                    if self._cancel_pending():  # P7.4：取消后不再等待重试
-                        break
-                    time.sleep(0.4)
+                    # P7.4：取消后不再执行剩余工具，但仍为每个 tool_call_id 写回
+                    # 一条「已取消」结果，保证 assistant(tool_calls) ↔ tool 链完整
+                    # （否则历史无法再作为合法请求发给模型）。
                     if self._cancel_pending():
-                        break
-                    result = _safe_tool_call()
-                tool_ms += (time.time() - tool_start) * 1000.0
-                all_tool_results.append(result.to_dict())
+                        cancelled = True
+                        cancelled_content = "[已取消] 用户中途取消，该工具未执行。"
+                        all_tool_results.append(ToolResult(
+                            success=False, content=cancelled_content,
+                            tool_name=tool_name,
+                            error=CANCEL_ERROR).to_dict())
+                        self.context_manager.add_tool_message(
+                            tool_call_id=tc_id, content=cancelled_content,
+                            tool_name=tool_name)
+                        self._slog("tool_result", tool=tool_name, tool_call_id=tc_id,
+                                   success=False, error=CANCEL_ERROR,
+                                   cancelled=True, round=round_num + 1)
+                        self._hook(EventType.AGENT_TOOL_RESULT, tool=tool_name,
+                                   tool_call_id=tc_id, ok=False, error=CANCEL_ERROR,
+                                   outcome="cancelled", round=round_num + 1)
+                        continue
 
-                # P7.3：把状态型工具真实生效的参数登记为跨压缩状态
-                if getattr(result, "success", False):
-                    self._capture_tool_state(tool_name, result)
-
-                # repeat-call guard：检测连续相同工具+参数，递增提醒
-                try:
-                    canon = json.dumps(fn.get("arguments", ""), sort_keys=True, ensure_ascii=False)
-                except Exception:
-                    canon = str(fn.get("arguments", ""))
-                key = tool_name + "|" + canon
-                if key == self._repeat_key:
-                    self._repeat_count += 1
-                else:
-                    self._repeat_key = key
-                    self._repeat_count = 1
-                if self._repeat_count in (3, 5, 8):
-                    nudge = ("[guard] 你已连续用相同参数调用 %s 第 %d 次。若任务未完成，请换方法或换参数，"
-                             "不要重复同一调用；若证据已足够就给最终答案。" % (tool_name, self._repeat_count))
-                    result.content = nudge + "\n---\n" + result.content
-
-                # DSH nextStep 模式：失败/部分成功时把恢复指引注入模型可见消息，
-                # 让模型不必从错误码猜恢复路径（框架错误路径与 handler 均可提供）
-                # 添加工具结果到上下文
-                self.context_manager.add_tool_message(
-                    tool_call_id=tc_id,
-                    content=_tool_result_to_model_content(result),
-                    tool_name=tool_name,
-                )
+                    # Sprint 5：执行核（含重试/取消）抽到 _exec_one_tool，与并行分支共用
+                    result, _elapsed = self._exec_one_tool(tc, tc_id)
+                    tool_ms += _elapsed
+                    # 收尾（状态捕获/重复守卫/回写上下文/双通道日志）留在主线程串行
+                    self._finalize_one_tool(tool_name, tc_id, fn, result,
+                                            round_num, all_tool_results)
 
             # 继续循环，让模型看到工具结果后继续
             _emit_round(model_latency_ms, usage, len(tool_calls), tool_ms,
@@ -4156,6 +5200,7 @@ class MBDSDRAgent:
                 # P7.4：本批工具因取消未全部执行，不再开启下一轮模型调用
                 interrupted = True
                 last_error = CANCEL_ERROR
+                last_error_code = CANCEL_ERROR
                 final_content = "已按请求取消本轮对话（工具调用循环已停止）。"
                 break
 
@@ -4164,11 +5209,15 @@ class MBDSDRAgent:
             final_content = ("（工具调用已达最大轮次 " + str(max_tool_rounds) +
                              "，未能生成最终回复。请简化问题或分步骤提问。）")
             last_error = "tool_rounds_exhausted"
+            last_error_code = "tool_rounds_exhausted"
 
         # 5. 最终检查压缩
         if self.context_manager.needs_compaction():
             self.context_manager.compact()
             compacted = True
+            self._slog("compaction", trigger="context-overflow", final=True)
+            self._hook(EventType.AGENT_CONTEXT_COMPACT,
+                       trigger="context-overflow", final=True)
             self._check_state_after_compaction()
 
         # 6. 遗忘旧记忆（每 10 次调用执行一次）
@@ -4200,6 +5249,16 @@ class MBDSDRAgent:
         except Exception:
             pass
 
+        if last_error:
+            self._slog("error", code=str(last_error),
+                       cancelled=cancelled, interrupted=interrupted)
+            self._hook(EventType.AGENT_ERROR, code=str(last_error),
+                       cancelled=cancelled, interrupted=interrupted)
+        self._slog("turn_end", latency_ms=latency_ms,
+                   rounds=len(round_metrics), tool_calls=len(all_tool_calls),
+                   compacted=compacted, cancelled=cancelled,
+                   interrupted=interrupted, error=str(last_error or ""))
+
         return {
             "content": final_content,
             "tool_calls": all_tool_calls,
@@ -4208,6 +5267,7 @@ class MBDSDRAgent:
             "latency_ms": latency_ms,
             "compacted": compacted,
             "error": last_error,
+            "error_code": last_error_code,
             "interrupted": interrupted,
             "cancelled": cancelled,
             "busy": False,
@@ -4228,18 +5288,37 @@ class MBDSDRAgent:
         text = _re.sub(r"<\s*tool_call\s*>.*?<\s*/\s*tool_call\s*>",
                        "", text, flags=_re.DOTALL)
         # 2) ```json ... ``` 代码块，仅当其中引用了真实工具名
+        def _tool_name(o):
+            """从工具调用对象中取工具名；结构不符返回 None（不抛）。
+
+            模型输出不可信：name/tool/function 可能是数字、对象或字符串，
+            统一收敛为「非空字符串才算工具名」，避免 `in set` 抛 TypeError。
+            """
+            if not isinstance(o, dict):
+                return None
+            name = o.get("name") or o.get("tool")
+            if isinstance(name, str) and name:
+                return name
+            func = o.get("function")
+            if isinstance(func, dict):
+                name = func.get("name")
+                if isinstance(name, str) and name:
+                    return name
+            return None
+
         def _drop_fence(m):
             body = m.group(1)
             try:
                 obj = json.loads(body)
-                objs = obj if isinstance(obj, list) else [obj]
-                names = [o.get("name") or o.get("tool") or
-                         (o.get("function") or {}).get("name")
-                         for o in objs if isinstance(o, dict)]
-                if any(n in valid for n in names):
-                    return ""
-            except Exception:
-                pass
+            except ValueError as exc:
+                # 正文不是 JSON → 保留围栏属正常控制流（不是工具调用），
+                # 但原因要可查：否则「模型吐了坏 JSON、原样留在正文」无人得知。
+                logger.debug("代码块正文不是 JSON，保留原文：%s", exc)
+                return m.group(0)
+            objs = obj if isinstance(obj, list) else [obj]
+            names = [_tool_name(o) for o in objs]
+            if any(n in valid for n in names if n):
+                return ""
             return m.group(0)
         text = _re.sub(r"```(?:json)?\s*(.*?)```", _drop_fence,
                        text, flags=_re.DOTALL)
@@ -4248,12 +5327,12 @@ class MBDSDRAgent:
         if stripped.startswith("{") and stripped.endswith("}"):
             try:
                 obj = json.loads(stripped)
-                name = (obj.get("name") or obj.get("tool") or
-                        (obj.get("function") or {}).get("name"))
-                if name in valid:
+            except ValueError as exc:
+                # 同上：解析不了就按普通正文保留，但留一条可查记录。
+                logger.debug("裸 JSON 解析失败，保留原文：%s", exc)
+            else:
+                if _tool_name(obj) in valid:
                     return ""
-            except Exception:
-                pass
         return text.strip()
 
     def _compaction_callback(self, history_text: str,
@@ -4284,9 +5363,10 @@ class MBDSDRAgent:
                 content = response.get("content", "")
                 if content and content.strip():
                     return content
-        except Exception:
-            pass
-        return f"[自动压缩] 已裁剪早期对话历史"
+        except Exception as e:
+            logger.warning("上下文压缩调用失败，退化为直接裁剪（未生成摘要）：%s: %s",
+                           type(e).__name__, e)
+        return "[上下文压缩失败] 已直接裁剪早期对话历史（未生成摘要）"
 
     # ── 对话管理（多会话持久化）──────────────────────────
 
@@ -4337,6 +5417,104 @@ class MBDSDRAgent:
 
     # ── 状态查询 ────────────────────────────────────────
 
+    def _session_log_status(self) -> Dict[str, Any]:
+        """会话事件日志自报状态（Sprint 7）。观测层缺失/损坏只降级，绝不抛。
+
+        event_count 用 SessionLog._seq（O(1) 单调计数），不每次全量读盘。
+        """
+        try:
+            cfg_on = bool(getattr(self.config, "enable_session_log", True))
+            slog = getattr(self, "_session_log", None)
+            if slog is None:
+                return {"enabled": cfg_on, "active": False,
+                        "path": None, "event_count": 0, "broken": False}
+            path = getattr(slog, "path", None)
+            broken = bool(getattr(slog, "_broken", False))
+            return {
+                "enabled": bool(getattr(slog, "enabled", cfg_on)),
+                "active": bool(path) and not broken,
+                "path": path,
+                "event_count": int(getattr(slog, "_seq", 0) or 0),
+                "broken": broken,
+            }
+        except Exception:
+            return {"enabled": False, "active": False,
+                    "path": None, "event_count": 0, "broken": True}
+
+    def _hooks_status(self) -> Dict[str, Any]:
+        """Hook 事件总线自报状态（Sprint 7）。无 hook_manager 时降级为空统计。"""
+        empty = {"available": False, "total_hooks": 0, "enabled_hooks": 0,
+                 "disabled_hooks": 0, "total_triggers": 0, "history_size": 0,
+                 "event_types_registered": 0}
+        try:
+            hm = getattr(self, "hook_manager", None)
+            if hm is None or not hasattr(hm, "get_stats"):
+                return empty
+            stats = dict(hm.get_stats())
+            stats["available"] = True
+            return stats
+        except Exception:
+            return empty
+
+    def _subagents_status(self) -> Dict[str, Any]:
+        """子代理子系统自报状态（Sprint 7）。无 manager 时降级为空。"""
+        empty = {"available": False, "count": 0,
+                 "max_concurrent": None, "concurrency_enforced": False,
+                 "active_tasks": 0, "queued_tasks": 0, "subagents": []}
+        try:
+            mgr = getattr(self, "subagent_manager", None)
+            if mgr is None or not hasattr(mgr, "list_subagents"):
+                return empty
+            subs = list(mgr.list_subagents())
+            stats = mgr.get_stats() if hasattr(mgr, "get_stats") else {}
+            return {
+                "available": True,
+                "count": len(subs),
+                "max_concurrent": stats.get(
+                    "max_concurrent", getattr(mgr, "max_concurrent", None)),
+                # 只有真实信号量存在时才宣称并发上限生效（Task 37）。
+                "concurrency_enforced": bool(
+                    stats.get("concurrency_enforced", False)),
+                "active_tasks": stats.get("active_tasks", 0),
+                "queued_tasks": stats.get("queued_tasks", 0),
+                "subagents": subs,
+            }
+        except Exception:
+            return empty
+
+    def _observability_status_text(self) -> str:
+        """观测层（会话日志/hook/子代理）的人类可读状态段（Sprint 7）。"""
+        sl = self._session_log_status()
+        hk = self._hooks_status()
+        sa = self._subagents_status()
+        lines = ["─" * 50, "  观测层（Sprint 7）"]
+        if sl.get("broken"):
+            lines.append("会话日志: ⚠ 写入已损坏（_broken），后续事件不再落盘")
+        elif sl.get("active"):
+            lines.append(f"会话日志: 开 · {sl.get('event_count', 0)} 条事件 · {sl.get('path')}")
+        elif sl.get("enabled"):
+            lines.append("会话日志: 已启用，尚未落盘（本会话还没产生事件）")
+        else:
+            lines.append("会话日志: 关")
+        if hk.get("available"):
+            lines.append(
+                f"Hook 总线: {hk.get('total_hooks', 0)} 个钩子"
+                f"（启用 {hk.get('enabled_hooks', 0)}）· 累计触发 "
+                f"{hk.get('total_triggers', 0)} 次 · 历史 {hk.get('history_size', 0)} 条")
+        else:
+            lines.append("Hook 总线: 不可用")
+        if sa.get("available"):
+            if sa.get("concurrency_enforced"):
+                detail = (f"并发上限 {sa.get('max_concurrent')}（真实生效）"
+                          f" · 运行 {sa.get('active_tasks', 0)} / 排队 "
+                          f"{sa.get('queued_tasks', 0)}")
+            else:
+                detail = "未设并发上限"
+            lines.append(f"子代理: {sa.get('count', 0)} 个存活（{detail}）")
+        else:
+            lines.append("子代理: 不可用")
+        return "\n".join(lines)
+
     def get_status(self) -> Dict[str, Any]:
         """获取 Agent 完整状态。"""
         return {
@@ -4348,6 +5526,11 @@ class MBDSDRAgent:
             "tools": self.tool_registry.get_stats(),
             "memory": self.memory.get_stats(),
             "last_error": self.last_error,
+            # Sprint 7：观测层自报（会话日志/hook 总线/子代理），UI 可直接绑定；
+            # 三者各自吞错降级，任一子系统缺失/损坏都不影响整体状态面。
+            "session_log": self._session_log_status(),
+            "hooks": self._hooks_status(),
+            "subagents": self._subagents_status(),
         }
 
     def get_status_text(self) -> str:
@@ -4366,6 +5549,8 @@ class MBDSDRAgent:
             self.tool_registry.get_status_text(),
             "",
             self.memory.get_status_text(),
+            "",
+            self._observability_status_text(),
         ]
         if self.last_error:
             lines.append(f"\n上次错误: {self.last_error}")
@@ -4412,6 +5597,84 @@ class MBDSDRAgent:
         if cmd in ("/memory", "/记忆"):
             return self.memory.get_status_text()
 
+        if cmd in ("/hooks", "/钩子"):
+            hk = self._hooks_status()
+            if not hk.get("available"):
+                return "Hook 事件总线不可用（无 hook_manager）。"
+            lines = [
+                "Hook 事件总线:",
+                f"  钩子总数: {hk.get('total_hooks', 0)}"
+                f"（启用 {hk.get('enabled_hooks', 0)} / 禁用 {hk.get('disabled_hooks', 0)}）",
+                f"  累计触发: {hk.get('total_triggers', 0)} 次",
+                f"  事件历史: {hk.get('history_size', 0)} 条",
+                f"  注册事件类型: {hk.get('event_types_registered', 0)} 种",
+            ]
+            try:
+                hooks = self.hook_manager.list_hooks()
+            except Exception:
+                hooks = []
+            if hooks:
+                lines.append("  已注册钩子:")
+                for h in hooks[:20]:
+                    flag = "✓" if h.get("enabled") else "✗"
+                    desc = h.get("description") or ""
+                    lines.append(
+                        f"    {flag} {h.get('event_type')} · {h.get('hook_id')}"
+                        f" · 触发 {h.get('trigger_count', 0)} 次"
+                        + (f" · {desc}" if desc else ""))
+            else:
+                lines.append("  （暂无已注册钩子）")
+            return "\n".join(lines)
+
+        if cmd in ("/subagents", "/子代理"):
+            sa = self._subagents_status()
+            if not sa.get("available"):
+                return "子代理子系统不可用（无 subagent_manager）。"
+            if sa.get("concurrency_enforced"):
+                detail = (f"并发上限 {sa.get('max_concurrent')}（真实生效）"
+                          f"，运行 {sa.get('active_tasks', 0)} / 排队 "
+                          f"{sa.get('queued_tasks', 0)}")
+            else:
+                detail = "未设并发上限"
+            lines = [
+                "子代理子系统:",
+                f"  存活子代理: {sa.get('count', 0)} 个（{detail}）",
+            ]
+            subs = sa.get("subagents", [])
+            if subs:
+                for s in subs:
+                    lines.append(
+                        f"    - {s.get('subagent_id')} [{s.get('agent_type')}]"
+                        f" 状态={s.get('status')}"
+                        f" · 完成 {s.get('total_tasks_completed', 0)}"
+                        f" / 失败 {s.get('total_tasks_failed', 0)}"
+                        f" · 上下文 {s.get('context_size', 0)}")
+            else:
+                lines.append("    （暂无存活子代理）")
+            return "\n".join(lines)
+
+        if cmd in ("/session", "/会话日志"):
+            sl = self._session_log_status()
+            if not sl.get("enabled"):
+                return "会话事件日志已在配置中关闭（enable_session_log=False）。"
+            lines = ["会话事件日志:"]
+            if sl.get("broken"):
+                lines.append("  ⚠ 写入已损坏（_broken）：后续事件不再落盘，请检查磁盘/权限")
+            elif sl.get("active"):
+                lines.append(f"  状态: 落盘中 · 已记 {sl.get('event_count', 0)} 条事件")
+                lines.append(f"  路径: {sl.get('path')}")
+            else:
+                lines.append("  状态: 已启用，尚未落盘（本会话还没产生事件）")
+            try:
+                slog = getattr(self, "_session_log", None)
+                types = slog.event_types() if slog is not None else []
+            except Exception:
+                types = []
+            if types:
+                tail = types[-12:]
+                lines.append(f"  最近 {len(tail)} 条事件类型: " + " → ".join(tail))
+            return "\n".join(lines)
+
         if cmd in ("/help", "/帮助"):
             return """MBDSDR Agent 命令:
   /status    - 查看完整状态
@@ -4421,6 +5684,9 @@ class MBDSDRAgent:
   /clear     - 清空对话历史
   /tools     - 查看工具列表
   /memory    - 查看记忆状态
+  /hooks     - 查看 Hook 事件总线
+  /subagents - 查看子代理子系统
+  /session   - 查看会话事件日志
   /help      - 显示帮助"""
 
         return f"未知命令: {command}。输入 /help 查看可用命令。"

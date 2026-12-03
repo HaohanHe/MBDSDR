@@ -1,0 +1,26 @@
+08:12:36.041 INFO         | Get AccelToolPath: C:\Users\北的矿\.pico\6.2\emulator\hwAccelTool\hwAccelSetup.exe, Run AccelTool.
+
+08:12:36.041 INFO         | hyperv is enable ,nothing todo
+
+08:12:36.042 INFO         | checkStatusAndRunAccel return 1
+
+08:12:36.042 INFO         | Android emulator version 6.2.1.0 (build_id 2611101711) (CL:N/A)
+08:12:36.043 INFO         | get avd root dir use env ANDROID_AVD_HOME:C:\Users\北的矿\.pico\avd
+08:12:36.043 INFO         | get avd root dir finaly return :C:\Users\北的矿\.pico\avd
+main-emulator.cpp avd folder is C:/Users/北的矿/.pico/avd/Pico_6_2.avd
+emulator: INFO: Use user provided system path C:\Users\���Ŀ�\.pico\6.2\emulator\system-images\system-images
+log__save config init
+LogSaveConfig======   initialize currentLogFile  C:\tmp\\AndroidEmulator\qemu-log\emu-20261202-081245.log
+08:12:45.701 INFO         | BOOT_MILESTONE | phase=ANDROID_SESSION_PHASE_PARSEOPTIONS | detail=QEMU2 glue started parsing launcher and Android options
+08:12:45.702 INFO         | getSdkRootDirectoryByEnv use env ANDROID_SDK_ROOT:C:\Users\北的矿\.pico\6.2\emulator\system-images
+08:12:45.702 INFO         | getSdkRootDirectory use getSdkRootDirectoryByEnv finaly === return:C:\Users\北的矿\.pico\6.2\emulator\system-images
+08:12:45.702 INFO         | get avd root dir use env ANDROID_AVD_HOME:C:\Users\北的矿\.pico\avd
+08:12:45.702 INFO         | get avd root dir finaly return :C:\Users\北的矿\.pico\avd
+08:12:45.710 INFO         | getUser Directory userDir use env ANDROID_SDK_HOME: C:\Users\北的矿\.pico
+
+08:12:45.710 INFO         | getUser Directory finaly userDir  ====== return C:\Users\北的矿\.pico
+
+08:12:45.801 ERROR        | This AVD's configuration is missing a kernel file! Please ensure the file "kernel-ranchu" is in the same location as your system image.
+08:12:45.801 ERROR        | ANDROID_SDK_ROOT is defined (C:\Users\���Ŀ�\.pico\6.2\emulator\system-images) but cannot find kernel file in C:\Users\���Ŀ�\.pico\6.2\emulator\system-images\system-images\ sub directories
+08:12:36.044 INFO         | getSdkRootDirectoryByEnv use env ANDROID_SDK_ROOT:C:\Users\北的矿\.pico\6.2\emulator\system-images
+08:12:36.044 INFO         | getSdkRootDirectory use getSdkRootDirectoryByEnv finaly === return:C:\Users\北的矿\.pico\6.2\emulator\system-images

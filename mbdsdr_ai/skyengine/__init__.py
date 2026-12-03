@@ -8,6 +8,7 @@ mbdsdr_ai/skyengine — 天球渲染辅助子包（供 desktop/rf_sky_view 使�
   - star_catalog:   全天 HYG 星表 + 视场驱动的星等分层 (LOD)
   - constellations: IAU 88 星座数据（官方名/缩写/中文名/示意连线）
   - xingguan:       中国星官独立体系（三垣二十八宿，与 IAU 分开存储/标注）
+  - sky_culture:    统一多文化天空模型（IAU/中国星官适配器 + 可插拔文化包）
   - satellites:     卫星目录索引 / COSPAR 解析 / 升落预报
   - jtime:          儒略日 / GMST / 时间流速内核（IAU 1982 公式）
 
@@ -38,9 +39,25 @@ from .xingguan import (
     load_xingguan_star_names, xingguan_star_name, xingguan_star_name_reason,
     xingguan_layer,
 )
+from .sky_culture import (
+    SkyCultureGroup, SkyCulturePack, SkyCultureRegistry,
+    SkyCultureMetadataError, SkyCultureIntegrityError,
+    load_pack, load_registry, get_pack, list_packs, segments_for,
+    names_for_hip, cultures_of_hip, stats, pack_from_iau,
+    pack_from_xingguan,
+)
 from .satellites import (SatelliteMeta, SATELLITE_INDEX, cospar_from_tle,
                          norad_from_tle, next_rise_set)
 from . import jtime
+
+# 中国星官体系的分派在这里接线：constellations 不能再 import xingguan
+# （xingguan 的基类来自 constellations，反向 import 就是环）。两边都导入后
+# 注入同一份实现，对外 ``constellations.system_info`` / ``constellation_layer``
+# 签名与返回不变。
+from . import constellations as _constellations
+from . import xingguan as _xingguan
+
+_constellations.bind_chinese_adapter(_xingguan)
 
 __all__ = [
     "BrightStar", "BRIGHT_STARS", "mag_to_lux", "star_draw", "bv_to_rgb",
@@ -59,6 +76,11 @@ __all__ = [
     "xingguan_culture", "xingguan_anchor", "xingguan_anchor_reason",
     "load_xingguan_star_names", "xingguan_star_name",
     "xingguan_star_name_reason", "xingguan_layer",
+    "SkyCultureGroup", "SkyCulturePack", "SkyCultureRegistry",
+    "SkyCultureMetadataError", "SkyCultureIntegrityError",
+    "load_pack", "load_registry", "get_pack", "list_packs", "segments_for",
+    "names_for_hip", "cultures_of_hip", "stats", "pack_from_iau",
+    "pack_from_xingguan",
     "SatelliteMeta", "SATELLITE_INDEX", "cospar_from_tle", "norad_from_tle",
     "next_rise_set", "jtime",
 ]

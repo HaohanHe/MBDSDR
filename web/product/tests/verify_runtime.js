@@ -313,29 +313,190 @@ try {
   }
   if (dropped) errors.push(`B6: ${dropped}/24 条跨阈值线段被整段丢弃`);
   CX.V.fov = fov0; CX.V.az = az0; CX.V.alt = alt0;
+
+  // B7：恒星自行集成——把模拟时刻钉到固定历元（不绑墙钟），命名星经
+  //     ensureEpoch 推进后的 namedVector 必须等于「仓库命名星 J2000 锚点 +
+  //     HYG 匹配自行」经 propagateProperMotion 推进后过同一总矩阵的结果；
+  //     且必须真的偏离 J2000 原位（自行生效，不是恒等映射）。
+  //     注：命名星 J2000 锚点是仓库 stars.py 全精度坐标（非 HYG 取整坐标），
+  //     故期望值用 propagateProperMotion(仓库锚点) 而非金标准 HYG 锚点。
+  {
+    const D2R = Math.PI / 180, JD_UNIX = 2440587.5, JD_J2000 = 2451545.0;
+    const JD = 2461000.0;
+    const cat = (CX.CAT.named || []).find(n => n.n === "Arcturus");
+    if (!cat) errors.push("B7: catalog 缺 Arcturus 命名星");
+    else {
+      const targetUnix = (JD - JD_UNIX) * 86400;
+      const st = { site: { lat: 0, lon: 0 },
+                   time: { minutes: (targetUnix - CX.TIME.baseUnix) / 60 } };
+      const dtYr = (JD - JD_J2000) / 365.25;
+      const p = CX.astro.propagateProperMotion(cat.ra, cat.dec,
+                                               cat.pmra || 0, cat.pmdec || 0, dtYr);
+      const v = CX.namedVector("Arcturus", st);
+      const ra = p.ra * D2R, dec = p.dec * D2R;
+      const expect = CX.eqToHorizon(Math.cos(ra), Math.sin(ra),
+                                    Math.sin(dec), Math.cos(dec), CX.frame(st));
+      const err = v ? Math.hypot(v.x - expect.x, v.y - expect.y, v.z - expect.z) : 1;
+      if (err > 1e-9) errors.push(`B7: namedVector 与推进坐标不符 err=${err}`);
+      const r0 = cat.ra * D2R, d0 = cat.dec * D2R;
+      const raw = CX.eqToHorizon(Math.cos(r0), Math.sin(r0),
+                                 Math.sin(d0), Math.cos(d0), CX.frame(st));
+      const drift = v ? Math.hypot(v.x - raw.x, v.y - raw.y, v.z - raw.z) : 0;
+      if (drift < 1e-6) errors.push(`B7: 命名星未推进 drift=${drift}（自行未生效）`);
+    }
+  }
+
+  // B8：极限星等集成钉扎——CX.limitMag 必须等于内核事实源（金标准 limitWeb，
+  //     前端 depthCap=MAG_CAP）。分量级跨语言钉扎在 limit_mag_selftest.js；
+  //     这里钉扎集成层接线（委托 + MAG_CAP），并守卫广角不得负漂移。
+  {
+    const lg = JSON.parse(fs.readFileSync(path.join(ROOT, "build/limit-mag-golden.json"), "utf8"));
+    const cap = CX.MAG_CAP;
+    if (Math.abs(cap - lg.meta.webDepthCap) > 1e-9)
+      errors.push(`B8: 前端 MAG_CAP=${cap} 与金标准 webDepthCap=${lg.meta.webDepthCap} 漂移`);
+    const refFov = lg.meta.kernelConstants.DETAIL_REF_FOV_DEG;
+    let worst = 0;
+    for (const c of lg.cases) {
+      const got = CX.limitMag(c.fov, c.bortle);
+      const err = Math.abs(got - c.limitWeb);
+      if (err > worst) worst = err;
+      if (!isFinite(err) || err > 1e-9)
+        errors.push(`B8: limitMag(${c.fov},${c.bortle})=${got} vs 内核 ${c.limitWeb} err=${err}`);
+      if (c.fov >= refFov) {
+        const expect = Math.min(cap, CX.astro.nakedEyeLimitMag(c.bortle));
+        if (Math.abs(got - expect) > 1e-9)
+          errors.push(`B8: 广角 fov=${c.fov} 极限 ${got} != 裸眼基线 ${expect}（负漂移回潮）`);
+      }
+    }
+    if (worst > 1e-9) errors.push(`B8: 极限星等集成钉扎 worst=${worst} > 1e-9`);
+  }
+
+  // B9：晨昏连续压暗集成钉扎——CX.effectiveLimit 必须等于内核事实源
+  //     （金标准 effectiveWeb = baseWeb - penalty）。intro=1 时 adapted=base，
+  //     等于桌面 rf_sky_view.py:4246 的 base-penalty。分量级跨语言钉扎在
+  //     twilight_selftest.js；这里钉扎集成层接线（惩罚委托 + intro 合成 +
+  //     hud 三元组自洽），并守卫天文夜惩罚恒 0 / 白天把裸眼基线压到 -6 以下
+  //     （旧版布尔门一档到底、太阳 -1° 满屏 6.5 等星的物理不可能画面不得回潮）。
+  {
+    const tg = JSON.parse(fs.readFileSync(path.join(ROOT, "build/twilight-golden.json"), "utf8"));
+    if (Math.abs(CX.MAG_CAP - tg.meta.webDepthCap) > 1e-9)
+      errors.push(`B9: 前端 MAG_CAP=${CX.MAG_CAP} 与晨昏金标准 webDepthCap=${tg.meta.webDepthCap} 漂移`);
+    const savedIntro = CX.V.intro;
+    CX.V.intro = 1;   // intro=1 → adapted=base，effectiveLimit == baseWeb - penalty
+    let worst = 0;
+    for (const c of tg.compositions) {
+      const got = CX.effectiveLimit(c.fov, c.bortle, c.sunAlt);
+      const err = Math.abs(got - c.effectiveWeb);
+      if (err > worst) worst = err;
+      if (!isFinite(err) || err > 1e-9)
+        errors.push(`B9: effectiveLimit(${c.fov},${c.bortle},${c.sunAlt})=${got} vs 内核 ${c.effectiveWeb} err=${err}`);
+      // 惩罚委托：astro.twilightLimitPenaltyMag 必须等于金标准 penalty（恒 >=0）。
+      const pen = CX.astro.twilightLimitPenaltyMag(c.sunAlt);
+      if (Math.abs(pen - c.penalty) > 1e-9 || pen < 0)
+        errors.push(`B9: twilightLimitPenaltyMag(${c.sunAlt})=${pen} vs 内核 ${c.penalty}`);
+      // 天文夜（<=-18°）：惩罚恒 0，effective == base（无晨昏压暗，夜空口径）。
+      if (c.sunAlt <= -18) {
+        if (pen !== 0) errors.push(`B9: 天文夜 sunAlt=${c.sunAlt} 惩罚应恒 0，实际 ${pen}`);
+        if (Math.abs(got - c.baseWeb) > 1e-9)
+          errors.push(`B9: 天文夜 effective ${got} != base ${c.baseWeb}`);
+      }
+      // 白天（>=0°）：裸眼基线-惩罚 < -6（内核 TestTwilightPenalty 同口径，整层自然消失）。
+      if (c.sunAlt >= 0) {
+        const nelBase = CX.astro.nakedEyeLimitMag(c.bortle);
+        if (nelBase - pen >= -6)
+          errors.push(`B9: 白天 sunAlt=${c.sunAlt} bortle=${c.bortle} 裸眼-惩罚=${nelBase - pen} 未压到 -6 以下`);
+      }
+    }
+    if (worst > 1e-9) errors.push(`B9: 晨昏集成钉扎 worst=${worst} > 1e-9`);
+    // intro=0（入场暗适应起点）：adapted=2.0，effectiveLimit == 2.0 - penalty。
+    CX.V.intro = 0;
+    for (const c of tg.compositions) {
+      const got = CX.effectiveLimit(c.fov, c.bortle, c.sunAlt);
+      const expect = 2.0 - c.penalty;
+      if (Math.abs(got - expect) > 1e-9)
+        errors.push(`B9: intro=0 effectiveLimit(${c.fov},${c.bortle},${c.sunAlt})=${got} != 2.0-penalty=${expect}`);
+    }
+    CX.V.intro = 1;
+    // hud 三元组自洽（恒等式，不绑墙钟具体太阳高度）：limit == baseLimit - twilightPenalty，
+    // 且 twilightPenalty == astro 委托（对齐桌面 limit_magnitude_snapshot）。
+    const h = CX.hud({ site: { lat: 0, lon: 0 }, time: { minutes: 0 } });
+    if (Math.abs(h.limit - (h.baseLimit - h.twilightPenalty)) > 1e-9)
+      errors.push(`B9: hud 三元组不自洽 limit=${h.limit} != baseLimit-twilightPenalty=${h.baseLimit - h.twilightPenalty}`);
+    if (Math.abs(h.twilightPenalty - CX.astro.twilightLimitPenaltyMag(h.sunAlt)) > 1e-12)
+      errors.push(`B9: hud twilightPenalty=${h.twilightPenalty} 与 astro 委托(sunAlt=${h.sunAlt}) 不符`);
+    CX.V.intro = savedIntro;
+  }
 } catch (e) { errors.push(`REGRESSION: ${e.stack}`); }
 
-// 结果
-const MB = sandbox.MBDSDR;
-const summary = {
-  modules: files.length,
-  docs: MB && MB.docs ? MB.docs.count : 0,
-  locale: MB && MB.state ? MB.state.locale : "?",
-  caps: MB ? MB.CAPS.length : 0,
-  i18nKeys: MB && MB.i18n ? MB.i18n.keys().length : 0,
-  textNodes: textNodes.length,
-  framesRendered: ts / 16,
-  edgeUnproject: MB && MB.sky && MB.sky.edgeStat ? MB.sky.edgeStat() : -1
-};
-console.log("RUNTIME", JSON.stringify(summary));
-if (errors.length) {
-  console.log("FAILURES:");
-  for (const e of errors.slice(0, 12)) console.log("  " + e.split("\n").slice(0, 3).join("\n  "));
-  console.log(`RESULT: ${errors.length} runtime errors`);
-  process.exit(1);
+/* 阶段 C 前端契约：宿主接确认通道时，写工具回执必须带 canConfirm，
+   点确认只调 bridge.confirm（不得自造 token），确认后要重新发一次调用。 */
+function finalize() {
+  const MB = sandbox.MBDSDR;
+  const summary = {
+    modules: files.length,
+    docs: MB && MB.docs ? MB.docs.count : 0,
+    locale: MB && MB.state ? MB.state.locale : "?",
+    caps: MB ? MB.CAPS.length : 0,
+    i18nKeys: MB && MB.i18n ? MB.i18n.keys().length : 0,
+    textNodes: textNodes.length,
+    framesRendered: ts / 16,
+    edgeUnproject: MB && MB.sky && MB.sky.edgeStat ? MB.sky.edgeStat() : -1
+  };
+  console.log("RUNTIME", JSON.stringify(summary));
+  if (errors.length) {
+    console.log("FAILURES:");
+    for (const e of errors.slice(0, 12)) console.log("  " + e.split("\n").slice(0, 3).join("\n  "));
+    console.log(`RESULT: ${errors.length} runtime errors`);
+    process.exit(1);
+  }
+  if (!MB || !MB.app || !MB.docs || MB.docs.count < 10) {
+    console.log("RESULT: 引导未完整执行 / 文档数据未编译");
+    process.exit(1);
+  }
+  console.log("RESULT: RUNTIME-OK ✅");
 }
-if (!MB || !MB.app || !MB.docs || MB.docs.count < 10) {
-  console.log("RESULT: 引导未完整执行 / 文档数据未编译");
-  process.exit(1);
-}
-console.log("RESULT: RUNTIME-OK ✅");
+
+(function confirmUiCheck() {
+  const confirmed = [], calls = [];
+  try {
+    sandbox.mbdsdrBridge = {
+      canConfirm: true,
+      toolCount: 82,
+      isLive: () => true,
+      sourceName: () => "bridge.test",
+      getTle: () => null,
+      getPasses: () => [],
+      readSpectrum: () => null,
+      getCapabilities: () => [],
+      invoke: (n, a) => {
+        calls.push([n, a]);
+        return { ok: false, gated: true, error: "manual_gate_required" };
+      },
+      confirm: (n, a) => { confirmed.push([n, a]); return { ok: true, pending: true }; }
+    };
+  } catch (e) { errors.push("CONFIRM-UI: " + e); }
+  const MB = sandbox.MBDSDR;
+  const done = () => { setTimeout(finalize, 0); };
+  try { MB.detectSource(); } catch (e) { errors.push("C0b: detectSource 抛错 " + e); }
+  if (!MB || !MB.data || typeof MB.data.canConfirm !== "function") {
+    errors.push("C0: detectSource 后数据源仍缺 canConfirm()");
+    return done();
+  }
+  if (!MB.data.canConfirm()) errors.push("C1: 宿主给了 confirm() 但 canConfirm() 仍 false");
+  Promise.resolve(MB.data.invokeTool("set_frequency", { hz: 1e8 }))
+    .then(res => {
+      if (!res || !res.gated) errors.push("C2: 写工具未确认时应回 gated");
+      else if (!res.canConfirm) errors.push("C3: gated 回执缺 canConfirm（UI 不会给确认按钮）");
+      return MB.data.confirmTool("set_frequency", { hz: 1e8 });
+    })
+    .then(ok => {
+      if (!ok) errors.push("C4: confirmTool 未把宿主 pending 当成成功");
+      if (confirmed.length !== 1 || confirmed[0][0] !== "set_frequency")
+        errors.push("C5: confirmTool 没走 bridge.confirm");
+      const sent = JSON.stringify(calls);
+      if (/confirm_token|tx_token|arm_manual/.test(sent))
+        errors.push("C6: 前端往内核送了 token / 自报字段（应只送业务参数）");
+    })
+    .catch(e => errors.push("CONFIRM-UI: " + (e && e.stack ? e.stack : e)))
+    .then(() => { try { delete sandbox.mbdsdrBridge; MB.detectSource(); } catch (e) {} done(); });
+})();

@@ -33,6 +33,8 @@ class _FakeRadio implements RadioApi {
 
 class _EmptyLocation implements LocationService {
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   LocationStatus get status => LocationStatus.available;
   @override
   Station? get station => null;

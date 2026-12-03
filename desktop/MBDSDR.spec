@@ -17,16 +17,33 @@ MBDSDR PyInstaller 打包配置（onedir 模式，无控制台窗口）。
 
 import os
 from PyInstaller.utils.hooks import collect_submodules, collect_data_files
+from PyInstaller.utils.win32.versioninfo import (
+    VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct,
+    VarFileInfo, VarStruct,
+)
 
 block_cipher = None
 
 here = os.path.abspath(os.path.dirname(SPEC))   # desktop/
 root = os.path.dirname(here)                    # 仓库根（mbdsdr_ai 包所在）
 
+# 版本单一事实源：mbdsdr_ai/VERSION（与 CMake / pyproject / Python 同源）
+import re as _re
+with open(os.path.join(root, 'mbdsdr_ai', 'VERSION'), encoding='utf-8') as _fh:
+    _version = _fh.read().strip()
+# VSVersionInfo 的 filevers/prodvers 只收 4 个整数：预发布后缀（x.y.z-verify 之类）
+# 只保留在字符串字段里，数字段取版本开头。
+_m = _re.match(r'(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?', _version)
+if not _m:
+    raise SystemExit(f"mbdsdr_ai/VERSION 不是版本号：{_version!r}")
+_parts = [int(part) if part else 0 for part in _m.groups()]
+
 # --- 隐藏导入：避免 PyInstaller 模块图漏掉动态加载的子模块 ---
 hiddenimports = []
 hiddenimports += collect_submodules('PySide6')
-hiddenimports += collect_submodules('mbdsdr_ai')
+# mbdsdr_ai/tests 只服务开发期，且会经 pytest 把测试框架整条闭包拖进产物。
+hiddenimports += collect_submodules(
+    'mbdsdr_ai', filter=lambda name: not name.startswith('mbdsdr_ai.tests'))
 
 # scipy 的私有子包（_external/_lib）在 __init__ 里是条件导入，PyInstaller 的
 # scipy hook 只收一部分，冻结版会在启动时抛
@@ -66,11 +83,50 @@ def _collect_namespace_submodules(package, subdir):
 
 hiddenimports += _collect_namespace_submodules('scipy', '_external')
 
-# --- 数据文件：图标资源 + mbdsdr_ai 包内数据（如有） ---
+# --- 数据文件：图标资源 + 项目合规文件 + mbdsdr_ai 包内数据（如有） ---
 datas = [
     (os.path.join(here, 'assets'), 'assets'),
+    (os.path.join(root, 'LICENSE'), '.'),
+    (os.path.join(root, 'NOTICE.md'), '.'),
+    (os.path.join(root, 'third_party_licenses'), 'third_party_licenses'),
 ]
-datas += collect_data_files('mbdsdr_ai')
+#
+# 每一项为什么进/不进包（改这里必须同步 scripts/check_dist_head_parity.py 的判据）：
+#
+#   合规 · 不可省（不是“可选资源”，缺件即发布不合规）：
+#     LICENSE / NOTICE.md / third_party_licenses/ —— MIT 与第三方许可要求随
+#     二进制分发。
+#
+#   功能 · 运行期按文件路径读取（静态分析看不见，漏了不报错、只是静默降级）：
+#     assets/                —— QIcon/QPixmap 直接读 desktop/assets/icon.*。
+#     mbdsdr_ai/locale/      —— mbdsdr_ai/i18n.py:22 用 <pkg>/locale/<lang>.json
+#                               惰性加载；缺文件时 tr() 静默回退原文，文案不生效。
+#     mbdsdr_ai/data/        —— astronomy/dso.py:47、astronomy/moon_albedo.py:39
+#                               等按 <pkg>/data/*.json|npz 读星表/月球反照率。
+#     mbdsdr_ai/web/static/  —— WebBridge 面板加载的 index.html/app.js/style.css。
+#     mbdsdr_ai/VERSION      —— version.py:12 运行期读它算 __version__
+#                               （QApplication/MCP serverInfo），不是纯构建期文件。
+#
+#   排除 · 既非合规也非功能（别塞进包，会撑体积并让 parity 读出陈旧件）：
+#     mbdsdr_ai/tests/       —— pytest 资产。
+#     mbdsdr_ai/artifacts/   —— 实验产物（未跟踪 PNG/NPY），不属于任何一次 HEAD。
+#     mbdsdr_ai/README.md    —— 开发文档；全仓库无运行期读取点（已按 *.py 搜过）。
+#       （包内 README 若将来要发到 PyPI，走 wheel 的 package-data，不经 PyInstaller。）
+#
+# Path 先按 os.sep 归一，避免 Windows 上漏判。
+_EXCLUDED_PKG_DIRS = ('/tests/', '/artifacts/')
+_EXCLUDED_PKG_FILES = ('/mbdsdr_ai/README.md',)
+
+
+def _keep_package_data(item):
+    src = item[0].replace(os.sep, '/')
+    if any(part in src for part in _EXCLUDED_PKG_DIRS):
+        return False
+    return not any(src.endswith(name) for name in _EXCLUDED_PKG_FILES)
+
+
+datas += [item for item in collect_data_files('mbdsdr_ai')
+          if _keep_package_data(item)]
 
 # mbdsdr_ai/astronomy/__init__.py 用 importlib.spec_from_file_location 按**文件路径**
 # 加载被同名 package 遮住的 ../astronomy.py（改名 mbdsdr_ai._astronomy_legacy）。
@@ -93,7 +149,15 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # pandas 不是产品依赖：PyInstaller 的 xref 里出现 matplotlib.pyplot → pandas
+    # 这条边，但实测 `import matplotlib.pyplot` 并不加载 pandas（py3.14 验证）。
+    # pandas 一旦进包，它的可选 IO 面又会把 openpyxl / lxml / xlsxwriter 整棵拖进来
+    # （`pandas.io.excel._openpyxl`、`pandas.io.xml`、`pandas.io.excel._xlsxwriter`）。
+    # 产品代码对四者零 import，属纯过度收集，显式排除以免白占几十 MB。
+    excludes=[
+        'pytest', '_pytest', 'pluggy', 'iniconfig', 'mbdsdr_ai.tests',
+        'pandas', 'openpyxl', 'lxml', 'xlsxwriter',
+    ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
@@ -114,6 +178,24 @@ exe = EXE(
     upx=True,
     console=False,  # --windowed：无控制台
     icon=os.path.join(here, 'assets', 'icon.ico'),
+    version=VSVersionInfo(
+        ffi=FixedFileInfo(
+            filevers=tuple(_parts), prodvers=tuple(_parts),
+            mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0,
+            date=(0, 0)),
+        kids=[
+            StringFileInfo([StringTable('080404B0', [
+                StringStruct('CompanyName', 'MBDSDR Project'),
+                StringStruct('FileDescription', 'MBDSDR - AI 定义无线电'),
+                StringStruct('FileVersion', _version),
+                StringStruct('InternalName', 'MBDSDR'),
+                StringStruct('OriginalFilename', 'MBDSDR.exe'),
+                StringStruct('ProductName', 'MBDSDR'),
+                StringStruct('ProductVersion', _version),
+                StringStruct('LegalCopyright', 'MIT License'),
+            ])]),
+            VarFileInfo([VarStruct('Translation', [2052, 1200])]),
+        ]),
 )
 
 coll = COLLECT(

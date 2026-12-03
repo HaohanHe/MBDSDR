@@ -138,7 +138,7 @@ class FakeGimbal:
 
 
 @pytest.fixture(scope="module")
-def mw():
+def mw(isolated_profile):
     from main_window import MainWindow
     w = MainWindow()
     w.show()
@@ -156,11 +156,7 @@ def mw():
 
 class TestMainWindowGimbalLoop:
     def _fake_active_tracking(self, mw, monkeypatch):
-        from PySide6.QtCore import QTimer
-        t = QTimer(mw)
-        t.setInterval(500)
-        t.start()
-        monkeypatch.setattr(mw, "_sat_track_timer", t)
+        monkeypatch.setattr(mw, "_sat_tracking", True, raising=False)
         fake = FakeGimbal()
         monkeypatch.setattr(mw, "_gimbal_controller", lambda: fake)
         monkeypatch.setattr(mw, "_on_tune_sdr", lambda *a, **k: None)
@@ -172,6 +168,10 @@ class TestMainWindowGimbalLoop:
                 "valid": True, "elevation": 30.0, "azimuth": 123.0,
                 "doppler_hz": 3500.0, "corrected_freq_hz": 137.1e6,
                 "range_km": 1050.0,
+                # 与真实 current_position() 同契约，否则执行层闸门拒发调谐
+                "policy": {"allow_tune": True, "allow_gimbal": True,
+                           "label": "星历新鲜", "reason": "TLE 年龄 0.3 天",
+                           "next_action": "可直接跟踪"},
             },
             # 多普勒补偿关闭时主循环回退到标称下行（monkeypatch 纪律：
             # 替身必须复刻真 tracker 的这一接口，97683ab 之后主循环会调）。

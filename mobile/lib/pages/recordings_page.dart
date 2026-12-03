@@ -4,6 +4,7 @@ import '../app/tokens.dart';
 import '../models/radio_state.dart';
 import '../models/recording.dart';
 import '../services/radio_controller.dart';
+import '../services/recording_store.dart';
 import '../services/settings_service.dart';
 import '../widgets/empty_state.dart';
 
@@ -24,13 +25,18 @@ class RecordingsPage extends StatelessWidget {
     super.key,
     required this.radio,
     required this.settings,
+    this.store,
     this.onPlay,
     this.onStop,
     this.playing,
+    this.playbackError,
   });
 
   final RadioApi radio;
   final SettingsService settings;
+
+  /// 真实文件库；删除/清空必须等待配对文件删除成功后才更新索引。
+  final RecordingStore? store;
 
   /// 注入后：有 wavFileName 的条目可点播放；未注入则不渲染播放按钮。
   final void Function(RecordingMeta meta)? onPlay;
@@ -39,14 +45,32 @@ class RecordingsPage extends StatelessWidget {
   /// 当前正在播放的那条（用于切换图标）；未注入回放时为 null。
   final RecordingMeta? playing;
 
+  /// 最近一次回放失败原因；为空时不展示错误，不改变录音列表的空态。
+  final String? playbackError;
+
+  void _showMessage(
+    BuildContext context,
+    String message, {
+    bool error = false,
+  }) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? AppTokens.danger : null,
+      ),
+    );
+  }
+
   Future<void> _confirmDelete(BuildContext context, RecordingMeta meta) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
         title: const Text('删除这条录音', style: AppTokens.sectionTitle),
-        content: const Text('将从录音索引中移除这条记录。此操作不可撤销。',
-            style: AppTokens.body),
+        content: const Text(
+          '将同时删除本机 WAV、sidecar JSON 和索引记录。此操作不可撤销。',
+          style: AppTokens.body,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -59,7 +83,21 @@ class RecordingsPage extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) settings.removeRecording(meta);
+    if (ok != true || !context.mounted) return;
+    final recordingStore = store;
+    if (recordingStore == null) {
+      _showMessage(context, '录音文件库不可用，未删除任何内容', error: true);
+      return;
+    }
+    try {
+      await recordingStore.delete(meta);
+      if (!context.mounted) return;
+      settings.removeRecording(meta);
+      _showMessage(context, '录音文件与索引已删除');
+    } catch (error) {
+      if (!context.mounted) return;
+      _showMessage(context, '删除失败，索引已保留：$error', error: true);
+    }
   }
 
   Future<void> _confirmClear(BuildContext context) async {
@@ -67,9 +105,11 @@ class RecordingsPage extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('清空录音索引', style: AppTokens.sectionTitle),
-        content: const Text('将移除全部录音索引记录。此操作不可撤销。',
-            style: AppTokens.body),
+        title: const Text('清空录音文件', style: AppTokens.sectionTitle),
+        content: const Text(
+          '将删除全部本机 WAV、sidecar JSON 和索引记录。此操作不可撤销。',
+          style: AppTokens.body,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -82,7 +122,38 @@ class RecordingsPage extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) settings.clearRecordings();
+    if (ok != true || !context.mounted) return;
+    final recordingStore = store;
+    if (recordingStore == null) {
+      _showMessage(context, '录音文件库不可用，未删除任何内容', error: true);
+      return;
+    }
+    final entries = List<RecordingMeta>.of(settings.recordings);
+    final deleted = <RecordingMeta>[];
+    final failures = <String>[];
+    for (final meta in entries) {
+      try {
+        await recordingStore.delete(meta);
+        deleted.add(meta);
+      } catch (error) {
+        failures.add(
+          '${meta.wavFileName ?? meta.frequencyHz.toString()}: $error',
+        );
+      }
+    }
+    if (!context.mounted) return;
+    for (final meta in deleted) {
+      settings.removeRecording(meta);
+    }
+    if (failures.isEmpty) {
+      _showMessage(context, '全部录音文件与索引已删除');
+    } else {
+      _showMessage(
+        context,
+        '部分录音删除失败，失败项索引已保留：${failures.join('；')}',
+        error: true,
+      );
+    }
   }
 
   @override
@@ -109,13 +180,45 @@ class RecordingsPage extends StatelessWidget {
           ),
           body: Column(
             children: [
+              if (playbackError != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(
+                    AppTokens.spacingM,
+                    AppTokens.spacingM,
+                    AppTokens.spacingM,
+                    0,
+                  ),
+                  padding: const EdgeInsets.all(AppTokens.spacingL),
+                  decoration: AppTokens.cardDecoration(),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: AppTokens.danger,
+                        size: AppTokens.iconSizeInlineLg,
+                      ),
+                      const SizedBox(width: AppTokens.spacingM),
+                      Expanded(
+                        child: Text(
+                          '回放失败：$playbackError',
+                          style: AppTokens.body.copyWith(
+                            color: AppTokens.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               _AudioRoutingStatus(radio: radio),
               Expanded(
                 child: recordings.isEmpty
                     ? const EmptyState(
                         icon: Icons.fiber_manual_record_outlined,
                         title: '暂无录音',
-                        message: '真实录制的 .wav 会保存在本机；录制会话结束后，'
+                        message:
+                            '真实录制的 .wav 会保存在本机；录制会话结束后，'
                             '按时间 / 频率 / 模式列在这里。',
                       )
                     : _RecordingList(
@@ -206,11 +309,13 @@ class _RecordingList extends StatelessWidget {
       itemBuilder: (context, i) {
         final r = recordings[i];
         final mhz = (r.frequencyHz / 1e6).toStringAsFixed(4);
-        final canPlay = onPlay != null &&
+        final canPlay =
+            onPlay != null &&
             onStop != null &&
             r.wavFileName != null &&
             r.wavFileName!.isNotEmpty;
-        final isPlaying = playing != null &&
+        final isPlaying =
+            playing != null &&
             playing!.startedAtEpochMs == r.startedAtEpochMs &&
             playing!.frequencyHz == r.frequencyHz;
         return ListTile(
@@ -222,23 +327,40 @@ class _RecordingList extends StatelessWidget {
             color: canPlay ? AppTokens.success : AppTokens.accent,
             size: AppTokens.iconSizeInlineLg,
           ),
-          onTap: canPlay
-              ? () => isPlaying
-                  ? onStop!()
-                  : onPlay!(r)
-              : null,
-          title: Text('$mhz MHz · ${r.mode.toUpperCase()}',
-              style: AppTokens.body),
+          onTap: canPlay ? () => isPlaying ? onStop!() : onPlay!(r) : null,
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$mhz MHz · ${r.mode.toUpperCase()}',
+                  style: AppTokens.body,
+                ),
+              ),
+              if (r.complete == false) ...[
+                const SizedBox(width: AppTokens.spacingS),
+                Text(
+                  '不完整',
+                  style: AppTokens.auxiliary.copyWith(
+                    color: AppTokens.danger,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ],
+          ),
           subtitle: Text(
             '${_fmtTime(r.startedAt)}'
             '${r.note.isEmpty ? '' : ' · ${r.note}'}'
-            '${r.durationMs != null ? ' · ${(r.durationMs! / 1000).round()}s' : ''}',
+            '${r.durationMs != null ? ' · ${(r.durationMs! / 1000).round()}s' : ''}'
+            '${r.complete == false && r.abortedReason != null ? ' · 中断原因：${r.abortedReason}' : ''}',
             style: AppTokens.auxiliary,
           ),
           trailing: IconButton(
             tooltip: '删除',
-            icon: const Icon(Icons.delete_outline,
-                size: AppTokens.iconSizeInlineLg),
+            icon: const Icon(
+              Icons.delete_outline,
+              size: AppTokens.iconSizeInlineLg,
+            ),
             onPressed: () => onDelete(r),
           ),
         );

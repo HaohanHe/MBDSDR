@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """录音库保留策略（P9-4）：规则可解释、dry-run 可预演、执行需确认、不静默删。"""
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 
@@ -71,6 +72,32 @@ def test_apply_requires_explicit_confirmation(tmp_path):
     assert res.data["plan"]["candidates"]
     assert os.path.exists(data)
     entry = lib.load().data["entries"][0]
+    assert entry["state"] == "ok"
+
+
+def test_retention_meta_failure_rolls_back_only_that_entry(
+        tmp_path, monkeypatch):
+    data = make_recording(tmp_path, "batch-meta")
+    meta = os.path.splitext(data)[0] + ".sigmf-meta"
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    set_start_time(lib, entry_id, "2026-01-01T00:00:00+00:00")
+    real_move = shutil.move
+
+    def fail_meta(source, destination, *args, **kwargs):
+        if str(source).endswith(".sigmf-meta"):
+            raise OSError("simulated batch meta move failure")
+        return real_move(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "move", fail_meta)
+    res = lib.apply_retention(RetentionPolicy(max_age_days=30),
+                              confirm=True, now=NOW)
+    assert not res.ok and res.code == "partial_failure"
+    assert res.data["moved"] == []
+    assert res.data["failed"][0]["entry_id"] == entry_id
+    assert os.path.exists(data) and os.path.exists(meta)
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
     assert entry["state"] == "ok"
 
 
@@ -182,6 +209,201 @@ def test_negative_policy_rejected(tmp_path):
     lib = RecordingLibrary(str(tmp_path))
     res = lib.plan_retention(RetentionPolicy(max_total_bytes=-1))
     assert not res.ok and res.code == "bad_param"
+
+
+# ── 单条回收（M4 桌面「删除」入口的内核）────────────────────────────────
+
+def test_trash_entry_requires_confirmation(tmp_path):
+    data = make_recording(tmp_path, "one")
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    res = lib.trash_entry(entry_id)
+    assert not res.ok and res.code == "confirmation_required"
+    assert os.path.exists(data)
+
+
+def test_trash_entry_moves_file_to_trash_and_marks_entry(tmp_path):
+    data = make_recording(tmp_path, "two")
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    res = lib.trash_entry(entry_id, confirm=True, now=NOW,
+                          trash_subdir="manual-test")
+    assert res.ok and res.code == "applied"
+    assert not os.path.exists(data)
+    assert os.path.exists(res.data["to"])
+    assert os.path.dirname(res.data["to"]).replace("\\", "/").endswith(
+        "_trash/manual-test")
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
+    assert entry["state"] == "trashed"
+    assert entry["trash_path"] == res.data["to"]
+    # 默认列表不再显示回收站条目
+    listed = lib.list_entries()
+    assert all(e["entry_id"] != entry_id for e in listed.data["entries"])
+
+
+def test_trash_entry_meta_failure_rolls_back_data(tmp_path, monkeypatch):
+    data = make_recording(tmp_path, "meta-failure")
+    meta = os.path.splitext(data)[0] + ".sigmf-meta"
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    real_move = shutil.move
+
+    def fail_meta(source, destination, *args, **kwargs):
+        if str(source).endswith(".sigmf-meta"):
+            raise OSError("simulated meta move failure")
+        return real_move(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "move", fail_meta)
+    res = lib.trash_entry(entry_id, confirm=True, now=NOW)
+    assert not res.ok and res.code == "io_error"
+    assert os.path.exists(data)
+    assert os.path.exists(meta)
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
+    assert entry["state"] == "ok"
+    assert entry["trash_path"] is None
+
+
+def test_trash_index_failure_does_not_claim_successful_rollback(
+        tmp_path, monkeypatch):
+    data = make_recording(tmp_path, "rollback-report")
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    real_move = shutil.move
+
+    def fail_data_rollback(source, destination, *args, **kwargs):
+        if (str(destination) == data and
+                os.path.basename(str(source)).startswith("rollback-report")):
+            raise OSError("simulated data rollback failure")
+        return real_move(source, destination, *args, **kwargs)
+
+    def fail_write(*args, **kwargs):
+        raise OSError("simulated index write failure")
+
+    monkeypatch.setattr(shutil, "move", fail_data_rollback)
+    monkeypatch.setattr(lib, "_write_doc_unlocked", fail_write)
+    res = lib.trash_entry(entry_id, confirm=True, now=NOW)
+    assert not res.ok and res.code == "io_error"
+    assert "回滚未完成" in res.message
+    assert "已回滚移动" not in res.message
+    assert res.data["rollback_failed"]
+    assert not os.path.exists(data)
+
+
+def test_restore_entry_moves_data_and_meta_back_and_rechecks_state(tmp_path):
+    data = make_recording(tmp_path, "restore-me")
+    meta = os.path.splitext(data)[0] + ".sigmf-meta"
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    original = open(data, "rb").read()
+    trashed = lib.trash_entry(entry_id, confirm=True, now=NOW,
+                              trash_subdir="manual-test")
+    assert trashed.ok
+    trash_data = trashed.data["to"]
+
+    restored = lib.restore_entry(entry_id, confirm=True)
+    assert restored.ok and restored.code == "applied"
+    assert restored.data["from"] == trash_data
+    assert restored.data["to"] == data
+    assert open(data, "rb").read() == original
+    assert os.path.exists(meta)
+    assert not os.path.exists(trash_data)
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
+    assert entry["state"] == "ok"
+    assert entry["trash_path"] is None
+    assert any(r["action"] == "restore_entry"
+               for r in lib.journal().data["records"])
+
+
+def test_restore_entry_refuses_to_overwrite_existing_file(tmp_path):
+    data = make_recording(tmp_path, "conflict")
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    trashed = lib.trash_entry(entry_id, confirm=True, now=NOW)
+    assert trashed.ok
+    with open(data, "wb") as f:
+        f.write(b"user-data")
+
+    res = lib.restore_entry(entry_id, confirm=True)
+    assert not res.ok and res.code == "restore_conflict"
+    assert open(data, "rb").read() == b"user-data"
+    assert os.path.exists(trashed.data["to"])
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
+    assert entry["state"] == "trashed"
+    assert entry["trash_path"] == trashed.data["to"]
+
+
+def test_restore_entry_rolls_back_when_index_write_fails(tmp_path, monkeypatch):
+    data = make_recording(tmp_path, "rollback")
+    meta = os.path.splitext(data)[0] + ".sigmf-meta"
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    trashed = lib.trash_entry(entry_id, confirm=True, now=NOW)
+    assert trashed.ok
+
+    def fail_write(*args, **kwargs):
+        raise OSError("simulated index write failure")
+
+    monkeypatch.setattr(lib, "_write_doc_unlocked", fail_write)
+    res = lib.restore_entry(entry_id, confirm=True)
+    assert not res.ok and res.code == "io_error"
+    assert "已回滚移动" in res.message
+    assert not os.path.exists(data)
+    assert not os.path.exists(meta)
+    assert os.path.exists(trashed.data["to"])
+    assert os.path.exists(os.path.splitext(trashed.data["to"])[0] +
+                          ".sigmf-meta")
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
+    assert entry["state"] == "trashed"
+
+
+def test_restore_entry_requires_confirmation_and_reports_missing_file(tmp_path):
+    data = make_recording(tmp_path, "restore-guards")
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    unconfirmed = lib.restore_entry(entry_id)
+    assert not unconfirmed.ok and unconfirmed.code == "confirmation_required"
+    trashed = lib.trash_entry(entry_id, confirm=True, now=NOW)
+    assert trashed.ok
+    os.remove(trashed.data["to"])
+    os.remove(os.path.splitext(trashed.data["to"])[0] + ".sigmf-meta")
+
+    res = lib.restore_entry(entry_id, confirm=True)
+    assert not res.ok and res.code == "trash_file_missing"
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
+    assert entry["state"] == "trashed"
+    assert entry["trash_path"] == trashed.data["to"]
+
+
+def test_trash_entry_is_idempotent_and_not_found(tmp_path):
+    data = make_recording(tmp_path, "three")
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    assert lib.trash_entry(entry_id, confirm=True, now=NOW).ok
+    again = lib.trash_entry(entry_id, confirm=True, now=NOW)
+    assert not again.ok and again.code == "already_trashed"
+    missing = lib.trash_entry("no-such-id", confirm=True, now=NOW)
+    assert not missing.ok and missing.code == "not_found"
+
+
+def test_trash_entry_missing_file_only_marks_index(tmp_path):
+    """文件已不在：只标记已回收，trash_path 为空，不假装移动过。"""
+    data = make_recording(tmp_path, "four")
+    lib = RecordingLibrary(str(tmp_path))
+    entry_id = lib.add_recording(data).data["entry_id"]
+    os.remove(data)
+    os.remove(os.path.splitext(data)[0] + ".sigmf-meta")
+    res = lib.trash_entry(entry_id, confirm=True, now=NOW)
+    assert res.ok and res.data["to"] == ""
+    entry = next(e for e in lib.load().data["entries"]
+                 if e["entry_id"] == entry_id)
+    assert entry["state"] == "trashed"
+    assert entry["trash_path"] in (None, "")
 
 
 def _days(value):

@@ -9,8 +9,12 @@ NOAA APT / METEOR LRPT 云图解码面板：图像显示区 + 解码控制 + 统
   - NOAA-15/18/19 APT：外部把 AM 解调后的 APT 音频喂给 :meth:`SatelliteImagePanel.feed_audio`；
     面板累积音频，开始/停止解码时调用 ``mbdsdr_ai.noaa_apt_lite.decode_apt``
     （AM 包络→行同步→A/B 通道分离），产出灰度图。
-  - METEOR-M2 LRPT：经 ``mbdsdr_ai.meteor_sat.demodulate_lrpt`` 解调解扰；
-    图像重组尚未完成时返回 None，面板显「等待卫星下行信号」，不造假图。
+  - METEOR-M2 LRPT：QPSK 数字链路，**不能从 APT 音频解码**。2026-11-06 起
+    「开始解码」在该模式下转为选择 complex64 录制 IQ，走与气象云图面板
+    **同一个** ``weather_panel.DecodeWorker(family="meteor")``：
+    ``meteor_sat.demodulate_lrpt`` → 帧约定诊断 → ``compose_visible_image``
+    → PNG。帧首约定未对齐 / 段不全 / 解码失败一律保持空态并写明真实原因，
+    不造假图、不拿半幅图冒充。
   - 解码出的图像保存到 ``~/.mbdsdr/images/``；历史列表可点击回看；可另存 PNG。
 
 红线：
@@ -20,19 +24,22 @@ NOAA APT / METEOR LRPT 云图解码面板：图像显示区 + 解码控制 + 统
 from __future__ import annotations
 
 import os
+import logging
 import sys
 import time
 from typing import List, Optional
+
+logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np  # noqa: E402
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import Qt, QThread, QObject, Signal  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QProgressBar, QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
+    QListWidgetItem, QProgressBar, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 try:
@@ -52,6 +59,9 @@ from tokens import tokens as _tok  # noqa: E402
 
 # 空态文案（测试据此断言面板进入“无数据”状态）。
 SAT_WAIT_TEXT = "等待卫星下行信号"
+# 终态失败文案：解码失败/出图失败时不能再显示「等待」，否则用户会继续
+# 等一台已经失败的卫星。具体原因写在下方 stats_label。
+SAT_FAILED_TEXT = "解码失败（原因见下方状态行）"
 
 SATELLITES = ["NOAA-15 (APT)", "NOAA-18 (APT)", "NOAA-19 (APT)", "METEOR-M2 (LRPT)"]
 
@@ -61,6 +71,9 @@ _IMG_DIR = os.path.expanduser("~/.mbdsdr/images")
 class SatelliteImagePanel(QWidget):
     """卫星云图面板：左侧图像区，右侧控制/统计/历史。"""
 
+    #: feed_audio 在 DemodWorker 线程调用；进度条是 QWidget，只经 Signal 上屏。
+    progress_ready = Signal(int)
+
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._sdr_connected = False
@@ -68,8 +81,12 @@ class SatelliteImagePanel(QWidget):
         self._audio_buf: List[np.ndarray] = []
         self._audio_sr: float = 0.0
         self._current_png: Optional[str] = None
+        self._decode_thread: Optional[QThread] = None
+        self._decode_worker: Optional[QObject] = None
         self._build_ui()
+        self.progress_ready.connect(self.progress.setValue)  # Auto: 同线程同步
         self._load_history()
+        self._on_sat_changed(self.sat_combo.currentText())
 
     # ------------------------------------------------------------------ #
     def _build_ui(self) -> None:
@@ -121,10 +138,37 @@ class SatelliteImagePanel(QWidget):
         self.save_btn.setEnabled(False)
         rl.addWidget(self.save_btn)
 
+        # LRPT 离线 IQ 解码：采样率优先读 SigMF meta，读不到才用这个手动值
+        # （并在状态行写明来源，不把假设值冒充实测值）。
+        sr_row = QHBoxLayout()
+        sr_row.addWidget(QLabel("IQ 采样率:"))
+        self.sr_spin = QDoubleSpinBox()
+        self.sr_spin.setRange(0.1, 20.0)
+        self.sr_spin.setDecimals(3)
+        self.sr_spin.setValue(1.0)
+        self.sr_spin.setSuffix(" MS/s")
+        self.sr_spin.setToolTip(
+            "仅当录制文件没有 SigMF meta 时使用这个手动值")
+        sr_row.addWidget(self.sr_spin)
+        rl.addLayout(sr_row)
+
+        # 入口只留一个：NOAA 时「开始解码」= 音频采集，METEOR 时同一个
+        # 按钮变「选择录制 IQ 解码」。早先同时挂一个独立的 IQ 按钮，
+        # 真机截图里两个入口并排、文案几乎一样，用户不知道点哪个。
         rl.addWidget(QLabel("历史图像:"))
         self.history = QListWidget()
         self.history.setMaximumWidth(220)
+        # 空态说明：光秃秃一个空框既不告诉用户"这里以后会有东西"，也不告诉
+        # 他"现在没有"是怎么回事（无设备 ≠ 没解过图）。
+        self.history_hint = QLabel("还没有解码过图像\n解码完成后会列在这里")
+        self.history_hint.setObjectName("hintLabel")
+        # 顶部对齐：右栏这块高度可能几百像素，垂直居中会把说明甩到框正中，
+        # 离「历史图像」标题两百多像素，看着像两段无关内容。
+        self.history_hint.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        self.history_hint.setContentsMargins(6, 8, 6, 6)
+        self.history_hint.setWordWrap(True)
         rl.addWidget(self.history, 1)
+        rl.addWidget(self.history_hint, 1)
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
@@ -133,6 +177,27 @@ class SatelliteImagePanel(QWidget):
         self.stop_btn.clicked.connect(self.stop_decode)
         self.save_btn.clicked.connect(self._save_current)
         self.history.itemClicked.connect(self._on_history_clicked)
+        # itemActivated = 双击或回车：键盘用户不必用鼠标单击也能预览。
+        self.history.itemActivated.connect(self._on_history_clicked)
+        self.sat_combo.currentTextChanged.connect(self._on_sat_changed)
+        self.sr_spin.valueChanged.connect(self._on_sr_changed)
+
+    # ------------------------------------------------------------------ #
+    def _on_sat_changed(self, text: str) -> None:
+        """模式切换：NOAA = 实时音频采集，METEOR LRPT = 离线 IQ 文件解码。
+
+        LRPT 是 QPSK 数字链路，喂 APT 音频永远解不出来；旧实现让玩家
+        "开始解码→采四分钟音频→停止"最后只得到一句「图像重组待实现」。
+        现在按钮语义随模式变，且离线解码不需要 SDR 在线。
+        """
+        lrpt = str(text).endswith("(LRPT)")
+        self.start_btn.setText("选择录制 IQ 解码" if lrpt else "开始解码")
+        self.sr_spin.setEnabled(lrpt)
+        self._refresh_start_enabled()
+
+    def _on_sr_changed(self, value: float) -> None:
+        self.sr_spin.setToolTip(
+            f"手动 {value:.3f} MS/s；录制文件带 SigMF meta 时优先用 meta 里的值")
 
     # ------------------------------------------------------------------ #
     def set_sdr_connected(self, connected: bool) -> None:
@@ -140,10 +205,20 @@ class SatelliteImagePanel(QWidget):
         self._refresh_start_enabled()
 
     def _refresh_start_enabled(self) -> None:
-        # 无后端时开始按钮置灰，但图像区仍显等待文案（不造假图）。
-        self.start_btn.setEnabled(self._sdr_connected and not self._running)
+        # NOAA 实时音频采集需要后端在线；METEOR LRPT 是离线文件解码，不需要
+        # SDR 连接（但正在跑的解码任务不许重入）。
+        lrpt = self.sat_combo.currentText().endswith("(LRPT)")
+        th = self._decode_thread
+        busy = th is not None and th.isRunning()
+        self.start_btn.setEnabled(
+            (True if lrpt else self._sdr_connected)
+            and not self._running and not busy)
 
     def start_decode(self) -> None:
+        if self.sat_combo.currentText().endswith("(LRPT)"):
+            # 数字链路没有"采音频"这一步：按钮直接转成选录制 IQ 解码。
+            self._choose_iq_decode()
+            return
         if not self._sdr_connected:
             return
         self._running = True
@@ -171,7 +246,127 @@ class SatelliteImagePanel(QWidget):
         self._audio_sr = float(sample_rate)
         # 进度条：按累积时长粗略推进（4min 过境≈100%）
         dur = sum(len(b) for b in self._audio_buf) / max(self._audio_sr, 1.0)
-        self.progress.setValue(min(100, int(dur / 240.0 * 100)))
+        self.progress_ready.emit(min(100, int(dur / 240.0 * 100)))
+
+    # ------------------------------------------------------------------ #
+    # METEOR LRPT 离线 IQ 解码：与气象云图面板共用同一个 DecodeWorker，
+    # 不在这里复制第二份解调/重组实现（第二事实源会静默漂移）。
+    # ------------------------------------------------------------------ #
+    def _iq_sample_rate(self, path: str):
+        """采样率的**唯一**来源判定：SigMF meta 优先，否则用手动值并标出来。
+
+        绝不把手动假设值冒充实测值——状态行会明写来源。
+        """
+        import json
+        meta_path = (path[:-len(".sigmf-data")] + ".sigmf-meta"
+                     if path.endswith(".sigmf-data") else path + ".sigmf-meta")
+        if os.path.isfile(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    sr = float(json.load(f)["global"]["core:sample_rate"])
+                if sr > 0:
+                    return sr, f"SigMF meta {sr / 1e6:.3f} MS/s"
+            except Exception as exc:  # noqa: BLE001（meta 损坏/缺字段 → 诚实降级）
+                # 状态行已明写「文件无有效 SigMF meta」，但「没有 meta」和
+                # 「meta 坏了」在界面上是同一句话——原因留在日志里供排查。
+                logger.warning("SigMF meta 不可用，回退手动采样率：%s | %s: %s",
+                               meta_path, type(exc).__name__, exc)
+        sr = float(self.sr_spin.value()) * 1e6
+        return sr, f"手动输入 {sr / 1e6:.3f} MS/s（文件无有效 SigMF meta）"
+
+    def _choose_iq_decode(self) -> None:
+        th = self._decode_thread
+        if th is not None and th.isRunning():
+            self.stats_label.setText("已有 LRPT 解码任务在跑，等它结束再选文件")
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择 complex64 录制 IQ (Meteor LRPT)", "",
+            "IQ 录制 (*.sigmf-data *.iq *.cfile *.bin *.complex64);;所有文件 (*)")
+        if not path:
+            return
+        sr, sr_note = self._iq_sample_rate(path)
+        os.makedirs(_IMG_DIR, exist_ok=True)
+        out_png = os.path.join(_IMG_DIR, f"meteor_{int(time.time())}_lrpt.png")
+        try:
+            from weather_panel import DecodeWorker
+        except Exception as exc:
+            self.stats_label.setText(
+                f"LRPT 解码器不可用: {type(exc).__name__}: {_clean_exc(exc)}")
+            return
+
+        params = {
+            "family": "meteor", "iq_file": path, "sample_rate": sr,
+            "out_png": out_png, "satellite": "METEOR-M2 (LRPT)",
+        }
+        thread = QThread(self)
+        worker = DecodeWorker(params)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._on_decode_progress)
+        worker.failed.connect(self._on_decode_failed)
+        worker.finished.connect(self._on_decode_result)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(self._on_decode_idle)
+        self._decode_thread = thread
+        self._decode_worker = worker
+        self.image_label.setText(SAT_WAIT_TEXT)
+        self.stats_label.setText(
+            f"解码中: {os.path.basename(path)} | 采样率 {sr_note}")
+        self.progress.setValue(0)
+        self.start_btn.setEnabled(False)
+        thread.start()
+
+    def _on_decode_progress(self, text: str) -> None:
+        self.stats_label.setText(str(text)[:160])
+
+    def _on_decode_failed(self, text: str) -> None:
+        self.image_label.setText(SAT_FAILED_TEXT)
+        self.stats_label.setText(f"LRPT 解码失败: {str(text)[:160]}")
+        self.progress.setValue(0)
+
+    def _on_decode_result(self, res: dict) -> None:
+        png = res.get("png")
+        if res.get("ok") and png and os.path.isfile(png):
+            pix = QPixmap(png)
+            if pix.isNull():
+                self.image_label.setText(SAT_FAILED_TEXT)
+                self.stats_label.setText("LRPT 出图文件无法加载（PNG 损坏）")
+                return
+            self._current_png = png
+            self.image_label.setPixmap(
+                pix.scaled(self.image_label.size(),
+                           Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.save_btn.setEnabled(True)
+            frames = res.get("frames", "—")
+            self.stats_label.setText(
+                f"帧数: {frames}  | 来源: Meteor LRPT 录制 IQ  | "
+                f"分辨率: {res.get('width', '—')}×{res.get('height', '—')}")
+            self.progress.setValue(100)
+            self._load_history()
+            return
+        # 不出图就是不出图：写明真实原因（帧约定未对齐 / 段不全 / 无 CADU），
+        # 绝不补假图、绝不拿半幅图冒充；也不再显示「等待」，那是另一种误导。
+        self.image_label.setText(SAT_FAILED_TEXT)
+        err = str(res.get("error") or "未知原因")
+        self.stats_label.setText(
+            f"未出图（帧数 {res.get('frames', '—')}）: {err[:200]}")
+        self.progress.setValue(0)
+
+    def _on_decode_idle(self) -> None:
+        self._decode_thread = None
+        self._decode_worker = None
+        self._on_sat_changed(self.sat_combo.currentText())
+
+    def closeEvent(self, event) -> None:
+        """解码线程必须在本对象销毁前停住，否则 QThread 析构会崩。"""
+        worker = self._decode_worker
+        if worker is not None and hasattr(worker, "request_stop"):
+            worker.request_stop()
+        th = self._decode_thread
+        if th is not None and th.isRunning():
+            th.quit()
+            th.wait(1500)
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------ #
     def _decode_buffer(self) -> None:
@@ -181,9 +376,12 @@ class SatelliteImagePanel(QWidget):
         audio = np.concatenate(self._audio_buf)
         sat = self.sat_combo.currentText()
         if sat.endswith("(LRPT)"):
-            # METEOR LRPT：图像重组尚未实现，保持空态，不造假图。
-            self.stats_label.setText("METEOR LRPT 解调解扰已接入，图像重组待实现")
-            self.image_label.setText(SAT_WAIT_TEXT)
+            # 不再谎称"图像重组待实现"——重组器在仓库里是有的，真实的坑是
+            # QPSK 数字链路根本不吃 APT 音频。给出可执行入口而不是死胡同。
+            self.stats_label.setText(
+                "METEOR LRPT 是 QPSK 数字链路，不能从 APT 音频解码；"
+                "请点「选择录制 IQ 解码」选 complex64 录制文件")
+            self.image_label.setText(SAT_FAILED_TEXT)
             return
         if not _HAS_APT:
             self.image_label.setText("APT 解码器不可用")
@@ -192,6 +390,7 @@ class SatelliteImagePanel(QWidget):
             result = _apt.decode_apt(audio, self._audio_sr)
         except Exception as e:
             self.stats_label.setText(f"解码失败: {_clean_exc(e)}")
+            self.image_label.setText(SAT_FAILED_TEXT)
             return
         if not result.get("apt_present"):
             lines = result.get("lines_aligned")
@@ -233,13 +432,17 @@ class SatelliteImagePanel(QWidget):
     # ------------------------------------------------------------------ #
     def _load_history(self) -> None:
         self.history.clear()
-        if not os.path.isdir(_IMG_DIR):
-            return
-        files = sorted(
-            [f for f in os.listdir(_IMG_DIR) if f.endswith("_apt.png")],
-            reverse=True)
-        for f in files[:50]:
-            QListWidgetItem(f, self.history)
+        if os.path.isdir(_IMG_DIR):
+            files = sorted(
+                [f for f in os.listdir(_IMG_DIR)
+                 if f.endswith("_apt.png") or f.endswith("_lrpt.png")],
+                reverse=True)
+            for f in files[:50]:
+                QListWidgetItem(f, self.history)
+        # 有图时只留列表，没图时只留说明（两块同占一份高度，不叠着占地方）。
+        has_items = self.history.count() > 0
+        self.history.setVisible(has_items)
+        self.history_hint.setVisible(not has_items)
 
     def _on_history_clicked(self, item: QListWidgetItem) -> None:
         path = os.path.join(_IMG_DIR, item.text())
@@ -252,16 +455,27 @@ class SatelliteImagePanel(QWidget):
             self.save_btn.setEnabled(True)
 
     def _save_current(self) -> None:
+        """把当前云图另存为 PNG；**成败都要在状态行里说人话**。
+
+        2026-11-06：旧实现是 ``except Exception: pass`` —— 写盘失败（目录不存在、
+        权限、磁盘满）时用户看到的仍是上一次的状态文案，会以为已经保存成功。
+        现在成功报目标文件名、失败报目标文件名 + 异常类型，两条都可复核。
+        """
         if not self._current_png or not os.path.exists(self._current_png):
             return
         path, _ = QFileDialog.getSaveFileName(
             self, "保存云图", os.path.basename(self._current_png), "PNG (*.png)")
-        if path:
-            try:
-                from PIL import Image
-                Image.open(self._current_png).save(path)
-            except Exception:
-                pass
+        if not path:
+            return
+        target_name = os.path.basename(str(path))
+        try:
+            from PIL import Image
+            Image.open(self._current_png).save(path)
+        except Exception as exc:
+            self.stats_label.setText(
+                f"保存 PNG 失败: {target_name}（{type(exc).__name__}）")
+            return
+        self.stats_label.setText(f"云图已另存: {target_name}")
 
     # 测试辅助：直接注入已解码结果（不写盘也能验证图像区刷新）。
     def show_decoded_result(self, result: dict, sat: str = "NOAA-19") -> None:

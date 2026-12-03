@@ -27,9 +27,12 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from .geodesy import CoordinateConverter
+from .gnss_environment import uncorrected_error_budget
 
 __all__ = [
     "nav_bits_to_subframes", "subframes_to_ephemeris",
@@ -63,10 +66,10 @@ _TX_PARITY_PREV: Tuple[Tuple[int, int], ...] = (
 #: TLM 前导码 10001011b = 139（十进制），ICD 固定值
 TLM_PREAMBLE = 0b10001011
 
-#: WGS-84 重力常数与地球自转（SI/公开常数值，零容差）
-MU_EARTH = 3.986005e14            # m^3/s^2
+#: GPS ICD 规范值（IS-GPS-200 表 20-IV；值不动，只改名加单位后缀）
+MU_EARTH_M3_S2 = 3.986005e14            # m^3/s^2
 OMEGA_EARTH = 7.2921151467e-5     # rad/s
-C_LIGHT = 299792458.0             # m/s
+C_LIGHT_MPS = 299792458.0             # m/s
 
 #: 子帧结构：10 字 × 30 bit
 WORD_BITS = 30
@@ -321,7 +324,7 @@ def _sat_pos_core(eph: Dict[str, Any], t_s: float) -> np.ndarray:
     a = float(eph["sqrt_a"]) ** 2
     if a <= 0:
         raise ValueError("sqrtA ≤ 0，星历无效")
-    n0 = math.sqrt(MU_EARTH / a ** 3)
+    n0 = math.sqrt(MU_EARTH_M3_S2 / a ** 3)
     n = n0 + float(eph["delta_n_rad_s"])
     tk = float(t_s) - float(eph["toe_s"])
     if tk < -302400.0:
@@ -368,7 +371,7 @@ def ephemeris_sat_pos(eph: Dict[str, Any], t_s: float,
     if a <= 0:
         raise ValueError("sqrtA ≤ 0，星历无效")
     e = float(eph["eccentricity"])
-    n0 = math.sqrt(MU_EARTH / a ** 3)
+    n0 = math.sqrt(MU_EARTH_M3_S2 / a ** 3)
     tk = float(t_s) - float(eph["toe_s"])
     if tk < -302400.0:
         tk += 604800.0
@@ -407,6 +410,8 @@ def pvt_solve(observations: Sequence[Dict[str, Any]],
               max_iter: int = 12,
               conv_m: float = 1e-6,
               resid_floor_m: float = 1e-6,
+              atmosphere: Any = None,
+              t_gpst: Optional[float] = None,
               ) -> Dict[str, Any]:
     """多星伪距 → PVT 迭代最小二乘（收敛判据显式，残差如实输出）。
 
@@ -439,7 +444,18 @@ def pvt_solve(observations: Sequence[Dict[str, Any]],
             raise ValueError("接收机初值与卫星重合，几何矩阵奇异——换初值")
         h_mat = np.concatenate([-los / rng[:, None],
                                 np.ones((len(pr), 1))], axis=1)
-        pred = rng + b
+        dion = np.zeros(len(pr))
+        dtrop = np.zeros(len(pr))
+        if atmosphere is not None:
+            lat_i, lon_i, h_i = CoordinateConverter.ecef_to_llh(*x)
+            for i in range(len(pr)):
+                az, el = CoordinateConverter.satazel(
+                    lat_i, lon_i, los[i] / rng[i])
+                di = atmosphere.iono_delay(lat_i, lon_i, az, el, t_gpst)
+                dt = atmosphere.tropo_delay(lat_i, h_i, el)
+                dion[i] = di if di is not None else 0.0
+                dtrop[i] = dt if dt is not None else 0.0
+        pred = rng + b + dion + dtrop
         resid = pr - pred
         try:
             dx = np.linalg.lstsq(h_mat, resid, rcond=None)[0]
@@ -460,11 +476,26 @@ def pvt_solve(observations: Sequence[Dict[str, Any]],
             continue
         los = sats - x[None, :]
         rng = np.linalg.norm(los, axis=1)
-        final_resid = pr - (rng + b)
+        iono_delays: List[Optional[float]] = []
+        tropo_delays: List[Optional[float]] = []
+        final_dion = np.zeros(len(pr))
+        final_dtrop = np.zeros(len(pr))
+        if atmosphere is not None:
+            lat_f, lon_f, h_f = CoordinateConverter.ecef_to_llh(*x)
+            for i in range(len(pr)):
+                az, el = CoordinateConverter.satazel(
+                    lat_f, lon_f, los[i] / rng[i])
+                di = atmosphere.iono_delay(lat_f, lon_f, az, el, t_gpst)
+                dt = atmosphere.tropo_delay(lat_f, h_f, el)
+                iono_delays.append(di)
+                tropo_delays.append(dt)
+                final_dion[i] = di if di is not None else 0.0
+                final_dtrop[i] = dt if dt is not None else 0.0
+        final_resid = pr - (rng + b + final_dion + final_dtrop)
         return {
             "pos_ecef_m": [float(v) for v in x],
             "clock_bias_m": float(b),
-            "clock_bias_s": float(b) / C_LIGHT,
+            "clock_bias_s": float(b) / C_LIGHT_MPS,
             "converged": True,
             "iterations": it,
             "residual_m": [float(v) for v in final_resid],
@@ -473,6 +504,11 @@ def pvt_solve(observations: Sequence[Dict[str, Any]],
                 np.linalg.inv(h_mat.T @ h_mat)))),
             "history": history,
             "conv_criteria": criteria,
+            "t_gpst": t_gpst,
+            "error_budget": (atmosphere.summary(iono_delays, tropo_delays)
+                             if atmosphere is not None
+                             else uncorrected_error_budget(
+                                 "未注入电离层/对流层环境输入")),
         }
     raise ValueError(
         f"{max_iter} 次迭代未收敛（末步长 {history[-1]['step_m']:.3e} m ≥ "
@@ -617,7 +653,7 @@ def ephemeris_to_nav_bits(eph: Dict[str, Any], tow_count: int = 1,
 # ═══════════════════════════════════════════════════════════
 def register_tool_registry(registry) -> None:
     """注册 GPS 电文/PVT 积木（nav 解码 / 星历解算 / PVT）。"""
-    from .tool_registry import ToolResult, clean_exc
+    from .tool_results import ToolResult, clean_exc
     import json as _json
 
     def _nav_decode(args):

@@ -38,15 +38,18 @@ def test_mag_limit_is_the_same_function_object():
 
 
 @pytest.mark.parametrize("bortle,expected", [
-    (1, 6.5), (2, 6.5), (3, 6.5),
+    (1, 7.2), (2, 6.85), (3, 6.5),
     (4, 6.15), (5, 5.8), (6, 5.45),
     (9, 4.4),
 ])
 def test_mag_limit_values_are_pinned(bortle, expected):
     """锁定裸眼极限口径（Stellarium StelSkyDrawer 同语义）。
 
-    Bortle<=3 恒为 6.5 等，每高一档 -0.35 等。改这些值会同时改变
+    以 Bortle 3 = 6.5 等为基线，每档 -0.35 等，1..9 全程单调
+    （Bortle 1 = 7.2、2 = 6.85、9 = 4.4）。改这些值会同时改变
     「星画不画」与「星点不点得中」两个门，属于科学口径，不许随手调。
+    Bortle 1/2 曾是 6.5（max(0, bortle-3) 截断），三档星数完全相同，
+    2026-11-11 按 P1-46 放开；谁把截断加回来，这里立刻红。
     """
     assert stars.naked_eye_limit_mag(bortle) == pytest.approx(expected)
 
@@ -157,13 +160,42 @@ def test_squelch_has_one_domain_and_one_constant_set():
         -100.0, -20.0, -50.0)
 
 
-def test_control_panel_uses_kernel_squelch_constants():
-    """桌面滑杆的范围/默认值必须取自内核常量，不能写字面量。"""
-    src = (REPO / "desktop" / "control_panel.py").read_text(encoding="utf-8")
-    assert "SQUELCH_MIN_DBFS" in src and "SQUELCH_MAX_DBFS" in src
-    assert "DEFAULT_SQUELCH_DBFS" in src
-    code = _code_only(REPO / "desktop" / "control_panel.py")
-    assert "setRange(-120, 0)" not in code
+@pytest.fixture(scope="module")
+def qapp():
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)
+    yield app
+
+
+def test_control_panel_uses_kernel_squelch_constants(qapp):
+    """桌面滑杆的范围/默认值必须与内核静噪常量逐项一致（控件回读）。
+
+    行为断言：构造真实 ControlPanel，读 squelch_slider 的 min/max/value，
+    再把它设到内核两端确认端点可达（不被别处的范围夹住）。
+    写字面量 -120/0 或别的默认值会在下面的相等断言上当场红。
+    """
+    from control_panel import ControlPanel
+    from mbdsdr_ai.squelch import (
+        DEFAULT_SQUELCH_DBFS, SQUELCH_MAX_DBFS, SQUELCH_MIN_DBFS)
+
+    cp = ControlPanel()
+    try:
+        slider = cp.squelch_slider
+        assert slider.minimum() == int(SQUELCH_MIN_DBFS), (
+            "静噪滑杆下限没跟内核常量走："
+            f"{slider.minimum()} != {int(SQUELCH_MIN_DBFS)}")
+        assert slider.maximum() == int(SQUELCH_MAX_DBFS), (
+            "静噪滑杆上限没跟内核常量走："
+            f"{slider.maximum()} != {int(SQUELCH_MAX_DBFS)}")
+        assert slider.value() == int(DEFAULT_SQUELCH_DBFS), (
+            "静噪滑杆默认值没跟内核常量走："
+            f"{slider.value()} != {int(DEFAULT_SQUELCH_DBFS)}")
+        slider.setValue(int(SQUELCH_MIN_DBFS))
+        assert slider.value() == int(SQUELCH_MIN_DBFS), "下限端点不可达"
+        slider.setValue(int(SQUELCH_MAX_DBFS))
+        assert slider.value() == int(SQUELCH_MAX_DBFS), "上限端点不可达"
+    finally:
+        cp.deleteLater()
 
 
 # ---------------------------------------------------------------------------
@@ -191,6 +223,24 @@ def test_pass_and_visible_elevation_are_named_apart():
     assert default == pytest.approx(PASS_MIN_ALT_DEG)
 
 
+def test_consistency_tool_uses_pass_gate_not_visible_gate():
+    """P-2c：诊断工具的「下一次过境」默认门必须与 next_pass() 同源。
+
+    反证：把 ``check_next_pass_consistency(min_alt=...)`` 默认值改回 5.0，
+    本用例必红（诊断工具会把一次 5° 过境当「下一次过境」去对拍）。
+    """
+    import inspect
+
+    from mbdsdr_ai.sat_consistency import check_next_pass_consistency
+    from mbdsdr_ai.sat_passes import PASS_MIN_ALT_DEG, VISIBLE_MIN_ALT_DEG
+
+    default = inspect.signature(
+        check_next_pass_consistency).parameters["min_alt"].default
+    assert default == pytest.approx(PASS_MIN_ALT_DEG)
+    assert default == pytest.approx(10.0)
+    assert default != pytest.approx(VISIBLE_MIN_ALT_DEG)
+
+
 # ---------------------------------------------------------------------------
 # 3. 跨语言对拍：C++ 侧阈值（tokens.h）与文档记录一致
 # ---------------------------------------------------------------------------
@@ -202,7 +252,8 @@ CPP_EXPECTED = {
     "kDbSpinUpperMin": -40,
     "kDbSpinUpperMax": 20,
     "kDbLowerDefault": -100,
-    "kDbUpperDefault": -20,
+    "kDbViewUpperDefault": -20,   # 默认视窗上限（对齐 Python）
+    "kDbCeilingMax": 0,           # 显示天花板硬上限（0 dBFS，满量程）
     # 两条峰门**分开记账**：显示门 6.0 / 校准门 15.0（见 3b 节）。
     "kPeakRelDb": 6.0,
     "kPeakThresholdDefault": 15.0,
@@ -231,7 +282,8 @@ def test_cpp_tokens_match_documented_values():
     found = {m.group(1): float(m.group(2))
              for m in _INLINE_CONSTEXPR.finditer(text)}
     for name, expected in CPP_EXPECTED.items():
-        assert name in found, f"tokens.h 里找不到 {name}（被改名或移动了？）"
+        assert found.get(name) is not None, \
+            f"tokens.h 里找不到 {name}（被改名或移动了？）"
         assert found[name] == pytest.approx(expected), (
             f"{name} 已从 {expected} 变成 {found[name]}；"
             "跨语言参数表 docs/hardcoded-parameters.md 需同步评审")
@@ -256,10 +308,10 @@ def test_tuning_step_tiers_match_cpp_and_schema():
     assert m, "main_window.cpp 里找不到 kStepValuesHz"
     assert tuple(int(x) for x in re.findall(r"\d+", m.group(1))) == expected
 
-    toks = TOKENS_H.read_text(encoding="utf-8")
     # 旧名 kFreqFineStepHz 是"看起来能用、接上就错 10 倍"的死值，已改为粗调档位。
-    assert "kFreqCoarseStepHz" in toks
-    assert "kFreqFineStepHz" not in toks
+    toks = _tokens_values()
+    assert toks.get("kFreqCoarseStepHz") is not None
+    assert toks.get("kFreqFineStepHz") is None
 
 
 @pytest.mark.skipif(not TOKENS_H.exists(), reason="C++ 源码不在当前检出")
@@ -363,10 +415,16 @@ def test_db_default_range_matches_python_and_keeps_minus50_visible():
     found = {m.group(1): float(m.group(2))
              for m in _INLINE_CONSTEXPR.finditer(
                  TOKENS_H.read_text(encoding="utf-8"))}
-    lo, hi = found["kDbLowerDefault"], found["kDbUpperDefault"]
+    lo, hi = found["kDbLowerDefault"], found["kDbViewUpperDefault"]
     assert (lo, hi) == (-100.0, -20.0), (
         f"C++ 默认 dB 量程应为 -100..-20，实际 {lo:g}..{hi:g}")
     assert lo <= -50.0 <= hi, "-50 dBFS 的常见信号必须落在默认视窗内"
+    # 天花板硬上限是另一个量：0 dBFS（满量程），不是默认视窗上限。
+    # 合并这两者会让显式 setDbRange(-100, 0) 被夹成 -20，-10 dB 峰值越过天花板
+    # 画成纯白（255）而不是色表顶端（229）。
+    ceiling = found["kDbCeilingMax"]
+    assert ceiling == 0.0, f"显示天花板硬上限应为 0 dBFS，实际 {ceiling:g}"
+    assert ceiling > hi, "天花板硬上限必须高于默认视窗上限（0 > -20）"
 
 
 #: 已知且**有意**的跨语言差异（不是 bug，但必须登记）。若某天两侧统一了，
@@ -386,9 +444,10 @@ def test_cross_language_deltas_are_documented():
     if not doc.exists():
         pytest.skip("参数普查文档尚未生成")
     text = doc.read_text(encoding="utf-8")
-    for semantic in CROSS_LANGUAGE_DELTAS:
-        assert semantic in text, (
-            f"跨语言差异「{semantic}」未在 docs/hardcoded-parameters.md 登记")
+    missing = [semantic for semantic in CROSS_LANGUAGE_DELTAS
+               if re.search(re.escape(semantic), text) is None]
+    assert missing == [], (
+        f"跨语言差异未在 docs/hardcoded-parameters.md 登记：{missing}")
 
 
 # ---------------------------------------------------------------------------
@@ -443,15 +502,20 @@ def test_display_gate_and_calibration_gate_are_locked_apart():
     display_h = CPP_SPECTRUM_DISPLAY_H.read_text(encoding="utf-8")
     widget_cpp = CPP_SPECTRUM_WIDGET_CPP.read_text(encoding="utf-8")
     calib_cpp = CPP_CALIBRATION_DIALOG_CPP.read_text(encoding="utf-8")
-    assert "tokens::kPeakRelDb" in display_h, \
+    gates = {
+        "display": set(re.findall(r"tokens::(kPeak\w+)", display_h)),
+        "widget": set(re.findall(r"tokens::(kPeak\w+)", widget_cpp)),
+        "calib": set(re.findall(r"tokens::(kPeak\w+)", calib_cpp)),
+    }
+    assert "kPeakRelDb" in gates["display"], \
         "spectrum_display.h 没有引用显示门（又写回 15 了？）"
-    assert "tokens::kPeakRelDb" in widget_cpp, \
+    assert "kPeakRelDb" in gates["widget"], \
         "峰值自旋框默认值没有引用显示门"
-    assert "tokens::kPeakThresholdDefault" in calib_cpp, \
+    assert "kPeakThresholdDefault" in gates["calib"], \
         "频率校准没有引用校准门"
-    assert "tokens::kPeakThresholdDefault" not in display_h, \
+    assert "kPeakThresholdDefault" not in gates["display"], \
         "显示路径又引用了校准门：两条门被串线了"
-    assert "tokens::kPeakRelDb" not in calib_cpp, \
+    assert "kPeakRelDb" not in gates["calib"], \
         "校准路径引用了显示门：校准会放进纯噪声"
 
     # 注释必须保留「不要合并」的裁定（跨行句子按空白归一后断言）。

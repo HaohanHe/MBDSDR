@@ -311,7 +311,7 @@ python -m pytest -q -s tests/test_network_layer_matrix.py::TestWeakNetworkMatrix
                cond.wait(timeout=max(0.001, deadline - now))
    ```
 
-   该复现的 faulthandler 实抓栈（本机，Python 3.14，2s 超时；线程名已改）：
+   该复现的 faulthandler 实抓栈（本机，Python 3.14，2s 超时；线程名已改）：〔证：`ff13e4ba` — `tests/test_network_layer_matrix.py:1112` — `fanout-deadlock-probe`〕
 
    ```
    Thread 0x000072b4 (most recent call first):
@@ -383,12 +383,12 @@ python tests/network_hotplug_regression.py
 
 | 状态 | 后端事实 | 界面文案（修复后） | 修复前 |
 |---|---|---|---|
-| 连接中 | `connect()` 尚未返回（远端最长 5s） | `连接中 <设备>`（`QApplication.processEvents()` 后可见） | 远端/本地路径**没有**连接中，标签停在上一状态；只有 ai-sdr worker 路径有 |
+| 连接中 | `connect()` 尚未返回（远端最长 5s） | `连接中 <设备>`；先置连接闸门/代次，再由后台嵌套事件循环刷新界面 | 远端/本地路径**没有**连接中，标签停在上一状态；只有 ai-sdr worker 路径有 |
 | 已连接 | `link_state=connected` 且数据年龄 ≤2s | `<设备名>` | 诚实 |
 | 静默超时 5s | `link_state=stale`，`connected=True` | `数据流中断 5.2s（连接仍在）`；状态栏只报一次，附 `link_half_open` | **看不到**：health tick 先看 `error`（stale 会写 error）或 2s 年龄，直接按掉线收尾 |
-| 升级断开 10s | `link_state=disconnected/failed` 或 `connected=False` | `未连接` + `设备已断开：…（错误码 link_reset）（不会自动重连，请点工具栏「连接」重试）` | 已经在 2s 被提前判死，10s 这一刻没有独立文案 |
-| 自动重连中 | 桌面端**未接线** `ReconnectionManager` | 不显示（不伪造） | 同样不存在 |
-| 重连成功 / 放弃 | 只能用户手动点「连接」 | 手动连接成功后回到「已连接」 | 不存在自动成功/放弃 |
+| 升级断开 10s | `link_state=disconnected/failed` 或 `connected=False` | `未连接` + `设备已断开：…（错误码 link_reset）`；曾连到设备且用户未主动断开时显示“正在自动重连”，否则提示手动连接 | 已经在 2s 被提前判死，10s 这一刻没有独立文案 |
+| 自动重连中 | 桌面 `_schedule_sdr_reconnect` 已排定退避 | `正在自动重连（第 n 次，Ns 后）`；退避 1/2/4/8/16/30 秒封顶，插回立即触发 | 旧桌面未接线 |
+| 重连成功 / 放弃 | 自动连接成功或用户主动断开 | 自动成功回到 `已连接`；用户主动断开后不再自动重试；离线模式不碰硬件 | 旧桌面只能手动连接 |
 
 错误码上浮：顶栏在 stale / 断开时显示 `link_half_open` / `link_reset` 等码；
 环形缓冲积压到 `high`（数据还在流、但旧样本会被覆盖）单独提示
@@ -403,22 +403,257 @@ python tests/network_hotplug_regression.py
 
 反证：删除 `_on_health_tick` 里的 `if link == "stale"` 分支后，
 `test_stale_is_visible_not_disconnected` 立刻红，实际标签是 `FakeSDR |`（仍在冒充
-已连接）；恢复分支后 6 条全绿。
+已连接）；恢复分支后 6 条全绿（2026-11-13 于 `97fc5fc8` 复跑 `tests/test_link_state_visibility.py` → 7 passed；「6 条」是当时指向的子集，现整文件 7 条）。
 
 ### 重连策略实测（桌面 vs 库层）
+
+> **历史结论（2026-11-13，已被 2026-11-26 桌面常在线实现取代）**：下面“断了就放弃”“桌面未接线”只描述当时状态。当前桌面在曾连到设备且用户未主动断开时持续退避重连，插回立即触发；见 `docs/limitations-register.md` 附 N。库层 91 秒上限仍只属于 `ReconnectionManager`，不是当前桌面重连策略。
 
 桌面端没有把 `ReconnectionManager` 接到 `MainWindow`（`grep ReconnectionManager
 desktop/` 无命中），所以真实策略是**断了就放弃**：自动重试 0 次、间隔 N/A、不会
 自动恢复、也不会自动误连。`tests/test_link_state_visibility.py::test_no_auto_reconnect_policy`
 把这条现状钉死。
 
-库层（若将来接线）用假后端实测：
+库层（若将来接线）用假后端实测（**修复前**的原始行为；修复后见下面两小节）：
 
 | 场景 | 实测数字 | 结论 |
 |---|---|---|
 | ① 对端彻底不回来 | 6 次，时刻 0.505/1.513/3.524/7.527/15.537/31.575s，间隔 1/2/4/8/16s，放弃总耗时 61.60s | 有上限，不会永远转圈 |
-| ② 3s 后回来 | 第 3 次（3.52s）恢复；频率 100MHz、采样率 2.4MHz、增益 30dB 恢复；**解调模式 NFM→WFM 未恢复** | 自动恢复；模式不保持（`_restore_settings` 未下发 `demod_mode`） |
+| ② 3s 后回来 | 第 3 次（3.52s）恢复；频率 100MHz、采样率 2.400 MS/s、增益 30dB 恢复；**解调模式 NFM→WFM 未恢复** | 自动恢复；模式不保持（`_restore_settings` 未下发 `demod_mode`） |
 | ③ 回来但换了设备 | 首连即成功，`device_id=dev-B`，仍把 100MHz 设置下发到陌生设备 | **会误连**；无设备身份校验 |
 
 场景 ②/③ 是库层行为，桌面端当前根本不会自动走到那里；报告里不得把它当成
 桌面体验。真机/真实网络仍未验证。
+
+#### 库层两处收口（2026-11-06）
+
+- **解调模式恢复**：`_restore_settings` 之前只下发频率/采样率/增益，实测场景 ②
+  重连后 NFM 掉回 WFM。现在补下发 `set_demod_mode`，断言在
+  `tests/test_reconnection.py::test_disconnect_then_reconnect_restores_settings`。
+- **设备身份校验**：断开前抓拍 `device_id / serial_number / sn`，重连成功后逐字段
+  比对；同一字段前后都读到且不一致 → **不下发任何设置、不重启音频、不回调
+  `on_reconnected`**，`last_error` 写明「断开前 A / 现在 B」，直接 `gave_up`
+  （`test_reconnect_does_not_apply_settings_to_a_different_device`）。
+  任一侧读不到身份就不判定，避免把「不知道」写成「换了设备」
+  （`test_reconnect_without_identity_does_not_false_positive`）。
+- 桌面端**未接线**自动重连，以上两条只是库层能力，不是桌面体验。
+
+#### 91 秒不能干等：取消入口与界面文案（库层）
+
+重试期间 `snapshot()` 新增 `hint` / `worst_case_s` 两个字段：
+
+| 字段 | 含义 | 默认值 |
+|---|---|---|
+| `worst_case_s` | 退避合计 + 每次 connect 典型超时（5s） | **91.0s**（61 + 6×5） |
+| `hint` | 只在 `retrying` 态非空：`正在重试（第 N/6 次，Xs 后重试；最坏约 91 秒放弃，可点 × 立即停止）` | 重试态 |
+
+`cancel()`（界面「× 停止」的入口）**立刻停**：
+
+- 退避等待被唤醒，**下一次 `connect` 不再发起**（用例断言取消后 `connect_calls` 冻结）；
+- 状态直接转 `gave_up`、`last_error="用户取消重连"`，并回调一次 `on_give_up` 让按钮置灰；
+- 若此刻正卡在某次 `connect` 的硬超时里，最坏要等这次 connect 返回（≤5s），之后不再有任何重试。
+
+**保持不变**：音频仍是停止态（取消不会自动重启）；后端对象不被关闭（不替用户关别人的连接）；
+设置快照保留到下次 `retry_now()` 为止（`retry_now()` 走 `start()`，会重置快照与计数）。
+
+桌面端不适用这条等待：桌面没有接线自动重连，断线即刻显示
+「设备已断开：…（不会自动重连，请点工具栏「连接」重试）」，用户不会遇到 91s 倒计时
+（`desktop/main_window.py`，该文件由操作逻辑线持有，本线未改）。
+
+#### 身份比对：半侧可读不判定
+
+断开前只读到 `serial_number`、重连后只读到 `device_id`（互相缺一侧）时，
+两个字段从未在同一侧同时出现 → **不判定**，照常恢复设置。
+用例 `test_identity_half_side_readable_is_not_a_mismatch` 钉住；
+反证：把「任一侧缺失就不判」改成「缺失当空串比较」，该用例立刻红，日志为
+`重连后的设备身份不匹配（device_id：断开前 ，现在 dev-C）`。
+
+#### 桌面「断了就放弃」：保留策略的理由与代价
+
+策略保留：桌面不接 `ReconnectionManager`，断线后停在「未连接」，用户必须手点
+顶栏「连接」。理由：
+
+1. **不替用户做设备决策**：拔插 USB / 停远端服务通常需要用户到现场处理；
+   自动重连会和用户操作抢时序（刚放弃又连上、刚连上又被拔）。
+2. **不伪造进度**：没有自动重试就不显示「正在重连…」，六状态表第 5 行如实为空。
+3. **身份校验刚落地、未真机验证**：先接线等于把新判据放进未经真机验证的路径。
+
+代价（明说）：
+
+- **库层最坏 91s 才拿到结论**：6 次退避合计 61s，另加最多 6×5s 建连超时。
+  桌面不走这条路径，所以用户看到的是立即的「设备已断开」（见六状态表第 4 行）。
+- **设备恢复后不会自己回来**：必须手动点「连接」，不点就一直停在「未连接」。
+- **手动重连不等于自动恢复**：断开前的解调模式/频率是否在手动路径上保留，
+  桌面未实测，本表**不写**「会自动恢复」。
+
+### 跨端实时硬件状态（2026-11-26）
+
+`GET /status` 的 `mbdsdr.desktop-status/1` 信封在既有站址/SDR 配置字段上新增实时硬件事实：
+
+- `sdr.connected/stalled/last_read_reason/last_update_utc/reconnect` 来自主窗当前 `_active_sdr_backend`，不是“配置过 rtl_tcp”或进程内另一个控制器的旧状态；`rtl_tcp/lease_active/lease` 仍只表示授权配置。
+- `gnss.connected/fix/port/satellites/hdop/antenna/last_update_utc/reason` 来自主窗当前 GNSS 监视器；`connected=true, fix=false` 只表示在线搜星，不表示定位有效。
+- GNSS 经纬度/海拔不进入 `/status` 的 `gnss` 段；站址仍走既有 `station` 字段与配对鉴权，不新增未鉴权硬件端点。
+- 无实时快照、快照读取失败或形状错误时，`sdr/gnss` 为 `null`，`missing` 明确列出 `sdr.live`/`gnss` 或具体错误；不得回退成 `connected=true`。
+
+真实硬件探针 `D:/mbdsdr/output/realtime_gateway_status_1126.json` 验证：启动后 SDR/GNSS 在线且 GNSS 有 fix；模拟 SDR 掉线后排定重连并恢复；恢复前后 `/status` 均 HTTP 200、`missing=[]`，GNSS 状态不含坐标。Android 15 模拟器装机 `D:/mbdsdr/output/mobile_realtime_status_acceptance_1126.json` 进一步验证：配对后自动刷新，暂停网关监听后旧摘要标“未联网·上次结果”，恢复后自动清除 stale 且无需重新配对。探针与截图未记录 token 或真实坐标。
+
+## 9. 接入层四矩阵终局表（2026-11-06，HEAD `fc1f8076`）
+
+同一 HEAD 串行跑完四条矩阵，跑前/跑后 `git rev-parse --short HEAD` 均为 `fc1f8076`
+（无并发提交漂移）。全部断言由命令复跑得出（E2），原始输出落
+`D:\mbdsdr\tmp\access_matrix_20261106\final_m*.txt`（未入库）。
+
+```powershell
+$env:MBDSDR_NO_HW='1'; $env:MBDSDR_OFFLINE='1'; $env:MBDSDR_NULL_AUDIO='1'
+$env:PYTHONPATH='d:\mbdsdr\MBDSDR'
+python -m pytest tests\test_network_layer_matrix.py::TestRtlTcpMatrix -q -s
+python -m pytest tests\test_network_layer_matrix.py::TestSpyServerMatrix -q -s
+python tests\network_hotplug_regression.py
+python -m pytest tests\test_backend_reconnect_stress.py -q
+python -m pytest tests\test_reconnection.py tests\test_reconnection_e2e.py tests\test_reconnect_zero_freq.py -q
+```
+
+| 矩阵 | 子项 | 判定 | 关键数字 | 复跑命令 | 归因桶 |
+|---|---|---|---|---|---|
+| M1 rtl_tcp | 正常断开→重连（3 轮） | PASS | 发现 `0.000s`（EOF）；TCP socket 基线 `1`→3 轮后 `1`；生产者线程 `1`；进程句柄 `324→372`（+48 为首次建链触发 `scipy.signal` 惰性导入的一次性加载，**不是逐轮增长**）；`4 passed in 4.38s` | `pytest tests/test_network_layer_matrix.py::TestRtlTcpMatrix -q -s` | — |
+| M1 rtl_tcp | 后端进程被杀→重启 | PASS | 发现 `0.000s`（reset）；重启后首帧正常（1024 点 complex64） | 同上 `TestRtlTcpMatrix` | — |
+| M1 rtl_tcp | 源停顿 / 半速源 | PASS | stale `0.510s`（`idle=0.5s`）；`rate_ratio=0.30`；`gap_events=1`；`dropped=665,791` | 同上 `TestRtlTcpMatrix` | — |
+| M1 rtl_tcp | 半开连接（服务死、TCP 活） | PASS | stale `0.509s`、硬判 `1.019s`（`idle=0.5s`） | 同上 `TestRtlTcpMatrix` | — |
+| M2 SpyServer | 正常断开 / 进程被杀 / 半开 | PASS | 发现 `0.000s`（EOF / reset）；半开 stale `0.514s`、硬判 `1.027s`（`idle=0.5s`）；握手 `1024B` vs rtl_tcp `12B`；`4 passed in 3.43s` | `pytest tests/test_network_layer_matrix.py::TestSpyServerMatrix -q -s` | — |
+| M3 热插拔 | `usb-unplug` 真机拔线 | **SKIP** | `MBDSDR_NO_HW=1`，拔线需人工；本机三路注入全不通（详见 L61） | `python tests/network_hotplug_regression.py` | **环境**（无管理员/无 VM/`usbipd` 未装），已登记 L61 |
+| M3 热插拔 | `port-switch` 换端口 | PASS | `0.120s`；connect→首帧 `0.042s / 0.021s`，两条首帧均 1024 点 complex64 | `python tests/network_hotplug_regression.py` | — |
+| M3 热插拔 | `backend-crash` 进程被杀 | PASS | `0.112s`；`detect=0.000s`（reset），终态 `disconnected` | `python tests/network_hotplug_regression.py` | — |
+| M3 热插拔 | `half-open` 半开 | PASS | `20.088s`；rtl stale `5.016s`/硬判 `10.031s`，spy `5.006s`/`10.018s`（基准 2×idle=10.0s，容差 +0.9s）；summary `PASS=3 FAIL=0 SKIP=1` | `python tests/network_hotplug_regression.py` | — |
+| M3 热插拔 | 假 USB 10 轮拔插/重连 | PASS | `2 passed in 4.90s`；修正基线后 10 轮句柄 `+0`、线程 `+0`、11 支假棒全部 closed | `pytest tests/test_backend_reconnect_stress.py -q` | — |
+| M4 重连 | 库层重试/恢复/身份校验/取消/零频 | PASS | `18 passed in 3.63s`（含 `_restore_settings` 恢复 `demod_mode`、换设备不下发、半侧可读不判定、`cancel()` 冻结 `connect_calls`） | `pytest tests/test_reconnection.py tests/test_reconnection_e2e.py tests/test_reconnect_zero_freq.py -q` | — |
+
+**失败归因**：终局跑 **FAIL=0**；唯一非 PASS 是 M3 `usb-unplug` 的 `SKIP`，归
+**环境**桶（物理拔线在本机无法程序化注入，产品缺陷与测试取法均不成立），
+登记在 `docs/limitations-register.md` L61，人工复跑步骤见下。
+
+### M3 `usb-unplug` 人工复跑步骤（约 3–5 分钟）
+
+前置（两项都干净才动手，禁止假定设备空闲）：
+
+```powershell
+Get-Process | Where-Object { $_.ProcessName -match 'rtl|sdr|gqrx|hdsdr|MBDSDR' } |
+  Select-Object Id,ProcessName
+Get-PnpDevice -InstanceId 'USB\VID_0BDA&PID_2832\77771111153705700' | Select-Object Status
+rtl_test -t        # 期望枚举到 1 支，且无 LIBUSB_ERROR_IO/-3（-3 表示被别的进程占着）
+```
+
+| 步骤 | 操作 | 该看什么 | 记录 |
+|---|---|---|---|
+| 1 基线 | 记录插入态；`rtl_test -t` + 产品界面连接并出频谱 | 枚举数应为 `1`；频谱有帧、状态“已连接” | 时间戳、枚举数、首帧是否出数 |
+| 2 拔线 | 物理拔掉 USB，**不要关任何进程** | 界面状态依次：正常 → `stale`（数据旧）→ `断开`；库层日志出现 `EOF`/`reset` 类断开原因 | 拔线时刻、进入 stale 的秒数、进入断开的秒数 |
+| 3 拔后 | `rtl_test -t`；再点一次“连接” | 枚举数应为 `0`；连接必须失败并**明确报错**（不得显示“已连接”或空转） | 枚举数、错误文案原文、耗时 |
+| 4 插回 | 重新插入并等 5 s，再 `rtl_test -t` | 枚举数回到 `1`；PnP `Status=OK` | 枚举数、时刻 |
+| 5 重连 | 插回后等待桌面自动重连；若用户主动断开则需手动点“连接” | 连接成功 → 首帧在 1 s 内到达；首帧为 1024 点 complex64 且非全零 | 自动/手动路径、首帧耗时、首帧是否非零 |
+| 6 收尾 | 关闭连接，复查步骤 0 的两条命令 | 无残留进程；设备可被新句柄打开 | 空进程列表、可重开 |
+
+**判定标准（全满足才算 PASS）**：
+
+1. 拔线后 **≤10 s** 进入“断开”（stale 应更早出现，约 2 s 量级；超过 10 s 记 FAIL 并附日志）；
+2. 断开期间界面**不得**仍显示“已连接/正在出数”，不得有幽灵“已连接”；
+3. 拔线后枚举数 `0`、插回后 `1`；插回后点连接能在 **1 s 内**出首帧且非全零；
+4. 失败路径必须给出可读错误（`LIBUSB_ERROR_IO`/设备不存在类文案），不许静默。
+
+**证据留存**：拔线/插回时刻、上述各秒数、错误文案原文、日志片段；写入
+`docs/evidence/`（`.txt`/`.json`，按 §2 第 9 条白名单）并把结论登记到 L61
+（当前 E4-with-procedure；跑通后按 E2 补哈希与命令）。
+
+**已定位的产品缺陷（不计入矩阵 FAIL）**：M4 首次运行（同 HEAD）在 teardown 打印过
+`RuntimeError: libshiboken: Internal C++ object (SatTrackPanel) already deleted`。
+独立夹具已稳定复现（**未 show 的面板 10/10 次报错**；已 show 的 0/10），根因是
+`desktop/sat_track_panel.py:79` 的 `QTimer.singleShot(0, self._apply_narrow_defaults)`
+**未绑定 receiver 生命周期**，对象销毁后回调到已删除的 C++ 对象（第 218 行
+`self.window()`）。修法与验收/反证见
+[`docs/pending-patches/2026-11-06-desktop-satpanel-timer-after-delete.md`](pending-patches/2026-11-06-desktop-satpanel-timer-after-delete.md)，
+owner：UI 操作逻辑线（本线未改产品代码）。
+
+**与 5 号基线修正的关系**：性能线若把 `import scipy.signal` 提前到启动阶段，
+只是把这次一次性加载从“首次建链”挪到“启动”；本测试的基线取法（热身建一次链后
+采样）在预热前后**都成立**，逐轮“基线+2”的断言不变——**预热不影响该判定**。
+
+## 10. 幽灵「已连接」审计（2026-11-12，HEAD `463a83be`）
+
+问题：源已半开 / 对端进程被杀 / stale 超时之后，状态机与 UI 是否仍可能显示
+「已连接 / 在线」。**结论：网络两种来源不会；本地 RTL 存在一个首帧前的盲窗，
+已定位到具体代码门，判为产品缺陷并出补丁计划（本线不改代码）。**
+
+### 10.1 三条 UI 事实源（只有这三处会写「已连接」）
+
+| 位置 | 文案 | 依据 | path:line |
+|---|---|---|---|
+| 主状态位 | `<设备名>` / `数据流中断 x.xs（连接仍在）` | `_show_link_degraded` / `_restore_link_display` | `desktop/main_window.py:8728-8765` |
+| 连接标签 | `状态: <设备名>` / `状态: 数据流中断（连接仍在）` | 同上 | `desktop/main_window.py:8740,8762` |
+| 星象仪浮层 | `SDR 已连接` / `数据流中断` / `SDR 未连接` | `_link_degraded` + backend/pipeline 是否为空 | `desktop/main_window.py:3318-3358` |
+
+判据阈值（`desktop/main_window.py:53-58`）：`HEALTH_POLL_MS=1000`、
+`DATA_STALE_S=2.0`、`DATA_LOST_S=10.0`、`HEALTH_GRACE_S=3.0`。
+网络后端自身另有：`idle_timeout=5.0` → 第 1 次超时 `stale`（5s）、
+连续 `_STALE_ESCALATE_AFTER=2` 次 → 硬判断开并关 socket（10s）
+（`mbdsdr_ai/rtltcp_client.py:119-122,361-379`、`mbdsdr_ai/spyserver_client.py:101,315-330`）。
+
+### 10.2 状态迁移表（事件 → 状态 → UI 文案 → 是否幽灵）
+
+**本地 RTL（USB，`RTLSDRBackend`）**
+
+| 触发事件 | 状态机结果 | UI 文案 | 幽灵？ | 证据 |
+|---|---|---|---|---|
+| 源半开（设备还在、不再出数，读未返回） | 后端不写 `stale`（`_ring_read` 只在读返回空/异常时记账：`mbdsdr_ai/sdr_backend.py:2138-2160`）；UI 靠数据年龄在 2s 降级（`:8818-8822`） | `数据流中断 x.xs（连接仍在）` | 否（**前提：本段连接出过至少一帧**） | 代码路径 + 阈值 |
+| 对端被杀（= USB 拔出） | `read_samples` 抛异常 → `_mark_link_lost` → `connected=False, link_state=disconnected`（`:2140-2143,2171-2176`）；桌面随后按常在线策略排定重连 | 先显示“设备已断开”；曾连到设备且用户未主动断开时显示“正在自动重连（第 n 次，Ns 后）” | 否 | 代码路径；真机拔线由 §9 人工步骤验证 |
+| stale 超时之后 | 本地后端无 stale 阶梯；UI 在 `age>10s` 时硬判（仅当后端不报 `link_state`，`:8814-8817`） | `设备已断开：超过 10.0s 未收到 IQ 数据（数据流中断）` | 否（出过帧时） | 代码路径 |
+| **连接成功但一帧都没出 + 原生读永久阻塞** | `_health_has_data=False` → `_on_health_tick` 第 2 行直接 `return`（`:8795-8797`），**宽限期检查（`:8798`）永远走不到**；`read_failed` 也发不出来（`desktop/receive_pipeline.py:152-167` 依赖 `read_fn` 返回） | 一直 `已连接`；星象仪浮层 `SDR 已连接` | **是（盲窗，无上限）** | **实测**：真实 `_on_health_tick` + 最小 harness（见 10.4）场景 1/4 |
+
+> 为什么“原生读永久阻塞”成立：pyrtlsdr 的同步 `read_bytes` 走
+> `rtlsdr_read_sync`（libusb 同步传输，无超时参数），设备句柄在但不出数时
+> 可以永不返回。这是**唯一**能绕过 `read_failed` 的形态；网络来源有 socket
+> 超时，必定返回 `None`，走不到这个盲窗。
+
+**rtl_tcp（`RtlTcpBackend`）**
+
+| 触发事件 | 状态机结果 | UI 文案 | 幽灵？ | 证据 |
+|---|---|---|---|---|
+| 源半开（TCP 活着、不再发字节） | 第 1 次 `socket.timeout` → `STATE_STALE`（`rtltcp_client.py:361-366`）→ 生产者写 `status.link_state="stale"`（`sdr_backend.py:2153-2157`） | ≤2s：`数据流中断 x.xs（连接仍在）`；≤5s：同文案（age 由 UI 计） | 否 | `test_network_layer_matrix.py::TestRtlTcpMatrix::test_half_open_after_kill_reports_within_n_seconds`（本轮 8 passed / 19.06s） |
+| 对端进程被杀 | `recv` 得 `b''`/RST → `disconnected`（`:380-392`） | 下一拍（≤1s）：`设备已断开：…` | 否 | 同上 `test_server_process_killed_detected_fast` |
+| stale 超时之后 | 连续 2 次空闲 → 硬判断开并关 socket（`:367-379`，默认 10s） | `设备已断开：连续 10s 未收到任何数据（判定为半开连接…）` | 否 | 同上 `test_slow_source_and_stall_exposes_stale_gap_and_rate` |
+
+**SpyServer（`SpyServerBackend`）**
+
+| 触发事件 | 状态机结果 | UI 文案 | 幽灵？ | 证据 |
+|---|---|---|---|---|
+| 源半开 | 第 1 次超时 → `STATE_STALE`（`spyserver_client.py:315-320`）→ `status.link_state=stale`（`:630-633`） | 同 rtl_tcp | 否 | `TestSpyServerMatrix::test_spyserver_half_open_reported_within_n_seconds` |
+| 对端进程被杀 | `disconnected`（`:325-330,636-640`） | `设备已断开：…` | 否 | `test_spyserver_process_killed_then_half_open` |
+| stale 超时之后 | 连续 2 次 → 关 socket 硬判（`:321-330`） | `设备已断开：连续 10s 未收到任何数据…` | 否 | 同上 |
+
+### 10.3 复跑命令
+
+```powershell
+$env:MBDSDR_NO_HW='1'; $env:MBDSDR_OFFLINE='1'; $env:PYTHONPATH='d:\mbdsdr\MBDSDR'
+python -m pytest tests\test_network_layer_matrix.py::TestRtlTcpMatrix `
+                 tests\test_network_layer_matrix.py::TestSpyServerMatrix -q
+# 2026-11-12 实测：8 passed in 19.06s（HEAD 463a83be）
+```
+
+本地 RTL 的「拔线 / 半开」只能人工：按 §9 的 M3 `usb-unplug` 六步执行；
+「连接成功但零帧 + 读阻塞」无法程序化注入（需要 libusb 同步读永不返回），
+其判定证据是下节的真实方法实测。
+
+### 10.4 盲窗实测（真实 `_on_health_tick`，不渲染 UI）
+
+最小 harness 只提供该方法早退门之前会碰的属性；状态读取仍调产品实现
+`MainWindow._backend_status_facts`。宽限期设为 `now-100s`（模拟连接很久）。
+
+| 场景 | `_health_has_data` | 后端 status | 真实方法调用记录 |
+|---|---|---|---|
+| 1 一帧未出 | False | `connected` / `age=None` | **（空）直接 return** |
+| 2 出过帧 | True | `connected` / `age=30s` | `[('degraded', 30.0, '')]` |
+| 3 出过帧 | True | `stale` / `age=6s` | `[('degraded', 6.0, '')]` |
+| 4 一帧未出 | False | **`disconnected`** / `connected=False` | **（空）直接 return** |
+
+场景 4 说明盲窗不只是“不降级”，连后端**已经明确说断开**也不会被健康轮询接住
+（此时只能靠 `read_failed`，而它恰恰是阻塞读时发不出来的那条路）。
+
+补丁计划：[`docs/pending-patches/2026-11-12-desktop-first-frame-blind-window.md`](pending-patches/2026-11-12-desktop-first-frame-blind-window.md)，
+owner：UI 操作逻辑线（`desktop/main_window.py` 在其手里）。

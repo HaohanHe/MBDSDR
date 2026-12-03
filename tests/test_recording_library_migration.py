@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 import numpy as np
@@ -25,6 +26,122 @@ def make_recording(root, name, *, n=8, sr=1.0e6):
     rec.write(np.ones(n, dtype=np.complex64))
     assert rec.close()
     return str(root / (name + ".sigmf-data"))
+
+
+def test_export_preserves_index_created_during_copy(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    lib = RecordingLibrary(str(src))
+    lib.add_recording(make_recording(src, "racer"))
+    foreign = (b'{"format_version":1,"revision":7,"entries":'
+               b'[{"entry_id":"other-writer","path":{"kind":"relative",'
+               b'"value":"other.wav"},"state":"ok"}]}')
+    real_copy = shutil.copy2
+    wrote = []
+
+    def copy_then_write(source, destination, *args, **kwargs):
+        result = real_copy(source, destination, *args, **kwargs)
+        if not wrote:
+            wrote.append(True)
+            (dst / "library.json").write_bytes(foreign)
+        return result
+
+    monkeypatch.setattr(shutil, "copy2", copy_then_write)
+    res = lib.export_to(str(dst))
+    assert not res.ok and res.code == "dest_not_empty"
+    assert (dst / "library.json").read_bytes() == foreign
+    assert not list(dst.rglob("*.sigmf-data"))
+
+
+def test_export_index_failure_rolls_back_and_retry_keeps_entry(
+        tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    lib = RecordingLibrary(str(src))
+    entry_id = lib.add_recording(make_recording(src, "retryable")).data[
+        "entry_id"]
+    real_write = RecordingLibrary._write_doc_unlocked
+
+    def fail_dest_write(self, doc):
+        if os.path.realpath(self.root) == os.path.realpath(str(dst)):
+            raise OSError("simulated destination index failure")
+        return real_write(self, doc)
+
+    monkeypatch.setattr(RecordingLibrary, "_write_doc_unlocked",
+                        fail_dest_write)
+    first = lib.export_to(str(dst))
+    assert not first.ok and first.code == "io_error"
+    assert not (dst / "library.json").exists()
+    assert not list(dst.rglob("*.sigmf-data"))
+
+    monkeypatch.setattr(RecordingLibrary, "_write_doc_unlocked", real_write)
+    second = lib.export_to(str(dst))
+    assert second.ok and len(second.data["exported"]) == 1
+    loaded = RecordingLibrary(str(dst)).load()
+    assert [e["entry_id"] for e in loaded.data["entries"]] == [entry_id]
+
+
+def test_export_rejects_directory_junction_into_source(tmp_path):
+    if os.name != "nt":
+        pytest.skip("Windows directory junction reproducer")
+    root = tmp_path / "src"
+    root.mkdir()
+    data = make_recording(root, "junction-source")
+    alias = tmp_path / "alias"
+    made = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(alias), str(root)],
+        capture_output=True, text=True)
+    if made.returncode != 0:
+        pytest.skip(f"directory junction unavailable: {made.stderr.strip()}")
+    try:
+        lib = RecordingLibrary(str(root))
+        res = lib.export_to(str(alias))
+        assert not res.ok and res.code in (
+            "bad_param", "overlapping_destination")
+        assert not (root / "library.json").exists()
+        assert os.path.exists(data)
+    finally:
+        os.rmdir(alias)
+
+
+def test_export_copy_failure_leaves_no_partial_library(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    lib = RecordingLibrary(str(src))
+    lib.add_recording(make_recording(src, "a"))
+    lib.add_recording(make_recording(src, "b"))
+    real_copy = shutil.copy2
+
+    def fail_second(source, destination, *args, **kwargs):
+        if os.path.basename(source) == "b.sigmf-data":
+            raise OSError("simulated copy failure")
+        return real_copy(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copy2", fail_second)
+    res = lib.export_to(str(dst))
+    assert not res.ok and res.code == "partial_failure"
+    assert not (dst / "library.json").exists()
+    assert not list(dst.rglob("*.sigmf-data"))
+    assert (src / "a.sigmf-data").exists()
+    assert (src / "b.sigmf-data").exists()
+
+
+def test_export_refuses_overlapping_destination(tmp_path):
+    root = tmp_path / "lib"
+    root.mkdir()
+    lib = RecordingLibrary(str(root))
+    lib.add_recording(make_recording(root, "safe"))
+
+    same = lib.export_to(str(root))
+    assert not same.ok and same.code == "bad_param"
+    for dest in (root / "nested", root.parent):
+        res = lib.export_to(str(dest))
+        assert not res.ok and res.code == "overlapping_destination"
+        assert not (dest / "library.json").exists()
+    assert (root / "safe.sigmf-data").exists()
 
 
 def test_export_copies_files_and_index_is_usable(tmp_path):

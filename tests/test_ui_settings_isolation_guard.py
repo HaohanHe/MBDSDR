@@ -28,9 +28,12 @@ tests/test_ui_settings_isolation_guard.py
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_ui_settings_isolation_guard.py -v
 """
 import hashlib
+import json
 import os
+import stat
 import subprocess
 import sys
+import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -73,14 +76,33 @@ def _dir_listing(path: str):
 def _run_pytest_subprocess(targets, extra_env=None):
     env = dict(os.environ)
     env["QT_QPA_PLATFORM"] = "offscreen"
-    env.setdefault("MBDSDR_TEST_LOCK", "0")   # 子进程单跑一个用例，不抢全局锁
+    # 子会话不能靠 `MBDSDR_TEST_LOCK=0` 放行：那会把「绕锁碰 Qt」的机检本身
+    # 一起关掉（检查判定的是「有没有拿着锁碰 Qt」，不是「跟父会话抢同一把
+    # 锁」）。给它一把**自己的**锁：父会话持不持锁都不影响子会话，检查照跑。
+    env.pop("MBDSDR_TEST_LOCK", None)
+    lock_path = _child_lock_path()
+    env.setdefault("MBDSDR_TEST_LOCK_PATH", lock_path)
     if extra_env:
         env.update(extra_env)
-    proc = subprocess.run(
-        [sys.executable, "-m", "pytest", *targets, "-q", "-p", "no:cacheprovider"],
-        cwd=_ROOT, env=env, capture_output=True, text=True, timeout=600,
-    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", *targets, "-q",
+             "-p", "no:cacheprovider"],
+            cwd=_ROOT, env=env, capture_output=True, text=True, timeout=600,
+        )
+    finally:
+        try:
+            os.remove(lock_path)
+        except OSError:
+            pass
     return proc
+
+
+def _child_lock_path():
+    """子会话专属的 Qt 测试锁文件（与父会话、其他会话都不共用）。"""
+    fd, path = tempfile.mkstemp(prefix="mbdsdr-child-qt-", suffix=".lock")
+    os.close(fd)
+    return path
 
 
 # 代表性 UI 用例：星象仪形态切换 + 三栏比例（前者是污染源，后者是受害者）。
@@ -181,3 +203,145 @@ def test_redirected_appdata_writes_only_to_temp_dir(tmp_path):
         "重定向写盘仍改到了真实配置（说明某处绕开了 %APPDATA%）")
     assert _dir_listing(REAL_DIR) == before_dir, (
         "重定向写盘仍在真实 %APPDATA%/mbdsdr 里留下了文件")
+
+
+#: 反证探针（文件名不以 test_ 开头，全量收集不会把它当正式用例）。
+_PROBE = os.path.join(_ROOT, "tests", "_pollution_probe",
+                      "pollutes_real_config.py")
+
+
+def test_real_config_is_write_protected_in_session(tmp_path):
+    """反证写保护：会话期间真实配置只读，故意写一次必须当场失败。
+
+    归因不靠事后猜：写入失败发生在写入者进程里，谁写谁红。
+    """
+    real = tmp_path / "realdir"
+    real.mkdir()
+    target = real / "desktop_settings.json"
+    original = b'{"record_dir": ""}\n'
+    target.write_bytes(original)
+    proc = _run_pytest_subprocess(
+        [f"{_PROBE}::test_write_to_real_config_is_refused"],
+        extra_env={"MBDSDR_SETTINGS_DIR": str(real)})
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, (
+        f"真实配置没被写保护（写入成功了）：\n{text[-3000:]}")
+    assert target.read_bytes() == original, "写保护没生效，内容被改了"
+    assert os.access(target, os.W_OK), (
+        "会话结束没有恢复原属性（用户文件被永久设成只读）")
+
+
+def test_tmp_only_write_passes(tmp_path):
+    """阴性对照：只写 tmp_path 的用例必须绿，证明守卫不是「永远红」。"""
+    real = tmp_path / "realdir"
+    real.mkdir()
+    proc = _run_pytest_subprocess(
+        [f"{_PROBE}::test_writes_tmp_only"],
+        extra_env={"MBDSDR_SETTINGS_DIR": str(real)})
+    assert proc.returncode == 0, (
+        f"只写临时目录的用例被误伤（永远红的守卫等于没有）：\n"
+        f"{(proc.stdout + proc.stderr)[-3000:]}")
+
+
+def test_session_backup_restores_overwritten_content(tmp_path):
+    """反证还原：绕过写保护整份覆盖后，会话结束必须按**内容备份**逐字节还原。
+
+    守卫只存 sha256 时只能证明「变了」；用户真实配置 2026-11-13 被探针覆盖
+    后能逐字节找回，靠的是别人留下的副本。这里钉住「会话自己就留副本、自己
+    就还原」，不再依赖运气。
+    """
+    real = tmp_path / "realdir"
+    real.mkdir()
+    target = real / "desktop_settings.json"
+    original = b'{"record_dir": "", "frequency_hz": 98000000}\n'
+    target.write_bytes(original)
+    proc = _run_pytest_subprocess(
+        [f"{_PROBE}::test_overwrites_existing_real_config"],
+        extra_env={"MBDSDR_SETTINGS_DIR": str(real)})
+    text = proc.stdout + proc.stderr
+    assert proc.returncode != 0, (
+        f"绕过写保护覆盖配置后兜底守卫没红：\n{text[-3000:]}")
+    assert "[mbdsdr-guard]" in text, (
+        f"不是配置守卫判的红（可能是别的原因）：\n{text[-3000:]}")
+    assert target.read_bytes() == original, (
+        "会话结束没有按备份还原被覆盖的真实配置："
+        f"now={target.read_bytes()!r}")
+
+
+def test_lock_bypass_constructing_qapp_is_red(tmp_path):
+    """反证绕锁机检：``MBDSDR_TEST_LOCK=0`` + 构造 QApplication 必须当场判红。
+
+    锁存在的理由就是「同一时刻只有一个进程碰 Qt 全局态」；绕锁还去建窗口
+    等于拆了刹车踩油门。这里把锁路径指到 tmp_path，确保本机没有别的会话
+    持锁，判定条件与真实并发时一致。
+    """
+    lock_path = tmp_path / "qt_test.lock"
+    proc = _run_pytest_subprocess(
+        [f"{_PROBE}::test_creates_qapplication_without_lock"],
+        extra_env={"MBDSDR_TEST_LOCK": "0",
+                   "MBDSDR_TEST_LOCK_PATH": str(lock_path)})
+    text = proc.stdout + proc.stderr
+    assert proc.returncode != 0, (
+        f"绕锁下构造 QApplication 却没被判红：\n{text[-3000:]}")
+    assert "[mbdsdr-lock]" in text, (
+        f"不是绕锁机检判的红：\n{text[-3000:]}")
+    assert "test_creates_qapplication_without_lock" in text, (
+        f"机检红了但没点名用例：\n{text[-3000:]}")
+
+
+def _load_conftest_module():
+    """按文件路径加载 tests/conftest.py，只为取内部函数做单元级反证。
+
+    不注册成 pytest 插件（模块级 hook 函数只有 conftest 加载器会认），
+    所以不会重复接管线；也正因为如此，测试里改它的模块级状态是安全的。
+    """
+    import importlib.util
+    path = os.path.join(_ROOT, "tests", "conftest.py")
+    spec = importlib.util.spec_from_file_location("_mbdsdr_conftest_unit", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_write_protection_survives_concurrent_sessions(tmp_path):
+    """两个 pytest 会话并存：先退出的那个不许拆保护，也不许把只读留成永久。
+
+    现场：6+ 个会话并发跑全量。旧实现看到「文件此刻只读」就记成用户原值，
+    于是先退出的会话一收尾就把属性改回可写——另一个会话剩下的时间里真实
+    配置又变成可写的；反过来，最后一个会话也会把别人上的只读当成用户设置
+    而永远不还原。保护装了却有时效窗口，等于没装。
+    """
+    mod = _load_conftest_module()
+    root = tmp_path / "snaps"
+    root.mkdir()
+    mod._REAL_CONFIG_BACKUP_ROOT = str(root)
+
+    target = tmp_path / "desktop_settings.json"
+    target.write_text("{}", encoding="utf-8")
+    # 另一个**活着的**会话先上了只读；它的记录里写着「用户原值 = 可写」。
+    # pid 用本进程（活着），文件名与本次会话自己的标记不同，故算「别的会话」。
+    foreign = root / "write-protection-999999.json"
+    foreign.write_text(json.dumps({
+        "pid": os.getpid(),
+        "entries": {"path": {"path": str(target), "readonly": False}},
+    }), encoding="utf-8")
+    os.chmod(target, stat.S_IREAD)
+
+    mod._REAL_CONFIG_GUARD = {"path": str(target), "bm_path": None, "gui_path": None}
+    mod._protect_real_config()
+    assert mod._REAL_CONFIG_GUARD["write_protected"]["path"]["readonly"] is False, (
+        "把别的会话设的只读当成了用户原值：收尾时会提前拆保护，或永久保留只读")
+
+    mod._unprotect_real_config()
+    assert not os.access(target, os.W_OK), (
+        "另一个会话还在跑，先退出的会话却把写保护拆了（中间窗口可写）")
+
+    # 另一个会话退出后，最后一个会话收尾必须按继承的原属性还原成可写。
+    foreign.unlink()
+    mod._REAL_CONFIG_GUARD = {
+        "path": str(target), "bm_path": None, "gui_path": None,
+        "write_protected": {"path": {"path": str(target), "readonly": False}},
+    }
+    mod._unprotect_real_config()
+    assert os.access(target, os.W_OK), (
+        "最后一个会话退出后没有把属性还原，用户文件被永久设成只读")

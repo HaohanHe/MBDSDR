@@ -19,12 +19,17 @@ MBDSDR AI 内核 - FM 广播自动搜台
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass, asdict
 from typing import Callable, List, Optional, Dict, Any
 
 import numpy as np
+
+from .corrupt_evidence import write_reason
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -75,6 +80,12 @@ def _carrier_strength(iq: np.ndarray, sample_rate: float,
     两者之差即为信号强度（高于噪声底多少 dB）。
 
     要求 sample_rate > 3 * channel_bw，否则带外区域不足，退化为全谱中位数。
+
+    口径注意：信道取**均值**、带外取**中位数**，所以纯噪声的读数不是 0 dB，
+    而是均值/中位数之比 = 1/ln2 ≈ **+1.6 dB**（2026-11-17 实测：16k 点、
+    1 MS/s 下 20 次复高斯噪声读数 1.5/1.6/1.7 dB）。这意味着
+    ``carrier_threshold_db=2.0`` 实际只比纯噪声高约 0.4 dB——阈值是相对
+    这个噪声基线而言的，不要按「0 dB = 无信号」理解。
     """
     n = len(iq)
     if n < 16:
@@ -111,12 +122,19 @@ def _carrier_strength(iq: np.ndarray, sample_rate: float,
     return round(strength_db, 1), round(noise_db, 1)
 
 
+# 运行时立体声探测口径（扫描用启发式，只决定 stereo 标志）。
+# 此值不适用于硬件验收：scripts/hw_acceptance/ring3_demod_audio.py 用
+# PILOT_SNR_MIN_DB=10 dB、PILOT_FREQ_TOL_HZ=±300 Hz 做合格/不合格判定。
+PILOT_DETECT_BAND_HZ = 500.0
+PILOT_DETECT_SNR_DB = -18.0
+
+
 def _detect_pilot_19k(iq: np.ndarray, sample_rate: float,
-                       threshold_db: float = -18.0) -> tuple:
+                       threshold_db: float = PILOT_DETECT_SNR_DB) -> tuple:
     """检测 FM 复合基带中的 19kHz 立体声导频。
 
     返回 (stereo: bool, pilot_snr_db: float)。
-    流程：正交鉴频 -> mpx -> 19kHz ±500Hz 带通能量 vs mpx 总能量。
+    流程：正交鉴频 -> mpx -> 19kHz ±PILOT_DETECT_BAND_HZ 带通能量 vs mpx 总能量。
     无 scipy 时用 FFT 掩码做带通。
     """
     n = len(iq)
@@ -132,11 +150,12 @@ def _detect_pilot_19k(iq: np.ndarray, sample_rate: float,
     if m < 64:
         return False, None
 
-    # FFT 带通：19kHz ±500Hz
+    # FFT 带通：19kHz ±PILOT_DETECT_BAND_HZ
     freqs = np.fft.rfftfreq(m, 1.0 / sample_rate)
     spec = np.fft.rfft(mpx * np.hanning(m))
     power = np.abs(spec) ** 2
-    pilot_mask = (freqs >= 18500.0) & (freqs <= 19500.0)
+    pilot_mask = ((freqs >= 19000.0 - PILOT_DETECT_BAND_HZ)
+                  & (freqs <= 19000.0 + PILOT_DETECT_BAND_HZ))
     if not np.any(pilot_mask):
         return False, None
     pilot_pwr = float(np.sum(power[pilot_mask]))
@@ -353,17 +372,103 @@ def self_test() -> Dict[str, Any]:
 PRESETS_DIR = os.path.expanduser("~/.mbdsdr")
 PRESETS_FILE = os.path.join(PRESETS_DIR, "fm_presets.json")
 
+#: 最近一次读/写失败的人话说明（None = 正常）；供 UI 取来提示用户。
+_LAST_ERROR: Optional[str] = None
+#: 损坏文件的备份路径（None = 未损坏或备份失败）。
+_CORRUPT_BACKUP: Optional[str] = None
+#: 损坏且备份失败时拒绝写盘：此时写新文件会覆盖唯一证据。
+_SAVE_BLOCKED = False
+
+
+@dataclass(frozen=True)
+class PresetState:
+    """预设加载状态的只读快照（见 :func:`preset_state`）。"""
+    last_error: Optional[str]
+    corrupt_backup: Optional[str]
+    save_blocked: bool
+
+
+def preset_state() -> "PresetState":
+    """返回预设加载状态的只读快照。
+
+    界面与测试只读这一个入口，不再直接摸 ``_LAST_ERROR`` /
+    ``_CORRUPT_BACKUP`` / ``_SAVE_BLOCKED``；状态只能由
+    :func:`load_presets` / :func:`save_presets` 的真实路径改写。
+    """
+    return PresetState(_LAST_ERROR, _CORRUPT_BACKUP, _SAVE_BLOCKED)
+
+
+def presets_last_error() -> Optional[str]:
+    """返回上一次预设读/写失败的人话原因（正常时为 None）。"""
+    return preset_state().last_error
+
+
+def backup_corrupt_presets(path: str) -> Optional[str]:
+    """把损坏的预设文件改名成 ``*.corrupt-时间戳``，返回备份路径。
+
+    只改名不删除：原件字节必须原样留在备份里，后续写新文件才不会吞掉证据。
+    改名失败返回 None，调用方据此拒绝写盘。
+
+    这是损坏留证的**公共接缝**：测试模拟「备份失败」时替换本函数返回
+    ``None``，不再改模块私有名。预设的状态访问器（``_LAST_ERROR`` /
+    ``_CORRUPT_BACKUP`` / ``_SAVE_BLOCKED``）不在本接缝范围内。
+    """
+    backup = f"{path}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+    try:
+        os.replace(path, backup)
+    except OSError as exc:
+        logger.error("FM 预设损坏文件备份失败：%s（%s）", path, exc)
+        return None
+    return backup
+
+
+def _fallback_corrupt(reason: str) -> Dict[str, Any]:
+    """损坏文件：备份原件、留人话错误；备份失败则禁止后续写盘。"""
+    global _LAST_ERROR, _CORRUPT_BACKUP, _SAVE_BLOCKED
+    _CORRUPT_BACKUP = backup_corrupt_presets(PRESETS_FILE)
+    _SAVE_BLOCKED = _CORRUPT_BACKUP is None
+    _LAST_ERROR = (
+        f"FM 预设读取失败（{reason}）：{PRESETS_FILE}；"
+        f"原文件已备份为 {_CORRUPT_BACKUP or '（备份失败）'}，"
+        "本次按空预设启动"
+    )
+    # 备份已成功 → 才写理由；理由写失败只记日志，备份与启动都不受影响。
+    if _CORRUPT_BACKUP:
+        write_reason(_CORRUPT_BACKUP, _LAST_ERROR, logger)
+    logger.warning("FM 预设文件不可用（%s）；备份=%s", reason,
+                   _CORRUPT_BACKUP or "（备份失败）")
+    return {"stations": [], "last_scan": None, "updated_at": None}
+
 
 def load_presets() -> Dict[str, Any]:
-    """加载 ~/.mbdsdr/fm_presets.json，不存在则返回空结构。"""
+    """加载 ~/.mbdsdr/fm_presets.json，不存在则返回空结构。
+
+    文件损坏时先备份原件再按空预设返回；备份失败则禁止后续保存，
+    绝不让「下一次保存」把唯一证据整文件覆盖掉。
+    """
+    global _LAST_ERROR, _CORRUPT_BACKUP, _SAVE_BLOCKED
     if not os.path.exists(PRESETS_FILE):
+        _LAST_ERROR = None
+        _CORRUPT_BACKUP = None
+        _SAVE_BLOCKED = False
         return {"stations": [], "last_scan": None, "updated_at": None}
     try:
         with open(PRESETS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data
-    except Exception:
+    except FileNotFoundError:
+        # 探测后被别处删掉：不是损坏，别备份别拦保存。
+        _LAST_ERROR = None
+        _CORRUPT_BACKUP = None
+        _SAVE_BLOCKED = False
         return {"stations": [], "last_scan": None, "updated_at": None}
+    except (ValueError, OSError) as exc:
+        return _fallback_corrupt(f"{exc.__class__.__name__}：{exc}")
+    if not isinstance(data, dict):
+        return _fallback_corrupt(f"顶层不是对象（{type(data).__name__}）")
+    _LAST_ERROR = None
+    _CORRUPT_BACKUP = None
+    _SAVE_BLOCKED = False
+    return data
 
 
 def save_presets(stations: List[Dict[str, Any]], scan_meta: Optional[Dict] = None) -> str:
@@ -371,8 +476,17 @@ def save_presets(stations: List[Dict[str, Any]], scan_meta: Optional[Dict] = Non
 
     stations: [{freq_mhz, strength_db, stereo, active, name?}]
     scan_meta: 可选的扫描元信息（范围、时间等）。
-    返回保存的文件路径。
+    返回保存的文件路径；损坏且未能备份时返回空串并拒绝写入。
     """
+    global _LAST_ERROR
+    if _SAVE_BLOCKED:
+        _LAST_ERROR = (
+            f"FM 预设未保存：{PRESETS_FILE} 已损坏且备份失败；"
+            "为避免覆盖唯一证据，本次不写入。"
+            "请检查目录权限或手动移走该文件后重试"
+        )
+        logger.error("FM 预设保存被拒绝（损坏文件未能备份）：%s", PRESETS_FILE)
+        return ""
     os.makedirs(PRESETS_DIR, exist_ok=True)
     data = {
         "stations": stations,

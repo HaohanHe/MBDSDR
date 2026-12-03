@@ -137,10 +137,10 @@ def test_panel_hint_renders_failure_code(qapp, monkeypatch, isolated_profile,
 def test_status_bar_renders_failure_code(monkeypatch, tmp_path, case):
     """状态栏走同一条链路：真实 tracker 失败 → MainWindow 只渲染失败文案。"""
     import mbdsdr_ai.sat_tracker as st_mod
-    from mbdsdr_ai import orbit
+    from mbdsdr_ai import net_policy
     from mbdsdr_ai.sat_tracker import SatelliteTracker
 
-    monkeypatch.setattr(orbit, "_network_disabled", lambda: False)
+    monkeypatch.setattr(net_policy, "network_disabled", lambda: False)
     if case == "parse_failure":
         monkeypatch.setattr(st_mod, "_bounded_requests_get",
                             _resp_opener("这不是 TLE\n<garbage> 数据损坏\n"))
@@ -164,11 +164,18 @@ def test_status_bar_renders_failure_code(monkeypatch, tmp_path, case):
             self.flags = flags
 
     class _Panel:
-        def populate_satellites(self, names):
+        def populate_satellites(self, names, tier_badges=None):
             self.names = list(names)
+            self.badges = dict(tier_badges or {})
 
-        def set_tle_date(self, date_str):
+        def set_tle_date(self, date_str, age_days=None, tier=None):
             self.date = date_str
+            self.age_days = age_days
+
+        def invalidate_passes(self):
+            # 真实面板有这个方法（sat_track_panel.py）：TLE 变了，旧过境列表
+            # 必须作废。替身只补状态，不替生产逻辑兜底。
+            self.invalidated = getattr(self, "invalidated", 0) + 1
 
     class _Holder:
         pass
@@ -178,9 +185,32 @@ def test_status_bar_renders_failure_code(monkeypatch, tmp_path, case):
     holder.sat_track_panel = _Panel()
     holder._status = _Status()
     holder.statusBar = lambda: holder._status
+    # 新接口把「日期 + 陈旧档位」合成一次推送（MainWindow._refresh_sat_panel）；
+    # 这里把真实实现绑到 holder 上，保持对拍对象仍是真实链路。
+    holder._refresh_sat_panel = (
+        lambda sats=None: MainWindow._refresh_sat_panel(holder, sats))
+
+    # P3 后刷新跑在后台线程：worker emit、UI 槽渲染。这里用"先收 payload
+    # 再手动回槽"模拟 QueuedConnection，保持断言对象仍是最终状态栏文案。
+    sent = []
+
+    class _QueuedSignal:
+        def emit(self, payload):
+            sent.append(payload)
+
+    holder._tle_update_thread = None
+    holder._tle_update_result = _QueuedSignal()
 
     from desktop.main_window import MainWindow
     MainWindow._on_update_sat_tle(holder)
+    worker = holder._tle_update_thread
+    assert worker is not None, "TLE 刷新没起后台线程"
+    worker.join(3.0)          # 假 opener 立即返回，worker 可能已收尾
+    assert not worker.is_alive()
+    assert len(sent) == 1, "后台线程没有把结果发回 UI"
+    MainWindow._on_tle_update_result(holder, sent[0])
+    assert holder.sat_track_panel.invalidated == 1, (
+        "TLE 已变但过境缓存没作废（倒计时会继续按旧星历走）")
     text = holder._status.msg
     _assert_failure_copy(text, case)
 
@@ -214,12 +244,12 @@ def test_dead_band_note_has_one_source_across_panel_tooltip_sdr(
     """
     from mbdsdr_ai.new_spacetime_timeline import SatellitePass
     from desktop.new_spacetime_panel import NewSpacetimePanel
-    from mbdsdr_ai.tle_integrity import accuracy, band_note
+    from mbdsdr_ai.tle_integrity import accuracy, band_note, tracking_policy
 
     expected = _dead_note()
     assert expected == band_note("dead", 365.0)
 
-    # 1) 面板提示区：只贴数据层原文
+    # 1) 面板提示区：只贴数据层原文（档位判定读 policy，不再比较 tle_tier）
     panel = NewSpacetimePanel()
     try:
         p = SatellitePass(
@@ -227,7 +257,8 @@ def test_dead_band_note_has_one_source_across_panel_tooltip_sdr(
             max_time=None, max_elevation=0.0, max_azimuth=0.0,
             set_time=None, set_azimuth=0.0, duration_sec=0.0,
             tle_age_days=365.0, tle_tier="dead", tle_tier_label="失效",
-            accuracy_risk="unusable", accuracy_note=expected)
+            accuracy_risk="unusable", accuracy_note=expected,
+            policy=tracking_policy({"tier": "dead", "age_days": 365.0}))
         lines = panel._pass_warning_lines([p], {})
         assert lines and lines[-1].endswith(expected), lines
     finally:

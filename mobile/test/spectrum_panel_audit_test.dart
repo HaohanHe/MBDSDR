@@ -9,6 +9,7 @@
 // 用内存 FakeRadioApi（实现 RadioApi），不触碰真实网络。
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -145,6 +146,23 @@ class _PanelRadio extends ChangeNotifier implements RadioApi {
   void resumeScan() {}
 }
 
+/// 已连接 fake：可注入单帧，用于状态栏读数来源断言。
+class _ConnectedPanelRadio extends _PanelRadio {
+  final StreamController<SpectrumFrame> _frames =
+      StreamController<SpectrumFrame>.broadcast();
+
+  void addFrame(SpectrumFrame frame) => _frames.add(frame);
+
+  @override
+  Stream<SpectrumFrame> get spectrumStream => _frames.stream;
+
+  @override
+  void dispose() {
+    _frames.close();
+    super.dispose();
+  }
+}
+
 Widget _wrap(_PanelRadio radio) => MaterialApp(
       debugShowCheckedModeBanner: false,
       home: Scaffold(
@@ -260,6 +278,36 @@ void main() {
     expect(normalColor, Colors.transparent);
   });
 
+  testWidgets('状态栏读数带来源后缀（设定值/实测峰值/设备报告）', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final radio = _ConnectedPanelRadio();
+    radio.status = ConnectionStatus.connected;
+    radio.autoGain = false;
+    await tester.pumpWidget(_wrap(radio));
+    await tester.pump();
+
+    // 无帧：RSSI 空态原样「—」，不叠来源后缀。
+    expect(find.text('RSSI —'), findsOneWidget);
+
+    radio.addFrame(SpectrumFrame(
+      db: Float64List.fromList(<double>[-80.0, -40.0]),
+      centerFreqHz: 145e6,
+      sampleRateHz: 2.048e6,
+      fftSize: 2,
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    // 数值本身仍按原格式断言；来源只是后缀。
+    expect(find.text('145.000000 MHz（设定值）'), findsOneWidget);
+    expect(find.text('RSSI -40.0 dBFS（实测峰值）'), findsOneWidget);
+    expect(find.text('2.048 MS/s（设备报告）'), findsOneWidget);
+    expect(find.text('增益 20.0 dB（设备报告）'), findsOneWidget);
+  });
+
   testWidgets('hero 大频率读数为 medium 字重且不裁切', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -269,11 +317,49 @@ void main() {
     await tester.pumpWidget(_wrap(radio));
     await tester.pump();
 
-    final readout = tester.widget<Text>(
-      find.textContaining('145.0000 MHz'),
+    // 频率读数精度由页面决定（曾从 4 位改到 6 位），这里只认"数值 + MHz"，
+    // 不把小数位数写死——否则产品调精度就把审美守卫误判成失败。
+    final heroText = find.byWidgetPredicate(
+      (w) => w is Text && RegExp(r'^145\.0+ MHz$').hasMatch(w.data ?? ''),
     );
+    final readout = tester.widget<Text>(heroText);
     expect(readout.style?.fontWeight, AppTokens.weightMedium);
     expect(readout.style?.fontSize, AppTokens.freqReadout.fontSize);
+  });
+
+  testWidgets('竖屏主操作置顶、宽屏仍在底部（连接按钮可达性）', (tester) async {
+    // 竖屏（390×844）：控制面板只分到半屏高，主操作置顶，
+    // 未连接时不必先滚过整列禁用滑杆才能点到「连接」。
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final radio = _PanelRadio();
+    await tester.pumpWidget(_wrap(radio));
+    await tester.pump();
+
+    final connect = find.text('连接 127.0.0.1:1234');
+    final hero = find.byWidgetPredicate(
+      (w) => w is Text && RegExp(r'^145\.0+ MHz$').hasMatch(w.data ?? ''),
+    );
+    expect(connect, findsOneWidget, reason: '有 host 时主操作应为「连接 host:port」');
+    expect(hero, findsOneWidget);
+    expect(
+      tester.getTopLeft(connect).dy,
+      lessThan(tester.getTopLeft(hero).dy),
+      reason: '竖屏主操作应在面板顶部、hero 读数之上',
+    );
+
+    // 宽屏（1000×800）：布局保持原状，主操作仍在底部。
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pumpWidget(_wrap(radio));
+    await tester.pump();
+    expect(connect, findsOneWidget);
+    expect(
+      tester.getTopLeft(connect).dy,
+      greaterThan(tester.getTopLeft(hero).dy),
+      reason: '宽屏主操作保持底部位置',
+    );
   });
 
   testWidgets('hero 频率读数触控热区 ≥ touchMin(44) 且可命中', (tester) async {
@@ -285,7 +371,9 @@ void main() {
     await tester.pumpWidget(_wrap(radio));
     await tester.pump();
 
-    final readout = find.textContaining('145.0000 MHz');
+    final readout = find.byWidgetPredicate(
+      (w) => w is Text && RegExp(r'^145\.0+ MHz$').hasMatch(w.data ?? ''),
+    );
     expect(readout, findsOneWidget);
 
     // 包裹读数的 GestureDetector 即触控热区；其渲染高度应 ≥ 44。

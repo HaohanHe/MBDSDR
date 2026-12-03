@@ -51,10 +51,6 @@ def _as_float(img: Array) -> Array:
     return img.astype(np.float64, copy=False)
 
 
-def _is_uint8(img: Array) -> bool:
-    return img.dtype == np.uint8
-
-
 def _prepare(img: Array) -> Tuple[Array, bool]:
     """统一把输入归一化到 [0,1] 浮点工作区间。
 
@@ -725,7 +721,7 @@ def register_tool_registry(registry) -> None:
     """
     def _handler(args: Dict[str, Any]):
         import json as _json
-        from mbdsdr_ai.tool_registry import ToolResult
+        from mbdsdr_ai.tool_results import ToolResult
 
         try:
             # 输入图像：支持 2D/3D list（JSON）或文件路径

@@ -26,6 +26,10 @@ MBDSDR 新时空 —— 卫星过境时间线 / 授时状态 / 频率-轨道关�
 """
 
 import math
+try:
+    from .gmst import gmst_rad_iau1982
+except ImportError:  # 扁平导入（部分脚本直挂 mbdsdr_ai 目录）
+    from gmst import gmst_rad_iau1982
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Any, Tuple
@@ -40,9 +44,16 @@ except ImportError:  # sgp4 属 satellite 可选依赖组；缺失时用到才�
 
 # TLE 新鲜度分级（与 orbit/sat_passes 同一口径，不另立阈值）
 try:
-    from .tle_integrity import freshness, accuracy
+    from .tle_integrity import freshness, accuracy, tracking_policy
 except ImportError:  # 脚本 / 直接运行时
-    from tle_integrity import freshness, accuracy  # type: ignore
+    from tle_integrity import freshness, accuracy, tracking_policy  # type: ignore
+
+# 过境网格唯一事实源：粗扫/细扫步长与细扫实现都来自 sat_passes（P1-13）。
+# 本模块不再私藏一套「网格点当峰值」的算法——面板与 AI 必须同网格。
+try:
+    from . import sat_passes as _sat_passes
+except ImportError:  # 脚本 / 直接运行时
+    import sat_passes as _sat_passes  # type: ignore
 
 
 def _require_sgp4() -> None:
@@ -50,6 +61,25 @@ def _require_sgp4() -> None:
         raise ImportError(
             "sgp4 未安装：过境时间线需要它（pip install sgp4，"
             "或 pip install 'mbdsdr_ai[satellite]'）")
+
+
+def _resolve_sampling_step(step_sec: Optional[float]) -> float:
+    """过境粗扫步长：缺省/非法值一律回落 ``sat_passes.PASS_COARSE_STEP_S``。
+
+    本模块不再自藏「30 秒」字面量——粗扫步长是 P1-13 的单一事实源。
+    ``0``（除零）/ 负数 / NaN / Inf 会让 ``hours*3600/step`` 抛异常或退化
+    成 1 步，这里统一按缺省处理，不把畸形输入变成无结果的空列表。
+    """
+    if step_sec is None:
+        return float(_sat_passes.PASS_COARSE_STEP_S)
+    try:
+        value = float(step_sec)
+    except (TypeError, ValueError):
+        return float(_sat_passes.PASS_COARSE_STEP_S)
+    if not math.isfinite(value) or value <= 0:
+        return float(_sat_passes.PASS_COARSE_STEP_S)
+    return value
+
 
 # 复用 new_spacetime 里已经写好的授时 / GNSS 解析能力（解耦：不依赖 TLE 模块）
 try:
@@ -75,7 +105,9 @@ except ImportError:  # 脚本 / 直接运行时
 WGS84_A_KM = 6378.137          # 地球长半轴（km）
 WGS84_E2 = 0.00669437999014    # 偏心率平方
 MU_EARTH_KM3_S2 = 398600.4418  # 地球引力常数 GM（km^3/s^2）
-SPEED_OF_LIGHT_KM_S = 299792.458  # 光速（km/s）
+# 光速（km/s）。保留本模块公开常量以兼容既有导入，值来自 sat_passes 的
+# C_LIGHT_MPS，不再自成第二份字面量（多普勒公式见该模块单一实现）。
+SPEED_OF_LIGHT_KM_S = _sat_passes.C_LIGHT_MPS / 1000.0
 
 
 # ============================================================
@@ -118,10 +150,26 @@ class SatellitePass:
     tle_tier_label: str = ""
     accuracy_risk: str = ""
     accuracy_note: str = ""
-    # 本引擎的采样步长（秒）。用户看到的时刻必须能区分「星历精度」与
-    # 「采样精度」：sat_passes 走 2 s 细扫，本引擎面板走 60 s 网格，
-    # 实测峰值时刻偏差见 docs/limitations-register.md 附 O。
+    # 跟踪闸门 + 显示口径（tracking_policy 的完整返回）：面板只读字段，
+    # 不再自己比较 tle_tier 或另写一份「过期/失效」文案。
+    policy: Dict[str, Any] = field(default_factory=dict)
+    # 轨迹采样步长（秒）。用户要能区分「星历精度」与「轨迹绘制精度」；
+    # 中天时刻/仰角已由 sat_passes 的 2 s 细扫网格校正（见 _refine_peak），
+    # 与 AI 口径一致，不再是「网格点即峰值」。本字段仍只表示**粗扫**步长，
+    # AOS/LOS 的二分收敛不改变它的语义。
     sampling_step_s: float = 0.0
+    # AOS/LOS 是否由二分收敛到 ``sat_passes.PASS_BISECT_TOL_S``。
+    # 任一交叉点区间不成立 / 端点仰角异常 / 传播失败时保留粗扫网格点并置
+    # False——不静默声称已收敛。
+    aos_refined: bool = False
+    los_refined: bool = False
+    # 实际生效的升落二分容差（秒）；0.0 表示本次过境没有任何交叉点被二分。
+    crossing_tol_s: float = 0.0
+
+    @property
+    def crossing_refined(self) -> bool:
+        """升起与落下是否都已二分收敛（窗末截断 / 网格兜底时为 False）。"""
+        return self.aos_refined and self.los_refined
 
 
 @dataclass
@@ -160,23 +208,12 @@ class FreqOrbitPoint:
 # ============================================================
 
 def _gmst_rad(jd_ut1: float) -> float:
-    """由 UT1 儒略日计算格林尼治平恒星时（弧度）。
+    """由 UT1 儒略日计算格林尼治平恒星时（弧度）。口径 A。
 
-    使用 IAU 1982  GMST 表达式（Vallado 式 3-54）：
-        GMST(s) = 67310.54841 + (876600*3600 + 8640184.812866)*T
-                  + 0.093104*T^2 - 6.2e-6*T^3
-    其中 T = (JD - 2451545.0)/36525。再对 86400s 取模，秒换算弧度。
-    注：8640184.812866 项**不可漏**——漏掉会让 GMST 偏数小时，过境时刻整体错位
-    （与 sat_passes/skyfield 的 AOS/LOS 差到小时级），不是采样步长能解释的差。
+    IAU 1982 折叠式（Vallado 3-54），委托 gmst.gmst_rad_iau1982。
+    其中的世纪增量不可漏，漏掉会让过境 AOS/LOS 偏到小时级。
     """
-    t = (jd_ut1 - 2451545.0) / 36525.0
-    gmst_sec = (67310.54841
-                + (876600.0 * 3600.0 + 8640184.812866) * t
-                + 0.093104 * t * t
-                - 6.2e-6 * t * t * t)
-    gmst_sec = gmst_sec % 86400.0
-    # 1 小时角秒 = 15 角秒 = 1/240 度
-    return math.radians(gmst_sec / 240.0)
+    return gmst_rad_iau1982(jd_ut1)
 
 
 def _observer_ecef(lat_deg: float, lon_deg: float, alt_km: float
@@ -224,6 +261,80 @@ def _ecef_to_enu(dx: float, dy: float, dz: float,
 # TimelineEngine
 # ============================================================
 
+def _state_at(sat, obs_ecef: Tuple[float, float, float],
+              lat_deg: float, lon_deg: float, t: datetime,
+              freq_hz: float
+              ) -> Optional[Tuple[float, float, float, float]]:
+    """单时刻的 ``(仰角°, 方位角°, 距离 km, 多普勒 Hz)``；传播失败返回 None。
+
+    粗扫与 2 s 细扫共用这一份求值，避免每个网格各写一套公式。
+    """
+    jd_int, jd_fr = jday(t.year, t.month, t.day, t.hour, t.minute,
+                         t.second + t.microsecond / 1e6)
+    err, r_teme, v_teme = sat.sgp4(jd_int, jd_fr)
+    if err != 0:
+        return None
+    gmst = _gmst_rad(jd_int + jd_fr)
+    rs_ecef = _teme_to_ecef(r_teme[0], r_teme[1], r_teme[2], gmst)
+    vs_ecef = _teme_to_ecef(v_teme[0], v_teme[1], v_teme[2], gmst)
+    dx = rs_ecef[0] - obs_ecef[0]
+    dy = rs_ecef[1] - obs_ecef[1]
+    dz = rs_ecef[2] - obs_ecef[2]
+    e, n, u = _ecef_to_enu(dx, dy, dz, lat_deg, lon_deg)
+    range_km = math.sqrt(e * e + n * n + u * u)
+    if range_km < 1e-6:
+        return None
+    elevation = math.degrees(math.asin(max(-1.0, min(1.0, u / range_km))))
+    azimuth = math.degrees(math.atan2(e, n)) % 360.0
+    # 视线速度（沿观测者→卫星方向的径向速度，km/s）
+    range_rate = ((vs_ecef[0]) * dx + (vs_ecef[1]) * dy
+                  + (vs_ecef[2]) * dz) / range_km
+    # 约定：接近时多普勒为正（接收频率升高），远离为负。
+    # 公式唯一实现在 sat_passes.doppler_hz_from_range_rate，本模块不再
+    # 重写一份符号约定（两条曲线必须同号同量）。
+    doppler_hz = _sat_passes.doppler_hz_from_range_rate(freq_hz, range_rate)
+    return elevation, azimuth, range_km, doppler_hz
+
+
+def _bisect_elevation_crossing(el_at_s, lo_s: float, hi_s: float,
+                               el_lo: float, el_hi: float,
+                               target: float) -> Optional[float]:
+    """在 ``[lo_s, hi_s]``（相对秒）内二分仰角穿越 ``target`` 的时刻。
+
+    容差复用 ``sat_passes.PASS_BISECT_TOL_S``（全仓单一事实源，与
+    ``grid_manifest()["crossing_precision_s"]`` 同值），本模块不另写魔数。
+    端点必须在门限异侧，且区间宽度必须大于容差；任一采样失败或端点异常时
+    返回 ``None``——调用方保留粗扫网格点并置 ``aos_refined``/``los_refined``
+    为 False，不拿区间中点冒充收敛值。
+    """
+    tol = float(_sat_passes.PASS_BISECT_TOL_S)
+    if not (math.isfinite(lo_s) and math.isfinite(hi_s)
+            and math.isfinite(el_lo) and math.isfinite(el_hi)
+            and math.isfinite(target)):
+        return None
+    if hi_s <= lo_s:
+        return None
+    if (el_lo < target) == (el_hi < target):
+        return None
+    if not math.isfinite(tol) or tol <= 0.0 or tol >= (hi_s - lo_s):
+        # 容差不小于粗扫区间：没有可观测的细化收益，如实退回网格点。
+        return None
+    lo, hi = lo_s, hi_s
+    flo = el_lo
+    for _ in range(64):
+        if hi - lo <= tol:
+            break
+        mid = 0.5 * (lo + hi)
+        fm = el_at_s(mid)
+        if fm is None or not math.isfinite(fm):
+            return None
+        if (fm < target) == (flo < target):
+            lo, flo = mid, fm
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
 class TimelineEngine:
     """卫星过境时间线 + 授时状态 + 频率-轨道关系计算引擎。
 
@@ -245,8 +356,9 @@ class TimelineEngine:
                        satellites: List[Tuple[str, str, str]],
                        hours_ahead: float = 24.0,
                        min_elevation: float = 5.0,
-                       step_sec: float = 30.0,
-                       frequencies: Optional[Dict[str, float]] = None
+                       step_sec: Optional[float] = None,
+                       frequencies: Optional[Dict[str, float]] = None,
+                       now_unix: Optional[float] = None
                        ) -> List[SatellitePass]:
         """计算未来 hours_ahead 内所有卫星的过境时间线。
 
@@ -260,15 +372,29 @@ class TimelineEngine:
             预测窗长度（小时）。
         min_elevation : float
             最低过境仰角（度）。
-        step_sec : float
-            时间采样步长（秒）。
+        step_sec : float, optional
+            时间采样步长（秒）。缺省取 ``sat_passes.PASS_COARSE_STEP_S``
+            （全仓唯一事实源）；非正/NaN/Inf 同样回落到该值。
         frequencies : dict, optional
             ``{name: 下行频率 Hz}``，用于多普勒计算。
+        now_unix : float, optional
+            预测起点（Unix UTC 秒）。缺省取全局 ``TimeEngine.now_unix()``，
+            与时间机器/快转同源；显式传入只用于复算或测试钉死时刻。
         """
         _require_sgp4()
+        step_sec = _resolve_sampling_step(step_sec)
         frequencies = frequencies or {}
         obs_ecef = _observer_ecef(observer_lat, observer_lon, observer_alt)
-        now = datetime.now(timezone.utc)
+        # 时间基准只有一个来源（docs/time-source.md）：默认取 TimeEngine。
+        # 旧实现用 datetime.now()，时间机器把引擎拨到另一天后面板仍从墙钟
+        # 起算，过境列表整段落在错误的日期上。
+        if now_unix is None:
+            try:
+                from .new_spacetime import get_time_engine
+            except ImportError:  # 脚本 / 直接运行时
+                from new_spacetime import get_time_engine  # type: ignore
+            now_unix = float(get_time_engine().now_unix())
+        now = datetime.fromtimestamp(float(now_unix), tz=timezone.utc)
         start = now
         end = now + timedelta(hours=hours_ahead)
         n_steps = max(1, int(round(hours_ahead * 3600.0 / step_sec)))
@@ -294,62 +420,58 @@ class TimelineEngine:
                 "tle_tier_label": fresh.get("label", ""),
                 "accuracy_risk": acc.get("risk", ""),
                 "accuracy_note": acc.get("note", ""),
+                "policy": tracking_policy(fresh, "verified"),
             }
 
             current: Optional[SatellitePass] = None
             in_pass = False
             traj: List[PassPoint] = []
-            max_el = -90.0
+            # 粗扫网格上的上一个有效点，供 AOS/LOS 二分取异侧端点。
+            prev_t: Optional[datetime] = None
+            prev_state: Optional[Tuple[float, float, float, float]] = None
 
             for i in range(n_steps + 1):
                 t = start + timedelta(seconds=i * step_sec)
-                yy, mm, dd = t.year, t.month, t.day
-                jd_int, jd_fr = jday(yy, mm, dd, t.hour, t.minute,
-                                     t.second + t.microsecond / 1e6)
-
-                err, r_teme, v_teme = sat.sgp4(jd_int, jd_fr)
-                if err != 0:
-                    if in_pass:
+                st = _state_at(sat, obs_ecef, observer_lat, observer_lon, t,
+                              freq_hz)
+                if st is None:
+                    if in_pass and current is not None:
+                        self._refine_peak(sat, obs_ecef, observer_lat,
+                                          observer_lon, freq_hz, current)
                         self._finalize_pass(current, traj, freq_hz)
                         all_passes.append(current)
                     in_pass = False
                     current = None
                     traj = []
+                    prev_t = None
+                    prev_state = None
                     continue
 
-                jd_now = jd_int + jd_fr
-                gmst = _gmst_rad(jd_now)
-                rs_ecef = _teme_to_ecef(r_teme[0], r_teme[1], r_teme[2], gmst)
-                vs_ecef = _teme_to_ecef(v_teme[0], v_teme[1], v_teme[2], gmst)
-
-                dx = rs_ecef[0] - obs_ecef[0]
-                dy = rs_ecef[1] - obs_ecef[1]
-                dz = rs_ecef[2] - obs_ecef[2]
-                e, n, u = _ecef_to_enu(dx, dy, dz, observer_lat, observer_lon)
-                range_km = math.sqrt(e * e + n * n + u * u)
-                if range_km < 1e-6:
-                    continue
-
-                elevation = math.degrees(math.asin(max(-1.0, min(1.0, u / range_km))))
-                azimuth = math.degrees(math.atan2(e, n)) % 360.0
-
-                # 视线速度（沿观测者→卫星方向的径向速度，km/s）
-                range_rate = ((vs_ecef[0]) * dx +
-                              (vs_ecef[1]) * dy +
-                              (vs_ecef[2]) * dz) / range_km
-                # 约定：接近时多普勒为正（接收频率升高），远离为负。
-                doppler_hz = -freq_hz * range_rate / SPEED_OF_LIGHT_KM_S
+                elevation, azimuth, range_km, doppler_hz = st
 
                 if elevation >= min_elevation:
                     if not in_pass:
-                        # 升起
+                        # 升起：在「上一个粗扫点 < 门限」与「本点 ≥ 门限」
+                        # 之间二分，失败则保留本网格点并如实标记未收敛。
+                        rise_time = t
+                        rise_azimuth = azimuth
+                        aos_refined = False
+                        if (prev_t is not None and prev_state is not None
+                                and prev_state[0] < min_elevation):
+                            refined = self._refine_crossing(
+                                sat, obs_ecef, observer_lat, observer_lon,
+                                freq_hz, prev_t, t, prev_state[0], elevation,
+                                min_elevation)
+                            if refined is not None:
+                                rise_time, rise_st = refined
+                                rise_azimuth = rise_st[1]
+                                aos_refined = True
                         in_pass = True
                         traj = []
-                        max_el = elevation
                         current = SatellitePass(
                             name=name,
-                            rise_time=t,
-                            rise_azimuth=azimuth,
+                            rise_time=rise_time,
+                            rise_azimuth=rise_azimuth,
                             max_time=t,
                             max_elevation=elevation,
                             max_azimuth=azimuth,
@@ -358,6 +480,7 @@ class TimelineEngine:
                             duration_sec=0.0,
                             frequency_hz=freq_hz,
                             sampling_step_s=step_sec,
+                            aos_refined=aos_refined,
                             **tle_meta,
                         )
                     pt = PassPoint(
@@ -368,31 +491,114 @@ class TimelineEngine:
                         doppler_hz=doppler_hz,
                     )
                     traj.append(pt)
-                    if elevation > max_el:
-                        max_el = elevation
-                        current.max_time = t
-                        current.max_elevation = elevation
-                        current.max_azimuth = azimuth
                 else:
                     if in_pass:
-                        # 落下
+                        # 落下：同样在上一个「≥ 门限」点与本点之间二分。
+                        set_time = t
+                        set_azimuth = azimuth
+                        los_refined = False
+                        if (prev_state is not None
+                                and prev_state[0] >= min_elevation):
+                            refined = self._refine_crossing(
+                                sat, obs_ecef, observer_lat, observer_lon,
+                                freq_hz, prev_t, t, prev_state[0], elevation,
+                                min_elevation)
+                            if refined is not None:
+                                set_time, set_st = refined
+                                set_azimuth = set_st[1]
+                                los_refined = True
                         in_pass = False
-                        current.set_time = t
-                        current.set_azimuth = azimuth
+                        current.set_time = set_time
+                        current.set_azimuth = set_azimuth
+                        current.los_refined = los_refined
+                        self._refine_peak(sat, obs_ecef, observer_lat,
+                                          observer_lon, freq_hz, current)
                         self._finalize_pass(current, traj, freq_hz)
                         all_passes.append(current)
                         current = None
                         traj = []
 
+                prev_t = t
+                prev_state = st
+
             # 窗末仍在过境中（未等到落下）
             if in_pass and current is not None and current.rise_time is not None:
                 current.set_time = end
                 current.set_azimuth = traj[-1].azimuth_deg if traj else 0.0
+                self._refine_peak(sat, obs_ecef, observer_lat, observer_lon,
+                                  freq_hz, current)
                 self._finalize_pass(current, traj, freq_hz)
                 all_passes.append(current)
 
         all_passes.sort(key=lambda p: p.rise_time or end)
         return all_passes
+
+    @staticmethod
+    def _refine_crossing(sat, obs_ecef, lat_deg: float, lon_deg: float,
+                         freq_hz: float, lo_t: datetime, hi_t: datetime,
+                         el_lo: float, el_hi: float, target: float
+                         ) -> Optional[Tuple[datetime,
+                                             Tuple[float, float, float,
+                                                   float]]]:
+        """对相邻粗扫点做 AOS/LOS 二分，返回 ``(时刻, 该时刻状态)``。
+
+        二分容差与手法复用 ``sat_passes``（``PASS_BISECT_TOL_S`` + 过零
+        二分）；区间不成立 / 传播失败时返回 ``None``，调用方保留粗扫网格点。
+        """
+        span = (hi_t - lo_t).total_seconds()
+        if span <= 0:
+            return None
+
+        def _el(sec: float) -> Optional[float]:
+            st = _state_at(sat, obs_ecef, lat_deg, lon_deg,
+                           lo_t + timedelta(seconds=sec), freq_hz)
+            return st[0] if st else None
+
+        sec = _bisect_elevation_crossing(_el, 0.0, span, el_lo, el_hi,
+                                         target)
+        if sec is None:
+            return None
+        t = lo_t + timedelta(seconds=sec)
+        st = _state_at(sat, obs_ecef, lat_deg, lon_deg, t, freq_hz)
+        if st is None or not math.isfinite(st[0]):
+            return None
+        return t, st
+
+    @staticmethod
+    def _refine_peak(sat, obs_ecef, lat_deg: float, lon_deg: float,
+                     freq_hz: float, p: SatellitePass) -> None:
+        """用 sat_passes 的 2 s 细扫网格校正中天时刻/仰角/方位（P1-13）。
+
+        过去中天只能取粗扫网格点（面板 60 s），峰值时刻最多偏 30 s、仰角
+        差 3–7.5°；现在与 AI 走同一个 ``refine_culmination()``，误差 ≤1 s。
+        轨迹点保持原 ``step_sec`` 网格不变（面板绘制依赖它）。
+        """
+        if p.rise_time is None or p.set_time is None:
+            return
+        base = p.rise_time
+        span = (p.set_time - base).total_seconds()
+        if span <= 0:
+            return
+
+        def _el_az(sec: float):
+            st = _state_at(sat, obs_ecef, lat_deg, lon_deg,
+                          base + timedelta(seconds=sec), freq_hz)
+            return (st[0], st[1]) if st else None
+
+        try:
+            best_sec, best_el = _sat_passes.refine_culmination(
+                _el_az, 0.0, span)
+        except Exception:
+            return
+        if best_el <= -900.0:      # 细扫全部失败：保留粗扫结果，不造假
+            return
+        st = _state_at(sat, obs_ecef, lat_deg, lon_deg,
+                      base + timedelta(seconds=best_sec), freq_hz)
+        if st is None:
+            return
+        p.max_time = base + timedelta(seconds=best_sec)
+        p.max_elevation = st[0]
+        p.max_azimuth = st[1]
 
     @staticmethod
     def _finalize_pass(p: SatellitePass,
@@ -403,6 +609,8 @@ class TimelineEngine:
             p.duration_sec = (p.set_time - p.rise_time).total_seconds()
         if traj:
             p.max_doppler_hz = max(abs(pt.doppler_hz) for pt in traj)
+        if p.aos_refined or p.los_refined:
+            p.crossing_tol_s = float(_sat_passes.PASS_BISECT_TOL_S)
 
     # --------------------------------------------------------
     # 授时状态

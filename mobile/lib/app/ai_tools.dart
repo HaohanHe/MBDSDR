@@ -3,11 +3,11 @@ import 'dart:convert';
 import '../models/bookmark.dart';
 import '../models/radio_state.dart';
 import '../models/recording.dart';
-import '../models/satellite.dart';
 import '../services/ai_client.dart';
 import '../services/radio_controller.dart';
 import '../services/sat_passes_provider.dart';
 import '../services/tle_client.dart';
+import 'station_controller.dart';
 import 'tokens.dart';
 
 // ============================================================================
@@ -35,11 +35,11 @@ String? _disconnectError(RadioApi radio, String tool) {
 /// 手动模式下被 gate 掉的动作统一回给模型的结果：不真正调谐，
 /// 仅声明「未执行」，让模型据此向用户解释当前是手动模式。
 String _gated(String toolName) => jsonEncode(<String, dynamic>{
-      'ok': false,
-      'gated': true,
-      'error': '手动模式：未执行 $toolName',
-      'hint': '当前为手动模式，AI 只对话不动作；切回「AI 接管」后才会真正调谐。',
-    });
+  'ok': false,
+  'gated': true,
+  'error': '手动模式：未执行 $toolName',
+  'hint': '当前为手动模式，AI 只对话不动作；切回「AI 接管」后才会真正调谐。',
+});
 
 /// 由射频接口构造 AI 工具集。
 ///
@@ -49,9 +49,9 @@ String _gated(String toolName) => jsonEncode(<String, dynamic>{
 /// 而是返回 [_gated] 结果并出现在对话流里；只读的 get_status 保持可用
 /// （读取不构成动作）。AI 接管（false，默认）时行为与历史完全一致。
 ///
-/// [passesService] / [station] 为只读卫星过境工具 predict_passes 的数据源与
-/// 本站坐标；任一缺失时 predict_passes 回诚实空态（不编造过境）。二者均为
-/// 可选注入，缺省不影响其余射频工具。
+/// [passesService] / [stationSnapshotProvider] 为只读卫星过境工具的数据源与
+/// 已仲裁有效站址。预测前后都重新读取同一快照；等待期间过期、撤销或换源即
+/// 拒绝返回旧预测。结果携带站址来源与来源观测时间，绝不回退到未仲裁设置。
 ///
 /// [bookmarksProvider] / [recordingsProvider] 为只读查询工具 list_bookmarks /
 /// list_recordings / get_recording_state 的真实数据源（生产注入
@@ -62,14 +62,15 @@ List<AiTool> buildRadioTools(
   RadioApi radio, {
   bool manualMode = false,
   SatPassesService? passesService,
-  Station? station,
+  StationSnapshot? Function()? stationSnapshotProvider,
   List<Bookmark> Function()? bookmarksProvider,
   List<RecordingMeta> Function()? recordingsProvider,
 }) {
   final List<AiTool> tools = <AiTool>[
     AiTool(
       name: 'set_frequency',
-      description: '把 RTL-SDR 接收机调到指定中心频率。'
+      description:
+          '把 RTL-SDR 接收机调到指定中心频率。'
           '必须且只能提供 frequency_hz（整数 Hz）或 frequency_mhz（数字 MHz）之一。'
           '前置条件: 接收机必须已连接，未连接时返回「接收机未连接」错误而非假装调谐。'
           '失败恢复: 超出 24–1700 MHz 时返回范围错误——换范围内频率重试，不要重发同一越界值。'
@@ -107,8 +108,10 @@ List<AiTool> buildRadioTools(
             return _err('必须提供 frequency_hz 或 frequency_mhz 之一');
           }
           if (hz < AppTokens.freqMinHz || hz > AppTokens.freqMaxHz) {
-            return _err('频率超出 RTL-SDR 范围 '
-                '${AppTokens.freqMinHz ~/ 1e6}–${AppTokens.freqMaxHz ~/ 1e6} MHz');
+            return _err(
+              '频率超出 RTL-SDR 范围 '
+              '${AppTokens.freqMinHz ~/ 1e6}–${AppTokens.freqMaxHz ~/ 1e6} MHz',
+            );
           }
           await radio.setFrequencyHz(hz.round());
           return jsonEncode(<String, dynamic>{
@@ -122,7 +125,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'set_mode',
-      description: '设置解调模式：nfm = 窄带调频（语音），wfm = 宽带调频（广播）。'
+      description:
+          '设置解调模式：nfm = 窄带调频（语音），wfm = 宽带调频（广播）。'
           '前置条件: 接收机必须已连接。'
           '失败恢复: 模式名无效时返回合法值列表（nfm / wfm）——按列表重试; '
           '缺 mode 参数时返回明确错误。'
@@ -160,7 +164,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'set_gain',
-      description: '设置增益：传 {auto: true} 启用 AGC，或传 {gain_db: 数字} '
+      description:
+          '设置增益：传 {auto: true} 启用 AGC，或传 {gain_db: 数字} '
           '手动指定增益（范围 0–49.6 dB）。'
           '前置条件: 接收机必须已连接。'
           '输入契约: auto（布尔）或 gain_db（数字）必须提供其一。'
@@ -197,8 +202,10 @@ List<AiTool> buildRadioTools(
           if (db is num) {
             final d = db.toDouble();
             if (d < AppTokens.gainMinDb || d > AppTokens.gainMaxDb) {
-              return _err('增益超出范围 '
-                  '${AppTokens.gainMinDb}–${AppTokens.gainMaxDb} dB');
+              return _err(
+                '增益超出范围 '
+                '${AppTokens.gainMinDb}–${AppTokens.gainMaxDb} dB',
+              );
             }
             await radio.setGainDb(d);
             return jsonEncode(<String, dynamic>{'ok': true, 'gain_db': d});
@@ -211,7 +218,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'set_sample_rate',
-      description: '设置采样率（Hz），档位由后端能力决定（sample_rate_options_hz）。'
+      description:
+          '设置采样率（Hz），档位由后端能力决定（sample_rate_options_hz）。'
           '前置条件: 接收机必须已连接，且后端已报告可用档位。'
           '失败恢复: 后端未报告档位时直接失败并提示「暂不可设置」，'
           '不得按本地硬编码列表重试。'
@@ -240,8 +248,10 @@ List<AiTool> buildRadioTools(
           }
           final ok = options.any((r) => (r - rate).abs() < 1);
           if (!ok) {
-            return _err('采样率必须取以下档位之一: '
-                '${options.map((r) => '${(r / 1e6).toStringAsFixed(3)} MS/s').join(' / ')}');
+            return _err(
+              '采样率必须取以下档位之一: '
+              '${options.map((r) => '${(r / 1e6).toStringAsFixed(3)} MS/s').join(' / ')}',
+            );
           }
           await radio.setSampleRateHz(rate);
           return jsonEncode(<String, dynamic>{
@@ -255,7 +265,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'start_recording',
-      description: '开始把当前解调后的音频录制成本地 16-bit 单声道 WAV'
+      description:
+          '开始把当前解调后的音频录制成本地 16-bit 单声道 WAV'
           '（过静噪门后"录听到的"），落盘 .wav + sidecar JSON，结束后可在录音列表回放。'
           '需已连接接收机；重复调用安全（已在录则不另开文件）。'
           '与桌面端 start_recording 对齐——桌面录原始 IQ（SigMF），本端录解调音频'
@@ -300,7 +311,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'stop_recording',
-      description: '停止当前录制，收尾落盘 .wav + sidecar 并写入录音列表。'
+      description:
+          '停止当前录制，收尾落盘 .wav + sidecar 并写入录音列表。'
           '未在录制时诚实返回（不报错、不造文件）。断连时也允许调用以收尾落盘。'
           '前置条件: 无（任意时刻可调，断连时也允许收尾）。'
           '失败恢复: 未在录制时返回「当前未在录制」而非报错——不要反复重试。'
@@ -337,7 +349,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'set_squelch',
-      description: '设置静噪门控。可分别提供 enabled（是否使能静噪）、'
+      description:
+          '设置静噪门控。可分别提供 enabled（是否使能静噪）、'
           'threshold_db（手动门限，dBFS，范围 -100 到 -20，越接近 0 越严）、'
           'auto（true = 门限自动跟随噪声底）；至少提供其中一项。'
           '同时给 threshold_db 时按手动门限生效并退出自动跟随。'
@@ -388,7 +401,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'get_squelch_status',
-      description: '只读：读取静噪门控状态——是否使能、是否自动门限、'
+      description:
+          '只读：读取静噪门控状态——是否使能、是否自动门限、'
           '当前手动门限（dBFS）、门当前是否开门（true=送声）、实测解调电平（dBFS）。'
           '前置条件: 无，不需要接收机连接也可读取当前门配置。'
           '能力边界: 只读，不改变任何状态; level_db 为实时解调电平，仅在连接时有意义，'
@@ -414,7 +428,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'get_status',
-      description: '读取当前接收机状态。返回连接状态机 status'
+      description:
+          '读取当前接收机状态。返回连接状态机 status'
           '（connected/connecting/reconnecting/disconnected/error）、是否就绪 '
           'connected、错误原因 error_message，以及频率、模式、增益、采样率；'
           '并细化返回 recording 是否正在录制、volume/muted 播放侧状态、'
@@ -425,7 +440,10 @@ List<AiTool> buildRadioTools(
           '不要向用户编造这些字段。'
           '判读要点: 不要只看 connected 布尔——reconnecting 表示掉线后自动重连中'
           '（不是用户停手），error 时应读 error_message 拿真实失败原因再决定下一步。',
-      parameters: const <String, dynamic>{'type': 'object', 'properties': <String, dynamic>{}},
+      parameters: const <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{},
+      },
       execute: (Map<String, dynamic> args) async {
         try {
           return jsonEncode(<String, dynamic>{
@@ -469,13 +487,16 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'predict_passes',
-      description: '只读：预测某卫星未来数小时相对本站的过境（升/降时刻、'
+      description:
+          '只读：预测某卫星未来数小时相对本站的过境（升/降时刻、'
           '最大仰角、方位）。数据源为真实 Celestrak TLE + 本地 SGP4；'
           '无 TLE / 无同名卫星 / 窗口内无过境时诚实返回空态，绝不编造。'
           '本工具只读、不需要接收机连接。'
-          '前置条件: 需要已配置 TLE 数据源与测站坐标（设置页填写本站位置）。'
+          '前置条件: 需要已配置 TLE 数据源与有效测站坐标'
+          '（手填/系统定位/USB GNSS/桌面网关）。'
           '失败恢复: 缺 TLE 数据源时返回「未配置」提示——检查网络后刷新; '
-          '缺测站坐标时返回明确错误并提示去设置填写，不要向用户编造坐标或过境。',
+          '缺有效测站坐标时返回明确错误，检查定位/USB GNSS 或填写手填站址，'
+          '不要向用户编造坐标或过境。',
       parameters: const <String, dynamic>{
         'type': 'object',
         'properties': <String, dynamic>{
@@ -496,8 +517,9 @@ List<AiTool> buildRadioTools(
         if (passesService == null) {
           return _err('卫星过境预测未配置（缺少 TLE 数据源）');
         }
-        if (station == null) {
-          return _err('未配置测站坐标，无法预测过境；请在设置中填写本站位置');
+        final StationSnapshot? currentSnapshot = stationSnapshotProvider?.call();
+        if (currentSnapshot == null) {
+          return _err('没有有效测站坐标（手填/系统定位/USB GNSS/桌面网关），无法预测过境');
         }
         final rawName = args['satellite_name'];
         if (rawName is! String || rawName.trim().isEmpty) {
@@ -514,30 +536,44 @@ List<AiTool> buildRadioTools(
         try {
           final passes = await passesService.predict(
             satelliteName: rawName.trim(),
-            station: station,
+            station: currentSnapshot.station,
             hours: hours,
           );
+          final StationSnapshot? afterSnapshot = stationSnapshotProvider?.call();
+          if (afterSnapshot == null || afterSnapshot != currentSnapshot) {
+            return _err('预测期间有效测站坐标已过期、撤销或变更，拒绝返回旧站址预测');
+          }
           if (passes.isEmpty) {
-            return _err('未来 ${hours.round()} 小时内无 ${rawName.trim()} 过境'
-                '（窗口内无过境数据，不编造）');
+            return _err(
+              '未来 ${hours.round()} 小时内无 ${rawName.trim()} 过境'
+              '（窗口内无过境数据，不编造）',
+            );
           }
           return jsonEncode(<String, dynamic>{
             'ok': true,
             'satellite': rawName.trim(),
+            'station': <String, dynamic>{
+              'lat_deg': currentSnapshot.lat,
+              'lon_deg': currentSnapshot.lon,
+              'alt_m': currentSnapshot.alt * 1000,
+              'source': currentSnapshot.source.name,
+              'observedAt': currentSnapshot.observedAt.toUtc().toIso8601String(),
+            },
             'passes': passes
-                .map((PredictedPass p) => <String, dynamic>{
-                      'startUtc': p.startUtc.toUtc().toIso8601String(),
-                      'endUtc': p.endUtc.toUtc().toIso8601String(),
-                      'maxTimeUtc': p.maxTimeUtc.toUtc().toIso8601String(),
-                      'maxElevationDeg':
-                          double.parse(p.maxElevationDeg.toStringAsFixed(2)),
-                      'azimuthDeg':
-                          double.parse(p.azimuthDeg.toStringAsFixed(2)),
-                      'riseAzDeg':
-                          double.parse(p.riseAzDeg.toStringAsFixed(2)),
-                      'setAzDeg': double.parse(p.setAzDeg.toStringAsFixed(2)),
-                      'durationSec': p.durationSec,
-                    })
+                .map(
+                  (PredictedPass p) => <String, dynamic>{
+                    'startUtc': p.startUtc.toUtc().toIso8601String(),
+                    'endUtc': p.endUtc.toUtc().toIso8601String(),
+                    'maxTimeUtc': p.maxTimeUtc.toUtc().toIso8601String(),
+                    'maxElevationDeg': double.parse(
+                      p.maxElevationDeg.toStringAsFixed(2),
+                    ),
+                    'azimuthDeg': double.parse(p.azimuthDeg.toStringAsFixed(2)),
+                    'riseAzDeg': double.parse(p.riseAzDeg.toStringAsFixed(2)),
+                    'setAzDeg': double.parse(p.setAzDeg.toStringAsFixed(2)),
+                    'durationSec': p.durationSec,
+                  },
+                )
                 .toList(),
           });
         } on TleFetchException catch (e) {
@@ -551,7 +587,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'list_bookmarks',
-      description: '只读：列出本机已保存的频点书签（名称/频率 Hz/解调模式/信道带宽），'
+      description:
+          '只读：列出本机已保存的频点书签（名称/频率 Hz/解调模式/信道带宽），'
           '数据源为用户真实添加的书签列表。无书签时 bookmarks=[] 诚实空态，'
           '绝不预置电台名/假条目。'
           '前置条件: 需要书签数据源已注入（外壳接本地设置服务）；未注入时返回'
@@ -574,12 +611,14 @@ List<AiTool> buildRadioTools(
             'ok': true,
             'count': bookmarks.length,
             'bookmarks': bookmarks
-                .map((Bookmark b) => <String, dynamic>{
-                      'name': b.name,
-                      'frequency_hz': b.frequencyHz,
-                      'mode': b.mode,
-                      'bandwidth_hz': b.bandwidthHz,
-                    })
+                .map(
+                  (Bookmark b) => <String, dynamic>{
+                    'name': b.name,
+                    'frequency_hz': b.frequencyHz,
+                    'mode': b.mode,
+                    'bandwidth_hz': b.bandwidthHz,
+                  },
+                )
                 .toList(growable: false),
           });
         } catch (e) {
@@ -589,7 +628,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'list_recordings',
-      description: '只读：列出本机已落盘的录制（开始时刻/频率/模式/时长/WAV 文件名/来源），'
+      description:
+          '只读：列出本机已落盘的录制（开始时刻/频率/模式/时长/WAV 文件名/来源），'
           '数据源为真实录制收尾后写入的本地索引。无录制时 recordings=[] 诚实空态，'
           '绝不预置假文件。'
           '前置条件: 需要录音索引数据源已注入（外壳接本地设置服务）；未注入时返回'
@@ -612,14 +652,16 @@ List<AiTool> buildRadioTools(
             'ok': true,
             'count': metas.length,
             'recordings': metas
-                .map((RecordingMeta r) => <String, dynamic>{
-                      'started_at_ms': r.startedAtEpochMs,
-                      'frequency_hz': r.frequencyHz,
-                      'mode': r.mode,
-                      'duration_ms': r.durationMs,
-                      'wav_file': r.wavFileName,
-                      'source': r.deviceSource,
-                    })
+                .map(
+                  (RecordingMeta r) => <String, dynamic>{
+                    'started_at_ms': r.startedAtEpochMs,
+                    'frequency_hz': r.frequencyHz,
+                    'mode': r.mode,
+                    'duration_ms': r.durationMs,
+                    'wav_file': r.wavFileName,
+                    'source': r.deviceSource,
+                  },
+                )
                 .toList(growable: false),
           });
         } catch (e) {
@@ -629,7 +671,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'get_recording_state',
-      description: '只读：返回当前录制状态——recording 是否正在录、connected 接收机是否就绪、'
+      description:
+          '只读：返回当前录制状态——recording 是否正在录、connected 接收机是否就绪、'
           'recordings_indexed 已入索引的录制条数（录音索引数据源注入时才返回）。'
           '前置条件: 无，不需要接收机连接；未连接时 recording 必为 false、connected=false。'
           '失败恢复: 读取异常时返回诚实错误，不要据此向用户宣布"正在录制"。'
@@ -658,7 +701,8 @@ List<AiTool> buildRadioTools(
     ),
     AiTool(
       name: 'get_scan_status',
-      description: '只读：返回移动端范围扫描的实时状态——scanning 是否在扫、'
+      description:
+          '只读：返回移动端范围扫描的实时状态——scanning 是否在扫、'
           'scan_hz 当前调谐频点（未扫描为 null）、scan_progress 进度 0..1、'
           'paused 是否暂停（暂停冻结频点调谐与驻留计时）。'
           '前置条件: 无，不需要接收机连接；未连接时 scanning 必为 false、scan_hz 为 null。'
@@ -708,7 +752,8 @@ List<AiTool> buildRadioTools(
       name: t.name,
       description: t.description,
       parameters: t.parameters,
-      execute: (Map<String, dynamic> args) => Future<String>.value(_gated(t.name)),
+      execute: (Map<String, dynamic> args) =>
+          Future<String>.value(_gated(t.name)),
     );
   }).toList();
 }

@@ -9,6 +9,7 @@ import '../models/activity_log.dart';
 import '../models/bookmark.dart';
 import '../models/radio_state.dart';
 import '../models/recording.dart';
+import 'device_gateway_client.dart';
 
 // ============================================================================
 // 设置持久化
@@ -131,18 +132,23 @@ const String _kRtlPort = 'rtlPort';
 const String _kControlHubHost = 'controlHubHost';
 const String _kControlHubPort = 'controlHubPort';
 
-// DeviceGateway 配对与上报：地址/设备 ID/角色进普通 KV，token 只进安全存储。
-const String _kGatewayBaseUrl = 'deviceGatewayBaseUrl';
-const String _kGatewayToken = 'deviceGatewayToken';
-const String _kGatewayDeviceId = 'deviceGatewayDeviceId';
-const String _kGatewayRole = 'deviceGatewayRole';
-const List<String> kDeviceGatewayRoles = <String>['lens', 'eyepiece'];
-
 /// 桌面 ControlHub HTTP 默认主机（与桌面端回环绑定一致）。
 const String kDefaultControlHubHost = '127.0.0.1';
 
 /// 桌面 ControlHub HTTP 默认端口（对齐 tokens::kControlHttpDefaultPort = 50732）。
 const int kDefaultControlHubPort = 50732;
+
+/// 多设备网关（M2）：默认端口与桌面 `device_gateway.py` 一致。
+const int kDefaultDeviceGatewayPort = 8771;
+
+/// 默认角色：手持只读（镜头/目镜由用户按用途选）。
+const String kDefaultDeviceGatewayRole = 'handheld';
+const String _kDeviceGatewayPort = 'deviceGatewayPort';
+const String _kDeviceGatewayRole = 'deviceGatewayRole';
+const String _kDeviceGatewayRoleConfirmed = 'deviceGatewayRoleConfirmed';
+const String _kDeviceGatewayName = 'deviceGatewayName';
+const String _kDeviceGatewayToken = 'deviceGatewayToken';
+const String _kDeviceGatewayDeviceId = 'deviceGatewayDeviceId';
 const String _kApiKey = 'apiKey';
 const String _kApiModel = 'apiModel';
 const String _kStationLat = 'stationLat';
@@ -225,10 +231,14 @@ class SettingsService extends ChangeNotifier {
   int _rtlPort = 1234;
   String _controlHubHost = kDefaultControlHubHost;
   int _controlHubPort = kDefaultControlHubPort;
-  String _gatewayBaseUrl = '';
-  String _gatewayToken = '';
-  String _gatewayDeviceId = '';
-  String _gatewayRole = 'lens';
+  int _deviceGatewayPort = kDefaultDeviceGatewayPort;
+  String _deviceGatewayRole = kDefaultDeviceGatewayRole;
+  bool _deviceGatewayRoleConfirmed = false;
+  String _deviceGatewayName = '';
+  String _deviceGatewayToken = '';
+  String _deviceGatewayDeviceId = '';
+  bool _deviceGatewayAuthorizationInvalid = false;
+  int _deviceGatewayPairingRevision = 0;
   String _apiKey = '';
   String _apiModel = kDefaultApiModel;
   double? _stationLat;
@@ -268,7 +278,10 @@ class SettingsService extends ChangeNotifier {
   /// 桌面 ControlHub HTTP 主机（已 trim）。空串 = 未配置远程解码查看。
   String get controlHubHost => _controlHubHost;
   set controlHubHost(String value) {
-    _controlHubHost = value.trim();
+    final String host = value.trim();
+    final bool changed = host != _controlHubHost;
+    _controlHubHost = host;
+    if (changed) _invalidateDeviceGatewayRoleConfirmation();
     unawaited(_kv.setString(_kControlHubHost, _controlHubHost));
     notifyListeners();
   }
@@ -284,66 +297,163 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 电脑 DeviceGateway 基址（例如 http://192.168.1.20:8080）；空 = 未配置。
-  String get deviceGatewayBaseUrl => _gatewayBaseUrl;
-  set deviceGatewayBaseUrl(String value) {
-    _gatewayBaseUrl = value.trim();
-    unawaited(_kv.setString(_kGatewayBaseUrl, _gatewayBaseUrl));
+  /// 多设备网关端口（默认 8771，与桌面 device_gateway 一致）。
+  int get deviceGatewayPort => _deviceGatewayPort;
+  set deviceGatewayPort(int value) {
+    if (value < 1 || value > 65535) {
+      throw FormatException('端口必须在 1–65535 之间，收到: $value');
+    }
+    final bool changed = value != _deviceGatewayPort;
+    _deviceGatewayPort = value;
+    if (changed) _invalidateDeviceGatewayRoleConfirmation();
+    unawaited(_kv.setInt(_kDeviceGatewayPort, _deviceGatewayPort));
     notifyListeners();
   }
 
-  /// 配对 token 仅保存在系统安全存储，UI 只展示 [deviceGatewayTokenMasked]。
-  String get deviceGatewayToken => _gatewayToken;
+  void _invalidateDeviceGatewayRoleConfirmation() {
+    _deviceGatewayRoleConfirmed = false;
+    _deviceGatewayPairingRevision++;
+    unawaited(_kv.remove(_kDeviceGatewayRoleConfirmed));
+  }
+
+  /// 当前已确认的网关角色；只有服务端配对回执可以修改已配对设备的角色。
+  String get deviceGatewayRole => _deviceGatewayRole;
+  set deviceGatewayRole(String value) {
+    final String role = value.trim();
+    if (!kDeviceRoles.contains(role)) {
+      throw FormatException('角色必须是 ${kDeviceRoles.join('/')}，收到: $value');
+    }
+    if (_deviceGatewayToken.isNotEmpty) {
+      throw StateError('已配对设备的角色只能由服务端回执确认，请重新配对');
+    }
+    _deviceGatewayRole = role;
+    _invalidateDeviceGatewayRoleConfirmation();
+    unawaited(_kv.setString(_kDeviceGatewayRole, _deviceGatewayRole));
+    notifyListeners();
+  }
+
+  /// 配对时显示的设备名（空 = 未填，配对前要求用户填）。
+  String get deviceGatewayName => _deviceGatewayName;
+  set deviceGatewayName(String value) {
+    _deviceGatewayName = value.trim();
+    unawaited(_kv.setString(_kDeviceGatewayName, _deviceGatewayName));
+    notifyListeners();
+  }
+
+  /// 网关设备 token：只写安全存储，绝不进普通 KV；空 = 未配对。
+  String get deviceGatewayToken => _deviceGatewayToken;
   set deviceGatewayToken(String value) {
-    _gatewayToken = value.trim();
-    if (_gatewayToken.isEmpty) {
-      unawaited(_secure.delete(_kGatewayToken));
+    _deviceGatewayToken = value.trim();
+    _invalidateDeviceGatewayRoleConfirmation();
+    if (_deviceGatewayToken.isEmpty) {
+      unawaited(_secure.delete(_kDeviceGatewayToken));
+      // 解除配对时一并清掉设备 id，避免用旧 id 上报位姿。
+      _deviceGatewayDeviceId = '';
+      unawaited(_kv.remove(_kDeviceGatewayDeviceId));
     } else {
-      unawaited(_secure.set(_kGatewayToken, _gatewayToken));
+      _deviceGatewayAuthorizationInvalid = false;
+      unawaited(_secure.set(_kDeviceGatewayToken, _deviceGatewayToken));
     }
     notifyListeners();
   }
 
-  String get deviceGatewayTokenMasked {
-    if (_gatewayToken.isEmpty) return '未配对';
-    final tail = _gatewayToken.length <= 4
-        ? '••••'
-        : '••••${_gatewayToken.substring(_gatewayToken.length - 4)}';
-    return tail;
+  /// 权威端已明确拒绝旧凭据；重新配对前不得继续发认证请求。
+  bool get deviceGatewayAuthorizationInvalid =>
+      _deviceGatewayAuthorizationInvalid;
+
+  void invalidateDeviceGatewayAuthorization() {
+    _deviceGatewayAuthorizationInvalid = true;
+    deviceGatewayToken = '';
   }
 
-  String get deviceGatewayDeviceId => _gatewayDeviceId;
+  void clearDeviceGatewayAuthorizationFailure() {
+    if (!_deviceGatewayAuthorizationInvalid) return;
+    _deviceGatewayAuthorizationInvalid = false;
+    notifyListeners();
+  }
+
+  /// 配对回执里的设备 id（`POST /pose` 的 `source` 必须等于它）。
+  String get deviceGatewayDeviceId => _deviceGatewayDeviceId;
   set deviceGatewayDeviceId(String value) {
-    _gatewayDeviceId = value.trim();
-    unawaited(_kv.setString(_kGatewayDeviceId, _gatewayDeviceId));
+    _deviceGatewayDeviceId = value.trim();
+    _invalidateDeviceGatewayRoleConfirmation();
+    if (_deviceGatewayDeviceId.isEmpty) {
+      unawaited(_kv.remove(_kDeviceGatewayDeviceId));
+    } else {
+      unawaited(_kv.setString(_kDeviceGatewayDeviceId, _deviceGatewayDeviceId));
+    }
     notifyListeners();
   }
 
-  String get deviceGatewayRole => _gatewayRole;
-  set deviceGatewayRole(String value) {
-    _gatewayRole = kDeviceGatewayRoles.contains(value) ? value : 'lens';
-    unawaited(_kv.setString(_kGatewayRole, _gatewayRole));
-    notifyListeners();
-  }
+  bool get deviceGatewayPaired => _deviceGatewayToken.isNotEmpty;
 
-  /// 一次更新配对回执；三次 notify 的中间态不会被上报服务当成完整配对。
-  void setDeviceGatewayCredentials({
+  /// 角色是否来自与当前 token/设备 id 同一份服务端配对回执。
+  ///
+  /// 旧版本只逐字段保存凭据，没有确认标记；这些凭据仍可读只读网关数据，
+  /// 但不能用于上报位姿，必须重新配对。
+  bool get deviceGatewayPairingConfirmed =>
+      _deviceGatewayRoleConfirmed &&
+      _deviceGatewayToken.isNotEmpty &&
+      _deviceGatewayDeviceId.isNotEmpty &&
+      kDeviceRoles.contains(_deviceGatewayRole) &&
+      !_deviceGatewayAuthorizationInvalid;
+
+  /// 校验并持久化一份完整的服务端配对凭据；任一字段非法时什么都不写。
+  ///
+  /// token 写安全存储，确认标记在全部写入成功后才置位；写入中断时
+  /// 重启后的凭据不会被误认为已确认。角色、设备 id 与设备名来自同一份回执，
+  /// 设置页不得再通过逐字段 setter 拼接凭据。
+  Future<void> confirmDeviceGatewayPairing({
     required String token,
     required String deviceId,
-  }) {
-    _gatewayToken = token.trim();
-    _gatewayDeviceId = deviceId.trim();
-    unawaited(_secure.set(_kGatewayToken, _gatewayToken));
-    unawaited(_kv.setString(_kGatewayDeviceId, _gatewayDeviceId));
+    required String deviceName,
+    required String role,
+  }) async {
+    final String confirmedToken = token.trim();
+    final String confirmedDeviceId = deviceId.trim();
+    final String confirmedName = deviceName.trim();
+    if (confirmedToken.isEmpty ||
+        confirmedDeviceId.isEmpty ||
+        confirmedName.isEmpty ||
+        !kDeviceRoles.contains(role)) {
+      throw const DeviceGatewayException(
+        '配对回执缺少有效的 token/设备 id/设备名/支持角色，未保存任何凭据',
+        status: 200,
+      );
+    }
+    // 先清确认标记，避免重配中途失败后把旧 token 与新角色组合成凭据。
+    final int revision = ++_deviceGatewayPairingRevision;
+    _deviceGatewayRoleConfirmed = false;
+    await _kv.remove(_kDeviceGatewayRoleConfirmed);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setString(_kDeviceGatewayRole, role);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setString(_kDeviceGatewayDeviceId, confirmedDeviceId);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setString(_kDeviceGatewayName, confirmedName);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _secure.set(_kDeviceGatewayToken, confirmedToken);
+    _ensureDeviceGatewayPairingRevision(revision);
+    await _kv.setBool(_kDeviceGatewayRoleConfirmed, true);
+    if (revision != _deviceGatewayPairingRevision) {
+      // 标记写入期间端点/token 再次变化：收尾删除，绝不留旧回执的确认。
+      await _kv.remove(_kDeviceGatewayRoleConfirmed);
+      throw StateError('配对过程中端点或凭据已变化，本次回执未确认');
+    }
+
+    _deviceGatewayToken = confirmedToken;
+    _deviceGatewayDeviceId = confirmedDeviceId;
+    _deviceGatewayName = confirmedName;
+    _deviceGatewayRole = role;
+    _deviceGatewayRoleConfirmed = true;
+    _deviceGatewayAuthorizationInvalid = false;
     notifyListeners();
   }
 
-  void clearDeviceGatewayCredentials() {
-    _gatewayToken = '';
-    _gatewayDeviceId = '';
-    unawaited(_secure.delete(_kGatewayToken));
-    unawaited(_kv.remove(_kGatewayDeviceId));
-    notifyListeners();
+  void _ensureDeviceGatewayPairingRevision(int revision) {
+    if (revision != _deviceGatewayPairingRevision) {
+      throw StateError('配对过程中端点或凭据已变化，本次回执未确认');
+    }
   }
 
   /// AI API key：只写安全存储，绝不进普通 KV。
@@ -692,18 +802,29 @@ class SettingsService extends ChangeNotifier {
     _controlHubPort = (chPort == null || chPort < 1 || chPort > 65535)
         ? kDefaultControlHubPort
         : chPort;
+    // 多设备网关：端口缺失/越界回退 8771；角色未知写法回退 handheld；
+    // token 只从安全存储读（缺失 = 未配对）。
+    final int? gwPort = _kv.getInt(_kDeviceGatewayPort);
+    _deviceGatewayPort = (gwPort == null || gwPort < 1 || gwPort > 65535)
+        ? kDefaultDeviceGatewayPort
+        : gwPort;
+    final String? gwRole = _kv.getString(_kDeviceGatewayRole);
+    _deviceGatewayRole = kDeviceRoles.contains(gwRole)
+        ? gwRole!
+        : kDefaultDeviceGatewayRole;
+    _deviceGatewayName = _kv.getString(_kDeviceGatewayName) ?? '';
+    _deviceGatewayToken = await _secure.get(_kDeviceGatewayToken) ?? '';
+    _deviceGatewayDeviceId = _kv.getString(_kDeviceGatewayDeviceId) ?? '';
+    _deviceGatewayRoleConfirmed =
+        (_kv.getBool(_kDeviceGatewayRoleConfirmed) ?? false) &&
+        _deviceGatewayToken.isNotEmpty &&
+        _deviceGatewayDeviceId.isNotEmpty &&
+        kDeviceRoles.contains(_deviceGatewayRole);
     _apiModel = _kv.getString(_kApiModel) ?? kDefaultApiModel;
     _stationLat = _kv.getDouble(_kStationLat);
     _stationLon = _kv.getDouble(_kStationLon);
     _stationAlt = _kv.getDouble(_kStationAlt);
     _apiKey = await _secure.get(_kApiKey) ?? '';
-    _gatewayBaseUrl = _kv.getString(_kGatewayBaseUrl)?.trim() ?? '';
-    _gatewayToken = await _secure.get(_kGatewayToken) ?? '';
-    _gatewayDeviceId = _kv.getString(_kGatewayDeviceId) ?? '';
-    final gatewayRole = _kv.getString(_kGatewayRole);
-    _gatewayRole = kDeviceGatewayRoles.contains(gatewayRole)
-        ? gatewayRole!
-        : 'lens';
 
     // 频率：缺失或非正数时回退默认。
     final int? freq = _kv.getInt(_kLastFreqHz);

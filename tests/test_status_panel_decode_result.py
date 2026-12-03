@@ -28,7 +28,7 @@ sys.path.insert(0, _ROOT)
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from desktop.status_panel import (  # noqa: E402
-    StatusPanel, format_decode_result, is_decode_tool,
+    DECODE_EVIDENCE_LABELS, StatusPanel, format_decode_result, is_decode_tool,
 )
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -120,14 +120,32 @@ class TestMessageLanding:
         assert "SEA ICE" in view["detail"]
 
     def test_empty_decode_is_honest(self):
+        """P0-2 契约：空结果 ok=False / status=empty / nothing_detected。
+
+        面板不再显示「完成 · 0 条报文」，而是明确「未检测到帧」，并保留
+        输入无能量的说明。
+        """
         view = format_decode_result("sdr_decode_navtex", {
-            "mode": "navtex", "ok": True, "status": "decoded",
-            "output_kind": "messages", "num_messages": 0,
-            "messages": [], "note": "解出 0 条报文。",
+            "mode": "navtex", "ok": False, "status": "empty",
+            "error_code": "nothing_detected", "output_kind": "messages",
+            "num_messages": 0, "messages": [], "signal_present": False,
+            "note": "输入无信号能量（静音），未解出报文。",
         })
-        assert "0 条报文" in view["summary"]
-        assert "0 条" in view["detail"]
-        assert "GALE" not in view["detail"]
+        assert "未检测到帧" in view["summary"]
+        assert view["ok"] is False
+        assert "0 条报文" not in view["summary"]
+        assert "静音" in view["detail"]
+
+    def test_signal_present_no_frame_has_label(self):
+        """「有信号但没解出」不再显示裸码。"""
+        view = format_decode_result("sdr_decode_acars", {
+            "mode": "acars", "ok": False, "status": "error",
+            "error_code": "signal_present_no_frame",
+            "error": "ACARS 输入有信号能量，但解出 0 帧：调制/前导与本模式不符。",
+            "output_kind": "messages", "num_messages": 0, "messages": [],
+        })
+        assert "有信号但未解出" in view["summary"]
+        assert "0 帧" in view["detail"]
 
     def test_no_output_says_no_output(self):
         view = format_decode_result("sdr_decode_x", {"mode": "x"})
@@ -149,12 +167,15 @@ class TestMessageLanding:
         2048 样本 @12kHz 只有 0.17s，连一个 NAVTEX 定相+报文都不够：
         现在必须显式 insufficient_samples，而不是 ok=true + 0 条。
         """
+        from mbdsdr_ai.decode_router import DIGITAL_MODE_CAPABILITIES
         from mbdsdr_ai.decoders import decode_digital_mode
         f = _write_wav(tmp_path / "silence.wav", np.zeros(2048))
         res = decode_digital_mode(f, "navtex", output_dir=str(tmp_path / "o"))
         view = format_decode_result("sdr_decode_navtex", res)
-        assert res["evidence_level"] == "no_sample"
-        assert "真实度: 缺样本" in view["summary"]
+        # 证据等级以能力表为单一事实源，不在这里手抄一个等级字面量。
+        evidence = DIGITAL_MODE_CAPABILITIES["navtex"].evidence
+        assert res["evidence_level"] == evidence
+        assert f"真实度: {DECODE_EVIDENCE_LABELS[evidence]}" in view["summary"]
         assert view["error_code"] == "insufficient_samples"
         assert "样本不足一帧" in view["summary"]
 

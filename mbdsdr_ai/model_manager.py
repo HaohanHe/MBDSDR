@@ -14,13 +14,45 @@ MBDSDR AI 内核 - 模型管理器
 - 调用统计（token 用量、调用次数、延迟）
 """
 
+import ipaddress
 import json
 import time
 import requests
 from dataclasses import dataclass
 from typing import List, Dict, Any, Optional, Tuple
+from urllib.parse import urlsplit
 
-from .error_catalog import user_message
+from .error_catalog import user_message, retryable
+
+
+def is_local_endpoint(base_url: str) -> bool:
+    """``base_url`` 是否指向本机/内网（本地推理服务通常不需要 API Key）。
+
+    Ollama(11434)、vLLM(8000)、LM Studio(1234) 都是 OpenAI 兼容且默认
+    无鉴权；此前「没有 api_key 就不查模型、不开口对话」把这类端点当成
+    云端服务，导致端点体检显示「可用」而聊天仍报 api_key 未设置。
+    只按主机名/IP 判断，不看端口；解析失败一律 False——宁可多要一个 Key，
+    也不把云端地址误当免 Key 端点。
+    """
+    raw = (base_url or "").strip()
+    if not raw:
+        return False
+    if "://" not in raw:
+        raw = "//" + raw
+    try:
+        host = (urlsplit(raw).hostname or "").strip("[]").lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host in ("localhost", "host.docker.internal") \
+            or host.endswith(".localhost") or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip.is_link_local
 
 
 def classify_llm_exception(exc: BaseException, timeout: float) -> Tuple[str, str]:
@@ -95,6 +127,7 @@ class CallStats:
 
 # 内置模型列表（API 不可用时的 fallback）
 BUILTIN_MODELS = [
+    ModelInfo(id="Qwen/Qwen3-VL-8B-Thinking", owned_by="Qwen", description="通义千问 3-VL 8B 视觉/多模态推理（上下文 256K）", context_window=262144, is_weak=False),
     ModelInfo(id="Qwen/Qwen3.6-35B-A3B", owned_by="Qwen", description="通义千问 3.6 35B (MoE A3B 激活)", context_window=131072, is_weak=False),
     ModelInfo(id="Qwen/Qwen3.5-4B", owned_by="Qwen", description="通义千问 3.5 4B 轻量版（弱模型测试用）", context_window=32768, is_weak=True),
     ModelInfo(id="Qwen/Qwen3.5-9B", owned_by="Qwen", description="通义千问 3.5 9B", context_window=32768, is_weak=True),
@@ -115,7 +148,7 @@ class ModelManager:
         self,
         api_key: str = "",
         base_url: str = "https://api.siliconflow.cn/v1",
-        model: str = "Qwen/Qwen3.6-35B-A3B",
+        model: str = "Qwen/Qwen3-VL-8B-Thinking",
         temperature: float = 0.7,
         top_p: float = 0.9,
         max_output_tokens: int = 2048,
@@ -137,6 +170,17 @@ class ModelManager:
         self._last_error = None
         self._last_error_code = ""
 
+    def _request_headers(self) -> Dict[str, str]:
+        """请求头；空 Key 时不发 ``Authorization: Bearer ``。
+
+        本地服务通常忽略空 Bearer，但反向代理/网关会把它当坏凭据拒掉；
+        没有 Key 就不该声称自己带了认证。
+        """
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
+
     # ── 模型列表查询 ────────────────────────────────────
 
     def fetch_models(self, force_refresh: bool = False) -> List[ModelInfo]:
@@ -148,20 +192,23 @@ class ModelManager:
             return self.available_models
 
         # 离线门：不联网，直接给内置列表并如实标注来源（内置列表是本地的、静态的）
-        from .orbit import _network_disabled
-        if _network_disabled():
+        from .net_policy import network_disabled
+        if network_disabled():
             self._last_error = (
                 "离线模式（MBDSDR_OFFLINE）：未查询模型列表，"
                 "使用内置模型列表（本地静态，无时效问题）")
             return self.available_models
 
-        if not self.api_key:
-            self._last_error = "api_key 为空，使用内置模型列表"
+        # 无 Key 时只有本机/内网端点才值得查询：本地推理服务默认无鉴权，
+        # 云端端点缺 Key 一定 401，不浪费一次往返。
+        if not self.api_key and not is_local_endpoint(self.base_url):
+            self._last_error = (
+                "api_key 为空，且端点不是本机/内网，使用内置模型列表")
             return self.available_models
 
         try:
             url = f"{self.base_url}/models"
-            headers = {"Authorization": f"Bearer {self.api_key}"}
+            headers = self._request_headers()
             resp = self._session.get(url, headers=headers, timeout=self.timeout)
             resp.raise_for_status()
             data = resp.json()
@@ -263,8 +310,8 @@ class ModelManager:
         self.stats.total_calls += 1
 
         # 离线门：模型 API 纯在线，无本地替代；明确拒绝而不是重试到超时
-        from .orbit import _network_disabled
-        if _network_disabled():
+        from .net_policy import network_disabled
+        if network_disabled():
             err = user_message("llm_offline")
             self.stats.failed_calls += 1
             self._last_error = err
@@ -276,10 +323,7 @@ class ModelManager:
             }
 
         url = f"{self.base_url}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = self._request_headers()
 
         payload = {
             "model": self.model,
@@ -393,8 +437,8 @@ class ModelManager:
         self.stats.total_calls += 1
 
         # 离线门：与 chat 同一口径，不发起任何请求
-        from .orbit import _network_disabled
-        if _network_disabled():
+        from .net_policy import network_disabled
+        if network_disabled():
             err = user_message("llm_offline")
             self.stats.failed_calls += 1
             self._last_error = err
@@ -408,10 +452,7 @@ class ModelManager:
             return
 
         url = f"{self.base_url}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = self._request_headers()
         payload = {
             "model": self.model,
             "messages": messages,
@@ -424,78 +465,116 @@ class ModelManager:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice
 
+        # Sprint 8：流式重试冗余。chat_stream 是 agent 主循环实际走的路径，
+        # 此前零重试——单次瞬时 429/5xx/timeout/断连就整轮失败，而非流式 chat
+        # 有 max_retries 退避重试。这里补齐，但**只在首字节前**失败时重试：
+        # emitted 标记是否已向调用方 yield 过增量。一旦 emitted，绝不重试
+        # （否则调用方/UI 会看到重复输出），按 interrupted+partial 诚实回报。
+        # 可重试判据走 error_catalog.retryable（与 Sprint 1 同源、catalog 驱动）：
+        # llm_rate_limited/llm_http_5xx/llm_timeout/llm_unreachable 可重试，
+        # llm_http_4xx/llm_unexpected 立即放弃。无瞬时失败时行为逐字不变（零回归）。
+        last_error = None
+        last_error_code = ""
         full_content = ""
         full_reasoning = ""
         tool_calls_acc = {}
         usage = {}
-        try:
-            resp = self._session.post(url, headers=headers, json=payload,
-                                      timeout=self.timeout, stream=True)
-            resp.raise_for_status()
-            for raw in resp.iter_lines():
-                if not raw:
+        for attempt in range(self.max_retries + 1):
+            # 每次尝试都重置累积器：重试是一次全新请求，绝不接续半截状态。
+            full_content = ""
+            full_reasoning = ""
+            tool_calls_acc = {}
+            usage = {}
+            emitted = False
+            try:
+                resp = self._session.post(url, headers=headers, json=payload,
+                                          timeout=self.timeout, stream=True)
+                resp.raise_for_status()
+                for raw in resp.iter_lines():
+                    if not raw:
+                        continue
+                    line = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+                    if not line.startswith("data:"):
+                        continue
+                    chunk_str = line[5:].strip()
+                    if chunk_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(chunk_str)
+                    except json.JSONDecodeError:
+                        continue
+                    if chunk.get("usage"):
+                        usage = chunk["usage"]
+                    choice = (chunk.get("choices") or [{}])[0]
+                    delta = choice.get("delta", {})
+                    rc = delta.get("reasoning_content")
+                    if rc:
+                        full_reasoning += rc
+                        emitted = True
+                        yield {"delta": "", "reasoning_delta": rc}
+                    piece = delta.get("content")
+                    if piece:
+                        full_content += piece
+                        emitted = True
+                        yield {"delta": piece}
+                    # 累积流式 tool_calls
+                    for tc in delta.get("tool_calls", []) or []:
+                        idx = tc.get("index", 0)
+                        slot = tool_calls_acc.setdefault(idx, {
+                            "id": tc.get("id", ""), "type": "function",
+                            "function": {"name": "", "arguments": ""}})
+                        if tc.get("id"):
+                            slot["id"] = tc["id"]
+                        fn = tc.get("function", {})
+                        if fn.get("name"):
+                            slot["function"]["name"] += fn["name"]
+                        if fn.get("arguments"):
+                            slot["function"]["arguments"] += fn["arguments"]
+                latency_ms = (time.time() - start_time) * 1000
+                self.stats.successful_calls += 1
+                self.stats.total_prompt_tokens += usage.get("prompt_tokens", 0)
+                self.stats.total_completion_tokens += usage.get("completion_tokens", 0)
+                self.stats.total_latency_ms += latency_ms
+                yield {
+                    "done": True, "success": True,
+                    "content": full_content,
+                    "reasoning_content": full_reasoning,
+                    "tool_calls": [tool_calls_acc[k] for k in sorted(tool_calls_acc)],
+                    "usage": usage, "model": self.model,
+                    "latency_ms": round(latency_ms, 1),
+                }
+                return
+            except Exception as e:
+                code, err = classify_llm_exception(e, self.timeout)
+                # 已 emit 过增量 → 绝不重试（避免重复输出）；非瞬时码（4xx/
+                # 未预期）→ 不重试；仅「首字节前的瞬时失败」且还有额度 → 退避重试。
+                if (not emitted and retryable(code)
+                        and attempt < self.max_retries):
+                    last_error = err
+                    last_error_code = code
+                    time.sleep(1 * (attempt + 1))
                     continue
-                line = raw.decode("utf-8") if isinstance(raw, bytes) else raw
-                if not line.startswith("data:"):
-                    continue
-                chunk_str = line[5:].strip()
-                if chunk_str == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(chunk_str)
-                except json.JSONDecodeError:
-                    continue
-                if chunk.get("usage"):
-                    usage = chunk["usage"]
-                choice = (chunk.get("choices") or [{}])[0]
-                delta = choice.get("delta", {})
-                rc = delta.get("reasoning_content")
-                if rc:
-                    full_reasoning += rc
-                    yield {"delta": "", "reasoning_delta": rc}
-                piece = delta.get("content")
-                if piece:
-                    full_content += piece
-                    yield {"delta": piece}
-                # 累积流式 tool_calls
-                for tc in delta.get("tool_calls", []) or []:
-                    idx = tc.get("index", 0)
-                    slot = tool_calls_acc.setdefault(idx, {
-                        "id": tc.get("id", ""), "type": "function",
-                        "function": {"name": "", "arguments": ""}})
-                    if tc.get("id"):
-                        slot["id"] = tc["id"]
-                    fn = tc.get("function", {})
-                    if fn.get("name"):
-                        slot["function"]["name"] += fn["name"]
-                    if fn.get("arguments"):
-                        slot["function"]["arguments"] += fn["arguments"]
-            latency_ms = (time.time() - start_time) * 1000
-            self.stats.successful_calls += 1
-            self.stats.total_prompt_tokens += usage.get("prompt_tokens", 0)
-            self.stats.total_completion_tokens += usage.get("completion_tokens", 0)
-            self.stats.total_latency_ms += latency_ms
-            yield {
-                "done": True, "success": True,
-                "content": full_content,
-                "reasoning_content": full_reasoning,
-                "tool_calls": [tool_calls_acc[k] for k in sorted(tool_calls_acc)],
-                "usage": usage, "model": self.model,
-                "latency_ms": round(latency_ms, 1),
-            }
-        except Exception as e:
-            latency_ms = (time.time() - start_time) * 1000
-            self.stats.failed_calls += 1
-            code, err = classify_llm_exception(e, self.timeout)
-            self._last_error = err
-            self._last_error_code = code
-            yield {"done": True, "success": False, "content": full_content,
-                   "tool_calls": [], "usage": usage, "model": self.model,
-                   "latency_ms": round(latency_ms, 1), "error": err,
-                   "error_code": code,
-                   # P7.2：流中断不谎报成功，也不丢弃已收到的部分内容；
-                   # 半截 tool_calls 一律不返回（参数可能被截断，执行必错）。
-                   "interrupted": True, "partial": bool(full_content)}
+                last_error = err
+                last_error_code = code
+                break
+
+        # 所有尝试失败（或不可重试）：诚实回报，保留已收到的部分内容。
+        latency_ms = (time.time() - start_time) * 1000
+        self.stats.failed_calls += 1
+        if not last_error_code:
+            last_error_code = "llm_unexpected"
+            last_error = user_message(
+                "llm_unexpected", exc_type="（无异常记录）",
+                detail="重试耗尽但未记录具体异常")
+        self._last_error = last_error
+        self._last_error_code = last_error_code
+        yield {"done": True, "success": False, "content": full_content,
+               "tool_calls": [], "usage": usage, "model": self.model,
+               "latency_ms": round(latency_ms, 1), "error": last_error,
+               "error_code": last_error_code,
+               # P7.2：流中断不谎报成功，也不丢弃已收到的部分内容；
+               # 半截 tool_calls 一律不返回（参数可能被截断，执行必错）。
+               "interrupted": True, "partial": bool(full_content)}
 
     # ── 工具调用辅助 ────────────────────────────────────
 
@@ -645,7 +724,7 @@ class ModelManager:
             "current_model": self.model,
             "base_url": self.base_url,
             "api_key_set": bool(self.api_key),
-            "api_key_masked": self.api_key[:8] + "..." + self.api_key[-4:] if self.api_key else "(未设置)",
+            "credential_state": "(已设置)" if self.api_key else "(未设置)",
             "temperature": self.temperature,
             "top_p": self.top_p,
             "max_output_tokens": self.max_output_tokens,
@@ -662,7 +741,7 @@ class ModelManager:
             "=== MBDSDR 模型管理器 ===",
             f"当前模型: {s['current_model']}",
             f"API: {s['base_url']}",
-            f"API Key: {s['api_key_masked']}",
+            f"API Key: {s['credential_state']}",
             f"参数: temperature={s['temperature']}, top_p={s['top_p']}, max_tokens={s['max_output_tokens']}",
             f"可用模型: {s['available_models_count']} 个",
             f"调用统计: 成功 {s['stats']['successful_calls']}/{s['stats']['total_calls']}, "

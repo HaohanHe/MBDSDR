@@ -34,15 +34,17 @@ from PySide6.QtTest import QTest  # noqa: E402
 class _StubBackend:
     """主窗口判掉线所需的最小后端接口（只读 status，不读样）。"""
 
-    def __init__(self, connected=True, error="", age=None):
+    def __init__(self, connected=True, error="", age=None, link_state=""):
         self.connected = connected
         self.error = error
         self.age = age
+        self.link_state = link_state
         self.disconnect_calls = 0
 
     def get_status(self):
         return SimpleNamespace(connected=self.connected, error=self.error,
-                               last_data_age_s=self.age)
+                               last_data_age_s=self.age,
+                               link_state=self.link_state)
 
     def disconnect(self):
         self.disconnect_calls += 1
@@ -158,13 +160,88 @@ class TestS8BackendLoss:
         w._on_health_tick()
         assert w._active_sdr_backend is b, "后端不报新鲜度时不得猜掉线"
 
-    def test_no_frame_yet_is_not_called_lost(self, window):
-        """刚连上还没出数据：轮询不得抢在 read_failed/宽限期之前判掉线。"""
+    def test_no_frame_yet_within_grace_is_not_called_lost(self, window):
+        """刚连上还没出数据：宽限期内轮询不得抢在 read_failed 之前判掉线。"""
         b = _StubBackend(connected=True, error="", age=9.0)
         w = _prepare(window, b)
         w._health_has_data = False
+        w._health_grace_until = time.monotonic() + 2.0
         w._on_health_tick()
         assert w._active_sdr_backend is b
+
+    def test_no_frame_after_grace_degrades_instead_of_staying_online(self, window):
+        from main_window import HEALTH_GRACE_S
+
+        b = _StubBackend(connected=True, error="", age=None)
+        w = _prepare(window, b)
+        w._health_has_data = False
+        w._health_grace_until = time.monotonic() - (4.0 - HEALTH_GRACE_S)
+        w._on_health_tick()
+        assert w._active_sdr_backend is b, "未到 10s 只降级，不提前拆连接"
+        assert "数据流中断" in w.status_conn.text()
+        assert "4.0s" in w.status_conn.text()
+
+    def test_no_frame_at_lost_threshold_disconnects(self, window):
+        from main_window import DATA_LOST_S, HEALTH_GRACE_S
+
+        b = _StubBackend(connected=True, error="", age=None)
+        w = _prepare(window, b)
+        w._health_has_data = False
+        w._health_grace_until = time.monotonic() - (DATA_LOST_S - HEALTH_GRACE_S)
+        w._on_health_tick()
+        assert w._active_sdr_backend is None
+        assert "仍未收到首个 IQ 帧" in w.statusBar().currentMessage()
+
+    def test_no_frame_backend_disconnect_is_handled_after_grace(self, window):
+        b = _StubBackend(connected=False, error="", age=None)
+        w = _prepare(window, b)
+        w._health_has_data = False
+        w._health_grace_until = time.monotonic() - 1.0
+        w._on_health_tick()
+        assert w._active_sdr_backend is None
+        assert "后端报告未连接" in w.statusBar().currentMessage()
+
+    def test_first_frame_after_degradation_restores_link_display(self, window):
+        from main_window import HEALTH_GRACE_S
+
+        b = _StubBackend(connected=True, error="", age=None)
+        w = _prepare(window, b)
+        w._health_has_data = False
+        w._health_grace_until = time.monotonic() - (4.0 - HEALTH_GRACE_S)
+        w._on_health_tick()
+        assert w._link_degraded is True
+
+        w._health_has_data = True
+        b.age = 0.3
+        w._on_health_tick()
+        assert w._active_sdr_backend is b
+        assert w._link_degraded is False
+        assert "数据流中断" not in w.status_conn.text()
+
+    def test_zero_frame_read_failures_wait_for_ten_second_deadline(self, window):
+        from main_window import DATA_LOST_S, HEALTH_GRACE_S
+
+        b = _StubBackend(connected=True, error="", age=None)
+        w = _prepare(window, b)
+        w._health_has_data = False
+        w._health_grace_until = time.monotonic() - (4.0 - HEALTH_GRACE_S)
+        for _ in range(3):
+            w._on_pipeline_read_failed("read_samples 连续无数据")
+        assert w._active_sdr_backend is b, "首帧前不得被三次空读提前拆连"
+        assert w._link_degraded is True
+
+        w._health_grace_until = time.monotonic() - (DATA_LOST_S - HEALTH_GRACE_S)
+        w._on_pipeline_read_failed("read_samples 连续无数据")
+        assert w._active_sdr_backend is None, "首帧前满 10s 必须按掉线收尾"
+        assert "仍未收到首个 IQ 帧" in w.statusBar().currentMessage()
+
+    def test_stale_link_with_old_data_disconnects_at_ten_seconds(self, window):
+        b = _StubBackend(
+            connected=True, error="", age=10.5, link_state="stale")
+        w = _prepare(window, b)
+        w._on_health_tick()
+        assert w._active_sdr_backend is None, "stale 分支不得绕过 10s 年龄硬判"
+        assert "未收到 IQ 数据" in w.statusBar().currentMessage()
 
     def test_short_stall_only_warns_then_third_strike_disconnects(self, window):
         b = _StubBackend(connected=True, error="", age=None)

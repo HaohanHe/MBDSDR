@@ -7,10 +7,12 @@
 //   * tool-count-sync：目录已接入集合必须等于 buildRadioTools 名 ∩ 桌面目录名。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/app/ai_tools.dart';
+import 'package:mbdsdr_mobile/app/station_controller.dart';
 import 'package:mbdsdr_mobile/app/tool_catalog.dart';
 import 'package:mbdsdr_mobile/astro/tle.dart';
 import 'package:mbdsdr_mobile/models/bookmark.dart';
@@ -149,6 +151,33 @@ class RecordingRadio implements RadioApi {
       throw UnimplementedError('${invocation.memberName} 本测试不需要');
 }
 
+class _RecordingPassesService extends SatPassesService {
+  Station? lastStation;
+  int calls = 0;
+
+  @override
+  Future<List<PredictedPass>> predict({
+    required String satelliteName,
+    required Station station,
+    double hours = 48,
+  }) async {
+    calls++;
+    lastStation = station;
+    return const <PredictedPass>[];
+  }
+}
+
+class _DeferredPassesService extends SatPassesService {
+  final Completer<List<PredictedPass>> result = Completer<List<PredictedPass>>();
+
+  @override
+  Future<List<PredictedPass>> predict({
+    required String satelliteName,
+    required Station station,
+    double hours = 48,
+  }) => result.future;
+}
+
 // 国际空间站近地 TLE（与 passes_test / sgp4_test 同一颗）。
 const String _issL1 =
     '1 25544U 98067A   08264.51782472  .00016717  00000-0  10270-3 0  0864';
@@ -162,16 +191,21 @@ void main() {
       final tools = buildRadioTools(radio); // manualMode=false
 
       Future<Map<String, dynamic>> call(
-          String name, Map<String, dynamic> args) async {
+        String name,
+        Map<String, dynamic> args,
+      ) async {
         final t = tools.firstWhere((e) => e.name == name);
         return jsonDecode(await t.execute(args)) as Map<String, dynamic>;
       }
 
-      final f = await call('set_frequency', <String, dynamic>{'frequency_mhz': 145.0});
+      final f = await call('set_frequency', <String, dynamic>{
+        'frequency_mhz': 145.0,
+      });
       final m = await call('set_mode', <String, dynamic>{'mode': 'nfm'});
       final g = await call('set_gain', <String, dynamic>{'gain_db': 20.0});
-      final s =
-          await call('set_sample_rate', <String, dynamic>{'sample_rate_hz': 2.048e6});
+      final s = await call('set_sample_rate', <String, dynamic>{
+        'sample_rate_hz': 2.048e6,
+      });
       // start_recording 同样要过连接 gate（未连接不得假装开始录）。
       final r = await call('start_recording', <String, dynamic>{});
 
@@ -190,8 +224,9 @@ void main() {
       final radio = RecordingRadio(status: ConnectionStatus.reconnecting);
       final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == 'set_frequency');
-      final r = jsonDecode(await t.execute(
-          <String, dynamic>{'frequency_mhz': 145.0})) as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{'frequency_mhz': 145.0}))
+              as Map<String, dynamic>;
       expect(r['ok'], isFalse);
       expect(r['error'], contains('接收机未连接'));
       expect(radio.setFrequencyCalls, 0);
@@ -201,8 +236,9 @@ void main() {
       final radio = RecordingRadio(status: ConnectionStatus.connected);
       final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == 'set_frequency');
-      final r = jsonDecode(await t.execute(
-          <String, dynamic>{'frequency_mhz': 145.0})) as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{'frequency_mhz': 145.0}))
+              as Map<String, dynamic>;
       expect(r['ok'], isTrue);
       expect(radio.setFrequencyCalls, 1);
       expect(radio.freqHz, 145000000);
@@ -214,6 +250,11 @@ void main() {
     final iss = Tle.parseThreeLine('ISS (ZARYA)', _issL1, _issL2);
     // 与 passes_test 同一站，保证窗口内确有过境。
     const station = Station(lat: 40.0, lon: -100.0);
+    final stationSnapshot = StationSnapshot(
+      station: station,
+      source: StationSource.manual,
+      observedAt: DateTime.utc(2026, 11, 18, 12),
+    );
     // 固定时钟：TLE 历元 +2h，确定性。
     DateTime fixedNow() => iss.epoch.add(const Duration(hours: 2)).toUtc();
 
@@ -222,16 +263,29 @@ void main() {
 
     test('命中过境：返回 passes 列表且字段与 C++ 侧对齐', () async {
       final radio = RecordingRadio(); // 只读，不依赖连接
-      final tools = buildRadioTools(radio,
-          passesService: seededService(), station: station);
+      final tools = buildRadioTools(
+        radio,
+        passesService: seededService(),
+        stationSnapshotProvider: () => stationSnapshot,
+      );
       final t = tools.firstWhere((e) => e.name == 'predict_passes');
-      final r = jsonDecode(await t.execute(<String, dynamic>{
-        'satellite_name': 'ISS',
-        'hours': 48,
-      })) as Map<String, dynamic>;
+      final r =
+          jsonDecode(
+                await t.execute(<String, dynamic>{
+                  'satellite_name': 'ISS',
+                  'hours': 48,
+                }),
+              )
+              as Map<String, dynamic>;
 
       expect(r['ok'], isTrue);
-      final passes = (r['passes'] as List<dynamic>).cast<Map<String, dynamic>>();
+      expect((r['station'] as Map<String, dynamic>)['source'], 'manual');
+      expect(
+        (r['station'] as Map<String, dynamic>)['observedAt'],
+        stationSnapshot.observedAt.toUtc().toIso8601String(),
+      );
+      final passes = (r['passes'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
       expect(passes, isNotEmpty, reason: 'ISS 每天过境十余次');
       for (final p in passes) {
         // C++ 侧对齐字段。
@@ -239,8 +293,12 @@ void main() {
         expect(p.containsKey('endUtc'), isTrue);
         expect(p.containsKey('maxElevationDeg'), isTrue);
         expect(p.containsKey('azimuthDeg'), isTrue);
-        expect(DateTime.parse(p['startUtc'] as String)
-            .isBefore(DateTime.parse(p['endUtc'] as String)), isTrue);
+        expect(
+          DateTime.parse(
+            p['startUtc'] as String,
+          ).isBefore(DateTime.parse(p['endUtc'] as String)),
+          isTrue,
+        );
         final el = p['maxElevationDeg'] as num;
         expect(el, inInclusiveRange(0.0, 90.0));
         final az = p['azimuthDeg'] as num;
@@ -250,12 +308,17 @@ void main() {
 
     test('无同名卫星 TLE：诚实空态（不编造）', () async {
       final radio = RecordingRadio();
-      final tools = buildRadioTools(radio,
-          passesService: seededService(), station: station);
+      final tools = buildRadioTools(
+        radio,
+        passesService: seededService(),
+        stationSnapshotProvider: () => stationSnapshot,
+      );
       final t = tools.firstWhere((e) => e.name == 'predict_passes');
-      final r = jsonDecode(await t.execute(<String, dynamic>{
-        'satellite_name': 'NOAA 19',
-      })) as Map<String, dynamic>;
+      final r =
+          jsonDecode(
+                await t.execute(<String, dynamic>{'satellite_name': 'NOAA 19'}),
+              )
+              as Map<String, dynamic>;
       expect(r['ok'], isFalse);
       expect(r['error'], contains('未找到卫星'));
     });
@@ -263,13 +326,77 @@ void main() {
     test('未配置 TLE 数据源：诚实空态', () async {
       final radio = RecordingRadio();
       // 不传 passesService。
-      final tools = buildRadioTools(radio, station: station);
+      final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == 'predict_passes');
-      final r = jsonDecode(await t.execute(<String, dynamic>{
-        'satellite_name': 'ISS',
-      })) as Map<String, dynamic>;
+      final r =
+          jsonDecode(
+                await t.execute(<String, dynamic>{'satellite_name': 'ISS'}),
+              )
+              as Map<String, dynamic>;
       expect(r['ok'], isFalse);
       expect(r['error'], contains('未配置'));
+    });
+
+    test('过境预测每次执行读取最新有效站址，失联后明确拒绝', () async {
+      final radio = RecordingRadio();
+      final passes = _RecordingPassesService();
+      StationSnapshot? effective = StationSnapshot(
+        station: const Station(lat: 10, lon: 20),
+        source: StationSource.usbGnss,
+        observedAt: DateTime.utc(2026, 11, 18, 12),
+      );
+      final tools = buildRadioTools(
+        radio,
+        passesService: passes,
+        stationSnapshotProvider: () => effective,
+      );
+      final t = tools.firstWhere((e) => e.name == 'predict_passes');
+      Future<Map<String, dynamic>> call() async =>
+          jsonDecode(
+                await t.execute(<String, dynamic>{'satellite_name': 'ISS'}),
+              )
+              as Map<String, dynamic>;
+
+      await call();
+      expect(passes.lastStation, const Station(lat: 10, lon: 20));
+      effective = StationSnapshot(
+        station: const Station(lat: 30, lon: 40),
+        source: StationSource.usbGnss,
+        observedAt: DateTime.utc(2026, 11, 18, 12),
+      );
+      await call();
+      expect(passes.lastStation, const Station(lat: 30, lon: 40));
+
+      effective = null;
+      final unavailable = await call();
+      expect(unavailable['ok'], isFalse);
+      expect(unavailable['error'], contains('测站坐标'));
+      expect(passes.calls, 2, reason: '没有有效站址时不得沿用旧坐标预测');
+    });
+
+    test('TLE 异步等待期间站址失效：拒绝返回旧站址预测', () async {
+      final radio = RecordingRadio();
+      final passes = _DeferredPassesService();
+      StationSnapshot? effective = StationSnapshot(
+        station: const Station(lat: 10, lon: 20),
+        source: StationSource.usbGnss,
+        observedAt: DateTime.utc(2026, 11, 18, 12),
+      );
+      final tool = buildRadioTools(
+        radio,
+        passesService: passes,
+        stationSnapshotProvider: () => effective,
+      ).firstWhere((e) => e.name == 'predict_passes');
+
+      final Future<String> pending = tool.execute(<String, dynamic>{
+        'satellite_name': 'ISS',
+      });
+      effective = null;
+      passes.result.complete(const <PredictedPass>[]);
+      final Map<String, dynamic> result =
+          jsonDecode(await pending) as Map<String, dynamic>;
+      expect(result['ok'], isFalse);
+      expect(result['error'], contains('测站坐标'));
     });
 
     test('未配置测站坐标：诚实空态', () async {
@@ -277,20 +404,26 @@ void main() {
       // 传 service 但不传 station。
       final tools = buildRadioTools(radio, passesService: seededService());
       final t = tools.firstWhere((e) => e.name == 'predict_passes');
-      final r = jsonDecode(await t.execute(<String, dynamic>{
-        'satellite_name': 'ISS',
-      })) as Map<String, dynamic>;
+      final r =
+          jsonDecode(
+                await t.execute(<String, dynamic>{'satellite_name': 'ISS'}),
+              )
+              as Map<String, dynamic>;
       expect(r['ok'], isFalse);
       expect(r['error'], contains('测站坐标'));
     });
 
     test('缺 satellite_name：参数错误', () async {
       final radio = RecordingRadio();
-      final tools = buildRadioTools(radio,
-          passesService: seededService(), station: station);
+      final tools = buildRadioTools(
+        radio,
+        passesService: seededService(),
+        stationSnapshotProvider: () => stationSnapshot,
+      );
       final t = tools.firstWhere((e) => e.name == 'predict_passes');
-      final r = jsonDecode(await t.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r['ok'], isFalse);
       expect(r['error'], contains('satellite_name'));
     });
@@ -300,8 +433,10 @@ void main() {
     // 与桌面端 sourceTelemetry(connected) + sourceDropped/sourceError/
     // reconnectRequested 的多信号披露对齐：connected 是就绪布尔，status 保留
     // 完整状态机名，error_message 携带真实原因。新增字段只增不改旧契约。
-    Future<Map<String, dynamic>> callGetStatus(ConnectionStatus status,
-        {String? errorMessage}) async {
+    Future<Map<String, dynamic>> callGetStatus(
+      ConnectionStatus status, {
+      String? errorMessage,
+    }) async {
       final radio = RecordingRadio(status: status)..errorMessage = errorMessage;
       final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == 'get_status');
@@ -316,14 +451,18 @@ void main() {
       expect(r['status'], 'connected');
     });
 
-    test('reconnecting：就绪布尔 false，但 status 明确为 reconnecting（不是 idle）',
-        () async {
-      final r = await callGetStatus(ConnectionStatus.reconnecting,
-          errorMessage: '传输中断；2s 后第 1 次自动重连');
-      expect(r['connected'], isFalse);
-      expect(r['status'], 'reconnecting');
-      expect(r['error_message'], contains('自动重连'));
-    });
+    test(
+      'reconnecting：就绪布尔 false，但 status 明确为 reconnecting（不是 idle）',
+      () async {
+        final r = await callGetStatus(
+          ConnectionStatus.reconnecting,
+          errorMessage: '传输中断；2s 后第 1 次自动重连',
+        );
+        expect(r['connected'], isFalse);
+        expect(r['status'], 'reconnecting');
+        expect(r['error_message'], contains('自动重连'));
+      },
+    );
 
     test('disconnected：就绪布尔 false，status=disconnected', () async {
       final r = await callGetStatus(ConnectionStatus.disconnected);
@@ -332,8 +471,10 @@ void main() {
     });
 
     test('error：就绪布尔 false，status=error 且带 error_message', () async {
-      final r = await callGetStatus(ConnectionStatus.error,
-          errorMessage: '连接失败: Connection refused');
+      final r = await callGetStatus(
+        ConnectionStatus.error,
+        errorMessage: '连接失败: Connection refused',
+      );
       expect(r['connected'], isFalse);
       expect(r['status'], 'error');
       expect(r['error_message'], contains('Connection refused'));
@@ -352,12 +493,16 @@ void main() {
     test('buildRadioTools 恰好登记 14 个工具且名字齐全', () {
       final radio = RecordingRadio();
       final tools = buildRadioTools(radio);
-      expect(tools.length, 14,
-          reason: 'set_frequency/set_mode/set_gain/set_sample_rate/'
-              'start_recording/stop_recording/set_squelch/get_squelch_status/'
-              'get_status/predict_passes + 只读补全 list_bookmarks/'
-              'list_recordings/get_recording_state/get_scan_status 共 14 个；'
-              '新增工具须同步更新本断言');
+      expect(
+        tools.length,
+        14,
+        reason:
+            'set_frequency/set_mode/set_gain/set_sample_rate/'
+            'start_recording/stop_recording/set_squelch/get_squelch_status/'
+            'get_status/predict_passes + 只读补全 list_bookmarks/'
+            'list_recordings/get_recording_state/get_scan_status 共 14 个；'
+            '新增工具须同步更新本断言',
+      );
       final names = tools.map((t) => t.name).toSet();
       expect(names, <String>{
         'set_frequency',
@@ -379,20 +524,29 @@ void main() {
 
     test('tool-count-sync：目录已接入集合 == buildRadioTools 名 ∩ 桌面目录名', () {
       final radio = RecordingRadio();
-      final Set<String> toolNames =
-          buildRadioTools(radio).map((t) => t.name).toSet();
-      final Set<String> desktopNames =
-          kDesktopToolCatalog.map((e) => e.name).toSet();
+      final Set<String> toolNames = buildRadioTools(
+        radio,
+      ).map((t) => t.name).toSet();
+      final Set<String> desktopNames = kDesktopToolCatalog
+          .map((e) => e.name)
+          .toSet();
       final Set<String> overlap = toolNames.intersection(desktopNames);
-      expect(kMobileImplementedToolNames, overlap,
-          reason: '目录「已接入」标注与真实注册工具必须同真值：'
-              '多标=冒充能力，少标=藏能力');
+      expect(
+        kMobileImplementedToolNames,
+        overlap,
+        reason:
+            '目录「已接入」标注与真实注册工具必须同真值：'
+            '多标=冒充能力，少标=藏能力',
+      );
     });
   });
 
   group('录音工具 start/stop_recording（对齐桌面 C++ 同名工具）', () {
     Future<Map<String, dynamic>> call(
-        RecordingRadio radio, String name, Map<String, dynamic> args) async {
+      RecordingRadio radio,
+      String name,
+      Map<String, dynamic> args,
+    ) async {
       final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == name);
       return jsonDecode(await t.execute(args)) as Map<String, dynamic>;
@@ -438,13 +592,13 @@ void main() {
       expect(radio.recording, isFalse);
     });
 
-    test('手动模式：start/stop_recording 同被 gate（与桌面 writeTools 一致）',
-        () async {
+    test('手动模式：start/stop_recording 同被 gate（与桌面 writeTools 一致）', () async {
       final radio = RecordingRadio(status: ConnectionStatus.connected);
       final tools = buildRadioTools(radio, manualMode: true);
       final t = tools.firstWhere((e) => e.name == 'start_recording');
-      final r = jsonDecode(
-          await t.execute(<String, dynamic>{})) as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r['ok'], isFalse);
       expect(r['gated'], isTrue);
       expect(radio.startRecordingCalls, 0, reason: '手动模式不真正下发');
@@ -468,8 +622,9 @@ void main() {
         ..scanPaused = true;
       final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == 'get_status');
-      final r = jsonDecode(await t.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
 
       expect(r['ok'], isTrue);
       expect(r['recording'], isTrue);
@@ -492,8 +647,9 @@ void main() {
       final radio = RecordingRadio(status: ConnectionStatus.disconnected);
       final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == 'get_status');
-      final r = jsonDecode(await t.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r['recording'], isFalse);
       final scan = r['scan']! as Map<String, dynamic>;
       expect(scan['scanning'], isFalse);
@@ -507,13 +663,19 @@ void main() {
       final tools = buildRadioTools(
         radio,
         bookmarksProvider: () => const <Bookmark>[
-          Bookmark(name: '中继', frequencyHz: 145000000, mode: 'nfm', bandwidthHz: 12500),
+          Bookmark(
+            name: '中继',
+            frequencyHz: 145000000,
+            mode: 'nfm',
+            bandwidthHz: 12500,
+          ),
           Bookmark(name: '', frequencyHz: 439000000, mode: 'wfm'),
         ],
       );
       final t = tools.firstWhere((e) => e.name == 'list_bookmarks');
-      final r = jsonDecode(await t.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r['ok'], isTrue);
       expect(r['count'], 2);
       final List<dynamic> list = r['bookmarks']! as List<dynamic>;
@@ -527,8 +689,7 @@ void main() {
       expect((list[1]! as Map<String, dynamic>)['name'], '');
     });
 
-    test('list_bookmarks：空源 → 空数组诚实空态；未注入 → 诚实报错（不冒充空）',
-        () async {
+    test('list_bookmarks：空源 → 空数组诚实空态；未注入 → 诚实报错（不冒充空）', () async {
       final radio = RecordingRadio();
 
       final AiTool emptyTool = buildRadioTools(
@@ -542,8 +703,9 @@ void main() {
       expect(emptyR['count'], 0);
       expect(emptyR['bookmarks'], isEmpty);
 
-      final AiTool noSource =
-          buildRadioTools(radio).firstWhere((e) => e.name == 'list_bookmarks');
+      final AiTool noSource = buildRadioTools(
+        radio,
+      ).firstWhere((e) => e.name == 'list_bookmarks');
       final Map<String, dynamic> noR =
           jsonDecode(await noSource.execute(<String, dynamic>{}))
               as Map<String, dynamic>;
@@ -573,8 +735,9 @@ void main() {
         ],
       );
       final t = tools.firstWhere((e) => e.name == 'list_recordings');
-      final r = jsonDecode(await t.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r['ok'], isTrue);
       expect(r['count'], 2);
       final List<dynamic> list = r['recordings']! as List<dynamic>;
@@ -591,23 +754,23 @@ void main() {
 
     test('list_recordings：未注入数据源 → 诚实报错，不编造文件名', () async {
       final radio = RecordingRadio();
-      final t = buildRadioTools(radio).firstWhere((e) => e.name == 'list_recordings');
-      final r = jsonDecode(await t.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final t = buildRadioTools(
+        radio,
+      ).firstWhere((e) => e.name == 'list_recordings');
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r['ok'], isFalse);
       expect(r['error'], contains('数据源未注入'));
     });
 
     test('get_recording_state：recording 真值 + 索引条数；未注入只给 note', () async {
-      final radio = RecordingRadio(status: ConnectionStatus.connected)..recording = true;
+      final radio = RecordingRadio(status: ConnectionStatus.connected)
+        ..recording = true;
       final AiTool withSource = buildRadioTools(
         radio,
         recordingsProvider: () => <RecordingMeta>[
-          const RecordingMeta(
-            startedAtEpochMs: 1,
-            frequencyHz: 1,
-            mode: 'nfm',
-          ),
+          const RecordingMeta(startedAtEpochMs: 1, frequencyHz: 1, mode: 'nfm'),
         ],
       ).firstWhere((e) => e.name == 'get_recording_state');
       final Map<String, dynamic> r =
@@ -618,8 +781,9 @@ void main() {
       expect(r['connected'], isTrue);
       expect(r['recordings_indexed'], 1);
 
-      final AiTool noSource = buildRadioTools(radio)
-          .firstWhere((e) => e.name == 'get_recording_state');
+      final AiTool noSource = buildRadioTools(
+        radio,
+      ).firstWhere((e) => e.name == 'get_recording_state');
       final Map<String, dynamic> r2 =
           jsonDecode(await noSource.execute(<String, dynamic>{}))
               as Map<String, dynamic>;
@@ -637,8 +801,9 @@ void main() {
         ..scanPaused = true;
       final tools = buildRadioTools(radio);
       final t = tools.firstWhere((e) => e.name == 'get_scan_status');
-      final r = jsonDecode(await t.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final r =
+          jsonDecode(await t.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r['ok'], isTrue);
       expect(r['scanning'], isTrue);
       expect(r['scan_hz'], 145500000);
@@ -646,9 +811,12 @@ void main() {
       expect(r['paused'], isTrue);
 
       final idle = RecordingRadio();
-      final t2 = buildRadioTools(idle).firstWhere((e) => e.name == 'get_scan_status');
-      final r2 = jsonDecode(await t2.execute(<String, dynamic>{}))
-          as Map<String, dynamic>;
+      final t2 = buildRadioTools(
+        idle,
+      ).firstWhere((e) => e.name == 'get_scan_status');
+      final r2 =
+          jsonDecode(await t2.execute(<String, dynamic>{}))
+              as Map<String, dynamic>;
       expect(r2['scanning'], isFalse);
       expect(r2['scan_hz'], isNull);
     });
@@ -667,8 +835,9 @@ void main() {
         'get_scan_status',
       ]) {
         final t = tools.firstWhere((e) => e.name == name);
-        final r = jsonDecode(await t.execute(<String, dynamic>{}))
-            as Map<String, dynamic>;
+        final r =
+            jsonDecode(await t.execute(<String, dynamic>{}))
+                as Map<String, dynamic>;
         expect(r['ok'], isTrue, reason: '$name 只读不应被连接门拦截');
       }
     });

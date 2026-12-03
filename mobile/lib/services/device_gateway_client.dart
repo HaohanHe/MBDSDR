@@ -1,264 +1,323 @@
+// ============================================================================
+// DeviceGatewayClient —— 桌面「多设备网关」的只读客户端（M2.2 数据层）。
+// ----------------------------------------------------------------------------
+// * 端点与桌面 mbdsdr_ai/device_gateway.py 一一对应：
+//     POST /pair  GET /roster  GET /panorama  GET /passes  GET /status
+//     GET /spectrum  GET /fuse  POST /pose  GET /poses
+// * 只读：唯一写动作是 /pair（换 token）与 /pose（自己的位姿）。
+//   没有调谐/录音/改站址端点——那些仍归桌面权威端。
+// * 传输缝可注入（与 ControlHubClient / AiClient 同范式），测试完全离线。
+// * 失败一律抛 [DeviceGatewayException]，文案优先取服务端 reason；
+//   不把「不可达」渲染成成功，也不造假数据。
+// ============================================================================
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// 可注入 HTTP 传输缝。请求/响应均为内存对象，测试不联网。
-class GatewayRequest {
-  const GatewayRequest({
-    required this.method,
-    required this.path,
-    required this.body,
-    this.token,
-  });
+/// 角色白名单，与桌面 `device_gateway.ROLES` 一致。
+const List<String> kDeviceRoles = <String>[
+  'lens',
+  'eyepiece',
+  'handheld',
+  'headset',
+];
 
-  final String method;
-  final String path;
-  final Map<String, Object?> body;
+/// 允许上报位姿的角色。
+const List<String> kPoseRoles = <String>['lens', 'eyepiece'];
 
-  /// 凭证仅存在于请求头，不参与 toString。
-  final String? token;
-}
-
-class GatewayResponse {
-  const GatewayResponse({required this.statusCode, required this.body});
-
-  final int statusCode;
+/// HTTP 结果（状态码 + 响应体）。
+class GatewayHttpResponse {
+  final int status;
   final String body;
+  const GatewayHttpResponse(this.status, this.body);
 }
 
-typedef DeviceGatewayTransport =
-    Future<GatewayResponse> Function(GatewayRequest request);
+/// 请求缝：[url] 已含 host/port/path；[headers] 含 Content-Type 与 Bearer。
+typedef GatewayTransport =
+    Future<GatewayHttpResponse> Function(
+      Uri url,
+      String method,
+      Map<String, String> headers,
+      String? body,
+    );
 
-enum GatewayErrorKind {
-  timeout,
-  unauthorized,
-  conflict,
-  badRequest,
-  disconnected,
-  server,
-  protocol,
-}
-
-/// 面向用户的诚实错误；绝不附带请求体、token 或配对码。
 class DeviceGatewayException implements Exception {
-  const DeviceGatewayException(this.kind, this.message, {this.statusCode});
-
-  final GatewayErrorKind kind;
   final String message;
-  final int? statusCode;
-
-  bool get requiresRepair =>
-      kind == GatewayErrorKind.unauthorized ||
-      kind == GatewayErrorKind.badRequest;
+  final int? status;
+  const DeviceGatewayException(this.message, {this.status});
 
   @override
-  String toString() => message;
+  String toString() => 'DeviceGatewayException($status): $message';
 }
 
-class PairResult {
-  const PairResult({required this.token, required this.deviceId});
-  final String token;
-  final String deviceId;
+/// 已校验的配对回执字段；设备名可能缺席，由设置页在落盘前再次要求。
+typedef DeviceGatewayPairReceipt = ({
+  String token,
+  String deviceId,
+  String role,
+  String? deviceName,
+});
+
+/// 校验配对回执，并拒绝服务端确认了另一个有效角色的成功响应。
+///
+/// 客户端与设置页各调用一次：即使注入了自定义客户端，设置页也不信任回执。
+DeviceGatewayPairReceipt validateDeviceGatewayPairReceipt(
+  Map<String, dynamic> data, {
+  required String requestedRole,
+}) {
+  final Object? token = data['token'];
+  if (token is! String || token.trim().isEmpty) {
+    throw const DeviceGatewayException('配对回执缺少 token，未保存任何凭据');
+  }
+  final Object? device = data['device'];
+  final Object? deviceId = device is Map<String, dynamic> ? device['id'] : null;
+  if (deviceId is! String || deviceId.trim().isEmpty) {
+    throw const DeviceGatewayException('配对回执缺少有效的设备 id，未保存任何凭据', status: 200);
+  }
+  final Object? serverRole = device is Map<String, dynamic>
+      ? device['role']
+      : null;
+  if (serverRole is! String || !kDeviceRoles.contains(serverRole)) {
+    throw const DeviceGatewayException('配对回执缺少支持的设备角色，未保存任何凭据', status: 200);
+  }
+  if (serverRole != requestedRole) {
+    throw DeviceGatewayException(
+      '服务端确认角色 $serverRole 与请求角色 $requestedRole 不一致，未保存任何凭据',
+      status: 200,
+    );
+  }
+  final Object? rawName = (device as Map<String, dynamic>)['name'];
+  return (
+    token: token.trim(),
+    deviceId: deviceId.trim(),
+    role: serverRole,
+    deviceName: rawName is String && rawName.trim().isNotEmpty
+        ? rawName.trim()
+        : null,
+  );
 }
 
-/// DeviceGateway JSON 客户端。基址只允许 http(s)，拒绝 URL 内嵌凭证。
+/// `/status` 的完整信封；截断回执不得进入健康状态。
+bool isDeviceGatewayStatusEnvelope(Map<String, dynamic> data) {
+  bool nullableObject(String key) {
+    final Object? value = data[key];
+    return value == null || value is Map<String, dynamic>;
+  }
+
+  return data['schema'] == 'mbdsdr.desktop-status/1' &&
+      data['authority'] == 'desktop' &&
+      DateTime.tryParse('${data['at_utc'] ?? ''}') != null &&
+      data.containsKey('station') &&
+      data.containsKey('sdr') &&
+      data.containsKey('gnss') &&
+      nullableObject('station') &&
+      nullableObject('sdr') &&
+      nullableObject('gnss') &&
+      data['missing'] is List;
+}
+
 class DeviceGatewayClient {
-  DeviceGatewayClient({
-    required String baseUrl,
-    DeviceGatewayTransport? transport,
-    this.timeout = const Duration(seconds: 5),
-    HttpClient Function()? httpClientFactory,
-  }) : _transport = transport,
-       _httpClientFactory = httpClientFactory ?? HttpClient.new {
-    _baseUrl = _validateBaseUrl(baseUrl);
-  }
-
-  late final Uri _baseUrl;
-  final DeviceGatewayTransport? _transport;
-  final HttpClient Function()? _httpClientFactory;
+  final String host;
+  final int port;
   final Duration timeout;
+  final GatewayTransport _transport;
 
-  static Uri _validateBaseUrl(String raw) {
-    final value = raw.trim();
-    if (value.isEmpty) {
-      throw const DeviceGatewayException(
-        GatewayErrorKind.badRequest,
-        '请先填写电脑 DeviceGateway 地址',
-      );
-    }
-    final Uri? uri = Uri.tryParse(value);
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasQuery ||
-        uri.hasFragment) {
-      throw const DeviceGatewayException(
-        GatewayErrorKind.badRequest,
-        '网关地址须为 http://电脑IP:端口，且不能包含账号、查询或片段',
-      );
-    }
-    return uri;
-  }
+  DeviceGatewayClient({
+    required this.host,
+    required this.port,
+    GatewayTransport? transport,
+    this.timeout = const Duration(seconds: 6),
+  }) : _transport = transport ?? _defaultTransport;
 
-  String get baseUrl => _baseUrl.toString();
+  Uri _uri(String path) => Uri.parse('http://$host:$port$path');
 
-  Future<PairResult> pair({
+  String get baseUrl => 'http://$host:$port';
+
+  // ------------------------------------------------------------------ 配对
+  /// 用 6 位配对码换 token。成功返回 {'token': ..., 'device': {...}}。
+  Future<Map<String, dynamic>> pair({
     required String code,
     required String deviceName,
     required String role,
   }) async {
-    final decoded = await _post('/pair', <String, Object?>{
+    if (!kDeviceRoles.contains(role)) {
+      throw DeviceGatewayException('角色必须是 ${kDeviceRoles.join('/')} 之一');
+    }
+    final Map<String, dynamic> data = await _post('/pair', <String, dynamic>{
       'code': code,
       'device_name': deviceName,
       'role': role,
     });
-    final token = decoded['token'];
-    final device = decoded['device'];
-    final id = device is Map ? device['id'] : null;
-    if (token is! String || token.isEmpty || id is! String || id.isEmpty) {
+    validateDeviceGatewayPairReceipt(data, requestedRole: role);
+    return data;
+  }
+
+  // ------------------------------------------------------------------ 只读
+  Future<Map<String, dynamic>> roster(String token) => _get('/roster', token);
+
+  Future<Map<String, dynamic>> panorama(String token) =>
+      _get('/panorama', token);
+
+  Future<Map<String, dynamic>> poses(String token) => _get('/poses', token);
+
+  /// 权威端过境预报（`mbdsdr.sat-passes/1`）。
+  Future<Map<String, dynamic>> passes(String token) => _get('/passes', token);
+
+  /// 权威端状态快照（`mbdsdr.desktop-status/1`）：站址 + SDR + GNSS + 缺项。
+  ///
+  /// 实时 SDR 以 `connected`/`stalled`/`last_read_reason`/`last_update_utc`
+  /// 表达收数状态，`reconnect` 表达自动重连；`rtl_tcp` 与租约字段继续保留。
+  /// 旧配置源可没有 connected，只有 `dongle_probed=false`，不能据此判断在线。
+  /// GNSS 的 `connected` 与 `fix` 必须分开显示；坐标只来自顶层 `station`，
+  /// `gnss` 段不包含 lat_deg/lon_deg/alt_m。
+  Future<Map<String, dynamic>> status(String token) async {
+    final Map<String, dynamic> data = await _get('/status', token);
+    if (!isDeviceGatewayStatusEnvelope(data)) {
       throw const DeviceGatewayException(
-        GatewayErrorKind.protocol,
-        '配对响应缺少 token 或 device.id',
+        '桌面状态回执缺 schema/at_utc/authority/station/sdr/gnss/missing 字段',
+        status: 200,
       );
     }
-    return PairResult(token: token, deviceId: id);
+    return data;
   }
 
-  Future<void> sendImu(
-    Map<String, Object?> envelope, {
-    required String token,
-  }) => _post('/sensor/imu', envelope, token: token);
+  /// 权威端频谱快照（`mbdsdr.spectrum-snapshot/1`）：**单帧只读**，不是流。
+  ///
+  /// 只在桌面 SDR 正在出帧时成立；没有可读帧时服务端回 503，这里如实抛，
+  /// 不拿示例谱/旧谱补位。`powers_db` 是相对幅度（非 dBm），非有限 bin 为 null。
+  Future<Map<String, dynamic>> spectrum(String token) =>
+      _get('/spectrum', token);
 
-  Future<void> sendPose(
-    Map<String, Object?> envelope, {
-    required String token,
-  }) => _post('/sensor/pose', envelope, token: token);
+  /// 权威端融合位姿（`mbdsdr.pose-fusion/1`）：任意已配对角色可读。
+  ///
+  /// `valid=false` 时 `az_deg`/`alt_deg` 为 null，必须按不可用处理——
+  /// 消费端不得用旧值或猜测补位（本方法只原样返回信封）。
+  Future<Map<String, dynamic>> fuse(String token) => _get('/fuse', token);
 
-  /// 上传一帧 `mbdsdr.camera-capture/1`；原图可达 1 MiB，默认给更长超时。
-  Future<Map<String, Object?>> sendCapture(
-    Map<String, Object?> capture, {
-    required String token,
-    Duration? timeout,
-  }) => _post(
-    '/capture',
-    <String, Object?>{
-      'schema': 'mbdsdr.camera-capture/1',
-      'capture': capture,
-    },
-    token: token,
-    timeout: timeout,
-  );
+  /// 上报一条 `sky-pose/1`。桌面会校验 source/role/时钟/边界，失败如实抛。
+  ///
+  /// [identification] 仅目镜角色可带（星名/HIP/角距残差），桌面按独立字段存。
+  Future<Map<String, dynamic>> postPose(
+    String token, {
+    required String deviceId,
+    required String role,
+    required double tUtcSeconds,
+    required double azDeg,
+    required double altDeg,
+    required double accuracyDeg,
+    double rollDeg = 0.0,
+    double? fovDeg,
+    Map<String, dynamic>? identification,
+  }) async {
+    if (!kPoseRoles.contains(role)) {
+      throw DeviceGatewayException('角色 $role 只读，不能上报位姿');
+    }
+    return _post('/pose', <String, dynamic>{
+      'schema': 'sky-pose/1',
+      'source': deviceId,
+      'role': role,
+      't_utc': tUtcSeconds,
+      'az_deg': azDeg,
+      'alt_deg': altDeg,
+      'accuracy_deg': accuracyDeg,
+      'roll_deg': rollDeg,
+      'fov_deg': ?fovDeg,
+      'identification': ?identification,
+    }, token: token);
+  }
 
-  Future<Map<String, Object?>> _post(
+  // ------------------------------------------------------------------ 传输
+  Future<Map<String, dynamic>> _get(String path, String token) async {
+    final GatewayHttpResponse r = await _send(path, 'GET', null, token);
+    return _decode(r);
+  }
+
+  Future<Map<String, dynamic>> _post(
     String path,
-    Map<String, Object?> body, {
+    Map<String, dynamic> payload, {
     String? token,
-    Duration? timeout,
   }) async {
-    final request = GatewayRequest(
-      method: 'POST',
-      path: path,
-      body: body,
-      token: token,
+    final GatewayHttpResponse r = await _send(
+      path,
+      'POST',
+      jsonEncode(payload),
+      token,
     );
-    final response = await _send(request, timeout: timeout);
-    return _decode(request.path, response);
+    return _decode(r);
   }
 
-  Future<GatewayResponse> _send(
-    GatewayRequest request, {
-    Duration? timeout,
-  }) async {
+  Future<GatewayHttpResponse> _send(
+    String path,
+    String method,
+    String? body,
+    String? token,
+  ) async {
+    final Map<String, String> headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
     try {
-      final response = await _dispatch(request).timeout(timeout ?? this.timeout);
-      return response;
+      return await _transport(
+        _uri(path),
+        method,
+        headers,
+        body,
+      ).timeout(timeout);
     } on DeviceGatewayException {
       rethrow;
-    } on TimeoutException {
-      throw const DeviceGatewayException(
-        GatewayErrorKind.timeout,
-        '网关请求超时，请检查 Wi-Fi 与电脑服务',
-      );
-    } on SocketException {
-      throw const DeviceGatewayException(
-        GatewayErrorKind.disconnected,
-        '无法连接电脑网关，请检查 Wi-Fi 与网关地址',
-      );
-    } on HttpException {
-      throw const DeviceGatewayException(
-        GatewayErrorKind.disconnected,
-        '与电脑网关的连接已中断',
-      );
-    } on HandshakeException {
-      throw const DeviceGatewayException(
-        GatewayErrorKind.disconnected,
-        '与电脑网关的安全连接失败',
-      );
+    } catch (e) {
+      throw DeviceGatewayException('连不上桌面网关 $baseUrl：$e');
     }
   }
 
-  Future<GatewayResponse> _dispatch(GatewayRequest request) async {
-    if (_transport != null) return _transport(request);
-    final client = _httpClientFactory!();
+  Map<String, dynamic> _decode(GatewayHttpResponse r) {
+    Map<String, dynamic>? data;
     try {
-      final req = await client.postUrl(_baseUrl.resolve(request.path));
-      req.headers.contentType = ContentType.json;
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (request.token != null && request.token!.isNotEmpty) {
-        req.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer ${request.token}',
-        );
+      final Object? parsed = jsonDecode(r.body);
+      if (parsed is Map<String, dynamic>) data = parsed;
+    } catch (_) {
+      data = null;
+    }
+    if (r.status >= 200 && r.status < 300) {
+      if (data == null) {
+        throw DeviceGatewayException('网关返回不是 JSON 对象', status: r.status);
       }
-      req.write(jsonEncode(request.body));
-      final response = await req.close();
-      final text = await response.transform(utf8.decoder).join();
-      return GatewayResponse(statusCode: response.statusCode, body: text);
+      return data;
+    }
+    final String reason = (data?['reason'] ?? data?['error'] ?? r.body)
+        .toString();
+    throw DeviceGatewayException(
+      reason.trim().isEmpty ? 'HTTP ${r.status}' : reason,
+      status: r.status,
+    );
+  }
+
+  /// 默认走 dart:io HttpClient；测试注入 fake 即可离线。
+  static Future<GatewayHttpResponse> _defaultTransport(
+    Uri url,
+    String method,
+    Map<String, String> headers,
+    String? body,
+  ) async {
+    final HttpClient client = HttpClient();
+    try {
+      final HttpClientRequest req = await client.openUrl(method, url);
+      headers.forEach(req.headers.set);
+      if (body != null) {
+        // 必须显式定长：Dart 的 write() 不设 content-length 时走 chunked 传输，
+        // 而桌面网关（Python http.server）只按 Content-Length 读请求体。
+        // 实测症状：真假 HTTP 配对时网关把 role/code 读成空串并回
+        // 「角色必须是 …，收到 ''」；注入 fake 传输的用例抓不到。
+        final List<int> bytes = utf8.encode(body);
+        req.contentLength = bytes.length;
+        req.add(bytes);
+      }
+      final HttpClientResponse resp = await req.close();
+      final String text = await resp.transform(utf8.decoder).join();
+      return GatewayHttpResponse(resp.statusCode, text);
     } finally {
       client.close(force: true);
     }
-  }
-
-  Map<String, Object?> _decode(String path, GatewayResponse response) {
-    final status = response.statusCode;
-    if (status == 401) {
-      throw DeviceGatewayException(
-        GatewayErrorKind.unauthorized,
-        '网关认证失败，请重新配对',
-        statusCode: status,
-      );
-    }
-    if (status == 409) {
-      throw DeviceGatewayException(
-        GatewayErrorKind.conflict,
-        '配对冲突或设备已被占用，请确认配对码和角色',
-        statusCode: status,
-      );
-    }
-    if (status == 400) {
-      throw DeviceGatewayException(
-        GatewayErrorKind.badRequest,
-        '网关拒绝了请求，请检查配对码、角色或样本格式',
-        statusCode: status,
-      );
-    }
-    if (status < 200 || status >= 300) {
-      throw DeviceGatewayException(
-        GatewayErrorKind.server,
-        '电脑网关返回 HTTP $status',
-        statusCode: status,
-      );
-    }
-    try {
-      final decoded = jsonDecode(response.body);
-      if (decoded is Map<String, dynamic>) return decoded;
-    } on FormatException {
-      // 下方统一报告协议错误。
-    }
-    throw DeviceGatewayException(
-      GatewayErrorKind.protocol,
-      '$path 返回了非 JSON 对象',
-    );
   }
 }

@@ -211,7 +211,7 @@ class TestAudioPlayerDegrade:
         """降级契约：无音频后端时全部方法安全降级（不抛异常、不假装在放）。"""
         import mbdsdr_ai.audio_out as ao
         # 显式强制降级路径：与开发机有没有声卡无关（否则有声卡即假红）
-        monkeypatch.setattr(ao, "_SD_AVAILABLE", False)
+        monkeypatch.setattr(ao, "sd_available", lambda: False)
         p = ao.AudioPlayer(sample_rate=48000, channels=1, gain=0.5)
         started = p.start()
         assert started is False
@@ -224,12 +224,23 @@ class TestAudioPlayerDegrade:
     def test_available_path_when_device_present(self):
         """有可用设备时：能开流就断言可用，打不开（CI 无声卡）就 skip。"""
         import mbdsdr_ai.audio_out as ao
-        if not ao._SD_AVAILABLE:
-            pytest.skip("本机无 sounddevice，跳过可用路径")
+        if not ao.sd_available():
+            pytest.fail(
+                "sounddevice 未安装或导入失败：它在 requirements.txt:39 声明，属"
+                "「本仓该有」的依赖——按 docs/evidence-standard.md §2 附则，"
+                "本仓该有的依赖导不进来必须红，不能当环境问题 skip。"
+                "装上 sounddevice（含 PortAudio 系统库）后重跑。"
+            )
         p = ao.AudioPlayer(sample_rate=48000, channels=1, gain=0.5)
         started = p.start()
         if not started:
-            pytest.skip("无可用音频设备（CI 环境常见），跳过")
+            pytest.skip(
+                "缺：AudioPlayer 找不到可用的输出设备（start() 返回 False）｜"
+                "可跑：启用一个默认输出设备——Windows 插耳机/启用扬声器；Linux 启动 "
+                "PulseAudio/ALSA（容器里常用 `pulseaudio --start`）｜"
+                "区分：这是「设备在但打不开」（独占/被静音/权限不足）；"
+                "「sounddevice 没装」已在上一条按依赖缺失判红，不会走到这里"
+            )
         try:
             assert p.available is True
             assert p.is_playing is True
@@ -252,7 +263,7 @@ class TestAudioPlayerDegrade:
 # ---------------------------------------------------------------------------
 # (E) MainWindow 录制/断开流程（offscreen + 确定性后端）
 # ---------------------------------------------------------------------------
-@pytest.mark.usefixtures("qtapp")
+@pytest.mark.usefixtures("qtapp", "isolated_profile")
 class TestMainWindowRecordingFlow:
     def _make_window(self):
         import main_window as mw
@@ -310,11 +321,18 @@ class TestMainWindowRecordingFlow:
 
     def test_volume_changes_do_not_crash(self, qtapp):
         w = self._make_window()
-        # 0-100 人类量纲（2026-10-30 量纲收敛后）；满档 100 → 增益 2.0
-        for v in (0, 25, 50, 100):
+        # 0-100 人类量纲。2026-11-10 契约变更：旧「满档 100 → 增益 2.0」
+        # 正是音频过载根因（72% 时 20.8% 样本被硬削成方波，100% 时
+        # 58.3%）。现按 SDR++ volume.h powf(v,2) 平方律，上限 1.0。
+        from mbdsdr_ai.audio_out import volume_pct_to_gain
+        for v in (0, 25, 50, 72, 100):
             w._on_volume_changed(v)
+            if w._audio_player is not None:
+                assert w._audio_player.gain == pytest.approx(
+                    volume_pct_to_gain(v), abs=1e-6)
+                assert w._audio_player.gain <= 1.0, "增益绝不允许放大到削波"
         if w._audio_player is not None:
-            assert abs(w._audio_player.gain - 2.0) < 1e-6
+            assert w._audio_player.gain == pytest.approx(1.0, abs=1e-6)
         w._disconnect()
 
     def test_disconnect_clears_spectrum(self, qtapp):

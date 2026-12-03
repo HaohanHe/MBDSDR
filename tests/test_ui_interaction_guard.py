@@ -41,7 +41,7 @@ app = QApplication.instance() or QApplication(sys.argv)
 
 
 @pytest.fixture(scope="module")
-def isolated_home(tmp_path_factory):
+def isolated_home(request, tmp_path_factory):
     """HOME 隔离到临时目录：不读用户真实书签/配置，也不写用户目录。
 
     Windows 上 ``DesktopSettings.default_config_path()`` 走 ``%APPDATA%``：
@@ -53,6 +53,17 @@ def isolated_home(tmp_path_factory):
     home = str(tmp_path_factory.mktemp("home"))
     saved = {k: os.environ.get(k)
              for k in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")}
+
+    def _restore_env():
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    # 先登记再改：下面 QSettings 的 setup 若抛异常，写在 yield 之后的
+    # 还原不会执行，HOME/APPDATA 会漏给同一进程里的后续文件。
+    request.addfinalizer(_restore_env)
     os.environ["HOME"] = home
     os.environ["USERPROFILE"] = home
     for var in ("APPDATA", "LOCALAPPDATA"):
@@ -69,11 +80,6 @@ def isolated_home(tmp_path_factory):
         for key, value in backup.items():
             qset.setValue(key, value)
         qset.sync()
-        for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
 
 
 @pytest.fixture(scope="module")
@@ -172,3 +178,54 @@ def test_probe_catches_slot_exception(main_window):
     audit._probe(main_window, row, evidence, set())
     assert "injected" in row["exception"], "槽异常没被捕获，抛异常分类不可信"
     btn.deleteLater()
+
+
+def test_probe_still_catches_noop_button(main_window):
+    """反证：观察面扩大后，真没反应的按钮仍须被判「无变化」。
+
+    2026-11-09 销 K07 时给审计补了四条观察路径：QLineEdit.styleSheet
+    （输入校验红框）、QLabel.visible（AI 状态条 ▾ 只切换一个 label）、
+    点击后新出现的可见顶层窗口（地点面板 QFrame(Qt.Tool)、菜单 popup、
+    detach 浮窗）、以及点击瞬间快照（异步按钮的「更新中…」）。
+    这条用例钉住另一半责任：一个接了槽但槽里什么都不做的按钮，
+    不能被这些新维度洗成「有效果」——否则扩大观察面就等于放宽标准。
+    """
+    from PySide6.QtWidgets import QPushButton, QWidget
+
+    # 快照根只放被测按钮：主窗口里有秒级跳动的 UTC 时钟（statusValue），
+    # 点击瞬间正好跨秒就会被 _diff 记成「界面变化」，而 _probe 的
+    # volatile 识别只在两次 processEvents 的微秒窗口里采样，跨秒是随机事件
+    # （时序 flake）。换成固定控件作观察根，样本里就没有时钟，判据不变。
+    host = QWidget(main_window)
+    btn = QPushButton("空槽（测试用）", host)
+    btn.clicked.connect(lambda: None)
+    row = {"kind": "按钮", "name": btn.text(), "loc": "-", "panel": "-",
+           "obj": btn, "wired": True, "note": "", "enabled": True,
+           "visible": True, "obs": [], "exception": "", "emitted": {},
+           "skipped": "", "switched": [], "pre": []}
+    evidence = {"msg": [], "dialog": [], "file": [], "stat": [], "close": [],
+                "new_top": []}
+    audit._probe(host, row, evidence, set())
+    assert not evidence["new_top"], f"空槽不该弹窗：{evidence['new_top']}"
+    assert not evidence["stat"], f"空槽不该写状态栏：{evidence['stat']}"
+    assert not evidence["dialog"], f"空槽不该开对话框：{evidence['dialog']}"
+    changes = [o for o in row["obs"] if "界面变化" in o]
+    assert not changes, f"空槽被误判成有界面变化：{changes}"
+    host.deleteLater()
+
+
+def test_float_menu_is_nonmodal(main_window, monkeypatch):
+    """反证：自由窗口菜单必须走非模态 popup，退回 exec 就会挂死审计。
+
+    2026-11-09 faulthandler 抓栈：`main_window.py:3679` 的
+    ``menu.exec(QPoint)`` 在 offscreen 下进模态循环永不返回，UI 交互守卫
+    卡在「按钮 ⧉」6 分钟。`QMenu.exec` 是 Shiboken 重载，Python 侧打桩
+    拦不住，只能从产品侧改成 `popup()`（同样位置弹出、同样触发 action）。
+    """
+    from PySide6.QtWidgets import QMenu
+
+    calls = []
+    monkeypatch.setattr(QMenu, "popup",
+                        lambda self, *a, **k: calls.append(self.title()))
+    main_window._show_float_menu()      # 必须立即返回
+    assert calls, "菜单必须用 popup() 弹出；用 exec() 会拖死无人值守验收"

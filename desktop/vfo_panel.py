@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QBrush, QColor
 
 from tokens import tokens
+from readouts import format_bandwidth_hz, format_frequency_hz
 
 try:  # pragma: no cover - 内核缺失时面板降级
     from mbdsdr_ai.vfo_manager import VfoManager
@@ -41,19 +42,13 @@ except Exception:  # noqa: BLE001
 
 
 def _fmt_freq_hz(hz: float) -> str:
-    """Hz → 可读字符串。"""
-    if abs(hz) >= 1e6:
-        return f"{hz/1e6:.3f} MHz"
-    if abs(hz) >= 1e3:
-        return f"{hz/1e3:.1f} kHz"
-    return f"{hz:.0f} Hz"
+    """频率读数统一走 readouts（与状态面板同一份实现）。"""
+    return format_frequency_hz(hz)
 
 
 def _fmt_bw_hz(hz: float) -> str:
-    """Hz → 带宽可读字符串（单位与 _fmt_freq_hz 一致，不裸显 k）。"""
-    if abs(hz) >= 1e3:
-        return f"{hz/1e3:.1f} kHz"
-    return f"{hz:.0f} Hz"
+    """带宽读数统一走 readouts（与状态面板同一份实现）。"""
+    return format_bandwidth_hz(hz)
 
 
 class VfoPanel(QWidget):
@@ -126,6 +121,14 @@ class VfoPanel(QWidget):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._on_row_selected)
+        # 空态占位：没有 VFO 时表格只剩 5 个表头 + 一大片无字黑格，看着像
+        # 表格加载失败（2026-11-11 实拍）。与扫频/调制识别面板同一口径：
+        # 表格与提示二选一，只切可见性，不清空结构。
+        self.empty_hint = QLabel("还没有 VFO\n连上设备后点右上「+ VFO」新建一个")
+        self.empty_hint.setObjectName("hintLabel")
+        self.empty_hint.setAlignment(Qt.AlignCenter)
+        self.empty_hint.setWordWrap(True)
+        root.addWidget(self.empty_hint, stretch=1)
         root.addWidget(self.table, stretch=1)
 
         # 底部提示
@@ -160,6 +163,7 @@ class VfoPanel(QWidget):
             self.add_btn.setEnabled(self._mgr is not None)
             self.cycle_btn.setEnabled(self._mgr is not None)
             self.table.setEnabled(True)
+        self._sync_empty_hint()
 
     # ------------------------------------------------------------------ 数据
     def refresh(self) -> None:
@@ -167,6 +171,7 @@ class VfoPanel(QWidget):
         mgr = self._mgr
         self.table.setRowCount(0)
         if mgr is None:
+            self._sync_empty_hint()
             return
         primary_id = getattr(mgr, "active_vfo_id", None)
         for v in mgr.list_all():
@@ -227,6 +232,18 @@ class VfoPanel(QWidget):
             ol.addWidget(del_btn)
             self.table.setCellWidget(row, 4, ops)
             self.table.setRowHeight(row, 28)
+        self._sync_empty_hint()
+
+    def _sync_empty_hint(self) -> None:
+        """表格与空态提示二选一（表格结构保留，只切可见性）。
+
+        空态时连底部「点行设为主听…」也一起收起：没有行的时候那句话说的是
+        点不到的操作，与空态提示叠成两行更像报错。
+        """
+        empty = self.table.rowCount() == 0
+        self.empty_hint.setVisible(empty)
+        self.table.setVisible(not empty)
+        self.hint.setVisible(not empty)
 
     # ------------------------------------------------------------------ 槽
     def _on_add_vfo(self):
@@ -238,7 +255,11 @@ class VfoPanel(QWidget):
             except Exception:  # noqa: BLE001
                 center = 0.0
         if center <= 0:
-            center = 100_000_000.0
+            # 中心频率未知时不能凭空按 100 MHz 新建——那是替用户编一个他们
+            # 没选的频率，界面上还看不出是编的。明确拒绝并给出下一步。
+            self.status_label.setText(
+                "无法新建 VFO：当前中心频率未知（请先调谐到一个频率）")
+            return
         # 默认偏移 ±一个信道带宽（次听落在旁边）
         offset = self._default_bw * 1.5
         new_center = center + offset

@@ -1,0 +1,3981 @@
+{
+ "kind": "延后导入（scipy 私有子树）三条反证 + 最坏帧间隔 + T2 前后对比",
+ "date": "2026-11-12",
+ "head": "699dcb92",
+ "snapshot": "C:\\Users\\xxhzb\\AppData\\Local\\Temp\\kilo\\defer_head_699dcb92",
+ "snapshot_old_main": "C:\\Users\\xxhzb\\AppData\\Local\\Temp\\kilo\\defer_base_52622845",
+ "baseline_rev": "52622845",
+ "cases": [
+  "gate_missing",
+  "defer_broken",
+  "frame_gap",
+  "frame_gap_nodefer",
+  "t2_baseline"
+ ],
+ "runs_per_case": 3,
+ "load_rule": "规则 10：每 run 前 2 s 低负载门（python 总占比 <200%）",
+ "definition": {
+  "t1_splash_paint_ms": "子进程 T0（脚本第一行）→ splash 首个 paintEvent 返回",
+  "t2_ms": "splash 首个 paintEvent 返回 → 主窗顶层首个 Paint 派发完毕",
+  "first_frame_ms": "子进程 T0 → 主窗首个 Paint 派发完毕",
+  "worst_frame_gap_ms": "首帧后 16 ms 心跳定时器相邻两次回调的最大间隔；间隔里主线程没机会回到事件循环，就是一次掉帧",
+  "deferred_total_ms": "首帧 → 延后导入全部完成（工作线程结束且 drain 定时器停止）",
+  "t2_baseline": "baseline_rev（52622845，落地提交 d91f7b14 之前的 main.py）+ HEAD 的界面模块；两臂只差 main.py，同一量法"
+ },
+ "delta_t2_vs_baseline_ms": -1105.5,
+ "summary": {
+  "gate_missing": {
+   "t1_splash_paint_ms": {
+    "runs": [
+     1586.0,
+     1593.7,
+     1591.2
+    ],
+    "median": 1591.2,
+    "min": 1586.0,
+    "max": 1593.7,
+    "range": 7.7
+   },
+   "t2_ms": null,
+   "first_frame_ms": null,
+   "deferred_total_ms": null,
+   "worst_frame_gap_ms": null,
+   "worst_gap_attribution": [],
+   "reports": [],
+   "status_bar": [
+    "",
+    "",
+    ""
+   ],
+   "exit_codes": [
+    3,
+    3,
+    3
+   ],
+   "errors": [],
+   "failure_dialog": [
+    {
+     "summary": "启动自检失败：缺少必需组件（已中止启动）",
+     "detail": "下面这些是应用正常工作的必需项，缺一项都无法继续：\n\n• SciPy 完整性探针（模拟缺件）（scipy._mbdsdr_missing_probe）\n  缺了会怎样：模拟：相关功能不可用\n  怎么修：模拟：重新解压完整安装包\n\n请按每项的「怎么修」处理后重新启动。"
+    }
+   ],
+   "window_imported_despite_missing": false,
+   "per_slice_ms": {},
+   "phase_ms": {
+    "_startup_dependency_problems": {
+     "runs": [
+      469.7,
+      500.6,
+      376.8
+     ],
+     "median": 469.7,
+     "min": 376.8,
+     "max": 500.6,
+     "range": 123.8
+    }
+   }
+  },
+  "defer_broken": {
+   "t1_splash_paint_ms": {
+    "runs": [
+     1617.9,
+     1615.8,
+     1595.9
+    ],
+    "median": 1615.8,
+    "min": 1595.9,
+    "max": 1617.9,
+    "range": 22.0
+   },
+   "t2_ms": {
+    "runs": [
+     2476.2,
+     2381.5,
+     2339.7
+    ],
+    "median": 2381.5,
+    "min": 2339.7,
+    "max": 2476.2,
+    "range": 136.5
+   },
+   "first_frame_ms": {
+    "runs": [
+     4094.1,
+     3997.3,
+     3935.6
+    ],
+    "median": 3997.3,
+    "min": 3935.6,
+    "max": 4094.1,
+    "range": 158.5
+   },
+   "deferred_total_ms": {
+    "runs": [
+     320.4,
+     329.7,
+     320.4
+    ],
+    "median": 320.4,
+    "min": 320.4,
+    "max": 329.7,
+    "range": 9.3
+   },
+   "worst_frame_gap_ms": {
+    "runs": [
+     130.1,
+     112.3,
+     96.6
+    ],
+    "median": 112.3,
+    "min": 96.6,
+    "max": 130.1,
+    "range": 33.5
+   },
+   "worst_gap_attribution": [
+    {
+     "gap_ms": 130.1,
+     "gap_at_ms": 130.2,
+     "imports_in_gap": [
+      "mbdsdr_broken_probe"
+     ]
+    },
+    {
+     "gap_ms": 27.3,
+     "gap_at_ms": 157.4,
+     "imports_in_gap": [
+      "mbdsdr_broken_probe"
+     ]
+    },
+    {
+     "gap_ms": 17.2,
+     "gap_at_ms": 208.8,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 112.3,
+     "gap_at_ms": 112.3,
+     "imports_in_gap": [
+      "mbdsdr_broken_probe"
+     ]
+    },
+    {
+     "gap_ms": 24.6,
+     "gap_at_ms": 136.9,
+     "imports_in_gap": [
+      "mbdsdr_broken_probe"
+     ]
+    },
+    {
+     "gap_ms": 18.2,
+     "gap_at_ms": 243.2,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 96.6,
+     "gap_at_ms": 96.7,
+     "imports_in_gap": [
+      "mbdsdr_broken_probe"
+     ]
+    },
+    {
+     "gap_ms": 21.3,
+     "gap_at_ms": 117.9,
+     "imports_in_gap": [
+      "mbdsdr_broken_probe"
+     ]
+    },
+    {
+     "gap_ms": 16.5,
+     "gap_at_ms": 144.6,
+     "imports_in_gap": []
+    }
+   ],
+   "reports": [
+    {
+     "module": "mbdsdr_broken_probe",
+     "detail": "ImportError: 模拟：文件在但 .pyd 加载失败",
+     "after_first_frame": true,
+     "status_bar": "mbdsdr_broken_probe 加载失败，相关功能不可用；详见启动日志（D:\\mbdsdr\\logs\\mbdsdr_startup.log）"
+    },
+    {
+     "module": "mbdsdr_broken_probe",
+     "detail": "ImportError: 模拟：文件在但 .pyd 加载失败",
+     "after_first_frame": true,
+     "status_bar": "mbdsdr_broken_probe 加载失败，相关功能不可用；详见启动日志（D:\\mbdsdr\\logs\\mbdsdr_startup.log）"
+    },
+    {
+     "module": "mbdsdr_broken_probe",
+     "detail": "ImportError: 模拟：文件在但 .pyd 加载失败",
+     "after_first_frame": true,
+     "status_bar": "mbdsdr_broken_probe 加载失败，相关功能不可用；详见启动日志（D:\\mbdsdr\\logs\\mbdsdr_startup.log）"
+    }
+   ],
+   "status_bar": [
+    "",
+    "",
+    ""
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0
+   ],
+   "errors": [],
+   "failure_dialog": [
+    null
+   ],
+   "window_imported_despite_missing": false,
+   "per_slice_ms": {
+    "mbdsdr_broken_probe": {
+     "runs": [
+      10.0,
+      6.5,
+      4.7
+     ],
+     "median": 6.5,
+     "min": 4.7,
+     "max": 10.0,
+     "range": 5.3
+    }
+   },
+   "phase_ms": {
+    "_startup_dependency_problems": {
+     "runs": [
+      357.1,
+      364.5,
+      354.2
+     ],
+     "median": 357.1,
+     "min": 354.2,
+     "max": 364.5,
+     "range": 10.3
+    }
+   }
+  },
+  "frame_gap": {
+   "t1_splash_paint_ms": {
+    "runs": [
+     1605.5,
+     1586.9,
+     1626.2
+    ],
+    "median": 1605.5,
+    "min": 1586.9,
+    "max": 1626.2,
+    "range": 39.3
+   },
+   "t2_ms": {
+    "runs": [
+     2587.5,
+     2478.0,
+     2484.1
+    ],
+    "median": 2484.1,
+    "min": 2478.0,
+    "max": 2587.5,
+    "range": 109.5
+   },
+   "first_frame_ms": {
+    "runs": [
+     4192.9,
+     4065.0,
+     4110.3
+    ],
+    "median": 4110.3,
+    "min": 4065.0,
+    "max": 4192.9,
+    "range": 127.9
+   },
+   "deferred_total_ms": {
+    "runs": [
+     1313.0,
+     1312.1,
+     1423.4
+    ],
+    "median": 1313.0,
+    "min": 1312.1,
+    "max": 1423.4,
+    "range": 111.3
+   },
+   "worst_frame_gap_ms": {
+    "runs": [
+     97.0,
+     117.2,
+     111.8
+    ],
+    "median": 111.8,
+    "min": 97.0,
+    "max": 117.2,
+    "range": 20.2
+   },
+   "worst_gap_attribution": [
+    {
+     "gap_ms": 97.0,
+     "gap_at_ms": 97.0,
+     "imports_in_gap": [
+      "scipy._external.array_api_compat.numpy.fft"
+     ]
+    },
+    {
+     "gap_ms": 51.4,
+     "gap_at_ms": 991.0,
+     "imports_in_gap": [
+      "scipy.stats",
+      "scipy.stats",
+      "scipy.signal"
+     ]
+    },
+    {
+     "gap_ms": 40.6,
+     "gap_at_ms": 1176.5,
+     "imports_in_gap": [
+      "scipy.signal"
+     ]
+    },
+    {
+     "gap_ms": 117.2,
+     "gap_at_ms": 117.2,
+     "imports_in_gap": [
+      "scipy._external.array_api_compat.numpy.fft"
+     ]
+    },
+    {
+     "gap_ms": 82.8,
+     "gap_at_ms": 999.7,
+     "imports_in_gap": [
+      "scipy.stats",
+      "scipy.stats",
+      "scipy.stats",
+      "scipy.stats",
+      "scipy.stats",
+      "scipy.signal"
+     ]
+    },
+    {
+     "gap_ms": 49.0,
+     "gap_at_ms": 1187.4,
+     "imports_in_gap": [
+      "scipy.signal"
+     ]
+    },
+    {
+     "gap_ms": 111.8,
+     "gap_at_ms": 111.8,
+     "imports_in_gap": [
+      "scipy._external.array_api_compat.numpy.fft"
+     ]
+    },
+    {
+     "gap_ms": 79.7,
+     "gap_at_ms": 1014.1,
+     "imports_in_gap": [
+      "scipy.stats",
+      "scipy.signal"
+     ]
+    },
+    {
+     "gap_ms": 64.7,
+     "gap_at_ms": 1476.2,
+     "imports_in_gap": []
+    }
+   ],
+   "reports": [],
+   "status_bar": [
+    "",
+    "",
+    ""
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0
+   ],
+   "errors": [],
+   "failure_dialog": [
+    null
+   ],
+   "window_imported_despite_missing": false,
+   "per_slice_ms": {
+    "numpy": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "numpy.linalg": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "numpy.fft": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "scipy._external.array_api_compat.numpy.fft": {
+     "runs": [
+      158.9,
+      147.4,
+      175.3
+     ],
+     "median": 158.9,
+     "min": 147.4,
+     "max": 175.3,
+     "range": 27.9
+    },
+    "scipy._external.array_api_compat.numpy.linalg": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "scipy._external.array_api_compat.common": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "scipy._external.array_api_extra": {
+     "runs": [
+      10.3,
+      12.9,
+      14.4
+     ],
+     "median": 12.9,
+     "min": 10.3,
+     "max": 14.4,
+     "range": 4.1
+    },
+    "scipy._external.packaging_version": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "scipy._lib._array_api": {
+     "runs": [
+      10.1,
+      8.9,
+      9.3
+     ],
+     "median": 9.3,
+     "min": 8.9,
+     "max": 10.1,
+     "range": 1.2
+    },
+    "scipy._lib._util": {
+     "runs": [
+      1.3,
+      1.4,
+      1.8
+     ],
+     "median": 1.4,
+     "min": 1.3,
+     "max": 1.8,
+     "range": 0.5
+    },
+    "scipy.linalg": {
+     "runs": [
+      49.9,
+      45.0,
+      54.5
+     ],
+     "median": 49.9,
+     "min": 45.0,
+     "max": 54.5,
+     "range": 9.5
+    },
+    "scipy.special": {
+     "runs": [
+      0.0,
+      65.4,
+      0.0,
+      0.0,
+      61.2,
+      0.0,
+      0.0,
+      71.2,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 71.2,
+     "range": 71.2
+    },
+    "scipy.fft": {
+     "runs": [
+      33.0,
+      0.0,
+      24.7,
+      0.0,
+      31.0,
+      0.0
+     ],
+     "median": 12.3,
+     "min": 0.0,
+     "max": 33.0,
+     "range": 33.0
+    },
+    "scipy.sparse": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "scipy.spatial": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "scipy.optimize": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "scipy.ndimage": {
+     "runs": [
+      48.7,
+      37.2,
+      52.5
+     ],
+     "median": 48.7,
+     "min": 37.2,
+     "max": 52.5,
+     "range": 15.3
+    },
+    "scipy.integrate": {
+     "runs": [
+      45.9,
+      58.4,
+      50.0
+     ],
+     "median": 50.0,
+     "min": 45.9,
+     "max": 58.4,
+     "range": 12.5
+    },
+    "scipy.stats": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.1,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.1,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.6,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      2.0,
+      0.1,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 2.0,
+     "range": 2.0
+    },
+    "scipy.signal": {
+     "runs": [
+      902.4,
+      907.5,
+      975.1
+     ],
+     "median": 907.5,
+     "min": 902.4,
+     "max": 975.1,
+     "range": 72.7
+    },
+    "scipy.interpolate": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    },
+    "numpy._core._multiarray_umath": {
+     "runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "range": 0.0
+    }
+   },
+   "phase_ms": {
+    "_startup_dependency_problems": {
+     "runs": [
+      486.7,
+      465.6,
+      450.8
+     ],
+     "median": 465.6,
+     "min": 450.8,
+     "max": 486.7,
+     "range": 35.9
+    }
+   }
+  },
+  "frame_gap_nodefer": {
+   "t1_splash_paint_ms": {
+    "runs": [
+     1580.2,
+     1631.8,
+     1585.9
+    ],
+    "median": 1585.9,
+    "min": 1580.2,
+    "max": 1631.8,
+    "range": 51.6
+   },
+   "t2_ms": {
+    "runs": [
+     2407.0,
+     2394.5,
+     2501.4
+    ],
+    "median": 2407.0,
+    "min": 2394.5,
+    "max": 2501.4,
+    "range": 106.9
+   },
+   "first_frame_ms": {
+    "runs": [
+     3987.2,
+     4026.3,
+     4087.3
+    ],
+    "median": 4026.3,
+    "min": 3987.2,
+    "max": 4087.3,
+    "range": 100.1
+   },
+   "deferred_total_ms": null,
+   "worst_frame_gap_ms": {
+    "runs": [
+     112.4,
+     108.7,
+     97.3
+    ],
+    "median": 108.7,
+    "min": 97.3,
+    "max": 112.4,
+    "range": 15.1
+   },
+   "worst_gap_attribution": [
+    {
+     "gap_ms": 112.4,
+     "gap_at_ms": 112.4,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 25.7,
+     "gap_at_ms": 138.1,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 16.9,
+     "gap_at_ms": 257.7,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 108.7,
+     "gap_at_ms": 108.7,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 28.1,
+     "gap_at_ms": 136.8,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 16.8,
+     "gap_at_ms": 176.4,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 97.3,
+     "gap_at_ms": 97.3,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 27.0,
+     "gap_at_ms": 124.2,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 17.3,
+     "gap_at_ms": 385.0,
+     "imports_in_gap": []
+    }
+   ],
+   "reports": [],
+   "status_bar": [
+    "",
+    "",
+    ""
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0
+   ],
+   "errors": [],
+   "failure_dialog": [
+    null
+   ],
+   "window_imported_despite_missing": false,
+   "per_slice_ms": {},
+   "phase_ms": {
+    "_startup_dependency_problems": {
+     "runs": [
+      457.0,
+      359.1,
+      451.5
+     ],
+     "median": 451.5,
+     "min": 359.1,
+     "max": 457.0,
+     "range": 97.9
+    }
+   }
+  },
+  "t2_baseline": {
+   "t1_splash_paint_ms": {
+    "runs": [
+     1608.9,
+     1615.5,
+     1599.2
+    ],
+    "median": 1608.9,
+    "min": 1599.2,
+    "max": 1615.5,
+    "range": 16.3
+   },
+   "t2_ms": {
+    "runs": [
+     3589.6,
+     3650.5,
+     3475.4
+    ],
+    "median": 3589.6,
+    "min": 3475.4,
+    "max": 3650.5,
+    "range": 175.1
+   },
+   "first_frame_ms": {
+    "runs": [
+     5198.5,
+     5266.0,
+     5074.6
+    ],
+    "median": 5198.5,
+    "min": 5074.6,
+    "max": 5266.0,
+    "range": 191.4
+   },
+   "deferred_total_ms": null,
+   "worst_frame_gap_ms": {
+    "runs": [
+     97.3,
+     129.1,
+     107.8
+    ],
+    "median": 107.8,
+    "min": 97.3,
+    "max": 129.1,
+    "range": 31.8
+   },
+   "worst_gap_attribution": [
+    {
+     "gap_ms": 97.3,
+     "gap_at_ms": 97.3,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 23.1,
+     "gap_at_ms": 120.4,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 17.2,
+     "gap_at_ms": 257.5,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 129.1,
+     "gap_at_ms": 129.1,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 22.8,
+     "gap_at_ms": 152.0,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 17.1,
+     "gap_at_ms": 241.6,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 107.8,
+     "gap_at_ms": 107.8,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 29.3,
+     "gap_at_ms": 137.1,
+     "imports_in_gap": []
+    },
+    {
+     "gap_ms": 17.0,
+     "gap_at_ms": 320.9,
+     "imports_in_gap": []
+    }
+   ],
+   "reports": [],
+   "status_bar": [
+    "",
+    "",
+    ""
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0
+   ],
+   "errors": [],
+   "failure_dialog": [
+    null
+   ],
+   "window_imported_despite_missing": false,
+   "per_slice_ms": {},
+   "phase_ms": {
+    "_run_import_smoke": {
+     "runs": [
+      994.3,
+      971.9,
+      959.0
+     ],
+     "median": 971.9,
+     "min": 959.0,
+     "max": 994.3,
+     "range": 35.3
+    },
+    "_startup_dependency_problems": {
+     "runs": [
+      184.5,
+      320.3,
+      285.9
+     ],
+     "median": 285.9,
+     "min": 184.5,
+     "max": 320.3,
+     "range": 135.8
+    }
+   }
+  }
+ },
+ "samples": [
+  {
+   "case": "gate_missing",
+   "head": "699dcb92",
+   "exit_code": 3,
+   "error": null,
+   "failure_dialog": {
+    "summary": "启动自检失败：缺少必需组件（已中止启动）",
+    "detail": "下面这些是应用正常工作的必需项，缺一项都无法继续：\n\n• SciPy 完整性探针（模拟缺件）（scipy._mbdsdr_missing_probe）\n  缺了会怎样：模拟：相关功能不可用\n  怎么修：模拟：重新解压完整安装包\n\n请按每项的「怎么修」处理后重新启动。"
+   },
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": null,
+   "t_splash_paint_ms": 1586.0,
+   "t2_ms": null,
+   "t_first_frame_abs": null,
+   "phase_ms": {
+    "_startup_dependency_problems": 469.7
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 0
+  },
+  {
+   "case": "defer_broken",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 4094.1,
+   "t_splash_paint_ms": 1617.9,
+   "t2_ms": 2476.2,
+   "t_first_frame_abs": 4552.2792024,
+   "phase_ms": {
+    "_startup_dependency_problems": 357.1
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": 320.4,
+   "deferred_timeout": false,
+   "reports": [
+    {
+     "module": "mbdsdr_broken_probe",
+     "detail": "ImportError: 模拟：文件在但 .pyd 加载失败",
+     "after_first_frame": true,
+     "status_bar": "mbdsdr_broken_probe 加载失败，相关功能不可用；详见启动日志（D:\\mbdsdr\\logs\\mbdsdr_startup.log）"
+    }
+   ],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4552.4093821,
+     "gap": 130.1
+    },
+    {
+     "t": 4552.4366338,
+     "gap": 27.3
+    },
+    {
+     "t": 4552.4443094,
+     "gap": 7.7
+    },
+    {
+     "t": 4552.4554623,
+     "gap": 11.2
+    },
+    {
+     "t": 4552.4708018,
+     "gap": 15.3
+    },
+    {
+     "t": 4552.4879833,
+     "gap": 17.2
+    },
+    {
+     "t": 4552.5033712,
+     "gap": 15.4
+    },
+    {
+     "t": 4552.519854,
+     "gap": 16.5
+    },
+    {
+     "t": 4552.5356111,
+     "gap": 15.8
+    },
+    {
+     "t": 4552.5513619,
+     "gap": 15.8
+    },
+    {
+     "t": 4552.5667691,
+     "gap": 15.4
+    },
+    {
+     "t": 4552.5838367,
+     "gap": 17.1
+    },
+    {
+     "t": 4552.5995355,
+     "gap": 15.7
+    }
+   ],
+   "import_spans": [
+    {
+     "name": "mbdsdr_broken_probe",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 10.0,
+     "t": 4552.40913
+    }
+   ],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 0
+  },
+  {
+   "case": "frame_gap",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 4192.9,
+   "t_splash_paint_ms": 1605.5,
+   "t2_ms": 2587.5,
+   "t_first_frame_abs": 4559.1768377,
+   "phase_ms": {
+    "_startup_dependency_problems": 486.7
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": 1313.0,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4559.273886,
+     "gap": 97.0
+    },
+    {
+     "t": 4559.306739,
+     "gap": 32.9
+    },
+    {
+     "t": 4559.3219529,
+     "gap": 15.2
+    },
+    {
+     "t": 4559.3374357,
+     "gap": 15.5
+    },
+    {
+     "t": 4559.3538359,
+     "gap": 16.4
+    },
+    {
+     "t": 4559.3700274,
+     "gap": 16.2
+    },
+    {
+     "t": 4559.3850094,
+     "gap": 15.0
+    },
+    {
+     "t": 4559.4015868,
+     "gap": 16.6
+    },
+    {
+     "t": 4559.4176941,
+     "gap": 16.1
+    },
+    {
+     "t": 4559.4331198,
+     "gap": 15.4
+    },
+    {
+     "t": 4559.4496844,
+     "gap": 16.6
+    },
+    {
+     "t": 4559.4653565,
+     "gap": 15.7
+    },
+    {
+     "t": 4559.4811186,
+     "gap": 15.8
+    },
+    {
+     "t": 4559.4977328,
+     "gap": 16.6
+    },
+    {
+     "t": 4559.5156022,
+     "gap": 17.9
+    },
+    {
+     "t": 4559.5318226,
+     "gap": 16.2
+    },
+    {
+     "t": 4559.5617839,
+     "gap": 30.0
+    },
+    {
+     "t": 4559.5623188,
+     "gap": 0.5
+    },
+    {
+     "t": 4559.5771621,
+     "gap": 14.8
+    },
+    {
+     "t": 4559.5935786,
+     "gap": 16.4
+    },
+    {
+     "t": 4559.6121411,
+     "gap": 18.6
+    },
+    {
+     "t": 4559.625022,
+     "gap": 12.9
+    },
+    {
+     "t": 4559.6412022,
+     "gap": 16.2
+    },
+    {
+     "t": 4559.6574994,
+     "gap": 16.3
+    },
+    {
+     "t": 4559.6771087,
+     "gap": 19.6
+    },
+    {
+     "t": 4559.6890337,
+     "gap": 11.9
+    },
+    {
+     "t": 4559.7099659,
+     "gap": 20.9
+    },
+    {
+     "t": 4559.7207612,
+     "gap": 10.8
+    },
+    {
+     "t": 4559.7373981,
+     "gap": 16.6
+    },
+    {
+     "t": 4559.7537575,
+     "gap": 16.4
+    },
+    {
+     "t": 4559.768673,
+     "gap": 14.9
+    },
+    {
+     "t": 4559.7854468,
+     "gap": 16.8
+    },
+    {
+     "t": 4559.8013513,
+     "gap": 15.9
+    },
+    {
+     "t": 4559.8212793,
+     "gap": 19.9
+    },
+    {
+     "t": 4559.8354322,
+     "gap": 14.2
+    },
+    {
+     "t": 4559.8489054,
+     "gap": 13.5
+    },
+    {
+     "t": 4559.8655448,
+     "gap": 16.6
+    },
+    {
+     "t": 4559.8817494,
+     "gap": 16.2
+    },
+    {
+     "t": 4559.8973035,
+     "gap": 15.6
+    },
+    {
+     "t": 4559.9249719,
+     "gap": 27.7
+    },
+    {
+     "t": 4559.9423117,
+     "gap": 17.3
+    },
+    {
+     "t": 4559.9457473,
+     "gap": 3.4
+    },
+    {
+     "t": 4559.9615215,
+     "gap": 15.8
+    },
+    {
+     "t": 4559.9773461,
+     "gap": 15.8
+    },
+    {
+     "t": 4559.9936557,
+     "gap": 16.3
+    },
+    {
+     "t": 4560.0099124,
+     "gap": 16.3
+    },
+    {
+     "t": 4560.0409479,
+     "gap": 31.0
+    },
+    {
+     "t": 4560.0658057,
+     "gap": 24.9
+    },
+    {
+     "t": 4560.0851573,
+     "gap": 19.4
+    },
+    {
+     "t": 4560.0891516,
+     "gap": 4.0
+    },
+    {
+     "t": 4560.116462,
+     "gap": 27.3
+    },
+    {
+     "t": 4560.1678193,
+     "gap": 51.4
+    },
+    {
+     "t": 4560.178671,
+     "gap": 10.9
+    },
+    {
+     "t": 4560.1961634,
+     "gap": 17.5
+    },
+    {
+     "t": 4560.2069036,
+     "gap": 10.7
+    },
+    {
+     "t": 4560.2218186,
+     "gap": 14.9
+    },
+    {
+     "t": 4560.2458739,
+     "gap": 24.1
+    },
+    {
+     "t": 4560.2650334,
+     "gap": 19.2
+    },
+    {
+     "t": 4560.2658773,
+     "gap": 0.8
+    },
+    {
+     "t": 4560.2822347,
+     "gap": 16.4
+    },
+    {
+     "t": 4560.2983237,
+     "gap": 16.1
+    },
+    {
+     "t": 4560.3127454,
+     "gap": 14.4
+    },
+    {
+     "t": 4560.3533062,
+     "gap": 40.6
+    },
+    {
+     "t": 4560.3613436,
+     "gap": 8.0
+    },
+    {
+     "t": 4560.3772755,
+     "gap": 15.9
+    },
+    {
+     "t": 4560.3934495,
+     "gap": 16.2
+    },
+    {
+     "t": 4560.4089573,
+     "gap": 15.5
+    },
+    {
+     "t": 4560.4257202,
+     "gap": 16.8
+    },
+    {
+     "t": 4560.4414183,
+     "gap": 15.7
+    },
+    {
+     "t": 4560.4565639,
+     "gap": 15.1
+    },
+    {
+     "t": 4560.473027,
+     "gap": 16.5
+    },
+    {
+     "t": 4560.4896645,
+     "gap": 16.6
+    }
+   ],
+   "import_spans": [
+    {
+     "name": "numpy",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.3206438
+    },
+    {
+     "name": "numpy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.4305128
+    },
+    {
+     "name": "numpy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.4314573
+    },
+    {
+     "name": "scipy._external.array_api_compat.numpy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 158.9,
+     "t": 4559.2736959
+    },
+    {
+     "name": "scipy._external.array_api_compat.numpy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.4326599
+    },
+    {
+     "name": "scipy._external.array_api_compat.common",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.4326662
+    },
+    {
+     "name": "scipy._external.array_api_extra",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 10.3,
+     "t": 4559.4326692
+    },
+    {
+     "name": "scipy._external.packaging_version",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.4429496
+    },
+    {
+     "name": "scipy._lib._array_api",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 10.1,
+     "t": 4559.4429548
+    },
+    {
+     "name": "scipy._lib._util",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 1.3,
+     "t": 4559.4530792
+    },
+    {
+     "name": "scipy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 49.9,
+     "t": 4559.4576972
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.5391013
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 65.4,
+     "t": 4559.5075864
+    },
+    {
+     "name": "scipy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 33.0,
+     "t": 4559.5730343
+    },
+    {
+     "name": "scipy.sparse",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.6248574
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.669186
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.6700599
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.6857743
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.6872178
+    },
+    {
+     "name": "scipy.optimize",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4559.7918649
+    },
+    {
+     "name": "scipy.ndimage",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 48.7,
+     "t": 4559.8742083
+    },
+    {
+     "name": "scipy.integrate",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 45.9,
+     "t": 4559.9594669
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.0062096
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.0062354
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.0210669
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.0954931
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.1,
+     "t": 4560.1014847
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1016795
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1169446
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1169835
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1771502
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1772017
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1795839
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1796389
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1893598
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.1894062
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2015742
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2016106
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.1,
+     "t": 4560.2272426
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2273465
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2293795
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2703213
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2703463
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2726532
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2726994
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2769665
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2769939
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2818456
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.2818973
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.3054309
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.3054754
+    },
+    {
+     "name": "scipy.signal",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 902.4,
+     "t": 4559.4544098
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.3568484
+    },
+    {
+     "name": "scipy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.3568535
+    },
+    {
+     "name": "scipy.interpolate",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.3568569
+    },
+    {
+     "name": "scipy.optimize",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.3568595
+    },
+    {
+     "name": "numpy._core._multiarray_umath",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4560.3568624
+    }
+   ],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 0
+  },
+  {
+   "case": "frame_gap_nodefer",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 3987.2,
+   "t_splash_paint_ms": 1580.2,
+   "t2_ms": 2407.0,
+   "t_first_frame_abs": 4566.9899765,
+   "phase_ms": {
+    "_startup_dependency_problems": 457.0
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4567.1023639,
+     "gap": 112.4
+    },
+    {
+     "t": 4567.1280633,
+     "gap": 25.7
+    },
+    {
+     "t": 4567.1372236,
+     "gap": 9.2
+    },
+    {
+     "t": 4567.1502943,
+     "gap": 13.1
+    },
+    {
+     "t": 4567.1668177,
+     "gap": 16.5
+    },
+    {
+     "t": 4567.1823275,
+     "gap": 15.5
+    },
+    {
+     "t": 4567.1980404,
+     "gap": 15.7
+    },
+    {
+     "t": 4567.2142374,
+     "gap": 16.2
+    },
+    {
+     "t": 4567.2308434,
+     "gap": 16.6
+    },
+    {
+     "t": 4567.2477075,
+     "gap": 16.9
+    },
+    {
+     "t": 4567.2620712,
+     "gap": 14.4
+    },
+    {
+     "t": 4567.2780709,
+     "gap": 16.0
+    },
+    {
+     "t": 4567.2940619,
+     "gap": 16.0
+    },
+    {
+     "t": 4567.3107976,
+     "gap": 16.7
+    },
+    {
+     "t": 4567.3264356,
+     "gap": 15.6
+    },
+    {
+     "t": 4567.3429613,
+     "gap": 16.5
+    },
+    {
+     "t": 4567.3588394,
+     "gap": 15.9
+    },
+    {
+     "t": 4567.3741946,
+     "gap": 15.4
+    },
+    {
+     "t": 4567.3908117,
+     "gap": 16.6
+    },
+    {
+     "t": 4567.4061236,
+     "gap": 15.3
+    }
+   ],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.8,
+   "run": 0
+  },
+  {
+   "case": "t2_baseline",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 5198.5,
+   "t_splash_paint_ms": 1608.9,
+   "t2_ms": 3589.6,
+   "t_first_frame_abs": 4574.9732482,
+   "phase_ms": {
+    "_run_import_smoke": 994.3,
+    "_startup_dependency_problems": 184.5
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4575.0705616,
+     "gap": 97.3
+    },
+    {
+     "t": 4575.0936852,
+     "gap": 23.1
+    },
+    {
+     "t": 4575.1022116,
+     "gap": 8.5
+    },
+    {
+     "t": 4575.1181757,
+     "gap": 16.0
+    },
+    {
+     "t": 4575.134366,
+     "gap": 16.2
+    },
+    {
+     "t": 4575.1496819,
+     "gap": 15.3
+    },
+    {
+     "t": 4575.1663111,
+     "gap": 16.6
+    },
+    {
+     "t": 4575.1822289,
+     "gap": 15.9
+    },
+    {
+     "t": 4575.1981504,
+     "gap": 15.9
+    },
+    {
+     "t": 4575.2135088,
+     "gap": 15.4
+    },
+    {
+     "t": 4575.2307351,
+     "gap": 17.2
+    },
+    {
+     "t": 4575.2458326,
+     "gap": 15.1
+    },
+    {
+     "t": 4575.2617137,
+     "gap": 15.9
+    },
+    {
+     "t": 4575.2788642,
+     "gap": 17.2
+    },
+    {
+     "t": 4575.2946364,
+     "gap": 15.8
+    },
+    {
+     "t": 4575.3105558,
+     "gap": 15.9
+    },
+    {
+     "t": 4575.3262829,
+     "gap": 15.7
+    },
+    {
+     "t": 4575.3418477,
+     "gap": 15.6
+    },
+    {
+     "t": 4575.3577885,
+     "gap": 15.9
+    },
+    {
+     "t": 4575.3742467,
+     "gap": 16.5
+    },
+    {
+     "t": 4575.3897564,
+     "gap": 15.5
+    }
+   ],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 0
+  },
+  {
+   "case": "gate_missing",
+   "head": "699dcb92",
+   "exit_code": 3,
+   "error": null,
+   "failure_dialog": {
+    "summary": "启动自检失败：缺少必需组件（已中止启动）",
+    "detail": "下面这些是应用正常工作的必需项，缺一项都无法继续：\n\n• SciPy 完整性探针（模拟缺件）（scipy._mbdsdr_missing_probe）\n  缺了会怎样：模拟：相关功能不可用\n  怎么修：模拟：重新解压完整安装包\n\n请按每项的「怎么修」处理后重新启动。"
+   },
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": null,
+   "t_splash_paint_ms": 1593.7,
+   "t2_ms": null,
+   "t_first_frame_abs": null,
+   "phase_ms": {
+    "_startup_dependency_problems": 500.6
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 1
+  },
+  {
+   "case": "defer_broken",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 3997.3,
+   "t_splash_paint_ms": 1615.8,
+   "t2_ms": 2381.5,
+   "t_first_frame_abs": 4586.146771,
+   "phase_ms": {
+    "_startup_dependency_problems": 364.5
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": 329.7,
+   "deferred_timeout": false,
+   "reports": [
+    {
+     "module": "mbdsdr_broken_probe",
+     "detail": "ImportError: 模拟：文件在但 .pyd 加载失败",
+     "after_first_frame": true,
+     "status_bar": "mbdsdr_broken_probe 加载失败，相关功能不可用；详见启动日志（D:\\mbdsdr\\logs\\mbdsdr_startup.log）"
+    }
+   ],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4586.2590562,
+     "gap": 112.3
+    },
+    {
+     "t": 4586.2836988,
+     "gap": 24.6
+    },
+    {
+     "t": 4586.2926841,
+     "gap": 9.0
+    },
+    {
+     "t": 4586.3077019,
+     "gap": 15.0
+    },
+    {
+     "t": 4586.3232764,
+     "gap": 15.6
+    },
+    {
+     "t": 4586.3388091,
+     "gap": 15.5
+    },
+    {
+     "t": 4586.3553057,
+     "gap": 16.5
+    },
+    {
+     "t": 4586.3717939,
+     "gap": 16.5
+    },
+    {
+     "t": 4586.3899468,
+     "gap": 18.2
+    },
+    {
+     "t": 4586.4027695,
+     "gap": 12.8
+    },
+    {
+     "t": 4586.4193738,
+     "gap": 16.6
+    },
+    {
+     "t": 4586.4356169,
+     "gap": 16.2
+    },
+    {
+     "t": 4586.4511711,
+     "gap": 15.6
+    },
+    {
+     "t": 4586.4673487,
+     "gap": 16.2
+    }
+   ],
+   "import_spans": [
+    {
+     "name": "mbdsdr_broken_probe",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 6.5,
+     "t": 4586.2587903
+    }
+   ],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 1
+  },
+  {
+   "case": "frame_gap",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 4065.0,
+   "t_splash_paint_ms": 1586.9,
+   "t2_ms": 2478.0,
+   "t_first_frame_abs": 4592.9297262,
+   "phase_ms": {
+    "_startup_dependency_problems": 465.6
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": 1312.1,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4593.0469672,
+     "gap": 117.2
+    },
+    {
+     "t": 4593.0723557,
+     "gap": 25.4
+    },
+    {
+     "t": 4593.0744647,
+     "gap": 2.1
+    },
+    {
+     "t": 4593.0999798,
+     "gap": 25.5
+    },
+    {
+     "t": 4593.1063789,
+     "gap": 6.4
+    },
+    {
+     "t": 4593.1213427,
+     "gap": 15.0
+    },
+    {
+     "t": 4593.1373267,
+     "gap": 16.0
+    },
+    {
+     "t": 4593.1566868,
+     "gap": 19.4
+    },
+    {
+     "t": 4593.1700555,
+     "gap": 13.4
+    },
+    {
+     "t": 4593.1851703,
+     "gap": 15.1
+    },
+    {
+     "t": 4593.2030462,
+     "gap": 17.9
+    },
+    {
+     "t": 4593.2181091,
+     "gap": 15.1
+    },
+    {
+     "t": 4593.2348826,
+     "gap": 16.8
+    },
+    {
+     "t": 4593.2495974,
+     "gap": 14.7
+    },
+    {
+     "t": 4593.2657221,
+     "gap": 16.1
+    },
+    {
+     "t": 4593.2883664,
+     "gap": 22.6
+    },
+    {
+     "t": 4593.3149977,
+     "gap": 26.6
+    },
+    {
+     "t": 4593.315855,
+     "gap": 0.9
+    },
+    {
+     "t": 4593.3291436,
+     "gap": 13.3
+    },
+    {
+     "t": 4593.3457679,
+     "gap": 16.6
+    },
+    {
+     "t": 4593.3618359,
+     "gap": 16.1
+    },
+    {
+     "t": 4593.377806,
+     "gap": 16.0
+    },
+    {
+     "t": 4593.3935925,
+     "gap": 15.8
+    },
+    {
+     "t": 4593.4100369,
+     "gap": 16.4
+    },
+    {
+     "t": 4593.426058,
+     "gap": 16.0
+    },
+    {
+     "t": 4593.4416149,
+     "gap": 15.6
+    },
+    {
+     "t": 4593.4577395,
+     "gap": 16.1
+    },
+    {
+     "t": 4593.4732987,
+     "gap": 15.6
+    },
+    {
+     "t": 4593.4894543,
+     "gap": 16.2
+    },
+    {
+     "t": 4593.5057104,
+     "gap": 16.3
+    },
+    {
+     "t": 4593.5229602,
+     "gap": 17.2
+    },
+    {
+     "t": 4593.5377209,
+     "gap": 14.8
+    },
+    {
+     "t": 4593.5536845,
+     "gap": 16.0
+    },
+    {
+     "t": 4593.5713184,
+     "gap": 17.6
+    },
+    {
+     "t": 4593.5889085,
+     "gap": 17.6
+    },
+    {
+     "t": 4593.6029725,
+     "gap": 14.1
+    },
+    {
+     "t": 4593.6335429,
+     "gap": 30.6
+    },
+    {
+     "t": 4593.6351714,
+     "gap": 1.6
+    },
+    {
+     "t": 4593.6494233,
+     "gap": 14.3
+    },
+    {
+     "t": 4593.666043,
+     "gap": 16.6
+    },
+    {
+     "t": 4593.6820711,
+     "gap": 16.0
+    },
+    {
+     "t": 4593.697962,
+     "gap": 15.9
+    },
+    {
+     "t": 4593.7143338,
+     "gap": 16.4
+    },
+    {
+     "t": 4593.7401914,
+     "gap": 25.9
+    },
+    {
+     "t": 4593.7612603,
+     "gap": 21.1
+    },
+    {
+     "t": 4593.7938548,
+     "gap": 32.6
+    },
+    {
+     "t": 4593.8290011,
+     "gap": 35.1
+    },
+    {
+     "t": 4593.8466644,
+     "gap": 17.7
+    },
+    {
+     "t": 4593.9294278,
+     "gap": 82.8
+    },
+    {
+     "t": 4593.9551161,
+     "gap": 25.7
+    },
+    {
+     "t": 4593.9860096,
+     "gap": 30.9
+    },
+    {
+     "t": 4594.0022797,
+     "gap": 16.3
+    },
+    {
+     "t": 4594.0173121,
+     "gap": 15.0
+    },
+    {
+     "t": 4594.0340558,
+     "gap": 16.7
+    },
+    {
+     "t": 4594.0500483,
+     "gap": 16.0
+    },
+    {
+     "t": 4594.0681855,
+     "gap": 18.1
+    },
+    {
+     "t": 4594.1171534,
+     "gap": 49.0
+    },
+    {
+     "t": 4594.1291976,
+     "gap": 12.0
+    },
+    {
+     "t": 4594.1466663,
+     "gap": 17.5
+    },
+    {
+     "t": 4594.1626397,
+     "gap": 16.0
+    },
+    {
+     "t": 4594.1806084,
+     "gap": 18.0
+    },
+    {
+     "t": 4594.1931012,
+     "gap": 12.5
+    },
+    {
+     "t": 4594.2095218,
+     "gap": 16.4
+    },
+    {
+     "t": 4594.2259424,
+     "gap": 16.4
+    },
+    {
+     "t": 4594.2418652,
+     "gap": 15.9
+    }
+   ],
+   "import_spans": [
+    {
+     "name": "numpy",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.0914407
+    },
+    {
+     "name": "numpy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.1921452
+    },
+    {
+     "name": "numpy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.1930999
+    },
+    {
+     "name": "scipy._external.array_api_compat.numpy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 147.4,
+     "t": 4593.0467705
+    },
+    {
+     "name": "scipy._external.array_api_compat.numpy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.1941895
+    },
+    {
+     "name": "scipy._external.array_api_compat.common",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.1941956
+    },
+    {
+     "name": "scipy._external.array_api_extra",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 12.9,
+     "t": 4593.1941986
+    },
+    {
+     "name": "scipy._external.packaging_version",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.2070944
+    },
+    {
+     "name": "scipy._lib._array_api",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 8.9,
+     "t": 4593.2071025
+    },
+    {
+     "name": "scipy._lib._util",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 1.4,
+     "t": 4593.2159867
+    },
+    {
+     "name": "scipy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 45.0,
+     "t": 4593.2213997
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.2951198
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 61.2,
+     "t": 4593.2663686
+    },
+    {
+     "name": "scipy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 24.7,
+     "t": 4593.3276088
+    },
+    {
+     "name": "scipy.sparse",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.3714103
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.4105983
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.4113126
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.4258691
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.427082
+    },
+    {
+     "name": "scipy.optimize",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.5226121
+    },
+    {
+     "name": "scipy.ndimage",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 37.2,
+     "t": 4593.6024999
+    },
+    {
+     "name": "scipy.integrate",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 58.4,
+     "t": 4593.6674858
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.7328832
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.7329472
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.7714219
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.8691438
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.873775
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.8738234
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.886564
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.8866024
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.939797
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9398486
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9436276
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.94369
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9562354
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9562796
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9635881
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9636219
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9852143
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.9852593
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4593.987103
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.032202
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.0322322
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.034886
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.0349105
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.0393011
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.0393372
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 1.6,
+     "t": 4594.0440286
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.0456138
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.0654818
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.0655116
+    },
+    {
+     "name": "scipy.signal",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 907.5,
+     "t": 4593.2173929
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.1249214
+    },
+    {
+     "name": "scipy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.1249319
+    },
+    {
+     "name": "scipy.interpolate",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.1249382
+    },
+    {
+     "name": "scipy.optimize",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.1249441
+    },
+    {
+     "name": "numpy._core._multiarray_umath",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4594.1249497
+    }
+   ],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.8,
+   "run": 1
+  },
+  {
+   "case": "frame_gap_nodefer",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 4026.3,
+   "t_splash_paint_ms": 1631.8,
+   "t2_ms": 2394.5,
+   "t_first_frame_abs": 4600.7277387,
+   "phase_ms": {
+    "_startup_dependency_problems": 359.1
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4600.8364415,
+     "gap": 108.7
+    },
+    {
+     "t": 4600.8645302,
+     "gap": 28.1
+    },
+    {
+     "t": 4600.8722282,
+     "gap": 7.7
+    },
+    {
+     "t": 4600.8873353,
+     "gap": 15.1
+    },
+    {
+     "t": 4600.9041099,
+     "gap": 16.8
+    },
+    {
+     "t": 4600.9200281,
+     "gap": 15.9
+    },
+    {
+     "t": 4600.935757,
+     "gap": 15.7
+    },
+    {
+     "t": 4600.9519007,
+     "gap": 16.1
+    },
+    {
+     "t": 4600.9672772,
+     "gap": 15.4
+    },
+    {
+     "t": 4600.9833291,
+     "gap": 16.1
+    },
+    {
+     "t": 4601.0001014,
+     "gap": 16.8
+    },
+    {
+     "t": 4601.0154025,
+     "gap": 15.3
+    },
+    {
+     "t": 4601.0315286,
+     "gap": 16.1
+    },
+    {
+     "t": 4601.0473452,
+     "gap": 15.8
+    },
+    {
+     "t": 4601.0641537,
+     "gap": 16.8
+    },
+    {
+     "t": 4601.0794588,
+     "gap": 15.3
+    },
+    {
+     "t": 4601.0955104,
+     "gap": 16.1
+    },
+    {
+     "t": 4601.1113354,
+     "gap": 15.8
+    },
+    {
+     "t": 4601.1281691,
+     "gap": 16.8
+    },
+    {
+     "t": 4601.1439488,
+     "gap": 15.8
+    }
+   ],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.8,
+   "run": 1
+  },
+  {
+   "case": "t2_baseline",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 5266.0,
+   "t_splash_paint_ms": 1615.5,
+   "t2_ms": 3650.5,
+   "t_first_frame_abs": 4608.7786101,
+   "phase_ms": {
+    "_run_import_smoke": 971.9,
+    "_startup_dependency_problems": 320.3
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4608.9077554,
+     "gap": 129.1
+    },
+    {
+     "t": 4608.9305826,
+     "gap": 22.8
+    },
+    {
+     "t": 4608.9398649,
+     "gap": 9.3
+    },
+    {
+     "t": 4608.9548927,
+     "gap": 15.0
+    },
+    {
+     "t": 4608.9718349,
+     "gap": 16.9
+    },
+    {
+     "t": 4608.9872469,
+     "gap": 15.4
+    },
+    {
+     "t": 4609.003047,
+     "gap": 15.8
+    },
+    {
+     "t": 4609.0201635,
+     "gap": 17.1
+    },
+    {
+     "t": 4609.0356886,
+     "gap": 15.5
+    },
+    {
+     "t": 4609.0513717,
+     "gap": 15.7
+    },
+    {
+     "t": 4609.0677522,
+     "gap": 16.4
+    },
+    {
+     "t": 4609.0836961,
+     "gap": 15.9
+    },
+    {
+     "t": 4609.0991467,
+     "gap": 15.5
+    },
+    {
+     "t": 4609.1161213,
+     "gap": 17.0
+    },
+    {
+     "t": 4609.1320084,
+     "gap": 15.9
+    },
+    {
+     "t": 4609.148397,
+     "gap": 16.4
+    },
+    {
+     "t": 4609.1631363,
+     "gap": 14.7
+    },
+    {
+     "t": 4609.1790524,
+     "gap": 15.9
+    },
+    {
+     "t": 4609.1950254,
+     "gap": 16.0
+    }
+   ],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 1
+  },
+  {
+   "case": "gate_missing",
+   "head": "699dcb92",
+   "exit_code": 3,
+   "error": null,
+   "failure_dialog": {
+    "summary": "启动自检失败：缺少必需组件（已中止启动）",
+    "detail": "下面这些是应用正常工作的必需项，缺一项都无法继续：\n\n• SciPy 完整性探针（模拟缺件）（scipy._mbdsdr_missing_probe）\n  缺了会怎样：模拟：相关功能不可用\n  怎么修：模拟：重新解压完整安装包\n\n请按每项的「怎么修」处理后重新启动。"
+   },
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": null,
+   "t_splash_paint_ms": 1591.2,
+   "t2_ms": null,
+   "t_first_frame_abs": null,
+   "phase_ms": {
+    "_startup_dependency_problems": 376.8
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 2
+  },
+  {
+   "case": "defer_broken",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 3935.6,
+   "t_splash_paint_ms": 1595.9,
+   "t2_ms": 2339.7,
+   "t_first_frame_abs": 4619.8002081,
+   "phase_ms": {
+    "_startup_dependency_problems": 354.2
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": 320.4,
+   "deferred_timeout": false,
+   "reports": [
+    {
+     "module": "mbdsdr_broken_probe",
+     "detail": "ImportError: 模拟：文件在但 .pyd 加载失败",
+     "after_first_frame": true,
+     "status_bar": "mbdsdr_broken_probe 加载失败，相关功能不可用；详见启动日志（D:\\mbdsdr\\logs\\mbdsdr_startup.log）"
+    }
+   ],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4619.8968593,
+     "gap": 96.6
+    },
+    {
+     "t": 4619.9181447,
+     "gap": 21.3
+    },
+    {
+     "t": 4619.9283305,
+     "gap": 10.2
+    },
+    {
+     "t": 4619.9448383,
+     "gap": 16.5
+    },
+    {
+     "t": 4619.9604745,
+     "gap": 15.6
+    },
+    {
+     "t": 4619.9764349,
+     "gap": 16.0
+    },
+    {
+     "t": 4619.9927501,
+     "gap": 16.3
+    },
+    {
+     "t": 4620.008782,
+     "gap": 16.0
+    },
+    {
+     "t": 4620.0248437,
+     "gap": 16.1
+    },
+    {
+     "t": 4620.0409946,
+     "gap": 16.2
+    },
+    {
+     "t": 4620.0569821,
+     "gap": 16.0
+    },
+    {
+     "t": 4620.0721704,
+     "gap": 15.2
+    },
+    {
+     "t": 4620.0882397,
+     "gap": 16.1
+    },
+    {
+     "t": 4620.1044413,
+     "gap": 16.2
+    },
+    {
+     "t": 4620.1204783,
+     "gap": 16.0
+    }
+   ],
+   "import_spans": [
+    {
+     "name": "mbdsdr_broken_probe",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 4.7,
+     "t": 4619.8966509
+    }
+   ],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 2
+  },
+  {
+   "case": "frame_gap",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 4110.3,
+   "t_splash_paint_ms": 1626.2,
+   "t2_ms": 2484.1,
+   "t_first_frame_abs": 4626.5732995,
+   "phase_ms": {
+    "_startup_dependency_problems": 450.8
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": 1423.4,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4626.6850887,
+     "gap": 111.8
+    },
+    {
+     "t": 4626.7137835,
+     "gap": 28.7
+    },
+    {
+     "t": 4626.7301465,
+     "gap": 16.4
+    },
+    {
+     "t": 4626.7356473,
+     "gap": 5.5
+    },
+    {
+     "t": 4626.749512,
+     "gap": 13.9
+    },
+    {
+     "t": 4626.7666967,
+     "gap": 17.2
+    },
+    {
+     "t": 4626.781973,
+     "gap": 15.3
+    },
+    {
+     "t": 4626.7981036,
+     "gap": 16.1
+    },
+    {
+     "t": 4626.8138677,
+     "gap": 15.8
+    },
+    {
+     "t": 4626.8295509,
+     "gap": 15.7
+    },
+    {
+     "t": 4626.8454062,
+     "gap": 15.9
+    },
+    {
+     "t": 4626.8612222,
+     "gap": 15.8
+    },
+    {
+     "t": 4626.8782563,
+     "gap": 17.0
+    },
+    {
+     "t": 4626.8937759,
+     "gap": 15.5
+    },
+    {
+     "t": 4626.909936,
+     "gap": 16.2
+    },
+    {
+     "t": 4626.9258755,
+     "gap": 15.9
+    },
+    {
+     "t": 4626.9411336,
+     "gap": 15.3
+    },
+    {
+     "t": 4626.9576954,
+     "gap": 16.6
+    },
+    {
+     "t": 4627.0022293,
+     "gap": 44.5
+    },
+    {
+     "t": 4627.0086043,
+     "gap": 6.4
+    },
+    {
+     "t": 4627.021343,
+     "gap": 12.7
+    },
+    {
+     "t": 4627.0374181,
+     "gap": 16.1
+    },
+    {
+     "t": 4627.0533885,
+     "gap": 16.0
+    },
+    {
+     "t": 4627.0690214,
+     "gap": 15.6
+    },
+    {
+     "t": 4627.0860488,
+     "gap": 17.0
+    },
+    {
+     "t": 4627.103886,
+     "gap": 17.8
+    },
+    {
+     "t": 4627.121975,
+     "gap": 18.1
+    },
+    {
+     "t": 4627.1331857,
+     "gap": 11.2
+    },
+    {
+     "t": 4627.1500762,
+     "gap": 16.9
+    },
+    {
+     "t": 4627.16577,
+     "gap": 15.7
+    },
+    {
+     "t": 4627.1817319,
+     "gap": 16.0
+    },
+    {
+     "t": 4627.1979644,
+     "gap": 16.2
+    },
+    {
+     "t": 4627.2136545,
+     "gap": 15.7
+    },
+    {
+     "t": 4627.2293646,
+     "gap": 15.7
+    },
+    {
+     "t": 4627.245154,
+     "gap": 15.8
+    },
+    {
+     "t": 4627.2618884,
+     "gap": 16.7
+    },
+    {
+     "t": 4627.2772539,
+     "gap": 15.4
+    },
+    {
+     "t": 4627.2939274,
+     "gap": 16.7
+    },
+    {
+     "t": 4627.3090989,
+     "gap": 15.2
+    },
+    {
+     "t": 4627.3270947,
+     "gap": 18.0
+    },
+    {
+     "t": 4627.3417124,
+     "gap": 14.6
+    },
+    {
+     "t": 4627.3570738,
+     "gap": 15.4
+    },
+    {
+     "t": 4627.3741433,
+     "gap": 17.1
+    },
+    {
+     "t": 4627.400665,
+     "gap": 26.5
+    },
+    {
+     "t": 4627.4235363,
+     "gap": 22.9
+    },
+    {
+     "t": 4627.4511469,
+     "gap": 27.6
+    },
+    {
+     "t": 4627.4624844,
+     "gap": 11.3
+    },
+    {
+     "t": 4627.4692505,
+     "gap": 6.8
+    },
+    {
+     "t": 4627.4852188,
+     "gap": 16.0
+    },
+    {
+     "t": 4627.5077341,
+     "gap": 22.5
+    },
+    {
+     "t": 4627.5873978,
+     "gap": 79.7
+    },
+    {
+     "t": 4627.6130838,
+     "gap": 25.7
+    },
+    {
+     "t": 4627.6631179,
+     "gap": 50.0
+    },
+    {
+     "t": 4627.6779848,
+     "gap": 14.9
+    },
+    {
+     "t": 4627.7045365,
+     "gap": 26.6
+    },
+    {
+     "t": 4627.7094062,
+     "gap": 4.9
+    },
+    {
+     "t": 4627.7317738,
+     "gap": 22.4
+    },
+    {
+     "t": 4627.743326,
+     "gap": 11.6
+    },
+    {
+     "t": 4627.7591944,
+     "gap": 15.9
+    },
+    {
+     "t": 4627.7732738,
+     "gap": 14.1
+    },
+    {
+     "t": 4627.7920238,
+     "gap": 18.7
+    },
+    {
+     "t": 4627.8068887,
+     "gap": 14.9
+    },
+    {
+     "t": 4627.8516952,
+     "gap": 44.8
+    },
+    {
+     "t": 4627.8617596,
+     "gap": 10.1
+    },
+    {
+     "t": 4627.8695845,
+     "gap": 7.8
+    },
+    {
+     "t": 4627.8856312,
+     "gap": 16.0
+    },
+    {
+     "t": 4627.9022672,
+     "gap": 16.6
+    },
+    {
+     "t": 4627.9172049,
+     "gap": 14.9
+    },
+    {
+     "t": 4627.9337291,
+     "gap": 16.5
+    },
+    {
+     "t": 4627.9494116,
+     "gap": 15.7
+    },
+    {
+     "t": 4627.9654131,
+     "gap": 16.0
+    },
+    {
+     "t": 4627.9848718,
+     "gap": 19.5
+    },
+    {
+     "t": 4628.0495357,
+     "gap": 64.7
+    }
+   ],
+   "import_spans": [
+    {
+     "name": "numpy",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4626.7334066
+    },
+    {
+     "name": "numpy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4626.858135
+    },
+    {
+     "name": "numpy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4626.8588057
+    },
+    {
+     "name": "scipy._external.array_api_compat.numpy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 175.3,
+     "t": 4626.6845619
+    },
+    {
+     "name": "scipy._external.array_api_compat.numpy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4626.8598438
+    },
+    {
+     "name": "scipy._external.array_api_compat.common",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4626.8598502
+    },
+    {
+     "name": "scipy._external.array_api_extra",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 14.4,
+     "t": 4626.8598531
+    },
+    {
+     "name": "scipy._external.packaging_version",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4626.8743169
+    },
+    {
+     "name": "scipy._lib._array_api",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 9.3,
+     "t": 4626.8743227
+    },
+    {
+     "name": "scipy._lib._util",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 1.8,
+     "t": 4626.8836803
+    },
+    {
+     "name": "scipy.linalg",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 54.5,
+     "t": 4626.8902225
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4626.9643561
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 71.2,
+     "t": 4626.9447747
+    },
+    {
+     "name": "scipy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 31.0,
+     "t": 4627.0159398
+    },
+    {
+     "name": "scipy.sparse",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.0739546
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.1150321
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.1157797
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.1297227
+    },
+    {
+     "name": "scipy.spatial",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.1306617
+    },
+    {
+     "name": "scipy.optimize",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.2532803
+    },
+    {
+     "name": "scipy.ndimage",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 52.5,
+     "t": 4627.3537275
+    },
+    {
+     "name": "scipy.integrate",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 50.0,
+     "t": 4627.4467825
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.497439
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.4974657
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.5187104
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.5988216
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6023932
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6024393
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6133753
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.613415
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.664441
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6644749
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6679996
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6680382
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6794906
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6795263
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6873154
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.6873566
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 2.0,
+     "t": 4627.7136771
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.1,
+     "t": 4627.7156874
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7173157
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7641943
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7642369
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7699397
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7699885
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7784993
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7785328
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7827139
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.7827587
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.8043379
+    },
+    {
+     "name": "scipy.stats",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.8043705
+    },
+    {
+     "name": "scipy.signal",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 975.1,
+     "t": 4626.8854753
+    },
+    {
+     "name": "scipy.special",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.8606132
+    },
+    {
+     "name": "scipy.fft",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.8606231
+    },
+    {
+     "name": "scipy.interpolate",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.8606306
+    },
+    {
+     "name": "scipy.optimize",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.8606405
+    },
+    {
+     "name": "numpy._core._multiarray_umath",
+     "thread": "mbdsdr-deferred-import",
+     "ms": 0.0,
+     "t": 4627.8606464
+    }
+   ],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 2
+  },
+  {
+   "case": "frame_gap_nodefer",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 4087.3,
+   "t_splash_paint_ms": 1585.9,
+   "t2_ms": 2501.4,
+   "t_first_frame_abs": 4634.5808852,
+   "phase_ms": {
+    "_startup_dependency_problems": 451.5
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4634.6781663,
+     "gap": 97.3
+    },
+    {
+     "t": 4634.7051326,
+     "gap": 27.0
+    },
+    {
+     "t": 4634.7124311,
+     "gap": 7.3
+    },
+    {
+     "t": 4634.7249117,
+     "gap": 12.5
+    },
+    {
+     "t": 4634.7406956,
+     "gap": 15.8
+    },
+    {
+     "t": 4634.7573834,
+     "gap": 16.7
+    },
+    {
+     "t": 4634.7730068,
+     "gap": 15.6
+    },
+    {
+     "t": 4634.7892662,
+     "gap": 16.3
+    },
+    {
+     "t": 4634.8045268,
+     "gap": 15.3
+    },
+    {
+     "t": 4634.8207834,
+     "gap": 16.3
+    },
+    {
+     "t": 4634.8369311,
+     "gap": 16.1
+    },
+    {
+     "t": 4634.8531253,
+     "gap": 16.2
+    },
+    {
+     "t": 4634.8686847,
+     "gap": 15.6
+    },
+    {
+     "t": 4634.8846659,
+     "gap": 16.0
+    },
+    {
+     "t": 4634.901307,
+     "gap": 16.6
+    },
+    {
+     "t": 4634.9171861,
+     "gap": 15.9
+    },
+    {
+     "t": 4634.9341339,
+     "gap": 16.9
+    },
+    {
+     "t": 4634.9485294,
+     "gap": 14.4
+    },
+    {
+     "t": 4634.9658606,
+     "gap": 17.3
+    },
+    {
+     "t": 4634.9815727,
+     "gap": 15.7
+    },
+    {
+     "t": 4634.9972292,
+     "gap": 15.7
+    }
+   ],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 2
+  },
+  {
+   "case": "t2_baseline",
+   "head": "699dcb92",
+   "exit_code": 0,
+   "error": null,
+   "failure_dialog": null,
+   "window_imported_despite_missing": false,
+   "t_first_frame_ms": 5074.6,
+   "t_splash_paint_ms": 1599.2,
+   "t2_ms": 3475.4,
+   "t_first_frame_abs": 4642.4886052,
+   "phase_ms": {
+    "_run_import_smoke": 959.0,
+    "_startup_dependency_problems": 285.9
+   },
+   "repaint_before_first_frame_ms": null,
+   "deferred_done_after_first_frame_ms": null,
+   "deferred_timeout": false,
+   "reports": [],
+   "status_bar": "",
+   "frame_gaps": [
+    {
+     "t": 4642.5964207,
+     "gap": 107.8
+    },
+    {
+     "t": 4642.6257151,
+     "gap": 29.3
+    },
+    {
+     "t": 4642.633875,
+     "gap": 8.2
+    },
+    {
+     "t": 4642.6500779,
+     "gap": 16.2
+    },
+    {
+     "t": 4642.6645749,
+     "gap": 14.5
+    },
+    {
+     "t": 4642.6806975,
+     "gap": 16.1
+    },
+    {
+     "t": 4642.6972256,
+     "gap": 16.5
+    },
+    {
+     "t": 4642.7133228,
+     "gap": 16.1
+    },
+    {
+     "t": 4642.7293491,
+     "gap": 16.0
+    },
+    {
+     "t": 4642.7453048,
+     "gap": 16.0
+    },
+    {
+     "t": 4642.7611102,
+     "gap": 15.8
+    },
+    {
+     "t": 4642.7767332,
+     "gap": 15.6
+    },
+    {
+     "t": 4642.7925391,
+     "gap": 15.8
+    },
+    {
+     "t": 4642.8095538,
+     "gap": 17.0
+    },
+    {
+     "t": 4642.8250505,
+     "gap": 15.5
+    },
+    {
+     "t": 4642.8406005,
+     "gap": 15.6
+    },
+    {
+     "t": 4642.8568694,
+     "gap": 16.3
+    },
+    {
+     "t": 4642.87331,
+     "gap": 16.4
+    },
+    {
+     "t": 4642.8887651,
+     "gap": 15.5
+    }
+   ],
+   "import_spans": [],
+   "numpy_imported_before_first_frame": true,
+   "load_before_python_pct": 0.0,
+   "run": 2
+  }
+ ]
+}

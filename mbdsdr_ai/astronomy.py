@@ -20,7 +20,24 @@ import math
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Any, Optional, Tuple
+try:
+    from .gmst import gmst_rad_iau1982
+    from .geodesy import WGS72 as _WGS72_ELLIPSOID
+except ImportError:  # 扁平导入（部分脚本直挂 mbdsdr_ai 目录）
+    from gmst import gmst_rad_iau1982
+    from geodesy import WGS72 as _WGS72_ELLIPSOID
 from enum import Enum
+
+from .environment_facts import (
+    FACT_HUMIDITY,
+    FACT_PRESSURE,
+    FACT_TEMPERATURE,
+    STATUS_KNOWN,
+    STATUS_STALE,
+    STATUS_UNKNOWN,
+    EnvironmentFact,
+    EnvironmentSnapshot,
+)
 
 
 # ── 常量 ──────────────────────────────────────────────
@@ -35,13 +52,24 @@ J2000_JD = 2451545.0
 J2000_MJD = 51544.5
 
 # 地球参数
-EARTH_RADIUS_KM = 6378.137  # WGS84 赤道半径
 EARTH_FLATTENING = 1.0 / 298.257223563  # WGS84 扁率
 
-# 大气折射常数（标准大气）
-STD_PRESSURE_HPA = 1013.25  # 标准气压（百帕）
-STD_TEMPERATURE_C = 10.0  # 标准温度（摄氏度）
-STD_HUMIDITY = 0.2  # 标准相对湿度
+# Saemundsson 公式的气象归一化基准（只是公式里的参考量，不是观测缺省值）。
+# 观测气象缺项时绝不用这两条基准代入，而是返回 None / 标 unknown。
+REFRACTION_REF_PRESSURE_HPA = 1013.25
+REFRACTION_REF_TEMPERATURE_K = 283.15
+
+
+def _weather_status_of(facts: List["EnvironmentFact"], now=None) -> str:
+    """两条（或多条）气象事实的合并状态：任一 unknown 即 unknown，任一 stale 即 stale。"""
+    if not facts or any(f is None for f in facts):
+        return STATUS_UNKNOWN
+    statuses = [f.status(now) for f in facts]
+    if STATUS_UNKNOWN in statuses:
+        return STATUS_UNKNOWN
+    if STATUS_STALE in statuses:
+        return STATUS_STALE
+    return STATUS_KNOWN
 
 
 class FrameType(str, Enum):
@@ -58,14 +86,93 @@ class Observer:
     观测者模型（位置/气象参数）。
 
     包含位置信息和气象参数，用于坐标转换和大气折射计算。
+
+    气象参数**没有默认值**：缺采集值/采集时刻/来源时三者保持 ``None``，
+    折射计算返回 ``None`` 并标 ``unknown``，绝不拿标准大气（1013.25 hPa /
+    10 ℃）冒充当天实测。气象可来自 :meth:`apply_weather_snapshot`，
+    直接复用 ``space_weather`` 的本地天气采集。
     """
     longitude_deg: float = 0.0  # 经度（度，东经为正）
     latitude_deg: float = 0.0  # 纬度（度，北纬为正）
     height_m: float = 0.0  # 海拔高度（米）
-    pressure_hpa: float = STD_PRESSURE_HPA  # 气压（百帕）
-    temperature_c: float = STD_TEMPERATURE_C  # 温度（摄氏度）
-    humidity: float = STD_HUMIDITY  # 相对湿度（0-1）
+    pressure_hpa: Optional[float] = None  # 气压（百帕，实测；None=未知）
+    temperature_c: Optional[float] = None  # 温度（摄氏度，实测；None=未知）
+    humidity: Optional[float] = None  # 相对湿度（%，0-100，实测；None=未知）
+    weather_at_utc: Optional[str] = None  # 气象采集时刻（UTC ISO8601）
+    weather_source: str = ""  # 气象数据来源
+    weather_max_age_s: Optional[float] = 3 * 3600.0  # 气象最大可接受年龄
     horizon_alt_deg: float = 0.0  # 地平线高度（度，用于升起/落下计算）
+
+    # ---- 气象事实 -------------------------------------------------------
+    def weather_facts(self) -> Dict[str, EnvironmentFact]:
+        """把扁平字段包装成带 at_utc/source 的环境事实。"""
+        spec = {
+            FACT_PRESSURE: (self.pressure_hpa, "hPa"),
+            FACT_TEMPERATURE: (self.temperature_c, "degC"),
+            FACT_HUMIDITY: (self.humidity, "%"),
+        }
+        return {
+            name: EnvironmentFact(
+                name=name, value=value, unit=unit,
+                at_utc=self.weather_at_utc, source=self.weather_source,
+                max_age_s=self.weather_max_age_s,
+            )
+            for name, (value, unit) in spec.items()
+        }
+
+    def weather_snapshot(self) -> EnvironmentSnapshot:
+        """当前气象 → 可落盘环境快照（供证据回放/误差预算复用）。"""
+        facts = self.weather_facts()
+        return EnvironmentSnapshot(
+            facts=dict(facts), captured_at_utc=self.weather_at_utc)
+
+    def refraction_weather_status(self, now: Any = None) -> str:
+        """折射所需气象（气压+气温）的状态；湿度不参与折射，缺它不拦。
+
+        返回 ``known`` / ``unknown`` / ``stale``——``unknown`` 时不得调用
+        典型值补算。
+        """
+        facts = self.weather_facts()
+        return _weather_status_of(
+            [facts[FACT_PRESSURE], facts[FACT_TEMPERATURE]], now)
+
+    def apply_weather_snapshot(self, snapshot: EnvironmentSnapshot,
+                               now: Any = None) -> str:
+        """从环境快照吸收气象事实；缺项/过期一律置 None（不回落典型值）。
+
+        参考时刻缺省取快照的 ``captured_at_utc``，保证同一快照回放结果一致。
+        """
+        ref = now if now is not None else snapshot.captured_at_utc
+        usable: Dict[str, EnvironmentFact] = {}
+        statuses: List[str] = []
+        for name in (FACT_PRESSURE, FACT_TEMPERATURE, FACT_HUMIDITY):
+            fact = snapshot.get(name)
+            if fact is not None:
+                statuses.append(fact.status(ref))
+                if fact.usable(ref):
+                    usable[name] = fact
+            else:
+                statuses.append(STATUS_UNKNOWN)
+        self.pressure_hpa = (usable[FACT_PRESSURE].value
+                             if FACT_PRESSURE in usable else None)
+        self.temperature_c = (usable[FACT_TEMPERATURE].value
+                              if FACT_TEMPERATURE in usable else None)
+        self.humidity = (usable[FACT_HUMIDITY].value
+                         if FACT_HUMIDITY in usable else None)
+        if usable:
+            self.weather_at_utc = min(f.at_utc for f in usable.values()
+                                      if f.at_utc)
+            sources = sorted({f.source for f in usable.values() if f.source})
+            self.weather_source = "；".join(sources)
+        else:
+            self.weather_at_utc = None
+            self.weather_source = ""
+        # 返回输入快照的状态（清空字段后无法再区分 unknown/stale）。
+        if STATUS_UNKNOWN in statuses:
+            return STATUS_UNKNOWN
+        if STATUS_STALE in statuses:
+            return STATUS_STALE
+        return STATUS_KNOWN
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -75,6 +182,10 @@ class Observer:
             "pressure_hpa": self.pressure_hpa,
             "temperature_c": self.temperature_c,
             "humidity": self.humidity,
+            "weather_at_utc": self.weather_at_utc,
+            "weather_source": self.weather_source,
+            "weather_max_age_s": self.weather_max_age_s,
+            "weather_status": self.refraction_weather_status(),
             "horizon_alt_deg": self.horizon_alt_deg,
         }
 
@@ -107,6 +218,10 @@ class AltAzCoord:
     az_deg: float  # 方位角（度，0=北，顺时针）
     distance_km: Optional[float] = None  # 距离（公里，可选）
     airmass: Optional[float] = None  # 大气质量（可选）
+    # 折射是否真的应用：缺当天实测气象时 refraction_deg=None、status=unknown，
+    # alt_deg 为几何仰角（未把标准大气当实测）。
+    refraction_deg: Optional[float] = None
+    refraction_status: str = "unknown"
 
     def to_equatorial(self, observer: Observer, jd: float = None) -> EquatorialCoord:
         """转换为赤道坐标。"""
@@ -120,6 +235,9 @@ class AltAzCoord:
             "az_compass": az_to_compass(self.az_deg),
             "distance_km": self.distance_km,
             "airmass": round(self.airmass, 3) if self.airmass else None,
+            "refraction_deg": (round(self.refraction_deg, 6)
+                               if self.refraction_deg is not None else None),
+            "refraction_status": self.refraction_status,
         }
 
 
@@ -204,25 +322,12 @@ def mjd_to_jd(mjd: float) -> float:
 
 
 def jd_to_gmst(jd: float) -> float:
+    """儒略日转格林尼治恒星时（GMST，弧度）。口径 A。
+
+    旧注释写「IAU 2006 近似公式」是错的：实际用的是 IAU 1982 折叠式，
+    与 orbit._gmst_days 在四个 JD 上逐位一致。现委托到同一内核。
     """
-    儒略日转格林尼治恒星时（GMST，弧度）。
-
-    使用 IAU 2006 近似公式。
-    """
-    # 从 J2000 起算的儒略世纪数
-    t = (jd - J2000_JD) / 36525.0
-
-    # GMST（秒）
-    gmst_sec = (
-        67310.54841
-        + (876600.0 * 3600.0 + 8640184.812866) * t
-        + 0.093104 * t * t
-        - 6.2e-6 * t * t * t
-    )
-
-    # 转为弧度（0 到 2π）
-    gmst_rad = (gmst_sec % 86400.0) / 86400.0 * 2.0 * math.pi
-    return gmst_rad
+    return gmst_rad_iau1982(jd)
 
 
 def jd_to_lst(jd: float, longitude_deg: float) -> float:
@@ -300,13 +405,18 @@ def equatorial_to_altaz(
     alt_deg = alt_rad * RAD2DEG
     az_deg = az_rad * RAD2DEG
 
-    # 大气折射修正（仅对地平线以上的天体）
-    if alt_deg > -2.0:
-        refraction = compute_refraction(alt_deg, observer)
-        alt_deg_refracted = alt_deg + refraction
-    else:
+    # 大气折射修正。唯一入口是 compute_refraction：地平线以下由它返回 0.0
+    # （无折射路径），缺当天实测气象时返回 None（保留几何仰角、状态 unknown）。
+    # 不在本处另写一条「地平线下 = known」的分支——那会把「折射不适用」
+    # 冒充「气象已知」，违反 unknown 必须诚实。
+    now_unix = jd_to_unix(jd)
+    refraction = compute_refraction(alt_deg, observer, now=now_unix)
+    if refraction is None:
         alt_deg_refracted = alt_deg
-        refraction = 0.0
+        refraction_status = observer.refraction_weather_status(now_unix)
+    else:
+        alt_deg_refracted = alt_deg + refraction
+        refraction_status = STATUS_KNOWN
 
     # 大气质量
     airmass = compute_airmass(alt_deg)
@@ -316,6 +426,8 @@ def equatorial_to_altaz(
         az_deg=az_deg,
         distance_km=coord.distance_km,
         airmass=airmass,
+        refraction_deg=refraction,
+        refraction_status=refraction_status,
     )
 
 
@@ -334,11 +446,13 @@ def altaz_to_equatorial(
     az_rad = coord.az_deg * DEG2RAD
     lat_rad = observer.latitude_deg * DEG2RAD
 
-    # 去除大气折射
+    # 去除大气折射；缺实测气象（None）时不扣，按输入即几何仰角处理。
     if coord.alt_deg > -2.0:
-        refraction = compute_refraction(coord.alt_deg, observer)
-        alt_true = coord.alt_deg - refraction
-        alt_rad = alt_true * DEG2RAD
+        refraction = compute_refraction(
+            coord.alt_deg, observer, now=jd_to_unix(jd))
+        if refraction is not None:
+            alt_true = coord.alt_deg - refraction
+            alt_rad = alt_true * DEG2RAD
 
     # 球面三角转换
     # sin(dec) = sin(lat)*sin(alt) + cos(lat)*cos(alt)*cos(az)
@@ -376,24 +490,32 @@ def altaz_to_equatorial(
 def compute_refraction(
     alt_deg: float,
     observer: Observer,
-) -> float:
+    now: Any = None,
+) -> Optional[float]:
     """
     计算大气折射修正量（度）。
 
     基于 Saemundsson/Bennett 公式，适用于仰角 > -2 度。
-    大气折射修正（Saemundsson 公式）。
 
     参数：
         alt_deg: 真实仰角（度，未修正折射）
-        observer: 观测者（含气压/温度/湿度）
+        observer: 观测者（气象必须是带 at_utc/source 的实测值）
+        now: 判定气象是否过期的参考时刻（缺省当前 UTC）
 
     返回：
-        折射修正量（度，正值表示视仰角高于真实仰角）
+        折射修正量（度，正值表示视仰角高于真实仰角）；
+        **气象未知/过期时返回 ``None``**——不拿标准大气代算。
     """
+    # 折射只用气压与气温；两者任一未知/过期即未校正。
+    # 必须先判气象：低仰角「无折射路径」会返回 0.0，若把它放在气象检查
+    # 前面，「气象未知」就会被冒充成「已校正」（实测 alt=-23° 返回 0.0）。
+    if observer.refraction_weather_status(now) != STATUS_KNOWN:
+        return None
+
     if alt_deg < -2.0:
         return 0.0
 
-    # 标准大气折射（弧分）
+    # 折射公式（弧分）
     # R = 1.02 / tan(h + 10.3/(h + 5.11))
     h = alt_deg
     if h > -0.5:
@@ -402,10 +524,10 @@ def compute_refraction(
         # 低仰角使用更复杂的公式
         refraction_arcmin = 1.0 / math.tan(math.radians(h + 7.31 / (h + 4.4)))
 
-    # 气象修正
-    pressure_factor = observer.pressure_hpa / STD_PRESSURE_HPA
-    temp_kelvin = observer.temperature_c + 273.15
-    temp_factor = 283.15 / temp_kelvin
+    # 气象修正（实测值对公式参考态的归一化）
+    pressure_factor = float(observer.pressure_hpa) / REFRACTION_REF_PRESSURE_HPA
+    temp_kelvin = float(observer.temperature_c) + 273.15
+    temp_factor = REFRACTION_REF_TEMPERATURE_K / temp_kelvin
     refraction_arcmin *= pressure_factor * temp_factor
 
     # 转为度
@@ -495,11 +617,11 @@ def _sat_elaz_at_unix(sat: "Satrec", t_unix: float,
     椭球用 WGS-72（与 SGP4 内核赤道半径 6378.135 km 一致），
     避免轨道 WGS-72 / 站心 WGS-84 混用的米级系统差。
     """
-    # WGS-72 椭球（与 orbit.py 一致；赤道半径 6378.135 km，扁率 1/298.26）
-    a = 6378.135
-    f = 1.0 / 298.26
-    e2 = f * (2.0 - f)
-    omega_e = 7.292115e-5  # rad/s, 地球自转角速度 (WGS-72)
+    # WGS-72 椭球（km 链）：椭圆唯一真值在 geodesy.WGS72（米制定义），
+    # 这里只做一次显式 /1000 换算；orbit.py 的 WGS72_A / WGS72_E2 同源。
+    # 不需单独的自转角速度常量：TEME→ECEF 的旋转已由 GMST 承担。
+    a = _WGS72_ELLIPSOID.a_m / 1000.0
+    e2 = _WGS72_ELLIPSOID.e2
 
     jd_utc = t_unix / 86400.0 + 2440587.5
     jd = int(jd_utc)

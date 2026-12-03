@@ -37,11 +37,15 @@ import errno
 import json
 import logging
 import os
+import shutil
+import time
 import wave as _wave
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
+
+from .corrupt_evidence import REASON_SUFFIX, write_reason
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +110,8 @@ class IQRecorder:
                  device: str = "",
                  driver: str = "",
                  author: str = "MBDSDR",
-                 description: str = ""):
+                 description: str = "",
+                 overwrite: bool = False):
         paths = _sigmf_paths(data_path)
         self.data_path = paths["data"]
         self.meta_path = paths["meta"]
@@ -117,6 +122,11 @@ class IQRecorder:
         self.driver = str(driver)
         self.author = str(author)
         self.description = str(description)
+        # 录制是证据，不是缓存：默认绝不覆盖上一段录音。主窗口工具栏有
+        # `_unique_record_path` 防呆，但 MCP/CLI 走的 controller.start_recording
+        # 直接把调用方给的路径传进来，同名会把上一段证据静默抹掉。
+        # 只有显式 overwrite=True 才允许，且 meta 与 data 一并判断。
+        self.overwrite = bool(overwrite)
 
         self._fp = None            # 数据文件句柄
         self._n_samples: int = 0   # 已写 complex 样本数
@@ -126,12 +136,30 @@ class IQRecorder:
         self.state: str = "closed"
         self.last_error: str = ""
         self.error_code: str = ""
+        #: SigMF annotations（由上层在停止前通过 :meth:`set_annotations` 设置）。
+        #: 默认空列表——不看时间轴时 meta 与旧版逐字节一致。
+        self._annotations: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------
     def open(self) -> bool:
         """打开数据文件准备写。已打开则幂等返回 True。"""
         if self._fp is not None:
             return True
+        if not self.overwrite:
+            existing = [p for p in (self.data_path, self.meta_path)
+                        if os.path.exists(p)]
+            if existing:
+                # 不是 OSError，但同样是"打不开"：给出可操作的人话，
+                # 不借用 io 码去假装是系统错误再让上层显示"写入失败"。
+                self._fp = None
+                self.state = "failed"
+                self.error_code = "already_exists"
+                self.last_error = (
+                    "同名录制已存在，拒绝覆盖（" + "、".join(
+                        os.path.basename(p) for p in existing)
+                    + "）；请换一个路径，或显式指定 overwrite=True")
+                logger.error("IQRecorder 拒绝覆盖: %s", existing)
+                return False
         try:
             os.makedirs(os.path.dirname(self.data_path) or ".", exist_ok=True)
             self._fp = open(self.data_path, "wb")
@@ -194,6 +222,23 @@ class IQRecorder:
             return 0
 
     # ------------------------------------------------------------------
+    def set_annotations(self, items) -> int:
+        """设置 SigMF annotations（close 时写入 meta）；返回接受条数。
+
+        只接受含 ``core:sample_start`` 的 dict——缺样本偏移的条目会让 meta
+        不合规，宁可拒收也不写半条。
+        """
+        accepted: List[Dict[str, Any]] = []
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            if "core:sample_start" not in item:
+                continue
+            accepted.append(dict(item))
+        self._annotations = accepted
+        return len(accepted)
+
+    # ------------------------------------------------------------------
     def close(self) -> Optional[str]:
         """关闭数据文件并写 SigMF meta。返回 meta 路径（失败 None）。"""
         if self._fp is not None:
@@ -217,6 +262,9 @@ class IQRecorder:
         self.closed = True
 
         # ── 构造 SigMF meta（严格按规范）──
+        # 0 样本录制不是“完整录制”：设备有界读超时后仍无样本时，数据文件是
+        # 0 字节（真机实测），却把 complete=true 写进 meta 会自相矛盾。
+        complete = self.state != "failed" and self._n_samples > 0
         meta: Dict[str, Any] = {
             "global": {
                 "core:datatype": "cf32_le",     # complex float32 little-endian
@@ -228,8 +276,9 @@ class IQRecorder:
                 "mbdsdr:gain_db": self.gain_db,
                 "mbdsdr:device": self.device,
                 "mbdsdr:driver": self.driver,
-                # 只有无写入错误时才算完整；断电/磁盘满留下的文件不会冒充完整
-                "mbdsdr:complete": self.state != "failed",
+                # 只有真写入过样本且无写入错误时才算完整；断电/磁盘满/设备
+                # 无返回留下的文件不会冒充完整。
+                "mbdsdr:complete": complete,
                 "mbdsdr:error": self.last_error,
             },
             "captures": [
@@ -238,8 +287,16 @@ class IQRecorder:
                     "core:datetime": self._start_time or "",
                 }
             ],
-            "annotations": [],
+            "annotations": [dict(a) for a in self._annotations],
         }
+        if not complete:
+            if self._n_samples == 0:
+                reason = "未收到样本（0 字节）"
+                if self.last_error:
+                    reason += f"：{self.last_error}"
+            else:
+                reason = self.last_error or "录制未完整结束"
+            meta["global"]["mbdsdr:incomplete_reason"] = reason
         try:
             tmp = self.meta_path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -331,17 +388,94 @@ def inspect_recording(data_path: str) -> Dict[str, Any]:
     return out
 
 
+class MetaRecoveryAborted(RuntimeError):
+    """恢复中止：无法在覆盖前安全留证（或 meta 存在但不可读）。
+
+    恢复流程会重写 ``.sigmf-meta``；如果损坏原件备份不下来还继续写，
+    就等于用“恢复”这个动作销毁唯一的原始元数据。此时必须中止并让调用方
+    把原因显示给用户，而不是返回一个会被当成“数据字节不完整”的 None。
+    """
+
+
+def _same_content_backup(path: str) -> Optional[str]:
+    """同目录下是否已有一份与当前文件字节相同的 ``*.corrupt-*`` 备份。"""
+    directory = os.path.dirname(os.path.abspath(path))
+    prefix = os.path.basename(path) + ".corrupt-"
+    try:
+        names = sorted(
+            (n for n in os.listdir(directory)
+             if n.startswith(prefix) and not n.endswith(REASON_SUFFIX)),
+            reverse=True)
+        if not names:
+            return None
+        candidate = os.path.join(directory, names[0])
+        if os.path.getsize(candidate) != os.path.getsize(path):
+            return None
+        with open(candidate, "rb") as a, open(path, "rb") as b:
+            return candidate if a.read() == b.read() else None
+    except OSError:
+        return None
+
+
+def _backup_corrupt_meta(path: str, reason: str) -> Optional[str]:
+    """把损坏的 meta 复制成 ``*.corrupt-<时间戳>`` 并写理由。
+
+    复制而非改名：原文件留到原子替换那一步，用户中途取消也不会少一个文件。
+    返回备份路径；备份失败返回 None（调用方必须据此中止恢复）。
+    """
+    dst = _same_content_backup(path)
+    if dst is None:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        dst = f"{path}.corrupt-{stamp}"
+        n = 0
+        while os.path.exists(dst):
+            n += 1
+            dst = f"{path}.corrupt-{stamp}-{n}"
+        try:
+            shutil.copy2(path, dst)
+        except OSError:
+            return None
+    write_reason(dst, reason, logger)
+    return dst
+
+
 def recover_recording_meta(data_path: str, sample_rate_hz: float = 0.0,
                            center_freq_hz: float = 0.0) -> Optional[str]:
     """为录制中断留下的孤立数据文件补写诚实的 meta（complete=false）。
 
     只在数据字节完整（8 的整数倍、非空）时执行；无法判定则返回 None。
     采样率未知时写 0 并在 meta 中标注 unknown，绝不编造一个速率。
+
+    若已有 meta 但损坏：先复制一份 ``*.corrupt-*``（理由里注明“恢复流程
+    触发，不是用户删除”）再重建；**备份失败则抛**
+    :class:`MetaRecoveryAborted`，绝不“没留证也照样重建”。
     """
     info = inspect_recording(data_path)
     if info["integrity"] not in ("missing-meta", "meta-corrupt"):
         return None
     paths = _sigmf_paths(data_path)
+    if info["integrity"] == "meta-corrupt":
+        meta_path = paths["meta"]
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                json.load(f)
+        except FileNotFoundError:
+            pass                      # 竞态：判损坏后刚被删，等同没有 meta
+        except OSError as exc:
+            # 三分法：OSError 不是“内容损坏”，读不了就不写、不改名。
+            raise MetaRecoveryAborted(
+                f"恢复中止：meta 存在但不可读（{type(exc).__name__}: {exc}）："
+                f"{meta_path}；不覆盖无法读取的文件") from exc
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+            reason = (f"{meta_path}：恢复流程触发（不是用户删除）："
+                      f"inspect 判定 meta 损坏（{type(exc).__name__}: {exc}）；"
+                      "重建前已复制原件留证")
+            backup = _backup_corrupt_meta(meta_path, reason)
+            if backup is None:
+                raise MetaRecoveryAborted(
+                    f"恢复中止：损坏 meta 备份失败（{meta_path}）；"
+                    "不重建，以免用恢复动作销毁唯一原始元数据") from exc
+            logger.warning("恢复流程：损坏 meta 已备份到 %s，继续重建", backup)
     n = int(info["samples_on_disk"])
     meta: Dict[str, Any] = {
         "global": {
@@ -401,7 +535,8 @@ class AudioRecorder:
     _BIT_DEPTHS = {8: 1, 16: 2, 24: 3, 32: 4}
 
     def __init__(self, path: str, sample_rate: int = 48000,
-                 channels: int = 1, bit_depth: int = 16):
+                 channels: int = 1, bit_depth: int = 16,
+                 overwrite: bool = False):
         if bit_depth not in self._BIT_DEPTHS:
             raise ValueError(
                 f"不支持的位宽 {bit_depth}，可用：{sorted(self._BIT_DEPTHS)}")
@@ -409,6 +544,8 @@ class AudioRecorder:
         self.sample_rate = int(sample_rate)
         self.channels = int(channels)
         self.bit_depth = int(bit_depth)
+        # 与 IQRecorder 同口径：录音是证据，默认不覆盖已有 wav。
+        self.overwrite = bool(overwrite)
         self._wf = None        # wave.Wave_write 句柄
         self._n_frames: int = 0
         self.closed = True
@@ -419,6 +556,14 @@ class AudioRecorder:
     def open(self) -> bool:
         if self._wf is not None:
             return True
+        if not self.overwrite and os.path.exists(self.path):
+            self.state = "failed"
+            self.error_code = "already_exists"
+            self.last_error = (
+                f"同名录音已存在，拒绝覆盖（{os.path.basename(self.path)}）；"
+                "请换一个路径，或显式指定 overwrite=True")
+            logger.error("AudioRecorder 拒绝覆盖: %s", self.path)
+            return False
         try:
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
             self._wf = _wave.open(self.path, "wb")
@@ -461,7 +606,13 @@ class AudioRecorder:
             i24 = np.round(clipped * 8388607.0).astype(np.int32)
             pcm = self._to_int24(i24)
         else:  # 32bit 定点 PCM
-            pcm = (clipped * 2147483647.0).astype(np.int32)
+            # float32 尾数只有 24 bit：2^31−1 在 float32 里被舍成 2^31，
+            # +1.0 满幅样本再 cast 到 int32 直接溢出成 −2^31（正满幅变
+            # 最小负数 = 爆音，且 numpy 会发 invalid value 警告）。
+            # 升到 float64 再乘，并显式夹进 int32 定义域。
+            pcm = np.clip(clipped.astype(np.float64) * 2147483647.0,
+                          np.iinfo(np.int32).min,
+                          np.iinfo(np.int32).max).astype(np.int32)
         # wave.writeframes 要交错 bytes
         try:
             self._wf.writeframes(pcm.tobytes())

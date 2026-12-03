@@ -41,7 +41,7 @@ def _pump(app, ms=80):
 
 
 @pytest.fixture(scope="module")
-def mw(qapp):
+def mw(qapp, isolated_profile):
     from main_window import MainWindow
     w = MainWindow()
     w.show()
@@ -61,6 +61,15 @@ class TestInstantiation:
     def test_instantiates(self, mw):
         assert mw is not None
         assert mw._main_splitter is not None
+        assert mw._main_splitter.count() == 3, "主分栏必须是左/中/右三栏"
+        sizes = mw._main_splitter.sizes()
+        assert len(sizes) == 3 and all(s > 0 for s in sizes), (
+            f"三栏宽度必须都 > 0（全 0 等于骨架没立住）：{sizes}")
+        # 左/中比例必须是设计值 470:330。右栏在本窗口被夹到最小值（实测 48 px），
+        # 不能按三栏总和算；只查 >0 拦不住「默认比例没落地」。
+        left_share = sizes[0] / (sizes[0] + sizes[1])
+        assert abs(left_share - 470 / 800) < 0.05, (
+            f"左/中比例偏离设计 470:330：sizes={sizes}")
 
 
 class TestThreeColumnGeometry:
@@ -94,7 +103,7 @@ class TestLeftPane:
         assert isinstance(mw.left_tab, QTabWidget)
 
     def test_sky_is_first_tab(self, mw):
-        assert "天空模式" in mw.left_tab.tabText(0)
+        assert "星象仪模式" in mw.left_tab.tabText(0)
 
     def test_spectrum_present_as_tab(self, mw):
         texts = [mw.left_tab.tabText(i) for i in range(mw.left_tab.count())]
@@ -108,24 +117,29 @@ class TestCenterPane:
         center = mw._main_splitter.widget(1)
         assert mw.adsb_map_panel.parent() is center
 
-    def test_command_bar_floats_above_map(self, mw):
+    def test_command_bar_hidden_in_ide(self, mw):
         bar = mw._ai_cmd_bar
-        # 命令栏是中栏 child 且 raise 在地图之上
+        # IDE 形态不再把 AI 输入栏摆在中栏（用户要求 AI 对话只出现在
+        # 右栏「AI 智能体」面板）：控件保留（星象仪形态复用同一路由），
+        # 但不入布局且不可见。
         assert bar.parent() is mw._main_splitter.widget(1)
-        assert bar.isVisibleTo(mw) or True  # offscreen 不强制 map
-        # 胶囊形：圆角取自 tokens circle_sm
+        assert not bar.isVisible()
         assert bar.height() > 0
 
 
 class TestRightPane:
-    """右栏 = 当前 App 页签。"""
+    """右栏 = 一根可滚动的纵向长列（不是一个页签一次只活一个）。"""
 
-    def test_right_tab_is_qtabwidget(self, mw):
-        assert isinstance(mw.right_tab, QTabWidget)
+    def test_right_column_is_single_scroll_column(self, mw):
+        from PySide6.QtWidgets import QScrollArea
+        assert isinstance(mw.right_tab, QScrollArea)
+        # QTabWidget 的最小 API 仍成立（布局持久化/浮动面板靠它）
+        assert mw.right_tab.count() > 0
+        assert mw.right_tab.tabText(0)
 
     def test_required_app_tabs_present(self, mw):
         texts = [mw.right_tab.tabText(i) for i in range(mw.right_tab.count())]
-        required = ("控制", "状态", "AI 助手", "扫频", "调制识别", "书签",
+        required = ("控制", "状态", "AI 智能体", "扫频", "调制识别", "书签",
                     "设备", "增益", "VFO", "ANR", "星座图", "APRS", "ADS-B",
                     "卫星云图", "服务设置")
         missing = [t for t in required if t not in texts]

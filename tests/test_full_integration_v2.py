@@ -75,11 +75,34 @@ def result():
     return TestResult()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _fail_if_any_recorded_failure(result):
+    """收集器不是断言：模块结束时 result.failed 非空，必须让 pytest 真的红。
+
+    脚本模式由 ``main()`` 自己打印报告并返回非零；pytest 模式下没有这一步，
+    所有 ``result.record(False)`` 都会被静默吞掉。本 fixture 补上收尾断言。
+    """
+    yield
+    assert not result.failures, (
+        "集成测试记录到失败项（收集器不会自动判红，这里补上）：\n"
+        + "\n".join(f"  - {name}: {detail[:200]}"
+                    for name, detail in result.failures))
+
+
 @pytest.fixture(scope="module")
 def agent():
     """pytest 兼容：与 main() 一致地构造测试用 Agent。"""
     config = AgentConfig(api_key="sk-test", model="test-model")
-    return MBDSDRAgent(config)
+    a = MBDSDRAgent(config)
+    yield a
+    # 本模块的 SDR 用例会真连设备。不断开就会把 ring-producer 线程和 USB
+    # 句柄留到同一 pytest 进程里的后续模块——test_backend_resilience 的
+    # 「重连后只应有一个生产者线程」会数到 2 个而假红（2026-11-12 实测）。
+    try:
+        if a.tool_registry.has_tool("sdr_disconnect"):
+            a.tool_registry.call("sdr_disconnect", {})
+    except Exception as exc:  # noqa: BLE001 - 收尾失败必须留证，不静默
+        print(f"  ! 模块收尾 sdr_disconnect 失败: {type(exc).__name__}: {exc}")
 
 
 def test_module_imports(result):
@@ -143,11 +166,21 @@ def test_meta_tools(result, agent):
             result.record(f"{tool_name}", False, str(e))
 
 
+def _sdr_connect_or_skip(tr) -> None:
+    """连接枚举到的第一台真实设备（实现见 tests/sdr_toolchain.py）。
+
+    旧实现把 device_id 写死 ``rtl_0``、连不上就 skip：设备身份键一换，用例
+    永远绿着空转。现在只有「枚举为空」才 skip；枚举到设备却连不上必须红。
+    """
+    from sdr_toolchain import connect_first_device_or_skip
+    connect_first_device_or_skip(tr)
+
+
 def test_sdr_tools(result, agent):
     print("\n[4] SDR 核心工具测试")
     tr = agent.tool_registry
+    _sdr_connect_or_skip(tr)
     tests = [
-        ("sdr_connect", {}, "连接 SDR"),
         ("sdr_status", {}, "获取状态"),
         ("sdr_set_frequency", {"frequency_hz": 98500000}, "设置频率"),
         ("sdr_get_frequency", {}, "获取频率"),
@@ -292,10 +325,13 @@ def test_decoders_module(result, agent):
     )
     import numpy as np
 
-    result.record("内置 TLE 数量 >= 5", len(BUILTIN_TLE) >= 5, f"实际 {len(BUILTIN_TLE)}")
+    # 生产路径不内置合成 TLE（D4）；测试样本在 tests/fixtures
+    result.record("内置 TLE 为空（不伪造）", len(BUILTIN_TLE) == 0,
+                  f"实际 {len(BUILTIN_TLE)}")
 
     try:
-        sats = list_visible_satellites(observer_lat=45.0, observer_lon=120.0, observer_alt=0.25)
+        sats = list_visible_satellites(observer_lat=45.0, observer_lon=120.0,
+                                       observer_alt=0.25, min_elevation=0.0)
         result.record("list_visible_satellites", isinstance(sats, list))
     except Exception as e:
         result.record("list_visible_satellites", False, str(e))
@@ -511,7 +547,7 @@ def test_scheduler_module(result, agent):
             task_id = scheduler.add_task(
                 name="测试任务", task_type="workflow",
                 target="test_workflow", params={},
-                schedule_type="once", run_at=time.time() + 3600,  # timeguard: allow
+                schedule_type="once", run_at=time.time() + 3600,  # timeguard: allow — 相对未来时刻（一小时后执行），调度器按墙钟排序
             )
             result.record("添加一次性任务", task_id is not None)
 
@@ -661,8 +697,12 @@ def test_astronomy_module(result, agent):
         compute_refraction, compute_airmass, compute_pointing_guidance,
     )
 
-    obs = Observer(latitude_deg=45.0, longitude_deg=120.0, height_m=250)
-    result.record("创建观测者", obs.latitude_deg == 43.88)
+    obs = Observer(latitude_deg=45.0, longitude_deg=120.0, height_m=250,
+                   pressure_hpa=1008.0, temperature_c=6.0, humidity=45.0,
+                   weather_at_utc="2026-11-14T05:30:00Z",
+                   weather_source="测试气象站", weather_max_age_s=None)
+    result.record("创建观测者", obs.latitude_deg == 45.0,
+                  f"读回 {obs.latitude_deg}（应等于构造值 45.0，不是旧站点 43.88）")
 
     jd = unix_to_jd()
     result.record("Unix→JD", jd > 2460000)

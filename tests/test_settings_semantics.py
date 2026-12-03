@@ -54,11 +54,16 @@ def _process_events(ms: int = 10):
 
 
 def _capture_warnings(monkeypatch):
-    """把 QMessageBox.warning/info 改成记录器（offscreen 模态会挂死测试）。"""
+    """把 QMessageBox.warning/info 改成记录器（offscreen 模态会挂死测试）。
+
+    记录**标题 + 正文**：用户看到的是两者，只记正文等于少验一半。
+    旧 helper 丢标题，`test_device_panel_rejects_unparseable_without_rewrite`
+    因此在产品已经把「采样率无效」放在标题时误判为「没提采样率」。
+    """
     seen = []
 
-    def _warn(_parent, _title, text, *a, **k):
-        seen.append(str(text))
+    def _warn(_parent, title, text, *a, **k):
+        seen.append(f"{title} {text}")
         return QMessageBox.Ok
 
     monkeypatch.setattr(QMessageBox, "warning", _warn)
@@ -80,7 +85,10 @@ class TestE1MagicValuesExplained:
             "0 档必须显式显示为「自动」，而不是让用户猜 0 是什么"
         tip = p.bw_spin.toolTip()
         assert "自动" in tip, f"tooltip 必须写明 0=自动，实际 {tip!r}"
-        assert "VFO" in tip, "tooltip 必须与 VFO 带宽区分（两套带宽同名）"
+        # 区分对象要与界面标签一致：控制面板那一项叫「解调带宽」。
+        # 旧断言要求字面量 VFO，11-12 产品把术语换成了用户能看到的中文标签，
+        # 这里跟产品走（意图仍是「两套带宽不许混」）。
+        assert "解调带宽" in tip, "tooltip 必须与解调带宽区分（两套带宽同名）"
         assert "硬件" in tip, "tooltip 必须写明这是硬件带宽"
 
     def test_bw_spin_auto_still_reaches_payload_as_zero(self):
@@ -191,6 +199,9 @@ class TestE2UnitsPresent:
         assert m.freq_spin.suffix().strip() == "MHz"
         assert m.bw_spin.suffix().strip() == "Hz"
         c = ControlPanel()
+        assert c.gain_val.text() == "—", "未连接时没有真实增益读数"
+        c.set_sdr_connected(True)
+        assert c.set_gain_applied(20.0) is True
         assert "dB" in c.gain_val.text()
         # 采样率档位文本自带单位（采样率量纲是 MS/s，不是 MHz）
         for i in range(c.sample_rate_combo.count()):
@@ -220,7 +231,10 @@ class TestE3RangeMatchesCapability:
         p._on_connect_clicked()
         assert got == [], "坏采样率不得 emit 连接请求"
         assert p.sr_edit.text() == "abc", "不得改写用户输入框"
-        assert seen and "采样率" in seen[-1], f"必须诚实提示采样率无效: {seen}"
+        # 标题「采样率无效」+ 正文给出具体值与两种合法写法，缺一不可。
+        assert seen and "采样率无效" in seen[-1], f"必须诚实提示采样率无效: {seen}"
+        assert "不是数字" in seen[-1] and "2048000" in seen[-1], \
+            f"提示要给出原因和合法写法，不能只说无效: {seen}"
 
     def test_device_panel_rejects_out_of_device_capability(self, monkeypatch):
         """超出所选设备 sample_rate_range / gain_range 必须拒绝并说明范围。"""
@@ -235,6 +249,13 @@ class TestE3RangeMatchesCapability:
             "label": "FakeSDR", "driver": "fake",
             "sample_rate_range": (250_000.0, 3_200_000.0),
             "gain_range": (0.0, 40.0),
+            # 能力必须带来源标记：没标记 = 未知，产品如实说明后放行
+            # （SpyServer 连接前必然不知道量程，未知就拒绝会死锁）。
+            # 本用例要验的是「已申报」时的越界拒绝，所以两段范围都要标来源。
+            "capability_status": {
+                "sample_rate_range": "declared",
+                "gain_range": "declared",
+            },
         }]
         p.dev_combo.clear()
         p.dev_combo.addItem("FakeSDR")
@@ -350,10 +371,22 @@ class TestE4NamingHonest:
             f"控制面板必须叫解调带宽，实际 {cp.vfo_bw_label.text()!r}"
         assert "硬件" in cp.vfo_bw_combo.toolTip(), \
             "解调带宽 tooltip 必须与「硬件带宽」互相区分"
-        mod_src = open(os.path.join(_ROOT, "desktop", "module_panel.py"),
-                       encoding="utf-8").read()
-        assert 'form.addRow("硬件带宽", self.bw_spin)' in mod_src, \
-            "模块面板必须叫「硬件带宽」，不得与 VFO 带宽同名"
+
+        # 模块面板的行标必须真叫「硬件带宽」：直接回读真实表单布局里
+        # bw_spin 所在行的标签，而不是去源码找 addRow(...) 字符串。
+        from PySide6.QtWidgets import QFormLayout
+
+        from module_panel import ModulePanel
+        p = ModulePanel()
+        form = next((lay for lay in p.findChildren(QFormLayout)
+                     if lay.labelForField(p.bw_spin) is not None), None)
+        assert form is not None, "bw_spin 必须放在表单行里（否则没有行标）"
+        row_label = form.labelForField(p.bw_spin)
+        row_text = getattr(row_label, "text", lambda: "")()
+        assert row_text == "硬件带宽", \
+            f"模块面板 bw_spin 行标必须叫「硬件带宽」，实际 {row_text!r}"
+        assert row_text != cp.vfo_bw_label.text(), \
+            "硬件带宽与 VFO 带宽不得同名"
 
     def test_chinese_wording_no_stray_english(self):
         """「自动」「偏移调谐」中文化（Auto/Offset 混排是翻译腔）。"""
@@ -477,3 +510,31 @@ class TestE5FailureMessagesHumanized:
         assert msgs, "失败必须 emit error"
         assert "Traceback" not in msgs[0], f"堆栈泄漏: {msgs[0]!r}"
         assert "boom" in msgs[0], "细节（供排查）必须保留"
+
+
+# ======================================================================
+# E2b 采样率：输入保持 Hz，等价值按统一读数口径（MS/s）
+# ======================================================================
+class TestE2bSampleRateHzInputWithMsPerSEquiv:
+    """Hz 输入量纲合法且不截断精度；旁边给 MS/s 等价值，不改写输入。"""
+
+    def test_equiv_label_tracks_hz_input(self):
+        _app()
+        from device_panel import DevicePanel
+        p = DevicePanel()
+        p._hotplug_timer.stop()
+        p.sr_edit.setText("2048000")
+        assert p.sr_edit.text() == "2048000", "输入必须是用户原样（Hz）"
+        assert p.sr_equiv.text() == "= 2.048 MS/s", p.sr_equiv.text()
+        p.sr_edit.setText("2400000")
+        assert p.sr_equiv.text() == "= 2.400 MS/s", p.sr_equiv.text()
+
+    def test_equiv_label_is_dash_for_empty_or_invalid(self):
+        _app()
+        from device_panel import DevicePanel
+        p = DevicePanel()
+        p._hotplug_timer.stop()
+        for bad in ("", "  ", "abc", "0", "-1"):
+            p.sr_edit.setText(bad)
+            assert p.sr_equiv.text() == "—", (bad, p.sr_equiv.text())
+        assert p.sr_edit.text() == "-1", "不得改写用户输入"

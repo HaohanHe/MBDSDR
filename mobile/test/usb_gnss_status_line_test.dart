@@ -1,0 +1,97 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/gnss/usb_gnss_controller.dart';
+import 'package:mbdsdr_mobile/gnss/usb_serial_port.dart';
+import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
+
+void main() {
+  testWidgets('USB GNSS 授权被拒显示明确状态且不显示坐标', (tester) async {
+    final port = FakeUsbSerialPort(
+      supportsUsbHost: true,
+      devices: const [
+        UsbDeviceInfo(
+          deviceId: 1,
+          productName: 'GNSS',
+          manufacturerName: '',
+          vidPid: '',
+          hasBulkIn: true,
+          serialCandidate: true,
+        ),
+      ],
+    );
+    final controller = UsbGnssController(port: port)..start();
+    await tester.pump();
+    port.fail(
+      kind: UsbSerialFailureKind.permissionDenied,
+      reason: 'permission denied',
+    );
+    await tester.pump();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
+      ),
+    );
+    expect(find.text('USB GNSS 授权被拒 · 请重新插拔或重启'), findsOneWidget);
+    expect(find.textContaining('45.5'), findsNothing);
+    controller.dispose();
+    await port.dispose();
+  });
+
+  testWidgets('USB GNSS 关闭中和关闭失败不显示在线或已停止', (tester) async {
+    final closeGate = Completer<void>();
+    final port = FakeUsbSerialPort(
+      supportsUsbHost: true,
+      devices: const [
+        UsbDeviceInfo(
+          deviceId: 1,
+          productName: 'GNSS',
+          manufacturerName: '',
+          vidPid: '',
+          hasBulkIn: true,
+          serialCandidate: true,
+        ),
+      ],
+    )..closeGate = closeGate.future;
+    final controller = UsbGnssController(port: port)..start();
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
+      ),
+    );
+    expect(find.text('USB GNSS 已连接 · 等待定位'), findsOneWidget);
+
+    unawaited(controller.stop().then<void>((_) {}, onError: (Object _) {}));
+    await tester.pump();
+    expect(find.text('USB GNSS 正在释放串口'), findsOneWidget);
+    expect(find.text('USB GNSS 已停止'), findsNothing);
+    expect(find.text('USB GNSS 已连接 · 等待定位'), findsNothing);
+
+    closeGate.completeError(StateError('close failed'));
+    await tester.pumpAndSettle();
+    expect(controller.status, UsbGnssStatus.stopFailed);
+    expect(find.text('USB GNSS 关闭失败 · 硬件未确认释放'), findsOneWidget);
+    expect(find.text('USB GNSS 已停止'), findsNothing);
+    controller.dispose();
+    await port.dispose();
+  });
+
+  testWidgets('USB GNSS 状态行显示平台不支持且不显示坐标', (tester) async {
+    final port = FakeUsbSerialPort(supportsUsbHost: false);
+    final controller = UsbGnssController(port: port)..start();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
+      ),
+    );
+
+    expect(find.text('当前平台不支持外接 USB GNSS'), findsOneWidget);
+    expect(find.textContaining('45.5'), findsNothing);
+    controller.dispose();
+    await port.dispose();
+  });
+}

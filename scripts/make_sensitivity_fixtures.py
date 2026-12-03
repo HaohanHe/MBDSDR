@@ -42,7 +42,7 @@ TODAY = date(2026, 11, 6).isoformat()
 # 固定合成真值（解码侧按同样字段比对）。
 POCSAG_TRUTH = {"address": 54321, "message": "HELLO", "baud": 1200}
 ACARS_TRUTH = {"mode": "2", "reg": "BA1234", "label": "H1",
-               "text": "TEST MESSAGE", "baud": 2400}
+               "text": "TEST MESSAGE", "baud": 1200}
 NAVTEX_TRUTH = {"b1": "C", "b2": "A", "serial": "12",
                 "text": "SENSITIVITY BASELINE TEST MESSAGE",
                 # build_message 会在正文后补报文尾 'N'（EOT），解码器原样保留；
@@ -109,9 +109,12 @@ def build_acars() -> dict:
     from mbdsdr_ai.acars_protocol import acars_encode
 
     fs = 48000
+    # block_id 用字母：块号是数字时，线上还有 msg_num/序号/航班号
+    # （3+1+6 字符），生产解码器会先把正文前 10 字符当这些字段吃掉。
+    # 这里要的是「正文 = 真值 TEXT」，所以用非数字块号。
     audio = acars_encode(ACARS_TRUTH["mode"], reg=ACARS_TRUTH["reg"],
                          label=ACARS_TRUTH["label"],
-                         text=ACARS_TRUTH["text"],
+                         text=ACARS_TRUTH["text"], block_id="A",
                          baud=ACARS_TRUTH["baud"], sample_rate=fs)
     path = os.path.join(FIXTURE_DIR, "acars.wav")
     _write_wav(path, audio, fs)
@@ -265,12 +268,11 @@ def main() -> int:
         "honesty": "synthetic / NOT OTA",
         "generated_by": "scripts/make_sensitivity_fixtures.py",
         "regenerate": "python scripts/make_sensitivity_fixtures.py",
-        "bootstrap": ("本目录已随仓入库，clone 后即可读。当前 "
-                      "scripts/decode_sensitivity.py 的六个模式只用 "
-                      "tests/fixtures/decode_pipeline 与仓内编码器；本目录的 "
-                      "navtex/apt/wspr/lrpt 波形是给灵敏度扩模式预留的合成用例，"
-                      "尚未被脚本消费。需要从零重建时，在仓库根依次执行 "
-                      "`python scripts/make_sensitivity_fixtures.py`、"
+        "bootstrap": ("本目录已随仓入库，clone 后即可读。"
+                      "scripts/decode_sensitivity.py 的 pocsag/acars/navtex/apt/"
+                      "ft4/wspr/lrpt 七个模式直接读本目录波形；ais/adsb/aprs 复用 "
+                      "tests/fixtures/decode_pipeline。需要从零重建时，在仓库根"
+                      "依次执行 `python scripts/make_sensitivity_fixtures.py`、"
                       "`python scripts/decode_sensitivity.py`。"),
         "date": TODAY,
         "note": ("全部为仓内编码器合成的 clean 信号；没有任何一条是空中实录。"

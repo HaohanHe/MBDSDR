@@ -246,17 +246,25 @@ class TestUnconfiguredHonesty:
 
 
 class TestAgentInitAndMcpRegistration:
-    def test_init_agent_without_key_leaves_agent_none(self, panel):
+    def test_init_agent_without_key_keeps_resident_kernel_unconfigured(
+            self, panel, monkeypatch):
+        """c47cdce9 用户口径：无 Key 也常驻 Agent 内核（工具/Hooks/编排
+        是本进程能力，不因缺模型整体消失）；对话与状态条如实降级，
+        不许挂绿 LLM 标签冒充模型就绪。"""
+        panel._saved_config = {}
+        monkeypatch.delenv("MBDSDR_API_KEY", raising=False)
         panel.init_agent()
-        assert panel.agent is None
+        assert panel.agent is not None, "无 Key 应常驻内核，不是 agent=None"
+        assert not panel.agent.config.api_key, "常驻内核不得携带 API Key"
         assert "未配置" in _view_text(panel)
+        assert "未配置" in panel.ai_status_label.text()
 
     def test_init_agent_with_arg_key_builds_agent_and_names_source(
             self, panel, monkeypatch):
         monkeypatch.setattr(ap, "AI_CORE_AVAILABLE", True)
         sentinel = {}
 
-        def _fake_agent(config):
+        def _fake_agent(config, **_kwargs):
             sentinel["config"] = config
             return _StubAgent()
 
@@ -272,7 +280,7 @@ class TestAgentInitAndMcpRegistration:
         monkeypatch.setenv("MBDSDR_API_KEY", "env-key")
         seen = {}
 
-        def _fake_agent(config):
+        def _fake_agent(config, **_kwargs):
             seen["config"] = config
             return _StubAgent()
 
@@ -287,7 +295,7 @@ class TestAgentInitAndMcpRegistration:
         panel.register_mcp_tools(tools, lambda n, p: None)
         assert panel.agent is None
         assert "已缓存 1 个硬件工具 schema" in _view_text(panel)
-        monkeypatch.setattr(ap, "MBDSDRAgent", lambda config: _StubAgent())
+        monkeypatch.setattr(ap, "MBDSDRAgent", lambda config, **_kwargs: _StubAgent())
         panel.init_agent(api_key="k")
         assert panel.agent.registered_mcp is not None
         assert panel.agent.registered_mcp[0] == tools
@@ -430,7 +438,12 @@ class TestAiFinishedSemantics:
         assert emitted == [], "工具环已执行过的调用不得再转发一次: %r" % emitted
         assert panel._tool_log[0].elapsed_ms == 3.0
 
-    def test_bad_arguments_json_falls_back_to_empty_args(self, panel):
+    def test_bad_arguments_json_is_not_forwarded(self, panel):
+        """契约：参数解析失败就不下发（空参数打硬件比不执行更糟），并告知用户。
+
+        旧契约是「解析失败按空参数转发」，等于让设备在「看起来执行了」的名义下
+        收到一条没参数的指令；A03 收口后改为拒发 + 对话区明示「未执行」。
+        """
         panel.register_mcp_tools([{"name": "sdr_set_frequency"}],
                                  lambda n, p: None)
         emitted = []
@@ -441,7 +454,8 @@ class TestAiFinishedSemantics:
                             "arguments": "{not json"}],
             "tool_results": [],
         })
-        assert emitted == [("sdr_set_frequency", {})]
+        assert emitted == [], "参数坏了仍向硬件转发了: %r" % emitted
+        assert "未执行工具 sdr_set_frequency" in _view_text(panel)
 
     def test_streaming_content_is_not_duplicated(self, panel):
         panel._on_stream_delta("正在调谐…")
@@ -468,12 +482,12 @@ class TestAiFinishedSemantics:
         assert panel.send_btn.text() == panel.tr("发送")
 
     def test_ai_error_message_states_cause_and_next_step(self, panel):
-        """错误提示必须包含：发生了什么 / 可能原因 / 下一步。"""
+        """错误提示必须包含：发生了什么 / 下一步（可执行动作）。"""
         panel._on_ai_error("TimeoutError: read timeout")
         view = _view_text(panel)
-        assert "可能原因" in view
+        assert "发生了什么" in view
         assert "下一步" in view
-        assert "配置" in view
+        assert "重试" in view  # 超时可重试
         assert "TimeoutError" in view
 
     def test_submit_is_rejected_while_processing(self, panel):
@@ -483,6 +497,88 @@ class TestAiFinishedSemantics:
         panel.input_field.setText("再问一句")
         panel._on_submit()
         assert cmds == [] and panel.input_field.text() == "再问一句"
+
+
+class TestAiFailureRouting:
+    """AI 调用失败按 error_code 分流：不可重试的类别不得说「重试」。"""
+
+    #: 四份真实形状的错误响应（码 + 模型链路给出的原文）
+    CASES = (
+        ("auth", "llm_http_4xx",
+         "模型接口返回 HTTP 401：Unauthorized"),
+        ("model", "llm_http_4xx",
+         "模型接口返回 HTTP 400：model not found"),
+        ("rate", "llm_rate_limited",
+         "模型接口返回 HTTP 429：rate limit"),
+        ("timeout", "llm_timeout",
+         "模型请求超时（60 秒）。"),
+    )
+
+    def test_four_responses_get_four_distinct_guidances(self):
+        texts = [ap._failure_guidance(code, err) for _, code, err in self.CASES]
+        assert len(set(texts)) == 4, "四类失败必须给出不同文案: %r" % texts
+
+    def test_only_rate_limit_and_timeout_say_retry(self):
+        for (name, code, err) in self.CASES:
+            text = ap._failure_guidance(code, err)
+            assert ("重试" in text) == (name in ("rate", "timeout")), \
+                "%s 类文案的重试口径不对: %r" % (name, text)
+
+    def test_credential_and_config_point_at_exact_action(self):
+        auth = ap._failure_guidance("llm_http_4xx",
+                                    "模型接口返回 HTTP 401：Unauthorized")
+        assert "API Key" in auth and "配置" in auth and "重试" not in auth
+        model = ap._failure_guidance("llm_http_4xx",
+                                     "模型接口返回 HTTP 400：model not found")
+        assert "模型" in model and "重试" not in model
+        assert auth != model
+
+    def test_api_key_missing_and_busy_are_not_retryable(self):
+        for code in ("api_key_not_set", "agent_busy"):
+            text = ap._failure_guidance(code, code)
+            assert "重试" not in text, "%s 不得建议重试: %r" % (code, text)
+            assert "下一步" in text
+
+    def test_rate_limit_wording_has_wait_time_and_retry(self):
+        """429 必须同时给出明确等待时长与「重试」。"""
+        text = ap._failure_guidance("llm_rate_limited",
+                                    "模型接口返回 HTTP 429：rate limit")
+        assert "60 秒" in text, text
+        assert "重试" in text, text
+
+    def test_five_non_retryable_classes_never_say_retry(self):
+        """凭据 / 模型配置 / 离线 / 忙碌 / 未知五类不得出现「重试」。"""
+        cases = (
+            ("llm_http_4xx", "模型接口返回 HTTP 401：Unauthorized"),
+            ("llm_http_4xx", "模型接口返回 HTTP 400：model not found"),
+            ("llm_offline", "离线模式已开启"),
+            ("agent_busy", "上一条还在处理"),
+            ("", "something odd happened"),
+        )
+        for code, err in cases:
+            text = ap._failure_guidance(code, err)
+            assert "重试" not in text, (code, err, text)
+            assert "下一步" in text, (code, err, text)
+
+    def test_panel_renders_routed_guidance_end_to_end(self, panel):
+        """走 _on_ai_finished 的真实入口：401 只给凭据动作，不出现「重试」。"""
+        panel._on_ai_finished({
+            "content": "", "tool_calls": [], "tool_results": [],
+            "latency_ms": 0, "compacted": False,
+            "error": "模型接口返回 HTTP 401：Unauthorized",
+            "error_code": "llm_http_4xx",
+        })
+        view = _view_text(panel)
+        assert "HTTP 401" in view and "API Key" in view
+        assert "重试" not in view
+
+    def test_panel_renders_retry_for_timeout(self, panel):
+        panel._on_ai_finished({
+            "content": "", "tool_calls": [], "tool_results": [],
+            "latency_ms": 0, "compacted": False,
+            "error": "模型请求超时（60 秒）。", "error_code": "llm_timeout",
+        })
+        assert "重试" in _view_text(panel)
 
 
 class TestBackgroundWorkerIntegration:
@@ -527,7 +623,10 @@ class TestConversationAndConfig:
         conv = panel.get_conversation()
         assert [c["role"] for c in conv] == ["assistant", "user", "assistant"]
         assert conv[1]["content"] == "你好 BI1AAA"
-        assert conv[0]["content"].startswith("你好，我是 MBDSDR AI 智能体")
+        # 2026-11-11 欢迎语按「没配 API Key 不是语言模型」口径改写：
+        # 断言实质（身份 + 诚实声明），不钉死旧措辞。
+        assert conv[0]["content"].startswith("我是 MBDSDR AI 智能体")
+        assert "不是语言模型" in conv[0]["content"]
 
     def test_config_roundtrip_and_legacy_key_migration(self, panel):
         AIPanel._save_config({"api_key": "k", "api_base": "http://legacy"})
@@ -541,14 +640,18 @@ class TestConversationAndConfig:
             assert "api_base" not in loaded
 
     def test_quick_command_button_sends_first_command(self, panel):
+        # 2026-11-11：4 颗快捷 QPushButton 收成一条下拉（命令栏不再挤占
+        # 对话区）。契约不变：选中示例说法即发出原文，且不只放前 4 条。
         cmds = []
         panel.command_submitted.connect(lambda t: cmds.append(t))
-        from PySide6.QtWidgets import QPushButton
-        buttons = [b for b in panel.findChildren(QPushButton)
-                   if b.text() in ap.QUICK_COMMANDS[:4]]
-        assert len(buttons) == 4, "快捷指令只渲染前 4 条"
-        buttons[0].click()
+        combo = panel.quick_combo
+        assert combo.count() == len(ap.QUICK_COMMANDS) + 1
+        assert combo.itemText(0) == "选一条示例说法…"
+        assert [combo.itemData(i) for i in range(1, combo.count())] == \
+            list(ap.QUICK_COMMANDS)
+        combo.activated[int].emit(1)   # 第一条示例说法（index 0 是占位项）
         assert cmds == [ap.QUICK_COMMANDS[0]]
+        assert combo.currentIndex() == 0, "发完回位到占位项，不残留上次选择"
 
     def test_toggle_log_button_switches_text_and_visibility(self, panel):
         # _toggle_log 读的是 isVisible()（含祖先可见性），故先把面板显出来
@@ -566,7 +669,11 @@ class TestConversationAndConfig:
 
 
 class TestForwardedToolCallArguments:
-    """转发给硬件的参数不许被静默吞掉（吞了就用空参数打真硬件）。"""
+    """转发给硬件的参数不许被静默吞掉：拿不到可用参数就不下发。
+
+    旧契约是「解析失败按空参数转发」，那正是「吞掉参数去打真硬件」；现在
+    统一为：可下发就给确切参数，不可下发就跳过并在对话区说明未执行。
+    """
 
     def _emit(self, panel, arguments):
         panel.register_mcp_tools([{"name": "sdr_set_frequency"}],
@@ -591,13 +698,19 @@ class TestForwardedToolCallArguments:
         emitted = self._emit(panel, '{"freq_mhz": 435.0}')
         assert emitted == [("sdr_set_frequency", {"freq_mhz": 435.0})]
 
-    def test_unparseable_arguments_fall_back_to_empty_params(self, panel):
-        """真解析不了才给空参数（不猜、不伪造默认值）——弹药必须显式。"""
-        assert self._emit(panel, "{not json") == [("sdr_set_frequency", {})]
+    def test_unparseable_arguments_are_not_forwarded(self, panel):
+        """真解析不了就拒发（不猜、不伪造默认值），并让用户看见未执行。"""
+        assert self._emit(panel, "{not json") == []
+        assert "未执行工具 sdr_set_frequency" in _view_text(panel)
 
-    def test_list_or_number_arguments_fall_back_to_empty_params(self, panel):
-        for bad in ([1, 2], 435.0, None, True):
-            assert self._emit(panel, bad) == [("sdr_set_frequency", {})]
+    def test_list_or_number_arguments_are_not_forwarded(self, panel):
+        """解析结果不是对象、或类型根本不受支持：同样拒发，不降级成空参数。"""
+        for bad in ([1, 2], 435.0, True):
+            assert self._emit(panel, bad) == [], "坏参数被转发了: %r" % (bad,)
+
+    def test_explicit_null_arguments_mean_no_params(self, panel):
+        """显式 null 是「这次调用没参数」，不是坏参数：照常以空参数下发。"""
+        assert self._emit(panel, None) == [("sdr_set_frequency", {})]
 
     def test_missing_arguments_key_is_empty_params(self, panel):
         emitted = []

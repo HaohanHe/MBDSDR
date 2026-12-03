@@ -101,13 +101,8 @@ class FakeGimbal:
 # ---------------------------------------------------------------------------
 # 主窗口夹具（与 test_gimbal_track_chain.py 同口径）
 # ---------------------------------------------------------------------------
-@pytest.fixture(autouse=True)
-def _isolated(isolated_profile):
-    yield
-
-
 @pytest.fixture(scope="module")
-def mw():
+def mw(isolated_profile):
     from main_window import MainWindow
     from PySide6.QtCore import QTimer
     w = MainWindow()
@@ -136,28 +131,33 @@ def _clean_gimbal_state(mw):
 
 
 def _pos(az=123.0, el=30.0):
+    # 真实 current_position() 必带 policy；替身漏键会被执行层闸门判为缺数据。
     return {"valid": True, "azimuth": az, "elevation": el,
             "doppler_hz": 0.0, "corrected_freq_hz": 137.1e6,
-            "range_km": 1050.0}
+            "range_km": 1050.0,
+            "policy": {"allow_tune": True, "allow_gimbal": True,
+                       "label": "星历新鲜", "reason": "TLE 年龄 0.3 天",
+                       "next_action": "可直接跟踪"}}
 
 
 def _active_tracking(mw, monkeypatch, pos, gimbal):
-    from PySide6.QtCore import QTimer
-    t = QTimer(mw)
-    t.setInterval(500)
-    t.start()
-    monkeypatch.setattr(mw, "_sat_track_timer", t)
+    monkeypatch.setattr(mw, "_sat_tracking", True, raising=False)
     monkeypatch.setattr(mw, "_gimbal_controller", lambda: gimbal)
     monkeypatch.setattr(mw, "_on_tune_sdr", lambda *a, **k: None)
     mw._loop_sat_tracker = SimpleNamespace(
         current_position=lambda: dict(pos),
         downlink_freq_hz=lambda: 137.1e6,
-        selected_name="NOAA 19")
+        selected_name="NOAA 19",
+        # 云台闸门（P0-01）按「当前跟踪目标」判：替身必须复刻目录接口，
+        # 否则被判「星历状态无法判定」而禁用云台（与超时/排队无关）。
+        list_satellites=lambda: [{"name": "NOAA 19"}],
+        tracking_policy_for=lambda *_a, **_k: {
+            "allow_gimbal": True, "label": "星历新鲜",
+            "next_action": "可直接跟踪"})
     mw._observer_lat, mw._observer_lon = 39.9, 116.4
     mw._observer_from_gnss = False
     mw._gimbal_error.reset()
     mw._last_gimbal_cycle = None
-    return t
 
 
 # ---------------------------------------------------------------------------
@@ -329,6 +329,95 @@ class TestDisconnectRecovery:
         mw._stop_gimbal_follow("清理")
         assert mw._gimbal_task_thread is None
         assert mw._gimbal_task is None
+
+
+class CommandOnlyGimbal(FakeGimbal):
+    """只确认「指令已下发」、没有姿态回读的后端（板载无 IMU 的真实形态）。"""
+
+    def point_to_satellite(self, az, el):
+        self.pointed.append((az, el))
+        return {"dispatched": True, "pose_valid": False}
+
+
+# ---------------------------------------------------------------------------
+# 5. 指向回写天空图：实测 / 模拟 / 指令必须分档
+# ---------------------------------------------------------------------------
+class TestSkyPointingWriteBack:
+    """云台角回写 `sky_view` 时，来源标签不得混用（指令角≠机械位置）。"""
+
+    def test_simulated_pose_is_labelled_simulated(self, mw, monkeypatch):
+        from rf_sky_view import antenna_pointing_label
+        g = FakeGimbal()          # pose_source="simulated"，回读角=指令角
+        _active_tracking(mw, monkeypatch, _pos(), g)
+        mw._on_sky_gimbal_follow_toggled(True)
+        mw._poll_satellite_track()
+        a = mw.sky_view._antenna
+        assert a.has_pointing is True
+        assert a.pointing_source == "simulated"
+        assert a.is_tracking is True
+        assert (a.azimuth_deg, a.elevation_deg) == pytest.approx(g.pointed[-1])
+        assert antenna_pointing_label(a) == "指向(模拟)"
+
+    def test_real_readback_is_labelled_measured(self, mw, monkeypatch):
+        from rf_sky_view import antenna_pointing_label
+        g = FakeGimbal()
+        orig = g.point_to_satellite
+
+        def _readback(az, el):
+            r = orig(az, el)
+            r.update({"pose_source": "rotctld",
+                      "current_az": 101.0, "current_el": 22.0})
+            return r
+
+        monkeypatch.setattr(g, "point_to_satellite", _readback)
+        _active_tracking(mw, monkeypatch, _pos(), g)
+        mw._on_sky_gimbal_follow_toggled(True)
+        mw._poll_satellite_track()
+        a = mw.sky_view._antenna
+        assert a.pointing_source == "readback"
+        # 有回读就以回读为准，绝不拿指令角冒充机械位置
+        assert (a.azimuth_deg, a.elevation_deg) == pytest.approx((101.0, 22.0))
+        assert antenna_pointing_label(a) == "指向(实测)"
+
+    def test_command_without_readback_is_labelled_command(self, mw, monkeypatch):
+        from rf_sky_view import antenna_pointing_label
+        g = CommandOnlyGimbal()
+        _active_tracking(mw, monkeypatch, _pos(), g)
+        mw._on_sky_gimbal_follow_toggled(True)
+        mw._poll_satellite_track()
+        a = mw.sky_view._antenna
+        assert a.has_pointing is True
+        assert a.pointing_source == "command"
+        assert (a.azimuth_deg, a.elevation_deg) == pytest.approx(g.pointed[-1])
+        assert antenna_pointing_label(a) == "指向(指令)"
+
+    def test_stop_clears_pointing(self, mw, monkeypatch):
+        from rf_sky_view import antenna_pointing_label
+        g = FakeGimbal()
+        _active_tracking(mw, monkeypatch, _pos(), g)
+        mw._on_sky_gimbal_follow_toggled(True)
+        mw._poll_satellite_track()
+        assert mw.sky_view._antenna.has_pointing is True
+        mw._on_sky_gimbal_follow_toggled(False)
+        a = mw.sky_view._antenna
+        assert a.has_pointing is False, "停止跟随后不得留着上一拍的指向"
+        assert a.pointing_source == ""
+        assert antenna_pointing_label(a) == "指向(几何)"
+
+    def test_timeout_clears_pointing(self, mw, monkeypatch):
+        """超时停止同样要清指向：失败路径不得留下「看起来还在跟随」。"""
+        import main_window as mwmod
+        monkeypatch.setattr(mwmod, "GIMBAL_DISPATCH_GRACE_S", 0.05)
+        monkeypatch.setattr(mwmod, "GIMBAL_DISPATCH_TIMEOUT_S", 0.30)
+        hang = HangGimbal()
+        _active_tracking(mw, monkeypatch, _pos(), hang)
+        mw._on_sky_gimbal_follow_toggled(True)
+        mw._poll_satellite_track()          # 投递，在途
+        time.sleep(0.40)
+        mw._poll_satellite_track()          # 收：超时 → 停机
+        assert mw._gimbal_follow is False
+        assert mw.sky_view._antenna.has_pointing is False
+        hang.release()
 
 
 if __name__ == "__main__":

@@ -15,8 +15,8 @@
     "acars.wav": {
       "provenance": "self-generated",
       "source_name": "mbdsdr_ai.acars_protocol.acars_encode",
-      "sha256": "33f32b507251647126a70af289f899b08f6556aec4ae214a82e83ecf9166659a",
-      "derivation": "python scripts/make_sensitivity_fixtures.py；MSK 音频 2400 bd（中心 1800 Hz），1 帧；synthetic / NOT OTA",
+      "sha256": "9a47c7e1d5931f6c271d6ca932b062b9f7fde4bdbfe760ec3b4ce530d931b55f",
+      "derivation": "python scripts/make_sensitivity_fixtures.py；MSK 音频 1200 bd（中心 1800 Hz），1 帧；synthetic / NOT OTA",
       "date": "2026-11-06"
     },
     "navtex.wav": {
@@ -57,7 +57,7 @@
     "manifest.json": {
       "provenance": "self-generated",
       "source_name": "scripts/make_sensitivity_fixtures.py",
-      "sha256": "d718e6c05055abf613e9d6b0ea8a4adcab257cdc070ce06f6de5fd56b3ac3c0c",
+      "sha256": "b9a590fa98fd0624936cb12fbfd965aa6a6e9bda1b3430be918719c8846468ac",
       "derivation": "脚本写出的 fixture 清单（合成真值与 SHA-256）",
       "date": "2026-11-06"
     }

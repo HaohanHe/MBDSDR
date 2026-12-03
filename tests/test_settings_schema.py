@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
 
-from PySide6.QtWidgets import QApplication, QSpinBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QSpinBox  # noqa: E402
 
 import config_schema  # noqa: E402
 import settings as settings_mod  # noqa: E402
@@ -51,6 +51,7 @@ class _FakeGen:
 
     def set_fft_size(self, n):
         self.fft_size = int(n)
+        return self.fft_size      # 与真实 generator 同契约：返回实际生效档
 
     def set_window(self, w):
         self.window = str(w)
@@ -226,6 +227,7 @@ class _FakeHost:
         self.auto_squelch = True
         self._observer_lat = None
         self._observer_lon = None
+        self._observer_source = None
         self.observer_apply = 0
         self.gui_saves = 0
         self.theme = "default"
@@ -245,6 +247,19 @@ class _FakeHost:
 
     def _set_touch_mode(self, mode):
         self.touch = mode
+
+    def set_observer_site(self, lat, lon, alt_m: float = 0.0, *,
+                          place=None, source="manual", persist=True):
+        """与 main_window.set_observer_site 同语义的替身（唯一写入口）。"""
+        has = lat is not None and lon is not None
+        self._observer_lat = float(lat) if has else None
+        self._observer_lon = float(lon) if has else None
+        self._observer_source = source if has else None
+        self.observer_last_source = source
+        self.observer_apply += 1
+        if persist:
+            self.gui_saves += 1
+        return True
 
     def _apply_observer_location(self):
         self.observer_apply += 1
@@ -273,6 +288,9 @@ def env(tmp_path, monkeypatch, qapp):   # 必须先有 QApplication 才能建 QW
     ds = DesktopSettings(path=str(tmp_path / "desktop_settings.json"))
     host = _FakeHost()
     panel = settings_panel.SettingsPanel(settings=ds, host=host)
+    # 设置页是惰性构建的（首次显示才建 38 行）：本文件按"已打开的面板"检查
+    # 控件，先把它物化。不 show()：那会让 reset_all(confirm=True) 弹出确认框。
+    panel._ensure_ui_built()
     return ds, host, panel, tmp_path
 
 
@@ -519,7 +537,7 @@ def test_every_enum_roundtrip_records_normalization_and_fallback(tmp_path, item)
 
 @pytest.mark.parametrize("raw,expected_panel,notes_expected", [
     (1e12, 6.0e9, False),      # 高于 6 GHz → ControlPanel 夹到上限
-    (-1.0, 10_000.0, False),   # 负值 → ControlPanel 夹到下限
+    (-1.0, 98e6, True),        # 0/负值 = 「没设过」→ settings._coerce 回默认并留痕
     ("abc", 98e6, True),       # 非数字 → settings._coerce 回默认并记原因
 ])
 def test_internal_frequency_three_inputs_are_consumer_clamped(
@@ -660,14 +678,27 @@ def test_legal_demod_mode_is_not_rewritten_and_has_no_note(tmp_path, qapp):
 
 
 def test_settings_panel_shows_demod_migration_reason(tmp_path, qapp):
-    """用户可见：设置面板状态行显示修复原因（该键无独立行，走面板状态行）。"""
+    """用户可见：设置面板状态行必须逐字显示数据层产生的修复原因。
+
+    行为断言（不钉生产源码里的字面量）：
+      * 非法值真的被收敛到 schema 的默认值（数据层行为）；
+      * 数据层留下了以该键名开头的迁移原因；
+      * 面板状态行原样带上这条原因（接线行为），而不是各自出现几个词。
+    """
     from settings_panel import SettingsPanel
 
     ds = _load_payload(tmp_path, {"demod_mode": "NBEM"})
+    assert ds.get("demod_mode") == SCHEMA["demod_mode"].default, \
+        "非法解调模式没有被收敛到 schema 默认值"
+    notes = [n for n in (ds.migration_notes or [])
+             if n.startswith("demod_mode: ")]
+    assert notes, f"回落原因必须以键名开头，实际 notes={ds.migration_notes!r}"
+
     panel = SettingsPanel(settings=ds)
     text = panel.status_label.text()
-    assert "demod_mode" in text and "NBEM" in text and "FM" in text, \
-        f"设置面板未显示修复原因：{text!r}"
+    assert notes[0] in text, (
+        "面板状态行没有逐字显示数据层的迁移原因："
+        f"note={notes[0]!r}, text={text!r}")
     panel.deleteLater()
 
 
@@ -683,12 +714,20 @@ def test_corrupt_file_is_backed_up_and_error_visible(tmp_path):
     assert ds.get("theme") == SCHEMA["theme"].default
 
 
-def test_write_failure_calls_on_error(tmp_path):
-    blocker = tmp_path / "cfg"
-    blocker.mkdir()                      # 目标路径是目录 → os.replace 必失败
-    ds = DesktopSettings(path=str(blocker))
+def test_write_failure_calls_on_error(tmp_path, monkeypatch):
+    # 目标先是可读的合法文件（读改写能过），只让最后一步落盘失败。
+    # 旧写法把目标做成目录：读改写引入后，flush 在读阶段就报「配置读取
+    # 失败」，走不到写盘分支，这条用例因此从未真正验到写失败提示。
+    path = tmp_path / "desktop_settings.json"
+    path.write_text("{}", encoding="utf-8")
+    ds = DesktopSettings(path=str(path))
     seen = []
     ds.on_error = seen.append
+
+    def _boom(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(settings_mod.os, "replace", _boom)
     ds.set("theme", "dark")
     ds.flush()
     assert ds.last_error and "保存失败" in ds.last_error
@@ -711,30 +750,45 @@ def test_new_keys_persist_roundtrip(tmp_path):
     assert again.get("sky_pressure_hpa") == 1002.5
 
 
-def test_reset_single_and_all(env):
+def test_reset_single_key_only(env):
     ds, host, panel, _ = env
     ds.set("theme", "dark")
     ds.set("fft_size", 1024)
-    assert ds.reset("theme") == "default"
-    assert ds.get("theme") == "default"
+    ds.set("frequency_hz", 145_500_000.0)
+    # 出厂默认主题已是 dark_car，断言追权威源 SCHEMA 而非写死旧浅色值。
+    assert ds.reset("theme") == SCHEMA["theme"].default
+    assert ds.get("theme") == SCHEMA["theme"].default
     assert ds.get("fft_size") == 1024      # 单项只动一项
 
-    ds.reset_all()
-    assert ds.values() == settings_mod.DEFAULTS
+    # P0-07 反证：settings 层不得再暴露「一次改回全部 DEFAULTS」的入口。
+    # 旧 ``reset_all()`` 会把频点/音量/解调/带宽等运行态键静默改回出厂值——
+    # 界面不变、下次启动听到的东西却变了。恢复全部默认只允许走
+    # SettingsPanel 的可见项白名单（RESETTABLE_SETTING_KEYS）。
+    with pytest.raises(AttributeError):
+        ds.reset_all()
+
+    assert ds.get("frequency_hz") == 145_500_000.0
+    assert ds.get("fft_size") == 1024
 
 
 def test_panel_reset_all_restores_behavior(env):
     ds, host, panel, _ = env
     panel._on_changed("theme", "dark")
     panel._on_changed("fft_size", 4096)
+    # 站址必须成对：只填纬度不生效（2026-11-09 唯一写入口的契约，
+    # 否则"先输纬度"会被当成清空，用户以为保存失败）
     panel._on_changed("observer_lat", 39.9)
+    assert host._observer_lat is None, "半对坐标不该落进主窗"
+    panel._on_changed("observer_lon", 116.4)
+    assert host._observer_lat == 39.9
+    assert host._observer_lon == 116.4
     assert host.theme == "dark"
     assert host.spectrum.generator.fft_size == 4096
     assert host._observer_lat == 39.9
 
     assert panel.reset_all(confirm=False) is True
-    assert ds.get("theme") == "default"
-    assert host.theme == "default"
+    assert ds.get("theme") == SCHEMA["theme"].default
+    assert host.theme == SCHEMA["theme"].default
     assert host.spectrum.generator.fft_size == 2048
     assert host._observer_lat is None
     assert host.spectrum.generator.fft_size == SCHEMA["fft_size"].default
@@ -799,6 +853,69 @@ def test_reset_all_covers_every_exposed_item(env, monkeypatch):
     assert len(applied) == len(expect)
 
 
+def test_reset_all_does_not_touch_runtime_keys(env, monkeypatch):
+    """反证：恢复全部默认只动面板可见设置；运行态四键配置与现场都不变。
+
+    变异回 ``self._settings.reset_all()``（全量 DEFAULTS）→ 本测试必红。
+    """
+    ds, host, panel, _ = env
+    runtime = {
+        "frequency_hz": 145_500_000.0,
+        "volume": 77,
+        "demod_mode": "USB",
+        "bandwidth_hz": 12_500.0,
+    }
+    for key, value in runtime.items():
+        ds.set(key, value)
+
+    applied = []
+    real_apply = panel._apply
+
+    def spy(item, value):
+        applied.append(item.key)
+        return real_apply(item, value)
+
+    monkeypatch.setattr(panel, "_apply", spy)
+
+    assert panel.reset_all(confirm=False) is True
+
+    # 1) 白名单恰好是面板可见的 35 项 settings，运行态键一个都不在其中
+    assert len(settings_panel.RESETTABLE_SETTING_KEYS) == 35
+    assert not set(runtime) & set(settings_panel.RESETTABLE_SETTING_KEYS)
+    assert set(settings_panel.RESETTABLE_SETTING_KEYS) <= set(settings_mod.DEFAULTS)
+
+    # 2) 配置层四键保持现场（变异回 DEFAULTS 时这里会变回 98M/48/FM/0）
+    for key, value in runtime.items():
+        assert ds.get(key) == value, f"{key} 被恢复默认偷改"
+
+    # 3) 现场未被推送：_apply 从没收到运行态键
+    assert not set(applied) & set(runtime)
+
+    # 4) 状态行必须明写"保持不变"，不能只说「已恢复默认」
+    msg = panel.status_label.text()
+    assert "当前频点、音量、解调方式、带宽保持不变" in msg
+    assert "已恢复全部默认" not in msg
+
+
+def test_reset_all_dialog_names_runtime_keys(env, monkeypatch):
+    """反证：确认框文案必须明写运行态不变，不许只写「恢复默认」。"""
+    ds, host, panel, _ = env
+    seen = {}
+
+    def _question(_parent, _title, text, *args, **kwargs):
+        seen["text"] = text
+        return settings_panel.QMessageBox.No
+
+    monkeypatch.setattr(settings_panel.SettingsPanel, "isVisible", lambda self: True)
+    monkeypatch.setattr(settings_panel.QMessageBox, "question",
+                        staticmethod(_question))
+
+    assert panel.reset_all(confirm=True) is False
+    assert "当前频点、音量、解调方式、带宽保持不变" in seen["text"]
+    # 点「否」不写任何配置
+    assert ds.get("theme") == SCHEMA["theme"].default
+
+
 # ---------------------------------------------------------------------------
 # 5. 导入 / 导出
 # ---------------------------------------------------------------------------
@@ -842,11 +959,12 @@ def test_import_rejects_cross_major_version(env):
     # 跨主版本才拒绝，且必须说明为什么 + 该怎么办
     assert "主版本" in res.error
     assert "怎么办" in res.error
-    assert ds.get("theme") == "default"
+    # 拒绝导入后 settings 不动，仍是出厂默认主题（追 SCHEMA 权威源）。
+    assert ds.get("theme") == SCHEMA["theme"].default
 
 
-def test_import_old_document_migrates_missing_fields(env):
-    """真造旧格式 JSON（删掉本轮新增键）→ 允许导入、按默认补齐、用户值不动。"""
+def test_import_old_document_keeps_missing_fields(env):
+    """旧格式文件（缺本轮新增键）→ 合并导入：缺失键保持现值，绝不回默认。"""
     ds, host, panel, tmp_path = env
     base = str(tmp_path / "base.json")
     panel.export_to(base)
@@ -873,14 +991,18 @@ def test_import_old_document_migrates_missing_fields(env):
     path = tmp_path / "old.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
+    # 文件里缺失的键在导入前被用户改过：合并语义下必须保持这个值
+    ds.set("tuning_step_hz", 1000)      # 合法非默认档（七档之一）
     res = panel.import_from(str(path))
     assert res.ok, res.error
-    assert set(new_keys) <= set(res.filled)
-    # 缺字段 = 当前 schema 默认值
+    assert set(new_keys) <= set(res.absent)
+    assert ds.get("tuning_step_hz") == 1000, "缺键不得被当成改回默认"
     for key in new_keys:
+        if key == "tuning_step_hz":
+            continue
         assert ds.get(key) == SCHEMA[key].default, key
-    assert any("已按默认补齐" in w for w in res.warnings)
-    assert "已按默认补齐" in res.summary()
+    assert not any("已按默认补齐" in w for w in res.warnings)
+    assert "已按默认补齐" not in res.summary()
 
     # 用户原有值一个都没被覆盖（含 gui_config 的观测站坐标）
     for key, value in user_values.items():
@@ -913,6 +1035,165 @@ def test_parse_import_reports_section_mismatch():
     })
     assert res.ok
     assert res.rejected and res.rejected[0][0] == "observer_lat"
+
+
+# ---------------------------------------------------------------------------
+# 5.0 合并语义三条反证（2026-11-11 行为变更：旧语义是全量覆盖）
+# ---------------------------------------------------------------------------
+def _set_live_baseline(panel, ds):
+    """造一份"用户已调好"的现场：频点/观测站/5 个 AI 参数全部偏离默认。"""
+    ds.set("frequency_hz", 145_500_000.0)
+    panel._on_changed("observer_lat", 31.23)
+    panel._on_changed("observer_lon", 121.47)
+    ai_values = {
+        "ai_temperature": 1.5, "ai_top_p": 0.5,
+        "ai_max_output_tokens": 4096, "ai_max_context_tokens": 65536,
+        "ai_timeout": 120,
+    }
+    for key, value in ai_values.items():
+        panel._on_changed(key, value)
+    return ai_values
+
+
+def test_import_theme_only_changes_exactly_one_item(env):
+    """反证①：只含 theme 的文件 → 只改 1 项，其余（含观测站/5 个 AI/频点）不动。"""
+    ds, host, panel, tmp_path = env
+    ai_values = _set_live_baseline(panel, ds)
+
+    path = tmp_path / "theme_only.json"
+    path.write_text(json.dumps({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "settings": {"theme": "dark"},
+    }), encoding="utf-8")
+
+    res = panel.import_from(str(path))
+    assert res.ok, res.error
+    # 预览口径：只报 1 项修改、0 项清空；旧值 → 新值可读
+    assert res.changes == [("theme", SCHEMA["theme"].default, "dark")]
+    assert res.clears == []
+    assert "修改 1 项" in res.summary()
+    assert ds.get("theme") == "dark"
+
+    # 文件没提到的项必须一个都不动
+    assert ds.get("frequency_hz") == 145_500_000.0, "频点不得被缺键覆盖"
+    assert (host._observer_lat, host._observer_lon) == (31.23, 121.47)
+    for key, value in ai_values.items():
+        item = SCHEMA[key]
+        assert panel._current_value(item) == value, key
+        assert panel._ai[panel._ai_file_key(item)] == value, key
+    assert "frequency_hz" in res.absent
+    assert "observer_lat" in res.absent
+    assert len(res.absent) >= 45, "缺键应大量落在 absent（保持现值）"
+
+
+def test_import_rejects_illegal_value_instead_of_falling_back(env):
+    """反证②：非法值必须拒绝并进 warnings，不得静默回落默认后写盘。"""
+    ds, host, panel, tmp_path = env
+    ds.set("fft_size", 2048)
+
+    path = tmp_path / "illegal.json"
+    path.write_text(json.dumps({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "settings": {"theme": "dark", "fft_size": 9999},
+    }), encoding="utf-8")
+
+    res = panel.import_from(str(path))
+    assert res.ok, res.error
+    # 合法的 theme 照常导入
+    assert ds.get("theme") == "dark"
+    # 非法的 fft_size 被拒绝：不写入、不改盘、有用户可见说明
+    assert [k for k, _reason in res.rejected] == ["fft_size"]
+    assert any(w.startswith("fft_size:") for w in res.warnings)
+    assert "fft_size" not in res.accepted
+    assert ds.get("fft_size") == 2048, "非法值不得静默回落默认"
+    assert "拒绝 1 项" in res.summary()
+    assert [k for k, _old, _new in res.changes] == ["theme"]
+
+
+def test_import_full_old_document_still_restores(env):
+    """反证③：旧格式整份配置导入仍能还原（合并语义不削弱完整恢复）。"""
+    ds, host, panel, tmp_path = env
+    panel._on_changed("ai_temperature", 1.5)
+    ds.set("frequency_hz", 145_500_000.0)
+    panel._on_changed("observer_lat", 31.23)
+    panel._on_changed("observer_lon", 121.47)
+    base = tmp_path / "full.json"
+    panel.export_to(str(base))
+
+    # 改乱现值，模拟"导错一份想还原"
+    ds.set("frequency_hz", 98_000_000.0)
+    ds.set("theme", "default")
+    panel._on_changed("observer_lat", 10.0)
+    panel._on_changed("observer_lon", 20.0)
+    panel._on_changed("ai_temperature", 0.2)
+
+    res = panel.import_from(str(base))
+    assert res.ok, res.error
+    changed = {k: (old, new) for k, old, new in res.changes}
+    assert changed["frequency_hz"] == (98_000_000.0, 145_500_000.0)
+    assert changed["theme"] == ("default", SCHEMA["theme"].default)
+    assert ds.get("frequency_hz") == 145_500_000.0
+    assert ds.get("theme") == SCHEMA["theme"].default
+    assert (host._observer_lat, host._observer_lon) == (31.23, 121.47)
+    assert panel._current_value(SCHEMA["ai_temperature"]) == 1.5
+    # 整份文件不缺键 → absent 只有密钥类
+    assert "frequency_hz" not in res.absent
+    assert "observer_lat" not in res.absent
+
+
+def test_preview_import_does_not_write(env):
+    """预览纯读：调用方拿差异后再决定写，预览本身一个字段都不许落盘。"""
+    ds, host, panel, tmp_path = env
+    path = tmp_path / "theme_only.json"
+    path.write_text(json.dumps({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "settings": {"theme": "dark"},
+    }), encoding="utf-8")
+
+    before_theme = host.theme
+    res = panel.preview_import(str(path))
+    assert res.ok
+    assert [k for k, _old, _new in res.changes] == ["theme"]
+    assert ds.get("theme") == SCHEMA["theme"].default
+    assert host.theme == before_theme, "预览不得推送到运行时"
+
+
+def test_import_dialog_cancel_writes_nothing(env, monkeypatch):
+    """对话框必须先给预览、用户确认后才落盘；取消一个字段都不写。"""
+    ds, host, panel, tmp_path = env
+    ds.set("frequency_hz", 145_500_000.0)
+
+    path = tmp_path / "theme_only.json"
+    path.write_text(json.dumps({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "settings": {"theme": "dark"},
+    }), encoding="utf-8")
+
+    seen = {}
+    real_dialog = settings_panel.ImportPreviewDialog
+
+    class _CancelDialog(real_dialog):
+        def exec(self):
+            seen["body"] = self.body_text()
+            return settings_panel.QDialog.Rejected
+
+    monkeypatch.setattr(
+        settings_panel.QFileDialog, "getOpenFileName",
+        staticmethod(lambda *a, **k: (str(path), "JSON (*.json)")))
+    monkeypatch.setattr(settings_panel, "ImportPreviewDialog", _CancelDialog)
+
+    panel._on_import_clicked()
+
+    # 预览三段 + 不受影响段确实展示给用户后才等确认
+    for tag in ("【变化】", "【缺失】", "【清空】", "【不受影响】"):
+        assert tag in seen["body"]
+    assert "主题" not in seen["body"] and "theme" in seen["body"]
+    assert "保持现值" in seen["body"]
+    assert "observer_lat" in seen["body"] and "ai_temperature" in seen["body"]
+    # 取消 → 未写盘，且明确告知
+    assert ds.get("theme") == SCHEMA["theme"].default
+    assert ds.get("frequency_hz") == 145_500_000.0
+    assert "已取消导入" in panel.status_label.text()
 
 
 # ---------------------------------------------------------------------------
@@ -1146,6 +1427,10 @@ def test_extinction_setting_end_to_end_changes_visible_star_count(env, qapp):
         assert n02 - n05 >= 50, f"星数差 {n02 - n05} 太小，设置链路可能没进选择"
     finally:
         view.close()
+        # 全局时间引擎是单例：本用例把它钉在 2026-09-27 并 pause 过，
+        # 不复位会把后续「实时」类断言（如首次打开不跳时间）全部带偏。
+        eng.set_time_now()
+        eng.set_rate(1.0)
 
 
 def test_extinction_k_changes_star_count_but_not_bortle():
@@ -1240,18 +1525,21 @@ def test_squelch_migration_notice_is_visible_on_old_config(tmp_path, qapp):
 
 
 # ---------------------------------------------------------------------------
-# 5.2 录音目录：可配置、默认不落 C 盘用户目录、只影响新录音
+# 5.2 录音目录：可配置、默认落用户目录（不随程序目录删除）、只影响新录音
 # ---------------------------------------------------------------------------
-def test_record_dir_default_is_sibling_of_project_not_user_dir():
+def test_record_dir_default_is_in_user_dir():
     default = settings_mod.default_record_dir()
     project = settings_mod.project_root()
-    assert default == os.path.join(os.path.dirname(project), "recordings")
+    assert default == os.path.join(os.path.expanduser("~"), "MBDSDR",
+                                   "recordings")
     assert os.path.basename(default) == "recordings"
     # 不再使用旧的 ~/mbdsdr_recordings，也不塞进 ~/.mbdsdr 配置目录
     assert default != os.path.expanduser("~/mbdsdr_recordings")
     assert not default.startswith(os.path.expanduser("~/.mbdsdr"))
-    if os.name == "nt" and project.startswith("D:"):
-        assert default == r"D:\mbdsdr\recordings"
+    # 关键红线：绿色包「删目录即卸载」不能连带删除录音
+    assert not settings_mod.record_dir_inside_program(default)
+    assert settings_mod.record_dir_inside_program(
+        os.path.join(settings_mod.program_install_dir(), "recordings"))
 
 
 def test_record_dir_blank_means_default_and_ensure_creates(tmp_path):
@@ -1296,21 +1584,54 @@ def test_record_dir_missing_target_reports_actionable_error(tmp_path, monkeypatc
     assert "请检查" in seen[0][1]
 
 
-def test_record_dir_panel_row_and_buttons(env):
+def test_record_dir_panel_row_and_buttons(env, monkeypatch):
+    """录音目录行的两个按钮必须真的接上：选择→持久化、打开→调系统打开器。
+
+    行为断言（不按按钮文案找按钮）：取该行容器里的两个 QPushButton，
+    逐个点击并观察副作用——其中一个必须把文件对话框返回值写进 settings
+    并回填控件，另一个必须调 QDesktopServices 打开当前生效目录。
+    """
+    import os
+
     from PySide6.QtWidgets import QLineEdit, QPushButton
 
     ds, host, panel, tmp_path = env
     editor = panel._rows["record_dir"]
     assert isinstance(editor, QLineEdit)
     assert settings_mod.default_record_dir() in editor.placeholderText()
-    texts = {b.text() for b in panel.findChildren(QPushButton)}
-    assert "打开目录" in texts and "选择目录…" in texts
+
+    box = editor.parentWidget()
+    buttons = box.findChildren(QPushButton)
+    assert len(buttons) == 2, \
+        f"录音目录行必须恰有两个工具按钮，实际 {[b.text() for b in buttons]}"
 
     target = str(tmp_path / "new_recordings")
-    panel._on_changed("record_dir", target)
-    assert ds.get("record_dir") == target
+    os.makedirs(target)
+    opened = []
+    monkeypatch.setattr(
+        "settings_panel.QFileDialog.getExistingDirectory",
+        staticmethod(lambda *a, **k: target))
+    monkeypatch.setattr(
+        "settings_panel.QDesktopServices.openUrl",
+        staticmethod(lambda url: (opened.append(url.toLocalFile()), True)[1]))
+
+    buttons[0].click()
+    if ds.get("record_dir") == target:
+        browse_btn, open_btn = buttons[0], buttons[1]
+    else:
+        browse_btn, open_btn = buttons[1], buttons[0]
+
+    assert ds.get("record_dir") == target, \
+        "选择目录按钮没有把对话框返回值持久化到 settings"
+    assert editor.text() == target, "选择目录后没有回填控件：%r" % editor.text()
     assert target in panel.status_label.text()
-    assert "只影响新录音" in panel.status_label.text()
+
+    open_btn.click()
+    from PySide6.QtCore import QUrl
+    expected_url = QUrl.fromLocalFile(target).toLocalFile()
+    assert opened and opened[-1] == expected_url, \
+        f"打开目录按钮没有调系统打开器，实际 opened={opened}"
+    assert target in panel.status_label.text()
 
 
 # ---------------------------------------------------------------------------
@@ -1318,14 +1639,15 @@ def test_record_dir_panel_row_and_buttons(env):
 # ---------------------------------------------------------------------------
 def test_panel_has_required_groups_and_all_rows(env):
     ds, host, panel, _ = env
-    titles = [panel.tabs.tabText(i) for i in range(panel.tabs.count())]
-    for group in ("通用", "显示与主题", "星象仪", "频谱与解码",
-                  "卫星与多普勒", "AI", "存储与日志"):
-        assert group in titles
-    # 服务组由独立「服务设置」页签承载（避免双 ServiceSettingsPanel），不算本面板行
-    settings_keys = [it.key for it in EXPOSED_ITEMS
-                     if it.storage == "settings" and it.group != "服务与远程访问"]
-    assert set(settings_keys) <= set(panel._rows)
+    # 2026-11-11 W51（D-10 裁定）：面板按「用途」切成 6 节，不再是 schema 的
+    # 7 个数据分组——同一 schema 分组会被拆开（如「频谱与解码」拆成
+    # 接收与频谱 / 瀑布与标注）。断言口径换成用途标题。
+    titles = [title for title, _section in panel.group_sections]
+    assert titles == ["外观与语言", "接收与频谱", "瀑布与标注",
+                      "天文观测", "设备与接口", "数据与操作"]
+    # 服务组 4 项并入「设备与接口」（不新增第二节 ServiceSettingsPanel）
+    settings_keys = [it.key for it in EXPOSED_ITEMS]
+    assert set(settings_keys) == set(panel._rows)
     # 行标题来自 schema 文案，UI 不另写
     from PySide6.QtWidgets import QGroupBox
     titles = {w.title() for w in panel.findChildren(QGroupBox)}
@@ -1340,7 +1662,7 @@ def test_panel_change_immediately_applies(env):
     panel._on_changed("show_waterfall", False)
     panel._on_changed("fft_size", 4096)
     panel._on_changed("fft_window", "Hann")
-    panel._on_changed("waterfall_palette", "sdrpp")
+    panel._on_changed("waterfall_palette", "soft")
     panel._on_changed("peak_threshold_db", 9.0)
     panel._on_changed("show_peaks", False)
     panel._on_changed("waterfall_smooth", True)
@@ -1376,8 +1698,10 @@ def test_observer_writes_existing_gui_config(env):
     panel._on_changed("observer_lon", 116.4074)
     assert host._observer_lat == 39.9042
     assert host._observer_lon == 116.4074
-    assert host.observer_apply >= 2
-    assert host.gui_saves >= 2        # 沿用 gui_config 既有权威源
+    # 2026-11-09：经纬度成对提交（不再每个字段各跑一遍同步/落盘），
+    # 所以是 1 次而不是 2 次；多跑一遍只会让天空图闪两下。
+    assert host.observer_apply >= 1
+    assert host.gui_saves >= 1        # 沿用 gui_config 既有权威源
 
 
 def test_ai_params_write_without_touching_secret(env):
@@ -1391,9 +1715,9 @@ def test_ai_params_write_without_touching_secret(env):
 
 def test_restart_items_are_marked():
     restart = [it.key for it in EXPOSED_ITEMS if it.requires_restart]
-    assert restart == ["ui_language"]
-    item = SCHEMA["ui_language"]
-    assert item.restart_note
+    assert restart == ["ui_language", "log_level"]
+    for key in restart:
+        assert SCHEMA[key].restart_note
 
 
 def test_locked_items_documented():
@@ -1449,3 +1773,209 @@ def test_service_panel_shows_stop_failure(qapp):
     panel._stop_rc()
     assert "停止失败" in panel.rc_status.text()
     assert panel._rc is None
+
+# ---------------------------------------------------------------------------
+# 7. 启动回推：立即生效项全部还原，性能档不得覆盖 FFT
+# ---------------------------------------------------------------------------
+def test_startup_restores_immediate_items_without_perf_override(
+        isolated_profile, qapp):
+    """反证：fft_size=4096 + perf_profile=eco，启动后控件真实值必须是 4096。
+
+    旧链路 MainWindow 启动先调 set_performance_mode(2) → generator.reconfigure
+    (1024)，把配置里的 4096 盖成档位默认；waterfall_palette / peak_threshold_db
+    也从不在启动回推清单里（实测缺口 S-01）。现在回推遍历所有立即生效项，
+    且性能档不再碰 FFT。
+    """
+    import spectrum_widget
+    from main_window import MainWindow
+
+    ds = DesktopSettings.load()
+    ds.set("fft_size", 4096)
+    ds.set("perf_profile", "eco")
+    ds.set("waterfall_palette", "soft")
+    ds.set("peak_threshold_db", 21.0)
+    ds.flush()
+
+    w = MainWindow()
+    try:
+        sp = w.spectrum
+        assert sp.generator.fft_size == 4096, (
+            f"启动后真实 FFT={sp.generator.fft_size}（期望 4096，"
+            "不是性能档默认 1024）")
+        assert list(sp._state.wf_colors) == list(
+            spectrum_widget.WATERFALL_COLORS_SOFT), "调色板未按配置还原"
+        assert float(sp._state.peak_rel_db) == pytest.approx(21.0), \
+            "峰值门限未按配置还原"
+        # 启动后再切一次性能档：FFT 必须仍由 fft_size 决定（反证核心）
+        sp.set_performance_mode(2)
+        assert sp.generator.fft_size == 4096, (
+            f"切档后真实 FFT={sp.generator.fft_size}：性能档又碰了 FFT")
+    finally:
+        try:
+            w._disconnect()
+        except Exception:  # noqa: BLE001 - 收尾失败不掩盖主断言
+            pass
+        w.close()
+
+
+# ---------------------------------------------------------------------------
+# 7. 导入预览：变化 / 缺失 / 清空 三段 + 「清空」逐项勾选
+# ---------------------------------------------------------------------------
+def test_import_preview_has_three_sections_and_unaffected_list(env):
+    """预览文本必须同时出现三段 + 观测站/AI 参数的「不受影响」点名。"""
+    ds, host, panel, tmp_path = env
+    path = tmp_path / "theme_only.json"
+    path.write_text(json.dumps({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "settings": {"theme": "dark"},
+    }), encoding="utf-8")
+
+    res = panel.preview_import(str(path))
+    assert res.ok
+    # 预览必须真的识别出 theme 这一项变化；否则「文案写 0 项」也能自洽通过
+    assert [k for k, _old, _new in res.changes] == ["theme"], res.changes
+    assert res.clears == []
+    text = settings_panel.format_import_preview(res)
+    assert f"将改 {len(res.changes)} 项，清空 {len(res.clears)} 项" in text
+    for tag in ("【变化】", "【缺失】", "【清空】", "【不受影响】"):
+        assert tag in text
+    for key in settings_panel.UNAFFECTED_IMPORT_KEYS:
+        assert key in text, f"{key} 必须显式标为不受影响"
+
+
+def test_import_theme_only_leaves_other_files_byte_identical(env):
+    """只导入 theme：观测站与 5 个 AI 参数一个都不动（磁盘字节比对）。"""
+    ds, host, panel, tmp_path = env
+    import settings_panel as sp_mod
+
+    ai_path = sp_mod.AI_CONFIG_PATH
+    gui_path = sp_mod.GUI_CONFIG_PATH
+    with open(gui_path, "w", encoding="utf-8") as f:
+        json.dump({"observer_lat": 31.2, "observer_lon": 121.5}, f)
+    host.set_observer_site(31.2, 121.5)
+    ds.set("frequency_hz", 145_500_000.0)
+    ds.flush()
+
+    ai_before = open(ai_path, "rb").read()
+    gui_before = open(gui_path, "rb").read()
+
+    path = tmp_path / "theme_only.json"
+    path.write_text(json.dumps({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "settings": {"theme": "dark"},
+    }), encoding="utf-8")
+
+    res = panel.apply_import(panel.preview_import(str(path)))
+    assert [k for k, _o, _n in res.changes] == ["theme"]
+    assert "observer_lat" in res.absent and "ai_temperature" in res.absent
+
+    assert open(ai_path, "rb").read() == ai_before, "AI 参数被导入改了"
+    assert open(gui_path, "rb").read() == gui_before, "观测站坐标被导入改了"
+    assert ds.get("frequency_hz") == 145_500_000.0, "频点被导入改了"
+    assert ds.get("theme") == "dark"
+
+
+def test_import_clear_only_happens_for_checked_keys(env):
+    """「清空」默认不执行；用户勾了哪项才删哪项（不提供一键整体替换）。"""
+    ds, host, panel, tmp_path = env
+    import settings_panel as sp_mod
+
+    gui_path = sp_mod.GUI_CONFIG_PATH
+    with open(gui_path, "w", encoding="utf-8") as f:
+        json.dump({"observer_lat": 31.2, "observer_lon": 121.5}, f)
+    host.set_observer_site(31.2, 121.5)
+
+    path = tmp_path / "nulls.json"
+    path.write_text(json.dumps({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "gui_config": {"observer_lat": None, "observer_lon": None},
+    }), encoding="utf-8")
+
+    preview = panel.preview_import(str(path))
+    assert preview.ok
+    assert sorted(k for k, _old in preview.clears) == ["observer_lat", "observer_lon"]
+
+    # 对话框默认全部不勾选 → 一项都不清（现值原样）
+    dlg = sp_mod.ImportPreviewDialog(None, preview)
+    assert dlg.selected_clear_keys() == []
+    res = panel.apply_import(preview, clear_keys=dlg.selected_clear_keys())
+    assert res.clears == []
+    assert (host._observer_lat, host._observer_lon) == (31.2, 121.5)
+
+    # 逐项勾选：只勾 observer_lat → 只执行这一项（清空任一坐标 = 整对清空，
+    # 是既有的成对语义；这里钉的是「没勾的项不产生任何动作」）
+    preview2 = panel.preview_import(str(path))
+    dlg2 = sp_mod.ImportPreviewDialog(None, preview2)
+    dlg2._clear_boxes[0][1].setChecked(True)
+    assert dlg2.selected_clear_keys() == ["observer_lat"]
+    res2 = panel.apply_import(preview2, clear_keys=dlg2.selected_clear_keys())
+    assert [k for k, _old in res2.clears] == ["observer_lat"]
+    assert host._observer_lat is None, "勾选的清空项必须真的清掉"
+
+
+# ---------------------------------------------------------------------------
+# 8. 生效时机标注：重启级只有 2 项；6 项「非重启但延迟」必须有橙色提示
+# ---------------------------------------------------------------------------
+#: 逐项对着代码核实过的「不是下一帧、也不需要重启应用」的项：
+#: gnss_port/gnss_baudrate → 下次连接 GNSS（main_window.py:12512 才开串口）；
+#: perf_profile → 刷新/GNSS 轮询立即、采样率默认值下次连接（_apply_perf_profile）；
+#: record_dir → 下次录音（settings_panel.py:1277 注释 + help）；
+#: rc_port/web_port → 重启对应服务（服务面板 tooltip / help）。
+DELAYED_APPLY_KEYS = {
+    "gnss_port", "gnss_baudrate", "perf_profile",
+    "record_dir", "rc_port", "web_port",
+}
+
+
+def test_requires_restart_is_only_language_and_log_level():
+    """重启应用级只有界面语言与日志级别；其余项不得冒充重启级。"""
+    marked = {it.key for it in EXPOSED_ITEMS if it.requires_restart}
+    assert marked == {"ui_language", "log_level"}
+
+
+def test_delayed_items_carry_apply_note_and_not_restart_flag():
+    """6 项延迟生效必须有提示，且不能靠 requires_restart 撒谎。"""
+    noted = {it.key for it in EXPOSED_ITEMS if getattr(it, "apply_note", "")}
+    assert noted == DELAYED_APPLY_KEYS
+    for key in DELAYED_APPLY_KEYS:
+        item = SCHEMA[key]
+        assert not item.requires_restart, f"{key} 不需要重启应用，别乱标"
+        assert item.apply_note.strip(), f"{key} 缺生效时机提示"
+        assert ("生效" in item.apply_note) or ("影响" in item.apply_note)
+
+
+def test_apply_note_reaches_the_user(env):
+    """提示必须真的出现在该项所在的行里（只在 schema 里写一句等于没写）。
+
+    2026-11-13 判定：原断言查 ``control.toolTip()``，但 ec2e20f5 已按
+    「tooltip 与紧邻可见注释逐字重复」删掉那两处 tooltip，提示改由行内可见
+    QLabel 承载。故这是**断言过期**，不是实现坏了：提示仍然到达用户，只是
+    通道从「悬停」换成「直接可见」。
+
+    被删掉的那条期望（``apply_note in control.toolTip()``）由下面的新断言
+    兜住，且更严：按 key 定位到 ``_row_boxes[key]`` 这一行，要求行内确有
+    文本逐字等于 apply_note 的 QLabel，且它在该行上可见（没被藏起来）。
+    仅靠「整页有 8 个提示标签」的计数兜不住「哪一项的提示丢了」。
+    """
+    ds, host, panel, _ = env
+    # 2026-11-11 W51 后服务开关并入「设备与接口」，6 项 apply_note 全在本页。
+    in_panel = [k for k in DELAYED_APPLY_KEYS if k in panel._rows]
+    assert set(in_panel) == {"gnss_port", "gnss_baudrate",
+                             "perf_profile", "record_dir",
+                             "rc_port", "web_port"}
+    for key in in_panel:
+        box = panel._row_boxes[key]
+        notes = [lbl for lbl in box.findChildren(QLabel)
+                 if lbl.text() == SCHEMA[key].apply_note]
+        assert notes, (f"{key} 所在行里没有 apply_note 提示标签："
+                       f"该行文本 = {[lbl.text() for lbl in box.findChildren(QLabel)]}")
+        assert notes[0].isVisibleTo(box), f"{key} 的 apply_note 提示标签被藏起来了"
+
+    # 端口项在独立「服务设置」面板里也有一份控件，tooltip 必须写明需重启服务。
+    # 直接构造该面板（原写法依赖 host.service_settings_panel，恒为 None = 空转）。
+    svc = settings_panel.ServiceSettingsPanel(settings=ds)
+    try:
+        for widget in (svc.rc_port, svc.web_port):
+            assert "重启" in widget.toolTip()
+    finally:
+        svc.deleteLater()

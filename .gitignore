@@ -16,6 +16,14 @@
 *.o
 *.a
 
+# 上面的 *.bin 是为了排编译产物，但手机端天球数据是**随包分发的数据资产**
+# 不是编译中间物：`scripts/build_mobile_sky_assets.py` 生成、必须入库，
+# 否则 App 打包出来是个空白天空。
+!mobile/assets/sky/*.bin
+
+# 沉浸天球贴图（等距柱状星空，随包分发的数据资产，不是截图）
+!spatial/app/src/main/assets/sky/*.png
+
 # 重复投板包目录（源文件在 ai-sdr-mini-kicad/）
 ai-sdr-mini-原理图PCB-v0.7.1-投板包/
 
@@ -35,11 +43,16 @@ __pycache__/
 venv/
 env/
 
+# 构建产物（PyInstaller 出包 / 便携 zip 等，体积大且可重建）
+dist/
+
 # 临时
 .tmp-tool-results/
 .audit_tmp/
 *.tmp
 *.log
+# 证据原件放行（docs/evidence 下 .log/.txt/.json 等一律入库；本行必须排在 *.log 之后）
+!docs/evidence/**
 
 # 系统
 .DS_Store
@@ -145,3 +158,9 @@ cpp/build/
 build/
 build_cpp/
 cmake-build-*/
+
+# 证据包产物（截图与 JSON 报告由 tools/evidence/run_all.py 重建，不入库）
+evidence-out/
+
+# sdist 解包残留（21MB 完整副本，非源码；防盲目 add -A 扫走）
+mbdsdr_ai-[0-9]*/

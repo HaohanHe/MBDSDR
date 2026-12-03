@@ -27,6 +27,9 @@ from PySide6.QtWidgets import (
 
 from mode_registry import get as _get_mode
 
+# 频率读数唯一口径（6 位小数 MHz = 1 Hz），面板不再就地拼小数位。
+from readouts import format_frequency_hz
+
 try:  # pragma: no cover
     from mbdsdr_ai.bookmark_manager import BookmarkManager, Bookmark
     _KERNEL_AVAILABLE = True
@@ -45,7 +48,7 @@ except Exception:  # noqa: BLE001
 
 
 # 分组树：只建空壳，不带任何频点（红线）
-GROUPS = [
+BOOKMARK_GROUPS = [
     ("aviation", "航空"),
     ("marine", "海事"),
     ("ham", "业余"),
@@ -53,8 +56,15 @@ GROUPS = [
     ("satellite", "卫星"),
     ("custom", "自定义"),
 ]
-_GROUP_LABEL = dict(GROUPS)
-_GROUP_KEY = {v: k for k, v in GROUPS}
+_GROUP_LABEL = dict(BOOKMARK_GROUPS)
+_GROUP_KEY = {v: k for k, v in BOOKMARK_GROUPS}
+
+#: 书签列表一次最多渲染的行数。「搜索」框每敲一个键都会走 ``refresh_list``，
+#: 渲染开销跟随命中行数：同机实测 250 行 3.7 ms、500 行 11 ms、1000 行
+#: 18.7 ms、5000 行 194 ms、20000 行 2608 ms。取 500（≈11 ms/键，低于
+#: 一帧），超出部分不静默丢：状态栏明说还有多少条没显示。
+#: 复跑入口：``scripts/repro/2026-11-14-list-render-baseline.py --only bookmark``。
+MAX_RENDERED_BOOKMARKS = 500
 
 
 class BookmarkPanel(QWidget):
@@ -89,7 +99,7 @@ class BookmarkPanel(QWidget):
         self.group_list = QListWidget()
         all_item = QListWidgetItem("全部")
         self.group_list.addItem(all_item)
-        for key, label in GROUPS:
+        for key, label in BOOKMARK_GROUPS:
             self.group_list.addItem(QListWidgetItem(f"{label}"))
         self.group_list.setCurrentRow(0)
         self.group_list.currentRowChanged.connect(self._on_group_changed)
@@ -102,7 +112,9 @@ class BookmarkPanel(QWidget):
         self.tree.setHeaderLabels(["名称", "频率(MHz)", "模式", "带宽(kHz)"])
         self.tree.setColumnWidth(0, 150)
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.tree.itemDoubleClicked.connect(self._on_item_double_clicked)
+        # itemActivated = 双击或回车：键盘用户选一行按回车就能调谐，
+        # 不必非用鼠标双击（itemDoubleClicked 只覆盖鼠标）。
+        self.tree.itemActivated.connect(self._on_item_double_clicked)
         self.tree.itemSelectionChanged.connect(self._sync_selection_actions)
         right.addWidget(self.tree, stretch=1)
 
@@ -116,8 +128,9 @@ class BookmarkPanel(QWidget):
         self.del_btn = QPushButton("删除")
         self.del_btn.setToolTip("先在列表里选中一条书签")
         self.del_btn.clicked.connect(self._on_delete)
-        self.nearest_btn = QPushButton("找最近")
-        self.nearest_btn.setToolTip("找当前频率附近的书签")
+        self.nearest_btn = QPushButton("最近书签")
+        self.nearest_btn.setToolTip(
+            "在当前频率附近找最近的一条书签并直接调过去（不改动已有书签）")
         self.nearest_btn.clicked.connect(self._on_nearest)
         for b in (self.add_btn, self.edit_btn, self.del_btn, self.nearest_btn):
             ops.addWidget(b)
@@ -198,9 +211,10 @@ class BookmarkPanel(QWidget):
             items: List = self._mgr.search(q) if q else self._mgr.all()
         except Exception:  # noqa: BLE001
             items = []
-        for bm in items:
-            if self._current_group and (bm.group or "") != self._current_group:
-                continue
+        matched = [bm for bm in items
+                   if not self._current_group
+                   or (bm.group or "") == self._current_group]
+        for bm in matched[:MAX_RENDERED_BOOKMARKS]:
             it = QTreeWidgetItem([
                 bm.name or "(未命名)",
                 f"{bm.frequency_hz/1e6:.4f}",
@@ -209,7 +223,13 @@ class BookmarkPanel(QWidget):
             ])
             it.setData(0, Qt.UserRole, self._bookmark_to_dict(bm))
             self.tree.addTopLevelItem(it)
-        self.status_label.setText(f"{self.tree.topLevelItemCount()} 条书签")
+        hidden = max(0, len(matched) - MAX_RENDERED_BOOKMARKS)
+        if hidden:
+            self.status_label.setText(
+                f"显示前 {MAX_RENDERED_BOOKMARKS} 条，另有 {hidden} 条未显示："
+                "输入关键词缩小范围")
+        else:
+            self.status_label.setText(f"{self.tree.topLevelItemCount()} 条书签")
         self._sync_selection_actions()
 
     @staticmethod
@@ -229,6 +249,16 @@ class BookmarkPanel(QWidget):
         return it.data(0, Qt.UserRole)
 
     # ------------------------------------------------------------ 操作
+    def _warn_action_failed(self, title: str, what: str, exc, next_step: str):
+        """操作失败的统一三段式：发生了什么 / 原因 / 下一步。
+
+        只报异常原文等于让用户自己猜该干什么；这里把「未落盘、原数据还在」
+        和可执行的下一步一并写死，五个写操作共用同一口径。
+        """
+        QMessageBox.warning(
+            self, title,
+            f"{what}\n原因：{_clean_exc(exc)}\n下一步：{next_step}")
+
     def _on_add_current(self):
         if self._mgr is None:
             return
@@ -245,17 +275,27 @@ class BookmarkPanel(QWidget):
                                         text="")
         if not ok:
             return
-        freq_mhz, ok = QInputDialog.getDouble(
-            self, "添加书签", "频率 (MHz):",
-            value=freq/1e6 if freq > 0 else 100.0,
-            min=0.001, max=6000.0, decimals=6)
-        if not ok:
-            return
+        # 频率对话框自身不做范围夹值：QInputDialog.getDouble 会在关闭前把
+        # 7000 改写成 6000，用户只看到结果、看不到过程（B2）。这里放宽控件
+        # 边界，由下面的显式校验提示重输，绝不静默落库一个被改过的频率。
+        freq_mhz = freq/1e6 if freq > 0 else 100.0
+        while True:
+            freq_mhz, ok = QInputDialog.getDouble(
+                self, "添加书签", "频率 (MHz, 0.001–6000)：",
+                value=freq_mhz, min=-1e9, max=1e9, decimals=6)
+            if not ok:
+                return
+            if 0.001 <= freq_mhz <= 6000.0:
+                break
+            QMessageBox.warning(
+                self, "频率超出范围",
+                f"{freq_mhz:g} MHz 超出书签可用范围 0.001–6000 MHz。\n"
+                "请重新输入（这次的值未保存）。")
         group_label = _GROUP_LABEL.get(self._current_group, "自定义")
         group_label, ok = QInputDialog.getItem(
             self, "添加书签", "分组：",
-            [l for _, l in GROUPS], [l for _, l in GROUPS].index(group_label)
-            if group_label in dict(GROUPS).values() else 5, False)
+            [l for _, l in BOOKMARK_GROUPS], [l for _, l in BOOKMARK_GROUPS].index(group_label)
+            if group_label in dict(BOOKMARK_GROUPS).values() else 5, False)
         if not ok:
             return
         mode, ok = QInputDialog.getItem(
@@ -276,7 +316,10 @@ class BookmarkPanel(QWidget):
         try:
             self._mgr.add(bm)
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, "添加失败", _clean_exc(e))
+            self._warn_action_failed(
+                "添加失败", f"书签「{bm.name}」未写入。", e,
+                "检查 bookmarks.json 所在目录是否可读写（~/.mbdsdr），"
+                "确认后重试；已有书签不受影响。")
         self.refresh_list()
 
     def _on_edit(self):
@@ -287,25 +330,43 @@ class BookmarkPanel(QWidget):
                                         text=sel["name"])
         if not ok:
             return
+        if not name.strip():
+            # 清空名称 ≠ 取消改名：旧实现把空串落库，列表里那行变成空白，
+            # 用户会以为自己只是没改。空名不接受，原名原样保留。
+            QMessageBox.warning(
+                self, "名称不能为空",
+                "名称不能为空，书签未修改。\n如需改名请填写新名称。")
+            return
         try:
             self._mgr.update(sel["frequency_hz"], name=name)
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, "编辑失败", _clean_exc(e))
+            self._warn_action_failed(
+                "编辑失败", f"书签「{sel['name']}」未修改，原名保持不变。", e,
+                "检查 bookmarks.json 所在目录是否可读写（~/.mbdsdr），"
+                "确认后重试。")
         self.refresh_list()
 
     def _on_delete(self):
         sel = self._selected()
         if sel is None:
             return
+        # 破坏性操作口径（docs/ux-audit.md「确认框默认按钮口径」）：
+        # 默认按钮必须是「否」，回车不能等于删除；正文写明后果与不可撤销。
         if QMessageBox.question(
                 self, "删除书签",
-                f"删除 {sel['name']} @ {sel['frequency_hz']/1e6:.4f} MHz？",
-                QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+                f"删除书签「{sel['name']}」"
+                f"（{format_frequency_hz(sel['frequency_hz'])}）？\n"
+                "此操作不能撤销，确认后立即写入 bookmarks.json。",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
             return
         try:
             self._mgr.remove(sel["frequency_hz"], sel["name"])
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, "删除失败", _clean_exc(e))
+            self._warn_action_failed(
+                "删除失败", f"书签「{sel['name']}」仍在，未从 bookmarks.json 删除。", e,
+                "检查 bookmarks.json 是否被其他程序占用或目录不可写，"
+                "确认后重试。")
         self.refresh_list()
 
     def _on_nearest(self):
@@ -319,7 +380,10 @@ class BookmarkPanel(QWidget):
             except Exception:  # noqa: BLE001
                 freq = 0.0
         if freq <= 0:
-            QMessageBox.information(self, "找最近", "无当前频率（未调谐）。")
+            QMessageBox.information(
+                self, "最近书签",
+                "还不知道当前频率（设备未连接或未调谐）。\n"
+                "先连接并调谐到任意频率，再点「最近书签」。")
             return
         best = None
         best_d = float("inf")
@@ -329,11 +393,13 @@ class BookmarkPanel(QWidget):
                 best_d = d
                 best = bm
         if best is None:
-            QMessageBox.information(self, "找最近", "书签列表为空。")
+            QMessageBox.information(
+                self, "最近书签",
+                "还没有任何书签。\n先用「添加当前频率」记一条，或导入 CSV。")
             return
         QMessageBox.information(
             self, "最近书签",
-            f"{best.name} @ {best.frequency_hz/1e6:.4f} MHz\n"
+            f"{best.name} @ {format_frequency_hz(best.frequency_hz)}\n"
             f"距当前 {best_d/1e3:.1f} kHz · 模式 {best.modulation}")
         self._emit_tune(self._bookmark_to_dict(best))
 
@@ -349,7 +415,10 @@ class BookmarkPanel(QWidget):
                 text = f.read()
             n = self._mgr.import_csv_text(text)
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, "导入失败", _clean_exc(e))
+            self._warn_action_failed(
+                "导入失败", "未导入任何书签。", e,
+                "确认文件是 UTF-8 文本且每行含频率/名称/模式"
+                "（可先「导出」一份 CSV 作格式模板），再重新导入。")
             return
         self.refresh_list()
         QMessageBox.information(self, "导入完成", f"导入 {n} 条书签。")
@@ -366,7 +435,10 @@ class BookmarkPanel(QWidget):
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, "导出失败", _clean_exc(e))
+            self._warn_action_failed(
+                "导出失败", "书签文件未写出，原书签数据不受影响。", e,
+                "换一个有写权限的目录或文件名后重试；"
+                "若目标文件正被占用，请关闭后再导出。")
             return
         QMessageBox.information(self, "导出完成", f"已写出 {path}")
 

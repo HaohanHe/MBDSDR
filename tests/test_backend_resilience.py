@@ -44,7 +44,7 @@ from mbdsdr_ai.spyserver_client import (
     SpyServerClient,
     SpyServerError,
 )
-from fake_rtl import FakeRtlSdr  # tests/ 专属双棒，绝不进生产路径
+from fake_rtl import FakeRtlSdr, fake_rtlsdr_package  # tests/ 专属双棒，绝不进生产路径
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -663,6 +663,11 @@ class TestDeviceExclusivityAndHotplug:
         busy = error_handler.classify_connect_failure(
             OSError("usb_open error -3"), "usb_open error -3")
         assert isinstance(busy, error_handler.DeviceBusyError)
+        # 「设备不在」必须落到另一个分支：否则「任何错误都返回 Busy」也会绿
+        missing = error_handler.classify_connect_failure(
+            OSError("No devices found"), "No devices found")
+        assert isinstance(missing, error_handler.USBDisconnectedError)
+        assert not isinstance(missing, error_handler.DeviceBusyError)
 
     def test_probe_occupant_is_honest_when_it_cannot_see(self):
         unknown = error_handler.probe_occupant()
@@ -685,14 +690,10 @@ class TestDeviceExclusivityAndHotplug:
                 created.append(self)
                 raise OSError("usb_open error -3: Unable to open device")
 
-        fake_mod = types.ModuleType("rtlsdr")
-        fake_mod.RtlSdr = _BusyRtlSdr
-        old = sys.modules.get("rtlsdr")
-        sys.modules["rtlsdr"] = fake_mod
-        monkeypatch.setattr(
-            RTLSDRBackend, "_probe_tuner_type",
-            staticmethod(lambda idx: 5), raising=False)
-        try:
+        with fake_rtlsdr_package(_BusyRtlSdr):
+            monkeypatch.setattr(
+                RTLSDRBackend, "_probe_tuner_type",
+                staticmethod(lambda idx: 5), raising=False)
             be = RTLSDRBackend(device_index=0)
             assert be.connect() is False
             assert be.status.link_state == "failed"
@@ -700,11 +701,6 @@ class TestDeviceExclusivityAndHotplug:
             assert "设备被占用" in be.status.error
             assert be.status.connected is False
             assert be._sdr is None, "打开失败的句柄必须被释放，不能残留"
-        finally:
-            if old is not None:
-                sys.modules["rtlsdr"] = old
-            else:
-                sys.modules.pop("rtlsdr", None)
 
     def test_hotplug_unplug_detected_then_reconnect_without_stale_threads(
             self, monkeypatch):
@@ -742,14 +738,10 @@ class TestDeviceExclusivityAndHotplug:
                 devices.append(dev)
                 return dev
 
-        fake_mod = types.ModuleType("rtlsdr")
-        fake_mod.RtlSdr = _Factory()
-        old = sys.modules.get("rtlsdr")
-        sys.modules["rtlsdr"] = fake_mod
-        monkeypatch.setattr(
-            RTLSDRBackend, "_probe_tuner_type",
-            staticmethod(lambda idx: 5), raising=False)
-        try:
+        with fake_rtlsdr_package(_Factory()):
+            monkeypatch.setattr(
+                RTLSDRBackend, "_probe_tuner_type",
+                staticmethod(lambda idx: 5), raising=False)
             be = RTLSDRBackend(device_index=0)
             assert be.connect() is True
             assert be.status.connected is True
@@ -775,6 +767,17 @@ class TestDeviceExclusivityAndHotplug:
             assert be.status.link_state == "connected"
             assert be.status.error == ""
 
+            # 拆成两条判据：新生产者必须已起；旧生产者必须真的退出（有界等待）。
+            # 不能靠「connect 返回时旧线程刚好已收尾」这种时序，也不用 sleep 蒙。
+            new_ring = be._ring_reader._thread if be._ring_reader else None
+            assert new_ring is not None and new_ring.is_alive(), (
+                "重连后没有新的环形缓冲生产者线程")
+            assert new_ring not in old_rings, "重连复用了旧生产者线程，应新建"
+            gone = _wait_until(
+                lambda: not any(t.is_alive() for t in old_rings), 3.0)
+            assert gone, (
+                "重连后旧生产者线程 3.0s 内未退出："
+                f"{[t.name + '#' + str(t.ident) for t in old_rings if t.is_alive()]}")
             alive = [
                 t for t in threading.enumerate()
                 if t.name == "mbdsdr-ring-producer" and t.is_alive()
@@ -787,8 +790,3 @@ class TestDeviceExclusivityAndHotplug:
             be.disconnect()
             assert be._ring_reader is None
             assert be.status.link_state == "disconnected"
-        finally:
-            if old is not None:
-                sys.modules["rtlsdr"] = old
-            else:
-                sys.modules.pop("rtlsdr", None)

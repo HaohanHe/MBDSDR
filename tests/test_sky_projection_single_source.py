@@ -124,12 +124,34 @@ def test_scalar_and_batch_match_point_by_point(projection):
         assert py[i] == pytest.approx(sy, abs=1e-9)
 
 
-def test_view_layer_delegates_projection_to_single_core():
-    src = inspect.getsource(RFSkyView._sky_to_screen_many)
-    assert "sky_to_screen_many(" in src
-    for banned in ("screen_scale", "vv[:, 2]", "build_view_rotation",
-                   "x_n =", "py = cy"):
-        assert banned not in src, f"视图层仍有第二套投影公式: {banned}"
+def test_view_layer_delegates_projection_to_single_core(monkeypatch):
+    """视图层批量投影必须真的调用唯一核心（而不是自己再算一套）。
+
+    行为断言：在模块里装 spy，批量投影一次，spy 必须被调用且收到原始
+    方位/仰角数组；若视图层还留着第二套公式，spy 根本不会被触发。
+    """
+    calls = []
+    real = rf_sky_view.sky_to_screen_many
+
+    def spy(az, alt, view, projection, size):
+        calls.append((np.array(az, copy=True), np.array(alt, copy=True),
+                      projection, size))
+        return real(az, alt, view, projection, size)
+
+    monkeypatch.setattr(rf_sky_view, "sky_to_screen_many", spy)
+
+    v = RFSkyView()
+    v.resize(700, 700)
+    v.set_observer(40.0, 116.0, 0.0)
+    az = np.array([180.0, 120.0, 240.0])
+    alt = np.array([45.0, 10.0, 10.0])
+    px, py = v._sky_to_screen_many(az, alt)
+
+    assert len(calls) == 1, \
+        "视图层批量投影没走唯一核心（疑似第二套公式仍在）"
+    np.testing.assert_allclose(calls[0][0], az)
+    np.testing.assert_allclose(calls[0][1], alt)
+    assert len(px) == len(az) and len(py) == len(alt)
 
 
 # --------------------------------------------------------------------------
@@ -219,7 +241,7 @@ def test_all_sky_mode_entry_and_isolation():
         pro_fov = v.view_state.fov_deg
         v.set_all_sky_mode(True)
         assert v.all_sky_active
-        assert isinstance(v.projection, StereographicProjection)
+        assert v.projection.name == "stereographic"
         assert v.view_state.fov_deg == pytest.approx(v.ALL_SKY_FOV_DEG)
         assert v.view_state.center_az == pytest.approx(123.0)
         assert v.view_state.center_alt == pytest.approx(20.0)
@@ -228,7 +250,7 @@ def test_all_sky_mode_entry_and_isolation():
 
         v.set_all_sky_mode(False)
         assert not v.all_sky_active
-        assert isinstance(v.projection, PerspectiveProjection)
+        assert v.projection.name == "perspective"
         assert v.view_state.fov_deg == pytest.approx(pro_fov)
         assert v.view_state.center_az == pytest.approx(123.0)
         assert v.view_state.center_alt == pytest.approx(20.0)
@@ -244,12 +266,12 @@ def test_key_a_toggles_and_escape_exits_only_all_sky():
         v.all_sky_mode_changed.connect(events.append)
         v.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_A, Qt.NoModifier))
         assert v.all_sky_active
-        assert isinstance(v.projection, StereographicProjection)
+        assert v.projection.name == "stereographic"
         assert events == [True]
         v.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Escape,
                                   Qt.NoModifier))
         assert not v.all_sky_active
-        assert isinstance(v.projection, PerspectiveProjection)
+        assert v.projection.name == "perspective"
         assert events == [True, False]
         # 已退出后再按 Esc：本视图不得再抢事件/再发切换信号
         v.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Escape,

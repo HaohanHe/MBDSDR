@@ -122,12 +122,11 @@ def test_mock_connect_success():
     _fill(dlg)
 
     dlg._on_connect_clicked()
-    # 后台线程跑 manager.start()，等信号回主线程
-    QTest.qWait(120)
-    app.processEvents()
-
-    assert "start" in mgr.calls, f"manager.start 未被调用: {mgr.calls}"
-    assert "已连接" in dlg._state_label.text(), \
+    assert _wait_until(lambda: "start" in mgr.calls), \
+        f"manager.start 未被调用: {mgr.calls}"
+    # 后台线程跑 manager.start()，经进程级信号桥排队回主线程。固定 qWait
+    # 会在机器负载高时偶发「线程还没被调度」（30 轮里 4 次），改成等条件。
+    assert _wait_until(lambda: "已连接" in dlg._state_label.text()), \
         f"状态应为已连接, 实际: {dlg._state_label.text()}"
     assert "2048" in dlg._state_label.text(), \
         f"应显示字节数 2048, 实际: {dlg._state_label.text()}"
@@ -142,9 +141,8 @@ def test_mock_disconnect():
     dlg = NtripConfigDialog(manager=mgr)
     _fill(dlg)
     dlg._on_connect_clicked()
-    QTest.qWait(120)
-    app.processEvents()
-    assert "已连接" in dlg._state_label.text()
+    assert _wait_until(lambda: "已连接" in dlg._state_label.text()), \
+        f"连接后应为已连接, 实际: {dlg._state_label.text()}"
 
     dlg._on_disconnect_clicked()
     assert "stop" in mgr.calls, f"manager.stop 未被调用: {mgr.calls}"
@@ -189,6 +187,165 @@ def test_connect_unconfigured_no_start():
         f"未配置 mountpoint 不应调用 start(): {mgr.calls}"
     assert "未连接" in dlg._state_label.text()
     dlg.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 7/8: 拉取挂载点后忙碌态必须退出（按钮恢复、结果落到下拉框）
+# ---------------------------------------------------------------------------
+class _StubResponse:
+    """urlopen 的最小替身：读一次 sourcetable 文本。"""
+
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _wait_until(pred, timeout_ms=3000):
+    """在 offscreen 下跑事件循环直到 pred() 为真；返回是否等到。"""
+    import time
+    deadline = time.monotonic() + timeout_ms / 1000.0
+    while time.monotonic() < deadline:
+        if pred():
+            return True
+        QTest.qWait(20)
+        app.processEvents()
+    return pred()
+
+
+def test_pull_mountpoints_restores_button_and_fills_combo(monkeypatch):
+    """判据：拉取结束（无论成功）后按钮必须恢复可用且文案复位。
+
+    反证：旧实现用 worker 线程里的 QTimer.singleShot(0, _apply)，
+    该线程没有事件循环，回调永不执行 -> 按钮永久停在「拉取中...」。
+    """
+    import ntrip_panel as np_mod
+
+    body = (
+        "STR,CN,39.9,116.4,BJNEO,Example,RTCM 3.2,Multi-GNSS,G,EASYPATH,"
+        "BASE0,OFF,?,?,N,None,N,0\r\n"
+    ).encode("latin-1")
+    monkeypatch.setattr(np_mod.urllib.request, "urlopen",
+                        lambda *a, **k: _StubResponse(body))
+
+    dlg = NtripConfigDialog(manager=FakeManager())
+    dlg.host_edit.setText("ntrip.example.com")
+    dlg._pull_mountpoints()
+    # 拉取期间必须是忙碌态（按钮置灰 + 文案说明正在做什么）
+    assert not dlg.pull_btn.isEnabled()
+    assert "拉取中" in dlg.pull_btn.text()
+
+    assert _wait_until(lambda: dlg.pull_btn.isEnabled()), \
+        "拉取结束后按钮应恢复可用（旧实现会永久停在「拉取中...」）"
+    assert dlg.pull_btn.text() == "拉取挂载点列表"
+    assert dlg.mount_combo.findText("BASE0") >= 0, \
+        f"挂载点未落到下拉框: {[dlg.mount_combo.itemText(i) for i in range(dlg.mount_combo.count())]}"
+    dlg.close()
+
+
+def test_pull_mountpoints_failure_restores_button(monkeypatch):
+    """失败路径同样必须退出忙碌态，且不把下拉框清空。"""
+    import urllib.error
+    import ntrip_panel as np_mod
+
+    def _boom(*a, **k):
+        raise urllib.error.URLError("name resolution failed")
+
+    monkeypatch.setattr(np_mod.urllib.request, "urlopen", _boom)
+
+    dlg = NtripConfigDialog(manager=FakeManager())
+    dlg.host_edit.setText("ntrip.example.com")
+    dlg.mount_combo.setCurrentText("KEEP0")
+    dlg._pull_mountpoints()
+    assert not dlg.pull_btn.isEnabled()
+
+    assert _wait_until(lambda: dlg.pull_btn.isEnabled()), \
+        "拉取失败后按钮也应恢复可用"
+    assert dlg.mount_combo.currentText() == "KEEP0", \
+        f"失败不应改动已填挂载点: {dlg.mount_combo.currentText()}"
+    dlg.close()
+
+
+def test_pull_worker_holds_dialog_weakly(monkeypatch):
+    """护栏：后台拉取线程不得成为对话框的最后一个持有者。
+
+    反证（2026-11-19 实测）：worker 若是绑定方法（强引用 self），线程退出时
+    会在**非 GUI 线程**销毁 QDialog，全量套件 46% 处必现堆损坏
+    （`0xC0000374` / `0xC0000005`）。这里用阻塞版拉取把线程卡在途中，主线程
+    丢弃引用后对话框必须立即回收——说明线程只持弱引用。
+    """
+    import gc
+    import threading
+    import weakref
+
+    import ntrip_panel as np_mod
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def _blocking(_url):
+        entered.set()
+        release.wait(5.0)
+        return [], "probe"
+
+    monkeypatch.setattr(np_mod, "_fetch_mountpoints", _blocking)
+    dlg = NtripConfigDialog(manager=FakeManager())
+    dlg.host_edit.setText("ntrip.example.com")
+    dlg._pull_mountpoints()
+    assert entered.wait(2.0), "后台拉取未启动"
+
+    ref = weakref.ref(dlg)
+    dlg.close()
+    del dlg
+    gc.collect()
+    alive = ref() is not None
+    release.set()
+    for thread in threading.enumerate():
+        if thread.name.startswith("Thread-"):
+            thread.join(2.0)
+    assert not alive, "worker 线程仍持有对话框：QDialog 可能在非 GUI 线程被销毁"
+
+
+def test_connect_worker_holds_manager_not_dialog(monkeypatch):
+    """护栏：连接线程阻塞段只持 manager，不持对话框。"""
+    import gc
+    import threading
+    import weakref
+
+    import ntrip_panel as np_mod
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class _SlowManager(FakeManager):
+        def start(self):
+            entered.set()
+            release.wait(5.0)
+            return super().start()
+
+    mgr = _SlowManager()
+    dlg = NtripConfigDialog(manager=mgr)
+    _fill(dlg)
+    dlg._on_connect_clicked()
+    assert entered.wait(2.0), "后台连接未启动"
+
+    ref = weakref.ref(dlg)
+    del dlg
+    gc.collect()
+    alive = ref() is not None
+    release.set()
+    for thread in threading.enumerate():
+        if thread.name.startswith("Thread-"):
+            thread.join(2.0)
+    assert not alive, "worker 线程仍持有对话框：QDialog 可能在非 GUI 线程被销毁"
+    assert "start" in mgr.calls
 
 
 if __name__ == "__main__":

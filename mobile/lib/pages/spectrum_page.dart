@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../app/readout_source.dart';
 import '../app/tokens.dart';
 import '../dsp/fft_processor.dart';
 import '../models/bookmark.dart';
@@ -20,13 +21,28 @@ import '../widgets/empty_state.dart';
 import '../widgets/remote_decoder_panel.dart';
 import '../widgets/s_meter.dart';
 import '../widgets/spectrum_display.dart';
-import '../widgets/timing_panel.dart';
 
 /// 由解调模式派生的信道带宽（Hz）。移动端带宽随模式而定，不单独控制。
 int bandwidthForMode(DemodMode mode) => switch (mode) {
-      DemodMode.nfm => 12500,
-      DemodMode.wfm => 200000,
-    };
+  DemodMode.nfm => 12500,
+  DemodMode.wfm => 200000,
+};
+
+/// 调谐失败必须显式反馈；未连接/写失败不能变成未捕获异步异常。
+Future<void> _setFrequencyOrReport(
+  BuildContext context,
+  RadioApi controller,
+  int hz,
+) async {
+  try {
+    await controller.setFrequencyHz(hz);
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('调谐失败：$e')));
+  }
+}
 
 class SpectrumPage extends StatefulWidget {
   /// 收音机接口（运行时为 ChangeNotifier，用于监听状态）。
@@ -42,8 +58,13 @@ class SpectrumPage extends StatefulWidget {
   final List<Bookmark> bookmarks;
 
   /// 收藏当前频点：由页面收集名称后，连同真实频率/当前模式/带宽一起回调。
-  final void Function(String name, int frequencyHz, String mode, int bandwidthHz)?
-      onAddBookmark;
+  final void Function(
+    String name,
+    int frequencyHz,
+    String mode,
+    int bandwidthHz,
+  )?
+  onAddBookmark;
 
   /// 按频率移除书签。
   final ValueChanged<int>? onRemoveBookmark;
@@ -115,8 +136,10 @@ class _SpectrumPageState extends State<SpectrumPage> {
               builder: (context, constraints) {
                 // 宽屏（横屏/平板）：控制区在左，显示区在右；否则竖排。
                 final wide = constraints.maxWidth >= 600;
-                final panelW =
-                    (constraints.maxWidth * 0.30).clamp(240.0, 340.0);
+                final panelW = (constraints.maxWidth * 0.30).clamp(
+                  240.0,
+                  340.0,
+                );
                 final panel = _ControlPanel(
                   controller: controller,
                   rtlHost: widget.rtlHost,
@@ -125,30 +148,36 @@ class _SpectrumPageState extends State<SpectrumPage> {
                   onAddBookmark: widget.onAddBookmark,
                   onRemoveBookmark: widget.onRemoveBookmark,
                   persistence: _persistence,
-                  onPersistenceChanged: (m) =>
-                      setState(() => _persistence = m),
-                  onClearPersistence: () =>
-                      setState(() => _clearTick += 1),
+                  onPersistenceChanged: (m) => setState(() => _persistence = m),
+                  onClearPersistence: () => setState(() => _clearTick += 1),
                   fixedMarksHz: widget.fixedMarksHz,
                   onAddFixedMark: widget.onAddFixedMark,
                   onRemoveFixedMark: widget.onRemoveFixedMark,
                   cursorAHz: _cursorAHz,
                   cursorBHz: _cursorBHz,
-                  onPlaceCursorA: controller.status == ConnectionStatus.connected
-                      ? () => setState(() => _cursorAHz = controller.freqHz.toDouble())
+                  onPlaceCursorA:
+                      controller.status == ConnectionStatus.connected
+                      ? () => setState(
+                          () => _cursorAHz = controller.freqHz.toDouble(),
+                        )
                       : null,
-                  onPlaceCursorB: controller.status == ConnectionStatus.connected
-                      ? () => setState(() => _cursorBHz = controller.freqHz.toDouble())
+                  onPlaceCursorB:
+                      controller.status == ConnectionStatus.connected
+                      ? () => setState(
+                          () => _cursorBHz = controller.freqHz.toDouble(),
+                        )
                       : null,
                   onClearCursors: (_cursorAHz != null || _cursorBHz != null)
                       ? () => setState(() {
-                            _cursorAHz = null;
-                            _cursorBHz = null;
-                          })
+                          _cursorAHz = null;
+                          _cursorBHz = null;
+                        })
                       : null,
                   controlHubHost: widget.controlHubHost,
                   controlHubPort: widget.controlHubPort,
                   onOpenSettings: widget.onOpenSettings,
+                  // 竖屏：连接/断开置顶，不必先滚过整列滑杆。
+                  primaryActionFirst: !wide,
                 );
                 final display = _DisplayArea(
                   controller: controller,
@@ -309,9 +338,7 @@ class _ConnectedBodyState extends State<_ConnectedBody> {
 
   @override
   Widget build(BuildContext context) {
-    final lvl = _frame == null
-        ? null
-        : spectrumLevelFromFrame(_frame!);
+    final lvl = _frame == null ? null : spectrumLevelFromFrame(_frame!);
     return Column(
       children: [
         _StatusBar(controller: widget.controller, frame: _frame),
@@ -322,9 +349,12 @@ class _ConnectedBodyState extends State<_ConnectedBody> {
         Expanded(
           child: SpectrumDisplay(
             frame: _frame,
-            channelBandwidthHz: bandwidthForMode(widget.controller.mode).toDouble(),
-            onTapFrequency: (hz) =>
-                widget.controller.setFrequencyHz(hz.round()),
+            channelBandwidthHz: bandwidthForMode(
+              widget.controller.mode,
+            ).toDouble(),
+            onTapFrequency: (hz) => unawaited(
+              _setFrequencyOrReport(context, widget.controller, hz.round()),
+            ),
             persistence: widget.persistence,
             persistenceClearTick: widget.persistenceClearTick,
             fixedMarksHz: widget.fixedMarksHz,
@@ -373,12 +403,20 @@ class _StatusBar extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _StatusChip(
-            '${(controller.freqHz / 1e6).toStringAsFixed(6)} MHz',
+            withSource(
+              '${(controller.freqHz / 1e6).toStringAsFixed(6)} MHz',
+              ReadoutSources.setpoint,
+            ),
             primary: true,
           ),
           _StatusChip(controller.mode.label),
           _StatusChip(
-            rssi == null ? 'RSSI —' : 'RSSI ${rssi.toStringAsFixed(1)} dBFS',
+            rssi == null
+                ? 'RSSI —'
+                : withSource(
+                    'RSSI ${rssi.toStringAsFixed(1)} dBFS',
+                    ReadoutSources.measuredPeak,
+                  ),
           ),
           // 静噪：基于解调音频真实 RMS 电平的门控开合，克制小字。
           _StatusChip(
@@ -386,11 +424,19 @@ class _StatusBar extends StatelessWidget {
                 ? (controller.squelchOpen ? '静噪 有信号' : '静噪 静音')
                 : '静噪关闭',
           ),
-          _StatusChip('${(controller.sampleRateHz / 1e6).toStringAsFixed(3)} MS/s'),
+          _StatusChip(
+            withSource(
+              '${(controller.sampleRateHz / 1e6).toStringAsFixed(3)} MS/s',
+              ReadoutSources.deviceReport,
+            ),
+          ),
           _StatusChip(
             controller.autoGain
                 ? '自动增益'
-                : '增益 ${controller.gainDb.toStringAsFixed(1)} dB',
+                : withSource(
+                    '增益 ${controller.gainDb.toStringAsFixed(1)} dB',
+                    ReadoutSources.deviceReport,
+                  ),
           ),
         ],
       ),
@@ -422,8 +468,13 @@ class _ControlPanel extends StatelessWidget {
   final String rtlHost;
   final int rtlPort;
   final List<Bookmark> bookmarks;
-  final void Function(String name, int frequencyHz, String mode, int bandwidthHz)?
-      onAddBookmark;
+  final void Function(
+    String name,
+    int frequencyHz,
+    String mode,
+    int bandwidthHz,
+  )?
+  onAddBookmark;
   final ValueChanged<int>? onRemoveBookmark;
   final SpectrumPersistence persistence;
   final ValueChanged<SpectrumPersistence> onPersistenceChanged;
@@ -443,6 +494,12 @@ class _ControlPanel extends StatelessWidget {
   final String controlHubHost;
   final int controlHubPort;
   final VoidCallback? onOpenSettings;
+
+  /// 竖屏（窄屏）时把「连接/断开」主操作提到面板顶部。
+  ///
+  /// 竖屏里控制面板只分到一半屏高，主操作原本压在整列滑杆最底部；
+  /// 未连接时用户要先滚过一屏禁用控件才能点到「连接」。宽屏保持原位置。
+  final bool primaryActionFirst;
 
   const _ControlPanel({
     required this.controller,
@@ -465,9 +522,35 @@ class _ControlPanel extends StatelessWidget {
     this.controlHubHost = '',
     this.controlHubPort = 8080,
     this.onOpenSettings,
+    this.primaryActionFirst = false,
   });
 
   bool get _hasHost => rtlHost.trim().isNotEmpty;
+
+  /// 「连接/断开」主操作：未配置 host 时退化为去设置页。
+  Widget _primaryAction(BuildContext context, bool connected) {
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        // 主操作胶囊化，与 Chip/步进按钮同圆角层级。
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppTokens.spacingL,
+          vertical: AppTokens.spacingM,
+        ),
+      ),
+      onPressed: _hasHost
+          ? () => _connectOrDisconnect(context)
+          : onOpenSettings,
+      icon: Icon(connected ? Icons.link_off : Icons.rss_feed),
+      label: Text(
+        !_hasHost
+            ? '设置 rtl_tcp 地址'
+            : connected
+            ? '断开'
+            : '连接 ${rtlHost.trim()}:$rtlPort',
+      ),
+    );
+  }
 
   Future<void> _connectOrDisconnect(BuildContext context) async {
     if (controller.status == ConnectionStatus.connected ||
@@ -504,10 +587,10 @@ class _ControlPanel extends StatelessWidget {
         ],
       ),
     );
-    if (result == null) return;
+    if (result == null || !context.mounted) return;
     final mhz = double.tryParse(result.trim());
     if (mhz != null) {
-      await controller.setFrequencyHz((mhz * 1e6).round());
+      await _setFrequencyOrReport(context, controller, (mhz * 1e6).round());
     }
   }
 
@@ -538,15 +621,17 @@ class _ControlPanel extends StatelessWidget {
               TextField(
                 controller: startCtrl,
                 decoration: const InputDecoration(labelText: '起始 (MHz)'),
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 style: AppTokens.mono,
               ),
               TextField(
                 controller: endCtrl,
                 decoration: const InputDecoration(labelText: '结束 (MHz)'),
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 style: AppTokens.mono,
               ),
               const SizedBox(height: AppTokens.spacingS),
@@ -557,12 +642,14 @@ class _ControlPanel extends StatelessWidget {
                   const SizedBox(width: AppTokens.spacingM),
                   SegmentedButton<ScanDirection>(
                     style: ButtonStyle(
-                      backgroundColor: WidgetStateProperty.resolveWith((s) =>
-                          s.contains(WidgetState.selected)
-                              ? AppTokens.selectedFill
-                              : Colors.transparent),
-                      foregroundColor:
-                          WidgetStateProperty.all(AppTokens.textPrimary),
+                      backgroundColor: WidgetStateProperty.resolveWith(
+                        (s) => s.contains(WidgetState.selected)
+                            ? AppTokens.selectedFill
+                            : Colors.transparent,
+                      ),
+                      foregroundColor: WidgetStateProperty.all(
+                        AppTokens.textPrimary,
+                      ),
                       side: WidgetStateProperty.all(
                         const BorderSide(color: AppTokens.divider),
                       ),
@@ -628,15 +715,17 @@ class _ControlPanel extends StatelessWidget {
     final start = double.tryParse(startCtrl.text.trim());
     final end = double.tryParse(endCtrl.text.trim());
     if (start == null || end == null || end <= start) return;
-    unawaited(controller.startScan(
-      startHz: (start * 1e6).round(),
-      endHz: (end * 1e6).round(),
-      stepHz: 25000,
-      thresholdDbfs: controller.squelchThresholdDb,
-      dwellMs: AppTokens.scanDwellMsDefault,
-      direction: dir,
-      hitHoldMs: holdMs,
-    ));
+    unawaited(
+      controller.startScan(
+        startHz: (start * 1e6).round(),
+        endHz: (end * 1e6).round(),
+        stepHz: 25000,
+        thresholdDbfs: controller.squelchThresholdDb,
+        dwellMs: AppTokens.scanDwellMsDefault,
+        direction: dir,
+        hitHoldMs: holdMs,
+      ),
+    );
   }
 
   /// 收藏当前频点：弹窗让用户命名（默认用频率占位，可改；不留空则存无名书签）。
@@ -652,9 +741,7 @@ class _ControlPanel extends StatelessWidget {
         content: TextField(
           controller: nameCtrl,
           style: AppTokens.body,
-          decoration: const InputDecoration(
-            hintText: '名称（可留空，默认显示频率）',
-          ),
+          decoration: const InputDecoration(hintText: '名称（可留空，默认显示频率）'),
         ),
         actions: [
           TextButton(
@@ -690,6 +777,11 @@ class _ControlPanel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // 竖屏：主操作置顶（面板高度只有半屏，先给连接/断开）。
+            if (primaryActionFirst) ...[
+              _primaryAction(context, connected),
+              const SizedBox(height: AppTokens.spacingL),
+            ],
             // ---- 组 A：调谐（hero 读数 + 模式 + 步进）----
             Center(
               // Hero 频率读数：触控热区补足到 ≥ touchMin(44)，文字在热区内
@@ -698,11 +790,13 @@ class _ControlPanel extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _promptFrequency(context),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
+                  constraints: const BoxConstraints(
+                    minHeight: AppTokens.touchMin,
+                  ),
                   child: Center(
                     widthFactor: 1.0,
                     child: Text(
-                      '${(controller.freqHz / 1e6).toStringAsFixed(4)} MHz',
+                      '${(controller.freqHz / 1e6).toStringAsFixed(6)} MHz',
                       style: AppTokens.freqReadout,
                     ),
                   ),
@@ -713,10 +807,11 @@ class _ControlPanel extends StatelessWidget {
             // NFM/WFM 分段：选中块用低饱和蓝灰底（selectedFill），不用亮 accent 铺满。
             SegmentedButton<DemodMode>(
               style: ButtonStyle(
-                backgroundColor: WidgetStateProperty.resolveWith((states) =>
-                    states.contains(WidgetState.selected)
-                        ? AppTokens.selectedFill
-                        : Colors.transparent),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? AppTokens.selectedFill
+                      : Colors.transparent,
+                ),
                 foregroundColor: WidgetStateProperty.all(AppTokens.textPrimary),
                 side: WidgetStateProperty.all(
                   const BorderSide(color: AppTokens.divider),
@@ -743,7 +838,9 @@ class _ControlPanel extends StatelessWidget {
                   Flexible(
                     child: _StepButton(
                       label: b.$1,
-                      onTap: () => controller.setFrequencyHz(b.$2),
+                      onTap: () => unawaited(
+                        _setFrequencyOrReport(context, controller, b.$2),
+                      ),
                     ),
                   ),
               ],
@@ -756,37 +853,43 @@ class _ControlPanel extends StatelessWidget {
                 const Text('采样率', style: AppTokens.auxiliary),
                 const SizedBox(width: AppTokens.spacingM),
                 Expanded(
-                  child: Builder(builder: (context) {
-                    // 档位由后端能力决定：后端没报告（null/空）就只显示「未知」并禁用，
-                    // 绝不用 AppTokens.sampleRatesHz 之类的本地常量兜底。
-                    final options = controller.sampleRateOptionsHz;
-                    if (options == null || options.isEmpty) {
+                  child: Builder(
+                    builder: (context) {
+                      // 档位由后端能力决定：后端没报告（null/空）就只显示「未知」并禁用，
+                      // 绝不用 AppTokens.sampleRatesHz 之类的本地常量兜底。
+                      final options = controller.sampleRateOptionsHz;
+                      if (options == null || options.isEmpty) {
+                        return DropdownButton<double>(
+                          items: <DropdownMenuItem<double>>[],
+                          hint: const Text('未知（设备未报告采样率范围）'),
+                          isExpanded: true,
+                          onChanged: null,
+                        );
+                      }
+                      final value = options.contains(controller.sampleRateHz)
+                          ? controller.sampleRateHz
+                          : null;
                       return DropdownButton<double>(
-                        items: const <DropdownMenuItem<double>>[],
-                        hint: const Text('未知（设备未报告采样率范围）'),
+                        value: value,
+                        hint: const Text('未知（当前速率不在可用档位内）'),
                         isExpanded: true,
-                        onChanged: null,
-                      );
-                    }
-                    final value = options.contains(controller.sampleRateHz)
-                        ? controller.sampleRateHz
-                        : null;
-                    return DropdownButton<double>(
-                      value: value,
-                      hint: const Text('未知（当前速率不在可用档位内）'),
-                      isExpanded: true,
-                      dropdownColor: AppTokens.bgBar,
-                      style: AppTokens.mono,
-                      items: options
-                          .map((r) => DropdownMenuItem(
+                        dropdownColor: AppTokens.bgBar,
+                        style: AppTokens.mono,
+                        items: options
+                            .map(
+                              (r) => DropdownMenuItem(
                                 value: r,
-                                child: Text('${(r / 1e6).toStringAsFixed(3)} MS/s'),
-                              ))
-                          .toList(),
-                      onChanged: (v) =>
-                          v == null ? null : controller.setSampleRateHz(v),
-                    );
-                  }),
+                                child: Text(
+                                  '${(r / 1e6).toStringAsFixed(3)} MS/s',
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) =>
+                            v == null ? null : controller.setSampleRateHz(v),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
@@ -799,8 +902,9 @@ class _ControlPanel extends StatelessWidget {
                 const Spacer(),
                 Switch(
                   value: controller.autoGain,
-                  onChanged:
-                      connected ? (v) => controller.setAutoGain(v) : null,
+                  onChanged: connected
+                      ? (v) => controller.setAutoGain(v)
+                      : null,
                 ),
               ],
             ),
@@ -813,15 +917,19 @@ class _ControlPanel extends StatelessWidget {
                   child: Slider(
                     min: AppTokens.gainMinDb,
                     max: AppTokens.gainMaxDb,
-                    value: controller.gainDb
-                        .clamp(AppTokens.gainMinDb, AppTokens.gainMaxDb),
+                    value: controller.gainDb.clamp(
+                      AppTokens.gainMinDb,
+                      AppTokens.gainMaxDb,
+                    ),
                     onChanged: (!connected || controller.autoGain)
                         ? null
                         : (v) => controller.setGainDb(v),
                   ),
                 ),
-                Text('${controller.gainDb.toStringAsFixed(1)} dB',
-                    style: AppTokens.mono),
+                Text(
+                  '${controller.gainDb.toStringAsFixed(1)} dB',
+                  style: AppTokens.mono,
+                ),
               ],
             ),
             const SizedBox(height: AppTokens.spacingM),
@@ -842,7 +950,9 @@ class _ControlPanel extends StatelessWidget {
                     min: 0,
                     max: 1,
                     value: controller.volume.clamp(0.0, 1.0),
-                    onChanged: connected ? (v) => controller.setVolume(v) : null,
+                    onChanged: connected
+                        ? (v) => controller.setVolume(v)
+                        : null,
                   ),
                 ),
                 Text(
@@ -887,7 +997,8 @@ class _ControlPanel extends StatelessWidget {
                       AppTokens.squelchThresholdMinDb,
                       AppTokens.squelchThresholdMaxDb,
                     ),
-                    onChanged: (connected &&
+                    onChanged:
+                        (connected &&
                             controller.squelchEnabled &&
                             !controller.squelchAuto)
                         ? controller.setSquelchThresholdDb
@@ -909,7 +1020,10 @@ class _ControlPanel extends StatelessWidget {
                 if (persistence.isOn)
                   TextButton.icon(
                     onPressed: onClearPersistence,
-                    icon: const Icon(Icons.layers_clear, size: AppTokens.iconSizeInline),
+                    icon: const Icon(
+                      Icons.layers_clear,
+                      size: AppTokens.iconSizeInline,
+                    ),
                     label: const Text('清除', style: AppTokens.auxiliary),
                   ),
               ],
@@ -917,10 +1031,11 @@ class _ControlPanel extends StatelessWidget {
             const SizedBox(height: AppTokens.spacingS),
             SegmentedButton<SpectrumPersistence>(
               style: ButtonStyle(
-                backgroundColor: WidgetStateProperty.resolveWith((states) =>
-                    states.contains(WidgetState.selected)
-                        ? AppTokens.selectedFill
-                        : Colors.transparent),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? AppTokens.selectedFill
+                      : Colors.transparent,
+                ),
                 foregroundColor: WidgetStateProperty.all(AppTokens.textPrimary),
                 side: WidgetStateProperty.all(
                   const BorderSide(color: AppTokens.divider),
@@ -929,35 +1044,20 @@ class _ControlPanel extends StatelessWidget {
               segments: const [
                 ButtonSegment(value: SpectrumPersistence.off, label: Text('关')),
                 ButtonSegment(value: SpectrumPersistence.low, label: Text('低')),
-                ButtonSegment(value: SpectrumPersistence.high, label: Text('高')),
+                ButtonSegment(
+                  value: SpectrumPersistence.high,
+                  label: Text('高'),
+                ),
               ],
               selected: {persistence},
               onSelectionChanged: (s) => onPersistenceChanged(s.first),
             ),
-            // ---- 组间分段：主操作 ----
-            const SizedBox(height: AppTokens.spacingL),
-            // 连接 / 断开。
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                // 主操作胶囊化，与 Chip/步进按钮同圆角层级。
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppTokens.spacingL,
-                  vertical: AppTokens.spacingM,
-                ),
-              ),
-              onPressed: _hasHost
-                  ? () => _connectOrDisconnect(context)
-                  : onOpenSettings,
-              icon: Icon(connected ? Icons.link_off : Icons.rss_feed),
-              label: Text(
-                !_hasHost
-                    ? '设置 rtl_tcp 地址'
-                    : connected
-                        ? '断开'
-                        : '连接 ${rtlHost.trim()}:$rtlPort',
-              ),
-            ),
+            // ---- 组间分段：主操作（宽屏留在底部；竖屏已提前到面板顶部）----
+            if (!primaryActionFirst) ...[
+              const SizedBox(height: AppTokens.spacingL),
+              // 连接 / 断开。
+              _primaryAction(context, connected),
+            ],
             // ---- 录音开关：真实落盘 16-bit WAV + sidecar。仅在已连接（有真实解调
             // 音频）时可开始；未连接/重连中诚实禁用并说明原因；录制中亮红点、可停。
             const SizedBox(height: AppTokens.spacingM),
@@ -968,8 +1068,8 @@ class _ControlPanel extends StatelessWidget {
                   tooltip: controller.recording
                       ? '停止录制并保存 .wav'
                       : (connected
-                          ? '录制当前解调音频（落盘 .wav）'
-                          : '未连接 rtl_tcp：无真实解调音频可录制'),
+                            ? '录制当前解调音频（落盘 .wav）'
+                            : '未连接 rtl_tcp：无真实解调音频可录制'),
                   color: controller.recording
                       ? AppTokens.danger
                       : AppTokens.textAt(AppTokens.textAlphaFaint),
@@ -987,8 +1087,11 @@ class _ControlPanel extends StatelessWidget {
                             } else {
                               await controller.startRecording();
                             }
-                          } catch (_) {
-                            // 开始失败（如未配目录）保持未录制；按钮态由 notify 回读。
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('录音操作失败：$e')),
+                            );
                           }
                         }
                       : null,
@@ -1028,17 +1131,17 @@ class _ControlPanel extends StatelessWidget {
                         ? () => controller.resumeScan()
                         : () => controller.pauseScan(),
                     icon: Icon(
-                      controller.scanPaused
-                          ? Icons.play_arrow
-                          : Icons.pause,
+                      controller.scanPaused ? Icons.play_arrow : Icons.pause,
                       size: AppTokens.iconSizeInlineLg,
                     ),
                     label: Text(controller.scanPaused ? '恢复' : '暂停'),
                   ),
                   TextButton.icon(
                     onPressed: () => controller.stopScan(),
-                    icon: const Icon(Icons.stop_circle_outlined,
-                        size: AppTokens.iconSizeInlineLg),
+                    icon: const Icon(
+                      Icons.stop_circle_outlined,
+                      size: AppTokens.iconSizeInlineLg,
+                    ),
                     label: const Text('停止'),
                   ),
                 ],
@@ -1048,9 +1151,7 @@ class _ControlPanel extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
-                    tooltip: connected
-                        ? '在当前频率附近范围扫描'
-                        : '需连接设备后才能范围扫描',
+                    tooltip: connected ? '在当前频率附近范围扫描' : '需连接设备后才能范围扫描',
                     icon: const Icon(Icons.tune),
                     onPressed: connected ? () => _promptScan(context) : null,
                     color: connected
@@ -1092,10 +1193,7 @@ class _ControlPanel extends StatelessWidget {
                   children: [
                     for (final bm in bookmarks)
                       InputChip(
-                        label: Text(
-                          bm.displayLabel,
-                          style: AppTokens.mono,
-                        ),
+                        label: Text(bm.displayLabel, style: AppTokens.mono),
                         // 跳频 + 模式可用时一并应用（移动端带宽随模式派生）。
                         onPressed: () {
                           controller.setFrequencyHz(bm.frequencyHz);
@@ -1124,7 +1222,8 @@ class _ControlPanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       fixedMarksHz.any(
-                              (f) => (f - controller.freqHz).abs() < 1.0)
+                            (f) => (f - controller.freqHz).abs() < 1.0,
+                          )
                           ? '已标记当前频点'
                           : '钉住当前频点（画布琥珀虚线）',
                       style: AppTokens.auxiliary,
@@ -1174,27 +1273,31 @@ class _ControlPanel extends StatelessWidget {
                 ),
                 IconButton(
                   tooltip: '清除游标 A/B',
-                  icon: const Icon(Icons.close, size: AppTokens.iconSizeInlineLg),
+                  icon: const Icon(
+                    Icons.close,
+                    size: AppTokens.iconSizeInlineLg,
+                  ),
                   onPressed: onClearCursors,
                 ),
               ],
             ),
-            // ---- 授时面板：真实系统钟 + GNSS 授时三态（无 NMEA 诚实空态）----
-            const SizedBox(height: AppTokens.spacingL),
-            const TimingPanel(),
+            // 授时（系统钟 + GNSS 三态）属底层机制，已移至设置页「时间与授时」，
+            // 默认折叠、展开才建面板（不展开就不跑 1 Hz 计时器）。
             // ---- 远程解码面板：只读查看桌面 ControlHub 的 POCSAG/M17/VOR 结果。
             // 与本机 rtl_tcp IQ 链路相互独立；host 为空 -> 面板内部退化为「去设置」空态。
             const SizedBox(height: AppTokens.spacingL),
-            Builder(builder: (context) {
-              final String host = controlHubHost.trim();
-              final ControlHubClient? client = host.isEmpty
-                  ? null
-                  : ControlHubClient(host: host, port: controlHubPort);
-              return RemoteDecoderPanel(
-                client: client,
-                onOpenSettings: onOpenSettings,
-              );
-            }),
+            Builder(
+              builder: (context) {
+                final String host = controlHubHost.trim();
+                final ControlHubClient? client = host.isEmpty
+                    ? null
+                    : ControlHubClient(host: host, port: controlHubPort);
+                return RemoteDecoderPanel(
+                  client: client,
+                  onOpenSettings: onOpenSettings,
+                );
+              },
+            ),
           ],
         ),
       ),

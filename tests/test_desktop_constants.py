@@ -18,6 +18,7 @@ desktop/constants.py 常量语义钉扎测试
 运行:
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_desktop_constants.py -v
 """
+import ast
 import importlib.util
 import inspect
 import os
@@ -106,15 +107,46 @@ class TestSampleRateConstant:
 # ----------------------------------------------------------------------
 class TestNoSecondSourceOfTruth:
     def test_module_exposes_only_the_shared_constant(self):
-        """常量模块保持薄身：只许三条共享常量，不夹带别的公开符号。
+        """常量模块保持薄身：只许三条共享常量 + 一个内核格式化复用名。
 
         2026-10-30 契约演进：E3 频率范围收敛把 FREQ_MIN_HZ/FREQ_MAX_HZ
-        收口进本模块（单一事实源），白名单随之从 1 条升到 3 条——
-        仍是**封闭白名单**，多一个符号照样红。
+        收口进本模块（单一事实源），白名单随之从 1 条升到 3 条。
+        2026-11-06 采样率显示口径上收内核：``format_sample_rate`` 改为
+        ``mbdsdr_ai.sdr_backend.format_sample_rate`` 的直接复用（本模块不再
+        持有一份字面量），故白名单补一个**函数名**；仍是封闭白名单，
+        多一个符号照样红。
+
+        2026-11-06 采样率档位收口：``sample_rate_combo_items`` /
+        ``default_sample_rate_combo_index`` 两个函数成为下拉档位与默认档
+        的唯一事实源（档位只来自设备能力表，桌面不再持第二份），一并入册。
+
+        2026-11-12 采样率写入口收口（3c64ef0f）：连接载荷的键名与写入口
+        ``CONNECT_SAMPLE_RATE_KEY`` / ``connect_sample_rate_hz`` /
+        ``set_connect_sample_rate`` 也落在本模块——写、默认、读三处口径
+        只剩这一份；``DEFAULT_SR_UNCONFIRMED`` 同属空态唯一写法。这几项
+        是入册的**收口结果**，不是新事实源；白名单仍封闭，多一个符号照样红。
+
+        2026-11-13 星座名收口（9762f419）：NMEA talker 前缀 → 星座名原先在
+        星座面板与天图各有一份，收敛为本模块 ``cons_of_talker`` 唯一实现。
+        这是冗余治理的**收口结果**，不是新事实源；白名单仍封闭，多一个
+        符号照样红。
+
+        导入痕迹不算"第二个事实源"：``logging``（模块对象）与 ``logger``
+        （日志设施）显式排除在统计外；若本模块再长出一个**真正的常量**，
+        本条仍然会红。
         """
-        public = {n for n in vars(constants) if not n.startswith("_")}
-        assert public == {"DEFAULT_SAMPLE_RATE_HZ", "FREQ_MIN_HZ", "FREQ_MAX_HZ"}, \
-            sorted(public)
+        _INFRA = {"logging", "logger"}          # 日志设施，非常量
+        public = {n for n in vars(constants)
+                  if not n.startswith("_") and n not in _INFRA}
+        assert public == {"DEFAULT_SAMPLE_RATE_HZ", "DEFAULT_SR_UNCONFIRMED",
+                          "FREQ_MIN_HZ", "FREQ_MAX_HZ",
+                          "CONNECT_SAMPLE_RATE_KEY",
+                          "format_sample_rate",
+                          "connect_sample_rate_hz",
+                          "set_connect_sample_rate",
+                          "sample_rate_combo_items",
+                          "default_sample_rate_combo_index",
+                          "cons_of_talker"}, sorted(public)
 
     def test_no_module_redefines_the_constant(self):
         """desktop 侧只 import，不重新赋值（第二事实源会静默漂移）。"""
@@ -148,10 +180,34 @@ class TestPanelIdentityLivesElsewhere:
     """常量模块不承载面板 id / tab 身份：身份事实源在 panel_registry。"""
 
     def test_constants_carries_no_panel_id(self):
-        """身份常量不得混进共享常量模块（译文/面板名会随语言漂）。"""
+        """身份常量不得混进共享常量模块（id/译文会随注册表与语言漂）。
+
+        只扫「模块级常量名」与「字面量值」：文档里提到 ``device_panel.py``
+        这类文件名是在解释写入口的历史，不是面板身份。判据：
+          * 不许有名字含 PANEL/TAB 的模块级常量；
+          * 不许出现等于注册表 id 或面板中文名的字符串字面量。
+        任一条命中都说明身份被复制到了本模块，本条即红。
+        """
         text = _desktop_sources()["constants.py"]
-        assert "panel" not in text.lower()
-        assert "tab" not in text.lower()
+        known = set(panel_registry.registry().ids())
+        known |= {spec.name for spec in panel_registry.registry().list()}
+        offenders = []
+        for node in ast.parse(text).body:
+            targets = []
+            value = None
+            if isinstance(node, ast.Assign):
+                targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                value = node.value
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                targets = [node.target.id]
+                value = node.value
+            for name in targets:
+                if "PANEL" in name.upper() or "TAB" in name.upper():
+                    offenders.append(f"常量名 {name}")
+            if isinstance(value, ast.Constant) and isinstance(value.value, str) \
+                    and value.value in known:
+                offenders.append(f"字面量 {value.value!r}")
+        assert offenders == [], f"constants.py 混入了面板身份: {offenders}"
 
     def test_registry_ids_are_stable_ascii(self):
         """面板 id 必须是稳定 ASCII 标识，不能是译文。"""

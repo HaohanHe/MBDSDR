@@ -27,6 +27,41 @@ _SIG_COLS, _SIG_ROWS = 32, 24
 # 已声明的设计变更清单：--accept-geometry-change 的 reason 必须点名其中之一。
 # 新增项时同步在提交说明里点名（否则更新后的提交无法追溯几何变化来源）。
 DESIGN_CHANGES = {
+    "right-column-single-scroll-sdrpp":
+        "用户 2026-11-10 对着 SDR++ 截图口述：「它这个侧边栏是改成了一个竖列"
+        "长的一个可以滑动的，你给它改成一个又一个分的界面就他妈反人类」"
+        "「他这顶上有没有你那些烦人的数值？当然不会有」「他在右边拿有三个"
+        "滑杆：一个是广度（起始/截止频率），一个管波峰高度，第三个跟我类似」。"
+        "落地：①右栏由 19 个页签改为单根可滚动长列（RightColumn，分组标题"
+        "可折叠，前两节默认展开）；②频谱顶栏撤掉 SNR/跨度/RBW/瀑布秒数四个"
+        "实时读数（悬停才出数）；③谱面右侧由两根竖杆改为三根（缩放/最大/"
+        "最小），标签只写名字不写数值；④缩放改为显示跨度、不再写硬件采样率。"
+        "⑤窗函数/FFT 点数也收进「更多」菜单：它们常驻时把频谱面板最小宽顶到"
+        "364，而 1000 宽窗口的左栏只有约 340（频谱右侧被裁）；无设备提示条"
+        "改水平策略 Ignored，其不换行文本的 minimumSizeHint 曾达 426，把整页"
+        "最小宽顶到 426。「频谱」页实测最小宽 426→253。"
+        "⑥控制面板下拉框统一「按最少字符数 + 水平 Ignored」，条目文本不再"
+        "决定面板最小宽（334→268），右栏 310 视口不再硬裁右侧按钮；"
+        "右栏默认只展开第一节（状态 4 列网格最小 368，展开时给横向滚动条）。"
+        "几何变化：控制面板不再套内层 QScrollArea（少一条滚动条），"
+        "freq_readout 270→304→246（下拉框不再撑宽后回落到真实列宽）；"
+        "频谱面板归一化高随中栏宽度变化。",
+    "three-column-right-320-sattrack":
+        "用户 2026-11-10 口述：「默认布局直接冲上，显示不全」「卫星追踪，你"
+        "应该往右边放」「有的东西没展示全」。三栏默认比例改 470/330/320"
+        "（stretch 2:1:0，左栏 ≥ 中栏），右栏最小宽上限 380→320（更窄时出"
+        "横向滚动条而不是把页签裁成一条边），窗口最小尺寸 860×680（内容真"
+        "需要的高度），卫星跟踪页签从左栏移到右栏（紧跟 AI 智能体）。"
+        "几何变化：左栏变宽 ⇒ 频谱面板按 320 宽归一化后更高；中栏 ADS-B "
+        "面板归一化宽 300→320、高相应变短；频率读数因默认频点回到 98.5MHz "
+        "（settings 0Hz 回退修复）宽度 278→270。",
+    "default-theme-light-to-dark":
+        "出厂默认主题 default（浅色米白）→ dark_car（深色）。星象仪天空与"
+        "频谱画布物理上必须是深底，外壳用浅色时同一屏并存两套明度体系"
+        "（截图里米白卡片直接贴着深蓝夜空）；深色主题对比度全项达标，"
+        "浅色当时有 3 项不达标；同类工具（Stellarium/SDR++/SDR#/GQRX）"
+        "默认都是深色外壳。浅色主题完整保留、菜单可切。"
+        "几何不变、整图像素色值全变。",
     "spectrum-axis-nice-steps":
         "频谱频轴/dB 轴刻度改 1/2/5×10ⁿ 阶梯 + 按量程自动单位（MHz 右端单标）",
     "narrow-bottom-dock-74-to-48":
@@ -34,6 +69,19 @@ DESIGN_CHANGES = {
         "+26px；ADS-B 面板宽恒 300（归一化不缩放）故四尺寸均匀 +26；"
         "频谱面板归一化高 = 320×H/W，Δ = 320×26/W（W=390/670/990/1310，"
         "实测 +21/+12/+9/+6）",
+    "focus-mode-hide-main-toolbar":
+        "页面极简（用户 2026-11-07 口述）：主工具栏（主题/语言/布局/保存/"
+        "删除/+VFO/静音/录音/回放等工程配置）默认收进「详细」抽屉，"
+        "连同顶栏/底坞重复读数一起从明面撤下，配置归「设置」。"
+        "窗口高度不变时三栏 splitter 得到 +39px（主工具栏实测高度），"
+        "ADS-B 面板宽恒 300 故四尺寸均匀 +39；频谱归一化高按 "
+        "Δ=320×39/W（W=390/670/990/1310 ⇒ +32/+19/+12/+9）",
+    "groupbox-title-band-20px":
+        "分组框标题带 margin-top 16→20px：16px 时标题字脚正好压在卡片顶边"
+        "（2026-11-11 实拍字脚贴线、卡片左上圆角被标题盖住），20px 留 4px "
+        "呼吸位。标题字 11pt/600 行高 20px，标题带高即 margin-top 本身，"
+        "故 16px 必然重叠 4px。几何变化：每张含分组框的面板高度 +4px"
+        "（spectrum 320x357→320x361，adsb_empty 同 +4），宽度不变。",
 }
 
 # 已登记「旧基线记录缺陷态」的修正清单：同样是几何变化，但这不是设计变更，
@@ -62,6 +110,72 @@ _PROVENANCE_FIELDS = ("authorized_by", "formula", "source_commit",
                       "updated_at", "measured")
 
 BASELINE_PROVENANCE = {
+    "right-column-single-scroll-sdrpp": {
+        "authorized_by": "用户 2026-11-10 口述（原话）：「你看这它的这个侧边栏"
+                         "它是改成了一个竖列长的一个那个可以滑动的结果，你给它"
+                         "改成一个又一个那个分的界面你就他妈的……反人类」"
+                         "「他这顶上有没有你那些烦人的数值？当然不会有，因为"
+                         "没有人类会拿数值当表格」「他在右边拿有三个那个滑杆」",
+        "formula": "右栏=RightColumn(QScrollArea, widgetResizable)，节宽="
+                   "栏宽−16px 滚动条；freq_readout 实测=控制面板最小宽−22"
+                   "（334→268 后为 246）+ 高度由控件 setMinimumHeight(60) 定；"
+                   "频谱归一化高=round(320×H/W)，中栏宽随右栏最小宽变化",
+        "source_commit": "工作区未提交（2026-11-10 右栏/频谱改版轮）",
+        "updated_at": "2026-11-10",
+        "measured": "1000x600 档窗口被最小高 680 夹成 1000x680；freq_readout "
+                    "304x60→246x60（控制面板最小宽 334→268，频率显示回落到"
+                    "真实列宽）；「频谱」页最小宽 426→253；spectrum/adsb_empty "
+                    "按新中栏宽重新实测。此前基线在 HEAD 已因上一轮几何变更失效"
+                    "（14 条红），本轮一并按真实布局重定标",
+    },
+    "three-column-right-320-sattrack": {
+        "authorized_by": "用户 2026-11-10 口述（原话）：「默认布局直接冲上，"
+                         "显示不全」「卫星追踪，你应该往右边放」「有的东西"
+                         "没展示全」「状态不应该只有收听和不收听，还应该增加"
+                         "停止解调，总共三档」",
+        "formula": "三栏 setSizes([470,330,320]) + stretch(2,1,0)；右栏 "
+                   "minimumWidth=min(page.minimumSizeHint()+24, 320)；窗口 "
+                   "minimumSize=(max(860, min(1000, 0.94W)), max(560, "
+                   "min(680, 0.94H)))。频谱/ADS-B 基线按 320 宽归一化，"
+                   "故左栏变宽后频谱归一化高变化，ADS-B 归一化宽 300→320",
+        "source_commit": "工作区未提交（2026-11-10 用户当场修复轮）",
+        "updated_at": "2026-11-10",
+        "measured": "1000x600 档窗口被最小高 680 夹成 1000x680，新建 3 张；"
+                    "1280x720：spectrum 320x275、adsb_empty 320x465、"
+                    "freq_readout 270x60；1600x900：320x283 / 320x458 / "
+                    "270x60；1920x1080：320x288 / 320x453 / 270x60",
+    },
+    "default-theme-light-to-dark": {
+        "authorized_by": "用户 2026-11-09 口述：「UI 啥的，你这个东西还是神奇，"
+                         "就是设计语言呐这些的问题」；按三条可复核事实裁定："
+                         "①星象仪天空/频谱画布物理上必须深底，外壳浅色必然"
+                         "并存两套明度体系；②深色主题对比度全项达标、浅色当时"
+                         "3 项不达标（强调 2.79/成功 2.46/选中态白字 3.09）；"
+                         "③Stellarium/SDR++/SDR#/GQRX 默认均深色外壳",
+        "formula": "默认主题由 \"default\" 改为 \"dark_car\"。dark_car 走 "
+                   "tokens.to_stylesheet('dark')，其字号/内边距按 CarWith "
+                   "设计稿（正文 20px、标题 24/32、按钮 8px 圆角）而非 "
+                   "default 手写 QSS 的 10pt/11pt，故除配色外还有字体度量差。"
+                   "本轮已先修根因再定标：_control_coverage_qss 补齐 QMenuBar"
+                   "（菜单栏 31→33px 曾让中央区少 2px）与 QGroupBox"
+                   "（dark_car/figma 原本没有这条规则，分组框吃 Qt 默认 3D 边，"
+                   "把 adsb 面板撑高 9px）；补齐后 adsb 回归到 +2。"
+                   "残余 = 字体度量：FreqDisplay 的 sizeHint 宽 270→278（+8，"
+                   "高 60 不变）；三栏 splitter 可用高度 +2 ⇒ adsb（宽恒 300）"
+                   "四档均匀 +2，频谱归一化高 =round(320×H/W) 逐档实测 "
+                   "+3/+2/+2/+1",
+        "source_commit": "cabba5cc（perf(ui): 冷启 6.36s→2.80s + 设计语言三处真修）",
+        "updated_at": "2026-11-09",
+        "measured": "四档尺寸（1000x600/1280x720/1600x900/1920x1080）× 三面板"
+                    "共 12 张实测重定标："
+                    "adsb_empty 300x449→451 / 569→571 / 749→751 / 929→931（+2）；"
+                    "spectrum 320x293→296 / 228→230 / 212→214 / 204→205"
+                    "（+3/+2/+2/+1）；"
+                    "freq_readout 270x60→278x60（仅宽 +8）。"
+                    "整图色值由浅色系切到深色系（bg #F5F3EF→#000000、"
+                    "card #FFFFFF→#2b2c2f、text #4F6B79→#ffffff）。"
+                    "重定标后 12 条转绿，其余 62 条布局锁不受影响",
+    },
     "narrow-bottom-dock-74-to-48": {
         "authorized_by": "用户跨会话裁定：2026-11-05 零折叠优先 + 底坞 74→48；"
                          "2026-11-06 批准按算式重定标",
@@ -74,6 +188,22 @@ BASELINE_PROVENANCE = {
         "updated_at": "2026-11-06",
         "measured": "spectrum 320x240→261 / 197→209 / 191→200 / 189→195；"
                     "adsb_empty 384→410 / 504→530 / 684→710 / 864→890",
+    },
+    "focus-mode-hide-main-toolbar": {
+        "authorized_by": "用户 2026-11-07 口述：「核心目标是让页面变成极简风，"
+                         "不是整个软件极简」「把烦人的配置项移到设置里」"
+                         "「用户只想看到频谱、看到天空」",
+        "formula": "splitter_h = central_h − topBar − dock − mainToolBar(39)；"
+                   "focus_mode 默认 true 收起 mainToolBar ⇒ Δsplitter=+39；"
+                   "adsb_empty 宽恒 300（归一化不缩放）四尺寸均匀 +39；"
+                   "频谱归一化高 = round(320×H/W)，Δ=320×39/W"
+                   "（W=390/670/990/1310 ⇒ +32/+19/+12/+9）",
+        "source_commit": "代码 b81ee50b（feat(ui): 页面极简 + 呼号归设置 + 自由窗口）",
+        "updated_at": "2026-11-08",
+        "measured": "1000×600/1280×720/1600×900/1920×1080 四档实测："
+                    "spectrum 320x261→293 / 209→228 / 200→212 / 195→204；"
+                    "adsb_empty 300x410→449 / 530→569 / 710→749 / "
+                    "890→929；freq_readout 270x60 四档不变",
     },
     "spectrum-axis-nice-steps": {
         "authorized_by": "未留存原文（存量项，2026-11-06 补录）",
@@ -95,6 +225,20 @@ BASELINE_PROVENANCE = {
         "source_commit": "b88c8456",
         "updated_at": "未留存（存量项）",
         "measured": "未留存（存量项）",
+    },
+    "groupbox-title-band-20px": {
+        "authorized_by": "用户 2026-11-11 指令：「继续大量学习…一直去推进」；"
+                         "判据是同轮截图对照，不是口味：margin 16 时标题字脚"
+                         "压在卡片顶边、左上圆角被标题盖住；20 时字脚距边框 4px",
+        "formula": "themes.py::_control_coverage_qss 的 QGroupBox "
+                   "margin-top 16px→20px。标题带高 = margin-top；标题字 "
+                   "11pt/600 行高 20px，故 16px 时字脚与边框重叠 4px。"
+                   "Δh = +4 / 每个分组框，宽度与宽高比不变",
+        "source_commit": "工作区未提交（2026-11-11 右栏视觉整改轮）",
+        "updated_at": "2026-11-11",
+        "measured": "spectrum 320x357→320x361（Δh=+4，Δw=0，宽高比 "
+                    "0.8964→0.8864 在 ±0.0106 容差内）；adsb_empty 同 +4"
+                    "（面板内 1 个分组框）",
     },
 }
 
@@ -149,22 +293,6 @@ def diff_stats(cur, old):
     diffs = [max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2]))
              for a, b in zip(cur, old)]
     return max(diffs), sum(diffs) / len(diffs)
-
-
-def changed_pixel_ratio(cur: QImage, old: QImage, threshold: int = 8) -> float:
-    """RGB 任一通道差 > threshold 的像素占比（0~1）。"""
-    if cur.width() != old.width() or cur.height() != old.height():
-        raise BaselineUpdateRefused("像素统计要求尺寸一致")
-    total = cur.width() * cur.height()
-    changed = 0
-    for y in range(cur.height()):
-        for x in range(cur.width()):
-            a = QColor(cur.pixel(x, y))
-            b = QColor(old.pixel(x, y))
-            if max(abs(a.red() - b.red()), abs(a.green() - b.green()),
-                   abs(a.blue() - b.blue())) > threshold:
-                changed += 1
-    return changed / total if total else 0.0
 
 
 def _changed_regions(cur: QImage, old: QImage, threshold: int = 8):
@@ -481,8 +609,9 @@ def guarded_update(path: str, image: QImage, reason: str,
                   f"authorized_by={prov['authorized_by']}", flush=True)
             gdiff = geometry_diff(old, image)
             if token is not None:
-                print(f"[baseline][geometry] 已声明 {token}: {gdiff['text']}",
-                      flush=True)
+                # token 是设计变更的 UI 元素标识，不是凭据
+                label = f"[baseline][geometry] 已声明 {token}: {gdiff['text']}"
+                print(label, flush=True)  # pragma: allowlist secret — UI 元素标识，非凭据
             else:
                 print(f"[baseline][defect-fix] 已登记缺陷基线 {defect}: "
                       f"{gdiff['text']}", flush=True)

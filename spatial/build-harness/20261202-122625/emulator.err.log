@@ -1,0 +1,56 @@
+I1202 12:26:36.171568   38128 emulator-container.cpp:200] EmulatorContainer: init get Max fps: 60
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_btn_xr_environment_living_room_day_clicked()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_btn_xr_environment_living_room_night_clicked()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_new_posture_requested(int)
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_dismiss_posture_selection_dialog()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_new_resizable_requested(PresetEmulatorSizeType)
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_dismiss_resizable_dialog()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_xr_environment_mode_changed(int)
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_dismiss_xr_environment_mode_dialog()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_xr_input_mode_changed(int)
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_dismiss_xr_input_mode_dialog()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_sleep_timer_done()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_unfold_timer_done()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_help_button_clicked()
+qt.core.qmetaobject.connectslotsbyname: QMetaObject::connectSlotsByName: No matching signal for on_ctrl_dropdown_button()
+I1202 12:26:36.226930   38128 opengles.cpp:285] android_startOpenglesRenderer: gpu info
+I1202 12:26:36.227085   38128 opengles.cpp:286] GPU #1
+  Make: 10de
+  Model: NVIDIA GeForce RTX 5060 Laptop GPU
+  Device ID: 2d19
+
+ERR: vk_renderer.cpp:5582 (rx::vk::Renderer::initFeatures): Vulkan subgroup range: subgroupSize=32, minSubgroupSize=32, maxSubgroupSize=32
+ERR: vk_renderer.cpp:5582 (rx::vk::Renderer::initFeatures): Vulkan subgroup range: subgroupSize=32, minSubgroupSize=32, maxSubgroupSize=32
+I1202 12:26:36.531469   38128 userspace-boot-properties.cpp:839] Userspace boot properties:
+I1202 12:26:36.531718   38128 userspace-boot-properties.cpp:843]   androidboot.boot_devices=pci0000:00/0000:00:03.0 pci0000:00/0000:00:06.0
+I1202 12:26:36.531904   38128 userspace-boot-properties.cpp:843]   androidboot.dalvik.vm.heapsize=576m
+I1202 12:26:36.532050   38128 userspace-boot-properties.cpp:843]   androidboot.debug.hwui.renderer=skiavk
+I1202 12:26:36.532185   38128 userspace-boot-properties.cpp:843]   androidboot.debug.renderengine.backend=skiavkthreaded
+I1202 12:26:36.532320   38128 userspace-boot-properties.cpp:843]   androidboot.debug.sf.nobootanimation=1
+I1202 12:26:36.532445   38128 userspace-boot-properties.cpp:843]   androidboot.hardware=ranchu
+I1202 12:26:36.532578   38128 userspace-boot-properties.cpp:843]   androidboot.hardware.gltransport=pipe
+I1202 12:26:36.532694   38128 userspace-boot-properties.cpp:843]   androidboot.hardware.vulkan=ranchu
+I1202 12:26:36.532813   38128 userspace-boot-properties.cpp:843]   androidboot.logcat=*:V
+I1202 12:26:36.532915   38128 userspace-boot-properties.cpp:843]   androidboot.opengles.version=196610
+I1202 12:26:36.533006   38128 userspace-boot-properties.cpp:843]   androidboot.qemu=1
+I1202 12:26:36.533079   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.adb.pubkey=QAAAALPMbvqFPTNySyzlrTfikjplCBwfwIfIMz6RRPqFkOxBy6pjgl6qTitwRxUbaTEGnm81u665TrCKpGPivW5hPquD58ujGPwm0j0nGokuIVf+udI6OyqLpQpc75xj5UIa19Q8lm9YPW5EFoF5JC/X7TntY62UpmpC2jZ3MFZKuECJTjvgeNlvm21TnKvAi4oWMutRpLfcBBAHXc8nvomKJG4E+Es2Kd8bKI2kspk/+wlzwdmHXPxMYlS/QBDu+CLQYyK1bu5Qoic0jMm2NIMTJjEUY1IpAIHzxYNQatm9cbXmKC+/wTPZHOFruPXzRtji8gRXPWwTqRzayz6/OnOFG5FetCzuCzeDU1wSSIU9O9ri4wmCSJLnkhgofsDumYtAvdDifn7WgH8HoAtSviZpM5pktztoyzo5t4phNeLuyROQx0GK7oekB7Q/qG8D3Y/qmGOD5RmruTowNHJUxOLS8EMz32woQelruu2Pp0qqZZG02XIs9oRrvdorxbR7Bkq3qYKSMV8t6nMYLdaNo5k5Wxx1umrYA46uhievRTWClYz89IpvOJDuUvKbEmlpk9F142oqIOeuxzxuVi5u0iX2MZ5aw4MlVrtNFc7+9l49S+X/XrNRe1eDg8WT1WrnROn+sD7dz5I7Ho/6WQDaWldtrgajievfhboMYCPuaB79iJi6M5ThGgEAAQA= @unknown
+I1202 12:26:36.533185   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.avd_name=Pico_6_2
+I1202 12:26:36.533239   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.bluetooth=0
+I1202 12:26:36.533292   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.camera_hq_edge_processing=0
+I1202 12:26:36.533343   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.camera_protocol_ver=1
+I1202 12:26:36.533394   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.cpuvulkan.version=4202496
+I1202 12:26:36.533446   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.gltransport.drawFlushInterval=800
+I1202 12:26:36.533501   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.gltransport.name=pipe
+I1202 12:26:36.533553   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.hwcodec.avcdec=2
+I1202 12:26:36.533604   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.hwcodec.hevcdec=2
+I1202 12:26:36.533667   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.hwcodec.mvhevcdec=2
+I1202 12:26:36.533729   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.hwcodec.vpxdec=2
+I1202 12:26:36.533782   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.pipe.block.mode=0
+I1202 12:26:36.533833   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.settings.system.screen_off_timeout=2147483647
+I1202 12:26:36.533887   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.virtiowifi=1
+I1202 12:26:36.533938   38128 userspace-boot-properties.cpp:843]   androidboot.qemu.vsync=60
+I1202 12:26:36.533989   38128 userspace-boot-properties.cpp:843]   androidboot.serialno=EMULATOR6X2X1X0
+I1202 12:26:36.534041   38128 userspace-boot-properties.cpp:843]   androidboot.veritymode=enforcing
+pc_memory_init: above 4g size: c0000000
+I1202 12:26:39.014712   38128 emulator-qt-window.cpp:3150] BOOT_MILESTONE | phase=UI_WINDOW_SHOW | detail=Main emulator window first shown
+whpx: injection failed, MSI (0, 0) delivery: 0, dest_mode: 0, trigger mode: 0, vector: 0, lost (c0350005)

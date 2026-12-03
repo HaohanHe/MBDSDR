@@ -31,6 +31,11 @@ import os
 import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# 基线必须与网络无关：ADS-B 空态面板会异步拉 OSM 瓦片，同一份代码在
+# 「瓦片缓存热/冷」两种状态下拍出的色块差异高达 30+（2026-11-10 实测：
+# 重建基线 82% 像素变化、下一轮又变回来）。强制离线，空态恒为本地底图，
+# 基线只反映代码而不是跑测时的网络心情。
+os.environ.setdefault("MBDSDR_OFFLINE", "1")
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -39,9 +44,9 @@ sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QImage  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QScrollArea, QTabBar, QWidget,
+    QApplication, QComboBox, QScrollArea, QTabBar, QWidget,
 )
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -167,11 +172,15 @@ def _clear_user_bookmarks(win) -> None:
 
 @pytest.fixture(scope="module", params=SIZES,
                 ids=[f"{w}x{h}" for w, h in SIZES])
-def main_window(request):
+def main_window(request, isolated_profile):
     width, height = request.param
     import tempfile
     tmp_dir = tempfile.mkdtemp(prefix="mbdsdr_ui_baseline_")
     restore = _isolate_environment(tmp_dir)
+    # 先挂 finalizer 再做后续 setup：下面任何一步（含尺寸断言）抛异常时，
+    # 写在 yield 之后的 restore() 都不会执行，HOME/APPDATA/QSettings 会
+    # 漏给同一进程里的后续文件。finalizer 在 setup 失败时也会跑。
+    request.addfinalizer(restore)
     from main_window import MainWindow
     win = MainWindow()
     for t in getattr(win, "_startup_timers", []):
@@ -224,7 +233,6 @@ def main_window(request):
     win.close()
     win.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
-    restore()
 
 
 def test_baseline_environment_is_isolated(main_window):
@@ -253,6 +261,20 @@ def test_window_size_is_run_order_independent(main_window):
     requested = main_window.property("_audit_requested")
     expected = main_window.property("_audit_expected")
     after_show = main_window.property("_audit_actual_after_show")
+    # 窗口尺寸受屏幕可用区收口（main_window._fit_window_to_screen）。屏幕
+    # 放不下请求宽度时 show() 必然落到「屏幕上限或产品最小宽」，这不是
+    # 布局的跑测顺序问题；800x800 的 offscreen 平台就是这种情况。
+    from PySide6.QtGui import QGuiApplication
+    scr = QGuiApplication.primaryScreen()
+    req_w = int(str(requested).split("x")[0])
+    if scr is not None and req_w > scr.availableGeometry().width() * 0.96:
+        avail_w = scr.availableGeometry().width()
+        pytest.skip(
+            f"缺：屏幕可用宽 {avail_w}px 放不下请求宽 {req_w}px（超 96% 上限），"
+            "show() 必然被收口到最小宽｜"
+            "可跑：在可用宽 ≥ 请求宽/0.96 的屏幕上跑；offscreen 平台需换更大的虚拟屏｜"
+            "区分：这是屏幕尺寸不足，不是窗口尺寸漂移——漂移会在够宽的屏上红"
+        )
     assert after_show == expected, (
         f"{requested}: show() 后窗口被撑成 {after_show}，声明尺寸是 "
         f"{expected}；尺寸漂移会让截图按 live 尺寸取基线键并误报缺失")
@@ -294,11 +316,32 @@ def test_request_800_is_clamped_to_declared_1000():
         app.setStyleSheet(app.styleSheet())
         _pump(150)
         win.layout().activate()
-        assert win.minimumWidth() == 1000, (
-            f"产品声明的最小宽度变成 {win.minimumWidth()}；本用例的前提是 1000")
-        assert (win.width(), win.height()) == (1000, 600), (
+        assert win.minimumWidth() >= 860, (
+            f"产品声明的最小宽度 {win.minimumWidth()} 低于地板 860"
+            "（2026-11-07 用户要求界面自适应竖屏/窄屏，旧值 1000 已作废）")
+        # 最小宽不是常量，是派生值：三栏真实下限之和 + 两条分隔条，再夹到
+        # 「不超过屏幕可用宽 94%」的上限（见 main_window.py 的 setMinimumWidth 块）。
+        # 这里锁算式、不锁具体数字——面板最小宽一变，报出来的是「谁把下限顶高了」。
+        _sp = win._main_splitter
+        _cols = [_sp.widget(i).minimumSizeHint().width() for i in range(3)]
+        _need = sum(_cols) + _sp.handleWidth() * 2
+        _cap = int(QGuiApplication.primaryScreen().availableGeometry().width() * 0.94)
+        assert win.minimumWidth() >= min(max(860, _need), _cap), (
+            f"声明最小宽 {win.minimumWidth()} 装不下三栏下限 {_need}"
+            f"（左/中/右 {_cols} + 分隔条 {_sp.handleWidth()}×2，屏幕 94% 上限 {_cap}）："
+            "有面板的最小宽涨了，请查是谁顶高的，不要改这个断言")
+        assert win.minimumWidth() <= max(860, _cap), (
+            f"声明最小宽 {win.minimumWidth()} 超过屏幕可用宽 94%（{_cap}）：会把窗口顶出屏外")
+        # 高度不再是写死的 560/600：三栏 + 频谱 + 瀑布 + 底栏的真实下限是
+        # 680（2026-11-10 用户实指「默认布局显示不全」，把下限抬到内容真需要
+        # 的高度）。这里断言的是「请求值被夹到声明下限」这个行为本身，
+        # 下限取值以产品声明为准，不再硬编码一份会过期的数字。
+        expected_h = win.minimumHeight()
+        assert expected_h >= 600, (
+            f"声明最小高度 {expected_h} 小于 600：窗口底座不该缩到看不清")
+        assert (win.width(), win.height()) == (win.minimumWidth(), expected_h), (
             f"请求 800x600 实际得到 {win.width()}x{win.height()}，"
-            f"应被声明最小尺寸夹成 1000x600")
+            f"应被声明最小尺寸夹成 {win.minimumWidth()}x{expected_h}")
     finally:
         if win is not None:
             try:
@@ -576,11 +619,15 @@ class TestColumnsAndEmptyPanels:
         assert 0.12 <= right / total <= 0.35, f"右栏份额异常: {sizes}"
 
     def test_window_never_shrinks_below_declared_minimum(self, main_window):
-        """请求 800×600 时窗口被最小尺寸钳到 1000×600——这是已拍板的设计，
-        测试锁住「钳位后仍满足全部布局规则」，而不是偷偷跑一个假 800 档。"""
+        """请求 800×600 时窗口被最小尺寸钳到 860×600——这是已拍板的设计，
+        测试锁住「钳位后仍满足全部布局规则」，而不是偷偷跑一个假 800 档。
+
+        2026-11-07：最小宽度 1000 → 860、高度 600 → 560（用户要求竖屏/
+        窄屏可用；死值 1000 会直接把窄屏挡在门外）。
+        """
         requested = main_window.property("_audit_requested")
-        assert main_window.minimumWidth() >= 1000
-        assert main_window.minimumHeight() >= 600
+        assert main_window.minimumWidth() >= 860
+        assert main_window.minimumHeight() >= 560
         assert main_window.width() >= main_window.minimumWidth()
         if requested == "800x600":
             assert (main_window.width(), main_window.height()) != (800, 600), \
@@ -594,9 +641,13 @@ class TestColumnsAndEmptyPanels:
         assert panel.width() <= center.width() + 1
         # 空态也不许把画布撑得比列还宽（画布是空态视觉主体）
         assert panel.canvas.width() <= panel.width()
-        # 地图画布与列表必须落在面板内（此前后者被挤出 13px）
+        # 空态画布不越界；0 行表格应被收起（画布铺满，不再半屏空表格）。
+        # Qt 隐藏控件仍保留最后一次 geometry，故只在可见时验表格几何。
         assert panel.canvas.geometry().right() <= panel.width() + 1
-        assert panel.table.geometry().right() <= panel.width() + 1
+        if panel.table.isVisible():
+            assert panel.table.geometry().right() <= panel.width() + 1
+        else:
+            assert panel.aircraft_count() == 0, "有飞机时表格必须可见"
 
 
 # ---------------------------------------------------------------------------
@@ -728,11 +779,50 @@ def _diff_stats(cur, old):
     return max(diffs), sum(diffs) / len(diffs)
 
 
+def _pin_map_offline(panel) -> None:
+    """把地图面板钉成「离线、无在途请求」的确定态再截图。
+
+    地图是异步网络组件：瓦片缓存冷/热、在途请求多少，会分别画出空白网格、
+    「正在加载地图…」蓝条或「瓦片未加载」红条。三者像素差异极大，于是同一份
+    代码在不同机器/不同缓存状态下会得到不同基线（2026-11-11：同一台机器
+    上一轮全量跑通过、下一轮就 worst=39/mean=23.9，正是预热过的瓦片缓存）。
+    布局锁只看几何，这里统一退到「只有网格和 HUD」这一条稳定分支。
+    """
+    view = getattr(panel, "canvas", panel)   # adsb_map_panel 的地图是 canvas
+    loader = getattr(view, "_loader", None)
+    if loader is None:
+        return
+    if hasattr(loader, "online"):
+        loader.online = False
+    inflight = getattr(loader, "_inflight", None)
+    if isinstance(inflight, set):
+        inflight.clear()
+    for attr in ("ok_count", "fail_count"):
+        if hasattr(loader, attr):
+            setattr(loader, attr, 0)
+    # 本地瓦片缓存（内存 + 磁盘）也要屏蔽：热缓存下地图会画出整片真实底图，
+    # 冷缓存只有网格，两者像素差到 mean=23。顺手把 peek 也钉成"永远没有"。
+    cache = getattr(loader, "cache", None)
+    # 先断掉在途请求的回包：截图窗口里只要有一张瓦片在 _pump 期间回来，画面
+    # 就会从"纯网格"变成"半张底图"，同一份基线时而通过时而差 20（2026-11-11
+    # 连跑两遍复现 4 例交替红绿）。
+    try:
+        loader.blockSignals(True)
+    except RuntimeError:
+        pass
+    if cache is not None and hasattr(cache, "clear_memory"):
+        cache.clear_memory()
+    loader.peek = lambda *a, **k: None
+    view.update()
+    _pump(6)
+
+
 def _panel_image(win, name: str) -> QImage:
     if name == "spectrum":
         _select_left(win, "spectrum")
         return win.spectrum.grab().toImage()
     if name == "adsb_empty":
+        _pin_map_offline(win.adsb_map_panel)
         return win.adsb_map_panel.grab().toImage()
     if name == "freq_readout":
         _select_right(win, "control")
@@ -858,8 +948,9 @@ def test_bottom_dock_height_is_locked():
         for timer in getattr(win, "_startup_timers", []):
             try:
                 timer.stop()
-            except Exception:  # noqa: BLE001 - 停定时器失败不阻断本条断言
-                pass
+            except RuntimeError as exc:  # 仅吞「Qt 对象已删除」这一种；其余异常照抛
+                log.warning("test_ui_layout_locks.py 停启动定时器失败（已删除对象）：%s: %s",
+                            type(exc).__name__, exc)
         win.resize(1000, 600)
         win.show()
         _pump(80)
@@ -875,3 +966,104 @@ def test_bottom_dock_height_is_locked():
         app.sendPostedEvents(None, QEvent.DeferredDelete)
     finally:
         restore()
+
+
+# ---------------------------------------------------------------------------
+# 规则 5：内容会重建的组合框，最小宽不得随「当时塞进去的文本」冻结
+# ---------------------------------------------------------------------------
+# 事故（2026-11-06）：preset_combo 用 AdjustToContentsOnFirstShow，构造时塞了
+# 长占位「（无预设：请用“自动扫台”或手动输入频率）」，最小宽被冻进 292；
+# 之后 clear() 不失效缓存，另一支进程里算出 101，右栏就在 356↔278 两态跳。
+# 同类形态：任何「先有长文案 → 之后 clear()/重建」的下拉都会把首帧的文本宽度
+# 冻成最小宽。修法不是调阈值，而是给与内容无关的稳定宽策略。
+_LONG_ITEM = "（无预设：请用“自动扫台”或手动输入频率）—— 刻意超长的占位说明文本"
+_SHORT_ITEMS = ["2.4 MHz", "1.2 MHz", "3.2 MHz"]
+
+
+def _width_after_cycle(combo: QComboBox) -> tuple[int, int]:
+    """塞长条目 → 清成短条目，返回（长条目时最小宽，清成短条目后最小宽）。"""
+    combo.clear()
+    combo.addItem(_LONG_ITEM)
+    _pump(60)
+    wide = combo.minimumSizeHint().width()
+    combo.clear()
+    for text in _SHORT_ITEMS:
+        combo.addItem(text)
+    _pump(60)
+    return wide, combo.minimumSizeHint().width()
+
+
+@pytest.mark.parametrize("name", ["preset_combo", "bookmark_combo", "sample_rate_combo"])
+def test_control_panel_combo_width_independent_of_item_text(name):
+    """最小宽必须与条目文本无关：长文案撑开后再清成短条目，宽度必须不变。"""
+    from control_panel import ControlPanel
+
+    panel = ControlPanel()
+    panel.show()
+    _pump(80)
+    try:
+        wide, narrow = _width_after_cycle(getattr(panel, name))
+        assert wide == narrow, (
+            "%s 的最小宽随条目文本变化（长条目 %d → 短条目 %d，差 %d）："
+            "又出现了「首帧长文本被冻进 minimumSizeHint」的形态"
+            % (name, wide, narrow, wide - narrow))
+    finally:
+        panel.close()
+        panel.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        _pump(30)
+
+
+@pytest.mark.parametrize("name", ["device_combo", "sr_combo"])
+def test_module_panel_combo_width_independent_of_item_text(name):
+    """模块面板的设备名/采样率档位同样会 clear() 重建，最小宽不得被冻住。"""
+    from module_panel import ModulePanel
+
+    panel = ModulePanel()
+    panel.show()
+    _pump(80)
+    try:
+        wide, narrow = _width_after_cycle(getattr(panel, name))
+        assert wide == narrow, (
+            "%s 的最小宽随条目文本变化（长条目 %d → 短条目 %d，差 %d）"
+            % (name, wide, narrow, wide - narrow))
+    finally:
+        panel.close()
+        panel.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        _pump(30)
+
+
+def test_content_rebuilt_combos_declare_stable_width_policy():
+    """静态清单守卫：会 clear() 重建的 *_combo 必须显式声明与内容无关的宽策略。
+
+    扫描 desktop/control_panel.py 与 desktop/module_panel.py；新增同类下拉时
+    这个用例会直接报出「文件:行 控件名」，逼作者先声明
+    ``AdjustToMinimumContentsLengthWithIcon`` 与 ``setMinimumContentsLength``。
+    """
+    import re
+
+    targets = ("control_panel.py", "module_panel.py")
+    offenders = []
+    for fname in targets:
+        path = os.path.join(_ROOT, "desktop", fname)
+        with open(path, encoding="utf-8") as fh:
+            source = fh.read()
+        lines = source.splitlines()
+        for idx, line in enumerate(lines):
+            match = re.match(
+                r"\s*self\.(\w+_combo)\s*=\s*(QComboBox|_CapabilitySampleRateCombo)\(",
+                line)
+            if not match:
+                continue
+            name = match.group(1)
+            if ("self.%s.clear(" % name) not in source:
+                continue  # 条目固定、从不重建的静态下拉不在本条规则内
+            block = "\n".join(lines[idx:idx + 40])
+            if ("AdjustToMinimumContentsLengthWithIcon" not in block
+                    or "setMinimumContentsLength" not in block):
+                offenders.append("%s:%d %s" % (fname, idx + 1, name))
+    assert not offenders, (
+        "以下会 clear() 重建的组合框没有显式稳定宽策略"
+        "（AdjustToMinimumContentsLengthWithIcon + setMinimumContentsLength）："
+        + "；".join(offenders))

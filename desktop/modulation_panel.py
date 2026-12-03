@@ -19,6 +19,7 @@ from typing import Optional
 import numpy as np
 
 from constants import DEFAULT_SAMPLE_RATE_HZ
+from readouts import format_bandwidth_hz
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -111,6 +112,18 @@ class ModulationPanel(QWidget):
         self._connected = False
         self._worker: Optional[_IdentifyWorker] = None
         self._last = None  # 最近一次识别结果
+        #: 最近一次识别的失败原因。``QThread.finished`` 会在 _on_failed 之后
+        #: 调 _refresh_state，若不留这一份，失败文案会立刻被改写成「就绪」，
+        #: 用户看到的是「点了没反应」而不是「这次没识别成」。
+        self._last_failure: Optional[str] = None
+        #: 最近一次识别的终态文案（成功/失败共用）。失败侧有 _last_failure
+        #: 兜底，成功侧的「识别完成」此前没有保留字段，
+        #: ``QThread.finished`` 触发的 _refresh_state 会把它改写成「就绪」。
+        #: 两者都留，刷新只负责回显，不再产生结论。
+        self._terminal_status: str = ""
+        #: Esc 取消识别：读 IQ/分类那一步不可中断，但结果必须作废，
+        #: 不能让用户按了 Esc 之后又跳出一份"识别完成"。
+        self._cancel_requested = False
         self._build_ui()
         self._refresh_state()
 
@@ -141,6 +154,9 @@ class ModulationPanel(QWidget):
         self.conf_bar = QProgressBar()
         self.conf_bar.setRange(0, 100)
         self.conf_bar.setValue(0)
+        # 没有识别结果时不能显示 "0%"：0% 是一个**测量值**（"识别了但完全没
+        # 把握"），与"还没识别/未连接"是两件事。空态统一显示 "—"。
+        self.conf_bar.setFormat("—")
         conf_row.addWidget(self.conf_bar, stretch=1)
         self.conf_val = QLabel("--")
         conf_row.addWidget(self.conf_val)
@@ -153,10 +169,18 @@ class ModulationPanel(QWidget):
         form.addRow("符号率提示", self.sr_hint_label)
         v.addLayout(form)
 
-        v.addWidget(QLabel("建议解调链（点击应用）:"))
+        v.addWidget(QLabel("建议解调链（点击应用）"))
         self.suggest_list = QListWidget()
-        self.suggest_list.itemDoubleClicked.connect(self._on_apply_clicked)
+        # itemActivated = 双击或回车：键盘用户按回车即可应用建议解调链。
+        self.suggest_list.itemActivated.connect(self._on_apply_clicked)
+        # 空态占位：未识别时右侧是一整块 250px 的无字黑框，看着像加载失败。
+        self.suggest_hint = QLabel("识别成功后在这里列出\n可双击应用的解调链")
+        self.suggest_hint.setObjectName("hintLabel")
+        self.suggest_hint.setAlignment(Qt.AlignCenter)
+        self.suggest_hint.setWordWrap(True)
+        v.addWidget(self.suggest_hint, stretch=1)
         v.addWidget(self.suggest_list, stretch=1)
+        self.suggest_list.setVisible(False)
 
         self.apply_btn = QPushButton("应用该解调链")
         self.apply_btn.setEnabled(False)
@@ -182,21 +206,70 @@ class ModulationPanel(QWidget):
                      and _KERNEL_AVAILABLE)
         working = self._worker is not None and self._worker.isRunning()
         self.identify_btn.setEnabled(ready and not working)
+        if not ready:
+            # 断开后「应用」必须一起置灰：旧识别结果还在，但后端已不在，
+            # 点「应用」只会回一句"已应用解调"——那是假应用。
+            self.apply_btn.setEnabled(False)
         if not _KERNEL_AVAILABLE:
             self.status_label.setText("识别内核不可用")
         elif not ready:
             self.status_label.setText("未连接，无法识别")
         elif working:
-            self.status_label.setText("识别中…")
+            self.status_label.setText("识别中…，请稍候")
+        elif self._last_failure:
+            # 失败文案必须留在明面上：先说没做成什么，再说现在能做什么。
+            self.status_label.setText(self._failure_text())
         else:
-            self.status_label.setText("就绪：对准信号后点「识别信号」")
+            # 终态（识别完成 / 识别没有完成）只在这里回显：
+            # 线程结束后的刷新不得把它改写成「就绪」。
+            self.status_label.setText(
+                self._terminal_status or "就绪：对准信号后点「识别信号」")
+
+    def _failure_text(self) -> str:
+        """失败落地文案（唯一一份，_on_failed 与 _refresh_state 共用）。"""
+        return (f"识别没有完成：{self._last_failure}。"
+                "现在可以：确认设备已连接、调好频率后点「识别信号」重试。")
 
     # ------------------------------------------------------------------ slots
+    def cancel_identify(self) -> bool:
+        """取消进行中的识别；返回 True 表示确有一轮识别被取消。
+
+        QThread 里是同步读 IQ + 分类，无法从外部中断；这里只保证
+        结果作废、按钮立刻恢复，迟到结果不会覆盖「已取消」的结论。
+        """
+        w = self._worker
+        if w is None or not w.isRunning():
+            return False
+        self._cancel_requested = True
+        self._last_failure = None
+        self._terminal_status = "已取消识别（本次结果作废）"
+        self.status_label.setText(self._terminal_status)
+        self.identify_btn.setEnabled(True)
+        return True
+
     def _on_identify_clicked(self):
         if self._worker is not None and self._worker.isRunning():
+            # 已在识别：幂等忽略重复点击，但必须留下可见反馈——
+            # 静默 return 会让用户以为是「点了没反应」。
+            self.status_label.setText("识别中…，请稍候")
             return
-        self.status_label.setText("识别中…")
+        self.status_label.setText("识别中…，请稍候")
+        self._cancel_requested = False  # 新一轮识别，上一轮的取消标记作废
+        self._last_failure = None  # 新一轮识别开始，上一次的失败结论作废
+        self._terminal_status = ""  # 上一轮的终态（含「识别完成」）也作废
         self.identify_btn.setEnabled(False)
+        # 新一轮识别先把上一轮的数字清成 "—"：识别中点着上一条的
+        # 「95% NFM」会被读成当前信号的结果，属于拿旧读数冒充实时。
+        self.conf_bar.setFormat("—")
+        self.conf_bar.setValue(0)
+        self.conf_val.setText("--")
+        self.mod_label.setText("--")
+        self.bw_label.setText("--")
+        self.sr_hint_label.setText("--")
+        self.suggest_list.clear()
+        self.suggest_list.setVisible(False)
+        self.suggest_hint.setVisible(True)
+        self.apply_btn.setEnabled(False)
         self._worker = _IdentifyWorker(self._backend, parent=self)
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
@@ -204,6 +277,11 @@ class ModulationPanel(QWidget):
         self._worker.start()
 
     def _on_done(self, result):
+        if self._cancel_requested:
+            # Esc 已取消：迟到结果作废，不能把卡片重新填成"识别完成"
+            self._cancel_requested = False
+            self.status_label.setText(self._terminal_status)
+            return
         self._last = result
         mod = getattr(result, "modulation", "?")
         conf = float(getattr(result, "confidence", 0.0))
@@ -212,20 +290,34 @@ class ModulationPanel(QWidget):
         suggestions = list(getattr(result, "suggestions", []) or [])
 
         self.mod_label.setText(str(mod))
+        self.conf_bar.setFormat("%p%")
         self.conf_bar.setValue(int(conf * 100))
         self.conf_val.setText(f"{conf*100:.0f}%")
-        self.bw_label.setText(f"{bw/1e3:.1f} kHz" if bw > 0 else "--")
+        self.bw_label.setText(format_bandwidth_hz(bw, zero_text="--"))
         self.sr_hint_label.setText(
             f"{sym/1e3:.1f} kBd" if sym else "--")
         self.suggest_list.clear()
         for s in suggestions:
             self.suggest_list.addItem(QListWidgetItem(str(s)))
+        has_suggest = bool(suggestions)
+        self.suggest_list.setVisible(has_suggest)
+        self.suggest_hint.setVisible(not has_suggest)
         self.apply_btn.setEnabled(True)
-        self.status_label.setText("识别完成")
+        self._last_failure = None
+        self._terminal_status = "识别完成"
+        self.status_label.setText(self._terminal_status)
         self.done.emit(result)
 
     def _on_failed(self, msg: str):
-        self.status_label.setText(msg)
+        if self._cancel_requested:
+            self._cancel_requested = False
+            self.status_label.setText(self._terminal_status)
+            return
+        # 失败必须落地成「看得见的结论 + 可做的下一步」，不能只写进一行
+        # 随后又被 QThread.finished → _refresh_state 覆盖回「就绪」。
+        self._last_failure = str(msg)
+        self._terminal_status = self._failure_text()
+        self.status_label.setText(self._terminal_status)
         self.apply_btn.setEnabled(False)
         self.failed.emit(msg)
 

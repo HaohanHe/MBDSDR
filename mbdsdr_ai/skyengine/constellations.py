@@ -37,12 +37,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from .stars import BRIGHT_STARS, BrightStar
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # 星表扩员 (name, ra_deg, dec_deg, vmag, bv, dist_ly)
@@ -577,8 +580,46 @@ class ConstellationLayer:
             getattr(i, "abbr", None) or getattr(i, "key", "") for i in self.items)
 
 
-def system_ids() -> Tuple[str, str]:
-    return (SYSTEM_IAU, SYSTEM_CHINESE)
+# 中国星官体系的具体实现由 ``skyengine/__init__`` 在两边都导入后注入。
+# constellations 是 xingguan 的基类来源，不能再反向 import xingguan；之前用
+# 函数体内 ``from . import xingguan`` 绕开，依赖并没有消失，只是从模块级图里
+# 消失，环检测器再也数不到。
+_CHINESE_ADAPTER: Optional[Any] = None
+
+
+def bind_chinese_adapter(adapter: Any) -> None:
+    """绑定中国星官体系实现（由 ``skyengine/__init__`` 调用）。
+
+    只接受模块对象，不做任何包装：两套体系各自读自己的数据文件，
+    但对外仍是同一份实现。
+    """
+    global _CHINESE_ADAPTER
+    _CHINESE_ADAPTER = adapter
+
+
+def _chinese_adapter() -> Any:
+    if _CHINESE_ADAPTER is None:
+        raise RuntimeError(
+            "中国星官体系未绑定：请通过 mbdsdr_ai.skyengine 包导入，勿直接 reload 子模块")
+    return _CHINESE_ADAPTER
+
+
+def system_ids() -> Tuple[str, ...]:
+    """所有可用天空文化体系：IAU、中国星官，再加已加载的文件文化包。
+
+    文件包由 ``sky_culture.load_registry`` 统一发现；这里刻意延迟导入，
+    避免 ``sky_culture`` 与 ``constellations`` 在模块级互相 import。单个
+    坏包不应让整个星空视图起不来：记 warning 并跳过，由渲染层报数据不可用。
+    """
+    base = (SYSTEM_IAU, SYSTEM_CHINESE)
+    try:
+        from .sky_culture import load_registry
+        extra = tuple(p.id for p in load_registry() if p.id not in base)
+    except Exception as exc:  # 坏包/缺文件：不阻断主视图
+        logger.warning("多文化天空包加载失败（已跳过）: %s: %s",
+                       type(exc).__name__, exc)
+        extra = ()
+    return base + extra
 
 
 def system_info(system_id: str) -> Dict[str, Any]:
@@ -597,9 +638,25 @@ def system_info(system_id: str) -> Dict[str, Any]:
             "count": len(ds),
         }
     if system_id == SYSTEM_CHINESE:
-        from . import xingguan  # 延迟导入，避免两套体系循环依赖
-        return xingguan.system_info()
-    raise KeyError(f"未知天空文化体系: {system_id!r}")
+        return _chinese_adapter().system_info()
+    try:
+        from .sky_culture import get_pack
+        from .culture_layer import culture_tag
+        pack = get_pack(system_id)
+    except KeyError:
+        raise KeyError(f"未知天空文化体系: {system_id!r}")
+    return {
+        "system_id": pack.id,
+        "display_name_zh": pack.display_name or pack.native_name or pack.id,
+        "display_name_en": pack.meta.get("display_name") or pack.display_name,
+        "tag": culture_tag(pack.id),
+        "source": pack.source,
+        "source_url": pack.source_url,
+        "source_license": pack.license,
+        "lines_are_iau_official": False,
+        "count": len(pack.groups),
+        "region": pack.region,
+    }
 
 
 def constellation_layer(system_id: str) -> ConstellationLayer:
@@ -614,9 +671,21 @@ def constellation_layer(system_id: str) -> ConstellationLayer:
             items=ds.constellations,
         )
     if system_id == SYSTEM_CHINESE:
-        from . import xingguan
-        return xingguan.xingguan_layer()
-    raise KeyError(f"未知天空文化体系: {system_id!r}")
+        return _chinese_adapter().xingguan_layer()
+    try:
+        from .sky_culture import get_pack
+        from .culture_layer import build_group_adapters, culture_tag
+        pack = get_pack(system_id)
+    except KeyError:
+        raise KeyError(f"未知天空文化体系: {system_id!r}")
+    return ConstellationLayer(
+        system_id=pack.id,
+        display_name=pack.display_name or pack.native_name or pack.id,
+        tag=culture_tag(pack.id),
+        source=pack.source,
+        source_license=pack.license,
+        items=build_group_adapters(pack.id),
+    )
 
 
 def overlay_layers(

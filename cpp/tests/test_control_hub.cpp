@@ -636,8 +636,13 @@ void TestControlHub::setSampleRateRejectsOutOfTier() {
     }
 }
 
-// F3 counter-proof: the synthetic/offline backend has no driver readback, so the
-// status must LABEL the rate as a request -- never report it as a readback value.
+// F3 counter-proof: a backend without a driver readback must LABEL the rate as a
+// request -- never pass a request off as a hardware readback. A machine with a
+// real RTL-SDR attached makes the engine open it (readback then EXISTS), so the
+// assertion follows the ACTUAL backend instead of assuming a synthetic one; the
+// readback-less path is pinned deterministically by
+// test_rtl_sdr_tune.cpp:sampleRateReadbackUnavailableIsHonest (fake ops without
+// getSampleRate). Deleting either status field still turns this test red.
 void TestControlHub::sampleRateStatusIsHonestWithoutReadback() {
     SpectrumEngine eng;
     control::ControlHub hub;
@@ -645,9 +650,14 @@ void TestControlHub::sampleRateStatusIsHonestWithoutReadback() {
 
     QJsonObject s = parseObj(hub.execute("get_status", {}));
     QVERIFY(s.value("ok").toBool());
-    QCOMPARE(s.value("sample_rate_readback_available").toBool(), false);
-    QCOMPARE(s.value("sample_rate_status").toString(),
-             QStringLiteral("采样率=请求值，硬件读回不可用"));
+    const QString note = s.value("sample_rate_status").toString();
+    if (s.value("sample_rate_readback_available").toBool()) {
+        // Real device: the note must carry the device value, never the request.
+        QVERIFY2(note.contains(QStringLiteral("硬件读回")), note.toUtf8().constData());
+        QVERIFY2(!note.contains(QStringLiteral("请求值")), note.toUtf8().constData());
+    } else {
+        QCOMPARE(note, QStringLiteral("采样率=请求值，硬件读回不可用"));
+    }
     QVERIFY(!s.contains("sample_rate_error"));
 }
 
@@ -1039,8 +1049,11 @@ void TestControlHub::bookmarksPersistToQSettings() {
     const int countBefore =
         parseObj(hub.execute("list_bookmarks", {})).value("count").toInt();
 
+    // 8 kHz deliberately differs from NFM's 12.5 kHz default: tuning this
+    // bookmark must restore the stored bandwidth, not leave the mode default.
     QJsonObject r = parseObj(hub.execute("add_bookmark",
-        {{"freq_hz", 144.5e6}, {"name", QStringLiteral("测试台")}, {"mode", "NFM"}}));
+        {{"freq_hz", 144.5e6}, {"name", QStringLiteral("测试台")}, {"mode", "NFM"},
+         {"bandwidth_hz", 8000.0}}));
     QVERIFY2(r.value("ok").toBool(), r.value("error").toString().toUtf8().constData());
     const int idx = r.value("index").toInt();
 
@@ -1060,8 +1073,13 @@ void TestControlHub::bookmarksPersistToQSettings() {
     r = parseObj(hub.execute("tune_to_bookmark", {{"index", idx}}));
     QVERIFY(r.value("ok").toBool());
     QCOMPARE(r.value("freq_hz").toDouble(), 144.5e6);
+    QCOMPARE(r.value("bandwidth_hz").toDouble(), 8000.0);
     QCOMPARE(parseObj(hub.execute("get_frequency", {})).value("frequency_hz").toDouble(),
              144.5e6);
+    // Order mode -> bandwidth -> tune: the stored 8 kHz survives the NFM mode
+    // switch (setMode would otherwise reset it to the 12.5 kHz default).
+    QCOMPARE(eng.demodMode(), QString("NFM"));
+    QCOMPARE(eng.bandwidth(), 8000.0);
 
     // delete_bookmark removes it (explicit confirm=true required since D3-7).
     r = parseObj(hub.execute("delete_bookmark", {{"index", idx}, {"confirm", true}}));
@@ -1362,6 +1380,13 @@ void TestControlHub::capabilitiesAndRecordingStateReadBack() {
     QVERIFY(c.value("tunable_max_hz").isDouble());
     QVERIFY(c.value("sample_rate_min_hz").isDouble());
     QVERIFY(c.value("sample_rate_max_hz").isDouble());
+    // get_capabilities must WIRE the device-range-derived option list, not just
+    // expose the raw min/max. With no hardware the list is empty AND the status
+    // says why -- an empty array alone would read as "zero supported rates".
+    QVERIFY(c.value("sample_rate_options_hz").isArray());
+    QCOMPARE(c.value("sample_rate_options_hz").toArray().size(), 0);
+    QCOMPARE(c.value("sample_rate_options_status").toString(),
+             QStringLiteral("no_device"));
     QVERIFY2(c.value("provenance").toString().contains(QStringLiteral("测试信号")),
              qPrintable("test source must be labelled, got: " +
                         c.value("provenance").toString()));

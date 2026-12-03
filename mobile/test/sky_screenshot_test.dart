@@ -21,6 +21,8 @@ import 'package:mbdsdr_mobile/services/tle_client.dart';
 
 class _DeniedLocation implements LocationService {
   @override
+  Stream<void> get stationUnavailableStream => const Stream<void>.empty();
+  @override
   LocationStatus get status => LocationStatus.deniedForever;
   @override
   Station? get station => null;

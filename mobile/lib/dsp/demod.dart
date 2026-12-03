@@ -22,9 +22,18 @@ abstract class FmDemod {
   /// 处理一段复采样，返回单声道音频浮点。
   Float32List process(Float64x2List iq);
 
-  /// 正交鉴频：输入复序列 → 瞬时相位差分（弧度）。
-  Float64List _discriminate(Float64x2List x) {
-    final out = Float64List(x.length);
+  /// 正交鉴频：输入复序列 → 瞬时相位差分，归一到 [-1, 1]。
+  ///
+  /// 原始鉴频输出是「弧度/样点」（atan2 值域 ±π），而下游
+  /// `floatTo16BitPcm` 的契约是 [-1, 1] 归一化样本。不归一化会把 ±π
+  /// 直接送进 16-bit 满量程：模拟器实测 25 s 真实记录中 **39% 样本贴
+  /// 在 ±32767**（其中 -32767 出现 24.9 万次），属静默削顶失真。
+  /// 这里统一除以 π（物理最大相位差），两种解调模式共用同一出口。
+  ///
+  /// 返回 Float32List 直接作为音频帧：省掉「Float64 计算 → 再建一份
+  /// Float32」的整块拷贝（每块最多 3 万个样本、每秒数十块）。
+  Float32List _discriminate(Float64x2List x) {
+    final out = Float32List(x.length);
     for (var n = 0; n < x.length; n++) {
       final cur = x[n];
       final p = _prev;
@@ -33,7 +42,7 @@ abstract class FmDemod {
       } else {
         final cross = cur.x * p.y - cur.y * p.x;
         final dot = cur.x * p.x + cur.y * p.y;
-        out[n] = math.atan2(cross, dot);
+        out[n] = math.atan2(cross, dot) / math.pi;
       }
       _prev = cur;
     }
@@ -43,7 +52,8 @@ abstract class FmDemod {
 
 /// 窄带 FM 解调（对讲机/业余段，12.5kHz 信道）。
 ///
-/// 本版 NFM 不启用去加重（业余段通常无需）；鉴频结果直接输出。
+/// 本版 NFM 不启用去加重（业余段通常无需）；鉴频输出已归一到 [-1, 1]
+/// （除以 π），因此 12.5 kHz 信道内 6.25 kHz 频偏约对应 0.25 满量程。
 class NfmDemod extends FmDemod {
   final Channelizer _chan;
 
@@ -60,9 +70,8 @@ class NfmDemod extends FmDemod {
   @override
   Float32List process(Float64x2List iq) {
     final channelized = _chan.process(iq);
-    final freq = _discriminate(channelized);
-    // NFM 不强制去加重；直接输出鉴频结果（弧度/样点）。
-    return Float32List.fromList(freq);
+    // NFM 不强制去加重；鉴频结果已归一到 [-1, 1]，直接作为音频帧返回。
+    return _discriminate(channelized);
   }
 }
 
@@ -112,15 +121,19 @@ class WfmDemod extends FmDemod {
     final freq = _discriminate(channelized);
 
     // 75µs RC 去加重（单极点低通）：y[n] = y[n-1] + α(x[n]-y[n-1])。
-    final audio = <double>[];
+    // 预分配输出，避免逐样本 List.add 的扩容与装箱（旧实现每次 append
+    // 都可能触发 growable 列表扩容，256k/s 下是持续的 GC 压力）。
+    final cap = freq.length ~/ _finalDecimation + 2;
+    final audio = Float32List(cap);
+    var written = 0;
     for (var n = 0; n < freq.length; n++) {
       _deemphState += _deemphAlpha * (freq[n] - _deemphState);
       // 第二级整数抽取到 ~48k。去加重本身是低通，兼作抗混叠。
       if (_finalCount == 0) {
-        audio.add(_deemphState);
+        audio[written++] = _deemphState;
       }
       _finalCount = (_finalCount + 1) % _finalDecimation;
     }
-    return Float32List.fromList(audio);
+    return written == cap ? audio : Float32List.sublistView(audio, 0, written);
   }
 }

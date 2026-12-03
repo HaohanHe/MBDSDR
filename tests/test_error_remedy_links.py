@@ -130,6 +130,26 @@ def test_codes_without_entry_have_no_link(qapp):
     box.deleteLater()
 
 
+def test_decoder_not_streamable_remedy_is_actionable():
+    """P0-03 新增的 decoder_not_streamable 必须有可点的下一步。
+
+    AI 步骤卡失败时直接显示 ``错误 {code}``，用户看到码却无条目 = 看得见
+    的错没人解释。下一步必须点到真控件：顶栏「回放」、以及仅有的两个
+    流式入口面板「ADS-B 航路」「APRS 数据包」。
+    """
+    from troubleshooting import CODE_NEXT_STEPS, build_remedies, validate_remedies
+    code = "decoder_not_streamable"
+    remedy = error_remedy.remedy_for_code(code)
+    assert remedy is not None, "AI 步骤卡会显示该 code，却没有「怎么办」条目"
+    assert remedy.symptom == ERRORS[code].message
+    assert remedy.cause == ERRORS[code].meaning
+    assert remedy.next_step == CODE_NEXT_STEPS[code]
+    for ref in ("「回放」", "「ADS-B 航路」", "「APRS 数据包」"):
+        assert ref in remedy.next_step, f"下一步没点到 {ref}：{remedy.next_step}"
+    assert validate_remedies([remedy]) == []
+    assert any(r.code == code for r in build_remedies())
+
+
 def test_status_link_shows_and_opens_help_at_code(qapp, monkeypatch):
     from PySide6.QtWidgets import QStatusBar
     opened = []
@@ -150,6 +170,100 @@ def test_status_link_shows_and_opens_help_at_code(qapp, monkeypatch):
     label.clear_code()
     assert label.isHidden()
     bar.deleteLater()
+
+
+def test_status_link_is_keyboard_reachable_and_enter_opens(qapp, monkeypatch):
+    """红线：不碰鼠标也能打开「查看怎么办」。
+
+    改回 ``Qt.LinksAccessibleByMouse`` 时第一条断言红（链接不在 Tab 链上 /
+    不认键盘）；删掉 ``keyPressEvent`` 里的 Enter 分支时第二条红（回车没反应）。
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QStatusBar
+
+    opened = []
+    monkeypatch.setattr(error_remedy, "open_remedy",
+                        lambda parent, code: opened.append(code) or True)
+
+    bar = QStatusBar()
+    label = error_remedy.build_link_label(bar)
+    bar.addPermanentWidget(label)
+    bar.show()
+    assert label.set_code("device_busy") is True
+    qapp.processEvents()
+
+    # 1) 键盘可达：链接声明键盘可激活，标签本身能进 Tab 链
+    assert label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard, \
+        "链接只允许鼠标：键盘用户看得见却点不开"
+    assert label.focusPolicy() & Qt.TabFocus, "标签不在 Tab 链上"
+
+    # 2) 回车 = 点击：焦点落到链接后按 Return 必须触发
+    label.setFocus(Qt.OtherFocusReason)
+    qapp.processEvents()
+    assert bar.focusWidget() is label, "焦点没落到链接上"
+    QTest.keyClick(label, Qt.Key_Return)
+    qapp.processEvents()
+    assert opened == ["device_busy"], f"回车没打开「怎么办」: {opened}"
+
+    # 没有条目的 code 不得凭回车凭空打开
+    label.clear_code()
+    QTest.keyClick(label, Qt.Key_Return)
+    qapp.processEvents()
+    assert opened == ["device_busy"]
+    bar.deleteLater()
+
+
+def test_diagnostics_link_keyboard_and_click(qapp):
+    """「查看诊断」与「查看怎么办」共用一套键盘路径：Tab 可达、回车即开。"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QStatusBar
+
+    opened = []
+    bar = QStatusBar()
+    label = error_remedy.build_diagnostics_link(bar)
+    bar.addPermanentWidget(label)
+    bar.show()
+    assert label.isHidden()
+
+    label.set_diagnostics(lambda: opened.append("open"))
+    qapp.processEvents()
+    assert not label.isHidden()
+    assert "查看诊断" in label.text()
+    assert label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard
+    assert label.focusPolicy() & Qt.TabFocus
+
+    label.setFocus(Qt.OtherFocusReason)
+    qapp.processEvents()
+    QTest.keyClick(label, Qt.Key_Return)
+    qapp.processEvents()
+    assert opened == ["open"], f"回车没打开诊断页: {opened}"
+
+    label.linkActivated.emit("diagnostics:open")
+    assert opened == ["open", "open"], "鼠标点击路径没打开诊断页"
+    bar.deleteLater()
+
+
+def test_persistence_error_status_offers_diagnostics(
+        qapp, isolated_profile, monkeypatch):
+    """持久化错误 → 状态栏 + 「查看诊断」；普通消息一到链接就消失。"""
+    from main_window import MainWindow
+
+    win = MainWindow()
+    opened = []
+    monkeypatch.setattr(win, "_show_diagnostics_panel",
+                        lambda: opened.append(True))
+
+    win._show_persistence_error_status("收藏写入失败：磁盘已满", 6000)
+    assert not win._diagnostics_link.isHidden(), "持久化错误没有诊断入口"
+    assert "查看诊断" in win._diagnostics_link.text()
+    win._diagnostics_link.linkActivated.emit("diagnostics:open")
+    assert opened == [True], "链接没有打开诊断页"
+
+    win.statusBar().showMessage("已连接", 1000)
+    assert win._diagnostics_link.isHidden(), "普通消息没有清掉旧链接"
+    win.close()
 
 
 def test_dialog_link_keeps_buttons_and_default_focus(qapp):
@@ -225,15 +339,19 @@ def test_connect_and_record_dir_classification():
         "No module named 'SoapySDR'") == "missing_dependency"
     assert error_remedy.classify_connect_error(
         "[Errno 111] Connection refused") == "network_unreachable"
+    # EACCES（libusb ACCESS / errno 13）优先于同串里的泛化 "busy"：
+    # 权限不足要改系统设置，判成占用会让用户去关别人的程序。
     assert error_remedy.classify_connect_error(
-        "LIBUSB_ERROR_ACCESS device busy") == "device_busy"
+        "LIBUSB_ERROR_ACCESS device busy") == "usb_permission"
+    assert error_remedy.classify_connect_error(
+        "Resource busy: device is used by another program") == "device_busy"
     assert error_remedy.classify_connect_error(
         "No devices found") == "device_not_found"
     assert error_remedy.classify_connect_error(
         "librtlsdr.dll not found") == "driver_not_found"
-    # 权限不足在 error_catalog 里没有独立条目 → 不出链接（None）
+    # 权限不足现在有独立条目，补救链接指向 udev/WinUSB 而不是「设备被占用」
     assert error_remedy.classify_connect_error(
-        "permission denied") is None
+        "permission denied") == "usb_permission"
 
     assert error_remedy.classify_record_dir_error(
         "No space left on device") == "disk_full"

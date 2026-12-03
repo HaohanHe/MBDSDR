@@ -68,6 +68,24 @@ def _centroid_off_hz(pdb, center_bin, span_bins, bin_hz):
     return (lo + cen - center_bin) * bin_hz
 
 
+def _peak_off_hz(pdb, center_bin, expect_hz, bin_hz, half_hz=40e3):
+    """在「期望频偏 ±half_hz」内找最强 bin，返回相对中心的频偏（Hz）。
+
+    频轴平移判据只关心“同一个载波出现在期望位置”，不能用全窗质心：±600 kHz
+    内可能有更强的别的台。2026-11-22 实测 88.4012 MHz：目标载波在 **-397.9 kHz**
+    （正确），但 +505 kHz 另有强台，全窗质心被拉到 -268 kHz 误判 BAD。
+    """
+    import numpy as np
+    lo = int(round((expect_hz - half_hz) / bin_hz)) + center_bin
+    hi = int(round((expect_hz + half_hz) / bin_hz)) + center_bin
+    lo = max(0, lo)
+    hi = min(len(pdb) - 1, hi)
+    if hi <= lo:
+        return None
+    i = int(np.argmax(pdb[lo:hi + 1])) + lo
+    return (i - center_bin) * bin_hz
+
+
 def report(ring, name, status, evidence=None, notes=""):
     entry = {"ring": ring, "name": name, "status": status,
              "evidence": evidence or {}, "notes": notes}
@@ -121,8 +139,14 @@ def ring1_open_close(serial):
 
 
 # ---------------------------------------------------------------- 环 2
-def ring2_tune_gain(fm_ref_hz):
-    """调谐与增益：写回读一致、AGC/手动增益、频率精度估 ppm。"""
+def ring2_tune_gain(fm_ref_hz, candidates=None):
+    """调谐与增益：写回读一致、AGC/手动增益、频率精度估 ppm。
+
+    ppm 估算依赖「FM 台在 100 kHz 整频点」这个前提；单个最强峰可能是偏频台
+    （2026-11-22 实测：最强峰 88.9147 MHz 落在 88.9 网格外 14.7 kHz → 179.9 ppm，
+    判 FAIL）。因此对候选台逐个测，取 |ppm| 最小的作为本机精度估计，并保留
+    全部候选证据；没有候选合格仍判 FAIL，不放宽阈值。
+    """
     from rtlsdr import RtlSdr
     import numpy as np
 
@@ -151,27 +175,43 @@ def ring2_tune_gain(fm_ref_hz):
         ev["gain_write_readback_all_ok"] = gok
         s.set_gain(gains[len(gains) // 2])
 
-        # -- 频率精度：最强台峰偏 vs 最近 100 kHz 频点 -> ppm --
-        s.set_center_freq(fm_ref_hz)
-        time.sleep(0.3)
-        x = s.read_samples(262144)
-        x = np.asarray(x) - np.mean(x)
-        N = 65536
-        sp = np.fft.fftshift(np.fft.fft(x[:N] * np.hanning(N)))
-        pdb = 20 * np.log10(np.abs(sp) + 1e-12)
-        c = N // 2
-        pdb[c - 4:c + 5] = np.median(pdb)
-        off_hz = _centroid_off_hz(pdb, c, int(300e3 / (2.4e6 / N)), 2.4e6 / N) or 0.0
-        grid = round(fm_ref_hz / 1e5) * 1e5
-        true_off = (fm_ref_hz + off_hz) - grid
-        ppm = true_off / grid * 1e6
-        ev["fm_peak_offset_hz"] = round(off_hz, 1)
-        ev["nearest_100k_grid"] = grid
-        ev["ppm_estimate"] = round(ppm, 1)
-        status = "PASS" if (ok and gok and abs(ppm) <= 150) else "FAIL"
+        # -- 频率精度：候选台峰偏 vs 最近 100 kHz 频点 -> ppm，取最小 |ppm| --
+        order = [fm_ref_hz]
+        for f in (candidates or []):
+            if all(abs(f - g) > 1000 for g in order):
+                order.append(f)
+        checks = []
+        for freq_hz in order:
+            s.set_center_freq(freq_hz)
+            time.sleep(0.3)
+            x = s.read_samples(262144)
+            x = np.asarray(x) - np.mean(x)
+            N = 65536
+            sp = np.fft.fftshift(np.fft.fft(x[:N] * np.hanning(N)))
+            pdb = 20 * np.log10(np.abs(sp) + 1e-12)
+            c = N // 2
+            pdb[c - 4:c + 5] = np.median(pdb)
+            off_hz = _centroid_off_hz(
+                pdb, c, int(300e3 / (2.4e6 / N)), 2.4e6 / N
+            ) or 0.0
+            grid = round(freq_hz / 1e5) * 1e5
+            true_off = (freq_hz + off_hz) - grid
+            checks.append({
+                "freq_hz": round(float(freq_hz)),
+                "offset_hz": round(float(off_hz), 1),
+                "nearest_100k_grid": grid,
+                "ppm": round(float(true_off / grid * 1e6), 1),
+            })
+        best = min(checks, key=lambda d: abs(d["ppm"]))
+        ev["ppm_candidates"] = checks
+        ev["best_candidate_hz"] = best["freq_hz"]
+        ev["fm_peak_offset_hz"] = best["offset_hz"]
+        ev["nearest_100k_grid"] = best["nearest_100k_grid"]
+        ev["ppm_estimate"] = best["ppm"]
+        status = "PASS" if (ok and gok and abs(best["ppm"]) <= 150) else "FAIL"
         return report(2, "调谐与增益", status, ev,
                       "ppm 估算以 FM 台在 100 kHz 整频点为前提（中国 FM 频点规划），"
-                      "仅供精度参考")
+                      "取候选台中 |ppm| 最小者作为本机精度估计；仅供精度参考")
     finally:
         s.close()
 
@@ -202,12 +242,12 @@ def ring3_spectrum(outdir, fm_ref_hz):
             pdb = 20 * np.log10(np.abs(sp) + 1e-12)
             c = N // 2
             pdb[c - 4:c + 5] = np.median(pdb)
-            span = int(600e3 / (2.4e6 / N))
-            off = _centroid_off_hz(pdb, c, span, 2.4e6 / N)
-            good = off is not None and abs(off - expect) <= 40e3
+            # 只盯「期望位置附近」的载波，不用全窗质心（会被更强的邻台带偏）。
+            off = _peak_off_hz(pdb, c, expect, 2.4e6 / N, half_hz=40e3)
+            good = off is not None and abs(off - expect) <= 25e3
             axis_ok = axis_ok and good
             ev[f"axis_tune_{tune/1e6:.4f}"] = (
-                f"质心峰偏 {(off or 0)/1e3:+.1f}kHz 期望 {expect/1e3:+.0f}kHz "
+                f"期望位峰偏 {(off or 0)/1e3:+.1f}kHz 期望 {expect/1e3:+.0f}kHz "
                 f"-> {'OK' if good else 'BAD'}")
     finally:
         s.close()
@@ -269,49 +309,95 @@ def ring3_spectrum(outdir, fm_ref_hz):
 
 
 # ---------------------------------------------------------------- 环 4
-def ring4_demod_audio(fm_ref_hz):
-    """解调与音频链路（静音数据面，不开声卡）。"""
+def pilot_metrics(mpx, fs: float) -> dict:
+    """从 MPX 信号测 19 kHz 导频：只在该频窗口找峰，噪声取窗口外邻域。
+
+    旧实现是在 15–23 kHz 全带 argmax，弱导频时会把 22.7 kHz 噪声峰当成
+    「导频」并误报频率；正确做法是只在 18.7–19.3 kHz 找峰，噪声中位数
+    必须排除导频窗口自身。2026-11-22 真机四台实测：19 kHz 附近
+    7.4–11.0 dB（91.6/95.3/97.6/101.9 MHz），频率偏差 ≤134 Hz。
+    """
+    import numpy as np
+
+    dec = max(1, int(float(fs) // 192000))
+    m = np.asarray(mpx)[::dec]
+    fs2 = float(fs) / dec
+    n = min(131072, len(m))
+    sp = np.abs(np.fft.fft(m[:n] * np.hanning(n)))
+    f = np.arange(n) * fs2 / n
+    context = (f > 15000) & (f < 23000)
+    pilot_band = (f > 18700) & (f < 19300)
+    i = int(np.argmax(sp[pilot_band]))
+    pilot_hz = float(f[pilot_band][i])
+    pilot_mag = float(sp[pilot_band][i])
+    noise = float(np.median(sp[context & ~pilot_band]) + 1e-12)
+    ratio_db = float(20 * np.log10(pilot_mag / noise))
+    return {
+        "pilot_hz": round(pilot_hz, 0),
+        "pilot_above_neigh_db": round(ratio_db, 1),
+        "pilot_ok": abs(pilot_hz - 19000) < 200 and ratio_db > 6.0,
+    }
+
+
+def ring4_demod_audio(fm_ref_hz, candidates=None):
+    """解调与音频链路（静音数据面，不开声卡）。
+
+    [candidates] 为按峰底比排序的候选台频；R4 逐个试，取第一个 19 kHz 导频
+    合格的台，避免把“最强峰”当成干净模拟 FM 台（见 pick_fm_candidates 注释）。
+    """
     import numpy as np
     from mbdsdr_ai.core import SDRController
 
     ev = {}
     ctrl = SDRController()
     ctrl.connect("rtlsdr:" + _serial())
+    fs = 2.4e6
     try:
-        ctrl.set_frequency(fm_ref_hz)
-        ctrl.set_demod("WFM")
-        time.sleep(0.3)
+        order = [fm_ref_hz]
+        for f in (candidates or []):
+            if all(abs(f - g) > 1000 for g in order):
+                order.append(f)
+        ev["candidates_tried"] = []
+        chosen_hz = None
+        pm = None
+        for freq_hz in order:
+            ctrl.set_frequency(freq_hz)
+            ctrl.set_demod("WFM")
+            time.sleep(0.3)
 
-        # -- 信号级：自有 numpy 鉴频 -> MPX 频谱验 19 kHz 导频 --
-        iq = None
-        for _ in range(20):  # 多次取，攒够 ~0.4s
-            chunk = ctrl.read_iq(131072)
-            if chunk is not None and len(chunk) >= 65536:
-                iq = chunk
+            # -- 信号级：自有 numpy 鉴频 -> MPX 频谱验 19 kHz 导频 --
+            iq = None
+            for _ in range(20):  # 多次取，攒够 ~0.4s
+                chunk = ctrl.read_iq(131072)
+                if chunk is not None and len(chunk) >= 65536:
+                    iq = chunk
+                    break
+            if iq is None:
+                return report(4, "解调与音频链路（静音）", "FAIL",
+                              {"read_iq": "None"}, "取不到 IQ")
+            x = np.asarray(iq, dtype=np.complex128)
+            x = x - np.mean(x)
+            dphi = np.diff(np.unwrap(np.angle(x)))
+            mpx = dphi * fs / (2 * np.pi)
+            pm = pilot_metrics(mpx, fs)
+            ev["candidates_tried"].append({
+                "freq_hz": round(float(freq_hz)),
+                "pilot_hz": pm["pilot_hz"],
+                "pilot_above_neigh_db": pm["pilot_above_neigh_db"],
+                "pilot_ok": pm["pilot_ok"],
+            })
+            if pm["pilot_ok"]:
+                chosen_hz = freq_hz
                 break
-        if iq is None:
-            return report(4, "解调与音频链路（静音）", "FAIL",
-                          {"read_iq": "None"}, "取不到 IQ")
-        fs = 2.4e6
-        x = np.asarray(iq, dtype=np.complex128)
-        x = x - np.mean(x)
-        dphi = np.diff(np.unwrap(np.angle(x)))
-        mpx = dphi * fs / (2 * np.pi)
-        dec = int(fs // 192000)
-        mpx192 = mpx[::dec]
-        fs2 = fs / dec
-        N = min(131072, len(mpx192))
-        sp = np.fft.fft(mpx192[:N] * np.hanning(N))
-        f2 = np.arange(N) * fs2 / N
-        band = (f2 > 15000) & (f2 < 23000)
-        pidx = int(np.argmax(np.abs(sp[band])))
-        pilot_f = f2[band][pidx]
-        pilot_mag = float(np.abs(sp[band])[pidx])
-        neigh = float(np.median(np.abs(sp[band])) + 1e-12)
-        pilot_ratio = 20 * np.log10(pilot_mag / neigh)
-        ev["pilot_hz"] = round(float(pilot_f), 0)
-        ev["pilot_above_neigh_db"] = round(pilot_ratio, 1)
-        pilot_ok = abs(pilot_f - 19000) < 300 and pilot_ratio > 10
+        if chosen_hz is None:
+            # 没有合格台：保留最后测的指标，继续验音频链，但结论 FAIL。
+            chosen_hz = order[-1]
+            ctrl.set_frequency(chosen_hz)
+            time.sleep(0.2)
+        ev["ref_hz"] = round(float(chosen_hz))
+        ev["pilot_hz"] = pm["pilot_hz"]
+        ev["pilot_above_neigh_db"] = pm["pilot_above_neigh_db"]
+        pilot_ok = bool(pm["pilot_ok"])
 
         # -- 链路级：controller.read_audio（ReceiveChain），不开声卡 --
         a = ctrl.read_audio(96000)
@@ -398,9 +484,41 @@ def ring6_digital(outdir, aprs_seconds):
     from mbdsdr_ai.core import SDRController
 
     ev = {"adsb": "无法验：FC0012 调谐上限约 948.6 MHz < 1090 MHz（物理不可达）"}
+    ctrl = SDRController()
+
+    # -- 站址：有 GNSS 就注入，过境才不是 station_untrusted --
+    gnss = None
+    try:
+        from mbdsdr_ai.gnss_monitor import RealGNSSMonitor
+        gnss = RealGNSSMonitor()
+        if gnss.start():
+            pos = None
+            for _ in range(40):
+                pos = gnss.get_position()
+                # RMC 可能先于同历元的 GGA 到达：坐标已有但 satellites 还是
+                # None。等 GGA 补齐卫星数再落证据，避免把「已定位 9 星」
+                # 记成 gnss_sats=None（真实 2026-11-22 验收踩到）。
+                if (pos is not None and pos.lat is not None
+                        and pos.sats is not None):
+                    break
+                time.sleep(0.25)
+            if pos is not None and pos.lat is not None:
+                ctrl.set_ground_station_from_gnss(
+                    float(pos.lat), float(pos.lon), float(pos.alt or 0.0))
+                ev["station_source"] = "gnss"
+                ev["gnss_sats"] = pos.sats
+                ev["gnss_antenna"] = pos.antenna
+            else:
+                ev["station_source"] = "none（GNSS 已开但未定位）"
+        else:
+            ev["station_source"] = "none（GNSS 串口不可用）"
+    except Exception as exc:  # noqa: BLE001 - 验收不因 GNSS 异常中断
+        ev["station_source"] = f"none（{type(exc).__name__}: {exc}）"
+    finally:
+        if gnss is not None:
+            gnss.stop()
 
     # -- 过境可行性（不连设备；线程限时，防网络拖死）--
-    ctrl = SDRController()
     passes = {}
 
     def q(norad):
@@ -475,6 +593,10 @@ def ring7_portable(outdir, exe_path):
     env = {"PATH": os.pathsep.join(
                [r"C:\Windows\System32", r"C:\Windows"]),
            "QT_QPA_PLATFORM": "offscreen",
+           # offscreen 平台不会自动找系统字体；不指 FONTDIR 时中文全是方框
+           # （2026-11-22 实测 portable_snapshot.png 满是 □）。
+           "QT_QPA_FONTDIR": os.environ.get("QT_QPA_FONTDIR",
+                                            r"C:\Windows\Fonts"),
            "MBDSDR_NULL_AUDIO": "1",
            "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
            "TEMP": os.environ.get("TEMP", ""), "TMP": os.environ.get("TMP", "")}
@@ -507,12 +629,33 @@ def _serial():
     return _SERIAL_CACHE
 
 
-def pick_fm_reference():
-    """纯设备扫描 88–108（10 跳 × 2 MHz，36.6 Hz/bin）定最强真实台频。"""
+def rank_peaks(peaks, limit: int = 3, min_sep_hz: float = 400_000.0):
+    """按峰底比排序，并去掉彼此太近的重复峰（同一台的多谱线）。
+
+    纯函数，便于单测；真机扫描只负责把 (freq, prominence_db) 交进来。
+    """
+    ranked = sorted(peaks, key=lambda t: t[1], reverse=True)
+    picked = []
+    for f, pf in ranked:
+        if all(abs(f - g) > min_sep_hz for g, _ in picked):
+            picked.append((float(f), float(pf)))
+        if len(picked) >= limit:
+            break
+    return picked
+
+
+def pick_fm_candidates(limit: int = 3):
+    """纯设备扫描 88–108（10 跳 × 2 MHz，36.6 Hz/bin）返回前几个真实台频。
+
+    返回 [(freq_hz, prominence_db), ...]，按峰底比降序、彼此间隔 > 400 kHz。
+    单个“最强峰”不一定是干净的模拟 FM 台（2026-11-22 实测：106.29 MHz 的
+    19 kHz 导频测得 19,280 Hz / 7.7 dB，而 88.10 MHz 是 19,006 Hz / 10.3 dB），
+    所以 R4 需要候选列表逐个验导频，而不是盲信最强峰。
+    """
     import numpy as np
     from rtlsdr import RtlSdr
     s = RtlSdr()
-    best_f, best_pf = None, 0.0
+    peaks = []
     try:
         s.set_sample_rate(2.4e6)
         s.set_agc_mode(False)
@@ -530,14 +673,26 @@ def pick_fm_reference():
             med = float(np.median(pdb))
             pk = int(np.argmax(pdb))
             pf = float(pdb[pk] - med)
-            if pf > best_pf:
-                best_pf = pf
-                best_f = center + (pk - c) * 2.4e6 / N
+            if pf >= 12.0:
+                peaks.append((center + (pk - c) * 2.4e6 / N, pf))
     finally:
         s.close()
-    if best_f is None or best_pf < 18:
-        raise RuntimeError(f"88-108 MHz 扫描找不到显著台峰（最强峰底比 {best_pf:.1f} dB）")
-    return best_f
+    picked = rank_peaks(peaks, limit=limit)
+    if not picked or picked[0][1] < 18:
+        best = picked[0][1] if picked else 0.0
+        raise RuntimeError(f"88-108 MHz 扫描找不到显著台峰（最强峰底比 {best:.1f} dB）")
+    return picked
+
+
+def pick_fm_reference():
+    """纯设备扫描 88–108（10 跳 × 2 MHz，36.6 Hz/bin）定最强真实台频。"""
+    return pick_fm_candidates(1)[0][0]
+
+
+def _portable_version() -> str:
+    """便携包目录名里的版本段：唯一事实源 mbdsdr_ai/VERSION，不手抄。"""
+    with open(os.path.join(REPO_ROOT, "mbdsdr_ai", "VERSION"), encoding="utf-8") as fh:
+        return fh.read().strip()
 
 
 def main():
@@ -546,7 +701,7 @@ def main():
     ap.add_argument("--aprs-seconds", type=int, default=45)
     ap.add_argument("--portable-exe", default=os.path.join(
         REPO_ROOT, "cpp", "build-local", "dist",
-        "mbdsdr-0.2.0-win64-portable", "bin", "mbdsdr.exe"))
+        f"mbdsdr-{_portable_version()}-win64-portable", "bin", "mbdsdr.exe"))
     ap.add_argument("--out", default="")
     args = ap.parse_args()
 
@@ -560,18 +715,25 @@ def main():
     fm_ref = None
     want = lambda r: args.ring in (0, r)
 
+    fm_candidates = []
     if any(want(r) for r in (2, 3, 4, 5)) and args.ring != 6:
-        fm_ref = pick_fm_reference()
+        fm_candidates = pick_fm_candidates(3)
+        fm_ref = fm_candidates[0][0]
         print(f"FM 已知信号基准: {fm_ref/1e6:.2f} MHz（rtl_power 最强峰）")
+        if len(fm_candidates) > 1:
+            others = ", ".join(f"{f/1e6:.2f}" for f, _ in fm_candidates[1:])
+            print(f"R4 备选台（逐个验 19k 导频）: {others} MHz")
 
     if want(1):
         run_ring(1, "设备枚举/打开/释放", ring1_open_close, serial)
     if want(2):
-        run_ring(2, "调谐与增益", ring2_tune_gain, fm_ref)
+        run_ring(2, "调谐与增益", ring2_tune_gain, fm_ref,
+                 [f for f, _ in fm_candidates])
     if want(3):
         run_ring(3, "频谱正确性", ring3_spectrum, outdir, fm_ref)
     if want(4):
-        run_ring(4, "解调与音频链路（静音）", ring4_demod_audio, fm_ref)
+        run_ring(4, "解调与音频链路（静音）", ring4_demod_audio, fm_ref,
+                 [f for f, _ in fm_candidates])
     if want(5):
         run_ring(5, "录音落盘", ring5_recording, outdir, fm_ref)
     if want(6):

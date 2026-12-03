@@ -9,7 +9,8 @@
      不许混成一句「解码失败」。
 
 来源口径：能力表字段与证据等级的取值来自 P1/P2 的解码器盘点结论
-（AIS/NAVTEX 缺真录、LRPT/FT8/ADS-B 有真录），不是凭印象填的。
+（AIS/NAVTEX 有仓内合成端到端证据但无 OTA 真录，FT8/ADS-B 有外部金标），
+不是凭印象填的。逐行依据见各行的 evidence_source 字段。
 """
 import os
 import sys
@@ -96,6 +97,16 @@ class TestTableRegistration:
         assert [r["mode"] for r in rows] == dm.supported_modes()
         assert all(r["handler_registered"] for r in rows)
 
+    def test_empty_capable_modes_declare_nothing_detected(self):
+        """能产出 0 条的模式必须登记空结果码（七态口径，声明=实现）。
+
+        ft8 通用入口未接线、meteor 输出 symbols/bits，二者不走空结果分支。
+        """
+        for key in ("adsb", "ft4", "aprs", "pocsag", "acars", "wspr",
+                    "ais", "navtex"):
+            cap = dm.DIGITAL_MODE_CAPABILITIES[key]
+            assert dm.ERR_NOTHING_DETECTED in cap.failure_codes, key
+
 
 # ---------------------------------------------------------------------------
 # 三类诚实错误码
@@ -150,7 +161,9 @@ class TestHonestErrorCodes:
         f = _write_cf32(tmp_path / "x.cf32")
         out = decode_digital_mode(f, "AIS", sample_rate=192000)
         assert out["mode"] == "ais"
-        assert out["error_code"] == ""
+        # 极弱噪声 = 无信号：0 条按空结果归类，不是 ok=True
+        assert out["status"] == dm.STATUS_EMPTY
+        assert out["error_code"] == dm.ERR_NOTHING_DETECTED
 
 
 # ---------------------------------------------------------------------------

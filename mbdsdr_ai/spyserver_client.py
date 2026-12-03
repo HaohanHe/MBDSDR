@@ -94,8 +94,20 @@ class SpyServerClient:
 
     # server 首包：1024 字节 ASCII 配置串
     _HANDSHAKE_BYTES = 1024
+    #: 合法 SpyServer 配置串里至少会出现其中一个键。握手串必须命中至少一个，
+    #: 否则视为「不是 SpyServer」——二进制/新协议头里碰巧出现的 '=' 不算数。
+    _HANDSHAKE_KNOWN_KEYS = (
+        "Name", "DeviceType", "Serial", "Version",
+        "SampleRate", "MinSampleRate", "MaxSampleRate",
+        "MinFrequency", "MaxFrequency", "MaxGain", "Gain",
+    )
     # 单次 read_samples 最大字节数（防止无限阻塞）
     _DEFAULT_CHUNK = 8192
+    #: 握手总时限 = max(1.0, timeout × 本系数)。逐字节 recv 各自有超时，
+    #: 但对端只要每字节都赶在超时前到达就能把 1024 字节的握手拖到 1024×timeout
+    #: （默认 5s → 约 85 分钟），表现就是永远卡在「连接中」。总时限封顶。
+    _HANDSHAKE_DEADLINE_FACTOR = 2.0
+
     #: 连续多少次 idle 超时才把"半开连接"硬判为断开（与 rtl_tcp 同口径）：
     #: 1 次=stale（网络抖动仍可能恢复）；2 次=累计 2×idle_timeout 无数据。
     _STALE_ESCALATE_AFTER = 2
@@ -128,6 +140,8 @@ class SpyServerClient:
         self.error_code: str = ""
         self.suggestion: str = ""
         self.sample_rate_hz: Optional[float] = None
+        #: 最近一次 _recvexactly 实际收到的字节数（半包/半帧时用于如实报数）。
+        self._last_recv_bytes = 0
 
     # -- 连接 / 握手 --------------------------------------------------------
     def start(self, host: Optional[str] = None, port: Optional[int] = None) -> None:
@@ -161,10 +175,13 @@ class SpyServerClient:
                 self._fail_from_network(e, "connect")
                 raise SpyServerError(self.error) from e
 
-        # 2) 读 1024 字节握手配置串
+        # 2) 读 1024 字节握手配置串（带总时限，慢滴对端不能把 connect 拖成分钟级）
         try:
             self._sock.settimeout(self._timeout)
-            raw = self._recvexactly(self._HANDSHAKE_BYTES, phase="handshake")
+            deadline = time.monotonic() + max(
+                1.0, self._timeout * self._HANDSHAKE_DEADLINE_FACTOR)
+            raw = self._recvexactly(
+                self._HANDSHAKE_BYTES, phase="handshake", deadline=deadline)
         except OSError as e:
             self._fail_from_network(e, "handshake")
             self._close_sock()
@@ -172,17 +189,22 @@ class SpyServerClient:
 
         if raw is None or len(raw) < self._HANDSHAKE_BYTES:
             cat, msg, sug = classify_handshake_reason(
-                f"握手串不完整（{len(raw) if raw else 0}/{self._HANDSHAKE_BYTES} "
+                f"握手串不完整（{self._last_recv_bytes}/{self._HANDSHAKE_BYTES} "
                 "字节，对端关闭或半开），不是可用的 SpyServer")
             self._fail(cat, msg, sug)
             self._close_sock()
             raise SpyServerError(self.error)
 
-        # 3) 解析 ASCII key=value\\0 串
+        # 3) 解析 ASCII key=value\\0 串，并校验它**确实像** SpyServer 配置串。
+        #    只解析出 key=value 不够：二进制协议头里碰巧出现的 '=' 也会被切成
+        #    键值对（键里带控制字符），照单全收就会把非 IQ 流当成 IQ 播出去。
         self.server_info = self._parse_handshake(raw)
-        if not self.server_info:
+        if not self._looks_like_config(self.server_info):
             cat, msg, sug = classify_handshake_reason(
-                f"握手串未解析到任何 key=value（{self.host}:{self.port} 不是 SpyServer）")
+                f"握手串不是 SpyServer 配置（解析到 {len(self.server_info)} 个 "
+                f"key=value，未命中 Name/SampleRate 等已知键），"
+                f"{self.host}:{self.port} 不是 SpyServer")
+            self.server_info = {}
             self._fail(cat, msg, sug)
             self._close_sock()
             raise SpyServerError(self.error)
@@ -268,6 +290,27 @@ class SpyServerClient:
                 continue
         return out
 
+    @classmethod
+    def _looks_like_config(cls, info: Dict[str, str]) -> bool:
+        """握手串是否真的是 SpyServer 配置串（而不是碰巧含 '=' 的二进制）。
+
+        三条都要满足：
+          1. 至少解析出一个键；
+          2. 键/值里没有替换字符（非 ASCII 解码失败的痕迹）或控制字符；
+          3. 至少命中一个已知配置键（Name/SampleRate/...）。
+        """
+        if not info:
+            return False
+        for k, v in info.items():
+            if not k:
+                return False
+            for text in (k, v):
+                if "\ufffd" in text:
+                    return False
+                if any(ord(ch) < 0x20 and ch != "\t" for ch in text):
+                    return False
+        return any(k in info for k in cls._HANDSHAKE_KNOWN_KEYS)
+
     # -- 命令下发 -----------------------------------------------------------
     def _send_cmd(self, cmd: int, param: int) -> None:
         """发 5 字节命令包 = struct.pack(">BI", cmd, param)。
@@ -286,13 +329,16 @@ class SpyServerClient:
             self._fail_from_network(e, "stream")
             raise SpyServerError(f"命令下发失败: {self.error}") from e
 
-    def set_frequency(self, freq_hz: int) -> None:
+    def set_frequency(self, freq_hz: int) -> bool:
+        """下发中心频率；失败抛 SpyServerError，返回 True 表示命令已发出。"""
         self._send_cmd(self.CMD_SET_FREQUENCY, int(freq_hz))
+        return True
 
-    def set_sample_rate(self, rate_hz: int) -> None:
+    def set_sample_rate(self, rate_hz: int) -> bool:
         self._send_cmd(self.CMD_SET_SAMPLERATE, int(rate_hz))
         self.sample_rate_hz = float(rate_hz)
         self._health.sample_rate_hz = float(rate_hz)
+        return True
 
     def set_gain(self, gain_db: float) -> None:
         """设置增益 dB。先切手动模式，再下发增益（与 rtl_tcp 一致）。"""
@@ -304,12 +350,26 @@ class SpyServerClient:
         self._send_cmd(self.CMD_SET_GAIN_MODE, 0 if enabled else 1)
 
     # -- IQ 流读取 ----------------------------------------------------------
-    def _recvexactly(self, n: int, phase: str = "stream") -> Optional[bytes]:
-        """读满 n 字节；三种结局必须可区分（超时/对端关闭/IO 错误）。"""
+    def _recvexactly(self, n: int, phase: str = "stream",
+                     deadline: Optional[float] = None) -> Optional[bytes]:
+        """读满 n 字节；三种结局必须可区分（超时/对端关闭/IO 错误）。
+
+        ``deadline``（monotonic 时间戳）只用于握手：每次 recv 前把本步超时
+        收紧到「总时限剩余」，避免逐字节慢滴把握手拖到 1024×timeout。
+        """
         if self._sock is None:
             return None
+        self._last_recv_bytes = 0
         buf = bytearray()
         while len(buf) < n:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise socket.timeout("握手超过总时限")
+                try:
+                    self._sock.settimeout(min(self._timeout, remaining))
+                except OSError:
+                    pass
             try:
                 chunk = self._sock.recv(n - len(buf))
             except (TimeoutError, socket.timeout) as e:
@@ -341,6 +401,7 @@ class SpyServerClient:
                     CATEGORY_EOF, "读取 IQ 失败: 连接已被对端关闭（服务停止或掉线）")
                 return None
             buf.extend(chunk)
+            self._last_recv_bytes = len(buf)
         return bytes(buf)
 
     def read_samples(self, n: int) -> np.ndarray:
@@ -361,7 +422,7 @@ class SpyServerClient:
         if raw is None or len(raw) < n * 2:
             self._mark_disconnected(
                 CATEGORY_EOF,
-                f"读样本不足（{len(raw) if raw else 0}/{n*2} 字节），连接断开",
+                f"读样本不足（{self._last_recv_bytes}/{n*2} 字节），连接断开",
             )
             raise SpyServerError(self.error)
         iq = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 2)
@@ -456,6 +517,84 @@ class SpyServerBackend(SDRBackend):
 
     DEFAULT_SAMPLE_RATE = 2_048_000.0
 
+    #: 服务端量程在握手串里的候选键名（不同固件/服务端版本命名不一）。
+    #: 只有**服务端真的声明了**才采信；没声明就保留声明默认值并标 unknown，
+    #: 绝不再把 RTL-SDR 的假设当成服务端能力（P1-32）。
+    _CAP_FREQ_MIN = ("MinFrequency", "MinFreq", "MinFreqHz")
+    _CAP_FREQ_MAX = ("MaxFrequency", "MaxFreq", "MaxFreqHz")
+    _CAP_RATE_MIN = ("MinSampleRate", "MinRate")
+    _CAP_RATE_MAX = ("MaxSampleRate", "MaxRate")
+    _CAP_GAIN_MAX = ("MaxGain",)
+
+    @staticmethod
+    def _cap_num(info: Dict[str, str], keys: tuple) -> Optional[float]:
+        """从握手串取数值；缺键/脏值返回 None（不猜、不兜底成 0）。"""
+        for key in keys:
+            raw = str(info.get(key, "")).strip()
+            if not raw:
+                continue
+            try:
+                val = float(raw)
+            except ValueError:
+                continue
+            if val > 0:
+                return val
+        return None
+
+    def _apply_server_capabilities(self, info: Dict[str, str]) -> Dict[str, Any]:
+        """把服务端声明的量程写进 device，并记录来源。
+
+        修复 P1-32：此前 frequency_range/sample_rate_range/max_gain 全硬编码成
+        RTL-SDR 假设（500 k–1.766 G / 225 k–3.2 M / 49.6 dB），服务端挂 Airspy
+        或 HF 设备时 UI 会给出越界档位（选不中/滑杆越界）。现在：
+          * 服务端声明了就采用，并同步默认采样率/起始频点；
+          * 没声明就保持默认，``capabilities_source`` 标 "declared"，
+            由上层按"未核实"呈现，而不是冒充服务端能力。
+        """
+        applied: Dict[str, Any] = {}
+        fmin = self._cap_num(info, self._CAP_FREQ_MIN)
+        fmax = self._cap_num(info, self._CAP_FREQ_MAX)
+        if fmin and fmax and fmin < fmax:
+            self.device.frequency_range = (int(fmin), int(fmax))
+            self.device.capability_status["frequency_range"] = "probed"
+            self.device.capability_note["frequency_range"] = "服务端握手声明"
+            applied["frequency_range"] = self.device.frequency_range
+            # 默认起始频点落进服务端量程（HF 专用服务端不该默认开到 98 MHz）
+            target = self.status.frequency_hz or 98_000_000.0
+            self.status.frequency_hz = float(min(max(target, fmin), fmax))
+        rmin = self._cap_num(info, self._CAP_RATE_MIN)
+        rmax = self._cap_num(info, self._CAP_RATE_MAX)
+        if rmin and rmax and rmin < rmax:
+            self.device.sample_rate_range = (int(rmin), int(rmax))
+            self.device.capability_status["sample_rate_range"] = "probed"
+            self.device.capability_note["sample_rate_range"] = "服务端握手声明"
+            applied["sample_rate_range"] = self.device.sample_rate_range
+        gmax = self._cap_num(info, self._CAP_GAIN_MAX)
+        if gmax:
+            self.device.max_gain = float(gmax)
+            self.device.capability_status["max_gain"] = "probed"
+            self.device.capability_note["max_gain"] = "服务端握手声明"
+            applied["max_gain"] = self.device.max_gain
+        # 服务端配置串里的 SampleRate 是它实际出数速率：跟它对齐可避免
+        # data_health 里那条 sample_rate_mismatch（请求值与服务端不一致）。
+        exact_rate = self._cap_num(info, ("SampleRate",))
+        if exact_rate:
+            self.status.sample_rate_hz = float(exact_rate)
+            applied["sample_rate_hz"] = self.status.sample_rate_hz
+        self.capabilities_source = (
+            "server" if any(k in applied for k in (
+                "frequency_range", "sample_rate_range", "max_gain"))
+            else "declared")
+        self.capabilities_applied = applied
+        if applied:
+            logger.info("SpyServer 服务端量程已采信: %s", applied)
+        else:
+            # 没声明就保持 RTL-SDR 假设，但必须留下"未核实"的口子：
+            # capability_status 保持缺省（= unknown），界面据此显示未核实。
+            logger.warning(
+                "SpyServer 握手未声明量程，界面按 RTL-SDR 声明值呈现（未核实）")
+        return applied
+
     def __init__(self, host: str, port: int = 7355, ppm: int = 0,
                  sock_factory: Optional[Any] = None,
                  idle_timeout: float = 5.0):
@@ -479,6 +618,9 @@ class SpyServerBackend(SDRBackend):
         self._client: Optional[SpyServerClient] = None
         self._ring_reader: Optional[_ThreadedRingReader] = None
         self._reconnect_count = 0
+        #: 量程来源："server"（握手声明）/ "declared"（未声明，沿用 RTL 假设）
+        self.capabilities_source = "declared"
+        self.capabilities_applied: Dict[str, Any] = {}
 
     def connect(self) -> bool:
         # 重连前彻底释放旧 socket/生产者线程
@@ -515,9 +657,16 @@ class SpyServerBackend(SDRBackend):
         self.status.error_code = ""
         self._start_time = time.time()
 
-        # 初始化下发（失败不掩盖：set_* 会把原因写进 status.error）
-        self.set_sample_rate(self.status.sample_rate_hz)
-        self.set_frequency(self.status.frequency_hz or 98_000_000.0)
+        # 服务端量程优先：拿到握手就按它校准 device 与默认采样率/频点（P1-32），
+        # 再下发初始化命令，避免用 RTL-SDR 假设去要求一台 Airspy/HF 服务端。
+        self._apply_server_capabilities(client.server_info)
+
+        # 初始化下发：失败必须让连接失败。半配置链路上线会让 status 写新值、
+        # 实际仍在上一档频率/采样率——用户看到的调谐状态是假的。
+        if not self.set_sample_rate(self.status.sample_rate_hz):
+            return self._connect_init_failed("采样率")
+        if not self.set_frequency(self.status.frequency_hz or 98_000_000.0):
+            return self._connect_init_failed("中心频率")
         self.set_gain(20.0)
 
         self._ring_reader = _ThreadedRingReader(
@@ -531,6 +680,19 @@ class SpyServerBackend(SDRBackend):
             logger.warning("SpyServerBackend 启动环形缓冲生产者失败: %s", e)
             self._ring_reader = None
         return True
+
+    def _connect_init_failed(self, what: str) -> bool:
+        """握手成功但初始化下发被拒：如实断开，不带半配置链路上线。"""
+        detail = self.status.error or "对端拒绝该设置"
+        try:
+            self.disconnect()
+        except Exception:
+            pass
+        self.status.connected = False
+        self.status.link_state = STATE_FAILED
+        self.status.error = f"连接初始化{what}下发失败: {detail}"
+        logger.warning("SpyServerBackend %s", self.status.error)
+        return False
 
     def _ring_read(self, num_samples: int) -> Optional[np.ndarray]:
         if self._client is None:
@@ -569,8 +731,10 @@ class SpyServerBackend(SDRBackend):
         if self._client is None:
             return False
         try:
-            self._client.set_frequency(int(freq_hz))
+            ok = self._client.set_frequency(int(freq_hz))
         except SpyServerError:
+            return False
+        if ok is False:
             return False
         if self._ring_reader is not None:
             self._ring_reader.clear()
@@ -580,8 +744,10 @@ class SpyServerBackend(SDRBackend):
         if self._client is None:
             return False
         try:
-            self._client.set_sample_rate(int(rate_hz))
+            ok = self._client.set_sample_rate(int(rate_hz))
         except SpyServerError:
+            return False
+        if ok is False:
             return False
         if self._ring_reader is not None:
             self._ring_reader.clear()
@@ -637,18 +803,27 @@ class SpyServerBackend(SDRBackend):
         return None
 
     def disconnect(self):
+        """先关 socket 唤醒生产者 → 再停生产者线程 → 标记断开。
+
+        顺序不能反：生产者可能正阻塞在 ``recv``（socket 超时 = idle_timeout，
+        默认 5s）。先 ``_ring_reader.stop()`` 会白等 2s 的 join 超时；超时后
+        ``_ThreadedRingReader.stop()`` 已经把 ``_thread`` 置 None，生产者线程
+        会在 ``disconnect()`` 返回后继续存活一段。先关 socket 让 recv 立即
+        出错返回，join 就能立刻收割。
+        """
+        if self._client is not None:
+            try:
+                # 只关 socket，不先置 None：避免生产者读到 None 的竞态
+                self._client.stop()
+            except Exception:
+                pass
         if self._ring_reader is not None:
             try:
                 self._ring_reader.stop()
             except Exception:
                 pass
             self._ring_reader = None
-        if self._client is not None:
-            try:
-                self._client.stop()
-            except Exception:
-                pass
-            self._client = None
+        self._client = None
         self._last_ring_data_time = None
         super().disconnect()
 

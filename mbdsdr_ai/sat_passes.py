@@ -39,25 +39,18 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-try:
-    from skyfield.api import EarthSatellite, Topos, Time, load as _sky_load
-    _HAS_SKYFIELD = True
-except ImportError:  # skyfield 属 satellite 可选依赖组；缺它模块仍可导入
-    EarthSatellite = None  # type: ignore[assignment,misc]
-    Topos = None  # type: ignore[assignment,misc]
-    Time = None  # type: ignore[assignment,misc]
-    _sky_load = None  # type: ignore[assignment]
-    _HAS_SKYFIELD = False
+import numpy as np
 
 from datetime import datetime, timezone
 
-
-def _require_skyfield() -> None:
-    """skyfield 缺失时给出可操作的诚实报错（而非 AttributeError: NoneType）。"""
-    if not _HAS_SKYFIELD:
-        raise ImportError(
-            "skyfield 未安装：过境预报/多普勒曲线需要它"
-            "（pip install 'mbdsdr_ai[satellite]' 或 pip install skyfield）")
+# skyfield 兼容层是零内部依赖叶子；原位再导出，既有
+# `sat_passes.make_timescale` / `sat_passes._require_skyfield` 调用方不变。
+try:
+    from .skyfield_compat import (EarthSatellite, Topos, Time, _HAS_SKYFIELD,
+                                  _sky_load, _require_skyfield, make_timescale)
+except ImportError:  # 旧脚本以扁平模块方式 import sat_passes
+    from skyfield_compat import (EarthSatellite, Topos, Time, _HAS_SKYFIELD,
+                                 _sky_load, _require_skyfield, make_timescale)
 
 __all__ = [
     "GroundStation",
@@ -66,10 +59,22 @@ __all__ = [
     "sample_trail",
     "make_timescale",
     "DopplerPoint",
+    "DopplerSampler",
+    "doppler_hz_from_range_rate",
     "compute_doppler_curve",
     "sample_pass_track",
     "PASS_TRACK_MAX_STEP_DEG",
     "predict_upcoming_passes",
+    "PASS_COARSE_STEP_S",
+    "PASS_FINE_STEP_S",
+    "PASS_BISECT_TOL_S",
+    "PASS_SCAN_BATCH",
+    "PASS_CHUNK_HOURS",
+    "TRAIL_STEP_S",
+    "TRAIL_STEP_MAX_ERR_DEG",
+    "refine_culmination",
+    "split_pass_window",
+    "grid_manifest",
 ]
 
 try:
@@ -97,10 +102,198 @@ PASS_TRACK_MAX_STEP_DEG = 2.0
 # 没有桌面 settings 依赖，默认值只在这里定义一次；桌面面板的默认值来自
 # config_schema，经 settings.effective_pass_window_hours() 显式注入。
 PASS_WINDOW_HOURS = 24.0
+# 内核窗口安全边界（小时）。桌面侧 settings.effective_pass_window_hours()
+# 已做 1–72 钳位，但 MCP / agent / CLI 直接调 controller.get_satellite_pass
+# 时那个钳位根本不在链路上：hours=10000 → 60 万次 SGP4 传播 + 每段 2s 细扫，
+# 服务长时间无响应。数值与 desktop/config_schema.py 的
+# pass_window_hours(minimum=1, maximum=72) 一致（测试做跨模块一致性断言），
+# 但职责不同：schema 是「用户可选范围」，这里是「内核拒绝 DoS 的硬上界」。
+PASS_WINDOW_MIN_HOURS = 1.0
+PASS_WINDOW_MAX_HOURS = 72.0
+# 60s 粗扫的擦边补点判据（度）：两端都没越门限、但至少一端离门限不超过
+# 该值且在地平以上时，探测区间中点。LEO 仰角连续变化，60s 网格能整段吞掉
+# 时长 <60s 的擦边过境（实测峰值 10.4°/门限 10°/时长 50s 返回空）。只探测
+# 地平附近的少数区间，不把整个粗扫成本翻倍。这是工程近似（设计项），非物理定律。
+PASS_EDGE_PROBE_MARGIN_DEG = 15.0
 # 兼容旧调用点的私有别名（值只在这里定义一次，别名不构成第二事实源）
 _COARSE_STEP_S = PASS_COARSE_STEP_S
 _FINE_STEP_S = PASS_FINE_STEP_S
-_BISECT_TOL_S = 0.5       # 二分收敛容差（秒），LEO 仰角变化 ~0.5°/s ⇒ ~0.25° 精度
+# 二分收敛容差（秒），LEO 仰角变化 ~0.5°/s ⇒ ~0.25° 精度。公开名给 orbit 等
+# 外部实现 import —— 旧 orbit 自写 0.25 s，导致同一次过境两张图的收敛容差
+# 不同而 PASS_ALGORITHM 字符串只宣称其中一个值。
+PASS_BISECT_TOL_S = 0.5
+_BISECT_TOL_S = PASS_BISECT_TOL_S
+
+# 天空轨迹（trail）默认采样步长与偏差界。
+# 取数口径：以 1 s 采样为参照，按 az/alt 线性插值，真实方向与插值方向的最大
+# 角偏差。实测 ISS 24 h 内 6 次过境（峰值居中 ±600 s）：20 s 最大 1.085°，
+# 60 s 7.521°（随步长平方增长）。1.2° 是 20 s 实测值的向上取整；判据见
+# tests/test_ground_track_step_bound.py。
+TRAIL_STEP_S = 20.0
+TRAIL_STEP_MAX_ERR_DEG = 1.2
+
+# 粗扫向量化批大小（点数）。skyfield 的 ``diff.at(t_array).altaz()`` 一次算
+# 一批，比逐点调用快约 7 倍；2048 点的内存占用可忽略。这是 P1-13「72 h 分批」
+# 的落点：72 h / 60 s ≈ 4321 点被切成 3 批送入，而不是 4321 次标量传播。
+PASS_SCAN_BATCH = 2048
+# 单次计算窗口上限（小时）。与 PASS_WINDOW_MAX_HOURS 同值：任何更长的时间窗
+# 先切段再算，绝不把「一次请求」变成无界长任务。桌面 72 h 窗即 1 段。
+PASS_CHUNK_HOURS = 72.0
+
+
+def split_pass_window(start_unix: float, hours: Any,
+                      chunk_hours: float = PASS_CHUNK_HOURS
+                      ) -> List[Tuple[float, float]]:
+    """把连续时间窗切成若干 ≤ ``chunk_hours`` 的段：``[(start_unix, hours), ...]``。
+
+    先按 ``clamp_pass_window_hours`` 得到实际生效的 ``hours``，保证调用方
+    「按段算完再合并」与「一次算完」拿到同一个窗口。面板/时间线按段分配
+    到后台任务时可逐段刷新进度，不必等整窗算完。
+    """
+    total = clamp_pass_window_hours(hours)
+    chunk = float(chunk_hours)
+    if not math.isfinite(chunk) or chunk <= 0:
+        chunk = PASS_CHUNK_HOURS
+    out: List[Tuple[float, float]] = []
+    cur = float(start_unix)
+    remain = total
+    while remain > 1e-9:
+        seg = min(chunk, remain)
+        out.append((cur, seg))
+        cur += seg * 3600.0
+        remain -= seg
+    return out
+
+
+def grid_manifest() -> Dict[str, Any]:
+    """过境网格的精度档声明（界面/AI 共用同一份文案来源）。
+
+    面板与 AI 都从这里取「多少秒粗扫、多少秒细扫、二分收敛多少秒」，避免
+    界面写「±30 s」而 AI 写「±2 s」这种各说各话。返回值是纯数据，不含 I/O。
+    """
+    return {
+        "engine": "skyfield",
+        "coarse_step_s": PASS_COARSE_STEP_S,
+        "fine_step_s": PASS_FINE_STEP_S,
+        "bisect_tol_s": _BISECT_TOL_S,
+        "scan_batch": PASS_SCAN_BATCH,
+        "chunk_hours": PASS_CHUNK_HOURS,
+        "culmination_precision_s": PASS_FINE_STEP_S / 2.0,
+        "crossing_precision_s": _BISECT_TOL_S,
+        "accuracy_note": (f"粗扫 {PASS_COARSE_STEP_S:.0f} s / 细扫 "
+                          f"{PASS_FINE_STEP_S:.0f} s：中天时刻约 ±"
+                          f"{PASS_FINE_STEP_S / 2.0:.0f} s，AOS/LOS 二分收敛 "
+                          f"{_BISECT_TOL_S:.1f} s"),
+    }
+
+
+def refine_culmination(el_az_at_s, rise_s: float, set_s: float,
+                       step_s: float = PASS_FINE_STEP_S,
+                       batch_alt=None) -> Tuple[float, float]:
+    """在 ``[rise_s, set_s]`` 内按 ``step_s`` 细采样找最大仰角时刻。
+
+    **共享细扫网格的唯一实现**：``predict_passes`` 与时间线（面板）都调它，
+    两套实现各写一遍正是「面板 60 s 网格 vs AI 2 s 网格」分叉的来源（P1-13）。
+    返回 ``(峰值时刻秒, 峰值仰角°)``；采样全失败时返回 ``(rise_s, -999.0)``。
+
+    ``batch_alt`` 可传 ``(secs: list) -> list[仰角|None]`` 的批量求值器（向量化
+    skyfield）；传入且调用成功时整段一次算完，失败自动退回逐点
+    ``el_az_at_s``。网格点与逐点版本完全相同，仅求值方式不同。
+    """
+    best_sec, best_el = float(rise_s), -999.0
+    if not (math.isfinite(rise_s) and math.isfinite(set_s)) or set_s < rise_s:
+        return best_sec, best_el
+    if step_s <= 0:
+        step_s = PASS_FINE_STEP_S
+    secs: List[float] = []
+    s = float(rise_s)
+    while s <= set_s + 1e-6:
+        secs.append(s)
+        s += step_s
+    if batch_alt is not None and secs:
+        try:
+            vals = batch_alt(secs)
+        except Exception:
+            vals = None
+        if vals is not None and len(vals) == len(secs):
+            for sec, el in zip(secs, vals):
+                if el is not None and el > best_el:
+                    best_el, best_sec = float(el), sec
+            return best_sec, best_el
+    for sec in secs:
+        r = el_az_at_s(sec)
+        if r is not None and r[0] > best_el:
+            best_el, best_sec = r[0], sec
+    return best_sec, best_el
+
+
+def _vector_alt_evaluator(diff, start_time: Time):
+    """批量仰角求值器：``(secs) -> [仰角°|None]``，一次传播一批时刻。
+
+    仅用于「网格点固定」的批量采样（粗扫、细扫）；二分等任意时刻仍需逐点。
+    形状不符或传播失败时抛异常，由调用方退回逐点路径。
+    """
+    def _eval(secs: Sequence[float]) -> List[Optional[float]]:
+        times = start_time + np.asarray(list(secs), dtype=float) / 86400.0
+        alt, _az, _dist = diff.at(times).altaz()
+        raw = np.asarray(alt.degrees, dtype=float)
+        if raw.shape != (len(secs),):
+            raise ValueError(f"altaz 形状不符: {raw.shape}")
+        return [None if not math.isfinite(v) else float(v) for v in raw]
+    return _eval
+
+
+def _coarse_alt_grid(diff, start_time: Time, total_s: float,
+                     batch_alt=None) -> List[Tuple[float, Optional[float]]]:
+    """粗扫仰角网格：按 ``PASS_SCAN_BATCH`` 分批求值，返回 ``[(sec, el|None)]``。
+
+    网格点与原逐点实现**完全一致**（``min(k*PASS_COARSE_STEP_S, total_s)``）；
+    只把「一次传播一个时刻」换成「一次传播一批」（``batch_alt`` 提供时）。
+    批量求值抛异常（缺星历表等）时退回逐点标量路径，保证结果不因优化而缺失。
+    """
+    step = PASS_COARSE_STEP_S
+    n_steps = int(total_s / step) + 1
+    secs = [min(k * step, total_s) for k in range(n_steps + 1)]
+    out: List[Tuple[float, Optional[float]]] = []
+    batch = max(1, int(PASS_SCAN_BATCH))
+    # 只有「未被替换」的 _alt_az 才允许走批量快路径：测试/仿真会注入解析仰角
+    # 曲线（monkeypatch _alt_az），那时必须逐点走 _alt_az，否则注入被绕过、
+    # 擦边补点等既有判据会静默失效。
+    if _alt_az is not _ALT_AZ_ORIGINAL:
+        batch_alt = None
+    for i in range(0, len(secs), batch):
+        part = secs[i:i + batch]
+        vals: Optional[List[Optional[float]]] = None
+        if batch_alt is not None:
+            try:
+                got = batch_alt(part)
+                if len(got) == len(part):
+                    vals = list(got)
+            except Exception:
+                vals = None
+        if vals is None:
+            vals = []
+            for sec in part:
+                r = _alt_az(diff, start_time + sec / 86400.0)
+                vals.append(r[0] if r else None)
+        out.extend(zip(part, vals))
+    return out
+
+
+def clamp_pass_window_hours(hours: Any) -> float:
+    """把过境搜索窗口夹到内核安全区间 ``[1, 72]`` 小时。
+
+    坏类型 / NaN / inf 一律回默认 24h，绝不把一次畸形输入变成无限循环。
+    返回的是**实际生效值**，调用方可据此写「仅搜索前 Nh」而不是假装按请求值算。
+    """
+    try:
+        value = float(hours)
+    except (TypeError, ValueError):
+        return PASS_WINDOW_HOURS
+    if not math.isfinite(value):
+        return PASS_WINDOW_HOURS
+    return max(PASS_WINDOW_MIN_HOURS,
+               min(PASS_WINDOW_MAX_HOURS, value))
 
 
 # 仰角门：**两个语义，两个常量**，不许用一个名字两个数
@@ -113,14 +306,6 @@ _BISECT_TOL_S = 0.5       # 二分收敛容差（秒），LEO 仰角变化 ~0.5�
 # predict_passes()，导致"下一次过境"这条链与直接预测拿到两个门。
 VISIBLE_MIN_ALT_DEG = 5.0
 PASS_MIN_ALT_DEG = 10.0
-
-
-def make_timescale():
-    """返回 skyfield 时间系统（缓存，避免重复加载 ephemeris/UT1 表）。"""
-    if not hasattr(make_timescale, "_ts"):
-        _require_skyfield()
-        make_timescale._ts = _sky_load.timescale()
-    return make_timescale._ts
 
 
 @dataclass
@@ -203,6 +388,11 @@ def _alt_az(diff, t: Time) -> Optional[Tuple[float, float]]:
         return float(alt.degrees), float(az.degrees)
     except Exception:
         return None
+
+
+# 向量快路径的开关判据：``_alt_az`` 被测试/仿真替换后，粗扫必须退回逐点，
+# 否则注入的解析仰角曲线会被绕过（见 _coarse_alt_grid 注释）。
+_ALT_AZ_ORIGINAL = _alt_az
 
 
 def _bisect_cross(el_fn, lo: float, hi: float, target: float,
@@ -306,16 +496,61 @@ def predict_passes(
         t = start_time + sec / 86400.0
         return _alt_az(diff, t)
 
+    # 内核硬上界：MCP/agent/CLI 不经过桌面 settings 的 1–72 钳位，
+    # 任意 hours 会直接变成数十万次 SGP4 传播。
+    hours = clamp_pass_window_hours(hours)
     total_s = hours * 3600.0
-    n_steps = int(total_s / PASS_COARSE_STEP_S) + 1
 
-    # a) 粗扫：60s 步长记录 (sec, el)。
-    coarse: List[Tuple[float, Optional[float]]] = []
-    for k in range(n_steps + 1):
-        sec = min(k * PASS_COARSE_STEP_S, total_s)
-        coarse.append((sec, el_at_s(sec)))
+    # 批量求值器：`_alt_az` 未被替换时才启用（测试注入解析曲线时自动退回逐点）
+    batch_alt = (_vector_alt_evaluator(diff, start_time)
+                 if _alt_az is _ALT_AZ_ORIGINAL else None)
+
+    # a) 粗扫：60s 步长记录 (sec, el)，按 PASS_SCAN_BATCH 分批传播。
+    coarse: List[Tuple[float, Optional[float]]] = _coarse_alt_grid(
+        diff, start_time, total_s, batch_alt)
     if all(e is None for _, e in coarse):
         return []
+
+    # a2) 擦边补点：60s 网格可能整段吞掉「峰值刚好越门限、时长 <60s」的
+    # 过境（两端都低于 min_alt，峰在中间）。只对地平附近、离门限不远的区间，
+    # 按 PASS_FINE_STEP_S 细分找峰——**不能只探单元中点**：掠射峰不一定落在
+    # 中点（实测 ISS 场峰值 5.0062°、过门限 13 s，峰距单元中点 10.9 s，
+    # 中点仰角 4.998° < 5°，旧实现整场漏检）。命中就把峰点插进 coarse，
+    # 后面的分段/二分/细扫原样复用；**门限与二分容差都不动**。
+    probe_floor = max(0.0, min_alt - PASS_EDGE_PROBE_MARGIN_DEG)
+    extra: List[Tuple[float, float]] = []
+    for k in range(len(coarse) - 1):
+        sec0, el0 = coarse[k]
+        sec1, el1 = coarse[k + 1]
+        if el0 is None or el1 is None:
+            continue
+        if el0 >= min_alt or el1 >= min_alt:      # 常规分段已覆盖
+            continue
+        if max(el0, el1) < probe_floor:           # 离得太远/还在地平下
+            continue
+        n_sub = int(round((sec1 - sec0) / PASS_FINE_STEP_S))
+        sub_secs = [sec0 + m * PASS_FINE_STEP_S for m in range(1, n_sub)]
+        sub_els: Optional[List[Optional[float]]] = None
+        if batch_alt is not None:
+            try:
+                got = batch_alt(sub_secs)
+                if len(got) == len(sub_secs):
+                    sub_els = list(got)
+            except Exception:
+                sub_els = None
+        if sub_els is None:
+            sub_els = [el_at_s(s) for s in sub_secs]
+        best_s: Optional[float] = None
+        best_el: Optional[float] = None
+        for s, e in zip(sub_secs, sub_els):
+            if e is not None and e >= min_alt and (
+                    best_el is None or e > best_el):
+                best_s, best_el = s, e
+        if best_s is not None and best_el is not None:
+            extra.append((best_s, best_el))
+    if extra:
+        coarse.extend(extra)
+        coarse.sort(key=lambda item: item[0])
 
     passes: List[SatellitePass] = []
     n = len(coarse)
@@ -354,14 +589,9 @@ def predict_passes(
             i = max(j, i + 1)
             continue
 
-        # c) pass 内 2s 细采样，找最大仰角时刻
-        best_sec, best_el = t_rise_s, -999.0
-        s = t_rise_s
-        while s <= t_set_s + 1e-6:
-            r = el_az_at_s(s)
-            if r is not None and r[0] > best_el:
-                best_el, best_sec = r[0], s
-            s += PASS_FINE_STEP_S
+        # c) pass 内 2s 细采样，找最大仰角时刻（共享细扫网格唯一实现）
+        best_sec, best_el = refine_culmination(
+            el_az_at_s, t_rise_s, t_set_s, batch_alt=batch_alt)
 
         rise_r = el_az_at_s(t_rise_s) or (None, None)
         set_r = el_az_at_s(t_set_s) or (None, None)
@@ -398,7 +628,7 @@ def sample_trail(
     t_center: Time,
     before_s: float = 600.0,
     after_s: float = 600.0,
-    step_s: float = 20.0,
+    step_s: float = TRAIL_STEP_S,
 ) -> List[Tuple[Time, float, float]]:
     """采样过去/未来轨迹点（trail），返回 [(Time, az_deg, alt_deg), ...]。
 
@@ -523,6 +753,68 @@ def _range_and_rate(diff, t: Time) -> Optional[Tuple[float, float, float, float,
         return None
 
 
+def doppler_hz_from_range_rate(freq_hz: float, range_rate_km_s: float) -> float:
+    """多普勒频移的唯一公式：``f_d = -v_r / c * f0``（远离为负）。
+
+    :func:`compute_doppler_curve` 与
+    ``satnogs_adapter.DopplerCorrector`` 都调这里；不要在别处再写一遍
+    符号约定，否则两条曲线的正负会悄悄分叉。
+    """
+    return -float(range_rate_km_s) * 1000.0 / C_LIGHT_MPS * float(freq_hz)
+
+
+class DopplerSampler:
+    """多普勒/站心几何采样的唯一实现。
+
+    一次构建「TLE + 地面站」的站心几何，之后按任意时刻采样
+    ``(az, el, range, range_rate, f_d)``。:func:`compute_doppler_curve`
+    与 ``satnogs_adapter.DopplerCorrector`` 共用本类：同一 TLE、同一站、
+    同一频率，两条路径必须给出同一条曲线。
+    """
+
+    def __init__(self, tle_lines: Sequence[str], ground_station: "GroundStation"):
+        self._diff = None
+        self.ts = None
+        parsed = _parse_tle(tle_lines)
+        if parsed is None:
+            return
+        name, line1, line2 = parsed
+        try:
+            self.ts = make_timescale()
+            sat = EarthSatellite(line1, line2, name, self.ts)
+        except Exception:
+            return
+        topo = Topos(latitude_degrees=ground_station.lat_deg,
+                     longitude_degrees=ground_station.lon_deg,
+                     elevation_m=ground_station.alt_m)
+        self._diff = sat - topo
+
+    @property
+    def ok(self) -> bool:
+        """TLE/传播器可用时为 True；否则 :meth:`sample` 恒返回 ``None``。"""
+        return self._diff is not None
+
+    def time_at_unix(self, unix_s: float) -> Time:
+        """unix 秒 → skyfield Time（UTC）。"""
+        return self.ts.from_datetime(
+            datetime.fromtimestamp(float(unix_s), tz=timezone.utc))
+
+    def time_at_tt_jd(self, tt_jd: float) -> Time:
+        """TT 儒略日 → skyfield Time。"""
+        return self.ts.tt_jd(float(tt_jd))
+
+    def sample(self, t: Time, freq_hz: float
+               ) -> Optional[Tuple[float, float, float, float, float]]:
+        """返回 ``(az_deg, el_deg, range_km, range_rate_km_s, doppler_hz)``。"""
+        if self._diff is None:
+            return None
+        r = _range_and_rate(self._diff, t)
+        if r is None:
+            return None
+        az, el, rng, rr, _ = r
+        return az, el, rng, rr, doppler_hz_from_range_rate(freq_hz, rr)
+
+
 def compute_doppler_curve(
     tle_lines: Sequence[str],
     ground_station: GroundStation,
@@ -558,6 +850,80 @@ def compute_doppler_curve(
         df_d/dt ≈ (f_d[i+1] - f_d[i-1]) / (t[i+1] - t[i-1])
     端点用前向/后向差分。
     """
+    sampler = DopplerSampler(tle_lines, ground_station)
+    if not sampler.ok:
+        return []
+
+    t0 = pass_.rise_time
+    t1 = pass_.set_time
+    dt_days = t1.tt - t0.tt
+    if dt_days <= 0 or num_points < 2:
+        return []
+
+    raw: List[Tuple[Time, float, float, float, float, float]] = []
+    for k in range(num_points):
+        frac = k / (num_points - 1)
+        t = sampler.time_at_tt_jd(t0.tt + frac * dt_days)
+        r = sampler.sample(t, freq_hz)
+        if r is None:
+            continue
+        az, el, rng, rr, dop = r
+        raw.append((t, az, el, rng, rr, dop))
+
+    if len(raw) < 2:
+        return []
+
+    # 计算多普勒变化率（Hz/s）：中心差分
+    dop_vals = [dop for (_, _, _, _, _, dop) in raw]
+    t_days = [t.tt for (t, _, _, _, _, _) in raw]
+    dop_rate = [0.0] * len(raw)
+    for i in range(len(raw)):
+        if i == 0:
+            dt_s = (t_days[1] - t_days[0]) * 86400.0
+            dop_rate[i] = (dop_vals[1] - dop_vals[0]) / dt_s if dt_s > 0 else 0.0
+        elif i == len(raw) - 1:
+            dt_s = (t_days[-1] - t_days[-2]) * 86400.0
+            dop_rate[i] = (dop_vals[-1] - dop_vals[-2]) / dt_s if dt_s > 0 else 0.0
+        else:
+            dt_s = (t_days[i + 1] - t_days[i - 1]) * 86400.0
+            dop_rate[i] = (dop_vals[i + 1] - dop_vals[i - 1]) / dt_s if dt_s > 0 else 0.0
+
+    out: List[DopplerPoint] = []
+    for i, (t, az, el, rng, rr, _dop) in enumerate(raw):
+        out.append(DopplerPoint(
+            time=t,
+            azimuth=az,
+            elevation=el,
+            range_km=rng,
+            range_rate_km_s=rr,
+            doppler_hz=dop_vals[i],
+            doppler_rate_hz_s=dop_rate[i],
+        ))
+    return out
+
+
+def sample_pass_track(
+    tle_lines: Sequence[str],
+    ground_station: GroundStation,
+    pass_: SatellitePass,
+    num_points: int = 48,
+    freq_hz: Optional[float] = None,
+) -> List[Dict[str, float]]:
+    """采样一次过境的 (时刻, 方位角, 仰角, 斜距, 径向速度) 轨迹。
+
+    与 :func:`compute_doppler_curve` 共用同一条传播/站心变换
+    （``_range_and_rate``），因此轨迹点可直接算多普勒；方位角统一归一到
+    ``[0, 360)``。无 TLE/传播失败/过境时长非正 → 返回空列表（调用方显示
+    空轨迹，不补点、不外推）。
+
+    参数 ``freq_hz`` 合法时，每点额外给 ``doppler_hz``（``f_d=-v_r/c·f0``，
+    远离为负）；不给就只给几何量，不按猜测的频率算多普勒。
+
+    返回
+    ----
+    ``[{"unix", "az", "el", "range_km", "range_rate_km_s"[, "doppler_hz"]},
+    ...]``，按时间升序。
+    """
     parsed = _parse_tle(tle_lines)
     if parsed is None:
         return []
@@ -578,7 +944,9 @@ def compute_doppler_curve(
     if dt_days <= 0 or num_points < 2:
         return []
 
-    raw: List[Tuple[Time, float, float, float, float]] = []
+    use_freq = (isinstance(freq_hz, (int, float))
+                and math.isfinite(float(freq_hz)) and float(freq_hz) > 0.0)
+    out: List[Dict[str, float]] = []
     for k in range(num_points):
         frac = k / (num_points - 1)
         t = ts.tt_jd(t0.tt + frac * dt_days)
@@ -586,39 +954,17 @@ def compute_doppler_curve(
         if r is None:
             continue
         az, el, rng, rr, _ = r
-        # f_d = -freq * (rangeRate_mps / c)；range_rate_km_s → m/s 乘 1000
-        dop = -rr * 1000.0 / C_LIGHT_MPS * freq_hz
-        raw.append((t, az, el, rng, rr))
-
-    if len(raw) < 2:
-        return []
-
-    # 计算多普勒变化率（Hz/s）：中心差分
-    dop_vals = [-rr * 1000.0 / C_LIGHT_MPS * freq_hz for (_, _, _, _, rr) in raw]
-    t_days = [t.tt for (t, _, _, _, _) in raw]
-    dop_rate = [0.0] * len(raw)
-    for i in range(len(raw)):
-        if i == 0:
-            dt_s = (t_days[1] - t_days[0]) * 86400.0
-            dop_rate[i] = (dop_vals[1] - dop_vals[0]) / dt_s if dt_s > 0 else 0.0
-        elif i == len(raw) - 1:
-            dt_s = (t_days[-1] - t_days[-2]) * 86400.0
-            dop_rate[i] = (dop_vals[-1] - dop_vals[-2]) / dt_s if dt_s > 0 else 0.0
-        else:
-            dt_s = (t_days[i + 1] - t_days[i - 1]) * 86400.0
-            dop_rate[i] = (dop_vals[i + 1] - dop_vals[i - 1]) / dt_s if dt_s > 0 else 0.0
-
-    out: List[DopplerPoint] = []
-    for i, (t, az, el, rng, rr) in enumerate(raw):
-        out.append(DopplerPoint(
-            time=t,
-            azimuth=az,
-            elevation=el,
-            range_km=rng,
-            range_rate_km_s=rr,
-            doppler_hz=dop_vals[i],
-            doppler_rate_hz_s=dop_rate[i],
-        ))
+        point = {
+            "unix": float(t.utc_datetime().timestamp()),
+            "az": float(az) % 360.0,
+            "el": float(el),
+            "range_km": float(rng),
+            "range_rate_km_s": float(rr),
+        }
+        if use_freq:
+            point["doppler_hz"] = float(
+                doppler_hz_from_range_rate(float(freq_hz), rr))
+        out.append(point)
     return out
 
 
@@ -783,24 +1129,33 @@ def predict_upcoming_passes(
       - doppler_aos_hz: AOS 时刻多普勒（正=接近，若 freq_hz 提供）
       - doppler_los_hz: LOS 时刻多普勒（负=远离，若 freq_hz 提供）
     """
-    # 收集 (max_alt, rise_time_tt, SatellitePass, tle_lines)
-    collected: List[Tuple[float, float, SatellitePass, Sequence[str]]] = []
+    # 按星分组收集 (max_alt, rise_time_tt, SatellitePass, tle_lines)；
+    # 组键 = (line1, line2)，同一 TLE 重复列出仍算一颗星。
+    groups: Dict[Tuple[str, str],
+                 List[Tuple[float, float, SatellitePass, Sequence[str]]]] = {}
     for tle_lines in tle_list:
+        parsed = _parse_tle(tle_lines)
+        if parsed is None:
+            continue
         try:
             passes = predict_passes(tle_lines, ground_station, hours=hours,
                                     min_alt=min_alt)
         except Exception:
             continue
-        for p in passes:
-            collected.append((p.max_alt, p.rise_time.tt, p, tle_lines))
+        entries = [(p.max_alt, p.rise_time.tt, p, tle_lines) for p in passes]
+        if entries:
+            groups.setdefault((parsed[1], parsed[2]), []).extend(entries)
 
+    collected = [item for bucket in groups.values() for item in bucket]
     if not collected:
         return []
 
-    # 若 max_sats 限制，按 max_alt 降序取前 N 颗卫星的过境
-    if max_sats is not None and max_sats > 0 and max_sats < len(collected):
-        collected.sort(key=lambda x: x[0], reverse=True)
-        collected = collected[:max_sats]
+    # max_sats 数的是「星」：按各星峰值仰角取前 N 颗，再展开其全部过境；
+    # 一颗多过境卫星只占一份配额。
+    if max_sats is not None and max_sats > 0 and max_sats < len(groups):
+        ranked = sorted(groups.values(),
+                        key=lambda b: max(x[0] for x in b), reverse=True)
+        collected = [item for bucket in ranked[:max_sats] for item in bucket]
 
     # 按 rise_time 升序排序
     collected.sort(key=lambda x: x[1])

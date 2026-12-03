@@ -26,7 +26,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .new_spacetime_tle import parse_tle_epoch
+from .environment_facts import EnvironmentCorrection
+from .tle_epoch import TLE_FUTURE_TOL_DAYS, parse_tle_epoch
 
 __all__ = [
     "CatalogEntry",
@@ -45,6 +46,12 @@ __all__ = [
     "verify_identity",
     "freshness",
     "accuracy",
+    "freshness_with_environment",
+    "accuracy_with_environment",
+    "TRACKING_LEVELS",
+    "TRACKING_OPERATIONS",
+    "TRACKING_MODES",
+    "tracking_policy",
     "parse_tle_blocks",
     "user_entries",
     "cache_entries",
@@ -258,13 +265,18 @@ def freshness(line1: str, fetched_at: Optional[float] = None,
               now: Optional[Any] = None) -> Dict[str, Any]:
     """TLE 新鲜度分级（按历元年龄）+ 缓存时间。
 
-    返回 ``{"tier", "label", "age_days", "epoch_utc", "cache_age_hours",
-    "pass_eligible", "tracking_eligible", "epoch_in_future",
-    "thresholds"}``。
+    返回 ``{"tier", "label", "age_days", "age_days_signed", "epoch_utc",
+    "cache_age_hours", "pass_eligible", "tracking_eligible",
+    "epoch_in_future", "epoch_implausible", "thresholds"}``。
 
     分级口径：fresh ≤24h / usable ≤7d / expired ≤30d / dead >30d /
     unknown（历元无法解析）。过期与失效条目仍可显示与查询，但
     ``pass_eligible=False``——默认不用于过境与跟踪，显式放行才降精度使用。
+
+    ``age_days`` 是展示口径（未来历元钳到 0，避免界面出现「-3 天前」）；
+    ``age_days_signed`` 是有符号的真实年龄，供判定与交叉核对使用——它与
+    ``time_basis.tle_epoch_report()["age_days"]`` 必须逐值相等，否则同一份
+    TLE 在两个出口会给出不同年龄。
     """
     if now is None:
         ref = datetime.now(timezone.utc)
@@ -284,14 +296,18 @@ def freshness(line1: str, fetched_at: Optional[float] = None,
     if epoch is None:
         return {
             "tier": "unknown", "label": TIER_LABELS["unknown"],
-            "age_days": None, "epoch_utc": None,
+            "age_days": None, "age_days_signed": None, "epoch_utc": None,
             "cache_age_hours": cache_age_hours,
             "pass_eligible": False, "tracking_eligible": False,
-            "epoch_in_future": False, "thresholds": thresholds,
+            "epoch_in_future": False, "epoch_implausible": False,
+            "thresholds": thresholds,
             "reason": "TLE 历元无法解析（缺/坏数据），年龄未知",
         }
     age_days = (ref - epoch).total_seconds() / 86400.0
     in_future = age_days < 0.0
+    # 未来历元的可信度判定必须与 time_basis.tle_epoch_report 同源同阈值：
+    # 同一份 TLE 不能在一个出口「新鲜可用」、在另一个出口「时钟可疑」。
+    implausible = bool(in_future and abs(age_days) > TLE_FUTURE_TOL_DAYS)
     age = max(0.0, age_days)
     if age <= FRESH_MAX_HOURS / 24.0:
         tier = "fresh"
@@ -306,11 +322,13 @@ def freshness(line1: str, fetched_at: Optional[float] = None,
         "tier": tier,
         "label": TIER_LABELS[tier],
         "age_days": round(age, 3),
+        "age_days_signed": round(age_days, 3),
         "epoch_utc": epoch.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "cache_age_hours": cache_age_hours,
         "pass_eligible": usable,
         "tracking_eligible": usable,
         "epoch_in_future": in_future,
+        "epoch_implausible": implausible,
         "thresholds": thresholds,
         "reason": (
             "历元在将来（本机时钟可能不准），按新鲜处理但需核对时钟"
@@ -351,6 +369,372 @@ def accuracy(fresh: Dict[str, Any]) -> Dict[str, Any]:
         "age_days": age,
         "epoch_utc": fresh.get("epoch_utc"),
         "pass_eligible": bool(fresh.get("pass_eligible")),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 环境收紧层：在 freshness / accuracy 之上按当天 Kp / F10.7 只收紧
+#
+# 既有四档阈值（FRESH_MAX_HOURS/USABLE_MAX_DAYS/EXPIRED_MAX_DAYS/
+# DEAD_STALE_MAX_DAYS）与 TRACKING_MODES 是基线事实源，一个字不改；
+# 本层只把基线阈值乘以环境收紧系数（factor ∈ (0, 1]）后再判一次档，
+# 结果取「基线档」与「收紧档」中更严格的那个——任何输入组合都不会让
+# 可信时长变长。缺环境输入 → 回落未校正基线并显式标注，不按最坏值猜。
+# ---------------------------------------------------------------------------
+#: 基线阈值（小时口径），仅由上面四个常量派生；只读。
+_BASE_THRESHOLD_HOURS: Dict[str, float] = {
+    "fresh_max_hours": FRESH_MAX_HOURS,
+    "usable_max_hours": USABLE_MAX_DAYS * 24.0,
+    "expired_max_hours": EXPIRED_MAX_DAYS * 24.0,
+    "dead_stale_max_hours": DEAD_STALE_MAX_DAYS * 24.0,
+}
+
+#: 档位严格度（越大越严格），用于「只能更严格」的比较。
+_TIER_SEVERITY: Dict[str, int] = {
+    "fresh": 0, "usable": 1, "expired": 2, "dead": 3, "unknown": 4,
+}
+
+#: 精度风险等级（越大越差），用于「风险不得降低」的兜底断言。
+_RISK_ORDER: Dict[str, int] = {
+    "low": 0, "moderate": 1, "high": 2, "unusable": 3,
+}
+
+
+def _uncorrected_environment(reason: str) -> EnvironmentCorrection:
+    """未注入/缺输入时的显式 unsolved 结论（factor=1.0，绝不猜档）。"""
+    return EnvironmentCorrection(
+        status="uncorrected", factor=1.0, kp=None, f107=None,
+        missing=(reason,),
+        note=f"{reason}；回落未校正基线（factor=1.0），不按最坏值猜。",
+    )
+
+
+def _tier_from_thresholds(age_days: float,
+                          thresholds: Dict[str, float]) -> str:
+    """用（可能已收紧的）小时阈值重判年龄档位。"""
+    age_hours = float(age_days) * 24.0
+    if age_hours <= thresholds["fresh_max_hours"]:
+        return "fresh"
+    if age_hours <= thresholds["usable_max_hours"]:
+        return "usable"
+    if age_hours <= thresholds["expired_max_hours"]:
+        return "expired"
+    return "dead"  # 31–90 天与 >90 天的 tier 都是 dead（展示层再拆档）
+
+
+def _stricter_tier(a: str, b: str) -> str:
+    """取更严格的一档（顺序 fresh < usable < expired < dead < unknown）。"""
+    return a if _TIER_SEVERITY.get(a, 4) >= _TIER_SEVERITY.get(b, 4) else b
+
+
+def _band_from_thresholds(age_days: Optional[float],
+                          thresholds: Dict[str, float]) -> str:
+    """用收紧后的阈值映射展示档位（stale 与 dead 都是 tier=dead）。"""
+    if age_days is None:
+        return "unknown"
+    age_hours = float(age_days) * 24.0
+    if age_hours <= thresholds["fresh_max_hours"]:
+        return "fresh"
+    if age_hours <= thresholds["usable_max_hours"]:
+        return "usable"
+    if age_hours <= thresholds["expired_max_hours"]:
+        return "expired"
+    if age_hours <= thresholds["dead_stale_max_hours"]:
+        return "stale"
+    return "dead"
+
+
+def freshness_with_environment(line1: str, fetched_at: Optional[float] = None,
+                               now: Optional[Any] = None,
+                               environment: Optional[EnvironmentCorrection] = None
+                               ) -> Dict[str, Any]:
+    """基线 :func:`freshness` + 当天空间天气收紧（只收紧）。
+
+    ``environment`` 是 :class:`~mbdsdr_ai.environment_facts.EnvironmentCorrection`
+    （通常由 ``space_weather_correction(snapshot)`` 求出）。返回基线结果的全部
+    字段（``thresholds`` 仍是四档基线原值，不改写），并追加：
+
+      * ``base_tier`` / ``base``：未收紧前的基线结论；
+      * ``effective_thresholds``：基线阈值 × factor（小时，只小不大）；
+      * ``environment``：修正结论（status/factor/Kp/F10.7 的 value/at_utc/
+        source/note/disclaimer）；
+      * ``tightened``：档位是否因环境输入而变严格；
+      * ``tier``/``label``/``pass_eligible``/``tracking_eligible``/``reason``：
+        收紧后的最终结论（只会比基线严格）。
+
+    缺环境输入、输入过期或超表范围时，``environment.status="uncorrected"``
+    且最终结论逐字段等于基线。
+    """
+    base = freshness(line1, fetched_at=fetched_at, now=now)
+    corr = environment if isinstance(environment, EnvironmentCorrection) \
+        else _uncorrected_environment("未注入环境修正（缺 Kp/F10.7 输入）")
+    base_thresholds = dict(_BASE_THRESHOLD_HOURS)
+    effective = corr.effective_thresholds(base_thresholds)
+
+    out: Dict[str, Any] = dict(base)
+    out["base_tier"] = base["tier"]
+    out["base"] = dict(base)
+    out["effective_thresholds"] = effective
+    out["environment"] = {
+        **corr.to_dict(),
+        "base_thresholds_hours": dict(base_thresholds),
+        "effective_thresholds_hours": dict(effective),
+    }
+    out["tightened"] = False
+    if base["tier"] == "unknown" or base.get("age_days") is None:
+        out["reason"] = (
+            f"{base.get('reason', '')}；环境层：历元未知，无法按年龄收紧"
+            f"（{corr.note}）")
+        return out
+
+    age = float(base["age_days"])
+    eff_tier = _tier_from_thresholds(age, effective)
+    tier = _stricter_tier(eff_tier, base["tier"])
+    usable = tier in _DEFAULT_USABLE_TIERS
+    tightened_note = "" if tier == base["tier"] else \
+        f"（档位由 {base['tier']} 收紧为 {tier}）"
+    out.update({
+        "tier": tier,
+        "label": TIER_LABELS[tier],
+        "pass_eligible": usable,
+        "tracking_eligible": usable,
+        "tightened": tier != base["tier"],
+        "reason": f"{base.get('reason', '')}；环境层：{corr.note}{tightened_note}",
+    })
+    # 只收紧的硬约束：最终档位不得比基线宽松，通过资格也不得放宽。
+    assert _TIER_SEVERITY[tier] >= _TIER_SEVERITY[base["tier"]]
+    assert not (out["pass_eligible"] and not base["pass_eligible"])
+    return out
+
+
+def accuracy_with_environment(fresh_env: Dict[str, Any]) -> Dict[str, Any]:
+    """:func:`accuracy` 的环境收紧版：风险不降低、时刻精度不提高。
+
+    ``fresh_env`` 是 :func:`freshness_with_environment` 的返回值。缺环境
+    输入（``environment.status="uncorrected"``）时逐字段等于基线
+    :func:`accuracy` 的结果。
+    """
+    data: Dict[str, Any] = fresh_env if isinstance(fresh_env, dict) else {}
+    base_fresh = data.get("base") if isinstance(data.get("base"), dict) else data
+    base = accuracy(base_fresh)
+    corr = data.get("environment") or {}
+    applied = bool(corr.get("applied"))
+    thresholds = dict(data.get("effective_thresholds")
+                      or _BASE_THRESHOLD_HOURS)
+    age = data.get("age_days")
+    band = _band_from_thresholds(age, thresholds) if applied else base["band"]
+    if AGE_BAND_SEVERITY.get(band, 4) < AGE_BAND_SEVERITY.get(base["band"], 4):
+        band = base["band"]  # 兜底：任何情况下不得比基线更宽松
+    if band == "fresh":
+        risk, precision = "low", 1
+    elif band == "usable":
+        risk, precision = "moderate", 1
+    elif band == "expired":
+        risk, precision = "high", 60
+    else:
+        risk, precision = "unusable", 60
+    out = dict(base)
+    out.update({
+        "risk": risk,
+        "time_precision_s": max(int(base["time_precision_s"]), int(precision)),
+        "tier": data.get("tier", base["tier"]),
+        "band": band,
+        "band_label": AGE_BAND_LABELS[band],
+        "band_severity": AGE_BAND_SEVERITY[band],
+        "pass_eligible": bool(data.get("pass_eligible",
+                                       base["pass_eligible"])),
+        "note": (band_note(band, age) if applied else base["note"]),
+        "base_risk": base["risk"],
+        "base_band": base["band"],
+        "tightened": bool(data.get("tightened")),
+        "environment": corr,
+        "effective_thresholds": thresholds,
+    })
+    assert _RISK_ORDER[risk] >= _RISK_ORDER[base["risk"]]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 跟踪闸门：四档 × 四操作的唯一判定表
+#
+# 这是「档位 → 能不能写硬件」的唯一事实源（P0-01）。desktop 侧只读本函数
+# 给出的布尔值，不得再自行比较 ``tier ==``——否则 AI 工具链与 CLI 会各写
+# 一份规则，正是「48.9° 旧根数照常调谐」的形态。
+#
+# 操作 × 模式：
+#   allow   = 直接允许
+#   confirm = 允许，但必须先经用户二次确认（确认框须写明年龄与后果）
+#   deny    = 禁止（dead 保留只读演示：照常算并显示将下发的频率，不写设备）
+# ---------------------------------------------------------------------------
+TRACKING_LEVELS: Tuple[str, ...] = ("fresh", "usable", "expired", "dead", "unknown")
+TRACKING_OPERATIONS: Tuple[str, ...] = ("pass_list", "tune", "gimbal", "tool_write")
+
+TRACKING_MODES: Dict[str, Dict[str, str]] = {
+    "fresh":   {"pass_list": "allow", "tune": "allow",
+                "gimbal": "allow", "tool_write": "allow"},
+    "usable":  {"pass_list": "allow", "tune": "allow",
+                "gimbal": "allow", "tool_write": "allow"},
+    "expired": {"pass_list": "allow", "tune": "confirm",
+                "gimbal": "deny", "tool_write": "confirm"},
+    "dead":    {"pass_list": "deny", "tune": "deny",
+                "gimbal": "deny", "tool_write": "deny"},
+    "unknown": {"pass_list": "deny", "tune": "deny",
+                "gimbal": "deny", "tool_write": "deny"},
+}
+
+TRACKING_LEVEL_LABELS: Dict[str, str] = {
+    "fresh": "星历新鲜",
+    "usable": "星历可用",
+    "expired": "星历过期",
+    "dead": "星历失效",
+    "unknown": "星历不可用",
+}
+
+TRACKING_NEXT_ACTIONS: Dict[str, str] = {
+    "fresh": "",
+    "usable": "建议更新星历（临近过境前刷新可减小轨道漂移）",
+    "expired": "确认星历年龄后可调谐；云台与自动工具写操作仍被禁止",
+    "dead": "更新或导入 TLE 后重试",
+    "unknown": "刷新或导入 TLE（当前历元无法解析）",
+}
+
+#: 显示用短标签与提示（桌面层只读，不许再自己拼/比较档位）。
+#: 改措辞只改这里——desktop 不改。
+TRACKING_HINTS: Dict[str, str] = {
+    "fresh": "",
+    "usable": "建议更新星历",
+    "expired": "需确认后调谐（云台禁用）",
+    "dead": "星历失效：请更新",
+    "unknown": "星历不可用：请更新",
+}
+
+TRACKING_SEVERITY: Dict[str, str] = {
+    "fresh": "normal",
+    "usable": "normal",
+    "expired": "warning",
+    "dead": "danger",
+    "unknown": "danger",
+}
+
+
+def _age_value(age: Optional[float]) -> str:
+    """年龄数值：<1 天留一位小数，否则取整（不带单位，供自带单位的标签拼接）。"""
+    if age is None:
+        return ""
+    return f"{age:.1f}" if float(age) < 1.0 else f"{float(age):.0f}"
+
+
+def _display_tag(level: str, age: Optional[float], forced: bool) -> str:
+    """过境行/卫星名后的陈旧标签（空串 = 不标注）。"""
+    if forced:
+        return "（TLE 身份不符）"
+    age_text = _age_value(age)
+    if level == "expired":
+        return f"（TLE 过期 {age_text} 天）" if age_text else "（TLE 过期）"
+    if level == "dead":
+        return f"（TLE 失效 {age_text} 天）" if age_text else "（TLE 失效）"
+    if level == "unknown":
+        return "（TLE 年龄未知）"
+    return ""
+
+
+def _short_tag(level: str, age: Optional[float]) -> str:
+    """下拉项后缀（不带括号）：空串 = 不标注。"""
+    age_text = _age_value(age)
+    if level == "usable":
+        return f"{age_text} 天前" if age_text else ""
+    if level == "expired":
+        return f"过期 {age_text} 天" if age_text else "过期"
+    if level == "dead":
+        return "失效"
+    if level == "unknown":
+        return "年龄未知"
+    return ""
+
+
+def tracking_policy(fresh: Optional[Dict[str, Any]],
+                    identity_status: str = "verified") -> Dict[str, Any]:
+    """档位 → 操作许可（纯函数，无 I/O，desktop/AI 共用）。
+
+    ``fresh`` 是 :func:`freshness` 的返回值；``identity_status`` 是
+    :func:`verify_identity` 的 ``status``（verified/mismatch/no_data）。
+
+    身份不符（``mismatch``，44016/54234 事故形态）**无视年龄一律按 dead
+    处理**——错误的对象比过期的对象更危险；``no_data`` 不冒充核实，按
+    ``unknown`` 走同一套禁止策略（缺数据的轨道同样不可信）。
+
+    返回键：``level``/``tier``/``identity_status``/``age_days``/``band``/
+    ``allow_pass_list``/``allow_tune``/``require_confirm``/``allow_gimbal``/
+    ``allow_tool_write``/``tool_require_confirm``/``command_allowed``/
+    ``label``/``hint``/``display_tag``/``short_tag``/``severity``/``stale``/
+    ``age_text``/``reason``/``next_action``。
+
+    显示口径（``label``/``hint``/``display_tag``/``short_tag``/``severity``/
+    ``stale``）也只在这里生成：桌面层读字段，不再自行比较 ``tier ==`` 或
+    另写一份档位文案——改措辞只改本模块。
+
+    语义分工：
+      - ``allow_tune`` = 可以下发调谐（``require_confirm`` 为真时先确认）；
+      - ``command_allowed`` = 是否**存在**写硬件的合法路径（dead/unknown 为
+        假：只读演示，任何入口都不得下发）；
+      - ``require_confirm`` = 调谐前必须二次确认；``tool_require_confirm``
+        对应 AI 工具写操作。
+    """
+    data: Dict[str, Any] = fresh if isinstance(fresh, dict) else {}
+    tier = str(data.get("tier") or "unknown")
+    if tier not in TRACKING_MODES:
+        tier = "unknown"
+    ident = str(identity_status or "verified")
+    forced = ident == "mismatch"
+    if forced:
+        level = "dead"
+    elif ident == "no_data":
+        level = "unknown"
+    else:
+        level = tier
+    modes = TRACKING_MODES[level]
+    age = data.get("age_days")
+    band = age_band(age)
+
+    if forced:
+        label = "星历身份不符（按失效处理）"
+        reason = ("卫星声明名与轨道数据对象名不符（编号被映射到另一颗对象）："
+                  "无视星历年龄一律按失效处理")
+        next_action = "用正确编号的 TLE 更新或导入后重试"
+    else:
+        label = TRACKING_LEVEL_LABELS[level]
+        if level == "unknown":
+            reason = "星历历元缺失或无法解析，无法判断轨道是否可信"
+        else:
+            reason = str(data.get("reason") or band_note(band, age))
+        next_action = TRACKING_NEXT_ACTIONS[level]
+
+    tune_mode = modes["tune"]
+    tool_mode = modes["tool_write"]
+    return {
+        "level": level,
+        "tier": tier,
+        "identity_status": ident,
+        "identity_forced": forced,
+        "age_days": age,
+        "band": band,
+        "modes": dict(modes),
+        "allow_pass_list": modes["pass_list"] != "deny",
+        "allow_tune": tune_mode != "deny",
+        "require_confirm": tune_mode == "confirm",
+        "allow_gimbal": modes["gimbal"] == "allow",
+        "allow_tool_write": tool_mode != "deny",
+        "tool_require_confirm": tool_mode == "confirm",
+        "command_allowed": tune_mode != "deny",
+        "label": label,
+        "hint": TRACKING_HINTS[level],
+        "display_tag": _display_tag(level, age, forced),
+        "short_tag": _short_tag(level, age),
+        "severity": TRACKING_SEVERITY[level],
+        "stale": level in ("expired", "dead", "unknown"),
+        "age_text": _age_value(age),
+        "reason": reason,
+        "next_action": next_action,
     }
 
 

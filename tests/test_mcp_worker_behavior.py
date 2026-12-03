@@ -34,7 +34,7 @@ _DESKTOP = os.path.join(_ROOT, "desktop")
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, _DESKTOP)
 
-from PySide6.QtCore import QThread, Signal  # noqa: E402
+from PySide6.QtCore import QEventLoop, QThread, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)  # noqa: F401
@@ -233,7 +233,8 @@ class TestEndpointAndSignalSurface:
         w = mcp_worker.MCPWorker()
         rec = _recorders(w, "tool_result", "log_message")
         w.request_tool.emit("tune_fm", {"freq_mhz": 98.5})
-        assert rec["tool_result"].items == [("tune_fm", {"error": "未连接"})]
+        assert rec["tool_result"].items == \
+            [("tune_fm", {"error": "未连接", "success": False})]
         assert any("调用工具: tune_fm" in m for m in rec["log_message"].items)
 
 
@@ -256,7 +257,8 @@ class TestHonestEmptyState:
         w = mcp_worker.MCPWorker()
         rec = _recorders(w, "tool_result", "error_occurred")
         w.call_tool("tune_fm", {"freq_mhz": 98.5})
-        assert rec["tool_result"].items == [("tune_fm", {"error": "未连接"})]
+        assert rec["tool_result"].items == \
+            [("tune_fm", {"error": "未连接", "success": False})]
         assert rec["error_occurred"].items == []
 
     def test_call_tool_sync_without_connection_reports_error(self, env_clean):
@@ -418,14 +420,15 @@ class TestToolForwarding:
         w = _connected(monkeypatch, stub)
         stub.responses["tune_fm"] = {"result": {"ok": True, "freq_mhz": 98.5}}
         out = w.call_tool_sync("tune_fm", {"freq_mhz": 98.5, "arm_manual": True})
-        assert out == {"ok": True, "freq_mhz": 98.5}
+        assert out == {"ok": True, "freq_mhz": 98.5, "success": True}
         assert stub.calls[-1] == ("tune_fm", {"freq_mhz": 98.5})  # 门控 token 不下发
 
     def test_device_registered_name_forwards(self, monkeypatch, stub):
         w = _connected(monkeypatch, stub)
         w._mcp_tool_names = {"sdr_set_gain"}
         stub.responses["sdr_set_gain"] = {"result": {"gain_db": 20}}
-        assert w.call_tool_sync("sdr_set_gain", {"gain_db": 20}) == {"gain_db": 20}
+        assert w.call_tool_sync("sdr_set_gain", {"gain_db": 20}) == \
+            {"gain_db": 20, "success": True}
         assert ("sdr_set_gain", {"gain_db": 20}) in stub.calls
 
     def test_software_tool_is_skipped_not_forwarded(self, monkeypatch, stub):
@@ -435,6 +438,19 @@ class TestToolForwarding:
         assert out["skipped"] is True and out["success"] is True
         assert "workflow_list" in out["reason"]
         assert [c for c in stub.calls if c[0] == "workflow_list"] == []
+
+    def test_device_ok_false_folds_to_success_false(self, monkeypatch, stub):
+        """设备只回 ok 的信封 → 产出端落 success:false，步骤卡判失败。
+
+        对应旧 is_failure_result 的 ①：success 缺席 + 正文 {"ok": false} → 失败。
+        折算点前移到 _real_tool，消费端只认 success（不再扫正文）。
+        """
+        from ai_steps import STATUS_FAILED, steps_from_tool_result
+        w = _connected(monkeypatch, stub)
+        stub.responses["tune_fm"] = {"result": {"ok": False, "detail": "只收"}}
+        out = w.call_tool_sync("tune_fm", {"freq_mhz": 98.5, "arm_manual": True})
+        assert out["success"] is False
+        assert steps_from_tool_result("tune_fm", out).status == STATUS_FAILED
 
     def test_error_envelope_marks_failure(self, monkeypatch, stub):
         """设备回错误信封 → 失败，绝不吞成空结果冒充成功。"""
@@ -457,7 +473,8 @@ class TestToolForwarding:
         rec = _recorders(w, "tool_result", "error_occurred")
         w.call_tool("tune_fm", {})
         assert rec["error_occurred"].items == ["工具调用失败: 炸了"]
-        assert rec["tool_result"].items == [("tune_fm", {"error": "炸了"})]
+        assert rec["tool_result"].items == \
+            [("tune_fm", {"error": "炸了", "success": False})]
 
     def test_is_hardware_tool_covers_registry_alias_and_software(self, monkeypatch, stub):
         w = _connected(monkeypatch, stub)
@@ -551,7 +568,7 @@ class TestCallSerialization:
         assert done.wait(5), "同步调用未返回"
         t1.join(5)
         t2.join(5)
-        assert box["result"] == {"ok": True}
+        assert box["result"] == {"ok": True, "success": True}
         assert state["max_in_flight"] == 1, (
             "异步与同步调用并发进了同一个客户端，响应 id 会错位")
 
@@ -596,6 +613,114 @@ class TestLifecycle:
         w.stop()   # 不得抛异常
         assert w.running is False and w.connected is False
 
+    def test_stop_rejects_late_connect_success_and_start(self, monkeypatch, stub):
+        """stop 后放行的 get_version 成功回调不得把停止态重新改成已连接。"""
+        entered = threading.Event()
+        release = threading.Event()
+
+        def gated_call(method, params=None):
+            if method == "get_version":
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError("测试未放行 get_version")
+            return {"result": {"firmware": "1.4.2"}}
+
+        stub.call = gated_call
+        _patch_client(monkeypatch, stub)
+        w = mcp_worker.MCPWorker("192.0.2.10", 81)
+        rec = _recorders(w, "connection_changed", "finished", "error_occurred", "log_message")
+        connector = threading.Thread(target=w.start, daemon=True)
+        connector.start()
+        try:
+            assert entered.wait(5), "连接未进入 get_version（测试自身失效）"
+            w.stop()
+            release.set()
+            assert entered.wait(5), "连接未进入 get_version（测试自身失效）"
+            # stop 必须已作废连接（不会等 gated_call），且旧 start 已走到连接。
+            assert w.running is False
+            connector.join(5)
+            assert not connector.is_alive(), "start 的迟到回调未退出"
+
+            assert w.connected is False
+            assert w.client is None
+            assert w._timer is None
+            assert rec["connection_changed"].items == [(False, "已断开")]
+            assert rec["error_occurred"].items == []
+            assert rec["finished"].items == [()]
+            assert not any("连接成功" in m for m in rec["log_message"].items)
+
+            # 停止后的迟到 start 也必须失败关闭，不能复活轮询定时器。
+            assert w._timer is None
+            w.start()
+            assert w.running is False
+            assert w.connected is False
+            assert w.client is None
+            assert w._timer is None
+            assert rec["connection_changed"].items == [(False, "已断开")]
+            assert rec["error_occurred"].items == []
+        finally:
+            release.set()
+            connector.join(5)
+
+    def test_stop_rejects_late_connect_failure(self, monkeypatch, stub):
+        """get_version 超时/错误信封的迟到失败回调也不得覆盖停止态。"""
+        entered = threading.Event()
+        release = threading.Event()
+
+        def gated_call(method, params=None):
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("测试未放行 get_version")
+            raise TimeoutError("调用 get_version 超时 (5s)")
+
+        stub.call = gated_call
+        _patch_client(monkeypatch, stub)
+        w = mcp_worker.MCPWorker("192.0.2.10", 81)
+        rec = _recorders(w, "connection_changed", "finished", "error_occurred")
+        connector = threading.Thread(target=w.start, daemon=True)
+        connector.start()
+        try:
+            assert entered.wait(5), "连接未进入 get_version（测试自身失效）"
+            w.stop()
+            assert w.connected is False and w.client is None
+            release.set()
+            connector.join(5)
+            assert not connector.is_alive(), "start 的迟到回调未退出"
+            assert w.connected is False and w.client is None and w._timer is None
+            assert rec["connection_changed"].items == [(False, "已断开")]
+            assert rec["error_occurred"].items == []
+            assert rec["finished"].items == [()]
+        finally:
+            release.set()
+            connector.join(5)
+
+    def test_manager_success_keeps_thread_alive_and_polls(self, monkeypatch, stub):
+        """连接成功不是生命周期结束：线程必须继续轮询，直到显式 stop。"""
+        _patch_client(monkeypatch, stub)
+        stub.responses.update({
+            "get_version": {"result": {"firmware": "1.4.2"}},
+            "get_status": {"result": {"connected": True}},
+        })
+        mgr = mcp_worker.MCPWorkerManager()
+        worker = mgr.start("192.0.2.10", 81)
+        thread = mgr.thread
+        rec = _recorders(worker, "finished")
+        loop = QEventLoop()
+        worker.status_updated.connect(loop.quit)
+        QTimer.singleShot(3000, loop.quit)
+        try:
+            loop.exec()
+            assert any(method == "get_status" for method, _ in stub.calls), \
+                "successful worker exited before its first status poll"
+            assert worker.running is True and worker.connected is True
+            assert thread.isRunning(), "successful connection must not quit its thread"
+            assert rec["finished"].items == [], \
+                "finished must only be emitted by explicit stop"
+        finally:
+            mgr.stop()
+        assert rec["finished"].items == [()]
+        assert not thread.isRunning()
+
     def test_manager_moves_worker_to_its_thread(self, monkeypatch, stub):
         stub.connect_result = False   # 不连网：连接失败路径
         _patch_client(monkeypatch, stub)
@@ -614,6 +739,102 @@ class TestLifecycle:
         finally:
             mgr.stop()
         assert mgr.worker is None and mgr.thread is None
+
+    def test_manager_cleanup_cannot_be_revived_by_late_connect(self, monkeypatch, stub):
+        """Manager 清理并丢弃所有权后，旧 get_version 的成功/失败均不得回到 UI。"""
+        entered = threading.Event()
+        release = threading.Event()
+        closed = threading.Event()
+        clients = []
+
+        class GatedClient(_StubClient):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                clients.append(self)
+
+            def call(self, method, params=None):
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError("测试未放行 get_version")
+                return {"result": {"firmware": "1.4.2"}}
+
+            def close(self):
+                super().close()
+                closed.set()
+                release.set()   # 模拟真实 WebSocket.close 唤醒在途 recv
+
+        monkeypatch.setattr(mcp_worker, "MBDSDRClient", GatedClient)
+        mgr = mcp_worker.MCPWorkerManager()
+        worker = mgr.start("192.0.2.10", 81)
+        thread = mgr.thread
+        # start() 返回后立刻接线，覆盖 MainWindow 的实际连接顺序。
+        rec = _recorders(worker, "connection_changed", "finished", "error_occurred")
+        try:
+            assert entered.wait(5), "Manager 启动后未进入 get_version"
+            QApplication.processEvents()
+            mgr.stop()
+            assert mgr.worker is None and mgr.thread is None
+            assert not thread.isRunning(), "Manager 清理后旧线程仍在运行"
+            assert worker.connected is False and worker.client is None
+            assert worker._timer is None
+            assert len(clients) == 1 and clients[0].closed
+            assert closed.wait(5), "Manager 未关闭旧客户端"
+            assert rec["connection_changed"].items == [(False, "已断开")]
+            assert rec["error_occurred"].items == []
+            assert rec["finished"].items == [()]
+        finally:
+            release.set()
+            mgr.stop()
+
+    def test_manager_stop_retains_ownership_until_worker_finished(self, monkeypatch):
+        """有界 wait 超时也不能把仍存活的 Worker/线程所有权丢回 Qt 事件循环。"""
+        entered = threading.Event()
+        release = threading.Event()
+
+        class GatedClient(_StubClient):
+            def call(self, method, params=None):
+                entered.set()
+                release.wait(5)
+                return {"result": {"firmware": "1.4.2"}}
+
+        monkeypatch.setattr(mcp_worker, "MBDSDRClient", GatedClient)
+        original_wait = mcp_worker.QThread.wait
+        waits = []
+
+        def short_wait(thread, timeout_ms=None):
+            waits.append(timeout_ms)
+            return original_wait(thread, 1)
+
+        monkeypatch.setattr(mcp_worker.QThread, "wait", short_wait)
+        mgr = mcp_worker.MCPWorkerManager()
+        worker = mgr.start("192.0.2.10", 81)
+        thread = mgr.thread
+        rec = _recorders(worker, "connection_changed", "finished")
+        try:
+            assert entered.wait(5), "Worker 未进入 get_version"
+            QApplication.processEvents()
+            mgr.stop()
+            assert waits == [3000]  # 本次 stop 的有界等待
+            assert mgr.worker is worker and mgr.thread is thread
+            assert worker.running is False and worker.connected is False
+
+            release.set()
+            deadline = time.time() + 5
+            while time.time() < deadline and not rec["finished"].items:
+                QApplication.processEvents()
+                time.sleep(0.01)
+            assert rec["finished"].items == [()]
+            assert rec["connection_changed"].items == [(False, "已断开")]
+            assert thread.wait(3000), "Worker 未在释放 get_version 后退出"
+            assert rec["finished"].items == [()]
+
+            mgr.stop()
+            assert mgr.worker is None and mgr.thread is None
+            assert not thread.isRunning()
+        finally:
+            release.set()
+            if mgr.worker is not None or mgr.thread is not None:
+                mgr.stop()
 
     def test_manager_restart_replaces_worker(self, monkeypatch, stub):
         stub.connect_result = False
@@ -654,7 +875,8 @@ class TestDegradedWithoutClientLib:
         w = mod.MCPWorker()
         rec = _recorders(w, "tool_result")
         w.request_tool.emit("set_volume", {"volume": 30})
-        assert rec["tool_result"].items == [("set_volume", {"error": "未连接"})]
+        assert rec["tool_result"].items == \
+            [("set_volume", {"error": "未连接", "success": False})]
         assert w.call_tool_sync("set_volume", {}) == \
             {"error": "未连接", "success": False}
         assert w.fetch_mcp_tools() == []

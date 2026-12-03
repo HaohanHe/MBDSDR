@@ -20,14 +20,20 @@ MBDSDR AI 内核 - 卫星闭环自动跟踪器
     f_corrected = f_downlink + doppler_hz = f_downlink * (1 - v_range/c)
 
 TLE 来源（不造假）：
-  1) 内置 6 颗常用气象/业余卫星的真实 TLE（Celestrak 抓取，见 BUILTIN_TLE_DATE）；
+  1) 内置快照：6 颗常用气象/业余卫星的 Celestrak **静态快照**
+     （``origin_kind=external_snapshot``，抓取日期见 ``BUILTIN_TLE_DATE``，
+     每条 TLE 自带 epoch）。这是「外部提供的历史快照」，不是在线实时数据；
   2) 用户 .tle 文件；
-  3) "更新 TLE" 从 Celestrak active.txt 在线刷新内置目录。
-下载失败时保留内置 TLE，绝不编造轨道根数。
+  3) "更新 TLE" 从 Celestrak active.txt 在线刷新内置目录；
+  4) 刷新成功即原子落盘到 ~/.mbdsdr/tle_cache/<NORAD>.tle，启动时读回
+     （只采用历元比内置新、且编号/名称核验一致的缓存）。
+下载失败时保留静态快照，绝不编造轨道根数；``decoders.BUILTIN_TLE`` 的
+合成/凑整表已从生产路径移除，不在本模块的回退链路里。
 """
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Sequence
 
@@ -40,7 +46,12 @@ except ImportError:  # skyfield 属 satellite 可选依赖组；缺它模块仍�
     _HAS_SKYFIELD = False
 
 from .sat_passes import _require_skyfield  # noqa: E402  (统一的诚实报错口径)
-from .tle_integrity import accuracy, freshness, verify_identity  # noqa: E402
+from .tle_integrity import (  # noqa: E402
+    accuracy,
+    freshness,
+    tracking_policy,
+    verify_identity,
+)
 from .tle_fetch import classify_failure, failure_copy  # noqa: E402
 
 # 复用 sat_passes 已经过验证的核心：地面站数据类、过境预测、TLE 解析、
@@ -57,7 +68,8 @@ from .sat_passes import (
     C_LIGHT_MPS,
 )
 
-__all__ = ["SatelliteTracker", "BUILTIN_DOWNLINK_HZ", "BUILTIN_TLE_DATE"]
+__all__ = ["SatelliteTracker", "BUILTIN_DOWNLINK_HZ", "BUILTIN_TLE_DATE",
+           "BUILTIN_TLE_ORIGIN_KIND", "BUILTIN_TLE_SOURCE"]
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +91,13 @@ BUILTIN_DOWNLINK_HZ: Dict[str, float] = {
 # 内置 TLE 的抓取日期（标注在 UI 上，提醒用户过期后点"更新 TLE"）。
 BUILTIN_TLE_DATE = "2026-09-25"
 
-# 内置默认 TLE（Celestrak 真实抓取，历元 2026-09-25，NORAD active 目录）。
+#: 内置快照的来历类别：外部提供的历史快照，不是在线实时数据。
+BUILTIN_TLE_ORIGIN_KIND = "external_snapshot"
+#: 内置快照的来源（供 UI/诊断如实标注；静态快照不会随源自动更新）。
+BUILTIN_TLE_SOURCE = "Celestrak active catalog（静态快照）"
+
+# 内置静态快照（Celestrak 抓取，历元 2026-09-25，NORAD active 目录）。
+# 来历类别见 BUILTIN_TLE_ORIGIN_KIND=external_snapshot：外部提供，不是实时。
 # 每项为 3 行：标题行 + line1 + line2。
 _BUILTIN_TLES: List[List[str]] = [
     [
@@ -153,6 +171,17 @@ def _bounded_requests_get(url: str, timeout_s: float, hard_deadline_s: float):
     return box["r"]
 
 
+def _tle_cache_dir() -> str:
+    """TLE 磁盘缓存目录的唯一来源：复用 orbit 的官方入口。
+
+    与 :mod:`tle_fetch` 共用同一目录与文件格式（``<NORAD>.tle``，内容
+    ``name\\nline1\\nline2``）。每次调用时读取 ``MBDSDR_TLE_CACHE_DIR`` /
+    orbit 默认目录——本模块不再写第二份路径字面量，也不碰私有名。
+    """
+    from .orbit import tle_cache_dir
+    return tle_cache_dir()
+
+
 def _engine_now_unix() -> Optional[float]:
     """全局 TimeEngine 当前 Unix 秒；不可用（扁平导入）时返回 None 走墙钟。"""
     try:
@@ -222,10 +251,19 @@ class SatelliteTracker:
         # 不许再写与 code 无关的固定句子。
         self._last_refresh_failure: Optional[Dict[str, object]] = None
         self._identity_conflicts: List[Dict[str, object]] = []
+        # 落盘失败留痕（写盘失败不静默，也不影响本次内存刷新结果）
+        self._last_persist_error: str = ""
 
         # 启动即加载内置真实 TLE（失败不崩：单条无效跳过）。
         for tle in _BUILTIN_TLES:
-            self.load_tle(tle)
+            self.load_tle(tle, source=BUILTIN_TLE_ORIGIN_KIND)
+        # 再读回磁盘缓存：上次刷新落盘的 TLE 若比内置新，覆盖对应条目。
+        # 否则每次重启都退回 2026-09-25 内置快照，「更新 TLE」等于白做。
+        self._load_disk_cache()
+        # 最后并入**用户导入的星**：缓存目录里不属于内置基线的 TLE，
+        # 以及 `~/.mbdsdr/tle/*.tle`。不并这一步，用户加的星只在天空图上
+        # 看得见，跟踪/过境/刷新这一侧完全不知道它存在——一套系统两个目录。
+        self._load_extra_catalog()
 
     # ------------------------------------------------------------------ TLE
     @property
@@ -233,8 +271,13 @@ class SatelliteTracker:
         """当前内置/最近一次更新 TLE 的日期标注。"""
         return self._tle_date
 
-    def load_tle(self, tle_lines: Sequence[str]) -> bool:
-        """加载一条 TLE（标题行可选 + line1 + line2）。成功返回 True。"""
+    def load_tle(self, tle_lines: Sequence[str],
+                 source: str = "builtin_or_user") -> bool:
+        """加载一条 TLE（标题行可选 + line1 + line2）。成功返回 True。
+
+        ``source`` 如实标注来历：内置快照为 ``external_snapshot``，用户
+        .tle 为 ``user_file``（调用方传入），静态快照不等于在线实时。
+        """
         parsed = _parse_tle(tle_lines)
         if parsed is None:
             return False
@@ -251,7 +294,10 @@ class SatelliteTracker:
             "line1": line1,
             "line2": line2,
             "identity_status": "no_data" if not name else "verified",
-            "source": "builtin_or_user",
+            "source": source,
+            "provided_by": (BUILTIN_TLE_SOURCE
+                            if source == BUILTIN_TLE_ORIGIN_KIND
+                            else "用户/外部输入"),
         })
         self._annotate_entry(self._catalog[-1])
         # 若刷新的是当前选中星，重建传播器
@@ -286,6 +332,156 @@ class SatelliteTracker:
                 count += 1
         return count
 
+    def _load_extra_catalog(self) -> int:
+        """并入用户导入的星，并补齐内置基线里缺的星。
+
+        两件事合在一次扫描里做：
+
+        1. **补齐内置基线**。`_BUILTIN_TLES` 是离线兜底的 TLE 快照，它的成员
+           与 `sat_catalog.BUILTIN_META` **不是同一个集合**：快照里是
+           NOAA×3 + ISS + AO-73 + FOX-1B，而目录基线是 NOAA×3 + ISS +
+           METEOR M2 + FENGYUN 3D。于是「天空图看得到 METEOR」而
+           「跟踪/过境看不到它」——同一套系统两个目录。这里以目录基线为准，
+           快照缺的那几颗从磁盘缓存补（缓存也没有就确实没有，不编）。
+        2. **并入用户导入的星**：缓存目录里不属于基线的 TLE，以及
+           `~/.mbdsdr/tle/*.tle`。
+
+        去重交给 `load_tle`（同名或同 NORAD 覆盖旧条目），这里只负责喂。
+        坏文件跳过：一颗坏星不该让整份目录不可用。
+        """
+        from .sat_catalog import (
+            BUILTIN_META,
+            discover_cached,
+            user_tle_files,
+        )
+
+        loaded = 0
+        cache_dir = _tle_cache_dir()
+
+        def _present() -> set:
+            return {str(c.get("norad_id")) for c in self._catalog}
+
+        def _load_catnr(norad: int) -> int:
+            path = os.path.join(cache_dir, f"{int(norad)}.tle")
+            return self.load_satellites_from_file(path)
+
+        # 1) 先补目录基线里**快照没有**的星。
+        #    不能靠 `discover_cached()` 找它们——那个函数按设计会跳过基线
+        #    NORAD（避免重复列），正好把这里最需要补的两颗排除掉。
+        for meta in BUILTIN_META.values():
+            if str(meta.catnr) in _present():
+                continue
+            loaded += _load_catnr(meta.catnr)
+
+        # 2) 再并入缓存目录里的额外星（非基线）。
+        for entry in discover_cached(cache_dir):
+            norad = str(int(entry.catnr))
+            if norad in _present():
+                continue
+            loaded += _load_catnr(int(entry.catnr))
+
+        # 3) 用户显式目录（文件名不必是 NORAD 号，一个文件可含多颗）。
+        for path in user_tle_files():
+            loaded += self.load_satellites_from_file(path)
+        return loaded
+
+    # ------------------------------------------------------------ 磁盘缓存
+    @staticmethod
+    def _cache_file(cache_dir: str, norad_id: str) -> str:
+        return os.path.join(cache_dir, f"{norad_id}.tle")
+
+    def _persist_entry(self, entry: Dict[str, object], fetched_at: float) -> None:
+        """把一条已采用的 TLE 原子落盘（临时文件 + ``os.replace``）。
+
+        与 :class:`tle_fetch.TleFetcher` 的文件格式/目录保持一致，重启时
+        由 :meth:`_load_disk_cache` 读回。写盘失败不改内存结果，但必须记入
+        ``last_persist_error``——不静默。
+        """
+        nid = str(entry["norad_id"])
+        tmp_path = ""
+        try:
+            cache_dir = _tle_cache_dir()
+            os.makedirs(cache_dir, exist_ok=True)
+            path = self._cache_file(cache_dir, nid)
+            tmp_path = f"{path}.tmp.{os.getpid()}"
+            with open(tmp_path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("\n".join([str(entry["name"]),
+                                    str(entry["line1"]), str(entry["line2"])]))
+            os.replace(tmp_path, path)
+            try:
+                os.utime(path, (fetched_at, fetched_at))
+            except OSError:
+                pass
+        except OSError as e:
+            self._last_persist_error = (
+                f"TLE 落盘失败（{type(e).__name__}: {e}）：{nid}.tle")
+            if tmp_path:
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+    def _load_disk_cache(self) -> int:
+        """启动时读回磁盘缓存，返回采用条数。
+
+        规则（宁缺毋滥）：
+          - 只覆盖目录里已有条目，不凭空扩充卫星列表；
+          - 缓存编号必须与条目 NORAD 一致，名称必须通过身份核验；
+          - 只采用**历元比当前条目更新**的缓存，旧缓存不得把内置基线顶回更旧；
+          - 读/解析失败按无缓存处理，不编造、不崩。
+        """
+        try:
+            cache_dir = _tle_cache_dir()
+        except Exception:  # noqa: BLE001 - 拿不到缓存目录就按无缓存处理
+            return 0
+        if not os.path.isdir(cache_dir):
+            return 0
+        adopted = 0
+        newest_epoch = ""
+        for entry in self._catalog:
+            nid = str(entry["norad_id"])
+            path = self._cache_file(cache_dir, nid)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    lines = [ln.strip() for ln in fh.read().splitlines() if ln.strip()]
+            except OSError:
+                continue
+            parsed = _parse_tle(lines)
+            if parsed is None:
+                continue
+            name, line1, line2 = parsed
+            if line2[2:7].strip() != nid:
+                continue                      # 文件内容与条目编号不符：不采用
+            ident = verify_identity(str(entry["name"]), name)
+            if ident["status"] != "verified":
+                continue                      # 身份不符的缓存可能被污染：不采用
+            new_epoch = freshness(line1).get("epoch_utc")
+            old_epoch = freshness(str(entry.get("line1", ""))).get("epoch_utc")
+            if not new_epoch or (old_epoch and str(new_epoch) <= str(old_epoch)):
+                continue
+            try:
+                fetched_at = os.path.getmtime(path)
+            except OSError:
+                fetched_at = None
+            entry["line1"] = line1
+            entry["line2"] = line2
+            entry["name"] = name
+            entry["source"] = "disk_cache"
+            entry["identity_status"] = "verified"
+            entry["identity_detail"] = ident["reason"]
+            entry["object_name"] = name
+            if fetched_at is not None:
+                entry["fetched_at"] = fetched_at
+            self._annotate_entry(entry)
+            adopted += 1
+            if str(new_epoch) > newest_epoch:
+                newest_epoch = str(new_epoch)
+        if newest_epoch:
+            self._tle_date = newest_epoch[:10]
+        return adopted
+
     def update_tle_from_celestrak(self, timeout: float = 5.0,
                                   hard_deadline_s: Optional[float] = None) -> int:
         """从 Celestrak active.txt 在线刷新内置目录的 TLE。
@@ -302,8 +498,8 @@ class SatelliteTracker:
         P12：``MBDSDR_OFFLINE=1`` 时**不发起任何网络请求**，直接如实报
         「离线模式，未刷新」——离线语义只免联网，不冒充成功。
         """
-        from .orbit import _network_disabled
-        if _network_disabled():
+        from .net_policy import network_disabled
+        if network_disabled():
             detail = "离线模式（MBDSDR_OFFLINE），未联网刷新（沿用旧 TLE）"
             self._last_refresh_error = detail
             self._last_refresh_failure = failure_copy("offline", detail)
@@ -317,12 +513,24 @@ class SatelliteTracker:
             return 0
         deadline = (float(hard_deadline_s) if hard_deadline_s is not None
                     else float(timeout) + _TLE_HARD_DEADLINE_MARGIN_S)
+        # 数据源：CelesTrak GP 分组接口（celestrak.org 域名），按需只取几组，
+        # 不再拖 active.txt 全表（几 MB、含全部在轨对象）。
+        # 分组覆盖本目录用到的星：业余（ISS/AMSAT）、气象（NOAA/METEOR/FY）、
+        # 空间站。换星只改这里的分组名，不改代码结构。
+        _groups = ("amateur", "weather", "stations")
+        chunks: List[str] = []
         try:
-            resp = _bounded_requests_get(
-                "https://celestrak.com/NORAD/elements/active.txt",
-                float(timeout), deadline)
-            resp.raise_for_status()
-            text = resp.text
+            for _g in _groups:
+                resp = _bounded_requests_get(
+                    f"https://celestrak.org/NORAD/elements/gp.php"
+                    f"?GROUP={_g}&FORMAT=tle",
+                    float(timeout), deadline)
+                resp.raise_for_status()
+                if resp.text:
+                    chunks.append(resp.text)
+            text = "\n".join(chunks)
+            if not text.strip():
+                raise ValueError("GP 接口返回空响应")
         except Exception as e:  # noqa: BLE001 - 网络失败如实留痕
             self._last_refresh_error = \
                 f"联网刷新失败（{type(e).__name__}: {e}），沿用旧 TLE"
@@ -354,6 +562,8 @@ class SatelliteTracker:
         updated = 0
         self._last_refresh_error = ""
         self._last_refresh_failure = None
+        self._last_persist_error = ""
+        fetched_at = time.time()
         for entry in self._catalog:
             nid = str(entry["norad_id"])
             if nid not in fresh:
@@ -380,7 +590,10 @@ class SatelliteTracker:
             entry["identity_detail"] = ident["reason"]
             entry["object_name"] = name
             entry["source"] = "celestrak"
+            entry["fetched_at"] = fetched_at
             self._annotate_entry(entry)
+            # 采用即落盘：上次刷新结果必须能跨进程存活（重启不再退回内置快照）
+            self._persist_entry(entry, fetched_at)
             updated += 1
         if updated > 0:
             from datetime import datetime, timezone
@@ -394,6 +607,15 @@ class SatelliteTracker:
     def last_refresh_error(self) -> str:
         """最近一次联网刷新的失败原因（空串 = 成功或未尝试）。"""
         return self._last_refresh_error
+
+    @property
+    def last_persist_error(self) -> str:
+        """最近一次刷新落盘的失败原因（空串 = 未失败）。
+
+        落盘失败不影响本次内存中的刷新结果，但必须能被看到——否则
+        「重启又回旧 TLE」会被当成随机故障。
+        """
+        return self._last_persist_error
 
     @property
     def last_refresh_failure(self) -> Optional[Dict[str, object]]:
@@ -433,6 +655,29 @@ class SatelliteTracker:
     def downlink_freq_for(self, name: str) -> float:
         """按卫星名查内置下行频率；未知卫星返回 0.0。"""
         return BUILTIN_DOWNLINK_HZ.get(name, 0.0)
+
+    def tracking_policy_for(self, name: Optional[str] = None) -> Dict[str, object]:
+        """跟踪闸门的**唯一对外入口**（P0-01）。
+
+        规则实现只有 ``tle_integrity.tracking_policy()`` 一处；本方法只做
+        「目录条目 → (新鲜度, 身份状态)」的取数，不复制任何档位判断。
+        面板、天空动作总线、AI 工具都应读这里的 ``allow_tune`` /
+        ``allow_gimbal`` / ``command_allowed``，不得自行比较 ``tle_tier``。
+
+        ``name`` 缺省取当前选中星；目录里没有该条目（或未选星）时按
+        ``unknown`` 返回全禁止——缺数据不冒充可信。
+        """
+        target = name if name is not None else self._selected_name
+        entry = (next((c for c in self._catalog if c["name"] == target), None)
+                 if target else None)
+        if entry is None:
+            return tracking_policy(None, "no_data")
+        fresh = {
+            "tier": entry.get("tle_tier", "unknown"),
+            "age_days": entry.get("tle_age_days"),
+            "reason": entry.get("accuracy_note") or "",
+        }
+        return tracking_policy(fresh, str(entry.get("identity_status", "no_data")))
 
     # ------------------------------------------------------------- 选中卫星
     def _build_satellite(self, name: str) -> bool:
@@ -529,6 +774,8 @@ class SatelliteTracker:
             "station_reasons": [],
             "station_warning": "",
             "clock_warning": "",
+            # P0-01：闸门随位置一起透出，调用方只读布尔，不再自判档位
+            "policy": self.tracking_policy_for(),
         }
         if self.ground_station is None or self._diff is None or self._sat is None:
             return empty
@@ -591,6 +838,8 @@ class SatelliteTracker:
             "accuracy_note": entry.get("accuracy_note", ""),
             "pass_eligible": entry.get("pass_eligible", False),
             "refresh_status": self._last_refresh_error or "ok",
+            # P0-01：闸门随位置一起透出（dead 仍给出预测频率，但不许写硬件）
+            "policy": self.tracking_policy_for(),
             "station_untrusted": False,
             "station_reasons": [],
             "station_warning": st.get("station_warning") or "",

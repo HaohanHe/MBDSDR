@@ -27,6 +27,7 @@ AI 可以通过 tool calling 直接调用，也可以通过工作流组合调用
 import logging
 import math
 import os
+import sys
 import time
 import json
 import threading
@@ -35,15 +36,18 @@ from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
 from .error_catalog import exception_code, user_message
-from .tool_registry import ToolResult
+from .tool_results import ToolResult
 from . import orbit
 from . import doppler_link
-from .sdr_backend import SDRBackendManager, SDRStatus
+from .sdr_backend import SDRBackendManager
+from .sdr_status import (SDRStatus, format_sample_rate,
+                         DEFAULT_SAMPLE_RATE_HZ)
 from .spectrum_processor import SpectrumProcessor
 from .dsp import front_end, demodulate, DCBlocker, IQCalibrator, compute_snr, estimate_bandwidth, wfm_broadcast_demod, rds_decode_from_wfm, audio_to_playback
 from .audio_out import AudioPlayer
 from .sweep import sweep_scan
 from .frequency_manager import FrequencyManager
+from .bookmark_manager import StoreWriteError
 from .ppm_calibration import estimate_ppm, clamp_ppm
 from .watcher import watch_capture
 from .adsb_lite import decode_adsb
@@ -52,12 +56,12 @@ from .noaa_apt_lite import decode_apt as lite_decode_apt, save_apt_png as lite_s
 from .wfm_stereo_lite import decode_stereo as lite_decode_stereo
 from .fm_scan import (
     scan_fm_band, analyze_fm_frequency, synthesize_fm_station,
-    load_presets, save_presets, compare_with_last_scan,
+    load_presets, save_presets, compare_with_last_scan, presets_last_error,
 )
 from .decoders import (
     decode_noaa_apt, decode_sstv, decode_digital_mode,
     detect_fhss, list_visible_satellites, compute_doppler_correction,
-    BUILTIN_TLE, SATELLITE_FREQUENCIES,
+    BUILTIN_TLE, SATELLITE_FREQUENCIES, any_tle_available,
 )
 from .multimon_decoders import register_multimon_tools
 
@@ -123,10 +127,13 @@ def _resolve_station_args(args, lat_key="latitude", lon_key="longitude",
 
 
 def _physics_now(args) -> float:
-    """物理计算统一时刻：显式 timestamp > TimeEngine 仿真时刻 > 墙钟。
+    """物理计算统一时刻：显式 timestamp > TimeEngine 仿真时刻。
 
     P11 修复：天空视图/多普勒/过境三条入口必须同一时间基准，否则同一模拟
     时刻会各算各的（例如快转到 2026-09 后仍按 2026-11 墙钟算可见性）。
+
+    与 orbit 同一策略：引擎不可用时**抛 TimeBasisUnavailable**，不退回墙钟。
+    退回墙钟会给出「看起来正常」的时刻/方位/频率，用户根本看不见那条 warning。
     """
     ts = args.get("timestamp")
     if ts is not None:
@@ -140,20 +147,19 @@ def _physics_now(args) -> float:
         from new_spacetime import get_time_engine
     try:
         return float(get_time_engine().now_unix())
-    except (RuntimeError, ValueError, TypeError, AttributeError, OSError) as e:
-        # 时间基准切换会改变天空视图/多普勒/过境的时间语义，必须留证据。
-        logger.warning("时间引擎不可用，回退墙钟: %s", e)
-        import time as _time
-        return _time.time()
+    except Exception as e:  # noqa: BLE001 - 时基失败必须显式，不能静默降级
+        raise orbit.TimeBasisUnavailable(
+            f"时间基准不可用（时间引擎 {type(e).__name__}: {e}）；不退回系统时钟"
+        ) from e
 
 
 def _utc_local(when: float) -> tuple:
     """返回 (UTC 字符串, 本地带偏移 ISO 字符串)，统一工具输出的时刻显示口径。"""
     dt = datetime.fromtimestamp(float(when), tz=timezone.utc)
     try:
-        from mbdsdr_ai.time_basis import format_local
+        from mbdsdr_ai.time_format import format_local
     except ImportError:
-        from time_basis import format_local
+        from time_format import format_local
     return dt.strftime("%Y-%m-%d %H:%M:%SZ"), format_local(dt)
 
 
@@ -209,22 +215,111 @@ def _restore_tuning(backend, old, default_demod: str) -> str:
     返回空串表示恢复成功；否则返回一行可展示的警告。恢复失败意味着设备
     可能停留在临时调谐状态，后续工具会读到错误频率——必须让用户看见，
     不能像以前那样 `except: pass` 后继续声称"已回到原频率"。
+
+    注意：setter 显式返回 False（不抛异常）同样是失败；只看异常会把
+    "设备拒绝恢复"当成"已恢复"。
     """
+    failed = []
+
+    def _apply(what, fn, *args):
+        try:
+            if fn(*args) is False:
+                failed.append(_setter_refusal_reason(backend, what))
+        except (RuntimeError, OSError, ValueError, TypeError) as e:
+            failed.append(f"{what}下发失败（{e}）")
+
     try:
-        backend.set_frequency(int(old[0]))
+        _apply("恢复频率", backend.set_frequency, int(old[0]))
         if hasattr(backend, "set_sample_rate"):
-            backend.set_sample_rate(old[1])
-        backend.set_demod(old[2] or default_demod)
+            _apply("恢复采样率", backend.set_sample_rate, old[1])
+        _apply("恢复解调模式", backend.set_demod, old[2] or default_demod)
     except (RuntimeError, OSError, ValueError, TypeError) as e:
         logger.warning("恢复调谐状态失败（freq=%s sr=%s demod=%s）: %s",
                        old[0], old[1], old[2], e)
-        return f"恢复原调谐状态失败: {e}；设备可能停留在临时频率/采样率。"
+        failed.append(str(e))
+    if failed:
+        reason = "；".join(failed)
+        logger.warning("恢复调谐状态失败（freq=%s sr=%s demod=%s）: %s",
+                       old[0], old[1], old[2], reason)
+        return f"恢复原调谐状态失败: {reason}；设备可能停留在临时频率/采样率。"
     return ""
 
 
 def _append_warning(text: str, warning: str) -> str:
     """把设备状态警告追加到工具返回文本（无警告时原样返回）。"""
     return f"{text}\n警告: {warning}" if warning else text
+
+
+def _setter_refusal_reason(backend, what: str) -> str:
+    """把后端「显式返回 False」翻成人话；优先用后端自己的 status.error。"""
+    status = getattr(backend, "status", None)
+    err = getattr(status, "error", "") if status is not None else ""
+    return err or f"{what}未生效（设备拒绝该设置）"
+
+
+#: ``_guard_backend_set`` 的 method → 给用户看的参数名
+_SESSION_WRITE_LABELS = {
+    "set_bandwidth": "带宽",
+    "set_gain": "增益",
+    "set_agc": "AGC",
+}
+
+
+def _desktop_request_store():
+    """同进程桌面会话锁的数据源；不在桌面进程里时返回 ``None``。
+
+    只从 ``sys.modules`` 取**已经导入**的那一个对象，绝不 ``import``：
+    桌面端按裸名 ``import connect_request_store`` 持有单例，包名导入会造出
+    第二份空存储（该模块文档明令禁止），门就永远开着。独立 AI/MCP 进程里
+    这个模块不存在 → 那里没有「桌面会话」概念，门不参与；同一根设备在
+    跨进程时由 ``device_owner`` 互斥，不靠这里。
+    """
+    for name in ("connect_request_store", "desktop.connect_request_store"):
+        mod = sys.modules.get(name)
+        if mod is not None:
+            return mod
+    return None
+
+
+def _session_identity_key(backend) -> str:
+    """后端 → 桌面端同一身份键；算不出（网络源/缺身份）返回空串，不猜。"""
+    dev = getattr(backend, "device", None)
+    if dev is None:
+        return ""
+    if str(getattr(dev, "driver", "") or "").lower() == "rtltcp":
+        return ""      # 网络源不占本机硬件，桌面端也不为它建会话
+    ident = getattr(dev, "identity", None)
+    if not ident:
+        return ""
+    try:
+        from .device_identity import describe
+        return describe(dict(ident)).key
+    except (TypeError, ValueError, KeyError) as e:
+        logger.warning("会话锁：身份键计算失败，按未占用处理（%s）", e)
+        return ""
+
+
+def _session_lock_reason(backend, what: str) -> str:
+    """会话占用期间拒绝改设备参数的**可读原因**；空串表示未占用。
+
+    与桌面端 ``connect_request_store`` 同一句话、同一份占用态：AI 工具
+    不再有「绕过面板直接写后端」的第二条路。
+    """
+    store = _desktop_request_store()
+    if store is None:
+        return ""
+    key = _session_identity_key(backend)
+    if not key:
+        return ""
+    try:
+        if not store.is_occupied(key):
+            return ""
+    except Exception as e:  # noqa: BLE001 - 门自身故障不能让工具崩，但必须留证据
+        logger.warning("会话锁查询失败，按未占用处理（%s）", e)
+        return ""
+    return (f"{what}未下发：设备会话进行中（{key}），"
+            "采样率/增益/PPM/带宽已冻结，硬件保持会话生效值。"
+            "请先在设备面板断开（结束会话）再改。")
 
 
 def register_sdr_tools(agent):
@@ -498,19 +593,42 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_connect",
-        description="连接 SDR 设备（默认当前激活设备，可指定 device_id）。所有频率/频谱/录制工具的前置条件。无可用设备时如实返回失败并提示，不会伪造连接；失败时先用 sdr_list_devices 枚举真实设备，再用返回的 device_id 重试。"
+        description="连接 SDR 设备。不传 device_id 时：已有激活设备就重连它，否则沿用上次成功连接的设备（返回文案会写明沿用哪台）；两者都没有则失败并列出可用设备，**不会自动挑第一台**。所有频率/频谱/录制工具的前置条件。无可用设备时如实返回失败并提示，不会伪造连接；失败时先用 sdr_list_devices 枚举真实设备，再用返回的 device_id 重试。"
                     "副作用: 连接会独占占用设备，其他程序（如 GQRX/SDR#）将无法同时打开该设备; 能力边界: 只能连接 sdr_list_devices 枚举到的真实设备。",
         parameters={
             "type": "object",
             "properties": {
-                "device_id": {"type": "string", "description": "设备 ID（可选，默认使用当前激活设备）。可先用 sdr_list_devices 查看可用设备。"},
+                "device_id": {"type": "string", "description": "设备 ID（可选；不传时沿用上次使用的设备，无记录则失败并列出可用设备）。可先用 sdr_list_devices 查看。"},
             },
             "required": [],
         },
-        handler=lambda args: ToolResult(
-            success=mgr.connect(args.get("device_id")),
-            content=f"已连接: {mgr.get_active().device.name}" if mgr.get_active() else "连接失败",
-        ),
+        handler=lambda args: _sdr_connect(mgr, args.get("device_id")),
+        category="sdr_device",
+    )
+
+    agent.tool_registry.register(
+        name="sdr_preconnect",
+        description="查看/设置/清除「下次怎么连」的预配置，设备没连上时也能用。四项：device_id（设备）、sample_rate_hz（采样率）、gain_db（增益）、attempts+interval_s（重连次数与间隔）。action=show 查看（默认）、set 设置（只改传入字段）、clear 清除。配置持久化到 config.json，跨重启保留；未配置时连接行为与默认完全一致。重试次数硬上限 3 次、间隔上限 5s，超限会钳位并在返回文案里说明，不存在无限静默重试。"
+                    "能力边界: 只影响之后发起的 sdr_connect，不改当前已连接设备的参数。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["show", "set", "clear"],
+                           "description": "默认 show"},
+                "device_id": {"type": "string",
+                              "description": "设备 ID（来自 sdr_list_devices）；空串=清除该项"},
+                "sample_rate_hz": {"type": "number",
+                                   "description": "连接成功后自动下发的采样率（Hz，正数）"},
+                "gain_db": {"type": "number",
+                            "description": "连接成功后自动下发的增益（dB，非负）"},
+                "attempts": {"type": "integer",
+                             "description": "连接失败重试次数（1=不重试，上限 3）"},
+                "interval_s": {"type": "number",
+                               "description": "重试间隔秒（0–5，超限钳位）"},
+            },
+            "required": [],
+        },
+        handler=lambda args: _sdr_preconnect(mgr, args),
         category="sdr_device",
     )
 
@@ -620,6 +738,10 @@ def register_sdr_tools(agent):
         if b is None:
             return ToolResult(success=False,
                               content="采样率设置失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
+        reason = _session_lock_reason(b, "采样率")
+        if reason:
+            return ToolResult(success=False, content=reason,
+                              error="device_session_locked")
         ok = b.set_sample_rate(args["sample_rate_hz"])
         return ToolResult(success=bool(ok),
                           content=(f"采样率已设置: {_fmt_sample_rate(args['sample_rate_hz'])}"
@@ -640,11 +762,19 @@ def register_sdr_tools(agent):
     )
 
     def _guard_backend_set(method_name, value, ok_msg):
-        """无设备时诚实失败；有设备时调一次后端 setter（统一 None 保护）。"""
+        """无设备时诚实失败；有设备时调一次后端 setter（统一 None 保护）。
+
+        会话占用期间先过写门：被拒就一个 setter 都不调，硬件保持原值。
+        """
         b = _get_backend(mgr)
         if b is None:
             return ToolResult(success=False,
                               content="操作失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
+        reason = _session_lock_reason(
+            b, _SESSION_WRITE_LABELS.get(method_name, "设备参数"))
+        if reason:
+            return ToolResult(success=False, content=reason,
+                              error="device_session_locked")
         ok = getattr(b, method_name)(value)
         return ToolResult(
             success=bool(ok),
@@ -652,6 +782,54 @@ def register_sdr_tools(agent):
                 "handler_error", tool=method_name,
                 detail="后端 setter 返回 False（未提供底层原因）"),
             error="" if ok else "handler_error")
+
+    def _set_bandwidth_h(args):
+        from .modes_defaults import check_bandwidth
+
+        b = _get_backend(mgr)
+        if b is None:
+            return ToolResult(success=False,
+                              content="操作失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
+        reason = _session_lock_reason(b, "带宽")
+        if reason:
+            return ToolResult(success=False, content=reason,
+                              error="device_session_locked")
+        try:
+            bandwidth = float(args["bandwidth_hz"])
+        except (KeyError, TypeError, ValueError):
+            return ToolResult(success=False, content="带宽必须是数值，单位 Hz",
+                              error="bad_parameter")
+        if not math.isfinite(bandwidth) or bandwidth < 0:
+            return ToolResult(success=False,
+                              content="带宽必须是有限非负数；0 表示自动",
+                              error="bad_parameter")
+        status = getattr(b, "status", None)
+        mode = str(getattr(status, "demod_mode", "") or "")
+        check = ({"ok": True, "reason": ""} if bandwidth == 0
+                 else check_bandwidth(mode, bandwidth))
+        ok = bool(b.set_bandwidth(bandwidth))
+        if not ok:
+            return ToolResult(
+                success=False,
+                content=user_message(
+                    "handler_error", tool="set_bandwidth",
+                    detail="后端 setter 返回 False（未提供底层原因）"),
+                error="handler_error")
+        content = (f"带宽已设置: {bandwidth:g} Hz（自动）" if bandwidth == 0
+                   else f"带宽已设置: {bandwidth:g} Hz")
+        if not check.get("ok"):
+            content += f"；警告：{check['reason']}（仍按显式值生效）"
+        return ToolResult(
+            success=True,
+            content=content,
+            data={
+                "applied_bandwidth_hz": bandwidth,
+                "auto": bandwidth == 0,
+                "mode": mode,
+                "bandwidth_match": bool(check.get("ok")),
+                "suggested_bandwidth_hz": check.get("suggested_hz"),
+                "warning": "" if check.get("ok") else check["reason"],
+            })
 
     agent.tool_registry.register(
         name="sdr_set_bandwidth",
@@ -666,7 +844,7 @@ def register_sdr_tools(agent):
             },
             "required": ["bandwidth_hz"],
         },
-        handler=lambda args: _guard_backend_set("set_bandwidth", args["bandwidth_hz"], f"带宽已设置: {args['bandwidth_hz']} Hz"),
+        handler=_set_bandwidth_h,
         category="sdr_frequency",
     )
 
@@ -1004,7 +1182,7 @@ def register_sdr_tools(agent):
             },
             "required": ["name", "freq_mhz"],
         },
-        handler=lambda args: ToolResult(success=True, content=_bookmark_add(fm, args)),
+        handler=lambda args: _bookmark_add(fm, args),
         category="sdr_device",
     )
 
@@ -1309,6 +1487,8 @@ def register_sdr_tools(agent):
             "QPSK，RRC α=0.6，Costas 环载波恢复+Gardner 位同步 → DQPSK 差分解码 → "
             "卷积去交织(I=36,J=2048) → Viterbi(0x79/0x5F) → LRPT 帧同步 0x1DFCDC。"
             "输入复数 IQ 采样与采样率，返回解调摘要（符号数/比特数/帧）。"
+            "采样率须为 72 kS/s 的整数倍且 ≥144 kS/s（如 288 kS/s = 4 sps）；"
+            "不满足会明确拒绝，不做静默取整。"
         ),
         parameters={
             "type": "object",
@@ -1416,7 +1596,7 @@ def register_sdr_tools(agent):
             },
             "required": ["input_path"],
         },
-        handler=lambda args: ToolResult(success=True, content=_decode_cw(args)),
+        handler=_decode_cw,
         category="sdr_decode",
     )
 
@@ -1431,7 +1611,7 @@ def register_sdr_tools(agent):
             },
             "required": ["input_path"],
         },
-        handler=lambda args: ToolResult(success=True, content=_decode_ft8(args)),
+        handler=_decode_ft8,
         category="sdr_decode",
     )
 
@@ -2329,7 +2509,7 @@ def register_sdr_tools(agent):
                 "band_name": {"type": "string", "description": "频带名称：L1/L2/L5/B1/B2/B3"},
                 "center_freq_hz": {"type": "number", "description": "中心频率（Hz）"},
                 "duration_sec": {"type": "number", "description": "采样时长（秒）", "default": 1.0},
-                "sample_rate_hz": {"type": "number", "description": "采样率（Hz）", "default": 2.048e6},
+                "sample_rate_hz": {"type": "number", "description": "采样率（Hz）", "default": DEFAULT_SAMPLE_RATE_HZ},
             },
             "required": ["band_name", "center_freq_hz"],
         },
@@ -3129,6 +3309,164 @@ def _vfo_select_tool(mgr, args) -> "ToolResult":
                 f"BW={active['bandwidth_hz']:.0f} Hz",
     )
 
+def _preconnect_store(store=None):
+    """预配置的读写入口：默认 ``~/.mbdsdr/config.json``，测试可注入。"""
+    if store is not None:
+        return store
+    try:
+        from .config import ConfigStore
+        return ConfigStore()
+    except Exception as e:  # noqa: BLE001 - 配置不可用只是没有预配置，不阻断连接
+        logger.debug("ConfigStore 不可用（预配置功能不可用）: %s", e)
+        return None
+
+
+def _sdr_connect(mgr, device_id, store=None):
+    """连接 SDR，并把「沿用了哪台 / 为何拒绝 / 可选哪些 / 预配置是否生效」写清。
+
+    不传 device_id 时后端**不会**自动挑枚举到的第一台（顺序随机器与插拔
+    顺序变化，选错设备用户无从察觉）。因此这里的文案必须带设备名与索引：
+    只说「未指定设备」会让模型和用户都无从下一步。
+
+    断连可预配置（W44 行为组）：没有预配置时走的是和以前**完全相同**的单次
+    连接；有预配置时按其设备/采样率/增益/重连策略执行，重试次数与间隔在
+    ``preconnect`` 里硬钳位，不存在无限静默重试。
+    """
+    from . import preconnect
+
+    store = _preconnect_store(store)
+    profile, issues = preconnect.load(store)
+    attempts, interval = preconnect.policy(profile)
+    notes = list(issues)
+
+    target = device_id
+    if not target and profile.get("device_id"):
+        target = profile["device_id"]
+        notes.append(f"按预配置连接设备 {target}")
+
+    # 设备不在枚举表里时失败是确定结果，重试没有意义，只试一次。
+    if target:
+        try:
+            known = {d.get("device_id") for d in mgr.list_devices()}
+        except Exception as e:  # noqa: BLE001 - 枚举失败不应改变连接语义
+            logger.debug("list_devices 失败（仅影响重试裁剪）: %s", e)
+            known = None
+        if known is not None and target not in known:
+            attempts = 1
+
+    ok = False
+    tried = 0
+    for i in range(attempts):
+        tried += 1
+        ok = mgr.connect(target)
+        if ok:
+            break
+        if i + 1 < attempts:
+            logger.warning("连接 %s 第 %d/%d 次失败：%s；%.1fs 后重试",
+                           target, tried, attempts,
+                           getattr(mgr, "last_connect_notice", ""), interval)
+            if interval > 0:
+                time.sleep(interval)
+
+    note = getattr(mgr, "last_connect_notice", "") or ""
+    if ok:
+        be = mgr.get_active()
+        name = be.device.name if be is not None else "（未取到设备信息）"
+        did = be.device.device_id if be is not None else ""
+        content = f"已连接: {name}"
+        if did:
+            content += f"（{did}）"
+        applied, warnings = preconnect.apply_to(be, profile)
+        if applied:
+            content += "；已应用预配置：" + "、".join(applied)
+        if warnings:
+            content += "；预配置未生效：" + "；".join(warnings)
+        if note:
+            content += f"；{note}"
+        if notes:
+            content += "；" + "；".join(notes)
+        return ToolResult(success=True, content=content)
+
+    reason = note or getattr(mgr, "last_conflict", "") or "连接失败"
+    content = f"连接失败：{reason}"
+    if attempts > 1:
+        content += (f"（已尝试 {tried} 次、间隔 {interval:g}s，已停止重试；"
+                    f"不会无限静默重试）")
+    try:
+        devices = mgr.list_devices()
+    except Exception as e:  # noqa: BLE001 - 枚举失败不能盖住真实失败原因
+        logger.debug("list_devices 失败（仅影响提示里的可选清单）: %s", e)
+        devices = []
+    if devices:
+        choices = "；".join(
+            f"{i}) {d.get('name')}（{d.get('device_id')}）"
+            for i, d in enumerate(devices, 1))
+        content += f"。可用设备：{choices}。请显式传 device_id 指定要连哪台。"
+    if notes:
+        content += "；" + "；".join(notes)
+    return ToolResult(success=False, content=content)
+
+
+def _sdr_preconnect(mgr, args):
+    """查看/设置/清除「下次怎么连」的预配置（W44 行为组）。"""
+    from . import preconnect
+
+    store = _preconnect_store()
+    action = (args.get("action") or "show").strip().lower()
+
+    if action == "clear":
+        ok, notes = preconnect.clear(store)
+        profile, issues = preconnect.load(store)
+        if ok:
+            content = "已清除预配置" + ("；" + "；".join(notes) if notes else "")
+            if profile:
+                content += "；仍有：" + preconnect.describe(profile)
+            return ToolResult(success=True, content=content)
+        return ToolResult(success=False,
+                          content="清除失败：" + "；".join(notes or ["未知原因"]))
+
+    if action == "set":
+        changes = {k: args[k] for k in preconnect.WRITABLE if k in args}
+        if not changes:
+            return ToolResult(
+                success=False,
+                content="没有要设置的字段。可设：device_id / sample_rate_hz / "
+                        "gain_db / attempts / interval_s。")
+        ok, notes = preconnect.save(store, changes)
+        profile, issues = preconnect.load(store)
+        if not ok:
+            return ToolResult(success=False,
+                              content="保存失败：" + "；".join(notes or ["未知原因"]))
+        content = "已保存预配置：" + (preconnect.describe(profile) or "（空）")
+        if notes:
+            content += "；" + "；".join(notes)
+        if issues:
+            content += "；" + "；".join(issues)
+        did = profile.get("device_id")
+        if did:
+            try:
+                known = {d.get("device_id") for d in mgr.list_devices()}
+            except Exception:  # noqa: BLE001 - 仅影响提示
+                known = None
+            if known is not None and did not in known:
+                content += (f"；注意：设备 {did} 当前不在枚举列表中，"
+                            f"下次 connect 时会重新核对并如实报错")
+        return ToolResult(success=True, content=content)
+
+    # 默认 show
+    profile, issues = preconnect.load(store)
+    if not profile and not issues:
+        return ToolResult(
+            success=True,
+            content="未配置预配置：连接行为与默认完全一致（不指定设备、不重试、"
+                    "不额外下发参数）。可用 action=set 预先配置 device_id / "
+                    "sample_rate_hz / gain_db / attempts / interval_s。")
+    return ToolResult(success=True,
+                      content="当前预配置：" +
+                      (preconnect.describe(profile) or "（空）") +
+                      ("；" + "；".join(issues) if issues else ""))
+
+
 def _disconnect_sdr(mgr):
     backend = mgr.get_active()
     if backend:
@@ -3137,20 +3475,9 @@ def _disconnect_sdr(mgr):
         return f"已断开: {name}"
     return "没有已连接的设备"
 
-def _fmt_sample_rate(hz) -> str:
-    """采样率唯一口径：MS/s、固定 3 位小数、空格；None/NaN → 「—」（U-03）。
-
-    采样率是每秒样本数，量纲是 MS/s（样本/秒），不是 MHz（频率/带宽）。
-    """
-    if hz is None:
-        return "—"
-    try:
-        v = float(hz)
-    except (TypeError, ValueError):
-        return "—"
-    if not math.isfinite(v):
-        return "—"
-    return f"{v / 1e6:.3f} MS/s"
+# 采样率显示口径的唯一实现在 mbdsdr_ai.sdr_backend.format_sample_rate；
+# 这里只保留本模块内部沿用的私有别名，避免第二份字面量（内核 → 工具/桌面）。
+_fmt_sample_rate = format_sample_rate
 
 
 def _fmt_readout(value, digits: int = 1, unit: str = "") -> str:
@@ -3283,7 +3610,7 @@ def _sweep_scan_tool(mgr, args) -> "ToolResult":
             logger.warning("扫频收尾 %s", restore_error)
 
     lines = [
-        f"=== 扫频 {f0/1e6:.2f}-{f1/1e6:.2f} MHz ===",
+        f"=== 扫频 {f0/1e6:.3f}-{f1/1e6:.3f} MHz ===",
         f"瞬时带宽 {sr/1e6:.2f}MHz，调谐 {len(res.centers_scanned)} 段，"
         f"噪声底 {res.noise_floor_db:.1f}dB，门限 {res.threshold_db:.1f}dB",
         f"检出活动信号 {len(res.activities)} 个（按强度排序）:",
@@ -3292,7 +3619,7 @@ def _sweep_scan_tool(mgr, args) -> "ToolResult":
         lines.append("  未发现超过门限的信号。可减小 margin_db 或确认频段/天线。")
     for k, a in enumerate(res.activities[:20], 1):
         lines.append(
-            f"  {k:2d}. {a.center_hz/1e6:9.4f} MHz  带宽 {a.bandwidth_hz/1e3:7.1f} kHz  "
+            f"  {k:2d}. {a.center_hz/1e6:9.3f} MHz  带宽 {a.bandwidth_hz/1e3:7.1f} kHz  "
             f"峰 {a.peak_db:6.1f}dB  范围 {a.low_hz/1e6:.3f}-{a.high_hz/1e6:.3f}"
         )
     if len(res.activities) > 20:
@@ -3306,7 +3633,7 @@ def _fmt_bookmark(b) -> str:
     if b.is_range:
         head = f"[{b.category}] {b.name}: {b.start_hz/1e6:.3f}-{b.end_hz/1e6:.3f} MHz（频段）"
     else:
-        head = f"[{b.category}] {b.name}: {b.freq_hz/1e6:.4f} MHz"
+        head = f"[{b.category}] {b.name}: {b.freq_hz/1e6:.3f} MHz"
     extras = []
     if b.mode:
         extras.append(b.mode)
@@ -3343,27 +3670,38 @@ def _bookmark_goto(mgr, fm, args) -> "ToolResult":
         return ToolResult(success=False, content="错误: 设备未连接，无法跳转频率")
 
     freq = b.center_hz
-    actions = [f"频率 {freq/1e6:.4f} MHz"]
+    actions = [f"频率 {freq/1e6:.3f} MHz"]
     skipped = []
     if b.mode and hasattr(backend, "set_demod"):
         try:
-            backend.set_demod(b.mode)
-            actions.append(f"模式 {b.mode}")
+            if backend.set_demod(b.mode) is False:
+                skipped.append(f"模式 {b.mode} 未生效"
+                               f"（{_setter_refusal_reason(backend, '模式')}）")
+            else:
+                actions.append(f"模式 {b.mode}")
         except (RuntimeError, OSError, ValueError, TypeError) as e:
             logger.warning("书签跳转设置解调模式失败: %s", e)
             skipped.append(f"模式 {b.mode} 未生效（{e}）")
     if b.bandwidth_hz and hasattr(backend, "set_bandwidth"):
         try:
-            backend.set_bandwidth(b.bandwidth_hz)
-            actions.append(f"带宽 {b.bandwidth_hz/1e3:g}k")
+            if backend.set_bandwidth(b.bandwidth_hz) is False:
+                skipped.append(f"带宽 {b.bandwidth_hz/1e3:g}k 未生效"
+                               f"（{_setter_refusal_reason(backend, '带宽')}）")
+            else:
+                actions.append(f"带宽 {b.bandwidth_hz/1e3:g}k")
         except (RuntimeError, OSError, ValueError, TypeError) as e:
             logger.warning("书签跳转设置带宽失败: %s", e)
             skipped.append(f"带宽 {b.bandwidth_hz/1e3:g}k 未生效（{e}）")
     try:
-        backend.set_frequency(int(freq))
+        ok = backend.set_frequency(int(freq))
     except (RuntimeError, OSError, ValueError, TypeError) as e:
         logger.warning("书签跳转设置频率失败: %s", e)
         return ToolResult(success=False, content=f"设置频率失败: {e}")
+    if ok is False:
+        reason = _setter_refusal_reason(backend, "频率")
+        logger.warning("书签跳转设置频率未生效: %s", reason)
+        return ToolResult(success=False,
+                          content=f"跳转到 {b.name} 失败：{reason}；未改变当前调谐。")
 
     tip = ""
     if b.is_range:
@@ -3375,19 +3713,37 @@ def _bookmark_goto(mgr, fm, args) -> "ToolResult":
                       content=f"已跳转到 {b.name}\n  " + "，".join(actions) + skipped_line + tip + note)
 
 
-def _bookmark_add(fm, args) -> str:
+def _bookmark_add(fm, args) -> "ToolResult":
     name = str(args.get("name", "")).strip()
     freq = args.get("freq_mhz")
     if not name or freq is None:
-        return "错误: 需要 name 和 freq_mhz"
-    bm = fm.add(
-        name=name,
-        freq_hz=float(freq) * 1e6,
-        mode=str(args.get("mode", "") or "").upper(),
-        bandwidth_hz=float(args.get("bandwidth_khz", 0) or 0) * 1e3,
-        note=str(args.get("note", "") or ""),
-    )
-    return f"已保存书签：{_fmt_bookmark(bm)}"
+        return ToolResult(success=False, content="错误: 需要 name 和 freq_mhz")
+    try:
+        bm = fm.add(
+            name=name,
+            freq_hz=float(freq) * 1e6,
+            mode=str(args.get("mode", "") or "").upper(),
+            bandwidth_hz=float(args.get("bandwidth_khz", 0) or 0) * 1e3,
+            note=str(args.get("note", "") or ""),
+        )
+    except StoreWriteError as e:
+        # 存储层已把 PermissionError/只读/占用等包成带 path 与真实原因的
+        # StoreWriteError；这里只负责转成可读失败，不换路径重试、不吞成成功。
+        logger.warning("书签写入失败（%s）：%s", type(e).__name__, e)
+        return ToolResult(
+            success=False,
+            content=f"写入书签失败：{e.reason}（路径：{e.path}；文件可能被占用或只读）",
+            error_code="handler_error",
+        )
+    except OSError as e:
+        # 构造 store 时的 mkdir 等仍在 save() 之外的 I/O：同样如实失败。
+        logger.warning("书签写入失败（%s）：%s", type(e).__name__, e)
+        return ToolResult(
+            success=False,
+            content=f"写入书签失败：{type(e).__name__}: {e}（文件可能被占用或只读）",
+            error_code="handler_error",
+        )
+    return ToolResult(success=True, content=f"已保存书签：{_fmt_bookmark(bm)}")
 
 
 def _watch_capture_tool(mgr, fm, args) -> "ToolResult":
@@ -3413,17 +3769,28 @@ def _watch_capture_tool(mgr, fm, args) -> "ToolResult":
     else:
         freq = backend.get_frequency()
 
+    soft = []
     try:
-        backend.set_frequency(int(freq))
+        ok = backend.set_frequency(int(freq))
+        if ok is False:
+            reason = _setter_refusal_reason(backend, "守听频率")
+            logger.warning("设置守听频率未生效: %s", reason)
+            return ToolResult(success=False, content=f"设置守听频率失败：{reason}")
         if bm and bm.mode and hasattr(backend, "set_demod"):
-            backend.set_demod(bm.mode)
+            if backend.set_demod(bm.mode) is False:
+                soft.append(f"模式 {bm.mode} 未生效"
+                            f"（{_setter_refusal_reason(backend, '模式')}）")
         if bm and bm.bandwidth_hz and hasattr(backend, "set_bandwidth"):
-            backend.set_bandwidth(bm.bandwidth_hz)
+            if backend.set_bandwidth(bm.bandwidth_hz) is False:
+                soft.append(f"带宽 {bm.bandwidth_hz/1e3:g}k 未生效"
+                            f"（{_setter_refusal_reason(backend, '带宽')}）")
     except (RuntimeError, OSError, ValueError, TypeError) as e:
         logger.warning("设置守听频率失败: %s", e)
         return ToolResult(success=False, content=f"设置守听频率失败: {e}")
 
     sr = float(backend.get_sample_rate())
+    if soft:
+        logger.warning("守听参数部分未生效: %s", "；".join(soft))
 
     def acquire(n):
         parts, need = [], n
@@ -3446,8 +3813,10 @@ def _watch_capture_tool(mgr, fm, args) -> "ToolResult":
         hang_s=float(args.get("hang_s", 0.5)),
     )
 
-    head = (f"守听 {freq/1e6:.4f} MHz：噪声底 {res['noise_floor_db']:.1f}dB，"
+    head = (f"守听 {freq/1e6:.3f} MHz：噪声底 {res['noise_floor_db']:.1f}dB，"
             f"门限 {res['threshold_db']:.1f}dB，等待 {res['waited_s']:.1f}s")
+    if soft:
+        head += "\n未生效: " + "；".join(soft)
     if res["status"] != "triggered":
         return ToolResult(success=True, content=head +
                           f"\n未抓到持续活动（{res.get('reason','')}）。"
@@ -3525,28 +3894,38 @@ def _adsb_decode_tool(mgr, args) -> "ToolResult":
         sr = float(args.get("sample_rate_mhz", 2.4)) * 1e6
         old = (backend.get_frequency(), backend.get_sample_rate(),
                getattr(backend.status, "demod_mode", "FM"))
+        fail_reason = ""
+        restore_warn = ""
         try:
-            backend.set_frequency(int(freq))
-            if hasattr(backend, "set_sample_rate"):
-                backend.set_sample_rate(sr)
-            backend.set_demod("RAW")
-            target = int(sr * duration)
-            chunks, got = [], 0
-            while got < target:
-                x = backend.read_samples(min(target - got, 262144))
-                if x is None or len(x) == 0:
-                    break
-                chunks.append(np.asarray(x, dtype=np.complex64)); got += len(chunks[-1])
+            if backend.set_frequency(int(freq)) is False:
+                fail_reason = _setter_refusal_reason(backend, "ADS-B 采集频率")
+            elif hasattr(backend, "set_sample_rate") and backend.set_sample_rate(sr) is False:
+                fail_reason = _setter_refusal_reason(backend, "ADS-B 采样率")
+            elif backend.set_demod("RAW") is False:
+                fail_reason = _setter_refusal_reason(backend, "ADS-B 解调模式")
+            if not fail_reason:
+                target = int(sr * duration)
+                chunks, got = [], 0
+                while got < target:
+                    x = backend.read_samples(min(target - got, 262144))
+                    if x is None or len(x) == 0:
+                        break
+                    chunks.append(np.asarray(x, dtype=np.complex64)); got += len(chunks[-1])
         except (RuntimeError, OSError, ValueError, TypeError) as e:
             logger.warning("ADS-B 采集失败: %s", e)
-            return ToolResult(success=False, content=f"采集 ADS-B 失败: {e}")
+            fail_reason = f"采集 ADS-B 失败: {e}"
         finally:
             restore_warn = _restore_tuning(backend, old, "FM")
+        if fail_reason:
+            logger.warning("ADS-B 中止: %s", fail_reason)
+            return ToolResult(success=False, content=_append_warning(
+                f"ADS-B 采集未开始：{fail_reason}；未在旧频率/旧模式下采样。",
+                restore_warn))
         if not chunks:
             return ToolResult(success=False, content="未采集到 IQ 数据")
         iq = np.concatenate(chunks)
         res = decode_adsb(iq, sr, threshold_sigma=k)
-        src = f"实时采集 {freq/1e6:.1f}MHz / {_fmt_sample_rate(sr)} / {duration:.0f}s"
+        src = f"实时采集 {freq/1e6:.3f}MHz / {_fmt_sample_rate(sr)} / {duration:.0f}s"
 
     if res["crc_ok"] == 0:
         return ToolResult(success=True, content=_append_warning(
@@ -3612,7 +3991,7 @@ def _rds_decode_tool(mgr, args) -> "ToolResult":
         if not chunks:
             return ToolResult(success=False, content="IQ 文件已读到末尾，无数据")
         iq = np.concatenate(chunks)
-        src = f"IQ 文件回放（中心 {backend.get_frequency()/1e6:.1f}MHz / {_fmt_sample_rate(sr)}）"
+        src = f"IQ 文件回放（中心 {backend.get_frequency()/1e6:.3f}MHz / {_fmt_sample_rate(sr)}）"
     else:
         req_sr = float(args.get("sample_rate_khz", 240.0)) * 1e3
         old = (backend.get_frequency(), backend.get_sample_rate(),
@@ -3639,7 +4018,7 @@ def _rds_decode_tool(mgr, args) -> "ToolResult":
         if not chunks:
             return ToolResult(success=False, content=_append_warning("未采集到 IQ 数据", restore_warn))
         iq = np.concatenate(chunks)
-        src = f"实时采集 {backend.get_frequency()/1e6:.2f}MHz / {_fmt_sample_rate(sr)} / {duration:.0f}s"
+        src = f"实时采集 {backend.get_frequency()/1e6:.3f}MHz / {_fmt_sample_rate(sr)} / {duration:.0f}s"
 
     if sr < 140000:
         return ToolResult(success=False, content=_append_warning((
@@ -3722,7 +4101,7 @@ def _meteor_viterbi_decode_fn_tool(args) -> "ToolResult":
     """Meteor Viterbi 解码：coded_bits -> decoded info bits。"""
     import json as _json
     from .meteor_sat import meteor_viterbi_decode
-    from .tool_registry import numeric_array
+    from .tool_results import numeric_array
     coded, err = numeric_array(args, "coded_bits")
     if err:
         return ToolResult(success=False, content=f"错误: {err}")
@@ -3737,7 +4116,9 @@ def _meteor_lrpt_demod_fn_tool(args) -> "ToolResult":
     import json as _json
     import base64 as _b64
     from .meteor_sat import meteor_lrpt_demod, METEOR_SYM_RATE
-    sr = float(args.get("sample_rate", 72000))
+    # 缺省必须是实现真正接受的值：符号率 72k，最少 2 sps = 144k。
+    # 旧缺省 72000 会被 meteor_lrpt_demod 直接拒绝（自相矛盾）。
+    sr = float(args.get("sample_rate", 144000))
     b64 = args.get("iq_base64")
     if not b64:
         # 无信号不得回"成功 + 占位说明"——显式失败并说明缺什么
@@ -3751,7 +4132,23 @@ def _meteor_lrpt_demod_fn_tool(args) -> "ToolResult":
         return ToolResult(success=False, content=msg, data=out)
     raw = np.frombuffer(_b64.b64decode(b64), dtype=np.float32)
     iq = (raw[0::2] + 1j * raw[1::2]).astype(np.complex64)
-    summary = meteor_lrpt_demod(iq, sr)
+    try:
+        summary = meteor_lrpt_demod(iq, sr)
+    except ValueError as e:
+        # 采样率不合契约（非 72k 符号率整数倍等）是**可解释的拒绝**，
+        # 不是崩溃：回结构化失败信封，让模型/用户看到原因与要求。
+        logger.warning("Meteor LRPT 解调参数拒绝（fs=%s）: %s", sr, e)
+        return ToolResult(
+            success=False, content=f"Meteor LRPT 解调失败: {e}", error=str(e),
+            error_code="sample_rate_mismatch",
+            data={"error_code": "sample_rate_mismatch", "sample_rate": sr,
+                  "sym_rate": METEOR_SYM_RATE})
+    except Exception as e:  # noqa: BLE001 - 工具边界必须回信封，不能抛
+        logger.warning("Meteor LRPT 解调异常（fs=%s）: %s", sr, e)
+        return ToolResult(
+            success=False, content=f"Meteor LRPT 解调异常: {e}", error=str(e),
+            error_code="decode_failed",
+            data={"error_code": "decode_failed", "sample_rate": sr})
     return ToolResult(success=True, content=_json.dumps(summary), data=summary)
 
 
@@ -3764,7 +4161,9 @@ def _meteor_lrpt_decode_iq_fn_tool(args) -> "ToolResult":
     from .lrpt_vcdu import (blocks_to_meteor_segments,
                             meteor_segments_to_image)
 
-    sr = float(args.get("sample_rate", 72000))
+    # 缺省必须是实现真正接受的值：符号率 72k，最少 2 sps = 144k。
+    # 旧缺省 72000 会被 meteor_lrpt_demod 直接拒绝（自相矛盾）。
+    sr = float(args.get("sample_rate", 144000))
     iq_path = args.get("iq_path")
     b64 = args.get("iq_base64")
     if not iq_path and not b64:
@@ -3841,7 +4240,17 @@ def _meteor_lrpt_decode_iq_fn_tool(args) -> "ToolResult":
             _bits[0::2] = (_sy.real > 0).astype(np.uint8)
             _bits[1::2] = (_sy.imag > 0).astype(np.uint8)
             _raw = np.packbits(_bits[:len(_bits) // 8 * 8]).tobytes()
-            cand = chain.decode_stream(_raw)
+            # 字节可靠性：每个字节 8 bit = 4 个符号，取 4 个符号里最弱的
+            # 一维（min(|I|,|Q|)）作为该符号的置信度，再取 4 符号最小值。
+            # 这是擦除辅助 RS 的先验来源——本链没有 Viterbi，星座幅度是
+            # 唯一可得置信度（见 fec.ReedSolomon.decode_with_reliability）。
+            _nbytes = len(_raw)
+            _sym_rel = np.minimum(np.abs(_sy.real), np.abs(_sy.imag))
+            _byte_rel = None
+            if _nbytes and _sym_rel.size >= _nbytes * 4:
+                _byte_rel = (_sym_rel[:_nbytes * 4]
+                             .reshape(-1, 4).min(axis=1))
+            cand = chain.decode_stream(_raw, byte_rel=_byte_rel)
             if cand:
                 frames = cand
                 rot_used = k
@@ -3900,7 +4309,9 @@ def _noaa_apt_decode_tool(mgr, args) -> "ToolResult":
             try:
                 from .sdr_backend import FileIQBackend
                 fb = FileIQBackend(input_path)
-                fb.connect()
+                if not fb.connect():
+                    return ToolResult(success=False,
+                                      content=fb.status.error or f"IQ 文件打开失败: {input_path}")
                 sr = float(fb.get_sample_rate())
                 fb.seek(0)
                 fb._loop = False
@@ -4062,7 +4473,7 @@ def _spectrum_screenshot(mgr, spec, args):
             ax.plot(spectrum.frequencies / 1e6, spectrum.powers_db)
             ax.set_xlabel("频率 (MHz)")
             ax.set_ylabel("功率 (dB)")
-            ax.set_title(f"MBDSDR 频谱图 - {spectrum.center_freq/1e6:.2f} MHz")
+            ax.set_title(f"MBDSDR 频谱图 - {spectrum.center_freq/1e6:.3f} MHz")
             ax.grid(True, alpha=0.3)
             fig.tight_layout()
             fig.savefig(save_path, dpi=100)
@@ -4189,7 +4600,9 @@ def _wfm_stereo_tool(mgr, args) -> "ToolResult":
         try:
             from .sdr_backend import FileIQBackend
             fb = FileIQBackend(input_path)
-            fb.connect()
+            if not fb.connect():
+                return ToolResult(success=False,
+                                  content=fb.status.error or f"IQ 文件打开失败: {input_path}")
             sr = float(fb.get_sample_rate())
             fb.seek(0); fb._loop = False
             target = int(sr * duration) if duration and duration < 120 else (1 << 40)
@@ -4317,11 +4730,16 @@ def _decode_sstv(args):
         output += f"降级说明: {fallback_reason}\n"
     return output
 
-def _decode_cw(args):
-    """CW 莫尔斯解码：读 wav，提取幅度包络，调 cw_decoder。"""
+def _decode_cw(args) -> "ToolResult":
+    """CW 莫尔斯解码：读 wav，提取幅度包络，调 cw_decoder。
+
+    失败必须是 ``success=False`` 的信封：旧实现把「解不出来」的文案包进
+    ``success=True``，模型会当成已成功；``wave.Error`` 也不在旧 except
+    列表里，会直接抛给上层。
+    """
+    import wave
     input_path = args["input_path"]
     try:
-        import wave
         import struct
         with wave.open(input_path, "rb") as w:
             rate = w.getframerate()
@@ -4344,18 +4762,29 @@ def _decode_cw(args):
         out += f"置信度: {res['confidence']}\n"
         if res["chars"]:
             out += "逐字符: " + " ".join(f"{c['char']}({c['code']})" for c in res["chars"]) + "\n"
-        return out
-    except (ImportError, OSError, ValueError, TypeError, RuntimeError) as e:
+        return ToolResult(success=True, content=out, data={
+            "input_path": input_path, "text": res["text"],
+            "wpm_est": res["wpm_est"], "confidence": res["confidence"]})
+    except Exception as e:  # noqa: BLE001 - 工具边界必须回信封，不能抛
         logger.warning("CW 解码失败（%s）: %s", input_path, e)
-        return f"CW 解码失败: {e}"
+        code = "invalid_wav" if isinstance(e, wave.Error) else "decode_failed"
+        return ToolResult(
+            success=False, content=f"CW 解码失败: {e}", error=str(e),
+            error_code=code,
+            data={"error_code": code, "input_path": input_path})
 
 
-def _decode_ft8(args):
-    """FT8：内置轻量分析（找音峰+8FSK硬判决）+ 外部 jt9 完整译码提示。"""
+def _decode_ft8(args) -> "ToolResult":
+    """FT8：内置轻量分析（找音峰+8FSK硬判决）+ 外部 jt9 完整译码提示。
+
+    同 ``_decode_cw``：分析失败必须 ``success=False``，不能把异常文案
+    当成功结果交回模型（旧实现正是如此，且 ``wave.Error`` 会外抛）。
+    """
+    import wave
     input_path = args["input_path"]
     out = f"=== FT8 分析 ===\n输入: {input_path}\n"
     try:
-        import wave, struct
+        import struct
         from .ft8_lite import analyze_ft8_audio
         with wave.open(input_path, "rb") as w:
             rate = w.getframerate(); n = w.getnframes(); ch = w.getnchannels(); sw = w.getsampwidth()
@@ -4372,10 +4801,16 @@ def _decode_ft8(args):
             out += f"检测到 FT8：中心 {res['center_hz']}Hz，SNR {res['snr_est_db']}dB\n"
             out += f"原始符号 {res['num_symbols']} 个，判决裕度 {res['avg_margin']}\n"
             out += "呼号文本还原需 jt9/wsjtx（LDPC 译码）\n"
-    except (ImportError, OSError, ValueError, TypeError, RuntimeError) as e:
+        return ToolResult(success=True, content=out, data={
+            "input_path": input_path, "detected": bool(res.get("detected")),
+            "reason": res.get("reason", "")})
+    except Exception as e:  # noqa: BLE001 - 工具边界必须回信封，不能抛
         logger.warning("FT8 内置分析异常（%s）: %s", input_path, e)
-        out += f"内置分析异常: {e}\n"
-    return out
+        code = "invalid_wav" if isinstance(e, wave.Error) else "decode_failed"
+        return ToolResult(
+            success=False, content=out + f"内置分析异常: {e}\n", error=str(e),
+            error_code=code,
+            data={"error_code": code, "input_path": input_path})
 
 def _decode_aprs(args):
     """APRS 自动位置报告解码：有 direwolf 时真调，无则给出安装指引。"""
@@ -4493,8 +4928,8 @@ def _satellite_doppler(args):
     output = _station_warning_text(ev)
     output += f"=== 卫星多普勒计算 (sgp4 真速度) ===\n"
     output += f"卫星: {result['satellite']}\n"
-    output += f"标称频率: {result['nominal_freq_mhz']:.6f} MHz\n"
-    output += f"修正频率: {result['corrected_freq_mhz']:.6f} MHz\n"
+    output += f"标称频率: {result['nominal_freq_mhz']:.6f} MHz（{int(round(result['nominal_freq_mhz'] * 1e6))} Hz）\n"
+    output += f"修正频率: {result['corrected_freq_mhz']:.6f} MHz（{int(round(result['corrected_freq_mhz'] * 1e6))} Hz）\n"
     output += f"多普勒频移: {result['doppler_shift_hz']:.1f} Hz\n"
     output += f"视向速度: {result['range_rate_kms']:+.2f} km/s\n"
     output += f"仰角: {result['elevation_deg']:.1f}°, 方位: {result['azimuth_deg']:.1f}°\n"
@@ -4546,8 +4981,47 @@ def _satellite_passes(args):
         return (out + f"未来 {hours}h 内没有仰角 >= {min_elev}° 的卫星过境"
                        "（可用的真实 TLE 不足时不会拿错轨道凑数）。")
     out += f"=== 未来 {hours}h 卫星过境预测 (仰角>={min_elev}°) ===\n共 {len(passes)} 次\n"
-    out += ("时刻来源：sat_passes（60 秒粗扫 + 2 秒细扫 + 0.5 秒二分；"
-            "升落时刻偏差 ≤0.5 秒、中天采样偏差 ≤1 秒；不是卫星位置精度）\n\n")
+    from .sat_passes import grid_manifest
+    out += (f"时刻来源：orbit.predict_passes（{grid_manifest()['accuracy_note']}；"
+            "不是卫星位置精度）\n\n")
+    # TLE 刷新状态是**本次报告全局共享**的一份缓存，不是每次过境的属性。
+    # 旧式逐条写 `[未更新] 离线模式…`，25 次过境就重复 25 遍、吃掉约 1/4
+    # 输出预算，把列表尾部挤出 tool_output_max_chars 的截断窗口（用户看不到
+    # 后面十几次过境，测试里还会表现为「目标卫星不在报告里」）。这里只在
+    # 头部写一次去重后的说明，逐条只留该次过境自己的数据。
+    refresh_notes: list[str] = []
+    for p in passes:
+        if p.get("refresh_status") == "not_updated":
+            note = str(p.get("refresh_error") or "").strip()
+            if note and note not in refresh_notes:
+                refresh_notes.append(note)
+    if refresh_notes:
+        out += "TLE 刷新状态（本次全部过境共用同一份缓存）：\n"
+        for note in refresh_notes:
+            out += f"  [未更新] {note}\n"
+        out += "\n"
+    # TLE 批次说明（tier / 龄期 / 精度提示）同样按批次共享：同一句话重复
+    # 25 次会再吃掉一截输出预算。头部按组合去重写一次，逐条只留短标签
+    # 指明该次过境属于哪个风险等级，完整说明仍可查。
+    risk_notes: list[tuple[str, str, str, str]] = []
+    for p in passes:
+        risk = str(p.get("accuracy_risk") or "")
+        if not risk or risk == "low":
+            continue
+        item = (risk, str(p.get("tle_tier") or ""),
+                str(p.get("tle_age_days") or ""),
+                str(p.get("accuracy_note") or ""))
+        if item not in risk_notes:
+            risk_notes.append(item)
+    if risk_notes:
+        out += "TLE 精度风险（同一批次说明只列一次"
+        out += "，多批次时逐条标等级）：\n" if len(risk_notes) > 1 else "）：\n"
+        for risk, tier, age, note in risk_notes:
+            out += f"  [{risk}] TLE {tier}（{age} 天）: {note}\n"
+        if len(risk_notes) == 1:
+            out += f"  本次全部过境均为 [{risk_notes[0][0]}]，逐条不再重复。\n"
+        out += "\n"
+    multi_risk = len(risk_notes) > 1
     for i, p in enumerate(passes):
         out += f"{i+1}. {p['satellite']}\n"
         out += f"   升: {p['rise_time']} (方位 {p['rise_azimuth']}°)\n"
@@ -4555,11 +5029,8 @@ def _satellite_passes(args):
         out += f"   落: {p['set_time']} (方位 {p['set_azimuth']}°)  时长 {p['duration_s']}s\n"
         if p.get("doppler_hz"):
             out += f"   多普勒范围: {p['doppler_hz']['min_hz']:.0f} ~ {p['doppler_hz']['max_hz']:.0f} Hz\n"
-        if p.get("accuracy_risk") and p["accuracy_risk"] != "low":
-            out += (f"   [精度风险 {p['accuracy_risk']}] TLE {p.get('tle_tier', '')}"
-                    f"（{p.get('tle_age_days')} 天）: {p.get('accuracy_note', '')}\n")
-        if p.get("refresh_status") == "not_updated":
-            out += f"   [未更新] {p.get('refresh_error', '')}\n"
+        if multi_risk and p.get("accuracy_risk") and p["accuracy_risk"] != "low":
+            out += f"   [精度风险 {p['accuracy_risk']}]\n"
         out += "\n"
     return out
 
@@ -4666,7 +5137,14 @@ def _satellite_doppler_track(mgr, args):
     def state_at(when):
         return orbit.compute_satellite_state(sat, lat, lon, alt_km, when=when)
 
-    st0 = state_at(_time.time())
+    try:
+        t0 = _physics_now(args)
+    except orbit.TimeBasisUnavailable as e:
+        # 控制决策（是否已升起）必须走引擎时基；开着时间机器时用墙钟判断
+        # 可能真去录一段空的。宁可拒绝，也不给「按墙钟看它已升起」的假结论。
+        return ToolResult(success=False, content=f"时间基准不可用，拒绝录制：{e}")
+
+    st0 = state_at(t0)
     if st0 is None:
         return ToolResult(success=False, content=(
             f"无法计算卫星 {sat}（TLE 不可用或不在内置列表）。"
@@ -4690,6 +5168,7 @@ def _satellite_doppler_track(mgr, args):
     track, n_samples, tune_count = [], 0, 0
     t_start = _time.time()
     restore_warn = ""
+    tune_refused = ""
     try:
         if hasattr(backend, "set_sample_rate"):
             backend.set_sample_rate(sr)
@@ -4700,11 +5179,19 @@ def _satellite_doppler_track(mgr, args):
                 elapsed = now - t_start
                 if elapsed >= duration:
                     break
-                st = state_at(now)
+                # 真实节奏用墙钟（采集间隔），物理时刻用引擎时基推进；
+                # 否则开着时间机器时会把「仿真时刻 + 墙钟增量」混成一锅。
+                st = state_at(t0 + elapsed)
                 if st is None:
                     break
-                shift = -nominal * st["range_rate_kms"] / orbit.C_LIGHT
-                backend.set_frequency(int(nominal + shift))
+                shift = -nominal * st["range_rate_kms"] / orbit.C_LIGHT_KMPS
+                if backend.set_frequency(int(nominal + shift)) is False:
+                    # 调谐没落到硬件：后续样本仍属于旧频率，继续录会把
+                    # "未补偿的 IQ"记成"已按多普勒跟踪"的轨迹。
+                    tune_refused = _setter_refusal_reason(
+                        backend, f"多普勒调谐到 {int(nominal + shift)} Hz")
+                    logger.warning("卫星多普勒跟踪调谐被拒: %s", tune_refused)
+                    break
                 tune_count += 1
                 track.append({"t_s": round(elapsed, 2),
                               "elevation_deg": round(st["elevation"], 2),
@@ -4732,6 +5219,13 @@ def _satellite_doppler_track(mgr, args):
     finally:
         restore_warn = _restore_tuning(backend, old, demod)
 
+    if tune_refused:
+        return ToolResult(success=False, content=_append_warning(
+            f"多普勒跟踪录制中止: {tune_refused}；"
+            f"调谐生效 {tune_count} 次后停止，已记录 {n_samples} 样本"
+            f"（{out}）。设备停在最后一次生效的频率，未写入轨迹 sidecar。",
+            restore_warn))
+
     if n_samples == 0:
         return ToolResult(success=False,
                           content=_append_warning("跟踪期间未采集到样本", restore_warn))
@@ -4751,7 +5245,7 @@ def _satellite_doppler_track(mgr, args):
         json.dump(sidecar, f, ensure_ascii=False, indent=1)
     lines = [
         f"=== {sat} 多普勒跟踪录制完成 ===",
-        f"标称频率: {nominal/1e6:.6f} MHz　解调标记: {demod}　采样率: {_fmt_sample_rate(sr)}",
+        f"标称频率: {nominal/1e6:.6f} MHz（{int(round(nominal))} Hz）　解调标记: {demod}　采样率: {_fmt_sample_rate(sr)}",
         f"录制: {sidecar['duration_recorded_s']:.1f}s，{n_samples} 样本，调谐 {tune_count} 次（每 {interval:.1f}s 补偿）",
         f"多普勒范围: {sidecar['doppler_min_hz']:.0f} ~ {sidecar['doppler_max_hz']:.0f} Hz",
         f"仰角: {sidecar['elevation_start_deg']:.1f}° → {sidecar['elevation_end_deg']:.1f}°",
@@ -4764,23 +5258,60 @@ def _satellite_doppler_track(mgr, args):
     return ToolResult(success=True, content="\n".join(lines))
 
 
+def _antenna_note(status) -> str:
+    return {
+        "open": "天线开路（建议检查天线/馈线）",
+        "short": "天线短路（建议检查天线/馈线）",
+    }.get(str(status or "").strip().lower(), "")
+
+
 def _get_gps(mgr):
-    # 真实数据源：GNSS monitor（串口 NMEA）。无连接/无 fix 就如实报，
-    # 绝不编造经纬度/星数冒充已定位。
-    gnss = getattr(mgr, "gnss", None)
-    if gnss is None:
-        return "GPS 定位: 未连接（请在工具菜单连接 GNSS 串口）"
+    # 首选进程级运行时快照：桌面每秒把真实 GNSS fix 发布到
+    # ``runtime_sources``，卫星数/HDOP/天线告警同源；没有快照时才退回注入的
+    # ``mgr.gnss``。两条路径都没有就如实报未连接，绝不编造经纬度。
+    data = None
     try:
-        d = gnss.status()
-    except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as e:
-        logger.warning("GNSS 状态读取失败: %s", e)
-        return f"GPS 定位: 读取失败（{e}）；GNSS 串口可能已断开"
-    if not d or not d.get("fix"):
-        return "GPS 定位: 搜索中（未定位，无卫星 fix）"
-    return (
-        f"GPS 定位: {d.get('lat', '?'):.5f}, {d.get('lon', '?'):.5f}　"
-        f"卫星 {d.get('numsats', '?')} 颗　HDOP {d.get('hdop', '?')}"
-    )
+        from .runtime_sources import get_runtime_sources
+        data = (get_runtime_sources().snapshot() or {}).get("gnss")
+    except Exception:
+        data = None
+    if not data or (not data.get("connected") and not data.get("fix")):
+        gnss = getattr(mgr, "gnss", None)
+        if gnss is None:
+            return "GPS 定位: 未连接（未检测到 GNSS 串口）"
+        try:
+            d = gnss.status()
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as e:
+            logger.warning("GNSS 状态读取失败: %s", e)
+            return f"GPS 定位: 读取失败（{e}）；GNSS 串口可能已断开"
+        if not d or not d.get("fix"):
+            return "GPS 定位: 搜索中（未定位，无卫星 fix）"
+        data = {
+            "fix": True,
+            "lat_deg": d.get("lat"),
+            "lon_deg": d.get("lon"),
+            "satellites": d.get("numsats"),
+            "hdop": d.get("hdop"),
+            "antenna": "unknown",
+        }
+    if not data.get("fix"):
+        return ("GPS 定位: 搜索中（已连接，等待定位）"
+                if data.get("connected")
+                else "GPS 定位: 未连接（未检测到 GNSS 串口）")
+    lat, lon = data.get("lat_deg"), data.get("lon_deg")
+    if lat is None or lon is None:
+        return "GPS 定位: 搜索中（定位数据不完整）"
+    sats = data.get("satellites")
+    hdop = data.get("hdop")
+    parts = [
+        f"GPS 定位: {lat:.5f}, {lon:.5f}",
+        f"卫星 {sats if sats is not None else '?'} 颗",
+        f"HDOP {hdop if hdop is not None else '?'}",
+    ]
+    note = _antenna_note(data.get("antenna"))
+    if note:
+        parts.append(note)
+    return "　".join(parts)
 
 
 def _get_imu(mgr):
@@ -4893,9 +5424,16 @@ def _ai_sweep(mgr, spec, args):
 
     results = []
     strongest = {"freq": freq_start, "power": -math.inf}
+    refused = []
     current = freq_start
     while current <= freq_end:
-        backend.set_frequency(current)
+        # 调谐被设备显式拒绝时不能再读 IQ：那批样本属于旧频率，拿来算功率
+        # 会变成「这个频段没有电台」的伪结论。跳过该点并留下原因。
+        if backend.set_frequency(current) is False:
+            refused.append(_setter_refusal_reason(
+                backend, f"调谐到 {current/1e6:.3f} MHz"))
+            current += step
+            continue
         time.sleep(dwell_ms / 1000.0)
         samples = backend.read_samples(512)
         if samples is not None:
@@ -4913,14 +5451,36 @@ def _ai_sweep(mgr, spec, args):
         current += step
 
     if not results:
+        if refused:
+            return ("AI 扫频未得到任何读数：所有频点调谐均被设备拒绝"
+                    f"（最近原因: {refused[-1]}）。请确认设备的可用频率范围后重试。")
         return "AI 扫频未得到任何读数：设备没有返回 IQ，状态里也没有 RSSI。请确认设备已连接且数据流正常后重试。"
 
+    auto_error = ""
     if auto_tune and strongest["freq"] != freq_start:
-        backend.set_frequency(strongest["freq"])
+        if backend.set_frequency(strongest["freq"]) is False:
+            auto_error = _setter_refusal_reason(
+                backend, f"自动调谐到 {strongest['freq']/1e6:.3f} MHz")
 
-    result = f"AI 扫频完成\n范围: {freq_start/1e6:.1f} - {freq_end/1e6:.1f} MHz, 步进 {step/1e3:.0f} kHz\n扫描点数: {len(results)}\n最强台: {strongest['freq']/1e6:.3f} MHz @ {strongest['power']:.1f} dB\n"
+    if refused:
+        head = (f"AI 扫频未完成：{len(refused)} 个频点调谐被拒（未采样），"
+                f"最强台只在成功调谐的频点中比较")
+    else:
+        head = "AI 扫频完成"
+    result = f"{head}\n范围: {freq_start/1e6:.3f} - {freq_end/1e6:.3f} MHz, 步进 {step/1e3:.0f} kHz\n扫描点数: {len(results)}\n最强台: {strongest['freq']/1e6:.3f} MHz @ {strongest['power']:.1f} dB\n"
     if auto_tune:
-        result += f"已自动调谐到最强台\n"
+        if auto_error:
+            result += (f"自动调谐失败: {auto_error}；设备仍停留在扫描时"
+                       f"最后成功调谐的频率\n")
+        elif strongest["freq"] != freq_start:
+            result += "已自动调谐到最强台\n"
+        else:
+            result += "最强台即起始频率，无需移动\n"
+    if refused:
+        shown = "；".join(refused[:3])
+        if len(refused) > 3:
+            shown += f"；…另有 {len(refused) - 3} 个"
+        result += f"调谐被拒（未采样）: {shown}\n"
     result += "\n扫描结果（前10个最强点）:\n"
     sorted_results = sorted(results, key=lambda x: x["power_db"], reverse=True)[:10]
     for r in sorted_results:
@@ -4938,9 +5498,14 @@ def _ai_find_center(mgr, spec, args):
     step = search_range / num_steps
 
     strongest = {"freq": None, "power": -math.inf}
+    refused = []
     for i in range(num_steps):
         test_freq = current_freq - search_range / 2 + i * step
-        backend.set_frequency(test_freq)
+        # 调谐被拒时读 IQ 会拿到旧频率的样本，必须跳过该点并留原因。
+        if backend.set_frequency(test_freq) is False:
+            refused.append(_setter_refusal_reason(
+                backend, f"调谐到 {test_freq/1e6:.6f} MHz"))
+            continue
         time.sleep(0.02)
         samples = backend.read_samples(1024)
         if samples is not None:
@@ -4955,16 +5520,29 @@ def _ai_find_center(mgr, spec, args):
             strongest = {"freq": test_freq, "power": power}
 
     if strongest["freq"] is None:
+        if refused:
+            return ("AI 找中心失败：所有探测频点调谐均被设备拒绝"
+                    f"（最近原因: {refused[-1]}），无法判定中心频点。")
         return "AI 找中心失败：设备没有返回 IQ，状态里也没有 RSSI，无法判定中心频点。请确认设备已连接且数据流正常后重试。"
     offset = strongest["freq"] - current_freq
     ppm = offset / current_freq * 1e6 if current_freq > 0 else 0
 
+    auto_error = ""
     if auto_correct and abs(offset) > 100:
-        backend.set_frequency(strongest["freq"])
+        if backend.set_frequency(strongest["freq"]) is False:
+            auto_error = _setter_refusal_reason(
+                backend, f"自动修正到 {strongest['freq']/1e6:.6f} MHz")
 
-    result = f"AI 找中心频点完成\n当前频率: {current_freq/1e6:.6f} MHz\n精确中心: {strongest['freq']/1e6:.6f} MHz\n偏移: {offset:.1f} Hz ({ppm:.2f} ppm)\n峰值功率: {strongest['power']:.1f} dB\n"
+    if refused:
+        head = (f"AI 找中心频点未完成（{len(refused)} 个频点调谐被拒、未采样）\n")
+    else:
+        head = "AI 找中心频点完成\n"
+    result = head + f"当前频率: {current_freq/1e6:.6f} MHz（{int(round(current_freq))} Hz）\n精确中心: {strongest['freq']/1e6:.6f} MHz（{int(round(strongest['freq']))} Hz）\n偏移: {offset:.1f} Hz ({ppm:.2f} ppm)\n峰值功率: {strongest['power']:.1f} dB\n"
     if auto_correct and abs(offset) > 100:
-        result += f"已自动修正到精确中心频率\n"
+        if auto_error:
+            result += f"自动修正失败: {auto_error}；设备频率设定未改变\n"
+        else:
+            result += "已自动修正到精确中心频率\n"
     return result
 
 
@@ -5207,9 +5785,10 @@ def _analyze_recording(args):
     else:
         iq_diag = {"skipped": True}
 
-    # 频谱分析
+    # 频谱分析（录制文件是离线样本，来源标 "replay"，不许冒充 "live"）
     spec = SpectrumProcessor(fft_size=fft_size)
-    spectrum = spec.compute_spectrum(samples, center_freq, sample_rate, fft_size=fft_size)
+    spectrum = spec.compute_spectrum(samples, center_freq, sample_rate,
+                                     fft_size=fft_size, source="replay")
     signals = spec.find_signals(spectrum, threshold_db=-40)
 
     # SNR 和带宽
@@ -5995,8 +6574,9 @@ def _satellite_predict_pass(args):
 
     if p is None:
         return (_station_warning_text(ev) +
-                f"卫星 {name} 在未来 {hours:.0f} 小时内没有仰角超过 {min_elev:.0f}° 的过境\n"
-                f"建议: 降低最小仰角或延长预测时间")
+                f"无 TLE，无法预报：卫星 {name} 没有可用的真实 TLE，"
+                f"或未来 {hours:.0f} 小时内没有仰角超过 {min_elev:.0f}° 的过境。\n"
+                f"建议: 先联网刷新 TLE 或导入用户 TLE 文件，再降低最小仰角/延长预测时间")
 
     lines = [p.summary()]
     lines.append("")
@@ -6039,6 +6619,10 @@ def _satellite_predict_all(args):
 
     catalog_notes = _tle_provenance_lines(list(BUILTIN_TLE.keys()))
     if not passes:
+        if not any_tle_available():
+            return (_station_warning_text(ev) +
+                    "无 TLE，无法预报：当前没有可用的真实 TLE 目录"
+                    "（仓内无内置合成 TLE；请联网刷新或导入 TLE 文件）")
         msg = _station_warning_text(ev) + \
               f"未来 {hours:.0f} 小时内没有卫星过境（仰角 > {min_elev:.0f}°）"
         if catalog_notes:
@@ -6051,7 +6635,7 @@ def _satellite_predict_all(args):
         rise_str = p.rise_time.strftime('%H:%M') if p.rise_time else '?'
         set_str = p.set_time.strftime('%H:%M') if p.set_time else '?'
         dur_str = f"{p.duration_sec/60:.0f}分" if p.duration_sec > 0 else '?'
-        freq_str = f"{p.frequency_hz/1e6:.1f}MHz" if p.frequency_hz > 0 else ''
+        freq_str = f"{p.frequency_hz/1e6:.3f}MHz" if p.frequency_hz > 0 else ''
         lines.append(f"{i}. {p.name}: {rise_str}-{set_str} ({dur_str}), "
                      f"最大仰角 {p.max_elevation:.0f}°, 方位 {p.max_azimuth:.0f}° {freq_str}")
     if catalog_notes:
@@ -6085,6 +6669,9 @@ def _sky_view_visible(args):
     at_utc, at_local = _utc_local(when)
     lines = [f"=== 天空图可见卫星（仰角 > {min_elev:.0f}°）==="]
     lines.append(f"时刻: {at_utc}（本地 {at_local}）")
+    if result.get("no_tle"):
+        lines.append("无 TLE，无法预报：" + str(result.get("note") or ""))
+        return '\n'.join(lines)
     lines.append(f"可见数量: {result['total_visible']} 颗")
     lines.append("")
     for sat in result['satellites']:
@@ -6115,7 +6702,7 @@ def _gnss_monitor_band(args):
 
     band_name = args['band_name'].upper()
     center_freq = args['center_freq_hz']
-    sample_rate = args.get('sample_rate_hz', 2.048e6)
+    sample_rate = args.get('sample_rate_hz', DEFAULT_SAMPLE_RATE_HZ)
     duration = args.get('duration_sec', 1.0)
 
     # 生成模拟IQ数据（模拟模式下）
@@ -6161,7 +6748,7 @@ def _gnss_monitor_all(args):
             monitor_all_gnss_bands, generate_interference_alerts, GNSS_BANDS
         )
 
-    sample_rate = 2.048e6
+    sample_rate = DEFAULT_SAMPLE_RATE_HZ
     duration = args.get('duration_sec', 0.5)
     inr_warn = args.get('inr_warning_db', 10.0)
 
@@ -6445,12 +7032,12 @@ def _sdr_transmit_cw(args):
     ok = True
 
     lines = ["=== CW 发射 ==="]
-    lines.append(f"频率: {freq/1e6:.6f} MHz")
+    lines.append(f"频率: {freq/1e6:.6f} MHz（{int(round(freq))} Hz）")
     if doppler_note["applied"]:
         mode = "自动" if doppler_note["mode"] == "auto" else "显式"
         lines.append(
             f"多普勒预偏: 已预偏 {doppler_note['delta_hz']:+.1f} Hz"
-            f"（标称 {nominal_hz/1e6:.6f} MHz，目标 {doppler_note['target']}，{mode}）")
+            f"（标称 {nominal_hz/1e6:.6f} MHz，即 {int(round(nominal_hz))} Hz，目标 {doppler_note['target']}，{mode}）")
     else:
         lines.append(f"多普勒预偏: 未预偏（{doppler_note['reason']}）")
     lines.append(f"幅度: {amp:.2f}")
@@ -6600,12 +7187,12 @@ def _sdr_transmit_iq(args):
             error=exception_code(e))
 
     lines = ["=== IQ 发射 ==="]
-    lines.append(f"频率: {freq/1e6:.6f} MHz")
+    lines.append(f"频率: {freq/1e6:.6f} MHz（{int(round(freq))} Hz）")
     if doppler_note["applied"]:
         mode = "自动" if doppler_note["mode"] == "auto" else "显式"
         lines.append(
             f"多普勒预偏: 已预偏 {doppler_note['delta_hz']:+.1f} Hz"
-            f"（标称 {nominal_hz/1e6:.6f} MHz，目标 {doppler_note['target']}，{mode}）")
+            f"（标称 {nominal_hz/1e6:.6f} MHz，即 {int(round(nominal_hz))} Hz，目标 {doppler_note['target']}，{mode}）")
     else:
         lines.append(f"多普勒预偏: 未预偏（{doppler_note['reason']}）")
     lines.append(f"幅度: {amp:.2f}")
@@ -6774,7 +7361,7 @@ def _radio_set_frequency(args):
     radio.set_frequency(freq)
 
     lines = ["=== 频率设置 ==="]
-    lines.append(f"频率: {freq} Hz ({freq/1e6:.4f} MHz)")
+    lines.append(f"频率: {freq} Hz ({freq/1e6:.3f} MHz)")
     lines.append(f"状态: 已设置")
 
     return '\n'.join(lines)
@@ -6885,7 +7472,7 @@ def _meteor_list_sats(args):
 
     for s in sats:
         lines.append(f"【{s['name']}】")
-        lines.append(f"  频率: {s['frequency_mhz']:.1f} MHz")
+        lines.append(f"  频率: {s['frequency_mhz']:.3f} MHz")
         lines.append(f"  符号率: {s['symbol_rate_ksps']:.0f} ksps")
         lines.append(f"  调制: {s['modulation']}")
         lines.append(f"  轨道: {s['orbital_type']}")
@@ -7145,7 +7732,7 @@ def _satdump_list_sats(args):
     lines.append("")
 
     for s in sats:
-        lines.append(f"  {s['name']:20s}  {s['frequency_mhz']:7.1f} MHz  (key: {s['key']})")
+        lines.append(f"  {s['name']:20s}  {s['frequency_mhz']:7.3f} MHz  (key: {s['key']})")
 
     return '\n'.join(lines)
 
@@ -7237,6 +7824,74 @@ def _satdump_compose_image(args):
     if result.get('size'):
         lines.append(f"图像尺寸: {result['size']}")
 
+    if result.get('success'):
+        sel = result.get('selection') or {}
+        lines.append("")
+        if sel.get('source') == 'dataset.json':
+            lines.append("产物来源: 按 dataset.json 清单选取")
+        else:
+            reason = sel.get('fallback_reason')
+            if reason == 'no_manifest':
+                lines.append("产物来源: 清单缺失，已退回按文件名选取")
+            elif reason == 'bad_manifest':
+                lines.append("产物来源: 清单不可读，已退回按文件名选取")
+            elif reason == 'no_images':
+                lines.append("产物来源: 清单无可用图像，已退回按文件名选取")
+            else:
+                lines.append("产物来源: 未按清单选取，已退回按文件名选取")
+
+        lines.append(f"产品: {sel.get('product') or '—'}")
+        lines.append(f"卫星: {sel.get('satellite') or '—'}")
+
+        ts = sel.get('timestamp')
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+            try:
+                ts_text = (time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(ts))
+                           + f" ({ts})")
+            except (OSError, ValueError, OverflowError):
+                ts_text = str(ts)
+        elif ts not in (None, ""):
+            ts_text = str(ts)
+        else:
+            ts_text = "—"
+        lines.append(f"时间戳: {ts_text}")
+
+        input_image = result.get('input_image') or ''
+        lines.append(
+            f"实际选中文件: {os.path.basename(input_image) if input_image else '—'}")
+        lines.append(
+            f"绝对路径: {os.path.abspath(input_image) if input_image else '—'}")
+
+        count = sel.get('image_count')
+        if isinstance(count, int) and count > 1:
+            index = sel.get('image_index') or 1
+            if sel.get('picked_by') == 'product_cbor':
+                abs_index = sel.get('abs_index')
+                suffix = (f"（abs_index={abs_index}）"
+                          if abs_index is not None else "")
+                lines.append(
+                    f"产品内共 {count} 张，选中 images 列表第 {index} 项{suffix}")
+            elif sel.get('source') == 'dataset.json':
+                lines.append(f"产品内共 {count} 张，按文件名排序取第 {index} 个")
+            else:
+                lines.append(f"候选图共 {count} 张，按文件名排序取第 {index} 个")
+
+        meta = []
+        if sel.get('channel'):
+            meta.append(f"通道：{sel['channel']}")
+        if sel.get('instrument'):
+            meta.append(f"仪器：{sel['instrument']}")
+        if sel.get('type'):
+            meta.append(f"类型：{sel['type']}")
+        for label, key in (
+                ('序号', 'abs_index'), ('位深', 'bit_depth'),
+                ('波长', 'wavenumber'), ('极化', 'polarization'),
+                ('带宽', 'bandwidth'), ('定标', 'calibration_type')):
+            if sel.get(key) not in (None, ''):
+                meta.append(f"{label}：{sel[key]}")
+        if meta:
+            lines.append("通道元数据 ▸ " + " · ".join(meta))
+
     return ToolResult(
         success=bool(result.get('success')),
         content='\n'.join(lines),
@@ -7302,7 +7957,7 @@ def _cfo_correct(mgr, args):
 
     lines = ["=== 载波频偏（CFO）估计与校正 ===",
              f"数据来源: {source}，N={len(iq)}，采样率 {fs/1e3:.1f} kS/s，频率分辨率 {fs/len(iq):.2f} Hz",
-             f"估计频偏: {r.offset_hz:.3f} Hz（相对标称 {f_exp/1e6:.4f} MHz）",
+             f"估计频偏: {r.offset_hz:.3f} Hz（相对标称 {f_exp/1e6:.6f} MHz，即 {int(round(f_exp))} Hz）",
              f"折合晶体误差: {r.offset_ppm_100mhz:.2f} ppm（按 100 MHz 载波参考）",
              f"  FFT 粗估: {r.coarse_hz:.3f} Hz；Kay 精估: {r.fine_hz:.3f} Hz"
              f"（{'已启用' if r.fine_applied else '未启用，相干性不足'}）",
@@ -7337,7 +7992,7 @@ def _estimate_ppm_offset_tool(args):
     suggest = -applied
     lines = [
         "=== ppm 误差估计 ===",
-        f"已知参考: {expected_hz/1e6:.6f} MHz，实测谱峰: {measured_hz/1e6:.6f} MHz",
+        f"已知参考: {expected_hz/1e6:.6f} MHz（{int(round(expected_hz))} Hz），实测谱峰: {measured_hz/1e6:.6f} MHz（{int(round(measured_hz))} Hz）",
         f"频率差: {measured_hz - expected_hz:+.3f} Hz",
         f"原始误差估计: {ppm:+.4f} ppm",
         f"钳位建议: {applied:+.4f} ppm"
@@ -7393,6 +8048,13 @@ def _set_ppm_correction(mgr, args):
         return ToolResult(
             success=False,
             content="ppm 校正失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
+
+    # 会话占用期间与面板/其它工具同一道门：确认 token 只说明「允许写」，
+    # 不说明「现在能写」——会话中的参数是冻结的。
+    reason = _session_lock_reason(b, "PPM 校正")
+    if reason:
+        return ToolResult(success=False, content=reason,
+                          error="device_session_locked")
 
     applied, clamped = clamp_ppm(raw)
     ppm_int = int(round(applied))
@@ -7875,7 +8537,7 @@ def _gimbal_point(args):
     lines.append(f"偏差: 方位 {r.get('az_error_deg', 0):+.1f}°  仰角 {r.get('el_error_deg', 0):+.1f}°")
     lines.append("")
     if r.get('aligned'):
-        lines.append("已对准（偏差在波束宽度内），可以开始接收。")
+        lines.append("已进入波束宽度（粗指向，未验证）。是否有信号请用频谱/解码确认。")
     else:
         lines.append(f"引导: {r.get('guidance', '')}")
         if r.get('backend') == 'manual':
@@ -7896,8 +8558,7 @@ def _gimbal_track_satellite(args):
     lines.append(f"偏差: 方位 {r.get('az_error_deg', 0):+.1f}°  仰角 {r.get('el_error_deg', 0):+.1f}°")
     lines.append("")
     if r.get('aligned'):
-        lines.append("已对准卫星，开始接收过境信号。")
-        lines.append("提示：过境期间卫星持续移动，应按 sky_view_visible 刷新方位角后重复调用本工具跟踪。")
+        lines.append("已进入波束宽度（粗指向，未验证）。过境期间卫星持续移动，应按 sky_view_visible 刷新方位角后重复调用本工具跟踪。")
     else:
         lines.append(f"引导: {r.get('guidance', '')}")
     return '\n'.join(lines)
@@ -8130,9 +8791,21 @@ def _fm_make_acquire(mgr, sample_rate_hz):
     state = {"failures": 0, "last_error": ""}
 
     def _hw_acquire(center_hz, sr, n):
+        def _fail(msg):
+            # 单点失败不炸整次扫频，但必须计数+留原因，否则"没检出电台"
+            # 会被误读成"这个频段真的没有电台"。
+            state["failures"] += 1
+            state["last_error"] = msg
+            logger.warning("FM 搜台调谐/采集失败 @ %.3fMHz: %s", center_hz / 1e6, msg)
+
         try:
             if hasattr(backend, "set_frequency"):
-                backend.set_frequency(int(center_hz))
+                if backend.set_frequency(int(center_hz)) is False:
+                    # 调谐没落到硬件：此时读 IQ 拿到的是旧频率样本，
+                    # 若继续算功率/噪声底，会产出"该频点无台"的伪结论。
+                    _fail(_setter_refusal_reason(
+                        backend, f"调谐到 {center_hz/1e6:.3f} MHz"))
+                    return None
                 time.sleep(0.02)
             got = []
             need = n
@@ -8145,11 +8818,7 @@ def _fm_make_acquire(mgr, sample_rate_hz):
             if got:
                 return np.concatenate(got)[:n]
         except (RuntimeError, OSError, ValueError, TypeError) as e:
-            # 单点失败不炸整次扫频，但必须计数+留原因，否则"没检出电台"
-            # 会被误读成"这个频段真的没有电台"。
-            state["failures"] += 1
-            state["last_error"] = str(e)
-            logger.warning("FM 搜台调谐/采集失败 @ %.3fMHz: %s", center_hz / 1e6, e)
+            _fail(str(e))
         return None
 
     _hw_acquire.state = state
@@ -8233,10 +8902,11 @@ def _fm_scan_tool(mgr, args) -> "ToolResult":
     if do_save:
         scan_meta = mgr._last_fm_scan["meta"]
         saved_path = save_presets(stations_dicts, scan_meta)
+    preset_error = presets_last_error()
 
     # 格式化输出
     lines = [
-        f"=== FM 搜台 {result.f_start_mhz:.1f}-{result.f_stop_mhz:.1f} MHz ===",
+        f"=== FM 搜台 {result.f_start_mhz:.3f}-{result.f_stop_mhz:.3f} MHz ===",
         f"步进 {result.step_khz:.0f}kHz，采样率 {_fmt_sample_rate(result.sample_rate_hz)}，"
         f"每点 {result.dwell_samples} 样本，噪声底 {result.noise_floor_db:.1f}dB",
         f"门限 {threshold}dB，检出 {len(result.stations)} 个电台（按强度排序），耗时 {result.scan_time_s:.1f}s",
@@ -8258,6 +8928,12 @@ def _fm_scan_tool(mgr, args) -> "ToolResult":
                      ", ".join(f"{s['freq_mhz']:.1f}" for s in comparison["gone"][:10]))
     if saved_path:
         lines.append(f"已保存到预设: {saved_path}")
+        if preset_error:
+            lines.append(f"警告: 上次读取预设时文件损坏：{preset_error}")
+    elif do_save:
+        lines.append(f"警告: FM 预设未保存：{preset_error or '未知原因'}")
+    elif preset_error:
+        lines.append(f"警告: 上次读取预设时文件损坏：{preset_error}")
     acquire_state = getattr(acquire, "state", None) or {}
     if acquire_state.get("failures"):
         lines.append(f"警告: {acquire_state['failures']} 个频点调谐/采集失败"
@@ -8280,6 +8956,7 @@ def _fm_preset_tool(mgr, args) -> "ToolResult":
 
     if action == "list":
         data = load_presets()
+        preset_error = presets_last_error()
         stations = data.get("stations", [])
         lines = [f"=== FM 电台预设（共 {len(stations)} 个）==="]
         if data.get("updated_at"):
@@ -8290,6 +8967,8 @@ def _fm_preset_tool(mgr, args) -> "ToolResult":
                          f"(噪声底 {ls.get('noise_floor_db','?')}dB)")
         if not stations:
             lines.append("  （空，先用 sdr_fm_scan save=true 或 sdr_fm_preset action=save 保存）")
+        if preset_error:
+            lines.append(f"警告: 上次读取预设时文件损坏：{preset_error}")
         for k, s in enumerate(stations, 1):
             name = s.get("name", "")
             stereo = "立体声" if s.get("stereo") else "单声道"
@@ -8321,6 +9000,11 @@ def _fm_preset_tool(mgr, args) -> "ToolResult":
 
     scan_meta = getattr(mgr, "_last_fm_scan", {}).get("meta", {}) if hasattr(mgr, "_last_fm_scan") else {}
     path = save_presets(stations, scan_meta)
+    if not path:
+        return ToolResult(
+            success=False,
+            content=f"FM 预设未保存：{presets_last_error() or '未知原因'}",
+            data={"stations": stations, "path": ""})
     return ToolResult(success=True,
                       content=f"已保存 {len(stations)} 个 FM 电台预设到 {path}",
                       data={"stations": stations, "path": path})
@@ -8343,6 +9027,11 @@ class _FMListener:
         self.freq_mhz = None
         self.blocks_played = 0
         self.error = None
+        # 有状态 WFM 接收器（固定增益 + tanh 软限幅），替代逐块峰值归一化。
+        # 旧路径对每一块 IQ 独立归一化到 0.95：无台/静音块的噪声被拉到满幅，
+        # 强信号块正常 —— 听感就是"间歇正常、大多过载"。采样率在 start()
+        # 下发成功后才按真实值构建，避免用错率。
+        self._rx = None
 
     def start(self, freq_mhz: float) -> bool:
         if self._thread and self._thread.is_alive():
@@ -8351,17 +9040,38 @@ class _FMListener:
         self._stop.clear()
         self.blocks_played = 0
         self.error = None
-        # 调谐
+        # 调谐：任一项未落到硬件都必须中止，绝不启动音频线程播旧频。
         try:
             if hasattr(self.backend, "set_frequency"):
-                self.backend.set_frequency(int(self.freq_mhz * 1e6))
+                if self.backend.set_frequency(int(self.freq_mhz * 1e6)) is False:
+                    self.error = _setter_refusal_reason(self.backend, "收听频率")
+                    return False
             if hasattr(self.backend, "set_sample_rate"):
-                self.backend.set_sample_rate(self.sample_rate_hz)
+                if self.backend.set_sample_rate(self.sample_rate_hz) is False:
+                    self.error = _setter_refusal_reason(self.backend, "收听采样率")
+                    return False
             if hasattr(self.backend, "set_demod"):
-                self.backend.set_demod("WFM")
+                if self.backend.set_demod("WFM") is False:
+                    self.error = _setter_refusal_reason(self.backend, "WFM 解调")
+                    return False
         except Exception as e:
             self.error = str(e)
-        # 启动音频
+            return False
+        # 采样率下发成功后，按**设备回读的真实速率**构建有状态接收器
+        try:
+            real_sr = self.sample_rate_hz
+            if hasattr(self.backend, "get_sample_rate"):
+                got = self.backend.get_sample_rate()
+                if got and float(got) > 0:
+                    real_sr = int(float(got))
+            self.sample_rate_hz = real_sr
+            from .dsp import WFMReceiver
+            self._rx = WFMReceiver(real_sr, audio_sr=self.audio_sr)
+        except Exception as e:  # noqa: BLE001
+            self.error = f"WFM 接收器初始化失败: {e}"
+            return False
+        # 启动音频（音量上限 1.0，不再靠 gain 放大）
+        self.player.set_gain(min(1.0, self.gain))
         self.player.start()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -8394,10 +9104,9 @@ class _FMListener:
                     time.sleep(0.01)
                     continue
 
-                # FM 解调（单声道）
+                # FM 解调（单声道）：有状态、跨块保持滤波器历史
                 try:
-                    audio = wfm_broadcast_demod(iq, self.sample_rate_hz,
-                                                 audio_sr=self.audio_sr, deemph_us=50.0)
+                    audio = self._rx.process(iq)
                 except Exception as e:
                     self.error = f"demod: {e}"
                     time.sleep(0.05)
@@ -8438,7 +9147,7 @@ def _listen_fm_tool(mgr, args) -> "ToolResult":
         listener.stop()
         mgr._fm_listener = None
         return ToolResult(success=True,
-                          content=f"已停止收听 {freq:.1f}MHz（共播放 {blocks} 个音频块）。")
+                          content=f"已停止收听 {freq:.3f}MHz（共播放 {blocks} 个音频块）。")
 
     # action == start
     freq_mhz = args.get("freq_mhz")
@@ -8479,7 +9188,7 @@ def _listen_fm_tool(mgr, args) -> "ToolResult":
     audio_avail = listener.player.available
     mode = "实时播放" if audio_avail else "解调运行中（无 sounddevice，音频输出已降级）"
     lines = [
-        f"=== 开始收听 FM {freq_mhz:.1f} MHz ===",
+        f"=== 开始收听 FM {freq_mhz:.3f} MHz ===",
         f"采样率 {_fmt_sample_rate(sr)} → 音频 {audio_sr/1e3:.1f} kHz，增益 {gain}",
         f"状态: {mode}",
         f"用 sdr_listen_fm action=stop 停止收听。",

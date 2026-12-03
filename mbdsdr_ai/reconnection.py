@@ -44,6 +44,13 @@ DEFAULT_POLL_INTERVAL = 0.5
 #: 默认总退避等待 = 1+2+4+8+16+30 = 61s（另加每次 connect 自身耗时）。
 DEFAULT_MAX_ATTEMPTS = 6
 
+#: 单次 connect 的典型硬超时（rtl_tcp / SpyServer 建连都是 5s），只用于给
+#: 用户估「最坏要等多久」；真实耗时由后端决定，不拿它当结果。
+ASSUMED_CONNECT_TIMEOUT_S = 5.0
+
+#: 后端 status 上可能出现的设备身份字段（按优先级取第一个可比的）
+IDENTITY_KEYS = ("device_id", "serial_number", "sn")
+
 #: 重连状态机（供 UI / agent 工具展示；绝不出现"假装已连接"的中间态）
 STATE_STOPPED = "stopped"
 STATE_CONNECTED = "connected"
@@ -188,7 +195,7 @@ class ReconnectionManager:
         try:
             status = backend.get_status()
             for key in ("frequency_hz", "sample_rate_hz", "gain_db",
-                        "demod_mode", "squelch_db", "volume"):
+                        "demod_mode", "squelch_db", "volume", *IDENTITY_KEYS):
                 if hasattr(status, key):
                     snap[key] = getattr(status, key)
         except Exception:
@@ -199,20 +206,77 @@ class ReconnectionManager:
                 snap[attr] = getattr(backend, attr)
         return snap
 
-    def _restore_settings(self, backend: Any, snap: Dict[str, Any]) -> None:
-        """把抓拍的设置下发回新连接的后端。"""
+    def _restore_settings(self, backend: Any, snap: Dict[str, Any]) -> str:
+        """把抓拍的设置下发回新连接的后端。返回空串=全部生效，否则是失败原因。
+
+        后端 setter 显式返回 False（不抛异常）同样算失败：只认异常会把
+        「设备拒绝恢复」当成「已恢复」，重连后用户拿到的仍是默认设置。
+        """
         if backend is None or not snap:
-            return
+            return ""
+        failed: List[str] = []
+
+        def _apply(what: str, setter: str, value: Any, cast) -> None:
+            fn = getattr(backend, setter, None)
+            if not callable(fn):
+                return
+            try:
+                applied = fn(cast(value))
+            except Exception as exc:
+                failed.append(f"{what}下发失败（{exc}）")
+                return
+            if applied is False:
+                failed.append(self._read_backend_error()
+                              or f"{what}未落到硬件（设备拒绝）")
+
+        if snap.get("frequency_hz") is not None:
+            _apply("恢复频率", "set_frequency", snap["frequency_hz"], float)
+        if snap.get("sample_rate_hz"):
+            _apply("恢复采样率", "set_sample_rate", snap["sample_rate_hz"], float)
+        if snap.get("gain_db") is not None:
+            _apply("恢复增益", "set_gain", snap["gain_db"], float)
+        # 解调模式漏恢复曾是实测缺口：重连后 NFM 掉回 WFM，
+        # 用户听到的是另一套解调链，必须与断开前一致。
+        if snap.get("demod_mode") is not None:
+            _apply("恢复解调模式", "set_demod_mode", snap["demod_mode"], str)
+        if failed:
+            reason = "；".join(failed)
+            logger.warning("恢复设置未完全生效: %s", reason)
+            return reason
+        return ""
+
+    def _identity_of(self, backend: Any) -> Dict[str, str]:
+        """读重连后后端自己报告的设备身份（读不到就返回空，不猜）。"""
+        identity: Dict[str, str] = {}
         try:
-            if "frequency_hz" in snap and snap["frequency_hz"] is not None:
-                if hasattr(backend, "set_frequency"):
-                    backend.set_frequency(float(snap["frequency_hz"]))
-            if snap.get("sample_rate_hz") and hasattr(backend, "set_sample_rate"):
-                backend.set_sample_rate(float(snap["sample_rate_hz"]))
-            if "gain_db" in snap and hasattr(backend, "set_gain"):
-                backend.set_gain(float(snap["gain_db"]))
-        except Exception as exc:
-            logger.warning("恢复设置失败: %s", exc)
+            status = backend.get_status()
+        except Exception:
+            return identity
+        for key in IDENTITY_KEYS:
+            value = getattr(status, key, None)
+            if value:
+                identity[key] = str(value)
+        return identity
+
+    def _identity_mismatch(self, backend: Any) -> str:
+        """身份比对：同一字段前后都读到且不同 → 返回错误文案；否则返回空串。
+
+        只在**可比**时判定：断开前没抓到身份、或新设备不报告身份，
+        都不能据此报错（不伪造结论）。字段逐个比，不跨字段拼接。
+        """
+        before = {
+            key: str(self._settings_snapshot[key])
+            for key in IDENTITY_KEYS
+            if self._settings_snapshot.get(key)
+        }
+        after = self._identity_of(backend)
+        for key in IDENTITY_KEYS:
+            if key in before and key in after and before[key] != after[key]:
+                return (
+                    f"重连后的设备身份不匹配（{key}：断开前 {before[key]}，"
+                    f"现在 {after[key]}）；已拒绝下发频率/采样率/增益/解调模式"
+                )
+        return ""
 
     # ------------------------------------------------------------------
     # 重连重试循环
@@ -268,14 +332,32 @@ class ReconnectionManager:
                 elif not self._last_error:
                     self._last_error = "后端未返回失败原因"
 
+            # 用户点了取消：即使这次 connect 刚好成功也不再下发设置/重启音频。
+            if self._stop.is_set():
+                return False
+
             if ok:
-                self._restore_settings(backend, self._settings_snapshot)
+                mismatch = self._identity_mismatch(backend)
+                if mismatch:
+                    # 连上了但不是原来的设备：不下发任何设置、不重启音频、
+                    # 不回调 on_reconnected，直接给出结论并停止自动重试。
+                    self._last_error = mismatch
+                    self._gave_up = True
+                    self._state = STATE_GAVE_UP
+                    self._attempt = 0
+                    self._next_retry_in = 0.0
+                    logger.error("%s。%s", mismatch, self.give_up_suggestion())
+                    _safe_callback(self.on_give_up)
+                    return False
+                restore_warn = self._restore_settings(backend, self._settings_snapshot)
                 _safe_callback(self._start_audio)
                 self._gave_up = False
                 self._state = STATE_CONNECTED
                 self._attempt = 0
                 self._next_retry_in = 0.0
-                self._last_error = ""
+                self._last_error = (
+                    f"重连成功但设置未完全恢复: {restore_warn}"
+                    if restore_warn else "")
                 self._reconnects_total += 1
                 # 后端 status 上也暴露累计重连次数（UI/agent 工具可直接读）
                 try:
@@ -385,6 +467,52 @@ class ReconnectionManager:
             self._state = STATE_STOPPED
         self._next_retry_in = 0.0
 
+    def cancel(self, reason: str = "用户取消重连") -> None:
+        """立即放弃本次重连（界面上「× 停止」按钮的入口）。
+
+        立刻停的：退避等待被唤醒（下一次 ``connect`` 不再发起）；状态转
+        ``gave_up``，``last_error`` 写成 ``reason``，并回调一次 ``on_give_up``。
+        若此刻正卡在某次 ``connect`` 的硬超时里，最坏要等这次 connect 返回
+        （rtl_tcp/SpyServer 各 ≤5s），之后不再有任何重试。
+        保持不变的：音频仍是停止态（取消不会自动重启）；后端对象不被关闭
+        （不替用户关别人的连接）；设置快照保留到下次 ``retry_now()`` 为止
+        （``retry_now()`` 走 ``start()``，会重置快照与计数器）。
+        """
+        if self._state == STATE_GAVE_UP:
+            return
+        if not self.running and self._state != STATE_RETRYING:
+            return
+        self._gave_up = True
+        self._state = STATE_GAVE_UP
+        self._last_error = reason
+        self._attempt = 0
+        self._next_retry_in = 0.0
+        self.stop()
+        logger.info("重连已取消：%s", reason)
+        _safe_callback(self.on_give_up)
+
+    def worst_case_give_up_s(self) -> float:
+        """从开始重试到放弃的最坏秒数（退避合计 + 每次 connect 的典型超时）。
+
+        默认参数下 = 61s 退避 + 6×5s = **91s**；这是给用户看的估值，
+        不是实测结果（真实 connect 耗时由后端决定）。
+        """
+        backoff = sum(
+            compute_backoff(i, self._base_delay, self._max_delay)
+            for i in range(1, self._max_attempts + 1)
+        )
+        return round(backoff + self._max_attempts * ASSUMED_CONNECT_TIMEOUT_S, 1)
+
+    def retry_hint(self) -> str:
+        """界面文案：正在重试、最坏多久、怎么立刻停。不在重试态返回空串。"""
+        if self._state != STATE_RETRYING:
+            return ""
+        return (
+            f"正在重试（第 {self._attempt}/{self._max_attempts} 次，"
+            f"{self._next_retry_in:.0f}s 后重试；最坏约 "
+            f"{self.worst_case_give_up_s():.0f} 秒放弃，可点 × 立即停止）"
+        )
+
     # ------------------------------------------------------------------
     # 查询
     # ------------------------------------------------------------------
@@ -441,6 +569,8 @@ class ReconnectionManager:
             "gave_up": self._gave_up,
             "suggestion": self.give_up_suggestion() if self._gave_up else "",
             "source_kind": self._source_kind,
+            "worst_case_s": self.worst_case_give_up_s(),
+            "hint": self.retry_hint(),
         }
 
     def get_state(self) -> Dict[str, Any]:

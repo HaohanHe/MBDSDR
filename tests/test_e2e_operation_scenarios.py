@@ -65,15 +65,43 @@ def _make_agent():
         _mm.ModelManager.fetch_models = original
 
 
+def _reset_time_basis():
+    """把全局 TimeEngine 恢复到「墙钟 · 1× · 运行」。
+
+    本套件的 pass_case 用 datetime.now() 取起点，而 orbit / sdr_tools 用
+    TimeEngine；别处用例若把引擎留在模拟时刻（场景 B 自己也会拨表），
+    跨模块对拍就会基于两个不同起点。显式重置，不靠测试执行顺序。
+    """
+    eng = get_time_engine()
+    eng.set_time_now()
+    eng.set_rate(1.0)
+    eng.resume()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_global_time():
+    _reset_time_basis()
+    yield
+    _reset_time_basis()
+
+
 @pytest.fixture
 def agent():
     """每个场景一个独立 Agent：场景 A/B 会切换当前 SDR 源，C 需要「无硬件」初态。"""
     return _make_agent()
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def pass_case():
-    """真实过境：报告选 NOAA 19 的第一场，再把本地时刻还原成 epoch。"""
+    """真实过境：报告选 NOAA 19 的第一场，再把本地时刻还原成 epoch。
+
+    **必须每个用例重算，不能 module 级缓存**：24h 过境窗口是墙钟相对的，
+    module-scope 会在会话早期缓存一个中天时刻（实测 20:39:57），等场景
+    A/C 在 25 分钟后调用 `sdr_satellite_passes` 时那场已滑出窗口，报告里
+    只剩后续过境 → 断言必红。2026-11-09 全量固定顺序实测（K09），
+    单跑/早段全量不复现。SGP4 24h 预测约 0.2s，重算代价可忽略。
+    """
+    _reset_time_basis()          # 与 orbit / sdr_tools 的 TimeEngine 对齐
     # SATELLITE_FREQUENCIES 的单位是 MHz（见 decoders._load_satellite_frequencies）
     nominal = float(SATELLITE_FREQUENCIES[SAT]) * 1e6
     report = orbit.predict_passes_report(
@@ -133,6 +161,32 @@ def _parse_aligned_lines(content):
     return int(m.group(1)) if m else 0
 
 
+def _culmination_in_report(content: str, tca: str, tol_s: int = 3) -> bool:
+    """报告里是否存在与目标时刻相符的中天（按报告自己声明的精度比对）。
+
+    `sdr_satellite_passes` 用 2 秒细采样找中天，报告首行明确写「中天采样偏差
+    ≤1 秒」。fixture 与工具是**两次独立计算**，起点相差几十秒时采样网格整体
+    平移，同一场过境会落到相邻采样点（实测 09:34:42 vs 09:34:43）。旧断言
+    逐秒比字符串，把采样精度当成了时刻精度，在长批次里必然偶发红。
+
+    这里仍要求「报告里必须有这场过境」：目标卫星名由调用方单独断言，本函数
+    只接受与 tca 相差 ≤3 秒（两次各 ≤1s + 1s 边界余量）的中天行，远小于
+    任意两次过境的间隔，不允许拿别场过境蒙混。
+    """
+    def _sec(hms: str) -> int:
+        parts = [int(v) for v in hms.split(":")]
+        while len(parts) < 3:
+            parts.append(0)
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+    target = _sec(tca)
+    for m in re.finditer(r"中天: (\d{2}:\d{2}:\d{2})", content):
+        delta = abs(_sec(m.group(1)) - target)
+        if min(delta, 86400 - delta) <= tol_s:
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # 场景 A：过境 → 调谐 → 解码 → 归档 → 库内可查
 # ---------------------------------------------------------------------------
@@ -150,7 +204,9 @@ def test_scenario_a_pass_to_archive(agent, pass_case, tmp_path, monkeypatch):
         "nominal_freq_hz": nominal,
     })
     assert res.success, res.content[:300]
-    assert SAT in res.content and p["culmination_time"] in res.content
+    assert SAT in res.content
+    assert _culmination_in_report(res.content, p["culmination_time"]), \
+        f"报告里没有目标过境的中天（{p['culmination_time']}±3s）"
 
     # 2) 工具：打开合成 IQ 源 + 调谐到 TCA 下行（调谐是真实后端动作）
     iq_path = tmp_path / "tune_stub.cf32"
@@ -247,6 +303,9 @@ def test_scenario_b_sky_to_spectrum(agent, pass_case, tmp_path, monkeypatch):
         line, elev, azim, dopp = _parse_sky_line(r_sky.content, SAT)
 
         st = orbit.compute_satellite_state(SAT, LAT, LON, ALT, when=t_off)
+        # 两条路径必须同刻：工具走 TimeEngine（拨表后 now_unix 可带亚秒），
+        # 参考侧显式传 t_off。判据只比较同一时刻的两个实现，与过境几何无关
+        # （K13：修复 decoders 的整秒截断后，全过境范围内差 ~1e-4°）。
         assert abs(elev - st["elevation"]) <= 0.2
         assert abs(azim - st["azimuth"]) <= 1.0
         assert abs(dopp - _doppler_hz(st["range_rate_kms"], nominal)) <= 60
@@ -297,6 +356,33 @@ def test_scenario_b_sky_to_spectrum(agent, pass_case, tmp_path, monkeypatch):
           f"合成 IQ 频谱峰值落在 {spectrum.peak_freq - nominal:+.0f}Hz"
           f"（SNR {spectrum.peak_power_db - spectrum.noise_floor_db:.1f}dB）。"
           f"人工确认与 IQ 均为替身，非真机")
+
+
+def test_scenario_b_sky_guard_is_live(agent, pass_case, monkeypatch):
+    """反证（K13）：工具不跟随拨过的时刻时，场景 B 的仰角判据必须红。
+
+    场景 B 的价值全在「工具与 sgp4 直算在同一拨表时刻对得上」。这里把工具
+    的物理时刻固定回退 60 s（等价于「跳时刻后没跟上」），同一个判据必须失败。
+    不用 sleep、不看当前几点：偏移是常量，任何时刻跑出同样结果。
+    """
+    from mbdsdr_ai import sdr_tools
+
+    t_off = pass_case["t_cul"] - 120.0
+    engine = get_time_engine()
+    engine.set_unix(t_off)
+    try:
+        monkeypatch.setattr(sdr_tools, "_physics_now", lambda args: t_off - 60.0)
+        r_sky = agent.tool_registry.call("sky_view_visible",
+                                         {"observer_lat": LAT, "observer_lon": LON,
+                                          "min_elevation": -90.0})
+        assert r_sky.success, r_sky.content[:300]
+        _, elev, _azim, _dopp = _parse_sky_line(r_sky.content, SAT)
+
+        st = orbit.compute_satellite_state(SAT, LAT, LON, ALT, when=t_off)
+        with pytest.raises(AssertionError):
+            assert abs(elev - st["elevation"]) <= 0.2
+    finally:
+        engine.set_time_now()
 
 
 # ---------------------------------------------------------------------------
@@ -379,7 +465,8 @@ def test_scenario_c_plan_and_degrade(agent, pass_case, monkeypatch):
     # 真实过境数据里确实有目标卫星与推荐时刻
     pass_result = executed[1][1]
     assert pass_result.success and SAT in pass_result.content
-    assert tca in pass_result.content
+    assert _culmination_in_report(pass_result.content, tca), \
+        f"报告里没有目标过境的中天（{tca}±3s）"
     # 缺硬件 -> 诚实失败，不谎报已接收
     tune_result = executed[3][1]
     assert tune_result.success is False
@@ -389,3 +476,16 @@ def test_scenario_c_plan_and_degrade(agent, pass_case, monkeypatch):
     print(f"[SYNTHETIC] 场景C 通过：假模型给定 3 步计划，Agent 按序执行 "
           f"{[n for n, _ in executed]}；真实过境数据含 {SAT} {tca}；"
           f"调谐在无硬件时如实失败并降级（拆解为假模型替身）")
+
+
+# ---------------------------------------------------------------------------
+# 反证：中天容差不是「随便一个时刻都放行」
+# ---------------------------------------------------------------------------
+def test_culmination_tolerance_helper_is_not_a_free_pass():
+    content = ("   中天: 09:34:43 最大仰角 30.3°\n"
+               "   中天: 22:43:56 最大仰角 12.1°\n")
+    assert _culmination_in_report(content, "09:34:42"), "1 秒采样差必须放行"
+    assert not _culmination_in_report(content, "09:34:30"), "13 秒差必须拒绝"
+    assert not _culmination_in_report(content, "22:40:00"), "别场过境不许蒙混"
+    assert _culmination_in_report("   中天: 00:00:01\n", "23:59:59"), \
+        "跨午夜按环形距离比较"

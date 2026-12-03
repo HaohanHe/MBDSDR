@@ -223,13 +223,14 @@ class TestRtlTcpMatrix:
         """正常断开：对端 FIN → 读错误（EOF），重连后首帧正常、静噪链全新。"""
         # 首块必须多于生产者一次读取的 8192 样点，否则生产者读不满整块
         # （收到 EOF 即判断开），测试拿不到任何"断开前"的真数据。
+        close_first = threading.Event()
+
         def handler(conn, idx, stop):
-            conn.sendall(_RTL_HEADER + _iq_bytes(20_000, seed=31))
             if idx == 0:
-                time.sleep(0.1)
+                _stream_forever(conn, _RTL_HEADER, close_first, seed=31)
                 _drain(conn)
                 return                     # 排空后返回 → 优雅关闭（FIN）
-            _stream_forever(conn, b"", stop, seed=33)
+            _stream_forever(conn, _RTL_HEADER, stop, seed=33)
 
         old_chain = old_squelch = None
         with _tcp_server_loop(handler, accept_count=6) as (port, stop, _t):
@@ -244,6 +245,7 @@ class TestRtlTcpMatrix:
             assert old_chain is not None
             old_squelch = old_chain._squelch
             assert old_squelch is not None
+            close_first.set()
 
             # 服务端已经返回 → 关闭；等待后端诚实翻成 disconnected
             t_detect = _measure(lambda: be.status.connected is False, 3.0)
@@ -541,13 +543,14 @@ class TestRtlTcpMatrix:
 
 class TestSpyServerMatrix:
     def test_normal_close_then_reconnect_first_frame_and_chain(self):
+        close_first = threading.Event()
+
         def handler(conn, idx, stop):
-            conn.sendall(_SPY_HANDSHAKE + _iq_bytes(20_000, seed=41))
             if idx == 0:
-                time.sleep(0.1)
+                _stream_forever(conn, _SPY_HANDSHAKE, close_first, seed=41)
                 _drain(conn)
                 return
-            _stream_forever(conn, b"", stop, seed=43)
+            _stream_forever(conn, _SPY_HANDSHAKE, stop, seed=43)
 
         old_chain = old_squelch = None
         with _tcp_server_loop(handler, accept_count=2) as (port, stop, _t):
@@ -560,6 +563,7 @@ class TestSpyServerMatrix:
             old_chain = be._receive_chain
             assert old_chain is not None and old_chain._squelch is not None
             old_squelch = old_chain._squelch
+            close_first.set()
 
             t_detect = _measure(lambda: be.status.connected is False, 3.0)
             assert t_detect is not None, "SpyServer 正常断开 3s 内仍未发现"

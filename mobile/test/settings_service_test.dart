@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 
 /// 测试用内存 KV 存储。
@@ -61,6 +63,21 @@ class InMemorySecureStore implements SecureStore {
   @override
   Future<void> delete(String key) async {
     data.remove(key);
+  }
+}
+
+/// 暂停一次确认标记删除，用来确定性验证端点变化与异步落盘的竞态。
+class _PausedConfirmationKvStore extends InMemoryKvStore {
+  final Completer<void> resume = Completer<void>();
+  bool _pauseNextRemove = true;
+
+  @override
+  Future<void> remove(String key) async {
+    if (key == 'deviceGatewayRoleConfirmed' && _pauseNextRemove) {
+      _pauseNextRemove = false;
+      await resume.future;
+    }
+    await super.remove(key);
   }
 }
 
@@ -213,12 +230,18 @@ void main() {
   test('load 时 KV 中越界的 volume 被 clamp 回 [0,1]', () async {
     final InMemoryKvStore kv = InMemoryKvStore();
     kv.data['volume'] = 2.5;
-    final SettingsService s = SettingsService(kv: kv, secure: InMemorySecureStore());
+    final SettingsService s = SettingsService(
+      kv: kv,
+      secure: InMemorySecureStore(),
+    );
     await s.load();
     expect(s.volume, 1.0);
 
     kv.data['volume'] = -1.0;
-    final SettingsService s2 = SettingsService(kv: kv, secure: InMemorySecureStore());
+    final SettingsService s2 = SettingsService(
+      kv: kv,
+      secure: InMemorySecureStore(),
+    );
     await s2.load();
     expect(s2.volume, 0.0);
   });
@@ -253,7 +276,10 @@ void main() {
   test('lastFreqHz 缺失或非正数时回退默认 144 MHz', () async {
     final InMemoryKvStore kv = InMemoryKvStore();
     kv.data['lastFreqHz'] = -1;
-    final SettingsService s = SettingsService(kv: kv, secure: InMemorySecureStore());
+    final SettingsService s = SettingsService(
+      kv: kv,
+      secure: InMemorySecureStore(),
+    );
     await s.load();
     expect(s.lastFreqHz, 144000000);
   });
@@ -271,7 +297,10 @@ void main() {
 
     test('addBookmark 完整结构 round-trip：名称/频率/模式/带宽都读回', () async {
       final InMemoryKvStore kv = InMemoryKvStore();
-      final SettingsService s = SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s.load();
 
       s.addBookmark(
@@ -293,7 +322,10 @@ void main() {
       expect(raw, contains('"name"'));
       expect(raw, contains('"frequencyHz"'));
 
-      final SettingsService s2 = SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s2 = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s2.load();
       expect(s2.bookmarks.single.name, '测试台');
       expect(s2.bookmarks.single.bandwidthHz, 200000);
@@ -319,7 +351,10 @@ void main() {
       final InMemoryKvStore kv = InMemoryKvStore();
       // 旧版只存频率数字数组。
       kv.data['bookmarksHz'] = '[144000000, 145000000]';
-      final SettingsService s = SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s.load();
       expect(s.bookmarks, hasLength(2));
       expect(s.bookmarks[0].frequencyHz, 144000000);
@@ -344,7 +379,10 @@ void main() {
         'not-an-object',
         <String, Object?>{'name': 'bad', 'frequencyHz': -5},
       ]);
-      final SettingsService s = SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s.load();
       // 非法两项被丢弃，只剩合法的一个。
       expect(s.bookmarks, hasLength(1));
@@ -378,7 +416,10 @@ void main() {
 
     test('add 后新实例 load 读回一致（真实落盘）', () async {
       final InMemoryKvStore kv = InMemoryKvStore();
-      final SettingsService s = SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s.load();
       expect(s.addFixedMarkHz(145000000), isTrue);
       expect(s.addFixedMarkHz(98500000), isTrue);
@@ -387,8 +428,10 @@ void main() {
       expect(kv.data['fixedMarksHz'], isA<String>());
       expect(kv.data['fixedMarksHz'] as String, contains('145'));
 
-      final SettingsService s2 =
-          SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s2 = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s2.load();
       expect(s2.fixedMarksHz, <double>[145000000, 98500000]);
     });
@@ -409,7 +452,10 @@ void main() {
 
     test('remove 按频率删除；clear 清空并落盘', () async {
       final InMemoryKvStore kv = InMemoryKvStore();
-      final SettingsService s = SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s.load();
       s.addFixedMarkHz(100e6);
       s.addFixedMarkHz(200e6);
@@ -418,8 +464,10 @@ void main() {
       s.clearFixedMarks();
       expect(s.fixedMarksHz, isEmpty);
 
-      final SettingsService s2 =
-          SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s2 = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s2.load();
       expect(s2.fixedMarksHz, isEmpty);
     });
@@ -427,8 +475,10 @@ void main() {
     test('损坏 JSON 静默回退空列表，不抛异常', () async {
       final InMemoryKvStore kv = InMemoryKvStore()
         ..data['fixedMarksHz'] = 'not-json';
-      final SettingsService s =
-          SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s.load();
       expect(s.fixedMarksHz, isEmpty);
     });
@@ -480,8 +530,10 @@ void main() {
     test('load 时 KV 中未知语言代码静默回退 zh，不抛异常', () async {
       final InMemoryKvStore kv = InMemoryKvStore();
       kv.data['uiLocale'] = 'klingon';
-      final SettingsService s =
-          SettingsService(kv: kv, secure: InMemorySecureStore());
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
       await s.load();
       expect(s.uiLocaleCode, 'zh');
     });
@@ -489,6 +541,292 @@ void main() {
     test('支持列表钉扎：zh/en/ja 三语，zh 打头为源语言', () {
       expect(kSupportedUiLocales, <String>['zh', 'en', 'ja']);
       expect(kDefaultUiLocale, 'zh');
+    });
+  });
+
+  group('多设备网关（M2.2 配对持久化）', () {
+    test('配对回执确认后，token/id/服务器角色作为一份凭据持久化', () async {
+      final InMemoryKvStore kv = InMemoryKvStore();
+      final InMemorySecureStore secure = InMemorySecureStore();
+      final SettingsService s = SettingsService(kv: kv, secure: secure);
+      await s.load();
+
+      var notifications = 0;
+      s.addListener(() => notifications++);
+      await s.confirmDeviceGatewayPairing(
+        token: ' tok-confirmed ',
+        deviceId: ' dev-confirmed ',
+        deviceName: ' 目镜机 ',
+        role: 'eyepiece',
+      );
+
+      expect(notifications, 1, reason: '整份凭据只能一次提交到监听者');
+      expect(s.deviceGatewayToken, 'tok-confirmed');
+      expect(s.deviceGatewayDeviceId, 'dev-confirmed');
+      expect(s.deviceGatewayName, '目镜机');
+      expect(s.deviceGatewayRole, 'eyepiece');
+      expect(s.deviceGatewayPairingConfirmed, isTrue);
+      expect(secure.data['deviceGatewayToken'], 'tok-confirmed');
+      expect(kv.data['deviceGatewayDeviceId'], 'dev-confirmed');
+      expect(kv.data['deviceGatewayName'], '目镜机');
+      expect(kv.data['deviceGatewayRole'], 'eyepiece');
+      expect(kv.data['deviceGatewayRoleConfirmed'], isTrue);
+
+      final SettingsService restored = SettingsService(kv: kv, secure: secure);
+      await restored.load();
+      expect(restored.deviceGatewayToken, 'tok-confirmed');
+      expect(restored.deviceGatewayDeviceId, 'dev-confirmed');
+      expect(restored.deviceGatewayName, '目镜机');
+      expect(restored.deviceGatewayRole, 'eyepiece');
+      expect(restored.deviceGatewayPairingConfirmed, isTrue);
+    });
+
+    test('不完整或不受支持的确认凭据不写存储也不覆盖现有配对', () async {
+      final InMemoryKvStore kv = InMemoryKvStore();
+      final InMemorySecureStore secure = InMemorySecureStore();
+      final SettingsService s = SettingsService(kv: kv, secure: secure);
+      await s.confirmDeviceGatewayPairing(
+        token: 'tok-old',
+        deviceId: 'dev-old',
+        deviceName: '手机A',
+        role: 'lens',
+      );
+      final Map<String, Object?> kvBefore = Map<String, Object?>.of(kv.data);
+      final Map<String, String> secureBefore = Map<String, String>.of(
+        secure.data,
+      );
+
+      for (final ({
+            String token,
+            String deviceId,
+            String deviceName,
+            String role,
+          })
+          invalid
+          in <
+            ({String token, String deviceId, String deviceName, String role})
+          >[
+            (token: ' ', deviceId: 'dev-new', deviceName: '手机B', role: 'lens'),
+            (token: 'tok-new', deviceId: ' ', deviceName: '手机B', role: 'lens'),
+            (
+              token: 'tok-new',
+              deviceId: 'dev-new',
+              deviceName: ' ',
+              role: 'lens',
+            ),
+            (
+              token: 'tok-new',
+              deviceId: 'dev-new',
+              deviceName: '手机B',
+              role: 'camera',
+            ),
+          ]) {
+        await expectLater(
+          s.confirmDeviceGatewayPairing(
+            token: invalid.token,
+            deviceId: invalid.deviceId,
+            deviceName: invalid.deviceName,
+            role: invalid.role,
+          ),
+          throwsA(isA<DeviceGatewayException>()),
+        );
+      }
+
+      expect(kv.data, kvBefore);
+      expect(secure.data, secureBefore);
+      expect(s.deviceGatewayToken, 'tok-old');
+      expect(s.deviceGatewayDeviceId, 'dev-old');
+      expect(s.deviceGatewayRole, 'lens');
+      expect(s.deviceGatewayPairingConfirmed, isTrue);
+    });
+
+    test('已配对后不能直接改角色；旧逐字段凭据不算服务端确认', () async {
+      final InMemoryKvStore kv = InMemoryKvStore();
+      final InMemorySecureStore secure = InMemorySecureStore();
+      final SettingsService s = SettingsService(kv: kv, secure: secure);
+      await s.load();
+      s.deviceGatewayRole = 'lens';
+      s.deviceGatewayToken = 'tok-legacy';
+      s.deviceGatewayDeviceId = 'dev-legacy';
+      expect(s.deviceGatewayPairingConfirmed, isFalse);
+      expect(() => s.deviceGatewayRole = 'eyepiece', throwsStateError);
+      expect(s.deviceGatewayRole, 'lens');
+      expect(kv.data['deviceGatewayRole'], 'lens');
+
+      final SettingsService restored = SettingsService(kv: kv, secure: secure);
+      await restored.load();
+      expect(restored.deviceGatewayToken, 'tok-legacy');
+      expect(restored.deviceGatewayPairingConfirmed, isFalse);
+    });
+
+    test('端点变化或清 token 会清除服务端角色确认标记', () async {
+      final InMemoryKvStore kv = InMemoryKvStore();
+      final InMemorySecureStore secure = InMemorySecureStore();
+      final SettingsService s = SettingsService(kv: kv, secure: secure);
+      await s.load();
+      await s.confirmDeviceGatewayPairing(
+        token: 'tok-confirmed',
+        deviceId: 'dev-confirmed',
+        deviceName: '手机A',
+        role: 'lens',
+      );
+      expect(s.deviceGatewayPairingConfirmed, isTrue);
+
+      s.deviceGatewayPort = 9001;
+      expect(s.deviceGatewayPairingConfirmed, isFalse);
+      expect(kv.data.containsKey('deviceGatewayRoleConfirmed'), isFalse);
+      expect(s.deviceGatewayToken, 'tok-confirmed');
+
+      await s.confirmDeviceGatewayPairing(
+        token: 'tok-confirmed',
+        deviceId: 'dev-confirmed',
+        deviceName: '手机A',
+        role: 'lens',
+      );
+      s.controlHubHost = '192.168.1.21';
+      expect(s.deviceGatewayPairingConfirmed, isFalse);
+      expect(kv.data.containsKey('deviceGatewayRoleConfirmed'), isFalse);
+
+      await s.confirmDeviceGatewayPairing(
+        token: 'tok-confirmed',
+        deviceId: 'dev-confirmed',
+        deviceName: '手机A',
+        role: 'lens',
+      );
+      s.deviceGatewayToken = '';
+      expect(kv.data.containsKey('deviceGatewayRoleConfirmed'), isFalse);
+      final SettingsService restored = SettingsService(kv: kv, secure: secure);
+      await restored.load();
+      expect(restored.deviceGatewayPairingConfirmed, isFalse);
+    });
+
+    test('确认写入期间端点变化不会留下旧回执的确认标记', () async {
+      final _PausedConfirmationKvStore kv = _PausedConfirmationKvStore();
+      final InMemorySecureStore secure = InMemorySecureStore();
+      final SettingsService s = SettingsService(kv: kv, secure: secure);
+      await s.load();
+      final Future<void> confirmation = s.confirmDeviceGatewayPairing(
+        token: 'tok-pending',
+        deviceId: 'dev-pending',
+        deviceName: '手机A',
+        role: 'lens',
+      );
+      final Future<void> failure = expectLater(
+        confirmation,
+        throwsA(isA<StateError>()),
+      );
+
+      s.deviceGatewayPort = 9001;
+      kv.resume.complete();
+      await failure;
+
+      expect(s.deviceGatewayPairingConfirmed, isFalse);
+      expect(kv.data.containsKey('deviceGatewayRoleConfirmed'), isFalse);
+      expect(kv.data.containsKey('deviceGatewayRole'), isFalse);
+      expect(kv.data.containsKey('deviceGatewayDeviceId'), isFalse);
+      expect(secure.data.containsKey('deviceGatewayToken'), isFalse);
+    });
+
+    test('空存储下默认：8771 / handheld / 未配对', () async {
+      final SettingsService s = SettingsService(
+        kv: InMemoryKvStore(),
+        secure: InMemorySecureStore(),
+      );
+      await s.load();
+      expect(s.deviceGatewayPort, kDefaultDeviceGatewayPort);
+      expect(s.deviceGatewayPort, 8771);
+      expect(s.deviceGatewayRole, 'handheld');
+      expect(s.deviceGatewayName, '');
+      expect(s.deviceGatewayToken, '');
+      expect(s.deviceGatewayPaired, isFalse);
+    });
+
+    test('端口/角色/名字/令牌保存后可 load 读回，token 只进安全存储', () async {
+      final InMemoryKvStore kv = InMemoryKvStore();
+      final InMemorySecureStore secure = InMemorySecureStore();
+      final SettingsService s = SettingsService(kv: kv, secure: secure);
+      await s.load();
+
+      s.deviceGatewayPort = 9000;
+      s.deviceGatewayRole = 'eyepiece';
+      s.deviceGatewayName = ' 目镜机 ';
+      s.deviceGatewayToken = 'tok-secret';
+      s.deviceGatewayDeviceId = 'dev-eye-1';
+
+      expect(kv.data['deviceGatewayPort'], 9000);
+      expect(kv.data['deviceGatewayRole'], 'eyepiece');
+      expect(kv.data['deviceGatewayName'], '目镜机');
+      expect(kv.data['deviceGatewayDeviceId'], 'dev-eye-1');
+      expect(
+        kv.data.containsKey('deviceGatewayToken'),
+        isFalse,
+        reason: '令牌绝不进普通 KV',
+      );
+      expect(secure.data['deviceGatewayToken'], 'tok-secret');
+
+      final SettingsService s2 = SettingsService(kv: kv, secure: secure);
+      await s2.load();
+      expect(s2.deviceGatewayPort, 9000);
+      expect(s2.deviceGatewayRole, 'eyepiece');
+      expect(s2.deviceGatewayName, '目镜机');
+      expect(s2.deviceGatewayToken, 'tok-secret');
+      expect(s2.deviceGatewayDeviceId, 'dev-eye-1');
+      expect(s2.deviceGatewayPaired, isTrue);
+    });
+
+    test('非法端口/角色抛 FormatException，且不覆盖原值', () async {
+      final SettingsService s = SettingsService(
+        kv: InMemoryKvStore(),
+        secure: InMemorySecureStore(),
+      );
+      await s.load();
+      expect(() => s.deviceGatewayPort = 0, throwsFormatException);
+      expect(() => s.deviceGatewayPort = 65536, throwsFormatException);
+      expect(s.deviceGatewayPort, kDefaultDeviceGatewayPort);
+      expect(() => s.deviceGatewayRole = 'camera', throwsFormatException);
+      expect(s.deviceGatewayRole, 'handheld');
+    });
+
+    test('清空 token = 解除配对，安全存储条目一并删除', () async {
+      final InMemoryKvStore kv = InMemoryKvStore();
+      final InMemorySecureStore secure = InMemorySecureStore();
+      final SettingsService s = SettingsService(kv: kv, secure: secure);
+      await s.load();
+      await s.confirmDeviceGatewayPairing(
+        token: 'tok-secret',
+        deviceId: 'dev-1',
+        deviceName: '手机A',
+        role: 'handheld',
+      );
+      expect(secure.data['deviceGatewayToken'], 'tok-secret');
+      expect(kv.data['deviceGatewayDeviceId'], 'dev-1');
+      expect(kv.data['deviceGatewayRoleConfirmed'], isTrue);
+
+      s.deviceGatewayToken = '';
+      expect(s.deviceGatewayPaired, isFalse);
+      expect(s.deviceGatewayPairingConfirmed, isFalse);
+      expect(secure.data.containsKey('deviceGatewayToken'), isFalse);
+      // 解除配对同时清设备 id，避免用旧 id 上报位姿。
+      expect(s.deviceGatewayDeviceId, '');
+      expect(kv.data.containsKey('deviceGatewayDeviceId'), isFalse);
+      expect(kv.data.containsKey('deviceGatewayRoleConfirmed'), isFalse);
+
+      final SettingsService s2 = SettingsService(kv: kv, secure: secure);
+      await s2.load();
+      expect(s2.deviceGatewayToken, '');
+    });
+
+    test('load 时越界端口/未知角色静默回退默认，不抛异常', () async {
+      final InMemoryKvStore kv = InMemoryKvStore()
+        ..data['deviceGatewayPort'] = 70000
+        ..data['deviceGatewayRole'] = 'klingon';
+      final SettingsService s = SettingsService(
+        kv: kv,
+        secure: InMemorySecureStore(),
+      );
+      await s.load();
+      expect(s.deviceGatewayPort, kDefaultDeviceGatewayPort);
+      expect(s.deviceGatewayRole, kDefaultDeviceGatewayRole);
     });
   });
 }

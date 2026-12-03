@@ -50,8 +50,24 @@ def _pump(app, ms=80):
 def mw(isolated_profile, qapp):
     # isolated_profile 见 tests/conftest.py：本夹具会 set_app_mode/写 settings，
     # 不做隔离就会把 app_mode 写进用户真实配置。
+    import main_window as mwmod
+
+    # 会话级 desktop_settings.json 可能被别的模块留成 app_mode=planetarium
+    # （例如 test_first_open_welcome 按了「进入星象仪」）。本模块断言的就是
+    # 从 IDE 形态出发的壳层行为，**构造前**就得回 ide：等造完再切，星象仪
+    # 形态已把 sky_view 换父，左栏页签断言就红了。
+    class _IdeDefaultSettings(mwmod.DesktopSettings):
+        @classmethod
+        def load(cls, *a, **k):
+            s = super().load(*a, **k)
+            s._data["app_mode"] = "ide"
+            return s
+
+    old_settings = mwmod.DesktopSettings
+    mwmod.DesktopSettings = _IdeDefaultSettings
     from main_window import MainWindow
     w = MainWindow()
+    mwmod.DesktopSettings = old_settings
     # 测试全程从 IDE 形态出发，且结束后回 IDE，不污染真实用户配置。
     w.settings.set("app_mode", "ide")
     w.set_app_mode("ide")
@@ -100,7 +116,10 @@ class TestEnterPlanetarium:
         mw.set_app_mode("planetarium")
         try:
             assert mw._app_mode == "planetarium"
-            assert mw._mode_stack.currentWidget() is mw._planetarium_page
+            # 星象仪页不再住在形态栈里：整页搬进独立全屏窗口
+            assert mw._mode_stack.indexOf(mw._planetarium_page) < 0
+            assert mw._planetarium_page.parentWidget() is mw._planetarium_window
+            assert mw._planetarium_window.isFullScreen()
             # sky_view 身份不变（同一对象），父链落在星象仪页内
             assert mw.sky_view.parentWidget() is mw._planetarium_sky_slot
             # left_tab 不再持有天空页签（页签数减一）
@@ -157,7 +176,7 @@ class TestExitRestore:
             mw.set_app_mode("ide")
         assert mw.left_tab.indexOf(mw.sky_view) >= 0
         texts = [mw.left_tab.tabText(i) for i in range(mw.left_tab.count())]
-        assert "天空模式" in texts
+        assert "星象仪模式" in texts
         assert isinstance(mw.left_tab, QTabWidget)
 
 
@@ -168,15 +187,24 @@ class TestPlanetariumAssembly:
         assert mw._spectrum_page_layout.indexOf(mw.spectrum) >= 0
         mw.set_app_mode("planetarium")
         try:
-            assert mw._spectrum_page_layout.indexOf(mw.spectrum) < 0
+            # 独立天空窗与主窗口并存：默认频谱留在主窗口，不抢天空高度
+            assert mw._spectrum_page_layout.indexOf(mw.spectrum) >= 0
+            assert mw._planetarium_waterfall_layout.indexOf(mw.spectrum) < 0
+            assert not mw._planetarium_waterfall_slot.isVisible()
+            mw.set_planetarium_waterfall(True)
             assert mw._planetarium_waterfall_layout.indexOf(mw.spectrum) >= 0
             assert mw.spectrum.parentWidget() is mw._planetarium_waterfall_slot
-            assert mw._planetarium_waterfall_slot.isVisibleTo(mw)
+            assert mw._planetarium_waterfall_slot.isVisible()
+            mw.set_planetarium_waterfall(False)
+            # 关掉就还给主窗口：不能两边都没有
+            assert mw._spectrum_page_layout.indexOf(mw.spectrum) >= 0
+            assert mw._planetarium_waterfall_layout.indexOf(mw.spectrum) < 0
+            assert not mw._planetarium_waterfall_slot.isVisible()
         finally:
             mw.set_app_mode("ide")
         assert mw._spectrum_page_layout.indexOf(mw.spectrum) >= 0
         assert mw._planetarium_waterfall_layout.indexOf(mw.spectrum) < 0
-        assert not mw._planetarium_waterfall_slot.isVisibleTo(mw)
+        assert not mw._planetarium_waterfall_slot.isVisible()
 
     def test_ai_command_bar_moves_and_restores(self, mw):
         ide_parent = mw._ai_cmd_bar.parentWidget()

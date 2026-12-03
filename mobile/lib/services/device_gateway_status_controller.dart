@@ -1,0 +1,513 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+
+import '../l10n/gen/app_localizations.dart';
+import 'device_gateway_client.dart';
+import 'settings_service.dart';
+
+enum DeviceGatewayHealth { online, warning, offline, unknown }
+
+/// 应用级桌面状态快照：主界面与设置页共享同一份轮询和真值。
+///
+/// 控制器只读取 `/status`，不控制射频、不改站址，也不持久化 token。端点或凭据
+/// 变化会使在途回执失效；自动失败保留旧快照并标记 stale，手动失败暴露 lastError。
+class DeviceGatewayStatusController extends ChangeNotifier {
+  DeviceGatewayStatusController({
+    required SettingsService settings,
+    DeviceGatewayClient Function(String host, int port)? clientBuilder,
+    this.pollInterval = const Duration(seconds: 3),
+    this.statusTtl = const Duration(seconds: 6),
+    this.requestTimeout = const Duration(seconds: 8),
+    DateTime Function()? clock,
+    Duration Function()? monotonicClock,
+  }) : _settings = settings,
+       _clientBuilder =
+           clientBuilder ??
+           ((String host, int port) =>
+               DeviceGatewayClient(host: host, port: port)),
+       _clock = clock ?? DateTime.now {
+    _monotonicClock = monotonicClock ?? (() => _stopwatch.elapsed);
+    _configuration = _readConfiguration();
+    _authorizationExpired = _settings.deviceGatewayAuthorizationInvalid;
+    _localeCode = _settings.uiLocaleCode;
+    _settings.addListener(_onSettingsChanged);
+    _ensureTimer();
+  }
+
+  final SettingsService _settings;
+  final DeviceGatewayClient Function(String host, int port) _clientBuilder;
+  final Duration pollInterval;
+  final Duration statusTtl;
+  final Duration requestTimeout;
+  final DateTime Function() _clock;
+  final Stopwatch _stopwatch = Stopwatch()..start();
+  late final Duration Function() _monotonicClock;
+
+  Timer? _timer;
+  Timer? _expiryTimer;
+  Timer? _requestTimer;
+  late ({String host, int port, String token, bool paired}) _configuration;
+  late String _localeCode;
+  Map<String, dynamic>? _rawStatus;
+  Duration? _lastSuccessElapsed;
+  bool _stale = false;
+  bool _authorizationExpired = false;
+  bool _busy = false;
+  String? _lastError;
+  int _generation = 0;
+  int _nextRequestId = 0;
+  int? _activeRequestId;
+  bool _disposed = false;
+
+  /// 最近一次成功快照；未成功时为 null。地图不可变，避免页面各自改写真值。
+  Map<String, dynamic>? get rawStatus => _rawStatus;
+
+  /// 主界面紧凑摘要，只消费 SDR/GNSS/缺项，不输出站址坐标或 token。
+  String? get summary {
+    final Map<String, dynamic>? raw = _rawStatus;
+    if (raw == null) return null;
+    return formatDeviceGatewayStatusSummary(
+      raw,
+      lookupAppLocalizations(Locale(_localeCode)),
+      compact: true,
+    );
+  }
+
+  bool get stale => _stale || _snapshotExpired;
+  bool get busy => _busy;
+  bool get authorizationExpired => _authorizationExpired;
+
+  bool get _snapshotExpired {
+    final Duration? lastSuccess = _lastSuccessElapsed;
+    return _rawStatus != null &&
+        lastSuccess != null &&
+        _monotonicClock() - lastSuccess >= statusTtl;
+  }
+
+  bool _freshTimestamp(Object? value) {
+    final DateTime? at = DateTime.tryParse('${value ?? ''}');
+    if (at == null) return false;
+    final Duration age = _clock().toUtc().difference(at.toUtc());
+    return age <= statusTtl && age >= -const Duration(seconds: 30);
+  }
+
+  bool _freshStatus(Map<String, dynamic> data) {
+    if (!_freshTimestamp(data['at_utc'])) return false;
+    final Object? sdr = data['sdr'];
+    if (sdr is Map<String, dynamic>) {
+      if (sdr['connected'] == true &&
+          !_freshTimestamp(sdr['last_update_utc'])) {
+        return false;
+      }
+      if (sdr.containsKey('last_update_utc') &&
+          sdr['last_update_utc'] != null &&
+          !_freshTimestamp(sdr['last_update_utc'])) {
+        return false;
+      }
+    }
+    final Object? gnss = data['gnss'];
+    if (gnss is Map<String, dynamic>) {
+      if (gnss['fix'] == true && !_freshTimestamp(gnss['last_update_utc'])) {
+        return false;
+      }
+      if (gnss.containsKey('last_update_utc') &&
+          gnss['last_update_utc'] != null &&
+          !_freshTimestamp(gnss['last_update_utc'])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    _expiryTimer = Timer(statusTtl, () {
+      if (_disposed || _rawStatus == null) return;
+      if (!_snapshotExpired) {
+        _scheduleExpiry();
+        return;
+      }
+      _stale = true;
+      notifyListeners();
+    });
+  }
+
+  DeviceGatewayHealth get health {
+    if (authorizationExpired) return DeviceGatewayHealth.unknown;
+    if (stale) return DeviceGatewayHealth.warning;
+    final Map<String, dynamic>? raw = _rawStatus;
+    if (raw == null) return DeviceGatewayHealth.unknown;
+    final Object? sdr = raw['sdr'];
+    final Object? gnss = raw['gnss'];
+    if (sdr is! Map || gnss is! Map) return DeviceGatewayHealth.unknown;
+    final Object? sdrConnected = sdr['connected'];
+    final Object? gnssConnected = gnss['connected'];
+    if (sdrConnected == false || gnssConnected == false) {
+      return DeviceGatewayHealth.offline;
+    }
+    if (sdrConnected != true || gnssConnected != true) {
+      return DeviceGatewayHealth.unknown;
+    }
+    if (sdr['stalled'] == true || gnss['fix'] == false) {
+      return DeviceGatewayHealth.warning;
+    }
+    if (sdr['stalled'] == false && gnss['fix'] == true) {
+      return DeviceGatewayHealth.online;
+    }
+    return DeviceGatewayHealth.unknown;
+  }
+
+  /// 最近一次手动刷新失败原因；自动刷新不会设置它。鉴权失效始终可见。
+  String? get lastError => authorizationExpired
+      ? lookupAppLocalizations(
+          Locale(_localeCode),
+        ).settingsGatewayAuthorizationExpired
+      : _lastError;
+
+  bool get _canRequest =>
+      !authorizationExpired &&
+      _configuration.paired &&
+      _configuration.host.isNotEmpty &&
+      _configuration.token.isNotEmpty;
+
+  ({String host, int port, String token, bool paired}) _readConfiguration() => (
+    host: _settings.controlHubHost.trim(),
+    port: _settings.deviceGatewayPort,
+    token: _settings.deviceGatewayToken,
+    paired: _settings.deviceGatewayPaired,
+  );
+
+  void _onSettingsChanged() {
+    if (_disposed) return;
+    final ({String host, int port, String token, bool paired}) next =
+        _readConfiguration();
+    final bool nextAuthorizationExpired =
+        _settings.deviceGatewayAuthorizationInvalid;
+    final bool authorizationChanged =
+        nextAuthorizationExpired != _authorizationExpired;
+    _authorizationExpired = nextAuthorizationExpired;
+    final bool localeChanged = _localeCode != _settings.uiLocaleCode;
+    _localeCode = _settings.uiLocaleCode;
+    if (next == _configuration && !authorizationChanged) {
+      // summary 按当前 locale 计算，语言切换需要通知两个消费者重排摘要。
+      if (localeChanged) notifyListeners();
+      return;
+    }
+
+    _configuration = next;
+    _generation += 1;
+    _activeRequestId = null;
+    _busy = false;
+    _requestTimer?.cancel();
+    _lastError = null;
+    if (!_canRequest) {
+      _stopTimer();
+      _expiryTimer?.cancel();
+      _rawStatus = null;
+      _lastSuccessElapsed = null;
+      _stale = false;
+    } else {
+      // 旧摘要仍可展示，但不能再冒充新端点/新凭据的实时状态。
+      _expiryTimer?.cancel();
+      _stale = true;
+      _ensureTimer();
+    }
+    notifyListeners();
+  }
+
+  void _ensureTimer() {
+    if (_disposed || _timer != null || !_canRequest) return;
+    _timer = Timer.periodic(pollInterval, (_) {
+      unawaited(refresh(automatic: true));
+    });
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// 读取一份权威快照。多个页面同时调用也由 busy 闸门保证不并发请求。
+  Future<void> refresh({bool automatic = false}) async {
+    if (_disposed || _busy) return;
+    final AppLocalizations l10n = lookupAppLocalizations(Locale(_localeCode));
+    if (authorizationExpired) {
+      if (!automatic) {
+        _lastError = null;
+        notifyListeners();
+      }
+      return;
+    }
+    if (!_canRequest) {
+      if (automatic) return;
+      _lastError = _configuration.host.isEmpty
+          ? l10n.settingsGatewayHostMissing
+          : l10n.settingsGatewayNotPaired;
+      notifyListeners();
+      return;
+    }
+
+    final String host = _configuration.host;
+    final int port = _configuration.port;
+    final String token = _configuration.token;
+    final int generation = _generation;
+    final int requestId = ++_nextRequestId;
+    _activeRequestId = requestId;
+    _busy = true;
+    _lastError = null;
+    notifyListeners();
+    _requestTimer?.cancel();
+    _requestTimer = Timer(requestTimeout, () {
+      if (_disposed ||
+          generation != _generation ||
+          requestId != _activeRequestId) {
+        return;
+      }
+      _activeRequestId = null;
+      _busy = false;
+      _stale = true;
+      _lastError = automatic ? null : '桌面状态请求超时';
+      notifyListeners();
+    });
+
+    try {
+      final Map<String, dynamic> data = await _clientBuilder(
+        host,
+        port,
+      ).status(token);
+      if (_disposed ||
+          generation != _generation ||
+          requestId != _activeRequestId) {
+        return;
+      }
+      if (!_freshStatus(data)) {
+        final Object? sdr = data['sdr'];
+        final Object? gnss = data['gnss'];
+        throw DeviceGatewayException(
+          '状态快照源时间不新鲜或硬件数据时间缺失'
+          '（源 ${data['at_utc']} / 本机 ${_clock().toUtc().toIso8601String()}'
+          ' / SDR ${sdr is Map ? sdr['last_update_utc'] : '—'}'
+          ' / GNSS ${gnss is Map ? gnss['last_update_utc'] : '—'}）',
+        );
+      }
+      _rawStatus = Map<String, dynamic>.unmodifiable(data);
+      _lastSuccessElapsed = _monotonicClock();
+      _stale = false;
+      _lastError = null;
+      _scheduleExpiry();
+    } catch (error) {
+      if (_disposed ||
+          generation != _generation ||
+          requestId != _activeRequestId) {
+        return;
+      }
+      if (error is DeviceGatewayException && error.status == 401) {
+        _settings.invalidateDeviceGatewayAuthorization();
+        return;
+      }
+      _expiryTimer?.cancel();
+      _stale = true;
+      _lastError = automatic
+          ? null
+          : error is DeviceGatewayException
+          ? error.message
+          : error.toString();
+    } finally {
+      if (!_disposed && requestId == _activeRequestId) {
+        _requestTimer?.cancel();
+        _activeRequestId = null;
+        _busy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _stopTimer();
+    _expiryTimer?.cancel();
+    _requestTimer?.cancel();
+    _settings.removeListener(_onSettingsChanged);
+    _generation += 1;
+    _activeRequestId = null;
+    super.dispose();
+  }
+}
+
+/// 桌面状态唯一格式化入口：完整设置页摘要与主界面紧凑摘要共用字段语义。
+///
+/// 完整格式保留站址；紧凑格式只消费 SDR/GNSS/缺项。GNSS 坐标永不参与格式化。
+String formatDeviceGatewayStatusSummary(
+  Map<String, dynamic> data,
+  AppLocalizations l10n, {
+  bool compact = false,
+}) {
+  final String sdr = _sdrStatusText(data['sdr'], l10n, compact: compact);
+  final String gnss = _gnssStatusText(data['gnss'], l10n, compact: compact);
+  final Object? missingRaw = data['missing'];
+  final List<String> missing = missingRaw is List
+      ? missingRaw.map((Object? e) => e.toString()).toList()
+      : const <String>[];
+  final String missingText = missing.isEmpty ? '—' : missing.join(', ');
+  if (compact) {
+    final String base = 'SDR $sdr · GNSS $gnss';
+    return missing.isEmpty
+        ? base
+        : '$base${l10n.settingsGatewayStatusCompactMissing(missingText)}';
+  }
+
+  String stationText = '—';
+  final Object? station = data['station'];
+  if (station is Map &&
+      station['lat_deg'] is num &&
+      station['lon_deg'] is num) {
+    stationText =
+        '${(station['lat_deg'] as num).toStringAsFixed(2)}, '
+        '${(station['lon_deg'] as num).toStringAsFixed(2)}';
+  }
+  return l10n.settingsGatewayStatusSummary(stationText, sdr, gnss, missingText);
+}
+
+String _sdrStatusText(
+  Object? raw,
+  AppLocalizations l10n, {
+  required bool compact,
+}) {
+  if (raw is! Map) return '—';
+  final List<String> parts = <String>[];
+  final Object? connected = raw['connected'];
+  if (connected == true) {
+    if (raw['stalled'] == true) {
+      parts.add(l10n.settingsGatewaySdrStalled);
+    } else if (raw['stalled'] == false) {
+      parts.add(l10n.settingsGatewayOnline);
+    } else {
+      parts.add('—');
+    }
+  } else if (connected == false) {
+    parts.add(l10n.settingsGatewayOffline);
+  } else {
+    parts.add('—');
+  }
+  if (compact) return parts.join(' · ');
+
+  parts.add(l10n.settingsGatewaySdrDevice(_statusText(raw['device'])));
+  final Object? endpoint = raw['rtl_tcp'];
+  if (endpoint is Map &&
+      endpoint['host'] is String &&
+      endpoint['port'] is num) {
+    parts.add('rtl_tcp ${endpoint['host']}:${endpoint['port']}');
+  } else if (raw.containsKey('rtl_tcp')) {
+    parts.add('rtl_tcp —');
+  }
+
+  final Object? reconnect = raw['reconnect'];
+  if (reconnect is Map && reconnect['enabled'] == true) {
+    final Object? maxAttempts = reconnect['max_attempts'];
+    final String reconnectText = maxAttempts is num && maxAttempts == 0
+        ? l10n.settingsGatewaySdrReconnectUnlimited(
+            _statusNumber(reconnect['attempts']),
+          )
+        : l10n.settingsGatewaySdrReconnect(
+            _statusNumber(reconnect['attempts']),
+            _statusNumber(maxAttempts),
+          );
+    parts.add(reconnectText);
+    if (connected == false) {
+      parts.add(
+        l10n.settingsGatewaySdrRetry(
+          _statusNumber(reconnect['next_retry_in_s'], digits: 1),
+        ),
+      );
+    }
+  }
+  parts.add(l10n.settingsGatewayUpdated(_statusUtc(raw['last_update_utc'])));
+
+  final Object? active = raw['lease_active'];
+  String leaseText;
+  if (active == true) {
+    final Object? lease = raw['lease'];
+    final String holder = lease is Map
+        ? ('${lease['name'] ?? ''}'.trim().isNotEmpty
+              ? '${lease['name']}'.trim()
+              : '${lease['role'] ?? ''}'.trim())
+        : '';
+    leaseText = l10n.settingsGatewayLeaseHeld(holder.isEmpty ? '—' : holder);
+  } else if (active == false) {
+    leaseText = l10n.settingsGatewayLeaseFree;
+  } else {
+    leaseText = '—';
+  }
+  parts.add(leaseText);
+
+  final String reason = _statusReason(raw);
+  if (reason.isNotEmpty) parts.add(l10n.settingsGatewayReason(reason));
+  return parts.join(' · ');
+}
+
+String _gnssStatusText(
+  Object? raw,
+  AppLocalizations l10n, {
+  required bool compact,
+}) {
+  if (raw is! Map) return '—';
+  final List<String> parts = <String>[];
+  final Object? connected = raw['connected'];
+  if (connected == true) {
+    final Object? fix = raw['fix'];
+    if (fix == true) {
+      parts.add(l10n.settingsGatewayGnssFix);
+    } else if (fix == false) {
+      parts.add(l10n.settingsGatewayGnssWaitingFix);
+    } else {
+      parts.add(l10n.settingsGatewayGnssFixUnknown);
+    }
+  } else if (connected == false) {
+    parts.add(l10n.settingsGatewayOffline);
+  } else {
+    parts.add('—');
+  }
+  if (compact) return parts.join(' · ');
+
+  parts.add(l10n.settingsGatewayGnssPort(_statusText(raw['port'])));
+  parts.add(
+    l10n.settingsGatewayGnssSatellites(_statusNumber(raw['satellites'])),
+  );
+  parts.add(
+    l10n.settingsGatewayGnssHdop(_statusNumber(raw['hdop'], digits: 2)),
+  );
+  parts.add(l10n.settingsGatewayUpdated(_statusUtc(raw['last_update_utc'])));
+  final String reason = _statusReason(raw);
+  if (reason.isNotEmpty) parts.add(l10n.settingsGatewayReason(reason));
+  return parts.join(' · ');
+}
+
+String _statusText(Object? raw) =>
+    raw is String && raw.trim().isNotEmpty ? raw.trim() : '—';
+
+String _statusNumber(Object? raw, {int digits = 0}) {
+  if (raw is! num || !raw.isFinite) return '—';
+  return digits == 0 ? raw.toInt().toString() : raw.toStringAsFixed(digits);
+}
+
+String _statusReason(Map<Object?, Object?> raw) {
+  for (final Object? value in <Object?>[
+    raw['last_read_reason'],
+    raw['reason'],
+  ]) {
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+  }
+  return '';
+}
+
+String _statusUtc(Object? raw) {
+  if (raw is! String || raw.trim().isEmpty) return '—';
+  final DateTime? dt = DateTime.tryParse(raw);
+  if (dt == null) return raw;
+  final DateTime utc = dt.toUtc();
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${two(utc.hour)}:${two(utc.minute)}:${two(utc.second)}Z';
+}

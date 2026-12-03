@@ -1,5 +1,7 @@
 # Phase63 — MBDSDR 只读工具「引擎缺失 / 未 attach」态抽查（只读审计 + 落档）
 
+> **历史快照，不作现状依据**。本文记录当时的阶段状态，其中的「已修 / 未修 / 已完成」等结论不得作为现状依据；现状以代码、测试与最新台账为准。
+
 - **HEAD**: `aabc309`（审计前后均未变）
 - **仓库根**: `/path/to/MBDSDR/MBDSDR`
 - **范围**: 上一轮 `readonly-tools-audit.md` 审过「引擎在、源断」三态（connected=false / dropped / no_telemetry）。本轮聚焦**更基础态**：**引擎指针本身为 null**（ControlHub 未 `setEngine` / Agent 未 `setEngine`）时，三个只读工具 `get_status / get_squelch_status / get_spectrum_status` 在 Agent / ControlHub / HTTP 三通道的返回形状与错误语义，重点验证**无假成功**（无引擎时不得回包 `ok:true` + 假数值）。
@@ -174,8 +176,8 @@ QString ControlHub::execute(const QString& command, const QJsonObject& args) {
 | `test_control_http` | **14** | 0 | 0 | 42 ms | 0 |
 | **合计** | **74** | **0** | **0** | — | — |
 
-三金集全绿，无回归。HTTP 用例回环端口 `QWARN` 横幅为正常提示，非失败。
-（对比上轮 HEAD `bda5e48`：`test_agent` 30→32、`test_control_hub` 27→28、合计 71→74，增量来自并行会话在途用例，非本轮改动。）
+三金集全绿，无回归（历史快照，2026-10-09）。HTTP 用例回环端口 `QWARN` 横幅为正常提示，非失败。
+（对比上轮 HEAD `ae7a5b75`：`test_agent` 30→32、`test_control_hub` 27→28、合计 71→74，增量来自并行会话在途用例，非本轮改动。）
 
 ---
 

@@ -5,7 +5,15 @@ import os, sys, time
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from mbdsdr_ai.orbit import fetch_tle  # noqa: E402
+from mbdsdr_ai.orbit import TLEUnavailableError, fetch_tle  # noqa: E402
+
+#: 允许 skip 的 TLE 失败类别：全部是外部/环境原因（离线、网络不通、
+#: 超时、源限流、源 5xx）。parse_failure / http_4xx / empty_response
+#: 说明抓取或解析链本身有问题（编号不存在、返回的不是 TLE），必须让测试红。
+_SKIPPABLE_TLE_FAILURES = {
+    "offline", "network_unreachable", "network_timeout", "network_other",
+    "rate_limited", "http_5xx",
+}
 
 
 class TestRuntimeTle:
@@ -18,8 +26,12 @@ class TestRuntimeTle:
         """联网时拉真实 TLE（ISS），失败则 skip（不 mock、不预置）。"""
         try:
             l1, l2 = fetch_tle(25544)
-        except Exception as e:
-            pytest.skip(f"无网络，TLE 拉取空态: {e}")
+        except TLEUnavailableError as e:
+            kind = str((getattr(e, "failure", None) or {}).get("code") or "")
+            if kind not in _SKIPPABLE_TLE_FAILURES:
+                # 不是环境问题：换源/解析链坏了也要能看见，不伪装成「无网络」。
+                raise
+            pytest.skip(f"无网络，TLE 拉取空态（{kind}）: {e}")
         assert l1.startswith("1 ") and l2.startswith("2 ")
         epoch = l1[18:32].strip()
         assert epoch  # 新鲜度字段非空（运行时拉，非预置）
@@ -36,7 +48,8 @@ class TestTleFetchCooldown:
     背景：predict_satellite_pass 以 30s 步长扫窗口（24h=2880 步），每步
     经 _resolve_tle 走一次 fetch_tle。失败无冷却时，外网不可达每步都要等
     满 urlopen 超时——工具调用被拖到小时量级（实测 tests/ 根 dry-call
-    挂起 10 分钟以上）。冷却期内如实回退内置 TLE，source 不变。
+    挂起 10 分钟以上）。冷却期内不再重试网络，且没有内置合成 TLE 可回退，
+    source 如实为 ``no-tle``。
     """
 
     @pytest.fixture
@@ -66,7 +79,7 @@ class TestTleFetchCooldown:
         return calls
 
     def test_failure_cools_down_no_retry_storm(self, monkeypatch, cooldown):
-        """失败后冷却期内多次解析只真正尝试一次，且如实回退内置 TLE。"""
+        """失败后冷却期内多次解析只真正尝试一次，且如实返回无 TLE。"""
         from mbdsdr_ai import decoders
         calls = self._patch_fetch(monkeypatch, OSError("blackholed (test stub)"))
         name = "ISS (ZARYA)"
@@ -75,8 +88,8 @@ class TestTleFetchCooldown:
 
         assert calls["n"] == 1
         for l1, l2, src in results:
-            assert src == "builtin-fallback"
-            assert (l1, l2) == decoders.BUILTIN_TLE[name]
+            assert src == "no-tle"
+            assert (l1, l2) == ("", "")
 
     def test_cooldown_expiry_allows_retry(self, monkeypatch, cooldown):
         """冷却到期后恢复重试（不把一次失败当成永久断网）。"""
@@ -105,7 +118,8 @@ class TestTleFetchCooldown:
         name = "NOAA 18"
 
         l1, l2, src = decoders._resolve_tle(name)
-        assert src == "builtin-fallback"            # 首次失败 → 回退
+        assert src == "no-tle"                      # 首次失败 → 无 TLE 空态
+        assert (l1, l2) == ("", "")
         cooldown[name] = time.monotonic() - 1.0     # 越过冷却
         l1, l2, src = decoders._resolve_tle(name)
         assert src == "celestrak"

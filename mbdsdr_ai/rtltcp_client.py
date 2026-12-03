@@ -36,7 +36,7 @@ import socket
 import struct
 import time
 import logging
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
@@ -46,8 +46,8 @@ from .sdr_backend import (
     SDRDevice,
     _ThreadedRingReader,
     RTLSDRBackend,
-    DEFAULT_SAMPLE_RATE_HZ,
 )
+from .sdr_status import DEFAULT_SAMPLE_RATE_HZ
 from .link_state import (
     DataHealthTracker,
     STATE_CONNECTED,
@@ -66,6 +66,27 @@ from .link_state import (
 )
 
 logger = logging.getLogger(__name__)
+
+# ── 断连冷却（审计 B 节 P2）─────────────────────────────────────────────
+# rtl_tcp 服务器单客户端（backlog=1），断连后服务端要一段窗口才释放名额；
+# 立即重连会被拒/吃名额。真机基线 2–3 s（docs/learn/agent-onboarding-
+# runbook.md §3.5）。冷却按 (host, port) 记账——名额是服务端的，与哪个
+# 客户端对象无关；只在**真正握过手的连接**关闭时启动（探测失败不启动）。
+RECONNECT_COOLDOWN_S = 2.5
+
+_last_close_ts: Dict[Tuple[str, int], float] = {}
+
+
+def _mark_target_closed(host: str, port: int) -> None:
+    _last_close_ts[(host, int(port))] = time.monotonic()
+
+
+def reconnect_cooldown_remaining(host: str, port: int) -> float:
+    """该目标距下次允许建连还剩多少秒（无记录/已过期 = 0.0）。"""
+    ts = _last_close_ts.get((host, int(port)))
+    if ts is None:
+        return 0.0
+    return max(0.0, ts + RECONNECT_COOLDOWN_S - time.monotonic())
 
 
 class RtlTcpClient:
@@ -98,7 +119,12 @@ class RtlTcpClient:
     #: 连续多少次 idle 超时才把"半开连接"硬判为断开。1 次=只降级 stale
     #: （网络抖动仍可能恢复）；2 次=累计 2×idle_timeout 无任何数据，
     #: 视为对端已死（socket 关闭，交给重连管理器/用户重连）。
+    #: 握手总时限 = max(1.0, CONNECT_TIMEOUT × 本系数)。逐字节 recv 各有超时，
+    #: 但对端每字节都赶在超时前到达就能把 12 字节握手拖到 12×CONNECT_TIMEOUT；
+    #: 默认 5s → 最长 60s 挂在 connect 里。总时限封顶。
+    HANDSHAKE_DEADLINE_FACTOR = 2.0
     _STALE_ESCALATE_AFTER = 2
+
 
     def __init__(self, host: str, port: int = 1234,
                  idle_timeout: float = 5.0):
@@ -195,6 +221,15 @@ class RtlTcpClient:
         """建 TCP 连接并读满 12 字节设备信息。失败返回 False，self.error 含'连接失败'。"""
         # 重连前先彻底释放旧 socket，绝不残留半开句柄。
         self.close()
+        # 断连冷却：rtl_tcp 单客户端名额要等服务端释放（真机基线 2–3 s）。
+        # 冷却内建连必被拒/吃名额——等到窗口结束再拨，不把冷却期的拒绝
+        # 冒充成"服务不在"。
+        wait = reconnect_cooldown_remaining(self.host, self.port)
+        if wait > 0:
+            logger.info(
+                "rtl_tcp %s:%d 断连冷却中，等待 %.1f s 后重连（单客户端名额释放）",
+                self.host, self.port, wait)
+            time.sleep(wait)
         self.state = STATE_CONNECTING
         self.error = ""
         self.error_category = ""
@@ -216,7 +251,10 @@ class RtlTcpClient:
         # 读满 12 字节 dongle_info_t（rtl_tcp.c:79-83）：
         #   magic[4] "RTL0" | tuner_type u32 BE | tuner_gain_count u32 BE
         try:
-            hdr = self._recvexactly(self._DONGLE_INFO_LEN, phase="handshake")
+            deadline = time.monotonic() + max(
+                1.0, self.CONNECT_TIMEOUT * self.HANDSHAKE_DEADLINE_FACTOR)
+            hdr = self._recvexactly(
+                self._DONGLE_INFO_LEN, phase="handshake", deadline=deadline)
         except OSError as e:
             cat, msg, sug = classify_network_error(
                 e, phase="handshake", host=self.host, port=self.port)
@@ -308,8 +346,13 @@ class RtlTcpClient:
         """设置晶振频偏校正（ppm）。opcode 0x05。"""
         return self._send_cmd(self.CMD_SET_FREQ_CORRECTION, int(ppm))
 
+    def set_agc(self, enabled: bool) -> bool:
+        """tuner 增益模式（0x03）：0=auto(AGC)、1=manual，返回真实下发结果。"""
+        return self._send_cmd(self.CMD_SET_GAIN_MODE, 0 if enabled else 1)
+
     # ── IQ 流读取 ───────────────────────────────────────────────────────
-    def _recvexactly(self, n: int, phase: str = "stream") -> Optional[bytes]:
+    def _recvexactly(self, n: int, phase: str = "stream",
+                     deadline: Optional[float] = None) -> Optional[bytes]:
         """从 socket 读满 n 字节（可能多次 recv）。
 
         三种结局必须可区分：
@@ -317,11 +360,21 @@ class RtlTcpClient:
         - 对端关闭（recv 返回 b''）→ ``disconnected``（EOF）；
         - IO 错误（RST 等）→ 按 errno 归类为 reset/unknown。
         ``phase="handshake"`` 时超时/EOF 都算握手失败（不再降级为 stale）。
+        ``deadline``（monotonic 时间戳）只用于握手：每次 recv 前把本步超时
+        收紧到「总时限剩余」，防止慢滴对端把 connect 拖到分钟级。
         """
         if self._sock is None:
             return None
         buf = bytearray()
         while len(buf) < n:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise socket.timeout("握手超过总时限")
+                try:
+                    self._sock.settimeout(min(self.CONNECT_TIMEOUT, remaining))
+                except OSError:
+                    pass
             try:
                 chunk = self._sock.recv(n - len(buf))
             except (TimeoutError, socket.timeout) as e:
@@ -424,6 +477,8 @@ class RtlTcpClient:
         """
         was_active = self.state in (STATE_CONNECTED, STATE_STALE, STATE_CONNECTING)
         if self._sock is not None:
+            # 真握过手/握到一半的连接都占过服务端名额：关闭即启动断连冷却。
+            _mark_target_closed(self.host, self.port)
             try:
                 self._sock.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -467,16 +522,30 @@ class RtlTcpDeviceAdapter:
         # 握手拿到的调谐器类型（rtl_tcp.c:623 htonl），供 _probe_tuner_type 之外的展示。
         self.tuner_type = self._client.tuner_type
         if ppm:
-            self._client.set_freq_correction(int(ppm))
+            if not self._client.set_freq_correction(int(ppm)):
+                # 握手刚成功链路就断：如实让 connect() 失败，不带半死连接上线。
+                raise OSError(self._client.error or "rtl_tcp 频偏校正下发失败")
+
+    def _raise_if_dead(self, what: str) -> None:
+        """命令下发失败时抛 OSError（pyrtlsdr 同款契约），绝不静默。
+
+        上层 RTLSDRBackend._apply_frequency 靠「写抛异常 / 回读不匹配」判定
+        调谐失败；若这里吞掉 False，写后回读读到的是刚更新的缓存，
+        断线时三次重试全部"验证通过"，假调谐成功。
+        """
+        raise OSError(self._client.error or f"rtl_tcp {what}下发失败（链路已断开）")
 
     # ── pyrtlsdr 风格可读写属性 ──────────────────────────────────────────
+    # 缓存只在命令真正下发成功后更新：rtl_tcp 无查询命令，缓存就是回读值，
+    # 写失败还更新缓存 = 拿请求值冒充硬件状态。
     @property
     def center_freq(self) -> int:
         return self._center_freq
 
     @center_freq.setter
     def center_freq(self, value):
-        self._client.set_frequency(int(value))
+        if not self._client.set_frequency(int(value)):
+            self._raise_if_dead("频率")
         self._center_freq = int(value)
 
     @property
@@ -485,7 +554,8 @@ class RtlTcpDeviceAdapter:
 
     @sample_rate.setter
     def sample_rate(self, value):
-        self._client.set_sample_rate(int(value))
+        if not self._client.set_sample_rate(int(value)):
+            self._raise_if_dead("采样率")
         self._sample_rate = float(value)
 
     @property
@@ -495,7 +565,8 @@ class RtlTcpDeviceAdapter:
     @gain.setter
     def gain(self, value):
         # dB 浮点 → 0.1dB 整数（RtlTcpClient.set_gain 内部先发 gain_mode=1 再发增益）
-        self._client.set_gain(int(round(float(value) * 10)))
+        if not self._client.set_gain(int(round(float(value) * 10))):
+            self._raise_if_dead("增益")
         self._gain = float(value)
 
     @property
@@ -504,7 +575,8 @@ class RtlTcpDeviceAdapter:
 
     @freq_correction.setter
     def freq_correction(self, value):
-        self._client.set_freq_correction(int(value))
+        if not self._client.set_freq_correction(int(value)):
+            self._raise_if_dead("频偏校正")
         self._freq_correction = int(value)
 
     # rtl_tcp 无 bandwidth 命令：接收端由 librtlsdr 按采样率自选模拟滤波器。
@@ -516,27 +588,41 @@ class RtlTcpDeviceAdapter:
     def bandwidth(self, value):
         return None
 
-    # ── pyrtlsdr 风格方法（协议不支持的显式 no-op）──────────────────────
+    # 能力声明（2026-11-11 工单：报告 #9）：rtl_tcp 协议只覆盖
+    # 频率/采样率/增益模式/增益/频偏 五个命令，下列控制在协议层没有对应
+    # 命令，统一声明"不支持"，由上层跳过并如实说明，绝不返回 True 冒充已生效。
+    supports_bandwidth = False
+    supports_agc_mode = False          # 仅 RTL2832 数字 AGC；tuner AGC 走 0x03
+    supports_direct_sampling = False
+    supports_bias_tee = False
+    supports_offset_tuning = False
+
+    # ── pyrtlsdr 风格方法（协议不支持的显式"不支持"）────────────────────
     def set_manual_gain_mode(self, mode):
         # 增益模式由 RtlTcpClient.set_gain 内部切 1=manual；AGC(0) 走 0x03=0。
         if not mode:
-            self._client._send_cmd(RtlTcpClient.CMD_SET_GAIN_MODE, 0)
+            if not self._client._send_cmd(RtlTcpClient.CMD_SET_GAIN_MODE, 0):
+                self._raise_if_dead("增益模式")
         return True
 
     def set_agc_mode(self, enabled):
-        # rtl_tcp 无独立的 RTL2832 数字 AGC 命令，显式 no-op。
-        return True
+        # rtl_tcp 无独立的 RTL2832 数字 AGC 命令：明确不支持，不冒充生效。
+        logger.info("rtl_tcp 协议无数字 AGC 命令，set_agc_mode(%s) 不支持", enabled)
+        return False
 
     def set_direct_sampling(self, mode):
-        # rtl_tcp 协议无直采命令，显式 no-op。
-        return True
+        # rtl_tcp 协议无直采命令：明确不支持（用不了 ≠ 设置成功）。
+        logger.info("rtl_tcp 协议无直采命令，set_direct_sampling(%s) 不支持", mode)
+        return False
 
     def set_bias_tee(self, enabled):
-        # rtl_tcp 协议无偏置供电命令，显式 no-op。
-        return True
+        # rtl_tcp 协议无偏置供电命令：明确不支持。
+        logger.info("rtl_tcp 协议无偏置供电命令，set_bias_tee(%s) 不支持", enabled)
+        return False
 
     def set_offset_tuning(self, enabled):
-        return True
+        logger.info("rtl_tcp 协议无 Offset Tuning 命令，不支持")
+        return False
 
     def reset_buffer(self):
         return None
@@ -637,10 +723,12 @@ class RtlTcpBackend(SDRBackend):
 
         # 对照 RTLSDRBackend.connect：打开后逐项显式下发设置，不停在出厂默认。
         # 1) 采样率（先吸附到 SDR++ 离散档，见 _apply_sample_rate）
-        self.set_sample_rate(self.status.sample_rate_hz)
+        if not self.set_sample_rate(self.status.sample_rate_hz):
+            return self._connect_init_failed("采样率")
         # 2) 中心频率：SDRStatus 默认 98 MHz（FM 广播段），用户可预设
         target_freq = self.status.frequency_hz or 98_000_000.0
-        self.set_frequency(target_freq)
+        if not self.set_frequency(target_freq):
+            return self._connect_init_failed("中心频率")
         # 3) 频偏校正 ppm（含 0，避免上次残留）
         self.set_ppm(self._ppm)
         # 4) 手动增益 20.0 dB（=200 个 0.1dB 单位），首启不聋也不过载
@@ -659,6 +747,24 @@ class RtlTcpBackend(SDRBackend):
             logger.warning("RtlTcpBackend 启动环形缓冲生产者失败: %s", e)
             self._ring_reader = None
         return True
+
+    def _connect_init_failed(self, what: str) -> bool:
+        """握手成功但初始化下发被拒：如实断开，不带半配置链路上线。
+
+        继续往下跑会让「已连接」的链路停留在上一档采样率/中心频率，而
+        status 里写的是新值——用户看到的调谐状态是假的。原因取自后端
+        写好的 status.error（含被拒的具体值），并通过连接失败返回给上层。
+        """
+        detail = self.status.error or "对端拒绝该设置"
+        try:
+            self.disconnect()
+        except Exception:
+            pass
+        self.status.connected = False
+        self.status.link_state = "failed"
+        self.status.error = f"连接初始化{what}下发失败: {detail}"
+        logger.warning("RtlTcpBackend %s", self.status.error)
+        return False
 
     def _ring_read(self, num_samples: int) -> Optional[np.ndarray]:
         """生产者读：把 stale / disconnected / failed 如实写进 status。"""
@@ -740,10 +846,16 @@ class RtlTcpBackend(SDRBackend):
         ok = self._client.set_sample_rate(int(snapped))
         if ok and self._ring_reader is not None:
             self._ring_reader.clear()
-        if ok:
-            # 吸附后的真实档位写回 status，避免 UI 显示用户请求值而硬件是另一档
-            self.status.sample_rate_hz = float(snapped)
         return ok
+
+    def _resolve_applied_sample_rate(self, rate_hz: float) -> float:
+        """真正生效值 = 吸附后的离散档（与 _apply_sample_rate 实际下发值一致）。
+
+        基类默认返回请求值，且 set_sample_rate 成功后用它回写 status——
+        不覆写就会把请求值盖回（2.000M vs 实发 2.048M），DSP fs_in 与真实
+        流率分叉。生效值只能有一个事实源：下发什么就回读什么。
+        """
+        return float(RTLSDRBackend.nearest_sample_rate(rate_hz))
 
     def _apply_gain(self, gain_db: float) -> bool:
         """dB → 0.1dB 单位整数，下发 opcode 0x03。"""
@@ -751,6 +863,49 @@ class RtlTcpBackend(SDRBackend):
             return False
         gain_tenths = int(round(gain_db * 10))
         return self._client.set_gain(gain_tenths)
+
+    # ── 协议层不存在的控制：显式"不支持"，不冒充成功（报告 #9）──────────
+    # 旧行为：继承基类默认实现，带宽/AGC 直接 return True，直采/偏置/偏移在
+    # 设备适配器里是空操作也 return True —— 面板显示"已生效"，远端什么都没变。
+    def _apply_bandwidth(self, bw_hz: float) -> bool:
+        """rtl_tcp 协议没有带宽命令，模拟滤波器由采样率决定。"""
+        self.status.error = (
+            "rtl_tcp 协议没有带宽命令（远端模拟滤波器由采样率决定），"
+            f"带宽 {int(bw_hz) / 1000:.0f} kHz 未生效")
+        logger.info("rtl_tcp 不支持带宽设置：请求 %.0f Hz 未下发", bw_hz)
+        return False
+
+    def _apply_agc(self, enabled: bool) -> bool:
+        """AGC 只等价于 tuner 增益模式（0x03 真实下发），无数字 AGC。
+
+        远端 rtl_tcp 的 AGC = rtlsdr_set_tuner_gain_mode(0)，这条是真实命令；
+        RTL2832 的数字 AGC 协议里没有，不再"顺带"返回成功去冒充它。
+        """
+        if self._client is None:
+            return False
+        ok = self._client.set_agc(bool(enabled))
+        if not ok:
+            self.status.error = "AGC 下发失败：rtl_tcp 增益模式命令未发出"
+        return ok
+
+    def set_bias_tee(self, enabled: bool) -> bool:
+        self.status.error = "rtl_tcp 协议没有偏置供电命令，无法给有源天线供电"
+        logger.info("rtl_tcp 不支持偏置供电：请求 %s 未下发", enabled)
+        return False
+
+    def set_direct_sampling(self, branch: str = "q") -> bool:
+        self.status.error = "rtl_tcp 协议没有直采命令，远端无法切换 HF 直采"
+        logger.info("rtl_tcp 不支持直采：请求 %s 未下发", branch)
+        return False
+
+    def supports_offset_tuning(self) -> bool:
+        """rtl_tcp 协议没有 offset tuning 命令，连接流程应跳过而不是报错。"""
+        return False
+
+    def set_offset_tuning(self, enabled: bool) -> bool:
+        self.status.error = "rtl_tcp 协议没有 Offset Tuning 命令，DC 抵消不可用"
+        logger.info("rtl_tcp 不支持 Offset Tuning：请求 %s 未下发", enabled)
+        return False
 
     def set_ppm(self, ppm: int) -> bool:
         """保存并下发晶振频偏校正（ppm）。未连接时仅保存，connect 时再发。"""
@@ -766,7 +921,9 @@ class RtlTcpBackend(SDRBackend):
         if self._ring_reader is not None:
             try:
                 samples = self._ring_reader.read(num_samples, timeout=1.0)
-            except Exception:
+            except Exception as e:
+                # 与「缓冲里暂时没数据（None）」区分：这里是读挂了。
+                logger.debug("环形缓冲读失败：%s: %s", type(e).__name__, e)
                 return None
             if samples is None:
                 return None
@@ -781,19 +938,28 @@ class RtlTcpBackend(SDRBackend):
         return None
 
     def disconnect(self):
-        """停生产者线程 → 关 socket → 标记断开（对照 RTLSDRBackend.disconnect）。"""
+        """先关 socket 唤醒生产者 → 再停生产者线程 → 标记断开。
+
+        顺序不能反：生产者可能正阻塞在 ``recv``（socket 超时 = idle_timeout，
+        默认 5s）。先 ``_ring_reader.stop()`` 会白等 2s 的 join 超时；超时后
+        ``_ThreadedRingReader.stop()`` 已经把 ``_thread`` 置 None，生产者线程
+        会在 ``disconnect()`` 返回后继续存活一段（实测 10 轮里有 1 轮采到
+        存活的 mbdsdr-ring-producer）。先关 socket 让 recv 立即出错返回，
+        join 就能立刻收割。
+        """
+        if self._client is not None:
+            try:
+                # 只关 socket，不先置 None：避免生产者读到 None 的竞态
+                self._client.close()
+            except Exception:
+                pass
         if self._ring_reader is not None:
             try:
                 self._ring_reader.stop()
             except Exception:
                 pass
             self._ring_reader = None
-        if self._client is not None:
-            try:
-                self._client.close()
-            except Exception:
-                pass
-            self._client = None
+        self._client = None
         self._last_ring_data_time = None
         super().disconnect()
 

@@ -29,6 +29,7 @@ Stellarium 仅作为技术参考与致谢，本模块未包含其源代码。
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import shutil
@@ -38,6 +39,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple, Union
+
+logger = logging.getLogger(__name__)
 
 # ── 常量 ──────────────────────────────────────────────
 
@@ -145,12 +148,12 @@ def _file_valid(path: str) -> bool:
 
 
 def _network_disabled() -> bool:
-    """与 TLE 链路同一离线门（延迟导入避免模块环）。"""
+    """与 TLE 链路同一离线门（叶子模块 net_policy，无反向依赖）。"""
     try:
-        from .orbit import _network_disabled as _nd
+        from .net_policy import network_disabled
     except ImportError:  # 独立脚本运行
-        from orbit import _network_disabled as _nd
-    return _nd()
+        from net_policy import network_disabled
+    return network_disabled()
 
 
 def download_de421(timeout: int = 60) -> Optional[str]:
@@ -244,7 +247,9 @@ def load_de421_bsp(path: str) -> Optional["_EphemerisHandle"]:
         handle.engine = "jplephem"
         handle.spk = SPK.open(path)
         return handle
-    except Exception:
+    except Exception as e:
+        # 星历打不开会让所有天体位置降级，调用方有权知道是路径/格式/依赖哪一类。
+        logger.warning("打开星历 %s 失败：%s: %s", path, type(e).__name__, e)
         return None
 
 
@@ -682,7 +687,11 @@ def _unix_to_jd(t_unix: float) -> float:
 
 
 def _gmst_deg(jd_ut: float) -> float:
-    """近似格林尼治平恒星时（度，IAU 1982 简化式）。"""
+    """近似格林尼治平恒星时（度）。口径 B：IAU 1982 简化式。
+
+    与 atmosphere._gmst_deg 同式；与口径 A 差 0.000018"–0.000222"。
+    本模块是中性站演示链，保留原式。
+    """
     t = (jd_ut - 2451545.0) / 36525.0
     gmst = (280.46061837
             + 360.98564736629 * (jd_ut - 2451545.0)
