@@ -934,7 +934,10 @@ def _planet_distances_astropy(body_key: str,
         earth = coord.get_body_barycentric("earth", t)
 
     def _norm_au(rep) -> float:
-        xyz = rep.cartesian.xyz.to_value(units.au)
+        # astropy get_body_barycentric 返回 CartesianRepresentation（有 .xyz）；
+        # 老版本/其它封装可能给 SkyCoord（有 .cartesian）。两者都兼容。
+        xyz_obj = rep.xyz if hasattr(rep, "xyz") else rep.cartesian.xyz
+        xyz = xyz_obj.to_value(units.au)
         return float(math.sqrt(sum(float(c) * float(c) for c in xyz)))
 
     return (_norm_au(planet - sun), _norm_au(planet - earth),

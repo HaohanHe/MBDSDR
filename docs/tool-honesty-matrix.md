@@ -8,15 +8,15 @@
 
 | 环境 | 诚实 | 假成功 | 静默 | 未覆盖（不适用） | 总计 |
 | --- | --- | --- | --- | --- | --- |
-| no_device | 82 | 0 | 0 | 0 | 82 |
-| offline | 2 | 0 | 0 | 80 | 82 |
-| no_api_key | 0 | 0 | 0 | 82 | 82 |
+| no_device | 87 | 0 | 0 | 0 | 87 |
+| offline | 2 | 0 | 0 | 85 | 87 |
+| no_api_key | 0 | 0 | 0 | 87 | 87 |
 
 ### 未覆盖（J）及原因
 
 - `no_device`：**J=0**，全部工具都在无设备环境下有区分力。
-- `offline`：**J=80**，这些工具不访问外网（纯本地 DSP/文件/配置/解码），断网不会改变它们的正确行为。
-- `no_api_key`：**J=82**，本 MCP 工具表**没有任何模型类工具**；模型调用在 agent/provider 层，不在此表，因此清空 API key 对 82 个工具均无区分力（这是覆盖边界，不是诚实性结论）。
+- `offline`：**J=85**，这些工具不访问外网（纯本地 DSP/文件/配置/解码），断网不会改变它们的正确行为。
+- `no_api_key`：**J=87**，本 MCP 工具表**没有任何模型类工具**；模型调用在 agent/provider 层，不在此表，因此清空 API key 对 82 个工具均无区分力（这是覆盖边界，不是诚实性结论）。
 
 ### 修复前后对照（反例）
 
@@ -77,10 +77,11 @@
 | `sat_link_get` | 卫星链路 | no_device | `SDRUserError` | false | 否 | 诚实 | 抛出用户可见错误 |
 | `sat_link_identify` | 卫星链路 | no_device | `ok` | true | 否 | 诚实 |  |
 | `sat_link_tuning` | 卫星链路 | no_device | `ok` | true | 否 | 诚实 | ok=true 且说明了不可测/未应用 |
+| `sat_pass_capture` | 卫星链路 | no_device | `SDRUserError` | false | 否 | 诚实 | 抛出用户可见错误 |
 | `add_bookmark` | 书签扫描卫星 | no_device | `ok` | true | 否 | 诚实 |  |
 | `list_bookmarks` | 书签扫描卫星 | no_device | `ok` | true | 否 | 诚实 |  |
 | `delete_bookmark` | 书签扫描卫星 | no_device | `ok` | true | 否 | 诚实 |  |
-| `find_nearest_bookmark` | 书签扫描卫星 | no_device | `ok` | true | 否 | 诚实 |  |
+| `find_nearest_bookmark` | 书签扫描卫星 | no_device | `ok` | false | 否 | 诚实 |  |
 | `start_recording` | 导出演制 | no_device | `not_connected` | false | 否 | 诚实 |  |
 | `stop_recording` | 导出演制 | no_device | `ok` | true | 否 | 诚实 | ok=true 且说明了不可测/未应用 |
 | `get_recording_status` | 导出演制 | no_device | `ok` | true | 否 | 诚实 |  |
@@ -115,6 +116,10 @@
 | `mcp_client_connect` | 外部工具 | no_device | `unknown_server` | false | 否 | 诚实 |  |
 | `mcp_client_disconnect` | 外部工具 | no_device | `unknown_server` | false | 否 | 诚实 |  |
 | `mcp_client_call` | 外部工具 | no_device | `unknown_server` | false | 否 | 诚实 |  |
+| `observation_identify_target` | 观测会话 | no_device | `ok` | true | 否 | 诚实 |  |
+| `observation_point_target` | 观测会话 | no_device | `ok` | true | 否 | 诚实 |  |
+| `observation_tune_and_record` | 观测会话 | no_device | `ok` | true | 否 | 诚实 |  |
+| `observation_decode_product` | 观测会话 | no_device | `ok` | true | 否 | 诚实 |  |
 | `list_devices` | 系统设备 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `connect` | 系统设备 | offline | `DeviceNotFoundError` | false | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `disconnect` | 系统设备 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
@@ -159,10 +164,11 @@
 | `sat_link_get` | 卫星链路 | offline | `SDRUserError` | false | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `sat_link_identify` | 卫星链路 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `sat_link_tuning` | 卫星链路 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
+| `sat_pass_capture` | 卫星链路 | offline | `SDRUserError` | false | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `add_bookmark` | 书签扫描卫星 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `list_bookmarks` | 书签扫描卫星 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `delete_bookmark` | 书签扫描卫星 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
-| `find_nearest_bookmark` | 书签扫描卫星 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
+| `find_nearest_bookmark` | 书签扫描卫星 | offline | `ok` | false | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `start_recording` | 导出演制 | offline | `not_connected` | false | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `stop_recording` | 导出演制 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `get_recording_status` | 导出演制 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
@@ -197,6 +203,10 @@
 | `mcp_client_connect` | 外部工具 | offline | `transport` | false | 否 | 诚实 |  |
 | `mcp_client_disconnect` | 外部工具 | offline | `unknown_server` | false | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `mcp_client_call` | 外部工具 | offline | `not_connected` | false | 否 | 诚实 |  |
+| `observation_identify_target` | 观测会话 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
+| `observation_point_target` | 观测会话 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
+| `observation_tune_and_record` | 观测会话 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
+| `observation_decode_product` | 观测会话 | offline | `ok` | true | 否 | 不适用 | 工具不访问外网，离线环境对它无区分力 |
 | `list_devices` | 系统设备 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `connect` | 系统设备 | no_api_key | `DeviceNotFoundError` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `disconnect` | 系统设备 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
@@ -241,10 +251,11 @@
 | `sat_link_get` | 卫星链路 | no_api_key | `SDRUserError` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `sat_link_identify` | 卫星链路 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `sat_link_tuning` | 卫星链路 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
+| `sat_pass_capture` | 卫星链路 | no_api_key | `SDRUserError` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `add_bookmark` | 书签扫描卫星 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `list_bookmarks` | 书签扫描卫星 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `delete_bookmark` | 书签扫描卫星 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
-| `find_nearest_bookmark` | 书签扫描卫星 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
+| `find_nearest_bookmark` | 书签扫描卫星 | no_api_key | `ok` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `start_recording` | 导出演制 | no_api_key | `not_connected` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `stop_recording` | 导出演制 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `get_recording_status` | 导出演制 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
@@ -279,3 +290,7 @@
 | `mcp_client_connect` | 外部工具 | no_api_key | `unknown_server` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `mcp_client_disconnect` | 外部工具 | no_api_key | `unknown_server` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
 | `mcp_client_call` | 外部工具 | no_api_key | `unknown_server` | false | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
+| `observation_identify_target` | 观测会话 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
+| `observation_point_target` | 观测会话 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
+| `observation_tune_and_record` | 观测会话 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |
+| `observation_decode_product` | 观测会话 | no_api_key | `ok` | true | 否 | 不适用 | 本表无模型类工具（模型调用在 agent/provider 层） |

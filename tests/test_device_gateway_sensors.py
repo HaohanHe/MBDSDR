@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: MIT
+"""Authenticated raw sensor ingestion and sanitized snapshot contract."""
+import json
+import sys
+import time
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+import mbdsdr_ai.device_gateway as gateway_module  # noqa: E402
+from mbdsdr_ai.device_gateway import (  # noqa: E402
+    DeviceGateway,
+    build_desktop_status_provider,
+    build_station_panorama_provider,
+    build_station_passes_provider,
+)
+
+
+def _request(gw, method, path, payload=None, token=None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    body = b"" if payload is None else json.dumps(payload).encode("utf-8")
+    status, raw, _ = gw.dispatch(method, path, body, headers)
+    return status, json.loads(raw)
+
+
+def _pair(gw, role="lens", name="phone"):
+    status, data = _request(gw, "POST", "/pair", {
+        "code": gw.registry.code,
+        "device_name": name,
+        "role": role,
+    })
+    assert status == 200, data
+    return data
+
+
+def _calibration(magnetometer=True):
+    return {
+        "accelerometer": True,
+        "gyroscope": True,
+        "magnetometer": magnetometer,
+    }
+
+
+def _imu(device_id, timestamp=None, **overrides):
+    payload = {
+        "schema": "mbdsdr.sensor-imu/1",
+        "device_id": device_id,
+        "timestamp": time.time() if timestamp is None else timestamp,
+        "accel": [0, 0, 9.80665],
+        "gyro": [0, 0, 0],
+        "mag": [0, 25, 0],
+        "axis_frame": "android_device",
+        "calibration": _calibration(),
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _pose(device_id, timestamp=None, **overrides):
+    payload = {
+        "schema": "mbdsdr.sensor-pose/1",
+        "device_id": device_id,
+        "timestamp": time.time() if timestamp is None else timestamp,
+        "quaternion": [1, 0, 0, 0],
+        "axis_frame": "android_device",
+        "world_frame": "enu",
+        "position_enu": [1, 2, 3],
+        "magnetic_declination_deg": None,
+        "calibration": _calibration(),
+    }
+    payload.update(overrides)
+    return payload
+
+
+class _FakeGNSSReader:
+    def __init__(self, fix):
+        self.fix = fix
+        self.started = None
+        self.stopped = False
+
+    def start(self, port, baudrate):
+        self.started = (port, baudrate)
+        return True
+
+    def stop(self):
+        self.stopped = True
+
+    def is_connected(self):
+        return True
+
+    def get_fix(self):
+        return dict(self.fix)
+
+
+def test_serial_gnss_drives_station_and_sanitized_status(monkeypatch):
+    fix = {
+        "source": "real",
+        "latitude": 43.78684,
+        "longitude": 126.62899,
+        "altitude_m": 214.1,
+        "satellites": 13,
+        "hdop": 1.8,
+        "fix_quality": 1,
+        "timestamp": time.time(),
+    }
+    reader = _FakeGNSSReader(fix)
+    monkeypatch.setattr(gateway_module, "SerialGNSSReader", lambda: reader)
+
+    gnss = gateway_module.build_serial_gnss_runtime("COM3", 9600)
+    assert reader.started == ("COM3", 9600)
+    station = gnss["station"]
+    status_source = gnss["runtime_sources_provider"]
+
+    assert station() == (43.78684, 126.62899, 214.1)
+    status = build_desktop_status_provider(
+        station, runtime_sources_provider=status_source)()
+    snapshot = status
+    assert snapshot["station"]["lat_deg"] == 43.78684
+    assert snapshot["gnss"]["connected"] is True
+    assert snapshot["gnss"]["fix"] is True
+    assert snapshot["gnss"]["port"] == "COM3"
+    assert snapshot["gnss"]["satellites"] == 13
+    assert snapshot["gnss"]["hdop"] == 1.8
+    assert "lat_deg" not in snapshot["gnss"]
+    assert "lon_deg" not in snapshot["gnss"]
+
+
+def test_panorama_snapshot_uses_real_site_and_marks_missing_weather():
+    data = gateway_module._panorama_now(
+        43.78684, 126.62899, 214.1, False, site_note="GNSS COM3")
+
+    assert data["schema"] == "mbdsdr.sky-panorama/1"
+    assert data["site"]["lat_deg"] == 43.78684
+    assert data["site"]["lon_deg"] == 126.62899
+    assert data["site"]["alt_m"] == 214.1
+    assert data["site"]["source"] == "GNSS COM3"
+    assert isinstance(data["sun"]["alt_deg"], float)
+    assert data["weather"]["known"] is False
+    assert data["tonight"]["index"]["known"] is False
+    assert "cloud_cover" in data["missing"]
+    assert "kp_index" in data["missing"]
+    assert data["visible"]["total"] >= 0
+
+
+def test_missing_gnss_fix_never_falls_back_to_default_station(monkeypatch):
+    empty = {
+        "source": "none", "latitude": None, "longitude": None,
+        "altitude_m": None, "satellites": None, "hdop": None,
+        "fix_quality": 0, "timestamp": None,
+    }
+    reader = _FakeGNSSReader(empty)
+    monkeypatch.setattr(gateway_module, "SerialGNSSReader", lambda: reader)
+    gnss = gateway_module.build_serial_gnss_runtime("COM3", 9600)
+
+    panorama = build_station_panorama_provider(gnss["station"])
+    try:
+        panorama()
+    except RuntimeError as exc:
+        assert "未配置站址" in str(exc)
+    else:
+        raise AssertionError("缺 GNSS fix 时 /panorama 必须失败，不能回退示例站")
+
+
+def test_station_passes_use_gnss_site_and_missing_fix_fails(monkeypatch):
+    seen = []
+
+    def fake_compute(tle_file, **kwargs):
+        seen.append((tle_file, kwargs))
+        return {"station": {
+            "lat_deg": kwargs["lat"], "lon_deg": kwargs["lon"],
+            "alt_m": kwargs["alt_m"]}, "passes": []}
+
+    monkeypatch.setattr(gateway_module, "_compute_passes_payload", fake_compute)
+    site = {"value": (45.0, 120.0, 214.0)}
+    provider = build_station_passes_provider(
+        "demo.tle", lambda: site["value"], hours=36.0)
+
+    data = provider()
+    assert data["station"] == {"lat_deg": 45.0, "lon_deg": 120.0,
+                               "alt_m": 214.0}
+    assert seen[0][0] == "demo.tle"
+    assert seen[0][1]["hours_v"] == 36.0
+
+    site["value"] = (None, None, None)
+    try:
+        provider()
+    except RuntimeError as exc:
+        assert "未配置站址" in str(exc)
+    else:
+        raise AssertionError("缺 GNSS fix 时 /passes 不得回退默认站")
+    assert len(seen) == 1, "缺站址时不得继续计算"
+
+
+def test_fuse_without_pointing_module_returns_honest_invalid_envelope(monkeypatch):
+    gateway = DeviceGateway()
+    monkeypatch.setitem(sys.modules, "mbdsdr_ai.sky_pointing", None)
+
+    result = gateway.fuse_now(now_utc=time.time())
+
+    assert result["schema"] == "mbdsdr.pose-fusion/1"
+    assert result["valid"] is False
+    assert result["az_deg"] is None
+    assert result["alt_deg"] is None
+    assert result["reason"] == "fusion_unavailable"
+
+
+def test_imu_ingestion_produces_fresh_pose_and_sanitized_snapshot():
+    gw = DeviceGateway()
+    paired = _pair(gw)
+    device_id = paired["device"]["id"]
+    token = paired["token"]
+
+    status, data = _request(gw, "POST", "/sensor/imu", _imu(device_id), token)
+    assert status == 200, data
+    assert data["accepted"] is True
+    assert data["device"]["fresh"] is True
+    assert data["device"]["pose"]["source"] == "imu"
+    assert data["device"]["pose"]["position_enu"] is None
+    assert "orientation-only" in " ".join(data["device"]["notes"])
+
+    status, snapshots = _request(gw, "GET", "/sensors", token=token)
+    assert status == 200
+    assert snapshots["devices"][0]["device_id"] == device_id
+    raw = json.dumps(snapshots)
+    assert token not in raw
+    assert '"accel"' not in raw
+    assert '"gyro"' not in raw
+    assert '"mag"' not in raw
+
+
+def test_phone_pose_preserves_position_and_calibration_boundary():
+    gw = DeviceGateway()
+    paired = _pair(gw, role="eyepiece", name="eyepiece")
+    device_id = paired["device"]["id"]
+    token = paired["token"]
+
+    status, data = _request(
+        gw, "POST", "/sensor/pose",
+        _pose(device_id, calibration=_calibration(magnetometer=False)), token)
+    assert status == 200, data
+    pose = data["device"]["pose"]
+    assert pose["source"] == "phone"
+    assert pose["position_enu"] == [1, 2, 3]
+    assert pose["high_confidence"] is False
+    assert data["device"]["calibration"]["magnetometer"] is False
+
+    status, data = _request(
+        gw, "POST", "/sensor/pose",
+        _pose(device_id, timestamp=time.time() + 0.01,
+             calibration=_calibration(magnetometer=True)), token)
+    assert status == 200, data
+    assert data["device"]["calibration"]["magnetometer"] is True
+    assert data["device"]["pose"]["high_confidence"] is False
+
+    status, data = _request(
+        gw, "POST", "/sensor/imu",
+        _imu(device_id, timestamp=time.time() + 0.02), token)
+    assert status == 200, data
+    assert data["device"]["pose"]["high_confidence"] is True
+
+
+def test_sensor_routes_require_auth_and_reject_bad_envelopes():
+    gw = DeviceGateway()
+    paired = _pair(gw)
+    device_id = paired["device"]["id"]
+    token = paired["token"]
+
+    assert _request(gw, "POST", "/sensor/imu", _imu(device_id))[0] == 401
+    assert _request(gw, "GET", "/sensors", token="wrong")[0] == 401
+    assert _request(gw, "POST", "/sensor/imu",
+                    _imu("other-device"), token)[0] == 400
+    assert _request(gw, "POST", "/sensor/imu",
+                    _imu(device_id, schema="wrong"), token)[0] == 400
+    assert _request(gw, "POST", "/sensor/imu",
+                    _imu(device_id, timestamp=time.time() - 301), token)[0] == 400
+    assert _request(gw, "POST", "/sensor/imu",
+                    _imu(device_id, accel=None, gyro=None, mag=None), token)[0] == 400
+    assert _request(gw, "POST", "/sensor/pose",
+                    _pose(device_id, quaternion=[0, 0, 0, 0]), token)[0] == 400
+
+
+def test_out_of_order_samples_are_rejected_without_replacing_pose():
+    gw = DeviceGateway()
+    paired = _pair(gw)
+    device_id = paired["device"]["id"]
+    token = paired["token"]
+    now = time.time()
+
+    assert _request(gw, "POST", "/sensor/imu", _imu(device_id, now), token)[0] == 200
+    status, data = _request(
+        gw, "POST", "/sensor/imu", _imu(device_id, now - 1), token)
+    assert status == 400
+    assert "out-of-order" in data["reason"]

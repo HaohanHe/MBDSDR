@@ -11,6 +11,8 @@ import os
 import sys
 import time
 
+import pytest
+
 # 让脚本既可 pytest 也可直接运行
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -18,6 +20,7 @@ from mbdsdr_ai.sat_passes import (  # noqa: E402
     GroundStation,
     SatellitePass,
     predict_passes,
+    sample_pass_track,
     sample_trail,
     make_timescale,
 )
@@ -87,6 +90,41 @@ def test_trail_sampling():
     print(f"\n[ok] trail 采样 {len(trail)} 个点，首末 az/alt: "
           f"({trail[0][1]:.0f}°,{trail[0][2]:.0f}°) → "
           f"({trail[-1][1]:.0f}°,{trail[-1][2]:.0f}°)")
+
+
+def test_pass_track_has_integer_time_order_and_range_rate():
+    """网关连续指向所需字段齐全；自适应点必须保持整秒和时间顺序。"""
+    station = GroundStation(45.0, 120.0, 0.0)
+    passes = predict_passes(
+        ISS_TLE_FALLBACK, station, start_time=make_timescale().utc(2024, 10, 1),
+        hours=36.0, min_alt=10.0)
+    assert passes
+    pass_ = max(passes, key=lambda item: item.max_alt)
+
+    points = sample_pass_track(
+        ISS_TLE_FALLBACK, station, pass_, max_step_deg=2.0,
+        freq_hz=145_800_000.0, max_points=160)
+
+    assert 2 <= len(points) <= 160
+    assert [p["unix"] for p in points] == sorted(p["unix"] for p in points)
+    assert all(float(p["unix"]).is_integer() for p in points)
+    assert all(0.0 <= p["az"] < 360.0 for p in points)
+    assert all(10.0 - 1.0 <= p["el"] <= 90.0 for p in points)
+    assert all(isinstance(p["range_rate_km_s"], float) for p in points)
+    assert all(isinstance(p["doppler_hz"], float) for p in points)
+    assert points[0]["el"] == pytest.approx(10.0, abs=1.0)
+    assert points[-1]["el"] == pytest.approx(10.0, abs=1.0)
+
+
+def test_pass_track_rejects_invalid_tle_and_non_positive_window():
+    station = GroundStation(45.0, 120.0, 0.0)
+    pass_ = SatellitePass(
+        rise_time=make_timescale().utc(2024, 10, 1),
+        set_time=make_timescale().utc(2024, 10, 1, 0, 0, 1),
+        max_alt_time=make_timescale().utc(2024, 10, 1),
+        max_alt=30.0, rise_az=10.0, set_az=100.0, duration=1.0)
+    assert sample_pass_track([], station, pass_) == []
+    assert sample_pass_track(["not a tle"], station, pass_) == []
 
 
 if __name__ == "__main__":

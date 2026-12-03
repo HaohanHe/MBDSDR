@@ -67,6 +67,8 @@ __all__ = [
     "make_timescale",
     "DopplerPoint",
     "compute_doppler_curve",
+    "sample_pass_track",
+    "PASS_TRACK_MAX_STEP_DEG",
     "predict_upcoming_passes",
 ]
 
@@ -89,6 +91,8 @@ _AU_KM = 149597870.700
 # 分叉）。粗扫按固定间隔采样仰角曲线，细采样在峰值邻域找中天。
 PASS_COARSE_STEP_S = 60.0     # 粗扫：60s 定位过境区间
 PASS_FINE_STEP_S = 2.0        # pass 内细采样：找中天/最大仰角
+# 头显连续指向的相邻球面角距上限（度）。按整秒采样后再抽稀，过顶自动加密。
+PASS_TRACK_MAX_STEP_DEG = 2.0
 # 过境搜索窗口默认值（小时）。AI/无头面（controller.get_satellite_pass）
 # 没有桌面 settings 依赖，默认值只在这里定义一次；桌面面板的默认值来自
 # config_schema，经 settings.effective_pass_window_hours() 显式注入。
@@ -616,6 +620,128 @@ def compute_doppler_curve(
             doppler_rate_hz_s=dop_rate[i],
         ))
     return out
+
+
+def _track_angular_sep_deg(az_a: float, el_a: float,
+                           az_b: float, el_b: float) -> float:
+    """两个地平方向的球面角距（度），用于轨迹自适应抽稀。"""
+    a1, e1, a2, e2 = map(math.radians, (az_a, el_a, az_b, el_b))
+    dot = (math.cos(e1) * math.cos(e2) * math.cos(a1 - a2)
+           + math.sin(e1) * math.sin(e2))
+    return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+
+
+def _cap_track_points(points: List[Dict[str, float]],
+                      max_points: Optional[int]) -> List[Dict[str, float]]:
+    """超过上限时按时间均匀抽稀，始终保留首尾。"""
+    if not isinstance(max_points, int) or max_points < 2 \
+            or len(points) <= max_points:
+        return points
+    n = max_points
+    indices = [0]
+    indices.extend(int(round(k * (len(points) - 1) / (n - 1)))
+                   for k in range(1, n - 1))
+    indices.append(len(points) - 1)
+    return [points[i] for i in dict.fromkeys(indices)]
+
+
+def sample_pass_track(
+    tle_lines: Sequence[str],
+    ground_station: GroundStation,
+    pass_: SatellitePass,
+    num_points: int = 48,
+    freq_hz: Optional[float] = None,
+    max_step_deg: Optional[float] = None,
+    max_points: Optional[int] = None,
+) -> List[Dict[str, float]]:
+    """采样一次过境的方位/仰角/径向速度，时间升序、不向外推测。
+
+    ``max_step_deg`` 有效时在整秒网格上按球面角距抽稀，``unix`` 为整数秒；
+    否则沿用 ``num_points`` 等分。提供合法 ``freq_hz`` 时附多普勒。
+    传播失败或时长非正返回空列表，由调用方明确显示“无轨迹”。
+    """
+    parsed = _parse_tle(tle_lines)
+    if parsed is None:
+        return []
+    name, line1, line2 = parsed
+    ts = make_timescale()
+    try:
+        sat = EarthSatellite(line1, line2, name, ts)
+    except Exception:
+        return []
+    topo = Topos(latitude_degrees=ground_station.lat_deg,
+                 longitude_degrees=ground_station.lon_deg,
+                 elevation_m=ground_station.alt_m)
+    diff = sat - topo
+    t0, t1 = pass_.rise_time, pass_.set_time
+    dt_days = t1.tt - t0.tt
+    if dt_days <= 0:
+        return []
+
+    use_freq = (isinstance(freq_hz, (int, float))
+                and math.isfinite(float(freq_hz)) and float(freq_hz) > 0.0)
+
+    def make_point(unix_v: float, r) -> Dict[str, float]:
+        az, el, rng, rr, _ = r
+        point = {
+            "unix": float(unix_v),
+            "az": float(az) % 360.0,
+            "el": float(el),
+            "range_km": float(rng),
+            "range_rate_km_s": float(rr),
+        }
+        if use_freq:
+            point["doppler_hz"] = float(
+                -rr * 1000.0 / C_LIGHT_MPS * float(freq_hz))
+        return point
+
+    adaptive = (isinstance(max_step_deg, (int, float))
+                and math.isfinite(float(max_step_deg))
+                and float(max_step_deg) > 0.0)
+    if adaptive:
+        start_s = t0.utc_datetime().timestamp()
+        stop_s = t1.utc_datetime().timestamp()
+        lo, hi = int(math.ceil(start_s)), int(math.floor(stop_s))
+        fine: List[Dict[str, float]] = []
+        if hi - lo >= 1:
+            # 防止异常长的“过境”把一次请求变成无界逐秒传播。
+            stride = max(1, int(math.ceil((hi - lo + 1) / 1200.0)))
+            for unix_v in range(lo, hi + 1, stride):
+                t = ts.utc(datetime.fromtimestamp(unix_v, tz=timezone.utc))
+                r = _range_and_rate(diff, t)
+                if r is not None and all(math.isfinite(float(x)) for x in r[:4]):
+                    fine.append(make_point(float(unix_v), r))
+            if fine and fine[-1]["unix"] != float(hi):
+                t = ts.utc(datetime.fromtimestamp(hi, tz=timezone.utc))
+                r = _range_and_rate(diff, t)
+                if r is not None:
+                    fine.append(make_point(float(hi), r))
+        if len(fine) >= 2:
+            step = float(max_step_deg)
+            kept = [fine[0]]
+            last = fine[0]
+            pending: Optional[Dict[str, float]] = None
+            for point in fine[1:-1]:
+                if pending is not None and _track_angular_sep_deg(
+                        last["az"], last["el"], point["az"], point["el"]) >= step:
+                    kept.append(pending)
+                    last = pending
+                pending = point
+            kept.append(fine[-1])
+            return _cap_track_points(kept, max_points)
+        # 极短擦边不足两个整秒：退回真实 AOS/LOS 两个端点。
+        num_points = 2
+
+    if num_points < 2:
+        return []
+    out: List[Dict[str, float]] = []
+    for k in range(num_points):
+        frac = k / (num_points - 1)
+        t = ts.tt_jd(t0.tt + frac * dt_days)
+        r = _range_and_rate(diff, t)
+        if r is not None:
+            out.append(make_point(t.utc_datetime().timestamp(), r))
+    return _cap_track_points(out, max_points)
 
 
 def predict_upcoming_passes(

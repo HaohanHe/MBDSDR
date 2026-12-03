@@ -1,0 +1,294 @@
+# SPDX-License-Identifier: MIT
+"""Pass-capture planning, boundaries, hardware honesty and artifact contracts."""
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from mbdsdr_ai import pass_capture as pc
+from mbdsdr_ai.sat_links import load_sat_link
+from mbdsdr_ai.tool_registry import ToolRegistry
+
+
+def _plan(tmp_path, mode="apt", satellite="NOAA 19"):
+    return pc.plan_pass_capture(satellite, 100.0, 110.0, str(tmp_path),
+                                mode=mode, sample_rate_hz=48000,
+                                prepare_s=10, post_s=5)
+
+
+def test_aos_los_boundaries_and_terminal_states():
+    window = pc.capture_window(100, 110, prepare_s=10)
+    assert pc.state_at(pc.PLANNED, 89.999, window) == pc.PLANNED
+    assert pc.state_at(pc.PLANNED, 90, window) == pc.PREPARING
+    assert pc.state_at(pc.PREPARING, 95, window) == pc.TRACKING
+    assert pc.state_at(pc.TRACKING, 99.999, window) == pc.TRACKING
+    assert pc.state_at(pc.TRACKING, 100, window) == pc.RECORDING  # AOS inclusive
+    assert pc.state_at(pc.RECORDING, 110, window) == pc.RECORDING  # LOS inclusive
+    assert pc.state_at(pc.RECORDING, 110.001, window) == pc.DECODING
+    for terminal in (pc.COMPLETE, pc.FAILED, pc.CANCELLED):
+        assert pc.state_at(terminal, 200, window) == terminal
+
+
+def test_invalid_windows_do_not_round_or_guess():
+    for aos, los in ((100, 100), (110, 100), (float("nan"), 110),
+                     (100, float("inf"))):
+        with pytest.raises(ValueError):
+            pc.capture_window(aos, los)
+    with pytest.raises(ValueError):
+        pc.capture_window(100, 110, prepare_s=-1)
+
+
+def test_doppler_sign_units_and_validation():
+    closing = pc.doppler_tuning(137_100_000, -1.0)
+    receding = pc.doppler_tuning(137_100_000, 1.0)
+    assert closing["doppler_hz"] == pytest.approx(457.316, abs=0.01)
+    assert closing["tuning_hz"] > closing["nominal_hz"]
+    assert receding["doppler_hz"] == pytest.approx(-457.316, abs=0.01)
+    assert receding["tuning_hz"] < receding["nominal_hz"]
+    for freq, rate in ((0, 1), (-1, 1), (1, float("nan"))):
+        with pytest.raises(ValueError):
+            pc.doppler_tuning(freq, rate)
+
+
+def test_plan_uses_catalog_frequency_and_safe_artifacts(tmp_path):
+    plan = _plan(tmp_path)
+    expected = load_sat_link("noaa_19")["links"][0]["freq_hz"]
+    assert plan["downlink_hz"] == expected == 137_100_000
+    assert plan["state"] == pc.PLANNED
+    assert plan["artifacts"]["iq_data"].endswith(".sigmf-data")
+    assert plan["artifacts"]["audio"].endswith(".wav")
+    assert plan["artifacts"]["image"].endswith(".png")
+    evil = pc.artifact_paths("../NOAA 19", str(tmp_path), 100, "apt")
+    assert ".." not in evil["stem"]
+    assert not list(tmp_path.iterdir())  # planning has no filesystem side effects
+
+
+def test_qo100_is_not_given_fake_leo_pass(tmp_path):
+    with pytest.raises(pc.CaptureError, match="GEO"):
+        _plan(tmp_path, satellite="QO-100")
+
+
+def test_qo100_presets_keep_unknowns_explicit(tmp_path):
+    entry = load_sat_link("qo_100")
+    assert len(entry["links"]) == 2
+    modes = {link["mode"]: link for link in entry["links"]}
+    assert modes["usb"]["local_oscillator_hz"] == 9_750_000_000
+    assert modes["usb"]["bookmark_hz"] == (
+        modes["usb"]["freq_hz"] - modes["usb"]["local_oscillator_hz"])
+    assert modes["raw"]["bandwidth_hz"] == 8_000_000
+    assert modes["raw"]["unknown"]["datv_symbol_rate_hz"] is None
+    assert modes["usb"]["unknown"]["ssb_center_offset_hz"] is None
+    from mbdsdr_ai.frequency_manager import FrequencyManager
+    manager = FrequencyManager(user_path=str(tmp_path / "absent.json"))
+    qo = [b for b in manager.bookmarks if b.category == "卫星" and "QO-100" in b.name]
+    assert {b.center_hz for b in qo} == {
+        modes["usb"]["bookmark_hz"], modes["raw"]["bookmark_hz"]}
+    assert {b.mode for b in qo} == {"USB", "RAW"}
+
+
+class _Clock:
+    def __init__(self, values):
+        self.values = iter(values)
+
+    def __call__(self):
+        return next(self.values)
+
+
+class _Backend:
+    def __init__(self, fail_tune=False, no_samples=False):
+        self.status = SimpleNamespace(connected=True, error="")
+        self.frequency = 100e6
+        self.rate = 1000.0
+        self.fail_tune = fail_tune
+        self.no_samples = no_samples
+        self.tuned = []
+        self.gains = []
+
+    def get_frequency(self):
+        return self.frequency
+
+    def get_sample_rate(self):
+        return self.rate
+
+    def set_frequency(self, hz):
+        if self.fail_tune:
+            return False
+        self.frequency = hz
+        self.tuned.append(hz)
+        return True
+
+    def set_sample_rate(self, hz):
+        self.rate = hz
+        return True
+
+    def set_gain(self, value):
+        self.gains.append(value)
+        return True
+
+    def set_demod(self, mode):
+        return True
+
+    def read_samples(self, count):
+        return None if self.no_samples else np.ones(count, dtype=np.complex64)
+
+
+def _manager(backend):
+    return SimpleNamespace(active_backend=backend)
+
+
+def test_execution_tracks_records_and_degrades_apt_honestly(tmp_path):
+    plan = _plan(tmp_path)
+    backend = _Backend()
+    states = []
+    clock = _Clock([89, 90, 94.9, 95, 99.9, 100, 105, 109.9, 110, 110.01, 111])
+    result = pc.run_pass_capture(
+        plan, _manager(backend), now=clock, sleep=lambda _: None,
+        predictor=lambda sat, freq, when: {"doppler_shift_hz": -10.0 + when / 100},
+        on_state=lambda state, data: states.append(state))
+    assert result["success"] is True
+    assert result["samples"] > 0
+    assert result["state"] == pc.COMPLETE
+    assert result["degraded"] is True
+    assert result["decode_status"] == "skipped"
+    assert "noaa_apt_demod_unavailable" in result["decode_reason"]
+    assert pc.RECORDING in states and pc.DECODING in states
+    assert backend.tuned[0] == pytest.approx(plan["downlink_hz"] - 9.1)
+    assert result["samples"] == 4 * 4800
+    assert result["recording_duration_s"] == pytest.approx(0.4)
+    assert backend.frequency == 100e6  # original tuning restored
+    for key in ("iq_data", "iq_meta", "report"):
+        assert result.get(key) or plan["artifacts"][key]
+        assert __import__("os").path.getsize(plan["artifacts"][key]) > 0
+    report = json.loads(open(plan["artifacts"]["report"], encoding="utf-8").read())
+    assert report["samples"] == result["samples"]
+    assert not __import__("os").path.exists(plan["artifacts"]["image"])
+    assert result["image"] is None
+
+
+def test_execution_requires_explicit_station_for_real_doppler(tmp_path):
+    plan = _plan(tmp_path)
+    backend = _Backend()
+    result = pc.run_pass_capture(plan, _manager(backend), now=lambda: 95)
+    assert result["success"] is False
+    assert result["errors"][0]["code"] == "station_required"
+    assert backend.tuned == []
+    assert not list(tmp_path.iterdir())
+
+
+def test_no_hardware_returns_error_without_creating_files(tmp_path):
+    plan = _plan(tmp_path)
+    result = pc.run_pass_capture(plan, _manager(None), now=lambda: 95)
+    assert result["success"] is False
+    assert result["state"] == pc.FAILED
+    assert result["errors"][0]["code"] == "hardware_unavailable"
+    assert not list(tmp_path.iterdir())
+
+
+def test_disconnected_backend_and_missed_pass(tmp_path):
+    plan = _plan(tmp_path)
+    backend = _Backend()
+    backend.status.connected = False
+    result = pc.run_pass_capture(plan, _manager(backend), now=lambda: 95)
+    assert result["errors"][0]["code"] == "hardware_unavailable"
+    backend.status.connected = True
+    result = pc.run_pass_capture(plan, _manager(backend), now=lambda: 111)
+    assert result["errors"][0]["code"] == "pass_missed"
+    assert backend.tuned == []
+
+
+@pytest.mark.parametrize("backend,code", [
+    (_Backend(fail_tune=True), "tune_failed"),
+    (_Backend(no_samples=True), "no_samples"),
+])
+def test_runtime_failure_closes_real_artifacts(tmp_path, backend, code):
+    plan = _plan(tmp_path)
+    clock = _Clock([95, 100])
+    result = pc.run_pass_capture(
+        plan, _manager(backend), now=clock, sleep=lambda _: None,
+        predictor=lambda sat, freq, when: {"doppler_shift_hz": 0})
+    assert result["success"] is False
+    assert result["errors"][0]["code"] == code
+    assert result["decode_status"] == "skipped"
+    assert backend.frequency == 100e6
+    assert __import__("os").path.getsize(plan["artifacts"]["iq_meta"]) > 0
+
+
+def test_doppler_failure_does_not_reuse_stale_frequency(tmp_path):
+    plan = _plan(tmp_path)
+    backend = _Backend()
+    result = pc.run_pass_capture(
+        plan, _manager(backend), now=lambda: 95, sleep=lambda _: None,
+        predictor=lambda sat, freq, when: (_ for _ in ()).throw(RuntimeError("TLE missing")))
+    assert result["errors"][0]["code"] == "doppler_unavailable"
+    assert result["doppler_hz"] is None
+    assert backend.tuned == [100e6]  # only the final restoration touched hardware
+
+
+def test_sstv_execution_writes_real_audio_and_reports_decode_failure(tmp_path):
+    plan = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)")
+    backend = _Backend()
+    result = pc.run_pass_capture(
+        plan, _manager(backend), now=_Clock([95, 100, 110.01, 111]),
+        sleep=lambda _: None,
+        predictor=lambda sat, freq, when: {"doppler_shift_hz": 0})
+    assert result["success"] is True  # real capture survives downstream no-SSTV
+    assert result["decode_status"] == "failed"
+    assert result["state"] == pc.COMPLETE
+    assert __import__("os").path.getsize(result["audio_path"]) > 44  # WAV header
+    assert __import__("os").path.getsize(plan["artifacts"]["iq_data"]) > 0
+
+
+def test_apt_real_audio_decodes_and_missing_audio_is_skipped(tmp_path):
+    plan = _plan(tmp_path)
+    missing = pc.decode_capture(plan)
+    assert missing["decode_status"] == "skipped"
+    assert missing["image"] is None
+    from scipy.io import wavfile
+    from mbdsdr_ai.noaa_apt_lite import synthesize_test_images, synthesize_apt_audio
+    a, b = synthesize_test_images(8)
+    audio = synthesize_apt_audio(a, b, fs=24000)
+    path = str(tmp_path / "real_fixture.wav")
+    wavfile.write(path, 24000, (audio * 32767).astype(np.int16))
+    decoded = pc.decode_capture(plan, path)
+    assert decoded["decode_status"] == "complete"
+    assert decoded["decode"]["apt_present"] is True
+    assert __import__("os").path.getsize(decoded["image"]) > 0
+
+
+def test_sstv_missing_audio_and_raw_capture_degrade(tmp_path):
+    sstv = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)")
+    assert pc.decode_capture(sstv)["decode_reason"] == "audio_required"
+    raw = _plan(tmp_path, mode="raw")
+    assert pc.decode_capture(raw)["decode_status"] == "skipped"
+    assert "not_in_capture_slice" in pc.decode_capture(raw)["decode_reason"]
+
+
+def test_tool_plan_run_and_domain_registration(tmp_path):
+    from mbdsdr_ai.sdr_tools import register_sdr_tools
+    from mbdsdr_ai.core.mcp_server import _TOOL_DOMAIN
+    assert _TOOL_DOMAIN["sat_pass_capture"] == "卫星链路"
+
+    class Agent:
+        tool_registry = ToolRegistry()
+
+    agent = Agent()
+    register_sdr_tools(agent)
+    assert agent.tool_registry.is_write_tool("sat_pass_capture") is True
+    result = agent.tool_registry.call("sat_pass_capture", {
+        "action": "plan", "satellite": "NOAA 19", "aos_unix": 100,
+        "los_unix": 110, "output_dir": str(tmp_path)})
+    assert result.success and result.data["state"] == pc.PLANNED
+    no_station = agent.tool_registry.call("sat_pass_capture", {
+        "action": "run", "plan": result.data})
+    assert not no_station.success
+    no_hw = agent.tool_registry.call("sat_pass_capture", {
+        "action": "run", "plan": result.data, "latitude": 0, "longitude": 0})
+    assert not no_hw.success
+    assert no_hw.data["errors"][0]["code"] == "hardware_unavailable"
+    from mbdsdr_ai.core.mcp_server import MCPToolSet
+    mcp = MCPToolSet().call_tool("sat_pass_capture", {
+        "satellite": "NOAA 19", "aos_unix": 100, "los_unix": 110,
+        "output_dir": str(tmp_path)})
+    assert mcp["state"] == pc.PLANNED
+    assert "plan" not in mcp  # MCP plan does not accept/execute a device session

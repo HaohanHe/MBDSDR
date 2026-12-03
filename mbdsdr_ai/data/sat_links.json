@@ -74,6 +74,30 @@
     ],
     "source": "AMSAT 公开频率计划"
   },
+  "qo_100": {
+    "display_name": "QO-100 (Es'hail-2/P4A)",
+    "norad_name": "QO-100",
+    "tle_aliases": ["ES'HAIL-2", "P4A"],
+    "geo_longitude_deg": 25.9,
+    "culture": "地球同步轨道上的业余转发器：窄带守听 SSB/CW，宽带收 DATV，不随过境升起落下。",
+    "links": [
+      {"direction": "downlink", "freq_hz": 10489500000.0, "mode": "usb", "baud": null,
+       "bookmark": "QO-100 窄带中心（9750MHz LNB）", "bandwidth_hz": 500000,
+       "polarization": "vertical", "spectrum_inversion": "non_inverting",
+       "local_oscillator_hz": 9750000000.0, "local_oscillator_note": "常用 PLL 9.75GHz LNB；须按实际高频头标签/实测校准，不保证每只 LO 准确",
+       "bookmark_hz": 739500000.0,
+       "unknown": {"external_downconverter_hz": null, "lnb_frequency_accuracy_hz": null, "ssb_center_offset_hz": null},
+       "note": "AMSAT 非反相 SSB/CW 窄带下行 10489.500–10490.000MHz；9750MHz LNB 时 IF=RF−LO，中心约739.5MHz。SSB 信道中心偏移随实际业务而变，未编造固定偏移。GEO 常驻，不适用 LEO 的 AOS/LOS 多普勒跟踪。"},
+      {"direction": "downlink", "freq_hz": 10495000000.0, "mode": "raw", "baud": null,
+       "bookmark": "QO-100 宽带中心（9750MHz LNB）", "bandwidth_hz": 8000000,
+       "polarization": "horizontal", "spectrum_inversion": "unknown",
+       "local_oscillator_hz": 9750000000.0, "local_oscillator_note": "与窄带同常用9750MHz LNB；宽带 IF 约741–749MHz，多数RTL-SDR不能覆盖，需按实际前端选择下变频",
+       "bookmark_hz": 745000000.0,
+       "unknown": {"external_downconverter_hz": null, "lnb_frequency_accuracy_hz": null, "datv_symbol_rate_hz": null, "fec": null, "modulation": null},
+       "note": "AMSAT 宽带上行2401.5–2409.5MHz/下行10491–10499MHz。具体DATV符号率/FEC/调制依当前业务，不能编造；本预设只保证8MHz转发器通带。GEO 常驻，不做多普勒过境会话。"}
+    ],
+    "source": "AMSAT Live Linear Satellites (https://www.amsat.org/live-linear-satellites/)；QO-100 接收实践与9750MHz LNB/极化说明见 https://www.hellocq.net/forum/simple/?t364444.html"
+  },
   "so_50": {
     "display_name": "SO-50",
     "norad_name": "SO-50 (SAUDISAT 1C)",
@@ -83,5 +107,33 @@
        "note": "FM 语音转发器下传（收听侧；上行不在本表）"}
     ],
     "source": "AMSAT 公开频率计划"
+  },
+  "asrtu_1": {
+    "display_name": "ASRTU-1 (AO-123 / RS64S) 阿斯图友谊号",
+    "norad_name": "ASRTU-1",
+    "tle_aliases": ["AO-123", "RS64S", "ASRTU 1", "阿斯图友谊号"],
+    "culture": "中俄高校联合研制的业余卫星：V/U 转发器与 BPSK 遥测同星共存。",
+    "links": [
+      {"direction": "downlink", "freq_hz": 435400000.0, "mode": "nfm", "baud": null,
+       "note": "FM 语音转发器下行（收听侧）；公开资料同时记录该频点为 9600bps BPSK，按当前业务选解调"},
+      {"direction": "downlink", "freq_hz": 436210000.0, "mode": "bpsk", "baud": 9600,
+       "note": "9600bps BPSK 遥测下行；CCSDS TM 体制，可配合 astu_telemetry_decode"},
+      {"direction": "downlink", "freq_hz": 435400000.0, "mode": "bpsk", "baud": 9600,
+       "note": "435.400MHz 的 9600bps BPSK 遥测（与 FM 转发器同频分时）；解遥测用这条，听语音用 link_index=0"}
+    ],
+    "source": "公开资料：AMSAT AO-123 条目与社区实测（435.400MHz FM/BPSK、436.210MHz BPSK）"
+  },
+  "jingan_dream_star": {
+    "display_name": "静安梦想星",
+    "norad_name": "JINGAN DREAM STAR",
+    "tle_aliases": ["JINGAN DREAMSTAR", "静安梦想星"],
+    "culture": "上海静安少年参与研制的科普卫星：CW/SSTV 信标与语音转发同星。",
+    "links": [
+      {"direction": "downlink", "freq_hz": 435175000.0, "mode": "cw", "baud": null,
+       "note": "435.175MHz CW 遥测信标 / SSTV 图像下行（公开频率许可信息）"},
+      {"direction": "downlink", "freq_hz": 435500000.0, "mode": "nfm", "baud": null,
+       "note": "435.500MHz 遥测下行 / 语音转发下行（收听侧；上行不在本表）"}
+    ],
+    "source": "上海静安教育部门公开介绍《静安梦想星基本业务与技术数据简介》（435.175 CW/SSTV、435.500 遥测/语音下行）"
   }
 }

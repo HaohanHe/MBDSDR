@@ -30,6 +30,7 @@ import json
 import os
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -497,6 +498,70 @@ def _ext_mcp_call(mgr: MCPClientManager, server: str, tool: str,
                   arguments: Any) -> Any:
     """经外部 MCP server 调用工具（写：代发 tools/call；结果按不可信数据处理）。"""
     return mgr.call(server, tool, arguments)
+
+
+def _headset_tools(ctrl: SDRController):
+    """按控制器缓存工具面；配置网关地址时复用真实 HTTP 命令通道。"""
+    from ..headset_tools import HeadsetCommandTools
+    tools = getattr(ctrl, "_headset_tools", None)
+    if tools is None:
+        commands = getattr(ctrl, "_headset_commands", None)
+        tools = HeadsetCommandTools(commands)
+        ctrl._headset_tools = tools
+        ctrl._headset_commands = tools.commands
+    return tools
+
+
+def _headset_send(ctrl: SDRController, args: Dict[str, Any]) -> Any:
+    status, data = _headset_tools(ctrl).submit(args)
+    return {**data, "http_status": status}
+
+
+def _headset_status(ctrl: SDRController, args: Dict[str, Any]) -> Any:
+    status, data = _headset_tools(ctrl).get_status(args.get("command_id", ""))
+    return {**data, "http_status": status}
+
+
+def _headset_history(ctrl: SDRController, args: Dict[str, Any]) -> Any:
+    limit = args.get("limit", 50)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+        return {"ok": False, "error": "bad_history_limit", "http_status": 400,
+                "message": "limit must be an integer in [1, 200]"}
+    status, data = _headset_tools(ctrl).get_history(limit)
+    return {**data, "http_status": status}
+
+
+def _headset_pointing(ctrl: SDRController, args: Dict[str, Any]) -> Any:
+    status, data = _headset_tools(ctrl).latest_pointing()
+    return {**data, "http_status": status}
+
+
+def _phone_bridge(ctrl: SDRController):
+    """手机桥接读侧工具：复用网关 URL + operator token，不缓存真实样本。"""
+    from ..phone_bridge_tools import PhoneBridgeTools
+    tools = getattr(ctrl, "_phone_bridge_tools", None)
+    if tools is None:
+        tools = PhoneBridgeTools()
+        ctrl._phone_bridge_tools = tools
+    return tools
+
+
+def _phone_capture_list(ctrl: SDRController, args: Dict[str, Any]) -> Any:
+    limit = args.get("limit", 8)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 32:
+        return {"ok": False, "error": "bad_limit", "http_status": 400,
+                "message": "limit 必须是 1..32 的整数"}
+    return _phone_bridge(ctrl).list_captures(limit)
+
+
+def _observation_session(ctrl: SDRController):
+    """按控制器缓存统一观测会话；无硬件依赖时保持显式不可用。"""
+    from ..observation_session import ObservationSession, ToolRegistry
+    session = getattr(ctrl, "_observation_session", None)
+    if session is None:
+        session = ObservationSession(ToolRegistry(), sdr=ctrl)
+        ctrl._observation_session = session
+    return session
 
 
 def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, Any]]:
@@ -1025,6 +1090,35 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         "下行频点与星性注记。目录没有就如实说没有。只读纯数据。",
         _schema({"norad_name": _STR}, ["norad_name"]), _sat_link_tuning)
 
+    def _sat_pass_capture_plan(c, a):
+        # MCP 面只做无副作用规划；真实硬件执行由 Agent 的 sat_pass_capture
+        # 工具经其后端管理器完成，避免绕过设备确认/连接状态。
+        from ..pass_capture import plan_pass_capture
+        try:
+            return plan_pass_capture(
+                str(a.get("satellite", "")), a.get("aos_unix"), a.get("los_unix"),
+                str(a.get("output_dir", "~/.mbdsdr/pass_captures")),
+                mode=str(a.get("mode", "apt")),
+                sample_rate_hz=float(a.get("sample_rate_hz", 2_400_000)),
+                prepare_s=float(a.get("prepare_s", 30)),
+                post_s=float(a.get("post_s", 5)),
+                gain_db=(None if a.get("gain_db") is None
+                         else float(a.get("gain_db"))),
+                link_index=int(a.get("link_index", 0)))
+        except (TypeError, ValueError) as e:
+            raise SDRUserError(message=f"过境计划参数错误: {e}",
+                               technical_detail="sat_pass_capture plan")
+
+    add("sat_pass_capture",
+        "生成卫星过境捕获纯计划：目录频点、AOS/LOS、多普勒会话与产物路径。"
+        "只读规划，不触达硬件；执行请用 Agent 侧同名工具的 action=run。",
+        _schema({"satellite": _STR, "aos_unix": _NUM, "los_unix": _NUM,
+                 "output_dir": _STR, "mode": _STR, "sample_rate_hz": _NUM,
+                 "prepare_s": _NUM, "post_s": _NUM, "gain_db": _NUM,
+                 "link_index": _INT},
+                ["satellite", "aos_unix", "los_unix"]),
+        _sat_pass_capture_plan)
+
     # ---- 书签 ----
     add("add_bookmark", "添加书签。",
         _schema({"freq_hz": _NUM, "name": _STR, "mode": _STR, "group": _STR},
@@ -1283,6 +1377,69 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
                                    a.get("tool", ""),
                                    a.get("arguments")), write=True)
 
+    add("headset_send_command",
+        "向已配对 PICO 头显提交固定契约命令并返回 command_id；写操作需外部确认。"
+        "提交不代表头显已执行，用 headset_command_status 查询回执。",
+        _schema({"action": {"type": "string",
+                            "enum": ["headset.point_target", "headset.select_site",
+                                     "headset.start_pass", "headset.open_workbench"]},
+                 "arguments": _OBJ, "command_id": _STR,
+                 "issued_at": {"type": "number"}}, ["action"]),
+        lambda c, a: _headset_send(c, a), write=True)
+
+    add("headset_command_status",
+        "读取头显命令的队列/派发/回执状态；不包含参数、result 或原始错误。",
+        _schema({"command_id": _STR}, ["command_id"]),
+        lambda c, a: _headset_status(c, a))
+
+    add("headset_command_history",
+        "读取脱敏头显命令生命周期审计；不包含 token、参数、result 或原始错误。",
+        _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 200}}),
+        lambda c, a: _headset_history(c, a))
+
+    add("headset_latest_pointing",
+        "读取头显最近一次「一指」指向结果（目标、方位/高度、站址、捕获时刻）；"
+        "只读；结果可能已过期，响应里的 fresh/age_s 必须如实转述。",
+        _schema({}),
+        lambda c, a: _headset_pointing(c, a))
+
+    # ---- 手机桥接读侧（DeviceGateway；operator token 只读）----
+    add("phone_sensor_snapshot",
+        "读取已配对手机经 DeviceGateway 上报的最新 IMU/姿态快照（新鲜度、"
+        "校准边界、置信度说明）；只读，不返回原始传感器数组。",
+        _schema({}),
+        lambda c, a: _phone_bridge(c).snapshot())
+
+    add("phone_capture_list",
+        "列出 DeviceGateway 内存中最新的手机相机帧元数据；只读，不含图像字节。",
+        _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 32}}),
+        lambda c, a: _phone_capture_list(c, a))
+
+    add("phone_capture_fetch",
+        "按 frame_id 取回手机相机原图并落盘，校验长度与 sha256 后返回路径；"
+        "写文件需外部确认。",
+        _schema({"frame_id": _STR, "output_dir": _STR}, ["frame_id"]),
+        lambda c, a: _phone_bridge(c).fetch_capture(
+            a.get("frame_id", ""), a.get("output_dir")), write=True)
+
+    # ---- 统一观测会话（外层 MCP 已执行共享安全门，不再消费 token）----
+    observation_specs = (
+        ("observation_identify_target", "识别观测目标并建立会话。",
+         {"satellite_name": _STR, "azimuth_deg": _NUM, "elevation_deg": _NUM,
+          "frequency_hz": _NUM}, []),
+        ("observation_point_target", "云台指向已识别目标。",
+         {"azimuth_deg": _NUM, "elevation_deg": _NUM}, []),
+        ("observation_tune_and_record", "调谐 SDR 并有界录制 IQ/音频。",
+         {"output_path": _STR, "duration_s": _NUM, "frequency_hz": _NUM,
+          "gain_db": _NUM, "demod_mode": _STR}, ["output_path"]),
+        ("observation_decode_product", "从真实音频解码 APT/SSTV 产品。",
+         {"decode_kind": _STR, "audio_path": _STR, "output_path": _STR}, []),
+    )
+    for obs_name, obs_desc, obs_props, obs_required in observation_specs:
+        add(obs_name, obs_desc, _schema(obs_props, obs_required),
+            lambda c, a, n=obs_name: getattr(_observation_session(c), n.removeprefix("observation_"))(a),
+            write=obs_name != "observation_identify_target")
+
     return table
 
 
@@ -1331,6 +1488,10 @@ PYTHON_EXTENSION_DOMAIN_SUMMARIES: Dict[str, str] = {
     "卫星链路": "知名卫星下行链路目录 sat_links（data/sat_links.json，皮进配置）："
               "星名枚举/条目查取/频率反查（频谱竖线是谁）/TLE 名收听建议。"
               "点星即听的数据底座；只读纯数据，无命中如实空态。",
+    "观测会话": "识别、指向、接收录制与 APT/SSTV 解码的统一有状态观测链；"
+              "写操作沿用外部确认门，缺硬件或无真实样本明确失败。",
+    "头显编排": "电脑 Agent 向已配对 PICO 头显提交指向、选站、过境与工作台命令，"
+              "并查询回执和脱敏审计；提交不代表已执行，写操作需外部确认。",
 }
 
 PYTHON_EXTENSION_DOMAIN_NAMES: List[str] = list(PYTHON_EXTENSION_DOMAIN_SUMMARIES.keys())
@@ -1400,6 +1561,7 @@ _TOOL_DOMAIN: Dict[str, str] = {
     "sat_link_get": "卫星链路",
     "sat_link_identify": "卫星链路",
     "sat_link_tuning": "卫星链路",
+    "sat_pass_capture": "卫星链路",
     # 系统设备
     "list_devices": "系统设备",
     "connect": "系统设备",
@@ -1441,6 +1603,18 @@ _TOOL_DOMAIN: Dict[str, str] = {
     "mcp_client_connect": "外部工具",
     "mcp_client_disconnect": "外部工具",
     "mcp_client_call": "外部工具",
+    # 统一观测会话
+    "observation_identify_target": "观测会话",
+    "observation_point_target": "观测会话",
+    "observation_tune_and_record": "观测会话",
+    "observation_decode_product": "观测会话",
+    "phone_sensor_snapshot": "观测会话",
+    "phone_capture_list": "观测会话",
+    "phone_capture_fetch": "观测会话",
+    "headset_send_command": "头显编排",
+    "headset_command_status": "头显编排",
+    "headset_command_history": "头显编排",
+    "headset_latest_pointing": "头显编排",
 }
 
 

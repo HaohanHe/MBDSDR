@@ -262,6 +262,84 @@ def register_sdr_tools(agent):
     from .sat_links import register_tool_registry as _register_sat_link_tools
     _register_sat_link_tools(agent.tool_registry)
 
+    # 过境捕获：纯计划与真实执行分开；没有已连接后端时明确失败。
+    from .pass_capture import plan_pass_capture, run_pass_capture, decode_capture
+
+    def _sat_pass_capture(args):
+        import json as _json
+        action = str(args.get("action", "plan"))
+        try:
+            if action == "plan":
+                plan = plan_pass_capture(
+                    str(args.get("satellite", "")),
+                    args.get("aos_unix"), args.get("los_unix"),
+                    str(args.get("output_dir", "~/.mbdsdr/pass_captures")),
+                    mode=str(args.get("mode", "apt")),
+                    sample_rate_hz=float(args.get("sample_rate_hz", 2_400_000)),
+                    prepare_s=float(args.get("prepare_s", 30)),
+                    post_s=float(args.get("post_s", 5)),
+                    gain_db=(None if args.get("gain_db") is None
+                             else float(args.get("gain_db"))),
+                    link_index=int(args.get("link_index", 0)))
+                return ToolResult(success=True,
+                                  content="过境计划（未触达硬件）：\n" +
+                                  _json.dumps(plan, ensure_ascii=False, indent=2),
+                                  data=plan)
+            if action == "run":
+                # 执行必须显式给站址；不替用户选默认城市或 (0,0)。
+                if args.get("latitude") is None or args.get("longitude") is None:
+                    return ToolResult(success=False,
+                                      content="错误: 执行过境捕获必须显式提供 latitude/longitude")
+                plan = args.get("plan")
+                if not isinstance(plan, dict):
+                    return ToolResult(success=False, content="错误: run 需要 plan 对象")
+                result = run_pass_capture(
+                    plan, mgr, station={"lat": float(args["latitude"]),
+                                        "lon": float(args["longitude"]),
+                                        "alt_km": float(args.get("altitude_km", 0))})
+                return ToolResult(success=bool(result.get("success")),
+                                  content=_json.dumps(result, ensure_ascii=False, indent=2),
+                                  data=result)
+            if action == "decode":
+                plan = args.get("plan")
+                if not isinstance(plan, dict):
+                    return ToolResult(success=False, content="错误: decode 需要 plan 对象")
+                result = decode_capture(plan, args.get("audio_path"))
+                return ToolResult(success=result["decode_status"] == "complete",
+                                  content=_json.dumps(result, ensure_ascii=False, indent=2),
+                                  data=result)
+            return ToolResult(success=False, content="错误: action 只能是 plan/run/decode")
+        except Exception as exc:  # noqa: BLE001 - 工具边界诚实错误信封
+            return ToolResult(success=False,
+                              content=f"过境捕获失败: {exception_code(exc)} {exc}",
+                              data={"error": str(exc), "code": exception_code(exc)})
+
+    agent.tool_registry.register(
+        name="sat_pass_capture",
+        description=(
+            "卫星过境捕获会话：action=plan 生成纯计划（显式 Unix UTC AOS/LOS、"
+            "产物路径、目录频点）；run 对已连接 SDR 执行准备/多普勒跟踪/IQ录制/"
+            "解码/LOS收尾。执行必须显式站址。无硬件明确失败；APT IQ→音频缺口"
+            "和未支持解码明确降级。不会自动连接设备、不发射、不伪造样本。"),
+        parameters={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["plan", "run", "decode"]},
+                "satellite": {"type": "string", "description": "轨道/链路目录星名"},
+                "aos_unix": {"type": "number", "description": "显式 AOS Unix UTC 秒"},
+                "los_unix": {"type": "number", "description": "显式 LOS Unix UTC 秒"},
+                "output_dir": {"type": "string"},
+                "mode": {"type": "string", "enum": ["apt", "sstv", "nfm", "raw", "lrpt"]},
+                "sample_rate_hz": {"type": "number"},
+                "prepare_s": {"type": "number"}, "post_s": {"type": "number"},
+                "gain_db": {"type": "number"}, "link_index": {"type": "integer"},
+                "plan": {"type": "object"}, "audio_path": {"type": "string"},
+                "latitude": {"type": "number"}, "longitude": {"type": "number"},
+                "altitude_km": {"type": "number"},
+            },
+            "required": ["action"]},
+        handler=_sat_pass_capture, category="satellite", write=True)
+
     agent.tool_registry.register(
         name="sdr_plan",
         description="把一个多步任务拆成步骤计划，先写下来再动手。长任务/多工具任务前先调用本工具列步骤，防止执行中途漂移。步骤用短字符串数组传入。",
@@ -2937,6 +3015,11 @@ def register_sdr_tools(agent):
     # rds_decode_groups / rds_extract_ps_rt）
     from .rds_lite import register_rds_tools
     register_rds_tools(agent.tool_registry)
+
+    # 卫星接收会话（选星→指向→接收→诊断）+ SSTV/LNB 工具化。
+    # 纯规划/诊断不触硬件；缺 LNB/天线时按现场设备清单给出降级路径。
+    from .satellite_rx import register_satellite_rx_tools
+    register_satellite_rx_tools(agent.tool_registry, mgr)
 
 
 # ═══════════════════════════════════════════════════════

@@ -193,6 +193,21 @@ def _default_bookmarks() -> List[Bookmark]:
           note="GLONASS L1 FDMA，1602+n*0.5625"),
     ]
 
+    # ---- QO-100（GEO 常驻，非 LEO 过境）----
+    # RF/LO/IF 均从链路目录取值，避免第二份频点事实源。IF 书签只适用于
+    # 明示的 LNB；外部变频器与实际 LO 不准时必须由操作者重新测量。
+    from .sat_links import load_sat_link
+    for link in load_sat_link("qo_100")["links"]:
+        lo = link.get("local_oscillator_hz")
+        if lo is None:
+            continue  # 未知本振不生成貌似可用的 IF 书签
+        lo = float(lo)
+        rf = float(link["freq_hz"])
+        mode = "USB" if link["mode"] == "usb" else "RAW"
+        lib.append(B(link["bookmark"], rf - lo, mode, "卫星",
+                     float(link["bandwidth_hz"]),
+                     note=link["note"] + "；未知参数：" + str(link.get("unknown", {}))))
+
     return lib
 
 

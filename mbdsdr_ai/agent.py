@@ -312,6 +312,25 @@ class MBDSDRAgent:
         # 注册 SDR 专用工具（38个）
         register_sdr_tools(self)
 
+        # 统一观测会话：仅编排现有能力，未注入硬件时各步骤诚实返回不可用。
+        from .observation_session import (ObservationSession, ToolExecutor,
+                                          register_observation_tools)
+        self.observation_session = ObservationSession(self.tool_registry)
+        self.tool_executor = ToolExecutor(self.tool_registry)
+        self.observation_session.executor = self.tool_executor
+        register_observation_tools(self.tool_registry, self.observation_session)
+
+        from .headset_command import HeadsetCommandRegistry
+        from .headset_tools import register_headset_tools
+        self.headset_commands = HeadsetCommandRegistry()
+        self.headset_tools = register_headset_tools(
+            self.tool_registry, self.headset_commands)
+
+        # 手机桥接读侧：传感器快照 / 相机帧列表 / 原图落盘（读网关，不碰硬件）。
+        from .phone_bridge_tools import register_phone_bridge_tools
+        self.phone_bridge_tools = register_phone_bridge_tools(
+            self.tool_registry)
+
         # 注册多模式数字解码（PSK31/RTTY/MFSK/FeldHell，依据公开无线电传标准实现）
         register_fldigi_modes_tools(self.tool_registry)
 
@@ -354,6 +373,11 @@ class MBDSDRAgent:
 
         # 注册天文计算工具（借鉴 Stellarium）
         self._register_astronomy_tools()
+
+        # 天文/定位/指向计算层：星表反查、今晚观测计划、GNSS 朝向、
+        # 云台指向解算、可持续时间基准（全部 tool call 化，输出 JSON）。
+        from mbdsdr_ai.sky_tools import register_sky_layer_tools
+        register_sky_layer_tools(self.tool_registry, agent_ref=self)
 
         # 注册 AMR 自动调制识别工具
         self._register_amr_tools()
