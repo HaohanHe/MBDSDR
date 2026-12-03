@@ -16,6 +16,8 @@ import time
 from datetime import datetime
 from typing import Optional, Dict
 
+from PySide6.QtCore import QRect
+
 logger = logging.getLogger(__name__)
 
 # 状态栏提示时长登记档（唯一口径，见 tests/test_status_message_durations.py）：

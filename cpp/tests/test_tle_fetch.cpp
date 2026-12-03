@@ -47,6 +47,7 @@ class TestTleFetch : public QObject {
     Q_OBJECT
 private slots:
     void epochParsedPure();
+    void noaaDownlinkFrequencies();
     void loopbackFetchCachesAndCounts();
     void offlineFallsBackToCache();
 };
@@ -64,6 +65,14 @@ void TestTleFetch::epochParsedPure() {
     const double d = dsp::TleClient::daysSinceEpoch(ep, ep.addDays(20.0));
     QVERIFY(std::abs(d - 20.0) < 0.01);
     QVERIFY(!dsp::TleClient::parseTleEpoch("garbage").isValid());
+}
+
+void TestTleFetch::noaaDownlinkFrequencies() {
+    QCOMPARE(dsp::TleClient::downlinkHzFor("NOAA 15"), 137.620e6);
+    QCOMPARE(dsp::TleClient::downlinkHzFor("NOAA 18"), 137.9125e6);
+    QCOMPARE(dsp::TleClient::downlinkHzFor("NOAA 19"), 137.100e6);
+    QCOMPARE(dsp::TleClient::downlinkHzFor("noaa-19"), 137.100e6);
+    QCOMPARE(dsp::TleClient::downlinkHzFor("UNKNOWN"), 0.0);
 }
 
 void TestTleFetch::loopbackFetchCachesAndCounts() {

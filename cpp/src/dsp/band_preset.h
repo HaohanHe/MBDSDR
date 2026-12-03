@@ -32,6 +32,11 @@ inline const std::vector<BandPreset>& bandPresets() {
         {"20m 业余", 14.0e6,  14.35e6,  "USB",  2700.0},
         {"2m 业余",  144.0e6, 148.0e6,  "NFM",  12500.0},
         {"70cm 业余",430.0e6, 440.0e6,  "NFM",  12500.0},
+        // QO-100 narrow/wide transponder passbands (AMSAT band plan).
+        // RF presets only: an LNB/downconverter is required for these bands;
+        // its actual LO and resulting IF must be supplied by the operator.
+        {"QO-100 窄带",10489.500e6, 10490.000e6, "USB", 500000.0},
+        {"QO-100 宽带",10491.000e6, 10499.000e6, "RAW", 8000000.0},
     };
     return table;
 }
@@ -55,6 +60,8 @@ inline std::optional<BandPreset> bandPresetByName(const std::string& alias) {
         {"20米", "20m 业余"}, {"20m", "20m 业余"},
         {"2米", "2m 业余"}, {"2m", "2m 业余"},
         {"70厘米", "70cm 业余"}, {"70cm", "70cm 业余"}, {"430", "70cm 业余"},
+        {"qo100窄带", "QO-100 窄带"}, {"qo100nb", "QO-100 窄带"},
+        {"qo100宽带", "QO-100 宽带"}, {"qo100wb", "QO-100 宽带"},
     };
     std::string a;
     a.reserve(alias.size());
