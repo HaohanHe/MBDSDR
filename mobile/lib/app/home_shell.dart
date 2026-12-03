@@ -19,6 +19,7 @@ import '../services/chat_session_store.dart';
 import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/sat_passes_provider.dart';
+import '../services/sensor_gateway_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/connection_status_line.dart';
 import '../widgets/first_run_guide.dart';
@@ -42,6 +43,8 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  AgentPromptRequest? _agentPrompt;
+  int _agentPromptSerial = 0;
 
   /// 当前正在回放的录音（FilePlayer 状态镜像）；无回放/未注入时为 null。
   RecordingMeta? _playing;
@@ -55,6 +58,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _maybeRead<SensorGatewayService>()?.start();
     // 订阅原生回放完成事件，播完即清播放态（未注入 FilePlayer 时静默跳过）。
     _playSub?.cancel();
     final FilePlayer? player = _maybeRead();
@@ -129,7 +133,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.waterfall_chart),
           label: l10n.navSpectrum,
         ),
-        stackIndex: 0
+        stackIndex: 0,
       ),
       (
         item: BottomNavigationBarItem(
@@ -137,7 +141,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.public),
           label: l10n.navSky,
         ),
-        stackIndex: 1
+        stackIndex: 1,
       ),
       (
         item: BottomNavigationBarItem(
@@ -145,7 +149,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.chat_bubble),
           label: l10n.navAi,
         ),
-        stackIndex: 2
+        stackIndex: 2,
       ),
       (
         item: BottomNavigationBarItem(
@@ -153,7 +157,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.fiber_manual_record),
           label: l10n.navRecordings,
         ),
-        stackIndex: 3
+        stackIndex: 3,
       ),
       (
         item: BottomNavigationBarItem(
@@ -161,7 +165,7 @@ class _HomeShellState extends State<HomeShell> {
           activeIcon: const Icon(Icons.settings),
           label: l10n.navSettings,
         ),
-        stackIndex: 5
+        stackIndex: 5,
       ),
     ];
   }
@@ -195,9 +199,9 @@ class _HomeShellState extends State<HomeShell> {
         IconButton(
           icon: const Icon(Icons.help_outline),
           tooltip: l10n.tooltipHelp,
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const HelpPage()),
-          ),
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const HelpPage())),
         ),
         // 「活动记录」入口：窄屏底栏收敛到 5 项后它不在底栏里，从 AppBar 进入
         // （宽屏 Rail 本就有该项，这里作为快捷入口，行为一致）。
@@ -223,6 +227,8 @@ class _HomeShellState extends State<HomeShell> {
         final FilePlayer? player = _maybeRead<FilePlayer>();
         // 多会话存储可选注入：未提供（如导航单测）时 ChatPage 退化为纯内存单会话。
         final ChatSessionStore? chatSessions = _maybeRead<ChatSessionStore>();
+        final SensorGatewayService? sensorGateway =
+            _maybeRead<SensorGatewayService>();
         Station? station;
         if (settings.hasManualStation) {
           station = Station(
@@ -241,8 +247,7 @@ class _HomeShellState extends State<HomeShell> {
               controlHubHost: settings.controlHubHost,
               controlHubPort: settings.controlHubPort,
               bookmarks: settings.bookmarks,
-              onAddBookmark: (name, hz, mode, bw) =>
-                  settings.addBookmark(
+              onAddBookmark: (name, hz, mode, bw) => settings.addBookmark(
                 name: name,
                 frequencyHz: hz,
                 mode: mode,
@@ -260,7 +265,17 @@ class _HomeShellState extends State<HomeShell> {
               },
               onOpenSettings: _openSettings,
             ),
-            SkyPage(manualStation: station, radio: radio),
+            SkyPage(
+              manualStation: station,
+              radio: radio,
+              onRequestAgent: (request) => setState(() {
+                _agentPrompt = AgentPromptRequest(
+                  id: ++_agentPromptSerial,
+                  prompt: request.prompt,
+                );
+                _index = 2;
+              }),
+            ),
             ChatPage(
               isConfigured: settings.apiKey.isNotEmpty,
               // 每次发送时新建 client：闭包实时读取当前 aiManualMode，
@@ -285,6 +300,12 @@ class _HomeShellState extends State<HomeShell> {
               manualMode: settings.aiManualMode,
               onOpenSettings: _openSettings,
               store: chatSessions,
+              agentPrompt: _agentPrompt,
+              onAgentPromptConsumed: (request) {
+                if (_agentPrompt?.id == request.id) {
+                  setState(() => _agentPrompt = null);
+                }
+              },
             ),
             RecordingsPage(
               radio: radio,
@@ -299,7 +320,8 @@ class _HomeShellState extends State<HomeShell> {
                         await player.startFile(
                           path: '${dir.path}/$wav',
                           sampleRate:
-                              meta.sampleRateHz ?? RadioController.audioSampleRateHz,
+                              meta.sampleRateHz ??
+                              RadioController.audioSampleRateHz,
                           channels: meta.channels ?? 1,
                         );
                         if (mounted) setState(() => _playing = meta);
@@ -319,7 +341,11 @@ class _HomeShellState extends State<HomeShell> {
               playing: _playing,
             ),
             const ActivityLogPage(),
-            SettingsPage(settings: settings, radio: radio),
+            SettingsPage(
+              settings: settings,
+              radio: radio,
+              gateway: sensorGateway,
+            ),
           ],
         );
         if (!showGuide) return stack;
@@ -344,7 +370,7 @@ class _HomeShellState extends State<HomeShell> {
         final AppBar appBar = _buildAppBar(l10n);
         final Widget body = _buildBody();
         final List<({BottomNavigationBarItem item, int stackIndex})>
-            barDestinations = _barDestinations(l10n);
+        barDestinations = _barDestinations(l10n);
         if (constraints.maxWidth >= 720) {
           return Scaffold(
             appBar: appBar,
@@ -353,8 +379,7 @@ class _HomeShellState extends State<HomeShell> {
                 NavigationRail(
                   extended: constraints.maxWidth >= 900,
                   selectedIndex: _index,
-                  onDestinationSelected: (int i) =>
-                      setState(() => _index = i),
+                  onDestinationSelected: (int i) => setState(() => _index = i),
                   destinations: _railDestinations(l10n),
                 ),
                 const VerticalDivider(
@@ -373,8 +398,9 @@ class _HomeShellState extends State<HomeShell> {
           bottomNavigationBar: BottomNavigationBar(
             // 底栏位置与 IndexedStack 页下标解耦；当前页不在底栏（活动记录）
             // 时 indexWhere 返回 -1，不高亮任何项。
-            currentIndex:
-                barDestinations.indexWhere((d) => d.stackIndex == _index),
+            currentIndex: barDestinations.indexWhere(
+              (d) => d.stackIndex == _index,
+            ),
             onTap: (int i) =>
                 setState(() => _index = barDestinations[i].stackIndex),
             items: <BottomNavigationBarItem>[

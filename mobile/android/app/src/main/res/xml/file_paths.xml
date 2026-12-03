@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 系统相机输出只写应用 cacheDir/captures，拍完即读回并删除。 -->
+    <cache-path name="captures" path="captures/" />
+</paths>

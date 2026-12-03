@@ -35,10 +35,7 @@ class _UiToolCall {
   String result = '';
   bool done = false;
 
-  _UiToolCall({
-    required this.name,
-    required this.argumentsPreview,
-  });
+  _UiToolCall({required this.name, required this.argumentsPreview});
 }
 
 /// UI 层的一条气泡消息。
@@ -71,12 +68,21 @@ class _UiMessage {
 
   /// 构造一条居中折叠占位说明（不渲染气泡）。
   factory _UiMessage.foldMarker(int foldedTurns) => _UiMessage(
-        role: ChatRole.system,
-        text: '',
-        time: DateTime.now(),
-        isFoldMarker: true,
-        foldedTurns: foldedTurns,
-      );
+    role: ChatRole.system,
+    text: '',
+    time: DateTime.now(),
+    isFoldMarker: true,
+    foldedTurns: foldedTurns,
+  );
+}
+
+/// 外部页面提交给 Agent 的真实文本请求；id 防止重建时重复发送。
+@immutable
+class AgentPromptRequest {
+  const AgentPromptRequest({required this.id, required this.prompt});
+
+  final int id;
+  final String prompt;
 }
 
 class ChatPage extends StatefulWidget {
@@ -87,6 +93,8 @@ class ChatPage extends StatefulWidget {
     this.manualMode = false,
     this.onOpenSettings,
     this.store,
+    this.agentPrompt,
+    this.onAgentPromptConsumed,
   });
 
   /// 每次发送时构造一个新的 AiClient（外壳注入 key / 工具）。
@@ -106,6 +114,10 @@ class ChatPage extends StatefulWidget {
   /// 不渲染会话栏 / 抽屉，不假接磁盘。
   final ChatSessionStore? store;
 
+  /// 天空页等外部入口提交的请求；未配置/忙碌时保留，恢复后发送。
+  final AgentPromptRequest? agentPrompt;
+  final ValueChanged<AgentPromptRequest>? onAgentPromptConsumed;
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -118,11 +130,36 @@ class _ChatPageState extends State<ChatPage> {
 
   StreamSubscription<ChatStreamEvent>? _sub;
   bool _busy = false;
+  int? _handledAgentPromptId;
 
   @override
   void initState() {
     super.initState();
     _loadCurrentSession();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _dispatchAgentPrompt());
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.agentPrompt?.id != widget.agentPrompt?.id) {
+      _dispatchAgentPrompt();
+    }
+  }
+
+  void _dispatchAgentPrompt() {
+    final request = widget.agentPrompt;
+    if (!mounted ||
+        request == null ||
+        request.id == _handledAgentPromptId ||
+        _busy ||
+        !widget.isConfigured) {
+      return;
+    }
+    _handledAgentPromptId = request.id;
+    _controller.text = request.prompt;
+    widget.onAgentPromptConsumed?.call(request);
+    _send();
   }
 
   @override
@@ -146,18 +183,28 @@ class _ChatPageState extends State<ChatPage> {
     _history.clear();
     if (store == null) return;
     for (final SessionLine line in store.currentMessages()) {
-      final ChatRole role = line.role == 'user' ? ChatRole.user : ChatRole.assistant;
+      final ChatRole role = line.role == 'user'
+          ? ChatRole.user
+          : ChatRole.assistant;
       final DateTime time = line.tsMs > 0
           ? DateTime.fromMillisecondsSinceEpoch(line.tsMs)
           : DateTime.fromMillisecondsSinceEpoch(0);
-      final _UiMessage m = _UiMessage(role: role, text: line.content, time: time);
+      final _UiMessage m = _UiMessage(
+        role: role,
+        text: line.content,
+        time: time,
+      );
       // 恢复步骤快照：落盘已是收尾态，running 不会出现在磁盘上；若出现
       // （异常数据）也不渲染成永久旋转的假进度，诚实转为「未收到结果」。
       for (final TaskStep s in line.steps) {
-        m.restoredSteps.add(s.status == TaskStepStatus.running
-            ? TaskStep.interrupted(
-                tool: s.tool, argumentsPreview: s.argumentsPreview)
-            : s);
+        m.restoredSteps.add(
+          s.status == TaskStepStatus.running
+              ? TaskStep.interrupted(
+                  tool: s.tool,
+                  argumentsPreview: s.argumentsPreview,
+                )
+              : s,
+        );
       }
       _messages.add(m);
       _history.add(ChatMessage(role: role, content: line.content, time: time));
@@ -249,7 +296,10 @@ class _ChatPageState extends State<ChatPage> {
       _history
         ..clear()
         ..addAll(c.messages);
-      _messages.insert(_foldMarkerInsertIndex(), _UiMessage.foldMarker(c.compressedUserTurns));
+      _messages.insert(
+        _foldMarkerInsertIndex(),
+        _UiMessage.foldMarker(c.compressedUserTurns),
+      );
     });
     _scrollToBottom();
   }
@@ -290,8 +340,9 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
     if (target == null) return;
-    final TextEditingController controller =
-        TextEditingController(text: target.title);
+    final TextEditingController controller = TextEditingController(
+      text: target.title,
+    );
     final String? newTitle = await showDialog<String>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -314,8 +365,7 @@ class _ChatPageState extends State<ChatPage> {
             child: Text(l10n.chatCancel),
           ),
           FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text),
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
             child: Text(l10n.chatSave),
           ),
         ],
@@ -359,11 +409,7 @@ class _ChatPageState extends State<ChatPage> {
 
     setState(() {
       _messages.add(userMsg);
-      _history.add(ChatMessage(
-        role: ChatRole.user,
-        content: text,
-        time: now,
-      ));
+      _history.add(ChatMessage(role: ChatRole.user, content: text, time: now));
       _persistUserLine(text, now);
       _messages.add(assistantMsg);
       _busy = true;
@@ -372,45 +418,50 @@ class _ChatPageState extends State<ChatPage> {
     _scrollToBottom();
 
     final AiClient client = widget.clientFactory();
-    _sub = client.complete(history: List<ChatMessage>.from(_history)).listen(
-      (ChatStreamEvent event) {
-        if (!mounted) return;
-        setState(() => _handleEvent(event, assistantMsg));
-        _scrollToBottom();
-      },
-      onError: (Object e) {
-        if (!mounted) return;
-        setState(() {
-          assistantMsg.streaming = false;
-          assistantMsg.error = _errText(e);
-          // 错误保留已流式内容：不擦除 partial，把它固化到存储。
-          _finalizeAssistantOnError(assistantMsg);
-          _busy = false;
-        });
-      },
-      onDone: () {
-        if (!mounted) return;
-        setState(() {
-          assistantMsg.streaming = false;
-          // 正常收尾才把 assistant 行固化；且仅一次（onDone 只触发一次）。
-          // 纯工具轮（有步骤、无正文）也固化——步骤快照不能随重启丢失；
-          // 空正文不进上送上下文（无信息量）。
-          if (assistantMsg.error == null &&
-              (assistantMsg.text.isNotEmpty ||
-                  assistantMsg.toolCalls.isNotEmpty)) {
-            if (assistantMsg.text.isNotEmpty) {
-              _history.add(ChatMessage(
-                role: ChatRole.assistant,
-                content: assistantMsg.text,
-                time: assistantMsg.time,
-              ));
-            }
-            _persistAssistantLine(assistantMsg, incomplete: false);
-          }
-          _busy = false;
-        });
-      },
-    );
+    _sub = client
+        .complete(history: List<ChatMessage>.from(_history))
+        .listen(
+          (ChatStreamEvent event) {
+            if (!mounted) return;
+            setState(() => _handleEvent(event, assistantMsg));
+            _scrollToBottom();
+          },
+          onError: (Object e) {
+            if (!mounted) return;
+            setState(() {
+              assistantMsg.streaming = false;
+              assistantMsg.error = _errText(e);
+              // 错误保留已流式内容：不擦除 partial，把它固化到存储。
+              _finalizeAssistantOnError(assistantMsg);
+              _busy = false;
+            });
+          },
+          onDone: () {
+            if (!mounted) return;
+            setState(() {
+              assistantMsg.streaming = false;
+              // 正常收尾才把 assistant 行固化；且仅一次（onDone 只触发一次）。
+              // 纯工具轮（有步骤、无正文）也固化——步骤快照不能随重启丢失；
+              // 空正文不进上送上下文（无信息量）。
+              if (assistantMsg.error == null &&
+                  (assistantMsg.text.isNotEmpty ||
+                      assistantMsg.toolCalls.isNotEmpty)) {
+                if (assistantMsg.text.isNotEmpty) {
+                  _history.add(
+                    ChatMessage(
+                      role: ChatRole.assistant,
+                      content: assistantMsg.text,
+                      time: assistantMsg.time,
+                    ),
+                  );
+                }
+                _persistAssistantLine(assistantMsg, incomplete: false);
+              }
+              _busy = false;
+            });
+            _dispatchAgentPrompt();
+          },
+        );
   }
 
   Future<void> _retry() async {
@@ -437,41 +488,45 @@ class _ChatPageState extends State<ChatPage> {
     _scrollToBottom();
 
     final AiClient client = widget.clientFactory();
-    _sub = client.complete(history: List<ChatMessage>.from(_history)).listen(
-      (ChatStreamEvent event) {
-        if (!mounted) return;
-        setState(() => _handleEvent(event, failed));
-        _scrollToBottom();
-      },
-      onError: (Object e) {
-        if (!mounted) return;
-        setState(() {
-          failed.streaming = false;
-          failed.error = _errText(e);
-          _finalizeAssistantOnError(failed);
-          _busy = false;
-        });
-      },
-      onDone: () {
-        if (!mounted) return;
-        setState(() {
-          failed.streaming = false;
-          // 与 _send.onDone 同规则：正文或工具步骤任一非空即固化。
-          if (failed.error == null &&
-              (failed.text.isNotEmpty || failed.toolCalls.isNotEmpty)) {
-            if (failed.text.isNotEmpty) {
-              _history.add(ChatMessage(
-                role: ChatRole.assistant,
-                content: failed.text,
-                time: failed.time,
-              ));
-            }
-            _persistAssistantLine(failed, incomplete: false);
-          }
-          _busy = false;
-        });
-      },
-    );
+    _sub = client
+        .complete(history: List<ChatMessage>.from(_history))
+        .listen(
+          (ChatStreamEvent event) {
+            if (!mounted) return;
+            setState(() => _handleEvent(event, failed));
+            _scrollToBottom();
+          },
+          onError: (Object e) {
+            if (!mounted) return;
+            setState(() {
+              failed.streaming = false;
+              failed.error = _errText(e);
+              _finalizeAssistantOnError(failed);
+              _busy = false;
+            });
+          },
+          onDone: () {
+            if (!mounted) return;
+            setState(() {
+              failed.streaming = false;
+              // 与 _send.onDone 同规则：正文或工具步骤任一非空即固化。
+              if (failed.error == null &&
+                  (failed.text.isNotEmpty || failed.toolCalls.isNotEmpty)) {
+                if (failed.text.isNotEmpty) {
+                  _history.add(
+                    ChatMessage(
+                      role: ChatRole.assistant,
+                      content: failed.text,
+                      time: failed.time,
+                    ),
+                  );
+                }
+                _persistAssistantLine(failed, incomplete: false);
+              }
+              _busy = false;
+            });
+          },
+        );
   }
 
   // ------------------------------------------------------------- 持久化缝
@@ -481,18 +536,22 @@ class _ChatPageState extends State<ChatPage> {
   /// 那会让恢复后的 chip 永久旋转假进度；用 [TaskStep.interrupted] 落为
   /// 「未收到结果」失败态，绝不臆造执行结果。
   List<TaskStep> _stepsForPersist(_UiMessage m) {
-    return m.toolCalls.map((_UiToolCall c) {
-      final TaskStep step = TaskStep.fromCall(
-        tool: c.name,
-        argumentsPreview: c.argumentsPreview,
-        done: c.done,
-        result: c.result,
-      );
-      return step.status == TaskStepStatus.running
-          ? TaskStep.interrupted(
-              tool: c.name, argumentsPreview: c.argumentsPreview)
-          : step;
-    }).toList(growable: false);
+    return m.toolCalls
+        .map((_UiToolCall c) {
+          final TaskStep step = TaskStep.fromCall(
+            tool: c.name,
+            argumentsPreview: c.argumentsPreview,
+            done: c.done,
+            result: c.result,
+          );
+          return step.status == TaskStepStatus.running
+              ? TaskStep.interrupted(
+                  tool: c.name,
+                  argumentsPreview: c.argumentsPreview,
+                )
+              : step;
+        })
+        .toList(growable: false);
   }
 
   /// 落盘一条 user 行，并把当前会话标记为「流式回复进行中」。
@@ -553,7 +612,10 @@ class _ChatPageState extends State<ChatPage> {
     switch (event) {
       case ChatTextEvent(:final String delta):
         assistantMsg.text += delta;
-      case ToolCallStartedEvent(:final String name, :final String argumentsPreview):
+      case ToolCallStartedEvent(
+        :final String name,
+        :final String argumentsPreview,
+      ):
         assistantMsg.toolCalls.add(
           _UiToolCall(name: name, argumentsPreview: argumentsPreview),
         );
@@ -569,10 +631,10 @@ class _ChatPageState extends State<ChatPage> {
       case AssistantTurnDoneEvent():
         assistantMsg.streaming = false;
       case ContextCompactedEvent(
-          :final int compressedUserTurns,
-          :final int charsUsed,
-          :final int budgetChars,
-        ):
+        :final int compressedUserTurns,
+        :final int charsUsed,
+        :final int budgetChars,
+      ):
         // 自动压缩真实发生：与手动压缩共用统一纯函数出文案，弹一次瞬态提示。
         // 不动 _history 本体（下一次 send 仍按阈值自动折）；这里只做可观测告知。
         ScaffoldMessenger.of(context).showSnackBar(
@@ -629,8 +691,7 @@ class _ChatPageState extends State<ChatPage> {
             Expanded(child: _buildList()),
             if (widget.manualMode) _buildModeStrip(),
             // 任务模板入口：空闲时显示；点击仅把可编辑草稿填入输入框，不自动发送。
-            if (!_busy)
-              TaskTemplatesBar(onSelect: _onPickTemplate),
+            if (!_busy) TaskTemplatesBar(onSelect: _onPickTemplate),
             _buildInputBar(),
           ],
         ),
@@ -675,8 +736,11 @@ class _ChatPageState extends State<ChatPage> {
           // 无历史 / 未达压缩门槛 → 禁用 + 诚实 tooltip（不渲染假动作）。
           IconButton(
             icon: const Icon(Icons.unfold_less_outlined),
-            tooltip: _compactTooltip(l10n,
-                isEmpty: historyEmpty, canCompact: plan.canCompact),
+            tooltip: _compactTooltip(
+              l10n,
+              isEmpty: historyEmpty,
+              canCompact: plan.canCompact,
+            ),
             color: plan.canCompact
                 ? AppTokens.accent
                 : AppTokens.textAt(AppTokens.textAlphaFaint),
@@ -688,9 +752,7 @@ class _ChatPageState extends State<ChatPage> {
             tooltip: l10n.chatToolsTooltip,
             color: AppTokens.textSecondary,
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const ToolsCatalogPage(),
-              ),
+              MaterialPageRoute<void>(builder: (_) => const ToolsCatalogPage()),
             ),
           ),
           IconButton(
@@ -748,7 +810,9 @@ class _ChatPageState extends State<ChatPage> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTokens.body.copyWith(
-                        color: selected ? AppTokens.selectedText : AppTokens.textPrimary,
+                        color: selected
+                            ? AppTokens.selectedText
+                            : AppTokens.textPrimary,
                       ),
                     ),
                     subtitle: s.incomplete
@@ -768,8 +832,9 @@ class _ChatPageState extends State<ChatPage> {
                           icon: const Icon(Icons.drive_file_rename_outline),
                           tooltip: l10n.chatRenameTooltip,
                           color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-                          onPressed:
-                              _busy ? null : () => _renameSession(context, s.id),
+                          onPressed: _busy
+                              ? null
+                              : () => _renameSession(context, s.id),
                         ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline),
@@ -779,10 +844,12 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                       ],
                     ),
-                    onTap: _busy ? null : () {
-                      Navigator.of(context).pop();
-                      _switchSession(s.id);
-                    },
+                    onTap: _busy
+                        ? null
+                        : () {
+                            Navigator.of(context).pop();
+                            _switchSession(s.id);
+                          },
                   );
                 },
               ),
@@ -803,9 +870,7 @@ class _ChatPageState extends State<ChatPage> {
         vertical: AppTokens.spacingS,
       ),
       decoration: const BoxDecoration(
-        border: Border(
-          top: BorderSide(color: AppTokens.cardEdge),
-        ),
+        border: Border(top: BorderSide(color: AppTokens.cardEdge)),
       ),
       child: Text(
         l10n.chatManualModeStrip,
@@ -844,8 +909,9 @@ class _ChatPageState extends State<ChatPage> {
       return Center(
         child: Text(
           l10n.chatEmptyTitle,
-          style: AppTokens.auxiliary
-              .copyWith(color: AppTokens.textAt(AppTokens.textAlphaTertiary)),
+          style: AppTokens.auxiliary.copyWith(
+            color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+          ),
         ),
       );
     }
@@ -863,12 +929,14 @@ class _ChatPageState extends State<ChatPage> {
   List<TaskStep> _stepsForDisplay(_UiMessage m) {
     if (m.toolCalls.isNotEmpty) {
       return m.toolCalls
-          .map((_UiToolCall c) => TaskStep.fromCall(
-                tool: c.name,
-                argumentsPreview: c.argumentsPreview,
-                done: c.done,
-                result: c.result,
-              ))
+          .map(
+            (_UiToolCall c) => TaskStep.fromCall(
+              tool: c.name,
+              argumentsPreview: c.argumentsPreview,
+              done: c.done,
+              result: c.result,
+            ),
+          )
           .toList(growable: false);
     }
     return m.restoredSteps;
@@ -929,21 +997,21 @@ class _ChatPageState extends State<ChatPage> {
             else if (isUser)
               SelectableText(m.text, style: AppTokens.body)
             else ...<Widget>[
-                if (_stepsForDisplay(m).isNotEmpty)
-                  TaskProgressView(steps: _stepsForDisplay(m)),
-                SelectableText.rich(
-                  TextSpan(
-                    children: <InlineSpan>[
-                      TextSpan(text: m.text, style: AppTokens.body),
-                      if (m.streaming && m.text.isNotEmpty)
-                        TextSpan(
-                          text: ' ▋',
-                          style: AppTokens.body.copyWith(color: AppTokens.accent),
-                        ),
-                    ],
-                  ),
+              if (_stepsForDisplay(m).isNotEmpty)
+                TaskProgressView(steps: _stepsForDisplay(m)),
+              SelectableText.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    TextSpan(text: m.text, style: AppTokens.body),
+                    if (m.streaming && m.text.isNotEmpty)
+                      TextSpan(
+                        text: ' ▋',
+                        style: AppTokens.body.copyWith(color: AppTokens.accent),
+                      ),
+                  ],
                 ),
-              ],
+              ),
+            ],
             const SizedBox(height: AppTokens.spacingS),
             Text(
               _formatTime(m.time),
@@ -975,8 +1043,11 @@ class _ChatPageState extends State<ChatPage> {
         ],
         Row(
           children: <Widget>[
-            const Icon(Icons.error_outline,
-                size: AppTokens.iconSizeInline, color: AppTokens.danger),
+            const Icon(
+              Icons.error_outline,
+              size: AppTokens.iconSizeInline,
+              color: AppTokens.danger,
+            ),
             const SizedBox(width: AppTokens.spacingS),
             Expanded(
               child: Text(
@@ -1013,9 +1084,7 @@ class _ChatPageState extends State<ChatPage> {
       padding: const EdgeInsets.all(AppTokens.spacingM),
       decoration: const BoxDecoration(
         color: AppTokens.bgBar,
-        border: Border(
-          top: BorderSide(color: AppTokens.cardEdge),
-        ),
+        border: Border(top: BorderSide(color: AppTokens.cardEdge)),
       ),
       child: SafeArea(
         top: false,
@@ -1024,7 +1093,9 @@ class _ChatPageState extends State<ChatPage> {
           children: <Widget>[
             Expanded(
               child: Container(
-                constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
+                constraints: const BoxConstraints(
+                  minHeight: AppTokens.touchMin,
+                ),
                 decoration: AppTokens.cardDecoration(),
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppTokens.spacingM,
@@ -1050,7 +1121,10 @@ class _ChatPageState extends State<ChatPage> {
             ),
             const SizedBox(width: AppTokens.spacingM),
             IconButton(
-              onPressed: (widget.isConfigured && !_busy && _controller.text.trim().isNotEmpty)
+              onPressed:
+                  (widget.isConfigured &&
+                      !_busy &&
+                      _controller.text.trim().isNotEmpty)
                   ? () => unawaited(_send())
                   : null,
               icon: const Icon(Icons.send),

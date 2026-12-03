@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/radio_controller.dart';
+import '../services/sensor_gateway_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/device_info_card.dart';
 
@@ -15,7 +16,15 @@ import '../widgets/device_info_card.dart';
 // ============================================================================
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({required this.settings, required this.radio, super.key});
+  const SettingsPage({
+    required this.settings,
+    required this.radio,
+    this.gateway,
+    super.key,
+  });
+
+  /// 应用级上报服务；未注入（纯设置页测试）时配对按钮明确不可用。
+  final SensorGatewayService? gateway;
 
   final SettingsService settings;
 
@@ -31,6 +40,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _portCtrl;
   late final TextEditingController _chHostCtrl;
   late final TextEditingController _chPortCtrl;
+  late final TextEditingController _gatewayUrlCtrl;
+  late final TextEditingController _pairCodeCtrl;
   late final TextEditingController _keyCtrl;
   late final TextEditingController _modelCtrl;
   late final TextEditingController _latCtrl;
@@ -40,6 +51,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscureKey = true;
   bool _keyMasked = true;
   bool _locating = false;
+  bool _pairing = false;
+  String? _gatewayLocalError;
 
   String get _apiKey => widget.settings.apiKey;
 
@@ -57,6 +70,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _portCtrl = TextEditingController(text: '${s.rtlPort}');
     _chHostCtrl = TextEditingController(text: s.controlHubHost);
     _chPortCtrl = TextEditingController(text: '${s.controlHubPort}');
+    _gatewayUrlCtrl = TextEditingController(text: s.deviceGatewayBaseUrl);
+    _pairCodeCtrl = TextEditingController();
     _keyCtrl = TextEditingController(text: _masked(s.apiKey));
     _modelCtrl = TextEditingController(text: s.apiModel);
     _latCtrl = TextEditingController(text: _d2s(s.stationLat));
@@ -70,6 +85,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _portCtrl.dispose();
     _chHostCtrl.dispose();
     _chPortCtrl.dispose();
+    _gatewayUrlCtrl.dispose();
+    _pairCodeCtrl.dispose();
     _keyCtrl.dispose();
     _modelCtrl.dispose();
     _latCtrl.dispose();
@@ -82,7 +99,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   static String _trimDouble(double v) {
     final String s = v.toString();
-    return s.contains('.') ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '') : s;
+    return s.contains('.')
+        ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+        : s;
   }
 
   void _toast(String message, {bool error = false}) {
@@ -259,9 +278,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     return Row(
       children: <Widget>[
-        Expanded(
-          child: Text(l10n.settingsMute, style: AppTokens.body),
-        ),
+        Expanded(child: Text(l10n.settingsMute, style: AppTokens.body)),
         Switch(
           value: s.muted,
           onChanged: (bool v) => setState(() => s.muted = v),
@@ -315,6 +332,109 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _pair() async {
+    final gateway = widget.gateway;
+    if (gateway == null || _pairing) return;
+    setState(() {
+      _pairing = true;
+      _gatewayLocalError = null;
+    });
+    // 配对码仅留在内存输入框；不写设置、不记日志。
+    await gateway.pair(_pairCodeCtrl.text);
+    if (!mounted) return;
+    setState(() => _pairing = false);
+    if (gateway.status != SensorGatewayStatus.retrying) {
+      _pairCodeCtrl.clear();
+    }
+  }
+
+  Widget _gatewaySection() {
+    final SettingsService s = widget.settings;
+    final SensorGatewayService? gateway = widget.gateway;
+    final status = gateway?.status;
+    final String statusText = switch (status) {
+      SensorGatewayStatus.pairing => '正在向电脑配对…',
+      SensorGatewayStatus.paired => gateway!.isPaired ? '已配对，等待传感器样本' : '未配对',
+      SensorGatewayStatus.uploading => '正在上报 IMU / 位姿',
+      SensorGatewayStatus.retrying => '连接失败，等待重试',
+      _ => s.deviceGatewayToken.isEmpty ? '未配对，不上报' : '已保存配对，等待启动上报',
+    };
+    final String? error = _gatewayLocalError ?? gateway?.error;
+    return _section(
+      title: '电脑 DeviceGateway（Wi-Fi）',
+      children: <Widget>[
+        TextField(
+          controller: _gatewayUrlCtrl,
+          decoration: const InputDecoration(
+            labelText: '网关地址',
+            hintText: 'http://192.168.1.20:8080',
+            prefixIcon: Icon(Icons.wifi_tethering),
+          ),
+          keyboardType: TextInputType.url,
+          onSubmitted: (_) => s.deviceGatewayBaseUrl = _gatewayUrlCtrl.text,
+        ),
+        const SizedBox(height: AppTokens.spacingS),
+        const Text(
+          '填电脑在局域网中的 HTTP 地址；配对 token 只保存在系统安全存储。',
+          style: AppTokens.auxiliary,
+        ),
+        const SizedBox(height: AppTokens.spacingM),
+        const Text('设备角色', style: AppTokens.body),
+        Wrap(
+          spacing: AppTokens.spacingM,
+          children: <Widget>[
+            for (final role in kDeviceGatewayRoles)
+              ChoiceChip(
+                label: Text(role == 'lens' ? 'lens（镜头侧）' : 'eyepiece（目镜侧）'),
+                selected: s.deviceGatewayRole == role,
+                onSelected: (_) => s.deviceGatewayRole = role,
+              ),
+          ],
+        ),
+        const SizedBox(height: AppTokens.spacingM),
+        TextField(
+          controller: _pairCodeCtrl,
+          decoration: const InputDecoration(
+            labelText: '配对码',
+            hintText: '仅本次使用，不保存',
+            prefixIcon: Icon(Icons.pin_outlined),
+          ),
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          onSubmitted: (_) => _pair(),
+        ),
+        const SizedBox(height: AppTokens.spacingM),
+        FilledButton.icon(
+          onPressed: _pairing || gateway == null ? null : _pair,
+          icon: _pairing
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.link),
+          label: Text(_pairing ? '正在配对…' : '配对'),
+        ),
+        const SizedBox(height: AppTokens.spacingM),
+        Text('配对凭证：${s.deviceGatewayTokenMasked}', style: AppTokens.body),
+        Text(
+          '设备 ID：${s.deviceGatewayDeviceId.isEmpty ? '—' : s.deviceGatewayDeviceId}',
+          style: AppTokens.auxiliary,
+        ),
+        const SizedBox(height: AppTokens.spacingS),
+        Text(statusText, style: AppTokens.body),
+        if (gateway == null)
+          const Text('上报服务未注入，当前只能编辑设置。', style: AppTokens.auxiliary),
+        if (error != null)
+          Text(
+            error,
+            style: AppTokens.auxiliary.copyWith(color: AppTokens.danger),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
@@ -349,10 +469,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onSubmitted: (_) => _savePort(),
             ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsRtlRunHint,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsRtlRunHint, style: AppTokens.auxiliary),
           ],
         ),
 
@@ -387,11 +504,16 @@ class _SettingsPageState extends State<SettingsPage> {
               onSubmitted: (_) => _saveControlHubPort(),
             ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsChHelp,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsChHelp, style: AppTokens.auxiliary),
           ],
+        ),
+
+        ListenableBuilder(
+          listenable: Listenable.merge(<Listenable>[
+            widget.settings,
+            if (widget.gateway != null) widget.gateway!,
+          ]),
+          builder: (BuildContext context, _) => _gatewaySection(),
         ),
 
         // ---------------------------------------------------- 设备信息（真实回读）
@@ -416,10 +538,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: AppTokens.spacingS),
             _muteSwitch(widget.settings),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsAudioHelp,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsAudioHelp, style: AppTokens.auxiliary),
           ],
         ),
 
@@ -435,9 +554,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 hintText: l10n.settingsApiKeyHint,
                 prefixIcon: const Icon(Icons.key_outlined),
                 suffixIcon: IconButton(
-                  tooltip: _obscureKey ? l10n.settingsKeyShow : l10n.settingsKeyHide,
+                  tooltip: _obscureKey
+                      ? l10n.settingsKeyShow
+                      : l10n.settingsKeyHide,
                   icon: Icon(
-                    _obscureKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    _obscureKey
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
                   ),
                   onPressed: () => setState(() => _obscureKey = !_obscureKey),
                 ),
@@ -455,10 +578,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onSubmitted: (_) => _saveApiKey(),
             ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsKeySecurityNote,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsKeySecurityNote, style: AppTokens.auxiliary),
             const SizedBox(height: AppTokens.spacingM),
             TextField(
               controller: _modelCtrl,
@@ -512,7 +632,9 @@ class _SettingsPageState extends State<SettingsPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.my_location),
-                  label: Text(_locating ? l10n.settingsLocating : l10n.settingsLocate),
+                  label: Text(
+                    _locating ? l10n.settingsLocating : l10n.settingsLocate,
+                  ),
                 ),
               ],
             ),
@@ -520,25 +642,49 @@ class _SettingsPageState extends State<SettingsPage> {
             TextField(
               controller: _latCtrl,
               decoration: InputDecoration(labelText: l10n.settingsLatLabel),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onEditingComplete: () => _saveCoordinate(_latCtrl, (double? v) => widget.settings.stationLat = v),
-              onSubmitted: (_) => _saveCoordinate(_latCtrl, (double? v) => widget.settings.stationLat = v),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onEditingComplete: () => _saveCoordinate(
+                _latCtrl,
+                (double? v) => widget.settings.stationLat = v,
+              ),
+              onSubmitted: (_) => _saveCoordinate(
+                _latCtrl,
+                (double? v) => widget.settings.stationLat = v,
+              ),
             ),
             const SizedBox(height: AppTokens.spacingM),
             TextField(
               controller: _lonCtrl,
               decoration: InputDecoration(labelText: l10n.settingsLonLabel),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onEditingComplete: () => _saveCoordinate(_lonCtrl, (double? v) => widget.settings.stationLon = v),
-              onSubmitted: (_) => _saveCoordinate(_lonCtrl, (double? v) => widget.settings.stationLon = v),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onEditingComplete: () => _saveCoordinate(
+                _lonCtrl,
+                (double? v) => widget.settings.stationLon = v,
+              ),
+              onSubmitted: (_) => _saveCoordinate(
+                _lonCtrl,
+                (double? v) => widget.settings.stationLon = v,
+              ),
             ),
             const SizedBox(height: AppTokens.spacingM),
             TextField(
               controller: _altCtrl,
               decoration: InputDecoration(labelText: l10n.settingsAltLabel),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onEditingComplete: () => _saveCoordinate(_altCtrl, (double? v) => widget.settings.stationAlt = v),
-              onSubmitted: (_) => _saveCoordinate(_altCtrl, (double? v) => widget.settings.stationAlt = v),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onEditingComplete: () => _saveCoordinate(
+                _altCtrl,
+                (double? v) => widget.settings.stationAlt = v,
+              ),
+              onSubmitted: (_) => _saveCoordinate(
+                _altCtrl,
+                (double? v) => widget.settings.stationAlt = v,
+              ),
             ),
             const SizedBox(height: AppTokens.spacingS),
             Text(_coordinateText(l10n), style: AppTokens.auxiliary),

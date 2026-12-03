@@ -32,6 +32,7 @@ class MainActivity : FlutterActivity() {
 
     private val AUDIO_CHANNEL = "mbdsdr/audio"
     private val USB_SERIAL_CHANNEL = "mbdsdr/usb_serial"
+    private val CAMERA_CHANNEL = "mbdsdr/camera"
     companion object {
         const val ACTION_USB_PERMISSION = "mbdsdr.app.USB_PERMISSION"
     }
@@ -40,6 +41,7 @@ class MainActivity : FlutterActivity() {
     private lateinit var usbChannel: MethodChannel
     private lateinit var audioEngine: AudioEngine
     private var usb: UsbSerialHost? = null
+    private lateinit var cameraCapture: CameraCapture
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -107,6 +109,31 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // ---- mbdsdr/camera：系统相机拍照 → 缩放/重编码/摘要 ----
+        cameraCapture = CameraCapture(this)
+        val cameraChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, CAMERA_CHANNEL
+        )
+        cameraChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "capture" -> cameraCapture.capture(
+                    call.argument<Int>("maxDimension") ?: 1600,
+                    call.argument<Int>("jpegQuality") ?: 85,
+                    result,
+                )
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (::cameraCapture.isInitialized &&
+            cameraCapture.onActivityResult(requestCode, resultCode)
+        ) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 }
 

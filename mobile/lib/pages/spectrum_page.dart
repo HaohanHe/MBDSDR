@@ -702,7 +702,7 @@ class _ControlPanel extends StatelessWidget {
                   child: Center(
                     widthFactor: 1.0,
                     child: Text(
-                      '${(controller.freqHz / 1e6).toStringAsFixed(6)} MHz',
+                      '${(controller.freqHz / 1e6).toStringAsFixed(4)} MHz',
                       style: AppTokens.freqReadout,
                     ),
                   ),
@@ -761,9 +761,9 @@ class _ControlPanel extends StatelessWidget {
                     // 绝不用 AppTokens.sampleRatesHz 之类的本地常量兜底。
                     final options = controller.sampleRateOptionsHz;
                     if (options == null || options.isEmpty) {
-                      return const DropdownButton<double>(
-                        items: <DropdownMenuItem<double>>[],
-                        hint: Text('未知（设备未报告采样率范围）'),
+                      return DropdownButton<double>(
+                        items: const <DropdownMenuItem<double>>[],
+                        hint: const Text('未知（设备未报告采样率范围）'),
                         isExpanded: true,
                         onChanged: null,
                       );

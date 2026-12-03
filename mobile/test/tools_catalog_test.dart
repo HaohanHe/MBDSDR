@@ -12,8 +12,16 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/app/ai_tools.dart';
 import 'package:mbdsdr_mobile/app/tool_catalog.dart';
 import 'package:mbdsdr_mobile/pages/tools_catalog_page.dart';
+import 'package:mbdsdr_mobile/services/radio_controller.dart';
+
+class _UnusedRadio implements RadioApi {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('目录测试只读取工具名');
+}
 
 void main() {
   test('桌面目录恰为 90 条、名称唯一、说明非空', () {
@@ -24,6 +32,24 @@ void main() {
       expect(e.name, isNotEmpty);
       expect(e.description, isNotEmpty);
     }
+  });
+
+  test('目录标注与真实注册工具一致，不把桌面连接工具冒充移动端能力', () {
+    final registered = buildRadioTools(
+      _UnusedRadio(),
+    ).map((t) => t.name).toSet();
+    final desktop = kDesktopToolCatalog.map((e) => e.name).toSet();
+    expect(kMobileImplementedToolNames, registered.intersection(desktop));
+    expect(kMobileOnlyToolNames, registered.difference(desktop));
+    expect(
+      kMobileImplementedToolNames.intersection(kMobileOnlyToolNames),
+      isEmpty,
+    );
+    expect(registered.contains('connect_network_source'), isFalse);
+    expect(
+      kMobileImplementedToolNames.contains('connect_network_source'),
+      isFalse,
+    );
   });
 
   test('已接入子集是桌面目录的子集，不含名字拼写错误', () {
@@ -62,13 +88,19 @@ void main() {
       of: find.text('tune_frequency'),
       matching: find.byType(ListTile),
     );
-    expect(find.descendant(of: tuneTile, matching: find.text('桌面端提供')),
-        findsOneWidget);
-    expect(find.descendant(of: tuneTile, matching: find.text('移动端未接入')),
-        findsOneWidget);
     expect(
-        find.descendant(of: tuneTile, matching: find.text('已接入')), findsNothing,
-        reason: '未接入条目不得标「已接入」');
+      find.descendant(of: tuneTile, matching: find.text('桌面端提供')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tuneTile, matching: find.text('移动端未接入')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tuneTile, matching: find.text('已接入')),
+      findsNothing,
+      reason: '未接入条目不得标「已接入」',
+    );
 
     // 已接入条目（set_mode）：标「已接入」，不带缺口标注。
     final Finder modeTile = find.ancestor(
@@ -76,9 +108,13 @@ void main() {
       matching: find.byType(ListTile),
     );
     expect(
-        find.descendant(of: modeTile, matching: find.text('已接入')), findsOneWidget);
-    expect(find.descendant(of: modeTile, matching: find.text('桌面端提供')),
-        findsNothing);
+      find.descendant(of: modeTile, matching: find.text('已接入')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: modeTile, matching: find.text('桌面端提供')),
+      findsNothing,
+    );
 
     // read/write 属性标记与接入状态并存（列宽两层，不互相顶替）。
     expect(find.text('read'), findsWidgets);

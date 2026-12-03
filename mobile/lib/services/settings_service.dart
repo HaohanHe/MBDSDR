@@ -97,7 +97,7 @@ class SharedPreferencesKvStore implements KvStore {
 /// flutter_secure_storage 上的 SecureStore 实现。
 class FlutterSecureStorageStore implements SecureStore {
   FlutterSecureStorageStore([FlutterSecureStorage? storage])
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
 
@@ -131,6 +131,13 @@ const String _kRtlPort = 'rtlPort';
 const String _kControlHubHost = 'controlHubHost';
 const String _kControlHubPort = 'controlHubPort';
 
+// DeviceGateway 配对与上报：地址/设备 ID/角色进普通 KV，token 只进安全存储。
+const String _kGatewayBaseUrl = 'deviceGatewayBaseUrl';
+const String _kGatewayToken = 'deviceGatewayToken';
+const String _kGatewayDeviceId = 'deviceGatewayDeviceId';
+const String _kGatewayRole = 'deviceGatewayRole';
+const List<String> kDeviceGatewayRoles = <String>['lens', 'eyepiece'];
+
 /// 桌面 ControlHub HTTP 默认主机（与桌面端回环绑定一致）。
 const String kDefaultControlHubHost = '127.0.0.1';
 
@@ -162,6 +169,7 @@ const List<String> kSupportedUiLocales = <String>['zh', 'en', 'ja'];
 
 /// 默认 UI 语言：简体中文（源语言，现行为不变）。
 const String kDefaultUiLocale = 'zh';
+
 /// AI 助手运行模式：是否处于「手动模式」。
 ///   * false（默认）= AI 接管：AI 的调谐/模式/增益等动作真正执行；
 ///   * true        = 手动：AI 仍可对话，但工具动作仅记录不执行。
@@ -207,8 +215,8 @@ const String _kDemodWfm = 'wfm';
 /// 应用设置：读写即持久化，UI 通过 ChangeNotifier 订阅。
 class SettingsService extends ChangeNotifier {
   SettingsService({required KvStore kv, required SecureStore secure})
-      : _kv = kv,
-        _secure = secure;
+    : _kv = kv,
+      _secure = secure;
 
   final KvStore _kv;
   final SecureStore _secure;
@@ -217,6 +225,10 @@ class SettingsService extends ChangeNotifier {
   int _rtlPort = 1234;
   String _controlHubHost = kDefaultControlHubHost;
   int _controlHubPort = kDefaultControlHubPort;
+  String _gatewayBaseUrl = '';
+  String _gatewayToken = '';
+  String _gatewayDeviceId = '';
+  String _gatewayRole = 'lens';
   String _apiKey = '';
   String _apiModel = kDefaultApiModel;
   double? _stationLat;
@@ -233,6 +245,7 @@ class SettingsService extends ChangeNotifier {
 
   /// UI 语言代码（'zh'/'en'/'ja'），见 [uiLocaleCode]。
   String _uiLocale = kDefaultUiLocale;
+
   /// rtl_tcp 主机（已 trim）。
   String get rtlHost => _rtlHost;
   set rtlHost(String value) {
@@ -268,6 +281,68 @@ class SettingsService extends ChangeNotifier {
     }
     _controlHubPort = value;
     unawaited(_kv.setInt(_kControlHubPort, _controlHubPort));
+    notifyListeners();
+  }
+
+  /// 电脑 DeviceGateway 基址（例如 http://192.168.1.20:8080）；空 = 未配置。
+  String get deviceGatewayBaseUrl => _gatewayBaseUrl;
+  set deviceGatewayBaseUrl(String value) {
+    _gatewayBaseUrl = value.trim();
+    unawaited(_kv.setString(_kGatewayBaseUrl, _gatewayBaseUrl));
+    notifyListeners();
+  }
+
+  /// 配对 token 仅保存在系统安全存储，UI 只展示 [deviceGatewayTokenMasked]。
+  String get deviceGatewayToken => _gatewayToken;
+  set deviceGatewayToken(String value) {
+    _gatewayToken = value.trim();
+    if (_gatewayToken.isEmpty) {
+      unawaited(_secure.delete(_kGatewayToken));
+    } else {
+      unawaited(_secure.set(_kGatewayToken, _gatewayToken));
+    }
+    notifyListeners();
+  }
+
+  String get deviceGatewayTokenMasked {
+    if (_gatewayToken.isEmpty) return '未配对';
+    final tail = _gatewayToken.length <= 4
+        ? '••••'
+        : '••••${_gatewayToken.substring(_gatewayToken.length - 4)}';
+    return tail;
+  }
+
+  String get deviceGatewayDeviceId => _gatewayDeviceId;
+  set deviceGatewayDeviceId(String value) {
+    _gatewayDeviceId = value.trim();
+    unawaited(_kv.setString(_kGatewayDeviceId, _gatewayDeviceId));
+    notifyListeners();
+  }
+
+  String get deviceGatewayRole => _gatewayRole;
+  set deviceGatewayRole(String value) {
+    _gatewayRole = kDeviceGatewayRoles.contains(value) ? value : 'lens';
+    unawaited(_kv.setString(_kGatewayRole, _gatewayRole));
+    notifyListeners();
+  }
+
+  /// 一次更新配对回执；三次 notify 的中间态不会被上报服务当成完整配对。
+  void setDeviceGatewayCredentials({
+    required String token,
+    required String deviceId,
+  }) {
+    _gatewayToken = token.trim();
+    _gatewayDeviceId = deviceId.trim();
+    unawaited(_secure.set(_kGatewayToken, _gatewayToken));
+    unawaited(_kv.setString(_kGatewayDeviceId, _gatewayDeviceId));
+    notifyListeners();
+  }
+
+  void clearDeviceGatewayCredentials() {
+    _gatewayToken = '';
+    _gatewayDeviceId = '';
+    unawaited(_secure.delete(_kGatewayToken));
+    unawaited(_kv.remove(_kGatewayDeviceId));
     notifyListeners();
   }
 
@@ -415,10 +490,12 @@ class SettingsService extends ChangeNotifier {
       _bookmarks.map((b) => b.frequencyHz).toList(growable: false);
 
   void _persistBookmarks() {
-    unawaited(_kv.setString(
-      _kBookmarksHz,
-      jsonEncode(_bookmarks.map((b) => b.toJson()).toList()),
-    ));
+    unawaited(
+      _kv.setString(
+        _kBookmarksHz,
+        jsonEncode(_bookmarks.map((b) => b.toJson()).toList()),
+      ),
+    );
   }
 
   /// 加入书签；同频率已存在则忽略（返回 false，不覆盖已有名称/模式）。
@@ -432,20 +509,21 @@ class SettingsService extends ChangeNotifier {
     if (frequencyHz <= 0) return false;
     if (_bookmarks.any((b) => b.frequencyHz == frequencyHz)) return false;
     _bookmarks = List<Bookmark>.of(_bookmarks)
-      ..add(Bookmark(
-        name: name.trim(),
-        frequencyHz: frequencyHz,
-        mode: mode.trim().toLowerCase(),
-        bandwidthHz: bandwidthHz,
-      ));
+      ..add(
+        Bookmark(
+          name: name.trim(),
+          frequencyHz: frequencyHz,
+          mode: mode.trim().toLowerCase(),
+          bandwidthHz: bandwidthHz,
+        ),
+      );
     _persistBookmarks();
     notifyListeners();
     return true;
   }
 
   /// 兼容旧调用方：只按频率加入（无名/无模式/无带宽）。
-  bool addBookmarkHz(int hz) =>
-      addBookmark(name: '', frequencyHz: hz);
+  bool addBookmarkHz(int hz) => addBookmark(name: '', frequencyHz: hz);
 
   /// 按频率移除书签。
   void removeBookmark(int frequencyHz) {
@@ -469,10 +547,12 @@ class SettingsService extends ChangeNotifier {
       List<RecordingMeta>.unmodifiable(_recordings);
 
   void _persistRecordings() {
-    unawaited(_kv.setString(
-      _kRecordings,
-      jsonEncode(_recordings.map((r) => r.toJson()).toList()),
-    ));
+    unawaited(
+      _kv.setString(
+        _kRecordings,
+        jsonEncode(_recordings.map((r) => r.toJson()).toList()),
+      ),
+    );
   }
 
   /// 追加一条录音元数据（真实录制落地时由录制路径调用）。
@@ -496,9 +576,11 @@ class SettingsService extends ChangeNotifier {
   void removeRecording(RecordingMeta meta) {
     final before = _recordings.length;
     _recordings = List<RecordingMeta>.of(_recordings)
-      ..removeWhere((r) =>
-          r.startedAtEpochMs == meta.startedAtEpochMs &&
-          r.frequencyHz == meta.frequencyHz);
+      ..removeWhere(
+        (r) =>
+            r.startedAtEpochMs == meta.startedAtEpochMs &&
+            r.frequencyHz == meta.frequencyHz,
+      );
     if (_recordings.length == before) return;
     _persistRecordings();
     notifyListeners();
@@ -512,10 +594,12 @@ class SettingsService extends ChangeNotifier {
       List<ActivityEntry>.unmodifiable(_activities);
 
   void _persistActivities() {
-    unawaited(_kv.setString(
-      _kActivityLog,
-      jsonEncode(_activities.map((a) => a.toJson()).toList()),
-    ));
+    unawaited(
+      _kv.setString(
+        _kActivityLog,
+        jsonEncode(_activities.map((a) => a.toJson()).toList()),
+      ),
+    );
   }
 
   /// 追加一条真实观察记录（newest-first，超过上限丢最旧）。
@@ -613,6 +697,13 @@ class SettingsService extends ChangeNotifier {
     _stationLon = _kv.getDouble(_kStationLon);
     _stationAlt = _kv.getDouble(_kStationAlt);
     _apiKey = await _secure.get(_kApiKey) ?? '';
+    _gatewayBaseUrl = _kv.getString(_kGatewayBaseUrl)?.trim() ?? '';
+    _gatewayToken = await _secure.get(_kGatewayToken) ?? '';
+    _gatewayDeviceId = _kv.getString(_kGatewayDeviceId) ?? '';
+    final gatewayRole = _kv.getString(_kGatewayRole);
+    _gatewayRole = kDeviceGatewayRoles.contains(gatewayRole)
+        ? gatewayRole!
+        : 'lens';
 
     // 频率：缺失或非正数时回退默认。
     final int? freq = _kv.getInt(_kLastFreqHz);
@@ -643,17 +734,18 @@ class SettingsService extends ChangeNotifier {
       try {
         final decoded = jsonDecode(rawBookmarks);
         if (decoded is List) {
-          _bookmarks = decoded.map((item) {
-            // 旧格式：数字 → 迁移为无名书签。
-            if (item is num) {
-              final hz = item.toInt();
-              return hz > 0
-                  ? Bookmark(name: '', frequencyHz: hz)
-                  : null;
-            }
-            // 新格式：对象。
-            return Bookmark.fromJson(item);
-          }).whereType<Bookmark>().toList();
+          _bookmarks = decoded
+              .map((item) {
+                // 旧格式：数字 → 迁移为无名书签。
+                if (item is num) {
+                  final hz = item.toInt();
+                  return hz > 0 ? Bookmark(name: '', frequencyHz: hz) : null;
+                }
+                // 新格式：对象。
+                return Bookmark.fromJson(item);
+              })
+              .whereType<Bookmark>()
+              .toList();
         }
       } on FormatException {
         _bookmarks = <Bookmark>[];
@@ -670,8 +762,7 @@ class SettingsService extends ChangeNotifier {
               .map(RecordingMeta.fromJson)
               .whereType<RecordingMeta>()
               .toList();
-          _recordings
-              .sort((a, b) => b.startedAtEpochMs - a.startedAtEpochMs);
+          _recordings.sort((a, b) => b.startedAtEpochMs - a.startedAtEpochMs);
         }
       } on FormatException {
         _recordings = <RecordingMeta>[];
@@ -697,7 +788,8 @@ class SettingsService extends ChangeNotifier {
     }
 
     // 固定频率标记：JSON 数字数组；解析失败/非法项静默丢弃，回退空列表。
-    final String? rawMarks = _kv.getString(_kFixedMarksHz);    if (rawMarks != null && rawMarks.isNotEmpty) {
+    final String? rawMarks = _kv.getString(_kFixedMarksHz);
+    if (rawMarks != null && rawMarks.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawMarks);
         if (decoded is List) {

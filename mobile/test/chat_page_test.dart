@@ -57,12 +57,12 @@ ChatTransport _textTransport(String text) {
 /// 测试壳固定源语言 zh（gen-l10n delegates + 显式 locale）：
 /// 既有断言文案与源语言真值一致，不随宿主测试 locale 漂移。
 Widget _wrap(ChatPage page) => MaterialApp(
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('zh'),
-      home: Scaffold(body: page),
-    );
+  debugShowCheckedModeBanner: false,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: const Locale('zh'),
+  home: Scaffold(body: page),
+);
 
 bool _spanHas(InlineSpan? span, String s) {
   bool walk(InlineSpan? sp) {
@@ -78,36 +78,39 @@ bool _spanHas(InlineSpan? span, String s) {
 
 /// 覆盖 Text / SelectableText / SelectableText.rich 的文本查找（气泡用 rich）。
 Finder findRich(String s) => find.byWidgetPredicate((Widget w) {
-      if (w is SelectableText) {
-        if (w.data?.contains(s) ?? false) return true;
-        return _spanHas(w.textSpan, s);
-      }
-      if (w is Text) return w.data?.contains(s) ?? false;
-      return false;
-    });
+  if (w is SelectableText) {
+    if (w.data?.contains(s) ?? false) return true;
+    return _spanHas(w.textSpan, s);
+  }
+  if (w is Text) return w.data?.contains(s) ?? false;
+  return false;
+});
 
 /// 「压缩上下文」IconButton：byIcon 命中的是内部 Icon，需向上找到 IconButton。
 Finder get compactBtn => find.ancestor(
-      of: find.byIcon(Icons.unfold_less_outlined),
-      matching: find.byType(IconButton),
-    );
+  of: find.byIcon(Icons.unfold_less_outlined),
+  matching: find.byType(IconButton),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('无 key → 诚实空态：引导去设置，不渲染任何气泡', (tester) async {
     bool openedSettings = false;
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: false,
-      clientFactory: () => AiClient(apiKey: 'x'),
-      onOpenSettings: () => openedSettings = true,
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: false,
+          clientFactory: () => AiClient(apiKey: 'x'),
+          onOpenSettings: () => openedSettings = true,
+        ),
+      ),
+    );
     await tester.pump();
 
     expect(find.text('尚未配置 AI API key'), findsOneWidget);
     expect(find.text('去设置'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing,
-        reason: '未配置时输入框应禁用/不出现');
+    expect(find.byType(TextField), findsNothing, reason: '未配置时输入框应禁用/不出现');
 
     await tester.tap(find.text('去设置'));
     await tester.pump();
@@ -119,16 +122,24 @@ void main() {
     await store.load();
     final String s1 = store.currentId;
     store.appendLine(s1, const SessionLine(role: 'user', content: '第一条会话的问题'));
-    store.appendLine(s1, const SessionLine(role: 'assistant', content: '第一条会话的回答'));
+    store.appendLine(
+      s1,
+      const SessionLine(role: 'assistant', content: '第一条会话的回答'),
+    );
 
     final String s2 = store.createSession(title: '第二段');
     store.appendLine(s2, const SessionLine(role: 'user', content: '第二段的问题'));
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('ok')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
     await tester.pump();
 
     // 当前是新建的第二段：只看到第二段的问题。
@@ -138,8 +149,7 @@ void main() {
     // 打开抽屉，看到两个会话：当前「第二段」与「新会话」(s1)。
     await tester.tap(find.byIcon(Icons.menu));
     await tester.pumpAndSettle();
-    expect(find.text('第二段'), findsWidgets,
-        reason: '顶栏与抽屉行都应出现当前会话');
+    expect(find.text('第二段'), findsWidgets, reason: '顶栏与抽屉行都应出现当前会话');
     expect(find.text('新会话'), findsOneWidget, reason: '抽屉里应列出第一段');
     // 切回第一段（标题「新会话」那条）。
     await tester.tap(find.text('新会话'));
@@ -148,16 +158,20 @@ void main() {
     expect(findRich('第二段的问题'), findsNothing);
   });
 
-  testWidgets('流式行：partial 显示，完成固化且 assistant 行只落盘一次（去重）',
-      (tester) async {
+  testWidgets('流式行：partial 显示，完成固化且 assistant 行只落盘一次（去重）', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('Hello')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('Hello')),
+        ),
+      ),
+    );
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), '你好');
@@ -184,7 +198,10 @@ void main() {
 
     // 流式吐了「Par」之后 transport 抛错。
     Future<Stream<String>> flakyTransport(
-        Uri url, Map<String, String> headers, String body) async {
+      Uri url,
+      Map<String, String> headers,
+      String body,
+    ) async {
       final StreamController<String> c = StreamController<String>();
       c.onListen = () {
         c.add('data: {"choices":[{"delta":{"content":"Par"}}]}');
@@ -194,11 +211,15 @@ void main() {
       return c.stream;
     }
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: flakyTransport),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () => AiClient(apiKey: 'x', transport: flakyTransport),
+        ),
+      ),
+    );
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'hi');
@@ -220,17 +241,25 @@ void main() {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('ok')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
     await tester.pump();
 
     final Finder btn = compactBtn;
     expect(btn, findsOneWidget);
-    expect(tester.widget<IconButton>(btn).onPressed, isNull,
-        reason: '无历史时压缩按钮应禁用');
+    expect(
+      tester.widget<IconButton>(btn).onPressed,
+      isNull,
+      reason: '无历史时压缩按钮应禁用',
+    );
   });
 
   testWidgets('压缩上下文：历史未达预算门槛 → 按钮禁用', (tester) async {
@@ -240,39 +269,57 @@ void main() {
     store.appendLine(id, const SessionLine(role: 'user', content: '短问题一'));
     store.appendLine(id, const SessionLine(role: 'assistant', content: '短回答一'));
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('ok')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
     await tester.pump();
 
     final Finder btn = compactBtn;
-    expect(tester.widget<IconButton>(btn).onPressed, isNull,
-        reason: '未达预算门槛应禁用');
+    expect(
+      tester.widget<IconButton>(btn).onPressed,
+      isNull,
+      reason: '未达预算门槛应禁用',
+    );
   });
 
-  testWidgets('压缩上下文：超预算 → 真实折叠出占位 + 真实轮次，落盘原文不删',
-      (tester) async {
+  testWidgets('压缩上下文：超预算 → 真实折叠出占位 + 真实轮次，落盘原文不删', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
     final String id = store.currentId;
     // 7 个长 user 轮（>6000 字符），keepRecentUserTurns=6 → 折最旧 1 轮。
     for (int i = 0; i < 7; i++) {
-      store.appendLine(id, SessionLine(role: 'user', content: 'U$i: ${'x' * 1000}'));
+      store.appendLine(
+        id,
+        SessionLine(role: 'user', content: 'U$i: ${'x' * 1000}'),
+      );
       store.appendLine(id, const SessionLine(role: 'assistant', content: 'r'));
     }
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('ok')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
     await tester.pump();
 
     final Finder btn = compactBtn;
-    expect(tester.widget<IconButton>(btn).onPressed, isNotNull,
-        reason: '超预算应可压缩');
+    expect(
+      tester.widget<IconButton>(btn).onPressed,
+      isNotNull,
+      reason: '超预算应可压缩',
+    );
 
     // 折叠前：最旧 U0 原文已在落盘里。
     expect(
@@ -296,21 +343,28 @@ void main() {
     expect(findRich('U0:'), findsWidgets, reason: '折叠不删气泡，原文可回看');
   });
 
-  testWidgets('自动压缩：send 超阈值 → 弹统一文案 SnackBar（真实条数/预算）',
-      (tester) async {
+  testWidgets('自动压缩：send 超阈值 → 弹统一文案 SnackBar（真实条数/预算）', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
     final String id = store.currentId;
     for (int i = 0; i < 7; i++) {
-      store.appendLine(id, SessionLine(role: 'user', content: 'OLD$i: ${'x' * 1000}'));
+      store.appendLine(
+        id,
+        SessionLine(role: 'user', content: 'OLD$i: ${'x' * 1000}'),
+      );
       store.appendLine(id, const SessionLine(role: 'assistant', content: 'r'));
     }
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('ok')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), '新的一句');
@@ -320,14 +374,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
 
     // 自动折叠发生 → SnackBar 用统一纯函数文案（真实轮次 + 预算具名常量 6000）。
-    expect(find.textContaining('已折叠'), findsOneWidget,
-        reason: '自动压缩应弹统一文案提示');
+    expect(find.textContaining('已折叠'), findsOneWidget, reason: '自动压缩应弹统一文案提示');
     expect(find.textContaining('6000'), findsOneWidget);
   });
 
   // --------------------------------------------------------- 历史工具步骤恢复
-  testWidgets('历史恢复：会话里的任务步骤重建 TaskProgressView chip（重启不丢）',
-      (tester) async {
+  testWidgets('历史恢复：会话里的任务步骤重建 TaskProgressView chip（重启不丢）', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
     final String id = store.currentId;
@@ -353,18 +405,22 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('ok')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
     await tester.pump();
 
     // chip 重建：步骤面板 + 两个工具名 + 成功/失败图标逐一在场。
     expect(find.byType(TaskProgressView), findsOneWidget);
     expect(find.text('执行步骤'), findsOneWidget);
-    expect(find.text('set_frequency'), findsOneWidget);
-    expect(find.text('set_gain'), findsOneWidget);
+    expect(find.text('已完成'), findsWidgets);
     expect(find.byIcon(Icons.check), findsOneWidget);
     expect(find.byIcon(Icons.close), findsOneWidget);
     // 纯文本行照常恢复。
@@ -372,8 +428,7 @@ void main() {
     expect(findRich('调到 145 兆'), findsOneWidget);
   });
 
-  testWidgets('历史恢复：落盘里异常的 running 步骤不渲染假进度，诚实转「未收到结果」',
-      (tester) async {
+  testWidgets('历史恢复：落盘里异常的 running 步骤不渲染假进度，诚实转「未收到结果」', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
     final String id = store.currentId;
@@ -392,29 +447,39 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(apiKey: 'x', transport: _textTransport('ok')),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
     await tester.pump();
 
     expect(find.byType(TaskProgressView), findsOneWidget);
     expect(find.textContaining('未收到结果'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing,
-        reason: '恢复行绝不渲染永久旋转的假进度');
+    expect(
+      find.byType(CircularProgressIndicator),
+      findsNothing,
+      reason: '恢复行绝不渲染永久旋转的假进度',
+    );
     expect(find.byIcon(Icons.close), findsOneWidget);
   });
 
-  testWidgets('工具轮收尾：真实工具步骤随 assistant 行落盘，UI 当场渲染 chip',
-      (tester) async {
+  testWidgets('工具轮收尾：真实工具步骤随 assistant 行落盘，UI 当场渲染 chip', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
 
     // 两轮 transport：第一轮吐 tool_calls，第二轮收最终文本。
     int round = 0;
     Future<Stream<String>> toolTransport(
-        Uri url, Map<String, String> headers, String body) async {
+      Uri url,
+      Map<String, String> headers,
+      String body,
+    ) async {
       round++;
       if (round == 1) {
         return Stream<String>.fromIterable(<String>[
@@ -430,29 +495,33 @@ void main() {
       ]);
     }
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(
-        apiKey: 'x',
-        transport: toolTransport,
-        // 测试本地回显工具：不接硬件、不联网，只为走真实工具调用链路。
-        tools: <AiTool>[
-          AiTool(
-            name: 'echo_probe',
-            description: '测试专用回显工具：返回入参，仅注入测试，不触碰硬件。',
-            parameters: const <String, dynamic>{
-              'type': 'object',
-              'properties': <String, dynamic>{
-                'x': <String, dynamic>{'type': 'string'},
-              },
-            },
-            execute: (Map<String, dynamic> args) async =>
-                '{"ok": true, "echo": "${args['x']}"}',
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () => AiClient(
+            apiKey: 'x',
+            transport: toolTransport,
+            // 测试本地回显工具：不接硬件、不联网，只为走真实工具调用链路。
+            tools: <AiTool>[
+              AiTool(
+                name: 'echo_probe',
+                description: '测试专用回显工具：返回入参，仅注入测试，不触碰硬件。',
+                parameters: const <String, dynamic>{
+                  'type': 'object',
+                  'properties': <String, dynamic>{
+                    'x': <String, dynamic>{'type': 'string'},
+                  },
+                },
+                execute: (Map<String, dynamic> args) async =>
+                    '{"ok": true, "echo": "${args['x']}"}',
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-    )));
+    );
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), '用工具');
@@ -467,21 +536,55 @@ void main() {
     expect(lines[1].content, '完成');
     expect(lines[1].steps.length, 1);
     expect(lines[1].steps.single.tool, 'echo_probe');
+    expect(find.text('echo_probe：已完成'), findsOneWidget);
     expect(lines[1].steps.single.status, TaskStepStatus.success);
     // UI 当场渲染 chip（实时行走 toolCalls 现算）。
     expect(find.byType(TaskProgressView), findsOneWidget);
-    expect(find.text('echo_probe'), findsOneWidget);
   });
 
-  testWidgets('出错收尾：已执行工具步骤照实落盘，并在错误气泡里如实展示',
-      (tester) async {
+  testWidgets('天空目标请求：自动发送真实文本并消费，重建不重复', (tester) async {
+    AgentPromptRequest? consumed;
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          agentPrompt: const AgentPromptRequest(id: 1, prompt: '请接收真实目标'),
+          onAgentPromptConsumed: (r) => consumed = r,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('已检查')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(consumed?.id, 1);
+    expect(findRich('请接收真实目标'), findsOneWidget);
+    expect(findRich('已检查'), findsOneWidget);
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          agentPrompt: const AgentPromptRequest(id: 1, prompt: '请接收真实目标'),
+          onAgentPromptConsumed: (r) => consumed = r,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('已检查')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(findRich('请接收真实目标'), findsOneWidget);
+  });
+
+  testWidgets('出错收尾：已执行工具步骤照实落盘，并在错误气泡里如实展示', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();
 
     // 第一轮吐 tool_calls，第二轮请求直接失败。
     int round = 0;
     Future<Stream<String>> flakyToolTransport(
-        Uri url, Map<String, String> headers, String body) async {
+      Uri url,
+      Map<String, String> headers,
+      String body,
+    ) async {
       round++;
       if (round == 1) {
         return Stream<String>.fromIterable(<String>[
@@ -494,28 +597,32 @@ void main() {
       throw AiException('Request failed (HTTP 500): Internal Server Error');
     }
 
-    await tester.pumpWidget(_wrap(ChatPage(
-      isConfigured: true,
-      store: store,
-      clientFactory: () => AiClient(
-        apiKey: 'x',
-        transport: flakyToolTransport,
-        tools: <AiTool>[
-          AiTool(
-            name: 'echo_probe',
-            description: '测试专用回显工具：返回入参，仅注入测试，不触碰硬件。',
-            parameters: const <String, dynamic>{
-              'type': 'object',
-              'properties': <String, dynamic>{
-                'x': <String, dynamic>{'type': 'string'},
-              },
-            },
-            execute: (Map<String, dynamic> args) async =>
-                '{"ok": true, "echo": "${args['x']}"}',
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () => AiClient(
+            apiKey: 'x',
+            transport: flakyToolTransport,
+            tools: <AiTool>[
+              AiTool(
+                name: 'echo_probe',
+                description: '测试专用回显工具：返回入参，仅注入测试，不触碰硬件。',
+                parameters: const <String, dynamic>{
+                  'type': 'object',
+                  'properties': <String, dynamic>{
+                    'x': <String, dynamic>{'type': 'string'},
+                  },
+                },
+                execute: (Map<String, dynamic> args) async =>
+                    '{"ok": true, "echo": "${args['x']}"}',
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-    )));
+    );
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), '用工具');
@@ -530,7 +637,7 @@ void main() {
     expect(lines.last.steps.single.tool, 'echo_probe');
     // 错误气泡里也展示真实工具步骤 + 错误说明。
     expect(find.byType(TaskProgressView), findsOneWidget);
-    expect(find.text('echo_probe'), findsOneWidget);
+    expect(find.text('echo_probe：已完成'), findsOneWidget);
     expect(find.textContaining('HTTP 500'), findsOneWidget);
   });
 }

@@ -8,8 +8,10 @@ import 'audio/file_player.dart';
 import 'audio/platform_pcm_sink.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'services/chat_session_store.dart';
+import 'services/orientation_service.dart';
 import 'services/radio_controller.dart';
 import 'services/recording_store.dart';
+import 'services/sensor_gateway_service.dart';
 import 'services/settings_service.dart';
 
 // ============================================================================
@@ -34,9 +36,17 @@ Future<void> main() async {
   );
   await settings.load();
 
+  // 全应用唯一姿态源：天空页只订阅，网关上报也只订阅这一份真实传感器。
+  final OrientationService orientation = ImuOrientationService();
+  final SensorGatewayService sensorGateway = SensorGatewayService(
+    settings: settings,
+    orientation: orientation,
+  );
+
   // AI 多会话存储：与桌面同形的 JSON 文档，存进同一个 KvStore。
-  final ChatSessionStore chatSessionStore =
-      ChatSessionStore(kv: SharedPreferencesKvStore(prefs));
+  final ChatSessionStore chatSessionStore = ChatSessionStore(
+    kv: SharedPreferencesKvStore(prefs),
+  );
   await chatSessionStore.load();
 
   // 真机出声 sink：MethodChannel → 原生 AudioTrack/AVAudioEngine（原生端待验）。
@@ -50,26 +60,26 @@ Future<void> main() async {
   );
 
   // 录制结束：把真实落盘的 .wav 元数据加进录音列表索引（真实录制才触发）。
-  radioController.onRecordingFinalized = (meta) =>
-      settings.addRecording(meta);
+  radioController.onRecordingFinalized = (meta) => settings.addRecording(meta);
 
   // 真实信号活动：静噪门开门（真实解调音频 RMS 过门限/出声）即记一条活动日志。
   // 数据全部来自真实控制器回读（频率/模式/电平），无连接/无观察时不产生条目。
   // 真实信号活动：静噪门开门 / 范围扫描命中，把真实观察写进活动日志。
   // 数据全部来自真实控制器回读（频率/模式/电平/来源），无连接/无观察时不产生条目。
-  radioController.onSignalActivity = ({
-    required int frequencyHz,
-    required String mode,
-    required double levelDbfs,
-    String source = 'squelch',
-  }) {
-    settings.addActivity(
-      frequencyHz: frequencyHz,
-      mode: mode,
-      levelDbfs: levelDbfs,
-      source: source,
-    );
-  };
+  radioController.onSignalActivity =
+      ({
+        required int frequencyHz,
+        required String mode,
+        required double levelDbfs,
+        String source = 'squelch',
+      }) {
+        settings.addActivity(
+          frequencyHz: frequencyHz,
+          mode: mode,
+          levelDbfs: levelDbfs,
+          source: source,
+        );
+      };
 
   // connect 之前恢复上次的调谐与音频设置。
   await radioController.applySession(
@@ -83,6 +93,10 @@ Future<void> main() async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider<SettingsService>.value(value: settings),
+        Provider<OrientationService>.value(value: orientation),
+        ChangeNotifierProvider<SensorGatewayService>.value(
+          value: sensorGateway,
+        ),
         ChangeNotifierProvider<ChatSessionStore>.value(value: chatSessionStore),
         ChangeNotifierProvider<RadioController>.value(value: radioController),
         Provider<RecordingStore>.value(value: recordingStore),
@@ -93,8 +107,25 @@ Future<void> main() async {
   );
 }
 
-class MbdsdrApp extends StatelessWidget {
+class MbdsdrApp extends StatefulWidget {
   const MbdsdrApp({super.key});
+
+  @override
+  State<MbdsdrApp> createState() => _MbdsdrAppState();
+}
+
+class _MbdsdrAppState extends State<MbdsdrApp> {
+  @override
+  void dispose() {
+    // 这些服务由 main 以 .value 注入，Provider 不负责销毁；应用卸载时统一释放。
+    try {
+      context.read<SensorGatewayService>().dispose();
+    } catch (_) {}
+    try {
+      context.read<OrientationService>().dispose();
+    } catch (_) {}
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

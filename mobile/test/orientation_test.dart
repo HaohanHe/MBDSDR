@@ -52,9 +52,34 @@ void main() {
     });
   });
 
-  test('DeviceOrientation.unavailable 全空', () {
+  test('DeviceOrientation.unavailable 全空且未校准', () {
     expect(DeviceOrientation.unavailable.heading, isNull);
     expect(DeviceOrientation.unavailable.hasCompass, isFalse);
     expect(DeviceOrientation.unavailable.hasImu, isFalse);
+    expect(
+      DeviceOrientation.unavailable.calibration,
+      MagnetometerCalibration.uncalibrated,
+    );
+    expect(DeviceOrientation.unavailable.headingTrustworthy, isFalse);
+  });
+
+  test('有罗盘读数但无校准回执仍不可信', () {
+    const reading = DeviceOrientation(
+      heading: 120,
+      pitch: 30,
+      roll: 0,
+      hasCompass: true,
+      hasImu: true,
+    );
+    expect(reading.headingTrustworthy, isFalse);
+    const calibrated = DeviceOrientation(
+      heading: 120,
+      pitch: 30,
+      roll: 0,
+      hasCompass: true,
+      hasImu: true,
+      calibration: MagnetometerCalibration.calibrated,
+    );
+    expect(calibrated.headingTrustworthy, isTrue);
   });
 }

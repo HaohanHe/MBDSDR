@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
 import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/astro/coordinates.dart';
 import 'package:mbdsdr_mobile/astro/nav_satellites.dart';
@@ -20,6 +19,15 @@ import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/satellite_capture.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
+import 'package:provider/provider.dart';
+
+class _UnavailableOrientation implements OrientationService {
+  const _UnavailableOrientation();
+  @override
+  Stream<DeviceOrientation> get stream => const Stream.empty();
+  @override
+  void dispose() {}
+}
 
 /// 天空页逻辑收口：注入 TleClient / LocationService / OrientationService，
 /// 便于 widget 测试灌 fake。绝不伪造坐标/姿态。
@@ -31,10 +39,10 @@ class SkyController extends ChangeNotifier {
     this.manualStation,
     this.radio,
     DateTime Function()? clock,
-  })  : _tle = tleClient,
-        _loc = locationService,
-        _ori = orientationService,
-        _clock = clock ?? DateTime.now;
+  }) : _tle = tleClient,
+       _loc = locationService,
+       _ori = orientationService,
+       _clock = clock ?? DateTime.now;
 
   final TleClient _tle;
   final LocationService _loc;
@@ -195,7 +203,9 @@ class SkyController extends ChangeNotifier {
       }
       _dopplerTimer?.cancel();
       _dopplerTimer = Timer.periodic(
-          AppTokens.dopplerAutoTickPeriod, (_) => _dopplerTick());
+        AppTokens.dopplerAutoTickPeriod,
+        (_) => _dopplerTick(),
+      );
       _dopplerTick(); // 开启立即拍一拍，不空等一个节拍
     } else {
       _dopplerTimer?.cancel();
@@ -333,7 +343,13 @@ class SkyController extends ChangeNotifier {
     final now = _clock().toUtc();
     _geometryTime = now;
     _visible = visibleAt(now, _tles, st);
-    _passes = predictPasses(_tles, st, hours: 24, stepSeconds: 60, startTime: now);
+    _passes = predictPasses(
+      _tles,
+      st,
+      hours: 24,
+      stepSeconds: 60,
+      startTime: now,
+    );
     // 选中失效则清空。
     if (_selectedName != null &&
         !_visible.any((v) => v.name == _selectedName)) {
@@ -404,9 +420,18 @@ class SkyController extends ChangeNotifier {
   }
 }
 
+/// 天空页交给 Agent 的真实目标上下文；不含确认令牌，也不代替工具执行确认。
+@immutable
+class AgentTargetRequest {
+  const AgentTargetRequest({required this.prompt});
+
+  final String prompt;
+}
+
 /// 天空页。[manualStation] 非空时使用手填本站、跳过定位。
 ///
-/// 可选的服务注入仅供测试使用（widget 测试灌 fake）；生产构造只传 manualStation。
+/// 姿态由应用级单例注入；测试可显式传 fake。未注入时诚实保持 unavailable，
+/// 页面绝不另建服务，也不负责销毁应用级单例。
 class SkyPage extends StatefulWidget {
   const SkyPage({
     super.key,
@@ -415,11 +440,12 @@ class SkyPage extends StatefulWidget {
     @visibleForTesting LocationService? locationService,
     @visibleForTesting OrientationService? orientationService,
     this.radio,
+    this.onRequestAgent,
     @visibleForTesting DateTime Function()? clock,
-  })  : _tleClient = tleClient,
-        _locationService = locationService,
-        _orientationService = orientationService,
-        _clock = clock;
+  }) : _tleClient = tleClient,
+       _locationService = locationService,
+       _orientationService = orientationService,
+       _clock = clock;
 
   final Station? manualStation;
   final TleClient? _tleClient;
@@ -428,6 +454,9 @@ class SkyPage extends StatefulWidget {
 
   /// 真实/测试注入的射频接口：用于过境「捕获」。生产由外壳传入。
   final RadioApi? radio;
+
+  /// 由外交接给 AI 会话；未接线时按钮诚实提示不可用。
+  final ValueChanged<AgentTargetRequest>? onRequestAgent;
   final DateTime Function()? _clock;
 
   @override
@@ -439,15 +468,22 @@ class _SkyPageState extends State<SkyPage> {
   Timer? _clockTicker;
   DateTime _wallClock = DateTime.now();
 
+  OrientationService _maybeOrientation(BuildContext context) {
+    try {
+      return context.read<OrientationService>();
+    } catch (_) {
+      return const _UnavailableOrientation();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _c = SkyController(
       tleClient: widget._tleClient ?? TleClient(),
-      locationService:
-          widget._locationService ?? GeolocatorLocationService(),
+      locationService: widget._locationService ?? GeolocatorLocationService(),
       orientationService:
-          widget._orientationService ?? ImuOrientationService(),
+          widget._orientationService ?? _maybeOrientation(context),
       manualStation: widget.manualStation,
       radio: widget.radio,
       clock: widget._clock,
@@ -505,7 +541,10 @@ class _SkyPageState extends State<SkyPage> {
   Widget _buildBody() {
     if (_c.locStatus != LocationStatus.available &&
         widget.manualStation == null) {
-      return _LocationEmpty(status: _c.locStatus, onEnable: _c.openLocationSettings);
+      return _LocationEmpty(
+        status: _c.locStatus,
+        onEnable: _c.openLocationSettings,
+      );
     }
     return _buildMain();
   }
@@ -531,7 +570,8 @@ class _SkyPageState extends State<SkyPage> {
           freshnessLabel: _c.freshnessLabel,
           stale: _c.tleStale,
         ),
-        if (_c.error != null) _ErrorBanner(error: _c.error!, onRetry: _c.refresh),
+        if (_c.error != null)
+          _ErrorBanner(error: _c.error!, onRetry: _c.refresh),
         // 顶部刷新指示：2px 发丝进度条，不抢视觉。
         if (_c.refreshing)
           const LinearProgressIndicator(minHeight: 2, color: AppTokens.accent),
@@ -548,14 +588,18 @@ class _SkyPageState extends State<SkyPage> {
           dopplerActive: _c.dopplerCompensating,
           dopplerAppliedHz: _c.dopplerAppliedHz,
         ),
-        _DopplerAutoControl(
-          enabled: _dopplerSwitchEnabled(),
-          value: _c.dopplerAuto,
-          onChanged: _c.setDopplerAuto,
-        ),
         if (_c.selectedVisibility != null)
-          Expanded(child: _GuidanceCard(controller: _c)),
-        Expanded(flex: 2, child: _PassList(passes: _c.passes, controller: _c)),
+          Expanded(
+            child: SatTargetCard(
+              controller: _c,
+              dopplerEnabled: _dopplerSwitchEnabled(),
+              onRequestAgent: widget.onRequestAgent,
+            ),
+          ),
+        Expanded(
+          flex: 2,
+          child: _PassList(passes: _c.passes, controller: _c),
+        ),
         Expanded(flex: 2, child: _NavSatList(controller: _c)),
       ],
     );
@@ -567,21 +611,25 @@ class _SkyPageState extends State<SkyPage> {
               Expanded(flex: 2, child: side),
             ],
           )
-        : Column(children: [
-            Expanded(flex: 3, child: radar),
-            Expanded(flex: 4, child: side),
-          ]);
-    return Column(children: [
-      _StatusBar(clock: _wallClock, station: _c.station),
-      _TimeScrubber(
-        enabled: _c.station != null && _c.hasTle,
-        geometryTime: _c.geometryTime,
-        isPreview: _c.isPreview,
-        onSeek: _c.seekPreview,
-        onEnd: _c.endPreview,
-      ),
-      Expanded(child: body),
-    ]);
+        : Column(
+            children: [
+              Expanded(flex: 3, child: radar),
+              Expanded(flex: 4, child: side),
+            ],
+          );
+    return Column(
+      children: [
+        _StatusBar(clock: _wallClock, station: _c.station),
+        _TimeScrubber(
+          enabled: _c.station != null && _c.hasTle,
+          geometryTime: _c.geometryTime,
+          isPreview: _c.isPreview,
+          onSeek: _c.seekPreview,
+          onEnd: _c.endPreview,
+        ),
+        Expanded(child: body),
+      ],
+    );
   }
 }
 
@@ -603,37 +651,47 @@ class _DopplerAutoControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String sub = enabled
-        ? '1 Hz 限幅闭环改频（对齐桌面）'
-        : '需已连接接收机并选中目录内目标';
+    final String sub = enabled ? '1 Hz 限幅闭环改频（对齐桌面）' : '需已连接接收机并选中目录内目标';
     return Container(
       constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
-      margin: const EdgeInsets.fromLTRB(AppTokens.spacingM, 0,
-          AppTokens.spacingM, AppTokens.spacingS),
+      margin: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        0,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
       padding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.spacingM, vertical: AppTokens.spacingS),
+        horizontal: AppTokens.spacingM,
+        vertical: AppTokens.spacingS,
+      ),
       decoration: AppTokens.cardDecoration(),
-      child: Row(children: [
-        Icon(value ? Icons.sync : Icons.tune,
+      child: Row(
+        children: [
+          Icon(
+            value ? Icons.sync : Icons.tune,
             size: AppTokens.iconSizeInlineLg,
-            color: value ? AppTokens.success : AppTokens.textSecondary),
-        const SizedBox(width: AppTokens.spacingS),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('实时多普勒补偿', style: AppTokens.body),
-              Text(sub,
+            color: value ? AppTokens.success : AppTokens.textSecondary,
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('实时多普勒补偿', style: AppTokens.body),
+                Text(
+                  sub,
                   style: AppTokens.auxiliary.copyWith(
                     fontSize: AppTokens.annotationFontSize,
                     color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-                  )),
-            ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        Switch(value: value, onChanged: enabled ? onChanged : null),
-      ]),
+          Switch(value: value, onChanged: enabled ? onChanged : null),
+        ],
+      ),
     );
   }
 }
@@ -651,33 +709,44 @@ class _StatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = clock.toLocal();
-    final timeText =
-        '${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}';
+    final timeText = '${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}';
     final stationText = station == null
         ? '未定位'
         : '本站 ${station!.lat}, ${station!.lon}';
     return Container(
       padding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.spacingM, vertical: AppTokens.spacingS),
+        horizontal: AppTokens.spacingM,
+        vertical: AppTokens.spacingS,
+      ),
       decoration: const BoxDecoration(
         color: AppTokens.card1,
         border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
       ),
-      child: Row(children: [
-        const Icon(Icons.schedule, size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-        const SizedBox(width: AppTokens.spacingS),
-        Text(timeText, style: AppTokens.mono),
-        const Spacer(),
-        const Icon(Icons.place, size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-        const SizedBox(width: AppTokens.spacingS),
-        Flexible(
-          child: Text(
-            stationText,
-            style: AppTokens.auxiliary,
-            overflow: TextOverflow.ellipsis,
+      child: Row(
+        children: [
+          const Icon(
+            Icons.schedule,
+            size: AppTokens.iconSizeInline,
+            color: AppTokens.textSecondary,
           ),
-        ),
-      ]),
+          const SizedBox(width: AppTokens.spacingS),
+          Text(timeText, style: AppTokens.mono),
+          const Spacer(),
+          const Icon(
+            Icons.place,
+            size: AppTokens.iconSizeInline,
+            color: AppTokens.textSecondary,
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          Flexible(
+            child: Text(
+              stationText,
+              style: AppTokens.auxiliary,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -715,20 +784,26 @@ class _TimeScrubberState extends State<_TimeScrubber> {
     if (!widget.enabled) {
       return Container(
         padding: const EdgeInsets.symmetric(
-            horizontal: AppTokens.spacingM, vertical: AppTokens.spacingS),
+          horizontal: AppTokens.spacingM,
+          vertical: AppTokens.spacingS,
+        ),
         decoration: const BoxDecoration(
           color: AppTokens.card1,
           border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
         ),
-        child: const Row(children: [
-          Icon(Icons.history,
-              size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-          SizedBox(width: AppTokens.spacingS),
-          Expanded(
-            child: Text('需要本站与 TLE 后可拖拽预览时间',
-                style: AppTokens.auxiliary),
-          ),
-        ]),
+        child: const Row(
+          children: [
+            Icon(
+              Icons.history,
+              size: AppTokens.iconSizeInline,
+              color: AppTokens.textSecondary,
+            ),
+            SizedBox(width: AppTokens.spacingS),
+            Expanded(
+              child: Text('需要本站与 TLE 后可拖拽预览时间', style: AppTokens.auxiliary),
+            ),
+          ],
+        ),
       );
     }
 
@@ -745,64 +820,79 @@ class _TimeScrubberState extends State<_TimeScrubber> {
     };
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(AppTokens.spacingM,
-          AppTokens.spacingS, AppTokens.spacingM, AppTokens.spacingS),
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
       decoration: const BoxDecoration(
         color: AppTokens.card1,
         border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
       ),
-      child: Row(children: [
-        const Icon(Icons.history,
-            size: AppTokens.iconSizeInline, color: AppTokens.textSecondary),
-        const SizedBox(width: AppTokens.spacingS),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 2,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-              activeTrackColor: AppTokens.accent,
-              inactiveTrackColor: AppTokens.textAt(0.15),
-              thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
-              overlayColor: AppTokens.accent.withValues(alpha: 0.2),
-            ),
-            child: Slider(
-              min: -SkyController.previewRangeMinutes,
-              max: SkyController.previewRangeMinutes,
-              divisions: (SkyController.previewRangeMinutes * 2).round(),
-              value: value.clamp(-SkyController.previewRangeMinutes,
-                  SkyController.previewRangeMinutes),
-              onChanged: (v) {
-                setState(() {
-                  _dragMin = v;
-                  _scrubbing = true;
-                });
-                widget.onSeek(Duration(minutes: v.round()));
-              },
-              onChangeEnd: (_) {
-                setState(() {
-                  _dragMin = 0;
-                  _scrubbing = false;
-                });
-                widget.onEnd();
-              },
+      child: Row(
+        children: [
+          const Icon(
+            Icons.history,
+            size: AppTokens.iconSizeInline,
+            color: AppTokens.textSecondary,
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+                activeTrackColor: AppTokens.accent,
+                inactiveTrackColor: AppTokens.textAt(0.15),
+                thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
+                overlayColor: AppTokens.accent.withValues(alpha: 0.2),
+              ),
+              child: Slider(
+                min: -SkyController.previewRangeMinutes,
+                max: SkyController.previewRangeMinutes,
+                divisions: (SkyController.previewRangeMinutes * 2).round(),
+                value: value.clamp(
+                  -SkyController.previewRangeMinutes,
+                  SkyController.previewRangeMinutes,
+                ),
+                onChanged: (v) {
+                  setState(() {
+                    _dragMin = v;
+                    _scrubbing = true;
+                  });
+                  widget.onSeek(Duration(minutes: v.round()));
+                },
+                onChangeEnd: (_) {
+                  setState(() {
+                    _dragMin = 0;
+                    _scrubbing = false;
+                  });
+                  widget.onEnd();
+                },
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: AppTokens.spacingS),
-        Text(timeText, style: AppTokens.mono),
-        const SizedBox(width: AppTokens.spacingS),
-        Container(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.spacingS, vertical: 2),
-          decoration: BoxDecoration(
-            color: badgeColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+          const SizedBox(width: AppTokens.spacingS),
+          Text(timeText, style: AppTokens.mono),
+          const SizedBox(width: AppTokens.spacingS),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.spacingS,
+              vertical: 2,
+            ),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+            ),
+            child: Text(
+              badge,
+              style: AppTokens.auxiliary.copyWith(color: badgeColor),
+            ),
           ),
-          child: Text(badge,
-              style: AppTokens.auxiliary.copyWith(color: badgeColor)),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -836,11 +926,13 @@ class _GroupChips extends StatelessWidget {
             spacing: AppTokens.spacingS,
             runSpacing: AppTokens.spacingS,
             children: TleGroup.values
-                .map((g) => ChoiceChip(
-                      label: Text(g.query),
-                      selected: g == group,
-                      onSelected: (_) => onChanged(g),
-                    ))
+                .map(
+                  (g) => ChoiceChip(
+                    label: Text(g.query),
+                    selected: g == group,
+                    onSelected: (_) => onChanged(g),
+                  ),
+                )
                 .toList(),
           ),
           if (lastUpdated != null || freshnessLabel != null)
@@ -887,13 +979,21 @@ class _ErrorBanner extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
-      decoration: AppTokens.cardDecoration(color: AppTokens.danger.withValues(alpha: 0.12)),
-      child: Row(children: [
-        const Icon(Icons.cloud_off, color: AppTokens.danger, size: AppTokens.iconSizeInlineLg),
-        const SizedBox(width: AppTokens.spacingM),
-        Expanded(child: Text(error, style: AppTokens.body)),
-        TextButton(onPressed: onRetry, child: const Text('重试')),
-      ]),
+      decoration: AppTokens.cardDecoration(
+        color: AppTokens.danger.withValues(alpha: 0.12),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off,
+            color: AppTokens.danger,
+            size: AppTokens.iconSizeInlineLg,
+          ),
+          const SizedBox(width: AppTokens.spacingM),
+          Expanded(child: Text(error, style: AppTokens.body)),
+          TextButton(onPressed: onRetry, child: const Text('重试')),
+        ],
+      ),
     );
   }
 }
@@ -914,24 +1014,160 @@ class _LocationEmpty extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppTokens.spacingL),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          // 定位空态插画图标（40px 略小于通用空态 48px，保持单栏内克制）。
-          const Icon(Icons.location_off, color: AppTokens.warning, size: 40),
-          const SizedBox(height: AppTokens.spacingL),
-          Text(msg, style: AppTokens.body, textAlign: TextAlign.center),
-          const SizedBox(height: AppTokens.spacingL),
-          FilledButton.icon(
-            onPressed: onEnable,
-            icon: const Icon(Icons.settings),
-            label: const Text('开启定位'),
-          ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 定位空态插画图标（40px 略小于通用空态 48px，保持单栏内克制）。
+            const Icon(Icons.location_off, color: AppTokens.warning, size: 40),
+            const SizedBox(height: AppTokens.spacingL),
+            Text(msg, style: AppTokens.body, textAlign: TextAlign.center),
+            const SizedBox(height: AppTokens.spacingL),
+            FilledButton.icon(
+              onPressed: onEnable,
+              icon: const Icon(Icons.settings),
+              label: const Text('开启定位'),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// 指向引导卡：目标 az/el 对比设备 heading/pitch。
+/// 紧凑目标卡：真实几何 + 校准提示 + 单一主动作；技术细节默认折叠。
+@visibleForTesting
+class SatTargetCard extends StatelessWidget {
+  const SatTargetCard({
+    super.key,
+    required this.controller,
+    required this.dopplerEnabled,
+    this.onRequestAgent,
+  });
+
+  final SkyController controller;
+  final bool dopplerEnabled;
+  final ValueChanged<AgentTargetRequest>? onRequestAgent;
+
+  AgentTargetRequest? _request() {
+    final v = controller.selectedVisibility;
+    final st = controller.station;
+    final t = controller.geometryTime;
+    if (v == null || st == null || t == null) return null;
+    final dl = satelliteDownlink(v.tle.catalogNumber);
+    return AgentTargetRequest(
+      prompt:
+          '请接收目标「${v.name}」（NORAD ${v.tle.catalogNumber}）。'
+          '真实预测几何：方位 ${v.az.toStringAsFixed(1)}°，'
+          '高度 ${v.el.toStringAsFixed(1)}°'
+          '${v.el < 0 ? '（当前在地平线下）' : ''}，几何时刻 '
+          '${t.toUtc().toIso8601String()}；'
+          '本站纬度 ${st.lat}，经度 ${st.lon}，海拔 ${st.alt} m。'
+          '${controller.isPreview ? '注意：这是时间预览，不是当前实时几何。' : '这是当前实时几何。'}'
+          '${dl == null ? '暂无标称下行频率，请先确认目标与频率，不要猜频。' : '目录标称下行 ${dl.downlinkHz.round()} Hz，瞬时多普勒估算 ${controller.dopplerHz?.toStringAsFixed(0) ?? '不可用'} Hz。'}'
+          '请先检查接收机与目标条件，再按真实工具能力执行；'
+          '需要确认时先询问我，不要声称未执行的动作已经完成。',
+    );
+  }
+
+  void _requestAgent(BuildContext context) {
+    final request = _request();
+    final message = request == null
+        ? '目标几何尚未就绪，请刷新后重试'
+        : onRequestAgent == null
+        ? 'Agent 接收尚未接线'
+        : null;
+    if (message != null || request == null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(message ?? '目标几何尚未就绪')));
+      return;
+    }
+    onRequestAgent!(request);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = controller.selectedVisibility;
+    if (v == null) return const SizedBox.shrink();
+    final o = controller.orientation;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        0,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
+      decoration: AppTokens.cardDecoration(),
+      child: Material(
+        color: Colors.transparent,
+        child: ListView(
+          padding: const EdgeInsets.all(AppTokens.spacingM),
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.satellite_alt, color: AppTokens.accent),
+                const SizedBox(width: AppTokens.spacingS),
+                Expanded(child: Text(v.name, style: AppTokens.sectionTitle)),
+                Text(
+                  v.el >= 0 ? '当前可见' : '当前在地平线下',
+                  style: AppTokens.auxiliary,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(
+              '方位 ${v.az.toStringAsFixed(0)}° · 高度 ${v.el.toStringAsFixed(0)}°',
+              style: AppTokens.body,
+            ),
+            if (controller.isPreview)
+              const Text(
+                '时间预览·非当前实时位置',
+                style: TextStyle(color: AppTokens.warning),
+              ),
+            if (!o.headingTrustworthy)
+              const Padding(
+                padding: EdgeInsets.only(top: AppTokens.spacingS),
+                child: Text(
+                  '磁航向未校准：方向仅作参考，不判定已对准',
+                  style: TextStyle(color: AppTokens.warning),
+                ),
+              ),
+            const SizedBox(height: AppTokens.spacingM),
+            FilledButton.icon(
+              onPressed: () => _requestAgent(context),
+              icon: const Icon(Icons.smart_toy_outlined),
+              label: const Text('让 Agent 接收'),
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(
+                bottom: AppTokens.spacingS,
+              ),
+              title: const Text('高级参数', style: AppTokens.auxiliary),
+              children: [
+                _GuidanceCard(controller: controller),
+                _DopplerAutoControl(
+                  enabled: dopplerEnabled,
+                  value: controller.dopplerAuto,
+                  onChanged: controller.setDopplerAuto,
+                ),
+                Text(
+                  'NORAD ${v.tle.catalogNumber} · '
+                  '距离 ${v.range.toStringAsFixed(0)} km · '
+                  '多普勒 ${controller.dopplerHz?.toStringAsFixed(0) ?? '暂无'} Hz',
+                  style: AppTokens.auxiliary,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 指向引导：目标 az/el 对比设备 heading/pitch；未校准绝不显示已对准。
 class _GuidanceCard extends StatelessWidget {
   const _GuidanceCard({required this.controller});
   final SkyController controller;
@@ -945,44 +1181,61 @@ class _GuidanceCard extends StatelessWidget {
     String azText;
     String elText;
     var aligned = false;
-    if (o.heading == null) {
+    if (o.headingTrustworthy) {
+      final d = ((v.az - o.heading!) % 360.0 + 360.0) % 360.0;
+      final delta = d > 180 ? d - 360 : d;
+      aligned = delta.abs() < tol;
+      azText = '方位 ${v.az.toStringAsFixed(0)}°（已校准）';
+    } else if (o.heading == null) {
+      aligned = false;
       azText = '方位 ${v.az.toStringAsFixed(0)}°（罗盘不可用）';
     } else {
       var d = (v.az - o.heading!) % 360.0;
       if (d > 180) d -= 360;
-      aligned = d.abs() < tol;
-      azText = d >= 0 ? '右转 ${d.abs().toStringAsFixed(0)}°' : '左转 ${d.abs().toStringAsFixed(0)}°';
+      azText = d >= 0
+          ? '右转 ${d.abs().toStringAsFixed(0)}°'
+          : '左转 ${d.abs().toStringAsFixed(0)}°';
     }
     if (o.pitch == null) {
       elText = '仰角 ${v.el.toStringAsFixed(0)}°（姿态不可用）';
     } else {
       final d = v.el - o.pitch!;
       aligned = aligned && d.abs() < tol;
-      elText = d >= 0 ? '抬高手机 ${d.toStringAsFixed(0)}°' : '降低手机 ${(-d).toStringAsFixed(0)}°';
+      elText = d >= 0
+          ? '抬高手机 ${d.toStringAsFixed(0)}°'
+          : '降低手机 ${(-d).toStringAsFixed(0)}°';
     }
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
       decoration: AppTokens.cardDecoration(),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          Text(v.name, style: AppTokens.sectionTitle),
-          const Spacer(),
-          if (aligned)
-            const Text('已对准 ✓',
-                style: TextStyle(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(v.name, style: AppTokens.sectionTitle),
+              const Spacer(),
+              if (aligned)
+                const Text(
+                  '已对准 ✓',
+                  style: TextStyle(
                     color: AppTokens.success,
-                    fontWeight: AppTokens.weightSemi)),
-        ]),
-        const SizedBox(height: AppTokens.spacingS),
-        Text(azText, style: AppTokens.body),
-        Text(elText, style: AppTokens.body),
-        Text(
-          '目标 az ${v.az.toStringAsFixed(0)}° / el ${v.el.toStringAsFixed(0)}°',
-          style: AppTokens.mono,
-        ),
-      ]),
+                    fontWeight: AppTokens.weightSemi,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.spacingS),
+          Text(azText, style: AppTokens.body),
+          Text(elText, style: AppTokens.body),
+          Text(
+            '目标 az ${v.az.toStringAsFixed(0)}° / el ${v.el.toStringAsFixed(0)}°',
+            style: AppTokens.mono,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1009,8 +1262,11 @@ class _PassList extends StatelessWidget {
         final hasDl = controller.hasDownlink(p);
         return ListTile(
           dense: true,
-          leading: const Icon(Icons.flight,
-              color: AppTokens.accent, size: AppTokens.iconSizeInlineLg),
+          leading: const Icon(
+            Icons.flight,
+            color: AppTokens.accent,
+            size: AppTokens.iconSizeInlineLg,
+          ),
           title: Text(p.name, style: AppTokens.body),
           subtitle: Text(
             '$hh:$mm 升起 · 最高仰角 ${p.maxEl.toStringAsFixed(0)}° · '
@@ -1025,10 +1281,7 @@ class _PassList extends StatelessWidget {
                 )
               : const Tooltip(
                   message: '无下行频率数据',
-                  child: Text(
-                    '无下行频率数据',
-                    style: AppTokens.auxiliary,
-                  ),
+                  child: Text('无下行频率数据', style: AppTokens.auxiliary),
                 ),
           onTap: () => controller.select(p.name),
         );
@@ -1089,30 +1342,31 @@ class _NavSatList extends StatelessWidget {
                     ),
                   )
                 : nav.isEmpty
-                    ? const Center(
-                        child: Text('当前无在地平线上的导航卫星',
-                            style: AppTokens.auxiliary),
-                      )
-                    : ListView.builder(
-                        itemCount: nav.length,
-                        itemBuilder: (context, i) {
-                          final v = nav[i];
-                          return ListTile(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            leading: const Icon(Icons.satellite_alt,
-                                color: AppTokens.warning,
-                                size: AppTokens.iconSizeInlineLg),
-                            title: Text('预: ${v.name}', style: AppTokens.body),
-                            subtitle: Text(
-                              '方位 ${v.az.toStringAsFixed(0)}° · '
-                              '仰角 ${v.el.toStringAsFixed(0)}° · '
-                              '距离 ${v.range.toStringAsFixed(0)} km',
-                              style: AppTokens.auxiliary,
-                            ),
-                          );
-                        },
-                      ),
+                ? const Center(
+                    child: Text('当前无在地平线上的导航卫星', style: AppTokens.auxiliary),
+                  )
+                : ListView.builder(
+                    itemCount: nav.length,
+                    itemBuilder: (context, i) {
+                      final v = nav[i];
+                      return ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        leading: const Icon(
+                          Icons.satellite_alt,
+                          color: AppTokens.warning,
+                          size: AppTokens.iconSizeInlineLg,
+                        ),
+                        title: Text('预: ${v.name}', style: AppTokens.body),
+                        subtitle: Text(
+                          '方位 ${v.az.toStringAsFixed(0)}° · '
+                          '仰角 ${v.el.toStringAsFixed(0)}° · '
+                          '距离 ${v.range.toStringAsFixed(0)} km',
+                          style: AppTokens.auxiliary,
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
       ),
