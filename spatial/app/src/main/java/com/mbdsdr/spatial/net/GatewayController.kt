@@ -1,0 +1,1967 @@
+package com.mbdsdr.spatial.net
+
+import android.os.SystemClock
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.mbdsdr.spatial.sdr.SdrFormat
+import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+internal const val GATEWAY_AUTH_INVALID_MESSAGE = "鉴权失效，请重新配对"
+
+/**
+ * 头显侧「多设备网关」状态机（M4.1 UI 数据层）。
+ *
+ * 职责：保存地址/端口/设备 id（落盘）与配对码/token（仅进程内），调用只读
+ * 客户端并把结果整理成人类可读的一行；任何失败都写进 status，不伪造成功。
+ */
+data class GatewayUiState(
+    // 空 = 还没填；不再默认 127.0.0.1，避免头显把「自己」当成桌面网关。
+    val host: String = "",
+    val portText: String = "8771",
+    val code: String = "",
+    val deviceName: String = "头显",
+    val role: String = "headset",
+    val token: String = "",
+    val paired: Boolean = false,
+    /** 权威端已拒绝进程内 token；必须重新配对，不能按普通断网重试。 */
+    val authInvalid: Boolean = false,
+    val busy: Boolean = false,
+    val status: String = "未配对：输入桌面地址（局域网 IP）与配对码",
+    val panoramaText: String = "",
+    val passesText: String = "",
+    /** 上次成功取到 `/passes` 的本机 Unix 秒；HUD 用它报「数据年龄」。 */
+    val passesUpdatedUnix: Long = 0L,
+    /** 上次刷新失败但留有旧摘要：面板据此标注「未联网·上次结果」。 */
+    val panoramaStale: Boolean = false,
+    val passesStale: Boolean = false,
+    /** 配对回执里的设备 id（判断 SDR 租约是不是本机持有）。 */
+    val deviceId: String = "",
+    /** SDR 授权一行（M4.2 客户端）；未取到时为空。 */
+    val sdrText: String = "",
+    val sdrHeld: Boolean = false,
+    /** 仅从本机成功签发/续租的 v2 回执保留；只读状态不得填充。 */
+    val sdrLeaseId: String = "",
+    /** 桌面只读频谱快照一行（M2.6）；未取到时为空。 */
+    val spectrumText: String = "",
+    /** 快照功率轴映射成画柱高度 [0,1]；空 = 没取到/没有帧。 */
+    val spectrumLevels: List<Float> = emptyList(),
+    /** 桌面实时状态一行（站址/SDR/GNSS/租约/缺项）；未取到时为空。 */
+    val statusText: String = "",
+    /** 「此刻」硬件行专用摘要：不含 station 坐标。 */
+    val hardwareText: String = "",
+    /** 最近一次 /status 成功回执的本地时刻；null = 本段连接尚无新鲜快照。 */
+    val statusUpdatedAtMs: Long? = null,
+    /** 同一成功点的单调时钟毫秒；用于避免系统时钟回拨复活旧快照。 */
+    val statusUpdatedElapsedMs: Long? = null,
+    /** 桌面状态刷新失败但留有旧摘要：面板标注「未联网·上次结果」。 */
+    val statusStale: Boolean = false,
+    /** 两机融合位姿一行（M3.2 消费端）；未取到时为空。 */
+    val fuseText: String = "",
+    /** 融合位姿的可指向值（valid=true 且方位/高度合法才填）；供 HUD「按手机指」。 */
+    val fusedAzDeg: Double? = null,
+    val fusedAltDeg: Double? = null,
+    /** 上次成功取到有效融合位姿的本机 Unix 秒；用于拒绝陈旧指向。 */
+    val fuseUpdatedUnix: Long = 0L,
+    /** 上次刷新融合失败但留有旧摘要：与全景/过境共用同一套陈旧文案。 */
+    val fuseStale: Boolean = false,
+    /** 权威端名册一行（角色·名称）；未取到时为空。 */
+    val rosterText: String = "",
+    /** 逐设备位姿一行（M3 消费端）；未取到时为空。 */
+    val posesText: String = "",
+    /** 下一条仍可追的过境（来自 `/passes` 的结构化字段）；空名 = 没有。 */
+    val nextPassName: String = "",
+    val nextPassRiseUnix: Long = 0L,
+    val nextPassPeakUnix: Long = 0L,
+    val nextPassRiseAzDeg: Double? = null,
+    val nextPassMaxAltDeg: Double? = null,
+    val nextPassDownlinkHz: Double? = null,
+    val nextPassDownlinkMode: String = "",
+    val nextPassTrack: List<TrackPoint> = emptyList(),
+    /** 本次 `/passes` 里所有仍可追的过境（升序）；HUD「换过境」在这里循环。 */
+    val passChoices: List<PassTarget> = emptyList(),
+    val passChoiceIndex: Int = 0,
+    /** 权威端 `/panorama` 的站址；头显无观测包时用它算天球（不是 0,0 假站）。 */
+    val authorityLatDeg: Double? = null,
+    val authorityLonDeg: Double? = null,
+    /** 权威端全景的云量/气温一行；未取到时为空。 */
+    val weatherText: String = "",
+    /** 「今夜」一行：流星雨/极光；未取到时为空。 */
+    val tonightText: String = "",
+    /** 权威端时钟一行（at_utc + 时基 + 取数时差）；未取到时为空。 */
+    val authorityClockText: String = "",
+)
+
+private data class PanoramaBits(
+    val summary: String,
+    val site: Pair<Double, Double>?,
+    val weather: String,
+    val tonight: String,
+    val clock: String,
+)
+
+/**
+ * 过境轨迹的一个采样点（时刻/方位/仰角 + 可选径向速度）。
+ * 来自权威端 SGP4；`rangeRateKmS` 缺失就是缺测，不补 0、不据此算多普勒。
+ */
+data class TrackPoint(
+    val unix: Long,
+    val azDeg: Double,
+    val elDeg: Double,
+    val rangeRateKmS: Double? = null,
+)
+
+/** 一条可指向的过境：AOS 方位 + 最高仰角；不猜 AOS 以外的方位。 */
+data class PassTarget(
+    val name: String,
+    val riseUnix: Long,
+    val peakUnix: Long,
+    val riseAzDeg: Double,
+    val maxAltDeg: Double,
+    val downlinkHz: Double?,
+    val downlinkMode: String,
+    val track: List<TrackPoint> = emptyList(),
+)
+
+/**
+ * 轨迹插值：在单位球面上按最短大圆路径插值（slerp），超出首尾就夹到端点（不向外推）。
+ *
+ * 为什么不是 az/el 线性插值
+ * ------------------------
+ * 过顶时方位角在相邻采样点之间扫得最快，直接插方位角会把圆弧当直线弦：
+ * 旧 24 点 + 线性插值在单条 73° ISS 过境上 max 2.0°、全 48 h max 5.76°。
+ * 球面插值只在两个方向之间走大圆，低仰角与过顶都不再有「方位角弦高」；
+ * 配合网关按 ≤2° 角步长自适应整秒采样，过顶误差压到 0.1° 量级。
+ */
+object PassTrack {
+    fun pointAt(track: List<TrackPoint>, unix: Long): Pair<Double, Double>? {
+        if (track.isEmpty()) return null
+        if (unix <= track.first().unix) return track.first().azDeg to track.first().elDeg
+        if (unix >= track.last().unix) return track.last().azDeg to track.last().elDeg
+        for (i in 1 until track.size) {
+            val b = track[i]
+            if (unix <= b.unix) {
+                val a = track[i - 1]
+                val span = (b.unix - a.unix).toDouble()
+                if (span <= 0.0) return b.azDeg to b.elDeg
+                val f = (unix - a.unix) / span
+                if (!a.azDeg.isFinite() || !a.elDeg.isFinite() ||
+                    !b.azDeg.isFinite() || !b.elDeg.isFinite()
+                ) {
+                    // 非有限采样不参与球面插值；保留旧端点的可诊断性。
+                    return b.azDeg to b.elDeg
+                }
+                return sphericalPointAt(a, b, f)
+            }
+        }
+        return track.last().azDeg to track.last().elDeg
+    }
+
+    /** 方位/高度 → 单位向量：北 = -Z、东 = +X、天顶 = +Y。 */
+    private fun unitVector(azDeg: Double, elDeg: Double): DoubleArray {
+        val a = Math.toRadians(azDeg)
+        val e = Math.toRadians(elDeg)
+        return doubleArrayOf(
+            sin(a) * cos(e),
+            sin(e),
+            -cos(a) * cos(e),
+        )
+    }
+
+    /** 两个地平方向之间的球面插值；退化时用归一化线性插值兜底。 */
+    private fun sphericalPointAt(a: TrackPoint, b: TrackPoint, f: Double): Pair<Double, Double> {
+        val v1 = unitVector(a.azDeg, a.elDeg)
+        val v2 = unitVector(b.azDeg, b.elDeg)
+        val dot = (v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2])
+            .coerceIn(-1.0, 1.0)
+        val v: DoubleArray = when {
+            dot > 0.999999 -> doubleArrayOf(
+                v1[0] + (v2[0] - v1[0]) * f,
+                v1[1] + (v2[1] - v1[1]) * f,
+                v1[2] + (v2[2] - v1[2]) * f,
+            )
+            dot < -0.999999 -> v1
+            else -> {
+                val omega = acos(dot)
+                val s = sin(omega)
+                val c1 = sin((1.0 - f) * omega) / s
+                val c2 = sin(f * omega) / s
+                doubleArrayOf(
+                    c1 * v1[0] + c2 * v2[0],
+                    c1 * v1[1] + c2 * v2[1],
+                    c1 * v1[2] + c2 * v2[2],
+                )
+            }
+        }
+        val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        if (!len.isFinite() || len <= 1e-12) return a.azDeg to a.elDeg
+        val x = v[0] / len
+        val y = v[1] / len
+        val z = v[2] / len
+        val alt = Math.toDegrees(asin(y.coerceIn(-1.0, 1.0)))
+        val az = ((Math.toDegrees(atan2(x, -z)) % 360.0) + 360.0) % 360.0
+        return az to alt
+    }
+
+    /** 一条过境相对「此刻」的阶段：还没起飞 / 时间窗内 / 已经结束。 */
+    enum class Phase { BEFORE, LIVE, AFTER }
+
+    /**
+     * 用首尾采样时刻判断阶段。空轨迹、或首尾时刻倒挂时返回 null——
+     * 没有可信时间就不编阶段，也不据此说「过境中」。
+     */
+    fun phase(track: List<TrackPoint>, unix: Long): Phase? {
+        if (track.isEmpty()) return null
+        val first = track.first().unix
+        val last = track.last().unix
+        if (last < first) return null
+        return when {
+            unix < first -> Phase.BEFORE
+            unix > last -> Phase.AFTER
+            else -> Phase.LIVE
+        }
+    }
+
+    /**
+     * 此刻天上可见的卫星位置：**只在轨迹时间窗内**、且高度 ≥ [minAltDeg] 时返回。
+     * 轨迹外返回 null 而不是夹端点——那是「过境还没开始/已经结束」，
+     * 不是卫星停在地平线上不动。
+     */
+    fun visiblePoint(
+        track: List<TrackPoint>,
+        unix: Long,
+        minAltDeg: Double = 0.0,
+    ): Pair<Double, Double>? {
+        if (track.isEmpty()) return null
+        if (unix < track.first().unix || unix > track.last().unix) return null
+        val point = pointAt(track, unix) ?: return null
+        if (!point.first.isFinite() || !point.second.isFinite()) return null
+        if (point.second < minAltDeg) return null
+        return point
+    }
+
+    /**
+     * 整条过境在地平线以上的可见弧（按时间顺序）——用来在天球上画「它从哪来、到哪去」。
+     * 低于地平线或非有限的采样直接跳过；空轨迹给空表，不补点、不外推。
+     */
+    fun visibleArc(
+        track: List<TrackPoint>,
+        horizonDeg: Double = 0.0,
+    ): List<Pair<Double, Double>> {
+        if (track.isEmpty() || !horizonDeg.isFinite()) return emptyList()
+        val out = ArrayList<Pair<Double, Double>>(track.size)
+        for (point in track) {
+            if (!point.azDeg.isFinite() || !point.elDeg.isFinite()) continue
+            if (point.elDeg < horizonDeg) continue
+            out.add(point.azDeg to point.elDeg)
+        }
+        return out
+    }
+
+    /** 径向速度（km/s，远离为正）线性插值；任一端缺测返回 null。 */
+    fun rangeRateAt(track: List<TrackPoint>, unix: Long): Double? {
+        if (track.isEmpty()) return null
+        val first = track.first()
+        val last = track.last()
+        if (unix <= first.unix) return first.rangeRateKmS
+        if (unix >= last.unix) return last.rangeRateKmS
+        for (i in 1 until track.size) {
+            val b = track[i]
+            if (unix <= b.unix) {
+                val a = track[i - 1]
+                val ra = a.rangeRateKmS ?: return null
+                val rb = b.rangeRateKmS ?: return null
+                val span = (b.unix - a.unix).toDouble()
+                if (span <= 0.0) return rb
+                return ra + (rb - ra) * ((unix - a.unix) / span)
+            }
+        }
+        return last.rangeRateKmS
+    }
+
+    /**
+     * 多普勒频移（Hz）：`f_d = -v_r/c · f0`，卫星远离为负。
+     * 径向速度缺测或频率非法时返回 null，不按 0 偏移冒充。
+     */
+    fun dopplerHz(track: List<TrackPoint>, unix: Long, freqHz: Double): Double? {
+        if (!freqHz.isFinite() || freqHz <= 0.0) return null
+        val rr = rangeRateAt(track, unix) ?: return null
+        return -rr * 1000.0 / SPEED_OF_LIGHT_MPS * freqHz
+    }
+
+    private const val SPEED_OF_LIGHT_MPS = 299_792_458.0
+}
+
+/** 把网关 JSON 压成一行摘要；缺字段写「—」，不猜值。 */
+object GatewayFormat {
+
+    /** 与「此刻」硬件行/桌面状态行共用的过期文案；HUD 不再另造说法。 */
+    const val STALE_AGE_TAG = "（状态已陈旧）"
+    /** 与全景/过境面板共用的断网文案。 */
+    const val STALE_OFFLINE_TAG = "（未联网·上次结果）"
+
+    /** 数据年龄（秒级/分钟级）；没有成功时间戳时返回 null，不拿 0 冒充新鲜。 */
+    fun dataAgeText(nowUnix: Long, updatedUnix: Long): String? {
+        if (updatedUnix <= 0L) return null
+        val age = (nowUnix - updatedUnix).coerceAtLeast(0L)
+        return when {
+            age < 60L -> "${age} 秒前"
+            age < 3600L -> "${age / 60} 分 ${age % 60} 秒前"
+            else -> "${age / 3600} 小时 ${(age % 3600) / 60} 分前"
+        }
+    }
+
+    /**
+     * 统一的新鲜度后缀：` · 数据 3 秒前`；
+     * 断网或超过 TTL 时追加与其它面板相同的标签，避免 HUD 自造措辞。
+     */
+    fun freshnessSuffix(
+        nowUnix: Long,
+        updatedUnix: Long,
+        ttlSec: Long,
+        stale: Boolean,
+        unknownText: String = "数据时间未知",
+    ): String {
+        val age = dataAgeText(nowUnix, updatedUnix)
+        val tag = when {
+            stale -> STALE_OFFLINE_TAG
+            updatedUnix > 0L && nowUnix - updatedUnix > ttlSec -> STALE_AGE_TAG
+            else -> ""
+        }
+        return when {
+            age == null && stale -> " · $unknownText$STALE_OFFLINE_TAG"
+            age == null -> " · $unknownText"
+            tag.isNotEmpty() -> " · 数据 $age$tag"
+            else -> " · 数据 $age"
+        }
+    }
+
+    /**
+     * HUD「按手机指」失败原因：先说清没做成什么，再说现在能做什么。
+     * 融合阈值与面板/HUD 共用 [GatewayController.FUSE_TTL_SEC]。
+     */
+    fun fuseAimFailure(state: GatewayUiState, nowUnix: Long): String {
+        if (state.fusedAzDeg == null || state.fusedAltDeg == null) {
+            return "没改瞄准：还没有可用的融合位姿。" +
+                "现在可回工作台「网关 → 刷新融合」，并在手机上完成一次指向后再试。"
+        }
+        if (state.fuseUpdatedUnix <= 0L) {
+            return "没改瞄准：融合位姿缺时间戳，不能判断新鲜度。" +
+                "现在可回工作台「刷新融合」重新取一次。"
+        }
+        val age = nowUnix - state.fuseUpdatedUnix
+        if (age < -5L) {
+            return "没改瞄准：融合位姿时间在未来（两机时基不一致）。" +
+                "现在可先对齐两机时钟，再回工作台「刷新融合」。"
+        }
+        val ageText = dataAgeText(nowUnix, state.fuseUpdatedUnix) ?: "时间未知"
+        return "没改瞄准：融合位姿$STALE_AGE_TAG（$ageText，阈值 " +
+            "${GatewayController.FUSE_TTL_SEC} 秒）。" +
+            "现在可回工作台「刷新融合」再试，或改用手部/步进瞄准。"
+    }
+
+    private fun num(obj: JsonObject?, key: String): Double? {
+        val el: JsonElement = obj?.get(key) ?: return null
+        if (!el.isJsonPrimitive || !el.asJsonPrimitive.isNumber) return null
+        val v = el.asDouble
+        return if (v.isFinite()) v else null
+    }
+
+    private fun boolAt(obj: JsonObject?, key: String): Boolean? {
+        val el: JsonElement = obj?.get(key) ?: return null
+        if (!el.isJsonPrimitive || !el.asJsonPrimitive.isBoolean) return null
+        return el.asBoolean
+    }
+
+    private fun intAt(obj: JsonObject?, key: String): Int? =
+        num(obj, key)?.takeIf {
+            it >= Int.MIN_VALUE && it <= Int.MAX_VALUE && it % 1.0 == 0.0
+        }?.toInt()
+
+    private fun decimalText(value: Double?): String =
+        value?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "—"
+
+    private fun utcClock(value: String?): String? =
+        value?.substringAfter('T', "")?.take(8)?.takeIf { it.length == 8 }
+
+    private fun objectAt(obj: JsonObject?, key: String): JsonObject? =
+        obj?.get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+
+    private fun stringAt(obj: JsonObject?, key: String): String? {
+        val el = obj?.get(key) ?: return null
+        if (!el.isJsonPrimitive || !el.asJsonPrimitive.isString) return null
+        return el.asString.trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun strings(arr: JsonArray?): List<String> =
+        arr?.mapNotNull {
+            if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else null
+        }?.filter { it.isNotBlank() } ?: emptyList()
+
+    /** `/status` 的完整信封；缺字段的截断/旧版回执不能刷新健康状态。 */
+    fun isDesktopStatusEnvelope(json: JsonObject): Boolean {
+        if (stringAt(json, "schema") != "mbdsdr.desktop-status/1" ||
+            stringAt(json, "authority") != "desktop" ||
+            desktopStatusAtMs(json) == null ||
+            !json.has("station") || !json.has("sdr") || !json.has("gnss") ||
+            json.get("missing")?.isJsonArray != true
+        ) return false
+        return listOf("station", "sdr", "gnss").all { key ->
+            val value = json.get(key)
+            value == null || value.isJsonNull || value.isJsonObject
+        }
+    }
+
+    fun desktopStatusAtMs(json: JsonObject): Long? = runCatching {
+        Instant.parse(stringAt(json, "at_utc") ?: error("missing at_utc")).toEpochMilli()
+    }.getOrNull()
+
+    /** 新鲜不仅指回执新，还指硬件数据时间没有过期；设备时钟可偏差最多 30 秒。 */
+    fun isDesktopStatusFresh(json: JsonObject, nowMs: Long): Boolean {
+        if (!isDesktopStatusEnvelope(json)) return false
+        fun fresh(timestamp: String?): Boolean {
+            val at = runCatching { Instant.parse(timestamp ?: error("missing")) }.getOrNull()
+                ?: return false
+            val age = nowMs - at.toEpochMilli()
+            return age in -30_000L..GatewayController.STATUS_TTL_MS
+        }
+        fun hardwareFresh(hardware: JsonObject?, required: Boolean): Boolean {
+            val timestamp = hardware?.get("last_update_utc")
+            if (timestamp == null || timestamp.isJsonNull) return !required
+            return fresh(stringAt(hardware, "last_update_utc"))
+        }
+        if (!fresh(stringAt(json, "at_utc"))) return false
+        val sdr = objectAt(json, "sdr")
+        if (!hardwareFresh(sdr, boolAt(sdr, "connected") == true)) return false
+        val gnss = objectAt(json, "gnss")
+        return hardwareFresh(gnss, boolAt(gnss, "fix") == true)
+    }
+
+    fun panoramaSummary(json: JsonObject): String {
+        val (lat, lon) = siteFix(json) ?: (null to null)
+        val siteText = if (lat != null && lon != null) {
+            String.format(java.util.Locale.US, "%.2f, %.2f", lat, lon)
+        } else "—"
+        val sunAlt = num(json.getAsJsonObject("sun"), "alt_deg")
+        val sunText = sunAlt?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "—"
+        val missing = strings(json.getAsJsonArray("missing"))
+        val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
+        return "站址 $siteText · 太阳高度 $sunText · " +
+            "${stargazingIndexSummary(json)} · 缺项 $missingText"
+    }
+
+    /** `/panorama` 的站址；缺项/越界返回 null，不拿 0,0 冒充。 */
+    fun siteFix(json: JsonObject): Pair<Double, Double>? {
+        val siteEl = json.get("site") ?: return null
+        if (siteEl.isJsonNull) return null
+        // 类型错误属于协议失败（保留上次结果并标 stale），不能静默当成「无站址」。
+        if (!siteEl.isJsonObject) throw IllegalArgumentException("site 不是 JSON 对象")
+        val site = siteEl.asJsonObject
+        val lat = num(site, "lat_deg") ?: return null
+        val lon = num(site, "lon_deg") ?: return null
+        if (!lat.isFinite() || !lon.isFinite()) return null
+        if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return null
+        return lat to lon
+    }
+
+    private fun stargazingIndexSummary(json: JsonObject): String {
+        val index = objectAt(objectAt(json, "tonight"), "index")
+        val reason = stringAt(index, "reason")
+        fun unknown(): String = if (reason != null) {
+            "观星指数 未知 · $reason"
+        } else {
+            "观星指数 未知"
+        }
+        if (index == null) return unknown()
+        val known = index.get("known")?.takeIf { it.isJsonPrimitive }
+            ?.asJsonPrimitive?.isBoolean == true &&
+            index.getAsJsonPrimitive("known").asBoolean
+        val score = num(index, "score")
+        if (!known || score == null || score !in 0.0..100.0) return unknown()
+        // 权威端现在给中文 level_zh；兼容旧回执的英文 level，别把已知说成未知。
+        val level = stringAt(index, "level_zh") ?: when (stringAt(index, "level")) {
+            "excellent" -> "极佳"
+            "good" -> "良好"
+            "fair" -> "一般"
+            "poor" -> "较差"
+            "bad" -> "不适合"
+            else -> return unknown()
+        }
+        val scoreText = String.format(java.util.Locale.US, "%.1f", score)
+        val detail = stringAt(index, "text")?.let { " · $it" }.orEmpty()
+        return "观星指数 $scoreText · $level$detail"
+    }
+
+    /** 云量/气温一行；缺测写缺测并带权威端给出的原因，不按晴天假设。 */
+    fun weatherLine(json: JsonObject): String {
+        val weather = objectAt(json, "weather")
+            ?: return "云量缺测（回执缺 weather）"
+        val known = weather.get("known")?.takeIf { it.isJsonPrimitive }
+            ?.asJsonPrimitive?.isBoolean == true &&
+            weather.getAsJsonPrimitive("known").asBoolean
+        val cloud = num(weather, "cloud_cover_pct")
+        if (!known || cloud == null || cloud !in 0.0..100.0) {
+            val reason = stringAt(weather, "reason")
+            return if (reason.isNullOrBlank()) "云量缺测" else "云量缺测（$reason）"
+        }
+        val temp = num(weather, "temperature_c")
+        val tempText = temp?.let {
+            " · " + String.format(java.util.Locale.US, "%.1f", it) + "°C"
+        }.orEmpty()
+        return "云量 " + String.format(java.util.Locale.US, "%.0f", cloud) + "%" + tempText
+    }
+
+    /**
+     * 权威端时钟一行：`at_utc` + `time_source` + 取数时差。
+     *
+     * 时差 = 本机「现在」− 权威端 `at_utc`，**含 HTTP 往返延迟**，只作「两边时钟
+     * 大概差多少」的提示，不是 NTP 校准；≤5 s 只写「≤5 s」。缺 `at_utc` 或
+     * 解析失败返回空串——不猜时间。
+     */
+    fun authorityClockLine(json: JsonObject, localUnixSec: Long): String {
+        val raw = stringAt(json, "at_utc") ?: return ""
+        val at = runCatching { java.time.Instant.parse(raw).epochSecond }.getOrNull()
+            ?: return ""
+        val source = when (val tag = stringAt(json, "time_source")) {
+            null -> ""
+            "time_engine" -> "权威端时基"
+            "wall_clock" -> "本机时钟"
+            else -> tag
+        }
+        val drift = if (localUnixSec > 0L) localUnixSec - at else null
+        val driftText = when {
+            drift == null -> ""
+            kotlin.math.abs(drift) <= 5L -> " · 取数时差 ≤5 s"
+            drift > 0L -> " · 取数时差 +$drift s"
+            else -> " · 取数时差 $drift s"
+        }
+        val sourceText = if (source.isBlank()) "" else "（$source）"
+        return "权威端 $raw$sourceText$driftText"
+    }
+
+    /** 「今夜」一行：流星雨与极光；缺项写未知，不编造。 */
+    fun tonightLine(json: JsonObject): String {
+        val tonight = objectAt(json, "tonight") ?: return ""
+        val showers = objectAt(tonight, "meteor_showers")
+        val showerText = if (showers?.get("known")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean == true &&
+            showers.getAsJsonPrimitive("known").asBoolean) {
+            stringAt(showers, "text")?.takeIf { it.isNotBlank() } ?: "流星雨 未知"
+        } else {
+            "流星雨 未知"
+        }
+        val aurora = objectAt(tonight, "aurora")
+        val auroraText = if (aurora?.get("known")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean == true &&
+            aurora.getAsJsonPrimitive("known").asBoolean) {
+            val chance = num(aurora, "chance")
+            if (chance != null) {
+                "极光 " + String.format(java.util.Locale.US, "%.0f", chance) + "%"
+            } else {
+                "极光 已知"
+            }
+        } else {
+            "极光 未知"
+        }
+        return "$showerText · $auroraText"
+    }
+
+    fun rosterSummary(json: JsonObject): String {
+        val arr = json.getAsJsonArray("devices") ?: return "名册：回执缺 devices"
+        if (arr.size() == 0) return "名册为空"
+        val rows = mutableListOf<String>()
+        for (el in arr) {
+            if (!el.isJsonObject) continue
+            val d = el.asJsonObject
+            val role = d.get("role")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            val name = d.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() } ?: "未命名"
+            rows.add("${roleLabel(role)}·$name")
+        }
+        return "名册 ${arr.size()} 台：" + rows.joinToString(" / ")
+    }
+
+    /** 网关角色 → 中文短标签；未知角色原样保留（不猜）。 */
+    private fun roleLabel(role: String): String = when (role) {
+        "lens" -> "镜头"
+        "eyepiece" -> "目镜"
+        "handheld" -> "手持"
+        "headset" -> "头显"
+        else -> if (role.isBlank()) "未知角色" else role
+    }
+
+    /**
+     * 逐设备位姿一行：`镜头·方位 76.9° 高度 0.0° ±1.0°`；
+     * 目镜带识别时追加 `·星名 HIP 91262 0.35°`。空列表如实说没有上报。
+     */
+    fun posesSummary(json: JsonObject): String {
+        val arr = json.getAsJsonArray("poses") ?: return "位姿：回执缺 poses"
+        if (arr.size() == 0) return "位姿：没有上报"
+        val rows = mutableListOf<String>()
+        for (el in arr) {
+            if (!el.isJsonObject) continue
+            val p = el.asJsonObject
+            val role = p.get("role")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            fun fmt(v: Double?): String =
+                v?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "—"
+            val row = StringBuilder()
+            row.append(roleLabel(role)).append("·方位 ").append(fmt(num(p, "az_deg")))
+                .append(" 高度 ").append(fmt(num(p, "alt_deg")))
+                .append(" ±").append(fmt(num(p, "accuracy_deg")))
+            val id = p.get("identification")?.takeIf { it.isJsonObject }?.asJsonObject
+            val name = id?.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() }
+            if (name != null && id != null) {
+                val hip = id.get("hip")?.takeIf {
+                    it.isJsonPrimitive && it.asJsonPrimitive.isNumber
+                }?.asInt
+                row.append("·").append(name)
+                if (hip != null) row.append(" HIP ").append(hip)
+                num(id, "separation_deg")?.let {
+                    row.append(" ").append(
+                        String.format(java.util.Locale.US, "%.2f°", it))
+                }
+            }
+            rows.add(row.toString())
+        }
+        return "位姿 ${rows.size} 条：" + rows.joinToString(" / ")
+    }
+
+    fun passesSummary(json: JsonObject, limit: Int = 3): String {
+        val passes = json.getAsJsonArray("passes") ?: return "无过境数据"
+        val count = json.get("count")?.takeIf { it.isJsonPrimitive }?.asInt ?: passes.size()
+        if (passes.size() == 0) return "过境 0 条（检查 TLE 与站址）"
+        val rows = mutableListOf<String>()
+        for (i in 0 until minOf(limit, passes.size())) {
+            val el = passes.get(i)
+            if (!el.isJsonObject) continue
+            val p = el.asJsonObject
+            val name = p.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() } ?: "未命名"
+            val rise = p.get("rise_utc")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.substringAfter('T', "")?.take(5)?.takeIf { it.length == 5 } ?: "—"
+            val alt = num(p, "max_alt_deg")
+            val altText = alt?.let { String.format(java.util.Locale.US, "%.0f°", it) } ?: "—"
+            rows.add("$name $rise 最高 $altText")
+        }
+        val more = if (passes.size() > limit) " …" else ""
+        return "过境 $count 条：" + rows.joinToString(" / ") + more
+    }
+
+    /**
+     * 下一条还能追的过境：只在 `peak_unix` 尚未过去太久时返回；AOS 方位缺失
+     * 就返回 null（没有方位就不能「对准」，不拿最高仰角硬凑一个方向）。
+     */
+    fun nextPass(json: JsonObject, nowUnix: Long): PassTarget? =
+        passTargets(json, nowUnix, limit = 1).firstOrNull()
+
+    /**
+     * 本次 `/passes` 里所有仍可追的过境，按起飞时刻升序、最多 [limit] 条。
+     * 缺 AOS 方位/峰值仰角、时间非法或已经过去太久的条目直接跳过——不猜、不补。
+     */
+    fun passTargets(
+        json: JsonObject,
+        nowUnix: Long,
+        limit: Int = 8,
+    ): List<PassTarget> {
+        if (limit <= 0) return emptyList()
+        val passes = json.getAsJsonArray("passes") ?: return emptyList()
+        val candidates = ArrayList<PassTarget>()
+        for (el in passes) {
+            if (!el.isJsonObject) continue
+            val p = el.asJsonObject
+            val name = p.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val rise = num(p, "rise_unix")?.toLong() ?: continue
+            val peak = num(p, "peak_unix")?.toLong() ?: rise
+            val riseAz = num(p, "rise_az_deg") ?: continue
+            val maxAlt = num(p, "max_alt_deg") ?: continue
+            if (!riseAz.isFinite() || !maxAlt.isFinite()) continue
+            if (peak < nowUnix - 60L) continue
+            val downlink = num(p, "downlink_hz")
+            val mode = p.get("downlink_mode")?.takeIf { it.isJsonPrimitive }
+                ?.asString?.trim().orEmpty()
+            val track = ArrayList<TrackPoint>()
+            p.getAsJsonArray("track")?.forEach { item ->
+                if (!item.isJsonObject) return@forEach
+                val s = item.asJsonObject
+                val t = num(s, "unix")?.toLong() ?: return@forEach
+                val az = num(s, "az") ?: return@forEach
+                val el = num(s, "el") ?: return@forEach
+                if (!az.isFinite() || !el.isFinite()) return@forEach
+                if (az < 0.0 || az >= 360.0 || el < -90.0 || el > 90.0) return@forEach
+                val rangeRate = num(s, "range_rate_km_s")?.takeIf { it.isFinite() }
+                track.add(TrackPoint(t, az, el, rangeRate))
+                if (track.size >= 512) return@forEach
+            }
+            track.sortBy { it.unix }
+            candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
+                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode, track))
+        }
+        return candidates.sortedBy { it.riseUnix }.take(limit)
+    }
+
+    /**
+     * 「此刻」窗口的网关一行（M4.1 收尾）：
+     * 只转述权威端给的全景站址/太阳/缺项，不合成、不覆盖 bundle 的站址；
+     * 从未取到过就返回一句提示，让人知道去哪取。
+     */
+    fun stationLine(state: GatewayUiState): String {
+        val host = state.host.ifBlank { "—" }
+        val port = state.portText.ifBlank { "—" }
+        if (state.panoramaText.isBlank()) {
+            return "未取（在「头顶」配对后刷新全景）· $host:$port"
+        }
+        val suffix = if (state.panoramaStale) STALE_OFFLINE_TAG else ""
+        return "$host:$port · ${state.panoramaText}$suffix"
+    }
+
+    private fun statusExpired(
+        state: GatewayUiState,
+        nowMs: Long,
+        nowElapsedMs: Long?,
+    ): Boolean {
+        if (state.statusStale) return true
+        val updatedElapsedMs = state.statusUpdatedElapsedMs
+        if (updatedElapsedMs != null) {
+            // 已记录单调时钟时，缺少当前值不能退回墙钟冒充新鲜（JVM 调用也无需 Android API）。
+            if (nowElapsedMs == null) return true
+            val ageMs = nowElapsedMs - updatedElapsedMs
+            return ageMs < 0 || ageMs > GatewayController.STATUS_TTL_MS
+        }
+        val updatedAtMs = state.statusUpdatedAtMs ?: return false
+        val ageMs = nowMs - updatedAtMs
+        return ageMs < 0 || ageMs > GatewayController.STATUS_TTL_MS
+    }
+
+    /** 桌面状态；未刷新时不造行，过期/断网/鉴权失效都明确标注。 */
+    fun hardwareLine(
+        state: GatewayUiState,
+        nowMs: Long = System.currentTimeMillis(),
+        nowElapsedMs: Long? = null,
+    ): String? {
+        if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
+        if (state.hardwareText.isBlank()) return null
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) STALE_AGE_TAG else ""
+        return prefix + state.hardwareText
+    }
+
+    /** 完整桌面状态行；快照超过 TTL 后即使状态对象未变，也不再冒充新鲜。 */
+    fun statusLine(
+        state: GatewayUiState,
+        nowMs: Long = System.currentTimeMillis(),
+        nowElapsedMs: Long? = null,
+    ): String? {
+        if (state.authInvalid) return GATEWAY_AUTH_INVALID_MESSAGE
+        if (state.statusText.isBlank()) return null
+        val prefix = if (statusExpired(state, nowMs, nowElapsedMs)) STALE_AGE_TAG else ""
+        return prefix + state.statusText
+    }
+
+    /** 「此刻」硬件行只投影 SDR/GNSS/租约/缺项，绝不携带 station 坐标。 */
+    fun hardwareSummary(json: JsonObject): String {
+        val sdr = objectAt(json, "sdr")
+        val gnss = objectAt(json, "gnss")
+        val missing = strings(json.getAsJsonArray("missing"))
+        val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
+        return listOf(
+            "SDR ${sdrStatusText(sdr)}",
+            "rtl_tcp ${rtlTcpText(objectAt(sdr, "rtl_tcp"))}",
+            "租约 ${leaseText(sdr)}",
+            "GNSS ${gnssStatusText(gnss)}",
+            "缺项 $missingText",
+        ).joinToString(" · ")
+    }
+
+    /**
+     * SDR 授权（M4.2）压缩成一行：空闲 / 谁占用 / 本机持有时的 rtl_tcp 地址。
+     * 缺字段一律「—」，不猜持有者；无 `active` 字段视为坏回执，明说读不到。
+     */
+    fun sdrSummary(json: JsonObject, myDeviceId: String): String {
+        val activeEl = json.get("active") ?: return "SDR 授权：回执缺 active 字段"
+        if (!activeEl.isJsonPrimitive || !activeEl.asJsonPrimitive.isBoolean) {
+            return "SDR 授权：active 不是布尔值"
+        }
+        if (!activeEl.asBoolean) {
+            val ttl = num(json, "ttl_s")
+            return if (ttl != null) {
+                "SDR 授权：空闲（可签发，有效期 ${ttl.toInt()}s）"
+            } else "SDR 授权：空闲"
+        }
+        val lease = json.getAsJsonObject("lease")
+            ?: return "SDR 授权：占用中（回执缺 lease 明细）"
+        val holderId = lease.get("device_id")?.takeIf { it.isJsonPrimitive }?.asString
+            ?: ""
+        val role = lease.get("role")?.takeIf { it.isJsonPrimitive }?.asString ?: "—"
+        val name = lease.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "—"
+        val until = lease.get("expires_utc")?.takeIf { it.isJsonPrimitive }?.asString
+            ?.substringAfter('T', "")?.take(8)?.takeIf { it.length == 8 } ?: "—"
+        if (holderId.isNotEmpty() && holderId == myDeviceId) {
+            val ep = json.getAsJsonObject("rtl_tcp")
+            val host = ep?.get("host")?.takeIf { it.isJsonPrimitive }?.asString ?: "—"
+            val port = num(ep, "port")?.toInt()?.toString() ?: "—"
+            return "SDR 授权：本机持有到 $until（rtl_tcp $host:$port）"
+        }
+        return "SDR 授权：$role「$name」占用到 $until"
+    }
+
+    /**
+     * 融合位姿（`mbdsdr.pose-fusion/1`）压成一行：
+     * 有效时给方位/高度/精度/来源；无效时只转述权威端给的原因，绝不猜朝向。
+     */
+    fun fuseSummary(json: JsonObject): String {
+        val validEl = json.get("valid") ?: return "融合位姿：回执缺 valid 字段"
+        if (!validEl.isJsonPrimitive || !validEl.asJsonPrimitive.isBoolean) {
+            return "融合位姿：valid 不是布尔值"
+        }
+        if (!validEl.asBoolean) {
+            val reason = json.get("reason")?.takeIf { it.isJsonPrimitive }?.asString
+            return "融合位姿：不可用（${reason?.takeIf { it.isNotBlank() } ?: "未知原因"}）"
+        }
+        val az = num(json, "az_deg")
+        val alt = num(json, "alt_deg")
+        val acc = num(json, "accuracy_deg")
+        fun deg(v: Double?, digits: Int): String =
+            v?.let { String.format(java.util.Locale.US, "%.${digits}f°", it) } ?: "—"
+        val sources = strings(json.getAsJsonArray("sources"))
+        val n = num(json, "observations")?.toInt()
+        val countText = n?.toString() ?: "—"
+        val sourceText = if (sources.isEmpty()) "—" else sources.joinToString(", ")
+        return ("融合位姿：方位 ${deg(az, 1)} 高度 ${deg(alt, 1)}"
+            + " · 精度 ${deg(acc, 2)} · $countText 条（$sourceText）")
+    }
+
+    /**
+     * `/fuse` 的可指向值：只有 `valid=true` 且方位/高度合法才返回。
+     * 不可用（含 observations 为空/陈旧）返回 null——不拿 reason 当朝向。
+     */
+    fun fuseFix(json: JsonObject): Pair<Double, Double>? {
+        val valid = json.get("valid")?.takeIf { it.isJsonPrimitive }
+            ?.takeIf { it.asJsonPrimitive.isBoolean }?.asBoolean ?: return null
+        if (!valid) return null
+        val az = num(json, "az_deg") ?: return null
+        val alt = num(json, "alt_deg") ?: return null
+        if (!az.isFinite() || !alt.isFinite()) return null
+        if (az < 0.0 || az >= 360.0 || alt < -90.0 || alt > 90.0) return null
+        return az to alt
+    }
+
+    /**
+     * HUD 用：只接受最近 [maxAgeSec] 内刷新到的有效融合位姿。
+     * 超时返回 null——融合结果是「那一刻的两机指向」，不是当前手机姿态。
+     */
+    fun fusedAimTarget(
+        state: GatewayUiState,
+        nowUnix: Long,
+        maxAgeSec: Long = GatewayController.FUSE_TTL_SEC,
+    ): Pair<Double, Double>? {
+        val az = state.fusedAzDeg ?: return null
+        val alt = state.fusedAltDeg ?: return null
+        if (state.fuseUpdatedUnix <= 0L) return null
+        val age = nowUnix - state.fuseUpdatedUnix
+        if (age < -5L || age > maxAgeSec) return null
+        return az to alt
+    }
+
+    /**
+     * 桌面只读频谱快照（`mbdsdr.spectrum-snapshot/1`）压成一行。
+     *
+     * 明确写「只读·非实时」：这是权威端某一帧，不是头显在收流。
+     * 非有限 bin 在回执里是 null，这里不参与峰值/噪声底；缺字段写「—」，
+     * 不拿 0 dB 或默认频率顶替。
+     */
+    fun spectrumSummary(json: JsonObject): String {
+        fun mhz(v: Double?): String = v?.let {
+            String.format(java.util.Locale.US, "%.3f MHz", it / 1e6)
+        } ?: "—"
+        fun db(v: Double?): String = v?.let {
+            String.format(java.util.Locale.US, "%.1f dB", it)
+        } ?: "—"
+        val rate = num(json, "sample_rate_hz")
+        val rateText = rate?.let {
+            String.format(java.util.Locale.US, "%.2f MS/s", it / 1e6)
+        } ?: "—"
+        val bins = num(json, "bins")?.toInt()?.toString() ?: "—"
+        val age = num(json, "age_s")
+        val ageText = age?.let {
+            String.format(java.util.Locale.US, "%.1f s", it)
+        } ?: "未知"
+        val staleEl = json.get("stale")
+        val stale = staleEl?.takeIf {
+            it.isJsonPrimitive && it.asJsonPrimitive.isBoolean
+        }?.asBoolean
+        val staleText = if (stale == true) "（帧已过期）" else ""
+        return ("频谱快照（只读·非实时）：${mhz(num(json, "center_freq_hz"))}"
+            + " · $rateText · $bins bin"
+            + " · 峰值 ${mhz(num(json, "peak_freq_hz"))} ${db(num(json, "peak_power_db"))}"
+            + " · 噪声底 ${db(num(json, "noise_floor_db"))}"
+            + " · 帧龄 $ageText$staleText")
+    }
+
+    /**
+     * 桌面状态（`mbdsdr.desktop-status/1`）压成一行：站址 / SDR 实况 / rtl_tcp /
+     * 租约 / GNSS / 缺项。只转述权威端字段，不把 GNSS 坐标带进摘要。
+     *
+     * `connected` 是唯一在线依据；`stalled` 只修饰在线状态。旧配置源没有实时字段时
+     * 保留 `dongle_probed=false` 的「未探测」说明，绝不据此推断离线或在线。
+     * 缺字段、null 与类型错误一律写「—」，不拿 false/0 顶替。
+     */
+    fun statusSummary(json: JsonObject): String {
+        val station = json.get("station")
+            ?.takeIf { it.isJsonObject }?.asJsonObject
+        val lat = num(station, "lat_deg")
+        val lon = num(station, "lon_deg")
+        val stationText = if (lat != null && lon != null) {
+            String.format(java.util.Locale.US, "%.2f, %.2f", lat, lon)
+        } else {
+            "—"
+        }
+        val sdr = objectAt(json, "sdr")
+        val gnss = objectAt(json, "gnss")
+        val missing = strings(json.getAsJsonArray("missing"))
+        val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
+        return listOf(
+            "桌面状态：站址 $stationText",
+            "SDR ${sdrStatusText(sdr)}",
+            "rtl_tcp ${rtlTcpText(objectAt(sdr, "rtl_tcp"))}",
+            "租约 ${leaseText(sdr)}",
+            "GNSS ${gnssStatusText(gnss)}",
+            "缺项 $missingText",
+        ).joinToString(" · ")
+    }
+
+    private fun sdrStatusText(sdr: JsonObject?): String {
+        if (sdr == null) return "—"
+        val connected = boolAt(sdr, "connected")
+        val stalled = boolAt(sdr, "stalled")
+        val state = when (connected) {
+            false -> "离线"
+            true -> when (stalled) {
+                false -> "在线"
+                true -> "在线·读停顿"
+                null -> "在线·读状态 —"
+            }
+            null -> "—"
+        }
+        val reconnect = objectAt(sdr, "reconnect")
+        val reconnectText = if (connected == false &&
+            boolAt(reconnect, "enabled") == true
+        ) {
+            val attempts = intAt(reconnect, "attempts")
+            val retry = decimalText(num(reconnect, "next_retry_in_s"))
+            "·自动重连第 ${attempts?.toString() ?: "—"} 次（${retry}s 后）"
+        } else ""
+        val details = mutableListOf<String>()
+        if (connected == null && boolAt(sdr, "dongle_probed") == false) {
+            details.add("未探测 dongle")
+        }
+        stringAt(sdr, "device")?.let { details.add("设备 $it") }
+        if (connected == true && stalled == true) {
+            details.add("读停顿原因 ${stringAt(sdr, "last_read_reason") ?: "—"}")
+        } else if (connected != true) {
+            stringAt(sdr, "reason")?.let { details.add("原因 $it") }
+        }
+        details.add("更新 ${stringAt(sdr, "last_update_utc") ?: "—"}")
+        val detailText = if (details.isEmpty()) "" else "（${details.joinToString("，")}）"
+        return state + reconnectText + detailText
+    }
+
+    private fun rtlTcpText(endpoint: JsonObject?): String {
+        if (endpoint == null) return "—"
+        val host = stringAt(endpoint, "host") ?: "—"
+        val port = intAt(endpoint, "port")?.takeIf { it in 1..65535 }?.toString() ?: "—"
+        return "$host:$port"
+    }
+
+    private fun leaseText(sdr: JsonObject?): String {
+        if (sdr == null) return "—"
+        val active = boolAt(sdr, "lease_active")
+        val lease = objectAt(sdr, "lease")
+        if (active == false && lease == null) return "无"
+        if (lease == null) return "—"
+        val role = stringAt(lease, "role") ?: "—"
+        val name = stringAt(lease, "name") ?: "—"
+        val until = utcClock(stringAt(lease, "expires_utc")) ?: "—"
+        return "$role「$name」到 $until"
+    }
+
+    private fun gnssStatusText(gnss: JsonObject?): String {
+        if (gnss == null) return "—"
+        val connected = boolAt(gnss, "connected")
+        val state = when (connected) {
+            false -> "离线"
+            true -> when (boolAt(gnss, "fix")) {
+                false -> "在线·等待定位"
+                true -> "在线·已定位"
+                null -> "在线·定位 —"
+            }
+            null -> "—"
+        }
+        val satellites = intAt(gnss, "satellites")?.toString() ?: "—"
+        val hdop = decimalText(num(gnss, "hdop"))
+        val details = mutableListOf(
+            "端口 ${stringAt(gnss, "port") ?: "—"}",
+            "卫星 $satellites",
+            "HDOP $hdop",
+            "更新 ${stringAt(gnss, "last_update_utc") ?: "—"}",
+        )
+        stringAt(gnss, "reason")?.let { details.add("原因 $it") }
+        return state + "（${details.joinToString("，")}）"
+    }
+
+    /**
+     * 快照 `powers_db` → 画柱高度 [0,1]；null/非数字/非有限 bin 保持 0（不画）。
+     *
+     * 映射只是显示口径（-100…0 dB 线性到 0…1），不是功率标定。
+     */
+    fun spectrumLevels(json: JsonObject): List<Float> {
+        val arr: JsonArray = json.get("powers_db")
+            ?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+        val db = arr.map { el: JsonElement ->
+            if (el.isJsonNull) null
+            else if (el.isJsonPrimitive && el.asJsonPrimitive.isNumber) el.asFloat
+            else null
+        }
+        return SdrFormat.decibelsToLevels(db).toList()
+    }
+}
+
+class GatewayController(
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val elapsedClock: () -> Long = SystemClock::elapsedRealtime,
+    /** 仅测试/特殊入口用；生产默认空，避免头显把「自己」当成桌面网关。 */
+    private val initialHost: String = "",
+    private val clientFactory: (String, Int) -> DeviceGatewayClient =
+        { host, port -> DeviceGatewayClient(host, port) },
+) {
+    companion object {
+        /** 轮询间隔 2s；允许一次慢回执，但旧快照最多冒充新鲜 6s。 */
+        const val STATUS_TTL_MS = 6_000L
+        /** 前台轮询：状态/融合 2s、过境 60s；面板没打开也照常跑，退到后台即停。 */
+        const val STATUS_POLL_MS = 2_000L
+        const val FUSE_POLL_MS = 2_000L
+        const val PASSES_POLL_MS = 60_000L
+        /** 融合位姿可指向的最大年龄；HUD 与面板共用，不各写一个 10。 */
+        const val FUSE_TTL_SEC = 10L
+        /** 过境列表仍算新鲜的最大年龄：三个轮询周期，留出一次慢回执。 */
+        const val PASSES_TTL_SEC = 3 * PASSES_POLL_MS / 1000L
+    }
+
+    private val mutableState = MutableStateFlow(GatewayUiState(host = initialHost))
+    val stateFlow: StateFlow<GatewayUiState> = mutableState
+
+    private data class AuthenticatedRequest(
+        val generation: Long,
+        val token: String,
+        val host: String,
+        val port: Int,
+        val role: String,
+        val deviceId: String,
+        val sdrLeaseId: String,
+    )
+
+    private data class PairRequest(
+        val generation: Long,
+        val host: String,
+        val port: Int,
+        val code: String,
+        val deviceName: String,
+        val role: String,
+    )
+
+    /** 保护代际、端点/凭据读取与状态提交；网络 I/O 与时钟读取均在锁外。 */
+    private val connectionLock = Any()
+
+    /** 地址、端口或凭据生命周期变化；旧请求的回执/错误不得覆盖新连接。 */
+    private var connectionGeneration = 0L
+
+    /** 只持久化 host/port/deviceId；token 仍只在进程内。 */
+    private var pairingStore: GatewayPairingStore? = null
+
+    /** 前台低频轮询；与网关面板是否可见无关，但应用退到后台必须停。 */
+    private val pollScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pollMutex = Mutex()
+    private var polling = false
+    private var pollJobs: List<Job> = emptyList()
+
+    var state: GatewayUiState
+        get() = mutableState.value
+        private set(value) {
+            mutableState.value = value
+        }
+
+    /**
+     * 恢复上次配对成功的桌面地址/端口/设备 id；token 不落盘，仍需重输 6 位码。
+     * 必须在 UI 可编辑地址之前调用（Application.onCreate）。
+     */
+    fun bindPairingStore(store: GatewayPairingStore) {
+        val saved = store.load()
+        synchronized(connectionLock) {
+            pairingStore = store
+            if (saved == null || state.host.isNotBlank()) return@synchronized
+            val port = saved.portText.ifBlank { state.portText }
+            state = state.copy(
+                host = saved.host,
+                portText = port,
+                deviceId = saved.deviceId,
+                status = "已记住 ${saved.host}:$port · 输入配对码",
+            )
+        }
+    }
+
+    /** 配对后前台轮询：面板没打开，HUD 也持续拿到 /status 与 /passes。 */
+    fun startPolling() {
+        synchronized(connectionLock) {
+            if (polling) return
+            polling = true
+        }
+        pollJobs = listOf(
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshStatus(silent = true)
+                        }
+                    }
+                    delay(STATUS_POLL_MS)
+                }
+            },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshFuse(silent = true)
+                        }
+                    }
+                    delay(FUSE_POLL_MS)
+                }
+            },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                    delay(PASSES_POLL_MS)
+                }
+            },
+        )
+    }
+
+    /**
+     * 应用退到后台时停掉三条轮询；已在途的网络请求可能跑到超时，
+     * 但不会再安排下一轮，也不会因取消而把连接代际改坏。
+     */
+    fun stopPolling() {
+        val jobs = synchronized(connectionLock) {
+            if (!polling) {
+                emptyList()
+            } else {
+                polling = false
+                pollJobs.also { pollJobs = emptyList() }
+            }
+        }
+        jobs.forEach { it.cancel() }
+    }
+
+    private fun isCurrentLocked(request: AuthenticatedRequest): Boolean =
+        connectionGeneration == request.generation && state.token == request.token
+
+    private fun isCurrent(request: AuthenticatedRequest): Boolean =
+        synchronized(connectionLock) { isCurrentLocked(request) }
+
+    /** 租约写操作还要匹配发起时的 ID，迟到回执不能覆盖较新的签发/释放结果。 */
+    private fun isLeaseCurrentLocked(request: AuthenticatedRequest): Boolean =
+        isCurrentLocked(request) && state.sdrLeaseId == request.sdrLeaseId
+
+    private fun commitLeaseIfCurrent(
+        request: AuthenticatedRequest,
+        transform: (GatewayUiState) -> GatewayUiState,
+    ): Boolean = synchronized(connectionLock) {
+        if (!isLeaseCurrentLocked(request)) false else {
+            state = transform(state)
+            true
+        }
+    }
+
+    private fun beginLease(request: AuthenticatedRequest, message: String): Boolean =
+        commitLeaseIfCurrent(request) { it.copy(busy = true, status = message) }
+
+    /** 代际检查与状态提交必须同一个临界区，不能先检查再单独写 state。 */
+    private fun commitIfCurrent(
+        request: AuthenticatedRequest,
+        transform: (GatewayUiState) -> GatewayUiState,
+    ): Boolean = synchronized(connectionLock) {
+        if (!isCurrentLocked(request)) false else {
+            state = transform(state)
+            true
+        }
+    }
+
+    private fun commitForGeneration(
+        generation: Long,
+        rotateGeneration: Boolean = false,
+        transform: (GatewayUiState) -> GatewayUiState,
+    ): Boolean = synchronized(connectionLock) {
+        if (generation != connectionGeneration) false else {
+            if (rotateGeneration) connectionGeneration++
+            state = transform(state)
+            true
+        }
+    }
+
+    /** 端点数据只对产生它的地址有效；换地址后不能继续冒充新端点的现状。 */
+    private fun GatewayUiState.clearEndpointData(): GatewayUiState = copy(
+        busy = false,
+        panoramaText = "",
+        passesText = "",
+        passesUpdatedUnix = 0L,
+        panoramaStale = false,
+        passesStale = false,
+        nextPassName = "",
+        nextPassRiseUnix = 0L,
+        nextPassPeakUnix = 0L,
+        nextPassRiseAzDeg = null,
+        nextPassMaxAltDeg = null,
+        nextPassDownlinkHz = null,
+        nextPassDownlinkMode = "",
+        nextPassTrack = emptyList(),
+        passChoices = emptyList(),
+        passChoiceIndex = 0,
+        authorityLatDeg = null,
+        authorityLonDeg = null,
+        weatherText = "",
+        tonightText = "",
+        authorityClockText = "",
+        sdrText = "",
+        sdrHeld = false,
+        sdrLeaseId = "",
+        spectrumText = "",
+        spectrumLevels = emptyList(),
+        statusText = "",
+        hardwareText = "",
+        statusUpdatedAtMs = null,
+        statusUpdatedElapsedMs = null,
+        statusStale = false,
+        fuseText = "",
+        fusedAzDeg = null,
+        fusedAltDeg = null,
+        fuseUpdatedUnix = 0L,
+        fuseStale = false,
+        rosterText = "",
+        posesText = "",
+    )
+
+    fun updateHost(value: String) {
+        synchronized(connectionLock) {
+            val host = value.trim()
+            if (host == state.host) return
+            connectionGeneration++
+            state = state.clearEndpointData().copy(
+                host = host,
+                status = "地址已更改：请刷新",
+            )
+        }
+    }
+
+    fun updatePortText(value: String) {
+        synchronized(connectionLock) {
+            val port = value.filter { it.isDigit() }.take(5)
+            if (port == state.portText) return
+            connectionGeneration++
+            state = state.clearEndpointData().copy(
+                portText = port,
+                status = "地址已更改：请刷新",
+            )
+        }
+    }
+
+    fun updateCode(value: String) {
+        synchronized(connectionLock) {
+            state = state.copy(code = value.filter { it.isDigit() }.take(6))
+        }
+    }
+
+    private fun failIfCurrent(message: String, request: AuthenticatedRequest) {
+        commitIfCurrent(request) { it.copy(busy = false, status = message) }
+    }
+
+    private fun begin(request: AuthenticatedRequest, message: String): Boolean =
+        commitIfCurrent(request) { it.copy(busy = true, status = message) }
+
+    private fun authenticationFailureState(): GatewayUiState = state.copy(
+        token = "",
+        paired = false,
+        authInvalid = true,
+        deviceId = "",
+        status = GATEWAY_AUTH_INVALID_MESSAGE,
+    ).clearEndpointData()
+
+    /**
+     * 所有已认证请求的统一 401 出口：清掉本机凭据与旧摘要，停止后续请求。
+     * 返回 true 表示调用方必须覆盖原来的 403/503/断网处理。
+     * 内部请求用精确快照重载；公开入口可要求调用方所观察的代际。
+     */
+    /** 长生命周期 SDR 会话捕获代次，旧会话的 401 不得清除新配对。 */
+    fun currentConnectionGeneration(): Long = synchronized(connectionLock) {
+        connectionGeneration
+    }
+
+    fun handleAuthenticationFailure(
+        error: Throwable,
+        expectedGeneration: Long? = null,
+    ): Boolean = synchronized(connectionLock) {
+        if ((error as? DeviceGatewayException)?.status != 401 ||
+            (expectedGeneration != null && expectedGeneration != connectionGeneration)
+        ) {
+            false
+        } else {
+            connectionGeneration++
+            state = authenticationFailureState()
+            true
+        }
+    }
+
+    private fun handleAuthenticationFailure(
+        error: Throwable,
+        request: AuthenticatedRequest,
+    ): Boolean = synchronized(connectionLock) {
+        if ((error as? DeviceGatewayException)?.status != 401 || !isCurrentLocked(request)) {
+            false
+        } else {
+            connectionGeneration++
+            state = authenticationFailureState()
+            true
+        }
+    }
+
+    /** 用配对码换 token；成功后本机保留 token（进程内）并标记已配对。 */
+    fun pair() {
+        val request = synchronized(connectionLock) {
+            val host = state.host.trim()
+            val port = state.portText.toIntOrNull()
+            if (host.isEmpty()) {
+                state = state.copy(
+                    busy = false,
+                    status = "请先填桌面地址（局域网 IP，如 192.168.1.20）",
+                )
+                return@synchronized null
+            }
+            if (port == null || port !in 1..65535) {
+                state = state.copy(busy = false, status = "端口不合法：请填 1–65535")
+                return@synchronized null
+            }
+            if (!Regex("^\\d{6}$").matches(state.code)) {
+                state = state.copy(busy = false, status = "配对码必须是 6 位数字")
+                return@synchronized null
+            }
+            connectionGeneration++
+            state = state.copy(busy = true, status = "配对中…")
+            PairRequest(
+                generation = connectionGeneration,
+                host = host,
+                port = port,
+                code = state.code,
+                deviceName = state.deviceName,
+                role = state.role,
+            )
+        } ?: return
+        try {
+            val response = clientFactory(request.host, request.port)
+                .pair(request.code, request.deviceName, request.role)
+            val token = response.get("token").takeIf { it != null && it.isJsonPrimitive }
+                ?.asString.orEmpty()
+            if (token.isEmpty()) {
+                commitForGeneration(request.generation) {
+                    it.copy(busy = false, status = "配对失败：回执缺少 token")
+                }
+                return
+            }
+            val deviceId = response.get("device")
+                ?.takeIf { it.isJsonObject }?.asJsonObject
+                ?.get("id")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            // 凭据替换必须再次旋转代际：配对请求悬挂期间，SDR 工作可能已用旧 token
+            // 捕获了本代次；仅提交新 token 会让它的迟到 401 误清新凭据。
+            val committed = commitForGeneration(request.generation, rotateGeneration = true) {
+                it.copy(
+                    busy = false, token = token, paired = true, authInvalid = false,
+                    deviceId = deviceId,
+                    sdrText = "",
+                    sdrHeld = false,
+                    sdrLeaseId = "",
+                    statusText = "",
+                    hardwareText = "",
+                    statusUpdatedAtMs = null,
+                    statusUpdatedElapsedMs = null,
+                    statusStale = false,
+                    status = "已配对 · ${request.role} · ${request.host}:${request.port}")
+            }
+            if (committed) {
+                val store = synchronized(connectionLock) { pairingStore }
+                // 落盘失败只影响下次是否要重输地址，不能把已成功的配对改判为失败。
+                runCatching { store?.save(request.host, request.port.toString(), deviceId) }
+                // 生产环境已开轮询时，配对成功立刻抓一次过境，不用等 60s 的下个周期。
+                val pollingNow = synchronized(connectionLock) { polling }
+                if (pollingNow) {
+                    pollScope.launch {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                }
+            }
+        } catch (e: IllegalArgumentException) {
+            commitForGeneration(request.generation) {
+                it.copy(busy = false, status = "配对失败：${e.message}")
+            }
+        } catch (e: DeviceGatewayException) {
+            commitForGeneration(request.generation) {
+                it.copy(busy = false, status = "配对失败：${e.message}")
+            }
+        }
+    }
+
+    /** 必须在 readyClient/clientFactory 之前捕获代际、token 与端点。 */
+    private fun requestSnapshot(): AuthenticatedRequest? = synchronized(connectionLock) {
+        if (state.authInvalid) return@synchronized null
+        if (!state.paired || state.token.isEmpty()) {
+            state = state.copy(busy = false, status = "未配对：先完成配对")
+            return@synchronized null
+        }
+        val port = state.portText.toIntOrNull()
+        if (state.host.isEmpty() || port == null || port !in 1..65535) {
+            state = state.copy(busy = false, status = "地址或端口不合法")
+            return@synchronized null
+        }
+        AuthenticatedRequest(
+            generation = connectionGeneration,
+            token = state.token,
+            host = state.host.trim(),
+            port = port,
+            role = state.role,
+            deviceId = state.deviceId,
+            sdrLeaseId = state.sdrLeaseId,
+        )
+    }
+
+    private fun readyClient(request: AuthenticatedRequest): DeviceGatewayClient? {
+        if (!isCurrent(request)) return null
+        return try {
+            clientFactory(request.host, request.port)
+        } catch (e: IllegalArgumentException) {
+            failIfCurrent("地址不合法：${e.message}", request)
+            null
+        }
+    }
+
+    /**
+     * 已认证读取与 JSON 整理的唯一失败边界。HTTP 200 里的错误字段类型/数字格式
+     * 属于协议失败，不能以未检查异常逃出 UI 协程并留下 busy=true。
+     * 401 仍走统一鉴权出口；失败提交继续由调用方按各自 stale/清空语义处理。
+     */
+    private inline fun <T> readAuthenticatedPayload(
+        request: AuthenticatedRequest,
+        onFailure: (DeviceGatewayException) -> Unit,
+        read: () -> T,
+    ): T? {
+        try {
+            return read()
+        } catch (e: DeviceGatewayException) {
+            if (handleAuthenticationFailure(e, request)) return null
+            onFailure(e)
+        } catch (e: RuntimeException) {
+            onFailure(DeviceGatewayException(
+                "回执格式错误：${e.message ?: e.javaClass.simpleName}", 200))
+        }
+        return null
+    }
+
+    fun refreshPanorama() {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取全景中…")) return
+        val parsed = readAuthenticatedPayload(request, onFailure = { e ->
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.panoramaStale,
+                    current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
+            }
+        }) {
+            val json = client.panorama(request.token)
+            PanoramaBits(
+                GatewayFormat.panoramaSummary(json),
+                GatewayFormat.siteFix(json),
+                GatewayFormat.weatherLine(json),
+                GatewayFormat.tonightLine(json),
+                GatewayFormat.authorityClockLine(json, clock() / 1000),
+            )
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
+                busy = false,
+                panoramaText = parsed.summary,
+                panoramaStale = false,
+                authorityLatDeg = parsed.site?.first,
+                authorityLonDeg = parsed.site?.second,
+                weatherText = parsed.weather,
+                tonightText = parsed.tonight,
+                authorityClockText = parsed.clock,
+                status = "全景已更新")
+        }
+    }
+
+    fun refreshRoster() {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取名册中…")) return
+        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+            // 名册没有「上次结果」语义：失败就清空，避免把旧名单当现状。
+            commitIfCurrent(request) {
+                it.copy(
+                    busy = false,
+                    rosterText = "",
+                    status = "名册读取失败：${e.message ?: "未知错误"}")
+            }
+        }) {
+            GatewayFormat.rosterSummary(client.roster(request.token))
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
+                busy = false,
+                rosterText = summary,
+                status = "名册已更新")
+        }
+    }
+
+    fun refreshPoses() {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取位姿中…")) return
+        val summary = readAuthenticatedPayload(request, onFailure = { e ->
+            // 与名册同理：失败清空，不把旧位姿当现状。
+            commitIfCurrent(request) {
+                it.copy(
+                    busy = false,
+                    posesText = "",
+                    status = "位姿读取失败：${e.message ?: "未知错误"}")
+            }
+        }) {
+            GatewayFormat.posesSummary(client.poses(request.token))
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
+                busy = false,
+                posesText = summary,
+                status = "位姿已更新")
+        }
+    }
+
+    fun refreshPasses(silent: Boolean = false) {
+        if (silent && state.busy) return
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!silent && !begin(request, "读取过境中…")) return
+        // 用注入的时钟，测试才能固定「现在」；与状态刷新同一时间口径。
+        val nowUnix = clock() / 1000
+        val parsed = try {
+            readAuthenticatedPayload(request, onFailure = { e ->
+                commitIfCurrent(request) { current ->
+                    staleOrFail(current, current.passesStale,
+                        current.passesText.isNotBlank(), "过境", e.message ?: "未知错误")
+                }
+            }) {
+                val json = client.passes(request.token)
+                val targets = GatewayFormat.passTargets(json, nowUnix)
+                Triple(GatewayFormat.passesSummary(json), targets, targets.firstOrNull())
+            }
+        } finally {
+            // 协程取消等未进入常规失败回调的路径也不能留下永久 busy=true。
+            commitIfCurrent(request) { current ->
+                if (current.busy) current.copy(busy = false) else current
+            }
+        } ?: return
+        val (summary, targets, first) = parsed
+        commitIfCurrent(request) {
+            withPassChoice(
+                it.copy(
+                    busy = false,
+                    passesText = summary,
+                    passesUpdatedUnix = nowUnix,
+                    passesStale = false,
+                    passChoices = targets,
+                    status = if (silent) it.status else "过境已更新",
+                ),
+                first,
+                index = 0,
+            )
+        }
+    }
+
+    /**
+     * 在已取到的过境列表里切到下一条（HUD「换过境」）。
+     * 不足两条时什么都不做；切换后扁平字段整体换新，多普勒/轨迹/SDR 预填
+     * 自然跟着换，不保留上一条的残留。
+     */
+    fun selectNextPass() {
+        synchronized(connectionLock) {
+            val current = state
+            val choices = current.passChoices
+            if (choices.size <= 1) return
+            val next = (current.passChoiceIndex + 1) % choices.size
+            state = withPassChoice(current, choices[next], next)
+        }
+    }
+
+    /** 扁平 nextPass* 字段整体换成 [target]；null 表示清空，不留上一条残留。 */
+    private fun withPassChoice(
+        base: GatewayUiState,
+        target: PassTarget?,
+        index: Int = 0,
+    ): GatewayUiState = base.copy(
+        passChoiceIndex = if (target == null) 0 else index,
+        nextPassName = target?.name ?: "",
+        nextPassRiseUnix = target?.riseUnix ?: 0L,
+        nextPassPeakUnix = target?.peakUnix ?: 0L,
+        nextPassRiseAzDeg = target?.riseAzDeg,
+        nextPassMaxAltDeg = target?.maxAltDeg,
+        nextPassDownlinkHz = target?.downlinkHz,
+        nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
+        nextPassTrack = target?.track.orEmpty(),
+    )
+
+    /**
+     * 失败时的两种诚实结局（M4.3）：
+     * - 有上次结果：保留旧摘要并标记 stale，状态行说明「未联网·上次结果」；
+     * - 没有：明确说无上次结果，让用户回看包内内容（不凭空造摘要）。
+     */
+    private fun staleOrFail(
+        state: GatewayUiState,
+        stale: Boolean,
+        hasLast: Boolean,
+        kind: String,
+        reason: String,
+    ): GatewayUiState {
+        if (!hasLast) {
+            val status = if (kind == "融合位姿") {
+                "融合位姿失败：$reason。" +
+                    "现在可回工作台「刷新融合」重试，或确认手机端正在发送位姿。"
+            } else {
+                "${kind}失败：$reason（无上次结果，请回看包内内容）"
+            }
+            return state.copy(busy = false, status = status)
+        }
+        val prefix = if (stale) "仍未联网" else "未联网"
+        // 融合位姿保留「融合位姿失败」前缀（其它面板沿用「未联网：…上次结果」），
+        // 但陈旧标签仍统一走 GatewayFormat.STALE_OFFLINE_TAG。
+        val status = if (kind == "融合位姿") {
+            "融合位姿失败：$reason${GatewayFormat.STALE_OFFLINE_TAG}"
+        } else {
+            "$prefix：${kind}显示上次结果（$reason）"
+        }
+        val next = state.copy(busy = false, status = status)
+        return when (kind) {
+            "全景" -> next.copy(panoramaStale = true)
+            "过境" -> next.copy(passesStale = true)
+            "融合位姿" -> next.copy(fuseStale = true)
+            else -> next.copy(statusStale = true)
+        }
+    }
+
+    // ------------------------------------------------------------ SDR 授权
+
+    /** 拉一次两机融合位姿（M3.2 的只读消费端）；不可用时只显示权威端原因。 */
+    fun refreshFuse(silent: Boolean = false) {
+        if (silent && state.busy) return
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!silent && !begin(request, "读取融合位姿中…")) return
+        val parsed = readAuthenticatedPayload(request, onFailure = { e ->
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.fuseStale,
+                    current.fuseText.isNotBlank(), "融合位姿", e.message ?: "未知错误")
+            }
+        }) {
+            val json = client.fusedPose(request.token)
+            Triple(
+                GatewayFormat.fuseSummary(json),
+                GatewayFormat.fuseFix(json),
+                clock() / 1000,
+            )
+        } ?: return
+        val (summary, fix, atUnix) = parsed
+        commitIfCurrent(request) {
+            it.copy(
+                busy = false,
+                fuseText = summary,
+                fusedAzDeg = fix?.first,
+                fusedAltDeg = fix?.second,
+                // 不可用时清零时间戳：HUD 不会拿上一次的有效指向继续用。
+                fuseUpdatedUnix = if (fix != null) atUnix else 0L,
+                fuseStale = false,
+                // 后台轮询不覆盖用户正在看的操作提示。
+                status = if (silent) it.status else "融合位姿已更新")
+        }
+    }
+
+    /** 拉一次桌面只读频谱快照（M2.6）；没有可读帧时如实报 503 原因。 */
+    fun refreshSpectrum() {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取频谱快照中…")) return
+        val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
+            failIfCurrent("频谱快照失败：${e.message}", request)
+        }) {
+            val data = client.spectrum(request.token)
+            GatewayFormat.spectrumSummary(data) to GatewayFormat.spectrumLevels(data)
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
+                busy = false,
+                spectrumText = snapshot.first,
+                spectrumLevels = snapshot.second,
+                status = "频谱快照已更新")
+        }
+    }
+
+    /** 拉一次桌面状态（站址/SDR/GNSS/租约/缺项）；失败保留旧值并标 stale。 */
+    fun refreshStatus(silent: Boolean = false) {
+        if (silent && state.busy) return
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!silent && !begin(request, "读取桌面状态中…")) return
+        val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.statusStale,
+                    current.statusText.isNotBlank(), "桌面状态", e.message ?: "未知错误")
+            }
+        }) {
+            val data = client.status(request.token)
+            if (!GatewayFormat.isDesktopStatusEnvelope(data)) {
+                throw DeviceGatewayException("状态回执缺 schema/at_utc/authority/station/sdr/gnss/missing 字段", 200)
+            }
+            if (!GatewayFormat.isDesktopStatusFresh(data, clock())) {
+                throw DeviceGatewayException("状态快照源时间不新鲜或硬件数据时间缺失", 200)
+            }
+            val updatedAtMs = clock()
+            val updatedElapsedMs = elapsedClock()
+            StatusSnapshot(
+                GatewayFormat.statusSummary(data),
+                GatewayFormat.hardwareSummary(data),
+                updatedAtMs,
+                updatedElapsedMs,
+            )
+        } ?: return
+        commitIfCurrent(request) {
+            it.copy(
+                busy = false,
+                statusText = snapshot.statusText,
+                hardwareText = snapshot.hardwareText,
+                statusUpdatedAtMs = snapshot.updatedAtMs,
+                statusUpdatedElapsedMs = snapshot.updatedElapsedMs,
+                statusStale = false,
+                // 后台轮询不覆盖用户正在看的操作提示。
+                status = if (silent) it.status else "桌面状态已更新")
+        }
+    }
+
+    private data class StatusSnapshot(
+        val statusText: String,
+        val hardwareText: String,
+        val updatedAtMs: Long,
+        val updatedElapsedMs: Long,
+    )
+
+    fun refreshSdrStatus() {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!beginLease(request, "读取 SDR 授权中…")) return
+        val snapshot = readAuthenticatedPayload(request, onFailure = { e ->
+            commitLeaseIfCurrent(request) {
+                it.copy(busy = false, status = "SDR 状态失败：${e.message}")
+            }
+        }) {
+            val data = client.sdrStatus(request.token)
+            val summary = GatewayFormat.sdrSummary(data, request.deviceId)
+            val active = data.get("active")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean == true &&
+                data.getAsJsonPrimitive("active").asBoolean
+            val lease = data.get("lease")?.takeIf { it.isJsonObject }?.asJsonObject
+            val held = active && request.deviceId.isNotBlank() &&
+                lease?.stringField("device_id") == request.deviceId
+            summary to held
+        } ?: return
+        commitLeaseIfCurrent(request) {
+            it.copy(
+                busy = false,
+                sdrText = snapshot.first,
+                sdrHeld = snapshot.second,
+                sdrLeaseId = if (snapshot.second) it.sdrLeaseId else "",
+                status = "SDR 授权已更新",
+            )
+        }
+    }
+
+    private data class IssuedSdrLease(
+        val leaseId: String,
+        val renewed: Boolean,
+        val summary: String,
+    )
+
+    private fun JsonObject.stringField(key: String): String? =
+        get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** v2 签发回执必须完整且确属本机；任何半成功回执都不改持有状态。 */
+    private fun validatedSdrIssuance(
+        data: JsonObject,
+        request: AuthenticatedRequest,
+    ): IssuedSdrLease {
+        if (data.stringField("schema") != "mbdsdr.sdr-lease/2") {
+            throw DeviceGatewayException("SDR 签发回执 schema 不是 mbdsdr.sdr-lease/2", 200)
+        }
+        if (data.get("ok")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean != true || !data.getAsJsonPrimitive("ok").asBoolean) {
+            throw DeviceGatewayException("SDR 签发回执 ok 不是 true", 200)
+        }
+        if (data.get("exclusive")?.takeIf { it.isJsonPrimitive }
+                ?.asJsonPrimitive?.isBoolean != true ||
+            !data.getAsJsonPrimitive("exclusive").asBoolean) {
+            throw DeviceGatewayException("SDR 签发回执 exclusive 不是 true", 200)
+        }
+        val renewedEl = data.get("renewed")
+        if (renewedEl?.isJsonPrimitive != true || !renewedEl.asJsonPrimitive.isBoolean) {
+            throw DeviceGatewayException("SDR 签发回执 renewed 不是布尔值", 200)
+        }
+        val renewed = renewedEl.asBoolean
+        val lease = data.get("lease")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw DeviceGatewayException("SDR 签发回执缺 lease 明细", 200)
+        val leaseId = lease.stringField("lease_id")
+            ?: throw DeviceGatewayException("SDR 签发回执缺 lease.lease_id", 200)
+        if (request.deviceId.isBlank() || lease.stringField("device_id") != request.deviceId) {
+            throw DeviceGatewayException("SDR 签发回执 lease.device_id 不是本机", 200)
+        }
+        if (lease.stringField("role") != request.role) {
+            throw DeviceGatewayException("SDR 签发回执 lease.role 与当前角色不符", 200)
+        }
+        if (request.sdrLeaseId.isBlank()) {
+            if (renewed) {
+                throw DeviceGatewayException("SDR 新申请回执意外声明续租", 200)
+            }
+        } else if (!renewed || leaseId != request.sdrLeaseId) {
+            throw DeviceGatewayException("SDR 续租回执未确认同一 lease_id", 200)
+        }
+        return IssuedSdrLease(
+            leaseId = leaseId,
+            renewed = data.getAsJsonPrimitive("renewed").asBoolean,
+            summary = GatewayFormat.sdrSummary(wrapLeaseAsStatus(data), request.deviceId),
+        )
+    }
+
+    /** 申请/续租 SDR 独占授权；只续租本机已成功保留的 v2 lease_id。 */
+    fun requestSdrLease(purpose: String? = null) {
+        val request = requestSnapshot() ?: return
+        if (request.role != "headset") {
+            failIfCurrent("当前角色 ${request.role} 不能申请 SDR 授权（仅 headset）", request)
+            return
+        }
+        val client = readyClient(request) ?: return
+        if (!beginLease(request, "申请 SDR 授权中…")) return
+        val issued = readAuthenticatedPayload(request, onFailure = { e ->
+            commitLeaseIfCurrent(request) {
+                it.copy(busy = false, status = "SDR 授权失败：${e.message}")
+            }
+        }) {
+            val data = client.sdrLeaseV2(
+                request.token,
+                request.role,
+                purpose,
+                request.sdrLeaseId.takeIf { it.isNotBlank() },
+            )
+            validatedSdrIssuance(data, request)
+        } ?: return
+        commitLeaseIfCurrent(request) {
+            it.copy(
+                busy = false,
+                sdrLeaseId = issued.leaseId,
+                sdrHeld = true,
+                sdrText = issued.summary,
+                status = if (issued.renewed) "SDR 授权已续租" else "SDR 授权已签发",
+            )
+        }
+    }
+
+    fun releaseSdrLease() {
+        val request = requestSnapshot() ?: return
+        if (request.sdrLeaseId.isBlank()) {
+            commitIfCurrent(request) {
+                it.copy(
+                    busy = false,
+                    status = "SDR 释放失败：本机没有可释放的租约 ID（请先申请授权）",
+                )
+            }
+            return
+        }
+        val client = readyClient(request) ?: return
+        if (!beginLease(request, "释放 SDR 授权中…")) return
+        val released = readAuthenticatedPayload(request, onFailure = { e ->
+            // 409/陈旧 ID 只报错；保留原 ID 与摘要，不能冒充释放成功。
+            commitLeaseIfCurrent(request) {
+                it.copy(busy = false, status = "SDR 释放失败：${e.message}")
+            }
+        }) {
+            val data = client.sdrReleaseV2(request.token, request.sdrLeaseId)
+            if (data.stringField("schema") != "mbdsdr.sdr-lease/2" ||
+                data.get("ok")?.takeIf { it.isJsonPrimitive }
+                    ?.asJsonPrimitive?.isBoolean != true || !data.getAsJsonPrimitive("ok").asBoolean ||
+                data.stringField("lease_id") != request.sdrLeaseId
+            ) {
+                throw DeviceGatewayException(
+                    "SDR 释放回执未确认本机租约状态" +
+                        (data.stringField("reason")?.let { "：$it" }.orEmpty()),
+                    200,
+                )
+            }
+            val releasedEl = data.get("released")
+            if (releasedEl?.isJsonPrimitive != true || !releasedEl.asJsonPrimitive.isBoolean) {
+                throw DeviceGatewayException("SDR 释放回执 released 不是布尔值", 200)
+            }
+            releasedEl.asBoolean
+        } ?: return
+        commitLeaseIfCurrent(request) {
+            it.copy(
+                busy = false,
+                sdrLeaseId = "",
+                sdrHeld = false,
+                sdrText = "SDR 授权：本机已释放",
+                status = if (released) "SDR 授权已释放"
+                else "SDR 授权已释放（权威端已无生效租约）",
+            )
+        }
+    }
+
+    /** 把 `/sdr/lease` 的签发回执（lease/rtl_tcp 平铺）套成状态信封，复用同一摘要。 */
+    private fun wrapLeaseAsStatus(leaseResponse: JsonObject): JsonObject {
+        val out = JsonObject()
+        out.addProperty("active", true)
+        leaseResponse.get("lease")?.let { out.add("lease", it) }
+        leaseResponse.get("rtl_tcp")?.let { out.add("rtl_tcp", it) }
+        return out
+    }
+}

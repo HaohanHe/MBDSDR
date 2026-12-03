@@ -1,0 +1,36 @@
+package com.mbdsdr.spatial
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** 无网络静态门禁：依赖、Manifest 权限、文档准确链接与诚实拒绝。 */
+class SpatialSdkContractTest {
+    @Test fun senseDependencyAndAnchorPermissionAreDeclared() {
+        val catalog = File("gradle/libs.versions.toml").readText()
+        assertTrue(catalog.contains("com.pico.spatial.sense"))
+        assertTrue(catalog.contains("name = \"sense\", version = \"6.2.8\""))
+        assertTrue(File("app/build.gradle.kts").readText().contains("implementation(libs.spatial.sense)"))
+        assertTrue(File("app/src/main/AndroidManifest.xml").readText()
+            .contains("com.picovr.permission.SPATIAL_ANCHOR"))
+    }
+
+    @Test fun referenceContainsAllOfficialLinks() {
+        val doc = File("docs/pico-spatial-reference.md").readText()
+        listOf(
+            "https://developer-cn.picoxr.com/document/spatial-sdk/spatial-anchor/",
+            "https://developer-cn.picoxr.com/spatial-api/6.2.8/sensepack/sense/com.pico.spatial.sense.world/-world-tracking-manager/index.html",
+            "https://developer-cn.picoxr.com/document/spatial-sdk/hmd-tracking/",
+            "https://developer-cn.picoxr.com/document/spatial-sdk/controller-tracking/",
+            "https://developer-cn.picoxr.com/document/spatial-sdk/hand-tracking/",
+            "https://developer-cn.picoxr.com/document/spatial-sdk/spatialml-scenario-tutorial-style-camera/",
+        ).forEach { assertTrue("缺少链接 $it", doc.contains(it)) }
+    }
+
+    @Test fun passActionIsExplicitlyNotImplemented() {
+        val source = File("app/src/main/java/com/mbdsdr/spatial/Main.kt").readText()
+        assertTrue(source.contains("HeadsetCommandProtocol.ACTION_START_PASS ->"))
+        assertTrue(source.contains("rejected(\"not_implemented\""))
+    }
+}

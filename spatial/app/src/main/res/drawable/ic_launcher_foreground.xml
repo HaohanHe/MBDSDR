@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  行空 · 空间观测台图标。
+  只画两样东西：一轮缺月 + 一颗黄铜四角星。
+  不用望远镜剪影——小尺寸下会糊成一团，也不符合「抬头看天」的主语。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 缺月：外圆与偏移内圆用 evenOdd 挖出月牙，挖掉的部分透出底色。 -->
+    <path
+        android:fillColor="#F3E9D6"
+        android:fillType="evenOdd"
+        android:pathData="M32,54 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 z M45,46 a19,19 0 1,0 38,0 a19,19 0 1,0 -38,0 z" />
+
+    <!-- 黄铜四角星：唯一的一点暖色，和 HUD 里的强调色一致。 -->
+    <path
+        android:fillColor="#D8A25E"
+        android:pathData="M78,29 L80.6,34.4 L86,37 L80.6,39.6 L78,45 L75.4,39.6 L70,37 L75.4,34.4 Z" />
+
+    <!-- 远处一颗小星：不抢主体，但让构图不是对称的。 -->
+    <path
+        android:fillColor="#C7D0DD"
+        android:pathData="M33,76 L34.2,78.8 L37,80 L34.2,81.2 L33,84 L31.8,81.2 L29,80 L31.8,78.8 Z" />
+</vector>

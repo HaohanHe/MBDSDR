@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 夜航底色：与 Stage 里 UiTokens.Void/Abyss 同一族，图标和场景不像两个应用。 -->
+    <color name="ic_launcher_background">#090E16</color>
+</resources>

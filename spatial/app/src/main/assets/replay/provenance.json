@@ -1,0 +1,13 @@
+{
+  "kind": "builtin_replay_archive",
+  "schema": "mbdsdr.spatial/1",
+  "source": "tests/fixtures/real_fm_88m1/capture.sigmf-meta",
+  "capture_tool": "rtl_sdr (librtlsdr) direct USB capture",
+  "hardware": "RTL-SDR RTL2832U + Fitipower FC0012",
+  "center_freq_hz": 88100000,
+  "sample_rate_hz": 1024000,
+  "captured_utc": "2026-10-28T08:55:58Z",
+  "duration_s": 0.512,
+  "evidence": "real_hw",
+  "note": "Spectrum frames and demodulated WAV are derived from the real IQ capture above. No synthetic samples. Site is unknown (source=none); pass/predictions are absent and the app must say so."
+}

@@ -1,0 +1,77 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.compose.compiler)
+}
+
+android {
+    namespace = "com.mbdsdr.spatial"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.mbdsdr.spatial"
+        // Spatial SDK 自身只要求 minSdk 24；PICO OS 6 的基线是 Android 14（API 34）。
+        // 之前写 35 会让 API 34 的设备直接装不上（INSTALL_FAILED_OLDER_SDK），
+        // 而本应用没有任何 Android 15 专属 API，没有必要把门槛抬高。
+        minSdk = 34
+        targetSdk = 35
+        versionCode = 1
+        versionName = libs.versions.spatialBom.get()
+
+        vectorDrawables { useSupportLibrary = true }
+        // x86_64 仅用于模拟器联调（PICO 真机走 arm64-v8a），两者打包进同一 debug APK。
+        ndk {
+            abiFilters.add("arm64-v8a")
+            abiFilters.add("x86_64")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    kotlinOptions { jvmTarget = "11" }
+
+    buildFeatures { compose = true }
+
+    // 单测没有 Robolectric：android.os.SystemClock 返回默认值 0，
+    // 契约测试按仓库根目录解析 docs/gradle 文件。
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.all { it.workingDir = rootProject.projectDir }
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(platform(libs.spatial.bom))
+    implementation(libs.spatial.core)
+    implementation(libs.spatial.ui.platform)
+    implementation(libs.spatial.ui.foundation)
+    implementation(libs.spatial.ui.design)
+    implementation(libs.spatial.tracking)
+    implementation(libs.spatial.sense)
+    implementation("com.google.code.gson:gson:2.11.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    testImplementation("junit:junit:4.13.2")
+}
+
+configurations.all {
+    resolutionStrategy {
+        exclude("androidx.compose.ui", "ui")
+        exclude("androidx.compose.ui", "ui-graphics")
+        exclude("androidx.compose.ui", "ui-text")
+        exclude("androidx.compose.foundation", "foundation")
+    }
+}

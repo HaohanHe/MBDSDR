@@ -1,0 +1,35 @@
+# Gradle / Kotlin / IDE 本地产物（不入库）
+.gradle/
+.kotlin/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+# 本地 SDK 字节码探测产物（javap 提取的 classes.jar，第三方二进制，不入库）
+.api_probe/
+
+# >>> pico-cli managed: do not edit >>>
+/.qoder/skills/pico-spatial-app-designer/
+/.qoder/skills/porting-android-app/
+/.qoder/skills/spatial-accessibility/
+/.qoder/skills/spatial-app-dev-workflow/
+/.qoder/skills/spatial-app-onboarding/
+/.qoder/skills/spatial-app-performance-analysis/
+/.qoder/skills/spatial-app-performance-workflow/
+/.qoder/skills/spatial-bundle-scene-reader/
+/.qoder/skills/spatial-design-to-app/
+/.qoder/skills/spatial-editor/
+/.qoder/skills/spatial-sdk-guideline/
+/.qoder/skills/spatial-sdk-scene-builder/
+/.qoder/skills/spatial-sdk-update/
+/.qoder/skills/spatial-ui-ability/
+/.qoder/skills/spatial-ui-design-style/
+/.qoder/skills/spatialml-debugging/
+/.qoder/skills/spatialml/
+/.qoder/skills/threejs-to-spatial/
+/PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md
+/.pico-env.json
+/.pico/
+/.pico-setup-resources.*.tmp/
+# <<< pico-cli managed <<<

@@ -1,0 +1,58 @@
+{
+  "bytes": 38728,
+  "components": [
+    "mast",
+    "mast-base",
+    "mast-mounting-plate",
+    "boom",
+    "reflector",
+    "reflector-boom-clamp",
+    "driven-element-left",
+    "driven-element-right",
+    "driven-element-insulator",
+    "driven-element-boom-clamp",
+    "director-1",
+    "director-1-boom-clamp",
+    "director-2",
+    "director-2-boom-clamp",
+    "director-3",
+    "director-3-boom-clamp",
+    "gamma-match-rod",
+    "gamma-match-short",
+    "gamma-match-block",
+    "coax-segment-1",
+    "coax-segment-2",
+    "coax-segment-3",
+    "coax-segment-4",
+    "coax-connector"
+  ],
+  "coordinate_system": "meters; +Y up; base at y=0",
+  "description": "Generic 2 m-band Yagi layout with transverse elements, gamma match and coax; schematic only.",
+  "generator": "local procedural geometry; no third-party assets",
+  "license_status": "locally generated; no third-party model/texture assets",
+  "name": "yagi-antenna",
+  "sha256": "3784fbb50a3048e701a003ec278f5b9c350773aac650ee273daf89addbc87bfa",
+  "source_parameters": {
+    "band_inspiration": "2 m",
+    "boom_axis": "Z",
+    "demo_normalization": {
+      "base_footprint_centered": true,
+      "source_height_m": 1.591,
+      "target_height_m": 2.35,
+      "uniform_scale": 1.47705845380264
+    },
+    "element_axis": "X",
+    "schematic": true
+  },
+  "triangles": 752,
+  "usage": "educational schematic; not engineering or scientific measurement geometry",
+  "validation": {
+    "base_min_y": 0.0,
+    "external_uris": false,
+    "glb_version": "2.0",
+    "max_height_m": 2.3499999046325684,
+    "textures": false,
+    "under_1_mib": true,
+    "under_8000_triangles": true
+  }
+}

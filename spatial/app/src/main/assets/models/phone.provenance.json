@@ -1,0 +1,61 @@
+{
+  "bytes": 59328,
+  "components": [
+    "rounded-body",
+    "display",
+    "display-accent-top",
+    "display-accent-card",
+    "display-accent-line",
+    "front-camera",
+    "camera-sensor-housing",
+    "rear-camera-1-ring",
+    "rear-camera-1-lens",
+    "rear-camera-2-ring",
+    "rear-camera-2-lens",
+    "rear-camera-3-ring",
+    "rear-camera-3-lens",
+    "rear-flash",
+    "side-button-left",
+    "side-button-right",
+    "usb-c-port",
+    "speaker-hole-1",
+    "speaker-hole-2",
+    "speaker-hole-3",
+    "speaker-hole-4",
+    "speaker-hole-5",
+    "speaker-hole-6",
+    "mic-hole"
+  ],
+  "coordinate_system": "meters; +Y up; base at y=0",
+  "description": "Generic modern smartphone; source proportions 148 x 72 x 8 mm, enlarged uniformly for spatial demo.",
+  "generator": "local procedural geometry; no third-party assets",
+  "license_status": "locally generated; no third-party model/texture assets",
+  "name": "phone",
+  "sha256": "05b32f3d2b9d1d6dc2f133097311ae513602e3d3c9c014afadcf67bd4c9dbe9f",
+  "source_parameters": {
+    "demo_enlargement": 18.0,
+    "demo_normalization": {
+      "base_footprint_centered": true,
+      "source_height_m": 0.148,
+      "target_height_m": 2.664,
+      "uniform_scale": 18.000000000000004
+    },
+    "generic_unbranded": true,
+    "source_dimensions_mm": {
+      "depth": 8.0,
+      "height": 148.0,
+      "width": 72.0
+    }
+  },
+  "triangles": 1392,
+  "usage": "educational schematic; not engineering or scientific measurement geometry",
+  "validation": {
+    "base_min_y": 0.0,
+    "external_uris": false,
+    "glb_version": "2.0",
+    "max_height_m": 2.6640000343322754,
+    "textures": false,
+    "under_1_mib": true,
+    "under_8000_triangles": true
+  }
+}
