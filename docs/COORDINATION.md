@@ -3547,6 +3547,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/error-catalog.md` | 多机线/42（错误目录生成器镜像） | 2026-12-05 06:03 | 本笔 |
 | `docs/learn/decoder-capability-matrix.md` | 多机线/42（能力矩阵生成器更新 APRS 快照） | 2026-12-05 06:03 | 本笔 |
 | `tests/test_error_catalog_guard.py` | 多机线/42（标注前缀词表误报理由） | 2026-12-05 06:03 | 本笔 |
+| `tests/fixtures/decode_pipeline/provenance.json` | 多机线/42（合并后重钉 4 个 APRS fixture 哈希） | 2026-12-05 06:16 | 本笔 |
+| `tests/golden/provenance.json` | 多机线/42（重钉 cross_decode_vectors） | 2026-12-05 06:16 | 本笔 |
+| `docs/settings-inventory.md` | 多机线/42（设置清单生成器更新） | 2026-12-05 06:16 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -183,6 +183,8 @@ class Block:
 
 def parse_block(text: str) -> Optional[Block]:
     """解析文档里的计数块；缺块或旧格式（无基准）返回 None。"""
+    # 正则与指纹正文统一使用 LF；Windows 检出可能是 CRLF。
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     match = _MARKER_RE.search(text)
     if not match:
         return None
@@ -293,10 +295,17 @@ def update_doc(root=None, doc_path=None) -> Block:
     doc_path = doc_path or os.path.join(root, DOC_REL_PATH)
     with open(doc_path, encoding="utf-8", newline="") as fh:
         text = fh.read()
+    # Windows 工作区可能保留 CRLF；parse_block 经 splitlines 可解析，但写回
+    # 正则要求 \n。先记录原换行风格并统一为 LF，替换后再恢复，避免整文件
+    # 换行翻转，也避免“测试能读、生成器找不到块”。
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = text.replace("\r\n", "\n")
     body = counts_text(root=root)
     marker = render_begin_marker(git_head(root) or "unknown", now_stamp())
     block = f"{marker}\n{body}\n{FINGERPRINT_KEY}{fingerprint(body)}\n{END_MARK}"
     new_text, count = _MARKER_RE.subn(lambda _m: block, text, count=1)
+    if newline == "\r\n":
+        new_text = new_text.replace("\n", "\r\n")
     if not count:
         raise SystemExit(f"{doc_path} 找不到 axioms-current-stats 块，拒绝写入")
     with open(doc_path, "w", encoding="utf-8", newline="") as fh:

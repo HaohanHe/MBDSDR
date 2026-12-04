@@ -29,9 +29,9 @@
     "cross_decode_vectors.json": {
       "provenance": "self-generated",
       "source_name": "Python mbdsdr_ai 参考端（跨语言自洽 golden）",
-      "sha256": "f855f4c2a9aadc358c0752ce225f93fd2bf3b86d224302dc8662dd94ebffa033",
-      "derivation": "文件 note 自述「Python mbdsdr_ai 生成自洽」，C++ 与 Python 测试钉同一文件；无外部真值",
-      "date": "2026-10-21"
+      "sha256": "3d563ecd35b773522df71c4c11a251cdbd76604d9c6585b1840a90b6ed4b4402",
+      "derivation": "文件 note 自述「Python mbdsdr_ai 生成自洽」，C++ 与 Python 测试钉同一文件；无外部真值；2026-12-05 按合并后向量内容重钉",
+      "date": "2026-12-05"
     },
     "dump1090_modes1_reference.txt": {
       "provenance": "external-truth",
