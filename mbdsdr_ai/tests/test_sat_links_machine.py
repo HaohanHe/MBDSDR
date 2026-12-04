@@ -54,10 +54,25 @@ def cache_file():
     return SF.cache_path()
 
 
-def manual_names():
+def _manual_table():
     path = Path(SL.__file__).resolve().parent / "data" / "sat_links.json"
-    table = json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def manual_names():
+    table = _manual_table()
     return sorted(name for name in table if not name.startswith("_"))
+
+
+def manual_names_with_norad():
+    """可作为 SatNOGS 拉取目标的人工星：必须声明有效 NORAD 编号。"""
+    table = _manual_table()
+    return sorted(
+        name for name, entry in table.items()
+        if not name.startswith("_")
+        and isinstance(entry.get("norad_cat_id"), int)
+        and entry["norad_cat_id"] > 0
+    )
 
 
 def read_cache():
@@ -81,10 +96,18 @@ def test_no_cache_keeps_manual_catalog_intact():
 
 
 def test_machine_targets_cover_all_manual_sats():
+    """机器目标 = 声明了 NORAD 的人工星；缺 NORAD 的星不得冒充目标。
+
+    2026-12 云端新增的静安梦想星暂无 NORAD（公开资料未给），因此它只能按
+    人工目录使用，不能被列入 SatNOGS 拉取目标。
+    """
     targets = SL.machine_targets()
-    assert [t["key"] for t in targets] == manual_names()
+    assert [t["key"] for t in targets] == manual_names_with_norad()
     for t in targets:
         assert isinstance(t["norad_cat_id"], int) and t["norad_cat_id"] > 0
+    missing = set(manual_names()) - set(manual_names_with_norad())
+    assert "jingan_dream_star" in missing
+    assert missing.isdisjoint(t["key"] for t in targets)
 
 
 # --------------------------------------------------------------- 拉取与合并
