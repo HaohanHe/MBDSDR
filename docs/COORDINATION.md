@@ -16329,3 +16329,37 @@ PICO 真机未目验。
   均以退出码 0 完成。这些不等于测试套件或运行时验收。
 - 隔离补丁：`MBDSDR-history-redaction-full-20261130.patch`；只包含本任务文件与
   本任务 hunk，不暂存、不提交、不推送，也不卷入其他代理改动。
+
+## 382. 云端与本地双线基线合并（2026-12-04，多机线/42）
+
+**背景**：本地 main 曾与 origin/main 同步，之后两线各自前进：云端 12-03/04 有 9 个提交
+（含「纯净星空」贴图、设备网关、SSTV/APT/多普勒、QO-100 新档案等），本地有 11 个提交
+（卫星接收计划链、SDR/星空工具、快照 P0/P1 修复）外加 410 个未提交在途文件。
+逐文件对比后确认：不是「谁整体更新」，而是两边各有更新，必须逐文件取舍。
+
+**方法**：在独立工作树 `D:\mbdsdr\MBDSDR-origin`（分支 `local-merge-20261204`）合并，
+主工作区 410 个在途文件保持原样未动；用 `git merge-file --diff3` 处理 22 个两边都改的
+文本文件，其余按「云端自基点未动 → 取本地在途版本」搬运（384 个），26 个两边都改的
+路径保留三方合并结果。
+
+**逐文件取舍**：
+- MCP 面两个卫星工具都保留：云端 `sat_pass_capture` + 本地 `satellite_receive_plan`。
+- 卫星档案取云端新数据（QO-100 改 `usb`/`raw` + LNB/极化，新增 ASRTU-1、静安梦想星），
+  补回档案与旧测试依赖的 `norad_cat_id`/别名/`freq_range_hz`/`source_url`/`honesty`；
+  `sat_links._archive_profiles` 增加显式 `profile` 绑定；本地接收计划改为按新 mode
+  识别 QO-100 并保留「载波参数必须显式」的诚实阻断。
+- 空间端 `Main.kt`/`ImmersiveSky.kt`/`SkyCanvas.kt`/`GatewayController.kt` 取本地演进版；
+  `minSdk=34`（PICO OS 6），同时保留云端 `testOptions` 与本地 sky 资产 `sourceSets`。
+- 基础星空贴图取本地确定性清洗版（与 `milkyway_provenance.json` 哈希一致）；
+  修正 `MilkyWay.available` 的 `isEmpty()` 调用、投影用例时刻与纹理路径。
+- mobile：`chat_page` 同时支持 `agentPrompt`（自动发送）与 `initialDraft`（可编辑草稿）；
+  `tool_catalog` 取 15 工具并标 `telescope_setup_guide`；校准页与位姿上报 API 对齐。
+
+**验证**：spatial JVM 724 tests / 0 failed / 2 skipped；Python 卫星+网关+纹理 90 passed，
+MCP/SDR 错误契约 69 passed；settings 与主工作区同口径（Python 3.14 + PySide6 的
+QToolBar/`get_ident` 环境性错误两树一致，不是本次引入）；mobile `flutter analyze lib`
+0 error，chat_page/tools_catalog/ai_tools 41 passed。
+
+**诚实边界**：未推送；未在 PICO 真机验收；`pointing_page_test`、`sky_calibration_test`、
+`sky_calibration_page_test` 在主工作区与合并树同为红（本地在校准 WIP 与测试断言未同步），
+本次未改其断言；合并基线提交 `91f36c27`。
