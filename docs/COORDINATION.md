@@ -3506,6 +3506,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/prototype-gap.md` | HungerG/root-a-guards（align galaxy layer prototype status） | 2026-11-30 04:44 | 本笔 |
 | `mbdsdr_ai/astronomy/dso_selection.py` | HungerG/root-a-guards（full DSO LOD selector and shared candidate cap） | 2026-11-30 05:06 | 本笔 |
 | `mbdsdr_ai/tests/test_dso_selection.py` | HungerG/root-a-guards（full DSO selector LOD and cap regressions） | 2026-11-30 05:06 | 本笔 |
+| `.gitattributes` | 多机线/42（冻结两份星座快照为 LF，修复 SHA 完整性测试） | 2026-12-04 23:57 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

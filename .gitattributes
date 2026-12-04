@@ -27,3 +27,8 @@ tests/fixtures/**/*.cf32 -text
 mbdsdr_ai/data/xingguan_chinese.json -text
 mbdsdr_ai/data/dso_zh_wikidata.json -text
 mbdsdr_ai/data/dso_supplement.json -text
+# 2026-12-04 实测：星座名 CC0 快照的字节 SHA 被 autocrlf 塞进 CRLF 后与
+# meta 记录分叉（test_constellations_data 直接红）。连线结构与中文名都以
+# 字节指纹为准，两份都按字节冻结。
+mbdsdr_ai/data/constellation_names_cc0.json -text
+mbdsdr_ai/data/constellations_iau.json -text
