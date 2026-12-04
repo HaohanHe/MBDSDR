@@ -481,9 +481,6 @@ class TourRunner:
         remaining = dt
         snap = self.state()
         while remaining > 0.0 and self.status == "running":
-            if token is not None and token():
-                self.status = "cancelled"
-                break
             chunk = min(0.1, remaining)
             self.elapsed_s = min(self.document.total_duration_s,
                                  self.elapsed_s + chunk)
@@ -491,6 +488,11 @@ class TourRunner:
             snap = self.state()
             if snap.completed:
                 self.status = "completed"
+                break
+            # 取消检查放在推进一个 tick **之后**：token 在第 N 次询问时才
+            # 生效，已流逝的 N-1 个 0.1s 是真实发生过的，不能回滚成 0。
+            if token is not None and token():
+                self.status = "cancelled"
                 break
         return snap
 

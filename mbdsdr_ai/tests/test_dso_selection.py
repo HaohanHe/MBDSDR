@@ -78,15 +78,21 @@ def test_angular_size_and_unknown_size_lod():
         _entry("NGC4", 0.0, 60.0, 7.5, None),
     ]
     catalog = _catalog(entries)
+    station = GroundStation(20.0, 10.0, 0.0, "fixed")
+    jd = 2461000.25
+    # 4 条条目同在 RA0/Dec60；10° 视场必须以它们的真实几何为中心才包得住，
+    # 不能拿天顶当中心（那是 40°+ 的夹角，会把整批都过滤掉）。
+    field_az, field_alt = azalt_from_vec(
+        j2000_to_altaz(vec_from_radec(0.0, 60.0), station, jd))
     full = select_dso_candidates(
-        catalog, GroundStation(20.0, 10.0, 0.0, "fixed"),
-        2461000.25, 0.0, 90.0, 10.0, 8.0, 800.0, full=True)
+        catalog, station, jd, field_az, field_alt, 10.0, 8.0, 800.0,
+        full=True)
     assert {entry.name for entry in full.entries} == {"NGC1", "NGC3"}
     assert full.min_size_arcmin == pytest.approx(0.2625)
 
     builtin = select_dso_candidates(
-        catalog, GroundStation(20.0, 10.0, 0.0, "fixed"),
-        2461000.25, 0.0, 90.0, 10.0, 8.0, 800.0, full=False)
+        catalog, station, jd, field_az, field_alt, 10.0, 8.0, 800.0,
+        full=False)
     assert {entry.name for entry in builtin.entries} == {"NGC1", "NGC2"}
 
 

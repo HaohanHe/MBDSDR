@@ -182,40 +182,41 @@ def select_dso_candidates(
         screen_y = screen_y[keep]
         radius = radius[keep]
 
+    # 投影/半径回调都在**同一批候选**上跑（都在 cap 之前），最后再合并掩码：
+    # 先按可见性裁掉一批再喂 radius_fn，会让回调拿到的长度和 project_fn 不一致
+    # （4 个候选投出 3 个可见，radius_fn 却被要求返回 3 个），调用方无法对齐。
+    visible_mask = np.ones(len(indices), dtype=bool)
     if full and project_fn is not None and len(indices):
         screen_x, screen_y, visible = project_fn(
             az_deg[indices], alt_deg[indices])
         screen_x = np.asarray(screen_x, dtype=float)
         screen_y = np.asarray(screen_y, dtype=float)
-        visible = np.asarray(visible, dtype=bool)
-        keep = (visible & np.isfinite(screen_x) & np.isfinite(screen_y))
-        indices = indices[keep]
-        effective = effective[keep]
-        apparent = apparent[keep]
-        screen_x = screen_x[keep]
-        screen_y = screen_y[keep]
-        radius = radius[keep]
+        visible_mask = (
+            np.asarray(visible, dtype=bool)
+            & np.isfinite(screen_x) & np.isfinite(screen_y))
 
-    if full and len(indices):
+    if len(indices):
         candidate_entries = tuple(arrays.entries[index] for index in indices)
         known_size = np.isfinite(arrays.size_arcmin[indices])
         if radius_fn is not None:
             radius = np.asarray(radius_fn(
                 candidate_entries, az_deg[indices], alt_deg[indices]),
                 dtype=float)
-            keep = ((known_size & (
+            size_keep = (known_size & (
                 (radius >= min_radius)
                 | (effective <= magnitude_limit
                    - FULL_DSO_SUBPIXEL_MAG_MARGIN)))
-                | (~known_size & (
-                    effective <= magnitude_limit
-                    - FULL_DSO_UNKNOWN_SIZE_MAG_MARGIN)))
         else:
-            keep = ((known_size & (
-                arrays.size_arcmin[indices] >= min_size))
-                | (~known_size & (
-                    effective <= magnitude_limit
-                    - FULL_DSO_UNKNOWN_SIZE_MAG_MARGIN)))
+            size_keep = known_size & (
+                arrays.size_arcmin[indices] >= min_size)
+        if full:
+            # 全量层：角径未知但足够亮的也画（LOD 退化为点），否则整晚一片空白。
+            size_keep = size_keep | (
+                ~known_size
+                & (effective <= magnitude_limit
+                   - FULL_DSO_UNKNOWN_SIZE_MAG_MARGIN))
+        # 内置层只画有角径的条目：没有角径就无法给出可解释的大小，不猜。
+        keep = visible_mask & size_keep
         indices = indices[keep]
         effective = effective[keep]
         apparent = apparent[keep]
