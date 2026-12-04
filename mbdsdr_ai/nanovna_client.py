@@ -586,7 +586,7 @@ class NanoVNAClient:
 
         if timeout_s <= 0:
             raise NanoVNADriverError(f"timeout_s 必须 >0，收到 {timeout_s}")
-        t0 = time.time()
+        t0 = time.monotonic()
 
         df = (stop_hz - start_hz) / (points_total - 1)
         freqs_all: List[int] = []
@@ -597,7 +597,7 @@ class NanoVNAClient:
         while idx < points_total - 1:
             # 整体截止：防分段扫描长时间无响应（缺口报告 ~204s 静默挂起）。
             # 超时如实抛错并报已完成段数，不返回半截曲线。
-            elapsed = time.time() - t0
+            elapsed = time.monotonic() - t0
             if elapsed > timeout_s:
                 raise NanoVNADriverError(
                     f"分段扫描超时：已耗时 {elapsed:.1f}s > 上限 "

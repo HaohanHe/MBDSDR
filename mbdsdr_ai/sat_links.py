@@ -30,7 +30,7 @@ _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 __all__ = [
     "list_link_sats", "load_sat_link", "load_sat_archive", "identify_by_freq",
-    "find_tuning_for", "register_tool_registry",
+    "find_tuning_for", "find_tuning_options", "register_tool_registry",
     "machine_targets", "machine_status", "machine_status_text",
     "machine_entry_text", "machine_only_links", "refresh_machine_links",
     "start_machine_refresh", "ensure_machine_refresh",
@@ -382,12 +382,13 @@ def _norm_name(s: str) -> str:
                    if ch not in " -_")
 
 
-def find_tuning_for(sat_name: str) -> Optional[Dict[str, Any]]:
-    """按 TLE 名找收听建议：返回 (条目, 第一条 downlink)。
+def find_tuning_options(sat_name: str) -> Optional[Dict[str, Any]]:
+    """按 TLE 名返回全部收听链路；不猜、不截断。
 
     匹配面 = norad_name + tle_aliases，归一化后对齐（"NOAA-19" /
-    "NOAA 19"、"METEOR M2" / "METEOR-M 2" 都能命中）。找不到返回 None
-    （诚实空态，不猜）。
+    "NOAA 19"、"METEOR M2" / "METEOR-M 2" 都能命中）。找不到返回 None。
+    多链路卫星（ISS 语音/分组、QO-100 NB/WB）必须让调用方显式选择，
+    不能悄悄拿第一条当唯一答案。
     """
     needle = _norm_name(sat_name)
     if not needle:
@@ -400,8 +401,19 @@ def find_tuning_for(sat_name: str) -> Optional[Dict[str, Any]]:
             links = [l for l in entry.get("links", [])
                      if l.get("direction") == "downlink"]
             if links:
-                return {"entry": entry, "downlink": links[0]}
+                return {"entry": entry, "downlinks": links}
     return None
+
+
+def find_tuning_for(sat_name: str) -> Optional[Dict[str, Any]]:
+    """按 TLE 名找收听建议：返回 (条目, 第一条 downlink)。
+
+    兼容旧调用方；需要表达多链路选择时用 :func:`find_tuning_options`。
+    """
+    found = find_tuning_options(sat_name)
+    if not found:
+        return None
+    return {"entry": found["entry"], "downlink": found["downlinks"][0]}
 
 
 # ------------------------------------------------- 机器数据源（W92，SatNOGS）

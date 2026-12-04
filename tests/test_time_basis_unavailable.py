@@ -40,6 +40,21 @@ def test_compute_state_without_when_raises(monkeypatch):
         orbit.compute_satellite_state("NOAA 19", 45.0, 120.0)
 
 
+def test_time_basis_failure_precedes_tle_lookup(monkeypatch):
+    """时基坏了必须先在根因处失败，不能先联网失败再冒充「未知卫星」。"""
+    _break_engine(monkeypatch)
+    calls = []
+
+    def offline(_catnr):
+        calls.append(_catnr)
+        raise OSError("offline")
+
+    monkeypatch.setattr(orbit, "fetch_tle", offline)
+    with pytest.raises(orbit.TimeBasisUnavailable):
+        orbit.compute_satellite_state("NOAA 19", 45.0, 120.0)
+    assert calls == [], "时基不可用时不该再发起 TLE 网络查询"
+
+
 def test_predict_passes_without_start_raises(monkeypatch):
     _break_engine(monkeypatch)
     with pytest.raises(orbit.TimeBasisUnavailable):

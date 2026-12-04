@@ -1,20 +1,20 @@
 # 工具可用性总账（P13 逐项审计）
 
-- 工具总数：**522**（分类 78 个）
+- 工具总数：**524**（分类 78 个）
 - 审计环境：`QT_QPA_PLATFORM=offscreen` + `MBDSDR_NO_HW=1` + `MBDSDR_NULL_AUDIO=1` + `MBDSDR_OFFLINE=1`，**无真机；输入为合成替身**
-- 结论：一类 414 / 二类 108 / 三类 0 / 四类 0
+- 结论：一类 415 / 二类 109 / 三类 0 / 四类 0
 
 复跑：`python scripts/tool_availability_audit.py`（`--only <工具名>` 单跑）。
 证据列：`OK` = 当次调用成功且非空；`断言:`= 往返/还原断言；`降级:`= 诚实不可用原因；`坏:`= 真坏原因。
 
 ## 补齐清单（二类按「需要什么」分组）
 
-分组计数合计 **108** = 二类 108
+分组计数合计 **109** = 二类 109
 
 | 补齐组 | 数量 | 最少补齐动作 |
 | --- | --- | --- |
 | ① SDR | 39 | 接一根 RTL-SDR（或 rtl_tcp / SoapySDR 后端），sdr_connect 后重跑 |
-| ② 额外硬件/外部程序 | 19 | 接对应外设：云台 rotctld、GNSS/串口仪器、NanoVNA、电台或发射设备；SatDump 类需安装外部程序；界面类需在桌面端运行（UI 执行器） |
+| ② 额外硬件/外部程序 | 20 | 接对应外设：云台 rotctld、GNSS/串口仪器、NanoVNA、电台或发射设备；SatDump 类需安装外部程序；界面类需在桌面端运行（UI 执行器） |
 | ③ 真样本 | 36 | 提供真实 OTA 录音 / IQ 文件（含合法同步字与完整帧），或按协议构造的合法帧；或先录制/先建提案 |
 | ④ 网络/API | 8 | 联网或填 API key；离线时保持诚实拒绝 |
 | ⑤ 人工确认 | 6 | 显式 arm_manual=true（写文件/发射的人工确认门） |
@@ -22,7 +22,7 @@
 各组工具名（与上表「补齐组」列逐行一致）：
 
 - ① SDR（39）：`sdr_adsb_decode`、`sdr_ai_find_center`、`sdr_ai_sweep`、`sdr_bookmark_goto`、`sdr_connect`、`sdr_decode_noaa_apt`、`sdr_demodulate`、`sdr_detect_fhss`、`sdr_doppler_compensation`、`sdr_fm_scan`、`sdr_get_frequency`、`sdr_get_gps`、`sdr_get_imu`、`sdr_identify_modulation`、`sdr_iq_correct`、`sdr_listen_fm`、`sdr_measure_signal`、`sdr_rds_decode`、`sdr_record_start`、`sdr_satellite_doppler_track`、`sdr_set_agc`、`sdr_set_bandwidth`、`sdr_set_demod`、`sdr_set_frequency`、`sdr_set_gain`、`sdr_set_sample_rate`、`sdr_set_squelch`、`sdr_set_volume`、`sdr_spectrum_analyze`、`sdr_spectrum_center_offset`、`sdr_spectrum_find_signals`、`sdr_spectrum_screenshot`、`sdr_spectrum_text`、`sdr_sweep_scan`、`sdr_switch_device`、`sdr_watch_capture`、`sdr_wfm_stereo`、`signal_detect`、`signal_detect_interference`
-- ② 额外硬件/外部程序（19）：`gimbal_move`、`gimbal_rssi_sweep`、`instrument_query`、`mount_abort`、`mount_slew`、`mount_status`、`radio_send_cw`、`satdump_compose_image`、`satdump_live`、`satdump_process`、`sky_gimbal_follow`、`sky_look_at`、`sky_pointing_check`、`sky_track_satellite`、`sky_tune_satellite`、`ui_layout_control`、`ui_layout_undo`、`vna_list_ports`、`vna_sweep`
+- ② 额外硬件/外部程序（20）：`gimbal_move`、`gimbal_rssi_sweep`、`instrument_query`、`mount_abort`、`mount_slew`、`mount_status`、`radio_send_cw`、`satdump_compose_image`、`satdump_live`、`satdump_process`、`sky_gimbal_follow`、`sky_look_at`、`sky_receive_satellite`、`sky_pointing_check`、`sky_track_satellite`、`sky_tune_satellite`、`ui_layout_control`、`ui_layout_undo`、`vna_list_ports`、`vna_sweep`
 - ③ 真样本（36）：`acars_decode_iq`、`amr_classify`、`amr_extract_features`、`astu_telemetry_decode`、`camera_capture_plan`、`cma_equalize`、`code_git_commit`、`code_modify_file`、`code_modify_section`、`code_rollback`、`dab_decode_iq`、`dab_eti_parse`、`dmr_decode`、`doppler_orbit_determine`、`fy4_lrit_decode`、`fy4_lrit_decode_iq`、`gk2a_lrit_decode`、`gnss_sky_fit`、`goes_extract_image`、`goes_hrit_parse`、`goes_lrit_parse`、`gps_code_acquire`、`interferometry_tdoa`、`iq_split_plan`、`meteor_lrpt_decode_iq`、`meteor_lrpt_demod`、`noaa_apt_decode`、`sat_image_enhance`、`sdr_decode_cw`、`sdr_decode_ft8`、`sdrangel_ogn_decode`、`sky_asterism_lookup`、`sky_culture_lookup`、`sky_object_lookup`、`ssdv_ccsds_decode`、`verify_decode_chain`
 - ④ 网络/API（8）：`git_clone_repo`、`openapi_aircraft_nearby`、`openapi_iss_position`、`openapi_people_in_space`、`openapi_weather`、`subagent_execute`、`time_sync_ntp`、`web_fetch_url`
 - ⑤ 人工确认（6）：`orbit_error_plot`、`orbit_sky_plot`、`sdr_transmit_cw`、`sdr_transmit_iq`、`set_ppm_correction`、`tc_uplink_transmit`
@@ -134,6 +134,7 @@
 | `sky_gimbal_follow` | sky | 二类·诚实不可用 | 降级：桌面：需在桌面端运行（UI 执行器未挂载）｜{"ok": false, "status": "UNAVAILABLE", "reason": "天空动作执行器未挂载（非桌面环境），硬件未动作"} | 桌面：需在桌面端运行（UI 执行器未挂载） | ② 额外硬件/外部程序 |
 | `sky_look_at` | sky | 二类·诚实不可用 | 降级：桌面：需在桌面端运行（UI 执行器未挂载）｜{"ok": false, "status": "UNAVAILABLE", "reason": "天空动作执行器未挂载（非桌面环境），硬件未动作"} | 桌面：需在桌面端运行（UI 执行器未挂载） | ② 额外硬件/外部程序 |
 | `sky_object_lookup` | sky | 二类·诚实不可用 | 降级：有效输入：合成替身不满足该工具的输入要求｜{"ok": false, "reason": "星表里找不到 'test'", "hint": "可尝试：西名（如 Vega）、HIP 号（如 HIP 91262）、中文星名（如 织女一）。如果这是星官名请改用 sky | 有效输入：合成替身不满足该工具的输入要求 | ③ 真样本 |
+| `sky_receive_satellite` | sky | 二类·诚实不可用 | 降级：桌面：需在桌面端运行（UI 执行器未挂载）｜{"ok": false, "status": "UNAVAILABLE", "reason": "天空动作执行器未挂载（非桌面环境），硬件未动作"} | 桌面：需在桌面端运行（UI 执行器未挂载） | ② 额外硬件/外部程序 |
 | `sky_track_satellite` | sky | 二类·诚实不可用 | 降级：桌面：需在桌面端运行（UI 执行器未挂载）｜{"ok": false, "status": "UNAVAILABLE", "reason": "天空动作执行器未挂载（非桌面环境），硬件未动作"} | 桌面：需在桌面端运行（UI 执行器未挂载） | ② 额外硬件/外部程序 |
 | `sky_tune_satellite` | sky | 二类·诚实不可用 | 降级：桌面：需在桌面端运行（UI 执行器未挂载）｜{"ok": false, "status": "UNAVAILABLE", "reason": "天空动作执行器未挂载（非桌面环境），硬件未动作"} | 桌面：需在桌面端运行（UI 执行器未挂载） | ② 额外硬件/外部程序 |
 | `ssdv_ccsds_decode` | ssdv_rx | 二类·诚实不可用 | 降级：有效输入：合成替身不满足该工具的输入要求｜asm=0 rs=[] mcu=0/0 jpeg=0B | 有效输入：合成替身不满足该工具的输入要求 | ③ 真样本 |
@@ -340,6 +341,7 @@
 | `pnt_update_source` | new_spacetime | 一类·真跑 | OK（188 字符，data=无） |  | — |
 | `satellite_predict_all` | new_spacetime | 一类·真跑 | OK（89 字符，data=无） |  | — |
 | `satellite_predict_pass` | new_spacetime | 一类·真跑 | OK（100 字符，data=无） |  | — |
+| `satellite_receive_plan` | new_spacetime | 一类·真跑 | OK（2801 字符，data=有） |  | — |
 | `sky_view_visible` | new_spacetime | 一类·真跑 | OK（90 字符，data=无） |  | — |
 | `time_get_info` | new_spacetime | 一类·真跑 | OK（124 字符，data=无） |  | — |
 | `time_ntp_sync` | new_spacetime | 一类·真跑 | OK（78 字符，data=无） |  | — |

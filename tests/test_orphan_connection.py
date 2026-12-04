@@ -134,6 +134,20 @@ class TestAudioTap:
         sp.set_sdr_connected(False)
         assert len(sp._audio_buf) > n_before, "卫星云图开始解码后应累积音频"
 
+    def test_sat_image_feed_continues_when_dock_hidden(self, mw):
+        sp = mw.digital_sat_image_panel
+        sp.set_sdr_connected(True)
+        mw.sat_image_dock.isVisible = lambda: False  # type: ignore[assignment]
+        sp.start_decode()
+        n_before = len(sp._audio_buf)
+        try:
+            mw._tap_demod_audio(np.zeros(4800, dtype=np.float32))
+            assert len(sp._audio_buf) > n_before, (
+                "接收任务已显式开始解码，切走页签不许悄悄断音频")
+        finally:
+            sp.stop_decode()
+            sp.set_sdr_connected(False)
+
 
 # ---------------------------------------------------------------------------
 # 4. ANR：开启后真的处理音频；learn_noise 用最近音频块

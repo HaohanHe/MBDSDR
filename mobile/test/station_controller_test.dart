@@ -288,6 +288,11 @@ void main() {
         monotonicClock: () => elapsed,
         usbGnss: null,
         manualStationProvider: () => null,
+        timerFactory: (duration, callback) {
+          expect(duration > Duration.zero, isTrue,
+              reason: '到期快照不得再排零延时 Timer');
+          return Timer(duration, callback);
+        },
       );
       stations.updateDesktopGatewayStatus(
         _gatewayStatus(observedAt: now.subtract(const Duration(seconds: 7))),

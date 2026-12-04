@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: MIT
+"""MainWindow 卫星接收任务接线：意图→状态机→既有硬件入口。"""
+from __future__ import annotations
+
+import os
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from main_window import MainWindow  # noqa: E402
+
+
+class _Status:
+    def __init__(self):
+        self.messages = []
+
+    def showMessage(self, text, *args):
+        self.messages.append(text)
+
+
+def _window(events, *, sdr=True):
+    w = MainWindow.__new__(MainWindow)
+    w._sat_reception = None
+    w._sat_reception_last_result = None
+    w._active_sdr_backend = object() if sdr else None
+    w._recording = False
+    w._record_file_path = None
+    w._sat_tracking = False
+    w._gimbal_follow = False
+    w.sky_view = None
+    w._status = _Status()
+    w.statusBar = lambda: w._status
+
+    def mark(name, result=None):
+        def fn(*args):
+            events.append((name, *args))
+            return result if result is not None else True
+        return fn
+
+    w._reception_start_tracking = mark("start_tracking")
+    w._reception_stop_tracking = mark("stop_tracking")
+    w._reception_start_gimbal = mark("start_gimbal")
+    w._reception_stop_gimbal = mark("stop_gimbal")
+    w._reception_start_recording = mark("start_recording")
+    w._reception_stop_recording = mark("stop_recording", r"D:\recordings\pass.iq")
+    w._reception_start_live_decode = mark("start_live_decode")
+    w._reception_stop_live_decode = mark("stop_live_decode")
+    w._reception_decode_iq = mark("decode_iq")
+    return w
+
+
+def test_start_reception_uses_archive_and_existing_callbacks():
+    events = []
+    w = _window(events)
+    res = w._start_satellite_reception(
+        "NOAA 19", 137.1e6, follow_gimbal=True, record=True, decode=True)
+    assert res["ok"] is True, res
+    assert w._sat_reception.active is True
+    names = [e[0] for e in events]
+    assert names.index("start_tracking") < names.index("start_gimbal")
+    assert names.index("start_gimbal") < names.index("start_recording")
+    assert names.index("start_recording") < names.index("start_live_decode")
+    assert ("start_tracking", "NOAA 19", 137.1e6) in events
+
+
+def test_start_reception_without_real_sdr_is_refused():
+    events = []
+    w = _window(events, sdr=False)
+    res = w._start_satellite_reception("NOAA 19", 137.1e6)
+    assert res["ok"] is False
+    assert res["code"] == "no_sdr"
+    assert events == []
+
+
+def test_multi_link_satellite_requires_explicit_mode():
+    events = []
+    w = _window(events)
+    res = w._start_satellite_reception("ISS (ZARYA)", 145.8e6)
+    assert res["ok"] is False
+    assert res["code"] == "downlink_unavailable"
+    assert {c["mode"] for c in res["choices"]} == {"nfm", "packet"}
+    assert events == []
+
+
+def test_qo100_requires_actual_carrier_parameters():
+    events = []
+    w = _window(events)
+    res = w._start_satellite_reception("QO-100", 10.48975e9,
+                                       link_mode="qo100_nb")
+    assert res["ok"] is False
+    assert res["code"] == "carrier_parameters_required"
+    assert events == []
+
+
+def test_stop_reception_returns_recording_and_resets_button():
+    events = []
+    w = _window(events)
+    assert w._start_satellite_reception("NOAA 19", 137.1e6)["ok"]
+    events.clear()
+    res = w._stop_satellite_reception("user_stop")
+    assert res["ok"] is True
+    assert res["recording_path"] == r"D:\recordings\pass.iq"
+    assert [e[0] for e in events] == [
+        "stop_live_decode", "stop_recording", "stop_tracking"]
+    assert w._sat_reception.active is False
+
+
+def test_execute_sky_receive_action_passes_options():
+    events = []
+    w = _window(events)
+    w._sky_selected_name = lambda: "NOAA 19"
+    w._compute_tune = lambda: {"base_freq_hz": 137.1e6}
+    w._start_satellite_reception = lambda *a, **kw: (
+        events.append(("mission", a, kw)) or {"ok": True, "status": "DONE"})
+    res = w._execute_sky_action({
+        "action": "receive", "satellite": "NOAA 19", "on": True,
+        "frequency_hz": 137.1e6,
+        "follow_gimbal": True, "record": True, "decode": True})
+    assert res["ok"] is True
+    assert events[0][0] == "mission"
+    assert events[0][2]["follow_gimbal"] is True
+
+
+def test_tracking_stop_ends_active_reception():
+    events = []
+    w = _window(events)
+    assert w._start_satellite_reception("NOAA 19", 137.1e6)["ok"]
+    events.clear()
+    w._stop_satellite_tracking()
+    assert w._sat_reception.active is False
+    assert "stop_recording" in [e[0] for e in events]
+    assert "stop_tracking" in [e[0] for e in events]
+
+
+def test_frame_tick_stops_mission_when_recording_disappears():
+    events = []
+    w = _window(events)
+    assert w._start_satellite_reception("NOAA 19", 137.1e6)["ok"]
+    events.clear()
+    w._recording = False
+    w._frame_seq = 0
+    w._SKY_FRAME_EVERY = 10
+    w._update_sky_satellites = lambda: None
+    w._on_frame_tick()
+    assert w._sat_reception.active is False
+    assert "stop_recording" in [e[0] for e in events]

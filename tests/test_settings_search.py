@@ -69,10 +69,11 @@ def _hidden_rows(panel):
 # 1. 索引覆盖全量 53 项
 # ---------------------------------------------------------------------------
 def test_index_covers_every_schema_item(panel):
-    """本页 42 行 + 其余 schema 键（内部运行态等）全部可检索，一个都不许漏。"""
+    """本页 44 行 + 其余 schema 键（内部运行态等）全部可检索，一个都不许漏。"""
     indexed = set(panel._search_index) | set(panel._other_index)
     assert indexed == {it.key for it in ALL_ITEMS}
-    assert len(panel._search_index) == 42
+    # 2026-11-29 成对更新：schema 新增 sdr_autoreconnect / sdr_reconnect_max_attempts 两行。
+    assert len(panel._search_index) == 44
     assert len(indexed) == len(ALL_ITEMS)
     # 4 个服务开关项现在并入「设备与接口」，直接可检索
     for key in ("rc_enabled", "rc_port", "web_enabled", "web_port"):

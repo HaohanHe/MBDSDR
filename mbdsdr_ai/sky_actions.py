@@ -4,7 +4,8 @@ MBDSDR - 天空动作执行总线（模型 → 界面，小范围真做）
 ============================================================
 
 能力协商的最后一环：模型在会话里判断「这轮能做什么」后，通过原子工具
-``sky_tune_satellite`` / ``sky_track_satellite`` / ``sky_gimbal_follow``
+``sky_tune_satellite`` / ``sky_track_satellite`` / ``sky_gimbal_follow`` /
+``sky_receive_satellite``
 把执行意图交给本总线；主窗口在 UI 线程排水，落到既有硬件动作上。
 
 ``sky_look_at`` 是唯一**不碰硬件**的动作：只把天空视图的视轴转到给定
@@ -27,7 +28,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
-SKY_ACTIONS = ("tune", "track", "gimbal_follow", "look_at")
+SKY_ACTIONS = ("tune", "track", "gimbal_follow", "receive", "look_at")
 
 
 def validate_sky_action(action: Dict[str, Any]) -> Optional[str]:
@@ -57,10 +58,14 @@ def validate_sky_action(action: Dict[str, Any]) -> Optional[str]:
         return None
     if not str(action.get("satellite", "")).strip():
         return "天空动作需要非空 satellite（目标卫星名）"
-    if kind in ("track", "gimbal_follow"):
+    if kind in ("track", "gimbal_follow", "receive"):
         on = action.get("on", True)
         if not isinstance(on, bool):
             return f"{kind} 的 on 必须是布尔值，实际 {on!r}"
+    if kind == "receive":
+        for key in ("record", "decode", "follow_gimbal"):
+            if key in action and not isinstance(action[key], bool):
+                return f"receive 的 {key} 必须是布尔值，实际 {action[key]!r}"
     freq = action.get("frequency_hz")
     if freq is not None:
         try:

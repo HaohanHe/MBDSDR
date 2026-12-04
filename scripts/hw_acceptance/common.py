@@ -282,11 +282,16 @@ def skip_result(ring: str, name: str, code: str, reason: str,
 
 
 def artifact_dir(ring_dir: str) -> str:
-    """本次验收的证据目录（D 盘；run_all 通过环境变量统一时间戳）。"""
+    """本次验收的证据目录（Windows D 盘；POSIX 绝对路径，run_all 用环境变量统一时间戳）。"""
     root = os.environ.get("MBDSDR_HW_ACCEPTANCE_DIR") or ARTIFACT_ROOT
     if not os.path.isabs(root):
         root = os.path.join(REPO_ROOT, root)
-    assert root.lower().startswith("d:\\"), f"产物必须在 D 盘：{root}"
+    if os.name == "nt":
+        assert root.lower().startswith("d:\\"), f"产物必须在 D 盘：{root}"
+    else:
+        # POSIX 没有盘符；硬套 D:\ 会让 Linux CI 的离线证据用例全红。
+        # 这里只守住「绝对路径」，具体落点由调用方给 tmp_path/环境变量。
+        assert os.path.isabs(root), f"产物必须是绝对路径：{root}"
     path = os.path.join(root, ring_dir)
     os.makedirs(path, exist_ok=True)
     return path

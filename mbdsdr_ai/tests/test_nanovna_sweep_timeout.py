@@ -43,6 +43,20 @@ def test_timeout_aborts_honestly_without_half_curve():
     assert "超时" in str(ei.value), f"应如实报超时，实际: {ei.value}"
 
 
+def test_timeout_uses_monotonic_even_when_wall_clock_is_coarse(monkeypatch):
+    """墙钟分辨率粗/被冻结时，超时判据也不能失效。
+
+    Windows 实测 time.time() 分辨率 15.625ms：timeout_s=1e-9 时两次读数
+    完全一样，elapsed 恒为 0，旧实现会跳过超时检查并把「未连接」当根因。
+    这里把墙钟摁成常量 0，monotonic 仍真实前进；旧实现必红。
+    """
+    monkeypatch.setattr("mbdsdr_ai.nanovna_client.time.time", lambda: 0.0)
+    c = NanoVNAClient(transport=ReplayTransport(_SCRIPT))
+    with pytest.raises(NanoVNADriverError) as ei:
+        c.segmented_sweep(430_000_000, 431_000_000, 21, timeout_s=1e-9)
+    assert "超时" in str(ei.value)
+
+
 # ── _exec 总 deadline：设备完全静默不再 ~204s 死等 ──────────────────────────
 
 class _SilentTransport:

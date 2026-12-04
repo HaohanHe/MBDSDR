@@ -369,7 +369,7 @@ def test_switch_device_keeps_current_tuning(window, monkeypatch):
     # 模拟真实 teardown：连接态清零（频率真值随之清空）
     monkeypatch.setattr(
         w, "_teardown_connection",
-        lambda: w.control_panel.set_connected(False))
+        lambda **k: w.control_panel.set_connected(False))
     for name in ("_panels_set_sdr_connected", "_start_iq_streams",
                  "_update_status_bar", "_refresh_tx_readout",
                  "_refresh_tx_button_state", "_show_error_status"):

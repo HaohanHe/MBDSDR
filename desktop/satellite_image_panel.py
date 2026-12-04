@@ -275,15 +275,21 @@ class SatelliteImagePanel(QWidget):
         return sr, f"手动输入 {sr / 1e6:.3f} MS/s（文件无有效 SigMF meta）"
 
     def _choose_iq_decode(self) -> None:
-        th = self._decode_thread
-        if th is not None and th.isRunning():
-            self.stats_label.setText("已有 LRPT 解码任务在跑，等它结束再选文件")
-            return
         path, _ = QFileDialog.getOpenFileName(
             self, "选择 complex64 录制 IQ (Meteor LRPT)", "",
             "IQ 录制 (*.sigmf-data *.iq *.cfile *.bin *.complex64);;所有文件 (*)")
-        if not path:
-            return
+        if path:
+            self.decode_iq_file(path)
+
+    def decode_iq_file(self, path: str) -> bool:
+        """对给定 complex64 录制启动 LRPT 离线解码；成功排队返回 True。"""
+        th = self._decode_thread
+        if th is not None and th.isRunning():
+            self.stats_label.setText("已有 LRPT 解码任务在跑，等它结束再选文件")
+            return False
+        if not path or not os.path.isfile(path):
+            self.stats_label.setText("LRPT 录制文件不存在，未开始解码")
+            return False
         sr, sr_note = self._iq_sample_rate(path)
         os.makedirs(_IMG_DIR, exist_ok=True)
         out_png = os.path.join(_IMG_DIR, f"meteor_{int(time.time())}_lrpt.png")
@@ -292,7 +298,7 @@ class SatelliteImagePanel(QWidget):
         except Exception as exc:
             self.stats_label.setText(
                 f"LRPT 解码器不可用: {type(exc).__name__}: {_clean_exc(exc)}")
-            return
+            return False
 
         params = {
             "family": "meteor", "iq_file": path, "sample_rate": sr,
@@ -315,6 +321,31 @@ class SatelliteImagePanel(QWidget):
         self.progress.setValue(0)
         self.start_btn.setEnabled(False)
         thread.start()
+        return True
+
+    @property
+    def is_decoding(self) -> bool:
+        th = self._decode_thread
+        return bool(self._running or (th is not None and th.isRunning()))
+
+    def select_satellite(self, name: str) -> bool:
+        """按卫星名选中面板条目；未知名称不猜，返回 False。"""
+        upper = str(name or "").upper()
+        target = ""
+        if "METEOR" in upper:
+            target = "METEOR-M2 (LRPT)"
+        else:
+            for n in ("15", "18", "19"):
+                if f"NOAA-{n}" in upper or f"NOAA {n}" in upper:
+                    target = f"NOAA-{n} (APT)"
+                    break
+        if not target:
+            return False
+        index = self.sat_combo.findText(target)
+        if index < 0:
+            return False
+        self.sat_combo.setCurrentIndex(index)
+        return True
 
     def _on_decode_progress(self, text: str) -> None:
         self.stats_label.setText(str(text)[:160])

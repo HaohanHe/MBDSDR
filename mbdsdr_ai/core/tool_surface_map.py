@@ -39,6 +39,7 @@ MCP_TO_REGISTRY: Dict[str, str] = {
     "sat_link_identify": "sat_link_identify",
     "sat_link_list": "sat_link_list",
     "sat_link_tuning": "sat_link_tuning",
+    "satellite_receive_plan": "satellite_receive_plan",
     "set_bandwidth": "sdr_set_bandwidth",
     "set_demod": "sdr_set_demod",
     "set_frequency": "sdr_set_frequency",
@@ -574,6 +575,7 @@ sky_dso_lookup
 sky_object_lookup
 sky_observing_sites
 sky_panorama
+sky_receive_satellite
 sky_solve_status
 sky_tonight
 sky_track_satellite

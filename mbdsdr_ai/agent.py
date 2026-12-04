@@ -3164,6 +3164,48 @@ class MBDSDRAgent:
             category="sky",
         )
 
+        self.tool_registry.register(
+            name="sky_receive_satellite",
+            description=(
+                "对当前选中的卫星启动/停止一个接收任务：闭环跟踪调谐，可选云台跟随、"
+                "baseband 录音与 APT 实时解码；过境结束或跟踪停止时自动收尾。"
+                "多链路卫星必须先确认真实下行；不授予发射授权。"
+                + _target_note
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "satellite_name": {"type": "string",
+                                       "description": "目标卫星名（需与当前选中一致）"},
+                    "on": {"type": "boolean", "description": "true=开始接收，false=停止",
+                           "default": True},
+                    "downlink_hz": {"type": "number",
+                                    "description": "可选：标称下行频率（Hz）"},
+                    "link_mode": {"type": "string",
+                                  "description": "多链路时必须显式选择，如 nfm/packet/apt/lrpt"},
+                    "follow_gimbal": {"type": "boolean",
+                                      "description": "是否同时驱动云台跟随", "default": False},
+                    "record": {"type": "boolean",
+                               "description": "是否录制 baseband", "default": True},
+                    "decode": {"type": "boolean",
+                               "description": "是否启用对应解码（APT 实时；LRPT 录后离线）",
+                               "default": True},
+                },
+                "required": ["satellite_name"],
+            },
+            handler=lambda args: _enqueue({
+                "action": "receive",
+                "satellite": args.get("satellite_name", ""),
+                "on": bool(args.get("on", True)),
+                "frequency_hz": args.get("downlink_hz"),
+                "link_mode": args.get("link_mode"),
+                "follow_gimbal": bool(args.get("follow_gimbal", False)),
+                "record": bool(args.get("record", True)),
+                "decode": bool(args.get("decode", True)),
+            }),
+            category="sky",
+        )
+
     def _register_scheduler_tools(self):
         """注册调度器工具。"""
         sched = self.scheduler

@@ -49,6 +49,7 @@ ACTION_LABELS: Dict[str, str] = {
     "track": "追踪（闭环跟踪调谐）",
     "tune": "调谐接收（调到该星）",
     "gimbal_follow": "云台跟随",
+    "receive": "卫星接收任务（跟踪/录制/解码）",
 }
 
 _UNKNOWN = "unknown"

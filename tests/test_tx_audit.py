@@ -289,17 +289,23 @@ def _clear_audit_env(monkeypatch):
 
 
 def test_default_path_is_not_c_drive(tmp_path, monkeypatch):
-    """默认审计路径必须落在非 C 盘（本机 D:\\），且不写 C 盘用户目录。"""
+    """Windows 默认审计路径不在 C 盘；POSIX 使用用户状态目录且路径绝对。"""
     _clear_audit_env(monkeypatch)
     monkeypatch.setattr(tx_guard_mod, "_load_ai_config", lambda: None)
 
     path = default_audit_path()
-    drive = os.path.splitdrive(os.path.abspath(path))[0].upper()
-    assert drive != "C:", f"默认审计路径不得在 C 盘：{path}"
-    home = os.path.abspath(os.path.expanduser("~")).replace("/", "\\").lower()
-    assert not os.path.abspath(path).replace("/", "\\").lower().startswith(home)
-    if os.path.exists("D:\\"):
-        assert path.replace("/", "\\").lower().startswith("d:\\mbdsdr\\logs")
+    if os.name == "nt":
+        drive = os.path.splitdrive(os.path.abspath(path))[0].upper()
+        assert drive != "C:", f"默认审计路径不得在 C 盘：{path}"
+        home = os.path.abspath(os.path.expanduser("~")).replace("/", "\\").lower()
+        assert not os.path.abspath(path).replace("/", "\\").lower().startswith(home)
+        if os.path.exists("D:\\"):
+            assert path.replace("/", "\\").lower().startswith(r"d:\mbdsdr\logs")
+    else:
+        expected = os.path.join(os.path.expanduser("~"), ".mbdsdr", "logs",
+                                "tx_audit.jsonl")
+        assert os.path.isabs(path), path
+        assert os.path.abspath(path) == os.path.abspath(expected), path
 
 
 def test_config_path_and_limits_are_used(tmp_path, monkeypatch):

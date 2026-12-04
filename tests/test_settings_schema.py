@@ -1936,7 +1936,12 @@ def test_requires_restart_is_only_language_and_log_level():
 def test_delayed_items_carry_apply_note_and_not_restart_flag():
     """6 项延迟生效必须有提示，且不能靠 requires_restart 撒谎。"""
     noted = {it.key for it in EXPOSED_ITEMS if getattr(it, "apply_note", "")}
-    assert noted == DELAYED_APPLY_KEYS
+    # 2026-11-29：schema 新增 sdr_autoreconnect / sdr_reconnect_max_attempts，
+    # 其 apply_note 语义是「立即生效」而非延迟生效 → 单列集合，不混进 DELAYED。
+    immediate = {"sdr_autoreconnect", "sdr_reconnect_max_attempts"}
+    assert noted == DELAYED_APPLY_KEYS | immediate
+    for key in immediate:
+        assert "立即生效" in SCHEMA[key].apply_note
     for key in DELAYED_APPLY_KEYS:
         item = SCHEMA[key]
         assert not item.requires_restart, f"{key} 不需要重启应用，别乱标"

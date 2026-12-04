@@ -251,10 +251,10 @@ class TestRealBackendCoverage:
         assert self._resolve(BladeRFBackend()) == ("BladeRFBackend", False)
         assert self._resolve(LimeSDRBackend()) == ("LimeSDRBackend", False)
 
-    def test_file_playback_uses_filename(self):
+    def test_file_playback_uses_filename(self, tmp_path):
         from mbdsdr_ai.sdr_backend import FileIQBackend
 
-        backend = FileIQBackend(r"C:\tmp\rec 001.cf32")
+        backend = FileIQBackend(str(tmp_path / "rec 001.cf32"))
         assert self._resolve(backend) == ("IQ 文件回放: rec 001.cf32", True)
 
     def test_blank_name_falls_back_and_flags_unreadable(self):

@@ -69,7 +69,8 @@ DateTime? parseNmeaUtc(String? raw, DateTime receivedUtc) {
     hour,
     minute,
     second.clamp(0, 59),
-    microsecond,
+    microsecond ~/ 1000,
+    microsecond % 1000,
   );
   DateTime? nearest;
   Duration? nearestDistance;
@@ -81,6 +82,7 @@ DateTime? parseNmeaUtc(String? raw, DateTime receivedUtc) {
       base.hour,
       base.minute,
       base.second,
+      base.millisecond,
       base.microsecond,
     );
     final Duration distance = candidate.difference(received).abs();

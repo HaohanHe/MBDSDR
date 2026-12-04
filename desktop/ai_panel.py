@@ -1743,6 +1743,7 @@ class AIPanel(QWidget):
         "track": "sky_track_satellite",
         "tune": "sky_tune_satellite",
         "gimbal_follow": "sky_gimbal_follow",
+        "receive": "sky_receive_satellite",
     }
 
     def _resolve_pending_sky(self, tool_calls: List[Dict]) -> None:

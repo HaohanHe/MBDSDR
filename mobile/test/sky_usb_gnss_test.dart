@@ -59,10 +59,12 @@ void main() {
 
   test('天空控制器消费生产 USB GNSS fix，并在失联后清空本站', () async {
     final port = portWithGnss();
-    final usb = UsbGnssController(port: port, clock: () => DateTime.utc(2026, 1, 1, 7, 25, 45));
+    final clock = DateTime.utc(2026, 1, 1, 7, 25, 45);
+    final usb = UsbGnssController(port: port, clock: () => clock);
     final stations = StationController(
       usbGnss: usb,
       manualStationProvider: () => null,
+      clock: () => clock,
     );
     final sky = SkyController(
       tleClient: TleClient(),
@@ -110,6 +112,7 @@ void main() {
     final stations = StationController(
       usbGnss: usb,
       manualStationProvider: () => null,
+      clock: () => now,
     );
     final sky = SkyController(
       tleClient: TleClient(),

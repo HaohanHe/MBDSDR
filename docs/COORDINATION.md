@@ -3457,6 +3457,27 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 多机线/42（§364 独立 APT 解调与离线按钮） | 2026-11-29 15:55 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/RecordedAptDecoderTest.kt` | 多机线/42（§364 离线 APT 用例） | 2026-11-29 15:55 | 本笔 |
 | `docs/COORDINATION.md` | 多机线/42（§364 本轮记录） | 2026-11-29 15:55 | 本笔 |
+| `docs/COORDINATION.md` | HungerG/docs-consistency（U.16 PICO 未验条目登记 + ImmersiveRoot 声明绑定（本笔提交后释放）） | 2026-11-29 23:51 | 本笔 |
+| `docs/COORDINATION.md` | HungerG/root-a-guards（root A 守卫收口：身份措辞消歧 + 过境阶段断言四元组（本笔提交后释放）） | 2026-11-30 00:24 | 本笔 |
+| `desktop/main_window.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `desktop/shortcuts.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/axioms.md` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/settings-inventory.md` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/shortcuts.md` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/source-pin-ratchet-baseline.json` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `mbdsdr_ai/rotating_jsonl.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_audit_log_rotation.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_destructive_confirm_guards.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_settings_panel_note_contrast.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_source_pin_ratchet.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `tests/test_ui_layout_actions.py` | HungerG/root-a-guards（root B failure triage and Ctrl+Z closeout） | 2026-11-30 01:10 | 本笔 |
+| `docs/PRD-现状对照.md` | HungerG/root-a-guards（refresh PRD status to cf4817c4 evidence） | 2026-11-30 01:12 | 本笔 |
+| `mobile/lib/app/ai_tools.dart` | HungerG/root-a-guards（clear Flutter analyze unused import warnings） | 2026-11-30 01:21 | 本笔 |
+| `mobile/lib/pages/pointing_page.dart` | HungerG/root-a-guards（clear Flutter analyze unused import warnings） | 2026-11-30 01:21 | 本笔 |
+| `mobile/lib/gnss/gnss_fix.dart` | HungerG/root-a-guards（fix NMEA fractional second unit bug） | 2026-11-30 01:36 | 本笔 |
+| `mobile/test/station_controller_test.dart` | HungerG/root-a-guards（make zero-delay expiry regression fail fast） | 2026-11-30 01:39 | 本笔 |
+| `mobile/lib/app/station_controller.dart` | HungerG/root-a-guards（fix zero-duration expiry timer loop） | 2026-11-30 01:39 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | HungerG/root-a-guards（align station test clock with USB fixture） | 2026-11-30 01:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -14876,7 +14897,7 @@ A/B 分组跑（§315），不要整包直跑。
   恒等赤纬；赤道↔地平往返（Float 精度阈值 1e-4°）
 
 **诚实边界**
-- 模拟器渲染未目验、PICO 真机未验收；HUD 瞄准是步进按钮，不是头部/手柄射线
+- `ImmersiveRoot`：模拟器渲染未目验、PICO 真机未验；HUD 瞄准是步进按钮，不是头部/手柄射线
 - 贴图为 J2000 等距柱状投影，未含岁差/自行/大气折射
 - 阶段 5 的手机星识别、SSTV/基带录制/气象卫星下行、GNSS 反推朝向与云台
   工具仍未实现，只在 spec/tasks 里登记为待办
@@ -14939,7 +14960,7 @@ A/B 分组跑（§315），不要整包直跑。
 - `BaseSky` 抽出 `gmstDeg(unix)` / `lstDeg(unix, lon)`，`altAz` 共用同一公式
   （不另抄第二套恒星时）。
 - 天球 HUD 右上新增 `UTC HH:mm:ss · LST x.xx h`；无观测包时明写
-  「示例站址 0,0：不是你所在地，方位不代表你家窗外；请在工作台加载观测包或
+  「示例站址 0,0：不是你所在的位置，方位不代表你家窗外；请在工作台加载观测包或
   配对权威端」。
 - 手部 `AimPose` 不再保留上一帧：手离开视野立即清空并退回 HUD，避免旧方向
   冒充「正在指」。
@@ -15076,7 +15097,7 @@ Activity 叠放与真机手部/渲染未目验。
 精密跟踪；未在 PICO 真机验证；接收后解调仍不在头显。
 ## 327. 权威端站址接管头显天球（2026-11-29）
 
-**动机**：头显没有观测包时一直用示例站址 0,0，星空方位与用户所在地不符。
+**动机**：头显没有观测包时一直用示例站址 0,0，星空方位与用户所在的位置不符。
 配对权威端后 `/panorama` 已有真实站址，应该直接用它算天球。
 
 **改动**
@@ -15087,7 +15108,7 @@ Activity 叠放与真机手部/渲染未目验。
   抛 IllegalArgumentException**，走协议失败出口，保留上次结果，不静默当「无站址」。
 - `ImmersiveRoot` 站址优先级：包内站址 > 权威端站址 > 示例 0,0；
   HUD 标「权威端站址」或「（上次）」；只有两者都没有时才显示
-  「示例站址 0,0 不是你所在地」的警告。
+  「示例站址 0,0 不是你所在的位置」的警告。
 
 **验证**
 - 新增 `GatewaySiteTest` 4 条（合法/缺项/越界/类型错误）。
@@ -15601,7 +15622,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **511 用例 / 0 失败 / 1 跳过**。
 
-**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线（那交给
+**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:142 — `不拿夹在端点的位置假装还在飞`〕（那交给
 `visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
 结束后不会自动拉新列表。
 ## 354. SDR 峰值跳过中心 DC 伪峰（2026-11-29）

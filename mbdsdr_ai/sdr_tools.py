@@ -2441,6 +2441,36 @@ def register_sdr_tools(agent):
     )
 
     agent.tool_registry.register(
+        name="satellite_receive_plan",
+        description=(
+            "为选中的卫星生成一份可执行接收计划：从逐星档案选公开下行/解调模式，"
+            "结合可信站址、TimeEngine 与真实 TLE 预测过境，给出指向→跟踪→录制→"
+            "解码的既有工具步骤。多链路卫星必须显式 link_mode；QO-100 不猜载波；"
+            "缺站址/时基/TLE 时返回 blockers。本工具只读，不碰硬件、不联网、不授予发射授权。"
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "satellite_name": {"type": "string", "description": "卫星名/档案别名，如 NOAA 19、METEOR M2、ISS"},
+                "observer_lat": {"type": "number", "description": "观测站纬度；缺省读配置"},
+                "observer_lon": {"type": "number", "description": "观测站经度；缺省读配置"},
+                "observer_alt_m": {"type": "number", "description": "观测站海拔（米）"},
+                "start_unix": {"type": "number", "description": "可选 Unix UTC 秒；缺省用 TimeEngine"},
+                "hours_ahead": {"type": "number", "description": "预测窗口小时，默认 24，钳位 1..72"},
+                "min_elevation_deg": {"type": "number", "description": "最低仰角，默认 5"},
+                "link_mode": {"type": "string", "description": "多链路时必须显式选择，如 nfm/packet/qo100_nb"},
+                "tle_line1": {"type": "string", "description": "可选用户 TLE 第一行；与第二行同时提供"},
+                "tle_line2": {"type": "string", "description": "可选用户 TLE 第二行"},
+                "record": {"type": "boolean", "description": "是否包含录制步骤，默认 true"},
+                "follow_gimbal": {"type": "boolean", "description": "是否包含云台跟随步骤，默认 false"},
+            },
+            "required": ["satellite_name"],
+        },
+        handler=_satellite_receive_plan,
+        category="new_spacetime",
+    )
+
+    agent.tool_registry.register(
         name="satellite_predict_pass",
         description="预测指定卫星的下一次过境（升起/中天/落下时间、最大仰角、持续时间、轨迹、多普勒频移）。使用 sgp4 轨道计算，时间步长 30 秒。输入卫星名、观察者经纬度，返回完整过境预测。用于卫星接收规划、天线指向调度。",
         parameters={
@@ -6547,6 +6577,29 @@ def _pnt_update_source(args):
     lines.append("")
     lines.append(state.summary())
     return '\n'.join(lines)
+
+
+def _satellite_receive_plan(args):
+    """从逐星档案生成只读接收计划；不碰硬件、不联网、不授予发射授权。"""
+    from .sat_reception import build_reception_plan
+
+    plan = build_reception_plan(
+        str(args.get("satellite_name") or ""),
+        observer_lat=args.get("observer_lat"),
+        observer_lon=args.get("observer_lon"),
+        observer_alt_m=args.get("observer_alt_m"),
+        start_unix=args.get("start_unix"),
+        hours_ahead=args.get("hours_ahead", 24.0),
+        min_elevation_deg=args.get("min_elevation_deg", 5.0),
+        link_mode=args.get("link_mode"),
+        tle_line1=args.get("tle_line1"),
+        tle_line2=args.get("tle_line2"),
+        record=bool(args.get("record", True)),
+        follow_gimbal=bool(args.get("follow_gimbal", False)),
+    )
+    return ToolResult(success=bool(plan.get("ok")),
+                      content=json.dumps(plan, ensure_ascii=False, indent=2),
+                      data=plan)
 
 
 def _satellite_predict_pass(args):
