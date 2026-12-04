@@ -3538,6 +3538,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tool_budget.py` | 多机线/42（云图意图抑制泛化轨道词，40/40 语料通过） | 2026-12-05 05:50 | 本笔 |
 | `tests/test_ai_tool_budget.py` | 多机线/42（补云图/混合意图边界） | 2026-12-05 05:50 | 本笔 |
 | `docs/mcp_tools.md` | 多机线/42（生成器更新 97 工具清单） | 2026-12-05 05:50 | 本笔 |
+| `desktop/main_window.py` | 多机线/42（移除 Qt6 不存在的 ScreenAdded/Removed/GeometryChange，改应用与 QWindow 信号） | 2026-12-05 06:03 | 本笔 |
+| `mbdsdr_ai/error_catalog.py` | 多机线/42（登记 50 个多机/指向/捕获错误码） | 2026-12-05 06:03 | 本笔 |
+| `scripts/decode_golden.py` | 多机线/42（APRS 第二帧与 manifest 对齐；差异按字段声明顺序） | 2026-12-05 06:03 | 本笔 |
+| `scripts/decoder_capability_report.py` | 多机线/42（APRS 合成 AWGN 临界区间更新为 0..2dB） | 2026-12-05 06:03 | 本笔 |
+| `tests/test_gui_config_honesty.py` | 多机线/42（FakeSelf 补窗口状态依赖） | 2026-12-05 06:03 | 本笔 |
+| `tests/test_skills_tool_refs.py` | 多机线/42（登记手机本地 telescope_setup_guide 白名单） | 2026-12-05 06:03 | 本笔 |
+| `docs/error-catalog.md` | 多机线/42（错误目录生成器镜像） | 2026-12-05 06:03 | 本笔 |
+| `docs/learn/decoder-capability-matrix.md` | 多机线/42（能力矩阵生成器更新 APRS 快照） | 2026-12-05 06:03 | 本笔 |
+| `tests/test_error_catalog_guard.py` | 多机线/42（标注前缀词表误报理由） | 2026-12-05 06:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

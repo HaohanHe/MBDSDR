@@ -174,7 +174,8 @@ EVIDENCE = {
     ),
 }
 
-# 合成 AWGN 灵敏度基线快照（scripts/decode_sensitivity.py 的实测结果，2026-11-06）。
+# 合成 AWGN 灵敏度基线快照（scripts/decode_sensitivity.py 实测；APRS 于
+# 2026-12-05 按固定种子/20 次扫描刷新临界区间，其余仍为 2026-11-06 结果）。
 # 只用于「同实现内相对比较」，不是法规/接收机门限；换机器/换 numpy 版本会
 # 有 ±1 次抖动，故 tests/test_decode_sensitivity.py 只校验快照与实跑结果相差
 # 不超过 2 dB，并把「以实跑为准、快照过期要刷新」写进文档正文。
@@ -196,7 +197,7 @@ SENSITIVITY_SNAPSHOT = {
     },
     "aprs": {
         "threshold_snr_db": 0.0, "threshold_100pct_snr_db": 2.0,
-        "first_success_snr_db": -2.0, "critical_band_db": [-2.0, 2.0],
+        "first_success_snr_db": 0.0, "critical_band_db": [0.0, 2.0],
         "first_failure_code": "crc_failed", "monotonic": True,
     },
     "ft4": {

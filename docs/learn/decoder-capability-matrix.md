@@ -79,7 +79,7 @@ export MBDSDR_NULL_AUDIO=1 MBDSDR_NO_HW=1 QT_QPA_PLATFORM=offscreen
 |---|---|---|---|---|---|---|---|
 | `ais` | 复基带（基带 IQ）｜噪声带宽 = fs/2 = 120 kHz（fs=240 kS/s，全带白噪，未按 9600 bit/s 占用带宽归一）｜每样本：突发（含前导）内平均信号功率 / 噪声方差；GMSK 1 bit/符号（25 样本/符号） | -10..16 dB（14 档 / 20 次） | 8 dB | 10 dB | 6..10 dB | `nothing_detected` | 是 |
 | `adsb` | 复基带（基带 IQ）｜噪声带宽 = fs/2 = 4 MHz（fs=8 M，全带白噪，未按 PPM 主瓣归一）｜每样本：整帧平均信号功率 / 噪声方差；PPM 1 bit/符号（8 样本/bit） | -10..16 dB（14 档 / 20 次） | 2 dB | 2 dB | -2..2 dB | `preamble_not_found` | 是 |
-| `aprs` | 音频域（NFM 鉴频后）｜噪声带宽 = fs/2 = 24 kHz（全带白噪，未按 1200 bd AFSK 占用带宽归一）｜每样本：整段平均信号功率 / 噪声方差；AFSK 1 bit/符号 | -10..16 dB（14 档 / 20 次） | 0 dB | 2 dB | -2..2 dB | `crc_failed` | 是 |
+| `aprs` | 音频域（NFM 鉴频后）｜噪声带宽 = fs/2 = 24 kHz（全带白噪，未按 1200 bd AFSK 占用带宽归一）｜每样本：整段平均信号功率 / 噪声方差；AFSK 1 bit/符号 | -10..16 dB（14 档 / 20 次） | 0 dB | 2 dB | 0..2 dB | `crc_failed` | 是 |
 | `ft4` | 复基带（基带 IQ）｜噪声带宽 = fs/2 = 6 kHz（全带白噪，未按 4-FSK 约 83 Hz 占用带宽归一）｜每样本：整帧（5.04 s）平均信号功率 / 噪声方差；4-FSK 2 bit/符号（LDPC(174,91)） | -24..0 dB（13 档 / 20 次） | -20 dB | -20 dB | -22..-20 dB | `ldpc_parity_failed` | 是 |
 | `pocsag` | 音频域（FM 鉴频后）｜噪声带宽 = fs/2 = 11.025 kHz（全带白噪，未按 1200 bd FSK 占用带宽归一）｜每样本：整段（含 576 bit 前导）平均信号功率 / 噪声方差；FSK 1 bit/符号 + BCH(31,21) | 0..18 dB（10 档 / 20 次） | 6 dB | 8 dB | 2..8 dB | `address_not_recovered` | 是 |
 | `acars` | 音频域（AM/FM 鉴频后）｜噪声带宽 = fs/2 = 24 kHz（全带白噪，未按 1200 bd MSK 占用带宽归一）｜每样本：整段平均信号功率 / 噪声方差；MSK 1 bit/符号 + 奇校验/CRC-16 | -6..14 dB（6 档 / 20 次） | -2 dB | -2 dB | -6..-2 dB | `nothing_detected` | 是 |

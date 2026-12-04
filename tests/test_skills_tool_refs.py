@@ -28,6 +28,10 @@ _SKILLS_DIR = os.path.join(_ROOT, "skills")
 #: 反引号里只认「像工具名」的 token：小写开头、下划线连接。
 _TOOL_TOKEN_RE = re.compile(r"`([a-z][a-z0-9_]+)`")
 
+# 手机端 buildRadioTools() 本地注册并执行的专有工具，不在桌面 Python
+# Agent 注册表中。新增项必须同时存在于 mobile/lib/app/ai_tools.dart。
+_MOBILE_ONLY_TOOLS = {"telescope_setup_guide"}
+
 
 @functools.lru_cache(maxsize=1)
 def _tool_names() -> frozenset:
@@ -78,7 +82,8 @@ def test_backticked_tool_names_exist(skill_name):
     body = _registry().load(skill_name)
     assert body, f"技能 {skill_name} 读不到正文"
     refs = sorted(set(_TOOL_TOKEN_RE.findall(body)))
-    missing = [r for r in refs if r not in _tool_names()]
+    missing = [r for r in refs
+               if r not in _tool_names() and r not in _MOBILE_ONLY_TOOLS]
     assert not missing, (
         f"{skill_name} 引用了不存在的工具 {missing}；"
         "要么改成注册表里的真名，要么去掉反引号（不要教模型调用不存在的工具）")

@@ -1605,6 +1605,13 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
+        # Qt6 没有 QEvent.ScreenAdded/ScreenRemoved（Qt 6.12 访问即
+        # AttributeError，会让应用级事件过滤器对每个事件抛异常）。屏幕列表
+        # 增删走 QGuiApplication 信号；仍延迟到列表更新完再重新收敛窗口。
+        gui_app = QGuiApplication.instance()
+        if gui_app is not None:
+            gui_app.screenAdded.connect(self._schedule_window_screen_reconcile)
+            gui_app.screenRemoved.connect(self._schedule_window_screen_reconcile)
         self._build_tool_bar()
         self._build_central_widget()
         self._build_status_bar()
@@ -4923,12 +4930,11 @@ class MainWindow(QMainWindow):
                 # 展开都在其后的布局里落地）。在控件自己收到 Resize（几何
                 # 已生效）时补量一次，窗口变宽/变窄都能立刻换成对应形态。
                 self._apply_responsive_chrome()
-        elif etype in (QEvent.ScreenAdded, QEvent.ScreenRemoved,
-                       QEvent.ScreenGeometryChange,
-                       QEvent.DevicePixelRatioChange):
-            # 副屏拔掉/分辨率或 DPR 变化后，Qt 不保证把窗口自动带回可见屏。
-            # 延迟到屏幕列表更新完再收口，避免事件中途读到半新状态。
-            QTimer.singleShot(0, self._reconcile_window_to_screen)
+        elif etype == QEvent.DevicePixelRatioChange:
+            # DPR 变化后，Qt 不保证把窗口自动带回可见屏。屏幕切换另由
+            # QWindow.screenChanged 处理；QEvent.ScreenGeometryChange 在 Qt6
+            # 不存在，不能在每个事件里访问它。
+            self._schedule_window_screen_reconcile()
         elif etype == QEvent.MouseButtonPress:
             # 星象仪 AI 回复卡：点卡片任意位置收起（卡上另有 11px 提示）。
             card = getattr(self, "_planetarium_ai_card", None)
@@ -6975,6 +6981,10 @@ class MainWindow(QMainWindow):
         self._apply_pending_column_sizes()
         self._schedule_right_column_mode_update()
 
+    def _schedule_window_screen_reconcile(self, *args) -> None:
+        """合并屏幕增删/几何变化，延迟到 Qt 屏幕列表更新完再处理。"""
+        QTimer.singleShot(0, self._reconcile_window_to_screen)
+
     def _reconcile_window_to_screen(self) -> None:
         """屏幕热插拔/几何/DPR 变化后重新收敛窗口；全屏态不强行打断。"""
         if getattr(self, "_reconciling_window_screen", False) or self.isFullScreen():
@@ -7014,6 +7024,10 @@ class MainWindow(QMainWindow):
         1280 屏上右栏被裁 17~72px）。这里在真正上屏后补一次，且只补一次。
         """
         super().showEvent(event)
+        window = self.windowHandle()
+        if window is not None and not getattr(self, "_window_screen_signal_connected", False):
+            window.screenChanged.connect(self._schedule_window_screen_reconcile)
+            self._window_screen_signal_connected = True
         if not getattr(self, "_fit_on_show_done", False):
             self._fit_on_show_done = True
             QTimer.singleShot(0, self._fit_window_to_screen)

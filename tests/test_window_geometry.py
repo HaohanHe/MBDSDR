@@ -104,6 +104,19 @@ def test_reconcile_uses_previous_dpr_for_runtime_scale_change():
     assert (got.x, got.y, got.width, got.height) == (2080, 320, 2400, 1600)
 
 
+def test_main_window_does_not_reference_removed_qt_screen_events():
+    source = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    removed = {"ScreenAdded", "ScreenRemoved", "ScreenGeometryChange"}
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and node.attr in removed
+                and isinstance(node.value, ast.Name) and node.value.id == "QEvent"):
+            raise AssertionError(f"仍访问已移除的 QEvent.{node.attr}（行 {node.lineno}）")
+    from PySide6.QtCore import QEvent
+    assert not hasattr(QEvent, "ScreenAdded")
+    assert not hasattr(QEvent, "ScreenRemoved")
+
+
 def test_main_window_uses_geometry_kernel_and_restores_window_states():
     source = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
@@ -113,7 +126,8 @@ def test_main_window_uses_geometry_kernel_and_restores_window_states():
         '"fullscreen": self.isFullScreen()',
         "self.showMaximized()",
         "self.showFullScreen()",
-        "QEvent.ScreenRemoved",
+        "screenAdded.connect(self._schedule_window_screen_reconcile)",
+        "screenRemoved.connect(self._schedule_window_screen_reconcile)",
         "QEvent.DevicePixelRatioChange",
     ):
         assert token in source, f"P2-04 接线缺失: {token}"

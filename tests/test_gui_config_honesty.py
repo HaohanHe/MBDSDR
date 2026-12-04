@@ -43,6 +43,11 @@ def _fake_self(tmp_path, cp=None, spectrum=None):
         x=lambda: 10,
         y=lambda: 20,
         isMaximized=lambda: False,
+        isFullScreen=lambda: False,
+        _window_state_for_save=lambda: {
+            "x": 10, "y": 20, "width": 800, "height": 600,
+            "maximized": False, "fullscreen": False,
+        },
         _current_theme="default",
         _observer_lat=None,
         _observer_lon=None,

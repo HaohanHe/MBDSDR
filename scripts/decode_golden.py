@@ -54,14 +54,14 @@ GOLDEN: dict = {
                 "82a0a4a64040e084926282828262ae92888a624062ae92888a64406503f0"
                 "21333730302e30304e2f31323230302e3030572d73796e74686574696320"
                 "61783235206f6e6599d5",
-                "82a0a4a64040e08492628484847303f021333935342e30304e2f31313632"
-                "342e3030452d73796e74686574696320617832352074776f257f",
+                "82a0a4a64040e08492628484847303f021313030302e30304e2f303230"
+                "30302e3030452d73796e74686574696320617832352074776fa379",
             ],
             "sources": ["BI1AAA-1", "BI1BBB-9"],
             "info_hex": [
                 "21333730302e30304e2f31323230302e3030572d73796e74686574696320"
                 "61783235206f6e65",
-                "21333935342e30304e2f31313632342e3030452d73796e74686574696320"
+                "21313030302e30304e2f30323030302e3030452d73796e74686574696320"
                 "617832352074776f",
             ],
         },
@@ -122,7 +122,10 @@ def first_divergence(expected: Any, actual: Any,
                      prefix: str = "") -> Optional[Tuple[str, Any, Any]]:
     """递归找首个分歧，返回 (字段路径, 期望, 实际)；完全一致返回 None。"""
     if isinstance(expected, dict) and isinstance(actual, dict):
-        for key in sorted(set(expected) | set(actual)):
+        # 按期望声明顺序比较，保证 num_frames 等摘要字段先于具体帧列表报错；
+        # 实际新增键再按排序追加。JSON 输出的键排序不受影响。
+        keys = list(expected) + sorted(set(actual) - set(expected))
+        for key in keys:
             path = f"{prefix}.{key}" if prefix else key
             if key not in expected:
                 return path, "<缺失>", actual[key]
