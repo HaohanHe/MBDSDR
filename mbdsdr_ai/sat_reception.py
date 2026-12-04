@@ -99,7 +99,8 @@ def _select_downlink(found: Dict[str, Any], link_mode: Optional[str]):
         return None, [], [_blocker("downlink_unavailable", "档案没有公开下行链路")]
     if link_mode:
         wanted = str(link_mode).strip().lower()
-        matched = [d for d in choices if str(d.get("mode", "")).lower() == wanted]
+        matched = [d for d in choices
+                   if wanted in sat_links.link_mode_aliases(d)]
         if not matched:
             return None, choices, [_blocker(
                 "unknown_link_mode",
@@ -120,6 +121,7 @@ def _receiver_decoder(downlink: Optional[Dict[str, Any]],
         return {"demod_mode": None, "sample_rate_hz": None,
                 "bandwidth_hz": None, "note": "未选定链路"}, None, []
     mode = str(downlink.get("mode") or "").lower()
+    profile = str(downlink.get("profile") or "").lower()
     freq = float(downlink.get("freq_hz") or 0.0)
     baud = downlink.get("baud")
     duration = pass_info.get("duration_s") or 300.0
@@ -153,8 +155,8 @@ def _receiver_decoder(downlink: Optional[Dict[str, Any]],
                  "note": "数字链路；符号率/采样率按实际接收机与 profile 设置，不猜"},
                 {"tool": "sdr_analyze_recording",
                  "params": {"input_path": "{{recording.path}}"}}, [])
-    if mode.startswith("qo100") or (downlink.get("local_oscillator_hz")
-                                     and mode in ("usb", "raw")):
+    if mode.startswith("qo100") or profile.startswith("qo_100_") or (
+            downlink.get("local_oscillator_hz") and mode in ("usb", "raw")):
         return ({"demod_mode": "IQ", "sample_rate_hz": None,
                  "bandwidth_hz": downlink.get("bandwidth_hz"),
                  "note": "转发器中心频率不是唯一载波；必须先确定实际载波参数"},

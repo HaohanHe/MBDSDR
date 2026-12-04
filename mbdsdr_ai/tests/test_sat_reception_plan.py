@@ -88,6 +88,15 @@ def test_qo100_does_not_invent_carrier_parameters(monkeypatch):
     assert any("载波" in b["message"] for b in plan["blockers"])
 
 
+@pytest.mark.parametrize("link_mode", ["qo_100_nb", "qo100_nb"])
+def test_qo100_profile_aliases_select_link_but_keep_carrier_blocker(link_mode):
+    plan = _plan("QO-100", link_mode=link_mode)
+    assert plan["downlink"]["profile"] == "qo_100_nb"
+    assert plan["decoder"] is None
+    assert "carrier_parameters_required" in {
+        b["code"] for b in plan["blockers"]}
+
+
 def test_missing_station_is_blocker_not_default_city(monkeypatch):
     monkeypatch.setattr("mbdsdr_ai.sat_reception.station_from_config",
                         lambda: __import__("mbdsdr_ai.station", fromlist=["StationFix"]).StationFix(source="none"))

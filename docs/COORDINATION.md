@@ -3550,6 +3550,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/fixtures/decode_pipeline/provenance.json` | 多机线/42（合并后重钉 4 个 APRS fixture 哈希） | 2026-12-05 06:16 | 本笔 |
 | `tests/golden/provenance.json` | 多机线/42（重钉 cross_decode_vectors） | 2026-12-05 06:16 | 本笔 |
 | `docs/settings-inventory.md` | 多机线/42（设置清单生成器更新） | 2026-12-05 06:16 | 本笔 |
+| `desktop/main_window.py` | 多机线/42（接收链接返回显式错误码，复用 mode/profile 别名；QO-100 profile 仍须载波参数） | 2026-12-05 06:25 | 本笔 |
+| `mbdsdr_ai/sat_reception.py` | 多机线/42（接收计划接受同一 profile 别名，QO-100 profile 不绕过 carrier_parameters_required） | 2026-12-05 06:25 | 本笔 |
+| `tests/test_main_window_satellite_reception.py` | 多机线/42（增加 qo_100_nb 桌面入口回归） | 2026-12-05 06:25 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_reception_plan.py` | 多机线/42（增加 qo_100_nb/qo100_nb 计划回归并保留载波阻断断言） | 2026-12-05 06:25 | 本笔 |
+| `tests/test_spectrum_bandplan_overlap_contract.py` | 多机线/42（AST 同时识别 self.attr 注解赋值，修复过时收集器） | 2026-12-05 06:25 | 本笔 |
+| `mbdsdr_ai/sat_links.py` | 多机线/42（新增显式 link_mode_aliases，统一 mode、profile 与历史 qo100_* 选择器） | 2026-12-05 06:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

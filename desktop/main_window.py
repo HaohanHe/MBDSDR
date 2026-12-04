@@ -3182,22 +3182,24 @@ class MainWindow(QMainWindow):
         return bool(panel.decode_iq_file(path))
 
     def _resolve_reception_link(self, satellite, link_mode=""):
-        from mbdsdr_ai.sat_links import find_tuning_options
+        from mbdsdr_ai.sat_links import find_tuning_options, link_mode_aliases
         found = find_tuning_options(satellite)
         if not found:
-            return None, [], f"{satellite} 没有公开下行档案，不猜频率"
+            return None, [], f"{satellite} 没有公开下行档案，不猜频率", "downlink_unavailable"
         choices = list(found.get("downlinks") or [])
         if link_mode:
             wanted = str(link_mode).strip().lower()
             for link in choices:
-                if str(link.get("mode", "")).lower() == wanted:
-                    return link, choices, ""
+                if wanted in link_mode_aliases(link):
+                    return link, choices, "", ""
             return None, choices, (f"链路模式 {link_mode!r} 不存在；可选："
-                                   + ", ".join(str(x.get("mode")) for x in choices))
+                                   + ", ".join(str(x.get("mode")) for x in choices)), \
+                "downlink_unavailable"
         if len(choices) == 1:
-            return choices[0], choices, ""
+            return choices[0], choices, "", ""
         return None, choices, ("该卫星有多个公开下行，必须先选择 link_mode："
-                               + ", ".join(str(x.get("mode")) for x in choices))
+                               + ", ".join(str(x.get("mode")) for x in choices)), \
+            "downlink_unavailable"
 
     def _start_satellite_reception(self, satellite, downlink_hz, *,
                                    link_mode="", follow_gimbal=False,
@@ -3209,9 +3211,9 @@ class MainWindow(QMainWindow):
         if record and self._active_sdr_backend is None:
             return {"ok": False, "status": "REFUSED", "code": "no_sdr",
                     "reason": "未连接真实 SDR，拒绝开始接收任务"}
-        link, choices, error = self._resolve_reception_link(satellite, link_mode)
+        link, choices, error, error_code = self._resolve_reception_link(satellite, link_mode)
         if error:
-            return {"ok": False, "status": "REFUSED", "code": "downlink_unavailable",
+            return {"ok": False, "status": "REFUSED", "code": error_code,
                     "reason": error, "choices": choices}
         try:
             frequency = float(link.get("freq_hz") or downlink_hz or 0.0)
@@ -3221,7 +3223,7 @@ class MainWindow(QMainWindow):
             return {"ok": False, "status": "REFUSED", "code": "no_downlink",
                     "reason": "缺少有效下行频率"}
         mode = str(link.get("mode") or "").lower()
-        if mode.startswith("qo100"):
+        if mode.startswith("qo100") or str(link.get("profile", "")).startswith("qo_100_"):
             return {"ok": False, "status": "REFUSED",
                     "code": "carrier_parameters_required",
                     "reason": "QO-100 中心频率不是唯一载波；先确定实际载波频率/符号率/FEC/MODCOD"}

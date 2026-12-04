@@ -91,6 +91,9 @@ def test_narrowest_selection_reuses_pure_overlap_selector():
     assert "_band_matches" in _calls(_method(tree, "_band_at"))
     state = next(n for n in ast.walk(tree)
                  if isinstance(n, ast.ClassDef) and n.name == "_PlotState")
-    assigned = {t.id for n in ast.walk(state) if isinstance(n, ast.Assign)
-                for t in n.targets if isinstance(t, ast.Name)}
+    assigned = {t.id if isinstance(t, ast.Name) else t.attr
+                for n in ast.walk(state)
+                if isinstance(n, (ast.Assign, ast.AnnAssign))
+                for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+                if isinstance(t, (ast.Name, ast.Attribute))}
     assert "bandplan_hover_matches" in assigned

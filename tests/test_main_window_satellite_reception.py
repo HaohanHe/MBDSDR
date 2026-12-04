@@ -97,6 +97,16 @@ def test_qo100_requires_actual_carrier_parameters():
     assert events == []
 
 
+def test_qo100_profile_key_is_accepted_without_bypassing_carrier_gate():
+    events = []
+    w = _window(events)
+    res = w._start_satellite_reception("QO-100", 10.48975e9,
+                                       link_mode="qo_100_nb")
+    assert res["ok"] is False
+    assert res["code"] == "carrier_parameters_required"
+    assert events == []
+
+
 def test_stop_reception_returns_recording_and_resets_button():
     events = []
     w = _window(events)

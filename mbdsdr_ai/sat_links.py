@@ -385,6 +385,21 @@ def _norm_name(s: str) -> str:
                    if ch not in " -_")
 
 
+def link_mode_aliases(link: Dict[str, Any]) -> set[str]:
+    """Return explicit mode/profile selectors for one downlink.
+
+    ``profile`` is the archive's stable receiver-profile key.  QO-100 also
+    accepts the historical ``qo100_*`` spelling used by the agent schema; no
+    aliases are inferred from frequencies or display names.
+    """
+    profile = str(link.get("profile") or "").strip().lower()
+    aliases = {str(link.get("mode") or "").strip().lower(), profile}
+    if profile.startswith("qo_100_"):
+        aliases.add("qo100_" + profile.removeprefix("qo_100_"))
+    aliases.discard("")
+    return aliases
+
+
 def find_tuning_options(sat_name: str) -> Optional[Dict[str, Any]]:
     """按 TLE 名返回全部收听链路；不猜、不截断。
 
