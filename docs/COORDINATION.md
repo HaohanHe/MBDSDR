@@ -3514,6 +3514,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_desktop_device_gateway_dialog.py` | 多机线/42（补 sky_provider 接线断言） | 2026-12-05 00:34 | 本笔 |
 | `tests/test_remote_sky.py` | 多机线/42（分开统计地平线下与预算省略） | 2026-12-05 00:34 | 本笔 |
 | `tests/test_sky_satellites.py` | 多机线/42（契约字段补 optical_visible） | 2026-12-05 00:34 | 本笔 |
+| `desktop/pointing_adapters.py` | 多机线/42（修正到 mbdsdr_ai 的绝对导入） | 2026-12-05 00:45 | 本笔 |
+| `mbdsdr_ai/pointing_session.py` | 多机线/42（修复 residual 参数名与 Abort 原因可见性） | 2026-12-05 00:45 | 本笔 |
+| `tests/test_pointing_session.py` | 多机线/42（修正超时用例重复 start） | 2026-12-05 00:45 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -16390,3 +16393,37 @@ QToolBar/`get_ident` 环境性错误两树一致，不是本次引入）；mobil
 AO-91、SO-50、ASRTU-1）；QO-100 按 GEO 线性转发器要求显式载波参数（设计如此）；
 静安梦想星缺 NORAD/TLE，诚实阻断。测试：卫星/TLE/定轨 275 passed；全目录
 参数化用例会在新增星/新增模式未登记时直接红。
+
+## 384. 全量 Python 收口：/sky、全景兼容、星空计数与实机枚举阻塞（2026-12-05，多机线/42）
+
+**提交**：`049df693`（星座 JSON `-text`，52 passed）；`83630f4f`（天空视图光学可见
+统一走 `optical_visibility`，32 passed）；`601d2a97`（多设备天空网关与兼容字段）。
+
+**合并缺口修复**：
+- `DeviceGateway` 接收并派发 `sky_provider`，新增 `GET /sky`；未配置/无快照均 503，
+  provider 异常 500，非对象 500；`/health` 暴露 `sky_view` 能力位。HTTP 补 CORS 与
+  `OPTIONS` 204 预检，浏览器只读查看器不再得到 501。
+- `/panorama` 回到共享 `sky_tools.build_panorama`，避免与 AI 工具两套天气/空间天气/
+  月光口径；额外保留设备客户端仍读的 `site.source`、`cloud_cover`/`kp_index` 旧缺测
+  别名和同刻 `visible` 摘要。无天气快照时也补 `cloud_cover`，不把“没有 weather 对象”
+  误当成已配置但未提供云量。
+- `desktop/remote_sky.py` 分开 `stars_below_horizon` 与 `stars_omitted`：只有地平线上
+  但超出返回预算的星才算 omitted；`stars_above_horizon` 同步给出。
+- `sky_satellites` 命中行补回 `optical_visible`，与 `sunlit` 原始三态并存。
+- 网关轨迹测试由固定 24 点改为 2..64 点。`4dd03592` 已明确改为按天球角距自适应、
+  整秒 SGP4 采样，并有过顶误差/角步长测试；本次没有回退精度，也没有放宽 AOS/LOS、
+  时间升序或字段断言。
+
+**实测**：`python -m pytest mbdsdr_ai/tests -q` = **3277 passed, 5 skipped,
+202 subtests passed**；网关、天空、全景、轨迹 8 个文件组合 = **158 passed**。
+
+**实机边界**：`python scripts/system_diag.py --json --timeout 8` 的结果是 SDR
+`no_device`；GNSS 自动选择 COM6（蓝牙标准串行），端口可打开但 8 秒无合法 NMEA。
+Windows PnP 只见蓝牙 COM6/COM7，未见 RTL-SDR 或已识别的 GNSS 串口；
+`C:\rtl-sdr\bin\rtl_test.exe -t` 同样返回 `No supported devices found.`。
+因此本轮只能确认离线诊断与驱动枚举路径，不能宣称 SDR 采样/GNSS fix 通过。
+需人工核对 USB 物理连接、虚拟机/沙箱透传、WinUSB 驱动及 GNSS 真实端口/波特率。
+历史 COM10 fix 与本次 COM6 无 NMEA 不矛盾，但不能替代当前复验。
+
+**待决**：推送 `local-merge-20261204` 与主工作区 410 个在途文件的合并均需用户明确
+同意；PICO 真机、SDR 实采、GNSS 有效定位仍未验收。
