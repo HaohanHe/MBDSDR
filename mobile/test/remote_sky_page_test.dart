@@ -96,6 +96,7 @@ Widget _wrap(RemoteSkyPage page, SettingsService settings, _FakeClient client) {
       ),
     ],
     child: MaterialApp(
+      locale: const Locale('zh'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: page,

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
+import 'package:mbdsdr_mobile/astro/dso.dart';
 import 'package:mbdsdr_mobile/astro/sky_projection.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart';
 import 'package:mbdsdr_mobile/pages/pointing_page.dart';

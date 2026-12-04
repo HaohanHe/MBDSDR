@@ -134,6 +134,9 @@ class RemoteSkySnapshot {
       .clamp(-1.0, 1.0)
       .toDouble();
   final double distance = math.acos(cosDistance);
+  // 正好落在画面中心时，acos 的浮点残差会给出 ~1e-8 的假偏移；直接归零，
+  // 避免“居中却偏了几个像素的一亿分之一”这种非物理结果。
+  if (distance < 1e-6) return (x: 0.0, y: 0.0);
   final double radius = distance / (view.fovDeg * math.pi / 360);
   if (!radius.isFinite || radius > 0.72) return null;
   final double bearing = math.atan2(

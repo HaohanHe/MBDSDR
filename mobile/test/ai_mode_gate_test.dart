@@ -145,6 +145,7 @@ void main() {
       'list_recordings',
       'get_recording_state',
       'get_scan_status',
+      'telescope_setup_guide',
     };
 
     test('手动模式：全部写工具回 gated JSON，一个不漏', () async {

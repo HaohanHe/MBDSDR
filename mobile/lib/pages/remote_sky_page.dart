@@ -202,16 +202,23 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                                       padding: const EdgeInsets.all(AppTokens.spacingM),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
                                         children: <Widget>[
                                           Text(point.name,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: AppTokens.body),
                                           const SizedBox(height: AppTokens.spacingS),
-                                          Text(
-                                            '${point.type} · AZ ${point.azDeg.toStringAsFixed(1)}°'
-                                            ' · ALT ${point.altDeg.toStringAsFixed(1)}°$frequency',
-                                            style: AppTokens.auxiliary,
+                                          // 小屏/长频点时详情会换行；用 Flexible + 省略号
+                                          // 保证卡片内不溢出，而不是裁掉别人看不到的内容。
+                                          Flexible(
+                                            child: Text(
+                                              '${point.type} · AZ ${point.azDeg.toStringAsFixed(1)}°'
+                                              ' · ALT ${point.altDeg.toStringAsFixed(1)}°$frequency',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTokens.auxiliary,
+                                            ),
                                           ),
                                         ],
                                       ),
