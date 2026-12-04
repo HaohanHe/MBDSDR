@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""SDR 常驻重连 opt-in 开关（Task 78）的守卫。
+"""SDR 常驻重连开关守卫。
 
 全部使用调试信号源 / 假 connect / 临时配置目录：不打开真实硬件、不联网、
-不依赖桌面 UI。开关只在**首次连接成功之后**生效，且不启动后台线程。
+不依赖桌面 UI。开关默认开启，但只在**首次连接成功之后**生效，且不启动后台线程。
 """
 
 from __future__ import annotations
@@ -94,13 +94,24 @@ def test_env_truthy_variants_enable(tmp_path, monkeypatch, value):
     ctrl.shutdown()
 
 
-def test_env_unset_stays_disabled(tmp_path):
+def test_env_unset_enables_by_default_after_first_connect(tmp_path):
+    ctrl = _controller(tmp_path)
+    assert ctrl.sdr_reconnect_status()["enabled"] is False
+    assert ctrl.connect("debug") is True
+    status = ctrl.sdr_reconnect_status()
+    assert status["enabled"] is True
+    assert status["source"] == "default"
+    assert ctrl.get_runtime_sources()["sdr"]["reconnect"]["enabled"] is True
+    ctrl.shutdown()
+
+
+def test_config_false_disables_default_recovery(tmp_path):
+    _write_config(tmp_path, False)
     ctrl = _controller(tmp_path)
     assert ctrl.connect("debug") is True
     status = ctrl.sdr_reconnect_status()
     assert status["enabled"] is False
-    assert status["source"] == "default"
-    assert ctrl.get_runtime_sources()["sdr"]["reconnect"]["enabled"] is False
+    assert status["source"] == "config"
     ctrl.shutdown()
 
 
@@ -124,13 +135,28 @@ def test_config_key_enables_when_env_unset(tmp_path):
     status = ctrl.sdr_reconnect_status()
     assert status["enabled"] is True
     assert status["source"] == "config"
+    assert status["max_attempts"] == 6
+    ctrl.shutdown()
+
+
+def test_configured_cap_reaches_actual_supervisor(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({
+        SDR_AUTORECONNECT_KEY: True,
+        SDR_RECONNECT_MAX_ATTEMPTS_KEY: 3,
+    }), encoding="utf-8")
+    ctrl = _controller(tmp_path)
+    assert ctrl.connect("debug") is True
+    status = ctrl.sdr_reconnect_status()
+    assert status["enabled"] is True
+    assert status["max_attempts"] == 3
+    assert ctrl.get_runtime_sources()["sdr"]["reconnect"]["max_attempts"] == 3
     ctrl.shutdown()
 
 
 def test_policy_uses_bounded_default_and_config_cap(tmp_path, monkeypatch):
     monkeypatch.delenv(SDR_AUTORECONNECT_ENV, raising=False)
     policy = read_sdr_reconnect_policy(str(tmp_path))
-    assert policy["enabled"] is False
+    assert policy["enabled"] is True
     assert policy["max_attempts"] == 6
     assert policy["max_attempts_source"] == "default"
 

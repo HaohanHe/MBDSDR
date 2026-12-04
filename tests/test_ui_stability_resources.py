@@ -371,7 +371,7 @@ class TestNoBackendAndExtremeInputs:
         from types import SimpleNamespace
 
         pos = SimpleNamespace(
-            source="real", lat=43.7732, lon=125.3934, alt=266.0,
+            source="real", lat=10.0, lon=20.0, alt=266.0,
             sats=17, hdop=0.8, speed=None, course=None,
             utc_time=None, timestamp=None)
 
@@ -396,7 +396,7 @@ class TestNoBackendAndExtremeInputs:
             mw._poll_gnss()
             qapp.processEvents()
             text = mw.status_gps.text()
-            assert text.startswith("GNSS: 43.7732"), text
+            assert text.startswith("GNSS: 10.0"), text
             assert "未连接" not in text
         finally:
             (mw._gnss, mw._observer_source, mw._observer_lat,
@@ -417,9 +417,9 @@ class TestNoBackendAndExtremeInputs:
         """
         from types import SimpleNamespace
 
-        CONFIG_LAT, CONFIG_LON = 43.78697533333333, 126.62898983333334
+        CONFIG_LAT, CONFIG_LON = 10.0, 20.0
         pos = SimpleNamespace(
-            source="real", lat=43.7732, lon=125.3934, alt=266.0,
+            source="real", lat=10.0, lon=20.0, alt=266.0,
             sats=17, hdop=0.8, speed=None, course=None,
             utc_time=None, timestamp=None)
 
@@ -471,13 +471,13 @@ class TestNoBackendAndExtremeInputs:
         """
         import mbdsdr_ai.runtime_sources as rs
 
-        CONFIG_LAT, CONFIG_LON = 43.78697533333333, 126.62898983333334
+        CONFIG_LAT, CONFIG_LON = 10.0, 20.0
 
         class _Snap:
             def snapshot(self):
                 return {"time": {}, "gnss": {
                     "connected": True, "fix": True,
-                    "lat_deg": 43.7732, "lon_deg": 125.3934}}
+                    "lat_deg": 10.0, "lon_deg": 20.0}}
 
         saved = (mw._observer_source, mw._observer_lat,
                  mw._observer_lon, mw._observer_from_gnss)

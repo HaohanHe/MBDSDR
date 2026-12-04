@@ -37,7 +37,12 @@ def _parse(argv):
     p.add_argument("--json-out", default=None)
     p.add_argument("--online", action="store_true",
                    help="额外验证一次 OSM 在线搜索（需要网络）")
-    return p.parse_args(argv)
+    p.add_argument("--query", default=None,
+                   help="--online 时的城市/地名查询；必须由调用方显式提供")
+    args = p.parse_args(argv)
+    if args.online and not (args.query or "").strip():
+        p.error("--online 需要显式 --query，不能使用仓库内默认城市")
+    return args
 
 
 def run(args) -> dict:
@@ -78,7 +83,7 @@ def run(args) -> dict:
 
     # 联网搜索（可选）
     if args.online:
-        panel.search_edit.setText("长春")
+        panel.search_edit.setText(args.query)
         t0 = time.time()
         panel._do_search()
         deadline = time.time() + 30
@@ -90,7 +95,7 @@ def run(args) -> dict:
         got = [panel.result_list.item(i).text()
                for i in range(min(4, panel.result_list.count()))]
         res["facts"]["osm_search"] = {
-            "query": "长春",
+            "query": args.query,
             "elapsed_s": round(time.time() - t0, 1),
             "hint": panel.hint.text(),
             "count": panel.result_list.count(),
@@ -111,10 +116,10 @@ def run(args) -> dict:
         res["notes"].append("OSM 在线搜索未跑（默认离线）；加 --online 可验证")
 
     # 地图点选（离线，任何机器都能跑）
-    panel._on_map_picked(31.2304, 121.4737)
+    panel._on_map_picked(10.0, 20.0)
     common.pump(app, 10)
     res["facts"]["map_pick"] = {
-        "clicked": [31.2304, 121.4737],
+        "clicked": [10.0, 20.0],
         "pending_label": panel.pending_label.text(),
     }
     frames.append(common.save_frame(panel, out / "03_map.png"))

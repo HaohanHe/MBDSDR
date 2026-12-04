@@ -3,10 +3,12 @@
 build_dso_catalog.py — 从 OpenNGC 生成事实版 DSO 数据
 ====================================================
 
-产物 ``mbdsdr_ai/data/dso_catalog.json``：
+默认产物 ``mbdsdr_ai/data/dso_catalog.json``：
 
 - Messier 1–110 全量 + 当前视图已在用的 7 个常用亮 NGC
   （NGC 253/869/884/2070/5139/7000/7293）；
+- ``--full`` 额外生成 ``mbdsdr_ai/data/dso_catalog_full.json``：保留规范
+  Messier，并追加可渲染的 NGC/IC 源行；默认 profile 与手机/PICO 子集不变；
 - 每条记录 = 编号、英文/中文名、源目录类型、渲染类型、J2000 RA/Dec、
   星等（含测光波段）、长/短轴角径、所属 IAU 星座、交叉编号、源文件/行号；
 - 坐标/星等/角径/类型/星座**只**取自 OpenNGC
@@ -18,7 +20,7 @@ build_dso_catalog.py — 从 OpenNGC 生成事实版 DSO 数据
   Stellarium ``zh_CN.po`` 的 GPL 译文**；
 - 源目录缺字段一律写 ``null`` 并计数，不用 0/99 冒充；
 - M102 按历史约定固定映射 NGC 5866（OpenNGC addendum 把 M102 记为
-  ``Dup``、``M=101``）；因此 Messier 仍为 110 条、总数仍为 117 条。
+  ``Dup``、``M=101``）；因此 Messier 仍为 110 条，默认总数仍为 117 条。
 
 旧版说明：``a3aadd8`` 及更早的 ``dso_catalog.json`` 由 Stellarium
 ``nebulae/default/catalog.txt`` 与 ``zh_CN.po`` 生成，含 GPL-2.0-or-later
@@ -32,6 +34,10 @@ build_dso_catalog.py — 从 OpenNGC 生成事实版 DSO 数据
     # 常规重建（离线，读已提交的 Wikidata 快照）
     python -m mbdsdr_ai.astronomy.build_dso_catalog \\
         --opengnc D:/mbdsdr/reference/openngc
+
+    # 完整 profile（离线，单独写 dso_catalog_full.json）
+    python -m mbdsdr_ai.astronomy.build_dso_catalog \\
+        --opengnc D:/mbdsdr/reference/openngc --full
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ from ..skyengine.build_constellation_data import (
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 OUT_PATH = DATA_DIR / "dso_catalog.json"
+FULL_OUT_PATH = DATA_DIR / "dso_catalog_full.json"
 ZH_LABELS_PATH = DATA_DIR / "dso_zh_wikidata.json"
 SUPPLEMENT_PATH = DATA_DIR / "dso_supplement.json"
 DEFAULT_OPENNGC = Path(
@@ -93,6 +100,16 @@ TYPE_MAP = {
     "Cl+N": "cluster_nebula",
     "**": "double_star",
 }
+FULL_TYPE_MAP = {
+    **TYPE_MAP,
+    "DrkN": "nebula",
+    "EmN": "nebula",
+    "GGroup": "galaxy",
+    "GPair": "galaxy",
+    "GTrpl": "galaxy",
+}
+FULL_EXCLUDED_TYPES = {"Dup", "NonEx", "*", "Nova", "Other"}
+FULL_DESIGNATION_RE = re.compile(r"^(NGC|IC)0*([1-9]\d*)$")
 
 # 仅当 OpenNGC 有可意译的英文常用名时才自译，绝不音译编号/人名。
 # 值为 (中文名, 依据的 OpenNGC 英文常用名)。
@@ -345,9 +362,11 @@ def _load_supplement(path: Path) -> dict:
 
 
 def _record(key: str, rec: dict, snapshot: dict,
-            supplement: Optional[dict] = None) -> dict:
+            supplement: Optional[dict] = None,
+            type_map: Optional[dict] = None) -> dict:
+    type_map = TYPE_MAP if type_map is None else type_map
     raw_type = rec["Type"]
-    if raw_type not in TYPE_MAP:
+    if raw_type not in type_map:
         raise ValueError(f"{key} 未知 OpenNGC 类型: {raw_type!r}")
     if raw_type == "Dup":
         raise ValueError(f"{key} 不应使用 Dup 行；请检查 M102 约定")
@@ -428,7 +447,7 @@ def _record(key: str, rec: dict, snapshot: dict,
         "aliases_en": common[1:],
         "aliases_zh": [],
         "catalog_type": raw_type,
-        "dso_type": TYPE_MAP[raw_type],
+        "dso_type": type_map[raw_type],
         "ra_deg": ra_deg,
         "dec_deg": dec_deg,
         "magnitude": magnitude,
@@ -661,8 +680,58 @@ def fetch_wikidata(openngc: Path, out_path: Path) -> dict:
 
 # ---------------------------------------------------------------- 组装--
 
+def _append_full_catalog(objects: List[dict], rows: List[dict],
+                         snapshot: dict, supplements: dict) -> dict:
+    built_names = {obj["name"] for obj in objects}
+    represented_sources = {
+        (obj["source_file"], obj["source_row"]) for obj in objects
+    }
+    excluded = {kind: 0 for kind in sorted(FULL_EXCLUDED_TYPES)}
+    represented_skipped = 0
+    messier_skipped = 0
+    for rec in rows:
+        raw_type = rec["Type"]
+        if raw_type in FULL_EXCLUDED_TYPES:
+            excluded[raw_type] += 1
+            continue
+        match = FULL_DESIGNATION_RE.fullmatch(rec["Name"])
+        if match is None:
+            continue
+        if rec.get("M"):
+            messier_skipped += 1
+            continue
+        source = (rec["_file"], rec["_row"])
+        if source in represented_sources:
+            represented_skipped += 1
+            continue
+        prefix, digits = match.groups()
+        key = f"{prefix}{int(digits)}"
+        if key in built_names:
+            raise ValueError(f"完整目录规范化编号重复: {key}")
+        if raw_type not in FULL_TYPE_MAP:
+            raise ValueError(f"{key} 未知 OpenNGC 类型: {raw_type!r}")
+        objects.append(_record(
+            key, rec, snapshot, supplements.get(key), FULL_TYPE_MAP))
+        built_names.add(key)
+        represented_sources.add(source)
+    return {
+        "profile": "full",
+        "source_rows": len(rows),
+        "canonical_messier_records": 110,
+        "additional_records": len(objects) - 110,
+        "represented_source_rows_skipped": represented_skipped,
+        "messier_source_rows_skipped": messier_skipped,
+        "excluded_type_counts": excluded,
+        "designation_policy": (
+            "保留规范 Messier 1-110，其余仅收录 Name 为 NGC/IC 数字编号"
+            "且 Type 可渲染的源行；编号前导零规范化，Messier 已表示源行"
+            "与 Dup/NonEx/单星/Nova/Other 不重复收录。"),
+    }
+
+
 def build(opengnc: Path, zh_path: Path,
-          supplement_path: Path = SUPPLEMENT_PATH) -> dict:
+          supplement_path: Path = SUPPLEMENT_PATH,
+          full: bool = False) -> dict:
     rows: List[dict] = []
     for name in ("NGC.csv", "addendum.csv"):
         rows.extend(_read_openngc_csv(opengnc / name))
@@ -679,9 +748,15 @@ def build(opengnc: Path, zh_path: Path,
         if number == 102 and dup is not None:
             if dup["Type"] != "Dup" or dup["M"] != "101":
                 raise ValueError(f"M102 源记录不符合约定: {dup}")
-    for number in EXTRAS:
-        objects.append(_record(f"NGC{number}", _row_for_ngc(number, by_name),
-                               snapshot, sup_objects.get(f"NGC{number}")))
+    source_selection = None
+    if full:
+        source_selection = _append_full_catalog(
+            objects, rows, snapshot, sup_objects)
+    else:
+        for number in EXTRAS:
+            objects.append(_record(
+                f"NGC{number}", _row_for_ngc(number, by_name),
+                snapshot, sup_objects.get(f"NGC{number}")))
 
     built = {o["name"] for o in objects}
     orphan = sorted(set(sup_objects) - built)
@@ -690,10 +765,14 @@ def build(opengnc: Path, zh_path: Path,
 
     missing = _missing(objects)
     counts = _counts(objects, missing)
+    if full:
+        counts["ic"] = sum(1 for o in objects if o["name"].startswith("IC"))
 
     meta = {
         "schema": "mbdsdr.dso_catalog.v2",
-        "catalog": "Messier 1-110 + 7 bright NGC",
+        "catalog": (
+            "Messier 1-110 + eligible OpenNGC NGC/IC" if full
+            else "Messier 1-110 + 7 bright NGC"),
         "source": "OpenNGC",
         "source_url": SOURCE_URL,
         "source_license": SOURCE_LICENSE,
@@ -766,7 +845,8 @@ def build(opengnc: Path, zh_path: Path,
         "zh_name_policy": (
             "Wikidata 标签按字符级繁→简转写，不改词；自译仅限语义明确的"
             "英文常用名，不做音译；无专名留空。"),
-        "type_mapping": dict(sorted(TYPE_MAP.items())),
+        "type_mapping": dict(sorted(
+            (FULL_TYPE_MAP if full else TYPE_MAP).items())),
         "counts": counts,
         "missing": missing,
         "m102_convention": {
@@ -776,9 +856,13 @@ def build(opengnc: Path, zh_path: Path,
             "resolution": (
                 "坐标/星等/角径/类型全部取自 NGC.csv 的 NGC5866 行，"
                 "不复用 addendum 的 Dup 行"),
-            "entry_count": 117,
+            "entry_count": len(objects),
             "messier_count": 110,
             "note": (
+                "OpenNGC 将 M102 记为重复条目（Dup，M=101）；本项目按历史"
+                "约定取 NGC 5866。完整目录保留 110 个规范 Messier 条目，"
+                f"并跳过 NGC5866 源行，总数为 {len(objects)}。"
+                if full else
                 "OpenNGC 将 M102 记为重复条目（Dup，M=101）；本项目按历史"
                 "约定取 NGC 5866，故条目数保持 117。禁止改成 116 条。"),
         },
@@ -817,6 +901,11 @@ def build(opengnc: Path, zh_path: Path,
             "supplement_queries": supplement["meta"].get("queries", {}),
         },
     }
+    if full:
+        meta["source_selection"] = source_selection
+        meta["reproduction"]["commands"].append(
+            "python -m mbdsdr_ai.astronomy.build_dso_catalog "
+            "--opengnc reference/openngc --full")
     payload = {"meta": meta, "objects": objects}
     meta["data_sha256"] = canonical_sha256(payload)
     return payload
@@ -830,8 +919,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="Wikidata 中文名快照 JSON")
     parser.add_argument("--supplement", default=str(SUPPLEMENT_PATH),
                         help="缺字段补充快照 JSON（dso_supplement.json）")
-    parser.add_argument("--out", default=str(OUT_PATH),
-                        help="输出 dso_catalog.json")
+    parser.add_argument("--out", default=None,
+                        help="输出 JSON；默认按 profile 选择目录路径")
+    parser.add_argument("--full", action="store_true",
+                        help="生成 Messier + 可渲染 NGC/IC 完整目录")
     parser.add_argument("--fetch-zh", action="store_true",
                         help="联网拉取 Wikidata 中文标签并写快照后退出")
     args = parser.parse_args(argv)
@@ -844,9 +935,11 @@ def main(argv: Optional[List[str]] = None) -> int:
               f"{sum(1 for r in snapshot['labels'].values() if r['chosen'])}"
               f"/{len(snapshot['labels'])} 条有中文标签")
         return 0
-    payload = build(opengnc, zh_path, Path(args.supplement))
-    write_json(Path(args.out), payload)
-    print(f"已写入 {args.out}：{len(payload['objects'])} 条，"
+    payload = build(opengnc, zh_path, Path(args.supplement), full=args.full)
+    out_path = Path(args.out) if args.out else (
+        FULL_OUT_PATH if args.full else OUT_PATH)
+    write_json(out_path, payload)
+    print(f"已写入 {out_path}：{len(payload['objects'])} 条，"
           f"中文名 {payload['meta']['counts']['with_zh_name']} 条")
     return 0
 

@@ -31,8 +31,8 @@ from mbdsdr_ai.sky_solve import (  # noqa: E402
 _IMAGE = (1920, 1080)
 _FOV = 8.0
 _JD = 2460000.5
-_LAT = 40.0
-_LON = 116.0
+_LAT = 10.0
+_LON = 20.0
 _PRIOR = {"az_deg": 120.0, "alt_deg": 45.0, "roll_deg": 10.0}
 _OBSERVER = {"lat_deg": _LAT, "lon_deg": _LON, "jd_ut1": _JD}
 

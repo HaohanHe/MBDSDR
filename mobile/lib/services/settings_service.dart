@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../astro/sky_calibration.dart';
 import '../models/activity_log.dart';
 import '../models/bookmark.dart';
 import '../models/radio_state.dart';
@@ -62,7 +63,9 @@ class SharedPreferencesKvStore implements KvStore {
 
   @override
   Future<void> setString(String key, String value) async {
-    await _prefs.setString(key, value);
+    if (!await _prefs.setString(key, value)) {
+      throw StateError('键值存储写入失败：$key');
+    }
   }
 
   @override
@@ -70,7 +73,9 @@ class SharedPreferencesKvStore implements KvStore {
 
   @override
   Future<void> setDouble(String key, double value) async {
-    await _prefs.setDouble(key, value);
+    if (!await _prefs.setDouble(key, value)) {
+      throw StateError('键值存储写入失败：$key');
+    }
   }
 
   @override
@@ -78,7 +83,9 @@ class SharedPreferencesKvStore implements KvStore {
 
   @override
   Future<void> setInt(String key, int value) async {
-    await _prefs.setInt(key, value);
+    if (!await _prefs.setInt(key, value)) {
+      throw StateError('键值存储写入失败：$key');
+    }
   }
 
   @override
@@ -86,12 +93,16 @@ class SharedPreferencesKvStore implements KvStore {
 
   @override
   Future<void> setBool(String key, bool value) async {
-    await _prefs.setBool(key, value);
+    if (!await _prefs.setBool(key, value)) {
+      throw StateError('键值存储写入失败：$key');
+    }
   }
 
   @override
   Future<void> remove(String key) async {
-    await _prefs.remove(key);
+    if (!await _prefs.remove(key)) {
+      throw StateError('键值存储删除失败：$key');
+    }
   }
 }
 
@@ -154,6 +165,7 @@ const String _kApiModel = 'apiModel';
 const String _kStationLat = 'stationLat';
 const String _kStationLon = 'stationLon';
 const String _kStationAlt = 'stationAlt';
+const String _kSkyCalibration = 'skyCalibrationProfile';
 const String _kLastFreqHz = 'lastFreqHz';
 const String _kDemodMode = 'demodMode';
 const String _kVolume = 'volume';
@@ -244,6 +256,8 @@ class SettingsService extends ChangeNotifier {
   double? _stationLat;
   double? _stationLon;
   double? _stationAlt;
+  SkyCalibration? _skyCalibration;
+  String _skyCalibrationError = '';
   int _lastFreqHz = kDefaultLastFreqHz;
   String _demodMode = _kDemodNfm;
   double _volume = 1.0;
@@ -790,6 +804,26 @@ class SettingsService extends ChangeNotifier {
   bool get hasManualStation =>
       _stationLat != null && _stationLon != null && _stationAlt != null;
 
+  SkyCalibration? get skyCalibration => _skyCalibration;
+
+  String get skyCalibrationError => _skyCalibrationError;
+
+  Future<void> saveSkyCalibration(SkyCalibration profile) async {
+    final SkyCalibration normalized = SkyCalibration.fromJson(profile.toJson());
+    final String payload = jsonEncode(normalized.toJson());
+    await _kv.setString(_kSkyCalibration, payload);
+    _skyCalibration = normalized;
+    _skyCalibrationError = '';
+    notifyListeners();
+  }
+
+  Future<void> clearSkyCalibration() async {
+    await _kv.remove(_kSkyCalibration);
+    _skyCalibration = null;
+    _skyCalibrationError = '';
+    notifyListeners();
+  }
+
   /// 启动时从存储中读回全部设置。
   ///
   /// 非法/越界/未知写法一律回退默认值，绝不抛异常导致启动崩溃。
@@ -824,6 +858,16 @@ class SettingsService extends ChangeNotifier {
     _stationLat = _kv.getDouble(_kStationLat);
     _stationLon = _kv.getDouble(_kStationLon);
     _stationAlt = _kv.getDouble(_kStationAlt);
+    _skyCalibration = null;
+    _skyCalibrationError = '';
+    final String? rawCalibration = _kv.getString(_kSkyCalibration);
+    if (rawCalibration != null) {
+      try {
+        _skyCalibration = SkyCalibration.fromJson(jsonDecode(rawCalibration));
+      } on FormatException catch (error) {
+        _skyCalibrationError = error.message;
+      }
+    }
     _apiKey = await _secure.get(_kApiKey) ?? '';
 
     // 频率：缺失或非正数时回退默认。

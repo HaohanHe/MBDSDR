@@ -30,9 +30,9 @@ from mbdsdr_ai.serial_gnss import (  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
 
-GGA_VALID = ("GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,"
+GGA_VALID = ("GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,"
              "0.0,M,,")
-GGA_INVALID = ("GNGGA,072545.00,4352.0000,N,12519.0000,E,0,09,0.9,150.0,M,"
+GGA_INVALID = ("GNGGA,072545.00,1000.0000,N,02000.0000,E,0,09,0.9,150.0,M,"
                "0.0,M,,")
 GST = "GNGST,072545.00,1.0,2.0,1.0,30.0,0.8,0.6,5.0"
 
@@ -100,7 +100,7 @@ def test_format_gst_error():
 def test_panel_shows_gst_next_to_hdop():
     panel = StatusPanel()
     panel.update_gnss({
-        "source": "real", "latitude": 43.8667, "longitude": 125.3167,
+        "source": "real", "latitude": 10.0, "longitude": 20.0,
         "altitude_m": 150.0, "satellites": 9, "hdop": 0.9,
         "gst": {"lat_sigma": 0.8, "lon_sigma": 0.6, "alt_sigma": 5.0},
     })
@@ -113,7 +113,7 @@ def test_panel_shows_gst_next_to_hdop():
 def test_panel_without_gst_shows_dash():
     panel = StatusPanel()
     panel.update_gnss({
-        "source": "real", "latitude": 43.8667, "longitude": 125.3167,
+        "source": "real", "latitude": 10.0, "longitude": 20.0,
         "altitude_m": 150.0, "satellites": 9, "hdop": 0.9,
     })
     assert panel.gps_hdop.text() == "0.9"

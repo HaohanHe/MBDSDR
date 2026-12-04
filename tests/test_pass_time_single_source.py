@@ -28,11 +28,11 @@ from mbdsdr_ai import new_spacetime_timeline as nstt  # noqa: E402
 ISS_NAME = "ISS (ZARYA)"
 ISS_L1 = "1 25544U 98067A   08264.51780074  .00016553  00000-0  10270-3 0  2897"
 ISS_L2 = "2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.72125391563530"
-FIXED_UNIX = datetime(2008, 9, 20, 6, 0, 0,
+FIXED_UNIX = datetime(2008, 9, 20, 10, 0, 0,
                       tzinfo=timezone.utc).timestamp()
 SATS = [(ISS_NAME, ISS_L1, ISS_L2)]
-# 站址与 sat_passes 对拍用例相同：39.9°N / 116.4°E / 0 m。
-OBS_LAT, OBS_LON, OBS_ALT = 39.9, 116.4, 0.0
+# 中性示例站址：10.0°N / 20.0°E / 0 m。
+OBS_LAT, OBS_LON, OBS_ALT = 10.0, 20.0, 0.0
 # 二分后升落时刻的实测仰角残差容差（度）。0.5 s 二分容差 × LEO 升落仰角
 # 速率（约 0.2–0.5°/s）给出 ~0.25° 保守上界；固定夹具实测 |残差| ≤ 0.013°，
 # 这里取 0.05° 作为明确、可复现的验收门。
@@ -218,7 +218,7 @@ def test_speed_of_light_alias_single_source():
 PASS_PARITY_CASES = [
     # (id, tle, lat, lon, alt_m, start_unix, hours, min_el)
     (
-        "iss-2008-tle-39.9N116.4E-24h",
+        "iss-2008-tle-example-10n20e-24h",
         (ISS_NAME, ISS_L1, ISS_L2),
         OBS_LAT, OBS_LON, OBS_ALT,
         FIXED_UNIX, 24.0, 5.0,
@@ -319,9 +319,8 @@ def test_timeline_matches_sat_passes_predict_passes(
             f"{MAX_ELEV_PARITY_TOL_DEG}°（TL {a.max_elevation:.3f}° vs "
             f"SP {b.max_alt:.3f}°）")
 
-    # 实测值记录（2026-11-22，本沙箱）：2008 夹具 6 条过境 AOS 差 ≤0.469 s、
-    # LOS 差 0 s、中天差 ≤1.531 s、最大仰角差 ≤0.0055°；2026 夹具 4 条过境
-    # 时刻差全 0 s、最大仰角差 ≤0.0010°。两条路径没有系统性偏差，上述验收门
+    # 中性站址夹具实测：3 条过境 AOS 差 ≤0.469 s、LOS 差 0 s、中天差 ≤0.469 s、
+    # 最大仰角差 ≤0.0296°；2026 夹具口径不变。两条路径没有系统性偏差，上述验收门
     # 保留为设计口径而不是按实测放宽的数值。
 
 

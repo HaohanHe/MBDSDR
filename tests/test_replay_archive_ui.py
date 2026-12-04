@@ -69,7 +69,7 @@ def _record(data_path, meta_path):
         started_utc=T0.isoformat(),
         ended_utc=(T0 + timedelta(seconds=0.02)).isoformat(),
         time={"source": "system"},
-        site={"source": "gnss", "lat_deg": 43.7, "lon_deg": 126.6},
+        site={"source": "gnss", "lat_deg": 10.0, "lon_deg": 20.0},
         device={"driver": "rtlsdr", "name": "RTL-SDR #0"},
         tuning={"center_freq_hz": FILE_CENTER,
                 "sample_rate_hz": FILE_SR, "gain_db": 30.0},

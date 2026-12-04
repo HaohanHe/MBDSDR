@@ -70,7 +70,7 @@ from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
 
 FIXED_UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()
 FIXED_JD = _jtime.unix_to_jd(FIXED_UNIX)
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 
 MOON_COLOR = QColor("#9AA7B4")
 
@@ -731,7 +731,7 @@ def test_bright_region_eccentricity_separates_shape_from_dot(
 @pytest.mark.parametrize("lat,lon", [
     (-33.9, 18.4),    # 南半球：开普敦
     (-23.5, -46.6),   # 南半球：圣保罗
-    (40.0, 116.0),    # 北半球对照
+    (40.39417, 117.575),    # 北半球对照：兴隆公开台址
 ])
 def test_real_ephemeris_bright_side_faces_sun_in_both_hemispheres(lat, lon):
     """真实历表：南/北半球都从 az/alt 定朝向，不靠屏幕左右或赤经差。"""

@@ -91,8 +91,8 @@ class SkyTourTest {
     fun repositionMovesMoonAsTimeAdvancesWithoutChangingIdentity() {
         val stop = SkyTour.Stop("moon", "月亮", "月亮", 10.0, 90.0)
         val t0 = 1_796_000_000L
-        val a = SkyTour.reposition(stop, t0, 43.77, 125.39)
-        val b = SkyTour.reposition(stop, t0 + 6 * 3600, 43.77, 125.39)
+        val a = SkyTour.reposition(stop, t0, 10.0, 20.0)
+        val b = SkyTour.reposition(stop, t0 + 6 * 3600, 10.0, 20.0)
         assertNotNull(a)
         assertNotNull(b)
         assertEquals("moon", a!!.name)
@@ -108,20 +108,20 @@ class SkyTourTest {
     @Test
     fun repositionResolvesPlanetByIdAndRejectsUnknown() {
         val jupiter = SkyTour.Stop("jupiter", "木星", "行星", 0.0, 0.0)
-        val moved = SkyTour.reposition(jupiter, 1_796_000_000L, 43.77, 125.39)
+        val moved = SkyTour.reposition(jupiter, 1_796_000_000L, 10.0, 20.0)
         assertNotNull(moved)
         assertTrue(moved!!.altDeg.isFinite() && moved.azDeg.isFinite())
         val unknown = SkyTour.Stop("pluto", "冥王星", "行星", 0.0, 0.0)
-        assertNull(SkyTour.reposition(unknown, 1_796_000_000L, 43.77, 125.39))
+        assertNull(SkyTour.reposition(unknown, 1_796_000_000L, 10.0, 20.0))
     }
 
     @Test
     fun repositionRejectsNonFiniteSiteAndMissingStarCatalog() {
         val moon = SkyTour.Stop("moon", "月亮", "月亮", 10.0, 90.0)
-        assertNull(SkyTour.reposition(moon, 1_796_000_000L, Double.NaN, 125.39))
-        assertNull(SkyTour.reposition(moon, 1_796_000_000L, 43.77, Double.NaN))
+        assertNull(SkyTour.reposition(moon, 1_796_000_000L, Double.NaN, 20.0))
+        assertNull(SkyTour.reposition(moon, 1_796_000_000L, 10.0, Double.NaN))
         // 单测没有 Context、星表未加载：宁可不给坐标，也不猜一颗星的位置。
         val star = SkyTour.Stop("sirius", "天狼", "恒星", 30.0, 120.0)
-        assertNull(SkyTour.reposition(star, 1_796_000_000L, 43.77, 125.39))
+        assertNull(SkyTour.reposition(star, 1_796_000_000L, 10.0, 20.0))
     }
 }

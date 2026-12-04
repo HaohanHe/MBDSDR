@@ -103,7 +103,7 @@ class TestHeatmapDrawWiring:
     def test_paint_calls_heatmap_only_when_data_present(self):
         v = RFSkyView()
         v.resize(400, 400)
-        v._observer = {"lat": 40.0, "lon": 116.0, "alt_m": 0.0}
+        v._observer = {"lat": 10.0, "lon": 20.0, "alt_m": 0.0}
         calls = []
         real = v._draw_heatmap
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/astro/sky_calibration.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
@@ -81,6 +82,32 @@ class _PausedConfirmationKvStore extends InMemoryKvStore {
   }
 }
 
+class _FailingWriteKvStore extends InMemoryKvStore {
+  @override
+  Future<void> setString(String key, String value) async {
+    if (key == 'skyCalibrationProfile') throw StateError('模拟写入失败');
+    await super.setString(key, value);
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    if (key == 'skyCalibrationProfile') throw StateError('模拟删除失败');
+    await super.remove(key);
+  }
+}
+
+SkyCalibration _calibrationProfile() => SkyCalibration(
+  deviceId: '示例设备',
+  fovDeg: 2.3,
+  boresightAzDeg: 1,
+  boresightAltDeg: 0.5,
+  rollZeroDeg: 20,
+  createdUtc: '2026-11-17T00:00:00Z',
+  verifiedUtc: '2026-11-17T00:00:00Z',
+  source: 'two_star',
+  extraFields: const <String, Object?>{'future_note': 'keep'},
+);
+
 void main() {
   test('空存储下 load() 读回全部默认值', () async {
     final SettingsService s = SettingsService(
@@ -102,6 +129,84 @@ void main() {
     expect(s.demodModeEnum, DemodMode.nfm);
     expect(s.volume, 1.0);
     expect(s.muted, isFalse);
+  });
+
+  test('校准档案保存后重新加载并保留未知字段', () async {
+    final InMemoryKvStore kv = InMemoryKvStore();
+    final SettingsService s = SettingsService(
+      kv: kv,
+      secure: InMemorySecureStore(),
+    );
+    await s.load();
+    expect(s.skyCalibration, isNull);
+    expect(s.skyCalibrationError, isEmpty);
+
+    final SkyCalibration profile = _calibrationProfile();
+    await s.saveSkyCalibration(profile);
+    expect(s.skyCalibration!.toJson(), profile.toJson());
+    expect(jsonDecode(kv.data['skyCalibrationProfile']! as String),
+        profile.toJson());
+
+    final SettingsService restored = SettingsService(
+      kv: kv,
+      secure: InMemorySecureStore(),
+    );
+    await restored.load();
+    expect(restored.skyCalibration!.toJson(), profile.toJson());
+    expect(restored.skyCalibrationError, isEmpty);
+  });
+
+  test('损坏校准档案只标记错误且不覆盖原文', () async {
+    const String raw = '{"schema_version":1,"device_id":"half';
+    final InMemoryKvStore kv = InMemoryKvStore();
+    kv.data['skyCalibrationProfile'] = raw;
+    final SettingsService s = SettingsService(
+      kv: kv,
+      secure: InMemorySecureStore(),
+    );
+    await s.load();
+    expect(s.skyCalibration, isNull);
+    expect(s.skyCalibrationError, isNotEmpty);
+    expect(kv.data['skyCalibrationProfile'], raw);
+
+    kv.data['skyCalibrationProfile'] = '';
+    await s.load();
+    expect(s.skyCalibration, isNull);
+    expect(s.skyCalibrationError, isNotEmpty);
+    expect(kv.data['skyCalibrationProfile'], '');
+
+    await s.clearSkyCalibration();
+    expect(kv.data.containsKey('skyCalibrationProfile'), isFalse);
+    expect(s.skyCalibration, isNull);
+    expect(s.skyCalibrationError, isEmpty);
+  });
+
+  test('校准写入失败保留内存旧档案和存储旧内容', () async {
+    final InMemoryKvStore kv = InMemoryKvStore();
+    final SettingsService s = SettingsService(
+      kv: kv,
+      secure: InMemorySecureStore(),
+    );
+    await s.load();
+    await s.saveSkyCalibration(_calibrationProfile());
+    final String before = kv.data['skyCalibrationProfile']! as String;
+    final SkyCalibration replacement = SkyCalibration.fromJson(
+      <String, Object?>{..._calibrationProfile().toJson(), 'fov_deg': 3.0},
+    );
+    final InMemoryKvStore failing = _FailingWriteKvStore()
+      ..data.addAll(kv.data);
+    final SettingsService other = SettingsService(
+      kv: failing,
+      secure: InMemorySecureStore(),
+    );
+    await other.load();
+    await expectLater(other.saveSkyCalibration(replacement), throwsStateError);
+    expect(other.skyCalibration!.toJson(), _calibrationProfile().toJson());
+    expect(failing.data['skyCalibrationProfile'], before);
+
+    await expectLater(other.clearSkyCalibration(), throwsStateError);
+    expect(other.skyCalibration!.toJson(), _calibrationProfile().toJson());
+    expect(failing.data['skyCalibrationProfile'], before);
   });
 
   test('各字段保存后可重新 load 往返', () async {

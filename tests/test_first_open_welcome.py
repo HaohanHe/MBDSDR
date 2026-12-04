@@ -221,9 +221,9 @@ def test_real_location_overrides_preview(win):
     sv = win.sky_view
     if not sv.get_site_note():
         win._on_preview_sky_requested()
-    win._observer_lat, win._observer_lon = 43.773268, 125.393425
+    win._observer_lat, win._observer_lon = 10.0, 20.0
     win._observer_source = "config"
     win._apply_observer_location()
-    assert sv.get_observer()["lat"] == pytest.approx(43.773268)
+    assert sv.get_observer()["lat"] == pytest.approx(10.0)
     assert sv.get_site_note() == ""
     assert sv._data_source == "real"

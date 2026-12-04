@@ -89,7 +89,7 @@ def test_non_owned_keys_survive_both_writers(cfg_path, panel):
     os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
     with open(cfg_path, "w", encoding="utf-8") as f:
         json.dump({"sample_rate_hz": 2400000,
-                   "station": {"lat": 43.8, "lon": 125.3}}, f)
+                   "station": {"lat": 10.0, "lon": 20.0}}, f)
 
     cfg = ai_config.load_config(cfg_path)
     cfg.model = "agent-model"
@@ -98,7 +98,7 @@ def test_non_owned_keys_survive_both_writers(cfg_path, panel):
 
     disk = _read(cfg_path)
     assert disk.get("sample_rate_hz") == 2400000
-    assert disk.get("station") == {"lat": 43.8, "lon": 125.3}
+    assert disk.get("station") == {"lat": 10.0, "lon": 20.0}
     assert disk.get("model") == "agent-model"
     assert disk.get("api_key") == "sk-from-panel"
 

@@ -146,7 +146,8 @@ def _receiver_decoder(downlink: Optional[Dict[str, Any]],
                  "note": "数字链路；符号率/采样率按实际接收机与 profile 设置，不猜"},
                 {"tool": "sdr_analyze_recording",
                  "params": {"input_path": "{{recording.path}}"}}, [])
-    if mode.startswith("qo100"):
+    if mode.startswith("qo100") or (downlink.get("local_oscillator_hz")
+                                     and mode in ("usb", "raw")):
         return ({"demod_mode": "IQ", "sample_rate_hz": None,
                  "bandwidth_hz": downlink.get("bandwidth_hz"),
                  "note": "转发器中心频率不是唯一载波；必须先确定实际载波参数"},

@@ -9,10 +9,12 @@ import '../gnss/usb_gnss_controller.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/recording.dart';
 import '../models/satellite.dart';
+import '../models/task_template.dart';
 import '../pages/activity_log_page.dart';
 import '../pages/chat_page.dart';
 import '../pages/help_page.dart';
 import '../pages/recordings_page.dart';
+import '../pages/remote_sky_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/sky_page.dart';
 import '../pages/spectrum_page.dart';
@@ -62,6 +64,8 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  String _chatDraft = '';
+  int _chatDraftRevision = 0;
 
   /// 当前正在回放的录音（FilePlayer 状态镜像）；无回放/未注入时为 null。
   RecordingMeta? _playing;
@@ -221,6 +225,14 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _index = 5);
   }
 
+  void _openTelescopeSetupGuide() {
+    setState(() {
+      _chatDraft = telescopeSetupGuideDraft;
+      _chatDraftRevision++;
+      _index = 2;
+    });
+  }
+
   AppBar _buildAppBar(AppLocalizations l10n) {
     final DeviceGatewayStatusController? desktopStatus =
         _maybeRead<DeviceGatewayStatusController>();
@@ -248,6 +260,13 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       actions: <Widget>[
+        IconButton(
+          icon: const Icon(Icons.cloud_outlined),
+          tooltip: l10n.tooltipRemoteSky,
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const RemoteSkyPage()),
+          ),
+        ),
         // 「帮助」入口：应用内手册（sdroxide F1 模式），快速开始/页面导览/
         // 解调模式/FAQ/术语速查。随时可查，不占导航位。
         IconButton(
@@ -326,6 +345,8 @@ class _HomeShellState extends State<HomeShell> {
                   usbGnss: usbGnss,
                   stationController: stations,
                   poseReporter: PoseReporter(settings: settings),
+                  settings: settings,
+                  onOpenSetupGuide: _openTelescopeSetupGuide,
                 ),
             ChatPage(
               isConfigured: settings.apiKey.isNotEmpty,
@@ -349,6 +370,8 @@ class _HomeShellState extends State<HomeShell> {
               manualMode: settings.aiManualMode,
               onOpenSettings: _openSettings,
               store: chatSessions,
+              initialDraft: _chatDraft,
+              draftRevision: _chatDraftRevision,
             ),
             RecordingsPage(
               radio: radio,

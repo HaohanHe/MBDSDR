@@ -85,6 +85,7 @@ class PoseReporter {
     required double? pitchDeg,
     double? rollDeg,
     double? accuracyDeg,
+    double? fovDeg,
     PoseIdentification? identification,
   }) async {
     final String? why = unavailableReason;
@@ -133,6 +134,9 @@ class PoseReporter {
         altDeg: pitchDeg,
         accuracyDeg: acc,
         rollDeg: roll,
+        fovDeg: (fovDeg != null && fovDeg.isFinite && fovDeg > 0)
+            ? fovDeg
+            : null,
         identification: identification?.toJson(),
       );
     } on DeviceGatewayException catch (error) {

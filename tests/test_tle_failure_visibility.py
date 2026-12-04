@@ -125,7 +125,7 @@ def test_panel_hint_renders_failure_code(qapp, monkeypatch, isolated_profile,
         panel._settings = {"pass_window_hours": 24,
                            "pass_min_elevation_deg": 10.0,
                            "show_low_elevation_passes": False}
-        panel.set_observer(39.9, 116.4, 0.0)
+        panel.set_observer(10.0, 20.0, 0.0)
         panel.refresh_passes()
         text = panel.passes_hint.text()
         _assert_failure_copy(text, case)
@@ -303,6 +303,6 @@ def test_dead_band_note_has_one_source_across_panel_tooltip_sdr(
         "tle_policy": {},
     }
     monkeypatch.setattr(orbit, "predict_passes_report", lambda *a, **k: rep)
-    text = st._satellite_passes({"latitude": 39.9, "longitude": 116.4,
+    text = st._satellite_passes({"latitude": 10.0, "longitude": 20.0,
                                  "hours": 24.0})
     assert expected in text, f"SDR 文本没有复用数据层文案：{text[-300:]!r}"

@@ -46,7 +46,7 @@ from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
 # 固定历元: 2026-09-27 12:00 UTC (与 tests/test_planets.py 同源)
 FIXED_UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()
 FIXED_JD = _jtime.unix_to_jd(FIXED_UNIX)
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 
 
 def _fix_time():

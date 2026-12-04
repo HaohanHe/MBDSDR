@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: MIT
+"""P2-06：远程天空只读快照与 GUI 缓存接线。"""
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from desktop.remote_sky import SCHEMA, build_sky_snapshot
+
+_ROOT = Path(__file__).resolve().parents[1]
+
+
+class _Selection:
+    def __init__(self):
+        self.az_deg = [100.0, 120.0, 140.0]
+        self.alt_deg = [40.0, -2.0, 45.0]
+        self.vmag = [1.0, 2.0, 3.0]
+        self.name = ["Alpha", "", "Gamma"]
+        self.hip = [1, 2, 3]
+
+    def __len__(self):
+        return len(self.vmag)
+
+
+class _Sky:
+    def __init__(self):
+        self.view_state = SimpleNamespace(
+            center_az=110.0, center_alt=35.0, fov_deg=60.0, rotation=0.0)
+        self._observer = {"source": "gnss"}
+        self._site_note = "测试站"
+        self._data_source = "real"
+        self._sun = None
+        self._moon = None
+        self._objects = [SimpleNamespace(
+            name="ISS", obj_type="satellite", azimuth_deg=115.0,
+            elevation_deg=42.0, visible=True, frequency_hz=437_800_000.0,
+            signal_strength_db=-72.0, sunlit=True, sunlit_status="sunlit",
+            optical_visible=True)]
+
+    def _ground_station(self):
+        return object()
+
+    def _current_jd(self):
+        return 2460000.5
+
+    def _star_selection_cached(self, _gs, _jd):
+        return _Selection()
+
+    def _planet_positions(self, _jd):
+        return {}
+
+
+def test_snapshot_contains_real_sky_fields_and_no_control_or_recording_surface():
+    data = build_sky_snapshot(_Sky())
+    assert data["ok"] is True and data["schema"] == SCHEMA
+    assert data["read_only"] is True
+    assert data["capabilities"] == {"control": False, "recording_upload": False}
+    assert data["at_unix"] == (2460000.5 - 2440587.5) * 86400.0
+    assert data["view"] == {
+        "center_az": 110.0, "center_alt": 35.0,
+        "fov_deg": 60.0, "rotation": 0.0,
+    }
+    assert [s["name"] for s in data["stars"]] == ["Alpha", "Gamma"]
+    assert data["objects"][0]["name"] == "ISS"
+    assert data["objects"][0]["optical_visible"] is True
+    assert data["counts"]["stars_available"] == 3
+    assert data["counts"]["stars_omitted"] == 0
+    encoded = json.dumps(data)
+    for forbidden in ("observer_lat", "observer_lon", "callsign", "iq_samples",
+                      "recording_path", "start_recording", "set_frequency"):
+        assert forbidden not in encoded
+
+
+def test_missing_site_is_an_honest_error_not_a_fake_sky():
+    sky = _Sky()
+    sky._ground_station = lambda: None
+    data = build_sky_snapshot(sky)
+    assert data["ok"] is False
+    assert data["error"] == "site_required"
+    assert "stars" not in data
+
+
+def test_star_budget_reports_omission():
+    data = build_sky_snapshot(_Sky(), max_stars=1)
+    assert len(data["stars"]) == 1
+    assert data["counts"]["stars_available"] == 3
+    assert data["counts"]["stars_omitted"] == 2
+
+
+def test_main_window_caches_on_gui_thread_and_gateway_only_reads_copy():
+    source = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    cls = next(n for n in tree.body
+               if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+    methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
+    assert {"_refresh_remote_sky_snapshot", "_device_sky_view"} <= set(methods)
+    frame = ast.get_source_segment(source, methods["_on_frame_tick"])
+    provider = ast.get_source_segment(source, methods["_device_sky_view"])
+    refresh = ast.get_source_segment(source, methods["_refresh_remote_sky_snapshot"])
+    assert "_refresh_remote_sky_snapshot" in frame
+    assert "build_sky_snapshot" in refresh
+    assert "deepcopy" in provider
+    assert "self.sky_view" not in provider
+    assert "build_sky_snapshot" not in provider
+
+
+def test_browser_viewer_is_read_only_and_keeps_token_out_of_url():
+    html = (_ROOT / "web" / "remote" / "index.html").read_text(encoding="utf-8")
+    assert 'method:"GET"' in html
+    assert "sessionStorage" in html
+    assert "Authorization" in html and "Bearer" in html
+    assert 'getJson("/sky")' in html and 'getJson("/status")' in html
+    for forbidden in ("/record", "/tune", "/set_site", "start_recording",
+                      "URLSearchParams", "location.hash"):
+        assert forbidden not in html

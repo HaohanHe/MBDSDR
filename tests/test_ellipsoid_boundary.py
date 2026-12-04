@@ -9,7 +9,7 @@ import unittest
 from mbdsdr_ai import orbit
 from mbdsdr_ai.geodesy import CoordinateConverter
 
-LAT_DEG, LON_DEG, ALT_KM = 39.9, 116.4, 0.0
+LAT_DEG, LON_DEG, ALT_KM = 10.0, 20.0, 0.0
 
 
 class EllipsoidBoundaryTest(unittest.TestCase):

@@ -24,9 +24,9 @@ ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mbdsdr_ai"
 ART = os.path.abspath(ART)
 
 
-def _beijing_rx():
-    """北京地面站 ECEF 位置/速度。"""
-    rx_pos = od.geodetic_to_ecef(39.9, 116.4, 0.0)
+def _example_rx():
+    """兴隆公开台址 ECEF 位置/速度。"""
+    rx_pos = od.geodetic_to_ecef(40.39417, 117.575, 0.0)
     rx_vel = np.array([-od.OMEGA_E * rx_pos[1], od.OMEGA_E * rx_pos[0], 0.0])
     return rx_pos, rx_vel
 
@@ -40,13 +40,13 @@ def _synthetic_iridium_tle():
 
 def _build_synthetic_pass(line1, line2, rng, f0, clk_drift_hz=30.0):
     """传播 30 分钟真值轨道，选仰角>10° 的连续过境，生成加噪多普勒观测。"""
-    rx_pos, rx_vel = _beijing_rx()
+    rx_pos, rx_vel = _example_rx()
     epoch = datetime.datetime(2024, 10, 4, 0, 0, 0)
     eu = (epoch - datetime.datetime(1970, 1, 1)).total_seconds()
     # 真值传播 30+ 分钟（细采样 5s），足够覆盖一次完整过境
     ts = eu + np.arange(0, 4 * 3600, 5.0)
     states = [od.leosat_state_from_tle(line1, line2, t) for t in ts]
-    els = np.array([od.ecef_to_azel(states[k][0], rx_pos, 39.9, 116.4)[1]
+    els = np.array([od.ecef_to_azel(states[k][0], rx_pos, 40.39417, 117.575)[1]
                     for k in range(len(ts))])
     ic = int(np.argmax(els))
     # 中天附近取连续 el>10° 段（上升->中天->下降），即一次完整过境
@@ -103,7 +103,7 @@ def test_iridium_synthetic_convergence():
     r_sigma = od.C_LIGHT_KMPS / f0 * 10.0
 
     # ---- EKF ----
-    res_ekf = od.doppler_orbit_determine(obs, 39.9, 116.4, 0.0, x0,
+    res_ekf = od.doppler_orbit_determine(obs, 40.39417, 117.575, 0.0, x0,
                                          f0=f0, estimator="ekf")
     err_ekf, _ = od.position_error_curve(res_ekf["positions_ecef"], truth_r)
 
@@ -162,11 +162,11 @@ def test_lro_reference_orbit():
     assert dmax < 406700.0 + lro_radius_km + 1000.0, (
         f"LRO 地距过大 {dmax:.0f}（上界 = 月球远地点 + LRO 半径）")
 
-    # 从北京看的方位/仰角，生成天空图
-    rx_pos, _ = _beijing_rx()
+    # 从兴隆公开台址看的方位/仰角，生成天空图
+    rx_pos, _ = _example_rx()
     azs, els = [], []
     for i in range(len(times)):
-        az, el = od.ecef_to_azel(ref["r_ecef"][i], rx_pos, 39.9, 116.4)
+        az, el = od.ecef_to_azel(ref["r_ecef"][i], rx_pos, 40.39417, 117.575)
         azs.append(az)
         els.append(el)
     azs = np.array(azs)
@@ -175,7 +175,7 @@ def test_lro_reference_orbit():
 
     os.makedirs(ART, exist_ok=True)
     png_sky = os.path.join(ART, "lro_sky_plot.png")
-    od.sky_plot(azs, els, save_path=png_sky, title="LRO / Moon Sky Track (Beijing, 24h)")
+    od.sky_plot(azs, els, save_path=png_sky, title="LRO / Moon Sky Track (Xinglong, 24h)")
     assert os.path.exists(png_sky)
 
 

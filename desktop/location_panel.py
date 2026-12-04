@@ -177,7 +177,7 @@ class LocationPanel(QFrame):
         row = QHBoxLayout()
         row.setSpacing(6)
         self.search_edit = QLineEdit(self)
-        self.search_edit.setPlaceholderText("输入城市或地名：北京 / 长春 / Tokyo…")
+        self.search_edit.setPlaceholderText("输入城市或地名")
         self.search_edit.setMinimumHeight(30)
         self.search_edit.returnPressed.connect(self._do_search)
         row.addWidget(self.search_edit, 1)

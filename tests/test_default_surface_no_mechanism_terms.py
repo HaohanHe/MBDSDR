@@ -187,7 +187,7 @@ def test_immersive_sky_card_uses_human_words_not_engineering_terms():
     v = RFSkyView()
     try:
         v.resize(900, 900)
-        v.set_observer(40.0, 116.0, 0.0)
+        v.set_observer(10.0, 20.0, 0.0)
         v.set_immersive(True)
         geo = v._immersive_card_geometry()
         rows = geo["rows"]

@@ -29,7 +29,7 @@ from mbdsdr_ai.sat_passes import (  # noqa: E402
 TLE = ["ISS (ZARYA)",
        "1 25544U 98067A   08264.51780074  .00016553  00000-0  10270-3 0  2897",
        "2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.72125391563530"]
-STATION = GroundStation(lat_deg=43.9, lon_deg=125.3, alt_m=50.0)
+STATION = GroundStation(lat_deg=10.0, lon_deg=20.0, alt_m=50.0)
 START_UNIX = datetime(2008, 9, 20, 6, 0, 0, tzinfo=timezone.utc).timestamp()
 
 

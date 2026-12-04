@@ -39,7 +39,7 @@ def app():
 def _view(app):
     v = RFSkyView()
     v.resize(W, H)
-    v.set_observer(40.0, 116.0, 0.0)
+    v.set_observer(10.0, 20.0, 0.0)
     v.view_state.look_at(0.0, 30.0)      # 朝北看，alt 30°
     v.view_state.fov_deg = 90.0
     v._hovered_object = None

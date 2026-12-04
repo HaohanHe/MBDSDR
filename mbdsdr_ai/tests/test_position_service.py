@@ -140,13 +140,13 @@ def test_subscriber_exception_does_not_propagate():
 
 def test_geojson_point_uses_lon_lat_order():
     svc = PositionService(clock=FakeClock())
-    svc.report(_rep("A", 45.0, 125.0))                  # lat=45, lon=125
+    svc.report(_rep("A", 10.0, 20.0))                  # lat=10, lon=20
     gj = svc.geojson()
     assert gj["type"] == "FeatureCollection"
     pts = [f for f in gj["features"]
            if f["geometry"]["type"] == "Point"]
     assert len(pts) == 1
-    assert pts[0]["geometry"]["coordinates"] == [125.0, 45.0]   # [lon, lat]
+    assert pts[0]["geometry"]["coordinates"] == [20.0, 10.0]   # [lon, lat]
     assert pts[0]["properties"]["source"] == "A"
     assert pts[0]["properties"]["type"] == "adsb"
 

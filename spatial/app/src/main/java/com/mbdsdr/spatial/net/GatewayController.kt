@@ -463,8 +463,10 @@ object GatewayFormat {
         val sunText = sunAlt?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "—"
         val missing = strings(json.getAsJsonArray("missing"))
         val missingText = if (missing.isEmpty()) "—" else missing.joinToString(", ")
-        return "站址 $siteText · 太阳高度 $sunText · " +
+        val base = "站址 $siteText · 太阳高度 $sunText · " +
             "${stargazingIndexSummary(json)} · 缺项 $missingText"
+        val astro = astroLine(json)
+        return if (astro.isBlank()) base else "$base · $astro"
     }
 
     /** `/panorama` 的站址；缺项/越界返回 null，不拿 0,0 冒充。 */
@@ -507,6 +509,23 @@ object GatewayFormat {
         val scoreText = String.format(java.util.Locale.US, "%.1f", score)
         val detail = stringAt(index, "text")?.let { " · $it" }.orEmpty()
         return "观星指数 $scoreText · $level$detail"
+    }
+
+    /** 权威端 tonight.astro 一行；只转述 text/at/source，不重算分档。 */
+    fun astroLine(json: JsonObject): String {
+        val tonight = objectAt(json, "tonight") ?: return ""
+        val astroEl = tonight.get("astro") ?: return ""
+        if (astroEl.isJsonNull) return ""
+        if (!astroEl.isJsonObject) return "视宁度/透明度 未知（回执格式错误）"
+        val astro = astroEl.asJsonObject
+        val detail = stringAt(astro, "text")
+        if (boolAt(astro, "known") == true && detail != null) {
+            val at = stringAt(astro, "at") ?: "—"
+            val source = stringAt(astro, "source") ?: "—"
+            return "天文天气 $detail（预报 $at，来源 $source，非实测）"
+        }
+        val reason = stringAt(astro, "reason")
+        return if (reason != null) "视宁度/透明度 未知 · $reason" else "视宁度/透明度 未知"
     }
 
     /** 云量/气温一行；缺测写缺测并带权威端给出的原因，不按晴天假设。 */
@@ -580,7 +599,9 @@ object GatewayFormat {
         } else {
             "极光 未知"
         }
-        return "$showerText · $auroraText"
+        val astro = astroLine(json)
+        return if (astro.isBlank()) "$showerText · $auroraText"
+        else "$showerText · $auroraText · $astro"
     }
 
     fun rosterSummary(json: JsonObject): String {

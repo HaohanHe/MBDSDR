@@ -88,6 +88,19 @@
   <https://creativecommons.org/licenses/by-sa/4.0/>）：深空天体目录
   `mbdsdr_ai/data/dso_catalog.json` 的坐标/星等/角径/类型来源；该派生数据库以
   CC BY-SA 4.0 同许可分发。中文名取自 Wikidata（CC0 1.0）。
+- **Axel Mellinger fullsky Milky Way panorama**（University of Potsdam；
+  经 Stellarium `CREDITS.md` §4.4 记录其单独授权：“Modify and redistribute this
+  image if proper credit to the original image is given.”）：桌面银河图层使用
+  `mbdsdr_ai/data/milkyway_mellinger_2048x1024.png`，逐字节复制自 Stellarium
+  参考纹理，未裁剪、旋转或重投影；来源、SHA-256、J2000 等距柱状投影映射与修改说明
+  见 `mbdsdr_ai/data/milkyway_mellinger.json`。该图层默认关闭，移动端与 PICO
+  不包含此纹理。
+- **7Timer! ASTRO astronomical forecast**（<https://www.7timer.info/doc.php?lang=zh-CN>）：
+  `mbdsdr_ai/space_weather.py` 在用户显式触发今夜/全景取数时读取逐 3 小时
+  `seeing`（视宁度）与 `transparency`（透明度）分档预报，不打包上游数据。
+  官方文档说明数据来自 NOAA/NCEP GFS，免费但限非商业使用，并请程序作者知会；
+  商业分发前须另行取得授权，作者通知尚未代发。预报不是实测，也不并入本项目
+  的经验观星指数。
 - **缺字段补充来源**（`mbdsdr_ai/data/dso_supplement.json`，9 条，只填
   OpenNGC 为 `null` 的字段，快照含逐条原始行与 `payload_sha256`，抓取脚本
   `scripts/fetch_dso_supplement.py`）：

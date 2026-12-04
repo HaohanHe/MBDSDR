@@ -21,7 +21,7 @@ from mbdsdr_ai import orbit, sat_tracker
 from mbdsdr_ai.sat_passes import GroundStation
 from mbdsdr_ai.sat_tracker import BUILTIN_TLE_DATE, SatelliteTracker
 
-_GS = GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=50.0)
+_GS = GroundStation(lat_deg=10.0, lon_deg=20.0, alt_m=50.0)
 
 # 内置 NOAA 15 的真实 TLE，只把历元列换成 2026-11-11（年内第 315.5 天），
 # 便于断言「读回的纪元不是 2026-09-25」。

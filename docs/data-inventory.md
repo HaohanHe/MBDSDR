@@ -11,7 +11,7 @@
 
 | 项 | 值 | 来源 |
 |---|---|---|
-| 观测站 | 北纬 40°、东经 116°、海拔 0 m | `GroundStation(116.0, 40.0, 0.0)` |
+| 观测站 | 北纬 10°、东经 20°、海拔 0 m | `GroundStation(20.0, 10.0, 0.0)` |
 | 时刻（UT1） | 2026-09-27 12:00 UTC → JD 2461311.0 | `mbdsdr_ai/sky_interaction.py` 坐标链 |
 | 视场中心 | az = 0°、alt = 90°（天顶） | `ViewState(center_az=0.0, center_alt=90.0, fov_deg=…)` |
 | 画布 | 700 × 700 px | 仅影响边缘裁剪的 ±1~2 颗（见 1.4） |
@@ -121,6 +121,19 @@ checkout 时 CRLF 改写导致 SHA 分叉。
 `*Ass` 63 · `RfN` 38 · `GTrpl` 26 · `GGroup` 13 · `SNR` 11 · `NonEx` 10 ·
 `EmN` 8 · `Nova` 3 · `DrkN` 2。
 
+### 2.1a 默认与完整 profile
+
+| 产物 | 条目 | 用途 |
+|---|---|---|
+| `mbdsdr_ai/data/dso_catalog.json` | 117 | 默认桌面视图、手机/PICO 与 Web 生成器的稳定子集 |
+| `mbdsdr_ai/data/dso_catalog_full.json` | 11,608 | 桌面完整数据层：110 Messier + 7,189 NGC + 4,309 IC；`sky_dso_lookup(profile=full)` 与桌面 DSO full profile 共用，按 FOV/星等/角径 LOD 与 512 候选上限绘制/拾取 |
+
+完整 profile 排除 `Dup` 652、`NonEx` 10、单星 `*` 547、`Nova` 3 与
+未分类 `Other` 419；规范 Messier 已表示的 106 个 NGC/IC 源行及 NGC5866
+源行不重复追加。`meta.source_selection` 记录完整选择统计，
+`meta.counts`/`meta.missing` 记录 11,608 条 profile 的真实分布。
+默认 117 条产物与 `mobile/assets/sky/dso.json` 均不随完整 profile 改变。
+
 ### 2.2 字段缺失统计
 
 源文件 14,034 条逐列缺失（空字符串计缺；`Name`/`Type` 零缺失）：
@@ -211,6 +224,55 @@ JSON `cross_ids == {"ngc": 5866, "ic": null, "m": 102}`；API 层
 
 ---
 
+## 2b. 银河全景纹理（桌面可选图层）
+
+| 项 | 值 |
+|---|---|
+| 文件 | `mbdsdr_ai/data/milkyway_mellinger_2048x1024.png` |
+| 尺寸 / 格式 | 2048×1024 / RGB PNG |
+| SHA-256 | `95ca887ae2fd6811a202f83bccb1376819957d074eed92e4df17f9cbea83df97` |
+| 作者 / 来源 | Axel Mellinger fullsky Milky Way panorama，经 Stellarium 参考纹理逐字节复制 |
+| 授权 | Stellarium `CREDITS.md` §4.4：署名后可修改再分发；完整署名见 `NOTICE.md` |
+| 坐标 | J2000 等距柱状；`u=(0.25-ra/360) mod 1`，图像行 `v_top=0.5-dec/180` |
+| 修改 | 无像素修改、裁剪、旋转或重投影 |
+| 消费 | `mbdsdr_ai/astronomy/milkyway.py` 校验/采样；桌面 `milkyway` 图层默认关闭；手机与 PICO 使用确定性轻量点云，PICO 沉浸模式另派生日/夜贴图 |
+
+纹理含摄影拼接中的恒星，但交互星点仍只由既有 HYG 星表绘制；银河纹理只提供
+diffuse 光学背景，不参与星等、拾取、指向或卫星接收结论。
+
+手机派生资产为 `mobile/assets/sky/milkyway.json`：由
+`scripts/build_mobile_milkyway_asset.py` 按 1° 等距柱状网格采样、校验源纹理
+SHA-256 后保留最亮 6000 点。坐标仍为 J2000，强度是源像素亮度的归一化显示值，
+不是实测天空亮度。客户端严格校验 schema、有限值、点形状与范围；缺失或损坏
+只记录 `milkywayError`，不拖垮星点/星官。手机在民用昏影到日出间线性消隐，
+白昼显示「银河白昼消隐」。
+
+PICO 直接引用 `mobile/assets/sky/milkyway.json`，默认窗按 J2000→地平→
+gnomonic 屏幕链绘制；沉浸贴图由 `scripts/build_pico_sky_textures.py` 派生为
+2048×1024 的 `stars{,_lines,_labels,_both}_milkyway.png`。PICO 既有贴图约定是
+`u=ra/360`，不是源全景的 `u=(0.25-ra/360) mod 1`；脚本按 PICO 约定映射，
+并确定性移除导入贴图中无来源的低频灰带。原始输入、点云和全部输出 SHA 记录在
+`spatial/app/src/main/assets/sky/milkyway_provenance.json`。PICO 的显示强度同样
+不是实测天空亮度；构建、JVM 回归与真机视觉/性能仍待另一台电脑验收。
+
+## 2c. 运行时天文天气预报（7Timer ASTRO）
+
+| 项 | 值 |
+|---|---|
+| 提供方 / 产品 | 7Timer! ASTRO，基于 NOAA/NCEP GFS 数值预报 |
+| 文档 | <https://www.7timer.info/doc.php?lang=zh-CN> |
+| 接口 | `https://www.7timer.info/bin/api.pl?lon=…&lat=…&product=astro&ac=0&output=json` |
+| 时间 | `init`（UTC `YYYYMMDDHH`）+ `timepoint` 小时；逐 3 小时，最长 72 小时 |
+| 字段 | `seeing` 1–8 档（越小越好，单位角秒）；`transparency` 1–8 档（单位：星等/大气质量，不额外推断方向） |
+| 无效值 | `-9999` → 缺失；非法类型/越界分档 → 来源失败，不补默认值 |
+| 消费 | `space_weather.collect_snapshot` 的 `astro` 样本；`assess_tonight` 独立 `astro` 块；`sky_tonight`/`sky_panorama` 与桌面观星指数 tooltip |
+| 边界 | 数值预报不是实测；没有跨源校准权重，因此不并入现有观星指数；高度修正固定 `ac=0`，不按海拔自动猜 |
+| 使用条款 | 官方文档要求非商业使用，并请程序作者知会；商业分发前须另行取得授权。作者通知尚未代发 |
+
+2026-11-29 用文档示例站址核对了真实 JSON：`product=astro`、24 个
+`dataseries` 时段、`timepoint=3…72`，字段与文档一致。该核对只证明接口契约，
+不证明预报准确度，也不替代另一台电脑上的自动化回归。
+
 ## 3. 许可合规的可执行检查
 
 ### 3.1 规则
@@ -251,6 +313,9 @@ python scripts/check_data_licenses.py --list
 | `mbdsdr_ai/data/full_sky_hyg_v41.npz` | CC BY-SA 4.0 | HYG Database v4.1 |
 | `mbdsdr_ai/data/hyg_pm_v41.npz` | CC BY-SA 4.0（HYG v4.1 衍生：pmra/pmdec） | HYG Database v4.1（源 CSV SHA 与主星表 meta 一致） |
 | `mbdsdr_ai/data/dso_catalog.json` | CC-BY-SA-4.0 | OpenNGC |
+| `mbdsdr_ai/data/dso_catalog_full.json` | CC-BY-SA-4.0 | OpenNGC（Messier + 可渲染 NGC/IC 完整 profile） |
+| `mbdsdr_ai/data/milkyway_mellinger.json` | 署名后可修改再分发（Axel Mellinger 授权） | Axel Mellinger fullsky Milky Way panorama |
+| `mbdsdr_ai/data/milkyway_mellinger_2048x1024.png` | 同上；逐字节复制，未修改像素 | Stellarium 参考纹理 `textures/milkyway.png` |
 | `mbdsdr_ai/data/constellations_iau.json` | CC BY-SA 4.0（连线；中文名 Wikidata CC0，见 `docs/constellations.md` §1.1.1） | Stellarium skyculture modern_iau |
 | `mbdsdr_ai/data/constellation_names_cc0.json` | CC0-1.0 | Wikidata |
 | `mbdsdr_ai/data/moon_albedo_lola_2ppd.npz` | Public Domain (U.S. Government Work) | NASA PDS LRO-L-LOLA-4-GDR-V1.0（`LDAM_4_FLOAT` 法向反照率，1064 nm） |
@@ -487,7 +552,7 @@ horizon / dateHorizon / ofDate / temeToJ2000 四类向量；容差为矩阵 `1e-
 | `docs/mcp_tools.md` 生成块 | `scripts/gen_mcp_tools_doc.py` | `--check` + `tests/test_mcp_tools_doc.py`（2026-11-06 新增） | 已补 | 低 |
 | `mbdsdr_ai/data/xingguan_chinese.json` | `build_constellation_data.py`（需 `D:\mbdsdr\reference\stellarium`） | `meta.source_files.*.sha256` 快照钉 + `test_xingguan_source_snapshot_pins_frozen`；reference 在机时另有 `test_source_files_sha_traceable` | 不能离线重跑；上游快照变了只能在 reference 在机时发现 | 中 |
 | `mbdsdr_ai/data/xingguan_star_names_zh.json` | `build_xingguan_star_names.py`（输入：上述文件 + `star_names.zh_CN.fab`） | `meta.source_files.members.sha256` 对拍随仓输入（`test_xingguan_star_names_members_pin_matches_repo_input`）+ payload 摘要 + 快照钉 | 见下方残余风险 | 中 |
-| `mbdsdr_ai/data/dso_catalog.json` 等 | `build_dso_catalog.py`（需 `reference/openngc`） | 源 SHA + payload 摘要自洽（`test_dso_catalog.py`） | 不能离线重跑 | 中 |
+| `mbdsdr_ai/data/dso_catalog.json` / `dso_catalog_full.json` | `build_dso_catalog.py`（需 `reference/openngc`；完整 profile 加 `--full`） | 源 SHA + payload 摘要自洽、profile 计数与排除统计（`test_dso_catalog.py`） | 不能离线重跑 | 中 |
 | `mbdsdr_ai/data/full_sky_hyg_v41.npz` 等 | 对应 builder | `test_star_catalog.py`：源 SHA + 摘要 + 篡改拒绝 | 不能重跑 | 中 |
 | `docs/perf-evidence/*.json` | `scripts/perf_probe_deep.py` 等（手动测量） | **无，且不应加重跑守卫**：机器/工具链相关，**证据快照，不可确定性复现** | 不适用 | 低 |
 | `docs/source-pin-ratchet-baseline.json` | `scripts/audit_source_text_pins.py` 快照 | `tests/test_source_pin_ratchet.py` 棘轮 | 只抓增长，不抓下降 | 低 |

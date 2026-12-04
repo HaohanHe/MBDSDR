@@ -20,11 +20,11 @@ from mbdsdr_ai import orbit_dynamics as od
 from mbdsdr_ai import satdump_adapter as sa
 from mbdsdr_ai.geodesy import WGS72, WGS84
 
-LAT, LON, ALT_M = 39.9, 116.4, 50.0
+LAT, LON, ALT_M = 10.0, 20.0, 50.0
 
-# 39.9N / 116.4E / 50m 的 ECEF(m) 基准
-GOLDEN_84_M = (-2178657.082725, 4388876.233551, 4069505.747982)
-GOLDEN_72_M = (-2178656.371605, 4388874.801010, 4069504.674560)
+# 10.0N / 20.0E / 50m 的 ECEF(m) 基准
+GOLDEN_84_M = (5903075.813523, 2148543.886739, 1100257.230144)
+GOLDEN_72_M = (5903073.956965, 2148543.211007, 1100256.953016)
 
 
 def _dist(a, b):

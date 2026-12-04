@@ -584,7 +584,7 @@ class _SettingsPageState extends State<SettingsPage> {
         final List<String> missing = missingRaw is List
             ? missingRaw.map((Object? e) => e.toString()).toList()
             : const <String>[];
-        return l10n.settingsGatewayPanoramaSummary(
+        final String summary = l10n.settingsGatewayPanoramaSummary(
           siteText,
           sunAlt,
           weatherText,
@@ -592,6 +592,8 @@ class _SettingsPageState extends State<SettingsPage> {
           _stargazingIndexText(data, l10n),
           missing.isEmpty ? '—' : missing.join(', '),
         );
+        final String astro = _astroText(data, l10n);
+        return astro.isEmpty ? summary : '$summary · $astro';
       },
       commit: (String summary) => setState(() => _gwPanoramaText = summary),
       errorText: (DeviceGatewayException e) =>
@@ -656,6 +658,32 @@ class _SettingsPageState extends State<SettingsPage> {
       levelText,
       detail,
     );
+  }
+
+  String _astroText(Map<String, dynamic> data, AppLocalizations l10n) {
+    final Object? tonight = data['tonight'];
+    if (tonight is! Map || !tonight.containsKey('astro')) return '';
+    final Object? astro = tonight['astro'];
+    if (astro is! Map) return l10n.settingsGatewayAstroUnknown;
+    final Object? rawDetail = astro['text'];
+    if (astro['known'] == true &&
+        rawDetail is String &&
+        rawDetail.trim().isNotEmpty) {
+      final Object? rawAt = astro['at'];
+      final Object? rawSource = astro['source'];
+      final String at = rawAt is String && rawAt.trim().isNotEmpty
+          ? rawAt.trim()
+          : '—';
+      final String source = rawSource is String && rawSource.trim().isNotEmpty
+          ? rawSource.trim()
+          : '—';
+      return l10n.settingsGatewayAstroKnown(rawDetail.trim(), at, source);
+    }
+    final Object? reason = astro['reason'];
+    if (reason is String && reason.trim().isNotEmpty) {
+      return '${l10n.settingsGatewayAstroUnknown} · ${reason.trim()}';
+    }
+    return l10n.settingsGatewayAstroUnknown;
   }
 
   /// 手动读取桌面状态：只调用应用级 controller，不在这里创建轮询或快照。

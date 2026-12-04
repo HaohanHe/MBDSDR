@@ -159,6 +159,10 @@ class DeviceGatewayClient {
   Future<Map<String, dynamic>> panorama(String token) =>
       _get('/panorama', token);
 
+  /// 权威端当前天空视图（`mbdsdr.sky-view/1`）：只读快照，不是控制流。
+  /// 页面按模型解析；缺站址/无新鲜快照由服务端如实返回错误。
+  Future<Map<String, dynamic>> sky(String token) => _get('/sky', token);
+
   Future<Map<String, dynamic>> poses(String token) => _get('/poses', token);
 
   /// 权威端过境预报（`mbdsdr.sat-passes/1`）。

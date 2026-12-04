@@ -86,7 +86,7 @@ from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal, QEvent
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QPainterPath, QPolygonF, QTransform,
-    QLinearGradient, QRadialGradient,
+    QLinearGradient, QRadialGradient, QImage,
     QMouseEvent, QWheelEvent, QResizeEvent, QAction,
 )
 from PySide6.QtWidgets import QWidget, QFrame, QVBoxLayout, QLabel, QMenu
@@ -108,8 +108,11 @@ from mbdsdr_ai.celestial_geometry import (
     azalt_from_vec,
     azalt_from_vec_many,
     altaz_to_j2000,
+    altaz_to_j2000_many,
     j2000_to_altaz,
     j2000_to_altaz_many,
+    radec_from_vec,
+    radec_from_vec_many,
 )
 from mbdsdr_ai.sky_interaction import (
     ViewState,
@@ -569,6 +572,18 @@ def sunlit_state_label(sunlit: Optional[bool],
     return "未知（无受晒数据）"
 
 
+def optical_visibility_label(optical_visible: Optional[bool],
+                             obj_type: str = "satellite") -> str:
+    """光学可见性三态文案；未知不标「可见」，非卫星无此语义。"""
+    if obj_type != "satellite":
+        return "—"
+    if optical_visible is True:
+        return "可见"
+    if optical_visible is False:
+        return "不可见"
+    return "未知"
+
+
 def sunlit_is_eclipsed(sunlit: Optional[bool],
                        status: Optional[str] = None) -> bool:
     """是否应画「地影」视觉状态：只有本影（umbra / sunlit=False）才画。
@@ -686,10 +701,8 @@ def angular_separation_deg(az1_deg: float, alt1_deg: float,
 STAR_DAYLIGHT_SUN_ALT_DEG = -0.833
 
 
-# 银河图层：仓库内没有银河亮度/尘埃带数据 -> 按「无数据·不提供」处理
-# （不画装饰性光带当银河）。状态卡如实标注该图层缺失，接入所需见
-# docs/limitations-register.md L25/L28。
-GALAXY_LAYER_NOTE = "无数据·不提供"
+# 银河使用有单独署名授权的全天光学全景；默认关闭，状态卡同时给出来源。
+GALAXY_LAYER_NOTE = "未开启·Axel Mellinger"
 
 
 def stars_hidden_by_daylight(sun_alt_deg: Optional[float]) -> bool:
@@ -1069,7 +1082,7 @@ def observer_alt_m(observer: Optional[Dict[str, float]],
 
 
 def format_observer_chip(observer: Optional[Dict[str, float]]) -> str:
-    """左下角观测站读数：有坐标给「40.00°N 116.00°E 50m」，未设置给「未设置」。
+    """左下角观测站读数：有坐标给「10.00°N 20.00°E 50m」，未设置给「未设置」。
 
     诚实空状态——绝不编造城市/坐标（红线：不写死站址）。纯函数便于确定性断言。
     """
@@ -1636,6 +1649,7 @@ class SkyObject:
         boundary_uncertainty_s: Optional[float] = None,
         range_rate_kms: Optional[float] = None,
         range_km: Optional[float] = None,
+        optical_visible: Optional[bool] = None,
     ):
         self.name = name
         self.azimuth_deg = azimuth_deg  # 方位角 0-360°（北=0，东=90）
@@ -1667,6 +1681,8 @@ class SkyObject:
         # 站心距离 (km)：同上，**字段优先于从 description 文本里正则抠**。
         # 文案只有 2 位小数且改文案会静默让卡片退回占位；None = 未提供。
         self.range_km = range_km
+        # 光学可见性由后端统一判定；None=未知，不能当成可见。
+        self.optical_visible = optical_visible
         self.visible = True
 
     def is_above_horizon(self) -> bool:
@@ -2187,14 +2203,22 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._show_landscape: bool = True
         self._show_eqgrid: bool = False     # 赤道网格 (RA 时圈 + 赤纬圈)
         self._show_azgrid: bool = True      # 方位网格 (self._show_grid 同步)
-        # 标签层 / 卫星层 / 夜视模式：与原型的 10 颗工具栏一一对应
-        # （原型 skyToolbar：轨道线/标签/银河/大气/地景/赤纬网格/夜视/卫星层/
-        #   时间流速/全屏）。银河仍「无数据·不提供」，不给一颗假按钮。
+        # 标签层 / 卫星层 / 夜视模式：工具栏开关共用 layer_state。
+        # 银河有真实全天纹理，但默认关闭以保持既有夜空基线。
         self._show_labels: bool = True
         self._show_satellites: bool = True
         self._night_vision: bool = False
         self._show_constellations: bool = True
         self._show_dso: bool = True
+        self._dso_profile: str = "builtin"
+        self._dso_catalog_cache = None
+        self._dso_selection = None
+        self._dso_selection_key = None
+        self._dso_error: str = ""
+        self._show_milkyway: bool = False
+        self._milkyway_error: str = ""
+        self._milkyway_cache_key = None
+        self._milkyway_cache_image: Optional[QImage] = None
         self._show_hud: bool = True
         self._bortle: int = 3
         # 大气消光系数 k：Δm = k / sin(alt)，逐星按各自仰角算（0=无消光）。
@@ -3268,7 +3292,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self.update()
 
     def set_site_note(self, note: str) -> None:
-        """站址口径标注（例：「示例位置 · 北京 39.9°N 116.4°E · 非你的位置」）。
+        """站址口径标注（例：「示例位置 · 中性坐标 · 非你的位置」）。
 
         非空时沉浸卡的位置行与右下角常显它。示例站址只供看天，不能让
         方位/高度读数看起来像是从用户实际位置量出来的；真实 GNSS 或手填
@@ -3614,12 +3638,53 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._show_eqgrid = bool(show)
         self.update()
 
+    @property
+    def dso_profile(self) -> str:
+        return self._dso_profile
+
+    def set_dso_profile(self, profile: str) -> None:
+        """切换 DSO 数据 profile；完整目录只在显式选择后加载。"""
+        value = str(profile).strip().lower()
+        if value not in ("builtin", "full"):
+            raise ValueError("DSO profile 只能是 builtin 或 full")
+        if value == self._dso_profile:
+            return
+        self._dso_profile = value
+        self._dso_catalog_cache = None
+        self._dso_selection = None
+        self._dso_selection_key = None
+        self._dso_error = ""
+        self._body_info_key = None
+        if self._picked_body and self._picked_body.get("kind") == "dso":
+            self._picked_body = None
+            self._body_info = None
+        self._status_card_view_h = float(self._status_card_height())
+        self.update()
+
+    def _dso_catalog(self):
+        from mbdsdr_ai.astronomy import dso as _dso
+        if self._dso_profile == "builtin":
+            self._dso_error = ""
+            return _dso.BUILTIN_CATALOG
+        if self._dso_catalog_cache is None:
+            try:
+                self._dso_catalog_cache = _dso.load_dso_catalog(
+                    _dso.FULL_DSO_PATH)
+            except (ImportError, OSError, ValueError, TypeError, KeyError) as exc:
+                self._dso_error = f"完整 DSO 目录不可用: {type(exc).__name__}"
+                raise
+        self._dso_error = ""
+        return self._dso_catalog_cache
+
+    def _status_card_height(self) -> float:
+        return float(self.INFO_CARD_H) + (
+            18.0 if self._dso_profile == "full" else 0.0)
+
     # ---- 图层总入口（对齐原型 skyToolbar 的按钮集合）--------------------
     # 名字固定成原型的 data-tb 语义，UI/测试/以后的 AI 工具都按同一套键说话。
-    # milkyway 不在其中：仓库内没有银河亮度数据，按钮都不给（能力目录写明
-    # 「无数据·不提供」），不给一个点了没反应的假开关。
+    # milkyway 使用有署名的真实全天纹理，默认关闭，避免改变既有夜空基线。
     LAYER_KEYS = ("orbits", "labels", "atmosphere", "landscape",
-                  "constellations", "dso", "azgrid", "eqgrid",
+                  "constellations", "dso", "milkyway", "azgrid", "eqgrid",
                   "sats", "hud", "night")
 
     def layer_state(self) -> Dict[str, bool]:
@@ -3631,6 +3696,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             "landscape": bool(self._show_landscape),
             "constellations": bool(self._show_constellations),
             "dso": bool(self._show_dso),
+            "milkyway": bool(self._show_milkyway),
             "azgrid": bool(self._show_azgrid and self._show_grid),
             "eqgrid": bool(self._show_eqgrid),
             "sats": bool(self._show_satellites),
@@ -3658,6 +3724,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._show_constellations = on
         elif key == "dso":
             self._show_dso = on
+        elif key == "milkyway":
+            self._show_milkyway = on
+            self._milkyway_cache_key = None
+            self._milkyway_error = ""
         elif key == "hud":
             self._show_hud = on
         elif key == "azgrid":
@@ -3914,10 +3984,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         snapshot = self._target_snapshot
         if snapshot is None or not self._search_popup.isVisible():
             return False
-        jd, site, clock, rate = snapshot
+        jd, site, clock, rate, profile = snapshot
         delta = (self._current_jd() - jd) * 86400.0
         elapsed = time.monotonic() - clock
         if (site == self._target_site_key() and self._time_rate() == rate
+                and profile == self._dso_profile
                 and abs(delta) < 60.0 and abs(delta - elapsed * rate) < 2.0):
             return True
         self._target_snapshot = None
@@ -3927,7 +3998,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         tip.setFlags(Qt.NoItemFlags)
         self._search_popup.addItem(tip)
         self._target_header.setPlainText(
-            "此时目标 · 已失效（时刻或站址已变化）\n"
+            "此时目标 · 已失效（时刻、站址或目录 profile 已变化）\n"
             "按 F5 或重新打开找星刷新；下方为旧快照说明，不能选中\n"
             + self._target_header.toPlainText())
         self._show_search_popup()
@@ -3941,16 +4012,26 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         obs = self._observer or {}
         jd = self._current_jd()
         self._target_snapshot = (jd, self._target_site_key(), time.monotonic(),
-                                 self._time_rate())
+                                 self._time_rate(), self._dso_profile)
+        valid_site = (obs and math.isfinite(obs["lat"]) and math.isfinite(obs["lon"])
+                      and -90 <= obs["lat"] <= 90 and -180 <= obs["lon"] <= 180)
+        dso_catalog = None
+        dso_profile_error = ""
+        if self._dso_profile == "full" and valid_site:
+            try:
+                dso_catalog = self._dso_catalog()
+            except (ImportError, OSError, ValueError, TypeError, KeyError,
+                    RuntimeError) as exc:
+                dso_profile_error = (
+                    f"完整 DSO 目录不可用: {type(exc).__name__}: {exc}")
         result = build_target_results(
             jd, obs.get("lat"), obs.get("lon"),
             planet_labels={key: str(style["zh"])
-                           for key, style in _PLANET_STYLE.items()})
+                           for key, style in _PLANET_STYLE.items()},
+            dso_catalog=dso_catalog, dso_profile_error=dso_profile_error)
         stamp = format_utc_time(_jtime.jd_to_unix(jd), "%Y-%m-%d %H:%M:%S UTC")
         site = (f"已有站址：纬度 {obs['lat']:.4f}°，经度 {obs['lon']:.4f}°"
                 if obs else "未设置观测地点")
-        valid_site = (obs and math.isfinite(obs["lat"]) and math.isfinite(obs["lon"])
-                      and -90 <= obs["lat"] <= 90 and -180 <= obs["lon"] <= 180)
         if not valid_site:
             status = "观测地点未设置或无效；请先设置站址"
         elif result.errors:
@@ -4070,10 +4151,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 })
         # 4) 深空: 编号（M/NGC/IC/C）+ 英文名 + 中文名 + 别名。
         #    旧实现只认 M 编号且只做全等匹配，所以 NGC 7000 / 北美洲星云
-        #    都搜不到；目录里其实有 117 条（含 cross_ids 与中英别名）。
+        #    都搜不到；当前按 profile 在 117 条默认目录与完整 NGC/IC 目录间切换。
         try:
-            from mbdsdr_ai.astronomy import dso as _dso
-            for e in _dso.BUILTIN_CATALOG.search(text, limit=12):
+            for e in self._dso_catalog().search(text, limit=12):
                 self._search_results.append({
                     "kind": "dso", "kind_label": "Deep Sky Object",
                     "label": e.zh_name or e.name,
@@ -4203,6 +4283,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             # Illumination.status 原文（有则优先，半影不被压成受晒）。
             "sunlit": getattr(obj, "sunlit", None),
             "sunlit_status": getattr(obj, "sunlit_status", None),
+            "optical_visible": getattr(obj, "optical_visible", None),
             # 内部字段，不渲染：解释刚进/出影时状态跳变用。
             "boundary_uncertainty_s": getattr(
                 obj, "boundary_uncertainty_s", None),
@@ -5521,7 +5602,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._paint_sky_background(painter)
 
         if self._observer is not None:
-            # 2) 恒星 (分级星点 + 亮星标签) + 星座连线/座名
+            # 2) 银河全景（可选，先于恒星/星座/DSO，夜视最后统一处理）
+            self._paint_milkyway(painter)
+            # 2.1) 恒星 (分级星点 + 亮星标签) + 星座连线/座名
             self._label_items = []          # 本帧标签队列（末尾统一避让绘制）
             self._draw_stars(painter)
             self._draw_constellations(painter)
@@ -5776,6 +5859,84 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.setBrush(QBrush(self._sky_gradient(_twilight_stops(
             self._sky_brightness))))
         painter.drawRect(self.rect())
+        painter.restore()
+
+    def _galaxy_layer_status(self) -> str:
+        if self._milkyway_error:
+            return f"不可用·{self._milkyway_error}"
+        if self._show_milkyway:
+            return "已开启·Axel Mellinger"
+        return GALAXY_LAYER_NOTE
+
+    def _paint_milkyway(self, painter: QPainter):
+        if not self._show_milkyway or self.width() <= 0 or self.height() <= 0:
+            return
+        if self._milkyway_error:
+            return
+        from mbdsdr_ai.astronomy.milkyway import (
+            MilkyWayUnavailable, brightness_factor, load_milkyway_texture,
+            sample_milkyway)
+        intensity = brightness_factor(self._sky_brightness)
+        if intensity <= 0.001:
+            return
+        jd = self._current_jd()
+        station = self._ground_station()
+        if jd is None or station is None:
+            return
+        key = (
+            self.width(), self.height(), type(self.projection).__name__,
+            round(float(self.view_state.center_az), 2),
+            round(float(self.view_state.center_alt), 2),
+            round(float(self.view_state.fov_deg), 2),
+            round(float(self.view_state.rotation), 2),
+            round(float(jd) * 1440.0),
+            round(station.longitude, 4), round(station.latitude, 4),
+            round(station.elevation, 1), round(intensity, 3),
+        )
+        if key != self._milkyway_cache_key or self._milkyway_cache_image is None:
+            try:
+                texture = load_milkyway_texture()
+            except MilkyWayUnavailable as exc:
+                self._milkyway_error = str(exc)
+                self._milkyway_cache_key = None
+                return
+            scale = min(1.0, 128.0 / self.width(),
+                        math.sqrt(12000.0 / (self.width() * self.height())))
+            grid_w = max(64, int(round(self.width() * scale)))
+            grid_h = max(64, int(round(self.height() * scale)))
+            rgb = np.zeros((grid_h, grid_w, 3), dtype=np.uint8)
+            vectors = []
+            cells = []
+            for gy in range(grid_h):
+                sy = (gy + 0.5) * self.height() / grid_h
+                for gx in range(grid_w):
+                    sx = (gx + 0.5) * self.width() / grid_w
+                    az, alt = self._screen_to_sky(sx, sy)
+                    if not (math.isfinite(az) and math.isfinite(alt)):
+                        continue
+                    if alt < 0.0:
+                        continue
+                    vectors.append(vec_from_azalt(az, alt))
+                    cells.append((gy, gx))
+            if vectors:
+                equatorial = altaz_to_j2000_many(
+                    np.asarray(vectors, dtype=float), station, float(jd))
+                ra_deg, dec_deg = radec_from_vec_many(equatorial)
+                sampled = sample_milkyway(texture, ra_deg, dec_deg)
+                values = np.clip(sampled * intensity * 255.0, 0, 255)
+                cell_array = np.asarray(cells, dtype=np.int64)
+                rgb[cell_array[:, 0], cell_array[:, 1]] = \
+                    values.astype(np.uint8)
+            low = QImage(rgb.tobytes(), grid_w, grid_h, grid_w * 3,
+                         QImage.Format_RGB888).copy()
+            self._milkyway_cache_image = low.scaled(
+                self.width(), self.height(), Qt.IgnoreAspectRatio,
+                Qt.SmoothTransformation)
+            self._milkyway_cache_key = key
+            self._milkyway_error = ""
+        painter.save()
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)
+        painter.drawImage(QRectF(self.rect()), self._milkyway_cache_image)
         painter.restore()
 
     def _sky_gradient(self, stops) -> QLinearGradient:
@@ -6174,8 +6335,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     #   - 地平门：alt < 0 不画，也不给点；
     #   - 亮度门：star_draw(vmag + 消光, Bortle) 的 r<=0 不画（裸眼极限外）；
     #   - 白天门：stars_hidden_by_daylight() 为真时整层不画。
-    # 数据全部来自 mbdsdr_ai.astronomy.dso.BUILTIN_CATALOG（Messier 110 +
-    # 著名 NGC，公开星表的 RA/Dec/视星等/视大小），不画任何"像星云"的装饰。
+    # 默认数据来自 mbdsdr_ai.astronomy.dso.BUILTIN_CATALOG（Messier 110 +
+    # 著名 NGC）；完整 profile 通过 dso_selection 的共享 LOD 集合加载完整目录。
+    # 两类数据都来自公开星表的 RA/Dec/视星等/视大小，不画任何"像星云"的装饰。
     # 符号只表达类型（星系/星团/星云/超新星遗迹），不冒充形态还原；
     # 外形尺寸取星表视大小（角分→像素按投影采样），亮度取视星等。
     DSO_LABEL_PRIORITY = 1.5      # 座名(1.0)之后、星名(2.0+)之前
@@ -6183,6 +6345,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     # 符号限幅：仅当真实视半径超过视口短边 40% 时截断（否则仍按真实视大小画）。
     # 限幅半径由绘制/拾取共用的 _dso_symbol_geometry() 统一给出，不另立第二套。
     DSO_CLAMP_VIEW_FRAC = 0.40
+    DSO_FULL_MAX_VISIBLE = 512
+    DSO_FULL_MAX_ORIENTED = 128
     # 全天星表每帧最多返回/绘制条数（与 star_catalog.DEFAULT_MAX_COUNT 同口径）。
     # 超出时 StarSelection.truncated=True,界面如实写「已按上限显示 N / 可用 M」。
     STAR_MAX_DRAW = 20000
@@ -6196,6 +6360,175 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     # +18：儒略日独立成行（合在恒星时行会超出卡宽被裁，2026-11-17 真实字体实测）
     # +18：视轴人话行独立（「朝向东南 · 仰角中天」不挤 AZ/ALT 数值行）
     INFO_CARD_H = 366
+
+    def _ensure_dso_selection(self, gs, jd):
+        """完整 DSO profile 的当帧可见集合；绘制与拾取共用。"""
+        if self._dso_profile != "full":
+            return None
+        if not self._show_dso or self._stars_hidden_by_daylight():
+            self._dso_selection = None
+            self._dso_selection_key = None
+            return None
+        if gs is None or jd is None:
+            self._dso_selection = None
+            self._dso_selection_key = None
+            return None
+        try:
+            catalog = self._dso_catalog()
+            from mbdsdr_ai.skyengine.star_catalog import limit_magnitude
+            from mbdsdr_ai.astronomy.dso_selection import (
+                select_dso_candidates)
+            limit = (limit_magnitude(
+                float(self.view_state.fov_deg), bortle=int(self._bortle))
+                - self._twilight_penalty_mag())
+            selected_key = (
+                self._picked_body.get("key")
+                if self._picked_body and self._picked_body.get("kind") == "dso"
+                else None)
+            key = (
+                self._dso_profile, id(catalog), round(float(jd) * 86400.0),
+                round(gs.longitude, 5), round(gs.latitude, 5),
+                round(gs.elevation, 1), self.width(), self.height(),
+                self._all_sky_active, type(self.projection).__name__,
+                round(float(self.view_state.center_az), 3),
+                round(float(self.view_state.center_alt), 3),
+                round(float(self.view_state.fov_deg), 3),
+                round(float(self.view_state.rotation), 3),
+                int(self._bortle), round(float(self._extinction_k), 4),
+                self._refraction_enabled,
+                round(self._refraction_pressure_hpa, 2),
+                round(self._refraction_temperature_c, 2),
+                round(float(limit), 3), selected_key,
+            )
+            if key == self._dso_selection_key and self._dso_selection is not None:
+                return self._dso_selection
+
+            def project(az_deg, alt_deg):
+                apparent = self._display_alt_many(alt_deg)
+                px, py = self._sky_to_screen_many(az_deg, apparent)
+                visible = (np.isfinite(px) & np.isfinite(py)
+                           & (px >= -4.0) & (px <= self.width() + 4.0)
+                           & (py >= -4.0) & (py <= self.height() + 4.0))
+                return px, py, visible
+
+            def radius(entries, az_deg, alt_deg):
+                apparent = self._display_alt_many(alt_deg)
+                values = []
+                for entry, az, alt in zip(entries, az_deg, apparent):
+                    diameter = dso_size_arcmin(entry)
+                    geom = self._angular_radius_px(
+                        float(az), float(alt),
+                        0.0 if diameter is None else diameter / 120.0)
+                    values.append(0.0 if geom is None else float(geom[1]))
+                return np.asarray(values, dtype=float)
+
+            selection = select_dso_candidates(
+                catalog, gs, float(jd),
+                float(self.view_state.center_az),
+                float(self.view_state.center_alt),
+                float(self.view_state.fov_deg), limit,
+                float(min(self.width(), self.height())),
+                full=True, cap=self.DSO_FULL_MAX_VISIBLE,
+                extinction_k=float(self._extinction_k),
+                apparent_alt_fn=self._display_alt_many,
+                project_fn=project, radius_fn=radius)
+            self._dso_selection = selection
+            self._dso_selection_key = key
+            self._dso_error = ""
+            return selection
+        except (ImportError, OSError, ValueError, TypeError, KeyError) as exc:
+            self._dso_selection = None
+            self._dso_selection_key = None
+            self._dso_error = f"完整 DSO 不可用: {type(exc).__name__}"
+            return None
+
+    def _dso_status_text(self) -> str:
+        if self._dso_error:
+            return self._dso_error
+        if not self._show_dso:
+            return "关闭"
+        if self._stars_hidden_by_daylight():
+            return "白天·不显示"
+        if self._ground_station() is None:
+            return "未定位·不显示"
+        selection = self._dso_selection
+        if selection is None:
+            return "—"
+        if selection.omitted:
+            return (f"已截断：可用 {selection.matched_before_cap}，"
+                    f"显示 {len(selection.entries)}")
+        return (f"显示 {len(selection.entries)} 项 · "
+                f"极限 {selection.magnitude_limit:.1f}")
+
+    def _draw_dso_full(self, painter: QPainter):
+        gs = self._ground_station()
+        jd = self._current_jd()
+        selection = self._ensure_dso_selection(gs, jd)
+        if selection is None or not selection.entries:
+            return
+        rot_vecs: List[np.ndarray] = []
+        rot_slots: Dict[int, int] = {}
+        oriented = 0
+        for index, entry in enumerate(selection.entries):
+            if oriented >= self.DSO_FULL_MAX_ORIENTED:
+                break
+            if (entry.dso_type != "galaxy"
+                    or dso_position_angle(entry) is None
+                    or dso_axis_ratio(entry) is None
+                    or dso_axis_ratio_source(entry) not in (
+                        AXIS_RATIO_SOURCE_CATALOG,
+                        AXIS_RATIO_SOURCE_ESTIMATED)):
+                continue
+            n_ra, n_dec, ea_ra, ea_dec = dso_orientation.basis_offsets(
+                entry.ra_deg, entry.dec_deg)
+            rot_slots[index] = len(rot_vecs) // 2
+            rot_vecs.extend((vec_from_radec(n_ra, n_dec),
+                             vec_from_radec(ea_ra, ea_dec)))
+            oriented += 1
+        rot_px = rot_py = None
+        if rot_vecs:
+            rot_altaz = j2000_to_altaz_many(
+                np.asarray(rot_vecs, dtype=float), gs, jd)
+            rot_az, rot_alt = azalt_from_vec_many(rot_altaz)
+            rot_apparent = self._display_alt_many(rot_alt)
+            rot_px, rot_py = self._sky_to_screen_many(rot_az, rot_apparent)
+        painter.save()
+        for index, entry in enumerate(selection.entries):
+            px = float(selection.screen_x[index])
+            py = float(selection.screen_y[index])
+            if not (math.isfinite(px) and math.isfinite(py)):
+                continue
+            pos = QPointF(px, py)
+            mag = float(selection.effective_magnitude[index])
+            r_star, bright, _bloom = self._star_visual(
+                mag, selection.magnitude_limit, int(self._bortle))
+            if r_star <= 0:
+                continue
+            radius, clamped = self._dso_symbol_geometry(
+                float(selection.az_deg[index]),
+                float(selection.apparent_alt_deg[index]),
+                dso_size_arcmin(entry))
+            alpha = int(round(70.0 + 150.0 * bright))
+            rotation_deg: Optional[float] = None
+            slot = rot_slots.get(index)
+            if slot is not None and rot_px is not None and rot_py is not None:
+                k = 2 * slot
+                rotation_deg = dso_orientation.major_axis_screen_deg(
+                    dso_position_angle(entry),
+                    float(rot_px[k]) - px, float(rot_py[k]) - py,
+                    float(rot_px[k + 1]) - px, float(rot_py[k + 1]) - py)
+            self._draw_dso_glyph(
+                painter, pos, radius, entry.dso_type, alpha,
+                dso_axis_ratio(entry), dso_axis_ratio_source(entry),
+                rotation_deg)
+            if clamped:
+                self._draw_dso_clamp_marker(painter, pos, radius, alpha)
+            if radius >= 2.0 or bright >= 0.5:
+                self._queue_label(
+                    self.DSO_LABEL_PRIORITY,
+                    QPointF(pos.x() + radius + 3.0, pos.y() - radius - 2.0),
+                    dso_label_text(entry), self._ink(), small=True)
+        painter.restore()
 
     def _dso_symbol_geometry(self, az: float, alt: float,
                              dia_arcmin: Optional[float]) -> Tuple[float, bool]:
@@ -6299,6 +6632,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
     def _draw_dso(self, painter: QPainter):
         if not self._show_dso:
+            return
+        if self._dso_profile == "full":
+            self._draw_dso_full(painter)
             return
 
         gs = self._ground_station()
@@ -8416,7 +8752,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # DSO 图层已画 → 星表里画得出来的都能点（可见性开关也须与绘制同门）。
         # 关闭时不为普通拾取加载/遍历目录；显式选中标记是下面的独立入口。
         dso_layer_visible = self._show_dso and not self._stars_hidden_by_daylight()
-        if dso_layer_visible:
+        dso_full_visible = dso_layer_visible and self._dso_profile == "full"
+        if dso_layer_visible and not dso_full_visible:
             # DSO 目录是可选模块（外部边界）：缺模块只记日志 + 状态位，
             # 不把整个星球候选清空；目录内单条数据的编程错误照常抛出。
             try:
@@ -8526,6 +8863,35 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 if kind == "dso":
                     body["ra_deg"], body["dec_deg"] = ra_b, dec_b
                 best = body
+        # ---- 完整 DSO：只迭代当帧实际绘制的共享选择集 ----
+        if dso_full_visible:
+            selection = self._ensure_dso_selection(gs, jd)
+            if selection is None and self._dso_error:
+                self._pick_degrade = self._dso_error
+                _log.warning("拾取降级：%s", self._pick_degrade)
+            if selection is not None:
+                for index, entry in enumerate(selection.entries):
+                    px = float(selection.screen_x[index])
+                    py = float(selection.screen_y[index])
+                    if not (math.isfinite(px) and math.isfinite(py)):
+                        continue
+                    radius, _clamped = self._dso_symbol_geometry(
+                        float(selection.az_deg[index]),
+                        float(selection.apparent_alt_deg[index]),
+                        dso_size_arcmin(entry))
+                    limit = max(float(tolerance), radius)
+                    dist = math.hypot(px - x, py - y)
+                    if dist >= limit:
+                        continue
+                    mag = float(selection.effective_magnitude[index])
+                    norm = max(0.0, min(1.0, (4.5 - mag) / 9.0))
+                    score = dist * (1.0 - 0.3 * norm)
+                    if best_score is None or score < best_score:
+                        best_score = score
+                        best = {
+                            "kind": "dso", "key": entry.name,
+                            "ra_deg": entry.ra_deg, "dec_deg": entry.dec_deg,
+                        }
         # ---- 恒星：只迭代当帧实际绘制的 select_for_view 结果 ----
         # 不重投影、不另取 141 星坐标；画得出来才可点（同一份 az/alt、
         # 同一份 eff_mag、同一个 star_draw 亮度门）。
@@ -8774,7 +9140,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         jd = self._current_jd()
         obs = self._observer or {}
         return (int(math.floor(jd * 1440.0)), obs.get("lat"), obs.get("lon"),
-                obs.get("alt_m"))
+                obs.get("alt_m"), self._dso_profile)
 
     def _ensure_body_info_current(self) -> None:
         """跳时/换址后重算选中天体信息卡；上下文未变则复用（不重扫升降）。"""
@@ -8910,18 +9276,25 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         elif kind == "dso":
             name = str(body.get("key"))
             entry = self._dso_entry(name)
-            info["title"] = name
-            # 星表点选来的 body 只带 kind/key/ra/dec；类型与星座从星表补齐
+            info["title"] = dso_label_text(entry) if entry is not None else name
+            # 星表点选来的 body 只带 kind/key/ra/dec；类型从星表补齐
             dso_type = (body.get("dso_type")
                         or (entry.dso_type if entry is not None else None)
                         or "Deep Sky Object")
             info["kind_label"] = str(dso_type).replace("_", " ").title()
-            con_code = (body.get("con")
-                        or (entry.constellation if entry is not None else "")
-                        or "")
-            con_full = _constel.CONSTELLATION_NAMES.get(str(con_code), "")
-            info["aliases"] = [con_full] if con_full else []
             if entry is not None:
+                aliases = []
+                for attr in ("name", "name_en"):
+                    value = str(getattr(entry, attr, "") or "").strip()
+                    if value and value != info["title"] and value not in aliases:
+                        aliases.append(value)
+                for attr in ("aliases_en", "aliases_zh"):
+                    values = getattr(entry, attr, ()) or ()
+                    for raw in values:
+                        value = str(raw or "").strip()
+                        if value and value != info["title"] and value not in aliases:
+                            aliases.append(value)
+                info["aliases"] = aliases
                 mag = dso_magnitude(entry)
                 if mag is not None:
                     info["mag"] = mag
@@ -8932,8 +9305,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                         else "角大小 未知"]
                 dist_ly = dso_distance_ly(entry)
                 if dist_ly is not None:
+                    distance_text = format_dso_distance_ly(dist_ly)
+                    info["dist_text"] = f"约 {distance_text} ly（目录视差）"
                     bits.append(
-                        f"距离 约 {format_dso_distance_ly(dist_ly)} 光年"
+                        f"距离 约 {distance_text} 光年"
                         f"（目录视差）")
                 if str(dso_type) == "galaxy":
                     ratio = dso_axis_ratio(entry)
@@ -8952,6 +9327,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                             f"长轴方向 {format_angle_deg(pa, digits)}（目录）")
                 if mag is None:
                     bits.append("星等未知")
+                elif entry.magnitude_band:
+                    bits.append(f"星等波段 {entry.magnitude_band}")
                 bits.append("公开星表数据")
                 info["desc"] = " · ".join(bits)
                 jd = self._current_jd()
@@ -8995,13 +9372,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 info["rise_set_frame"] = "几何 -0.833°"
         self._body_info = info
 
-    @staticmethod
-    def _dso_entry(name: str):
-        from mbdsdr_ai.astronomy import dso as _dso
-        for e in _dso.BUILTIN_CATALOG:
-            if e.name == name:
-                return e
-        return None
+    def _dso_entry(self, name: str):
+        return self._dso_catalog().get(name)
 
     def _draw_body_info(self, painter: QPainter):
         """行星/恒星/DSO 信息卡: 与卫星卡同骨架 (Stellarium 规格)。"""
@@ -9698,9 +10070,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         _t = tokens()
         card_w = self.INFO_CARD_W
         avail_h = max(120.0, float(self.height()) - 24.0)
-        card_h = min(float(self.INFO_CARD_H), avail_h)
+        card_h = min(self._status_card_height(), avail_h)
         self._status_card_view_h = card_h
-        max_scroll = max(0.0, float(self.INFO_CARD_H) - card_h)
+        max_scroll = max(0.0, self._status_card_height() - card_h)
         self._status_card_scroll = min(max(self._status_card_scroll, 0.0),
                                        max_scroll)
         card_x, card_y = 12, self.height() - card_h - 12
@@ -9898,23 +10270,27 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         sunlit_txt = sunlit_state_label(sel.get("sunlit"),
                                         str(sel.get("obj_type", "")),
                                         sel.get("sunlit_status"))
-        if sunlit_txt == "受晒":
-            painter.setPen(ink)
-        elif sunlit_txt.startswith("未知") or sunlit_txt == "—":
-            painter.setPen(dim)
-        else:                        # 地影 / 半影：警示色
+        optical_txt = optical_visibility_label(
+            sel.get("optical_visible"), str(sel.get("obj_type", "")))
+        display_txt = (f"{sunlit_txt} · {optical_txt}"
+                       if sel.get("obj_type") == "satellite" else sunlit_txt)
+        if optical_txt == "不可见" or sunlit_txt == "地影":
             painter.setPen(self._colors["warning"])
-        painter.drawText(card_x + 52, y, sunlit_txt)
+        elif optical_txt.startswith("未知") or sunlit_txt.startswith("未知") \
+                or sunlit_txt == "—":
+            painter.setPen(dim)
+        else:
+            painter.setPen(ink)
+        painter.drawText(card_x + 52, y, display_txt)
 
-        # 图层诚实空态（复用状态卡既有状态位，不另起浮层）：
-        # 本视图没有银河亮度数据，如实说「无数据·不提供」，不画装饰性光带。
+        # 银河状态与署名：默认关闭；资产损坏时明确不可用，不静默降级成假图层。
         y += 18
         painter.setFont(self._font)
         painter.setPen(label_col)
         painter.drawText(card_x + 12, y, "银河")
         painter.setFont(self._gnss_label_font)
         painter.setPen(dim)
-        painter.drawText(card_x + 52, y, GALAXY_LAYER_NOTE)
+        painter.drawText(card_x + 52, y, self._galaxy_layer_status())
 
         # 全天星表：本帧实际绘制条数 + 极限星等；被 max_count 截断时
         # 如实写「已按上限显示 N / 可用 M」，不静默少画。星表缺失/白天
@@ -9936,6 +10312,19 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         else:
             painter.setPen(ink)
         painter.drawText(card_x + 52, y, star_txt)
+
+        if self._dso_profile == "full":
+            y += 18
+            painter.setFont(self._font)
+            painter.setPen(label_col)
+            painter.drawText(card_x + 12, y, "深空")
+            painter.setFont(self._gnss_label_font)
+            selection = self._dso_selection
+            if self._dso_error or (selection is not None and selection.omitted):
+                painter.setPen(self._colors["warning"])
+            else:
+                painter.setPen(ink)
+            painter.drawText(card_x + 52, y, self._dso_status_text())
 
         # 星表署名：从 npz meta 读 source/source_license（H-9）。
         # 读不到就写「来源不可用/不完整」，不写死一个看起来可信的字符串。
@@ -9997,7 +10386,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             track_x = card_x + card_w - 7.0
             track_y = card_y + 5.0
             track_h = card_h - 10.0
-            thumb_h = max(20.0, track_h * card_h / float(self.INFO_CARD_H))
+            thumb_h = max(20.0, track_h * card_h / self._status_card_height())
             travel = track_h - thumb_h
             frac = self._status_card_scroll / max_scroll
             thumb_y = track_y + travel * frac
@@ -10017,7 +10406,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     # ------------------------------------------------------------------ 状态卡滚动
     def _status_card_max_scroll(self) -> float:
         """状态卡可滚动距离 = 内容高 - 可视高；不超高时为 0。"""
-        return max(0.0, float(self.INFO_CARD_H)
+        return max(0.0, self._status_card_height()
                    - float(self._status_card_view_h))
 
     def _scroll_status_card(self, dy: float) -> bool:
@@ -11274,6 +11663,7 @@ class SatelliteTracker:
                 # 已由 sat_illumination 圆锥模型算出），本视图不二次计算几何。
                 sunlit=state.get("sunlit"),
                 sunlit_status=state.get("sunlit_status"),
+                optical_visible=state.get("optical_visible"),
                 boundary_uncertainty_s=state.get("boundary_uncertainty_s"),
                 # 全精度径向速度（km/s）：多普勒读字段，不从文案正则抠
                 range_rate_kms=range_rate,

@@ -28,7 +28,7 @@ from mbdsdr_ai.position_service import (  # noqa: E402
 from mbdsdr_ai.spacetime_features import (  # noqa: E402
     FeatureCollection, upsert_position_report)
 
-LAT, LON = 39.9, 116.4
+LAT, LON = 10.0, 20.0
 
 
 def _make_pos_frame(odd: bool, clat: int, clon: int) -> bytes:

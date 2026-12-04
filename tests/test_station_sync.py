@@ -76,7 +76,7 @@ def test_out_of_range_is_rejected(tmp_path, lat, lon):
 
 def test_non_numeric_is_rejected(tmp_path):
     gui = str(tmp_path / "gui_config.json")
-    _write(gui, {"observer_lat": "北京", "observer_lon": "东经"})
+    _write(gui, {"observer_lat": "示例城市", "observer_lon": "东经"})
     assert ss.read_gui_site(gui) is None
 
 

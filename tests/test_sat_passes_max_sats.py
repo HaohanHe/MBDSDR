@@ -19,7 +19,7 @@ from mbdsdr_ai.sat_passes import (  # noqa: E402
     GroundStation, SatellitePass, predict_upcoming_passes,
 )
 
-STATION = GroundStation(lat_deg=43.9, lon_deg=125.3, alt_m=50.0)
+STATION = GroundStation(lat_deg=10.0, lon_deg=20.0, alt_m=50.0)
 
 
 def _tle(title, norad):

@@ -44,7 +44,7 @@ def test_anomaly_detection_impossible_altitude():
 
 def test_anomaly_detection_aprs_missing_callsign():
     s = BackgroundScheduler(clock=lambda: 1000.0)
-    s.register(BackgroundDecoder("aprs", 144.8e6, decode_fn=lambda: {"lat": 39.9, "lon": 116.4}))
+    s.register(BackgroundDecoder("aprs", 144.8e6, decode_fn=lambda: {"lat": 10.0, "lon": 20.0}))
     results = s.run_once()
     assert results[0].anomaly is not None
     assert "callsign" in results[0].anomaly

@@ -34,7 +34,7 @@ SIRIUS_PMDEC_MAS = -1223.08    # Simbad μδ
 YEAR_JD = pm.JULIAN_YEAR_DAYS
 
 # 固定站址/时刻：Sirius 在该时点高度约 33°，避免地平门/折射细节干扰。
-STATION = GroundStation(116.0, 40.0, 0.0, "test")
+STATION = GroundStation(117.575, 40.39417, 0.0, "test")
 JD = 2461043.1666667
 
 

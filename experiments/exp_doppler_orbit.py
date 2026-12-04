@@ -33,7 +33,7 @@ result / status）。
 
     python experiments/exp_doppler_orbit.py --iq rec.cf32 --fs 48000 \
         --f0 435e6 --t0 1222351200 --tle-file iss.tle \
-        --lat 39.9 --lon 116.4 --alt 50
+        --lat 10.0 --lon 20.0 --alt 50
 """
 from __future__ import annotations
 

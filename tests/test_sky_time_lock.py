@@ -44,14 +44,14 @@ from tle_samples import ISS_TLE, NOAA19_TLE  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from mbdsdr_ai import orbit  # noqa: E402
 
-# 测试锚点站址（SGP4 地面站夹具坐标，不代表任何个人位置）
-LAT, LON = 43.9, 125.3
+# 公开兴隆站址（SGP4 地面站几何夹具，避免个人位置）
+LAT, LON = 40.39417, 117.575
 ISS = "ISS (ZARYA)"
 NOAA19 = "NOAA 19"
 LINE1_ISS, LINE2_ISS = ISS_TLE
 LINE1_N19, LINE2_N19 = NOAA19_TLE
 
-# 与快转用例同一锚点：ISS 仰角≈55°，t0+220s 内始终 >9°
+# 与快转用例同一锚点：ISS 仰角约 26°，t0+220s 内仍 >0°
 UNIX = 1790532300.0
 
 RATES = [(60.0, 2), (300.0, 2), (1800.0, 2)]

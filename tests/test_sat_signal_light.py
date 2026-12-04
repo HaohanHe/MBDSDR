@@ -55,7 +55,7 @@ class TestSatSignalLight:
     def _view_with_sat(self):
         v = RFSkyView()
         v.resize(600, 600)
-        v._observer = {"lat": 40.0, "lon": 116.0, "alt_m": 0.0}
+        v._observer = {"lat": 10.0, "lon": 20.0, "alt_m": 0.0}
         v.set_objects([SkyObject("NOAA-19", 30.0, 50.0,
                                  obj_type="satellite")])
         return v

@@ -67,7 +67,7 @@ def _sat_context(**overrides):
         "pass_rise_utc": "2026-11-04T10:00:00Z",
         "pass_set_utc": "2026-11-04T10:14:00Z",
         "tle_epoch": "2026-11-03T12:00:00Z",
-        "observer": "40.0000,116.0000",
+        "observer": "10.0000,20.0000",
     }
     base.update(overrides)
     return base

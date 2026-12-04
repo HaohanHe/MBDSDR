@@ -24,6 +24,9 @@
 # 沉浸天球贴图（等距柱状星空，随包分发的数据资产，不是截图）
 !spatial/app/src/main/assets/sky/*.png
 
+# 桌面银河全景（有单独署名授权的随包数据资产，不是截图）
+!mbdsdr_ai/data/milkyway_mellinger_2048x1024.png
+
 # 重复投板包目录（源文件在 ai-sdr-mini-kicad/）
 ai-sdr-mini-原理图PCB-v0.7.1-投板包/
 

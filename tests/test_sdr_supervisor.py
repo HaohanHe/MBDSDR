@@ -179,7 +179,7 @@ def test_runtime_snapshot_has_reconnect_without_touching_connected(tmp_path):
     assert snap["connected"] is False
     assert snap["reconnect"]["enabled"] is True
     assert snap["reconnect"]["attempts"] == 0
-    assert snap["reconnect"]["max_attempts"] == 5
+    assert snap["reconnect"]["max_attempts"] == 6
 
     # 关闭后 enabled 回落，connected 语义不受影响
     closed = ctrl.disable_sdr_autoreconnect()

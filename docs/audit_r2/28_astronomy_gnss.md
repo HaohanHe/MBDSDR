@@ -13,7 +13,7 @@
 - `gnss_monitor.py` 名不副实：它**不是 GNSS 接收机监测**，而是 **L 频段干扰频谱监视**；没有 NMEA 解析、没有卫星状态、没有伪距/载波相位、**没有 PPP/RTK 算法**。真实的 NMEA RMC 解析器在 `new_spacetime.py:151`。
 - **PPP-RTK 融合只是一个枚举标签**（`PNTSource.PPP_RTK`），`PNTFusionEngine._fuse()` 本质是对已经解算好的 (lat, lon) 做逆方差加权平均，没有 RTCM、没有 SP3/CLK 精密星历、没有整周模糊度固定、没有 EKF。
 - **"实验室绿、真机红"已坐实**：`sdr_tools.py:4633/4681` 的 GNSS 监测调用方全部喂合成 `np.random.randn` IQ + 固定 3–5 kHz 注入 CW，从不走 `backend.read_samples()`。
-- **真实位置来源 = 硬编码字符串**：`sdr_tools.py:3457` `_get_gps()` 直接返回 `"43.82°N, 125.32°E, 海拔 250m, 12 星, HDOP 0.8"`，gnss_monitor 不提供任何位置。
+- **真实位置来源 = 硬编码字符串**：`sdr_tools.py:3457` `_get_gps()` 直接返回 `"10.0°N, 20.0°E, 海拔 250m, 12 星, HDOP 0.8"`，gnss_monitor 不提供任何位置。
 
 ---
 
@@ -174,11 +174,11 @@ alt_approx = 45.0  # 占位值
 - `sdr_tools.py:3457-3458`：
   ```python
   def _get_gps(mgr):
-      return "GPS 定位（需自研 ai-sdr Mini 设备连接）\n当前为模拟后端，实际数据需连接 ATGM336H 模块\n模拟数据: 43.82°N, 125.32°E, 海拔 250m, 12 星, HDOP 0.8"
+      return "GPS 定位（需自研 ai-sdr Mini 设备连接）\n当前为模拟后端，实际数据需连接 ATGM336H 模块\n模拟数据: 10.0°N, 20.0°E, 海拔 250m, 12 星, HDOP 0.8"
   ```
 - **确认：这是硬编码字符串，不读串口、不解析 NMEA。** 全仓搜 `ATGM336H` 只在 `agent.py:1780` 的工具描述和 `pose.py:11` 的注释里出现，没有驱动。
 - `gnss_monitor.py` 本身**不输出位置**（它是干扰监视），所以"gnss_monitor 能否提供真实位置"答案是：**它根本不打算提供**。项目里唯一的位置来源就是这个硬编码字符串 + `new_spacetime.PNTFusionEngine` 由 LLM/工具调用手填的 (lat, lon)。
-- 测试里 `Observer(latitude_deg=43.88, longitude_deg=125.32, height_m=250)`（`tests/test_full_integration.py:752`）和硬编码 GPS 坐标高度重合——整个项目被锚定在示例坐标，其他地点未经验证。
+- 测试里 `Observer(latitude_deg=10.0, longitude_deg=20.0, height_m=250)`（`tests/test_full_integration.py:752`）和硬编码 GPS 坐标高度重合——整个项目被锚定在示例坐标，其他地点未经验证。
 
 ---
 

@@ -1,5 +1,12 @@
 # MBDSDR MCP 工具列表
 
+本仓有两条 Python stdio 入口，不能把工具数量或参数名混为一谈：
+
+| 入口 | 工具来源 | 适用场景 |
+|---|---|---|
+| `python -m mbdsdr_ai.core.mcp_server` | 控制器定向静态子集 `MCPToolSet` | 脚本、嵌入式控制器、桌面设备操作 |
+| `mbdsdr-mcp`（源码内 `python mbdsdr_ai_mcp_server.py`） | 完整 `MBDSDRAgent.tool_registry` 镜像 | 外部通用 agent 调用全部 AI 工具 |
+
 `mbdsdr_ai/core/mcp_server.py` 把 `SDRController` 的方法面与已注册的解码 /
 AI-GUI / 客户端等积木统一暴露成标准 MCP 工具（JSON-RPC 2.0 over stdio）。
 工具面随注册增长——数量以运行时 `tools/list` 为准，本页不写死数字：
@@ -29,7 +36,23 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 ## 运行
 
 ```bash
-python -m mbdsdr_ai.core.mcp_server        # stdio MCP 服务器
+python -m mbdsdr_ai.core.mcp_server        # 控制器定向子集
+pip install -e .                           # 安装全量镜像入口（含依赖）
+mbdsdr-mcp                                 # 全量 AI 注册表镜像
+# 源码 checkout 的等价入口：
+python mbdsdr_ai_mcp_server.py
+```
+
+全量镜像的写工具要求外部一次性 `confirm_token`，不是 `arm_manual`；
+令牌由可信外部通道签发。参数校验、deny 单调与审计门控见
+`mbdsdr_ai/core/mcp_server.py::ToolCallGate`。全量镜像不自动连接设备，
+也不会仅因模型给出 `arm_manual: true` 而放行写动作。
+
+四方对账命令同时检查控制器子集与全量镜像，任一未登记差异退出 1：
+
+```bash
+python scripts/tool_surface_audit.py
+python scripts/tool_surface_audit.py --json
 ```
 
 作为库：

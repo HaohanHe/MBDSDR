@@ -98,7 +98,7 @@ def _record(**overrides):
         observation_id="obs-consistency-test",
         started_utc="2026-01-01T00:00:00+00:00",
         time={"source": "system", "precision": "本机时钟（未授时）"},
-        site={"source": "gnss", "lat_deg": 43.79, "lon_deg": 126.63,
+        site={"source": "gnss", "lat_deg": 10.0, "lon_deg": 20.0,
               "alt_m": None},
         tuning={"center_freq_hz": _FREQ, "sample_rate_hz": _RATE,
                 "gain_db": 30.0},

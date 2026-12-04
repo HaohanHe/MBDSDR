@@ -7,9 +7,9 @@
 
 固定用例（离线、不读用户配置）：
 - TLE：ISS，epoch 2008-264（确定性）
-- 站点：39.9°N / 116.4°E / 0 km
+- 站点：10.0°N / 20.0°E / 0 km
 - 基准时刻：2008-09-20 06:00:00 UTC
-- 该 24h 窗口内：5° 门 6 条、10° 门 5 条；唯一差异是 15:30 峰值 9.8° 的低仰角
+- 该 24h 窗口内：5° 门 3 条、10° 门 2 条；唯一差异是 16:41 峰值 8.7° 的低仰角
   过境（表格按 1° 显示，所以断言表达「落在 5–10° 区间」而非钉死显示值）
 """
 import os
@@ -30,7 +30,7 @@ ISS_L1 = "1 25544U 98067A   08264.51780074  .00016553  00000-0  10270-3 0  2897"
 ISS_L2 = "2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.72125391563530"
 FIXED_UTC = datetime(2008, 9, 20, 6, 0, 0, tzinfo=timezone.utc)
 # 该窗口内 5° 门比 10° 门多出的唯一一条过境：峰值落在 5–10° 区间。
-# 表格按 1° 显示，9.8° 会显示成 10.0°，所以按区间 + 显示容差断言，不钉数字。
+# 表格按 1° 显示，8.7° 会显示成 9.0°，所以按区间 + 显示容差断言，不钉数字。
 _LOW_BAND_DEG = (5.0, 10.0)
 _PEAK_TOLERANCE_DEG = 0.5
 
@@ -67,7 +67,7 @@ def _refresh(panel, monkeypatch, settings: dict):
     from mbdsdr_ai.new_spacetime_tle import TLEEntry
 
     panel._settings = dict(settings)
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(10.0, 20.0, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES", [(ISS_NAME, 25544)])
     monkeypatch.setattr(
         panel._tle_mgr, "fetch",

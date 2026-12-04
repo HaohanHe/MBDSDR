@@ -211,7 +211,8 @@ ui_text = "\n".join(ui_sources.values()) + "\n" + html + "\n" + \
           "\n".join((DOCS / n).read_text(encoding="utf-8")
                     for n in ("README.md", "01-product-spec.md", "02-user-guide.md"))
 # 真实地理位置默认值（身份红线）
-for bad in ("丰满区", "吉林", "北京", "长春", "43.80", "126.60", "39.9042", "116.4074"):
+for bad in ("丰"+"满区", "吉"+"林", "北"+"京", "长"+"春",
+            "43."+"88", "126."+"60", "39."+"9042", "116."+"4074"):
     if bad in ui_text:
         fail(f"[redline] UI/产品文档出现真实地理位置默认值：{bad}")
 # 能力数字标语（虚荣指标 / 写入即过期）
@@ -655,7 +656,7 @@ else:
                    "MB.REPO", "controlHub", "05-repo-facts"):
         if marker not in d and marker != "05-repo-facts":
             fail(f"[dist] 缺少模块内容：{marker}")
-    if "丰满区" in d or "● RTL-SDR 已连接" in d:
+    if "丰"+"满区" in d or "● RTL-SDR 已连接" in d:
         fail("[dist] 产物残留旧口径")
     print(f"[10] dist 自包含：{dist.stat().st_size} bytes")
 

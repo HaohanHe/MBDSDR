@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MBDSDR · 只读远程天空</title>
+<style>
+  :root{color-scheme:dark;--bg:#05080f;--panel:rgba(15,20,30,.92);--line:rgba(255,255,255,.13);--txt:#eef2f8;--muted:#8f9bad;--accent:#7aa7ff;--warn:#ffcc66;--err:#ff7b7b}
+  *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+  button,input{font:inherit}button{cursor:pointer}
+  #app{display:grid;grid-template-columns:minmax(0,1fr) 320px;height:100%}
+  #skyWrap{position:relative;min-width:0;background:radial-gradient(circle at 50% 45%,#101a2b,#05080f 70%)}
+  #sky{display:block;width:100%;height:100%;cursor:crosshair}
+  #overlay{position:absolute;left:18px;top:16px;pointer-events:none;text-shadow:0 2px 8px #000}
+  #overlay h1{margin:0;font-size:16px;letter-spacing:.12em}#overlay p{margin:4px 0 0;color:var(--muted);font-size:12px}
+  #message{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);max-width:80%;padding:9px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--muted);font-size:12px;text-align:center}
+  #message.error{border-color:rgba(255,123,123,.5);color:var(--err)}#message.warn{color:var(--warn)}
+  aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:18px}
+  h2{margin:0 0 12px;font-size:13px;letter-spacing:.12em;color:var(--muted);font-weight:600}
+  label{display:block;margin:10px 0 5px;color:var(--muted);font-size:12px}
+  input[type=url],input[type=password]{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#0b1019;color:var(--txt);outline:none}
+  input:focus{border-color:var(--accent)}
+  .row{display:flex;gap:8px;margin-top:12px}.row button{flex:1;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#182131;color:var(--txt)}
+  .row button.primary{background:#274b93;border-color:#416cbd}.row button:disabled{opacity:.45;cursor:default}
+  .check{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--muted);font-size:12px}.check input{accent-color:var(--accent)}
+  section{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+  .kv{display:grid;grid-template-columns:88px 1fr;gap:6px 10px;font-size:12px}.kv dt{color:var(--muted)}.kv dd{margin:0;word-break:break-word}
+  .pill{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:99px;font-size:11px}.pill.ok{color:#b9d4ff;border-color:#416cbd}.pill.bad{color:var(--err);border-color:rgba(255,123,123,.5)}.pill.unknown{color:var(--warn)}
+  #objectList{display:grid;gap:6px}.object{padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:#0b1019;font-size:12px}.object b{display:block;font-weight:600}.object span{color:var(--muted)}
+  .note{color:var(--muted);font-size:11px;line-height:1.7}.empty{color:var(--muted);font-size:12px;padding:10px 0}
+  @media(max-width:820px){#app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}aside{max-height:42vh;border-left:0;border-top:1px solid var(--line)}#overlay h1{font-size:13px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <main id="skyWrap">
+    <canvas id="sky" aria-label="桌面当前天空只读视图"></canvas>
+    <div id="overlay"><h1>MBDSDR · 只读远程天空</h1><p id="viewMeta">尚未连接</p></div>
+    <div id="message">输入桌面网关地址与配对 token 后连接。</div>
+  </main>
+  <aside>
+    <h2>连接</h2>
+    <form id="connectForm">
+      <label for="baseUrl">桌面网关地址</label>
+      <input id="baseUrl" type="url" placeholder="http://192.168.1.20:8771/" autocomplete="url" required>
+      <label for="token">设备配对 token</label>
+      <input id="token" type="password" placeholder="在桌面「多设备网关」配对获得" autocomplete="off" required>
+      <div class="row"><button class="primary" id="connectBtn" type="submit">连接</button><button id="disconnectBtn" type="button">断开</button></div>
+      <label class="check"><input id="autoRefresh" type="checkbox" checked> 每 3 秒刷新</label>
+    </form>
+    <p class="note">token 仅保存在当前标签页的 sessionStorage，不写入 URL、不上传录音。本页只发 GET 请求，没有调谐、发射、录制或改站址入口。</p>
+    <section>
+      <h2>桌面状态</h2>
+      <dl class="kv" id="status"><dt>连接</dt><dd>未连接</dd></dl>
+    </section>
+    <section>
+      <h2>当前视图</h2>
+      <dl class="kv" id="viewInfo"><dt>快照</dt><dd>—</dd></dl>
+    </section>
+    <section>
+      <h2>射频目标</h2>
+      <div id="objectList"><div class="empty">暂无快照</div></div>
+    </section>
+  </aside>
+</div>
+<noscript>此只读天空视图需要启用 JavaScript。</noscript>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const canvas = $("sky"), ctx = canvas.getContext("2d");
+  let base = "", token = "", timer = null, busy = false, snapshot = null, status = null, lastError = "";
+
+  function message(text, kind){
+    $("message").textContent = text || "";
+    $("message").className = kind || "";
+  }
+  function setStatus(rows){
+    $("status").replaceChildren();
+    rows.forEach(([k,v,cls])=>{
+      const dt=document.createElement("dt"), dd=document.createElement("dd");
+      dt.textContent=k; dd.textContent=v; if(cls) dd.className=cls;
+      $("status").append(dt,dd);
+    });
+  }
+  function pill(value, okText, badText, unknownText){
+    if(value === true) return [okText,"pill ok"];
+    if(value === false) return [badText,"pill bad"];
+    return [unknownText || "未知","pill unknown"];
+  }
+  function renderStatus(){
+    if(!status){setStatus([["连接","未连接"]]);return;}
+    const sdr=status.sdr||{}, gnss=status.gnss||{};
+    const sdrState=sdr.connected ? (sdr.stalled ? "已连接 · 数据 stalled" : "已连接") : "未连接";
+    const fix=gnss.fix;
+    const gnssState=gnss.connected ? (fix ? `已连接 · fix ${fix}` : "已连接 · 无 fix") : "未连接";
+    const rows=[["权威端",status.authority||"—"],["SDR",sdrState,sdr.connected&&!sdr.stalled?"pill ok":"pill unknown"],["GNSS",gnssState,gnss.connected&&fix?"pill ok":"pill unknown"]];
+    if(sdr.device) rows.push(["设备",sdr.device]);
+    if(gnss.satellites !== undefined) rows.push(["卫星数",String(gnss.satellites)]);
+    if(gnss.hdop !== undefined && gnss.hdop !== null) rows.push(["HDOP",String(gnss.hdop)]);
+    if(Array.isArray(status.missing) && status.missing.length) rows.push(["缺项",status.missing.join("；")]);
+    setStatus(rows);
+  }
+  function renderViewInfo(){
+    if(!snapshot){$("viewInfo").innerHTML="<dt>快照</dt><dd>—</dd>";return;}
+    const v=snapshot.view||{}, at=snapshot.at_unix ? new Date(snapshot.at_unix*1000).toISOString() : "—";
+    const rows=[["UTC",at],["方位",`${Number(v.center_az).toFixed(2)}°`],["高度",`${Number(v.center_alt).toFixed(2)}°`],["视场",`${Number(v.fov_deg).toFixed(2)}°`],["星数",String((snapshot.stars||[]).length)],["快照年龄",`${Number(snapshot.age_s||0).toFixed(1)} s`]];
+    if(snapshot.stale) rows.push(["状态","陈旧快照","pill unknown"]);
+    $("viewInfo").replaceChildren();
+    rows.forEach(([k,v,cls])=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=k;dd.textContent=v;if(cls)dd.className=cls;$("viewInfo").append(dt,dd);});
+    $("viewMeta").textContent=`${at} · AZ ${Number(v.center_az).toFixed(1)}° · ALT ${Number(v.center_alt).toFixed(1)}° · FOV ${Number(v.fov_deg).toFixed(1)}°`;
+  }
+  function renderObjects(){
+    const rows=(snapshot&&snapshot.objects)||[];
+    $("objectList").replaceChildren();
+    if(!rows.length){const e=document.createElement("div");e.className="empty";e.textContent="当前快照没有地平以上射频目标";$("objectList").append(e);return;}
+    rows.slice(0,80).forEach(o=>{
+      const box=document.createElement("div");box.className="object";
+      const b=document.createElement("b");b.textContent=o.name||"未命名目标";
+      const s=document.createElement("span");
+      const f=o.frequency_hz ? ` · ${(o.frequency_hz/1e6).toFixed(6)} MHz` : "";
+      const optical=o.optical_visible===true?" · 光学可见":o.optical_visible===false?" · 光学不可见":" · 光学未知";
+      s.textContent=`${o.type} · AZ ${Number(o.az_deg).toFixed(1)}° · ALT ${Number(o.alt_deg).toFixed(1)}°${f}${optical}`;
+      box.append(b,s);$("objectList").append(box);
+    });
+  }
+  const rad=d=>d*Math.PI/180, deg=d=>d*180/Math.PI;
+  function project(az,alt,view,w,h){
+    const caz=rad(view.center_az), cal=rad(view.center_alt), a=rad(az), b=rad(alt);
+    const cosd=Math.max(-1,Math.min(1,Math.sin(cal)*Math.sin(b)+Math.cos(cal)*Math.cos(b)*Math.cos(a-caz)));
+    const dist=Math.acos(cosd), radius=dist/(rad(Math.max(1,view.fov_deg))/2)*Math.min(w,h)/2;
+    if(!Number.isFinite(radius)||radius>Math.min(w,h)*.72) return null;
+    const bearing=Math.atan2(Math.sin(a-caz)*Math.cos(b),Math.cos(cal)*Math.sin(b)-Math.sin(cal)*Math.cos(b)*Math.cos(a-caz));
+    return {x:w/2+Math.sin(bearing)*radius,y:h/2-Math.cos(bearing)*radius};
+  }
+  function resize(){
+    const r=canvas.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+    canvas.width=Math.max(1,Math.round(r.width*dpr));canvas.height=Math.max(1,Math.round(r.height*dpr));
+    ctx.setTransform(dpr,0,0,dpr,0,0);draw();
+  }
+  function line(points){ctx.beginPath();let started=false;for(const p of points){if(!p){started=false;continue;}if(!started){ctx.moveTo(p.x,p.y);started=true;}else ctx.lineTo(p.x,p.y);}ctx.stroke();}
+  function drawGrid(view,w,h){
+    ctx.lineWidth=1;ctx.strokeStyle="rgba(140,165,205,.16)";
+    for(const alt of [-60,-30,0,30,60]){const pts=[];for(let az=0;az<=360;az+=2)pts.push(project(az,alt,view,w,h));line(pts);}
+    ctx.strokeStyle="rgba(140,165,205,.10)";
+    for(let az=0;az<360;az+=30){const pts=[];for(let alt=-80;alt<=90;alt+=2)pts.push(project(az,alt,view,w,h));line(pts);}
+    ctx.strokeStyle="rgba(122,167,255,.5)";const horizon=[];for(let az=0;az<=360;az+=2)horizon.push(project(az,0,view,w,h));line(horizon);
+  }
+  function draw(){
+    const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
+    ctx.clearRect(0,0,w,h);
+    if(!snapshot){ctx.fillStyle="rgba(143,155,173,.7)";ctx.font="14px system-ui";ctx.textAlign="center";ctx.fillText("连接后显示桌面当前天空",w/2,h/2);return;}
+    const view=snapshot.view;drawGrid(view,w,h);
+    for(const s of snapshot.stars||[]){
+      const p=project(s.az_deg,s.alt_deg,view,w,h);if(!p)continue;
+      const mag=Number(s.mag), r=Number.isFinite(mag)?Math.max(.45,Math.min(3.2,2.7-(mag-1)*.28)):1.1;
+      ctx.fillStyle=`rgba(235,242,255,${Number.isFinite(mag)?Math.max(.35,Math.min(1,1.15-(mag-1)*.09)):.7})`;
+      ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();
+      if(s.name&&mag<3.5){ctx.font="11px system-ui";ctx.textAlign="left";ctx.fillStyle="rgba(210,222,242,.78)";ctx.fillText(s.name,p.x+r+3,p.y+3);}
+    }
+    const colors={sun:"#ffd66b",moon:"#d9e2ef",planet:"#9fc4ff",satellite:"#7fffd4",signal:"#ffb36b",interferer:"#ff7b7b",custom:"#c7b3ff"};
+    const bodies=[...(snapshot.bodies||[]),...(snapshot.objects||[])];
+    bodies.forEach(o=>{
+      const p=project(o.az_deg,o.alt_deg,view,w,h);if(!p)return;
+      const color=colors[o.type]||colors.custom;ctx.fillStyle=color;ctx.strokeStyle=color;ctx.lineWidth=1.2;
+      if(o.type==="satellite"){ctx.beginPath();ctx.moveTo(p.x,p.y-5);ctx.lineTo(p.x+5,p.y);ctx.lineTo(p.x,p.y+5);ctx.lineTo(p.x-5,p.y);ctx.closePath();ctx.fill();}
+      else{ctx.beginPath();ctx.arc(p.x,p.y,o.type==="sun"||o.type==="moon"?4:3,0,Math.PI*2);ctx.fill();}
+      ctx.font="12px system-ui";ctx.textAlign="left";ctx.fillStyle=color;ctx.fillText(o.name||o.type,p.x+7,p.y-6);
+    });
+  }
+  async function getJson(path){
+    const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),8000);
+    try{
+      const response=await fetch(base.replace(/\/+$/,"")+path,{method:"GET",headers:{Authorization:`Bearer ${token}`},signal:controller.signal,cache:"no-store"});
+      const text=await response.text();let data;try{data=JSON.parse(text);}catch(_){throw new Error(`网关返回非 JSON（HTTP ${response.status}）`);}
+      if(!response.ok)throw new Error(data.reason||data.error||`HTTP ${response.status}`);
+      return data;
+    }finally{clearTimeout(timeout);}
+  }
+  async function refresh(){
+    if(!base||!token||busy)return;busy=true;$("connectBtn").disabled=true;
+    try{
+      const [sky,st]=await Promise.all([getJson("/sky"),getJson("/status")]);
+      if(sky.ok!==true)throw new Error(sky.reason||"天空快照不可用");
+      snapshot=sky;status=st;lastError="";renderStatus();renderViewInfo();renderObjects();draw();
+      message(sky.stale?"连接成功；当前显示陈旧快照，等待桌面刷新。":"只读连接成功 · 每 3 秒自动刷新",sky.stale?"warn":"");
+    }catch(err){
+      lastError=String(err.message||err);
+      if(snapshot){message(`连接失败：${lastError}；继续显示上次快照`,"error");}
+      else{message(`连接失败：${lastError}`,"error");setStatus([["连接","失败","pill bad"],["原因",lastError]]);}
+    }finally{busy=false;$("connectBtn").disabled=false;}
+  }
+  function startTimer(){stopTimer();if($("autoRefresh").checked)timer=setInterval(refresh,3000);}
+  function stopTimer(){if(timer){clearInterval(timer);timer=null;}}
+  function disconnect(){stopTimer();base="";token="";snapshot=null;status=null;sessionStorage.removeItem("mbdsdr.remote.base");sessionStorage.removeItem("mbdsdr.remote.token");$("token").value="";renderStatus();renderViewInfo();renderObjects();draw();message("已断开；token 已从当前标签页清除。");}
+  $("connectForm").addEventListener("submit",e=>{
+    e.preventDefault();let url;try{url=new URL($("baseUrl").value.trim());if(!["http:","https:"].includes(url.protocol))throw new Error("only http(s)");}catch(_){message("网关地址必须是有效的 http(s) URL","error");return;}
+    token=$("token").value.trim();if(!token){message("请输入设备配对 token","error");return;}
+    base=url.href;sessionStorage.setItem("mbdsdr.remote.base",base);sessionStorage.setItem("mbdsdr.remote.token",token);refresh().then(startTimer);
+  });
+  $("disconnectBtn").addEventListener("click",disconnect);
+  $("autoRefresh").addEventListener("change",startTimer);
+  window.addEventListener("resize",resize);
+  const savedBase=sessionStorage.getItem("mbdsdr.remote.base"),savedToken=sessionStorage.getItem("mbdsdr.remote.token");
+  if(savedBase)$("baseUrl").value=savedBase;if(savedToken)$("token").value=savedToken;
+  resize();draw();
+})();
+</script>
+</body>
+</html>

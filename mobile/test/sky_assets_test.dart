@@ -17,12 +17,16 @@ void main() {
       asterismsJson: File(kAsterismsAssetPath).readAsStringSync(),
       license: File(kSkyLicenseAssetPath).readAsStringSync(),
       dsoJson: File(kDsoAssetPath).readAsStringSync(),
+      milkywayJson: File(kMilkyWayAssetPath).readAsStringSync(),
     );
     expect(assets.stars.length, greaterThan(1000), reason: '星表条数太少，可能是半份');
     expect(assets.catalog.asterisms, isNotEmpty);
     expect(assets.dsos, hasLength(117));
     expect(assets.dsoError, isEmpty);
     expect(assets.dsoCatalog?.get('M31')?.displayName, '仙女座星系');
+    expect(assets.milkyway, hasLength(6000));
+    expect(assets.milkywayError, isEmpty);
+    expect(assets.license, contains('Axel Mellinger'));
     expect(assets.license, contains('OpenNGC'));
     expect(assets.license.trim(), isNotEmpty);
     expect(assets.isEmpty, isFalse);
@@ -79,11 +83,49 @@ void main() {
     expect(broken.dsoError, contains('JSON'));
   });
 
+  test('银河点云缺失/损坏只记 milkywayError，不拖垮星点', () {
+    final Uint8List stars = File(kStarsAssetPath).readAsBytesSync();
+    final String catalog = File(kAsterismsAssetPath).readAsStringSync();
+    final missing = SkyAssets.fromBytes(
+      starsBytes: stars,
+      asterismsJson: catalog,
+      license: 'x',
+    );
+    expect(missing.milkyway, isEmpty);
+    expect(missing.milkywayError, contains('milkyway.json'));
+
+    for (final String raw in <String>[
+      '{bad json',
+      '{"meta":{"schema":"wrong"},"points":[]}',
+      '{"meta":{"schema":"mbdsdr.mobile_milkyway_points.v1"},"points":[[0,0,2]]}',
+      '{"meta":{"schema":"mbdsdr.mobile_milkyway_points.v1"},"points":[[360,0,0]]}',
+      '{"meta":{"schema":"mbdsdr.mobile_milkyway_points.v1"},"points":[[0,-91,0]]}',
+      '{"meta":{"schema":"mbdsdr.mobile_milkyway_points.v1"},"points":[[0,0,-0.1]]}',
+      '{"meta":{"schema":"mbdsdr.mobile_milkyway_points.v1"},"points":[[0,0]]}',
+      '{"meta":{"schema":"mbdsdr.mobile_milkyway_points.v1"},"points":[[null,0,1]]}',
+      '{"meta":{"schema":"mbdsdr.mobile_milkyway_points.v1"},"points":[]}',
+      '[]',
+    ]) {
+      final SkyAssets broken = SkyAssets.fromBytes(
+        starsBytes: stars,
+        asterismsJson: catalog,
+        license: 'x',
+        milkywayJson: raw,
+      );
+      expect(broken.stars, isNotEmpty);
+      expect(broken.milkyway, isEmpty);
+      expect(broken.milkywayError, isNotEmpty);
+    }
+  });
+
   testWidgets('BundleSkyAssetSource 能读到打包资产（pubspec 已声明）', (WidgetTester tester) async {
     final SkyAssets assets = await const BundleSkyAssetSource().load();
     expect(assets.stars, isNotEmpty);
     expect(assets.catalog.asterisms, isNotEmpty);
     expect(assets.dsos, isNotEmpty);
     expect(assets.dsoError, isEmpty);
+    expect(assets.milkyway, hasLength(6000));
+    expect(assets.milkywayError, isEmpty);
+    expect(assets.license, contains('Axel Mellinger'));
   });
 }

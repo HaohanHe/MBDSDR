@@ -574,17 +574,17 @@ class TestTonight:
 
 
 class TestObservingSites:
-    def test_beijing_nearest_is_shahe_public_base(self, agent):
+    def test_near_xinglong_nearest_is_research_site(self, agent):
         d = _call(agent, "sky_observing_sites",
-                  {"lat_deg": 39.9042, "lon_deg": 116.4074, "limit": 6})
+                  {"lat_deg": 40.0, "lon_deg": 117.0, "limit": 6})
         assert d["ok"] is True
-        assert d["sites"][0]["site_id"] == "shahe-science-base"
-        assert d["sites"][0]["access"] == "public"
-        assert any(s["site_id"] == "xinglong" for s in d["sites"])
+        assert d["sites"][0]["site_id"] == "xinglong"
+        assert d["sites"][0]["access"] == "research"
+        assert any(s["site_id"] == "shahe-science-base" for s in d["sites"])
 
     def test_caveat_separates_research_and_public(self, agent):
         d = _call(agent, "sky_observing_sites",
-                  {"lat_deg": 39.9, "lon_deg": 116.4, "limit": 6})
+                  {"lat_deg": 40.0, "lon_deg": 117.0, "limit": 6})
         assert "不对外开放" in d["caveat"]
         assert "public 不代表随时能进" in d["caveat"]
         kinds = {s["access"] for s in d["sites"]}

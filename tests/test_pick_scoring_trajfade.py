@@ -33,7 +33,7 @@ from desktop.rf_sky_view import RFSkyView, SkyObject, _traj_alpha  # noqa: E402
 def _view() -> RFSkyView:
     v = RFSkyView()
     v.resize(600, 600)
-    v._observer = {"lat": 40.0, "lon": 116.0, "alt_m": 0.0}
+    v._observer = {"lat": 10.0, "lon": 20.0, "alt_m": 0.0}
     return v
 
 

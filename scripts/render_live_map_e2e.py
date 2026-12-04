@@ -33,7 +33,7 @@ from mbdsdr_ai.adsb import (  # noqa: E402
 from mbdsdr_ai.adsb_lite import synthesize_modes_iq  # noqa: E402
 
 #: 中性示例位置（不是真实航班；图上横幅如实标注）。
-LAT, LON = 39.9, 116.4
+LAT, LON = 10.0, 20.0
 T_UNIX = 1763000000.0
 
 ISS_TLE = (

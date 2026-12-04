@@ -72,6 +72,7 @@ __all__ = [
     "evaluate_illumination",
     "evaluate_from_position",
     "evaluate_from_tle",
+    "optical_visibility",
 ]
 
 # ── 状态（渲染层按这三个字符串分支；理由见模块 docstring） ──────────────
@@ -123,6 +124,39 @@ class Illumination:
             "at_unix": self.at_unix,
             "geometry": dict(self.geometry),
         }
+
+
+def optical_visibility(elevation_deg: Any, sunlit: Optional[bool], *,
+                       min_elevation_deg: float = 0.0) -> Optional[bool]:
+    """严格光学可见性三态：仰角达标 **且** 明确受晒才返回 ``True``。
+
+    - 仰角低于门限：``False``（几何上不可见，不需要受晒数据）；
+    - 仰角达标且 ``sunlit is True``：``True``；
+    - 仰角达标且 ``sunlit is False``：``False``（本影）；
+    - 仰角缺失/非有限，或受晒为 ``None``/未知：``None``，不冒充可见。
+
+    半影在 :class:`Illumination` 中本来就是 ``sunlit=None``，因此这里严格
+    保留未知，沿用旧 ``sat_passes`` 二值 helper 的“半影=受晒”语义是不允许的。
+    """
+    try:
+        threshold = float(min_elevation_deg)
+    except (TypeError, ValueError):
+        raise ValueError("min_elevation_deg 必须是有限数字") from None
+    if not math.isfinite(threshold):
+        raise ValueError("min_elevation_deg 必须是有限数字")
+    try:
+        elevation = float(elevation_deg)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(elevation):
+        return None
+    if elevation < threshold:
+        return False
+    if sunlit is True:
+        return True
+    if sunlit is False:
+        return False
+    return None
 
 
 def _finite_vec(v: Sequence[float], label: str, expected_len: int = 3) -> Tuple[float, float, float]:

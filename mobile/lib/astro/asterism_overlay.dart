@@ -71,6 +71,28 @@ class SkyStar {
   bool get hasColor => bv.isFinite;
 }
 
+/// 光学银河的显示强度：民用晨昏（-6°）到日出线性显现，白昼归零。
+///
+/// 这是显示策略而非观测亮度模型；不把它冒充真实能见度预报。
+double milkywayVisibilityFactor(double sunAltitudeDeg) {
+  if (!sunAltitudeDeg.isFinite) {
+    throw ArgumentError('太阳高度必须是有限数值');
+  }
+  return ((0.0 - sunAltitudeDeg) / 6.0).clamp(0.0, 1.0).toDouble();
+}
+
+class MilkyWayPoint {
+  const MilkyWayPoint({
+    required this.raDeg,
+    required this.decDeg,
+    required this.intensity,
+  });
+
+  final double raDeg;
+  final double decDeg;
+  final double intensity;
+}
+
 /// 解析 `stars.bin`。格式错必须抛，不许"尽力而为"地读半份星表。
 ///
 /// 半份星表比没有星表更糟：用户会以为天上就这么多星。
@@ -245,6 +267,8 @@ class OverlayResult {
     required this.starHips,
     required this.jdUt1,
     required this.dsos,
+    this.milkywayScreenPoints = const <ScreenPoint>[],
+    this.milkywayIntensities = const <double>[],
   });
 
   /// 按"视场内成员数"降序——最该被认出来的排前面。
@@ -258,6 +282,10 @@ class OverlayResult {
 
   /// 视场内、地平线上的 DSO 目录符号。
   final List<ProjectedDso> dsos;
+
+  /// 视场内、地平线上的银河点云屏幕位置与强度。
+  final List<ScreenPoint> milkywayScreenPoints;
+  final List<double> milkywayIntensities;
 
   bool get hasAnything => asterisms.isNotEmpty;
 
@@ -277,6 +305,7 @@ class SkyOverlayEngine {
     required this.catalog,
     this.limitMag = 6.5,
     this.dsos = const <DsoObject>[],
+    this.milkyway = const <MilkyWayPoint>[],
   })  : _byHip = {
           for (final s in stars)
             if (s.hip != 0) s.hip: s,
@@ -291,6 +320,9 @@ class SkyOverlayEngine {
 
   /// 只来自打包 DSO 目录；未知字段由解析层保留 null。
   final List<DsoObject> dsos;
+
+  /// 来自授权银河全景的轻量 J2000 点云。
+  final List<MilkyWayPoint> milkyway;
 
   final Map<int, SkyStar> _byHip;
   final DsoOverlayEngine _dsoEngine;
@@ -455,6 +487,23 @@ class SkyOverlayEngine {
       ptHips.add(s.hip);
     }
 
+    final milkywayPoints = <ScreenPoint>[];
+    final milkywayIntensities = <double>[];
+    for (final point in milkyway) {
+      final aa = altAzFromJ2000(
+        raDeg: point.raDeg,
+        decDeg: point.decDeg,
+        latDeg: site.latDeg,
+        lonDeg: site.lonDeg,
+        jdUt1: jdUt1,
+      );
+      if (aa.altDeg <= 0) continue;
+      final p = projectAzAlt(aa.azDeg, aa.altDeg, view);
+      if (p == null || !isOnCanvas(p, view.width, view.height)) continue;
+      milkywayPoints.add(p);
+      milkywayIntensities.add(point.intensity.clamp(0.0, 1.0).toDouble());
+    }
+
     final dsos = _dsoEngine.compute(site: site, jdUt1: jdUt1, view: view);
 
     return OverlayResult(
@@ -463,6 +512,8 @@ class SkyOverlayEngine {
       starHips: ptHips,
       jdUt1: jdUt1,
       dsos: dsos,
+      milkywayScreenPoints: milkywayPoints,
+      milkywayIntensities: milkywayIntensities,
     );
   }
 

@@ -9,6 +9,16 @@
   "navSettings": "Settings",
   "tooltipHelp": "Help",
   "tooltipActivityLog": "Activity log",
+  "tooltipRemoteSky": "Remote sky",
+  "remoteSkyTitle": "Remote sky",
+  "remoteSkyUnpaired": "Desktop gateway is not paired",
+  "remoteSkyUnpairedHint": "Pair in Settings → Multi-device gateway before viewing the desktop sky.",
+  "remoteSkyRefresh": "Refresh remote sky",
+  "remoteSkyLoading": "Loading the desktop sky…",
+  "remoteSkyError": "Remote sky failed",
+  "remoteSkyStale": "Desktop snapshot is stale; waiting for refresh",
+  "remoteSkyNoObjects": "No above-horizon RF targets in the current snapshot",
+  "remoteSkyViewMeta": "Desktop view",
 
   "statusConnected": "rtl_tcp connected",
   "statusConnecting": "Connecting…",
@@ -102,6 +112,16 @@
     }
   },
   "settingsGatewayIndexUnknown": "Stargazing index unknown",
+  "settingsGatewayAstroKnown": "Astronomical weather {detail} (forecast {at}, source {source}, not measured)",
+  "@settingsGatewayAstroKnown": {
+    "description": "Known text/at/source from authoritative tonight.astro; never recomputed on device",
+    "placeholders": {
+      "detail": {"type": "String"},
+      "at": {"type": "String"},
+      "source": {"type": "String"}
+    }
+  },
+  "settingsGatewayAstroUnknown": "Seeing/transparency unknown",
   "settingsGatewayIndexExcellent": "Excellent",
   "settingsGatewayIndexGood": "Good",
   "settingsGatewayIndexFair": "Fair",
@@ -457,5 +477,131 @@
   "chatEmptyMessage": "This is an empty session. Send your first message, or start another one.",
   "chatInputHint": "Type a message…",
   "chatRetry": "Retry",
-  "chatFoldMarker": "〔{count} early turns folded into a placeholder; originals are still above and below, not deleted〕"
+  "chatFoldMarker": "〔{count} early turns folded into a placeholder; originals are still above and below, not deleted〕",
+  "calibrationTitle": "Two-star calibration",
+  "calibrationNorth": "N",
+  "calibrationEast": "E",
+  "calibrationSouth": "S",
+  "calibrationWest": "W",
+  "calibrationSensorError": "Pose sensor read failed: {error}",
+  "@calibrationSensorError": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationLoadFailed": "Sky asset load failed: {error}",
+  "@calibrationLoadFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationNoStationTitle": "No valid station",
+  "calibrationNoStationMessage": "Set a manual station, system location, or USB GNSS first.",
+  "calibrationNoTargetsTitle": "No suitable bright-star pair",
+  "calibrationNoTargetsMessage": "Two stars of magnitude 3 or brighter, at least 20° above the horizon and at least 20° apart are required. Try again at night or from another station.",
+  "calibrationTargetProgress": "Target {current}/{total}: {name}",
+  "@calibrationTargetProgress": {
+    "placeholders": {
+      "current": {"type": "String"},
+      "total": {"type": "String"},
+      "name": {"type": "String"}
+    }
+  },
+  "calibrationTargetGeometry": "Azimuth {az}° · Altitude {alt}°",
+  "@calibrationTargetGeometry": {
+    "placeholders": {
+      "az": {"type": "String"},
+      "alt": {"type": "String"}
+    }
+  },
+  "calibrationWaitOrientation": "Waiting for compass and IMU; no pose is recorded without real sensors.",
+  "calibrationGuidanceAzAligned": "Azimuth aligned",
+  "calibrationGuidanceElAligned": "Altitude aligned",
+  "calibrationGuidanceTurnRight": "Turn right {degrees}°",
+  "@calibrationGuidanceTurnRight": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceTurnLeft": "Turn left {degrees}°",
+  "@calibrationGuidanceTurnLeft": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceLookUp": "Look up {degrees}°",
+  "@calibrationGuidanceLookUp": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceLookDown": "Look down {degrees}°",
+  "@calibrationGuidanceLookDown": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceBelowHorizon": "Target is below the horizon (altitude {alt}°); wait for it to rise",
+  "@calibrationGuidanceBelowHorizon": {
+    "placeholders": {"alt": {"type": "String"}}
+  },
+  "calibrationDeviceName": "Device name",
+  "calibrationDeviceDefault": "My phone",
+  "calibrationFov": "Calibration field of view (degrees)",
+  "calibrationCaptureFirst": "Record first star",
+  "calibrationCaptureSecond": "Record second star and preview",
+  "calibrationPreviewPassed": "Residual preview passed",
+  "calibrationPreviewRejected": "Calibration rejected",
+  "calibrationFailure": "Calibration rejected ({error}). Please collect again.",
+  "@calibrationFailure": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationFovTooSmall": "The field of view must be at least 0.5° to be applied in the sky view",
+  "calibrationOffsets": "Azimuth offset {az}° · Altitude offset {alt}° · Roll zero {roll}°",
+  "@calibrationOffsets": {
+    "placeholders": {
+      "az": {"type": "String"},
+      "alt": {"type": "String"},
+      "roll": {"type": "String"}
+    }
+  },
+  "calibrationSave": "Save profile",
+  "calibrationSaving": "Saving…",
+  "calibrationRestart": "Collect again",
+  "calibrationSensorUnavailable": "Compass or IMU unavailable; no calibration point was recorded",
+  "calibrationTargetTooLow": "Target altitude fell below 20°; please start again",
+  "calibrationSaveFailed": "Save failed; the previous profile was not replaced: {error}",
+  "@calibrationSaveFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationDeleteFailed": "Delete failed; the previous profile is still available: {error}",
+  "@calibrationDeleteFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationExisting": "Existing calibration profile",
+  "calibrationExistingSubtitle": "{device} · verified {time}",
+  "@calibrationExistingSubtitle": {
+    "placeholders": {
+      "device": {"type": "String"},
+      "time": {"type": "String"}
+    }
+  },
+  "calibrationDelete": "Delete",
+  "calibrationCorrupt": "Stored calibration profile is damaged: {error}",
+  "@calibrationCorrupt": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationDisclaimer": "Calibration corrects fixed offsets only; it does not prove compass accuracy. Aim at the star center using the target azimuth and altitude. Roll zero is solved from the two star directions and applied with the live roll reading.",
+  "calibrationNextPair": "Try another pair ({current}/{total})",
+  "@calibrationNextPair": {
+    "placeholders": {
+      "current": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "calibrationSaved": "Calibration saved and applied to the sky view and pose reports",
+  "calibrationSemanticsAvailable": "Target azimuth {targetAz} degrees, altitude {targetAlt} degrees; current azimuth {heading} degrees, altitude {pitch} degrees",
+  "@calibrationSemanticsAvailable": {
+    "placeholders": {
+      "targetAz": {"type": "String"},
+      "targetAlt": {"type": "String"},
+      "heading": {"type": "String"},
+      "pitch": {"type": "String"}
+    }
+  },
+  "calibrationSemanticsUnavailable": "Target azimuth {targetAz} degrees, altitude {targetAlt} degrees; current pose unavailable",
+  "@calibrationSemanticsUnavailable": {
+    "placeholders": {
+      "targetAz": {"type": "String"},
+      "targetAlt": {"type": "String"}
+    }
+  }
 }

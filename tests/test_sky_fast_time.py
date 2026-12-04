@@ -41,15 +41,15 @@ from tle_samples import ISS_TLE, NOAA19_TLE  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from mbdsdr_ai import orbit  # noqa: E402
 
-# 测试锚点站址（SGP4 地面站夹具坐标，不代表任何个人位置）
-LAT, LON = 43.9, 125.3
+# 公开兴隆站址（SGP4 地面站几何夹具，避免个人位置）
+LAT, LON = 40.39417, 117.575
 ISS = "ISS (ZARYA)"
 NOAA19 = "NOAA 19"
 LINE1_ISS, LINE2_ISS = ISS_TLE
 LINE1_N19, LINE2_N19 = NOAA19_TLE
 TLE = {ISS: (LINE1_ISS, LINE2_ISS), NOAA19: (LINE1_N19, LINE2_N19)}
 
-# 探测得到的锚点：ISS 仰角≈55°，且 t0+220s 内始终保持 >9°。
+# 公开站址锚点：ISS 仰角约 26°，t0+220s 内仍 >0°。
 # 三种倍率共用同一锚点，便于比较「单帧位移随倍率放大」。
 _FAST_UNIX = 1790532300.0
 
@@ -145,7 +145,7 @@ class TestFastRateCameraLock:
         # 诚实提示：说清楚「跟不上 → 逐帧直贴」，不静默改手感
         assert "逐帧直贴" in v._camera_notice
         assert f"×{rate:g}" in v._camera_notice
-        # 位移大到直贴也只能按帧跳进时，提示里必须说明（×1800 约 46°/帧）
+        # 位移大到直贴也只能按帧跳进时，提示里必须说明（×1800 约 14.5°/帧）
         if max_step > v.LOCK_FAST_SLIDE_STEP_DEG:
             assert "按帧跳进" in v._camera_notice
 

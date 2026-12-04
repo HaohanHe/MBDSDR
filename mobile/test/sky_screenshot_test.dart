@@ -57,7 +57,7 @@ class _FakeTleClient extends TleClient {
   DateTime? lastUpdated(TleGroup group) => DateTime.utc(2024);
 }
 
-const _station = Station(lat: 39.9, lon: -100.0);
+const _station = Station(lat: 10.0, lon: -20.0);
 
 /// 扫描未来 24h，找一个 ISS 仰角 > 30° 的 UTC 时刻。
 /// TLE 历元为 2008-09-20（08264），须在历元附近评估 SGP4 才有效。

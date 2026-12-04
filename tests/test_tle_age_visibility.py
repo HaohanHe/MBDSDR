@@ -42,7 +42,7 @@ def test_timeline_marks_expired_tle(monkeypatch):
     _pin_engine(fixed)
 
     passes = TimelineEngine().compute_passes(
-        39.9, 116.4, 0.0, [(ISS_NAME, ISS_L1, ISS_L2)],
+        10.0, 20.0, 0.0, [(ISS_NAME, ISS_L1, ISS_L2)],
         hours_ahead=24, min_elevation=10.0, step_sec=60.0,
     )
     assert passes, "固定夹具应有可见过境"
@@ -63,7 +63,7 @@ def test_timeline_does_not_flag_fresh_tle(monkeypatch):
     _pin_engine(fixed)
 
     passes = TimelineEngine().compute_passes(
-        39.9, 116.4, 0.0, [(ISS_NAME, ISS_L1, ISS_L2)],
+        10.0, 20.0, 0.0, [(ISS_NAME, ISS_L1, ISS_L2)],
         hours_ahead=24, min_elevation=10.0, step_sec=60.0,
     )
     assert passes

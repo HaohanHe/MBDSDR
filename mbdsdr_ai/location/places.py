@@ -124,7 +124,7 @@ def _place_from_nominatim(item: Dict[str, Any]) -> Optional[Place]:
     if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
         return None
     display = str(item.get("display_name") or "")
-    # jsonv2 的 name 是本地语名；缺失时退回显示名的首段（"北京市, 中国" → "北京市"）
+    # jsonv2 的 name 是本地语名；缺失时退回显示名的首段（"示例市, 示例地区" → "示例市"）
     name = str(item.get("name") or "").strip()
     if not name and display:
         name = display.split(",")[0].strip()
@@ -221,7 +221,7 @@ class OfflineJsonProvider:
     表结构::
 
         {"meta": {...ODbL/来源/生成时间...},
-         "places": [["北京", 39.9042, 116.4074, 21500000, "CN"], ...]}
+         "places": [["示例城市", 10.0, 20.0, 1000000, "XX"], ...]}
 
     行数组而不是对象数组：几十万点时体积差一半以上。
     """

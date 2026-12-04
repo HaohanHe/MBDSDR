@@ -146,7 +146,7 @@ class _FakeGateway {
   static const String _statusJson =
       '{"schema":"mbdsdr.desktop-status/1","authority":"desktop",'
       '"at_utc":"2026-11-24T12:34:56Z",'
-      '"station":{"lat_deg":45.0,"lon_deg":120.0,"alt_m":10.0},'
+      '"station":{"lat_deg":10.0,"lon_deg":20.0,"alt_m":10.0},'
       '"sdr":{"rtl_tcp":{"host":"127.0.0.1","port":1234},'
       '"lease_active":false,"dongle_probed":false,'
       '"reason":"仅配置了 rtl_tcp 地址与租约状态，未探测 dongle"},'
@@ -186,7 +186,7 @@ class _FakeGateway {
 }
 
 const String _legacyStatusSummary =
-    '站址 45.00, 120.00 · SDR — · 设备 — · rtl_tcp 127.0.0.1:1234 · '
+    '站址 10.00, 20.00 · SDR — · 设备 — · rtl_tcp 127.0.0.1:1234 · '
     '更新 — · 租约：空闲 · 原因 仅配置了 rtl_tcp 地址与租约状态，未探测 dongle · '
     'GNSS — · 缺项 —';
 const String _liveStatusSummary =
@@ -1659,14 +1659,18 @@ void main() {
                   return const GatewayHttpResponse(
                     200,
                     '{"schema":"mbdsdr.sky-panorama/1",'
-                    '"site":{"lat_deg":39.9,"lon_deg":116.4},'
+                    '"site":{"lat_deg":10.0,"lon_deg":20.0},'
                     '"sun":{"alt_deg":-20.1},'
                     '"weather":{"known":true,"cloud_cover_pct":12.0},'
                     '"space_weather":{"known":true,"kp":2,"f107":130.5,'
                     '"ssn":60.2,"xray_class":"C"},"missing":[],'
                     '"tonight":{"index":{"known":true,"score":88.0,'
                     '"level":"excellent","level_zh":"极佳",'
-                    '"text":"云量 12%；月亮在地平线下"}}}',
+                    '"text":"云量 12%；月亮在地平线下"},'
+                    '"astro":{"known":true,'
+                    '"text":"视宁度 0.5–0.75″（越小越好）；透明度 0.85–1（单位：星等/大气质量）",'
+                    '"at":"2026-11-23T12:00:00Z",'
+                    '"source":"7Timer! ASTRO (GFS)"}}}',
                   );
                 },
           ),
@@ -1679,9 +1683,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        '站址 39.90, 116.40 · 太阳高度 -20.1° · 天气 云量 12% · '
+        '站址 10.00, 20.00 · 太阳高度 -20.1° · 天气 云量 12% · '
         '空间天气 Kp 2 · F10.7 130.5 · SSN 60.2 · X 射线 C · '
-        '观星指数 88.0 · 极佳 · 云量 12%；月亮在地平线下 · 缺项 —',
+        '观星指数 88.0 · 极佳 · 云量 12%；月亮在地平线下 · 缺项 — · '
+        '天文天气 视宁度 0.5–0.75″（越小越好）；透明度 0.85–1'
+        '（单位：星等/大气质量）（预报 2026-11-23T12:00:00Z，'
+        '来源 7Timer! ASTRO (GFS)，非实测）',
       ),
       findsOneWidget,
     );
@@ -1700,8 +1707,10 @@ void main() {
     settings.deviceGatewayToken = 'tok-1';
     String panorama =
         '{"site":{},"sun":{},"weather":{},"space_weather":{},'
-        '"missing":[],"tonight":{"index":{"known":false,"score":99.0,'
-        '"reason":"缺少云量实况，不给观星指数"}}}';
+        '"missing":["astro.seeing","astro.transparency"],'
+        '"tonight":{"index":{"known":false,"score":99.0,'
+        '"reason":"缺少云量实况，不给观星指数"},'
+        '"astro":{"known":false,"reason":"7Timer 预报没有可用视宁度分档"}}}';
 
     await tester.pumpWidget(
       _wrapSettings(
@@ -1729,6 +1738,7 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, '读取全景'));
     await tester.pumpAndSettle();
     expect(find.textContaining('观星指数 未知 · 缺少云量实况，不给观星指数'), findsOneWidget);
+    expect(find.textContaining('视宁度/透明度 未知 · 7Timer 预报没有可用视宁度分档'), findsOneWidget);
     expect(find.textContaining('99.0'), findsNothing);
 
     panorama =
@@ -1739,6 +1749,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('观星指数 未知'), findsOneWidget);
     expect(find.textContaining('bad'), findsNothing);
+
+    panorama =
+        '{"site":{},"sun":{},"weather":{},"space_weather":{},'
+        '"missing":["astro.seeing","astro.transparency"],'
+        '"tonight":{"astro":{"known":true,"text":99,"score":88.0}}}';
+    await tester.tap(find.widgetWithText(OutlinedButton, '读取全景'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('视宁度/透明度 未知'), findsOneWidget);
+    expect(find.textContaining('88.0'), findsNothing);
+
+    panorama =
+        '{"site":{},"sun":{},"weather":{},"space_weather":{},'
+        '"missing":["astro.seeing","astro.transparency"],'
+        '"tonight":{"astro":[]}}';
+    await tester.tap(find.widgetWithText(OutlinedButton, '读取全景'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('视宁度/透明度 未知'), findsOneWidget);
   });
 
   testWidgets('频谱无帧 503：如实报原因，不编快照', (tester) async {

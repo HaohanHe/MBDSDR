@@ -21,12 +21,12 @@ CASES = [
     ("把呼号 BI1AAA 编成摩尔斯电码", "morse_encode", ["text"]),
     ("我在示例站45.0,120.0，预测 NOAA 19 最近过境时间", "satellite_predict_pass", ["observer_lat", "observer_lon"]),
     ("用 BI1AAA 在示例站45.0,120.0 发一条APRS位置", "sdr_aprs_encode", ["source", "latitude"]),
-    ("算示例站45.0,120.0到北京39.9042,116.4074大圆距离", "gis_distance", ["lat1", "lon1"]),
+    ("算示例站10.0,20.0到示例点30.0,40.0大圆距离", "gis_distance", ["lat1", "lon1"]),
     ("我在示例城市，现在天上有哪些卫星可见", "sdr_satellite_sky_view", ["latitude", "longitude"]),
     ("分析当前频谱找出峰值频率", "sdr_spectrum_analyze", []),
     ("从88MHz扫到108MHz找最强FM台", "sdr_ai_sweep", ["freq_start_hz", "freq_end_hz"]),
     ("当前频谱里有没有干扰源", "signal_detect_interference", []),
-    ("解析这条NMEA: $GNRMC,072545.00,A,4352.0000,N,12519.0000,E,0.0,0.0,250926,,,A*6B", "gnss_parse_rmc", ["nmea"]),
+    ("解析这条NMEA: $GNRMC,072545.00,A,1000.0000,N,02000.0000,E,0.0,0.0,250926,,,A*48", "gnss_parse_rmc", ["nmea"]),
     ("看看L1频段的监测参数", "gnss_monitor_band", ["band_name"]),
 ]
 

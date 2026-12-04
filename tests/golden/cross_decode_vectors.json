@@ -3207,54 +3207,54 @@
   ],
   "cpr_cases": [
    {
-    "name": "shanghai",
-    "lat": 31.2304,
-    "lon": 121.4737,
-    "even_cprlat": 26878,
-    "even_cprlon": 27364,
-    "odd_cprlat": 15507,
-    "odd_cprlon": 114209,
+    "name": "example-north",
+    "lat": 10.0,
+    "lon": 20.0,
+    "even_cprlat": 87381,
+    "even_cprlon": 36408,
+    "odd_cprlat": 83740,
+    "odd_cprlon": 29127,
     "expect_even_slot": [
-     31.230377,
-     121.473676
+     9.999985,
+     19.999959
     ],
     "expect_odd_slot": [
-     31.23036,
-     121.473688
+     9.999979,
+     19.999995
     ]
    },
    {
-    "name": "tokyo",
-    "lat": 35.6895,
-    "lon": 139.6917,
-    "even_cprlat": 124289,
-    "even_cprlon": 81993,
-    "odd_cprlat": 111294,
-    "odd_cprlon": 31133,
+    "name": "example-south",
+    "lat": -10.0,
+    "lon": -20.0,
+    "even_cprlat": 43690,
+    "even_cprlon": 94663,
+    "odd_cprlat": 47331,
+    "odd_cprlon": 101944,
     "expect_even_slot": [
-     35.689499,
-     139.691677
+     -10.000031,
+     -20.000005
     ],
     "expect_odd_slot": [
-     35.689459,
-     139.691688
+     -10.000026,
+     -20.000042
     ]
    },
    {
-    "name": "sydney",
-    "lat": -33.8688,
-    "lon": 151.2093,
-    "even_cprlat": 46556,
-    "even_cprlon": 76187,
-    "odd_cprlat": 58888,
-    "odd_cprlon": 21134,
+    "name": "example-east",
+    "lat": 40.0,
+    "lon": 60.0,
+    "even_cprlat": 87381,
+    "even_cprlon": 65536,
+    "odd_cprlat": 72817,
+    "odd_cprlon": 43690,
     "expect_even_slot": [
-     -33.868835,
-     151.209262
+     39.999985,
+     60.0
     ],
     "expect_odd_slot": [
-     -33.868801,
-     151.209297
+     39.999964,
+     59.999958
     ]
    }
   ]

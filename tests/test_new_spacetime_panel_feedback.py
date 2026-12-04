@@ -60,7 +60,7 @@ def _tle_entry():
 def test_no_tle_hint(panel, monkeypatch):
     from desktop import new_spacetime_panel as nsp
 
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(40.39417, 117.575, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES", [(ISS_NAME, 25544)])
     monkeypatch.setattr(panel._tle_mgr, "fetch", lambda *_a, **_k: None)
 
@@ -121,7 +121,7 @@ def test_empty_window_hint_uses_effective_values(panel, monkeypatch):
     panel._settings = {"pass_window_hours": 1,
                        "pass_min_elevation_deg": 10.0,
                        "show_low_elevation_passes": False}
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(40.39417, 117.575, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES", [(ISS_NAME, 25544)])
     monkeypatch.setattr(panel._tle_mgr, "fetch", lambda *_a, **_k: _tle_entry())
     _pin_engine()
@@ -139,7 +139,7 @@ def test_empty_window_hint_uses_effective_values(panel, monkeypatch):
 def test_refresh_button_disabled_and_reentry_refused(panel, monkeypatch):
     from desktop import new_spacetime_panel as nsp
 
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(40.39417, 117.575, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES",
                         [(ISS_NAME, 25544), ("ISS-2", 99999)])
     calls = []

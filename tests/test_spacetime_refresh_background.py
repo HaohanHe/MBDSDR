@@ -56,7 +56,7 @@ def _wait_until(qapp, predicate, timeout=8.0):
 def test_refresh_runs_off_gui_thread_and_shows_loading(panel, monkeypatch, qapp):
     from desktop import new_spacetime_panel as nsp
 
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(10.0, 20.0, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES", [(ISS_NAME, 25544)])
     main_name = threading.current_thread().name
     seen = []
@@ -90,7 +90,7 @@ def test_refresh_runs_off_gui_thread_and_shows_loading(panel, monkeypatch, qapp)
 def test_failure_in_worker_is_visible_and_button_recovers(panel, monkeypatch, qapp):
     from desktop import new_spacetime_panel as nsp
 
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(10.0, 20.0, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES", [(ISS_NAME, 25544)])
 
     def _boom(*_a, **_k):

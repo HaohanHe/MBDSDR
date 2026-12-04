@@ -294,7 +294,7 @@ python scripts/build_hyg_pm.py        # 默认读 ..\scratch\hygdata_v41.csv
 
 ## 6. 性能实测
 
-环境：Windows / CPython + numpy 2.4.6，单线程；站点 (116.4°E, 39.9°N)，
+环境：Windows / CPython + numpy 2.4.6，单线程；中性示例站点 (20.0°E, 10.0°N)，
 `jd_ut1=2460000.5`，Bortle 3。取数为 `select_for_view` 全流程
 （赤纬带裁剪 + 坐标变换 + 消光 + 过滤 + 排序）；排序按同等规模的随机
 数组单独测量。

@@ -3,8 +3,8 @@
 tests/test_star_catalog_packaging.py — 保证“装上了确实可用”
 
 两层验证:
-  1. 打包清单层: pyproject.toml 的 package-data 必须匹配 data/*.npz，
-     且星表文件真实存在；
+  1. 打包清单层: pyproject.toml 的 package-data 必须匹配 data/*.npz 与银河 PNG，
+     且资产文件真实存在；
   2. 真构建层: 实际构建 wheel 与 sdist，并在压缩包里找到该 npz
      （防止只在源码树里能跑、安装后缺表）。
 
@@ -34,6 +34,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 NPZ_REL = "data/full_sky_hyg_v41.npz"
 NPZ_PATH = ROOT / "mbdsdr_ai" / NPZ_REL
+MILKYWAY_REL = "data/milkyway_mellinger_2048x1024.png"
+MILKYWAY_PATH = ROOT / "mbdsdr_ai" / MILKYWAY_REL
 
 try:  # Python 3.11+
     import tomllib
@@ -65,6 +67,15 @@ def test_package_data_declares_npz():
     assert NPZ_PATH.stat().st_size > 1_000_000, "星表 npz 体积异常"
 
 
+def test_package_data_declares_milkyway_texture():
+    cfg = _load_pyproject()
+    patterns = cfg["tool"]["setuptools"]["package-data"]["mbdsdr_ai"]
+    assert any(fnmatch.fnmatch(MILKYWAY_REL, p) for p in patterns), \
+        f"package-data 未覆盖 {MILKYWAY_REL}: {patterns}"
+    assert MILKYWAY_PATH.is_file(), f"银河纹理缺失: {MILKYWAY_PATH}"
+    assert MILKYWAY_PATH.stat().st_size > 100_000, "银河纹理体积异常"
+
+
 @pytest.mark.skipif(os.environ.get("MBSDSR_SKIP_WHEEL_BUILD") == "1",
                     reason="MBSDSR_SKIP_WHEEL_BUILD=1")
 def test_wheel_contains_star_catalog(tmp_path):
@@ -86,6 +97,9 @@ def test_wheel_contains_star_catalog(tmp_path):
     with zipfile.ZipFile(wheels[0]) as zf:
         assert member in zf.namelist(), f"wheel 内缺 {member}"
         assert zf.getinfo(member).file_size > 1_000_000
+        milkyway_member = f"mbdsdr_ai/{MILKYWAY_REL}"
+        assert milkyway_member in zf.namelist(), f"wheel 内缺 {milkyway_member}"
+        assert zf.getinfo(milkyway_member).file_size > 100_000
 
 
 @pytest.mark.skipif(os.environ.get("MBSDSR_SKIP_WHEEL_BUILD") == "1",
@@ -106,6 +120,10 @@ def test_sdist_contains_star_catalog(tmp_path):
                        if n.endswith(f"mbdsdr_ai/{NPZ_REL}")), None)
         assert member is not None, f"sdist 内缺 mbdsdr_ai/{NPZ_REL}"
         assert tf.getmember(member).size > 1_000_000
+        milkyway_member = next((n for n in names
+                                if n.endswith(f"mbdsdr_ai/{MILKYWAY_REL}")), None)
+        assert milkyway_member is not None, f"sdist 内缺 mbdsdr_ai/{MILKYWAY_REL}"
+        assert tf.getmember(milkyway_member).size > 100_000
 
 
 def test_skip_markers_carry_visible_reason():

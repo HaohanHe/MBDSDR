@@ -53,7 +53,7 @@ def _sec(jd):
 class TestCrossingPrecision:
     def test_rise_and_set_are_bisected_not_snapped_to_30s(self, monkeypatch):
         calls = _inject(monkeypatch, _sin_curve(100.0))
-        rs = next_rise_set(object(), 43.9, 125.3, 0.05, JD0,
+        rs = next_rise_set(object(), 10.0, 20.0, 0.05, JD0,
                            step_s=30.0, horizon_hold_s=4000.0)
         assert rs["rise_jd"] is not None and rs["set_jd"] is not None
         rise_s, set_s = _sec(rs["rise_jd"]), _sec(rs["set_jd"])
@@ -70,13 +70,13 @@ class TestCrossingPrecision:
     def test_bisection_cost_is_small(self, monkeypatch):
         """二分每个穿越只多十几次传播，不能把整段扫描变成 2s 细扫。"""
         calls = _inject(monkeypatch, _sin_curve(100.0))
-        next_rise_set(object(), 43.9, 125.3, 0.05, JD0,
+        next_rise_set(object(), 10.0, 20.0, 0.05, JD0,
                       step_s=30.0, horizon_hold_s=4000.0)
         assert len(calls) < 200, f"传播次数异常：{len(calls)}"
 
     def test_no_pass_returns_none_not_fabricated_time(self, monkeypatch):
         _inject(monkeypatch, lambda _s: -10.0)
-        rs = next_rise_set(object(), 43.9, 125.3, 0.05, JD0,
+        rs = next_rise_set(object(), 10.0, 20.0, 0.05, JD0,
                            step_s=30.0, horizon_hold_s=600.0)
         assert rs["rise_jd"] is None and rs["set_jd"] is None
         assert rs["max_alt"] == -10.0
@@ -89,7 +89,7 @@ class TestAlreadyAbove:
         # shift=-800 ⇒ sec=0 时仰角约 +39°，第一次落下在 1000s，
         # 再升起在 2800s。
         _inject(monkeypatch, _sin_curve(-800.0))
-        rs = next_rise_set(object(), 43.9, 125.3, 0.05, JD0,
+        rs = next_rise_set(object(), 10.0, 20.0, 0.05, JD0,
                            step_s=30.0, horizon_hold_s=4000.0)
         assert rs["already_above"] is True
         assert rs["event_order"] == ["set", "rise"], \
@@ -101,7 +101,7 @@ class TestAlreadyAbove:
     def test_horizon_altitude_gate_is_respected(self, monkeypatch):
         """门限 10° 时 rise/set 应向内收，不能仍按 0° 报。"""
         _inject(monkeypatch, _sin_curve(100.0))
-        rs = next_rise_set(object(), 43.9, 125.3, 0.05, JD0,
+        rs = next_rise_set(object(), 10.0, 20.0, 0.05, JD0,
                            step_s=30.0, horizon_alt=10.0,
                            horizon_hold_s=4000.0)
         import math
@@ -121,7 +121,7 @@ def test_event_time_error_within_declared_tolerance(monkeypatch):
     from mbdsdr_ai.skyengine.satellites import RISE_SET_BISECT_TOL_S
 
     _inject(monkeypatch, _sin_curve(100.0))
-    rs = next_rise_set(object(), 43.9, 125.3, 0.05, JD0,
+    rs = next_rise_set(object(), 10.0, 20.0, 0.05, JD0,
                        step_s=30.0, horizon_hold_s=4000.0)
     rise_err = abs(_sec(rs["rise_jd"]) - 100.0)
     set_err = abs(_sec(rs["set_jd"]) - 1900.0)

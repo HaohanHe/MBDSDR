@@ -77,7 +77,7 @@ class TestLandscapeRenderSmoke:
     def _make_view(self):
         from rf_sky_view import RFSkyView
         view = RFSkyView()
-        view.set_observer(40.0, 116.0, 0.0)
+        view.set_observer(10.0, 20.0, 0.0)
         view.resize(800, 600)
         return view
 

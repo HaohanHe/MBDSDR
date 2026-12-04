@@ -48,13 +48,13 @@ def mk(body: str) -> bytes:
 
 
 # --- GNGGA 混合星座定位：经纬度/高度/卫星数/HDOP/fix_quality=1 ---
-GGA_BODY = ("GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,")
-# 期望: lat = 43 + 52/60 = 43.8666667 ; lon = 125 + 19/60 = 125.3166667
-EXPECT_LAT = 43.0 + 52.0 / 60.0
-EXPECT_LON = 125.0 + 19.0 / 60.0
+GGA_BODY = ("GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,")
+# 期望: lat = 10.0° ; lon = 20.0°
+EXPECT_LAT = 10.0
+EXPECT_LON = 20.0
 
 # --- GPRMC GPS：有效 A，速度/航向/日期（e2e 用同 NE 坐标） ---
-RMC_E2E_BODY = ("GPRMC,072545.00,A,4352.0000,N,12519.0000,E,5.0,30.0,240926,,A")
+RMC_E2E_BODY = ("GPRMC,072545.00,A,1000.0000,N,02000.0000,E,5.0,30.0,240926,,A")
 # RMC 单元测试用南纬/西经取负
 RMC_SOUTHWEST_BODY = ("GNRMC,072545.00,A,3351.1111,S,11820.2222,W,10.5,45.0,010126,,A")
 
@@ -71,9 +71,9 @@ GSV_GL_BODY = ("GLGSV,1,1,04,73,80,040,40,74,45,120,38,75,30,200,35,76,15,300,30
 GSV_GB_BODY = ("GBGSV,1,1,04,201,80,040,40,202,45,120,38,203,30,200,35,204,15,300,30")
 
 # --- GAGGA Galileo 定位 ---
-GGA_GA_BODY = ("GAGGA,072545.00,4352.0000,N,12519.0000,E,1,08,1.0,150.0,M,0.0,M,,")
+GGA_GA_BODY = ("GAGGA,072545.00,1000.0000,N,02000.0000,E,1,08,1.0,150.0,M,0.0,M,,")
 # --- BDGGA 北斗私有前缀定位 ---
-GGA_BD_BODY = ("BDGGA,072545.00,4352.0000,N,12519.0000,E,1,08,1.0,150.0,M,0.0,M,,")
+GGA_BD_BODY = ("BDGGA,072545.00,1000.0000,N,02000.0000,E,1,08,1.0,150.0,M,0.0,M,,")
 
 # --- GNVTG 航迹速度 ---
 VTG_BODY = "GNVTG,30.0,T,,M,5.0,N,9.26,K"
@@ -132,7 +132,7 @@ E2E_CYCLE = [
 
 def test_nmea_checksum_basic():
     # 已知向量：GNGGA 示例 body 的 XOR 校验和应自洽
-    assert nmea_checksum("GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,") == \
+    assert nmea_checksum("GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,") == \
         nmea_checksum(GGA_BODY)
     # 空串异或为 0
     assert nmea_checksum("") == 0
@@ -241,7 +241,7 @@ def test_vtg_zda_parse():
 def test_multi_constellation_talkers():
     p = NMEAParser()
     # GP / GL / GA / GB / BD / GN 都应能解析
-    assert p.parse(mk("GPRMC,072545.00,A,4352.00,N,12519.00,E,0,0,240926,,A").decode())["talker"] == "GP"
+    assert p.parse(mk("GPRMC,072545.00,A,1000.00,N,02000.00,E,0,0,240926,,A").decode())["talker"] == "GP"
     assert p.parse(mk(GSV_GL_BODY).decode())["talker"] == "GL"
     assert p.parse(mk(GGA_GA_BODY).decode())["talker"] == "GA"
     assert p.parse(mk(GSV_GB_BODY).decode())["talker"] == "GB"
@@ -269,7 +269,7 @@ def test_malformed_sentences():
     assert p.parse("hello world\r\n") is None
     assert p.parse("!AIVDO,1,1,,,B,0*hh\r\n") is None
     # 无校验和
-    assert p.parse("$GNGGA,072545.00,4352.00,N,12519.00,E,1,9,0.9,150.0,M,,\r\n") is None
+    assert p.parse("$GNGGA,072545.00,1000.00,N,02000.00,E,1,9,0.9,150.0,M,,\r\n") is None
     # 残缺字段（校验和合法但字段很短）—— 不应崩溃
     try:
         r = p.parse(mk("GNGGA,abc,def").decode("ascii"))
@@ -280,7 +280,7 @@ def test_malformed_sentences():
     assert p.parse("") is None
     assert p.parse(None) is None
     # 未知 talker（如 GL 之外的经典 4G 移动站）应被拒
-    assert p.parse(mk("XXGGA,072545.00,4352.00,N,12519.00,E,1,9,0.9,150.0,M,,,").decode()) is None
+    assert p.parse(mk("XXGGA,072545.00,1000.00,N,02000.00,E,1,9,0.9,150.0,M,,,").decode()) is None
 
 
 def test_gll_gst_support():
@@ -291,7 +291,7 @@ def test_gll_gst_support():
     """
     p = NMEAParser()
     # $GNGLL,llll.ll,a,yyyyy.yy,a,hhmmss.ss,A
-    gll_body = "GNGLL,4352.0000,N,12519.0000,E,072545.00,A"
+    gll_body = "GNGLL,1000.0000,N,02000.0000,E,072545.00,A"
     gll = p.parse(mk(gll_body).decode("ascii"))
     assert gll is not None, "GLL 必须能解析（能力已存在，不许退化）"
     assert gll["sentence"] == "GLL"
@@ -303,7 +303,7 @@ def test_gll_gst_support():
     assert gll["utc_time"] == "072545.00"
 
     # GLL 无效状态（V）必须如实标记
-    gll_v = p.parse(mk("GNGLL,4352.0000,N,12519.0000,E,072545.00,V").decode("ascii"))
+    gll_v = p.parse(mk("GNGLL,1000.0000,N,02000.0000,E,072545.00,V").decode("ascii"))
     assert gll_v is not None
     assert gll_v["valid"] is False
     assert gll_v["status"] == "V"
@@ -380,7 +380,7 @@ def test_reader_invalid_rmc_clears_motion_without_refreshing_it(gnss_clock):
     assert valid_motion_time == t0
 
     gnss_clock.now = t0 + 1.0
-    _merge_body(reader, "GNRMC,072546.00,V,4352.0000,N,12519.0000,E,"
+    _merge_body(reader, "GNRMC,072546.00,V,1000.0000,N,02000.0000,E,"
                     "5.0,30.0,240926,,A")
     assert reader._motion_time == valid_motion_time
     fix = reader.get_fix()

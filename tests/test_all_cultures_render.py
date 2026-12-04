@@ -51,7 +51,7 @@ from mbdsdr_ai.celestial_geometry import (  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 
 FIXED_UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 
 #: 数据层确认「全无星表匹配」的体系 → 原因说明。
 #: 当前注册表所有包都能解析出至少一段连线，因此为空；以后真遇到空包时

@@ -44,7 +44,7 @@ from mbdsdr_ai.overlay_asterisms import CLIP_BOTH_IN  # noqa: E402
 from mbdsdr_ai.skyengine.xingguan import get_xingguan  # noqa: E402
 
 FIXED_UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()
-GS = GroundStation(116.0, 40.0, 50.0, "bench")
+GS = GroundStation(117.575, 40.39417, 50.0, "bench")
 JD = 2460000.5 + 0.5
 
 

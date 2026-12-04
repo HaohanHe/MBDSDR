@@ -188,7 +188,7 @@ WAV / sidecar / store：
 - 回放通道 mock：用 `TestDefaultBinaryMessenger` 拦截 `mbdsdr/audio` 的 `startFile/filePosition/stopFile` invoke，断言参数 map 与事件顺序（`flutter_test` 内置，无需真机）。
 
 NMEA（移植 `tests/test_serial_gnss.py` 用例，校验和一律 `nmeaChecksum` 动态生成、不手写）：
-- GGA：lat=43+52/60、lon=125+19/60、satellites=9、fixQuality=1（移植 `:954-958`）。
+- GGA：lat=10.0、lon=20.0、satellites=9、fixQuality=1（移植 `:954-958`）。
 - 坏校验和、无 `*`、非 `$` 开头、hex 非法 → 全返回 null。
 - RMC 南纬 S/西经 W 取负、speedKmh=knots*1.852、status=V→valid=false。
 - GSA fixType/satellitesUsed/pdop-hdop-vdop 字段位；VTG  course/speed；ZDA 拼出 UTC DateTime。

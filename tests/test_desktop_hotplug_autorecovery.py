@@ -34,7 +34,7 @@ def qtapp():
 def window(qtapp, isolated_profile):
     import main_window as mw
     w = mw.MainWindow()
-    # 本文件验证“已 opt-in 后的恢复行为”；生产默认关闭由专门用例覆盖。
+    # 本文件验证“已开启后的恢复行为”；生产默认开启由专门用例覆盖。
     w._sdr_auto_reconnect_enabled = True
     w._sdr_auto_reconnect_source = "test"
     w._sdr_reconnect_max_attempts = 6
@@ -938,8 +938,8 @@ def test_reconnect_backoff_caps_at_thirty_seconds(window, monkeypatch):
     assert w._sdr_reconnect_due_monotonic == 0.0
 
 
-def test_startup_connect_respects_opt_in(window, monkeypatch):
-    """启动定时器只能调用统一入口；关闭时不枚举，开启后才连接。"""
+def test_startup_connect_respects_enabled_policy(window, monkeypatch):
+    """桌面启动主动枚举受开关控制；关闭时不枚举，开启后才连接。"""
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
     w = window
     calls = []

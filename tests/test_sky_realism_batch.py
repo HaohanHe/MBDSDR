@@ -38,7 +38,7 @@ from rf_sky_view import RFSkyView, SkyObject, observer_alt_m  # noqa: E402
 from mbdsdr_ai.skyengine import twilight  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 
-LAT, LON = 43.9, 125.3
+LAT, LON = 40.39417, 117.575
 
 
 # ---------------------------------------------------------------------------

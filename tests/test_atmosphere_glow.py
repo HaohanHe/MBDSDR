@@ -40,7 +40,7 @@ _BASE = QColor(20, 30, 50)          # 已知暗底，便于读加法增量
 def _new_view(size: int = 400) -> RFSkyView:
     v = RFSkyView()
     v.resize(size, size)
-    v._observer = {"lat": 40.0, "lon": 116.0, "alt_m": 0.0}
+    v._observer = {"lat": 10.0, "lon": 20.0, "alt_m": 0.0}
     return v
 
 

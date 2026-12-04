@@ -28,7 +28,7 @@ Phase14 P3 活动接收 SOP 定稿（端到端演练后产出）
 | 卫星 | JAMX01（静安梦想星）、ASRTU-1（阿斯图友谊号 / AO-123） |
 | 图像制式 | SSTV（模拟 FM）+ SSDV（数字），合计 34 幅 |
 | 换证书邮箱 | **CASC70@asesspace.com**（材料清单见 `P3-email-checklist.md`） |
-| 地面站示例 | 示例城市 43.81°N, 125.32°E（活动当天按实际接收点改 `pass_predict.py` 的 `GROUND_STATION`） |
+| 地面站示例 | 示例城市 43.81°N, 20.0°E（活动当天按实际接收点改 `pass_predict.py` 的 `GROUND_STATION`） |
 
 ---
 

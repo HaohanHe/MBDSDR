@@ -21,7 +21,9 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 from skyfield.api import load, EarthSatellite, Topos
 
-LAT, LON, ALT = 43.774156, 125.397813, 230.8
+from observer_site import load_observer_site
+
+LAT = LON = ALT = None
 HERE = os.path.dirname(os.path.abspath(__file__))
 # TLE 库按优先级搜：仓库入库目录 data/ → 脚本目录 → 当前工作目录
 TLE_DIRS = [os.path.join(HERE, os.pardir, "data"), HERE, os.getcwd()]
@@ -79,6 +81,8 @@ def main():
     ap.add_argument("--today", action="store_true",
                     help="只看本地今天剩余（按 UTC+8 日界算 hours）")
     a = ap.parse_args()
+    global LAT, LON, ALT
+    LAT, LON, ALT = load_observer_site()
 
     ts = load.timescale()
     gs = Topos(latitude_degrees=LAT, longitude_degrees=LON, elevation_m=ALT)
@@ -121,7 +125,7 @@ def main():
             pass
     rows.sort(key=lambda r: (-r["pri"], -r["alt"]))
     print("=" * 96)
-    print(f"机会雷达 · 长春站 · 本地 {now + L8:%Y-%m-%d %H:%M} 起 {hours:.0f}h · "
+    print(f"机会雷达 · 自定义站址 · 本地 {now + L8:%Y-%m-%d %H:%M} 起 {hours:.0f}h · "
           f"门限 >{a.min_alt}°  共 {len(rows)} 次")
     print("=" * 96)
     print(f"{'#':<3}{'AOS本地':<10}{'时长':<7}{'仰角':<7}{'方位':<7}{'距离':<8}"

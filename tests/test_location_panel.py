@@ -38,8 +38,8 @@ def test_offline_provider_missing_table_is_explicitly_unavailable(tmp_path):
     assert ok is False
     assert "不存在" in reason or "未内置" in reason
     # 不可用时 search 返回空，不编造
-    assert prov.search("北京") == []
-    assert prov.nearest(39.9, 116.4) is None
+    assert prov.search("示例城市") == []
+    assert prov.nearest(10.0, 20.0) is None
 
 
 def _write_table(path, rows):
@@ -52,25 +52,25 @@ def _write_table(path, rows):
 def test_offline_provider_search_order_and_nearest(tmp_path):
     path = str(tmp_path / "places.json")
     _write_table(path, [
-        ["北京", 39.9042, 116.4074, 21500000, "CN"],
-        ["北海", 21.4735, 109.1195, 1850000, "CN"],
-        ["长春", 43.8171, 125.3235, 9000000, "CN"],
+        ["示例城市", 10.0, 20.0, 1000000, "XX"],
+        ["示例城市B", 30.0, 40.0, 2000000, "XX"],
+        ["示例城市C", -10.0, -20.0, 3000000, "XX"],
     ])
     prov = P.OfflineJsonProvider(path)
     ok, _ = prov.available()
     assert ok is True
 
     # 精确命中排在包含匹配之前
-    hits = prov.search("北")
-    assert [h.name for h in hits][0] == "北京"
+    hits = prov.search("示例")
+    assert [h.name for h in hits][0] == "示例城市"
     # 完全匹配只有一条
-    assert [h.name for h in prov.search("长春")] == ["长春"]
+    assert [h.name for h in prov.search("示例城市C")] == ["示例城市C"]
     assert prov.search("") == []
     assert prov.search("不存在的城市") == []
 
-    near = prov.nearest(39.95, 116.45)
-    assert near is not None and near.name == "北京"
-    assert P.haversine_km(39.9042, 116.4074, 39.9042, 116.4074) == pytest.approx(0.0)
+    near = prov.nearest(10.01, 20.01)
+    assert near is not None and near.name == "示例城市"
+    assert P.haversine_km(10.0, 20.0, 10.0, 20.0) == pytest.approx(0.0)
 
 
 def test_offline_provider_skips_bad_rows(tmp_path):
@@ -86,18 +86,18 @@ def test_offline_provider_skips_bad_rows(tmp_path):
 
 def test_nominatim_parses_chinese_name(monkeypatch):
     raw = [{
-        "lat": "39.9057136", "lon": "116.3912972",
-        "name": "北京市", "display_name": "北京市, 中国",
+        "lat": "10.0", "lon": "20.0",
+        "name": "示例市", "display_name": "示例市, 示例地区",
         "type": "city", "importance": 0.795,
         "address": {"country": "中国"},
     }]
     monkeypatch.setattr(P, "_http_get_json", lambda url, timeout=6.0: raw)
     prov = P.OsmNominatimProvider(min_interval=0.0)
-    hits = prov.search("Beijing")
+    hits = prov.search("ExampleCity")
     assert len(hits) == 1
     p = hits[0]
-    assert p.name == "北京市"
-    assert p.lat == pytest.approx(39.9057136)
+    assert p.name == "示例市"
+    assert p.lat == pytest.approx(10.0)
     assert p.country == "中国"
     assert prov.last_error == ""
 
@@ -108,15 +108,15 @@ def test_nominatim_failure_is_empty_not_exception(monkeypatch):
 
     monkeypatch.setattr(P, "_http_get_json", boom)
     prov = P.OsmNominatimProvider(min_interval=0.0)
-    assert prov.search("北京") == []
-    assert prov.nearest(39.9, 116.4) is None
+    assert prov.search("示例城市") == []
+    assert prov.nearest(10.0, 20.0) is None
     assert "network down" in prov.last_error
 
 
 def test_nominatim_rejects_bad_coordinates(monkeypatch):
     monkeypatch.setattr(P, "_http_get_json", lambda url, timeout=6.0: [
         {"lat": "999", "lon": "116", "name": "假坐标"},
-        {"lat": "39.9", "lon": "116.4"},          # 没名字 → 也不收
+        {"lat": "10.0", "lon": "20.0"},          # 没名字 → 也不收
     ])
     prov = P.OsmNominatimProvider(min_interval=0.0)
     assert prov.search("x") == []
@@ -152,18 +152,18 @@ def _panel(qapp, hits=None, fail=False):
 
 
 def test_panel_search_fills_list_and_selects(qapp):
-    p1 = P.Place("北京", 39.9042, 116.4074, source="osm", detail="北京市, 中国")
+    p1 = P.Place("示例城市", 10.0, 20.0, source="osm", detail="示例市, 示例地区")
     panel, prov = _panel(qapp, hits=[p1])
     try:
-        panel.search_edit.setText("北京")
+        panel.search_edit.setText("示例城市")
         panel._do_search()
-        assert prov.calls == ["北京"]
+        assert prov.calls == ["示例城市"]
         assert panel.result_list.count() == 1
         item = panel.result_list.item(0)
         panel._on_item(item)
         assert panel._pending is p1
         assert panel.apply_btn.isEnabled() is True
-        assert "北京" in panel.pending_label.text()
+        assert "示例城市" in panel.pending_label.text()
     finally:
         panel.close()
 
@@ -419,7 +419,7 @@ def test_provider_preflight_failure_clears_old_results_with_reason(
 def test_panel_map_pick_sets_pending(qapp):
     panel, _ = _panel(qapp)
     try:
-        panel._on_map_picked(31.2304, 121.4737)
+        panel._on_map_picked(10.0, 20.0)
         assert panel._pending is not None
         assert panel._pending.source == "map"
         assert panel.apply_btn.isEnabled() is True
@@ -432,11 +432,11 @@ def test_map_pick_keeps_current_site_marker(qapp):
     panel, _ = _panel(qapp)
     try:
         panel.set_current(45.0, 120.0, "手动设置")
-        panel._on_map_picked(31.2304, 121.4737)
+        panel._on_map_picked(10.0, 20.0)
         view = panel.map_view
         assert view.marker() == (45.0, 120.0)
         pick = view.pick_marker()
-        assert pick is not None and pick[0] == pytest.approx(31.2304, abs=1e-6)
+        assert pick is not None and pick[0] == pytest.approx(10.0, abs=1e-6)
 
         panel._on_clear()
         assert view.pick_marker() is None
@@ -446,18 +446,18 @@ def test_map_pick_keeps_current_site_marker(qapp):
 
 
 def test_panel_emits_site_and_clear_but_never_writes(qapp):
-    p1 = P.Place("长春", 43.8171, 125.3235, source="osm")
+    p1 = P.Place("示例城市C", -10.0, -20.0, source="osm")
     panel, _ = _panel(qapp, hits=[p1])
     chosen, cleared = [], []
     panel.site_chosen.connect(chosen.append)
     panel.cleared.connect(lambda: cleared.append(True))
     try:
-        panel.search_edit.setText("长春")
+        panel.search_edit.setText("示例城市C")
         panel._do_search()
         panel._on_item(panel.result_list.item(0))
         panel._on_apply()
         assert len(chosen) == 1
-        assert chosen[0].name == "长春"
+        assert chosen[0].name == "示例城市C"
         # 面板自己没有任何"写配置"的口子：只有这两个信号
         assert not hasattr(panel, "_save_gui_config")
 
@@ -714,9 +714,9 @@ def test_normal_search_clears_stale_queue(qapp):
                           map_online=False)
     try:
         panel._queued_query = "旧词"
-        panel.search_edit.setText("北京")
+        panel.search_edit.setText("示例城市")
         panel._do_search()
-        assert prov.calls == ["北京"]
+        assert prov.calls == ["示例城市"]
         assert panel._queued_query is None
     finally:
         panel.close()

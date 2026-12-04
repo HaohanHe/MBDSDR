@@ -17,6 +17,8 @@ import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/models/satellite_downlink.dart';
 import 'package:mbdsdr_mobile/pages/pointing_page.dart';
+import 'package:mbdsdr_mobile/pages/sky_calibration_page.dart';
+import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/pages/spacetime_status.dart';
 import 'package:mbdsdr_mobile/services/doppler_step_limiter.dart';
 import 'package:mbdsdr_mobile/services/location_service.dart';
@@ -543,6 +545,8 @@ class SkyPage extends StatefulWidget {
     this.stationController,
     @visibleForTesting DateTime Function()? clock,
     this.poseReporter,
+    this.settings,
+    this.onOpenSetupGuide,
   }) : _tleClient = tleClient,
        _locationService = locationService,
        _orientationService = orientationService,
@@ -569,6 +573,10 @@ class SkyPage extends StatefulWidget {
 
   /// 已配对手机的位姿上报器；透传给指天视图。null = 不显示上报控件。
   final PoseReporter? poseReporter;
+  final SettingsService? settings;
+
+  /// 打开 AI 架设指导并带入可编辑草稿；null 时不显示入口。
+  final VoidCallback? onOpenSetupGuide;
 
   @override
   State<SkyPage> createState() => _SkyPageState();
@@ -636,6 +644,19 @@ class _SkyPageState extends State<SkyPage> {
         backgroundColor: AppTokens.bgBar,
         title: const Text('天空过境', style: AppTokens.appTitle),
         actions: [
+          if (widget.settings != null)
+            IconButton(
+              key: const Key('sky-open-calibration'),
+              icon: const Icon(Icons.center_focus_strong, color: AppTokens.accent),
+              tooltip: '两星校准',
+              onPressed: _openCalibration,
+            ),
+          if (widget.onOpenSetupGuide != null)
+            IconButton(
+              icon: const Icon(Icons.camera_alt_outlined, color: AppTokens.accent),
+              tooltip: '架设指导',
+              onPressed: widget.onOpenSetupGuide,
+            ),
           IconButton(
             icon: const Icon(Icons.explore_outlined, color: AppTokens.accent),
             tooltip: '指天视图',
@@ -668,12 +689,24 @@ class _SkyPageState extends State<SkyPage> {
 
   /// 打开指天视图：站址与目标都取当前控制器的真实值，无站址时页面自会
   /// 显示诚实空态（不悄悄用 (0,0) 顶替）。
+  void _openCalibration() {
+    final SettingsService? settings = widget.settings;
+    if (settings == null) return;
+    Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (_) => SkyCalibrationPage(
+        settings: settings,
+        stationController: _c.stationController,
+      ),
+    ));
+  }
+
   void _openPointing() {
     final SatVisibility? v = _c.selectedVisibility;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PointingPage(
           stationController: _c.stationController,
+          settings: widget.settings,
           orientationStream: _c.orientationStream,
           targetAzDeg: v?.az,
           targetElDeg: v?.el,
@@ -791,6 +824,7 @@ class _SkyPageState extends State<SkyPage> {
               passes: _c.passes,
               controller: _c,
               clock: widget._clock,
+              settings: widget.settings,
               poseReporter: widget.poseReporter,
               embedded: scrollable,
             ),
@@ -1373,6 +1407,7 @@ class _PassList extends StatelessWidget {
     required this.passes,
     required this.controller,
     this.clock,
+    this.settings,
     this.poseReporter,
     this.embedded = false,
   });
@@ -1381,6 +1416,7 @@ class _PassList extends StatelessWidget {
 
   /// 指天视图的时间源；与天空页共用，测试可注入。
   final DateTime Function()? clock;
+  final SettingsService? settings;
 
   /// 位姿上报器；捕获后打开的指天视图同样能上报。
   final PoseReporter? poseReporter;
@@ -1481,6 +1517,7 @@ class _PassList extends StatelessWidget {
       MaterialPageRoute<void>(
         builder: (_) => PointingPage(
           stationController: controller.stationController,
+          settings: settings,
           orientationStream: controller.orientationStream,
           targetAzDeg: target.az,
           targetElDeg: target.el,

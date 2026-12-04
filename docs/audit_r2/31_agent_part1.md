@@ -112,7 +112,7 @@ raw = r.read(max_bytes + 1)   # 322 行
 ### R3. 示例城市地理坐标硬编码为默认值，跨地区部署静默出错
 **位置**:
 - `agent.py:118` `PoseFusion(mode="fused", declination=-9.0)`（示例站点磁偏角）
-- `agent.py:955-956` `predict_satellite_passes` 默认 `observer_lat=43.8, observer_lon=126.5`
+- `agent.py:955-956` `predict_satellite_passes` 默认 `observer_lat/lon 已脱敏`
 - `agent.py:996-997` `satellite_now_pointing` 同样默认示例城市
 - `agent.py:1072-1073` `doppler_tune_frequency` 同样默认示例城市
 

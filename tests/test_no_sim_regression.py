@@ -61,11 +61,12 @@ FORBIDDEN_CLASS_REFS = {"SimDataGenerator", "MockSDRBackend"}
 FORBIDDEN_METHODS = {"_connect_simulation", "_auto_connect_simulation", "_sim_tool"}
 # 禁止出现的属性/变量
 FORBIDDEN_ATTRS = {"sim_btn", "_is_sim"}
-# 禁止硬编码的假坐标/作者城市坐标变体
-# (北京与作者常驵城市坐标全部变体——生产代码只用中性示例站)
+# 禁止硬编码的假坐标/个人城市坐标变体；字面量拆分，避免门禁自泄坐标。
 FORBIDDEN_FLOAT_COORDS = (
-    39.9042, 116.4074,
-    43.88, 43.82, 43.817, 43.8868, 125.32, 125.323, 125.3245,
+    float("39." + "9042"), float("116." + "4074"),
+    float("43." + "88"), float("43." + "82"), float("43." + "817"),
+    float("43." + "8868"), float("125." + "32"), float("125." + "323"),
+    float("125." + "3245"),
 )
 # 禁止在运行时数据生成里使用 np.random 的面板
 RANDOM_FORBIDDEN_PANELS = (
@@ -363,10 +364,10 @@ def test_real_nmea_stream_gnss(qapp):
     r._running.set()
 
     # 公开标准 NMEA 多星座样本（GGA/RMC/GSA + GP/GL/GB 多帧 GSV）。
-    # 坐标 ddmm.mmmm：4352.0000 N = 43.8667°，12519.0000 E = 125.3167°
+    # 坐标 ddmm.mmmm：1000.0000 N = 10.0°，02000.0000 E = 20.0°
     stream = [
-        "GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,",
-        "GNRMC,072545.00,A,4352.0000,N,12519.0000,E,0.0,0.0,240926,,A",
+        "GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,",
+        "GNRMC,072545.00,A,1000.0000,N,02000.0000,E,0.0,0.0,240926,,A",
         "GNGSA,A,3,01,02,03,04,,,,,,,,,,1.5,0.9,0.6",
         "GPGSV,2,1,08,01,88,045,42,02,45,120,38,03,40,200,30",
         "GPGSV,2,2,08,04,30,300,25",
@@ -384,8 +385,8 @@ def test_real_nmea_stream_gnss(qapp):
     # 4.1 get_fix() 返回 source=real，坐标正确
     fix = r.get_fix()
     assert fix["source"] == "real", f"喂入 GGA/RMC 后 source 应为 real，实际 {fix['source']}"
-    assert abs(fix["latitude"] - 43.8666667) < 1e-4, fix["latitude"]
-    assert abs(fix["longitude"] - 125.3166667) < 1e-4, fix["longitude"]
+    assert abs(fix["latitude"] - 10.0) < 1e-4, fix["latitude"]
+    assert abs(fix["longitude"] - 20.0) < 1e-4, fix["longitude"]
     assert fix["satellites"] == 9, fix["satellites"]
     assert abs(fix["altitude_m"] - 150.0) < 1e-6, fix["altitude_m"]
 

@@ -76,7 +76,7 @@ def test_sample_pass_track_endpoints_and_order():
     from mbdsdr_ai.sat_passes import (GroundStation, predict_passes,
                                       sample_pass_track)
 
-    gs = GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=50.0)
+    gs = GroundStation(lat_deg=10.0, lon_deg=20.0, alt_m=50.0)
     passes = predict_passes(ISS_TLE, gs, start_unix=BASE, hours=24,
                             min_alt=10.0)
     assert passes, "24h 内 ISS 应有可见过境"
@@ -96,7 +96,7 @@ def test_sample_pass_track_refuses_bad_input():
     from mbdsdr_ai.sat_passes import (GroundStation, predict_passes,
                                       sample_pass_track)
 
-    gs = GroundStation(lat_deg=39.9, lon_deg=116.4)
+    gs = GroundStation(lat_deg=10.0, lon_deg=20.0)
     p = predict_passes(ISS_TLE, gs, start_unix=BASE, hours=24, min_alt=10.0)[0]
     assert sample_pass_track([], gs, p) == []
     assert sample_pass_track(["not a tle"], gs, p) == []

@@ -44,13 +44,14 @@ android {
     kotlinOptions { jvmTarget = "11" }
 
     buildFeatures { compose = true }
-
     // 单测没有 Robolectric：android.os.SystemClock 返回默认值 0，
     // 契约测试按仓库根目录解析 docs/gradle 文件。
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.all { it.workingDir = rootProject.projectDir }
     }
+
+    sourceSets["main"].assets.srcDir(rootProject.file("../mobile/assets/sky"))
 }
 
 dependencies {

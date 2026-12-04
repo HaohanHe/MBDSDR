@@ -1339,7 +1339,7 @@ void TestControlHub::predictPassesReadOnlyAndHonestEmpty() {
     hub.setWriteEnabled(false);
     QJsonObject r = parseObj(hub.execute("predict_passes", {
         {"satellite_name", QStringLiteral("ISS (ZARYA)")},
-        {"station_lat_deg", 43.8}, {"station_lon_deg", 125.3}}));
+        {"station_lat_deg", 10.0}, {"station_lon_deg", 20.0}}));
     QVERIFY2(r.contains("ok") && r.value("ok").isBool(),
              qPrintable(r.value("error").toString()));
     if (r.value("ok").toBool()) {
@@ -1352,7 +1352,7 @@ void TestControlHub::predictPassesReadOnlyAndHonestEmpty() {
     }
 
     // Bad args (missing satellite name) are still an honest structured result.
-    r = parseObj(hub.execute("predict_passes", {{"station_lat_deg", 43.8}}));
+    r = parseObj(hub.execute("predict_passes", {{"station_lat_deg", 10.0}}));
     QVERIFY(r.value("ok").isBool());
 }
 

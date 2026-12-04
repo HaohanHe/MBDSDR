@@ -106,6 +106,9 @@ def _archive_profiles(entry_key: str, entry: Dict[str, Any],
     add(entry_key)
     for link in entry.get("links") or []:
         add(link.get("mode"))
+        # 多链路体制（如 QO-100 的 usb/raw）与 profile 键不同名时，用显式
+        # profile 字段绑定，避免按 mode 模糊推断。
+        add(link.get("profile"))
     labels = [entry_key, entry.get("display_name"), entry.get("norad_name")]
     labels.extend(entry.get("tle_aliases") or [])
     labels.extend(link.get("mode") for link in entry.get("links") or [])

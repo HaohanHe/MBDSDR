@@ -187,6 +187,53 @@ double localSiderealDeg(double jdUt1, double longitudeDeg) =>
   return (raDeg: normalizeDeg(raOut), decDeg: decOut);
 }
 
+/// 太阳视赤经/赤纬（度，**当日平春分点**，不是 J2000）。
+///
+/// Meeus《Astronomical Algorithms》第 25 章低精度式，与桌面
+/// `mbdsdr_ai/atmosphere.py::_sun_ra_dec_deg` 同式；用于晨昏消隐，不用于
+/// 精密星历。误差量级约 0.01°，未含折射。结果应传给 [altAzFromDate]，
+/// 不得再经过 J2000→当日岁差变换。
+({double raDeg, double decDeg}) sunRaDecOfDateDeg(double jdUt1) {
+  final double d = jdUt1 - j2000Jd;
+  final double meanLongitude = normalizeDeg(280.459 + 0.98564736 * d);
+  final double anomaly = _rad(normalizeDeg(357.529 + 0.98560028 * d));
+  final double longitude = meanLongitude +
+      1.915 * math.sin(anomaly) +
+      0.020 * math.sin(2.0 * anomaly);
+  final double obliquity = _rad(23.439 - 0.00000036 * d);
+  final double lon = _rad(longitude);
+  return (
+    raDeg: normalizeDeg(_deg(math.atan2(
+      math.cos(obliquity) * math.sin(lon),
+      math.cos(lon),
+    ))),
+    decDeg: _deg(math.asin(
+      (math.sin(obliquity) * math.sin(lon)).clamp(-1.0, 1.0),
+    )),
+  );
+}
+
+/// 太阳几何高度（度），离线计算且不做大气折射。
+///
+/// 与桌面 Meeus 太阳位置同源；时角链复用本文件的 Capitaine GMST，避免
+/// 手机银河层另引一套时间基准。输入非有限值时抛 [ArgumentError]。
+double sunAltitudeDeg(double jdUt1, double latDeg, double lonDeg) {
+  if (!jdUt1.isFinite || !latDeg.isFinite || !lonDeg.isFinite) {
+    throw ArgumentError('太阳高度输入必须是有限数值');
+  }
+  if (latDeg < -90 || latDeg > 90) {
+    throw ArgumentError('纬度必须在 [-90, 90]');
+  }
+  final sun = sunRaDecOfDateDeg(jdUt1);
+  return altAzFromDate(
+    raDeg: sun.raDeg,
+    decDeg: sun.decDeg,
+    latDeg: latDeg,
+    lonDeg: lonDeg,
+    jdUt1: jdUt1,
+  ).altDeg;
+}
+
 /// 观测站址（纬度/经度，单位度；东经为正）。
 class SkySite {
   const SkySite({required this.latDeg, required this.lonDeg});

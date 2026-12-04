@@ -82,7 +82,7 @@ class TestCultureExt:
 
     def test_info_card_title_uses_culture(self):
         v = RFSkyView()
-        v.set_observer(40.0, 116.0, 0.0)
+        v.set_observer(10.0, 20.0, 0.0)
         v.on_body_picked({"kind": "star", "key": "Merak"})
         assert (v._body_info or {}).get("title") == "天璇"
         assert "北斗" in str((v._body_info or {}).get("desc"))

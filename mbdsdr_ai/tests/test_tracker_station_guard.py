@@ -48,7 +48,7 @@ def test_ocean_station_refuses_tracking():
 
 
 def test_trusted_station_tracks_normally():
-    t = SatelliteTracker(GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=50.0))
+    t = SatelliteTracker(GroundStation(lat_deg=10.0, lon_deg=20.0, alt_m=50.0))
     assert t.select_satellite("NOAA 15") is True
     assert t.station_status()["trusted"] is True
     p = t.current_position()

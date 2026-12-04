@@ -23,9 +23,11 @@ import numpy as np
 from datetime import datetime, timedelta
 from skyfield.api import load, EarthSatellite, Topos, utc
 
+from observer_site import load_observer_site
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 TLE_DIRS = [os.path.join(HERE, os.pardir, "data"), HERE, os.getcwd()]
-LAT, LON, ALT = 43.774156, 125.397813, 230.8
+LAT = LON = ALT = None
 
 
 def norm(s):
@@ -115,6 +117,8 @@ def main():
     ap.add_argument("--sat", dest="sat_opt", default=None,
                     help="卫星名（模糊匹配；与第 6 个位置参数二选一）")
     a = ap.parse_args()
+    global LAT, LON, ALT
+    LAT, LON, ALT = load_observer_site()
 
     FN = a.iq
     if not FN:

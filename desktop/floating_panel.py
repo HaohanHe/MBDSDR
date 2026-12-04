@@ -24,9 +24,17 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget,
 )
+
+try:
+    from desktop.window_geometry import (
+        make_window_state, reconcile_window_geometry, restore_window_geometry)
+except ImportError:  # 桌面脚本裸导入上下文
+    from window_geometry import (
+        make_window_state, reconcile_window_geometry, restore_window_geometry)
 
 #: 岛内文字色：浮层底色固定为 rgba(14,17,24,0.94)，不随主题变，孩子不能
 #: 继承主题的 palette(window-text)——default 浅色主题的深字压在深底上只有
@@ -175,10 +183,64 @@ class FloatingPanel(QFrame):
         if pos is not None:
             p = pos if hasattr(pos, "x") else None
             if p is not None:
-                self.move_to_global(QPoint(int(p.x()), int(p.y())))
+                if self._detached:
+                    self._restore_detached_geometry(p, size)
+                else:
+                    self.move_to_global(QPoint(int(p.x()), int(p.y())))
         else:
             # 首次：落在画布右侧偏上，不压住中央频谱/天空
             self.move(max(24, self._host.width() - self.width() - 48), 90)
+
+    def _restore_detached_geometry(self, pos, size) -> None:
+        """独立浮窗也按屏幕身份/相对坐标/DPR 恢复，拔屏后不失踪。"""
+        screens = []
+        for scr in QGuiApplication.screens():
+            g = scr.availableGeometry()
+            screens.append({"name": scr.name(), "x": g.x(), "y": g.y(),
+                            "width": g.width(), "height": g.height(),
+                            "dpr": float(scr.devicePixelRatio())})
+        if not screens:
+            return
+        w = int(size.width()) if hasattr(size, "width") else self.width()
+        h = int(size.height()) if hasattr(size, "height") else self.height()
+        saved = self._settings().value(
+            f"floating_panel/{self._key}/window_state")
+        if not isinstance(saved, dict):
+            saved = {"x": int(pos.x()), "y": int(pos.y()),
+                     "width": w, "height": h}
+        primary = QGuiApplication.primaryScreen()
+        got = restore_window_geometry(
+            saved, screens,
+            fallback_screen=primary.name() if primary is not None
+            else screens[0]["name"])
+        self.resize(got.width, got.height)
+        self.move(got.x, got.y)
+        self._last_window_dpr = next(
+            float(s["dpr"]) for s in screens if s["name"] == got.screen_name)
+
+    def fit_to_screen(self) -> None:
+        """主窗收到屏幕/DPI 变化后，同步把独立浮窗收回可见屏。"""
+        if not self._detached:
+            return
+        screens = []
+        for scr in QGuiApplication.screens():
+            g = scr.availableGeometry()
+            screens.append({"name": scr.name(), "x": g.x(), "y": g.y(),
+                            "width": g.width(), "height": g.height(),
+                            "dpr": float(scr.devicePixelRatio())})
+        if not screens:
+            return
+        scr = self.screen() or QGuiApplication.screenAt(self.pos()) \
+            or QGuiApplication.primaryScreen()
+        if scr is None:
+            return
+        got = reconcile_window_geometry(
+            self.x(), self.y(), self.width(), self.height(),
+            raw_screens=screens, current_screen=scr.name(),
+            saved_dpr=getattr(self, "_last_window_dpr", None))
+        self.resize(got.width, got.height)
+        self.move(got.x, got.y)
+        self._last_window_dpr = float(scr.devicePixelRatio())
 
     def save_geometry(self) -> None:
         s = self._settings()
@@ -189,6 +251,20 @@ class FloatingPanel(QFrame):
         s.setValue(base + "/size", QSize(self.width(), self.height()))
         s.setValue(base + "/collapsed", self._collapsed)
         s.setValue(base + "/detached", self._detached)
+        if self._detached:
+            scr = self.screen() or QGuiApplication.screenAt(g) \
+                or QGuiApplication.primaryScreen()
+            if scr is not None:
+                rect = scr.availableGeometry()
+                state = make_window_state(
+                    g.x(), g.y(), self.width(), self.height(),
+                    screen={"name": scr.name(), "x": rect.x(), "y": rect.y(),
+                            "width": rect.width(), "height": rect.height(),
+                            "dpr": float(scr.devicePixelRatio())})
+                s.setValue(base + "/window_state", state)
+                self._last_window_dpr = float(scr.devicePixelRatio())
+        else:
+            s.remove(base + "/window_state")
 
     def move_to_global(self, g: QPoint) -> None:
         """把左上角移到屏幕坐标 ``g``；画布内形态会夹在 host 可见区域内。"""

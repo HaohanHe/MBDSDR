@@ -28,8 +28,8 @@ from mbdsdr_ai.serial_gnss import (  # noqa: E402
 UTC = timezone.utc
 
 # --- 合成语句（校验和动态计算，绝不手写） ---
-GGA_BODY = "GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,"
-RMC_BODY = "GPRMC,072545.00,A,4352.0000,N,12519.0000,E,5.0,30.0,240926,,A"
+GGA_BODY = "GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,"
+RMC_BODY = "GPRMC,072545.00,A,1000.0000,N,02000.0000,E,5.0,30.0,240926,,A"
 # ZDA 故意用另一天/时刻：只要它在场就必须压过 RMC
 ZDA_BODY = "GNZDA,101010.00,25,09,2026,,"
 
@@ -140,8 +140,8 @@ def test_gga_only_has_no_utc_datetime_and_no_invented_date():
 def _fix(**overrides):
     base = {
         "source": "real",
-        "latitude": 43.8666667,
-        "longitude": 125.3166667,
+        "latitude": 10.0,
+        "longitude": 20.0,
         "altitude_m": 150.0,
         "utc_time": "072545.00",
         "utc_datetime": None,

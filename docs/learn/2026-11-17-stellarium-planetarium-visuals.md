@@ -252,7 +252,7 @@ from PySide6.QtWidgets import QApplication
 from rf_sky_view import RFSkyView
 
 app = QApplication.instance() or QApplication([])
-v = RFSkyView(); v.resize(800, 600); v.set_observer(40.0, 116.0, 0.0)
+v = RFSkyView(); v.resize(800, 600); v.set_observer(20.0, 10.0, 0.0)
 v.enter_horizon_view()            # alt 25 / fov 90，与星象仪入口一致
 v._sky_brightness = 1.0           # 0.0 = 夜，1.0 = 昼
 img = v.grab().toImage()          # 与 tests/test_rf_sky_view_real.py:274 同口径

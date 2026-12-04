@@ -39,7 +39,7 @@ from mbdsdr_ai.skyengine.stars import extinction_delta_mag, star_draw
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "fixtures", "hyg_v41_reference_sample.csv")
 
-GS = GroundStation(116.4, 39.9, 50.0, "bench")
+GS = GroundStation(117.575, 40.39417, 50.0, "bench")
 JD = 2460000.5
 
 

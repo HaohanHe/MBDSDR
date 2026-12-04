@@ -23,10 +23,11 @@ from pathlib import Path
 
 import pytest
 
-from mbdsdr_ai.astronomy import dso
+from mbdsdr_ai.astronomy import build_dso_catalog, dso
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DSO_PATH = DATA_DIR / "dso_catalog.json"
+FULL_DSO_PATH = DATA_DIR / "dso_catalog_full.json"
 ZH_PATH = DATA_DIR / "dso_zh_wikidata.json"
 SUPPLEMENT_PATH = DATA_DIR / "dso_supplement.json"
 # 随仓副本（干净 clone 也能独立对拍）；生成器仍默认读仓库外 reference/openngc。
@@ -34,6 +35,9 @@ REFERENCE = Path(__file__).resolve().parent / "fixtures" / "openngc"
 NGC_CSV = REFERENCE / "NGC.csv"
 ADDENDUM_CSV = REFERENCE / "addendum.csv"
 DOC_PATH = Path(__file__).resolve().parents[2] / "docs" / "dso-catalog.md"
+MOBILE_DSO_PATH = (
+    Path(__file__).resolve().parents[2] / "mobile" / "assets" / "sky"
+    / "dso.json")
 
 EXTRAS = (253, 869, 884, 2070, 5139, 7000, 7293)
 CJK_RE = re.compile(r"[\u3400-\u9fff]")
@@ -78,6 +82,16 @@ def cat():
 @pytest.fixture(scope="module")
 def payload():
     return json.loads(DSO_PATH.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def full_payload():
+    return json.loads(FULL_DSO_PATH.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def full_cat():
+    return dso.load_dso_catalog(FULL_DSO_PATH)
 
 
 def _sha256_file(path: Path) -> str:
@@ -543,6 +557,99 @@ def test_m102_convention_pinned(cat, payload):
     assert convention["entry_count"] == 117
     assert convention["messier_count"] == 110
     assert "Dup" in convention["openngc_record"]
+
+
+def test_full_catalog_profile_loads_and_preserves_messier(
+        full_cat, full_payload, payload):
+    meta = full_payload["meta"]
+    objects = full_payload["objects"]
+    assert meta["catalog"] == "Messier 1-110 + eligible OpenNGC NGC/IC"
+    assert meta["counts"]["total"] == 11608
+    assert len(full_cat) == 11608
+    assert len(objects) == 11608
+    assert meta["counts"]["messier"] == 110
+    assert meta["counts"]["extra_ngc"] == 7189
+    assert meta["counts"]["ic"] == 4309
+    assert full_cat.get("IC434") is not None
+    assert full_cat.get("NGC7000") is not None
+
+    default_messier = {
+        obj["name"]: obj for obj in payload["objects"]
+        if obj["name"].startswith("M")
+    }
+    full_messier = {
+        obj["name"]: obj for obj in objects if obj["name"].startswith("M")
+    }
+    assert set(full_messier) == set(default_messier)
+    assert full_messier == default_messier
+    assert full_cat.get("M102").source_name == "NGC5866"
+    assert full_cat.get("NGC5866") is None
+
+
+def test_full_catalog_excludes_non_objects_and_duplicate_sources(full_payload):
+    objects = full_payload["objects"]
+    names = [obj["name"] for obj in objects]
+    sources = [(obj["source_file"], obj["source_row"]) for obj in objects]
+    assert len(names) == len(set(names))
+    assert len(sources) == len(set(sources))
+    excluded = {"Dup", "NonEx", "*", "Nova", "Other"}
+    assert all(obj["catalog_type"] not in excluded
+               for obj in objects if not obj["name"].startswith("M"))
+    assert all(re.fullmatch(r"(?:M[1-9]\d{0,2}|NGC[1-9]\d*|IC[1-9]\d*)", name)
+               for name in names)
+    selection = full_payload["meta"]["source_selection"]
+    assert selection["source_rows"] == 14034
+    assert selection["canonical_messier_records"] == 110
+    assert selection["additional_records"] == 11498
+    assert selection["represented_source_rows_skipped"] == 1
+    assert selection["messier_source_rows_skipped"] == 106
+    assert selection["excluded_type_counts"] == {
+        "*": 547, "Dup": 652, "NonEx": 10, "Nova": 3, "Other": 419,
+    }
+
+
+def test_full_profile_keeps_default_and_mobile_subset_unchanged(
+        full_payload, payload):
+    assert payload["meta"]["catalog"] == "Messier 1-110 + 7 bright NGC"
+    assert len(payload["objects"]) == 117
+    assert payload["meta"]["type_mapping"] == dict(sorted(
+        build_dso_catalog.TYPE_MAP.items()))
+    assert full_payload["meta"]["type_mapping"]["Other"] == "cluster"
+    for kind in ("DrkN", "EmN", "GGroup", "GPair", "GTrpl"):
+        assert kind not in payload["meta"]["type_mapping"]
+        assert kind in full_payload["meta"]["type_mapping"]
+    mobile = json.loads(MOBILE_DSO_PATH.read_text(encoding="utf-8"))
+    assert len(mobile["objects"]) == 117
+    assert {obj["name"] for obj in mobile["objects"]} == {
+        obj["name"] for obj in payload["objects"]
+    }
+
+
+def test_full_profile_loader_guards_counts_and_selection(full_payload):
+    def altered_meta():
+        clone = dict(full_payload)
+        clone["meta"] = json.loads(json.dumps(
+            full_payload["meta"], ensure_ascii=False))
+        clone["meta"]["data_sha256"] = dso._payload_sha256(clone)
+        return clone
+
+    clone = altered_meta()
+    clone["meta"]["counts"]["ic"] += 1
+    clone["meta"]["data_sha256"] = dso._payload_sha256(clone)
+    with pytest.raises(dso.DSOIntegrityError, match="counts.ic"):
+        dso._validate_payload(clone)
+
+    clone = altered_meta()
+    clone["meta"]["source_selection"]["additional_records"] += 1
+    clone["meta"]["data_sha256"] = dso._payload_sha256(clone)
+    with pytest.raises(dso.DSOIntegrityError, match="additional_records"):
+        dso._validate_payload(clone)
+
+    clone = altered_meta()
+    clone["meta"]["source_selection"]["excluded_type_counts"]["Other"] = -1
+    clone["meta"]["data_sha256"] = dso._payload_sha256(clone)
+    with pytest.raises(dso.DSOIntegrityError, match="排除统计"):
+        dso._validate_payload(clone)
 
 
 def test_type_mapping_and_counts(payload):

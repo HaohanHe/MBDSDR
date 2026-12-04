@@ -29,7 +29,7 @@ from mbdsdr_ai.sat_passes import GroundStation, make_timescale, predict_passes  
 
 NAME = "NOAA 19"
 LINES = list(NOAA19_TLE)
-GS = GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=50.0)
+GS = GroundStation(lat_deg=40.39417, lon_deg=117.575, alt_m=50.0)
 START = make_timescale().utc(2026, 9, 25, 0, 0, 0)
 
 

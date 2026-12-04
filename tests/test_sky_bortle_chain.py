@@ -46,7 +46,7 @@ from mbdsdr_ai.skyengine.star_catalog import (  # noqa: E402
     detail_gain_mag, limit_magnitude, naked_eye_limit_mag,
 )
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()  # 夜侧
 WIN_W, WIN_H = 900, 700
 CENTER_AZ, CENTER_ALT = 180.0, 45.0

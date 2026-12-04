@@ -19,7 +19,7 @@ METEOR_TLE = TEST_TLE["METEOR M2"]
 from mbdsdr_ai.sat_reception import build_reception_plan  # noqa: E402
 
 START = 1790371200.0  # 2026-09-26T00:00:00Z，固定几何，不绑墙钟
-STATION = {"observer_lat": 39.9, "observer_lon": 116.4, "observer_alt_m": 50.0}
+STATION = {"observer_lat": 40.39417, "observer_lon": 117.575, "observer_alt_m": 50.0}
 
 
 def _plan(name="NOAA 19", **kw):
@@ -78,7 +78,7 @@ def test_qo100_does_not_invent_carrier_parameters(monkeypatch):
         raise AssertionError("GEO needs_tle=false 不应查询 TLE")
 
     monkeypatch.setattr("mbdsdr_ai.sat_reception.orbit.fetch_tle_record", no_tle)
-    plan = _plan("QO-100", link_mode="qo100_nb")
+    plan = _plan("QO-100", link_mode="usb")
     assert calls == []
     assert plan["ok"] is False
     codes = {b["code"] for b in plan["blockers"]}

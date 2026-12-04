@@ -2,7 +2,7 @@ MBDSDR 手机端天球数据 · 许可与来源
 =====================================
 
 本目录数据由 scripts/build_mobile_sky_assets.py 从项目唯一星表导出，
-不是独立编篡的另一份星表。生成时间（UTC）：2026-11-25T03:22:48Z
+不是独立编篡的另一份星表。生成时间（UTC）：2026-11-29T17:00:05Z
 
 恒星数据
 --------
@@ -27,8 +27,21 @@ MBDSDR 手机端天球数据 · 许可与来源
 坐标：J2000 赤道坐标。未知星等/角径/位置角/距离保留 null，不估算，
 不伪造表面亮度。本导出 117 条，完整保留唯一目录的来源字段。
 
+银河点云
+--------
+来源：Fullsky Milky Way panorama by Axel Mellinger, University of Potsdam,
+Germany; distributed via Stellarium.
+许可：Permission to modify and redistribute with proper credit
+（Modify and redistribute this image if proper credit to the original image is given.）
+来源页面：https://github.com/Stellarium/stellarium/blob/master/CREDITS.md
+论文：https://arxiv.org/abs/0908.4360
+本目录 milkyway.json 是从上述 2048×1024 J2000 全天全景确定性采样的轻量点云，
+不是新的摄影素材；采样方法、源纹理 SHA-256 与归属声明记录在 JSON meta 中。
+
 代码与数据分别授权
 ------------------
-本仓库代码为 MIT；本目录数据为 CC BY-SA 4.0。分发本应用时必须保留本文件。
+本仓库代码为 MIT；恒星、星官、星名与 OpenNGC 目录数据为 CC BY-SA 4.0；
+银河点云继承上文 Axel Mellinger 的署名后可修改再分发许可，不是 CC BY-SA。
+分发本应用时必须保留本文件及各项原始归属。
 
-本导出统计：恒星 8957 颗，星官连线 1193 段，深空天体 117 条。
+本导出统计：恒星 8957 颗，星官连线 1193 段，深空天体 117 条，银河点云 6000 个。

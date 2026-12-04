@@ -35,7 +35,7 @@ from rf_sky_view import (  # noqa: E402
 )
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 10.0, 20.0
 
 
 class TestCrosshairGeometryPure:

@@ -121,7 +121,7 @@ def main() -> int:
     check("50° 处 NL=38", cpr_nl(50.0) == 38, f"(NL={cpr_nl(50.0)})")
     check("51.5° 处 NL=37", cpr_nl(51.5) == 37, f"(NL={cpr_nl(51.5)})")
     check("近极点(88°) NL=1", cpr_nl(88.0) == 1)
-    for lat, lon in [(51.47, -0.45), (39.9, 116.4), (-33.86, 151.2), (46.0, 7.5)]:
+    for lat, lon in [(51.47, -0.45), (10.0, 20.0), (-33.86, 151.2), (46.0, 7.5)]:
         enc = encode_cpr_airborne(lat, lon)
         rlat, rlon = decode_cpr_airborne(
             enc["even_cprlat"], enc["even_cprlon"],
@@ -134,7 +134,7 @@ def main() -> int:
     # ADSBDecoder 有状态配对：喂偶+奇两帧解出位置
     print("\n[5] ADSBDecoder 有状态 CPR 配对")
     dec = ADSBDecoder()
-    enc = encode_cpr_airborne(39.9, 116.4)
+    enc = encode_cpr_airborne(10.0, 20.0)
     # 偶帧 ME: TC=11, odd=0, cprlat/lon
     def make_pos_frame(odd, clat, clon):
         mm = [0] * 56
@@ -149,8 +149,8 @@ def main() -> int:
     check("配对后输出 lat/lon", "lat" in out and "lon" in out,
           f"(got {out.get('lat'):.4f},{out.get('lon'):.4f})" if "lat" in out else "")
     if "lat" in out:
-        check("配对位置≈(39.9,116.4)",
-              abs(out["lat"] - 39.9) < 0.001 and abs(out["lon"] - 116.4) < 0.001)
+        check("配对位置≈(10.0,20.0)",
+              abs(out["lat"] - 10.0) < 0.001 and abs(out["lon"] - 20.0) < 0.001)
 
     # ------------------------------------------------------------------ #
     # 6. 前导检测：合成 preamble + 数据能被找到

@@ -11,7 +11,7 @@
 
   /* ---------------- 状态 ---------------- */
   const S = {
-    site: { lat: 40.0, lon: 116.4, name: "北京" },
+    site: { lat: 10.0, lon: 20.0, name: "示例站点" },
     time: { minutes: 0 },
     rate: 1,                 // 模拟倍率；1 = 实时
     running: true,
@@ -464,16 +464,16 @@
   }
   function resetAll() {
     C.V.fovTarget = 100; C.V.azTarget = 0; C.V.altTarget = 22; C.V.bortle = 3;
-    S.site = { lat: 40.0, lon: 116.4, name: "北京" };
+    S.site = { lat: 10.0, lon: 20.0, name: "示例站点" };
     S.glow = 1; S.twinkle = S.lines = S.labels = S.dso = S.atmosphere = true;
     S.rate = 1; S.running = true; S.theme = "midnight"; S.picked = null;
     C.TIME.baseUnix = Date.now() / 1000; S.time.minutes = 0; seedNight();
     $("#fov").value = 100; $("#fovVal").textContent = "100°";
     $("#bortle").value = 3; $("#bortleVal").textContent = "3";
     $("#glow").value = 1; $("#glowVal").textContent = "1.00";
-    $("#lat").value = 40; $("#lon").value = 116.4;
-    $("#latVal").textContent = "40.0°"; $("#lonVal").textContent = "116.4°";
-    $("#rate").value = "1"; $("#theme").value = "midnight"; $("#city").value = "40|116.4|北京";
+    $("#lat").value = 10; $("#lon").value = 20;
+    $("#latVal").textContent = "10.0°"; $("#lonVal").textContent = "20.0°";
+    $("#rate").value = "1"; $("#theme").value = "midnight"; $("#city").value = "10|20|示例站点";
     for (const id of ["twinkle", "lines", "labels", "dso", "atmosphere"]) $("#" + id).checked = true;
     document.body.dataset.theme = "midnight";
     $("#card").classList.remove("on"); $("#play").textContent = "⏸ 暂停";

@@ -16,16 +16,16 @@ class GatewaySiteTest {
     @Test
     fun parsesValidSite() {
         val site = GatewayFormat.siteFix(
-            json("""{"site":{"lat_deg":43.78,"lon_deg":125.39,"alt_m":220.6}}"""),
+            json("""{"site":{"lat_deg":10.0,"lon_deg":20.0,"alt_m":220.6}}"""),
         )
-        assertEquals(43.78, site?.first ?: 0.0, 1e-9)
-        assertEquals(125.39, site?.second ?: 0.0, 1e-9)
+        assertEquals(10.0, site?.first ?: 0.0, 1e-9)
+        assertEquals(20.0, site?.second ?: 0.0, 1e-9)
     }
 
     @Test
     fun missingSiteIsNull() {
         assertNull(GatewayFormat.siteFix(json("""{"site":null}""")))
-        assertNull(GatewayFormat.siteFix(json("""{"site":{"lat_deg":43.78}}""")))
+        assertNull(GatewayFormat.siteFix(json("""{"site":{"lat_deg":10.0}}""")))
         assertNull(GatewayFormat.siteFix(json("""{}""")))
     }
 
@@ -34,7 +34,7 @@ class GatewaySiteTest {
         assertNull(GatewayFormat.siteFix(json("""{"site":{"lat_deg":91,"lon_deg":0}}""")))
         assertNull(GatewayFormat.siteFix(json("""{"site":{"lat_deg":0,"lon_deg":-181}}""")))
         assertNull(GatewayFormat.siteFix(
-            json("""{"site":{"lat_deg":"43.78","lon_deg":125.39}}""")))
+            json("""{"site":{"lat_deg":"10.0","lon_deg":20.0}}""")))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -56,6 +56,38 @@ class GatewaySiteTest {
             json("""{"weather":{"known":false,"cloud_cover_pct":null,"reason":"快照里没有 cloud_cover"}}"""),
         )
         assertEquals("云量缺测（快照里没有 cloud_cover）", text)
+    }
+
+    @Test
+    fun astroLineRelaysAuthoritativeForecastWithoutRecomputing() {
+        val text = GatewayFormat.astroLine(
+            json("""{"tonight":{"astro":{"known":true,
+               "text":"视宁度 0.5–0.75″（越小越好）；透明度 0.85–1（单位：星等/大气质量）",
+               "at":"2026-11-23T12:00:00Z","source":"7Timer! ASTRO (GFS)"}}}"""),
+        )
+        assertEquals(
+            "天文天气 视宁度 0.5–0.75″（越小越好）；透明度 0.85–1" +
+                "（单位：星等/大气质量）（预报 2026-11-23T12:00:00Z，" +
+                "来源 7Timer! ASTRO (GFS)，非实测）",
+            text,
+        )
+    }
+
+    @Test
+    fun astroLineUnknownOrMalformedKeepsReasonAndNeverInventsScore() {
+        val unknown = GatewayFormat.astroLine(
+            json("""{"tonight":{"astro":{"known":false,
+               "reason":"7Timer 预报没有可用视宁度分档"}}}"""),
+        )
+        assertEquals("视宁度/透明度 未知 · 7Timer 预报没有可用视宁度分档", unknown)
+        val malformed = GatewayFormat.astroLine(
+            json("""{"tonight":{"astro":{"known":true,"text":99,"score":88.0}}}"""),
+        )
+        assertEquals("视宁度/透明度 未知", malformed)
+        assertFalse(malformed.contains("88.0"))
+        assertEquals("视宁度/透明度 未知（回执格式错误）",
+            GatewayFormat.astroLine(json("""{"tonight":{"astro":[]}}""")))
+        assertEquals("", GatewayFormat.astroLine(json("""{}""")))
     }
 
     @Test
@@ -81,6 +113,22 @@ class GatewaySiteTest {
         )
         assertEquals("流星雨 未知 · 极光 未知", text)
         assertEquals("", GatewayFormat.tonightLine(json("""{}""")))
+    }
+
+    @Test
+    fun tonightLineAppendsAstroWhenPresent() {
+        val text = GatewayFormat.tonightLine(
+            json("""{"tonight":{
+               "meteor_showers":{"known":true,"text":"狮子座流星雨"},
+               "aurora":{"known":true,"chance":20.0},
+               "astro":{"known":true,"text":"视宁度 0.75–1″（越小越好）",
+                        "at":"2026-11-23T12:00:00Z","source":"7Timer"}}}"""),
+        )
+        assertEquals(
+            "狮子座流星雨 · 极光 20% · 天文天气 视宁度 0.75–1″（越小越好）" +
+                "（预报 2026-11-23T12:00:00Z，来源 7Timer，非实测）",
+            text,
+        )
     }
 
     @Test
@@ -122,7 +170,7 @@ class GatewaySiteTest {
     @Test
     fun panoramaUsesChineseStargazingLevel() {        val text = GatewayFormat.panoramaSummary(
             json(
-                """{"site":{"lat_deg":43.78,"lon_deg":125.39},
+                """{"site":{"lat_deg":10.0,"lon_deg":20.0},
                    "sun":{"alt_deg":-20.0},"missing":[],
                    "tonight":{"index":{"known":true,"score":72.5,
                      "level_zh":"良好","text":"云少风小"}}}""",

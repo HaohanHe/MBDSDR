@@ -37,7 +37,7 @@ from mbdsdr_ai.celestial_geometry import (  # noqa: E402
     GroundStation, vec_from_radec, j2000_to_altaz, azalt_from_vec,
 )
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 
 
 def _new_view():
@@ -141,12 +141,12 @@ class TestObserverWiring:
         from main_window import MainWindow
         w = MainWindow()
         try:
-            w._observer_lat, w._observer_lon = 39.9, 116.4
+            w._observer_lat, w._observer_lon = 10.0, 20.0
             w._apply_observer_location()
             obs = w.sky_view._observer
             assert obs is not None, "站址没注入天空视图（恒星/行星层拿不到站址）"
-            assert obs["lat"] == pytest.approx(39.9)
-            assert obs["lon"] == pytest.approx(116.4)
+            assert obs["lat"] == pytest.approx(10.0)
+            assert obs["lon"] == pytest.approx(20.0)
 
             # 反向：站址清空必须回到空状态，而不是留着旧坐标
             w._observer_lat = w._observer_lon = None

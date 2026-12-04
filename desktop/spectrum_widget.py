@@ -1186,6 +1186,61 @@ def _load_bandplan(path: Optional[str] = None) -> List[Dict[str, object]]:
     return out
 
 
+def _band_matches(
+        bands: List[Dict[str, object]],
+        freq_hz: float) -> List[Tuple[int, Dict[str, object]]]:
+    """返回覆盖 ``freq_hz`` 的全部频段，按带宽窄→宽、同宽按原顺序稳定排序。
+
+    这是纯函数：高亮/选中仍由最窄条目决定，但气泡必须看到母带与子带的
+    重叠关系。坏条目/非有限频率不参与命中，绝不拿 0 Hz 冒充缺测。
+    """
+    try:
+        freq = float(freq_hz)
+    except (TypeError, ValueError):
+        return []
+    if not math.isfinite(freq):
+        return []
+    matches: List[Tuple[int, Dict[str, object]]] = []
+    for i, b in enumerate(bands):
+        try:
+            f0, f1 = float(b["start_hz"]), float(b["stop_hz"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(f0) and math.isfinite(f1)):
+            continue
+        if f0 <= freq <= f1:
+            matches.append((i, b))
+    matches.sort(key=lambda item: (
+        float(item[1]["stop_hz"]) - float(item[1]["start_hz"]), item[0]))
+    return matches
+
+
+def _band_entry_tip_text(b: Dict[str, object]) -> str:
+    """单条频段文案：名称 · 频率范围 · 调制 · 描述（缺省字段不编造）。"""
+    parts = [str(b["label"]),
+             format_frequency_range_hz(b["start_hz"], b["stop_hz"])]
+    if b.get("modulation"):
+        parts.append(str(b["modulation"]))
+    if b.get("desc"):
+        parts.append(str(b["desc"]))
+    return " · ".join(parts)
+
+
+def _band_overlap_tip_text(
+        bands: List[Dict[str, object]], freq_hz: float,
+        limit: int = 3) -> str:
+    """重叠频段气泡：最多 ``limit`` 条（硬上限 3，窄→宽），其余折叠为 ``+N``。"""
+    matches = _band_matches(bands, freq_hz)
+    if not matches:
+        return ""
+    shown = matches[:max(0, min(3, int(limit)))]
+    lines = [_band_entry_tip_text(b) for _i, b in shown]
+    omitted = len(matches) - len(shown)
+    if omitted > 0:
+        lines.append(f"+{omitted}")
+    return "\n".join(lines)
+
+
 def _band_color(b: Dict[str, object]) -> QColor:
     """单条 color 覆盖优先, 否则按 category 取色。"""
     c = str(b.get("color", ""))
@@ -1277,6 +1332,7 @@ class _PlotState:
         self.bandplan: List[Dict[str, object]] = _load_bandplan()
         self.show_bandplan = True
         self.bandplan_hover: Optional[int] = None      # 悬停频段索引（提亮+气泡）
+        self.bandplan_hover_matches: Tuple[int, ...] = ()  # 重叠集合变化也要刷气泡
         self.bandplan_selected: Optional[int] = None   # 点击选中频段（常驻描边）
         # 自动峰值标注默认关：它不是用户放上去的标记，而是按每帧门限现算的
         # 浮标——谱线一抖，竖线与「98.687891 MHz」就会逐帧换位置，读都没法读
@@ -1292,10 +1348,9 @@ class _PlotState:
         # ---- 瀑布调色板 / 时间平滑 ----
         self.wf_colors: List[str] = list(WATERFALL_COLORS)   # 当前瀑布色带
         self.wf_smooth: bool = False                 # IIR 时间平滑（仅瀑布）
-        # 自动量程（SDR++ autoRange 语义）：把底噪锚在色带冷端 ~22% 处，
-        # 固定量程做不到——-100…-20 时常见 -60 dBFS 底噪正好落在色带中段，
-        # 整幅瀑布糊成一片亮绿（2026-11-10 实拍）。用户动过任一 dB 滑杆/轴上
-        # 拖动即永久转手动（apply_db_range 负责关掉），不再抢量程。
+        # 自动量程（PRD P1-04）：按本帧有限 bin 的 P5/P95 ±5 dB 取显示窗，
+        # 3 dB 滞回避免量程随噪声抖动。用户动过任一 dB 滑杆/轴上拖动即
+        # 永久转手动（apply_db_range 负责关掉），不再抢量程。
         self.auto_db_range: bool = True
         # ---- 调谐步进网格（对标 SDR++ waterfall.h:38 snapInterval）----
         # 普通滚轮/左右箭头按此步进调谐；Shift ×10，Alt ×0.1。
@@ -1721,50 +1776,60 @@ def _draw_grid(painter, rect, grid, state):
     painter.setFont(old_font)
 
 
-# 自动量程把底噪锚在量程的这个位置（0=底、1=顶）。SDR++ autoRange 的观感：
-# 底噪贴着底边（深紫/深蓝），只有抬头的信号才走到青绿黄红；锚太高（实测
-# 0.22 在 Turbo 色表上已是整片亮青）整幅瀑布又变成一块发光板。
-_AUTO_DB_NOISE_POS = 0.10
-# 自动量程的最小/最大跨度。跨度必须能收窄：0 dBFS 是硬天花板，底噪 -56 时
-# 想把噪声压到 10% 处，跨度最多只剩 ~62 dB；硬撑 80 dB 会被天花板顶回去，
-# 噪声又回到色带 30% 的整片亮青（2026-11-10 实拍两次）。
-_AUTO_DB_MIN_SPAN = 40.0
-_AUTO_DB_MAX_SPAN = 80.0
+# 自动量程口径（PRD P1-04）：P5/P95 各留 5 dB 余量，3 dB 滞回。
+_AUTO_DB_PERCENTILE_LOW = 5.0
+_AUTO_DB_PERCENTILE_HIGH = 95.0
+_AUTO_DB_PAD_DB = 5.0
+_AUTO_DB_HYSTERESIS_DB = 3.0
+_AUTO_DB_MIN_SPAN = 10.0
+
+
+def compute_auto_db_range(spectrum, current_min: float, current_max: float, *,
+                          hysteresis_db: float = _AUTO_DB_HYSTERESIS_DB,
+                          pad_db: float = _AUTO_DB_PAD_DB) -> Optional[Tuple[float, float]]:
+    """按 P5/P95 ±5 dB 计算自动量程；样本不足或全非有限时返回 None。
+
+    先给 P5/P95 各留 ``pad_db``，再把不足 10 dB 的平坦谱面扩到最小跨度，
+    最后夹进 [-160, 0] dBFS。新窗两条边都在当前窗 3 dB 以内时保留当前值，
+    避免每帧微小变化造成滑杆与瀑布配色抖动。
+    """
+    values = np.asarray(spectrum, dtype=float)
+    finite = values[np.isfinite(values)]
+    if finite.size < 64:
+        return None
+    low = float(np.percentile(finite, _AUTO_DB_PERCENTILE_LOW)) - float(pad_db)
+    high = float(np.percentile(finite, _AUTO_DB_PERCENTILE_HIGH)) + float(pad_db)
+    span = max(_AUTO_DB_MIN_SPAN, high - low)
+    center = (low + high) / 2.0
+    span = min(span, _DB_MAX_SPAN)
+    if span >= _DB_MAX_SPAN:
+        low, high = _DB_AXIS_MIN, _DB_AXIS_MAX
+    else:
+        low = max(_DB_AXIS_MIN, min(center - span / 2.0,
+                                   _DB_AXIS_MAX - span))
+        high = low + span
+    low, high = float(round(low)), float(round(high))
+    if (abs(low - float(current_min)) <= float(hysteresis_db)
+            and abs(high - float(current_max)) <= float(hysteresis_db)):
+        return float(current_min), float(current_max)
+    return low, high
 
 
 def _auto_db_range(state) -> None:
-    """自动量程（SDR++ autoRange 的显示语义）：把底噪锚在色带下 10% 处。
-
-    只在用户没动过 dB 滑杆/轴拖动时生效（``auto_db_range``，apply_db_range
-    一旦被手动调用就永久关掉）。跨度在手动态量程的 40–80 dB 之间收放，
-    只整体平移窗口：底噪落在冷端 → 强信号一路烧到红端，与 SDR++ 观感一致。
-    滞回 3 dB，避免量程随噪声每次都在 10 Hz 刷新里来回跳。
-    """
+    """自动量程：P5/P95 ±5 dB，3 dB 滞回；手动操作后永久让位。"""
     if not state.auto_db_range:
         return
     if getattr(state.panel, "_db_min_slider", None) is None:
         return
-    spec = state.panel.generator.spectrum
-    finite = spec[np.isfinite(spec)]
-    if finite.size < 64:
+    got = compute_auto_db_range(
+        state.panel.generator.spectrum, state.db_min, state.db_max)
+    if got is None:
         return
-    span = min(max(state.db_max - state.db_min, _AUTO_DB_MIN_SPAN),
-               _AUTO_DB_MAX_SPAN)
-    noise = float(np.percentile(finite, 20))
-    # 先按"底噪落 10%、顶到 0 dBFS"反推跨度，再夹进可用区间。
-    span = min(span, (_DB_AXIS_MAX - noise) / (1.0 - _AUTO_DB_NOISE_POS))
-    span = max(span, _AUTO_DB_MIN_SPAN)
-    lo = noise - _AUTO_DB_NOISE_POS * span
-    if lo + span > _DB_AXIS_MAX:
-        lo = _DB_AXIS_MAX - span
-    lo = max(_DB_AXIS_MIN, lo)
-    hi = lo + span
-    if abs(lo - state.db_min) < 3.0 and abs(hi - state.db_max) < 3.0:
+    lo, hi = got
+    if (lo, hi) == (state.db_min, state.db_max):
         return
-    lo, hi = float(round(lo)), float(round(hi))
     state.db_min, state.db_max = lo, hi
-    # 滑杆是唯一状态源的共享显示：状态变了必须同帧跟上（阻断回调环，
-    # 也不走 apply_db_range —— 那是"手动"入口，会关掉自动量程）。
+    # 滑杆是共享显示：阻断回调，不走 apply_db_range（那是手动入口）。
     panel = state.panel
     for slider, val in ((panel._db_max_slider, hi),
                         (panel._db_min_slider, lo)):
@@ -2844,13 +2909,13 @@ class SpectrumPanel(QWidget):
             lambda on: (setattr(self._state, "show_bandplan", bool(on)),
                         self._redraw()))
 
-        # 自动量程（SDR++ autoRange 语义）：底噪锚在色带冷端，强信号烧到红端。
+        # 自动量程（PRD P1-04）：P5/P95 ±5 dB，3 dB 滞回。
         # 动过任一 dB 滑杆/轴上拖动后自动关掉（手动优先，不跟用户抢量程）。
         self._auto_db_chk = QCheckBox("自动量程")
         self._auto_db_chk.setChecked(True)
         self._auto_db_chk.setToolTip(
-            "跟着底噪自动平移 dB 显示量程（跨度不变）：底噪落色带冷端、"
-            "强信号到红端。手动拖过 dB 滑杆/轴后即转手动，勾回来可恢复")
+            "按本帧 P5/P95 各留 5 dB 自动调整 dB 显示量程，3 dB 滞回防抖；"
+            "手动拖过 dB 滑杆/轴后即转手动，勾回来可恢复")
         self._auto_db_chk.toggled.connect(self._on_auto_db_toggled)
 
         # 每行 3 个开关，菜单总高控制在 ~3 行（窄屏纵向也省）
@@ -3730,25 +3795,13 @@ class _TuningPlotMixin:
         state = self.state
         if not state.show_bandplan or not state.bandplan:
             return None
-        f = self._freq_at_x(x_px)
-        best: Optional[int] = None
-        best_w = 0.0
-        for i, b in enumerate(state.bandplan):
-            f0, f1 = float(b["start_hz"]), float(b["stop_hz"])
-            if f0 <= f <= f1 and (best is None or f1 - f0 < best_w):
-                best, best_w = i, f1 - f0
-        return best
+        matches = _band_matches(state.bandplan, self._freq_at_x(x_px))
+        return matches[0][0] if matches else None
 
     @staticmethod
     def _band_tip_text(b: Dict[str, object]) -> str:
-        """频段气泡/提示文案：名称 · 频率范围 · 调制 · 描述（缺省字段不编造）。"""
-        parts = [str(b["label"]),
-                 format_frequency_range_hz(b["start_hz"], b["stop_hz"])]
-        if b.get("modulation"):
-            parts.append(str(b["modulation"]))
-        if b.get("desc"):
-            parts.append(str(b["desc"]))
-        return " · ".join(parts)
+        """单条频段文案；重叠场景请用 ``_band_overlap_tip_text``。"""
+        return _band_entry_tip_text(b)
 
     def _snap_center(self) -> float:
         """把当前中心频率对齐到 snap_interval 网格（SDR++ roundl 语义）。"""
@@ -4140,15 +4193,25 @@ class _TuningPlotMixin:
         # 拖拽/平移中不刷气泡，避免噪声。峰命中优先，两个气泡不抢同一光标。
         if hovering:
             y = event.position().y()
-            idx = self._band_at(event.position().x()) \
-                if (peak is None and y <= self._spectrum_height()) else None
-            if idx != self.state.bandplan_hover:
+            hover_freq = (self._freq_at_x(event.position().x())
+                          if (peak is None and y <= self._spectrum_height()
+                              and self.state.show_bandplan
+                              and self.state.bandplan)
+                          else None)
+            matches = (_band_matches(self.state.bandplan, hover_freq)
+                       if hover_freq is not None else [])
+            idx = matches[0][0] if matches else None
+            match_key = tuple(i for i, _b in matches)
+            if (idx != self.state.bandplan_hover
+                    or match_key != self.state.bandplan_hover_matches):
                 self.state.bandplan_hover = idx
+                self.state.bandplan_hover_matches = match_key
                 try:
-                    if idx is not None:
+                    if matches:
                         QToolTip.showText(
                             QCursor.pos(),
-                            self._band_tip_text(self.state.bandplan[idx]),
+                            _band_overlap_tip_text(
+                                self.state.bandplan, hover_freq),
                             self)
                     else:
                         QToolTip.hideText()
@@ -4350,6 +4413,7 @@ class _TuningPlotMixin:
                     # 频段彩带点击反馈：先按点击时视图命中（center 模式调谐后
                     # 画面跟过去，同 x 已对应别的频率），再调谐；选中 → 常驻
                     # 描边 + 摘要提示，点在空白频率 → 清除。不改变调谐语义。
+                    click_freq = self._freq_at_x(event.position().x())
                     sel = self._band_at(event.position().x())
                     axis_top = max(
                         0.0, self._spectrum_height() - _SPEC_BOTTOM_PAD)
@@ -4368,7 +4432,8 @@ class _TuningPlotMixin:
                         if sel is not None and peak is None:
                             self._show_tune_tip(
                                 "频段 "
-                                + self._band_tip_text(self.state.bandplan[sel]))
+                                + _band_overlap_tip_text(
+                                    self.state.bandplan, click_freq))
             self.update()
         elif event.button() == Qt.RightButton:
             # 右键命中 VFO → 删除菜单（contextMenuEvent）；
@@ -4411,6 +4476,7 @@ class _TuningPlotMixin:
         hover_stale = False
         if getattr(self.state, "bandplan_hover", None) is not None:
             self.state.bandplan_hover = None
+            self.state.bandplan_hover_matches = ()
             hover_stale = True
         # 光标读数（左上角「频率 · dBFS / SNR」）是"指着哪里读哪里"的东西：
         # 鼠标一走就必须收回，否则它会留在原地按每一帧的值跳——用户原话

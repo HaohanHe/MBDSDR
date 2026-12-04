@@ -117,6 +117,29 @@ void main() {
     expect(openedSettings, isTrue);
   });
 
+  testWidgets('外部架设入口：带入可编辑草稿，不自动发送', (tester) async {
+    await tester.pumpWidget(_wrap(ChatPage(
+      isConfigured: true,
+      clientFactory: () => AiClient(apiKey: 'x'),
+      initialDraft: '请用 telescope_setup_guide 教我当前一步',
+      draftRevision: 1,
+    )));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        contains('telescope_setup_guide'));
+    expect(find.byIcon(Icons.send), findsOneWidget);
+
+    await tester.pumpWidget(_wrap(ChatPage(
+      isConfigured: true,
+      clientFactory: () => AiClient(apiKey: 'x'),
+      initialDraft: '新的可编辑草稿',
+      draftRevision: 2,
+    )));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '新的可编辑草稿');
+  });
+
   testWidgets('会话列表：新建 + 切换渲染正确', (tester) async {
     final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
     await store.load();

@@ -40,7 +40,7 @@ INDIAN = "indian"
 def _new_view() -> RFSkyView:
     v = RFSkyView()
     v.resize(600, 600)
-    v.set_observer(40.0, 116.0, 0.0)
+    v.set_observer(10.0, 20.0, 0.0)
     return v
 
 

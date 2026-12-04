@@ -5,8 +5,8 @@
 
 ## 背景
 
-首次真机卫星接收战役（RTL-SDR + 馈线 + 拉杆天线，长春站 GNSS 实测
-43.774156N, 125.397813E, 230.8m）。ISS ARISS 过境因塔吊手台违规占用
+首次真机卫星接收战役（RTL-SDR + 馈线 + 拉杆天线，站址由本机环境变量提供）。
+ISS ARISS 过境因塔吊手台违规占用
 435–438MHz 段（437.7315MHz，PTT 间歇发射，SNR 62–66dB，已取证）+ 屋内
 接收条件不足而未收到信号；但完整工具链在过程中成型并自检通过。
 
@@ -29,6 +29,10 @@
 
 ```bash
 cd experiments/satellite_rx/scripts
+# 0. 在本机设置真实站址（不要提交到仓库；缺失时脚本拒绝运行）
+export MBDSDR_OBS_LAT="<latitude>"
+export MBDSDR_OBS_LON="<longitude>"
+export MBDSDR_OBS_ALT_M="<altitude_m>"
 # 1. 看有什么机会
 python sat_radar.py --hours 24 --min-alt 40
 # 2. 起接收栈（UI 可选，只当显示器）
@@ -60,7 +64,8 @@ lrpt/nfm/wfm 归 sat_catch/doppler_fm，ft8/wspr/aprs/adsb/sstv 归
 
 ## 站址/硬件
 
-- GNSS 实测站址（勿改）：43.774156N, 125.397813E, 230.8m（长春，COM10 CH340 9600）
+- 观测站址：由 `MBDSDR_OBS_LAT` / `MBDSDR_OBS_LON` / `MBDSDR_OBS_ALT_M`
+  三个环境变量显式提供；公开仓库不保存真实 GNSS 坐标，缺失或非法时拒绝运行。
 - RTL-SDR（RTL2832U + Fitipower FC0012，FC0012 忽略手动增益）
 - 采样率固定 **1.024 MS/s**（2.048 会 USB 崩 `Library error -5`）
 - TLE：Celestrak（amateur/cubesat/weather 组，CATNR/NAME/GROUP 查询，

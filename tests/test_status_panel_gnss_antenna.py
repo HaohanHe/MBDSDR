@@ -35,8 +35,8 @@ app = QApplication.instance() or QApplication(sys.argv)
 
 _FIX = {
     "source": "real",
-    "latitude": 31.230416,
-    "longitude": 121.473701,
+    "latitude": 10.0,
+    "longitude": 20.0,
     "altitude_m": 12.5,
     "satellites": 9,
     "hdop": 0.9,
@@ -74,16 +74,16 @@ class TestAntennaAlarm:
         assert tokens().status_color("warning") in panel.gps_fix.styleSheet()
 
     @pytest.mark.parametrize("latitude,longitude", [
-        (None, 121.473701),
-        (31.230416, None),
-        (float("nan"), 121.473701),
-        (31.230416, float("nan")),
-        (float("inf"), 121.473701),
-        (31.230416, float("-inf")),
-        (90.1, 121.473701),
-        (-90.1, 121.473701),
-        (31.230416, 180.1),
-        (31.230416, -180.1),
+        (None, 20.0),
+        (10.0, None),
+        (float("nan"), 20.0),
+        (10.0, float("nan")),
+        (float("inf"), 20.0),
+        (10.0, float("-inf")),
+        (90.1, 20.0),
+        (-90.1, 20.0),
+        (10.0, 180.1),
+        (10.0, -180.1),
     ], ids=["null-lat", "null-lon", "nan-lat", "nan-lon", "inf-lat",
             "inf-lon", "lat-high", "lat-low", "lon-high", "lon-low"])
     def test_real_source_without_valid_coordinates_waits_for_fix(
@@ -105,8 +105,8 @@ class TestAntennaAlarm:
     def test_mcp_real_fix_without_valid_coordinates_waits_for_fix(self):
         panel = StatusPanel()
         panel.on_gps_updated({
-            "source": "real", "fix": True, "lat": 31.230416,
-            "lon": 121.473701, "alt": 12.5, "sats": 9, "hdop": 0.9,
+            "source": "real", "fix": True, "lat": 10.0,
+            "lon": 20.0, "alt": 12.5, "sats": 9, "hdop": 0.9,
         })
         panel.on_gps_updated({
             "source": "real", "fix": True, "lat": None,
@@ -130,8 +130,8 @@ class TestAntennaAlarm:
     def test_real_source_without_fix_is_connected_but_waiting(self):
         panel = StatusPanel()
         panel.on_gps_updated({
-            "source": "real", "fix": False, "lat": 31.230416,
-            "lon": 121.473701,
+            "source": "real", "fix": False, "lat": 10.0,
+            "lon": 20.0,
         })
 
         assert panel.gps_fix.text() == "已连接 · 等待定位"
@@ -148,7 +148,7 @@ class TestAntennaAlarm:
         assert text.startswith("已定位")
         assert tokens().status_color("warning") in panel.gps_fix.styleSheet()
         # 真实坐标照常上屏，告警不挤掉定位数据
-        assert panel.gps_lat.text() == "31.230416"
+        assert panel.gps_lat.text() == "10.000000"
 
     def test_short_antenna_appends_alarm_to_fix_label(self, monkeypatch):
         _patch_antenna(monkeypatch, "short")
@@ -193,4 +193,4 @@ class TestAntennaAlarm:
         text = panel.gps_fix.text()
         assert text == "已定位"
         assert not any(w in text for w in _ALARM_WORDS)
-        assert panel.gps_lat.text() == "31.230416"
+        assert panel.gps_lat.text() == "10.000000"

@@ -188,7 +188,7 @@ def _sky_frame_samples(size, fov, bortle=3, n=25, warm=5):
     app = _qt_app()
     v = RFSkyView()
     v.resize(size, size)
-    v.set_observer(43.817, 125.323, 200.0)
+    v.set_observer(10.0, 20.0, 200.0)
     v.view_state.look_at(180.0, 45.0)
     v.view_state.zoom_to(fov)
     v._bortle = bortle
@@ -216,7 +216,7 @@ def _sky_layer_breakdown(size=700, fov=120.0, n=20, warm=3):
     app = _qt_app()
     v = RFSkyView()
     v.resize(size, size)
-    v.set_observer(43.817, 125.323, 200.0)
+    v.set_observer(10.0, 20.0, 200.0)
     v.view_state.look_at(180.0, 45.0)
     v.view_state.zoom_to(fov)
     v._bortle = 3
@@ -389,7 +389,7 @@ def section_ui() -> dict:
     app = _qt_app()
     v = RFSkyView()
     v.resize(700, 700)
-    v.set_observer(43.817, 125.323, 200.0)
+    v.set_observer(10.0, 20.0, 200.0)
     v.view_state.look_at(180.0, 45.0)
     v.view_state.zoom_to(120.0)
     v._bortle = 3
@@ -429,7 +429,7 @@ def section_memory(frames=300) -> dict:
     app = _qt_app()
     v = RFSkyView()
     v.resize(700, 700)
-    v.set_observer(43.817, 125.323, 200.0)
+    v.set_observer(10.0, 20.0, 200.0)
     v.view_state.look_at(180.0, 45.0)
     v.view_state.zoom_to(120.0)
     v._bortle = 3

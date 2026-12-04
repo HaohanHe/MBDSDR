@@ -1656,10 +1656,11 @@ def register_sdr_tools(agent):
         parameters={
             "type": "object",
             "properties": {
-                "latitude": {"type": "number", "description": "地面站纬度 (°N)，如 39.9；未传则从配置读取"},
-                "longitude": {"type": "number", "description": "地面站经度 (°E)，如 116.4；未传则从配置读取"},
+                "latitude": {"type": "number", "description": "地面站纬度 (°N)，如 10.0；未传则从配置读取"},
+                "longitude": {"type": "number", "description": "地面站经度 (°E)，如 20.0；未传则从配置读取"},
                 "altitude": {"type": "number", "description": "地面站海拔，单位米，默认 0"},
                 "min_elevation": {"type": "number", "description": "最小仰角阈值（度），默认 0"},
+                "require_sunlit": {"type": "boolean", "description": "仅列出仰角达标且明确受晒的卫星；本影/半影/未知不标为可见，默认 false"},
                 "satellite_type": {"type": "string", "description": "卫星类型: weather(气象)/amateur(业余)/iss(国际空间站)/all，默认 all"},
                 "timestamp": {"type": "number", "description": "可选 Unix UTC 秒；缺省用 TimeEngine 仿真时刻（与 sky_view_visible 同口径）"},
             },
@@ -2353,7 +2354,7 @@ def register_sdr_tools(agent):
         parameters={
             "type": "object",
             "properties": {
-                "nmea": {"type": "string", "description": "NMEA RMC 语句，如 $GNRMC,072545.00,A,4352.0000,N,12519.0000,E,..."},
+                "nmea": {"type": "string", "description": "NMEA RMC 语句，如 $GNRMC,072545.00,A,1000.0000,N,02000.0000,E,..."},
             },
             "required": ["nmea"],
         },
@@ -4905,16 +4906,21 @@ def _satellite_sky_view(args):
     alt = float(fix.alt_m or 0.0)
     min_elev = args.get("min_elevation", 0.0)
     sat_type = args.get("satellite_type", "all")
+    require_sunlit = args.get("require_sunlit") is True
     when = _physics_now(args)
 
     visible = orbit.visible_satellites(lat, lon, alt / 1000.0, min_elev, sat_type,
-                                       when=when)
+                                       when=when, require_sunlit=require_sunlit)
 
     at_utc, at_local = _utc_local(when)
     if not visible:
         return (warn + f"=== 卫星天空视图 ===\n位置: {lat}°N, {lon}°E\n"
                 f"时刻: {at_utc}（本地 {at_local}）\n最小仰角: {min_elev}°\n"
-                f"类型: {sat_type}\n\n当前没有可见卫星（仰角 > {min_elev}°）\n"
+                f"类型: {sat_type}\n"
+                f"光学可见过滤: {'开启（仅明确受晒）' if require_sunlit else '关闭（显示三态）'}\n\n"
+                f"当前没有{'光学可见' if require_sunlit else '仰角可见'}卫星"
+                f"（仰角 > {min_elev}°"
+                f"{' 且 sunlit=True' if require_sunlit else ''}）\n"
                 f"内置卫星: {', '.join(orbit.BUILTIN_SATS.keys())}")
 
     output = warn
@@ -4923,6 +4929,7 @@ def _satellite_sky_view(args):
     output += f"时刻: {at_utc}（本地 {at_local}）\n"
     output += f"最小仰角: {min_elev}°\n"
     output += f"类型: {sat_type}\n"
+    output += f"光学可见过滤: {'开启（仅明确受晒）' if require_sunlit else '关闭（显示三态）'}\n"
     output += f"可见卫星数: {len(visible)}\n\n"
 
     for i, sat in enumerate(visible):
@@ -4930,6 +4937,9 @@ def _satellite_sky_view(args):
         output += f"   仰角: {sat['elevation']:.1f}°, 方位: {sat['azimuth']:.1f}°\n"
         output += f"   距离: {sat['range_km']:.0f} km, 高度: {sat['altitude_km']:.0f} km\n"
         output += f"   视向速度: {sat['range_rate_kms']:+.2f} km/s\n"
+        optical = sat.get("optical_visible")
+        optical_text = "是" if optical is True else "否" if optical is False else "未知"
+        output += f"   光学可见: {optical_text}\n"
         if sat['satellite'] in SATELLITE_FREQUENCIES:
             output += f"   下行频率: {SATELLITE_FREQUENCIES[sat['satellite']]:.3f} MHz\n"
         output += "\n"

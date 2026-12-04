@@ -32,7 +32,7 @@ def test_crc_vector() -> None:
 
 
 def test_frame_roundtrip() -> None:
-    f = build_aprs_position_frame("BI1AAA", 39.9042, 116.4074,
+    f = build_aprs_position_frame("BI1AAA", 10.0, 20.0,
                                    comment="roundtrip", digipeaters=["WIDE2-1"])
     blob = f.to_bytes()
     g = AX25Frame.from_bytes(blob)
@@ -49,7 +49,7 @@ def test_bitstuff_roundtrip() -> None:
     patterns = [
         bytes([0xFF, 0x01, 0x7E, 0x03]),
         bytes(range(256)),
-        b"BI1AAA>APRS,WIDE2-1:!3954.25N/11624.44E-test",
+        b"BI1AAA>APRS,WIDE2-1:!1000.00N/02000.00E-test",
         bytes([0xFF] * 7),
     ]
     for p in patterns:
@@ -64,7 +64,7 @@ def test_afsk_noisy_roundtrip() -> None:
     ok = 0
     for i in range(N):
         f = build_aprs_position_frame(
-            "BI1AAA", 39.9 + i * 0.01, 116.4 + i * 0.01,
+            "BI1AAA", 10.0 + i * 0.01, 20.0 + i * 0.01,
             comment=f"noise test {i}", digipeaters=[])
         audio = modem.modulate(f, preamble_bytes=15, postamble_bytes=4)
         sig_pow = float(np.mean(audio ** 2))

@@ -500,16 +500,16 @@ def test_set_observer_site_syncs_ai_agent_observer(window):
     agent = SimpleNamespace(observer=Observer())
     window.ai_panel.agent = agent
     try:
-        assert window.set_observer_site(43.5, 125.5, 200.0,
+        assert window.set_observer_site(10.0, 20.0, 200.0,
                                         source="manual", persist=False)
-        assert agent.observer.latitude_deg == pytest.approx(43.5)
-        assert agent.observer.longitude_deg == pytest.approx(125.5)
+        assert agent.observer.latitude_deg == pytest.approx(10.0)
+        assert agent.observer.longitude_deg == pytest.approx(20.0)
         assert agent.observer.height_m == pytest.approx(200.0)
         # AI 天空工具的实际读点就是这里，必须直接看到同步后的站址
         from mbdsdr_ai.sky_tools import _site_from_observer
         site = _site_from_observer(agent)
-        assert site["lat_deg"] == pytest.approx(43.5)
-        assert site["lon_deg"] == pytest.approx(125.5)
+        assert site["lat_deg"] == pytest.approx(10.0)
+        assert site["lon_deg"] == pytest.approx(20.0)
         assert site["site_warning"] == ""
         # 清空站址：不把 agent 留在旧点，也不填 (0,0) 假坐标
         assert window.set_observer_site(None, None, persist=False)

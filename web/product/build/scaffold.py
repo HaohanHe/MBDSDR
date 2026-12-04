@@ -73,8 +73,6 @@ FIX = [
      '<div class="sub" id="scSub"></div>'),
     ('<div class="sc-alias" id="scAlias">又称 <b>METEOR-M2</b> <b>Метеор-М №2</b> <b>2014-037A</b></div>',
      '<div class="sc-alias" id="scAlias"></div>'),
-    ('<div class="corner-chip loc">丰满区 · 吉林</div>',
-     '<div class="corner-chip loc">示例站点 · 0.0, 0.0</div>'),
     ('◧ 能力矩阵（模型可调用）', '◧ 能力矩阵（原仓库工具域）'),
     ('时间流速：1× → 60× → 600× → 静止', '时间流速：⏸ / ▶ / ×60 / ×300 / ×1800'),
     ('非固定流程 · 可开关', '事实源自动生成'),

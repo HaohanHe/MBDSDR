@@ -94,7 +94,7 @@ def test_gate_shows_alongside_existing_aircraft(panel):
 def test_export_csv_writes_real_rows(panel, tmp_path):
     panel.submit_decoded_frame({
         "icao": "780ABC", "callsign": "CCA101",
-        "lat": 39.9042, "lon": 116.4074, "altitude_ft": 32000,
+        "lat": 10.0, "lon": 20.0, "altitude_ft": 32000,
         "groundspeed_kt": 450.4, "track_deg": 87.6,
     })
     out = tmp_path / "adsb.csv"
@@ -103,7 +103,7 @@ def test_export_csv_writes_real_rows(panel, tmp_path):
     assert rows[0][0] == "ICAO" and rows[0][-1] == "最后更新(s)"
     assert len(rows) == 2
     assert rows[1][0] == "780ABC" and rows[1][1] == "CCA101"
-    assert rows[1][2] == "39.9042"
+    assert rows[1][2] == "10.0"
 
 
 def test_export_csv_refuses_empty(panel, tmp_path):

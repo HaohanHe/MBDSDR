@@ -168,7 +168,7 @@ def test_main_window_provider_emits_tca_freq_and_doppler(
     panel = SatTrackPanel()
     panel.populate_satellites(["ISS"])
     panel.set_downlink_mhz(FREQ_HZ / 1e6)
-    gs = GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=50.0)
+    gs = GroundStation(lat_deg=10.0, lon_deg=20.0, alt_m=50.0)
     tracker = SimpleNamespace(
         ground_station=gs,
         list_satellites=lambda: [{"name": "ISS", "tle": list(ISS_TLE)}])
@@ -177,7 +177,7 @@ def test_main_window_provider_emits_tca_freq_and_doppler(
                            settings={}, sat_track_panel=panel)
 
     rows = MainWindow._provide_sat_passes(fake, "ISS")
-    assert rows, "北京站 24h 内应有 ISS 过境"
+    assert rows, "中性示例站 24h 内应有 ISS 过境"
     row = rows[0]
     assert row["aos_unix"] <= row["tca_unix"] <= row["los_unix"]
     assert row["freq_hz"] == pytest.approx(FREQ_HZ)

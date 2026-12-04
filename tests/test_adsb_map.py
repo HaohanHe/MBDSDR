@@ -94,7 +94,7 @@ def test_tracker_merge_callsign_and_position():
 # 3. haversine
 # --------------------------------------------------------------------------- #
 def test_haversine_same_point():
-    assert haversine_km(39.9, 116.4, 39.9, 116.4) == pytest.approx(0.0, abs=1e-6)
+    assert haversine_km(10.0, 20.0, 10.0, 20.0) == pytest.approx(0.0, abs=1e-6)
 
 
 def test_haversine_half_earth():

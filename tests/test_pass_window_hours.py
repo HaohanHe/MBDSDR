@@ -8,9 +8,9 @@
 
 固定用例（离线、不读用户配置）：
 - TLE：ISS，epoch 2008-264（确定性）
-- 站点：39.9°N / 116.4°E / 0 km
+- 站点：10.0°N / 20.0°E / 0 km
 - 基准时刻：2008-09-20 06:00:00 UTC
-- 该窗口内首个过境 AOS ≈ 10:38:30Z；10° 门在 24 h 内共 5 条
+- 该窗口内 10° 门在 24 h 内共 2 条
 """
 import os
 import sys
@@ -51,7 +51,7 @@ def _refresh_panel(panel, monkeypatch, settings: dict) -> int:
     from mbdsdr_ai.new_spacetime_tle import TLEEntry
 
     panel._settings = dict(settings)
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(10.0, 20.0, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES", [(ISS_NAME, 25544)])
     monkeypatch.setattr(
         panel._tle_mgr, "fetch",
@@ -88,7 +88,7 @@ def _rf_rows(settings: dict):
     jd = FIXED_UTC.timestamp() / 86400.0 + 2440587.5
     tracker = object.__new__(SatelliteTracker)
     tracker.sky_view = _FakeSkyView(settings)
-    tracker.lat, tracker.lon, tracker.alt_km = 39.9, 116.4, 0.0
+    tracker.lat, tracker.lon, tracker.alt_km = 10.0, 20.0, 0.0
     tracker._catalog = [{"name": ISS_NAME, "line1": ISS_L1, "line2": ISS_L2}]
     tracker._passes_anchor_unix = None
     tracker._passes_wall = 0.0
@@ -117,8 +117,8 @@ def test_panel_window_6h_vs_24h_counts_differ(qapp, monkeypatch):
     assert n6 != n24, (
         f"窗口 6 h 与 24 h 的过境条数相同（{n6} 条）：refresh_passes 仍在用"
         "写死的 hours_ahead=24.0，没有消费 settings.effective_pass_window_hours")
-    assert n6 == 1 and n24 == 5, (
-        f"实测条数应为 6 h=1、24 h=5，实际 6 h={n6}、24 h={n24}")
+    assert n6 == 0 and n24 == 2, (
+        f"实测条数应为 6 h=0、24 h=2，实际 6 h={n6}、24 h={n24}")
 
 
 def test_panel_window_schema_bounds_1h_vs_72h(qapp, monkeypatch):
@@ -139,7 +139,7 @@ def test_panel_window_schema_bounds_1h_vs_72h(qapp, monkeypatch):
         panel.close()
 
     assert n1 == 0, f"1 h 窗口内（06:00–07:00Z）不应有过境，实际 {n1} 条"
-    assert n72 > 5, f"72 h 窗口应比 24 h（5 条）更多，实际 {n72} 条"
+    assert n72 > 2, f"72 h 窗口应比 24 h（2 条）更多，实际 {n72} 条"
 
 
 def test_rf_sky_tracker_window_1h_vs_72h():

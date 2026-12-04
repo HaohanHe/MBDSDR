@@ -96,10 +96,10 @@ class TestObservingSitesExport:
 class TestPositionServiceExport:
     def test_point_and_track_survive_roundtrip(self):
         svc = PositionService(clock=lambda: WHEN)
-        for i, lon in enumerate((116.0, 116.2)):
+        for i, lon in enumerate((20.0, 20.2)):
             svc.report(PositionReport(
                 source="ICAO123456", source_type="adsb",
-                lat=39.9, lon=lon, altitude_m=1000.0,
+                lat=10.0, lon=lon, altitude_m=1000.0,
                 speed_mps=250.0, heading_deg=90.0,
                 timestamp=WHEN + i, metadata={"callsign": "TEST123"}))
         fc = svc.geojson()
@@ -107,7 +107,7 @@ class TestPositionServiceExport:
         kinds = [f["geometry"]["type"] for f in fc["features"]]
         assert kinds == ["Point", "LineString"]
         point = fc["features"][0]
-        assert point["geometry"]["coordinates"] == [116.2, 39.9]
+        assert point["geometry"]["coordinates"] == [20.2, 10.0]
         assert point["properties"]["altitude_m"] == 1000.0
         assert point["properties"]["callsign"] == "TEST123"
         assert fc["features"][1]["properties"]["role"] == "track"

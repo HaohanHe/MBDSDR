@@ -106,6 +106,15 @@ def vec_from_radec(ra: float, dec: float) -> np.ndarray:
                      -cd * math.cos(ra_r)])
 
 
+def vec_from_radec_many(ra_deg, dec_deg) -> np.ndarray:
+    """批量版 vec_from_radec，返回 (..., 3) 单位方向向量。"""
+    ra = np.deg2rad(np.asarray(ra_deg, dtype=float))
+    dec = np.deg2rad(np.asarray(dec_deg, dtype=float))
+    cos_dec = np.cos(dec)
+    return np.stack((cos_dec * np.sin(ra), np.sin(dec),
+                     -cos_dec * np.cos(ra)), axis=-1)
+
+
 def radec_from_vec(v: np.ndarray) -> tuple[float, float]:
     """单位方向向量 -> (ra_deg, dec_deg)（与 vec_from_radec 互逆）。"""
     v = np.asarray(v, dtype=float)
@@ -118,6 +127,17 @@ def radec_from_vec(v: np.ndarray) -> tuple[float, float]:
     if ra_deg < 0:
         ra_deg += 360.0
     return ra_deg, dec * RAD2DEG
+
+
+def radec_from_vec_many(vv: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """批量版 radec_from_vec（N×3 -> RA°, Dec°），与单点公式同口径。"""
+    vectors = np.atleast_2d(np.asarray(vv, dtype=float))
+    norm = np.linalg.norm(vectors, axis=1)
+    safe = np.where(norm == 0.0, 1.0, norm)
+    ra = np.arctan2(vectors[:, 0], -vectors[:, 2]) * RAD2DEG
+    dec = np.arcsin(np.clip(vectors[:, 1] / safe, -1.0, 1.0)) * RAD2DEG
+    ra = np.where(norm == 0.0, 0.0, ra)
+    return np.mod(ra, 360.0), dec
 
 
 def vec_from_azalt(az: float, alt: float) -> np.ndarray:
@@ -524,6 +544,19 @@ def altaz_to_j2000(v_altaz: np.ndarray, station: GroundStation,
     v_eq = altaz_to_equatorial(v_altaz, station, jd_ut1)
     v_j2000 = equinox_of_date_to_j2000(v_eq, jd_tt, apply_nutation)
     return v_j2000
+
+
+def altaz_to_j2000_many(vv_altaz: np.ndarray, station: GroundStation,
+                        jd_ut1: float, jd_tt: float | None = None,
+                        apply_nutation: bool = True) -> np.ndarray:
+    """批量版 altaz_to_j2000（N×3 -> N×3），矩阵只构建一次。"""
+    if jd_tt is None:
+        jd_tt = jd_ut1
+    vv = np.atleast_2d(np.asarray(vv_altaz, dtype=float))
+    vv = vv @ station.altaz_to_equatorial_matrix(jd_ut1).T
+    if apply_nutation:
+        vv = vv @ nutation_matrix(jd_tt)
+    return vv @ precession_matrix(jd_tt)
 
 
 # ---------------------------------------------------------------------------
@@ -992,7 +1025,7 @@ def _self_test() -> None:
                 f"误差={err:.6f}°"
             )
     # 测试 GroundStation + 坐标链
-    station = GroundStation(126.63, 45.75, 200.0, "ExampleSite")
+    station = GroundStation(20.0, 10.0, 200.0, "ExampleSite")
     jd = 2460000.5  # 任意测试日期
     v = vec_from_radec(100.0, 30.0)
     v_altaz = j2000_to_altaz(v, station, jd)

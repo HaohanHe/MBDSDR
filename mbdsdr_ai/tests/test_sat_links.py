@@ -97,9 +97,7 @@ def test_identify_respects_tolerance_boundary():
 def test_qo100_band_links_are_identifiable():
     """QO-100 的两个转发器是频段，不是单个固定载波。"""
     entry = SL.load_sat_link("qo_100")
-    assert [link["mode"] for link in entry["links"]] == [
-        "qo100_nb", "qo100_wb",
-    ]
+    assert [link["mode"] for link in entry["links"]] == ["usb", "raw"]
     for freq in (10_489_500_000.0, 10_489_750_000.0, 10_490_000_000.0,
                  10_491_000_000.0, 10_495_000_000.0, 10_499_000_000.0):
         hits = SL.identify_by_freq(freq, tolerance_hz=1_000.0)
@@ -110,9 +108,7 @@ def test_qo100_band_links_are_identifiable():
 def test_qo100_archive_merges_links_and_display_only_profiles():
     """QO-100 档案合并两条下行与两条 profile 上行，绝不授予发射权。"""
     archive = SL.load_sat_archive("QO-100")
-    assert [link["mode"] for link in archive["downlinks"]] == [
-        "qo100_nb", "qo100_wb",
-    ]
+    assert [link["mode"] for link in archive["downlinks"]] == ["usb", "raw"]
     assert [item["profile_name"] for item in archive["uplink"]] == [
         "qo_100_nb", "qo_100_wb",
     ]
@@ -127,7 +123,9 @@ def test_qo100_archive_merges_links_and_display_only_profiles():
     assert archive["verification"]["source_verification"] == "unknown"
     assert archive["verification"]["boundary"] == archive["honesty"]
     assert archive["identity"]["norad_cat_id"] == 43700
-    assert archive["identity"]["aliases"] == ["QO-100", "QO100", "ES'HAIL 2"]
+    assert archive["identity"]["aliases"] == [
+        "QO-100", "QO100", "ES'HAIL 2", "ES'HAIL-2", "P4A",
+    ]
     assert archive["identity"]["cospar"] == "unknown"
     assert archive["sources"]["link"].startswith("AMSAT Live Linear Satellites")
     assert archive["sources"]["source_url"].startswith("https://www.amsat.org/")

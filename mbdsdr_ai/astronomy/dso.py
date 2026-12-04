@@ -5,7 +5,9 @@ mbdsdr_ai/astronomy/dso.py — 深空天体 (DSO) 目录
 
 数据来自 ``data/dso_catalog.json``（由 ``build_dso_catalog.py`` 从 OpenNGC 生成）：
 
-- Messier 1–110 全量 + 7 个常用亮 NGC；
+- 默认目录为 Messier 1–110 全量 + 7 个常用亮 NGC；
+- ``data/dso_catalog_full.json`` 为独立的 Messier + 可渲染 NGC/IC 完整目录，
+  桌面可按需加载，默认目录与手机/PICO 资产不受影响；
 - 坐标/星等/角径/类型/星座取自 OpenNGC
   ``NGC.csv`` + ``addendum.csv``（CC BY-SA 4.0）；
 - 英文常用名取自 OpenNGC ``Common names`` 列；中文名取自 Wikidata
@@ -43,11 +45,13 @@ from typing import Dict, Iterator, List, Optional, Tuple
 __all__ = [
     "DSOEntry", "DSOCatalog", "BUILTIN_CATALOG", "recommend_dso",
     "DSOMetadataError", "DSOIntegrityError", "load_dso_catalog",
-    "DEFAULT_DSO_PATH",
+    "DEFAULT_DSO_PATH", "FULL_DSO_PATH",
 ]
 
 DEFAULT_DSO_PATH = Path(
     Path(__file__).resolve().parent.parent / "data" / "dso_catalog.json")
+FULL_DSO_PATH = Path(
+    Path(__file__).resolve().parent.parent / "data" / "dso_catalog_full.json")
 
 _REQUIRED_META_KEYS = (
     "schema", "catalog", "source", "source_url", "source_license",
@@ -458,6 +462,55 @@ def _check_counts(objects: List[dict], meta: dict) -> None:
             "DSO (source_file, source_row) 重复，疑似同一条目被复制")
 
 
+def _check_full_profile(objects: List[dict], meta: dict) -> None:
+    selection = meta.get("source_selection")
+    if selection is None:
+        return
+    if not isinstance(selection, dict):
+        raise DSOIntegrityError("完整 DSO source_selection 不是对象")
+    if (selection.get("profile") != "full"
+            or meta.get("catalog") != "Messier 1-110 + eligible OpenNGC NGC/IC"):
+        raise DSOIntegrityError("完整 DSO profile 标识不一致")
+    counts = meta["counts"]
+    ic_count = sum(1 for obj in objects if obj["name"].startswith("IC"))
+    if counts.get("ic") != ic_count:
+        raise DSOIntegrityError("meta.counts.ic 与完整目录不一致")
+    if selection.get("canonical_messier_records") != 110:
+        raise DSOIntegrityError("完整目录规范 Messier 条数不是 110")
+    if selection.get("additional_records") != len(objects) - 110:
+        raise DSOIntegrityError("完整目录 additional_records 与条目数不一致")
+    try:
+        source_rows = sum(
+            int(meta["source_files"][key].get("data_rows", 0))
+            for key in ("ngc", "addendum"))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise DSOIntegrityError("完整目录源文件 data_rows 非法") from exc
+    if selection.get("source_rows") != source_rows:
+        raise DSOIntegrityError("完整目录 source_rows 与源文件行数不一致")
+    for key in ("represented_source_rows_skipped", "messier_source_rows_skipped"):
+        value = selection.get(key)
+        if not isinstance(value, int) or value < 0:
+            raise DSOIntegrityError(f"完整目录 {key} 必须为非负整数")
+    excluded = selection.get("excluded_type_counts")
+    if not isinstance(excluded, dict) or not excluded:
+        raise DSOIntegrityError("完整目录缺 excluded_type_counts")
+    if any(not isinstance(value, int) or value < 0
+           for value in excluded.values()):
+        raise DSOIntegrityError("完整目录排除统计必须为非负整数")
+    convention = meta.get("m102_convention") or {}
+    if not isinstance(convention, dict):
+        raise DSOIntegrityError("完整目录 M102 约定不是对象")
+    if (convention.get("entry_count") != len(objects)
+            or convention.get("messier_count") != 110):
+        raise DSOIntegrityError("完整目录 M102 约定计数与 profile 不一致")
+    forbidden = {"Dup", "NonEx", "*", "Nova", "Other"}
+    if any(obj["catalog_type"] in forbidden
+           for obj in objects if not obj["name"].startswith("M")):
+        raise DSOIntegrityError("完整目录包含非天体或未分类源行")
+    if any(obj["name"] == "NGC5866" for obj in objects):
+        raise DSOIntegrityError("完整目录不得重复追加 NGC5866/M102 源行")
+
+
 def _load_payload(path: Path) -> dict:
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -482,6 +535,7 @@ def _validate_payload(payload: dict) -> dict:
             raise DSOIntegrityError(f"DSO 编号重复: {rec['name']}")
         seen.add(rec["name"])
     _check_counts(objects, meta)
+    _check_full_profile(objects, meta)
     return payload
 
 
@@ -636,7 +690,7 @@ class DSOCatalog:
         return load_dso_catalog()
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def load_dso_catalog(path: Optional[str] = None) -> DSOCatalog:
     """加载并校验 DSO 目录；meta/SHA/计数/字段不合法时抛错，不静默降级。"""
     source = Path(path) if path else DEFAULT_DSO_PATH

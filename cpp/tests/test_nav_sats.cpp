@@ -58,9 +58,9 @@ void TestNavSats::gpsPropagationIsMeoRange() {
     QVERIFY(dsp::TleClient::isNavConstellation(gps.name));
 
     const QDateTime t(QDate(2026, 10, 1), QTime(12, 0, 0), Qt::UTC);
-    // Beijing station. Use a real TleClient instance (propagateAt is a member).
+    // Neutral sample station. Use a real TleClient instance (propagateAt is a member).
     dsp::TleClient client;
-    dsp::Topocentric topo = client.propagateAt(t, gps, 39.9, 116.4);
+    dsp::Topocentric topo = client.propagateAt(t, gps, 10.0, 20.0);
     // MEO slant range is 20,000-27,000 km for a visible GPS; assert the scale.
     QVERIFY2(topo.range > 15000.0 && topo.range < 45000.0,
              "GPS must propagate at MEO scale (~20k-26k km), not LEO");

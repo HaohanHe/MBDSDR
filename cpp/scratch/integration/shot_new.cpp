@@ -27,15 +27,15 @@ int main(int argc, char** argv) {
         WorldView v;
         v.resize(1000, 620);
         v.setSynthetic(true);                 // stamps 非硬件 NOT HARDWARE
-        v.setStation(39.9, 116.4);            // hand-entered station (sample)
-        v.setGnssFix(true, 39.91, 116.39, 14, 0.8);
+        v.setStation(10.0, 20.0);            // neutral sample station
+        v.setGnssFix(true, 10.01, 20.01, 14, 0.8);
 
         AircraftPoint ac1; ac1.icao = "ABC123"; ac1.callsign = "CSN5101";
-        ac1.lat = 40.2; ac1.lon = 116.6; ac1.altitudeFt = 35000; ac1.headingDeg = 270;
-        ac1.track = {{39.8, 116.1}, {39.95, 116.25}, {40.05, 116.45}, {40.2, 116.6}};
+        ac1.lat = 10.2; ac1.lon = 20.6; ac1.altitudeFt = 35000; ac1.headingDeg = 270;
+        ac1.track = {{9.8, 20.1}, {9.95, 20.25}, {10.05, 20.45}, {10.2, 20.6}};
         AircraftPoint ac2; ac2.icao = "DEF456"; ac2.callsign = "CCA1501";
-        ac2.lat = 39.4; ac2.lon = 116.0; ac2.altitudeFt = 28000; ac2.headingDeg = 90;
-        ac2.track = {{39.3, 115.9}, {39.35, 115.95}, {39.4, 116.0}};
+        ac2.lat = 9.4; ac2.lon = 20.0; ac2.altitudeFt = 28000; ac2.headingDeg = 90;
+        ac2.track = {{9.3, 19.9}, {9.35, 19.95}, {9.4, 20.0}};
         v.setAircraft({ac1, ac2});
 
         SatellitePoint s1; s1.name = "ISS"; s1.lat = 25.0; s1.lon = 115.0; s1.selected = true;
@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
         s2.track = {{42.0, 118.0}, {43.5, 119.0}, {45.0, 120.0}, {46.0, 121.0}};
         v.setSatellites({s1, s2});
 
-        v.setViewState({36.0, 116.0, 3.0});
+        v.setViewState({10.0, 20.0, 3.0});
         v.show();
         v.grab().save(outDir + "/map_3layers_nonhw.png");
     }

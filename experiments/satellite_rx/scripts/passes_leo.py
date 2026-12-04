@@ -17,7 +17,9 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 from skyfield.api import load, EarthSatellite, Topos
 
-LAT, LON, ALT = 43.774156, 125.397813, 230.8
+from observer_site import load_observer_site
+
+LAT = LON = ALT = None
 HERE = os.path.dirname(os.path.abspath(__file__))
 # TLE 库按优先级搜：仓库入库目录 data/ → 脚本目录 → 当前工作目录
 TLE_DIRS = [os.path.join(HERE, os.pardir, "data"), HERE, os.getcwd()]
@@ -109,6 +111,8 @@ def main():
     ap.add_argument("--json", action="store_true",
                     help="输出机器可读 JSON（stdout 纯 JSON，无表格）")
     a = ap.parse_args()
+    global LAT, LON, ALT
+    LAT, LON, ALT = load_observer_site()
     if a.hours <= 0:
         ap.error(f"--hours 需为正，收到 {a.hours}")
 

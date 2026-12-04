@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "schema": "mbdsdr.pico_sky_textures.v1",
+    "source": "Axel Mellinger",
+    "source_name": "Fullsky Milky Way panorama",
+    "source_sha256": "95ca887ae2fd6811a202f83bccb1376819957d074eed92e4df17f9cbea83df97",
+    "source_license": "Permission to modify and redistribute with proper credit",
+    "attribution": "Fullsky Milky Way panorama by Axel Mellinger, University of Potsdam, Germany; distributed via Stellarium. Used with permission under the credit-required redistribution terms recorded in Stellarium CREDITS §4.4.",
+    "point_asset": "mobile/assets/sky/milkyway.json",
+    "point_asset_sha256": "b84cabcbabcaf9b38102455c356ddd6575daeca13337b72c042d8e27cb7947ab",
+    "point_count": 6000,
+    "mapping": "PICO sky sphere: u=ra_deg/360; v_top=0.5-dec_deg/180",
+    "day_cleanup": "Subtract a 9px Gaussian-smoothed background and restore its median; removes the imported undocumented low-frequency band while retaining high-frequency stars, lines and labels.",
+    "night_composite": "Add a deterministic 3px-radius, 1.2px-blurred point layer derived only from the licensed 6000-point Mellinger asset. Display intensity is not an observed sky-brightness measurement.",
+    "original_imported_sha256": {
+      "stars": "4392892c341eb7a4346b46e020ad44cca2254cd5d7fadb9b629435916ac2997b",
+      "stars_lines": "e16312b25c67c6dbf9da733b3f1455dd240c577367e488009a8e8fcb8de0569d",
+      "stars_labels": "dedc7b8ec35cd94fd74c1493624f01925de25c7db92aeaa452582ae2a2fa3913",
+      "stars_both": "b94c42c1a1c359b5588c2f3b6c174efcba52865a6b520eb1e5235dd8e967bd1a"
+    },
+    "day_output_sha256": {
+      "stars": "848236850db4f3eee1572adcd53a82096d1dc7445ceba0a7daa66fb3ca974906",
+      "stars_lines": "0c1371689f719e095c6dbf0c3268c93d8ef39e0af20489b5a2b2f5bf60b13c7d",
+      "stars_labels": "100e37c8b7b332c0bc695bed2e170fb399f166c4609f47cc3cfcf8a077d6c327",
+      "stars_both": "56ed8a2e71430f2bd5248d3664af33d1aa7e32c21014d145ecfb8c564afff0bf"
+    },
+    "night_output_sha256": {
+      "stars": "e1f308a727e35fde22c330cfacbefadec3461dc357cfb44708b762b7c49f7ed6",
+      "stars_lines": "cee5db7b59dcf03e99228346d207834170a25067e169d0ff4d2774339b2595e8",
+      "stars_labels": "0679b8a064a967e6048d4ea21c6fef2ef8f5adfee96664e8e00956a5496ea0e9",
+      "stars_both": "c4d62dd87b0ea95981746097748fab7e6a435be5d24a95cd1e4d2f18ac7096ca"
+    }
+  }
+}

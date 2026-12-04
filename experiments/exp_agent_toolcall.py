@@ -141,19 +141,19 @@ def build_registry() -> ToolRegistry:
 #   expect ∈ {"exec_success","tool_not_found","missing_required_params"}
 # ---------------------------------------------------------------------------
 def build_requests():
-    nmea = "$GNRMC,072545.00,A,4352.0000,N,12519.0000,E,0.0,0.0,250926,,,A*6B"
+    nmea = "$GNRMC,072545.00,A,1000.0000,N,02000.0000,E,0.0,0.0,250526,,,A*44"
     return [
         # --- 正确路径 ---
         ("ok_morse",       "morse_encode",            {"text": "HELLO"}, "exec_success"),
-        ("ok_gis",         "gis_distance",            {"lat1": 43.8868, "lon1": 125.3245,
-                                                         "lat2": 39.9042, "lon2": 116.4074},
+        ("ok_gis",         "gis_distance",            {"lat1": 10.0, "lon1": 20.0,
+                                                         "lat2": 30.0, "lon2": 40.0},
          "exec_success"),
         ("ok_aprs",        "aprs_position_encode",    {"source": "BI1AAA", "latitude": 45.0,
                                                          "longitude": 120.0}, "exec_success"),
         ("ok_nmea",        "gnss_parse_rmc",         {"nmea": nmea}, "exec_success"),
         # --- 短名/别名（应被 registry 自动解析/归一化，仍成功）---
-        ("alias_gis_short", "distance",              {"lat": 45.0, "lon": 120.0,
-                                                         "lat2": 39.9, "lon2": 116.4},
+        ("alias_gis_short", "distance",              {"lat": 10.0, "lon": 20.0,
+                                                         "lat2": 30.0, "lon2": 40.0},
          "exec_success"),
         # --- 错误路径：应优雅失败（不崩溃，返回明确错误码）---
         ("bad_unknown_tool", "sdr_spectrum_analyze",  {}, "tool_not_found"),

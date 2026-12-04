@@ -505,7 +505,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   4. 不得预设任何城市坐标（现状已遵守）。
   5. 站址字段：纬度、经度、海拔；范围校验；来源与更新时刻可显示。
 - **验收标准**
-  - AC-05.1 手动输入 (39.9°N, 116.4°E, 50m) 后，天空信息卡、过境列表、AI 工具返回的 az/el 三者逐项一致（≤0.01°）。
+  - AC-05.1 手动输入 (10.0°N, 20.0°E, 50m) 后，天空信息卡、过境列表、AI 工具返回的 az/el 三者逐项一致（≤0.01°）。
   - AC-05.2 断开 GNSS 且无手动坐标 → 跟踪按钮置灰，理由为「需要观测站」；天空不显示方位刻度。
   - AC-05.3 改站址后无需重启即生效；旧站址缓存不得残留。
   - AC-05.4 冷启动无配置时，界面不得出现任何经纬度默认值。
@@ -630,27 +630,27 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
 
 | ID | 功能 | 用户故事 | 验收要点 | 现状 |
 |---|---|---|---|---|
-| P1-01 | 卫星受晒/地影接通 | 我要知道这颗星现在是被太阳照着还是在地影里 | 快照透传 `sunlit/status`；半影→未知；无数据→「未知」且不画阴影；三态与 gpredict 判据对拍 | 半有（`sat_illumination.py` 稳定接口在，`orbit.py` 无该字段 → 界面全「未知」，见 L34） |
-| P1-02 | 过境/可见性时间基准统一 | 天空说可见，AI 不能说不 | `orbit.visible_satellites` 接受 `timestamp`；两工具同一拨盘结论一致 | 半有（L23 明示分叉） |
-| P1-03 | 频段标签多重叠提示 | 同一频点被多个频段覆盖时我要看到全部 | 最多列 3 条（窄→宽），其余折叠「+N」 | 无（P11 建议） |
-| P1-04 | dB 自动量程 + Y 轴拖动 | 强信号进来后不要整屏发黑 | P5/P95 ±5 dB，滞回 ≥3 dB；拖动线性、越界回夹；与滑杆双向同步 | 无（只有两个滑杆 `spectrum_widget.py:1699-1711`，量程默认写死） |
+| P1-01 | 卫星受晒/地影接通 | 我要知道这颗星现在是被太阳照着还是在地影里 | 快照透传 `sunlit/status`；半影→未知；无数据→「未知」且不画阴影；三态与 gpredict 判据对拍 | 有实现/待运行验收（`orbit.py::_state_from_satrec` 已透传 `sunlit/sunlit_status/illumination_model/boundary_uncertainty_s`；桌面状态卡与 P2-03 光学可见性共用三态口径） |
+| P1-02 | 过境/可见性时间基准统一 | 天空说可见，AI 不能说不 | `orbit.visible_satellites` 接受 `timestamp`；两工具同一拨盘结论一致 | 有实现/待运行验收（`visible_satellites(when=...)` 与 `_satellite_sky_view → _physics_now` 已接显式 timestamp / TimeEngine；`tests/test_visibility_time_basis.py` 钉住分叉，L23 可销账） |
+| P1-03 | 频段标签多重叠提示 | 同一频点被多个频段覆盖时我要看到全部 | 最多列 3 条（窄→宽），其余折叠「+N」 | 有实现/待运行验收（`_band_matches` + `_band_overlap_tip_text`；悬停/点击摘要已接线，纯函数与 AST 契约已补） |
+| P1-04 | dB 自动量程 + Y 轴拖动 | 强信号进来后不要整屏发黑 | P5/P95 ±5 dB，滞回 ≥3 dB；拖动线性、越界回夹；与滑杆双向同步 | 有实现/待运行验收（`compute_auto_db_range` P5/P95 ±5 dB、3 dB 滞回；自动量程开关、Y 轴平移/Ctrl 缩放、滑杆同源与越界回夹已在位） |
 | P1-05 | 录音库真实副本迁移 | 我不想因为升级丢录音 | 副本预演通过；原件零改动；回收站可恢复 | 有实现/仅自测（L10） |
-| P1-06 | AI 真模型回归 | "AI 收星"要真能跑 | 语料规模建议 ≥40 条（**未拍板，不设阈值**）+ 流式中断/取消/超时终态正确 + token 计数对上 | 无（L12–L15） |
-| P1-07 | MCP 面与 AI 面统一 | 我用外部工具也该能调这些能力 | 决定是否镜像 515 工具；若不镜像，文档写明边界 | 半有（L21，83 vs 515） |
-| P1-08 | 观测会话导出 | 我要把一次观测（时刻/站址/目标/频点/结果）存档复算 | 导出 JSON/CSV，字段含来源与证据强度；无产物则拒绝导出；档案带可回放的时间轴 | 半有（`mbdsdr_ai/observation_record.py` 数据模型与 `observation_export` 工具在位；`controller.stop_recording()` 在录制停止后自动在同目录生成 `*.observation.json`，桌面/CLI/MCP 共用；档案 `timeline` 已接中途事件——调谐/增益/采样率变更、解码命中（同解码器 1 s 聚合、排除未命中）、读空 `read_gap`，事件落点用真实样本索引并同步写进 SigMF `annotations`；录制中被流式解码分流的样本数在 `result.decoder_shared_samples` 与 `notes` 里明示；22 条以上测试覆盖「无产物拒绝 / 来源不冒充 / 原子写 / SigMF 读产物 / 不完整录制不落档 / 时间轴排序与上限 / 未命中去噪 / 命中聚合与 flush / 样本索引锚点 / 分流披露」；**非录制类观测仍靠工具手动导出**；按档案重演已有 `replay_context`（输入契约）与 `replay_plan`（逐事件步骤 + 状态演进）+ 只读 CLI `scripts/replay_observation.py`（`--list/--at/--read/--json`），桌面回放对话框也能直接打开 `*.observation.json`（有 blockers 逐条弹窗，能放则按档案事件切中心频率回放，采样率保持文件值不加变速）；仍不做「解码命中标在频谱上」与多产物串联） |
+| P1-06 | AI 真模型回归 | "AI 收星"要真能跑 | 语料规模建议 ≥40 条（**未拍板，不设阈值**）+ 流式中断/取消/超时终态正确 + token 计数对上 | 有回归台/待真 provider 运行（`scripts/ai_intent_regression.py --live`：只读模型 tool_calls、绝不执行工具；准确率仅观测；可显式跑客户端取消与 1ms 超时探针，记录 usage/终态；本机未调用付费模型） |
+| P1-07 | MCP 面与 AI 面统一 | 我用外部工具也该能调这些能力 | 保留控制器定向子集；全量 AI 注册表经独立 `mbdsdr-mcp` 镜像，入口/schema/名称双向差为 0；两套写门协议写清 | 有实现/待运行验收（全量 stdio 子进程对账、审计分面、安装入口已补；控制器子集白名单与全量镜像分开） |
+| P1-08 | 观测会话导出 | 我要把一次观测（时刻/站址/目标/频点/结果）存档复算 | 导出 JSON/CSV，字段含来源与证据强度；无产物则拒绝导出；档案带可回放的时间轴 | 有实现/待运行验收（`mbdsdr_ai/observation_record.py` 数据模型与 `observation_export` 工具在位；`controller.stop_recording()` 在录制停止后自动在同目录生成 `*.observation.json`，桌面/CLI/MCP 共用；桌面「文件 → 导出观测档案…」可直接选已有档案导出 JSON/CSV，复用同一校验与原子写，并回执时间/站址/设备来源、证据强度与产物数；档案 `timeline` 已接中途事件——调谐/增益/采样率变更、解码命中（同解码器 1 s 聚合、排除未命中）、读空 `read_gap`，事件落点用真实样本索引并同步写进 SigMF `annotations`；录制中被流式解码分流的样本数在 `result.decoder_shared_samples` 与 `notes` 里明示；22 条以上测试覆盖「无产物拒绝 / 来源不冒充 / 原子写 / SigMF 读产物 / 不完整录制不落档 / 时间轴排序与上限 / 未命中去噪 / 命中聚合与 flush / 样本索引锚点 / 分流披露」；**非录制类观测仍靠工具手动导出**；按档案重演已有 `replay_context`（输入契约）与 `replay_plan`（逐事件步骤 + 状态演进）+ 只读 CLI `scripts/replay_observation.py`（`--list/--at/--read/--json`），桌面回放对话框也能直接打开 `*.observation.json`（有 blockers 逐条弹窗，能放则按档案事件切中心频率回放，采样率保持文件值不加变速）；仍不做「解码命中标在频谱上」与多产物串联） |
 | P1-09 | 触屏/DPI 适配回归 | 在小屏/高分屏上按钮不挤、字不糊 | 100%/125%/150%/200% 四档布局基线通过；触屏模式可用 | 半有（`main.py:94-95` PassThrough；触屏管理器在） |
-| P1-10 | 指向闭环（云台粗指向 → 赤道仪精调 → 解算验证） | 我要把望远镜架到云台上，先粗对准再精调 | 云台只报度级；赤道仪仅在能力位允许时动；解算成功才显示「已对准」并给残差；全流程人工确认 + Abort | 半有（`mbdsdr_ai/gimbal.py` 的 `RotctldClient`/`GimbalPose.angular_error` 已在；赤道仪 Alpaca 客户端 `mbdsdr_ai/mount.py` 已接入 AI 工具面；`sky_solve.py` 的 tetra3 为可选依赖、ASTAP 外部；真机未验） |
+| P1-10 | 指向闭环（云台粗指向 → 赤道仪精调 → 解算验证） | 我要把望远镜架到云台上，先粗对准再精调 | 云台只报度级；赤道仪仅在能力位允许时动；解算成功才显示「已对准」并给残差；全流程人工确认 + Abort | 有实现/待运行验收（`pointing_session` 状态机 + 后台 runner + Alpaca/rotctld/图像帧适配 + 桌面「望远镜指向闭环」入口；两级人工确认、CanSlew 门、有限残差终判、Abort 失败明示；运动前必须通过同源帧预览与最少星点检查；文件 EXIF/显式时刻或可选 OpenCV 实时单帧，缺依赖/缺帧诚实失败） |
 
 ### P2（能交付）
 
 | ID | 功能 | 验收要点 | 现状 |
 |---|---|---|---|
 | P2-01 | 银河图层 | 先定数据形式与许可（HEALPix/贴图/密度合成，三选一），再接入；状态卡换为真实来源；授权字符串可断言 | 无（L25/L28） |
-| P2-02 | JSON 导览（观测会话） | 步骤 `select/goto/wait/set_rate/label`；可中断可回放；不引入脚本语言 | 无（S11/I5） |
-| P2-03 | 受晒驱动的光学可见性 | 只有 `sunlit=True` 且仰角够高才标"可见"；未知不标 | 无 |
-| P2-04 | 多显示器/窗口状态恢复 | 布局、Dock、DPI、显示器变化后恢复正确 | 半有 |
+| P2-02 | JSON 导览（观测会话） | 步骤 `select/goto/wait/set_rate/label`；可中断可回放；不引入脚本语言 | 有实现/待运行验收（`mbdsdr_ai/sky_tour.py` 内核 + 只读 CLI + 桌面播放对话框；工具菜单入口、播放/暂停/停止/步骤定位、关闭恢复时刻/倍率） |
+| P2-03 | 受晒驱动的光学可见性 | 只有 `sunlit=True` 且仰角够高才标"可见"；未知不标 | 有实现/待运行验收（`optical_visibility` 三态；`visible_satellites(require_sunlit=True)`；AI 工具参数/输出；桌面状态卡同屏显示受晒与可见/不可见/未知） |
+| P2-04 | 多显示器/窗口状态恢复 | 布局、Dock、DPI、显示器变化后恢复正确 | 有实现/待运行验收（`desktop/window_geometry.py` 按屏幕身份/相对坐标/DPR 恢复；主窗与独立浮窗均支持副屏保持、拔屏迁移、最大化/全屏恢复；屏幕几何/DPR 变化后重新收口） |
 | P2-05 | 打包与许可交付 | 星表已进 wheel/sdist 并有包内断言（`test_star_catalog_packaging.py`）；再分发需保留 HYG 署名与 CC BY-SA 声明；第三方许可清单以 `NOTICE.md` 为唯一事实源（含 `cpp/NOTICE.md`、`mobile/NOTICE.md`，共 10.8 KB，列 GPL/librtlsdr 逐项登记与 Qt LGPL 动态链接说明） | 有（`star-catalog.md` §7 第 10 条：改动在位；`NOTICE.md` 存在且完整） |
-| P2-06 | 只读远程视图 | 手机/浏览器只读天空与状态；不上传录音 | 无 |
+| P2-06 | 只读远程视图 | 手机/浏览器只读天空与状态；不上传录音 | 有实现/待运行验收（网关 `GET /sky` + `/status`；GUI 缓存/HTTP 只读副本/CORS；浏览器与手机 App 远程天空页；无调谐/录音/改站址入口） |
 
 ---
 
@@ -944,7 +944,7 @@ ZWO 是这组参照物里唯一「卖结果而不是卖过程」、也是唯一�
 |---|---|---|
 | rtl_tcp 断链 | `mbdsdr_ai/rtltcp_client.py:RtlTcpClient.link_state`（`mbdsdr_ai/link_state.py` 五态）、`_mark_stale`（空闲超时）、`_mark_disconnected`（带 category）、`connect()` 重连前先释放旧 socket | 无自动重连循环；断链经 `read_failed` 上报后拆除连接，由用户点"连接" |
 | SpyServer 断链 | `mbdsdr_ai/spyserver_client.py:SpyServerClient.link_state/_mark_stale/read_samples`；`SpyServerBackend.connect` 重连前释放旧 client 与 ring reader | 同上；`_reconnect_count` 只是指标字段，当前未见递增逻辑 |
-| 重连状态机 | `mbdsdr_ai/reconnection.py:ReconnectionManager`、`compute_backoff`：1/2/4/8/16/30s，达上限 `gave_up`；桌面 `main_window.py:_reload_sdr_reconnect_policy/_schedule_sdr_reconnect` 使用同一有界口径 | **桌面已接入**：opt-in 默认关闭，`sdr_reconnect_max_attempts` 默认 6、范围 1–20；启动/热插拔/断线恢复均走统一连接闸门，达上限或不可重试错误停止并提示手动重连 |
+| 重连状态机 | `mbdsdr_ai/reconnection.py:ReconnectionManager`、`compute_backoff`：1/2/4/8/16/30s，达上限 `gave_up`；桌面 `main_window.py:_reload_sdr_reconnect_policy/_schedule_sdr_reconnect` 使用同一有界口径 | **桌面已接入**：默认开启，`sdr_reconnect_max_attempts` 默认 6、范围 1–20；控制器首次连接成功前不自发连接，桌面启动/热插拔主动枚举；启动/热插拔/断线恢复均走统一连接闸门，达上限或不可重试错误停止并提示手动重连；显式关闭或主动断开保持抑制 |
 | 设备热插拔 | `mbdsdr_ai/device_manager.py:DeviceManager.start_monitor` 轮询 + `added/removed` 回调 | **桌面端未调用 `start_monitor`**；现有替代是启动枚举 `_auto_enumerate_and_connect` + 手动刷新 |
 | 无设备横幅 | `desktop/main_window.py:_show_no_rtl_hint` + `_NO_SDR_HINT`；离线 `MBDSDR_OFFLINE=1` 不碰 USB，也走同一文案 | 无 |
 

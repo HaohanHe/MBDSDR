@@ -197,6 +197,16 @@ void main() {
 
     await tester.tap(find.text('天空'));
     await tester.pump();
+    await tester.tap(find.byTooltip('架设指导'));
+    await tester.pump();
+    final ChatPage setupChat = tester.widget<ChatPage>(
+      find.byType(ChatPage, skipOffstage: false),
+    );
+    expect(setupChat.initialDraft, contains('telescope_setup_guide'));
+    expect(setupChat.draftRevision, greaterThan(0));
+
+    await tester.tap(find.text('天空'));
+    await tester.pump();
     await tester.tap(find.byTooltip('指天视图'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

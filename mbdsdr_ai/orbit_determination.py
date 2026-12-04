@@ -1035,7 +1035,7 @@ def register_tool_registry(registry) -> None:
 
     def _latlon(args: Dict[str, Any]):
         """地面站坐标：优先用 args 显式传入；否则从 ~/.mbdsdr/config.json 读；
-        都没有就报错，绝不默认写死北京坐标。配置坏了与没配置给不同提示。"""
+        都没有就报错，绝不默认写死观测站坐标。配置坏了与没配置给不同提示。"""
         lat = args.get("rx_lat")
         lon = args.get("rx_lon")
         fix = None

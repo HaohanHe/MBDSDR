@@ -102,7 +102,7 @@ def test_offline_sat_tracker_refresh_keeps_builtin_tle(monkeypatch, offline, tmp
     from mbdsdr_ai import orbit
     monkeypatch.setenv("MBDSDR_TLE_CACHE_DIR", str(tmp_path / "tle_cache"))
     orbit.reset_tle_cache()
-    tr = SatelliteTracker(GroundStation(39.9, 116.4))
+    tr = SatelliteTracker(GroundStation(10.0, 20.0))
     monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(get=_boom))
     assert tr.update_tle_from_celestrak(timeout=1.0) == 0
     assert "离线模式" in tr.last_refresh_error
@@ -186,8 +186,8 @@ def test_offline_chat_stream_refuses(monkeypatch, offline):
 @pytest.mark.parametrize("name,args,feature", [
     ("get_iss_position", (), "ISS"),
     ("get_people_in_space", (), "太空"),
-    ("get_weather", (39.9, 116.4), "天气"),
-    ("get_aircraft_nearby", (39.9, 116.4), "飞机"),
+    ("get_weather", (10.0, 20.0), "天气"),
+    ("get_aircraft_nearby", (10.0, 20.0), "飞机"),
 ])
 def test_offline_openapi_features_refuse(monkeypatch, offline, name, args, feature):
     from mbdsdr_ai import openapi_integration as oi

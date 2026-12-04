@@ -31,12 +31,12 @@ def svc():
 
 def test_report_from_aircraft_converts_units(svc):
     ac = Aircraft(icao_hex="abc123", callsign="HELLO",
-                  lat=39.9, lon=116.4, altitude_ft=10000.0,
+                  lat=10.0, lon=20.0, altitude_ft=10000.0,
                   groundspeed_kt=100.0, track_deg=90.0, last_seen=1763000000.0)
     rep = report_from_aircraft(ac)
     assert rep.source == "ABC123"
     assert rep.source_type == "adsb"
-    assert rep.lat == pytest.approx(39.9) and rep.lon == pytest.approx(116.4)
+    assert rep.lat == pytest.approx(10.0) and rep.lon == pytest.approx(20.0)
     assert rep.altitude_m == pytest.approx(10000.0 * 0.3048)
     assert rep.speed_mps == pytest.approx(100.0 * 0.514444)
     assert rep.heading_deg == 90.0
@@ -116,7 +116,7 @@ def test_report_from_aprs_converts_units(svc):
     from mbdsdr_ai.position_service import report_from_aprs
     rep = report_from_aprs({
         "source": "KJ6ABC", "source_ssid": 7,
-        "latitude": 43.9, "longitude": 125.3,
+        "latitude": 10.0, "longitude": 20.0,
         "speed": 100.0, "altitude": 10000.0, "course": 270.0,
         "symbol": "/>",
     }, now=1763000000.0)

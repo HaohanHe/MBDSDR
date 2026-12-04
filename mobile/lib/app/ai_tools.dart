@@ -41,6 +41,115 @@ String _gated(String toolName) => jsonEncode(<String, dynamic>{
   'hint': '当前为手动模式，AI 只对话不动作；切回「AI 接管」后才会真正调谐。',
 });
 
+String _telescopeSetupGuide(
+  Map<String, dynamic> args,
+  StationSnapshot? Function()? stationSnapshotProvider,
+) {
+  const Set<String> stages = <String>{
+    'prepare',
+    'mount_phone',
+    'find_target',
+    'check_alignment',
+  };
+  final String stage = args['stage'] is String
+      ? (args['stage'] as String).trim()
+      : 'prepare';
+  if (!stages.contains(stage)) {
+    return _err('stage 必须是 ${stages.join(' / ')}');
+  }
+  final Object? rawTarget = args['target_name'];
+  if (rawTarget != null && rawTarget is! String) {
+    return _err('target_name 必须是字符串');
+  }
+  final String target = (rawTarget as String?)?.trim() ?? '';
+  if (target.length > 80) return _err('target_name 不能超过 80 个字符');
+  final Object? rawFov = args['true_field_deg'];
+  double? fov;
+  if (rawFov != null) {
+    if (rawFov is! num) return _err('true_field_deg 必须是数值');
+    fov = rawFov.toDouble();
+    if (!fov.isFinite || fov <= 0.0 || fov > 180.0) {
+      return _err('true_field_deg 必须在 (0, 180] 度内');
+    }
+  }
+  if (stationSnapshotProvider == null) {
+    return jsonEncode(<String, dynamic>{
+      'ok': false,
+      'error': 'station_source_not_injected',
+      'reason': '有效站址数据源未注入，不能把未知位置当作观测站',
+    });
+  }
+  final StationSnapshot? snapshot = stationSnapshotProvider();
+  final List<String> missing = <String>[
+    if (snapshot == null) 'station',
+  ];
+  final List<String> warnings = <String>[
+    if (fov != null && fov < 2.3)
+      '真实视场小于 2.3°，目镜后窄视场不可靠；不要承诺自动认星或精指向',
+  ];
+  late String action;
+  late final String expected;
+  late final String nextStage;
+  switch (stage) {
+    case 'prepare':
+      action = '先确认观测地点，再把望远镜三脚架放到平整、无遮挡的位置';
+      expected = '应用里能看到有效站址；望远镜不会自动转动';
+      nextStage = 'mount_phone';
+      break;
+    case 'mount_phone':
+      action = '用手机广角镜头，把镜头中心对准目镜出瞳并夹稳；先不要开数字变焦';
+      expected = '手机画面里能看到目镜中的亮星，且手机不会滑落';
+      nextStage = 'find_target';
+      break;
+    case 'find_target':
+      action = target.isEmpty
+          ? '先找一颗亮星，打开指天视图，用底部左右 5° 按钮粗对齐'
+          : '打开指天视图，把 $target 用底部左右 5° 按钮粗对齐';
+      expected = target.isEmpty
+          ? '准星下方出现星名或角距；只表示进入大致天区'
+          : '尽量让 $target 位于准星附近；只表示进入大致天区';
+      nextStage = 'check_alignment';
+      break;
+    case 'check_alignment':
+      action = '打开天空页右上「两星校准」，按页面依次记录两颗亮星；残差预览通过后点「确认保存」';
+      expected = '保存后指天视图与位姿上报才应用校准；未保存或档案损坏时不会当作已校准';
+      nextStage = 'check_alignment';
+      break;
+    default:
+      return _err('stage 参数非法');
+  }
+  if (snapshot == null) {
+    action = '先到设置页填写或获取有效观测地点；$action';
+  }
+  return jsonEncode(<String, dynamic>{
+    'ok': true,
+    'plan_only': true,
+    'stage': stage,
+    'ready_for_target': snapshot != null,
+    'station': snapshot == null
+        ? null
+        : <String, dynamic>{
+            'available': true,
+            'source': snapshot.source.name,
+            'observed_at': snapshot.observedAt.toUtc().toIso8601String(),
+          },
+    'target_name': target.isEmpty ? null : target,
+    'true_field_deg': fov,
+    'current_step': <String, String>{
+      'action': action,
+      'expected': expected,
+    },
+    'next_stage': nextStage,
+    'missing': missing,
+    'warnings': warnings,
+    'limits': <String>[
+      '只指导到大致天区，不连接或转动望远镜/云台',
+      '罗盘/IMU 户外观测波动常见，不承诺精准指向',
+      '没有相机解算证据，不宣称自动认星或已完成校准',
+    ],
+  });
+}
+
 /// 由射频接口构造 AI 工具集。
 ///
 /// [manualMode] 为 true 时进入「手动模式」：所有**会改变接收机状态/会话**的动作
@@ -728,13 +837,54 @@ List<AiTool> buildRadioTools(
         }
       },
     ),
+    AiTool(
+      name: 'telescope_setup_guide',
+      description:
+          '只读架设指导：按用户当前阶段返回“手机架上望远镜”的单一可执行步骤、'
+          '做完会看到什么、有效站址来源与缺测项。可带 target_name 与真实视场。'
+          '前置条件: 不需要接收机连接；有效站址源未注入时明确失败。'
+          '失败恢复: stage/视场非法时按 schema 重试；缺站址先设置站址。'
+          '副作用: 无硬件动作、不写盘、不联网。'
+          '能力边界: 不连接硬件、不转动望远镜；工具本身不保存校准，用户需在'
+          '「两星校准」界面确认保存；没有相机解算证据时不宣称自动认星或精对准。',
+      parameters: const <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'stage': <String, dynamic>{
+            'type': 'string',
+            'enum': <String>[
+              'prepare',
+              'mount_phone',
+              'find_target',
+              'check_alignment',
+            ],
+            'description': '用户当前阶段；未知时用 prepare',
+          },
+          'target_name': <String, dynamic>{
+            'type': 'string',
+            'maxLength': 80,
+            'description': '可选目标名；未知不要编造',
+          },
+          'true_field_deg': <String, dynamic>{
+            'type': 'number',
+            'exclusiveMinimum': 0,
+            'maximum': 180,
+            'description': '可选真实视场（度）；未知不要估算',
+          },
+        },
+        'required': <String>[],
+      },
+      execute: (Map<String, dynamic> args) async =>
+          _telescopeSetupGuide(args, stationSnapshotProvider),
+    ),
   ];
 
   if (!manualMode) return tools;
 
   // 手动模式：只读工具（get_status / get_squelch_status / predict_passes /
-  // list_bookmarks / list_recordings / get_recording_state / get_scan_status）
-  // 全部放行（读取不构成动作），写动作包一层 gate——不调用 radio，返回
+  // telescope_setup_guide / list_bookmarks / list_recordings /
+  // get_recording_state / get_scan_status）全部放行（读取不构成动作），写动作包一层
+  // gate——不调用 radio，返回
   // 「手动模式：未执行」的 JSON（由对话层 chip 原样展示）。
   // 新增写工具必须登记进本集合（有门语义测试钉死，漏登记即红）。
   const Set<String> mutatingTools = <String>{

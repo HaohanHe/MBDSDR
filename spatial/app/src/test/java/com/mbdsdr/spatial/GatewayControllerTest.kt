@@ -314,6 +314,23 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun panoramaSummaryShowsAuthoritativeAstroWhenPresent() {
+        val json = JsonParser.parseString(
+            """{"site":{},"sun":{},"missing":["astro.transparency"],
+               "tonight":{"index":{"known":false},
+                  "astro":{"known":true,
+                     "text":"视宁度 0.5–0.75″（越小越好）；透明度未取到",
+                     "at":"2026-11-23T12:00:00Z","source":"7Timer! ASTRO (GFS)"}}}"""
+        ).asJsonObject
+        assertEquals(
+            "站址 — · 太阳高度 — · 观星指数 未知 · 缺项 astro.transparency · " +
+                "天文天气 视宁度 0.5–0.75″（越小越好）；透明度未取到" +
+                "（预报 2026-11-23T12:00:00Z，来源 7Timer! ASTRO (GFS)，非实测）",
+            GatewayFormat.panoramaSummary(json),
+        )
+    }
+
+    @Test
     fun panoramaSummaryRejectsUnknownOrMalformedStargazingIndex() {
         val cases = listOf(
             """{"site":{},"sun":{},"missing":[],
@@ -2666,7 +2683,7 @@ class GatewayControllerTest {
                "gnss":{"connected":true,"port":"COM10","fix":true,
                        "satellites":8,"hdop":0.8,"antenna":"ok",
                        "last_update_utc":"2026-11-26T06:00:01Z",
-                       "lat_deg":31.23,"lon_deg":121.45},
+                       "lat_deg":12.34,"lon_deg":56.78},
                "missing":[]}""").asJsonObject
         val text = GatewayFormat.statusSummary(full)
         assertTrue(text, text.startsWith("桌面状态：站址 45.00, 120.00"))
@@ -2681,8 +2698,8 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("卫星 8"))
         assertTrue(text, text.contains("HDOP 0.8"))
         assertTrue(text, text.contains("2026-11-26T06:00:01Z"))
-        assertFalse(text, text.contains("31.23"))
-        assertFalse(text, text.contains("121.45"))
+        assertFalse(text, text.contains("12.34"))
+        assertFalse(text, text.contains("56.78"))
     }
 
     @Test

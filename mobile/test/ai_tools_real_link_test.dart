@@ -489,19 +489,124 @@ void main() {
     });
   });
 
+  group('telescope_setup_guide（只读架设指导，不连接硬件）', () {
+    Future<Map<String, dynamic>> call(
+      Map<String, dynamic> args, {
+      StationSnapshot? Function()? stationSnapshotProvider,
+      bool manualMode = false,
+    }) async {
+      final tool = buildRadioTools(
+        RecordingRadio(),
+        stationSnapshotProvider: stationSnapshotProvider,
+        manualMode: manualMode,
+      ).firstWhere((tool) => tool.name == 'telescope_setup_guide');
+      return jsonDecode(await tool.execute(args)) as Map<String, dynamic>;
+    }
+
+    test('有效站址：只给当前一步，保留来源/时刻与窄视场警告', () async {
+      final snapshot = StationSnapshot(
+        station: const Station(lat: 40.0, lon: -100.0),
+        source: StationSource.manual,
+        observedAt: DateTime.utc(2026, 11, 18, 12),
+      );
+      final result = await call(
+        <String, dynamic>{
+          'stage': 'find_target',
+          'target_name': 'M31',
+          'true_field_deg': 2.0,
+        },
+        stationSnapshotProvider: () => snapshot,
+      );
+      expect(result['ok'], isTrue);
+      expect(result['plan_only'], isTrue);
+      expect(result['ready_for_target'], isTrue);
+      expect(result['stage'], 'find_target');
+      expect(result['station']['source'], 'manual');
+      expect(result['station']['observed_at'], '2026-11-18T12:00:00.000Z');
+      expect(result['station']['lat'], isNull);
+      expect(result['station']['lon'], isNull);
+      expect(result['target_name'], 'M31');
+      expect(result['current_step']['action'], contains('M31'));
+      expect(result['warnings'], isNotEmpty);
+      expect(result['limits'], isNotEmpty);
+    });
+
+    test('检查对齐阶段引导到两星校准并强调保存后才生效', () async {
+      final snapshot = StationSnapshot(
+        station: const Station(lat: 40.0, lon: -100.0),
+        source: StationSource.manual,
+        observedAt: DateTime.utc(2026, 11, 18, 12),
+      );
+      final result = await call(
+        <String, dynamic>{'stage': 'check_alignment'},
+        stationSnapshotProvider: () => snapshot,
+      );
+      expect(result['ok'], isTrue);
+      expect(result['plan_only'], isTrue);
+      expect(result['current_step']['action'], contains('两星校准'));
+      expect(result['current_step']['action'], contains('确认保存'));
+      expect(result['current_step']['expected'], contains('未保存或档案损坏'));
+    });
+
+    test('无站址：不猜位置，先要求设置站址', () async {
+      final result = await call(
+        <String, dynamic>{},
+        stationSnapshotProvider: () => null,
+      );
+      expect(result['ok'], isTrue);
+      expect(result['ready_for_target'], isFalse);
+      expect(result['missing'], contains('station'));
+      expect(result['current_step']['action'], startsWith('先到设置页'));
+    });
+
+    test('站址源未注入与非法参数：显式失败，不返回假方案', () async {
+      final missing = await call(<String, dynamic>{});
+      expect(missing['ok'], isFalse);
+      expect(missing['error'], 'station_source_not_injected');
+      for (final args in <Map<String, dynamic>>[
+        <String, dynamic>{'stage': 'invented'},
+        <String, dynamic>{'target_name': 99},
+        <String, dynamic>{'target_name': 'x' * 81},
+        <String, dynamic>{'true_field_deg': 0.0},
+        <String, dynamic>{'true_field_deg': double.nan},
+      ]) {
+        final result = await call(
+          args,
+          stationSnapshotProvider: () => null,
+        );
+        expect(result['ok'], isFalse, reason: '$args');
+      }
+    });
+
+    test('手动模式仍可只读指导，不需要接收机连接', () async {
+      final snapshot = StationSnapshot(
+        station: const Station(lat: 40.0, lon: -100.0),
+        source: StationSource.manual,
+        observedAt: DateTime.utc(2026, 11, 18, 12),
+      );
+      final result = await call(
+        <String, dynamic>{'stage': 'mount_phone'},
+        stationSnapshotProvider: () => snapshot,
+        manualMode: true,
+      );
+      expect(result['ok'], isTrue);
+      expect(result['gated'], isNull);
+    });
+  });
+
   group('工具总数审计：注册数 = Schema 数，漏注册即失败', () {
-    test('buildRadioTools 恰好登记 14 个工具且名字齐全', () {
+    test('buildRadioTools 恰好登记 15 个工具且名字齐全', () {
       final radio = RecordingRadio();
       final tools = buildRadioTools(radio);
       expect(
         tools.length,
-        14,
+        15,
         reason:
             'set_frequency/set_mode/set_gain/set_sample_rate/'
             'start_recording/stop_recording/set_squelch/get_squelch_status/'
             'get_status/predict_passes + 只读补全 list_bookmarks/'
-            'list_recordings/get_recording_state/get_scan_status 共 14 个；'
-            '新增工具须同步更新本断言',
+            'list_recordings/get_recording_state/get_scan_status/telescope_setup_guide '
+            '共 15 个；新增工具须同步更新本断言',
       );
       final names = tools.map((t) => t.name).toSet();
       expect(names, <String>{
@@ -519,6 +624,7 @@ void main() {
         'list_recordings',
         'get_recording_state',
         'get_scan_status',
+        'telescope_setup_guide',
       });
     });
 

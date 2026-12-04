@@ -42,11 +42,11 @@ private slots:
         pr.setSize(800, 480);
         // A spread of (lat,lon) and several zoom/pan states.
         const struct { double lat, lon; } pts[] = {
-            {0, 0}, {39.9, 116.4}, {-33.9, 151.2}, {40.7, -74.0},
+            {0, 0}, {10.0, 20.0}, {-33.9, 151.2}, {40.7, -74.0},
             {-0.0, 0.0}, {51.5, -0.12}, {-23.5, -46.6}, {64.1, -21.9}
         };
         const MapProjection::ViewState states[] = {
-            {0, 0, 1.0}, {39.9, 116.4, 6.0}, {-33, 151, 12.0}, {0, -180, 2.0}
+            {0, 0, 1.0}, {10.0, 20.0, 6.0}, {-33, 151, 12.0}, {0, -180, 2.0}
         };
         for (auto st : states) {
             pr.setViewState(st);
@@ -195,15 +195,15 @@ private slots:
         v.setSynthetic(true);   // stamp 非硬件 NOT HARDWARE
 
         // Station + valid GNSS fix.
-        v.setStation(39.9, 116.4);
-        v.setGnssFix(true, 39.91, 116.39, 14, 0.8);
+        v.setStation(10.0, 20.0);
+        v.setGnssFix(true, 10.01, 20.01, 14, 0.8);
 
         // A couple of synthetic aircraft.
         AircraftPoint ac1; ac1.icao = "ABC123"; ac1.callsign = "CSN5101";
-        ac1.lat = 40.0; ac1.lon = 116.5; ac1.altitudeFt = 35000; ac1.headingDeg = 270;
-        ac1.track = {{39.8, 116.2}, {39.9, 116.35}, {40.0, 116.5}};
+        ac1.lat = 10.1; ac1.lon = 20.1; ac1.altitudeFt = 35000; ac1.headingDeg = 270;
+        ac1.track = {{9.8, 19.2}, {10.0, 19.35}, {10.1, 20.1}};
         AircraftPoint ac2; ac2.icao = "DEF456"; ac2.callsign = "CCA1501";
-        ac2.lat = 39.4; ac2.lon = 116.0; ac2.altitudeFt = 28000; ac2.headingDeg = 90;
+        ac2.lat = 9.4; ac2.lon = 20.0; ac2.altitudeFt = 28000; ac2.headingDeg = 90;
         v.setAircraft({ac1, ac2});
 
         // A couple of synthetic satellites with ground tracks.
@@ -220,7 +220,7 @@ private slots:
         wide.save(shotDir() + "/map_layers_nonhw.png");
 
         // Zoomed-in second.
-        v.setViewState({39.9, 116.4, 12.0});
+        v.setViewState({10.0, 20.0, 12.0});
         QImage z = v.grab().toImage();
         QVERIFY(!z.isNull());
         z.save(shotDir() + "/map_zoom_nonhw.png");
@@ -236,19 +236,19 @@ private slots:
         v.resize(800, 480);
         v.show();
         QTest::qWait(10);
-        v.setViewState({39.9, 116.4, 4.0});
+        v.setViewState({10.0, 20.0, 4.0});
         v.setStation(NAN, NAN);
 
         const QDateTime fixTime(QDate(2026, 9, 30), QTime(10, 20, 30), Qt::UTC);
-        v.setGnssFix(true, 39.91, 116.39, 14, 0.8, fixTime);
+        v.setGnssFix(true, 10.01, 20.01, 14, 0.8, fixTime);
         QVERIFY(v.gnssHasFixForTest());
 
-        QPointF px = v.project(39.91, 116.39);
+        QPointF px = v.project(10.01, 20.01);
         WorldView::Hit h = v.hitTest(px);
         QCOMPARE(h.type, WorldView::Hit::Gnss);
-        QVERIFY2(h.tooltip.contains("39.9100") || h.tooltip.contains("39.91"),
+        QVERIFY2(h.tooltip.contains("10.0100") || h.tooltip.contains("10.01"),
                  "GNSS fix tooltip must show latitude");
-        QVERIFY2(h.tooltip.contains("116.39") || h.tooltip.contains("116.390"),
+        QVERIFY2(h.tooltip.contains("20.01") || h.tooltip.contains("20.010"),
                  "GNSS fix tooltip must show longitude");
         QVERIFY2(h.tooltip.contains("14"), "GNSS fix tooltip must show satellite count");
         QVERIFY2(h.tooltip.contains("HDOP"), "GNSS fix tooltip must show HDOP (精度)");
@@ -257,9 +257,9 @@ private slots:
 
         // Honest: an invalid fix time shows "--" rather than a fabricated clock.
         WorldView v2; v2.resize(800, 480); v2.show(); QTest::qWait(10);
-        v2.setViewState({39.9, 116.4, 4.0});
-        v2.setGnssFix(true, 39.91, 116.39, 14, 0.8);   // no time
-        WorldView::Hit h2 = v2.hitTest(v2.project(39.91, 116.39));
+        v2.setViewState({10.0, 20.0, 4.0});
+        v2.setGnssFix(true, 10.01, 20.01, 14, 0.8);   // no time
+        WorldView::Hit h2 = v2.hitTest(v2.project(10.01, 20.01));
         QVERIFY2(h2.tooltip.contains("--:--:--"),
                  "missing fix time must render as --:--:-- (never fabricated)");
     }

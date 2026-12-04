@@ -53,14 +53,14 @@ def test_great_circle_angle_known_values():
 
 
 def test_footprint_contains_is_center_angle_based():
-    fp = sf.Footprint(39.9, 116.4, 20.0)
-    assert fp.contains(39.9, 116.4)
-    assert fp.contains(45.0, 116.4)
+    fp = sf.Footprint(10.0, 20.0, 20.0)
+    assert fp.contains(10.0, 20.0)
+    assert fp.contains(10.0, 40.0)
     assert not fp.contains(0.0, 0.0)
-    # 同纬度 20° 经差只有约 15.3° 中心角（乘 cos φ），不能拿经差当中心角。
-    assert 15.0 < fp.angle_to(39.9, 136.4) < 16.0
+    # 同纬度 20° 经差在 10°N 约为 19.69° 中心角，不能拿经差当中心角。
+    assert 19.5 < fp.angle_to(10.0, 40.0) < 20.0
     assert fp.angle_to(0.0, 0.0) > 20.0
-    assert not fp.contains(39.9, 150.0)
+    assert not fp.contains(10.0, 50.0)
 
 
 # --------------------------------------------------------------- 区间表
@@ -82,14 +82,14 @@ def test_match_closest_before_never_invents_a_frame():
 # --------------------------------------------------------------- 查询
 def _collection():
     return sf.FeatureCollection([
-        sf.SpatialFeature("near", "ground_station", 39.9, 116.4, label="本站"),
+        sf.SpatialFeature("near", "ground_station", 10.0, 20.0, label="本站"),
         sf.SpatialFeature("far", "beacon", 0.0, 0.0, label="远处"),
     ])
 
 
 def test_query_at_splits_inside_outside_and_reports_reason():
     r = _collection().query_at(
-        1000.0, sf.Footprint(39.9, 116.4, 20.0),
+        1000.0, sf.Footprint(10.0, 20.0, 20.0),
         mode=sf.TemporalMode.RANGE_FILTER, basis="simulated",
         has_time_data=True)
     assert r.counts == {"inside": 1, "outside": 1}
@@ -115,7 +115,7 @@ def test_no_time_data_is_honest_empty_state():
 def test_footprint_age_is_reported_not_hidden():
     """时间跳了但圈是旧时刻算的：必须能算出年龄，角标才不会骗人。"""
     r = _collection().query_at(
-        2000.0, sf.Footprint(39.9, 116.4, 20.0, at_unix=1000.0),
+        2000.0, sf.Footprint(10.0, 20.0, 20.0, at_unix=1000.0),
         has_time_data=True)
     assert r.footprint_age_s == 1000.0
     assert _collection().query_at(
@@ -124,10 +124,10 @@ def test_footprint_age_is_reported_not_hidden():
 
 def test_validity_interval_filters_by_time_not_by_guess():
     col = sf.FeatureCollection([
-        sf.SpatialFeature("win", "beacon", 39.9, 116.4,
+        sf.SpatialFeature("win", "beacon", 10.0, 20.0,
                           valid=sf.TimeInterval(100.0, 200.0)),
     ])
-    fp = sf.Footprint(39.9, 116.4, 20.0)
+    fp = sf.Footprint(10.0, 20.0, 20.0)
     assert col.query_at(150.0, fp).counts == {"inside": 1}
     assert col.query_at(50.0, fp).counts == {"not_yet": 1}
     assert col.query_at(250.0, fp).counts == {"expired": 1}
@@ -136,11 +136,11 @@ def test_validity_interval_filters_by_time_not_by_guess():
 def test_redraw_only_never_filters_anything():
     """天空档：全集恒显，时间/空间都不许筛掉要素。"""
     col = sf.FeatureCollection([
-        sf.SpatialFeature("a", "star", 39.9, 116.4),
+        sf.SpatialFeature("a", "star", 10.0, 20.0),
         sf.SpatialFeature("b", "star", 0.0, 0.0,
                           valid=sf.TimeInterval(100.0, 200.0)),
     ])
-    r = col.query_at(9999.0, sf.Footprint(39.9, 116.4, 0.001),
+    r = col.query_at(9999.0, sf.Footprint(10.0, 20.0, 0.001),
                      mode=sf.TemporalMode.REDRAW_ONLY, has_time_data=True)
     assert r.counts == {"shown": 2}
     assert len(r.highlighted) == 2
@@ -208,7 +208,7 @@ def test_station_upsert_and_clear_never_invents_coordinates():
     col = sf.FeatureCollection()
     # 不注入就不该有任何站址（没有内置城市/坐标兜底）
     assert len(col) == 0
-    f = sf.upsert_ground_station(39.9, 116.4, source="gnss", collection=col)
+    f = sf.upsert_ground_station(10.0, 20.0, source="gnss", collection=col)
     assert f.kind == "ground_station" and f.label == "本站"
     assert f.properties == {"source": "gnss"}
     assert f.valid.is_infinite

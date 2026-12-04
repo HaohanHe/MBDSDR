@@ -69,7 +69,7 @@ def test_batch_altaz_matches_scalar():
         j2000_to_altaz_many,
         vec_from_radec,
     )
-    gs = GroundStation(116.0, 40.0)
+    gs = GroundStation(20.0, 10.0)
     jd = 2451545.0 + 4000.0
     ras = [0.0, 45.0, 130.0, 200.0, 310.0]
     decs = [0.0, 40.0, -25.0, 70.0, -80.0]
@@ -142,7 +142,7 @@ def test_view_layer_delegates_projection_to_single_core(monkeypatch):
 
     v = RFSkyView()
     v.resize(700, 700)
-    v.set_observer(40.0, 116.0, 0.0)
+    v.set_observer(10.0, 20.0, 0.0)
     az = np.array([180.0, 120.0, 240.0])
     alt = np.array([45.0, 10.0, 10.0])
     px, py = v._sky_to_screen_many(az, alt)

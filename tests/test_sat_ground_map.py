@@ -111,7 +111,7 @@ def test_observing_sites_layer_paints_coordinate_sourced_markers():
     assert low_zoom > 100, f"{len(SITES)} 个台址点必须真画出像素"
 
     # 放大后每点带名称标签：像素数应明显增加（不是只改内部状态）。
-    widget.view.set_view(39.9, 116.4, 6)
+    widget.view.set_view(SITES[0].lat_deg, SITES[0].lon_deg, 6)
     pix2 = QPixmap(320, 220)
     pix2.fill(Qt.black)
     painter = QPainter(pix2)
@@ -245,7 +245,7 @@ def test_position_report_lands_on_map_collection(monkeypatch):
     assert all(f.feature_id != "pos:QTMAP1" for f in col.all())
 
     ingest_aircraft(Aircraft(icao_hex="QTMAP1", callsign="ONEMAP",
-                             lat=39.9, lon=116.4, last_seen=1763000000.0))
+                             lat=10.0, lon=20.0, last_seen=1763000000.0))
     feat = [f for f in col.all() if f.feature_id == "pos:QTMAP1"]
     assert feat, "位置上报必须进要素集合"
     assert feat[0].kind == "adsb" and feat[0].label == "ONEMAP"

@@ -158,7 +158,7 @@ def test_parse_sourcetable():
     sample = (
         "ICY 200 OK\r\n"
         "\r\n"
-        "STR,CN,39.9,116.4,BJNEO,Example,RTCM 3.2,Multi-GNSS,G,EASYPATH,"
+        "STR,CN,10.0,20.0,BJNEO,Example,RTCM 3.2,Multi-GNSS,G,EASYPATH,"
         "BASE0,OFF,?,?,N,None,N,0\r\n"
         "STR,CN,31.2,121.4,SHANG,Example,RTCM 3.2,GPS,G,NETWORK,"
         "SHANGHAI1,OFF,?,?,N,None,N,0\r\n"
@@ -229,7 +229,7 @@ def test_pull_mountpoints_restores_button_and_fills_combo(monkeypatch):
     import ntrip_panel as np_mod
 
     body = (
-        "STR,CN,39.9,116.4,BJNEO,Example,RTCM 3.2,Multi-GNSS,G,EASYPATH,"
+        "STR,CN,10.0,20.0,BJNEO,Example,RTCM 3.2,Multi-GNSS,G,EASYPATH,"
         "BASE0,OFF,?,?,N,None,N,0\r\n"
     ).encode("latin-1")
     monkeypatch.setattr(np_mod.urllib.request, "urlopen",

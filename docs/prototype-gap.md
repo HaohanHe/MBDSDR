@@ -35,7 +35,7 @@
 | A2 | 太阳暖辉 + 地平辉光（L2960-2968） | `rf_sky_view.py:3240` `_draw_atmosphere_glow`；`sun_glow_strength` :164 | 已达标 | 辉光强度是太阳视高度的纯函数，夜侧收 0，不画假霞光 | 无需改 |
 | A3 | 地景剪影固定地平系（L2569-2573） | `rf_sky_view.py:3986` `_draw_landscape` | 已达标 | 三层程序化轮廓，固定屏幕底部/地平系，不随恒星转；与原型同属「示意」 | 保持示意，不冒充实拍。H-2 |
 | A4 | **真实地景遮挡**（原型也没有，仅示意轮廓） | 无（`_draw_landscape` 只画剪影，不参与恒星/卫星遮挡） | **缺（仅登记）** | 双方都没有「地景→遮挡」概念；按任务约定不画假地形，不实现 | 登记为限制；有真实地平数据源时另立条目。H-2 |
-| A5 | 银河无数据就留空并标注（L2536、L2956-2960） | `rf_sky_view.py:5736-5744`；`GALAXY_LAYER_NOTE` | 已达标 | 状态卡写「无数据·不提供」，全图不画光带；与原型正确行为一致 | 不得补假银河。L25/L28、H-4 |
+| A5 | 银河无数据就留空并标注（L2536、L2956-2960） | `rf_sky_view.py::_paint_milkyway`；`mbdsdr_ai/astronomy/milkyway.py`；`GALAXY_LAYER_NOTE` | **已达标（真实数据，默认关闭）** | 使用 Axel Mellinger 全天光学全景，SHA/投影/署名齐全；开启后走既有 J2000→地平→屏幕链，地平/白天消隐、夜视统一处理；未开启时状态卡写「未开启·Axel Mellinger」 | 不得补假银河；投影/缓存/降级测试待另一台电脑。L25/L28、H-4 |
 | A6 | 白天恒星整层隐藏并明示（L2956-2960） | `rf_sky_view.py` `_stars_hidden_by_daylight()`；`:5647-5651`「白天·无恒星」 | 已达标 | 同一判据驱动绘制与状态卡；太阳高于 -0.833° 时整层不画 | 无需改。AC-02.5 |
 | A7 | 恒星按 B-V 真实着色、按星等定大小/辉光、按高度消光（L3000-3020） | `rf_sky_view.py:3331` `_draw_stars`；`:3280` `_star_selection` | 已达标 | 颜色/大小来自 HYG B-V 与 eff_mag；消光由 `select_for_view` 算，绘制层不二次叠加 | 无需改。AC-02.1 |
 | A8 | 星名标签只给 named/亮星，随视场自适应（L3020-3035） | `rf_sky_view.py:287` `_star_label_limit_mag`；`:3348`；`_queue_label` 统一避让 | 已达标 | 无名星不编名；门限随 FOV 收紧；沿用同一避让队列 | 无需改 |
@@ -92,7 +92,7 @@
 | --- | --- | --- | --- | --- | --- |
 | F1 | 搜索卫星/天体即选目标并 goto（L414-417） | `rf_sky_view.py` `_on_search_text`；搜索星/DSO/卫星 | 已达标（比原型强） | 三种对象都能搜；命中后选中并居中 | 无需改。AC-09.1 |
 | F2 | 图层可单独开关（L486-501） | `rf_sky_view.py` `set_show_*`、`set_constellation_layer_visible`、`set_constellation_systems` | 已达标 | 星座/星官/网格/轨迹/地景/大气都有独立开关 | 无需改 |
-| F3 | 顶部 14 个按钮的一体化工具栏（L486-501） | `main_window.py` `_layer_popover`（11 个图层开关）+ 时间流速/沉浸/频谱/退出动作条 | **已达标** | 原型 14 颗里除「银河」（无数据·不提供）外全部可达；形态是 Stellarium 式「一颗按钮展开」竖条+浮层，不是单条横栏；按钮不私留状态，一律从 `layer_state()` 读回 | 证据：`pytest tests/test_ui_gap_fill.py tests/test_planetarium_entry_visibility.py tests/test_shortcut_focus_priority.py -q` → 38 passed（11 项一个不少、点击改真实图层状态、夜视同步、时间流速）。AC-09.1 |
+| F3 | 顶部 14 个按钮的一体化工具栏（L486-501） | `main_window.py` `_layer_popover`（12 个图层开关）+ 时间流速/沉浸/频谱/退出动作条 | **已达标** | 银河按钮使用真实纹理且默认关闭；其余入口全部可达；形态是 Stellarium 式「一颗按钮展开」竖条+浮层，按钮不私留状态，一律从 `layer_state()` 读回 | 图层数量与银河交互用例已更新，待另一台电脑复跑。AC-09.1 |
 | F4 | 时间倍率/暂停/倒放入口（L486-501） | `rf_sky_view.py` 时间标签 + TimeEngine；`main_window` 时间面板 | 已达标 | 标签写「实时/暂停/×N/倒放」，与 TimeEngine 同源 | 无需改。AC-03.1 |
 | F5 | 全屏星象仪（L486-501） | `main_window.py:1753` | 已达标 | 全屏后天空铺满、频谱只剩底栏 | 无需改 |
 
@@ -103,7 +103,7 @@
 | G1 | 站址真实或显式未知，不许 0,0（L505） | `rf_sky_view.py` `format_observer_chip`；`:5632-5646` 未设置时整层方位/恒星不画 | 已达标 | 无站址时状态卡「观测站 未设置」，罗盘/方位网格/星层不画；没有 0,0 默认 | 无需改。AC-05.4、H-2 |
 | G2 | 全量星表 + 视场 LOD + Bortle/消光极限星等（L2532 原型固定 25,792/7.5 等） | `rf_sky_view.py:3279`；`star_catalog.select_for_view`（83,479 颗，V≤9） | 已达标（比原型强） | 星数/极限星等来自 npz meta + Bortle + 消光；不固定 7.5 等 | 不照抄 25,792/7.5。AC-02.1–02.3、H-9 |
 | G3 | 侧栏有星表来源与许可（L454） | 状态卡 `rf_sky_view.py:5822-5831`「星表来源」；npz meta 读取 | **已达标**（批 1） | 从 `get_catalog().meta` 读 `source/source_license`，读不到写「来源不可用/不完整」 | 显示短名 `HYG v4.1 · CC BY-SA 4.0`，不改来源身份。证据：`pytest tests/test_sky_readouts.py -q` → 34 passed。H-9 |
-| G4 | 无数据不画（银河/星云/地形）（L2536、L2956-2960） | 同 A5/A3；DSO 只画有星表条目的类型 | 已达标 | 没有表面亮度数据就不做亮度渐变；没有地形数据就只画标注过的示意 | 保持。H-4 |
+| G4 | 无数据不画（银河/星云/地形）（L2536、L2956-2960） | 同 A5/A3；DSO 只画有星表条目的类型 | 已达标 | 银河已有真实授权纹理且默认关闭；纹理缺失/损坏明确不可用；DSO 不补表面亮度，地形仍只画标注过的示意 | 保持；不得用装饰渐变冒充观测数据。H-4 |
 | G5 | AI 协商由模型现场组织，不是预制问卷（L514-524、L3359-3401） | 视图层无问句清单、无固定顺序；协商账本在 `sky_negotiation` 对方线 | 已达标（本线只留位） | 视图没有内置问卷，符合「视图不许内置问句清单」；账本不在本线 | 不新增任何问句。P0-08、AC-08.1 |
 
 ---
@@ -146,7 +146,7 @@
 
 | 批次 | 条目 | 证据 |
 | --- | --- | --- |
-| 批 1（已完成） | B8 视轴读数、B9 恒星时/JD、G3 星表署名 | `pytest tests/test_sky_readouts.py -q` → 26 passed；固定时刻截图 `D:/mbdsdr/output/sky-batch1-readouts.png`（UTC 1790532300 = 2026-09-27 12:05:00，站址 43.9N/125.3E，FOV 90°，视轴 AZ 210°/ALT 35°）。状态卡高度 276→330；银河行下移 36px，受晒行下移 36px，相关行裁剪测试已同步并写明原因。 |
+| 批 1（已完成） | B8 视轴读数、B9 恒星时/JD、G3 星表署名 | `pytest tests/test_sky_readouts.py -q` → 26 passed；固定时刻截图 `D:/mbdsdr/output/sky-batch1-readouts.png`（UTC 1790532300 = 2026-09-27 12:05:00，站址 [已脱敏]，FOV 90°，视轴 AZ 210°/ALT 35°）。状态卡高度 276→330；银河行下移 36px，受晒行下移 36px，相关行裁剪测试已同步并写明原因。 |
 | 批 2（已完成） | A10 DSO 四步（两型 glyph、中文标签、真实轴比、轴比未知）；状态卡超高滚动 | `pytest tests/test_sky_dso_layer.py tests/test_sky_readouts.py tests/test_dso.py -q` → 82 passed（**OpenNGC v2 已落地**，`mbdsdr_ai/data/dso_catalog.json` 真实数据）。A10：`cluster_nebula` 虚线椭圆+内点环、`double_star` 双点中心留空；标签走 `display_name/zh_name`，缺失退回编号，最差「深空天体」；星系椭圆按 `size_minor_arcmin/size_arcmin`；缺小轴/空星等/空尺寸写「轴比未知/星等未知/角大小 未知」，不拿 0 或 0.55 冒充真值。状态卡：卡高 `min(INFO_CARD_H, 视口高-24)`，内容裁剪+平移+右侧滚动条，光标在卡内滚轮只滚卡（卡外仍缩放）。 〔证：`f0c8fa25` — `mbdsdr_ai/data/dso_catalog.json:3` — `dso_catalog.v2`〕 |
 | 批 3（全部完成） | D3 卡内动作按钮 ✅（视图层复用既有信号）；D4 卡内锁定语义 ✅；F3 一体化工具栏 ✅（既有「▦ 图层」浮层 + 动作条，复核为达标，不重复造第二条横栏）；方案③ 全天入口 ✅（`main_window.py` 菜单动作 + A 键 + 命令面板，状态单向读视图） | D3：`pytest tests/test_info_card_hud.py -q` → 31 passed（新增 7 条）；天空回归 11 文件 → 212 passed。D4：81 passed（新增 4 条）。F3：`pytest tests/test_ui_gap_fill.py tests/test_planetarium_entry_visibility.py tests/test_shortcut_focus_priority.py -q` → 38 passed（11 项图层一个不少、点击改真实状态、夜视同步、时间流速）。全天入口：63 passed（A 键进入/退出、频谱获焦时 A 不抢键、命令面板搜「全天」真进入、状态回写菜单勾选）。离屏截图暂不作证：本仓离屏渲染中文可能缺字，避免以假截图充当证据 |
 | 不动 | A4 地景遮挡（仅登记） | 文档登记，无代码 |
@@ -182,7 +182,7 @@ DSO 基线就是 `tests/test_sky_dso_layer.py` 套件（仓内无 DSO 截图基�
 - 第 4 步 160° 星数/单帧/拾取实测与性能预算：见下节。
 
 **方案③ 第 2/4 步（160° 全天实测，2026-11-05）**：
-- 口径：1280×720 offscreen，站址 40°N/116°E，UTC 2026-09-27 12:05，中心
+- 口径：1280×720 offscreen，站址坐标已脱敏，UTC 2026-09-27 12:05，中心
   (180°, 30°)，45 帧/20 次单点/60 次拖动；脚本 `%TEMP%\kilo\measure_allsky.py`
   （临时、不入仓），仓内可复跑证据是 `tests/test_sky_projection_single_source.py`。
 - **可见星数**：Bortle 3 → 选择/可用 1519/1519，极限 V6.5，落屏 1515，

@@ -8,7 +8,7 @@
 - 日期：2026-11-11
 - 范围：`desktop/sat_track_panel.py`、`desktop/new_spacetime_panel.py`、`desktop/rf_sky_view.py`、`desktop/main_window.py`（卫星段）、`mbdsdr_ai/{sat_passes,new_spacetime_timeline,new_spacetime_tle,tle_integrity,sat_tracker,orbit,sat_links}.py`
 - 性质：**只读**。未改动任何产品代码，未写用户配置，全程 `MBDSDR_OFFLINE=1`，无联网请求。
-- 观测站：39.9042°N / 116.4074°E / 50 m（探针参数，非用户配置）
+- 观测站：坐标已脱敏（探针参数，非用户配置）
 - 时间基准：2026-11-11 12:28:55 UTC
 
 ## 0. 结论摘要

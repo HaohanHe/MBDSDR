@@ -68,4 +68,4 @@
 - `AGENTS.md §3`：写工具须经宿主写开关 / 外部 `confirm_token` 确认，模型自报 `arm_manual` 无效；本工程前端只透传、不签发，并区分 `gated` 与失败。
 - `LICENSING.md` / `NOTICE.md`：全仓 MIT，GPL 组件独立进程、不随包分发；
   Stellarium Web Engine（AGPL-3.0）只学机制，不引代码 / 贴图 / 星表。
-- 07 历史设计稿里的北京默认坐标、GPL-3.0 声明、未落地 API 均**不作为事实源**。
+- 07 历史设计稿里的真实地点默认坐标、GPL-3.0 声明、未落地 API 均**不作为事实源**。

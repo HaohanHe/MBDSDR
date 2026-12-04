@@ -10,9 +10,9 @@
 
 固定用例（离线、不读用户配置）：
 - TLE：ISS，epoch 2008-264（确定性）
-- 站点：39.9°N / 116.4°E / 0 km
+- 站点：10.0°N / 20.0°E / 0 km
 - 基准时刻：2008-09-20 06:00:00 UTC
-- 实测：24h 内 5° 门 **6 条**、10° 门 **5 条**；10° 门 72h 内 **14 条**
+- 实测：24h 内 5° 门 **3 条**、10° 门 **2 条**；10° 门 72h 内 **7 条**
 """
 import os
 import sys
@@ -49,7 +49,7 @@ def _fixed_controller(monkeypatch, tmp_path):
         lambda: types.SimpleNamespace(now_unix=lambda: FIXED_UNIX))
 
     ctrl = SDRController(backend=None, config_dir=str(tmp_path))
-    ctrl.set_ground_station(39.9, 116.4, 0.0, source="user")
+    ctrl.set_ground_station(10.0, 20.0, 0.0, source="user")
     return ctrl
 
 
@@ -74,8 +74,8 @@ def test_mcp_tool_gate_5_vs_10_counts_differ(monkeypatch, tmp_path):
     assert n5 != n10, (
         f"设 5° 与设 10° 返回了同样 {n5} 条：控制器仍在用写死的 "
         f"PASS_MIN_ALT_DEG，没有消费注入的峰值门")
-    assert (n5, n10) == (6, 5), (
-        f"实测应为 5°=6 条、10°=5 条，实际 5°={n5}、10°={n10}")
+    assert (n5, n10) == (3, 2), (
+        f"实测应为 5°=3 条、10°=2 条，实际 5°={n5}、10°={n10}")
 
 
 def test_mcp_tool_window_24h_vs_72h_counts_differ(monkeypatch, tmp_path):
@@ -93,8 +93,8 @@ def test_mcp_tool_window_24h_vs_72h_counts_differ(monkeypatch, tmp_path):
     n24, n72 = at24["passes_in_window"], at72["passes_in_window"]
     assert n24 != n72, (
         f"窗口 24h 与 72h 返回了同样 {n24} 条：控制器仍在用写死的 hours=24.0")
-    assert (n24, n72) == (5, 14), (
-        f"实测应为 24h=5 条、72h=14 条，实际 24h={n24}、72h={n72}")
+    assert (n24, n72) == (2, 7), (
+        f"实测应为 24h=2 条、72h=7 条，实际 24h={n24}、72h={n72}")
 
 
 def test_controller_defaults_come_from_sat_passes(monkeypatch, tmp_path):

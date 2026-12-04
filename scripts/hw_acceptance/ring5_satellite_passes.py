@@ -25,8 +25,8 @@ import common
 # 观测站是**参数**不是测量值。默认用中性示例站，不写任何真实或近似的
 # 站址：这个脚本会被拷到别人机器上跑，坐标必须是中性的。
 # `SAMPLE_SITE`（45°N/120°E）在源码里明写「不指向任何真实默认站址」；
-# 2026-11-09 真机复核发现旧默认值（43.88/125.32）是某次调试留下的近似
-# 真实位置，按仓库铁律改回中性站，不再引入第二份坐标常量。
+# 2026-11-09 真机复核发现旧默认值是某次调试留下的近似真实位置，
+# 按仓库铁律改回中性站，不再引入第二份坐标常量。
 from mbdsdr_ai.solar_system import SAMPLE_SITE
 
 DEFAULT_OBS = (SAMPLE_SITE.latitude_deg, SAMPLE_SITE.longitude_deg,

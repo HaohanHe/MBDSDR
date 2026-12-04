@@ -26,7 +26,9 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 RTL = r"C:\rtl-sdr\bin\rtl_sdr.exe"
-LAT, LON, ALT = 43.774156, 125.397813, 230.8
+from observer_site import load_observer_site
+
+LAT = LON = ALT = None
 # TLE 库按优先级搜：仓库入库目录 data/ → 脚本目录 → 当前工作目录
 TLE_DIRS = [os.path.join(HERE, os.pardir, "data"), HERE, os.getcwd()]
 
@@ -167,6 +169,8 @@ def main():
     ap.add_argument("--out", default=None,
                     help="输出前缀（默认 <卫星名>_<频率>k；带目录会自动建）")
     a = ap.parse_args()
+    global LAT, LON, ALT
+    LAT, LON, ALT = load_observer_site()
 
     from skyfield.api import EarthSatellite
     # 选星：打分挑最贴切的命中（完整名 > 词边界子串），防 SWISSCUBE 抢走 "ISS"
@@ -225,7 +229,7 @@ def main():
         print("[post] apt_decode 退出", r.returncode)
     elif a.demod == "lrpt":
         print("[post] METEOR LRPT QPSK 解调（仓库 meteor_sat.meteor_lrpt_demod）…")
-        sys.path.insert(0, "D:/mbdsdr/MBDSDR")
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
         from mbdsdr_ai.meteor_sat import meteor_lrpt_demod
         from skyfield.api import load, Topos, utc
         raw = np.fromfile(data_f, dtype=np.uint8)

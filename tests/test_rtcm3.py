@@ -278,7 +278,7 @@ def _place_satellites(lat0_deg, lon0_deg, h0_m, rsat=26500000.0):
 
 class TestSPPMulti:
     def test_spp_gps_position_under_100m(self):
-        rr_true, sats = _place_satellites(39.9, 116.4, 50.0)
+        rr_true, sats = _place_satellites(10.0, 20.0, 50.0)
         obs = []
         b_true = 2000.0
         for slat, slon in sats:
@@ -296,7 +296,7 @@ class TestSPPMulti:
         assert sol["fix_type"] != "NONE" if "fix_type" in sol else True
 
     def test_spp_gps_glonass_bias_separation(self):
-        rr_true, gps_sats = _place_satellites(39.9, 116.4, 50.0)
+        rr_true, gps_sats = _place_satellites(10.0, 20.0, 50.0)
         glo_sats = [(20, 45), (20, 225), (20, 135)]
         obs = []
         b_gps, b_glo = 2000.0, 500.0
@@ -322,7 +322,7 @@ class TestSPPMulti:
         assert err < 100.0
 
     def test_spp_too_few_satellites_returns_none(self):
-        rr_true, sats = _place_satellites(39.9, 116.4, 50.0)
+        rr_true, sats = _place_satellites(10.0, 20.0, 50.0)
         obs = []
         for slat, slon in sats[:3]:
             rs = np.array(CoordinateConverter.llh_to_ecef_m(
@@ -338,7 +338,7 @@ class TestSPPMulti:
 # ============================================================
 class TestRTKFloat:
     def _make_input(self):
-        lat, lon, h = math.radians(39.9), math.radians(116.4), 50.0
+        lat, lon, h = math.radians(10.0), math.radians(20.0), 50.0
         base_ecef = np.array(CoordinateConverter.llh_to_ecef_m(lat, lon, h))
         rover_ecef = np.array(CoordinateConverter.llh_to_ecef_m(
             lat + 0.001, lon, h))
@@ -391,7 +391,7 @@ class TestRTKFloat:
 class TestGNSSPipeline:
     def test_pipeline_spp_fallback(self):
         """无基站观测时，pipeline 应退化为 SPP。"""
-        rr_true, sats = _place_satellites(39.9, 116.4, 50.0)
+        rr_true, sats = _place_satellites(10.0, 20.0, 50.0)
         # 先喂一个 1005（仅坐标，无 MSM 观测）
         frame = build_rtcm3_frame(make_1005_payload(1, *rr_true))
         pipe = GNSSPipeline()

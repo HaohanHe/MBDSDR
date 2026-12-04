@@ -264,7 +264,7 @@ except ImportError:
 见 §1 表。审查范围里点名的三类外设：
 
 - **Gimbal**：`hal.py` 0 行代码，真正实现在 `gimbal.py`（RotctldClient/BoardPwm/Manual，含闭环 RSSI 扫描）；
-- **GNSS 接收机**：`hal.py` 0 行代码；`sdr_tools._get_gps`（`sdr_tools.py:3457-3458`）直接 `return "GPS 定位（需自研 ai-sdr Mini 设备连接）…模拟数据: 43.82°N, 125.32°E…"`——**硬编码假坐标字符串**；`pose.py` 里只有 `GPSData` 数据结构和融合算法，没有串口/NMEA 读取线程；
+- **GNSS 接收机**：`hal.py` 0 行代码；`sdr_tools._get_gps`（`sdr_tools.py:3457-3458`）直接 `return "GPS 定位（需自研 ai-sdr Mini 设备连接）…模拟数据: 10.0°N, 20.0°E…"`——**硬编码假坐标字符串**；`pose.py` 里只有 `GPSData` 数据结构和融合算法，没有串口/NMEA 读取线程；
 - **天线控制器**：无独立模块。
 
 **[空壳]**：HAL 名字暗示"硬件统一接入"，实际只覆盖了 SDR + SCPI 仪器两类，其余硬件由散点模块自行处理，没有进 HAL。

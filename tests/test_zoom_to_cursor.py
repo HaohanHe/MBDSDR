@@ -35,7 +35,7 @@ from rf_sky_view import RFSkyView, SkyObject  # noqa: E402
 from mbdsdr_ai.sky_interaction import screen_to_sky  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 10.0, 20.0
 
 
 def _new_view(fov=60.0, center=(0.0, 45.0), size=700):

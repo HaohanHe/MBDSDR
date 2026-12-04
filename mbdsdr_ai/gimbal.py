@@ -33,6 +33,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Tuple
 
+#: rotctld 连续损坏应答闭锁阈值；空应答/网络失败不计入“损坏”。
+MAX_CORRUPTED_COMMANDS = 3
+
 
 # ========================================================================
 # 数据结构
@@ -101,6 +104,49 @@ def clamp_angle(value: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, value))
 
 
+def resolve_gimbal_target(raw_az: float, raw_el: float,
+                          status: GimbalStatus) -> Tuple[GimbalPose, Dict[str, Dict], List[str]]:
+    """把请求角度归一化并夹到已配置机械限位；返回目标、夹取证据与提示。
+
+    方位限位按 ``[0,360]`` 的非环绕区间解释；默认 ``0..360`` 保持环形归一。
+    仰角限位默认 ``0..90``。非有限输入直接拒绝，不拿 0° 冒充缺测。
+    """
+    az = float(raw_az)
+    el = float(raw_el)
+    if not (math.isfinite(az) and math.isfinite(el)):
+        raise ValueError("云台目标方位/仰角必须是有限数字")
+    az_norm = az % 360.0
+    target_az = (az_norm if status.az_min == 0.0 and status.az_max == 360.0
+                 else clamp_angle(az_norm, status.az_min, status.az_max))
+    target_el = clamp_angle(el, status.el_min, status.el_max)
+    target = GimbalPose(azimuth=target_az, elevation=target_el)
+    clamped: Dict[str, Dict] = {}
+    notes: List[str] = []
+    if abs(target_el - el) > 1e-6:
+        clamped["elevation"] = {
+            "requested": el, "applied": target_el,
+            "limits": [status.el_min, status.el_max],
+        }
+        notes.append(
+            f"仰角 {el:.1f}° 超出机械范围 {status.el_min:g}–{status.el_max:g}°，"
+            f"已夹到 {target_el:.1f}°")
+    if abs(target_az - az_norm) > 1e-6:
+        clamped["azimuth"] = {
+            "requested": az, "normalized": az_norm, "applied": target_az,
+            "limits": [status.az_min, status.az_max],
+        }
+        notes.append(
+            f"方位 {az_norm:.1f}° 超出机械范围 "
+            f"{status.az_min:g}–{status.az_max:g}°，已夹到 {target_az:.1f}°")
+    elif abs(az - az_norm) > 1e-6:
+        clamped["azimuth"] = {
+            "requested": az, "normalized": az_norm, "applied": target_az,
+            "limits": [status.az_min, status.az_max],
+        }
+        notes.append(f"方位 {az:.1f}° 已归一到 {target_az:.1f}°")
+    return target, clamped, notes
+
+
 # ========================================================================
 # 后端：Hamlib rotctld
 # ========================================================================
@@ -125,6 +171,8 @@ class RotctldClient:
         self.simulated = bool(simulated)
         #: 最近一次命令失败原因（超时/无应答/连接失败），供上层诚实上报
         self.last_error = ""
+        self._corrupted_streak = 0
+        self.faulted = False
 
     def _command(self, cmd: str, n_lines: int = 1) -> List[str]:
         self.last_error = ""
@@ -155,7 +203,39 @@ class RotctldClient:
             self.last_error = "无应答（连接被关闭或返回空）"
         return lines
 
+    def _ensure_usable(self) -> bool:
+        if self.faulted:
+            self.last_error = (
+                f"rotctld 已闭锁：连续 {MAX_CORRUPTED_COMMANDS} 次损坏应答；"
+                "排除链路/对端故障后显式 reset_fault() 才允许继续")
+            return False
+        return True
+
+    def _record_rprt(self, lines: List[str]) -> bool:
+        """记录一次 RPRT 应答；非空坏应答累计，空应答留给网络错误语义。"""
+        if not lines:
+            return False
+        if self._reply_ok(lines):
+            self._corrupted_streak = 0
+            return True
+        self._corrupted_streak += 1
+        self.last_error = f"rotctld 应答损坏/被拒绝：{lines!r}"
+        if self._corrupted_streak >= MAX_CORRUPTED_COMMANDS:
+            self.faulted = True
+            self.last_error = (
+                f"rotctld 已闭锁：连续 {self._corrupted_streak} 次损坏应答；"
+                "停止继续下发，排除故障后显式 reset_fault()")
+        return False
+
+    def reset_fault(self) -> None:
+        """显式复位损坏应答闭锁；不会假装已经恢复链路。"""
+        self.faulted = False
+        self._corrupted_streak = 0
+        self.last_error = ""
+
     def get_position(self) -> GimbalPose:
+        if not self._ensure_usable():
+            raise RuntimeError(self.last_error)
         lines = self._command("p", n_lines=2)
         az = float(lines[0])
         el = float(lines[1])
@@ -177,15 +257,19 @@ class RotctldClient:
         return False
 
     def set_position(self, az: float, el: float) -> bool:
+        if not self._ensure_usable():
+            return False
         az = az % 360.0
         el = clamp_angle(el, 0, 90)
         lines = self._command(f"P {az:.2f} {el:.2f}", n_lines=1)
-        # rotctld 成功返回 RPRT 0
-        return self._reply_ok(lines)
+        # rotctld 成功返回 RPRT 0；连续损坏应答由 _record_rprt 闭锁。
+        return self._record_rprt(lines)
 
     def stop(self) -> bool:
+        if not self._ensure_usable():
+            return False
         lines = self._command("S", n_lines=1)
-        return self._reply_ok(lines)
+        return self._record_rprt(lines)
 
     def ping(self) -> bool:
         try:
@@ -323,6 +407,22 @@ class GimbalController:
         return self.status.current or GimbalPose()
 
     # ---- 运动控制 ----
+    def set_limits(self, az_min: float, az_max: float,
+                   el_min: float, el_max: float) -> Dict[str, float]:
+        """配置机械限位；非法区间拒绝，避免把云台夹到自相矛盾的范围。"""
+        values = (float(az_min), float(az_max), float(el_min), float(el_max))
+        if not all(math.isfinite(v) for v in values):
+            raise ValueError("机械限位必须是有限数字")
+        a0, a1, e0, e1 = values
+        if not (0.0 <= a0 < a1 <= 360.0):
+            raise ValueError("方位限位必须满足 0 <= az_min < az_max <= 360")
+        if not (0.0 <= e0 < e1 <= 90.0):
+            raise ValueError("仰角限位必须满足 0 <= el_min < el_max <= 90")
+        self.status.az_min, self.status.az_max = a0, a1
+        self.status.el_min, self.status.el_max = e0, e1
+        return {"az_min": a0, "az_max": a1,
+                "el_min": e0, "el_max": e1}
+
     def point_to(self, az: float, el: float) -> Dict:
         """指向目标方位角/仰角。返回执行结果与人工引导信息。
 
@@ -332,26 +432,15 @@ class GimbalController:
         """
         raw_az = float(az)
         raw_el = float(el)
-        target = GimbalPose(azimuth=raw_az % 360.0,
-                            elevation=clamp_angle(raw_el, 0, 90))
-        clamped: Dict[str, Dict] = {}
-        notes: List[str] = []
-        if abs(raw_el - target.elevation) > 1e-6:
-            clamped["elevation"] = {"requested": raw_el,
-                                    "applied": target.elevation,
-                                    "limits": [0.0, 90.0]}
-            notes.append(f"仰角 {raw_el:.1f}° 超出机械范围 0–90°，"
-                         f"已夹到 {target.elevation:.1f}°")
-        if raw_az < 0.0 or raw_az >= 360.0:
-            clamped["azimuth"] = {"requested": raw_az,
-                                  "applied": target.azimuth,
-                                  "limits": "0–360（环形归一）"}
-            notes.append(f"方位 {raw_az:.1f}° 已归一到 {target.azimuth:.1f}°")
+        target, clamped, notes = resolve_gimbal_target(
+            raw_az, raw_el, self.status)
         self.status.target = target
         result: Dict = {"target_az": target.azimuth, "target_el": target.elevation,
                         "requested_az": raw_az, "requested_el": raw_el,
                         "clamped": clamped or None,
                         "note": "；".join(notes),
+                        "limits": {"az": [self.status.az_min, self.status.az_max],
+                                   "el": [self.status.el_min, self.status.el_max]},
                         "command_mode": "absolute_az_el"}
 
         if self.status.mode == GimbalMode.BOARD_PWM:
@@ -406,7 +495,8 @@ class GimbalController:
         cur = self.read_pose()
         if r.get("pose_valid"):
             r["aligned"] = cur.aligned(
-                GimbalPose(azimuth=sat_az, elevation=sat_el),
+                GimbalPose(azimuth=r["target_az"],
+                           elevation=r["target_el"]),
                 az_tolerance=tol, el_tolerance=tol,
             )
         # 无姿态回读时保持 aligned=False（point_to 已置），不得用零位姿假判对准
@@ -428,29 +518,44 @@ class GimbalController:
         它不是 dBm：没有接收链/天线增益校准就不得标 dBm。
         """
         provider = rssi_provider or self._rssi_provider
+        if not all(math.isfinite(float(v)) for v in
+                   (step, az_start, az_end, elevation)):
+            raise ValueError("扫描步长/起止方位/仰角必须是有限数字")
         if not (step > 0):
-            # step<=0 会让 while 死循环（0=不动、负=反向永远到不了终点）
+            # step<=0 会让 while 死循环（0=不动、负值反向永远到不了终点）
             raise ValueError(f"step 必须为正数，实得 {step}")
         angles: List[float] = []
-        a = az_start
-        while a < az_end - 1e-6:
+        a = clamp_angle(float(az_start), 0.0, 360.0)
+        end = clamp_angle(float(az_end), 0.0, 360.0)
+        while a < end - 1e-6:
             angles.append(round(a, 1))
             a += step
 
         samples: List[Dict] = []
         manual = self.status.mode == GimbalMode.MANUAL
+        seen: set[float] = set()
 
-        for az in angles:
-            entry: Dict = {"az": az, "el": elevation}
+        for raw_az in angles:
+            tgt, clamped, _notes = resolve_gimbal_target(
+                raw_az, elevation, self.status)
+            if tgt.azimuth in seen:
+                continue
+            seen.add(tgt.azimuth)
+            entry: Dict = {
+                "az": tgt.azimuth, "el": tgt.elevation,
+                "requested_az": raw_az, "requested_el": float(elevation),
+                "clamped": clamped or None,
+            }
             if manual:
                 # 人工模式：给出转到该方位的引导，不读 RSSI
-                tgt = GimbalPose(azimuth=az, elevation=elevation)
                 cur = self.read_pose()
                 az_err, el_err = cur.angular_error(tgt)
                 entry["rssi"] = None
                 entry["guidance"] = self._guidance_text(az_err, el_err)
             else:
-                self.point_to(az, elevation)
+                moved = self.point_to(raw_az, elevation)
+                entry["az"] = moved["target_az"]
+                entry["el"] = moved["target_el"]
                 time.sleep(max(0.0, settle_sec))
                 rssi = None
                 if provider is not None:
@@ -469,11 +574,14 @@ class GimbalController:
             "peak_az": peak_az,
             "manual": manual,
             "step": step,
-            "elevation": elevation,
-            "note": ("人工模式：按 guidance 逐方位转动八木，读 RSSI 后回填，"
-                     "再用 gnss_direction_find 质心定位" if manual
-                     else "自动扫描完成，peak_az 为最强信号方位；"
-                          "精细定位请把 samples 交给 gnss_direction_find"),
+            "elevation": float(elevation),
+            "applied_elevation": (samples[0]["el"] if samples else None),
+            "limits": {"az": [self.status.az_min, self.status.az_max],
+                       "el": [self.status.el_min, self.status.el_max]},
+            "note": (("人工模式：按 guidance 逐方位转动八木，读 RSSI 后回填，"
+                      "再用 gnss_direction_find 质心定位") if manual
+                     else ("自动扫描完成，peak_az 为最强信号方位；"
+                           "精细定位请把 samples 交给 gnss_direction_find")),
         }
 
     def stop(self) -> Dict:

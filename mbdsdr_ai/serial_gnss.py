@@ -1322,13 +1322,13 @@ if __name__ == "__main__":
         return f"${body}*{cs:02X}"
 
     # --- 1. 校验和 ---
-    gga_body = "GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,"
+    gga_body = "GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,"
     gga = make(gga_body)
     r = p.parse(gga)
     print("GGA:", gga)
     check("GGA 解析成功", r is not None and r["sentence"] == "GGA")
-    check("GGA 纬度≈43.8667", r and abs(r["latitude"] - 43.866667) < 1e-4)
-    check("GGA 经度≈125.3167", r and abs(r["longitude"] - 125.316667) < 1e-4)
+    check("GGA 纬度≈10.0", r and abs(r["latitude"] - 10.0) < 1e-4)
+    check("GGA 经度≈20.0", r and abs(r["longitude"] - 20.0) < 1e-4)
     check("GGA 卫星=9", r and r["satellites"] == 9)
     check("GGA 高度=150", r and abs(r["altitude_m"] - 150.0) < 1e-6)
     check("GGA fix_quality=1", r and r["fix_quality"] == 1)
@@ -1353,14 +1353,14 @@ if __name__ == "__main__":
     check("ZDA", zda is not None and zda["datetime_utc"] is not None)
 
     # --- 3b. GLL 地理坐标语句 ---
-    gll = p.parse(make("GNGLL,4352.0000,N,12519.0000,E,072545.00,A"))
-    print("GLL:", make("GNGLL,4352.0000,N,12519.0000,E,072545.00,A"))
+    gll = p.parse(make("GNGLL,1000.0000,N,02000.0000,E,072545.00,A"))
+    print("GLL:", make("GNGLL,1000.0000,N,02000.0000,E,072545.00,A"))
     check("GLL sentence", gll and gll["sentence"] == "GLL")
-    check("GLL 纬度≈43.8667", gll and abs(gll["latitude"] - 43.866667) < 1e-4)
-    check("GLL 经度≈125.3167", gll and abs(gll["longitude"] - 125.316667) < 1e-4)
+    check("GLL 纬度≈10.0", gll and abs(gll["latitude"] - 10.0) < 1e-4)
+    check("GLL 经度≈20.0", gll and abs(gll["longitude"] - 20.0) < 1e-4)
     check("GLL utc_time", gll and gll["utc_time"] == "072545.00")
     check("GLL valid=True", gll and gll["valid"] is True)
-    gll_v = p.parse(make("GNGLL,4352.0000,N,12519.0000,E,072545.00,V"))
+    gll_v = p.parse(make("GNGLL,1000.0000,N,02000.0000,E,072545.00,V"))
     check("GLL status=V 时 valid=False", gll_v and gll_v["valid"] is False)
 
     # --- 3c. GST 伪距噪声统计 ---
@@ -1431,9 +1431,9 @@ if __name__ == "__main__":
           and "U-BLOX" in txt["text"])
 
     # --- 4. 多星座 talker 前缀（含北斗 BD/GB） ---
-    check("BDGGA 北斗前缀", p.parse(make("BDGGA,072545.00,4352.00,N,12519.00,E,1,9,0.9,150.0,M,,,,"))["sentence"] == "GGA")
+    check("BDGGA 北斗前缀", p.parse(make("BDGGA,072545.00,1000.00,N,02000.00,E,1,9,0.9,150.0,M,,,,"))["sentence"] == "GGA")
     check("GBGSV 北斗", p.parse(make("GBGSV,1,1,4,01,80,040,40")) is not None)
-    check("GPRMC GPS", p.parse(make("GPRMC,072545.00,A,4352.00,N,12519.00,E,0,0,010126,,A")) is not None)
+    check("GPRMC GPS", p.parse(make("GPRMC,072545.00,A,1000.00,N,02000.00,E,0,0,010126,,A")) is not None)
     check("GAGAL Galileo 拒绝非NMEA", p.parse("hello world") is None)
 
     # --- 5. SerialGNSSReader.get_fix 无设备默认 none ---
@@ -1494,7 +1494,7 @@ if __name__ == "__main__":
             self.closed = True
 
     gga_line = make(
-        "GNGGA,072545.00,4352.00,N,12519.00,E,1,9,0.9,150.0,M,,,,"
+        "GNGGA,072545.00,1000.00,N,02000.00,E,1,9,0.9,150.0,M,,,,"
     ).encode("ascii")
 
     rd2 = SerialGNSSReader()

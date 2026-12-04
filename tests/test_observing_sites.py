@@ -142,18 +142,18 @@ class TestBuiltinCatalog:
 
 class TestDistance:
     def test_same_point_is_zero(self):
-        assert obs.haversine_km(40.0, 116.0, 40.0, 116.0) == 0.0
+        assert obs.haversine_km(40.0, 117.0, 40.0, 117.0) == 0.0
 
-    def test_beijing_to_xinglong_is_about_120km(self):
-        d = obs.haversine_km(39.9042, 116.4074, 40.39417, 117.57500)
-        assert 100.0 <= d <= 140.0, d
+    def test_near_xinglong_is_about_60km(self):
+        d = obs.haversine_km(40.0, 117.0, 40.39417, 117.57500)
+        assert 40.0 <= d <= 70.0, d
 
-    def test_nearest_from_beijing_is_shahe_public_base(self):
-        rows = obs.nearest_sites(39.9042, 116.4074, limit=6)
-        assert rows[0]["site_id"] == "shahe-science-base"
-        assert rows[0]["access"] == "public"
-        assert rows[0]["distance_km"] < 40.0
-        assert "xinglong" in [r["site_id"] for r in rows]
+    def test_nearest_from_near_xinglong_is_research_site(self):
+        rows = obs.nearest_sites(40.0, 117.0, limit=6)
+        assert rows[0]["site_id"] == "xinglong"
+        assert rows[0]["access"] == "research"
+        assert rows[0]["distance_km"] < 70.0
+        assert "shahe-science-base" in [r["site_id"] for r in rows]
         assert [r["distance_km"] for r in rows] == sorted(
             r["distance_km"] for r in rows)
 

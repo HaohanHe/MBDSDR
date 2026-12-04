@@ -24,6 +24,8 @@ from __future__ import annotations
 import math
 from typing import Any, Callable, Dict, List, Optional
 
+from .sat_illumination import optical_visibility
+
 __all__ = ["identify_satellites", "visible_satellites"]
 
 _NO_SATELLITE_REASON = "视场内没有可见卫星"
@@ -33,7 +35,8 @@ def visible_satellites(observer_lat: float, observer_lon: float,
                        observer_alt: float = 0.0,
                        min_elevation: float = 0.0,
                        satellite_type: str = "all",
-                       when: Optional[float] = None) -> List[Dict[str, Any]]:
+                       when: Optional[float] = None,
+                       require_sunlit: bool = False) -> List[Dict[str, Any]]:
     """延迟转发到 :func:`mbdsdr_ai.orbit.visible_satellites`。
 
     作为模块级名字暴露，:func:`identify_satellites` 缺省就用它；测试 /
@@ -43,7 +46,7 @@ def visible_satellites(observer_lat: float, observer_lon: float,
     return orbit.visible_satellites(
         observer_lat, observer_lon, observer_alt=observer_alt,
         min_elevation=min_elevation, satellite_type=satellite_type,
-        when=when)
+        when=when, require_sunlit=require_sunlit)
 
 
 def _as_finite(value: Any) -> Optional[float]:
@@ -78,6 +81,7 @@ def identify_satellites(
     *,
     observer_alt_m: float = 0.0,
     satellite_type: str = "all",
+    require_sunlit: bool = False,
     visible_fn: Optional[Callable[..., List[Dict[str, Any]]]] = None,
 ) -> Dict[str, Any]:
     """识别某个地平指向附近、地平线以上的可见卫星。
@@ -143,15 +147,16 @@ def identify_satellites(
     from .sky_interaction import angular_distance_deg
 
     fn = visible_fn if visible_fn is not None else visible_satellites
+    kwargs: Dict[str, Any] = {
+        "observer_alt": alt_m / 1000.0,
+        "min_elevation": 0.0,
+        "satellite_type": satellite_type,
+        "when": when,
+    }
+    if require_sunlit:
+        kwargs["require_sunlit"] = True
     try:
-        raw = fn(
-            lat,
-            lon,
-            observer_alt=alt_m / 1000.0,
-            min_elevation=0.0,
-            satellite_type=satellite_type,
-            when=when,
-        )
+        raw = fn(lat, lon, **kwargs)
         states = [] if raw is None else list(raw)
     except Exception as exc:  # noqa: BLE001 - 失败原因原样交给调用方
         return {
@@ -160,7 +165,8 @@ def identify_satellites(
             "total_matched": 0,
             "truncated": False,
             "query": {"az_deg": az, "alt_deg": alt, "fov_deg": fov,
-                      "when_unix": when, "lat_deg": lat, "lon_deg": lon},
+                      "when_unix": when, "lat_deg": lat, "lon_deg": lon,
+                  "require_sunlit": require_sunlit},
             "reason": f"卫星位置计算失败：{type(exc).__name__}: {exc}",
         }
 
@@ -172,6 +178,9 @@ def identify_satellites(
         elev = _as_finite(state.get("elevation"))
         sat_az = _as_finite(state.get("azimuth"))
         if elev is None or elev <= 0.0 or sat_az is None:
+            continue
+        optical = optical_visibility(elev, state.get("sunlit"))
+        if require_sunlit and optical is not True:
             continue
         name = state.get("satellite")
         if not isinstance(name, str) or not name.strip():
@@ -189,6 +198,7 @@ def identify_satellites(
             "range_rate_kms": _as_finite(state.get("range_rate_kms")),
             "altitude_km": _as_finite(state.get("altitude_km")),
             "sunlit": state.get("sunlit"),
+            "optical_visible": optical,
         })
 
     hits.sort(key=lambda s: (s["angular_distance_deg"], s["name"]))
@@ -201,6 +211,7 @@ def identify_satellites(
         "total_matched": total,
         "truncated": total > limit_n,
         "query": {"az_deg": az, "alt_deg": alt, "fov_deg": fov,
-                  "when_unix": when, "lat_deg": lat, "lon_deg": lon},
+                  "when_unix": when, "lat_deg": lat, "lon_deg": lon,
+                  "require_sunlit": require_sunlit},
         "reason": "" if satellites else _NO_SATELLITE_REASON,
     }

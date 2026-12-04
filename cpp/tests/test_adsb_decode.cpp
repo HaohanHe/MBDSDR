@@ -209,7 +209,7 @@ int main() {
     // --- 5. CPR global encode->decode roundtrip ----------------------------- //
     std::printf("\n[5] CPR global roundtrip\n");
     for (auto [la,lo] : std::vector<std::pair<double,double>>{
-            {51.47,-0.45},{39.9,116.4},{-33.86,151.2},{46.0,7.5}}) {
+            {51.47,-0.45},{10.0,20.0},{-33.86,151.2},{46.0,7.5}}) {
         int le,lo2,oe,oo; encodeCpr(la,lo,le,lo2,oe,oo);
         CprPair p; p.latEven=le; p.lonEven=lo2; p.latOdd=oe; p.lonOdd=oo;
         p.haveEven=p.haveOdd=true; p.evenNewest=true;
@@ -242,7 +242,7 @@ int main() {
     // --- 7. stateful pairing through the decoder --------------------------- //
     std::printf("\n[7] stateful even/odd pairing\n");
     {
-        int le,lo,oe,oo; encodeCpr(39.9,116.4,le,lo,oe,oo);
+        int le,lo,oe,oo; encodeCpr(10.0,20.0,le,lo,oe,oo);
         ADSBDecoder dec; dec.setSampleRate(2400000.0);
         dec.feed(modulate(makePosFrame(0x40621D,false,le,lo), 2400000.0));
         dec.takeNewAircraft(); // even frame: no position yet
@@ -252,8 +252,8 @@ int main() {
         for (auto& a : out) if (a.hasPosition) { found=true; la=a.lat; lo2=a.lon; }
         char d[160];
         std::snprintf(d,sizeof d,"pos=(%.5f,%.5f)",la,lo2);
-        check(found && std::fabs(la-39.9)<0.001 && std::fabs(lo2-116.4)<0.001,
-              "paired position ~(39.9,116.4)", d);
+        check(found && std::fabs(la-10.0)<0.001 && std::fabs(lo2-20.0)<0.001,
+              "paired position ~(10.0,20.0)", d);
     }
 
     // --- 8. physical-layer end-to-end at multiple sample rates -------------- //

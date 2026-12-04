@@ -66,6 +66,7 @@ class DeviceGatewayDialog(QDialog):
                      Callable[[], Optional[dict]]] = None,
                  runtime_sources_provider: Optional[
                      Callable[[], dict]] = None,
+                 sky_provider: Optional[Callable[[], dict]] = None,
                  desktop_sdr_busy_provider: Optional[
                      Callable[[], bool]] = None,
                  sdr_arbitration_lock=None):
@@ -76,6 +77,8 @@ class DeviceGatewayDialog(QDialog):
         self._spectrum_frame_provider = spectrum_frame_provider
         #: 主窗当前真实 SDR/GNSS 快照；缺入口时 /status 明确标 missing。
         self._runtime_sources_provider = runtime_sources_provider
+        #: 当前天空视图缓存（GUI 线程刷新，HTTP 线程只读副本）。
+        self._sky_provider = sky_provider
         #: 主窗真实 SDR 占用（含连接预留）；人工勾选只是额外强制占用。
         self._desktop_sdr_busy_provider = desktop_sdr_busy_provider
         self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
@@ -101,7 +104,8 @@ class DeviceGatewayDialog(QDialog):
             "给第二台手机（镜头/目镜/手持）或头显配对用。网关只有只读端点，"
             "不改站址、不调谐、不发射；选本地 TLE 文件后额外启用离线 /passes；"
             "填 rtl_tcp 地址后可给头显签发 SDR 独占授权（网关不碰 dongle）；"
-            "SDR 在收时 /spectrum 提供只读幅度谱快照（不是实时流）。"
+            "SDR 在收时 /spectrum 提供只读幅度谱快照（不是实时流）；"
+            "/sky 提供当前天空视图快照（星/行星/卫星/日月，不含录音或控制）。"
             "关闭本窗口会停止网关。")
         tip.setWordWrap(True)
         tip.setStyleSheet("color:#5B7B8C;")
@@ -332,6 +336,7 @@ class DeviceGatewayDialog(QDialog):
                                panorama_provider=provider,
                                passes_provider=passes_provider,
                                status_provider=status_provider,
+                               sky_provider=self._sky_provider,
                                spectrum_provider=spectrum_provider,
                                rtl_tcp_provider=rtl_provider,
                                desktop_sdr_busy=self._desktop_sdr_busy,
@@ -367,7 +372,7 @@ class DeviceGatewayDialog(QDialog):
         else:
             self.status.setText(
                 "网关已启动。手机/头显用配对码换 token 后即可读 /panorama、"
-                "/roster；没有写硬件端点。" + passes_note + sdr_note)
+                "/sky、/roster；没有写硬件端点。" + passes_note + sdr_note)
         self._refresh_roster()
 
     def _parse_rtl_tcp(self):

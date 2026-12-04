@@ -45,13 +45,13 @@ def _nmea_only():
 
 def _fixed_no_utc():
     """有坐标、有 GGA 统计，但没有完整 UTC（只有 hhmmss）。"""
-    return _fix(source="real", latitude=43.7868, longitude=126.6289,
+    return _fix(source="real", latitude=10.0, longitude=20.0,
                 satellites=9, hdop=0.9, fix_quality=1,
                 utc_time="072545.00", timestamp=1.0)
 
 
 def _full(antenna="unknown", antenna_text=None):
-    return _fix(source="real", latitude=43.7868, longitude=126.6289,
+    return _fix(source="real", latitude=10.0, longitude=20.0,
                 altitude_m=222.4, satellites=16, hdop=0.8, fix_quality=1,
                 utc_time="202859.000",
                 utc_datetime="2026-11-17T20:28:59+00:00",
@@ -302,7 +302,7 @@ def test_json_fields_and_stage_order(capsys):
                 "satellites", "hdop", "fix_quality", "utc_time",
                 "utc_datetime", "date"):
         assert key in fix
-    assert fix["latitude"] == 43.7868
+    assert fix["latitude"] == 10.0
     assert fix["utc_datetime"] == "2026-11-17T20:28:59+00:00"
     assert payload["antenna"] == {
         "status": "open",

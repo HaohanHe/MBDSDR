@@ -116,7 +116,7 @@ def _synthetic_epochs(n_sats=7, n_epochs=150, seed=20261117):
       150 历元共 45°。真实 GPS 变化慢得多；这里只是为了让单频静态
       固定问题在合成数据上可解。
     """
-    lat, lon, h = math.radians(39.9), math.radians(116.4), 50.0
+    lat, lon, h = math.radians(10.0), math.radians(20.0), 50.0
     base = np.array(CoordinateConverter.llh_to_ecef_m(lat, lon, h))
     dx, dy, dz = CoordinateConverter.enu_to_ecef(lat, lon, 12.0, -7.0, 3.0)
     rover = base + np.array([dx, dy, dz])

@@ -67,7 +67,7 @@ from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from mbdsdr_ai.skyengine.star_catalog import StarSelection  # noqa: E402
 from mbdsdr_ai.skyengine.stars import extinction_delta_mag  # noqa: E402
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 # 固定历元（不绑墙钟）下探针实测的一处高仰角、偏心 100..250px 的天区：
 # 偏心是为了避开视图正中央的天线指针（它画在行星层之后，会盖掉正中的天体）。
 RA, DEC = 0.0, 23.0

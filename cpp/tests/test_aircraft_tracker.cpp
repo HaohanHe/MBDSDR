@@ -74,19 +74,19 @@ int main() {
         AircraftTracker t;
         QDateTime now = clock0();
         t.upsert(callsignOnly("4CA123", "DLH123"), now);
-        AircraftInfo pos = withPosition("4CA123", 39.9, 116.4);
+        AircraftInfo pos = withPosition("4CA123", 10.0, 20.0);
         pos.altitudeFt = 30000;
         bool again = t.upsert(pos, now);
         check(!again, "second upsert of known ICAO returns false");
         check(t.count() == 1, "still one aircraft");
         auto pts = t.points();
         check(pts.size() == 1, "after fix: points() exactly 1");
-        check(std::abs(pts[0].lat - 39.9) < 1e-9 &&
-              std::abs(pts[0].lon - 116.4) < 1e-9, "point lat/lon correct");
+        check(std::abs(pts[0].lat - 10.0) < 1e-9 &&
+              std::abs(pts[0].lon - 20.0) < 1e-9, "point lat/lon correct");
         check(pts[0].callsign == "DLH123", "callsign kept across position merge");
         check(pts[0].altitudeFt == 30000, "altitude carried into point");
         check(pts[0].track.size() == 1, "track contains the single fix");
-        check(std::abs(pts[0].track.last().first - 39.9) < 1e-9,
+        check(std::abs(pts[0].track.last().first - 10.0) < 1e-9,
               "track tail equals latest fix");
     }
 
@@ -166,17 +166,17 @@ int main() {
     {
         AircraftTracker t;
         QDateTime now = clock0();
-        t.upsert(withPosition("444444", 39.9, 116.4), now);   // near Beijing
+        t.upsert(withPosition("444444", 10.0, 20.0), now);   // neutral co-located station
 
         check(std::isnan(t.distanceKm("444444")),
               "distanceKm NaN before station is set");
 
-        t.setStation(39.9, 116.4);                            // co-located
+        t.setStation(10.0, 20.0);                            // co-located
         double d0 = t.distanceKm("444444");
         check(!std::isnan(d0) && d0 >= 0.0 && d0 < 1.0,
               "distanceKm finite (~0) when station == aircraft");
 
-        t.setStation(39.9, 117.4);                           // ~1 deg east
+        t.setStation(10.0, 21.4);                           // ~1 deg east
         double d = t.distanceKm("444444");
         check(!std::isnan(d) && d > 50.0 && d < 120.0,
               "distanceKm ~85 km sanity at ~1 deg longitude");

@@ -105,7 +105,7 @@ def _builtin_scene():
 
     at = _dt.datetime(2026, 9, 27, 12, 0, tzinfo=_dt.timezone.utc)
     jd = utc_to_jd(at)
-    lat, lon, az, el, fov = 40.0, 116.0, 210.0, 35.0, 20.0
+    lat, lon, az, el, fov = 40.39417, 117.575, 210.0, 35.0, 20.0
     gs = GroundStation(lon, lat)
     sel = select_for_view(gs, jd, az, el, fov, limit_mag=6.5,
                           max_count=400, margin_deg=0.5)

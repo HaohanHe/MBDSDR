@@ -25,7 +25,7 @@ import os
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 __all__ = [
@@ -78,6 +78,11 @@ SOURCES: Dict[str, Dict[str, str]] = {
         "label": "本地天气",
         "url": "https://api.open-meteo.com/v1/forecast",
         "source": "Open-Meteo current weather",
+    },
+    "astro": {
+        "label": "天文天气预报（视宁度/透明度）",
+        "url": "https://www.7timer.info/bin/api.pl",
+        "source": "7Timer! ASTRO (GFS)",
     },
 }
 
@@ -218,6 +223,78 @@ def _fetch_weather(fetcher: Callable[..., Any], fetched_at: str,
                    fetched_at, unit="mm", measurements=measurements)
 
 
+def _astro_category(value: Any, field: str, maximum: int) -> Optional[int]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"7Timer {field} 不是整数分档")
+    if not math.isfinite(float(value)):
+        raise ValueError(f"7Timer {field} 不是有限数")
+    if value == -9999:
+        return None
+    category = int(value)
+    if category != value or not 1 <= category <= maximum:
+        raise ValueError(f"7Timer {field} 分档越界: {value}")
+    return category
+
+
+def _fetch_astro(fetcher: Callable[..., Any], fetched_at: str,
+                 lat: Optional[float], lon: Optional[float]) -> Dict[str, Any]:
+    try:
+        lat_value = float(lat)
+        lon_value = float(lon)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("7Timer 需要明确的地面站坐标") from exc
+    if not (math.isfinite(lat_value) and math.isfinite(lon_value)
+            and -90.0 <= lat_value <= 90.0 and -180.0 <= lon_value <= 180.0):
+        raise ValueError("7Timer 地面站坐标非法")
+    # ac=0：不自动按海拔选择 2000/7000 m 高度修正。
+    url = (f"{SOURCES['astro']['url']}?lon={lon_value:.4f}&lat={lat_value:.4f}"
+           "&product=astro&ac=0&output=json")
+    data = fetcher(url)
+    if not isinstance(data, dict) or data.get("product") != "astro":
+        raise ValueError("7Timer 响应不是 ASTRO JSON")
+    init_text = str(data.get("init") or "")
+    if len(init_text) != 10 or not init_text.isdigit():
+        raise ValueError("7Timer init 不是 YYYYMMDDHH")
+    try:
+        init = datetime.strptime(init_text, "%Y%m%d%H").replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ValueError("7Timer init 日期非法") from exc
+    rows = data.get("dataseries")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("7Timer 没有 dataseries")
+    forecast = []
+    seen_hours = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("7Timer dataseries 含非对象项")
+        hours_value = row.get("timepoint")
+        if (isinstance(hours_value, bool)
+                or not isinstance(hours_value, (int, float))
+                or not math.isfinite(float(hours_value))):
+            raise ValueError("7Timer timepoint 不是有限数")
+        hours = int(hours_value)
+        if (hours != hours_value or hours < 3 or hours > 72 or hours % 3
+                or hours in seen_hours):
+            raise ValueError(f"7Timer timepoint 非法或重复: {hours_value}")
+        seen_hours.add(hours)
+        item = {"at": _iso(init + timedelta(hours=hours)), "hours": hours}
+        for field, maximum in (("seeing", 8), ("transparency", 8),
+                               ("cloudcover", 9)):
+            category = _astro_category(row.get(field), field, maximum)
+            if category is not None:
+                item[field] = category
+        forecast.append(item)
+    forecast.sort(key=lambda item: item["hours"])
+    if not any("seeing" in item or "transparency" in item for item in forecast):
+        raise ValueError("7Timer 预报没有可用视宁度/透明度分档")
+    return _sample(
+        "astro", None, f"{len(forecast)} 个逐 3 小时预报时段", _iso(init),
+        fetched_at, measurements={"init": _iso(init), "interval_hours": 3,
+                                  "forecast": forecast})
+
+
 def _xray_class(flux: float) -> str:
     """GOES X 射线通量分档（A/B/C/M/X）。"""
     if flux >= 1e-4:
@@ -240,7 +317,7 @@ def collect_snapshot(
 ) -> Dict[str, Any]:
     """采集一次，返回快照 dict（不落盘）。
 
-    单项失败只写进该样本的 ``error``，不影响其他项；五项全失败仍返回
+    单项失败只写进该样本的 ``error``，不影响其他项；六项全失败仍返回
     一份「全带 error」的快照，由 :func:`assess` 判定为未知。
     """
     fetch = fetcher or (lambda url: fetch_json(url, timeout_s))
@@ -252,9 +329,10 @@ def collect_snapshot(
         "ssn": lambda: _fetch_ssn(fetch, fetched_at),
         "xray": lambda: _fetch_xray(fetch, fetched_at),
         "weather": lambda: _fetch_weather(fetch, fetched_at, lat, lon),
+        "astro": lambda: _fetch_astro(fetch, fetched_at, lat, lon),
     }
     samples: Dict[str, Dict[str, Any]] = {}
-    # 五项并发，整体耗时被单个超时封顶（串行时最坏 5×timeout，会拖住诊断）。
+    # 六项并发，整体耗时被单个超时封顶（串行时最坏 6×timeout，会拖住诊断）。
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = {key: pool.submit(job) for key, job in jobs.items()}
         for key, fut in futures.items():

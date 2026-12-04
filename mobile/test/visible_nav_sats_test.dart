@@ -6,7 +6,7 @@ import 'package:mbdsdr_mobile/astro/tle.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 
 void main() {
-  const station = Station(lat: 39.9, lon: 116.4, alt: 0.1);
+  const station = Station(lat: 10.0, lon: 20.0, alt: 0.1);
 
   group('isNavSatelliteName（真实星座前缀）', () {
     test('接受 GPS/GLONASS/Galileo/BeiDou', () {

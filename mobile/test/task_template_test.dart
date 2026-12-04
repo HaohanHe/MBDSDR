@@ -10,17 +10,23 @@ void main() {
   group('内置模板（中性、参数可改）', () {
     final list = builtinTaskTemplates();
 
-    test('至少两个模板：扫频找信号 / 监听目标频率', () {
+    test('至少两个模板：扫频找信号 / 监听目标频率 / 手机架望远镜', () {
       expect(list.length, greaterThanOrEqualTo(2));
       expect(list.any((t) => t.title.contains('扫频')), isTrue);
       expect(list.any((t) => t.title.contains('监听')), isTrue);
+      expect(list.any((t) => t.title == '手机架望远镜'), isTrue);
     });
 
-    test('草稿提到 set_frequency/get_status 真实工具链，且标注可修改', () {
+    test('射频草稿提到真实工具链；架设草稿只读且标注可修改', () {
       for (final t in list) {
         final d = t.buildDraft();
-        expect(d, contains('set_frequency'));
         expect(d, contains('修改'));
+        if (t.title == '手机架望远镜') {
+          expect(d, contains('telescope_setup_guide'));
+          expect(d, isNot(contains('set_frequency')));
+        } else {
+          expect(d, contains('set_frequency'));
+        }
       }
     });
 
@@ -48,6 +54,10 @@ void main() {
     await tester.pump();
     expect(picked, isNotNull);
     expect(picked, contains('set_frequency'));
+
+    await tester.tap(find.text('手机架望远镜'));
+    await tester.pump();
+    expect(picked, contains('telescope_setup_guide'));
   });
 
   testWidgets('空模板清单 → 不渲染（诚实空态）', (tester) async {

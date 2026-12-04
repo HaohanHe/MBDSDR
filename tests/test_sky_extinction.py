@@ -45,7 +45,7 @@ from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 
 FIXED_UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()
 FIXED_JD = _jtime.unix_to_jd(FIXED_UNIX)
-GS = GroundStation(116.0, 40.0, 0.0)
+GS = GroundStation(117.575, 40.39417, 0.0)
 FOV_DEG = 120.0
 BORTLE = 3
 
@@ -60,7 +60,7 @@ def _new_view() -> RFSkyView:
     _fix_time()
     v = RFSkyView()
     v.resize(700, 700)
-    v.set_observer(40.0, 116.0, 0.0)
+    v.set_observer(40.39417, 117.575, 0.0)
     v.set_bortle(BORTLE)
     v.view_state.look_at(180.0, 40.0)
     v.view_state.fov_deg = FOV_DEG
@@ -101,7 +101,7 @@ def test_star_count_really_changes_between_k_02_and_k_05():
         n02 = _count(v)
         v.set_extinction(0.5)
         n05 = _count(v)
-        # 实测 Bortle 3 / FOV 120° / 北京 / 2026-09-27 12:00 UTC：约 814 vs 457
+        # 实测 Bortle 3 / FOV 120° / 兴隆公开台址 / 2026-09-27 12:00 UTC：k=0.2 应比 k=0.5 见更多星
         assert n02 > n05, f"k=0.2 应比 k=0.5 见更多星，实测 {n02} vs {n05}"
         assert n02 - n05 >= 50, f"星数差 {n02 - n05} 太小，setter 可能没进选择链"
         # 对称性：调回 0.2 应恢复同一星数（无残留状态）

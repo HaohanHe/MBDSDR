@@ -36,9 +36,9 @@ def _isolated_tle_disk_cache(tmp_path, monkeypatch):
     orbit.reset_tle_cache()
 
 
-# 北京附近观测站（39.9N 116.4E，海拔 50m）。
-def _beijing_gs() -> GroundStation:
-    return GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=50.0)
+# 兴隆公开台址（40.39417N，117.575E，海拔 50m）。
+def _example_gs() -> GroundStation:
+    return GroundStation(lat_deg=40.39417, lon_deg=117.575, alt_m=50.0)
 
 
 # 钉死时钟：内置 TLE 历元 2026-09-25 附近，不依赖当前墙钟。
@@ -52,7 +52,7 @@ _FIXED_UNIX = _ts_utc(2026, 9, 26)
 
 def test_builtin_catalog_loaded():
     """内置真实 TLE 至少 5 颗常用卫星。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     sats = t.list_satellites()
     names = [s["name"] for s in sats]
     assert len(sats) >= 5
@@ -72,7 +72,7 @@ def test_builtin_catalog_loaded():
 
 
 def test_select_by_name_and_id():
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     assert t.select_satellite("NOAA 15") is True
     assert t.selected_name == "NOAA 15"
     # 按 NORAD 编号选中
@@ -84,7 +84,7 @@ def test_select_by_name_and_id():
 
 def test_current_position_ranges():
     """方位/仰角/距离在物理合理范围；校正后频率 = 下行 + 多普勒。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     t.select_satellite("NOAA 15")
     t.set_downlink_freq(137.62e6)
     p = t.current_position(at_unix=_FIXED_UNIX)
@@ -103,11 +103,11 @@ def test_doppler_sign_approaching_vs_receding():
     用 next_pass() 找到一次真实过境，再把 tracker 的时钟拨到 rise/set 时刻
     读 current_position()，验证径向速度与多普勒符号。
     """
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     t.select_satellite("NOAA 15")
     t.set_downlink_freq(137.62e6)
     p = t.next_pass(min_alt=5.0, hours=48.0, start_unix=_FIXED_UNIX)
-    assert p is not None, "北京附近 48h 内应至少有一次 NOAA 15 过境"
+    assert p is not None, "兴隆公开台址 48h 内应至少有一次 NOAA 15 过境"
 
     pos_aos = t.current_position(at_unix=p.rise_time.utc_datetime().timestamp())
     pos_los = t.current_position(at_unix=p.set_time.utc_datetime().timestamp())
@@ -126,7 +126,7 @@ def test_doppler_sign_approaching_vs_receding():
 
 def test_is_visible_threshold():
     """中天可见；地平线下不可见。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     t.select_satellite("NOAA 15")
     p = t.next_pass(min_alt=5.0, hours=48.0, start_unix=_FIXED_UNIX)
     assert p is not None
@@ -154,7 +154,7 @@ def test_no_ground_station_no_crash():
 
 def test_downlink_freq_dict():
     """内置下行频率为科学/业余标准值，非 0。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     assert t.downlink_freq_for("NOAA 15") == pytest.approx(137.62e6)
     assert t.downlink_freq_for("ISS (ZARYA)") == pytest.approx(145.8e6)
     assert t.downlink_freq_for("UNKNOWN SAT") == 0.0
@@ -162,7 +162,7 @@ def test_downlink_freq_dict():
 
 def test_tle_date_label():
     """内置 TLE 有日期标注。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     assert t.tle_date == BUILTIN_TLE_DATE
     assert t.tle_date.startswith("2026-")
 
@@ -177,7 +177,7 @@ _NOAA15_L2 = ("2 25338  98.5049 286.7672 0011219  56.3023 303.9227  "
 
 
 def test_refresh_failure_keeps_old_and_records_error(monkeypatch):
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     before = {s["name"]: s["tle"] for s in t.list_satellites()}
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
 
@@ -196,7 +196,7 @@ def test_refresh_failure_keeps_old_and_records_error(monkeypatch):
 
 def test_refresh_offline_mode_makes_no_request(monkeypatch):
     """P12：MBDSDR_OFFLINE=1 时禁止联网——不调 requests、如实报离线。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     calls = []
 
     class _Req:
@@ -215,7 +215,7 @@ def test_refresh_offline_mode_makes_no_request(monkeypatch):
 
 def test_refresh_uses_connect_read_timeout_and_hard_deadline(monkeypatch):
     """缺口②：requests 超时必须传 (connect, read) 元组（覆盖连接/读取）。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     seen = {}
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
 
@@ -242,7 +242,7 @@ def test_refresh_dns_hang_returns_explicit_timeout_within_deadline(monkeypatch):
     import threading
     import time
 
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     release = threading.Event()
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
 
@@ -269,7 +269,7 @@ def test_refresh_dns_hang_returns_explicit_timeout_within_deadline(monkeypatch):
 def test_refresh_identity_mismatch_is_not_adopted(monkeypatch):
     """25338 的目录名是 NOAA 15，但下拉数据里该编号叫 ATLAS 残骸：
     不采用、不重命名、不覆盖轨道，标 mismatch 并记录冲突。"""
-    t = SatelliteTracker(_beijing_gs())
+    t = SatelliteTracker(_example_gs())
     text = f"ATLAS 5 CENTAUR DEB\n{_NOAA15_L1}\n{_NOAA15_L2}\n"
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
 

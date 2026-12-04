@@ -46,7 +46,7 @@ from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
 
 FIXED_UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 
 
 def _fix_time():

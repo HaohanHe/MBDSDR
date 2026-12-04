@@ -47,14 +47,19 @@ def build_target_results(
     *,
     planet_labels: Mapping[str, str] | None = None,
     limit: int = 12,
+    dso_catalog: object | None = None,
+    dso_profile_error: str = "",
 ) -> TargetResults:
     """Build search rows at the selected JD and explicit east-positive site.
 
     Backend thresholds stay at their defaults: planets/moon 15 degrees, DSO
     20 degrees. Recheck those thresholds in the renderer's coordinate frame.
     ``planet_labels`` comes from the caller's existing planet styles; missing
-    labels fall back to the backend key. RA/Dec (degrees, J2000) and magnitude
-    retain source values; az_deg/alt_deg are geometric, not measured angles.
+    labels fall back to the backend key. An explicit ``dso_catalog`` selects the
+    caller's active DSO profile; ``None`` preserves the backend default. A
+    ``dso_profile_error`` skips only DSO and remains visible in diagnostics.
+    RA/Dec (degrees, J2000) and magnitude retain source values; az_deg/alt_deg
+    are geometric, not measured angles.
 
     Invalid/missing coordinates or a non-integer/negative limit return no rows
     and nonempty errors. Zero coordinates and limit=0 are legal. Source runtime
@@ -95,10 +100,16 @@ def build_target_results(
         ("dso", "深空天体", dso.recommend_dso, 20.0),
     )
     for kind, source_label, recommend, threshold in sources:
+        if kind == "dso" and dso_profile_error:
+            errors.append(f"{source_label}候选获取失败：{dso_profile_error}")
+            continue
         # Catch only source runtime/data failures. Row construction stays outside
         # this handler so broken field names/types and adapter bugs are visible.
         try:
-            entries = recommend(jd, lat, observer_lon_deg=lon)
+            kwargs = {"observer_lon_deg": lon}
+            if kind == "dso" and dso_catalog is not None:
+                kwargs["catalog"] = dso_catalog
+            entries = recommend(jd, lat, **kwargs)
         except (OSError, ValueError, RuntimeError, ArithmeticError) as exc:
             errors.append(f"{source_label}候选获取失败：{type(exc).__name__}: {exc}")
             continue

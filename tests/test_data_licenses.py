@@ -225,6 +225,14 @@ def test_list_mode_reports_shipped_data_provenance(capsys):
     assert by_path["mbdsdr_ai/data/full_sky_hyg_v41.npz"]["source"].startswith(
         "HYG")
     assert by_path["mbdsdr_ai/data/dso_catalog.json"]["source"] == "OpenNGC"
+    assert by_path["mbdsdr_ai/data/dso_catalog_full.json"]["source"] == \
+        "OpenNGC"
+    assert by_path["mbdsdr_ai/data/dso_catalog_full.json"]["license"] == \
+        "CC-BY-SA-4.0"
+    assert by_path["mbdsdr_ai/data/milkyway_mellinger.json"]["source"] == \
+        "Axel Mellinger"
+    assert "proper credit" in \
+        by_path["mbdsdr_ai/data/milkyway_mellinger.json"]["license"]
     assert "mbdsdr_ai/README.md" not in by_path      # 非数据扩展名不扫
     assert by_path["mbdsdr_ai/tests/fixtures/openngc/addendum.csv"] \
         ["license"] == "CC BY-SA 4.0"

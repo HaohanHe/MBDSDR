@@ -70,12 +70,12 @@ int main(int argc, char** argv) {
         wv.setSynthetic(true);
         wv.resize(900, 560);
         wv.show();
-        wv.setViewState({35.0, 116.0, 2.5});
-        wv.setStation(39.9, 116.4);
+        wv.setViewState({10.0, 20.0, 2.5});
+        wv.setStation(10.0, 20.0);
         QDateTime fixTime(QDate(2026, 9, 30), QTime(10, 20, 30, 120), Qt::UTC);
-        wv.setGnssFix(true, 39.91, 116.39, 14, 0.8, fixTime);
+        wv.setGnssFix(true, 10.01, 20.01, 14, 0.8, fixTime);
         ui::AircraftPoint ac; ac.icao = "ABC123"; ac.callsign = "CSN5101";
-        ac.lat = 40.5; ac.lon = 115.5; ac.altitudeFt = 35000; ac.headingDeg = 270;
+        ac.lat = 10.5; ac.lon = 19.5; ac.altitudeFt = 35000; ac.headingDeg = 270;
         wv.setAircraft({ac});
         ui::SatellitePoint sp; sp.name = "ISS"; sp.lat = 28.0; sp.lon = 113.0;
         wv.setSatellites({sp});

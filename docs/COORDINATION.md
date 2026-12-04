@@ -382,8 +382,8 @@ not_verified：真机 SDR/GNSS 不在位（首开硬件路径、GNSS×地点面�
   必须带 UA）、地图点选离线可用（复用 `WORLD_LAND_POLYGONS`）、当前站址
   带来源徽标、底部常驻 ODbL 与"需要联网"。面板只发 `site_chosen/cleared`
   两个信号，**没有写配置的路径**。将来接高德只加一个 Provider。
-  - 实测：搜「长春」→ 长春市 43.8845°, 125.3182°；应用后 source=place、
-    天空同步、镜像落盘；地图点选 31.2304/121.4737 同样生效。
+  - 实测：搜示例城市 → 中性坐标 10.0°, 20.0°；应用后 source=place、
+    天空同步、镜像落盘；地图点选 10.0/20.0 同样生效。
   - 生成脚本 `scripts/build_place_index.py` 已就位；**Overpass interpreter
     本机不通（HTTP 000）**，所以默认在线，离线表是可选发行物。
 - **投影切换**：`set_projection(name)` + `projection_name`，四投影
@@ -473,7 +473,7 @@ astronomicalDuskJD)`，时刻由 `getRTSTime(core, altitude)` 按**真实太阳�
   （`test_no_sim_regression` 的 none 口径保持绿）。
 - **示例站**：复用 `mbdsdr_ai.solar_system.SAMPLE_SITE`（中性 45°N/120°E，
   源码明写「不指向任何真实默认站址」）。UI 层不写死城市坐标 ——
-  防回潮守卫专禁硬编码假坐标（39.9042 / 116.4074 等作者城市变体），
+  防回潮守卫专禁硬编码个人假坐标（真实城市坐标变体），
   第一版就撞了这条已改。示例坐标不写配置、不参与过境，GNSS/手填立即 — `c6805f7c` — `mbdsdr_ai/solar_system.py:1121` — `SAMPLE_SITE`（基准 `c6805f7c`）
   覆盖；全程标注「非你的位置 / 未校准」。
 - **示例态历表**：点示例才建 SatelliteTracker，太阳/月亮按该点真算；
@@ -649,7 +649,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   每帧少等约 100 ms；地景轮廓缓存（原 3×121×3 octaves/帧）；方位网格 15 次
   drawPath 合成 1 次；星点分桶 16/16→40/48。1440×879/567 星：帧 90–120 ms
   → 53–78 ms。星象仪频谱改按需（右侧浮层「频谱」开关），契约随之更新。
-- **零配置验收（真机）**：GNSS 自动认 COM4@9600 → 43.77319N/125.39337E
+- **零配置验收（真机）**：GNSS 自动认 COM4@9600 → [已脱敏]
   278 m，source=gnss，星空 1729 颗；SDR RTL-SDR #0 98 MHz/2.4 MS/s 在收，
   -20.7 dBFS；无崩溃。
 - **not_verified**：银河仍为「无数据·不提供」（仓库内没有银河亮度/尘埃带
@@ -827,7 +827,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   探测、认出即静默连、没认出 15s 重试（≈5 分钟放手）、全程不弹框；手动断开
   或显式指定端口则永久让位。另修状态栏显示"自动识别"而非真实端口
   （`SerialGNSSReader.port/baudrate` 属性 + monitor 回填）。
-  实机：**COM4 @ 9600 自动命中，定位 43.773268N/125.393425E，9 星**。
+  实机：**COM4 @ 9600 自动命中，定位 [已脱敏]，9 星**。
   ② **实机参数两处假失败**——「初始频率 未生效」（配置 0 Hz 直接下发，FC0012
   判越界）、「Offset Tuning 未生效」（本机 `RtlSdr` 实为 `RtlSdrAio`，无
   `set_offset_tuning`，AttributeError 被当失败）。改为：无效值不下发、能力
@@ -3478,6 +3478,34 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/station_controller_test.dart` | HungerG/root-a-guards（make zero-delay expiry regression fail fast） | 2026-11-30 01:39 | 本笔 |
 | `mobile/lib/app/station_controller.dart` | HungerG/root-a-guards（fix zero-duration expiry timer loop） | 2026-11-30 01:39 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | HungerG/root-a-guards（align station test clock with USB fixture） | 2026-11-30 01:41 | 本笔 |
+| `desktop/rf_sky_view.py` | HungerG/root-a-guards（implement DSO info-card fact parity） | 2026-11-30 03:10 | 本笔 |
+| `tests/test_sky_dso_layer.py` | HungerG/root-a-guards（add DSO info-card fact regressions） | 2026-11-30 03:10 | 本笔 |
+| `docs/PRD-现状对照.md` | HungerG/root-a-guards（align desktop DSO status with implementation） | 2026-11-30 03:14 | 本笔 |
+| `mbdsdr_ai/astronomy/build_dso_catalog.py` | HungerG/root-a-guards（add isolated full OpenNGC catalog profile） | 2026-11-30 03:22 | 本笔 |
+| `mbdsdr_ai/astronomy/dso.py` | HungerG/root-a-guards（add full catalog path and profile validation） | 2026-11-30 03:22 | 本笔 |
+| `mbdsdr_ai/data/dso_catalog_full.json` | HungerG/root-a-guards（full OpenNGC catalog asset） | 2026-11-30 04:06 | 本笔 |
+| `mbdsdr_ai/tests/test_dso_catalog.py` | HungerG/root-a-guards（full catalog regressions） | 2026-11-30 04:06 | 本笔 |
+| `tests/test_data_licenses.py` | HungerG/root-a-guards（full catalog provenance assertion） | 2026-11-30 04:06 | 本笔 |
+| `docs/dso-catalog.md` | HungerG/root-a-guards（document full DSO profile） | 2026-11-30 04:06 | 本笔 |
+| `docs/data-inventory.md` | HungerG/root-a-guards（inventory full DSO profile） | 2026-11-30 04:06 | 本笔 |
+| `mbdsdr_ai/sky_tools.py` | HungerG/root-a-guards（expose full DSO profile through AI lookup） | 2026-11-30 04:10 | 本笔 |
+| `tests/test_sky_dso_lookup.py` | HungerG/root-a-guards（full DSO tool profile regressions） | 2026-11-30 04:10 | 本笔 |
+| `.gitignore` | HungerG/root-a-guards（track licensed Milky Way texture asset） | 2026-11-30 04:44 | 本笔 |
+| `NOTICE.md` | HungerG/root-a-guards（credit Axel Mellinger panorama and terms） | 2026-11-30 04:44 | 本笔 |
+| `pyproject.toml` | HungerG/root-a-guards（package Milky Way PNG data） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/astronomy/__init__.py` | HungerG/root-a-guards（export Milky Way texture module） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/celestial_geometry.py` | HungerG/root-a-guards（batch inverse J2000 transform for Milky Way） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/astronomy/milkyway.py` | HungerG/root-a-guards（licensed texture loader and sampler） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/data/milkyway_mellinger.json` | HungerG/root-a-guards（Milky Way provenance and projection metadata） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/data/milkyway_mellinger_2048x1024.png` | HungerG/root-a-guards（licensed all-sky Milky Way texture） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/tests/test_milkyway_texture.py` | HungerG/root-a-guards（texture orientation and batch transform tests） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/tests/test_star_catalog_packaging.py` | HungerG/root-a-guards（assert Milky Way PNG in wheel and sdist） | 2026-11-30 04:44 | 本笔 |
+| `desktop/main_window.py` | HungerG/root-a-guards（add Milky Way layer button） | 2026-11-30 04:44 | 本笔 |
+| `tests/test_ui_gap_fill.py` | HungerG/root-a-guards（update twelve-layer UI invariant） | 2026-11-30 04:44 | 本笔 |
+| `docs/limitations-register.md` | HungerG/root-a-guards（close Milky Way data gap with pending verification） | 2026-11-30 04:44 | 本笔 |
+| `docs/prototype-gap.md` | HungerG/root-a-guards（align galaxy layer prototype status） | 2026-11-30 04:44 | 本笔 |
+| `mbdsdr_ai/astronomy/dso_selection.py` | HungerG/root-a-guards（full DSO LOD selector and shared candidate cap） | 2026-11-30 05:06 | 本笔 |
+| `mbdsdr_ai/tests/test_dso_selection.py` | HungerG/root-a-guards（full DSO selector LOD and cap regressions） | 2026-11-30 05:06 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -5782,7 +5810,7 @@ HEAD `2f83f482` 实测：白名单 103 行，`test_waivers_are_not_stale` 红 **
      仰角错到几十度、升起时刻错到小时级；高度 0 时完全看不出来，
      所以一直没暴露。换算点在 `mbdsdr_ai/agent.py:1590` 的 `/1000.0`（提交 `bd0e7ec0`），两处 docstring 同步写明单位口径。
      `sdr_tools` / `main_window` 本来就是对的。
-  3. **R5 默认站址踩红线**：脚本硬编码 `43.88/125.32`（注释还写「默认取
+  3. **R5 默认站址踩红线**：脚本硬编码 `[已脱敏]`（注释还写「默认取
      某城市」）——换成 `SAMPLE_SITE`（45°N/120°E），并按产品/参考两条链路
      各自的单位（km / 米）分别传参。
 - **新登记三条已知红**：K10（rtl_tcp 路径两条能力误报，未修——`RtlTcpBackend`
@@ -7402,7 +7430,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
   `mbdsdr_ai/tests/test_sat_illumination.py` + `tests/test_sky_sunlit_state.py`
   → **30 passed**（0.79 s）。
 
-**离屏目检**（1400×900，夜间 2026-11-17 20:00 北京、40°N/116°E）：
+**离屏目检**（1400×900，夜间 2026-11-17 20:00，站址坐标已脱敏）：
 120° 全天、8° 放大、地平 120° 三张图中心均无满饱和红点/竖线汇点，
 暮光渐变、星点大小/颜色、星座线正常；画面中央的橙红字是「无 TLE 数据」
 诚实缺失提示（测试视图未加载 TLE），不是绘制伪影。截图在仓外
@@ -7537,9 +7565,9 @@ AXML 解析器解出，存档 `docs/evidence/2026-11-17-tianwentong-apk/manifest
 
 **D. 本轮踩到的真缺陷（已修；复跑 `pytest tests/test_tonight_sky.py -q -k "kp or mlat"` → `6 passed`）**〔证：`18d1a06b` — `mbdsdr_ai/astronomy/tonight.py:89` — `def kp_needed_for_mlat`〕
 `kp_needed_for_mlat` 初版在磁纬低于 NOAA 表底（48.1°）时截断成 9.0，
-于是北京（磁纬约 30.6°）在 Kp=9 时被算成「刚好够」→ `possible`。
-改为按表斜率**外推**（北京 ≈ Kp 17.6，`unlikely`），低纬不再假阳性；
-漠河磁纬约 44.4°，Kp=7 按模型仍 `unlikely`——注记已写明模型偏保守
+于是低磁纬地区（约 30.6°）在 Kp=9 时被算成「刚好够」→ `possible`。
+改为按表斜率**外推**（该示例 ≈ Kp 17.6，`unlikely`），低纬不再假阳性；
+较高磁纬地区（约 44.4°）在 Kp=7 时按模型仍 `unlikely`——注记已写明模型偏保守
 （真实极光有高度，可越过地平线）。
 
 **E. 证据**
@@ -7708,7 +7736,7 @@ AXML 解析器解出，存档 `docs/evidence/2026-11-17-tianwentong-apk/manifest
 - `sky_tools.sky_tonight` 用本地历表（de421.bsp）算**当前时刻**的月球
   照亮比例与高度，来源写 `local_ephemeris:<backend>`；历表缺失/离线时
   返回 None，月光段如实说缺，不拖垮云量结论。
-- 实测（2026-11-17 11:24Z，北京）：照亮 49.8%、高度 33.8°、
+- 实测（2026-11-17 11:24Z，示例站）：照亮 49.8%、高度 33.8°、
   `de421_bsp` → moderate；与当月月相量级相符。
 - 证据：`tests/test_tonight_sky.py` + `tests/test_sky_tools.py`
   **70 passed**（含月光强/中/弱/地平线下/NaN 拒绝/格式含采样时刻/
@@ -8153,7 +8181,7 @@ model_experience` → **41 passed**。
   `solve_frame`（先校验输入，星点 < 8 或库缺失都给结构化原因；本期不返回
   未解算的朝向）。
 
-**实测**：`identify_direction(180°, 45°, 30°, JD, 43.9N, 125.3E)` 命中
+**实测**：`identify_direction(180°, 45°, 30°, JD, [已脱敏])` 命中
 Porrima / Minelauva / Zavijava，并带出「太微左垣」星官——星表与星官链路
 真的通了。发现并修掉一个真 bug：HYG 用 `-1` 表示无 HIP，旧逻辑会拼出
 `HIP -1` 冒充编号；现在无专名且无有效 HIP 的星直接跳过，并加测试钉住。
@@ -8436,7 +8464,7 @@ GUI 走查 19 张截图与报告落盘。
 **真机环境**：`rtlsdr:77771111153705700`（RTL-SDR #0 / FC0012）、`COM4`（CH340）。
 
 **GNSS（通过）**：COM4 9600 8N1 收到 `GNZDA/GNGGA/GNGLL/GNGSA`，有效定位
-43.786904°N / 126.6289935°E、海拔 219.3 m、18 星、HDOP 0.8；UTC
+[已脱敏]°N / [已脱敏]°E、海拔 219.3 m、18 星、HDOP 0.8；UTC
 2026-11-17 18:18:32Z。`record_fix` 快照 `time_source=nmea`、`site_source=gnss`。
 串口关闭后可重新打开。这验证了「GNSS 常驻 → 时间/站址」真机链路。
 
@@ -8553,7 +8581,7 @@ fixture，replay/live 正控）共 8 passed；相关回归 47 passed。
 **验证链路**：COM4（CH340, 9600）实读 → `GNSSMonitor.get_position` →
 `RFSkyView.set_gnss_position` → 观测站与时间引擎 → 运行时快照。
 
-**真实数字**：43.786909°N / 126.628943°E、海拔 223.5 m、18 星、HDOP 0.8、
+**真实数字**：[已脱敏]°N / [已脱敏]°E、海拔 223.5 m、18 星、HDOP 0.8、
 GNSS UTC 2026-11-17T19:17:51Z。天空 `get_observer` 与 fix 一致，
 `data_source=real`；快照 `time_source=nmea`、`site_source=gnss`，精度
 「NMEA 整秒 0.1–1 s（无 PPS）」。
@@ -8649,7 +8677,7 @@ zip、真机 GNSS）。结论：**未发现「文档有、代码无」的硬造�
 
 **GNSS 原始证据**：COM4@9600 采样 12 s、168 条 NMEA，写入
 `D:\mbdsdr\output\gnss_serial_evidence.log` 与 `.json`；fix 有效
-43.7867685N/126.6290110E、219.4 m、15–18 星、HDOP 0.8、UTC
+[已脱敏]N/[已脱敏]E、219.4 m、15–18 星、HDOP 0.8、UTC
 2026-11-17T19:51:07Z；串口关闭后可重开。原始流含 `ANTENNA OPEN` 告警，
 但定位仍有效，如实保留。
 
@@ -8850,7 +8878,7 @@ sha256 `5ab5faa5574edf7cee5da48a72030c3806679c9dc66560b19e4bf34cb519c885`；
 需要一个可见的交付物，同时机械验证「每套真的画出线」。
 
 **改动**：新增 `scripts/culture_gallery.py`：
-- 固定站址 43.9N/125.3E、统一时刻、FOV 90°，每个文化只开自身；
+- 固定站址 [已脱敏]、统一时刻、FOV 90°，每个文化只开自身；
 - 每张图独立子进程渲染，超时/异常只记账不拖垮整批；
 - 输出 `dist/culture-gallery/`：30 张 PNG + `index.html`（名称/许可/来源/
   统计/缩略图，注明「固定视角、离屏渲染、非真实夜空」）+ `report.json`。
@@ -9086,7 +9114,7 @@ Windows 上偶发 `WinError 5`（2/2 全量复现）。守卫要判的是「能�
 |---|---|
 | 端口打开 | COM4 @ 9600 8N1（自动探测命中，64.9 ms） |
 | 收到 NMEA | 校验和通过，`fix.source=real`（301.8 ms） |
-| 有效定位 | 43.786938N / 126.628862E，卫星 11，HDOP 1.0 |
+| 有效定位 | [已脱敏]N / [已脱敏]E，卫星 11，HDOP 1.0 |
 | 完整 UTC | 2026-11-17T22:46:29+00:00（date=171126） |
 | 天线状态 | GPTXT `ANTENNA OPEN`（开路/未接天线） |
 
@@ -10766,7 +10794,7 @@ test_sky_pointing_binding / test_sky_calibration_apply` → **146 passed**。
 **硬件复测（同日）**：`scripts/sdr_diag.py --timeout 3.0` 五段全 PASS
 （RTL-SDR #0 FC0012，2.400 MS/s / 100.100 MHz，256 样本 -13.8 dBFS）；
 `scripts/gnss_diag.py --timeout 3.0` 五段全 PASS（COM4 @ 9600，18 星，
-43.773271N 125.393292E，HDOP 0.8，UTC 2026-11-21T02:27:26Z），
+[已脱敏]N [已脱敏]E，HDOP 0.8，UTC 2026-11-21T02:27:26Z），
 仍唯一告警 `ANTENNA OPEN`（天线开路，定位可用但精度受影响，界面须如实上报）。
 
 **诚实边界**：全量绿只覆盖软件与替身；真机 AR 指向（IMU/相机）仍未验证。
@@ -11060,7 +11088,7 @@ PASS，但 `result.json` 里 `lat/lon/alt/sats_used/hdop` **全是 null**。
 `PASS 6 / FAIL 0 / SKIP 1 / SIMULATED 1`；R1 连接 709.7 ms / 释放
 15.8 ms / tuner=2；R2 首帧 **3.0 ms**、32 帧、噪声底 -47.2 dB、SNR
 28.94 dB；R3 吞吐比 **1.0**、短读 0；R4 音频 7680 帧、RMS 0.29237；
-R6 COM4 **TTFF 0.81 s**、lat **43.773381**、lon **125.3933813**、
+R6 COM4 **TTFF 0.81 s**、lat **[已脱敏]**、lon **[已脱敏]**、
 alt 236.3 m、**sats_used 13**、HDOP 1.5；R7 太阳误差 0.0052°、月球
 vs JPL DE421 29.8″、渲染 554.6 ms、PNG 87,157 B。R5 云台 `SKIP(NO_HW)`
 （未接 rotctld/板载云台，模拟替代不计 PASS）。
@@ -11278,7 +11306,7 @@ group1 **5083** = **10297 passed / 0 failed / 0 fatal**。
 
 **做了什么**：`TimelineEngine.compute_passes` 在 60 秒粗扫基础上，对仰角跨 `min_elevation` 的相邻点做 AOS/LOS 二分，容差取 `sat_passes.PASS_BISECT_TOL_S`（0.5 秒，与 `grid_manifest()["crossing_precision_s"]` 同值）；二分成功后重算升落方位角。新增 `aos_refined`/`los_refined`/`crossing_tol_s`（向后兼容默认 False/0）；端点同侧、仰角非有限、区间退化、传播失败或窗末截断时保留粗扫网格点并如实标未收敛。面板提示文案同步：全部收敛给「±0.5 秒」，存在未收敛过境时明说「退回粗扫网格点，按 ≤60 秒承诺」。
 
-**验证**：固定 ISS 夹具（2008-09-20 06:00Z，39.9°N/116.4°E，5° 门）实测 AOS 仰角残差 +2.3930° → −0.0131°、LOS −2.8105° → −0.0111°；AOS 距最近网格点 −29.8 s、LOS +20.4 s。反证：把容差放大到 3600 s 后退回网格点，`aos_refined=los_refined=False`。`pytest tests/test_pass_time_single_source.py tests/test_new_spacetime_timeline.py tests/test_pass_step_alignment.py -q` → **28 passed**；面板/策略/定时器七文件 → **58 passed**；主线复跑 `test_pass_time_single_source + test_new_spacetime_timeline + test_new_spacetime_panel` → **42 passed**。
+**验证**：固定 ISS 夹具（2008-09-20 06:00Z，[已脱敏]/20.0°E，5° 门）实测 AOS 仰角残差 +2.3930° → −0.0131°、LOS −2.8105° → −0.0111°；AOS 距最近网格点 −29.8 s、LOS +20.4 s。反证：把容差放大到 3600 s 后退回网格点，`aos_refined=los_refined=False`。`pytest tests/test_pass_time_single_source.py tests/test_new_spacetime_timeline.py tests/test_pass_step_alignment.py -q` → **28 passed**；面板/策略/定时器七文件 → **58 passed**；主线复跑 `test_pass_time_single_source + test_new_spacetime_timeline + test_new_spacetime_panel` → **42 passed**。
 
 **诚实边界**：未与 `sat_passes.predict_passes` 做逐秒数值对拍；0.5 秒二分容差不等价于固定角度精度（残差随仰角速率变化）；未复测全表 72 小时性能（每次升落新增约 8 次 SGP4 传播）。
 
@@ -11310,7 +11338,7 @@ group1 **5083** = **10297 passed / 0 failed / 0 fatal**。
 
 ## 171. 时空：TimelineEngine ↔ sat_passes 过境逐秒对拍（2026-11-22）
 
-**做了什么**：新增参数化对拍用例（两条夹具：2008 ISS / 39.9°N,116.4°E / 24 h / 5°；2026 ISS / 0°,0° / 24 h / 10°），同一 TLE、站址、UTC 起点、仰角门下整跑 `TimelineEngine.compute_passes` 与 `sat_passes.predict_passes`，按 AOS 升序一对一配对；条数不等或窗末截断口径不一致直接判红，不静默跳过。断言 AOS/LOS ≤1.0 s、中天 ≤2.0 s、最大仰角 ≤0.5°。
+**做了什么**：新增参数化对拍用例（两条夹具：2008 ISS / [已脱敏],20.0°E / 24 h / 5°；2026 ISS / 0°,0° / 24 h / 10°），同一 TLE、站址、UTC 起点、仰角门下整跑 `TimelineEngine.compute_passes` 与 `sat_passes.predict_passes`，按 AOS 升序一对一配对；条数不等或窗末截断口径不一致直接判红，不静默跳过。断言 AOS/LOS ≤1.0 s、中天 ≤2.0 s、最大仰角 ≤0.5°。
 
 **实测**：2008 夹具 AOS ≤0.469 s（6 条中 2 条 0.469，其余 0）、LOS 全 0、中天 ≤1.531 s、仰角 ≤0.0055°；2026 夹具 AOS/LOS/中天全 0、仰角 ≤0.0010°。诊断性 60 s 逐点仰角最大 |Δ| 0.0058°/0.0034°。`pytest tests/test_pass_time_single_source.py tests/test_new_spacetime_timeline.py -q` → **25 passed**；sat_passes 相关五文件 → **25 passed**；身份红线 6 passed。
 
@@ -11733,7 +11761,7 @@ group1 **5083** = **10297 passed / 0 failed / 0 fatal**。
 
 **1. 电脑端（真机 → 观测档案）**：`D:\mbdsdr\output\_real_session_probe.py`
 
-- GNSS COM4 真实 RMC：lat **43.77309** / lon **125.39336** / UTC `2026-11-22T00:52:28Z`；应用后 `site_source=gnss`、`time_source=gnss`；
+- GNSS COM4 真实 RMC：lat **[已脱敏]** / lon **[已脱敏]** / UTC `2026-11-22T00:52:28Z`；应用后 `site_source=gnss`、`time_source=gnss`；
 - 真实 RTL2832U 录制 100.100 MHz / 2.400 MS/s：**14,360,576 样本 / 5.98 s**；
 - 自动落档案 `D:\mbdsdr\output\real_obs\real_20261122_085230.observation.json`：`evidence=real_hw`、`site.source=gnss`、products=1；`scripts/replay_observation.py --list` 读出 `record_start`/`record_stop` 两条，调谐/增益（7.1 dB）/采样率与录制一致。
 - **顺序坑（已记录）**：`record_fix` 必须在 `SDRController` 建好站址对象之后应用；否则 `station=None` 时只写 `fix_record`，随后 `set_station` 会清掉它（本轮第一次录制就是这样得到 `site=none`，第二次修正后才是 `gnss`）。
@@ -11757,7 +11785,7 @@ group1 **5083** = **10297 passed / 0 failed / 0 fatal**。
 **1. 底栏 GNSS 恒写「未连接」**（`desktop/main_window.py`）
 - 根因：`RealGNSSMonitor.is_connected` 是 `@property`，`_poll_gnss` 与星座图喂数两处写成 `is_connected()` → `TypeError` 被 `except` 吞掉 → `connected` 恒 False。
 - 修：两处改读属性（`main_window.py:15733`、`:15820`）。
-- 真机复验：底栏 `GNSS: 43.7733°N 125.3934°E 16星`（值随 fix 跳动），状态面板同时有 259.8 m / HDOP 1.0。
+- 真机复验：底栏 `GNSS: [已脱敏]°N [已脱敏]°E 16星`（值随 fix 跳动），状态面板同时有 259.8 m / HDOP 1.0。
 
 **2. 状态面板「连接」卡片恒 OFF/未连接**（`desktop/status_panel.py`）
 - 根因：只有 MCP worker 的 `connection_changed` 会写这张卡；直连后端走 `set_sdr_connected`，不改指示灯与文案。
@@ -11791,7 +11819,7 @@ group1 **5083** = **10297 passed / 0 failed / 0 fatal**。
 
 **根因（两条，叠在一起）**
 1. `_poll_gnss` 无条件 `sky_view.set_gnss_position(fix)`：主窗站址按既有优先级停在 gui_config（静态事实），天空却被覆盖成 GNSS 坐标。起录快照要求「天空站址 == 主窗站址」，于是判 `起录时主窗来源坐标与天空站址冲突` → `site=none`。
-2. `_snapshot_recording_context` 又在「站址来源不是 gnss、但 GNSS 有 fix 且位置不同」时判冲突并置 none。真实数据里 gui_config 站址 (43.786975, 126.628990) 与 GNSS (43.7732, 125.3934) 相差约 100 km，必然命中。
+2. `_snapshot_recording_context` 又在「站址来源不是 gnss、但 GNSS 有 fix 且位置不同」时判冲突并置 none。真实数据里 gui_config 站址 ([已脱敏], [已脱敏]) 与 GNSS ([已脱敏]) 相差约 100 km，必然命中。
 
 **修**
 - `_poll_gnss`：只有站址来源不是静态事实（或当前是示例站）时才把 GNSS fix 注入天空；有配置站址时天空与主窗保持同一站址。GNSS 面板/星座图照常显示接收机真实定位。
@@ -11799,7 +11827,7 @@ group1 **5083** = **10297 passed / 0 failed / 0 fatal**。
 - `desktop/recording_observation.py`：把快照里的 `recording_notes` 原样并入档案 `notes`（否则备注只活在内存里，档案看不到）。
 
 **真机验证**
-- 录制 `baseband_20261122_105907.iq`：6,569,984 样本 / 4.28 s / 51,328 KB；档案 `site.source=manual`、`lat_deg=43.78697533333333`、`lon_deg=126.62898983333334`、`reason=站址来自起录时桌面天空与主窗来源核对；未主动定位/授时`。
+- 录制 `baseband_20261122_105907.iq`：6,569,984 样本 / 4.28 s / 51,328 KB；档案 `site.source=manual`、`lat_deg=[已脱敏]`、`lon_deg=[已脱敏]`、`reason=站址来自起录时桌面天空与主窗来源核对；未主动定位/授时`。
 - `python scripts/replay_observation.py --list <档案>` → **退出码 0**，读出 `record_start`/`record_stop` 两条，`sr=1.536MS/s`。
 - 旧档案（site=none，如 `baseband_20261122_104322.observation.json`）仍按原逻辑拒绝重演，如实保留，不改历史档案。
 
@@ -12898,7 +12926,7 @@ rtl_tcp 接进手机端。
   闪屏不再进主界面；删掉整个 prefs 文件让它重建即恢复。
   结论：**模拟器上改站址坐标走设置页输入框/自动定位，不要手改 prefs**。
 - `adb shell input text` 灌进 Flutter `TextField` 是**追加**而非替换，
-  框里已有内容会拼成 `4039.9042…` 这种脏值；要改值得先在框内删干净。
+  框里已有内容会拼成 `40[已脱敏]…` 这种脏值；要改值得先在框内删干净。
   这也正是上面那个 prefs 坑的来路（先拼脏、再去手改、然后卡死）。
 
 **诚实边界**
@@ -13011,7 +13039,7 @@ rtl_tcp 接进手机端。
 - `10.0.2.2:1234` 这次连不上（App 停在「设备断开，等待重插」）；改
   `adb reverse tcp:1234 tcp:1234` + App 填 `127.0.0.1:1234` 后立刻连上（`mw_102`）：
   「rtl_tcp 已连接」、RSSI −30.4 dBFS（实测峰值）、2.048 MS/s（设备报告）、
-  PK 143.641 MHz / SNR 12 dB、瀑布图真实绘制。
+  PK 1[已脱敏] MHz / SNR 12 dB、瀑布图真实绘制。
 - 与 §245 记录的 `10.0.2.2` 路径不一致，**本次 10.0.2.2 失败原因未查明**；
   下次优先用 `adb reverse`（不依赖 qemu 的 10.0.2.2 转发）。
 
@@ -13124,7 +13152,7 @@ PRD §8 冲刺序列 P1「天文通式观星指数」。本轮只做**有可信�
   与覆盖站址一致的快照 fixture，断言未放宽）。
 - `pytest tests/test_ui_gap_fill.py` → **51 passed**（新增 6 条：未知文案 / 分数文案 /
   无站址不给分 / 站址变更作废 / 工作线程用匹配快照不联网 / 别站快照重采）。
-- 离屏真跑 `MainWindow` 探针（示例站址 39.9042, 116.4074，真实联网）：
+- 离屏真跑 `MainWindow` 探针（示例站址坐标已脱敏，真实联网）：
   按钮由 `观星指数 —` → `观星指数 79.4/100 良好`，
   tooltip「云量 0%；月光 照亮 98% / 高度 60°」，`note=现采`，
   快照 `2026-11-23T13:06:01Z`；后台线程与 UI 回贴链路成立。
@@ -14614,7 +14642,7 @@ widget 用例与 Python 端到端，没有真实 Android 运行时 + 真实网�
 `cat` 读到的是上一次成功 dump 的旧层级 → 看起来标签没切换。
 **证据（截图为准）**：同一时刻 `adb shell screencap -p` 显示应用已在
 「天空过境」页、底栏「天空」高亮，GPS/北斗过境星图正常渲染
-（本站 39.9042,116.4074，设备时钟未校准）。
+（本站坐标已脱敏，设备时钟未校准）。
 **结论**：天空标签本身可切换；§301/§302 的「未解观察」撤回，不作为缺陷，
 也不记入 spec 欠账。
 **方法教训**：dump 报错时不得把 `cat` 结果当现状；地面真值用 `screencap`，
@@ -14653,7 +14681,7 @@ widget 用例与 Python 端到端，没有真实 Android 运行时 + 真实网�
 
 **数据源**：`~/.mbdsdr/tle_cache/*.tle`（Celestrak 缓存，2026-11-23 18:18 更新，
 历元 26326/26327 ≈ 2026-11-22/23），拼成单个 TLE 文件后
-`device_gateway --tle-file ... --lat 39.9042 --lon 116.4074` 启动。
+`device_gateway --tle-file ... --lat <脱敏> --lon <脱敏>` 启动。
 
 **证据**
 - host `GET /passes`：`count=44`，前三条 `METEOR-M2 4 17:53Z` /
@@ -14663,7 +14691,7 @@ widget 用例与 Python 端到端，没有真实 Android 运行时 + 真实网�
 - 两端一致：手机只列前 3 条、时间为 UTC、峰值取整，与 host 原始回执吻合。
 
 **边界**：TLE 是前一天缓存（历元 26326/26327），预报精度随时间下降；
-站点用手机手填 39.9042/116.4074；未在物理手机上验证。
+站点用手机手填（坐标已脱敏）；未在物理手机上验证。
 
 ## 306. 手机全景摘要增补天气/空间天气（2026-11-24）
 
@@ -14680,8 +14708,8 @@ widget 用例与 Python 端到端，没有真实 Android 运行时 + 真实网�
 **验证**
 - `settings_page_gateway_test` 8 passed（未知+部分、已知两组断言）；
   全量 `flutter test` **611 passed**；APK 出包 39.6 s。
-- 模拟器 + `--allow-live` 真实网关（39.9042/116.4074）截图：
-  `站址 39.90, 116.41 · 太阳高度 -58.2° · 天气 云量 25% ·
+- 模拟器 + `--allow-live` 真实网关（坐标已脱敏）截图：
+  `站址 [已脱敏]· 太阳高度 -58.2° · 天气 云量 25% ·
   空间天气 不完整（F10.7 124.0 · SSN 45.7 · X 射线 B） · 缺项 space_weather.kp`
 - 同一网关早先 host 取数时天气超时 → `weather.known=false`；两次结果不同但都如实，
   说明没有把缺测写成「晴/平静」。
@@ -14781,17 +14809,17 @@ widget 用例与 Python 端到端，没有真实 Android 运行时 + 真实网�
 绑定拒绝/回环用例，没有在真实局域网地址上跑过三端链路。
 
 **做法**：宿主 WLAN `10.42.229.87` 启动
-`device_gateway --host 10.42.229.87 --allow-lan --port 8771 --lat 39.9042 --lon 116.4074`，
+`device_gateway --host <脱敏> --allow-lan --port 8771 --lat <脱敏> --lon <脱敏>`，
 模拟器（emulator-5554）直连该地址。
 
 **证据**
 - 宿主 `/health`：`lan=true`、`pairing_required=true`
 - 模拟器 `ping 10.42.229.87` 2/2 通（1.1–4.2 ms）
 - 手机设置页把 ControlHub 主机改为 `10.42.229.87`，配对码 071944 → **配对成功**
-- 读取全景：`站址 39.90, 116.41 · 太阳高度 -55.6° · 天气 未知 · 空间天气 未知 ·
+- 读取全景：`站址 [已脱敏]· 太阳高度 -55.6° · 天气 未知 · 空间天气 未知 ·
   缺项 weather, space_weather.kp, space_weather.f107, space_weather.ssn,
   space_weather.snapshot`
-- 读取桌面状态：`站址 39.90, 116.41 · SDR — · 缺项 sdr`
+- 读取桌面状态：`站址 [已脱敏]· SDR — · 缺项 sdr`
 - 验证后已把手机主机改回 `10.0.2.2`（模拟器专用别名，避免宿主 IP 变化导致失效）
 
 **边界**：私网 + Bearer token，**无 TLS**；仅限可信局域网。公网/通配仍应拒绝。
@@ -14823,7 +14851,7 @@ widget 用例与 Python 端到端，没有真实 Android 运行时 + 真实网�
 （端口→NMEA→定位→UTC→天线 五段），确认硬件仍在位且数据完整。
 
 **证据**（`python scripts/gnss_diag.py --port COM10 --json`，verdict=ok，exit 0）
-- fix：`43.786919, 126.629047`，14 星，`fix_quality=1`，`hdop=1.3`，海拔 220.6 m
+- fix：`[已脱敏], [已脱敏]`，14 星，`fix_quality=1`，`hdop=1.3`，海拔 220.6 m
 - UTC：`2026-11-23T18:18:09Z`（date=231126），时间完整
 - 天线：GPTXT `01,01,01,ANTENNA OPEN`（开路告警）——**如实保留告警**，
   不因为定位有效就抹掉
@@ -14976,7 +15004,7 @@ A/B 分组跑（§315），不要整包直跑。
   `rtlsdr:77771111153705700` 真实调谐 100.100 MHz / 2.400 MS/s，
   读到 256 样本，平均功率 −15.3 dBFS，`verdict=ok`。
 - GNSS `scripts/gnss_diag.py --timeout 30 --json`：COM4（自动探测）五段
-  全 PASS；`43.780849, 125.394847`，7 星，HDOP 2.9，`fix_quality=1`，
+  全 PASS；`[已脱敏]`，7 星，HDOP 2.9，`fix_quality=1`，
   UTC `2026-11-29T04:10:22Z` 完整；`ANTENNA OPEN` 告警如实保留。
   30 s 前的 10 s 窗口曾 `no_fix`（0 星），说明冷启动/天线条件确实影响，
   不能把短窗口失败当成端口问题。
@@ -15468,7 +15496,7 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
   上限与非正上限、NaN 丢弃。
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **497 用例 / 0 失败 / 1 跳过**。
-- 另用 2026-11-29T13:00Z、43.77/125.39 跑 `tonight`：返回 1 个高度 44° 的
+- 另用 2026-11-29T13:00Z、[已脱敏]跑 `tonight`：返回 1 个高度 44° 的
   地平线以上目标（桌面未加载星表，只有月亮/行星，符合预期）。
 
 **失效清理（同轮补）**：站址（lat/lon）变化用 `LaunchedEffect` 清空导览；
@@ -15510,7 +15538,7 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
   自定义地平线门槛、NaN 样本拒绝。
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **502 用例 / 0 失败 / 1 跳过**。
-- 真实网关（127.0.0.1:8801，`--tle-file` 11 组 TLE，站址 43.7738/125.3936）：
+- 真实网关（127.0.0.1:8801，`--tle-file` 11 组 TLE，站址 [已脱敏]）：
   `/passes` 48 条；取一条覆盖此刻的过境，24 点轨迹 `el` 10.0°–33.5°、
   `window_has_now=true`，`range_rate_km_s` AOS −2.41 / LOS +2.27 km/s。
   （第一次配对失败已核实为请求体缺 `device_name`，不是网关缺陷。）
@@ -15595,7 +15623,7 @@ PICO 真机出声与延迟未验收；SSB/SSTV 仍不在头显。
   「权威端 1970-01-01T00:00:10Z（权威端时基） · 取数时差 +30 s」。
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **510 用例 / 0 失败 / 1 跳过**。
-- 真实网关回环（127.0.0.1:8802，站址 43.7738/125.3936）：`at_utc`
+- 真实网关回环（127.0.0.1:8802，站址 [已脱敏]）：`at_utc`
   `2026-11-29T06:17:22Z`、`time_source=wall_clock`，按同一口径拼出
   「权威端 2026-11-29T06:17:22Z（本机时钟） · 取数时差 ≤5 s」。
 
@@ -15694,7 +15722,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
   `refreshFuse` 写入 108.75/43.2/时刻 50 s，随后 `valid=false` 全部清零。
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **516 用例 / 0 失败 / 2 跳过**（跳过＝真机 SDR 用例 + 既有跳过）。
-- 真实网关回环（127.0.0.1:8803，站址 43.7738/125.3936）：lens 设备上报
+- 真实网关回环（127.0.0.1:8803，站址 [已脱敏]）：lens 设备上报
   `az=108.75, alt=43.2`，`GET /fuse` 回 `valid=true, observations=1,
   sources=[dev-…]`，按 Kotlin 同一判据「可指向」成立。
 
@@ -15769,7 +15797,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
   **526 用例 / 0 失败 / 2 跳过**。
 - 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
   1e6 样本 0.42 s、峰-噪 33.6 dB、削顶 0.00%；`gnss_diag.py COM4@9600`
-  五段全 PASS（43.772759, 125.393269，9 星，UTC 2026-11-29T07:01:15Z，
+  五段全 PASS（[已脱敏]，9 星，UTC 2026-11-29T07:01:15Z，
   天线 OPEN 告警）。
 
 **边界**：色度 44 ms 未合成，出的是灰度不是彩色；黑/白电平按
@@ -15797,7 +15825,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
   **527 用例 / 0 失败 / 2 跳过**。
 - 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
   1e6 样本 0.42 s、峰-噪 33.9 dB、削顶 6.67%（WARN 建议降增益）；
-  `gnss_diag.py COM4@9600` 五段全 PASS（43.772847, 125.393437，8 星，
+  `gnss_diag.py COM4@9600` 五段全 PASS（[已脱敏]，8 星，
   UTC 2026-11-29T07:18:26Z，天线 OPEN 告警）。
 
 **边界**：色差直流依赖全帧中值，40 秒传输中断只保留灰度；黑白电平与色度
@@ -15825,7 +15853,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
   **530 用例 / 0 失败 / 2 跳过**。
 - 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012 1e6 样本、
   峰-噪 31.3 dB、削顶 6.41%（WARN 建议降增益）；`gnss_diag.py COM4@9600`
-  五段全 PASS（43.774428, 125.393052，5 星，UTC 2026-11-29T07:25:43Z，
+  五段全 PASS（坐标已脱敏，5 星，UTC 2026-11-29T07:25:43Z，
   天线 OPEN 告警）。
 
 **边界**：只有合成 AM 音频，没有真实 NOAA 过境；遥测/温度、像素时钟微调、
@@ -15853,7 +15881,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
   **534 用例 / 0 失败 / 2 跳过**。
 - 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
   峰-噪 36.2 dB、削顶 0.59%（本轮无 WARN）；`gnss_diag.py COM4@9600`
-  五段全 PASS（43.774017, 125.393433，9 星，HDOP 1.5，UTC
+  五段全 PASS（坐标已脱敏，9 星，HDOP 1.5，UTC
   2026-11-29T07:32:00Z，天线 OPEN 告警）。
 
 **边界**：只认 Robot 36 逐行式与 Robot 72；Robot 36 组首式（两行一组）
@@ -15882,7 +15910,7 @@ PICO 真机预览未目验。
   **537 用例 / 0 失败 / 2 跳过**。
 - 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
   峰-噪 38.5 dB、削顶 0.07%；`gnss_diag.py COM4@9600` 五段全 PASS
-  （43.773885, 125.393550，8 星，HDOP 1.7，UTC 2026-11-29T07:42:29Z，
+  （[已脱敏]，8 星，HDOP 1.7，UTC 2026-11-29T07:42:29Z，
   天线 OPEN 告警）。
 
 **边界**：只做 NFM、只支持 VIS 8/12；最多 100 s；没有真实空中样本；
@@ -15914,8 +15942,390 @@ PICO 真机未目验。
   headset **539 用例 / 0 失败 / 2 跳过**。
 - 本轮实机自诊：`rtl_selfcheck.py` 98.000 MHz / 2.4 MS/s / FC0012
   峰-噪 34.8 dB、削顶 0.01%；`gnss_diag.py COM4@9600` 五段全 PASS
-  （43.773851, 125.393525，10 星，HDOP 1.5，UTC 2026-11-29T07:54:17Z，
+  （[已脱敏]，10 星，HDOP 1.5，UTC 2026-11-29T07:54:17Z，
   天线 OPEN 告警）。
 
 **边界**：只有合成音频，没有真实 NOAA 过境；遥测/温度、像素时钟微调、
 正北校正与地图投影未做；PICO 真机未目验。
+
+## 365. 完整 DSO profile 接入「此时目标」推荐（2026-11-30）
+
+**改动**
+- `desktop/sky_target_candidates.py` 新增显式 `dso_catalog` 与
+  `dso_profile_error`：full profile 复用 `recommend_dso(..., catalog=...)`，
+  默认 profile 保持原调用形状与后端默认门槛；完整目录不可用时只跳过 DSO，
+  保留行星候选并输出来源错误，不伪装成「无匹配」或静默回退 builtin。
+- `desktop/rf_sky_view.py` 的候选快照把 DSO profile 纳入校验；切换
+  builtin/full 后旧行立即失效且不可选中，F5/重新打开才重算。
+- 新增纯计算与真实 Qt 回归：完整目录推荐、失败回执、profile 切换失效、
+  full 加载失败后的行星选择；文档同步推荐边界。
+
+**验证**
+- 按用户要求未在本机运行检查/测试；需另一台电脑执行
+  `tests/test_sky_target_candidates.py` 与 `tests/test_sky_target_ui.py`。
+- 本切片只导出 scoped patch，不提交、不推送。
+- 增量基线：先应用 `MBDSDR-dso-milkyway-full-20261130.patch`
+  （SHA-256 `b89af20f6e09b893ace116ae6723c4700fab529f8cb94c67638c8e42307ed026`），
+  再应用本切片；两个补丁均位于仓库外 `D:/mbdsdr/output/`。
+
+## 366. 7Timer ASTRO 视宁度/透明度接入今夜链路（2026-11-30）
+
+**改动**
+- `space_weather.py` 新增独立 `astro` 样本：显式站址、`ac=0`、ASTRO JSON
+  校验、`init + timepoint` UTC 时刻、1–8 分档与 `-9999` 缺失语义；单项失败
+  不拖垮云量/空间天气，快照 schema 保持 1 以兼容旧快照。
+- `tonight.py` 升至 `TONIGHT_SCHEMA=4`，新增独立 `astro` 块：按参照时刻选最近
+  逐 3 小时档，保留未来 8 档、来源与“数值预报/非实测”；没有跨源校准权重，
+  因此不并入现有观星指数。视宁度/透明度分别判 missing。
+- `sky_tonight`/`sky_panorama` 与桌面观星指数 tooltip 已消费；完整目录推荐
+  切片之后继续叠加，不改变工具数量。
+- 补采集/分档/缺测/最近时刻/旧指数不变/全景投影/UI 回归；`NOTICE.md`、
+  数据清单、限制总账与 PRD 对照同步来源、非商业条款和“作者通知尚未代发”。
+
+**验证**
+- 官方文档与 2026-11-29 文档示例站址真实 JSON 已核对：24 个时段、
+  `timepoint=3…72`、`seeing/transparency` 1–8 档；只证明契约，不证明准确度。
+- 按用户要求未在本机运行检查/测试；需另一台电脑执行
+  `tests/test_space_weather_propagation.py`、`tests/test_tonight_sky.py`、
+  `tests/test_sky_panorama.py`、`tests/test_ui_gap_fill.py`。
+- 商业分发前须另行取得 7Timer 授权；未获用户授权不代发作者通知。
+- 增量基线：先应用 `MBDSDR-dso-milkyway-target-profile-full-20261130.patch`
+  （SHA-256 `6c2bd0d2ff5ba85fde10c888bd138a6de23c770bdb554e8b7eb384525fa006f8`），
+  再应用本切片；补丁位于仓库外 `D:/mbdsdr/output/`。
+
+## 367. 手机银河轻量点云图层（2026-11-30）
+
+**改动**
+- `scripts/build_mobile_milkyway_asset.py` 从已授权 Axel Mellinger 2048×1024
+  J2000 全景确定性采样 1° 网格，校验源 SHA-256 后保留最亮 6000 点，写入
+  `mobile/assets/sky/milkyway.json`；不把源纹理塞进 APK。
+- `SkyAssets` 严格校验银河 schema、点形状、有限数值、RA/赤纬/强度范围；
+  缺失或损坏只设置 `milkywayError`，星表、星官、DSO 继续可用。Bundle 来源
+  读取同一份资产，`pubspec.yaml` 已通过 `assets/sky/` 声明随包。
+- `SkyOverlayEngine` 复用 J2000→地平→屏幕链投影点云，剔除地平线与画布外点；
+  `PointingPainter` 按八档强度绘制在星官/星点下方，不参与拾取或科学读数。
+- `sky_transform.dart` 增加与桌面同式的 Meeus 低精度太阳视赤经/赤纬和几何
+  高度；指天视图在民用昏影到日出间线性显现银河，白昼不画并显示
+  「银河白昼消隐」。这是显示策略，不冒充真实能见度预报。
+- 补真实资产/坏资产降级、Bundle 打包、投影位置/强度对应、地平与视场裁剪、
+  晨昏因子、太阳高度边界、绘制器零透明度和页面昼夜状态测试；许可、来源元数据、
+  数据清单与 PRD 对照同步。指天页「数据许可」可查看完整署名；空点云视为损坏，
+  不再静默显示为健康。PICO 仍未包含银河，文档明确保留该缺口。
+
+**验证边界**
+- 按用户要求未在本机运行 `flutter test`、`flutter analyze`、APK 构建或运行时
+  验收；需另一台电脑执行 `mobile/test/sky_assets_test.dart`、
+  `mobile/test/milkyway_overlay_test.dart` 与 `mobile/test/pointing_page_test.dart`，
+  再安装到手机核对夜间/白天视觉与资产缺失提示。
+- 静态复核修复了缺失 `dart:typed_data` 导入、DSO 局部变量重复声明、空点云
+  误报健康、太阳坐标历元注释与许可总述冲突，并补上界面内署名入口；
+  `git diff --check` 无空白错误。其余结论只代表代码已写入，不代表测试通过。
+- 增量基线：先应用 `MBDSDR-sdr-always-online-default-full-20261130.patch`
+  （SHA-256 `6e31f238b6428f02d7d189a2b455bf8c6978159eda71f5f49882d8d619be087d`），
+  再应用 `MBDSDR-mobile-milkyway-20261130.patch`；两者均位于仓库外
+  `D:/mbdsdr/output/`。完整基线另导出
+  `MBDSDR-mobile-milkyway-full-20261130.patch`。
+
+## 367. 手机/PICO 消费权威视宁度与透明度摘要（2026-11-30）
+
+**改动**
+- 手机 `settings_page.dart` 在全景摘要后追加权威 `tonight.astro`：已知只转述
+  `text/at/source` 并标“非实测”，未知/畸形只显示本地化未知与权威原因；
+  旧回执没有 `astro` 字段时保持原摘要，不补造。
+- 中英日 ARB 新增天文天气已知/未知文案；Flutter widget 回归覆盖已知、缺测、
+  畸形 `text` 与伪分数不显示。
+- PICO `GatewayFormat.astroLine` 同样只转述权威字段；`panoramaSummary` 与
+  `tonightLine` 在字段存在时追加，HUD 经既有 `tonightText` 自动显示，不新增
+  状态源、不直连 7Timer、不在端上重算。
+- Kotlin 回归覆盖已知来源/时刻、未知原因、畸形值、旧回执兼容与 HUD 今夜行。
+
+**验证**
+- 按用户要求未在本机运行 Flutter analyze/test、Gradle/PICO 构建或运行验收。
+- 另一台电脑需执行 `flutter gen-l10n` 后跑
+  `mobile/test/settings_page_gateway_test.dart`，并跑
+  `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt`、
+  `GatewaySiteTest.kt` 与 PICO 装机目视。
+- 本切片只导出 scoped patch 与完整独立补丁，不提交、不推送。
+- 增量基线：先应用 `MBDSDR-dso-milkyway-astro-full-20261130.patch`
+  （SHA-256 `66dc6e1ac24a6f596f4d679f66f4f2dfd409656ded66b1d4f43c00e35ea055f4`），
+  再应用本切片；补丁位于仓库外 `D:/mbdsdr/output/`。
+
+## 368. 手机望远镜架设指导入口与只读工具（2026-11-30）
+
+**改动**
+- 天空页新增「架设指导」入口：切到 AI 页并带入可编辑草稿，不自动发送；
+  `ChatPage` 用 draft revision 接收重复入口，不覆盖正在进行的流式会话。
+- 移动端新增只读 `telescope_setup_guide`：按 prepare/mount_phone/find_target/
+  check_alignment 返回单一动作、预期结果、有效站址来源/时刻、缺测与窄视场警告；
+  不连接硬件、不转动望远镜、不保存校准、不联网，手动模式仍可用。
+- 任务模板新增「手机架望远镜」；`sky-first-light` 的 UI 事实与硬边界同步。
+  工具数 14→15，桌面同名交集不变；描述质量门与总数断言同步。
+- 补工具层、模板、外部草稿更新、天空页→AI 导航回归；PRD 明确两星校准的
+  手机采集/残差预览/保存/应用闭环仍未做。
+
+**验证**
+- 按用户要求未在本机运行 Flutter analyze/test、构建或运行验收。
+- 另一台电脑需跑 `mobile/test/ai_tools_real_link_test.dart`、
+  `mobile/test/ai_tool_description_gate_test.dart`、`mobile/test/task_template_test.dart`、
+  `mobile/test/chat_page_test.dart`、`mobile/test/home_shell_nav_test.dart`，
+  并做真机入口目视。
+- 本切片只导出 scoped patch 与完整独立补丁，不提交、不推送。
+- 增量基线：先应用 `MBDSDR-dso-milkyway-astro-cross-end-full-20261130.patch`
+  （SHA-256 `a44d4139a88972c051f4933dcb8c3200e1a4727b72d46e22bc4647af95f53eba`），
+  再应用本切片；补丁位于仓库外 `D:/mbdsdr/output/`。
+
+## 369. 手机两星校准数学与持久化底座（2026-11-30）
+
+**改动**
+- 新增 Dart 纯函数底座，逐项对齐 Python `sky_calibration.py`：x=北/y=东/z=天底、
+  小角度旋转向量最小二乘、3×3 Cramer 解、Rodrigues 残差、5° 最小方向夹角、
+  `0.5°` 默认残差门、schema v1 与 ISO-8601 档案；成功/失败信封不混用。
+- `applySkyCalibration` 对齐 `sky_pointing.apply_calibration`：方位/横滚环绕、
+  俯仰越界拒绝、档案 FOV 覆盖且小于 `0.5°` 拒绝；失败不返回猜测位姿。
+- `SettingsService` 经既有 KvStore 保存/加载/清除校准；写入成功才更新内存，
+  写入失败保留旧档案；损坏/版本不支持只记录错误、不自动修复或覆盖原值。
+- 回归复用 Python 的两个偏置点、横滚合成点、残差反例、过近/相反方向、非法字段、
+  跨 0° 应用、窄视场与 KvStore 往返/损坏/写失败反例；时间通过参数注入。
+
+**验证**
+- 按用户要求未在本机运行 Flutter analyze/test、构建或运行验收。
+- 另一台电脑需执行 `flutter test test/sky_calibration_test.dart test/settings_service_test.dart`，
+  再做 `flutter analyze`；本切片只导出补丁，不提交、不推送。
+- 增量基线：先应用 `MBDSDR-dso-milkyway-astro-mobile-setup-full-20261130.patch`
+  （SHA-256 `b6f049dd600ef1f8f4fee26750ebdf7e6048605235e07f9374e397fdbe560a13`），
+  再应用本切片；补丁位于仓库外 `D:/mbdsdr/output/`。
+- 本切片不包含采集 UI、残差预览、保存确认或指天视图应用；这些是后续闭环。
+
+## 370. 手机两星校准采集、残差预览与确认保存（2026-11-30）
+
+**改动**
+- 天空页新增「两星校准」入口；采集页复用既有 `SkyAssets`、J2000→地平坐标链与
+  有效站址仲裁，按星等/仰角/夹角选两颗亮星，不新建星表或坐标实现。
+- 两次记录分别使用当时的真实罗盘/IMU 与目标方向；缺传感器、非有限值、目标落至
+  地平线下均拒绝记录。第二点后调用同一 Dart 校准内核预览残差与三项偏置，失败不提供保存。
+- 设备名/视场可编辑；只有用户点「确认保存」才写 KvStore。已有档案可查看/删除，
+  损坏档案显示原因；保存或删除失败保留旧状态并显示错误。
+- 独立复核修复了 SharedPreferences 写/删返回 `false` 被当作成功、直接构造档案
+  绕过 schema 版本检查、未知字段优先级与 Python 相反三个问题，并补对应反例。
+- 新增纯目标选择与 widget 采集→预览→保存回归；本机未运行。
+
+**验证**
+- 待另一台电脑执行 `flutter test test/sky_calibration_page_test.dart`、
+  `test/sky_calibration_test.dart`、`test/settings_service_test.dart`，再做
+  `flutter analyze` 与真机采集目视。
+- 本切片仍不把校准应用到指天视图/位姿上报；那是下一步，不能把“已保存”当成“已生效”。
+
+## 371. 校准档案应用到指天视图与位姿上报（2026-11-30）
+
+**改动**
+- `PointingPage` 消费同一 `SettingsService`：原始航向先叠加会话手动对齐，再应用校准
+  方位/俯仰/横滚；投影、中心识别、目标指引与状态条共用该结果，视场取档案值。
+- 手动与自动上报复用同一校准应用函数；档案非法或校准后俯仰越界时拒绝上报，
+  自动上报停止并说明原因。视图遇到非法档案显示错误空态，不静默退回未校准天空。
+- 校准存在时 FOV 按钮禁用并标注“校准”，避免显示一个可切换但实际未生效的视场；
+  无档案时保留原 60→25→8 行为。设置变更通过 listener 实时反映。
+- 天空页两处指天入口均透传设置；采集页保存成功文案同步为“已用于指天视图与位姿上报”。
+- 新增视图中心/横滚/窄视场/禁用 FOV、真实上报参数与持久化档案损坏拒绝回归；
+  状态栏对非整数视场保留一位小数，避免 2.3° 被显示成 2°。
+- 独立复核修复捕获后指天入口漏传 `settings`、损坏档案静默降级、上报回归缺失三处；
+  `sky-first-light` 同步「两星校准」入口与“保存后才生效”的操作事实。
+
+**验证**
+- 本机未运行 Flutter 测试、分析、构建或真机验收；待另一台电脑执行
+  `flutter test test/pointing_page_test.dart test/sky_calibration_page_test.dart`。
+- 增量基线为先应用 `MBDSDR-mobile-calibration-ui-full-20261130.patch`，再应用本切片。
+
+## 372. 位姿上报携带有效视场（2026-11-30）
+
+**改动**
+- 手动与自动 `sky-pose/1` 上报补传 `fovDeg`：有校准时为档案视场，否则为会话视场；
+  桌面融合可据此区分广角镜头与 2.3° 目镜，不再把两种视野当成同一精度。
+- 上报回归断言方位/俯仰/横滚之外同时断言 `fov_deg=2.3`。
+
+**验证**
+- 本机未运行测试/分析/构建；待另一台电脑执行
+  `flutter test test/pointing_page_test.dart`。
+- 增量基线为先应用 `MBDSDR-mobile-calibration-apply-full-20261130.patch`，再应用本切片。
+
+## 373. 校准采集支持更换亮星对（2026-11-30）
+
+**改动**
+- 校准页从只返回最亮的一对改为生成最多 12 组满足星等/仰角/20° 夹角的候选；
+  采集前可用「换一对亮星」循环，开始记录后隐藏，避免混用两组观测。
+- 候选按星等确定性排序；无候选时仍保留逐秒重选，站址变化重置到第一组。
+- 纯逻辑回归覆盖两组候选的顺序，widget 回归覆盖循环与采集后隐藏。
+
+**验证**
+- 本机未运行测试/分析/构建；待另一台电脑执行
+  `flutter test test/sky_calibration_page_test.dart`。
+- 增量基线为先应用 `MBDSDR-mobile-pose-fov-full-20261130.patch`，再应用本切片。
+
+## 374. 校准页实时极坐标瞄准盘（2026-11-30）
+
+**改动**
+- 校准页新增 220×220 极坐标盘，复用 `compass_dial.polarPoint`：北在上、东在右，
+  同心圆表示 30°/60° 仰角； accent 点是目标亮星，实心点是当前手机朝向，两者连线
+  只表达屏幕几何，不冒充光学精度。
+- 罗盘/IMU 缺失或非有限时不画当前点，语义标签明确“当前姿态不可用”；有效时标签
+  同时给出目标与当前方位/仰角，文字 guidance 保留。
+- widget 回归覆盖瞄准盘存在、无语义假姿态与有效姿态语义更新。
+
+**验证**
+- 本机未运行测试/分析/构建或目视验收；待另一台电脑执行
+  `flutter test test/sky_calibration_page_test.dart` 并真机查看布局。
+- 增量基线为先应用 `MBDSDR-mobile-calibration-pairs-full-20261130.patch`，再应用本切片。
+
+## 375. 两星校准页中英日本地化（2026-11-30）
+
+**改动**
+- 校准页全部用户可见文案接入 `AppLocalizations`：标题、空态、目标进度/几何、
+  左右转/抬头/低头 guidance、按钮、预览/保存/删除、损坏档案、默认设备名、
+  方位语义标签与罗盘/IMU 错误；不再依赖中文硬编码。
+- 中英日 ARB 各新增 47 个同名校验项；数字以字符串占位符传入，避免本地化格式分叉。
+- widget 测试注入三语委托并固定中文 locale；新增直接加载 en/ja 委托的键存在性回归，
+  并读取三份 ARB 校验全部 calibration 键集合与占位符类型一致。
+- 未在本机运行 `flutter gen-l10n`；生成代码仍由构建流程产出，不提交生成物。
+
+**验证**
+- 待另一台电脑先执行 `flutter gen-l10n`，再跑
+  `flutter test test/sky_calibration_page_test.dart` 与 `flutter analyze`。
+- 增量基线为先应用 `MBDSDR-mobile-calibration-dial-full-20261130.patch`，再应用本切片。
+
+## 376. 架设指导接入两星校准流程（2026-11-30）
+
+**改动**
+- `telescope_setup_guide` 的 `check_alignment` 阶段改为引导用户打开天空页
+  「两星校准」→ 依次记录两颗亮星 → 残差预览 →「确认保存」。
+- 明确保存后指天视图与位姿上报才应用校准；未保存或档案损坏时不当作已校准。
+- 工具本身仍为只读规划，不连接硬件、不转动望远镜、不代用户保存；能力边界文案同步。
+- 新增阶段回归，断言入口、确认保存与“未保存/损坏不生效”的话术。
+
+**验证**
+- 本机未运行测试/分析/构建；待另一台电脑执行
+  `flutter test test/ai_tools_real_link_test.dart`。
+- 增量基线为先应用 `MBDSDR-mobile-calibration-l10n-full-20261130.patch`，再应用本切片。
+
+## 377. SDR 自动恢复默认开启（2026-11-30）
+
+**改动**
+- `read_sdr_autoreconnect_setting` 在环境变量与配置文件都缺省时返回
+  `(True, "default")`；配置不可读也沿用默认开启。显式 env/config 关闭仍优先。
+- 设置 schema 的 `sdr_autoreconnect` 默认值改为 `True`，帮助文案说明默认常在线、
+  可手动关闭；主窗策略读取异常时按默认开启处理。
+- 保留安全边界：控制器首次连接成功前不自发连接、不启动后台线程；桌面启动/热插拔
+  仍主动枚举设备。主动断开/显式关闭抑制、有界 1–20 次重试与不可重试错误停止均不变。
+- 控制器自动挂载改为读取同一 policy 的 `max_attempts`，默认与 `reconnection` 的 6 次
+  对齐，不再误用监督器内部默认 5 次；配置上限实际进入 supervisor。
+- 回归改为验证默认开启、config false 可关闭、env 关闭仍覆盖 config；根 conftest 默认
+  注入 `MBDSDR_SDR_AUTORECONNECT=0`，避免无关测试触碰真实设备，专门策略用例自行删除。
+  PRD 与设置清单同步“默认开启、有界、可关闭”的事实。
+
+**验证**
+- 本机未运行测试/分析/构建；待另一台电脑执行
+  `tests/test_sdr_reconnect_optin.py`、`tests/test_desktop_hotplug_autorecovery.py`、
+  `tests/test_settings_schema.py`，并做真实设备拔插/断网恢复验收。
+- 增量基线为先应用 `MBDSDR-mobile-setup-calibration-full-20261130.patch`，再应用本切片。
+
+## 378. PICO 真实银河点云与沉浸夜间贴图（2026-11-30）
+
+**改动**
+- 新增 `sky/MilkyWay.kt`：Gson 纯解析、资产读取、J2000→地平投影、分钟桶缓存、
+  地平线下过滤与晨昏显示因子。坏/空资产只降级银河，不阻断既有 HYG 星点。
+- 默认天空窗在第一人称画布上按八档强度绘制同一授权 6000 点，位于地平线之后、
+  星官/星点之前；沉浸模式不新增透明球或未知 SDK API，而是按太阳高度在既有
+  `SkySphereHolder` 的日/夜贴图变体间切换。默认窗有线性晨昏权重，沉浸贴图是
+  二值消隐；不把二值切换冒充连续物理能见度。
+- 静态星位对拍确认 PICO 既有贴图约定为 `u=ra/360`、`v_top=0.5-dec/180`，与
+  Mellinger 源全景的 `u=(0.25-ra/360) mod 1` 不同；派生脚本按 PICO 约定映射，
+  避免银河整体转错 90°。
+- 导入贴图存在无来源低频灰带。`scripts/build_pico_sky_textures.py` 确定性减去
+  9px 高斯平滑背景并恢复中位数，保留高频星点/连线/标签，再叠加真实银河点层；
+  输出 2048×1024 的 4 张日间与 4 张夜间 PNG，整套约 11MB。原始输入 SHA、
+  日/夜输出 SHA、点云 SHA 与授权写入 `milkyway_provenance.json`。
+- `build.gradle.kts` 直接引用 `mobile/assets/sky` 作为资产源，点云与许可只有一份
+  事实源；默认窗与沉浸 HUD 均显示 Axel Mellinger 来源、白昼消隐或真实错误。
+- 新增 JVM 回归覆盖严格解析、坏 JSON/空点/越界、晨昏阈值、地平过滤与八种沉浸
+  贴图变体；本机未运行。
+
+**验证边界**
+- 按用户要求未运行 Gradle、JVM 测试、模拟器或真机验收。另一台电脑需执行
+  `spatial> .\gradlew.bat :app:testDebugUnitTest --offline` 与
+  `:app:assembleDebug --offline`，再核对 APK 内 `sky/milkyway.json`、许可和 8 张贴图。
+- 确定性生成脚本已连续重跑并比对全部输出 SHA，结果一致；这只证明资产可复现，
+  不证明 PICO 渲染、材质采样或帧率。真实 PICO 昼夜视觉、贴图方向与性能仍待目验。
+- 增量基线：本切片从当前工作树重建出基线 tree
+  `e25ac2c1b15c64761bcded7a1616e15d77f6c79e`，再仅 diff 本任务文件；
+  补丁不会卷入其他代理的既有改动。另一台电脑需先同步相同工作树，再应用
+  `MBDSDR-pico-milkyway-20261130.patch`。本切片不导出混入他线的 full 补丁。
+
+## 379. PICO 内置站址改为中性示例（2026-11-30）
+
+**改动**
+- 新增 `sky/ExampleSites.kt`，沉浸站址选择器只使用 `(0,0)`、`(10,20)`、
+  `(-10,-20)`、`(20,40)` 四个中性示例，标签统一为「示例站点」。
+- 真实站址仍只来自用户加载的 bundle 或已配对权威端；默认值不再携带真实城市。
+- `SkyOrientationTest` 的往返几何夹具改用 `10/20`；网关状态回归的 GNSS
+  坐标改为 `12.34/56.78`，继续断言状态摘要不泄露 GNSS 经纬度。
+- 新增 `ExampleSitesTest` 钉扎完整站址列表、中性标签与南北/东西半球覆盖；
+  静态扫描确认 PICO 运行代码不再含原真实城市默认值。
+
+**验证**
+- 按用户要求未运行 Gradle/JVM 测试、模拟器或真机；待另一台电脑执行
+  `:app:testDebugUnitTest --offline` 中的 `ExampleSitesTest`、
+  `SkyOrientationTest` 与 `GatewayControllerTest`。
+- 本切片只导出隔离补丁，不提交、不推送；基线为当前工作树，不卷入他线改动。
+
+## 380. 三端地点红线审计与卫星脚本站址外置（2026-11-30）
+
+**改动**
+- 扫描桌面、Python 内核、手机与 PICO 生产代码，清理地点搜索占位符、站址注释、
+  离线表示例与极光说明中的真实城市/坐标示例；公开观星台址目录属于有官方来源的
+  第三方事实数据，保留，不当作个人默认站址。
+- `experiments/satellite_rx/scripts/` 原有真实 GNSS 坐标硬编码，现全部改为
+  `MBDSDR_OBS_LAT` / `MBDSDR_OBS_LON` / `MBDSDR_OBS_ALT_M` 环境变量。
+  新增 `observer_site.py` 校验有限值与范围；缺失或非法直接拒绝运行，不退回示例坐标。
+- `--help`、APT `--selftest` / `--list-modes` 与 `--no-dopp` 不需要站址环境变量；
+  真正做过境/多普勒计算时才要求显式站址。OSM 图标题与雷达标题不再写死城市。
+- 地点投影证据脚本的在线搜索改为调用方必须提供 `--query`，不再内置真实城市；
+  离线地图点选改用中性坐标。卫星脚本的仓库根路径改为从 `__file__` 推导，
+  不再依赖开发者本机目录。
+- 新增 `tests/test_satellite_rx_observer_site.py`，覆盖缺变量、非有限值、越界与
+  中性坐标往返；另以子进程保护各脚本 `--help` 与 APT `--list-modes` 在无站址
+  环境变量时仍可运行。README 同步环境变量设置方式。
+
+**验证**
+- 按用户要求未运行 pytest、桌面 GUI、脚本主流程或构建；待另一台电脑执行
+  `tests/test_satellite_rx_observer_site.py`、相关桌面地点面板回归，并在不设环境变量
+  与设置中性环境变量两种情况下分别验证卫星脚本的拒绝/计算路径。
+- 静态扫描确认 `experiments/satellite_rx/` 不再含原真实坐标；本切片只导出隔离补丁，
+  不提交、不推送。
+
+## 381. 历史文档、测试夹具与演示地点全面脱敏（2026-11-30）
+
+**改动**
+- 清理历史设计稿、审计报告、学习笔记、设置/状态/卫星/天文测试与独立演示页中的
+  真实个人站址、近似坐标、NMEA 样例和城市默认值；公开观星台址目录仍保留官方来源，
+  不把第三方公共地理数据当个人站址。
+- 纯输入、往返、UI 与协议夹具改用 `10.0/20.0` 或 `-10.0/-20.0` 中性站址；
+  天文、过境、轨迹、消光与定轨夹具改用有官方来源的兴隆公开台址，保持原有几何
+  验证意图。NMEA 校验和、CPR 金样、ECEF/仰角方位金样、过境计数与低仰角窗口均按
+  新站址确定性重算，未放宽验收阈值。
+- `tests/golden/cross_decode_vectors.json` 的 CPR 三组样例改为北/南/东三个中性站；
+  `scripts/make_decode_fixtures.py` 的 APRS 第二帧改为中性站并重新生成 IQ/WAV/manifest；
+  `web/product/build/gen_astro_golden.py` 的中性站址矩阵重新生成 `astro-golden.json`。
+- 卫星过境夹具保留真实 TLE 与固定 UTC 窗口：中性站 24h 的 5°/10° 门计数、
+  72h 计数、6h 非空窗口、低仰角开关与轨迹步长误差界均按确定性参考值更新；
+  轨道定轨 CLI 的站址、偏差与输出断言同步重算。
+- 产品构建脚本、静态演示页、PICO/桌面截图样例与性能探针不再携带真实地点；
+  身份红线守卫改用运行时拼接的禁值，既保留反回归语义，又不在仓库里复写真实坐标。
+- 第二轮补扫覆盖 C++、Kotlin、Dart、工具载荷与八个天空几何测试；几何夹具统一
+  改用公开兴隆站址，并复算 ISS/NOAA 仰角窗口，未把真实站址写回注释或断言。
+
+**验证边界**
+- 按用户要求未运行 pytest、Flutter analyze/test、Gradle、GUI、模拟器或真机；
+  所有运行验收仍待另一台电脑执行。
+- 已做静态审计：变更 Python 文件 AST 解析、变更 JSON 解析、敏感坐标对/变体扫描、
+  NMEA 校验和复算、CPR/ECEF/过境/轨迹/定轨确定性参考计算；确定性资产生成命令
+  均以退出码 0 完成。这些不等于测试套件或运行时验收。
+- 隔离补丁：`MBDSDR-history-redaction-full-20261130.patch`；只包含本任务文件与
+  本任务 hunk，不暂存、不提交、不推送，也不卷入其他代理改动。

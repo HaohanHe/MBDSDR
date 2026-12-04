@@ -154,7 +154,7 @@ def _active_tracking(mw, monkeypatch, pos, gimbal):
         tracking_policy_for=lambda *_a, **_k: {
             "allow_gimbal": True, "label": "星历新鲜",
             "next_action": "可直接跟踪"})
-    mw._observer_lat, mw._observer_lon = 39.9, 116.4
+    mw._observer_lat, mw._observer_lon = 10.0, 20.0
     mw._observer_from_gnss = False
     mw._gimbal_error.reset()
     mw._last_gimbal_cycle = None

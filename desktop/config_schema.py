@@ -199,9 +199,9 @@ ALL_ITEMS: Tuple[SettingItem, ...] = (
     ),
     SettingItem(
         key="sdr_autoreconnect", group="通用", kind="bool",
-        label="SDR 自动恢复", default=False,
-        help=("开启后，桌面在设备断线或重新插入时按有限次数自动重连；"
-              "关闭时只允许手动连接。环境变量 MBDSDR_SDR_AUTORECONNECT 优先。"),
+        label="SDR 自动恢复", default=True,
+        help=("默认开启：桌面在设备断线或重新插入时按有限次数自动重连；"
+              "关闭时才只允许手动连接。环境变量 MBDSDR_SDR_AUTORECONNECT 优先。"),
         apply_note="立即生效；新策略会重置本轮重试预算",
         storage="ai_config",
         source="mbdsdr_ai/core/controller.py read_sdr_autoreconnect_setting；"

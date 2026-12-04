@@ -1,7 +1,8 @@
 """sky_dso_lookup：让 AI 能答"那团模糊是什么"。
 
 数据只有公开源（OpenNGC CC BY-SA 4.0）；距离取自 OpenNGC 自带视差，
-缺失就说不知道，不许编。目录只有 117 条，查不到不等于天上没有。
+缺失就说不知道，不许编。默认目录只有 117 条，profile=full 可查完整
+11,608 条 NGC/IC 数据层；查不到不等于天上没有。
 """
 import json
 import math
@@ -49,6 +50,13 @@ class TestDSORegistration:
         assert t.get("category") == "sky"
         assert "只读" in t.get("description", "")
 
+    def test_full_profile_is_explicit_and_default_stays_builtin(self, agent):
+        t = next(t for t in agent.tool_registry.list_tools()
+                 if t["name"] == "sky_dso_lookup")
+        profile = t["parameters"]["properties"]["profile"]
+        assert profile["enum"] == ["builtin", "full"]
+        assert "full" in t["description"]
+
 
 class TestDSOLookup:
     def test_m42_by_number(self, agent):
@@ -70,6 +78,28 @@ class TestDSOLookup:
         d = _call(agent, "sky_dso_lookup", {"name": "NGC224"})
         assert d["ok"] is True
         assert d["objects"][0]["name"] == "M31"
+
+    def test_full_profile_finds_ic_object(self, agent):
+        d = _call(agent, "sky_dso_lookup", {
+            "name": "IC434", "profile": "full"})
+        assert d["ok"] is True
+        assert d["count"] == 1
+        assert d["objects"][0]["name"] == "IC434"
+        assert d["catalog"]["name"] == "dso_catalog_full"
+        assert d["catalog"]["profile"] == "full"
+        assert d["catalog"]["count"] == 11608
+        assert "11,608" in d["note"]
+
+    def test_builtin_profile_does_not_silently_expand(self, agent):
+        d = _call(agent, "sky_dso_lookup", {"name": "IC434"})
+        assert d["ok"] is False
+        assert "没有" in d["reason"]
+
+    def test_invalid_profile_rejected(self, agent):
+        d = _call(agent, "sky_dso_lookup", {
+            "name": "M42", "profile": "everything"})
+        assert d["ok"] is False
+        assert "profile" in d["_raw_error"]
 
     def test_not_found_lists_alternatives(self, agent):
         d = _call(agent, "sky_dso_lookup", {"name": "完全不存在的天体"})

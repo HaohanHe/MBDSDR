@@ -30,19 +30,19 @@ class TestSourcePriority:
     def test_gnss_beats_user_and_config(self):
         fix = resolve_station(
             gnss=station_from_gnss(45.0, 120.0, accuracy_m=5),
-            user=station_from_user(39.9, 116.4),
-            config={"lat": 43.9, "lon": 125.3, "source": "config"},
+            user=station_from_user(10.0, 20.0),
+            config={"lat": 10.0, "lon": 20.0, "source": "config"},
         )
         assert fix.source == "gnss"
         assert (fix.lat, fix.lon) == (45.0, 120.0)
         assert fix.accuracy_m == 5.0
 
     def test_user_beats_config_when_no_gnss(self):
-        fix = resolve_station(user=station_from_user(39.9, 116.4),
-                              config={"lat": 43.9, "lon": 125.3,
+        fix = resolve_station(user=station_from_user(10.0, 20.0),
+                              config={"lat": 10.0, "lon": 20.0,
                                       "source": "config"})
         assert fix.source == "user"
-        assert fix.lon == 116.4
+        assert fix.lon == 20.0
 
     def test_config_used_when_no_gnss_or_user(self):
         fix = resolve_station(config={"lat": 45.0, "lon": 120.0,
@@ -58,7 +58,7 @@ class TestSourcePriority:
 
 class TestEvaluation:
     def test_valid_land_station_is_trusted(self):
-        ev = evaluate_station(station_from_user(39.9, 116.4))
+        ev = evaluate_station(station_from_user(10.0, 20.0))
         assert ev["trusted"] is True
         assert ev["land"]["status"] == "land"
         assert ev["reasons"] == []

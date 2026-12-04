@@ -47,8 +47,8 @@ class _FakeView:
 
 
 def _project(lat, lon):
-    return QPointF(320.0 + (lon - 116.4) * 20.0,
-                   120.0 - (lat - 39.9) * 20.0)
+    return QPointF(320.0 + (lon - 20.0) * 20.0,
+                   120.0 - (lat - 10.0) * 20.0)
 
 
 def _visible_pixels(cb, bg=QColor("#101820")):
@@ -95,7 +95,7 @@ def test_layer_registers_on_the_map_and_unregisters_on_close():
 
 def test_honest_empty_state_is_drawn_not_guessed():
     view, layer, _bus = _layer(collection=sf.FeatureCollection([
-        sf.SpatialFeature("gs", "ground_station", 39.9, 116.4, label="本站")]))
+        sf.SpatialFeature("gs", "ground_station", 10.0, 20.0, label="本站")]))
     assert "未设定时间范围" in layer.result.unknown_reason
     assert len(layer.result.unknown) == 1
     assert _visible_pixels(view.layers[LAYER_NAME]) > 100, "空态角标没画出来"
@@ -104,16 +104,16 @@ def test_honest_empty_state_is_drawn_not_guessed():
 
 def test_features_and_highlight_are_real_pixels_on_the_map():
     col = sf.FeatureCollection([
-        sf.SpatialFeature("gs", "ground_station", 39.9, 116.4,
+        sf.SpatialFeature("gs", "ground_station", 10.0, 20.0,
                           label="本站",
-                          track=((39.8, 116.3), (39.9, 116.4))),
+                          track=((9.8, 19.3), (10.0, 20.0))),
         sf.SpatialFeature("far", "beacon", 0.0, 0.0, label="远处"),
     ])
     view, layer, bus = _layer(collection=col)
     empty_pixels = _visible_pixels(view.layers[LAYER_NAME])
 
     bus.publish(_ctx())
-    layer.set_footprint(sf.Footprint(39.9, 116.4, 20.0, at_unix=1763000000.0))
+    layer.set_footprint(sf.Footprint(10.0, 20.0, 20.0, at_unix=1763000000.0))
     assert layer.result.counts == {"inside": 1, "outside": 1}
     assert [i.feature.feature_id for i in layer.result.inside] == ["gs"]
     filled_pixels = _visible_pixels(view.layers[LAYER_NAME])
@@ -123,10 +123,10 @@ def test_features_and_highlight_are_real_pixels_on_the_map():
 
 def test_time_jump_recomputes_the_map_state():
     col = sf.FeatureCollection([
-        sf.SpatialFeature("gs", "ground_station", 39.9, 116.4)])
+        sf.SpatialFeature("gs", "ground_station", 10.0, 20.0)])
     view, layer, bus = _layer(collection=col)
     bus.publish(_ctx(t=1000.0, basis="simulated"))
-    layer.set_footprint(sf.Footprint(39.9, 116.4, 20.0))
+    layer.set_footprint(sf.Footprint(10.0, 20.0, 20.0))
     before = (layer.result.at_unix, layer.result.basis, view.updates)
 
     bus.publish(_ctx(t=2000.0, basis="real"))
@@ -140,14 +140,14 @@ def test_time_jump_recomputes_the_map_state():
 def test_pick_reports_detail_and_reason_without_new_widgets():
     details = []
     col = sf.FeatureCollection([
-        sf.SpatialFeature("gs", "ground_station", 39.9, 116.4,
+        sf.SpatialFeature("gs", "ground_station", 10.0, 20.0,
                           label="本站", properties={"source": "gnss"})])
     view, layer, bus = _layer(collection=col)
     layer._detail_cb = lambda t, s, lvl: details.append((t, s, lvl))
     bus.publish(_ctx())
-    layer.set_footprint(sf.Footprint(39.9, 116.4, 20.0))
+    layer.set_footprint(sf.Footprint(10.0, 20.0, 20.0))
 
-    hit = layer.on_picked(39.9, 116.4)
+    hit = layer.on_picked(10.0, 20.0)
     assert hit is not None and hit.feature.feature_id == "gs"
     assert len(details) == 1
     text, suggestion, level = details[0]
@@ -160,27 +160,27 @@ def test_pick_reports_detail_and_reason_without_new_widgets():
 
 def test_footprint_from_real_ground_track_shape():
     fp = footprint_from_satellite({
-        "subpoint": SimpleNamespace(lat_deg=39.9, lon_deg=116.4),
+        "subpoint": SimpleNamespace(lat_deg=10.0, lon_deg=20.0),
         "central_angle_deg": 18.5,
         "radius_km": 2058.0,
-        "ring": [(39.9, 116.4)] * 3,
+        "ring": [(10.0, 20.0)] * 3,
     }, when_unix=123.0)
-    assert fp.lat_deg == 39.9 and fp.lon_deg == 116.4
+    assert fp.lat_deg == 10.0 and fp.lon_deg == 20.0
     assert fp.central_angle_deg == 18.5 and fp.at_unix == 123.0
-    assert fp.contains(39.9, 116.4)
+    assert fp.contains(10.0, 20.0)
     assert footprint_from_satellite({}) is None
 
 
 def test_redraw_only_mode_keeps_every_feature_on_the_map():
     """天空语义档：时间/空间都不筛要素，地图也不许少画。"""
     col = sf.FeatureCollection([
-        sf.SpatialFeature("a", "star", 39.9, 116.4),
+        sf.SpatialFeature("a", "star", 10.0, 20.0),
         sf.SpatialFeature("b", "star", 0.0, 0.0,
                           valid=sf.TimeInterval(100.0, 200.0)),
     ])
     view, layer, bus = _layer(collection=col)
     bus.publish(_ctx(t=9999.0, mode=sf.TemporalMode.REDRAW_ONLY))
-    layer.set_footprint(sf.Footprint(39.9, 116.4, 0.001))
+    layer.set_footprint(sf.Footprint(10.0, 20.0, 0.001))
     assert layer.result.counts == {"shown": 2}
     assert len(layer.result.highlighted) == 2
     layer.close()

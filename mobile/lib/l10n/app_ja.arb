@@ -9,6 +9,16 @@
   "navSettings": "設定",
   "tooltipHelp": "ヘルプ",
   "tooltipActivityLog": "アクティビティ履歴",
+  "tooltipRemoteSky": "リモート空",
+  "remoteSkyTitle": "リモート空",
+  "remoteSkyUnpaired": "デスクトップゲートウェイが未ペアリングです",
+  "remoteSkyUnpairedHint": "設定 → マルチデバイスゲートウェイでペアリングしてから、デスクトップの空を表示してください。",
+  "remoteSkyRefresh": "リモート空を更新",
+  "remoteSkyLoading": "デスクトップの空を読み込み中…",
+  "remoteSkyError": "リモート空の読み込みに失敗しました",
+  "remoteSkyStale": "デスクトップのスナップショットが古くなっています。更新を待っています",
+  "remoteSkyNoObjects": "現在のスナップショットに地平線上の RF 目標はありません",
+  "remoteSkyViewMeta": "デスクトップ視点",
 
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",
@@ -102,6 +112,16 @@
     }
   },
   "settingsGatewayIndexUnknown": "観星指数 不明",
+  "settingsGatewayAstroKnown": "天文気象 {detail}（予報 {at}、出典 {source}、実測ではない）",
+  "@settingsGatewayAstroKnown": {
+    "description": "権威端 tonight.astro の既知 text/at/source。端末では再計算しない",
+    "placeholders": {
+      "detail": {"type": "String"},
+      "at": {"type": "String"},
+      "source": {"type": "String"}
+    }
+  },
+  "settingsGatewayAstroUnknown": "シーイング/透明度 不明",
   "settingsGatewayIndexExcellent": "極良",
   "settingsGatewayIndexGood": "良好",
   "settingsGatewayIndexFair": "普通",
@@ -457,5 +477,131 @@
   "chatEmptyMessage": "空の会話です。最初のメッセージを送るか、新しい会話を作成してください。",
   "chatInputHint": "メッセージを入力…",
   "chatRetry": "再試行",
-  "chatFoldMarker": "〔初期の {count} ターンをプレースホルダーに折りたたみました。原文は上下で確認でき、削除されていません〕"
+  "chatFoldMarker": "〔初期の {count} ターンをプレースホルダーに折りたたみました。原文は上下で確認でき、削除されていません〕",
+  "calibrationTitle": "2星キャリブレーション",
+  "calibrationNorth": "北",
+  "calibrationEast": "東",
+  "calibrationSouth": "南",
+  "calibrationWest": "西",
+  "calibrationSensorError": "姿勢センサーの読み取りに失敗しました：{error}",
+  "@calibrationSensorError": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationLoadFailed": "星表資産の読み込みに失敗しました：{error}",
+  "@calibrationLoadFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationNoStationTitle": "有効な測定局がありません",
+  "calibrationNoStationMessage": "手動測定局、システム位置情報、USB GNSS のいずれかを先に設定してください。",
+  "calibrationNoTargetsTitle": "適切な明るい星の組がありません",
+  "calibrationNoTargetsMessage": "等級3以下、仰角20度以上、互いに20度以上離れた2つの星が必要です。夜間または別の測定局で再試行してください。",
+  "calibrationTargetProgress": "目標 {current}/{total}：{name}",
+  "@calibrationTargetProgress": {
+    "placeholders": {
+      "current": {"type": "String"},
+      "total": {"type": "String"},
+      "name": {"type": "String"}
+    }
+  },
+  "calibrationTargetGeometry": "方位 {az}° · 仰角 {alt}°",
+  "@calibrationTargetGeometry": {
+    "placeholders": {
+      "az": {"type": "String"},
+      "alt": {"type": "String"}
+    }
+  },
+  "calibrationWaitOrientation": "コンパスと IMU を待機中。実センサー姿勢がない場合は記録しません。",
+  "calibrationGuidanceAzAligned": "方位が合っています",
+  "calibrationGuidanceElAligned": "仰角が合っています",
+  "calibrationGuidanceTurnRight": "右へ {degrees}° 回転",
+  "@calibrationGuidanceTurnRight": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceTurnLeft": "左へ {degrees}° 回転",
+  "@calibrationGuidanceTurnLeft": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceLookUp": "{degrees}° 上を向く",
+  "@calibrationGuidanceLookUp": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceLookDown": "{degrees}° 下を向く",
+  "@calibrationGuidanceLookDown": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceBelowHorizon": "目標は地平線の下です（仰角 {alt}°）。昇るまで待ってください",
+  "@calibrationGuidanceBelowHorizon": {
+    "placeholders": {"alt": {"type": "String"}}
+  },
+  "calibrationDeviceName": "デバイス名",
+  "calibrationDeviceDefault": "私のスマートフォン",
+  "calibrationFov": "キャリブレーション視野（度）",
+  "calibrationCaptureFirst": "1つ目の星を記録",
+  "calibrationCaptureSecond": "2つ目の星を記録してプレビュー",
+  "calibrationPreviewPassed": "残差プレビュー合格",
+  "calibrationPreviewRejected": "キャリブレーションが拒否されました",
+  "calibrationFailure": "キャリブレーションが拒否されました（{error}）。再取得してください。",
+  "@calibrationFailure": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationFovTooSmall": "空の表示に適用するには視野が0.5度以上必要です",
+  "calibrationOffsets": "方位オフセット {az}° · 仰角オフセット {alt}° · ロール零位 {roll}°",
+  "@calibrationOffsets": {
+    "placeholders": {
+      "az": {"type": "String"},
+      "alt": {"type": "String"},
+      "roll": {"type": "String"}
+    }
+  },
+  "calibrationSave": "プロファイルを保存",
+  "calibrationSaving": "保存中…",
+  "calibrationRestart": "再取得",
+  "calibrationSensorUnavailable": "コンパスまたは IMU が利用できません。キャリブレーション点は記録されていません",
+  "calibrationTargetTooLow": "目標の仰角が20度を下回りました。最初からやり直してください",
+  "calibrationSaveFailed": "保存に失敗しました。以前のプロファイルは置き換えられていません：{error}",
+  "@calibrationSaveFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationDeleteFailed": "削除に失敗しました。以前のプロファイルは残っています：{error}",
+  "@calibrationDeleteFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationExisting": "既存のキャリブレーションプロファイル",
+  "calibrationExistingSubtitle": "{device} · 検証時刻 {time}",
+  "@calibrationExistingSubtitle": {
+    "placeholders": {
+      "device": {"type": "String"},
+      "time": {"type": "String"}
+    }
+  },
+  "calibrationDelete": "削除",
+  "calibrationCorrupt": "保存済みプロファイルが破損しています：{error}",
+  "@calibrationCorrupt": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationDisclaimer": "キャリブレーションは固定オフセットのみを補正し、コンパス精度を保証しません。目標の方位と仰角で星の中心に合わせてください。ロール零位は2つの星の方向から求め、適用時に実時刻のロール読み取り値に加算します。",
+  "calibrationNextPair": "別の星の組を試す（{current}/{total}）",
+  "@calibrationNextPair": {
+    "placeholders": {
+      "current": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "calibrationSaved": "キャリブレーションを保存し、空の表示と姿勢レポートに適用しました",
+  "calibrationSemanticsAvailable": "目標の方位 {targetAz} 度、仰角 {targetAlt} 度。現在の方位 {heading} 度、仰角 {pitch} 度",
+  "@calibrationSemanticsAvailable": {
+    "placeholders": {
+      "targetAz": {"type": "String"},
+      "targetAlt": {"type": "String"},
+      "heading": {"type": "String"},
+      "pitch": {"type": "String"}
+    }
+  },
+  "calibrationSemanticsUnavailable": "目標の方位 {targetAz} 度、仰角 {targetAlt} 度。現在の姿勢は利用できません",
+  "@calibrationSemanticsUnavailable": {
+    "placeholders": {
+      "targetAz": {"type": "String"},
+      "targetAlt": {"type": "String"}
+    }
+  }
 }

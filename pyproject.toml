@@ -66,7 +66,8 @@ timezone = ["python-dateutil"]
 # try/except ImportError 包住），缺失时 solver_status() 返回
 # available=False 并给出原因，ASTAP 外部可执行文件仍可用；因此是可选
 # 依赖，不进核心依赖。
-pointing = ["tetra3"]
+# 相机实时取帧只在 P1-10 指向验证时按需使用；核心导入与文件帧路径不依赖 OpenCV。
+pointing = ["tetra3", "opencv-python-headless"]
 test = ["pytest"]
 
 [project.urls]
@@ -74,8 +75,12 @@ Repository = "https://github.com/mbdsdr/mbdsdr"
 
 [project.scripts]
 mbdsdr-ai = "mbdsdr_ai.core.cli:main"
+# 全量 AI 注册表镜像；与控制器定向子集 mbdsdr-ai.core.mcp_server 分开。
+mbdsdr-mcp = "mbdsdr_ai_mcp_server:main"
 
 [tool.setuptools]
+# 根目录的独立 stdio 入口随 wheel/sdist 安装，而不是只存在于源码 checkout。
+py-modules = ["mbdsdr_ai_mcp_server"]
 # NOTICE 引用的 GPL/LGPL 全文必须进入 wheel 的 dist-info/licenses/ 与 sdist；
 # 只靠 setuptools 默认的 LICENSE/NOTICE 匹配会漏掉 third_party_licenses/。
 license-files = [
@@ -90,7 +95,7 @@ include = ["mbdsdr_ai*"]
 exclude = ["mbdsdr_ai.tests*"]
 
 [tool.setuptools.package-data]
-mbdsdr_ai = ["locale/*.json", "data/*.json", "data/*.npz", "VERSION"]
+mbdsdr_ai = ["locale/*.json", "data/*.json", "data/*.npz", "data/*.png", "VERSION"]
 
 [tool.setuptools.dynamic]
 version = {file = "mbdsdr_ai/VERSION"}

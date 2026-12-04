@@ -88,7 +88,7 @@ def test_archive_uses_snapshot_captured_at_start(tmp_path, ctrl):
         "time": {"source": "gnss", "time_source": "nmea",
                  "precision": "秒（NMEA）", "following_system": False,
                  "last_update_utc": "2026-11-20T00:00:00+00:00"},
-        "site": {"source": "gnss", "lat_deg": 43.7, "lon_deg": 126.6,
+        "site": {"source": "gnss", "lat_deg": 10.0, "lon_deg": 20.0,
                  "alt_m": 215.0},
         "sdr": {"connected": True,
                 "device": {"driver": "rtlsdr", "serial": "S1",
@@ -99,7 +99,7 @@ def test_archive_uses_snapshot_captured_at_start(tmp_path, ctrl):
     data = json.loads(open(path, encoding="utf-8").read())
     assert data["time"]["source"] == "gnss"
     assert data["site"]["source"] == "gnss"
-    assert data["site"]["lat_deg"] == 43.7
+    assert data["site"]["lat_deg"] == 10.0
     assert data["device"]["name"] == "RTL-SDR #0"
     assert any("观测开始时刻" in n for n in data["notes"]), \
         "用开始快照时必须在 notes 里写明来源时刻"

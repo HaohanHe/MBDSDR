@@ -72,15 +72,15 @@ def value_for(pname, schema):
         return _REPO_FILE
     # --- 地理坐标 ---
     if n in ("lat", "latitude", "observer_lat", "source_lat", "ref_lat"):
-        return 43.8868
+        return 10.0
     if n in ("lon", "longitude", "observer_lon", "source_lon", "ref_lon"):
-        return 125.3245
+        return 20.0
     lat2 = ("lat" in n) and ("lon" not in n)
     lon2 = ("lon" in n) or ("lng" in n)
     if lat2 and typ in ("number", "integer"):
-        return 43.8868
+        return 10.0
     if lon2 and typ in ("number", "integer"):
-        return 125.3245
+        return 20.0
     # --- 频率（Hz）---
     if "center_freq" in n or n in ("freq_hz", "frequency_hz", "center_frequency_hz"):
         return 100_000_000

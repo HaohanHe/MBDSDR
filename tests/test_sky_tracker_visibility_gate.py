@@ -28,7 +28,7 @@ def test_tracker_timer_follows_sky_view_visibility(qapp):
 
     view = RFSkyView()
     # 间隔拉到极长：本测试只验启停，不让它真的反复算 sgp4。
-    tracker = SatelliteTracker(view, 39.9, 116.4, interval_ms=10 ** 9)
+    tracker = SatelliteTracker(view, 10.0, 20.0, interval_ms=10 ** 9)
     try:
         # 构造后 refresh 会做一帧；之后本测试不再需要真实计算。
         tracker.refresh = lambda: None

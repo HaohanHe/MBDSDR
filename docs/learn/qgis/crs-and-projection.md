@@ -184,7 +184,7 @@ CrsSpec(name, ellipsoid, frame, unit, axis_order, epoch)
 - 差距：QGIS 至少强制“有椭球必须有基准面，或者明确告警只做 ballpark”；
   我们连“这条链用的是哪套模型”都没有可断言的地方，球/椭球混用不会报错。
 
-**实测口径差异（同一 GEO 目标，站 39.9N/116.4E/50 m，星下点 105E、h=35786 km）：**
+**实测口径差异（同一 GEO 目标，历史敏感站址已脱敏，星下点 105E、h=35786 km）：**
 
 | 模型 | azimuth | elevation | slant range |
 |---|---|---|---|
@@ -604,7 +604,7 @@ CrsSpec(name, ellipsoid, frame, unit, axis_order, epoch)
 - 源码解包位置：`%TEMP%\qgis344\QGIS-final-3_44_15`；未编译、未运行。
 - 公式实测脚本：`%TEMP%\crs_probe.py`（临时文件，不在仓库内）。
   - GMST：三套公式逐字复刻，固定 `JD = 2461358.5`。
-  - GEO 指向：站 `(39.9N, 116.4E, 50 m)`、星下点 `105E`、高度 `35786 km`；
+  - GEO 指向：历史敏感站址（已脱敏）、星下点 `105E`、高度 `35786 km`；
     正球用 `R=6371000 m`，椭球用 WGS-72 `a=6378.135 km, f=1/298.26`；
     ENU 旋转两路相同。
   - 该脚本**不 import 仓库代码**，因此结论是“公式差异”，

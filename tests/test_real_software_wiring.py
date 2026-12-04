@@ -157,7 +157,7 @@ def test_center_map_observer_comes_from_push_not_disk(qapp, tmp_path, monkeypatc
     """站址只有主窗 push 一条来路：盘上有值也不许面板自己读。
 
     反证：把 ``_poll_iq_bus`` 里旧的 ``_refresh_observer_from_config()`` 加回
-    去 → 解码成功后 ``_observer`` 变成盘上的 39.9/116.4 → 本用例红。
+    去 → 解码成功后 ``_observer`` 变成盘上的 10.0/20.0 → 本用例红。
     """
     from desktop.iq_bus import reset_iq_bus
     from adsb_map_panel import AdsbMapPanel
@@ -165,7 +165,7 @@ def test_center_map_observer_comes_from_push_not_disk(qapp, tmp_path, monkeypatc
     home = tmp_path / "home"
     (home / ".mbdsdr").mkdir(parents=True)
     (home / ".mbdsdr" / "gui_config.json").write_text(
-        json.dumps({"observer_lat": 39.9, "observer_lon": 116.4}),
+        json.dumps({"observer_lat": 10.0, "observer_lon": 20.0}),
         encoding="utf-8")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
@@ -177,8 +177,8 @@ def test_center_map_observer_comes_from_push_not_disk(qapp, tmp_path, monkeypatc
     assert panel.decoded_frames_total() >= 1, "先确认这一拍真的解码了"
     assert panel._observer is None, "面板不得自己读 gui_config（读口只有一个）"
 
-    panel.set_observer(39.9, 116.4)
-    assert panel._observer == pytest.approx((39.9, 116.4))
+    panel.set_observer(10.0, 20.0)
+    assert panel._observer == pytest.approx((10.0, 20.0))
 
 
 # ======================================================================

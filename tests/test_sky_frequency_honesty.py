@@ -51,7 +51,7 @@ T_TEST = 1704153600.0  # 2024-01-02 00:00 UTC
 def _new_view(size: int = 600) -> RFSkyView:
     v = RFSkyView()
     v.resize(size, size)
-    v._observer = {"lat": 40.0, "lon": 116.0, "alt_m": 0.0}
+    v._observer = {"lat": 10.0, "lon": 20.0, "alt_m": 0.0}
     return v
 
 
@@ -108,7 +108,7 @@ def tracker_env(monkeypatch):
     monkeypatch.setattr(tr, "_engine_unix", lambda: T_TEST)
     monkeypatch.setattr(tr, "_compute_sun_moon", lambda _t: (None, None, 0.0))
     monkeypatch.setattr(tr, "_maybe_refresh_passes", lambda *a, **k: None)
-    tr.lat, tr.lon, tr.alt_km = 40.0, 116.0, 0.0
+    tr.lat, tr.lon, tr.alt_km = 10.0, 20.0, 0.0
     yield tr, view
     view.close()
 

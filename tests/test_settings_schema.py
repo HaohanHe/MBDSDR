@@ -777,14 +777,14 @@ def test_panel_reset_all_restores_behavior(env):
     panel._on_changed("fft_size", 4096)
     # 站址必须成对：只填纬度不生效（2026-11-09 唯一写入口的契约，
     # 否则"先输纬度"会被当成清空，用户以为保存失败）
-    panel._on_changed("observer_lat", 39.9)
+    panel._on_changed("observer_lat", 10.0)
     assert host._observer_lat is None, "半对坐标不该落进主窗"
-    panel._on_changed("observer_lon", 116.4)
-    assert host._observer_lat == 39.9
-    assert host._observer_lon == 116.4
+    panel._on_changed("observer_lon", 20.0)
+    assert host._observer_lat == 10.0
+    assert host._observer_lon == 20.0
     assert host.theme == "dark"
     assert host.spectrum.generator.fft_size == 4096
-    assert host._observer_lat == 39.9
+    assert host._observer_lat == 10.0
 
     assert panel.reset_all(confirm=False) is True
     assert ds.get("theme") == SCHEMA["theme"].default
@@ -811,7 +811,7 @@ def _non_default_probe(item):
         return candidate
     if item.kind == "float":
         if item.default is None:            # 观测站：默认 None，用可解析的经纬度
-            return 39.9 if item.key.endswith("_lat") else 116.4
+            return 10.0 if item.key.endswith("_lat") else 20.0
         step = float(item.step or 1.0)
         candidate = float(item.default) + step
         if item.maximum is not None and candidate > item.maximum:
@@ -984,7 +984,7 @@ def test_import_old_document_keeps_missing_fields(env):
         "ui_language": "en", "sky_pressure_hpa": 1002.5,
     }
     payload["settings"].update(user_values)
-    payload["gui_config"] = {"observer_lat": 39.9, "observer_lon": 116.4}
+    payload["gui_config"] = {"observer_lat": 10.0, "observer_lon": 20.0}
     # 旧文件里多出的字段也必须逐条列出名字，不静默丢
     payload["settings"]["future_a"] = 1
     payload["settings"]["future_b"] = "x"
@@ -1007,8 +1007,8 @@ def test_import_old_document_keeps_missing_fields(env):
     # 用户原有值一个都没被覆盖（含 gui_config 的观测站坐标）
     for key, value in user_values.items():
         assert ds.get(key) == value, key
-    assert host._observer_lat == 39.9
-    assert host._observer_lon == 116.4
+    assert host._observer_lat == 10.0
+    assert host._observer_lon == 20.0
 
     # 多出的字段逐条列名字（不是只报个数）
     assert res.unknown == ["settings.future_a", "settings.future_b"]
@@ -1031,7 +1031,7 @@ def test_import_same_major_newer_minor_accepts_and_lists_unknown(env):
 def test_parse_import_reports_section_mismatch():
     res = parse_import({
         "schema_version": CONFIG_SCHEMA_VERSION,
-        "settings": {"observer_lat": 39.9},
+        "settings": {"observer_lat": 10.0},
     })
     assert res.ok
     assert res.rejected and res.rejected[0][0] == "observer_lat"
@@ -1413,12 +1413,12 @@ def test_extinction_setting_end_to_end_changes_visible_star_count(env, qapp):
     view = RFSkyView()
     try:
         view.resize(700, 700)
-        view.set_observer(40.0, 116.0, 0.0)
+        view.set_observer(40.39417, 117.575, 0.0)
         view.set_bortle(3)
         view.view_state.look_at(180.0, 40.0)
         view.view_state.fov_deg = 120.0
         host.sky_view = view
-        gs = GroundStation(116.0, 40.0, 0.0)
+        gs = GroundStation(117.575, 40.39417, 0.0)
         panel._on_changed("sky_extinction_k", 0.2)
         n02 = len(view._star_selection(gs, jd))
         panel._on_changed("sky_extinction_k", 0.5)
@@ -1694,10 +1694,10 @@ def test_ui_widget_emits_and_applies(env):
 
 def test_observer_writes_existing_gui_config(env):
     ds, host, panel, _ = env
-    panel._on_changed("observer_lat", 39.9042)
-    panel._on_changed("observer_lon", 116.4074)
-    assert host._observer_lat == 39.9042
-    assert host._observer_lon == 116.4074
+    panel._on_changed("observer_lat", 10.0)
+    panel._on_changed("observer_lon", 20.0)
+    assert host._observer_lat == 10.0
+    assert host._observer_lon == 20.0
     # 2026-11-09：经纬度成对提交（不再每个字段各跑一遍同步/落盘），
     # 所以是 1 次而不是 2 次；多跑一遍只会让天空图闪两下。
     assert host.observer_apply >= 1

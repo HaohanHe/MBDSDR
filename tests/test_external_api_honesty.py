@@ -55,7 +55,7 @@ def test_weather_error_payload_is_not_success(fake_get):
 def test_weather_normal_payload_succeeds(fake_get):
     fake_get({"current": {"temperature_2m": 12.3, "wind_speed_10m": 5.0,
                           "relative_humidity_2m": 40.0, "weather_code": 1}})
-    r = oa.get_weather(39.9, 116.4)
+    r = oa.get_weather(10.0, 20.0)
     assert r["success"] is True
     assert r["temperature_c"] == 12.3
 
@@ -78,13 +78,13 @@ def test_people_genuine_zero_is_success(fake_get):
 
 def test_aircraft_error_payload_is_not_zero_aircraft(fake_get):
     fake_get({"message": "rate limited"})
-    r = oa.get_aircraft_nearby(39.9, 116.4)
+    r = oa.get_aircraft_nearby(10.0, 20.0)
     assert r["success"] is False
     assert "rate limited" in r["error"]
 
 
 def test_aircraft_genuine_empty_is_success(fake_get):
     fake_get({"time": 1, "states": []})
-    r = oa.get_aircraft_nearby(39.9, 116.4)
+    r = oa.get_aircraft_nearby(10.0, 20.0)
     assert r["success"] is True
     assert r["count"] == 0

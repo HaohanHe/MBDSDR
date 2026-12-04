@@ -105,7 +105,7 @@ class TestCoordinateConverter(unittest.TestCase):
 
     def test_llh_ecef_roundtrip_under_1cm(self):
         """LLH->ECEF->LLH 往返误差 < 1cm。/1655 互逆。"""
-        for (lat_d, lon_d, h) in [(39.9042, 116.4074, 50.0),
+        for (lat_d, lon_d, h) in [(10.0, 20.0, 50.0),
                                   (-33.8688, 151.2093, 100.0),
                                   (0.0, 0.0, 0.0)]:
             lat = lat_d * ra.D2R; lon = lon_d * ra.D2R

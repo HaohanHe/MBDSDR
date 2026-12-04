@@ -99,7 +99,7 @@ def test_default_visible_satellites_make_zero_network_calls(monkeypatch):
 
     with _NetworkGuard(monkeypatch) as guard:
         result = compute_visible_satellite_count(
-            39.9, 116.4, min_elevation=0.0, timestamp=1_700_000_000.0)
+            10.0, 20.0, min_elevation=0.0, timestamp=1_700_000_000.0)
     assert guard.hits == []
     assert result["unavailable"] is True
     assert result["network_used"] is False

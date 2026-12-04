@@ -37,7 +37,7 @@ from desktop.rf_sky_view import (  # noqa: E402
 def _new_view(size: int = 600) -> RFSkyView:
     v = RFSkyView()
     v.resize(size, size)
-    v._observer = {"lat": 40.0, "lon": 116.0, "alt_m": 0.0}
+    v._observer = {"lat": 40.39417, "lon": 117.575, "alt_m": 0.0}
     return v
 
 
@@ -194,8 +194,8 @@ class TestObserverChip:
         assert format_observer_chip({"lat": "x", "lon": None}) == "未设置"
 
     def test_north_east_with_alt(self):
-        txt = format_observer_chip({"lat": 40.0, "lon": 116.0, "alt_m": 50.0})
-        assert txt == "40.00°N 116.00°E 50m"
+        txt = format_observer_chip({"lat": 40.39417, "lon": 117.575, "alt_m": 50.0})
+        assert txt == "40.39°N 117.58°E 50m"
 
     def test_south_west_hemisphere_signs(self):
         txt = format_observer_chip({"lat": -33.5, "lon": -70.25, "alt_m": 0.0})

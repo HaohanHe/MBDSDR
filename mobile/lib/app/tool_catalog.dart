@@ -540,7 +540,13 @@ const List<ToolCatalogEntry> kDesktopToolCatalog = <ToolCatalogEntry>[
   ),
 ];
 
-/// 移动端已实现且与桌面目录同名的集合；由真实 buildRadioTools() 对拍测试。
+/// 与移动端 buildRadioTools() 当前注册工具**同名**的集合，用于在目录里诚实标注
+/// 「已接入」。移动端 15 个工具中 10 个与桌面同名落在本集合；另 5 个为移动端
+/// 专有命名（set_frequency / set_gain / set_sample_rate / get_scan_status /
+/// telescope_setup_guide），语义与桌面同类工具（tune_frequency 等）不一一对齐，
+/// 不在目录里冒充对齐。
+/// 同步性由 test/ai_tools_real_link_test.dart 的 tool-count-sync 断言钉死
+/// （本集合 == buildRadioTools 输出名 ∩ 桌面目录名）。
 const Set<String> kMobileImplementedToolNames = <String>{
   'set_mode',
   'start_recording',
@@ -561,4 +567,5 @@ const Set<String> kMobileOnlyToolNames = <String>{
   'set_gain',
   'set_sample_rate',
   'get_scan_status',
+  'telescope_setup_guide',
 };

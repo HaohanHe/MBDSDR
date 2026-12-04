@@ -15,6 +15,8 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.lines import Line2D
 
+from observer_site import load_observer_site
+
 # 中文字体（Windows 自带，避免图上全是方框）
 for _p in (r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\msyhbd.ttc",
            r"C:\Windows\Fonts\simhei.ttf"):
@@ -24,7 +26,7 @@ for _p in (r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\msyhbd.ttc",
         break
 plt.rcParams["axes.unicode_minus"] = False
 
-ME = (43.774156, 125.397813)
+ME = None
 
 KIND = [  # (key, 中文名, 颜色, 点大小)
     ("crane", "塔吊/起重机", "#ff4444", 240),
@@ -81,6 +83,9 @@ def main():
     ap.add_argument("--json", action="store_true",
                     help="输出机器可读 JSON（stdout 纯 JSON，无表格；图照常出）")
     a = ap.parse_args()
+    global ME
+    lat, lon, _ = load_observer_site()
+    ME = (lat, lon)
 
     if not os.path.exists(a.infile):
         raise SystemExit(f"[err] 输入不存在: {a.infile}（Overpass 查询结果 JSON，"
@@ -140,7 +145,7 @@ def main():
     ax.set_yticks([500, 1000, 1500, 2000, 2500, 3000])
     ax.set_yticklabels(["500m", "1km", "1.5km", "2km", "2.5km", "3km"],
                        color="#9aa3b2", fontsize=8)
-    ax.set_title("周边设施方位图 · 中心=你的位置（长春 43.7742N 125.3978E）\n"
+    ax.set_title("周边设施方位图 · 中心=你的位置（环境变量站址）\n"
                  "方位为真北基准，磁罗盘失效时用这张图对照寻星",
                  color="#e6e8ee", pad=18)
     ax.tick_params(colors="#9aa3b2")

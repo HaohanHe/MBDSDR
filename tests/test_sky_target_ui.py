@@ -101,6 +101,83 @@ def test_open_empty_search_real_candidates_mouse_card_and_one_goto(view):
     assert get_time_engine().now_unix() == UTC.timestamp()
 
 
+def test_target_recommendations_follow_full_profile_and_invalidate_old_snapshot(
+    view, monkeypatch,
+):
+    from desktop import sky_target_candidates
+
+    original = sky_target_candidates.build_target_results
+    calls = []
+
+    def observed(*args, **kwargs):
+        calls.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(sky_target_candidates, "build_target_results", observed)
+    view.reveal_search()
+    assert calls[-1]["dso_catalog"] is None
+    old_rows = list(view._search_results)
+    picked = QSignalSpy(view.body_picked)
+    located = QSignalSpy(view.goto_requested)
+    view.set_dso_profile("full")
+    QTest.keyClick(view._search_edit, Qt.Key_Return)
+    assert picked.count() == located.count() == 0
+    assert view._search_results == []
+    assert "已失效" in view._target_header.toPlainText()
+    QTest.keyClick(view._search_edit, Qt.Key_F5)
+    catalog = view._dso_catalog()
+    assert calls[-1]["dso_catalog"] is catalog
+    expected = original(JD, 0.0, 0.0, dso_catalog=catalog, planet_labels={
+        key: str(style["zh"]) for key, style in _PLANET_STYLE.items()
+    })
+    assert view._search_results == expected.rows
+    assert view._search_results != old_rows
+    QTest.keyClick(view._search_edit, Qt.Key_Return)
+    assert picked.count() == located.count() == 1
+    view.reveal_search()
+    full_rows = list(view._search_results)
+    view.set_dso_profile("builtin")
+    QTest.keyClick(view._search_edit, Qt.Key_Return)
+    assert picked.count() == located.count() == 1
+    assert view._search_results == []
+    assert "已失效" in view._target_header.toPlainText()
+    QTest.keyClick(view._search_edit, Qt.Key_F5)
+    assert calls[-1]["dso_catalog"] is None
+    assert view._search_results == old_rows != full_rows
+
+
+def test_full_profile_load_failure_keeps_selectable_planet_receipt(view, monkeypatch):
+    def unavailable():
+        raise OSError("isolated full catalog unavailable")
+
+    view.set_dso_profile("full")
+    monkeypatch.setattr(view, "_dso_catalog", unavailable)
+    view.reveal_search()
+    assert view._search_results
+    assert {r["kind"] for r in view._search_results} == {"planet"}
+    header = view._target_header.toPlainText()
+    assert "部分来源失败" in header
+    assert "OSError" in header
+    assert "isolated full catalog unavailable" in header
+    picked = QSignalSpy(view.body_picked)
+    located = QSignalSpy(view.goto_requested)
+    QTest.keyClick(view._search_edit, Qt.Key_Return)
+    assert picked.count() == located.count() == 1
+
+
+def test_full_profile_without_site_does_not_load_catalog(view, monkeypatch):
+    def forbidden():
+        pytest.fail("Missing site must be rejected before loading the full catalog")
+
+    view.set_observer(None, None)
+    view.set_dso_profile("full")
+    monkeypatch.setattr(view, "_dso_catalog", forbidden)
+    view.reveal_search()
+    assert view._search_results == []
+    assert "观测地点未设置或无效" in view._target_header.toPlainText()
+    assert CAVEAT in view._target_header.toPlainText()
+
+
 @pytest.mark.parametrize("enter", [Qt.Key_Return, Qt.Key_Enter])
 def test_clear_query_shows_labeled_snapshot_keyboard_selects_real_dso(view, enter):
     view.reveal_search()

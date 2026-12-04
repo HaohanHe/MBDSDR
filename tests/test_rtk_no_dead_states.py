@@ -23,7 +23,7 @@ from mbdsdr_ai.rtk_solver import RTKFloatSolver, RTKInput, RTKObs  # noqa: E402
 
 
 def _make_input():
-    lat, lon, h = math.radians(39.9), math.radians(116.4), 50.0
+    lat, lon, h = math.radians(10.0), math.radians(20.0), 50.0
     base_ecef = np.array(CoordinateConverter.llh_to_ecef_m(lat, lon, h))
     rover_ecef = np.array(CoordinateConverter.llh_to_ecef_m(
         lat + 0.001, lon, h))

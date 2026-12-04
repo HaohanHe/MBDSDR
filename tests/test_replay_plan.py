@@ -39,7 +39,7 @@ def _rec(**over):
         started_utc=T0.isoformat(),
         ended_utc=(T0 + timedelta(seconds=2)).isoformat(),
         time={"source": "gnss", "time_source": "nmea"},
-        site={"source": "gnss", "lat_deg": 43.7, "lon_deg": 126.6,
+        site={"source": "gnss", "lat_deg": 10.0, "lon_deg": 20.0,
               "alt_m": None},
         device={"driver": "rtlsdr", "name": "RTL-SDR #0"},
         tuning={"center_freq_hz": 100_100_000.0,

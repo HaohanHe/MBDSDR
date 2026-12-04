@@ -30,7 +30,9 @@ from datetime import datetime, timedelta, timezone
 
 from skyfield.api import load, EarthSatellite, Topos, utc
 
-LAT, LON, ALT = 43.774156, 125.397813, 230.8      # GNSS 实测站址（长春）
+from observer_site import load_observer_site
+
+LAT = LON = ALT = None
 RTL = r"C:\rtl-sdr\bin\rtl_sdr.exe"
 OUTDIR = "."
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -175,6 +177,8 @@ def main():
     ap.add_argument("--dry", action="store_true", help="只算时刻不录")
     ap.add_argument("--out", help="输出前缀")
     a = ap.parse_args()
+    global LAT, LON, ALT
+    LAT, LON, ALT = load_observer_site()
 
     # SIGTERM/SIGBREAK 一律走清理路径（录音中断也要写 meta）
     signal.signal(signal.SIGTERM, _on_signal)

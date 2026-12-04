@@ -22,8 +22,18 @@ class TaskTemplate {
   });
 }
 
+const String telescopeSetupGuideDraft =
+    '请用 telescope_setup_guide 教我当前一步：我要把手机架上望远镜。'
+    '当前阶段先按 prepare，目标与真实视场未知时不要编造；'
+    '只给一个动作和做完会看到什么。（阶段、目标、视场可按我的实际需要修改。）';
+
 /// 内置中性模板清单。顺序即入口顺序。
 List<TaskTemplate> builtinTaskTemplates() => <TaskTemplate>[
+      TaskTemplate(
+        title: '手机架望远镜',
+        hint: '只读指导当前一步，不连接或转动硬件',
+        buildDraft: () => telescopeSetupGuideDraft,
+      ),
       TaskTemplate(
         title: '扫频找信号',
         hint: '从起始频率步进扫描，发现强信号点',

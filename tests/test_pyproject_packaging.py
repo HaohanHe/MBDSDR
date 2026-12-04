@@ -92,6 +92,14 @@ def _version() -> str:
     return (PKG_DIR / "VERSION").read_text(encoding="utf-8").strip()
 
 
+def test_mcp_entrypoints_and_root_module_are_packaged():
+    """控制器与全量 MCP 是两个入口；根 stdio 模块必须进入安装产物。"""
+    meta = _meta()
+    assert meta["project"]["scripts"]["mbdsdr-ai"] == "mbdsdr_ai.core.cli:main"
+    assert meta["project"]["scripts"]["mbdsdr-mcp"] == "mbdsdr_ai_mcp_server:main"
+    assert "mbdsdr_ai_mcp_server" in meta["tool"]["setuptools"]["py-modules"]
+
+
 def test_metadata_present():
     meta = _meta()["project"]
     assert meta["name"] == "mbdsdr-ai"

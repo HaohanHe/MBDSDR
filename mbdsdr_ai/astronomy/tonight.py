@@ -13,6 +13,7 @@
 
 * ``sky``    ：云量决定的「能不能看见天」；
 * ``aurora`` ：Kp 与地磁纬度决定的「极光大概看不看得到」；
+* ``astro``  ：7Timer 逐 3 小时的视宁度/透明度数值预报；
 * ``verdict``：只说云量这一件已经被证实的事。
 
 两条边界必须写在返回里，不能只写在文档里：
@@ -20,6 +21,8 @@
 1. 云量取的是**采集时刻的实况**，不是整夜预报。后半夜转云本模块不知道。
 2. 极光只用 Kp + 地磁纬度的经验门槛粗判，**不是极光椭圆模型**；
    真实可见性还取决于 Bz、太阳风速度与本地云量。
+3. 视宁度/透明度是数值预报分档，不是实测；没有经过跨源校准的权重，
+   因此不并入观星指数。
 
 数据口径
 --------
@@ -51,11 +54,22 @@ __all__ = [
 #: 判定结果 schema。快照契约改字段时同步加一。
 #: v2：新增 ``meteor_showers``（观测日期 → 处于活动期的流星雨）。
 #: v3：新增 ``index``（云量 + 月光的综合观星指数，见 :func:`stargazing_index`）。
-TONIGHT_SCHEMA = 3
+#: v4：新增独立 ``astro``（7Timer 逐 3 小时视宁度/透明度预报，不进指数）。
+TONIGHT_SCHEMA = 4
 
 #: 云量分档上限（百分比）。以下两档为「大体可用 / 有云缝」。
 CLOUD_GOOD_MAX_PCT = 20.0
 CLOUD_FAIR_MAX_PCT = 60.0
+
+#: 7Timer ASTRO 官方 1–8 档。视宁度越小越好；透明度只报数值与单位。
+SEEING_LABELS = {
+    1: "<0.5″", 2: "0.5–0.75″", 3: "0.75–1″", 4: "1–1.25″",
+    5: "1.25–1.5″", 6: "1.5–2″", 7: "2–2.5″", 8: ">2.5″",
+}
+TRANSPARENCY_LABELS = {
+    1: "<0.3", 2: "0.3–0.4", 3: "0.4–0.5", 4: "0.5–0.6",
+    5: "0.6–0.7", 6: "0.7–0.85", 7: "0.85–1", 8: ">1",
+}
 
 #: 偶极磁北极（一阶近似）。只服务极光粗判，不用于地磁台站计算。
 MAGNETIC_NORTH_LAT_DEG = 80.65
@@ -93,7 +107,7 @@ def kp_needed_for_mlat(mlat_deg: float) -> float:
 
     返回值是连续量（两档之间线性插值），便于给「差多少」而不是只给
     一个粗糙的「能/不能」。高纬端截断到 Kp=0（Kp 不能为负）；低纬端
-    按表的斜率**外推**而不是截断到 9——否则北京（磁纬约 30°）会被
+    按表的斜率**外推**而不是截断到 9——否则低磁纬地区（约 30°）会被
     算成「Kp=9 刚好够」，这正是本模块要避免的假阳性。
     """
     mlat = float(mlat_deg)
@@ -273,6 +287,132 @@ def _assess_showers(at: Optional[datetime]) -> Dict[str, Any]:
     return base
 
 
+def _utc_datetime(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        result = value
+    elif isinstance(value, str) and value:
+        try:
+            result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if result.tzinfo is None:
+        result = result.replace(tzinfo=timezone.utc)
+    return result.astimezone(timezone.utc)
+
+
+def _astro_stored_category(value: Any, labels: Dict[int, str]) -> Optional[int]:
+    if (not isinstance(value, bool) and isinstance(value, int)
+            and value in labels):
+        return value
+    return None
+
+
+def _astro_metric(category: Any, labels: Dict[int, str], name: str,
+                  direction: str) -> Dict[str, Any]:
+    category = _astro_stored_category(category, labels)
+    label = labels.get(category, "") if category is not None else ""
+    return {
+        "known": category is not None,
+        "category": category,
+        "label": label,
+        "text": f"{name} {label}（{direction}）" if category is not None
+        else f"{name}未取到",
+    }
+
+
+def _assess_astro(sample: Dict[str, Any],
+                  reference_at: Optional[datetime]) -> Dict[str, Any]:
+    """7Timer 逐 3 小时分档预报；只展示，不参与经验观星指数。"""
+    base: Dict[str, Any] = {
+        "known": False,
+        "at": "",
+        "init": "",
+        "interval_hours": 3,
+        "source": str(sample.get("source") or ""),
+        "url": str(sample.get("url") or ""),
+        "seeing": _astro_metric(None, SEEING_LABELS, "视宁度", "越小越好"),
+        "transparency": _astro_metric(None, TRANSPARENCY_LABELS,
+                                      "透明度", "单位：星等/大气质量"),
+        "forecast": [],
+        "scales": {"seeing": dict(SEEING_LABELS),
+                   "transparency": dict(TRANSPARENCY_LABELS)},
+        "text": "",
+        "reason": "",
+        "note": "7Timer ASTRO 数值天气预报，逐 3 小时；不是实测，仅非商业使用。",
+    }
+    if not sample:
+        base["reason"] = "没有环境快照，不猜视宁度/透明度"
+        return base
+    if sample.get("error"):
+        base["reason"] = str(sample["error"])
+        return base
+    measurements = sample.get("measurements") or {}
+    try:
+        interval = float(measurements.get("interval_hours"))
+    except (TypeError, ValueError):
+        base["reason"] = "7Timer 快照缺预报间隔"
+        return base
+    if not math.isfinite(interval) or interval <= 0.0 or interval > 24.0:
+        base["reason"] = "7Timer 预报间隔非法"
+        return base
+    rows = measurements.get("forecast")
+    if not isinstance(rows, list):
+        base["reason"] = "7Timer 快照没有逐时预报"
+        return base
+    forecast = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        at = _utc_datetime(row.get("at"))
+        if at is None:
+            continue
+        forecast.append({
+            "at": at,
+            "seeing": _astro_stored_category(row.get("seeing"), SEEING_LABELS),
+            "transparency": _astro_stored_category(
+                row.get("transparency"), TRANSPARENCY_LABELS),
+        })
+    forecast.sort(key=lambda item: item["at"])
+    if not forecast:
+        base["reason"] = "7Timer 快照没有可用预报时刻"
+        return base
+    reference = _utc_datetime(reference_at)
+    if reference is None:
+        base["reason"] = "缺少参照时刻，不挑当前预报档"
+        return base
+    margin = interval * 3600.0
+    if (reference.timestamp() < forecast[0]["at"].timestamp() - margin
+            or reference.timestamp() > forecast[-1]["at"].timestamp() + margin):
+        base["reason"] = "参照时刻超出 7Timer 预报范围"
+        return base
+    nearest = min(forecast, key=lambda item: (
+        abs((item["at"] - reference).total_seconds()), item["at"].timestamp()))
+    seeing = _astro_metric(nearest["seeing"], SEEING_LABELS,
+                           "视宁度", "越小越好")
+    transparency = _astro_metric(nearest["transparency"], TRANSPARENCY_LABELS,
+                                 "透明度", "单位：星等/大气质量")
+    upcoming = [
+        {"at": item["at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
+         "seeing": item["seeing"], "transparency": item["transparency"]}
+        for item in forecast if item["at"] >= reference
+    ][:8]
+    base.update({
+        "known": bool(seeing["known"] or transparency["known"]),
+        "at": nearest["at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "init": str(measurements.get("init") or ""),
+        "interval_hours": interval,
+        "seeing": seeing,
+        "transparency": transparency,
+        "forecast": upcoming,
+        "text": "；".join((seeing["text"], transparency["text"])),
+    })
+    if not base["known"]:
+        base["reason"] = "最近预报时段没有可用视宁度/透明度分档"
+    return base
+
+
 #: 综合观星指数的经验结构：云量是「能不能看见」的乘法门，月光最多扣 35%。
 #: **不是任何外部产品的算法**，是本项目按「云挡不挡得住」>「月光冲不冲淡
 #: 暗弱天体」的常识定的。
@@ -402,6 +542,7 @@ def assess_tonight(snapshot: Optional[Dict[str, Any]],
         "云量取的是采集时刻的实况，不是整夜预报；后半夜转云本模块不知道。",
         "极光判断只用 Kp 与地磁纬度的经验门槛，不是极光椭圆模型。",
         "月光只按采样时刻算，不覆盖整夜；月亮可能后半夜升起或落下。",
+        "视宁度/透明度是 7Timer ASTRO 逐 3 小时数值预报，不是实测，也不进观星指数。",
         "流星雨只给活动期与峰值 ZHR，不给「今晚每小时几颗」；按 UTC 日期判定。",
     ]
     if not snapshot:
@@ -415,6 +556,7 @@ def assess_tonight(snapshot: Optional[Dict[str, Any]],
             "aurora": {"known": False, "chance": "unknown", "kp": None,
                        "reason": "没有环境快照，不猜极光"},
             "moon": moon_assessed,
+            "astro": _assess_astro({}, at),
             "index": stargazing_index(sky, moon_assessed),
             "meteor_showers": _assess_showers(at),
             "notes": notes,
@@ -427,6 +569,8 @@ def assess_tonight(snapshot: Optional[Dict[str, Any]],
     sky = _assess_sky(_sample(snapshot, "weather"))
     aurora = _assess_aurora(_sample(snapshot, "kp"), lat, lon)
     moon_assessed = _assess_moon(moon)
+    astro = _assess_astro(_sample(snapshot, "astro"),
+                          at or _utc_datetime(snapshot.get("taken_at")))
 
     if sky["known"]:
         verdict = sky["text"]
@@ -441,6 +585,7 @@ def assess_tonight(snapshot: Optional[Dict[str, Any]],
         "sky": sky,
         "aurora": aurora,
         "moon": moon_assessed,
+        "astro": astro,
         "index": stargazing_index(sky, moon_assessed),
         "meteor_showers": _assess_showers(at),
         "notes": notes,
@@ -491,6 +636,14 @@ def format_tonight_section(report: Dict[str, Any]) -> str:
                      f"（采样 {when}，来源 {moon.get('source')}）")
     elif moon.get("reason"):
         lines.append("- 月光：" + str(moon["reason"]))
+
+    astro = report.get("astro") or {}
+    if astro.get("known"):
+        lines.append(f"- 视宁度/透明度：{astro.get('text')}"
+                     f"（预报 {astro.get('at') or '时刻缺失'}，"
+                     f"来源 {astro.get('source') or ''} {astro.get('url') or ''}）")
+    elif astro.get("reason"):
+        lines.append("- 视宁度/透明度：未取到（" + str(astro["reason"]) + "）")
 
     showers = report.get("meteor_showers") or {}
     if showers.get("known"):

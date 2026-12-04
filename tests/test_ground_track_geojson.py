@@ -3,7 +3,7 @@
 
 钉三件事：
 1. **坐标序**是 ``[lon, lat]``（RFC 7946），不是 ``[lat, lon]``——
-   反了在 QGIS 里会把北京画到南极附近；
+   反了在 QGIS 里会把错误站址画到南极附近；
 2. **日界线切段**：每段一条 LineString，不出现 |Δlon| > 180 的假线；
 3. **字段齐全**：`role/source/ellipsoid/unit/window_minutes/step_s`
    都在 properties 里，QGIS 属性表能直接核对口径。

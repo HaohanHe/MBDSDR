@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""工具面单一事实源守卫（Task 33/34/61）。
+"""工具面单一事实源守卫（Task 33/34/61 / P1-07）。
 
-四方口径：
+五方口径：
 
   * registry（``ToolRegistry``，模型可见工具的唯一注册源）；
   * 能力目录（``desktop/capability_catalog.py`` 的
@@ -122,6 +122,33 @@ def test_mapping_entries_have_no_stale_or_missing_targets(diff):
 # ---------------------------------------------------------------------------
 # 巡检脚本（Task 61）
 # ---------------------------------------------------------------------------
+def test_full_ai_mcp_mirrors_registry_exactly(registry):
+    """全量 MCP 与控制器子集分开对账，不允许任何未登记差。"""
+    report = audit.build_report(registry)
+    assert report["counts"]["ai_mcp"] == report["counts"]["registry"]
+    assert report["ai_mcp"] == {
+        "missing_in_ai_mcp": [],
+        "extra_in_ai_mcp": [],
+        "clean": True,
+    }
+    assert report["ok"] is True
+
+
+def test_full_ai_mcp_drift_fails_and_lists_names(registry, monkeypatch, capsys):
+    """反证：镜像少一个工具必须退出 1，控制器子集白名单不能掩盖它。"""
+    names = [tool["name"] for tool in registry.list_tools()]
+    monkeypatch.setattr(audit, "ai_mcp_tool_names", lambda _reg: names[1:])
+    report = audit.build_report(registry)
+    assert report["ok"] is False
+    assert report["ai_mcp"]["missing_in_ai_mcp"] == [names[0]]
+    assert report["ai_mcp"]["clean"] is False
+    assert report["mcp"]["clean"] is True
+    audit._print_human(report)
+    out = capsys.readouterr().out
+    assert "registry 有、全量 AI MCP 缺" in out
+    assert names[0] in out
+
+
 def test_audit_script_reports_clean(registry, capsys):
     assert audit.main([]) == 0
     out = capsys.readouterr().out

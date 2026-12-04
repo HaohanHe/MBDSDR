@@ -45,9 +45,9 @@ from .errors import (
 from ..sdr_link_supervisor import (
     SdrLinkSupervisor,
     DEFAULT_BASE_DELAY_S,
-    DEFAULT_MAX_ATTEMPTS,
     DEFAULT_MAX_DELAY_S,
 )
+from ..reconnection import DEFAULT_MAX_ATTEMPTS
 from ..modes_defaults import check_bandwidth
 
 logger = logging.getLogger(__name__)
@@ -72,8 +72,8 @@ AUDIO_FS = 48_000.0
 # 逐块记录会把时间轴刷爆；间隔内的命中聚合进下一次事件（count 累加）。
 DECODE_HIT_MIN_INTERVAL_S = 1.0
 
-# Task 78：SDR 常驻自动重连的 opt-in 开关。
-# 环境变量优先于配置文件键；两者都没设 = 关闭（默认），绝不自动打开设备。
+# SDR 常驻自动重连默认开启；环境变量与配置文件仍可显式关闭。
+# 默认策略只在首次连接成功后挂载，未连接时不会自发扫描或打开设备。
 SDR_AUTORECONNECT_ENV = "MBDSDR_SDR_AUTORECONNECT"
 SDR_AUTORECONNECT_KEY = "sdr_autoreconnect"
 SDR_RECONNECT_MAX_ATTEMPTS_KEY = "sdr_reconnect_max_attempts"
@@ -150,7 +150,7 @@ def _decode_message_is_hit(message: Any) -> bool:
 
 
 def read_sdr_autoreconnect_setting(config_dir: Optional[str] = None):
-    """读取 SDR 自动重连 opt-in 开关，返回 ``(enabled, source)``。
+    """读取 SDR 自动重连开关，返回 ``(enabled, source)``。
 
     **优先级（不合并；环境变量绝对优先）**：
 
@@ -160,7 +160,7 @@ def read_sdr_autoreconnect_setting(config_dir: Optional[str] = None):
     2. 配置文件键 ``sdr_autoreconnect``：读 ``<config_dir>/config.json``，
        ``config_dir`` 缺省时读 ``~/.mbdsdr/config.json``——与
        :class:`mbdsdr_ai.config.ConfigStore` 同一份文件。只读，不创建文件。
-    3. 两者都没有 → ``(False, "default")``。
+    3. 两者都没有 → ``(True, "default")``，保持设备常在线。
 
     ``source`` ∈ ``"env"`` / ``"config"`` / ``"default"``，供状态快照标明
     「这个开关是谁定的」，不把配置来源藏起来。
@@ -174,17 +174,17 @@ def read_sdr_autoreconnect_setting(config_dir: Optional[str] = None):
         path = (os.path.join(os.path.expanduser(str(config_dir)), "config.json")
                 if config_dir else os.path.expanduser(CONFIG_PATH))
         data = ConfigStore(path).read()
-    except Exception as e:  # 配置不可读按关闭处理，绝不因此打开设备
-        logger.debug("读取 SDR 自动重连配置失败，按关闭处理: %s", e)
-        return False, "default"
+    except Exception as e:  # 配置不可读时沿用默认开启，绝不因此放弃常在线
+        logger.debug("读取 SDR 自动重连配置失败，按默认开启处理: %s", e)
+        return True, "default"
     if SDR_AUTORECONNECT_KEY in data:
         ok = _parse_autoreconnect_value(data[SDR_AUTORECONNECT_KEY])
         return (ok is True, "config")
-    return False, "default"
+    return True, "default"
 
 
 def read_sdr_reconnect_policy(config_dir: Optional[str] = None) -> dict:
-    """桌面/内核共用的有界恢复策略：opt-in + 最大连续尝试次数。
+    """桌面/内核共用的有界恢复策略：默认开启 + 最大连续尝试次数。
 
     开关沿用 :func:`read_sdr_autoreconnect_setting` 的 env > config 优先级；
     次数从同一 ``config.json`` 读取，非法/越界回退到
@@ -621,9 +621,9 @@ class SDRController:
         self.last_read_reason: Optional[Dict[str, Any]] = None
         # 最近一次 connect 的入口标识：自动重连复用它，不另造一套连接逻辑。
         self._last_device_id: str = ""
-        # 显式启用的 SDR 常驻重连监督器；默认 None（不自动连任何硬件）。
+        # 显式启用的 SDR 常驻重连监督器；默认 None，首次连接成功后才挂载。
         self._sdr_supervisor: Optional[SdrLinkSupervisor] = None
-        # Task 78：opt-in 开关来源（env/config/default）与显式关闭抑制位。
+        # 自动恢复开关来源（env/config/default）与显式关闭抑制位。
         # 用户显式 disable 之后，同进程内不再被 connect 成功自动拉起。
         self._sdr_autoreconnect_source = "default"
         self._sdr_autoreconnect_suppressed = False
@@ -903,7 +903,7 @@ class SDRController:
         with self._connection_state_lock:
             if connection_generation != self._connection_generation:
                 # 用户在 open/初始化期间显式断开：迟到的句柄必须关闭，
-                # 不能重新安装为当前 backend，也不能触发自动重连 opt-in。
+                # 不能重新安装为当前 backend，也不能触发自动重连。
                 try:
                     opened.disconnect()
                 except Exception as e:  # pragma: no cover - 防御
@@ -986,11 +986,11 @@ class SDRController:
         return self._connected
 
     # ==================================================================
-    # SDR 常驻重连（Task 75；默认禁用，必须显式启用）
-    # Task 78：opt-in 开关（环境变量 > 配置文件键）只在首次连接成功后生效
+    # SDR 常驻重连（Task 75；默认开启，显式关闭后抑制）
+    # 开关（环境变量 > 配置文件键）只在首次连接成功后生效
     # ==================================================================
     def _maybe_opt_in_sdr_autoreconnect(self) -> None:
-        """首次连接成功后的 opt-in 挂载（Task 78）。
+        """首次连接成功后的默认挂载（Task 78）。
 
         只在「开关为开 + 已知要重连哪台设备 + 未被用户显式关闭」时启用；
         **不启动线程**（默认零后台线程），由 :meth:`sdr_reconnect_tick` 驱动。
@@ -1005,19 +1005,23 @@ class SDRController:
             # 若监督器已因连续失败停下，则允许本次成功连接重新挂载。
             if snap.get("enabled") and not snap.get("stopped_reason"):
                 return
-        enabled, source = read_sdr_autoreconnect_setting(self._config_dir)
-        self._sdr_autoreconnect_source = source
-        if not enabled:
+        policy = read_sdr_reconnect_policy(self._config_dir)
+        self._sdr_autoreconnect_source = str(policy.get("source") or "default")
+        if not policy.get("enabled"):
             return
         try:
             self.enable_sdr_autoreconnect(
-                self._last_device_id, start_thread=False, source=source)
+                self._last_device_id,
+                start_thread=False,
+                source=self._sdr_autoreconnect_source,
+                max_attempts=int(policy.get("max_attempts", DEFAULT_MAX_ATTEMPTS)),
+            )
         except SDRUserError as e:
             # 没有设备标识就不猜；连接成功却拿不到标识属状态异常，留痕即可。
             logger.warning("SDR 自动重连未启用: %s", e)
         else:
             logger.info("SDR 自动重连已启用（来源 %s，设备 %s；显式 tick 驱动）",
-                        source, self._last_device_id)
+                        self._sdr_autoreconnect_source, self._last_device_id)
 
     def enable_sdr_autoreconnect(
         self,
@@ -1036,7 +1040,7 @@ class SDRController:
         从未连接过则拒绝启用（不猜设备）。
 
         ``start_thread=True`` 时用监督器的线程模式自动 tick；传 False 则
-        只置为启用，由调用方自行 ``tick``（Task 78 的自动 opt-in 走这条）。
+        只置为启用，由调用方自行 ``tick``（首次连接成功后的自动挂载走这条）。
 
         ``source`` 只用于状态快照标明开关来源（``env`` / ``config`` /
         ``manual``），不影响行为。
@@ -1081,7 +1085,7 @@ class SDRController:
         """显式关闭 SDR 常驻重连（立即唤醒并停止线程），返回状态。
 
         置抑制位：同进程内后续 connect 成功也不会再自动拉起监督器，
-        用户显式关闭的意图必须压过 opt-in 开关。
+        用户显式关闭的意图必须压过默认开启开关。
         """
         self._sdr_autoreconnect_suppressed = True
         supervisor = self._sdr_supervisor
@@ -1092,7 +1096,7 @@ class SDRController:
     def sdr_reconnect_status(self) -> dict:
         """当前重连状态；未启用过时返回完整空态（enabled=False）。
 
-        ``source`` 标明 opt-in 开关来源：``env`` / ``config`` / ``default``
+        ``source`` 标明开关来源：``env`` / ``config`` / ``default``
         （未开启且无配置）/ ``manual``（调用方显式 enable）。
         """
         source = self._sdr_autoreconnect_source

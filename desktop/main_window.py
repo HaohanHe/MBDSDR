@@ -20,6 +20,15 @@ from typing import Optional, Dict
 from PySide6.QtCore import QRect
 import shiboken6
 
+try:
+    from desktop.window_geometry import make_window_state
+    from desktop.window_geometry import reconcile_window_geometry
+    from desktop.window_geometry import restore_window_geometry
+except ImportError:  # 脚本上下文（python desktop/main.py）
+    from window_geometry import make_window_state
+    from window_geometry import reconcile_window_geometry
+    from window_geometry import restore_window_geometry
+
 logger = logging.getLogger(__name__)
 
 # `main_window`（main.py 的裸导入）与 `desktop.main_window`（测试/工具的包式导入）
@@ -495,6 +504,13 @@ def _stargazing_chip_text(payload) -> "tuple[str, str]":
         reason = str(payload.get("reason") or "取数失败")
         return ("观星指数 未知", f"未给指数：{reason}")
     index = payload.get("index") or {}
+    astro = payload.get("astro") or {}
+    astro_tip = ""
+    if astro.get("known"):
+        astro_tip = (f"\n视宁度/透明度：{astro.get('text')}"
+                     f"（7Timer 预报 {astro.get('at') or '时刻缺失'}，非实测）")
+    elif astro.get("reason"):
+        astro_tip = f"\n视宁度/透明度未取到：{astro['reason']}"
     note = str(payload.get("note") or "")
     taken = str(payload.get("taken_at") or "")
     station = payload.get("station") or {}
@@ -514,7 +530,7 @@ def _stargazing_chip_text(payload) -> "tuple[str, str]":
                   "只代表采样时刻；点一下重新取数。")
     if not index.get("known"):
         reason = str(index.get("reason") or "缺少云量实况")
-        text = f"观星指数 未知\n原因：{reason}"
+        text = f"观星指数 未知\n原因：{reason}" + astro_tip
         if footer:
             text += "\n" + " · ".join(footer)
         return ("观星指数 未知", text)
@@ -524,6 +540,7 @@ def _stargazing_chip_text(payload) -> "tuple[str, str]":
     text = f"观星指数 {score:g}/100（{level}）"
     if detail:
         text += f"\n{detail}"
+    text += astro_tip
     if footer:
         text += "\n" + " · ".join(footer)
     return (f"观星指数 {score:g}/100 {level}", text)
@@ -859,6 +876,7 @@ class _TonightIndexWorker(QThread):
             self.finished_payload.emit({
                 "ok": True,
                 "index": report.get("index") or {},
+                "astro": report.get("astro") or {},
                 "note": note,
                 "station": {"lat": self._lat, "lon": self._lon},
                 "taken_at": (snap or {}).get("taken_at", ""),
@@ -1626,6 +1644,11 @@ class MainWindow(QMainWindow):
             _t.start()
             self._startup_timers.append(_t)
 
+        #: 远程只读天空缓存：只在 GUI 线程写，HTTP 线程持锁读副本。
+        self._remote_sky_lock = threading.Lock()
+        self._remote_sky_cache = {"ok": False, "error": "not_ready"}
+        self._remote_sky_captured_mono = None
+
         # 单帧定时器：天空刷新与卫星跟踪读同一拍，不再各起一个定时器。
         # 两个视图的原有频率由 _on_frame_tick 里的不同节流表达：
         # 跟踪 = 每帧（500 ms），天空 = 每 10 帧（5 s）。
@@ -1867,6 +1890,14 @@ class MainWindow(QMainWindow):
         export_spatial_action.triggered.connect(self._export_spatial_bundle_dialog)
         file_menu.addAction(export_spatial_action)
 
+        export_observation_action = QAction("导出观测档案...", self)
+        export_observation_action.setToolTip(
+            "把已有观测档案导出为 JSON 或 CSV；保留来源、证据强度与产物清单")
+        self._bind_shortcut(export_observation_action, "file.export_observation")
+        export_observation_action.triggered.connect(
+            self._export_observation_archive_dialog)
+        file_menu.addAction(export_observation_action)
+
         # M2.1b：多设备网关（手机镜头/目镜/手持 + 头显配对）。只读端点，
         # 不提供写硬件；默认回环，局域网地址需用户显式选择。
         device_gateway_action = QAction("多设备网关（配对）...", self)
@@ -2028,6 +2059,20 @@ class MainWindow(QMainWindow):
         sat_tle_action = QAction("更新卫星 TLE (Celestrak)", self)
         sat_tle_action.triggered.connect(self._on_update_sat_tle)
         tools_menu.addAction(sat_tle_action)
+
+        tour_action = QAction("JSON 天空导览...", self)
+        tour_action.setToolTip(
+            "载入 mbdsdr.sky-tour/1 JSON，按步骤播放天空视角与模拟时间")
+        self._bind_shortcut(tour_action, "tools.sky_tour")
+        tour_action.triggered.connect(self._open_sky_tour_dialog)
+        tools_menu.addAction(tour_action)
+
+        pointing_action = QAction("望远镜指向闭环...", self)
+        pointing_action.setToolTip(
+            "云台粗指向 → 赤道仪精调 → 图像残差验证；两次动作均需人工确认")
+        self._bind_shortcut(pointing_action, "tools.pointing")
+        pointing_action.triggered.connect(self._open_pointing_dialog)
+        tools_menu.addAction(pointing_action)
 
         tools_menu.addSeparator()
 
@@ -3466,7 +3511,7 @@ class MainWindow(QMainWindow):
         grid = QGridLayout(grid_host)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(3)
-        # 开关语义用"亮=开 / 暗=关"，不用整块填色：11 颗里绝大多数默认
+        # 开关语义用"亮=开 / 暗=关"，不用整块填色：12 颗里绝大多数默认
         # 开启，全填成蓝会在夜空右上角糊一块蓝色砖头。关闭态把图标压到
         # 30% 不透明度，一眼就能看出哪些层被关掉了。
         _btn_css = (
@@ -3483,6 +3528,7 @@ class MainWindow(QMainWindow):
             ("labels", "A", "星名", "天体标签（星名 / 座名 / 卫星名）"),
             ("constellations", "✧", "星座", "星座连线与座名"),
             ("dso", "◍", "深空", "深空天体（星云 / 星团 / 星系）符号"),
+            ("milkyway", "MW", "银河", "Axel Mellinger 全天银河全景（默认关闭，需署名）"),
             ("atmosphere", "≈", "大气", "大气与地平辉光"),
             ("landscape", "▽", "地景", "地景剪影（固定在地平系，不随时间转）"),
             ("azgrid", "◎", "方位网", "方位网格（等方位射线 + 等高圈）"),
@@ -3504,8 +3550,8 @@ class MainWindow(QMainWindow):
             lb.setFixedSize(84, 26)
             lb.setStyleSheet(_btn_css + "QPushButton { padding: 0; }")
             lb.clicked.connect(lambda _=False, k=key: self._on_layer_btn(k))
-            if i == len(_layer_btns) - 1:
-                # 11 项是奇数：最后一项跨两列居中，右列不留一个空洞。
+            if len(_layer_btns) % 2 and i == len(_layer_btns) - 1:
+                # 奇数项时最后一项跨两列居中，偶数项按两列排满。
                 grid.addWidget(lb, i // 2, 0, 1, 2)
             else:
                 grid.addWidget(lb, i // 2, i % 2)
@@ -3513,6 +3559,20 @@ class MainWindow(QMainWindow):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         _pop_lay.addWidget(grid_host)
+        self._dso_profile_btn = QPushButton(
+            "深空目录：117 · 点击切完整", self._layer_popover)
+        self._dso_profile_btn.setObjectName("planetariumDsoProfile")
+        self._dso_profile_btn.setToolTip(
+            "切换深空数据目录：默认 117 条 Messier/亮 NGC；"
+            "完整 11,608 条 NGC/IC 按 FOV、星等、角径 LOD 绘制")
+        self._dso_profile_btn.setMinimumHeight(24)
+        self._dso_profile_btn.setStyleSheet(
+            "QPushButton { background: transparent; color: rgba(200,210,225,0.72);"
+            " border: 1px solid rgba(255,255,255,0.10); border-radius: 6px;"
+            " font-size: 8.5pt; padding: 2px 6px; }"
+            "QPushButton:hover { background: rgba(255,255,255,0.08); }")
+        self._dso_profile_btn.clicked.connect(self._on_dso_profile_btn)
+        _pop_lay.addWidget(self._dso_profile_btn)
         # 极限星等：**只读**。给数字是为了让"今晚能看多暗"有依据，
         # 不是为了给一个旋钮——detail_gain 是渲染近似，做旋钮就像在调口径。
         self._limit_mag_label = QLabel("极限星等：—", self._layer_popover)
@@ -3577,14 +3637,15 @@ class MainWindow(QMainWindow):
         self._planetarium_tonight_btn.clicked.connect(self._jump_to_tonight)
         strip_lay.addWidget(self._planetarium_tonight_btn, 0, Qt.AlignHCenter)
         # 「观星指数」：把 P1 的「今夜能不能看」抬到画面上，而不是只藏在
-        # AI 工具输出里。点一下按当前站址取云量 + 本地月光算一次；缺测就说
-        # 缺测，不按晴天假设，也不拿别站云量顶替。
+        # AI 工具输出里。点一下按当前站址取云量 + 本地月光算一次；视宁度/
+        # 透明度单独展示 7Timer 预报，不混进经验指数；缺测就说缺测。
         self._planetarium_index_btn = QPushButton("观星指数 —", strip)
         self._planetarium_index_btn.setObjectName("planetariumStargazingIndex")
         self._planetarium_index_btn.setMinimumHeight(30)
         self._planetarium_index_btn.setStyleSheet(_act_css)
         self._planetarium_index_btn.setToolTip(
-            "点一下取本机当前站址的云量与月光，算综合观星指数。")
+            "点一下取本机当前站址的云量、月光与视宁度/透明度预报；"
+            "后两项单独展示，不混进综合观星指数。")
         self._planetarium_index_btn.clicked.connect(
             self._refresh_stargazing_index)
         strip_lay.addWidget(self._planetarium_index_btn, 0, Qt.AlignHCenter)
@@ -4232,6 +4293,18 @@ class MainWindow(QMainWindow):
         if btn.isChecked() != bool(applied):
             btn.setChecked(bool(applied))
 
+    def _on_dso_profile_btn(self) -> None:
+        """深空目录 profile 切换；按钮文案只回显视图状态。"""
+        target = ("builtin" if self.sky_view.dso_profile == "full"
+                  else "full")
+        try:
+            self.sky_view.set_dso_profile(target)
+        except (AttributeError, ValueError):
+            return
+        self._dso_profile_btn.setText(
+            "深空目录：11,608 · 点击回默认" if target == "full"
+            else "深空目录：117 · 点击切完整")
+
     def set_planetarium_waterfall(self, on: bool) -> None:
         """星象仪底部频谱开合（默认关）。
 
@@ -4850,6 +4923,12 @@ class MainWindow(QMainWindow):
                 # 展开都在其后的布局里落地）。在控件自己收到 Resize（几何
                 # 已生效）时补量一次，窗口变宽/变窄都能立刻换成对应形态。
                 self._apply_responsive_chrome()
+        elif etype in (QEvent.ScreenAdded, QEvent.ScreenRemoved,
+                       QEvent.ScreenGeometryChange,
+                       QEvent.DevicePixelRatioChange):
+            # 副屏拔掉/分辨率或 DPR 变化后，Qt 不保证把窗口自动带回可见屏。
+            # 延迟到屏幕列表更新完再收口，避免事件中途读到半新状态。
+            QTimer.singleShot(0, self._reconcile_window_to_screen)
         elif etype == QEvent.MouseButtonPress:
             # 星象仪 AI 回复卡：点卡片任意位置收起（卡上另有 11px 提示）。
             card = getattr(self, "_planetarium_ai_card", None)
@@ -6823,65 +6902,111 @@ class MainWindow(QMainWindow):
     # 窗口坐标：恢复时校验屏幕可见性 + 应用内复位入口（B2）
     # ------------------------------------------------------------------
     @staticmethod
-    def _sanitize_window_pos(x: int, y: int, w: int, h: int) -> tuple:
-        """把恢复的窗口坐标/尺寸夹到实际存在的屏幕上。
+    def _screen_snapshots() -> list:
+        """当前屏幕的逻辑像素可用区与 DPR；供纯几何内核解析。"""
+        out = []
+        for scr in QGuiApplication.screens():
+            try:
+                g = scr.availableGeometry()
+                out.append({
+                    "name": scr.name(), "x": g.x(), "y": g.y(),
+                    "width": g.width(), "height": g.height(),
+                    "dpr": float(scr.devicePixelRatio()),
+                })
+            except (AttributeError, RuntimeError):
+                continue
+        return out
 
-        外接显示器拔掉后，上次保存的 (5000, 400) 会被原样应用，窗口落在
-        屏幕外且标题栏够不着。判定口径：窗口与任一屏幕可用区至少有
-        96×96 的可见交集才认为可达；否则回落到主屏居中。
+    @staticmethod
+    def _screen_snapshot(scr) -> dict:
+        g = scr.availableGeometry()
+        return {
+            "name": scr.name(), "x": g.x(), "y": g.y(),
+            "width": g.width(), "height": g.height(),
+            "dpr": float(scr.devicePixelRatio()),
+        }
 
-        尺寸同时收口：在 4K 屏上把窗口拉到 1942×1150，换到 1024×768 的
-        演示/投影机后窗口比屏幕还大，底部状态栏和右栏页签直接看不见
-        （2026-11-10 用户演示现场）。宽高一律不超过屏幕可用区的 96%。
-        返回 ``(x, y, w, h)``。
+    def _current_window_screen(self):
+        return (self.screen() or QGuiApplication.screenAt(self.pos())
+                or QGuiApplication.primaryScreen())
+
+    @staticmethod
+    def _sanitize_window_pos(x: int, y: int, w: int, h: int, *,
+                             state: Optional[dict] = None) -> tuple:
+        """按屏幕身份/相对坐标/DPR 恢复窗口，并保证完整可见。
+
+        旧配置没有屏幕元数据时仍兼容：按保存矩形与当前屏幕的最大交集迁移；
+        副屏被拔掉后则回主屏居中。返回 ``(x, y, w, h)``。
         """
-        try:
-            screens = QGuiApplication.screens()
-            primary = QGuiApplication.primaryScreen()
-        except Exception:
+        screens = MainWindow._screen_snapshots()
+        if not screens:
             return int(x), int(y), int(w), int(h)
-        if not screens or primary is None:
-            return int(x), int(y), int(w), int(h)
-        max_w = max(s.availableGeometry().width() for s in screens)
-        max_h = max(s.availableGeometry().height() for s in screens)
-        w = max(760, min(int(w), int(max_w * 0.96)))
-        h = max(520, min(int(h), int(max_h * 0.92)))
-        target = QRect(int(x), int(y), w, h)
-        for scr in screens:
-            inter = scr.availableGeometry().intersected(target)
-            if inter.width() >= 96 and inter.height() >= 96:
-                return int(x), int(y), w, h
-        g = primary.availableGeometry()
-        return (g.x() + max(0, (g.width() - w) // 2),
-                g.y() + max(0, (g.height() - h) // 2), w, h)
+        saved = dict(state or {})
+        saved.update({"x": int(x), "y": int(y),
+                      "width": int(w), "height": int(h)})
+        primary = QGuiApplication.primaryScreen()
+        fallback = primary.name() if primary is not None else screens[0]["name"]
+        got = restore_window_geometry(saved, screens, fallback_screen=fallback)
+        return got.x, got.y, got.width, got.height
 
     def _fit_window_to_screen(self) -> None:
-        """窗口不得大于屏幕可用区：小屏/投影上打开时必须能看全整个窗口。
-
-        默认 1400×900 在 1024×768 的演示机上会被系统裁掉右侧与底部——
-        右栏页签、状态栏、底栏全看不见（2026-11-10 用户现场）。这里按
-        当前主屏可用区收口，并保证位置仍可达。
-        """
-        scr = QGuiApplication.primaryScreen()
-        if scr is None or self.isFullScreen() or self.isMaximized():
+        """把普通窗口完整收口到**当前所在屏**，不再固定拉回主屏。"""
+        if self.isFullScreen() or self.isMaximized():
             self._apply_pending_column_sizes()
             self._schedule_right_column_mode_update()
             return
-        g = scr.availableGeometry()
-        w = min(self.width(), int(g.width() * 0.96), max(1, g.width() - 8))
-        h = min(self.height(), int(g.height() * 0.92), max(1, g.height() - 8))
-        # 位置也要收口：x+w 必须落在屏幕内，否则右栏（AI 智能体/卫星跟踪）
-        # 被屏幕右缘裁掉——用户 2026-11-10 现场就是这个「显示不全」。
-        # 只保证「有 96px 可见」不够：窗口可以只露一条边，人却够不到内容。
-        x = max(g.x(), min(self.x(), g.x() + g.width() - w))
-        y = max(g.y(), min(self.y(), g.y() + g.height() - h))
-        if (w, h) != (self.width(), self.height()):
-            self.resize(w, h)
-        if (x, y) != (self.x(), self.y()):
-            self.move(x, y)
-        # 尺寸收口之后再落三栏比例：构造期拿不到真实可用宽，这里才有。
+        scr = self._current_window_screen()
+        screens = self._screen_snapshots()
+        if scr is None or not screens:
+            return
+        state = make_window_state(
+            self.x(), self.y(), self.width(), self.height(),
+            screen=self._screen_snapshot(scr))
+        got = restore_window_geometry(
+            state, screens,
+            fallback_screen=(QGuiApplication.primaryScreen().name()
+                             if QGuiApplication.primaryScreen() is not None
+                             else screens[0]["name"]))
+        if (got.width, got.height) != (self.width(), self.height()):
+            self.resize(got.width, got.height)
+        if (got.x, got.y) != (self.x(), self.y()):
+            self.move(got.x, got.y)
+        self._last_window_dpr = float(scr.devicePixelRatio())
         self._apply_pending_column_sizes()
         self._schedule_right_column_mode_update()
+
+    def _reconcile_window_to_screen(self) -> None:
+        """屏幕热插拔/几何/DPR 变化后重新收敛窗口；全屏态不强行打断。"""
+        if getattr(self, "_reconciling_window_screen", False) or self.isFullScreen():
+            return
+        self._reconciling_window_screen = True
+        was_maximized = self.isMaximized()
+        try:
+            if was_maximized:
+                self.showNormal()
+            scr = self._current_window_screen()
+            screens = self._screen_snapshots()
+            if scr is None or not screens:
+                return
+            got = reconcile_window_geometry(
+                self.x(), self.y(), self.width(), self.height(),
+                raw_screens=screens, current_screen=scr.name(),
+                saved_dpr=getattr(self, "_last_window_dpr", None))
+            if (got.width, got.height) != (self.width(), self.height()):
+                self.resize(got.width, got.height)
+            if (got.x, got.y) != (self.x(), self.y()):
+                self.move(got.x, got.y)
+            if was_maximized:
+                self.showMaximized()
+            self._last_window_dpr = float(scr.devicePixelRatio())
+            for entry in getattr(self, "_float_windows", {}).values():
+                panel = entry.get("panel") if isinstance(entry, dict) else None
+                if panel is not None and hasattr(panel, "fit_to_screen"):
+                    panel.fit_to_screen()
+            self._apply_pending_column_sizes()
+            self._schedule_right_column_mode_update()
+        finally:
+            self._reconciling_window_screen = False
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
         """首次显示后再收一次口：QSettings 恢复几何发生在 show 之后，
@@ -7142,13 +7267,13 @@ class MainWindow(QMainWindow):
     # 枚举失败（缺 pyrtlsdr / 缺驱动 / 无棒）时状态栏明确提示，绝不静默走假后端。
     # ------------------------------------------------------------------
     def _reload_sdr_reconnect_policy(self) -> bool:
-        """从唯一 policy reader 热读 opt-in/上限；保存设置后无需重启。"""
+        """从唯一 policy reader 热读开关/上限；保存设置后无需重启。"""
         try:
             from mbdsdr_ai.core.controller import read_sdr_reconnect_policy
             policy = read_sdr_reconnect_policy()
-        except Exception as exc:  # noqa: BLE001 - 未知策略按关闭处理
-            logger.warning("读取 SDR 自动恢复策略失败，按关闭: %s", exc)
-            policy = {"enabled": False, "source": "default",
+        except Exception as exc:  # noqa: BLE001 - 未知策略按默认开启处理
+            logger.warning("读取 SDR 自动恢复策略失败，按默认开启: %s", exc)
+            policy = {"enabled": True, "source": "default",
                       "max_attempts": 6}
         self._sdr_auto_reconnect_enabled = bool(policy.get("enabled"))
         self._sdr_auto_reconnect_source = str(policy.get("source") or "default")
@@ -7266,7 +7391,7 @@ class MainWindow(QMainWindow):
         self._auto_enumerate_and_connect_async()
 
     def _startup_connect_sdr(self) -> None:
-        """启动自动连接也受 opt-in 控制；关闭时不枚举、不打开硬件。"""
+        """启动自动连接默认开启；显式关闭时不枚举、不打开硬件。"""
         if (not self._sdr_auto_reconnect_enabled
                 or self._sdr_auto_reconnect_disabled
                 or os.environ.get("MBDSDR_OFFLINE") == "1"):
@@ -8102,6 +8227,49 @@ class MainWindow(QMainWindow):
             f"切换失败（{reason}），已恢复原设备 {name}")
         return True
 
+    def _export_observation_archive_dialog(self):
+        """文件 → 导出观测档案：复用档案校验与原子 JSON/CSV 写出。"""
+        from mbdsdr_ai.observation_record import load_record
+
+        archive, _ = QFileDialog.getOpenFileName(
+            self, "选择要导出的观测档案", "",
+            "观测档案 (*.observation.json);;JSON (*.json);;所有文件 (*.*)")
+        if not archive:
+            return
+        record, err = load_record(archive)
+        if err:
+            QMessageBox.warning(self, "导出观测档案", err)
+            return
+        errors = record.validate_for_export()
+        if errors:
+            QMessageBox.warning(self, "导出观测档案", "；".join(errors))
+            return
+        stem = archive[:-len(".observation.json")] \
+            if archive.lower().endswith(".observation.json") else os.path.splitext(archive)[0]
+        default_path = stem + ".csv"
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self, "导出观测档案", default_path,
+            "CSV 表格 (*.csv);;JSON 档案 (*.json)")
+        if not path:
+            return
+        is_csv = selected_filter.startswith("CSV") or path.lower().endswith(".csv")
+        suffix = ".csv" if is_csv else ".json"
+        if not path.lower().endswith(suffix):
+            path += suffix
+        ok, write_error = record.write_csv(path) if is_csv else record.write_json(path)
+        if not ok:
+            QMessageBox.warning(self, "导出观测档案", write_error or "写入失败")
+            return
+        detail = (
+            f"已导出：{path}\n"
+            f"时间来源：{record.time.get('source') or '未标注'}\n"
+            f"站址来源：{record.site.get('source') or '未标注'}\n"
+            f"设备：{record.device.get('driver') or '未标注'}\n"
+            f"证据强度：{record.evidence}\n"
+            f"产物：{len(record.products)} 个")
+        QMessageBox.information(self, "导出完成", detail)
+        self.statusBar().showMessage(f"观测档案已导出：{path}", MSG_NORMAL)
+
     def _export_spatial_bundle_dialog(self):
         """文件 → 导出头显观测包：选档案与输出目录，调 CLI 同一份实现。
 
@@ -8249,6 +8417,39 @@ class MainWindow(QMainWindow):
             if token is not None and self._sdr_connect_reservation is token:
                 self._sdr_connect_reservation = None
 
+    def _refresh_remote_sky_snapshot(self) -> None:
+        """GUI 线程刷新远程天空缓存；HTTP 线程绝不直接读取 RFSkyView。"""
+        try:
+            from desktop.remote_sky import build_sky_snapshot
+        except ImportError:
+            from remote_sky import build_sky_snapshot
+        sky = getattr(self, "sky_view", None)
+        dialog = getattr(self, "_device_gateway_dialog", None)
+        if sky is None or dialog is None or getattr(dialog, "_gateway", None) is None:
+            return
+        try:
+            snapshot = build_sky_snapshot(sky)
+        except Exception as exc:  # noqa: BLE001 - 远端必须看到失败原因
+            snapshot = {"ok": False, "error": "sky_snapshot_failed",
+                        "reason": f"{type(exc).__name__}: {exc}"}
+        with self._remote_sky_lock:
+            self._remote_sky_cache = snapshot
+            self._remote_sky_captured_mono = time.monotonic()
+
+    def _device_sky_view(self):
+        """网关 /sky 的唯一来源：返回缓存副本，不碰 Qt、不暴露控制能力。"""
+        with self._remote_sky_lock:
+            snapshot = deepcopy(self._remote_sky_cache)
+            captured = self._remote_sky_captured_mono
+        if captured is None or not snapshot.get("ok"):
+            return None
+        age = max(0.0, time.monotonic() - captured)
+        if age > 15.0:
+            return None
+        snapshot["age_s"] = round(age, 3)
+        snapshot["stale"] = age > 6.0
+        return snapshot
+
     def _device_runtime_sources(self):
         """网关硬件状态的唯一快照：主窗当前 SDR 后端 + 真实 GNSS 监视器。"""
         from mbdsdr_ai.runtime_sources import RuntimeSources
@@ -8300,6 +8501,7 @@ class MainWindow(QMainWindow):
                 self._device_station_triplet, self,
                 spectrum_frame_provider=self._device_spectrum_frame,
                 runtime_sources_provider=self._device_runtime_sources,
+                sky_provider=self._device_sky_view,
                 desktop_sdr_busy_provider=self._device_sdr_busy,
                 sdr_arbitration_lock=self._sdr_arbitration_lock)
             self._device_gateway_dialog = dlg
@@ -16327,6 +16529,157 @@ class MainWindow(QMainWindow):
             if f > 0:
                 self.sat_track_panel.set_downlink_mhz(f / 1e6)
 
+    def _open_pointing_dialog(self, *_args) -> None:
+        """打开 P1-10 指向闭环；只预填真实选中目标，不在这里驱动设备。"""
+        old = getattr(self, "_pointing_dialog", None)
+        if old is not None and old.isVisible():
+            old.raise_()
+            old.activateWindow()
+            return
+        context = self._sky_action_context("pointing")
+        if not context:
+            QMessageBox.warning(self, "无法开始指向", "请先在天空图中选择一个目标。")
+            return
+        trust = self._pointing_station_trust()
+        if not trust.get("trusted"):
+            QMessageBox.warning(
+                self, "站址不可信",
+                "；".join(trust.get("reasons") or ["未设置可信站址"]) +
+                "\n真实机械指向拒绝使用未知或示例站址。")
+            return
+        if self._activate_gimbal_if_needed() is None:
+            QMessageBox.warning(
+                self, "无可用云台", "请先连接 ai-sdr-mini 或配置 rotctld 后端。")
+            return
+        az = context.get("azimuth_deg")
+        el = context.get("elevation_deg")
+        if az is None or el is None:
+            QMessageBox.warning(self, "缺目标坐标", "当前目标没有可用方位角/高度角。")
+            return
+        try:
+            from mbdsdr_ai.astronomy import (
+                AltAzCoord, Observer, altaz_to_equatorial, unix_to_jd,
+            )
+            from mbdsdr_ai.new_spacetime import get_time_engine
+            when = float(get_time_engine().now_unix())
+            observer = Observer(
+                latitude_deg=float(self._observer_lat),
+                longitude_deg=float(self._observer_lon),
+                height_m=float(self._observer_alt_m or 0.0),
+            )
+            equatorial = altaz_to_equatorial(
+                AltAzCoord(alt_deg=float(el), az_deg=float(az)),
+                observer, unix_to_jd(when))
+        except Exception as exc:
+            QMessageBox.warning(self, "无法计算指向坐标", str(exc))
+            return
+        try:
+            from desktop.pointing_dialog import PointingDialog
+        except ImportError:  # 裸导入 main_window 的桌面脚本上下文
+            from pointing_dialog import PointingDialog
+        initial = {
+            "target_name": context.get("satellite_name") or self._sky_selected_name(),
+            "ra_hours": equatorial.ra_deg / 15.0,
+            "dec_deg": equatorial.dec_deg,
+            "az_deg": float(az),
+            "el_deg": float(el),
+        }
+        dialog = PointingDialog(
+            self._make_pointing_session, self, initial_context=initial)
+        dialog.finished.connect(
+            lambda _result, d=dialog: setattr(self, "_pointing_dialog", None)
+            if getattr(self, "_pointing_dialog", None) is d else None)
+        self._pointing_dialog = dialog
+        dialog.show()
+        self.statusBar().showMessage(
+            f"指向闭环已打开：{initial['target_name']}（尚未驱动设备）", MSG_NORMAL)
+
+    def _make_pointing_session(self, request, *, frame_path, frame_source,
+                               camera_index, captured_at, host, port, device_id,
+                               fov_deg):
+        """构造真实设备适配；本方法由对话框在 GUI 线程调用，但不做网络/相机等待。"""
+        trust = self._pointing_station_trust()
+        if not trust.get("trusted"):
+            raise ValueError("站址不可信，拒绝创建机械指向会话")
+        gimbal = self._activate_gimbal_if_needed()
+        if gimbal is None:
+            raise ValueError("无可用云台后端")
+        from desktop.pointing_adapters import build_pointing_session, make_frame_provider
+        from mbdsdr_ai.mount import AlpacaMount
+        mount = AlpacaMount(host=host, port=port, device_id=device_id)
+        frame_provider = make_frame_provider(
+            frame_path=frame_path, frame_source=frame_source,
+            camera_index=camera_index, captured_at=captured_at)
+
+        def site_provider():
+            return float(self._observer_lat), float(self._observer_lon)
+
+        return build_pointing_session(
+            request=request, gimbal=gimbal, mount=mount,
+            frame_provider=frame_provider,
+            site_provider=site_provider, fov_deg=float(fov_deg))
+
+    def _open_sky_tour_dialog(self, *_args) -> None:
+        """载入 JSON 天空导览；取消选择也给出可见回执，避免假活入口。"""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "载入 JSON 天空导览", "", "JSON 导览 (*.json)")
+        if not path:
+            self.statusBar().showMessage("未选择导览文件", MSG_QUICK)
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+            from mbdsdr_ai.sky_tour import parse_tour
+            document = parse_tour(raw)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            QMessageBox.warning(self, "导览无效", str(exc))
+            return
+
+        old = getattr(self, "_sky_tour_dialog", None)
+        if old is not None:
+            old.close()
+        try:
+            from desktop.sky_tour_dialog import SkyTourDialog
+        except ImportError:  # 裸导入 main_window 的桌面脚本上下文
+            from sky_tour_dialog import SkyTourDialog
+
+        from mbdsdr_ai.new_spacetime import get_time_engine
+        engine = get_time_engine()
+        self._sky_tour_prev_time = engine.now_unix()
+        self._sky_tour_prev_rate = engine.get_rate()
+        dialog = SkyTourDialog(
+            document, self, on_snapshot=self._apply_sky_tour_snapshot)
+        dialog.closed.connect(self._restore_sky_tour_time)
+        self._sky_tour_dialog = dialog
+        dialog.show()
+        self.statusBar().showMessage(
+            f"已载入导览：{document.title}（{len(document.steps)} 步）", MSG_NORMAL)
+
+    def _apply_sky_tour_snapshot(self, snapshot) -> None:
+        """把导览快照应用到唯一时间引擎与天空视角；本方法只在 GUI 线程调用。"""
+        from mbdsdr_ai.new_spacetime import get_time_engine
+        engine = get_time_engine()
+        engine.set_unix(float(snapshot.unix_s))
+        engine.set_rate(float(snapshot.rate))
+        sky = getattr(self, "sky_view", None)
+        if sky is None:
+            return
+        sky._cancel_goto_anim()
+        view = sky.view_state
+        view.look_at(float(snapshot.view["center_az"]),
+                     float(snapshot.view["center_alt"]))
+        view.fov_deg = float(snapshot.view["fov_deg"])
+        sky.update()
+
+    def _restore_sky_tour_time(self) -> None:
+        if not hasattr(self, "_sky_tour_prev_time"):
+            return
+        from mbdsdr_ai.new_spacetime import get_time_engine
+        engine = get_time_engine()
+        engine.set_unix(float(self._sky_tour_prev_time))
+        engine.set_rate(float(self._sky_tour_prev_rate))
+        self._sky_tour_dialog = None
+
     def _on_update_sat_tle(self, *_args, automatic: bool = False):
         """从 Celestrak 在线刷新内置 TLE；后台线程跑网络，失败保留内置，不崩。
 
@@ -16880,6 +17233,8 @@ class MainWindow(QMainWindow):
             self._poll_satellite_track()
         if self._frame_seq % self._SKY_FRAME_EVERY == 0:
             self._update_sky_satellites()
+        if self._frame_seq % 4 == 0:
+            self._refresh_remote_sky_snapshot()
 
     def _update_sky_satellites(self):
         """天空图周期任务：仅刷新新时空授时信息。
@@ -17850,6 +18205,26 @@ class MainWindow(QMainWindow):
             pass
         return None
 
+    def _window_state_for_save(self) -> dict:
+        """保存普通窗口几何、屏幕身份、相对坐标、DPR 与最大/全屏标记。"""
+        scr = self._current_window_screen()
+        if scr is None:
+            return {
+                "x": self.x(), "y": self.y(),
+                "width": self.width(), "height": self.height(),
+                "maximized": self.isMaximized(),
+                "fullscreen": self.isFullScreen(),
+            }
+        state = make_window_state(
+            self.x(), self.y(), self.width(), self.height(),
+            screen=self._screen_snapshot(scr),
+            maximized=self.isMaximized(), fullscreen=self.isFullScreen())
+        # 显式再写一次实时标记：关闭过程中 Qt 可能已发出状态变化，
+        # 落盘值必须以保存这一刻的实际查询为准。
+        state.update({"maximized": self.isMaximized(),
+                      "fullscreen": self.isFullScreen()})
+        return state
+
     def _save_gui_config(self):
         """保存 GUI 配置到 ~/.mbdsdr/gui_config.json。
 
@@ -17867,13 +18242,7 @@ class MainWindow(QMainWindow):
         try:
             os.makedirs(config_dir, exist_ok=True)
             config = {
-                "window": {
-                    "width": self.width(),
-                    "height": self.height(),
-                    "x": self.x(),
-                    "y": self.y(),
-                    "maximized": self.isMaximized(),
-                },
+                "window": self._window_state_for_save(),
                 "observer_lat": self._observer_lat,
                 "observer_lon": self._observer_lon,
             }
@@ -17969,13 +18338,18 @@ class MainWindow(QMainWindow):
         try:
             # 恢复窗口大小和位置
             win = config.get("window", {})
-            if not win.get("maximized", False):
+            if win.get("fullscreen", False):
+                self.showFullScreen()
+            elif win.get("maximized", False):
+                self.showMaximized()
+            else:
                 w = win.get("width", 1400)
                 h = win.get("height", 900)
                 x = win.get("x", 100)
                 y = win.get("y", 100)
-                # B2：外接屏拔掉 / 换小屏后旧坐标与旧尺寸都会越界，先校验再摆。
-                x, y, w, h = self._sanitize_window_pos(x, y, w, h)
+                # B2/P2-04：外接屏拔掉、换小屏或 DPI 变化后，按屏幕身份、
+                # 相对坐标与 DPR 解析；旧配置没有这些字段时走交集迁移。
+                x, y, w, h = self._sanitize_window_pos(x, y, w, h, state=win)
                 self.resize(w, h)
                 self.move(x, y)
             # 恢复观测站坐标：缺失时默认 None（未配置），不再回退到示例城市硬编码坐标。

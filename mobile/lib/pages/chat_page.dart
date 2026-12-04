@@ -95,6 +95,8 @@ class ChatPage extends StatefulWidget {
     this.store,
     this.agentPrompt,
     this.onAgentPromptConsumed,
+    this.initialDraft,
+    this.draftRevision = 0,
   });
 
   /// 每次发送时构造一个新的 AiClient（外壳注入 key / 工具）。
@@ -118,6 +120,11 @@ class ChatPage extends StatefulWidget {
   final AgentPromptRequest? agentPrompt;
   final ValueChanged<AgentPromptRequest>? onAgentPromptConsumed;
 
+  /// 外部入口带入的可编辑草稿；不自动发送。
+  final String? initialDraft;
+
+  /// 草稿请求代次：同一页面再次收到入口时也能更新输入框。
+  final int draftRevision;
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -136,6 +143,7 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _loadCurrentSession();
+    _applyExternalDraft();
     WidgetsBinding.instance.addPostFrameCallback((_) => _dispatchAgentPrompt());
   }
 
@@ -144,6 +152,9 @@ class _ChatPageState extends State<ChatPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.agentPrompt?.id != widget.agentPrompt?.id) {
       _dispatchAgentPrompt();
+    }
+    if (oldWidget.draftRevision != widget.draftRevision) {
+      _applyExternalDraft();
     }
   }
 
@@ -160,6 +171,13 @@ class _ChatPageState extends State<ChatPage> {
     _controller.text = request.prompt;
     widget.onAgentPromptConsumed?.call(request);
     _send();
+  }
+
+  void _applyExternalDraft() {
+    final String? draft = widget.initialDraft;
+    if (draft == null || draft.isEmpty) return;
+    _controller.text = draft;
+    _controller.selection = TextSelection.collapsed(offset: draft.length);
   }
 
   @override

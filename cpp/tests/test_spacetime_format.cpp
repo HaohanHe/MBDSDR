@@ -78,8 +78,8 @@ void TestSpacetimeFormat::gnssTile() {
     auto nofix = spTileGnss(false, 0, 0, 0, 0);
     QCOMPARE(nofix.text, QString("无 fix"));
     QCOMPARE(spRoleKey(nofix.role), "neutral");
-    auto fix = spTileGnss(true, 39.9042, 116.4074, 9, 1.2);
-    QCOMPARE(fix.text, QString("39.90420,116.40740 · 星9 · HDOP 1.2"));
+    auto fix = spTileGnss(true, 10.0, 20.0, 9, 1.2);
+    QCOMPARE(fix.text, QString("10.00000,20.00000 · 星9 · HDOP 1.2"));
     QCOMPARE(spRoleKey(fix.role), "ok");
 }
 

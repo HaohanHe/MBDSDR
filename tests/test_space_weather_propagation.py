@@ -31,6 +31,19 @@ def _sample(key, value, display=None, observed="2026-11-14T03:00:00Z"):
     }
 
 
+def _astro_payload():
+    return {
+        "product": "astro",
+        "init": "2026111412",
+        "dataseries": [
+            {"timepoint": 3, "seeing": 2, "transparency": 7,
+             "cloudcover": 1},
+            {"timepoint": 6, "seeing": -9999, "transparency": 8,
+             "cloudcover": 2},
+        ],
+    }
+
+
 def _snap(kp=2.0, f107=120.0, ssn=80, xray=1e-7, weather=0.0,
           broken=()):
     samples = {
@@ -43,7 +56,7 @@ def _snap(kp=2.0, f107=120.0, ssn=80, xray=1e-7, weather=0.0,
     for key in broken:
         samples[key] = _sample(key, None)
     return {"schema": sw.SNAPSHOT_SCHEMA, "taken_at": "2026-11-14T03:20:00Z",
-            "station": {"lat": 39.9, "lon": 116.4}, "samples": samples}
+            "station": {"lat": 10.0, "lon": 20.0}, "samples": samples}
 
 
 @pytest.fixture()
@@ -130,8 +143,8 @@ def test_collect_snapshot_records_per_sample_failure():
     def boom(url):
         raise OSError("网络不可达")
 
-    snap = sw.collect_snapshot(lat=39.9, lon=116.4, fetcher=boom)
-    for key in ("kp", "f107", "ssn", "xray", "weather"):
+    snap = sw.collect_snapshot(lat=10.0, lon=20.0, fetcher=boom)
+    for key in ("kp", "f107", "ssn", "xray", "weather", "astro"):
         assert snap["samples"][key]["value"] is None
         assert "网络不可达" in snap["samples"][key]["error"]
     assert sw.assess(snap)["known"] is False
@@ -161,15 +174,81 @@ def test_collect_snapshot_parses_known_payloads():
             return {"current": {"time": "2026-11-14T03:20", "temperature_2m": 6.0,
                                 "relative_humidity_2m": 40, "precipitation": 0.0,
                                 "weather_code": 1}}
+        if url.startswith(sw.SOURCES["astro"]["url"]):
+            return _astro_payload()
         return payloads[url]
 
-    snap = sw.collect_snapshot(lat=39.9, lon=116.4, fetcher=fake,
+    snap = sw.collect_snapshot(lat=10.0, lon=20.0, fetcher=fake,
                                now=__import__("datetime").datetime(
                                    2026, 11, 14, 3, 20, tzinfo=__import__("datetime").timezone.utc))
     assert snap["samples"]["kp"]["value"] == 5.33
     assert snap["samples"]["kp"]["observed_at"] == "2026-11-14 03:00:00.000"
     assert snap["samples"]["f107"]["value"] == 168.0
     assert "C（" in snap["samples"]["xray"]["display"]
+    astro = snap["samples"]["astro"]
+    assert astro["error"] == ""
+    assert astro["measurements"]["forecast"][0]["at"] == "2026-11-14T15:00:00Z"
+    assert astro["measurements"]["forecast"][0]["seeing"] == 2
+    assert "seeing" not in astro["measurements"]["forecast"][1]
     a = sw.assess(snap)
     assert a["known"] is True
     assert "地磁扰动" in a["advice"][0]
+
+
+def test_astro_collection_uses_explicit_station_and_zero_height_correction():
+    seen = []
+
+    def fake(url):
+        seen.append(url)
+        return _astro_payload()
+
+    snap = sw.collect_snapshot(lat=10.0, lon=20.0, fetcher=fake)
+    url = next(url for url in seen if url.startswith(sw.SOURCES["astro"]["url"]))
+    assert "lon=20.0000" in url and "lat=10.0000" in url
+    assert "product=astro" in url and "output=json" in url
+    assert "ac=0" in url
+    assert snap["samples"]["astro"]["source"] == "7Timer! ASTRO (GFS)"
+    assert snap["samples"]["astro"]["observed_at"] == "2026-11-14T12:00:00Z"
+
+
+@pytest.mark.parametrize("bad_value", [0, 9, True, 1.5, float("nan"), "2"])
+def test_astro_invalid_category_is_a_visible_source_failure(bad_value):
+    payload = _astro_payload()
+    payload["dataseries"][0]["seeing"] = bad_value
+
+    def fake(url):
+        return payload if url.startswith(sw.SOURCES["astro"]["url"]) else []
+
+    snap = sw.collect_snapshot(lat=10.0, lon=20.0, fetcher=fake)
+    sample = snap["samples"]["astro"]
+    assert sample["value"] is None
+    assert "seeing" in sample["error"]
+
+
+@pytest.mark.parametrize("bad_timepoint", [0, 4, 75, True, 3.5, float("nan")])
+def test_astro_invalid_timepoint_is_a_visible_source_failure(bad_timepoint):
+    payload = _astro_payload()
+    payload["dataseries"][0]["timepoint"] = bad_timepoint
+
+    def fake(url):
+        return payload if url.startswith(sw.SOURCES["astro"]["url"]) else []
+
+    snap = sw.collect_snapshot(lat=10.0, lon=20.0, fetcher=fake)
+    assert "timepoint" in snap["samples"]["astro"]["error"]
+
+
+def test_astro_missing_station_is_not_silently_defaulted():
+    def fake(url):
+        return _astro_payload()
+
+    snap = sw.collect_snapshot(lat=None, lon=None, fetcher=fake)
+    assert "地面站坐标" in snap["samples"]["astro"]["error"]
+
+
+def test_astro_snapshot_roundtrip_preserves_forecast(tmp_path):
+    def fake(url):
+        return _astro_payload()
+
+    snap = sw.collect_snapshot(lat=10.0, lon=20.0, fetcher=fake)
+    loaded = sw.load_snapshot(sw.save_snapshot(snap, save_dir=str(tmp_path)))
+    assert loaded["samples"]["astro"] == snap["samples"]["astro"]

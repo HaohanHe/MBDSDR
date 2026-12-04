@@ -22,7 +22,7 @@ def _rec(**over):
         started_utc="2026-11-20T00:00:00+00:00",
         ended_utc="2026-11-20T00:00:02+00:00",
         time={"source": "gnss", "time_source": "nmea"},
-        site={"source": "gnss", "lat_deg": 43.7, "lon_deg": 126.6,
+        site={"source": "gnss", "lat_deg": 10.0, "lon_deg": 20.0,
               "alt_m": None},
         device={"driver": "rtlsdr", "name": "RTL-SDR #0"},
         tuning={"center_freq_hz": 100_100_000.0,

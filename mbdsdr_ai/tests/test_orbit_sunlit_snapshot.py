@@ -56,7 +56,7 @@ def test_snapshot_matches_direct_illumination_point_by_point():
     for i in range(samples):
         unix = t0 + 300.0 * i
         sat, jd = _sat_and_jd(unix)
-        st = orbit._state_from_satrec(sat, "SAT", jd, 39.9, 116.4, 50.0)
+        st = orbit._state_from_satrec(sat, "SAT", jd, 10.0, 20.0, 50.0)
         assert st is not None
         ref = _direct(unix)
         assert st["sunlit_status"] == ref.status, \
@@ -75,7 +75,7 @@ def test_snapshot_matches_direct_illumination_point_by_point():
 def test_snapshot_fields_contract():
     unix = 1700000000.0
     sat, jd = _sat_and_jd(unix)
-    st = orbit._state_from_satrec(sat, "SAT", jd, 39.9, 116.4, 50.0)
+    st = orbit._state_from_satrec(sat, "SAT", jd, 10.0, 20.0, 50.0)
     assert st is not None
     # 名字固定（界面层照抄，只增不改）
     for key in ("sunlit", "sunlit_status", "illumination_model",
@@ -123,7 +123,7 @@ def test_snapshot_cost_fits_30fps_budget():
     n = 200
     start = time.perf_counter()
     for _ in range(n):
-        assert orbit._state_from_satrec(sat, "SAT", jd, 39.9, 116.4, 50.0)
+        assert orbit._state_from_satrec(sat, "SAT", jd, 10.0, 20.0, 50.0)
     per_call = (time.perf_counter() - start) / n
     assert per_call < 0.0005, f"单次快照 {per_call * 1e3:.3f} ms 超过 0.5 ms"
     budget_ms = per_call * 1500

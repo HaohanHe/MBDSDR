@@ -839,7 +839,7 @@ def test_stargazing_chip_text_honesty():
         "ok": True,
         "index": {"known": False,
                   "reason": "缺少云量实况，不给观星指数（不按晴天假设）"},
-        "note": "现采", "station": {"lat": 39.9, "lon": 116.4},
+        "note": "现采", "station": {"lat": 10.0, "lon": 20.0},
     })
     assert text == "观星指数 未知"
     assert "不按晴天假设" in tip
@@ -853,12 +853,17 @@ def test_stargazing_chip_text_score_and_disclaimer():
         "ok": True,
         "index": {"known": True, "score": 78.0, "level_zh": "良好",
                   "text": "云量 22%；月光 照亮 45% / 高度 30°"},
+        "astro": {"known": True,
+                  "text": "视宁度 0.5–0.75″（越小越好）；透明度 0.85–1（单位：星等/大气质量）",
+                  "at": "2026-11-23T12:00:00Z"},
         "note": "新鲜快照（15 分钟内，站址匹配）",
         "taken_at": "2026-11-23T12:00:00Z",
-        "station": {"lat": 39.9, "lon": 116.4},
+        "station": {"lat": 10.0, "lon": 20.0},
     })
     assert text == "观星指数 78/100 良好"
     assert "云量 22%" in tip
+    assert "视宁度 0.5–0.75″" in tip
+    assert "7Timer 预报" in tip and "非实测" in tip
     assert "经验权重" in tip
     assert "非权威评分" in tip
 
@@ -913,6 +918,7 @@ def test_tonight_index_worker_uses_matching_snapshot(qapp, monkeypatch):
     worker.run()
     assert got and got[0]["ok"] is True
     assert got[0]["index"]["known"] is True
+    assert "astro" in got[0]
     assert got[0]["note"].startswith("新鲜快照")
 
 
@@ -922,7 +928,7 @@ def test_tonight_index_worker_refetches_when_snapshot_is_foreign(qapp, monkeypat
     from main_window import _TonightIndexWorker
 
     monkeypatch.setattr(sw, "latest_snapshot",
-                        lambda **kw: (_weather_snap(39.9, 116.4, cloud=95.0),
+                        lambda **kw: (_weather_snap(10.0, 20.0, cloud=95.0),
                                       "s.json"))
     seen = {}
 
@@ -1035,7 +1041,16 @@ def test_layer_popover_toggle_mirrors_layer_state(win):
         pop = win._layer_popover
         btn = win._planetarium_layer_btn
         assert pop.isVisible() is False
-        assert len(win._layer_btns) == len(win.sky_view.LAYER_KEYS) == 11
+        assert len(win._layer_btns) == len(win.sky_view.LAYER_KEYS) == 12
+        assert win.sky_view.layer_state()["milkyway"] is False
+        assert win._layer_btns["milkyway"].isChecked() is False
+        assert win.sky_view.dso_profile == "builtin"
+        assert "117" in win._dso_profile_btn.text()
+        win._dso_profile_btn.click()
+        assert win.sky_view.dso_profile == "full"
+        assert "11,608" in win._dso_profile_btn.text()
+        win._dso_profile_btn.click()
+        assert win.sky_view.dso_profile == "builtin"
 
         btn.setChecked(True)
         _pump(10)

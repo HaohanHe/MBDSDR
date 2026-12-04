@@ -55,7 +55,7 @@ def test_panel_shows_expired_tle_warning(panel, monkeypatch):
     panel._settings = {"pass_window_hours": 24,
                        "pass_min_elevation_deg": 10.0,
                        "show_low_elevation_passes": False}
-    panel.set_observer(39.9, 116.4, 0.0)
+    panel.set_observer(10.0, 20.0, 0.0)
     monkeypatch.setattr(nsp, "DEFAULT_SATELLITES", [(ISS_NAME, 25544)])
     monkeypatch.setattr(panel._tle_mgr, "fetch", lambda *_a, **_k: _tle_entry())
 

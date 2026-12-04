@@ -14,7 +14,7 @@ void main() {
       // 空体 = 0。
       expect(nmeaChecksum(''), 0);
       // 自反：mk 出来的语句一定能通过 parse 校验。
-      final r = NmeaParser().parse(mk('GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,'));
+      final r = NmeaParser().parse(mk('GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,'));
       expect(r, isNotNull);
     });
   });
@@ -22,11 +22,11 @@ void main() {
   group('GGA', () {
     test('经纬度换算/卫星数/高度/fixQuality', () {
       final r = NmeaParser().parse(mk(
-          'GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,'));
+          'GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,'));
       expect(r, isA<GgaRecord>());
       final g = r as GgaRecord;
-      expect(g.latitude, closeTo(43 + 52 / 60.0, 1e-4));
-      expect(g.longitude, closeTo(125 + 19 / 60.0, 1e-4));
+      expect(g.latitude, closeTo(10.0, 1e-4));
+      expect(g.longitude, closeTo(20.0, 1e-4));
       expect(g.satellites, 9);
       expect(g.altitudeM, closeTo(150.0, 1e-6));
       expect(g.fixQuality, 1);
@@ -44,10 +44,10 @@ void main() {
   group('坏输入一律返回 null', () {
     final p = NmeaParser();
     test('坏校验和 / 无* / 非\$开头 / hex非法', () {
-      final good = mk('GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,,,');
+      final good = mk('GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,,,');
       // 改最后两位校验和。
       expect(p.parse('${good.substring(0, good.length - 2)}00'), isNull);
-      expect(p.parse('GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,,,'), isNull); // 无*
+      expect(p.parse('GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,,,'), isNull); // 无*
       expect(p.parse('hello world'), isNull); // 非$
       expect(p.parse('\$GNGGA,....,XX'), isNull); // *后非hex
     });
@@ -109,11 +109,11 @@ void main() {
 
   group('GLL / GST / TXT', () {
     test('GLL 经纬度/状态', () {
-      final r = NmeaParser().parse(mk('GNGLL,4352.0000,N,12519.0000,E,072545.00,A'));
+      final r = NmeaParser().parse(mk('GNGLL,1000.0000,N,02000.0000,E,072545.00,A'));
       final g = r as GllRecord;
-      expect(g.latitude, closeTo(43 + 52 / 60.0, 1e-4));
+      expect(g.latitude, closeTo(10.0, 1e-4));
       expect(g.valid, isTrue);
-      final v = NmeaParser().parse(mk('GNGLL,4352.0000,N,12519.0000,E,072545.00,V'));
+      final v = NmeaParser().parse(mk('GNGLL,1000.0000,N,02000.0000,E,072545.00,V'));
       expect((v as GllRecord).valid, isFalse);
     });
     test('GST 各 sigma；空字段为 null', () {
@@ -179,7 +179,7 @@ void main() {
     test('GP/GL/GA/GB/BD/GN 全收；未知 talker 拒', () {
       final p = NmeaParser();
       for (final t in ['GP', 'GL', 'GA', 'GB', 'BD', 'GN']) {
-        expect(p.parse(mk('${t}GGA,072545.00,4352.00,N,12519.00,E,1,9,0.9,150.0,M,,,')),
+        expect(p.parse(mk('${t}GGA,072545.00,1000.00,N,02000.00,E,1,9,0.9,150.0,M,,,')),
             isNotNull, reason: 'talker $t 应被接受');
       }
       // 未知 talker XX。

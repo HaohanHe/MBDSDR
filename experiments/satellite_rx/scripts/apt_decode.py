@@ -27,10 +27,12 @@ import argparse, sys, os
 import numpy as np
 from scipy import signal
 
-sys.path.insert(0, "D:/mbdsdr/MBDSDR")
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 from mbdsdr_ai import noaa_apt_lite as apl
 
-LAT, LON, ALT = 43.774156, 125.397813, 230.8
+from observer_site import load_observer_site
+
+LAT = LON = ALT = None
 
 # 本脚本支持的解码模式（--list-modes 列出；实现状态诚实标注）
 MODES = [
@@ -132,6 +134,9 @@ def main():
         return
     if not a.iq or not a.start_utc:
         ap.error("需要 <iq.bin> <start_utc>，或用 --selftest / --list-modes")
+    if not a.no_dopp:
+        global LAT, LON, ALT
+        LAT, LON, ALT = load_observer_site()
 
     from datetime import datetime
     t_start = datetime.strptime(a.start_utc, "%Y-%m-%d %H:%M:%S")

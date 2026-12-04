@@ -39,7 +39,7 @@ app = QApplication.instance() or QApplication(sys.argv)
 from mbdsdr_ai import solar_system as sol  # noqa: E402
 from rf_sky_view import moon_lit_path, moon_phase_cos_alpha  # noqa: E402
 
-SITE = (40.0, 116.0, 0.0)
+SITE = (40.39417, 117.575, 0.0)
 
 # 真实历表取证的四个时刻（DE421，2026-11，UTC）：
 NEW_MOON = datetime(2026, 11, 9, 13, 30, tzinfo=timezone.utc).timestamp()
@@ -48,7 +48,7 @@ FIRST_QUARTER = datetime(2026, 11, 17, 13, 20, tzinfo=timezone.utc).timestamp()
 LAST_QUARTER = datetime(2026, 11, 1, 19, 20, tzinfo=timezone.utc).timestamp()
 WAXING_START = datetime(2026, 11, 9, 9, 40, tzinfo=timezone.utc).timestamp()
 
-SAMPLE_SITE = (40.0, 116.0, 0.0)
+SAMPLE_SITE = (40.39417, 117.575, 0.0)
 
 
 def _moon(t_unix, site=SAMPLE_SITE):

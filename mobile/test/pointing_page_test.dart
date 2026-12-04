@@ -18,11 +18,15 @@ import 'package:mbdsdr_mobile/app/station_controller.dart';
 import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
 import 'package:mbdsdr_mobile/astro/dso.dart';
 import 'package:mbdsdr_mobile/astro/sky_assets.dart';
+import 'package:mbdsdr_mobile/astro/sky_calibration.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart';
 import 'package:mbdsdr_mobile/astro/star_names.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/pages/pointing_page.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/orientation_service.dart';
+import 'package:mbdsdr_mobile/services/pose_reporter.dart';
+import 'package:mbdsdr_mobile/services/settings_service.dart';
 
 /// 三颗星的小星表 + 一条星官线：够验证「有东西可画」，不拖慢测试。
 SkyAssets _tinyAssets() {
@@ -65,6 +69,84 @@ class _BrokenAssetSource implements SkyAssetSource {
   }
 }
 
+class _MemoryKv implements KvStore {
+  final Map<String, String> values = <String, String>{};
+  @override
+  String? getString(String key) => values[key];
+  @override
+  Future<void> setString(String key, String value) async {
+    values[key] = value;
+  }
+  @override
+  double? getDouble(String key) => null;
+  @override
+  Future<void> setDouble(String key, double value) async {}
+  @override
+  int? getInt(String key) => null;
+  @override
+  Future<void> setInt(String key, int value) async {}
+  @override
+  bool? getBool(String key) => null;
+  @override
+  Future<void> setBool(String key, bool value) async {}
+  @override
+  Future<void> remove(String key) async {
+    values.remove(key);
+  }
+}
+
+class _MemorySecure implements SecureStore {
+  final Map<String, String> values = <String, String>{};
+  @override
+  Future<String?> get(String key) async => values[key];
+  @override
+  Future<void> set(String key, String value) async {
+    values[key] = value;
+  }
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+}
+
+class _RecordingClient extends DeviceGatewayClient {
+  _RecordingClient() : super(host: '127.0.0.1', port: 1);
+  double? az;
+  double? alt;
+  double? roll;
+  double? fov;
+  @override
+  Future<Map<String, dynamic>> postPose(
+    String token, {
+    required String deviceId,
+    required String role,
+    required double tUtcSeconds,
+    required double azDeg,
+    required double altDeg,
+    required double accuracyDeg,
+    double rollDeg = 0.0,
+    double? fovDeg,
+    Map<String, dynamic>? identification,
+  }) async {
+    az = azDeg;
+    alt = altDeg;
+    roll = rollDeg;
+    fov = fovDeg;
+    return <String, dynamic>{'ok': true};
+  }
+}
+
+SkyCalibration _calibration({double altOffset = 5}) => SkyCalibration(
+  deviceId: '测试设备',
+  fovDeg: 2.3,
+  boresightAzDeg: 10,
+  boresightAltDeg: altOffset,
+  rollZeroDeg: 20,
+  createdUtc: '2026-11-18T00:00:00Z',
+  verifiedUtc: '2026-11-18T00:00:00Z',
+  source: 'two_star',
+);
+
 DeviceOrientation _attitude({
   double? heading = 123,
   double? pitch = 45,
@@ -85,16 +167,21 @@ Widget _page({
   SkyAssetSource? source,
   double? targetAz = 130,
   double? targetEl = 50,
+  SettingsService? settings,
+  PoseReporter? poseReporter,
+  DateTime? clock,
 }) {
   return MaterialApp(
     home: PointingPage(
       site: site,
+      settings: settings,
+      poseReporter: poseReporter,
       orientationStream: stream,
       assetSource: source ?? _FakeAssetSource(_tinyAssets()),
       targetAzDeg: targetAz,
       targetElDeg: targetEl,
       targetLabel: 'ISS',
-      clock: () => DateTime.utc(2026, 11, 18, 12),
+      clock: clock ?? () => DateTime.utc(2026, 11, 18, 12),
       minFrame: Duration.zero,
       sensorTimeout: const Duration(seconds: 10),
     ),
@@ -178,6 +265,9 @@ SkyAssets _assetsWith({
   String namesError = '',
   List<DsoObject> dsos = const <DsoObject>[],
   String dsoError = '',
+  List<MilkyWayPoint> milkyway = const <MilkyWayPoint>[],
+  String milkywayError = '',
+  String license = 'CC BY 4.0（测试）',
 }) {
   return SkyAssets(
     stars: stars,
@@ -187,7 +277,7 @@ SkyAssets _assetsWith({
       singleStarNames: <String>[],
       license: 'CC BY 4.0（测试）',
     ),
-    license: 'CC BY 4.0（测试）',
+    license: license,
     names: names,
     namesError: namesError,
     dsoCatalog: dsos.isEmpty
@@ -205,10 +295,60 @@ SkyAssets _assetsWith({
             objects: dsos,
           ),
     dsoError: dsoError,
+    milkyway: milkyway,
+    milkywayError: milkywayError,
   );
 }
 
 void main() {
+  testWidgets('银河白昼消隐，夜间恢复，并可查看完整数据许可', (tester) async {
+    final StreamController<DeviceOrientation> controller =
+        StreamController<DeviceOrientation>.broadcast();
+    const String license = 'Fullsky Milky Way panorama by Axel Mellinger';
+    final SkyAssets assets = _assetsWith(
+      stars: const <SkyStar>[],
+      license: license,
+      milkyway: const <MilkyWayPoint>[
+        MilkyWayPoint(raDeg: 100, decDeg: 20, intensity: 0.8),
+      ],
+    );
+    await tester.pumpWidget(_page(
+      stream: controller.stream,
+      source: _FakeAssetSource(assets),
+      clock: () => DateTime.utc(2026, 11, 18, 4),
+    ));
+    await tester.pump();
+    controller.add(_attitude());
+    await tester.pump();
+
+    expect(find.text('银河白昼消隐'), findsOneWidget);
+    final PointingPainter day =
+        tester.widget<CustomPaint>(_pointingCanvas()).painter! as PointingPainter;
+    expect(day.milkywayOpacity, 0);
+
+    await tester.tap(find.byKey(const Key('sky-data-license')));
+    await tester.pumpAndSettle();
+    expect(find.text(license), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(_page(
+      stream: controller.stream,
+      source: _FakeAssetSource(assets),
+      clock: () => DateTime.utc(2026, 11, 18, 12),
+    ));
+    await tester.pump();
+    controller.add(_attitude());
+    await tester.pump();
+    expect(find.text('银河白昼消隐'), findsNothing);
+    final PointingPainter night =
+        tester.widget<CustomPaint>(_pointingCanvas()).painter! as PointingPainter;
+    expect(night.milkywayOpacity, greaterThan(0));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await controller.close();
+  });
+
   group('指令文案（纯函数）', () {
     test('目标在地平线下：不指挥，只说明等它升起', () {
       expect(
@@ -309,6 +449,107 @@ void main() {
   });
 
   group('页面', () {
+    testWidgets('校准档案统一应用到视图、横滚与窄视场', (tester) async {
+      final SettingsService settings = SettingsService(
+        kv: _MemoryKv(), secure: _MemorySecure(),
+      );
+      await settings.load();
+      await settings.saveSkyCalibration(_calibration());
+      await settings.confirmDeviceGatewayPairing(
+        token: 'test-token',
+        deviceId: 'test-device',
+        deviceName: '测试设备',
+        role: 'eyepiece',
+      );
+      final _RecordingClient client = _RecordingClient();
+      final PoseReporter reporter = PoseReporter(
+        settings: settings,
+        clientBuilder: (_, _) => client,
+      );
+      final StreamController<DeviceOrientation> controller =
+          StreamController<DeviceOrientation>.broadcast();
+      await tester.pumpWidget(_page(
+        stream: controller.stream,
+        settings: settings,
+        poseReporter: reporter,
+      ));
+      await tester.pump();
+      controller.add(_attitude(heading: 100, pitch: 40, roll: 350));
+      await tester.pump();
+
+      final CustomPaint canvas = tester.widget<CustomPaint>(_pointingCanvas());
+      final PointingPainter painter = canvas.painter! as PointingPainter;
+      expect(painter.view.centerAzDeg, closeTo(110, 1e-9));
+      expect(painter.view.centerAltDeg, closeTo(45, 1e-9));
+      expect(painter.view.fovDeg, closeTo(2.3, 1e-9));
+      expect(painter.view.rotationDeg, closeTo(-10, 1e-9));
+      expect(find.text('视场 2.3°（校准）'), findsOneWidget);
+      expect(tester.widget<TextButton>(
+          find.byKey(const Key('pointing-fov-button'))).onPressed, isNull);
+      expect(find.text('视场 2.3°'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pointing-report-pose')));
+      await tester.pumpAndSettle();
+      expect(client.az, closeTo(110, 1e-9));
+      expect(client.alt, closeTo(45, 1e-9));
+      expect(client.roll, closeTo(10, 1e-9));
+      expect(client.fov, closeTo(2.3, 1e-9));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      settings.dispose();
+    });
+
+    testWidgets('非法校准显式拒绝且不绘制未校准天空', (tester) async {
+      final SettingsService settings = SettingsService(
+        kv: _MemoryKv(), secure: _MemorySecure(),
+      );
+      await settings.load();
+      await settings.saveSkyCalibration(_calibration(altOffset: 60));
+      final StreamController<DeviceOrientation> controller =
+          StreamController<DeviceOrientation>.broadcast();
+      await tester.pumpWidget(_page(
+        stream: controller.stream,
+        settings: settings,
+      ));
+      await tester.pump();
+      controller.add(_attitude(heading: 100, pitch: 40, roll: 0));
+      await tester.pump();
+
+      expect(find.text('校准档案无法应用'), findsOneWidget);
+      expect(_pointingCanvas(), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      settings.dispose();
+    });
+
+    testWidgets('持久化档案损坏时拒绝绘制与上报', (tester) async {
+      final _MemoryKv kv = _MemoryKv();
+      kv.values['skyCalibrationProfile'] = '{"schema_version":1';
+      final SettingsService settings = SettingsService(
+        kv: kv, secure: _MemorySecure(),
+      );
+      await settings.load();
+      expect(settings.skyCalibration, isNull);
+      expect(settings.skyCalibrationError, isNotEmpty);
+      final StreamController<DeviceOrientation> controller =
+          StreamController<DeviceOrientation>.broadcast();
+      await tester.pumpWidget(_page(
+        stream: controller.stream,
+        settings: settings,
+      ));
+      await tester.pump();
+      controller.add(_attitude());
+      await tester.pump();
+
+      expect(find.text('校准档案无法应用'), findsOneWidget);
+      expect(_pointingCanvas(), findsNothing);
+      expect(find.byKey(const Key('pointing-report-pose')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      settings.dispose();
+    });
+
     testWidgets('有站址 + 有罗盘：画布、状态条、指令行都在', (WidgetTester tester) async {
       final StreamController<DeviceOrientation> controller =
           StreamController<DeviceOrientation>.broadcast();

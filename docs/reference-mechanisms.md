@@ -40,7 +40,7 @@
 | S8 | 星等→半径/亮度 | `mbdsdr_ai/skyengine/stars.py:150-187`（含 sqrt 压缩、亮度补偿、<0.3px 丢弃） | `stellarium/src/core/StelSkyDrawer.cpp:403-417`（`radius<0.3` 丢弃、`1.2px` 防闪烁） | **不抄**（已同构，连防闪烁思路都有） | 低 | 无 |
 | S9 | 天体符号按视大小 | `desktop/rf_sky_view.py:4093-4116`（真实半径圆面 + 相位亮区）；`:4177` 读 `angular_diameter_arcsec` | `stellarium/src/core/modules/Planet.cpp:3904`（`screenRd = getAngularRadius * pixelPerRadAtCenter`） | **不抄**（已实现；行星 LOD 细分对我们 2D 矢量绘制无意义） | 低 | 无 |
 | S10 | 地平线/地景 | `desktop/rf_sky_view.py:3323-3327`（地景 alpha：紧 FOV 淡出、俯视地下渐隐）；`test_sky_landscape_layers.py` | `stellarium/src/core/modules/Landscape.cpp:1030-1046`（ground/decor/fog 的绘制顺序与混合） | **不抄**全景贴图/fog；只核对「地景在星之后、地平线下不画天体」——现状已满足 | 低 | 无 |
-| S11 | 脚本化导览 | **无**。全仓无 tour/步骤调度（grep 无 tour/导览） | `stellarium/scripts/messier_marathon.ssc:27-51`（可选目标+moveTo+wait）；`stellarium/src/scripting/StelScriptMgr.cpp:927-936`（脚本改时间倍率并同步移动速度） | 加**数据驱动导览**：JSON 步骤 `select/goto/wait/set_rate/label`，不引入脚本语言。这是唯一「整块能力缺失」的天空侧机制 | 中 | 与 AI 工具调用命名需隔离；必须可中断/可回放 |
+| S11 | 脚本化导览 | **内核/只读 CLI/桌面播放已接线（待运行验收）**：`mbdsdr_ai/sky_tour.py` 严格校验 `mbdsdr.sky-tour/1`，五类步骤确定性执行/定位，支持暂停/取消；`scripts/sky_tour.py` 只读列出/校验/快照；`desktop/sky_tour_dialog.py` 提供播放/暂停/停止/步骤定位，关闭恢复原时刻/倍率 | `stellarium/scripts/messier_marathon.ssc:27-51`（可选目标+moveTo+wait）；`stellarium/src/scripting/StelScriptMgr.cpp:927-936`（脚本改时间倍率并同步移动速度） | 已实现**数据驱动导览**：JSON 步骤 `select/goto/wait/set_rate/label`，不引入脚本语言；复用 GotoAnimation/TimeEngine | 中 | Qt 事件循环、真实观感与 UI 交互守卫仍待另一台电脑验收；必须保持可中断/可回放 |
 | S12 | 卫星地影/受晒 | **无**。全仓无 eclipse/受晒字段（grep 无） | `gpredict/src/sat-vis.c:55-105`（太阳矢量 + `Sat_Eclipsed` → ECLIPSED/DAYLIGHT/VISIBLE，含晨昏门限） | 轨道快照增加 `sunlit: Optional[bool]`；天空图与轨道页签区分受晒/地影；无太阳数据时显式 `None` | 中 | 依赖太阳位置与卫星位置；**不得用默认值造假** |
 | S13 | 卫星 az/el 极图 | `desktop/rf_sky_view.py:2841` 保留固定等距极坐标兼容接口；主视图走投影 | `gpredict/src/gtk-polar-view.c:202-246`（`r = r*(1 - el/90)` 线性仰角→半径，含方向枚举） | **不抄**主视图；仅轨道小图可借它的“方向枚举”（N-up/E-up 切换） | 低 | 与主视图视觉口径不一致，只可作小部件 |
 | S14 | 时间倍率/暂停/倒放 | `mbdsdr_ai/new_spacetime.py:142-190`（rate=0 暂停、负值倒流、JD_SECOND 换算） | `stellarium/src/core/StelCore.cpp:1386-1413`（setTimeRate/getTimeRate/toggle/revert） | **不抄**（我们已具备且语义更显式） | 低 | 无 |
@@ -52,14 +52,14 @@
 | P1 | 频率轴刻度（步长与单位） | `desktop/spectrum_widget.py:1389-1417`：5→2 档自适应数量，但数值始终等分、固定 `MHz` 两位（10 kHz 粒度） | `sdrpp/core/src/gui/widgets/waterfall.cpp:40-47`（1/2/5×10^n 阶梯 `findBestRange`）；`:49-62`（Hz/K/M/G 自动单位）；`:145-160`（按 range 画刻度） | 抽纯函数：按 span 选 1/2/5×10^n 步长 → 标签数 ≤6；步长 <1 MHz 时用 kHz 与对应小数位；刻度落在整数频率上 | 中 | 截图基线更新；需新增纯函数测试，避免动到调谐逻辑 |
 | P2 | 瀑布/频谱 dB 刻度 | `desktop/spectrum_widget.py:1420-1428` 固定 5 档等分 | `sdrpp/core/src/gui/widgets/waterfall.cpp:120-143`（`vRange` 由 `findBestRange` 生成） | 用同一阶梯函数生成 dB 刻度（10/20/50 dB），与 P1 共用 | 中 | 与 P1 同批，避免两套刻度逻辑 |
 | P3 | dB 量程交互（拖动） | `desktop/spectrum_widget.py:1699-1711` 只有两个滑杆；`test_axis_zoom_fft_info.py` | `gqrx/src/qtgui/plotter.cpp:350-368`（Y 轴捕获模式：按像素位移换算 dB 平移，越界回滚） | 加「拖动 Y 轴平移量程」（Shift+左键或右键拖动），与滑杆双向同步 | 中 | 与左键调谐冲突，必须用修饰键；越界回滚逻辑照抄即可 |
-| P4 | dB 自动量程 | **无**。默认写死 `-100/-20`（`desktop/spectrum_widget.py:758-759`） | `sdrpp/core/src/gui/widgets/waterfall.cpp:976-990`（`autoRange`：min−5 / max+5） | 加“自动”按钮：P5/P95 ±5 dB，带滞回（≥3 dB 才改），避免空谱抖动 | 中 | 强 CW 会把底噪压黑；必须用分位数而非 min/max，或照抄 SDR++ 但加滞回 |
+| P4 | dB 自动量程 | **已实现（待运行验收）**：`compute_auto_db_range` 取有限 bin 的 P5/P95 ±5 dB，3 dB 滞回，10 dB 最小跨度并夹到 [-160,0]；`_auto_db_range` 同步状态与滑杆，手动拖动后转手动 | `sdrpp/core/src/gui/widgets/waterfall.cpp:976-990`（`autoRange`：min−5 / max+5） | 已实现同款分位数口径；保留手动优先与滞回，不用 min/max 被单个尖峰带跑 | 中 | 强 CW 仍可能压缩底噪可见度；分位数避免单点极值，但真实观感待运行验收 |
 | P5 | 峰值检测 | `desktop/spectrum_widget.py:437-470`：单遍局部极大 + median 噪声底 + ~2Hz 缓存 | `gqrx/src/qtgui/plotter.cpp:1699-1755`：窄峰（原谱）+ 宽峰（5×平滑），判据 `vi==maxV && vi>2*avg && vi>4*min`，宽峰若近旁已有窄峰则丢弃 | 移植双通道 + 去重；保留 2Hz 缓存语义与 `max_peaks` | 中 | 现有测试可能 pin 峰数；阈值需用真实样本重新标定 |
 | P6 | Max/Min hold | `desktop/spectrum_widget.py:171-204` 纯 max/min 包络（`test_hold_snr.py`） | `sdrpp/core/src/gui/widgets/waterfall.cpp:889-939`（`pushFFT` + `latestFFTHold` 带衰减的 hold） | 加可选「衰减 hold」（每帧减 N dB，触底停止）；默认仍纯 max | 低 | 与现有 hold 语义重复，需 UI 上区分“永久 / 衰减” |
 | P7 | 瀑布调色板 LUT | `desktop/spectrum_widget.py:1282-1293` 256 项 LUT，逐项 `value_to_color` | `sdrpp/core/src/gui/widgets/waterfall.cpp:944-974`（1024 项 + 线性插值到色表） | 可升到 1024（成本可忽略）或保持 256；**不优先** | 低 | 渐变带可能在高对比色表下可见 |
 | P8 | 瀑布行缩放 | `desktop/spectrum_widget.py:1296-1305` numpy 索引重采样 + LUT | `sdrpp/core/src/gui/widgets/waterfall.cpp:601-630`（按 viewOffset/带宽重采样）（子 agent 标定，本人未逐行核对，**推断，未验证**） | **不抄**（我们的 numpy 实现等价且更快） | 低 | 无 |
 | P9 | 缩放锚定光标 | `desktop/spectrum_widget.py:2125-2139`；`test_zoom_to_cursor.py` | `gqrx/src/qtgui/plotter.cpp:842-869`（`new_FftCenter = old + offset*(1-step)`，并做边界回夹、span 取偶） | **不抄**（已实现同款锚定公式） | 低 | 无 |
 | P10 | 频段标签放置 | `desktop/spectrum_widget.py:709-739`：forced/high/low 三级 + 碰撞剔除 + 带太窄不画 | `sdrpp/core/src/gui/widgets/waterfall.cpp:697-700`（只判 `txtSz.x <= width`，**无碰撞**）；`gqrx/src/qtgui/plotter.cpp:2062-2079`（`elidedText` 截断，无碰撞） | **不抄**。我们的分级剔除优于两者；保留 | 低 | 无 |
-| P11 | 多频段重叠提示 | `desktop/spectrum_widget.py:2040-2052` 只取“最窄覆盖带”；`:2054-2064` 单条气泡 | `gqrx/src/qtgui/plotter.cpp:299-313`（`getBandsEncompassing` 列出**全部**覆盖频段） | 气泡最多列 3 条重叠频段（窄→宽），其余折叠为“+N” | 低 | 文案变长，注意窄栏截断 |
+| P11 | 多频段重叠提示 | **已补齐（待运行验收）**：`_band_matches` 列出全部覆盖频段并按带宽窄→宽稳定排序；`_band_overlap_tip_text` 最多 3 条、其余 `+N`；悬停按重叠集合变化刷新，点击摘要用调谐前频率 | `gqrx/src/qtgui/plotter.cpp:299-313`（`getBandsEncompassing` 列出**全部**覆盖频段） | 已实现同款全部覆盖 + 3 条上限；保留最窄条目仅用于高亮/选中 | 低 | 文案变长，注意窄栏截断；Qt 视觉验收待另一台电脑 |
 | P12 | 书签多层堆放 | `desktop/spectrum_widget.py:1099-1147` 3 行 + 放不下只留虚线旗 | `gqrx/src/qtgui/plotter.cpp:2014-2031`（`tagEnd[level]` 逐层试放，找不到层则跳过） | **不抄**（我们已是同一 shelf-packing 思路） | 低 | 无 |
 | P13 | VFO 带内 SNR | `desktop/spectrum_widget.py:1875` `compute_snr_db()`；`test_hold_snr.py` | `sdrpp/core/src/gui/widgets/waterfall.cpp:558-585`（带内 max、带外均值、SNR=max−avg） | **不抄**（已实现，且带外强峰反向用例已覆盖） | 低 | 无 |
 | P14 | VFO 拖拽与 snap | `desktop/spectrum_widget.py:2066-2072`（中心对齐 snap 网格） | `sdrpp/core/src/gui/widgets/waterfall.cpp:465-476`（拖动后 `round(off/snap)*snap`） | **不抄**（语义一致） | 低 | 无 |
@@ -73,7 +73,7 @@
 | I2 | 设置持久化与迁移 | `desktop/settings.py:40-44` 逐键迁移标记（`volume_scale_v2`，幂等，不猜量纲）；`test_config_key_migration.py` | `sdrpp/core/src/config.cpp:18-52`（缺字段/坏文件重置默认）；`gqrx/src/qtgui/dockfft.cpp:223-260`（各 dock 分散 `QSettings`） | **不抄**。逐键迁移比 SDR++ 的整文件重置安全；继续保持 | 低 | 无 |
 | I3 | 主题/样式令牌 | `desktop/tokens.py` + `themes.py`；`test_theme_tokens.py` | `sdrpp/core/src/gui/theme_manager.cpp:8-38`（按目录批量加载 `*.json` 主题）；`:40-70`（缺 `name`/类型错误/重名即拒绝，不半途应用） | **不抄**令牌结构（我们的 Python 令牌表更直接）；可借「目录装载 + 严格校验 + 重名拒绝」的加载器语义 | 低 | 校验失败要整体回退到当前主题，不能只应用一半 |
 | I4 | 可观察性/日志 | `desktop/main_window.py:19` 等 4 处 `getLogger`；未见统一 handler/轮转（**推断，未验证**：可能在入口脚本配置） | `sdrpp/core/src/utils/flog.cpp:25-39`（DEBUG/INFO/WARN/ERROR + 终端着色） | 若确无统一 handler，补「分级 + 单文件轮转 + 崩溃前 flush」；否则不动 | 低 | 轮转参数需与既有日志路径兼容 |
-| I5 | 导览脚本（交互侧） | 同 S11，缺失 | 同 S11 | 同 S11；建议作为「观测会话」而非脚本引擎 | 中 | 同 S11 |
+| I5 | 导览脚本（交互侧） | 同 S11：内核/只读 CLI/桌面播放已接线，待运行验收 | 同 S11 | 作为「观测会话」而非脚本引擎；保持数据驱动与可中断/可回放 | 中 | 运行验收前不得宣称桌面体验已完成 |
 
 ## 5. 明确不抄：参考项目的历史包袱
 
@@ -242,8 +242,8 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 |---|---|---|---|---|---|
 | T1 | 过境预测（AOS/LOS/TCA/maxEl） | `gpredict/src/predict-tools.c:413-421`（最小仰角取配置，0→1°）、`:129-160`（AOS 搜索）；`onair/core/src/geo/passes.cpp:248-292`（20s 扫描 + 0.5s 二分 + 黄金分割求 TCA）；`satdump/.../scheduler/passes.cpp:62-72`（AOS/LOS + 50 等分求最大仰角） | `mbdsdr_ai/orbit.py:420-448`（`_bisect_threshold`）、`:474-475`（60s 粗扫/2s 细扫）、`:559-607`；`sat_tracker.py:598` 起 `next_pass` | 我们 60s 粗扫 + 2s 细扫 + 二分；OnAir 20s + 黄金分割；SatDump 50 等分且不细化 | 实现位置：`mbdsdr_ai/orbit.py:420-448`（同解）；不抄 SatDump 的 50 等分（精度低于我们的 2s 细扫） |
 | T2 | 多星自动调度与冲突仲裁 | `satdump/src-core/common/tracking/scheduler/scheduler.cpp:183`（按最小仰角过滤）、`:192`（选择过境）；`scheduler/passes.cpp:146-183`（逐秒取最大仰角，旧算法 `:129-145` 已注释） | 无调度器；单星、由用户/AI 显式触发（`sat_tracker.py`） | 上游多星自动切换；我们不做自动切换 | **有意不抄**：(a) 当前无旋转器硬件；(b) 自动切换=预制流程，违反「追踪只由用户显式触发」的既定红线（COORDINATION 11-04） |
-| T3 | 旋转器机械限位与过境后归位 | `gpredict/src/gtk-rot-ctrl.c:787-788`（`SAFE_AZI`/`SAFE_ELE` 夹取）、`:796-817`（地平线下归位到 AOS/LOS 方位） | `mbdsdr_ai/gimbal.py:79-82`（`GimbalStatus.az_min/az_max/el_min/el_max` 声明）、`:162`/`:206`/`:293`（实际硬编码 `0-90`） | 上游用配置的机械限位并在地平线下归位；我们的限位字段存在但 `move()` 未使用 | **部分对齐 / 未实现**（本轮最实的缺口之一，建议开工） |
-| T4 | 旋转器通信失败关闭 | `satdump/src-core/common/tracking/rotator/rotcl_handler.h:16`（`MAX_CORRUPTED_CMD=3`）、`rotcl_handler.cpp:105-136`（连续 3 条损坏指令即停止） | `gimbal.py` 无损坏计数 | 上游失败即停；我们无限重试 | **未实现**（建议补，纯计数，但会改变现有重试语义） |
+| T3 | 旋转器机械限位与过境后归位 | `gpredict/src/gtk-rot-ctrl.c:787-788`（`SAFE_AZI`/`SAFE_ELE` 夹取）、`:796-817`（地平线下归位到 AOS/LOS 方位） | `mbdsdr_ai/gimbal.py`：`set_limits()` 严格校验区间；`resolve_gimbal_target()` 统一归一化/夹取；`point_to()` 返回 requested/applied/note；扫描记录实际角度 | 上游用配置的机械限位并在地平线下归位；我们的机械限位已接线，**过境后自动归位仍未实现** | **部分对齐**：限位执行已补齐/待运行验收；自动归位保留为后续 |
+| T4 | 旋转器通信失败关闭 | `satdump/src-core/common/tracking/rotator/rotcl_handler.h:16`（`MAX_CORRUPTED_CMD=3`）、`rotcl_handler.cpp:105-136`（连续 3 条损坏指令即停止） | `gimbal.py`：`MAX_CORRUPTED_COMMANDS=3`，非空坏 RPRT 累计，成功后清零，达阈值 `faulted` 闭锁；`reset_fault()` 显式复位 | 上游失败即停；我们连续 3 次损坏应答后闭锁，空应答/网络失败不伪装成损坏计数 | **已实现 / 待运行验收** |
 | T5 | TLE 新鲜度与重试节流 | `onair/core/src/geo/passes.cpp:296-306`（`tleUpdateDue`：1 天成功间隔 / 6 小时失败重试） | `mbdsdr_ai/tle_integrity.py:261`（`freshness`）、`:327`（`accuracy`）；`orbit.py:459-465`（`allow_stale` + `degraded`） | 上游「到点才抓取」；我们「读取时评估并如实降级标注」，不自动抓 | 实现位置：`mbdsdr_ai/tle_integrity.py:182`（我们选择不隐藏过期 TLE） |
 | T6 | 多普勒频移 | `gpredict/src/gtk-sat-list.c:626-631`（`-f*v/c`）；`onair/core/include/dect2/geo/passes.h:56-57`（`dopplerHz`） | `sat_tracker.py` 的多普勒修正 + `sat_passes.py` 的 `range_rate` | 同一公式；我们仅在追踪开启时下发到电台 | 实现位置：`sat_tracker.py:563-584`（多普勒修正）、`sat_passes.py:551`（`range_rate`） |
 | T7 | 受晒/地影判定 | `gpredict/src/sat-vis.c:82-105`（`Sat_Eclipsed` + 晨昏门限） | `sat_illumination.py:204-303`（三态）；`sat_passes.py:441-446` | 我们三态（本影/半影/受晒）；不叠加肉眼可见门限 | 实现位置：`sat_illumination.py:204-303`；**有意不抄**可见过境判定 |
@@ -272,7 +272,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | X1 | 参考项目的 TX 能力 | `sdrpp/sink_modules/` 仅有 `audio_sink`/`network_sink` 等（无发射）；`gqrx`、`onair`、`satdump` 全仓 `transmit/ptt/interlock` 检索无命中 | — | 参考项目均为接收链，没有可对照的 TX 闸 | **不适用**（无实现可抄） |
 | X2 | 人工确认 → 一次性 token → 有效期 → 审计 | 无（参考项目没有） | `mbdsdr_ai/tx_guard.py:543-597`（`arm`：TTL/动作绑定/单次）、`:599-620`（`revoke`/过期）、`:622` 起（`authorize`）、`:441-484`（审计记录）；`hal.py:721-741`（CW 路径）、`:765-779`（IQ/调制路径）均先 `authorize` 再 `write_tx` | 自研；无参考对照 | 已有，自研（本轮只登记「对照缺席」） |
 | X3 | 能力声明 | `satdump/dev.h:30-36`（静态 `MODE_SINGLE_TX` 枚举） | `hal.py:139-141`（`supports_tx()` + `tx_capability()["verified"]`）；`docs/limitations-register.md:221-241`（未验证前不得显示「已验证」） | 上游静态声明；我们运行时验证后才置位 | 实现位置：`hal.py:139-141`；**不抄**静态假设（避免把「声明」当「能力」） |
-| X4 | 执行器安全（旋转器限位/失败关闭） | `gpredict/gtk-rot-ctrl.c:787-817`；`satdump/rotcl_handler.h:16` + `.cpp:105-136` | `gimbal.py:79-82` 声明、实际未接线；无损坏计数 | 上游两套执行器保护；我们只硬编码 0–90 | **未实现**（见 T3/T4；建议开工） |
+| X4 | 执行器安全（旋转器限位/失败关闭） | `gpredict/gtk-rot-ctrl.c:787-817`；`satdump/rotcl_handler.h:16` + `.cpp:105-136` | `gimbal.py` 配置限位 + 连续 3 次损坏 RPRT 闭锁均已接线 | 上游两套执行器保护；我们已落实限位与失败关闭 | **已实现 / 待运行验收** |
 | X5 | 发射波形模拟器 | `wspr_audio/refsrc/wsprsim.c`（离线生成波形，无硬件门） | — | 模拟器不是安全机制 | **有意不抄**：不能把「能生成波形」误当「可安全发射」 |
 
 ---
@@ -299,7 +299,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 
 ## 15. 本轮可立即开工的 5 条
 
-1. **旋转器机械限位接线**（T3）：把 `GimbalStatus.az_min/az_max/el_min/el_max` 接进 `gimbal.py` 的 `move()/stop()`，并补过境前/后归位。验收：越界命令被夹取且记录原因；3 个边界用例（0°/90°/超范围）通过。
+1. **旋转器机械限位接线**（T3）：已补 `set_limits()` + `resolve_gimbal_target()`，越界命令夹取并返回原因；自动归位仍未实现。验收：越界命令被夹取且记录原因；3 个边界用例（0°/90°/超范围）通过。
 2. **Viterbi 质量统计**（D1）：`lrpt_fec.py` 增加可选 BER/失锁/定界状态，进 `E2EResult`；不改解码输出。验收：同一 IQ 样本解码结果逐字节不变，新增字段可读；无样本时显式 `None`。
 3. **旋转器损坏指令失败关闭**（T4）：连续 3 条无效响应即 `stop()` 并置错误态。验收：注入 3 条损坏响应后不再下发指令；恢复需显式重连。
 4. **goto 大圆插值**（S2）：起点/目标单位向量 slerp，az/alt 仅重投影。验收：过天顶用例无跳变；现有飞行时长/OutCubic 语义不变。

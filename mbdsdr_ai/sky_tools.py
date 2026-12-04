@@ -32,7 +32,7 @@
 - `sky_panorama`        ：此刻全景——站址/时刻/太阳/月光/天气/空间天气/今夜，
                           模型做判断前一次取齐；缺项列 missing，不猜
 - `sky_observing_sites` ：我在哪，附近有哪些有官方坐标的台址/公众点（距离参照）
-- `sky_dso_lookup`      ：那团模糊是什么（梅西耶/亮 NGC：角径、视场、星等）
+- `sky_dso_lookup`      ：那团模糊是什么（默认梅西耶/亮 NGC；profile=full 查完整 NGC/IC）
 - `sky_pose_fuse`       ：多条带时间/精度的位姿观测 → 融合位姿（或明确不可用）
 - `sky_identify_at`     ：给定地平指向 → 视场内的肉眼可见恒星（认星）
 - `sky_solve_status`    ：星点解算器是否可用（tetra3 / ASTAP，如实报）
@@ -482,6 +482,7 @@ def build_panorama(lat: float, lon: float, *, jd: float,
     weather = samples.get("weather") or {}
     measurements = weather.get("measurements") or {}
     cloud = _finite_number(measurements.get("cloud_cover_pct"))
+    astro = report.get("astro") or {}
     missing: List[str] = []
     if weather and cloud is None:
         missing.append("weather.cloud_cover_pct")
@@ -492,6 +493,10 @@ def build_panorama(lat: float, lon: float, *, jd: float,
             missing.append("space_weather." + key)
     if moon is None:
         missing.append("moon")
+    if not (astro.get("seeing") or {}).get("known"):
+        missing.append("astro.seeing")
+    if not (astro.get("transparency") or {}).get("known"):
+        missing.append("astro.transparency")
     if snap is None:
         missing.append("space_weather.snapshot")
 
@@ -567,12 +572,26 @@ def build_panorama(lat: float, lon: float, *, jd: float,
                 "text": showers.get("text"),
                 "reason": showers.get("reason"),
             },
+            "astro": {
+                "known": bool(astro.get("known")),
+                "at": astro.get("at"),
+                "text": astro.get("text"),
+                "reason": astro.get("reason"),
+                "source": astro.get("source"),
+                "url": astro.get("url"),
+                "seeing": astro.get("seeing"),
+                "transparency": astro.get("transparency"),
+                "forecast": list(astro.get("forecast") or []),
+                "note": astro.get("note"),
+            },
         },
         "missing": missing,
         "notes": [
             "天气与空间天气都是采样时刻实况，不是整夜预报。",
             "太阳活动（Kp/F10.7/SSN/X 射线）来自 NOAA SWPC；"
             "本地天气来自 Open-Meteo。",
+            "视宁度/透明度来自 7Timer ASTRO 逐 3 小时数值预报，不是实测，"
+            "仅非商业使用，不并入观星指数。",
             "观星指数是经验权重，不是权威评分。",
         ],
     }
@@ -1144,13 +1163,13 @@ def register_sky_tools(agent) -> None:
         name="sky_tonight",
         description=(
             "今夜可看性：给站址（可选覆盖），返回云量判定、极光粗判、"
-            "采样时刻的月光、处于活动期的流星雨与一句结论。用于回答"
-            "『今晚适合看星吗』『能看到极光吗』『今晚有什么流星雨』。"
-            "云量取采集时刻的实况，不是整夜预报；没有云量时说缺测并明确"
-            "『不按晴天假设』；极光只用 Kp 与地磁纬度的经验门槛，不是"
-            "极光椭圆预报；月光只按采样时刻算，不外推整夜；流星雨只给"
-            "活动期与峰值 ZHR，不给『今晚每小时几颗』。优先读 15 分钟内的"
-            "环境快照，没有才现采。"),
+            "采样时刻的月光、处于活动期的流星雨、7Timer 逐 3 小时视宁度/"
+            "透明度数值预报与一句结论。用于回答『今晚适合看星吗』『能看到极光吗』"
+            "『今晚有什么流星雨』。云量取采集时刻的实况，不是整夜预报；没有云量时"
+            "说缺测并明确『不按晴天假设』；极光只用 Kp 与地磁纬度的经验门槛，不是"
+            "极光椭圆预报；月光只按采样时刻算，不外推整夜；流星雨只给活动期与峰值"
+            "ZHR，不给『今晚每小时几颗』。视宁度/透明度是 7Timer ASTRO 预报分档，"
+            "不是实测，也不并入经验观星指数。优先读 15 分钟内的环境快照，没有才现采。"),
         parameters={"type": "object", "properties": {
             "lat_deg": {"type": "number", "description": "可选：覆盖观测站纬度"},
             "lon_deg": {"type": "number", "description": "可选：覆盖观测站经度"},
@@ -1209,7 +1228,8 @@ def register_sky_tools(agent) -> None:
             "此刻全景（只读）：一次取齐站址与时刻、太阳高度/白天黑夜、"
             "月球照亮与高度、本地天气（云量/气温/湿度/降水）、空间天气"
             "（Kp/F10.7/太阳黑子数/GOES X 射线）与传播结论、今夜可看性与"
-            "观星指数、极光与流星雨。回答『现在环境怎么样』『今晚能不能看』"
+            "观星指数、极光、流星雨、7Timer 视宁度/透明度逐 3 小时预报。"
+            "回答『现在环境怎么样』『今晚能不能看』"
             "『传播/太阳活动如何』前先调这个，省得逐项猜。所有缺项列在 "
             "missing 里，不按晴天/平静假设；快照优先复用 15 分钟内且站址"
             "匹配的数据，没有才现采。"),
@@ -1448,9 +1468,13 @@ def register_sky_tools(agent) -> None:
     # ------------------------------------------------------------------
     def _dso_lookup(args: Dict[str, Any]):
         """按名称或天区查深空天体。数据只有公开来源，距离缺失就说缺失。"""
-        from .astronomy.dso import load_dso_catalog
+        from .astronomy.dso import FULL_DSO_PATH, load_dso_catalog
 
-        catalog = load_dso_catalog()
+        profile = str(args.get("profile") or "builtin").strip().lower()
+        if profile not in ("builtin", "full"):
+            raise ValueError("profile 只能是 builtin 或 full")
+        catalog = (load_dso_catalog(FULL_DSO_PATH) if profile == "full"
+                   else load_dso_catalog())
         objects = list(catalog)
         if not objects:
             raise ValueError("DSO 目录为空——不编造天体")
@@ -1514,8 +1538,8 @@ def register_sky_tools(agent) -> None:
                 return {
                     "ok": True, "count": 0, "objects": [],
                     "note": (f"以 {float(az):g}°/{float(alt):g}° 为中心 "
-                             f"{fov:g}° 内没有目录中的 DSO（目录仅 117 条："
-                             "Messier 全量 + 少数亮 NGC），没有不等于天上没有"),
+                             f"{fov:g}° 内没有目录中的 DSO（{profile} 目录 "
+                             f"{len(objects)} 条），没有不等于天上没有"),
                 }
         else:
             raise ValueError("请给 name（名称/编号）或 az_deg + alt_deg（天区）")
@@ -1556,15 +1580,22 @@ def register_sky_tools(agent) -> None:
                 rec["recommended_fov_deg"] = None
             listed.append(rec)
 
+        catalog_name = "dso_catalog_full" if profile == "full" else "dso_catalog"
+        note = (
+            "完整 DSO 目录含 11,608 条可渲染 NGC/IC 与规范 Messier；"
+            "查不到不等于天上没有；距离取自 OpenNGC 自带视差，缺失说未知，不要编"
+            if profile == "full" else
+            "DSO 目录仅 117 条（Messier + 亮 NGC），查不到≠天上没有；"
+            "距离取自 OpenNGC 自带视差（71/117），缺失说未知，不要编")
         return {
             "ok": True,
             "count": len(listed),
             "objects_omitted": max(0, len(hits) - len(listed)),
             "objects": listed,
-            "catalog": {"name": "dso_catalog", "source": "OpenNGC",
-                        "license": "CC BY-SA 4.0", "count": len(objects)},
-            "note": ("DSO 目录仅 117 条（Messier + 亮 NGC），查不到≠天上没有；"
-                     "距离取自 OpenNGC 自带视差（71/117），缺失说未知，不要编"),
+            "catalog": {"name": catalog_name, "profile": profile,
+                        "source": "OpenNGC", "license": "CC BY-SA 4.0",
+                        "count": len(objects)},
+            "note": note,
             "hint": ("角径→『约 X 度，适合 Y° 视场』；有距离说『约 Z 光年"
                      "（目录视差）』；星系有长轴方向说『约 N°（目录）』；"
                      "null 说未知，不要估"),
@@ -1577,13 +1608,16 @@ def register_sky_tools(agent) -> None:
             "返回身份、赤经赤纬、星等、角径、所属星座与推荐观测视场；"
             "有目录数据的再给距离与星系长轴方向（带来源，缺失即 null）。"
             "也可给 az_deg+alt_deg+fov_deg 按当前天区查。"
-            "距离取自 OpenNGC 自带视差（71/117 有值，带来源）；缺失必须说"
+            "距离取自 OpenNGC 自带视差（默认目录 71/117 有值，带来源）；缺失必须说"
             "『距离未知』，不许编。"
-            "目录只含 Messier 全量与少数亮 NGC（117 条），查不到不等于天上没有。"
+            "默认目录只含 Messier 全量与少数亮 NGC（117 条）；"
+            "profile=full 可查 11,608 条完整 NGC/IC 数据层，查不到不等于天上没有。"
             "只读本地公开数据（OpenNGC CC BY-SA 4.0），不写盘不联网。"),
         parameters={"type": "object", "properties": {
             "name": {"type": "string",
                      "description": "编号或名称，如 M31 / M42 / 仙女座星系"},
+            "profile": {"type": "string", "enum": ["builtin", "full"],
+                        "description": "目录 profile：builtin 默认 117 条；full 完整 11,608 条"},
             "az_deg": {"type": "number", "description": "方位角（度，0=北）；与 alt_deg 一起用"},
             "alt_deg": {"type": "number", "description": "高度角（度）；与 az_deg 一起用"},
             "fov_deg": {"type": "number", "description": "视场（度，0-180），默认 30"},

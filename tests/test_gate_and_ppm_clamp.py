@@ -62,7 +62,7 @@ class ElevationGateTest(unittest.TestCase):
                       "min_elevation 不允许再有隐式默认（第三道门）")
         self.assertIs(inspect.Parameter.KEYWORD_ONLY, p.kind)
         with self.assertRaises(TypeError):
-            decoders.list_visible_satellites(39.9, 116.4)  # type: ignore[call-arg]
+            decoders.list_visible_satellites(10.0, 20.0)  # type: ignore[call-arg]
 
     def test_gate_actually_filters(self):
         """门是调用方的：10° 只留高仰角，0° 全留（不访问网络，桩替身）。"""
@@ -75,9 +75,9 @@ class ElevationGateTest(unittest.TestCase):
                 mock.patch.object(decoders, "compute_satellite_position",
                                   side_effect=fake_position):
             high = decoders.list_visible_satellites(
-                39.9, 116.4, min_elevation=10.0)
+                10.0, 20.0, min_elevation=10.0)
             all_sats = decoders.list_visible_satellites(
-                39.9, 116.4, min_elevation=0.0)
+                10.0, 20.0, min_elevation=0.0)
         self.assertEqual([p.name for p in high], ["HIGH"])
         self.assertEqual([p.name for p in all_sats], ["HIGH", "LOW"])
 

@@ -163,7 +163,7 @@ class TestCoordinates:
         assert np.allclose(v2, v, atol=1e-6)
 
     def test_geodetic_ecef_roundtrip(self):
-        lat, lon, alt = 39.9, 116.4, 50.0
+        lat, lon, alt = 10.0, 20.0, 50.0
         ecef = od.geodetic_to_ecef(lat, lon, alt)
         lat2, lon2, alt2 = od.ecef_to_geodetic(ecef)
         assert abs(lat - lat2) < 1e-6 and abs(lon - lon2) < 1e-6
@@ -171,7 +171,7 @@ class TestCoordinates:
 
     def test_enu_az_el_zenith(self):
         """正上方目标：仰角 90°。"""
-        rec = od.geodetic_to_ecef(39.9, 116.4, 0.0)
+        rec = od.geodetic_to_ecef(10.0, 20.0, 0.0)
         lat, lon, _ = od.ecef_to_geodetic(rec)
         lon_r, lat_r = np.radians(lon), np.radians(lat)
         up = np.array([

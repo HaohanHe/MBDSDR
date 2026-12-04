@@ -59,6 +59,10 @@ for _p in (_ROOT_DIR, _DESKTOP_DIR):
 # 或回退"无可见卫星"），绝不假造数据。调用方可预设 MBDSDR_OFFLINE=0 放行。
 os.environ.setdefault("MBDSDR_OFFLINE", "1")
 
+# 生产默认开启 SDR 自动恢复；测试套件默认显式关闭，避免无关用例枚举/打开真实设备。
+# 专门验证默认策略的用例会自行删除该变量，env/config 优先级用例仍可覆盖。
+os.environ.setdefault("MBDSDR_SDR_AUTORECONNECT", "0")
+
 # session 真实退出码暂存：sessionfinish 记账，unconfigure 硬退出时取用。
 # 直通 pytest 退出码（1=测试失败 2=中断 4=用法错 5=无收集）——早先只按
 # testsfailed 映射 0/1，会把收集错误/中断静默映射成 0，CI 误判绿。

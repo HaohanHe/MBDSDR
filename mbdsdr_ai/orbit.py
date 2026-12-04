@@ -28,12 +28,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Any, Optional, Tuple
 
 try:  # 包内正常路径
-    from .sat_illumination import evaluate_illumination, sun_direction_eci
+    from .sat_illumination import (
+        evaluate_illumination, optical_visibility, sun_direction_eci)
     from .time_format import iso_utc_z
     from .gmst import gmst_rad_iau1982
     from .geodesy import WGS72 as _WGS72_ELLIPSOID
 except ImportError:  # 脚本 / 直接运行时（mbdsdr_ai 目录已在 sys.path）
-    from sat_illumination import evaluate_illumination, sun_direction_eci
+    from sat_illumination import (
+        evaluate_illumination, optical_visibility, sun_direction_eci)
     from time_format import iso_utc_z
     from gmst import gmst_rad_iau1982
     from geodesy import WGS72 as _WGS72_ELLIPSOID
@@ -638,17 +640,29 @@ def visible_satellites(
     min_elevation: float = 0.0,
     satellite_type: str = "all",
     when: Optional[float] = None,
+    require_sunlit: bool = False,
 ) -> List[Dict[str, Any]]:
     """列出指定时刻仰角超过阈值的卫星（真 sgp4）。
 
     ``when`` 为显式 Unix UTC 秒；缺省才用当前时刻。仿真/快转时必须传入，
     否则与 ``sky_view_visible``（TimeEngine 口径）结果分叉。
+
+    ``require_sunlit=True`` 时只保留“仰角达标且明确受晒”的卫星；本影与
+    半影/未知都不进入可见列表。默认仍返回仰角命中，但每项新增
+    ``optical_visible`` 三态字段，供 UI/Agent 如实标注。
     """
     out = []
     for name in builtin_satellite_names(satellite_type):
         st = compute_satellite_state(name, observer_lat, observer_lon,
                                      observer_alt, when=when)
-        if st and st["elevation"] >= min_elevation:
+        if not st:
+            continue
+        st["optical_visible"] = optical_visibility(
+            st.get("elevation"), st.get("sunlit"),
+            min_elevation_deg=min_elevation)
+        if st["elevation"] >= min_elevation:
+            if require_sunlit and st["optical_visible"] is not True:
+                continue
             out.append(st)
     out.sort(key=lambda x: x["elevation"], reverse=True)
     return out

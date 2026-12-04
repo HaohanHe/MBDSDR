@@ -83,7 +83,7 @@ class TestNoStationDisconnected:
         from desktop.rf_sky_view import RFSkyView, SatelliteTracker
         v = RFSkyView()
         v.resize(500, 500)
-        t = SatelliteTracker(v, 39.9, 116.4)
+        t = SatelliteTracker(v, 10.0, 20.0)
         t.set_location(None, None)
         assert v._satellites_connected is False
         assert v._data_source == "none"
@@ -120,7 +120,7 @@ class TestRealSatelliteComputation:
         v = RFSkyView()
         v.resize(600, 600)
         # 示例站；refresh 同步执行
-        t = SatelliteTracker(v, 43.817, 125.323, alt_km=0.2, interval_ms=10**9)
+        t = SatelliteTracker(v, 40.39417, 117.575, alt_km=0.2, interval_ms=10**9)
         t.refresh()
         assert v._satellites_connected is True, "sgp4 应至少成功算出一颗卫星"
         assert len(v._objects) >= 1
@@ -135,7 +135,7 @@ class TestRealSatelliteComputation:
         from desktop.rf_sky_view import RFSkyView, SatelliteTracker
         v = RFSkyView()
         v.resize(600, 600)
-        t = SatelliteTracker(v, 39.9, 116.4, interval_ms=10**9)
+        t = SatelliteTracker(v, 10.0, 20.0, interval_ms=10**9)
         t.refresh()
         assert 0.0 <= v._sky_brightness <= 1.0
         # 太阳必在地平附近某处算出（离线 Meeus）
@@ -204,7 +204,7 @@ class TestStarExtinctionWiring:
                              tzinfo=timezone.utc).timestamp())
         eng.pause()
         v = RFSkyView()
-        v.set_observer(40.0, 116.0, 0.0)
+        v.set_observer(40.39417, 117.575, 0.0)
         v.resize(600, 600)
         v._sky_brightness = 0.0
         # 新接缝：星表选择结果（eff_mag 已含 extinction）就是 star_draw 的入参。
@@ -289,7 +289,7 @@ def _horizon_view(brightness=1.0, atmosphere=True):
     from desktop.rf_sky_view import RFSkyView
     v = RFSkyView()
     v.resize(800, 600)
-    v.set_observer(40.0, 116.0, 0.0)
+    v.set_observer(40.39417, 117.575, 0.0)
     v.enter_horizon_view()
     v._sky_brightness = brightness
     v._show_atmosphere = atmosphere

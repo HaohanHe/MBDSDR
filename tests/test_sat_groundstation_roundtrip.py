@@ -5,7 +5,7 @@
 
 覆盖三个适配器的端到端正确性：
 
-  1. r2cloud 调度器：已知 ISS TLE + 北京站 -> 24h 内生成非空过境任务
+  1. r2cloud 调度器：已知 ISS TLE + 中性示例站 -> 24h 内生成非空过境任务
   2. satnogs 多普勒校正：已知视线速度 -> NCO 频率与解析公式误差 < 1 Hz
   3. OGN FLARM 帧解析：已知帧解出飞机 ID/经纬度
   4. FireDetector：合成热点 -> 正确聚类数量
@@ -65,7 +65,7 @@ ISS_L2 = ("2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.72125391563530
 # ---------------------------------------------------------------------------
 def test_r2cloud_scheduler():
     print("\n== 1. r2cloud 调度器 (ObservationFactory.java:24-63, MinElevationHandler) ==")
-    station = R2CloudStation(name="beijing", lat_deg=39.9, lon_deg=116.4,
+    station = R2CloudStation(name="example", lat_deg=10.0, lon_deg=20.0,
                               alt_m=50.0, min_elevation_deg=10.0)
     sched = R2CloudScheduler(station)
     tle = TLEParser.parse(ISS_NAME, ISS_L1, ISS_L2)
@@ -101,7 +101,7 @@ def test_r2cloud_scheduler():
 def test_satnogs_doppler():
     print("\n== 2. satnogs 多普勒校正 (gr-satnogs doppler_correction_impl) ==")
     tle = TLEParser.parse(ISS_NAME, ISS_L1, ISS_L2)
-    st = GeoStation(39.9, 116.4, 0.05)
+    st = GeoStation(10.0, 20.0, 0.05)
     tx_freq = 435.0e6  # 435 MHz
     corr = DopplerCorrector(tle, st, tx_freq, sample_dt_s=1.0)
     t0 = (tle.epoch_jd - 2440587.5) * 86400.0 + 500.0  # 纪元后 500s
@@ -220,7 +220,7 @@ def test_registry_integration():
           sum(1 for n in names if n.startswith("sdrangel_")) >= 2)
     # 调用 r2cloud_schedule 工具
     out = reg.tools["r2cloud_schedule"]["handler"]({
-        "lat_deg": 39.9, "lon_deg": 116.4, "alt_m": 50.0,
+        "lat_deg": 10.0, "lon_deg": 20.0, "alt_m": 50.0,
         "min_elevation_deg": 10.0,
         "transmitters": [{
             "sat_name": ISS_NAME, "line1": ISS_L1, "line2": ISS_L2,

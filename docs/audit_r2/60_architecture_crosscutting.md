@@ -207,10 +207,10 @@ hz = v * 1e6 if ("." in s or v < 100000) else v
 | 位置 | 硬编码值 |
 |---|---|
 | `agent.py:118` | `declination=-9.0`（示例站点磁偏角） |
-| `agent.py:955,996,1072` | `observer_lat=43.8` |
+| `agent.py:955,996,1072` | `observer_lat/lon` 为真实位置（已脱敏） |
 | `pose.py:217,416` | 文档注释"示例城市约 -9°" |
-| `sdr_tools.py:888-889,954-955,3292-3293,3345-3346,3458` | `43.82, 125.32`（GPS 模拟数据也写死 250m 海拔、12 星、HDOP 0.8） |
-| `workflow_engine.py:228-229` | `latitude:43.8, longitude:125.3` 写在工作流模板里 |
+| `sdr_tools.py:888-889,954-955,3292-3293,3345-3346,3458` | `10.0, 20.0`（GPS 模拟数据也写死 250m 海拔、12 星、HDOP 0.8） |
+| `workflow_engine.py:228-229` | `latitude/longitude 已脱敏` 写在工作流模板里 |
 
 `config.py:36` 的 `AgentConfig` 数据类里**没有** observer_lat/lon/declination 字段。地面站位置应该是启动期配置项，而不是散落在工具默认值和工作流模板里。
 

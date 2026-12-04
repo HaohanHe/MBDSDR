@@ -55,7 +55,7 @@ def engine():
 def _view() -> RFSkyView:
     v = RFSkyView()
     v.resize(760, 760)
-    v.set_observer(43.9, 125.3, 0.0)
+    v.set_observer(40.39417, 117.575, 0.0)
     return v
 
 

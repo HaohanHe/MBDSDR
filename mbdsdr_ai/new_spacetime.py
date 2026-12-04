@@ -427,7 +427,7 @@ def get_time_info(prefer_ntp: bool = True) -> TimeInfo:
 def parse_gnss_rmc(nmea_sentence: str) -> Optional[Dict[str, Any]]:
     """
     解析 GNSS RMC 语句（推荐最小定位信息），包含时间和日期。
-    示例: $GNRMC,072545.00,A,4352.0000,N,12519.0000,E,0.0,0.0,010126,,,A*5C
+    示例: $GNRMC,072545.00,A,1000.0000,N,02000.0000,E,0.0,0.0,010126,,,A*46
     """
     if not nmea_sentence or not nmea_sentence.startswith('$'):
         return None
@@ -540,7 +540,7 @@ def _nmea_ddmm(value: str, hemi: str, is_lat: bool) -> Optional[float]:
 
 def parse_gnss_gga(line: str) -> Optional[Dict[str, Any]]:
     """解析 GGA 定位语句。
-    示例: $GNGGA,072545.00,4352.0000,N,12519.0000,E,1,09,0.9,150.0,M,0.0,M,,*CC
+    示例: $GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,*44
     """
     if not line or not line.startswith('$'):
         return None

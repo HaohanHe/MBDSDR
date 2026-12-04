@@ -29,7 +29,7 @@ import pytest  # noqa: E402
 
 from mbdsdr_ai import solar_system as sol  # noqa: E402
 
-SITE = sol.GroundStation(latitude_deg=40.0, longitude_deg=116.0, height_m=0.0)
+SITE = sol.GroundStation(latitude_deg=40.39417, longitude_deg=117.575, height_m=0.0)
 
 # 内行星两个极端（距角≈0°，靠距离区分：下合近、上合远）
 MERCURY_INFERIOR = datetime(2026, 11, 5, tzinfo=timezone.utc)

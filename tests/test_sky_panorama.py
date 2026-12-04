@@ -33,8 +33,26 @@ def agent():
     return ag
 
 
+def _astro_sample():
+    return {
+        "key": "astro", "value": None, "error": "",
+        "observed_at": "2026-11-23T12:00:00Z",
+        "source": "7Timer! ASTRO (GFS)",
+        "url": "https://www.7timer.info/bin/api.pl",
+        "measurements": {
+            "init": "2026-11-23T12:00:00Z", "interval_hours": 3,
+            "forecast": [
+                {"at": "2026-11-23T12:00:00Z", "seeing": 3,
+                 "transparency": 6},
+                {"at": "2026-11-23T15:00:00Z", "seeing": 5,
+                 "transparency": 4},
+            ],
+        },
+    }
+
+
 def _snap(*, cloud=30.0, kp=2.0, f107=120.0, ssn=60.0, xray=1.5e-7,
-          lat=45.0, lon=120.0):
+          lat=45.0, lon=120.0, astro=None):
     def sample(key, value, measurements=None, error=""):
         return {
             "key": key, "value": value, "measurements": dict(measurements or {}),
@@ -46,17 +64,20 @@ def _snap(*, cloud=30.0, kp=2.0, f107=120.0, ssn=60.0, xray=1.5e-7,
                     "surface_pressure_hpa": 1010.0}
     if cloud is not None:
         measurements["cloud_cover_pct"] = cloud
+    samples = {
+        "weather": sample("weather", 0.0, measurements),
+        "kp": sample("kp", kp),
+        "f107": sample("f107", f107),
+        "ssn": sample("ssn", ssn),
+        "xray": sample("xray", xray),
+    }
+    if astro is not None:
+        samples["astro"] = astro
     return {
         "schema": 1,
         "taken_at": "2026-11-23T12:00:00Z",
         "station": {"lat": lat, "lon": lon},
-        "samples": {
-            "weather": sample("weather", 0.0, measurements),
-            "kp": sample("kp", kp),
-            "f107": sample("f107", f107),
-            "ssn": sample("ssn", ssn),
-            "xray": sample("xray", xray),
-        },
+        "samples": samples,
     }
 
 
@@ -98,6 +119,44 @@ def test_panorama_returns_all_blocks_from_matching_snapshot(agent, monkeypatch):
     assert "space_weather.kp" not in d["missing"]
 
 
+def test_panorama_projects_astro_forecast_without_hiding_missing(monkeypatch):
+    from datetime import datetime, timezone
+
+    from mbdsdr_ai import space_weather as sw
+    from mbdsdr_ai.astronomy import unix_to_jd
+    from mbdsdr_ai.sky_tools import build_panorama
+
+    at = datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(sw, "latest_snapshot",
+                        lambda **kw: (_snap(astro=_astro_sample()), "snap.json"))
+    d = build_panorama(45.0, 120.0, jd=unix_to_jd(at.timestamp()), at=at)
+    astro = d["tonight"]["astro"]
+    assert astro["known"] is True
+    assert astro["at"] == "2026-11-23T12:00:00Z"
+    assert astro["seeing"]["category"] == 3
+    assert astro["transparency"]["category"] == 6
+    assert astro["forecast"][1]["at"] == "2026-11-23T15:00:00Z"
+    assert "不是实测" in astro["note"]
+    assert "astro.seeing" not in d["missing"]
+    assert "astro.transparency" not in d["missing"]
+
+    monkeypatch.setattr(sw, "latest_snapshot", lambda **kw: (_snap(), "snap.json"))
+    missing = build_panorama(45.0, 120.0, jd=unix_to_jd(at.timestamp()), at=at)
+    assert missing["tonight"]["astro"]["known"] is False
+    assert "astro.seeing" in missing["missing"]
+    assert "astro.transparency" in missing["missing"]
+
+    partial = _astro_sample()
+    partial["measurements"]["forecast"][0]["seeing"] = None
+    monkeypatch.setattr(sw, "latest_snapshot",
+                        lambda **kw: (_snap(astro=partial), "snap.json"))
+    one_missing = build_panorama(
+        45.0, 120.0, jd=unix_to_jd(at.timestamp()), at=at)
+    assert one_missing["tonight"]["astro"]["transparency"]["known"] is True
+    assert "astro.seeing" in one_missing["missing"]
+    assert "astro.transparency" not in one_missing["missing"]
+
+
 def test_panorama_missing_cloud_is_not_clear_sky(agent, monkeypatch):
     from mbdsdr_ai import space_weather as sw
 
@@ -131,7 +190,7 @@ def test_panorama_rejects_foreign_station_snapshot(agent, monkeypatch):
     from mbdsdr_ai import space_weather as sw
 
     monkeypatch.setattr(sw, "latest_snapshot",
-                        lambda **kw: (_snap(lat=39.9, lon=116.4), "other.json"))
+                        lambda **kw: (_snap(lat=10.0, lon=20.0), "other.json"))
 
     def _no_network(**kw):
         raise AssertionError("allow_live=false 却去联网了")

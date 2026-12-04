@@ -41,8 +41,8 @@ ISS_TLE = (
     "1 25544U 98067A   26297.20915682  .00007800  00000+0  14938-3 0  9991",
     "2 25544  51.6335  21.6229 0006884 302.9098  57.1228 15.49030149591752",
 )
-WHEN = datetime(2026, 10, 24, 6, 0, 0, tzinfo=timezone.utc).timestamp()
-GS = GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=0.0)
+WHEN = datetime(2026, 11, 23, 0, 0, 0, tzinfo=timezone.utc).timestamp()
+GS = GroundStation(lat_deg=40.39417, lon_deg=117.575, alt_m=0.0)
 R_KM = 6371.0088
 
 

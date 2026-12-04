@@ -192,12 +192,12 @@ def test_js8_message_roundtrip():
 # ---------------------------------------------------------------------
 def test_xastir_aprs_roundtrip():
     # 位置编解码
-    for la, lo in [(39.9042, 116.4074), (-33.8688, 151.2093), (0.0, 0.0)]:
+    for la, lo in [(10.0, 20.0), (-33.8688, 151.2093), (0.0, 0.0)]:
         assert abs(decode_latitude(encode_latitude(la)) - la) < 0.001
         assert abs(decode_longitude(encode_longitude(lo)) - lo) < 0.001
 
     # 对象帧往返
-    obj = APRSObject(name="BI1AAA", lat=39.9042, lon=116.4074,
+    obj = APRSObject(name="BI1AAA", lat=10.0, lon=20.0,
                      live=True, symbol_table="/", symbol_code=">",
                      comment="testing")
     pkt = obj.encode()
@@ -206,24 +206,24 @@ def test_xastir_aprs_roundtrip():
     res = decode_object_or_item(pkt)
     assert res["kind"] == "object"
     assert res["name"] == "BI1AAA"
-    assert abs(res["lat"] - 39.9042) < 0.001
-    assert abs(res["lon"] - 116.4074) < 0.001
+    assert abs(res["lat"] - 10.0) < 0.001
+    assert abs(res["lon"] - 20.0) < 0.001
     assert res["live"] is True
     assert res["comment"] == "testing"
 
     # 物品帧
-    item = APRSItem(name="APT", lat=40.0, lon=116.0, comment="hi")
+    item = APRSItem(name="APT", lat=30.0, lon=40.0, comment="hi")
     pkt2 = item.encode()
     res2 = decode_object_or_item(pkt2)
     assert res2["kind"] == "item"
     assert res2["name"] == "APT"
 
-    # 地理围栏：圆心北京 39.9,116.4 r=5km
-    fence = GeoFence("beijing", 39.9042, 116.4074, 5000.0)
-    inside = fence.contains(39.90, 116.41)     # ~1km 内
+    # 地理围栏：中性圆心 10.0,20.0 r=5km
+    fence = GeoFence("example", 10.0, 20.0, 5000.0)
+    inside = fence.contains(10.01, 20.01)     # ~1km 内
     outside = fence.contains(51.50, -0.12)    # 伦敦
     assert inside is True and outside is False
-    d = haversine_m(39.9042, 116.4074, 39.9042, 116.4074)
+    d = haversine_m(10.0, 20.0, 10.0, 20.0)
     assert d < 1.0
     print(f"[OK] Xastir: 对象/物品帧往返, 地理围栏内外判定正确")
 

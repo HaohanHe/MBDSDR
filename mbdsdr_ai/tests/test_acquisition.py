@@ -108,10 +108,10 @@ def test_sat_rx_profile_ambiguous_lists_matches(reg):
 
 
 # ── 工具：同步轨道指向 ───────────────────────────────────────
-def test_geo_pointing_from_china_to_gk2a(reg):
-    """长春观测 GK-2A（128.2°E）：方位在南半球、仰角显著。"""
+def test_geo_pointing_from_xinglong_to_gk2a(reg):
+    """兴隆公开台址观测 GK-2A（128.2°E）：方位在南半球、仰角显著。"""
     res = reg.call("geo_pointing", {
-        "observer_lat_deg": 43.88, "observer_lon_deg": 125.32,
+        "observer_lat_deg": 40.39417, "observer_lon_deg": 117.575,
         "satellite": "GK-2A"})
     assert res.success is True
     az = res.data["azimuth_deg"]
@@ -126,7 +126,7 @@ def test_geo_pointing_from_china_to_gk2a(reg):
 def test_geo_pointing_rejects_leo_profile(reg):
     """ASTU-1 非同步轨道 → 诚实拒绝并指引改用 TLE 传播。"""
     res = reg.call("geo_pointing", {
-        "observer_lat_deg": 43.88, "observer_lon_deg": 125.32,
+        "observer_lat_deg": 10.0, "observer_lon_deg": 20.0,
         "satellite": "ASTU-1"})
     assert res.success is False
     assert "sat_pass_predict" in res.content

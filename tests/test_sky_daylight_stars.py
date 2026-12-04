@@ -51,7 +51,7 @@ from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from mbdsdr_ai.skyengine import constellations as _constel  # noqa: E402
 from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()   # 夜侧
 WIN = 640
 

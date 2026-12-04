@@ -39,8 +39,8 @@ TMP_ROOT = r"D:\mbdsdr\output\tmp"
 SENTINELS = {
     "frequency_hz": 145.5e6,
     "tuning_step_hz": 1000,
-    "observer_lat": 31.2304,
-    "observer_lon": 121.4737,
+    "observer_lat": 10.0,
+    "observer_lon": 20.0,
     "ai_temperature": 0.42,
 }
 

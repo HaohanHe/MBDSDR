@@ -104,7 +104,7 @@
 | 35 | 过境最低仰角 | `new_spacetime_panel.refresh_passes()` 硬编码 `PASS_MIN_ALT_DEG` | 改前不可调 | **暴露** `pass_min_elevation_deg`（0–45°；读取入口 `settings.effective_pass_min_elevation_deg()`，消费点待卫星线接一行） |
 | 36 | 过境搜索窗口 | `new_spacetime_panel.refresh_passes()` 硬编码 `hours_ahead=24.0`；`rf_sky_view.PASS_WIN_HOURS=24.0` | 改前不可调 | **暴露** `pass_window_hours`（1–72 小时；读取入口 `settings.effective_pass_window_hours()`） |
 | 37 | 显示低仰角过境 | 两处过滤都只认 `PASS_MIN_ALT_DEG`（10°/5° 各自硬编码） | 改前不可调 | **暴露** `show_low_elevation_passes`（开时门降到 5°：`settings.effective_pass_visibility_gate_deg()`） |
-| 38 | SDR 自动恢复 | `main_window.py` 原启动无条件枚举、断线无限退避 | 改前不可配 | **暴露** `sdr_autoreconnect`（`config.json`，默认关闭；环境变量 `MBDSDR_SDR_AUTORECONNECT` 优先） |
+| 38 | SDR 自动恢复 | `main_window.py` 原启动无条件枚举、断线无限退避 | 改前不可配 | **暴露** `sdr_autoreconnect`（`config.json`，默认开启；环境变量 `MBDSDR_SDR_AUTORECONNECT` 优先，可显式关闭） |
 | 39 | SDR 最大重试次数 | `main_window.py:_sdr_reconnect_attempts` 原无上限 | 改前不可配 | **暴露** `sdr_reconnect_max_attempts`（`config.json`，默认 6、范围 1–20；达上限 `gave_up`） |
 
 **统计口径**：39 条中 33 条暴露（#1–#23、#25、#27、#32–#39），6 类锁死（#24、#26、#28–#31）。

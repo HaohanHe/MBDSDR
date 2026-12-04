@@ -702,14 +702,14 @@ def test_astronomy_module(result, agent):
                    weather_at_utc="2026-11-14T05:30:00Z",
                    weather_source="测试气象站", weather_max_age_s=None)
     result.record("创建观测者", obs.latitude_deg == 45.0,
-                  f"读回 {obs.latitude_deg}（应等于构造值 45.0，不是旧站点 43.88）")
+                  f"读回 {obs.latitude_deg}（应等于构造值 45.0，不是旧站点 10.0）")
 
     jd = unix_to_jd()
     result.record("Unix→JD", jd > 2460000)
     result.record("JD→MJD", jd_to_mjd(jd) > 60000)
     result.record("GMST", 0 <= jd_to_gmst(jd) <= 2 * math.pi)
-    result.record("LST", 0 <= jd_to_lst(jd, 125.32) <= 2 * math.pi)
-    result.record("LST→HMS", ":" in lst_to_hms(jd_to_lst(jd, 125.32)))
+    result.record("LST", 0 <= jd_to_lst(jd, 20.0) <= 2 * math.pi)
+    result.record("LST→HMS", ":" in lst_to_hms(jd_to_lst(jd, 20.0)))
 
     eq = EquatorialCoord(ra_deg=150.0, dec_deg=50.0)
     altaz = eq.to_altaz(obs)

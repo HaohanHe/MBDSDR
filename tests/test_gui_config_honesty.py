@@ -118,7 +118,7 @@ def test_observer_site_parsed_by_station_sync_not_by_hand(
     os.makedirs(gui_dir, exist_ok=True)
     with open(os.path.join(gui_dir, "gui_config.json"), "w",
               encoding="utf-8") as f:
-        json.dump({"observer_lat": 999.0, "observer_lon": 116.4,
+        json.dump({"observer_lat": 999.0, "observer_lon": 20.0,
                    "window": {"width": 1280, "height": 800, "x": 10, "y": 10}},
                   f)
     win = MainWindow()

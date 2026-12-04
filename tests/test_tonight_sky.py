@@ -7,12 +7,12 @@
    降水（0.0 很常见），拿错字段会把「无降水」当成「无云」。
 2. **缺测不猜**：没有快照 / 没有云量 / 没有 Kp 时，各自给 unknown 与
    原因；云量缺失时 verdict 必须明说「不按晴天假设」。
-3. **极光粗判可核对**：北京磁纬约 30°，Kp=9 也够不到极光椭圆；
+3. **极光粗判可核对**：中性示例站磁纬约 9.4°，Kp=9 也够不到极光椭圆；
    漠河磁纬约 53°，Kp=7 处于边缘。这些是外部可核对的量级。
 
 天文/地磁真值（外部可核对）
 --------------------------
-* 北京（39.9°N, 116.4°E）地磁纬度约 30°；
+* 中性示例站（10.0°N, 20.0°E）地磁纬度约 9.4°；
 * 漠河（53.5°N, 122.5°E）地磁纬度约 52–53°；
 * NOAA 经验表里 Kp=7 时极光边缘约到地磁纬度 52°。
 """
@@ -40,8 +40,25 @@ def _sample(key, value=None, error="", measurements=None,
     }
 
 
+def _astro_sample(error="", forecast=None):
+    return _sample(
+        "astro", error=error,
+        measurements={
+            "init": "2026-11-17T12:00:00Z",
+            "interval_hours": 3,
+            "forecast": forecast if forecast is not None else [
+                {"at": "2026-11-17T12:00:00Z", "seeing": 2,
+                 "transparency": 7},
+                {"at": "2026-11-17T15:00:00Z", "seeing": 6,
+                 "transparency": 3},
+                {"at": "2026-11-17T18:00:00Z", "seeing": -9999,
+                 "transparency": 8},
+            ],
+        })
+
+
 def _snap(cloud=10.0, kp=2.0, lat=53.5, lon=122.5,
-          cloud_error="", kp_error=""):
+          cloud_error="", kp_error="", astro=None):
     samples = {
         "weather": _sample(
             "weather", 0.0, error=cloud_error,
@@ -49,6 +66,8 @@ def _snap(cloud=10.0, kp=2.0, lat=53.5, lon=122.5,
                           else {"cloud_cover_pct": float(cloud)})),
         "kp": _sample("kp", kp, error=kp_error),
     }
+    if astro is not None:
+        samples["astro"] = astro
     return {
         "schema": 1,
         "taken_at": "2026-11-17T12:00:00Z",
@@ -58,9 +77,9 @@ def _snap(cloud=10.0, kp=2.0, lat=53.5, lon=122.5,
 
 
 class TestGeomagnetic:
-    def test_beijing_is_about_30_degrees(self):
-        mlat = tn.geomagnetic_latitude(39.9, 116.4)
-        assert 25.0 <= mlat <= 35.0, mlat
+    def test_neutral_site_is_about_9_degrees(self):
+        mlat = tn.geomagnetic_latitude(10.0, 20.0)
+        assert 8.0 <= mlat <= 11.0, mlat
 
     def test_mohe_is_about_44_degrees(self):
         """偶极近似下漠河磁纬约 44°（不是地理纬 53.5°）。
@@ -145,10 +164,10 @@ class TestAurora:
         assert r["aurora"]["kp_needed"] > 9.0
         assert r["aurora"]["chance"] in ("unlikely", "marginal")
 
-    def test_beijing_kp9_is_unlikely(self):
-        """北京磁纬约 30°，Kp=9 也够不到极光椭圆（经验表最低 48.1°）。"""
+    def test_neutral_site_kp9_is_unlikely(self):
+        """中性示例站磁纬约 9.4°，Kp=9 也够不到极光椭圆（经验表最低 48.1°）。"""
         r = tn.assess_tonight(_snap(cloud=0.0, kp=9.0,
-                                    lat=39.9, lon=116.4))
+                                    lat=10.0, lon=20.0))
         assert r["aurora"]["chance"] == "unlikely"
 
     def test_missing_kp_is_unknown_but_sky_still_known(self):
@@ -295,8 +314,83 @@ class TestShowers:
         assert r["meteor_showers"]["known"] is True
 
     def test_schema_bumped_for_new_field(self):
-        # v3：新增 index（云量 + 月光的综合观星指数）。
-        assert tn.TONIGHT_SCHEMA == 3
+        # v4：新增独立 astro（7Timer 视宁度/透明度预报，不进观星指数）。
+        assert tn.TONIGHT_SCHEMA == 4
+
+
+class TestAstroForecast:
+    """7Timer 分档预报独立展示；缺测不猜，也不擅自改进观星指数。"""
+
+    def test_official_category_scales_are_pinned(self):
+        assert tn.SEEING_LABELS == {
+            1: "<0.5″", 2: "0.5–0.75″", 3: "0.75–1″", 4: "1–1.25″",
+            5: "1.25–1.5″", 6: "1.5–2″", 7: "2–2.5″", 8: ">2.5″",
+        }
+        assert tn.TRANSPARENCY_LABELS == {
+            1: "<0.3", 2: "0.3–0.4", 3: "0.4–0.5", 4: "0.5–0.6",
+            5: "0.6–0.7", 6: "0.7–0.85", 7: "0.85–1", 8: ">1",
+        }
+
+    def test_nearest_slot_and_direction_are_explicit(self):
+        report = tn.assess_tonight(_snap(astro=_astro_sample()))
+        astro = report["astro"]
+        assert astro["known"] is True
+        assert astro["at"] == "2026-11-17T12:00:00Z"
+        assert astro["seeing"]["category"] == 2
+        assert astro["seeing"]["label"] == "0.5–0.75″"
+        assert "越小越好" in astro["seeing"]["text"]
+        assert astro["transparency"]["category"] == 7
+        assert "单位：星等/大气质量" in astro["transparency"]["text"]
+        assert "不是实测" in astro["note"]
+        assert astro["forecast"][0]["at"] == "2026-11-17T12:00:00Z"
+
+    def test_nearest_tie_chooses_earlier_slot(self):
+        from datetime import datetime, timezone
+
+        report = tn.assess_tonight(
+            _snap(astro=_astro_sample()),
+            at=datetime(2026, 11, 17, 13, 30, tzinfo=timezone.utc))
+        assert report["astro"]["at"] == "2026-11-17T12:00:00Z"
+
+    def test_undefined_category_stays_unknown(self):
+        from datetime import datetime, timezone
+
+        report = tn.assess_tonight(
+            _snap(astro=_astro_sample()),
+            at=datetime(2026, 11, 17, 18, 0, tzinfo=timezone.utc))
+        assert report["astro"]["seeing"]["known"] is False
+        assert report["astro"]["transparency"]["known"] is True
+        assert "视宁度未取到" in report["astro"]["text"]
+
+    def test_source_failure_is_visible_not_clear_sky(self):
+        astro = tn.assess_tonight(
+            _snap(astro=_astro_sample(error="URLError: 断网")))["astro"]
+        assert astro["known"] is False
+        assert "断网" in astro["reason"]
+        assert astro["forecast"] == []
+
+    def test_out_of_range_reference_is_not_extrapolated(self):
+        from datetime import datetime, timezone
+
+        report = tn.assess_tonight(
+            _snap(astro=_astro_sample()),
+            at=datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc))
+        assert report["astro"]["known"] is False
+        assert "超出" in report["astro"]["reason"]
+
+    def test_forecast_does_not_change_existing_index(self):
+        base = tn.assess_tonight(_snap(cloud=30.0))["index"]
+        with_astro = tn.assess_tonight(
+            _snap(cloud=30.0, astro=_astro_sample()))["index"]
+        assert with_astro == base
+
+    def test_format_names_forecast_source_and_scope(self):
+        text = tn.format_tonight_section(
+            tn.assess_tonight(_snap(astro=_astro_sample())))
+        assert "视宁度/透明度" in text
+        assert "0.5–0.75″" in text
+        assert "7Timer" in text
+        assert "不是实测" in text
 
 
 class TestStargazingIndex:
@@ -397,20 +491,20 @@ class TestSnapshotStationMatch:
 
     def test_same_site_matches(self):
         from mbdsdr_ai import space_weather as sw
-        assert sw.snapshot_station_matches(self._snap(39.9, 116.4), 39.9, 116.4)
+        assert sw.snapshot_station_matches(self._snap(10.0, 20.0), 10.0, 20.0)
 
     def test_nearby_site_within_half_degree(self):
         from mbdsdr_ai import space_weather as sw
-        assert sw.snapshot_station_matches(self._snap(39.9, 116.4), 40.2, 116.6)
+        assert sw.snapshot_station_matches(self._snap(10.0, 20.0), 10.2, 20.2)
 
     def test_far_site_is_rejected(self):
         from mbdsdr_ai import space_weather as sw
-        assert not sw.snapshot_station_matches(self._snap(39.9, 116.4), 53.5, 122.5)
+        assert not sw.snapshot_station_matches(self._snap(10.0, 20.0), 53.5, 122.5)
 
     def test_missing_station_is_not_guessed(self):
         from mbdsdr_ai import space_weather as sw
-        assert not sw.snapshot_station_matches({}, 39.9, 116.4)
-        assert not sw.snapshot_station_matches(None, 39.9, 116.4)
+        assert not sw.snapshot_station_matches({}, 10.0, 20.0)
+        assert not sw.snapshot_station_matches(None, 10.0, 20.0)
 
     def test_longitude_wraps_at_antimeridian(self):
         from mbdsdr_ai import space_weather as sw

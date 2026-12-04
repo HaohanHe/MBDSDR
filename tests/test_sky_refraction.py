@@ -45,7 +45,7 @@ from rf_sky_view import (  # noqa: E402
 from mbdsdr_ai.atmosphere import sun_altitude_deg  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 UNIX = datetime(2026, 9, 28, 2, 0, tzinfo=timezone.utc).timestamp()
 WIN = 700
 SUN_DIA_DEG = 0.5333

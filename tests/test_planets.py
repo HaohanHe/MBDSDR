@@ -68,7 +68,7 @@ def test_moon_angular_diameter_in_true_arcsec_range():
 
 def test_recommend_targets_returns_list():
     jd = _jd_2026_09_27_12utc()
-    recs = P.recommend_targets(jd, observer_lat_deg=39.9, min_alt_deg=10.0)
+    recs = P.recommend_targets(jd, observer_lat_deg=10.0, min_alt_deg=10.0)
     assert isinstance(recs, list)
     for p in recs:
         assert p.magnitude < 5.0  # 亮的优先

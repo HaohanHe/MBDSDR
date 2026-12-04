@@ -43,6 +43,8 @@ from spectrum_widget import (  # noqa: E402
     BANDPLAN_CATEGORY_COLORS,
     SpectrumPanel,
     _band_color,
+    _band_matches,
+    _band_overlap_tip_text,
     _band_x_range,
     _bandplan_label_placements,
     _load_bandplan,
@@ -258,6 +260,46 @@ class TestLabelPlacement:
 
 
 # ---------------------------------------------------------------------------
+# 重叠频段纯函数（P1-03）
+# ---------------------------------------------------------------------------
+class TestOverlapHelpers:
+    @staticmethod
+    def _band(label, start, stop):
+        return {"label": label, "start_hz": float(start),
+                "stop_hz": float(stop), "category": "amateur"}
+
+    def test_real_145_9_overlap_is_narrow_to_wide(self):
+        bands = _load_bandplan()
+        matches = _band_matches(bands, 145.9e6)
+        assert [b["label"] for _i, b in matches[:2]] == \
+            ["业余卫星上行", "2m 业余"]
+        text = _band_overlap_tip_text(bands, 145.9e6)
+        assert text.index("业余卫星上行") < text.index("2m 业余")
+
+    def test_three_item_cap_and_exact_omitted_count(self):
+        bands = [self._band("W", 100, 500),
+                 self._band("N", 200, 300),
+                 self._band("M", 150, 350),
+                 self._band("X", 180, 320),
+                 self._band("Y", 190, 310)]
+        text = _band_overlap_tip_text(bands, 250)
+        lines = text.splitlines()
+        assert [line.split(" · ")[0] for line in lines[:3]] == ["N", "Y", "X"]
+        assert lines[3] == "+2"
+
+    def test_equal_width_keeps_original_order(self):
+        bands = [self._band("A", 100, 200), self._band("B", 100, 200)]
+        assert [b["label"] for _i, b in _band_matches(bands, 150)] == \
+            ["A", "B"]
+
+    def test_no_match_or_bad_frequency_is_empty(self):
+        bands = [self._band("A", 100, 200)]
+        assert _band_matches(bands, 250) == []
+        assert _band_overlap_tip_text(bands, 250) == ""
+        assert _band_matches(bands, float("nan")) == []
+
+
+# ---------------------------------------------------------------------------
 # 悬停 / 点击交互
 # ---------------------------------------------------------------------------
 def _x_for_freq(widget, center_hz, span_hz, freq_hz):
@@ -316,8 +358,10 @@ class TestHoverClick:
         assert panel._state.bandplan_hover is None
         assert hides
 
-    def test_hover_narrowest_wins(self, monkeypatch):
-        monkeypatch.setattr(QToolTip, "showText", staticmethod(lambda *a, **k: None))
+    def test_hover_narrowest_wins_and_lists_overlaps(self, monkeypatch):
+        tips = []
+        monkeypatch.setattr(QToolTip, "showText",
+                            staticmethod(lambda *a, **k: tips.append(a)))
         monkeypatch.setattr(QToolTip, "hideText", staticmethod(lambda *a, **k: None))
         panel = self._panel(145.9e6, 2.0e6)
         cw = panel._fft_plot
@@ -326,6 +370,44 @@ class TestHoverClick:
         assert idx is not None
         # 145.9 同时在 2m 业余(2 MHz) 与 业余卫星上行(0.2 MHz) 内，窄者优先
         assert panel._state.bandplan[idx]["label"] == "业余卫星上行"
+        assert tips
+        text = tips[-1][1]
+        assert "业余卫星上行" in text and "2m 业余" in text
+        assert text.index("业余卫星上行") < text.index("2m 业余")
+
+    def test_hover_refreshes_when_overlap_set_changes_but_narrowest_does_not(
+            self, monkeypatch):
+        tips = []
+        monkeypatch.setattr(QToolTip, "showText",
+                            staticmethod(lambda *a, **k: tips.append(a)))
+        monkeypatch.setattr(QToolTip, "hideText", staticmethod(lambda *a, **k: None))
+        panel = self._panel(145.9e6, 2.0e6)
+        cw = panel._fft_plot
+        panel._state.bandplan = [
+            {"label": "NARROW", "start_hz": 145.0e6, "stop_hz": 146.0e6,
+             "category": "amateur"},
+            {"label": "WIDE", "start_hz": 145.5e6, "stop_hz": 146.0e6,
+             "category": "amateur"},
+        ]
+        _move(cw, _x_for_freq(cw, 145.9e6, 2.0e6, 145.9e6))
+        first_idx = panel._state.bandplan_hover
+        _move(cw, _x_for_freq(cw, 145.9e6, 2.0e6, 145.4e6))
+        assert panel._state.bandplan_hover == first_idx
+        assert len(tips) == 2
+        assert "WIDE" in tips[0][1]
+        assert "WIDE" not in tips[1][1]
+
+    def test_click_summary_lists_all_overlaps_at_pre_tune_frequency(
+            self, monkeypatch):
+        panel = self._panel(145.9e6, 2.0e6)
+        cw = panel._fft_plot
+        tips = []
+        monkeypatch.setattr(cw, "_show_tune_tip", lambda text: tips.append(text))
+        _click(cw, _x_for_freq(cw, 145.9e6, 2.0e6, 145.9e6))
+        assert panel._state.bandplan_selected is not None
+        assert tips
+        assert "业余卫星上行" in tips[-1] and "2m 业余" in tips[-1]
+        assert tips[-1].index("业余卫星上行") < tips[-1].index("2m 业余")
 
     def test_leave_clears_hover(self, monkeypatch):
         monkeypatch.setattr(QToolTip, "showText", staticmethod(lambda *a, **k: None))

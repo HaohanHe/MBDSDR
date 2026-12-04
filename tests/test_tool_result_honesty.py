@@ -47,7 +47,7 @@ def test_failure_without_content_falls_back_to_error(reg):
     """失败且 content 为空时，用 error 文本兜底（模型侧不能只看到空串）。"""
     r = reg.call("doppler_orbit_determine", {
         "observations": [{"t": 1745764805.0, "fd": 32429.0}],
-        "rx_lat": 46.64, "rx_lon": 126.96, "rx_alt": 195.0,
+        "rx_lat": 10.0, "rx_lon": 20.0, "rx_alt": 195.0,
         "init_state": [-3381.19, 4727.70, 4169.14, 0.5, -1.0, 2.0, 0.0],
     })
     assert r.success is False
@@ -91,7 +91,7 @@ PAYLOAD_CASES = [
         "center_frequency_hz": 1626270833.0,
         "tle_line1": "1 42960U 17061F   25117.46489195  .00000241  00000+0  78821-4 0  9994",
         "tle_line2": "2 42960  86.4033 198.9703 0001974 107.2578 252.8834 14.34218356395236"}),
-    ("geo_pointing", {"observer_lat_deg": 46.64, "observer_lon_deg": 126.96,
+    ("geo_pointing", {"observer_lat_deg": 10.0, "observer_lon_deg": 20.0,
                       "satellite": "GK-2A"}),
     ("dish_gain", {"diameter_m": 1.8, "frequency_mhz": 1690.0}),
     ("fe_link_budget", {"diameter_m": 1.8, "frequency_mhz": 1690.0}),

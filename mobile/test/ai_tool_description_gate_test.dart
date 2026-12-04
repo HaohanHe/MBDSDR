@@ -3,7 +3,7 @@
 // 设计来源：与 Python 侧 mbdsdr_ai/tests/test_tool_description_quality.py
 // 同构——模型对工具的全部认知来自 description + parameters，描述缺维 =
 // 移动端 AI 盲飞。桌面 Python 侧 147 工具已有门禁；本文件把同一标准
-// 钉到移动端 buildRadioTools() 的 14 个工具上（两扇门，一个标准）。
+// 钉到移动端 buildRadioTools() 的 15 个工具上（两扇门，一个标准）。
 //
 // 钉死：
 //   * 地板：无空/过短描述（≥100 字符）、参数 schema 形状合法；
@@ -101,8 +101,8 @@ void main() {
     expect(short, isEmpty, reason: '描述不足 $_minDescChars 字的工具: $short');
   });
 
-  test('工具面规模锁定为 14 个（漏注册/误增即红）', () {
-    expect(_tools().length, 14);
+  test('工具面规模锁定为 15 个（漏注册/误增即红）', () {
+    expect(_tools().length, 15);
   });
 
   test('参数 schema 形状合法（type=object + properties 为 Map）', () {
@@ -149,6 +149,7 @@ void main() {
     'list_recordings',
     'get_recording_state',
     'get_scan_status',
+    'telescope_setup_guide',
   ];
 
   for (final name in readers) {
@@ -219,8 +220,8 @@ void main() {
       if (b) bound++;
       if (p || r || s || b) anyd++;
     }
-    // 阈值取当前实测（14 工具：pre 14 / rec 12 / side 9 / bound 14 /
-    // anyd 14）。pre/anyd/bound 已达 100% 钉死；rec/side 较上轮 10 工具口径
+    // 阈值取当前实测（15 工具：pre 15 / rec 13 / side 10 / bound 15 /
+    // anyd 15）。pre/anyd/bound 已达 100% 钉死；rec/side 较上轮 10 工具口径
     // 上调，继续向全维 100% 收紧（只升不降）。
     expect(anyd / tools.length, greaterThanOrEqualTo(1.0));
     expect(pre / tools.length, greaterThanOrEqualTo(1.0));

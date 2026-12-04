@@ -81,7 +81,7 @@ void TestTleFetch::loopbackFetchCachesAndCounts() {
     tle.setBaseUrl(QString("http://127.0.0.1:%1").arg(srv.port()));
     QSignalSpy ready(&tle, &dsp::TleClient::passesReady);
     QSignalSpy failed(&tle, &dsp::TleClient::fetchFailed);
-    tle.fetch(39.9, 116.4);
+    tle.fetch(10.0, 20.0);
     // Wait for the 4 groups (stations/weather/gnss/amateur) to round-trip.
     QTRY_VERIFY_WITH_TIMEOUT(ready.count() >= 1 || failed.count() >= 1, 5000);
     QCOMPARE(srv.hits, 4);   // exactly one request per group, no duplicate pull
@@ -101,7 +101,7 @@ void TestTleFetch::offlineFallsBackToCache() {
     dsp::TleClient tle;
     tle.setBaseUrl(QString("http://127.0.0.1:1"));   // nothing listens
     QSignalSpy failed(&tle, &dsp::TleClient::fetchFailed);
-    tle.fetch(39.9, 116.4);
+    tle.fetch(10.0, 20.0);
     QTRY_VERIFY_WITH_TIMEOUT(failed.count() >= 1, 5000);
     // Honest fallback: the on-disk cache is still there, not wiped by the error.
     dsp::TleCache c = tle.cachedTle();

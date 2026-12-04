@@ -250,10 +250,10 @@ def test_compute_passes_uses_min_elevation_kwarg(monkeypatch):
         return [{"name": "spy-sat"}]
 
     monkeypatch.setattr(orbit, "visible_satellites", spy)
-    passes, error = compute_passes(39.9, 116.4)
+    passes, error = compute_passes(10.0, 20.0)
     assert passes == [{"name": "spy-sat"}]
     assert error is None
-    assert calls == [(39.9, 116.4, 0.0, 0.0, "all")]
+    assert calls == [(10.0, 20.0, 0.0, 0.0, "all")]
 
 
 def test_compute_passes_reports_orbit_error(monkeypatch):
@@ -264,7 +264,7 @@ def test_compute_passes_reports_orbit_error(monkeypatch):
         raise RuntimeError("tle fetch failed")
 
     monkeypatch.setattr(orbit, "visible_satellites", boom)
-    passes, error = compute_passes(39.9, 116.4)
+    passes, error = compute_passes(10.0, 20.0)
     assert passes == []
     assert error and "tle fetch failed" in error
     assert "没有可见卫星" not in error
@@ -278,7 +278,7 @@ def test_compute_passes_time_basis_unavailable_is_explicit(monkeypatch):
         raise orbit.TimeBasisUnavailable("时间引擎坏了")
 
     monkeypatch.setattr(orbit, "visible_satellites", boom)
-    passes, error = compute_passes(39.9, 116.4)
+    passes, error = compute_passes(10.0, 20.0)
     assert passes == []
     assert "时间基准不可用" in error
     assert "没有可见卫星" not in error
@@ -286,7 +286,7 @@ def test_compute_passes_time_basis_unavailable_is_explicit(monkeypatch):
 
 def test_compute_passes_real_orbit_returns_list():
     """真 sgp4 链路（TLE 时效性决定非空与否，故只钉契约：list of dict + 无错误）。"""
-    res, error = compute_passes(39.9, 116.4)
+    res, error = compute_passes(10.0, 20.0)
     assert error is None
     assert isinstance(res, list)
     for sat in res:
@@ -320,7 +320,7 @@ def test_pointing_loop_pushes_passes(monkeypatch):
     hub = MobileHub()
     ws = FakeWS()
     asyncio.run(hub.register(ws))
-    hub.last_fix = {"lat": 39.9, "lon": 116.4, "alt": None}
+    hub.last_fix = {"lat": 10.0, "lon": 20.0, "alt": None}
 
     async def scenario():
         task = asyncio.create_task(pointing_loop(hub, interval=0.01))
@@ -349,7 +349,7 @@ def test_pointing_loop_payload_marks_unavailable(monkeypatch):
     hub = MobileHub()
     ws = FakeWS()
     asyncio.run(hub.register(ws))
-    hub.last_fix = {"lat": 39.9, "lon": 116.4, "alt": None}
+    hub.last_fix = {"lat": 10.0, "lon": 20.0, "alt": None}
 
     async def scenario():
         task = asyncio.create_task(pointing_loop(hub, interval=0.01))

@@ -33,8 +33,8 @@ from mbdsdr_ai import orbit  # noqa: E402
 from tle_samples import TEST_TLE  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 
-LAT, LON = 43.9, 125.3
-# 该时刻 NOAA 19 / NOAA 18 同时在地平线上（约 10°），保证「换目标」时
+LAT, LON = 40.39417, 117.575
+# 该时刻 NOAA 19 / NOAA 18 同时在地平线上（约 3°），保证「换目标」时
 # 摄像机能真正重锁到第二颗星，而不是因落地失败而误判为解锁缺陷。
 UNIX = 1790456820.0
 SAT_A, SAT_B = "NOAA 19", "NOAA 18"

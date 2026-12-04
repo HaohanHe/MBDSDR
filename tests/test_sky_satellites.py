@@ -13,7 +13,7 @@ import math
 from mbdsdr_ai.sky_satellites import identify_satellites
 
 WHEN = 1790000000.0
-LAT, LON = 40.0, 116.0
+LAT, LON = 10.0, 20.0
 AZ, ALT = 120.0, 30.0
 FOV = 10.0
 

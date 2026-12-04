@@ -29,7 +29,7 @@ TLE_L1 = ("1 33591U 09005A   24001.50000000  .00000300  00000-0  16087-3 0  9990
 TLE_L2 = ("2 33591  99.1900 312.3500 0014200  80.0000 280.0000 14.11715000458920")
 # 2024-01-02 00:00:00 UTC
 T_TEST = 1704153600.0
-BEIJING = GroundStation(39.9042, 116.4074, 0.0, "Beijing")
+EXAMPLE_SITE = GroundStation(10.0, 20.0, 0.0, "Example")
 
 
 @pytest.fixture(scope="module")
@@ -39,12 +39,13 @@ def tracker():
 
 def test_sgp4_position_regression(tracker):
     """SGP4 传播：硬编码回归值（与 skyfield 参考解一致），容差 1km。"""
-    st = tracker.position_at(T_TEST, BEIJING)
+    st = tracker.position_at(T_TEST, EXAMPLE_SITE)
     assert st is not None
-    # 回归值：skyfield 同 TLE/时刻 得 range=8712.725km, el=-35.325°, az=73.637°
-    assert st["range_km"] == pytest.approx(8712.73, abs=1.0)     # <1 km
-    assert st["elevation"] == pytest.approx(-35.32, abs=0.1)
-    assert st["azimuth"] == pytest.approx(73.64, abs=0.1)
+    # 回归值：skyfield 同 TLE/时刻、中性站址 10/20 得 range=13133.146km,
+    # el=-73.821°, az=344.006°。
+    assert st["range_km"] == pytest.approx(13133.15, abs=1.0)     # <1 km
+    assert st["elevation"] == pytest.approx(-73.82, abs=0.1)
+    assert st["azimuth"] == pytest.approx(344.01, abs=0.1)
     # NOAA-19 轨道高度 ~850km
     assert 800 < st["altitude_km"] < 900
 
@@ -72,10 +73,10 @@ def test_sgp4_crosscheck_skyfield(tracker):
     sat = EarthSatellite(TLE_L1, TLE_L2, "N19", ts)
     dt = datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=T_TEST)
     t = ts.utc(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second)
-    gs = wgs84.latlon(BEIJING.lat, BEIJING.lon, BEIJING.alt_km * 1000)
+    gs = wgs84.latlon(EXAMPLE_SITE.lat, EXAMPLE_SITE.lon, EXAMPLE_SITE.alt_km * 1000)
     obs = (sat - gs).at(t)
     el, az, _ = obs.altaz()
-    st = tracker.position_at(T_TEST, BEIJING)
+    st = tracker.position_at(T_TEST, EXAMPLE_SITE)
     assert st["range_km"] == pytest.approx(obs.distance().km, abs=1.0)
     assert st["elevation"] == pytest.approx(el.degrees, abs=0.1)
     assert st["azimuth"] == pytest.approx(az.degrees, abs=0.2)
@@ -83,11 +84,11 @@ def test_sgp4_crosscheck_skyfield(tracker):
 
 def test_doppler_sign_and_magnitude(tracker):
     """多普勒公式：shift = -v_los/c * f；量级 ~±2kHz（LEO）。"""
-    d = tracker.doppler_at(T_TEST, BEIJING, 137.1e6)
+    d = tracker.doppler_at(T_TEST, EXAMPLE_SITE, 137.1e6)
     assert d is not None
     assert "doppler_shift_hz" in d
     assert abs(d["doppler_shift_hz"]) < 5000  # LEO 多普勒典型 ±几 kHz
-    # 符号：range_rate>0（远离）→ shift<0；这里 range_rate≈-4.28 km/s（接近）→ shift>0
+    # 符号：range_rate>0（远离）→ shift<0；符号由当前站址实时计算。
     v = d["range_rate_kms"]
     expected_sign = -np.sign(v) if abs(v) > 1e-6 else 0
     if expected_sign != 0:
@@ -96,7 +97,7 @@ def test_doppler_sign_and_magnitude(tracker):
 
 def test_aos_los_prediction(tracker):
     """PassPredictor：在 TLE 有效窗口内找过境，结构正确。"""
-    pp = PassPredictor(tracker, BEIJING)
+    pp = PassPredictor(tracker, EXAMPLE_SITE)
     # 从 2024-01-02 00:00 UTC 起预测 6 小时
     passes = pp.predict(hours=6.0, min_el_deg=0.0, t_start=T_TEST)
     assert len(passes) >= 1, "6h 内至少应有一次过境"
@@ -112,14 +113,14 @@ def test_aos_los_prediction(tracker):
 
 def test_predictor_min_elevation_filter(tracker):
     """min_el 过滤：max_el 应 >= 阈值。"""
-    pp = PassPredictor(tracker, BEIJING)
+    pp = PassPredictor(tracker, EXAMPLE_SITE)
     passes = pp.predict(hours=12.0, min_el_deg=30.0, t_start=T_TEST)
     for p in passes:
         assert p["max_el"] >= 30.0
 
 
 def test_next_pass_countdown(tracker):
-    pp = PassPredictor(tracker, BEIJING)
+    pp = PassPredictor(tracker, EXAMPLE_SITE)
     cd = pp.next_pass_countdown(hours=6.0, min_el_deg=0.0)
     # 从真实 now 起；可能无过境（返回 None）也可能有
     if cd is not None:
@@ -137,7 +138,7 @@ def test_auto_detect_satellite():
 
 def test_tune_command(tracker):
     """与 rf_sky_view 联动：调谐频率 = 下行 + 多普勒。"""
-    out = tune_command(tracker, BEIJING, t_unix=T_TEST)
+    out = tune_command(tracker, EXAMPLE_SITE, t_unix=T_TEST)
     assert out["base_freq_hz"] == DOWNLINK_FREQUENCIES["NOAA-19"]
     assert abs(out["tuned_freq_hz"] - out["base_freq_hz"]) < 5000
 
@@ -148,10 +149,10 @@ def test_tune_command_tle_spelling_resolves_via_catalog():
     现在 sat_links 目录归一化匹配先行，同星异拼必须解析成功且频点正确。
     """
     tr_space = SatelliteTracker("NOAA 19", TLE_L1, TLE_L2)
-    out = tune_command(tr_space, BEIJING, t_unix=T_TEST)
+    out = tune_command(tr_space, EXAMPLE_SITE, t_unix=T_TEST)
     assert "error" not in out
     assert out["base_freq_hz"] == pytest.approx(137.1e6)
     # 未知星仍如实报错（不猜频率）
     tr_unknown = SatelliteTracker("NOT A SAT", TLE_L1, TLE_L2)
-    out_unknown = tune_command(tr_unknown, BEIJING, t_unix=T_TEST)
+    out_unknown = tune_command(tr_unknown, EXAMPLE_SITE, t_unix=T_TEST)
     assert "error" in out_unknown

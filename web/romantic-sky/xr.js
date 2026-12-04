@@ -182,7 +182,7 @@
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     await session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
     const ref = await session.requestReferenceSpace("local-floor").catch(() => session.requestReferenceSpace("local"));
-    const lat = 40.0, lon = 116.4;
+    const lat = 10.0, lon = 20.0;
     let unix = Date.now() / 1000;
     session.addEventListener("select", () => {
       //  gaze pick handled in frame via lastPose

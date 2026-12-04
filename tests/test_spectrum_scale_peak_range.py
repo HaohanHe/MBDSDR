@@ -254,8 +254,34 @@ def test_new_dual_channel_keeps_two_far_apart_carriers(qapp):
 
 
 # ---------------------------------------------------------------------------
-# 3. dB 量程拖动 + 滑杆共享状态源
+# 3. dB 自动量程 + 轴拖动/滑杆共享状态源
 # ---------------------------------------------------------------------------
+def test_auto_db_range_uses_p5_p95_padding_and_three_db_hysteresis():
+    import spectrum_widget as sw
+    spectrum = np.linspace(-120.0, -40.0, 1000)
+    assert sw.compute_auto_db_range(spectrum, -100.0, -20.0) == (-121.0, -39.0)
+    # 两条边都在 3 dB 内：保留当前窗，避免滑杆/瀑布配色逐帧抖动。
+    assert sw.compute_auto_db_range(spectrum, -122.0, -40.0) == (-122.0, -40.0)
+
+
+def test_auto_db_range_handles_flat_nonfinite_and_clamped_spectra():
+    import spectrum_widget as sw
+    assert sw.compute_auto_db_range(np.full(1000, -80.0), -100.0, -20.0) == (-85.0, -75.0)
+    assert sw.compute_auto_db_range(np.array([np.nan, np.inf, -np.inf]), -100.0, -20.0) is None
+    assert sw.compute_auto_db_range(np.linspace(10.0, 20.0, 1000), -100.0, -20.0) == (-19.0, 0.0)
+
+
+def test_auto_db_range_updates_shared_sliders_without_leaving_auto_mode(qapp):
+    import spectrum_widget as sw
+    panel = _panel(qapp)
+    panel.generator.spectrum = np.linspace(-120.0, -40.0, 1024)
+    panel._state.auto_db_range = True
+    sw._auto_db_range(panel._state)
+    assert panel.db_range() == (-121.0, -39.0)
+    assert panel._state.auto_db_range is True
+    _assert_single_source(panel)
+
+
 def _panel(qapp, width=800, height=360):
     from spectrum_widget import SpectrumPanel
     panel = SpectrumPanel()

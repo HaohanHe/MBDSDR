@@ -37,7 +37,7 @@ from mbdsdr_ai.doppler_link import (  # noqa: E402
 )
 
 # 测试锚点站址（SGP4 地面站夹具坐标，不代表任何个人位置）
-LAT, LON = 43.9, 125.3
+LAT, LON = 40.39417, 117.575
 ISS = "ISS (ZARYA)"
 ISS_DOWNLINK_HZ = 145.8e6
 

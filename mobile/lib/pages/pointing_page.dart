@@ -35,6 +35,7 @@ import '../astro/coordinates.dart';
 import '../astro/dso.dart';
 import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
+import '../astro/sky_calibration.dart';
 import '../astro/sky_projection.dart';
 import '../astro/sky_transform.dart';
 import '../astro/star_names.dart';
@@ -43,6 +44,7 @@ import '../models/satellite.dart';
 import '../services/device_gateway_client.dart';
 import '../services/orientation_service.dart';
 import '../services/pose_reporter.dart';
+import '../services/settings_service.dart';
 import '../widgets/empty_state.dart';
 
 /// 三档视场（度，按短边）：广角找星 / 常规 / 望远镜视场。
@@ -135,6 +137,7 @@ class PointingPage extends StatefulWidget {
     this.minFrame = const Duration(milliseconds: 70),
     this.sensorTimeout = const Duration(milliseconds: 1500),
     this.poseReporter,
+    this.settings,
     this.autoReportPeriod = const Duration(seconds: 1),
   });
 
@@ -161,6 +164,9 @@ class PointingPage extends StatefulWidget {
 
   /// 已配对时的位姿上报器（lens/eyepiece）。null = 不显示上报控件。
   final PoseReporter? poseReporter;
+
+  /// 已保存校准档案；null 时保持原始传感器行为。
+  final SettingsService? settings;
 
   /// 自动连续上报的周期（默认 1 Hz；测试可缩短）。
   final Duration autoReportPeriod;
@@ -197,6 +203,7 @@ class _PointingPageState extends State<PointingPage> {
   void initState() {
     super.initState();
     widget.stationController?.addListener(_onStationChanged);
+    widget.settings?.addListener(_onSettingsChanged);
     _bindOrientation();
     _loadAssets();
     _syncTargetTicker();
@@ -309,7 +316,52 @@ class _PointingPageState extends State<PointingPage> {
       _onStationChanged();
     }
     if (oldWidget.targetTle != widget.targetTle) _syncTargetTicker();
+    if (oldWidget.settings != widget.settings) {
+      oldWidget.settings?.removeListener(_onSettingsChanged);
+      widget.settings?.addListener(_onSettingsChanged);
+    }
   }
+
+  void _onSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  CalibrationApplication _calibratedPose({
+    required double heading,
+    required double pitch,
+    required double roll,
+  }) {
+    final SkyCalibration? calibration = widget.settings?.skyCalibration;
+    if (widget.settings?.skyCalibrationError.isNotEmpty ?? false) {
+      return const CalibrationApplication(
+        valid: false,
+        calibrationApplied: false,
+        error: 'bad_calibration',
+        reason: '已保存的校准档案损坏，请到两星校准页重新采集',
+      );
+    }
+    if (calibration == null) {
+      return CalibrationApplication(
+        valid: true,
+        calibrationApplied: false,
+        error: '',
+        reason: '',
+        pose: SkyPose(
+          azDeg: heading,
+          altDeg: pitch,
+          rollDeg: roll,
+          fovDeg: _fov,
+        ),
+      );
+    }
+    return applySkyCalibration(
+      SkyPose(azDeg: heading, altDeg: pitch, rollDeg: roll, fovDeg: _fov),
+      calibration,
+    );
+  }
+
+  double get _effectiveFov =>
+      widget.settings?.skyCalibration?.fovDeg ?? _fov;
 
   Future<void> _reportPose() async {
     final PoseReporter? reporter = widget.poseReporter;
@@ -323,25 +375,34 @@ class _PointingPageState extends State<PointingPage> {
       );
       return;
     }
+    final CalibrationApplication calibrated = _calibratedPose(
+      heading: _effectiveHeading(heading),
+      pitch: pitch,
+      roll: _orientation.roll ?? 0.0,
+    );
+    if (!calibrated.valid) {
+      setState(() => _poseNote = '上报失败：校准无法应用（${calibrated.reason}）');
+      return;
+    }
+    final SkyPose pose = calibrated.pose!;
     setState(() {
       _poseBusy = true;
       _poseNote = null;
     });
     try {
-      // 用「原始航向 + 手动对齐」后的有效朝向，和屏幕上看到的一致。
-      final double az = _effectiveHeading(heading);
       final double? spread = headingSpreadDeg(_recentHeadings);
       await reporter.report(
-        headingDeg: az,
-        pitchDeg: pitch,
-        rollDeg: _orientation.roll,
+        headingDeg: pose.azDeg,
+        pitchDeg: pose.altDeg,
+        rollDeg: pose.rollDeg,
+        fovDeg: pose.fovDeg,
         accuracyDeg: spread,
         identification: _currentIdentification(reporter),
       );
       if (!mounted) return;
       setState(
         () => _poseNote =
-            '已上报位姿：方位 ${az.toStringAsFixed(1)}° 高度 ${pitch.toStringAsFixed(1)}°',
+            '已上报位姿：方位 ${pose.azDeg.toStringAsFixed(1)}° 高度 ${pose.altDeg.toStringAsFixed(1)}°',
       );
     } on DeviceGatewayException catch (e) {
       if (!mounted) return;
@@ -426,13 +487,23 @@ class _PointingPageState extends State<PointingPage> {
       );
       return;
     }
+    final CalibrationApplication calibrated = _calibratedPose(
+      heading: _effectiveHeading(heading),
+      pitch: pitch,
+      roll: _orientation.roll ?? 0.0,
+    );
+    if (!calibrated.valid) {
+      _stopAutoReport(note: '自动上报已停止：校准无法应用（${calibrated.reason}）');
+      return;
+    }
+    final SkyPose pose = calibrated.pose!;
     _autoInFlight = true;
-    final double az = _effectiveHeading(heading);
     try {
       await reporter.report(
-        headingDeg: az,
-        pitchDeg: pitch,
-        rollDeg: _orientation.roll,
+        headingDeg: pose.azDeg,
+        pitchDeg: pose.altDeg,
+        rollDeg: pose.rollDeg,
+        fovDeg: pose.fovDeg,
         accuracyDeg: headingSpreadDeg(_recentHeadings),
         identification: _currentIdentification(reporter),
       );
@@ -441,7 +512,7 @@ class _PointingPageState extends State<PointingPage> {
       setState(
         () => _autoNote =
             '自动上报中：已发送 $_autoSent 条'
-            '（最近方位 ${az.toStringAsFixed(0)}° 高度 ${pitch.toStringAsFixed(0)}°）',
+            '（最近方位 ${pose.azDeg.toStringAsFixed(0)}° 高度 ${pose.altDeg.toStringAsFixed(0)}°）',
       );
     } on DeviceGatewayException catch (e) {
       if (!mounted || !_autoReporting) return;
@@ -476,6 +547,7 @@ class _PointingPageState extends State<PointingPage> {
           stars: assets.stars,
           catalog: assets.catalog,
           dsos: assets.dsos,
+          milkyway: assets.milkyway,
         );
       });
     } on SkyAssetException catch (e) {
@@ -490,6 +562,7 @@ class _PointingPageState extends State<PointingPage> {
   @override
   void dispose() {
     widget.stationController?.removeListener(_onStationChanged);
+    widget.settings?.removeListener(_onSettingsChanged);
     _autoTimer?.cancel();
     _sensorTimer?.cancel();
     _targetTicker?.cancel();
@@ -513,14 +586,16 @@ class _PointingPageState extends State<PointingPage> {
         actions: <Widget>[
           TextButton.icon(
             key: const Key('pointing-fov-button'),
-            onPressed: _cycleFov,
+            onPressed: widget.settings?.skyCalibration != null ? null : _cycleFov,
             icon: const Icon(
               Icons.zoom_out_map,
               color: AppTokens.accent,
               size: 18,
             ),
             label: Text(
-              '视场 ${_fov.toStringAsFixed(0)}°',
+              widget.settings?.skyCalibration != null
+                  ? '视场 ${_effectiveFov.toStringAsFixed(1)}°（校准）'
+                  : '视场 ${_fov.toStringAsFixed(0)}°',
               style: AppTokens.auxiliary,
             ),
           ),
@@ -576,17 +651,39 @@ class _PointingPageState extends State<PointingPage> {
                   '本页不会用 0° 假装朝北。',
       );
     }
+    final CalibrationApplication calibration = _calibratedPose(
+      heading: _effectiveHeading(_orientation.heading!),
+      pitch: _orientation.pitch ?? 0.0,
+      roll: _orientation.roll ?? 0.0,
+    );
+    if (!calibration.valid) {
+      return EmptyState(
+        icon: Icons.error_outline,
+        title: '校准档案无法应用',
+        message: calibration.reason,
+      );
+    }
     return _buildSky(assets, engine, site);
   }
 
   Widget _buildSky(SkyAssets assets, SkyOverlayEngine engine, SkySite site) {
     final double rawHeading = _orientation.heading!;
-    final double heading = _effectiveHeading(rawHeading);
-    final double? pitch = _orientation.pitch;
-    final double roll = _orientation.roll ?? 0.0;
+    final CalibrationApplication calibrated = _calibratedPose(
+      heading: _effectiveHeading(rawHeading),
+      pitch: _orientation.pitch ?? 0.0,
+      roll: _orientation.roll ?? 0.0,
+    );
+    final SkyPose pose = calibrated.pose!;
+    final double heading = pose.azDeg;
+    final double pitch = pose.altDeg;
+    final double roll = pose.rollDeg;
+    final double fov = pose.fovDeg;
     final double? spreadDeg = headingSpreadDeg(_recentHeadings);
     final DateTime now = (widget.clock ?? DateTime.now)().toUtc();
     final double jd = julianDateFromUtc(now);
+    final double sunAlt = sunAltitudeDeg(jd, site.latDeg, site.lonDeg);
+    // 光学银河在白昼不可见；民用晨昏开始线性压暗，地平线处归零。
+    final double milkywayOpacity = milkywayVisibilityFactor(sunAlt);
     final Tle? targetTle = widget.targetTle;
     AzEl? liveTarget;
     if (targetTle != null) {
@@ -612,8 +709,8 @@ class _PointingPageState extends State<PointingPage> {
         final double height = constraints.maxHeight;
         final SkyView view = SkyView(
           centerAzDeg: heading,
-          centerAltDeg: pitch ?? 0.0,
-          fovDeg: _fov,
+          centerAltDeg: pitch,
+          fovDeg: fov,
           width: width,
           height: height,
           rotationDeg: -roll,
@@ -626,7 +723,7 @@ class _PointingPageState extends State<PointingPage> {
         // 准星中心识别：只从「已经投影出来的星点」里挑最近的一颗，
         // 不另造一套坐标链；像素半径随视场缩放，避免广角下把很远的天区
         // 说成「就在准星上」。文案会带上真实角距，读者能自己判断准不准。
-        final AzAlt centerAltAz = AzAlt(azDeg: heading, altDeg: pitch ?? 0.0);
+        final AzAlt centerAltAz = AzAlt(azDeg: heading, altDeg: pitch);
         // DSO 是目录导航目标：在合理角半径内优先于恒星。角距来自球面
         // 计算而非像素距离，窄视场 0.8°、广视场最多 5°，不拿远处目标凑数。
         final DsoHit? centerDso = engine.pickDso(
@@ -653,7 +750,7 @@ class _PointingPageState extends State<PointingPage> {
               vmag: centerStar.vmag,
               separationDeg: angularSeparationDeg(
                 starAltAz,
-                AzAlt(azDeg: heading, altDeg: pitch ?? 0.0),
+                AzAlt(azDeg: heading, altDeg: pitch),
               ),
               name: assets.names[centerStar.hip],
             );
@@ -680,7 +777,7 @@ class _PointingPageState extends State<PointingPage> {
             : _finalGuidance(
                 pointingGuidanceText(
                   headingDeg: heading,
-                  pitchDeg: pitch ?? 0.0,
+                  pitchDeg: pitch,
                   targetAzDeg: targetAzDeg,
                   targetElDeg: targetElDeg,
                 ),
@@ -697,6 +794,7 @@ class _PointingPageState extends State<PointingPage> {
                 targetAzDeg: targetAzDeg,
                 targetElDeg: targetElDeg,
                 targetLabel: widget.targetLabel,
+                milkywayOpacity: milkywayOpacity,
               ),
             ),
             // 准星下方一行「这是什么星」：名字 + 距中心角距。
@@ -723,10 +821,13 @@ class _PointingPageState extends State<PointingPage> {
               child: _StatusRow(
                 heading: heading,
                 pitch: pitch,
-                fov: _fov,
+                fov: fov,
                 starCount: overlay.starScreenPoints.length,
                 dsoCount: overlay.dsos.length,
                 dsoError: assets.dsoError,
+                milkywayStatus: assets.milkywayError.isNotEmpty
+                    ? '银河不可用'
+                    : (milkywayOpacity == 0 ? '银河白昼消隐' : ''),
                 segmentCount: overlay.segmentCount,
                 license: assets.license,
                 spreadDeg: spreadDeg,
@@ -822,6 +923,7 @@ class _StatusRow extends StatelessWidget {
     required this.starCount,
     required this.dsoCount,
     required this.dsoError,
+    required this.milkywayStatus,
     required this.segmentCount,
     required this.license,
     required this.spreadDeg,
@@ -836,6 +938,7 @@ class _StatusRow extends StatelessWidget {
   final int starCount;
   final int dsoCount;
   final String dsoError;
+  final String milkywayStatus;
   final int segmentCount;
   final String license;
 
@@ -872,7 +975,7 @@ class _StatusRow extends StatelessWidget {
             ? '仰角未知（按水平显示）'
             : '仰角 ${pitch!.toStringAsFixed(0)}°（姿态观测）',
       ),
-      _chip('视场 ${fov.toStringAsFixed(0)}°'),
+      _chip('视场 ${fov.toStringAsFixed(fov == fov.roundToDouble() ? 0 : 1)}°'),
       _chip(
         spread == null
             ? '罗盘精度：样本不足'
@@ -883,7 +986,27 @@ class _StatusRow extends StatelessWidget {
       _chip('DSO $dsoCount', warn: dsoError.isNotEmpty),
       if (dsoError.isNotEmpty)
         _chip(dsoWarn.isEmpty ? 'DSO 不可用' : 'DSO 不可用：$dsoWarn', warn: true),
-      if (license.isEmpty) _chip('许可缺失', warn: true),
+      if (milkywayStatus.isNotEmpty) _chip(milkywayStatus, warn: true),
+      if (license.isEmpty)
+        _chip('许可缺失', warn: true)
+      else
+        _chip(
+          '数据许可',
+          key: const Key('sky-data-license'),
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (BuildContext context) => AlertDialog(
+              title: const Text('天空数据许可与来源'),
+              content: SingleChildScrollView(child: SelectableText(license)),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('关闭'),
+                ),
+              ],
+            ),
+          ),
+        ),
       if (!namesAvailable)
         _chip(
           namesWarn.isEmpty ? '星名不可用（无法识别中心星）' : '星名不可用：$namesWarn',
@@ -897,8 +1020,8 @@ class _StatusRow extends StatelessWidget {
     );
   }
 
-  Widget _chip(String text, {bool warn = false}) {
-    return Container(
+  Widget _chip(String text, {bool warn = false, Key? key, VoidCallback? onTap}) {
+    final Widget chip = Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppTokens.spacingM,
         vertical: AppTokens.spacingS,
@@ -916,6 +1039,13 @@ class _StatusRow extends StatelessWidget {
           color: warn ? AppTokens.warning : AppTokens.textSecondary,
         ),
       ),
+    );
+    if (onTap == null) return chip;
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+      child: chip,
     );
   }
 }
@@ -1112,6 +1242,7 @@ class PointingPainter extends CustomPainter {
     this.targetAzDeg,
     this.targetElDeg,
     this.targetLabel,
+    this.milkywayOpacity = 1.0,
   });
 
   final OverlayResult overlay;
@@ -1121,11 +1252,13 @@ class PointingPainter extends CustomPainter {
   final double? targetAzDeg;
   final double? targetElDeg;
   final String? targetLabel;
+  final double milkywayOpacity;
 
   @override
   void paint(Canvas canvas, Size size) {
     _paintBackground(canvas, size);
     _paintHorizon(canvas);
+    _paintMilkyWay(canvas);
     _paintAsterisms(canvas);
     _paintDsos(canvas);
     _paintStars(canvas);
@@ -1321,6 +1454,29 @@ class PointingPainter extends CustomPainter {
     for (double distance = 0; distance < length; distance += 7.0) {
       final end = math.min(distance + 4.0, length);
       canvas.drawLine(a + direction * distance, a + direction * end, paint);
+    }
+  }
+
+  void _paintMilkyWay(Canvas canvas) {
+    if (milkywayOpacity <= 0) return;
+    for (int bucket = 0; bucket < 8; bucket++) {
+      final List<Offset> points = <Offset>[];
+      for (int i = 0; i < overlay.milkywayScreenPoints.length; i++) {
+        if ((overlay.milkywayIntensities[i] * 7).round() == bucket) {
+          points.add(overlay.milkywayScreenPoints[i].toOffset());
+        }
+      }
+      if (points.isEmpty) continue;
+      final double strength = bucket / 7;
+      canvas.drawPoints(
+        ui.PointMode.points,
+        points,
+        Paint()
+          ..color = AppTokens.textPrimary.withValues(
+            alpha: (0.035 + 0.16 * strength) * milkywayOpacity,
+          )
+          ..strokeWidth = 1.2 + 1.8 * strength,
+      );
     }
   }
 

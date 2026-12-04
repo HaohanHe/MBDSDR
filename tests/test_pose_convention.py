@@ -188,7 +188,7 @@ class TestGpsConsistency:
         pf.pose.yaw = 10.0
         pf.pose.pitch = 5.0
         pf.pose.roll = 2.0
-        pf.update_gps(GPSData(latitude=43.9, longitude=125.3, speed=5.0,
+        pf.update_gps(GPSData(latitude=10.0, longitude=20.0, speed=5.0,
                               course=90.0, fix_quality=1))
         # 由 q 反算的航向/姿态必须与 pose 上的欧拉角一致
         from mbdsdr_ai.pose import _rot_from_quat, _heading_from_matrix, \
@@ -202,12 +202,12 @@ class TestGpsConsistency:
 
     def test_no_fix_gives_zero_confidence(self):
         pf = PoseFusion()
-        pf.update_gps(GPSData(latitude=43.9, longitude=125.3, fix_quality=0))
+        pf.update_gps(GPSData(latitude=10.0, longitude=20.0, fix_quality=0))
         assert pf.pose.confidence == 0.0
 
     def test_rtk_fix_gives_high_confidence(self):
         pf = PoseFusion()
-        pf.update_gps(GPSData(latitude=43.9, longitude=125.3, fix_quality=4))
+        pf.update_gps(GPSData(latitude=10.0, longitude=20.0, fix_quality=4))
         assert pf.pose.confidence > 0.9
 
 

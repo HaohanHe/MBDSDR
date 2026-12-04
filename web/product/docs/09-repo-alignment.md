@@ -114,7 +114,7 @@ python tests/verify_product.py     # 校验事实源与 UI/文档一致
 
 - docs/mcp_tools.md 末尾标记区为自动生成且已滞后（无 sat_link_* 工具），不可手抄
 - README.md 的域数描述与代码 ALL_DOMAIN_NAMES 不一致，以 mcp_server.py 为准
-- 07-卫星指向与AR系统.md 是历史设计稿：北京默认坐标、GPL-3.0 声明、/api/pointing/* 均未落地
+- 07-卫星指向与AR系统.md 是历史设计稿：真实地点默认坐标、GPL-3.0 声明、/api/pointing/* 均未落地
 
 ## 7. 一致性保证
 

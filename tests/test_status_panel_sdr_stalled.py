@@ -174,8 +174,8 @@ class TestDirectBackendConnCard:
             window._gnss = SimpleNamespace(
                 is_connected=True, stop=lambda: None,
                 get_position=lambda: {
-                    "source": "real", "lat_deg": 31.230416,
-                    "lon_deg": 121.473701, "antenna": "open",
+                    "source": "real", "lat_deg": 10.0,
+                    "lon_deg": 20.0, "antenna": "open",
                 })
             panel = window.status_panel
             panel.on_connection_changed(True, "已连接: Fake SDR")
@@ -183,8 +183,8 @@ class TestDirectBackendConnCard:
             assert panel.conn_status.text() == "已连接 · 无样本（超时）"
 
             panel.update_gnss({
-                "source": "real", "latitude": 31.230416,
-                "longitude": 121.473701,
+                "source": "real", "latitude": 10.0,
+                "longitude": 20.0,
             })
             assert panel.gps_fix.text() == "已定位 · 天线开路"
         finally:

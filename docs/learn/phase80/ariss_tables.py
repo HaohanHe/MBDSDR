@@ -10,7 +10,7 @@ sys.path.insert(0, "/workspace/MBDSDR")
 from mbdsdr_ai.sat_passes import GroundStation, predict_passes, compute_doppler_curve
 
 CST = timezone(timedelta(hours=8))
-gs = GroundStation(43.8267, 125.4189, 220.0)
+gs = GroundStation(10.0, 20.0, 220.0)  # 原敏感站址已脱敏；历史表不复用
 tle_json = json.loads(open(
     "/root/.codebuddy/artifact/2f8a7d30-9c21-4f0b-1d4d-3cb31d5a8000/iss_tle.txt"
 ).read())

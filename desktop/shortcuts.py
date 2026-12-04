@@ -45,6 +45,8 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
     Shortcut("file.disconnect", "Ctrl+D", "断开连接"),
     Shortcut("file.export_spatial", None, "导出头显观测包...",
              note="需要选择观测包与输出目录，低频文件操作，不配快捷键避免误导出"),
+    Shortcut("file.export_observation", None, "导出观测档案...",
+             note="需要选择档案与输出格式，低频文件操作，不配快捷键避免误导出"),
     Shortcut("file.device_gateway", None, "多设备网关（配对）...",
              note="配对涉及局域网凭据与 SDR 授权，必须显式点击，不配快捷键"),
     Shortcut("file.quit", "Ctrl+Q", "退出"),
@@ -74,6 +76,10 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
     Shortcut("tools.sat_stop", None, "停止卫星跟踪", note="与开始跟踪成对"),
     Shortcut("tools.sat_tle", None, "更新卫星 TLE (Celestrak)",
              note="联网操作，避免误触"),
+    Shortcut("tools.sky_tour", None, "JSON 天空导览...",
+             note="载入本地导览文件，低频操作，不占快捷键"),
+    Shortcut("tools.pointing", None, "望远镜指向闭环...",
+             note="会驱动真实机械且需两次人工确认，必须显式点击，不配快捷键"),
     Shortcut("tools.about", "F1", "关于 MBDSDR"),
     # ---- 帮助菜单 ----
     # 可发现性入口：内容由本表与注册表实时生成，不另抄一份键位/能力清单。

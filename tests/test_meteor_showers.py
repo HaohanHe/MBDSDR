@@ -32,7 +32,7 @@ from mbdsdr_ai.astronomy import meteor_showers as _ms  # noqa: E402
 from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from rf_sky_view import RFSkyView  # noqa: E402
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 PERSEID_NIGHT = datetime(2026, 8, 12, 20, 0, tzinfo=timezone.utc)
 PERSEID_UNIX = PERSEID_NIGHT.timestamp()
 

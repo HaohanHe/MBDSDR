@@ -107,7 +107,7 @@ def test_coordinate_az_el():
     t = G.TLEParser.parse(ISS_NAME, ISS_L1, ISS_L2)
     prop = G.SGP4Propagator(t)
     ref = Satrec.twoline2rv(ISS_L1, ISS_L2)
-    st = G.GeoStation(39.9, 116.4, 0.0)  # 北京
+    st = G.GeoStation(10.0, 20.0, 0.0)  # 中性示例站
     for ts in (500.0, 800.0, 1200.0):
         jd = t.epoch_jd + ts / 1440.0
         r, v = prop.propagate(ts)
@@ -117,10 +117,10 @@ def test_coordinate_az_el():
         gmst = O._gmst_days(jd)
         cg, sg = math.cos(-gmst), math.sin(-gmst)
         re = (cg * rl[0] - sg * rl[1], sg * rl[0] + cg * rl[1], rl[2])
-        se = O.wgs72_geodetic_to_ecef_km(39.9, 116.4, 0.0)
+        se = O.wgs72_geodetic_to_ecef_km(10.0, 20.0, 0.0)
         dx, dy, dz = re[0] - se[0], re[1] - se[1], re[2] - se[2]
         dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-        lat, lon = math.radians(39.9), math.radians(116.4)
+        lat, lon = math.radians(10.0), math.radians(20.0)
         sl, cl = math.sin(lat), math.cos(lat)
         sb, cb = math.sin(lon), math.cos(lon)
         east = -sb * dx + cb * dy
@@ -134,12 +134,12 @@ def test_coordinate_az_el():
 
 
 def test_pass_prediction_reasonable():
-    """过境预测：北京站未来24h 应有若干 LEO 过境，仰角/时长合理。
+    """过境预测：中性示例站未来24h 应有若干 LEO 过境，仰角/时长合理。
 
     过境 AOS/LOS 扫描逻辑。
     """
     t = G.TLEParser.parse(ISS_NAME, ISS_L1, ISS_L2)
-    st = G.GeoStation(39.9, 116.4, 0.0)
+    st = G.GeoStation(10.0, 20.0, 0.0)
     pred = G.SatPassPredictor(t, st)
     t0 = (t.epoch_jd - 2440587.5) * 86400.0
     events = pred.predict_passes(t0, 24.0, min_elevation_deg=10.0, step_s=30.0)
@@ -194,7 +194,7 @@ def test_tool_entrypoints():
                                unix_s=(G.TLEParser.parse(ISS_NAME, ISS_L1, ISS_L2).epoch_jd
                                        - 2440587.5) * 86400.0)
     assert len(r2["r_eci_km"]) == 3
-    r3 = G.tool_doppler_calc(ISS_NAME, ISS_L1, ISS_L2, 39.9, 116.4, 0.0,
+    r3 = G.tool_doppler_calc(ISS_NAME, ISS_L1, ISS_L2, 10.0, 20.0, 0.0,
                              145.9e6,
                              unix_s=(G.TLEParser.parse(ISS_NAME, ISS_L1, ISS_L2).epoch_jd
                                      - 2440587.5) * 86400.0)

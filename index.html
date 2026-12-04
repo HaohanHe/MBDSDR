@@ -197,18 +197,18 @@ footer b{color:var(--gold);font-weight:500}
   </div>
   <div class="row" style="margin-top:10px"><label>站点</label>
     <select id="city">
-      <option value="40|116.4|北京" selected>北京</option>
-      <option value="31.2|121.5|上海">上海</option>
-      <option value="23.1|113.3|广州">广州</option>
-      <option value="45.8|126.5|哈尔滨">哈尔滨</option>
-      <option value="29.6|91.1|拉萨">拉萨</option>
-      <option value="-33.9|151.2|悉尼">悉尼</option>
-      <option value="51.5|-0.1|伦敦">伦敦</option>
-      <option value="35.7|139.7|东京">东京</option>
+      <option value="10|20|示例站点" selected>示例站点</option>
+      <option value="30|40|示例站点 B">示例站点 B</option>
+      <option value="-10|-20|示例站点 C">示例站点 C</option>
+      <option value="50|60|示例站点 D">示例站点 D</option>
+      <option value="20|-30|示例站点 E">示例站点 E</option>
+      <option value="-30|40|示例站点 F">示例站点 F</option>
+      <option value="45|-10|示例站点 G">示例站点 G</option>
+      <option value="35|15|示例站点 H">示例站点 H</option>
     </select>
   </div>
-  <div class="row"><label>纬度</label><input type="range" id="lat" min="-90" max="90" step="0.5" value="40"><output id="latVal">40.0°</output></div>
-  <div class="row"><label>经度</label><input type="range" id="lon" min="-180" max="180" step="0.5" value="116.4"><output id="lonVal">116.4°</output></div>
+  <div class="row"><label>纬度</label><input type="range" id="lat" min="-90" max="90" step="0.5" value="10"><output id="latVal">10.0°</output></div>
+  <div class="row"><label>经度</label><input type="range" id="lon" min="-180" max="180" step="0.5" value="20"><output id="lonVal">20°</output></div>
 
   <h2>氛围</h2>
   <div class="row"><label>夜色</label>
@@ -1246,7 +1246,7 @@ footer b{color:var(--gold);font-weight:500}
 
   /* ---------------- 状态 ---------------- */
   const S = {
-    site: { lat: 40.0, lon: 116.4, name: "北京" },
+    site: { lat: 10.0, lon: 20.0, name: "示例站点" },
     time: { minutes: 0 },
     rate: 1,                 // 模拟倍率；1 = 实时
     running: true,
@@ -1699,16 +1699,16 @@ footer b{color:var(--gold);font-weight:500}
   }
   function resetAll() {
     C.V.fovTarget = 100; C.V.azTarget = 0; C.V.altTarget = 22; C.V.bortle = 3;
-    S.site = { lat: 40.0, lon: 116.4, name: "北京" };
+    S.site = { lat: 10.0, lon: 20.0, name: "示例站点" };
     S.glow = 1; S.twinkle = S.lines = S.labels = S.dso = S.atmosphere = true;
     S.rate = 1; S.running = true; S.theme = "midnight"; S.picked = null;
     C.TIME.baseUnix = Date.now() / 1000; S.time.minutes = 0; seedNight();
     $("#fov").value = 100; $("#fovVal").textContent = "100°";
     $("#bortle").value = 3; $("#bortleVal").textContent = "3";
     $("#glow").value = 1; $("#glowVal").textContent = "1.00";
-    $("#lat").value = 40; $("#lon").value = 116.4;
-    $("#latVal").textContent = "40.0°"; $("#lonVal").textContent = "116.4°";
-    $("#rate").value = "1"; $("#theme").value = "midnight"; $("#city").value = "40|116.4|北京";
+    $("#lat").value = 10; $("#lon").value = 20;
+    $("#latVal").textContent = "10.0°"; $("#lonVal").textContent = "20.0°";
+    $("#rate").value = "1"; $("#theme").value = "midnight"; $("#city").value = "10|20|示例站点";
     for (const id of ["twinkle", "lines", "labels", "dso", "atmosphere"]) $("#" + id).checked = true;
     document.body.dataset.theme = "midnight";
     $("#card").classList.remove("on"); $("#play").textContent = "⏸ 暂停";
@@ -1920,7 +1920,7 @@ footer b{color:var(--gold);font-weight:500}
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     await session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
     const ref = await session.requestReferenceSpace("local-floor").catch(() => session.requestReferenceSpace("local"));
-    const lat = 40.0, lon = 116.4;
+    const lat = 10.0, lon = 20.0;
     let unix = Date.now() / 1000;
     session.addEventListener("select", () => {
       //  gaze pick handled in frame via lastPose

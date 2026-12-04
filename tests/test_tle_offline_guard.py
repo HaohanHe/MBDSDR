@@ -153,7 +153,7 @@ def test_visible_satellites_empty_with_offline_reason(monkeypatch):
     from mbdsdr_ai.new_spacetime import compute_visible_satellite_count
 
     result = compute_visible_satellite_count(
-        39.9, 116.4, min_elevation=0.0, timestamp=1_700_000_000.0)
+        10.0, 20.0, min_elevation=0.0, timestamp=1_700_000_000.0)
 
     assert net.calls == []
     assert result["total_visible"] == 0

@@ -65,7 +65,7 @@ return orbit.visible_satellites(lat, lon, min_el=0)
 
 `min_el` 触发 TypeError，被 `except Exception` 吞掉只记 debug 日志——
 **卫星过境推送恒返回空列表，整条链路是死代码**。实证：修复前
-`compute_passes(39.9, 116.4)` → `[]`（log: "unexpected keyword argument
+`compute_passes(10.0, 20.0)` → `[]`（log: "unexpected keyword argument
 'min_el'"）；修复后 → 真实 1 颗可见卫星（含 azimuth/elevation/range 等字段）。
 已改 `min_elevation=0` 并加回归测试 `test_compute_passes_uses_min_elevation_kwarg`
 （spy 钉死调用 kwarg，拼错即失败）。同文件其余调用点检查无同类问题

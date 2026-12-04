@@ -138,8 +138,8 @@ def test_gnss_alt_is_ellipsoid_height_and_counts_are_receiver_reported():
     try:
         panel.update_gnss({
             "source": "real",
-            "latitude": 31.230416,
-            "longitude": 121.473701,
+            "latitude": 10.0,
+            "longitude": 20.0,
             "altitude_m": 12.5,
             "satellites": 9,
             "hdop": 0.9,

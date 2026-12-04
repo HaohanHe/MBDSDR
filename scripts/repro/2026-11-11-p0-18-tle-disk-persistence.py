@@ -63,7 +63,7 @@ def _child(phase: str) -> int:
     from mbdsdr_ai.sat_passes import GroundStation
     from mbdsdr_ai.sat_tracker import SatelliteTracker
 
-    tracker = SatelliteTracker(GroundStation(lat_deg=39.9, lon_deg=116.4))
+    tracker = SatelliteTracker(GroundStation(lat_deg=10.0, lon_deg=20.0))
     updated = tracker.update_tle_from_celestrak() if phase == "A" else 0
     sat = next(s for s in tracker.list_satellites() if s["name"] == "NOAA 15")
     print("RESULT " + json.dumps({

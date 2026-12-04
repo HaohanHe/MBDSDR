@@ -56,7 +56,7 @@ from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
 # 金星在 2026-09-28 02:00 UTC 已升起（alt≈23°），相位角≈130°
 PLANET_UNIX = datetime(2026, 9, 28, 2, 0, tzinfo=timezone.utc).timestamp()
 PLANET_JD = _jtime.unix_to_jd(PLANET_UNIX)
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 
 
 def _fix_time():

@@ -53,6 +53,35 @@ def test_real_backend_candidates_match_render_geometry():
         print(row)
 
 
+def test_explicit_full_catalog_changes_real_dso_recommendations():
+    catalog = dso.load_dso_catalog(dso.FULL_DSO_PATH)
+    builtin = build_target_results(JD, 0.0, 0.0, limit=1000)
+    full = build_target_results(JD, 0.0, 0.0, limit=1000,
+                                dso_catalog=catalog)
+    assert not full.errors
+    builtin_dsos = [r["key"] for r in builtin.rows if r["kind"] == "dso"]
+    full_dsos = [r["key"] for r in full.rows if r["kind"] == "dso"]
+    assert full_dsos
+    assert full_dsos != builtin_dsos
+    assert all(catalog.get(key) is not None for key in full_dsos)
+    assert [r for r in full.rows if r["kind"] == "planet"] == [
+        r for r in builtin.rows if r["kind"] == "planet"]
+
+
+def test_unavailable_full_profile_keeps_planets_without_calling_dso(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("An unavailable DSO profile must not fall back to builtin")
+
+    monkeypatch.setattr(dso, "recommend_dso", forbidden)
+    result = build_target_results(
+        JD, 0.0, 0.0, dso_profile_error="OSError: full catalog unavailable")
+    assert result.rows
+    assert {r["kind"] for r in result.rows} == {"planet"}
+    assert len(result.errors) == 1
+    assert "深空天体" in result.errors[0]
+    assert "full catalog unavailable" in result.errors[0]
+
+
 @pytest.mark.parametrize(("jd", "lat", "lon"), [
     (None, 0.0, 0.0), (float("nan"), 0.0, 0.0),
     (float("inf"), 0.0, 0.0), (-float("inf"), 0.0, 0.0),

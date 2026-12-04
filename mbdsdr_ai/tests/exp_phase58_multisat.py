@@ -6,7 +6,7 @@
 （--catnrs）；活动频率不进代码（下行频率 --freq 传入）；联网失败诚实 FAIL 不伪造。
 
 运行: python3 mbdsdr_ai/tests/exp_phase58_multisat.py --catnrs 25544,43013,48901 \
-          --freq 437.5e6 --lat 43.8 --lon 125.3
+          --freq 437.5e6 --lat 10.0 --lon 20.0
 """
 from __future__ import annotations
 import argparse, json, math, os, sys

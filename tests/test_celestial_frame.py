@@ -76,7 +76,7 @@ def test_precession_identity_at_j2000_and_moves_stars():
 
 
 @pytest.mark.parametrize("jd", JDS)
-@pytest.mark.parametrize("lon,lat", [(0.0, 0.0), (116.4, 39.9), (-74.0, 40.7)])
+@pytest.mark.parametrize("lon,lat", [(0.0, 0.0), (20.0, 10.0), (-74.0, 40.7)])
 def test_full_chain_roundtrip(jd, lon, lat):
     """J2000 → 岁差 → 章动 → 地平 → 逆链，角距误差 < 0.001°。"""
     station = cg.GroundStation(longitude_deg=lon, latitude_deg=lat)
@@ -92,7 +92,7 @@ def test_full_chain_roundtrip(jd, lon, lat):
 @pytest.mark.parametrize("jd", JDS)
 def test_batch_matches_single_chain(jd):
     """批量版与单点版必须是同一条链（P·N·R），不能另写几何。"""
-    station = cg.GroundStation(longitude_deg=126.63, latitude_deg=45.75)
+    station = cg.GroundStation(longitude_deg=20.0, latitude_deg=10.0)
     vv = np.array([cg.vec_from_radec(*p) for p in
                    ((10.0, 10.0), (90.0, -20.0), (180.0, 60.0), (270.0, 0.0))])
     many = cg.j2000_to_altaz_many(vv, station, jd)
@@ -123,7 +123,7 @@ def test_altaz_east_points_east_and_north_points_north():
     """
     D = math.pi / 180.0
     jd = 2461000.0
-    lat, lon = 39.9, 116.4
+    lat, lon = 10.0, 20.0
     sta = cg.GroundStation(longitude_deg=lon, latitude_deg=lat)
 
     def altaz(ra_deg, dec_deg):

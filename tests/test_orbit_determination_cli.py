@@ -2,7 +2,7 @@
 """观测→定轨 CLI（``experiments/exp_doppler_orbit.py --iq``）判据。
 
 合成样本与 ``tests/test_orbit_determination_chain.py`` 同一组参数（逐位一致）：
-ISS TLE、39.9N/116.4E/50m、435 MHz、48 kHz、20 s；链上偏差 2.184 km（记录为 2.2 km）。
+ISS TLE、兴隆公开台址 40.39417N/117.575E/50m、435 MHz、48 kHz、20 s；链上偏差 2.231 km（记录为 2.2 km）。
 
 钉住两件事：
 
@@ -36,7 +36,7 @@ ISS_L1 = ("1 25544U 98067A   08264.51780074  .00016553  00000-0  10270-3 0  2897
 ISS_L2 = ("2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.72125391563530"
           ).ljust(69)
 
-LAT_DEG, LON_DEG, ALT_M = 39.9, 116.4, 50.0
+LAT_DEG, LON_DEG, ALT_M = 40.39417, 117.575, 50.0
 F0_HZ = 435.0e6
 FS_HZ = 48000.0
 DURATION_S = 20.0
@@ -119,8 +119,8 @@ def test_synthetic_sample_reproduces_chain_2p2km(tmp_path, capsys):
     # 输出里必须能看见「依据哪份 TLE、什么时刻、什么站址」
     assert "NORAD 25544" in out.out
     assert "2008-09-25T14:00:00Z" in out.out
-    assert "lat=39.9000 lon=116.4000 alt=50.0" in out.out
-    assert "2.184" in out.out
+    assert "lat=40.3942 lon=117.5750 alt=50.0" in out.out
+    assert "2.231" in out.out
 
     assert payload["schema"] == SCHEMA
     assert payload["status"] == {"complete": True, "uncorrected": []}

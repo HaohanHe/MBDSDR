@@ -51,7 +51,7 @@ def _make_view_with(name: str):
         "name": name, "line1": TLE_L1, "line2": TLE_L2, "freq_mhz": 0.0,
         "kind": "weather",
     }])
-    view.set_observer(40.0, 116.0, 0.0)
+    view.set_observer(10.0, 20.0, 0.0)
     view.on_object_picked(obj)
     return view
 

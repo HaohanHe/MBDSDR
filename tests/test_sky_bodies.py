@@ -2,7 +2,7 @@
 """确定性单测：行星/月球目标识别（``mbdsdr_ai.sky_bodies.identify_bodies``）。
 
 固定历元 2026-09-27 22:00 UTC（与 ``tests/test_planets.py`` 同一日期，
-取木星在地平以上的时刻，保证断言可复现），观测站 lat 40 / lon 116。
+取木星在地平以上的时刻，保证断言可复现），观测站为兴隆公开台址。
 
 运行:
     python -m pytest tests/test_sky_bodies.py -q
@@ -18,10 +18,10 @@ from mbdsdr_ai.celestial_geometry import (
     GroundStation, azalt_from_vec, j2000_to_altaz, vec_from_radec)
 from mbdsdr_ai.sky_bodies import NAME_ZH, identify_bodies
 
-# 固定历元: 2026-09-27 22:00 UTC（该时刻木星 alt≈41°，金星在地平以下）
+# 固定历元: 2026-09-27 22:00 UTC（该时刻木星 alt≈42°，金星在地平以下）
 FIXED_UNIX = datetime(2026, 9, 27, 22, 0, tzinfo=timezone.utc).timestamp()
 FIXED_JD = 2440587.5 + FIXED_UNIX / 86400.0
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 
 _FIELDS = {
     "name", "name_zh", "kind", "ra_deg", "dec_deg", "az_deg", "alt_deg",

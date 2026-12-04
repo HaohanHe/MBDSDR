@@ -9,6 +9,16 @@
   "navSettings": "设置",
   "tooltipHelp": "帮助",
   "tooltipActivityLog": "活动记录",
+  "tooltipRemoteSky": "远程天空",
+  "remoteSkyTitle": "远程天空",
+  "remoteSkyUnpaired": "尚未配对桌面网关",
+  "remoteSkyUnpairedHint": "请先到设置 → 多设备网关完成配对，再查看桌面当前天空。",
+  "remoteSkyRefresh": "刷新远程天空",
+  "remoteSkyLoading": "正在读取桌面天空…",
+  "remoteSkyError": "远程天空读取失败",
+  "remoteSkyStale": "桌面快照已陈旧，等待刷新",
+  "remoteSkyNoObjects": "当前快照没有地平以上射频目标",
+  "remoteSkyViewMeta": "桌面视角",
 
   "statusConnected": "rtl_tcp 已连接",
   "statusConnecting": "连接中…",
@@ -102,6 +112,16 @@
     }
   },
   "settingsGatewayIndexUnknown": "观星指数 未知",
+  "settingsGatewayAstroKnown": "天文天气 {detail}（预报 {at}，来源 {source}，非实测）",
+  "@settingsGatewayAstroKnown": {
+    "description": "权威端 tonight.astro 的已知 text/at/source；端上不重算",
+    "placeholders": {
+      "detail": {"type": "String"},
+      "at": {"type": "String"},
+      "source": {"type": "String"}
+    }
+  },
+  "settingsGatewayAstroUnknown": "视宁度/透明度 未知",
   "settingsGatewayIndexExcellent": "极佳",
   "settingsGatewayIndexGood": "良好",
   "settingsGatewayIndexFair": "一般",
@@ -511,6 +531,132 @@
     "description": "上下文折叠占位说明；count 为真实被折走的 user 轮次数",
     "placeholders": {
       "count": { "type": "int" }
+    }
+  },
+  "calibrationTitle": "两星校准",
+  "calibrationNorth": "北",
+  "calibrationEast": "东",
+  "calibrationSouth": "南",
+  "calibrationWest": "西",
+  "calibrationSensorError": "姿态传感器读取失败：{error}",
+  "@calibrationSensorError": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationLoadFailed": "星表资产读取失败：{error}",
+  "@calibrationLoadFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationNoStationTitle": "没有有效站址",
+  "calibrationNoStationMessage": "请先设置手填站址、系统定位或 USB GNSS。",
+  "calibrationNoTargetsTitle": "当前没有合适的亮星对",
+  "calibrationNoTargetsMessage": "需要两颗星等不暗于 3、仰角至少 20°、夹角至少 20° 的亮星；请夜间或换站址后重试。",
+  "calibrationTargetProgress": "目标 {current}/{total}：{name}",
+  "@calibrationTargetProgress": {
+    "placeholders": {
+      "current": {"type": "String"},
+      "total": {"type": "String"},
+      "name": {"type": "String"}
+    }
+  },
+  "calibrationTargetGeometry": "方位 {az}° · 仰角 {alt}°",
+  "@calibrationTargetGeometry": {
+    "placeholders": {
+      "az": {"type": "String"},
+      "alt": {"type": "String"}
+    }
+  },
+  "calibrationWaitOrientation": "等待罗盘与 IMU；没有真实姿态不会记录。",
+  "calibrationGuidanceAzAligned": "方位已对准",
+  "calibrationGuidanceElAligned": "仰角已对准",
+  "calibrationGuidanceTurnRight": "向右转 {degrees}°",
+  "@calibrationGuidanceTurnRight": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceTurnLeft": "向左转 {degrees}°",
+  "@calibrationGuidanceTurnLeft": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceLookUp": "抬头 {degrees}°",
+  "@calibrationGuidanceLookUp": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceLookDown": "低头 {degrees}°",
+  "@calibrationGuidanceLookDown": {
+    "placeholders": {"degrees": {"type": "String"}}
+  },
+  "calibrationGuidanceBelowHorizon": "目标在地平线下（仰角 {alt}°），等它升起",
+  "@calibrationGuidanceBelowHorizon": {
+    "placeholders": {"alt": {"type": "String"}}
+  },
+  "calibrationDeviceName": "设备名称",
+  "calibrationDeviceDefault": "我的手机",
+  "calibrationFov": "校准视场（度）",
+  "calibrationCaptureFirst": "记录第一颗",
+  "calibrationCaptureSecond": "记录第二颗并预览",
+  "calibrationPreviewPassed": "残差预览通过",
+  "calibrationPreviewRejected": "校准被拒绝",
+  "calibrationFailure": "校准被拒绝（{error}）。请重新采集。",
+  "@calibrationFailure": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationFovTooSmall": "视场至少需要 0.5°，低于该值无法在指天视图中应用",
+  "calibrationOffsets": "方位偏置 {az}° · 俯仰偏置 {alt}° · 横滚零位 {roll}°",
+  "@calibrationOffsets": {
+    "placeholders": {
+      "az": {"type": "String"},
+      "alt": {"type": "String"},
+      "roll": {"type": "String"}
+    }
+  },
+  "calibrationSave": "确认保存",
+  "calibrationSaving": "保存中…",
+  "calibrationRestart": "重新采集",
+  "calibrationSensorUnavailable": "罗盘或 IMU 不可用，未记录任何校准点",
+  "calibrationTargetTooLow": "目标仰角已低于 20°，请重新开始",
+  "calibrationSaveFailed": "保存失败，旧档案未替换：{error}",
+  "@calibrationSaveFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationDeleteFailed": "删除失败，旧档案仍保留：{error}",
+  "@calibrationDeleteFailed": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationExisting": "已有校准档案",
+  "calibrationExistingSubtitle": "{device} · 验证于 {time}",
+  "@calibrationExistingSubtitle": {
+    "placeholders": {
+      "device": {"type": "String"},
+      "time": {"type": "String"}
+    }
+  },
+  "calibrationDelete": "删除",
+  "calibrationCorrupt": "已有档案损坏：{error}",
+  "@calibrationCorrupt": {
+    "placeholders": {"error": {"type": "String"}}
+  },
+  "calibrationDisclaimer": "校准只修正固定偏置，不证明罗盘准确；请按目标方位与仰角对准亮星中心。横滚零位由两颗星的方向几何解出，应用时再叠加实时横滚读数。",
+  "calibrationNextPair": "换一对亮星（{current}/{total}）",
+  "@calibrationNextPair": {
+    "placeholders": {
+      "current": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "calibrationSaved": "校准档案已保存，并用于指天视图与位姿上报",
+  "calibrationSemanticsAvailable": "目标方位 {targetAz} 度，仰角 {targetAlt} 度；当前方位 {heading} 度，仰角 {pitch} 度",
+  "@calibrationSemanticsAvailable": {
+    "placeholders": {
+      "targetAz": {"type": "String"},
+      "targetAlt": {"type": "String"},
+      "heading": {"type": "String"},
+      "pitch": {"type": "String"}
+    }
+  },
+  "calibrationSemanticsUnavailable": "目标方位 {targetAz} 度，仰角 {targetAlt} 度；当前姿态不可用",
+  "@calibrationSemanticsUnavailable": {
+    "placeholders": {
+      "targetAz": {"type": "String"},
+      "targetAlt": {"type": "String"}
     }
   }
 }

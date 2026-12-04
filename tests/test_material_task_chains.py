@@ -255,11 +255,11 @@ def test_coordinate_chain_round_trips(reg):
     for a, b in zip(back.data["pos_ecef"], pos):
         assert a == pytest.approx(b, abs=1e-6)
 
-    ground = [-2178656.37160527, 4388874.80101017, 4069504.67455964]
+    ground = [5903073.956965, 2148543.211007, 1100256.953016]
     geo = reg.call("coord_ecef_to_geodetic", {"ecef": ground})
     assert geo.success, geo.content[:120]
-    assert geo.data["lat_deg"] == pytest.approx(39.9, abs=1e-6)
-    assert geo.data["lon_deg"] == pytest.approx(116.4, abs=1e-6)
+    assert geo.data["lat_deg"] == pytest.approx(10.0, abs=1e-6)
+    assert geo.data["lon_deg"] == pytest.approx(20.0, abs=1e-6)
     assert geo.data["alt_m"] == pytest.approx(50.0, abs=1e-3)
     ecef2 = reg.call("coord_geodetic_to_ecef",
                      {"lat_deg": geo.data["lat_deg"],

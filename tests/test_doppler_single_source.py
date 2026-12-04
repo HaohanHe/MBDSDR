@@ -50,13 +50,13 @@ def test_tle_keeps_raw_lines():
 
 def test_satnogs_curve_is_the_same_implementation():
     tle = TLEParser.parse(ISS_NAME, ISS_L1, ISS_L2)
-    corr = DopplerCorrector(tle, GeoStation(39.9, 116.4, 0.05), FREQ_HZ,
+    corr = DopplerCorrector(tle, GeoStation(10.0, 20.0, 0.05), FREQ_HZ,
                             sample_dt_s=10.0)
     t0 = _epoch_unix() + 500.0
     curve = corr.build_curve(t0, t0 + 120.0)
     assert curve, "应有曲线点"
 
-    sampler = DopplerSampler(TLE_LINES, GroundStation(39.9, 116.4, 50.0))
+    sampler = DopplerSampler(TLE_LINES, GroundStation(10.0, 20.0, 50.0))
     assert sampler.ok
     for p in curve:
         r = sampler.sample(sampler.time_at_unix(p.time_unix_s), FREQ_HZ)
@@ -70,14 +70,14 @@ def test_satnogs_curve_is_the_same_implementation():
 
 def test_compute_curve_uses_the_same_sampler():
     t0 = _epoch_unix() + 500.0
-    passes = predict_passes(TLE_LINES, GroundStation(39.9, 116.4, 50.0),
+    passes = predict_passes(TLE_LINES, GroundStation(10.0, 20.0, 50.0),
                             start_unix=t0, hours=24)
     assert passes
     p = passes[0]
-    pts = compute_doppler_curve(TLE_LINES, GroundStation(39.9, 116.4, 50.0),
+    pts = compute_doppler_curve(TLE_LINES, GroundStation(10.0, 20.0, 50.0),
                                p, FREQ_HZ, num_points=21)
     assert len(pts) == 21
-    sampler = DopplerSampler(TLE_LINES, GroundStation(39.9, 116.4, 50.0))
+    sampler = DopplerSampler(TLE_LINES, GroundStation(10.0, 20.0, 50.0))
     for pt in pts:
         r = sampler.sample(pt.time, FREQ_HZ)
         assert r is not None

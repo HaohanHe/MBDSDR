@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # -*- coding: utf-8 -*-
-"""工具面四方对账：registry / 能力目录 / 文档台账 / MCP 面。
+"""工具面五方对账：registry / 能力目录 / 文档台账 / 控制器 MCP / 全量 AI MCP。
 
 单一事实源是 ``ToolRegistry``（模型可见的工具都在这里）。本脚本计算：
 
   1. registry ↔ ``docs/tool-availability.md`` 逐项总表：双向差；
   2. registry ↔ 能力目录 ``tool_registry_capabilities()``：双向差；
-  3. MCP 面（``_build_tool_table``）↔ registry：按
+  3. 控制器 MCP 面（``_build_tool_table``）↔ registry：按
      ``mbdsdr_ai/core/tool_surface_map.py`` 的显式映射与白名单比对——
-     MCP 只暴露 registry 的一个已登记子集，差异必须恰好等于白名单。
+     控制器 MCP 只暴露 registry 的一个已登记子集，差异必须恰好等于白名单；
+  4. 全量 AI MCP（``MBSDRAIMCPServer``）↔ registry：双向差必须为 0。
+     它是独立入口，不沿用控制器子集白名单，也不复制工具定义。
 
 任一处非零差异都打印清单并退出 1；``--json`` 输出机器可读报告。
 
@@ -59,8 +61,17 @@ def load_registry():
 
 
 def mcp_tool_names() -> List[str]:
+    """控制器定向 MCP 子集（静态 MCPToolSet）。"""
     from mbdsdr_ai.core.mcp_server import _build_tool_table
     return [t["name"] for t in _build_tool_table()]
+
+
+def ai_mcp_tool_names(registry) -> List[str]:
+    """全量 AI 注册表 MCP 镜像（复用真实注册表，不另建 Agent/模型连接）。"""
+    from types import SimpleNamespace
+    from mbdsdr_ai_mcp_server import MBSDRAIMCPServer
+    server = MBSDRAIMCPServer(agent=SimpleNamespace(tool_registry=registry))
+    return [tool["name"] for tool in server.list_tools()]
 
 
 def catalog_tool_names(registry) -> List[str]:
@@ -96,9 +107,11 @@ def build_report(registry=None, doc_path: Path = DOC) -> Dict[str, Any]:
     doc_names = doc_tool_names(doc_path)
     cat_names = catalog_tool_names(registry)
     mcp_names = mcp_tool_names()
+    ai_mcp_names = ai_mcp_tool_names(registry)
 
     missing_docs, extra_docs = _symmetric_diff(reg_names, doc_names)
     missing_cat, extra_cat = _symmetric_diff(reg_names, cat_names)
+    missing_ai_mcp, extra_ai_mcp = _symmetric_diff(reg_names, ai_mcp_names)
     surface = diff_surfaces(mcp_names, reg_names)
 
     report: Dict[str, Any] = {
@@ -107,6 +120,7 @@ def build_report(registry=None, doc_path: Path = DOC) -> Dict[str, Any]:
             "catalog": len(set(cat_names)),
             "docs": len(set(doc_names)),
             "mcp": len(set(mcp_names)),
+            "ai_mcp": len(set(ai_mcp_names)),
             "mcp_mapped": len(surface.mapped),
             "mcp_only": len(surface.mcp_only),
             "registry_only": len(surface.registry_only),
@@ -118,6 +132,11 @@ def build_report(registry=None, doc_path: Path = DOC) -> Dict[str, Any]:
         "catalog": {
             "missing_in_catalog": missing_cat,
             "extra_in_catalog": extra_cat,
+        },
+        "ai_mcp": {
+            "missing_in_ai_mcp": missing_ai_mcp,
+            "extra_in_ai_mcp": extra_ai_mcp,
+            "clean": not missing_ai_mcp and not extra_ai_mcp,
         },
         "mcp": {
             "mapped": dict(sorted(surface.mapped.items())),
@@ -136,6 +155,7 @@ def build_report(registry=None, doc_path: Path = DOC) -> Dict[str, Any]:
     }
     report["ok"] = (not missing_docs and not extra_docs
                     and not missing_cat and not extra_cat
+                    and not missing_ai_mcp and not extra_ai_mcp
                     and surface.clean)
     return report
 
@@ -153,6 +173,7 @@ def _print_human(report: Dict[str, Any]) -> None:
     print("工具面四方对账")
     print(f"  registry={c['registry']} 能力目录={c['catalog']} "
           f"文档={c['docs']} MCP={c['mcp']}")
+    print(f"  全量 AI MCP={c['ai_mcp']}（与 registry 双向差必须为 0）")
     print(f"  MCP 映射={c['mcp_mapped']} MCP 独有={c['mcp_only']} "
           f"registry 独有={c['registry_only']}")
     if report["ok"]:
@@ -163,6 +184,12 @@ def _print_human(report: Dict[str, Any]) -> None:
         _print_list("registry 有、文档缺", report["docs"]["missing_in_docs"])
     if report["docs"]["extra_in_docs"]:
         _print_list("文档有、registry 缺", report["docs"]["extra_in_docs"])
+    if report["ai_mcp"]["missing_in_ai_mcp"]:
+        _print_list("registry 有、全量 AI MCP 缺",
+                    report["ai_mcp"]["missing_in_ai_mcp"])
+    if report["ai_mcp"]["extra_in_ai_mcp"]:
+        _print_list("全量 AI MCP 有、registry 缺",
+                    report["ai_mcp"]["extra_in_ai_mcp"])
     if report["catalog"]["missing_in_catalog"]:
         _print_list("registry 有、能力目录缺",
                     report["catalog"]["missing_in_catalog"])

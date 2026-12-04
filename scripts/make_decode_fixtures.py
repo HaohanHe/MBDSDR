@@ -161,7 +161,7 @@ def _aprs_frames():
                                    comment="synthetic ax25 one",
                                    digipeaters=["WIDE1-1", "WIDE2-2"])
     # 帧 2：无 digipeater 路径（直接用 APRSPacket 构造，避开默认 WIDE2-2）
-    pos2 = APRSPosition(latitude=39.9, longitude=116.4,
+    pos2 = APRSPosition(latitude=10.0, longitude=20.0,
                         comment="synthetic ax25 two")
     packet2 = APRSPacket(source="BI1BBB", source_ssid=9,
                          destination="APRS", dest_ssid=0,

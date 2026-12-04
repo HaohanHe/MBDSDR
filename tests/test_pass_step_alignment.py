@@ -22,9 +22,9 @@ from mbdsdr_ai.sat_passes import GroundStation, predict_passes  # noqa: E402
 ISS_NAME = "ISS (ZARYA)"
 ISS_L1 = "1 25544U 98067A   08264.51780074  .00016553  00000-0  10270-3 0  2897"
 ISS_L2 = "2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.72125391563530"
-FIXED_UTC = datetime(2008, 9, 20, 6, 0, 0, tzinfo=timezone.utc)
+FIXED_UTC = datetime(2008, 9, 20, 10, 0, 0, tzinfo=timezone.utc)
 FIXED_UNIX = FIXED_UTC.timestamp()
-GS = GroundStation(lat_deg=39.9, lon_deg=116.4, alt_m=0.0)
+GS = GroundStation(lat_deg=10.0, lon_deg=20.0, alt_m=0.0)
 TLE = [ISS_NAME, ISS_L1, ISS_L2]
 
 
@@ -42,7 +42,7 @@ def _skyfield_alt(lat, lon, alt_m, unix_ts):
 
 def _peak_elevation_rate(peak_unix):
     """峰值附近实测仰角速率（°/s），用于把「步长×速率」写成可验证的界。"""
-    samples = [_skyfield_alt(39.9, 116.4, 0.0, peak_unix + ds)
+    samples = [_skyfield_alt(10.0, 20.0, 0.0, peak_unix + ds)
                for ds in range(-60, 61, 1)]
     return max(abs(b - a) for a, b in zip(samples, samples[1:]))
 
@@ -96,7 +96,7 @@ def test_rf_sky_peak_matches_single_source():
     best_ref = max(ref, key=lambda p: p.max_alt)
     rows = compute_pass_peaks(
         [{"name": ISS_NAME, "line1": ISS_L1, "line2": ISS_L2}],
-        39.9, 116.4, 0.0, FIXED_UNIX,
+        10.0, 20.0, 0.0, FIXED_UNIX,
         min_peak_deg=5.0, win_s=6 * 3600.0)
     assert rows, "rf 天空图应至少给出一条过境"
 
@@ -120,7 +120,7 @@ def test_timeline_aos_los_peak_within_step():
 
     # 时间基准走 TimeEngine；这里显式钉死预测起点，只比较网格差异。
     got = TimelineEngine().compute_passes(
-        39.9, 116.4, 0.0,
+        10.0, 20.0, 0.0,
         [(ISS_NAME, ISS_L1, ISS_L2)],
         hours_ahead=6.0, min_elevation=5.0,
         step_sec=sat_passes.PASS_COARSE_STEP_S, now_unix=FIXED_UNIX)
@@ -145,23 +145,23 @@ def test_timeline_aos_los_peak_within_step():
 
 
 def test_rf_gate_and_low_elevation_flag():
-    """rf 天空图开关：10° 门不列 6.78° 过境；5° 门列出并标 low_elevation。"""
+    """rf 天空图开关：10° 门不列 8.73° 过境；5° 门列出并标 low_elevation。"""
     from desktop.rf_sky_view import compute_pass_peaks
 
-    # 49.9°N 的 10:00–12:00Z 窗口内 ISS 只有一次 6.78° 过境
-    t0 = datetime(2008, 9, 20, 10, 0, 0, tzinfo=timezone.utc).timestamp()
+    # 10.0°N / 20.0°E 的 16:00–18:00Z 窗口内 ISS 只有一次 8.73° 过境
+    t0 = datetime(2008, 9, 20, 16, 0, 0, tzinfo=timezone.utc).timestamp()
     base = compute_pass_peaks(
         [{"name": ISS_NAME, "line1": ISS_L1, "line2": ISS_L2}],
-        49.9, 116.4, 0.0, t0,
+        10.0, 20.0, 0.0, t0,
         min_peak_deg=10.0, low_peak_deg=None, win_s=2 * 3600.0)
     on = compute_pass_peaks(
         [{"name": ISS_NAME, "line1": ISS_L1, "line2": ISS_L2}],
-        49.9, 116.4, 0.0, t0,
+        10.0, 20.0, 0.0, t0,
         min_peak_deg=5.0, low_peak_deg=10.0, win_s=2 * 3600.0)
 
-    assert base == [], f"10° 门不应列出 6.78° 过境，实际 {base}"
+    assert base == [], f"10° 门不应列出 8.73° 过境，实际 {base}"
     assert len(on) == 1, f"开关打开后应多出 1 条低仰角过境，实际 {on}"
-    assert abs(on[0]["max_alt"] - 6.78) <= 1.0, f"低仰角峰值异常：{on[0]}"
+    assert abs(on[0]["max_alt"] - 8.73) <= 1.0, f"低仰角峰值异常：{on[0]}"
     assert on[0]["low_elevation"] is True, f"未标注低仰角：{on[0]}"
 
 

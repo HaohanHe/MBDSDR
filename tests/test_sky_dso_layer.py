@@ -32,7 +32,9 @@ sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import math  # noqa: E402
 import re  # noqa: E402
+import numpy as np  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
@@ -50,7 +52,7 @@ from mbdsdr_ai.new_spacetime import get_time_engine  # noqa: E402
 from mbdsdr_ai.skyengine import jtime as _jtime  # noqa: E402
 from mbdsdr_ai.skyengine import stars as _stars  # noqa: E402
 
-LAT, LON = 40.0, 116.0
+LAT, LON = 40.39417, 117.575
 UNIX = datetime(2026, 9, 27, 12, 0, tzinfo=timezone.utc).timestamp()   # 夜侧
 WIN = 700
 
@@ -276,7 +278,7 @@ def test_faint_dso_beyond_naked_eye_limit_not_pickable():
 
 
 # --------------------------------------------------------------------------
-# 4. 银河图层诚实空态（本视图确实没有该图层，状态卡必须说明）
+# 4. 银河图层状态与署名（默认关闭，不改变既有夜空基线）
 # --------------------------------------------------------------------------
 def _card_row_crop(v, dy: int, h: int) -> QImage:
     img = QImage(v.width(), v.height(), QImage.Format_ARGB32)
@@ -286,7 +288,7 @@ def _card_row_crop(v, dy: int, h: int) -> QImage:
         v._draw_info_overlay(p)
     finally:
         p.end()
-    card_y = v.height() - RFSkyView.INFO_CARD_H - 12
+    card_y = v.height() - v._status_card_height() - 12
     return img.copy(12 + 52, card_y + dy, 196, h)
 
 
@@ -299,8 +301,183 @@ def _diff_pixels(a, b) -> int:
     return n
 
 
-def test_status_card_states_no_galaxy_layer(monkeypatch):
-    """状态卡必须明示「无数据·不提供」；不画装饰性银河带冒充图层。"""
+def test_dso_profile_switch_controls_search_and_card_height():
+    v = _new_view(80)
+    try:
+        assert v.dso_profile == "builtin"
+        assert v._dso_entry("IC434") is None
+        assert v._status_card_height() == RFSkyView.INFO_CARD_H
+        v.set_dso_profile("full")
+        assert v.dso_profile == "full"
+        assert v._dso_entry("IC434") is not None
+        assert v._status_card_height() == RFSkyView.INFO_CARD_H + 18
+        v.set_dso_profile("builtin")
+        assert v._dso_entry("IC434") is None
+    finally:
+        v.close()
+
+
+def test_full_dso_real_catalog_selection_is_capped_and_shared():
+    v = _new_view(160)
+    try:
+        v.set_dso_profile("full")
+        gs = v._ground_station()
+        selection = v._ensure_dso_selection(gs, v._current_jd())
+        assert selection is not None
+        assert selection.considered == 11608
+        assert 0 < len(selection.entries) <= v.DSO_FULL_MAX_VISIBLE
+        assert selection.matched_before_cap >= len(selection.entries)
+        assert selection.omitted == (
+            selection.matched_before_cap - len(selection.entries))
+        assert all(entry.magnitude is not None for entry in selection.entries)
+        assert len(selection.screen_x) == len(selection.entries)
+        assert len(selection.apparent_alt_deg) == len(selection.entries)
+        assert np.all(selection.apparent_alt_deg >= 0.0)
+        assert v._ensure_dso_selection(gs, v._current_jd()) is selection
+    finally:
+        v.close()
+
+
+def test_full_dso_draw_and_pick_share_one_selection(monkeypatch):
+    v = _new_view(160)
+    entry = _entry("M13")
+    selection = SimpleNamespace(
+        entries=(entry,),
+        az_deg=np.asarray([180.0]), alt_deg=np.asarray([45.0]),
+        apparent_alt_deg=np.asarray([45.0]),
+        screen_x=np.asarray([80.0]), screen_y=np.asarray([80.0]),
+        radius_px=np.asarray([4.0]),
+        effective_magnitude=np.asarray([5.0]),
+        magnitude_limit=9.0, omitted=0, matched_before_cap=1)
+    monkeypatch.setattr(v, "_ensure_dso_selection", lambda gs, jd: selection)
+    monkeypatch.setattr(v, "_star_selection", lambda gs, jd: None)
+    monkeypatch.setattr(v, "_planet_positions", lambda jd: {})
+    monkeypatch.setattr(v, "_sun_screen_geom", lambda: None)
+    try:
+        v.set_dso_profile("full")
+        img = QImage(160, 160, QImage.Format_ARGB32)
+        img.fill(QColor(0, 0, 0))
+        p = QPainter(img)
+        try:
+            v._draw_dso(p)
+        finally:
+            p.end()
+        assert _ink(img) > 0
+        body = v._find_body_at(80.0, 80.0)
+        assert body is not None and body.get("kind") == "dso"
+        assert body.get("key") == "M13"
+    finally:
+        v.close()
+
+
+def test_full_dso_status_reports_cap_and_errors():
+    v = _new_view(80)
+    try:
+        v.set_dso_profile("full")
+        v._dso_selection = SimpleNamespace(
+            entries=(None,) * 512,
+            omitted=7, matched_before_cap=519, magnitude_limit=8.5)
+        assert v._dso_status_text() == "已截断：可用 519，显示 512"
+        v._dso_error = "完整 DSO 目录不可用: OSError"
+        assert "不可用" in v._dso_status_text()
+    finally:
+        v.close()
+
+
+def test_full_dso_status_card_shows_truncation():
+    v = _new_view()
+    try:
+        v.set_dso_profile("full")
+        v._dso_selection = SimpleNamespace(
+            entries=(None,) * 512,
+            omitted=7, matched_before_cap=519, magnitude_limit=8.5)
+        shown = _card_row_crop(v, 280, 14)
+        v._dso_selection = SimpleNamespace(
+            entries=(None,) * 10,
+            omitted=0, matched_before_cap=10, magnitude_limit=8.5)
+        normal = _card_row_crop(v, 280, 14)
+    finally:
+        v.close()
+    assert _diff_pixels(shown, normal) > 20
+
+
+def test_milkyway_layer_default_off_and_toggle():
+    v = _new_view(80)
+    try:
+        assert v.layer_state()["milkyway"] is False
+        assert v._milkyway_cache_image is None
+        assert v.set_layer("milkyway", True) is True
+        assert v.layer_state()["milkyway"] is True
+        assert v.set_layer("milkyway", False) is False
+    finally:
+        v.close()
+
+
+def test_milkyway_layer_paints_real_texture():
+    v = _new_view(160)
+    try:
+        v.set_layer("milkyway", True)
+        img = QImage(160, 160, QImage.Format_ARGB32)
+        img.fill(QColor(0, 0, 0))
+        p = QPainter(img)
+        try:
+            v._paint_milkyway(p)
+        finally:
+            p.end()
+        assert v._milkyway_error == ""
+        assert v._milkyway_cache_image is not None
+        assert _ink(img) > 100
+        cached = v._milkyway_cache_image
+        p = QPainter(img)
+        try:
+            v._paint_milkyway(p)
+        finally:
+            p.end()
+        assert v._milkyway_cache_image is cached
+    finally:
+        v.close()
+
+
+def test_milkyway_layer_daylight_suppresses_texture():
+    v = _new_view(80)
+    try:
+        v.set_layer("milkyway", True)
+        v._sky_brightness = 1.0
+        img = QImage(80, 80, QImage.Format_ARGB32)
+        p = QPainter(img)
+        try:
+            v._paint_milkyway(p)
+        finally:
+            p.end()
+        assert v._milkyway_cache_image is None
+    finally:
+        v.close()
+
+
+def test_milkyway_layer_missing_asset_is_visible(monkeypatch):
+    from mbdsdr_ai.astronomy import milkyway
+
+    def missing():
+        raise milkyway.MilkyWayUnavailable("纹理缺失")
+
+    monkeypatch.setattr(milkyway, "load_milkyway_texture", missing)
+    v = _new_view(80)
+    try:
+        v.set_layer("milkyway", True)
+        img = QImage(80, 80, QImage.Format_ARGB32)
+        p = QPainter(img)
+        try:
+            v._paint_milkyway(p)
+        finally:
+            p.end()
+        assert v._milkyway_error == "纹理缺失"
+        assert v._galaxy_layer_status().startswith("不可用")
+    finally:
+        v.close()
+
+
+def test_status_card_states_galaxy_layer_credit(monkeypatch):
+    """状态卡默认写「未开启·Axel Mellinger」，不冒充已绘制。"""
     v = _new_view()
     try:
         # 银河行基线 y=card_y+256（「朝向」人话行独立后整体下移 18px），
@@ -311,7 +488,7 @@ def test_status_card_states_no_galaxy_layer(monkeypatch):
         blank = _card_row_crop(v, 244, 20)
     finally:
         v.close()
-    assert _diff_pixels(shown, blank) > 20, "状态卡没有写「无数据·不提供」的说明"
+    assert _diff_pixels(shown, blank) > 20, "状态卡没有写银河图层状态/署名"
 
 
 # --------------------------------------------------------------------------
@@ -761,6 +938,23 @@ def test_cluster_card_does_not_show_position_angle(monkeypatch):
     assert "长轴方向" not in desc
 
 
+def test_dso_card_uses_display_name_and_catalog_aliases(monkeypatch):
+    e = _entry("M31")
+    v = _new_view()
+    try:
+        monkeypatch.setattr(RFSkyView, "_dso_entry",
+                            staticmethod(lambda name: e))
+        v._build_body_info({"kind": "dso", "key": "M31"})
+        info = v._body_info
+    finally:
+        v.close()
+    assert info["title"] == "仙女座星系"
+    assert "M31" in info["aliases"]
+    assert "Andromeda Galaxy" in info["aliases"]
+    assert "仙女座" not in info["aliases"]
+    assert "星等波段 V" in info["desc"]
+
+
 def test_cluster_card_shows_parallax_distance(monkeypatch):
     """有目录视差的星团卡片写「距离 约 X 光年（目录视差）」，不给 σ。"""
     e = _entry("M4")
@@ -775,6 +969,8 @@ def test_cluster_card_shows_parallax_distance(monkeypatch):
         desc = str(v._body_info["desc"])
     finally:
         v.close()
+    assert v._body_info["dist_text"] == (
+        f"约 {expected} ly（目录视差）")
     assert f"距离 约 {expected} 光年（目录视差）" in desc
     assert re.search(r"距离 约 \d+ 光年（目录视差）", desc)
     assert "±" not in desc and "不确定" not in desc
@@ -793,6 +989,7 @@ def test_dso_card_without_distance_has_no_distance_text(monkeypatch):
     finally:
         v.close()
     assert "距离" not in desc
+    assert v._body_info["dist_text"] == "—"
 
 
 def _galaxy_img(v, ratio=None, source="unknown", r: float = 10.0) -> QImage:

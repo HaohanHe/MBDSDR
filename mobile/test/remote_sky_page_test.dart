@@ -1,0 +1,194 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
+import 'package:mbdsdr_mobile/models/remote_sky.dart';
+import 'package:mbdsdr_mobile/pages/remote_sky_page.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
+import 'package:mbdsdr_mobile/services/settings_service.dart';
+import 'package:provider/provider.dart';
+import 'package:provider/single_child_widget.dart';
+
+class _MemKv implements KvStore {
+  final Map<String, Object?> data = <String, Object?>{};
+  @override
+  String? getString(String key) => data[key] as String?;
+  @override
+  Future<void> setString(String key, String value) async => data[key] = value;
+  @override
+  double? getDouble(String key) => data[key] as double?;
+  @override
+  Future<void> setDouble(String key, double value) async => data[key] = value;
+  @override
+  int? getInt(String key) => data[key] as int?;
+  @override
+  Future<void> setInt(String key, int value) async => data[key] = value;
+  @override
+  bool? getBool(String key) => data[key] as bool?;
+  @override
+  Future<void> setBool(String key, bool value) async => data[key] = value;
+  @override
+  Future<void> remove(String key) async => data.remove(key);
+}
+
+class _MemSecure implements SecureStore {
+  final Map<String, String> data = <String, String>{};
+  @override
+  Future<String?> get(String key) async => data[key];
+  @override
+  Future<void> set(String key, String value) async => data[key] = value;
+  @override
+  Future<void> delete(String key) async => data.remove(key);
+}
+
+const Map<String, dynamic> _sky = <String, dynamic>{
+  'ok': true,
+  'schema': 'mbdsdr.sky-view/1',
+  'at_unix': 1796000000.0,
+  'view': <String, dynamic>{
+    'center_az': 110.0,
+    'center_alt': 35.0,
+    'fov_deg': 60.0,
+    'rotation': 0.0,
+  },
+  'stars': <Map<String, dynamic>>[
+    <String, dynamic>{'name': 'Alpha', 'az_deg': 110.0, 'alt_deg': 35.0, 'mag': 1.0},
+  ],
+  'bodies': <Map<String, dynamic>>[],
+  'objects': <Map<String, dynamic>>[
+    <String, dynamic>{
+      'name': 'ISS',
+      'type': 'satellite',
+      'az_deg': 115.0,
+      'alt_deg': 42.0,
+      'frequency_hz': 437800000.0,
+      'optical_visible': true,
+    },
+  ],
+  'age_s': 0.5,
+  'stale': false,
+};
+
+class _FakeClient extends DeviceGatewayClient {
+  _FakeClient(this.payload) : super(host: '127.0.0.1', port: 8771);
+  final Map<String, dynamic> payload;
+  int skyCalls = 0;
+  @override
+  Future<Map<String, dynamic>> sky(String token) async {
+    skyCalls++;
+    return payload;
+  }
+}
+
+Widget _wrap(RemoteSkyPage page, SettingsService settings, _FakeClient client) {
+  return MultiProvider(
+    providers: <SingleChildWidget>[
+      ChangeNotifierProvider<SettingsService>.value(value: settings),
+      ChangeNotifierProvider<DeviceGatewayStatusController>(
+        create: (_) => DeviceGatewayStatusController(
+          settings: settings,
+          pollInterval: const Duration(hours: 1),
+          clientBuilder: (String host, int port) => client,
+        ),
+      ),
+    ],
+    child: MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: page,
+    ),
+  );
+}
+
+void main() {
+  test('remote sky model parses only valid finite read-only snapshots', () {
+    final RemoteSkySnapshot snapshot = RemoteSkySnapshot.parse(_sky);
+    expect(snapshot.stars.single.name, 'Alpha');
+    expect(snapshot.objects.single.frequencyHz, 437800000.0);
+    expect(snapshot.objects.single.opticalVisible, isTrue);
+    expect(snapshot.stale, isFalse);
+    expect(() => RemoteSkySnapshot.parse(<String, dynamic>{
+      ..._sky,
+      'schema': 'wrong',
+    }), throwsFormatException);
+    expect(() => RemoteSkySnapshot.parse(<String, dynamic>{
+      ..._sky,
+      'view': <String, dynamic>{'center_az': double.nan, 'center_alt': 0, 'fov_deg': 60},
+    }), throwsFormatException);
+  });
+
+  test('projection centers the desktop view and rejects offscreen points', () {
+    const RemoteSkyView view = RemoteSkyView(
+      centerAz: 110,
+      centerAlt: 35,
+      fovDeg: 60,
+      rotation: 0,
+    );
+    final ({double x, double y})? center = projectRemoteSkyPoint(view, 110, 35);
+    expect(center, isNotNull);
+    expect(center!.x.abs(), lessThan(1e-9));
+    expect(center.y.abs(), lessThan(1e-9));
+    expect(projectRemoteSkyPoint(view, 290, 35), isNull);
+  });
+
+  testWidgets('unpaired page is an honest empty state and sends no request', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    final _FakeClient client = _FakeClient(_sky);
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pump();
+    expect(find.text('尚未配对桌面网关'), findsOneWidget);
+    expect(client.skyCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('paired page renders desktop sky and has no control actions', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client = _FakeClient(_sky);
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(client.skyCalls, greaterThan(0));
+    expect(find.text('ISS'), findsOneWidget);
+    expect(find.byType(CustomPaint), findsWidgets);
+    expect(find.text('远程天空'), findsOneWidget);
+    expect(find.byIcon(Icons.tune), findsNothing);
+    expect(find.byIcon(Icons.fiber_manual_record), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('home shell exposes the read-only remote sky page', () {
+    final String source = File('lib/app/home_shell.dart').readAsStringSync();
+    expect(source, contains("import '../pages/remote_sky_page.dart';"));
+    expect(source, contains('l10n.tooltipRemoteSky'));
+    expect(source, contains('const RemoteSkyPage()'));
+  });
+
+  test('gateway client sky method is GET with bearer and no request body', () async {
+    Uri? seenUrl;
+    String? seenMethod;
+    Map<String, String>? seenHeaders;
+    String? seenBody;
+    final DeviceGatewayClient client = DeviceGatewayClient(
+      host: '127.0.0.1',
+      port: 8771,
+      transport: (Uri url, String method, Map<String, String> headers, String? body) async {
+        seenUrl = url;
+        seenMethod = method;
+        seenHeaders = headers;
+        seenBody = body;
+        return GatewayHttpResponse(200, jsonEncode(_sky));
+      },
+    );
+    await client.sky('tok-1');
+    expect(seenUrl?.path, '/sky');
+    expect(seenMethod, 'GET');
+    expect(seenHeaders?['Authorization'], 'Bearer tok-1');
+    expect(seenBody, isNull);
+  });
+}

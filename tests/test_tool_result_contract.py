@@ -166,8 +166,8 @@ def test_sdr_list_devices_never_fabricates(agent):
 def test_aprs_send_position_says_not_transmitted(agent):
     """sdr_aprs_send_position 只编码+存 WAV：正文必须明写未实际发射、无回执。"""
     r = agent.tool_registry.call("sdr_aprs_send_position",
-                                 {"callsign": "BI1AAA", "latitude": 43.8868,
-                                  "longitude": 125.3245})
+                                 {"callsign": "BI1AAA", "latitude": 10.0,
+                                  "longitude": 20.0})
     assert r.success is True
     assert "未实际发射" in r.content
     assert "回执" in r.content

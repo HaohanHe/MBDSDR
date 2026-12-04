@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "schema": "mbdsdr.milkyway_texture.v1",
+    "source": "Axel Mellinger",
+    "source_name": "Fullsky Milky Way panorama",
+    "source_url": "https://github.com/Stellarium/stellarium/blob/master/CREDITS.md",
+    "paper_url": "https://arxiv.org/abs/0908.4360",
+    "source_license": "Permission to modify and redistribute with proper credit",
+    "license_text": "Modify and redistribute this image if proper credit to the original image is given.",
+    "attribution": "Fullsky Milky Way panorama by Axel Mellinger, University of Potsdam, Germany; distributed via Stellarium. Used with permission under the credit-required redistribution terms recorded in Stellarium CREDITS §4.4.",
+    "creator": "Axel Mellinger",
+    "asset": "milkyway_mellinger_2048x1024.png",
+    "sha256": "95ca887ae2fd6811a202f83bccb1376819957d074eed92e4df17f9cbea83df97",
+    "width": 2048,
+    "height": 1024,
+    "projection": "equirectangular_j2000_stellarium_v1",
+    "coordinate_frame": "J2000 equatorial",
+    "mapping": {
+      "u": "(0.25 - ra_deg / 360) mod 1",
+      "v_top": "0.5 - dec_deg / 180",
+      "longitude_wrap": "bilinear wrap across u=0/1",
+      "pole_clamp": "v_top clamped to [0,1]",
+      "reference": "Stellarium MilkyWay.cpp shader: u=atan(x,y)/(2pi), v=acos(-z)/pi; QImage row uses 1-v"
+    },
+    "modifications": "Copied byte-for-byte from the local Stellarium reference texture; no pixel edits, crop, rotation, or reprojection. A deterministic 6000-point derivative is shipped in mobile/assets/sky/milkyway.json.",
+    "notes": [
+      "The texture is an optical all-sky panorama, not the ALMA ground panorama.",
+      "Stars in the image are part of the panoramic photographic mosaic; MBDSDR's interactive stars and DSOs continue to use their existing catalog truth sources.",
+      "The image is default-off in the desktop view. Mobile ships a deterministic lightweight point-cloud derivative; PICO does not yet include this asset."
+    ]
+  }
+}

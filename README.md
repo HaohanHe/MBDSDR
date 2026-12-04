@@ -30,7 +30,7 @@
 
 **工程口径**：全仓 **MIT 发布**，第三方上游项目与许可归属见 [`NOTICE.md`](NOTICE.md)；
 协议栈（FT8/LRPT/CCSDS 等）按公开标准与协议事实独立实现 · LLM 工具三通道（Agent / ControlHub /
-HTTP）行为一致且有测试钉住，写动作一律过人工门 · 已对 SDR++、SatDump、
+HTTP）各有测试约束，写动作必须在工具实现前经过对应入口的人工门（参数协议见文末 MCP 节） · 已对 SDR++、SatDump、
 nanovna-saver、NanoVNA-App、kimi-code、kilocode 六个上游项目做过源码级
 克隆审计（见 [`docs/learn/`](docs/learn/)）。
 
@@ -50,8 +50,8 @@ NanoVNA-H による自作アンテナの共振周波数・給線路遅延の実�
 MCP 遠隔操作（list_devices → connect → set_frequency → get_status）。
 
 **ライセンスと門**：リポジトリ全体が MIT（独立実装、GPL コードの流用なし）·
-LLM ツールは Agent / ControlHub / HTTP の 3 チャネルで動作が一致し、書き込みには
-手動承認ゲートが必須 · SDR++・SatDump・NanoVNA-App 等の主要 OSS をクローンして
+LLM ツールは Agent / ControlHub / HTTP の 3 チャネルで動作し、書き込みには
+各入口の人工承認ゲートが必須（MCP の契約差は後述） · SDR++・SatDump・NanoVNA-App 等の主要 OSS をクローンして
 ソース監査済み。
 
 ハードウェアなしで試す：
@@ -235,11 +235,11 @@ repos/      克隆的上游源码（仅供学习，不入产品路径）
 三通道（Agent / ControlHub / HTTP）行为一致且有测试钉住，写动作一律过人工门；
 「没设备就报空、没校准就标口径」对所有通道同样成立。
 
-## MCP 服务器（C++ mbdsdr-mcp 与 Python mbdsdr_ai/core/mcp_server.py）合并视图
+## MCP 服务器（C++ 控制器面 + Python 控制器面 + Python 全量 AI 镜像）
 
-两套 MCP server 同仓并存、互为镜像：
+三条接入面按明确边界并存，不是同一份工具表：
 
-- **域分组一致**：两 server 的 `tools/list` 均按域分组（C++ 10 域、Python 11 域——Python 前 10 域与 C++ 同集合，另含「解码器长尾」扩展域；钉扎测试保证不漂移）。
-- **C++ `mbdsdr-mcp`**：面向外部第三方 agent 的 stdio 接入面（接入细节见 `docs/learn/phase63/third-party-agent-mcp.md`），工具本体与桌面 Agent 同一套 `registeredToolSpecs()`，不另立实现。
-- **Python `mbdsdr_ai/core/mcp_server.py`**：面向脚本/嵌入式控制器的本地调用面，便于在测试台与自动化脚本里直接驱动同一工具语义。
-- **写工具一致门控**：两 server 的写工具统一走 `arm_manual` / 手动 gate，人在环确认，不会因接入面不同而绕过。
+- **C++ `mbdsdr-mcp`**：面向外部第三方 agent 的 stdio 接入面，工具本体与桌面 Agent 同一套 `registeredToolSpecs()`，不另立实现。
+- **Python `python -m mbdsdr_ai.core.mcp_server`**：控制器定向子集，便于在测试台与自动化脚本里直接驱动设备。
+- **Python `mbdsdr-mcp`**：完整 AI 注册表镜像，随 Python 包安装；源码 checkout 也可用 `python mbdsdr_ai_mcp_server.py`。全量面与 registry 的双向差由 `python scripts/tool_surface_audit.py` 独立钉住，不能借控制器子集白名单掩盖缺失。
+- **写门并非统一参数协议**：C++ 与控制器 Python 面走 `arm_manual` / 手动 gate；全量 AI 镜像走 `ToolCallGate` 的外部一次性 `confirm_token`（模型自报 `arm_manual` 不构成确认）。三条入口都必须在工具实现前拦截未确认写动作，但客户端不能假定参数名或令牌语义相同。

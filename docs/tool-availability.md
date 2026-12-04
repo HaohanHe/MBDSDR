@@ -78,10 +78,10 @@
 | `satdump_process` | satellite | 二类·诚实不可用 | 降级：外部程序/依赖：未安装｜=== SatDump 离线处理 ===  输入文件: C:\Users\xxhzb\AppData\Local\Temp\mbdsdr_audit_q1skwm64\input_file.bin 卫星: noaa19_ | 外部程序/依赖：未安装 | ② 额外硬件/外部程序 |
 | `tc_uplink_transmit` | satellite | 二类·诚实不可用 | 降级：人工确认：arm_manual 安全门｜{"status": "GATED", "code": "gate_not_armed", "reason_code": "gate_not_armed", "gate_state": "disarmed", "reas | 人工确认：arm_manual 安全门 | ⑤ 人工确认 |
 | `verify_decode_chain` | satellite | 二类·诚实不可用 | 降级：有效输入：合成替身不满足该工具的输入要求｜验证链失败: CRC crc16_ccitt_false 校验失败：帧 5555 ≠ 计算 75B0——帧内容损坏，不产出字段结论 | 有效输入：合成替身不满足该工具的输入要求 | ③ 真样本 |
-| `openapi_aircraft_nearby` | sdr_ai | 二类·诚实不可用 | 降级：网络：外网访问/在线数据源｜=== 附近飞机（ADS-B） ===  位置: 43.8868°, 125.3245° 半径: 50 km  错误: 离线模式（MBDSDR_OFFLINE）：附近飞机（OpenSky ADS-B） 需要联网，已拒绝； | 网络：外网访问/在线数据源 | ④ 网络/API |
+| `openapi_aircraft_nearby` | sdr_ai | 二类·诚实不可用 | 降级：网络：外网访问/在线数据源｜=== 附近飞机（ADS-B） ===  位置: 10.0°, 20.0° 半径: 50 km  错误: 离线模式（MBDSDR_OFFLINE）：附近飞机（OpenSky ADS-B） 需要联网，已拒绝； | 网络：外网访问/在线数据源 | ④ 网络/API |
 | `openapi_iss_position` | sdr_ai | 二类·诚实不可用 | 降级：网络：外网访问/在线数据源｜=== 国际空间站（ISS）位置 ===  错误: 离线模式（MBDSDR_OFFLINE）：ISS 实时位置（open-notify） 需要联网，已拒绝；这些公开 API 无本地缓存可降级 | 网络：外网访问/在线数据源 | ④ 网络/API |
 | `openapi_people_in_space` | sdr_ai | 二类·诚实不可用 | 降级：网络：外网访问/在线数据源｜=== 当前太空人员 ===  错误: 离线模式（MBDSDR_OFFLINE）：太空人数（open-notify） 需要联网，已拒绝；这些公开 API 无本地缓存可降级 | 网络：外网访问/在线数据源 | ④ 网络/API |
-| `openapi_weather` | sdr_ai | 二类·诚实不可用 | 降级：网络：外网访问/在线数据源｜=== 天气预报 ===  位置: 43.8868°, 125.3245°  错误: 离线模式（MBDSDR_OFFLINE）：实时天气（open-meteo） 需要联网，已拒绝；这些公开 API 无本地缓存可降级 | 网络：外网访问/在线数据源 | ④ 网络/API |
+| `openapi_weather` | sdr_ai | 二类·诚实不可用 | 降级：网络：外网访问/在线数据源｜=== 天气预报 ===  位置: 10.0°, 20.0°  错误: 离线模式（MBDSDR_OFFLINE）：实时天气（open-meteo） 需要联网，已拒绝；这些公开 API 无本地缓存可降级 | 网络：外网访问/在线数据源 | ④ 网络/API |
 | `sdr_ai_find_center` | sdr_ai | 二类·诚实不可用 | 降级：硬件：SDR 设备｜错误: 设备未连接 | 硬件：SDR 设备 | ① SDR |
 | `sdr_ai_sweep` | sdr_ai | 二类·诚实不可用 | 降级：硬件：SDR 设备｜错误: 设备未连接 | 硬件：SDR 设备 | ① SDR |
 | `sdr_detect_fhss` | sdr_analysis | 二类·诚实不可用 | 降级：硬件：SDR 设备｜错误: 设备未连接 | 硬件：SDR 设备 | ① SDR |

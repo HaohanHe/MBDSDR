@@ -45,8 +45,8 @@ class SkyOrientationTest {
     @Test
     fun worldDirectionRoundTripsThroughEquatorialAndBack() {
         val unix = 1_700_000_000L
-        val lat = 31.2
-        val lon = 121.5
+        val lat = 10.0
+        val lon = 20.0
         for (az in doubleArrayOf(0.0, 37.0, 90.0, 180.0, 271.0)) {
             for (alt in doubleArrayOf(5.0, 30.0, 62.5)) {
                 val (ra, dec) = SkyOrientation.eqFromWorld(

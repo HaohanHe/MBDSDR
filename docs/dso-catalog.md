@@ -1,6 +1,7 @@
 # 深空天体目录（DSO Catalog）
 
-> 本文档说明 `mbdsdr_ai/data/dso_catalog.json` 的来源、许可、字段缺失口径、
+> 本文档说明 `mbdsdr_ai/data/dso_catalog.json` 与
+> `mbdsdr_ai/data/dso_catalog_full.json` 的来源、许可、选择口径、字段缺失口径、
 > M102 约定与中文名策略。数据生成器为
 > `mbdsdr_ai/astronomy/build_dso_catalog.py`，加载与校验在
 > `mbdsdr_ai/astronomy/dso.py`。
@@ -35,8 +36,25 @@
 | `dso_zh_wikidata.json`（Wikidata 快照，CC0） | — | 117 条（29 条选中中文标签；另 5 条自译见 §4） | `ce260a3fd14eb8b31652eb72be234d2382f804f158108443f30642d9823c68d1` |
 | `dso_supplement.json`（补字段快照） | — | 9 条 | 见 `meta.source_files.supplement.sha256` |
 
-- **产物**：117 条（Messier 1–110 全量 + 7 个常用亮 NGC：NGC 253/869/884/
-  2070/5139/7000/7293），`meta.generated_at` 与 `meta.data_sha256` 随生成更新。
+- **产物**：
+  - 默认 `dso_catalog.json`：117 条（Messier 1–110 全量 + 7 个常用亮 NGC：
+    NGC 253/869/884/2070/5139/7000/7293），继续供桌面默认视图、手机与 PICO 使用；
+  - 完整 `dso_catalog_full.json`：11,608 条（110 个规范 Messier + 7,189 NGC +
+    4,309 IC），桌面可通过独立 DSO profile 按 FOV/星等/角径 LOD 绘制与拾取，
+    最终候选上限 512；默认 117 条 profile 与手机/PICO 资产不变；
+    星等保留 OpenNGC 的 V/B 波段，不做 B→V 转换，信息卡显式标注波段；
+  - `sky_dso_lookup` 工具支持 `profile="full"` 查询该数据层；默认仍为 117 条；
+  - 桌面空查询「此时目标」跟随当前 DSO profile：full 时把完整目录显式传给
+    `recommend_dso`，仍沿用后端默认高度、星等与太阳距离门槛；完整目录加载失败
+    时保留行星候选并显示深空来源错误，不静默退回 117 条。切换 profile 会使
+    已打开候选快照失效，需 F5 或重新打开找星才重算；
+  - 两者 `meta.generated_at` 与 `meta.data_sha256` 随各自生成更新，互不覆盖。
+
+完整目录只追加 `Name` 为 NGC/IC 数字编号且类型可渲染的源行；编号前导零
+规范化。`Dup` 652、`NonEx` 10、单星 `*` 547、`Nova` 3、未分类 `Other` 419
+不进入完整目录；Messier 已表示的 106 个 NGC/IC 源行与 NGC5866 源行跳过，
+避免同一对象重复。选择统计写入 `meta.source_selection`。默认 117 条目录的
+`TYPE_MAP` 与产物保持原样，完整模式的新增类型映射只写入完整产物。
 
 ### 复现命令
 
@@ -46,6 +64,7 @@ curl -L -o reference/openngc/addendum.csv https://cdn.jsdelivr.net/gh/mattiaverg
 python -m mbdsdr_ai.astronomy.build_dso_catalog --fetch-zh
 python scripts/fetch_dso_supplement.py
 python -m mbdsdr_ai.astronomy.build_dso_catalog --opengnc reference/openngc
+python -m mbdsdr_ai.astronomy.build_dso_catalog --opengnc reference/openngc --full
 ```
 
 `--fetch-zh` 只在需要刷新 Wikidata 快照时使用；`scripts/fetch_dso_supplement.py`
@@ -65,14 +84,15 @@ GPL-2.0-or-later，不再随产品分发，也不在仓库当前数据中引用�
 ## 2. M102 约定（钉死）
 
 **OpenNGC 将 M102 记为重复条目（Dup，M=101）；本项目按历史约定取
-NGC 5866，故条目数保持 117。**
+NGC 5866。默认目录因此保持 117 条；完整目录保留 110 个规范 Messier，
+并跳过 NGC5866 源行，不另加 NGC5866 条目。**
 
 - OpenNGC `addendum.csv` 行：`Name=M102, Type=Dup, M=101`；
 - 本项目解析时固定映射到 `NGC.csv` 的 `NGC5866` 行（坐标/星等/角径/
   类型全部取该行，不复用 Dup 行）；
-- 因此 Messier 仍为 110 条、总条目仍为 117 条；
-- `meta.m102_convention` 记录 `resolved_to="NGC 5866"`、
-  `entry_count=117`、`messier_count=110`；
+- 因此 Messier 仍为 110 条；默认总条目仍为 117 条，完整总条目为 11,608 条；
+- `meta.m102_convention` 记录 `resolved_to="NGC 5866"`、当前 profile 的
+  `entry_count` 与 `messier_count=110`；
 - `mbdsdr_ai/tests/test_dso_catalog.py::test_m102_convention_pinned`
   与 `tests/test_dso.py::test_m102_maps_to_ngc5866` 钉住该约定；
   `dso.py` 的 `_check_entry` 也会拒绝 `M102` 指向 5866 以外的条目。
@@ -136,7 +156,9 @@ NGC 5866，故条目数保持 117。**
 - 自译仅限语义明确的英文常用名，**不做音译、不拿拼音/英译中冒充中文名**；
   逐条写 `zh_name_source="自译"` 与逐条依据。
 - **绝对不使用 GPL 的 `zh_CN.po` 译文**；当前数据中不存在任何该类来源。
-- 覆盖：**34 / 117**（Wikidata 29 + 自译 5），其余 83 条留空并计数。
+- 覆盖：默认目录 **34 / 117**（Wikidata 29 + 自译 5），其余 83 条留空并计数。
+  完整 profile 沿用同一份 117 条中文名快照，因此仍为 34 / 11,608；
+  未匹配条目留空，不批量音译或伪造译名。
 
 | 编号 | 中文名 | 来源 |
 | --- | --- | --- |
@@ -212,6 +234,12 @@ CC BY-SA 4.0 要求**署名**且**改编数据库以同许可分发**。本文�
 | `Cl+N` | `cluster_nebula` | 1 |
 | `SNR` | `supernova_remnant` | 1 |
 | `**` | `double_star` | 1 |
+
+上表条数属于默认 117 条 profile。完整 profile 额外支持
+`DrkN`/`EmN` → `nebula`、`GGroup`/`GPair`/`GTrpl` → `galaxy`；
+`Other` 仍仅为规范 Messier M73 保留 cluster 映射，不把其余未分类源行
+冒充成可渲染天体。完整 profile 的精确分布见
+`dso_catalog_full.json` 的 `meta.counts.render_type_counts`。
 
 `cross_ids` 一律取 OpenNGC `Name` 中的编号；`NGC`/`IC` 交叉列在 Dup 行
 附近可能与 `Name` 互换（如 `NGC6523` 行写 `NGC=6533`），故不采用。

@@ -27,7 +27,9 @@ from datetime import datetime, timedelta, timezone
 from skyfield.api import load, EarthSatellite, Topos, utc
 from scipy import signal
 
-LAT, LON, ALT = 43.774156, 125.397813, 230.8      # GNSS 实测站址（长春）
+from observer_site import load_observer_site
+
+LAT = LON = ALT = None
 TLE_FILE = "iss.tle"
 C = 299792.458  # km/s
 
@@ -69,6 +71,9 @@ def main():
     ap.add_argument("--tone-hz", type=float, default=0,
                     help="非零则把目标搬到该中频(如 12000)便于看频谱")
     a = ap.parse_args()
+    if not a.no_dopp:
+        global LAT, LON, ALT
+        LAT, LON, ALT = load_observer_site()
 
     fs = a.fs
     raw = np.fromfile(a.iq, dtype=np.uint8)
