@@ -38,6 +38,7 @@ from typing import Dict, Any, Optional
 from .error_catalog import exception_code, user_message
 from .tool_results import ToolResult
 from . import orbit
+from .sat_illumination import optical_visibility
 from . import doppler_link
 from .sdr_backend import SDRBackendManager
 from .sdr_status import (SDRStatus, format_sample_rate,
@@ -4937,7 +4938,11 @@ def _satellite_sky_view(args):
         output += f"   仰角: {sat['elevation']:.1f}°, 方位: {sat['azimuth']:.1f}°\n"
         output += f"   距离: {sat['range_km']:.0f} km, 高度: {sat['altitude_km']:.0f} km\n"
         output += f"   视向速度: {sat['range_rate_kms']:+.2f} km/s\n"
-        optical = sat.get("optical_visible")
+        # 与 orbit/识别工具共用同一物理契约：显示时从仰角和受晒三态重算，
+        # 不依赖调用方是否回填 optical_visible，也不相信仅有卫星名的推断。
+        optical = optical_visibility(
+            sat.get("elevation"), sat.get("sunlit"),
+            min_elevation_deg=min_elev)
         optical_text = "是" if optical is True else "否" if optical is False else "未知"
         output += f"   光学可见: {optical_text}\n"
         if sat['satellite'] in SATELLITE_FREQUENCIES:
