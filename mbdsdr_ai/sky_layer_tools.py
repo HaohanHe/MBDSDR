@@ -309,7 +309,10 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                 "name": {"type": "string", "description": "天体名"},
                 "observer_lat": {"type": "number"},
                 "observer_lon": {"type": "number"},
+                "latitude_deg": {"type": "number", "description": "observer_lat 的兼容别名"},
+                "longitude_deg": {"type": "number", "description": "observer_lon 的兼容别名"},
                 "altitude_m": {"type": "number", "default": 0},
+                "height_m": {"type": "number", "description": "altitude_m 的兼容别名"},
                 "when_unix": {"type": "number"},
                 "include_satellites": {"type": "boolean", "default": True},
             },
@@ -497,7 +500,10 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
             "properties": {
                 "observer_lat": {"type": "number"},
                 "observer_lon": {"type": "number"},
+                "latitude_deg": {"type": "number", "description": "observer_lat 的兼容别名"},
+                "longitude_deg": {"type": "number", "description": "observer_lon 的兼容别名"},
                 "altitude_m": {"type": "number", "default": 0},
+                "height_m": {"type": "number", "description": "altitude_m 的兼容别名"},
                 "hours": {"type": "number", "description": "预测时长（小时）",
                           "default": 24},
                 "min_elevation_deg": {"type": "number", "default": 10},
@@ -513,6 +519,9 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                 "tle_lines": {
                     "type": "array", "items": {"type": "string"},
                     "description": "可选：用户自带 TLE 行（标题/1/2 行，可多颗）"},
+                "tle": {
+                    "type": ["string", "array"], "items": {"type": "string"},
+                    "description": "tle_lines 的兼容别名：TLE 文本或行数组"},
             },
             "required": [],
         },
@@ -546,6 +555,8 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                 "lines": {"type": "array", "items": {"type": "string"},
                           "description": "NMEA 语句数组"},
                 "nmea": {"type": "string", "description": "多行 NMEA 文本"},
+                "gsv": {"type": "array", "items": {"type": "string"},
+                        "description": "lines 的兼容别名：GSV 语句数组"},
             },
             "required": [],
         },
@@ -672,6 +683,8 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                 "lines": {"type": "array", "items": {"type": "string"},
                           "description": "或直接给 NMEA GSV 行"},
                 "nmea": {"type": "string"},
+                "gsv": {"type": "array", "items": {"type": "string"},
+                        "description": "lines 的兼容别名：GSV 语句数组"},
                 "measured": {
                     "type": "array", "items": {"type": "object"},
                     "description": "设备测量；每项含 id（或 name）与 az_deg/"

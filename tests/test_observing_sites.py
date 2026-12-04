@@ -148,12 +148,14 @@ class TestDistance:
         d = obs.haversine_km(40.0, 117.0, 40.39417, 117.57500)
         assert 40.0 <= d <= 70.0, d
 
-    def test_nearest_from_near_xinglong_is_research_site(self):
+    def test_nearest_from_near_xinglong_accounts_for_shahe(self):
         rows = obs.nearest_sites(40.0, 117.0, limit=6)
-        assert rows[0]["site_id"] == "xinglong"
-        assert rows[0]["access"] == "research"
-        assert rows[0]["distance_km"] < 70.0
-        assert "shahe-science-base" in [r["site_id"] for r in rows]
+        # 该点到沙河约 57.8 km、到兴隆约 65.6 km；新增公众点后最近邻是沙河。
+        assert rows[0]["site_id"] == "shahe-science-base"
+        assert rows[0]["access"] == "public"
+        xinglong = next(r for r in rows if r["site_id"] == "xinglong")
+        assert xinglong["access"] == "research"
+        assert xinglong["distance_km"] < 70.0
         assert [r["distance_km"] for r in rows] == sorted(
             r["distance_km"] for r in rows)
 

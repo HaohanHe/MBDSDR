@@ -357,6 +357,10 @@ WRITE_TOOL_NAME_PATTERNS = (
     # ── 出图/图像合成落盘 ──
     "orbit_error_plot", "orbit_sky_plot", "sat_image_enhance",
     "satdump_compose_image", "satdump_process", "satdump_live",
+    # ── 观测会话、手机取图与头显命令（显式 write=True，名字表须同步）──
+    "observation_point_target", "observation_tune_and_record",
+    "observation_decode_product", "sat_pass_capture",
+    "phone_capture_fetch", "headset_send_command",
     # ── 观测档案落盘（2026-11-20 Task 164）──
     "observation_export",
     # ── AR 指向校准档案落盘（2026-11-21 Task 15.2；write=True + confirm 分级）──
@@ -423,6 +427,8 @@ WRITE_TOOL_GRADES = {
     "gimbal_track_satellite": (WRITE_TOOL_GRADE_HARD_GATE, "持续驱动云台跟踪卫星，长时间物理运动"),
     "gimbal_rssi_sweep": (WRITE_TOOL_GRADE_HARD_GATE, "带动定向天线逐方位物理扫描"),
     "mount_slew": (WRITE_TOOL_GRADE_HARD_GATE, "驱动赤道仪/望远镜物理转动，需要人工确认"),
+    "observation_point_target": (WRITE_TOOL_GRADE_HARD_GATE, "观测会话会驱动云台物理指向，可能碰撞或损伤设备"),
+    "headset_send_command": (WRITE_TOOL_GRADE_HARD_GATE, "向头显下发指向/选站/过境等命令，会改变另一设备的实际状态"),
     "ntrip_connect": (WRITE_TOOL_GRADE_HARD_GATE, "向外部 NTRIP caster 发起带凭据的网络请求"),
     "scheduler_add": (WRITE_TOOL_GRADE_HARD_GATE, "新增可自动执行工具的定时任务，等同于延迟授权"),
     "scheduler_enable": (WRITE_TOOL_GRADE_HARD_GATE, "启用定时任务后会在无人值守时自动执行工具"),
@@ -444,6 +450,10 @@ WRITE_TOOL_GRADES = {
     "orbit_error_plot": (WRITE_TOOL_GRADE_CONFIRM, "PNG 落盘写操作，handler 已要求一次性 token"),
     "orbit_sky_plot": (WRITE_TOOL_GRADE_CONFIRM, "PNG 落盘写操作，handler 已要求一次性 token"),
     "observation_export": (WRITE_TOOL_GRADE_CONFIRM, "把观测档案写到磁盘，会落盘且可能覆盖同名文件，需确认目标路径"),
+    "observation_tune_and_record": (WRITE_TOOL_GRADE_CONFIRM, "调谐 SDR 并有界录制 IQ/音频，会占用接收机并写文件"),
+    "observation_decode_product": (WRITE_TOOL_GRADE_CONFIRM, "解码真实音频并在指定路径生成产品，可能覆盖同名文件"),
+    "sat_pass_capture": (WRITE_TOOL_GRADE_CONFIRM, "执行过境捕获会调谐 SDR、跟踪多普勒并录制 IQ，需确认计划与输出目录"),
+    "phone_capture_fetch": (WRITE_TOOL_GRADE_CONFIRM, "把手机相机原图取回并写入本地目录，需确认输出位置"),
     "sky_calibration_save": (WRITE_TOOL_GRADE_CONFIRM, "写入指向校准档案（可能覆盖同名文件），需确认目标路径"),
     "set_ppm_correction": (WRITE_TOOL_GRADE_CONFIRM, "把晶振频偏校准值下发设备，会影响后续频率精度"),
     "switch_model": (WRITE_TOOL_GRADE_CONFIRM, "切换当前 LLM 模型，改变后续对话行为"),

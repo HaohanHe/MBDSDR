@@ -20,7 +20,6 @@
 已知限制：TLE 可能过期，过境时刻精度由报告里的 `time_precision_s` 决定（本套件
 按同一份 TLE 跨模块核对，不额外放宽）。
 """
-import datetime
 import json
 import os
 import re
@@ -68,9 +67,9 @@ def _make_agent():
 def _reset_time_basis():
     """把全局 TimeEngine 恢复到「墙钟 · 1× · 运行」。
 
-    本套件的 pass_case 用 datetime.now() 取起点，而 orbit / sdr_tools 用
-    TimeEngine；别处用例若把引擎留在模拟时刻（场景 B 自己也会拨表），
-    跨模块对拍就会基于两个不同起点。显式重置，不靠测试执行顺序。
+    pass_case 与 orbit / sdr_tools 都使用 TimeEngine；别处用例若把引擎留在
+    模拟时刻（场景 B 自己也会拨表），跨模块对拍就会基于不同起点。
+    显式重置，不靠测试执行顺序。
     """
     eng = get_time_engine()
     eng.set_time_now()
@@ -93,13 +92,11 @@ def agent():
 
 @pytest.fixture
 def pass_case():
-    """真实过境：报告选 NOAA 19 的第一场，再把本地时刻还原成 epoch。
+    """真实过境：报告选 NOAA 19 的第一场，并保留其 UTC epoch。
 
     **必须每个用例重算，不能 module 级缓存**：24h 过境窗口是墙钟相对的，
-    module-scope 会在会话早期缓存一个中天时刻（实测 20:39:57），等场景
-    A/C 在 25 分钟后调用 `sdr_satellite_passes` 时那场已滑出窗口，报告里
-    只剩后续过境 → 断言必红。2026-11-09 全量固定顺序实测（K09），
-    单跑/早段全量不复现。SGP4 24h 预测约 0.2s，重算代价可忽略。
+    module-scope 会在会话早期缓存一个中天时刻，等场景 A/C 稍后调用
+    `sdr_satellite_passes` 时那场可能已滑出窗口。SGP4 24h 预测约 0.2s。
     """
     _reset_time_basis()          # 与 orbit / sdr_tools 的 TimeEngine 对齐
     # SATELLITE_FREQUENCIES 的单位是 MHz（见 decoders._load_satellite_frequencies）
@@ -116,16 +113,9 @@ def pass_case():
                         f"{unavailable[0]['reason']}")
         pytest.fail(f"24 小时内没有 {SAT} 过境（无降级条目），场景无法复跑")
     p = passes[0]
-
-    hms = [int(v) for v in p["culmination_time"].split(":")]
-    while len(hms) < 3:                      # 精度不足时报告只给 HH:MM
-        hms.append(0)
-    now = datetime.datetime.now()
-    when = now.replace(hour=hms[0], minute=hms[1], second=hms[2], microsecond=0)
-    if when < now - datetime.timedelta(minutes=5):
-        when += datetime.timedelta(days=1)
-    t_cul = time.mktime(when.timetuple())
-
+    # 直接使用 SGP4 结果的 epoch；不能把报告的 UTC HH:MM 当本地墙钟，
+    # 否则非 UTC 时区会差出一个时区。旧 TLE 只有分钟精度时 epoch 仍存在。
+    t_cul = float(p["culmination_epoch_unix"])
     st = orbit.compute_satellite_state(SAT, LAT, LON, ALT / 1000.0, when=t_cul)
     if st is None:
         pytest.skip("SGP4/TLE 不可得，跨模块一致性无法验证（非证据）")
@@ -161,28 +151,27 @@ def _parse_aligned_lines(content):
     return int(m.group(1)) if m else 0
 
 
-def _culmination_in_report(content: str, tca: str, tol_s: int = 3) -> bool:
-    """报告里是否存在与目标时刻相符的中天（按报告自己声明的精度比对）。
+def _culmination_in_report(content: str, tca: str, tol_s: int = 60) -> bool:
+    """报告里是否存在与目标 UTC 时刻相符的中天。
 
-    `sdr_satellite_passes` 用 2 秒细采样找中天，报告首行明确写「中天采样偏差
-    ≤1 秒」。fixture 与工具是**两次独立计算**，起点相差几十秒时采样网格整体
-    平移，同一场过境会落到相邻采样点（实测 09:34:42 vs 09:34:43）。旧断言
-    逐秒比字符串，把采样精度当成了时刻精度，在长批次里必然偶发红。
-
-    这里仍要求「报告里必须有这场过境」：目标卫星名由调用方单独断言，本函数
-    只接受与 tca 相差 ≤3 秒（两次各 ≤1s + 1s 边界余量）的中天行，远小于
-    任意两次过境的间隔，不允许拿别场过境蒙混。
+    报告按 TLE 精度风险输出 HH:MM 或 HH:MM:SS。分钟精度时不能伪装出秒级
+    确定性：允许 60s（半分钟显示舍入 + 两次独立采样/起点差异）；秒级报告
+    仍可用 3s 严格容差。目标卫星名由调用方单独断言，时间容差远小于相邻
+    过境间隔，不允许拿别场过境蒙混。
     """
-    def _sec(hms: str) -> int:
+    def _sec(hms: str) -> tuple[int, int]:
         parts = [int(v) for v in hms.split(":")]
+        minute_precision = len(parts) == 2
         while len(parts) < 3:
             parts.append(0)
-        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        return parts[0] * 3600 + parts[1] * 60 + parts[2], minute_precision
 
-    target = _sec(tca)
-    for m in re.finditer(r"中天: (\d{2}:\d{2}:\d{2})", content):
-        delta = abs(_sec(m.group(1)) - target)
-        if min(delta, 86400 - delta) <= tol_s:
+    target, _ = _sec(tca)
+    for m in re.finditer(r"中天: (\d{2}:\d{2}(?::\d{2})?)", content):
+        shown, minute_precision = _sec(m.group(1))
+        delta = abs(shown - target)
+        limit = max(tol_s, 60) if minute_precision else 3
+        if min(delta, 86400 - delta) <= limit:
             return True
     return False
 

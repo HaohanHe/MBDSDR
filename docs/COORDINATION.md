@@ -3523,6 +3523,18 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/remote_sky.py` | 多机线/42（复核修复：按 eff_mag 选最亮 N 颗） | 2026-12-05 05:09 | 本笔 |
 | `mbdsdr_ai/device_gateway.py` | 多机线/42（复核修复：panorama at 与模拟 JD 对齐） | 2026-12-05 05:09 | 本笔 |
 | `tests/test_device_gateway_sensors.py` | 多机线/42（新增 panorama 同时刻 JD 测试） | 2026-12-05 05:09 | 本笔 |
+| `mbdsdr_ai/sky_layer_tools.py` | 多机线/42（补齐观测站/TLE/GSV 兼容参数 schema） | 2026-12-05 05:35 | 本笔 |
+| `mbdsdr_ai/tool_registry.py` | 多机线/42（6 个显式写工具补名字分类与风险分级） | 2026-12-05 05:35 | 本笔 |
+| `mbdsdr_ai/astronomy/dso.py` | 多机线/42（完整编号与 cross-id 精确查询不再混入前缀候选） | 2026-12-05 05:35 | 本笔 |
+| `docs/tool-availability.md` | 多机线/42（真实离线盘点 557 工具：425 可运行/132 诚实降级） | 2026-12-05 05:35 | 本笔 |
+| `mbdsdr_ai/core/tool_surface_map.py` | 多机线/42（全量测试分诊与契约回归修复） | 2026-12-05 05:36 | 本笔 |
+| `tests/test_e2e_operation_scenarios.py` | 多机线/42（全量测试分诊与契约回归修复） | 2026-12-05 05:36 | 本笔 |
+| `tests/test_observing_sites.py` | 多机线/42（全量测试分诊与契约回归修复） | 2026-12-05 05:36 | 本笔 |
+| `tests/test_sky_tools.py` | 多机线/42（全量测试分诊与契约回归修复） | 2026-12-05 05:36 | 本笔 |
+| `tests/test_window_geometry.py` | 多机线/42（全量测试分诊与契约回归修复） | 2026-12-05 05:36 | 本笔 |
+| `tests/test_write_tool_grading.py` | 多机线/42（全量测试分诊与契约回归修复） | 2026-12-05 05:36 | 本笔 |
+| `tests/test_geodesy_ecef_lla.py` | 多机线/42（全量测试分诊：校准跨椭球已知向量阈值） | 2026-12-05 05:36 | 本笔 |
+| `tests/test_proper_motion.py` | 多机线/42（全量测试分诊：按原始 float32 星表输入重算） | 2026-12-05 05:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

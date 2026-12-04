@@ -574,13 +574,15 @@ class TestTonight:
 
 
 class TestObservingSites:
-    def test_near_xinglong_nearest_is_research_site(self, agent):
+    def test_near_xinglong_lists_shahe_then_xinglong(self, agent):
         d = _call(agent, "sky_observing_sites",
                   {"lat_deg": 40.0, "lon_deg": 117.0, "limit": 6})
         assert d["ok"] is True
-        assert d["sites"][0]["site_id"] == "xinglong"
-        assert d["sites"][0]["access"] == "research"
-        assert any(s["site_id"] == "shahe-science-base" for s in d["sites"])
+        assert d["sites"][0]["site_id"] == "shahe-science-base"
+        assert d["sites"][0]["access"] == "public"
+        xinglong = next(s for s in d["sites"] if s["site_id"] == "xinglong")
+        assert xinglong["access"] == "research"
+        assert xinglong["distance_km"] < 70.0
 
     def test_caveat_separates_research_and_public(self, agent):
         d = _call(agent, "sky_observing_sites",

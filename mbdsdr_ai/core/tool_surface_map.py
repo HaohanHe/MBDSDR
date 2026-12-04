@@ -33,8 +33,20 @@ MCP_TO_REGISTRY: Dict[str, str] = {
     "connect": "sdr_connect",
     "disconnect": "sdr_disconnect",
     "get_frequency": "sdr_get_frequency",
+    "headset_command_history": "headset_command_history",
+    "headset_command_status": "headset_command_status",
+    "headset_latest_pointing": "headset_latest_pointing",
+    "headset_send_command": "headset_send_command",
     "list_devices": "sdr_list_devices",
+    "observation_decode_product": "observation_decode_product",
+    "observation_identify_target": "observation_identify_target",
+    "observation_point_target": "observation_point_target",
+    "observation_tune_and_record": "observation_tune_and_record",
+    "phone_capture_fetch": "phone_capture_fetch",
+    "phone_capture_list": "phone_capture_list",
+    "phone_sensor_snapshot": "phone_sensor_snapshot",
     "sat_archive_get": "sat_archive_get",
+    "sat_pass_capture": "sat_pass_capture",
     "sat_link_get": "sat_link_get",
     "sat_link_identify": "sat_link_identify",
     "sat_link_list": "sat_link_list",
@@ -630,6 +642,27 @@ xastir_decode_frame
 xastir_encode_object
 xastir_geofence
 zvei_decode
+astro_night_plan
+astro_object_info
+astro_resolve_pointing
+astro_visible_objects
+astro_weather
+gnss_estimate_heading
+gnss_orientation_chain
+gnss_sky_view
+orientation_from_reference
+pointing_solve
+sat_rx_diagnose
+sat_rx_plan
+sat_rx_session
+satellite_pass_windows
+sdr_lnb_receive
+sdr_sstv_receive
+time_baseline_now
+time_baseline_start
+time_baseline_status
+time_baseline_stop
+time_baseline_sync
 """.split())
 
 

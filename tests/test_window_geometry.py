@@ -43,7 +43,10 @@ def test_removed_secondary_screen_falls_back_to_primary_center():
     assert got.screen_name == "primary"
     assert got.migrated is True
     assert got.reason == "offscreen_fallback"
-    assert (got.x, got.y) == (360, 140)
+    # 副屏 DPR=1.5 -> 主屏 1.0：窗口 1200×800 按 2/3 缩为 800×533，
+    # 在 1920×1080 可用区居中即 (560, 273)。
+    assert (got.width, got.height) == (800, 533)
+    assert (got.x, got.y) == (560, 273)
 
 
 def test_legacy_state_without_screen_name_uses_intersection():

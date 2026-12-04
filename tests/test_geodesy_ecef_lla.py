@@ -132,9 +132,14 @@ class DelegationTest(unittest.TestCase):
             self.assertAlmostEqual(alt * alt_scale, ALT_M, places=3, msg=tag)
 
     def test_cross_ellipsoid_feed_is_visible(self):
-        """把 WGS-84 的 ECEF 喂进 WGS-72 反解：纬度偏 ~1.8e-6°、高度偏 ~1.9 m。"""
+        """WGS-84 ECEF 喂进 WGS-72 反解：纬度偏 6.34e-7°、高度偏 1.994 m。
+
+        该已知向量的纬度差约 7 cm；米级高度差才是防椭球被统一的主断言。
+        不再使用大于实际差值的 1e-6° 门槛。
+        """
         lat72, _lon72, alt72 = od.ecef_to_geodetic(GOLDEN_84_M)
-        self.assertGreater(abs(lat72 - LAT), 1e-6)
+        self.assertAlmostEqual(lat72, LAT, delta=1e-5)
+        self.assertGreater(abs(lat72 - LAT), 1e-7)
         self.assertGreater(abs(alt72 - ALT_M), 1.0)
 
     def test_ellipsoids_are_not_unified(self):

@@ -649,21 +649,27 @@ class DSOCatalog:
         if not key:
             return []
         norm = key.upper().replace(" ", "")
-        out: List[DSOEntry] = []
-        seen: set = set()
         exact = self._by_name.get(norm)
         if exact is not None:
-            out.append(exact)
-            seen.add(exact.name)
+            # 明确输入完整编号（如 IC434）时是精确查询，不能再把
+            # IC4340–IC4349 这类包含该子串的编号作为候选混入；中文/英文
+            # 专名仍走下面的模糊匹配，保留多候选。
+            return [exact]
+        cross_exact = [
+            e for e in self._entries
+            if any(f"{str(prefix).upper()}{number}" == norm
+                   for prefix, number in e.cross_ids)
+        ]
+        if cross_exact:
+            # NGC224 是 M31 的 cross-id，同样不能混入 NGC2240 等前缀结果。
+            return cross_exact
+        out: List[DSOEntry] = []
         low = key.lower()
         hits: List[Tuple[float, str, DSOEntry]] = []
         for e in self._entries:
-            if e.name in seen:
-                continue
             names = [e.name, e.name_en, e.zh_name, *e.aliases_en, *e.aliases_zh]
-            cross = {f"{p}{n}" for p, n in e.cross_ids}
             hay = " ".join(str(n) for n in names if n).lower()
-            if low in hay or any(norm == c.upper() for c in cross):
+            if low in hay:
                 mag = float(e.magnitude) if e.magnitude is not None else 99.0
                 hits.append((mag, e.name, e))
         hits.sort(key=lambda t: (t[0], t[1]))

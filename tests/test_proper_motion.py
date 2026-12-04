@@ -167,17 +167,22 @@ def test_select_for_view_pm_disabled_matches_static_baseline(monkeypatch):
     assert sel_old.pm_missing_count == len(sel_old)
     assert int(np.count_nonzero(sel_old.hyg_id == SIRIUS_HYG_ID)) == 1
 
-    # 独立用 J2000 矩阵重算一遍静态基线（等价于改动前的代码路径）。
+    # 独立用 J2000 矩阵重算一遍静态基线。选择结果为 JSON 友好而转成了
+    # float64，但内部投影使用星表原始 float32；这里必须取原始行，不能把
+    # float64 回读值当成内部输入后要求逐位相等。
     M = sc._j2000_to_altaz_matrix(STATION, JD)
-    ra = np.radians(sel_old.ra_deg)
-    dec = np.radians(sel_old.dec_deg)
+    rows = np.flatnonzero(np.isin(cat.hyg_id, sel_old.hyg_id))
+    by_hyg = {int(cat.hyg_id[i]): int(i) for i in rows}
+    source_idx = np.array([by_hyg[int(h)] for h in sel_old.hyg_id])
+    ra = np.radians(cat.ra_deg[source_idx].astype(np.float64))
+    dec = np.radians(cat.dec_deg[source_idx].astype(np.float64))
     cd = np.cos(dec)
     v = np.column_stack((cd * np.sin(ra), np.sin(dec), -cd * np.cos(ra)))
     v_alt = v @ M.T
     alt = np.degrees(np.arcsin(np.clip(-v_alt[:, 2], -1.0, 1.0)))
     az = np.degrees(np.arctan2(v_alt[:, 1], v_alt[:, 0])) % 360.0
-    assert np.array_equal(sel_old.alt_deg, alt)
-    assert np.array_equal(sel_old.az_deg, az)
+    np.testing.assert_allclose(sel_old.alt_deg, alt, atol=2e-6, rtol=0)
+    np.testing.assert_allclose(sel_old.az_deg, az, atol=2e-6, rtol=0)
 
 
 def test_select_for_view_applies_sirius_pm(monkeypatch):
