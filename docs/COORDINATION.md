@@ -3562,6 +3562,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_ui_wiring_audit.py` | 多机线/42（局部控件经 return 传给表单字段视为已消费，修复 _double 误报） | 2026-12-05 06:43 | 本笔 |
 | `docs/reference-mechanisms.md` | 多机线/42（T3 限位完成态补 09b53221/gimbal.py:438/requested_az 四元组，仍标待运行验收） | 2026-12-05 06:43 | 本笔 |
 | `docs/known-red-register.md` | 多机线/42（删除 stale PRD K27 指纹 127663634178，保留其余九条并记录销账） | 2026-12-05 06:43 | 本笔 |
+| `tests/test_device_gateway_sky.py` | 多机线/42（删除模块级源码文本断言，sky_provider 注入由对话框真实启动 /sky 验证） | 2026-12-05 06:59 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 多机线/42（新增 sky_provider 经运行中网关返回 /sky 的行为回归） | 2026-12-05 06:59 | 本笔 |
+| `tests/test_observation_export_dialog.py` | 多机线/42（导出菜单/校验/writer 改 AST 调用断言，文档由快捷键专用守卫覆盖） | 2026-12-05 06:59 | 本笔 |
+| `tests/test_remote_sky.py` | 多机线/42（GUI 缓存边界改 AST；浏览器安全文本 pin 保留并逐条登记理由） | 2026-12-05 06:59 | 本笔 |
+| `tests/test_sky_tour_dialog.py` | 多机线/42（导览菜单、文件选择与时间应用改 AST 语义断言） | 2026-12-05 06:59 | 本笔 |
+| `tests/test_window_geometry.py` | 多机线/42（窗口/浮窗几何接线改 AST，覆盖 gui_app 屏幕信号与 DPR 事件） | 2026-12-05 06:59 | 本笔 |
+| `tests/test_source_pin_ratchet.py` | 多机线/42（基线 73→80：仅新增七条跨语言浏览器安全契约） | 2026-12-05 06:59 | 本笔 |
+| `docs/source-pin-ratchet-baseline.json` | 多机线/42（逐条登记远程浏览器 GET/Bearer/sessionStorage/端点/负向安全 pin，其余 28 处改 AST 后消除） | 2026-12-05 06:59 | 本笔 |
+| `tests/test_pointing_dialog.py` | 多机线/42（指向菜单、快捷键、对话框与真实适配器工厂改 AST 语义断言） | 2026-12-05 06:59 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

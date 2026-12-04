@@ -74,22 +74,40 @@ def test_dialog_play_pause_step_and_stop_are_deterministic():
         dialog.close()
 
 
-def test_main_window_has_real_tour_entry_and_snapshot_application():
+def _main_window_class():
     tree = ast.parse((_ROOT / "desktop" / "main_window.py").read_text(
         encoding="utf-8"))
-    cls = next(n for n in tree.body
-               if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+    return next(n for n in tree.body
+                if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+
+
+def test_main_window_has_real_tour_entry_and_snapshot_application():
+    cls = _main_window_class()
     methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
     assert {"_open_sky_tour_dialog", "_apply_sky_tour_snapshot",
             "_restore_sky_tour_time"} <= set(methods)
-    source = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
-    assert 'QAction("JSON 天空导览...", self)' in source
+    calls = {ast.unparse(call.func) for call in ast.walk(cls)
+             if isinstance(call, ast.Call)}
+    assert "QFileDialog.getOpenFileName" in calls
+    assert "SkyTourDialog" in calls
+    assert "engine.set_unix" in calls
+    qactions = {call.args[0].value for call in ast.walk(cls)
+                if isinstance(call, ast.Call)
+                and ast.unparse(call.func) == "QAction"
+                and call.args and isinstance(call.args[0], ast.Constant)}
+    assert "JSON 天空导览..." in qactions
     assert BY_ID["tools.sky_tour"].label == "JSON 天空导览..."
-    assert 'self._bind_shortcut(tour_action, "tools.sky_tour")' in source
-    assert "tour_action.triggered.connect(self._open_sky_tour_dialog)" in source
-    assert "QFileDialog.getOpenFileName" in ast.get_source_segment(
-        source, methods["_open_sky_tour_dialog"])
-    assert "SkyTourDialog" in ast.get_source_segment(
-        source, methods["_open_sky_tour_dialog"])
-    assert "engine.set_unix" in ast.get_source_segment(
-        source, methods["_apply_sky_tour_snapshot"])
+    assert any(
+        isinstance(node, ast.Call)
+        and ast.unparse(node.func) == "self._bind_shortcut"
+        and len(node.args) == 2
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "tour_action"
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == "tools.sky_tour"
+        for node in ast.walk(cls))
+    assert any(
+        isinstance(node, ast.Call)
+        and ast.unparse(node.func) == "tour_action.triggered.connect"
+        and node.args and ast.unparse(node.args[0]) == "self._open_sky_tour_dialog"
+        for node in ast.walk(cls))

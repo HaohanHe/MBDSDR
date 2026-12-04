@@ -195,19 +195,40 @@ def test_capture_time_parser_refuses_bad_iso():
     assert PointingDialog._parse_capture_time("") is None
 
 
+def _main_window_class():
+    tree = ast.parse((_ROOT / "desktop" / "main_window.py").read_text(
+        encoding="utf-8"))
+    return next(node for node in tree.body
+                if isinstance(node, ast.ClassDef) and node.name == "MainWindow")
+
+
 def test_main_window_has_real_pointing_entry_and_factory():
-    source = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    cls = next(node for node in tree.body
-               if isinstance(node, ast.ClassDef) and node.name == "MainWindow")
+    cls = _main_window_class()
     methods = {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
     assert {"_open_pointing_dialog", "_make_pointing_session"} <= set(methods)
-    assert 'QAction("望远镜指向闭环...", self)' in source
-    assert 'self._bind_shortcut(pointing_action, "tools.pointing")' in source
-    assert "pointing_action.triggered.connect(self._open_pointing_dialog)" in source
-    assert "PointingDialog" in ast.get_source_segment(
-        source, methods["_open_pointing_dialog"])
-    factory = ast.get_source_segment(source, methods["_make_pointing_session"])
-    assert "AlpacaMount" in factory and "build_pointing_session" in factory
-    assert "make_frame_provider" in factory
+    calls = {ast.unparse(call.func) for call in ast.walk(cls)
+             if isinstance(call, ast.Call)}
+    assert "PointingDialog" in calls
+    assert "AlpacaMount" in calls
+    assert "build_pointing_session" in calls
+    assert "make_frame_provider" in calls
+    qactions = {call.args[0].value for call in ast.walk(cls)
+                if isinstance(call, ast.Call)
+                and ast.unparse(call.func) == "QAction"
+                and call.args and isinstance(call.args[0], ast.Constant)}
+    assert "望远镜指向闭环..." in qactions
+    assert any(
+        isinstance(node, ast.Call)
+        and ast.unparse(node.func) == "self._bind_shortcut"
+        and len(node.args) == 2
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "pointing_action"
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == "tools.pointing"
+        for node in ast.walk(cls))
+    assert any(
+        isinstance(node, ast.Call)
+        and ast.unparse(node.func) == "pointing_action.triggered.connect"
+        and node.args and ast.unparse(node.args[0]) == "self._open_pointing_dialog"
+        for node in ast.walk(cls))
     assert BY_ID["tools.pointing"].label == "望远镜指向闭环..."

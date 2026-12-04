@@ -6,6 +6,7 @@
 2. 关闭/停止对话框必须真的停掉监听（不留下无人看管的端口）。
 3. 未设站址仍可启动，但状态栏明说 /panorama 会 500（不拿示例站顶替）。
 """
+import json
 import os
 import sys
 
@@ -103,6 +104,26 @@ def test_roster_and_rotation(qapp):
         # 旧码失效，新码可用
         assert gw.registry.pair("111111", "x", "lens")["ok"] is False
         assert gw.registry.pair("222222", "手持", "handheld")["ok"] is True
+    finally:
+        dlg.close()
+
+
+def test_sky_provider_reaches_running_gateway(qapp):
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    payload = {"ok": True, "schema": "mbdsdr.sky-view/1", "stars": []}
+    dlg = DeviceGatewayDialog(
+        _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
+        sky_provider=lambda: payload)
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        paired = gw.registry.pair("111111", "浏览器", "handheld")
+        status, raw, _ = gw.dispatch(
+            "GET", "/sky", b"",
+            {"Authorization": "Bearer " + paired["token"]})
+        assert status == 200
+        assert json.loads(raw) == payload
     finally:
         dlg.close()
 

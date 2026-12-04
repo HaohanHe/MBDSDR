@@ -117,25 +117,66 @@ def test_main_window_does_not_reference_removed_qt_screen_events():
     assert not hasattr(QEvent, "ScreenRemoved")
 
 
+def _main_window_ast():
+    return ast.parse((_ROOT / "desktop" / "main_window.py").read_text(
+        encoding="utf-8"))
+
+
+def _main_window_class():
+    tree = _main_window_ast()
+    return next(n for n in tree.body
+                if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+
+
+def _floating_panel_ast():
+    return ast.parse((_ROOT / "desktop" / "floating_panel.py").read_text(
+        encoding="utf-8"))
+
+
 def test_main_window_uses_geometry_kernel_and_restores_window_states():
-    source = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    for token in (
-        "from desktop.window_geometry import restore_window_geometry",
-        "from desktop.window_geometry import reconcile_window_geometry",
-        '"fullscreen": self.isFullScreen()',
-        "self.showMaximized()",
-        "self.showFullScreen()",
-        "screenAdded.connect(self._schedule_window_screen_reconcile)",
-        "screenRemoved.connect(self._schedule_window_screen_reconcile)",
-        "QEvent.DevicePixelRatioChange",
-    ):
-        assert token in source, f"P2-04 接线缺失: {token}"
-    cls = next(n for n in tree.body
-               if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+    imports = {alias.name for node in ast.walk(_main_window_ast())
+               if isinstance(node, ast.ImportFrom)
+               and node.module == "desktop.window_geometry"
+               for alias in node.names}
+    assert {"restore_window_geometry", "reconcile_window_geometry"} <= imports
+    cls = _main_window_class()
     methods = {n.name for n in cls.body if isinstance(n, ast.FunctionDef)}
     assert "_reconcile_window_to_screen" in methods
-    floating = (_ROOT / "desktop" / "floating_panel.py").read_text(encoding="utf-8")
-    for token in ("restore_window_geometry", "reconcile_window_geometry",
-                  '/window_state', "def fit_to_screen(self)"):
-        assert token in floating, f"P2-04 浮窗接线缺失: {token}"
+    calls = {ast.unparse(call.func) for call in ast.walk(cls)
+             if isinstance(call, ast.Call)}
+    assert {"self.showMaximized", "self.showFullScreen",
+            "gui_app.screenAdded.connect", "gui_app.screenRemoved.connect"} <= calls
+    assert any(
+        isinstance(node, ast.Call)
+        and ast.unparse(node.func) in {
+            "gui_app.screenAdded.connect", "gui_app.screenRemoved.connect"}
+        and node.args
+        and ast.unparse(node.args[0]) == "self._schedule_window_screen_reconcile"
+        for node in ast.walk(cls))
+    assert any(
+        isinstance(node, ast.Attribute)
+        and ast.unparse(node) == "QEvent.DevicePixelRatioChange"
+        for node in ast.walk(cls))
+    assert any(
+        isinstance(node, ast.Dict)
+        and any(isinstance(key, ast.Constant) and key.value == "fullscreen"
+                and isinstance(value, ast.Call)
+                and ast.unparse(value.func) == "self.isFullScreen"
+                for key, value in zip(node.keys, node.values))
+        for node in ast.walk(cls))
+
+    floating_tree = _floating_panel_ast()
+    floating_imports = {alias.name for node in ast.walk(floating_tree)
+                        if isinstance(node, ast.ImportFrom)
+                        and node.module == "desktop.window_geometry"
+                        for alias in node.names}
+    assert {"restore_window_geometry", "reconcile_window_geometry"} <= floating_imports
+    assert any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and node.name == "fit_to_screen"
+               for node in ast.walk(floating_tree))
+    floating_calls = {ast.unparse(call.func) for call in ast.walk(floating_tree)
+                      if isinstance(call, ast.Call)}
+    assert {"restore_window_geometry", "reconcile_window_geometry"} <= floating_calls
+    assert any(isinstance(node, ast.Constant) and isinstance(node.value, str)
+               and "/window_state" in node.value
+               for node in ast.walk(floating_tree))

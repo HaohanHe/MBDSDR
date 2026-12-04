@@ -95,21 +95,29 @@ def test_star_budget_keeps_brightest_and_reports_omission():
     assert data["counts"]["stars_omitted"] == 1
 
 
+def _main_window_class():
+    tree = ast.parse((_ROOT / "desktop" / "main_window.py").read_text(
+        encoding="utf-8"))
+    return next(n for n in tree.body
+                if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+
+
 def test_main_window_caches_on_gui_thread_and_gateway_only_reads_copy():
-    source = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    cls = next(n for n in tree.body
-               if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+    cls = _main_window_class()
     methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
     assert {"_refresh_remote_sky_snapshot", "_device_sky_view"} <= set(methods)
-    frame = ast.get_source_segment(source, methods["_on_frame_tick"])
-    provider = ast.get_source_segment(source, methods["_device_sky_view"])
-    refresh = ast.get_source_segment(source, methods["_refresh_remote_sky_snapshot"])
-    assert "_refresh_remote_sky_snapshot" in frame
-    assert "build_sky_snapshot" in refresh
-    assert "deepcopy" in provider
-    assert "self.sky_view" not in provider
-    assert "build_sky_snapshot" not in provider
+    def calls(method):
+        return {ast.unparse(call.func) for call in ast.walk(method)
+                if isinstance(call, ast.Call)}
+
+    assert "self._refresh_remote_sky_snapshot" in calls(methods["_on_frame_tick"])
+    assert "build_sky_snapshot" in calls(methods["_refresh_remote_sky_snapshot"])
+    provider = methods["_device_sky_view"]
+    assert "deepcopy" in calls(provider)
+    provider_names = {ast.unparse(node) for node in ast.walk(provider)
+                      if isinstance(node, (ast.Name, ast.Attribute))}
+    assert "self.sky_view" not in provider_names
+    assert "build_sky_snapshot" not in calls(provider)
 
 
 def test_browser_viewer_is_read_only_and_keeps_token_out_of_url():

@@ -13,10 +13,6 @@ if _ROOT not in sys.path:
 
 from mbdsdr_ai.device_gateway import DeviceGateway, PairingRegistry
 
-_DIALOG = open(os.path.join(_ROOT, "desktop", "device_gateway_dialog.py"),
-               encoding="utf-8").read()
-assert "sky_provider=self._sky_provider" in _DIALOG
-assert "sky_provider: Optional" in _DIALOG
 
 
 def _gateway(provider=None):
