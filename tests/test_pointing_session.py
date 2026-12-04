@@ -134,7 +134,8 @@ def test_poll_limits_are_explicit_and_deterministic():
 def test_fine_timeout_does_not_claim_alignment():
     rig = Rig()
     rig.start(max_fine_polls=1)
-    rig.to_fine_approval()
+    rig.session.approve_coarse()
+    rig.session.poll()
     rig.fine_status = {"slewing": True}
     rig.session.approve_fine()
     snap = rig.session.poll()

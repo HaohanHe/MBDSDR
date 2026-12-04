@@ -3517,6 +3517,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/pointing_adapters.py` | 多机线/42（修正到 mbdsdr_ai 的绝对导入） | 2026-12-05 00:45 | 本笔 |
 | `mbdsdr_ai/pointing_session.py` | 多机线/42（修复 residual 参数名与 Abort 原因可见性） | 2026-12-05 00:45 | 本笔 |
 | `tests/test_pointing_session.py` | 多机线/42（修正超时用例重复 start） | 2026-12-05 00:45 | 本笔 |
+| `tests/test_pointing_dialog.py` | 多机线/42（预览通过移到参数编辑之后） | 2026-12-05 00:46 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -7,10 +7,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol
 
-from .gimbal import GimbalPose
-from .mount import AlpacaMount
-from .pointing_session import PointingRequest, PointingSession
-from .sky_pointing_pipeline import CameraParams, SolveOutcome, solve_from_frame
+from mbdsdr_ai.gimbal import GimbalPose
+from mbdsdr_ai.mount import AlpacaMount
+from mbdsdr_ai.pointing_session import PointingRequest, PointingSession
+from mbdsdr_ai.sky_pointing_pipeline import (
+    CameraParams, SolveOutcome, solve_from_frame)
 
 
 class FrameError(RuntimeError):

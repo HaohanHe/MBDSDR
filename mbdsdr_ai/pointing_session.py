@@ -218,8 +218,13 @@ class PointingSession:
                              f"Abort 调用失败，设备可能仍在运动：{exc}",
                              error="abort_failed")
         if result.get("dispatched") is not True and result.get("ok") is not True:
-            return self._set(PointingStage.FAILED,
-                             "Abort 未被设备确认，设备可能仍在运动",
+            message = "Abort 未被设备确认，设备可能仍在运动"
+            errors = result.get("errors")
+            if isinstance(errors, (list, tuple)) and errors:
+                detail = "；".join(str(item)[:300] for item in errors[:3])
+                if detail:
+                    message += f"：{detail}"
+            return self._set(PointingStage.FAILED, message,
                              error="abort_failed", details=result)
         return self._set(PointingStage.ABORTED, "设备已确认 Abort；是否停稳需回读复核",
                          details=result)
@@ -294,7 +299,7 @@ class PointingSession:
                    f"未对准：图像解算残差 {residual:g}° > "
                    f"{self._request.residual_tolerance_deg:g}°")
         return self._set(PointingStage.ALIGNED if aligned else PointingStage.FAILED,
-                         message, aligned=aligned, residual_deg=residual,
+                         message, aligned=aligned, residual=residual,
                          error="" if aligned else "residual_too_large",
                          target_name=self._request.target_name,
                          details={"matched_stars": outcome.matched_stars,

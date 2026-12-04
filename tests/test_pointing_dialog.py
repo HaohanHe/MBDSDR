@@ -100,13 +100,14 @@ def _allow_start(dialog):
 def test_start_collects_parameters_and_two_approvals_are_explicit():
     runner = FakeRunner()
     dialog, calls = _dialog(runner=runner)
-    _allow_start(dialog)
     dialog.target_edit.setText("target")
     dialog.ra_spin.setValue(1.0)
     dialog.dec_spin.setValue(2.0)
     dialog.az_spin.setValue(3.0)
     dialog.el_spin.setValue(4.0)
     dialog.capture_edit.setText("2026-01-02T03:04:05Z")
+    # 帧/时刻变化会使旧预览失效；模拟“全部参数确认后预览通过”必须在编辑之后。
+    _allow_start(dialog)
     dialog.start()
     assert len(calls) == 1
     request, kwargs = calls[0]
