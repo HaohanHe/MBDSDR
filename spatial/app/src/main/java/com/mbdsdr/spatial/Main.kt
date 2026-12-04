@@ -2856,7 +2856,7 @@ private fun ImmersiveRoot(state: ObservationState) {
     val effectiveAz = if (followHand) handAimUi?.az ?: aimAz else aimAz
     val effectiveAlt = if (followHand) handAimUi?.alt ?: aimAlt else aimAlt
 
-    // 连续过境跟踪：权威端给 24 点 SGP4 轨迹，头显只做时间插值，不外推。
+    // 连续过境跟踪：权威端给角步长自适应的整秒 SGP4 轨迹，头显只做时间与球面插值，不外推。
     var followPass by remember { mutableStateOf(false) }
     // 过境相关的一次性提示（例如「已结束，不能继续跟随」）。
     var passNote by remember { mutableStateOf<String?>(null) }
@@ -3347,7 +3347,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             )
         }
     }
-    // 过境弧线：只保留 12 个均匀采样点（原 24 点），减少天球实体与每帧绘制。
+    // 过境弧线：从自适应轨迹抽稀为最多 12 个弧点，减少天球实体与每帧绘制。
     // 过境结束后不再留着整段弧：没有移动点时，静止的弧容易被误读成「它还在这条线上」。
     val passArc = remember(passTrack, passPhase) {
         if (passPhase == PassTrack.Phase.AFTER) emptyList()
