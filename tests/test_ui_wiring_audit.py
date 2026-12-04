@@ -387,10 +387,10 @@ def _dotted(node):
 
 
 def _scan_file(path):
-    """返回 (widgets, connected_owners, read_owners)。"""
+    """返回 (widgets, connected_owners, read_owners, returned_owners)。"""
     src = open(path, encoding="utf-8", errors="replace").read()
     tree = ast.parse(src, path)
-    widgets, connected, reads = {}, set(), set()
+    widgets, connected, reads, returned = {}, set(), set(), set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
             val = node.value
@@ -430,7 +430,11 @@ def _scan_file(path):
             owner = _dotted(node.value)
             if owner:
                 reads.add(owner)
-    return widgets, connected, reads
+        if isinstance(node, ast.Return) and node.value is not None:
+            owner = _dotted(node.value)
+            if owner:
+                returned.add(owner)
+    return widgets, connected, reads, returned
 
 
 def test_no_new_dead_interactive_widgets():
@@ -440,7 +444,7 @@ def test_no_new_dead_interactive_widgets():
     for fn in sorted(os.listdir(desk)):
         if not fn.endswith(".py"):
             continue
-        widgets, connected, reads = _scan_file(os.path.join(desk, fn))
+        widgets, connected, reads, returned = _scan_file(os.path.join(desk, fn))
         for name, lineno in sorted(widgets.items(), key=lambda kv: kv[1]):
             if name in connected:
                 continue
@@ -449,6 +453,8 @@ def test_no_new_dead_interactive_widgets():
             if any(c.split(".")[-1] == short for c in connected):
                 continue
             if any(r.split(".")[-1] == short for r in reads):
+                continue
+            if any(r.split(".")[-1] == short for r in returned):
                 continue
             key = f"{fn}:{name}"
             if key in ALLOWED_UNCONNECTED:
@@ -473,7 +479,7 @@ def test_allowlist_entries_still_unconnected():
         if not os.path.exists(path):
             stale.append((key, "文件不存在"))
             continue
-        widgets, connected, reads = _scan_file(path)
+        widgets, connected, reads, returned = _scan_file(path)
         short = name.split(".")[-1]
         if any(c.split(".")[-1] == short for c in connected):
             stale.append((key, "该控件已有 connect，白名单条目应删除"))

@@ -3559,6 +3559,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tests/test_sensor_hub.py` | 多机线/42（未来样本改用模块固定 NOW+60，与乱序测试同一时基） | 2026-12-05 06:30 | 本笔 |
 | `tests/test_device_gateway_sensors.py` | 多机线/42（时钟调用先落局部变量再构造未来/过期样本；缺模块融合用固定时刻） | 2026-12-05 06:30 | 本笔 |
 | `tests/test_headset_command.py` | 多机线/42（过期指向时间先落 captured_at 局部变量，消除裸时钟实参） | 2026-12-05 06:30 | 本笔 |
+| `tests/test_ui_wiring_audit.py` | 多机线/42（局部控件经 return 传给表单字段视为已消费，修复 _double 误报） | 2026-12-05 06:43 | 本笔 |
+| `docs/reference-mechanisms.md` | 多机线/42（T3 限位完成态补 09b53221/gimbal.py:438/requested_az 四元组，仍标待运行验收） | 2026-12-05 06:43 | 本笔 |
+| `docs/known-red-register.md` | 多机线/42（删除 stale PRD K27 指纹 127663634178，保留其余九条并记录销账） | 2026-12-05 06:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

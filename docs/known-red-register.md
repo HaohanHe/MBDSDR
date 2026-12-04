@@ -1558,16 +1558,17 @@ sidecar + 采样率变更跟随的记录，然后在该行补
 
 ---
 
-## K27 — 历史协作正文与 PRD 的十条存量断言缺四元组（2026-11-26，存量）
+## K27 — 历史协作正文与 PRD 的存量断言缺四元组（2026-11-26，存量）
 
 **现象**：`tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims`
 在 `docs/COORDINATION.md` 与 `docs/PRD-现状对照.md` 报出十条「未证实（无 hash）」。
-该测试扫描整个工作树，不以名称为准判定增量；十条字面量均存在于 HEAD
-`e6cb0f31ceb066a0f1346017de9c9139469dc496`，本轮未改写。
+该测试扫描整个工作树，不以名称为准判定增量；登记时十条字面量均存在于 HEAD
+`e6cb0f31ceb066a0f1346017de9c9139469dc496`。
 
 **分类**：存量。`docs/COORDINATION.md` 当前只追加 §6.1 登记行，正文历史行按
-§6.1.8 不得改写；`docs/PRD-现状对照.md` 的对应行也未在本轮改动。十条断言缺少
-可复核四元组，不能靠补一个任意 hash 冒充证据。
+§6.1.8 不得改写。PRD 的 P0-10 行已在后续补证或改写，原指纹
+`127663634178` 于 2026-12-05 复核为 stale，对应标记已删除；本节只保留
+其余九条仍有效的协作正文标记，不新增放行范围。
 
 **为什么不改历史正文**：协作正文有单写者与追加约束，PRD 行属于既有现状结论；
 在没有新证据前改写文字只会制造未经复核的新断言。此处按 K26 的机器出口登记
@@ -1593,4 +1594,3 @@ PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest \
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#e3e9f64952b6 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#a12c55f06485 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#e1333f627f5a -->
-<!-- claims-gate-exempt: K27 docs/PRD-现状对照.md#127663634178 -->
