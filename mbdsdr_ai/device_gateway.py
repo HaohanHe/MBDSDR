@@ -1978,7 +1978,8 @@ def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
         time_source = "wall_clock"
     data = build_panorama(
         float(lat), float(lon), jd=jd, allow_live=allow_live,
-        time_source=time_source, site_note=site_note, alt_m=alt_m)
+        at=jd_to_utc(jd), time_source=time_source,
+        site_note=site_note, alt_m=alt_m)
 
     # `/panorama` 的设备客户端仍读 source/旧缺测名/visible；保留这些兼容
     # 字段，同时不退回旧实现（天气/空间天气/月光仍以 build_panorama 为准）。

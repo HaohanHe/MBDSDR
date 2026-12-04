@@ -16,7 +16,8 @@ class _Selection:
     def __init__(self):
         self.az_deg = [100.0, 120.0, 140.0]
         self.alt_deg = [40.0, -2.0, 45.0]
-        self.vmag = [1.0, 2.0, 3.0]
+        self.vmag = [3.0, 2.0, 1.0]
+        self.eff_mag = [3.2, 2.1, 1.1]
         self.name = ["Alpha", "", "Gamma"]
         self.hip = [1, 2, 3]
 
@@ -62,7 +63,7 @@ def test_snapshot_contains_real_sky_fields_and_no_control_or_recording_surface()
         "center_az": 110.0, "center_alt": 35.0,
         "fov_deg": 60.0, "rotation": 0.0,
     }
-    assert [s["name"] for s in data["stars"]] == ["Alpha", "Gamma"]
+    assert [s["name"] for s in data["stars"]] == ["Gamma", "Alpha"]
     assert data["objects"][0]["name"] == "ISS"
     assert data["objects"][0]["optical_visible"] is True
     assert data["counts"]["stars_available"] == 3
@@ -84,8 +85,9 @@ def test_missing_site_is_an_honest_error_not_a_fake_sky():
     assert "stars" not in data
 
 
-def test_star_budget_reports_omission():
+def test_star_budget_keeps_brightest_and_reports_omission():
     data = build_sky_snapshot(_Sky(), max_stars=1)
+    assert [s["name"] for s in data["stars"]] == ["Gamma"]
     assert len(data["stars"]) == 1
     assert data["counts"]["stars_available"] == 3
     assert data["counts"]["stars_above_horizon"] == 2

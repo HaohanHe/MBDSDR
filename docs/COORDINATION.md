@@ -3520,6 +3520,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_pointing_dialog.py` | 多机线/42（预览通过移到参数编辑之后） | 2026-12-05 00:46 | 本笔 |
 | `spatial/README.md` | 多机线/42（轨迹说明更新为自适应采样与球面插值） | 2026-12-05 00:55 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 多机线/42（同步自适应轨迹与12弧点注释） | 2026-12-05 00:56 | 本笔 |
+| `desktop/remote_sky.py` | 多机线/42（复核修复：按 eff_mag 选最亮 N 颗） | 2026-12-05 05:09 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 多机线/42（复核修复：panorama at 与模拟 JD 对齐） | 2026-12-05 05:09 | 本笔 |
+| `tests/test_device_gateway_sensors.py` | 多机线/42（新增 panorama 同时刻 JD 测试） | 2026-12-05 05:09 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

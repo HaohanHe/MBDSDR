@@ -33,7 +33,7 @@ def _star_rows(selection, limit: int) -> tuple:
     if selection is None:
         return [], 0, 0, 0, "star_catalog_unavailable"
     total = int(len(selection))
-    rows: List[Dict[str, Any]] = []
+    visible: List[tuple] = []
     below_horizon = 0
     for i in range(total):
         az = _number(selection.az_deg[i])
@@ -42,8 +42,17 @@ def _star_rows(selection, limit: int) -> tuple:
         if az is None or alt is None or alt < 0.0:
             below_horizon += 1
             continue
-        if len(rows) >= max(0, int(limit)):
-            continue
+        # StarSelection 为绘制顺序按暗→亮排列；远程预算不能取原序前 N，
+        # 否则限额时最先丢掉亮星。消光后的 eff_mag 优先，缺测退回 vmag。
+        eff = _number(getattr(selection, "eff_mag", None)[i]) \
+            if getattr(selection, "eff_mag", None) is not None else mag
+        brightness = eff if eff is not None else (mag if mag is not None else math.inf)
+        visible.append((brightness, i, az, alt, mag))
+
+    visible.sort(key=lambda item: (item[0], item[1]))
+    budget = max(0, int(limit))
+    rows: List[Dict[str, Any]] = []
+    for _brightness, i, az, alt, mag in visible[:budget]:
         rows.append({
             "name": _text(selection.name[i]),
             "hip": int(selection.hip[i]) if _number(selection.hip[i]) is not None else None,
@@ -51,8 +60,7 @@ def _star_rows(selection, limit: int) -> tuple:
             "alt_deg": round(alt, 5),
             "mag": None if mag is None else round(mag, 3),
         })
-    visible_total = max(0, total - below_horizon)
-    omitted = max(0, visible_total - len(rows))
+    omitted = max(0, len(visible) - len(rows))
     return rows, total, below_horizon, omitted, ""
 
 

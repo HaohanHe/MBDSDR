@@ -144,6 +144,43 @@ def test_panorama_snapshot_uses_real_site_and_marks_missing_weather():
     assert data["visible"]["total"] >= 0
 
 
+def test_panorama_report_and_visible_share_simulated_jd(monkeypatch):
+    import mbdsdr_ai.new_spacetime as spacetime
+    import mbdsdr_ai.sky_resolver as sky_resolver
+    import mbdsdr_ai.sky_tools as sky_tools
+
+    jd = 2461000.25
+
+    class _Engine:
+        def tick(self):
+            return None
+
+        def now_jd(self):
+            return jd
+
+    captured = {}
+
+    def _fake_build(lat, lon, **kwargs):
+        captured.update(kwargs)
+        return {"site": {}, "missing": [], "weather": {}, "space_weather": {}}
+
+    def _fake_visible(lat, lon, **kwargs):
+        captured["visible_when_unix"] = kwargs["when_unix"]
+        return {"total": 0, "counts": {}, "objects": [], "notes": []}
+
+    monkeypatch.setattr(spacetime, "get_time_engine", lambda: _Engine())
+    monkeypatch.setattr(sky_tools, "build_panorama", _fake_build)
+    monkeypatch.setattr(sky_resolver, "visible_objects", _fake_visible)
+
+    data = gateway_module._panorama_now(
+        10.0, 20.0, 30.0, False, site_note="模拟站")
+    expected = spacetime.jd_to_utc(jd)
+    assert captured["at"] == expected
+    assert captured["jd"] == jd
+    assert captured["visible_when_unix"] == expected.timestamp()
+    assert data["site"]["source"] == "模拟站"
+
+
 def test_missing_gnss_fix_never_falls_back_to_default_station(monkeypatch):
     empty = {
         "source": "none", "latitude": None, "longitude": None,
