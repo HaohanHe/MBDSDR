@@ -1031,6 +1031,7 @@ class DeviceGateway:
                  panorama_provider: Optional[Callable[[], Dict[str, Any]]] = None,
                  passes_provider: Optional[Callable[[], Dict[str, Any]]] = None,
                  status_provider: Optional[Callable[[], Dict[str, Any]]] = None,
+                 sky_provider: Optional[Callable[[], Dict[str, Any]]] = None,
                  spectrum_provider: Optional[
                      Callable[[], Optional[Dict[str, Any]]]] = None,
                  sdr_lease: Optional[SdrLeaseRegistry] = None,
@@ -1048,6 +1049,8 @@ class DeviceGateway:
         self._panorama_provider = panorama_provider
         self._passes_provider = passes_provider
         self._status_provider = status_provider
+        #: 当前天空视图（GUI 线程刷新后的缓存副本）；HTTP 线程不碰 Qt。
+        self._sky_provider = sky_provider
         #: 只读频谱快照（M2.6）：返回 None 表示桌面当前没有可读帧 → 503。
         self._spectrum_provider = spectrum_provider
         #: SDR 租约（M4.2）：只发「谁可以用」，不碰硬件；未配置 rtl_tcp 时 503。
@@ -1318,6 +1321,7 @@ class DeviceGateway:
                 "roles": list(ROLES),
                 "lan": self.allow_lan,
                 "sdr_lease": self.sdr_lease_enabled,
+                "sky_view": self._sky_provider is not None,
                 "camera_capture": {
                     "schema": CAPTURE_SCHEMA,
                     "upload": "/capture",
@@ -1555,6 +1559,33 @@ class DeviceGateway:
             if not isinstance(data, dict):
                 return 500, self._json({
                     "ok": False, "error": "panorama_bad_shape",
+                    "reason": "provider 必须返回对象",
+                }), "application/json"
+            return 200, self._json(data), "application/json"
+
+        if route == "/sky":
+            if method != "GET":
+                return 405, self._json({"ok": False, "error": "method_not_allowed"}), "application/json"
+            if self._sky_provider is None:
+                return 503, self._json({
+                    "ok": False, "error": "sky_unavailable",
+                    "reason": "权威端尚未接入当前天空视图",
+                }), "application/json"
+            try:
+                data = self._sky_provider()
+            except Exception as exc:  # noqa: BLE001 - 失败要可见
+                return 500, self._json({
+                    "ok": False, "error": "sky_failed",
+                    "reason": f"{type(exc).__name__}: {exc}",
+                }), "application/json"
+            if data is None:
+                return 503, self._json({
+                    "ok": False, "error": "sky_unavailable",
+                    "reason": "权威端当前没有新鲜天空快照",
+                }), "application/json"
+            if not isinstance(data, dict):
+                return 500, self._json({
+                    "ok": False, "error": "sky_bad_shape",
                     "reason": "provider 必须返回对象",
                 }), "application/json"
             return 200, self._json(data), "application/json"
@@ -1886,8 +1917,24 @@ class DeviceGateway:
                 self.send_response(status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Headers",
+                                 "Authorization, Content-Type")
+                self.send_header("Access-Control-Allow-Methods",
+                                 "GET, POST, OPTIONS")
                 self.end_headers()
                 self.wfile.write(raw)
+
+            def do_OPTIONS(self):  # noqa: N802
+                # 浏览器只读查看器的预检；OPTIONS 不进入 dispatch，也不获取数据。
+                self.send_response(204)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Headers",
+                                 "Authorization, Content-Type")
+                self.send_header("Access-Control-Allow-Methods",
+                                 "GET, POST, OPTIONS")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
             def do_GET(self):  # noqa: N802
                 self._handle("GET")
@@ -1918,69 +1965,47 @@ def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
     """按给定站址构造一次全景（时钟/时基在这里统一处理）。"""
     from datetime import datetime, timezone
 
-    from . import sky_resolver
     from .new_spacetime import get_time_engine, jd_to_utc, utc_to_jd
+    from .sky_tools import build_panorama
 
-    now = datetime.now(timezone.utc)
     try:
         engine = get_time_engine()
         engine.tick()
         jd = float(engine.now_jd())
-        when_unix = jd_to_utc(jd).timestamp()
         time_source = "time_engine"
     except Exception:
-        jd = utc_to_jd(now)
-        when_unix = now.timestamp()
+        jd = utc_to_jd(datetime.now(timezone.utc))
         time_source = "wall_clock"
+    data = build_panorama(
+        float(lat), float(lon), jd=jd, allow_live=allow_live,
+        time_source=time_source, site_note=site_note, alt_m=alt_m)
 
-    # 只返回真实星表/历表计算结果。天气、KP、流星雨和极光没有可用提供器时
-    # 明确标 unknown，不能为了填满 HUD 而编造评分。
+    # `/panorama` 的设备客户端仍读 source/旧缺测名/visible；保留这些兼容
+    # 字段，同时不退回旧实现（天气/空间天气/月光仍以 build_panorama 为准）。
+    site = data.setdefault("site", {})
+    site["source"] = site_note
+    missing = data.setdefault("missing", [])
+    for legacy_key, modern_prefix in (
+            ("cloud_cover", "weather.cloud_cover_pct"),
+            ("kp_index", "space_weather.kp")):
+        weather_absent = legacy_key == "cloud_cover" and "weather" in missing
+        if (weather_absent or any(
+                item == modern_prefix or str(item).startswith(modern_prefix + ".")
+                for item in missing)) and legacy_key not in missing:
+            missing.append(legacy_key)
+
+    from . import sky_resolver
+    when_unix = jd_to_utc(jd).timestamp()
     visible = sky_resolver.visible_objects(
         float(lat), float(lon), altitude_m=float(alt_m or 0.0),
         when_unix=when_unix, max_count=60, include_dso=False)
-    sun_result = sky_resolver.resolve_object(
-        "sun", latitude_deg=float(lat), longitude_deg=float(lon),
-        altitude_m=float(alt_m or 0.0), when_unix=when_unix,
-        include_satellites=False)
-    sun = (sun_result.get("object") or {}) if sun_result.get("found") else {}
-    missing = ["cloud_cover", "kp_index", "meteor_shower", "aurora"]
-    return {
-        "schema": "mbdsdr.sky-panorama/1",
-        "at_utc": now.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "time_source": time_source,
-        "jd": jd,
-        "site": {
-            "lat_deg": float(lat), "lon_deg": float(lon),
-            "alt_m": None if alt_m is None else float(alt_m),
-            "source": site_note,
-        },
-        "sun": {
-            "alt_deg": None if sun.get("alt_deg") is None
-            else float(sun["alt_deg"]),
-            "az_deg": None if sun.get("az_deg") is None
-            else float(sun["az_deg"]),
-            "source": "sky_resolver",
-        },
-        "visible": {
-            "total": int(visible.get("total", 0)),
-            "counts": visible.get("counts", {}),
-            "objects": visible.get("objects", [])[:12],
-            "notes": visible.get("notes", []),
-        },
-        "weather": {
-            "known": False,
-            "reason": "未接入天气提供器",
-        },
-        "tonight": {
-            "index": {
-                "known": False,
-                "reason": "缺少云量与暗夜条件，不生成观星评分",
-            },
-            "meteor_showers": {"known": False},
-            "aurora": {"known": False},
-        },
-        "missing": missing,
+    data["visible"] = {
+        "total": int(visible.get("total", 0)),
+        "counts": visible.get("counts", {}),
+        "objects": visible.get("objects", [])[:12],
+        "notes": visible.get("notes", []),
     }
+    return data
 
 
 def build_serial_gnss_runtime(port: str, baudrate: int = 9600) -> Dict[str, Any]:

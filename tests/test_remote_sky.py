@@ -66,6 +66,8 @@ def test_snapshot_contains_real_sky_fields_and_no_control_or_recording_surface()
     assert data["objects"][0]["name"] == "ISS"
     assert data["objects"][0]["optical_visible"] is True
     assert data["counts"]["stars_available"] == 3
+    assert data["counts"]["stars_above_horizon"] == 2
+    assert data["counts"]["stars_below_horizon"] == 1
     assert data["counts"]["stars_omitted"] == 0
     encoded = json.dumps(data)
     for forbidden in ("observer_lat", "observer_lon", "callsign", "iq_samples",
@@ -86,7 +88,9 @@ def test_star_budget_reports_omission():
     data = build_sky_snapshot(_Sky(), max_stars=1)
     assert len(data["stars"]) == 1
     assert data["counts"]["stars_available"] == 3
-    assert data["counts"]["stars_omitted"] == 2
+    assert data["counts"]["stars_above_horizon"] == 2
+    assert data["counts"]["stars_below_horizon"] == 1
+    assert data["counts"]["stars_omitted"] == 1
 
 
 def test_main_window_caches_on_gui_thread_and_gateway_only_reads_copy():

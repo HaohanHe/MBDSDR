@@ -3508,6 +3508,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tests/test_dso_selection.py` | HungerG/root-a-guards（full DSO selector LOD and cap regressions） | 2026-11-30 05:06 | 本笔 |
 | `.gitattributes` | 多机线/42（冻结两份星座快照为 LF，修复 SHA 完整性测试） | 2026-12-04 23:57 | 本笔 |
 | `mbdsdr_ai/sdr_tools.py` | 多机线/42（复用光学可见三态判定，修复天空视图把明确受晒显示未知） | 2026-12-05 00:05 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 多机线/42（补齐 /sky/CORS 与 panorama 兼容字段） | 2026-12-05 00:34 | 本笔 |
+| `desktop/remote_sky.py` | 多机线/42（区分地平线下恒星与预算省略） | 2026-12-05 00:34 | 本笔 |
+| `tests/test_device_gateway.py` | 多机线/42（轨迹断言对齐自适应采样） | 2026-12-05 00:34 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 多机线/42（补 sky_provider 接线断言） | 2026-12-05 00:34 | 本笔 |
+| `tests/test_remote_sky.py` | 多机线/42（分开统计地平线下与预算省略） | 2026-12-05 00:34 | 本笔 |
+| `tests/test_sky_satellites.py` | 多机线/42（契约字段补 optical_visible） | 2026-12-05 00:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

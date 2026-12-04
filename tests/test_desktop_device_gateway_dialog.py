@@ -247,11 +247,15 @@ def test_main_window_wires_gateway_action(monkeypatch):
     def busy():
         return False
 
+    def sky():
+        return {"ok": True}
+
     stub = types.SimpleNamespace(
         _device_gateway_dialog=None,
         _device_station_triplet=station,
         _device_spectrum_frame=spectrum,
         _device_runtime_sources=runtime,
+        _device_sky_view=sky,
         _device_sdr_busy=busy,
         _sdr_arbitration_lock=object())
     MainWindow._open_device_gateway(stub)
@@ -263,6 +267,7 @@ def test_main_window_wires_gateway_action(monkeypatch):
     assert parent is stub
     assert providers["spectrum_frame_provider"] is spectrum
     assert providers["runtime_sources_provider"] is runtime
+    assert providers["sky_provider"] is sky
     assert providers["desktop_sdr_busy_provider"] is busy
     assert providers["sdr_arbitration_lock"] is stub._sdr_arbitration_lock
     assert stub._device_gateway_dialog.shown == 2

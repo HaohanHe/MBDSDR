@@ -20,6 +20,7 @@ FOV = 10.0
 _FIELDS = {
     "name", "kind", "az_deg", "alt_deg", "angular_distance_deg",
     "range_km", "range_rate_kms", "altitude_km", "sunlit",
+    "optical_visible",
 }
 
 

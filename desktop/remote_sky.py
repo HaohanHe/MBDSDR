@@ -31,14 +31,18 @@ def _text(value: Any) -> str:
 
 def _star_rows(selection, limit: int) -> tuple:
     if selection is None:
-        return [], 0, "star_catalog_unavailable"
+        return [], 0, 0, 0, "star_catalog_unavailable"
     total = int(len(selection))
     rows: List[Dict[str, Any]] = []
-    for i in range(min(total, max(0, int(limit)))):
+    below_horizon = 0
+    for i in range(total):
         az = _number(selection.az_deg[i])
         alt = _number(selection.alt_deg[i])
         mag = _number(selection.vmag[i])
         if az is None or alt is None or alt < 0.0:
+            below_horizon += 1
+            continue
+        if len(rows) >= max(0, int(limit)):
             continue
         rows.append({
             "name": _text(selection.name[i]),
@@ -47,7 +51,9 @@ def _star_rows(selection, limit: int) -> tuple:
             "alt_deg": round(alt, 5),
             "mag": None if mag is None else round(mag, 3),
         })
-    return rows, total, ""
+    visible_total = max(0, total - below_horizon)
+    omitted = max(0, visible_total - len(rows))
+    return rows, total, below_horizon, omitted, ""
 
 
 def _planet_rows(sky, gs, jd: float) -> List[Dict[str, Any]]:
@@ -131,7 +137,8 @@ def build_sky_snapshot(sky, *, max_stars: int = DEFAULT_MAX_STARS,
                 "reason": "桌面时间引擎未提供有限儒略日"}
 
     selection = sky._star_selection_cached(gs, jd)
-    stars, star_total, star_error = _star_rows(selection, max_stars)
+    stars, star_total, stars_below_horizon, stars_omitted, star_error = _star_rows(
+        selection, max_stars)
     objects, object_total = _object_rows(
         getattr(sky, "_objects", ()), max_objects)
     bodies = _planet_rows(sky, gs, jd)
@@ -165,7 +172,9 @@ def build_sky_snapshot(sky, *, max_stars: int = DEFAULT_MAX_STARS,
         "objects": objects,
         "counts": {
             "stars": len(stars), "stars_available": star_total,
-            "stars_omitted": max(0, star_total - len(stars)),
+            "stars_above_horizon": max(0, star_total - stars_below_horizon),
+            "stars_below_horizon": stars_below_horizon,
+            "stars_omitted": stars_omitted,
             "bodies": len(bodies), "objects": len(objects),
             "objects_available": object_total,
             "objects_omitted": max(0, object_total - len(objects)),

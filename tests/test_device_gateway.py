@@ -535,9 +535,10 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         # ISS 的公开下行 145.8 MHz（NFM），来自 sat_links 目录，不写死在网关里。
         assert p["downlink_hz"] == 145_800_000.0
         assert p["downlink_mode"] == "nfm"
-        # 连续指向轨：与过境同一条 SGP4；时刻升序、方位/仰角在合法范围。
+        # 连续指向轨：本地 4dd03592 起按角步长自适应采样，过顶加密并封顶
+        # 64 点；不再是固定 24 点，但仍须保持 AOS/LOS 与完整物理字段。
         track = p["track"]
-        assert len(track) == 24
+        assert 2 <= len(track) <= 64
         times = [s["unix"] for s in track]
         assert times == sorted(times)
         assert track[0]["unix"] >= p["rise_unix"] - 1.0
