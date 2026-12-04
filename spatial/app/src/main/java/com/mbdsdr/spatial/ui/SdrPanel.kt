@@ -97,6 +97,10 @@ fun SdrPanel(
     onSpectrum: (FloatArray) -> Unit = {},
     /** 有可用 3D 场景时，实时音频挂到这颗空间节点；null 时如实降级为 2D。 */
     audioAnchor: SpatialAudioAnchor? = null,
+    /** 只听窗口：保留频率、接收、收听和大频谱；录制/解码/多普勒等高级项折叠。 */
+    compact: Boolean = false,
+    onExitCompact: (() -> Unit)? = null,
+    onOpenFullControls: (() -> Unit)? = null,
 ) {
     var freqText by remember { mutableStateOf("145.800") }
     // 增益留空＝AGC；PPM 默认 0。两者都在「开始接收」时下发，运行中改不生效。
@@ -227,6 +231,7 @@ fun SdrPanel(
     var dopplerFollow by remember { mutableStateOf(false) }
     var dopplerJob by remember { mutableStateOf<Job?>(null) }
     var dopplerText by remember { mutableStateOf<String?>(null) }
+    var showAdvanced by remember { mutableStateOf(!compact) }
 
     fun recordDir(): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "iq")
@@ -1162,23 +1167,75 @@ fun SdrPanel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (compact) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "只听 SDR",
+                        style = UiType.Title,
+                        color = UiTokens.TextPrimary,
+                    )
+                    Text(
+                        text = if (running) {
+                            "正在接收 · ${SdrFormat.formatCenterMhz(tunedCenterHz)}"
+                        } else {
+                            "头显直连 · 相对幅度谱（未校准 dBm）"
+                        },
+                        style = UiType.Body,
+                        color = UiTokens.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = "全部功能",
+                    onClick = { onOpenFullControls?.invoke() },
+                )
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = "返回观测站",
+                    on = true,
+                    onClick = { onExitCompact?.invoke() },
+                )
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "SDR 接收（头显直连）",
+                text = if (compact) "中心频率" else "SDR 接收（头显直连）",
                 style = PicoTheme.typography.bodySmall,
                 color = UiTokens.TextSecondary,
             )
+            if (compact) {
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = "−100k",
+                    onClick = {
+                        val next = (freqText.toDoubleOrNull() ?: 145.8) - 0.1
+                        freqText = String.format(java.util.Locale.US, "%.3f", next.coerceIn(24.0, 1766.0))
+                    },
+                )
+            }
             TextField(
                 value = freqText,
                 onValueChange = { input ->
                     freqText = input.filter { it.isDigit() || it == '.' }.take(8)
                 },
-                modifier = Modifier.width(110.dp),
+                modifier = Modifier.width(if (compact) 184.dp else 110.dp),
+                textStyle = if (compact) UiType.Title else PicoTheme.typography.bodySmall,
                 colors = darkTextFieldColors(),
             )
+            if (compact) {
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = "+100k",
+                    onClick = {
+                        val next = (freqText.toDoubleOrNull() ?: 145.8) + 0.1
+                        freqText = String.format(java.util.Locale.US, "%.3f", next.coerceIn(24.0, 1766.0))
+                    },
+                )
+            }
             Text(
                 text = "MHz",
                 style = PicoTheme.typography.bodySmall,
@@ -1199,6 +1256,7 @@ fun SdrPanel(
                 )
             }
         }
+        if (!compact) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1240,6 +1298,8 @@ fun SdrPanel(
             style = UiType.Body,
             color = UiTokens.TextSecondary,
         )
+        }
+        if (!compact) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1275,6 +1335,7 @@ fun SdrPanel(
                 }
             }
         }
+        }
         Text(
             text = status,
             style = UiType.Body,
@@ -1290,6 +1351,28 @@ fun SdrPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (compact) {
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = if (listening) "停止收听" else "收听",
+                    on = listening,
+                    onClick = { if (listening) stopListening("已停止收听") else startListening() },
+                )
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = "NFM",
+                    on = audioMode == DemodMode.NFM,
+                    onClick = { chooseMode(DemodMode.NFM) },
+                )
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = "AM",
+                    on = audioMode == DemodMode.AM,
+                    onClick = { chooseMode(DemodMode.AM) },
+                )
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = "WFM",
+                    on = audioMode == DemodMode.WFM,
+                    onClick = { chooseMode(DemodMode.WFM) },
+                )
+            } else {
             Button(
                 onClick = {
                     if (listening) stopListening("已停止收听") else startListening()
@@ -1330,7 +1413,9 @@ fun SdrPanel(
                 style = PicoTheme.typography.bodySmall,
                 color = UiTokens.TextTertiary,
             )
+            }
         }
+        if (!compact) {
         Text(
             text = audioText
                 ?: "收听：NFM 窄带话音 / AM 航空 / WFM 广播（单声道）；缓冲满会丢段",
@@ -1532,6 +1617,8 @@ fun SdrPanel(
                 modifier = Modifier.fillMaxWidth().height(160.dp),
             )
         }
+        }
+        if (!compact) {
         if (spectrum.isNotEmpty()) {
             Text(
                 text = "相对幅度谱（按峰值归一化，不是 dBm；黄线≈局部峰值）",
@@ -1564,9 +1651,17 @@ fun SdrPanel(
                 )
             }
         }
+        }
+        if (compact) {
+            Text(
+                text = "点频谱可直接调谐 · 相对幅度，不是校准 dBm",
+                style = UiType.Caption,
+                color = UiTokens.TextSecondary,
+            )
+        }
         LiveSpectrumCanvas(
             spectrum = spectrum,
-            modifier = Modifier.fillMaxWidth().height(140.dp),
+            modifier = Modifier.fillMaxWidth().height(if (compact) 260.dp else 140.dp),
             onTapFraction = { fraction ->
                 val hz = SdrFormat.frequencyAtFraction(
                     fraction, tunedCenterHz, tunedSampleRateHz)
@@ -1602,7 +1697,7 @@ fun SdrPanel(
                 }
             },
         )
-        if (waterfallTick > 0 && waterfall.count > 0) {
+        if (!compact && waterfallTick > 0 && waterfall.count > 0) {
             Text(
                 text = "瀑布（相对幅度，最近 ${waterfall.rows} 帧；不是 dBm）",
                 style = PicoTheme.typography.bodySmall,

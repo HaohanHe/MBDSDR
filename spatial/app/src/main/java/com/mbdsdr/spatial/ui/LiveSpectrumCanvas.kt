@@ -49,11 +49,32 @@ fun LiveSpectrumCanvas(
     onTapFraction: ((Double) -> Unit)? = null,
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        // 坐标网格不是频谱数据：无帧时也保留仪器尺度，避免空窗口像一块黑板。
+        Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            val grid = UiTokens.Edge.copy(alpha = 0.30f)
+            for (i in 1 until 8) {
+                val x = w * i / 8f
+                drawLine(grid, Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+            }
+            for (i in 1 until 4) {
+                val y = h * i / 4f
+                drawLine(grid, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+            }
+            drawLine(
+                color = CenterLine.copy(alpha = 0.55f),
+                start = Offset(w / 2f, 0f),
+                end = Offset(w / 2f, h),
+                strokeWidth = 1.5f,
+            )
+        }
         if (spectrum.isEmpty()) {
             Text(
                 text = "还没有频谱数据（点「开始接收」）",
                 style = PicoTheme.typography.bodyLarge,
-                color = PicoTheme.colorTokens.LabelTertiaryAlpha,
+                color = UiTokens.TextSecondary,
             )
         } else {
             // 数据可能高于 30 Hz；只把最新一帧按 33ms 节奏送进绘制，

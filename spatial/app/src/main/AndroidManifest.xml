@@ -26,12 +26,21 @@
             <meta-data
                 android:name="pico.spatial.stage.id"
                 android:value="immersive-sky" />
-            <!-- 3 = Progressive：皇冠键在 0–100 连续调沉浸度（6.2.8 SDK 已提供）。
-                 6.3.4 也能构建，但 6.2 模拟器运行时会因 ViewAttachment 新方法崩溃，
-                 所以演示包固定用 6.2.8。 -->
+            <!-- 官方契约：1=Mixed、2=Progressive、3=Full。
+                 默认 Stage 必须与 openStage 请求一致；先以 Full 创建后无法再改成
+                 Progressive，皇冠混合就不会生效。6.2.8 SDK 已提供该能力。 -->
             <meta-data
                 android:name="pico.spatial.stage.style"
-                android:value="3" />
+                android:value="2" />
+            <meta-data
+                android:name="pico.spatial.stage.immersion"
+                android:value="78" />
+            <meta-data
+                android:name="pico.spatial.stage.immersion_min"
+                android:value="12" />
+            <meta-data
+                android:name="pico.spatial.stage.immersion_max"
+                android:value="100" />
             <meta-data
                 android:name="pico.spatial.stage.upperlimb"
                 android:value="2" />
@@ -51,7 +60,16 @@
                 android:value="immersive-sky" />
             <meta-data
                 android:name="pico.spatial.stage.style"
-                android:value="3" />
+                android:value="2" />
+            <meta-data
+                android:name="pico.spatial.stage.immersion"
+                android:value="78" />
+            <meta-data
+                android:name="pico.spatial.stage.immersion_min"
+                android:value="12" />
+            <meta-data
+                android:name="pico.spatial.stage.immersion_max"
+                android:value="100" />
             <meta-data
                 android:name="pico.spatial.stage.upperlimb"
                 android:value="2" />

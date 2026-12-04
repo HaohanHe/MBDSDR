@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.util.Log
+import com.pico.spatial.core.ecs.BoundingBox
 import com.pico.spatial.core.ecs.DirectionalLightComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ImageBasedLightSource
@@ -16,6 +17,7 @@ import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MaterialCullingMode
 import com.pico.spatial.core.ecs.resource.MaterialTextureParameter
 import com.pico.spatial.core.ecs.resource.MaterialTextureSampler
+import com.pico.spatial.core.ecs.resource.MeshModel
 import com.pico.spatial.core.ecs.resource.SamplerMagFilter
 import com.pico.spatial.core.ecs.resource.SamplerMinFilter
 import com.pico.spatial.core.ecs.resource.SamplerWrapMode
@@ -30,6 +32,7 @@ import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Color4
+import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.acos
 import kotlin.math.asin
@@ -173,6 +176,8 @@ class SkySphereHolder(private val context: Context? = null) {
     private var photoMat: UnlitMaterial? = null
     private var ground: Entity? = null
     private var groundMat: UnlitMaterial? = null
+    private val ridges = mutableListOf<Entity>()
+    private val ridgeMaterials = mutableListOf<UnlitMaterial>()
     private var skyMesh: MeshResource? = null
     private var groundMesh: MeshResource? = null
     private var groundTopVCache: Float? = null
@@ -198,15 +203,22 @@ class SkySphereHolder(private val context: Context? = null) {
     private var pointerEntity: Entity? = null
     private var pointerModelId: String? = null
     private var sceneVisible = true
+    private var listeningBackdrop = false
     private var groundPools: List<GroundPool> = emptyList()
+    private var qaHideGround = false
+    private var qaGroundUv = false
 
     fun build(
         content: com.pico.spatial.core.container.SpatialViewContent,
         groundPools: List<GroundPool> = emptyList(),
+        qaHideGround: Boolean = false,
+        qaGroundUv: Boolean = false,
     ) {
         if (contentRef != null) return
         contentRef = content
         this.groundPools = groundPools
+        this.qaHideGround = qaHideGround
+        this.qaGroundUv = qaGroundUv
         // 官方约定：DataProvider 数据在 Stage 坐标系，进入 ECS 前需转换。
         // 用场景根实体承载换算，把手部 AimPose 的朝向转到天球所在坐标空间。
         if (root == null) {
@@ -302,17 +314,37 @@ class SkySphereHolder(private val context: Context? = null) {
         content.addEntity(head)
         meteorHead = head
 
-        // 地面：44 m 圆盘，一直铺到天球边缘，避免地平线下方露出黑缝。
-        // 球体会在天空中央投出一块黑盘，所以这里只用水平圆柱。
-        val gmMesh = MeshResource.createCylinder(radius = 44f, height = 0.2f)
+        // 地面：88 m 方形平面，一直铺到远山与地平线。UV 显式对应世界 X/Z，
+        // 不再依赖圆柱/盒体各 SDK 版本不同的顶面展开方向；地照才能对准设备。
+        val groundPositions = listOf(
+            Vector3(-44f, -0.015f, -44f),
+            Vector3(44f, -0.015f, -44f),
+            Vector3(44f, -0.015f, 44f),
+            Vector3(-44f, -0.015f, 44f),
+        )
+        val groundUvs = listOf(
+            Vector2(0f, 0f),
+            Vector2(1f, 0f),
+            Vector2(1f, 1f),
+            Vector2(0f, 1f),
+        )
+        val gmMesh = MeshResource.createWithMeshModel(
+            MeshModel(
+                groundPositions,
+                listOf(0, 1, 2, 0, 2, 3),
+                List(4) { Vector3(0f, 1f, 0f) },
+                emptyList(),
+                groundUvs,
+            ),
+            BoundingBox(Vector3(0f, -0.015f, 0f), Vector3(44f, 0.1f, 44f)),
+            "nocturne-ground-uv",
+        )
         groundMesh = gmMesh
         val ge = ModelEntity(gmMesh, makeGroundMaterial())
-        ge.components?.get(TransformComponent::class.java)?.apply {
-            position = Vector3(0f, -0.1f, 0f)
-            // 圆柱轴已是竖直方向，保持水平圆盘。
-        }
         content.addEntity(ge)
         ground = ge
+        if (qaHideGround) ge.enabled = false
+        addDistantRidges(content)
 
         // 地平线冷雾：一圈切于天球的加色云斑，只抬亮地平线附近（-9°..+13°）。
         // 不用大球体：6.2 的模拟器会把包住相机的大球整颗剔掉，什么都看不到。
@@ -351,6 +383,55 @@ class SkySphereHolder(private val context: Context? = null) {
     }
 
     /** 月光：给设备 GLB 一点冷色方向光，否则 PBR 材质在纯黑场景里看不见。 */
+    /**
+     * 两层环形远山。用固定种子的低振幅山脊，避免每次进入场景都换一张地形；
+     * 山体位于 31–38 m，高度只有 1.4–4.8 m，让地平线有层次而不是一堵高墙。
+     */
+    private fun addDistantRidges(content: com.pico.spatial.core.container.SpatialViewContent) {
+        data class Ridge(val radius: Float, val base: Float, val amplitude: Float, val seed: Float, val color: Color4)
+        val specs = listOf(
+            Ridge(37f, 0.15f, 4.6f, 1.7f, Color4(0.066f, 0.086f, 0.116f, 1f)),
+            Ridge(31f, -0.05f, 2.5f, 4.9f, Color4(0.031f, 0.044f, 0.061f, 1f)),
+        )
+        for (spec in specs) {
+            val segments = 144
+            val positions = ArrayList<Vector3>(segments * 2)
+            val indices = ArrayList<Int>(segments * 6)
+            for (i in 0..segments) {
+                val a = i.toFloat() / segments * (Math.PI * 2).toFloat()
+                // 三组不同频率叠加，形成缓坡与少量山峰；不用随机数，保证构图稳定。
+                val n = (
+                    0.50f * kotlin.math.sin(a * 3f + spec.seed) +
+                        0.30f * kotlin.math.sin(a * 7f - spec.seed * 1.8f) +
+                        0.20f * kotlin.math.sin(a * 13f + spec.seed * 0.6f)
+                    ).coerceIn(-1f, 1f)
+                val peak = spec.base + spec.amplitude * (0.52f + 0.48f * n)
+                val x = kotlin.math.sin(a) * spec.radius
+                val z = -kotlin.math.cos(a) * spec.radius
+                positions += Vector3(x, -0.12f, z)
+                positions += Vector3(x, peak, z)
+                if (i < segments) {
+                    val b = i * 2
+                    indices += listOf(b, b + 1, b + 2, b + 1, b + 3, b + 2)
+                }
+            }
+            val mesh = MeshResource.createWithMeshModel(
+                MeshModel(positions, indices),
+                BoundingBox(Vector3(0f, 2f, 0f), Vector3(spec.radius + 2f, 6f, spec.radius + 2f)),
+                "nocturne-ridge-${spec.seed}",
+            )
+            val material = UnlitMaterial.create().apply {
+                setCullingMode(MaterialCullingMode.NONE)
+                setDepthWrite(true)
+                setBaseColor(spec.color)
+            }
+            val entity = ModelEntity(mesh, material)
+            content.addEntity(entity)
+            ridges += entity
+            ridgeMaterials += material
+        }
+    }
+
     private fun addMoonlight(content: com.pico.spatial.core.container.SpatialViewContent) {
         fun light(yaw: Float, pitch: Float, lux: Float, c: Color4) {
             val e = Entity()
@@ -360,13 +441,13 @@ class SkySphereHolder(private val context: Context? = null) {
             e.components.set(DirectionalLightComponent(c, lux, false))
             content.addEntity(e)
         }
-        // 主光：右前上方偏暖的月色。820 lx 会把白漆打成展台塑料，
-        // 520 lx 才像月光下的器物：有高光，但整体沉下去。
-        light(38f, -32f, 520f, Color4(0.95f, 0.89f, 0.80f, 1f))
-        // 补光：左后冷蓝，压住暗部，不把设备照成展台的白色塑料。
-        light(-125f, -18f, 140f, Color4(0.40f, 0.48f, 0.66f, 1f))
-        // 轮廓光：从身后擦过镜筒，给剪影一条细边，夜里才认得出是望远镜。
-        light(168f, -12f, 400f, Color4(0.58f, 0.66f, 0.88f, 1f))
+        // 主光：右前上方的暖月色。压低照度并提高冷色补光比例，
+        // 让胡桃木与枪灰金属保留质感，而不是被照成白天的展台模型。
+        light(38f, -32f, 520f, Color4(0.82f, 0.86f, 0.94f, 1f))
+        // 补光：左后冷蓝，压住暗部，不把设备照成黑色剪影。
+        light(-125f, -18f, 280f, Color4(0.42f, 0.52f, 0.74f, 1f))
+        // 轮廓光：从身后擦过镜筒，给金属边和三脚架一条冷月轮廓。
+        light(168f, -12f, 760f, Color4(0.58f, 0.68f, 0.92f, 1f))
     }
 
     /**
@@ -388,7 +469,7 @@ class SkySphereHolder(private val context: Context? = null) {
         )
         val e = Entity()
         e.components.set(
-            StageEnvironmentLightingComponent(ImageBasedLightSource.Single(texture), 0.6f),
+            StageEnvironmentLightingComponent(ImageBasedLightSource.Single(texture), 1.05f),
         )
         content.addEntity(e)
     }
@@ -404,21 +485,22 @@ class SkySphereHolder(private val context: Context? = null) {
         immersionLevel = v
         try {
             // 星点/银河是加色材质，用 opacity 连续调亮度；不重建网格。
-            starMat?.setOpacity(v)
-            starGlowMat?.setOpacity(v * 0.45f)
-            mwMat?.setOpacity(v)
+            starMat?.setOpacity(if (listeningBackdrop) v * 0.20f else v)
+            starGlowMat?.setOpacity(if (listeningBackdrop) v * 0.08f else v * 0.45f)
+            mwMat?.setOpacity(if (listeningBackdrop) v * 0.16f else v)
             photoMat?.setOpacity(v * 0.92f)
             // 皇冠键会连续触发：只在跨过「满沉浸」阈值时重建一次地面材质，
             // 其余时间只改不透明度，避免每帧生成贴图。
             if (ground != null && (v > 0.95f) != wasFull) {
                 applyGroundMaterial()
-            } else {
-                groundMat?.setOpacity(v.coerceAtMost(0.98f))
             }
+            // 地面保持 OPAQUE + depthWrite；皇冠的现实混合由系统完成。
+            // 不再每帧降低地面 opacity，否则会重新出现地下星点透射。
         } catch (e: Exception) {
             Log.e("MBDSDR", "切换沉浸度失败", e)
         }
         ground?.enabled = sceneVisible && immersionLevel > 0.02f
+        ridges.forEach { it.enabled = sceneVisible && immersionLevel > 0.12f }
         horizonGlow?.enabled = sceneVisible && immersionLevel > 0.02f
         horizonMat?.setOpacity(immersionLevel * 0.85f)
         fog?.enabled = sceneVisible && immersionLevel > 0.95f
@@ -521,11 +603,12 @@ class SkySphereHolder(private val context: Context? = null) {
     private fun makeGroundMaterial(): UnlitMaterial {
         val m = UnlitMaterial.create().apply {
             setCullingMode(MaterialCullingMode.NONE)
-            // 满沉浸用不透明地面，低沉浸用透明地面；只在跨过阈值时重建一次。
-            val full = immersionLevel > 0.95f
-            setBlendingMode(if (full) BlendingMode.OPAQUE else BlendingMode.TRANSPARENT)
-            setDepthWrite(full)
-            setOpacity(if (full) 1f else immersionLevel.coerceAtMost(0.98f))
+            // 地面在任何沉浸度下都必须写深度。低沉浸时由系统负责把虚拟
+            // 地面与现实混合；若应用再把地面透明化，星点会从地下透出来，
+            // 形成错误的“星空倒影”。只调材质颜色，不再把地面做成半透明。
+            setBlendingMode(BlendingMode.OPAQUE)
+            setDepthWrite(true)
+            setOpacity(1f)
             // 深冷色实地：比纯黑略亮一点，让设备有“落地”的地面，但不抢星空。
             setBaseColor(Color4(1f, 1f, 1f, 1f))
         }
@@ -554,38 +637,71 @@ class SkySphereHolder(private val context: Context? = null) {
      * 2. 陈设脚下的月光地照直接烘进这张贴图——单独放加色面片会被
      *    不透明地面按绘制顺序盖掉，实测完全不可见。
      */
-    private fun groundRadialTexture(pools: List<GroundPool>): TextureResource? = try {
+    private fun groundRadialTexture(pools: List<GroundPool>): TextureResource? {
+        return try {
         val size = 512
+        if (qaGroundUv) {
+            val diagnostic = IntArray(size * size) { index ->
+                val row = index / size
+                val col = index % size
+                val xPositive = col >= size / 2
+                val zPositive = row >= size / 2
+                val grid = col % 32 == 0 || row % 32 == 0
+                when {
+                    grid -> Color.rgb(210, 210, 210)
+                    xPositive && zPositive -> Color.rgb(150, 20, 20)
+                    !xPositive && zPositive -> Color.rgb(20, 140, 40)
+                    xPositive -> Color.rgb(30, 55, 170)
+                    else -> Color.rgb(150, 130, 20)
+                }
+            }
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            bitmap.setPixels(diagnostic, 0, size, 0, 0, size, size)
+            return TextureResource(bitmap)
+        }
         val pixels = IntArray(size * size)
         fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
         for (row in 0 until size) {
-            val dz = (row + 0.5f) / size * 2f - 1f
+            // Bitmap row 0 在上传后对应 V=1；翻转 row，让纹理中的 +Z
+            // 与地面顶点的 +Z 一致，月光池才不会跑到观测站的镜像位置。
+            val dz = 1f - (row + 0.5f) / size * 2f
             for (col in 0 until size) {
                 val dx = (col + 0.5f) / size * 2f - 1f
+                val wx = dx * 44f
+                val wz = dz * 44f
                 val r = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtMost(1f)
                 var cr: Float
                 var cg: Float
                 var cb: Float
-                if (r <= 0.80f) {
-                    // 0.80 以内：脚下有一点月光回光，向远处**压暗**。
-                    // 之前是近处暗、远处亮，地平线下方比天空还亮，像一块灰色地板托着夜景；
-                    // 真实夜地应该越远越沉，并在边缘融进黑色。
-                    val t = r / 0.80f
-                    cr = lerp(0.135f, 0.085f, t)
-                    cg = lerp(0.150f, 0.095f, t)
-                    cb = lerp(0.185f, 0.120f, t)
+                if (r <= 0.72f) {
+                    // 近处不是纯黑：带一点蓝灰月光和细微土壤颗粒，
+                    // 让三脚架有接触感；越远越沉，不把地面做成发光地板。
+                    val t = r / 0.72f
+                    cr = lerp(0.086f, 0.052f, t)
+                    cg = lerp(0.102f, 0.064f, t)
+                    cb = lerp(0.128f, 0.083f, t)
                 } else {
-                    // 0.80 以外：继续压暗，让地平线是一条「地面沉下去」的缝。
-                    val s = ((r - 0.80f) / 0.20f).coerceIn(0f, 1f)
+                    val s = ((r - 0.72f) / 0.28f).coerceIn(0f, 1f)
                     val q = s * s
-                    cr = lerp(0.085f, 0.042f, q)
-                    cg = lerp(0.095f, 0.048f, q)
-                    cb = lerp(0.120f, 0.064f, q)
+                    cr = lerp(0.047f, 0.022f, q)
+                    cg = lerp(0.058f, 0.030f, q)
+                    cb = lerp(0.075f, 0.043f, q)
                 }
+                // 低幅 deterministic 颗粒：只打破大面积纯色，不做明显噪点。
+                val grain = ((dx * 91.7f + dz * 47.3f).let { kotlin.math.sin(it * 12.9898f) } * 43758.5453f)
+                    .let { it - kotlin.math.floor(it) }
+                val grainAmount = (grain - 0.5f) * 0.010f * (1f - r * 0.65f)
+                // 大片纯色地面会像虚空。叠加极低频率的蓝灰起伏，仅在暗部
+                // 形成若有若无的地势变化，不做可见噪点、道路或发光纹理。
+                val landform = (
+                    kotlin.math.sin(wx * 0.23f + wz * 0.17f) * 0.5f +
+                        kotlin.math.sin(wx * 0.51f - wz * 0.37f) * 0.25f
+                    ).toFloat() * 0.006f * (1f - r * 0.35f)
+                cr += grainAmount + landform * 0.72f
+                cg += grainAmount + landform
+                cb += grainAmount * 1.12f + landform * 1.28f
                 if (pools.isNotEmpty()) {
-                    // 圆柱顶面的 UV 以圆心为原点铺满整块圆盘，世界半径 44 m。
-                    val wx = dx * 44f
-                    val wz = dz * 44f
+                    // 88 m 地面与设备共用 Stage 坐标；池中心必须使用同一组米制坐标。
                     for (pool in pools) {
                         val px = wx - pool.x
                         val pz = wz - pool.z
@@ -611,9 +727,10 @@ class SkySphereHolder(private val context: Context? = null) {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
         TextureResource(bitmap)
-    } catch (e: Exception) {
-        Log.e("MBDSDR", "地面渐变贴图生成失败", e)
-        null
+        } catch (e: Exception) {
+            Log.e("MBDSDR", "地面渐变贴图生成失败", e)
+            null
+        }
     }
 
     private fun replaceMaterial(entity: Entity?, material: UnlitMaterial) {
@@ -757,17 +874,25 @@ class SkySphereHolder(private val context: Context? = null) {
      */
     fun setSceneVisible(visible: Boolean) {
         sceneVisible = visible
+        listeningBackdrop = !visible
         // 地面贴图里烘着陈设脚下的地照；收起陈设时重烘一张没有地照的。
         if (ground != null) applyGroundMaterial()
-        starField?.enabled = visible
-        starGlow?.enabled = visible
-        milkyWay?.enabled = visible
-        mwDust?.enabled = visible
-        milkyWayPhoto?.enabled = visible
-        // 只听 SDR 时连地面与地平线雾一起收起：
-        // 没有设备要落地，留一块地板只会让「只剩 SDR」变成一间空黑屋。
+        // 只听时保留一层压暗的星河与远山，而不是切成无边黑屋；
+        // 所有可交互目标、指向环、卫星与设备都退出，视觉焦点只剩 SDR 窗口。
+        val backdrop = visible || listeningBackdrop
+        starField?.enabled = backdrop
+        starGlow?.enabled = backdrop
+        milkyWay?.enabled = backdrop
+        mwDust?.enabled = backdrop
+        milkyWayPhoto?.enabled = backdrop
+        starMat?.setOpacity(if (visible) immersionLevel else immersionLevel * 0.20f)
+        starGlowMat?.setOpacity(if (visible) immersionLevel * 0.45f else immersionLevel * 0.08f)
+        mwMat?.setOpacity(if (visible) immersionLevel else immersionLevel * 0.16f)
         ground?.enabled = visible && immersionLevel > 0.02f
-        horizonGlow?.enabled = visible && immersionLevel > 0.02f
+        ridges.forEach { it.enabled = backdrop && immersionLevel > 0.12f }
+        ridgeMaterials.forEach { it.setOpacity(if (visible) 1f else 0.32f) }
+        horizonGlow?.enabled = backdrop && immersionLevel > 0.02f
+        horizonMat?.setOpacity(if (visible) immersionLevel * 0.85f else immersionLevel * 0.22f)
         fog?.enabled = visible && immersionLevel > 0.95f
         marker?.enabled = visible
         lockRing?.enabled = visible

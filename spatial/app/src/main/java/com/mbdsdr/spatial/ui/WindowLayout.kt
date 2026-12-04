@@ -47,8 +47,8 @@ object WindowLayout {
         id = "workbench",
         tag = "mbdsdr-workbench",
         // 它是星空旁边的控制台，不是第二张全屏星图。
-        widthDp = 960,
-        heightDp = 560,
+        widthDp = 820,
+        heightDp = 500,
         // 意图是「工作台偏左、右侧留给望远镜」。
         // 实测 6.2.8 的 Stage 相对 placement 不生效：窗口仍落在视野中央，
         // 望远镜会被 960 dp 窗口压住一半。此值先表达意图，真机若支持左落位即可用。
@@ -98,10 +98,12 @@ object WindowLayout {
 
     fun companion(id: String): WindowSpec? = companions.firstOrNull { it.id == id }
 
-    /** 复位顺序固定：先全部关闭，再全部打开；绝不关闭主窗口「头顶」。 */
+    /**
+     * 回到观测首页：只关闭伴随窗口，不自动重新铺满整圈面板。
+     * 需要频谱、档案或任务时由用户显式打开；工作台另有独立入口，不在此列。
+     */
     fun resetPlan(): List<LayoutOp> =
-        companions.map { LayoutOp(LayoutOpKind.CLOSE, it) } +
-            companions.map { LayoutOp(LayoutOpKind.OPEN, it) }
+        companions.map { LayoutOp(LayoutOpKind.CLOSE, it) }
 
     /** `WindowContainer` 的 `placement` 块；找不到锚点时回退 `Placement.none()`。 */
     fun placementFor(

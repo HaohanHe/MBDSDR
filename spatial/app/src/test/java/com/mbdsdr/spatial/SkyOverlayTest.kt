@@ -67,10 +67,11 @@ class SkyModeStateMachineTest {
 
     @Test
     fun stageStyleNumbersMatchPicoContract() {
-        // 平台实测：1=Mixed，3=Progressive；两者分别对应透视叠加与沉浸星空。
+        // 官方契约：1=Mixed、2=Progressive、3=Full。
         assertEquals(1, SkyDisplayMode.PASSTHROUGH.stageStyleValue)
-        assertEquals(3, SkyDisplayMode.VR.stageStyleValue)
+        assertEquals(2, SkyDisplayMode.VR.stageStyleValue)
         assertEquals(SkyDisplayMode.PASSTHROUGH, SkyDisplayMode.fromStageStyleValue(1))
+        assertEquals(SkyDisplayMode.VR, SkyDisplayMode.fromStageStyleValue(2))
         assertEquals(SkyDisplayMode.VR, SkyDisplayMode.fromStageStyleValue(3))
         // 未知/空值使用当前演示默认：沉浸星空。
         assertEquals(SkyDisplayMode.VR, SkyDisplayMode.fromStageStyleValue(null))
@@ -91,11 +92,12 @@ class SkyModeStateMachineTest {
 class CrownImmersionTest {
 
     @Test
-    fun immersiveModeIgnoresCrown() {
-        // 星空模式是演示主画面，不能被皇冠键削到一半。
-        assertEquals(1f, immersionForMode(SkyDisplayMode.VR, null), 1e-6f)
-        assertEquals(1f, immersionForMode(SkyDisplayMode.VR, 0f), 1e-6f)
-        assertEquals(1f, immersionForMode(SkyDisplayMode.VR, 0.5f), 1e-6f)
+    fun immersiveModeFollowsCrownWithoutHidingEntities() {
+        // Progressive 下两种模式都必须尊重皇冠，否则用户拧回现实时
+        // 应用仍用不明星空盖住房间，系统级混合会被抵消。
+        assertEquals(0.78f, immersionForMode(SkyDisplayMode.VR, null), 1e-6f)
+        assertEquals(0.12f, immersionForMode(SkyDisplayMode.VR, 0f), 1e-6f)
+        assertEquals(0.5f, immersionForMode(SkyDisplayMode.VR, 0.5f), 1e-6f)
         assertEquals(1f, immersionForMode(SkyDisplayMode.VR, 1f), 1e-6f)
     }
 

@@ -16,17 +16,19 @@ enum class SkyDisplayMode(
     /** Mixed：星图以加色叠加，真实环境从星点间透出。 */
     PASSTHROUGH("passthrough", 1, "透视"),
 
-    /** Full：不透明星空，真实环境被完全遮挡。 */
-    VR("vr", 3, "纯 VR");
+    /** 星空观测：下次以 Progressive 打开，默认高沉浸；皇冠可拧回现实。 */
+    VR("vr", 2, "星空");
 
     fun toggled(): SkyDisplayMode = if (this == PASSTHROUGH) VR else PASSTHROUGH
 
     companion object {
         /**
-         * 平台容器信息里的 stageStyle：1=Mixed，3=Progressive（模拟器实测）。
-         * 两者都映射到「满星空/透视」两种体验；不直接用 SDK 枚举序号做持久化。
+         * 官方 Stage 样式：0=Automatic、1=Mixed、2=Progressive、3=Full。
+         * 2 与 3 都属于星空观测的兼容读数；下次进入统一请求 Progressive，
+         * 这样皇冠始终可用，100% 时系统等同 Full。
          */
         const val STYLE_MIXED = 1
+        const val STYLE_PROGRESSIVE = 2
         const val STYLE_FULL = 3
 
         // 演示优先：戴上头显先看到的就是整片星空（Full Space），
@@ -38,7 +40,7 @@ enum class SkyDisplayMode(
 
         fun fromStageStyleValue(value: Int?): SkyDisplayMode = when (value) {
             STYLE_MIXED -> PASSTHROUGH
-            STYLE_FULL -> VR
+            STYLE_PROGRESSIVE, STYLE_FULL -> VR
             else -> DEFAULT
         }
     }
@@ -52,8 +54,11 @@ enum class SkyDisplayMode(
  *   宿主没提供沉浸度时退回旧的 0.15。
  */
 fun immersionForMode(mode: SkyDisplayMode, stageImmersion: Float?): Float = when (mode) {
-    SkyDisplayMode.VR -> 1f
-    SkyDisplayMode.PASSTHROUGH -> stageImmersion?.coerceIn(0.12f, 1f) ?: 0.15f
+    // 两种显示模式都由系统皇冠统一驱动。VR 只决定下次 openStage 请求
+    // Progressive（100% 时视觉等同 Full），不能在应用里把皇冠值丢掉。
+    SkyDisplayMode.VR,
+    SkyDisplayMode.PASSTHROUGH -> stageImmersion?.coerceIn(0.12f, 1f)
+        ?: if (mode == SkyDisplayMode.VR) 0.78f else 0.15f
 }
 
 /**

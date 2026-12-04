@@ -68,6 +68,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -283,6 +284,8 @@ private class ObservationState {
     var sdrRuntime by mutableStateOf<SdrRuntimeStatus?>(null)
     /** 工作台实时 SDR 的最新一帧，供沉浸小窗复用；没有会话时为空。 */
     var sdrSpectrum by mutableStateOf<FloatArray>(FloatArray(0))
+    /** 跨 Stage / 窗口的只听模式；窗口里的「返回观测站」也要能恢复场景。 */
+    var sdrOnly by mutableStateOf(false)
     /** 任务窗口与天球 HUD 共享的观测任务会话；窗口开关不重置它。 */
     val task = ObservationTaskSession()
     var taskArchive by mutableStateOf<ReplayArchive?>(null)
@@ -303,6 +306,9 @@ private class ObservationState {
     /** 指向校准：stage 相对真北的偏航残差；null = 未校准。 */
     var pointingCalibration by mutableStateOf<PointingCalibration?>(null)
     var pointingCalibrationStore: PointingCalibrationStore? = null
+    /** QA only: populated by the launching Activity; never used by release UI. */
+    var qaHideGround = false
+    var qaGroundUv = false
 }
 
 private val appState = ObservationState()
@@ -395,9 +401,10 @@ fun mainApp(scope: SpatialAppScope) =
 
         // 沉浸 Full Space：整个空间即天球。显式入口；模拟器渲染未目验，真机待验。
         // Stage 内容与普通窗口一样需要 PicoTheme，否则排版/字号回退到裸 Compose。
-        // 6.3.4 起 Progressive 可用：皇冠键在 0–100 之间连续调沉浸度。
-        // 默认 100 先给满星空，往回想看房间时再拧下来。
-        Stage(id = "immersive-sky", immersion = Immersion(100, 0, 100)) {
+        // Progressive：皇冠键在 12–100 之间连续混合现实房间与观测站。
+        // 最低值不能是 0，否则系统会把 HUD、望远镜和星空一起隐藏。
+        // 默认 78 先让星空与右侧设备成为主角，往回拧仍能回到真实房间。
+        Stage(id = "immersive-sky", immersion = Immersion(default = 78, min = 12, max = 100)) {
             PicoTheme { ImmersiveRoot(state) }
         }
 
@@ -457,8 +464,8 @@ fun mainApp(scope: SpatialAppScope) =
                 SpectrumWindow(
                     state = state,
                     modifier = Modifier.windowConstraints(
-                        width = SPECTRUM_SPEC.widthDp.dp,
-                        height = SPECTRUM_SPEC.heightDp.dp,
+                        width = if (state.sdrOnly) 860.dp else SPECTRUM_SPEC.widthDp.dp,
+                        height = if (state.sdrOnly) 560.dp else SPECTRUM_SPEC.heightDp.dp,
                     ),
                 )
             }
@@ -592,8 +599,8 @@ private fun SkyWindow(
     modifier: Modifier = Modifier,
     /** 工作台窗口已经开在 Stage 之上时不再自动重开 Stage。 */
     autoEnterStage: Boolean = true,
-    /** Stage 里打开工作台时不再自动叠一个任务窗，避免遮住星空和望远镜。 */
-    autoOpenTask: Boolean = true,
+    /** 首屏不自动叠任务窗；只有旧版 2D 主窗口或明确的演示步骤才请求打开。 */
+    autoOpenTask: Boolean = false,
 ) {
     val context = LocalContext.current
     val navigator = LocalSpatialNavigator.current
@@ -1400,16 +1407,16 @@ private fun WorkbenchWindow(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.verticalGradient(listOf(UiTokens.PanelTop, UiTokens.PanelBottom)))
+            .clip(RoundedCornerShape(20.dp))
+            .background(UiTokens.Panel)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text("行空 · 控制台", style = UiType.Title, color = UiTokens.TextPrimary)
+                Text("天穹", style = UiType.Title, color = UiTokens.TextPrimary)
                 Text(
-                    "星空为主，工作台按需出现",
+                    "观测工作台",
                     style = UiType.Caption,
                     color = UiTokens.TextMuted,
                 )
@@ -1794,6 +1801,44 @@ private fun Pill(text: String, on: Boolean = false, onClick: () -> Unit) {
 /** 子窗口「听见」：只读回放共享 bundle 的频谱帧，进度与录制时刻分两处显示。 */
 @Composable
 private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifier) {
+    if (state.sdrOnly) {
+        val navigator = LocalSpatialNavigator.current
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .clip(RoundedCornerShape(20.dp))
+                .background(UiTokens.Panel)
+                .padding(24.dp),
+        ) {
+            SdrPanel(
+                gateway = state.gateway,
+                presetMhz = state.sdrPresetMhz,
+                onPresetConsumed = { state.sdrPresetMhz = null },
+                passName = state.gatewaySnapshot.nextPassName,
+                passTrack = state.gatewaySnapshot.nextPassTrack,
+                passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
+                onStatus = { state.sdrRuntime = it },
+                onSpectrum = { state.sdrSpectrum = it },
+                audioAnchor = state.spatialAudio,
+                compact = true,
+                onExitCompact = {
+                    state.sdrOnly = false
+                    navigator.closeWindowContainer(SPECTRUM_SPEC.id, SPECTRUM_SPEC.tag)
+                },
+                onOpenFullControls = {
+                    state.sdrOnly = false
+                    navigator.openWindowContainer(
+                        WindowLayout.WORKBENCH_SPEC.id,
+                        WindowLayout.WORKBENCH_SPEC.tag,
+                        Bundle().apply { putString("tab", "radio") },
+                    )
+                    navigator.closeWindowContainer(SPECTRUM_SPEC.id, SPECTRUM_SPEC.tag)
+                },
+            )
+        }
+        return
+    }
     val bundle = state.bundle
     // 加载新包会得到新实例：借此把进度复位到 0 并暂停。
     val loadKey = System.identityHashCode(bundle)
@@ -2302,6 +2347,8 @@ object AppHost {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         AppHost.stageOnly = true
         AppHost.workbenchTabExtra = intent?.getStringExtra("tab")
+        appState.qaHideGround = intent?.getBooleanExtra("hideGround", false) ?: false
+        appState.qaGroundUv = intent?.getBooleanExtra("qaGroundUv", false) ?: false
         super.onCreate(savedInstanceState)
     }
 }
@@ -2832,9 +2879,11 @@ private fun ImmersiveRoot(state: ObservationState) {
     var headReadoutOn by remember { mutableStateOf(true) }
     // 沉浸模式默认只留「星空 + 视线读数 + 准星」；控制台按需展开，避免一圈边框把视野框死。
     var hudExpanded by remember { mutableStateOf(false) }
-    // 「只听」：藏起星空/设备，只留 SDR 窗口；再点一次恢复。
-    var sdrOnly by remember { mutableStateOf(false) }
+    // 「只听」的唯一事实源在进程级：独立频谱窗口也能退出，避免两个窗口各记一份。
+    val sdrOnly = state.sdrOnly
     var headAnchorEntity by remember { mutableStateOf<Entity?>(null) }
+    var curtainPanelEntity by remember { mutableStateOf<Entity?>(null) }
+    var headPanelEntity by remember { mutableStateOf<Entity?>(null) }
     val readoutModel = remember { ImmersiveReadoutModel() }
     // 上一次平台上报的沉浸度：首次读到的是平台初始值，不等于用户拧了皇冠，
     // 不能一进来就弹一条「皇冠 100%」。
@@ -3023,6 +3072,8 @@ private fun ImmersiveRoot(state: ObservationState) {
         (context.findActivity() as? android.app.Activity)
             ?.intent?.getBooleanExtra("sdrOnly", false) ?: false
     }
+    // 注意：不要在 setSdrOnly(true) 之前预先写 state.sdrOnly=true。
+    // 否则「目标状态相同」保护会直接 return，连频谱窗口也不会打开。
     // QA：am start --ez workbench true，进星空后立刻把工作台窗口开到右手边，
     // 验证 Stage + Window 混合与 SDR 会话入口。
     val autoWorkbench = remember {
@@ -3765,7 +3816,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     curtain = (i + 1) / 6f
                     kotlinx.coroutines.delay(25)
                 }
-                sdrOnly = next
+                state.sdrOnly = next
                 holder.setSceneVisible(!next)
                 // 只看 SDR 时连观测站陈设一起收起，避免望远镜悬在纯黑里。
                 equipment.setStationVisible(!next)
@@ -3803,8 +3854,23 @@ private fun ImmersiveRoot(state: ObservationState) {
     LaunchedEffect(autoSdrOnly, skyBuilt) {
         if (autoSdrOnly && skyBuilt) setSdrOnly(true)
     }
-    LaunchedEffect(headReadoutOn, sdrOnly, headAnchorEntity) {
-        headAnchorEntity?.enabled = headReadoutOn || sdrOnly
+    LaunchedEffect(state.sdrOnly, skyBuilt) {
+        // 从独立 SDR 窗口点「返回观测站」时，Stage 不在 setSdrOnly 的协程里，
+        // 这里负责恢复场景；不重放黑场，因为窗口自己会关闭并重新露出星空。
+        if (skyBuilt) {
+            holder.setSceneVisible(!state.sdrOnly)
+            equipment.setStationVisible(!state.sdrOnly)
+        }
+    }
+    LaunchedEffect(headReadoutOn, sdrOnly, headAnchorEntity, headPanelEntity) {
+        // 只听时只保留独立 SDR 窗口；舞台头锚 HUD 整条停用，避免重复和空底板。
+        headAnchorEntity?.enabled = headReadoutOn && !sdrOnly
+        headPanelEntity?.enabled = !sdrOnly
+    }
+    LaunchedEffect(curtain, curtainPanelEntity) {
+        // 透明度为 0 并不等于系统 AttachmentPanel 的材质底板消失；
+        // 巨大黑场面板会在视野下方留下圆角边缘。仅转场时启用实体。
+        curtainPanelEntity?.enabled = curtain > 0.001f
     }
     LaunchedEffect(sdrOnly, starCardEntity, pointNameplateEntity) {
         if (sdrOnly) {
@@ -3816,7 +3882,7 @@ private fun ImmersiveRoot(state: ObservationState) {
     // 面板收在有限角度内：跟随视线的读数只占下方一条，不铺满 FOV。
     // PICO 设计规范：12sp 只是最小可读字号；沉浸 HUD 要比平面窗口更大。
     // 600dp 宽保证正文可读；190dp 高只放目标、状态与一行提示，不留空白底板。
-    val headPanelSize = panelSize(600.dp, if (sdrOnly) 76.dp else 190.dp)
+    val headPanelSize = panelSize(820.dp, if (sdrOnly) 96.dp else 154.dp)
     val starPanelSize = panelSize(300.dp, 220.dp)
     // 「指给旁边的人看」名牌沿用 point2 的紧凑尺寸，与上面两块各自独立。
     val pointPanelSize = panelSize(300.dp, 190.dp)
@@ -3852,8 +3918,17 @@ private fun ImmersiveRoot(state: ObservationState) {
                     PicoTheme { ImmersivePointNameplate(pointNameplateModel) }
                 }
                 AttachmentPanel(4, statusPanelSize) {
-                    PicoTheme {
-                        Text("观测站\n$stationStatus", style = UiType.Body, color = UiTokens.TextPrimary)
+                    // 世界锚点未恢复时不显示一块空面板；站址/追踪状态
+                    // 在工作台「系统」页查看，避免首屏出现无内容的大圆角底板。
+                    if (stationStatus.startsWith("观测站：已加载")) {
+                        PicoTheme {
+                            Text(
+                                "观测站已锚定",
+                                style = UiType.Body,
+                                color = UiTokens.TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 // 视线准星：相机锚定的一颗小点，头转到哪都在正中。
@@ -3875,7 +3950,12 @@ private fun ImmersiveRoot(state: ObservationState) {
             },
             initial = { content, attachment ->
             try {
-                holder.build(content, EquipmentLayout.stationGroundGlows())
+                holder.build(
+                    content,
+                    EquipmentLayout.stationGroundGlows(),
+                    qaHideGround = state.qaHideGround,
+                    qaGroundUv = state.qaGroundUv,
+                )
             } catch (e: Exception) {
                 android.util.Log.e("MBDSDR", "沉浸场景构建失败", e)
             }
@@ -3891,6 +3971,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                         position = Vector3(0f, -0.44f, -1.05f)
                     })
                     anchor.addChild(panel)
+                    headPanelEntity = panel
+                    panel.enabled = !sdrOnly
                 }
                 attachment.entity(5)?.let { dot ->
                     dot.components.set(TransformComponent().apply {
@@ -3903,6 +3985,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                         position = Vector3(0f, 0f, -0.75f)
                     })
                     anchor.addChild(shade)
+                    curtainPanelEntity = shade
+                    shade.enabled = curtain > 0.001f
                 }
                 content.addEntity(anchor)
                 headAnchorEntity = anchor
@@ -4038,33 +4122,8 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
         }
 
-        // 默认只留一条极简读数；展开后才是完整控制台，避免「套一个窗口」的观感。
-        if (!hudExpanded) {
-            Row(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = 18.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(UiTokens.PanelDock)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                StatusChip(
-                    text = "视线 ${Math.round(effectiveAz)}° / ${Math.round(effectiveAlt)}°",
-                    tone = UiTokens.Selected,
-                )
-                Text(
-                    text = aimLabel,
-                    style = UiType.Body,
-                    color = UiTokens.TextPrimary,
-                )
-                StatusChip(
-                    text = if (gateway.paired) "实时链路" else "离线 · 本地缓存",
-                    tone = if (gateway.paired) UiTokens.Success else UiTokens.Honest,
-                )
-                ActionChip(text = "控制", onClick = { hudExpanded = true })
-            }
-        }
+        // 旧的屏幕底部视线坞与相机 HUD 重复，且在 Stage 截图中出现底板残留。
+        // 默认不绘制；高级控制台仅在 QA/显式状态 hudExpanded=true 时展开。
 
         // 锁定后详情卡跟着锁定目标走，不再被手上的晃动带跑。
         // 按钮收进跟随视线中心的浮层：不再贴在台面最下边缘，避免低头/走位后
@@ -4724,9 +4783,9 @@ private fun HudPill(
     val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (pressed) UiTokens.SelectedTrack else Color.Transparent)
+            .defaultMinSize(minWidth = 76.dp, minHeight = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (pressed) UiTokens.SelectedPressed else UiTokens.NeutralTrack)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -4734,7 +4793,12 @@ private fun HudPill(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        StatusChip(text = text, tone = tone)
+        Text(
+            text = text,
+            style = UiType.Body,
+            color = tone,
+            maxLines = 1,
+        )
     }
 }
 
@@ -4800,12 +4864,13 @@ private fun ImmersiveHeadReadout(
         Triple(sunAlt, moonAlt, SolarSystem.moonPhase(nowUnix))
     }
     Column(
-        modifier = Modifier.fillMaxSize()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.verticalGradient(listOf(UiTokens.PanelTop, UiTokens.PanelBottom)))
-            .border(1.dp, UiTokens.Hairline, RoundedCornerShape(16.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.fillMaxWidth()
+            .wrapContentHeight()
+            .clip(RoundedCornerShape(20.dp))
+            .background(UiTokens.Panel)
+            .border(1.dp, UiTokens.Hairline, RoundedCornerShape(20.dp))
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -4813,7 +4878,7 @@ private fun ImmersiveHeadReadout(
         ) {
             Text(
                 text = model.aimLabel,
-                style = UiType.Headline,
+                style = UiType.Title,
                 color = UiTokens.TextPrimary,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
@@ -4843,13 +4908,13 @@ private fun ImmersiveHeadReadout(
             )
         }
         Text(
-            // 月亮后面跟两个数字（高度、亮面）很容易被读成一个数，补上「亮」字。
-            text = model.siteName + " · 太阳 " + Math.round(sunAlt) + "° · 月亮 " +
-                Math.round(moonAlt) + "° · " +
-                Math.round(moonPhase.illumination * 100) + "% 亮" +
-                " · SDR " + model.sdrLine.removePrefix("SDR："),
-            style = UiType.Caption,
-            color = UiTokens.TextTertiary,
+            // 首屏只保留地点、月色和接收状态；轨道、增益、网关等技术细节
+            // 进工作台查看，避免把 HUD 写成一行调试日志。
+            text = model.siteName + "   ·   月 " + Math.round(moonAlt) + "° / " +
+                Math.round(moonPhase.illumination * 100) + "%   ·   " +
+                model.sdrLine.removePrefix("SDR："),
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
             maxLines = 1,
         )
         // 皇冠是平台级控制（Progressive 样式），两种模式下都能拧；
@@ -4878,14 +4943,26 @@ private fun ImmersiveHeadReadout(
             Text(text = it, style = UiType.Micro, color = UiTokens.Honest, maxLines = 2)
         }
         val currentLock = model.lock
+        var showGestureHint by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) {
+            delay(12_000)
+            showGestureHint = false
+        }
         if (currentLock == null) {
+            // 错误/目标提示优先；普通手势教学只在首次进入时短暂出现，
+            // 不让一条常驻说明把观测 HUD 撑成三行调试面板。
             model.targetHint?.let {
                 NoticeLine(text = it, tone = UiTokens.Honest)
-            } ?: Text(
-                text = stringResource(R.string.hud_lock_hint),
-                style = UiType.Micro,
-                color = UiTokens.TextMuted,
-            )
+            } ?: if (showGestureHint) {
+                Text(
+                    text = stringResource(R.string.hud_lock_hint),
+                    style = UiType.Micro,
+                    color = UiTokens.TextMuted,
+                    maxLines = 1,
+                )
+            } else {
+                Spacer(Modifier.height(0.dp))
+            }
         } else {
             val pos = lockAltAz(currentLock, nowUnix, model.lat, model.lon)
             val detail = when {

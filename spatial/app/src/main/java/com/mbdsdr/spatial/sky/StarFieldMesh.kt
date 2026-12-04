@@ -215,8 +215,10 @@ object StarFieldMesh {
             val warm = p.getDouble(4)
             val cd = cos(dec)
             val radius = (SKY_RADIUS * tan(Math.toRadians(radiusDeg))).toFloat()
-            // 加色叠加时上万个光斑会累积；单块亮度压得很低，只保留层次。
-            val lum = (0.016 * intensity).coerceIn(0.003, 0.04)
+            // 加色叠加时上万个光斑会累积；单块亮度压低，只保留柔和层次。
+            // 0.024 是模拟器实截后从 0.016 小幅上调：要在余光里看见星河，
+            // 但不能变成一条盖住暗星的白雾。
+            val lum = (0.024 * intensity).coerceIn(0.004, 0.055)
             val cr = 0.68 + 0.32 * warm
             val cg = 0.78 + 0.08 * warm
             val cb = 1.00 - 0.16 * warm

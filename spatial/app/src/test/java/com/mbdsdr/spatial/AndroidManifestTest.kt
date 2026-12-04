@@ -42,7 +42,7 @@ class AndroidManifestTest {
 
         var activityLauncher: String? = null
         var stageId: String? = null
-        var stageStyle: String? = null
+        val stageMeta = mutableListOf<Map<String, String>>()
         var workbenchDeclared = false
         for (i in 0 until activities.length) {
             val activity = activities.item(i)
@@ -66,8 +66,14 @@ class AndroidManifestTest {
                     when (meta.getAttribute("android:name")) {
                         "pico.spatial.stage.id" ->
                             stageId = meta.getAttribute("android:value")
-                        "pico.spatial.stage.style" ->
-                            stageStyle = meta.getAttribute("android:value")
+                        "pico.spatial.stage.style",
+                        "pico.spatial.stage.immersion",
+                        "pico.spatial.stage.immersion_min",
+                        "pico.spatial.stage.immersion_max" -> stageMeta += mapOf(
+                            "activity" to (name ?: ""),
+                            "name" to meta.getAttribute("android:name"),
+                            "value" to meta.getAttribute("android:value"),
+                        )
                     }
                 }
             }
@@ -78,8 +84,21 @@ class AndroidManifestTest {
         assertEquals(null, activityLauncher)
         assertTrue("工作台仍须声明，供 HUD 显式打开", workbenchDeclared)
         assertEquals("immersive-sky", stageId)
-        // 平台实测 3=Progressive：默认保留现实，沉浸度由皇冠键连续调节。
-        assertEquals("3", stageStyle)
+        // 官方契约：2=Progressive；3=Full。默认 Stage 若声明为 Full，
+        // 后续 openStage 无法热改样式，皇冠的现实/星空混合会失效。
+        val immersiveActivities = setOf(".ImmersiveActivity", ".LaunchActivity")
+        for (activityName in immersiveActivities) {
+            val meta = stageMeta.filter { it["activity"] == activityName }
+            fun value(name: String): String =
+                requireNotNull(meta.single { it["name"] == name }["value"])
+            assertEquals("$activityName 必须为 Progressive", "2", value("pico.spatial.stage.style"))
+            val default = value("pico.spatial.stage.immersion").toInt()
+            val min = value("pico.spatial.stage.immersion_min").toInt()
+            val max = value("pico.spatial.stage.immersion_max").toInt()
+            assertTrue("最低沉浸度不能为 0，否则虚拟实体全部消失", min > 0)
+            assertTrue("默认值必须落在皇冠可调范围内", default in min..max)
+            assertEquals(100, max)
+        }
 
         // 唯一启动入口是直通沉浸 Stage 的 alias，戴上去就是 360° 天球。
         val aliases = document.getElementsByTagName("activity-alias")

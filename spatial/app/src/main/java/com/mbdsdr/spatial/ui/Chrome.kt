@@ -74,20 +74,18 @@ fun NightGlassBackdrop(modifier: Modifier = Modifier) {
     }
 }
 
-/** 夜航玻璃卡：不透明渐变底 + 顶部一条极细高光，替代白玻璃材质底。 */
+/** 夜航面板：统一实色深空底，不再叠多层渐变玻璃。 */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
-    radius: Int = 22,
-    padding: Int = 18,
+    radius: Int = 16,
+    padding: Int = 20,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(radius.dp))
-            .background(Brush.verticalGradient(
-                listOf(UiTokens.PanelTop, UiTokens.PanelBottom),
-            ))
+            .background(UiTokens.Panel)
             .padding(padding.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
@@ -117,7 +115,7 @@ fun PanelHeader(
     }
 }
 
-/** 小节标题：左侧一条短竖线，右侧可放操作。 */
+/** 小节标题：只靠字号与字重建立层级，不加装饰竖条。 */
 @Composable
 fun SectionTitle(
     text: String,
@@ -129,13 +127,6 @@ fun SectionTitle(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            Modifier
-                .width(2.dp)
-                .height(12.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(UiTokens.Selected),
-        )
         Text(text = text, style = UiType.Value, color = UiTokens.TextPrimary)
         Box(Modifier.weight(1f))
         trailing()
@@ -149,9 +140,7 @@ fun Hairline(modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(Brush.horizontalGradient(
-                listOf(Color.Transparent, UiTokens.HairlineStrong, Color.Transparent),
-            )),
+            .background(UiTokens.Hairline),
     )
 }
 
@@ -200,7 +189,7 @@ fun ActionChip(
     }
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 56.dp, minHeight = 52.dp)
+            .defaultMinSize(minWidth = 64.dp, minHeight = 56.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(background)
             .clickable(

@@ -36,7 +36,7 @@ class WindowLayoutTest {
     fun workbenchIsACompactStageAnchoredControlPanel() {
         val spec = WindowLayout.WORKBENCH_SPEC
 
-        assertEquals(960 to 560, spec.widthDp to spec.heightDp)
+        assertEquals(820 to 500, spec.widthDp to spec.heightDp)
         assertEquals("immersive-sky", spec.anchorId)
         // 工作台意图偏左，把右侧留给望远镜；6.2.8 实测仍居中落位。
         assertEquals(LayoutSide.LEFT, spec.side)
@@ -74,16 +74,12 @@ class WindowLayoutTest {
     }
 
     @Test
-    fun resetPlanClosesAllCompanionsBeforeOpeningAny() {
+    fun resetPlanClosesCompanionsWithoutReopeningWallOfWindows() {
         val plan = WindowLayout.resetPlan()
 
-        assertEquals(companions.size * 2, plan.size)
-        val closes = plan.take(companions.size)
-        val opens = plan.drop(companions.size)
-        assertTrue(closes.all { it.kind == LayoutOpKind.CLOSE })
-        assertTrue(opens.all { it.kind == LayoutOpKind.OPEN })
-        assertEquals(companions.map { it.id }, closes.map { it.spec.id })
-        assertEquals(companions.map { it.id }, opens.map { it.spec.id })
+        assertEquals(companions.size, plan.size)
+        assertTrue(plan.all { it.kind == LayoutOpKind.CLOSE })
+        assertEquals(companions.map { it.id }, plan.map { it.spec.id })
     }
 
     @Test
