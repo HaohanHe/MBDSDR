@@ -6500,7 +6500,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 continue
             pos = QPointF(px, py)
             mag = float(selection.effective_magnitude[index])
-            r_star, bright, _bloom = self._star_visual(
+            r_star, bright, _bloom, _alpha = self._star_visual(
                 mag, selection.magnitude_limit, int(self._bortle))
             if r_star <= 0:
                 continue
@@ -9327,7 +9327,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                             f"长轴方向 {format_angle_deg(pa, digits)}（目录）")
                 if mag is None:
                     bits.append("星等未知")
-                elif entry.magnitude_band:
+                elif getattr(entry, "magnitude_band", ""):
                     bits.append(f"星等波段 {entry.magnitude_band}")
                 bits.append("公开星表数据")
                 info["desc"] = " · ".join(bits)

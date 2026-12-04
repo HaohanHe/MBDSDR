@@ -417,7 +417,8 @@ def test_milkyway_layer_paints_real_texture():
     v = _new_view(160)
     try:
         v.set_layer("milkyway", True)
-        img = QImage(160, 160, QImage.Format_ARGB32)
+        # RFSkyView 的最小尺寸为 400×376；绘制与投影都按该实际尺寸。
+        img = QImage(v.width(), v.height(), QImage.Format_ARGB32)
         img.fill(QColor(0, 0, 0))
         p = QPainter(img)
         try:
