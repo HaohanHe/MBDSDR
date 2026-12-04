@@ -131,6 +131,7 @@
   "asrtu_1": {
     "display_name": "ASRTU-1 (AO-123 / RS64S) 阿斯图友谊号",
     "norad_name": "ASRTU-1",
+    "norad_cat_id": 61781,
     "tle_aliases": ["AO-123", "RS64S", "ASRTU 1", "阿斯图友谊号"],
     "culture": "中俄高校联合研制的业余卫星：V/U 转发器与 BPSK 遥测同星共存。",
     "links": [

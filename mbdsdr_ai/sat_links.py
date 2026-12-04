@@ -398,7 +398,10 @@ def find_tuning_options(sat_name: str) -> Optional[Dict[str, Any]]:
         return None
     for name in list_link_sats():
         entry = load_sat_link(name)
-        candidates = [entry.get("norad_name", "")]
+        # 目录键 / 显示名 / NORAD 名 / 别名都要能命中：用户说 "SO-50" 或
+        # "SO-50 (SAUDISAT 1C)" 都应落到同一条档案，不能只认其一。
+        candidates = [name, entry.get("display_name", ""),
+                      entry.get("norad_name", "")]
         candidates.extend(entry.get("tle_aliases", []))
         if any(_norm_name(c) == needle for c in candidates if c):
             links = [l for l in entry.get("links", [])

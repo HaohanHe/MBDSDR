@@ -55,14 +55,21 @@ def _start_unix(explicit: Optional[float]) -> Tuple[Optional[float], str, List[D
 
 
 def _tle(norad: Optional[int], labels: List[str], line1: Optional[str],
-         line2: Optional[str]) -> Tuple[Optional[Tuple[str, str]], Dict[str, Any], List[Dict[str, str]]]:
+         line2: Optional[str], needs_tle: Any = None
+         ) -> Tuple[Optional[Tuple[str, str]], Dict[str, Any], List[Dict[str, str]]]:
     if line1 or line2:
         if not line1 or not line2:
             return None, {"source": "explicit", "status": "invalid"}, [
                 _blocker("bad_param", "tle_line1 与 tle_line2 必须同时提供")]
         return (str(line1), str(line2)), {"source": "explicit", "status": "provided"}, []
     if norad is None:
-        return None, {"source": "none", "status": "not_required"}, []
+        if needs_tle is False:
+            return None, {"source": "none", "status": "not_required"}, []
+        # 缺 NORAD 的 LEO 星：不能声称「不需要 TLE」，也不能猜轨道；如实阻断。
+        return None, {"source": "none", "status": "unavailable"}, [
+            _blocker("tle_unavailable",
+                     "档案没有 NORAD 编号，无法离线预测过境；请先补充真实 TLE，"
+                     "计划不会联网猜取")]
     try:
         rec = orbit.fetch_tle_record(int(norad), allow_network=False)
     except Exception:
@@ -322,7 +329,8 @@ def build_reception_plan(satellite_name: str, *, observer_lat: Optional[float] =
                     "network_used": False}
         tle_blockers = []
     else:
-        tle_lines, tle_info, tle_blockers = _tle(norad, labels, tle_line1, tle_line2)
+        tle_lines, tle_info, tle_blockers = _tle(
+            norad, labels, tle_line1, tle_line2, needs_tle)
     blockers.extend(tle_blockers)
     pass_info, pass_warnings = _pass(tle_lines, fix, trusted, start, hours, min_alt, needs_tle)
     warnings.extend(pass_warnings)
