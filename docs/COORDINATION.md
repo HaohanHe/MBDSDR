@@ -16428,3 +16428,12 @@ Windows PnP 只见蓝牙 COM6/COM7，未见 RTL-SDR 或已识别的 GNSS 串口�
 
 **待决**：推送 `local-merge-20261204` 与主工作区 410 个在途文件的合并均需用户明确
 同意；PICO 真机、SDR 实采、GNSS 有效定位仍未验收。
+
+**接管审计（2026-12-05 00:34）**：`docs/COORDINATION.md` 原 claim 持有者为
+`HungerG/history-redaction`，TTL 30 分钟，最后心跳 2026-11-30 11:12:42，已过期
+约 109 小时。首次 takeover 被“文件有在途改动”拒绝；逐行核对该 diff 仅为本会话
+刚追加的 7 条 §6.1 登记后，将完整文件备份到仓库外
+`D:\mbdsdr\.locks\COORDINATION.before-takeover-20261205.md`，仅临时撤出这 7 行，
+确认相对 HEAD 干净后 takeover 成功，再由 `append_coordination_row.py` 重新追加。
+未修改、删除或覆盖原持有者的任何历史段落；审计日志
+`D:\mbdsdr\.locks\claim_takeovers.log`。该接管随提交 `601d2a97` 的协调行可复核。
