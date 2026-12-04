@@ -2,6 +2,7 @@
 """卫星接收计划：从逐星档案生成可执行步骤，不碰硬件、不猜参数。"""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -161,3 +162,63 @@ def test_mcp_surface_domain_and_read_only_flag():
     assert "satellite_receive_plan" in tools
     assert tools["satellite_receive_plan"]["write"] is False
 
+
+
+# ---------------------------------------------------------------- 全目录覆盖
+# 云端 2026-12 改了逐星档案（QO-100 改 usb/raw + LNB，新增 ASRTU-1/静安梦想星）。
+# 这里对**每一条链路**跑一遍计划，钉死「换星只换配置」：新增星/新模式若没有
+# 接收器映射，本测试立刻红，不再只靠 QO-100 一个样本。
+_CATALOG = json.loads(
+    (Path(__file__).resolve().parents[1] / "data" / "sat_links.json").read_text("utf-8"))
+
+#: mode → 接收机解调方式（与 _receiver_decoder 的登记表一致）。
+_MODE_DEMOD = {
+    "apt": "WFM", "lrpt": "IQ", "nfm": "NFM", "fm": "FM",
+    "bpsk": "IQ", "packet": "IQ", "usb": "USB", "raw": "IQ", "cw": "USB",
+}
+
+
+def _catalog_cases():
+    for key, entry in _CATALOG.items():
+        if key.startswith("_"):
+            continue
+        name = entry.get("norad_name") or entry.get("display_name") or key
+        seen = set()
+        for link in entry.get("links") or []:
+            mode = str(link.get("mode") or "").lower()
+            if not mode or mode in seen:
+                continue
+            seen.add(mode)
+            yield key, name, mode, link
+
+
+@pytest.mark.parametrize("key,name,mode,link", list(_catalog_cases()),
+                         ids=lambda v: str(v) if isinstance(v, str) else "")
+def test_every_catalog_link_gets_a_receiver_mapping(key, name, mode, link):
+    plan = build_reception_plan(name, start_unix=START, hours_ahead=24.0,
+                                min_elevation_deg=5.0, link_mode=mode, **STATION)
+    assert plan["downlink"] is not None, (key, mode, plan["blockers"])
+    assert plan["receiver"]["demod_mode"] is not None, (key, mode)
+    codes = {b["code"] for b in plan["blockers"]}
+    if key == "qo_100":
+        # GEO 线性转发器：载波中心不是唯一信号，必须显式阻断。
+        assert plan["receiver"]["demod_mode"] == "IQ"
+        assert "carrier_parameters_required" in codes
+        assert plan["decoder"] is None
+        return
+    assert plan["receiver"]["demod_mode"] == _MODE_DEMOD[mode], (key, mode)
+    if mode in ("apt", "lrpt"):
+        assert plan["decoder"] and plan["decoder"]["tool"]
+    elif mode in ("bpsk", "packet", "raw"):
+        assert plan["decoder"]["tool"] == "sdr_analyze_recording"
+    elif mode in ("nfm", "fm", "usb", "cw"):
+        assert plan["decoder"] is None
+
+
+@pytest.mark.parametrize("key,name,mode,link", list(_catalog_cases()),
+                         ids=lambda v: str(v) if isinstance(v, str) else "")
+def test_every_catalog_link_is_frequency_identifiable(key, name, mode, link):
+    from mbdsdr_ai import sat_links as SL
+
+    hits = SL.identify_by_freq(float(link["freq_hz"]), tolerance_hz=1_000.0)
+    assert any(h["_link_name"] == key for h in hits), (key, mode, link["freq_hz"])

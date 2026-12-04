@@ -155,6 +155,25 @@ def _receiver_decoder(downlink: Optional[Dict[str, Any]],
                     "carrier_parameters_required",
                     "QO-100 没有统一帧布局/符号率/FEC/MODCOD；请先确定实际载波，"
                     "不能把转发器中心频率当唯一载波")])
+    if mode == "usb":
+        # 线性转发器（SSB/CW）：只保留真实音频，不猜载波中心、不假装能自动解码。
+        return ({"demod_mode": "USB", "sample_rate_hz": 48000,
+                 "bandwidth_hz": int(downlink.get("bandwidth_hz") or 2700),
+                 "note": "线性转发器 SSB：载波中心随实际业务/多普勒漂移，需人工跟调；"
+                         "保留真实音频，不做假解码"},
+                None, [])
+    if mode == "cw":
+        return ({"demod_mode": "USB", "sample_rate_hz": 48000,
+                 "bandwidth_hz": 500,
+                 "note": "CW 信标/遥测：需人工对准载波；保留真实音频，不解码内容"},
+                None, [])
+    if mode == "raw":
+        return ({"demod_mode": "IQ", "sample_rate_hz": None,
+                 "bandwidth_hz": downlink.get("bandwidth_hz"),
+                 "note": "原始/宽带链路（DATV 等）：当前没有对应解码器，"
+                         "按实际前端录 IQ 后再分析，不编造符号率/FEC"},
+                {"tool": "sdr_analyze_recording",
+                 "params": {"input_path": "{{recording.path}}"}}, [])
     if mode == "sstv":
         return ({"demod_mode": "USB", "sample_rate_hz": 48000,
                  "bandwidth_hz": 3000, "note": "SSTV 音频"},
