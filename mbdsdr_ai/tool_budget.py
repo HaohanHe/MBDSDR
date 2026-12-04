@@ -141,6 +141,17 @@ def _query_profile(request: str) -> Tuple[set, set]:
         if any(t in text for t in terms):
             keywords.update(k.lower() for k in kws)
             categories.update(cats)
+    # 「卫星云图/假彩色」是图像语境，不是过境/TLE/多普勒请求。卫星通用规则
+    # 会同时加入这些轨道词，使大量 pass/orbit 工具靠名称命中占满 schema
+    # 预算，反而挤掉 falsecolor/apt 等真正的图像工具。仅在没有明确过境、
+    # 轨道、星历或多普勒意图时抑制这组词；显式提问这些内容时仍全部保留。
+    if "云图" in text and not any(
+            term in text for term in ("过境", "轨道", "星历", "多普勒", "tle", "doppler")):
+        keywords.difference_update({
+            "satellite", "orbit", "pass", "tle", "doppler", "sky",
+            "卫星", "轨道", "过境", "多普勒", "天空", "星历",
+        })
+        keywords.update({"云图", "假彩色", "伪彩色", "falsecolor", "false colour"})
     return keywords, categories
 
 
@@ -168,8 +179,12 @@ def _name_hits(definition: Dict[str, Any], keywords: set) -> int:
     「名称 0 命中、仅描述 + 类目」的工具也会拿到 8 分，与真相关工具同档；
     只看总分会把这类弱证据工具和强证据混在一起排，预算先被弱证据占满。
     """
+    return len(_matched_name_keywords(definition, keywords))
+
+
+def _matched_name_keywords(definition: Dict[str, Any], keywords: set) -> List[str]:
     name = ((definition.get("function", {}) or {}).get("name") or "").lower()
-    return sum(1 for kw in keywords if kw in name)
+    return [kw for kw in keywords if kw in name]
 
 
 @dataclass
@@ -239,7 +254,8 @@ def select_tools(definitions: Sequence[Dict[str, Any]], request: str,
 
     core_defs = [d for s, _, d in scored
                  if ((d.get("function") or {}).get("name") or "") in core]
-    others = [(s, i, d, _name_hits(d, keywords)) for s, i, d in scored
+    others = [(s, i, d, _name_hits(d, keywords))
+              for s, i, d in scored
               if ((d.get("function") or {}).get("name") or "") not in core]
     # 两轮分层（跨层不变式，改动前请先读模块顶部的 CATEGORY_WEIGHT 注释）：
     #   第一轮 = 工具名命中请求关键词（强证据）；第二轮 = 名称 0 命中、只靠

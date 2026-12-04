@@ -210,6 +210,10 @@ ts.call_tool("read_spectrum", {"nfft": 256})
 | `get_scan_results` | `handle` | 获取扫描活动段结果。 |
 | `get_service_status` | — | 远程/Web 服务状态。 |
 | `get_status` | — | 完整系统状态。 |
+| `headset_command_history` | — | 读取脱敏头显命令生命周期审计；不包含 token、参数、result 或原始错误。 |
+| `headset_command_status` | `command_id` | 读取头显命令的队列/派发/回执状态；不包含参数、result 或原始错误。 |
+| `headset_latest_pointing` | — | 读取头显最近一次「一指」指向结果（目标、方位/高度、站址、捕获时刻）；只读；结果可能已过期，响应里的 fresh/age_s 必须如实转述。 |
+| `headset_send_command` | `action` | 向已配对 PICO 头显提交固定契约命令并返回 command_id；写操作需外部确认。提交不代表头显已执行，用 headset_command_status 查询回执。 |
 | `is_connected` | — | 是否已连接后端。 |
 | `learn_noise_floor` | — | 用当前音频学习噪声底。 |
 | `list_audio_outputs` | — | 枚举音频输出设备。 |
@@ -222,6 +226,13 @@ ts.call_tool("read_spectrum", {"nfft": 256})
 | `mcp_client_connect` | `name` | 连接一个外部 MCP server（name 取 ~/.mbdsdr/mcp_servers.json 的注册名，可经 MBDSDR_MCP_SERVERS 覆盖路径）。会起 stdio 子进程或发 streamable_http 请求 -> 写工具走外部确认 token 门；单客户端纪律：已连接的 server 再次 connect 先断后连（replaced_existing）。 |
 | `mcp_client_disconnect` | `name` | 断开一个外部 MCP server（杀 stdio 子进程 / 关 HTTP 会话；幂等，未连接也返回成功）。写工具走外部确认 token 门。 |
 | `mcp_client_list` | — | 列出外部 MCP 客户端管理状态：每个已注册 server 的连接状态（connected/failed/disconnected）与 serverInfo/最近错误。只读——不起子进程、不发网络请求。 |
+| `observation_decode_product` | — | 从真实音频解码 APT/SSTV 产品。 |
+| `observation_identify_target` | — | 识别观测目标并建立会话。 |
+| `observation_point_target` | — | 云台指向已识别目标。 |
+| `observation_tune_and_record` | `output_path` | 调谐 SDR 并有界录制 IQ/音频。 |
+| `phone_capture_fetch` | `frame_id` | 按 frame_id 取回手机相机原图并落盘，校验长度与 sha256 后返回路径；写文件需外部确认。 |
+| `phone_capture_list` | — | 列出 DeviceGateway 内存中最新的手机相机帧元数据；只读，不含图像字节。 |
+| `phone_sensor_snapshot` | — | 读取已配对手机经 DeviceGateway 上报的最新 IMU/姿态快照（新鲜度、校准边界、置信度说明）；只读，不返回原始传感器数组。 |
 | `question_status` | — | 查询问答状态：给 question_id 查单条；不给则列出全部未决问题与已答计数。会话内存态——服务重启后 pending 全部丢失（信封如实标注）。 |
 | `read_audio` | `n` | 读 n 个解调后音频样本。 |
 | `read_iq` | `n` | 读 n 个复基带样本（complex64，转 list）。 |
@@ -232,6 +243,7 @@ ts.call_tool("read_spectrum", {"nfft": 256})
 | `sat_link_identify` | `freq_hz` | 频率反查：频谱上观察到的频率 -> ±容差内所有已知卫星下行频点，回答「这条竖线是谁」。无命中如实返回空列表。只读纯数据。 |
 | `sat_link_list` | — | 列出链路目录全部星名（知名卫星下行频点表：点星即听的数据底座）。只读纯数据。 |
 | `sat_link_tuning` | `norad_name` | 按 TLE 星名取收听建议（norad_name 对齐轨道工具卫星名）：第一条下行频点与星性注记。目录没有就如实说没有。只读纯数据。 |
+| `sat_pass_capture` | `satellite`, `aos_unix`, `los_unix` | 生成卫星过境捕获纯计划：目录频点、AOS/LOS、多普勒会话与产物路径。只读规划，不触达硬件；执行请用 Agent 侧同名工具的 action=run。 |
 | `satellite_receive_plan` | `satellite_name` | 为选中卫星生成只读接收计划：逐星档案选下行/模式，结合站址、时基与真实 TLE 预测过境，给出指向→跟踪→录制→解码步骤。多链路必须显式 link_mode；QO-100 不猜载波；缺站址/时基/TLE 返回 blockers。不联网、不碰硬件、不授予发射授权。 |
 | `set_anr_enabled` | `enabled` | 开关自适应降噪。 |
 | `set_anr_strength` | `level` | 设置降噪强度 0-10。 |

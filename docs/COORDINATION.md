@@ -3535,6 +3535,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_write_tool_grading.py` | 多机线/42（全量测试分诊与契约回归修复） | 2026-12-05 05:36 | 本笔 |
 | `tests/test_geodesy_ecef_lla.py` | 多机线/42（全量测试分诊：校准跨椭球已知向量阈值） | 2026-12-05 05:36 | 本笔 |
 | `tests/test_proper_motion.py` | 多机线/42（全量测试分诊：按原始 float32 星表输入重算） | 2026-12-05 05:36 | 本笔 |
+| `mbdsdr_ai/tool_budget.py` | 多机线/42（云图意图抑制泛化轨道词，40/40 语料通过） | 2026-12-05 05:50 | 本笔 |
+| `tests/test_ai_tool_budget.py` | 多机线/42（补云图/混合意图边界） | 2026-12-05 05:50 | 本笔 |
+| `docs/mcp_tools.md` | 多机线/42（生成器更新 97 工具清单） | 2026-12-05 05:50 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

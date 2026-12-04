@@ -114,6 +114,17 @@ def test_relevant_kept_and_trap_excluded():
     assert "workflow_execute" not in sel.kept_names
 
 
+def test_cloud_image_intent_does_not_imply_pass_prediction():
+    image_kw, _ = tool_budget._query_profile("把这张卫星云图做成假彩色")
+    assert "falsecolor" in image_kw
+    assert "pass" not in image_kw
+    assert "tle" not in image_kw
+
+    mixed_kw, _ = tool_budget._query_profile("这张卫星云图对应的卫星何时过境")
+    assert "pass" in mixed_kw
+    assert "satellite" in mixed_kw
+
+
 def test_empty_request_gets_fallback_tools():
     defs = [_def("list_tools")] + [_def(f"tool_{i}") for i in range(20)]
     sel = select_tools(defs, "", budget_tokens=2000)

@@ -174,9 +174,19 @@ def _probe_client_cancel(manager) -> dict:
     """真实流式客户端取消探针；只读文本，不调用工具。"""
     partial = ""
     done_seen = False
+    closed = False
     stream = manager.chat_stream(
         messages=[{"role": "user", "content": "写一段关于夜空的短文。"}],
         tools=None, tool_choice="auto")
+
+    def _close_once():
+        nonlocal closed
+        if not closed:
+            closed = True
+            close = getattr(stream, "close", None)
+            if close:
+                close()
+
     try:
         for event in stream:
             if event.get("done"):
@@ -185,12 +195,10 @@ def _probe_client_cancel(manager) -> dict:
             delta = event.get("delta")
             if delta:
                 partial += str(delta)
-                stream.close()
+                _close_once()
                 break
     finally:
-        close = getattr(stream, "close", None)
-        if close:
-            close()
+        _close_once()
     return {
         "client_cancelled": bool(partial and not done_seen),
         "partial_chars": len(partial),

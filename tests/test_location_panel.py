@@ -60,9 +60,12 @@ def test_offline_provider_search_order_and_nearest(tmp_path):
     ok, _ = prov.available()
     assert ok is True
 
-    # 精确命中排在包含匹配之前
-    hits = prov.search("示例")
+    # 完整查询的精确命中排在包含匹配之前；查询「示例」时三者都是前缀
+    # 匹配，按人口降序应为 C，不能把部分匹配误称为精确匹配。
+    hits = prov.search("示例城市")
     assert [h.name for h in hits][0] == "示例城市"
+    partial = prov.search("示例")
+    assert [h.name for h in partial] == ["示例城市C", "示例城市B", "示例城市"]
     # 完全匹配只有一条
     assert [h.name for h in prov.search("示例城市C")] == ["示例城市C"]
     assert prov.search("") == []
