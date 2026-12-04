@@ -146,9 +146,9 @@ class _CalibrationAimPainter extends CustomPainter {
       oldDelegate.pitchDeg != pitchDeg;
 }
 
-List<List<CalibrationTarget>> calibrationTargetPairs(
+/// 可校准亮星：V≤3.0 且当前仰角 ≥20°，按星等升序（同星等按 HIP 稳定排序）。
+List<({SkyStar star, AzAlt direction})> _visibleCalibrationStars(
   List<SkyStar> stars,
-  Map<int, StarNameEntry> names,
   Station station,
   DateTime at,
 ) {
@@ -170,40 +170,62 @@ List<List<CalibrationTarget>> calibrationTargetPairs(
     final int byMagnitude = a.star.vmag.compareTo(b.star.vmag);
     return byMagnitude != 0 ? byMagnitude : a.star.hip.compareTo(b.star.hip);
   });
-  String label(int hip) {
-    final String name = names[hip]?.primary ?? '';
-    return name.isEmpty ? 'HIP $hip' : name;
-  }
+  return visible;
+}
 
-  CalibrationTarget target(({SkyStar star, AzAlt direction}) value) =>
-      CalibrationTarget(
-        hip: value.star.hip,
-        label: label(value.star.hip),
-        azDeg: value.direction.azDeg,
-        altDeg: value.direction.altDeg,
-      );
+CalibrationTarget _calibrationTarget(
+  ({SkyStar star, AzAlt direction}) value,
+  Map<int, StarNameEntry> names,
+) {
+  final String name = names[value.star.hip]?.primary ?? '';
+  return CalibrationTarget(
+    hip: value.star.hip,
+    label: name.isEmpty ? 'HIP ${value.star.hip}' : name,
+    azDeg: value.direction.azDeg,
+    altDeg: value.direction.altDeg,
+  );
+}
+
+List<List<CalibrationTarget>> calibrationTargetPairs(
+  List<SkyStar> stars,
+  Map<int, StarNameEntry> names,
+  Station station,
+  DateTime at,
+) {
+  final List<({SkyStar star, AzAlt direction})> visible =
+      _visibleCalibrationStars(stars, station, at);
   final List<List<CalibrationTarget>> pairs = <List<CalibrationTarget>>[];
   for (int i = 0; i < visible.length; i++) {
     for (int j = i + 1; j < visible.length; j++) {
       if (angularSeparationDeg(visible[i].direction, visible[j].direction) < 20) {
         continue;
       }
-      pairs.add(<CalibrationTarget>[target(visible[i]), target(visible[j])]);
+      pairs.add(<CalibrationTarget>[
+        _calibrationTarget(visible[i], names),
+        _calibrationTarget(visible[j], names),
+      ]);
       if (pairs.length == 12) return pairs;
     }
   }
   return pairs;
 }
 
+/// 初始目标取**最亮的两颗可见星**，不按夹角过滤——夹角约束属于「换一对」
+/// 的配对逻辑（[calibrationTargetPairs]），两件事不能混在一起。
 List<CalibrationTarget> selectCalibrationTargets(
   List<SkyStar> stars,
   Map<int, StarNameEntry> names,
   Station station,
   DateTime at,
 ) {
-  final List<List<CalibrationTarget>> pairs =
-      calibrationTargetPairs(stars, names, station, at);
-  return pairs.isEmpty ? const <CalibrationTarget>[] : pairs.first;
+  final List<({SkyStar star, AzAlt direction})> visible =
+      _visibleCalibrationStars(stars, station, at);
+  if (visible.length < 2) return const <CalibrationTarget>[];
+  return visible
+      .take(2)
+      .map((({SkyStar star, AzAlt direction}) v) =>
+          _calibrationTarget(v, names))
+      .toList(growable: false);
 }
 
 class SkyCalibrationPage extends StatefulWidget {

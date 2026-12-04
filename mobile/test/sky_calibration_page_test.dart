@@ -171,7 +171,9 @@ void main() {
 
   testWidgets('两颗真实姿态记录后预览并确认保存', (WidgetTester tester) async {
     final SemanticsHandle semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
+    // 新版 flutter_test 在测试体结束时就校验 SemanticsHandle，addTearDown
+    // 已经太晚；改为本体内 finally 释放，断言失败时也不会掩盖真实错误。
+    try {
     final List<SkyStar> stars = <SkyStar>[
       _starAt(1, 10, 40, 1, now, station),
       _starAt(2, 100, 45, 2, now, station),
@@ -286,5 +288,8 @@ void main() {
     orientation.dispose();
     stations.dispose();
     settings.dispose();
+    } finally {
+      semantics.dispose();
+    }
   });
 }

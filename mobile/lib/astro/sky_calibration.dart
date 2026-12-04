@@ -85,9 +85,9 @@ class SkyCalibration {
     return SkyCalibration(
       deviceId: deviceId.trim(),
       fovDeg: fov,
-      boresightAzDeg: _wrap180(az),
+      boresightAzDeg: _wrap360(az),
       boresightAltDeg: alt,
-      rollZeroDeg: _wrap180(roll),
+      rollZeroDeg: _wrap360(roll),
       createdUtc: created,
       verifiedUtc: verified,
       source: source as String,
@@ -258,6 +258,7 @@ CalibrationResult calibrateSky(
   final SkyCalibration profile = SkyCalibration(
     deviceId: deviceId.trim(),
     fovDeg: fovDeg,
+    // 解算结果保留有符号 (−180,180]，落盘/读档时再统一归一到 [0,360)。
     boresightAzDeg: _wrap180(du.dot(east) / cosAlt * 180 / math.pi),
     boresightAltDeg: du.dot(up) * 180 / math.pi,
     rollZeroDeg: _wrap180(rotation.dot(boresight) * 180 / math.pi),
@@ -357,6 +358,13 @@ CalibrationApplication applySkyCalibration(SkyPose? pose, SkyCalibration? calibr
   );
 }
 
+/// 角度归一到 [0, 360)：校准偏置在档案/JSON 里统一用这个口径。
+double _wrap360(double deg) {
+  final double out = deg % 360;
+  return out < 0 ? out + 360 : out;
+}
+
+/// 有符号角度归一到 (−180, 180]：解算链路用它表达左右/正负偏置。
 double _wrap180(double deg) {
   final double out = (deg + 180) % 360 - 180;
   return out == -180 ? 180 : out;

@@ -169,7 +169,7 @@ Widget _page({
   double? targetEl = 50,
   SettingsService? settings,
   PoseReporter? poseReporter,
-  DateTime? clock,
+  DateTime Function()? clock,
 }) {
   return MaterialApp(
     home: PointingPage(
