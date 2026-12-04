@@ -16363,3 +16363,22 @@ QToolBar/`get_ident` 环境性错误两树一致，不是本次引入）；mobil
 **诚实边界**：未推送；未在 PICO 真机验收；`pointing_page_test`、`sky_calibration_test`、
 `sky_calibration_page_test` 在主工作区与合并树同为红（本地在校准 WIP 与测试断言未同步），
 本次未改其断言；合并基线提交 `91f36c27`。
+
+## 383. 全目录卫星链路与离线 TLE 补齐（2026-12-04，多机线/42）
+
+**范围**：不再只拿 QO-100 当样本，按 `sat_links.json` 的全部 11 颗星、全部 15 条
+链路逐条跑接收计划，并补齐离线 TLE 与名称匹配。
+
+- `_receiver_decoder` 补齐 `usb`/`cw`/`raw`：线性转发器/CW 只保留真实音频、
+  不猜载波；raw/DATV 只录 IQ 后分析，不编造符号率/FEC。
+- `sat_tracker._BUILTIN_TLES` 增加 SO-50(27607) 与 ASRTU-1(61781)，两行 TLE
+  逐字取自仓库 `experiments/satellite_rx/data/tle_amateur.txt`，仍按静态快照口径。
+- `find_tuning_options` 纳入目录键/显示名，`SO-50` 与 `SO-50 (SAUDISAT 1C)`
+  命中同一档案；`asrtu_1` 补真实 NORAD 61781。
+- `_tle`：缺 NORAD 的 LEO 星不再谎称 `not_required`，改为 `unavailable` +
+  `tle_unavailable`；静安梦想星无 NORAD，如实阻断，不猜轨道。
+
+**结果**：11 颗星中 9 颗可直接生成过境计划（NOAA×3、METEOR、ISS、FUNCUBE、
+AO-91、SO-50、ASRTU-1）；QO-100 按 GEO 线性转发器要求显式载波参数（设计如此）；
+静安梦想星缺 NORAD/TLE，诚实阻断。测试：卫星/TLE/定轨 275 passed；全目录
+参数化用例会在新增星/新增模式未登记时直接红。
