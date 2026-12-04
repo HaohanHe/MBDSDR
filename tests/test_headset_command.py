@@ -368,8 +368,9 @@ def test_headset_pointing_rejects_wrong_role_and_bad_envelope(setup):
     status, data = _request(
         gw, "POST", "/pointing", _pointing(alt_deg=-1.0), headset["token"])
     assert status == 400 and "alt_deg" in data["reason"]
+    captured_at = time.time() - 3600.0
     status, data = _request(
-        gw, "POST", "/pointing", _pointing(now=time.time() - 3600.0), headset["token"])
+        gw, "POST", "/pointing", _pointing(now=captured_at), headset["token"])
     assert status == 400 and "captured_at_unix" in data["reason"]
     status, data = _request(
         gw, "POST", "/pointing", _pointing(extra=1), headset["token"])

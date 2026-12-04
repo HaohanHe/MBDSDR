@@ -134,7 +134,7 @@ def test_hub_rejects_out_of_order_and_future_samples():
     with pytest.raises(ValueError, match="out-of-order"):
         hub.ingest_imu("lens", imu(NOW - 1))
     with pytest.raises(ValueError, match="future"):
-        hub.ingest_imu("lens", imu(time.time() + 60))
+        hub.ingest_imu("lens", imu(NOW + 60))
 
 
 def test_hub_multi_device_selection_and_source_provenance():

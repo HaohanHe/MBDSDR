@@ -3556,6 +3556,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tests/test_sat_reception_plan.py` | 多机线/42（增加 qo_100_nb/qo100_nb 计划回归并保留载波阻断断言） | 2026-12-05 06:25 | 本笔 |
 | `tests/test_spectrum_bandplan_overlap_contract.py` | 多机线/42（AST 同时识别 self.attr 注解赋值，修复过时收集器） | 2026-12-05 06:25 | 本笔 |
 | `mbdsdr_ai/sat_links.py` | 多机线/42（新增显式 link_mode_aliases，统一 mode、profile 与历史 qo100_* 选择器） | 2026-12-05 06:26 | 本笔 |
+| `mbdsdr_ai/tests/test_sensor_hub.py` | 多机线/42（未来样本改用模块固定 NOW+60，与乱序测试同一时基） | 2026-12-05 06:30 | 本笔 |
+| `tests/test_device_gateway_sensors.py` | 多机线/42（时钟调用先落局部变量再构造未来/过期样本；缺模块融合用固定时刻） | 2026-12-05 06:30 | 本笔 |
+| `tests/test_headset_command.py` | 多机线/42（过期指向时间先落 captured_at 局部变量，消除裸时钟实参） | 2026-12-05 06:30 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

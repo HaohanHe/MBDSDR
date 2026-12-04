@@ -234,7 +234,7 @@ def test_fuse_without_pointing_module_returns_honest_invalid_envelope(monkeypatc
     gateway = DeviceGateway()
     monkeypatch.setitem(sys.modules, "mbdsdr_ai.sky_pointing", None)
 
-    result = gateway.fuse_now(now_utc=time.time())
+    result = gateway.fuse_now(now_utc=1_700_000_000.0)
 
     assert result["schema"] == "mbdsdr.pose-fusion/1"
     assert result["valid"] is False
@@ -283,17 +283,19 @@ def test_phone_pose_preserves_position_and_calibration_boundary():
     assert pose["high_confidence"] is False
     assert data["device"]["calibration"]["magnetometer"] is False
 
+    pose_at = time.time() + 0.01
     status, data = _request(
         gw, "POST", "/sensor/pose",
-        _pose(device_id, timestamp=time.time() + 0.01,
+        _pose(device_id, timestamp=pose_at,
              calibration=_calibration(magnetometer=True)), token)
     assert status == 200, data
     assert data["device"]["calibration"]["magnetometer"] is True
     assert data["device"]["pose"]["high_confidence"] is False
 
+    imu_at = time.time() + 0.02
     status, data = _request(
         gw, "POST", "/sensor/imu",
-        _imu(device_id, timestamp=time.time() + 0.02), token)
+        _imu(device_id, timestamp=imu_at), token)
     assert status == 200, data
     assert data["device"]["pose"]["high_confidence"] is True
 
@@ -310,8 +312,9 @@ def test_sensor_routes_require_auth_and_reject_bad_envelopes():
                     _imu("other-device"), token)[0] == 400
     assert _request(gw, "POST", "/sensor/imu",
                     _imu(device_id, schema="wrong"), token)[0] == 400
+    stale_at = time.time() - 301
     assert _request(gw, "POST", "/sensor/imu",
-                    _imu(device_id, timestamp=time.time() - 301), token)[0] == 400
+                    _imu(device_id, timestamp=stale_at), token)[0] == 400
     assert _request(gw, "POST", "/sensor/imu",
                     _imu(device_id, accel=None, gyro=None, mag=None), token)[0] == 400
     assert _request(gw, "POST", "/sensor/pose",
