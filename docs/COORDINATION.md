@@ -3609,6 +3609,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_satellite_reception_controller.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
 | `mbdsdr_ai/pointing_tools.py` | 多机线/42（abort 区分指令确认与机械停稳：abort_acknowledged/stationary_confirmed=false/device_may_still_move=true；硬件前取消除外；30 项指向写门与 20 项 MCP 测试通过） | 2026-12-05 11:01 | 本笔 |
 | `tests/test_pointing_tools.py` | 多机线/42（abort 区分指令确认与机械停稳：abort_acknowledged/stationary_confirmed=false/device_may_still_move=true；硬件前取消除外；30 项指向写门与 20 项 MCP 测试通过） | 2026-12-05 11:01 | 本笔 |
+| `mbdsdr_ai/decoders.py` | 多机线/42（APT IQ 分支不得把 FileIQBackend 的 2.4MHz 通用默认当成真实录制率；优先显式/sidecar，缺失明确报错） | 2026-12-05 11:06 | 本笔 |
+| `mbdsdr_ai/decoders.py` | 多机线/42（APT cf32+sidecar 合成 FM 往返 15/16 行、lock=1.0；缺/坏/冲突速率明确拒绝；45 项 APT/IQ/工具契约与 41 项消费者回归通过，非 OTA） | 2026-12-05 11:13 | 本笔 |
+| `tests/test_file_iq_playback.py` | 多机线/42（APT cf32+sidecar 合成 FM 往返 15/16 行、lock=1.0；缺/坏/冲突速率明确拒绝；45 项 APT/IQ/工具契约与 41 项消费者回归通过，非 OTA） | 2026-12-05 11:13 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
