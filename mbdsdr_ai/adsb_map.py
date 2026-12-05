@@ -135,12 +135,14 @@ class AircraftTracker:
         if alt is not None:
             ac.altitude_ft = alt
 
-        # 速度帧：velocity 是 dict，含 groundspeed_kt / track_deg。
+        # 速度帧：adsb.py / adsb_lite.py 直接输出顶层字段；旧调用方也可能
+        # 把同一组字段放在 velocity dict 中。顶层是当前解码器的真实契约，
+        # 缺省时才读取嵌套值，不能因兼容旧包装而丢弃真实速度/航向。
         vel = frame.get("velocity") or {}
-        gs = vel.get("groundspeed_kt")
+        gs = frame.get("groundspeed_kt", vel.get("groundspeed_kt"))
         if gs is not None:
             ac.groundspeed_kt = gs
-        trk = vel.get("track_deg")
+        trk = frame.get("track_deg", vel.get("track_deg"))
         if trk is not None:
             ac.track_deg = trk
 
