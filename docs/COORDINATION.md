@@ -3577,6 +3577,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_adsb_map.py` | 多机线/42（补真实解码器顶层速度/航向字段回归） | 2026-12-05 08:12 | 本笔 |
 | `tests/test_adsb_panel_gating.py` | 多机线/42（CSV 断言对齐既有 4 位精度，并校验真实高度/速度/航向导出） | 2026-12-05 08:13 | 本笔 |
 | `tests/test_sky_constellations.py` | 多机线/42（M31 信息卡对齐中文常用名标题与编号别名契约） | 2026-12-05 08:13 | 本笔 |
+| `desktop/troubleshooting.py` | 多机线/42（全量 9 红：为指向/设备网关/真实捕获工具码补具体帮助动作，现象原因仍取 error_catalog） | 2026-12-05 08:17 | 本笔 |
+| `desktop/error_remedy.py` | 多机线/42（登记 50 个新增目录码：AI 步骤卡可见的工具码给条目，access 协议码保留无桌面入口） | 2026-12-05 08:17 | 本笔 |
+| `tests/test_error_remedy_links.py` | 多机线/42（防止指向/网关/捕获工具码再次漏登记或误归协议无入口） | 2026-12-05 08:17 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
