@@ -75,6 +75,22 @@ def test_tracker_update_and_prune():
     assert tr.all() == []
 
 
+def test_tracker_accepts_decoder_top_level_velocity_fields():
+    """真实 adsb/adsb_lite 输出顶层速度与航向，不能只认旧 velocity 包装。"""
+    tr = AircraftTracker()
+    ac = tr.update({"icao": "AAA222", "groundspeed_kt": 450.4,
+                    "track_deg": 87.6})
+    assert ac is not None
+    assert ac.groundspeed_kt == 450.4
+    assert ac.track_deg == 87.6
+
+    # 字段级合并：后续位置帧未带速度时保留上一次速度。
+    merged = tr.update({"icao": "AAA222", "lat": 30.0, "lon": 120.0})
+    assert merged is ac
+    assert ac.groundspeed_kt == 450.4
+    assert ac.track_deg == 87.6
+
+
 def test_tracker_merge_callsign_and_position():
     tr = AircraftTracker()
     # 第一次只给呼号（识别帧，无位置）。
