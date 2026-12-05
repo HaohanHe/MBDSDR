@@ -405,3 +405,57 @@ def test_recording_rejected_without_valid_reported_rate(
         assert outcomes == [("failed", "采样率未知，未创建录音文件")]
     finally:
         window._active_sdr_backend = None
+
+
+@pytest.mark.parametrize("frequency,error", [
+    (None, RuntimeError("frequency unavailable")),
+    (-1.0, None),
+    (float("nan"), None),
+    (float("inf"), None),
+])
+def test_recording_rejected_without_valid_frequency(
+        window, monkeypatch, frequency, error):
+    backend = _StubBackend(sr=SR)
+
+    def broken_frequency():
+        if error is not None:
+            raise error
+        return frequency
+
+    monkeypatch.setattr(backend, "get_frequency", broken_frequency)
+    window._active_sdr_backend = backend
+    window._recording = False
+    monkeypatch.setattr(QMessageBox, "warning",
+                        staticmethod(lambda *a, **k: QMessageBox.Ok))
+    monkeypatch.setattr(
+        mw, "_unique_record_path",
+        lambda *a, **k: pytest.fail("invalid frequency must fail before path creation"))
+    outcomes = []
+    monkeypatch.setattr(
+        window.control_panel, "set_record_outcome",
+        lambda status, detail="": outcomes.append((status, detail)))
+    try:
+        window._start_recording()
+        assert window._recording is False
+        assert outcomes == [("failed", "中心频率未知，未创建录音文件")]
+    finally:
+        window._active_sdr_backend = None
+
+
+def test_explicit_zero_frequency_is_not_the_same_as_unknown(window, monkeypatch):
+    backend = _StubBackend(sr=SR, center=0.0)
+    window._active_sdr_backend = backend
+    captured = []
+    monkeypatch.setattr(mw, "_unique_record_path",
+                        lambda *a, **k: os.path.join(str(a[0]), "zero.iq"))
+    monkeypatch.setattr(
+        window, "_open_record_segment",
+        lambda path, sr, center, start, index: captured.append(center) or False)
+    try:
+        window._start_recording()
+        assert captured == [0.0]
+    finally:
+        window._active_sdr_backend = None
+        window._recording = False
+        window.record_btn.setChecked(False)
+        window.control_panel.record_button.setChecked(False)

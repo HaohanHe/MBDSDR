@@ -12869,8 +12869,22 @@ class MainWindow(QMainWindow):
             return
         try:
             center_hz = float(backend.get_frequency())
-        except Exception:
-            center_hz = 0.0
+        except Exception as exc:
+            center_hz = float("nan")
+            freq_error = f"{type(exc).__name__}: {exc}"
+        else:
+            freq_error = ""
+        if not math.isfinite(center_hz) or center_hz < 0:
+            detail = freq_error or f"后端返回值 {center_hz!r}"
+            reason = (
+                "无法读取 SDR 的有效中心频率，已拒绝开始录制。\n"
+                "为避免把未知频率写成 0 Hz，未创建录音文件。\n"
+                f"原因：{detail}")
+            logger.error("recording rejected: invalid backend frequency: %s",
+                         detail)
+            QMessageBox.warning(self, "无法录音：中心频率未知", reason)
+            self._fail_recording_start("中心频率未知，未创建录音文件")
+            return
 
         # sidecar 元数据：从真实后端捕获射频增益 / 设备名 / 驱动
         try:

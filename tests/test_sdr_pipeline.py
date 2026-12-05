@@ -74,6 +74,9 @@ class DeterministicIQBackend:
     def get_sample_rate(self) -> float:
         return self._sr
 
+    def get_frequency(self) -> float:
+        return float(self.status.frequency_hz)
+
     def get_status(self):
         return self._backend.get_status()
 
