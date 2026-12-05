@@ -3619,6 +3619,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_main_window_satellite_reception.py` | 多机线/42（本线实现过境后按模式离线解码：单段完整录音+可信采样率，多段/损坏不只解首段；提交状态不等于图像成功） | 2026-12-05 12:23 | 本笔 |
 | `tests/test_sat_image_lrpt_wiring.py` | 多机线/42（覆盖 APT 提交/失败/真实 combined PNG 展示及自动 LRPT 可信速率） | 2026-12-05 12:34 | 本笔 |
 | `desktop/satellite_image_panel.py` | 多机线/42（新增 APT IQ 后台解码；仅显示解码器返回的真实 combined PNG，失败不造图；LRPT 自动任务可用已核验 sidecar 速率） | 2026-12-05 12:34 | 本笔 |
+| `desktop/main_window.py` | 多机线/42（起录读取 backend 采样率失败/非有限/非正时拒绝录音，不再用 DEFAULT_SAMPLE_RATE_HZ 冒充） | 2026-12-05 13:52 | 本笔 |
+| `tests/test_record_replay_fidelity.py` | 多机线/42（覆盖 get_sample_rate 抛错、NaN、0 时不建录音文件且按钮复位） | 2026-12-05 13:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
