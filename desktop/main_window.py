@@ -3144,7 +3144,50 @@ class MainWindow(QMainWindow):
 
     def _reception_stop_recording(self):
         self._apply_recording(False)
-        return self._record_file_path
+        path = self._record_file_path
+        segments = list(getattr(self, "_record_segments", None) or [])
+        # Automatic decoding must not silently process only the first/last
+        # file after a mid-pass sample-rate change.  Return the full truth to
+        # the reception state machine; it refuses multi-segment recordings.
+        info = {
+            "path": path,
+            "segments": len(segments),
+            "complete": None,
+            "sidecar": None,
+            "sample_rate_hz": 0.0,
+            "sidecar_error": "",
+        }
+        if len(segments) == 1:
+            seg = segments[0]
+            info.update({
+                "path": seg.get("path") or path,
+                "complete": seg.get("complete") is True,
+                "sidecar": seg.get("sidecar"),
+                "sample_rate_hz": seg.get("sample_rate") or 0.0,
+                "sidecar_error": seg.get("sidecar_error") or "",
+            })
+            sidecar = info["sidecar"]
+            if sidecar and not info["sidecar_error"]:
+                try:
+                    with open(sidecar, "r", encoding="utf-8") as fh:
+                        meta = json.load(fh)
+                    disk_rate = float(meta.get(
+                        "sample_rate", meta.get("sample_rate_hz")))
+                    if not math.isfinite(disk_rate) or disk_rate <= 0:
+                        raise ValueError("sidecar sample_rate 非正数")
+                    memory_rate = float(info["sample_rate_hz"] or 0.0)
+                    if (memory_rate > 0 and abs(disk_rate - memory_rate)
+                            > max(1.0, memory_rate * 1e-6)):
+                        info["sidecar_error"] = (
+                            "sidecar 与录音内存采样率不一致，拒绝自动解码")
+                    else:
+                        info["sample_rate_hz"] = disk_rate
+                    if meta.get("complete") is False:
+                        info["complete"] = False
+                except Exception as exc:  # noqa: BLE001 - 元数据不可信即拒绝
+                    info["sidecar_error"] = (
+                        f"读取录音 sidecar 失败: {type(exc).__name__}: {exc}")
+        return info
 
     def _reception_panel(self):
         panel = getattr(self, "digital_sat_image_panel", None)
@@ -3171,12 +3214,29 @@ class MainWindow(QMainWindow):
         if panel is not None and getattr(panel, "_running", False):
             panel.stop_decode()
 
-    def _reception_decode_iq(self, path):
+    def _reception_decode_iq(self, path, mode="lrpt", satellite="",
+                             sample_rate_hz=0.0):
         panel = self._reception_panel()
-        if panel is None:
+        if panel is None or not path or not os.path.isfile(path):
             return False
-        panel.select_satellite("METEOR M2")
-        return bool(panel.decode_iq_file(path))
+        try:
+            rate = float(sample_rate_hz)
+        except (TypeError, ValueError):
+            rate = 0.0
+        if not math.isfinite(rate) or rate <= 0:
+            logger.warning("拒绝按未知采样率自动解码: %s", path)
+            return False
+        mode = str(mode or "").lower()
+        if mode == "lrpt":
+            if not panel.select_satellite(satellite or "METEOR M2"):
+                return False
+            return bool(panel.decode_iq_file(path, sample_rate_hz=rate))
+        if mode == "apt":
+            if not panel.select_satellite(satellite):
+                return False
+            return bool(panel.decode_apt_iq_file(
+                path, sample_rate_hz=rate, satellite=satellite))
+        return False
 
     def _resolve_reception_link(self, satellite, link_mode=""):
         from mbdsdr_ai.sat_links import find_tuning_options, link_mode_aliases

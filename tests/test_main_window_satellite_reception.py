@@ -2,6 +2,7 @@
 """MainWindow 卫星接收任务接线：意图→状态机→既有硬件入口。"""
 from __future__ import annotations
 
+import json
 import os
 import sys
 
@@ -30,6 +31,7 @@ def _window(events, *, sdr=True):
     w._active_sdr_backend = object() if sdr else None
     w._recording = False
     w._record_file_path = None
+    w._record_segments = []
     w._sat_tracking = False
     w._gimbal_follow = False
     w.sky_view = None
@@ -47,7 +49,10 @@ def _window(events, *, sdr=True):
     w._reception_start_gimbal = mark("start_gimbal")
     w._reception_stop_gimbal = mark("stop_gimbal")
     w._reception_start_recording = mark("start_recording")
-    w._reception_stop_recording = mark("stop_recording", r"D:\recordings\pass.iq")
+    w._reception_stop_recording = mark("stop_recording", {
+        "path": r"D:\recordings\pass.iq", "segments": 1, "complete": True,
+        "sidecar": r"D:\recordings\pass.iq.json",
+        "sample_rate_hz": 1_000_000.0, "sidecar_error": ""})
     w._reception_start_live_decode = mark("start_live_decode")
     w._reception_stop_live_decode = mark("stop_live_decode")
     w._reception_decode_iq = mark("decode_iq")
@@ -187,6 +192,104 @@ def test_tracking_stop_ends_active_reception():
     assert w._sat_reception.active is False
     assert "stop_recording" in [e[0] for e in events]
     assert "stop_tracking" in [e[0] for e in events]
+
+
+def test_reception_stop_recording_reads_and_validates_disk_sidecar(tmp_path):
+    events = []
+    w = _window(events)
+    del w._reception_stop_recording
+    iq = tmp_path / "pass.iq"
+    iq.write_bytes(b"")
+    sidecar = tmp_path / "pass.iq.json"
+    sidecar.write_text(json.dumps({
+        "sample_rate": 1_000_000, "complete": True}), encoding="utf-8")
+    w._record_file_path = str(iq)
+    w._record_segments = [{
+        "path": str(iq), "sidecar": str(sidecar), "sample_rate": 1_000_000.0,
+        "complete": True, "sidecar_error": ""}]
+    w._apply_recording = lambda on: events.append(("apply_record", on))
+    info = w._reception_stop_recording()
+    assert info["segments"] == 1
+    assert info["complete"] is True
+    assert info["sample_rate_hz"] == 1_000_000.0
+    assert info["sidecar_error"] == ""
+
+
+def test_reception_stop_recording_rejects_rate_mismatch(tmp_path):
+    events = []
+    w = _window(events)
+    del w._reception_stop_recording
+    iq = tmp_path / "pass.iq"
+    iq.write_bytes(b"")
+    sidecar = tmp_path / "pass.iq.json"
+    sidecar.write_text(json.dumps({"sample_rate": 2_400_000}), encoding="utf-8")
+    w._record_file_path = str(iq)
+    w._record_segments = [{
+        "path": str(iq), "sidecar": str(sidecar), "sample_rate": 1_000_000.0,
+        "complete": True, "sidecar_error": ""}]
+    w._apply_recording = lambda on: None
+    info = w._reception_stop_recording()
+    assert "不一致" in info["sidecar_error"]
+
+
+def test_reception_stop_recording_reports_all_segments_without_decoding(tmp_path):
+    events = []
+    w = _window(events)
+    del w._reception_stop_recording
+    w._record_file_path = str(tmp_path / "second.iq")
+    w._record_segments = [{"path": "first.iq"}, {"path": "second.iq"}]
+    w._apply_recording = lambda on: None
+    info = w._reception_stop_recording()
+    assert info["segments"] == 2
+    assert info["sample_rate_hz"] == 0.0
+
+
+class _FakePanel:
+    def __init__(self):
+        self.calls = []
+        self.selected = []
+
+    def select_satellite(self, name):
+        self.selected.append(name)
+        return True
+
+    def decode_iq_file(self, path, sample_rate_hz=None):
+        self.calls.append(("lrpt", path, sample_rate_hz))
+        return True
+
+    def decode_apt_iq_file(self, path, *, sample_rate_hz, satellite):
+        self.calls.append(("apt", path, sample_rate_hz, satellite))
+        return True
+
+
+def test_reception_decode_iq_routes_apt_and_lrpt_with_verified_rate(tmp_path):
+    events = []
+    w = _window(events)
+    del w._reception_decode_iq
+    iq = tmp_path / "pass.iq"
+    iq.write_bytes(b"")
+    panel = _FakePanel()
+    w._reception_panel = lambda: panel
+    assert w._reception_decode_iq(str(iq), "apt", "NOAA 19", 1_000_000.0)
+    assert w._reception_decode_iq(str(iq), "lrpt", "METEOR-M2", 1_000_000.0)
+    assert panel.selected == ["NOAA 19", "METEOR-M2"]
+    assert panel.calls == [
+        ("apt", str(iq), 1_000_000.0, "NOAA 19"),
+        ("lrpt", str(iq), 1_000_000.0)]
+
+
+def test_reception_decode_iq_refuses_unknown_rate_or_missing_file(tmp_path):
+    events = []
+    w = _window(events)
+    del w._reception_decode_iq
+    panel = _FakePanel()
+    w._reception_panel = lambda: panel
+    iq = tmp_path / "pass.iq"
+    iq.write_bytes(b"")
+    assert not w._reception_decode_iq(str(iq), "apt", "NOAA 19", 0)
+    assert not w._reception_decode_iq(str(tmp_path / "missing.iq"), "lrpt",
+                                      "METEOR-M2", 1_000_000)
+    assert panel.calls == []
 
 
 def test_frame_tick_stops_mission_when_recording_disappears():

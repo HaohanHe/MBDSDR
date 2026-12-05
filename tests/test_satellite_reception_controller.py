@@ -7,8 +7,20 @@ import pytest
 from desktop.satellite_reception import SatelliteReceptionController
 
 
+def _recording(**overrides):
+    value = {
+        "path": r"D:\recordings\pass.iq",
+        "segments": 1,
+        "complete": True,
+        "sidecar": r"D:\recordings\pass.iq.json",
+        "sample_rate_hz": 1_000_000.0,
+    }
+    value.update(overrides)
+    return value
+
+
 def _controller(events, *, tracking=True, gimbal=True, recording=True,
-                live_decode=True, iq_decode=True):
+                live_decode=True, iq_decode=True, stop_recording_result=None):
     def mark(name, result=None):
         def fn(*args):
             events.append((name, *args))
@@ -17,7 +29,11 @@ def _controller(events, *, tracking=True, gimbal=True, recording=True,
 
     def stop_record():
         events.append(("stop_recording",))
-        return r"D:\recordings\pass.iq"
+        if stop_recording_result is None:
+            return _recording()
+        if isinstance(stop_recording_result, dict):
+            return dict(stop_recording_result)
+        return stop_recording_result
 
     return SatelliteReceptionController(
         start_tracking=mark("start_tracking", tracking),
@@ -103,7 +119,8 @@ def test_stop_reverse_order_and_lrpt_offline_decode():
     assert names.index("stop_recording") < names.index("stop_gimbal")
     assert names.index("stop_gimbal") < names.index("stop_tracking")
     assert names.index("decode_iq") > names.index("stop_recording")
-    assert ("decode_iq", r"D:\recordings\pass.iq") in events
+    assert ("decode_iq", r"D:\recordings\pass.iq", "lrpt",
+            "METEOR M2", 1_000_000.0) in events
     assert ctl.active is False
 
 
@@ -154,6 +171,56 @@ def test_lrpt_pass_end_reports_decode_submitted_not_image_success():
     res = ctl.stop("pass_ended")
     assert res["decode_status"] == "decode_submitted"
     assert any("已提交 LRPT 离线解码" in warning for warning in res["warnings"])
+
+
+@pytest.mark.parametrize("recording,reason", [
+    (_recording(segments=2), "多个或未知分段"),
+    (_recording(complete=False), "未正常收尾"),
+    (_recording(sidecar=None), "sidecar 缺失"),
+    (_recording(sample_rate_hz=0), "实际采样率"),
+    (r"D:\recordings\pass.iq", "多个或未知分段"),
+])
+def test_pass_end_refuses_untrustworthy_auto_iq_metadata(recording, reason):
+    events = []
+    ctl = _controller(events, stop_recording_result=recording)
+    ctl.start("METEOR M2", 137.1e6, record=True, decode_mode="lrpt")
+    res = ctl.stop("pass_ended")
+    assert res["decode_submitted"] is False
+    assert res["decode_status"] == "decode_submit_failed"
+    assert any(reason in warning for warning in res["warnings"])
+    assert not any(e[0] == "decode_iq" for e in events)
+
+
+def test_apt_live_decode_started_is_not_submitted_twice_on_pass_end():
+    events = []
+    ctl = _controller(events)
+    ctl.start("NOAA 19", 137.1e6, record=True, decode_mode="apt")
+    res = ctl.stop("pass_ended")
+    assert res["decode_status"] == "live_stopped"
+    assert res["decode_submitted"] is False
+    assert not any(e[0] == "decode_iq" for e in events)
+
+
+def test_apt_live_decode_failure_submits_one_offline_pass_decode():
+    events = []
+    ctl = _controller(events, live_decode=False)
+    ctl.start("NOAA 19", 137.1e6, record=True, decode_mode="apt")
+    events.clear()
+    res = ctl.stop("pass_ended")
+    assert res["decode_status"] == "decode_submitted"
+    assert res["decode_submitted"] is True
+    assert ("decode_iq", r"D:\recordings\pass.iq", "apt",
+            "NOAA 19", 1_000_000.0) in events
+    assert any("已提交 APT 离线解码" in warning for warning in res["warnings"])
+
+
+def test_apt_manual_stop_does_not_submit_offline_decode():
+    events = []
+    ctl = _controller(events, live_decode=False)
+    ctl.start("NOAA 19", 137.1e6, record=True, decode_mode="apt")
+    res = ctl.stop("user_stop")
+    assert res["decode_status"] == "recorded_only"
+    assert not any(e[0] == "decode_iq" for e in events)
 
 
 def test_manual_stop_does_not_auto_decode_lrpt():

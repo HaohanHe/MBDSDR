@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import math
+import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
@@ -15,10 +17,10 @@ class SatelliteReceptionController:
                  start_gimbal: Callable[[], bool],
                  stop_gimbal: Callable[[], Any],
                  start_recording: Callable[[], bool],
-                 stop_recording: Callable[[], Optional[str]],
+                 stop_recording: Callable[[], Any],
                  start_live_decode: Callable[[], bool],
                  stop_live_decode: Callable[[], Any],
-                 decode_iq: Callable[[str], bool],
+                 decode_iq: Callable[..., bool],
                  status: Callable[[str], Any] = lambda _msg: None):
         self._start_tracking = start_tracking
         self._stop_tracking = stop_tracking
@@ -139,6 +141,41 @@ class SatelliteReceptionController:
                 "decode_status": self._decode_status,
                 "warnings": list(self._warnings)}
 
+    @staticmethod
+    def _normalise_recording(value: Any) -> Dict[str, Any]:
+        """Normalise the recording callback result without inventing metadata.
+
+        A bare path is accepted for display, but is deliberately insufficient
+        for automatic IQ decoding: the state machine cannot tell whether the
+        file is one complete segment or whether its sample rate is trustworthy.
+        """
+        if isinstance(value, (str, os.PathLike)):
+            return {"path": os.fspath(value)}
+        if isinstance(value, dict):
+            out = dict(value)
+            if out.get("path") is not None:
+                out["path"] = os.fspath(out["path"])
+            return out
+        return {}
+
+    @staticmethod
+    def _auto_decode_block(recording: Dict[str, Any]) -> str:
+        segments = recording.get("segments")
+        if segments != 1:
+            return ("录音包含多个或未知分段，不能只解码首段/末段并冒充整场结果；"
+                    "请逐段核对 sidecar 后显式解码")
+        if recording.get("complete") is not True:
+            return "录音未正常收尾或完整性未知，拒绝自动解码半成品"
+        if recording.get("sidecar_error") or not recording.get("sidecar"):
+            return "录音 sidecar 缺失或写入失败，无法确认实际采样率"
+        try:
+            rate = float(recording.get("sample_rate_hz"))
+        except (TypeError, ValueError):
+            rate = 0.0
+        if not math.isfinite(rate) or rate <= 0:
+            return "录音 sidecar 没有有效的实际采样率，拒绝按默认速率猜测"
+        return ""
+
     def _unsupported_auto_decode_warning(self) -> str:
         mode = self._decode_mode.upper()
         if self._decode_mode == "sstv":
@@ -193,17 +230,37 @@ class SatelliteReceptionController:
             self._tracking = False
 
         decode_submitted = False
-        if reason == "pass_ended" and self._decode_mode == "lrpt" and recording_path:
-            ok, value = self._call("decode_iq", self._decode_iq,
-                                   str(recording_path))
-            if ok and value is not False:
-                decode_submitted = True
-                self._decode_status = "decode_submitted"
-                self._warnings.append(
-                    "已提交 LRPT 离线解码；这只表示任务已启动，不代表图像解码成功")
-            else:
+        recording = self._normalise_recording(recording_path)
+        recording_path = recording.get("path")
+        auto_modes = {"lrpt", "apt"}
+        can_submit = (reason == "pass_ended"
+                      and self._decode_mode in auto_modes
+                      and bool(recording_path)
+                      and not (self._decode_mode == "apt"
+                               and self._decode_status == "live_started"))
+        if can_submit:
+            block = self._auto_decode_block(recording)
+            if block:
                 self._decode_status = "decode_submit_failed"
-                self._warnings.append("LRPT 录制已保存，但自动解码未启动")
+                self._warnings.append(
+                    f"{self._decode_mode.upper()} 录制已保存，但未自动提交解码：{block}")
+            else:
+                ok, value = self._call(
+                    "decode_iq", self._decode_iq, str(recording_path),
+                    self._decode_mode, self._satellite,
+                    float(recording["sample_rate_hz"]))
+                if ok and value is not False:
+                    decode_submitted = True
+                    self._decode_status = "decode_submitted"
+                    self._warnings.append(
+                        f"已提交 {self._decode_mode.upper()} 离线解码；"
+                        "这只表示任务已启动，不代表图像解码成功")
+                else:
+                    self._decode_status = "decode_submit_failed"
+                    detail = "; ".join(self._errors[-1:]) if not ok else ""
+                    self._warnings.append(
+                        f"{self._decode_mode.upper()} 录制已保存，但自动解码未启动"
+                        + (f"：{detail}" if detail else ""))
         elif self._decode_status == "live_started":
             self._decode_status = "live_stopped"
             self._warnings.append(
@@ -220,6 +277,7 @@ class SatelliteReceptionController:
         result = {"ok": not self._errors, "code": "stopped", "reason": reason,
                   "satellite": self._satellite,
                   "recording_path": recording_path,
+                  "recording": recording,
                   "decode_status": self._decode_status,
                   "decode_submitted": decode_submitted,
                   "warnings": list(self._warnings),

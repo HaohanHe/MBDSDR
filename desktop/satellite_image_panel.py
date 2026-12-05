@@ -68,6 +68,30 @@ SATELLITES = ["NOAA-15 (APT)", "NOAA-18 (APT)", "NOAA-19 (APT)", "METEOR-M2 (LRP
 _IMG_DIR = os.path.expanduser("~/.mbdsdr/images")
 
 
+class _AptIQDecodeWorker(QObject):
+    """Run the real APT file decoder off the GUI thread.
+
+    The decoder returns a result dict; failures are values, not fake images.
+    """
+
+    finished = Signal(dict)
+
+    def __init__(self, path: str, sample_rate_hz: float):
+        super().__init__()
+        self._path = path
+        self._sample_rate_hz = sample_rate_hz
+
+    def run(self) -> None:
+        try:
+            from mbdsdr_ai.decoders import decode_noaa_apt
+            result = decode_noaa_apt(
+                self._path, output_dir=_IMG_DIR,
+                sample_rate=self._sample_rate_hz)
+        except Exception as exc:  # noqa: BLE001 - worker boundary
+            result = {"error": f"{type(exc).__name__}: {_clean_exc(exc)}"}
+        self.finished.emit(result)
+
+
 class SatelliteImagePanel(QWidget):
     """卫星云图面板：左侧图像区，右侧控制/统计/历史。"""
 
@@ -281,8 +305,13 @@ class SatelliteImagePanel(QWidget):
         if path:
             self.decode_iq_file(path)
 
-    def decode_iq_file(self, path: str) -> bool:
-        """对给定 complex64 录制启动 LRPT 离线解码；成功排队返回 True。"""
+    def decode_iq_file(self, path: str,
+                       sample_rate_hz: Optional[float] = None) -> bool:
+        """对给定 complex64 录制启动 LRPT 离线解码；成功排队返回 True。
+
+        ``sample_rate_hz`` 来自已核验的录制 sidecar 时优先使用，避免自动
+        过境任务再退回面板上的手动假设值。交互选文件未传该值时保持原行为。
+        """
         th = self._decode_thread
         if th is not None and th.isRunning():
             self.stats_label.setText("已有 LRPT 解码任务在跑，等它结束再选文件")
@@ -290,7 +319,17 @@ class SatelliteImagePanel(QWidget):
         if not path or not os.path.isfile(path):
             self.stats_label.setText("LRPT 录制文件不存在，未开始解码")
             return False
-        sr, sr_note = self._iq_sample_rate(path)
+        if sample_rate_hz is not None:
+            try:
+                sr = float(sample_rate_hz)
+            except (TypeError, ValueError):
+                sr = 0.0
+            if not np.isfinite(sr) or sr <= 0:
+                self.stats_label.setText("LRPT 录制采样率无效，未开始解码")
+                return False
+            sr_note = f"已核验录制 sidecar {sr / 1e6:.3f} MS/s"
+        else:
+            sr, sr_note = self._iq_sample_rate(path)
         os.makedirs(_IMG_DIR, exist_ok=True)
         out_png = os.path.join(_IMG_DIR, f"meteor_{int(time.time())}_lrpt.png")
         try:
@@ -322,6 +361,83 @@ class SatelliteImagePanel(QWidget):
         self.start_btn.setEnabled(False)
         thread.start()
         return True
+
+    def decode_apt_iq_file(self, path: str, *, sample_rate_hz: float,
+                           satellite: str = "") -> bool:
+        """Queue offline APT decoding of one complete IQ recording.
+
+        This only reports successful queueing.  A submitted job may still
+        return ``error`` or no APT sync; neither is presented as an image.
+        """
+        th = self._decode_thread
+        if th is not None and th.isRunning():
+            self.stats_label.setText("已有解码任务在跑，等它结束再提交 APT 解码")
+            return False
+        if not path or not os.path.isfile(path):
+            self.stats_label.setText("APT 录制文件不存在，未开始解码")
+            return False
+        try:
+            sr = float(sample_rate_hz)
+        except (TypeError, ValueError):
+            sr = 0.0
+        if not np.isfinite(sr) or sr <= 0:
+            self.stats_label.setText("APT 录制缺少可信采样率，拒绝按默认值解码")
+            return False
+        os.makedirs(_IMG_DIR, exist_ok=True)
+        thread = QThread(self)
+        worker = _AptIQDecodeWorker(path, sr)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_apt_decode_result)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(self._on_decode_idle)
+        self._decode_thread = thread
+        self._decode_worker = worker
+        self.image_label.setText(SAT_WAIT_TEXT)
+        self.stats_label.setText(
+            f"APT 离线解码已提交: {os.path.basename(path)} | "
+            f"sidecar {sr / 1e6:.3f} MS/s | {satellite}")
+        self.progress.setValue(0)
+        self.start_btn.setEnabled(False)
+        thread.start()
+        return True
+
+    def _on_apt_decode_result(self, result: dict) -> None:
+        error = str(result.get("error") or "")
+        if error:
+            self.image_label.setText(SAT_FAILED_TEXT)
+            self.stats_label.setText(f"APT 解码失败: {error[:220]}")
+            self.progress.setValue(0)
+            return
+        outputs = list(result.get("outputs") or [])
+        combined = next((item.get("path") for item in outputs
+                          if item.get("channel") == "combined"), None)
+        if not combined or not os.path.isfile(combined):
+            self.image_label.setText(SAT_FAILED_TEXT)
+            self.stats_label.setText("APT 解码未返回可加载的 A/B 拼接图")
+            self.progress.setValue(0)
+            return
+        pix = QPixmap(combined)
+        if pix.isNull():
+            self.image_label.setText(SAT_FAILED_TEXT)
+            self.stats_label.setText("APT 出图文件无法加载（PNG 损坏）")
+            self.progress.setValue(0)
+            return
+        self._current_png = combined
+        self.image_label.setPixmap(
+            pix.scaled(self.image_label.size(), Qt.KeepAspectRatio,
+                       Qt.SmoothTransformation))
+        self.save_btn.setEnabled(True)
+        try:
+            lock_ratio = float(result.get("lock_ratio") or 0.0)
+            lock_text = f"{lock_ratio:.3f}"
+        except (TypeError, ValueError):
+            lock_text = "—"
+        self.stats_label.setText(
+            f"APT 行数: {result.get('lines_decoded', '—')} | "
+            f"锁定率: {lock_text} | 来源: 完整录制 IQ 离线解码")
+        self.progress.setValue(100)
+        self._load_history()
 
     @property
     def is_decoding(self) -> bool:

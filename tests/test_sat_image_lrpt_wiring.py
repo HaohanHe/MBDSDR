@@ -256,3 +256,84 @@ class TestReceptionHelpers:
         assert p.decode_iq_file(str(tmp_path / "missing.iq")) is False
         assert "不存在" in p.stats_label.text()
         assert _FakeWorker.seen == []
+
+    def test_decode_iq_file_uses_reception_sidecar_rate(self, fake_chain):
+        p, _, _, iq = fake_chain
+        assert p.decode_iq_file(str(iq), sample_rate_hz=1_000_000) is True
+        assert _FakeWorker.seen[0]["sample_rate"] == pytest.approx(1_000_000.0)
+
+
+class _FakeAptWorker(QObject):
+    finished = Signal(dict)
+    seen = []
+    result = {"error": "默认 APT 失败"}
+
+    def __init__(self, path, sample_rate_hz):
+        super().__init__()
+        self.path = path
+        self.sample_rate_hz = sample_rate_hz
+        type(self).seen.append((path, sample_rate_hz))
+
+    def moveToThread(self, _thread):
+        pass
+
+    def run(self):
+        self.finished.emit(dict(type(self).result))
+
+
+class TestAptIQReception:
+    @pytest.fixture
+    def apt_chain(self, fake_chain, monkeypatch):
+        _FakeAptWorker.seen = []
+        _FakeAptWorker.result = {"error": "默认 APT 失败"}
+        monkeypatch.setattr(sip, "_AptIQDecodeWorker", _FakeAptWorker)
+        p, tmp_path, img_dir, iq = fake_chain
+        return p, tmp_path, img_dir, iq
+
+    def test_submits_verified_rate_and_failure_is_not_image(self, apt_chain):
+        p, _, _, iq = apt_chain
+        assert p.decode_apt_iq_file(
+            str(iq), sample_rate_hz=1_000_000, satellite="NOAA 19") is True
+        assert _FakeAptWorker.seen == [(str(iq), 1_000_000.0)]
+        assert "已提交" in p.stats_label.text() or "APT 解码失败" in p.stats_label.text()
+        assert p.image_label.text() == sip.SAT_FAILED_TEXT
+        assert "默认 APT 失败" in p.stats_label.text()
+        assert p.image_path() is None
+
+    def test_success_shows_combined_real_decoder_output(self, apt_chain):
+        from PIL import Image
+        p, _, img_dir, iq = apt_chain
+        png = img_dir / "apt_combined.png"
+        Image.new("L", (16, 8), 100).save(png)
+        _FakeAptWorker.result = {
+            "lines_decoded": 12, "lock_ratio": 0.875,
+            "outputs": [{"channel": "combined", "path": str(png)}]}
+        assert p.decode_apt_iq_file(str(iq), sample_rate_hz=1_000_000) is True
+        assert p.image_path() == str(png)
+        assert "APT 行数: 12" in p.stats_label.text()
+        assert "0.875" in p.stats_label.text()
+        assert p.progress.value() == 100
+
+    def test_unknown_rate_and_missing_file_are_refused(self, apt_chain):
+        p, tmp_path, _, iq = apt_chain
+        assert not p.decode_apt_iq_file(str(iq), sample_rate_hz=0)
+        assert not p.decode_apt_iq_file(
+            str(tmp_path / "missing.iq"), sample_rate_hz=1_000_000)
+        assert _FakeAptWorker.seen == []
+
+    def test_real_worker_decodes_synthetic_fm_cf32_to_real_png(
+            self, qtapp, tmp_path, monkeypatch):
+        from test_file_iq_playback import TestConsumerSurfacesError
+        monkeypatch.setattr(sip, "_IMG_DIR", str(tmp_path / "png"))
+        iq = tmp_path / "apt_pass.cf32"
+        TestConsumerSurfacesError._write_apt_fm_cf32(iq)
+        results = []
+        worker = sip._AptIQDecodeWorker(str(iq), 1_000_000)
+        worker.finished.connect(results.append)
+        worker.run()
+        assert len(results) == 1
+        result = results[0]
+        assert "error" not in result, result
+        combined = next(item["path"] for item in result["outputs"]
+                        if item["channel"] == "combined")
+        assert os.path.isfile(combined)
