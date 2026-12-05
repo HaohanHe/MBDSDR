@@ -386,7 +386,7 @@ class TestHoverClick:
         panel._state.bandplan = [
             {"label": "NARROW", "start_hz": 145.0e6, "stop_hz": 146.0e6,
              "category": "amateur"},
-            {"label": "WIDE", "start_hz": 145.5e6, "stop_hz": 146.0e6,
+            {"label": "WIDE", "start_hz": 145.5e6, "stop_hz": 147.0e6,
              "category": "amateur"},
         ]
         _move(cw, _x_for_freq(cw, 145.9e6, 2.0e6, 145.9e6))
