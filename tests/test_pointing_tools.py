@@ -290,9 +290,17 @@ def test_mcp_gate_binds_approval_and_shares_agent_task(tmp_path, monkeypatch):
     from mbdsdr_ai.agent import MBDSDRAgent
     from mbdsdr_ai.config import AgentConfig
     from mbdsdr_ai.core.mcp_server import MCPToolSet
+    import mbdsdr_ai.tx_guard as tx_guard
     from mbdsdr_ai.tx_guard import (issue_confirmation, reset_tx_audit,
                                     reset_tx_gate)
 
+    original_audit = tx_guard.get_tx_audit()
+    original_gate = tx_guard.get_tx_gate()
+    # reset_*() rebind process globals; monkeypatch restores the exact original
+    # instances after this test instead of leaving a deleted tmp audit path or
+    # replacing another test's already-armed gate with a fresh object.
+    monkeypatch.setattr(tx_guard, "_AUDIT", original_audit)
+    monkeypatch.setattr(tx_guard, "_GATE", original_gate)
     monkeypatch.setenv("MBDSDR_TX_AUDIT_PATH",
                        str(tmp_path / "pointing_tx_audit.jsonl"))
     reset_tx_audit()
@@ -334,3 +342,4 @@ def test_mcp_gate_binds_approval_and_shares_agent_task(tmp_path, monkeypatch):
     finally:
         mcp.controller = None
         reset_tx_gate()
+        reset_tx_audit()
