@@ -3573,6 +3573,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_pointing_dialog.py` | 多机线/42（指向菜单、快捷键、对话框与真实适配器工厂改 AST 语义断言） | 2026-12-05 06:59 | 本笔 |
 | `desktop/rf_sky_view.py` | 多机线/42（DSO 绘制接收 _star_visual 第四返回值；magnitude_band 对旧记录缺省安全） | 2026-12-05 07:04 | 本笔 |
 | `tests/test_sky_dso_layer.py` | 多机线/42（银河画布使用视图最小实际尺寸 400×376，不降低 ink 阈值） | 2026-12-05 07:04 | 本笔 |
+| `mbdsdr_ai/adsb_map.py` | 多机线/42（合并后全量复现：解码器顶层 groundspeed_kt/track_deg 被 tracker 忽略，补顶层与既有 velocity 合并） | 2026-12-05 08:12 | 本笔 |
+| `tests/test_adsb_map.py` | 多机线/42（补真实解码器顶层速度/航向字段回归） | 2026-12-05 08:12 | 本笔 |
+| `tests/test_adsb_panel_gating.py` | 多机线/42（CSV 断言对齐既有 4 位精度，并校验真实高度/速度/航向导出） | 2026-12-05 08:13 | 本笔 |
+| `tests/test_sky_constellations.py` | 多机线/42（M31 信息卡对齐中文常用名标题与编号别名契约） | 2026-12-05 08:13 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
