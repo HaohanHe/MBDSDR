@@ -3580,6 +3580,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/troubleshooting.py` | 多机线/42（全量 9 红：为指向/设备网关/真实捕获工具码补具体帮助动作，现象原因仍取 error_catalog） | 2026-12-05 08:17 | 本笔 |
 | `desktop/error_remedy.py` | 多机线/42（登记 50 个新增目录码：AI 步骤卡可见的工具码给条目，access 协议码保留无桌面入口） | 2026-12-05 08:17 | 本笔 |
 | `tests/test_error_remedy_links.py` | 多机线/42（防止指向/网关/捕获工具码再次漏登记或误归协议无入口） | 2026-12-05 08:17 | 本笔 |
+| `tests/test_spectrum_bandplan.py` | 多机线/42（全量复现：夹具 WIDE 宽度小于 NARROW 且第二次移出范围，修正为窄带保持命中、宽带退出重叠） | 2026-12-05 08:31 | 本笔 |
+| `tests/test_ui_stability_resources.py` | 多机线/42（全量复现：GNSS 坐标被合并成与配置相同，恢复异地定位前提以验证差异备注和配置站址保留） | 2026-12-05 08:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
