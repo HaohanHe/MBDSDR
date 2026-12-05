@@ -3582,6 +3582,21 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_error_remedy_links.py` | 多机线/42（防止指向/网关/捕获工具码再次漏登记或误归协议无入口） | 2026-12-05 08:17 | 本笔 |
 | `tests/test_spectrum_bandplan.py` | 多机线/42（全量复现：夹具 WIDE 宽度小于 NARROW 且第二次移出范围，修正为窄带保持命中、宽带退出重叠） | 2026-12-05 08:31 | 本笔 |
 | `tests/test_ui_stability_resources.py` | 多机线/42（全量复现：GNSS 坐标被合并成与配置相同，恢复异地定位前提以验证差异备注和配置站址保留） | 2026-12-05 08:31 | 本笔 |
+| `mbdsdr_ai/agent.py` | 多机线/42（M5.2 通用指向四工具：服务随 Agent 构造，真实硬件工厂显式注入，未配置不模拟） | 2026-12-05 08:41 | 本笔 |
+| `mbdsdr_ai/tool_registry.py` | 多机线/42（M5.2 start/poll 非物理写，approve hard_gate，abort low_risk；同步写名快照） | 2026-12-05 08:41 | 本笔 |
+| `mbdsdr_ai/core/tool_surface_map.py` | 多机线/42（M5.2 指向四工具显式登记 agent/MCP 面） | 2026-12-05 08:41 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 多机线/42（M5.2 MCP 指向工具复用控制器服务，外层共享写门只校验一次） | 2026-12-05 08:41 | 本笔 |
+| `tests/test_write_tool_grading.py` | 多机线/42（M5.2 写工具数随四工具实际 write 标记更新，锁定 approve/abort 分级） | 2026-12-05 08:41 | 本笔 |
+| `mbdsdr_ai/pointing_tools.py` | 多机线/42（M5.2 两级指向：服务/Agent/MCP 注册、task-phase 硬门与 abort 安全停止；真实硬件 factory 待桌面组合根注入） | 2026-12-05 08:56 | 本笔 |
+| `tests/test_pointing_tools.py` | 多机线/42（M5.2 两级指向：服务/Agent/MCP 注册、task-phase 硬门与 abort 安全停止；真实硬件 factory 待桌面组合根注入） | 2026-12-05 08:56 | 本笔 |
+| `mbdsdr_ai/agent.py` | 多机线/42（M5.2 两级指向：服务/Agent/MCP 注册、task-phase 硬门与 abort 安全停止；真实硬件 factory 待桌面组合根注入） | 2026-12-05 08:56 | 本笔 |
+| `mbdsdr_ai/tool_registry.py` | 多机线/42（M5.2 两级指向：服务/Agent/MCP 注册、task-phase 硬门与 abort 安全停止；真实硬件 factory 待桌面组合根注入） | 2026-12-05 08:56 | 本笔 |
+| `mbdsdr_ai/core/tool_surface_map.py` | 多机线/42（M5.2 两级指向：服务/Agent/MCP 注册、task-phase 硬门与 abort 安全停止；真实硬件 factory 待桌面组合根注入） | 2026-12-05 08:56 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 多机线/42（M5.2 两级指向：服务/Agent/MCP 注册、task-phase 硬门与 abort 安全停止；真实硬件 factory 待桌面组合根注入） | 2026-12-05 08:56 | 本笔 |
+| `tests/test_write_tool_grading.py` | 多机线/42（M5.2 两级指向：服务/Agent/MCP 注册、task-phase 硬门与 abort 安全停止；真实硬件 factory 待桌面组合根注入） | 2026-12-05 08:56 | 本笔 |
+| `scripts/tool_availability_audit.py` | 多机线/42（M5.2 四工具审计夹具/分组、可用性台账与 MCP 生成清单；仅离线证据，真机 factory 未注入） | 2026-12-05 09:19 | 本笔 |
+| `docs/tool-availability.md` | 多机线/42（M5.2 四工具审计夹具/分组、可用性台账与 MCP 生成清单；仅离线证据，真机 factory 未注入） | 2026-12-05 09:19 | 本笔 |
+| `docs/mcp_tools.md` | 多机线/42（M5.2 四工具审计夹具/分组、可用性台账与 MCP 生成清单；仅离线证据，真机 factory 未注入） | 2026-12-05 09:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
