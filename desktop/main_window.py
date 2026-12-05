@@ -3055,8 +3055,7 @@ class MainWindow(QMainWindow):
             on = bool(action.get("on", True))
             if not on:
                 result = self._stop_satellite_reception("agent_stop")
-                return {"ok": bool(result.get("ok")), "status": result.get("status", "IDLE"),
-                        "satellite": current, "reason": result.get("reason", "")}
+                return self._sky_receive_agent_result(current, result)
             base_hz = float(action.get("frequency_hz") or 0.0)
             if base_hz <= 0 and res is not None:
                 base_hz = float(res.get("base_freq_hz", 0.0))
@@ -3069,9 +3068,7 @@ class MainWindow(QMainWindow):
                 follow_gimbal=bool(action.get("follow_gimbal", False)),
                 record=bool(action.get("record", True)),
                 decode=bool(action.get("decode", True)))
-            return {"ok": bool(result.get("ok")), "status": result.get("status", "ERROR"),
-                    "satellite": current, "reason": result.get("reason", ""),
-                    "code": result.get("code", "")}
+            return self._sky_receive_agent_result(current, result)
 
         if kind == "track":
             on = bool(action.get("on", True))
@@ -3201,6 +3198,30 @@ class MainWindow(QMainWindow):
                                + ", ".join(str(x.get("mode")) for x in choices)), \
             "downlink_unavailable"
 
+    def _sky_receive_agent_result(self, current: str, result: dict) -> dict:
+        """Keep recording/decode limitations visible to Agent and UI.
+
+        ``decode_status`` describes whether a decoder was started, never
+        whether an image was decoded.  Dropping warnings here previously made
+        a cf32 recording look like a completed receive/decode task.
+        """
+        warnings = [str(item) for item in (result.get("warnings") or []) if item]
+        recording_path = result.get("recording_path")
+        payload = {
+            "ok": bool(result.get("ok")),
+            "status": result.get("status", "ERROR"),
+            "satellite": current,
+            "reason": result.get("reason", ""),
+            "code": result.get("code", ""),
+            "warnings": warnings,
+            "errors": list(result.get("errors") or []),
+            "decode_status": result.get("decode_status", "not_requested"),
+            "decode_submitted": bool(result.get("decode_submitted", False)),
+        }
+        if recording_path:
+            payload["recording_path"] = str(recording_path)
+        return payload
+
     def _start_satellite_reception(self, satellite, downlink_hz, *,
                                    link_mode="", follow_gimbal=False,
                                    record=True, decode=True):
@@ -3237,7 +3258,26 @@ class MainWindow(QMainWindow):
             result["reason"] = result.get("message") or "接收任务启动失败"
         else:
             result["status"] = "DONE"
+        self._show_reception_warnings(result)
         return result
+
+    def _show_reception_warnings(self, result: dict) -> None:
+        warnings = [str(item) for item in (result.get("warnings") or []) if item]
+        recording_path = result.get("recording_path")
+        for warning in warnings:
+            display = warning
+            if recording_path and "尚未自动解码" in warning and str(recording_path) not in warning:
+                display = f"{warning}：{recording_path}"
+            try:
+                self.statusBar().showMessage(display, MSG_IMPORTANT)
+            except Exception:
+                pass
+        if recording_path and not warnings:
+            try:
+                self.statusBar().showMessage(
+                    f"录音已保存：{recording_path}", MSG_IMPORTANT)
+            except Exception:
+                pass
 
     def _stop_satellite_reception(self, reason="user_stop"):
         controller = self._sat_reception
@@ -3248,6 +3288,7 @@ class MainWindow(QMainWindow):
         self._sat_reception_last_result = result
         self._sync_sky_receive_btn(False)
         result["status"] = "DONE" if result.get("ok") else "ERROR"
+        self._show_reception_warnings(result)
         return result
 
     def _sync_sky_receive_btn(self, on):

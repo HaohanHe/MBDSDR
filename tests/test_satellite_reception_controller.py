@@ -107,6 +107,55 @@ def test_stop_reverse_order_and_lrpt_offline_decode():
     assert ctl.active is False
 
 
+def test_sstv_decode_request_warns_instead_of_claiming_auto_decode():
+    events = []
+    ctl = _controller(events)
+    res = ctl.start("ISS", 145.8e6, record=True, decode_mode="sstv")
+    assert res["ok"] is True
+    assert res["decode_status"] == "recorded_only"
+    assert any("SSTV" in warning and "解调" in warning for warning in res["warnings"])
+    assert not any(e[0] == "start_live_decode" for e in events)
+
+
+def test_stop_distinguishes_saved_recording_from_submitted_decode():
+    events = []
+    ctl = _controller(events)
+    ctl.start("NOAA 19", 137.1e6, record=True, decode_mode="sstv")
+    res = ctl.stop("user_stop")
+    assert res["recording_path"] == r"D:\recordings\pass.iq"
+    assert res["decode_status"] == "recorded_only"
+    assert any("尚未自动解码" in warning for warning in res["warnings"])
+
+
+def test_apt_live_stop_is_not_relabelled_as_never_decoded():
+    events = []
+    ctl = _controller(events)
+    ctl.start("NOAA 19", 137.1e6, record=True, decode_mode="apt")
+    res = ctl.stop("user_stop")
+    assert res["decode_status"] == "live_stopped"
+    assert any("实时解码" in warning and "停止" in warning
+               for warning in res["warnings"])
+    assert not any("尚未自动解码" in warning for warning in res["warnings"])
+
+
+def test_decode_without_recording_is_explicitly_not_started():
+    events = []
+    ctl = _controller(events)
+    res = ctl.start("NOAA 19", 137.1e6, record=False, decode_mode="apt")
+    assert res["decode_status"] == "not_started"
+    assert any("未启用录音" in warning for warning in res["warnings"])
+    assert not any(e[0] == "start_live_decode" for e in events)
+
+
+def test_lrpt_pass_end_reports_decode_submitted_not_image_success():
+    events = []
+    ctl = _controller(events)
+    ctl.start("METEOR M2", 137.1e6, record=True, decode_mode="lrpt")
+    res = ctl.stop("pass_ended")
+    assert res["decode_status"] == "decode_submitted"
+    assert any("已提交 LRPT 离线解码" in warning for warning in res["warnings"])
+
+
 def test_manual_stop_does_not_auto_decode_lrpt():
     events = []
     ctl = _controller(events)

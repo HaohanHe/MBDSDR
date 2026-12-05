@@ -136,6 +136,48 @@ def test_execute_sky_receive_action_passes_options():
     assert events[0][2]["follow_gimbal"] is True
 
 
+def test_execute_sky_receive_action_preserves_decode_warnings():
+    events = []
+    w = _window(events)
+    w._sky_selected_name = lambda: "ISS (ZARYA)"
+    warning = "SSTV 仅录制，未自动解码"
+    w._start_satellite_reception = lambda *a, **kw: {
+        "ok": True, "status": "DONE", "code": "receiving",
+        "decode_status": "recorded_only", "warnings": [warning]}
+    res = w._execute_sky_action({
+        "action": "receive", "satellite": "ISS (ZARYA)", "on": True,
+        "frequency_hz": 145.8e6, "record": True, "decode": True})
+    assert res["warnings"] == [warning]
+    assert res["decode_status"] == "recorded_only"
+
+
+def test_execute_sky_stop_preserves_recording_and_decode_status():
+    events = []
+    w = _window(events)
+    w._sky_selected_name = lambda: "NOAA 19"
+    warning = "录制已保存；本次任务尚未自动解码"
+    w._stop_satellite_reception = lambda reason: {
+        "ok": True, "status": "DONE", "recording_path": r"D:\pass.cf32",
+        "decode_status": "recorded_only", "warnings": [warning]}
+    res = w._execute_sky_action({
+        "action": "receive", "satellite": "NOAA 19", "on": False})
+    assert res["recording_path"] == r"D:\pass.cf32"
+    assert res["decode_status"] == "recorded_only"
+    assert res["warnings"] == [warning]
+
+
+def test_real_stop_entry_displays_recording_only_warning():
+    events = []
+    w = _window(events)
+    w._resolve_reception_link = lambda *a, **kw: (
+        {"mode": "sstv", "freq_hz": 145.8e6}, [], "", "")
+    w._start_satellite_reception("ISS (ZARYA)", 145.8e6, decode=True)
+    w._status.messages.clear()
+    w._stop_satellite_reception("user_stop")
+    assert any(r"D:\recordings\pass.iq" in message and "尚未自动解码" in message
+               for message in w._status.messages)
+
+
 def test_tracking_stop_ends_active_reception():
     events = []
     w = _window(events)

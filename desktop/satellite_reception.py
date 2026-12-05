@@ -39,6 +39,7 @@ class SatelliteReceptionController:
         self._recording = False
         self._record_requested = False
         self._live_decode = False
+        self._decode_status = "not_requested"
         self._warnings: List[str] = []
         self._errors: List[str] = []
 
@@ -85,8 +86,16 @@ class SatelliteReceptionController:
         self._decode_mode = str(decode_mode or "")
         self._tracking = self._gimbal = self._recording = self._live_decode = False
         self._record_requested = bool(record)
+        self._decode_status = "not_requested"
         self._warnings = []
         self._errors = []
+        if self._decode_mode and not record:
+            self._decode_status = "not_started"
+            self._warnings.append(
+                "请求了解码但未启用录音；当前桌面接收链的 APT 实时解码依赖录音开关，"
+                "本次未启动解码器")
+        elif self._decode_mode and self._decode_mode != "apt":
+            self._warnings.append(self._unsupported_auto_decode_warning())
 
         ok, value = self._call("start_tracking", self._start_tracking,
                                self._satellite, self._downlink_hz)
@@ -111,14 +120,34 @@ class SatelliteReceptionController:
             if ok and value is not False:
                 self._live_decode = True
             else:
-                self._warnings.append("APT 实时解码未启动；录音继续，停止后可离线解码")
+                self._warnings.append("APT 实时解码未启动；录音继续，可在停止后用 APT 工具离线解码")
+        if self._decode_mode == "apt" and not self._live_decode:
+            if record:
+                self._decode_status = "recorded_only"
+            elif self._decode_status != "not_started":
+                self._decode_status = "decode_failed"
+        elif self._live_decode:
+            self._decode_status = "live_started"
+        elif self._decode_mode and record:
+            self._decode_status = "recorded_only"
 
         self._phase = "receiving"
         self._say(f"开始接收 {self._satellite}：跟踪"
                   + (" + 云台" if self._gimbal else "")
                   + (" + 录音" if self._recording else ""))
         return {"ok": True, "code": "receiving", "satellite": self._satellite,
+                "decode_status": self._decode_status,
                 "warnings": list(self._warnings)}
+
+    def _unsupported_auto_decode_warning(self) -> str:
+        mode = self._decode_mode.upper()
+        if self._decode_mode == "sstv":
+            return ("SSTV 自动解码尚未接入：cf32 原始 IQ 需先按实际下行做 FM/SSB "
+                    "解调，不能直接当作 WAV；本次仅录制，不代表图像已解出")
+        if self._decode_mode == "lrpt":
+            return "LRPT 仅在过境自动结束且录音成功后提交离线解码；手动停止不自动解码"
+        return (f"{mode} 自动解码尚未接入桌面接收状态机；本次只执行跟踪/录音，"
+                "不代表图像或遥测已解出")
 
     def _fail(self, step: str, message: str) -> Dict[str, Any]:
         self._errors.append(message)
@@ -163,16 +192,36 @@ class SatelliteReceptionController:
             self._call("stop_tracking", self._stop_tracking)
             self._tracking = False
 
+        decode_submitted = False
         if reason == "pass_ended" and self._decode_mode == "lrpt" and recording_path:
             ok, value = self._call("decode_iq", self._decode_iq,
                                    str(recording_path))
-            if not ok or value is False:
+            if ok and value is not False:
+                decode_submitted = True
+                self._decode_status = "decode_submitted"
+                self._warnings.append(
+                    "已提交 LRPT 离线解码；这只表示任务已启动，不代表图像解码成功")
+            else:
+                self._decode_status = "decode_submit_failed"
                 self._warnings.append("LRPT 录制已保存，但自动解码未启动")
+        elif self._decode_status == "live_started":
+            self._decode_status = "live_stopped"
+            self._warnings.append(
+                "APT 实时解码已随接收停止；是否成功出图以解码器输出为准")
+        elif (recording_path and self._decode_mode
+              and self._decode_status != "decode_submit_failed"):
+            self._decode_status = "recorded_only"
+            if not any("尚未自动解码" in item for item in self._warnings):
+                self._warnings.append(
+                    f"录制已保存到 {recording_path}；本次任务尚未自动解码，"
+                    "可按该下行的真实解调/解码工具另行处理")
 
         self._phase = "completed"
         result = {"ok": not self._errors, "code": "stopped", "reason": reason,
                   "satellite": self._satellite,
                   "recording_path": recording_path,
+                  "decode_status": self._decode_status,
+                  "decode_submitted": decode_submitted,
                   "warnings": list(self._warnings),
                   "errors": list(self._errors)}
         self._say(f"接收已停止（{reason}）"
