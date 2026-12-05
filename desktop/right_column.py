@@ -233,6 +233,8 @@ class RightColumn(QScrollArea):
     """可滚动的纵向面板长列（QTabWidget 最小兼容 API）。"""
 
     currentChanged = Signal(int)
+    #: 节的数量、顺序或标题发生变化；外部导航菜单据此同步，避免残留旧动作。
+    structureChanged = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None, settings=None):
         super().__init__(parent)
@@ -288,6 +290,7 @@ class RightColumn(QScrollArea):
         self._lay.insertWidget(index, section)
         if index <= self._current:
             self._current += 1
+        self.structureChanged.emit()
         return index
 
     def _sync_container_height(self) -> None:
@@ -337,6 +340,34 @@ class RightColumn(QScrollArea):
         # QScrollArea 不监听容器的 LayoutRequest（中间隔着 viewport），显式通知。
         QApplication.sendEvent(self, QEvent(QEvent.LayoutRequest))
 
+    def moveTab(self, from_index: int, to_index: int) -> None:
+        """移动整个 section，不像 QTabWidget 重建那样拆出 body。
+
+        布局恢复会按保存顺序逐项搬移；当前节跟随同一控件，避免用户正在看的
+        面板在重排后突然切到另一节。
+        """
+        if (not 0 <= from_index < len(self._sections)
+                or not 0 <= to_index < len(self._sections)
+                or from_index == to_index):
+            return
+        current_section = (None if self._current == -1
+                           else self._sections[self._current])
+        previous_current = self._current
+        section = self._sections.pop(from_index)
+        title = self._titles.pop(from_index)
+        data = self._data.pop(from_index)
+        self._sections.insert(to_index, section)
+        self._titles.insert(to_index, title)
+        self._data.insert(to_index, data)
+        self._lay.removeWidget(section)
+        self._lay.insertWidget(to_index, section)
+        self._current = (-1 if current_section is None
+                         else self._sections.index(current_section))
+        if self._current != previous_current:
+            self.currentChanged.emit(self._current)
+        self.structureChanged.emit()
+        QTimer.singleShot(0, self._sync_container_height)
+
     def removeTab(self, index: int) -> None:
         if not (0 <= index < len(self._sections)):
             return
@@ -350,9 +381,11 @@ class RightColumn(QScrollArea):
         section.setParent(None)
         section.hide()
         if index == self._current:
-            self._current = min(index, self.count() - 1)
+            self._current = (min(index, self.count() - 1)
+                             if self.count() else -1)
         elif index < self._current:
             self._current -= 1
+        self.structureChanged.emit()
         QTimer.singleShot(0, self._sync_container_height)
 
     # ------------------------------------------------------------------ 查询
@@ -376,6 +409,7 @@ class RightColumn(QScrollArea):
         self._sections[index]._title = str(text)
         self._sections[index].set_expanded(
             self._sections[index].is_expanded())
+        self.structureChanged.emit()
 
     def tabData(self, index: int):
         if 0 <= index < len(self._data):
@@ -393,6 +427,8 @@ class RightColumn(QScrollArea):
         """面板菜单勾选：整节显示/隐藏（不删控件，可随时再开）。"""
         if 0 <= index < len(self._sections):
             self._sections[index].setVisible(bool(visible))
+            if not visible and index == self._current:
+                self.setCurrentIndex(-1)
             QTimer.singleShot(0, self._sync_container_height)
 
     def isTabVisible(self, index: int) -> bool:
@@ -522,6 +558,13 @@ class RightColumn(QScrollArea):
             self.expand_all(False)
 
     def setCurrentIndex(self, index: int) -> None:
+        if index == -1:
+            # QTabWidget 的 -1 表示无当前页；长列初始也是这个状态。
+            changed = self._current != -1
+            self._current = -1
+            if changed:
+                self.currentChanged.emit(-1)
+            return
         if not (0 <= index < len(self._sections)):
             return
         section = self._sections[index]

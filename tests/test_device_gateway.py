@@ -597,6 +597,45 @@ def test_station_passes_provider_missing_station_raises(tmp_path):
         provider()
 
 
+def test_stop_reports_half_stopped_server_and_allows_retry():
+    """join 超时不能被当成已停止；重试必须还能拿到原 server/thread。"""
+    gw = DeviceGateway(registry=_registry())
+    calls = []
+
+    class _Server:
+        def shutdown(self):
+            calls.append("shutdown")
+
+        def server_close(self):
+            calls.append("close")
+
+    class _Thread:
+        def __init__(self):
+            self.attempts = 0
+
+        def join(self, timeout):
+            self.attempts += 1
+            calls.append(f"join:{self.attempts}")
+
+        def is_alive(self):
+            return self.attempts == 1
+
+    server = _Server()
+    thread = _Thread()
+    gw._server = server
+    gw._thread = thread
+
+    assert gw.stop() is False
+    assert gw._server is server
+    assert gw._thread is thread
+
+    assert gw.stop() is True
+    assert gw._server is None
+    assert gw._thread is None
+    assert calls == ["shutdown", "close", "join:1",
+                     "shutdown", "close", "join:2"]
+
+
 # ---------------------------------------------------------------- socket 冒烟
 def test_socket_smoke_health_and_pair():
     gw = DeviceGateway(registry=_registry(),

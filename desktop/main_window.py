@@ -2446,6 +2446,10 @@ class MainWindow(QMainWindow):
         # 星象仪页签内也常驻右侧浮层按钮条（含「⛶ 全屏」）：此前只有顶层
         # 「星象仪模式」形态才 show，页签里连全屏入口都没有（2026-11-10 实指）。
         def _sync_sky_strip(_idx: int) -> None:
+            # singleShot 不随 left_tab 销毁自动取消；窗口/页签先销毁时，
+            # 排队回调仍持有 Python 包装，必须先验证 C++ 对象仍存活。
+            if not shiboken6.isValid(left_tab):
+                return
             strip = getattr(self, "_planetarium_strip", None)
             if strip is None or getattr(self, "_app_mode", "ide") != "ide":
                 return
@@ -2453,7 +2457,10 @@ class MainWindow(QMainWindow):
             if left_tab.widget(_idx) is self.sky_view:
                 self._position_planetarium_overlay()
         left_tab.currentChanged.connect(_sync_sky_strip)
-        QTimer.singleShot(0, lambda: _sync_sky_strip(left_tab.currentIndex()))
+        QTimer.singleShot(
+            0,
+            lambda: _sync_sky_strip(left_tab.currentIndex())
+            if shiboken6.isValid(left_tab) else None)
 
         # Tab: 卫星闭环自动跟踪（2026-11-10 用户要求：跟天空/AI 一样挂右栏，
         # 不再占左栏工作面的页签位置）
@@ -2583,6 +2590,7 @@ class MainWindow(QMainWindow):
         right_tab = RightColumn()
         right_tab.setMinimumWidth(tokens().SIZE.get("min_dock_w", 320))
         self.right_tab = right_tab
+        right_tab.structureChanged.connect(self._rebuild_right_nav_menu)
         # 右栏最小宽度必须 >= 里页面的真实最小宽度，否则内容被硬裁
         # （2026-11-10 实测：min_dock_w=300，而 ControlPanel 最小 342，
         # 截图里「增益/收藏/音量」右半边直接被切掉）。下面在面板建好后按
@@ -2709,6 +2717,7 @@ class MainWindow(QMainWindow):
         self.right_nav.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.right_nav.setPopupMode(QToolButton.InstantPopup)
         self.right_nav.setMenu(QMenu(self.right_nav))
+        self._rebuild_right_nav_menu()
         self.right_nav.setFixedHeight(22)
         self.right_nav.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         # 它是"跳到分组"的入口，不是整栏的标题条：右对齐一条 9pt 灰字，
@@ -4883,14 +4892,29 @@ class MainWindow(QMainWindow):
             pid = attr_name[:-5] if attr_name.endswith("_dock") else attr_name
             self.right_tab.tabBar().setTabData(self.right_tab.count() - 1, pid)
         # 右栏跳转菜单跟着节走：以后新增的面板自动出现，不用回来补。
+        self._rebuild_right_nav_menu()
+        return panel
+
+    def _rebuild_right_nav_menu(self) -> None:
+        """让“跳到分组”与右栏当前节的数量、顺序和标题保持一致。
+
+        前六节在 ``right_nav`` 创建之前注册，因此菜单创建后必须全量同步；
+        布局恢复可能重排或改名，点击时按面板实时定位，不能捕获过期索引。
+        """
         nav = getattr(self, "right_nav", None)
-        menu = nav.menu() if nav is not None else None
-        if menu is not None:
-            idx = self.right_tab.count() - 1
+        tabs = getattr(self, "right_tab", None)
+        if nav is None or tabs is None:
+            return
+        menu = nav.menu()
+        if menu is None:
+            return
+        menu.clear()
+        for index in range(tabs.count()):
+            panel = tabs.widget(index)
+            title = tabs.tabText(index)
             act = menu.addAction(title)
             act.triggered.connect(
-                lambda _checked=False, i=idx: self.right_tab.setCurrentIndex(i))
-        return panel
+                lambda _checked=False, w=panel: self._show_right_tab_of(w))
 
     def _show_right_tab_of(self, panel: QWidget) -> bool:
         """展开并滚到承载该面板的右栏节。"""
@@ -7887,6 +7911,9 @@ class MainWindow(QMainWindow):
         try:
             poll.start()
             worker.start()
+            # nested QEventLoop 期间 closeEvent 可重入，必须在 exec() 前
+            # 就能看到 worker；不能等 finally 才发布。
+            self._connect_worker = worker
             watchdog.start(self._CONNECT_WAIT_TIMEOUT_MS)
             loop.exec()
         finally:
@@ -8625,6 +8652,42 @@ class MainWindow(QMainWindow):
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
+
+    def _stop_device_gateway_for_close(self) -> bool:
+        """主窗退出前停止独立网关；失败时保留窗口和句柄供重试。"""
+        dlg = getattr(self, "_device_gateway_dialog", None)
+        if dlg is None:
+            return True
+        detail = ""
+        try:
+            stop = getattr(dlg, "stop_gateway", None)
+            if callable(stop):
+                stopped = stop()
+            else:
+                # 兼容测试/旧调用方只挂了 _gateway 的轻量替身。
+                gw = getattr(dlg, "_gateway", None)
+                stopped = gw.stop() if gw is not None else True
+            if stopped is False:
+                detail = "服务线程尚未退出"
+        except Exception as exc:  # noqa: BLE001 - 退出失败必须可见且可重试
+            stopped = False
+            detail = f"{type(exc).__name__}: {exc}"
+            logger.exception("主窗关闭时停止多设备网关失败")
+        if stopped is False:
+            QMessageBox.warning(
+                self, "网关尚未停止",
+                "多设备网关可能仍在监听，主窗口暂未关闭。\n"
+                f"原因：{detail or '停止未完成'}\n"
+                "请回到网关对话框重试停止；确认停止成功后再退出。")
+            return False
+        try:
+            close = getattr(dlg, "close", None)
+            if callable(close):
+                close()
+        except Exception as exc:  # noqa: BLE001 - 服务已停，界面关闭异常留痕
+            logger.warning("网关服务已停止，但关闭对话框失败: %s: %s",
+                           type(exc).__name__, exc)
+        return True
 
     def _connect_dialog(self):
         """弹出设备选择对话框：动态枚举真实 SDR 设备，选中后真实 connect。
@@ -18286,6 +18349,22 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # noqa: BLE001 - 关窗收尾不能因停跟踪失败而中断
             logger.warning("关窗前停止卫星跟踪失败: %s: %s",
                            type(exc).__name__, exc)
+        # 所有可取消确认均已通过，此后才真正停止独立网关；停止失败仍可
+        # 中止关闭，且不会出现“用户取消退出但网关已被关掉”。
+        if not self._stop_device_gateway_for_close():
+            event.ignore()
+            return
+        # connect worker 仍卡在驱动 open/初始化时，不能 disconnect 或 accept：
+        # 关闭窗口不等于线程退出，迟到成功句柄的清理也无法在窗内保证。
+        worker_alive = getattr(self, "_connect_worker_alive", None)
+        connect_in_flight = bool(getattr(self, "_connect_in_flight", False))
+        if connect_in_flight or (callable(worker_alive) and worker_alive()):
+            QMessageBox.warning(
+                self, "设备连接仍在收尾",
+                "后台连接尚未结束，主窗口暂未关闭。\n"
+                "请等待本次连接返回或线程退出后再退出；不要重复点击连接。")
+            event.ignore()
+            return
         # 先停掉远程控制 / Web 服务（daemon 线程，避免端口残留）
         try:
             sp = getattr(self, "service_settings_panel", None)
@@ -18311,6 +18390,22 @@ class MainWindow(QMainWindow):
             self._disconnect()
         except Exception:
             pass
+        # 当前活动后端可能在 teardown 中首次关闭失败；退出前再重试一次。
+        # 仍未知则必须留在主窗：一旦 accept，用户就失去窗内“再次断开”的
+        # 重试入口，而设备/租约可能仍被本进程持有。
+        if getattr(self, "_sdr_disconnect_unknown", None):
+            try:
+                self._retry_sdr_disconnects()
+            except Exception as exc:  # noqa: BLE001 - 下面按仍未知 fail-closed
+                logger.error("退出前重试 SDR 关闭失败: %s: %s",
+                             type(exc).__name__, exc)
+        if getattr(self, "_sdr_disconnect_unknown", None):
+            QMessageBox.warning(
+                self, "SDR 尚未释放",
+                "SDR 后端关闭结果未知，设备可能仍被占用，主窗口暂未关闭。\n"
+                "请检查设备连接后再次点击“断开”，确认释放成功再退出。")
+            event.ignore()
+            return
         # 关闭即回收：断连路径抛异常也要跑到（上面已吞），否则定时器/全局钩子残留。
         # 硬件/线程未在限时内结束时拒绝 accept，绝不让“关窗成功”掩盖泄漏。
         if not self._release_runtime_resources():

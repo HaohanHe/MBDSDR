@@ -2148,6 +2148,8 @@ def _restore_font_scale_globals():
         themes._FONT_SCALE_OVERRIDE = None
         themes._FONT_SCALE_NOTE = None
         themes._PLATFORM_FONT_PT = None
+        # 直接复位模块全局也要遵守广播契约，否则仍存活的设置页会保留旧提示。
+        themes.notify_font_scale_changed()
 
     _reset()
     yield

@@ -32,6 +32,7 @@ from mbdsdr_ai import device_owner as own
 from mbdsdr_ai.core import cli
 from mbdsdr_ai.core.errors import DeviceBusyError, OwnerRegistryUnavailableError
 from mbdsdr_ai.device_manager import DeviceInfo, DeviceManager, OpenDevice
+from mbdsdr_ai.device_owner import CLI_OWNER, OWNER_CHANNEL_CLI
 
 
 if not hasattr(DeviceManager, "_claim_owner"):
@@ -49,6 +50,8 @@ def registry(tmp_path, monkeypatch):
     """把占用登记指到临时文件，避免碰用户真实的 ~/.mbdsdr/device_owner.json。"""
     path = tmp_path / "device_owner.json"
     monkeypatch.setenv(own.OWNER_REGISTRY_ENV, str(path))
+    monkeypatch.setattr(own, "_OWNED_HERE", set())
+    monkeypatch.setattr(own, "_PROCESS_OWNER", "desktop")
     return path
 
 
@@ -175,10 +178,14 @@ def test_cli_open_claims_and_close_releases(registry, monkeypatch):
 
     monkeypatch.setattr(DeviceManager, "_open_rtlsdr", _fake_open)
 
-    dev = DeviceManager().open(info)
+    dev = DeviceManager(owner_channel=OWNER_CHANNEL_CLI,
+                        owner_name=CLI_OWNER).open(info)
     rec = _owners(registry)[KEY]
     assert rec["pid"] == os.getpid()
+    assert rec["owner"] == CLI_OWNER
 
+    # 模拟同进程另一入口改变默认身份；句柄仍须按 claim 时的 CLI 身份释放。
+    own.set_process_owner(own.AI_OWNER)
     dev.close()
     assert KEY not in _owners(registry), "close() 必须归还占用登记"
 
@@ -202,28 +209,13 @@ def test_cli_open_releases_claim_when_open_fails(registry, monkeypatch):
     assert KEY not in _owners(registry), "打开失败后必须归还登记"
 
 
-class _CtrlWithError:
-    """只实现 connect：把真实 DeviceManager 造出来的异常交给 CLI 排版。"""
+def test_real_device_manager_conflict_prints_cli_hint(registry, tmp_path,
+                                                      monkeypatch, capsys):
+    """端到端：CLI 自建控制器 → 真 DeviceManager 被拒 → CLI 命令提示。
 
-    def __init__(self, exc: Exception):
-        self._exc = exc
-
-    def connect(self, device_id: str):
-        raise self._exc
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="device_manager.py 的 _claim_owner 尚未传 channel=OWNER_CHANNEL_CLI"
-           "（该文件此刻被其它线持有）；放开后本用例转绿，strict 会以 XPASS "
-           "强制摘掉本标记，别让它长期挂着")
-def test_real_device_manager_conflict_prints_cli_hint(registry, monkeypatch,
-                                                      capsys):
-    """端到端：真 DeviceManager 被拒 → 异常交给 CLI → 用户看到 CLI 命令。
-
-    上面四条验的是闸门本身；本条验**真实装配下**的最终文案，防止「各层
-    单测都绿、接起来仍打印 MCP 工具名」。当前 `_claim_owner` 缺
-    ``channel=OWNER_CHANNEL_CLI``，所以本条是红的（附 U.11）。
+    控制器在 open 前必须先枚举并选中目标；这里只替代枚举快照，不替代
+    ``open()`` 的占用闸门。驱动打开仍被禁止。另钉住设备管理器的默认
+    MCP 渠道，防止为了修 CLI 把 MCP 的可执行提示一起改成 shell 命令。
     """
     holder = subprocess.Popen([sys.executable, "-c",
                                "import time; time.sleep(30)"])
@@ -234,14 +226,28 @@ def test_real_device_manager_conflict_prints_cli_hint(registry, monkeypatch,
                              "device_id": KEY, "aliases": []}},
         }), encoding="utf-8")
         _forbid_open(monkeypatch)
-        _forbid_probe(monkeypatch)
+        monkeypatch.setattr(DeviceManager, "list_devices",
+                            lambda self: [_info()])
 
         with pytest.raises(DeviceBusyError) as ei:
             DeviceManager().open(_info())
+        assert "sdr_list_devices" in ei.value.message
 
-        code = cli.run(["--connect", "rtlsdr:CLI-SN-1"],
-                       controller=_CtrlWithError(ei.value))
+        constructed = []
+        from mbdsdr_ai.core.controller import SDRController
+        original_init = SDRController.__init__
+
+        def _record_init(self, *args, **kwargs):
+            constructed.append((kwargs.get("owner_channel"),
+                                kwargs.get("owner_name")))
+            return original_init(self, *args, **kwargs)
+
+        monkeypatch.setattr(SDRController, "__init__", _record_init)
+        code = cli.run(["--config", str(tmp_path),
+                        "--connect", "rtlsdr:CLI-SN-1"])
         err = capsys.readouterr().err
+
+        assert constructed == [(OWNER_CHANNEL_CLI, CLI_OWNER)]
 
         assert code == 1
         assert str(holder.pid) in err, err

@@ -18,6 +18,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
@@ -30,6 +31,7 @@ __all__ = [
     "acquire_hardware_owner",
     "backup_corrupt_registry",
     "claim_active_owner",
+    "CLI_OWNER",
     "get_active_owner",
     "get_owner_state",
     "open_process_query",
@@ -66,10 +68,17 @@ _SELF_PID = os.getpid()
 _SELF_START: Optional[float] = None
 #: 本进程以哪些 (owner, device_id) 身份登记过；atexit 时逐一释放。
 _OWNED_HERE: set = set()
+#: 没有句柄级 claim_id 的旧入口在 claim_ids 中的代表。
+_LEGACY_CLAIM_ID = "__legacy__"
+#: 无 claim_id 的旧式调用在本次进程内的固定代次；需要逐句柄计数的
+#: SDRBackend 会自行传入唯一 id，而不是共用这个旧入口代次。
+_PROCESS_LEGACY_CLAIM_ID = f"legacy-{uuid.uuid4().hex}"
 
-_OWNER_LABELS = {"desktop": "桌面端", "mbdsdr-ai": "AI/MCP 进程"}
+_OWNER_LABELS = {"desktop": "桌面端", "mbdsdr-ai": "AI/MCP 进程",
+                 "cli": "命令行"}
 #: AI/MCP 侧登记占用时使用的 owner 名（桌面端用 "desktop"）。
 AI_OWNER = "mbdsdr-ai"
+CLI_OWNER = "cli"
 
 #: 本进程登记占用时用的 owner 名。默认桌面端；AI/MCP 进程构造
 #: ``SDRBackendManager`` 时改为 ``AI_OWNER``。放在模块级是因为登记发生在
@@ -562,7 +571,7 @@ def _read_registry(strict: bool = False) -> Dict[str, Dict[str, Any]]:
     return owners
 
 
-def _write_registry(owners: Dict[str, Dict[str, Any]]) -> None:
+def _write_registry(owners: Dict[str, Dict[str, Any]]) -> bool:
     path = owner_registry_path()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -573,8 +582,10 @@ def _write_registry(owners: Dict[str, Dict[str, Any]]) -> None:
         os.replace(tmp, path)
     except Exception as e:  # noqa: BLE001 - 写不了登记不该阻断硬件流程
         logger.warning("设备占用登记写入失败（本次不阻塞连接）: %s", e)
+        return False
     _ACTIVE_OWNER.clear()
     _ACTIVE_OWNER.update(owners)
+    return True
 
 
 def release_stale_owners() -> List[Dict[str, Any]]:
@@ -721,7 +732,8 @@ def get_active_owner(device_id: str = "",
 
 def claim_active_owner(owner: str, device_id: str,
                        aliases: Optional[List[str]] = None,
-                       allow_alias_match: bool = True
+                       allow_alias_match: bool = True,
+                       claim_id: Optional[str] = None
                        ) -> Tuple[bool, Union[Dict[str, Any], AmbiguousOwners]]:
     """为 ``owner`` 声明占用 ``device_id``。
 
@@ -780,15 +792,49 @@ def claim_active_owner(owner: str, device_id: str,
             "aliases": alias_list[1:],
             "claimed_at": time.time(),
         }
+        claims: List[Dict[str, Any]] = []
+        if isinstance(cur, dict) and isinstance(cur.get("claims"), list):
+            claims = [dict(item) for item in cur["claims"]
+                      if isinstance(item, dict)]
+        elif isinstance(cur, dict):
+            # 兼容本轮尚未发布的 claim_ids 结构及更早的单 claim_id 记录。
+            old_ids = cur.get("claim_ids")
+            if not isinstance(old_ids, list):
+                old_ids = ([cur["claim_id"]] if cur.get("claim_id") else [])
+            claims = [{
+                "owner": str(cur.get("owner") or ""),
+                "pid": int(cur.get("pid") or 0),
+                "proc_start": cur.get("proc_start"),
+                "claim_id": str(cid or _LEGACY_CLAIM_ID),
+            } for cid in (old_ids or [None])]
+        claim_id = str(claim_id or _PROCESS_LEGACY_CLAIM_ID)
+        claim = {
+            "owner": str(owner), "pid": _SELF_PID,
+            "proc_start": _self_start(), "claim_id": claim_id,
+        }
+        claims = [item for item in claims
+                  if not (str(item.get("owner")) == str(owner)
+                          and str(item.get("claim_id")) == claim_id)]
+        claims.append(claim)
+        rec["claims"] = claims
+        rec["claim_id"] = claim_id
         owners[device_id] = rec
         _write_registry(owners)
     _OWNED_HERE.add((str(owner), str(device_id)))
     return True, dict(rec)
 
 
-def release_active_owner(owner: str, device_id: str = "") -> bool:
-    """释放 ``owner`` 的占用（只释放自己的；device_id 为空则释放本进程全部）。"""
+def _release_active_owner_result(owner: str, device_id: str = "",
+                                 claim_id: Optional[str] = None) -> str:
+    """释放结果：released / replaced / missing / failed。
+
+    ``claim_id`` 是同设备句柄的防误删凭证。新句柄覆盖旧登记后，旧句柄只能
+    确认“已被取代”，不能删除新句柄的记录；旧式调用不传 id，保持原语义。
+    """
     released: List[str] = []
+    changed: List[str] = []
+    retained = False
+    replaced = False
     with _OWNER_LOCK, _registry_lock():
         try:
             owners = _read_registry(strict=True)
@@ -796,10 +842,13 @@ def release_active_owner(owner: str, device_id: str = "") -> bool:
             # 释放也要写回：登记不可信时宁可不释放（本进程退出时 atexit
             # 仍会再试一次），也不写一张会误导其他进程的表。
             logger.error("%s", e)
-            return False
+            return "failed"
         targets = ([device_id] if device_id
                    else [d for d, r in owners.items()
-                         if str(r.get("owner")) == str(owner)])
+                         if any(str(item.get("owner")) == str(owner)
+                                for item in r.get("claims", [])
+                                if isinstance(item, dict))
+                         or str(r.get("owner")) == str(owner)])
         if device_id and device_id not in owners:
             # 别名释放：持有者按序列号登记、调用方只拿到枚举序号键。
             # 撞上多条时一条都不放（同 _match_owner_record 的唯一性要求）。
@@ -808,25 +857,78 @@ def release_active_owner(owner: str, device_id: str = "") -> bool:
             targets = [matched_key] if kind == "alias" else []
         for dev in targets:
             rec = owners.get(dev)
-            if rec is None or str(rec.get("owner")) != str(owner):
+            if rec is None:
                 continue
-            try:
-                if int(rec.get("pid") or 0) != _SELF_PID:
-                    continue        # 只释放本进程写的记录
-            except (TypeError, ValueError):
+            claims = rec.get("claims")
+            if not isinstance(claims, list):
+                old_ids = rec.get("claim_ids")
+                if not isinstance(old_ids, list):
+                    old_ids = ([rec.get("claim_id")]
+                               if rec.get("claim_id") else [])
+                claims = [{
+                    "owner": str(rec.get("owner") or ""),
+                    "pid": rec.get("pid"),
+                    "proc_start": rec.get("proc_start"),
+                    "claim_id": str(cid or _LEGACY_CLAIM_ID),
+                } for cid in (old_ids or [None])]
+            release_all_for_owner = not device_id and claim_id is None
+            target_ids = ({str(claim_id)} if claim_id is not None
+                          else {_LEGACY_CLAIM_ID, _PROCESS_LEGACY_CLAIM_ID})
+            remaining = []
+            removed = False
+            for item in claims:
+                same = (isinstance(item, dict)
+                        and str(item.get("owner")) == str(owner)
+                        and (release_all_for_owner
+                             or str(item.get("claim_id")) in target_ids))
+                try:
+                    same = same and int(item.get("pid") or 0) == _SELF_PID
+                except (TypeError, ValueError):
+                    same = False
+                if same:
+                    removed = True
+                else:
+                    remaining.append(item)
+            if not removed:
+                replaced = True
+                continue
+            if remaining:
+                rec["claims"] = remaining
+                latest = remaining[-1]
+                rec["owner"] = latest.get("owner", rec.get("owner"))
+                rec["pid"] = latest.get("pid", rec.get("pid"))
+                rec["proc_start"] = latest.get("proc_start", rec.get("proc_start"))
+                rec["claim_id"] = latest.get("claim_id")
+                changed.append(dev)
+                retained = True
                 continue
             owners.pop(dev, None)
             released.append(dev)
-        if released:
-            _write_registry(owners)
+        if (released or changed) and not _write_registry(owners):
+            return "failed"
     for dev in released:
         _OWNED_HERE.discard((str(owner), dev))
-    return bool(released)
+    if changed or retained:
+        return "held"
+    if released:
+        return "released"
+    if replaced:
+        return "replaced"
+    return "missing"
+
+
+def release_active_owner(owner: str, device_id: str = "",
+                         claim_id: Optional[str] = None) -> bool:
+    """释放 ``owner`` 的占用（只释放自己的；device_id 为空则释放本进程全部）。"""
+    return _release_active_owner_result(
+        owner, device_id, claim_id=claim_id) == "released"
 
 
 def acquire_hardware_owner(key: str, aliases: Optional[List[str]] = None,
                            allow_alias_match: bool = True,
-                           channel: str = OWNER_CHANNEL_MCP
+                           channel: str = OWNER_CHANNEL_MCP,
+                           owner: Optional[str] = None,
+                           claim_id: Optional[str] = None
                            ) -> Tuple[bool, str, bool]:
     """非 ``SDRBackend`` 的打开路径（bladeRF / LimeSDR / CLI ``DeviceManager``）
     共用的占用登记入口。
@@ -841,20 +943,28 @@ def acquire_hardware_owner(key: str, aliases: Optional[List[str]] = None,
     用户结论与补救动作必须不同。``channel`` 只决定提示句里的工具名/界面
     动作，调用方按自己那条路径传（CLI 传 ``OWNER_CHANNEL_CLI``）。
     """
-    ok, holder = claim_active_owner(process_owner(), key, aliases=aliases,
-                                    allow_alias_match=allow_alias_match)
+    owner_name = str(owner or process_owner())
+    ok, holder = claim_active_owner(owner_name, key, aliases=aliases,
+                                    allow_alias_match=allow_alias_match,
+                                    claim_id=claim_id)
     if ok:
         return True, "", False
     return (False, owner_conflict_text(holder, channel=channel),
             owner_conflict_untrusted(holder))
 
 
-def release_hardware_owner(key: str) -> None:
-    """归还 :func:`acquire_hardware_owner` 登记的占用（空键直接返回）。"""
+def release_hardware_owner(key: str, owner: Optional[str] = None,
+                           claim_id: Optional[str] = None) -> None:
+    """归还 :func:`acquire_hardware_owner` 登记的占用（空键直接返回）。
+
+    ``owner`` 必须传 claim 时绑定的名字；不传只用于旧式单入口后端，保持
+    读取进程默认身份的兼容行为。
+    """
     if not key:
         return
     try:
-        release_active_owner(process_owner(), key)
+        release_active_owner(str(owner or process_owner()), key,
+                             claim_id=claim_id)
     except Exception as e:  # noqa: BLE001 - 释放失败不阻塞断开
         logger.debug("释放设备占用登记失败(忽略): %s", e)
 
@@ -863,7 +973,26 @@ def _release_owned_here_at_exit() -> None:
     """atexit 兜底：进程正常退出/被礼貌终止时，把本进程的占用还回去。"""
     for owner, dev in list(_OWNED_HERE):
         try:
-            release_active_owner(owner, dev)
+            with _OWNER_LOCK, _registry_lock():
+                owners = _read_registry(strict=True)
+                rec = owners.get(dev)
+                if isinstance(rec, dict):
+                    claims = [item for item in rec.get("claims", [])
+                              if isinstance(item, dict)
+                              and not (str(item.get("owner")) == str(owner)
+                                       and int(item.get("pid") or 0) == _SELF_PID)]
+                    if claims:
+                        latest = claims[-1]
+                        rec["claims"] = claims
+                        rec["owner"] = latest.get("owner", rec.get("owner"))
+                        rec["pid"] = latest.get("pid", rec.get("pid"))
+                        rec["proc_start"] = latest.get(
+                            "proc_start", rec.get("proc_start"))
+                        rec["claim_id"] = latest.get("claim_id")
+                    else:
+                        owners.pop(dev, None)
+                    _write_registry(owners)
+            _OWNED_HERE.discard((owner, dev))
         except Exception as e:  # noqa: BLE001 - 退出路径绝不抛
             logger.debug("退出时释放设备占用失败(忽略): %s", e)
 

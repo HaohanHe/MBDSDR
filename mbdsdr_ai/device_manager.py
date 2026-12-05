@@ -31,12 +31,14 @@ import threading
 import time
 import queue
 import collections
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from .bounded_read import BoundedReader, DEFAULT_READ_TIMEOUT_S
+from .device_owner import AI_OWNER, OWNER_CHANNEL_MCP
 
 logger = logging.getLogger(__name__)
 
@@ -61,20 +63,23 @@ class DeviceDisconnectedError(DeviceError):
     """读样本期间设备被拔出（或连接断开）。下次应重新 list_devices()。"""
 
 
-def _release_owner_claim(key: str) -> None:
-    """归还跨进程占用登记。空键（网络源）直接返回；失败只告警。
+def _release_owner_claim(key: str, owner: Optional[str] = None,
+                         claim_id: Optional[str] = None) -> str:
+    """归还跨进程占用登记，返回 released/replaced/missing/failed。
 
+    空键（网络源）视为 missing；带 claim_id 时，旧句柄不能删除新句柄的登记。
     ``kill -9`` 时这里不会执行——那种情况靠登记里的 pid + 进程启动时间在
-    下一次 claim 时被 :func:`sdr_backend.release_stale_owners` 清掉，
-    所以设备不会永久锁死，也不依赖 atexit 一定跑到。
+    下一次 claim 时被 :func:`sdr_backend.release_stale_owners` 清掉。
     """
     if not key:
-        return
+        return "missing"
     try:
-        from .sdr_backend import release_hardware_owner
-        release_hardware_owner(key)
+        from .device_owner import _release_active_owner_result
+        return _release_active_owner_result(
+            str(owner or ""), key, claim_id=claim_id)
     except Exception as e:
         logger.warning("释放设备占用登记失败（%s）：%s", key, e)
+        return "failed"
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +168,9 @@ class OpenDevice:
         self.info = info
         self._backend = backend  # 具体驱动对象（rtlsdr.RtlSdr / SoapySDR.Device / ...）
         self._closed = False
+        #: 驱动/音频/claim 是否已经执行过关闭。``_closed`` 会在读写故障时
+        #: 提前置真，不能拿它代替资源清理状态，否则 close() 会漏掉后端和 claim。
+        self._resources_closed = False
         #: 置 ``_closed`` 的原因（句柄写坏/原生异常）；空串=正常关闭。
         self._close_reason: str = ""
         #: 调谐器型号（"FC0012" / "R820T" / "Unknown" / ""）。频率预检的唯一依据。
@@ -185,6 +193,11 @@ class OpenDevice:
         self._last_timeout_log_at = 0.0
         #: open() 成功时登记的设备占用键；close() 时归还（空串=网络源不登记）。
         self._claim_key: str = ""
+        #: claim 时的入口身份；不能在 close 时重读可能已变化的进程默认值。
+        self._claim_owner: Optional[str] = None
+        #: 同设备重复打开时区分新旧句柄，防止旧 close 释放新 claim。
+        self._claim_id: Optional[str] = None
+        self._backend_closed = False
         # ── ReceiveChain 实时音频（信道滤波/立体声/去加重 → 声卡）──
         self._sample_rate_hz: Optional[float] = None
         self._chain: Any = None
@@ -611,24 +624,40 @@ class OpenDevice:
 
     # -- 关闭 ---------------------------------------------------------------
     def close(self) -> None:
-        if self._closed:
+        if self._resources_closed:
             return
+        self._closed = True
         try:
             self.stop_audio()
         except Exception:
             pass
-        self._closed = True
         try:
             self._reader.close()
         except Exception:
             pass
-        try:
-            self._backend.close()
-        except Exception:
-            pass
+        if not self._backend_closed:
+            try:
+                self._backend.close()
+            except Exception as exc:
+                # 关闭结果未知：保留 claim 与句柄，允许调用方重试。绝不能在
+                # 后端可能仍持设备时把登记让给下一个打开者。
+                raise RuntimeError(
+                    f"设备后端关闭失败，占用尚未释放：{exc}") from exc
+            self._backend_closed = True
         # 谁开谁 release：正常 close、disconnect、异常清理都走这里。
-        key, self._claim_key = self._claim_key, ""
-        _release_owner_claim(key)
+        key = self._claim_key
+        if key:
+            result = _release_owner_claim(
+                key, owner=self._claim_owner, claim_id=self._claim_id)
+            if result == "failed":
+                raise RuntimeError(
+                    f"设备占用登记尚未释放：{key}；请重试 close()")
+            # held = 本句柄已从活跃集合移除，但同设备另一句柄仍占用；
+            # replaced/missing = 登记已被新一代或其他路径接管，本句柄可结束。
+            self._claim_key = ""
+            self._claim_owner = None
+            self._claim_id = None
+        self._resources_closed = True
 
 
 # ---------------------------------------------------------------------------
@@ -670,8 +699,13 @@ class DeviceManager:
         16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 45.0, 49.6,
     )
 
-    def __init__(self, poll_interval: float = 2.0):
+    def __init__(self, poll_interval: float = 2.0,
+                 owner_channel: str = OWNER_CHANNEL_MCP,
+                 owner_name: str = AI_OWNER):
         self._poll_interval = float(poll_interval)
+        # channel 只决定冲突提示；owner_name 随每个打开句柄绑定，关闭时原样释放。
+        self._owner_channel = owner_channel
+        self._owner_name = owner_name
         self._monitor_thread: Optional[threading.Thread] = None
         self._monitor_stop = threading.Event()
         self._last_keys: set = set()
@@ -837,16 +871,20 @@ class DeviceManager:
                 f"设备「{info.name}」身份不可分辨：既没有序列号，也没有本次枚举位置；"
                 "请重新 list_devices() 取一份新快照，不要复用旧对象。"
             )
-        claim_key = self._claim_owner(info)
+        claim_id = uuid.uuid4().hex
+        claim_key = self._claim_owner(info, claim_id=claim_id)
         try:
             opened = self._open_checked(info)
         except Exception:
-            self._release_owner(claim_key)
+            self._release_owner(
+                claim_key, owner=self._owner_name, claim_id=claim_id)
             raise
         opened._claim_key = claim_key
+        opened._claim_owner = self._owner_name
+        opened._claim_id = claim_id
         return opened
 
-    def _claim_owner(self, info: DeviceInfo) -> str:
+    def _claim_owner(self, info: DeviceInfo, claim_id: str) -> str:
         """登记占用；成功返回登记键，网络源返回空串（不占本地硬件）。
 
         拒绝时按两种结论抛不同异常：登记不可读 → 「读不出来」
@@ -877,6 +915,9 @@ class DeviceManager:
             key,
             aliases=device_identity_aliases(identity),
             allow_alias_match=quality != IDENTITY_STABLE,
+            channel=self._owner_channel,
+            owner=self._owner_name,
+            claim_id=claim_id,
         )
         if ok:
             return key
@@ -887,8 +928,9 @@ class DeviceManager:
         raise DeviceBusyError(conflict)
 
     @staticmethod
-    def _release_owner(key: str) -> None:
-        _release_owner_claim(key)
+    def _release_owner(key: str, owner: Optional[str] = None,
+                       claim_id: Optional[str] = None) -> str:
+        return _release_owner_claim(key, owner=owner, claim_id=claim_id)
 
     def _open_checked(self, info: DeviceInfo) -> OpenDevice:
         """校验设备仍在枚举中，再交给对应驱动打开。调用方负责 claim/release。"""

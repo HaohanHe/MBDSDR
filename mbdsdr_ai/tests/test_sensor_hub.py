@@ -129,12 +129,15 @@ def test_hub_stale_pose_is_withheld_but_last_sample_is_inspectable():
 
 
 def test_hub_rejects_out_of_order_and_future_samples():
+    # NOW 是模块收集时的快照；大套件可能在数分钟后才执行到这里，不能再用
+    # 它构造“未来”样本，否则 NOW + 60 会变成过去时间而出现顺序相关假红。
+    now = time.time()
     hub = SensorHub()
-    hub.ingest_imu("lens", imu(), CALIBRATED)
+    hub.ingest_imu("lens", imu(now), CALIBRATED)
     with pytest.raises(ValueError, match="out-of-order"):
-        hub.ingest_imu("lens", imu(NOW - 1))
+        hub.ingest_imu("lens", imu(now - 1))
     with pytest.raises(ValueError, match="future"):
-        hub.ingest_imu("lens", imu(NOW + 60))
+        hub.ingest_imu("lens", imu(now + 60))
 
 
 def test_hub_multi_device_selection_and_source_provenance():

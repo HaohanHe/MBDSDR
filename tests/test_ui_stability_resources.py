@@ -31,13 +31,14 @@ import threading
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+import shiboken6  # noqa: E402
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtCore import QEvent, QTimer, QThread  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QTabWidget  # noqa: E402
 
 NAN = float("nan")
 INF = float("inf")
@@ -107,7 +108,16 @@ class TestCloseStopsTimers:
         热插拔枚举（会周期性枚举真实 USB 硬件）、spectrum/rf_sky_view 重绘钟。
         """
         live = _live_timers(mw_closed)
-        assert not live, f"关窗后仍有 {len(live)} 个活动定时器: {live}"
+        details = []
+        for timer in live:
+            parent = timer.parent()
+            details.append({
+                "object": timer.objectName(),
+                "interval_ms": timer.interval(),
+                "parent": type(parent).__name__ if parent is not None else None,
+                "parent_name": parent.objectName() if parent is not None else "",
+            })
+        assert not live, f"关窗后仍有 {len(live)} 个活动定时器: {details}"
 
     def test_no_running_qthread_in_window_subtree(self, mw_closed):
         """构造期不启动后台线程；关窗后也不留 running 的 QThread。
@@ -136,6 +146,41 @@ class TestCloseStopsTimers:
         _pump(qapp, 500)   # 远超 200ms：修复前这里会打进已关窗口
         assert mw_closed.statusBar().currentMessage() == "", \
             "关窗后仍有延迟启动回调往状态栏写消息"
+
+    def test_sky_strip_deferred_callback_skips_destroyed_tab(
+            self, qapp, isolated_profile, monkeypatch):
+        """构造后立即销毁页签，排队 singleShot 不得访问已删 C++ 对象。"""
+        import main_window as mw_module
+        original_single_shot = QTimer.singleShot
+        captured = []
+
+        def capture_zero_callbacks(delay, callback, *args):
+            if delay == 0 and callable(callback):
+                captured.append(callback)
+                return
+            return original_single_shot(delay, callback, *args)
+
+        monkeypatch.setattr(mw_module.QTimer, "singleShot",
+                            staticmethod(capture_zero_callbacks))
+        window = mw_module.MainWindow()
+        tabs = window.findChildren(QTabWidget)
+        left_tab = next(
+            tab for tab in tabs
+            if tab.count() and tab.tabText(0) == "星象仪模式")
+        callback = next(
+            cb for cb in captured
+            if "left_tab" in getattr(cb.__code__, "co_freevars", ()))
+        monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
+        monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
+        try:
+            left_tab.deleteLater()
+            qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+            assert not shiboken6.isValid(left_tab)
+            callback()  # 未保护时在 left_tab.currentIndex() 处抛 RuntimeError
+        finally:
+            window.close()
+            window.deleteLater()
+            qapp.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_disconnect_does_not_stop_window_timers(self, mw):
         """反向钉扎：_disconnect 只断 SDR，窗口还开着，定时器必须继续跑。

@@ -49,6 +49,7 @@ from ..sdr_link_supervisor import (
 )
 from ..reconnection import DEFAULT_MAX_ATTEMPTS
 from ..modes_defaults import check_bandwidth
+from ..device_owner import AI_OWNER, OWNER_CHANNEL_MCP
 
 logger = logging.getLogger(__name__)
 
@@ -559,6 +560,17 @@ def _sample_shortfall(wall_s: Optional[float], sample_rate: float,
     }
 
 
+def _close_opened_backend(backend: Any) -> None:
+    """关闭尚未交给控制器的句柄；兼容只有 close() 的 OpenDevice。"""
+    close = getattr(backend, "disconnect", None)
+    if not callable(close):
+        close = getattr(backend, "close", None)
+    if not callable(close):
+        raise AttributeError(
+            f"{type(backend).__name__} 既没有 disconnect() 也没有 close()")
+    close()
+
+
 def _resolve_default_gain(gain_db: float, tuner_name: str) -> float:
     """0 dB 视为「未指定」：调谐器离散表里没有 0 dB 时取中档。
 
@@ -604,8 +616,12 @@ class SDRController:
         backend: Any = None,
         config_dir: Optional[str] = None,
         runtime_sources: Any = None,
+        owner_channel: str = OWNER_CHANNEL_MCP,
+        owner_name: str = AI_OWNER,
     ) -> None:
         self._config_dir = config_dir
+        self._owner_channel = owner_channel
+        self._owner_name = owner_name
 
         # ---- 接收后端与连接状态 ----
         self._backend: Any = backend
@@ -632,6 +648,13 @@ class SDRController:
         #: 连接代次：显式断开/替换后端时递增，在途 open 返回后据此拒绝迟到句柄。
         self._connection_generation = 0
         self._connection_state_lock = threading.RLock()
+        #: 多个 open 可并行；close 等待在途 open 归零，closing 期间拒绝新 open。
+        self._hardware_gate = threading.Condition()
+        self._active_hardware_opens = 0
+        #: close/disconnect 结果未知的后端：不能丢失唯一引用，也不能放行新 open。
+        self._pending_backend_closes: Dict[int, Any] = {}
+        #: close() 正在执行的后端：原生驱动可能阻塞，同样禁止新 open 重叠。
+        self._closing_backends: Dict[int, Any] = {}
 
         # ---- 接收参数（控制器侧真值，下发给后端）----
         self._freq_hz: float = 100_000_000.0
@@ -785,6 +808,14 @@ class SDRController:
         self._disconnect_current(
             preserve_reconnect=self._sdr_reconnecting,
             connection_generation=connection_generation)
+        if self._backend_close_in_progress():
+            raise SDRUserError(
+                "旧 SDR 后端正在关闭，未打开新设备",
+                suggestion="请等待本次 disconnect() 结束后重试连接。")
+        if not self._retry_pending_backend_closes():
+            raise SDRUserError(
+                "旧 SDR 后端关闭结果未知，未打开新设备",
+                suggestion="请重试 disconnect()；确认旧设备已释放后再连接。")
         with self._connection_state_lock:
             if connection_generation != self._connection_generation:
                 return False
@@ -820,7 +851,8 @@ class SDRController:
                 "SDR 驱动模块不可用", technical_detail=e
             ) from e
 
-        dm = DeviceManager()
+        dm = DeviceManager(owner_channel=self._owner_channel,
+                           owner_name=self._owner_name)
         devs = dm.list_devices()
         if not devs:
             raise DeviceNotFoundError(
@@ -842,6 +874,7 @@ class SDRController:
         with self._connection_state_lock:
             if connection_generation != self._connection_generation:
                 return False
+        self._begin_hardware_open()
         try:
             opened = dm.open(target)
         except SDRUserError:
@@ -852,12 +885,14 @@ class SDRController:
             raise DeviceNotFoundError(
                 f"打开设备 {device_id!r} 失败", technical_detail=e
             ) from e
+        finally:
+            self._end_hardware_open()
         with self._connection_state_lock:
             if connection_generation != self._connection_generation:
                 try:
-                    opened.disconnect()
-                except Exception as e:  # pragma: no cover - 防御
-                    logger.warning("迟到 SDR 句柄关闭失败: %s", e)
+                    self._close_backend_tracked(opened, "迟到 SDR 句柄关闭失败")
+                except Exception:
+                    pass
                 return False
         # 0 dB 是「未指定」：按调谐器离散表取中档（FC0012 → 7.1 dB），
         # 避免默认 -4 dB 把噪声底抬高十几 dB。
@@ -889,10 +924,10 @@ class SDRController:
                 failures.append(self.setter_failure_text(what))
         if failures:
             try:
-                opened.disconnect()
-            except Exception as e:
-                # 初始化失败后的回滚也失败：设备可能仍被占用，必须留痕。
-                logger.warning("回滚 disconnect 失败：%s: %s", type(e).__name__, e)
+                self._close_backend_tracked(opened, "回滚关闭设备失败")
+            except Exception:
+                # 已由 tracked 入口保留唯一句柄，后续 connect 前重试。
+                pass
             raise SDRUserError(
                 "设备已打开但初始参数未能生效：" + "；".join(failures),
                 suggestion=(
@@ -905,9 +940,9 @@ class SDRController:
                 # 用户在 open/初始化期间显式断开：迟到的句柄必须关闭，
                 # 不能重新安装为当前 backend，也不能触发自动重连。
                 try:
-                    opened.disconnect()
-                except Exception as e:  # pragma: no cover - 防御
-                    logger.warning("迟到 SDR 句柄关闭失败: %s", e)
+                    self._close_backend_tracked(opened, "迟到 SDR 句柄关闭失败")
+                except Exception:
+                    pass
                 return False
             self._backend = opened
             self._device_name = target.name
@@ -925,6 +960,10 @@ class SDRController:
         ``open()`` 中，迟到的句柄也会由 :meth:`connect` 的代次检查关闭。
         """
         self._disconnect_current(preserve_reconnect=False)
+        if not self._retry_pending_backend_closes():
+            raise SDRUserError(
+                "旧 SDR 后端关闭结果未知，占用尚未释放",
+                suggestion="请检查设备连接后再次执行 disconnect()。")
 
     def _disconnect_current(
         self,
@@ -972,14 +1011,69 @@ class SDRController:
             self._device_name = ""
             self._sdr_last_update_utc = None
         if backend is not None:
+            self._close_backend_tracked(backend)
+
+    def _begin_hardware_open(self) -> None:
+        with self._hardware_gate:
+            with self._connection_state_lock:
+                blocked = bool(self._closing_backends
+                               or self._pending_backend_closes)
+            if blocked:
+                raise SDRUserError(
+                    "旧 SDR 后端正在关闭或关闭结果未知，未打开新设备",
+                    suggestion="请等待关闭结束，或重试 disconnect() 后再连接。")
+            self._active_hardware_opens += 1
+
+    def _end_hardware_open(self) -> None:
+        with self._hardware_gate:
+            self._active_hardware_opens = max(
+                0, self._active_hardware_opens - 1)
+            if self._active_hardware_opens == 0:
+                self._hardware_gate.notify_all()
+
+    def _backend_close_in_progress(self) -> bool:
+        with self._connection_state_lock:
+            return bool(self._closing_backends)
+
+    def _close_backend_tracked(self, backend: Any, context: str = "断开后端") -> None:
+        """所有句柄关闭的唯一入口：阻塞期间可见，失败后保留重试。
+
+        不在 shutdown/取消清理时等待转换锁：测试或 UI 可能正在等待本次
+        close 完成才能放行。connect() 打开前会获取同一把锁并复查状态。
+        """
+        with self._connection_state_lock:
+            self._closing_backends[id(backend)] = backend
+        with self._hardware_gate:
+            while self._active_hardware_opens > 0:
+                self._hardware_gate.wait()
+        try:
+            _close_opened_backend(backend)
+        except Exception as exc:
+            with self._connection_state_lock:
+                self._pending_backend_closes[id(backend)] = backend
+            logger.error("%s结果未知，保留句柄以便重试: %s", context, exc)
+            raise
+        finally:
+            with self._connection_state_lock:
+                self._closing_backends.pop(id(backend), None)
+        with self._connection_state_lock:
+            self._pending_backend_closes.pop(id(backend), None)
+
+    def _retry_pending_backend_closes(self) -> bool:
+        """重试所有关闭未知的旧后端；全部确认关闭才允许打开新设备。"""
+        with self._connection_state_lock:
+            pending = list(self._pending_backend_closes.values())
+        all_closed = True
+        for backend in pending:
+            with self._connection_state_lock:
+                if id(backend) in self._closing_backends:
+                    all_closed = False
+                    continue
             try:
-                disc = getattr(backend, "disconnect", None) or getattr(
-                    backend, "close", None
-                )
-                if callable(disc):
-                    disc()
-            except Exception as e:  # pragma: no cover - 防御
-                logger.warning("断开后端异常: %s", e)
+                self._close_backend_tracked(backend, "重试关闭后端失败")
+            except Exception:
+                all_closed = False
+        return all_closed
 
     def is_connected(self) -> bool:
         """是否已连接后端。"""

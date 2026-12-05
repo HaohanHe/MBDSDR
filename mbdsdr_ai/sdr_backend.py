@@ -66,6 +66,7 @@ import atexit
 import contextlib
 import collections
 import threading
+import uuid
 import numpy as np
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Tuple, Union
@@ -318,6 +319,8 @@ class SDRBackend:
         # ── 跨进程占用登记：claim 在 connect（开硬件的那一处），release 在 disconnect ──
         self._claimed_device_id = ""
         self._claimed_owner = ""
+        #: 每个后端实例独立的占用代次；多个 backend 并存时不会互相释放。
+        self._claim_id = f"sdr-backend-{uuid.uuid4().hex}"
         #: 正在开硬件（连接过程内的清理性 disconnect 不提前归还占用）。
         self._opening_hardware = False
         #: 最近一次 connect 因占用被拒的原始文案（空=不是占用冲突）。
@@ -361,7 +364,8 @@ class SDRBackend:
         key, aliases, allow_alias_match = identity
         owner = process_owner()
         ok, holder = claim_active_owner(
-            owner, key, aliases=aliases, allow_alias_match=allow_alias_match)
+            owner, key, aliases=aliases, allow_alias_match=allow_alias_match,
+            claim_id=self._claim_id)
         if not ok:
             # 「登记不可读」不是「被占用」：这种 holder 里没有持有者，只有
             # reason。标成 busy 会让用户去关别的软件，而真正要做的是修/移除
@@ -380,12 +384,13 @@ class SDRBackend:
 
     def _release_hardware(self) -> None:
         """归还占用登记；没持有过则什么都不做（幂等）。"""
-        key, owner = self._claimed_device_id, self._claimed_owner
+        key, owner, claim_id = (self._claimed_device_id,
+                                self._claimed_owner, self._claim_id)
         if not key:
             return
         self._claimed_device_id, self._claimed_owner = "", ""
         try:
-            release_active_owner(owner, key)
+            release_active_owner(owner, key, claim_id=claim_id)
         except Exception as e:  # noqa: BLE001 - 释放失败不阻塞断开
             logger.debug("释放设备占用登记失败(忽略): %s", e)
 

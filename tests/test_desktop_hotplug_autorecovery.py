@@ -440,6 +440,7 @@ def test_close_event_refuses_success_while_shutdown_is_incomplete(monkeypatch):
         _cap_panel=None,
         _tx_session=None,
         _recording=False,
+        _stop_device_gateway_for_close=lambda: True,
         _stop_satellite_tracking=lambda: None,
         service_settings_panel=None,
         _save_window_state=lambda: None,

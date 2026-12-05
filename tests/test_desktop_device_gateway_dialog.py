@@ -85,6 +85,81 @@ def test_start_stop_and_code(qapp):
         dlg.close()
 
 
+def test_stop_failure_keeps_gateway_retryable_and_visible(qapp):
+    """stop() 抛错时不能显示“已停止”并丢掉唯一句柄。"""
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry())
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        assert gw is not None
+        real_stop = gw.stop
+
+        def _fail_stop():
+            raise OSError("listener busy")
+
+        gw.stop = _fail_stop
+        dlg.stop_gateway()
+
+        assert dlg._gateway is gw
+        assert dlg.stop_btn.isEnabled() is True
+        assert "停止未完成" in dlg.status.text()
+        assert "可能仍在运行" in dlg.status.text()
+        assert "listener busy" in dlg.status.text()
+        dlg._refresh_roster()
+        assert "停止未完成" in dlg.status.text(), \
+            "定时刷新名册不得覆盖停止失败原因"
+        assert "listener busy" in dlg.status.text()
+
+        stopped = []
+
+        def _real_stop_and_record():
+            stopped.append(True)
+            real_stop()
+
+        gw.stop = _real_stop_and_record
+        dlg.stop_gateway()
+        assert stopped == [True]
+        assert dlg._gateway is None
+        assert "网关已停止" in dlg.status.text()
+
+        # 返回 False（线程仍 alive）同样不能清空句柄。
+        dlg.start_gateway()
+        gw = dlg._gateway
+        real_stop = gw.stop
+
+        def _half_stop():
+            return False
+
+        gw.stop = _half_stop
+        assert dlg.stop_gateway() is False
+        assert dlg._gateway is gw
+
+        # 关窗走同一道门：停止失败时忽略关闭，成功后才接受。
+        gw.stop = _fail_stop
+        from PySide6.QtGui import QCloseEvent
+        event = QCloseEvent()
+        dlg.closeEvent(event)
+        assert event.isAccepted() is False
+        assert dlg._gateway is gw
+        gw.stop = real_stop
+        event = QCloseEvent()
+        dlg.closeEvent(event)
+        assert event.isAccepted() is True
+        assert gw._thread is None
+    finally:
+        if dlg._gateway is not None:
+            dlg._gateway.stop = real_stop
+            try:
+                real_stop()
+            except OSError:
+                pass
+            dlg._gateway = None
+        dlg.close()
+
+
 def test_roster_and_rotation(qapp):
     from device_gateway_dialog import DeviceGatewayDialog
 
@@ -293,6 +368,195 @@ def test_main_window_wires_gateway_action(monkeypatch):
     assert providers["sdr_arbitration_lock"] is stub._sdr_arbitration_lock
     assert stub._device_gateway_dialog.shown == 2
     assert shown == [stub._device_gateway_dialog] * 2
+
+
+def test_main_window_close_stops_gateway_and_fail_closed(qapp, isolated_profile,
+                                                          monkeypatch):
+    """主窗退出不能把独立网关对话框和 HTTP 线程留在后台。"""
+    from PySide6.QtGui import QCloseEvent
+    import main_window as mw
+
+    window = mw.MainWindow()
+    disconnected = []
+    warnings = []
+
+    class _GatewayDialog:
+        def __init__(self):
+            self.stop_result = False
+            self.stop_calls = 0
+            self.close_calls = 0
+
+        def stop_gateway(self):
+            self.stop_calls += 1
+            return self.stop_result
+
+        def close(self):
+            self.close_calls += 1
+            return True
+
+    dlg = _GatewayDialog()
+    window._device_gateway_dialog = dlg
+    monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
+    monkeypatch.setattr(window, "_save_window_state", lambda: None)
+    monkeypatch.setattr(window, "_save_gui_config", lambda: None)
+    monkeypatch.setattr(window, "_disconnect",
+                        lambda: disconnected.append(True))
+    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
+    monkeypatch.setattr(
+        mw.QMessageBox, "warning",
+        lambda *args, **kwargs: warnings.append(args))
+
+    try:
+        event = QCloseEvent()
+        window.closeEvent(event)
+        assert event.isAccepted() is False
+        assert dlg.stop_calls == 1
+        assert dlg.close_calls == 0
+        assert disconnected == [], "网关仍可能监听时不得继续退出并断开现场"
+        assert warnings and "网关" in warnings[0][1]
+
+        dlg.stop_result = True
+        event = QCloseEvent()
+        window.closeEvent(event)
+        assert event.isAccepted() is True
+        assert dlg.stop_calls == 2
+        assert dlg.close_calls == 1, "停止成功后还必须关闭对话框及其定时器"
+        assert disconnected == [True]
+    finally:
+        window._device_gateway_dialog = None
+        try:
+            window._teardown_connection()
+        except Exception:
+            pass
+
+
+def test_main_window_close_with_real_gateway_stops_http(qapp, isolated_profile,
+                                                        monkeypatch):
+    """主窗真实关闭路径要走到 HTTP server/thread，不只调用一个停止替身。"""
+    from PySide6.QtGui import QCloseEvent
+    import main_window as mw
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    window = mw.MainWindow()
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry())
+    dlg.start_gateway()
+    gw = dlg._gateway
+    assert gw is not None
+    window._device_gateway_dialog = dlg
+    monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
+    monkeypatch.setattr(window, "_save_window_state", lambda: None)
+    monkeypatch.setattr(window, "_save_gui_config", lambda: None)
+    monkeypatch.setattr(window, "_disconnect", lambda: None)
+    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
+
+    try:
+        event = QCloseEvent()
+        window.closeEvent(event)
+        assert event.isAccepted() is True
+        assert gw._server is None
+        assert gw._thread is None
+        assert dlg._gateway is None
+        assert dlg._timer.isActive() is False, "关闭后刷新定时器不得继续空转"
+    finally:
+        if dlg._gateway is not None:
+            dlg.stop_gateway()
+        window._device_gateway_dialog = None
+        try:
+            window._teardown_connection()
+        except Exception:
+            pass
+
+
+def test_main_window_close_refuses_unknown_sdr_close(qapp, isolated_profile,
+                                                       monkeypatch):
+    """SDR 关闭结果未知时，主窗不能 accept 并失去窗内重试入口。"""
+    from PySide6.QtGui import QCloseEvent
+    import main_window as mw
+
+    class _CloseFails:
+        def __init__(self):
+            self.fail_close = True
+
+        def disconnect(self):
+            if self.fail_close:
+                raise OSError("USB close unconfirmed")
+
+    window = mw.MainWindow()
+    backend = _CloseFails()
+    window._active_sdr_backend = backend
+    monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
+    monkeypatch.setattr(window, "_save_window_state", lambda: None)
+    monkeypatch.setattr(window, "_save_gui_config", lambda: None)
+    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
+    warnings = []
+    monkeypatch.setattr(
+        mw.QMessageBox, "warning",
+        lambda *args, **kwargs: warnings.append(args))
+
+    try:
+        event = QCloseEvent()
+        window.closeEvent(event)
+        assert event.isAccepted() is False
+        assert backend in window._sdr_disconnect_unknown.values()
+        assert warnings and "SDR" in warnings[0][1]
+
+        backend.fail_close = False
+        retry_event = QCloseEvent()
+        window.closeEvent(retry_event)
+        assert retry_event.isAccepted() is True
+        assert not window._sdr_disconnect_unknown
+    finally:
+        backend.fail_close = False
+        window._retry_sdr_disconnects()
+        window._active_sdr_backend = None
+        window.close()
+
+
+def test_main_window_close_refuses_live_connect_worker(qapp, isolated_profile,
+                                                        monkeypatch):
+    """后台 connect 未退出时，主窗不得 accept 并跳过迟到句柄清理。"""
+    import threading
+    from PySide6.QtGui import QCloseEvent
+    import main_window as mw
+
+    release_worker = threading.Event()
+    entered = threading.Event()
+
+    def _worker():
+        entered.set()
+        release_worker.wait(30.0)
+
+    worker = threading.Thread(target=_worker, daemon=True)
+    worker.start()
+    assert entered.wait(1.0)
+
+    window = mw.MainWindow()
+    # MainWindow 初始化会重置连接状态，必须在构造后安装本次在途 worker。
+    window._connect_worker = worker
+    window._connect_in_flight = True
+    assert window._connect_worker_alive() is True
+    disconnected = []
+    monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
+    monkeypatch.setattr(window, "_disconnect",
+                        lambda: disconnected.append(True))
+    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
+    warnings = []
+    monkeypatch.setattr(
+        mw.QMessageBox, "warning",
+        lambda *args, **kwargs: warnings.append(args))
+    try:
+        event = QCloseEvent()
+        window.closeEvent(event)
+        assert event.isAccepted() is False
+        assert disconnected == []
+        assert warnings and "连接" in warnings[0][1]
+    finally:
+        release_worker.set()
+        worker.join(2.0)
+        window._connect_in_flight = False
+        window._connect_worker = None
+        window.close()
 
 
 def test_eyepiece_identification_line(qapp):

@@ -44,6 +44,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import queue
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -413,6 +414,8 @@ class LimeSDRBackend:
         self.last_error: str = ""
         self.last_claim_conflict: str = ""
         self._claimed_device_id: str = ""
+        self._claimed_owner: Optional[str] = None
+        self._claim_id = f"limesdr-{uuid.uuid4().hex}"
         self._owner_guard_warned: bool = False
         self._rx_running: bool = False
         self._freq_hz: float = 100_000_000.0
@@ -523,7 +526,7 @@ class LimeSDRBackend:
         """先登记，冲突时**连库都不加载**。"""
         key = self._owner_identity()
         try:
-            from .device_owner import acquire_hardware_owner
+            from .device_owner import acquire_hardware_owner, process_owner
         except ImportError:
             # 直接以脚本方式运行本文件时没有包上下文，登记接口不可用。
             # 那不是应用路径，放行并告警一次。
@@ -531,9 +534,11 @@ class LimeSDRBackend:
                 self._owner_guard_warned = True
                 logger.warning("无包上下文（脚本直跑），跳过设备占用登记")
             return True
-        ok, conflict, _untrusted = acquire_hardware_owner(key)
+        ok, conflict, _untrusted = acquire_hardware_owner(
+            key, claim_id=self._claim_id)
         if ok:
             self._claimed_device_id = key
+            self._claimed_owner = process_owner()
             self.last_claim_conflict = ""
             return True
         self.last_claim_conflict = conflict
@@ -544,14 +549,16 @@ class LimeSDRBackend:
         return False
 
     def _release_hardware_claim(self) -> None:
-        key, self._claimed_device_id = self._claimed_device_id, ""
+        key = self._claimed_device_id
+        owner = self._claimed_owner
+        self._claimed_device_id, self._claimed_owner = "", None
         if not key:
             return
         try:
             from .device_owner import release_hardware_owner
         except ImportError:
             return
-        release_hardware_owner(key)
+        release_hardware_owner(key, owner=owner, claim_id=self._claim_id)
 
     # ── 连接 / 断开 ────────────────────────────────────────────────────
     def connect(self) -> bool:

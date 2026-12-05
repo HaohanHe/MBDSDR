@@ -7,6 +7,7 @@ MBDSDR 桌面端主题系统
 字体优先 MiSans，回退 Noto Sans CJK / 系统无衬线。
 """
 
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QFont, QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
@@ -215,12 +216,25 @@ def font_scale() -> float:
     return requested_font_scale()
 
 
+class _FontScaleSignals(QObject):
+    changed = Signal()
+
+
+_FONT_SCALE_SIGNALS = _FontScaleSignals()
+
+
+def font_scale_signals() -> QObject:
+    """字号/降档说明变化的广播中心；订阅方只刷新，不反向改倍率。"""
+    return _FONT_SCALE_SIGNALS
+
+
 def set_font_scale_override(scale: float | None) -> None:
     """强制指定实际倍率（自动降档用）；``None`` 恢复按平台请求值。"""
     global _FONT_SCALE_OVERRIDE
     _FONT_SCALE_OVERRIDE = scale
     # 下推给令牌层（见 Theme.apply 的说明）。
     tokens().set_font_scale(font_scale())
+    _FONT_SCALE_SIGNALS.changed.emit()
 
 
 def font_scale_note() -> str:
@@ -228,14 +242,22 @@ def font_scale_note() -> str:
     return _FONT_SCALE_NOTE or ""
 
 
+def notify_font_scale_changed() -> None:
+    """模块级状态被外部复位后，通知现存面板重新读取。"""
+    _FONT_SCALE_SIGNALS.changed.emit()
+
+
 def _set_font_scale_note(requested: float, actual: float) -> None:
     global _FONT_SCALE_NOTE
+    previous = _FONT_SCALE_NOTE
     if actual + 1e-6 >= requested:
         _FONT_SCALE_NOTE = None
-        return
-    _FONT_SCALE_NOTE = (
-        f"当前屏幕不足以按 {round(requested * 100)}% 渲染，"
-        f"已按 {round(actual * 100)}% 显示。")
+    else:
+        _FONT_SCALE_NOTE = (
+            f"当前屏幕不足以按 {round(requested * 100)}% 渲染，"
+            f"已按 {round(actual * 100)}% 显示。")
+    if _FONT_SCALE_NOTE != previous:
+        _FONT_SCALE_SIGNALS.changed.emit()
 
 
 def fit_scale_to_screen(window, app=None, theme=None) -> float:

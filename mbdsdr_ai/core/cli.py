@@ -19,6 +19,7 @@ from typing import List, Optional, Sequence
 
 from .controller import SDRController, VALID_MODES
 from .errors import SDRUserError
+from ..device_owner import CLI_OWNER, OWNER_CHANNEL_CLI
 
 # 进程退出码：唯一事实源。docs/cli_usage.md 的退出码表必须与本组常量一致
 # （tests/test_cli_exit_codes.py 解析文档表格做钉扎）。
@@ -155,7 +156,10 @@ def run(argv: Optional[Sequence[str]] = None,
     if args.verbose:
         logging.basicConfig(level=logging.DEBUG)
 
-    ctrl = controller if controller is not None else SDRController(config_dir=args.config)
+    ctrl = (controller if controller is not None
+            else SDRController(config_dir=args.config,
+                               owner_channel=OWNER_CHANNEL_CLI,
+                               owner_name=CLI_OWNER))
 
     # ---- 无需连接的只读命令 ----
     if args.list_devices:

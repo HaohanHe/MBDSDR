@@ -139,26 +139,219 @@ def test_rc_shim_reports_backend_truth():
     assert shim.get_gain() == 20.0
 
 
-def test_connect_fails_when_initial_params_not_applied(monkeypatch):
-    """设备打开了但参数没落到硬件：不许返回 True 并标记已连接。"""
-    import mbdsdr_ai.device_manager as dm
+class _RejectingInitialHardware:
+    """真实 OpenDevice 背后的驱动：首次采样率下发即把句柄判死。"""
 
-    fake = _FakeRadio(sr=2.4e6)
-    fake.reject_sr = True
+    def __init__(self):
+        self.close_calls = 0
+        self._sample_rate = 2_400_000.0
+
+    def read_bytes(self, _count):
+        return b""
+
+    @property
+    def sample_rate(self):
+        return self._sample_rate
+
+    @sample_rate.setter
+    def sample_rate(self, _value):
+        raise OSError("sample rate rejected")
+
+    def close(self):
+        self.close_calls += 1
+
+
+def test_disconnect_failure_retains_backend_for_retry(monkeypatch):
+    """关闭未知不能丢句柄；旧后端未确认释放前不得打开新设备。"""
+    class _CloseUntilRecovered:
+        def __init__(self):
+            self.close_calls = 0
+            self.fail_close = True
+
+        def close(self):
+            self.close_calls += 1
+            if self.fail_close:
+                raise OSError("close unconfirmed")
+
+    backend = _CloseUntilRecovered()
+    c = SDRController(backend=backend)
+    c._connected = True
+
+    with pytest.raises(OSError, match="unconfirmed"):
+        c.disconnect()
+    assert c._pending_backend_closes[id(backend)] is backend
+
+    # 尚未恢复时，connect 必须 fail-closed，不能去枚举/打开新硬件。
+    import mbdsdr_ai.device_manager as dm
+    opened = []
 
     class _DM:
+        def list_devices(self):
+            return []
+
+        def open(self, target):
+            opened.append(target)
+            raise AssertionError("旧后端关闭未知时不应打开新设备")
+
+    monkeypatch.setattr(dm, "DeviceManager", _DM)
+    with pytest.raises(SDRUserError, match="关闭结果未知"):
+        c.connect("fake")
+    assert opened == []
+
+    backend.fail_close = False
+    c.disconnect()
+    assert backend.close_calls == 3
+    assert c._pending_backend_closes == {}
+
+
+def test_connect_waits_for_backend_already_closing(monkeypatch):
+    """close() 尚在执行时，新 connect 不得穿过 pending 门打开新硬件。"""
+    import threading
+
+    entered = threading.Event()
+    release_close = threading.Event()
+
+    class _BlockingClose:
+        def close(self):
+            entered.set()
+            assert release_close.wait(2.0)
+
+    backend = _BlockingClose()
+    c = SDRController(backend=backend)
+    c._connected = True
+
+    closer = threading.Thread(target=c.disconnect)
+    closer.start()
+    assert entered.wait(1.0)
+
+    import mbdsdr_ai.device_manager as dm
+    opened = []
+
+    class _DM:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def list_devices(self):
+            return []
+
+        def open(self, target):
+            opened.append(target)
+            raise AssertionError("旧后端仍在 close，不应打开新设备")
+
+    monkeypatch.setattr(dm, "DeviceManager", _DM)
+    try:
+        with pytest.raises(SDRUserError, match="正在关闭"):
+            c.connect("fake")
+        assert opened == []
+    finally:
+        release_close.set()
+        closer.join(2.0)
+    assert not closer.is_alive()
+
+
+def test_connect_blocked_rollback_close_blocks_new_open(monkeypatch):
+    """初始化失败的回滚 close 阻塞时，也必须对新 connect 关上闸门。"""
+    import threading
+    import mbdsdr_ai.device_manager as dm
+
+    entered = threading.Event()
+    release_close = threading.Event()
+
+    class _Hardware:
+        def read_bytes(self, _count):
+            return b""
+
+        @property
+        def sample_rate(self):
+            return 2_400_000.0
+
+        @sample_rate.setter
+        def sample_rate(self, _value):
+            raise OSError("initial set failed")
+
+        def close(self):
+            entered.set()
+            assert release_close.wait(2.0)
+
+    info = dm.DeviceInfo(name="Fake", driver="rtlsdr", serial="SN-ROLLBACK",
+                         identity={"driver": "rtlsdr", "serial": "SN-ROLLBACK"})
+
+    class _DM:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def list_devices(self):
+            return [info]
+
+        def open(self, target):
+            return dm.OpenDevice(info, _Hardware())
+
+    monkeypatch.setattr(dm, "DeviceManager", _DM)
+    c = SDRController(owner_channel="cli")
+    first = threading.Thread(
+        target=lambda: _ignore_user_error(c, "SN-ROLLBACK"))
+    first.start()
+    assert entered.wait(1.0)
+    try:
+        with pytest.raises(SDRUserError, match="正在关闭"):
+            c.connect("SN-ROLLBACK")
+    finally:
+        release_close.set()
+        first.join(2.0)
+    assert not first.is_alive()
+
+
+def _ignore_user_error(controller, device_id):
+    try:
+        controller.connect(device_id)
+    except SDRUserError:
+        pass
+
+
+def test_connect_failure_closes_real_handle_and_releases_claim(monkeypatch):
+    """初始化失败不能只丢控制器引用；驱动和占用登记都必须归还。"""
+    import mbdsdr_ai.device_manager as dm
+
+    hardware = _RejectingInitialHardware()
+    info = dm.DeviceInfo(
+        name="FakeRadio", driver="rtlsdr", serial="SN-CLEANUP",
+        identity={"driver": "rtlsdr", "serial": "SN-CLEANUP"})
+    opened = dm.OpenDevice(info, hardware)
+    opened._claim_key = "rtlsdr|serial:SN-CLEANUP"
+    opened._claim_owner = "cli"
+    released = []
+    monkeypatch.setattr(
+        dm, "_release_owner_claim",
+        lambda key, owner=None, claim_id=None: released.append(
+            (key, owner, claim_id)))
+
+    class _DM:
+        def __init__(self, owner_channel="mcp", owner_name=None):
+            self.owner_channel = owner_channel
+            self.owner_name = owner_name
+
         @staticmethod
         def list_devices():
-            return [SimpleNamespace(device_key="fake", serial="", name="FakeRadio")]
+            return [info]
 
         @staticmethod
         def open(target):
-            return fake
+            return opened
 
-    monkeypatch.setattr(dm, "DeviceManager", _DM)
-    c = SDRController()
+    constructed = []
+
+    class _RecordingDM(_DM):
+        def __init__(self, owner_channel="mcp", owner_name=None):
+            super().__init__(owner_channel, owner_name)
+            constructed.append((owner_channel, owner_name))
+
+    monkeypatch.setattr(dm, "DeviceManager", _RecordingDM)
+    c = SDRController(owner_channel="cli")
 
     with pytest.raises(SDRUserError, match="初始参数未能生效"):
-        c.connect("fake")
+        c.connect("SN-CLEANUP")
     assert c.is_connected() is False
     assert c._backend is None
+    assert hardware.close_calls == 1, "回滚必须真正关闭后端，不能只清空控制器引用"
+    assert released == [("rtlsdr|serial:SN-CLEANUP", "cli", None)]
+    assert constructed == [("cli", "mbdsdr-ai")]

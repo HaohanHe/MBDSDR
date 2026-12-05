@@ -1949,15 +1949,24 @@ class DeviceGateway:
         self._thread.start()
         return f"http://{self.host}:{self.port}/"
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
+        """停止监听并等待服务线程退出；未完全停止时返回 False。
+
+        不能在 shutdown/join 成功前清空引用：shutdown 抛错或 join 超时后，
+        调用方必须还能对同一个 server/thread 重试，否则会留下无句柄的监听。
+        """
         server = self._server
-        self._server = None
+        thread = self._thread
         if server is not None:
             server.shutdown()
             server.server_close()
-        if self._thread is not None:
-            self._thread.join(timeout=1.5)
-            self._thread = None
+        if thread is not None:
+            thread.join(timeout=1.5)
+            if thread.is_alive():
+                return False
+        self._server = None
+        self._thread = None
+        return True
 
 
 def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
