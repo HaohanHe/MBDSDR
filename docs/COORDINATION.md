@@ -3599,6 +3599,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/mcp_tools.md` | 多机线/42（M5.2 四工具审计夹具/分组、可用性台账与 MCP 生成清单；仅离线证据，真机 factory 未注入） | 2026-12-05 09:19 | 本笔 |
 | `desktop/spectrum_widget.py` | 多机线/42（QRegion 顶点改 floor：噪声填充差异 5832→5 px，NaN/缩放/平移带外 0，保持约 10ms 渲染） | 2026-12-05 09:29 | 本笔 |
 | `tests/test_pointing_tools.py` | 多机线/42（修复 MCP 指向测试的进程级审计/gate 恢复：保存并还原原实例，避免临时审计路径污染后续全量） | 2026-12-05 09:39 | 本笔 |
+| `desktop/satellite_reception.py` | 多机线/42（M5.3：明确 cf32 录制下各 decode_mode 的自动解码支持，透传 warnings/recording_path，避免把录音完成说成图像解码完成） | 2026-12-05 10:34 | 本笔 |
+| `tests/test_satellite_reception_controller.py` | 多机线/42（M5.3：明确 cf32 录制下各 decode_mode 的自动解码支持，透传 warnings/recording_path，避免把录音完成说成图像解码完成） | 2026-12-05 10:34 | 本笔 |
+| `tests/test_main_window_satellite_reception.py` | 多机线/42（M5.3：明确 cf32 录制下各 decode_mode 的自动解码支持，透传 warnings/recording_path，避免把录音完成说成图像解码完成） | 2026-12-05 10:34 | 本笔 |
+| `desktop/main_window.py` | 多机线/42（M5.3：Agent/UI 接收结果保留 warnings/recording_path，显示未自动解码等限制） | 2026-12-05 10:34 | 本笔 |
+| `desktop/main_window.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
+| `desktop/satellite_reception.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
+| `tests/test_main_window_satellite_reception.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
+| `tests/test_satellite_reception_controller.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
