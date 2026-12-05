@@ -3613,6 +3613,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/decoders.py` | 多机线/42（APT cf32+sidecar 合成 FM 往返 15/16 行、lock=1.0；缺/坏/冲突速率明确拒绝；45 项 APT/IQ/工具契约与 41 项消费者回归通过，非 OTA） | 2026-12-05 11:13 | 本笔 |
 | `tests/test_file_iq_playback.py` | 多机线/42（APT cf32+sidecar 合成 FM 往返 15/16 行、lock=1.0；缺/坏/冲突速率明确拒绝；45 项 APT/IQ/工具契约与 41 项消费者回归通过，非 OTA） | 2026-12-05 11:13 | 本笔 |
 | `tests/test_sky_search_interaction.py` | 多机线/42（mouseDClick 移到首次 click 后立即执行，避免高负载超过 400ms 系统双击间隔后把新双击误当尾部；产品抑制窗口不变） | 2026-12-05 12:13 | 本笔 |
+| `desktop/satellite_reception.py` | 多机线/42（本线实现过境后按模式离线解码：单段完整录音+可信采样率，多段/损坏不只解首段；提交状态不等于图像成功） | 2026-12-05 12:23 | 本笔 |
+| `desktop/main_window.py` | 多机线/42（本线实现过境后按模式离线解码：单段完整录音+可信采样率，多段/损坏不只解首段；提交状态不等于图像成功） | 2026-12-05 12:23 | 本笔 |
+| `tests/test_satellite_reception_controller.py` | 多机线/42（本线实现过境后按模式离线解码：单段完整录音+可信采样率，多段/损坏不只解首段；提交状态不等于图像成功） | 2026-12-05 12:23 | 本笔 |
+| `tests/test_main_window_satellite_reception.py` | 多机线/42（本线实现过境后按模式离线解码：单段完整录音+可信采样率，多段/损坏不只解首段；提交状态不等于图像成功） | 2026-12-05 12:23 | 本笔 |
+| `tests/test_sat_image_lrpt_wiring.py` | 多机线/42（覆盖 APT 提交/失败/真实 combined PNG 展示及自动 LRPT 可信速率） | 2026-12-05 12:34 | 本笔 |
+| `desktop/satellite_image_panel.py` | 多机线/42（新增 APT IQ 后台解码；仅显示解码器返回的真实 combined PNG，失败不造图；LRPT 自动任务可用已核验 sidecar 速率） | 2026-12-05 12:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
