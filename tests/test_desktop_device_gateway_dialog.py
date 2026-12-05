@@ -39,6 +39,40 @@ def _station(lat=45.0, lon=120.0, alt=10.0):
     return lambda: (lat, lon, alt)
 
 
+def _destroy_main_window(qapp, window):
+    """测试里直接调 closeEvent 不等于 Qt close；显式回收整棵控件树。
+
+    只调 close() 不会销毁无 WA_DeleteOnClose 的窗口。若把 MainWindow 留到
+    模块末，conftest 会一次强删几十颗顶层弹件并处理排队 timer 事件，曾在
+    此拆卸段触发 SIGSEGV。这里先执行真实运行期清理，再派发 DeferredDelete。
+    """
+    from PySide6.QtCore import QEvent
+    try:
+        window._release_runtime_resources()
+    finally:
+        window.close()
+        window.deleteLater()
+        qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+@pytest.fixture(autouse=True)
+def _no_main_window_left_after_test(qapp):
+    """防止关闭用例把完整主窗留到模块末，演变成 Qt 批量拆卸崩溃。"""
+    yield
+    leftovers = []
+    for widget in list(qapp.topLevelWidgets()):
+        try:
+            if widget.__class__.__name__ == "MainWindow":
+                leftovers.append(widget)
+        except RuntimeError:
+            pass
+    for widget in leftovers:
+        _destroy_main_window(qapp, widget)
+    assert not leftovers, (
+        "用例结束后仍有 MainWindow 顶层对象；请在 finally 中恢复并执行真实"
+        "资源回收，不能用恒真替身跳过 _release_runtime_resources")
+
+
 def test_policy_checkboxes_have_visible_feedback(qapp):
     """运行策略勾选有真实接收者与可见反馈，不是只被启动时读值的死控件。"""
     from device_gateway_dialog import DeviceGatewayDialog
@@ -401,7 +435,8 @@ def test_main_window_close_stops_gateway_and_fail_closed(qapp, isolated_profile,
     monkeypatch.setattr(window, "_save_gui_config", lambda: None)
     monkeypatch.setattr(window, "_disconnect",
                         lambda: disconnected.append(True))
-    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
+    # 不替换真实资源回收：否则模块末会留下 MainWindow 的定时器、事件过滤器
+    # 与全局总线/面板引用，在批量 deleteLater 时形成偶发 Qt 拆卸崩溃。
     monkeypatch.setattr(
         mw.QMessageBox, "warning",
         lambda *args, **kwargs: warnings.append(args))
@@ -426,8 +461,8 @@ def test_main_window_close_stops_gateway_and_fail_closed(qapp, isolated_profile,
         window._device_gateway_dialog = None
         try:
             window._teardown_connection()
-        except Exception:
-            pass
+        finally:
+            _destroy_main_window(qapp, window)
 
 
 def test_main_window_close_with_real_gateway_stops_http(qapp, isolated_profile,
@@ -448,7 +483,6 @@ def test_main_window_close_with_real_gateway_stops_http(qapp, isolated_profile,
     monkeypatch.setattr(window, "_save_window_state", lambda: None)
     monkeypatch.setattr(window, "_save_gui_config", lambda: None)
     monkeypatch.setattr(window, "_disconnect", lambda: None)
-    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
 
     try:
         event = QCloseEvent()
@@ -464,8 +498,8 @@ def test_main_window_close_with_real_gateway_stops_http(qapp, isolated_profile,
         window._device_gateway_dialog = None
         try:
             window._teardown_connection()
-        except Exception:
-            pass
+        finally:
+            _destroy_main_window(qapp, window)
 
 
 def test_main_window_close_refuses_unknown_sdr_close(qapp, isolated_profile,
@@ -488,7 +522,6 @@ def test_main_window_close_refuses_unknown_sdr_close(qapp, isolated_profile,
     monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
     monkeypatch.setattr(window, "_save_window_state", lambda: None)
     monkeypatch.setattr(window, "_save_gui_config", lambda: None)
-    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
     warnings = []
     monkeypatch.setattr(
         mw.QMessageBox, "warning",
@@ -510,7 +543,7 @@ def test_main_window_close_refuses_unknown_sdr_close(qapp, isolated_profile,
         backend.fail_close = False
         window._retry_sdr_disconnects()
         window._active_sdr_backend = None
-        window.close()
+        _destroy_main_window(qapp, window)
 
 
 def test_main_window_close_refuses_live_connect_worker(qapp, isolated_profile,
@@ -540,7 +573,6 @@ def test_main_window_close_refuses_live_connect_worker(qapp, isolated_profile,
     monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
     monkeypatch.setattr(window, "_disconnect",
                         lambda: disconnected.append(True))
-    monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
     warnings = []
     monkeypatch.setattr(
         mw.QMessageBox, "warning",
@@ -556,7 +588,7 @@ def test_main_window_close_refuses_live_connect_worker(qapp, isolated_profile,
         worker.join(2.0)
         window._connect_in_flight = False
         window._connect_worker = None
-        window.close()
+        _destroy_main_window(qapp, window)
 
 
 def test_eyepiece_identification_line(qapp):

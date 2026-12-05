@@ -51,6 +51,7 @@ def registry(tmp_path, monkeypatch):
     path = tmp_path / "device_owner.json"
     monkeypatch.setenv(own.OWNER_REGISTRY_ENV, str(path))
     monkeypatch.setattr(own, "_OWNED_HERE", set())
+    monkeypatch.setattr(own, "_PENDING_RELEASES", set())
     monkeypatch.setattr(own, "_PROCESS_OWNER", "desktop")
     return path
 

@@ -100,8 +100,7 @@ from .device_owner import (
     get_owner_state, owner_conflict_channel, owner_conflict_hints,
     owner_conflict_text, owner_conflict_untrusted, owner_label,
     owner_registry_path, owner_state_text, process_owner,
-    release_active_owner, release_hardware_owner, release_stale_owners,
-    set_process_owner,
+    release_hardware_owner, release_stale_owners, set_process_owner,
 )
 
 # 进程内"环境缺失"类告警只报一次用的键集合。
@@ -382,17 +381,28 @@ class SDRBackend:
         self._claimed_device_id, self._claimed_owner = key, owner
         return True
 
-    def _release_hardware(self) -> None:
-        """归还占用登记；没持有过则什么都不做（幂等）。"""
+    def _release_hardware(self) -> str:
+        """归还占用登记；失败保留 key，供下一次 disconnect/atexit 重试。
+
+        返回 released/replaced/missing/held/failed。``disconnect()`` 会把
+        ``failed`` 转成关闭异常，让桌面端保留 unknown-close 句柄；连接失败
+        清理则只记录，不覆盖更原始的硬件打开错误。
+        """
         key, owner, claim_id = (self._claimed_device_id,
                                 self._claimed_owner, self._claim_id)
         if not key:
-            return
-        self._claimed_device_id, self._claimed_owner = "", ""
+            return "missing"
         try:
-            release_active_owner(owner, key, claim_id=claim_id)
-        except Exception as e:  # noqa: BLE001 - 释放失败不阻塞断开
-            logger.debug("释放设备占用登记失败(忽略): %s", e)
+            result = release_hardware_owner(
+                key, owner=owner, claim_id=claim_id)
+        except Exception as e:  # noqa: BLE001 - release_hardware_owner 已兜底
+            result = "failed"
+            logger.warning("释放设备占用登记失败（状态未确认）: %s", e)
+        if result == "failed":
+            # 不能先清空 key：下一次 disconnect 必须还能精确重试。
+            return result
+        self._claimed_device_id, self._claimed_owner = "", ""
+        return result
 
     def connect(self) -> bool:
         """统一入口：**先声明占用、再开硬件**，任何失败路径都归还占用。
@@ -444,8 +454,11 @@ class SDRBackend:
         self._receive_chain = None
         # 归还跨进程占用登记（只有 connect 成功才持有）。连接过程中的清理性
         # disconnect 不在这里抢着归还——那个占用属于正在进行的 connect。
-        if not self._opening_hardware:
-            self._release_hardware()
+        if not self._opening_hardware \
+                and self._release_hardware() == "failed":
+            raise RuntimeError(
+                "设备接收链已停止，但跨进程占用登记尚未确认释放；"
+                "请重试断开或检查登记表写权限")
 
     def set_frequency(self, freq_hz: float) -> bool:
         """设置中心频率。失败时回滚 status，不留"已设置"假状态。"""

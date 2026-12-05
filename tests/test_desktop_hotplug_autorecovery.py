@@ -44,6 +44,12 @@ def window(qtapp, isolated_profile):
     try:
         w._stop_sdr_auto_reconnect()
         w._teardown_connection()
+        if not w._release_runtime_resources():
+            log.warning("热插拔窗口 fixture 运行期资源未全部停止：%s",
+                        w._runtime_shutdown_error)
+        w.close()
+        w.deleteLater()
+        qtapp.sendPostedEvents(None, QEvent.DeferredDelete)
     except Exception as exc:  # noqa: BLE001 - 收尾失败必须留证，不静默
         log.warning("test_desktop_hotplug_autorecovery.py fixture 收尾失败（MainWindow._teardown_connection）：%s: %s",
                     type(exc).__name__, exc)
@@ -1166,6 +1172,8 @@ def test_device_runtime_sources_use_current_desktop_hardware(window, monkeypatch
         is_connected=True,
         port="COM10",
         get_position=lambda: position,
+        # 模块级 window 会在 fixture 拆卸时执行真实 GNSS 关闭路径。
+        stop=lambda: None,
     )
     monkeypatch.setattr(window, "_active_sdr_backend", backend)
     monkeypatch.setattr(window, "_gnss", gnss)
@@ -1224,6 +1232,7 @@ def test_gnss_retry_continues_after_twenty_failures(window, monkeypatch):
     w = window
     w._gnss = SimpleNamespace(
         start=lambda port, baud: False,
+        stop=lambda: None,
         is_connected=False,
         port=None,
         baudrate=None,

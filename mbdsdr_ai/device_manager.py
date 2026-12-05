@@ -875,9 +875,22 @@ class DeviceManager:
         claim_key = self._claim_owner(info, claim_id=claim_id)
         try:
             opened = self._open_checked(info)
-        except Exception:
-            self._release_owner(
+        except Exception as exc:
+            result = self._release_owner(
                 claim_key, owner=self._owner_name, claim_id=claim_id)
+            if result == "failed":
+                # 没有 OpenDevice 句柄可交给 close() 重试，必须把精确凭证
+                # 留在登记模块，并让调用方知道设备占用尚未确认释放。
+                from .device_owner import _remember_pending_release
+                _remember_pending_release(self._owner_name, claim_key, claim_id)
+                # 不重新构造异常：部分驱动异常的构造参数不是单字符串。
+                # 原地补充结论并保留原 traceback/类型，调用方的错误分类不变。
+                note = ("设备打开失败后的占用登记尚未释放，将在后续打开"
+                        "或关闭时重试，请检查登记表写权限")
+                if exc.args:
+                    exc.args = (f"{exc.args[0]}；{note}", *exc.args[1:])
+                else:
+                    exc.args = (note,)
             raise
         opened._claim_key = claim_key
         opened._claim_owner = self._owner_name

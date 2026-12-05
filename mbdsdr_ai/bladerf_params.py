@@ -514,17 +514,25 @@ class BladeRFBackend:
         logger.warning("设备占用判据未通过，未发起 open：%s", conflict)
         return False
 
-    def _release_hardware_claim(self) -> None:
+    def _release_hardware_claim(self, *, raise_on_failure: bool = False) -> None:
         key = self._claimed_device_id
         owner = self._claimed_owner
-        self._claimed_device_id, self._claimed_owner = "", None
         if not key:
             return
         try:
             from .device_owner import release_hardware_owner
         except ImportError:
+            self._claimed_device_id, self._claimed_owner = "", None
             return
-        release_hardware_owner(key, owner=owner, claim_id=self._claim_id)
+        result = release_hardware_owner(
+            key, owner=owner, claim_id=self._claim_id)
+        if result == "failed":
+            if raise_on_failure:
+                raise RuntimeError(
+                    "bladeRF 已执行关闭，但占用登记尚未确认释放；请重试断开")
+            logger.warning("bladeRF 打开失败后的占用登记尚未确认释放：%s", key)
+            return
+        self._claimed_device_id, self._claimed_owner = "", None
 
     # ── 连接 / 断开 ────────────────────────────────────────────────────
     def connect(self) -> bool:
@@ -575,7 +583,7 @@ class BladeRFBackend:
                 pass
         self._dev = None
         self.connected = False
-        self._release_hardware_claim()
+        self._release_hardware_claim(raise_on_failure=True)
 
     def get_status(self):
         """最小状态（``connected`` / ``error`` 真实，其余不伪造）。

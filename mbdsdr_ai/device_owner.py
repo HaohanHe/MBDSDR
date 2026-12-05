@@ -42,10 +42,12 @@ __all__ = [
     "owner_label",
     "owner_registry_path",
     "owner_state_text",
+    "pending_owner_releases",
     "process_owner",
     "release_active_owner",
     "release_hardware_owner",
     "release_stale_owners",
+    "retry_pending_owner_releases",
     "set_process_owner",
 ]
 
@@ -68,6 +70,11 @@ _SELF_PID = os.getpid()
 _SELF_START: Optional[float] = None
 #: 本进程以哪些 (owner, device_id) 身份登记过；atexit 时逐一释放。
 _OWNED_HERE: set = set()
+#: 已成功 claim、但释放结果尚未落盘的精确句柄。仅保存在本进程：进程退出
+#: 后，活 pid 记录不能由别的进程替它删；陈旧记录则由 pid+启动时间判活清理。
+#: 键为 (registry_path, owner, device_id, claim_id)，避免测试/嵌入方切换
+#: 登记路径后误删另一份表。
+_PENDING_RELEASES: set = set()
 #: 没有句柄级 claim_id 的旧入口在 claim_ids 中的代表。
 _LEGACY_CLAIM_ID = "__legacy__"
 #: 无 claim_id 的旧式调用在本次进程内的固定代次；需要逐句柄计数的
@@ -580,8 +587,8 @@ def _write_registry(owners: Dict[str, Dict[str, Any]]) -> bool:
             json.dump({"version": 1, "owners": owners}, f,
                       ensure_ascii=False, indent=2)
         os.replace(tmp, path)
-    except Exception as e:  # noqa: BLE001 - 写不了登记不该阻断硬件流程
-        logger.warning("设备占用登记写入失败（本次不阻塞连接）: %s", e)
+    except Exception as e:  # noqa: BLE001 - 由调用方决定 fail-closed 或保留重试
+        logger.warning("设备占用登记写入失败（本次状态未获确认）: %s", e)
         return False
     _ACTIVE_OWNER.clear()
     _ACTIVE_OWNER.update(owners)
@@ -753,6 +760,9 @@ def claim_active_owner(owner: str, device_id: str,
     if not device_id:
         return False, {"owner": "", "device_id": "", "pid": 0,
                        "reason": "device_id 为空"}
+    # 上次释放写盘失败时，先在新打开动作前结算；仍失败也不覆盖下面的
+    # fail-closed 判据。只清理精确 claim，不会误删同设备的新句柄。
+    retry_pending_owner_releases()
     release_stale_owners()
     with _OWNER_LOCK, _registry_lock():
         try:
@@ -818,8 +828,21 @@ def claim_active_owner(owner: str, device_id: str,
         claims.append(claim)
         rec["claims"] = claims
         rec["claim_id"] = claim_id
+        previous_active = dict(_ACTIVE_OWNER)
         owners[device_id] = rec
-        _write_registry(owners)
+        if not _write_registry(owners):
+            # _write_registry 成功时才更新内存快照；失败时它保持旧值。这里
+            # 显式恢复写入前快照，避免本进程后续查询看到一条没落盘的新 claim。
+            _ACTIVE_OWNER.clear()
+            _ACTIVE_OWNER.update(previous_active)
+            # 不能只凭进程内 owners 已更新就宣布成功：其他进程读不到这次
+            # claim，硬件互斥未成立。按 unknown 拒绝本次打开，也不登记
+            # _OWNED_HERE，避免退出清理把别人的记录当成自己的覆盖。
+            return False, {
+                "owner": "", "device_id": str(device_id), "pid": 0,
+                "reason": ("设备占用登记表写入失败，无法确认互斥已建立；"
+                           "请检查登记目录权限、磁盘空间与文件占用后重试"),
+            }
     _OWNED_HERE.add((str(owner), str(device_id)))
     return True, dict(rec)
 
@@ -833,6 +856,7 @@ def _release_active_owner_result(owner: str, device_id: str = "",
     """
     released: List[str] = []
     changed: List[str] = []
+    attempted: List[Tuple[str, str, str]] = []
     retained = False
     replaced = False
     with _OWNER_LOCK, _registry_lock():
@@ -842,6 +866,8 @@ def _release_active_owner_result(owner: str, device_id: str = "",
             # 释放也要写回：登记不可信时宁可不释放（本进程退出时 atexit
             # 仍会再试一次），也不写一张会误导其他进程的表。
             logger.error("%s", e)
+            if device_id and claim_id is not None:
+                _remember_pending_release(owner, device_id, str(claim_id))
             return "failed"
         targets = ([device_id] if device_id
                    else [d for d, r in owners.items()
@@ -887,6 +913,8 @@ def _release_active_owner_result(owner: str, device_id: str = "",
                     same = False
                 if same:
                     removed = True
+                    attempted.append((dev, str(item.get("claim_id")),
+                                      str(owner)))
                 else:
                     remaining.append(item)
             if not removed:
@@ -905,7 +933,12 @@ def _release_active_owner_result(owner: str, device_id: str = "",
             owners.pop(dev, None)
             released.append(dev)
         if (released or changed) and not _write_registry(owners):
+            for dev, actual_claim_id, claim_owner in attempted:
+                _remember_pending_release(
+                    claim_owner, dev, actual_claim_id)
             return "failed"
+        for dev, actual_claim_id, claim_owner in attempted:
+            _discard_pending_release(claim_owner, dev, actual_claim_id)
     for dev in released:
         _OWNED_HERE.discard((str(owner), dev))
     if changed or retained:
@@ -915,6 +948,59 @@ def _release_active_owner_result(owner: str, device_id: str = "",
     if replaced:
         return "replaced"
     return "missing"
+
+
+def _pending_key(owner: str, device_id: str, claim_id: str) -> tuple:
+    return (os.path.abspath(owner_registry_path()), str(owner),
+            str(device_id), str(claim_id))
+
+
+def _remember_pending_release(owner: str, device_id: str,
+                              claim_id: str) -> None:
+    _PENDING_RELEASES.add(_pending_key(owner, device_id, claim_id))
+
+
+def pending_owner_releases() -> List[Dict[str, str]]:
+    """本进程尚未确认落盘的精确 claim 释放项（诊断/测试只读视图）。"""
+    path = os.path.abspath(owner_registry_path())
+    with _OWNER_LOCK:
+        return [
+            {"owner": owner, "device_id": device_id, "claim_id": claim_id}
+            for reg_path, owner, device_id, claim_id in sorted(_PENDING_RELEASES)
+            if reg_path == path
+        ]
+
+
+def _discard_pending_release(owner: str, device_id: str,
+                             claim_id: str) -> None:
+    _PENDING_RELEASES.discard(_pending_key(owner, device_id, claim_id))
+
+
+def retry_pending_owner_releases() -> List[Dict[str, str]]:
+    """重试当前登记文件的待释放项；返回仍未结算的条目。
+
+    结算只看**精确 claim id 是否还存在于可信登记**。因此“已被新句柄取代”
+    或“登记记录已被其他可信路径删除”都可安全销账；若旧 id 仍在，写回时也
+    只删除它，同设备的新 claim 会原样保留。登记不可读或写盘失败则继续保留。
+    """
+    path = os.path.abspath(owner_registry_path())
+    with _OWNER_LOCK:
+        entries = [(owner, device_id, claim_id)
+                   for reg_path, owner, device_id, claim_id
+                   in list(_PENDING_RELEASES) if reg_path == path]
+    still_pending: List[Dict[str, str]] = []
+    for owner, device_id, claim_id in sorted(set(entries)):
+        result = _release_active_owner_result(
+            owner, device_id, claim_id=claim_id)
+        if result == "failed":
+            # 可能只是暂时不可写；不在这里重复刷错误，下一次 claim/close
+            # 或显式诊断重试会再尝试。
+            still_pending.append({"owner": owner, "device_id": device_id,
+                                  "claim_id": claim_id})
+            continue
+        with _OWNER_LOCK:
+            _discard_pending_release(owner, device_id, claim_id)
+    return still_pending
 
 
 def release_active_owner(owner: str, device_id: str = "",
@@ -954,19 +1040,24 @@ def acquire_hardware_owner(key: str, aliases: Optional[List[str]] = None,
 
 
 def release_hardware_owner(key: str, owner: Optional[str] = None,
-                           claim_id: Optional[str] = None) -> None:
-    """归还 :func:`acquire_hardware_owner` 登记的占用（空键直接返回）。
+                           claim_id: Optional[str] = None) -> str:
+    """归还硬件占用并返回释放结果（空键为 ``missing``）。
 
     ``owner`` 必须传 claim 时绑定的名字；不传只用于旧式单入口后端，保持
-    读取进程默认身份的兼容行为。
+    读取进程默认身份的兼容行为。异常和写盘失败都会保留待回收凭证；调用方
+    不得把 ``failed`` 当成已经释放。
     """
     if not key:
-        return
+        return "missing"
+    owner_name = str(owner or process_owner())
     try:
-        release_active_owner(str(owner or process_owner()), key,
-                             claim_id=claim_id)
-    except Exception as e:  # noqa: BLE001 - 释放失败不阻塞断开
-        logger.debug("释放设备占用登记失败(忽略): %s", e)
+        return _release_active_owner_result(
+            owner_name, key, claim_id=claim_id)
+    except Exception as e:  # noqa: BLE001 - 由调用方决定是否报错/保留句柄
+        logger.warning("释放设备占用登记失败（状态未确认）: %s", e)
+        if claim_id is not None:
+            _remember_pending_release(owner_name, key, str(claim_id))
+        return "failed"
 
 
 def _release_owned_here_at_exit() -> None:
@@ -991,10 +1082,14 @@ def _release_owned_here_at_exit() -> None:
                         rec["claim_id"] = latest.get("claim_id")
                     else:
                         owners.pop(dev, None)
-                    _write_registry(owners)
+                    if not _write_registry(owners):
+                        # 写盘失败时不能丢弃最后一份可重试身份；进程退出后
+                        # 只能依赖 pid+启动时间判活，绝不能谎报已归还。
+                        logger.warning("退出时设备占用释放尚未落盘：%s", dev)
+                        continue
             _OWNED_HERE.discard((owner, dev))
         except Exception as e:  # noqa: BLE001 - 退出路径绝不抛
-            logger.debug("退出时释放设备占用失败(忽略): %s", e)
+            logger.warning("退出时释放设备占用失败（状态未确认）: %s", e)
 
 
 atexit.register(_release_owned_here_at_exit)
