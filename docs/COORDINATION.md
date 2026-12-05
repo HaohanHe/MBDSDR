@@ -3621,6 +3621,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/satellite_image_panel.py` | 多机线/42（新增 APT IQ 后台解码；仅显示解码器返回的真实 combined PNG，失败不造图；LRPT 自动任务可用已核验 sidecar 速率） | 2026-12-05 12:34 | 本笔 |
 | `desktop/main_window.py` | 多机线/42（起录读取 backend 采样率失败/非有限/非正时拒绝录音，不再用 DEFAULT_SAMPLE_RATE_HZ 冒充） | 2026-12-05 13:52 | 本笔 |
 | `tests/test_record_replay_fidelity.py` | 多机线/42（覆盖 get_sample_rate 抛错、NaN、0 时不建录音文件且按钮复位） | 2026-12-05 13:52 | 本笔 |
+| `desktop/main_window.py` | 多机线/42（get_frequency 异常/非有限/负值拒绝起录；后端明确报告 0Hz 仍允许） | 2026-12-05 14:08 | 本笔 |
+| `tests/test_record_replay_fidelity.py` | 多机线/42（覆盖频率读取异常/NaN/inf/负值，并验证明确 0Hz 不被误拒） | 2026-12-05 14:08 | 本笔 |
+| `tests/test_sdr_pipeline.py` | 多机线/42（DeterministicIQBackend 返回已声明的 98.5MHz，不再因缺 get_frequency 被录音守卫拒绝） | 2026-12-05 14:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
