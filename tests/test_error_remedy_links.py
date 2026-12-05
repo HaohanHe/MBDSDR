@@ -44,6 +44,36 @@ def test_every_catalog_code_is_registered():
         assert reason.strip(), f"{code} 的「不出入口」原因为空"
 
 
+def test_tool_visible_device_and_pointing_codes_have_remedies():
+    """AI 步骤卡会显示这些工具 code，不能误归为手机协议内部码。"""
+    from troubleshooting import VISIBLE_CODES
+
+    visible = set(VISIBLE_CODES)
+    expected = {
+        "gateway_not_configured", "gateway_unreachable",
+        "capture_fetch_failed", "capture_sha256_mismatch",
+        "session_active", "coarse_not_dispatched", "fine_not_dispatched",
+        "abort_failed", "coarse_timeout", "fine_timeout",
+        "wrong_stage", "hardware_unavailable", "report_write_failed",
+        "restore_failed", "recorder_close_failed",
+    }
+    assert expected <= visible
+    for code in expected:
+        remedy = error_remedy.remedy_for_code(code)
+        assert remedy is not None, code
+        assert remedy.symptom == ERRORS[code].message
+        assert remedy.cause == ERRORS[code].meaning
+        assert code not in error_remedy.NO_ENTRY_REASONS
+
+
+def test_access_protocol_codes_have_explicit_no_entry_reason():
+    """HTTP/头显回执码不进桌面帮助页，但必须保留明确的无入口理由。"""
+    for code in ("bad_ack", "bad_sensor_pose", "command_expired",
+                 "command_role_denied", "session_required", "sky_bad_shape"):
+        assert error_remedy.remedy_for_code(code) is None
+        assert "客户端" in error_remedy.no_entry_reason(code)
+
+
 def test_new_unregistered_code_makes_mapping_red(monkeypatch):
     """反证：error_catalog 新增一个没登记的 code，缺口必须非空。"""
     from mbdsdr_ai.error_catalog import ErrorSpec
