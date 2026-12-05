@@ -103,7 +103,10 @@ def test_export_csv_writes_real_rows(panel, tmp_path):
     assert rows[0][0] == "ICAO" and rows[0][-1] == "最后更新(s)"
     assert len(rows) == 2
     assert rows[1][0] == "780ABC" and rows[1][1] == "CCA101"
-    assert rows[1][2] == "10.0"
+    # CSV 与飞机表共用 4 位小数；10.0 也必须保留精度，不能按浮点 str 输出。
+    assert rows[1][2] == "10.0000"
+    assert rows[1][3] == "20.0000"
+    assert rows[1][4:] == ["32000", "450", "88", rows[1][7]]
 
 
 def test_export_csv_refuses_empty(panel, tmp_path):
