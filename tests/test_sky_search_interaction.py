@@ -240,10 +240,15 @@ def test_mouse_double_click_search_result_locates_only_once(view):
     clicked = QSignalSpy(popup.clicked)
     QTest.mouseClick(view.windowHandle(), Qt.LeftButton, pos=pos)
     QApplication.processEvents()
-    assert picked.count() == located.count() == 1, (
-        clicked.count(), popup.isHidden(), popup.currentRow(),
-        QApplication.focusWidget(), view._camera_notice)
+    first_click_state = (
+        picked.count(), located.count(), clicked.count(), popup.isHidden(),
+        popup.currentRow(), QApplication.focusWidget(), view._camera_notice)
+    # Complete the second click before catalog-card assertions. Under a
+    # loaded full suite those assertions can exceed the platform double-click
+    # interval (400 ms here); Qt then starts a *new* double-click and a second
+    # goto is correct. This test covers the tail of the same dismiss gesture.
     QTest.mouseDClick(view.windowHandle(), Qt.LeftButton, pos=pos)
+    assert first_click_state[:2] == (1, 1), first_click_state
     assert picked.count() == located.count() == 1
     _assert_catalog_card(view, get_catalog().find_by_name("Acamar"))
     # The suppression is local to the dismissed result row, not the whole sky.
