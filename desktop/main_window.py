@@ -12796,6 +12796,20 @@ class MainWindow(QMainWindow):
             site["reason"] = f"起录站址不可核实：{exc}"
         return snapshot
 
+    def _fail_recording_start(self, reason: str, outcome: str = "failed") -> None:
+        """Reset both record buttons after a start was rejected pre-file."""
+        self._recording = False
+        self._record_guard = True
+        try:
+            self.record_btn.setChecked(False)
+            self.control_panel.record_button.setChecked(False)
+        finally:
+            self._record_guard = False
+        try:
+            self.control_panel.set_record_outcome(outcome, reason)
+        except Exception:
+            pass
+
     def _start_recording(self):
         """开始录制：检查后端 → 建文件名 → 清 buffer → 状态栏提示。
         无 SDR 后端时弹提示且不造假文件（按钮会被调用方弹回）。"""
@@ -12837,8 +12851,22 @@ class MainWindow(QMainWindow):
 
         try:
             sr = float(backend.get_sample_rate())
-        except Exception:
-            sr = float(DEFAULT_SAMPLE_RATE_HZ)
+        except Exception as exc:
+            sr = 0.0
+            rate_error = f"{type(exc).__name__}: {exc}"
+        else:
+            rate_error = ""
+        if not math.isfinite(sr) or sr <= 0:
+            detail = rate_error or f"后端返回值 {sr!r}"
+            reason = (
+                "无法读取 SDR 的有效采样率，已拒绝开始录制。\n"
+                "为避免在 sidecar 中写入猜测速率，未创建录音文件。\n"
+                f"原因：{detail}")
+            logger.error("recording rejected: invalid backend sample rate: %s",
+                         detail)
+            QMessageBox.warning(self, "无法录音：采样率未知", reason)
+            self._fail_recording_start("采样率未知，未创建录音文件")
+            return
         try:
             center_hz = float(backend.get_frequency())
         except Exception:

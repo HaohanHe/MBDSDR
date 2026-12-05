@@ -365,3 +365,43 @@ def test_abort_marks_sidecar_incomplete_and_says_so(window):
     assert kind == "warning"
     assert "文件不完整" in text
     assert "No space left on device" in text
+
+
+@pytest.mark.parametrize("rate,error", [
+    (None, RuntimeError("rate unavailable")),
+    (0.0, None),
+    (-1.0, None),
+    (float("nan"), None),
+    (float("inf"), None),
+])
+def test_recording_rejected_without_valid_reported_rate(
+        window, monkeypatch, rate, error):
+    backend = _StubBackend(sr=SR)
+
+    def broken_rate():
+        if error is not None:
+            raise error
+        return rate
+
+    monkeypatch.setattr(backend, "get_sample_rate", broken_rate)
+    window._active_sdr_backend = backend
+    window._recording = False
+    window.record_btn.setChecked(False)
+    window.control_panel.record_button.setChecked(False)
+    monkeypatch.setattr(QMessageBox, "warning",
+                        staticmethod(lambda *a, **k: QMessageBox.Ok))
+    monkeypatch.setattr(
+        mw, "_unique_record_path",
+        lambda *a, **k: pytest.fail("invalid rate must fail before path creation"))
+    outcomes = []
+    monkeypatch.setattr(
+        window.control_panel, "set_record_outcome",
+        lambda status, detail="": outcomes.append((status, detail)))
+    try:
+        window._start_recording()
+        assert window._recording is False
+        assert not window.record_btn.isChecked()
+        assert not window.control_panel.record_button.isChecked()
+        assert outcomes == [("failed", "采样率未知，未创建录音文件")]
+    finally:
+        window._active_sdr_backend = None
