@@ -11,6 +11,7 @@
 import json
 import os
 import wave
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -173,10 +174,69 @@ class TestWavCsvDetails:
 
 
 class TestConsumerSurfacesError:
+    @staticmethod
+    def _write_apt_fm_cf32(path: Path, sample_rate: int = 1_000_000):
+        from math import gcd
+        from scipy.signal import resample_poly
+        from mbdsdr_ai.noaa_apt_lite import synthesize_apt_audio, synthesize_test_images
+
+        img_a, img_b = synthesize_test_images(16)
+        audio = synthesize_apt_audio(
+            img_a, img_b, fs=24000, rng=np.random.default_rng(123))
+        g = gcd(sample_rate, 24000)
+        fm_audio = resample_poly(audio, sample_rate // g, 24000 // g)
+        iq = np.exp(1j * (2 * np.pi * 5000.0 / sample_rate)
+                    * np.cumsum(fm_audio)).astype(np.complex64)
+        iq.view(np.float32).tofile(path)
+
+    def test_decode_noaa_apt_cf32_uses_sidecar_rate(self, tmp_path):
+        from mbdsdr_ai.decoders import decode_noaa_apt
+        p = tmp_path / "apt_pass.cf32"
+        self._write_apt_fm_cf32(p)
+        (tmp_path / "apt_pass.cf32.json").write_text(json.dumps({
+            "sample_rate": 1_000_000, "center_freq": 137.1e6,
+            "format": "cf32"}), encoding="utf-8")
+        out = decode_noaa_apt(str(p), output_dir=str(tmp_path / "png"))
+        assert "error" not in out, out
+        assert out["lines_decoded"] >= 14
+        assert out["lock_ratio"] >= 0.9
+        assert len(out["outputs"]) == 3
+        assert all(os.path.exists(item["path"]) for item in out["outputs"])
+
+    def test_decode_noaa_apt_iq_without_rate_is_rejected(self, tmp_path):
+        from mbdsdr_ai.decoders import decode_noaa_apt
+        p = tmp_path / "no_meta.cf32"
+        p.write_bytes(np.zeros(1024, dtype=np.float32).tobytes())
+        out = decode_noaa_apt(str(p), output_dir=str(tmp_path / "png"))
+        assert "sample_rate" in out["error"]
+        assert "sidecar" in out["error"]
+
+    def test_decode_noaa_apt_rejects_conflicting_explicit_rate(self, tmp_path):
+        from mbdsdr_ai.decoders import decode_noaa_apt
+        p = tmp_path / "conflict.cf32"
+        p.write_bytes(np.zeros(1024, dtype=np.float32).tobytes())
+        p.with_suffix(".cf32.json").write_text(
+            json.dumps({"sample_rate": 1_000_000}), encoding="utf-8")
+        out = decode_noaa_apt(
+            str(p), output_dir=str(tmp_path / "png"), sample_rate=2_000_000)
+        assert "冲突" in out["error"]
+        assert "sample_rate" in out["error"]
+
+    def test_decode_noaa_apt_rejects_broken_sidecar(self, tmp_path):
+        from mbdsdr_ai.decoders import decode_noaa_apt
+        p = tmp_path / "broken.cf32"
+        p.write_bytes(np.zeros(1024, dtype=np.float32).tobytes())
+        p.with_suffix(".cf32.json").write_text("{not json", encoding="utf-8")
+        out = decode_noaa_apt(str(p), output_dir=str(tmp_path / "png"))
+        assert "sidecar 解析失败" in out["error"]
+        assert str(p.with_suffix(".cf32.json")) in out["error"]
+
     def test_decode_noaa_apt_surfaces_connect_error(self, tmp_path):
         from mbdsdr_ai.decoders import decode_noaa_apt
         p = tmp_path / "data.xyz"
         p.write_bytes(b"\x00\x01\x02\x03")
+        p.with_suffix(".xyz.json").write_text(
+            json.dumps({"sample_rate": 240000}), encoding="utf-8")
         out = decode_noaa_apt(str(p), output_dir=str(tmp_path / "out"))
         # 旧实现：connect 静默失败 → 读不到样本 → 误报「IQ 文件无数据」
         assert "error" in out

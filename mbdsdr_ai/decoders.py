@@ -360,7 +360,7 @@ def decode_noaa_apt(
     input_path: str,
     output_dir: str = None,
     channel: str = "both",
-    sample_rate: int = 20800,
+    sample_rate: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     解码 NOAA POES APT 气象卫星云图（物理正确实现，转 noaa_apt_lite）。
@@ -371,6 +371,9 @@ def decode_noaa_apt(
     - sync A/B(39)+space(47)+image(909)+telemetry(45)，A/B 两通道。
 
     输入：.wav（解调后音频）或 .cf32/.cu8/.cfile 等原始 IQ（内部宽带 FM 鉴频）。
+    IQ 采样率必须由 ``sample_rate`` 或同名 JSON sidecar 的
+    ``sample_rate``/``sample_rate_hz`` 提供；不使用 FileIQBackend 的 2.4 MHz
+    通用默认冒充真实录制率。WAV 始终使用文件头帧率。
     输出：PNG（通道 A、通道 B、A/B 拼接）。
     """
     if not os.path.exists(input_path):
@@ -392,11 +395,50 @@ def decode_noaa_apt(
                 data = data.astype(np.float64) / np.iinfo(data.dtype).max
             audio, a_sr = data.astype(np.float64), float(sr_w)
         else:
+            import json
+            meta_rate = None
+            meta_path = next((p for p in (input_path + ".json",
+                                         os.path.splitext(input_path)[0] + ".json")
+                              if os.path.exists(p)), None)
+            if meta_path is not None:
+                try:
+                    with open(meta_path, encoding="utf-8") as f:
+                        meta = json.load(f)
+                    if not isinstance(meta, dict):
+                        raise ValueError("顶层不是 JSON 对象")
+                except (OSError, ValueError) as exc:
+                    return {"error": (
+                        f"APT IQ sidecar 解析失败（{meta_path}）："
+                        f"{type(exc).__name__}: {exc}。请修复或移除损坏的 "
+                        "sidecar 后显式提供可信 sample_rate")}
+                meta_rate = meta.get("sample_rate", meta.get("sample_rate_hz"))
+            requested_rate = sample_rate if sample_rate is not None else meta_rate
+            if isinstance(requested_rate, bool):
+                requested_rate = None
+            try:
+                requested_rate = float(requested_rate)
+            except (TypeError, ValueError):
+                requested_rate = 0.0
+            if not math.isfinite(requested_rate) or requested_rate <= 0:
+                return {"error": (
+                    "APT IQ 解码缺少可信 sample_rate：请在同名 JSON sidecar 写入 "
+                    "sample_rate（实际录制采样率），或显式传入 sample_rate；"
+                    "不使用通用 2.4 MHz 默认值")}
+            if sample_rate is not None and meta_rate is not None:
+                try:
+                    meta_value = float(meta_rate)
+                except (TypeError, ValueError):
+                    meta_value = 0.0
+                if (not math.isfinite(meta_value) or meta_value <= 0
+                        or abs(meta_value - requested_rate) > max(1.0, requested_rate * 1e-6)):
+                    return {"error": (
+                        f"APT IQ 显式 sample_rate {requested_rate} 与 sidecar "
+                        f"sample_rate {meta_rate} 冲突；请修正录制元数据，"
+                        "避免按错误速率解调")}
             from .sdr_backend import FileIQBackend
-            fb = FileIQBackend(input_path)
+            fb = FileIQBackend(input_path, sample_rate=requested_rate)
             if not fb.connect():
                 return {"error": fb.status.error or f"IQ 文件打开失败: {input_path}"}
-            sr_iq = float(fb.get_sample_rate())
             fb.seek(0); fb._loop = False
             chunks = []
             while True:
@@ -410,6 +452,7 @@ def decode_noaa_apt(
             z = iq - np.mean(iq)
             from scipy.signal import butter, sosfiltfilt, resample_poly
             from math import gcd
+            sr_iq = requested_rate
             inst = np.angle(z[1:] * np.conj(z[:-1])) * (sr_iq / (2.0 * np.pi))
             sos = butter(4, 4500.0 / (sr_iq / 2.0), btype="low", output="sos")
             inst = sosfiltfilt(sos, inst)
