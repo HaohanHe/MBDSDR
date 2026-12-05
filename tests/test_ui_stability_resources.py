@@ -471,13 +471,13 @@ class TestNoBackendAndExtremeInputs:
         """
         import mbdsdr_ai.runtime_sources as rs
 
-        CONFIG_LAT, CONFIG_LON = 10.0, 20.0
+        CONFIG_LAT, CONFIG_LON = 43.78697533333333, 126.62898983333334
 
         class _Snap:
             def snapshot(self):
                 return {"time": {}, "gnss": {
                     "connected": True, "fix": True,
-                    "lat_deg": 10.0, "lon_deg": 20.0}}
+                    "lat_deg": 43.7732, "lon_deg": 125.3934}}
 
         saved = (mw._observer_source, mw._observer_lat,
                  mw._observer_lon, mw._observer_from_gnss)
