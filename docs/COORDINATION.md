@@ -3607,6 +3607,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/satellite_reception.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
 | `tests/test_main_window_satellite_reception.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
 | `tests/test_satellite_reception_controller.py` | 多机线/42（M5.3 最终实现：decode_status=not_requested/not_started/live_started/live_stopped/recorded_only/decode_submitted/decode_submit_failed；Agent 透传 warnings/recording_path，真实 UI 入口显示限制；163 项相关测试通过） | 2026-12-05 10:49 | 本笔 |
+| `mbdsdr_ai/pointing_tools.py` | 多机线/42（abort 区分指令确认与机械停稳：abort_acknowledged/stationary_confirmed=false/device_may_still_move=true；硬件前取消除外；30 项指向写门与 20 项 MCP 测试通过） | 2026-12-05 11:01 | 本笔 |
+| `tests/test_pointing_tools.py` | 多机线/42（abort 区分指令确认与机械停稳：abort_acknowledged/stationary_confirmed=false/device_may_still_move=true；硬件前取消除外；30 项指向写门与 20 项 MCP 测试通过） | 2026-12-05 11:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
