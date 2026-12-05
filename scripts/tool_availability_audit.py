@@ -122,8 +122,8 @@ GROUP_ACTION = {
 
 # 名字先于文案判定：这些工具缺的是外设而不是「基本 SDR」
 # sky_look_at 不碰硬件，只缺桌面 UI 执行器 → 按 G2 的「界面类需在桌面端运行」归类。
-_G2_NAME_PREFIX = ("gimbal_", "mount_", "sky_gimbal", "sky_track", "sky_tune", "sky_look_at",
-                   "vna_", "radio_", "instrument", "satdump")
+_G2_NAME_PREFIX = ("gimbal_", "mount_", "pointing_approve", "sky_gimbal", "sky_track",
+                   "sky_tune", "sky_look_at", "vna_", "radio_", "instrument", "satdump")
 
 
 def _group_for(name, reason):
@@ -900,6 +900,22 @@ def run_audit(only=None):
             if name in pipelines:
                 key, val = pipelines[name]
                 args[key] = val
+            if name in ("pointing_approve", "pointing_poll", "pointing_abort"):
+                # 状态化工具需要当前 task_id。先取消上一个仅内存任务，再建立
+                # 本探针自己的任务；不注入硬件工厂，approve 必须诚实拒绝。
+                service = agent.pointing_tools
+                request = {
+                    "target_name": "audit-pointing", "ra_hours": 1.0,
+                    "dec_deg": 1.0, "az_deg": 1.0, "el_deg": 1.0,
+                    "max_coarse_polls": 1, "max_fine_polls": 1,
+                }
+                seeded = service.start(request)
+                if seeded.error == "session_active":
+                    old_id = seeded.data["task_id"]
+                    service.abort({"task_id": old_id})
+                    seeded = service.start(request)
+                assert seeded.success, seeded.error
+                args["task_id"] = seeded.data["task_id"]
             # 每个工具独立基线：清掉上一个工具留下的活跃后端/回放源，
             # 否则 sdr_open_iq_file 的替身文件会让后续"实时采集"工具误以为有设备。
             if mgr is not None:

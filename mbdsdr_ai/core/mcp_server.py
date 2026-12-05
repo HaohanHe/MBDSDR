@@ -572,6 +572,31 @@ def _observation_session(ctrl: SDRController):
     return session
 
 
+def _pointing_service(ctrl: SDRController):
+    """复用 Agent 已注入的指向服务；独立 MCP 控制器则按需创建。"""
+    from ..pointing_tools import PointingToolService
+    service = getattr(ctrl, "pointing_tools", None)
+    if service is None:
+        service = getattr(ctrl, "_pointing_tools", None)
+        if service is None:
+            service = PointingToolService()
+            ctrl._pointing_tools = service
+    return service
+
+
+def _call_pointing(ctrl: SDRController, args: Dict[str, Any], action: str) -> Dict[str, Any]:
+    result = getattr(_pointing_service(ctrl), action)(args)
+    payload = dict(result.data or {})
+    payload.setdefault("ok", bool(result.success))
+    if result.error:
+        payload.setdefault("error", result.error)
+        payload.setdefault("code", result.error)
+        payload.setdefault("message", result.content)
+    if result.next_step:
+        payload.setdefault("next_step", result.next_step)
+    return payload
+
+
 def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, Any]]:
     """构造静态工具表（与 SDRController 方法一一对应）。"""
     table: List[Dict[str, Any]] = []
@@ -1554,6 +1579,33 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
             lambda c, a, n=obs_name: getattr(_observation_session(c), n.removeprefix("observation_"))(a),
             write=obs_name != "observation_identify_target")
 
+    # ---- M5.2 两级指向会话（与 Agent 共用服务；外层只消费一次 token）----
+    pointing_task = {"task_id": _STR}
+    pointing_specs = (
+        ("pointing_start",
+         "建立指向任务并等待粗指向批准；不连接或驱动设备。RA 小时，其余角度度。",
+         {"target_name": _STR, "ra_hours": _NUM, "dec_deg": _NUM,
+          "az_deg": _NUM, "el_deg": _NUM,
+          "coarse_tolerance_deg": _NUM, "residual_tolerance_deg": _NUM,
+          "max_coarse_polls": _NUM, "max_fine_polls": _NUM},
+         ["target_name", "ra_hours", "dec_deg", "az_deg", "el_deg"], False, "start"),
+        ("pointing_approve",
+         "人工批准当前 task 的 coarse/fine 阶段；会驱动真实设备，需绑定 task_id、"
+         "phase 与参数的一次性确认。未注入真实硬件工厂时返回 hardware_unavailable。",
+         {"task_id": _STR, "phase": _STR}, ["task_id", "phase"], True, "approve"),
+        ("pointing_poll",
+         "查询/推进当前指向状态；只轮询设备并在验证阶段执行真实解算，不发起新的"
+         "粗指向或精调。只有有限残差不超过容差时 aligned=true。",
+         pointing_task, ["task_id"], False, "poll"),
+        ("pointing_abort",
+         "中止当前指向任务；设备未确认时明确返回 abort_failed 和可能仍在运动。"
+         "MCP 外部通道仍执行统一写确认门，不因 Agent low_risk 分级而绕过。",
+         pointing_task, ["task_id"], True, "abort"),
+    )
+    for point_name, point_desc, point_props, point_required, point_write, action in pointing_specs:
+        add(point_name, point_desc, _schema(point_props, point_required),
+            lambda c, a, act=action: _call_pointing(c, a, act), write=point_write)
+
     return table
 
 
@@ -1726,6 +1778,10 @@ _TOOL_DOMAIN: Dict[str, str] = {
     "observation_point_target": "观测会话",
     "observation_tune_and_record": "观测会话",
     "observation_decode_product": "观测会话",
+    "pointing_start": "观测会话",
+    "pointing_approve": "观测会话",
+    "pointing_poll": "观测会话",
+    "pointing_abort": "观测会话",
     "phone_sensor_snapshot": "观测会话",
     "phone_capture_list": "观测会话",
     "phone_capture_fetch": "观测会话",

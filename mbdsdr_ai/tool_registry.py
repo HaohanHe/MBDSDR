@@ -361,6 +361,9 @@ WRITE_TOOL_NAME_PATTERNS = (
     "observation_point_target", "observation_tune_and_record",
     "observation_decode_product", "sat_pass_capture",
     "phone_capture_fetch", "headset_send_command",
+    # M5.2 两级指向：approve 为 hard_gate，abort 与 mount_abort 一样是
+    # low_risk 安全停止；start/poll 不产生硬件写操作，不进写名表。
+    "pointing_approve", "pointing_abort",
     # ── 观测档案落盘（2026-11-20 Task 164）──
     "observation_export",
     # ── AR 指向校准档案落盘（2026-11-21 Task 15.2；write=True + confirm 分级）──
@@ -427,6 +430,7 @@ WRITE_TOOL_GRADES = {
     "gimbal_track_satellite": (WRITE_TOOL_GRADE_HARD_GATE, "持续驱动云台跟踪卫星，长时间物理运动"),
     "gimbal_rssi_sweep": (WRITE_TOOL_GRADE_HARD_GATE, "带动定向天线逐方位物理扫描"),
     "mount_slew": (WRITE_TOOL_GRADE_HARD_GATE, "驱动赤道仪/望远镜物理转动，需要人工确认"),
+    "pointing_approve": (WRITE_TOOL_GRADE_HARD_GATE, "批准当前 task/phase 的粗指向或精调，会驱动真实云台/赤道仪运动；token 必须绑定任务与阶段"),
     "observation_point_target": (WRITE_TOOL_GRADE_HARD_GATE, "观测会话会驱动云台物理指向，可能碰撞或损伤设备"),
     "headset_send_command": (WRITE_TOOL_GRADE_HARD_GATE, "向头显下发指向/选站/过境等命令，会改变另一设备的实际状态"),
     "ntrip_connect": (WRITE_TOOL_GRADE_HARD_GATE, "向外部 NTRIP caster 发起带凭据的网络请求"),
@@ -473,6 +477,7 @@ WRITE_TOOL_GRADES = {
     "sdr_switch_device": (WRITE_TOOL_GRADE_LOW_RISK, "设备可切回，接收会话可重建"),
     "sdr_disconnect": (WRITE_TOOL_GRADE_LOW_RISK, "释放设备是幂等安全动作"),
     "mount_abort": (WRITE_TOOL_GRADE_LOW_RISK, "中止机械运动，属安全动作"),
+    "pointing_abort": (WRITE_TOOL_GRADE_LOW_RISK, "中止指向会话并停止云台/赤道仪，属于安全停止；设备未确认时必须警告可能仍在运动"),
     "sdr_open_iq_file": (WRITE_TOOL_GRADE_LOW_RISK, "打开本地 IQ 文件作为回放源，不改动原文件"),
     "sdr_play_audio": (WRITE_TOOL_GRADE_LOW_RISK, "音频播放可随时停止"),
     "sdr_record_stop": (WRITE_TOOL_GRADE_LOW_RISK, "停止录制是安全收尾动作"),

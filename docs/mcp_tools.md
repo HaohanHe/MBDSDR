@@ -233,6 +233,10 @@ ts.call_tool("read_spectrum", {"nfft": 256})
 | `phone_capture_fetch` | `frame_id` | 按 frame_id 取回手机相机原图并落盘，校验长度与 sha256 后返回路径；写文件需外部确认。 |
 | `phone_capture_list` | — | 列出 DeviceGateway 内存中最新的手机相机帧元数据；只读，不含图像字节。 |
 | `phone_sensor_snapshot` | — | 读取已配对手机经 DeviceGateway 上报的最新 IMU/姿态快照（新鲜度、校准边界、置信度说明）；只读，不返回原始传感器数组。 |
+| `pointing_abort` | `task_id` | 中止当前指向任务；设备未确认时明确返回 abort_failed 和可能仍在运动。MCP 外部通道仍执行统一写确认门，不因 Agent low_risk 分级而绕过。 |
+| `pointing_approve` | `task_id`, `phase` | 人工批准当前 task 的 coarse/fine 阶段；会驱动真实设备，需绑定 task_id、phase 与参数的一次性确认。未注入真实硬件工厂时返回 hardware_unavailable。 |
+| `pointing_poll` | `task_id` | 查询/推进当前指向状态；只轮询设备并在验证阶段执行真实解算，不发起新的粗指向或精调。只有有限残差不超过容差时 aligned=true。 |
+| `pointing_start` | `target_name`, `ra_hours`, `dec_deg`, `az_deg`, `el_deg` | 建立指向任务并等待粗指向批准；不连接或驱动设备。RA 小时，其余角度度。 |
 | `question_status` | — | 查询问答状态：给 question_id 查单条；不给则列出全部未决问题与已答计数。会话内存态——服务重启后 pending 全部丢失（信封如实标注）。 |
 | `read_audio` | `n` | 读 n 个解调后音频样本。 |
 | `read_iq` | `n` | 读 n 个复基带样本（complex64，转 list）。 |

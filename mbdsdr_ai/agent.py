@@ -504,6 +504,12 @@ class MBDSDRAgent:
         self.observation_session.executor = self.tool_executor
         register_observation_tools(self.tool_registry, self.observation_session)
 
+        # 两级指向会话：默认无真实硬件工厂，start/poll 可建立和查询任务，
+        # approve 会 fail-closed。桌面/测试通过 set_pointing_session_factory
+        # 注入由真实云台、赤道仪和帧提供者构造的工厂，禁止默认模拟设备。
+        from .pointing_tools import register_pointing_tools
+        self.pointing_tools = register_pointing_tools(self.tool_registry)
+
         from .headset_command import HeadsetCommandRegistry
         from .headset_tools import register_headset_tools
         self.headset_commands = HeadsetCommandRegistry()
@@ -1863,6 +1869,14 @@ class MBDSDRAgent:
             handler=_passes,
             category="orbit",
         )
+
+    def set_pointing_session_factory(self, factory) -> None:
+        """注入由真实云台/赤道仪/帧提供者构造的两级指向会话工厂。
+
+        工厂接收 ``PointingRequest`` 并返回 idle ``PointingSession``。桌面或
+        测试组装层负责保证设备实例属于当前操作员；Agent 不自行打开硬件。
+        """
+        self.pointing_tools.set_session_factory(factory)
 
     def _register_pointing_tools(self):
         """新时空：当前时刻卫星位置 + 天线指向建议（AI 反向指挥人）。"""
