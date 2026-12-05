@@ -109,6 +109,17 @@ _NO_ENTRY_BY_REASON: Dict[str, tuple] = {
         "no_lease", "not_holder",
         "sdr_lease_role_denied", "sdr_not_configured", "sdr_busy_unknown",
         "bad_purpose",
+        # 2026-12-05 补登记：下列 access 码由 HTTP/手机/PICO 协议返回，
+        # 客户端显示 error_catalog 的 message/suggestion；AI 步骤卡可见的
+        # gateway_*/capture_*/pointing 工具码在 troubleshooting 可见族，
+        # 不得混在这里隐藏桌面帮助。
+        "bad_ack", "bad_capture", "bad_capture_schema", "bad_command_id",
+        "bad_pointing", "bad_sensor_imu", "bad_sensor_pose",
+        "command_backlog_full", "command_expired", "command_not_dispatched",
+        "command_not_found", "command_role_denied", "duplicate_command",
+        "invalid_ack_transition", "operator_unauthorized", "payload_too_large",
+        "session_mismatch", "session_required", "sky_bad_shape", "sky_failed",
+        "sky_unavailable",
     ),
     "内部错误：只用于日志与开发排查，不面向用户操作": ("unexpected_error",),
 }
