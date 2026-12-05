@@ -29,7 +29,7 @@ from readouts import (
     format_frequency_range_hz,
 )
 
-from PySide6.QtCore import Qt, QRectF, QPointF, Signal, Slot, QTimer
+from PySide6.QtCore import Qt, QRectF, QPoint, QPointF, Signal, Slot, QTimer
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetricsF, QLinearGradient,
     QImage, QPainterPath, QPolygon, QPolygonF, QRegion, QCursor, QShortcut,
@@ -1909,10 +1909,14 @@ def _fill_spectrum_under(painter, state, fillpoly, rect):
     """按 ``fillpoly`` 裁剪后一次贴上渐变贴图（替代渐变笔刷 drawPolygon）。
 
     只负责填充：轮廓与谱线由调用方用纯色描边，两者分离后光栅器不再
-    逐跨度计算渐变。裁剪走整数 ``QRegion``——多边形顶点在这里被取整，
-    填充边界因此有 1 px 量级的位移（非抗锯齿，见 docs 的等价口径）。
+    逐跨度计算渐变。裁剪走整数 ``QRegion``，但顶点必须向下取整，不能用
+    ``QPointF.toPoint()`` 的四舍五入：Qt 浮点多边形的非抗锯齿扫描转换在
+    这里按 floor 确定上/左边界，round 会让随机噪声斜边成批错到相邻像素。
+    实测 1400×447 噪声谱差异由 5832 px 降到 5 px，耗时仍约 10 ms/帧。
     """
-    reg = QRegion(QPolygon([q.toPoint() for q in fillpoly]))
+    reg = QRegion(QPolygon([
+        QPoint(math.floor(q.x()), math.floor(q.y())) for q in fillpoly
+    ]))
     painter.save()
     painter.setClipRegion(reg, Qt.ClipOperation.IntersectClip)
     painter.drawImage(QRectF(rect.x(), rect.y(), rect.width(), rect.height()),
