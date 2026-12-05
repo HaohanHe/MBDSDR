@@ -3612,6 +3612,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/decoders.py` | 多机线/42（APT IQ 分支不得把 FileIQBackend 的 2.4MHz 通用默认当成真实录制率；优先显式/sidecar，缺失明确报错） | 2026-12-05 11:06 | 本笔 |
 | `mbdsdr_ai/decoders.py` | 多机线/42（APT cf32+sidecar 合成 FM 往返 15/16 行、lock=1.0；缺/坏/冲突速率明确拒绝；45 项 APT/IQ/工具契约与 41 项消费者回归通过，非 OTA） | 2026-12-05 11:13 | 本笔 |
 | `tests/test_file_iq_playback.py` | 多机线/42（APT cf32+sidecar 合成 FM 往返 15/16 行、lock=1.0；缺/坏/冲突速率明确拒绝；45 项 APT/IQ/工具契约与 41 项消费者回归通过，非 OTA） | 2026-12-05 11:13 | 本笔 |
+| `tests/test_sky_search_interaction.py` | 多机线/42（mouseDClick 移到首次 click 后立即执行，避免高负载超过 400ms 系统双击间隔后把新双击误当尾部；产品抑制窗口不变） | 2026-12-05 12:13 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
