@@ -265,7 +265,9 @@ class TestSearch:
                           "dso_type": "galaxy", "con": "And",
                           "ra_deg": 10.6836, "dec_deg": 41.2692})
         info = v._body_info or {}
-        assert info.get("title") == "M31"
+        # 中文常用名作标题，M31 作为编号别名保留；不能为旧标题回退本地化。
+        assert info.get("title") == "仙女座星系"
+        assert "M31" in info.get("aliases", [])
         assert "Galaxy" in str(info.get("kind_label"))
         assert "角大小" in str(info.get("desc"))
 
