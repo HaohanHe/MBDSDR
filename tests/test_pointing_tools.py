@@ -213,6 +213,10 @@ def test_active_and_failed_tasks_cannot_be_overwritten():
     assert confirmed.success
     assert confirmed.data["stage"] == "aborted"
     assert confirmed.data["stop_confirmed"] is True
+    assert confirmed.data["abort_acknowledged"] is True
+    assert confirmed.data["stationary_confirmed"] is False
+    assert confirmed.data["device_may_still_move"] is True
+    assert "尚未回读机械停稳" in confirmed.data["message"]
     second = started(service)
     assert second != first
 
@@ -224,6 +228,9 @@ def test_prehardware_abort_does_not_claim_device_stop():
     assert result.success
     assert result.data["stage"] == "aborted"
     assert result.data["stop_confirmed"] is True
+    assert result.data["abort_acknowledged"] is False
+    assert result.data["stationary_confirmed"] is None
+    assert result.data["device_may_still_move"] is False
     assert "尚未构造硬件会话" in result.data["message"]
     assert service.start(REQUEST).success
 

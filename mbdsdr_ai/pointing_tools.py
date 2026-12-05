@@ -259,9 +259,17 @@ class PointingToolService:
                 snapshot = self._session.abort()
                 data = snapshot.to_dict()
             aborted = data.get("stage") == PointingStage.ABORTED.value
+            hardware = self._session is not None
+            # PointingSession.abort() acknowledges the stop request; the
+            # existing desktop adapter does not yet read back slewing=False.
+            # Keep stop_confirmed as the legacy "abort callback succeeded"
+            # signal, but never equate it with a verified stationary mount.
             data["stop_confirmed"] = aborted
-            data["device_stop_confirmed"] = aborted and self._session is not None
-            data["hardware_session_constructed"] = self._session is not None
+            data["abort_acknowledged"] = aborted and hardware
+            data["device_stop_confirmed"] = aborted and hardware
+            data["stationary_confirmed"] = False if hardware else None
+            data["device_may_still_move"] = hardware and not already_aligned
+            data["hardware_session_constructed"] = hardware
             if repeat_abort:
                 data["repeat_abort"] = True
             if already_aligned:
@@ -270,7 +278,10 @@ class PointingToolService:
                 separator = "" if str(data.get("message", "")).endswith(("。", "；")) else "；"
                 data["message"] += (separator + "此前已确认 Abort，本次未重复下发。"
                                     if repeat_abort else
-                                    separator + "可以重新 start 新任务。")
+                                    separator + ("可建立新任务，但机械未回读停稳前"
+                                                  "不得重新 slew；新任务仍需人工批准。"))
+                if hardware:
+                    data["message"] += "Abort 已获确认，但尚未回读机械停稳。"
             elif not aborted:
                 data["device_may_still_move"] = True
             return self._snapshot_result(name, args, data)
