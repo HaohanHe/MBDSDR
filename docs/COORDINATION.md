@@ -3598,6 +3598,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/tool-availability.md` | 多机线/42（M5.2 四工具审计夹具/分组、可用性台账与 MCP 生成清单；仅离线证据，真机 factory 未注入） | 2026-12-05 09:19 | 本笔 |
 | `docs/mcp_tools.md` | 多机线/42（M5.2 四工具审计夹具/分组、可用性台账与 MCP 生成清单；仅离线证据，真机 factory 未注入） | 2026-12-05 09:19 | 本笔 |
 | `desktop/spectrum_widget.py` | 多机线/42（QRegion 顶点改 floor：噪声填充差异 5832→5 px，NaN/缩放/平移带外 0，保持约 10ms 渲染） | 2026-12-05 09:29 | 本笔 |
+| `tests/test_pointing_tools.py` | 多机线/42（修复 MCP 指向测试的进程级审计/gate 恢复：保存并还原原实例，避免临时审计路径污染后续全量） | 2026-12-05 09:39 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
