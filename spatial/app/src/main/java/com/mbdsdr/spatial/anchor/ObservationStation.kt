@@ -24,7 +24,12 @@ class ObservationStation(
 
     suspend fun ensure(tracking: TrackingHubSnapshot) {
         if (!requested || busy) return
-        val id = uuid ?: anchors.storedUuidOrNull() ?: run {
+        val stored = uuid?.let { Result.success(it) } ?: anchors.readStoredUuid()
+        val storedId = stored.getOrElse {
+            onStatus("观测站：${it.message}")
+            return
+        }
+        val id = storedId ?: run {
             val hmd = tracking.hmd
             if (hmd == null) {
                 onStatus("观测站：等待 HMD 位姿，尚未创建")
@@ -38,7 +43,10 @@ class ObservationStation(
                     return
                 }
                 uuid = record.uuid
-                onStatus("观测站：已创建，UUID 已持久化；等待定位")
+                onStatus(
+                    record.persistenceWarning?.let { "观测站：$it；等待定位" }
+                        ?: "观测站：已创建，UUID 已持久化；等待定位",
+                )
             } finally { busy = false }
         }
         val current = uuid ?: return
@@ -101,6 +109,3 @@ class ObservationStation(
         entity = null; boundPanel = null; root = null
     }
 }
-
-fun WorldAnchorManager.storedUuidOrNull(): java.util.UUID? =
-    try { storedUuid() } catch (_: AnchorSdkException) { null }

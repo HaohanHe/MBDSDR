@@ -372,7 +372,7 @@ SDR/GNSS/租约/缺项，**不含 station 坐标**；快照超过 6 秒自动标
 
 ## MR 持久世界锚点、追踪与电脑命令
 
-`sense:6.2.8` 提供持久 WorldAnchor；`AnchorEntity(camera)` 仍只用于跟随相机的 HUD，不能替代世界锚点。`WorldAnchorManager` 封装 `WorldTrackingManager` 的 `createAnchor/loadAnchor/removeAnchor/subscribeAnchorUpdate`，UUID 仅在 SDK 成功后写入应用私有存储；加载或订阅失败不会偷偷重建。沉浸 Stage 的「观测站」在 HMD 位姿可用时创建，之后优先按 UUID 恢复，并在 HUD 显示创建、加载、订阅、无位姿与失败原因。世界锚点与 HMD/Controller provider 的 Stage 位姿统一经 `convertPositionFrom/convertRotationFrom` 进入 ECS。`TrackingHub` 负责启停、支持状态与最新 pose，后台停止并清空旧帧。详见 `docs/pico-spatial-reference.md`。离线构建缓存缺少 Sense AAR，生产桥接的 SDK 签名与真机行为尚未验收。
+`sense:6.2.8` 提供持久 WorldAnchor；`AnchorEntity(camera)` 仍只用于跟随相机的 HUD，不能替代世界锚点。`WorldAnchorManager` 封装 `WorldTrackingManager` 的 `createAnchor/loadAnchor/removeAnchor/subscribeAnchorUpdate`，UUID 仅在 SDK 成功后写入应用私有存储；加载或订阅失败不会偷偷重建。沉浸 Stage 的「观测站」在 HMD 位姿可用时创建，之后优先按 UUID 恢复，并在 HUD 显示创建、加载、订阅、无位姿与失败原因。世界锚点与 HMD/Controller provider 的 Stage 位姿统一经 `convertPositionFrom/convertRotationFrom` 进入 ECS。`TrackingHub` 负责启停、支持状态与最新 pose，后台停止并清空旧帧。详见 `docs/pico-spatial-reference.md`。Sense 6.2.8 AAR 已取得，生产桥接的方法签名已经字节码核对与 Kotlin 编译验证；真机锚点服务、跨进程恢复和空间位姿仍待验收。命令轮询与 ACK 的同步 HTTP 调用通过 `Dispatchers.IO` 离开主线程；HMD/Controller 回调在移除时按同一 SDK listener 实例反注册。
 
 电脑命令使用同一已配对局域网网关与 Bearer token：
 

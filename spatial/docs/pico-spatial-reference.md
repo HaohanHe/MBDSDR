@@ -1,15 +1,16 @@
 # PICO Spatial 6.2.8 接入摘要
 
-本文记录本工程实际使用的 API 边界；准确签名以随构建解析的 AAR/官方 API 页为准。本机离线缓存没有 `sense:6.2.8`，因此 `WorldAnchorManager` 的生产桥接采用受限反射，编译与真机签名核验仍是待验项。
+本文记录本工程实际使用的 API 边界。2026-12-06 已从 PICO Maven 仓库取得 `sense:6.2.8`（AAR SHA-256 `0301c5a52ec12e78b558ef292cb0db0b13d6cb77c0d4fc0b7ccb017f97c1f45d`），并用 `javap` 与 Kotlin 编译核实生产桥接签名；不再使用按方法名猜测参数的反射适配。编译通过不等于真机锚点服务已验收。
 
 ## 持久空间锚点（Sense）
 
 - 依赖：`com.pico.spatial.sense:sense:6.2.8`。
 - 入口类：`com.pico.spatial.sense.world.WorldTrackingManager`。
-- 本工程封装的四个操作：`createAnchor`、`loadAnchor`、`removeAnchor`、`subscribeAnchorUpdate`。
+- 本工程封装的四个操作：`createAnchor(Vector3, EulerAngles, String)`、`loadAnchor(Array<UUID>)`、`removeAnchor(UUID)`、`subscribeAnchorUpdate(AnchorUpdateSubscriber<WorldAnchor>)`。前三者为挂起函数并返回 `WorldTrackingResult`；订阅返回 `Cancellable`。
+- `loadAnchor` 必须唯一返回所请求 UUID；`WorldTrackingResult.Error` 保留错误码与消息。删除可直接按 UUID 请求，不要求先前加载成功；只有 SDK 成功后才关闭订阅、清除内存句柄与 UUID，失败保留状态以便重试。
 - 数据是服务端签发的锚点 UUID 与 Stage 坐标系位姿；UUID 不是设备坐标，也不应跨设备假定可恢复。
 - `AnchorEntity(camera)` 只是相机跟随实体，不是持久世界锚点。
-- 创建/加载只在 SDK 明确成功后落盘；加载失败不自动重建，订阅尚无位姿时显示“等待位姿”，不以普通 Entity 冒充定位成功。
+- 创建/加载只在 SDK 明确成功后落盘；加载失败不自动重建，订阅尚无位姿时显示“等待位姿”，不以普通 Entity 冒充定位成功。SDK 创建成功但本地保存失败时，UUID 与句柄仍保留在当前进程，`persistenceWarning` 明确提示“未持久化、勿重复创建”；这不等于重启后仍可恢复。
 - 位姿进入 ECS 前使用场景根的 `convertPositionFrom` / `convertRotationFrom`，与手部 Stage→ECS 换算同源。
 
 Manifest：
@@ -18,7 +19,7 @@ Manifest：
 <uses-permission android:name="com.picovr.permission.SPATIAL_ANCHOR" />
 ```
 
-权限与系统空间锚点服务可用性是两件事；系统拒绝、服务缺失、runtime 过旧都作为失败展示。持久 UUID 存应用私有 SharedPreferences，清除应用数据会失去恢复索引，但不会删除服务端锚点；需要重建时应先成功调用 `removeAnchor`。
+权限与系统空间锚点服务可用性是两件事；系统拒绝、服务缺失、runtime 过旧都作为失败展示。持久 UUID 存应用私有 SharedPreferences，清除应用数据会失去恢复索引，但不会删除服务端锚点；需要重建时应先成功调用 `removeAnchor`。已保存字符串损坏时停止自动创建并保留原值，不把它误判为“从未保存”而覆盖恢复线索；目前没有自动清除或重置入口。
 
 官方链接：
 
@@ -28,7 +29,7 @@ Manifest：
 ## HMD / Controller 追踪
 
 - Provider：`HMDTrackingProvider`、`ControllerTrackingProvider`；通过 `DataProvider.DataListener` 接收数据。
-- 生命周期：`start()` 返回 `StartResult.SUCCESS/PENDING`；`stop()` 停止。`SupportState` 必须原样反映支持/权限/Full Space 状态。
+- 生命周期：`start()` 返回 `StartResult.SUCCESS/PENDING`；`stop()` 停止。`SupportState` 必须原样反映支持/权限/Full Space 状态。每个本地回调与注册到 provider 的 `DataListener` 按对象身份一一对应，`removeListener/removePairListener` 必须反注册同一实例，避免反复前后台切换累积回调。
 - HMD 数据含 `hmdPose(position, rotation)`；Controller 数据含左右 `ControllerPose`。内部时间戳不作为本工程新鲜度依据，采用收到帧时的 `SystemClock.elapsedRealtime()`。
 - 首帧未到时 `RUNNING` 只表示启动请求被接受，不表示已有 pose；转换失败或帧超过 1 秒标“无新鲜 pose”。
 - 退到后台停止并清空旧 pose，回前台重新启动；不以旧帧充当实时追踪。

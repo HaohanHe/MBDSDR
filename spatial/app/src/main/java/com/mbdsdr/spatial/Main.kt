@@ -2547,11 +2547,11 @@ private fun ImmersiveRoot(state: ObservationState) {
             try {
                 val port = gateway.portText.toInt()
                 val client = HeadsetCommandClient(gateway.host, port, gateway.token, "headset")
-                val command = client.next(session)
+                val command = client.nextIo(session)
                 if (command != null) {
                     val outcome = commandProcessor.process(command)
                     commandStatus = "命令 ${command.commandId}：${outcome.status.wire}"
-                    try { client.ack(session, command.commandId, outcome) }
+                    try { client.ackIo(session, command.commandId, outcome) }
                     catch (e: Exception) { commandStatus += "；ACK 失败（${e.message}）" }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }

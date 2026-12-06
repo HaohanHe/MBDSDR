@@ -28,6 +28,16 @@ class SpatialSdkContractTest {
         ).forEach { assertTrue("缺少链接 $it", doc.contains(it)) }
     }
 
+    @Test fun productionAnchorBridgeUsesVerifiedSdkCallsInsteadOfReflectionGuessing() {
+        val source = File("app/src/main/java/com/mbdsdr/spatial/anchor/WorldAnchorManager.kt").readText()
+        assertTrue(source.contains("WorldTrackingManager.createAnchor(position, rotation.toEulerAngles()"))
+        assertTrue(source.contains("WorldTrackingManager.loadAnchor(arrayOf(uuid))"))
+        assertTrue(source.contains("WorldTrackingManager.removeAnchor(uuid)"))
+        assertTrue(source.contains("WorldTrackingManager.subscribeAnchorUpdate("))
+        assertTrue(!source.contains("getMethod(\"createAnchor\")"))
+        assertTrue(!source.contains("loadAnchor\", arrayOf(uuid, uuid.toString())"))
+    }
+
     @Test fun passActionIsExplicitlyNotImplemented() {
         val source = File("app/src/main/java/com/mbdsdr/spatial/Main.kt").readText()
         assertTrue(source.contains("HeadsetCommandProtocol.ACTION_START_PASS ->"))
