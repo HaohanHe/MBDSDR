@@ -1,11 +1,16 @@
 package com.mbdsdr.spatial
 
 import com.mbdsdr.spatial.anchor.StagePose
+import com.mbdsdr.spatial.tracking.ControllerTrackingSource
+import com.mbdsdr.spatial.tracking.HmdTrackingSource
 import com.mbdsdr.spatial.tracking.TrackingHub
 import com.mbdsdr.spatial.tracking.TrackingSource
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.DataProvider
+import com.pico.spatial.tracking.controller.ControllerTrackingData
+import com.pico.spatial.tracking.hmd.HMDTrackingData
+import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -46,6 +51,70 @@ class TrackingHubTest {
         allow = false
         source.listener?.invoke(pose)
         assertNull(hub.snapshot().hmd)
+    }
+
+    @Test fun hmdAdapterUnregistersSameSdkListenerOnStop() {
+        val provider = RecordingHmdProvider()
+        val source = HmdTrackingSource(provider)
+        repeat(3) {
+            val local: (StagePose) -> Unit = {}
+            source.addListener(local)
+            assertEquals(1, provider.listeners.size)
+            source.removeListener(local)
+            assertTrue(provider.listeners.isEmpty())
+        }
+    }
+
+    @Test fun repeatedSameCallbackRegistrationsEachHaveRemovableSdkListener() {
+        val provider = RecordingHmdProvider()
+        val source = HmdTrackingSource(provider)
+        val local: (StagePose) -> Unit = {}
+        source.addListener(local)
+        source.addListener(local)
+        assertEquals(2, provider.listeners.size)
+
+        source.removeListener(local)
+        assertEquals(1, provider.listeners.size)
+        source.removeListener(local)
+        assertTrue(provider.listeners.isEmpty())
+    }
+
+    @Test fun controllerAdapterUnregistersPairListenerBySameIdentity() {
+        val provider = RecordingControllerProvider()
+        val source = ControllerTrackingSource(provider)
+        repeat(3) {
+            val local: (StagePose?, StagePose?) -> Unit = { _, _ -> }
+            source.addPairListener(local)
+            assertEquals(1, provider.listeners.size)
+            source.removePairListener(local)
+            assertTrue(provider.listeners.isEmpty())
+        }
+    }
+
+    private class RecordingHmdProvider : DataProvider<HMDTrackingData> {
+        val listeners = mutableListOf<DataProvider.DataListener<HMDTrackingData>>()
+        override val state = DataProvider.State.CREATED
+        override val supportState = DataProvider.SupportState.SUPPORTED
+        override val latestData: HMDTrackingData
+            get() = throw UnsupportedOperationException("no latest pose in listener test")
+        override val dataFlow = kotlinx.coroutines.flow.MutableSharedFlow<HMDTrackingData>()
+        override fun start() = DataProvider.StartResult.SUCCESS
+        override fun stop() = Unit
+        override fun addListener(listener: DataProvider.DataListener<HMDTrackingData>) { listeners += listener }
+        override fun removeListener(listener: DataProvider.DataListener<HMDTrackingData>) { listeners -= listener }
+    }
+
+    private class RecordingControllerProvider : DataProvider<ControllerTrackingData> {
+        val listeners = mutableListOf<DataProvider.DataListener<ControllerTrackingData>>()
+        override val state = DataProvider.State.CREATED
+        override val supportState = DataProvider.SupportState.SUPPORTED
+        override val latestData: ControllerTrackingData
+            get() = throw UnsupportedOperationException("no latest pose in listener test")
+        override val dataFlow = kotlinx.coroutines.flow.MutableSharedFlow<ControllerTrackingData>()
+        override fun start() = DataProvider.StartResult.SUCCESS
+        override fun stop() = Unit
+        override fun addListener(listener: DataProvider.DataListener<ControllerTrackingData>) { listeners += listener }
+        override fun removeListener(listener: DataProvider.DataListener<ControllerTrackingData>) { listeners -= listener }
     }
 
     @Test fun unsupportedProviderDoesNotStart() {

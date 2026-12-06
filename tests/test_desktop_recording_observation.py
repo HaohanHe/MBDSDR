@@ -317,6 +317,11 @@ def test_export_never_opens_iq_or_scans_directory(tmp_path, snapshot, monkeypatc
 
     def private_cleanup_only(delegate):
         def scan(path, *args, **kwargs):
+            # Python 3.14 rmtree uses safe-fd traversal and passes a directory
+            # file descriptor to scandir; its parent cannot be resolved via Path.
+            # Integer descriptors are internal to the private staging cleanup.
+            if isinstance(path, int):
+                return delegate(path, *args, **kwargs)
             # Python 3.14 Windows rmtree uses walk, older versions scandir.
             # Neither may inspect the recording directory or other sources.
             root = Path(path)

@@ -129,12 +129,15 @@ def test_hub_stale_pose_is_withheld_but_last_sample_is_inspectable():
 
 
 def test_hub_rejects_out_of_order_and_future_samples():
+    # NOW is fixed at collection time; a long full-suite run can make NOW+60
+    # past the wall-clock future gate. Use an execution-time timestamp here.
+    now = time.time()
     hub = SensorHub()
-    hub.ingest_imu("lens", imu(), CALIBRATED)
+    hub.ingest_imu("lens", imu(now), CALIBRATED)
     with pytest.raises(ValueError, match="out-of-order"):
-        hub.ingest_imu("lens", imu(NOW - 1))
+        hub.ingest_imu("lens", imu(now - 1))
     with pytest.raises(ValueError, match="future"):
-        hub.ingest_imu("lens", imu(NOW + 60))
+        hub.ingest_imu("lens", imu(now + 60))
 
 
 def test_hub_multi_device_selection_and_source_provenance():

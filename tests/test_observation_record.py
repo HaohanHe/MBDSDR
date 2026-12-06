@@ -135,6 +135,21 @@ def test_json_roundtrip_and_schema(tmp_path):
     assert not list(tmp_path.glob("*.tmp")), "原子写不得残留临时文件"
 
 
+def test_json_serialization_error_returns_failure_and_preserves_old_file(tmp_path):
+    target = tmp_path / "obs.json"
+    target.write_text("PREVIOUS-COMPLETE-EXPORT", encoding="utf-8")
+    rec = _record()
+    rec.time["bad"] = {1, 2}
+
+    ok, err = rec.write_json(str(target))
+
+    assert ok is False
+    assert "写入失败" in err
+    assert "not JSON serializable" in err
+    assert target.read_text(encoding="utf-8") == "PREVIOUS-COMPLETE-EXPORT"
+    assert not (tmp_path / "obs.json.tmp").exists()
+
+
 def test_csv_columns_and_values(tmp_path):
     rec = _record()
     p = tmp_path / "obs.csv"

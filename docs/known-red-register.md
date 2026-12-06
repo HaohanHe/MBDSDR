@@ -458,7 +458,7 @@ ControlPanel 的 `−` / `+` / 「收藏当前频率」在「后端连接成功�
 
 ---
 
-## K10 — 真机 rtl_tcp 路径的两条能力告警（2026-11-09 22:15，存量·未修）
+## K10 — 真机 rtl_tcp 路径的两条能力告警（2026-11-09 22:15，存量；2026-12-07 离线两项已处置，真机待复核）
 
 真机（RTL2832U + FC0012）经 `rtl_tcp 127.0.0.1:1234` 接入 GUI 时，连接本身
 成功、频谱正常，但日志/状态栏出现两句：
@@ -497,6 +497,16 @@ listGains 失败（设备可能不支持分档）: 'SDRDevice' object has no att
   「Offset Tuning 下发异常」「listGains 失败」两句。
 - **仍红判据**：任一真机验收批次日志出现上述任一句，条目保持打开；离线静态断言
   即使转绿也不单独销账（它证明不了运行期告警消失）。
+- **2026-12-07 离线处置（未销账）**：当前代码已有
+  `RtlTcpBackend.supports_offset_tuning() -> False` 与显式失败的
+  `set_offset_tuning()`，连接流程先探测并跳过；`tests/test_rtltcp_unsupported_controls.py`
+  实跑 **5 passed**。`GainStager._query_elems()` 增加可调用 `listGains` 探测：
+  缺少该接口的固定增益后端直接返回空列表，不再把 `AttributeError` 打成
+  「listGains 失败」warning；真实调用抛异常仍保留 warning，不吞查询故障。
+  `tests/test_dsp_backend_gain_staging.py` 新增行为回归，先实跑 **1 failed**
+  （warning 复现），修复后该文件 **6 passed**。这只证明离线能力边界，
+  **没有连接 RTL2832U/FC0012 真机，也没有重跑 GUI 连接日志**，故不满足
+  本条第③项的真机条件，K10 继续打开；下次真机验收仍须检查上述两句。
 - **首次记录**：2026-11-09 22:15。
 
 ---

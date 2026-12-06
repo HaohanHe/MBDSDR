@@ -2,6 +2,7 @@ package com.mbdsdr.spatial
 
 import com.google.gson.JsonObject
 import com.mbdsdr.spatial.net.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -56,6 +57,26 @@ class HeadsetCommandProtocolTest {
     @Test fun handlerExceptionBecomesFailedAck() {
         val processor = HeadsetCommandProcessor { error("boom") }
         assertEquals(CommandStatus.FAILED, processor.process(command()).status)
+    }
+
+    @Test fun pollingAndAckSuspendOffCallingThread() = runBlocking {
+        val mainThread = Thread.currentThread()
+        var nextThread: Thread? = null
+        var ackThread: Thread? = null
+        val transport = GatewayTransport { _, _, _, _ ->
+            nextThread = Thread.currentThread()
+            GatewayResponse(204, "")
+        }
+        val client = HeadsetCommandClient("127.0.0.1", 8771, "token", "headset", transport)
+        assertNull(client.nextIo("session 1"))
+        assertNotSame(mainThread, nextThread)
+        val ackTransport = GatewayTransport { _, _, _, _ ->
+            ackThread = Thread.currentThread()
+            GatewayResponse(200, """{"ok":true}""")
+        }
+        val ackClient = HeadsetCommandClient("127.0.0.1", 8771, "token", "headset", ackTransport)
+        ackClient.ackIo("session 1", "cmd-1", CommandOutcome.success())
+        assertNotSame(mainThread, ackThread)
     }
 
     @Test fun issuerAndHeadsetPathsUseContractAndRoleGate() {

@@ -94,8 +94,13 @@ class GainStager:
         """从设备查可用增益元素名；设备不支持时返回空列表。"""
         if self.device is None:
             return []
+        list_gains = getattr(self.device, "listGains", None)
+        if not callable(list_gains):
+            # 固定增益/统一 set_gain 后端没有 SoapySDR 分档接口；
+            # 这是能力缺失，不是一次查询失败，禁止刷成误导性的告警。
+            return []
         try:
-            elems = self.device.listGains(self.direction, self.channel)
+            elems = list_gains(self.direction, self.channel)
             return [str(e) for e in (elems or [])]
         except Exception as e:
             logger.warning("listGains 失败（设备可能不支持分档）: %s", e)

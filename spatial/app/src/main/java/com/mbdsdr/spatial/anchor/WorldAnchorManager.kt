@@ -2,13 +2,14 @@ package com.mbdsdr.spatial.anchor
 
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.sense.base.AnchorUpdateSubscriber
+import com.pico.spatial.sense.world.WorldAnchor
+import com.pico.spatial.sense.world.WorldTrackingManager
+import com.pico.spatial.sense.world.WorldTrackingResult
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 data class StagePose(val position: Vector3, val rotation: Quat) {
     init {
@@ -35,15 +36,19 @@ class PrefsAnchorUuidStore(private val prefs: android.content.SharedPreferences)
     }
 }
 
-data class WorldAnchorRecord(val uuid: UUID, val stagePose: StagePose?)
+data class WorldAnchorRecord(
+    val uuid: UUID,
+    val stagePose: StagePose?,
+    val persistenceWarning: String? = null,
+)
 data class WorldAnchorUpdate(val uuid: UUID, val stagePose: StagePose?, val rawState: String?)
 
-/** SDK 边界可在 JVM 测试中替换；生产实现见下方反射适配器。 */
+/** SDK 边界可在 JVM 测试中替换；生产实现见 [PicoWorldAnchorBridge]。 */
 interface WorldAnchorBridge {
-    fun create(position: Vector3, rotation: Quat, callback: (Result<Any>) -> Unit)
-    fun load(uuid: UUID, callback: (Result<Any>) -> Unit)
-    fun remove(handle: Any): Result<Unit>
-    fun subscribe(handle: Any, listener: (WorldAnchorUpdate) -> Unit): AutoCloseable
+    suspend fun create(position: Vector3, rotation: Quat): Result<UUID>
+    suspend fun load(uuid: UUID): Result<Unit>
+    suspend fun remove(uuid: UUID): Result<Unit>
+    fun subscribe(listener: (WorldAnchorUpdate) -> Unit): AutoCloseable
 }
 
 class AnchorSdkException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -56,9 +61,11 @@ class WorldAnchorManager(
     private val store: AnchorUuidStore,
     private val bridge: WorldAnchorBridge,
 ) {
-    private val handles = mutableMapOf<UUID, Any>()
+    private val handles = mutableMapOf<UUID, Unit>()
     private val subscriptions = mutableMapOf<UUID, AutoCloseable>()
-    private val listeners = CopyOnWriteArrayList<(WorldAnchorUpdate) -> Unit>()
+    private class UuidListener(val uuid: UUID, val block: (WorldAnchorUpdate) -> Unit)
+    private val listeners = CopyOnWriteArrayList<UuidListener>()
+    private val subscriptionLock = Any()
     @Volatile var latest: WorldAnchorRecord? = null
         private set
 
@@ -66,213 +73,147 @@ class WorldAnchorManager(
         val pose = StagePose(position, rotation)
         return try {
             withTimeout(SDK_TIMEOUT_MS) {
-                val handle = suspendCancellableCoroutine<Any> { continuation ->
-                    bridge.create(position, rotation) { result ->
-                        result.onSuccess { if (continuation.isActive) continuation.resume(it) }
-                            .onFailure { if (continuation.isActive) continuation.resumeWithException(it) }
-                    }
+                val uuid = bridge.create(position, rotation).getOrThrow()
+                handles[uuid] = Unit
+                val warning = try {
+                    store.save(uuid)
+                    null
+                } catch (e: Exception) {
+                    "UUID 持久化失败（${e.message}）；仅当前进程保留，重启后需人工恢复，勿重复创建"
                 }
-                val uuid = uuidOf(handle)
-                handles[uuid] = handle
-                store.save(uuid)
-                WorldAnchorRecord(uuid, pose).also { latest = it }
+                WorldAnchorRecord(uuid, pose, warning).also { latest = it }
             }.let { Result.success(it) }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun load(uuid: UUID = storedUuid()): Result<WorldAnchorRecord> {
-        if (handles[uuid] != null) return Result.success(WorldAnchorRecord(uuid, latest?.stagePose))
+    suspend fun load(uuid: UUID? = null): Result<WorldAnchorRecord> {
         return try {
+            val requested = uuid ?: storedUuid()
+            if (handles[requested] != null) {
+                return Result.success(WorldAnchorRecord(requested, latest?.stagePose))
+            }
             withTimeout(SDK_TIMEOUT_MS) {
-                val handle = suspendCancellableCoroutine<Any> { continuation ->
-                    bridge.load(uuid) { result ->
-                        result.onSuccess { if (continuation.isActive) continuation.resume(it) }
-                            .onFailure { if (continuation.isActive) continuation.resumeWithException(it) }
-                    }
-                }
-                if (uuidOf(handle) != uuid) throw AnchorSdkException("loadAnchor 返回了不同 UUID")
-                handles[uuid] = handle
-                WorldAnchorRecord(uuid, null).also { latest = it }
+                bridge.load(requested).getOrThrow()
+                handles[requested] = Unit
+                WorldAnchorRecord(requested, null).also { latest = it }
             }.let { Result.success(it) }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
     }
 
-    fun storedUuid(): UUID = store.load()?.let {
-        try { UUID.fromString(it) } catch (_: Exception) {
-            throw AnchorSdkException("已保存的锚点 UUID 非法，需要重新创建")
+    fun readStoredUuid(): Result<UUID?> = runCatching {
+        store.load()?.let {
+            try { UUID.fromString(it) } catch (_: IllegalArgumentException) {
+                throw AnchorSdkException("已保存的锚点 UUID 非法；为保留恢复线索，未自动创建或覆盖")
+            }
         }
-    } ?: throw AnchorSdkException("没有已保存的锚点 UUID")
+    }
+
+    fun storedUuid(): UUID = readStoredUuid().getOrThrow()
+        ?: throw AnchorSdkException("没有已保存的锚点 UUID")
 
     suspend fun subscribe(uuid: UUID, listener: (WorldAnchorUpdate) -> Unit): Result<AutoCloseable> {
-        listeners.add(listener)
-        return runCatching {
-            val handle = handles[uuid] ?: load(uuid).getOrThrow().let { handles.getValue(uuid) }
-            val existing = subscriptions[uuid]
-            if (existing != null) return Result.success(existing)
-            val subscription = bridge.subscribe(handle) { update -> listeners.forEach { it(update) } }
-            subscriptions[uuid] = subscription
-            subscription
-        }.onFailure { listeners.remove(listener) }
+        val registration = UuidListener(uuid, listener)
+        listeners.add(registration)
+        return try {
+            if (handles[uuid] == null) load(uuid).getOrThrow()
+            synchronized(subscriptionLock) {
+                if (subscriptions[uuid] == null) {
+                    subscriptions[uuid] = bridge.subscribe { update ->
+                        listeners.filter { it.uuid == update.uuid }.forEach { it.block(update) }
+                    }
+                }
+            }
+            Result.success(AutoCloseable { closeSubscription(uuid, registration) })
+        } catch (e: CancellationException) {
+            listeners.remove(registration)
+            throw e
+        } catch (e: Exception) {
+            listeners.remove(registration)
+            Result.failure(e)
+        }
     }
 
-    fun remove(uuid: UUID): Result<Unit> = runCatching {
-        subscriptions.remove(uuid)?.close()
-        val handle = handles.remove(uuid) ?: throw AnchorSdkException("锚点尚未加载，不能执行 removeAnchor")
-        bridge.remove(handle).getOrThrow()
+    private fun closeSubscription(uuid: UUID, registration: UuidListener) {
+        if (!listeners.remove(registration)) return
+        val sdkSubscription = synchronized(subscriptionLock) {
+            if (listeners.any { it.uuid == uuid }) null else subscriptions.remove(uuid)
+        }
+        sdkSubscription?.close()
+    }
+
+    private fun closeAllSubscriptions(uuid: UUID) {
+        listeners.removeAll { it.uuid == uuid }
+        val sdkSubscription = synchronized(subscriptionLock) { subscriptions.remove(uuid) }
+        sdkSubscription?.close()
+    }
+
+    suspend fun remove(uuid: UUID): Result<Unit> = try {
+        withTimeout(SDK_TIMEOUT_MS) { bridge.remove(uuid).getOrThrow() }
+        closeAllSubscriptions(uuid)
+        handles.remove(uuid)
         if (store.load() == uuid.toString()) store.clear()
         if (latest?.uuid == uuid) latest = null
-    }
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e }
+    catch (e: Exception) { Result.failure(e) }
 
     fun dispose() {
-        subscriptions.values.forEach { runCatching { it.close() } }
-        subscriptions.clear()
-        handles.clear()
+        val sdkSubscriptions = synchronized(subscriptionLock) {
+            val values = subscriptions.values.toList()
+            subscriptions.clear()
+            values
+        }
         listeners.clear()
+        handles.clear()
         latest = null
+        sdkSubscriptions.forEach { runCatching { it.close() } }
     }
 
-    private fun uuidOf(handle: Any): UUID = sdkUuidOf(handle)
     companion object { private const val SDK_TIMEOUT_MS = 15_000L }
 }
 
-/**
- * 离线环境没有 sense AAR 可核对编译签名；仅在 SDK 边界用反射适配 SDK 6.2.8
- * 的同步回执/异步回调两种形态。缺失类、方法或回执都返回诚实错误，绝不用假 UUID。
- */
+/** SDK 6.2.8 的真实签名已由 AAR 字节码核实；错误码与消息原样上抛。 */
 object PicoWorldAnchorBridge : WorldAnchorBridge {
-    private val managerClass: Class<*> by lazy {
-        try { Class.forName("com.pico.spatial.sense.world.WorldTrackingManager") }
-        catch (e: ClassNotFoundException) {
-            throw AnchorSdkException("缺少 Sense WorldTrackingManager（检查 sense:6.2.8 与设备 runtime）", e)
+    override suspend fun create(position: Vector3, rotation: Quat): Result<UUID> = sdkResult(
+        WorldTrackingManager.createAnchor(position, rotation.toEulerAngles(), "MBDSDR observation station")
+    ) { it.anchorUUID }
+
+    override suspend fun load(uuid: UUID): Result<Unit> = sdkResult(
+        WorldTrackingManager.loadAnchor(arrayOf(uuid))
+    ) { anchors ->
+        if (anchors.size != 1 || anchors[0].anchorUUID != uuid) {
+            throw AnchorSdkException("loadAnchor 未返回唯一请求的 UUID")
         }
-    }
-    private val manager: Any? by lazy {
-        runCatching { managerClass.getField("INSTANCE").get(null) }.getOrNull()
+        Unit
     }
 
-    override fun create(position: Vector3, rotation: Quat, callback: (Result<Any>) -> Unit) {
-        invokeCreateLoad("createAnchor", arrayOf(position, rotation), callback)
-    }
+    override suspend fun remove(uuid: UUID): Result<Unit> = sdkResult(
+        WorldTrackingManager.removeAnchor(uuid)
+    ) { Unit }
 
-    override fun load(uuid: UUID, callback: (Result<Any>) -> Unit) {
-        invokeCreateLoad("loadAnchor", arrayOf(uuid, uuid.toString()), callback)
-    }
-
-    private fun invokeCreateLoad(name: String, values: Array<Any>, callback: (Result<Any>) -> Unit) {
-        val candidates = managerClass.methods.filter { it.name == name }
-        if (candidates.isEmpty()) throw AnchorSdkException("Sense 缺少 $name")
-        var lastError: Exception? = null
-        for (method in candidates) {
-            try {
-                val args = arrayOfNulls<Any>(method.parameterCount)
-                method.parameterTypes.forEachIndexed { index, param ->
-                    if (!param.isInterface) {
-                        args[index] = values.firstOrNull { param.isInstance(it) }
-                    }
-                }
-                val callbackIndex = args.indexOfFirst { it == null }
-                if (callbackIndex < 0) continue
-                val callbackType = method.parameterTypes[callbackIndex]
-                if (!callbackType.isInterface) continue
-                args[callbackIndex] = java.lang.reflect.Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, invoked, invokedArgs ->
-                    val failure = invokedArgs?.firstOrNull { it is Throwable }
-                    if (failure != null) callback(Result.failure(failure as Throwable))
-                    else {
-                        val value = invokedArgs?.firstOrNull { it != null && it !is Throwable }
-                        if (value != null) callback(Result.success(value))
-                        else callback(Result.failure(AnchorSdkException("$name 回调没有锚点回执")))
-                    }
-                    null
-                }
-                val returned = method.invoke(manager, *args)
-                if (returned != null && returned != Unit) {
-                    val id = returned.javaClass.methods.firstOrNull { it.name == "isDone" && it.parameterCount == 0 }
-                        ?.invoke(returned) == true
-                    if (id) callback(Result.success(returned))
-                }
-                return
-            } catch (e: java.lang.reflect.InvocationTargetException) { lastError = e.targetException as? Exception ?: e }
-            catch (e: Exception) { lastError = e }
-        }
-        throw AnchorSdkException("$name 调用签名不兼容：${lastError?.message}", lastError)
-    }
-
-    override fun remove(handle: Any): Result<Unit> = runCatching {
-        val method = managerClass.methods.firstOrNull {
-            it.name == "removeAnchor" && it.parameterTypes.any { p -> p.isInstance(handle) }
-        } ?: throw AnchorSdkException("Sense 缺少 removeAnchor(UUID/WorldAnchor)")
-        method.invoke(manager, handle)
-    }
-
-    override fun subscribe(handle: Any, listener: (WorldAnchorUpdate) -> Unit): AutoCloseable {
-        val method = managerClass.methods.firstOrNull {
-            it.name == "subscribeAnchorUpdate" && it.parameterTypes.any { p -> p.isInstance(handle) }
-        } ?: throw AnchorSdkException("Sense 缺少 subscribeAnchorUpdate")
-        val callbackIndex = method.parameterTypes.indexOfFirst { it.isInterface }
-        val type = method.parameterTypes[callbackIndex]
-        val args = arrayOfNulls<Any>(method.parameterCount)
-        method.parameterTypes.forEachIndexed { index, p -> if (p.isInstance(handle)) args[index] = handle }
-        val proxy = java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, _, invokedArgs ->
-            val anchor = invokedArgs?.firstOrNull { it === handle } ?: handle
-            val payload = invokedArgs?.firstOrNull { it != null && it !== handle }
-            listener(WorldAnchorUpdate(sdkUuidOf(anchor), poseOf(payload), payload?.javaClass?.simpleName))
-            null
-        }
-        args[callbackIndex] = proxy
-        val returned = method.invoke(manager, *args)
-        return AutoCloseable {
-            managerClass.methods.firstOrNull {
-                it.name in setOf("unsubscribeAnchorUpdate", "removeAnchorUpdateListener") &&
-                    it.parameterTypes.any { p -> p.isInstance(handle) }
-            }?.let { unsubscribe ->
-                val unsubArgs = arrayOfNulls<Any>(unsubscribe.parameterCount)
-                unsubscribe.parameterTypes.forEachIndexed { index, p -> if (p.isInstance(handle)) unsubArgs[index] = handle }
-                if (unsubscribe.parameterTypes.any { it == type }) unsubArgs[unsubscribe.parameterTypes.indexOf(type)] = proxy
-                unsubscribe.invoke(manager, *unsubArgs)
+    override fun subscribe(listener: (WorldAnchorUpdate) -> Unit): AutoCloseable {
+        val cancellable = WorldTrackingManager.subscribeAnchorUpdate(
+            AnchorUpdateSubscriber<WorldAnchor> { update ->
+                val anchor = update.anchor
+                val transform = anchor.transform
+                val pose = transform?.let { StagePose(it.position, it.quaternion) }
+                listener(WorldAnchorUpdate(anchor.anchorUUID, pose, update.event?.name))
             }
-            if (returned is AutoCloseable) returned.close()
-            else returned?.javaClass?.methods?.firstOrNull { it.name == "close" && it.parameterCount == 0 }?.invoke(returned)
+        )
+        return AutoCloseable { cancellable.cancel() }
+    }
+}
+
+private fun <T, R> sdkResult(result: WorldTrackingResult<T>, onSuccess: (T) -> R): Result<R> =
+    when (result) {
+        is WorldTrackingResult.Success -> runCatching {
+            val data = result.data ?: throw AnchorSdkException("WorldTrackingResult.Success 缺少数据")
+            onSuccess(data)
         }
+        is WorldTrackingResult.Error -> Result.failure(
+            AnchorSdkException("WorldTracking ${result.errorCode}: ${result.errorMessage}")
+        )
+        else -> Result.failure(AnchorSdkException("未知 WorldTrackingResult：${result.javaClass.name}"))
     }
-
-}
-
-private fun poseOf(value: Any?): StagePose? {
-    if (value == null) return null
-        fun field(name: String): Any? = value.javaClass.methods.firstOrNull {
-            it.parameterCount == 0 && it.name in setOf(name, "get" + name.replaceFirstChar(Char::uppercase))
-        }?.invoke(value)
-        val pose = field("pose")?.takeIf { it != value } ?: value
-        fun p(name: String): Any? = pose.javaClass.methods.firstOrNull {
-            it.parameterCount == 0 && it.name in setOf(name, "get" + name.replaceFirstChar(Char::uppercase))
-        }?.invoke(pose)
-        val position = p("position") ?: p("translation")
-        val rotation = p("rotation") ?: p("orientation")
-        if (position == null || rotation == null) return null
-        return runCatching {
-            StagePose(Vector3(number(position, "x"), number(position, "y"), number(position, "z")),
-                Quat(number(rotation, "x"), number(rotation, "y"), number(rotation, "z"), number(rotation, "w")))
-        }.getOrNull()
-    }
-
-private fun sdkUuidOf(handle: Any): UUID {
-    val id = handle.javaClass.methods.firstOrNull {
-        it.parameterCount == 0 && it.name in setOf("getUuid", "getId", "getAnchorId", "getUUID", "uuid")
-    }?.invoke(handle)
-    return when (id) {
-        is UUID -> id
-        is String -> try { UUID.fromString(id) } catch (_: Exception) { null }
-        else -> null
-    } ?: throw AnchorSdkException("锚点回执没有可识别的 UUID")
-}
-
-private fun number(value: Any, name: String): Float {
-    val method = value.javaClass.methods.firstOrNull {
-        it.parameterCount == 0 && it.name in setOf(name, "get" + name)
-    } ?: throw AnchorSdkException("锚点位姿缺少 $name")
-    return (method.invoke(value) as? Number)?.toFloat()
-        ?: throw AnchorSdkException("锚点位姿 $name 不是数值")
-}
-

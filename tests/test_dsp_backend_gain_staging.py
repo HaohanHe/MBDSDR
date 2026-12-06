@@ -12,6 +12,7 @@
 2. 增益范围从设备 getGainRange 查询得到，不硬编码
 3. 设备不支持某档时 set_* 返回 False，不造假成功
 """
+import logging
 import os
 import sys
 
@@ -109,3 +110,13 @@ def test_gain_staging_alias_resolution():
     gs = GainStager(dev, direction=0, channel=0)
     assert gs.stages["Mixer"].elem_name == "MIX"
     assert gs.stages["VGA"].elem_name == "BB"
+
+
+def test_missing_list_gains_is_capability_absence_not_query_failure(caplog):
+    """没有 listGains 的固定增益后端应安静降级，而非误报查询异常。"""
+    caplog.set_level(logging.WARNING, logger="mbdsdr_ai.gain_staging")
+
+    gs = GainStager(object())
+
+    assert [name for name, info in gs.stages.items() if info.supported] == []
+    assert "listGains 失败" not in caplog.text

@@ -3,6 +3,7 @@ package com.mbdsdr.spatial.tracking
 import android.os.SystemClock
 import com.mbdsdr.spatial.anchor.StagePose
 import com.pico.spatial.tracking.DataProvider
+import com.pico.spatial.tracking.controller.ControllerPose
 import com.pico.spatial.tracking.controller.ControllerTrackingData
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDTrackingData
@@ -145,52 +146,72 @@ interface TrackingSource {
     fun removePairListener(listener: (StagePose?, StagePose?) -> Unit) = Unit
 }
 
-class HmdTrackingSource : TrackingSource {
-    private val provider = HMDTrackingProvider()
-    private val listeners = mutableListOf<(StagePose) -> Unit>()
+class HmdTrackingSource(
+    private val provider: DataProvider<HMDTrackingData> = HMDTrackingProvider(),
+) : TrackingSource {
+    private data class HmdRegistration(val local: (StagePose) -> Unit, val sdk: DataProvider.DataListener<HMDTrackingData>)
+    private val registrations = mutableListOf<HmdRegistration>()
     override val supportState: DataProvider.SupportState? get() = provider.supportState
     override fun start() = provider.start()
     override fun stop() = provider.stop()
     override fun addListener(listener: (StagePose) -> Unit) {
-        synchronized(listeners) { listeners.add(listener) }
-        provider.addListener(DataProvider.DataListener<HMDTrackingData> { data ->
+        val sdkListener = DataProvider.DataListener<HMDTrackingData> { data ->
             val pose = data.hmdPose
             val stagePose = StagePose(pose.position, pose.rotation)
-            synchronized(listeners) { listeners.toList() }.forEach { it(stagePose) }
-        })
+            synchronized(registrations) { registrations.map { it.local } }.forEach { it(stagePose) }
+        }
+        synchronized(registrations) { registrations.add(HmdRegistration(listener, sdkListener)) }
+        provider.addListener(sdkListener)
     }
     override fun removeListener(listener: (StagePose) -> Unit) {
-        synchronized(listeners) { listeners.remove(listener) }
+        val registration = synchronized(registrations) {
+            val index = registrations.indexOfLast { it.local === listener }
+            if (index >= 0) registrations.removeAt(index) else null
+        } ?: return
+        provider.removeListener(registration.sdk)
     }
 }
 
-class ControllerTrackingSource : TrackingSource {
-    private val provider = ControllerTrackingProvider()
+class ControllerTrackingSource(
+    private val provider: DataProvider<ControllerTrackingData> = ControllerTrackingProvider(),
+) : TrackingSource {
     override val supportState: DataProvider.SupportState? get() = provider.supportState
     override fun start() = provider.start()
     override fun stop() = provider.stop()
-    private val singleListeners = java.util.IdentityHashMap<(StagePose) -> Unit, (StagePose?, StagePose?) -> Unit>()
+    private val singleListeners = mutableListOf<Pair<(StagePose) -> Unit, (StagePose?, StagePose?) -> Unit>>()
     override fun addListener(listener: (StagePose) -> Unit) {
         val pair: (StagePose?, StagePose?) -> Unit = { left, _ -> if (left != null) listener(left) }
-        synchronized(singleListeners) { singleListeners[listener] = pair }
+        synchronized(singleListeners) { singleListeners.add(listener to pair) }
         addPairListener(pair)
     }
-    private val listeners = mutableListOf<(StagePose?, StagePose?) -> Unit>()
+    private data class ControllerRegistration(
+        val local: (StagePose?, StagePose?) -> Unit,
+        val sdk: DataProvider.DataListener<ControllerTrackingData>,
+    )
+    private val registrations = mutableListOf<ControllerRegistration>()
     override fun addPairListener(listener: (StagePose?, StagePose?) -> Unit) {
-        synchronized(listeners) { listeners.add(listener) }
-        provider.addListener(DataProvider.DataListener<ControllerTrackingData> { data ->
+        val sdkListener = DataProvider.DataListener<ControllerTrackingData> { data ->
             val left = data.left?.stagePose()
             val right = data.right?.stagePose()
-            synchronized(listeners) { listeners.toList() }.forEach { it(left, right) }
-        })
+            synchronized(registrations) { registrations.map { it.local } }.forEach { it(left, right) }
+        }
+        synchronized(registrations) { registrations.add(ControllerRegistration(listener, sdkListener)) }
+        provider.addListener(sdkListener)
     }
     override fun removeListener(listener: (StagePose) -> Unit) {
-        val pair = synchronized(singleListeners) { singleListeners.remove(listener) }
+        val pair = synchronized(singleListeners) {
+            val index = singleListeners.indexOfLast { it.first === listener }
+            if (index >= 0) singleListeners.removeAt(index).second else null
+        }
         if (pair != null) removePairListener(pair)
     }
     override fun removePairListener(listener: (StagePose?, StagePose?) -> Unit) {
-        synchronized(listeners) { listeners.remove(listener) }
+        val registration = synchronized(registrations) {
+            val index = registrations.indexOfLast { it.local === listener }
+            if (index >= 0) registrations.removeAt(index) else null
+        } ?: return
+        provider.removeListener(registration.sdk)
     }
-    private fun com.pico.spatial.tracking.controller.ControllerPose.stagePose() =
+    private fun ControllerPose.stagePose() =
         StagePose(position, rotation)
 }

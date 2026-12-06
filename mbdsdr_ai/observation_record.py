@@ -241,9 +241,13 @@ class ObservationRecord:
         if errs:
             return False, "；".join(errs)
         try:
+            payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+        except (TypeError, ValueError) as e:
+            return False, f"写入失败：{type(e).__name__}: {e}"
+        try:
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.to_dict(), f, ensure_ascii=False, indent=2)
+                f.write(payload)
             os.replace(tmp, path)
             return True, None
         except OSError as e:

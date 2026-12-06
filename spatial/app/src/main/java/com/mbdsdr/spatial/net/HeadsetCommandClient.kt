@@ -7,6 +7,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 电脑（issuer）与头显之间唯一的命令信封；不兼容版本必须拒绝。 */
 object HeadsetCommandProtocol {
@@ -133,6 +135,13 @@ class HeadsetCommandClient(
         checkRole("issuer")
         return decode(send("POST", "/command", HeadsetCommandProtocol.encode(command)))
     }
+
+    suspend fun nextIo(sessionId: String): HeadsetCommand? = withContext(Dispatchers.IO) {
+        next(sessionId)
+    }
+
+    suspend fun ackIo(sessionId: String, commandId: String, outcome: CommandOutcome): JsonObject =
+        withContext(Dispatchers.IO) { ack(sessionId, commandId, outcome) }
 
     fun next(sessionId: String): HeadsetCommand? {
         checkRole("headset")
