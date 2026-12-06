@@ -55,8 +55,11 @@ class _DummyBackend:
     def get_frequency(self):
         return 100e6
 
+    def disconnect(self):
+        return None
 
-def test_missing_record_drive_rejects_recording(window, monkeypatch):
+
+def test_missing_record_drive_rejects_recording(window, monkeypatch, tmp_path):
     w = window
     calls = []
     # 打桩实例方法而非 QMessageBox.warning：_start_recording 走的是
@@ -68,8 +71,15 @@ def test_missing_record_drive_rejects_recording(window, monkeypatch):
         lambda icon, title, text, code=None: calls.append((icon, title, text)))
     monkeypatch.setattr(w, "_open_record_segment", lambda *a, **k: None)
     w._active_sdr_backend = _DummyBackend()
-    w.settings.set("record_dir", r"Z:\nope")
+    missing_dir = r"Z:\nope" if os.name == "nt" else "/missing-record-drive/nope"
+    w.settings.set("record_dir", missing_dir)
 
+    def _missing_dir():
+        return missing_dir, (
+            f"录音目录不可用（{missing_dir}）：[Errno 2] 不存在；"
+            "请检查该磁盘/网盘是否已连接")
+
+    monkeypatch.setattr(w.settings, "ensure_record_dir", _missing_dir)
     w._start_recording()
 
     assert w._recording is False, "录音目录不可用时必须拒绝开始录音"
@@ -78,7 +88,7 @@ def test_missing_record_drive_rejects_recording(window, monkeypatch):
     assert "录音目录不可用" in str(calls[0][2]), "弹窗必须显示设置线给的原文"
     assert "录音目录不可用" in w.statusBar().currentMessage(), (
         "状态栏也要留原因")
-    assert not os.path.exists(r"Z:\nope"), "失败时不许偷偷建目录"
+    assert not os.path.exists(missing_dir), "失败时不许偷偷建目录"
 
 
 def test_unwritable_record_dir_rejects_recording(window, monkeypatch, tmp_path):

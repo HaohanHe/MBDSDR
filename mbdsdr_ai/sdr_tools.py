@@ -637,7 +637,7 @@ def register_sdr_tools(agent):
         name="sdr_disconnect",
         description="断开当前 SDR 设备，同时停止所有进行中的接收与录制（副作用）。前置条件: 无（未连接时调用也安全，幂等，返回已断开而非报错）。能力边界: 仅释放本进程对该设备的占用，不影响其他程序。",
         parameters={"type": "object", "properties": {}, "required": []},
-        handler=lambda args: ToolResult(success=True, content=_disconnect_sdr(mgr)),
+        handler=lambda args: _disconnect_sdr_result(mgr),
         category="sdr_device",
     )
 
@@ -3249,9 +3249,15 @@ def _switch_device_result(mgr, device_id: str) -> "ToolResult":
     active = mgr.get_active()
     if ok and active is not None:
         return ToolResult(success=True, content=f"已切换到: {active.device.name}")
+    reason = getattr(mgr, "last_conflict", "") or "设备不存在或无法打开"
+    pending = ""
+    if active is not None and mgr._backend_needs_cleanup(active):
+        pending = (f"；旧源 {active.device.device_id} 的句柄/占用尚未确认释放并保留，"
+                   "请先重试 sdr_disconnect，不要直接再次切换")
     return ToolResult(
         success=False,
-        content=f"切换失败：设备 {device_id} 不存在或无法打开（先用 sdr_list_devices 核对 device_id）",
+        content=(f"切换失败：{reason}。先用 sdr_list_devices 核对 device_id"
+                 f"{pending}"),
         error="device_unavailable",
     )
 
@@ -3499,13 +3505,32 @@ def _sdr_preconnect(mgr, args):
                       ("；" + "；".join(issues) if issues else ""))
 
 
-def _disconnect_sdr(mgr):
+def _disconnect_sdr_result(mgr) -> ToolResult:
+    """断开必须以管理器验证过的句柄/claim 释放结果为准。"""
     backend = mgr.get_active()
-    if backend:
-        name = backend.device.name
-        backend.disconnect()
-        return f"已断开: {name}"
-    return "没有已连接的设备"
+    if backend is None:
+        return ToolResult(success=True, content="没有已连接的设备")
+    name = backend.device.name
+    ok = mgr.disconnect()
+    if ok:
+        return ToolResult(success=True, content=f"已断开: {name}")
+    reason = getattr(mgr, "last_conflict", "") or "句柄或占用登记尚未确认释放"
+    return ToolResult(
+        success=False,
+        content=(f"断开未完成: {name}；{reason}。后端引用与占用凭证已保留，"
+                 "请检查设备连接/登记表写权限后重试 sdr_disconnect；"
+                 "确认关闭前不会打开或切换到其它设备。"),
+        error="sdr_error",
+        next_step="排除 USB 关闭或占用登记写入问题后重试 sdr_disconnect。",
+    )
+
+
+def _disconnect_sdr(mgr):
+    """兼容旧内部调用：成功返回文案，失败抛出具体异常而不是谎报成功。"""
+    result = _disconnect_sdr_result(mgr)
+    if not result.success:
+        raise RuntimeError(result.content)
+    return result.content
 
 # 采样率显示口径的唯一实现在 mbdsdr_ai.sdr_backend.format_sample_rate；
 # 这里只保留本模块内部沿用的私有别名，避免第二份字面量（内核 → 工具/桌面）。
@@ -3561,11 +3586,13 @@ def _tool_open_iq_file(mgr, args) -> "ToolResult":
         fmt=args.get("format"),
     )
     if be is None:
-        return ToolResult(
-            success=False,
-            content="打开 IQ 文件失败：格式不支持或文件损坏。支持 cu8/cfile/cs16/npy；"
-                    "原始格式需通过 sample_rate_hz/center_freq_hz 告知录制参数。",
-        )
+        conflict = getattr(mgr, "last_conflict", "")
+        if conflict:
+            content = f"未切换到 IQ 文件：{conflict}；请先重试 sdr_disconnect。"
+        else:
+            content = ("打开 IQ 文件失败：格式不支持或文件损坏。支持 cu8/cfile/cs16/npy；"
+                       "原始格式需通过 sample_rate_hz/center_freq_hz 告知录制参数。")
+        return ToolResult(success=False, content=content, error="sdr_error")
     info = be.playback_info()
     return ToolResult(
         success=True,

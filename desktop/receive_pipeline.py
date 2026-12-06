@@ -34,7 +34,7 @@ from typing import Callable, Dict, Optional
 
 import numpy as np
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 
 from mbdsdr_ai.dsp_stream import PingPongStream
 from mbdsdr_ai.dsp import StreamSplitter, AGC
@@ -52,6 +52,12 @@ READ_BLOCK_SAMPLES = 16384
 #: 给 2.0 s + 0.5 s 余量，并且必须**最后** join——它是最慢的那个。
 STOP_TIMEOUT_DOWNSTREAM_S = 0.2
 STOP_TIMEOUT_READER_S = 2.5
+
+#: 正在异步关停的管线。后台 reaper 只持有 weakref，不能决定 QObject 的
+#: Python 包装在哪个线程析构；这个集合保证最后引用由 GUI 线程的安全释放
+#: 回调解除。仍有 running worker 的对象永久保留到显式处理，绝不冒险析构。
+_RETIRED_PIPELINES = set()
+_RETIRED_LOCK = threading.RLock()
 
 
 def _reap_pipeline_threads(pipe_ref, downstream, reader):
@@ -90,8 +96,18 @@ def _reap_pipeline_threads(pipe_ref, downstream, reader):
             pass
     try:
         pipe.shutdown_finished.emit(not stale)
-    except Exception:
+    except RuntimeError:
+        # C++ 宿主可能已随主窗销毁；此时只保留集合引用，不能触碰死对象。
         pass
+    except Exception:
+        log.exception("流水线 shutdown_finished 通知失败")
+    if not stale:
+        # 不能在当前后台线程释放 pipe/worker 的最后 Python 引用。把解除
+        # 保有投递回 GUI 线程；receiver=pipe 会在 C++ 宿主先销毁时取消投递。
+        try:
+            QTimer.singleShot(0, pipe, pipe._release_retired_reference)
+        except RuntimeError:
+            pass
 
 
 class SharedDemodConfig:
@@ -824,6 +840,8 @@ class ReceivePipeline(QObject):
         self._reaper = None
         #: 关停超预算仍未退出的线程
         self._stale_threads: list = []
+        #: 已进入异步退役集合；只允许 GUI 线程解除最后强引用。
+        self._retired_held = False
 
     @Slot(object, float)
     def _on_fft_frame(self, iq: np.ndarray, sr: float):
@@ -886,6 +904,10 @@ class ReceivePipeline(QObject):
         if not self._started:
             return
         self._started = False
+        # 即使调用方立刻丢掉局部/窗口属性，模块集合也会保活到 join 完成。
+        with _RETIRED_LOCK:
+            _RETIRED_PIPELINES.add(self)
+            self._retired_held = True
 
         # 1) 先停生产者（reader），唤醒其 swap()
         try:
@@ -924,6 +946,22 @@ class ReceivePipeline(QObject):
                 args=(weakref.ref(self), downstream, self._reader),
                 name="mbdsdr-pipeline-reap", daemon=True)
             self._reaper.start()
+
+    @Slot()
+    def _release_retired_reference(self) -> None:
+        """GUI 线程：确认 reaper 与 worker 都结束后解除最后强引用。"""
+        reaper = getattr(self, "_reaper", None)
+        if reaper is not None and reaper.is_alive():
+            # reaper 返回前仍可能持有 pipe/worker 局部引用；不能在它尚未
+            # 退出时解除模块集合保有。10ms 后由 GUI 线程再检查。
+            QTimer.singleShot(10, self, self._release_retired_reference)
+            return
+        if self.alive_threads:
+            # 回收期间出现异常重启/漏网线程：继续保活，不能析构 QThread。
+            return
+        with _RETIRED_LOCK:
+            _RETIRED_PIPELINES.discard(self)
+            self._retired_held = False
 
     def wait_for_shutdown(self, timeout_ms: int = 3000) -> bool:
         """等后台回收线程结束，**并**确认没有线程还活着（仅测试/退出前用）。

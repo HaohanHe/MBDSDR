@@ -47,14 +47,21 @@ class BoundedReader:
         self._done: "queue.Queue" = queue.Queue()
         self._seq = 0
         self._seq_lock = threading.Lock()
+        self._close_requested = threading.Event()
         self._thread = threading.Thread(
             target=self._run, name=name, daemon=True)
         self._thread.start()
 
     def _run(self) -> None:
         while True:
-            item = self._req.get()
-            if item is None:
+            # 关闭标记不能依赖队列里的 None：在途读未返回时队列可能一直满。
+            if self._close_requested.is_set():
+                return
+            try:
+                item = self._req.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if item is None or self._close_requested.is_set():
                 return
             token, arg = item
             try:
@@ -96,8 +103,18 @@ class BoundedReader:
                 raise value
             return value, "", ""
 
+    @property
+    def is_alive(self) -> bool:
+        """工作线程是否仍阻塞在驱动读/退出过程中。"""
+        return self._thread.is_alive()
+
     def close(self) -> None:
-        """尽力结束工作线程（阻塞在驱动里的读无法中断，daemon 随进程退出）。"""
+        """请求结束工作线程；阻塞在驱动里的读无法强制中断。
+
+        幂等。事件标记保证即使请求队列已满，当前读返回后线程也会退出，
+        不再因为 ``put_nowait(None)`` 失败而永远收不到关闭请求。
+        """
+        self._close_requested.set()
         try:
             self._req.put_nowait(None)
         except queue.Full:

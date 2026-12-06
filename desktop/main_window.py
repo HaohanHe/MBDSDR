@@ -2189,35 +2189,36 @@ class MainWindow(QMainWindow):
         # ---- 主题 / 界面语言 / 布局预设：归「设置 → 显示与主题」----
         # 用户 2026-11-08：「主题、语言、布局是不是也可以放到设置里面？」
         # 不是收进「详细」抽屉（那还是主界面第二套入口），是彻底归位：
-        # 主界面不再创建这些下拉。控件对象保留（信号 / 快捷键 / 布局预设
-        # 逻辑 / 契约测试都按属性名取），由 SettingsPanel 在自己的
-        # 「显示与主题」页里接走，成为唯一入口。
-        self.theme_combo = QComboBox()
+        # 主界面不再挂载这些控件。对象保留（信号 / 快捷键 / 布局预设逻辑 /
+        # 契约测试都按属性名取），由 SettingsPanel 在「显示与主题」页接走。
+        # 构造时必须传 self：未加入布局不等于无主，否则主窗析构后这些控件
+        # 会成为无 parent 的顶层对象，被旧窗口 Python 字典继续钉住。
+        self.theme_combo = QComboBox(self)
         for name, theme in THEMES.items():
             self.theme_combo.addItem(theme.display_name, name)
         self.theme_combo.setMinimumHeight(28)
         self.theme_combo.currentIndexChanged.connect(self._on_theme_combo_changed)
 
-        self.lang_combo = QComboBox()
+        self.lang_combo = QComboBox(self)
         for tag in l10n.SUPPORTED_UI_LANGUAGES:
             self.lang_combo.addItem(l10n.LANGUAGE_SELF_NAMES[tag], tag)
         self.lang_combo.setMinimumHeight(28)
         self.lang_combo.setToolTip(self.tr("更改语言后重启应用生效"))
         self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
 
-        self.layout_combo = QComboBox()
+        self.layout_combo = QComboBox(self)
         self.layout_combo.setMinimumHeight(28)
         self.layout_combo.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.layout_combo.setToolTip("切换布局预设（可自由拖动，自动持久化）")
         self.layout_combo.currentIndexChanged.connect(self._on_layout_preset_changed)
 
-        self.layout_save_btn = QPushButton("保存")
+        self.layout_save_btn = QPushButton("保存", self)
         self.layout_save_btn.setMinimumHeight(28)
         self._bind_shortcut(self.layout_save_btn, "layout.save")
         self.layout_save_btn.setToolTip("把当前布局（页签顺序/三栏比例/面板可见性）存为自定义预设")
         self.layout_save_btn.clicked.connect(self._on_save_layout)
 
-        self.layout_delete_btn = QPushButton("删除")
+        self.layout_delete_btn = QPushButton("删除", self)
         self.layout_delete_btn.setMinimumHeight(28)
         self.layout_delete_btn.setToolTip("删除当前选中的自定义布局（内置布局不可删）")
         self.layout_delete_btn.clicked.connect(self._on_delete_layout)
@@ -4898,8 +4899,9 @@ class MainWindow(QMainWindow):
     def _rebuild_right_nav_menu(self) -> None:
         """让“跳到分组”与右栏当前节的数量、顺序和标题保持一致。
 
-        前六节在 ``right_nav`` 创建之前注册，因此菜单创建后必须全量同步；
-        布局恢复可能重排或改名，点击时按面板实时定位，不能捕获过期索引。
+        ``setTabText`` 也会发 ``structureChanged``。签名未变时直接返回；
+        真正重排/改名时复用 QAction，绝不 ``menu.clear()`` 同步删除正在
+        发射 triggered 的动作。点击回调始终绑定当前 panel，不捕获索引。
         """
         nav = getattr(self, "right_nav", None)
         tabs = getattr(self, "right_tab", None)
@@ -4908,16 +4910,55 @@ class MainWindow(QMainWindow):
         menu = nav.menu()
         if menu is None:
             return
-        menu.clear()
-        for index in range(tabs.count()):
-            panel = tabs.widget(index)
-            title = tabs.tabText(index)
-            act = menu.addAction(title)
-            act.triggered.connect(
-                lambda _checked=False, w=panel: self._show_right_tab_of(w))
+        entries = [(tabs.tabText(i), tabs.widget(i))
+                   for i in range(tabs.count())]
+        signature = tuple((title, id(panel)) for title, panel in entries)
+        if signature == getattr(self, "_right_nav_signature", None):
+            return
 
-    def _show_right_tab_of(self, panel: QWidget) -> bool:
-        """展开并滚到承载该面板的右栏节。"""
+        previous = list(getattr(self, "_right_nav_actions", []))
+        valid = []
+        for act in previous:
+            try:
+                act.text()
+            except RuntimeError:
+                continue
+            valid.append(act)
+        old_slots = dict(getattr(self, "_right_nav_slots", {}))
+        slots = {}
+        actions = []
+        for index, (title, panel) in enumerate(entries):
+            if index < len(valid):
+                act = valid[index]
+            else:
+                act = QAction(title, menu)
+            old_slot = old_slots.get(id(act))
+            if old_slot is not None:
+                try:
+                    act.triggered.disconnect(old_slot)
+                except (RuntimeError, TypeError):
+                    pass
+            act.setText(title)
+            slot = lambda _checked=False, w=panel, t=title: (
+                self._show_right_tab_of(w, title=t))
+            act.triggered.connect(slot)
+            slots[id(act)] = slot
+            actions.append(act)
+
+        # removeAction/addAction 只调整顺序与归属，不销毁 QAction。
+        for act in menu.actions():
+            menu.removeAction(act)
+        for act in actions:
+            menu.addAction(act)
+        for extra in valid[len(actions):]:
+            menu.removeAction(extra)
+            extra.deleteLater()
+        self._right_nav_actions = actions
+        self._right_nav_slots = slots
+        self._right_nav_signature = signature
+
+    def _show_right_tab_of(self, panel: QWidget, title: str = "") -> bool:
+        """展开并滚到承载该面板的右栏节，并给出可观察的定位确认。"""
         tabs = getattr(self, "right_tab", None)
         if tabs is None or panel is None:
             return False
@@ -4926,6 +4967,9 @@ class MainWindow(QMainWindow):
             if host is panel or (host is not None and
                                  host.findChild(type(panel)) is panel):
                 tabs.setCurrentIndex(i)
+                name = title or tabs.tabText(i)
+                self.statusBar().showMessage(
+                    f"已定位到「{name}」分组", MSG_NORMAL)
                 return True
         return False
 
@@ -5237,9 +5281,9 @@ class MainWindow(QMainWindow):
         lay.addStretch(1)
 
         # 兼容垫片：契约测试与旧代码按属性名取它，但主界面不再挂载输入框、
-        # 也不连 editingFinished。呼号由设置页写入，经 DesktopSettings
-        # 变更订阅推到 _apply_callsign。
-        self.callsign_edit = QLineEdit()
+        # 也不连 editingFinished。parent 仍必须是主窗，避免无主顶层残留。
+        # 呼号由设置页写入，经 DesktopSettings 变更订阅推到 _apply_callsign。
+        self.callsign_edit = QLineEdit(self)
         self.callsign_edit.setMaxLength(16)
         self.callsign_edit.setVisible(False)
 
@@ -5989,7 +6033,7 @@ class MainWindow(QMainWindow):
             # 关总开关只是收起，不清用户记住的摆位；下次打开还能还原。
             self._return_all_panes(persist=False)
         else:
-            QTimer.singleShot(0, self._restore_float_panels)
+            QTimer.singleShot(0, self, self._restore_float_panels)
 
     def _float_key(self, which: str, tabs, index: int) -> str:
         """按页签的稳定 id（tabData）寻址，切语言/重建页签也不会串位。"""
@@ -6084,7 +6128,7 @@ class MainWindow(QMainWindow):
             text=text, data=data)
         # 页签被摘出主窗，焦点链少了一整棵子树——重排一次，别让 Tab 从
         # 缺口旁边直接跳走。放到下一拍：insertTab/removeTab 的入链已完成。
-        QTimer.singleShot(0, self._setup_tab_order)
+        QTimer.singleShot(0, self, self._setup_tab_order)
         if not restore:
             self._persist_float_keys()
 
@@ -6112,7 +6156,7 @@ class MainWindow(QMainWindow):
         panel.hide()
         panel.setParent(None)
         # 页签已回到主窗焦点链：重跑一次，把「弹出期间被绕过的」那一段接回去。
-        QTimer.singleShot(0, self._setup_tab_order)
+        QTimer.singleShot(0, self, self._setup_tab_order)
         # 不用 deleteLater()：on_return 闭包还持有 panel 的 Python 引用，
         # 强删会让 C++ QVBoxLayout 比 Python 包装先走，退出时抛
         # "Internal C++ object already deleted"。交给 GC 按引用计数收。
@@ -7110,7 +7154,7 @@ class MainWindow(QMainWindow):
 
     def _schedule_window_screen_reconcile(self, *args) -> None:
         """合并屏幕增删/几何变化，延迟到 Qt 屏幕列表更新完再处理。"""
-        QTimer.singleShot(0, self._reconcile_window_to_screen)
+        QTimer.singleShot(0, self, self._reconcile_window_to_screen)
 
     def _reconcile_window_to_screen(self) -> None:
         """屏幕热插拔/几何/DPR 变化后重新收敛窗口；全屏态不强行打断。"""
@@ -7157,15 +7201,15 @@ class MainWindow(QMainWindow):
             self._window_screen_signal_connected = True
         if not getattr(self, "_fit_on_show_done", False):
             self._fit_on_show_done = True
-            QTimer.singleShot(0, self._fit_window_to_screen)
+            QTimer.singleShot(0, self, self._fit_window_to_screen)
         # M5：启动后延迟扫一次录音目录（不阻塞首帧、不联网、不改文件）。
         if not getattr(self, "_incomplete_scan_scheduled", False):
             self._incomplete_scan_scheduled = True
-            QTimer.singleShot(1500, self._scan_incomplete_recordings)
+            QTimer.singleShot(1500, self, self._scan_incomplete_recordings)
         # 启动恢复成星象仪：主窗口 show 之后才把独立天空窗提到最前，
         # 否则随后 show 的主窗口会盖在真全屏的天空窗上面。
         if getattr(self, "_app_mode", "ide") == "planetarium":
-            QTimer.singleShot(0, self._present_planetarium_window)
+            QTimer.singleShot(0, self, self._present_planetarium_window)
 
     def _load_gui_config_and_fit(self) -> None:
         """恢复布局后立刻收口尺寸（无配置文件时也要收，不能只在有配置时收）。"""
@@ -11953,8 +11997,9 @@ class MainWindow(QMainWindow):
         删除子 QThread；运行中的线程再去访问它，就是 ``0xC0000005``
         （2026-11-20 group 1 实测崩溃点：``_stop_iq_streams`` 置 None 之后）。
 
-        这里保留最近两个已退役 pipeline 的强引用，覆盖回收线程的 join 窗口。
-        真正释放发生在本窗口析构时——那时 GUI 线程已结束，不再有并发访问。
+        ``ReceivePipeline`` 自身还会在模块退役集合中保活，直到后台 join
+        完成并由 GUI 线程解除引用。这里的窗口列表只保留少量已停止对象作为
+        短期余量；**未确认停止的对象绝不因“最多两条”被淘汰**。
         """
         if pipe is None:
             return
@@ -11964,7 +12009,33 @@ class MainWindow(QMainWindow):
             logger.warning("流水线关停失败（保留引用避免悬空）: %s: %s",
                            type(exc).__name__, exc)
         self._retired_pipelines.append(pipe)
-        del self._retired_pipelines[:-2]
+
+        def _safely_reaped(candidate) -> bool:
+            try:
+                reaper = getattr(candidate, "_reaper", None)
+                if reaper is not None and reaper.is_alive():
+                    return False
+                alive = getattr(candidate, "alive_threads", None)
+                if alive is not None and len(alive) > 0:
+                    return False
+                return True
+            except RuntimeError:
+                # C++ 对象已销毁：Python 列表残留不应阻止清理其它项。
+                return True
+            except Exception:
+                return False
+
+        # 从最早的对象开始淘汰已安全回收项，最近两条始终保留；仍有野线程
+        # 的旧对象跳过，等下一次退役/断开时再检查。
+        candidates = list(enumerate(self._retired_pipelines[:-2]))
+        remove = set()
+        for index, candidate in candidates:
+            if _safely_reaped(candidate):
+                remove.add(index)
+        if remove:
+            self._retired_pipelines = [
+                p for i, p in enumerate(self._retired_pipelines)
+                if i not in remove]
 
     def _stop_iq_streams(self):
         """断开时：停流水线全部线程 + 清 VfoManager 绑定 + 关声卡 + 停 IQ 轮询。
@@ -14953,7 +15024,9 @@ class MainWindow(QMainWindow):
         if getattr(self, "_mode_update_pending", False):
             return
         self._mode_update_pending = True
-        QTimer.singleShot(0, self._run_right_column_mode_update)
+        # 三参重载把主窗作为 receiver：C++ 主窗销毁时 Qt 自动取消该次投递。
+        # 只传 bound method 会让排队事件继续持有 Python 回调，删除后打到死对象。
+        QTimer.singleShot(0, self, self._run_right_column_mode_update)
 
     def _run_right_column_mode_update(self) -> None:
         self._mode_update_pending = False

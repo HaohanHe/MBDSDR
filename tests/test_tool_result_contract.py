@@ -127,6 +127,27 @@ def test_switch_to_unknown_device_fails_honestly(agent):
     assert "切换失败" in r.content
 
 
+def test_sdr_disconnect_unconfirmed_release_is_failure(agent, monkeypatch):
+    """管理器未确认句柄/claim 释放时，sdr_disconnect 不得回复“已断开”。"""
+    from types import SimpleNamespace
+
+    mgr = agent.sdr_manager
+    backend = SimpleNamespace(device=SimpleNamespace(name="RTL-TEST"))
+    mgr.active_backend = backend
+    mgr.last_conflict = "旧源 rtl_0 未完全释放"
+    monkeypatch.setattr(mgr, "disconnect", lambda: False)
+    try:
+        r = agent.tool_registry.call("sdr_disconnect", {})
+        assert r.success is False
+        assert r.error == "sdr_error"
+        assert "断开未完成" in r.content
+        assert "已断开: RTL-TEST" not in r.content
+        assert "重试" in r.content
+    finally:
+        mgr.active_backend = None
+        mgr.last_conflict = ""
+
+
 def test_scheduler_enable_missing_task_is_failure(agent):
     r = agent.tool_registry.call("scheduler_enable", {"task_id": "no_such_task"})
     assert r.success is False

@@ -571,9 +571,10 @@ class RightColumn(QScrollArea):
         section.set_expanded(True)
         changed = index != self._current
         self._current = index
-        # 展开会改变几何，等一帧再算落点（否则算出来的是折叠前的高度）。
-        # 焦点先移交、落点后滚动：焦点若把子控件滚进视野，随后的
-        # _reveal_section 仍会把标题顶回视口顶部（W46 的落点契约不变）。
+        # 先同步激活布局并滚到目标节：即使用户点的是当前节（重复跳转），
+        # 也必须立刻回到该节顶部并给出可观察反馈。随后一帧再移交焦点、
+        # 校准展开后的滚动上限；焦点造成的滚动会被 _reveal_section 纠正。
+        self._reveal_section(section)
         QTimer.singleShot(0, lambda s=section: self._focus_section(s))
         QTimer.singleShot(0, lambda s=section: self._reveal_section(s))
         if changed:

@@ -561,13 +561,29 @@ def _sample_shortfall(wall_s: Optional[float], sample_rate: float,
 
 
 def _close_opened_backend(backend: Any) -> None:
-    """关闭尚未交给控制器的句柄；兼容只有 close() 的 OpenDevice。"""
+    """关闭尚未交给控制器的句柄；兼容只有 close() 的 OpenDevice。
+
+    纯内存/合成后端可能没有 close 方法，也没有原生句柄或占用凭证；它们
+    没有需要确认释放的资源，不能因为“缺少方法”被永久列为关闭未知。
+    反之，只要存在句柄/claim 痕迹却无法关闭，仍必须抛错并保留重试。
+    """
     close = getattr(backend, "disconnect", None)
     if not callable(close):
         close = getattr(backend, "close", None)
     if not callable(close):
-        raise AttributeError(
-            f"{type(backend).__name__} 既没有 disconnect() 也没有 close()")
+        cleanup_attrs = (
+            "_sdr", "_hackrf", "_usrp", "_soapy", "_dev", "_handle",
+            "_stream", "_ring_reader", "_direct_reader", "_client",
+            "_sock", "_rtl_tcp_proc", "_claimed_device_id",
+            "_hardware_close_error",
+        )
+        pending = any(getattr(backend, attr, None) is not None
+                      for attr in cleanup_attrs)
+        if pending:
+            raise AttributeError(
+                f"{type(backend).__name__} 有句柄/占用痕迹，"
+                "却既没有 disconnect() 也没有 close()")
+        return
     close()
 
 

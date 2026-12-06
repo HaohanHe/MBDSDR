@@ -147,12 +147,31 @@ def test_stop_iq_streams_retires_pipeline_reference(window):
     window._pipeline = None
 
 
-def test_retired_pipelines_stay_bounded(window):
-    """保留引用但不能无限堆积：最多两个。"""
+class _FakePendingPipeline(_FakeRetirablePipeline):
+    """模拟 reaper 仍在 join；这种对象绝不能被“最多两条”淘汰。"""
+
+    def __init__(self):
+        super().__init__()
+        self._reaper = None
+        self._pending = True
+
+    @property
+    def alive_threads(self):
+        return [object()] if self._pending else []
+
+
+def test_retired_pipelines_drop_only_safely_reaped_old_entries(window):
+    """已回收旧项可有界清理；仍有 worker 的引用不得被窗口列表丢弃。"""
     pipes = [_FakeRetirablePipeline() for _ in range(5)]
+    pending = _FakePendingPipeline()
+    pipes.insert(1, pending)
     for p in pipes:
         window._retire_pipeline(p)
 
-    assert len(window._retired_pipelines) == 2
-    assert pipes[-2:] == window._retired_pipelines
+    assert pending in window._retired_pipelines
+    assert pipes[-2:] == window._retired_pipelines[-2:]
     assert all(p.shutdown_calls == 1 for p in pipes)
+
+    pending._pending = False
+    window._retire_pipeline(_FakeRetirablePipeline())
+    assert pending not in window._retired_pipelines

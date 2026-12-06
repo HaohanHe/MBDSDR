@@ -389,6 +389,7 @@ class BladeRFBackend:
         self._lib: Optional[ctypes.CDLL] = None
         self._dev: Optional[ctypes.c_void_p] = None
         self.connected = False
+        self._hardware_close_error: Optional[BaseException] = None
         # 设备占用登记（跨进程）：本类不是 SDRBackend 子类，判据在这里显式做。
         self.last_error: str = ""
         self.last_claim_conflict: str = ""
@@ -546,6 +547,9 @@ class BladeRFBackend:
         ``last_claim_conflict`` 原样保留）；**代码已接、真机未验**（需真实
         bladeRF + libbladeRF 才能验证跨进程互斥与真机收流）。
         """
+        if self._hardware_close_error is not None or self._dev is not None:
+            self.last_error = "已有未释放的 bladeRF 句柄，请先断开并确认 close 成功"
+            return False
         if not self._claim_hardware():
             return False
         try:
@@ -562,6 +566,7 @@ class BladeRFBackend:
                 return False
             self._dev = dev
             self.connected = True
+            self._hardware_close_error = None
             self.last_error = ""
             return True
         except Exception as e:  # pragma: no cover - 依赖硬件环境
@@ -569,8 +574,17 @@ class BladeRFBackend:
             self.connected = False
             return False
         finally:
-            # 没开成功就把登记还回去；开成功则留到 disconnect() 归还。
-            if not self.connected:
+            # 没开成功就清理刚打开的句柄；close 未知时保留 dev 与 claim。
+            if not self.connected and self._dev is not None:
+                try:
+                    self.disconnect()
+                except Exception as exc:
+                    self._hardware_close_error = exc
+                    self.last_error = (
+                        f"连接初始化失败，且 close 结果未知：{exc}；"
+                        "句柄与占用登记已保留，请重试断开")
+                    raise
+            elif not self.connected:
                 self._release_hardware_claim()
 
     def disconnect(self) -> None:
@@ -578,11 +592,18 @@ class BladeRFBackend:
             self.stop_rx()
         if self._lib is not None and self._dev is not None:
             try:
+                # void bladerf_close(...)：真实 ctypes restype=None，没有
+                # 返回码可判断；只有异常表示关闭结果未知。
                 self._lib.bladerf_close(self._dev)  # libbladeRF.h:225
-            except Exception:
-                pass
+            except Exception as exc:
+                # close 抛异常时无法确认 USB 句柄是否已释放。保留 _dev 与
+                # claim，绝不能先清空句柄再把设备登记成空闲。
+                self._hardware_close_error = exc
+                raise RuntimeError(
+                    f"bladeRF close 结果未知，设备与占用登记已保留：{exc}") from exc
         self._dev = None
         self.connected = False
+        self._hardware_close_error = None
         self._release_hardware_claim(raise_on_failure=True)
 
     def get_status(self):

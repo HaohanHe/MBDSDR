@@ -170,10 +170,15 @@ def test_old_source_release_failure_aborts_switch_explicitly():
     mgr = _manager_with(a, b)
     assert mgr.switch_device("usb") is True
     assert mgr.switch_device("rtl_tcp") is False
-    assert mgr.active_backend is None
+    assert mgr.active_backend is a, "close 未知时必须保留旧后端供重试"
     assert "未完全释放" in mgr.last_conflict
     # 不允许出现两路同时连接
     assert not b.status.connected
+
+    a._raise_on_disconnect = False
+    assert mgr.disconnect() is True
+    assert mgr.active_backend is None
+    assert a._ring_reader is None
 
 
 def test_leaked_handle_blocks_switch_instead_of_silent_double_open():
@@ -182,9 +187,48 @@ def test_leaked_handle_blocks_switch_instead_of_silent_double_open():
     mgr = _manager_with(a, b)
     assert mgr.switch_device("usb") is True
     assert mgr.switch_device("rtl_tcp") is False
-    assert mgr.active_backend is None
+    assert mgr.active_backend is a, "残留句柄不能因清空 active 而失去重试入口"
     assert "未完全释放" in mgr.last_conflict
     assert not b.status.connected
+
+    a._leak_handle = False
+    assert mgr.disconnect() is True
+    assert mgr.active_backend is None
+    assert a._ring_reader is None
+
+
+def test_disconnect_failure_keeps_backend_and_can_retry():
+    a = _StubBackend("usb", raise_on_disconnect=True)
+    mgr = _manager_with(a)
+    assert mgr.switch_device("usb") is True
+
+    assert mgr.disconnect() is False
+    assert mgr.active_backend is a
+    assert "未完全释放" in mgr.last_conflict
+
+    a._raise_on_disconnect = False
+    assert mgr.disconnect() is True
+    assert mgr.active_backend is None
+    assert mgr.last_conflict == ""
+
+
+def test_iq_file_switch_aborts_when_old_source_cannot_release(tmp_path):
+    import numpy as np
+
+    path = tmp_path / "tone.npy"
+    np.save(path, np.ones(16, dtype=np.complex64))
+    a = _StubBackend("usb", raise_on_disconnect=True)
+    mgr = _manager_with(a)
+    assert mgr.switch_device("usb") is True
+
+    assert mgr.open_iq_file(str(path)) is None
+    assert mgr.active_backend is a
+    assert mgr.get_source_status()["active"] == "usb"
+    assert "未完全释放" in mgr.last_conflict
+
+    a._raise_on_disconnect = False
+    assert mgr.disconnect() is True
+    assert mgr.active_backend is None
 
 
 def test_switch_is_serialized_while_in_progress():

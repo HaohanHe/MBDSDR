@@ -37,10 +37,13 @@ def qtapp():
 #:   desktop           —— 包垫片本身（config_schema / shortcuts 的硬包导入会拉起）
 #:   desktop.constants —— config_schema 优先从包名取常量（无状态，两份无害）
 #:   desktop.themes    —— themes 的 sys.modules 别名（commit 6c1064b1）
+#:   desktop.satellite_reception —— 无 Qt/无模块级可变状态的任务控制器；
+#:                                  与裸模块名互为别名，避免两个类对象。
 ALLOWED_DESKTOP_PACKAGE_KEYS = frozenset({
     "desktop",
     "desktop.constants",
     "desktop.themes",
+    "desktop.satellite_reception",
 })
 
 
@@ -111,6 +114,15 @@ def test_desktop_package_import_whitelist(qtapp, isolated_profile):
             f"干净进程里构造 MainWindow 后，包名键比白名单少：{missing}\n"
             "若是有意改导入方式，请同步更新白名单与本说明。"
         )
+
+
+def test_satellite_reception_package_and_bare_names_share_class():
+    import satellite_reception as bare
+    from desktop import satellite_reception as packaged
+
+    assert bare is packaged
+    assert bare.SatelliteReceptionController is \
+        packaged.SatelliteReceptionController
 
 
 def test_font_scale_globals_start_pristine():

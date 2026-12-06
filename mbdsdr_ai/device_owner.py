@@ -848,7 +848,8 @@ def claim_active_owner(owner: str, device_id: str,
 
 
 def _release_active_owner_result(owner: str, device_id: str = "",
-                                 claim_id: Optional[str] = None) -> str:
+                                 claim_id: Optional[str] = None,
+                                 *, all_claims: bool = False) -> str:
     """释放结果：released / replaced / missing / failed。
 
     ``claim_id`` 是同设备句柄的防误删凭证。新句柄覆盖旧登记后，旧句柄只能
@@ -897,7 +898,11 @@ def _release_active_owner_result(owner: str, device_id: str = "",
                     "proc_start": rec.get("proc_start"),
                     "claim_id": str(cid or _LEGACY_CLAIM_ID),
                 } for cid in (old_ids or [None])]
-            release_all_for_owner = not device_id and claim_id is None
+            # 旧式调用没有句柄凭证，但只清本进程 legacy 句柄，不能顺手
+            # 删掉同 owner 的新 fence 句柄。atexit 用 all_claims=True 对
+            # _OWNED_HERE 中的登记做进程级总清理。
+            release_all_for_owner = (
+                claim_id is None and (all_claims or not device_id))
             target_ids = ({str(claim_id)} if claim_id is not None
                           else {_LEGACY_CLAIM_ID, _PROCESS_LEGACY_CLAIM_ID})
             remaining = []
@@ -957,7 +962,8 @@ def _pending_key(owner: str, device_id: str, claim_id: str) -> tuple:
 
 def _remember_pending_release(owner: str, device_id: str,
                               claim_id: str) -> None:
-    _PENDING_RELEASES.add(_pending_key(owner, device_id, claim_id))
+    with _OWNER_LOCK:
+        _PENDING_RELEASES.add(_pending_key(owner, device_id, claim_id))
 
 
 def pending_owner_releases() -> List[Dict[str, str]]:
@@ -973,7 +979,8 @@ def pending_owner_releases() -> List[Dict[str, str]]:
 
 def _discard_pending_release(owner: str, device_id: str,
                              claim_id: str) -> None:
-    _PENDING_RELEASES.discard(_pending_key(owner, device_id, claim_id))
+    with _OWNER_LOCK:
+        _PENDING_RELEASES.discard(_pending_key(owner, device_id, claim_id))
 
 
 def retry_pending_owner_releases() -> List[Dict[str, str]]:
@@ -1061,33 +1068,18 @@ def release_hardware_owner(key: str, owner: Optional[str] = None,
 
 
 def _release_owned_here_at_exit() -> None:
-    """atexit 兜底：进程正常退出/被礼貌终止时，把本进程的占用还回去。"""
+    """atexit 兜底：只释放本进程、本 owner 的 claim，保留其他活跃句柄。
+
+    统一走 :func:`_release_active_owner_result`，避免退出路径另写一套删除
+    规则而绕过 PID/claim_id 校验。写盘失败时保留 ``_OWNED_HERE``；进程退出
+    后仍可由 pid+proc_start 判活清理，但这里不能谎报已归还。
+    """
     for owner, dev in list(_OWNED_HERE):
         try:
-            with _OWNER_LOCK, _registry_lock():
-                owners = _read_registry(strict=True)
-                rec = owners.get(dev)
-                if isinstance(rec, dict):
-                    claims = [item for item in rec.get("claims", [])
-                              if isinstance(item, dict)
-                              and not (str(item.get("owner")) == str(owner)
-                                       and int(item.get("pid") or 0) == _SELF_PID)]
-                    if claims:
-                        latest = claims[-1]
-                        rec["claims"] = claims
-                        rec["owner"] = latest.get("owner", rec.get("owner"))
-                        rec["pid"] = latest.get("pid", rec.get("pid"))
-                        rec["proc_start"] = latest.get(
-                            "proc_start", rec.get("proc_start"))
-                        rec["claim_id"] = latest.get("claim_id")
-                    else:
-                        owners.pop(dev, None)
-                    if not _write_registry(owners):
-                        # 写盘失败时不能丢弃最后一份可重试身份；进程退出后
-                        # 只能依赖 pid+启动时间判活，绝不能谎报已归还。
-                        logger.warning("退出时设备占用释放尚未落盘：%s", dev)
-                        continue
-            _OWNED_HERE.discard((owner, dev))
+            result = _release_active_owner_result(
+                owner, dev, all_claims=True)
+            if result == "failed":
+                logger.warning("退出时设备占用释放尚未落盘：%s", dev)
         except Exception as e:  # noqa: BLE001 - 退出路径绝不抛
             logger.warning("退出时释放设备占用失败（状态未确认）: %s", e)
 
