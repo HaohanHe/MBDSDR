@@ -199,3 +199,50 @@ core 不直接碰硬件。
    百分位跟踪噪声底（谱线下包络），无需手动标静默。
 4. **热插拔轮询**：SDR++ 靠 udev 事件（C++）；我们用后台线程周期 diff
    `list_devices()`，回调通知上层。
+
+---
+
+## 五、2026-12-07 停止/输入完整性复核（只读对照，独立实现）
+
+本节只记录机制与本仓可执行验证，不复制上游源码、注释或测试向量。上游固定版本：
+SDR++ `bad387c032d7299b6927a0c462cf98eaedaba835`（GPLv3，只读），
+GNU Radio `ce7ce9da09eb654bab51f2c62fc1a1437d6e92dd`（GPLv3，只读）。
+
+### 5.1 已核实的上游不变量
+
+- SDR++ `core/src/dsp/block.h:36-44,75-94`：`stop()` 进入 `doStop()`；
+  停止路径先唤醒输入 reader 与输出 writer，再 `join()` 工作线程。
+  `core/src/dsp/stream.h:43-76,94-116` 与
+  `core/src/dsp/buffer/ring_buffer.h:112-170,186-216`：停止标志参与等待循环，
+  不是只在第一次进入 wait 前检查一次。
+- GNU Radio `gnuradio-runtime/lib/block_executor.cc:523-596,624-665`：
+  先询问每端口输入需求并核对可用量，再调用 work；样本消费由块显式推进。
+  `gnuradio-runtime/lib/top_block_impl.cc:121-147`：stop 与 wait 是不同阶段，
+  wait 不能由一次“已请求停止”替代。
+- Terrarium `terrarium/execution/trial.py:57-82`：环境启动后，任务成功或异常
+  都经内层 `finally` 请求 `env.stop()`；清理异常单独记录。该项目为
+  **CC BY-NC 4.0**，这里只借鉴“执行与清理分阶段、清理失败必须可见”的思想，
+  没有复制其代码、任务、配置或文档表达。
+
+### 5.2 本仓独立修复与验证边界
+
+- `TpbBuffer`：停止后空 reader 立即得到 EOF；已有尾段允许读走；停止后新写入
+  一律拒绝；满 writer 在停止后立即失败。超过容量的单次读写在等待前抛
+  `ValueError`。等待超时只表示“当前不足量”，返回已有部分样本，不再伪装 EOF。
+- `Scheduler`：已读但尚未凑齐的多端口样本按 block 保留，第二输入晚到不会丢掉
+  第一输入；动态 forecast 缩量时保留超额部分。每个图边独立缓冲，fan-out 不再
+  被多个下游抢读；重复驱动同一输入端口在 `validate()` 阶段拒绝。
+- 活跃下游的输出背压持续等待，不把“一秒没有空位”误判为故障；下游停止才解除
+  对应边。`wait(timeout)` 后仍有 block 存活会显式抛 `TimeoutError`，不让调用方
+  误以为全部停止。
+- `Sandbox` 超时使用独立进程组回收后代并等待直接子进程；若进程组清理存在疑问，
+  超时结果附加“后代状态未确认”。`RLIMIT_AS` 使 `max_memory_mb` 在支持该接口的
+  POSIX 系统上成为实际地址空间上限（本仓在 Linux 验证），空消息异常也会显示
+  异常类型；无该接口的 POSIX、CPU 时间和 Windows 内存上限尚未实施。
+  Linux 用 `/proc` 验证孙进程退出；Windows 的
+  `CREATE_NEW_PROCESS_GROUP` / `CTRL_BREAK_EVENT` 分支**未在本机运行验证**。
+  该沙箱只有预扫描、受限内置函数、工作目录与进程资源限制，**不是容器/chroot，
+  不用于对抗恶意 Python 逃逸**。
+- 以上流图测试均为合成数据。`flowgraph_runtime.py` 当前只被自身测试引用，
+  **没有证据表明它已接入真实接收/解码链**；因此这些结果不能外推为真实 RTL-SDR
+  连续流、RF 性能或生产零丢样验收。

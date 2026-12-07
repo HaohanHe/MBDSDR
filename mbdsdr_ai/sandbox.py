@@ -7,21 +7,23 @@ MBDSDR AI 内核 - 沙箱执行环境
 核心能力：
 - 子进程隔离执行
 - 超时控制
-- 资源限制（内存、CPU 时间）
-- 文件系统隔离（只能访问沙箱目录）
+- RLIMIT_AS 地址空间内存上限（Linux 已验；无该接口的 POSIX、CPU 时间与 Windows 尚未强制）
+- 工作目录隔离与危险操作预扫描；**不是容器/chroot，不宣称抵御恶意 Python 逃逸**
 - 危险操作拦截（网络、文件系统、系统调用）
 - 执行结果捕获（stdout、stderr、返回值、异常）
-- 防幻觉变砖：沙箱中的修改不会影响主系统
+- 结构化失败：结果损坏、超时、内存错误均不得报成成功
 """
 
 import os
 import sys
 import json
+import signal
 import time
 
 import tempfile
 import subprocess
 import traceback
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, List
 
@@ -108,7 +110,7 @@ try:
 except Exception as e:
     result = {{
         "success": False,
-        "error": str(e),
+        "error": f"{{type(e).__name__}}: {{e}}" if str(e) else type(e).__name__,
         "traceback": traceback.format_exc()
     }}
 
@@ -121,8 +123,9 @@ class Sandbox:
     """
     沙箱执行环境。
 
-    使用子进程隔离执行代码，防止主系统被破坏。
-    支持超时、资源限制、危险操作拦截。
+    使用独立子进程/进程组执行受信生成的代码，支持超时、POSIX 地址空间限制
+    与危险操作预扫描。它不是对抗恶意逃逸的安全边界；不可信代码仍应在容器
+    或专用虚拟机中运行。
     """
 
     def __init__(
@@ -138,6 +141,274 @@ class Sandbox:
         self.max_output_chars = max_output_chars
         self._execution_count = 0
         os.makedirs(self.work_dir, exist_ok=True)
+
+    def _child_preexec_fn(self):
+        """Apply address-space limits where the platform provides RLIMIT_AS."""
+        if os.name != "posix":
+            return None
+        import resource
+        limit_id = getattr(resource, "RLIMIT_AS", None)
+        if limit_id is None:
+            return None
+
+        def apply_limits() -> None:
+            if self.max_memory_mb > 0:
+                limit = self.max_memory_mb * 1024 * 1024
+                resource.setrlimit(limit_id, (limit, limit))
+
+        return apply_limits
+
+    @staticmethod
+    def _linux_process_stat(pid: int) -> List[str]:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        return stat.rsplit(")", 1)[1].split()
+
+    @classmethod
+    def _linux_process_identity(cls, pid: int) -> Optional[str]:
+        try:
+            return cls._linux_process_stat(pid)[19]  # starttime field
+        except (OSError, IndexError, ValueError):
+            return None
+
+    @classmethod
+    def _linux_process_table(cls):
+        """Snapshot PPID, start-time and PGID identities from /proc."""
+        children: Dict[int, List[int]] = {}
+        identities: Dict[int, str] = {}
+        groups: Dict[int, Dict[int, str]] = {}
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8")
+                fields = stat.rsplit(")", 1)[1].split()
+                pid = int(entry.name)
+                ppid = int(fields[1])
+                pgid = int(fields[2])
+                start_time = fields[19]
+            except (OSError, ValueError, IndexError):
+                continue
+            identities[pid] = start_time
+            children.setdefault(ppid, []).append(pid)
+            groups.setdefault(pgid, {})[pid] = start_time
+        return children, identities, groups
+
+    @classmethod
+    def _linux_descendants(cls, root_pid: int) -> Dict[int, str]:
+        """Return PID -> start-time identity for visible PPID descendants."""
+        children, identities, _groups = cls._linux_process_table()
+        found: Dict[int, str] = {}
+        frontier = [root_pid]
+        while frontier:
+            parent = frontier.pop()
+            for child in children.get(parent, []):
+                if child not in found:
+                    found[child] = identities[child]
+                    frontier.append(child)
+        return found
+
+    @classmethod
+    def _signal_pids(cls, identities: Dict[int, str], sig) -> None:
+        for pid, start_time in identities.items():
+            if cls._linux_process_identity(pid) != start_time:
+                continue  # exited and PID reused; never signal a stranger
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+
+    @classmethod
+    def _linux_cleanup_targets(
+        cls,
+        root_pid: int,
+        expected_start: Optional[str],
+        expected_pgid: Optional[int] = None,
+        known: Optional[Dict[int, str]] = None,
+    ):
+        """Locate only members whose /proc identity can be established.
+
+        Returns ``(PID -> starttime, state, warning)``.  ``state`` is one of
+        ``alive``, ``absent``, ``mismatch`` or ``unknown``.  A live root with a
+        mismatching starttime means its PID was reused: its current group must
+        not be touched.  Once the root is absent, the original PGID remains a
+        safe group anchor while it has members; if the PID was reused as a new
+        group leader, the live-root mismatch check wins instead.
+        """
+        residual_warning = (
+            "；仍可能存在双 fork 后过继且离组的后代，无法安全定位"
+        )
+        mismatch_warning = (
+            "；root PID 的 /proc starttime 与启动身份不一致或缺失，"
+            "可能已回收并复用；未触碰该 PID 当前进程组，组外/过继后代状态未确认"
+        )
+        try:
+            root_fields = cls._linux_process_stat(root_pid)
+            actual_start = root_fields[19]
+            current_pgid = int(root_fields[2])
+            root_absent = False
+        except FileNotFoundError:
+            root_absent = True
+            current_pgid = None
+        except (OSError, IndexError, ValueError):
+            return {}, "unknown", (
+                "；无法确认 root PID 的 /proc starttime，未触碰其进程组；"
+                "组外/过继后代状态未确认"
+            )
+        else:
+            if expected_start is None or actual_start != expected_start:
+                return {}, "mismatch", mismatch_warning
+        if expected_start is None:
+            # Without the root token, a numeric PGID whose leader has vanished
+            # cannot be distinguished from a later unrelated group.
+            return {}, "unknown", mismatch_warning
+        if expected_pgid is not None:
+            root_pgid = expected_pgid
+        elif not root_absent:
+            root_pgid = current_pgid
+        else:
+            return {}, "unknown", (
+                "；root 已不存在且启动 PGID 未记录，无法安全按原进程组枚举；"
+                "组外/过继后代状态未确认" + residual_warning
+            )
+
+        try:
+            children, identities, groups = cls._linux_process_table()
+        except OSError:
+            if root_absent:
+                return {}, "unknown", (
+                    "；无法扫描 /proc 并按原 PGID 定位成员，"
+                    "setsid/过继后代状态未确认" + residual_warning
+                )
+            return {root_pid: expected_start}, "alive", (
+                "；无法扫描 /proc 完整进程表，setsid/过继后代状态未确认"
+                + residual_warning
+            )
+
+        root_gone = root_absent and root_pid not in identities
+        if not root_gone and identities.get(root_pid) != expected_start:
+            return {}, "mismatch", mismatch_warning
+
+        known = known or {}
+        found: Dict[int, str] = {}
+        frontier = []
+        if not root_gone:
+            found[root_pid] = expected_start
+            frontier.append(root_pid)
+        for pid, start_time in known.items():
+            # Never traverse from a PID that exited and was reused.
+            if identities.get(pid) == start_time:
+                found.setdefault(pid, start_time)
+                frontier.append(pid)
+
+        while frontier:
+            parent = frontier.pop()
+            for child in children.get(parent, []):
+                if child in known and identities[child] != known[child]:
+                    continue
+                if child not in found:
+                    found[child] = identities[child]
+                    frontier.append(child)
+
+        for pid, start_time in groups.get(root_pgid, {}).items():
+            if pid in known:
+                # Do not let a fresh /proc snapshot replace an identity that
+                # was recorded before SIGTERM: that would re-admit a reused PID.
+                if identities.get(pid) == known[pid]:
+                    found[pid] = known[pid]
+                continue
+            found.setdefault(pid, start_time)
+        if root_gone:
+            return found, "absent", (
+                "；root 已回收且 /proc 无此 PID，PPID 祖先链不可用；"
+                "已按原 PGID 和已确认身份的后代逐 PID 校验 starttime"
+                + residual_warning
+            )
+        warning = residual_warning
+        if current_pgid != root_pgid:
+            warning += "；root 已离开启动时的进程组，原 PGID 与 PPID 链外状态未确认"
+        return found, "alive", warning
+
+    @classmethod
+    def _terminate_process_tree(cls, proc: subprocess.Popen) -> str:
+        """Terminate the child, its group and visible descendants.
+
+        Linux anchors the root and every signalled PID with /proc starttime.
+        Same-PGID and still-traceable PPID descendants receive SIGKILL after
+        SIGTERM even when ``wait`` succeeds immediately.  A double-forked and
+        reparented process that also left the group is no longer identifiable;
+        callers receive a warning when its location cannot be established.
+        Other platforms retain the process-group best effort.
+        """
+        warning = ""
+        visible: Dict[int, str] = {}
+        linux = sys.platform.startswith("linux")
+        root_pid = proc.pid
+        expected_start = getattr(proc, "_mbdsdr_root_start_time", None)
+        expected_pgid = getattr(proc, "_mbdsdr_root_pgid", None)
+        if linux and expected_start is None and proc.returncode is None:
+            expected_start = cls._linux_process_identity(root_pid)
+
+        try:
+            if linux:
+                visible, root_state, warning = cls._linux_cleanup_targets(
+                    root_pid, expected_start, expected_pgid
+                )
+                if root_state in {"mismatch", "unknown"}:
+                    return warning
+                cls._signal_pids(visible, signal.SIGTERM)
+            elif os.name == "posix":
+                try:
+                    os.killpg(root_pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            else:
+                proc.send_signal(signal.CTRL_BREAK_EVENT)
+
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                if linux:
+                    refreshed, state, refresh_warning = cls._linux_cleanup_targets(
+                        root_pid, expected_start, expected_pgid, visible
+                    )
+                    if refresh_warning and refresh_warning not in warning:
+                        warning += refresh_warning
+                    if state not in {"mismatch", "unknown"}:
+                        visible.update(refreshed)
+                    cls._signal_pids(visible, signal.SIGKILL)
+                elif os.name == "posix":
+                    try:
+                        os.killpg(root_pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    proc.kill()
+                try:
+                    proc.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    warning += "；直接子进程在 SIGKILL 后仍未回收"
+
+            if linux:
+                # This must run after both immediate and timed-out waits: an
+                # exited root says nothing about adopted group descendants.
+                refreshed, state, refresh_warning = cls._linux_cleanup_targets(
+                    root_pid, expected_start, expected_pgid, visible
+                )
+                if refresh_warning and refresh_warning not in warning:
+                    warning += refresh_warning
+                if state not in {"mismatch", "unknown"}:
+                    visible.update(refreshed)
+                cls._signal_pids(visible, signal.SIGKILL)
+            return warning
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                if not linux:
+                    proc.kill()
+                    proc.wait(timeout=1.0)
+                cls._signal_pids(visible, signal.SIGKILL)
+                return warning + "；进程组清理出现异常，已按已确认身份强制清理可见后代，其余状态未确认"
+            except (OSError, subprocess.TimeoutExpired):
+                return warning + "；进程清理失败，可能仍有执行后代存活"
 
     def _scan_dangerous_code(self, code: str) -> Optional[str]:
         """预扫描代码，检测危险操作。返回危险描述或 None。"""
@@ -196,29 +467,56 @@ class Sandbox:
         with open(code_file, "w", encoding="utf-8") as f:
             f.write(safe_code)
 
+        proc = None
         try:
-            # 在子进程中执行
-            proc = subprocess.run(
+            # 每次执行独立进程组；超时才能回收用户代码派生的整棵进程树。
+            popen_options = {}
+            if os.name == "posix":
+                popen_options["start_new_session"] = True
+            else:
+                popen_options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+            proc = subprocess.Popen(
                 [sys.executable, code_file],
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                timeout=self.timeout_seconds,
                 cwd=self.work_dir,
                 env={
                     "PATH": "/usr/bin:/bin",
                     "PYTHONPATH": "",
                     "PYTHONDONTWRITEBYTECODE": "1",
                 },
+                preexec_fn=self._child_preexec_fn(),
+                **popen_options,
             )
+            if sys.platform.startswith("linux"):
+                # start_new_session makes the original PGID equal to root PID.
+                # Do not replace it with a later, possibly setsid-changed PGID.
+                proc._mbdsdr_root_pgid = proc.pid
+                try:
+                    root_fields = self._linux_process_stat(proc.pid)
+                    proc._mbdsdr_root_start_time = root_fields[19]
+                except (OSError, IndexError, ValueError):
+                    proc._mbdsdr_root_start_time = None
+            stdout_text, stderr_text = proc.communicate(timeout=self.timeout_seconds)
 
-            stdout = proc.stdout[:self.max_output_chars]
-            stderr = proc.stderr[:self.max_output_chars]
+            stdout = stdout_text[:self.max_output_chars]
+            stderr = stderr_text[:self.max_output_chars]
 
             # 解析结果
             output = None
             result_error = ""
-            stdout_truncated = len(proc.stdout) > self.max_output_chars
-            if "===SANDBOX_RESULT===" in stdout:
+            stdout_truncated = len(stdout_text) > self.max_output_chars
+            if stdout_truncated:
+                # A prefix may contain an earlier success marker while a later
+                # failure result was cut off. No structured result from a
+                # truncated stream is authoritative, even if JSON parses.
+                result_error = (
+                    "沙箱结果解析失败："
+                    f"输出超过 {self.max_output_chars} 字符被截断，"
+                    "最终结果不可信，已拒绝采用任何前缀结果"
+                )
+            elif "===SANDBOX_RESULT===" in stdout:
                 parts = stdout.split("===SANDBOX_RESULT===")
                 if len(parts) > 1:
                     try:
@@ -258,16 +556,20 @@ class Sandbox:
             )
 
         except subprocess.TimeoutExpired:
+            cleanup_warning = self._terminate_process_tree(proc) if proc is not None else ""
             return SandboxResult(
                 success=False,
-                error=f"执行超时 ({self.timeout_seconds}秒)",
+                error=f"执行超时 ({self.timeout_seconds}秒){cleanup_warning}",
                 execution_time_ms=(time.time() - start_time) * 1000,
                 timed_out=True,
             )
         except Exception as e:
+            cleanup_warning = (
+                self._terminate_process_tree(proc) if proc is not None else ""
+            )
             return SandboxResult(
                 success=False,
-                error=f"{type(e).__name__}: {e}",
+                error=f"{type(e).__name__}: {e}{cleanup_warning}",
                 execution_time_ms=(time.time() - start_time) * 1000,
             )
         finally:

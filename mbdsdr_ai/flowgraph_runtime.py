@@ -56,6 +56,7 @@ class TpbBuffer:
         self._not_full = threading.Condition(self._lock)
         self._not_empty = threading.Condition(self._lock)
         self._stopped = False
+        self._eof = False
 
     def write(self, items: np.ndarray, timeout: Optional[float] = None) -> bool:
         """Append ``items``; block while the buffer is full.
@@ -64,11 +65,19 @@ class TpbBuffer:
         write.
         """
         n = len(items)
-        if n == 0:
-            return True
         deadline = None if timeout is None else time.time() + timeout
         with self._lock:
+            if self._stopped or self._eof:
+                return False
+            if n > self.capacity:
+                raise ValueError(
+                    f"write size {n} exceeds buffer capacity {self.capacity}"
+                )
+            if n == 0:
+                return True
             while self._count + n > self.capacity:
+                if self._stopped:
+                    return False
                 remaining = None
                 if deadline is not None:
                     remaining = deadline - time.time()
@@ -97,9 +106,18 @@ class TpbBuffer:
         """
         if n <= 0:
             return np.empty(0, dtype=self.data.dtype)
+        if n > self.capacity:
+            raise ValueError(
+                f"read size {n} exceeds buffer capacity {self.capacity}"
+            )
         deadline = None if timeout is None else time.time() + timeout
         with self._lock:
             while self._count < n:
+                if self._stopped or self._eof:
+                    if self._count == 0:
+                        return None
+                    # 停止/EOF 只结束等待，不丢弃已经接收的尾段。
+                    break
                 remaining = None
                 if deadline is not None:
                     remaining = deadline - time.time()
@@ -109,7 +127,10 @@ class TpbBuffer:
                             return None if self._stopped else np.empty(0, dtype=self.data.dtype)
                         break
                 if not self._not_empty.wait(timeout=remaining):
-                    return None
+                    if self._count == 0:
+                        return None if self._stopped else np.empty(
+                            0, dtype=self.data.dtype)
+                    break
                 if self._stopped and self._count == 0:
                     return None
             take = min(n, self._count)
@@ -124,7 +145,29 @@ class TpbBuffer:
             self._r = (self._r + take) % self.capacity
             self._count -= take
             self._not_full.notify_all()
+            if take == 0 and (self._stopped or self._eof):
+                return None
             return out
+
+    @property
+    def stopped(self) -> bool:
+        with self._lock:
+            return self._stopped
+
+    @property
+    def eof(self) -> bool:
+        with self._lock:
+            return self._eof
+
+    def finish(self) -> None:
+        """Mark normal upstream EOF without cancelling buffered tail data."""
+        with self._lock:
+            self._eof = True
+            self._not_full.notify_all()
+            self._not_empty.notify_all()
+            self._stopped = True
+            self._not_full.notify_all()
+            self._not_empty.notify_all()
 
     def available(self) -> int:
         with self._lock:
@@ -159,9 +202,11 @@ class TpbBlock:
         self.name = name
         self.ninputs = ninputs
         self.noutputs = noutputs
-        # Runtime wiring (filled by FlowGraph.setup).
+        # Runtime wiring (filled by FlowGraph.setup). Each graph edge owns an
+        # input buffer; an output port may fan out to multiple edge buffers.
         self._in_bufs: List[Optional[TpbBuffer]] = [None] * ninputs
         self._out_bufs: List[Optional[TpbBuffer]] = [None] * noutputs
+        self._out_edges: List[List[TpbBuffer]] = [[] for _ in range(noutputs)]
         # Statistics.
         self.nitems_read = [0] * ninputs
         self.nitems_written = [0] * noutputs
@@ -178,12 +223,14 @@ class TpbBlock:
 
     def stop(self) -> None:
         self._stop.set()
-        for b in self._out_bufs:
-            if b is not None:
-                b.stop()
         for b in self._in_bufs:
             if b is not None:
                 b.stop()
+
+    def finish_outputs(self) -> None:
+        for edges in self._out_edges:
+            for b in edges:
+                b.finish()
 
 
 # ---------------------------------------------------------------------------
@@ -201,12 +248,14 @@ class VectorSource(TpbBlock):
     def work(self, inputs, outputs):
         n = len(outputs[0])
         out = outputs[0]
+        if len(self._vec) == 0 or (not self.repeat and self._pos >= len(self._vec)):
+            self._stop.set()
+            return 0
         written = 0
         while written < n:
             if self._pos >= len(self._vec):
                 if not self.repeat:
-                    out[written:] = 0
-                    written = n
+                    self._stop.set()
                     break
                 self._pos = 0
             chunk = min(n - written, len(self._vec) - self._pos)
@@ -236,8 +285,9 @@ class MultiplyConst(TpbBlock):
         self.c = complex(c)
 
     def work(self, inputs, outputs):
-        outputs[0][:] = self.c * inputs[0]
-        return len(inputs[0])
+        n = len(inputs[0])
+        outputs[0][:n] = self.c * inputs[0]
+        return n
 
 
 # ---------------------------------------------------------------------------
@@ -294,9 +344,19 @@ class FlowGraph:
             if color[b] == WHITE:
                 dfs(b)
 
-        # Unconnected port check.
-        connected_in = {(dst, dst_port) for _, _, dst, dst_port in self.edges}
+        # Unconnected and multiply-driven input port check.
+        connected_in = set()
         connected_out = {(src, src_port) for src, src_port, _, _ in self.edges}
+        for src, src_port, dst, dst_port in self.edges:
+            if not 0 <= src_port < src.noutputs:
+                raise ValueError(f"block {src.name} output port {src_port} is out of range")
+            if not 0 <= dst_port < dst.ninputs:
+                raise ValueError(f"block {dst.name} input port {dst_port} is out of range")
+            if (dst, dst_port) in connected_in:
+                raise ValueError(
+                    f"block {dst.name} input port {dst_port} is already connected"
+                )
+            connected_in.add((dst, dst_port))
         for b in self.blocks:
             for p in range(b.ninputs):
                 if (b, p) not in connected_in and b.ninputs > 0:
@@ -359,13 +419,21 @@ class FlowGraph:
     # -- assembly: allocate buffers and wire ports ---------------------------
     def setup(self) -> None:
         self.validate()
-        # One ring buffer per output port.
         for b in self.blocks:
-            for p in range(b.noutputs):
-                b._out_bufs[p] = TpbBuffer(capacity=self.buffer_capacity)
-        # Each edge pairs the upstream output buffer with the downstream input.
+            b._in_bufs = [None] * b.ninputs
+            b._out_bufs = [None] * b.noutputs
+            b._out_edges = [[] for _ in range(b.noutputs)]
+        # Every directed edge owns a ring buffer. Fan-out therefore copies the
+        # upstream output into each edge instead of letting consumers steal
+        # samples from a shared read pointer.
         for src, src_port, dst, dst_port in self.edges:
-            dst._in_bufs[dst_port] = src._out_bufs[src_port]
+            edge = TpbBuffer(capacity=self.buffer_capacity)
+            src._out_edges[src_port].append(edge)
+            dst._in_bufs[dst_port] = edge
+        for b in self.blocks:
+            for p, edges in enumerate(b._out_edges):
+                # Compatibility alias for callers that only inspect one edge.
+                b._out_bufs[p] = edges[0] if edges else None
 
 
 # ---------------------------------------------------------------------------
@@ -382,37 +450,107 @@ class Scheduler:
         self.fg = fg
         self._threads: List[threading.Thread] = []
         self._stop_evt = threading.Event()
+        self._failed_evt = threading.Event()
         self._exceptions: List[BaseException] = []
 
     def _block_thread(self, blk: TpbBlock) -> None:
         """Main loop of one block thread."""
+        pending: List[List[np.ndarray]] = [[] for _ in range(blk.ninputs)]
+        normal_exit = False
+
+        def discard_pending_inputs() -> None:
+            # 已 read() 的样本已离开环形缓冲；停止/异常退出时必须显式丢弃，
+            # 不能让下一轮或另一个 block 误用。正常凑齐输入时不会走到这里。
+            for chunks in pending:
+                chunks.clear()
+
         try:
             while not self._stop_evt.is_set() and not blk._stop.is_set():
-                # 1) read required input (sources need no input)
+                for edges in blk._out_edges:
+                    edges[:] = [edge for edge in edges if not (edge.stopped or edge.eof)]
+                if blk.noutputs > 0 and not any(
+                    blk._out_edges[p] for p in range(blk.noutputs)
+                ):
+                    normal_exit = True
+                    return
+                # 1) read required input (sources need no input). Partial reads
+                # belong to this block and must be retained until every port has
+                # enough data; reading port 1 must not discard port 0's samples.
                 if blk.ninputs > 0:
                     nout = self.fg.chunk
                     req = blk.forecast(nout)
-                    inputs: List[np.ndarray] = []
-                    ok = True
+                    if len(req) != blk.ninputs or any(n < 0 for n in req):
+                        raise ValueError(
+                            f"block {blk.name} forecast must return one nonnegative "
+                            "requirement per input port"
+                        )
+                    ready = []
+                    eof = []
                     for i, ibuf in enumerate(blk._in_bufs):
                         assert ibuf is not None
-                        data = ibuf.read(req[i], timeout=0.2)
-                        if data is None:
-                            ok = False
-                            break
-                        if len(data) < req[i]:
+                        buffered = sum(len(chunk) for chunk in pending[i])
+                        if buffered < req[i]:
+                            # Poll every port's available tail without consuming
+                            # an entire early port before later ports are ready.
+                            data = ibuf.read(req[i] - buffered, timeout=0)
+                            if data is not None and len(data):
+                                pending[i].append(data)
+                                buffered += len(data)
+                        ready.append(buffered >= req[i])
+                        eof.append(ibuf.eof or ibuf.stopped)
+                    if not all(ready):
+                        if self._failed_evt.is_set():
+                            return
+                        for edges in blk._out_edges:
+                            edges[:] = [
+                                edge for edge in edges
+                                if not (edge.stopped or edge.eof)
+                            ]
+                        if blk.noutputs > 0 and not any(
+                            blk._out_edges[p] for p in range(blk.noutputs)
+                        ):
+                            normal_exit = True
+                            return
+                        if any(eof):
+                            if self._stop_evt.is_set() or blk._stop.is_set():
+                                return
+                            # An active port may still receive enough data for
+                            # its final batch. Wait unless every port is either
+                            # ready or at EOF, then deliver available tails;
+                            # blocks may legitimately see different final lengths.
+                            if not all(eof[j] or ready[j] for j in range(blk.ninputs)):
+                                time.sleep(0.001)
+                                continue
+                            req = [
+                                min(req[j], sum(len(c) for c in pending[j]))
+                                for j in range(blk.ninputs)
+                            ]
+                        else:
                             time.sleep(0.001)
-                            ok = False
-                            break
-                        inputs.append(data)
-                    if not ok:
-                        continue
+                            continue
+                    if all(req[i] == 0 for i in range(blk.ninputs)):
+                        normal_exit = True
+                        return
+                    inputs = []
+                    combined_inputs = []
+                    for i, ibuf in enumerate(blk._in_bufs):
+                        combined = np.concatenate(pending[i]) if pending[i] else np.empty(
+                            0, dtype=ibuf.data.dtype)
+                        combined_inputs.append(combined)
+                        inputs.append(combined[:req[i]].copy())
+                    for i, combined in enumerate(combined_inputs):
+                        pending[i] = (
+                            [combined[req[i]:].copy()]
+                            if len(combined) > req[i] else []
+                        )
                 else:
                     nout = self.fg.chunk
                     req = []
                     inputs = []
 
-                # 2) pre-allocate output
+                # 2) pre-allocate the configured output chunk. Input forecast
+                # says nothing about interpolation ratio; 1:1 blocks return a
+                # shorter nproduced on EOF instead of requiring shorter arrays.
                 outputs = [
                     np.empty(nout, dtype=np.complex64) for _ in range(blk.noutputs)
                 ]
@@ -422,27 +560,66 @@ class Scheduler:
                 if nproduced < 0:
                     nproduced = 0
 
-                # 4) write output (blocks when downstream buffer is full)
+                # 4) deliver the same output to every fan-out edge. A full
+                # edge must not block writes to the other edges: poll their
+                # available space round-robin and retain each offset until
+                # that edge accepts the complete output.
                 for p in range(blk.noutputs):
-                    obuf = blk._out_bufs[p]
-                    assert obuf is not None
                     out_data = outputs[p][:nproduced]
-                    if len(out_data) > 0:
-                        ok = obuf.write(out_data, timeout=1.0)
-                        if not ok:
-                            return  # stop
+                    pending_writes: Dict[TpbBuffer, int] = {
+                        edge: 0 for edge in blk._out_edges[p]
+                    }
+                    while pending_writes and not self._stop_evt.is_set():
+                        progressed = False
+                        for edge, offset in list(pending_writes.items()):
+                            if edge.stopped or edge.eof:
+                                pending_writes.pop(edge, None)
+                                blk._out_edges[p].remove(edge)
+                                progressed = True
+                                continue
+                            remaining = len(out_data) - offset
+                            if remaining <= 0:
+                                pending_writes.pop(edge, None)
+                                continue
+                            n = min(remaining, edge.space())
+                            if n <= 0:
+                                continue
+                            if edge.write(out_data[offset:offset + n], timeout=0):
+                                offset += n
+                                progressed = True
+                                if offset >= len(out_data):
+                                    pending_writes.pop(edge, None)
+                                else:
+                                    pending_writes[edge] = offset
+                        if pending_writes and not progressed:
+                            time.sleep(0.001)
+                    if self._stop_evt.is_set():
+                        return
                     blk.nitems_written[p] += nproduced
 
-                # 5) bookkeeping for consumed input (read() already moved the pointer)
+                # 5) read() already consumed samples from the ring. Inputs
+                # handed to work are exactly req[i]; excess remains pending.
                 for i, n in enumerate(req):
                     blk.nitems_read[i] += n
         except Exception as e:
             self._exceptions.append(e)
+            self._failed_evt.set()
+            self.stop()
             logger.exception("block %s thread exception", blk.name)
+        else:
+            if not self._stop_evt.is_set():
+                normal_exit = True
         finally:
-            for obuf in blk._out_bufs:
-                if obuf is not None:
-                    obuf.stop()
+            discard_pending_inputs()
+            for ibuf in blk._in_bufs:
+                if ibuf is not None:
+                    ibuf.stop()
+            for edges in blk._out_edges:
+                for obuf in edges:
+                    if normal_exit:
+                        obuf.finish()
+                    else:
+                        obuf.stop()
 
     def run(self) -> None:
         """Launch all block threads (non-blocking)."""
@@ -463,8 +640,20 @@ class Scheduler:
             blk.stop()
 
     def wait(self, timeout: Optional[float] = None) -> None:
-        """Wait for all block threads to finish."""
+        """Wait for all block threads; raise if shutdown or work failed.
+
+        A join timeout is not proof that the graph stopped. If per-thread
+        timeouts are used, the budget applies to the whole wait rather than
+        restarting the full timeout for every block.
+        """
+        deadline = None if timeout is None else time.monotonic() + timeout
         for t in self._threads:
-            t.join(timeout=timeout)
+            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+            t.join(timeout=remaining)
+        running = [t.name for t in self._threads if t.is_alive()]
         if self._exceptions:
+            if running:
+                logger.error("graph failed; threads still running: %s", ", ".join(running))
             raise self._exceptions[0]
+        if running:
+            raise TimeoutError(f"block threads did not stop: {', '.join(running)}")

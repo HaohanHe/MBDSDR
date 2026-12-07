@@ -36,6 +36,23 @@ def test_truncation_that_swallows_marker_is_not_success(tmp_path):
     assert "截断" in r.error
 
 
+def test_truncation_cannot_keep_stale_success_before_later_exception(tmp_path):
+    """前缀里的旧 success:true 不能掩盖后面被截掉的真实失败结果。"""
+    sb = Sandbox(work_dir=str(tmp_path), timeout_seconds=30, max_output_chars=260)
+    code = (
+        'print("===SANDBOX_RESULT===")\n'
+        'print("{\\"success\\": true}")\n'
+        'print("B" * 5000)\n'
+        'raise ValueError("later-real-failure")\n'
+    )
+
+    r = sb.execute(code)
+
+    assert r.success is False
+    assert "截断" in r.error
+    assert r.output is None
+
+
 def test_normal_result_is_still_success(tmp_path):
     sb = Sandbox(work_dir=str(tmp_path), timeout_seconds=30, max_output_chars=200)
     r = sb.execute('print("ok")')
