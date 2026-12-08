@@ -149,7 +149,7 @@ class _WebSocket:
                 try:
                     self.handler.wfile.write(self._frame(_OPCODE_CLOSE, b""))
                     self.handler.wfile.flush()
-                except OSError:
+                except (OSError, ValueError):
                     pass
 
     def _send_loop(self) -> None:
@@ -167,7 +167,7 @@ class _WebSocket:
             try:
                 self.handler.wfile.write(self._frame(opcode, data))
                 self.handler.wfile.flush()
-            except OSError:
+            except (OSError, ValueError):
                 self.socket_error = True
                 self.open = False
                 return
@@ -206,7 +206,7 @@ class _WebSocket:
                 try:
                     self.handler.wfile.write(self._frame(_OPCODE_PONG, payload))
                     self.handler.wfile.flush()
-                except OSError:
+                except (OSError, ValueError):
                     return
             elif opcode == _OPCODE_TEXT:
                 # 上行控制命令（JSON）-> 派发给 WebServer，文本回复
@@ -326,7 +326,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             try:
                 self.send_response(400)
                 self.end_headers()
-            except OSError:
+            except (OSError, ValueError):
                 pass
             return
         ws.run()

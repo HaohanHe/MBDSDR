@@ -118,3 +118,70 @@ def test_ws_spectrum_and_audio():
             assert len(msg) == 1 + 256 * 2
     finally:
         srv.stop()
+
+
+# ---------------------------------------------------------------------------
+# 关闭竞态：客户端半途断开时，wfile.write/flush 可能抛 ValueError
+# （"I/O operation on closed file"）。必须按断连处理，不能让异常冒进
+# BaseHTTPRequestHandler 的线程。
+# ---------------------------------------------------------------------------
+
+
+class _ClosedWFile:
+    def write(self, data):
+        raise ValueError("I/O operation on closed file")
+
+    def flush(self):
+        raise ValueError("I/O operation on closed file")
+
+
+class _ClosedRFile:
+    def read(self, n):
+        raise ValueError("I/O operation on closed file")
+
+
+class _FakeRequest:
+    def settimeout(self, timeout):
+        pass
+
+
+class _FakeStreamer:
+    def __init__(self):
+        self.added = []
+        self.removed = []
+
+    def add_subscriber(self, ws):
+        self.added.append(ws)
+
+    def remove_subscriber(self, ws):
+        self.removed.append(ws)
+
+
+class _ClosedConnHandler:
+    def __init__(self):
+        self.wfile = _ClosedWFile()
+        self.rfile = _ClosedRFile()
+        self.request = _FakeRequest()
+
+
+def test_ws_send_loop_treats_closed_file_as_disconnect():
+    from mbdsdr_ai.web.server import _WebSocket, _OPCODE_TEXT
+
+    ws = _WebSocket(_ClosedConnHandler(), _FakeStreamer())
+    ws._enqueue(_OPCODE_TEXT, b"{}")
+    ws._send_loop()
+
+    assert ws.socket_error is True
+    assert ws.open is False
+
+
+def test_ws_run_treats_closed_file_as_disconnect():
+    from mbdsdr_ai.web.server import _WebSocket
+
+    streamer = _FakeStreamer()
+    ws = _WebSocket(_ClosedConnHandler(), streamer)
+    ws.run()  # 不得抛出
+
+    assert ws.socket_error is True
+    assert ws.open is False
+    assert streamer.removed == [ws]
