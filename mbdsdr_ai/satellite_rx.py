@@ -1256,23 +1256,43 @@ def register_satellite_rx_tools(registry: Any, manager: Any = None) -> None:
                 else:
                     explicit_sr = _number(args.get("sample_rate_hz"), "sample_rate_hz",
                                           positive=True)
-                    if explicit_sr is None and not os.path.exists(path + ".json"):
-                        return ToolResult(
-                            success=False,
-                            content="错误: 读原始 IQ 必须提供 sample_rate_hz"
-                                    "（或同名 .json sidecar），否则无法确定采样率")
-                    from .baseband_io import load_iq
-                    loaded = load_iq(path, explicit_sr)
-                    if loaded.get("error"):
-                        return ToolResult(success=False,
-                                          content=f"错误: {loaded['error']}")
-                    iq = loaded["iq"]
-                    sr = float(loaded["sample_rate"])
-                    # 只取前 180 秒，避免长录音一次性解调占满内存
-                    limit = int(sr * 180)
-                    if len(iq) > limit:
-                        iq = iq[:limit]
-                    res = decode_sstv_from_iq(iq, sr, out_png, mode)
+                    demod = str(args.get("demod") or "").strip().lower()
+                    if demod:
+                        # 显式声明解调：FM/USB/LSB 的结果完全不同，不能猜。
+                        if demod not in ("fm", "usb", "lsb"):
+                            return ToolResult(
+                                success=False,
+                                content="错误: demod 必须是 fm/usb/lsb")
+                        from .decoders import decode_sstv_iq
+                        out_dir = os.path.dirname(os.path.abspath(out_png)) or "."
+                        res = decode_sstv_iq(
+                            path, output_dir=out_dir, mode=mode,
+                            sample_rate=explicit_sr, demod=demod,
+                            offset_hz=args.get("offset_hz"))
+                        if res.get("error"):
+                            return ToolResult(
+                                success=False,
+                                content=f"SSTV 解码失败: {res['error']}",
+                                data=res)
+                        res.setdefault("success", True)
+                    else:
+                        if explicit_sr is None and not os.path.exists(path + ".json"):
+                            return ToolResult(
+                                success=False,
+                                content="错误: 读原始 IQ 必须提供 sample_rate_hz"
+                                        "（或同名 .json sidecar），否则无法确定采样率")
+                        from .baseband_io import load_iq
+                        loaded = load_iq(path, explicit_sr)
+                        if loaded.get("error"):
+                            return ToolResult(success=False,
+                                              content=f"错误: {loaded['error']}")
+                        iq = loaded["iq"]
+                        sr = float(loaded["sample_rate"])
+                        # 只取前 180 秒，避免长录音一次性解调占满内存
+                        limit = int(sr * 180)
+                        if len(iq) > limit:
+                            iq = iq[:limit]
+                        res = decode_sstv_from_iq(iq, sr, out_png, mode)
             else:
                 backend = _active_backend(manager)
                 if backend is None:
@@ -1528,15 +1548,18 @@ def register_satellite_rx_tools(registry: Any, manager: Any = None) -> None:
             "SSTV 接收/解调：输入 IQ 文件、WAV 或实时 frequency_hz，内置 NFM 鉴频→"
             "音频→VIS/制式识别→PNG，支持 Martin/Scottie/Robot/PD 等制式。前置条件："
             "给 input_path 或先连接 SDR 并给 frequency_hz；实时接收需正确 NFM 频偏与"
-            "不被静噪截断。副作用：实时模式会临时改调谐并在结束后恢复；解码成功才"
-            "落盘 PNG。失败恢复：无 VIS/同步头时 success=false 并给原因，不伪造图像；"
-            "文件不存在/模式非法直接报错。能力边界：不识别语音内容；SSTV 卫星通联的"
-            "多普勒需调用方用 doppler_hz 预补偿。"),
+            "不被静噪截断。IQ 文件可显式给 demod=fm/usb/lsb 按声明解调（SSB 另需"
+            "offset_hz），不给 demod 时沿用旧 NFM 路径。副作用：实时模式会临时改调谐"
+            "并在结束后恢复；解码成功才落盘 PNG。失败恢复：无 VIS/同步头时"
+            "success=false 并给原因，不伪造图像；文件不存在/模式非法直接报错。"
+            "能力边界：不识别语音内容；SSTV 卫星通联的多普勒需调用方用 doppler_hz 预补偿。"),
         parameters={
             "type": "object",
             "properties": {
                 "input_path": {"type": "string", "description": "IQ 或 WAV 文件路径；省略则实时接收"},
-                "sample_rate_hz": {"type": "number", "description": "IQ 采样率（读原始 IQ 时必填）"},
+                "sample_rate_hz": {"type": "number", "description": "IQ 采样率（读原始 IQ 时必填；也可用同名 .json sidecar）"},
+                "demod": {"type": "string", "description": "IQ 解调方式 fm/usb/lsb；显式声明后按声明解调，省略沿用 NFM"},
+                "offset_hz": {"type": "number", "description": "SSB 载波偏移 Hz；demod=usb/lsb 时必填"},
                 "frequency_hz": {"type": "number", "description": "实时接收频率 Hz"},
                 "doppler_hz": {"type": "number", "description": "预补偿多普勒 Hz，默认 0"},
                 "duration_s": {"type": "number", "description": "实时接收时长秒，默认 40"},

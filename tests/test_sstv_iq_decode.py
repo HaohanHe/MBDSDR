@@ -136,3 +136,40 @@ def test_decode_sstv_iq_rejects_missing_rate(tmp_path):
     out = decode_sstv_iq(str(path), demod="fm")
 
     assert "缺少可信 sample_rate" in out["error"]
+
+
+def _sstv_tool_registry():
+    from mbdsdr_ai.satellite_rx import register_satellite_rx_tools
+    from mbdsdr_ai.tool_registry import ToolRegistry
+
+    reg = ToolRegistry()
+    register_satellite_rx_tools(reg, None)
+    return reg
+
+
+def test_sdr_sstv_receive_tool_honours_declared_fm(robot36_iq, tmp_path):
+    """工具层把显式 demod=fm 交给 decode_sstv_iq，而不是只走旧 NFM 猜测。"""
+    reg = _sstv_tool_registry()
+    r = reg.call("sdr_sstv_receive", {
+        "input_path": str(robot36_iq),
+        "demod": "fm",
+        "sstv_mode": "auto",
+        "output_path": str(tmp_path / "tool_fm.png"),
+    })
+
+    assert r.success is True, r.content
+    assert r.data["demod"] == "fm"
+    assert r.data["mode"] == "Robot 36"
+    assert os.path.getsize(r.data["output_path"]) > 1000
+
+
+def test_sdr_sstv_receive_tool_blocks_ssb_without_offset(robot36_iq, tmp_path):
+    reg = _sstv_tool_registry()
+    r = reg.call("sdr_sstv_receive", {
+        "input_path": str(robot36_iq),
+        "demod": "usb",
+        "output_path": str(tmp_path / "tool_usb.png"),
+    })
+
+    assert r.success is False
+    assert "offset_hz" in r.content

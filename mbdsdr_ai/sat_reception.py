@@ -196,11 +196,25 @@ def _receiver_decoder(downlink: Optional[Dict[str, Any]],
                         "SSTV 必须由链路显式声明 demod=fm/usb/lsb；"
                         "缺少声明时不下发接收参数")])
         demod_mode = {"fm": "NFM", "usb": "USB", "lsb": "LSB"}[demod]
+        params = {"input_path": "{{recording.path}}", "mode": "auto",
+                  "demod": demod}
+        blockers: List[Dict[str, str]] = []
+        if demod in ("usb", "lsb"):
+            try:
+                offset = float(downlink.get("carrier_offset_hz"))
+            except (TypeError, ValueError):
+                offset = float("nan")
+            if not math.isfinite(offset):
+                blockers.append(_blocker(
+                    "sstv_offset_required",
+                    "SSB SSTV 必须提供实际载波偏移 carrier_offset_hz；"
+                    "按 0 Hz 解调等于猜"))
+            else:
+                params["offset_hz"] = offset
         return ({"demod_mode": demod_mode, "sample_rate_hz": 48000,
                  "bandwidth_hz": 3000,
                  "note": f"SSTV 音频（链路声明 {demod.upper()}）"},
-                {"tool": "sdr_decode_sstv",
-                 "params": {"input_path": "{{recording.path}}", "mode": "auto"}}, [])
+                {"tool": "sdr_decode_sstv", "params": params}, blockers)
     return ({"demod_mode": None, "sample_rate_hz": None,
              "bandwidth_hz": downlink.get("bandwidth_hz"),
              "note": f"未登记接收预设 {mode!r}；保留 IQ，先分析再选解码器"},

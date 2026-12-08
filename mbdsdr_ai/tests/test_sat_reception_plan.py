@@ -196,12 +196,25 @@ def test_sstv_maps_explicit_demod_and_blocks_when_missing():
     receiver, decoder, blockers = _receiver_decoder(base, {"duration_s": 300})
     assert receiver["demod_mode"] == "NFM"
     assert decoder["tool"] == "sdr_decode_sstv"
+    assert decoder["params"]["demod"] == "fm"
     assert blockers == []
 
-    usb_receiver, _, _ = _receiver_decoder(dict(base, demod="usb"), {})
+    usb_receiver, usb_decoder, usb_blockers = _receiver_decoder(
+        dict(base, demod="usb"), {})
     assert usb_receiver["demod_mode"] == "USB"
-    lsb_receiver, _, _ = _receiver_decoder(dict(base, demod="lsb"), {})
-    assert lsb_receiver["demod_mode"] == "LSB"
+    assert usb_decoder["params"]["demod"] == "usb"
+    # SSB 缺偏移：计划必须阻断，不能按 0 Hz 猜。
+    assert {b["code"] for b in usb_blockers} == {"sstv_offset_required"}
+    assert "offset_hz" not in usb_decoder["params"]
+
+    _, lsb_decoder, lsb_blockers = _receiver_decoder(dict(base, demod="lsb"), {})
+    assert lsb_decoder["params"]["demod"] == "lsb"
+    assert {b["code"] for b in lsb_blockers} == {"sstv_offset_required"}
+
+    _, offset_decoder, offset_blockers = _receiver_decoder(
+        dict(base, demod="usb", carrier_offset_hz=1200.0), {})
+    assert offset_decoder["params"]["offset_hz"] == 1200.0
+    assert offset_blockers == []
 
     missing = {k: v for k, v in base.items() if k != "demod"}
     receiver, decoder, blockers = _receiver_decoder(missing, {})
