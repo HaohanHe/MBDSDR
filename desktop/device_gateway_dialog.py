@@ -84,6 +84,8 @@ class DeviceGatewayDialog(QDialog):
         self._sky_provider = sky_provider
         #: 主窗真实 SDR 占用（含连接预留）；人工勾选只是额外强制占用。
         self._desktop_sdr_busy_provider = desktop_sdr_busy_provider
+        #: HTTP handler 线程只读这个普通 bool；不得跨线程读 QCheckBox。
+        self._desktop_busy_forced = False
         self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
         #: 停机只停监听，不抹掉未到期租约；远端 rtl_tcp 会话可能仍在。
         self._sdr_leases = SdrLeaseRegistry()
@@ -274,8 +276,13 @@ class DeviceGatewayDialog(QDialog):
             f"未启动。{live_note}；桌面 SDR 占用：{busy_note}。"
             "选地址后点「启动网关」。")
 
-    def _on_policy_changed(self, _checked: bool) -> None:
-        """启动前改策略立即可见；运行中两项锁定，不在后台偷改已生效配置。"""
+    def _on_policy_changed(self, checked: bool) -> None:
+        """启动前改策略立即可见；运行中两项锁定，不在后台偷改已生效配置。
+
+        GUI 线程在这里把勾选状态落成普通 bool，供网关 HTTP 线程读取，
+        避免 HTTP 线程直接访问 QCheckBox（跨线程 Qt 访问）。
+        """
+        self._desktop_busy_forced = bool(checked)
         if self._gateway is None:
             self._show_idle_policy_status()
 
@@ -320,6 +327,8 @@ class DeviceGatewayDialog(QDialog):
         if rtl_error is not None:
             self.status.setText(f"{rtl_error}；网关未启动")
             return
+        # GUI 线程：把当前勾选状态同步进普通快照，供 HTTP 线程只读。
+        self._desktop_busy_forced = self.desktop_busy_check.isChecked()
         provider = build_station_panorama_provider(
             self._station_provider,
             allow_live=self.allow_live_check.isChecked(),
@@ -397,7 +406,7 @@ class DeviceGatewayDialog(QDialog):
 
     def _desktop_sdr_busy(self) -> bool:
         """真实后端占用或人工强制占用；读取异常原样上抛供网关 fail-closed。"""
-        if self.desktop_busy_check.isChecked():
+        if self._desktop_busy_forced:
             return True
         if self._desktop_sdr_busy_provider is None:
             return False

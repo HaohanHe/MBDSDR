@@ -1066,3 +1066,42 @@ def test_status_without_station_marks_missing(qapp):
         assert "sdr" in data["missing"]  # rtl_tcp 留空
     finally:
         dlg.close()
+
+
+def test_desktop_busy_forced_snapshot_is_thread_safe(qapp):
+    """网关 HTTP 线程只读普通 bool，不得跨线程访问 QCheckBox。"""
+    import threading
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry())
+    try:
+        dlg.desktop_busy_check.setChecked(True)
+        assert dlg._desktop_busy_forced is True
+
+        original = dlg.desktop_busy_check.isChecked
+
+        def _boom():
+            raise RuntimeError("QCheckBox 被跨线程读取")
+
+        dlg.desktop_busy_check.isChecked = _boom
+        result = {}
+
+        def worker():
+            try:
+                result["value"] = dlg._desktop_sdr_busy()
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+
+        try:
+            thread = threading.Thread(target=worker)
+            thread.start()
+            thread.join(timeout=5)
+        finally:
+            dlg.desktop_busy_check.isChecked = original
+
+        assert "error" not in result, result.get("error")
+        assert result["value"] is True
+    finally:
+        dlg.close()
