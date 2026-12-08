@@ -10,6 +10,9 @@
 
 它红，说明缺的是「状态变更广播」——去产品侧补广播，不要在测试里绕。
 （请求 150% + 800px 屏宽：`fit_scale_to_screen` 必然降档并写出说明。）
+
+2026-12-05：主题状态已提供 `font_scale_signals().changed`，设置页在标签
+创建后订阅；降档和恢复无提示都会刷新，不再依赖启动流程手动调用。
 """
 import os
 import sys
@@ -37,11 +40,6 @@ class _Screen:
         return QRect(0, 0, 800, 800)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=("缺「状态变更广播」：themes 降档后已建好的设置页不刷新。"
-            "单据见 docs/pending-patches/2026-11-11-themes-dual-instance.md；"
-            "产品侧补上广播后本用例会 XPASS，strict=True 让那天必须来摘标。"))
 def test_fit_scale_to_screen_shows_note_in_settings_panel(
         qtapp, isolated_profile, monkeypatch):
     from PySide6.QtCore import Qt
@@ -68,7 +66,12 @@ def test_fit_scale_to_screen_shows_note_in_settings_panel(
             "状态变了但设置页还是旧文案：缺「状态变更广播」。\n"
             f"  themes 里是：{note!r}\n"
             f"  设置页里是：{label.text()!r}")
-        assert not label.isHidden(), "提示有内容但控件仍隐藏"
+        assert label.parentWidget() is win.settings_panel
+        if not win.settings_panel._font_scale_note_in_layout:
+            assert label.isWindow() is False
+            assert label.isVisible() is False
+        else:
+            assert not label.isHidden(), "提示有内容但控件仍隐藏"
     finally:
         try:
             win._teardown_connection()

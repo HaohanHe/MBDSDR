@@ -66,6 +66,7 @@ import atexit
 import contextlib
 import collections
 import threading
+import uuid
 import numpy as np
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Tuple, Union
@@ -99,8 +100,7 @@ from .device_owner import (
     get_owner_state, owner_conflict_channel, owner_conflict_hints,
     owner_conflict_text, owner_conflict_untrusted, owner_label,
     owner_registry_path, owner_state_text, process_owner,
-    release_active_owner, release_hardware_owner, release_stale_owners,
-    set_process_owner,
+    release_hardware_owner, release_stale_owners, set_process_owner,
 )
 
 # 进程内"环境缺失"类告警只报一次用的键集合。
@@ -272,6 +272,23 @@ class SDRBackend:
     所有具体后端都继承此类并实现接口。
     """
 
+    # 可能持有原生/网络/线程资源的字段。管理器与 connect 前清理共用这份
+    # 清单；只看 ``_sdr``/``_hackrf`` 会漏掉 Soapy/Pluto/残留生产者。
+    _HANDLE_ATTRS = (
+        "_ring_reader", "_direct_reader", "_client", "_sdr", "_hackrf",
+        "_usrp", "_soapy", "_sock", "_streamer", "_ctx", "_ws",
+        "_rtl_tcp_proc",
+    )
+
+    @classmethod
+    def _needs_cleanup(cls, backend: "SDRBackend") -> bool:
+        """是否仍有可重试资源、未知 close 或未确认释放的 claim。"""
+        if any(getattr(backend, attr, None) is not None
+               for attr in cls._HANDLE_ATTRS):
+            return True
+        return (getattr(backend, "_hardware_close_error", None) is not None
+                or bool(getattr(backend, "_claimed_device_id", "")))
+
     # 若某个后端在 __init__ 里没有显式设采样率（status.sample_rate_hz 仍为 None），
     # connect() 时用项目统一默认值兜底（与 hal/desktop 同一常量，避免 2.048M
     # 与 2.4M 两套「默认」在各入口各说各话）。
@@ -318,8 +335,15 @@ class SDRBackend:
         # ── 跨进程占用登记：claim 在 connect（开硬件的那一处），release 在 disconnect ──
         self._claimed_device_id = ""
         self._claimed_owner = ""
+        #: 每个后端实例独立的占用代次；多个 backend 并存时不会互相释放。
+        self._claim_id = f"sdr-backend-{uuid.uuid4().hex}"
         #: 正在开硬件（连接过程内的清理性 disconnect 不提前归还占用）。
         self._opening_hardware = False
+        #: 子类原生 close 异常；非空时保留句柄与占用，禁止谎报断开成功。
+        self._hardware_close_error: Optional[BaseException] = None
+        #: 是否进入过硬件打开/连接流程。构造或测试注入的预存句柄属于本次
+        #: 待打开资源，不能在首次 connect 前误当成“上次会话残留”关闭。
+        self._connection_attempted = False
         #: 最近一次 connect 因占用被拒的原始文案（空=不是占用冲突）。
         self.last_claim_conflict = ""
         # 身份元数据：枚举 ``_discover`` 与工厂 ``build_backend_for_device``
@@ -361,7 +385,8 @@ class SDRBackend:
         key, aliases, allow_alias_match = identity
         owner = process_owner()
         ok, holder = claim_active_owner(
-            owner, key, aliases=aliases, allow_alias_match=allow_alias_match)
+            owner, key, aliases=aliases, allow_alias_match=allow_alias_match,
+            claim_id=self._claim_id)
         if not ok:
             # 「登记不可读」不是「被占用」：这种 holder 里没有持有者，只有
             # reason。标成 busy 会让用户去关别的软件，而真正要做的是修/移除
@@ -378,16 +403,28 @@ class SDRBackend:
         self._claimed_device_id, self._claimed_owner = key, owner
         return True
 
-    def _release_hardware(self) -> None:
-        """归还占用登记；没持有过则什么都不做（幂等）。"""
-        key, owner = self._claimed_device_id, self._claimed_owner
+    def _release_hardware(self) -> str:
+        """归还占用登记；失败保留 key，供下一次 disconnect/atexit 重试。
+
+        返回 released/replaced/missing/held/failed。``disconnect()`` 会把
+        ``failed`` 转成关闭异常，让桌面端保留 unknown-close 句柄；连接失败
+        清理则只记录，不覆盖更原始的硬件打开错误。
+        """
+        key, owner, claim_id = (self._claimed_device_id,
+                                self._claimed_owner, self._claim_id)
         if not key:
-            return
-        self._claimed_device_id, self._claimed_owner = "", ""
+            return "missing"
         try:
-            release_active_owner(owner, key)
-        except Exception as e:  # noqa: BLE001 - 释放失败不阻塞断开
-            logger.debug("释放设备占用登记失败(忽略): %s", e)
+            result = release_hardware_owner(
+                key, owner=owner, claim_id=claim_id)
+        except Exception as e:  # noqa: BLE001 - release_hardware_owner 已兜底
+            result = "failed"
+            logger.warning("释放设备占用登记失败（状态未确认）: %s", e)
+        if result == "failed":
+            # 不能先清空 key：下一次 disconnect 必须还能精确重试。
+            return result
+        self._claimed_device_id, self._claimed_owner = "", ""
+        return result
 
     def connect(self) -> bool:
         """统一入口：**先声明占用、再开硬件**，任何失败路径都归还占用。
@@ -396,19 +433,84 @@ class SDRBackend:
         libusb 的 ACCESS 错误会被桌面端分类表判成「权限不足」，把用户引去
         改 udev / 装 WinUSB，而真实原因是另一个进程持有设备。
         """
+        if self._hardware_close_error is not None:
+            self.status.connected = False
+            self.status.link_state = "failed"
+            self.status.error = (
+                "上一次原生设备 close 结果未知；旧句柄与占用登记仍保留，"
+                "请先断开并重试成功后再连接")
+            return False
+        if (self._connection_attempted or self._claimed_device_id) \
+                and self._needs_cleanup(self):
+            # 链路丢失后状态可能已 disconnected，但旧句柄尚未关闭。普通
+            # 重连先做一次可验证 teardown；若 close 未知，disconnect 会留下
+            # sticky error，绝不能继续 open 覆盖旧句柄。首次连接前的注入
+            # 句柄（测试/工厂适配器）尚未经历连接，不在此关闭。
+            try:
+                self.disconnect()
+            except Exception as exc:
+                self.status.connected = False
+                self.status.link_state = "failed"
+                if self._needs_cleanup(self):
+                    self.status.error = (
+                        f"重连前清理旧句柄失败，未打开新设备：{exc}；"
+                        "句柄与占用登记保留，请重试断开")
+                else:
+                    self.status.error = (
+                        f"重连前清理旧源时出错，未打开新设备：{exc}；"
+                        "请重试断开确认状态")
+                return False
+            if self._needs_cleanup(self):
+                self.status.connected = False
+                self.status.link_state = "failed"
+                self.status.error = (
+                    "重连前 disconnect 已返回，但仍有句柄或占用登记未确认释放；"
+                    "未打开新设备，请重试断开")
+                return False
         if not self._claim_hardware():
             return False
+        self._connection_attempted = True
         self._opening_hardware = True
         try:
             ok = self._open_hardware()
-        except Exception:
+        except Exception as exc:
             self._opening_hardware = False
-            self._release_hardware()
+            # 子类若尚未自行清理，这里统一补一次。只有确认没有残留句柄、
+            # close 错误和 claim 后才算清理完成；不能只看异常类型。
+            cleanup_error = None
+            if (self._needs_cleanup(self)
+                    and self._hardware_close_error is None):
+                try:
+                    self.disconnect()
+                except Exception as close_exc:
+                    cleanup_error = close_exc
+            if self._needs_cleanup(self):
+                raise RuntimeError(
+                    f"连接失败（{exc}），且清理结果未确认；"
+                    "句柄与占用登记已保留，请重试断开") from cleanup_error or exc
             raise
         self._opening_hardware = False
         if not ok:
-            # 一次失败的连接不能把这台设备锁到进程退出。
-            self._release_hardware()
+            # 清理性 disconnect 仍有“用户主动断开”的语义，会把 link_state
+            # 改成 disconnected；但 connect() 返回 False 必须保留 failed，
+            # 否则忙碌/缺驱动等真实失败会被状态栏抹成普通未连接。
+            failure_error = self.status.error
+            failure_category = self.status.error_category
+            cleanup_error = None
+            if (self._needs_cleanup(self)
+                    and self._hardware_close_error is None):
+                try:
+                    self.disconnect()
+                except Exception as close_exc:
+                    cleanup_error = close_exc
+            if self._needs_cleanup(self):
+                raise RuntimeError(
+                    "连接初始化失败，且清理结果未确认；"
+                    "句柄与占用登记已保留，请重试断开") from cleanup_error
+            self.status.connected = False
+            self.status.link_state = "failed"
+            self.status.error = failure_error
+            self.status.error_category = failure_category
         return ok
 
     def _open_hardware(self) -> bool:
@@ -439,8 +541,16 @@ class SDRBackend:
         self._receive_chain = None
         # 归还跨进程占用登记（只有 connect 成功才持有）。连接过程中的清理性
         # disconnect 不在这里抢着归还——那个占用属于正在进行的 connect。
-        if not self._opening_hardware:
-            self._release_hardware()
+        close_error = self._hardware_close_error
+        if close_error is not None:
+            raise RuntimeError(
+                "原生设备 close 结果未知；句柄与占用登记已保留，请重试断开"
+            ) from close_error
+        if not self._opening_hardware \
+                and self._release_hardware() == "failed":
+            raise RuntimeError(
+                "设备接收链已停止，但跨进程占用登记尚未确认释放；"
+                "请重试断开或检查登记表写权限")
 
     def set_frequency(self, freq_hz: float) -> bool:
         """设置中心频率。失败时回滚 status，不留"已设置"假状态。"""
@@ -2329,13 +2439,8 @@ class RTLSDRBackend(SDRBackend):
     def _open_hardware(self) -> bool:
         # 占用判据在基类 ``connect()`` 里、先于本方法执行（见
         # ``SDRBackend.connect``）；这里只管真正打开硬件。
-        # 重连/热插拔前先干净释放旧句柄与旧生产者线程：绝不带着已失效的
-        # usb 句柄去 open 新设备（否则会出现"重插后连上但收不到数据"的假状态）。
-        if self._ring_reader is not None or self._sdr is not None:
-            try:
-                self.disconnect()
-            except Exception as _e:
-                logger.debug("重连前释放旧句柄失败(忽略): %s", _e)
+        # 基类 connect() 已在每次 open 前验证并清理旧句柄；这里不再重复
+        # disconnect，避免第二次关闭把 sticky close 状态或新句柄搅乱。
         try:
             if self._host is not None:
                 # rtl_tcp 网络模式统一走本仓库自研、MIT、无 GPL 的 RtlTcpClient
@@ -2519,12 +2624,24 @@ class RTLSDRBackend(SDRBackend):
             )
             # 诚实释放：连接流程中任何一步失败都可能已经 open 了设备/拉了 rtl_tcp
             # 子进程。不清理会留下野句柄，导致"重新插入后仍显示被占用"。
+            # 但 disconnect 的语义是“用户主动断开”，会把 link_state 改成
+            # disconnected；连接失败必须保留 failed 与上面的真实错误。
+            failure_error = self.status.error
+            failure_category = self.status.error_category
             try:
                 self.disconnect()
             except Exception as _ce:
-                logger.debug("连接失败后释放句柄出错(忽略): %s", _ce)
+                # 只有原生 close 未知必须继续上抛；登记写盘失败已由 pending
+                # claim 精确保留，不能用普通 False 把它伪装成清理完成。
+                if self._hardware_close_error is not None:
+                    self.status.connected = False
+                    self.status.link_state = "failed"
+                    raise
+                logger.debug("连接失败后清理接收链出错: %s", _ce)
             self.status.connected = False
             self.status.link_state = "failed"
+            self.status.error = failure_error
+            self.status.error_category = failure_category
             return False
 
     # ── 生产者读设备：把底层故障如实翻译成链路状态 ──────────────────────
@@ -2624,46 +2741,85 @@ class RTLSDRBackend(SDRBackend):
     def disconnect(self):
         # 对照 SDR++ main.cpp:332-342 stop()：先停生产者线程（置标志+notify+join），
         # 再关设备（close 会解除生产者阻塞在 read_samples 上的等待）。
+        # 每次重试重新收集错误；任何一项未确认都不得被后续另一项成功覆盖。
+        self._hardware_close_error = None
         if self._ring_reader is not None:
             try:
                 self._ring_reader.stop()
-            except Exception:
-                pass
-            self._ring_reader = None
+            except Exception as exc:
+                self._hardware_close_error = exc
+                logger.warning("RTL 接收生产者停止异常，保留引用: %s", exc)
+            ring_thread = getattr(self._ring_reader, "_thread", None)
+            if ring_thread is None or not ring_thread.is_alive():
+                self._ring_reader = None
+            else:
+                logger.warning("RTL 生产者线程仍存活，保留引用与占用以便重试")
+                if self._hardware_close_error is None:
+                    self._hardware_close_error = RuntimeError(
+                        "RTL 生产者线程在停止等待后仍未退出")
         # 有界兜底读的常驻工作线程：断链时让它处理完在途请求后自行退出；
         # 下一次 connect 重建，避免旧句柄卡死的读拖住新会话。
         if self._direct_reader is not None:
             try:
                 self._direct_reader.close()
-            except Exception:
-                pass
-            self._direct_reader = None
-        if self._sdr:
+                direct_thread = getattr(self._direct_reader, "_thread", None)
+                if direct_thread is not None:
+                    # 队列退出标记通常立刻生效；给一个短窗口，避免把毫秒级
+                    # 的正常退出误报成残留。驱动读真卡死时不会无限等待。
+                    direct_thread.join(timeout=0.2)
+            except Exception as exc:
+                if self._hardware_close_error is None:
+                    self._hardware_close_error = exc
+            if getattr(self._direct_reader, "is_alive", False):
+                if self._hardware_close_error is None:
+                    self._hardware_close_error = RuntimeError(
+                        "RTL 有界读线程仍阻塞在驱动调用中")
+            else:
+                self._direct_reader = None
+        if self._sdr is not None:
             try:
                 self._sdr.close()
             except Exception as e:
-                # 关不掉 = USB 设备可能仍被本进程占用（与下面 rtl_tcp 同一后果：
-                # 棒子锁死、别的程序枚举不到）。直接把句柄置 None 会把这个事实
-                # 抹掉，下次 connect 只看到「设备不存在」，查不到真因。
+                # 关不掉 = USB 设备可能仍被本进程占用。保留句柄与 claim，
+                # 由基类在停止接收链后抛出关闭未知，供上层重试。
                 logger.warning("关闭 RTL-SDR 句柄失败（USB 设备可能仍被占用）: %s", e)
-            self._sdr = None
+                self._hardware_close_error = e
+            else:
+                self._sdr = None
         # 回收自动拉起的 rtl_tcp。rtl_tcp 是单客户端且独占 USB 设备，
         # 留着会把棒子锁死——其它程序（含本应用下次枚举）都再也看不到设备。
         if self._rtl_tcp_proc is not None:
+            proc = self._rtl_tcp_proc
+            wait_confirmed = False
             try:
-                self._rtl_tcp_proc.terminate()
-            except Exception:
-                pass
-            try:
-                self._rtl_tcp_proc.wait(timeout=3)
+                poll = getattr(proc, "poll", None)
+                if poll is None or poll() is None:
+                    proc.terminate()
+                proc.wait(timeout=3)
+                wait_confirmed = True
             except Exception:
                 try:
-                    self._rtl_tcp_proc.kill()
+                    proc.kill()
+                    proc.wait(timeout=1)
+                    wait_confirmed = True
+                except Exception as exc:
+                    if self._hardware_close_error is None:
+                        self._hardware_close_error = exc
+            if wait_confirmed:
+                still_running = False
+            else:
+                try:
+                    still_running = proc.poll() is None
                 except Exception:
-                    pass
-            self._rtl_tcp_proc = None
-            # 恢复成"本地 USB"语义：下次 connect 重新走直连→兜底判定
-            self._host, self._port = None, 1234
+                    still_running = True
+            if still_running:
+                if self._hardware_close_error is None:
+                    self._hardware_close_error = RuntimeError(
+                        "自动拉起的 rtl_tcp 进程仍未退出，可能继续占用 RTL-SDR")
+            else:
+                self._rtl_tcp_proc = None
+                # 恢复成"本地 USB"语义：下次 connect 重新走直连→兜底判定
+                self._host, self._port = None, 1234
         # 清掉"最后一次数据"时间戳，避免断开后 last_data_age_s 继续虚长
         self._last_ring_data_time = None
         self.status.buffer_fill = 0
@@ -3460,8 +3616,14 @@ class HackRFBackend(SDRBackend):
         if self._hackrf is not None:
             try:
                 self._hackrf.disconnect()
-            except Exception:
-                pass
+            except Exception as exc:
+                # 底层 close 未确认时不能丢弃包装对象，否则外层 disconnect
+                # 看不到旧句柄，基类还会继续释放 claim。
+                self._hardware_close_error = exc
+                self.status.error = (
+                    f"{self.status.error}；且 HackRF close 结果未知，"
+                    "句柄与占用登记已保留，请重试断开")
+                raise
             self._hackrf = None
         return False
 
@@ -3493,12 +3655,15 @@ class HackRFBackend(SDRBackend):
 
     def disconnect(self):
         self._rx_started = False
-        if self._hackrf:
+        if self._hackrf is not None:
             try:
                 self._hackrf.disconnect()
             except Exception as e:
-                logger.debug("HackRF 关闭失败(忽略): %s", e)
-            self._hackrf = None
+                logger.warning("HackRF 关闭结果未知，保留句柄与占用: %s", e)
+                self._hardware_close_error = e
+            else:
+                self._hackrf = None
+                self._hardware_close_error = None
         super().disconnect()
 
     def _apply_frequency(self, freq_hz: float) -> bool:
@@ -4051,8 +4216,11 @@ class SoapySDRBackend(SDRBackend):
         try:
             # 来源: Device.hpp:267 setupStream(direction, format, channels)
             self._stream = self._sdr.setupStream(self._rx, self._STREAM_FORMAT, [self._chan])
-            # 来源: Device.hpp:339 附近 activateStream —— 必须先 activate 才能 readStream
-            self._sdr.activateStream(self._stream)
+            # 来源: Device.hpp activateStream —— 0 为成功，负数为驱动错误码；
+            # 不能忽略返回码把未启动的流报成已连接。
+            rc = self._sdr.activateStream(self._stream)
+            if rc != 0:
+                raise RuntimeError(f"activateStream 返回错误码 {rc}")
         except Exception as e:
             self.status.error = f"SoapySDR 建立接收流失败: {e}"
             logger.error(self.status.error)
@@ -4071,21 +4239,41 @@ class SoapySDRBackend(SDRBackend):
         return True
 
     def disconnect(self):
+        self._hardware_close_error = None
+        close_error: Optional[BaseException] = None
         if self._sdr is not None:
-            try:
-                if self._stream is not None:
-                    # 来源: Device.hpp:267 附近 deactivateStream/closeStream
-                    self._sdr.deactivateStream(self._stream)
+            if self._stream is not None:
+                try:
+                    rc = self._sdr.deactivateStream(self._stream)
+                    if rc != 0:
+                        logger.warning(
+                            "SoapySDR deactivateStream 返回非零码 %s；继续 closeStream",
+                            rc)
+                except Exception as e:
+                    # deactivate 失败不等于 closeStream 失败；继续真正关闭流，
+                    # 最终以 closeStream 结果决定是否保留句柄与 claim。
+                    logger.warning("SoapySDR deactivateStream 失败: %s", e)
+                try:
                     self._sdr.closeStream(self._stream)
-            except Exception as e:
-                logger.debug(f"关闭流时忽略错误: {e}")
-            self._stream = None
-            try:
-                del self._sdr  # Python 端释放 Device（对应 C++ delete）
-            except Exception:
-                pass
-            self._sdr = None
-        self._num_tx_channels = None  # 断开后不再持有驱动上报值（回到未知）
+                except Exception as e:
+                    logger.warning(
+                        "SoapySDR closeStream 结果未知，保留设备/流句柄与占用: %s", e)
+                    close_error = e
+            if close_error is None:
+                try:
+                    del self._sdr  # Python 端释放 Device（对应 C++ delete）
+                except Exception as e:
+                    logger.warning(
+                        "SoapySDR Device 释放结果未知，保留句柄与占用: %s", e)
+                    close_error = e
+            if close_error is None:
+                self._stream = None
+                self._sdr = None
+                self._hardware_close_error = None
+            else:
+                self._hardware_close_error = close_error
+        if close_error is None:
+            self._num_tx_channels = None  # 断开后不再持有驱动上报值（回到未知）
         super().disconnect()
 
     # ------------------------------------------------------------------
@@ -6093,27 +6281,49 @@ class SDRBackendManager:
         except Exception as e:  # noqa: BLE001 - 持久化失败不影响本次连接
             logger.debug("写入上次设备记录失败（忽略）: %s", e)
 
-    _HANDLE_ATTRS = ("_ring_reader", "_client", "_sdr", "_hackrf", "_usrp",
-                     "_soapy", "_sock", "_streamer")
+    _HANDLE_ATTRS = SDRBackend._HANDLE_ATTRS
+
+    @classmethod
+    def _backend_needs_cleanup(cls, backend: SDRBackend) -> bool:
+        """是否仍保留可重试的原生句柄、未知 close 或占用凭证。"""
+        return SDRBackend._needs_cleanup(backend)
 
     def _release_backend(self, backend: SDRBackend) -> bool:
-        """断开并验证句柄/线程确实释放；残留则拒绝完成切换。"""
+        """断开并验证句柄/线程/占用确实释放；残留则拒绝完成切换。"""
         had_ring = getattr(backend, "_ring_reader", None) is not None
         backend.disconnect()
         rr = getattr(backend, "_ring_reader", None)
         if rr is not None:
             try:
                 rr.stop()
-            except Exception:
-                pass
+            except Exception as exc:
+                if getattr(backend, "_hardware_close_error", None) is None:
+                    backend._hardware_close_error = exc
+            ring_thread = getattr(rr, "_thread", None)
+            if ring_thread is None or not ring_thread.is_alive():
+                backend._ring_reader = None
+        direct = getattr(backend, "_direct_reader", None)
+        if direct is not None:
             try:
-                setattr(backend, "_ring_reader", None)
-            except Exception:
-                pass
+                direct.close()
+            except Exception as exc:
+                if getattr(backend, "_hardware_close_error", None) is None:
+                    backend._hardware_close_error = exc
+            direct_thread = getattr(direct, "_thread", None)
+            if direct_thread is not None and direct_thread.is_alive():
+                direct_thread.join(timeout=0.2)
+            if not getattr(direct, "is_alive", False):
+                backend._direct_reader = None
         for attr in self._HANDLE_ATTRS:
             if getattr(backend, attr, None) is not None:
                 logger.warning(f"切换中止：旧源句柄 {attr} 未释放")
                 return False
+        if getattr(backend, "_hardware_close_error", None) is not None:
+            logger.warning("切换中止：旧源原生 close 结果仍未知")
+            return False
+        if getattr(backend, "_claimed_device_id", ""):
+            logger.warning("切换中止：旧源占用登记尚未确认释放")
+            return False
         if had_ring:
             alive = [t for t in threading.enumerate()
                      if t.name == "mbdsdr-ring-producer" and t.is_alive()]
@@ -6147,17 +6357,41 @@ class SDRBackendManager:
                         released = False
                         detail = f"{type(e).__name__}: {e}"
                     if not released:
-                        self.active_backend = None
+                        # 不能丢掉 old：它可能仍持有 USB 句柄或 claim。保留
+                        # 为待清理活跃源，后续 disconnect()/switch_device()
+                        # 必须先再次尝试释放，绝不能绕过它打开第三个设备。
+                        self.active_backend = old
                         self.last_conflict = (f"旧源 {old.device.device_id} "
                                               f"未完全释放，已中止切换 {detail}".rstrip())
                         return False
                     self.active_backend = None
-                if not backend.connect():
+                try:
+                    connected = backend.connect()
+                except Exception as exc:
+                    # 打开失败后的清理也可能失败并抛出 close/claim 未知。
+                    # 不能让异常绕过下面的引用保留，否则唯一句柄会失联。
+                    if self._backend_needs_cleanup(backend):
+                        self.active_backend = backend
+                    else:
+                        self.active_backend = None
+                    self.last_conflict = (
+                        f"激活 {backend.device.device_id} 异常: "
+                        f"{type(exc).__name__}: {exc}")
+                    self.last_connect_notice = self.last_conflict
+                    logger.warning(self.last_conflict)
+                    return False
+                if not connected:
                     # 占用判据在下移到 ``SDRBackend.connect()`` 之后：被别的
                     # 进程持有时这里拿到的是那条「谁占着、怎么办」的原文，
                     # 必须原样交给工具层，不能包成泛化的「激活失败」。
                     conflict = getattr(backend, "last_claim_conflict", "")
-                    self.active_backend = None
+                    # 若失败后仍有原生句柄/claim 待清理，必须保留活跃引用，
+                    # 让管理器 disconnect() 能再次触达该后端；直接置 None
+                    # 会把唯一的清理入口丢掉。
+                    if self._backend_needs_cleanup(backend):
+                        self.active_backend = backend
+                    else:
+                        self.active_backend = None
                     if conflict:
                         self.last_conflict = conflict
                         self.last_connect_notice = conflict
@@ -6186,13 +6420,28 @@ class SDRBackendManager:
         """断开当前设备，并验证句柄/线程释放。"""
         with self._switch_lock:
             old = self.active_backend
-            if old is not None:
-                did = old.device.device_id
-                if not self._release_backend(old):
-                    # 句柄未释放 = 设备可能还开着：保留占用登记，别让别人接手。
-                    self.last_conflict = f"旧源 {did} 未完全释放"
-                # 释放成功时占用由 backend.disconnect() 自己归还（唯一一处）。
+            if old is None:
+                self.last_conflict = ""
+                return True
+            did = old.device.device_id
+            detail = ""
+            try:
+                released = self._release_backend(old)
+            except Exception as exc:
+                released = False
+                detail = f"{type(exc).__name__}: {exc}"
+            if not released:
+                # 保留唯一清理入口；后续 disconnect() 必须能再次触达 old。
+                self.active_backend = old
+                self.last_conflict = (
+                    f"旧源 {did} 未完全释放，占用与句柄保留，请重试断开 {detail}"
+                ).rstrip()
+                logger.warning(self.last_conflict)
+                return False
+            # 释放成功时占用由 backend.disconnect() 自己归还（唯一一处）。
             self.active_backend = None
+            self.last_conflict = ""
+            return True
 
     def switch_device(self, device_id: str) -> bool:
         """切换到另一个设备（单活跃、释放旧源、冲突明确报错）。"""
@@ -6230,16 +6479,33 @@ class SDRBackendManager:
         be = FileIQBackend(path, sample_rate, center_freq, loop, fmt)
         if not be.connect():
             return None
-        if self.active_backend and self.active_backend is not be:
+        with self._switch_lock:
             old = self.active_backend
-            try:
-                old.disconnect()
-            except Exception:
-                pass
+            if old is not None and old is not be:
+                detail = ""
+                try:
+                    released = self._release_backend(old)
+                except Exception as exc:
+                    released = False
+                    detail = f"{type(exc).__name__}: {exc}"
+                if not released:
+                    # 文件源可以丢弃，旧硬件的清理入口不能丢。
+                    self.active_backend = old
+                    self.last_conflict = (
+                        f"旧源 {old.device.device_id} 未完全释放，"
+                        f"已取消切换到 IQ 文件 {path} {detail}".rstrip())
+                    try:
+                        be.disconnect()
+                    except Exception:
+                        pass
+                    return None
+                self.active_backend = None
             # 硬件占用由 old.disconnect() 自己归还（IQ 文件不是硬件，不登记）。
-        self.backends[be.device.device_id] = be
-        self.active_backend = be
-        return be
+            self.backends[be.device.device_id] = be
+            self.active_backend = be
+            self.last_conflict = ""
+            self.switch_generation += 1
+            return be
 
     def get_status(self) -> Optional[SDRStatus]:
         if self.active_backend:

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
 import socket
 import sys
@@ -36,6 +37,8 @@ from mbdsdr_ai.device_gateway import (  # noqa: E402
     build_desktop_status_provider,
     build_station_panorama_provider, build_station_passes_provider,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def local_private_ips() -> List[str]:
@@ -85,13 +88,14 @@ class DeviceGatewayDialog(QDialog):
         #: 停机只停监听，不抹掉未到期租约；远端 rtl_tcp 会话可能仍在。
         self._sdr_leases = SdrLeaseRegistry()
         self._gateway: Optional[DeviceGateway] = None
+        self._stop_error = ""
         self.setWindowTitle("多设备网关（手机/头显配对）")
         self.resize(640, 460)
         self._build_ui(port, hosts)
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self._refresh_roster)
-        self._timer.start()
+        # 空闲时没有名册可刷新；启动网关后再开表，停止成功立即停表。
         self._refresh_state()
 
     # ------------------------------------------------------------------
@@ -348,6 +352,7 @@ class DeviceGatewayDialog(QDialog):
             self.status.setText(f"启动失败：{exc}")
             return
         self._gateway = gw
+        self._timer.start()
         self._passes_enabled = passes_provider is not None
         self.port_spin.setValue(gw.port)
         self.url_label.setText(f"服务地址：{url}")
@@ -441,19 +446,38 @@ class DeviceGatewayDialog(QDialog):
         """停机后仍返回未到期租约，供桌面连接仲裁 fail-closed。"""
         return self._sdr_leases.status()
 
-    def stop_gateway(self) -> None:
+    def stop_gateway(self) -> bool:
+        """停止网关；失败保留句柄并返回 False，绝不谎报已停止。"""
         gw = self._gateway
+        if gw is None:
+            return True
+        try:
+            stopped = gw.stop()
+        except Exception as exc:
+            logger.exception("多设备网关停止失败，服务可能仍在运行")
+            stopped = False
+            detail = f"{type(exc).__name__}: {exc}"
+        else:
+            detail = "服务线程尚未退出"
+        if stopped is False:  # None 仅兼容旧式无返回值 stop()
+            self._stop_error = detail
+            self._refresh_state()
+            self._show_stop_error()
+            return False
+        self._stop_error = ""
+        self._timer.stop()
         with self._sdr_arbitration_lock:
             self._gateway = None
             self._station_missing = False
             self._passes_enabled = False
-        if gw is not None:
-            try:
-                gw.stop()
-            except Exception:
-                pass
         self._refresh_state()
         self.status.setText("网关已停止。")
+        return True
+
+    def _show_stop_error(self) -> None:
+        self.status.setText(
+            f"停止未完成：{self._stop_error}；"
+            "服务可能仍在运行，请重试停止或检查监听端口。")
 
     def rotate_code(self) -> None:
         if self._gateway is None:
@@ -507,6 +531,8 @@ class DeviceGatewayDialog(QDialog):
             self.status.setText(
                 f"已配对 {len(devices)} 台；暂无位姿上报。"
                 + passes_note + sdr_note)
+        if self._stop_error:
+            self._show_stop_error()
 
     def _update_poses_label(self, poses) -> None:
         """逐设备位姿如实列出；目镜识别跟在行尾，不并入粗指向。
@@ -616,9 +642,12 @@ class DeviceGatewayDialog(QDialog):
 
     # ------------------------------------------------------------------
     def closeEvent(self, event) -> None:  # noqa: N802
-        self.stop_gateway()
-        super().closeEvent(event)
+        if self.stop_gateway():
+            super().closeEvent(event)
+        else:
+            # 服务可能仍在监听；把对话框留在屏幕上，让用户看到原因并重试。
+            event.ignore()
 
     def reject(self) -> None:
-        self.stop_gateway()
-        super().reject()
+        if self.stop_gateway():
+            super().reject()

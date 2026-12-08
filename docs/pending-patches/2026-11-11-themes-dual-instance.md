@@ -5,6 +5,9 @@
 > `docs/known-red-register.md` 与 checklist。
 
 日期：2026-11-11（2026-11-12 补记入仓与归属）
+现状（2026-12-05）：字号提示已增加 `font_scale_signals().changed` 广播，设置页
+在标签创建后订阅；`tests/test_font_scale_note_contract.py` 的 strict xfail 已摘除。
+本文以下“未改产品/仍缺广播”的表述均为当时快照，不是当前状态。
 状态：**只出单 + 只加测试，未改任何产品文件**（`desktop/themes.py` 一步未碰）
 复现脚本：`D:\mbdsdr\output\tmp\repro_dual_themes_orders.py`、`verify_alias_patch.py`、
 `probe_desktop_keys.py`、`test_prefix_order_repro.py`

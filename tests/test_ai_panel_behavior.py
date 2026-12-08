@@ -457,6 +457,44 @@ class TestAiFinishedSemantics:
         assert emitted == [], "参数坏了仍向硬件转发了: %r" % emitted
         assert "未执行工具 sdr_set_frequency" in _view_text(panel)
 
+    def test_bad_arguments_are_not_recorded_as_empty_audit_call(
+            self, panel, monkeypatch):
+        """已有工具结果也不能把坏参数改写成 {} 写进编排/Hooks 审计。"""
+        recorded = []
+
+        class _Bridge:
+            def record_external_call(self, name, args, result):
+                recorded.append((name, args, result))
+
+        monkeypatch.setattr(panel, "_bridge_obj", lambda: _Bridge())
+        result = _chat_result('{"ok": false}', success=False,
+                              error="invalid_json_arguments")
+        panel._on_ai_finished({
+            "content": "", "latency_ms": 0, "compacted": False,
+            "tool_calls": [{"name": "sdr_set_frequency",
+                            "arguments": "{not json"}],
+            "tool_results": [result],
+        })
+        assert recorded == [], "解析失败的参数不得作为空对象进入审计"
+        assert "未登记为一次有效工具调用" in _view_text(panel)
+
+    def test_valid_arguments_are_recorded_verbatim(self, panel, monkeypatch):
+        recorded = []
+
+        class _Bridge:
+            def record_external_call(self, name, args, result):
+                recorded.append((name, args))
+
+        monkeypatch.setattr(panel, "_bridge_obj", lambda: _Bridge())
+        result = _chat_result('{"ok": true}')
+        panel._on_ai_finished({
+            "content": "", "latency_ms": 0, "compacted": False,
+            "tool_calls": [{"name": "sdr_set_frequency",
+                            "arguments": '{"freq_mhz": 145.8}'}],
+            "tool_results": [result],
+        })
+        assert recorded == [("sdr_set_frequency", {"freq_mhz": 145.8})]
+
     def test_streaming_content_is_not_duplicated(self, panel):
         panel._on_stream_delta("正在调谐…")
         panel._on_ai_finished({"content": "正在调谐…", "tool_calls": [],

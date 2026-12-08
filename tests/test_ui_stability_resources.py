@@ -24,23 +24,44 @@
 运行:
     QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_ui_stability_resources.py -v
 """
+import ast
 import os
 import sys
 import threading
+import traceback
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+import shiboken6  # noqa: E402
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtCore import QEvent, QTimer, QThread  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QTabWidget  # noqa: E402
 
 NAN = float("nan")
 INF = float("inf")
+
+
+class _ExcCapture:
+    """捕获 Qt 槽经 sys.excepthook 报告的异常。"""
+
+    def __init__(self):
+        self.messages = []
+        self._old = None
+
+    def __enter__(self):
+        self._old = sys.excepthook
+        sys.excepthook = lambda t, v, tb: self.messages.append(
+            "".join(traceback.format_exception(t, v, tb)))
+        return self
+
+    def __exit__(self, *exc_info):
+        sys.excepthook = self._old
+        return False
 
 
 @pytest.fixture(scope="module")
@@ -107,7 +128,16 @@ class TestCloseStopsTimers:
         热插拔枚举（会周期性枚举真实 USB 硬件）、spectrum/rf_sky_view 重绘钟。
         """
         live = _live_timers(mw_closed)
-        assert not live, f"关窗后仍有 {len(live)} 个活动定时器: {live}"
+        details = []
+        for timer in live:
+            parent = timer.parent()
+            details.append({
+                "object": timer.objectName(),
+                "interval_ms": timer.interval(),
+                "parent": type(parent).__name__ if parent is not None else None,
+                "parent_name": parent.objectName() if parent is not None else "",
+            })
+        assert not live, f"关窗后仍有 {len(live)} 个活动定时器: {details}"
 
     def test_no_running_qthread_in_window_subtree(self, mw_closed):
         """构造期不启动后台线程；关窗后也不留 running 的 QThread。
@@ -136,6 +166,101 @@ class TestCloseStopsTimers:
         _pump(qapp, 500)   # 远超 200ms：修复前这里会打进已关窗口
         assert mw_closed.statusBar().currentMessage() == "", \
             "关窗后仍有延迟启动回调往状态栏写消息"
+
+    def test_sky_strip_deferred_callback_skips_destroyed_tab(
+            self, qapp, isolated_profile, monkeypatch):
+        """构造后立即销毁页签，排队 singleShot 不得访问已删 C++ 对象。"""
+        import main_window as mw_module
+        original_single_shot = QTimer.singleShot
+        captured = []
+
+        def capture_zero_callbacks(delay, callback, *args):
+            if delay == 0 and callable(callback):
+                captured.append(callback)
+                return
+            return original_single_shot(delay, callback, *args)
+
+        monkeypatch.setattr(mw_module.QTimer, "singleShot",
+                            staticmethod(capture_zero_callbacks))
+        window = mw_module.MainWindow()
+        tabs = window.findChildren(QTabWidget)
+        left_tab = next(
+            tab for tab in tabs
+            if tab.count() and tab.tabText(0) == "星象仪模式")
+        callback = next(
+            cb for cb in captured
+            if "left_tab" in getattr(cb.__code__, "co_freevars", ()))
+        monkeypatch.setattr(window, "_release_runtime_resources", lambda: True)
+        monkeypatch.setattr(window, "_stop_satellite_tracking", lambda: None)
+        try:
+            left_tab.deleteLater()
+            qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+            assert not shiboken6.isValid(left_tab)
+            callback()  # 未保护时在 left_tab.currentIndex() 处抛 RuntimeError
+        finally:
+            window.close()
+            window.deleteLater()
+            qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_compat_widgets_have_window_parent(self, qapp, isolated_profile):
+        """不再加入布局的兼容控件也必须由主窗拥有，不得成为无主顶层残件。"""
+        import main_window as mw_module
+
+        window = mw_module.MainWindow()
+        attrs = ("theme_combo", "lang_combo", "layout_combo",
+                 "layout_save_btn", "layout_delete_btn", "callsign_edit")
+        widgets = {name: getattr(window, name) for name in attrs}
+        try:
+            for name, widget in widgets.items():
+                assert widget.parent() is window, (
+                    f"{name} 未挂到主窗；主窗 C++ 析构后它会成为无主顶层控件")
+            window._release_runtime_resources()
+            window.close()
+            window.deleteLater()
+            qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+            assert not shiboken6.isValid(window)
+            leaked = [name for name, widget in widgets.items()
+                      if shiboken6.isValid(widget)]
+            assert leaked == [], f"主窗删除后仍有无主兼容控件: {leaked}"
+        finally:
+            if shiboken6.isValid(window):
+                window._release_runtime_resources()
+                window.close()
+                window.deleteLater()
+                qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_main_window_right_mode_shot_cancelled_when_deleted(
+            self, qapp, isolated_profile):
+        """无 receiver 的 bound-method singleShot 会打到 C++ 死对象。"""
+        import main_window as mw_module
+
+        with _ExcCapture() as cap:
+            window = mw_module.MainWindow()
+            qapp.processEvents()
+            window._schedule_right_column_mode_update()
+            shiboken6.delete(window)
+            qapp.processEvents()
+        assert cap.messages == [], (
+            "主窗销毁后右栏延迟更新仍被回调：\n" + "\n".join(cap.messages))
+
+    def test_main_window_bound_self_shots_have_explicit_receiver(self):
+        """主窗 self 延迟槽必须随 C++ receiver 销毁而由 Qt 取消。"""
+        path = os.path.join(_ROOT, "desktop", "main_window.py")
+        tree = ast.parse(open(path, encoding="utf-8").read(), path)
+        unsafe = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if not (isinstance(func, ast.Attribute)
+                    and func.attr == "singleShot" and len(node.args) == 2):
+                continue
+            callback = node.args[1]
+            if (isinstance(callback, ast.Attribute)
+                    and isinstance(callback.value, ast.Name)
+                    and callback.value.id == "self"):
+                unsafe.append(f"{path}:{node.lineno}")
+        assert unsafe == [], "缺少 receiver 的主窗 singleShot：\n" + "\n".join(unsafe)
 
     def test_disconnect_does_not_stop_window_timers(self, mw):
         """反向钉扎：_disconnect 只断 SDR，窗口还开着，定时器必须继续跑。

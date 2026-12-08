@@ -204,6 +204,35 @@ def test_reader_returning_none_is_honest_empty(qapp):
     assert not pipe._reader.isRunning()
 
 
+def test_immediate_drop_after_shutdown_is_held_until_gui_release(qapp):
+    """调用方立刻 del 也不能让后台 reaper 析构仍在 join 的 QObject。"""
+    import gc
+    import weakref
+
+    from PySide6.QtWidgets import QApplication
+
+    import receive_pipeline as rp
+
+    pipe, *_ = _build(qapp)
+    pipe.start()
+    ref = weakref.ref(pipe)
+    pipe.shutdown()
+    assert pipe in rp._RETIRED_PIPELINES
+    assert pipe.wait_for_shutdown(4000)
+    del pipe
+    gc.collect()
+    # 集合仍持有；只有 GUI 事件循环执行释放槽后才允许死亡。
+    assert ref() is not None
+    deadline = time.monotonic() + 1.0
+    while ref() is not None and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    QApplication.processEvents()
+    gc.collect()
+    assert ref() is None
+    assert not rp._RETIRED_PIPELINES
+
+
 def test_double_start_is_idempotent(qapp):
     from PySide6.QtWidgets import QApplication
     pipe, *_ = _build(qapp)

@@ -2205,6 +2205,9 @@ class ToolCallGate:
 # ======================================================================
 # MCPToolSet
 # ======================================================================
+_ARGUMENTS_UNSET = object()
+
+
 class MCPToolSet(ToolCallGate):
     """把 SDRController 方法暴露成 MCP 工具集。
 
@@ -2313,7 +2316,7 @@ class MCPToolSet(ToolCallGate):
             return {"domains": cards}, None
         return {"tools": cards}, None
 
-    def call_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> Any:
+    def call_tool(self, name: str, arguments: Any = _ARGUMENTS_UNSET) -> Any:
         """按名调用工具。无后端时安全降级，绝不抛异常。
 
         安全路径（继承自 :class:`ToolCallGate`，与旧壳共用）：PreToolUse
@@ -2330,7 +2333,15 @@ class MCPToolSet(ToolCallGate):
             return {"error": "unknown_tool", "tool": name,
                     "outcome": "error",
                     "suggestion": "用 tools/list 查看可用工具。"}
-        args = dict(arguments or {})
+        if arguments is _ARGUMENTS_UNSET:
+            args = {}
+        elif not isinstance(arguments, dict):
+            return {"error": "invalid_arguments_type", "tool": name,
+                    "outcome": "error",
+                    "actual": type(arguments).__name__,
+                    "suggestion": "arguments 必须是 JSON 对象；无参数时传 {}。"}
+        else:
+            args = dict(arguments)
         rejection, session_cached = self.check(
             name, args, is_write=bool(tool.get("write")),
             domain=_TOOL_DOMAIN.get(name, ""))
@@ -2403,7 +2414,9 @@ class MCPToolSet(ToolCallGate):
             return ok(result)
         if method == "tools/call":
             name = params.get("name")
-            arguments = params.get("arguments") or {}
+            # 缺省 arguments 才等同于空对象；null/false/[] 必须在 call_tool
+            # 的类型门被拒，不能用 `or {}` 伪造成合法的无参调用。
+            arguments = params.get("arguments", {})
             result = self.call_tool(name, arguments)
             # MCP 约定：结果包在 content 文本里
             text = json.dumps(result, ensure_ascii=False, default=str)

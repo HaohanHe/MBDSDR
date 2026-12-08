@@ -905,7 +905,10 @@ class ToolRegistry:
         - 输出过大截断
         """
         start_time = time.time()
-        args = args or {}
+        # 只有显式 None 表示无参数；False/[]/"" 是错误的参数形态，不能借
+        # `or {}` 冒充空对象并执行无必填参数的工具。
+        if args is None:
+            args = {}
 
         # 工具名自动解析：兼容短名（spectrum_analyze）和全名（sdr_spectrum_analyze）
         # 工作流定义里用的是短名，这里自动映射到工具注册表的全名
@@ -1243,12 +1246,25 @@ class ToolRegistry:
         fn = tool_call.get("function", {})
         name = fn.get("name", "")
         args_str = fn.get("arguments", "{}")
+        if not isinstance(args_str, (dict, str, bytes, bytearray)):
+            result = ToolResult(
+                success=False,
+                content=user_message(
+                    "invalid_arguments_type", tool=name,
+                    actual=type(args_str).__name__),
+                tool_name=name,
+                args={},
+                error="invalid_arguments_type",
+                next_step=error_suggestion("invalid_arguments_type"),
+            )
+            self._log_call(result)
+            return result
         if isinstance(args_str, dict):
             args = args_str
         else:
             try:
                 args = json.loads(args_str)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 # 尝试修复（只有整段能解析成对象才算修复成功）
                 try:
                     fixed = (str(args_str).replace("'", '"')
@@ -1271,6 +1287,19 @@ class ToolRegistry:
                     )
                     self._log_call(result)
                     return result
+            if not isinstance(args, dict):
+                result = ToolResult(
+                    success=False,
+                    content=user_message(
+                        "invalid_arguments_type", tool=name,
+                        actual=type(args).__name__),
+                    tool_name=name,
+                    args={},
+                    error="invalid_arguments_type",
+                    next_step=error_suggestion("invalid_arguments_type"),
+                )
+                self._log_call(result)
+                return result
 
         # ── 模型通道分级门（Task 35：写工具全量分级）──────────────
         # 单一事实源是 ``WRITE_TOOL_GRADES``（未登记 = hard_gate，fail-closed）；

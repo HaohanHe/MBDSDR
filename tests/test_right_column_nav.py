@@ -11,10 +11,8 @@
    目标比视口高时把标题压到视口底边（y=529/562）。
 2. **菜单条数与目标一致**：现有菜单项触发后，落点节的标题必须等于菜单项
    文本（不允许「点了 A 跳到 B」）。
-3. **菜单覆盖 19/19**：这条目前是 **xfail(strict)**——W31 未落库，菜单只有
-   后 13 节，前 6 节（控制/状态/AI 智能体/卫星跟踪/模块/气象云图）
-   是 ``right_nav`` 创建之前注册的，没有对应菜单项。W31 落地后本用例会
-   XPASS→红，强制把 xfail 拆掉，别让缺口静默留着。
+3. **菜单覆盖 19/19**：菜单创建时按现有节全量同步，此后新增节也自动追加；
+   动作用面板控件实时定位，布局重排后不会按过期索引跳错。
 
 反证（实测，见 W50 回报）：把 ``RightColumn._reveal_section`` 换回旧实现
 ``self.ensureWidgetVisible(s, 0, 8)``，本文件在「控制」及后段多节上红。
@@ -151,10 +149,6 @@ def test_menu_actions_land_on_the_section_they_name(main_window, qapp):
     assert not failures, "菜单跳转不合格：\n" + "\n".join(failures)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "W31 未落库：「跳到分组」菜单只有后 13 节；前 6 节（控制/状态/AI 智能体/"
-    "卫星跟踪/模块/气象云图）在 right_nav 创建之前注册，没有菜单项。"
-    "W31 落地后本用例 XPASS→红，届时删掉 xfail。"))
 def test_nav_menu_covers_all_sections(main_window):
     """菜单集合 19/19：条数、顺序、文本都与右栏节一致（P1-02）。"""
     col = main_window.right_tab
@@ -162,7 +156,50 @@ def test_nav_menu_covers_all_sections(main_window):
     acts = _nav_actions(main_window)
 
     assert len(acts) == _SECTION_COUNT, (
-        f"「跳到分组」菜单缺项：{len(acts)}/20，现有={[a.text() for a in acts]}")
+        f"「跳到分组」菜单缺项：{len(acts)}/19，现有={[a.text() for a in acts]}")
     assert [a.text() for a in acts] == titles, (
         "菜单顺序/文本与右栏节不一致：\n菜单="
         f"{[a.text() for a in acts]}\n节={titles}")
+
+
+def test_nav_action_finds_panel_after_tab_reorder(main_window):
+    """布局恢复的 remove+insert 重排后，菜单顺序与点击目标仍正确。"""
+    win = main_window
+    col = win.right_tab
+    first_panel = col.widget(0)
+    first_title = col.tabText(0)
+    col.removeTab(0)
+    col.insertTab(1, first_panel, first_title)
+    try:
+        titles = [col.tabText(i) for i in range(col.count())]
+        assert [a.text() for a in _nav_actions(win)] == titles
+        action = next(a for a in _nav_actions(win) if a.text() == first_title)
+        action.trigger()
+        index = next(i for i in range(col.count())
+                     if col.widget(i) is first_panel)
+        assert col.currentIndex() == index
+        assert col.tabText(col.currentIndex()) == first_title
+    finally:
+        index = next(i for i in range(col.count())
+                     if col.widget(i) is first_panel)
+        col.removeTab(index)
+        col.insertTab(0, first_panel, first_title)
+
+
+def test_move_tab_preserves_current_section_and_minus_one(main_window):
+    """移动不是重建：当前节跟随同一控件；-1 能明确清除当前索引。"""
+    col = main_window.right_tab
+    col.setCurrentIndex(2)
+    current = col.widget(col.currentIndex())
+    col.moveTab(2, 5)
+    try:
+        assert col.widget(col.currentIndex()) is current
+        col.setCurrentIndex(-1)
+        assert col.currentIndex() == -1
+        col.moveTab(5, 1)
+        assert col.currentIndex() == -1
+    finally:
+        index = next(i for i in range(col.count())
+                     if col.widget(i) is current)
+        col.moveTab(index, 2)
+        col.setCurrentIndex(2)

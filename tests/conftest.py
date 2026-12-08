@@ -2148,6 +2148,8 @@ def _restore_font_scale_globals():
         themes._FONT_SCALE_OVERRIDE = None
         themes._FONT_SCALE_NOTE = None
         themes._PLATFORM_FONT_PT = None
+        # 直接复位模块全局也要遵守广播契约，否则仍存活的设置页会保留旧提示。
+        themes.notify_font_scale_changed()
 
     _reset()
     yield
@@ -2177,15 +2179,45 @@ def _recycle_top_level_widgets():
     """
     yield
     try:
-        from PySide6.QtCore import QEvent
+        from PySide6.QtCore import QEvent, QTimer
         from PySide6.QtWidgets import QApplication
     except Exception:  # noqa: BLE001
         return
     app = QApplication.instance()
     if app is None:
         return
+    _qt_debug = os.environ.get("MBDSDR_QT_RECYCLE_DEBUG") == "1"
+    if _qt_debug:
+        from PySide6.QtCore import QTimer
+        _tops = list(app.topLevelWidgets())
+        _timers = []
+        for _w in _tops:
+            try:
+                for _t in _w.findChildren(QTimer):
+                    if _t.isActive():
+                        _p = _t.parent()
+                        _timers.append((_w.__class__.__name__,
+                                        _p.__class__.__name__ if _p else "?",
+                                        _t.objectName(), _t.interval()))
+            except RuntimeError:
+                pass
+        print(f"[qt-recycle-debug] before close tops={len(_tops)} "
+              f"active_timers={_timers}", flush=True)
     for w in list(app.topLevelWidgets()):
         try:
+            release = getattr(w, "_release_runtime_resources", None)
+            if callable(release):
+                # 模块级 fixture 若只 _disconnect 而未走 closeEvent，定时器、
+                # 全局总线/面板引用会留到这里。删除 QObject 前先执行产品的
+                # 真实资源回收；不能让 queued timer 事件打进正在析构的对象。
+                released = release()
+                if released is False:
+                    print("[mbdsdr-qt-recycle] 运行期资源未确认全部停止："
+                          f"{w.__class__.__name__} "
+                          f"{getattr(w, '_runtime_shutdown_error', '')}",
+                          flush=True)
+            for timer in w.findChildren(QTimer):
+                timer.stop()
             w.close()
             w.deleteLater()
         except RuntimeError:
@@ -2193,7 +2225,12 @@ def _recycle_top_level_widgets():
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     gc.collect()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
-    app.processEvents()
+    if _qt_debug:
+        print("[qt-recycle-debug] deferred delete dispatched", flush=True)
+    # 不在 DeferredDelete 后再 processEvents()：此时整棵控件树正在析构，
+    # 处理新到的 timer/queued event 会把事件派发给已进入删除的 QObject。
+    # 上面的 sendPostedEvents 已完成本 fixture 需要的回收；测试内若确实
+    # 需要处理网络/线程事件，应在自己的断言点显式 processEvents。
 
 
 #: pytest 自己在每个 phase 增删的变量，不属于测试泄漏，兜底不碰。

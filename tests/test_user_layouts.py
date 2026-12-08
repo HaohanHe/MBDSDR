@@ -120,6 +120,54 @@ class TestSaveAndRestore:
             assert key in data, f"capture_layout 缺字段 {key}"
         assert isinstance(data["splitter_sizes"], list)
         assert len(data["splitter_sizes"]) == 3
+        right = main_window.right_tab
+        assert len(data["right_tab_order"]) == right.count()
+        assert data["right_tab_order"][:2] == ["control", "status"]
+        assert data["right_tab_index"] == right.currentIndex()
+        assert set(data["right_panel_visible"]) == set(data["right_tab_order"])
+
+    def test_right_column_order_index_and_visibility_roundtrip(
+            self, main_window):
+        """长列不是 QTabWidget，也必须保存并恢复真实顺序/当前节/显隐。"""
+        dlm = main_window.dock_layout
+        right = main_window.right_tab
+        original_order = [right.tabData(i) or right.tabText(i)
+                           for i in range(right.count())]
+        original_index = right.currentIndex()
+        hidden_index = 2
+        hidden_key = right.tabData(hidden_index)
+        right.setTabVisible(hidden_index, False)
+        try:
+            data = dlm.capture_layout()
+            saved_order = data["right_tab_order"]
+            assert saved_order == original_order
+            assert data["right_panel_visible"][hidden_key] is False
+
+            # 旧版布局存译文而非稳定 id；首项用译文，恢复时必须归一。
+            legacy_data = dict(data)
+            legacy_order = list(saved_order)
+            legacy_order[0] = right.tabText(0)
+            legacy_data["right_tab_order"] = legacy_order
+            legacy_visible = dict(data["right_panel_visible"])
+            legacy_visible[right.tabText(hidden_index)] = legacy_visible.pop(
+                hidden_key)
+            legacy_data["right_panel_visible"] = legacy_visible
+            right.moveTab(0, 2)
+            right.setCurrentIndex(4)
+            dlm.apply_layout_data(legacy_data)
+
+            restored = [right.tabData(i) or right.tabText(i)
+                         for i in range(right.count())]
+            assert restored == saved_order
+            assert right.currentIndex() == data["right_tab_index"]
+            assert right.isTabVisible(
+                next(i for i, key in enumerate(restored)
+                     if key == hidden_key)) is False
+        finally:
+            dlm._restore_tab_order(
+                right, original_order, original_index,
+                {key: True for key in original_order})
+            right.setCurrentIndex(original_index)
 
 
 class TestDelete:

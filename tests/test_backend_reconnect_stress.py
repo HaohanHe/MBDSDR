@@ -73,7 +73,10 @@ def _pump_until(qapp, pred, timeout: float = 2.0) -> bool:
 
 def _handles() -> int:
     import psutil
-    return int(psutil.Process().num_handles())
+    proc = psutil.Process()
+    # Windows 统计内核句柄；POSIX 没有 num_handles，等价观测是打开的 fd。
+    count = proc.num_handles if hasattr(proc, "num_handles") else proc.num_fds
+    return int(count())
 
 
 def _baseline() -> tuple[int, int]:
@@ -318,14 +321,26 @@ def test_receive_pipeline_ten_rebuilds_signal_connections_return_to_baseline(qap
         frames_at_shutdown = sink.frames
         ref = weakref.ref(pipe)
         alive_refs.append(ref)
+        # shutdown 只启动后台 join；必须等 reaper 与全部 worker 停止，并让
+        # GUI 线程执行退役集合的释放回调后，才能断言宿主已销毁。提前 del
+        # 并 gc 会在后台线程析构 QObject，正是 SIGSEGV 的危险时序。
+        assert pipe.wait_for_shutdown(4000), (
+            f"第{i}轮流水线未干净回收：{pipe.stale_threads}")
+        assert _pump_until(
+            qapp,
+            lambda: ref() is None or not getattr(pipe, "_retired_held", True),
+            1.0), f"第{i}轮 GUI 线程未执行退役释放"
         del pipe
         gc.collect()
         # 关闭后旧流水线不再是活对象 → 它持有的信号连接随之销毁（不累积）
         assert ref() is None, f"第{i}轮关闭后流水线对象仍被引用，信号连接残留"
-        # 关闭后旧流水线不得再往 UI 送帧（残留连接的行为证据）
+        # shutdown 前已经排入 GUI 队列的 FFT 帧仍可能在此时送达；先排空
+        # 这些历史事件，再建立静止基线。此后的新增帧才是关停后的残留信号。
+        _pump_until(qapp, lambda: False, 0.10)
+        frames_at_rest = sink.frames
         _pump_until(qapp, lambda: False, 0.05)
-        assert sink.frames == frames_at_shutdown, \
-            f"第{i}轮关闭后仍收到旧流水线帧（{sink.frames}）"
+        assert sink.frames == frames_at_rest, \
+            f"第{i}轮关闭并排空队列后仍收到旧流水线帧（{sink.frames}）"
 
         gc.collect()
         threads_now = len(threading.enumerate())

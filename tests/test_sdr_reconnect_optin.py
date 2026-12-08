@@ -282,6 +282,10 @@ def test_disconnect_during_inflight_reconnect_closes_late_backend(
     backend = _LateBackend()
 
     class _DM:
+        def __init__(self, owner_channel="mcp", owner_name=None):
+            self.owner_channel = owner_channel
+            self.owner_name = owner_name
+
         @staticmethod
         def list_devices():
             return [SimpleNamespace(device_key="fake", serial="", name="FakeRadio")]
@@ -323,6 +327,10 @@ def test_explicit_disconnect_after_teardown_invalidates_pending_connect(
     opened = []
 
     class _DM:
+        def __init__(self, owner_channel="mcp", owner_name=None):
+            self.owner_channel = owner_channel
+            self.owner_name = owner_name
+
         @staticmethod
         def list_devices():
             return [SimpleNamespace(device_key="fake", serial="", name="FakeRadio")]
@@ -408,6 +416,10 @@ def test_concurrent_connects_cannot_overwrite_or_leak_late_backend(
     backends = {name: _FakeBackend() for name in ("first", "second")}
 
     class _DM:
+        def __init__(self, owner_channel="mcp", owner_name=None):
+            self.owner_channel = owner_channel
+            self.owner_name = owner_name
+
         @staticmethod
         def list_devices():
             return [
@@ -496,6 +508,10 @@ def test_concurrent_connect_closes_late_handle_without_replacing_newer_backend(
     backends = {name: _FakeBackend() for name in ("first", "second")}
 
     class _DM:
+        def __init__(self, owner_channel="mcp", owner_name=None):
+            self.owner_channel = owner_channel
+            self.owner_name = owner_name
+
         @staticmethod
         def list_devices():
             return [

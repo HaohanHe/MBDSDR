@@ -74,6 +74,40 @@ def _set() -> MCPToolSet:
     return MCPToolSet()  # 无后端，honest empty，不触硬件
 
 
+def test_call_tool_rejects_non_object_arguments_before_handler(monkeypatch):
+    ts = _set()
+    calls = []
+    tool = ts._by_name["is_connected"]
+    monkeypatch.setitem(tool, "handler",
+                        lambda controller, args: calls.append(args))
+    for value in (False, [], "", 0, ["raw"]):
+        out = ts.call_tool("is_connected", value)
+        assert out["error"] == "invalid_arguments_type", value
+        assert out["outcome"] == "error"
+    # 省略参数保持既有 Python 调用契约（等价于 {}）；显式 None/JSON null
+    # 是错误类型，不能伪装成空对象。
+    out = ts.call_tool("is_connected")
+    assert out is None  # 测试 handler 返回 None；调用本身必须已执行
+    out = ts.call_tool("is_connected", None)
+    assert out["error"] == "invalid_arguments_type"
+    assert calls == [{}]
+
+
+def test_jsonrpc_tools_call_preserves_null_arguments_for_type_gate(monkeypatch):
+    ts = _set()
+    calls = []
+    tool = ts._by_name["is_connected"]
+    monkeypatch.setitem(tool, "handler",
+                        lambda controller, args: calls.append(args))
+    resp = ts.handle_request({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "is_connected", "arguments": None}})
+    assert "error" not in resp
+    payload = json.loads(resp["result"]["content"][0]["text"])
+    assert payload["error"] == "invalid_arguments_type"
+    assert calls == []
+
+
 def test_frozen_domain_set_matches_cpp():
     """10 域名集合与顺序 == C++ 冻结集合（跨语言钉扎，不受 Python 扩展影响）。"""
     assert FROZEN_DOMAIN_NAMES == EXPECTED_10_DOMAINS

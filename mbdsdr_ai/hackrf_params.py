@@ -433,10 +433,16 @@ class HackRFBackend:
             self.stop_tx()
         if self._lib is not None and self._dev is not None:
             try:
-                self._lib.hackrf_close(self._dev)
+                rc = self._lib.hackrf_close(self._dev)
             except (OSError, RuntimeError, ValueError, TypeError,
                     AttributeError, ctypes.ArgumentError) as e:
-                logger.warning("hackrf_close 失败: %s", e)
+                raise RuntimeError(
+                    "HackRF close 结果未知，设备与占用登记已保留："
+                    f"{e}") from e
+            if rc != HACKRF_SUCCESS:
+                raise RuntimeError(
+                    f"HackRF close 未成功（rc={rc}），设备与占用登记已保留；"
+                    "请重试断开")
         self._dev = None
         self.connected = False
 

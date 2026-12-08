@@ -616,7 +616,12 @@ skyfield 参考：首场峰值 5.025°（贴 5° 门限的掠射场）
 
 ## K13 — 场景 B 天空视图仰角与 sgp4 直算差 0.23°（2026-11-09 23:05，已转绿 `dad6324f`）
 
-- **再检绑定**：验证提交 `87141024`；文件集合 `mbdsdr_ai/decoders.py`、`tests/test_e2e_operation_scenarios.py`
+- **再检绑定**：验证提交 `befc9169`；文件集合 `mbdsdr_ai/decoders.py`、`tests/test_e2e_operation_scenarios.py`
+- **再检（2026-12-06，Linux 沙箱，真实 TLE）**：显式 `MBDSDR_OFFLINE=0 MBDSDR_ALLOW_NETWORK=1`
+  （仅取消 `MBDSDR_OFFLINE` 不够，根 `tests/conftest.py` 会补设为 1），使用新获取的真实
+  NOAA 19 TLE；`python -m pytest tests/test_e2e_operation_scenarios.py::test_scenario_b_sky_to_spectrum tests/test_e2e_operation_scenarios.py::test_scenario_b_sky_guard_is_live -q`
+  → `2 passed in 6.50s`。时间拨表、人工确认与合成 IQ 仍是测试替身，不是真机接收证据。
+  两个绑定文件在本工作树无未提交修改；再检基线 `befc9169`。
 - **再检（2026-11-18，主工作树，R8 清账）**：`dad6324f` 之后 `decoders.py` 有 5 笔、本文件
   1 笔后继改动（见 R8 点名），按再检义务重跑：
   `MBDSDR_OFFLINE=1 QT_QPA_PLATFORM=offscreen python -m pytest tests/test_e2e_operation_scenarios.py::test_scenario_b_sky_to_spectrum tests/test_e2e_operation_scenarios.py::test_scenario_b_sky_guard_is_live -q`
@@ -805,7 +810,12 @@ QT_QPA_PLATFORM=offscreen python -m pytest "<nodeid>" -q
 
 ## K17 — 设置向前覆盖：3 个字段无 UI 入口也无理由（2026-11-13 实跑，已转绿 `dad6324f`）
 
-- **再检绑定**：验证提交 `ae392d09`；文件集合 `scripts/settings_inventory.py`、`tests/test_settings_ui_coverage.py`、`desktop/config_schema.py`、`desktop/control_panel.py`、`desktop/settings_panel.py`
+- **再检绑定**：验证提交 `befc9169`；文件集合 `scripts/settings_inventory.py`、`tests/test_settings_ui_coverage.py`、`desktop/config_schema.py`、`desktop/control_panel.py`、`desktop/settings_panel.py`
+- **再检（2026-12-06，Linux 沙箱）**：`python -m pytest tests/test_settings_ui_coverage.py -q`
+  → `69 passed in 1.35s`；`python scripts/settings_inventory.py` →
+  `字段 58 / 有 UI 入口 53 / 有理由 5 / 缺失 0 / 幽灵键 0 / source_commit 91f36c27`；
+  `python scripts/settings_inventory.py --check` → `文档块一致`。绑定文件无未提交修改，
+  再检基线 `befc9169`；字段数由 56 增至 58 是现有 schema 的真实增量，未放宽判据。
 - **再检（2026-11-19，主工作树，R8 清账）**：`87141024` 之后 `6b21ddfd`（手机指天页 + AR 指向闭环 + 赤道仪抽象落地）
   改了 `desktop/config_schema.py` 与 `scripts/settings_inventory.py`，按再检义务重跑：
   `MBDSDR_OFFLINE=1 QT_QPA_PLATFORM=offscreen python -m pytest tests/test_settings_ui_coverage.py -q`
@@ -892,7 +902,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest "<nodeid>" -q
 
 ## K18 — 设置盘点表与脚本读数不一致（2026-11-13 实跑，已转绿 `dad6324f`）
 
-- **再检绑定**：验证提交 `ae392d09`；文件集合 `docs/settings-inventory.md`、`scripts/settings_inventory.py`、`tests/test_settings_ui_coverage.py`、`desktop/config_schema.py`
+- **再检绑定**：验证提交 `befc9169`；文件集合 `docs/settings-inventory.md`、`scripts/settings_inventory.py`、`tests/test_settings_ui_coverage.py`、`desktop/config_schema.py`
+- **再检（2026-12-06，Linux 沙箱）**：`python scripts/settings_inventory.py --check` →
+  `文档块一致`；`python -m pytest tests/test_settings_ui_coverage.py -q` → `69 passed`。
+  当前 `source_commit 91f36c27`，58/53/5/0/0；生成文档与脚本一致，无需 `--write`。
+  绑定文件无未提交修改，再检基线 `befc9169`。
 - **再检（2026-11-19，主工作树，R8 清账）**：`87141024` 之后 `6b21ddfd` 改了 `docs/settings-inventory.md`
   与 `desktop/config_schema.py`，复跑 `test_inventory_table_matches_script` 红：块内 `source_commit` 仍是
   `30f62a49`，脚本已算到 `6b21ddfd`（`app_mode_default` 落地）。按生成器口径
@@ -1156,7 +1170,12 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 
 ## K20 — tooltip 守卫 4 条（2026-11-13 收口，已转绿 `5e0bb563`）
 
-- **再检绑定**：验证提交 `87141024`；文件集合 `desktop/sat_track_panel.py`、`tests/test_tooltip_guard.py`、`tests/test_tooltip_dynamic_runtime.py`、`tests/test_sat_track_tle_landing.py`、`tests/test_sat_track_panel_timer_lifecycle.py`
+- **再检绑定**：验证提交 `befc9169`；文件集合 `desktop/sat_track_panel.py`、`tests/test_tooltip_guard.py`、`tests/test_tooltip_dynamic_runtime.py`、`tests/test_sat_track_tle_landing.py`、`tests/test_sat_track_panel_timer_lifecycle.py`
+- **本轮复跑（2026-12-06，Linux 沙箱）**：原始五个绑定文件中，四个测试文件
+  `tests/test_tooltip_guard.py tests/test_tooltip_dynamic_runtime.py tests/test_sat_track_tle_landing.py tests/test_sat_track_panel_timer_lifecycle.py`
+  → `27 passed in 25.59s`；`desktop/sat_track_panel.py` 无改动。主窗延迟槽与无主兼容
+  控件回归归入 `tests/test_ui_stability_resources.py`，该文件 `34 passed`，不扩大
+  K20 的文件绑定。五个绑定文件均无未提交修改，再检基线 `befc9169`。
 - **再检（2026-11-18，主工作树，R8 清账）**：`d4277a3d` 之后 `desktop/sat_track_panel.py` 有 8 笔、
   `tests/test_tooltip_guard.py` 有 1 笔后继改动，按再检义务重跑：
   `MBDSDR_OFFLINE=1 QT_QPA_PLATFORM=offscreen python -m pytest tests/test_tooltip_guard.py tests/test_tooltip_dynamic_runtime.py tests/test_sat_track_tle_landing.py tests/test_sat_track_panel_timer_lifecycle.py -q`
@@ -1298,7 +1317,11 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 > 本条原为 K20 段末一句「属存量问题」，没有 K 编号：机检抓不到、下一班翻 K 表
 > 也看不到。2026-11-13 按正式条目补编号，结论（存量、非 K20 引入）不变。
 
-- **再检绑定**：验证提交 `87141024`；文件集合 `tests/test_tooltip_dynamic_runtime.py`、`desktop/settings_panel.py`
+- **再检绑定**：验证提交 `befc9169`；文件集合 `tests/test_tooltip_dynamic_runtime.py`、`desktop/settings_panel.py`
+- **再检（2026-12-06，Linux 沙箱）**：`python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`
+  → `1 passed in 1.61s`；同文件与 tooltip 守卫、卫星 TLE/定时器组合计 `29 passed`。
+  本条两个绑定文件无未提交修改，再检基线 `befc9169`；K20 新增的主窗生命周期修复单独披露，
+  不混入本条绑定。
 - **再检（2026-11-18，主工作树，R8 清账）**：`f549f78a` 之后 `desktop/settings_panel.py` 有 3 笔后继改动，
   按再检义务重跑：
   `MBDSDR_OFFLINE=1 QT_QPA_PLATFORM=offscreen python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`
@@ -1450,6 +1473,12 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 ## K24 — `release_manifest` 发布清单 5 项 FAIL：逐项定性与处置（2026-11-13，3 类已修 `aaf98c44`/`686f8313`/`cb5602f4`·登记表已落库）
 
 - **再检绑定**：验证提交 `ae392d09`；文件集合 `scripts/release_manifest.py`、`desktop/settings.py`、`pyproject.toml`、`desktop/requirements.txt`、`desktop/MBDSDR.spec`
+- **本轮边界（2026-12-06，Linux 沙箱）**：当前环境没有 Windows 发布目录
+  `D:\mbdsdr\.tmp\pyi-dist19`，也没有对应的 Windows PyInstaller 产物；因此不能复跑
+  下列 `version/deps/secrets` 产物检查，**不换绑、不声称本轮 PASS**。需在原 Windows
+  产物或重新构建的同版发布目录上执行三条命令并保留实际输出后，才能更新 R8 绑定。
+  `scripts/release_manifest.py` 与 `pyproject.toml` 的源码现状不能替代产物内依赖、
+  版本与密钥扫描。
 - **再检（2026-11-19，主工作树，R8 清账）**：`87141024` 之后 `6b21ddfd` 改了 `pyproject.toml`，
   按再检义务在产物 `D:\mbdsdr\.tmp\pyi-dist19` 上重跑三条：
   - `python scripts/release_manifest.py --only version` → `FAIL=0 WARN=0 PASS=16 BY-DESIGN=1 SKIP=0 -> PASS`；
@@ -1599,7 +1628,6 @@ PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest \
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#5a7f0b419127 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#373bb1a62a77 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#249bd7bb13ae -->
-<!-- claims-gate-exempt: K27 docs/COORDINATION.md#bac196bf4060 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#a5d4cda57be6 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#e3e9f64952b6 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#a12c55f06485 -->

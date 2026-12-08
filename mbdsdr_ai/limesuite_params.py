@@ -44,6 +44,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import queue
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -409,10 +410,13 @@ class LimeSDRBackend:
         self._dev: Optional[ctypes.c_void_p] = None
         self._stream: Optional[_LMSStream] = None
         self.connected = False
+        self._hardware_close_error: Optional[BaseException] = None
         # 设备占用登记（跨进程）：本类不是 SDRBackend 子类，判据在这里显式做。
         self.last_error: str = ""
         self.last_claim_conflict: str = ""
         self._claimed_device_id: str = ""
+        self._claimed_owner: Optional[str] = None
+        self._claim_id = f"limesdr-{uuid.uuid4().hex}"
         self._owner_guard_warned: bool = False
         self._rx_running: bool = False
         self._freq_hz: float = 100_000_000.0
@@ -523,7 +527,7 @@ class LimeSDRBackend:
         """先登记，冲突时**连库都不加载**。"""
         key = self._owner_identity()
         try:
-            from .device_owner import acquire_hardware_owner
+            from .device_owner import acquire_hardware_owner, process_owner
         except ImportError:
             # 直接以脚本方式运行本文件时没有包上下文，登记接口不可用。
             # 那不是应用路径，放行并告警一次。
@@ -531,9 +535,11 @@ class LimeSDRBackend:
                 self._owner_guard_warned = True
                 logger.warning("无包上下文（脚本直跑），跳过设备占用登记")
             return True
-        ok, conflict, _untrusted = acquire_hardware_owner(key)
+        ok, conflict, _untrusted = acquire_hardware_owner(
+            key, claim_id=self._claim_id)
         if ok:
             self._claimed_device_id = key
+            self._claimed_owner = process_owner()
             self.last_claim_conflict = ""
             return True
         self.last_claim_conflict = conflict
@@ -543,15 +549,25 @@ class LimeSDRBackend:
         logger.warning("设备占用判据未通过，未发起 open：%s", conflict)
         return False
 
-    def _release_hardware_claim(self) -> None:
-        key, self._claimed_device_id = self._claimed_device_id, ""
+    def _release_hardware_claim(self, *, raise_on_failure: bool = False) -> None:
+        key = self._claimed_device_id
+        owner = self._claimed_owner
         if not key:
             return
         try:
             from .device_owner import release_hardware_owner
         except ImportError:
+            self._claimed_device_id, self._claimed_owner = "", None
             return
-        release_hardware_owner(key)
+        result = release_hardware_owner(
+            key, owner=owner, claim_id=self._claim_id)
+        if result == "failed":
+            if raise_on_failure:
+                raise RuntimeError(
+                    "LimeSDR 已执行关闭，但占用登记尚未确认释放；请重试断开")
+            logger.warning("LimeSDR 打开失败后的占用登记尚未确认释放：%s", key)
+            return
+        self._claimed_device_id, self._claimed_owner = "", None
 
     # ── 连接 / 断开 ────────────────────────────────────────────────────
     def connect(self) -> bool:
@@ -565,6 +581,9 @@ class LimeSDRBackend:
         ``last_claim_conflict`` 原样保留）；**代码已接、真机未验**（需真实
         LimeSDR + libLimeSuite 才能验证跨进程互斥与真机收流）。
         """
+        if self._hardware_close_error is not None or self._dev is not None:
+            self.last_error = "已有未释放的 LimeSDR 句柄，请先断开并确认 close 成功"
+            return False
         if not self._claim_hardware():
             return False
         try:
@@ -578,15 +597,17 @@ class LimeSDRBackend:
                 logger.warning("LMS_Open 失败 rc=%d（未插 LimeSDR？）", rc)
                 self.connected = False
                 return False
+            # Open 成功即登记到实例，后续 Init/Enable 失败的统一清理才不会
+            # 丢失唯一句柄；不能在异常分支另关一次后又把 self._dev 留空。
+            self._dev = dev
             if lib.LMS_Init(dev) != LMS_SUCCESS:  # LimeSuite.h:164
                 logger.warning("LMS_Init 失败")
-                lib.LMS_Close(dev)
                 self.connected = False
                 return False
             # 使能 RX 通道 0
             lib.LMS_EnableChannel(dev, LMS_CH_RX, 0, True)  # LimeSuite.h:189
-            self._dev = dev
             self.connected = True
+            self._hardware_close_error = None
             self.last_error = ""
             return True
         except Exception as e:  # pragma: no cover - 依赖硬件环境
@@ -594,8 +615,18 @@ class LimeSDRBackend:
             self.connected = False
             return False
         finally:
-            # 没开成功就把登记还回去；开成功则留到 disconnect() 归还。
-            if not self.connected:
+            # 没开成功就清理刚打开的句柄；close 未知时保留 dev 与 claim，
+            # 由调用方显式 disconnect 重试，绝不在 finally 里盲删登记。
+            if not self.connected and self._dev is not None:
+                try:
+                    self.disconnect()
+                except Exception as exc:
+                    self._hardware_close_error = exc
+                    self.last_error = (
+                        f"连接初始化失败，且 close 结果未知：{exc}；"
+                        "句柄与占用登记已保留，请重试断开")
+                    raise
+            elif not self.connected:
                 self._release_hardware_claim()
 
     def disconnect(self) -> None:
@@ -603,12 +634,21 @@ class LimeSDRBackend:
             self.stop_rx()
         if self._lib is not None and self._dev is not None:
             try:
-                self._lib.LMS_Close(self._dev)  # LimeSuite.h:115
-            except Exception:
-                pass
+                rc = self._lib.LMS_Close(self._dev)  # LimeSuite.h:115
+            except Exception as exc:
+                self._hardware_close_error = exc
+                raise RuntimeError(
+                    f"LimeSDR close 结果未知，设备与占用登记已保留：{exc}") from exc
+            if rc != LMS_SUCCESS:
+                exc = RuntimeError(f"LMS_Close rc={rc}")
+                self._hardware_close_error = exc
+                raise RuntimeError(
+                    f"LimeSDR close 未成功（rc={rc}），设备与占用登记已保留；"
+                    "请重试断开") from exc
         self._dev = None
         self.connected = False
-        self._release_hardware_claim()
+        self._hardware_close_error = None
+        self._release_hardware_claim(raise_on_failure=True)
 
     def get_status(self):
         """最小状态（``connected`` / ``error`` 真实，其余不伪造）。

@@ -1808,18 +1808,13 @@ class AIPanel(QWidget):
                 name = str(tc.get("name", ""))
                 if not name:
                     continue
-                raw = tc.get("arguments", {})
-                if isinstance(raw, dict):
-                    args = dict(raw)
-                elif isinstance(raw, str):
-                    try:
-                        args = json.loads(raw)
-                    except Exception:
-                        args = {}
-                    if not isinstance(args, dict):
-                        args = {}
-                else:
-                    args = {}
+                args, why = _forwardable_args(tc.get("arguments", {}))
+                if args is None:
+                    note = (f"工具 {name} 的参数不可解析，未登记为一次有效"
+                            f"工具调用：{why}")
+                    logger.warning(note)
+                    self._add_system_message(note)
+                    continue
                 res = tool_results[i] if i < len(tool_results) else None
                 if res is None:
                     # 工具环没回结果（未执行 / 流被截断）：步骤卡已如实落

@@ -260,6 +260,16 @@ def _archived_timeline(result):
     return data["timeline"]
 
 
+def test_close_opened_backend_requires_close_only_for_real_resources():
+    from types import SimpleNamespace
+
+    from mbdsdr_ai.core.controller import _close_opened_backend
+
+    _close_opened_backend(_CountingBackend())
+    with pytest.raises(AttributeError, match="有句柄/占用痕迹"):
+        _close_opened_backend(SimpleNamespace(_sdr=object()))
+
+
 def test_decode_hits_not_recorded_when_decoder_reports_miss(
         tmp_path, ctrl, monkeypatch):
     """解码器自报「没解出」（rds_present=False）不得记成 decode_hit。

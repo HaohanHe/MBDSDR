@@ -759,7 +759,10 @@ class SettingsPanel(QWidget):
         self._ai = _load_ai_config(self._notify)
         #: 字号降档提示。主题的变更广播可能在设置页首次显示前就回调刷新它，
         #: 所以这个标签随面板一起建（一个空 QLabel，很便宜），不随外观块延迟。
-        self._font_scale_note = QLabel("")
+        self._font_scale_note = QLabel("", self)
+        self._font_scale_note_in_layout = False
+        from themes import font_scale_signals
+        font_scale_signals().changed.connect(self.refresh_font_scale_note)
         self._build_shell()
         self._wire_host_signals()
         # 一次性迁移提示要在回推默认值之前（避免自己写盘把"从未有过"变成"已有"）
@@ -1363,6 +1366,8 @@ class SettingsPanel(QWidget):
         self._font_scale_note.setWordWrap(True)
         self._font_scale_note.setVisible(False)
         form.addRow(self._font_scale_note)
+        self._font_scale_note_in_layout = True
+        # 外观组可能在状态已经降档后才惰性构建；这里补刷一次。
         self.refresh_font_scale_note()
         form.addRow("主题", h.theme_combo)
         form.addRow("界面语言", h.lang_combo)
@@ -1394,7 +1399,10 @@ class SettingsPanel(QWidget):
         except Exception:
             note = ""
         label.setText(note)
-        label.setVisible(bool(note))
+        # 外观组惰性构建前，标签虽以面板为 parent，但还没进表单布局；此时
+        # 主动 show 可能让它浮成独立小窗。入布局后才允许由状态控制显隐。
+        if getattr(self, "_font_scale_note_in_layout", False):
+            label.setVisible(bool(note))
 
     def _build_row(self, item) -> QGroupBox:
         box = QGroupBox(item.label)

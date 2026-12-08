@@ -309,7 +309,10 @@ class TestS8SelfResidualRisks:
         import psutil
         proc = psutil.Process()
         base_threads = threading.active_count()
-        base_handles = proc.num_handles()
+        # Windows 统计内核句柄；POSIX 没有 num_handles，等价观测是打开的 fd。
+        count_handles = (proc.num_handles if hasattr(proc, "num_handles")
+                         else proc.num_fds)
+        base_handles = count_handles()
         w = _prepare(window, _StubBackend(age=0.1))
         for i in range(3):
             w._health_timer.start()
@@ -323,8 +326,9 @@ class TestS8SelfResidualRisks:
             w._health_has_data = True
         assert threading.active_count() <= base_threads, \
             f"线程未回基线：{threading.active_count()} > {base_threads}"
-        assert proc.num_handles() <= base_handles + 4, \
-            f"句柄未回基线：{proc.num_handles()} > {base_handles} + 4"
+        final_handles = count_handles()
+        assert final_handles <= base_handles + 4, \
+            f"句柄/文件描述符未回基线：{final_handles} > {base_handles} + 4"
 
 
 def test_timer_stops_after_window_close(window):

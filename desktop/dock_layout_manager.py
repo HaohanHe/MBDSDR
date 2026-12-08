@@ -44,6 +44,19 @@ from layout_store import (
 
 logger = logging.getLogger("mbdsdr.dock_layout")
 
+
+def _has_tab_api(tab) -> bool:
+    """QTabWidget 与 RightColumn 最小兼容接口的共同判据。
+
+    不能用 ``isinstance(QTabWidget)``：右栏是 QScrollArea，却长期提供
+    count/widget/tabText/tabData/currentIndex 等兼容方法。按类型排除它会让
+    右栏布局捕获与恢复静默退化成空字典。
+    """
+    return tab is not None and all(
+        callable(getattr(tab, name, None))
+        for name in ("count", "widget", "tabText", "tabBar",
+                     "currentIndex", "setCurrentIndex"))
+
 # 中文显示名 -> 内置构建方法后缀（与工具栏下拉一致）
 BUILTIN_LABELS = {"专注": "focus", "分析": "analysis", "网格": "grid"}
 
@@ -283,7 +296,7 @@ class DockLayoutManager:
             out["left_panel_visible"] = {}
         # 右栏 Tab
         rt = getattr(self.mw, "right_tab", None)
-        if isinstance(rt, QTabWidget):
+        if _has_tab_api(rt):
             out["right_tab_order"] = [self._tab_key(rt, i)
                                       for i in range(rt.count())]
             out["right_tab_index"] = rt.currentIndex()
@@ -366,43 +379,79 @@ class DockLayoutManager:
     @staticmethod
     def _restore_tab_order(tab: Optional[QTabWidget], order, current_index,
                            visible: Dict) -> None:
-        if not isinstance(tab, QTabWidget) or not order:
+        if not _has_tab_api(tab) or not order:
             return
         try:
-            items = [(DockLayoutManager._tab_key(tab, i), tab.tabText(i),
-                      tab.widget(i)) for i in range(tab.count())]
+            items = [(DockLayoutManager._tab_key(tab, i), tab.tabText(i), i)
+                     for i in range(tab.count())]
             # 同时按稳定 id 与译文建索引：新版落盘存 id，旧版存译文，
             # 两种都要能恢复（否则老用户升级后布局静默丢失）。
             by_key: Dict[str, tuple] = {}
-            id_of: Dict[int, str] = {}
-            for k, t, w in items:
-                by_key.setdefault(k, (t, w))
-                by_key.setdefault(t, (t, w))   # 译文别名，兼容旧版落盘
-                id_of[id(w)] = k               # widget -> 稳定 id，用于归一
-            while tab.count():
-                tab.removeTab(0)
-            used: set = set()
-            for key in order:
-                key = DockLayoutManager._LEGACY_KEY_ALIAS.get(key, key)
-                hit = by_key.get(key)
-                if hit is not None:
-                    title, w = hit
-                    tab.addTab(w, title)
-                    # 归一成稳定 id 写回 tabData：即便落盘里存的是译文，
-                    # 恢复后下一次落盘也仍是 id，不会再退化回译文。
-                    pid = id_of.get(id(w), key)
-                    tab.tabBar().setTabData(tab.count() - 1, pid)
-                    used.add(pid)
-            for k, t, w in items:
-                if k not in used:
-                    tab.addTab(w, t)
-                    tab.tabBar().setTabData(tab.count() - 1, k)
+            title_to_key: Dict[str, str] = {}
+            for k, t, index in items:
+                by_key.setdefault(k, (t, index))
+                by_key.setdefault(t, (t, index))  # 译文别名，兼容旧版落盘
+                title_to_key.setdefault(t, k)
+            move_tab = getattr(tab, "moveTab", None)
+            can_move_sections = callable(move_tab) and not isinstance(tab, QTabWidget)
+            if can_move_sections:
+                # RightColumn.widget(i) 是 body 而不是 section，不能走
+                # remove/add；只移动整个 section，并保留原稳定 id。
+                remaining = [k for k, _, _ in items]
+                ordered_keys = []
+                for key in order:
+                    key = DockLayoutManager._LEGACY_KEY_ALIAS.get(key, key)
+                    hit = by_key.get(key)
+                    if hit is None:
+                        continue
+                    # 旧布局可能存译文；先经双索引归一为稳定 id。
+                    stable_key = items[hit[1]][0]
+                    if stable_key in remaining:
+                        ordered_keys.append(stable_key)
+                        remaining.remove(stable_key)
+                ordered_keys.extend(remaining)
+                for target, key in enumerate(ordered_keys):
+                    current = next(
+                        i for i in range(tab.count())
+                        if DockLayoutManager._tab_key(tab, i) == key)
+                    move_tab(current, target)
+            else:
+                widget_items = [
+                    (DockLayoutManager._tab_key(tab, i), tab.tabText(i),
+                     tab.widget(i)) for i in range(tab.count())]
+                widget_by_key: Dict[str, tuple] = {}
+                id_of: Dict[int, str] = {}
+                for k, t, w in widget_items:
+                    widget_by_key.setdefault(k, (t, w))
+                    widget_by_key.setdefault(t, (t, w))
+                    id_of[id(w)] = k
+                while tab.count():
+                    tab.removeTab(0)
+                used: set = set()
+                for key in order:
+                    key = DockLayoutManager._LEGACY_KEY_ALIAS.get(key, key)
+                    hit = widget_by_key.get(key)
+                    if hit is not None:
+                        title, w = hit
+                        tab.addTab(w, title)
+                        # 归一成稳定 id 写回 tabData：即便落盘里存的是译文，
+                        # 恢复后下一次落盘也仍是 id，不会再退化回译文。
+                        pid = id_of.get(id(w), key)
+                        tab.tabBar().setTabData(tab.count() - 1, pid)
+                        used.add(pid)
+                for k, t, w in widget_items:
+                    if k not in used:
+                        tab.addTab(w, t)
+                        tab.tabBar().setTabData(tab.count() - 1, k)
             # 可见性恢复（键同样走稳定 id；旧译文键先归一）
             if isinstance(visible, dict):
-                vis_norm = {
-                    DockLayoutManager._LEGACY_KEY_ALIAS.get(k, k): v
-                    for k, v in visible.items()
-                }
+                vis_norm = {}
+                for raw_key, value in visible.items():
+                    raw_key = DockLayoutManager._LEGACY_KEY_ALIAS.get(
+                        raw_key, raw_key)
+                    if raw_key in title_to_key:
+                        raw_key = title_to_key[raw_key]
+                    vis_norm[raw_key] = value
                 for i in range(tab.count()):
                     k = DockLayoutManager._tab_key(tab, i)
                     if k in vis_norm:
@@ -410,7 +459,8 @@ class DockLayoutManager:
                             tab.setTabVisible(i, bool(vis_norm[k]))
                         except Exception:  # noqa: BLE001
                             pass
-            if isinstance(current_index, int) and 0 <= current_index < tab.count():
+            if (isinstance(current_index, int)
+                    and -1 <= current_index < tab.count()):
                 tab.setCurrentIndex(current_index)
         except Exception:  # noqa: BLE001
             logger.warning("恢复页签顺序失败", exc_info=True)

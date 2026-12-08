@@ -87,6 +87,36 @@ def test_blocked_read_returns_empty_within_timeout():
     assert reason["requested_samples"] == 8192
 
 
+def test_close_request_is_not_lost_when_request_queue_full():
+    """在途读占满队列时，close 事件仍须让线程在读返回后退出。"""
+    from mbdsdr_ai.bounded_read import BoundedReader
+
+    release = threading.Event()
+    started = threading.Event()
+
+    def blocking_read(_n):
+        started.set()
+        release.wait(2.0)
+        return b"\x80"
+
+    reader = BoundedReader(blocking_read, timeout_s=0.05)
+    try:
+        assert reader.read(1, timeout_s=0.05)[0] is None
+        assert started.wait(1.0)
+        # 第二次请求占满唯一队列槽；旧实现的 None 退出标记会被丢弃。
+        reader._req.put_nowait((999, 1))
+        assert reader._req.full()
+        reader.close()
+        release.set()
+        reader._thread.join(2.0)
+        assert not reader.is_alive
+    finally:
+        release.set()
+        reader.close()
+        reader._thread.join(2.0)
+        assert not reader.is_alive
+
+
 def test_normal_backend_unaffected():
     dev = OpenDevice(_info(), _NormalBackend(), read_timeout_s=1.0)
     try:

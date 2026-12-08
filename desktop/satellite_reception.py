@@ -8,7 +8,15 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+# 主窗在包上下文优先 desktop.satellite_reception，在脚本上下文回退裸导入。
+# 两个名字必须指向同一模块/类，否则测试与主窗可能持有不同控制器类型。
+sys.modules.setdefault(
+    "desktop.satellite_reception"
+    if __name__ == "satellite_reception" else "satellite_reception",
+    sys.modules[__name__])
 
 
 class SatelliteReceptionController:

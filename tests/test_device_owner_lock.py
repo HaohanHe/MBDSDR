@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -33,9 +34,11 @@ def _registry(tmp_path, monkeypatch):
     path = tmp_path / "device_owner.json"
     monkeypatch.setenv(own.OWNER_REGISTRY_ENV, str(path))
     own._OWNED_HERE.clear()
+    own._PENDING_RELEASES.clear()
     own.set_process_owner("desktop")      # 进程级 owner 不跨用例泄漏
     yield path
     own._OWNED_HERE.clear()
+    own._PENDING_RELEASES.clear()
     own.set_process_owner("desktop")
 
 
@@ -75,6 +78,44 @@ def test_claim_get_release_roundtrip():
     assert own.get_active_owner("rtl_0") is None
 
 
+def test_claim_write_failure_is_not_reported_as_success(monkeypatch):
+    """登记表没有落盘时不能放行硬件：进程内成功不等于跨进程互斥成立。"""
+    monkeypatch.setattr(own, "_write_registry", lambda _owners: False)
+
+    ok, holder = own.claim_active_owner("cli", "rtlsdr|serial:WRITE-FAIL")
+
+    assert ok is False, "写盘失败必须按占用状态未知拒绝打开"
+    assert own.owner_conflict_untrusted(holder) is True
+    assert "写入" in holder["reason"]
+    assert ("cli", "rtlsdr|serial:WRITE-FAIL") not in own._OWNED_HERE
+
+
+def test_release_without_device_id_still_releases_all_owner_claims():
+    own.claim_active_owner("desktop", "rtl_all_1", claim_id="h1")
+    own.claim_active_owner("desktop", "rtl_all_2", claim_id="h2")
+    assert own.release_active_owner("desktop") is True
+    assert own.get_active_owner("rtl_all_1") is None
+    assert own.get_active_owner("rtl_all_2") is None
+
+
+def test_hardware_claim_release_binds_owner_per_handle():
+    """关闭时重读进程默认身份会漏掉另一入口的记录，必须绑定 claim 身份。"""
+    ok, _, _ = own.acquire_hardware_owner("rtl_cli", owner="cli")
+    assert ok is True
+    assert own.get_active_owner("rtl_cli")["owner"] == "cli"
+
+    own.set_process_owner(own.AI_OWNER)
+    ok, _, _ = own.acquire_hardware_owner("rtl_ai")
+    assert ok is True
+
+    own.release_hardware_owner("rtl_cli", owner="cli")
+    assert own.get_active_owner("rtl_cli") is None
+    assert own.get_active_owner("rtl_ai")["owner"] == own.AI_OWNER
+
+    own.release_hardware_owner("rtl_ai", owner=own.AI_OWNER)
+    assert own.get_active_owner("rtl_ai") is None
+
+
 def test_release_does_not_drop_other_owners_record():
     own.claim_active_owner("desktop", "rtl_0")
     assert own.release_active_owner(own.AI_OWNER, "rtl_0") is False
@@ -93,6 +134,26 @@ def test_exit_hook_releases_this_process_claims():
     assert own.get_active_owner("rtl_0") is not None
     own._release_owned_here_at_exit()
     assert own.get_active_owner("rtl_0") is None
+
+
+def test_exit_hook_preserves_other_owner_and_legacy_replacement(
+        _registry):
+    own.claim_active_owner(own.AI_OWNER, "rtl_shared", claim_id="mine")
+    # desktop 与本进程 PID 相同，但不加入本进程退出集合，模拟同机另一
+    # owner 的活跃句柄；退出时只能按 owner+PID 精确筛选。
+    own.claim_active_owner("desktop", "rtl_shared", claim_id="other")
+    own._OWNED_HERE = {(own.AI_OWNER, "rtl_shared")}
+    own._release_owned_here_at_exit()
+    rec = own._read_registry(strict=True)["rtl_shared"]
+    assert [item["claim_id"] for item in rec["claims"]] == ["other"]
+
+    # 模拟旧格式记录已被另一进程替换：退出钩子不能按 device_id 盲删。
+    own._write_registry({"rtl_legacy": {
+        "owner": "desktop", "pid": 999999, "proc_start": None,
+        "device_id": "rtl_legacy"}})
+    own._OWNED_HERE.add((own.AI_OWNER, "rtl_legacy"))
+    own._release_owned_here_at_exit()
+    assert "rtl_legacy" in own._read_registry(strict=True)
 
 
 # ------------------------------------------------------- 判活：死进程必须让位
@@ -519,6 +580,704 @@ def test_stable_identity_does_not_fall_back_to_aliases(_registry):
 # ----------------------------------------------------------------------
 # A04：登记不可信时，绝不能写回一个「看起来正常」的空表
 # ----------------------------------------------------------------------
+
+def test_claim_id_fences_stale_handle_release():
+    """同设备新旧句柄交错时，旧句柄不得删掉新句柄的占用登记。"""
+    key = "rtlsdr|serial:FENCE"
+    assert own.claim_active_owner("cli", key, claim_id="old")[0] is True
+    assert own.claim_active_owner("cli", key, claim_id="new")[0] is True
+
+    assert own.release_active_owner(
+        "cli", key, claim_id="old") is False
+    current = own.get_active_owner(key)
+    assert current and current["claim_id"] == "new"
+
+    assert own.release_active_owner(
+        "cli", key, claim_id="new") is True
+    assert own.get_active_owner(key) is None
+
+
+def test_device_manager_open_wires_claim_fence_per_handle(_registry):
+    """DeviceManager 必须把每次 open 的唯一 id 交到对应 OpenDevice 上。"""
+    import mbdsdr_ai.device_manager as dm
+
+    class _Hardware:
+        def __init__(self):
+            self.close_calls = 0
+
+        def read_bytes(self, _count):
+            return b""
+
+        def close(self):
+            self.close_calls += 1
+
+    class _DM(dm.DeviceManager):
+        def __init__(self):
+            super().__init__(owner_channel=own.OWNER_CHANNEL_CLI,
+                             owner_name=own.CLI_OWNER)
+            self.hardware = []
+
+        def _open_checked(self, info):
+            hardware = _Hardware()
+            self.hardware.append(hardware)
+            return dm.OpenDevice(info, hardware)
+
+    info = dm.DeviceInfo(
+        name="fake", driver="rtlsdr", serial="SN-TWO-HANDLES",
+        identity={"driver": "rtlsdr", "serial": "SN-TWO-HANDLES"})
+    manager = _DM()
+    first = manager.open(info)
+    second = manager.open(info)
+    assert first._claim_id and second._claim_id
+    assert first._claim_id != second._claim_id
+    assert own.get_active_owner(first._claim_key)["claim_id"] == second._claim_id
+
+    second.close()
+    assert manager.hardware[1].close_calls == 1
+    current = own.get_active_owner(first._claim_key)
+    assert current is not None, "first 仍打开时，关闭 second 不得释放整设备登记"
+    assert manager.hardware[0].close_calls == 0
+
+    first.close()
+    assert manager.hardware[0].close_calls == 1
+    assert own.get_active_owner(first._claim_key) is None
+
+
+def test_legacy_and_fenced_claims_share_reference_count(_registry):
+    """旧 SDRBackend 入口与新 OpenDevice 共存时，两类句柄都不能误删对方。"""
+    key = "rtlsdr|serial:MIXED"
+    assert own.claim_active_owner("cli", key)[0] is True
+    assert own.claim_active_owner("cli", key, claim_id="fenced")[0] is True
+    rec = own.get_active_owner(key)
+    assert {item["claim_id"] for item in rec["claims"]} == {
+        own._PROCESS_LEGACY_CLAIM_ID, "fenced"}
+
+    assert own._release_active_owner_result("cli", key) == "held"
+    assert own.get_active_owner(key) is not None
+    assert own._release_active_owner_result(
+        "cli", key, claim_id="fenced") == "released"
+    assert own.get_active_owner(key) is None
+
+
+def test_cross_owner_claims_are_counted_independently(_registry):
+    """同 PID 的 CLI/AI 是不同 owner，但关闭任一者都不能删掉另一者。"""
+    key = "rtlsdr|serial:CROSS-OWNER"
+    assert own.claim_active_owner("cli", key, claim_id="cli-handle")[0] is True
+    assert own.claim_active_owner("mbdsdr-ai", key, claim_id="ai-handle")[0] is True
+
+    assert own._release_active_owner_result(
+        "mbdsdr-ai", key, claim_id="ai-handle") == "held"
+    current = own.get_active_owner(key)
+    assert current is not None
+    assert [(x["owner"], x["claim_id"]) for x in current["claims"]] == [
+        ("cli", "cli-handle")]
+    assert own._release_active_owner_result(
+        "cli", key, claim_id="cli-handle") == "released"
+    assert own.get_active_owner(key) is None
+
+
+def test_two_sdr_backend_instances_release_only_their_own_claim(_registry):
+    """真实 SDRBackend 实例各有 claim id；第二个失败释放不得删第一个。"""
+    from mbdsdr_ai.sdr_backend import SDRBackend, SDRDevice
+
+    device = SDRDevice(
+        device_type="rtl_sdr", device_id="rtl-virtual", name="virtual",
+        frequency_range=(24_000_000, 1_766_000_000),
+        sample_rate_range=(225_001, 3_200_000), max_gain=49.6)
+    first = SDRBackend(device)
+    second = SDRBackend(device)
+    for backend in (first, second):
+        backend._owner_device_id = "rtlsdr|serial:BACKEND-TWO"
+        assert backend._claim_hardware() is True
+    first._release_hardware()
+    current = own.get_active_owner("rtlsdr|serial:BACKEND-TWO")
+    assert current is not None
+    assert any(item["claim_id"] == second._claim_id
+               for item in current["claims"])
+    second._release_hardware()
+    assert own.get_active_owner("rtlsdr|serial:BACKEND-TWO") is None
+
+
+def test_failed_second_open_keeps_first_claim(_registry):
+    """第二次硬件初始化失败只回滚自己的 id，不得释放第一个活动句柄。"""
+    import mbdsdr_ai.device_manager as dm
+
+    class _Hardware:
+        def read_bytes(self, _count):
+            return b""
+
+        def close(self):
+            pass
+
+    class _DM(dm.DeviceManager):
+        def __init__(self):
+            super().__init__(owner_channel=own.OWNER_CHANNEL_CLI,
+                             owner_name=own.CLI_OWNER)
+            self.opens = 0
+
+        def _open_checked(self, info):
+            self.opens += 1
+            if self.opens == 2:
+                raise OSError("second open failed")
+            return dm.OpenDevice(info, _Hardware())
+
+    info = dm.DeviceInfo(
+        name="fake", driver="rtlsdr", serial="SN-OPEN-FAIL",
+        identity={"driver": "rtlsdr", "serial": "SN-OPEN-FAIL"})
+    manager = _DM()
+    first = manager.open(info)
+    with pytest.raises(OSError, match="second open failed"):
+        manager.open(info)
+
+    current = own.get_active_owner(first._claim_key)
+    assert current is not None
+    assert [item["claim_id"] for item in current["claims"]] == [first._claim_id]
+    first.close()
+    assert own.get_active_owner(first._claim_key) is None
+
+
+def test_faulted_open_device_close_still_releases_backend_and_claim(monkeypatch):
+    """_closed 表示不可读写，不等于资源已释放；故障后 close 仍须归还 claim。"""
+    import mbdsdr_ai.device_manager as dm
+
+    class _Hardware:
+        def __init__(self):
+            self.close_calls = 0
+
+        def read_bytes(self, _count):
+            return b""
+
+        @property
+        def sample_rate(self):
+            return 2_400_000.0
+
+        @sample_rate.setter
+        def sample_rate(self, _value):
+            raise OSError("broken handle")
+
+        def close(self):
+            self.close_calls += 1
+
+    hardware = _Hardware()
+    info = dm.DeviceInfo(name="fake", driver="rtlsdr", serial="SN-FAULT")
+    opened = dm.OpenDevice(info, hardware)
+    opened._claim_key = "rtlsdr|serial:SN-FAULT"
+    opened._claim_owner = own.CLI_OWNER
+    released = []
+    monkeypatch.setattr(
+        dm, "_release_owner_claim",
+        lambda key, owner=None, claim_id=None: released.append(
+            (key, owner, claim_id)))
+
+    with pytest.raises(dm.DeviceDisconnectedError):
+        opened.set_sample_rate(1_024_000.0)
+    assert opened._closed is True
+    opened.close()
+
+    assert hardware.close_calls == 1
+    assert released == [("rtlsdr|serial:SN-FAULT", own.CLI_OWNER, None)]
+    assert opened._claim_key == ""
+    opened.close()
+    assert hardware.close_calls == 1, "重复 close 必须幂等，不能重复释放"
+    assert released == [("rtlsdr|serial:SN-FAULT", own.CLI_OWNER, None)]
+
+
+def test_close_backend_failure_keeps_claim_and_allows_retry(monkeypatch):
+    """驱动关闭结果未知时不得释放占用；恢复后重试必须真正完成清理。"""
+    import mbdsdr_ai.device_manager as dm
+
+    class _Hardware:
+        def __init__(self):
+            self.close_calls = 0
+
+        def read_bytes(self, _count):
+            return b""
+
+        def close(self):
+            self.close_calls += 1
+            if self.close_calls == 1:
+                raise OSError("USB close unconfirmed")
+
+    hardware = _Hardware()
+    info = dm.DeviceInfo(name="fake", driver="rtlsdr", serial="SN-RETRY")
+    opened = dm.OpenDevice(info, hardware)
+    opened._claim_key = "rtlsdr|serial:SN-RETRY"
+    opened._claim_owner = own.CLI_OWNER
+    opened._claim_id = "claim-retry"
+    released = []
+    monkeypatch.setattr(
+        dm, "_release_owner_claim",
+        lambda key, owner=None, claim_id=None: released.append(
+            (key, owner, claim_id)))
+
+    with pytest.raises(RuntimeError, match="占用尚未释放"):
+        opened.close()
+    assert hardware.close_calls == 1
+    assert opened._claim_key == "rtlsdr|serial:SN-RETRY"
+    assert released == [], "后端可能仍持设备时不能归还占用"
+
+    opened.close()
+    assert hardware.close_calls == 2
+    assert released == [("rtlsdr|serial:SN-RETRY", own.CLI_OWNER,
+                         "claim-retry")]
+    assert opened._claim_key == ""
+    opened.close()
+    assert hardware.close_calls == 2
+    assert len(released) == 1
+
+
+def test_failed_open_release_write_failure_is_retryable(
+        _registry, monkeypatch):
+    """打开失败且释放写盘失败：保留精确凭证，恢复后重试，不留无主锁。"""
+    import mbdsdr_ai.device_manager as dm
+
+    info = dm.DeviceInfo(
+        name="fake", driver="rtlsdr", serial="SN-ORPHAN-RELEASE",
+        identity={"driver": "rtlsdr", "serial": "SN-ORPHAN-RELEASE"})
+    manager = dm.DeviceManager(owner_name=own.CLI_OWNER)
+    monkeypatch.setattr(manager, "_open_checked",
+                        lambda _info: (_ for _ in ()).throw(OSError("open failed")))
+    real_write = own._write_registry
+    writes = {"count": 0}
+
+    def _write(owners):
+        writes["count"] += 1
+        if writes["count"] > 1:
+            return False
+        return real_write(owners)
+
+    monkeypatch.setattr(own, "_write_registry", _write)
+    with pytest.raises(OSError, match="open failed") as ei:
+        manager.open(info)
+
+    # 第一次写盘是 claim；之后每次都失败，故登记文件中仍有本次句柄。
+    assert "占用" in str(ei.value) and "重试" in str(ei.value), (
+        "不能只用原始打开异常掩盖未完成的占用清理")
+    current = own.get_active_owner("rtlsdr|serial:SN-ORPHAN-RELEASE")
+    assert current is not None
+    claim_id = current["claims"][-1]["claim_id"]
+    pending = own.pending_owner_releases()
+    assert pending == [{
+        "owner": own.CLI_OWNER,
+        "device_id": "rtlsdr|serial:SN-ORPHAN-RELEASE",
+        "claim_id": claim_id,
+    }]
+
+    writes["count"] = 0
+    monkeypatch.setattr(own, "_write_registry", real_write)
+    assert own.retry_pending_owner_releases() == []
+    assert own.get_active_owner("rtlsdr|serial:SN-ORPHAN-RELEASE") is None
+    assert own.pending_owner_releases() == []
+
+
+def test_retry_pending_release_does_not_delete_replacement_claim(
+        _registry, monkeypatch):
+    real_write = own._write_registry
+    own.claim_active_owner(own.CLI_OWNER, "rtl_retry", claim_id="old")
+    monkeypatch.setattr(own, "_write_registry", lambda _owners: False)
+    assert own._release_active_owner_result(
+        own.CLI_OWNER, "rtl_retry", claim_id="old") == "failed"
+    monkeypatch.setattr(own, "_write_registry", real_write)
+
+    # 旧 id 仍在时，让新句柄与其共存（暂缓 claim 前自动重试），再执行重试：
+    # 只能删 old，不能连带删 new。
+    real_retry = own.retry_pending_owner_releases
+    monkeypatch.setattr(own, "retry_pending_owner_releases", lambda: [])
+    own.claim_active_owner(own.CLI_OWNER, "rtl_retry", claim_id="new")
+    monkeypatch.setattr(own, "retry_pending_owner_releases", real_retry)
+    assert own.retry_pending_owner_releases() == []
+    rec = own._read_registry(strict=True)["rtl_retry"]
+    assert [item["claim_id"] for item in rec["claims"]] == ["new"]
+
+
+def test_sdr_backend_release_failure_keeps_claim_for_retry(monkeypatch):
+    """标准后端释放失败不能先清空 key；再次 disconnect 必须精确重试。"""
+    device = sb.SDRDevice(
+        device_type="rtl_sdr", device_id="rtl-virtual", name="virtual",
+        frequency_range=(24_000_000, 1_766_000_000),
+        sample_rate_range=(225_001, 3_200_000), max_gain=49.6)
+    backend = sb.SDRBackend(device)
+    backend._claimed_device_id = "rtlsdr|serial:BACKEND-RETRY"
+    backend._claimed_owner = own.AI_OWNER
+    results = iter(["failed", "released"])
+    calls = []
+
+    def _release(key, owner=None, claim_id=None):
+        calls.append((key, owner, claim_id))
+        return next(results)
+
+    monkeypatch.setattr(sb, "release_hardware_owner", _release)
+    backend._release_hardware()
+    assert backend._claimed_device_id == "rtlsdr|serial:BACKEND-RETRY"
+    backend._release_hardware()
+    assert backend._claimed_device_id == ""
+    assert len(calls) == 2 and all(call[2] == backend._claim_id
+                                   for call in calls)
+
+
+def test_sdr_disconnect_reports_unconfirmed_owner_release(monkeypatch):
+    """硬件/接收链停止后，登记未释放不能被当成一次成功 disconnect。"""
+    device = sb.SDRDevice(
+        device_type="rtl_sdr", device_id="rtl-virtual", name="virtual",
+        frequency_range=(24_000_000, 1_766_000_000),
+        sample_rate_range=(225_001, 3_200_000), max_gain=49.6)
+    backend = sb.SDRBackend(device)
+    backend._claimed_device_id = "rtlsdr|serial:DISCONNECT-RETRY"
+    backend._claimed_owner = own.AI_OWNER
+    monkeypatch.setattr(backend, "stop_audio", lambda: None)
+    monkeypatch.setattr(sb, "release_hardware_owner",
+                        lambda *a, **k: "failed")
+
+    with pytest.raises(RuntimeError, match="占用登记尚未确认释放"):
+        backend.disconnect()
+    assert backend.status.connected is False
+    assert backend._receive_chain is None
+    assert backend._claimed_device_id == "rtlsdr|serial:DISCONNECT-RETRY"
+
+
+def test_manager_retains_backend_when_only_claim_release_is_unconfirmed(
+        monkeypatch):
+    """句柄已清空但 claim 写盘失败，也不能丢失管理器里的重试入口。"""
+    backend = _StubBackend("rtl_0")
+    backend._claimed_device_id = "rtlsdr|serial:CLAIM-ONLY-RETRY"
+    backend._claimed_owner = own.AI_OWNER
+    mgr = _manager_with(backend)
+    mgr.active_backend = backend
+    monkeypatch.setattr(backend, "stop_audio", lambda: None)
+    releases = iter(["failed", "released"])
+    monkeypatch.setattr(sb, "release_hardware_owner",
+                        lambda *a, **k: next(releases))
+
+    assert mgr.disconnect() is False
+    assert mgr.active_backend is backend
+    assert backend._claimed_device_id == "rtlsdr|serial:CLAIM-ONLY-RETRY"
+    assert "占用登记" in mgr.last_conflict
+
+    assert mgr.disconnect() is True
+    assert mgr.active_backend is None
+    assert backend._claimed_device_id == ""
+
+
+@pytest.mark.parametrize("kind", ["rtl", "hackrf"])
+def test_native_close_failure_keeps_handle_and_claim(
+        _registry, monkeypatch, kind):
+    if kind == "rtl":
+        backend = sb.RTLSDRBackend(device_index=0)
+        attr, close_name = "_sdr", "close"
+        backend._ring_reader = None
+        backend._direct_reader = None
+        backend._rtl_tcp_proc = None
+    else:
+        backend = sb.HackRFBackend(device_index=0)
+        attr, close_name = "_hackrf", "disconnect"
+
+    class _Native:
+        fail = True
+        calls = 0
+
+    native = _Native()
+
+    def _close():
+        native.calls += 1
+        if native.fail:
+            raise OSError("USB close unconfirmed")
+
+    setattr(native, close_name, _close)
+    setattr(backend, attr, native)
+    monkeypatch.setattr(backend, "stop_audio", lambda: None)
+    key = f"{kind}|serial:CLOSE-RETRY"
+    owner = own.AI_OWNER
+    assert own.claim_active_owner(
+        owner, key, claim_id=backend._claim_id)[0] is True
+    backend._claimed_device_id, backend._claimed_owner = key, owner
+
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        backend.disconnect()
+    assert native.calls == 1
+    assert getattr(backend, attr) is native
+    assert own.get_active_owner(key) is not None
+
+    native.fail = False
+    backend.disconnect()
+    assert native.calls == 2
+    assert getattr(backend, attr) is None
+    assert own.get_active_owner(key) is None
+
+
+def test_rtl_open_init_failure_with_close_error_keeps_claim(
+        _registry, monkeypatch):
+    backend = sb.RTLSDRBackend(device_index=0)
+    backend._ring_reader = None
+    backend._direct_reader = None
+    backend._rtl_tcp_proc = None
+    native = _NativeRtl(close_error=OSError("USB close unconfirmed"))
+    fake_rtlsdr = types.ModuleType("rtlsdr")
+    fake_rtlsdr.RtlSdr = lambda index: native
+    monkeypatch.setitem(sys.modules, "rtlsdr", fake_rtlsdr)
+    monkeypatch.setattr(backend, "_probe_tuner_type", lambda index: 0)
+    monkeypatch.setattr(backend, "_open_rtlsdr_with_retry",
+                        lambda opener: opener())
+    def _init_failure(rate):
+        raise OSError("init failed")
+
+    monkeypatch.setattr(backend, "set_sample_rate", _init_failure)
+    monkeypatch.setattr(backend, "readback_hw_state", lambda: None)
+
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        backend.connect()
+    assert native.close_calls == 1
+    assert backend._sdr is native
+    assert backend._hardware_close_error is not None
+    assert own.get_active_owner("rtlsdr|index:0") is not None
+
+    native.close_error = None
+    backend.disconnect()
+    assert native.close_calls == 2
+    assert backend._sdr is None
+    assert own.get_active_owner("rtlsdr|index:0") is None
+
+
+class _NativeRtl:
+    def __init__(self, close_error=None):
+        self.close_error = close_error
+        self.close_calls = 0
+
+    def close(self):
+        self.close_calls += 1
+        if self.close_error is not None:
+            raise self.close_error
+
+
+def test_connect_refuses_to_overwrite_unconfirmed_old_handle(
+        _registry, monkeypatch):
+    backend = sb.SoapySDRBackend(
+        device_args={"driver": "rtlsdr", "serial": "RECONNECT-GUARD"},
+        device_info={"driver": "rtlsdr", "serial": "RECONNECT-GUARD"})
+    backend._hardware_close_error = OSError("old close unknown")
+    monkeypatch.setattr(backend, "_claim_hardware",
+                        lambda: pytest.fail("close 未知时不得重新 claim/open"))
+    assert backend.connect() is False
+    assert "请先断开" in backend.status.error
+
+
+def _rtl_reconnect_backend(monkeypatch, native):
+    """构造只注入 RTL opener 的后端；不加载真实驱动、不启动接收线程。"""
+    backend = sb.RTLSDRBackend(device_index=0)
+    backend._ring_reader = None
+    backend._direct_reader = None
+    backend._rtl_tcp_proc = None
+    fake_rtlsdr = types.ModuleType("rtlsdr")
+    fake_rtlsdr.RtlSdr = lambda index: native
+    monkeypatch.setitem(sys.modules, "rtlsdr", fake_rtlsdr)
+    monkeypatch.setattr(backend, "_probe_tuner_type", lambda index: 0)
+    monkeypatch.setattr(backend, "_open_rtlsdr_with_retry",
+                        lambda opener: opener())
+    monkeypatch.setattr(backend, "set_sample_rate", lambda rate: True)
+    monkeypatch.setattr(backend, "set_frequency", lambda freq: True)
+    monkeypatch.setattr(backend, "set_ppm", lambda ppm: True)
+    monkeypatch.setattr(backend, "set_bandwidth", lambda bw: True)
+    monkeypatch.setattr(backend, "set_direct_sampling", lambda mode: True)
+    monkeypatch.setattr(backend, "set_bias_tee", lambda enabled: True)
+    monkeypatch.setattr(backend, "set_agc", lambda enabled: True)
+    monkeypatch.setattr(backend, "set_offset_tuning", lambda enabled: True)
+    monkeypatch.setattr(backend, "_maybe_apply_first_gain_midpoint",
+                        lambda: None)
+    monkeypatch.setattr(backend, "readback_hw_state", lambda: True)
+
+    class _NoRing:
+        def start(self):
+            return None
+
+        def stop(self):
+            return None
+
+    monkeypatch.setattr(sb, "_ThreadedRingReader", lambda **kw: _NoRing())
+    return backend
+
+
+def test_rtl_link_lost_old_handle_is_closed_before_successful_reconnect(
+        _registry, monkeypatch):
+    """普通掉线不是 close 未知：先可验证清理，再允许打开新句柄。"""
+    old = _NativeRtl()
+    new = _NativeRtl()
+    backend = _rtl_reconnect_backend(monkeypatch, new)
+    backend._sdr = old
+    backend.status.connected = False
+    backend.status.link_state = "disconnected"
+    assert own.claim_active_owner(
+        own.AI_OWNER, "rtlsdr|index:0", claim_id=backend._claim_id)[0] is True
+    backend._claimed_device_id = "rtlsdr|index:0"
+    backend._claimed_owner = own.AI_OWNER
+
+    assert backend.connect() is True, backend.status.error
+    assert old.close_calls == 1, "重连必须先关闭旧句柄"
+    assert new.close_calls == 0
+    assert backend._sdr is new
+    assert backend._hardware_close_error is None
+    assert own.get_active_owner("rtlsdr|index:0") is not None
+
+    backend.disconnect()
+    assert new.close_calls == 1
+    assert own.get_active_owner("rtlsdr|index:0") is None
+
+
+def test_rtl_reconnect_close_failure_blocks_new_open_and_preserves_retry(
+        _registry, monkeypatch):
+    """旧 close 失败时不得覆盖旧句柄/claim；恢复后管理器可再次断开。"""
+    old = _NativeRtl(close_error=OSError("USB close unconfirmed"))
+    new = _NativeRtl()
+    backend = _rtl_reconnect_backend(monkeypatch, new)
+    backend._sdr = old
+    assert own.claim_active_owner(
+        own.AI_OWNER, "rtlsdr|index:0", claim_id=backend._claim_id)[0] is True
+    backend._claimed_device_id = "rtlsdr|index:0"
+    backend._claimed_owner = own.AI_OWNER
+    mgr = _manager_with(backend)
+
+    assert mgr.connect("rtl_0") is False
+    assert old.close_calls == 1
+    assert new.close_calls == 0, "旧 close 未知时绝不能打开/覆盖新句柄"
+    assert backend._sdr is old
+    assert backend._hardware_close_error is not None
+    assert own.get_active_owner("rtlsdr|index:0") is not None
+    assert mgr.active_backend is backend
+
+    old.close_error = None
+    assert mgr.disconnect() is True
+    assert old.close_calls == 2
+    assert backend._sdr is None
+    assert own.get_active_owner("rtlsdr|index:0") is None
+    assert mgr.active_backend is None
+
+
+def test_rtl_tcp_process_that_will_not_exit_keeps_claim_for_retry(
+        _registry, monkeypatch):
+    backend = sb.RTLSDRBackend(device_index=0)
+    backend._sdr = None
+    backend._ring_reader = None
+    backend._direct_reader = None
+
+    class _Proc:
+        def __init__(self):
+            self.kill_calls = 0
+            self.wait_calls = 0
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            return None
+
+        def kill(self):
+            self.kill_calls += 1
+
+        def wait(self, timeout=None):
+            self.wait_calls += 1
+            raise TimeoutError("still running")
+
+    proc = _Proc()
+    backend._rtl_tcp_proc = proc
+    assert own.claim_active_owner(
+        own.AI_OWNER, "rtlsdr|index:0", claim_id=backend._claim_id)[0] is True
+    backend._claimed_device_id = "rtlsdr|index:0"
+    backend._claimed_owner = own.AI_OWNER
+
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        backend.disconnect()
+    assert proc.kill_calls == 1
+    assert backend._rtl_tcp_proc is proc
+    assert own.get_active_owner("rtlsdr|index:0") is not None
+
+    proc.poll = lambda: 0
+    proc.wait = lambda timeout=None: 0
+    backend.disconnect()
+    assert backend._rtl_tcp_proc is None
+    assert own.get_active_owner("rtlsdr|index:0") is None
+
+
+def test_rtl_live_producer_keeps_ring_and_claim_until_retry(
+        _registry, monkeypatch):
+    class _Thread:
+        alive = True
+
+        def is_alive(self):
+            return self.alive
+
+    class _Ring:
+        def __init__(self):
+            self._thread = _Thread()
+            self.stop_calls = 0
+
+        def stop(self):
+            self.stop_calls += 1
+
+    backend = sb.RTLSDRBackend(device_index=0)
+    backend._direct_reader = None
+    backend._rtl_tcp_proc = None
+    backend._sdr = _NativeRtl()
+    ring = _Ring()
+    backend._ring_reader = ring
+    assert own.claim_active_owner(
+        own.AI_OWNER, "rtlsdr|index:0", claim_id=backend._claim_id)[0] is True
+    backend._claimed_device_id = "rtlsdr|index:0"
+    backend._claimed_owner = own.AI_OWNER
+
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        backend.disconnect()
+    assert ring.stop_calls == 1
+    assert backend._ring_reader is ring
+    assert backend._sdr is None, "USB close 已确认成功，不应假装它仍需重关"
+    assert own.get_active_owner("rtlsdr|index:0") is not None
+
+    ring._thread.alive = False
+    backend.disconnect()
+    assert backend._ring_reader is None
+    assert own.get_active_owner("rtlsdr|index:0") is None
+
+
+def test_reconnect_rechecks_residue_even_if_disconnect_did_not_raise(
+        _registry, monkeypatch):
+    """disconnect 静默空转/残留句柄时，connect 也不得继续 open。"""
+    old = _NativeRtl()
+    new = _NativeRtl()
+    backend = _rtl_reconnect_backend(monkeypatch, new)
+    backend._sdr = old
+    assert own.claim_active_owner(
+        own.AI_OWNER, "rtlsdr|index:0", claim_id=backend._claim_id)[0] is True
+    backend._claimed_device_id = "rtlsdr|index:0"
+    backend._claimed_owner = own.AI_OWNER
+    monkeypatch.setattr(backend, "disconnect", lambda: None)
+    monkeypatch.setattr(backend, "_claim_hardware",
+                        lambda: pytest.fail("仍有残留句柄时不得重新 claim"))
+
+    assert backend.connect() is False
+    assert backend._sdr is old
+    assert new.close_calls == 0
+    assert "仍有句柄或占用登记未确认释放" in backend.status.error
+
+
+def test_manager_catches_connect_cleanup_error_and_retains_backend(
+        _registry, monkeypatch):
+    """connect 因 close 未知抛出时，管理器也不能弄丢新后端的清理入口。"""
+    native = _NativeRtl(close_error=OSError("init cleanup close unknown"))
+    backend = _rtl_reconnect_backend(monkeypatch, native)
+    monkeypatch.setattr(backend, "set_sample_rate",
+                        lambda rate: (_ for _ in ()).throw(OSError("init failed")))
+    mgr = _manager_with(backend)
+
+    assert mgr.connect("rtl_0") is False
+    assert native.close_calls == 1
+    assert backend._sdr is native
+    assert mgr.active_backend is backend
+    assert "清理结果未确认" in mgr.last_conflict
+    assert own.get_active_owner("rtlsdr|index:0") is not None
+
+    native.close_error = None
+    assert mgr.disconnect() is True
+    assert native.close_calls == 2
+    assert mgr.active_backend is None
+    assert own.get_active_owner("rtlsdr|index:0") is None
+
 
 def test_corrupt_registry_backup_failure_refuses_claim(_registry, monkeypatch):
     """反证：备份失败 → claim 直接失败，登记文件逐字节不变。"""

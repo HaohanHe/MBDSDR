@@ -87,6 +87,42 @@ def test_non_object_arguments_rejected(reg):
     assert reg.calls == []
 
 
+@pytest.mark.parametrize("arguments", [None, 123, ["raw"], True])
+def test_non_string_non_dict_arguments_return_error_envelope(reg, arguments):
+    result = reg.call_from_model(
+        {"function": {"name": "demo_set", "arguments": arguments}})
+    assert result.success is False
+    assert result.error == "invalid_arguments_type"
+    assert "未执行" in result.content
+    assert reg.calls == []
+
+
+def test_falsy_json_objects_cannot_execute_parameterless_tool(reg):
+    """解析后的 null/数组/bool 不得经 `args or {}` 冒充空对象执行。"""
+    calls = []
+
+    def _ping(args):
+        calls.append(args)
+        return "pong"
+
+    reg.register("demo_ping", "无参数演示",
+                 {"type": "object", "properties": {}}, _ping, category="demo")
+    for raw in ("null", "[]", "false"):
+        result = reg.call_from_model(
+            {"function": {"name": "demo_ping", "arguments": raw}})
+        assert result.success is False, raw
+        assert result.error == "invalid_arguments_type", raw
+    result = reg.call_from_model(
+        {"function": {"name": "demo_ping", "arguments": b"\xff"}})
+    assert result.success is False
+    assert result.error == "invalid_json_arguments"
+    for value in (False, [], ""):
+        result = reg.call("demo_ping", value)
+        assert result.success is False
+        assert result.error == "invalid_arguments_type"
+    assert calls == []
+
+
 def test_out_of_range_rejected(reg):
     result = reg.call("demo_set", {"frequency_hz": 2.4e9, "mode": "nfm"})
     assert result.success is False

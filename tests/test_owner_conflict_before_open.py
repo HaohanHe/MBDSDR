@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
@@ -472,6 +473,50 @@ def test_bladerf_claim_held_until_disconnect(_registry, monkeypatch):
     assert own.get_active_owner("bladerf|label:auto") is None
 
 
+def test_bladerf_close_failure_keeps_device_and_claim_for_retry(
+        _registry, monkeypatch):
+    import mbdsdr_ai.bladerf_params as bp
+
+    class _Lib:
+        fail_close = True
+        close_calls = 0
+
+        def bladerf_open(self, dev_ref, ident):
+            dev_ref._obj.value = 0x1234
+            return bp.BLADERF_OK
+
+        def bladerf_close(self, dev):
+            self.close_calls += 1
+            if self.fail_close:
+                raise OSError("USB close unconfirmed")
+            # 真实 libbladeRF 原型为 void，ctypes restype=None。
+            return None
+
+    lib = _Lib()
+
+    def _load_bladerf(self):
+        self._lib = lib
+        return lib
+
+    monkeypatch.setattr(bp.BladeRFBackend, "_load_lib", _load_bladerf)
+    be = bp.BladeRFBackend()
+    assert be.connect() is True
+    dev_before = be._dev
+
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        be.disconnect()
+    assert lib.close_calls == 1
+    assert be._dev is dev_before, "关闭失败后不能丢弃原生句柄"
+    assert be.connected is True
+    assert own.get_active_owner("bladerf|label:auto") is not None
+
+    lib.fail_close = False
+    be.disconnect()
+    assert lib.close_calls == 2
+    assert be._dev is None and be.connected is False
+    assert own.get_active_owner("bladerf|label:auto") is None
+
+
 def test_limesdr_refuses_before_lib_load(_registry, monkeypatch):
     """LimeSDR：假后端已验（判据生效、连 libLimeSuite 都不加载）。真机未验。"""
     import mbdsdr_ai.limesuite_params as lp
@@ -494,3 +539,317 @@ def test_limesdr_refuses_before_lib_load(_registry, monkeypatch):
         assert holder is not None and holder["pid"] == child.pid, holder
     finally:
         _kill(child)
+
+
+def test_limesdr_init_failure_close_error_keeps_dev_and_claim(
+        _registry, monkeypatch):
+    import mbdsdr_ai.limesuite_params as lp
+
+    class _Lib:
+        close_calls = 0
+
+        def LMS_Open(self, dev_ref, ident, args):
+            dev_ref._obj.value = 0x5678
+            return lp.LMS_SUCCESS
+
+        def LMS_Init(self, dev):
+            return -1
+
+        def LMS_Close(self, dev):
+            self.close_calls += 1
+            return -7
+
+    lib = _Lib()
+    monkeypatch.setattr(lp.LimeSDRBackend, "_load_lib", lambda self: lib)
+    be = lp.LimeSDRBackend(device_index=0)
+    be._lib = lib
+    with pytest.raises(RuntimeError, match="close 未成功"):
+        be.connect()
+    assert lib.close_calls == 1
+    assert be._dev is not None and be.connected is False
+    assert own.get_active_owner("limesdr|index:0") is not None
+
+    lib.LMS_Close = lambda dev: lp.LMS_SUCCESS
+    be.disconnect()
+    assert be._dev is None
+    assert own.get_active_owner("limesdr|index:0") is None
+
+
+def test_limesdr_close_exception_keeps_device_and_claim_for_retry(
+        _registry, monkeypatch):
+    import mbdsdr_ai.limesuite_params as lp
+
+    class _Lib:
+        fail_close = True
+        close_calls = 0
+
+        def LMS_Open(self, dev_ref, ident, args):
+            dev_ref._obj.value = 0x5678
+            return lp.LMS_SUCCESS
+
+        def LMS_Init(self, dev):
+            return lp.LMS_SUCCESS
+
+        def LMS_EnableChannel(self, dev, channel, index, enabled):
+            return lp.LMS_SUCCESS
+
+        def LMS_Close(self, dev):
+            self.close_calls += 1
+            if self.fail_close:
+                raise OSError("USB close unconfirmed")
+            return lp.LMS_SUCCESS
+
+    lib = _Lib()
+
+    def _load_lime(self):
+        self._lib = lib
+        return lib
+
+    monkeypatch.setattr(lp.LimeSDRBackend, "_load_lib", _load_lime)
+    be = lp.LimeSDRBackend(device_index=0)
+    assert be.connect() is True
+    dev_before = be._dev
+
+    with pytest.raises(RuntimeError, match="close 结果未知|关闭结果未知"):
+        be.disconnect()
+    assert lib.close_calls == 1
+    assert be._dev is dev_before
+    assert be.connected is True
+    assert own.get_active_owner("limesdr|index:0") is not None
+
+    lib.fail_close = False
+    be.disconnect()
+    assert lib.close_calls == 2
+    assert be._dev is None and be.connected is False
+    assert own.get_active_owner("limesdr|index:0") is None
+
+
+class _SoapyDevice:
+    def __init__(self):
+        self.close_calls = 0
+        self.deactivate_calls = 0
+        self.activate_rc = 0
+        self.fail_deactivate = False
+        self.fail_close = True
+
+    def getNumTxChannels(self, direction):
+        return 0
+
+    def setupStream(self, direction, format, channels):
+        return object()
+
+    def activateStream(self, stream):
+        return self.activate_rc
+
+    def deactivateStream(self, stream):
+        self.deactivate_calls += 1
+        if self.fail_deactivate:
+            raise OSError("deactivate unsupported")
+        return 0
+
+    def closeStream(self, stream):
+        self.close_calls += 1
+        if self.fail_close:
+            raise OSError("USB stream close unconfirmed")
+
+
+def _install_soapy(monkeypatch, device):
+    fake = types.ModuleType("SoapySDR")
+    fake.SOAPY_SDR_RX = 1
+    fake.SOAPY_SDR_TX = 2
+    fake.Device = lambda args: device
+    monkeypatch.setitem(sys.modules, "SoapySDR", fake)
+
+
+def test_bladerf_successful_void_close_and_reconnect_guard(
+        _registry, monkeypatch):
+    """真实 void close 成功返回 None；未知关闭后不得用 connect 覆盖旧句柄。"""
+    import mbdsdr_ai.bladerf_params as bp
+
+    class _Lib:
+        fail_close = False
+        close_calls = 0
+
+        def bladerf_open(self, dev_ref, ident):
+            dev_ref._obj.value = 0x1234
+            return bp.BLADERF_OK
+
+        def bladerf_close(self, dev):
+            self.close_calls += 1
+            if self.fail_close:
+                raise OSError("unconfirmed")
+
+    lib = _Lib()
+    monkeypatch.setattr(bp.BladeRFBackend, "_load_lib", lambda self: lib)
+    be = bp.BladeRFBackend()
+    be._lib = lib
+    assert be.connect() is True
+    lib.fail_close = True
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        be.disconnect()
+    assert be.connect() is False
+    assert lib.close_calls == 1
+    assert be._dev is not None
+    assert own.get_active_owner("bladerf|label:auto") is not None
+    lib.fail_close = False
+    be.disconnect()
+    assert be.connect() is True
+    be.disconnect()
+
+
+@pytest.mark.parametrize("kind", ["bladerf", "limesdr"])
+def test_reconnect_refuses_existing_native_handle(
+        _registry, monkeypatch, kind):
+    if kind == "bladerf":
+        import mbdsdr_ai.bladerf_params as mod
+        lib = _BladeOkLib()
+        key = "bladerf|label:auto"
+    else:
+        import mbdsdr_ai.limesuite_params as mod
+        lib = _LimeOkLib()
+        key = "limesdr|index:0"
+    cls = mod.BladeRFBackend if kind == "bladerf" else mod.LimeSDRBackend
+    monkeypatch.setattr(cls, "_load_lib", lambda self: lib)
+    be = cls() if kind == "bladerf" else cls(device_index=0)
+    be._lib = lib
+    assert be.connect() is True
+    before = be._dev
+    assert be.connect() is False
+    assert lib.open_calls == 1
+    assert be._dev is before
+    assert own.get_active_owner(key) is not None
+    be.disconnect()
+    assert own.get_active_owner(key) is None
+
+
+class _BladeOkLib:
+    def __init__(self):
+        self.open_calls = 0
+
+    def bladerf_open(self, dev_ref, ident):
+        self.open_calls += 1
+        dev_ref._obj.value = 0x1234
+        return 0
+
+    def bladerf_close(self, dev):
+        return None
+
+
+class _LimeOkLib:
+    def __init__(self):
+        self.open_calls = 0
+
+    def LMS_Open(self, dev_ref, ident, args):
+        self.open_calls += 1
+        dev_ref._obj.value = 0x5678
+        return 0
+
+    def LMS_Init(self, dev):
+        return 0
+
+    def LMS_EnableChannel(self, dev, channel, index, enabled):
+        return 0
+
+    def LMS_Close(self, dev):
+        return 0
+
+
+def test_hackrf_native_error_code_keeps_dev_and_claim(
+        _registry, monkeypatch):
+    import mbdsdr_ai.hackrf_params as hp
+
+    class _Lib:
+        def hackrf_close(self, dev):
+            return hp.HACKRF_ERROR_LIBUSB
+
+    monkeypatch.setattr(hp, "HACKRF_SUCCESS", 0)
+    monkeypatch.setattr(hp, "HACKRF_ERROR_LIBUSB", -1000, raising=False)
+    monkeypatch.setattr(hp.HackRFBackend, "_load_lib", lambda self: _Lib())
+    native = hp.HackRFBackend()
+    native._lib = _Lib()
+    native._dev = object()
+    with pytest.raises(RuntimeError, match="close 未成功"):
+        native.disconnect()
+    assert native._dev is not None and native.connected is False
+
+
+def test_soapy_close_failure_keeps_device_stream_and_claim_for_retry(
+        _registry, monkeypatch):
+    device = _SoapyDevice()
+    _install_soapy(monkeypatch, device)
+    be = sb.SoapySDRBackend(
+        device_args={"driver": "rtlsdr", "serial": "SOAPY-CLOSE"},
+        device_info={"driver": "rtlsdr", "serial": "SOAPY-CLOSE"})
+    monkeypatch.setattr(be, "readback_hw_state", lambda: None)
+    assert be.connect() is True
+    stream = be._stream
+
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        be.disconnect()
+    assert device.close_calls == 1
+    assert be._sdr is device
+    assert be._stream is stream
+    assert own.get_active_owner("rtlsdr|serial:SOAPY-CLOSE") is not None
+
+    device.fail_close = False
+    be.disconnect()
+    assert device.close_calls == 2
+    assert be._sdr is None and be._stream is None
+    assert own.get_active_owner("rtlsdr|serial:SOAPY-CLOSE") is None
+
+
+def test_soapy_activate_error_code_fails_connection_and_releases_claim(
+        _registry, monkeypatch):
+    device = _SoapyDevice()
+    device.activate_rc = -2  # SOAPY_SDR_STREAM_ERROR
+    device.fail_close = False
+    _install_soapy(monkeypatch, device)
+    be = sb.SoapySDRBackend(
+        device_args={"driver": "rtlsdr", "serial": "SOAPY-ACTIVATE"},
+        device_info={"driver": "rtlsdr", "serial": "SOAPY-ACTIVATE"})
+
+    assert be.connect() is False
+    assert "activateStream" in be.status.error
+    assert be.status.connected is False
+    assert device.close_calls == 1
+    assert be._sdr is None and be._stream is None
+    assert own.get_active_owner("rtlsdr|serial:SOAPY-ACTIVATE") is None
+
+
+def test_soapy_deactivate_error_does_not_block_successful_close(
+        _registry, monkeypatch):
+    device = _SoapyDevice()
+    device.fail_deactivate = True
+    device.fail_close = False
+    _install_soapy(monkeypatch, device)
+    be = sb.SoapySDRBackend(
+        device_args={"driver": "rtlsdr", "serial": "SOAPY-DEACT"},
+        device_info={"driver": "rtlsdr", "serial": "SOAPY-DEACT"})
+    assert be.connect() is True
+    be.disconnect()
+    assert device.deactivate_calls == 1 and device.close_calls == 1
+    assert be._sdr is None and be._stream is None
+    assert own.get_active_owner("rtlsdr|serial:SOAPY-DEACT") is None
+
+
+def test_soapy_failed_connect_cleanup_close_error_keeps_claim(
+        _registry, monkeypatch):
+    device = _SoapyDevice()
+    device.activate_rc = -2
+    device.fail_close = True
+    _install_soapy(monkeypatch, device)
+    key = "rtlsdr|serial:SOAPY-OPEN-CLOSE"
+    be = sb.SoapySDRBackend(
+        device_args={"driver": "rtlsdr", "serial": "SOAPY-OPEN-CLOSE"},
+        device_info={"driver": "rtlsdr", "serial": "SOAPY-OPEN-CLOSE"})
+
+    with pytest.raises(RuntimeError, match="close 结果未知"):
+        be.connect()
+    assert device.close_calls == 1
+    assert be._sdr is device and be._stream is not None
+    assert own.get_active_owner(key) is not None
+
+    device.fail_close = False
+    be.disconnect()
+    assert device.close_calls == 2
+    assert own.get_active_owner(key) is None
