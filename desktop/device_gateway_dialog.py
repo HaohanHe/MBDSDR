@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
@@ -86,6 +86,8 @@ class DeviceGatewayDialog(QDialog):
         self._desktop_sdr_busy_provider = desktop_sdr_busy_provider
         #: HTTP handler 线程只读这个普通 bool；不得跨线程读 QCheckBox。
         self._desktop_busy_forced = False
+        #: 最近一次已显示的观测帧 id；相同 id 不重复解码。
+        self._capture_frame_id = ""
         self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
         #: 停机只停监听，不抹掉未到期租约；远端 rtl_tcp 会话可能仍在。
         self._sdr_leases = SdrLeaseRegistry()
@@ -212,6 +214,13 @@ class DeviceGatewayDialog(QDialog):
             Qt.TextInteractionFlag.TextSelectableByMouse)
         outer.addWidget(self.poses_label)
 
+        self.capture_label = QLabel("最近观测帧：—")
+        self.capture_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.capture_label.setMinimumHeight(120)
+        self.capture_label.setToolTip(
+            "手机配对后带 capture 上报的最近一帧（只读，来自内存队列）")
+        outer.addWidget(self.capture_label)
+
         self.eye_id_label = QLabel("目镜识别：—")
         self.eye_id_label.setWordWrap(True)
         self.eye_id_label.setTextInteractionFlags(
@@ -264,6 +273,9 @@ class DeviceGatewayDialog(QDialog):
             self.eye_id_label.setText("目镜识别：—")
             self.sdr_label.setText("SDR 授权：—")
             self.spectrum_label.setText("频谱快照：—")
+            self.capture_label.setPixmap(QPixmap())
+            self.capture_label.setText("最近观测帧：—")
+            self._capture_frame_id = ""
             self.table.setRowCount(0)
             self._show_idle_policy_status()
 
@@ -522,6 +534,7 @@ class DeviceGatewayDialog(QDialog):
         self._update_poses_label(poses)
         self._update_eyepiece_id_label(poses)
         self._update_sdr_label(gw)
+        self._update_capture_preview(gw)
         passes_note = ("；/passes 已启用（本地 TLE 离线 SGP4）"
                        if getattr(self, "_passes_enabled", False)
                        else "；/passes 未启用（TLE 文件留空）")
@@ -630,6 +643,48 @@ class DeviceGatewayDialog(QDialog):
         self.sdr_label.setText(
             f"SDR 授权：{lease['role']}「{lease['name']}」占用中，"
             f"剩 {remaining}s（rtl_tcp {endpoint_text}）{suffix}")
+
+    def _update_capture_preview(self, gw: DeviceGateway) -> None:
+        """显示最近一帧手机观测图；只在帧 id 变化时解码，失败原因可见。"""
+        try:
+            rows = gw.recent_captures(1)
+        except Exception as exc:  # noqa: BLE001 - 失败要可见
+            self.capture_label.setPixmap(QPixmap())
+            self.capture_label.setText(f"最近观测帧：读取失败（{exc}）")
+            self._capture_frame_id = ""
+            return
+        if not rows:
+            if self._capture_frame_id:
+                self.capture_label.setPixmap(QPixmap())
+                self.capture_label.setText("最近观测帧：—")
+                self._capture_frame_id = ""
+            return
+        meta = rows[0]
+        frame_id = str(meta.get("frame_id") or "")
+        if not frame_id or frame_id == self._capture_frame_id:
+            return
+        row = gw.capture_frame(frame_id)
+        self.capture_label.setPixmap(QPixmap())
+        if row is None:
+            self.capture_label.setText(
+                f"最近观测帧：{frame_id} 已淘汰（仅留最近 8 帧）")
+            self._capture_frame_id = frame_id
+            return
+        pix = QPixmap()
+        if not pix.loadFromData(row.get("bytes") or b""):
+            self.capture_label.setText(f"最近观测帧：{frame_id} 无法解码")
+            self._capture_frame_id = frame_id
+            return
+        image = meta.get("image") or {}
+        self.capture_label.setPixmap(pix.scaledToHeight(
+            140, Qt.TransformationMode.SmoothTransformation))
+        self.capture_label.setText("")
+        digest = str(image.get("sha256") or "")
+        self.capture_label.setToolTip(
+            f"最近观测帧 {frame_id} · {image.get('width_px')}×"
+            f"{image.get('height_px')} · {row.get('mime')} · "
+            f"sha256 {digest[:12]}…")
+        self._capture_frame_id = frame_id
 
     def _update_eyepiece_id_label(self, poses) -> None:
         """目镜识别结果单独一行，不并进粗指向/融合位姿。"""

@@ -1165,3 +1165,56 @@ def test_stop_while_lease_requests_run_keeps_snapshot_and_releases_listener(qapp
         if dlg._gateway is not None:
             dlg.stop_gateway()
         dlg.close()
+
+
+def test_latest_capture_is_previewed_then_cleared_on_stop(qapp):
+    """手机捕获帧在网关对话框可见；停止后不留旧图。"""
+    import hashlib
+
+    from PySide6.QtCore import QBuffer
+    from PySide6.QtGui import QColor, QPixmap
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    pix = QPixmap(2, 2)
+    pix.fill(QColor("#336699"))
+    buf = QBuffer()
+    buf.open(QBuffer.OpenModeFlag.WriteOnly)
+    assert pix.save(buf, "PNG")
+    raw = bytes(buf.data())
+    assert raw
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry())
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        assert gw is not None
+        paired = gw.registry.pair(dlg.code_label.text(), "镜头手机", "lens")
+        assert paired["ok"] is True
+        gw._store_capture({
+            "frame_id": "frame-1",
+            "captured_at_utc": 1.0,
+            "image": {
+                "mime": "image/png",
+                "_frame_bytes": raw,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "width_px": 2,
+                "height_px": 2,
+            },
+        }, paired["device"]["id"])
+
+        dlg._refresh_roster()
+        shown = dlg.capture_label.pixmap()
+        assert shown is not None and not shown.isNull()
+        assert dlg.capture_label.text() == ""
+        assert "frame-1" in dlg.capture_label.toolTip()
+
+        dlg.stop_gateway()
+        assert dlg.capture_label.pixmap() is None or \
+            dlg.capture_label.pixmap().isNull()
+        assert dlg.capture_label.text() == "最近观测帧：—"
+    finally:
+        if dlg._gateway is not None:
+            dlg.stop_gateway()
+        dlg.close()
