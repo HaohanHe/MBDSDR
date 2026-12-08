@@ -73,13 +73,20 @@ const Map<String, dynamic> _sky = <String, dynamic>{
 };
 
 class _FakeClient extends DeviceGatewayClient {
-  _FakeClient(this.payload, {this.panoramaPayload, this.panoramaError})
+  _FakeClient(this.payload,
+      {this.panoramaPayload,
+      this.panoramaError,
+      this.passesPayload,
+      this.passesError})
       : super(host: '127.0.0.1', port: 8771);
   final Map<String, dynamic> payload;
   final Map<String, dynamic>? panoramaPayload;
   final Object? panoramaError;
+  final Map<String, dynamic>? passesPayload;
+  final Object? passesError;
   int skyCalls = 0;
   int panoramaCalls = 0;
+  int passesCalls = 0;
   @override
   Future<Map<String, dynamic>> sky(String token) async {
     skyCalls++;
@@ -92,6 +99,14 @@ class _FakeClient extends DeviceGatewayClient {
     final Object? error = panoramaError;
     if (error != null) throw error;
     return panoramaPayload ?? <String, dynamic>{};
+  }
+
+  @override
+  Future<Map<String, dynamic>> passes(String token) async {
+    passesCalls++;
+    final Object? error = passesError;
+    if (error != null) throw error;
+    return passesPayload ?? <String, dynamic>{};
   }
 }
 
@@ -232,6 +247,59 @@ void main() {
     expect(find.text('ISS'), findsOneWidget);
     expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
         findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('next pass is shown with countdown and honest empty states',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec + 600,
+          'set_unix': nowSec + 900,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(client.passesCalls, greaterThan(0));
+    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
+    expect(find.textContaining('10 分钟后'), findsOneWidget);
+    expect(find.textContaining('最高 43°'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('empty and failed pass data are labelled, not treated as clear',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient empty = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 0,
+      'passes': <Map<String, dynamic>>[],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: empty), settings, empty));
+    await tester.pumpAndSettle();
+    expect(find.text('下一过境: 未来 24 小时无过境'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    final _FakeClient failed =
+        _FakeClient(_sky, passesError: const FormatException('no tle'));
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: failed), settings, failed));
+    await tester.pumpAndSettle();
+    expect(find.text('下一过境: 无过境数据'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -23,6 +23,12 @@
   "remoteSkyCloud": "Cloud",
   "remoteSkySunAlt": "Sun altitude",
   "remoteSkyIndex": "Stargazing index",
+  "remoteSkyNextPass": "Next pass",
+  "remoteSkyPassInProgress": "in progress",
+  "remoteSkyPassMinutes": "in {minutes} min",
+  "remoteSkyPassMaxAlt": "max {alt}°",
+  "remoteSkyNoPasses": "No pass in the next 24 h",
+  "remoteSkyPassesUnknown": "Pass data unavailable",
 
   "statusConnected": "rtl_tcp connected",
   "statusConnecting": "Connecting…",

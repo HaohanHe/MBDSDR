@@ -23,6 +23,26 @@
   "remoteSkyCloud": "云量",
   "remoteSkySunAlt": "太阳高度",
   "remoteSkyIndex": "观星指数",
+  "remoteSkyNextPass": "下一过境",
+  "remoteSkyPassInProgress": "过境中",
+  "remoteSkyPassMinutes": "{minutes} 分钟后",
+  "@remoteSkyPassMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteSkyPassMaxAlt": "最高 {alt}°",
+  "@remoteSkyPassMaxAlt": {
+    "placeholders": {
+      "alt": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteSkyNoPasses": "未来 24 小时无过境",
+  "remoteSkyPassesUnknown": "无过境数据",
 
   "statusConnected": "rtl_tcp 已连接",
   "statusConnecting": "连接中…",

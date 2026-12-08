@@ -31,14 +31,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   DeviceGatewayClient? _client;
   Timer? _timer;
   Timer? _conditionsTimer;
+  Timer? _passesTimer;
   int _generation = 0;
   bool _loading = false;
   bool _conditionsLoading = false;
   bool _conditionsFailed = false;
+  bool _passesLoading = false;
+  bool _passesFailed = false;
   bool _configured = false;
   String? _error;
   RemoteSkySnapshot? _snapshot;
   Map<String, dynamic>? _conditions;
+  Map<String, dynamic>? _passes;
   String _configurationKey = '';
 
   @override
@@ -49,6 +53,9 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     // 天气/观星指数变化慢，且 /panorama 可能现采网络数据：60 秒足够。
     _conditionsTimer = Timer.periodic(
         const Duration(seconds: 60), (_) => _refreshConditions());
+    // 过境预报由桌面按本地 TLE 现算；1 分钟刷新足够，且避免高频读盘。
+    _passesTimer = Timer.periodic(
+        const Duration(seconds: 60), (_) => _refreshPasses());
   }
 
   @override
@@ -61,12 +68,14 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _configureClient();
     unawaited(_refresh());
     unawaited(_refreshConditions());
+    unawaited(_refreshPasses());
   }
 
   void _onSettingsChanged() {
     _configureClient();
     unawaited(_refresh());
     unawaited(_refreshConditions());
+    unawaited(_refreshPasses());
   }
 
   void _configureClient() {
@@ -80,9 +89,12 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _snapshot = null;
     _conditions = null;
     _conditionsFailed = false;
+    _passes = null;
+    _passesFailed = false;
     _error = null;
     _loading = false;
     _conditionsLoading = false;
+    _passesLoading = false;
     if (widget.client != null) {
       _client = widget.client;
     } else {
@@ -183,11 +195,81 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         '${l10n.remoteSkyIndex} $index';
   }
 
+  /// 只读拉取桌面 /passes（本地 TLE 现算）；失败不猜过境。
+  Future<void> _refreshPasses() async {
+    if (!mounted || !_configured || !_canRequest || _passesLoading) return;
+    final int generation = _generation;
+    final DeviceGatewayClient? client = _client;
+    final String token = _settings.deviceGatewayToken;
+    if (client == null) return;
+    _passesLoading = true;
+    try {
+      final Map<String, dynamic> raw = await client.passes(token);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _passes = raw;
+        _passesFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _passes = null;
+        _passesFailed = true;
+      });
+    } finally {
+      _passesLoading = false;
+    }
+  }
+
+  /// 下一过境一行文本；没取过且没失败时返回 null。
+  String? _passesLine(AppLocalizations l10n) {
+    final Map<String, dynamic>? data = _passes;
+    if (data == null && !_passesFailed) return null;
+    final String prefix = l10n.remoteSkyNextPass;
+    if (data == null) return '$prefix: ${l10n.remoteSkyPassesUnknown}';
+    final Object? rawList = data['passes'];
+    if (rawList is! List || rawList.isEmpty) {
+      return '$prefix: ${l10n.remoteSkyNoPasses}';
+    }
+    final Object? rawFirst = rawList.first;
+    if (rawFirst is! Map) {
+      return '$prefix: ${l10n.remoteSkyPassesUnknown}';
+    }
+    final Object? name = rawFirst['name'];
+    final Object? rise = rawFirst['rise_unix'];
+    final Object? set = rawFirst['set_unix'];
+    if (name is! String || rise is! num || set is! num) {
+      return '$prefix: ${l10n.remoteSkyPassesUnknown}';
+    }
+    final DateTime riseLocal = DateTime.fromMillisecondsSinceEpoch(
+      (rise * 1000).round(),
+      isUtc: true,
+    ).toLocal();
+    final String clock = '${riseLocal.hour.toString().padLeft(2, '0')}:'
+        '${riseLocal.minute.toString().padLeft(2, '0')}';
+    final double now =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final String timing;
+    if (rise <= now && set > now) {
+      timing = l10n.remoteSkyPassInProgress;
+    } else {
+      final int minutes = ((rise - now) / 60.0).ceil();
+      timing = l10n.remoteSkyPassMinutes(minutes < 0 ? 0 : minutes);
+    }
+    String alt = '';
+    final Object? maxAlt = rawFirst['max_alt_deg'];
+    if (maxAlt is num) {
+      alt = ' · ${l10n.remoteSkyPassMaxAlt(maxAlt.toStringAsFixed(0))}';
+    }
+    return '$prefix: $name $clock ($timing$alt)';
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_refresh());
       unawaited(_refreshConditions());
+      unawaited(_refreshPasses());
     }
   }
 
@@ -195,6 +277,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   void dispose() {
     _timer?.cancel();
     _conditionsTimer?.cancel();
+    _passesTimer?.cancel();
     if (_configured) _settings.removeListener(_onSettingsChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -205,6 +288,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final RemoteSkySnapshot? snapshot = _snapshot;
     final String? conditions = _conditionsLine(l10n);
+    final String? nextPass = _passesLine(l10n);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.remoteSkyTitle),
@@ -216,6 +300,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 : () {
                     unawaited(_refresh());
                     unawaited(_refreshConditions());
+                    unawaited(_refreshPasses());
                   },
             icon: const Icon(Icons.refresh),
           ),
@@ -236,6 +321,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(conditions, style: AppTokens.auxiliary),
+                    ),
+                  ),
+                if (nextPass != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(nextPass, style: AppTokens.auxiliary),
                     ),
                   ),
                 if (_error != null)

@@ -23,6 +23,12 @@
   "remoteSkyCloud": "雲量",
   "remoteSkySunAlt": "太陽高度",
   "remoteSkyIndex": "星空指数",
+  "remoteSkyNextPass": "次のパス",
+  "remoteSkyPassInProgress": "パス中",
+  "remoteSkyPassMinutes": "{minutes} 分後",
+  "remoteSkyPassMaxAlt": "最大 {alt}°",
+  "remoteSkyNoPasses": "今後 24 時間にパスなし",
+  "remoteSkyPassesUnknown": "パスデータなし",
 
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",
