@@ -43,6 +43,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   RemoteSkySnapshot? _snapshot;
   /// 最近一次成功拿到 `/sky` 的本机时刻（只用于「未联网·上次结果」标注）。
   DateTime? _lastSkyOkLocal;
+  /// 最近一次成功拿到 `/passes` 的本机时刻；与天空分开记。
+  DateTime? _lastPassesOkLocal;
   Map<String, dynamic>? _conditions;
   Map<String, dynamic>? _passes;
   String _configurationKey = '';
@@ -212,13 +214,13 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       setState(() {
         _passes = raw;
         _passesFailed = false;
+        _lastPassesOkLocal = DateTime.now();
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
-      setState(() {
-        _passes = null;
-        _passesFailed = true;
-      });
+      // 失败不抹掉上次成功结果：保留并在页面上明标「过境未联网 · 上次结果」，
+      // 不能把「没取到」显示成「未来 24 小时无过境」。
+      setState(() => _passesFailed = true);
     } finally {
       if (generation == _generation) _passesLoading = false;
     }
@@ -286,9 +288,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     super.dispose();
   }
 
-  /// 最近一次成功取到天空的本机时刻（HH:mm:ss）；从未成功过写「—」。
-  String _lastSkyOkText() {
-    final DateTime? at = _lastSkyOkLocal;
+  /// 本机时刻 HH:mm:ss；从未成功过写「—」。
+  String _hms(DateTime? at) {
     if (at == null) return '—';
     final DateTime t = at.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
@@ -351,7 +352,19 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        l10n.remoteSkyOfflineStale(_lastSkyOkText()),
+                        l10n.remoteSkyOfflineStale(_hms(_lastSkyOkLocal)),
+                        style: const TextStyle(color: AppTokens.warning),
+                      ),
+                    ),
+                  ),
+                if (_passesFailed && _passes != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.remoteSkyPassesOffline(_hms(_lastPassesOkLocal)),
                         style: const TextStyle(color: AppTokens.warning),
                       ),
                     ),

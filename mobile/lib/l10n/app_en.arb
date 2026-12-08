@@ -18,6 +18,7 @@
   "remoteSkyError": "Remote sky failed",
   "remoteSkyStale": "Desktop snapshot is stale; waiting for refresh",
   "remoteSkyOfflineStale": "Offline · last result {time}",
+  "remoteSkyPassesOffline": "Passes offline · last result {time}",
   "remoteSkyNoObjects": "No above-horizon RF targets in the current snapshot",
   "remoteSkyViewMeta": "Desktop view",
   "remoteSkyConditions": "Conditions",

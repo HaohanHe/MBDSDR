@@ -83,7 +83,8 @@ class _FakeClient extends DeviceGatewayClient {
   final Map<String, dynamic>? panoramaPayload;
   final Object? panoramaError;
   final Map<String, dynamic>? passesPayload;
-  final Object? passesError;
+  /// 可变：测试中途模拟网关不可达，验证「上次过境」降级。
+  Object? passesError;
   int skyCalls = 0;
   int panoramaCalls = 0;
   int passesCalls = 0;
@@ -327,6 +328,42 @@ void main() {
     expect(find.textContaining('未联网 · 上次结果'), findsOneWidget);
     expect(find.text('ISS'), findsOneWidget);
     expect(find.textContaining('远程天空读取失败'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('passes failure keeps last pass and labels it offline',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec + 600,
+          'set_unix': nowSec + 900,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
+    expect(find.textContaining('过境未联网'), findsNothing);
+
+    client.passesError = const SocketException('offline');
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+
+    // 取不到新过境时不能把上次结果说成「没有过境」。
+    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
+    expect(find.textContaining('过境未联网 · 上次结果'), findsOneWidget);
+    expect(find.text('下一过境: 无过境数据'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

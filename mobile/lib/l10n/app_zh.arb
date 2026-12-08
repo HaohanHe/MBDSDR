@@ -25,6 +25,14 @@
       }
     }
   },
+  "remoteSkyPassesOffline": "过境未联网 · 上次结果 {time}",
+  "@remoteSkyPassesOffline": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "remoteSkyNoObjects": "当前快照没有地平以上射频目标",
   "remoteSkyViewMeta": "桌面视角",
   "remoteSkyConditions": "观测条件",
