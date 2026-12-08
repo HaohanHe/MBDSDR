@@ -213,18 +213,16 @@ def test_immediate_drop_after_shutdown_is_held_until_gui_release(qapp):
 
     import receive_pipeline as rp
 
-    # 前面的用例也会把流水线放进退役集合，靠 GUI 事件释放；全量负载下释放
-    # 可能还没轮到本用例。先把旧条目排空，末尾的「集合为空」才只证明本次。
-    drain_deadline = time.monotonic() + 2.0
-    while rp._RETIRED_PIPELINES and time.monotonic() < drain_deadline:
-        QApplication.processEvents()
-        time.sleep(0.01)
-    assert not rp._RETIRED_PIPELINES, (
-        "前置用例的退役流水线未释放，无法验证本次 release 语义")
+    # 前置用例也可能把流水线放进退役集合。集合里若有「worker 收不干净」
+    # 的条目，按设计会永久保活、不析构 QObject——因此不能把「集合为空」
+    # 当作本用例的前置条件。只验证本管线自己的 release 语义：进来时的旧
+    # 条目集合只许缩小，本管线既不留存也不误伤别人。
+    preexisting = set(rp._RETIRED_PIPELINES)
 
     pipe, *_ = _build(qapp)
     pipe.start()
     ref = weakref.ref(pipe)
+    pipe_id = id(pipe)
     pipe.shutdown()
     assert pipe in rp._RETIRED_PIPELINES
     assert pipe.wait_for_shutdown(4000)
@@ -239,7 +237,9 @@ def test_immediate_drop_after_shutdown_is_held_until_gui_release(qapp):
     QApplication.processEvents()
     gc.collect()
     assert ref() is None
-    assert not rp._RETIRED_PIPELINES
+    assert pipe_id not in {id(p) for p in rp._RETIRED_PIPELINES}
+    # 只许缩小（旧条目可能被它自己的释放槽收走），不许混入新的退役管线。
+    assert set(rp._RETIRED_PIPELINES) <= preexisting
 
 
 def test_double_start_is_idempotent(qapp):

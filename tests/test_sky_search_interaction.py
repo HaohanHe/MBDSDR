@@ -240,15 +240,15 @@ def test_mouse_double_click_search_result_locates_only_once(view):
     assert view.childAt(pos) is popup.viewport(), (pos, popup.geometry(), row_pos)
     clicked = QSignalSpy(popup.clicked)
     QTest.mouseClick(view.windowHandle(), Qt.LeftButton, pos=pos)
-    QApplication.processEvents()
     first_click_state = (
         picked.count(), located.count(), clicked.count(), popup.isHidden(),
         popup.currentRow(), QApplication.focusWidget(), view._camera_notice)
-    # Complete the second click before catalog-card assertions. Under a
-    # loaded full suite those assertions can exceed the platform double-click
-    # interval (400 ms here); Qt then starts a *new* double-click and a second
-    # goto is correct. This test covers the tail of the same dismiss gesture.
+    # 同一次 dismiss 手势的尾部第二击必须紧跟第一击。这里不先 processEvents：
+    # 全量负载下事件队列里的积压可能让「点击 → 第二次按下」超过平台双击间隔
+    # （400 ms），产品会把它当成新手势、再 goto 一次（那是正确行为，但不是
+    # 本用例要证明的语义）。
     QTest.mouseDClick(view.windowHandle(), Qt.LeftButton, pos=pos)
+    QApplication.processEvents()
     assert first_click_state[:2] == (1, 1), first_click_state
     assert picked.count() == located.count() == 1
     _assert_catalog_card(view, get_catalog().find_by_name("Acamar"))
