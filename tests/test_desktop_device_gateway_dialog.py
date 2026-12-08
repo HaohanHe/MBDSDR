@@ -1105,3 +1105,63 @@ def test_desktop_busy_forced_snapshot_is_thread_safe(qapp):
         assert result["value"] is True
     finally:
         dlg.close()
+
+
+def test_stop_while_lease_requests_run_keeps_snapshot_and_releases_listener(qapp):
+    """并发申请 SDR 租约时停止网关：线程只读快照，停止后不留监听/线程。
+
+    这是「Qt/网关混合进程 stop() 原生冲突」线索的重复复跑：租约端点在工作
+    线程里调用桌面占用回调，旧实现会跨线程读 QCheckBox；现在只读普通 bool。
+    """
+    import threading
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    calls = []
+
+    def _busy():
+        calls.append(threading.current_thread().name)
+        return False
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(),
+                              desktop_sdr_busy_provider=_busy)
+    try:
+        dlg.sdr_edit.setText("127.0.0.1:1234")  # 启用 /sdr/lease
+        dlg.desktop_busy_check.setChecked(False)
+        for _ in range(3):
+            dlg.start_gateway()
+            gw = dlg._gateway
+            assert gw is not None
+            paired = gw.registry.pair(dlg.code_label.text(), "并发头显", "headset")
+            assert paired["ok"] is True, paired
+            headers = {"Authorization": "Bearer " + paired["token"]}
+            errors = []
+            barrier = threading.Barrier(9)
+
+            def worker():
+                try:
+                    barrier.wait(timeout=5)
+                    for _ in range(5):
+                        status, _raw, _ctype = gw.dispatch(
+                            "POST", "/sdr/lease", b"{}", headers)
+                        assert status in (200, 201, 409, 503), status
+                except Exception as exc:  # noqa: BLE001 - 统一收集后断言
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, name=f"lease-{i}")
+                       for i in range(8)]
+            for t in threads:
+                t.start()
+            barrier.wait(timeout=5)
+            assert dlg.stop_gateway() is True
+            for t in threads:
+                t.join(timeout=5)
+            assert all(not t.is_alive() for t in threads)
+            assert errors == [], errors
+            assert gw._server is None and gw._thread is None
+            assert calls, "桌面占用回调没有被租约端点调用（用例没打到目标路径）"
+    finally:
+        if dlg._gateway is not None:
+            dlg.stop_gateway()
+        dlg.close()
