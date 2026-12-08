@@ -79,6 +79,20 @@ class TestSatLinkInfoCard:
         assert info.get("downlink_machine") == ""
 
 
+class TestSatLinkActionContext:
+    def test_receive_context_lists_all_links(self):
+        """多下行星必须把全部链路交给动作协商，不能只给第一条。"""
+        view = _make_view_with("ISS (ZARYA)")
+        ctx = view.sky_action_context("receive")
+        assert ctx is not None
+        modes = {item["mode"] for item in ctx["link_choices"]}
+        assert {"nfm", "packet", "sstv"} <= modes
+        sstv = next(item for item in ctx["link_choices"]
+                    if item["mode"] == "sstv")
+        assert sstv["demod"] == "fm"
+        assert sstv["freq_hz"] == pytest.approx(145.8e6)
+
+
 class TestSatLinkTune:
     def test_tune_computes_with_catalog_freq(self):
         view = _make_view_with("NOAA 19")

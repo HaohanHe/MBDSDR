@@ -135,6 +135,8 @@ class SatelliteActionContext:
     pass_set_utc: str = ""
     tle_epoch: str = ""
     observer: str = ""
+    #: 该星公开下行列表（mode/profile/freq_hz/demod）；多下行时供模型显式选择。
+    link_choices: Tuple[Dict[str, Any], ...] = ()
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any]) -> "SatelliteActionContext":
@@ -156,6 +158,26 @@ class SatelliteActionContext:
             except (TypeError, ValueError):
                 return None
 
+        raw_links = data.get("link_choices")
+        links: List[Dict[str, Any]] = []
+        if isinstance(raw_links, (list, tuple)):
+            for item in raw_links:
+                if not isinstance(item, Mapping):
+                    continue
+                mode = str(item.get("mode") or "").strip()
+                if not mode:
+                    continue
+                try:
+                    freq = float(item.get("freq_hz"))
+                except (TypeError, ValueError):
+                    freq = None
+                links.append({
+                    "mode": mode,
+                    "profile": str(item.get("profile") or "").strip(),
+                    "freq_hz": freq if freq is not None and freq > 0 else None,
+                    "demod": str(item.get("demod") or "").strip().lower(),
+                })
+
         return cls(
             action=str(data.get("action", "")),
             satellite_name=str(data.get("satellite_name")
@@ -171,6 +193,7 @@ class SatelliteActionContext:
             pass_set_utc=str(data.get("pass_set_utc") or ""),
             tle_epoch=str(data.get("tle_epoch") or ""),
             observer=str(data.get("observer") or ""),
+            link_choices=tuple(links),
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -186,6 +209,8 @@ class SatelliteActionContext:
             value = getattr(self, key)
             if value:
                 payload[key] = value
+        if self.link_choices:
+            payload["link_choices"] = [dict(item) for item in self.link_choices]
         return payload
 
     def key(self) -> str:
@@ -368,6 +393,22 @@ def build_action_prompt(context: SatelliteActionContext | Mapping[str, Any],
         f"多普勒: {_fmt(context.doppler_hz, ' Hz', 0)}")
     if context.mode:
         target_lines.append(f"- 解调模式: {context.mode}")
+    if context.link_choices:
+        labels: List[str] = []
+        for item in context.link_choices:
+            text = str(item.get("mode") or "?")
+            if item.get("profile"):
+                text += f"/{item['profile']}"
+            freq = item.get("freq_hz")
+            if isinstance(freq, (int, float)) and freq > 0:
+                text += f" {_fmt_hz(freq)}"
+            if item.get("demod"):
+                text += f" demod={item['demod']}"
+            labels.append(text)
+        target_lines.append(
+            "- 可选下行: " + "、".join(labels)
+            + "；多下行时必须在工具里用 link_mode 显式选择，"
+              "不能默认取第一条")
     if context.pass_rise_utc or context.pass_set_utc:
         target_lines.append(
             f"- 过境窗口: {context.pass_rise_utc or '未获取'} → "

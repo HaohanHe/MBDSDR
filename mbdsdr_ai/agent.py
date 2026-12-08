@@ -3196,7 +3196,7 @@ class MBDSDRAgent:
                     "downlink_hz": {"type": "number",
                                     "description": "可选：标称下行频率（Hz）"},
                     "link_mode": {"type": "string",
-                                  "description": "多链路时必须显式选择，如 nfm/packet/apt/lrpt"},
+                                  "description": "多链路时必须显式选择，如 nfm/packet/apt/lrpt/sstv；天空动作上下文会列出该星全部可选下行"},
                     "follow_gimbal": {"type": "boolean",
                                       "description": "是否同时驱动云台跟随", "default": False},
                     "record": {"type": "boolean",

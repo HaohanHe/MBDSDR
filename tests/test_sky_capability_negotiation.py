@@ -170,6 +170,32 @@ class TestActionPrompt:
         # 问什么由模型判断：文案只给约束，不给逐项问题
         assert "不要逐项念清单" in prompt
 
+    def test_receive_prompt_lists_all_links_and_requires_choice(self):
+        ctx = _sat_context(action="receive", link_choices=[
+            {"mode": "nfm", "freq_hz": 145_800_000.0},
+            {"mode": "sstv", "freq_hz": 145_800_000.0, "demod": "fm"},
+        ])
+        prompt = build_action_prompt(ctx, CapabilityLedger())
+        assert "可选下行" in prompt
+        assert "nfm 145.8000 MHz" in prompt
+        assert "sstv 145.8000 MHz demod=fm" in prompt
+        assert "link_mode" in prompt
+
+    def test_link_choices_roundtrip_without_inventing_values(self):
+        ctx = SatelliteActionContext.from_mapping({
+            "action": "receive",
+            "satellite_name": "ISS (ZARYA)",
+            "link_choices": [
+                {"mode": "sstv", "freq_hz": "145800000", "demod": "FM"},
+                {"mode": "", "freq_hz": 1},
+                {"mode": "packet", "freq_hz": "bad"},
+            ],
+        })
+        assert [item["mode"] for item in ctx.link_choices] == ["sstv", "packet"]
+        assert ctx.link_choices[0]["demod"] == "fm"
+        assert ctx.link_choices[1]["freq_hz"] is None
+        assert ctx.to_dict()["link_choices"][0]["mode"] == "sstv"
+
     def test_system_section_states_three_reality_levels(self):
         ledger = CapabilityLedger()
         ledger.update("gimbal", "missing", "用户：没有云台")

@@ -4718,6 +4718,23 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                    f"{float(obs['lon']):.4f}")
         except (TypeError, ValueError):
             pass
+        if action == "receive":
+            # 多下行星（ISS 等）必须让模型看到全部可选链路，再显式选 link_mode；
+            # 只给当前第一条会把 SSTV/分组等链路静默藏掉。
+            try:
+                from mbdsdr_ai.sat_links import find_tuning_options
+                found = find_tuning_options(name)
+            except Exception:
+                found = None
+            ctx["link_choices"] = [
+                {
+                    "mode": str(link.get("mode") or ""),
+                    "profile": str(link.get("profile") or ""),
+                    "freq_hz": link.get("freq_hz"),
+                    "demod": link.get("demod"),
+                }
+                for link in ((found or {}).get("downlinks") or [])
+            ]
         return ctx
 
     def _position_tune_overlay(self):
