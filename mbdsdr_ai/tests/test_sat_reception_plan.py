@@ -63,7 +63,7 @@ def test_multiple_downlinks_require_explicit_choice():
     assert plan["ok"] is False
     assert "ambiguous_downlink" in {b["code"] for b in plan["blockers"]}
     assert plan["downlink"] is None
-    assert {c["mode"] for c in plan["downlink_choices"]} == {"nfm", "packet"}
+    assert {c["mode"] for c in plan["downlink_choices"]} == {"nfm", "packet", "sstv"}
 
     chosen = _plan("ISS (ZARYA)", link_mode="packet")
     assert chosen["ok"] is True, chosen["blockers"]
@@ -184,7 +184,30 @@ _CATALOG = json.loads(
 _MODE_DEMOD = {
     "apt": "WFM", "lrpt": "IQ", "nfm": "NFM", "fm": "FM",
     "bpsk": "IQ", "packet": "IQ", "usb": "USB", "raw": "IQ", "cw": "USB",
+    "sstv": "NFM",
 }
+
+
+def test_sstv_maps_explicit_demod_and_blocks_when_missing():
+    """SSTV 解调必须由链路声明：FM→NFM、USB→USB；缺声明不下发参数。"""
+    from mbdsdr_ai.sat_reception import _receiver_decoder
+
+    base = {"mode": "sstv", "freq_hz": 145_800_000.0, "demod": "fm"}
+    receiver, decoder, blockers = _receiver_decoder(base, {"duration_s": 300})
+    assert receiver["demod_mode"] == "NFM"
+    assert decoder["tool"] == "sdr_decode_sstv"
+    assert blockers == []
+
+    usb_receiver, _, _ = _receiver_decoder(dict(base, demod="usb"), {})
+    assert usb_receiver["demod_mode"] == "USB"
+    lsb_receiver, _, _ = _receiver_decoder(dict(base, demod="lsb"), {})
+    assert lsb_receiver["demod_mode"] == "LSB"
+
+    missing = {k: v for k, v in base.items() if k != "demod"}
+    receiver, decoder, blockers = _receiver_decoder(missing, {})
+    assert receiver["demod_mode"] is None
+    assert decoder is None
+    assert {b["code"] for b in blockers} == {"sstv_demod_required"}
 
 
 def _catalog_cases():
@@ -215,7 +238,12 @@ def test_every_catalog_link_gets_a_receiver_mapping(key, name, mode, link):
         assert "carrier_parameters_required" in codes
         assert plan["decoder"] is None
         return
-    assert plan["receiver"]["demod_mode"] == _MODE_DEMOD[mode], (key, mode)
+    if mode == "sstv":
+        # SSTV 的解调方式来自链路显式声明，不按体制统一假设。
+        expected = {"fm": "NFM", "usb": "USB", "lsb": "LSB"}[link["demod"]]
+    else:
+        expected = _MODE_DEMOD[mode]
+    assert plan["receiver"]["demod_mode"] == expected, (key, mode)
     if mode in ("apt", "lrpt"):
         assert plan["decoder"] and plan["decoder"]["tool"]
     elif mode in ("bpsk", "packet", "raw"):

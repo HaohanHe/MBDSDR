@@ -88,8 +88,21 @@ def test_multi_link_satellite_requires_explicit_mode():
     res = w._start_satellite_reception("ISS (ZARYA)", 145.8e6)
     assert res["ok"] is False
     assert res["code"] == "downlink_unavailable"
-    assert {c["mode"] for c in res["choices"]} == {"nfm", "packet"}
+    assert {c["mode"] for c in res["choices"]} == {"nfm", "packet", "sstv"}
     assert events == []
+
+
+def test_iss_sstv_link_passes_declared_fm_demod_to_controller():
+    """目录里的 ISS SSTV 链路声明 demod=fm，主窗必须原样交给控制器。"""
+    events = []
+    w = _window(events)
+    res = w._start_satellite_reception(
+        "ISS (ZARYA)", 145.8e6, link_mode="sstv")
+    assert res["ok"] is True, res
+    assert w._sat_reception._decode_mode == "sstv"
+    assert w._sat_reception._decode_demod == "fm"
+    assert w._sat_reception._decode_offset_hz is None
+    assert [e[0] for e in events] == ["start_tracking", "start_recording"]
 
 
 def test_qo100_requires_actual_carrier_parameters():

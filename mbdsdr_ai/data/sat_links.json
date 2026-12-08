@@ -60,9 +60,12 @@
       {"direction": "downlink", "freq_hz": 145800000.0, "mode": "nfm", "baud": null,
        "note": "VHF 话音/学校通联；同频点附近另有 145.825 MHz 分组数据信标"},
       {"direction": "downlink", "freq_hz": 145825000.0, "mode": "packet", "baud": 9600,
-       "note": "VHF 分组交换信标（APRS/Packet）"}
+       "note": "VHF 分组交换信标（APRS/Packet）"},
+      {"direction": "downlink", "freq_hz": 145800000.0, "mode": "sstv", "demod": "fm",
+       "baud": null,
+       "note": "ARISS SSTV 图像活动期间在 145.800 MHz FM 下传（非常驻业务；无活动时无声）"}
     ],
-    "source": "NASA/ISS 公开频率计划 + AMSAT 社区数据库"
+    "source": "NASA/ISS 公开频率计划 + AMSAT 社区数据库（含 ARISS SSTV 活动公告）"
   },
   "funcube_1": {
     "display_name": "FUNcube-1 (AO-73)",

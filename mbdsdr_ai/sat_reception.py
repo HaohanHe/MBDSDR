@@ -184,8 +184,21 @@ def _receiver_decoder(downlink: Optional[Dict[str, Any]],
                 {"tool": "sdr_analyze_recording",
                  "params": {"input_path": "{{recording.path}}"}}, [])
     if mode == "sstv":
-        return ({"demod_mode": "USB", "sample_rate_hz": 48000,
-                 "bandwidth_hz": 3000, "note": "SSTV 音频"},
+        # 解调结果完全取决于链路声明：ISS/多数业余 SSTV 是 NFM，线性转发器
+        # 才用 USB/LSB。缺声明时必须阻断，不能按某个默认值猜。
+        demod = str(downlink.get("demod") or "").strip().lower()
+        if demod not in ("fm", "usb", "lsb"):
+            return ({"demod_mode": None, "sample_rate_hz": None,
+                     "bandwidth_hz": downlink.get("bandwidth_hz"),
+                     "note": "SSTV 链路未声明 demod；FM/USB/LSB 解调结果不同，不能猜"},
+                    None, [_blocker(
+                        "sstv_demod_required",
+                        "SSTV 必须由链路显式声明 demod=fm/usb/lsb；"
+                        "缺少声明时不下发接收参数")])
+        demod_mode = {"fm": "NFM", "usb": "USB", "lsb": "LSB"}[demod]
+        return ({"demod_mode": demod_mode, "sample_rate_hz": 48000,
+                 "bandwidth_hz": 3000,
+                 "note": f"SSTV 音频（链路声明 {demod.upper()}）"},
                 {"tool": "sdr_decode_sstv",
                  "params": {"input_path": "{{recording.path}}", "mode": "auto"}}, [])
     return ({"demod_mode": None, "sample_rate_hz": None,

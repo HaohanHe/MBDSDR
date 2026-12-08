@@ -105,6 +105,16 @@ def test_qo100_band_links_are_identifiable():
     assert SL.identify_by_freq(10_490_500_000.0, tolerance_hz=1_000.0) == []
 
 
+def test_iss_sstv_link_declares_fm_demod():
+    """ISS SSTV 活动链路必须显式声明 FM：自动解码不允许猜解调方式。"""
+    entry = SL.load_sat_link("iss_zarya")
+    sstv = [link for link in entry["links"] if link.get("mode") == "sstv"]
+    assert len(sstv) == 1
+    assert sstv[0]["freq_hz"] == 145_800_000.0
+    assert sstv[0]["demod"] == "fm"
+    assert "SSTV" in sstv[0]["note"]
+
+
 def test_qo100_archive_merges_links_and_display_only_profiles():
     """QO-100 档案合并两条下行与两条 profile 上行，绝不授予发射权。"""
     archive = SL.load_sat_archive("QO-100")
