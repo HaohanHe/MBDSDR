@@ -158,7 +158,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         _conditionsFailed = true;
       });
     } finally {
-      _conditionsLoading = false;
+      if (generation == _generation) _conditionsLoading = false;
     }
   }
 
@@ -217,7 +217,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         _passesFailed = true;
       });
     } finally {
-      _passesLoading = false;
+      if (generation == _generation) _passesLoading = false;
     }
   }
 
