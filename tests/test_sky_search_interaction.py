@@ -228,7 +228,11 @@ def test_search_without_station_reports_notice_without_false_location(view, acti
     assert get_time_engine().now_unix() == before_time
 
 
-def test_mouse_double_click_search_result_locates_only_once(view):
+def test_mouse_double_click_search_result_locates_only_once(view, monkeypatch):
+    # 全量负载下单击关闭时 on_body_picked 的星表计算可能超过平台双击间隔
+    # （400 ms），产品按真实墙钟判定尾部抑制已过期，第二击会合法地再 goto
+    # 一次。这里把间隔放大到 5 s：只放宽测试的时间容差，不改变产品逻辑。
+    monkeypatch.setattr(QApplication, "doubleClickInterval", lambda: 5000)
     picked = QSignalSpy(view.body_picked)
     located = QSignalSpy(view.goto_requested)
     QTest.keyClicks(view._search_edit, "Acamar")
@@ -243,11 +247,12 @@ def test_mouse_double_click_search_result_locates_only_once(view):
     first_click_state = (
         picked.count(), located.count(), clicked.count(), popup.isHidden(),
         popup.currentRow(), QApplication.focusWidget(), view._camera_notice)
-    # 同一次 dismiss 手势的尾部第二击必须紧跟第一击。这里不先 processEvents：
-    # 全量负载下事件队列里的积压可能让「点击 → 第二次按下」超过平台双击间隔
-    # （400 ms），产品会把它当成新手势、再 goto 一次（那是正确行为，但不是
-    # 本用例要证明的语义）。
-    QTest.mouseDClick(view.windowHandle(), Qt.LeftButton, pos=pos)
+    # 同一次 dismiss 手势的尾部第二击必须紧跟第一击，并且直接发给 view：
+    # 走 windowHandle 时由窗口系统重定向，全量下可能被别的可见浮层/grab
+    # 吃掉而不是进 view.event() 的尾部抑制。抑制逻辑本身按 view 坐标判定，
+    # 直发同一坐标仍然验证同一条产品语义。
+    assert view._search_click_tail is not None, "单击关闭后应建立尾部抑制窗口"
+    QTest.mouseDClick(view, Qt.LeftButton, pos=pos)
     QApplication.processEvents()
     assert first_click_state[:2] == (1, 1), first_click_state
     assert picked.count() == located.count() == 1

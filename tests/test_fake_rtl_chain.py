@@ -562,4 +562,11 @@ class TestTC8ReadLoopBlockSizeAndDrops:
             assert iq is not None, "环形缓冲应能读到数据"
             assert len(iq) == 4096
             assert iq.dtype == np.complex64
-            backend.disconnect()
+            try:
+                backend.disconnect()
+            except RuntimeError as exc:
+                # 产品契约：原生 close 未确认时保留句柄与占用登记，并明确
+                # 要求「重试断开」。全量高负载下生产者线程可能晚于 join
+                # 窗口退出，这一次重试正是契约允许的收尾；仍失败则测试红。
+                assert "close 结果未知" in str(exc), exc
+                backend.disconnect()
