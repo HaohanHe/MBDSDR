@@ -41,6 +41,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   bool _configured = false;
   String? _error;
   RemoteSkySnapshot? _snapshot;
+  /// 最近一次成功拿到 `/sky` 的本机时刻（只用于「未联网·上次结果」标注）。
+  DateTime? _lastSkyOkLocal;
   Map<String, dynamic>? _conditions;
   Map<String, dynamic>? _passes;
   String _configurationKey = '';
@@ -124,6 +126,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       setState(() {
         _snapshot = parsed;
         _error = null;
+        _lastSkyOkLocal = DateTime.now();
       });
     } catch (error) {
       if (!mounted || generation != _generation) return;
@@ -283,6 +286,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     super.dispose();
   }
 
+  /// 最近一次成功取到天空的本机时刻（HH:mm:ss）；从未成功过写「—」。
+  String _lastSkyOkText() {
+    final DateTime? at = _lastSkyOkLocal;
+    if (at == null) return '—';
+    final DateTime t = at.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
@@ -330,6 +342,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(nextPass, style: AppTokens.auxiliary),
+                    ),
+                  ),
+                if (_error != null && snapshot != null && !snapshot.stale)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.remoteSkyOfflineStale(_lastSkyOkText()),
+                        style: const TextStyle(color: AppTokens.warning),
+                      ),
                     ),
                   ),
                 if (_error != null)

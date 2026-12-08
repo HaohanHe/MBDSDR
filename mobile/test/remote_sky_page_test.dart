@@ -87,9 +87,13 @@ class _FakeClient extends DeviceGatewayClient {
   int skyCalls = 0;
   int panoramaCalls = 0;
   int passesCalls = 0;
+  /// 可变：测试中途模拟网关不可达，验证「上次结果」降级。
+  Object? skyError;
   @override
   Future<Map<String, dynamic>> sky(String token) async {
     skyCalls++;
+    final Object? error = skyError;
+    if (error != null) throw error;
     return payload;
   }
 
@@ -300,6 +304,29 @@ void main() {
     await tester.pumpWidget(_wrap(RemoteSkyPage(client: failed), settings, failed));
     await tester.pumpAndSettle();
     expect(find.text('下一过境: 无过境数据'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('network failure keeps last sky and labels it offline',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client = _FakeClient(_sky);
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.text('ISS'), findsOneWidget);
+    expect(find.textContaining('未联网 · 上次结果'), findsNothing);
+
+    client.skyError = const SocketException('offline');
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+
+    // 一次网络失败不能把上次结果抹成空白；必须标明它已不是最新。
+    expect(find.textContaining('未联网 · 上次结果'), findsOneWidget);
+    expect(find.text('ISS'), findsOneWidget);
+    expect(find.textContaining('远程天空读取失败'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

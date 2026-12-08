@@ -17,6 +17,14 @@
   "remoteSkyLoading": "正在读取桌面天空…",
   "remoteSkyError": "远程天空读取失败",
   "remoteSkyStale": "桌面快照已陈旧，等待刷新",
+  "remoteSkyOfflineStale": "未联网 · 上次结果 {time}",
+  "@remoteSkyOfflineStale": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "remoteSkyNoObjects": "当前快照没有地平以上射频目标",
   "remoteSkyViewMeta": "桌面视角",
   "remoteSkyConditions": "观测条件",
