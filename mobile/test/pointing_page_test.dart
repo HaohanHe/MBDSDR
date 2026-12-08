@@ -23,6 +23,7 @@ import 'package:mbdsdr_mobile/astro/sky_transform.dart';
 import 'package:mbdsdr_mobile/astro/star_names.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/pages/pointing_page.dart';
+import 'package:mbdsdr_mobile/services/camera_capture.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/orientation_service.dart';
 import 'package:mbdsdr_mobile/services/pose_reporter.dart';
@@ -115,6 +116,7 @@ class _RecordingClient extends DeviceGatewayClient {
   double? alt;
   double? roll;
   double? fov;
+  Map<String, dynamic>? capture;
   @override
   Future<Map<String, dynamic>> postPose(
     String token, {
@@ -127,13 +129,36 @@ class _RecordingClient extends DeviceGatewayClient {
     double rollDeg = 0.0,
     double? fovDeg,
     Map<String, dynamic>? identification,
+    Map<String, dynamic>? capture,
   }) async {
     az = azDeg;
     alt = altDeg;
     roll = rollDeg;
     fov = fovDeg;
+    this.capture = capture;
     return <String, dynamic>{'ok': true};
   }
+}
+
+class _FakeCamera extends CameraCaptureService {
+  const _FakeCamera();
+
+  @override
+  Future<Map<String, Object?>> capture({
+    int maxDimension = 1600,
+    int jpegQuality = 85,
+    String? frameId,
+  }) async => <String, Object?>{
+    'schema': 'mbdsdr.camera-capture/1',
+    'frame_id': frameId ?? 'cam-test-1',
+    'captured_utc': '2026-11-18T12:00:00Z',
+    'device': 'test-camera',
+    'lens': 'unknown',
+    'width': 640,
+    'height': 480,
+    'sha256': 'a' * 64,
+    'jpeg_base64': 'AA==',
+  };
 }
 
 SkyCalibration _calibration({double altOffset = 5}) => SkyCalibration(
@@ -169,6 +194,7 @@ Widget _page({
   double? targetEl = 50,
   SettingsService? settings,
   PoseReporter? poseReporter,
+  CameraCaptureService? cameraCapture,
   DateTime Function()? clock,
 }) {
   return MaterialApp(
@@ -176,6 +202,7 @@ Widget _page({
       site: site,
       settings: settings,
       poseReporter: poseReporter,
+      cameraCapture: cameraCapture,
       orientationStream: stream,
       assetSource: source ?? _FakeAssetSource(_tinyAssets()),
       targetAzDeg: targetAz,
@@ -494,6 +521,47 @@ void main() {
       expect(client.alt, closeTo(45, 1e-9));
       expect(client.roll, closeTo(10, 1e-9));
       expect(client.fov, closeTo(2.3, 1e-9));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.close();
+      settings.dispose();
+    });
+
+    testWidgets('拍照并上报把相机 capture 信封随位姿发送', (tester) async {
+      final SettingsService settings = SettingsService(
+        kv: _MemoryKv(), secure: _MemorySecure(),
+      );
+      await settings.load();
+      await settings.confirmDeviceGatewayPairing(
+        token: 'test-token',
+        deviceId: 'test-device',
+        deviceName: '测试设备',
+        role: 'lens',
+      );
+      final _RecordingClient client = _RecordingClient();
+      final PoseReporter reporter = PoseReporter(
+        settings: settings,
+        clientBuilder: (_, _) => client,
+      );
+      final StreamController<DeviceOrientation> controller =
+          StreamController<DeviceOrientation>.broadcast();
+      await tester.pumpWidget(_page(
+        stream: controller.stream,
+        settings: settings,
+        poseReporter: reporter,
+        cameraCapture: const _FakeCamera(),
+      ));
+      await tester.pump();
+      controller.add(_attitude(heading: 100, pitch: 40));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('pointing-capture-pose')));
+      await tester.pumpAndSettle();
+
+      expect(client.capture, isNotNull);
+      expect(client.capture!['schema'], 'mbdsdr.camera-capture/1');
+      expect(client.capture!['frame_id'], 'cam-test-1');
+      expect(find.textContaining('已上报位姿与照片'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await controller.close();

@@ -41,6 +41,7 @@ import '../astro/sky_transform.dart';
 import '../astro/star_names.dart';
 import '../astro/tle.dart';
 import '../models/satellite.dart';
+import '../services/camera_capture.dart';
 import '../services/device_gateway_client.dart';
 import '../services/orientation_service.dart';
 import '../services/pose_reporter.dart';
@@ -138,6 +139,7 @@ class PointingPage extends StatefulWidget {
     this.sensorTimeout = const Duration(milliseconds: 1500),
     this.poseReporter,
     this.settings,
+    this.cameraCapture,
     this.autoReportPeriod = const Duration(seconds: 1),
   });
 
@@ -167,6 +169,9 @@ class PointingPage extends StatefulWidget {
 
   /// 已保存校准档案；null 时保持原始传感器行为。
   final SettingsService? settings;
+
+  /// 相机观测帧服务；null 时用系统相机通道的默认实现。
+  final CameraCaptureService? cameraCapture;
 
   /// 自动连续上报的周期（默认 1 Hz；测试可缩短）。
   final Duration autoReportPeriod;
@@ -363,7 +368,30 @@ class _PointingPageState extends State<PointingPage> {
   double get _effectiveFov =>
       widget.settings?.skyCalibration?.fovDeg ?? _fov;
 
-  Future<void> _reportPose() async {
+  Future<void> _reportPose() => _reportPoseInternal();
+
+  /// 拍一张相机观测帧并连同位姿一起上报（`capture` 信封由网关校验）。
+  Future<void> _captureAndReport() async {
+    final PoseReporter? reporter = widget.poseReporter;
+    if (reporter == null || _poseBusy) return;
+    Map<String, dynamic> capture;
+    try {
+      final CameraCaptureService camera =
+          widget.cameraCapture ?? const CameraCaptureService();
+      capture = Map<String, dynamic>.from(await camera.capture());
+    } on CameraCaptureException catch (e) {
+      if (!mounted) return;
+      setState(() => _poseNote = '拍照失败：${e.message}');
+      return;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _poseNote = '拍照失败：$e');
+      return;
+    }
+    await _reportPoseInternal(capture: capture);
+  }
+
+  Future<void> _reportPoseInternal({Map<String, dynamic>? capture}) async {
     final PoseReporter? reporter = widget.poseReporter;
     if (reporter == null || _poseBusy) return;
     final double? heading = _orientation.heading;
@@ -398,11 +426,15 @@ class _PointingPageState extends State<PointingPage> {
         fovDeg: pose.fovDeg,
         accuracyDeg: spread,
         identification: _currentIdentification(reporter),
+        capture: capture,
       );
       if (!mounted) return;
+      final String poseText =
+          '方位 ${pose.azDeg.toStringAsFixed(1)}° 高度 ${pose.altDeg.toStringAsFixed(1)}°';
       setState(
-        () => _poseNote =
-            '已上报位姿：方位 ${pose.azDeg.toStringAsFixed(1)}° 高度 ${pose.altDeg.toStringAsFixed(1)}°',
+        () => _poseNote = capture == null
+            ? '已上报位姿：$poseText'
+            : '已上报位姿与照片：$poseText',
       );
     } on DeviceGatewayException catch (e) {
       if (!mounted) return;
@@ -857,6 +889,7 @@ class _PointingPageState extends State<PointingPage> {
                       busy: _poseBusy,
                       note: _poseNote,
                       onReport: _reportPose,
+                      onCapture: _captureAndReport,
                       autoRunning: _autoReporting,
                       autoNote: _autoNote,
                       onToggleAuto: _toggleAutoReport,
@@ -1128,6 +1161,7 @@ class _PoseReportBar extends StatelessWidget {
     required this.busy,
     required this.note,
     required this.onReport,
+    required this.onCapture,
     required this.autoRunning,
     required this.autoNote,
     required this.onToggleAuto,
@@ -1138,6 +1172,7 @@ class _PoseReportBar extends StatelessWidget {
   final bool busy;
   final String? note;
   final VoidCallback onReport;
+  final VoidCallback onCapture;
   final bool autoRunning;
   final String? autoNote;
   final VoidCallback onToggleAuto;
@@ -1170,6 +1205,16 @@ class _PoseReportBar extends StatelessWidget {
                     )
                   : const Icon(Icons.upload_outlined, size: 18),
               label: Text(busy ? '上报中…' : '上报位姿到电脑'),
+            ),
+          ),
+          const SizedBox(height: AppTokens.spacingS),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const Key('pointing-capture-pose'),
+              onPressed: (available && !busy) ? onCapture : null,
+              icon: const Icon(Icons.photo_camera_outlined, size: 18),
+              label: Text(busy ? '处理中…' : '拍照并上报'),
             ),
           ),
           const SizedBox(height: AppTokens.spacingS),

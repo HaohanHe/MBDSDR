@@ -201,7 +201,8 @@ class DeviceGatewayClient {
 
   /// 上报一条 `sky-pose/1`。桌面会校验 source/role/时钟/边界，失败如实抛。
   ///
-  /// [identification] 仅目镜角色可带（星名/HIP/角距残差），桌面按独立字段存。
+  /// [identification] 仅目镜角色可带（星名/HIP/角距残差），桌面按独立字段存；
+  /// [capture] 是 `mbdsdr.camera-capture/1` 观测帧信封（可选）。
   Future<Map<String, dynamic>> postPose(
     String token, {
     required String deviceId,
@@ -213,6 +214,7 @@ class DeviceGatewayClient {
     double rollDeg = 0.0,
     double? fovDeg,
     Map<String, dynamic>? identification,
+    Map<String, dynamic>? capture,
   }) async {
     if (!kPoseRoles.contains(role)) {
       throw DeviceGatewayException('角色 $role 只读，不能上报位姿');
@@ -228,6 +230,7 @@ class DeviceGatewayClient {
       'roll_deg': rollDeg,
       'fov_deg': ?fovDeg,
       'identification': ?identification,
+      'capture': ?capture,
     }, token: token);
   }
 

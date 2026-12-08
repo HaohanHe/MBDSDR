@@ -80,6 +80,7 @@ class PoseReporter {
   ///
   /// [identification] 仅在角色为 eyepiece 时允许（镜头机不冒充认星结果）；
   /// 内容为空对象也视为非法输入，不发送空识别块。
+  /// [capture] 是相机观测帧信封（`mbdsdr.camera-capture/1`），可选。
   Future<Map<String, dynamic>> report({
     required double? headingDeg,
     required double? pitchDeg,
@@ -87,6 +88,7 @@ class PoseReporter {
     double? accuracyDeg,
     double? fovDeg,
     PoseIdentification? identification,
+    Map<String, dynamic>? capture,
   }) async {
     final String? why = unavailableReason;
     if (why != null) throw DeviceGatewayException(why);
@@ -138,6 +140,7 @@ class PoseReporter {
             ? fovDeg
             : null,
         identification: identification?.toJson(),
+        capture: capture,
       );
     } on DeviceGatewayException catch (error) {
       if (error.status == 401 && s.deviceGatewayToken == token) {

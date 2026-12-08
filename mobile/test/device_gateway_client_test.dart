@@ -351,6 +351,11 @@ void main() {
       altDeg: 41.8,
       accuracyDeg: 0.6,
       fovDeg: 8.5,
+      capture: <String, dynamic>{
+        'schema': 'mbdsdr.camera-capture/1',
+        'frame_id': 'frame-9',
+        'sha256': 'b' * 64,
+      },
     );
 
     final Map<String, dynamic> sent = t.last.json;
@@ -363,6 +368,10 @@ void main() {
     expect(sent['accuracy_deg'], 0.6);
     expect(sent['roll_deg'], 0.0);
     expect(sent['fov_deg'], 8.5);
+    final Map<String, dynamic> capture =
+        sent['capture'] as Map<String, dynamic>;
+    expect(capture['schema'], 'mbdsdr.camera-capture/1');
+    expect(capture['frame_id'], 'frame-9');
   });
 
   test('200 但非 JSON：抛协议错，不静默吞', () async {
