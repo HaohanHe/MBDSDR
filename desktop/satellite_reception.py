@@ -44,6 +44,8 @@ class SatelliteReceptionController:
         self._satellite = ""
         self._downlink_hz = 0.0
         self._decode_mode = ""
+        self._decode_demod = ""
+        self._decode_offset_hz = None
         self._tracking = False
         self._gimbal = False
         self._recording = False
@@ -87,13 +89,16 @@ class SatelliteReceptionController:
             return False, None
 
     def start(self, satellite: str, downlink_hz: float, *, follow_gimbal: bool = False,
-              record: bool = True, decode_mode: str = "") -> Dict[str, Any]:
+              record: bool = True, decode_mode: str = "",
+              decode_demod: str = "", decode_offset_hz: Any = None) -> Dict[str, Any]:
         if self.active:
             return {"ok": False, "code": "already_active", "satellite": self._satellite}
         self._phase = "starting"
         self._satellite = str(satellite)
         self._downlink_hz = float(downlink_hz)
         self._decode_mode = str(decode_mode or "")
+        self._decode_demod = str(decode_demod or "").strip().lower()
+        self._decode_offset_hz = decode_offset_hz
         self._tracking = self._gimbal = self._recording = self._live_decode = False
         self._record_requested = bool(record)
         self._decode_status = "not_requested"
@@ -104,7 +109,8 @@ class SatelliteReceptionController:
             self._warnings.append(
                 "请求了解码但未启用录音；当前桌面接收链的 APT 实时解码依赖录音开关，"
                 "本次未启动解码器")
-        elif self._decode_mode and self._decode_mode != "apt":
+        elif (self._decode_mode and self._decode_mode != "apt"
+              and not self._sstv_decode_ready()):
             self._warnings.append(self._unsupported_auto_decode_warning())
 
         ok, value = self._call("start_tracking", self._start_tracking,
@@ -184,11 +190,26 @@ class SatelliteReceptionController:
             return "录音 sidecar 没有有效的实际采样率，拒绝按默认速率猜测"
         return ""
 
+    def _sstv_decode_ready(self) -> bool:
+        """只有链路明确声明了调制参数，才允许 SSTV 自动提交解码。"""
+        if self._decode_mode != "sstv":
+            return False
+        if self._decode_demod not in ("fm", "usb", "lsb"):
+            return False
+        if self._decode_demod == "fm":
+            return True
+        try:
+            offset = float(self._decode_offset_hz)
+        except (TypeError, ValueError):
+            return False
+        return math.isfinite(offset)
+
     def _unsupported_auto_decode_warning(self) -> str:
         mode = self._decode_mode.upper()
         if self._decode_mode == "sstv":
-            return ("SSTV 自动解码尚未接入：cf32 原始 IQ 需先按实际下行做 FM/SSB "
-                    "解调，不能直接当作 WAV；本次仅录制，不代表图像已解出")
+            return ("SSTV 自动解码需要下行调制声明：请在链路/档案中显式给出 "
+                    "demod=fm/usb/lsb（SSB 还需实际载波偏移），不能把 cf32 原始 IQ "
+                    "直接当 WAV 或按默认值猜解调；本次仅录制，不代表图像已解出")
         if self._decode_mode == "lrpt":
             return "LRPT 仅在过境自动结束且录音成功后提交离线解码；手动停止不自动解码"
         return (f"{mode} 自动解码尚未接入桌面接收状态机；本次只执行跟踪/录音，"
@@ -241,6 +262,8 @@ class SatelliteReceptionController:
         recording = self._normalise_recording(recording_path)
         recording_path = recording.get("path")
         auto_modes = {"lrpt", "apt"}
+        if self._sstv_decode_ready():
+            auto_modes.add("sstv")
         can_submit = (reason == "pass_ended"
                       and self._decode_mode in auto_modes
                       and bool(recording_path)
@@ -253,10 +276,15 @@ class SatelliteReceptionController:
                 self._warnings.append(
                     f"{self._decode_mode.upper()} 录制已保存，但未自动提交解码：{block}")
             else:
+                decode_args = [
+                    str(recording_path), self._decode_mode, self._satellite,
+                    float(recording["sample_rate_hz"]),
+                ]
+                if self._decode_mode == "sstv":
+                    # 只在 SSTV 时追加显式解调参数，保持 APT/LRPT 回调签名不变。
+                    decode_args += [self._decode_demod, self._decode_offset_hz]
                 ok, value = self._call(
-                    "decode_iq", self._decode_iq, str(recording_path),
-                    self._decode_mode, self._satellite,
-                    float(recording["sample_rate_hz"]))
+                    "decode_iq", self._decode_iq, *decode_args)
                 if ok and value is not False:
                     decode_submitted = True
                     self._decode_status = "decode_submitted"

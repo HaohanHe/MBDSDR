@@ -92,6 +92,31 @@ class _AptIQDecodeWorker(QObject):
         self.finished.emit(result)
 
 
+class _SstvIQDecodeWorker(QObject):
+    """Run the real SSTV IQ decoder off the GUI thread."""
+
+    finished = Signal(dict)
+
+    def __init__(self, path: str, sample_rate_hz: float, demod: str,
+                 offset_hz: Optional[float] = None):
+        super().__init__()
+        self._path = path
+        self._sample_rate_hz = sample_rate_hz
+        self._demod = demod
+        self._offset_hz = offset_hz
+
+    def run(self) -> None:
+        try:
+            from mbdsdr_ai.decoders import decode_sstv_iq
+            result = decode_sstv_iq(
+                self._path, output_dir=_IMG_DIR,
+                sample_rate=self._sample_rate_hz, demod=self._demod,
+                offset_hz=self._offset_hz)
+        except Exception as exc:  # noqa: BLE001 - worker boundary
+            result = {"error": f"{type(exc).__name__}: {_clean_exc(exc)}"}
+        self.finished.emit(result)
+
+
 class SatelliteImagePanel(QWidget):
     """卫星云图面板：左侧图像区，右侧控制/统计/历史。"""
 
@@ -436,6 +461,90 @@ class SatelliteImagePanel(QWidget):
         self.stats_label.setText(
             f"APT 行数: {result.get('lines_decoded', '—')} | "
             f"锁定率: {lock_text} | 来源: 完整录制 IQ 离线解码")
+        self.progress.setValue(100)
+        self._load_history()
+
+    def decode_sstv_iq_file(self, path: str, *, sample_rate_hz: float,
+                            demod: str, offset_hz: Optional[float] = None) -> bool:
+        """Queue offline SSTV decoding of one complete IQ recording.
+
+        ``demod`` 必须由链路明确声明（fm/usb/lsb）；SSB 还要实际载波偏移。
+        只报告提交成功，出图与否以解码器结果为准。
+        """
+        th = self._decode_thread
+        if th is not None and th.isRunning():
+            self.stats_label.setText("已有解码任务在跑，等它结束再提交 SSTV 解码")
+            return False
+        if not path or not os.path.isfile(path):
+            self.stats_label.setText("SSTV 录制文件不存在，未开始解码")
+            return False
+        try:
+            sr = float(sample_rate_hz)
+        except (TypeError, ValueError):
+            sr = 0.0
+        if not np.isfinite(sr) or sr <= 0:
+            self.stats_label.setText("SSTV 录制缺少可信采样率，拒绝按默认值解码")
+            return False
+        demod = str(demod or "").strip().lower()
+        if demod not in ("fm", "usb", "lsb"):
+            self.stats_label.setText("SSTV 解调参数未声明（需要 fm/usb/lsb），未提交解码")
+            return False
+        if demod in ("usb", "lsb"):
+            try:
+                off = float(offset_hz)
+            except (TypeError, ValueError):
+                off = float("nan")
+            if not np.isfinite(off):
+                self.stats_label.setText("SSTV SSB 缺少实际载波偏移，未提交解码")
+                return False
+        os.makedirs(_IMG_DIR, exist_ok=True)
+        thread = QThread(self)
+        worker = _SstvIQDecodeWorker(path, sr, demod, offset_hz)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_sstv_decode_result)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(self._on_decode_idle)
+        self._decode_thread = thread
+        self._decode_worker = worker
+        self.image_label.setText(SAT_WAIT_TEXT)
+        self.stats_label.setText(
+            f"SSTV 离线解码已提交: {os.path.basename(path)} | "
+            f"sidecar {sr / 1e6:.3f} MS/s | demod={demod.upper()}")
+        self.progress.setValue(0)
+        self.start_btn.setEnabled(False)
+        thread.start()
+        return True
+
+    def _on_sstv_decode_result(self, result: dict) -> None:
+        error = str(result.get("error") or "")
+        if error:
+            self.image_label.setText(SAT_FAILED_TEXT)
+            self.stats_label.setText(f"SSTV 解码失败: {error[:220]}")
+            self.progress.setValue(0)
+            return
+        png = result.get("output_path")
+        if not png or not os.path.isfile(png):
+            self.image_label.setText(SAT_FAILED_TEXT)
+            self.stats_label.setText("SSTV 解码未返回可加载的图像")
+            self.progress.setValue(0)
+            return
+        pix = QPixmap(png)
+        if pix.isNull():
+            self.image_label.setText(SAT_FAILED_TEXT)
+            self.stats_label.setText("SSTV 出图文件无法加载（PNG 损坏）")
+            self.progress.setValue(0)
+            return
+        self._current_png = png
+        self.image_label.setPixmap(
+            pix.scaled(self.image_label.size(), Qt.KeepAspectRatio,
+                       Qt.SmoothTransformation))
+        self.save_btn.setEnabled(True)
+        self.stats_label.setText(
+            f"SSTV 制式: {result.get('mode', '—')} | "
+            f"行数: {result.get('rows_decoded', '—')} | "
+            f"解调: {str(result.get('demod', '')).upper()} | "
+            "来源: 完整录制 IQ 离线解码")
         self.progress.setValue(100)
         self._load_history()
 

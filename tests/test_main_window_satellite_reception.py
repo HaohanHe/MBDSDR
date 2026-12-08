@@ -261,6 +261,12 @@ class _FakePanel:
         self.calls.append(("apt", path, sample_rate_hz, satellite))
         return True
 
+    def decode_sstv_iq_file(self, path, *, sample_rate_hz, demod, offset_hz=None):
+        if str(demod or "").strip().lower() not in ("fm", "usb", "lsb"):
+            return False
+        self.calls.append(("sstv", path, sample_rate_hz, demod, offset_hz))
+        return True
+
 
 def test_reception_decode_iq_routes_apt_and_lrpt_with_verified_rate(tmp_path):
     events = []
@@ -290,6 +296,26 @@ def test_reception_decode_iq_refuses_unknown_rate_or_missing_file(tmp_path):
     assert not w._reception_decode_iq(str(tmp_path / "missing.iq"), "lrpt",
                                       "METEOR-M2", 1_000_000)
     assert panel.calls == []
+
+
+def test_reception_decode_iq_routes_sstv_only_with_explicit_demod(tmp_path):
+    events = []
+    w = _window(events)
+    del w._reception_decode_iq
+    panel = _FakePanel()
+    w._reception_panel = lambda: panel
+    iq = tmp_path / "pass.iq"
+    iq.write_bytes(b"")
+
+    assert w._reception_decode_iq(
+        str(iq), "sstv", "ISS (ZARYA)", 1_000_000.0, "fm")
+    assert panel.calls == [
+        ("sstv", str(iq), 1_000_000.0, "fm", None)]
+
+    # 未声明调制不得默认按 FM 解调。
+    assert not w._reception_decode_iq(
+        str(iq), "sstv", "ISS (ZARYA)", 1_000_000.0, "")
+    assert len(panel.calls) == 1
 
 
 def test_frame_tick_stops_mission_when_recording_disappears():

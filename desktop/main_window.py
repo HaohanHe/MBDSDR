@@ -3225,7 +3225,7 @@ class MainWindow(QMainWindow):
             panel.stop_decode()
 
     def _reception_decode_iq(self, path, mode="lrpt", satellite="",
-                             sample_rate_hz=0.0):
+                             sample_rate_hz=0.0, demod="", offset_hz=None):
         panel = self._reception_panel()
         if panel is None or not path or not os.path.isfile(path):
             return False
@@ -3246,6 +3246,11 @@ class MainWindow(QMainWindow):
                 return False
             return bool(panel.decode_apt_iq_file(
                 path, sample_rate_hz=rate, satellite=satellite))
+        if mode == "sstv":
+            # 调制必须由链路显式声明；面板/解码器会再次校验，缺参不提交。
+            return bool(panel.decode_sstv_iq_file(
+                path, sample_rate_hz=rate, demod=demod,
+                offset_hz=offset_hz))
         return False
 
     def _resolve_reception_link(self, satellite, link_mode=""):
@@ -3320,7 +3325,9 @@ class MainWindow(QMainWindow):
                     "reason": "QO-100 中心频率不是唯一载波；先确定实际载波频率/符号率/FEC/MODCOD"}
         result = controller.start(
             satellite, frequency, follow_gimbal=bool(follow_gimbal),
-            record=bool(record), decode_mode=mode if decode else "")
+            record=bool(record), decode_mode=mode if decode else "",
+            decode_demod=str(link.get("demod") or ""),
+            decode_offset_hz=link.get("carrier_offset_hz"))
         self._sat_reception_last_result = result
         self._sync_sky_receive_btn(controller.active)
         if not result.get("ok"):

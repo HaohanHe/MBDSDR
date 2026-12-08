@@ -260,3 +260,43 @@ def test_duplicate_start_and_stop_are_idempotent():
     events.clear()
     assert ctl.stop("user_stop")["ok"] is False
     assert events == []
+
+
+def test_sstv_with_declared_fm_submits_on_pass_end():
+    events = []
+    ctl = _controller(events)
+    ctl.start("ISS", 145.8e6, record=True, decode_mode="sstv",
+              decode_demod="fm")
+    res = ctl.stop("pass_ended")
+
+    assert res["decode_status"] == "decode_submitted"
+    assert res["decode_submitted"] is True
+    assert ("decode_iq", r"D:\recordings\pass.iq", "sstv", "ISS",
+            1_000_000.0, "fm", None) in events
+    assert any("已提交 SSTV 离线解码" in w for w in res["warnings"])
+
+
+def test_sstv_without_declared_demod_keeps_recorded_only():
+    events = []
+    ctl = _controller(events)
+    started = ctl.start("ISS", 145.8e6, record=True, decode_mode="sstv")
+    assert any("需要下行调制声明" in w for w in started["warnings"])
+
+    res = ctl.stop("pass_ended")
+
+    assert res["decode_submitted"] is False
+    assert res["decode_status"] == "recorded_only"
+    assert not any(e[0] == "decode_iq" for e in events)
+
+
+def test_sstv_ssb_without_carrier_offset_keeps_recorded_only():
+    events = []
+    ctl = _controller(events)
+    ctl.start("ISS", 145.8e6, record=True, decode_mode="sstv",
+              decode_demod="usb")
+
+    res = ctl.stop("pass_ended")
+
+    assert res["decode_submitted"] is False
+    assert res["decode_status"] == "recorded_only"
+    assert not any(e[0] == "decode_iq" for e in events)
