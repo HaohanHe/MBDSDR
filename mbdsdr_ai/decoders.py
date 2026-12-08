@@ -356,6 +356,62 @@ def compute_doppler_correction(
 # 3. NOAA APT 气象卫星图像解码
 # ═══════════════════════════════════════════════════════
 
+def _resolve_iq_sample_rate(
+    input_path: str,
+    sample_rate: Optional[float],
+    label: str,
+) -> tuple[float, str]:
+    """解析 IQ 录制率：显式参数或同名 sidecar，两者冲突则拒绝。
+
+    返回 ``(rate, error)``；``error`` 非空表示不可信，调用方应原样返回。
+    不使用 FileIQBackend 的通用 2.4 MHz 默认值冒充真实录制率。
+    """
+    import json
+
+    meta_rate = None
+    meta_path = next((p for p in (input_path + ".json",
+                                  os.path.splitext(input_path)[0] + ".json")
+                      if os.path.exists(p)), None)
+    if meta_path is not None:
+        try:
+            with open(meta_path, encoding="utf-8") as f:
+                meta = json.load(f)
+            if not isinstance(meta, dict):
+                raise ValueError("顶层不是 JSON 对象")
+        except (OSError, ValueError) as exc:
+            return 0.0, (
+                f"{label} IQ sidecar 解析失败（{meta_path}）："
+                f"{type(exc).__name__}: {exc}。请修复或移除损坏的 "
+                "sidecar 后显式提供可信 sample_rate")
+        meta_rate = meta.get("sample_rate", meta.get("sample_rate_hz"))
+
+    requested_rate = sample_rate if sample_rate is not None else meta_rate
+    if isinstance(requested_rate, bool):
+        requested_rate = None
+    try:
+        requested_rate = float(requested_rate)
+    except (TypeError, ValueError):
+        requested_rate = 0.0
+    if not math.isfinite(requested_rate) or requested_rate <= 0:
+        return 0.0, (
+            f"{label} IQ 解码缺少可信 sample_rate：请在同名 JSON sidecar 写入 "
+            "sample_rate（实际录制采样率），或显式传入 sample_rate；"
+            "不使用通用 2.4 MHz 默认值")
+
+    if sample_rate is not None and meta_rate is not None:
+        try:
+            meta_value = float(meta_rate)
+        except (TypeError, ValueError):
+            meta_value = 0.0
+        if (not math.isfinite(meta_value) or meta_value <= 0
+                or abs(meta_value - requested_rate) > max(1.0, requested_rate * 1e-6)):
+            return 0.0, (
+                f"{label} IQ 显式 sample_rate {requested_rate} 与 sidecar "
+                f"sample_rate {meta_rate} 冲突；请修正录制元数据，"
+                "避免按错误速率解调")
+    return requested_rate, ""
+
+
 def decode_noaa_apt(
     input_path: str,
     output_dir: str = None,
@@ -395,46 +451,10 @@ def decode_noaa_apt(
                 data = data.astype(np.float64) / np.iinfo(data.dtype).max
             audio, a_sr = data.astype(np.float64), float(sr_w)
         else:
-            import json
-            meta_rate = None
-            meta_path = next((p for p in (input_path + ".json",
-                                         os.path.splitext(input_path)[0] + ".json")
-                              if os.path.exists(p)), None)
-            if meta_path is not None:
-                try:
-                    with open(meta_path, encoding="utf-8") as f:
-                        meta = json.load(f)
-                    if not isinstance(meta, dict):
-                        raise ValueError("顶层不是 JSON 对象")
-                except (OSError, ValueError) as exc:
-                    return {"error": (
-                        f"APT IQ sidecar 解析失败（{meta_path}）："
-                        f"{type(exc).__name__}: {exc}。请修复或移除损坏的 "
-                        "sidecar 后显式提供可信 sample_rate")}
-                meta_rate = meta.get("sample_rate", meta.get("sample_rate_hz"))
-            requested_rate = sample_rate if sample_rate is not None else meta_rate
-            if isinstance(requested_rate, bool):
-                requested_rate = None
-            try:
-                requested_rate = float(requested_rate)
-            except (TypeError, ValueError):
-                requested_rate = 0.0
-            if not math.isfinite(requested_rate) or requested_rate <= 0:
-                return {"error": (
-                    "APT IQ 解码缺少可信 sample_rate：请在同名 JSON sidecar 写入 "
-                    "sample_rate（实际录制采样率），或显式传入 sample_rate；"
-                    "不使用通用 2.4 MHz 默认值")}
-            if sample_rate is not None and meta_rate is not None:
-                try:
-                    meta_value = float(meta_rate)
-                except (TypeError, ValueError):
-                    meta_value = 0.0
-                if (not math.isfinite(meta_value) or meta_value <= 0
-                        or abs(meta_value - requested_rate) > max(1.0, requested_rate * 1e-6)):
-                    return {"error": (
-                        f"APT IQ 显式 sample_rate {requested_rate} 与 sidecar "
-                        f"sample_rate {meta_rate} 冲突；请修正录制元数据，"
-                        "避免按错误速率解调")}
+            requested_rate, rate_error = _resolve_iq_sample_rate(
+                input_path, sample_rate, "APT")
+            if rate_error:
+                return {"error": rate_error}
             from .sdr_backend import FileIQBackend
             fb = FileIQBackend(input_path, sample_rate=requested_rate)
             if not fb.connect():
@@ -510,6 +530,110 @@ def decode_sstv(
     if not res.get("success"):
         return {"error": res.get("error", "SSTV 解码失败"),
                 "detail": {k: v for k, v in res.items() if k != "success"}}
+    return res
+
+
+def decode_sstv_iq(
+    input_path: str,
+    output_dir: str = None,
+    mode: str = "auto",
+    sample_rate: Optional[float] = None,
+    demod: str = "",
+    offset_hz: Optional[float] = None,
+    lowpass_hz: float = 4500.0,
+) -> Dict[str, Any]:
+    """从原始 cf32 IQ 解调并解码 SSTV 图像（显式解调参数，不猜下行）。
+
+    与 :func:`decode_noaa_apt` 相同的采样率口径：``sample_rate`` 或同名
+    JSON sidecar 的 ``sample_rate``/``sample_rate_hz``，冲突即拒绝，不使用
+    通用 2.4 MHz 默认值。
+
+    ``demod`` 必须显式给出 ``fm`` / ``usb`` / ``lsb``：SSTV 下行有 FM 与
+    SSB 两类，仅凭文件扩展名或默认值判断调制属于猜测。SSB 还需要实际载波
+    偏移 ``offset_hz``。WAV 请走 :func:`decode_sstv`。
+    """
+    if not os.path.exists(input_path):
+        return {"error": f"输入文件不存在: {input_path}"}
+    if os.path.splitext(input_path)[1].lower() == ".wav":
+        return {"error": "decode_sstv_iq 只接受原始 IQ；WAV 请使用 decode_sstv"}
+
+    demod = str(demod or "").strip().lower()
+    if demod not in ("fm", "usb", "lsb"):
+        return {"error": ("SSTV IQ 解调必须显式给出 demod=fm/usb/lsb；"
+                          "不按文件名或默认值猜下行调制")}
+    if demod in ("usb", "lsb"):
+        try:
+            offset = float(offset_hz)
+        except (TypeError, ValueError):
+            offset = float("nan")
+        if not math.isfinite(offset):
+            return {"error": "SSTV SSB 解调需要实际载波偏移 offset_hz（Hz）"}
+    else:
+        offset = 0.0
+
+    requested_rate, rate_error = _resolve_iq_sample_rate(
+        input_path, sample_rate, "SSTV")
+    if rate_error:
+        return {"error": rate_error}
+
+    if output_dir is None:
+        output_dir = os.path.expanduser("~/.mbdsdr/sstv")
+    os.makedirs(output_dir, exist_ok=True)
+
+    try:
+        from .sdr_backend import FileIQBackend
+        fb = FileIQBackend(input_path, sample_rate=requested_rate)
+        if not fb.connect():
+            return {"error": fb.status.error or f"IQ 文件打开失败: {input_path}"}
+        fb.seek(0)
+        fb._loop = False
+        chunks = []
+        while True:
+            x = fb.read_samples(262144)
+            if x is None or len(x) == 0:
+                break
+            chunks.append(np.asarray(x, dtype=np.complex64))
+        if not chunks:
+            return {"error": "IQ 文件无数据"}
+        iq = np.concatenate(chunks)
+
+        z = iq - np.mean(iq)
+        from scipy.signal import butter, sosfiltfilt, resample_poly
+        from math import gcd
+        cutoff = min(float(lowpass_hz), 0.45 * requested_rate)
+        if not math.isfinite(cutoff) or cutoff <= 0:
+            return {"error": f"非法低通截止频率: {lowpass_hz}"}
+        sos = butter(4, cutoff / (requested_rate / 2.0), btype="low", output="sos")
+
+        if demod == "fm":
+            inst = np.angle(z[1:] * np.conj(z[:-1])) * (requested_rate / (2.0 * np.pi))
+            audio = sosfiltfilt(sos, inst)
+        else:
+            n = np.arange(z.size, dtype=np.float64)
+            sign = -1.0 if demod == "usb" else 1.0
+            base = z * np.exp(sign * 2j * np.pi * offset * n / requested_rate)
+            audio = sosfiltfilt(sos, np.real(base))
+
+        out_sr = 48000
+        rate_int = int(round(requested_rate))
+        g = gcd(out_sr, rate_int)
+        audio = resample_poly(audio, out_sr // g, rate_int // g)
+    except Exception as e:
+        return {"error": f"读取/解调失败: {e}"}
+
+    from .sstv_decoder import decode_audio
+    out_path = os.path.join(output_dir, f"SSTV_{int(time.time())}.png")
+    res = decode_audio(np.asarray(audio, dtype=np.float32), out_sr,
+                       out_png=out_path, mode=mode)
+    res.pop("image", None)
+    if not res.get("success"):
+        return {"error": res.get("error", "SSTV 解码失败"),
+                "detail": {k: v for k, v in res.items() if k != "success"}}
+    res["input_kind"] = "iq"
+    res["demod"] = demod
+    res["sample_rate_hz"] = requested_rate
+    if demod in ("usb", "lsb"):
+        res["carrier_offset_hz"] = offset
     return res
 
 
