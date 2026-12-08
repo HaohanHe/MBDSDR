@@ -73,13 +73,25 @@ const Map<String, dynamic> _sky = <String, dynamic>{
 };
 
 class _FakeClient extends DeviceGatewayClient {
-  _FakeClient(this.payload) : super(host: '127.0.0.1', port: 8771);
+  _FakeClient(this.payload, {this.panoramaPayload, this.panoramaError})
+      : super(host: '127.0.0.1', port: 8771);
   final Map<String, dynamic> payload;
+  final Map<String, dynamic>? panoramaPayload;
+  final Object? panoramaError;
   int skyCalls = 0;
+  int panoramaCalls = 0;
   @override
   Future<Map<String, dynamic>> sky(String token) async {
     skyCalls++;
     return payload;
+  }
+
+  @override
+  Future<Map<String, dynamic>> panorama(String token) async {
+    panoramaCalls++;
+    final Object? error = panoramaError;
+    if (error != null) throw error;
+    return panoramaPayload ?? <String, dynamic>{};
   }
 }
 
@@ -160,6 +172,66 @@ void main() {
     expect(find.text('远程天空'), findsOneWidget);
     expect(find.byIcon(Icons.tune), findsNothing);
     expect(find.byIcon(Icons.fiber_manual_record), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('paired page shows observing conditions from panorama', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client = _FakeClient(_sky, panoramaPayload: <String, dynamic>{
+      'ok': true,
+      'schema': 'mbdsdr.sky-panorama/1',
+      'weather': <String, dynamic>{'known': true, 'cloud_cover_pct': 32},
+      'sun': <String, dynamic>{'alt_deg': -12.3},
+      'tonight': <String, dynamic>{
+        'index': <String, dynamic>{'known': true, 'score': 62},
+      },
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(client.panoramaCalls, greaterThan(0));
+    expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'),
+        findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('missing weather stays unknown instead of assuming clear sky',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client = _FakeClient(_sky, panoramaPayload: <String, dynamic>{
+      'ok': true,
+      'schema': 'mbdsdr.sky-panorama/1',
+      'weather': <String, dynamic>{'known': false},
+      'sun': <String, dynamic>{'alt_deg': 5.0},
+      'tonight': <String, dynamic>{
+        'index': <String, dynamic>{'known': false},
+      },
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.text('观测条件: 云量 未知 · 太阳高度 5.0° · 观星指数 未知'),
+        findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('panorama failure degrades to unknown without hiding the sky',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client =
+        _FakeClient(_sky, panoramaError: const FormatException('bad panorama'));
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.text('ISS'), findsOneWidget);
+    expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
+        findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -19,6 +19,10 @@
   "remoteSkyStale": "Desktop snapshot is stale; waiting for refresh",
   "remoteSkyNoObjects": "No above-horizon RF targets in the current snapshot",
   "remoteSkyViewMeta": "Desktop view",
+  "remoteSkyConditions": "Conditions",
+  "remoteSkyCloud": "Cloud",
+  "remoteSkySunAlt": "Sun altitude",
+  "remoteSkyIndex": "Stargazing index",
 
   "statusConnected": "rtl_tcp connected",
   "statusConnecting": "Connecting…",

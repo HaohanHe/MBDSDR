@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -31,11 +30,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   late final SettingsService _settings;
   DeviceGatewayClient? _client;
   Timer? _timer;
+  Timer? _conditionsTimer;
   int _generation = 0;
   bool _loading = false;
+  bool _conditionsLoading = false;
+  bool _conditionsFailed = false;
   bool _configured = false;
   String? _error;
   RemoteSkySnapshot? _snapshot;
+  Map<String, dynamic>? _conditions;
   String _configurationKey = '';
 
   @override
@@ -43,6 +46,9 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _timer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
+    // 天气/观星指数变化慢，且 /panorama 可能现采网络数据：60 秒足够。
+    _conditionsTimer = Timer.periodic(
+        const Duration(seconds: 60), (_) => _refreshConditions());
   }
 
   @override
@@ -54,11 +60,13 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _settings.addListener(_onSettingsChanged);
     _configureClient();
     unawaited(_refresh());
+    unawaited(_refreshConditions());
   }
 
   void _onSettingsChanged() {
     _configureClient();
     unawaited(_refresh());
+    unawaited(_refreshConditions());
   }
 
   void _configureClient() {
@@ -70,8 +78,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _configurationKey = key;
     _generation++;
     _snapshot = null;
+    _conditions = null;
+    _conditionsFailed = false;
     _error = null;
     _loading = false;
+    _conditionsLoading = false;
     if (widget.client != null) {
       _client = widget.client;
     } else {
@@ -112,14 +123,78 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     }
   }
 
+  /// 只读观测条件：云量 / 太阳高度 / 观星指数；缺测如实写未知，不猜晴雨。
+  Future<void> _refreshConditions() async {
+    if (!mounted || !_configured || !_canRequest || _conditionsLoading) return;
+    final int generation = _generation;
+    final DeviceGatewayClient? client = _client;
+    final String token = _settings.deviceGatewayToken;
+    if (client == null) return;
+    _conditionsLoading = true;
+    try {
+      final Map<String, dynamic> raw = await client.panorama(token);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _conditions = raw;
+        _conditionsFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      // 全景失败不遮住天空快照；条件行如实降级成未知。
+      setState(() {
+        _conditions = null;
+        _conditionsFailed = true;
+      });
+    } finally {
+      _conditionsLoading = false;
+    }
+  }
+
+  /// 观测条件一行文本；还没取过且没失败时返回 null（不闪未知）。
+  String? _conditionsLine(AppLocalizations l10n) {
+    final Map<String, dynamic>? data = _conditions;
+    if (data == null && !_conditionsFailed) return null;
+    String cloud = '${l10n.remoteSkyCloud} ${l10n.settingsGatewayUnknown}';
+    String sun = '—';
+    String index = l10n.settingsGatewayUnknown;
+    if (data != null) {
+      final Object? weather = data['weather'];
+      if (weather is Map &&
+          weather['known'] == true &&
+          weather['cloud_cover_pct'] is num) {
+        cloud = l10n.settingsGatewayWeatherCloud(
+          (weather['cloud_cover_pct'] as num).toStringAsFixed(0),
+        );
+      }
+      final Object? sunBlock = data['sun'];
+      if (sunBlock is Map && sunBlock['alt_deg'] is num) {
+        sun = '${(sunBlock['alt_deg'] as num).toStringAsFixed(1)}°';
+      }
+      final Object? tonight = data['tonight'];
+      if (tonight is Map && tonight['index'] is Map) {
+        final Map<dynamic, dynamic> block = tonight['index'] as Map;
+        if (block['known'] == true && block['score'] is num) {
+          index = '${block['score']}';
+        }
+      }
+    }
+    return '${l10n.remoteSkyConditions}: $cloud · '
+        '${l10n.remoteSkySunAlt} $sun · '
+        '${l10n.remoteSkyIndex} $index';
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refresh());
+      unawaited(_refreshConditions());
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _conditionsTimer?.cancel();
     if (_configured) _settings.removeListener(_onSettingsChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -129,13 +204,19 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final RemoteSkySnapshot? snapshot = _snapshot;
+    final String? conditions = _conditionsLine(l10n);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.remoteSkyTitle),
         actions: <Widget>[
           IconButton(
             tooltip: l10n.remoteSkyRefresh,
-            onPressed: _loading ? null : _refresh,
+            onPressed: _loading
+                ? null
+                : () {
+                    unawaited(_refresh());
+                    unawaited(_refreshConditions());
+                  },
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -148,6 +229,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                   padding: EdgeInsets.symmetric(horizontal: AppTokens.spacingL),
                   child: DesktopHardwareStatusLine(),
                 ),
+                if (conditions != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(conditions, style: AppTokens.auxiliary),
+                    ),
+                  ),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.all(AppTokens.spacingL),

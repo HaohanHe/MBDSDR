@@ -19,6 +19,10 @@
   "remoteSkyStale": "桌面快照已陈旧，等待刷新",
   "remoteSkyNoObjects": "当前快照没有地平以上射频目标",
   "remoteSkyViewMeta": "桌面视角",
+  "remoteSkyConditions": "观测条件",
+  "remoteSkyCloud": "云量",
+  "remoteSkySunAlt": "太阳高度",
+  "remoteSkyIndex": "观星指数",
 
   "statusConnected": "rtl_tcp 已连接",
   "statusConnecting": "连接中…",

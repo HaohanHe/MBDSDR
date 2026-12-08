@@ -19,6 +19,10 @@
   "remoteSkyStale": "デスクトップのスナップショットが古くなっています。更新を待っています",
   "remoteSkyNoObjects": "現在のスナップショットに地平線上の RF 目標はありません",
   "remoteSkyViewMeta": "デスクトップ視点",
+  "remoteSkyConditions": "観測条件",
+  "remoteSkyCloud": "雲量",
+  "remoteSkySunAlt": "太陽高度",
+  "remoteSkyIndex": "星空指数",
 
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",
