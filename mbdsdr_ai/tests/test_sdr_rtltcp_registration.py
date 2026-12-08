@@ -17,6 +17,12 @@ from mbdsdr_ai.sdr_backend import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _clear_global_no_hw(monkeypatch):
+    """全量收集时其它测试文件会 setdefault MBDSDR_NO_HW=1，枚举被短路。"""
+    monkeypatch.delenv("MBDSDR_NO_HW", raising=False)
+
+
 def _rtl_tcp_ids():
     """按生产口径算 rtl_tcp 源的 device_id（同一枚举 + 同一身份键）。
 

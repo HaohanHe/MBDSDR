@@ -262,7 +262,7 @@ def test_invalid_cache_schema_is_reported_and_does_not_break_catalog():
     text = SL.machine_status_text()
     assert "缓存结构不符" in text and "沿用人工目录" in text
     entry = SL.load_sat_link("iss_zarya")
-    assert len(entry["links"]) == 2
+    assert len(entry["links"]) == 3  # nfm / packet / sstv(活动期间)
 
 
 def test_schema_mismatch_response_is_honest_and_keeps_manual():
@@ -306,7 +306,7 @@ def _snapshot_payload():
 
 
 def test_snapshot_crosscheck_matches_report_numbers():
-    """2026-11-12T10:58:24Z 快照：9/9 人工链路精确命中，0 冲突，74 条机器独有。"""
+    """2026-11-12T10:58:24Z 快照：10/10 人工链路精确命中，0 冲突，73 条机器独有。"""
     snap, payload = _snapshot_payload()
     assert snap["fetched_at_utc"] == "2026-11-12T10:58:24Z"
     assert sum(len(r["response"]) for r in snap["satellites"].values()) == 83
@@ -317,12 +317,13 @@ def test_snapshot_crosscheck_matches_report_numbers():
         "noaa_19": [(137100000, 137100000, "inactive", "APT")],
         "meteor_m_n2": [(137100000, 137100000, "active", "LRPT")],
         "iss_zarya": [(145800000, None, "active", "FM"),
-                      (145825000, None, "active", "AFSK")],
+                      (145825000, None, "active", "AFSK"),
+                      (145800000, 145800000, "active", "SSTV")],
         "funcube_1": [(145935000, 145935000, "active", "BPSK")],
         "ao91_fox1b": [(145960000, None, "active", "FM")],
         "so_50": [(436795000, None, "active", "FM")],
     }
-    only_counts = {"ao91_fox1b": 1, "funcube_1": 2, "iss_zarya": 48,
+    only_counts = {"ao91_fox1b": 1, "funcube_1": 2, "iss_zarya": 47,
                    "meteor_m_n2": 2, "noaa_15": 6, "noaa_18": 7,
                    "noaa_19": 7, "so_50": 1}
     links = 0
@@ -336,8 +337,8 @@ def test_snapshot_crosscheck_matches_report_numbers():
         links += len(rows)
         machine_only += len(merged["_machine"]["machine_only"])
         assert len(merged["_machine"]["machine_only"]) == only_counts[name]
-    assert links == 9
-    assert machine_only == 74
+    assert links == 10
+    assert machine_only == 73
 
 
 # --------------------------------------------------- 首次使用时的自动刷新闸

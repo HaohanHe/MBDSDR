@@ -18,6 +18,12 @@ import mbdsdr_ai.sdr_backend as sb
 ENV_VALUE = "tcp://127.0.0.1:1234?rate=2.4e6&freq=100e6"
 
 
+@pytest.fixture(autouse=True)
+def _clear_global_no_hw(monkeypatch):
+    """全量收集时其它测试文件会 setdefault MBDSDR_NO_HW=1，枚举被短路。"""
+    monkeypatch.delenv("MBDSDR_NO_HW", raising=False)
+
+
 def _tcp_server(payload: bytes, port_holder):
     """回环 TCP 服务端：accept 后发完 payload 即 shutdown(WR)（制造 EOF）。"""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

@@ -30,8 +30,33 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
-import common  # noqa: E402
-import run_all  # noqa: E402
+#: 全量顺序执行时，`tests/test_hw_acceptance_contract.py` 会先把
+#: ``scripts/hw_acceptance`` 下的同名 `common` / `run_all` 放进 sys.modules。
+#: 这里按文件路径加载本目录的模块，避免误用另一份同名实现（两份 API 不同）。
+import importlib.util  # noqa: E402
+
+
+def _load_local(name: str):
+    path = HERE / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"_evidence_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[f"_evidence_{name}"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_saved_common = sys.modules.get("common")
+try:
+    common = _load_local("common")
+    # `run_all` 内部走 ``from common import ...``：加载期间临时指向本目录实现，
+    # 加载完成后恢复原缓存，不影响后续测试。
+    sys.modules["common"] = common
+    run_all = _load_local("run_all")
+finally:
+    if _saved_common is None:
+        sys.modules.pop("common", None)
+    else:
+        sys.modules["common"] = _saved_common
 
 
 # ---------------------------------------------------------------- 结构契约

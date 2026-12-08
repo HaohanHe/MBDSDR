@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Sky search UI integration: real catalogs, isolated neutral example station."""
 from datetime import datetime, timezone
+import time
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, Qt, Signal
@@ -251,6 +252,14 @@ def test_mouse_double_click_search_result_locates_only_once(view):
     assert first_click_state[:2] == (1, 1), first_click_state
     assert picked.count() == located.count() == 1
     _assert_catalog_card(view, get_catalog().find_by_name("Acamar"))
+    # 飞行中的 goto 会压住新的双击定位（真实产品行为）。全量负载下第一段
+    # 动画可能还没走完，这里等到它结束再发第二击，避免把“动画进行中”误判成
+    # “地图不再响应”。
+    deadline = time.monotonic() + 5.0
+    while view._goto_anim is not None and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert view._goto_anim is None, "goto 动画未在 5 s 内结束"
     # The suppression is local to the dismissed result row, not the whole sky.
     QTest.mouseDClick(view.windowHandle(), Qt.LeftButton,
                      pos=view.rect().bottomRight() - QPoint(40, 40))

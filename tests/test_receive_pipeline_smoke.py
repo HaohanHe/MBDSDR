@@ -213,6 +213,15 @@ def test_immediate_drop_after_shutdown_is_held_until_gui_release(qapp):
 
     import receive_pipeline as rp
 
+    # 前面的用例也会把流水线放进退役集合，靠 GUI 事件释放；全量负载下释放
+    # 可能还没轮到本用例。先把旧条目排空，末尾的「集合为空」才只证明本次。
+    drain_deadline = time.monotonic() + 2.0
+    while rp._RETIRED_PIPELINES and time.monotonic() < drain_deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert not rp._RETIRED_PIPELINES, (
+        "前置用例的退役流水线未释放，无法验证本次 release 语义")
+
     pipe, *_ = _build(qapp)
     pipe.start()
     ref = weakref.ref(pipe)

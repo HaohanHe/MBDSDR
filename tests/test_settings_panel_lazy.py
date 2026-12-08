@@ -40,15 +40,23 @@ def _make(qapp):
 
 
 def test_ctor_builds_shell_only(qapp):
-    """构造后没有内容控件；读 UI 属性才补建（外部访问不被这套机制破坏）。"""
+    """构造后没有内容控件；读 UI 属性才补建（外部访问不被这套机制破坏）。
+
+    唯一例外是随面板创建的空白字号提示标签：主题的字号变更广播可能在首次
+    显示前回调刷新它，若等外观块一起延迟就会丢提示。它是空 QLabel，不承载
+    38 行设置项，惰性目标仍然成立。
+    """
     p = _make(qapp)
     try:
         assert p._ui_built is False
-        assert p.findChildren(QWidget) == [], "构造期就把 38 行建出来了，惰性无效"
+        children = p.findChildren(QWidget)
+        assert children == [p._font_scale_note], (
+            "构造期除字号提示外不应建出内容控件：%r" % (children,))
+        assert p._font_scale_note.text() == ""
         # 旧调用方按名字直接取：必须还能取到（补建），不能 AttributeError
         assert p.search_edit is not None
         assert p._ui_built is True
-        assert p.findChildren(QWidget) != []
+        assert len(p.findChildren(QWidget)) > 1
     finally:
         p.close()
         qapp.processEvents()

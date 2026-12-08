@@ -77,6 +77,16 @@ class FakeRTLBackend(SDRBackend):
         self.status.link_state = "disconnected"
 
 
+@pytest.fixture(autouse=True)
+def _clear_global_no_hw(monkeypatch):
+    """全量收集时其它测试文件会 setdefault MBDSDR_NO_HW=1。
+
+    那会让 enumerate_all_sdr_devices 直接返回 []，本文件的枚举替身就永远
+    看不到设备；这里为每个用例显式清掉，保持「发现逻辑」本身可验证。
+    """
+    monkeypatch.delenv("MBDSDR_NO_HW", raising=False)
+
+
 @pytest.fixture
 def mgr_env(monkeypatch):
     """干净枚举环境：假 RTL 枚举 + 无网络源 + 无 Pluto/USRP/HackRF。"""

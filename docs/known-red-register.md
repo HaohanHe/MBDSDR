@@ -1632,3 +1632,35 @@ PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest \
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#e3e9f64952b6 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#a12c55f06485 -->
 <!-- claims-gate-exempt: K27 docs/COORDINATION.md#e1333f627f5a -->
+
+---
+
+## K28 — §276 spec 推进叙述的「依据」行缺四元组（2026-12-08 复核，存量）
+
+**现象**：`tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims`
+在 `docs/COORDINATION.md` 第 14052 行报「未证实（无 hash）」；该行是
+§276 推进 spec 段落的动机说明，引用了「根据现状不断推进 spec」这一要求。
+
+该行由提交 `d637736f`（2026-11-23，§276 推进 spec）新增，属于协作正文的
+动机说明，不是可复核的代码结论；它没有 `hash — path:line — 字面量` 四元组。
+
+**分类**：存量，非本轮改动引入。`docs/COORDINATION.md` 正文按 §6.1.8 不便
+重写历史叙述；此处按 K26/K27 的机器出口登记精确指纹，不放行后续新增断言。
+
+**为什么不改写正文**：该段是 2026-11-23 的单写者历史叙述，改写文字会制造
+未经复核的新断言，也会破坏协作日志的可追溯性。四元组补证更适合新的代码类
+结论，而不是历史动机说明。
+
+**复跑命令**：
+
+```bash
+PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest \
+  tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims -q
+```
+
+**转绿条件（唯一）**：文档 owner 在取得新证据后按正文约束改写并删除对应
+K28 标记。任一标记失效时由 `test_registered_red_entries_are_not_stale` 判红；
+本登记不覆盖新断言。
+
+<!-- claims-gate-exempt: K28 docs/COORDINATION.md#bac196bf4060 -->
+
