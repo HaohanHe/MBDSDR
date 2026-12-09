@@ -760,6 +760,38 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun skyLineHintsThenShowsSnapshotWithStaleTag() {
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/sky" -> GatewayResponse(
+                    200,
+                    """{"ok":true,"schema":"mbdsdr.sky-view/1",
+                       "view":{"center_az":5.0,"center_alt":15.0,"fov_deg":60.0},
+                       "stars":[],"bodies":[],"counts":{"stars":0},
+                       "missing":[],"age_s":1.0,"stale":false}""",
+                )
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        // 尚未取过：明确说去哪取，不显示空天空。
+        assertTrue(GatewayFormat.skyLine(c.state).contains("天空快照"))
+        assertTrue(GatewayFormat.skyLine(c.state).contains("未取"))
+
+        c.refreshSky()
+        val line = GatewayFormat.skyLine(c.state)
+        assertTrue(line.startsWith("权威端天空"))
+        assertFalse(line.contains("未联网"))
+
+        // 断网后保留摘要并加陈旧标签（不重复前缀）。
+        val offline = GatewayFormat.skyLine(c.state.copy(skyStale = true))
+        assertTrue(offline.endsWith(GatewayFormat.STALE_OFFLINE_TAG))
+    }
+
+    @Test
     fun refreshPassesSurfacesUnavailable() {
         val fake = FakeGateway { call ->
             when (call.path) {

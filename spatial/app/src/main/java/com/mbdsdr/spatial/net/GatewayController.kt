@@ -745,6 +745,15 @@ object GatewayFormat {
     /** 权威端可在回执里标 `stale`（快照年龄 > 6 s）；缺失按不陈旧处理。 */
     fun isSkyViewStale(json: JsonObject): Boolean = boolAt(json, "stale") == true
 
+    /** 「此刻」窗口的天空行：没取过就说去哪取；取过则带陈旧标签。 */
+    fun skyLine(state: GatewayUiState): String {
+        if (state.skyText.isBlank()) {
+            return "未取（在「头顶」配对后点「天空快照」）"
+        }
+        val suffix = if (state.skyStale) STALE_OFFLINE_TAG else ""
+        return state.skyText + suffix
+    }
+
     /** 天体英文 key → 中文；未知名称原样保留，不猜类型。 */
     private fun skyBodyLabel(name: String): String = when (name.lowercase()) {
         "sun" -> "太阳"

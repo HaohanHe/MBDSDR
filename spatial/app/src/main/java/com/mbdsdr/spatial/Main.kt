@@ -2015,6 +2015,7 @@ private fun StationWindow(state: ObservationState, modifier: Modifier = Modifier
     StationPanel(
         lines = StationFormat.lines(state.bundle),
         gatewayLine = GatewayFormat.stationLine(gatewaySnapshot),
+        skyLine = GatewayFormat.skyLine(gatewaySnapshot),
         hardwareLine = GatewayFormat.hardwareLine(
             gatewaySnapshot,
             statusNow.first,

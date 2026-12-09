@@ -24,12 +24,14 @@ import com.pico.spatial.ui.design.Text
  * [gatewayLine] 是桌面网关的全景转述（M4.1 收尾）：只多一行、不改 bundle 的
  * 站址/时刻，明确标「网关」，避免与包内数据混成一份。
  * [hardwareLine] 转述桌面实时 SDR/GNSS 状态；为空时不显示硬件行。
+ * [skyLine] 转述权威端 `/sky` 当前视图摘要；与网关全景分开一行，不覆盖包内数据。
  */
 @Composable
 fun StationPanel(
     lines: StationLines,
     modifier: Modifier = Modifier,
     gatewayLine: String? = null,
+    skyLine: String? = null,
     hardwareLine: String? = null,
 ) {
     Box(modifier.fillMaxSize()) {
@@ -51,6 +53,9 @@ fun StationPanel(
             }
             if (!gatewayLine.isNullOrBlank()) {
                 StationLine("网关", gatewayLine, UiTokens.TextSecondary)
+            }
+            if (!skyLine.isNullOrBlank()) {
+                StationLine("天空", skyLine, UiTokens.TextSecondary)
             }
             if (!hardwareLine.isNullOrBlank()) {
                 StationLine("硬件", hardwareLine, UiTokens.TextSecondary)
