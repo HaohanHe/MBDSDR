@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 项目自带的启动图标（此前 res 里没有 mipmap/ic_launcher，AAPT 链接失败）。
+     观星/接收主题的中性星形，不冒充任何品牌图标。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#0B1020"
+        android:pathData="M0,0h48v48h-48z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,9l2.6,7.9l8.3,0l-6.7,4.9l2.6,7.9l-6.8,-4.9l-6.8,4.9l2.6,-7.9l-6.7,-4.9l8.3,0z" />
+</vector>

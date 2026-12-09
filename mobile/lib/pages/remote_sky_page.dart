@@ -7,6 +7,7 @@ import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/remote_sky.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
+import 'package:mbdsdr_mobile/services/pass_alert_notifier.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/widgets/desktop_hardware_status_line.dart';
 
@@ -16,10 +17,13 @@ class RemoteSkyPage extends StatefulWidget {
     super.key,
     @visibleForTesting this.client,
     @visibleForTesting this.clientBuilder,
+    @visibleForTesting this.passAlerts,
   });
 
   final DeviceGatewayClient? client;
   final DeviceGatewayClient Function(String host, int port)? clientBuilder;
+  /// 系统过境提醒；测试注入 fake，生产用本地通知实现。
+  final PassAlertNotifier? passAlerts;
 
   @override
   State<RemoteSkyPage> createState() => _RemoteSkyPageState();
@@ -50,10 +54,17 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   Map<String, dynamic>? _conditions;
   Map<String, dynamic>? _passes;
   String _configurationKey = '';
+  PassAlertNotifier? _passAlerts;
+  /// 已经为哪一次过境（rise_unix 取整）发过系统提醒；同一过境只提醒一次。
+  int? _alertedRiseUnix;
+
+  static const int _passAlertId = 4101;
+  static const Duration _passAlertWindow = Duration(minutes: 30);
 
   @override
   void initState() {
     super.initState();
+    _passAlerts = widget.passAlerts ?? LocalPassAlertNotifier();
     WidgetsBinding.instance.addObserver(this);
     _timer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
     // 天气/观星指数变化慢，且 /panorama 可能现采网络数据：60 秒足够。
@@ -101,6 +112,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _loading = false;
     _conditionsLoading = false;
     _passesLoading = false;
+    _alertedRiseUnix = null;
+    unawaited(_passAlerts?.cancel(_passAlertId));
     if (widget.client != null) {
       _client = widget.client;
     } else {
@@ -217,14 +230,68 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         _passesFailed = false;
         _lastPassesOkLocal = DateTime.now();
       });
+      unawaited(_syncPassAlert());
     } catch (_) {
       if (!mounted || generation != _generation) return;
       // 失败不抹掉上次成功结果：保留并在页面上明标「过境未联网 · 上次结果」，
       // 不能把「没取到」显示成「未来 24 小时无过境」。
       setState(() => _passesFailed = true);
+      unawaited(_syncPassAlert());
     } finally {
       if (generation == _generation) _passesLoading = false;
     }
+  }
+
+  /// 解析 /passes 的第一条记录；缺字段/类型不符返回 null（不猜过境）。
+  _NextPass? _parseNextPass() {
+    final Object? rawList = _passes?['passes'];
+    if (rawList is! List || rawList.isEmpty) return null;
+    final Object? rawFirst = rawList.first;
+    if (rawFirst is! Map) return null;
+    final Object? name = rawFirst['name'];
+    final Object? rise = rawFirst['rise_unix'];
+    final Object? set = rawFirst['set_unix'];
+    if (name is! String || rise is! num || set is! num) return null;
+    final Object? maxAlt = rawFirst['max_alt_deg'];
+    return _NextPass(
+      name: name,
+      riseUnix: rise.toDouble(),
+      setUnix: set.toDouble(),
+      maxAlt: maxAlt is num ? maxAlt.toDouble() : null,
+    );
+  }
+
+  /// 下一过境进入 30 分钟窗口时发一条系统提醒；同一过境只发一次。
+  /// 过境中/空窗口/数据不可用时清除旧提醒。系统通知不可用不影响页面。
+  Future<void> _syncPassAlert() async {
+    final PassAlertNotifier? alerter = _passAlerts;
+    if (alerter == null || !mounted) return;
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final _NextPass? pass = _parseNextPass();
+    final double now =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    if (pass == null || pass.riseUnix <= now) {
+      _alertedRiseUnix = null;
+      await alerter.cancel(_passAlertId);
+      return;
+    }
+    final double remaining = pass.riseUnix - now;
+    if (remaining > _passAlertWindow.inSeconds) {
+      if (_alertedRiseUnix != null) {
+        _alertedRiseUnix = null;
+        await alerter.cancel(_passAlertId);
+      }
+      return;
+    }
+    final int riseKey = pass.riseUnix.round();
+    if (_alertedRiseUnix == riseKey) return;
+    final int minutes = (remaining / 60.0).ceil().clamp(0, 999).toInt();
+    final bool ok = await alerter.showNextPass(
+      id: _passAlertId,
+      title: l10n.remoteSkyPassAlertTitle,
+      body: l10n.remoteSkyPassAlertBody(pass.name, minutes),
+    );
+    if (ok) _alertedRiseUnix = riseKey;
   }
 
   /// 下一过境一行文本；没取过且没失败时返回 null。
@@ -237,18 +304,10 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     if (rawList is! List || rawList.isEmpty) {
       return '$prefix: ${l10n.remoteSkyNoPasses}';
     }
-    final Object? rawFirst = rawList.first;
-    if (rawFirst is! Map) {
-      return '$prefix: ${l10n.remoteSkyPassesUnknown}';
-    }
-    final Object? name = rawFirst['name'];
-    final Object? rise = rawFirst['rise_unix'];
-    final Object? set = rawFirst['set_unix'];
-    if (name is! String || rise is! num || set is! num) {
-      return '$prefix: ${l10n.remoteSkyPassesUnknown}';
-    }
+    final _NextPass? pass = _parseNextPass();
+    if (pass == null) return '$prefix: ${l10n.remoteSkyPassesUnknown}';
     final DateTime riseLocal = DateTime.fromMillisecondsSinceEpoch(
-      (rise * 1000).round(),
+      (pass.riseUnix * 1000).round(),
       isUtc: true,
     ).toLocal();
     final String clock = '${riseLocal.hour.toString().padLeft(2, '0')}:'
@@ -256,18 +315,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final double now =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
     final String timing;
-    if (rise <= now && set > now) {
+    if (pass.riseUnix <= now && pass.setUnix > now) {
       timing = l10n.remoteSkyPassInProgress;
     } else {
-      final int minutes = ((rise - now) / 60.0).ceil();
+      final int minutes = ((pass.riseUnix - now) / 60.0).ceil();
       timing = l10n.remoteSkyPassMinutes(minutes < 0 ? 0 : minutes);
     }
     String alt = '';
-    final Object? maxAlt = rawFirst['max_alt_deg'];
-    if (maxAlt is num) {
+    final double? maxAlt = pass.maxAlt;
+    if (maxAlt != null) {
       alt = ' · ${l10n.remoteSkyPassMaxAlt(maxAlt.toStringAsFixed(0))}';
     }
-    return '$prefix: $name $clock ($timing$alt)';
+    return '$prefix: ${pass.name} $clock ($timing$alt)';
   }
 
   @override
@@ -623,4 +682,19 @@ class _RemoteSkyPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RemoteSkyPainter oldDelegate) =>
       oldDelegate.snapshot != snapshot;
+}
+
+/// /passes 第一条过境的解析结果；只包含页面上确实要用的字段。
+class _NextPass {
+  const _NextPass({
+    required this.name,
+    required this.riseUnix,
+    required this.setUnix,
+    required this.maxAlt,
+  });
+
+  final String name;
+  final double riseUnix;
+  final double setUnix;
+  final double? maxAlt;
 }

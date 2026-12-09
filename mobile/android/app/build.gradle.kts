@@ -21,12 +21,16 @@ val releaseSigningEnabled = releaseKeystorePropertiesFile.exists().also { hasFil
 
 android {
     namespace = "mbdsdr.app"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23.x 要求 compileSdk >= 37（本机 SDK 已装
+    // android-37.0）；Flutter 3.50 的默认值仍是 36，这里显式抬高。
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // 通知插件 10+ 用 java.time 做定时通知，旧 Android 需要 desugaring。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -76,4 +80,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

@@ -4,12 +4,16 @@
     <!-- 内置定位（geolocator）：过境预测测站坐标需要高精度定位；
          geolocator_android 合并清单只带 FOREGROUND_SERVICE_LOCATION，需显式声明本权限。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 过境系统提醒（flutter_local_notifications）：Android 13+ 需运行时授权；
+         插件自身清单只声明最小集合，这里显式声明本应用确实要用的两项。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- DeviceGateway/ControlHub are user-configured LAN HTTP endpoints; targetSdk 36
          otherwise blocks them before pairing or status requests can run. -->
     <application
         android:label="MBDSDR"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_launcher"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

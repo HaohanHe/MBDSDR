@@ -20,6 +20,8 @@
   "remoteSkyOfflineStale": "Offline · last result {time}",
   "remoteSkyPassesOffline": "Passes offline · last result {time}",
   "remoteSkyConditionsOffline": "Conditions offline · last result {time}",
+  "remoteSkyPassAlertTitle": "Pass reminder",
+  "remoteSkyPassAlertBody": "{name} passes in {minutes} min",
   "remoteSkyNoObjects": "No above-horizon RF targets in the current snapshot",
   "remoteSkyViewMeta": "Desktop view",
   "remoteSkyConditions": "Conditions",

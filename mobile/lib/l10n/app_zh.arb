@@ -41,6 +41,18 @@
       }
     }
   },
+  "remoteSkyPassAlertTitle": "过境提醒",
+  "remoteSkyPassAlertBody": "{name} 将在 {minutes} 分钟后过境",
+  "@remoteSkyPassAlertBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "remoteSkyNoObjects": "当前快照没有地平以上射频目标",
   "remoteSkyViewMeta": "桌面视角",
   "remoteSkyConditions": "观测条件",

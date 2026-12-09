@@ -8,6 +8,7 @@ import 'package:mbdsdr_mobile/models/remote_sky.dart';
 import 'package:mbdsdr_mobile/pages/remote_sky_page.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
+import 'package:mbdsdr_mobile/services/pass_alert_notifier.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
@@ -113,6 +114,26 @@ class _FakeClient extends DeviceGatewayClient {
     final Object? error = passesError;
     if (error != null) throw error;
     return passesPayload ?? <String, dynamic>{};
+  }
+}
+
+class _FakeAlerts implements PassAlertNotifier {
+  final List<Map<String, Object?>> shown = <Map<String, Object?>>[];
+  final List<int> cancelled = <int>[];
+
+  @override
+  Future<bool> showNextPass({
+    required int id,
+    required String title,
+    required String body,
+  }) async {
+    shown.add(<String, Object?>{'id': id, 'title': title, 'body': body});
+    return true;
+  }
+
+  @override
+  Future<void> cancel(int id) async {
+    cancelled.add(id);
   }
 }
 
@@ -398,6 +419,98 @@ void main() {
     expect(find.textContaining('观测条件未联网 · 上次结果'), findsOneWidget);
     expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
         findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('next pass within 30 minutes raises one system alert',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec + 600,
+          'set_unix': nowSec + 900,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    final _FakeAlerts alerts = _FakeAlerts();
+    await tester.pumpWidget(
+        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+    await tester.pumpAndSettle();
+    expect(alerts.shown.length, 1);
+    expect(alerts.shown.single['body'], contains('ISS'));
+    expect(alerts.shown.single['body'], contains('10'));
+
+    // 同一过境重复刷新不得重复打扰。
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(alerts.shown.length, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('pass outside the alert window raises no system alert',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec + 3600,
+          'set_unix': nowSec + 3900,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    final _FakeAlerts alerts = _FakeAlerts();
+    await tester.pumpWidget(
+        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+    await tester.pumpAndSettle();
+    expect(alerts.shown, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('pass already in progress clears the system alert',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec - 60,
+          'set_unix': nowSec + 600,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    final _FakeAlerts alerts = _FakeAlerts();
+    await tester.pumpWidget(
+        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+    await tester.pumpAndSettle();
+    expect(alerts.shown, isEmpty);
+    expect(alerts.cancelled, isNotEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

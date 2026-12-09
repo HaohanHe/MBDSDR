@@ -20,6 +20,8 @@
   "remoteSkyOfflineStale": "オフライン · 前回の結果 {time}",
   "remoteSkyPassesOffline": "パス オフライン · 前回の結果 {time}",
   "remoteSkyConditionsOffline": "観測条件オフライン · 前回の結果 {time}",
+  "remoteSkyPassAlertTitle": "パスのリマインダー",
+  "remoteSkyPassAlertBody": "{name} は {minutes} 分後にパスします",
   "remoteSkyNoObjects": "現在のスナップショットに地平線上の RF 目標はありません",
   "remoteSkyViewMeta": "デスクトップ視点",
   "remoteSkyConditions": "観測条件",
