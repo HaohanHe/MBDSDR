@@ -295,10 +295,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final int riseKey = pass.riseUnix.round();
     if (_alertedRiseUnix == riseKey) return;
     final int minutes = (remaining / 60.0).ceil().clamp(0, 999).toInt();
+    String body = l10n.remoteSkyPassAlertBody(pass.name, minutes);
+    final double? hz = pass.downlinkHz;
+    if (hz != null) {
+      body = '$body · '
+          '${l10n.remoteSkyPassDownlink((hz / 1e6).toStringAsFixed(3))}';
+      final String? mode = pass.downlinkMode;
+      if (mode != null) body = '$body ${mode.toUpperCase()}';
+    }
     final bool ok = await alerter.showNextPass(
       id: _passAlertId,
       title: l10n.remoteSkyPassAlertTitle,
-      body: l10n.remoteSkyPassAlertBody(pass.name, minutes),
+      body: body,
     );
     if (ok) _alertedRiseUnix = riseKey;
   }

@@ -439,6 +439,8 @@ void main() {
           'rise_unix': nowSec + 600,
           'set_unix': nowSec + 900,
           'max_alt_deg': 43.0,
+          'downlink_hz': 145800000.0,
+          'downlink_mode': 'sstv',
         },
       ],
     });
@@ -449,6 +451,8 @@ void main() {
     expect(alerts.shown.length, 1);
     expect(alerts.shown.single['body'], contains('ISS'));
     expect(alerts.shown.single['body'], contains('10'));
+    expect(alerts.shown.single['body'], contains('145.800'));
+    expect(alerts.shown.single['body'], contains('SSTV'));
 
     // 同一过境重复刷新不得重复打扰。
     await tester.tap(find.byIcon(Icons.refresh));
