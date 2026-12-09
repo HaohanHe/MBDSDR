@@ -19,6 +19,7 @@
   "remoteSkyStale": "デスクトップのスナップショットが古くなっています。更新を待っています",
   "remoteSkyOfflineStale": "オフライン · 前回の結果 {time}",
   "remoteSkyPassesOffline": "パス オフライン · 前回の結果 {time}",
+  "remoteSkyConditionsOffline": "観測条件オフライン · 前回の結果 {time}",
   "remoteSkyNoObjects": "現在のスナップショットに地平線上の RF 目標はありません",
   "remoteSkyViewMeta": "デスクトップ視点",
   "remoteSkyConditions": "観測条件",

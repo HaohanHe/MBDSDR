@@ -81,7 +81,8 @@ class _FakeClient extends DeviceGatewayClient {
       : super(host: '127.0.0.1', port: 8771);
   final Map<String, dynamic> payload;
   final Map<String, dynamic>? panoramaPayload;
-  final Object? panoramaError;
+  /// 可变：测试中途模拟全景不可达，验证「上次观测条件」降级。
+  Object? panoramaError;
   final Map<String, dynamic>? passesPayload;
   /// 可变：测试中途模拟网关不可达，验证「上次过境」降级。
   Object? passesError;
@@ -364,6 +365,39 @@ void main() {
     expect(find.textContaining('下一过境: ISS'), findsOneWidget);
     expect(find.textContaining('过境未联网 · 上次结果'), findsOneWidget);
     expect(find.text('下一过境: 无过境数据'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('conditions failure keeps last conditions and labels it offline',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client = _FakeClient(_sky, panoramaPayload: <String, dynamic>{
+      'ok': true,
+      'schema': 'mbdsdr.sky-panorama/1',
+      'weather': <String, dynamic>{'known': true, 'cloud_cover_pct': 32},
+      'sun': <String, dynamic>{'alt_deg': -12.3},
+      'tonight': <String, dynamic>{
+        'index': <String, dynamic>{'known': true, 'score': 62},
+      },
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'),
+        findsOneWidget);
+
+    client.panoramaError = const SocketException('offline');
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+
+    // 取不到新条件时保留上次结果，不能退化成「云量 未知」。
+    expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'),
+        findsOneWidget);
+    expect(find.textContaining('观测条件未联网 · 上次结果'), findsOneWidget);
+    expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
+        findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

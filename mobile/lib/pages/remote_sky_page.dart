@@ -45,6 +45,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   DateTime? _lastSkyOkLocal;
   /// 最近一次成功拿到 `/passes` 的本机时刻；与天空分开记。
   DateTime? _lastPassesOkLocal;
+  /// 最近一次成功拿到 `/panorama` 的本机时刻；与天空/过境分开记。
+  DateTime? _lastConditionsOkLocal;
   Map<String, dynamic>? _conditions;
   Map<String, dynamic>? _passes;
   String _configurationKey = '';
@@ -154,14 +156,13 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       setState(() {
         _conditions = raw;
         _conditionsFailed = false;
+        _lastConditionsOkLocal = DateTime.now();
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
-      // 全景失败不遮住天空快照；条件行如实降级成未知。
-      setState(() {
-        _conditions = null;
-        _conditionsFailed = true;
-      });
+      // 全景失败不遮住天空快照；保留上次成功条件并在页面标注离线，
+      // 不把「没取到」写成「云量未知」。
+      setState(() => _conditionsFailed = true);
     } finally {
       if (generation == _generation) _conditionsLoading = false;
     }
@@ -365,6 +366,19 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                       alignment: Alignment.centerLeft,
                       child: Text(
                         l10n.remoteSkyPassesOffline(_hms(_lastPassesOkLocal)),
+                        style: const TextStyle(color: AppTokens.warning),
+                      ),
+                    ),
+                  ),
+                if (_conditionsFailed && _conditions != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.remoteSkyConditionsOffline(
+                            _hms(_lastConditionsOkLocal)),
                         style: const TextStyle(color: AppTokens.warning),
                       ),
                     ),
