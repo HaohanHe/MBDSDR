@@ -42,6 +42,14 @@
     }
   },
   "remoteSkyPassAlertTitle": "过境提醒",
+  "remoteSkyPassDownlink": "下行 {mhz} MHz",
+  "@remoteSkyPassDownlink": {
+    "placeholders": {
+      "mhz": {
+        "type": "String"
+      }
+    }
+  },
   "remoteSkyPassAlertBody": "{name} 将在 {minutes} 分钟后过境",
   "@remoteSkyPassAlertBody": {
     "placeholders": {

@@ -253,11 +253,20 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final Object? set = rawFirst['set_unix'];
     if (name is! String || rise is! num || set is! num) return null;
     final Object? maxAlt = rawFirst['max_alt_deg'];
+    final Object? downlinkHz = rawFirst['downlink_hz'];
+    final Object? downlinkMode = rawFirst['downlink_mode'];
     return _NextPass(
       name: name,
       riseUnix: rise.toDouble(),
       setUnix: set.toDouble(),
       maxAlt: maxAlt is num ? maxAlt.toDouble() : null,
+      downlinkHz: downlinkHz is num && downlinkHz.isFinite &&
+              downlinkHz >= 1e5 && downlinkHz <= 1e11
+          ? downlinkHz.toDouble()
+          : null,
+      downlinkMode: downlinkMode is String && downlinkMode.trim().isNotEmpty
+          ? downlinkMode.trim()
+          : null,
     );
   }
 
@@ -326,7 +335,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     if (maxAlt != null) {
       alt = ' · ${l10n.remoteSkyPassMaxAlt(maxAlt.toStringAsFixed(0))}';
     }
-    return '$prefix: ${pass.name} $clock ($timing$alt)';
+    String downlink = '';
+    final double? hz = pass.downlinkHz;
+    if (hz != null) {
+      final String mhz = (hz / 1e6).toStringAsFixed(3);
+      downlink = ' · ${l10n.remoteSkyPassDownlink(mhz)}';
+      final String? mode = pass.downlinkMode;
+      if (mode != null) downlink = '$downlink ${mode.toUpperCase()}';
+    }
+    return '$prefix: ${pass.name} $clock ($timing$alt$downlink)';
   }
 
   @override
@@ -691,10 +708,14 @@ class _NextPass {
     required this.riseUnix,
     required this.setUnix,
     required this.maxAlt,
+    required this.downlinkHz,
+    required this.downlinkMode,
   });
 
   final String name;
   final double riseUnix;
   final double setUnix;
   final double? maxAlt;
+  final double? downlinkHz;
+  final String? downlinkMode;
 }
