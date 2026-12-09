@@ -26,7 +26,7 @@ HUD 另有「今夜导览」：按月亮 → 五大行星（固定亮序）→ �
 | --- | --- |
 | Spatial BOM | 6.2.8 |
 | AGP / Kotlin | 8.8.2 / 2.0.0 |
-| compileSdk / minSdk / targetSdk | 35 / 35 / 35 |
+| compileSdk / minSdk / targetSdk | 35 / 34 / 35 |
 | abiFilters | arm64-v8a |
 | Gradle | 8.10.2 |
 
