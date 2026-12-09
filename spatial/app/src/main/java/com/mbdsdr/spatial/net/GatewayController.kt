@@ -103,6 +103,8 @@ data class GatewayUiState(
     val authorityLonDeg: Double? = null,
     /** 权威端全景的云量/气温一行；未取到时为空。 */
     val weatherText: String = "",
+    /** 观星指数一行（含未知原因）；未取到时为空。HUD 直接显示，不重算分档。 */
+    val stargazingText: String = "",
     /** 「今夜」一行：流星雨/极光；未取到时为空。 */
     val tonightText: String = "",
     /** 权威端时钟一行（at_utc + 时基 + 取数时差）；未取到时为空。 */
@@ -113,6 +115,7 @@ private data class PanoramaBits(
     val summary: String,
     val site: Pair<Double, Double>?,
     val weather: String,
+    val stargazing: String,
     val tonight: String,
     val clock: String,
 )
@@ -483,7 +486,7 @@ object GatewayFormat {
         return lat to lon
     }
 
-    private fun stargazingIndexSummary(json: JsonObject): String {
+    fun stargazingIndexSummary(json: JsonObject): String {
         val index = objectAt(objectAt(json, "tonight"), "index")
         val reason = stringAt(index, "reason")
         fun unknown(): String = if (reason != null) {
@@ -1270,6 +1273,7 @@ class GatewayController(
         authorityLatDeg = null,
         authorityLonDeg = null,
         weatherText = "",
+        stargazingText = "",
         tonightText = "",
         authorityClockText = "",
         sdrText = "",
@@ -1530,6 +1534,7 @@ class GatewayController(
                 GatewayFormat.panoramaSummary(json),
                 GatewayFormat.siteFix(json),
                 GatewayFormat.weatherLine(json),
+                GatewayFormat.stargazingIndexSummary(json),
                 GatewayFormat.tonightLine(json),
                 GatewayFormat.authorityClockLine(json, clock() / 1000),
             )
@@ -1542,6 +1547,7 @@ class GatewayController(
                 authorityLatDeg = parsed.site?.first,
                 authorityLonDeg = parsed.site?.second,
                 weatherText = parsed.weather,
+                stargazingText = parsed.stargazing,
                 tonightText = parsed.tonight,
                 authorityClockText = parsed.clock,
                 status = "全景已更新")

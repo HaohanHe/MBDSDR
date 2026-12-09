@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">MBDSDR 空间观测台</string>
 
@@ -21,6 +21,7 @@
     <string name="hud_aim_hud">HUD</string>
     <string name="hud_hand_tracking">手部追踪：%1$s</string>
     <string name="hud_tonight">今夜：%1$s</string>
+    <string name="hud_conditions">观测条件：%1$s</string>
     <string name="btn_pause">暂停</string>
     <string name="btn_continue">继续</string>
     <string name="btn_now">回到此刻</string>

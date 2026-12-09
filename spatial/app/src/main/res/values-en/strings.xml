@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hud_title">Sky dome · the whole space is the celestial sphere</string>
     <string name="hud_base_credit">Base map HYG v4.1 · V≤6.0 · J2000</string>
@@ -18,6 +18,7 @@
     <string name="hud_aim_hud">HUD</string>
     <string name="hud_hand_tracking">Hand tracking: %1$s</string>
     <string name="hud_tonight">Tonight: %1$s</string>
+    <string name="hud_conditions">Conditions: %1$s</string>
     <string name="btn_pause">Pause</string>
     <string name="btn_continue">Continue</string>
     <string name="btn_now">Now</string>

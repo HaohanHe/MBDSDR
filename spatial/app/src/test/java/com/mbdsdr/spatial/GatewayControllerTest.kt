@@ -314,6 +314,26 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun stargazingIndexSummaryIsReusableForHud() {
+        val known = JsonParser.parseString(
+            """{"tonight":{"index":{"known":true,"score":88.0,
+               "level_zh":"极佳","text":"云量 12%；月亮在地平线下"}}}"""
+        ).asJsonObject
+        assertEquals(
+            "观星指数 88.0 · 极佳 · 云量 12%；月亮在地平线下",
+            GatewayFormat.stargazingIndexSummary(known),
+        )
+        val unknown = JsonParser.parseString(
+            """{"tonight":{"index":{"known":false,
+               "reason":"缺少云量实况，不给观星指数"}}}"""
+        ).asJsonObject
+        assertEquals(
+            "观星指数 未知 · 缺少云量实况，不给观星指数",
+            GatewayFormat.stargazingIndexSummary(unknown),
+        )
+    }
+
+    @Test
     fun panoramaSummaryShowsAuthoritativeAstroWhenPresent() {
         val json = JsonParser.parseString(
             """{"site":{},"sun":{},"missing":["astro.transparency"],

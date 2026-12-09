@@ -4073,6 +4073,19 @@ private fun ImmersiveRoot(state: ObservationState) {
                     color = UiTokens.TextTertiary,
                 )
             }
+            if (gateway.stargazingText.isNotBlank()) {
+                val stale = if (gateway.panoramaStale) {
+                    GatewayFormat.STALE_OFFLINE_TAG
+                } else {
+                    ""
+                }
+                Text(
+                    text = stringResource(
+                        R.string.hud_conditions, gateway.stargazingText) + stale,
+                    style = UiType.Body,
+                    color = UiTokens.TextTertiary,
+                )
+            }
             if (gateway.tonightText.isNotBlank()) {
                 Text(
                     text = stringResource(R.string.hud_tonight, gateway.tonightText),
