@@ -171,6 +171,7 @@ import com.mbdsdr.spatial.pointing.SharedMarkerCodec
 import com.mbdsdr.spatial.pointing.SharedSkyMarker
 import com.mbdsdr.spatial.pointing.TargetKind
 import com.mbdsdr.spatial.pointing.TransportResult
+import com.mbdsdr.spatial.sdr.LinkModeHint
 import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
@@ -4474,10 +4475,14 @@ private fun ImmersiveRoot(state: ObservationState) {
                     .withZone(ZoneOffset.UTC)
                     .format(Instant.ofEpochSecond(nextPass.nextPassRiseUnix))
                 val downlinkHz = nextPass.nextPassDownlinkHz
+                // 与 SDR 面板的「本星链路」同一份映射：SSTV → SSTV 图像；
+                // 未知模式仍原样显示，不按默认解调猜。
+                val linkTitle = LinkModeHint
+                    .forMode(nextPass.nextPassDownlinkMode)?.title
                 val downlink = downlinkHz?.let { hz ->
                     " · 下行 " + String.format("%.3f", hz / 1e6) + " MHz" +
                         if (nextPass.nextPassDownlinkMode.isNotBlank()) {
-                            "（${nextPass.nextPassDownlinkMode}）"
+                            "（${linkTitle ?: nextPass.nextPassDownlinkMode}）"
                         } else {
                             ""
                         }
