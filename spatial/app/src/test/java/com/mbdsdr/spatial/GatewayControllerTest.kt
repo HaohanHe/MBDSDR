@@ -645,6 +645,121 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun refreshSkyStoresViewSummaryAndBearer() {
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/sky" -> {
+                    assertEquals("Bearer tok-h", call.headers["Authorization"])
+                    GatewayResponse(
+                        200,
+                        """{"ok":true,"schema":"mbdsdr.sky-view/1",
+                           "at_unix":1763900000.0,
+                           "view":{"center_az":45.0,"center_alt":30.0,
+                                   "fov_deg":60.0,"rotation":0.0},
+                           "stars":[{"name":"Vega","az_deg":10.0,"alt_deg":80.0,
+                                     "mag":0.0}],
+                           "bodies":[
+                             {"name":"Sun","type":"sun","az_deg":1.0,
+                              "alt_deg":2.0,"visible":true},
+                             {"name":"Moon","type":"moon","az_deg":3.0,
+                              "alt_deg":4.0,"visible":true}],
+                           "counts":{"stars":1200,"stars_available":83479,
+                                     "bodies":2,"objects":0},
+                           "missing":[],"age_s":2.5,"stale":false}""",
+                    )
+                }
+                else -> GatewayResponse(404, """{"reason":"not found"}""")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshSky()
+
+        val text = c.state.skyText
+        assertTrue(text.startsWith("权威端天空"))
+        assertTrue(text.contains("视角 45.0°/30.0°"))
+        assertTrue(text.contains("FOV 60.0°"))
+        assertTrue(text.contains("星 1200/83479"))
+        assertTrue(text.contains("天体 太阳、月亮"))
+        assertTrue(text.contains("快照 2.5 s 前"))
+        assertFalse(c.state.skyStale)
+        assertEquals(1L, c.state.skyUpdatedUnix)
+        assertEquals("天空快照已更新", c.state.status)
+        assertFalse(c.state.busy)
+    }
+
+    @Test
+    fun refreshSkyHonoursProviderStaleFlag() {
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/sky" -> GatewayResponse(
+                    200,
+                    """{"ok":true,"schema":"mbdsdr.sky-view/1",
+                       "view":{"center_az":0.0,"center_alt":10.0,"fov_deg":60.0},
+                       "stars":[],"bodies":[],"counts":{"stars":0},
+                       "missing":[],"age_s":9.0,"stale":true}""",
+                )
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshSky()
+        assertTrue(c.state.skyStale)
+        assertTrue(c.state.status.contains("标陈旧"))
+    }
+
+    @Test
+    fun skyFailureKeepsLastGoodAndMarksStale() {
+        var offline = false
+        val (c, _) = pairThen {
+            if (offline) throw IOException("Connection refused")
+            GatewayResponse(
+                200,
+                """{"ok":true,"schema":"mbdsdr.sky-view/1",
+                   "view":{"center_az":12.0,"center_alt":34.0,"fov_deg":60.0},
+                   "stars":[],"bodies":[],"counts":{"stars":0},
+                   "missing":[],"age_s":1.0,"stale":false}""",
+            )
+        }
+        c.refreshSky()
+        val before = c.state.skyText
+        assertTrue(before.contains("视角 12.0°/34.0°"))
+        assertFalse(c.state.skyStale)
+
+        offline = true
+        c.refreshSky()
+        assertEquals(before, c.state.skyText)
+        assertTrue(c.state.skyStale)
+        assertTrue(c.state.status.startsWith("未联网"))
+        assertTrue(c.state.status.contains("上次结果"))
+        assertFalse(c.state.busy)
+    }
+
+    @Test
+    fun skyRejectsTruncatedEnvelope() {
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                // 缺 view/stars：不能把截断回执显示成天空。
+                "/sky" -> GatewayResponse(200, """{"ok":true}""")
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshSky()
+        assertEquals("", c.state.skyText)
+        assertTrue(c.state.status.contains("天空失败"))
+        assertTrue(c.state.status.contains("schema"))
+    }
+
+    @Test
     fun refreshPassesSurfacesUnavailable() {
         val fake = FakeGateway { call ->
             when (call.path) {

@@ -52,6 +52,12 @@ data class GatewayUiState(
     /** 上次刷新失败但留有旧摘要：面板据此标注「未联网·上次结果」。 */
     val panoramaStale: Boolean = false,
     val passesStale: Boolean = false,
+    /** 权威端当前天空视图一行（`mbdsdr.sky-view/1`）；未取到时为空。 */
+    val skyText: String = "",
+    /** 上次成功取到 `/sky` 的本机 Unix 秒；0 = 本段连接尚无快照。 */
+    val skyUpdatedUnix: Long = 0L,
+    /** 天空快照已被权威端标陈旧或本次刷新失败但保留旧值。 */
+    val skyStale: Boolean = false,
     /** 配对回执里的设备 id（判断 SDR 租约是不是本机持有）。 */
     val deviceId: String = "",
     /** SDR 授权一行（M4.2 客户端）；未取到时为空。 */
@@ -689,6 +695,68 @@ object GatewayFormat {
         return "过境 $count 条：" + rows.joinToString(" / ") + more
     }
 
+    /** `/sky` 信封：缺 schema/stars/view 的截断回执不显示成天空。 */
+    fun isSkyViewEnvelope(json: JsonObject): Boolean =
+        stringAt(json, "schema") == "mbdsdr.sky-view/1" &&
+            boolAt(json, "ok") == true &&
+            json.get("stars")?.isJsonArray == true &&
+            objectAt(json, "view") != null
+
+    /**
+     * `/sky` 一行：视角、星数（显示/总数）、天体名与快照年龄。
+     * 缺项如实省略或写缺项；不把桌面「当前视图」说成本机观测包。
+     */
+    fun skySummary(json: JsonObject): String {
+        val view = objectAt(json, "view")
+        val counts = objectAt(json, "counts")
+        val parts = mutableListOf("权威端天空")
+        val az = num(view, "center_az")
+        val alt = num(view, "center_alt")
+        if (az != null && alt != null) {
+            parts.add(
+                String.format(java.util.Locale.US, "视角 %.1f°/%.1f°", az, alt))
+        }
+        num(view, "fov_deg")?.let {
+            parts.add(String.format(java.util.Locale.US, "FOV %.1f°", it))
+        }
+        val shown = intAt(counts, "stars")
+            ?: json.getAsJsonArray("stars")?.size()
+            ?: 0
+        val available = intAt(counts, "stars_available")
+        parts.add(
+            if (available != null && available != shown) "星 $shown/$available"
+            else "星 $shown")
+        val bodies = json.getAsJsonArray("bodies")?.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
+            stringAt(el.asJsonObject, "name")?.let { skyBodyLabel(it) }
+        } ?: emptyList()
+        parts.add(
+            if (bodies.isEmpty()) "天体 0"
+            else "天体 " + bodies.joinToString("、"))
+        intAt(counts, "objects")?.takeIf { it > 0 }?.let { parts.add("目标 $it") }
+        num(json, "age_s")?.let {
+            parts.add(String.format(java.util.Locale.US, "快照 %.1f s 前", it))
+        }
+        val missing = strings(json.getAsJsonArray("missing"))
+        if (missing.isNotEmpty()) parts.add("缺项 " + missing.joinToString(", "))
+        return parts.joinToString(" · ")
+    }
+
+    /** 权威端可在回执里标 `stale`（快照年龄 > 6 s）；缺失按不陈旧处理。 */
+    fun isSkyViewStale(json: JsonObject): Boolean = boolAt(json, "stale") == true
+
+    /** 天体英文 key → 中文；未知名称原样保留，不猜类型。 */
+    private fun skyBodyLabel(name: String): String = when (name.lowercase()) {
+        "sun" -> "太阳"
+        "moon" -> "月亮"
+        "mercury" -> "水星"
+        "venus" -> "金星"
+        "mars" -> "火星"
+        "jupiter" -> "木星"
+        "saturn" -> "土星"
+        else -> name
+    }
+
     /**
      * 下一条还能追的过境：只在 `peak_unix` 尚未过去太久时返回；AOS 方位缺失
      * 就返回 null（没有方位就不能「对准」，不拿最高仰角硬凑一个方向）。
@@ -1086,6 +1154,8 @@ class GatewayController(
         const val FUSE_TTL_SEC = 10L
         /** 过境列表仍算新鲜的最大年龄：三个轮询周期，留出一次慢回执。 */
         const val PASSES_TTL_SEC = 3 * PASSES_POLL_MS / 1000L
+        /** 天空快照的权威端陈旧线（`_device_sky_view` 在 age > 6 s 时标 stale）。 */
+        const val SKY_TTL_SEC = 6L
     }
 
     private val mutableState = MutableStateFlow(GatewayUiState(host = initialHost))
@@ -1260,6 +1330,9 @@ class GatewayController(
         passesUpdatedUnix = 0L,
         panoramaStale = false,
         passesStale = false,
+        skyText = "",
+        skyUpdatedUnix = 0L,
+        skyStale = false,
         nextPassName = "",
         nextPassRiseUnix = 0L,
         nextPassPeakUnix = 0L,
@@ -1554,6 +1627,42 @@ class GatewayController(
         }
     }
 
+    /**
+     * 拉一次权威端当前天空视图（`/sky`）；桌面没有新鲜快照时如实报 503。
+     * 失败保留上次摘要并标「未联网·上次结果」，不把旧视图当当前天空。
+     */
+    fun refreshSky() {
+        val request = requestSnapshot() ?: return
+        val client = readyClient(request) ?: return
+        if (!begin(request, "读取天空快照中…")) return
+        val parsed = readAuthenticatedPayload(request, onFailure = { e ->
+            commitIfCurrent(request) { current ->
+                staleOrFail(current, current.skyStale,
+                    current.skyText.isNotBlank(), "天空", e.message ?: "未知错误")
+            }
+        }) {
+            val json = client.sky(request.token)
+            if (!GatewayFormat.isSkyViewEnvelope(json)) {
+                throw DeviceGatewayException("天空快照缺 schema/ok/stars/view 字段", 200)
+            }
+            Triple(
+                GatewayFormat.skySummary(json),
+                GatewayFormat.isSkyViewStale(json),
+                clock() / 1000,
+            )
+        } ?: return
+        val (summary, providerStale, atUnix) = parsed
+        commitIfCurrent(request) {
+            it.copy(
+                busy = false,
+                skyText = summary,
+                skyUpdatedUnix = atUnix,
+                skyStale = providerStale,
+                status = if (providerStale) "天空快照已更新（权威端标陈旧）"
+                else "天空快照已更新")
+        }
+    }
+
     fun refreshRoster() {
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
@@ -1706,6 +1815,7 @@ class GatewayController(
         return when (kind) {
             "全景" -> next.copy(panoramaStale = true)
             "过境" -> next.copy(passesStale = true)
+            "天空" -> next.copy(skyStale = true)
             "融合位姿" -> next.copy(fuseStale = true)
             else -> next.copy(statusStale = true)
         }

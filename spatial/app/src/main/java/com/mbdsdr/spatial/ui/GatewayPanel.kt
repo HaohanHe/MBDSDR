@@ -157,6 +157,12 @@ fun GatewayPanel(
                 Text(text = "刷新全景", style = UiType.Body)
             }
             Button(
+                onClick = { run { controller.refreshSky() } },
+                enabled = state.paired && !state.busy,
+            ) {
+                Text(text = "天空快照", style = UiType.Body)
+            }
+            Button(
                 onClick = { run { controller.refreshPasses() } },
                 enabled = state.paired && !state.busy,
             ) {
@@ -234,6 +240,25 @@ fun GatewayPanel(
                 style = UiType.Body,
                 color = UiTokens.TextSecondary,
             )
+        }
+        if (state.skyText.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = staleTag(state.skyStale) + state.skyText,
+                    style = UiType.Body,
+                    color = UiTokens.TextSecondary,
+                )
+                if (state.skyUpdatedUnix > 0L) {
+                    FreshnessLabel(
+                        updatedUnix = state.skyUpdatedUnix,
+                        ttlSec = GatewayController.SKY_TTL_SEC,
+                        stale = state.skyStale,
+                    )
+                }
+            }
         }
         if (state.passesText.isNotBlank()) {
             Row(

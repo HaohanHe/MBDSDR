@@ -104,6 +104,9 @@ class DeviceGatewayClient(
     fun panorama(token: String): JsonObject =
         decode(send("GET", "/panorama", token, null))
 
+    /** 权威端当前天空视图（`mbdsdr.sky-view/1`）；无新鲜快照时桌面回 503。 */
+    fun sky(token: String): JsonObject = decode(send("GET", "/sky", token, null))
+
     fun poses(token: String): JsonObject = decode(send("GET", "/poses", token, null))
 
     /** 权威端过境预报（`mbdsdr.sat-passes/1`）。 */
