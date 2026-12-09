@@ -672,7 +672,8 @@ class GatewayControllerTest {
                 else -> GatewayResponse(404, """{"reason":"not found"}""")
             }
         }
-        val c = controller(fake)
+        // 本机现在 = 100 s，快照年龄 2.5 s → 快照时刻 98 s（年龄取整秒）。
+        val c = controller(fake, clock = { 100_000L })
         c.updateCode("123456")
         c.pair()
         c.refreshSky()
@@ -685,7 +686,7 @@ class GatewayControllerTest {
         assertTrue(text.contains("天体 太阳、月亮"))
         assertTrue(text.contains("快照 2.5 s 前"))
         assertFalse(c.state.skyStale)
-        assertEquals(1L, c.state.skyUpdatedUnix)
+        assertEquals(98L, c.state.skyUpdatedUnix)
         assertEquals("天空快照已更新", c.state.status)
         assertFalse(c.state.busy)
     }
@@ -705,11 +706,15 @@ class GatewayControllerTest {
                 else -> GatewayResponse(404, "{}")
             }
         }
-        val c = controller(fake)
+        // 本机现在 = 100 s，权威端快照年龄 9 s → 快照时刻应为 91 s。
+        val c = controller(fake, clock = { 100_000L })
         c.updateCode("123456")
         c.pair()
         c.refreshSky()
-        assertTrue(c.state.skyStale)
+        // 回执陈旧 ≠ 断网：不置 skyStale，年龄标签按真实快照时刻计算。
+        assertFalse(c.state.skyStale)
+        assertEquals(91L, c.state.skyUpdatedUnix)
+        assertTrue(c.state.skyText.contains("快照 9.0 s 前"))
         assertTrue(c.state.status.contains("标陈旧"))
     }
 

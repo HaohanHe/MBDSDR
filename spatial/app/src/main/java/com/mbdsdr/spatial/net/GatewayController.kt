@@ -745,6 +745,14 @@ object GatewayFormat {
     /** 权威端可在回执里标 `stale`（快照年龄 > 6 s）；缺失按不陈旧处理。 */
     fun isSkyViewStale(json: JsonObject): Boolean = boolAt(json, "stale") == true
 
+    /**
+     * `/sky` 的快照年龄（秒）；缺失/非有限/超过 1 小时按缺测处理。
+     * 成功回执用它反推快照时刻，让面板的年龄标签反映真实年龄。
+     */
+    fun skyAgeSeconds(json: JsonObject): Long? =
+        num(json, "age_s")?.takeIf { it.isFinite() && it in 0.0..3600.0 }
+            ?.toLong()
+
     /** 「此刻」窗口的天空行：没取过就说去哪取；取过则带陈旧标签。 */
     fun skyLine(state: GatewayUiState): String {
         if (state.skyText.isBlank()) {
@@ -1654,19 +1662,21 @@ class GatewayController(
             if (!GatewayFormat.isSkyViewEnvelope(json)) {
                 throw DeviceGatewayException("天空快照缺 schema/ok/stars/view 字段", 200)
             }
-            Triple(
-                GatewayFormat.skySummary(json),
-                GatewayFormat.isSkyViewStale(json),
-                clock() / 1000,
-            )
+            val nowSec = clock() / 1000
+            val age = GatewayFormat.skyAgeSeconds(json)
+            // 用权威端给的年龄反推快照时刻：面板的「x 秒前/陈旧」才反映真实年龄，
+            // 不把一次成功刷新的时刻当成快照时刻。
+            val captured = if (age != null) (nowSec - age).coerceAtLeast(0L) else nowSec
+            Triple(GatewayFormat.skySummary(json), GatewayFormat.isSkyViewStale(json), captured)
         } ?: return
-        val (summary, providerStale, atUnix) = parsed
+        val (summary, providerStale, capturedUnix) = parsed
         commitIfCurrent(request) {
             it.copy(
                 busy = false,
                 skyText = summary,
-                skyUpdatedUnix = atUnix,
-                skyStale = providerStale,
+                skyUpdatedUnix = capturedUnix,
+                // 回执陈旧不等于断网：不置 skyStale，只用年龄标签表达陈旧。
+                skyStale = false,
                 status = if (providerStale) "天空快照已更新（权威端标陈旧）"
                 else "天空快照已更新")
         }
