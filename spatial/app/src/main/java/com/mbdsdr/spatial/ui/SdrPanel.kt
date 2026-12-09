@@ -238,6 +238,14 @@ fun SdrPanel(
     var dopplerJob by remember { mutableStateOf<Job?>(null) }
     var dopplerText by remember { mutableStateOf<String?>(null) }
     var showAdvanced by remember { mutableStateOf(!compact) }
+    // 链路是图像类（SSTV/APT）时自动展开解码区，省掉「开收后还要找按钮」。
+    // 只听窗口（compact）保持折叠，不改变它的精简形态；解调本身仍由人点。
+    LaunchedEffect(presetMode) {
+        val mode = presetMode?.trim()?.lowercase()
+        if (!compact && (mode == "sstv" || mode == "apt")) {
+            showAdvanced = true
+        }
+    }
 
     fun recordDir(): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "iq")
