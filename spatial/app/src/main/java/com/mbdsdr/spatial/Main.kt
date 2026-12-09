@@ -278,6 +278,8 @@ private class ObservationState {
     var audioUri: Uri? = null
     /** 天球「开收」写入的下行频点（MHz）；SDR 面板消费后清空。 */
     var sdrPresetMhz by mutableStateOf<Double?>(null)
+    /** 「开收」同时带过去的链路模式（sstv/apt/nfm…）；只做提示，不自动开始。 */
+    var sdrPresetMode by mutableStateOf<String?>(null)
     /** SDR 面板上报的运行摘要；天球 HUD 直接读，没有会话时为 null。 */
     /** 默认不显示望远镜/八木；它们是教学道具，不是夜空的常驻装饰。 */
     var showEquipment by mutableStateOf(false)
@@ -1249,7 +1251,11 @@ private fun SkyWindow(
                 SdrPanel(
                     gateway = state.gateway,
                     presetMhz = state.sdrPresetMhz,
-                    onPresetConsumed = { state.sdrPresetMhz = null },
+                    presetMode = state.sdrPresetMode,
+                    onPresetConsumed = {
+                        state.sdrPresetMhz = null
+                        state.sdrPresetMode = null
+                    },
                     passName = state.gatewaySnapshot.nextPassName,
                     passTrack = state.gatewaySnapshot.nextPassTrack,
                     passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
@@ -4537,6 +4543,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                     if (downlinkHz != null) {
                         Pill(text = stringResource(R.string.btn_open_sdr), onClick = {
                             state.sdrPresetMhz = downlinkHz / 1e6
+                            state.sdrPresetMode =
+                                nextPass.nextPassDownlinkMode.takeIf { it.isNotBlank() }
                             openWorkbench()
                         })
                     }

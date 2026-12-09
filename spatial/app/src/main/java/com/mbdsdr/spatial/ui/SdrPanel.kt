@@ -43,6 +43,7 @@ import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
 import com.mbdsdr.spatial.sdr.IqWavReader
 import com.mbdsdr.spatial.sdr.RecordedAptDecoder
 import com.mbdsdr.spatial.sdr.RecordedSstvDecoder
+import com.mbdsdr.spatial.sdr.LinkModeHint
 import com.mbdsdr.spatial.sdr.IqWavRecorder
 import com.mbdsdr.spatial.sdr.SdrBookmark
 import com.mbdsdr.spatial.sdr.SdrBookmarkCodec
@@ -88,6 +89,8 @@ fun SdrPanel(
     gateway: GatewayController,
     modifier: Modifier = Modifier,
     presetMhz: Double? = null,
+    /** 天球「开收」带来的链路模式（sstv/apt/nfm…）；只做提示，不自动开始。 */
+    presetMode: String? = null,
     onPresetConsumed: () -> Unit = {},
     passName: String = "",
     passTrack: List<TrackPoint> = emptyList(),
@@ -106,11 +109,14 @@ fun SdrPanel(
     // 增益留空＝AGC；PPM 默认 0。两者都在「开始接收」时下发，运行中改不生效。
     var gainText by remember { mutableStateOf("") }
     var ppmText by remember { mutableStateOf("0") }
-    // 天球「开收」带来的下行频点：只预填，不自动开始（接收仍要人确认）。
-    LaunchedEffect(presetMhz) {
+    // 天球「开收」带来的下行频点与链路：只预填，不自动开始（接收仍要人确认）。
+    // 链路模式只映射成人话提示，不按默认值猜解调。
+    var linkHint by remember { mutableStateOf<LinkModeHint.Hint?>(null) }
+    LaunchedEffect(presetMhz, presetMode) {
         val mhz = presetMhz
         if (mhz != null && mhz.isFinite() && mhz > 0.0) {
             freqText = String.format(java.util.Locale.US, "%.3f", mhz)
+            linkHint = LinkModeHint.forMode(presetMode)
             onPresetConsumed()
         }
     }
@@ -1347,6 +1353,13 @@ fun SdrPanel(
                 UiTokens.Status
             },
         )
+        linkHint?.let { hint ->
+            Text(
+                text = "本星链路：${hint.title} · ${hint.action}",
+                style = UiType.Body,
+                color = UiTokens.Status,
+            )
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
