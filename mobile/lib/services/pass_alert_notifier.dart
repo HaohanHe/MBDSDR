@@ -1,4 +1,6 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 /// 系统级过境提醒。
 ///
@@ -13,7 +15,15 @@ abstract class PassAlertNotifier {
     required String body,
   });
 
-  /// 清除指定 id 的提醒（过境已开始/数据不可用/离开窗口）。
+  /// 预约一条未来提醒（应用关闭也由系统闹钟触发）；[at] 是绝对时刻。
+  Future<bool> scheduleNextPass({
+    required int id,
+    required DateTime at,
+    required String title,
+    required String body,
+  });
+
+  /// 清除指定 id 的提醒与尚未触发的预约（过境已开始/数据不可用/离开窗口）。
   Future<void> cancel(int id);
 }
 
@@ -26,10 +36,21 @@ class LocalPassAlertNotifier implements PassAlertNotifier {
       : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   static const String channelId = 'mbdsdr-passes';
+  static const NotificationDetails _details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      channelId,
+      '过境提醒',
+      channelDescription: '下一过境开始前的系统提醒',
+      importance: Importance.high,
+      priority: Priority.high,
+      onlyAlertOnce: true,
+    ),
+  );
 
   final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
   bool _available = false;
+  static bool _timezoneReady = false;
 
   Future<bool> _ensureReady() async {
     if (_initialized) return _available;
@@ -74,16 +95,39 @@ class LocalPassAlertNotifier implements PassAlertNotifier {
         id: id,
         title: title,
         body: body,
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            channelId,
-            '过境提醒',
-            channelDescription: '下一过境开始前的系统提醒',
-            importance: Importance.high,
-            priority: Priority.high,
-            onlyAlertOnce: true,
-          ),
-        ),
+        notificationDetails: _details,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> scheduleNextPass({
+    required int id,
+    required DateTime at,
+    required String title,
+    required String body,
+  }) async {
+    if (!await _ensureReady()) return false;
+    try {
+      if (!_timezoneReady) {
+        tzdata.initializeTimeZones();
+        _timezoneReady = true;
+      }
+      // 用绝对时刻换算到 tz.local（默认 UTC）；不按墙上时钟猜本地时区。
+      final tz.TZDateTime scheduled =
+          tz.TZDateTime.from(at.toUtc(), tz.local);
+      await _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduled,
+        notificationDetails: _details,
+        // 非精确闹钟不需要 SCHEDULE_EXACT_ALARM；系统可能延迟数分钟，
+        // 对 30 分钟窗口的提醒可接受，且不会因权限缺失静默失败。
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       );
       return true;
     } catch (_) {

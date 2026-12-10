@@ -119,6 +119,7 @@ class _FakeClient extends DeviceGatewayClient {
 
 class _FakeAlerts implements PassAlertNotifier {
   final List<Map<String, Object?>> shown = <Map<String, Object?>>[];
+  final List<Map<String, Object?>> scheduled = <Map<String, Object?>>[];
   final List<int> cancelled = <int>[];
 
   @override
@@ -128,6 +129,22 @@ class _FakeAlerts implements PassAlertNotifier {
     required String body,
   }) async {
     shown.add(<String, Object?>{'id': id, 'title': title, 'body': body});
+    return true;
+  }
+
+  @override
+  Future<bool> scheduleNextPass({
+    required int id,
+    required DateTime at,
+    required String title,
+    required String body,
+  }) async {
+    scheduled.add(<String, Object?>{
+      'id': id,
+      'at': at,
+      'title': title,
+      'body': body,
+    });
     return true;
   }
 
@@ -461,7 +478,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('pass outside the alert window raises no system alert',
+  testWidgets('pass outside the alert window is scheduled, not fired now',
       (tester) async {
     final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
@@ -485,7 +502,19 @@ void main() {
     await tester.pumpWidget(
         _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
     await tester.pumpAndSettle();
+    // 窗口还没到：现在不打扰，但预约在 rise-30min 的系统闹钟。
     expect(alerts.shown, isEmpty);
+    expect(alerts.scheduled.length, 1);
+    final DateTime at = alerts.scheduled.single['at']! as DateTime;
+    expect(at.millisecondsSinceEpoch ~/ 1000,
+        closeTo(nowSec + 3600 - 1800, 2));
+    expect(alerts.scheduled.single['body']! as String, contains('ISS'));
+    expect(alerts.scheduled.single['body']! as String, contains('30'));
+
+    // 重复刷新同一颗星不得重复预约。
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(alerts.scheduled.length, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

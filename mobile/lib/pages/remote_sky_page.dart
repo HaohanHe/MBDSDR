@@ -57,6 +57,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   PassAlertNotifier? _passAlerts;
   /// 已经为哪一次过境（rise_unix 取整）发过系统提醒；同一过境只提醒一次。
   int? _alertedRiseUnix;
+  /// 已经为哪一次过境预约了「窗口起点」系统提醒；应用关闭也由系统闹钟触发。
+  int? _scheduledRiseUnix;
 
   static const int _passAlertId = 4101;
   static const Duration _passAlertWindow = Duration(minutes: 30);
@@ -113,6 +115,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _conditionsLoading = false;
     _passesLoading = false;
     _alertedRiseUnix = null;
+    _scheduledRiseUnix = null;
     unawaited(_passAlerts?.cancel(_passAlertId));
     if (widget.client != null) {
       _client = widget.client;
@@ -270,8 +273,22 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     );
   }
 
+  /// 提醒正文：分钟数 + 目录下行频点/模式（缺测不拼）。
+  String _alertBody(AppLocalizations l10n, _NextPass pass, int minutes) {
+    String body = l10n.remoteSkyPassAlertBody(pass.name, minutes);
+    final double? hz = pass.downlinkHz;
+    if (hz != null) {
+      body = '$body · '
+          '${l10n.remoteSkyPassDownlink((hz / 1e6).toStringAsFixed(3))}';
+      final String? mode = pass.downlinkMode;
+      if (mode != null) body = '$body ${mode.toUpperCase()}';
+    }
+    return body;
+  }
+
   /// 下一过境进入 30 分钟窗口时发一条系统提醒；同一过境只发一次。
-  /// 过境中/空窗口/数据不可用时清除旧提醒。系统通知不可用不影响页面。
+  /// 窗口还没到时预约系统闹钟（应用关闭也能触发）；过境中/空窗口/数据不可用
+  /// 时清除旧提醒与预约。系统通知不可用不影响页面。
   Future<void> _syncPassAlert() async {
     final PassAlertNotifier? alerter = _passAlerts;
     if (alerter == null || !mounted) return;
@@ -281,32 +298,39 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
     if (pass == null || pass.riseUnix <= now) {
       _alertedRiseUnix = null;
+      _scheduledRiseUnix = null;
       await alerter.cancel(_passAlertId);
       return;
     }
+    final int riseKey = pass.riseUnix.round();
     final double remaining = pass.riseUnix - now;
     if (remaining > _passAlertWindow.inSeconds) {
-      if (_alertedRiseUnix != null) {
-        _alertedRiseUnix = null;
+      _alertedRiseUnix = null;
+      if (_scheduledRiseUnix == riseKey) return;
+      // 换了下一颗星/换了时间：先撤掉旧预约，再按新时刻重排。
+      if (_scheduledRiseUnix != null) {
         await alerter.cancel(_passAlertId);
       }
+      _scheduledRiseUnix = null;
+      final DateTime at = DateTime.fromMillisecondsSinceEpoch(
+        ((pass.riseUnix - _passAlertWindow.inSeconds) * 1000).round(),
+        isUtc: true,
+      );
+      final bool ok = await alerter.scheduleNextPass(
+        id: _passAlertId,
+        at: at,
+        title: l10n.remoteSkyPassAlertTitle,
+        body: _alertBody(l10n, pass, _passAlertWindow.inMinutes),
+      );
+      if (ok) _scheduledRiseUnix = riseKey;
       return;
     }
-    final int riseKey = pass.riseUnix.round();
     if (_alertedRiseUnix == riseKey) return;
     final int minutes = (remaining / 60.0).ceil().clamp(0, 999).toInt();
-    String body = l10n.remoteSkyPassAlertBody(pass.name, minutes);
-    final double? hz = pass.downlinkHz;
-    if (hz != null) {
-      body = '$body · '
-          '${l10n.remoteSkyPassDownlink((hz / 1e6).toStringAsFixed(3))}';
-      final String? mode = pass.downlinkMode;
-      if (mode != null) body = '$body ${mode.toUpperCase()}';
-    }
     final bool ok = await alerter.showNextPass(
       id: _passAlertId,
       title: l10n.remoteSkyPassAlertTitle,
-      body: body,
+      body: _alertBody(l10n, pass, minutes),
     );
     if (ok) _alertedRiseUnix = riseKey;
   }
