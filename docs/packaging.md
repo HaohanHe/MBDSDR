@@ -14,7 +14,7 @@
    `numpy/__init__.py` 里的 `__import__(__package__ + ".fft")` 动态导入，静态分析
    同样看不见。**是 spec 的模块收集方式漏了文件，不是本机 scipy 残缺，也不是
    用户解压不全。**
-2. 修法已落地（`50aa1db0` — `desktop/main.py:80` — `scipy._external.array_api_compat.numpy.fft`（基准 `50aa1db0`），同一提交同改 `desktop/MBDSDR.spec`）：[MBDSDR.spec](../../desktop/MBDSDR.spec) 增加按文件系统遍历
+2. 修法已落地（`50aa1db0` — `desktop/main.py:79` — `scipy._external.array_api_compat.numpy.fft`（基准 `50aa1db0`），同一提交同改 `desktop/MBDSDR.spec`）：[MBDSDR.spec](../../desktop/MBDSDR.spec) 增加按文件系统遍历
    `scipy/_external` 的 `_collect_namespace_submodules()`；新构建
    `Analysis-00.toc` 里 `scipy._external.*` 共 **88 条**，`...numpy.fft` 在列。复跑：`python scripts/release_check.py`（build 步重生成 `Analysis-00.toc` 并核对子树）。
 3. 同时发现第二处同类缺陷：`mbdsdr_ai/astronomy/__init__.py` 用
