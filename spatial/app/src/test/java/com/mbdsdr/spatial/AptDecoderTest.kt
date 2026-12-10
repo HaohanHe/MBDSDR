@@ -24,8 +24,17 @@ class AptDecoderTest {
         -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0,
     )
 
-    /** 与 NOAA APT 公开行结构一致：sync 39 + space 47 + 图像 909 + 遥测 45。 */
-    private fun aptAudio(a: Array<IntArray>, b: Array<IntArray>, fs: Int = rate): ShortArray {
+    /**
+     * 与 NOAA APT 公开行结构一致：sync 39 + space 47 + 图像 909 + 遥测 45。
+     * [clockRatio]≠1 时把整段视频拉伸/压缩，模拟发射端像素时钟偏差
+     * （1.004 = 每行多 0.4% 样本），只用于验证解码端的时钟恢复。
+     */
+    private fun aptAudio(
+        a: Array<IntArray>,
+        b: Array<IntArray>,
+        fs: Int = rate,
+        clockRatio: Double = 1.0,
+    ): ShortArray {
         val sync = DoubleArray(39) {
             if (it < 38) (if (guard[it] > 0) 255.0 else 0.0) else 0.0
         }
@@ -45,13 +54,23 @@ class AptDecoderTest {
             block(DoubleArray(imageLen) { b[r][it].toDouble() })
             block(telem)
         }
-        val n = (video.size.toDouble() * fs / 4_160).roundToInt()
+        val stretched = if (clockRatio == 1.0) video else {
+            val len = (video.size * clockRatio).roundToInt()
+            DoubleArray(len) { i ->
+                val pos = i / clockRatio
+                val i0 = pos.toInt().coerceIn(0, video.size - 1)
+                val i1 = (i0 + 1).coerceAtMost(video.size - 1)
+                val frac = pos - i0
+                video[i0] * (1.0 - frac) + video[i1] * frac
+            }
+        }
+        val n = (stretched.size.toDouble() * fs / 4_160).roundToInt()
         val out = ShortArray(n)
         val step = 2.0 * PI * 2_400.0 / fs
         var phase = 0.0
         for (i in 0 until n) {
-            val src = ((i.toLong() * 4_160) / fs).toInt().coerceIn(0, video.size - 1)
-            val amp = 0.9 * (0.15 + video[src] / 255.0 * 0.85)
+            val src = ((i.toLong() * 4_160) / fs).toInt().coerceIn(0, stretched.size - 1)
+            val amp = 0.9 * (0.15 + stretched[src] / 255.0 * 0.85)
             out[i] = (amp * cos(phase) * 32_767.0).roundToInt().toShort()
             phase += step
         }
@@ -115,6 +134,19 @@ class AptDecoderTest {
         // 并排预览尺寸：A | 2 px 分隔 | B。
         assertEquals(AptDecoder.PREVIEW_WIDTH, result.width)
         assertEquals(result.lines * AptDecoder.PREVIEW_WIDTH, result.pixels.size)
+    }
+
+    @Test
+    fun recoversPixelClockDrift() {
+        // 发射端每行多 0.4% 样本：固定 2080 网格会逐行漂出 ±20 搜索窗，
+        // 只能解出锚点附近几行；时钟恢复后远端行应全部参与。
+        val (a, b) = testImages(lines = 60)
+        val audio = aptAudio(a, b, clockRatio = 1.004)
+        val result = AptDecoder(rate).decode(audio, audio.size)
+
+        assertTrue("时钟偏差下应检测到 APT：${result.reason}", result.present)
+        assertTrue("远端行丢失，只解出 ${result.lines} 行", result.lines >= 45)
+        assertTrue("锁定率过低：${result.lockRatio}", result.lockRatio > 0.6)
     }
 
     @Test

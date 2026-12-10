@@ -9,7 +9,9 @@
   3) 解调后低通到 FINAL_RATE/2=2080Hz；
   4) 重采样到 FINAL_RATE=4160Hz（一像素一样本）；
   5) 行同步：生成 38 样本 ±1 方波 guard，滑动互相关找行首；
-  6) 按 2080 样本/行（PX_PER_ROW）切 A/B 两通道，各取 909 像素图像区。
+     行周期不写死：用相邻同步峰间距中位数做像素时钟恢复（noaa-apt 思路），
+     数百 ppm 的发射/声卡时钟偏差下仍能锁住远端行；
+  6) 按恢复出的行周期重采样回 2080 样本/行，切 A/B 两通道，各取 909 像素图像区。
 
 APT 行结构（NOAA APT 公开格式）：
   sync 39 | space 47 | image 909 | telemetry 45 = 1040/通道，两通道 = 2080/行。
@@ -170,20 +172,32 @@ def synthesize_test_images(n_lines: int = 80) -> Tuple[np.ndarray, np.ndarray]:
 
 def synthesize_apt_audio(image_a: np.ndarray, image_b: np.ndarray,
                          fs: int = 24000, noise_std: float = 0.0,
-                         rng: Optional[np.random.Generator] = None) -> np.ndarray:
+                         rng: Optional[np.random.Generator] = None,
+                         clock_ratio: float = 1.0) -> np.ndarray:
     """把 A/B 图像逐行 AM 调制到 2400Hz 副载波实音频（fs，默认 24kHz）。
 
     卫星端用视频幅度调制 2400Hz 副载波，幅度=亮度。
     合成器产生可被 decode_apt() 完整往返解调的测试音频（合成信号，非硬件）。
+
+    [clock_ratio] 模拟发射端像素时钟偏差：1.004 = 每行比标称多 0.4% 样本
+    （真实卫星/声卡链路常见数百 ppm）。只用于测试时钟恢复，不改标称解码参数。
     """
     if rng is None:
         rng = np.random.default_rng(0)
     if fs < 8000:
         raise ValueError("音频采样率需 ≥8kHz 以承载 2400Hz 副载波")
+    if not np.isfinite(clock_ratio) or clock_ratio <= 0.0:
+        raise ValueError("clock_ratio 必须是有限正数")
     n_lines = min(len(image_a), len(image_b))
     gray = np.concatenate([build_apt_line(image_a[i], image_b[i])
                            for i in range(n_lines)])
     amp_video = _gray_to_amp(gray)                  # 4160 视频率，每样本一像素包络
+    if abs(clock_ratio - 1.0) > 1e-9:
+        # 拉伸/压缩整段视频 → 每行样本数偏离 2080，模拟像素时钟偏差。
+        src = np.arange(len(amp_video), dtype=np.float64)
+        stretched = int(round(len(amp_video) * clock_ratio))
+        tgt = np.arange(stretched, dtype=np.float64) / clock_ratio
+        amp_video = np.interp(tgt, src, amp_video)
     n_aud = int(round(len(amp_video) * fs / APT_VIDEO_RATE))
     px_idx = np.clip((np.arange(n_aud) * APT_VIDEO_RATE / fs).astype(np.int64),
                      0, len(amp_video) - 1)
@@ -226,10 +240,32 @@ def _am_discriminator(x: np.ndarray, fs: float,
     return out
 
 
-def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
-    """归一化互相关找同步头，返回 (行首样本位置, 网格锁定率)。
+def _estimate_line_period(peaks: np.ndarray) -> float:
+    """从相邻同步峰间距的中位数估计真实行周期（像素时钟恢复）。
+
+    只接受落在标称行距 ±10% 内的间距；有效样本不足 3 个或中位数偏离
+    标称超过 3% 时回退 2080，避免把噪声/漏检当真时钟。
+    """
+    if len(peaks) < 2:
+        return float(APT_LINE_SAMPLES)
+    spacing = np.diff(np.sort(peaks)).astype(np.float64)
+    lo = APT_LINE_SAMPLES * 0.9
+    hi = APT_LINE_SAMPLES * 1.1
+    spacing = spacing[(spacing >= lo) & (spacing <= hi)]
+    if len(spacing) < 3:
+        return float(APT_LINE_SAMPLES)
+    period = float(np.median(spacing))
+    if abs(period - APT_LINE_SAMPLES) > APT_LINE_SAMPLES * 0.03:
+        return float(APT_LINE_SAMPLES)
+    return period
+
+
+def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float, float]:
+    """归一化互相关找同步头，返回 (行首样本位置, 网格锁定率, 行周期样本数)。
 
     滑动窗与 38 样本 ±1 guard 互相关，最小峰距 = 行距 × 8/10。
+    行周期不写死 2080：先用相邻峰间距中位数估时钟，再按该周期布网格，
+    这样数百 ppm 的像素时钟偏差不会让远端行逐行漂出 ±20 搜索窗。
     """
     from scipy.signal import find_peaks
     v = video4160 - np.mean(video4160)
@@ -244,7 +280,7 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
     PEAK_H = 4.0      # 真 sync 相关峰 ≈ sqrt(38)≈6.2，噪声 <3.5
     peaks, props = find_peaks(corr, height=PEAK_H, distance=min_dist)
     if len(peaks) == 0:
-        return np.array([], dtype=np.int64), 0.0
+        return np.array([], dtype=np.int64), 0.0, float(APT_LINE_SAMPLES)
 
     n_v = len(video4160)
     mid_lo, mid_hi = int(n_v * 0.15), int(n_v * 0.85)
@@ -255,24 +291,26 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
         ai = int(np.argmax(props["peak_heights"]))
     anchor_c = peaks[ai]
     if props["peak_heights"][ai] < 5.0:
-        return np.array([], dtype=np.int64), 0.0
+        return np.array([], dtype=np.int64), 0.0, float(APT_LINE_SAMPLES)
 
-    edge_guard = APT_LINE_SAMPLES
+    # 像素时钟恢复：用相邻同步峰中位间距代替写死的 2080。
+    period = _estimate_line_period(peaks)
+    period_i = max(1, int(round(period)))
+    edge_guard = period_i
     centers: List[int] = []
     clean_locked = 0
     expected = 0
-    max_k = n_v // APT_LINE_SAMPLES + 2
+    max_k = n_v // period_i + 2
     for k in range(-max_k, max_k + 1):
-        c0 = anchor_c + k * APT_LINE_SAMPLES
+        c0 = anchor_c + int(round(k * period))
         lo, hi = c0 - 20, c0 + 20
         if lo < 0 or hi >= len(corr):
             continue
         seg = corr[lo:hi]
         j = int(np.argmax(seg))
         line_start = c0 - half
-        full_line = (line_start >= 0 and line_start + APT_LINE_SAMPLES <= n_v)
         clean_line = (line_start - edge_guard >= 0
-                      and line_start + APT_LINE_SAMPLES + edge_guard <= n_v)
+                      and line_start + period_i + edge_guard <= n_v)
         if seg[j] >= PEAK_H:
             centers.append(lo + j)
             if clean_line:
@@ -282,7 +320,7 @@ def find_line_starts(video4160: np.ndarray) -> Tuple[np.ndarray, float]:
     centers = sorted(set(centers))
     lock_ratio = clean_locked / max(expected, 1)
     starts = np.array(sorted(c - half for c in centers), dtype=np.int64)
-    return starts, lock_ratio
+    return starts, lock_ratio, period
 
 
 def decode_apt(audio: np.ndarray, sample_rate: float, polarity: int = 1,
@@ -315,22 +353,34 @@ def decode_apt(audio: np.ndarray, sample_rate: float, polarity: int = 1,
     # 4) 重采样到 FINAL_RATE=4160
     v = _resample_to(video, APT_WORK_RATE, APT_VIDEO_RATE)
 
-    # 5) 行同步
-    starts, lock_ratio = find_line_starts(v)
+    # 5) 行同步（含像素时钟恢复：period 来自同步峰间距，不写死 2080）
+    starts, lock_ratio, period = find_line_starts(v)
     if len(starts) < min_lines or lock_ratio < 0.6:
         return {"apt_present": False, "lines_aligned": int(len(starts)),
                 "lock_ratio": round(float(lock_ratio), 3),
+                "line_period": round(float(period), 3),
                 "reason": "no_sync"}
 
+    period_i = max(1, int(round(period)))
+    rescale = abs(period - APT_LINE_SAMPLES) >= 0.5
+    xs = np.linspace(0.0, 1.0, APT_LINE_SAMPLES)
     rows_a: List[np.ndarray] = []
     rows_b: List[np.ndarray] = []
     used = 0
     for s in starts:
-        if s + APT_LINE_SAMPLES > len(v):
+        if s + period_i > len(v):
             continue
-        line = v[s:s + APT_LINE_SAMPLES]
+        raw = v[s:s + period_i]
+        if rescale:
+            # 按真实行周期重采样回标称 2080 样本，再取固定偏移；
+            # 否则远端行会因时钟偏差逐行错位，图像被剪切/撕裂。
+            line = np.interp(xs, np.linspace(0.0, 1.0, len(raw)), raw)
+        else:
+            line = raw
         ga = line[APT_IMG_A_OFFSET:APT_IMG_A_OFFSET + APT_IMAGE_LEN]
         gb = line[APT_IMG_B_OFFSET:APT_IMG_B_OFFSET + APT_IMAGE_LEN]
+        if len(ga) != APT_IMAGE_LEN or len(gb) != APT_IMAGE_LEN:
+            continue
         rows_a.append(ga)
         rows_b.append(gb)
         used += 1
@@ -354,6 +404,8 @@ def decode_apt(audio: np.ndarray, sample_rate: float, polarity: int = 1,
         "image_b": img_b,
         "lines_aligned": used,
         "lock_ratio": round(float(lock_ratio), 3),
+        # 恢复出的行周期（标称 2080）；解码端/诊断可据此看时钟偏差。
+        "line_period": round(float(period), 3),
         "duration_s": round(len(audio) / sample_rate, 2),
     }
 

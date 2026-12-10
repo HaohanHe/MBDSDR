@@ -76,6 +76,21 @@ def test_two_channels_distinct(decoded):
     assert not np.allclose(a, b, atol=10), "A/B 通道内容应不同"
 
 
+def test_pixel_clock_drift_is_recovered():
+    """发射端像素时钟偏 0.4%：固定 2080 网格会逐行漂出搜索窗。
+
+    参考 noaa-apt 的同步峰间距估计，恢复真实行周期并重采样回 2080，
+    远端行仍应参与解码（不是只解出锚点附近几行）。
+    """
+    img_a, img_b = synthesize_test_images(n_lines=80)
+    audio = synthesize_apt_audio(
+        img_a, img_b, fs=24000, rng=np.random.default_rng(7), clock_ratio=1.004)
+    res = NOAAAPTDecoder().decode_audio(audio, 24000.0)
+    assert res.present, f"时钟偏差下解码失败: {res.reason}, lock={res.lock_ratio}"
+    assert res.lock_ratio > 0.6, f"锁定率过低: {res.lock_ratio}"
+    assert res.lines >= 60, f"远端行丢失，只解出 {res.lines} 行"
+
+
 def test_auto_detect_decoder():
     r = auto_detect_decoder(137.1e6)
     assert r["decoder"] == "noaa_apt"

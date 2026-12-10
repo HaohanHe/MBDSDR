@@ -16,15 +16,17 @@ import kotlin.math.sqrt
  * 2) 2400 Hz AM 副载波包络：`sqrt(prev²+cur²-2cosφ·prev·cur)/sinφ`。
  * 3) 视频低通到 2080 Hz（Kaiser 窗 sinc FIR，25 dB / 1 kHz 过渡带）。
  * 4) 抽取 3 倍到 4160 Hz（一像素一样本，2 行/秒）。
- * 5) 38 样本 ±1 同步方波做归一化互相关，锚定中间最强峰后按 2080 样点
- *    网格回溯/前推，锁定率 <0.6 或行数 <4 判「没有 APT」。
- * 6) 每行：sync 39 + space 47 + 图像 909 + 遥测 45，A/B 各 1040；
+ * 5) 38 样本 ±1 同步方波做归一化互相关，锚定中间最强峰；行周期不写死：
+ *    用相邻同步峰间距中位数做像素时钟恢复（参考 noaa-apt 的同步帧思路），
+ *    再按恢复出的周期回溯/前推，锁定率 <0.6 或行数 <4 判「没有 APT」。
+ * 6) 每行按真实周期重采样回 2080 样本，再取固定偏移：
+ *    sync 39 + space 47 + 图像 909 + 遥测 45，A/B 各 1040；
  *    取 A 偏移 86、B 偏移 1126，2%–98% 分位定标到 0..255。
  *
  * 输出 [Result.pixels] 是 A | 竖线 | B 的并排灰度 ARGB（宽 1820）。
- * 诚实边界：只有合成音频往返验证，没有真实 NOAA 音频；未做像素时钟
- * 微调（4160 固定）、未解遥测/温度、不做正北校正与地图投影；极性
- * 默认「亮=高幅度」，反相信号会整体反相。
+ * 诚实边界：只有合成音频（含 ±0.4% 像素时钟偏差）往返验证，没有真实
+ * NOAA 音频；未解遥测/温度、不做正北校正与地图投影；极性默认
+ * 「亮=高幅度」，反相信号会整体反相。
  */
 class AptDecoder(private val audioRateHz: Int) {
 
@@ -99,19 +101,35 @@ class AptDecoder(private val audioRateHz: Int) {
         val sync = findLineStarts(v)
         val starts = sync.first
         val lockRatio = sync.second
+        val period = sync.third
         if (starts.size < MIN_LINES || lockRatio < LOCK_MIN) {
             return empty("no_sync", starts.size, lockRatio)
         }
 
+        val periodSamples = period.roundToInt().coerceAtLeast(1)
+        val rescale = kotlin.math.abs(period - LINE_SAMPLES) >= 0.5
         val rowsA = ArrayList<IntArray>(starts.size)
         val rowsB = ArrayList<IntArray>(starts.size)
         for (s in starts) {
-            if (s < 0 || s + LINE_SAMPLES > v.size) continue
+            if (s < 0 || s + periodSamples > v.size) continue
+            // 像素时钟恢复：真实行周期不是 2080 时先线性重采样回标称长度，
+            // 否则远端行会逐行偏移，图像被剪切/撕裂。
+            val line = if (!rescale) {
+                v.copyOfRange(s, s + LINE_SAMPLES)
+            } else {
+                DoubleArray(LINE_SAMPLES) { p ->
+                    val pos = p.toDouble() * (periodSamples - 1) / (LINE_SAMPLES - 1)
+                    val i0 = Math.floor(pos).toInt().coerceIn(0, periodSamples - 1)
+                    val i1 = (i0 + 1).coerceAtMost(periodSamples - 1)
+                    val frac = pos - i0
+                    v[s + i0] * (1.0 - frac) + v[s + i1] * frac
+                }
+            }
             val a = IntArray(IMAGE_LEN)
             val b = IntArray(IMAGE_LEN)
             for (p in 0 until IMAGE_LEN) {
-                a[p] = gray(v[s + IMG_A_OFFSET + p])
-                b[p] = gray(v[s + IMG_B_OFFSET + p])
+                a[p] = gray(line[IMG_A_OFFSET + p])
+                b[p] = gray(line[IMG_B_OFFSET + p])
             }
             rowsA.add(a)
             rowsB.add(b)
@@ -198,10 +216,32 @@ class AptDecoder(private val audioRateHz: Int) {
         return out
     }
 
-    /** 归一化互相关找行同步，返回 (行首样点位置, 锁定率)。 */
-    private fun findLineStarts(v: DoubleArray): Pair<IntArray, Double> {
+    /**
+     * 从相邻同步峰间距中位数估计真实行周期（像素时钟恢复）。
+     * 只接受标称行距 ±10% 内的间距；有效样本 <3 或中位数偏离 >3% 时
+     * 回退 [LINE_SAMPLES]，避免把漏检/噪声当真时钟。
+     */
+    private fun estimateLinePeriod(peaks: List<Int>): Double {
+        if (peaks.size < 2) return LINE_SAMPLES.toDouble()
+        val diffs = ArrayList<Double>(peaks.size - 1)
+        for (i in 1 until peaks.size) {
+            val d = (peaks[i] - peaks[i - 1]).toDouble()
+            if (d >= LINE_SAMPLES * 0.9 && d <= LINE_SAMPLES * 1.1) diffs.add(d)
+        }
+        if (diffs.size < 3) return LINE_SAMPLES.toDouble()
+        diffs.sort()
+        val period = diffs[diffs.size / 2]
+        return if (kotlin.math.abs(period - LINE_SAMPLES) > LINE_SAMPLES * 0.03) {
+            LINE_SAMPLES.toDouble()
+        } else {
+            period
+        }
+    }
+
+    /** 归一化互相关找行同步，返回 (行首样点位置, 锁定率, 恢复出的行周期)。 */
+    private fun findLineStarts(v: DoubleArray): Triple<IntArray, Double, Double> {
         val n = v.size
-        if (n < LINE_SAMPLES) return Pair(IntArray(0), 0.0)
+        if (n < LINE_SAMPLES) return Triple(IntArray(0), 0.0, LINE_SAMPLES.toDouble())
         var mean = 0.0
         for (t in v) mean += t
         mean /= n
@@ -248,7 +288,7 @@ class AptDecoder(private val audioRateHz: Int) {
             }
             i++
         }
-        if (peaks.isEmpty()) return Pair(IntArray(0), 0.0)
+        if (peaks.isEmpty()) return Triple(IntArray(0), 0.0, LINE_SAMPLES.toDouble())
 
         val midLo = (n * 0.15).toInt()
         val midHi = (n * 0.85).toInt()
@@ -269,14 +309,19 @@ class AptDecoder(private val audioRateHz: Int) {
                 }
             }
         }
-        if (anchor < 0 || anchorCorr < ANCHOR_THRESHOLD) return Pair(IntArray(0), 0.0)
+        if (anchor < 0 || anchorCorr < ANCHOR_THRESHOLD) {
+            return Triple(IntArray(0), 0.0, LINE_SAMPLES.toDouble())
+        }
 
-        val maxK = n / LINE_SAMPLES + 2
+        // 像素时钟恢复：用同步峰间距中位数布网格，而不是写死 2080。
+        val period = estimateLinePeriod(peaks)
+        val periodSamples = period.roundToInt().coerceAtLeast(1)
+        val maxK = n / periodSamples + 2
         val centers = ArrayList<Int>()
         var expected = 0
         var cleanLocked = 0
         for (k in -maxK..maxK) {
-            val c0 = anchor + k * LINE_SAMPLES
+            val c0 = anchor + (k * period).roundToInt()
             val lo = c0 - 20
             val hi = c0 + 20
             if (lo < 0 || hi >= n) continue
@@ -289,17 +334,17 @@ class AptDecoder(private val audioRateHz: Int) {
                 }
             }
             val start = c0 - half
-            val clean = start - LINE_SAMPLES >= 0 && start + 2 * LINE_SAMPLES <= n
+            val clean = start - periodSamples >= 0 && start + periodSamples + periodSamples <= n
             if (clean) expected++
             if (best >= 0 && bestCorr >= PEAK_THRESHOLD) {
                 centers.add(best)
                 if (clean) cleanLocked++
             }
         }
-        val starts = centers.map { it - half }.filter { it >= 0 && it + LINE_SAMPLES <= n }
+        val starts = centers.map { it - half }.filter { it >= 0 && it + periodSamples <= n }
             .distinct().sorted().toIntArray()
         val lock = if (expected == 0) 0.0 else cleanLocked.toDouble() / expected
-        return Pair(starts, lock)
+        return Triple(starts, lock, period)
     }
 
     /** 2%–98% 分位定标到 0..255。 */
