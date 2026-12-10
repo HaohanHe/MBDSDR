@@ -520,7 +520,9 @@ class SkySphereHolder(private val context: Context? = null) {
                 TextureResource.create(
                     bitmap,
                     TextureCreateOption().apply {
-                        mipmapMode = TextureMipmapMode.NONE
+                        // 注释口径：2K + GENERATE_ALL 才平滑。NONE 在缩小时
+                        // 没有 mipmap，银河带会采样成红绿噪点（模拟器实测）。
+                        mipmapMode = TextureMipmapMode.GENERATE_ALL
                         textureEncoding = TextureEncoding.SRGB
                         colorSpace = TextureColorSpace.SRGB
                     },
