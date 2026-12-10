@@ -33,6 +33,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // 没有独立 release 签名材料时回退 debug 签名，与 mobile 端一致：
+            // 否则 assembleRelease 只能产出 *-unsigned.apk，真机 adb install
+            // 会直接 INSTALL_PARSE_FAILED_NO_CERTIFICATES。侧载/比赛演示可用，
+            // 正式分发仍应另配正式 keystore。
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
