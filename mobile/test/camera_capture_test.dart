@@ -42,6 +42,12 @@ void main() {
     expect(camera['lens_direction'], 'unknown');
     expect(camera['lens_type'], 'unknown');
     expect(camera['sensor_orientation_deg'], isNull);
+    // 没有 EXIF 焦距就不猜：FOV 为空且标注 unavailable。
+    expect(camera['focal_length_mm'], isNull);
+    expect(camera['focal_length_35mm'], isNull);
+    expect(camera['horizontal_fov_deg'], isNull);
+    expect(camera['fov_source'], 'unavailable');
+    expect(camera['fov_calibrated'], isFalse);
     final Map<String, Object?> image =
         envelope['image']! as Map<String, Object?>;
     expect(image['byte_length'], 4);
@@ -74,5 +80,47 @@ void main() {
       ),
       throwsA(isA<CameraCaptureException>()),
     );
+  });
+
+  test('exif focal length yields an approximate uncalibrated fov', () {
+    final Map<String, Object?> envelope = buildCaptureEnvelope(
+      <String, Object?>{
+        ..._raw(),
+        'focalLengthMm': 4.25,
+        'focalLength35mm': 26,
+        'widthPx': 4000,
+        'heightPx': 3000,
+      },
+      frameId: 'frame-fov',
+    );
+    final Map<String, Object?> camera =
+        envelope['camera']! as Map<String, Object?>;
+    expect(camera['focal_length_mm'], 4.25);
+    expect(camera['focal_length_35mm'], 26);
+    expect(camera['fov_source'], 'exif_35mm_equivalent');
+    // 4000×3000 + 26mm 等效：水平 FOV 约 67.3°（对角线 43.27mm 换算）。
+    expect(camera['horizontal_fov_deg']! as double, closeTo(67.3, 0.3));
+    expect(camera['fov_calibrated'], isFalse);
+  });
+
+  test('bad focal length values are rejected instead of guessed', () {
+    for (final Object? bad in <Object?>['4.25', 0.0, 5000.0]) {
+      expect(
+        () => buildCaptureEnvelope(
+          <String, Object?>{..._raw(), 'focalLengthMm': bad},
+        ),
+        throwsA(isA<CameraCaptureException>()),
+        reason: 'focalLengthMm=$bad',
+      );
+    }
+    for (final Object? bad in <Object?>['26', 0, 5000]) {
+      expect(
+        () => buildCaptureEnvelope(
+          <String, Object?>{..._raw(), 'focalLength35mm': bad},
+        ),
+        throwsA(isA<CameraCaptureException>()),
+        reason: 'focalLength35mm=$bad',
+      );
+    }
   });
 }

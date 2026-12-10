@@ -170,3 +170,64 @@ def test_phone_tools_are_registered_in_one_domain():
         assert _TOOL_DOMAIN[name] == PHONE_BRIDGE_DOMAIN
     assert table["phone_capture_fetch"]["write"] is True
     assert table["phone_sensor_snapshot"]["write"] is False
+
+
+def test_capture_keeps_optional_exif_optics_without_claiming_calibration():
+    gw = DeviceGateway()
+    device_id, token = _pair(gw)
+    raw = _jpeg()
+    capture = _capture_payload("frame-optics", raw)
+    capture["camera"].update({
+        "focal_length_mm": 4.25,
+        "focal_length_35mm": 26,
+        "horizontal_fov_deg": 67.3,
+        "fov_source": "exif_35mm_equivalent",
+        "fov_calibrated": False,
+    })
+    status, body, _ = gw.dispatch(
+        "POST", "/capture",
+        json.dumps({"schema": "mbdsdr.camera-capture/1",
+                    "capture": capture}).encode("utf-8"),
+        {"Authorization": f"Bearer {token}"})
+    assert status == 200, body
+
+    meta = gw.recent_captures(1)[0]
+    camera = meta["camera"]
+    assert camera["focal_length_mm"] == 4.25
+    assert camera["focal_length_35mm"] == 26
+    assert camera["horizontal_fov_deg"] == 67.3
+    assert camera["fov_source"] == "exif_35mm_equivalent"
+    assert camera["fov_calibrated"] is False
+
+
+def test_capture_without_optics_reports_unavailable_instead_of_guessing():
+    gw = DeviceGateway()
+    device_id, token = _pair(gw)
+    raw = _jpeg()
+    status, body, _ = _upload(gw, token, "frame-no-optics", raw)
+    assert status == 200, body
+
+    camera = gw.recent_captures(1)[0]["camera"]
+    assert camera["focal_length_mm"] is None
+    assert camera["focal_length_35mm"] is None
+    assert camera["horizontal_fov_deg"] is None
+    assert camera["fov_source"] == "unavailable"
+    assert camera["fov_calibrated"] is False
+
+
+def test_capture_rejects_inconsistent_fov_source():
+    gw = DeviceGateway()
+    device_id, token = _pair(gw)
+    raw = _jpeg()
+    capture = _capture_payload("frame-bad-fov", raw)
+    capture["camera"].update({
+        "horizontal_fov_deg": 67.3,
+        "fov_source": "unavailable",
+    })
+    status, body, _ = gw.dispatch(
+        "POST", "/capture",
+        json.dumps({"schema": "mbdsdr.camera-capture/1",
+                    "capture": capture}).encode("utf-8"),
+        {"Authorization": f"Bearer {token}"})
+    assert status == 400, body
+    assert "一致" in json.loads(body)["reason"]

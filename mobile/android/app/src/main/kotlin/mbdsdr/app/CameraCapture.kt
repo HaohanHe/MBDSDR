@@ -135,7 +135,12 @@ class CameraCapture(private val activity: Activity) {
         var bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
             ?: throw IllegalStateException("无法解码图像")
 
-        val rotation = exifRotation(file)
+        val exif = try {
+            ExifInterface(file.absolutePath)
+        } catch (_: Throwable) {
+            null
+        }
+        val rotation = exifRotation(exif)
         if (rotation != 0) {
             val rotated = Bitmap.createBitmap(
                 bitmap, 0, 0, bitmap.width, bitmap.height,
@@ -171,6 +176,20 @@ class CameraCapture(private val activity: Activity) {
         val width = bitmap.width
         val height = bitmap.height
         bitmap.recycle()
+        // EXIF 只读真实存在的焦距；35mm 等效焦距用于近似 FOV，缺测返回 null，
+        // 不按机型猜镜头。畸变/主点仍未标定，调用方不得把它当真标定。
+        val focalMm = try {
+            exif?.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0)
+                ?.takeIf { it.isFinite() && it > 0.0 }
+        } catch (_: Throwable) {
+            null
+        }
+        val focal35 = try {
+            exif?.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0)
+                ?.takeIf { it in 1..2000 }
+        } catch (_: Throwable) {
+            null
+        }
         return mapOf(
             "capturedAtUtc" to capturedAtUtc,
             "captureWindowMs" to windowMs,
@@ -178,6 +197,8 @@ class CameraCapture(private val activity: Activity) {
             "lensDirection" to "unknown",
             "lensType" to "unknown",
             "sensorOrientationDeg" to null,
+            "focalLengthMm" to focalMm,
+            "focalLength35mm" to focal35,
             "mime" to "image/jpeg",
             "widthPx" to width,
             "heightPx" to height,
@@ -209,9 +230,9 @@ class CameraCapture(private val activity: Activity) {
         return sample
     }
 
-    private fun exifRotation(file: File): Int {
+    private fun exifRotation(exif: ExifInterface?): Int {
+        if (exif == null) return 0
         return try {
-            val exif = ExifInterface(file.absolutePath)
             when (exif.getAttributeInt(
                 ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
             )) {

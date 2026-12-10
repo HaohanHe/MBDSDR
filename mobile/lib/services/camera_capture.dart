@@ -84,6 +84,18 @@ Map<String, Object?> buildCaptureEnvelope(
   final int? sensorOrientation = orientationRaw == null
       ? null
       : _integer(orientationRaw, 'sensorOrientationDeg');
+  final double? focalLengthMm = _optionalNumber(
+    raw['focalLengthMm'],
+    'focalLengthMm',
+    min: 0.1,
+    max: 2000.0,
+  );
+  final int? focalLength35mm = _optionalInteger(
+    raw['focalLength35mm'],
+    'focalLength35mm',
+    min: 1,
+    max: 2000,
+  );
   final bool downscaled = raw['downscaled'] == true;
 
   if (!const <String>{'image/jpeg', 'image/png'}.contains(mime)) {
@@ -154,6 +166,7 @@ Map<String, Object?> buildCaptureEnvelope(
     throw const CameraCaptureException('bad_frame_id', 'frameId 不能超过 128 字符');
   }
   final double uncertainty = math.min(windowMs / 2.0, 30000.0);
+  final double? horizontalFov = _horizontalFovDeg(width, height, focalLength35mm);
   return <String, Object?>{
     'schema': 'mbdsdr.camera-capture/1',
     'frame_id': id,
@@ -166,6 +179,15 @@ Map<String, Object?> buildCaptureEnvelope(
       'lens_direction': lensDirection,
       'lens_type': lensType,
       'sensor_orientation_deg': sensorOrientation,
+      // 焦距来自 EXIF，缺测为 null；FOV 只是按 35mm 等效焦距换算的近似值，
+      // 主点/畸变未标定，因此 fov_calibrated 恒为 false。
+      'focal_length_mm': focalLengthMm,
+      'focal_length_35mm': focalLength35mm,
+      'horizontal_fov_deg': horizontalFov,
+      'fov_source': horizontalFov == null
+          ? 'unavailable'
+          : 'exif_35mm_equivalent',
+      'fov_calibrated': false,
     },
     // 系统相机不回读变焦：标称 1.0，并用 zoom_readback/optical_confirmed
     // 双 false 明确告诉上层“这不是硬件回读值”。
@@ -198,6 +220,56 @@ String _newFrameId(double capturedAtUtc, math.Random? random) {
   final int millis = (capturedAtUtc * 1000).round();
   final int salt = (random ?? math.Random.secure()).nextInt(1 << 32);
   return 'phone-$millis-${salt.toRadixString(16).padLeft(8, '0')}';
+}
+
+/// 全画幅 36×24mm 的对角线长度（mm），用于把 35mm 等效焦距换成对角视场。
+const double _fullFrameDiagonalMm = 43.2666153;
+
+/// 由 35mm 等效焦距和图像宽高估算水平视场角（度）。
+///
+/// 35mm 等效焦距定义在对角线上，所以先算对角 FOV，再按像素宽/对角像素
+/// 比例投影到水平方向。这是几何近似：没有主点、畸变、数字变焦/裁切信息，
+/// 不能当标定值用。缺焦距返回 null，绝不按机型猜。
+double? _horizontalFovDeg(int widthPx, int heightPx, int? focalLength35mm) {
+  if (focalLength35mm == null) return null;
+  final double diagonalFov =
+      2 * math.atan(_fullFrameDiagonalMm / (2.0 * focalLength35mm));
+  final double diagonalPx = math.sqrt(
+    (widthPx * widthPx + heightPx * heightPx).toDouble(),
+  );
+  final double horizontal =
+      2 * math.atan((widthPx / diagonalPx) * math.tan(diagonalFov / 2));
+  return horizontal * 180.0 / math.pi;
+}
+
+double? _optionalNumber(
+  Object? value,
+  String name, {
+  required double min,
+  required double max,
+}) {
+  if (value == null) return null;
+  if (value is! num || !value.isFinite) {
+    throw CameraCaptureException('bad_field', '$name 必须是有限数字或省略');
+  }
+  final double number = value.toDouble();
+  if (number < min || number > max) {
+    throw CameraCaptureException('bad_field', '$name 必须在 $min..$max 或省略');
+  }
+  return number;
+}
+
+int? _optionalInteger(
+  Object? value,
+  String name, {
+  required int min,
+  required int max,
+}) {
+  if (value == null) return null;
+  if (value is! int || value < min || value > max) {
+    throw CameraCaptureException('bad_field', '$name 必须是 $min..$max 的整数或省略');
+  }
+  return value;
 }
 
 double _number(Object? value, String name) {

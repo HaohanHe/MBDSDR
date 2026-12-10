@@ -605,6 +605,33 @@ def _validate_capture(payload: Any,
         return None, ("capture.camera.sensor_orientation_deg 必须是 "
                       "0/90/180/270 或 null")
 
+    # 焦距/近似视场是可选项：缺失允许，出现了就必须自洽。近似 FOV 由
+    # 35mm 等效焦距换算，主点/畸变未标定，因此 calibrated 必须为 false。
+    focal_mm = camera.get("focal_length_mm")
+    if focal_mm is not None:
+        focal_mm = _finite(focal_mm)
+        if focal_mm is None or not (0.1 <= focal_mm <= 2000.0):
+            return None, "capture.camera.focal_length_mm 必须在 (0, 2000] 或省略"
+    focal_35 = camera.get("focal_length_35mm")
+    if focal_35 is not None and (
+            isinstance(focal_35, bool) or not isinstance(focal_35, int)
+            or not (1 <= focal_35 <= 2000)):
+        return None, "capture.camera.focal_length_35mm 必须是 1..2000 的整数或省略"
+    horizontal_fov = camera.get("horizontal_fov_deg")
+    if horizontal_fov is not None:
+        horizontal_fov = _finite(horizontal_fov)
+        if horizontal_fov is None or not (0.0 < horizontal_fov <= 180.0):
+            return None, "capture.camera.horizontal_fov_deg 必须在 (0, 180] 或省略"
+    fov_source = camera.get("fov_source", "unavailable")
+    if fov_source not in ("exif_35mm_equivalent", "unavailable"):
+        return None, ("capture.camera.fov_source 必须是 "
+                      "exif_35mm_equivalent/unavailable")
+    if (horizontal_fov is None) != (fov_source == "unavailable"):
+        return None, "capture.camera.horizontal_fov_deg 与 fov_source 必须一致"
+    fov_calibrated = camera.get("fov_calibrated", False)
+    if not isinstance(fov_calibrated, bool):
+        return None, "capture.camera.fov_calibrated 必须是布尔"
+
     lens = payload.get("lens")
     if not isinstance(lens, dict):
         return None, "capture.lens 必须是对象"
@@ -689,6 +716,13 @@ def _validate_capture(payload: Any,
             "lens_direction": direction,
             "lens_type": lens_type,
             "sensor_orientation_deg": None if orientation is None else int(orientation),
+            "focal_length_mm": None if focal_mm is None else float(focal_mm),
+            "focal_length_35mm": focal_35,
+            "horizontal_fov_deg": (
+                None if horizontal_fov is None else float(horizontal_fov)
+            ),
+            "fov_source": fov_source,
+            "fov_calibrated": fov_calibrated,
         },
         "lens": {
             "scene": scene,
