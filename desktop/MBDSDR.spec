@@ -40,7 +40,12 @@ _parts = [int(part) if part else 0 for part in _m.groups()]
 
 # --- 隐藏导入：避免 PyInstaller 模块图漏掉动态加载的子模块 ---
 hiddenimports = []
-hiddenimports += collect_submodules('PySide6')
+# QtWebEngine 全仓库零 import（desktop/ 与 mbdsdr_ai/ 都搜过）：collect_submodules
+# 会把 QtWebEngineCore/QtWebEngineWidgets 及其 194 MB DLL、72 MB devtools
+# debug pak 一起拖进包，纯属白占 ~280 MB 安装体积，显式跳过。
+hiddenimports += collect_submodules(
+    'PySide6',
+    filter=lambda name: 'WebEngine' not in name and 'WebView' not in name)
 # mbdsdr_ai/tests 只服务开发期，且会经 pytest 把测试框架整条闭包拖进产物。
 hiddenimports += collect_submodules(
     'mbdsdr_ai', filter=lambda name: not name.startswith('mbdsdr_ai.tests'))
