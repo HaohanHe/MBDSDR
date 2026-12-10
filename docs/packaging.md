@@ -903,6 +903,22 @@ python scripts/release_manifest.py --only license --dist d:\mbdsdr\.tmp\pyi-dist
 python scripts/release_manifest.py --only installer
 ```
 
+**2026-12-11 便携包端到端复核（解压即用这条路本身）**：
+
+```
+python scripts/build_release.py --target desktop --dist D:\mbdsdr\.tmp\pyi-dist12 --zip-only --force
+# 版本 0.2.0  文件 4317 个  603,649,466 字节
+# zip: MBDSDR-0.2.0-win64-portable.zip  250,209,267 字节（4318 个条目，含清单）
+# sha256: 786b9926b9ea8aac9f40b780ce6e427c21aca0282e739f4b29fb133294cf600a
+```
+
+把 zip 解到空目录（`Expand-Archive`，4318 文件，12.5 s），再用**只有系统目录的
+PATH** + 全新 `USERPROFILE/APPDATA/LOCALAPPDATA` 启动解压出来的
+`MBDSDR\MBDSDR.exe`：12 s 内窗口标题出现、进程存活、stderr 里
+`Traceback` 0 次、`[selfcheck]` 行 0 条，并在干净配置目录写出
+`desktop_settings.json`——这条链路覆盖的是「下载 zip → 解压 → 双击」，
+不是构建树里那份 dist。`shim`/安装器仍按上面 A 路决策不启动。
+
 ### 9.5 四项的机检契约
 
 `scripts/release_manifest.py` 五态输出 `PASS/WARN/FAIL/SKIP/BY-DESIGN`，逐项独立
