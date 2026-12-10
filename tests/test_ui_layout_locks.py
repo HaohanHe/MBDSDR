@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, Qt, qVersion  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QImage  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QComboBox, QScrollArea, QTabBar, QWidget,
@@ -762,6 +762,25 @@ def _normalize(img: QImage, dpr: float = 1.0, max_logical_w: int = 320) -> QImag
     return out
 
 
+def _baseline_env(win) -> dict:
+    """基线生成环境快照：同一份代码在不同字体/DPI 下会得到不同高度。
+
+    2026-12-11 实证：基线引入提交在本机复跑也差 14px——没有环境快照时，
+    人只能靠 bisect 才能排除环境差异。这里把窗口实际字体/DPR/屏幕/Qt 版本
+    写进 sidecar，配对的 ``env_diff_text`` 会在失败信息里直接点明差异。
+    """
+    scr = QGuiApplication.primaryScreen()
+    geo = scr.availableGeometry() if scr is not None else None
+    font = win.font()
+    return {
+        "dpr": round(float(win.devicePixelRatioF()), 3),
+        "font": font.family(),
+        "font_pt": round(float(font.pointSizeF()), 2),
+        "screen": [geo.width(), geo.height()] if geo is not None else [],
+        "qt": qVersion(),
+    }
+
+
 def _signature(img: QImage, cols: int = _SIG_COLS, rows: int = _SIG_ROWS):
     small = img.scaled(cols, rows, Qt.IgnoreAspectRatio,
                        Qt.SmoothTransformation)
@@ -880,7 +899,8 @@ def test_panel_screenshot_matches_baseline(main_window, panel):
             else None
         summary = guarded_update(path, img, reason,
                                  accept_geometry_change=accept_geom,
-                                 label_geometry=labels)
+                                 label_geometry=labels,
+                                 env_meta=_baseline_env(main_window))
         print(f"[baseline] {os.path.basename(path)}: {summary['text']}"
               f"  reason={summary['reason']}", flush=True)
         pytest.skip(f"已更新基线 {os.path.basename(path)}")
@@ -897,7 +917,9 @@ def test_panel_screenshot_matches_baseline(main_window, panel):
     # 固定 1% 的旧判据会误杀纯取整差：320×240 高差 2px 的比值差就有
     # 0.011 > 1%（把尺子的精度问题记成了产品的漂移）。推导见
     # scripts/ui_baseline.py::geometry_tolerance。
-    from ui_baseline import geometry_tolerance, geometry_within_tolerance
+    from ui_baseline import (
+        env_diff_text, geometry_tolerance, geometry_within_tolerance, load_meta,
+    )
     if not geometry_within_tolerance(img.width(), img.height(),
                                      base.width(), base.height()):
         px, ratio = geometry_tolerance(base.width(), base.height())
@@ -908,7 +930,8 @@ def test_panel_screenshot_matches_baseline(main_window, panel):
             f"基线 {base.width()}x{base.height()}（Δw={img.width() - base.width():+d} "
             f"Δh={img.height() - base.height():+d}，像素容差 ±{px:.0f}px；"
             f"宽高比 {cur_r:.4f} vs {base_r:.4f} Δ={cur_r - base_r:+.4f}，"
-            f"比例容差 ±{ratio:.4f}）")
+            f"比例容差 ±{ratio:.4f}）\n"
+            + env_diff_text(load_meta(path), _baseline_env(main_window)))
     if img.height() != base.height():
         # 尺寸有 ±2px 合法取整差时，先归一到同一分辨率再比色块：
         # 否则高度差 2px 会让整张色块网格重新采样，把几何取整误报成

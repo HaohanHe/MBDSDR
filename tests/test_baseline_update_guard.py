@@ -24,8 +24,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
 from ui_baseline import (  # noqa: E402
-    BaselineUpdateRefused, geometry_tolerance, geometry_within_tolerance,
-    guarded_update,
+    BaselineUpdateRefused, env_diff_text, geometry_tolerance,
+    geometry_within_tolerance, guarded_update, load_meta,
 )
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -66,6 +66,32 @@ def test_color_only_update_allowed_and_summarized(tmp_path):
     # 真的写入了
     assert QColor(QImage(path).pixelColor(60, 80)).name().lower() \
         == QColor("#4F6B79").name().lower()
+
+
+def test_env_meta_is_saved_and_mismatch_is_reported(tmp_path):
+    """基线必须自带生成环境；失败信息要能直接点出「环境不一致」。
+
+    2026-12-11 实证：基线引入提交在本机复跑仍差 14px，靠 bisect 才排除
+    「布局回归」。把 DPR/字体/屏幕/Qt 版本写进 sidecar 后，失败信息一句话
+    就能区分环境差异与真实漂移；旧基线没有 meta 时必须如实说「无法区分」。
+    """
+    path = str(tmp_path / "panel_1000x600.png")
+    _make(path, 320, 192, "#F5F3EF")
+    img = _make(str(tmp_path / "new.png"), 320, 192, "#F5F3EF",
+                patch=("#4F6B79", 40, 60, 80, 40))
+    meta = {"dpr": 1.5, "font": "Segoe UI", "font_pt": 9.0,
+            "screen": [1366, 768], "qt": "6.8.2"}
+    guarded_update(path, img, "文字色对比度修正（只改颜色）",
+                   label_geometry=[], env_meta=meta)
+    assert load_meta(path) == meta
+
+    assert "一致" in env_diff_text(meta, dict(meta))
+    bad = dict(meta, font="Microsoft YaHei", dpr=1.0)
+    text = env_diff_text(meta, bad)
+    assert "不一致" in text and "字体" in text and "DPR" in text
+    assert "Microsoft YaHei" in text and "1.0" in text
+    assert "未记录生成环境" in env_diff_text({}, meta)
+    assert "当前环境未提供快照" in env_diff_text(meta, {})
 
 
 def test_geometry_size_change_refused_even_with_reason(tmp_path):

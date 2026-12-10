@@ -453,10 +453,70 @@ def load_labels(path: str):
         return None
 
 
-def save_labels(path: str, labels) -> str:
+def load_meta(path: str) -> dict:
+    """读取基线生成环境（DPR/字体/屏幕/Qt 版本）；旧基线没有则返回空 dict。"""
     lp = _labels_path(path)
+    if not os.path.exists(lp):
+        return {}
+    try:
+        with open(lp, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        meta = data.get("meta")
+        return dict(meta) if isinstance(meta, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+#: meta 里参与「生成环境一致性」比较的键与中文名。
+_ENV_META_LABELS = (
+    ("dpr", "DPR"),
+    ("font", "字体"),
+    ("font_pt", "字号"),
+    ("screen", "屏幕可用"),
+    ("qt", "Qt"),
+)
+
+
+def env_diff_text(old_meta, current) -> str:
+    """一句话说明基线生成环境与当前环境的差异（供失败信息直接附带）。
+
+    截图基线的几何判据只认像素与比例；同一份代码在不同字体/DPI 下会得到
+    不同高度（实测 2026-12-11：基线引入提交在本机复跑也差 14px）。没有这行
+    提示时，人会把环境差异当布局回归去改产品代码。旧基线没有 meta 时要如实
+    说明「无法区分」，不能默认一致。
+    """
+    old_meta = old_meta or {}
+    current = current or {}
+    if not old_meta:
+        return ("基线未记录生成环境（旧基线没有 meta）——无法区分「环境差异」"
+                "与「真实布局漂移」；下次受控重拍会写入 DPR/字体/屏幕/Qt 版本")
+    if not current:
+        return "当前环境未提供快照——无法比较生成环境，先别改产品代码"
+    missing = [label for key, label in _ENV_META_LABELS
+               if old_meta.get(key) is None or current.get(key) is None]
+    if missing:
+        return ("生成环境快照不完整（缺 " + "、".join(missing)
+                + "）——无法区分环境差异与真实漂移")
+    diffs = []
+    for key, label in _ENV_META_LABELS:
+        a, b = old_meta.get(key), current.get(key)
+        if a is None or b is None:
+            continue
+        if a != b:
+            diffs.append(f"{label}: 基线 {a} → 当前 {b}")
+    if not diffs:
+        return "生成环境一致（DPR/字体/屏幕/Qt 版本相同），漂移应按真实布局变化排查"
+    return ("生成环境不一致（先排除环境再改产品代码）：" + "；".join(diffs))
+
+
+def save_labels(path: str, labels, meta=None) -> str:
+    """写入刻度标签 sidecar；``meta`` 为生成环境快照（可缺省，旧调用不受影响）。"""
+    lp = _labels_path(path)
+    payload = {"labels": list(labels)}
+    if meta:
+        payload["meta"] = dict(meta)
     with open(lp, "w", encoding="utf-8") as f:
-        json.dump({"labels": list(labels)}, f, ensure_ascii=False, indent=2)
+        json.dump(payload, f, ensure_ascii=False, indent=2)
     return lp
 
 
@@ -543,7 +603,7 @@ def summarize(old: QImage, new: QImage, allow_geometry: bool = False) -> dict:
 def guarded_update(path: str, image: QImage, reason: str,
                    max_height_delta: int = 2, allow_create: bool = True,
                    accept_geometry_change: bool = False,
-                   label_geometry=None) -> dict:
+                   label_geometry=None, env_meta=None) -> dict:
     """受控写入基线；返回差异摘要（调用方负责打印与复核）。
 
     默认判定与布局锁一致：几何同时满足「宽高各 ±2px（量化误差上界，
@@ -661,7 +721,8 @@ def guarded_update(path: str, image: QImage, reason: str,
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if not image.save(path, "PNG"):
         raise BaselineUpdateRefused(f"基线写入失败: {path}")
-    if label_geometry is not None:
-        save_labels(path, label_geometry)
+    if label_geometry is not None or env_meta is not None:
+        save_labels(path, label_geometry if label_geometry is not None else [],
+                    meta=env_meta)
     summary["reason"] = reason.strip()
     return summary
