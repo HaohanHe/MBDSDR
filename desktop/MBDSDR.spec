@@ -169,6 +169,15 @@ a = Analysis(
     noarchive=noarchive,
 )
 
+# 上面 hiddenimports 的 filter 只管「模块」，管不到「二进制」：PySide6 的 hook 走
+# pyside6_library_info.collect_extra_binaries()，把整套 Qt DLL 无条件收进来，
+# 于是 Qt6WebEngineCore.dll（194.1 MB）、Qt6WebEngineQuick*、Qt6WebEngineWidgets
+# 依然落进包（实测 2026-12-11 首轮构建：dist 769.8 MiB 里仍有这一个 194 MB）。
+# 产品对 WebEngine 零 import，按文件名从 TOC 里剔掉；启动期没有任何模块加载它们。
+_EXCLUDED_BINARIES = ('webengine', 'webview')
+a.binaries = [item for item in a.binaries
+              if not any(key in item[0].lower() for key in _EXCLUDED_BINARIES)]
+
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
