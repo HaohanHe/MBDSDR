@@ -246,10 +246,13 @@ def validate_arguments(schema: Dict[str, Any],
                 continue
         enum = (spec or {}).get("enum")
         if enum and value not in enum:
+            # 回显收到的值（截断到 40 字符）：大小写/尾空格这类「看起来一样」的
+            # 越界值，不回显就无法自查（例：传 "am" 被拒却看不出差在哪）。
             problems.append({
                 "param": name, "error": "param_not_in_enum",
                 "message": user_message(
-                    "param_not_in_enum", param=name, allowed=str(enum))})
+                    "param_not_in_enum", param=name, allowed=str(enum),
+                    value=repr(value)[:40])})
             continue
         if ptype == "array":
             # P14 共享校验：数字数组是采样/比特/坐标的主要载体，两项硬要求

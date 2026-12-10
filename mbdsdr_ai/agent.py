@@ -4312,7 +4312,9 @@ class MBDSDRAgent:
                 "type": "object",
                 "properties": {
                     "iq_samples": {"type": "array", "items": {"type": "number"}, "description": "IQ 样本（实数列表，交替 I/Q）"},
-                    "label": {"type": "string", "description": "调制方式标签: AM/FM/SSB/CW/FSK/PSK/QAM/OFDM/NOISE"},
+                    "label": {"type": "string",
+                              "enum": [m.value for m in ModulationType],
+                              "description": "调制方式标签（照 enum 取值）；越界值在 schema 层被拒，不会进 handler 抛异常"},
                     "sample_rate": {"type": "number", "description": "采样率（Hz）", "default": 1.0},
                 },
                 "required": ["iq_samples", "label"],

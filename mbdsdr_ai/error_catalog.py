@@ -107,7 +107,7 @@ _SPECS = (
           "把参数改到允许范围内后重试。"),
     _spec("param_not_in_enum", LAYER_TOOL, False,
           "参数不在允许取值内",
-          "参数 '{param}' 不在允许取值 {allowed} 中；未执行该工具。",
+          "参数 '{param}' 的取值 {value} 不在允许取值 {allowed} 中；未执行该工具。",
           "从允许取值中选一个后重试；不要编造枚举值。"),
     _spec("invalid_json_arguments", LAYER_TOOL, False,
           "工具调用参数 JSON 非法",

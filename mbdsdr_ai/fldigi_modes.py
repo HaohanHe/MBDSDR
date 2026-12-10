@@ -871,7 +871,11 @@ def register_fldigi_modes_tools(registry) -> None:
         name="mfsk_decode",
         description="MFSK 符号往返：给定音调序列→MFSK 波形→非相干 FFT 检测还原符号",
         parameters={"type": "object", "properties": {
-            "mode": {"type": "string", "description": "MFSK8/MFSK16/MFSK32，默认 MFSK16"}
+            "mode": {"type": "string",
+                     "enum": sorted(MFSKModem.MODES),
+                     "description": ("MFSK8/MFSK16/MFSK32，默认 MFSK16；"
+                                     "越界值在 schema 层被拒（param_not_in_enum），"
+                                     "不会进 handler 抛 ValueError")}
         }, "required": []},
         handler=_mfsk_decode,
         category="digital_mode",

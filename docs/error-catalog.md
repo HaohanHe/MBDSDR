@@ -50,7 +50,7 @@ AI 层各自拼中文。守卫测试 `tests/test_error_catalog_guard.py` 校验�
 | `no_rssi` | tool | 未采到 RSSI | 本次扫描没有采到任何 RSSI 样本。 | 检查 SDR 连接与增益后重试。 | 是 |
 | `not_connected` | tool | 未连接设备 | 尚未连接设备，无法执行 {action}。 | 先调用连接工具，连接成功后再执行。 | 否 |
 | `offline_or_api_error` | tool | 联网接口失败或离线 | 联网接口未返回数据（{detail}）。 | 联网后重试；离线时改用本地数据并标注来源。 | 否 |
-| `param_not_in_enum` | tool | 参数不在允许取值内 | 参数 '{param}' 不在允许取值 {allowed} 中；未执行该工具。 | 从允许取值中选一个后重试；不要编造枚举值。 | 否 |
+| `param_not_in_enum` | tool | 参数不在允许取值内 | 参数 '{param}' 的取值 {value} 不在允许取值 {allowed} 中；未执行该工具。 | 从允许取值中选一个后重试；不要编造枚举值。 | 否 |
 | `param_out_of_range` | tool | 参数越界 | 参数 '{param}' 超出允许范围（{detail}）；未执行该工具。 | 把参数改到允许范围内后重试。 | 否 |
 | `param_type_mismatch` | tool | 参数类型不符 | 参数 '{param}' 需要 {expected}，收到 {actual}；未执行该工具。 | 按参数类型修正后重试。 | 否 |
 | `recording_not_found` | tool | 录像或模板不存在 | 记录/模板 '{name}' 不存在。 | 用列表工具确认名称后重试。 | 否 |

@@ -614,7 +614,7 @@ def _route_pocsag(ctx: _Ctx) -> Dict[str, Any]:
         result["error_code"] = "param_not_in_enum"
         result["error"] = user_message(
             "param_not_in_enum", param="baud",
-            allowed="512/1200/2400", actual=str(ctx.baud))
+            allowed="512/1200/2400", value=str(ctx.baud))
         return result
     baud = int(ctx.baud)
     baseband = False

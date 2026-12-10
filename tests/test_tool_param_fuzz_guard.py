@@ -389,6 +389,72 @@ def test_bell103_limit_is_declared_in_schema_and_matches_fldigi():
     assert "不截断" in text_schema["description"]
 
 
+def _amr_agent():
+    """只搭 AMR 工具面，不构造整个 Agent（后者会拉起全部工具与外部依赖）。"""
+    from mbdsdr_ai.agent import MBDSDRAgent
+    from mbdsdr_ai.amr import AMRClassifier
+
+    agent = object.__new__(MBDSDRAgent)
+    agent.tool_registry = ToolRegistry()
+    agent.amr_classifier = AMRClassifier()
+    agent._register_amr_tools()
+    return agent
+
+
+def test_enum_params_reject_out_of_range_values_before_handler():
+    """L40：枚举值进 schema 后，越界值在注册表层被拒，不进 handler 抛 ValueError。
+
+    `amr_add_sample` 的 handler 里是 ``ModulationType(args["label"])``，
+    `mfsk_decode` 的 handler 里是 ``MFSKModem(mode)``——两者对非法值都会
+    抛 ValueError，被上层兜成 ``exception:ValueError``，调用方既不知道
+    可选值，也拿不到结构化错误码。
+    """
+    from mbdsdr_ai.fldigi_modes import register_fldigi_modes_tools
+
+    agent = _amr_agent()
+    before = agent.amr_classifier.get_stats()["total_samples"]
+    res = agent.tool_registry.call(
+        "amr_add_sample", {"iq_samples": [0.5, 0.0] * 32, "label": "BOGUS"})
+    assert res.success is False
+    assert res.error == "param_not_in_enum", res.error
+    assert "BOGUS" in res.content
+    # handler 没跑：训练集不能被非法标注污染
+    assert agent.amr_classifier.get_stats()["total_samples"] == before
+
+    reg = ToolRegistry()
+    register_fldigi_modes_tools(reg)
+    res = reg.call("mfsk_decode", {"mode": "MFSK64"})
+    assert res.success is False
+    assert res.error == "param_not_in_enum", res.error
+
+    # 合法值仍照常工作（拒绝只针对越界）
+    ok = agent.tool_registry.call(
+        "amr_add_sample", {"iq_samples": [0.5, 0.0] * 32, "label": "FSK"})
+    assert ok.success is True, ok.content
+    assert agent.amr_classifier.get_stats()["total_samples"] == before + 1
+    ok = reg.call("mfsk_decode", {"mode": "MFSK8"})
+    assert ok.success is True, ok.content
+
+
+def test_enum_params_declared_in_schema_match_sources():
+    """schema 的 enum 必须与代码里的枚举源同源，否则两边会静默分叉。"""
+    from mbdsdr_ai.amr import ModulationType
+    from mbdsdr_ai.fldigi_modes import MFSKModem, register_fldigi_modes_tools
+
+    agent = _amr_agent()
+    label = (agent.tool_registry.tools["amr_add_sample"]["definition"]
+             ["function"]["parameters"]["properties"]["label"])
+    assert label["enum"] == [m.value for m in ModulationType]
+    assert "schema 层被拒" in label["description"]
+
+    reg = ToolRegistry()
+    register_fldigi_modes_tools(reg)
+    mode = (reg.tools["mfsk_decode"]["definition"]["function"]
+            ["parameters"]["properties"]["mode"])
+    assert mode["enum"] == sorted(MFSKModem.MODES)
+    assert "schema 层被拒" in mode["description"]
+
+
 def test_fuzz_memory_cap_aborts_case():
     """模糊测试自身的闸：单用例 commit 增长超限必须判 MEMORY 并中止。
 
