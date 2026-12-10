@@ -174,10 +174,10 @@
 | 机制 | 参考位置（见 §2 对应行） | 我们现状 | 结论 |
 |---|---|---|---|
 | 摄像机锁定 | S1（`StelMovementMgr.cpp:319-321`；`navigation.c:87-109`） | `desktop/rf_sky_view.py:1351-1359` | 实现位置：`desktop/rf_sky_view.py:1351-1359`（语义可对照） |
-| goto 飞行路径 | S2（`StelMovementMgr.cpp:1482-1527`；`navigation.c:44-82`） | `mbdsdr_ai/sky_interaction.py:108-140` | 未实现（建议开工） |
-| 天顶奇异 | S3（`StelMovementMgr.cpp:1494-1521`） | `sky_interaction.py:171-175` | 未实现 |
+| goto 飞行路径 | S2（`StelMovementMgr.cpp:1482-1527`；`navigation.c:44-82`） | `mbdsdr_ai/sky_interaction.py:108-140` | **明确不做（本轮）**，裁决与理由见 §17 S2（改 slerp 会动 160° 全天投影截图基线，近天顶无夹具） |
+| 天顶奇异 | S3（`StelMovementMgr.cpp:1494-1521`） | `sky_interaction.py:171-175` | **明确不做**，见 §17 S3（极点 az 无物理意义，目标在 FOV 外） |
 | 消光 | S4（`RefractionExtinction.cpp:35-61`） | `skyengine/stars.py:196-207`（`k/sin`） | 部分对齐（双份公式，见 §14） |
-| 折射 | S5（`RefractionExtinction.cpp:64-101`） | `celestial_geometry.py:402-405` 无折射 | 未实现（默认关） |
+| 折射 | S5（`RefractionExtinction.cpp:64-101`） | `celestial_geometry.py:402-405` 无折射 | **明确不做**，见 §17 S5（跟踪/指向必须真高度，绘制加折射会让口径分叉） |
 | 标签避让 | S6（`labels.c:128-198`） | `rf_sky_view.py:357-376` | 部分对齐（无淡入淡出/面积阈值） |
 | 标签优先级 | S7（`labels.c:136-154`） | `rf_sky_view.py:3147-3150` | 有意不抄（现分级已够） |
 | 星等→半径 | S8（`StelSkyDrawer.cpp:403-417`） | `skyengine/stars.py:150-187` | 实现位置：`skyengine/stars.py:150-187`（语义可对照） |
@@ -223,8 +223,8 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 |---|---|---|---|---|---|
 | D1 | CCSDS 卷积+RS 解码链的质量门与统计 | `satdump/src-core/pipeline/modules/ccsds/module_ccsds_conv_concat_decoder.cpp:105-118`（`viterbi_ber_thresold`/`outsync` 参数）、`:180-196`（RS 每块 `errors[i]==-1` 即判帧无效）、`:202-213`（`viterbi_ber`/`lock`/`deframer_state` 统计） | `47427fd0` — `mbdsdr_ai/lrpt_modem.py:331` — `lock_state`；实现位置：`mbdsdr_ai/lrpt_fec.py:298-350`（跳 ASM→解扰→4 路解交织→RS→4 块全可纠才有效）；`mbdsdr_ai/lrpt_pipeline.py:357-366`（`stats["demod_lock"]`，同步失败原因直接写明载波环「已锁定/曾锁定后失锁/未锁定」与相位残差）；`mbdsdr_ai/lrpt_modem.py:321-339`（`lock_state()`：`locked`/`locked_once`/`unlock_events`/`lock_ratio`/`phase_error_avg_rad`/`symbols`，未跑过时是诚实空态）；`desktop/weather_panel.py:355` 消费该字段 | **改良后做（锁态已落地，BER 数值仍未输出）**：不抄上游的 BER 阈值丢帧（会产出不可解释的丢帧）；把软判决锁态与相位残差一路接到 UI 与失败原因，`viterbi_ber` 数值本身仍无估计 |
 | D2 | Viterbi 失锁与 BER 阈值作为参数 | `satdump/.../module_ccsds_conv_concat_decoder.cpp:105-118` | `mbdsdr_ai/lrpt_fec.py:151`（整帧一次性 Viterbi） | 我们离线整帧，没有「实时失锁」概念 | **有意不抄**：批处理链引入阈值只会产生不可解释的丢帧 |
-| D3 | 预暖机 + 重编码统计纠正位数 | `goestools/src/decoder/packetizer.cc:11-20`（frame prelude 预暖 Viterbi）、`:129-136`（重编码后统计纠正比特） | `lrpt_fec.py:151-190`（从同步字起整帧解码） | 我们没有 prelude 暖机，也没有「纠正位数」质量指标 | **部分未实现**：暖机仅影响首帧边缘（低优先）；corrected-bit 指标可并入 D1 |
-| D4 | 虚拟信道（VCID）路由/黑名单/填充包丢弃 | `xrit-rx/src/demuxer.py:48-111`（线程+队列、VCID 分流、填充包丢弃、未知航天器显式跳过） | `mbdsdr_ai/lrpt_pipeline.py:48-165`（单 VCID 端到端） | 我们没有多虚拟信道分流与「未知平台」显式拒绝 | **未实现**（仅多 VCID 场景有价值；当前只做 LRPT，暂不引入） |
+| D3 | 预暖机 + 重编码统计纠正位数 | `goestools/src/decoder/packetizer.cc:11-20`（frame prelude 预暖 Viterbi）、`:129-136`（重编码后统计纠正比特） | `lrpt_fec.py:151-190`（从同步字起整帧解码） | 我们没有 prelude 暖机，也没有「纠正位数」质量指标 | **明确不做（本轮）**，见 §17 D3（prelude 只影响首帧边缘；纠正位数无 UI 消费方） |
+| D4 | 虚拟信道（VCID）路由/黑名单/填充包丢弃 | `xrit-rx/src/demuxer.py:48-111`（线程+队列、VCID 分流、填充包丢弃、未知航天器显式跳过） | `mbdsdr_ai/lrpt_pipeline.py:48-165`（单 VCID 端到端） | 我们没有多虚拟信道分流与「未知平台」显式拒绝 | **明确不做**，见 §17 D4（产品只做 LRPT 单虚拟信道，多 VCID 无需求） |
 | D5 | 全文件同步帧对齐（≥5 帧） | `noaa-apt/src/decode.rs:106-118`（同步帧不足 5 个即报错，不输出图） | `mbdsdr_ai/noaa_apt_lite.py:23-51`（逐行相关同步） | 上游两遍扫描全文件再统一定位；我们流式逐行对齐 | **有意不抄**：整文件两遍扫描不适合实时流；逐行相关已有单测 |
 | D6 | AGC→Costas→Gardner 闭环解调 | `meteor_demod/demod.c:8-12`（PLL 初始化）、`:36-40`（AGC→混频→鉴相） | `lrpt_pipeline.py:119-127` + `lrpt_modem.py`（前馈 CFO + 符号恢复） | 功能等价，路线不同；闭环 Gardner 已实验证伪（COORDINATION LRPT 队列#9） | 实现位置：`lrpt_pipeline.py:119-127`；不抄闭环结构 |
 | D7 | FEC API（RS(204,188)、交织、纠错计数） | `onair/core/include/dect2/fec/fec_proto.h:13-20` | `lrpt_fec.py:246-350`；`mbdsdr_ai/dvbs2_bch.py` | 同等 RS 语义与每块纠错数；我们额外做 CCSDS 4 路解交织 | 实现位置：`lrpt_fec.py:246-350`（独立实现） |
