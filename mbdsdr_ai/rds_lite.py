@@ -561,7 +561,22 @@ def register_rds_tools(registry) -> None:
 
     def _extract_ps_rt(args):
         # 离线演示：构造 4 段 PS 与 16 段 RT 往返，返回摘要
-        pi = int(args.get("pi", "DDEE"), 16)
+        # pi 是 16bit 十六进制串，不是任意字符串：非 hex 直接结构化拒绝，
+        # 否则 int(...,16) 抛 ValueError 被兜成 exception:ValueError
+        # （2026-12-11 模糊实测：path_traversal / unicode_control 两例）。
+        try:
+            pi = int(str(args.get("pi") or "DDEE"), 16)
+        except ValueError:
+            return ToolResult(
+                success=False,
+                content=(f"错误: pi 必须是十六进制字符串（如 DDEE），"
+                         f"收到 {str(args.get('pi'))[:40]!r}"),
+                error="bad_hex")
+        if not 0 <= pi <= 0xFFFF:
+            return ToolResult(
+                success=False,
+                content=f"错误: pi 必须是 16bit（0x0000–0xFFFF），收到 0x{pi:X}",
+                error="bad_hex")
         ps = args.get("ps", "MBDSDR  ")[:8].ljust(8)
         bits = []
         for seg in range(4):

@@ -63,8 +63,8 @@ from .orchestrator import Orchestrator, Task, TaskPriority
 from .code_editor import CodeEditor, EditRecord, EditStatus
 from .astronomy import Observer, EquatorialCoord, AltAzCoord, AntennaParams, unix_to_jd, jd_to_mjd, jd_to_gmst, jd_to_lst, lst_to_hms, compute_refraction, compute_airmass, compute_pointing_guidance
 from .amr import AMRClassifier, AMRResult, ModulationType
-from .error_catalog import (exception_code, retryable, suggestion,
-                            user_message)
+from .error_catalog import (exception_code, read_error_code, retryable,
+                            suggestion, user_message)
 from .tool_guard import TRIGGER_MODEL
 
 
@@ -2110,10 +2110,18 @@ class MBDSDRAgent:
                 result=args.get("result"),
                 evidence=str(args.get("evidence") or "unverified"),
             )
-            ok, err = (rec.write_csv(path) if fmt == "csv"
-                       else rec.write_json(path))
+            try:
+                ok, err = (rec.write_csv(path) if fmt == "csv"
+                           else rec.write_json(path))
+            except (OSError, ValueError) as exc:
+                # 路径含 NUL/控制字符时 open() 抛 ValueError（2026-12-11 模糊
+                # 实测 unicode_control）；导出失败必须是结构化理由。
+                return ToolResult(
+                    False, f"未导出：bad_path（{clean_exc(exc)}）",
+                    error="bad_path",
+                    next_step="换一个合法路径（不含 NUL/控制字符）后重试")
             if not ok:
-                return ToolResult(False, f"未导出：{err}")
+                return ToolResult(False, f"未导出：{err}", error="write_failed")
             return ToolResult(
                 True,
                 f"已导出 {fmt.upper()}：{path}（产物 {len(products)} 个）；"
@@ -2680,7 +2688,11 @@ class MBDSDRAgent:
             },
             handler=lambda args: ToolResult(
                 success=True,
-                content=f"记忆已写入: {self.memory.add(**args).content}",
+                content=f"记忆已写入: {self.memory.add(
+                    content=args['content'],
+                    category=args.get('category', 'general'),
+                    importance=args.get('importance', 0.5),
+                    tags=args.get('tags')).content}",
             ),
             category="memory",
         )
@@ -2700,7 +2712,10 @@ class MBDSDRAgent:
             handler=lambda args: ToolResult(
                 success=True,
                 content=json.dumps(
-                    [m.to_dict() for m in self.memory.search(**args)],
+                    [m.to_dict() for m in self.memory.search(
+                        query=args['query'],
+                        category=args.get('category'),
+                        limit=args.get('limit', 5))],
                     ensure_ascii=False, indent=2,
                 ),
             ),
@@ -3254,7 +3269,15 @@ class MBDSDRAgent:
                 },
                 "required": ["name", "target"],
             },
-            handler=lambda args: ToolResult(success=True, content=f"定时任务已添加: {args['name']}\nID: {sched.add_task(**args).task_id}"),
+            handler=lambda args: ToolResult(success=True, content=f"定时任务已添加: {args['name']}\nID: {sched.add_task(
+                name=args['name'],
+                task_type=args.get('task_type', 'workflow'),
+                target=args['target'],
+                params=args.get('params') or {},
+                schedule_type=args.get('schedule_type', 'interval'),
+                interval_seconds=args.get('interval_seconds', 3600),
+                cron_expression=args.get('cron_expression', ''),
+                description=args.get('description', '')).task_id}"),
             category="scheduler",
         )
         self.tool_registry.register(
@@ -3294,10 +3317,19 @@ class MBDSDRAgent:
         def _propose(args):
             # evo.propose 对未知 target_type 等畸形入参 raise ValueError；
             # 按「错误:即失败」契约接住，把选项清单直接回给模型。
+            # 显式传字段（不 **args）：多余键会让 propose() 抛 TypeError
+            # （2026-12-11 模糊实测 extra_unknown_keys）。
             try:
-                r = evo.propose(**args)
+                r = evo.propose(
+                    target_type=args['target_type'],
+                    target_name=args['target_name'],
+                    description=args['description'],
+                    proposed_change=args['proposed_change'],
+                    risk_level=args.get('risk_level', 'low'),
+                )
             except ValueError as e:
-                return ToolResult(success=False, content=f"错误: {e}")
+                return ToolResult(success=False, content=f"错误: {e}",
+                                  error="bad_param")
             return ToolResult(
                 success=True,
                 content=f"进化建议已提出: {args.get('target_name')}\nID: {r.id}\n下一步: 调用 evolution_evaluate 评估效果",
@@ -3541,7 +3573,14 @@ class MBDSDRAgent:
                 },
                 "required": ["accel_x", "accel_y", "accel_z", "gyro_x", "gyro_y", "gyro_z"],
             },
-            handler=lambda args: ToolResult(success=True, content=json.dumps(pf.update_imu(IMUData(**args)).to_dict(), ensure_ascii=False, indent=2)),
+            handler=lambda args: ToolResult(success=True, content=json.dumps(
+                pf.update_imu(IMUData(
+                    accel_x=args['accel_x'], accel_y=args['accel_y'],
+                    accel_z=args['accel_z'], gyro_x=args['gyro_x'],
+                    gyro_y=args['gyro_y'], gyro_z=args['gyro_z'],
+                    mag_x=args.get('mag_x', 0.0), mag_y=args.get('mag_y', 0.0),
+                    mag_z=args.get('mag_z', 0.0))).to_dict(),
+                ensure_ascii=False, indent=2)),
             category="pose",
         )
 
@@ -3567,7 +3606,16 @@ class MBDSDRAgent:
                 },
                 "required": ["latitude", "longitude"],
             },
-            handler=lambda args: ToolResult(success=True, content=json.dumps(pf.update_gps(GPSData(**args)).to_dict(), ensure_ascii=False, indent=2)),
+            handler=lambda args: ToolResult(success=True, content=json.dumps(
+                pf.update_gps(GPSData(
+                    latitude=args['latitude'], longitude=args['longitude'],
+                    altitude=args.get('altitude', 0.0),
+                    speed=args.get('speed', 0.0),
+                    course=args.get('course', 0.0),
+                    satellites=args.get('satellites', 0),
+                    hdop=args.get('hdop', 0.0),
+                    fix_quality=args.get('fix_quality', 1))).to_dict(),
+                ensure_ascii=False, indent=2)),
             category="pose",
         )
 
@@ -3609,6 +3657,22 @@ class MBDSDRAgent:
         """注册工作流录制工具（白皮书第四章 4.6.4）。"""
         wr = self.workflow_recorder
 
+        def _record_start(args):
+            """开始录制；已有录制进行中是**状态冲突**，不是内部异常。"""
+            try:
+                rid = wr.start_recording(args['name'],
+                                         args.get('description', ''),
+                                         args.get('tags', []))
+            except RuntimeError as exc:
+                return ToolResult(
+                    success=False,
+                    content=f"错误: {exc}；先调用 workflow_record_stop 结束当前录制",
+                    error="session_active",
+                    next_step="先 workflow_record_stop，再重新开始录制")
+            return ToolResult(
+                success=True,
+                content=f"录制已开始\nID: {rid}\n后续工具调用将被记录")
+
         self.tool_registry.register(
             name="workflow_record_start",
             description="开始录制工作流。录制期间所有工具调用都会被记录，可以保存为可复用的工作流模板。类似宏录制，但支持参数化和条件分支。",
@@ -3621,7 +3685,7 @@ class MBDSDRAgent:
                 },
                 "required": ["name"],
             },
-            handler=lambda args: ToolResult(success=True, content=f"录制已开始\nID: {wr.start_recording(args['name'], args.get('description',''), args.get('tags',[]))}\n后续工具调用将被记录"),
+            handler=_record_start,
             category="workflow_recorder",
         )
 
@@ -3910,6 +3974,29 @@ class MBDSDRAgent:
                 )
             return None
 
+        def _h_read_file(args):
+            """读源代码；越界/不存在/路径非法一律折成结构化失败。
+
+            实测（2026-12-11 定向模糊）：越界路径抛 PermissionError、超长路径
+            抛 FileNotFoundError，逃逸后被兜成 `exception:<类型>`——模型只看到
+            "工具异常"，拿不到"只能读项目根目录内文件"这类可操作理由。
+            """
+            try:
+                text, n_lines = ce.read_file(args["file_path"],
+                                             args.get("max_lines", 0))
+            except (OSError, ValueError) as exc:
+                return ToolResult(
+                    success=False,
+                    content=(f"错误: 读取 {args['file_path']} 失败："
+                             f"{clean_exc(exc)}"),
+                    error=read_error_code(exc),
+                    next_step=("确认路径在项目根目录内、文件存在且为文本文件；"
+                               "需要读仓库外文件请改用提供绝对路径的工具"),
+                )
+            return ToolResult(
+                success=True,
+                content=f"文件: {args['file_path']}\n共 {n_lines} 行\n\n{text}")
+
         self.tool_registry.register(
             name="code_read_file",
             description="读取源代码文件。可以读取项目中的任何源代码文件，用于了解现有实现、查找需要修改的位置。这是自编程的第一步：先读懂代码再修改。",
@@ -3921,7 +4008,7 @@ class MBDSDRAgent:
                 },
                 "required": ["file_path"],
             },
-            handler=lambda args: ToolResult(success=True, content=(lambda r: f"文件: {args['file_path']}\n共 {r[1]} 行\n\n{r[0]}")(ce.read_file(args["file_path"], args.get("max_lines", 0)))),
+            handler=_h_read_file,
             category="code_editor",
         )
 

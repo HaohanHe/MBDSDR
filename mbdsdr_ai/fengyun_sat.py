@@ -1038,7 +1038,11 @@ def register_tool_registry(registry) -> None:
             "type": "object",
             "properties": {
                 "soft_bits": {"type": "array", "items": {"type": "number"}},
-                "img_width": {"type": "integer"},
+                # 行宽是 np 数组的维度：0/负数会让 reshape 抛
+                # "negative dimensions are not allowed"（2026-12-11 模糊实测）
+                "img_width": {"type": "integer", "minimum": 1,
+                              "maximum": 100000,
+                              "description": "重建图像行宽（像素），默认由实现决定"},
             },
             "required": ["soft_bits"],
         },

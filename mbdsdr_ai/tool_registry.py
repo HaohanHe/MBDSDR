@@ -110,6 +110,11 @@ _RATE_LIKE_PARAM_RE = re.compile(
     r"window_s|time_s)", re.I)
 
 
+#: 主机名/载荷 IP 的合法字符集（ASCII 域名、IPv4、IPv6/zone）。
+#: 网络边界输入：不合法的 host 会让 idna 编码抛 UnicodeEncodeError。
+_HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._:%-]*[A-Za-z0-9])?$")
+
+
 def _num_limit(param_name: str) -> float:
     return _NUM_ABS_LIMIT_TIME if _TIME_PARAM_RE.search(param_name) else _NUM_ABS_LIMIT
 
@@ -2492,6 +2497,39 @@ class ToolRegistry:
             category="gnss",
         )
 
+        def _ntrip_connect_handler(args):
+            """NTRIP 握手；主机/挂载点非法立刻结构化拒绝。
+
+            host 与 mountpoint 会进 ``socket.getaddrinfo`` 和 HTTP 请求行：
+            非 ASCII/带路径分隔符让 idna 编码抛 UnicodeEncodeError，带 CRLF
+            则是请求头注入。两者都是网络边界输入，必须先校验
+            （2026-12-11 模糊实测 5 例 exception:UnicodeEncodeError）。
+            """
+            host = str(args.get("host") or "").strip()
+            mountpoint = str(args.get("mountpoint") or "").strip()
+            if (not host or len(host) > 253
+                    or not _HOST_RE.match(host)):
+                return ToolResult(
+                    success=False,
+                    content=(f"错误: host 不是合法主机名（收到 {host[:40]!r}）；"
+                             f"只接受 ASCII 域名/IP（字母/数字/点/连字符/冒号）"),
+                    error="bad_param",
+                    next_step="把 host 改成域名或 IP 后重试")
+            if any(ord(c) < 0x20 or ord(c) == 0x7F for c in mountpoint):
+                return ToolResult(
+                    success=False,
+                    content="错误: mountpoint 含控制字符（会破坏 HTTP 请求行）",
+                    error="bad_param",
+                    next_step="挂载点只填 caster 上的流名称，不要带 CR/LF/NUL")
+            result = ra.ntrip_connect(
+                host, int(args.get("port", 2101)), mountpoint,
+                args.get("user", ""), args.get("password", ""))
+            return ToolResult(
+                success=True,
+                content=json.dumps(result, ensure_ascii=False, indent=2),
+                data=result,
+            )
+
         self.register(
             name="ntrip_connect",
             description=(
@@ -2505,16 +2543,7 @@ class ToolRegistry:
                 "user": {"type": "string", "description": "用户名（可选）", "default": ""},
                 "password": {"type": "string", "description": "密码（可选）", "default": ""},
             }, "required": ["host", "mountpoint"]},
-            handler=lambda args: ToolResult(
-                success=True,
-                content=json.dumps(ra.ntrip_connect(
-                    args["host"], int(args.get("port", 2101)), args["mountpoint"],
-                    args.get("user", ""), args.get("password", "")),
-                    ensure_ascii=False, indent=2),
-                data=ra.ntrip_connect(
-                    args["host"], int(args.get("port", 2101)), args["mountpoint"],
-                    args.get("user", ""), args.get("password", "")),
-            ),
+            handler=_ntrip_connect_handler,
             category="gnss",
         )
 
@@ -3456,8 +3485,10 @@ class ToolRegistry:
             name="downchannelize",
             description="整数 2^N 下变频通道化：NCO混频+半带链抽取（依据公开 DDC 方法实现）。",
             parameters={"type": "object", "properties": {
-                "baseband_sr": {"type": "integer", "description": "基带采样率 Hz"},
-                "channel_sr": {"type": "integer", "description": "目标通道采样率 Hz（须为 baseband_sr/2^N）"},
+                "baseband_sr": {"type": "integer", "minimum": 1,
+                                "description": "基带采样率 Hz"},
+                "channel_sr": {"type": "integer", "minimum": 1,
+                               "description": "目标通道采样率 Hz（须为 baseband_sr/2^N）"},
                 "channel_offset": {"type": "number", "description": "通道中心偏移 Hz"},
             }, "required": ["baseband_sr", "channel_sr"]},
             handler=_downchannelize,
@@ -3585,7 +3616,8 @@ class ToolRegistry:
             description="overlap-add 快速卷积 FFT 滤波（长抽头高效，依据公开 DSP 方法实现）。fftsize=2·2^ceil(log2(ntaps))。",
             parameters={"type": "object", "properties": {
                 "taps": {"type": "array", "items": {"type": "number"}, "description": "FIR 抽头"},
-                "n": {"type": "integer", "description": "测试信号长度", "default": 1024},
+                "n": {"type": "integer", "minimum": 1, "maximum": 1000000,
+                      "description": "测试信号长度", "default": 1024},
             }, "required": ["taps"]},
             handler=_fft_filter,
             category="dsp",

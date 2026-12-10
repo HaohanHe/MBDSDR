@@ -16,12 +16,19 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 _LOCALE_DIR = Path(__file__).resolve().parent / "locale"
 _ENV_VAR = "MBSDR_LANG"
 _DEFAULT_LANG = "zh"
+
+#: 语言码只允许 BCP-47 形态（字母开头，字母/数字/-/_ 分段）。
+#: 它是**路径片段**：不校验就能用 `../../etc/passwd` 读仓库外 JSON
+#: （2026-12-11 模糊实测：list_tools language 穿越到 D:\etc\passwd 后
+#: 抛 ValueError，被兜成 exception:ValueError）。
+_LANG_RE = re.compile(r"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$")
 
 _cache: Dict[str, Dict[str, str]] = {}
 
@@ -48,7 +55,10 @@ def set_language(lang: str) -> None:
 
 
 def load_catalog(lang: str) -> Dict[str, str]:
-    """加载语言目录（惰性 + 缓存）。文件缺失返回空表——回退原文。"""
+    """加载语言目录（惰性 + 缓存）。文件缺失/码非法返回空表——回退原文。"""
+    if not lang or not _LANG_RE.match(str(lang)):
+        # 非法语言码不拼路径：它可能是模型/配置传进来的路径穿越串。
+        return {}
     if lang in _cache:
         return _cache[lang]
     path = _LOCALE_DIR / f"{lang}.json"

@@ -2129,12 +2129,13 @@ def register_sdr_tools(agent):
             "type": "object",
             "properties": {
                 "iq_data": {"type": "array", "items": {"type": "number"},
-                            "description": "可选：显式传入 IQ；不传则读当前 SDR 实时流"},
+                            "minItems": 2 * _MIN_TOOL_IQ_SAMPLES,
+                            "description": "可选：显式传入 IQ（实数列表按 I/Q 交替，或复数列表）；不传则读当前 SDR 实时流"},
                 "sample_rate": {"type": "number", "description": "采样率 Hz，默认 1e6"},
             },
             "required": [],
         },
-        handler=lambda args: ToolResult(success=True, content=_signal_identify_modulation(args, agent)),
+        handler=lambda args: _signal_identify_modulation(args, agent),
         category="sdr_analysis",
     )
 
@@ -2145,13 +2146,14 @@ def register_sdr_tools(agent):
             "type": "object",
             "properties": {
                 "iq_data": {"type": "array", "items": {"type": "number"},
-                            "description": "可选：显式传入 IQ；不传则读当前 SDR 实时流"},
+                            "minItems": 2 * _MIN_TOOL_IQ_SAMPLES,
+                            "description": "可选：显式传入 IQ（实数列表按 I/Q 交替，或复数列表）；不传则读当前 SDR 实时流"},
                 "center_freq_hz": {"type": "number", "description": "中心频率 Hz，默认 100e6"},
                 "sample_rate": {"type": "number", "description": "采样率 Hz，默认 2.4e6"},
             },
             "required": [],
         },
-        handler=lambda args: ToolResult(success=True, content=_signal_extract_features(args, agent)),
+        handler=lambda args: _signal_extract_features(args, agent),
         category="sdr_analysis",
     )
 
@@ -3071,7 +3073,13 @@ def register_sdr_tools(agent):
         parameters={
             "type": "object",
             "properties": {
-                "n_observations": {"type": "number", "description": "观测点数，默认100", "default": 100},
+                # 观测点数进 np.arange/true_states[0]：0 或负数会让 EKF 拿空
+                # 数组（IndexError），1e12 会直接把内存吃光。上限按「10s 间隔
+                # 下远超任何演示时长」定，不是能力上限。
+                "n_observations": {"type": "integer", "minimum": 2,
+                                   "maximum": 100000,
+                                   "description": "观测点数（≥2，默认100）",
+                                   "default": 100},
                 "noise_std_mm_s": {"type": "number", "description": "多普勒噪声标准差（mm/s），默认1.0", "default": 1.0},
             },
             "required": [],
@@ -7737,6 +7745,9 @@ def _lro_od_demo(args):
     from mbdsdr_ai.meteor_sat import LROOrbit, doppler_shift, ekf_orbit_determination, MOON_RADIUS
 
     n_obs = int(args.get('n_observations', 100))
+    if n_obs < 2:
+        # 直调（绕过 schema）也守住：空观测数组会让 true_states[0] 抛 IndexError
+        return "错误: n_observations 至少为 2（EKF 需要至少两个观测点）"
     noise_std = args.get('noise_std_mm_s', 1.0)
 
     # 生成模拟观测数据
@@ -8310,23 +8321,64 @@ def _current_iq_samples(agent, n: int):
         return None
 
 
+#: 显式 IQ 入参的可信下限（复数样本数）。更少的点算不出频域带宽/相位统计，
+#: 与其给出一份看似正常的报告，不如结构化拒绝并说明合法形态。
+_MIN_TOOL_IQ_SAMPLES = 8
+
+
+def _resolve_tool_iq(args, key, agent, device_n):
+    """工具入参 IQ → ``(iq, source, reject)``，三者恰有一个非 None。
+
+    与 ``_coerce_iq`` 的差别只在「显式传了但不可用」这一支：旧实现直接把
+    ``len(iq)==0`` 的空数组喂给 FFT（ValueError），把复数送进 ``rfft``
+    （TypeError），或者静默回退到设备/演示数据——用户传错样本却看到一份
+    "分析成功"的报告。这里改为结构化拒绝，``next_step`` 说明合法形态。
+    """
+    raw = args.get(key)
+    if raw is not None:
+        iq = _coerce_iq(raw)
+        got = 0 if iq is None else len(iq)
+        if got < _MIN_TOOL_IQ_SAMPLES:
+            return None, None, ToolResult(
+                success=False,
+                content=(f"错误: 参数 {key} 只解析出 {got} 个复数样本，少于可信下限 "
+                         f"{_MIN_TOOL_IQ_SAMPLES}。实数列表按 I/Q 交替"
+                         f"（[I1,Q1,I2,Q2,...]），至少需要 "
+                         f"{2 * _MIN_TOOL_IQ_SAMPLES} 项；不传该参数则读取当前 "
+                         f"SDR 实时 IQ。"),
+                error="param_out_of_range",
+                error_code="param_out_of_range",
+                data={"param": key, "samples": got,
+                      "min_samples": _MIN_TOOL_IQ_SAMPLES},
+                next_step=(f"传入 ≥{2 * _MIN_TOOL_IQ_SAMPLES} 项实数交替 I/Q，"
+                           f"或省略 {key} 让工具读设备实时流"),
+            )
+        return iq, "显式传入 IQ", None
+    iq = _current_iq_samples(agent, device_n)
+    if iq is not None:
+        iq = np.asarray(iq, dtype=np.complex128)
+        if len(iq) >= _MIN_TOOL_IQ_SAMPLES:
+            return iq, "设备实时采集", None
+    return None, None, None
+
+
 def _signal_identify_modulation(args, agent=None):
-    """自动调制方式识别：优先用当前 SDR IQ 流，无硬件时回退合成并标注。"""
+    """自动调制方式识别：优先显式/实时 IQ，无硬件时回退合成并标注。"""
     from mbdsdr_ai.signal_analysis import identify_modulation
 
-    # 优先用当前 SDR IQ 流
-    iq = args.get("iq_data")
+    iq, source, reject = _resolve_tool_iq(args, "iq_data", agent, 1000)
+    if reject is not None:
+        return reject
     note = ""
-    if iq is None:
-        iq = _current_iq_samples(agent, 1000)
     if iq is None:
         t = np.linspace(0, 1, 1000)
         iq = np.exp(1j * 2 * np.pi * 1000 * t + 1j * np.random.randn(len(t)) * 0.1)
+        source = "演示数据（非真实观测）"
         note = "（演示数据，非真实观测：无实时 IQ，以下识别结果基于合成 FM 信号）"
 
-    result = identify_modulation(np.asarray(iq), sample_rate=args.get("sample_rate", 1e6))
+    result = identify_modulation(iq, sample_rate=args.get("sample_rate", 1e6))
 
-    lines = ["=== 调制方式识别 ==="]
+    lines = ["=== 调制方式识别 ===", f"数据来源: {source}，N={len(iq)}"]
     if note:
         lines.append(note)
     lines.append("")
@@ -8337,34 +8389,35 @@ def _signal_identify_modulation(args, agent=None):
     for k, v in result['features'].items():
         lines.append(f"  {k}: {v:.4f}")
 
-    return '\n'.join(lines)
+    return ToolResult(success=True, content='\n'.join(lines))
 
 
 def _signal_extract_features(args, agent=None):
-    """提取频谱特征：优先用真 IQ 流算 FFT，无硬件时回退合成并标注。"""
+    """提取频谱特征：优先显式/实时 IQ 算 FFT，无硬件时回退合成并标注。"""
     from mbdsdr_ai.signal_analysis import extract_spectrum_features
 
+    iq, source, reject = _resolve_tool_iq(args, "iq_data", agent, 1024)
+    if reject is not None:
+        return reject
     note = ""
-    iq = args.get("iq_data")
     if iq is None:
-        iq = _current_iq_samples(agent, 1024)
-    if iq is not None:
-        iq = np.asarray(iq, dtype=np.complex128)
-        win = np.hanning(len(iq))
-        spec = np.abs(np.fft.rfft(iq * win))
-        center = args.get("center_freq_hz", 100e6)
-        sr = args.get("sample_rate", 2.4e6)
-        freqs = center + np.fft.rfftfreq(len(iq), 1/sr) - sr/2
-        spectrum = 20 * np.log10(spec + 1e-9)
-    else:
         freqs = np.linspace(100e6, 101e6, 1024)
         spectrum = np.random.randn(1024) * 3 + 40
         spectrum[500:520] += 30
+        source = "演示数据（非真实观测）"
         note = "（演示数据，非真实观测：无实时 IQ，以下特征基于合成频谱）"
+    else:
+        # 复 IQ 必须走 fft：rfft 只接受实数，旧实现对 complex128 直接抛
+        # TypeError（模糊账本 HANDLED），显式传 IQ 这条路径从未真正可用。
+        center = float(args.get("center_freq_hz", 100e6))
+        sr = float(args.get("sample_rate", 2.4e6))
+        spec = np.abs(np.fft.fftshift(np.fft.fft(iq * np.hanning(len(iq)))))
+        freqs = center + np.fft.fftshift(np.fft.fftfreq(len(iq), 1.0 / sr))
+        spectrum = 20 * np.log10(spec + 1e-12)
 
     features = extract_spectrum_features(spectrum, freqs)
 
-    lines = ["=== 频谱特征提取 ==="]
+    lines = ["=== 频谱特征提取 ===", f"数据来源: {source}，N={len(freqs)}"]
     if note:
         lines.append(note)
     lines.append("")
@@ -8375,7 +8428,7 @@ def _signal_extract_features(args, agent=None):
     lines.append(f"峰均比: {features['papr_db']:.1f} dB")
     lines.append(f"动态范围: {features['dynamic_range_db']:.1f} dB")
 
-    return '\n'.join(lines)
+    return ToolResult(success=True, content='\n'.join(lines))
 
 
 def _signal_detect_interference(mgr, spec, args):

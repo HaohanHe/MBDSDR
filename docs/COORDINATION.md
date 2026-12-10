@@ -162,7 +162,7 @@ harness），要求"深度调研学习完，再根据它看我们 agent 有什�
 翻车"的硬机制，逐条对照我们的 agent 层。完整报告
 `docs/learn/agent-harness-gap-audit.md`。
 
-- **P0（已修）模型对话通道没有写入门**：`tool_registry.call()` 全段不看 — `da7eebee` — `mbdsdr_ai/tool_registry.py:549` — `MODEL_HARD_GATE_PATTERNS`（基准 `18d1a06b`）
+- **P0（已修）模型对话通道没有写入门**：`tool_registry.call()` 全段不看 — `da7eebee` — `mbdsdr_ai/tool_registry.py:554` — `MODEL_HARD_GATE_PATTERNS`（基准 `18d1a06b`）
   write 标记；`WRITE_TOOL_NAME_PATTERNS` 列了几十个写/发射工具，全仓
   `resolve_write_authorization` 只有 6 处。结果：同一工具走 MCP 通道会被
   拦，走 `agent.chat()` 直接执行——`radio_ptt` / `radio_send_cw` 裸奔。
@@ -3627,6 +3627,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据重定位线/7b2c（按 evidence-standard §7.7 重定位 67 条四元组（改坐标+补基准）） | 2026-12-11 01:13 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/81490f3e（修正 MODEL_HARD_GATE_PATTERNS 引用行号 539→542，改行需占档） | 2026-12-11 03:51 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（修正 MODEL_HARD_GATE_PATTERNS 引用行号 542→549，改行需占档） | 2026-12-11 06:15 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（修正 MODEL_HARD_GATE_PATTERNS 引用行号 549→554（tool_registry 新增 _HOST_RE 后位移；改行需占档）） | 2026-12-11 06:46 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

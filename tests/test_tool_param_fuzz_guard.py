@@ -213,6 +213,312 @@ def test_kiss_and_ax25_integer_params_are_bounded_and_coerced():
         assert res.error == "param_out_of_range", (bad, res.error)
 
 
+def test_signal_features_compute_real_spectrum_from_explicit_iq():
+    """显式 iq_data 必须真算频谱，且频率轴取向正确。
+
+    2026-12-11 定向模糊实测：`np.asarray(iq, complex128)` 之后调 `rfft`
+    必抛 `TypeError: ufunc 'rfft_n_odd' not supported`，空/单点数组抛
+    ValueError——显式传 IQ 这条路径从来没成功过，而 handler 恒 `success=True`。
+    这里用 +125 kHz 单音钉住修复后的 fftshift(fft) 取向：峰值应落在
+    100.125 MHz 而不是镜像的 99.875 MHz。
+    """
+    import numpy as np
+    import types as _types
+
+    from mbdsdr_ai import sdr_tools
+
+    agent = _types.SimpleNamespace(tool_registry=ToolRegistry())
+    sdr_tools.register_sdr_tools(agent)
+    reg = agent.tool_registry
+
+    n, fs = 2048, 1e6
+    iq = np.exp(2j * np.pi * (fs / 8) * np.arange(n) / fs)
+    interleaved = np.empty(2 * n)
+    interleaved[0::2] = iq.real
+    interleaved[1::2] = iq.imag
+
+    res = reg.call("signal_extract_features", {
+        "iq_data": interleaved.tolist(),
+        "center_freq_hz": 100e6, "sample_rate": fs})
+    assert res.success is True, res.content
+    assert "显式传入 IQ" in res.content
+    peak = float(res.content.split("中心频率: ")[1].split(" MHz")[0])
+    assert abs(peak - 100.125) < 0.001, res.content
+
+    # 调制识别同源：显式 IQ 不再抛异常
+    res2 = reg.call("signal_identify_modulation",
+                    {"iq_data": interleaved.tolist(), "sample_rate": fs})
+    assert res2.success is True, res2.content
+    assert "显式传入 IQ" in res2.content
+
+
+def test_signal_features_reject_unusable_explicit_iq_instead_of_demo_fallback():
+    """显式传了 IQ 但不可用 → 结构化拒绝，不得静默回退演示/设备数据。"""
+    import types as _types
+
+    from mbdsdr_ai import sdr_tools
+
+    agent = _types.SimpleNamespace(tool_registry=ToolRegistry())
+    sdr_tools.register_sdr_tools(agent)
+    reg = agent.tool_registry
+
+    for bad in ([], [0.5], [0.5] * 4):
+        res = reg.call("signal_extract_features", {"iq_data": bad})
+        assert res.success is False, (bad, res.content)
+        # 共享校验层（minItems）先拦：码在 error 字段，与 spp_locate 同口径
+        assert res.error == "param_out_of_range", (bad, res.error)
+        assert "未执行" in res.content
+        assert "数据来源" not in res.content
+
+    # handler 直调（绕过 schema）也必须守住，不能靠 schema 单点兜底
+    direct = sdr_tools._signal_extract_features({"iq_data": [0.5] * 4})
+    assert direct.success is False
+    assert direct.error_code == "param_out_of_range"
+    assert direct.data["samples"] == 2
+    assert direct.data["min_samples"] == sdr_tools._MIN_TOOL_IQ_SAMPLES
+
+
+def test_iq_manifest_audit_unreadable_path_is_structured(tmp_path):
+    """读不了清单（二进制 / 超长路径 / NUL / 空串）不得逃逸成 `exception:<类型>`。
+
+    2026-12-11 定向模糊实测 3 条 HANDLED：UnicodeDecodeError（路径指向二进制）
+    与 ValueError（Windows 超长路径、嵌入 NUL）。机器人只看到"工具异常"，
+    拿不到"路径太长 / 不是文本 / 必须给路径"这类可操作理由。
+    """
+    import types as _types
+
+    from mbdsdr_ai.iq_tools import register_iq_tools
+
+    agent = _types.SimpleNamespace(tool_registry=ToolRegistry())
+    register_iq_tools(agent)
+    reg = agent.tool_registry
+
+    binary = tmp_path / "manifest.jsonl"
+    binary.write_bytes(b"\xbd\xbd\xbd\xbd")
+    for bad in (str(binary), "A" * 5000, "abc\x00def"):
+        res = reg.call("iq_manifest_audit", {"path": bad})
+        assert res.success is False, (bad[:20], res.content)
+        assert not res.error.startswith("exception"), (bad[:20], res.error)
+        assert res.error_code in ("unreadable", "bad_path", "file_missing"), (
+            bad[:20], res.error_code)
+
+    empty = reg.call("iq_manifest_audit", {"path": ""})
+    assert empty.success is False
+    assert empty.error_code == "missing"
+    assert "清单" in empty.content
+
+
+def test_code_read_file_failures_are_structured(tmp_path):
+    """越界 / 不存在 / 非法路径必须回结构化失败码，不是 `exception:<类型>`。"""
+    import types as _types
+
+    from mbdsdr_ai.agent import MBDSDRAgent
+    from mbdsdr_ai.code_editor import CodeEditor
+
+    (tmp_path / "hello.py").write_text("print('hi')\n", encoding="utf-8")
+    agent = _types.SimpleNamespace(
+        tool_registry=ToolRegistry(),
+        code_editor=CodeEditor(project_root=str(tmp_path),
+                               backup_dir=str(tmp_path / "bak"),
+                               git_enabled=False))
+    MBDSDRAgent._register_code_editor_tools(agent)
+    reg = agent.tool_registry
+
+    ok = reg.call("code_read_file", {"file_path": "hello.py"})
+    assert ok.success is True, ok.content
+    assert "print('hi')" in ok.content
+
+    for bad in ("../../../../etc/passwd", "A" * 5000, "abc\x00def"):
+        res = reg.call("code_read_file", {"file_path": bad})
+        assert res.success is False, (bad[:20], res.content)
+        assert not res.error.startswith("exception"), (bad[:20], res.error)
+        assert res.error_code in ("forbidden", "file_missing", "bad_path"), (
+            bad[:20], res.error_code)
+
+
+# ── 1b. 全量模糊（2026-12-11）暴露的 handler 边界缺陷 ──────────────
+@pytest.fixture(scope="module")
+def full_agent():
+    """完整 Agent（工具面齐全）：handler 边界缺陷要在真实注册态上验。"""
+    from mbdsdr_ai import model_manager as _mm
+    from mbdsdr_ai.agent import MBDSDRAgent
+    from mbdsdr_ai.config import AgentConfig
+
+    original = _mm.ModelManager.fetch_models
+    _mm.ModelManager.fetch_models = lambda self, *a, **k: None
+    try:
+        return MBDSDRAgent(AgentConfig(api_key="sk-test", model="test-model"))
+    finally:
+        _mm.ModelManager.fetch_models = original
+
+
+def test_extra_unknown_keys_do_not_crash_stateful_handlers(full_agent):
+    """多余键必须被忽略，不能 `**args` 直灌内部 API 抛 TypeError。
+
+    2026-12-11 全量模糊实测 6 个工具：memory_write/search、scheduler_add、
+    evolution_propose、pose_update_imu/gps 把 args 原样展开，`__fuzz_unknown_key__`
+    直接变成 `TypeError: ... got an unexpected keyword argument`。
+    """
+    reg = full_agent.tool_registry
+    extra = {"__fuzz_unknown_key__": {"nested": [1, 2, 3]},
+             "unknown_scalar": "whatever"}
+    cases = {
+        "memory_write": {"content": "fuzz-probe"},
+        "memory_search": {"query": "fuzz-probe"},
+        "scheduler_add": {"name": "fuzz-probe", "task_type": "tool",
+                          "target": "list_tools"},
+        "evolution_propose": {"target_type": "tool_description",
+                              "target_name": "ft8_encode",
+                              "description": "probe", "proposed_change": "probe"},
+        "pose_update_imu": {"accel_x": 1.0, "accel_y": 1.0, "accel_z": 1.0,
+                            "gyro_x": 1.0, "gyro_y": 1.0, "gyro_z": 1.0},
+        "pose_update_gps": {"latitude": 10.0, "longitude": 20.0},
+    }
+    for name, args in cases.items():
+        res = reg.call(name, dict(args, **extra))
+        assert res.success is True, (name, res.content)
+        assert not str(res.error).startswith("exception"), (name, res.error)
+
+
+def test_workflow_record_double_start_is_structured(full_agent):
+    """「已有录制进行中」是状态冲突，必须回结构化失败而非抛 RuntimeError。"""
+    reg = full_agent.tool_registry
+    first = reg.call("workflow_record_start", {"name": "probe"})
+    assert first.success is True, first.content
+    try:
+        second = reg.call("workflow_record_start", {"name": "probe-2"})
+        assert second.success is False
+        assert second.error == "session_active", second.error
+        assert "workflow_record_stop" in second.content
+    finally:
+        reg.call("workflow_record_stop", {})
+
+
+def test_observation_export_null_path_is_structured(full_agent):
+    """导出路径含 NUL 时 open() 抛 ValueError，必须是结构化失败。"""
+    res = full_agent.tool_registry.call("observation_export", {
+        "observation_id": "probe", "path": "abc\x00def", "format": "json",
+        "evidence": "self_test", "products": ["probe.meta"]})
+    assert res.success is False
+    assert res.error in ("bad_path", "write_failed"), res.error
+    assert not str(res.error).startswith("exception")
+
+
+def test_ntrip_connect_rejects_bad_host_before_socket():
+    """非 ASCII/带路径的主机名不得进 getaddrinfo（idna 会抛 UnicodeEncodeError）。"""
+    import types as _types
+
+    from mbdsdr_ai import tool_registry as tr
+
+    reg = ToolRegistry()
+    # ntrip_connect 由 Agent 的 GNSS 注册方法挂上；这里直接调注册方法
+    # 需要 agent_ref，故退回最小替身：只取该方法注册的工具。
+    for method in ("register_rtklib_tools", "register_gnss_tools"):
+        fn = getattr(reg, method, None)
+        if fn is not None:
+            try:
+                fn()
+            except TypeError:
+                continue
+            if "ntrip_connect" in reg.tools:
+                break
+    if "ntrip_connect" not in reg.tools:
+        pytest.skip("当前注册入口未暴露 ntrip_connect")
+    for bad in ("../../../../etc/passwd", "abc\x00\x01\x1b\u202e汉🙂",
+                "A" * 2000):
+        res = reg.call("ntrip_connect", {"host": bad, "mountpoint": "test"})
+        assert res.success is False, (bad[:20], res.content)
+        assert res.error == "bad_param", (bad[:20], res.error)
+
+
+def test_i18n_language_code_cannot_traverse_paths(full_agent):
+    """language 是路径片段：非法码必须回退原文，不能读仓库外 JSON。"""
+    from mbdsdr_ai.i18n import load_catalog
+
+    assert load_catalog("../../../../etc/passwd") == {}
+    assert load_catalog("abc\x00def") == {}
+    assert load_catalog("en") is not None  # 正常码仍可加载
+
+    res = full_agent.tool_registry.call(
+        "list_tools", {"language": "../../../../etc/passwd"})
+    assert res.success is True, res.content
+    assert res.data["tools"]
+
+
+def test_rds_pi_must_be_hex(full_agent):
+    reg = full_agent.tool_registry
+    for bad in ("../../../../etc/passwd", "abc\x00def", "ZZZZ", "10000"):
+        res = reg.call("rds_extract_ps_rt", {"pi": bad})
+        assert res.success is False, (bad, res.content)
+        assert res.error == "bad_hex", (bad, res.error)
+    ok = reg.call("rds_extract_ps_rt", {"pi": "DDEE"})
+    assert ok.success is True, ok.content
+
+
+def test_count_and_dimension_params_declare_minimum(full_agent):
+    """0/负数是 np.arange/reshape/EKF 的空数组来源，界要写进 schema（模型可见）。"""
+    reg = full_agent.tool_registry
+
+    def props(name):
+        return (reg.tools[name]["definition"]["function"]["parameters"]
+                ["properties"])
+
+    assert props("lro_od_demo")["n_observations"]["minimum"] >= 2
+    assert props("fy3_hrpt_decode")["img_width"]["minimum"] >= 1
+    assert props("fft_filter")["n"]["minimum"] >= 1
+    assert props("downchannelize")["baseband_sr"]["minimum"] >= 1
+    assert props("downchannelize")["channel_sr"]["minimum"] >= 1
+
+    for name, args in (
+            ("lro_od_demo", {"n_observations": -12345.0}),
+            ("fy3_hrpt_decode", {"soft_bits": [0.5] * 8, "img_width": -12345}),
+            ("fft_filter", {"taps": [0.5] * 4, "n": -12345}),
+            ("downchannelize", {"baseband_sr": -12345, "channel_sr": 1})):
+        res = reg.call(name, args)
+        assert res.success is False, (name, res.content)
+        assert res.error == "param_out_of_range", (name, res.error)
+
+
+def test_sky_dso_lookup_empty_args_returns_failure_envelope(full_agent):
+    """空入参是参数缺失，不是内部错误。"""
+    res = full_agent.tool_registry.call("sky_dso_lookup", {})
+    assert res.success is False
+    assert res.error == "bad_param", res.error
+    assert "name" in res.content
+
+
+def test_lrpt_viterbi_vectorized_is_bit_exact_and_bounded():
+    """向量化 ACS 必须与编码器往返一致（BER=0），且不能再出现 30s 级吞吐。
+
+    2026-12-11 全量模糊：`lrpt_decode_full` 给 5 万符号耗时 30.3s（SLOW）。
+    旧实现逐状态做 np.array 小分配；向量化后同样的输入 0.6s，逐位相同。
+    """
+    import time
+
+    import numpy as np
+
+    from mbdsdr_ai import satdump_adapter as SA
+
+    n = 20000
+    rng = np.random.default_rng(11)
+    info = rng.integers(0, 2, n)
+    g1, g2 = SA.LRPT_VITERBI_POLYS
+    state = 0
+    enc = np.empty(2 * (n + 6), dtype=float)
+    for i, bit in enumerate(np.concatenate([info, np.zeros(6, dtype=int)])):
+        reg = (state << 1) | int(bit)
+        enc[2 * i] = 1.0 if bin(reg & g1).count("1") % 2 else -1.0
+        enc[2 * i + 1] = 1.0 if bin(reg & g2).count("1") % 2 else -1.0
+        state = (state >> 1) | (int(bit) << 5)
+
+    t0 = time.time()
+    bits = SA.LRPTDecoder().viterbi_decode(enc)
+    elapsed = time.time() - t0
+    assert np.array_equal(bits[:n], info)
+    # 旧实现 2 万符号约 10s；6s 阈值给向量化实现留足机器噪声余量
+    assert elapsed < 6.0, f"{elapsed:.1f}s"
+
+
 def test_valid_numeric_args_still_pass():
     schema = {"type": "object", "properties": {
         "frequency_hz": {"type": "number"},
@@ -580,6 +886,34 @@ def test_fuzz_harness_rejects_unknown_only_names():
         assert exc.value.names == ["typo_tool"]
     finally:
         mod._build_agent = orig
+
+
+def test_fuzz_render_escapes_control_bytes_in_evidence():
+    """账本明细不得把回显原文里的 NUL/换行/竖线原样写进 markdown。
+
+    2026-12-11 实测：`unicode_control` 用例回显了带 NUL 的路径，
+    `--render` 落盘后 `docs/tool-param-fuzz.md` 被 grep 当成二进制文件
+    （"binary file matches"），整份证据账不可检索。
+    """
+    import importlib.util
+
+    path = os.path.join(_ROOT, "scripts", "tool_param_fuzz.py")
+    spec = importlib.util.spec_from_file_location("tool_param_fuzz_render", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    rec = {"tool": "probe_tool", "case": "unicode_control", "class": mod.HANDLED,
+           "detail": "路径 abc\x00\x01\x1b\u202e汉\n第二行 | 竖线", "note": "",
+           "must_reject": False, "stress": False, "input_size": 0,
+           "mem_rss_peak_mb": 0.0, "mem_commit_peak_mb": 0.0,
+           "mem_growth_mb": 0.0, "latency_s": 0.0, "args": "", "snippet": ""}
+    md, counts = mod.render_md([rec])
+    assert counts[mod.HANDLED] == 1
+    assert "\x00" not in md and "\u202e" not in md
+    assert "\\x00" in md and "\\n" in md and "\\|" in md
+    # 单行表格：非通过项逐项那一行不能被换行截断
+    row = next(l for l in md.splitlines() if "`probe_tool`" in l)
+    assert "第二行" in row
 
 
 def test_fuzz_memory_cap_aborts_case():

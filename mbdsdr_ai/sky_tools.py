@@ -1542,7 +1542,10 @@ def register_sky_tools(agent) -> None:
                              f"{len(objects)} 条），没有不等于天上没有"),
                 }
         else:
-            raise ValueError("请给 name（名称/编号）或 az_deg + alt_deg（天区）")
+            # 空入参是**参数缺失**，不是内部错误：回失败信封，别抛异常
+            # （2026-12-11 模糊实测：empty_args 被兜成 exception:ValueError）。
+            return _failure("bad_param",
+                            "请给 name（名称/编号）或 az_deg + alt_deg（天区）")
 
         listed = []
         for o in hits[:12]:
