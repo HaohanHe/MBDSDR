@@ -415,7 +415,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | X1 参考项目 TX 能力 | `sdrpp/sink_modules/` 无发射；`gqrx`/`onair`/`satdump` 检索 `transmit/ptt/interlock` 无命中 | — | **不适用**（无对照可抄） |
 | X2 人工确认→一次性 token→审计 | 无参考实现 | `440424b9` — `mbdsdr_ai/tx_guard.py:520` — `ttl_s`（基准 `440424b9`）；实现位置：`mbdsdr_ai/tx_guard.py:543-597`（`arm`）、`:599-620`（`revoke`）、`:622`（`authorize`）、`:441-484`（审计）；`mbdsdr_ai/hal.py:721-741`、`:765-779` 先 `authorize` 再 `write_tx` | **照做**（自研，已落地；无许可涉入） |
 | X3 能力声明 | `satdump/dev.h`（30-36）（静态 `MODE_SINGLE_TX`） | `1869648b` — `mbdsdr_ai/hal.py:461` — `supports_tx`（基准 `1869648b`）；实现位置：`mbdsdr_ai/hal.py:139-141`（`supports_tx()` + `tx_capability()["verified"]`）；行为：运行时验证后才置位 | **改良后做**（已落地）：运行时验证后才置位，不把声明当能力 |
-| X4 执行器安全 | `gtk-rot-ctrl.c:787-817`；`rotcl_handler.h:16` + `.cpp:105-136` | 未接线：`gimbal.py:79-82` 声明、`:181`/`:225`/`:328` 硬编码 0–90 | **改良后做（同 T3/T4 旋转器线）** |
+| X4 执行器安全 | `gtk-rot-ctrl.c:787-817`；`rotcl_handler.h:16` + `.cpp:105-136` | 已接线：机械限位走 `resolve_gimbal_target()` + `set_limits()` 严格校验（§11 T3）；连续 3 条损坏应答闭锁 + `reset_fault()` 显式恢复（§11 T4）；`RotctldClient.set_position` 另保留 el 0–90 协议级兜底 | **改良后做（已落地）**：限位与失败关闭都在，缺的是真机/模拟旋转器上的运行验收 |
 | X5 发射波形模拟器 | `wspr_audio/refsrc/wsprsim.c`（离线生成，无硬件门） | — | **明确不做**：模拟器不是安全机制，不能把「能生成波形」当「可安全发射」 |
 
 ### 17.2 五项重点补充核验（不计入 53 条）
