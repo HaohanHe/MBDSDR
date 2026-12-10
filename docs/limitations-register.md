@@ -526,7 +526,7 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 
 | 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 |
 | --- | --- | --- | --- | --- |
-| L48 | **频谱面板比基线矮 12px：320×228 vs 320×240，宽高比 1.4035 vs 1.3333** | 可发现性线：`pytest tests/test_ui_layout_locks.py -k "1000x600 or 1600x900"` 与整文件顺序跑均复现；断言原文 `AssertionError: spectrum 几何漂移: 当前 320x228 基线 320x240（Δw=+0 Δh=-12，像素容差 ±2px；宽高比 1.4035 vs 1.3333 Δ=+0.0702，比例容差 ±0.0194）`；同尺寸的 `adsb_empty` / `freq_readout` 均通过 | **未修**：既有布局问题，2026-11-05 UI 冻结期（等 index.html / Figma 基准对照）不修，基准图不动 | `pytest tests/test_ui_layout_locks.py -k spectrum`；修好后应回到 320×240，不得靠改 `tests/baselines/` 掩盖 |
+| L48 | **频谱面板比基线矮 14px：320×347 vs 320×361，宽高比 0.9222 vs 0.8864** | 可发现性线；2026-12-11 复核：`QT_QPA_PLATFORM=windows python -m pytest tests/test_ui_layout_locks.py -k "panel_screenshot and spectrum and 1000x600"` 复现，断言原文 `AssertionError: spectrum 几何漂移: 当前 320x347 基线 320x361（Δw=+0 Δh=-14，像素容差 ±2px；宽高比 0.9222 vs 0.8864 Δ=+0.0358，比例容差 ±0.0105）`；同尺寸的 `adsb_empty` / `freq_readout` 均通过。**offscreen 下不会复现也不会通过**：虚拟屏可用宽 800px，四个尺寸档全被 `skip`（缺屏幕，不是绿）。该用例复用模块级窗口，几何依赖同尺寸组内前序用例留下的状态（左栏此时约 320 宽，单独起窗是 389），复现要按同组顺序跑，不能只起一个空窗口对 | **未修**（旧记录 228/240 已过期，今测为 347/361）：既有布局漂移，跨 2026-11-11 基线后一个月累积；不靠改 `tests/baselines/` 掩盖，交 UI 布局线定位左栏「横幅/谱面」高度分配 | 复跑同上（必须 windows 平台插件，offscreen 会 skip）；修好后应回到 320×361，不得靠改 `tests/baselines/` 掩盖 |
 
 ## 附 M：采样率 0.250 MS/s 证据分级与真机验证（2026-11-05，参数治理线追加）
 
