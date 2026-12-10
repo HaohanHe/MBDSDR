@@ -41,6 +41,19 @@
   `flutter build apk --profile` 也可出包（`app-profile.apk` 74.8 MB）。
   仅有两条工具链前瞻告警（AGP 9.1.1 将不再支持，建议 ≥9.3.1；Kotlin 2.4.10 建议 ≥2.4.20），
   不影响本次出包，未擅自升级（升级需单独回归）。
+- **release 出包（2026-12-10 首次跑通）**：`flutter build apk --release` 成功，
+  产物 `build/app/outputs/flutter-apk/app-release.apk`（56.1 MB；未配
+  `key.properties` 时按既有策略回退 debug 签名，只用于本机试装）。
+  两个 release-only 坑已修：
+  ① `gradle.properties` 原 `-Xmx8G + 4G metaspace` 在 16 GB 笔记本上让 R8
+  原生 OOM（hs_err `Chunk::new`，C2 CompilerThread），改为
+  `-Xmx4G + 1G metaspace + 384m code cache`；
+  ② 通知小图标 `ic_stat_pass` 只在 Dart 里以字符串引用，release 资源压缩会把
+  它删掉（`aapt2 dump resources` 实测缺失），用 `res/raw/keep.xml` 的
+  `tools:keep` 显式保留，重建后资源表可见 `drawable/ic_stat_pass`。
+  `aapt2 dump xmltree` 同时确认 release APK manifest 含
+  `POST_NOTIFICATIONS`、`RECEIVE_BOOT_COMPLETED` 与两个通知 receiver；
+  真机安装/授权/弹窗仍未验证。
 - **模拟器安装与运行（2026-11-22 首次验证）**：AVD `mbdsdr35`（Android 15 / API 35，
   `google_apis;x86_64`，720×1280，4 GB RAM，`-gpu swiftshader_indirect -no-window`）
   上 `adb install -r app-debug.apk` → **Success**；`am start -W -n mbdsdr.app/.MainActivity`
