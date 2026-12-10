@@ -176,10 +176,14 @@ int main() {
         check(!std::isnan(d0) && d0 >= 0.0 && d0 < 1.0,
               "distanceKm finite (~0) when station == aircraft");
 
-        t.setStation(10.0, 21.4);                           // ~1 deg east
+        // 1° 经度在纬 10° 上约 111.32 * cos(10°) ≈ 109.7 km（haversine）。
+        // 原写法 21.4 差了 1.4°，实际 ~153 km，与「~1 deg」注释和 50–120 期望
+        // 都不符——是断言自己算错，不是 distanceKm 的公式错（见
+        // `cpp/src/ui/aircraft_tracker.cpp` 的标准 haversine）。
+        t.setStation(10.0, 21.0);                           // 恰好 1° 东
         double d = t.distanceKm("444444");
-        check(!std::isnan(d) && d > 50.0 && d < 120.0,
-              "distanceKm ~85 km sanity at ~1 deg longitude");
+        check(!std::isnan(d) && d > 100.0 && d < 120.0,
+              "distanceKm ~110 km sanity at 1 deg longitude / lat 10");
 
         check(std::isnan(t.distanceKm("ZZZZZZ")),
               "distanceKm NaN for unknown ICAO");
