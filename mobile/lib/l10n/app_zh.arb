@@ -43,6 +43,15 @@
   },
   "remoteSkyPassAlertTitle": "过境提醒",
   "remoteSkyPassDownlink": "下行 {mhz} MHz",
+  "remoteSkyPassAlertScheduled": "过境提醒已预约 {time}",
+  "@remoteSkyPassAlertScheduled": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteSkyPassAlertUnavailable": "系统提醒不可用 · 仅应用内倒计时",
   "@remoteSkyPassDownlink": {
     "placeholders": {
       "mhz": {

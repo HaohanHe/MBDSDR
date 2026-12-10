@@ -122,6 +122,9 @@ class _FakeAlerts implements PassAlertNotifier {
   final List<Map<String, Object?>> scheduled = <Map<String, Object?>>[];
   final List<int> cancelled = <int>[];
 
+  /// 模拟系统通知被拒/插件不可用：预约与即时提醒都返回 false。
+  bool available = true;
+
   @override
   Future<bool> showNextPass({
     required int id,
@@ -129,7 +132,7 @@ class _FakeAlerts implements PassAlertNotifier {
     required String body,
   }) async {
     shown.add(<String, Object?>{'id': id, 'title': title, 'body': body});
-    return true;
+    return available;
   }
 
   @override
@@ -145,7 +148,7 @@ class _FakeAlerts implements PassAlertNotifier {
       'title': title,
       'body': body,
     });
-    return true;
+    return available;
   }
 
   @override
@@ -510,11 +513,42 @@ void main() {
         closeTo(nowSec + 3600 - 1800, 2));
     expect(alerts.scheduled.single['body']! as String, contains('ISS'));
     expect(alerts.scheduled.single['body']! as String, contains('30'));
+    // 页面如实告诉用户提醒已预约，而不是悄悄排完不吭声。
+    expect(find.textContaining('过境提醒已预约'), findsOneWidget);
 
     // 重复刷新同一颗星不得重复预约。
     await tester.tap(find.byIcon(Icons.refresh));
     await tester.pumpAndSettle();
     expect(alerts.scheduled.length, 1);
+    expect(find.textContaining('过境提醒已预约'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('unavailable system alerts are surfaced honestly', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec + 3600,
+          'set_unix': nowSec + 3900,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    final _FakeAlerts alerts = _FakeAlerts()..available = false;
+    await tester.pumpWidget(
+        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+    await tester.pumpAndSettle();
+    expect(alerts.scheduled.length, 1);
+    expect(find.text('系统提醒不可用 · 仅应用内倒计时'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

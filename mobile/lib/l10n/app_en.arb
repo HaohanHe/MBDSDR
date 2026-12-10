@@ -23,6 +23,8 @@
   "remoteSkyPassAlertTitle": "Pass reminder",
   "remoteSkyPassDownlink": "DL {mhz} MHz",
   "remoteSkyPassAlertBody": "{name} passes in {minutes} min",
+  "remoteSkyPassAlertScheduled": "Pass reminder scheduled for {time}",
+  "remoteSkyPassAlertUnavailable": "System reminders unavailable · in-app countdown only",
   "remoteSkyNoObjects": "No above-horizon RF targets in the current snapshot",
   "remoteSkyViewMeta": "Desktop view",
   "remoteSkyConditions": "Conditions",

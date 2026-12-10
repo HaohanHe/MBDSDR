@@ -59,6 +59,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   int? _alertedRiseUnix;
   /// 已经为哪一次过境预约了「窗口起点」系统提醒；应用关闭也由系统闹钟触发。
   int? _scheduledRiseUnix;
+  /// 系统提醒不可用时为 true（插件缺失或授权被拒），页面据此如实提示。
+  bool _alertUnavailable = false;
 
   static const int _passAlertId = 4101;
   static const Duration _passAlertWindow = Duration(minutes: 30);
@@ -116,6 +118,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _passesLoading = false;
     _alertedRiseUnix = null;
     _scheduledRiseUnix = null;
+    _alertUnavailable = false;
     unawaited(_passAlerts?.cancel(_passAlertId));
     if (widget.client != null) {
       _client = widget.client;
@@ -290,23 +293,33 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   /// 窗口还没到时预约系统闹钟（应用关闭也能触发）；过境中/空窗口/数据不可用
   /// 时清除旧提醒与预约。系统通知不可用不影响页面。
   Future<void> _syncPassAlert() async {
-    final PassAlertNotifier? alerter = _passAlerts;
-    if (alerter == null || !mounted) return;
+    if (!mounted) return;
     final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final PassAlertNotifier? alerter = _passAlerts;
     final _NextPass? pass = _parseNextPass();
     final double now =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
     if (pass == null || pass.riseUnix <= now) {
       _alertedRiseUnix = null;
       _scheduledRiseUnix = null;
-      await alerter.cancel(_passAlertId);
+      _setAlertUnavailable(false);
+      if (alerter != null) await alerter.cancel(_passAlertId);
       return;
     }
     final int riseKey = pass.riseUnix.round();
     final double remaining = pass.riseUnix - now;
+    if (alerter == null) {
+      // 通知插件缺失：不假装预约成功，也不影响应用内倒计时。
+      _scheduledRiseUnix = null;
+      _setAlertUnavailable(true);
+      return;
+    }
     if (remaining > _passAlertWindow.inSeconds) {
       _alertedRiseUnix = null;
-      if (_scheduledRiseUnix == riseKey) return;
+      if (_scheduledRiseUnix == riseKey) {
+        _setAlertUnavailable(false);
+        return;
+      }
       // 换了下一颗星/换了时间：先撤掉旧预约，再按新时刻重排。
       if (_scheduledRiseUnix != null) {
         await alerter.cancel(_passAlertId);
@@ -322,7 +335,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         title: l10n.remoteSkyPassAlertTitle,
         body: _alertBody(l10n, pass, _passAlertWindow.inMinutes),
       );
-      if (ok) _scheduledRiseUnix = riseKey;
+      if (!mounted) return;
+      if (ok) {
+        setState(() {
+          _scheduledRiseUnix = riseKey;
+          _alertUnavailable = false;
+        });
+      } else {
+        _setAlertUnavailable(true);
+      }
       return;
     }
     if (_alertedRiseUnix == riseKey) return;
@@ -332,7 +353,38 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       title: l10n.remoteSkyPassAlertTitle,
       body: _alertBody(l10n, pass, minutes),
     );
-    if (ok) _alertedRiseUnix = riseKey;
+    if (!mounted) return;
+    if (ok) {
+      _alertedRiseUnix = riseKey;
+      _setAlertUnavailable(false);
+    } else {
+      _setAlertUnavailable(true);
+    }
+  }
+
+  void _setAlertUnavailable(bool value) {
+    if (!mounted || _alertUnavailable == value) return;
+    setState(() => _alertUnavailable = value);
+  }
+
+  /// 系统提醒状态行：已预约写到点时刻；不可用如实说，不假装提醒会响。
+  String? _alertLine(AppLocalizations l10n) {
+    final _NextPass? pass = _parseNextPass();
+    if (pass == null) return null;
+    final double now =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    if (pass.riseUnix <= now) return null;
+    if (_scheduledRiseUnix == pass.riseUnix.round()) {
+      final DateTime at = DateTime.fromMillisecondsSinceEpoch(
+        ((pass.riseUnix - _passAlertWindow.inSeconds) * 1000).round(),
+        isUtc: true,
+      ).toLocal();
+      final String clock = '${at.hour.toString().padLeft(2, '0')}:'
+          '${at.minute.toString().padLeft(2, '0')}';
+      return l10n.remoteSkyPassAlertScheduled(clock);
+    }
+    if (_alertUnavailable) return l10n.remoteSkyPassAlertUnavailable;
+    return null;
   }
 
   /// 下一过境一行文本；没取过且没失败时返回 null。
@@ -411,6 +463,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final RemoteSkySnapshot? snapshot = _snapshot;
     final String? conditions = _conditionsLine(l10n);
     final String? nextPass = _passesLine(l10n);
+    final String? alertLine = _alertLine(l10n);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.remoteSkyTitle),
@@ -452,6 +505,20 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(nextPass, style: AppTokens.auxiliary),
+                    ),
+                  ),
+                if (alertLine != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        alertLine,
+                        style: _alertUnavailable
+                            ? const TextStyle(color: AppTokens.warning)
+                            : AppTokens.auxiliary,
+                      ),
                     ),
                   ),
                 if (_error != null && snapshot != null && !snapshot.stale)

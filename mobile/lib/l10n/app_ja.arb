@@ -23,6 +23,8 @@
   "remoteSkyPassAlertTitle": "パスのリマインダー",
   "remoteSkyPassDownlink": "ダウンリンク {mhz} MHz",
   "remoteSkyPassAlertBody": "{name} は {minutes} 分後にパスします",
+  "remoteSkyPassAlertScheduled": "パスのリマインダーを {time} に予約済み",
+  "remoteSkyPassAlertUnavailable": "システム通知は利用できません · アプリ内カウントダウンのみ",
   "remoteSkyNoObjects": "現在のスナップショットに地平線上の RF 目標はありません",
   "remoteSkyViewMeta": "デスクトップ視点",
   "remoteSkyConditions": "観測条件",
