@@ -119,6 +119,52 @@
       img.onerror = rej; img.src = url;
     });
   }
+
+  /* 星表贴图：仓库里没有预烘的 sky_xr.png，就按内嵌 HYG 星表现画一张
+     等距圆柱投影图（u=RA/360，v=(90-Dec)/180，与 sphere() 的 UV 一致）。
+     只是把真实星表可视化，不冒充实拍/观测。 */
+  function catalogTexture() {
+    const W = 2048, H = 1024;
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    const lg = g.createLinearGradient(0, 0, 0, H);
+    lg.addColorStop(0, "#05070f");
+    lg.addColorStop(0.5, "#0a1024");
+    lg.addColorStop(1, "#05070f");
+    g.fillStyle = lg; g.fillRect(0, 0, W, H);
+    const stars = (CAT && CAT.stars) || [];
+    for (const s of stars) {
+      const ra = s[0] / 1000, dec = s[1] / 1000, mag = s[2] / 100;
+      const x = (((ra % 360) + 360) % 360) / 360 * W;
+      const y = Math.max(0, Math.min(H - 1, (90 - dec) / 180 * H));
+      const r = Math.max(0.55, 2.6 - mag * 0.22);
+      const a = Math.max(0.22, Math.min(1, 1.15 - mag * 0.09));
+      g.fillStyle = `rgba(235,242,255,${a.toFixed(3)})`;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
+  /* 设备层贴图缺失时给全透明图：这一层本来只是可选叠加，不能因为它
+     拖垮整个沉浸会话。 */
+  function blankTexture() {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA,
+      gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return t;
+  }
   function draw(m, model, tex, alpha, proj, view) {
     gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, m.pb); gl.enableVertexAttribArray(loc.aPos); gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, 0, 0);
@@ -176,8 +222,8 @@
     };
     meshes.sphere = mesh(sphere(64, 32));
     meshes.quad = mesh(quad());
-    texSky = await texture("sky_xr.png");
-    texDev = await texture("sky_devices.png");
+    texSky = await texture("sky_xr.png").catch(() => catalogTexture());
+    texDev = await texture("sky_devices.png").catch(() => blankTexture());
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     await session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
