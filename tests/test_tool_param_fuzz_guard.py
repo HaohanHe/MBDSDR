@@ -502,6 +502,32 @@ def test_pcm_psk_pm_cap_in_schema_and_normal_case_works():
     assert ok.data["params"]["sps"] == 40.0
 
 
+def test_fuzz_harness_rejects_unknown_only_names():
+    """`--only` 打错名字必须报错退出，不许跑出 calls=0 的假绿。
+
+    旧行为：`--only no_such_tool` → `calls=0 tools=0` 且退出码 0，看起来像
+    「这个工具跑过了、全绿」，实际零覆盖。与本仓「空结果不得冒充成功」同族。
+    """
+    import importlib.util
+
+    path = os.path.join(_ROOT, "scripts", "tool_param_fuzz.py")
+    spec = importlib.util.spec_from_file_location("tool_param_fuzz_mod", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class _FakeReg:
+        tools = {"known_tool": {}}
+
+    orig = mod._build_agent
+    mod._build_agent = lambda tmp: (object(), _FakeReg())
+    try:
+        with pytest.raises(mod.UnknownToolsError) as exc:
+            mod.run_fuzz(only=["known_tool", "typo_tool"], timeout=1.0)
+        assert exc.value.names == ["typo_tool"]
+    finally:
+        mod._build_agent = orig
+
+
 def test_fuzz_memory_cap_aborts_case():
     """模糊测试自身的闸：单用例 commit 增长超限必须判 MEMORY 并中止。
 

@@ -553,6 +553,19 @@ def _first_class_names():
 
 
 # ── 主流程 ─────────────────────────────────────────────────────
+class UnknownToolsError(RuntimeError):
+    """``--only`` 里有未注册的工具名。
+
+    单独成类而不是静默过滤：名字打错时旧行为是 ``calls=0`` + 退出码 0，
+    看起来像「这个工具跑过了、全绿」，实际零覆盖——与本仓「空结果不得
+    冒充成功」同一类缺陷。
+    """
+
+    def __init__(self, names):
+        self.names = list(names)
+        super().__init__("未注册的工具名: " + ", ".join(self.names))
+
+
 def run_fuzz(only=None, limit=0, timeout=DEFAULT_TIMEOUT, offset=0,
              mem_cap_mb=DEFAULT_MEM_CAP_MB):
     import tool_availability_audit as audit
@@ -561,6 +574,10 @@ def run_fuzz(only=None, limit=0, timeout=DEFAULT_TIMEOUT, offset=0,
     records = []
     try:
         agent, reg = _build_agent(tmp)
+        if only:
+            unknown = sorted(set(only) - set(reg.tools))
+            if unknown:
+                raise UnknownToolsError(unknown)
         pipelines, hex_frame = audit._run_pipeline(reg, tmp)
 
         names = _first_class_names()
@@ -747,7 +764,9 @@ def render_md(records, timeout=DEFAULT_TIMEOUT):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", nargs="*", default=None)
+    ap.add_argument("--only", nargs="*", default=None,
+                    help="只跑指定工具名；名字未注册或空列表直接退出 2"
+                         "（不跑出 calls=0 的假绿）")
     ap.add_argument("--offset", type=int, default=0, help="跳过前 N 个工具（分块跑）")
     ap.add_argument("--limit", type=int, default=0, help="只抽样前 N 个工具（CI 口径）")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
@@ -775,7 +794,18 @@ def main():
                        (OK, CRASH, HANG, MEMORY, SILENT, UNSTRUCT, HANDLED, SLOW)))
         print("wrote docs/tool-param-fuzz.md")
         return 0
-    records = run_fuzz(a.only, a.limit, a.timeout, a.offset, a.mem_cap_mb)
+    if a.only is not None and not a.only:
+        print("错误: --only 后面没有工具名（空列表不等于全量）："
+              "去掉 --only 才是全量，或写成 --only <name> [<name> ...]",
+              file=sys.stderr)
+        return 2
+    try:
+        records = run_fuzz(a.only, a.limit, a.timeout, a.offset, a.mem_cap_mb)
+    except UnknownToolsError as e:
+        print(f"错误: --only 里有未注册工具: {', '.join(e.names)}", file=sys.stderr)
+        print("提示: 工具名区分大小写；先确认注册名再跑，"
+              "不要用错名跑出 calls=0 的假绿", file=sys.stderr)
+        return 2
     counts = collections.Counter(r["class"] for r in records)
     print(f"calls={len(records)} tools={len({r['tool'] for r in records})} " +
           " ".join(f"{k}={counts[k]}" for k in
