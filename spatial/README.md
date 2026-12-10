@@ -380,7 +380,7 @@ SDR/GNSS/租约/缺项，**不含 station 坐标**；快照超过 6 秒自动标
 - headset：`GET /command/next?session_id=...`；当前 `session_id` 复用配对回执的 `deviceId`，权威端须按此会话路由。无命令回 204 或 `{command:null}`。
 - headset：`POST /command/ack`：`{command_id,status,result,error}`；`status` 为 `succeeded|rejected|failed`，`error` 为 `{code,message}` 或 `null`。
 
-已实现 `headset.point_target{target}`（真实星表反解并指向）、`headset.select_site{site}`（站点名或索引，清除旧包选择）、`headset.open_workbench`。`headset.start_pass` 明确返回 `rejected/not_implemented`，因为尚未接入权威过境执行链；未知动作同样拒绝。执行异常返回 `failed`，ACK 失败单独显示，不把“已执行但未确认”改成“未执行”。重复 `command_id` 不重复执行。命令仅在用户配对后由沉浸 Stage 轮询，不把输入命令当成硬件确认。
+已实现 `headset.point_target{target}`（真实星表反解并指向）、`headset.select_site{site}`（站点名或索引，清除旧包选择）、`headset.open_workbench`。`headset.start_pass{pass_id}` 由 `net/PassCommand.kt` 解析当前 `/passes` 快照：接受 `name@rise_unix`、唯一 `name` 或 `next`；歧义/未知/已结束/快照过期分别回 `pass_ambiguous`/`pass_not_found`/`pass_ended`/`passes_stale`。成功只做“对准轨迹点或 AOS 方位 + 预填 SDR 面板”，回执固定 `preset_only=true`、`started=false`、`confirmation_required=true`，开始接收与解调仍需人工在面板确认——命令通道不越过硬件确认门。未知动作同样拒绝。执行异常返回 `failed`，ACK 失败单独显示，不把“已执行但未确认”改成“未执行”。重复 `command_id` 不重复执行。命令仅在用户配对后由沉浸 Stage 轮询，不把输入命令当成硬件确认。
 
 头显「一指」结果用同一个 Bearer token 回传电脑：
 
