@@ -50,5 +50,6 @@ class SpatialSdkContractTest {
         val helper = File("app/src/main/java/com/mbdsdr/spatial/net/PassCommand.kt").readText()
         assertTrue(helper.contains("DEFAULT_AOS_ALT_DEG"))
         assertTrue(helper.contains("pass_ambiguous"))
+        assertTrue(helper.contains("passes_stale"))
     }
 }

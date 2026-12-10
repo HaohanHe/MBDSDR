@@ -113,6 +113,24 @@ class PassCommandTest {
     }
 
     @Test
+    fun stalePassDataIsRejectedBeforeUse() {
+        val rejection = fail(
+            PassCommand.resolve(
+                "ISS", listOf(pass()), nowUnix = 900, passesFresh = false,
+            ),
+        )
+        assertEquals("passes_stale", rejection.code)
+        assertTrue(rejection.message.contains("刷新过境"))
+        // 没有数据时仍优先说「没有过境」，不说成「过期」。
+        assertEquals(
+            "no_passes",
+            fail(PassCommand.resolve(
+                "ISS", emptyList(), nowUnix = 900, passesFresh = false,
+            )).code,
+        )
+    }
+
+    @Test
     fun emptyArgumentsAndEmptyPassesHaveDistinctReasons() {
         assertEquals("missing_pass_id",
             fail(PassCommand.resolve("  ", listOf(pass()), nowUnix = 900)).code)

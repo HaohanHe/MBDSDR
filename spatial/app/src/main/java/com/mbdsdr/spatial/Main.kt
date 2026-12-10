@@ -2535,10 +2535,16 @@ private fun ImmersiveRoot(state: ObservationState) {
                             "missing_pass_id",
                             "start_pass 需要 pass_id（规范写法 name@rise_unix）",
                         )
+                    val snapshot = state.gatewaySnapshot
+                    val passesAge = commandNow - snapshot.passesUpdatedUnix
+                    val passesFresh = snapshot.passesUpdatedUnix > 0L &&
+                        !snapshot.passesStale &&
+                        passesAge in 0L..GatewayController.PASSES_TTL_SEC
                     when (val resolved = PassCommand.resolve(
                         requested,
-                        state.gatewaySnapshot.passChoices,
+                        snapshot.passChoices,
                         commandNow,
+                        passesFresh,
                     )) {
                         is PassCommand.Result.Fail -> CommandOutcome.rejected(
                             resolved.rejection.code,

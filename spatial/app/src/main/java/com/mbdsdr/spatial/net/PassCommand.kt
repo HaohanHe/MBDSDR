@@ -34,13 +34,22 @@ object PassCommand {
 
     fun canonicalId(pass: PassTarget): String = "${pass.name}@${pass.riseUnix}"
 
-    fun resolve(requested: String, passes: List<PassTarget>, nowUnix: Long): Result {
+    fun resolve(
+        requested: String,
+        passes: List<PassTarget>,
+        nowUnix: Long,
+        passesFresh: Boolean = true,
+    ): Result {
         val key = requested.trim()
         if (key.isEmpty()) {
             return fail("missing_pass_id", "start_pass 需要 pass_id（规范写法 name@rise_unix）")
         }
         if (passes.isEmpty()) {
             return fail("no_passes", "当前没有可用过境；先在「头顶」刷新过境")
+        }
+        if (!passesFresh) {
+            // 旧过境不能用来「开收」：先让用户刷新，避免按过期 AOS 对准。
+            return fail("passes_stale", "过境数据已过期；先在「头顶」刷新过境再开收")
         }
         val match = when {
             // 不假设调用方一定排好序：next 明确取最早起飞的一条。
