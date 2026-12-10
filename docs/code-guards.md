@@ -455,7 +455,7 @@ pre-commit**：pre-commit 现在只跑 claim 范围 + claim 台账 + 暂存区�
 
 | 脚本 | 零引用证据（反证） | 结论 |
 | --- | --- | --- |
-| `scripts/check_commit_residue.py` | ① `scripts/hooks/post-commit:280-306` 就是调用方：`--repo <root> --json HEAD`，每次提交后跑，实测 0.68–0.85s；② 已安装副本 `.git/hooks/post-commit` 含 `_residue_records`；③ `docs/COORDINATION.md:1914` 记录了 `--range A..B` 的事后复核用法 | 入口存在（post-commit），改登记到 A 档；不接 pre-commit（虽只要 0.7s，但它是提交后检查，挂 pre-commit 等于用未提交内容判已提交事实）〔证：`4c29e07b` — `scripts/hooks/post-commit:279` — `_residue_records`〕 |
+| `scripts/check_commit_residue.py` | ① `scripts/hooks/post-commit:280-306` 就是调用方：`--repo <root> --json HEAD`，每次提交后跑，实测 0.68–0.85s；② 已安装副本 `.git/hooks/post-commit` 含 `_residue_records`；③ `docs/COORDINATION.md:1914` 记录了 `--range A..B` 的事后复核用法 | 入口存在（post-commit），改登记到 A 档；不接 pre-commit（虽只要 0.7s，但它是提交后检查，挂 pre-commit 等于用未提交内容判已提交事实）〔证：`4c29e07b` — `scripts/hooks/post-commit:293` — `_residue_records`（基准 `4c29e07b`）〕 |
 | `scripts/ci_pytest_groups.py` | ① `.github/workflows/ci.yml:150-166` 每 job 先 `--check` 再 `--group/--total`；② `scripts/run_all_tests.sh:160-163` 本地全量同分组；③ `tests/test_collection_consistency.py:7` 显式覆盖分组口径 | **本仓有 CI**（`.github/workflows/ci.yml`），「无 CI」是上版测绘错误；改登记到 A 档 |
 
 可回滚点：本表改动前的版本为提交 `3de656f4`（`docs: guards 步接入与 43 条登记`），

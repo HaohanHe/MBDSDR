@@ -654,7 +654,7 @@ new_spacetime      | same object: False
 | 采样率 | 真值：`mbdsdr_ai/sdr_backend.py::SDRBackend._applied_sample_rate_hz`（驱动回读）；副本：`desktop/control_panel.py::ControlPanel.set_sample_rate` 下拉、`desktop/spectrum_widget.py::SpectrumState.sample_rate_hz`（每帧覆写）、`dev["_sample_rate"]`（`device_panel.py::DevicePanel._on_connect_clicked` / `module_panel.py::ModulePanel._emit_connect`）、`DesktopSettings` 的 `sample_rate_hz` | 是 | 真值唯一但需 4 处手工同步；失败回滚散在 `MainWindow` 采样率分支。漏一处即显示、录制段头、设置三份口径分裂 | **P1** |
 | 中心频率 | 后端值 / `SpectrumState.center_freq_hz`（每帧覆写）/ `settings.frequency_hz` / 状态栏与 VFO 显示 | 是 | 调谐失败有回滚路径，回滚期间三处短暂不一致；显示值本身是合法投影 | P2 |
 | 观测站坐标 | `MainWindow._observer_lat/_observer_lon`／`~/.mbdsdr/gui_config.json`／`read_config_site()` 镜像／`desktop/adsb_map_panel.py::AdsbMapPanel._refresh_observer_from_config`（每 5s 直读盘）／`new_spacetime_panel` 内 `_observer_lat` 副本／`rf_sky_view` 内部 observer | 是 | 代码自认「这些面板以前各读各的盘」（`MainWindow._push_site_to_panels` docstring）。ADS-B 距离列可能与主窗不同站；外部改 gui_config 后主窗不重载 | **P1** |
-| 设备连接参数（采样率/增益/PPM/带宽） | ~~`ModulePanel._devices` 与 `DevicePanel` 各自枚举的 `dev` dict，均写 `_sample_rate/_gain/_ppm` 副本~~ → `desktop/connect_request_store.py`（按设备身份键唯一持有请求） | 是（唯一 owner） | **已收口 — `f336aed9` — `desktop/connect_request_store.py:336` — `fill_payload`（2026-11-12，方案 A）**：两面板只在选中时渲染、编辑时写回 store，载荷由 `fill_payload` 统一生成。身份键 serial/uri 为稳定键；空 serial 降级 `PROVISIONAL` 并显式告警；同键撞车加 `#n` 区分并告警（`tests/test_connect_request_store.py` 反证）。残留：无 serial 的 RTL 只能按枚举序号暂记，拔插后参数不跟随设备（已告警，不静默） | P2（已收口） |
+| 设备连接参数（采样率/增益/PPM/带宽） | ~~`ModulePanel._devices` 与 `DevicePanel` 各自枚举的 `dev` dict，均写 `_sample_rate/_gain/_ppm` 副本~~ → `desktop/connect_request_store.py`（按设备身份键唯一持有请求） | 是（唯一 owner） | **已收口 — `f336aed9` — `desktop/connect_request_store.py:341` — `fill_payload`（基准 `dbfe8567`）（2026-11-12，方案 A）**：两面板只在选中时渲染、编辑时写回 store，载荷由 `fill_payload` 统一生成。身份键 serial/uri 为稳定键；空 serial 降级 `PROVISIONAL` 并显式告警；同键撞车加 `#n` 区分并告警（`tests/test_connect_request_store.py` 反证）。残留：无 serial 的 RTL 只能按枚举序号暂记，拔插后参数不跟随设备（已告警，不静默） | P2（已收口） |
 | 设备能力报告 | `DevicePanel._last_capability_report` vs 其它面板每次 `build_capability_report()` 重算 | 否（派生） | 合理；但缓存不失效，换设备后旧报告仍可能被展示 | P3 |
 | 频段表 | `desktop/spectrum_widget.py::_BANDPLAN_CACHE`（模块级）vs `SpectrumState.bandplan`（实例） | 否（只读） | 无害：同源重复解析；双模块时各一份缓存，内容相同 | 无害 |
 | 配置实例 | `desktop/main.py::_boot_settings`（只读快照）vs `MainWindow.settings`（唯一可写实例） | 一写一读 | 合理；若 boot 实例也 `set()`，两个 flush 会整份覆盖（当前未触发） | P3 |
@@ -728,7 +728,7 @@ git grep -n "frequency_manager_v2"    # 生产侧 0 命中；仅 docs 与测试
 | R5 桌面录制/回放旁路 | C3 | 行号按当前树校正为 `:6405/:6468/:8105` |
 | R6 频率格式化 4 套 | A4 | **冲突**：本表证据为 5 份；裁定见 6.3 |
 | R7 dBFS/dBµV 两套 | **A11（新增）** | 新登 |
-| R8 错误码文案 3 套 | A6（改判）+ **A7/A8（新增）** | 拆分，见 6.3；实现位置已按 HEAD 更正：`90f5eccc` — `desktop/status_panel.py:157` — `DECODE_ERROR_LABELS`（短标签）、`desktop/troubleshooting.py:249 CODE_NEXT_STEPS`（逐码"下一步"）、`mbdsdr_ai/error_catalog.py:704 ERRORS`（码表/标题/详情/remedy 语义源） |
+| R8 错误码文案 3 套 | A6（改判）+ **A7/A8（新增）** | 拆分，见 6.3；实现位置已按 HEAD 更正：`90f5eccc` — `desktop/status_panel.py:209` — `DECODE_ERROR_LABELS`（基准 `90f5eccc`）（短标签）、`desktop/troubleshooting.py:249 CODE_NEXT_STEPS`（逐码"下一步"）、`mbdsdr_ai/error_catalog.py:704 ERRORS`（码表/标题/详情/remedy 语义源） |
 | R9 错误码常量 3 套 | **A9（新增）** | 新登 |
 | R10 `~/.mbdsdr` 路径 | **B10（新增）** | 新登 |
 | R11 移动端工具目录快照 | **B11（新增）** | 新登 |

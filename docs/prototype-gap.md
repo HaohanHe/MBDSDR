@@ -202,7 +202,7 @@ DSO 基线就是 `tests/test_sky_dso_layer.py` 套件（仓内无 DSO 截图基�
 - **标签**：160° B3 队列 55（planet 3 / sat 1 / constel 33 / dso 6 / star 12），
   按档限流后 46（3/1/24/6/12），避让后保留 31；B9 42→29；120° B3 34→24。
   上面这组「46（3/1/24/6/12）」是 **P1≤4 时代的实测快照**，仅作历史对照。
-  P0–P4 顺序未失效。**每档上限已落地（当前实现 `LABEL_TIER_CAPS`）**：〔证：`2b29c20a` — `desktop/rf_sky_view.py:768` — `LABEL_TIER_CAPS`〕
+  P0–P4 顺序未失效。**每档上限已落地（当前实现 `LABEL_TIER_CAPS`）**：〔证：`2b29c20a` — `desktop/rf_sky_view.py:847` — `LABEL_TIER_CAPS`（基准 `c1107b84`）〕
   P0≤5、P1≤20、P2≤24、P3≤12、P4≤20；P1 从 4 提到 20 的原因：南半球实测
   13 条亮星名同时出现，4 条会把亮星名挤掉（`c1107b8`）；同档内按「离视场
   中心距离」升序保留，**先限流后避让**——丢的是远处座名，不是队列/目录序
@@ -255,7 +255,7 @@ DSO 基线就是 `tests/test_sky_dso_layer.py` 套件（仓内无 DSO 截图基�
 - **性能方案**：A（拾取批量 numpy 预筛）已做；B（裁星）按用户否决，未做，
   全天暗星完整保留；C（分层缓存）未做——收益 <2ms 且需跨视角失效逻辑，
   复杂度不合算；D 不做。
-- **已落地优化**：视图旋转 `lru_cache(32)`；方位网格/地景/地平线批量投影；〔证：`5318c1bc` — `mbdsdr_ai/sky_interaction.py:331` — `@lru_cache(maxsize=32)`〕
+- **已落地优化**：视图旋转 `lru_cache(32)`；方位网格/地景/地平线批量投影；〔证：`5318c1bc` — `mbdsdr_ai/sky_interaction.py:363` — `@lru_cache(maxsize=32)`（基准 `5318c1bc`）〕
   DSO 整表一次 P·N·R + 批量落屏；星座链路委托 `j2000_to_altaz_many`；
   拾取整表批量视高度/落屏 + ±tolerance box 预筛；新增
   `azalt_from_vec_many` / `j2000_to_altaz_many` 及「批量=单点」逐点

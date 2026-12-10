@@ -162,7 +162,7 @@ harness），要求"深度调研学习完，再根据它看我们 agent 有什�
 翻车"的硬机制，逐条对照我们的 agent 层。完整报告
 `docs/learn/agent-harness-gap-audit.md`。
 
-- **P0（已修）模型对话通道没有写入门**：`tool_registry.call()` 全段不看 — `da7eebee` — `mbdsdr_ai/tool_registry.py:369` — `MODEL_HARD_GATE_PATTERNS`（基准 `da7eebee`）
+- **P0（已修）模型对话通道没有写入门**：`tool_registry.call()` 全段不看 — `da7eebee` — `mbdsdr_ai/tool_registry.py:539` — `MODEL_HARD_GATE_PATTERNS`（基准 `18d1a06b`）
   write 标记；`WRITE_TOOL_NAME_PATTERNS` 列了几十个写/发射工具，全仓
   `resolve_write_authorization` 只有 6 处。结果：同一工具走 MCP 通道会被
   拦，走 `agent.chat()` 直接执行——`radio_ptt` / `radio_send_cw` 裸奔。
@@ -474,7 +474,7 @@ astronomicalDuskJD)`，时刻由 `getRTSTime(core, altitude)` 按**真实太阳�
 - **示例站**：复用 `mbdsdr_ai.solar_system.SAMPLE_SITE`（中性 45°N/120°E，
   源码明写「不指向任何真实默认站址」）。UI 层不写死城市坐标 ——
   防回潮守卫专禁硬编码个人假坐标（真实城市坐标变体），
-  第一版就撞了这条已改。示例坐标不写配置、不参与过境，GNSS/手填立即 — `c6805f7c` — `mbdsdr_ai/solar_system.py:1121` — `SAMPLE_SITE`（基准 `c6805f7c`）
+  第一版就撞了这条已改。示例坐标不写配置、不参与过境，GNSS/手填立即 — `c6805f7c` — `mbdsdr_ai/solar_system.py:1128` — `SAMPLE_SITE`（基准 `c6805f7c`）
   覆盖；全程标注「非你的位置 / 未校准」。
 - **示例态历表**：点示例才建 SatelliteTracker，太阳/月亮按该点真算；
   `_stars_hidden_by_daylight` 加保守门（示例态太阳高度未知 → 不画星），
@@ -1319,7 +1319,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   1. ~~cpp/ctest `engine_integration`（slow）~~ **已销账（fbbe5c8）**——
      本地单跑 3 次全过、全量 ctest 162/162 绿，判定 CI runner 环境特有
      flaky，非代码真错；
-  2. ~~tests/(B) `test_identity_redline` 误伤~~ **已修（fe43c74，WorkBuddy）**——〔证：`fe43c74` — `tests/test_identity_redline.py:175` — `def test_phone_rule_ignores_hashes_but_flags_prose():`〕
+  2. ~~tests/(B) `test_identity_redline` 误伤~~ **已修（fe43c74，WorkBuddy）**——〔证：`fe43c74` — `tests/test_identity_redline.py:201` — `def test_phone_rule_ignores_hashes_but_flags_prose():`（基准 `fe43c747`）〕
      49dc00d 入库的金样 `tests/golden/dvbs2_ldpc_vectors.json` 里 SHA-256
      摘要十六进制串内嵌 11 位号码形态（摘要巧合，非 PII）；扫描器学会忽略
      长 hex/base64 token 内的数字巧合（散文里的真号照咬，双向钉扎）
@@ -1716,7 +1716,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
    - `tests/test_ui_stability_resources.py`：`mw` 没请求 `isolated_profile`，
      直接 `MainWindow()` 且 `close()` 触发 `settings.flush()`。守卫实测
      1074→1074 bytes、sha256 不变、仅 mtime 变（**+0 bytes 的同内容写入
-     同样判红**）。**已修 `f0f68cc6`**（`mw(qapp, isolated_profile)`），〔证：`f0f68cc6` — `tests/test_ui_stability_resources.py:58` — `def mw(qapp, isolated_profile):`〕
+     同样判红**）。**已修 `f0f68cc6`**（`mw(qapp, isolated_profile)`），〔证：`f0f68cc6` — `tests/test_ui_stability_resources.py:79` — `def mw(qapp, isolated_profile):`（基准 `f0f68cc6`）〕
      连跑两次守卫绿、真实配置 sha/长度/mtime 全不变；**没有把守卫改成
      忽略 mtime**。
    - `tests/test_device_switch_flow.py`：**不是写配置的文件**。单文件复跑
@@ -1766,7 +1766,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   全绿（行尾根治生效）。队列 #8 销账，收尾件拆出 #10。
 
 - 2026-11-05（接续线）：`mbdsdr_ai/agent.py` 自编程四工具从 arm_manual 自报改为外部确认一次性 `confirm_token`（`tx_guard` 单一事实源），schema 移除 arm_manual；`desktop/mcp_protocol.py` 仅改 schema 注入（执行层真人确认不变）。**报备审计线**：本次动到 `agent.py`，但只动 `_register_code_editor_tools` 段（约 3078-3244），未碰 catch-all；若审计棘轮同段在途，按 hunk 归属拆分，别整文件覆盖。
-- 2026-11-05（接续线，**给操作逻辑线**）：PTT 置灰问题已修 `9b803d07`，按钮状态可复位；复跑 `pytest tests/test_backend_tx_capability.py`。〔证：`9b803d07` — `mbdsdr_ai/sdr_backend.py:827` — `def supports_tx(self) -> bool:`〕
+- 2026-11-05（接续线，**给操作逻辑线**）：PTT 置灰问题已修 `9b803d07`，按钮状态可复位；复跑 `pytest tests/test_backend_tx_capability.py`。〔证：`9b803d07` — `mbdsdr_ai/sdr_backend.py:982` — `def supports_tx(self) -> bool:`（基准 `9b803d07`）〕
   `sdr_backend.SDRBackend` 新增
   `supports_tx()`（单一事实源：设备声明 ∧ 本类确有 `write_tx` ∧ 运行时就绪）
   与 `tx_capability()`（declared/implemented/ready/verified 四态）。HackRF / USRP /
@@ -1826,7 +1826,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   / `core/controller` / 注册表测试 / 本文档；未碰 main_window / rf_sky_view /
   spectrum_widget。未推送。
 
-- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:1735` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`〕
+- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2098` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
   `sdr_backend.DEFAULT_SAMPLE_RATE_HZ` 2.048M → **2.4 MS/s**
   （"首选，不是保证"）；设备不支持时 `nearest_sample_rate()` 回落，
   `status.sample_rate_hz` 回报实际值。三套 RTL 基线收口：`osmosdr_source`
@@ -3624,6 +3624,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 多机线/42（get_frequency 异常/非有限/负值拒绝起录；后端明确报告 0Hz 仍允许） | 2026-12-05 14:08 | 本笔 |
 | `tests/test_record_replay_fidelity.py` | 多机线/42（覆盖频率读取异常/NaN/inf/负值，并验证明确 0Hz 不被误拒） | 2026-12-05 14:08 | 本笔 |
 | `tests/test_sdr_pipeline.py` | 多机线/42（DeterministicIQBackend 返回已声明的 98.5MHz，不再因缺 get_frequency 被录音守卫拒绝） | 2026-12-05 14:20 | 本笔 |
+| `docs/COORDINATION.md` | 证据重定位线/7b2c（按 evidence-standard §7.7 重定位 67 条四元组（改坐标+补基准）） | 2026-12-11 01:13 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -5795,7 +5796,7 @@ HEAD `2f83f482` 实测：白名单 103 行，`test_waivers_are_not_stale` 红 **
 |---|---|---|
 | P1 回放读盘移后台（`_replay_recording` 仍冻 GUI 4.9 s） | 操作逻辑线（`desktop/main_window.py` 持有中） | `docs/pending-patches/2026-11-06-handoff-p1-replay-main-window.md` |
 | P2-C `control_panel` 未连接增益标「—」 | 设置架构线（该文件工作树有在途改动） | `docs/pending-patches/2026-11-06-handoff-p2c-control-panel-gain.md` |
-| test_ui_wiring_audit 4 条基线红 + 1 条连带红 | 已修 4 条 — `86fdbd0b` — `tests/test_ui_wiring_audit.py:56` — `mw_window`（**测试侧**，改断言/白名单/接线判定，产品代码未动；详见 §7.3.1 A，复跑 `pytest tests/test_ui_wiring_audit.py`）；#5 留给 P2-C | `docs/pending-patches/2026-11-06-baseline-red-owners.md` |
+| test_ui_wiring_audit 4 条基线红 + 1 条连带红 | 已修 4 条 — `86fdbd0b` — `tests/test_ui_wiring_audit.py:73` — `mw_window`（基准 `86fdbd0b`）（**测试侧**，改断言/白名单/接线判定，产品代码未动；详见 §7.3.1 A，复跑 `pytest tests/test_ui_wiring_audit.py`）；#5 留给 P2-C | `docs/pending-patches/2026-11-06-baseline-red-owners.md` |
 
 其余待落库项（P2-A/B/D/E、P3）仍在
 `docs/pending-patches/2026-11-06-ux-basis-main-window.md`，每条附反证用例。
@@ -7527,7 +7528,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 赤道网格是可选层，开启时 8.4 ms 来自 18 条 `Qt.DotLine` 点线描边（不是 Python
 投影），合并路径会改变交叉点叠加观感，本批不动。
 
-**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:4992` — `self._draw_heatmap(painter)`〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
+**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:5654` — `self._draw_heatmap(painter)`（基准 `30f62a49`）〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
 从未调用——外部 `set_heatmap(cells)` 只设了 `_show_heatmap` 标志，画面永远
 空白，与「喂入真实扫描数据即绘制」的文档承诺不一致。现在 `paintEvent` 在
 网格/轨迹之后、天体层之前按 `_show_heatmap` 调用，并补 `_on_screen(pos, 15.0)`
@@ -7540,7 +7541,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 
 **文档一致性回填**（按「文档与实现不一致按 bug 处理」）：
 - `limitations-register.md` L26 旧写「视图只实现前 4 类 DSO 符号、新增两类落 fallback」
-  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:5763` — `def _draw_dso_glyph`〕；
+  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:6769` — `def _draw_dso_glyph`（基准 `81afba7e`）〕；
 - L34 旧写「后端快照没有 sunlit 字段、待后端」→ 实际已接通：
   `orbit._state_from_satrec` 输出 `sunlit/sunlit_status/illumination_model/
   boundary_uncertainty_s`，`SatelliteTracker` 四字段透传（`rf_sky_view.py:9802-9806`）。
@@ -7604,7 +7605,7 @@ description 里没有「距离 X km」）时发现两处把「未知」写成了
   `发射机库/下次过境` 为中文），属有意混排。
 
 **B. 距离改读字段（真缺陷，本轮修）**：信息卡的距离此前**只**能从
-`description` 文本正则抠（`_parse_distance_km`）。这与径向速度已修过的毛病〔证：`36d31748` — `desktop/rf_sky_view.py:1345` — `def format_distance_km`〕（本项复跑 `pytest tests/test_sky_readouts.py -q` → `70 passed`）
+`description` 文本正则抠（`_parse_distance_km`）。这与径向速度已修过的毛病〔证：`36d31748` — `desktop/rf_sky_view.py:1456` — `def format_distance_km`（基准 `36d31748`）〕（本项复跑 `pytest tests/test_sky_readouts.py -q` → `70 passed`）
 同源——文案一变，卡片就静默退回「—」，且在解析失败时毫无提示。现按
 `range_rate_kms` 相同口径落字段：
 - `SkyObject` 新增 `range_km`（sgp4 原值，`None` = 未提供）；
@@ -7681,7 +7682,7 @@ AXML 解析器解出，存档 `docs/evidence/2026-11-17-tianwentong-apk/manifest
 - `allow_live=false` 时无快照 → 如实返回未知与原因。
 - 站址缺省取 agent 观测站（默认 (0,0) 带警示），可显式覆盖。
 
-**D. 本轮踩到的真缺陷（已修；复跑 `pytest tests/test_tonight_sky.py -q -k "kp or mlat"` → `6 passed`）**〔证：`18d1a06b` — `mbdsdr_ai/astronomy/tonight.py:89` — `def kp_needed_for_mlat`〕
+**D. 本轮踩到的真缺陷（已修；复跑 `pytest tests/test_tonight_sky.py -q -k "kp or mlat"` → `6 passed`）**〔证：`18d1a06b` — `mbdsdr_ai/astronomy/tonight.py:105` — `def kp_needed_for_mlat`（基准 `18d1a06b`）〕
 `kp_needed_for_mlat` 初版在磁纬低于 NOAA 表底（48.1°）时截断成 9.0，
 于是低磁纬地区（约 30.6°）在 Kp=9 时被算成「刚好够」→ `possible`。
 改为按表斜率**外推**（该示例 ≈ Kp 17.6，`unlikely`），低纬不再假阳性；
@@ -15768,7 +15769,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **511 用例 / 0 失败 / 1 跳过**。
 
-**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:142 — `不拿夹在端点的位置假装还在飞`〕（那交给
+**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:155 — `不拿夹在端点的位置假装还在飞`（基准 `93296328`）〕（那交给
 `visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
 结束后不会自动拉新列表。
 ## 354. SDR 峰值跳过中心 DC 伪峰（2026-11-29）

@@ -14,7 +14,7 @@
    `numpy/__init__.py` 里的 `__import__(__package__ + ".fft")` 动态导入，静态分析
    同样看不见。**是 spec 的模块收集方式漏了文件，不是本机 scipy 残缺，也不是
    用户解压不全。**
-2. 修法已落地（`50aa1db0` — `desktop/main.py:76` — `scipy._external.array_api_compat.numpy.fft`，同一提交同改 `desktop/MBDSDR.spec`）：[MBDSDR.spec](../../desktop/MBDSDR.spec) 增加按文件系统遍历
+2. 修法已落地（`50aa1db0` — `desktop/main.py:80` — `scipy._external.array_api_compat.numpy.fft`（基准 `50aa1db0`），同一提交同改 `desktop/MBDSDR.spec`）：[MBDSDR.spec](../../desktop/MBDSDR.spec) 增加按文件系统遍历
    `scipy/_external` 的 `_collect_namespace_submodules()`；新构建
    `Analysis-00.toc` 里 `scipy._external.*` 共 **88 条**，`...numpy.fft` 在列。复跑：`python scripts/release_check.py`（build 步重生成 `Analysis-00.toc` 并核对子树）。
 3. 同时发现第二处同类缺陷：`mbdsdr_ai/astronomy/__init__.py` 用
@@ -388,7 +388,7 @@ overlap 的 windows 两格这次正好**压在上限**（13 ≤ 13、7 ≤ 7）�
 --work-dir d:\mbdsdr\.tmp\wf2-work --diag-dist-dir d:\mbdsdr\.tmp\wf2-diag-dist
 --diag-work-dir d:\mbdsdr\.tmp\wf2-diag-work`。
 
-**子树回归已修复**：`c72896c4` — `desktop/main.py:275` — `_startup_dependency_problems`
+**子树回归已修复**：`c72896c4` — `desktop/main.py:279` — `_startup_dependency_problems`（基准 `c72896c4`）
 （`git show --name-only c72896c4` 命中 `desktop/main.py` 与 `scripts/release_check.py`；
 `git log -S _startup_dependency_problems -- desktop/main.py` 只命中该提交）。修法是把
 缺件判定改成启动期逐项必需依赖探针，不再依赖「`from main_window import MainWindow`
@@ -743,7 +743,7 @@ configure 失败（`VERSION "0.2.1-verify" format invalid`）；spec 用 `int(p)
 |---|---|---|
 | `mbdsdr_ai/VERSION` | canonical（唯一手抄点） | 保留 |
 | cpp/src/main.cpp、cpp/src/ui/about_dialog.cpp | 曾是第二处手抄（C++ 应用/关于框） | 已改为 `d5542262` — `cpp/src/main.cpp:22` — `mbdsdr_version.h` 生成头，纳入机检 |
-| scripts/real_hw_acceptance.py | 曾是第二处手抄（便携包目录名） | 已改为 `d5542262` — `scripts/real_hw_acceptance.py:543` — `_portable_version` 读 VERSION，纳入机检 |
+| scripts/real_hw_acceptance.py | 曾是第二处手抄（便携包目录名） | 已改为 `d5542262` — `scripts/real_hw_acceptance.py:692` — `_portable_version`（基准 `d5542262`） 读 VERSION，纳入机检 |
 | `README.md` 首行 | 面向读者的版本声明（手写，非派生） | manifest 与 canonical 逐字比对，不一致即 FAIL |
 | `docs/packaging.md` | 说明文字里的示例/canonical 引用 | 说明性，不是取值点 |
 | `docs/learn/nanovna/protocol-study.md` | NanoVNA **固件**版本阈值，与本项目版本无关 | 不处理 |

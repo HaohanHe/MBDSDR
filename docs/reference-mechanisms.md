@@ -390,7 +390,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | T4 旋转器失败关闭 | `satdump/.../rotcl_handler.h:16`（`MAX_CORRUPTED_CMD=3`）、`.cpp:105-136` | 未做：`gimbal.py` 无损坏计数 | **改良后做（同旋转器线，sim 验收后接）**：连续 3 条无效响应即 `stop()`，恢复需显式重连 |
 | T5 TLE 新鲜度/重试 | `onair/.../passes.cpp`（296-306）（1 天/6 小时） | `f7f1d278` — `mbdsdr_ai/tle_integrity.py:185` — `CatalogEntry`（基准 `f7f1d278`，该行 blame）；实现位置：`mbdsdr_ai/tle_integrity.py:261`、`:327`；`mbdsdr_ai/orbit.py:459-465` 显式降级 | **改良后做**（已落地）：不自动抓，读取时评估并如实降级（不隐藏过期 TLE） |
 | T6 多普勒频移 | `gtk-sat-list.c:626-631`；`onair/.../passes.h:56-57` | 实现位置：`mbdsdr_ai/sat_tracker.py:583-584`（`doppler_hz`） | **照做**（保持） |
-| T7 受晒/地影 | `sat-vis.c`（82-105） | `3fc46b98` — `mbdsdr_ai/sat_illumination.py:204` — `evaluate_illumination`；实现位置：`mbdsdr_ai/sat_illumination.py:204-303`；`mbdsdr_ai/sat_passes.py:441-446`；行为：三态（本影/半影/受晒） | **改良后做**（已落地）：不叠加肉眼可见门限 |
+| T7 受晒/地影 | `sat-vis.c`（82-105） | `3fc46b98` — `mbdsdr_ai/sat_illumination.py:238` — `evaluate_illumination`（基准 `3fc46b98`）；实现位置：`mbdsdr_ai/sat_illumination.py:204-303`；`mbdsdr_ai/sat_passes.py:441-446`；行为：三态（本影/半影/受晒） | **改良后做**（已落地）：不叠加肉眼可见门限 |
 | T8 Stellarium 卫星插件 | 本克隆无 `Satellites` 目录（全仓 0 命中） | — | **不适用**（未找到 ≠ 不存在） |
 
 #### 配置与持久化（C1–C7）
@@ -410,8 +410,8 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | 机制 | 参考做法 | 我们现状 | 决定与动作 |
 |---|---|---|---|
 | X1 参考项目 TX 能力 | `sdrpp/sink_modules/` 无发射；`gqrx`/`onair`/`satdump` 检索 `transmit/ptt/interlock` 无命中 | — | **不适用**（无对照可抄） |
-| X2 人工确认→一次性 token→审计 | 无参考实现 | `440424b9` — `mbdsdr_ai/tx_guard.py:543` — `ttl_s`；实现位置：`mbdsdr_ai/tx_guard.py:543-597`（`arm`）、`:599-620`（`revoke`）、`:622`（`authorize`）、`:441-484`（审计）；`mbdsdr_ai/hal.py:721-741`、`:765-779` 先 `authorize` 再 `write_tx` | **照做**（自研，已落地；无许可涉入） |
-| X3 能力声明 | `satdump/dev.h`（30-36）（静态 `MODE_SINGLE_TX`） | `1869648b` — `mbdsdr_ai/hal.py:139` — `supports_tx`；实现位置：`mbdsdr_ai/hal.py:139-141`（`supports_tx()` + `tx_capability()["verified"]`）；行为：运行时验证后才置位 | **改良后做**（已落地）：运行时验证后才置位，不把声明当能力 |
+| X2 人工确认→一次性 token→审计 | 无参考实现 | `440424b9` — `mbdsdr_ai/tx_guard.py:520` — `ttl_s`（基准 `440424b9`）；实现位置：`mbdsdr_ai/tx_guard.py:543-597`（`arm`）、`:599-620`（`revoke`）、`:622`（`authorize`）、`:441-484`（审计）；`mbdsdr_ai/hal.py:721-741`、`:765-779` 先 `authorize` 再 `write_tx` | **照做**（自研，已落地；无许可涉入） |
+| X3 能力声明 | `satdump/dev.h`（30-36）（静态 `MODE_SINGLE_TX`） | `1869648b` — `mbdsdr_ai/hal.py:461` — `supports_tx`（基准 `1869648b`）；实现位置：`mbdsdr_ai/hal.py:139-141`（`supports_tx()` + `tx_capability()["verified"]`）；行为：运行时验证后才置位 | **改良后做**（已落地）：运行时验证后才置位，不把声明当能力 |
 | X4 执行器安全 | `gtk-rot-ctrl.c:787-817`；`rotcl_handler.h:16` + `.cpp:105-136` | 未接线：`gimbal.py:79-82` 声明、`:181`/`:225`/`:328` 硬编码 0–90 | **改良后做（同 T3/T4 旋转器线）** |
 | X5 发射波形模拟器 | `wspr_audio/refsrc/wsprsim.c`（离线生成，无硬件门） | — | **明确不做**：模拟器不是安全机制，不能把「能生成波形」当「可安全发射」 |
 
@@ -421,7 +421,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 |---|---|---|---|
 | 热插拔自动发现与恢复 | `rtl main.cpp:117-122,394-395` 手动刷新；`UsbRadioController.kt:68,104-107` 事件 | 库层 `device_manager.py:608-640` 有 2s 轮询；`desktop/` 引用 0 处；掉线只 `_handle_backend_lost` + 状态栏 | **明确不做（本轮）**：挂账 `docs/limitations-register.md:555-559`（L48）；接线后去 `tests/test_desktop_hotplug_autorecovery.py:68` 的 `xfail(strict=True)` 并用 `--runxfail` 复跑 |
 | 频谱显示与检测的职责划分 | `cpp/src/dsp/peak_detector.cpp:30-32,40-41,49-61` 检测；`cpp/src/ui/spectrum_display.cpp:1121-1141` 成熟/保持/显示 | Python 把检测+成熟+显示集中在 `desktop/spectrum_widget.py:535,630-653,717-787`；两边 **8 条定义差异**见 `docs/parameter-unification.md:560-573` | **明确不做（本线）**：另一条线在改 `peak_detector.cpp` / `spectrum_widget.py`，工作树已见 `cpp/src/dsp/spectrum_engine.cpp` +26 行；本线只登记口径，等该线收敛后复跑 30 条判定（`parameter-unification.md:575-598`） |
-| 卫星过境缓存与刷新 | gpredict 只实时时间；onair `passes.cpp`（296-306）到点抓取 | `8d3ea22c` — `desktop/rf_sky_view.py:8697` — `PASS_REFRESH_SIM_S`（基准 `8d3ea22c`）；实现位置：`desktop/rf_sky_view.py:8697-8698`（`PASS_REFRESH_SIM_S` 模拟时间差 + `PASS_REFRESH_WALL_S` 墙钟下限）；`e6ff34bd` → `desktop/new_spacetime_panel.py:602-617` 手动刷新+重入锁 | **改良后做**（已落地）：不抄「每次重算」也不抄「只实时」，保留双时间基准防快转跳帧 |
+| 卫星过境缓存与刷新 | gpredict 只实时时间；onair `passes.cpp`（296-306）到点抓取 | `8d3ea22c` — `desktop/rf_sky_view.py:11349` — `PASS_REFRESH_SIM_S`（基准 `8d3ea22c`）；实现位置：`desktop/rf_sky_view.py:8697-8698`（`PASS_REFRESH_SIM_S` 模拟时间差 + `PASS_REFRESH_WALL_S` 墙钟下限）；`e6ff34bd` → `desktop/new_spacetime_panel.py:602-617` 手动刷新+重入锁 | **改良后做**（已落地）：不抄「每次重算」也不抄「只实时」，保留双时间基准防快转跳帧 |
 | 错误呈现与日志分级 | satdump `flog`、gqrx `qDebug` 分级输出 | 呈现已落地：`90813ad0` → `desktop/error_remedy.py:45`（`REMEDY_BY_CODE` 的守卫不变式：`mapping_gaps()` 非空即红；映射表在 `:42`、`def mapping_gaps` 在 `:127`，基准 `7f91c6d3`）；日志已补基础设施：`33f3b1d7` → `desktop/logging_setup.py:configure_logging`、`desktop/main.py:main` 启动时按 `config_schema.py:log_level` 初始化 | **改良后做（已落地 `33f3b1d7`）**：默认 INFO、可切 DEBUG，重启生效；导入无副作用（不建 handler、不写文件） |
 | 配置/书签存储格式与迁移 | gpredict `sat-cfg.c`（302-330） 版本块；satdump 模块分段 JSON | `33f3b1d7` — `mbdsdr_ai/frequency_manager_v2.py:210` — `UnsupportedBookmarkVersion`；实现位置：`mbdsdr_ai/frequency_manager_v2.py:92`（类）、`:210`（`raise`）；行为：缺失按 v1 语义读并补写 2，`!=2` 拒绝且不改写；产品书签仍走 `mbdsdr_ai/frequency_manager.py:205,216`（`~/.mbdsdr/bookmarks.json`，无版本字段、原子写） | **改良后做**（已落地 `33f3b1d7`）：`UnsupportedBookmarkVersion` + `logger.error`，测试 `tests/test_frequency_manager_v2.py:106,124`；v2 接线仍未启用 |
 
