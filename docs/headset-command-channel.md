@@ -25,6 +25,12 @@
 | `headset.start_pass` | `{"pass_id": "..."}` |
 | `headset.open_workbench` | `{}` |
 
+- `headset.start_pass` 的 `pass_id` 由头显按当前 `/passes` 快照解析：
+  接受 `name@rise_unix`（规范写法）、唯一匹配的 `name` 或 `next`；
+  歧义/未知/已结束分别回 `pass_ambiguous`/`pass_not_found`/`pass_ended`。
+  成功只做「对准当前轨迹点或 AOS 方位 + 预填 SDR」，回执固定
+  `preset_only=true`、`started=false`、`confirmation_required=true`，
+  开始接收与解调仍需人工在面板确认——命令通道不越过硬件确认门。
 - 默认 TTL 为 30 秒；`issued_at` 超过当前时间 5 秒或已过期即拒绝。
 - 同一 `command_id` 重复提交返回 `409 duplicate_command`，不会二次入队。
 - 非 operator token、未配对 token、角色不符分别返回 401/403。

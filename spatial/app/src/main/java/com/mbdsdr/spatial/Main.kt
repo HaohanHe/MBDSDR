@@ -157,6 +157,7 @@ import com.mbdsdr.spatial.data.visibleStars
 import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
+import com.mbdsdr.spatial.net.PassCommand
 import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.net.SharedPrefsGatewayPairingStore
@@ -2528,8 +2529,58 @@ private fun ImmersiveRoot(state: ObservationState) {
                     tour = emptyList(); tourIndex = 0; tourNote = null; tourFollowing = false
                     CommandOutcome.success(command.result("site" to commandSites[index].third))
                 }
-                HeadsetCommandProtocol.ACTION_START_PASS ->
-                    CommandOutcome.rejected("not_implemented", "start_pass 尚未接入权威过境执行链；未启动任何观测")
+                HeadsetCommandProtocol.ACTION_START_PASS -> {
+                    val requested = command.stringArgument("pass_id")
+                        ?: return@HeadsetActionHandler CommandOutcome.rejected(
+                            "missing_pass_id",
+                            "start_pass 需要 pass_id（规范写法 name@rise_unix）",
+                        )
+                    when (val resolved = PassCommand.resolve(
+                        requested,
+                        state.gatewaySnapshot.passChoices,
+                        commandNow,
+                    )) {
+                        is PassCommand.Result.Fail -> CommandOutcome.rejected(
+                            resolved.rejection.code,
+                            resolved.rejection.message,
+                        )
+                        is PassCommand.Result.Ok -> {
+                            val action = resolved.action
+                            followHand = false
+                            tourFollowing = false
+                            aimAz = action.azDeg
+                            aimAlt = action.altDeg.coerceIn(0.0, 89.0)
+                            state.sdrPresetMhz = action.presetMhz
+                            state.sdrPresetMode =
+                                action.downlinkMode.takeIf { it.isNotBlank() }
+                            // 只把工作台打开给人确认；不自动开始接收、不自动解调。
+                            val opened = try {
+                                navigator.openWindowContainer(
+                                    WindowLayout.WORKBENCH_SPEC.id,
+                                    WindowLayout.WORKBENCH_SPEC.tag,
+                                    Bundle(),
+                                )
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                            CommandOutcome.success(
+                                command.result(
+                                    "pass_id" to action.passId,
+                                    "name" to action.name,
+                                    "az_deg" to action.azDeg,
+                                    "alt_deg" to action.altDeg,
+                                    "downlink_hz" to action.downlinkHz,
+                                    "downlink_mode" to action.downlinkMode,
+                                    "preset_only" to true,
+                                    "started" to false,
+                                    "confirmation_required" to true,
+                                    "workbench_opened" to opened,
+                                ),
+                            )
+                        }
+                    }
+                }
                 HeadsetCommandProtocol.ACTION_OPEN_WORKBENCH -> {
                     try {
                         navigator.openWindowContainer(

@@ -38,9 +38,17 @@ class SpatialSdkContractTest {
         assertTrue(!source.contains("loadAnchor\", arrayOf(uuid, uuid.toString())"))
     }
 
-    @Test fun passActionIsExplicitlyNotImplemented() {
+    @Test fun passActionResolvesToPresetOnlyAndRequiresManualConfirmation() {
         val source = File("app/src/main/java/com/mbdsdr/spatial/Main.kt").readText()
         assertTrue(source.contains("HeadsetCommandProtocol.ACTION_START_PASS ->"))
-        assertTrue(source.contains("rejected(\"not_implemented\""))
+        assertTrue(source.contains("PassCommand.resolve("))
+        // 只预填/对准，不自动开始接收、不自动解调。
+        assertTrue(source.contains("\"preset_only\" to true"))
+        assertTrue(source.contains("\"started\" to false"))
+        assertTrue(source.contains("\"confirmation_required\" to true"))
+        assertTrue(!source.contains("rejected(\"not_implemented\""))
+        val helper = File("app/src/main/java/com/mbdsdr/spatial/net/PassCommand.kt").readText()
+        assertTrue(helper.contains("DEFAULT_AOS_ALT_DEG"))
+        assertTrue(helper.contains("pass_ambiguous"))
     }
 }
