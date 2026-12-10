@@ -52,7 +52,6 @@ _PIP_HINTS = {
     "scipy": "pip install scipy",
     "sgp4": "pip install sgp4",
     "skyfield": "pip install skyfield",
-    "pymap3d": "pip install pymap3d",
     "serial": "pip install pyserial",
     "requests": "pip install requests",
     "websockets": "pip install websockets",
@@ -250,10 +249,11 @@ _REQUIRED_DATA_FILES = [
 ]
 
 #: 可选依赖：缺失只写日志，不拦启动（缺了只关掉对应功能，不弹窗）。
+#: 只收**真有 import 点**的模块：`pymap3d` 曾在这里，但全仓零 import，
+#: 留着只会让启动日志谎报「观测站坐标/方位角换算不可用」（2026-12-11 删）。
 _OPTIONAL_DEPENDENCIES = [
     ("sgp4", "卫星过境预测（SGP4）", "卫星跟踪/过境列表不可用"),
     ("skyfield", "卫星星历（skyfield）", "卫星跟踪/过境列表不可用"),
-    ("pymap3d", "坐标换算（pymap3d）", "观测站坐标/方位角换算不可用"),
     ("serial", "串口设备（pyserial）", "串口/Arduino 类硬件不可用"),
     ("sounddevice", "音频播放（sounddevice）", "无法出声；界面与频谱不受影响"),
     ("PIL", "图像处理（Pillow）", "部分图像资源/导出不可用"),

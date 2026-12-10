@@ -60,7 +60,7 @@
 | requests | 根 `requirements.txt` | **必需**（未做降级） | `mbdsdr_ai.model_manager` 顶层 `import requests`，缺了直接 ImportError → 启动失败；AI/LLM、TLE 下载、模型管理全不可用 |
 | sgp4 | 根/desktop requirements | 可选（已降级） | `mbdsdr_ai.decoders` 仍可导入（`HAS_SGP4=False`）；卫星轨道/过境计算不可用 |
 | skyfield | 同上 | 可选（已降级） | `mbdsdr_ai.new_spacetime` 仍可导入；高精度星历/过境功能降级 |
-| pymap3d | 同上 | 可选（已降级） | 坐标转换类功能降级（懒导入） |
+| pymap3d | 不入 requirements | **不打包（死声明已删）** | 全仓零 `import pymap3d`：2026-12-11 从 `desktop/main.py` 的 `_PIP_HINTS` 与 `_OPTIONAL_DEPENDENCIES` 删掉最后两处，启动日志不再谎报「观测站坐标/方位角换算不可用」 |
 | pyserial | 同上 | 可选（已降级） | `mbdsdr_ai.gnss_monitor` 仍可导入；GNSS 串口不可用 |
 | Pillow | 同上 | 可选（已降级） | `mbdsdr_ai.lrpt_render` 仍可导入；LRPT/APT/SSTV 出图不可用 |
 | sounddevice | 同上 | 可选（已降级） | `mbdsdr_ai.audio_out` 仍可导入；无声（`AudioPlayer.available=False`），不影响 IQ 接收 |
