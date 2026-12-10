@@ -183,7 +183,7 @@
 | 星等→半径 | S8（`StelSkyDrawer.cpp:403-417`） | `skyengine/stars.py:150-187` | 实现位置：`skyengine/stars.py:150-187`（语义可对照） |
 | 视大小符号 | S9（`Planet.cpp:3904`） | `rf_sky_view.py:4093-4116` | 实现位置：`rf_sky_view.py:4093-4116`（语义可对照） |
 | 地景 | S10（`Landscape.cpp:1030-1046`） | `rf_sky_view.py:3323-3327` | 实现位置：`rf_sky_view.py:3323-3327`（语义可对照） |
-| 脚本导览 | S11（`messier_marathon.ssc:27-51`；`StelScriptMgr.cpp:927-936`） | 无 | 未实现 |
+| 脚本导览 | S11（`messier_marathon.ssc:27-51`；`StelScriptMgr.cpp:927-936`） | 实现：`mbdsdr_ai/sky_tour.py` + `desktop/sky_tour_dialog.py` | 见 §17 S11（已入库，待运行验收） |
 | 卫星地影 | S12（`gpredict/src/sat-vis.c:82-105`） | 实现：`mbdsdr_ai/sat_illumination.py:204-303`；`sat_passes.py:441-446` | 实现位置：`mbdsdr_ai/sat_illumination.py:204-303`（本轮补正 S12） |
 | 卫星极图 | S13（`gtk-polar-view.c:202-246`） | `rf_sky_view.py:2841` 兼容接口 | 有意不抄（仅小部件可用） |
 | 时间倍率 | S14（`StelCore.cpp:1386-1413`） | `new_spacetime.py:142-190` | 实现位置：`new_spacetime.py:142-190`（语义可对照） |
@@ -344,7 +344,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | S8 星等→半径/亮度 | `StelSkyDrawer.cpp:403-417`（<0.3px 丢弃、1.2px 防闪） | 实现位置：`mbdsdr_ai/skyengine/stars.py:150-187` | **照做**（保持） |
 | S9 视大小符号 | `Planet.cpp:3904`（`screenRd = angularRadius * pixelPerRad`） | 实现位置：`desktop/rf_sky_view.py:4093-4116`、`:4177` | **照做**（保持） |
 | S10 地平线/地景 | `Landscape.cpp:1030-1046`（ground/decor/fog 顺序） | 实现位置：`desktop/rf_sky_view.py:3323-3327` 地景 alpha | **照做**（保持；不抄全景贴图/fog） |
-| S11 脚本化导览 | `messier_marathon.ssc:27-51`；`StelScriptMgr.cpp:927-936` | 无 tour/步骤调度（全仓 0 命中） | **明确不做**：演示流程不是产品能力；产品已有「锁定目标+时间倍率」可手动复现；引入脚本引擎扩大攻击面与维护面 |
+| S11 脚本化导览 | `messier_marathon.ssc:27-51`；`StelScriptMgr.cpp:927-936` | 内核 `mbdsdr_ai/sky_tour.py`（严格校验 `mbdsdr.sky-tour/1`，五类步骤确定性执行/定位，可暂停/取消）、只读 `scripts/sky_tour.py`、桌面 `desktop/sky_tour_dialog.py`（播放/暂停/停止/步骤定位，关闭恢复原时刻与倍率）均已入库；用例 `tests/test_sky_tour_cli.py`、`tests/test_sky_tour_dialog.py`、`mbdsdr_ai/tests/test_sky_tour.py`（2026-12-11 复跑 **24 passed**）。来历：2026-12 云端大合并带入，`git log -S TourTarget` 只命中该合并、无单笔功能提交，故不写四元组 | **改判（早先「明确不做」已不成立）**：产品把它做成数据驱动的「观测会话」，保留可中断/可回放；仍不引入脚本引擎（扩攻击面与维护面） |
 | S12 卫星地影 | `sat-vis.c:82-105`（`Sat_Eclipsed` + 晨昏门限） | 实现位置：`mbdsdr_ai/sat_illumination.py:204-303`；`mbdsdr_ai/sat_passes.py:441-446` | **照做**（保持；不叠加肉眼可见门限，见 T7） |
 | S13 卫星 az/el 极图 | `gtk-polar-view.c:202-246`（`r*(1-el/90)` + 方向枚举） | 实现位置：`desktop/rf_sky_view.py:2841` 兼容接口；主视图走投影 | **明确不做主视图**：投影已够；只有「方向枚举」可给小部件，当前无该部件 |
 | S14 时间倍率/暂停/倒放 | `StelCore.cpp:1386-1413` | 实现位置：`mbdsdr_ai/new_spacetime.py:142-190` | **照做**（保持） |
@@ -434,6 +434,8 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 
 - **照做 14 条**：S1、S8、S9、S10、S12、S14、P16、H1、H4、H7、D7、T1、T6、X2。
 - **改良后做 11 条**：H3、D6、T3、T4、T5、T7、C1、C2、C6、X3、X4。
-- **明确不做 28 条**：S2、S3、S4、S5、S6、S7、S11、S13、H2、H5、H6、H8、D1、D2、D3、D4、D5、D8、D9、D10、T2、T8、C3、C4、C5、C7、X1、X5。
+- **明确不做 27 条**：S2、S3、S4、S5、S6、S7、S13、H2、H5、H6、H8、D1、D2、D3、D4、D5、D8、D9、D10、T2、T8、C3、C4、C5、C7、X1、X5。
+  - S11 已于 2026-12 落实为数据驱动的观测会话，从本条移出（见 §17 S11）。
+  - D1 在本条只指「不抄 BER 阈值丢帧」；锁态统计不在本条范围内，见 §10 D1。
 - 合计 **14 + 11 + 28 = 53**；另有 §17.2 五项重点补充核验，计数单列。
 - **许可复核**：14 条「照做」与 11 条「改良」均**只借鉴思路，无代码复制**；`stellarium`(GPL-2.0)、`stellarium-web-engine`(AGPL-3.0)、`sdrpp`/`gqrx`/`satdump`/`onair`/`noaa-apt`(GPL-3.0)、`gpredict`/`rtl_433`(GPL-2.0) 未复制任何源码、注释、常量表、数据或着色器；`goestools`(BSD-2) 亦未复制。D9 仅用 GPL 上游生成 KAT 向量（`tests/golden/`），实现独立。本轮无新增复制，`LICENSING.md` §7 约束表不变；若将来由「照做」改为「复制代码」，先按 §7 判定并登记 `NOTICE.md`。
