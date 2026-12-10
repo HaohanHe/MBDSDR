@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：透明底 + 纯白星形，系统只取 alpha 轮廓着色。
+     不能用启动图标（带深色底），否则 Android 会把整块方形当成白色实心。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,4.5l1.3,3.95l4.15,0l-3.35,2.45l1.3,3.95l-3.4,-2.45l-3.4,2.45l1.3,-3.95l-3.35,-2.45l4.15,0z" />
+</vector>
