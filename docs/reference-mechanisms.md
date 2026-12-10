@@ -374,7 +374,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | D3 预暖机 + 纠正位数 | `goestools/src/decoder/packetizer.cc:11-20`、`:129-136` | `lrpt_fec.py:151-190` 从同步字起整帧；无纠正位统计 | **明确不做**：prelude 只影响首帧边缘；纠正位数可由 `rs_errors` 推导，无 UI 消费方（推翻 §15 第 5 条） |
 | D4 VCID 路由/黑名单/填充包 | `xrit-rx/src/demuxer.py:48-111` | 未做：`lrpt_pipeline.py:48-165` 单 VCID 端到端 | **明确不做**：产品只做 LRPT 单虚拟信道，多 VCID 无需求 |
 | D5 全文件同步对齐 | `noaa-apt/src/decode.rs:106-118`（≥5 帧） | 实现位置（替代）：`mbdsdr_ai/noaa_apt_lite.py:23-51` 逐行相关 | **明确不做**（两遍扫描）：整文件两遍不适合实时流；逐行已有单测 |
-| D6 AGC→Costas→Gardner 闭环 | `meteor_demod/demod.c`（8-12）、（36-40） | `560f6564` — `mbdsdr_ai/lrpt_pipeline.py:142` — `_estimate_cfo_4thpower`（基准 `560f6564`）；实现位置：`mbdsdr_ai/lrpt_pipeline.py:140-145` 前馈 CFO + 符号恢复 | **改良后做**（已落地）：闭环 Gardner 已实验证伪（COORDINATION LRPT 队列 #9） |
+| D6 AGC→Costas→Gardner 闭环 | `meteor_demod/demod.c`（8-12）、（36-40） | `560f6564` — `mbdsdr_ai/lrpt_pipeline.py:143` — `_estimate_cfo_4thpower`（基准 `560f6564`）；实现位置：`mbdsdr_ai/lrpt_pipeline.py:140-145` 前馈 CFO + 符号恢复 | **改良后做**（已落地）：闭环 Gardner 已实验证伪（COORDINATION LRPT 队列 #9） |
 | D7 FEC API（RS(204,188)） | `onair/.../fec_proto.h:13-20` | 实现位置：`mbdsdr_ai/lrpt_fec.py:246-350`；另做 CCSDS 4 路解交织 | **照做**（保持） |
 | D8 分级解码器 + 失败计数 | `rtl_433/include/r_device.h:73`、`:85-87`；`r_api.c:443-454`、`:867-874` | 实现位置（替代）：`mbdsdr_ai/decoder_registry.py:119` 单车道选择 | **明确不做**（多协议竞争）：盲试会误报，违反「不伪造解码结果」；失败计数可低优先再借 |
 | D9 GPL 上游作 KAT 生成器 | `dvbs2_bch_external/upstream_rx/`、`dvbs2_ldpc_external/upstream/` | 独立实现 `mbdsdr_ai/dvbs2_bch.py`、`dvbs2_ldpc.py`；金样 `tests/golden/` | **明确不做**（复制代码）：只对拍向量，见 §17.3 |
@@ -388,7 +388,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | T2 多星自动调度 | `scheduler.cpp:183`、`:192`；`passes.cpp:146-183` | 未做（有意）：无调度器，单星显式触发 | **明确不做**：无旋转器硬件；自动切换违反「追踪只由用户显式触发」（COORDINATION 11-04） |
 | T3 旋转器机械限位/归位 | `gtk-rot-ctrl.c:787-788`（`SAFE_AZI/ELE`）、`:796-817`（地平线下归位） | 未接线：`gimbal.py:79-82` 声明 `az_min/az_max/el_min/el_max`，`:181`/`:225`/`:328` 仍硬编码 0–90 | **改良后做（某条线在做）**：旋转器线；工作树已见 `mbdsdr_ai/gimbal.py` 修改、新增 `scripts/hw_acceptance/rotctld_sim.py`、`tests/test_gimbal_rotctld_sim.py` |
 | T4 旋转器失败关闭 | `satdump/.../rotcl_handler.h:16`（`MAX_CORRUPTED_CMD=3`）、`.cpp:105-136` | 未做：`gimbal.py` 无损坏计数 | **改良后做（同旋转器线，sim 验收后接）**：连续 3 条无效响应即 `stop()`，恢复需显式重连 |
-| T5 TLE 新鲜度/重试 | `onair/.../passes.cpp`（296-306）（1 天/6 小时） | `f7f1d278` — `mbdsdr_ai/tle_integrity.py:182` — `CatalogEntry`（基准 `f7f1d278`，该行 blame）；实现位置：`mbdsdr_ai/tle_integrity.py:261`、`:327`；`mbdsdr_ai/orbit.py:459-465` 显式降级 | **改良后做**（已落地）：不自动抓，读取时评估并如实降级（不隐藏过期 TLE） |
+| T5 TLE 新鲜度/重试 | `onair/.../passes.cpp`（296-306）（1 天/6 小时） | `f7f1d278` — `mbdsdr_ai/tle_integrity.py:185` — `CatalogEntry`（基准 `f7f1d278`，该行 blame）；实现位置：`mbdsdr_ai/tle_integrity.py:261`、`:327`；`mbdsdr_ai/orbit.py:459-465` 显式降级 | **改良后做**（已落地）：不自动抓，读取时评估并如实降级（不隐藏过期 TLE） |
 | T6 多普勒频移 | `gtk-sat-list.c:626-631`；`onair/.../passes.h:56-57` | 实现位置：`mbdsdr_ai/sat_tracker.py:583-584`（`doppler_hz`） | **照做**（保持） |
 | T7 受晒/地影 | `sat-vis.c`（82-105） | `3fc46b98` — `mbdsdr_ai/sat_illumination.py:204` — `evaluate_illumination`；实现位置：`mbdsdr_ai/sat_illumination.py:204-303`；`mbdsdr_ai/sat_passes.py:441-446`；行为：三态（本影/半影/受晒） | **改良后做**（已落地）：不叠加肉眼可见门限 |
 | T8 Stellarium 卫星插件 | 本克隆无 `Satellites` 目录（全仓 0 命中） | — | **不适用**（未找到 ≠ 不存在） |

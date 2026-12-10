@@ -654,7 +654,14 @@ def _usb_hotplug_replug() -> Tuple[Expected, Dict[str, Any]]:
             "single_producer": single_producer,
             "data_flows_after_replug": data_ok,
         }
-        be.disconnect()
+        # 收尾断开：拔插后直读线程可能还在退出窗口内，产品口径就是
+        # 「close 结果未知 → 请重试断开」。这里按该口径最多重试一次，
+        # 仍失败就让场景红（不吞真实残留）。
+        try:
+            be.disconnect()
+        except RuntimeError:
+            time.sleep(0.2)
+            be.disconnect()
         return (
             {"first_connect": True, "unplug_detected": True,
              "state_after_unplug": "disconnected",
