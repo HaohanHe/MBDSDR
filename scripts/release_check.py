@@ -412,14 +412,15 @@ def _kill(proc: subprocess.Popen) -> None:
         pass
 
 
-def _launch(exe: str, extra_env: dict[str, str] | None = None) -> subprocess.Popen:
+def _launch(exe: str, extra_env: dict[str, str] | None = None,
+            stderr=None) -> subprocess.Popen:
     env = os.environ.copy()
     if extra_env:
         env.update(extra_env)
     return subprocess.Popen(
         [exe], cwd=os.path.dirname(exe), env=env,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL)
+        stderr=stderr if stderr is not None else subprocess.DEVNULL)
 
 
 def _clean_path_env() -> dict[str, str]:
@@ -559,21 +560,38 @@ def _panel_probe_modules() -> list[str]:
 
 def _step_smoke(exe: str, log_path: str) -> tuple[bool, str]:
     before = _read_log(log_path)
-    proc = _launch(exe)
-    found = _wait_window(proc.pid, WINDOW_TITLE, timeout=45)
-    if found is None:
+    # 冻结包的 stderr 直接丢弃会让「建窗时抛栈」完全隐身：2026-11-14 起缺
+    # 17 个面板模块，窗口标题照样出现、[smoke] 照样 13/13，只有 stderr 里
+    # 一行 ModuleNotFoundError。这里落盘再判——启动期未捕获的 traceback 一律红。
+    err_path = os.path.join(os.path.dirname(log_path) or ".", "smoke-stderr.txt")
+    try:
+        os.remove(err_path)
+    except OSError:
+        pass
+    err_file = open(err_path, "wb")
+    try:
+        proc = _launch(exe, stderr=err_file)
+        found = _wait_window(proc.pid, WINDOW_TITLE, timeout=45)
+        if found is None:
+            _kill(proc)
+            tail = "\n".join(_read_log(log_path)[len(before):][-8:])
+            return False, f"45s 内没等到窗口「{WINDOW_TITLE}」；日志尾部：\n{tail}"
+        line = _wait_log(log_path, lambda s: s.startswith("[smoke]")
+                         and "13/13 通过" in s, timeout=10)
+        if line is None or "13/13" not in line:
+            _kill(proc)
+            return False, f"没等到 13/13 通过的自检行；实际：{line!r}"
+        alive = proc.poll() is None
         _kill(proc)
-        tail = "\n".join(_read_log(log_path)[len(before):][-8:])
-        return False, f"45s 内没等到窗口「{WINDOW_TITLE}」；日志尾部：\n{tail}"
-    line = _wait_log(log_path, lambda s: s.startswith("[smoke]")
-                     and "13/13 通过" in s, timeout=10)
-    if line is None or "13/13" not in line:
-        _kill(proc)
-        return False, f"没等到 13/13 通过的自检行；实际：{line!r}"
-    alive = proc.poll() is None
-    _kill(proc)
+    finally:
+        err_file.close()
     if not alive:
         return False, "窗口已出现但进程提前退出"
+    with open(err_path, "rb") as fh:
+        stderr_text = fh.read().decode("utf-8", "replace")
+    if "Traceback (most recent call last)" in stderr_text:
+        tail = "\n".join(stderr_text.strip().splitlines()[-8:])
+        return False, f"启动期 stderr 出现未捕获 traceback：\n{tail}"
     # 窗口出现 ≠ 界面可用：面板是动态 import 的，缺件只会在建窗时掉面板/抛栈。
     # 用产品自带的 ``--import-probe`` 对冻结包逐个真 import，缺件当场红。
     mods = _panel_probe_modules()
