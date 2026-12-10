@@ -174,3 +174,31 @@ def test_full_scan_product_attribution_ignores_foreign_logs():
         r"C:\Users\x\AppData\Roaming\Trae CN\logs\20261113\main.log")
     assert not rc._is_product_attributed(
         r"C:\Users\x\AppData\Roaming\Tencent\QQMusic\WNS\log\19.log")
+
+
+def test_build_stats_measure_payload_not_dist_root(tmp_path):
+    """build 步只量 payload（含 exe 的那层），dist 根下的同级 zip 不算进包体积。
+
+    2026-12-11 实测：`--dist-dir` 根下留着 `build_release.py --zip-only` 生成的
+    238.6 MiB 便携 zip，build 步把它一起算进「814.3 MiB」，和真实 payload
+    （575.7 MiB）差 238.6 MiB；同时它会在 +/− 列表里挤掉真正的模块变化。
+    """
+    rc = _load()
+    dist = tmp_path / "pyi-distX"
+    payload = dist / "MBDSDR"
+    _touch(str(payload / "MBDSDR.exe"))
+    _touch(str(payload / "_internal" / "a.dll"))
+    stray = dist / "MBDSDR-0.2.0-win64-portable.zip"
+    stray.write_bytes(b"x" * 4096)
+
+    assert rc._payload_dir(str(dist)) == str(payload)
+    count, size, files = rc._dist_stats(rc._payload_dir(str(dist)))
+    payload_bytes = (os.path.getsize(str(payload / "MBDSDR.exe"))
+                     + os.path.getsize(str(payload / "_internal" / "a.dll")))
+    assert count == 2
+    assert size == payload_bytes
+    assert not any(k.lower().endswith(".zip") for k in files)
+    # 反证：按 dist 根量就会把 zip 算进去（并出现在文件表里）
+    root_count, root_size, root_files = rc._dist_stats(str(dist))
+    assert root_count == 3 and root_size == payload_bytes + 4096
+    assert any(k.lower().endswith(".zip") for k in root_files)

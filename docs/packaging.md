@@ -319,6 +319,14 @@ optional → qt → narrow → overlap → log；每步打印 `[PASS]/[FAIL]/[SK
 有 `constellations_iau.json`（−19,351 B）与 `dso_catalog.json`（+10,086 B）两个
 数据文件变化，故如实打印「未归因（另有 2 个模块/依赖文件同时变化）」。
 
+**build 步只量 payload 目录（2026-12-11 修正）**：文件数/体积与前后 diff 都只看
+`<dist>/MBDSDR/`（含 exe 的那层），不看 `--dist-dir` 根。起因：根下留着
+`build_release.py --zip-only` 生成的 `MBDSDR-0.2.0-win64-portable.zip`
+（238.6 MiB），build 步把它算进「4319 文件 / 814.3 MiB」，与真实 payload
+（4316 文件 / 574.8 MiB）差 238.6 MiB，还会在 +/− top10 里挤掉真正的模块变化。
+修正后同一产物报 **4316 文件 / 574.8 MiB（payload: …\MBDSDR）**，与便携包
+清单的 575.7 MiB 同口径。
+
 三类缺件（整棵子树 / 只缺单文件 / 可选件）都要求**弹窗标题 + 整段正文逐字相等**
 （正文里唯一动态值是本次启动日志路径 `{log}`），不是「包含关键字」：
 
@@ -743,7 +751,7 @@ canonical 拍定为 `0.2.0`；唯一手抄点是 `mbdsdr_ai/VERSION`，其余全
 | `_show_about` 渲染文本 | `版本 v0.2.1-verify` |
 | spec `VSVersionInfo`（stub 求值） | filevers=`(0,2,1,0)`、FileVersion 串=`0.2.1-verify` |
 
-首轮证伪曾实测到两处硬失败（已修）（`52b0f587` — `docs/packaging.md:696` — `MBDSDR_VERSION_NUMERIC`，基准 `0583eab1`；该提交的 `git show --name-only` 同时列出 `cpp/CMakeLists.txt`/`desktop/MBDSDR.spec`）：`project(VERSION 0.2.1-verify)` 直接
+首轮证伪曾实测到两处硬失败（已修）（`52b0f587` — `docs/packaging.md:704` — `MBDSDR_VERSION_NUMERIC`，基准 `0583eab1`；该提交的 `git show --name-only` 同时列出 `cpp/CMakeLists.txt`/`desktop/MBDSDR.spec`）：`project(VERSION 0.2.1-verify)` 直接
 configure 失败（`VERSION "0.2.1-verify" format invalid`）；spec 用 `int(p)` 拆段
 在 `1-verify` 上抛 `ValueError`。这两处正是“单一真值源”最容易被后缀打穿的地方。复跑：`python scripts/release_manifest.py --only version --dist d:\mbdsdr\.tmp\pyi-dist14`。
 

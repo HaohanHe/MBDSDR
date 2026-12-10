@@ -471,6 +471,17 @@ def _build(dist: str, work: str, noarchive: bool, timeout: float = 1800) -> str:
     return exe
 
 
+def _payload_dir(dist: str) -> str:
+    """产物本体目录（含 exe 的那层，通常是 ``<dist>/MBDSDR``）。
+
+    build 步的文件数/体积与前后两次 diff 都只认这一层：``--dist-dir`` 根下可能
+    躺着 ``build_release.py --zip-only`` 留下的便携 zip（实测 2026-12-11：
+    238.6 MiB 的 zip 让「814.3 MiB」比真实 payload 多算一大截），把它算进
+    「包体积」既不真实，又会在 +/− 列表里挤掉真正的模块变化。
+    """
+    return os.path.dirname(_exe_of(dist))
+
+
 def _dist_stats(path: str) -> tuple[int, int, dict[str, int]]:
     total = 0
     count = 0
@@ -1359,13 +1370,15 @@ def main() -> int:
 
     def do_build() -> tuple[bool, str]:
         exe = _build(args.dist_dir, args.work_dir, noarchive=False)
-        count, size, _files = _dist_stats(args.dist_dir)
-        detail = f"{exe}；{count} 文件 / {size / 2 ** 20:.1f} MiB"
+        payload = _payload_dir(args.dist_dir)
+        count, size, _files = _dist_stats(payload)
+        detail = f"{exe}；{count} 文件 / {size / 2 ** 20:.1f} MiB（payload: {payload}）"
         # 默认自动与「上一次 dist」比（TMP_ROOT 下 pyi-distN 里编号最大且
         # 不是本次的那个），不需要人肉写基准。
         base = args.diff_against or _prev_dist_dir(args.dist_dir)
         if base and os.path.isdir(base):
-            added, removed, changed, lines = _diff_dists(base, args.dist_dir)
+            added, removed, changed, lines = _diff_dists(
+                _payload_dir(base), payload)
             detail += (f"；对 {os.path.basename(base)}："
                        f"+{len(added)} -{len(removed)} ~{len(changed)}")
             with open(os.path.join(RC_DIR, "dist_diff.txt"), "w",
