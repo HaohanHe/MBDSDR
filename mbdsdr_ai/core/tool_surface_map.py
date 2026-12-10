@@ -146,6 +146,7 @@ adsb_decode_iq
 afsk1200_demod
 afsk_demodulate
 afsk_modulate
+agc2_process
 agc_process
 alpha_estimate
 amr_add_sample
@@ -255,6 +256,7 @@ fe_diagnose
 fe_link_budget
 feldhell_decode
 fft_filter
+fft_filter_design
 fhss_hop_track
 field_extract
 file_change_changelog

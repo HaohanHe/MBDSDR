@@ -138,5 +138,6 @@ POCSAG 寻呼（demodpager）：channelSR=38400（lcm(512,2400)，pagerdemodsett
 ## 8. 已注册工具
 
 - `dsp_engine_create`：创建 DSP 采样流引擎
-- `fft_filter`：设计 overlap-add FFT 滤波器
+- `fft_filter_design`：设计 overlap-add FFT 滤波器（只设计不下发；真滤波用
+  GNU Radio 线的 `fft_filter(taps, n)`。两者曾同名注册，2026-12-11 改名分开）
 - `downchannelize`：整数 2^N 下变频通道化

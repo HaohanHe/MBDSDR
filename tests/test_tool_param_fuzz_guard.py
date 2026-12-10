@@ -519,6 +519,24 @@ def test_lrpt_viterbi_vectorized_is_bit_exact_and_bounded():
     assert elapsed < 6.0, f"{elapsed:.1f}s"
 
 
+def test_harness_baseline_respects_declared_numeric_range():
+    """审计/模糊的替身值必须满足工具自己声明的区间。
+
+    2026-12-11：`fft_filter_design` 的 f1/f2 是归一化频率（≤0.5），通用替身
+    给 1.0，注册层拒绝后可用性审计把它记成「诚实不可用」——证据是假的。
+    这里钉住：替身值落在 schema 的 `minimum`/`maximum` 内。
+    """
+    sys.path.insert(0, os.path.join(_ROOT, "tests"))
+    import tool_param_smoke as tps
+
+    assert tps._coerce_to_schema(
+        1.0, {"type": "number", "minimum": 0, "maximum": 0.5}) == 0.5
+    assert tps._coerce_to_schema(-5, {"type": "number", "minimum": 0}) == 0
+    assert tps._coerce_to_schema(1, {"type": "integer", "minimum": 2}) == 2
+    assert tps._coerce_to_schema(1.5, {"type": "integer", "minimum": 2}) == 2
+    assert tps._coerce_to_schema(1.0, {"type": "number"}) == 1.0
+
+
 def test_valid_numeric_args_still_pass():
     schema = {"type": "object", "properties": {
         "frequency_hz": {"type": "number"},

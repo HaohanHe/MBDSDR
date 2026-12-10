@@ -3432,10 +3432,21 @@ class ToolRegistry:
                       "sources": DEVICE_PRESETS},
             )
 
-        def _fft_filter(args):
+        def _fft_filter_design(args):
             f1 = float(args.get("f1", 0.0))
             f2 = float(args.get("f2", 0.05))
             flen = int(args.get("flen", 1024))
+            # FFTFilter 用 assert 守「偶数」（AssertionError 不是参数错误语义，
+            # 且 -O 下会被剥掉）。这里显式拒绝并给可操作理由；可用性审计首跑
+            # 就是以奇 flen 撞出 `handler 抛异常未捕获`（2026-12-11）。
+            if flen < 2 or flen % 2:
+                return ToolResult(
+                    success=False,
+                    content=f"错误: flen 必须是不小于 2 的偶数（收到 {flen}）",
+                    error="param_out_of_range",
+                    error_code="param_out_of_range",
+                    next_step="把 flen 改成 1024 或其它偶数（块长 = flen/2）",
+                )
             f = FFTFilter(f1, f2, flen=flen)
             kind = "lowpass" if f1 == 0 else ("highpass" if f2 == 0 else
                    ("bandpass" if f1 < f2 else "bandreject"))
@@ -3471,14 +3482,21 @@ class ToolRegistry:
             category="dsp",
         )
         self.register(
-            name="fft_filter",
-            description="设计 SDRangel fftfilt overlap-add FFT 滤波器（低通/高通/带通/带阻）。f1,f2 为归一化频率(0.5=Nyquist)。",
+            # 不能与 GNU Radio 的 ``fft_filter``（taps/n，跑卷积）同名：
+            # 同名注册是后写覆盖前者，本方法先于 register_gnuradio_blocks_tools
+            # 被调用，旧名让这个「设计滤波器」能力静默不可达（2026-12-11 发现）。
+            name="fft_filter_design",
+            description="设计 SDRangel fftfilt overlap-add FFT 滤波器（低通/高通/带通/带阻），返回种类、block 长度与来源；只设计不下发、不跑样本。f1,f2 为归一化频率(0.5=Nyquist)。需要真的滤波请用 fft_filter(taps, n)。",
             parameters={"type": "object", "properties": {
-                "f1": {"type": "number", "description": "下边带/高通截止（归一化），低通=0"},
-                "f2": {"type": "number", "description": "上边带/低通截止（归一化），高通=0"},
-                "flen": {"type": "integer", "description": "FFT 长度(2的幂)，默认1024"},
+                "f1": {"type": "number", "minimum": 0, "maximum": 0.5,
+                       "description": "下边带/高通截止（归一化），低通=0"},
+                "f2": {"type": "number", "minimum": 0, "maximum": 0.5,
+                       "description": "上边带/低通截止（归一化），高通=0"},
+                "flen": {"type": "integer", "minimum": 2, "maximum": 1048576,
+                         "default": 1024,
+                         "description": "FFT 长度（必须为偶数），默认 1024"},
             }, "required": ["f1", "f2"]},
-            handler=_fft_filter,
+            handler=_fft_filter_design,
             category="dsp",
         )
         self.register(
@@ -3552,9 +3570,10 @@ class ToolRegistry:
             ref = float(args.get("reference", 1.0))
             attack = float(args.get("attack_rate", 1e-1))
             decay = float(args.get("decay_rate", 1e-2))
-            n = int(args.get("n", 2000))
-            sig = np.concatenate([np.full(n // 2, 0.2 + 0j),
-                                  np.full(n // 2, 3.0 + 0j)])
+            # 内置合成测试信号（schema 不暴露长度参数，避免「死参数」：
+            # 旧实现读 args["n"] 却从未声明，模型永远改不了它）。
+            sig = np.concatenate([np.full(1000, 0.2 + 0j),
+                                  np.full(1000, 3.0 + 0j)])
             agc = AGC2(attack_rate=attack, decay_rate=decay, reference=ref)
             out = agc.process(sig)
             return ToolResult(
@@ -3623,8 +3642,14 @@ class ToolRegistry:
             category="dsp",
         )
         self.register(
-            name="agc_process",
-            description="AGC2（attack/decay 自动增益控制，依据教材 DSP 方法实现）：逐样本把输出幅度收敛到 reference。默认 attack=1e-1 decay=1e-2。",
+            # 不能叫 agc_process：gqrx_receiver 注册的同名工具（输入真实 IQ、
+            # 返回处理前后 RMS）在启动期后注册，会把这个 AGC2 演示覆盖掉
+            # （2026-12-11 启动期重名扫描发现）。改名保留两条不同能力。
+            name="agc2_process",
+            description=("AGC2（attack/decay 自动增益控制，依据教材 DSP 方法实现）："
+                         "对内置的两段合成测试信号（前半 0.2、后半 3.0）逐样本收敛到 "
+                         "reference，返回尾段输出幅度与增益。**输入是合成演示信号，不是"
+                         "真实 IQ**；处理真实样本请用 agc_process(iq)。"),
             parameters={"type": "object", "properties": {
                 "reference": {"type": "number", "description": "目标输出幅度", "default": 1.0},
                 "attack_rate": {"type": "number", "default": 0.1},

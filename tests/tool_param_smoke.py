@@ -197,11 +197,16 @@ def _array_default(schema):
 
 
 def _coerce_to_schema(value, schema):
-    """名称启发式与 schema 类型矛盾时按 schema 纠正。
+    """名称启发式与 schema 类型/区间矛盾时按 schema 纠正。
 
     典型误兜：samples 命中「计数」规则返回 int 10、codewords 命中「code」规则
     返回 "TEST"、commands 命中「command」规则返回 "help"，而 schema 要求
     array——这类矛盾是脚本侧测试值缺陷，不应记成工具崩溃（CRASH）。
+
+    区间同理：通用规则给 1.0，但 schema 写 ``maximum: 0.5``（归一化频率）
+    时 1.0 是非法值，注册层会拒绝，审计就会把「本可运行」误判成
+    「诚实不可用」（2026-12-11 `fft_filter_design` 实测）。替身必须满足
+    工具自己声明的契约，否则审计证据是假的。
     """
     typ = (schema or {}).get("type", "string")
     if typ == "array" and not isinstance(value, list):
@@ -212,6 +217,15 @@ def _coerce_to_schema(value, schema):
         return True
     if typ in ("integer", "number") and not isinstance(value, (int, float)):
         return 1 if typ == "integer" else 1.0
+    if typ in ("integer", "number") and isinstance(value, (int, float)):
+        lo = (schema or {}).get("minimum")
+        hi = (schema or {}).get("maximum")
+        if lo is not None and value < lo:
+            value = lo
+        if hi is not None and value > hi:
+            value = hi
+        if typ == "integer" and isinstance(value, float):
+            value = int(value)
     return value
 
 

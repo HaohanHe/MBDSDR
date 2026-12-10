@@ -526,21 +526,16 @@ def decode_rds(mpx: np.ndarray, sample_rate: float, min_groups: int = 2) -> dict
 def register_rds_tools(registry) -> None:
     """把 RDS 解码能力注册到 MBDSDR ToolRegistry。
 
-    提供三个工具：
-      - rds_decode_mpx       : FM 复合基带(MPX)实信号 → PS/RT/PI/PTY/时钟
+    提供两个工具：
       - rds_decode_groups    : 给定 4 个 16bit 组块字 → 逐组语义字段
       - rds_extract_ps_rt    : 已解析组列表 → 拼出 PS/RT/AF/时钟摘要
+
+    ``rds_decode_mpx`` 不在这里注册：它在 ``agent._register_rds_tools`` 里是
+    真解码（实数 MPX → 双相码/块同步/CRC），本模块曾同名注册一个只回
+    "离线请用别的工具" 的 success=True 占位，后注册者覆盖前者时会把真解码
+    换掉（2026-12-11 启动期重名扫描发现）。同一个名字只留一份实现。
     """
     from .tool_results import ToolResult
-
-    def _decode_mpx(args):
-        # 离线路径：接受 hex 编码的 MPX 样例或说明用合成信号；真机由 sdr_tools 喂入。
-        return ToolResult(
-            success=True,
-            content="rds_decode_mpx 需 FM 复合基带实数组；离线自检请用 "
-                    "rds_decode_groups / rds_extract_ps_rt，或调用 rds_lite.synthesize_rds_mpx。",
-            data={"note": "offline; use rds_decode_groups with raw blocks"},
-        )
 
     def _decode_groups(args):
         blocks_hex = args.get("blocks_hex", "")
@@ -589,14 +584,6 @@ def register_rds_tools(registry) -> None:
         summary = rds_extract_ps_rt(parsed)
         return ToolResult(success=True, content=str(summary), data=summary)
 
-    registry.register(
-        name="rds_decode_mpx",
-        description="FM 广播 RDS 解码：57kHz BPSK 副载波→1187.5bps→块同步→PS/RT/PI/PTY/时钟。"
-                    "(26,16) 块同步与 CRC 校验。",
-        parameters={"type": "object", "properties": {}, "required": []},
-        handler=_decode_mpx,
-        category="rds_decoder",
-    )
     registry.register(
         name="rds_decode_groups",
         description="对一组已同步的 4 个 16bit RDS 块字(hex A B C D)做语义解析，"
