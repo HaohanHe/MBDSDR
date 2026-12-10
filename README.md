@@ -11,7 +11,7 @@
 > 设备屏幕截图回传——全部见 [`docs/learn/agent-onboarding-runbook.md`](docs/learn/agent-onboarding-runbook.md)。
 
 把 SDR 的接收 / 解调 / 解码 / 卫星过境 / AR 指向，全部封装成 LLM 可调用的工具（function calling），
-由智能体编排成"一键工作流"。本仓库是同一套体系在**桌面（两套实现）、手机端、Python 智能体内核，
+由智能体编排成"一键工作流"。本仓库是同一套体系在**桌面（两套实现）、手机端、PICO 头显端、Python 智能体内核，
 外加论文实验管线与真机工具**上的落地；不写死组件数量，实时清单以本节表格为准。
 
 | 组件 | 位置 | 是什么 |
@@ -19,6 +19,7 @@
 | Python/PySide6 桌面客户端 | [`desktop/`](desktop/README.md) | 持续维护中的完整桌面端：频谱/瀑布、星象仪全天球、AI 对话栏、真机接收链。`python desktop/main.py` 直接启动、无需编译；无硬件时默认显示诚实「未连接」空状态 |
 | 原生 C++/Qt 桌面端 | [`cpp/`](cpp/README.md) | C++/Qt 原生 SDR 接收软件（UI 与 DSP 同进程，不依赖 Python 运行时）。AI 助手工具面（read/write 双态、写动作在手动模式被门拦截；**数量随版本漂移，实时口径以 `cpp/src/ai/tool_schema.cpp` 注册表为准**），并内置 ControlHub HTTP 控制通道 |
 | 手机端 | [`mobile/`](mobile/README.md) | Flutter 一套代码（Android/iOS），手机作 AI 的"眼睛和手臂"：定位+罗盘指向+rtl_tcp 直连外置 SDR；经 ControlHub HTTP 只读对接桌面引擎 |
+| PICO 头显端 | [`spatial/`](spatial/README.md) | Android/Kotlin（PICO Spatial SDK）：戴上头显**整个空间就是天球**——真实星表按站址/时刻现算、手部指向命名星、今夜导览；四窗工作台改成按需打开。数据默认来自导出的 spatial bundle，网关与 SDR 只在用户操作下联网，没数据就如实说没有，不伪造星空 |
 | Python 智能体内核 | [`mbdsdr_ai/`](mbdsdr_ai/README.md) | **研究原型**：注册大量 LLM 可调用工具（数量随版本漂移，实时口径见该 README §1 与运行时 `tool_registry.list_tools()`）+ 工作流引擎。这是原型期工具面，**不是**随桌面交付的工具集 |
 | 论文实验管线 | [`experiments/`](experiments/README.md) | 可复现实验（Eb/N0 解码成功率 / 多普勒定轨 / AMR 基线 / LLM 基线），固定种子、逐图标口径 |
 | 真机工具 | [`tools/`](tools/) | 一键只读自检 `hw_selfcheck` + 联调向导 `onboarding` |
