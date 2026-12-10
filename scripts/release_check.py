@@ -62,6 +62,7 @@ import difflib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -604,7 +605,62 @@ def _step_smoke(exe: str, log_path: str) -> tuple[bool, str]:
     if probe.returncode != 0 or fails:
         return False, (f"面板模块导入自检失败（冻结包缺件 {len(fails)}/{len(mods)}）：\n"
                        + "\n".join(fails[:10]))
-    return True, f"窗口「{found[1]}」存活；{line}；面板模块导入 {len(mods)}/{len(mods)} 通过"
+    ok, detail = _first_run_probe(exe, os.path.dirname(log_path) or ".")
+    if not ok:
+        return False, detail
+    return True, (f"窗口「{found[1]}」存活；{line}；面板模块导入 "
+                  f"{len(mods)}/{len(mods)} 通过；干净配置首启通过")
+
+
+def _first_run_probe(exe: str, work_dir: str) -> tuple[bool, str]:
+    """干净用户目录首启：评委第一次打开机器时就是这个状态。
+
+    ``USERPROFILE`` / ``APPDATA`` / ``LOCALAPPDATA`` 全部指到空目录（等于换台新
+    机器，读不到任何历史配置），要求：仍出窗口、仍打 ``[smoke] 13/13``、
+    stderr 无未捕获 traceback、进程存活。落盘文件留在这个临时目录里，
+    不碰本机真实配置。冻结包缺件/缺省值取值失败都只会在这一路暴露。
+    """
+    home = os.path.join(work_dir, "first-run-home")
+    shutil.rmtree(home, ignore_errors=True)
+    roaming = os.path.join(home, "AppData", "Roaming")
+    local = os.path.join(home, "AppData", "Local")
+    for path in (roaming, local):
+        os.makedirs(path, exist_ok=True)
+    env = {"USERPROFILE": home, "HOME": home,
+           "APPDATA": roaming, "LOCALAPPDATA": local}
+    err_path = os.path.join(work_dir, "first-run-stderr.txt")
+    try:
+        os.remove(err_path)
+    except OSError:
+        pass
+    err_file = open(err_path, "wb")
+    try:
+        proc = _launch(exe, env, stderr=err_file)
+        found = _wait_window(proc.pid, WINDOW_TITLE, timeout=45)
+        if found is None:
+            _kill(proc)
+            return False, "干净配置首启 45s 内没等到窗口"
+        deadline = time.time() + 20
+        text = ""
+        while time.time() < deadline:
+            err_file.flush()
+            with open(err_path, "rb") as fh:
+                text = fh.read().decode("utf-8", "replace")
+            if "13/13" in text:
+                break
+            time.sleep(0.2)
+        alive = proc.poll() is None
+        _kill(proc)
+    finally:
+        err_file.close()
+    if "Traceback (most recent call last)" in text:
+        tail = "\n".join(text.strip().splitlines()[-8:])
+        return False, f"干净配置首启 stderr 出现未捕获 traceback：\n{tail}"
+    if "13/13" not in text:
+        return False, "干净配置首启没打 [smoke] 13/13 自检行"
+    if not alive:
+        return False, "干净配置首启窗口出现后进程提前退出"
+    return True, "干净配置首启通过"
 
 
 def _step_dialog(exe: str, log_path: str, expected_title: str,
