@@ -571,6 +571,7 @@ def _race_fixed(cache_dir, norad, barrier, q):
 
 def _run_race(cache_dir, worker):
     import multiprocessing as mp
+    import queue as _queue
     ctx = mp.get_context("spawn")
     barrier, q = ctx.Barrier(2), ctx.Queue()
     procs = [ctx.Process(target=worker,
@@ -579,8 +580,18 @@ def _run_race(cache_dir, worker):
     for p in procs:
         p.start()
     outs = []
-    for _ in procs:
-        outs.append(q.get(timeout=90))
+    try:
+        for _ in procs:
+            outs.append(q.get(timeout=90))
+    except _queue.Empty:
+        # 不留下没人 join 的子进程：先报退出码/存活状态，再终止。
+        states = [(p.pid, p.exitcode, p.is_alive()) for p in procs]
+        for p in procs:
+            if p.is_alive():
+                p.terminate()
+        for p in procs:
+            p.join(timeout=10)
+        raise AssertionError(f"竞态子进程 90 s 未回报：{states}") from None
     for p in procs:
         p.join(timeout=90)
     path = Path(cache_dir) / SF.CACHE_FILENAME
