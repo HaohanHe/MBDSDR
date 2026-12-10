@@ -45,6 +45,17 @@ cd spatial
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`。`ANDROID_HOME` 需指向含 platform 35 的 SDK；不要为此工程设置 `http.proxy`。
 
+release 出包（2026-12-10 首次跑通）：
+
+```powershell
+.\gradlew.bat :app:assembleRelease
+```
+
+产物 `app/build/outputs/apk/release/app-release.apk`（22.7 MB，R8 + lintVital 通过）。
+没有正式签名材料时 release 回退 **debug 签名**（与 mobile 端一致），
+侧载/比赛演示可直接 `adb install`，正式分发需另配正式 keystore。
+首次 `--offline` 构建会因 `lint-gradle` 未缓存失败，联网跑通一次后即可离线复现。
+
 ## 数据：spatial bundle
 
 由仓库根目录的 Python 侧导出（**头显不跑 Python**）：
