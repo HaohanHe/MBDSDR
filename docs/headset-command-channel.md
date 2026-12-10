@@ -27,7 +27,9 @@
 
 - `headset.start_pass` 的 `pass_id` 由头显按当前 `/passes` 快照解析：
   接受 `name@rise_unix`（规范写法）、唯一匹配的 `name` 或 `next`；
-  歧义/未知/已结束分别回 `pass_ambiguous`/`pass_not_found`/`pass_ended`。
+  歧义/未知/已结束/快照过期分别回
+  `pass_ambiguous`/`pass_not_found`/`pass_ended`/`passes_stale`
+  （stale 或超过 `PASSES_TTL_SEC`，避免按旧 AOS 对准）。
   成功只做「对准当前轨迹点或 AOS 方位 + 预填 SDR」，回执固定
   `preset_only=true`、`started=false`、`confirmation_required=true`，
   开始接收与解调仍需人工在面板确认——命令通道不越过硬件确认门。
