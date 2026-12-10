@@ -79,6 +79,16 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: HelpPage()));
     await tester.pump();
 
+    // ListView 懒加载：逐段滚到可见再断言（scrollUntilVisible 在部分
+    // Flutter 版本上对未构建目标会抛 No element，这里用显式 drag 循环）。
+    Future<void> reveal(Finder target) async {
+      for (int i = 0; i < 30 && target.evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -240));
+        await tester.pump();
+      }
+      expect(target, findsOneWidget);
+    }
+
     for (final section in <String>[
       '快速开始',
       '每个页面做什么',
@@ -86,17 +96,18 @@ void main() {
       '常见问题',
       '术语速查',
     ]) {
-      // ListView 懒加载：逐段滚到可见再断言。
-      await tester.scrollUntilVisible(
-        find.text(section),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text(section), findsOneWidget, reason: '缺少分块 $section');
+      await reveal(find.text(section));
     }
     // 关键内容抽查：FAQ 与术语是模型/用户最高频疑问，必须在页内自足回答。
     expect(find.textContaining('连不上电台？'), findsOneWidget);
     expect(find.textContaining('多普勒'), findsWidgets);
+    // 新功能入口必须能在帮助页查到：远程天空、过境提醒排障、设备网关。
+    // 先回到顶部，再往下找（上一轮已滚到底，目标在中段/底部）。
+    await tester.drag(find.byType(ListView), const Offset(0, 4000));
+    await tester.pump();
+    await reveal(find.text('远程天空'));
+    await reveal(find.textContaining('过境提醒没响？'));
+    await reveal(find.text('设备网关'));
   });
 
   // ---------------------------------------------------------------- 入口可达性
