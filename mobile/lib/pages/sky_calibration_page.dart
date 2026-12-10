@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../app/station_controller.dart';
 import '../app/tokens.dart';
 import '../astro/asterism_overlay.dart';
-import '../astro/coordinates.dart';
 import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
 import '../astro/sky_calibration.dart';
