@@ -38,6 +38,13 @@ _TC_FECF_LEN = 2
 #: 10 位 Frame Length 字段决定的总帧长上限（含主头和 FECF）。
 _TC_MAX_FRAME_LEN = 1 << 10
 
+#: PCM/PSK/PM 单次输出的采样数上限。采样数 = 比特数 × fs / 码率，
+#: 组合可以合法却巨大（160 bit @ 1.024 MS/s ÷ 1 bps ≈ 1.64e8 采样，
+#: complex64 就要 1.3 GB，还会在 exp 里再翻一倍）。超过即结构化拒绝，
+#: 不截断、不闷头分配——截断的波形对上行毫无意义。8e6 采样在 1.024 MS/s
+#: 下约 7.8 s 信号，远超真实 TC 帧（160–1024 bit）在任何实用码率下的时长。
+MAX_PCM_PSK_PM_SAMPLES = 8_000_000
+
 
 def _coerce_octets(value: Any, *, name: str) -> bytes:
     """验证并转换字节串；拒绝标量、非整数及越界值，不做掩码截断。"""
@@ -215,6 +222,11 @@ def pcm_psk_pm_modulate(bits: List[int], *,
         raise ValueError(
             f"每码元采样 {sps:.1f} < 4——采样率不足以无混叠表示该码速率")
     n = int(round(len(bits) * sps))
+    if n > MAX_PCM_PSK_PM_SAMPLES:
+        raise ValueError(
+            f"输出采样数 {n} 超过上限 {MAX_PCM_PSK_PM_SAMPLES}"
+            f"（{len(bits)} bit × fs/码率）——提高 bit_rate_hz 或降低 "
+            f"sample_rate_hz/比特数；本工具不截断波形")
     t = np.arange(n) / sample_rate_hz
     # NRZ 编码
     if nrz == "nrz_l":
@@ -414,10 +426,33 @@ def register_tool_registry(registry) -> None:
             data=r)
 
     def _mod(args):
+        bits = args.get("bits")
+        if not bits:
+            return ToolResult(success=False,
+                              content="PCM/PSK/PM 调制失败: bits 必须提供（0/1 列表）",
+                              error="param_out_of_range",
+                              data={"param": "bits"},
+                              next_step="提供至少 1 个 0/1 比特后重试")
         try:
-            bits = args.get("bits")
-            if not bits:
-                raise ValueError("bits 必须提供（0/1 列表）")
+            sample_rate = float(args["sample_rate_hz"])
+            bit_rate = float(args["bit_rate_hz"])
+        except (KeyError, TypeError, ValueError):
+            # 缺参/非数值交给核心函数按既有口径报错（不在门口重复一套校验）
+            sample_rate = bit_rate = 0.0
+        if sample_rate > 0 and bit_rate > 0:
+            planned = int(round(len(bits) * sample_rate / bit_rate))
+            if planned > MAX_PCM_PSK_PM_SAMPLES:
+                return ToolResult(
+                    success=False,
+                    content=(f"PCM/PSK/PM 调制失败: 输出采样数 {planned} 超过上限 "
+                             f"{MAX_PCM_PSK_PM_SAMPLES}（{len(bits)} bit × fs/码率）；"
+                             "未分配波形，未截断"),
+                    error="param_out_of_range",
+                    data={"param": "bit_rate_hz", "planned_samples": planned,
+                          "limit": MAX_PCM_PSK_PM_SAMPLES},
+                    next_step=("提高 bit_rate_hz，或降低 sample_rate_hz / 比特数；"
+                               "截断的波形不能用于上行"))
+        try:
             r = pcm_psk_pm_modulate(
                 [int(b) & 1 for b in bits],
                 sample_rate_hz=float(args["sample_rate_hz"]),
@@ -486,13 +521,20 @@ def register_tool_registry(registry) -> None:
         description=(
             "PCM/PSK/PM 调制：比特 → NRZ（L/M/S）→ PSK 副载波 → PM 载波，"
             "输出复基带。参数全具名（采样率/码速率/副载波/调制指数），"
-            "不自洽（副载波超奈奎斯特、sps<4）报错。纯计算无副作用。"
+            "不自洽（副载波超奈奎斯特、sps<4）报错。"
+            f"单次输出采样上限 {MAX_PCM_PSK_PM_SAMPLES}（=比特数×fs/码率），"
+            "超限返回 param_out_of_range，不截断波形。纯计算无副作用。"
         ),
         parameters={"type": "object", "properties": {
             "bits": {"type": "array", "items": {"type": "integer"},
                      "description": "0/1 比特列表"},
-            "sample_rate_hz": {"type": "number"},
-            "bit_rate_hz": {"type": "number"},
+            "sample_rate_hz": {"type": "number",
+                               "description": ("输出采样率；与 bit_rate_hz 共同决定"
+                                               f"输出采样数（上限 {MAX_PCM_PSK_PM_SAMPLES}）")},
+            "bit_rate_hz": {"type": "number",
+                            "description": ("码速率；过低会让输出采样数爆掉"
+                                            f"（上限 {MAX_PCM_PSK_PM_SAMPLES}，"
+                                            "超限结构化拒绝）")},
             "subcarrier_hz": {"type": "number"},
             "pm_index_rad": {"type": "number", "default": 1.0},
             "nrz": {"type": "string", "default": "nrz_l"},

@@ -455,6 +455,53 @@ def test_enum_params_declared_in_schema_match_sources():
     assert "schema 层被拒" in mode["description"]
 
 
+def test_pcm_psk_pm_output_cap_rejects_instead_of_huge_alloc():
+    """L39：合法参数组合也能产出 1.6e8 采样（160 bit @ 1.024 MS/s ÷ 1 bps）。
+
+    旧行为是直接分配（complex64 1.3 GB，exp 中间量再翻倍），默认 10s 预算被
+    记成超时。现按输出采样数上限结构化拒绝，不截断波形。
+    """
+    import time
+
+    from mbdsdr_ai.tc_uplink import MAX_PCM_PSK_PM_SAMPLES, register_tool_registry
+
+    reg = ToolRegistry()
+    register_tool_registry(reg)
+    started = time.perf_counter()
+    res = reg.call("pcm_psk_pm_modulate",
+                   {"bits": [1, 0] * 80,
+                    "sample_rate_hz": 1_024_000.0,
+                    "bit_rate_hz": 1.0,
+                    "subcarrier_hz": 12_000.0})
+    elapsed = time.perf_counter() - started
+    assert res.success is False
+    assert res.error == "param_out_of_range", res.error
+    assert res.data["limit"] == MAX_PCM_PSK_PM_SAMPLES
+    assert res.data["planned_samples"] == 160 * 1_024_000
+    assert elapsed < 5.0, f"超限仍可能大分配：{elapsed:.2f}s"
+
+
+def test_pcm_psk_pm_cap_in_schema_and_normal_case_works():
+    from mbdsdr_ai.tc_uplink import MAX_PCM_PSK_PM_SAMPLES, register_tool_registry
+
+    reg = ToolRegistry()
+    register_tool_registry(reg)
+    fn = (reg.tools["pcm_psk_pm_modulate"]["definition"]["function"])
+    params = fn["parameters"]
+    assert str(MAX_PCM_PSK_PM_SAMPLES) in fn["description"]
+    for name in ("sample_rate_hz", "bit_rate_hz"):
+        assert str(MAX_PCM_PSK_PM_SAMPLES) in params["properties"][name]["description"]
+
+    ok = reg.call("pcm_psk_pm_modulate",
+                  {"bits": [1, 0] * 80,
+                   "sample_rate_hz": 48_000.0,
+                   "bit_rate_hz": 1_200.0,
+                   "subcarrier_hz": 12_000.0})
+    assert ok.success is True, ok.content
+    assert ok.data["params"]["n_bits"] == 160
+    assert ok.data["params"]["sps"] == 40.0
+
+
 def test_fuzz_memory_cap_aborts_case():
     """模糊测试自身的闸：单用例 commit 增长超限必须判 MEMORY 并中止。
 
