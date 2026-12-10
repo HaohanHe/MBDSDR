@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知小图标只在 Dart 里用字符串 '@drawable/ic_stat_pass' 引用，
+     release 的资源压缩看不到这条引用，会把图标删掉，导致真机上通知
+     找不到小图标。用 keep.xml 显式保留。 -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_pass" />
