@@ -221,7 +221,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 
 | # | 机制 | 参考位置 | 我们对应实现 | 差异一句话 | 结论 |
 |---|---|---|---|---|---|
-| D1 | CCSDS 卷积+RS 解码链的质量门与统计 | `satdump/src-core/pipeline/modules/ccsds/module_ccsds_conv_concat_decoder.cpp:105-118`（`viterbi_ber_thresold`/`outsync` 参数）、`:180-196`（RS 每块 `errors[i]==-1` 即判帧无效）、`:202-213`（`viterbi_ber`/`lock`/`deframer_state` 统计） | `mbdsdr_ai/lrpt_fec.py:298-350`（跳 ASM→解扰→4 路解交织→RS→4 块全可纠才有效）；`lrpt_pipeline.py:37-45`（`sync_hamming`/`rs_errors`） | 帧有效性门位置可对照；上游额外暴露 Viterbi BER/锁态/定界状态，我们只有同步汉明距离与每块纠错数 | **部分对齐 / 未实现**（建议补 stats，不改解码算法） |
+| D1 | CCSDS 卷积+RS 解码链的质量门与统计 | `satdump/src-core/pipeline/modules/ccsds/module_ccsds_conv_concat_decoder.cpp:105-118`（`viterbi_ber_thresold`/`outsync` 参数）、`:180-196`（RS 每块 `errors[i]==-1` 即判帧无效）、`:202-213`（`viterbi_ber`/`lock`/`deframer_state` 统计） | `mbdsdr_ai/lrpt_fec.py:298-350`（跳 ASM→解扰→4 路解交织→RS→4 块全可纠才有效）；`mbdsdr_ai/lrpt_pipeline.py:357-366`（`stats["demod_lock"]`，同步失败原因直接写明载波环「已锁定/曾锁定后失锁/未锁定」与相位残差）；`mbdsdr_ai/lrpt_modem.py:321-339`（`lock_state()`：`locked`/`locked_once`/`unlock_events`/`lock_ratio`/`phase_error_avg_rad`/`symbols`，未跑过时是诚实空态）；`desktop/weather_panel.py:355` 消费该字段 | **改良后做（锁态已落地，BER 数值仍未输出）**：不抄上游的 BER 阈值丢帧（会产出不可解释的丢帧）；把软判决锁态与相位残差一路接到 UI 与失败原因，`viterbi_ber` 数值本身仍无估计 |
 | D2 | Viterbi 失锁与 BER 阈值作为参数 | `satdump/.../module_ccsds_conv_concat_decoder.cpp:105-118` | `mbdsdr_ai/lrpt_fec.py:151`（整帧一次性 Viterbi） | 我们离线整帧，没有「实时失锁」概念 | **有意不抄**：批处理链引入阈值只会产生不可解释的丢帧 |
 | D3 | 预暖机 + 重编码统计纠正位数 | `goestools/src/decoder/packetizer.cc:11-20`（frame prelude 预暖 Viterbi）、`:129-136`（重编码后统计纠正比特） | `lrpt_fec.py:151-190`（从同步字起整帧解码） | 我们没有 prelude 暖机，也没有「纠正位数」质量指标 | **部分未实现**：暖机仅影响首帧边缘（低优先）；corrected-bit 指标可并入 D1 |
 | D4 | 虚拟信道（VCID）路由/黑名单/填充包丢弃 | `xrit-rx/src/demuxer.py:48-111`（线程+队列、VCID 分流、填充包丢弃、未知航天器显式跳过） | `mbdsdr_ai/lrpt_pipeline.py:48-165`（单 VCID 端到端） | 我们没有多虚拟信道分流与「未知平台」显式拒绝 | **未实现**（仅多 VCID 场景有价值；当前只做 LRPT，暂不引入） |
@@ -232,7 +232,10 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | D9 | GPL 上游源码作 KAT 生成器 | `dvbs2_bch_external/upstream_rx/`；`dvbs2_ldpc_external/upstream/` | `mbdsdr_ai/dvbs2_bch.py`、`dvbs2_ldpc.py`（独立实现） | 只使用测试向量，不复制实现 | **有意不抄代码**；金样在 `tests/golden/` |
 | D10 | WSPR 模拟器/证据 | `wspr_audio/refsrc/wsprsim.c`；`wsjtx/` 仅样本 | `mbdsdr_ai/wspr_*`/FT8 解码 | 证据链而非机制来源 | 不适用（许可证见 §8.1） |
 
-**解码侧最重要的缺口**是 D1 的「锁态/BER 统计」：我们有 `sync_hamming`，但没有把 Viterbi 的软判决置信度与失锁状态暴露给 UI，导致「为什么这帧没出来」只能靠 RS 结果反推。
+**解码侧的质量可见性缺口已收口一半**：D1 的锁态（`demod_lock`）已从解调器接到
+流水线 `stats`、同步失败原因与天气面板；Viterbi 的 **BER 数值**仍没有估计，
+帧质量还只能靠同步汉明距离与每块纠错数反推——要补就得让软判决输出置信度分布，
+属于改解码内核，不在本轮。
 
 ---
 
