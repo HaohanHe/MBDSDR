@@ -159,6 +159,60 @@ def test_integer_array_rejects_float_items():
     assert problems and problems[0]["error"] == "param_type_mismatch"
 
 
+def test_integer_scalar_float_is_coerced_or_rejected():
+    """整数参数收到整数值浮点必须转成 int，不能把 float 漏进 handler。
+
+    实测 2026-12-11：`sdr_kiss_encode` 的 port=-12345.0 / `sdr_encode_ax25`
+    的同类参数走到 `port << 4`，抛 TypeError 被兜成 `exception:TypeError`。
+    0.0 / 3.0 这类整数值浮点是模型常见写法，应当就地转 int 而不是拒绝；
+    带小数（3.5）仍按类型不符拒绝。
+    """
+    schema = {"type": "object",
+              "properties": {"port": {"type": "integer"}},
+              "required": ["port"]}
+    args = {"port": 3.0}
+    assert validate_arguments(schema, args) == []
+    assert args["port"] == 3 and isinstance(args["port"], int)
+
+    bad = {"port": 3.5}
+    problems = validate_arguments(schema, bad)
+    assert problems and problems[0]["error"] == "param_type_mismatch"
+
+
+def test_kiss_and_ax25_integer_params_are_bounded_and_coerced():
+    """KISS/AX.25 的 4 位/8 位字段必须在 schema 里定界，负值不得进 handler。
+
+    2026-12-11 定向模糊实测：`sdr_kiss_encode.command=-12345.0`（整数浮点被
+    放行）让 `command << 4` 抛 TypeError；补 int 强转后又变成
+    `byte must be in range(0, 256)`。根因是 schema 只写 `type: integer`，
+    没有 0–15 / 0–255 的界。这里同时钉住界与「整数浮点被强转」。
+    """
+    import types as _types
+
+    from mbdsdr_ai import sdr_tools
+
+    agent = _types.SimpleNamespace(tool_registry=ToolRegistry())
+    sdr_tools.register_sdr_tools(agent)
+    reg = agent.tool_registry
+
+    kiss = (reg.tools["sdr_kiss_encode"]["definition"]["function"]
+            ["parameters"]["properties"])
+    assert (kiss["port"]["minimum"], kiss["port"]["maximum"]) == (0, 15)
+    assert (kiss["command"]["minimum"], kiss["command"]["maximum"]) == (0, 15)
+    ax25 = (reg.tools["sdr_encode_ax25"]["definition"]["function"]
+            ["parameters"]["properties"])
+    assert (ax25["control"]["minimum"], ax25["control"]["maximum"]) == (0, 255)
+    assert (ax25["pid"]["minimum"], ax25["pid"]["maximum"]) == (0, 255)
+
+    ok = reg.call("sdr_kiss_encode",
+                  {"ax25_hex": "3e82", "port": 0.0, "command": 0.0})
+    assert ok.success is True, ok.content
+    for bad in (-1, 16, -12345.0):
+        res = reg.call("sdr_kiss_encode", {"ax25_hex": "3e82", "command": bad})
+        assert res.success is False, (bad, res.content)
+        assert res.error == "param_out_of_range", (bad, res.error)
+
+
 def test_valid_numeric_args_still_pass():
     schema = {"type": "object", "properties": {
         "frequency_hz": {"type": "number"},

@@ -220,13 +220,20 @@ def validate_arguments(schema: Dict[str, Any],
                         "param_out_of_range", param=name,
                         detail="采样率必须大于 0")})
                 continue
-        if ptype == "integer" and isinstance(value, float) and value != int(value):
-            problems.append({
-                "param": name, "error": "param_type_mismatch",
-                "message": user_message(
-                    "param_type_mismatch", param=name, expected="整数",
-                    actual=str(value))})
-            continue
+        if ptype == "integer" and isinstance(value, float):
+            if value != int(value):
+                problems.append({
+                    "param": name, "error": "param_type_mismatch",
+                    "message": user_message(
+                        "param_type_mismatch", param=name, expected="整数",
+                        actual=str(value))})
+                continue
+            # 整数值的浮点（0.0 / 3.0 / -12345.0）就地转 int：schema 说 integer
+            # 就必须让 handler 拿到 int。否则 `port << 4`、`range(n)` 这类位运算/
+            # 计数会抛 TypeError，被兜成 `exception:TypeError`（2026-12-11 实测
+            # sdr_kiss_encode / sdr_encode_ax25 的 numeric_negative 用例）。
+            args[name] = int(value)
+            value = args[name]
         if ptype in ("number", "integer"):
             lo = (spec or {}).get("minimum")
             hi = (spec or {}).get("maximum")
