@@ -203,8 +203,9 @@ python scripts/ui_narrow_breakdown.py --json
 | ②A：N 16→8（9+4 次） | 15/9 九次（**未变**） | **36/15 四次** |
 | **③定案 ①+B（9+4 次）** | **13/7 九次（9:0）** | **35/14 四次（4:0）** |
 
-结论：定案两指纹都是单一态，且 windows 13/7、offscreen 35/14 均 ≤ 现行
-`TEMPORARY_WIDENED`；`clipped` 恒 1（既有口径，在限内）。**不需要重定基线。**
+结论：定案两指纹都是单一态，且 windows 13/7、offscreen 35/14 均 ≤ 当时的暂定
+上界（2026-12-11 已收紧到 dpr1 ≤8 / windows ≤5，见 `docs/packaging.md` §5.3）；
+`clipped` 恒 1（既有口径，在限内）。**不需要重定基线。**
 
 A 路为何不采用：offscreen 那 1 项是 `preset_combo` 的 `sizeHint`（280）略大于
 可分宽（270）而被计入挤压；把 N 降到 8 只是把 `sizeHint` 缩到 176，**控件实际宽度

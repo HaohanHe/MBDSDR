@@ -217,31 +217,31 @@ NARROW_SCREEN_PHYSICAL = (1366, 768)
 #:   扫描根 topBar / bottomDock / mainToolBar / centralWidget；
 #:   越界 = 子控件 bottomRight 映射到父控件后 x>父宽+1 或 y>父高+1；
 #:   挤压 = QLabel/QAbstractButton/QComboBox/QLineEdit 且 sizeHint().width() > width()+2。
-#: TEMPORARY_WIDENED —— 暂定上界，**不是设计目标**，UI 收口后必须重测收紧。
+#: TEMPORARY_WIDENED 的历史说明保留在下方；2026-12-11 干净工作区连跑 4 次
+#: 全部同一结果，已据此收紧（仍非设计目标，剩余挤压来自两处长文本 combo 的
+#: 省略，根治要改控件本身，不在本闸门里做）：
+#:   dpr1    min 4/1、1344×700 4/1（4/4 次一致）
+#:   windows min 2/1、1344×700 2/1（4/4 次一致）
+#: 收紧后留 ~2× 余量（dpr1 8、windows 5），既拦住回退，又不把启动时序抖动
+#: 变成随机红；越界恒 1 属既有 known 项，另见 docs/narrow-screen-plan.md §2.3.1。
 #:
 #: 旧基线（2026-11-05 由窄屏线实测，当前工作区不可复现）：
 #:   dpr1 1000×600 29/1、1344×700 9/1；windows 1000×600 14/1、1344×700 9/1。
 #: 注意：「1000×600」只是请求标签，窗口最小尺寸硬墙（实测 1000×680）会把它
 #: 夹高，实际测的是 1000×680；2026-11-11 起改为按声明的 minimumSize 请求，
 #: 并断言「实际尺寸 == 请求尺寸」。
-#: 现测区间（2026-11-06 02:00-02:30，同一命令连跑 5-6 遍）：
-#:   dpr1    1000×600 30/1 ~ 36/1（5/6 落在 36/1）；1344×700 9/1 ~ 15/1；
-#:   windows 1000×600 13/1（6/6 稳定）；1344×700 7/1（6/6 稳定，比旧值更好）。
-#: 漂移原因：工作区里 desktop/control_panel.py、desktop/main_window.py 有未提交
-#: 改动（topBar 新增 多普勒/发射/GNSS/UTC 等 statusValue），且 ControlPanel 分栏
-#: 最小宽在 310↔365 之间随启动时序变化，同一命令连跑数字会跳。
-#: 逐项放宽（相对旧基线）：
-#:   dpr1    1000×600 挤压 29→36（+7），越界 1→1（不变）
-#:   dpr1    1344×700 挤压  9→15（+6），越界 1→1（不变）
-#:   windows 1000×600 挤压 14→13（-1，反而收紧），越界 1→1（不变）
-#:   windows 1344×700 挤压  9→7（-2，反而收紧），越界 1→1（不变）
-#: 待 desktop/control_panel.py、desktop/main_window.py 未提交改动收口后重测收紧。
+#: 2026-11-06 02:00-02:30 的漂移区间（当时工作区有未提交改动）：
+#:   dpr1 1000×600 30/1 ~ 36/1；1344×700 9/1 ~ 15/1；
+#:   windows 1000×600 13/1；1344×700 7/1。
+#: 漂移原因：desktop/control_panel.py、desktop/main_window.py 有未提交改动，
+#: ControlPanel 分栏最小宽在 310↔365 之间随启动时序变化。这些改动已入库，
+#: 2026-12-11 复测已回到单一态（见上），故不再使用放宽值。
 #: 检索标记：TEMPORARY_WIDENED（grep 本文件与 docs/packaging.md）。
 SIZE_LIMITS = {
-    ("dpr1", "min"): (36, 1),         # (挤压, 越界) TEMPORARY_WIDENED
-    ("dpr1", "1344x700"): (15, 1),    # TEMPORARY_WIDENED
-    ("windows", "min"): (13, 1),      # 比旧基线更严
-    ("windows", "1344x700"): (7, 1),  # 比旧基线更严
+    ("dpr1", "min"): (8, 1),          # 2026-12-11 复测 4/1，留 ~2× 余量
+    ("dpr1", "1344x700"): (8, 1),     # 同上
+    ("windows", "min"): (5, 1),       # 2026-12-11 复测 2/1
+    ("windows", "1344x700"): (5, 1),  # 同上
 }
 
 #: FAIL 后下一步该查什么（按步骤名一一对应，失败即停时打印）
@@ -874,8 +874,8 @@ def _step_overlap() -> tuple[str, str, str]:
     status = ("FAIL" if "FAIL" in statuses
               else "SKIP" if "SKIP" in statuses else "PASS")
     return status, "、".join(codes), (" ｜ ".join(rows)
-                                     + " ｜ 上限来源：TEMPORARY_WIDENED"
-                                       "（暂定值，待 UI 收口后重测收紧）")
+                                     + " ｜ 上限来源：2026-12-11 复测收紧"
+                                       "（4 次同值；仍非设计目标）")
 
 
 def _preflight_env() -> tuple[bool, str]:

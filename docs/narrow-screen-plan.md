@@ -415,8 +415,9 @@ after 完整可见）。
 | ③ B：静噪行把「自动」拆到独立行 | **13/7 ×9**（单一） | **35/14 ×4**（单一） | 真给行内腾出宽，两个被压的标签恢复 `sizeHint` |
 
 定案 = ①+③，`minimumContentsLength` 保持 **16**（与 `bookmark_combo` 同策略）。
-windows **13/7 九次**、offscreen **35/14 四次**，均 ≤ 现行 `TEMPORARY_WIDENED`
-（13/7、36/15）；`clipped` 恒 1（既有口径，在限内）。`ControlPanel.minimumSizeHint()`
+windows **13/7 九次**、offscreen **35/14 四次**，均 ≤ 当时的暂定上界
+（13/7、36/15；该上界已于 2026-12-11 收紧，见 `docs/packaging.md` §5.3）；
+`clipped` 恒 1（既有口径，在限内）。`ControlPanel.minimumSizeHint()`
 = 278 ≤ 内容宽 288，**右端不再被裁**。
 
 机制（B 的必要性）：右栏组框内容宽只有 242（windows），静噪行
