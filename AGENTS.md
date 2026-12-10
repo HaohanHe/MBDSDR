@@ -61,6 +61,13 @@ tracked 文件（含 commit message）中：
   先提交的一方把对方内容一起卷走（实测事故：`09b53221` 卷进他线 4 个文件，
   只能靠 `d8b40eb0` 逐文件还原）；提交清单再用
   `scripts/check_commit_scope.py --staged --expect <路径...>` 兜底。
+- **改了「被四元组引用的文件」必须立刻复跑**
+  `python scripts/verify_claims.py --check-lines --strict-lines`：
+  哪怕只是删一行注释，下面的 `path:N` 全部前移，闸门会从绿变红
+  （实测 2026-12-11：`desktop/main.py` 删掉 `pymap3d` 一行后，
+  `docs/packaging.md` 的 `main.py:80` 当场判错引）。单元测试全绿不代表这一层绿——
+  两者查的是不同东西。四元组行号按 `docs/evidence-standard.md` §7.7 重定位，
+  不许把基准写成 HEAD。
 
 ## 5. 基线
 

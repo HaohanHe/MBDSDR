@@ -221,7 +221,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 
 | # | 机制 | 参考位置 | 我们对应实现 | 差异一句话 | 结论 |
 |---|---|---|---|---|---|
-| D1 | CCSDS 卷积+RS 解码链的质量门与统计 | `satdump/src-core/pipeline/modules/ccsds/module_ccsds_conv_concat_decoder.cpp:105-118`（`viterbi_ber_thresold`/`outsync` 参数）、`:180-196`（RS 每块 `errors[i]==-1` 即判帧无效）、`:202-213`（`viterbi_ber`/`lock`/`deframer_state` 统计） | `mbdsdr_ai/lrpt_fec.py:298-350`（跳 ASM→解扰→4 路解交织→RS→4 块全可纠才有效）；`mbdsdr_ai/lrpt_pipeline.py:357-366`（`stats["demod_lock"]`，同步失败原因直接写明载波环「已锁定/曾锁定后失锁/未锁定」与相位残差）；`mbdsdr_ai/lrpt_modem.py:321-339`（`lock_state()`：`locked`/`locked_once`/`unlock_events`/`lock_ratio`/`phase_error_avg_rad`/`symbols`，未跑过时是诚实空态）；`desktop/weather_panel.py:355` 消费该字段 | **改良后做（锁态已落地，BER 数值仍未输出）**：不抄上游的 BER 阈值丢帧（会产出不可解释的丢帧）；把软判决锁态与相位残差一路接到 UI 与失败原因，`viterbi_ber` 数值本身仍无估计 |
+| D1 | CCSDS 卷积+RS 解码链的质量门与统计 | `satdump/src-core/pipeline/modules/ccsds/module_ccsds_conv_concat_decoder.cpp:105-118`（`viterbi_ber_thresold`/`outsync` 参数）、`:180-196`（RS 每块 `errors[i]==-1` 即判帧无效）、`:202-213`（`viterbi_ber`/`lock`/`deframer_state` 统计） | `47427fd0` — `mbdsdr_ai/lrpt_modem.py:331` — `lock_state`；实现位置：`mbdsdr_ai/lrpt_fec.py:298-350`（跳 ASM→解扰→4 路解交织→RS→4 块全可纠才有效）；`mbdsdr_ai/lrpt_pipeline.py:357-366`（`stats["demod_lock"]`，同步失败原因直接写明载波环「已锁定/曾锁定后失锁/未锁定」与相位残差）；`mbdsdr_ai/lrpt_modem.py:321-339`（`lock_state()`：`locked`/`locked_once`/`unlock_events`/`lock_ratio`/`phase_error_avg_rad`/`symbols`，未跑过时是诚实空态）；`desktop/weather_panel.py:355` 消费该字段 | **改良后做（锁态已落地，BER 数值仍未输出）**：不抄上游的 BER 阈值丢帧（会产出不可解释的丢帧）；把软判决锁态与相位残差一路接到 UI 与失败原因，`viterbi_ber` 数值本身仍无估计 |
 | D2 | Viterbi 失锁与 BER 阈值作为参数 | `satdump/.../module_ccsds_conv_concat_decoder.cpp:105-118` | `mbdsdr_ai/lrpt_fec.py:151`（整帧一次性 Viterbi） | 我们离线整帧，没有「实时失锁」概念 | **有意不抄**：批处理链引入阈值只会产生不可解释的丢帧 |
 | D3 | 预暖机 + 重编码统计纠正位数 | `goestools/src/decoder/packetizer.cc:11-20`（frame prelude 预暖 Viterbi）、`:129-136`（重编码后统计纠正比特） | `lrpt_fec.py:151-190`（从同步字起整帧解码） | 我们没有 prelude 暖机，也没有「纠正位数」质量指标 | **部分未实现**：暖机仅影响首帧边缘（低优先）；corrected-bit 指标可并入 D1 |
 | D4 | 虚拟信道（VCID）路由/黑名单/填充包丢弃 | `xrit-rx/src/demuxer.py:48-111`（线程+队列、VCID 分流、填充包丢弃、未知航天器显式跳过） | `mbdsdr_ai/lrpt_pipeline.py:48-165`（单 VCID 端到端） | 我们没有多虚拟信道分流与「未知平台」显式拒绝 | **未实现**（仅多 VCID 场景有价值；当前只做 LRPT，暂不引入） |
@@ -232,7 +232,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | D9 | GPL 上游源码作 KAT 生成器 | `dvbs2_bch_external/upstream_rx/`；`dvbs2_ldpc_external/upstream/` | `mbdsdr_ai/dvbs2_bch.py`、`dvbs2_ldpc.py`（独立实现） | 只使用测试向量，不复制实现 | **有意不抄代码**；金样在 `tests/golden/` |
 | D10 | WSPR 模拟器/证据 | `wspr_audio/refsrc/wsprsim.c`；`wsjtx/` 仅样本 | `mbdsdr_ai/wspr_*`/FT8 解码 | 证据链而非机制来源 | 不适用（许可证见 §8.1） |
 
-**解码侧的质量可见性缺口已收口一半**：D1 的锁态（`demod_lock`）已从解调器接到
+**解码侧的质量可见性缺口已收口一半**：D1 的锁态（`47427fd0` — `mbdsdr_ai/lrpt_modem.py:331` — `lock_state`）已从解调器接到
 流水线 `stats`、同步失败原因与天气面板；Viterbi 的 **BER 数值**仍没有估计，
 帧质量还只能靠同步汉明距离与每块纠错数反推——要补就得让软判决输出置信度分布，
 属于改解码内核，不在本轮。
@@ -389,8 +389,8 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 |---|---|---|---|
 | T1 过境预测 | `gpredict/predict-tools.c:413-421`；`onair/.../passes.cpp:248-292`；`satdump/.../passes.cpp:62-72`（50 等分） | 实现位置：`mbdsdr_ai/orbit.py:420-448` 二分、`:474-475` 60s 粗扫/2s 细扫；`mbdsdr_ai/sat_tracker.py:598` | **照做**（保持；不抄 50 等分，精度低于 2s 细扫） |
 | T2 多星自动调度 | `scheduler.cpp:183`、`:192`；`passes.cpp:146-183` | 未做（有意）：无调度器，单星显式触发 | **明确不做**：无旋转器硬件；自动切换违反「追踪只由用户显式触发」（COORDINATION 11-04） |
-| T3 旋转器机械限位/归位 | `gtk-rot-ctrl.c:787-788`（`SAFE_AZI/ELE`）、`:796-817`（地平线下归位） | 实现位置：`mbdsdr_ai/gimbal.py:82-85`（`az_min/az_max/el_min/el_max` 默认值）、`:107-147`（`resolve_gimbal_target` 按 status 限位夹取并把「已夹到/已归一」写进 note）、`:410-424`（`set_limits` 校验 `0<=az_min<az_max<=360`、`0<=el_min<el_max<=90`）；用例 `mbdsdr_ai/tests/test_gimbal_limits.py`（14 passed，2026-12-11 复跑）；`RotctldClient.set_position` 仍保留 el 0–90 的协议级兜底 | **改良后做（限位已落地，自动归位未做）**：越界命令一律夹取并回原因，不再硬编码 0–90；`gtk-rot-ctrl.c:796-817` 的「地平线下归位」不做——无真机、且跟踪只由用户显式触发（COORDINATION 11-04） |
-| T4 旋转器失败关闭 | `satdump/.../rotcl_handler.h:16`（`MAX_CORRUPTED_CMD=3`）、`.cpp:105-136` | 实现位置：`mbdsdr_ai/gimbal.py:37`（阈值 3）、`:214-228`（`_record_rprt` 累计 + 闭锁）、`:230-234`（`reset_fault`）；用例 `mbdsdr_ai/tests/test_rotctld_fault_latch.py`（4 passed，2026-12-11 复跑）。来历：由 2026-12 那次云端大合并带入（`git log -S MAX_CORRUPTED_COMMANDS` 只命中该合并、无单笔功能提交，故不写四元组） | **改良后做（已落地）**：连续 3 条**损坏/被拒**应答即闭锁，`set_position`/`stop`/`get_position` 一律拒发，恢复需显式 `reset_fault()`；空应答与连接失败不计入损坏（留在网络错误语义里，不冒充协议损坏） |
+| T3 旋转器机械限位/归位 | `gtk-rot-ctrl.c:787-788`（`SAFE_AZI/ELE`）、`:796-817`（地平线下归位） | `09b53221` — `mbdsdr_ai/gimbal.py:439` — `requested_az`；实现位置：`mbdsdr_ai/gimbal.py:82-85`（`az_min/az_max/el_min/el_max` 默认值）、`:107-147`（`resolve_gimbal_target` 按 status 限位夹取并把「已夹到/已归一」写进 note）、`:410-424`（`set_limits` 校验 `0<=az_min<az_max<=360`、`0<=el_min<el_max<=90`）；用例 `mbdsdr_ai/tests/test_gimbal_limits.py`（14 passed，2026-12-11 复跑）；`RotctldClient.set_position` 仍保留 el 0–90 的协议级兜底 | **改良后做（限位已落地，自动归位未做）**：越界命令一律夹取并回原因，不再硬编码 0–90；`gtk-rot-ctrl.c:796-817` 的「地平线下归位」不做——无真机、且跟踪只由用户显式触发（COORDINATION 11-04） |
+| T4 旋转器失败关闭 | `satdump/.../rotcl_handler.h:16`（`MAX_CORRUPTED_CMD=3`）、`.cpp:105-136` | `1b39269f` — `mbdsdr_ai/gimbal.py:245` — `_reply_ok`（严格只认 `RPRT 0`，坏应答才进损坏计数）；实现位置：`mbdsdr_ai/gimbal.py:37`（阈值 3）、`:214-228`（`_record_rprt` 累计 + 闭锁）、`:230-234`（`reset_fault`）；用例 `mbdsdr_ai/tests/test_rotctld_fault_latch.py`（4 passed，2026-12-11 复跑） | **改良后做（已落地）**：连续 3 条**损坏/被拒**应答即闭锁，`set_position`/`stop`/`get_position` 一律拒发，恢复需显式 `reset_fault()`；空应答与连接失败不计入损坏（留在网络错误语义里，不冒充协议损坏） |
 | T5 TLE 新鲜度/重试 | `onair/.../passes.cpp`（296-306）（1 天/6 小时） | `f7f1d278` — `mbdsdr_ai/tle_integrity.py:185` — `CatalogEntry`（基准 `f7f1d278`，该行 blame）；实现位置：`mbdsdr_ai/tle_integrity.py:261`、`:327`；`mbdsdr_ai/orbit.py:459-465` 显式降级 | **改良后做**（已落地）：不自动抓，读取时评估并如实降级（不隐藏过期 TLE） |
 | T6 多普勒频移 | `gtk-sat-list.c:626-631`；`onair/.../passes.h:56-57` | 实现位置：`mbdsdr_ai/sat_tracker.py:583-584`（`doppler_hz`） | **照做**（保持） |
 | T7 受晒/地影 | `sat-vis.c`（82-105） | `3fc46b98` — `mbdsdr_ai/sat_illumination.py:238` — `evaluate_illumination`（基准 `3fc46b98`）；实现位置：`mbdsdr_ai/sat_illumination.py:204-303`；`mbdsdr_ai/sat_passes.py:441-446`；行为：三态（本影/半影/受晒） | **改良后做**（已落地）：不叠加肉眼可见门限 |
@@ -415,7 +415,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | X1 参考项目 TX 能力 | `sdrpp/sink_modules/` 无发射；`gqrx`/`onair`/`satdump` 检索 `transmit/ptt/interlock` 无命中 | — | **不适用**（无对照可抄） |
 | X2 人工确认→一次性 token→审计 | 无参考实现 | `440424b9` — `mbdsdr_ai/tx_guard.py:520` — `ttl_s`（基准 `440424b9`）；实现位置：`mbdsdr_ai/tx_guard.py:543-597`（`arm`）、`:599-620`（`revoke`）、`:622`（`authorize`）、`:441-484`（审计）；`mbdsdr_ai/hal.py:721-741`、`:765-779` 先 `authorize` 再 `write_tx` | **照做**（自研，已落地；无许可涉入） |
 | X3 能力声明 | `satdump/dev.h`（30-36）（静态 `MODE_SINGLE_TX`） | `1869648b` — `mbdsdr_ai/hal.py:461` — `supports_tx`（基准 `1869648b`）；实现位置：`mbdsdr_ai/hal.py:139-141`（`supports_tx()` + `tx_capability()["verified"]`）；行为：运行时验证后才置位 | **改良后做**（已落地）：运行时验证后才置位，不把声明当能力 |
-| X4 执行器安全 | `gtk-rot-ctrl.c:787-817`；`rotcl_handler.h:16` + `.cpp:105-136` | 已接线：机械限位走 `resolve_gimbal_target()` + `set_limits()` 严格校验（§11 T3）；连续 3 条损坏应答闭锁 + `reset_fault()` 显式恢复（§11 T4）；`RotctldClient.set_position` 另保留 el 0–90 协议级兜底 | **改良后做（已落地）**：限位与失败关闭都在，缺的是真机/模拟旋转器上的运行验收 |
+| X4 执行器安全 | `gtk-rot-ctrl.c:787-817`；`rotcl_handler.h:16` + `.cpp:105-136` | `1b39269f` — `mbdsdr_ai/gimbal.py:245` — `_reply_ok`；已接线：机械限位走 `resolve_gimbal_target()` + `set_limits()` 严格校验（§11 T3）；连续 3 条损坏应答闭锁 + `reset_fault()` 显式恢复（§11 T4）；`RotctldClient.set_position` 另保留 el 0–90 协议级兜底 | **改良后做（已落地）**：限位与失败关闭都在，缺的是真机/模拟旋转器上的运行验收 |
 | X5 发射波形模拟器 | `wspr_audio/refsrc/wsprsim.c`（离线生成，无硬件门） | — | **明确不做**：模拟器不是安全机制，不能把「能生成波形」当「可安全发射」 |
 
 ### 17.2 五项重点补充核验（不计入 53 条）
