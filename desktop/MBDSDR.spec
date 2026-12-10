@@ -50,6 +50,17 @@ hiddenimports += collect_submodules(
 hiddenimports += collect_submodules(
     'mbdsdr_ai', filter=lambda name: not name.startswith('mbdsdr_ai.tests'))
 
+# desktop/ 下的模块在运行期以**顶层名**导入（sys.path 含 desktop/），而
+# panel_registry 的面板工厂是 __import__("adsb_map_panel") 这类动态调用，
+# PyInstaller 静态分析看不见。2026-11-14 的面板构造声明式重构（ec7bbaef）
+# 把 main_window 里的静态 import 拿掉之后，冻结包就缺了 17 个面板模块：
+# `MBDSDR.exe --import-probe adsb_map_panel,…` 逐个 ModuleNotFoundError，
+# 而窗口照常出现——smoke 只认标题与 [smoke] 自检行，一个月没抓住。
+# 这里按目录逐个登记顶层模块名（排除入口 main 与包 __init__）。
+hiddenimports += sorted(
+    name[:-len('.py')] for name in os.listdir(here)
+    if name.endswith('.py') and name not in ('__init__.py', 'main.py'))
+
 # scipy 的私有子包（_external/_lib）在 __init__ 里是条件导入，PyInstaller 的
 # scipy hook 只收一部分，冻结版会在启动时抛
 #   No module named 'scipy._external.array_api_compat.numpy.fft'

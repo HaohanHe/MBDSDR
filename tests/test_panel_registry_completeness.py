@@ -60,3 +60,42 @@ def test_sat_image_summary_is_not_overclaimed():
     s = registry().get("sat_image").summary
     assert "LRPT" in s or "APT" in s
     assert "不是实时" in s
+
+
+def test_smoke_probe_covers_every_panel_factory_module():
+    """`release_check --steps smoke` 的探针必须覆盖注册表里的每个面板模块。
+
+    面板是按字符串模块名动态 ``__import__`` 的（`_cls_factory("adsb_map_panel", …)`），
+    PyInstaller 静态分析看不见：2026-11-14 的声明式重构（`ec7bbaef`）把
+    main_window 里的静态 import 拿掉后，冻结包缺了 17 个面板模块，而窗口照常
+    出现——smoke 只认标题和 [smoke] 行，一个月没抓住（2026-12-11 用
+    `MBDSDR.exe --import-probe` 逐个复现）。这条钉子把「注册表用到的模块名」
+    与「smoke 探针清单」绑在一起：新增面板换了模块名而探针没跟上，这里先红。
+    """
+    import importlib.util
+
+    factories = [s.factory for s in registry().list() if s.factory is not None]
+    assert factories, "注册表里一个面板工厂都没有，探针无从谈起"
+    used: set[str] = set()
+    for factory in factories:
+        cells = getattr(factory, "__closure__", None) or ()
+        for cell in cells:
+            try:
+                value = cell.cell_contents
+            except ValueError:  # 空 cell
+                continue
+            if (isinstance(value, str) and value.isidentifier()
+                    and value.islower()):  # 闭包里还有类名（CamelCase），只要模块名
+                used.add(value)
+    assert used, "没能从工厂闭包里取到任何模块名（工厂实现变了？）"
+
+    script = os.path.join(_ROOT, "scripts", "release_check.py")
+    spec = importlib.util.spec_from_file_location("release_check_smoke_probe",
+                                                 script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    probed = set(module._panel_probe_modules())
+
+    missing = sorted(used - probed)
+    assert not missing, f"smoke 探针漏了这些面板模块：{missing}"
+

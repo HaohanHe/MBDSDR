@@ -61,6 +61,7 @@ import ctypes
 import difflib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -533,6 +534,29 @@ def _prev_dist_dir(current: str) -> str | None:
 # ----------------------------------------------------------------------
 # 场景步骤
 # ----------------------------------------------------------------------
+def _panel_probe_modules() -> list[str]:
+    """冻结包里必须能 import 的界面模块（面板工厂 + 两个惰性控件工厂）。
+
+    来源是 ``desktop/panel_registry.py`` 本身：面板以 ``_cls_factory("adsb_map_panel", …)``
+    这类**字符串**声明，运行期才 ``__import__``，PyInstaller 静态分析看不见。
+    2026-11-14 的声明式重构（`ec7bbaef`）拿掉 main_window 里的静态 import 后，
+    冻结包缺了 17 个面板模块，而窗口照常出现——所以这里按注册表现算一遍清单，
+    让 smoke 拿 ``--import-probe`` 逐个真 import（缺件即 FAIL）。
+    """
+    path = os.path.join(ROOT, "desktop", "panel_registry.py")
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    mods = re.findall(r"_(?:cls|optional)_factory\(\s*[\"']([\w.]+)[\"']", text)
+    # 两个不走 _cls_factory 的惰性工厂（``from spectrum_widget import …`` /
+    # ``from rf_sky_view import …``）。
+    mods += ["spectrum_widget", "rf_sky_view"]
+    seen: list[str] = []
+    for name in mods:
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
 def _step_smoke(exe: str, log_path: str) -> tuple[bool, str]:
     before = _read_log(log_path)
     proc = _launch(exe)
@@ -550,7 +574,19 @@ def _step_smoke(exe: str, log_path: str) -> tuple[bool, str]:
     _kill(proc)
     if not alive:
         return False, "窗口已出现但进程提前退出"
-    return True, f"窗口「{found[1]}」存活；{line}"
+    # 窗口出现 ≠ 界面可用：面板是动态 import 的，缺件只会在建窗时掉面板/抛栈。
+    # 用产品自带的 ``--import-probe`` 对冻结包逐个真 import，缺件当场红。
+    mods = _panel_probe_modules()
+    probe = subprocess.run([exe, "--import-probe", ",".join(mods)],
+                           capture_output=True, text=True, errors="replace",
+                           timeout=180)
+    out = (probe.stdout or "") + (probe.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines()
+             if ln.strip().startswith("[probe] FAIL")]
+    if probe.returncode != 0 or fails:
+        return False, (f"面板模块导入自检失败（冻结包缺件 {len(fails)}/{len(mods)}）：\n"
+                       + "\n".join(fails[:10]))
+    return True, f"窗口「{found[1]}」存活；{line}；面板模块导入 {len(mods)}/{len(mods)} 通过"
 
 
 def _step_dialog(exe: str, log_path: str, expected_title: str,
