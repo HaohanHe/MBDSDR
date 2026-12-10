@@ -23,6 +23,14 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 
+#: Bell 103 文本调制单次上限（与 ``fldigi_modes.MAX_ROUNDTRIP_TEXT`` 同口径）。
+#: 300 baud 下每个字符要扩成 10 个位、每位 160 采样（48 kHz），10 万字符就是
+#: 1.6e8 个 float——既慢又吃内存；超限给结构化 ``param_out_of_range``，
+#: 不截断、不闷头算（docs/limitations-register.md L38 的第 4 个工具）。
+#: 两个常量必须相等，`tests/test_tool_param_fuzz_guard.py` 有钉子。
+MAX_BELL103_TEXT = 3_000
+
+
 # =====================================================================
 # FSKModem —— 连续相位 FSK 调制/解调核心
 # =====================================================================
@@ -577,6 +585,19 @@ def register_minimodem_tools(registry) -> None:
 
     def _bell103_modulate(args: Dict[str, Any]) -> "ToolResult":
         text = args.get("text", "")
+        if len(text) > MAX_BELL103_TEXT:
+            # 与三个 fldigi 文本工具同口径：超限秒回结构化错误，不进 DSP。
+            return ToolResult(
+                success=False,
+                content=(f"错误: text 长度 {len(text)} 超过上限 "
+                         f"{MAX_BELL103_TEXT} 字符（300 baud 下时长与内存线性增长）。"
+                         f"请分段后重试。"),
+                error="param_out_of_range",
+                data={"param": "text", "length": len(text),
+                      "limit": MAX_BELL103_TEXT},
+                next_step=(f"把 text 拆成不超过 {MAX_BELL103_TEXT} 字符的片段，"
+                           f"逐段调用。"),
+            )
         fs = args.get("sample_rate", 48000)
         audio = bell103_modulate_text(text, sample_rate=fs)
         return ToolResult(
@@ -608,7 +629,9 @@ def register_minimodem_tools(registry) -> None:
         description="Bell 103 300baud FSK 调制：ASCII 文本 -> 单声道音频 "
                     "(mark=1270Hz/space=1070Hz, 300baud, 8N1 UART)。",
         parameters={"type": "object", "properties": {
-            "text": {"type": "string"},
+            "text": {"type": "string", "maxLength": MAX_BELL103_TEXT,
+                     "description": f"待调制文本；上限 {MAX_BELL103_TEXT} 字符"
+                                    f"（超出秒回 param_out_of_range，不截断）"},
             "sample_rate": {"type": "number", "default": 48000},
         }, "required": ["text"]},
         handler=_bell103_modulate,

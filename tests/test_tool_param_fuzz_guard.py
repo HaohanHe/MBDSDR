@@ -344,6 +344,51 @@ def test_over_limit_boundary_is_rejected_instantly():
     assert res.data["limit"] == MAX_ROUNDTRIP_TEXT
 
 
+def test_bell103_modulate_also_caps_text_length():
+    """L38 的第 4 个工具：Bell103 调制此前没有上限，10 万字符直接进 DSP。
+
+    300 baud / 48 kHz 下每字符扩成 1600 采样，10 万字符 ≈ 1.6e8 个 float；
+    与三个 fldigi 文本工具同口径：超限秒回 `param_out_of_range`，不截断。
+    """
+    import time
+
+    from mbdsdr_ai.minimodem_adapter import (
+        MAX_BELL103_TEXT, register_minimodem_tools,
+    )
+
+    reg = ToolRegistry()
+    register_minimodem_tools(reg)
+    started = time.perf_counter()
+    res = reg.call("bell103_modulate_text", {"text": "A" * 100_000})
+    elapsed = time.perf_counter() - started
+    assert res.success is False
+    assert res.error == "param_out_of_range"
+    assert res.data == {"param": "text", "length": 100_000,
+                        "limit": MAX_BELL103_TEXT}
+    assert elapsed < 5.0, f"bell103_modulate_text 仍可能挂死：{elapsed:.2f}s"
+
+    ok = reg.call("bell103_modulate_text", {"text": "A" * MAX_BELL103_TEXT})
+    assert ok.success is True, ok.content
+
+
+def test_bell103_limit_is_declared_in_schema_and_matches_fldigi():
+    """上限要写进 schema（模型提前知道），且与 fldigi 的往返上限同值。"""
+    from mbdsdr_ai.fldigi_modes import MAX_ROUNDTRIP_TEXT
+    from mbdsdr_ai.minimodem_adapter import (
+        MAX_BELL103_TEXT, register_minimodem_tools,
+    )
+
+    assert MAX_BELL103_TEXT == MAX_ROUNDTRIP_TEXT, (
+        "Bell103 与 fldigi 文本工具的上限必须同口径，否则文档与用户预期会分叉")
+    reg = ToolRegistry()
+    register_minimodem_tools(reg)
+    text_schema = (reg.tools["bell103_modulate_text"]["definition"]
+                   ["function"]["parameters"]["properties"]["text"])
+    assert text_schema["maxLength"] == MAX_BELL103_TEXT
+    assert str(MAX_BELL103_TEXT) in text_schema["description"]
+    assert "不截断" in text_schema["description"]
+
+
 def test_fuzz_memory_cap_aborts_case():
     """模糊测试自身的闸：单用例 commit 增长超限必须判 MEMORY 并中止。
 
