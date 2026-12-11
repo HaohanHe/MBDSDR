@@ -308,6 +308,7 @@ void main() {
     final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
       'schema': 'mbdsdr.sat-passes/1',
       'count': 1,
+      'tle_age_hours': 2.5,
       'passes': <Map<String, dynamic>>[
         <String, dynamic>{
           'name': 'ISS',
@@ -323,6 +324,8 @@ void main() {
     expect(find.textContaining('下一过境: ISS'), findsOneWidget);
     expect(find.textContaining('10 分钟后'), findsOneWidget);
     expect(find.textContaining('最高 43°'), findsOneWidget);
+    // TLE 龄与头显/设置页同口径：知道多旧就写出来。
+    expect(find.textContaining('TLE 距今 2.5 小时'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

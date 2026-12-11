@@ -3733,6 +3733,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境摘要时刻补 UTC 标记 Z（与手机同口径），缺失仍是 —） | 2026-12-12 07:36 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,poetics/LinkLine.kt}` | 证据线/248c3a42（HUD SDR 段按 AOS..LOS 区分「正在过境/下一条/刚落地平线」，倒计时改到 AOS） | 2026-12-12 07:42 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/LinkLine.kt` | 证据线/248c3a42（星象牌过境链接：窗口内标「正在过境」，与 HUD 同口径） | 2026-12-12 07:51 | 本笔 |
+| `mobile/lib/pages/remote_sky_page.dart` | 证据线/248c3a42（远程天空过境行补 TLE 龄，与头显/设置页同口径） | 2026-12-12 07:54 | 本笔 |
+| `mobile/test/remote_sky_page_test.dart` | 证据线/248c3a42（§6.1 补登记（远程天空 TLE 龄断言）） | 2026-12-12 07:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

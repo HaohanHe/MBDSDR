@@ -7,6 +7,7 @@ import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/remote_sky.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
 import 'package:mbdsdr_mobile/services/pass_alert_notifier.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/widgets/desktop_hardware_status_line.dart';
@@ -427,7 +428,10 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       final String? mode = pass.downlinkMode;
       if (mode != null) downlink = '$downlink ${mode.toUpperCase()}';
     }
-    return '$prefix: ${pass.name} $clock ($timing$alt$downlink)';
+    // TLE 龄：与头显/设置页同一口径；老网关没给就不写，不编年龄。
+    final String? ageText = formatTleAge(data['tle_age_hours'], l10n);
+    final String tle = ageText == null ? '' : ' · $ageText';
+    return '$prefix: ${pass.name} $clock ($timing$alt$downlink$tle)';
   }
 
   @override
