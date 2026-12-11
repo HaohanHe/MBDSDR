@@ -51,7 +51,10 @@ release 出包（2026-12-10 首次跑通）：
 .\gradlew.bat :app:assembleRelease
 ```
 
-产物 `app/build/outputs/apk/release/app-release.apk`（22.7 MB，R8 + lintVital 通过）。
+产物 `app/build/outputs/apk/release/app-release.apk`（23.9 MB，R8 + lintVital 通过）。
+`.glb` 资产在 APK 内原样存储（`androidResources.noCompress`）：Spatial SDK 的
+`Entity.load(AssetFileDescriptor)` 走 mmap、要求已知长度，而 Android 对压缩资产
+不能 `openFd`；代价约 1.2 MB，流式与 fd 两条加载路径都成立。
 没有正式签名材料时 release 回退 **debug 签名**（与 mobile 端一致），
 侧载/比赛演示可直接 `adb install`，正式分发需另配正式 keystore。
 首次 `--offline` 构建会因 `lint-gradle` 未缓存失败，联网跑通一次后即可离线复现。
