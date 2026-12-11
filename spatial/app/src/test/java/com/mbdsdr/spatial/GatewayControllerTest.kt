@@ -619,6 +619,66 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun silentPanoramaUpdatesAuthoritySiteWithoutTouchingStatus() {
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/panorama" -> GatewayResponse(
+                    200,
+                    """{"site":{"lat_deg":45.0,"lon_deg":120.0},
+                       "sun":{"alt_deg":-20.0},"missing":[]}""",
+                )
+                else -> GatewayResponse(404, """{"reason":"not found"}""")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        val statusBefore = c.state.status
+        c.refreshPanorama(silent = true)
+
+        // 站址必须自动流到头显：配对后不点「刷新全景」也能拿到权威端 GNSS/手填站址。
+        assertEquals(45.0, c.state.authorityLatDeg!!, 1e-9)
+        assertEquals(120.0, c.state.authorityLonDeg!!, 1e-9)
+        assertTrue(c.state.panoramaText.contains("45.00"))
+        // 后台轮询不得把用户刚看到的操作提示刷成「全景已更新」。
+        assertEquals(statusBefore, c.state.status)
+        assertFalse(c.state.panoramaStale)
+        assertFalse(c.state.busy)
+    }
+
+    @Test
+    fun silentPanoramaFailureKeepsLastSiteAndOnlyMarksStale() {
+        var healthy = true
+        val fake = FakeGateway { call ->
+            when {
+                call.path == "/pair" ->
+                    GatewayResponse(200, """{"token":"tok-h"}""")
+                call.path == "/panorama" && healthy -> GatewayResponse(
+                    200, """{"site":{"lat_deg":10.0,"lon_deg":20.0},"missing":[]}""",
+                )
+                call.path == "/panorama" ->
+                    GatewayResponse(503, """{"reason":"desktop offline"}""")
+                else -> GatewayResponse(404, """{"reason":"not found"}""")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPanorama()
+        assertEquals(10.0, c.state.authorityLatDeg!!, 1e-9)
+
+        healthy = false
+        val statusBefore = c.state.status
+        c.refreshPanorama(silent = true)
+        // 失败不清空上次站址，只标陈旧；状态行仍属于用户正在做的事。
+        assertEquals(10.0, c.state.authorityLatDeg!!, 1e-9)
+        assertTrue(c.state.panoramaStale)
+        assertEquals(statusBefore, c.state.status)
+        assertFalse(c.state.busy)
+    }
+
+    @Test
     fun refreshPanoramaStoresAuthorityClockWithInjectedNow() {
         val fake = FakeGateway { call ->
             when (call.path) {

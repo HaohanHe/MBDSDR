@@ -1189,6 +1189,11 @@ class GatewayController(
         const val STATUS_POLL_MS = 2_000L
         const val FUSE_POLL_MS = 2_000L
         const val PASSES_POLL_MS = 60_000L
+        /**
+         * 全景（站址/天气）5 分钟一次：站址来自桌面 GNSS/手填，必须自动流到头显，
+         * 否则「配对后仍用示例站址」；但天气上游调用不该按 2 s 的节奏打。
+         */
+        const val PANORAMA_POLL_MS = 300_000L
         /** 融合位姿可指向的最大年龄；HUD 与面板共用，不各写一个 10。 */
         const val FUSE_TTL_SEC = 10L
         /** 过境列表仍算新鲜的最大年龄：三个轮询周期，留出一次慢回执。 */
@@ -1294,6 +1299,17 @@ class GatewayController(
                         }
                     }
                     delay(PASSES_POLL_MS)
+                }
+            },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            // 站址自动跟随权威端（GNSS/手填），不要求用户手点「刷新全景」。
+                            if (state.paired && !state.busy) refreshPanorama(silent = true)
+                        }
+                    }
+                    delay(PANORAMA_POLL_MS)
                 }
             },
         )
@@ -1556,12 +1572,18 @@ class GatewayController(
                 val store = synchronized(connectionLock) { pairingStore }
                 // 落盘失败只影响下次是否要重输地址，不能把已成功的配对改判为失败。
                 runCatching { store?.save(request.host, request.port.toString(), deviceId) }
-                // 生产环境已开轮询时，配对成功立刻抓一次过境，不用等 60s 的下个周期。
+                // 生产环境已开轮询时，配对成功立刻抓一次过境与全景：
+                // 站址不能等到下一个 5 分钟周期，否则首屏一直用示例站址。
                 val pollingNow = synchronized(connectionLock) { polling }
                 if (pollingNow) {
                     pollScope.launch {
                         pollMutex.withLock {
                             if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                    pollScope.launch {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPanorama(silent = true)
                         }
                     }
                 }
@@ -1632,14 +1654,35 @@ class GatewayController(
         return null
     }
 
-    fun refreshPanorama() {
+    /**
+     * 拉一次权威端全景（站址/天气/今夜）。
+     *
+     * [silent]=true 供后台轮询：不抢面板的 busy/状态文案，失败只把已有摘要标陈旧；
+     * 这样「站址自动跟随桌面 GNSS/手填」不会把用户正在看的操作提示刷掉。
+     */
+    fun refreshPanorama(silent: Boolean = false) {
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取全景中…")) return
+        if (!silent && !begin(request, "读取全景中…")) return
+        if (silent) {
+            // 静默轮询不进入 busy；面板正在操作时直接跳过这一轮。
+            val idle = synchronized(connectionLock) { !state.busy }
+            if (!idle) return
+        }
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
-                staleOrFail(current, current.panoramaStale,
-                    current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
+                if (silent) {
+                    // 后台失败：有上次结果就只标陈旧；一次都没成功过则完全静默，
+                    // 不把「后台拿不到」写进用户可见的状态行（手动刷新才报原因）。
+                    if (current.panoramaText.isNotBlank()) {
+                        current.copy(busy = false, panoramaStale = true)
+                    } else {
+                        current
+                    }
+                } else {
+                    staleOrFail(current, current.panoramaStale,
+                        current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
+                }
             }
         }) {
             val json = client.panorama(request.token)
@@ -1654,7 +1697,7 @@ class GatewayController(
             )
         } ?: return
         commitIfCurrent(request) {
-            it.copy(
+            val next = it.copy(
                 busy = false,
                 panoramaText = parsed.summary,
                 panoramaStale = false,
@@ -1665,7 +1708,9 @@ class GatewayController(
                 stargazingText = parsed.stargazing,
                 tonightText = parsed.tonight,
                 authorityClockText = parsed.clock,
-                status = "全景已更新")
+            )
+            // 静默成功也不覆盖状态行：那条文案可能属于用户正在做的另一件事。
+            if (silent) next else next.copy(status = "全景已更新")
         }
     }
 
