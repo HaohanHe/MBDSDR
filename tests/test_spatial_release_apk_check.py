@@ -344,6 +344,24 @@ def test_replay_bundle_broken_wav_header_fails(tmp_path):
     assert "WAV" in detail
 
 
+def test_replay_bundle_malformed_shape_reports_reason(tmp_path):
+    """结构不对（audio 是字符串、spectrum 是数组）不能抛栈，要给可读原因。"""
+    for over in ({"audio": "oops"}, {"spectrum": [1, 2]}, {"audio": ["oops"]}):
+        apk = _replay_zip(tmp_path, _replay_bundle(**over), name="malformed.apk")
+        with zipfile.ZipFile(apk) as zf:
+            ok, detail = m.check_replay_bundle(zf)
+        assert ok is False
+        assert "结构不符合 schema" in detail, (over, detail)
+
+
+def test_sky_catalog_malformed_shape_reports_reason(tmp_path):
+    apk = _asset_zip(tmp_path, {"assets/sky_base.json": b'{"stars": "oops"}'})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_sky_catalog(zf)
+    assert ok is False
+    assert "结构不符合 schema" in detail
+
+
 def test_parse_badging_aapt2_form():
     info = m.parse_badging(_BADGING_AAPT2)
     assert info["package"] == "com.mbdsdr.spatial"

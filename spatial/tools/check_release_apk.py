@@ -177,12 +177,20 @@ def check_sky_catalog(zf: zipfile.ZipFile) -> tuple[bool, str]:
         root = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         return False, f"sky_base.json 解析失败：{exc}"
-    stars = root.get("stars") or []
-    named = root.get("named") or []
-    lines = root.get("lines") or {}
-    if not stars or not named or not lines:
-        return False, (f"sky_base.json 内容不全：stars={len(stars)} "
-                       f"named={len(named)} lines={len(lines)}")
+    try:
+        stars = root.get("stars") or []
+        named = root.get("named") or []
+        lines = root.get("lines") or {}
+        if not (isinstance(stars, list) and isinstance(named, list)
+                and isinstance(lines, dict)):
+            return False, ("sky_base.json 结构不符合 schema："
+                           "stars/named 必须是数组、lines 必须是对象")
+        if not stars or not named or not lines:
+            return False, (f"sky_base.json 内容不全：stars={len(stars)} "
+                           f"named={len(named)} lines={len(lines)}")
+    except (AttributeError, TypeError, KeyError) as exc:
+        # 结构不对（比如 stars 写成了字符串）不能抛栈冒充「判据失败」，要给出原因。
+        return False, f"sky_base.json 结构不符合 schema：{exc}"
     return True, f"{len(stars)} 颗底图星 / {len(named)} 颗具名星 / {len(lines)} 个星座线组"
 
 
@@ -280,24 +288,28 @@ def check_replay_bundle(zf: zipfile.ZipFile) -> tuple[bool, str]:
         root = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         return False, f"replay/bundle.json 解析失败：{exc}"
-    schema = root.get("schema")
-    if schema != "mbdsdr.spatial/1":
-        return False, f"schema 不是 mbdsdr.spatial/1：{schema}"
-    timeline = root.get("timeline") or []
-    if not timeline:
-        return False, "timeline 为空"
-    frames = (root.get("spectrum") or {}).get("frames") or []
-    if not frames:
-        return False, "spectrum.frames 为空（回放没有频谱可看）"
-    audio = root.get("audio") or []
-    if not audio:
-        return False, "audio 为空（回放没有声音）"
-    names = set(zf.namelist())
-    missing = [str(a.get("path") or "") for a in audio
-               if not a.get("path") or f"assets/replay/{a['path']}" not in names]
-    if missing:
-        return False, f"audio.path 在包里不存在：{missing}"
-    wav = zf.read(f"assets/replay/{audio[0]['path']}")
+    try:
+        schema = root.get("schema")
+        if schema != "mbdsdr.spatial/1":
+            return False, f"schema 不是 mbdsdr.spatial/1：{schema}"
+        timeline = root.get("timeline") or []
+        if not timeline:
+            return False, "timeline 为空"
+        frames = (root.get("spectrum") or {}).get("frames") or []
+        if not frames:
+            return False, "spectrum.frames 为空（回放没有频谱可看）"
+        audio = root.get("audio") or []
+        if not audio:
+            return False, "audio 为空（回放没有声音）"
+        names = set(zf.namelist())
+        missing = [str(a.get("path") or "") for a in audio
+                   if not a.get("path") or f"assets/replay/{a['path']}" not in names]
+        if missing:
+            return False, f"audio.path 在包里不存在：{missing}"
+        wav = zf.read(f"assets/replay/{audio[0]['path']}")
+    except (AttributeError, TypeError, KeyError, IndexError) as exc:
+        # 结构不对不能抛栈，得说清是档案形状坏了。
+        return False, f"replay/bundle.json 结构不符合 schema：{exc}"
     if len(wav) < 1024 or wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
         return False, "回放音频不是可用的 WAV（RIFF/WAVE 头或长度不对）"
     return True, (f"schema 通过 · 时间轴 {len(timeline)} 条 · 频谱 {len(frames)} 帧 · "
