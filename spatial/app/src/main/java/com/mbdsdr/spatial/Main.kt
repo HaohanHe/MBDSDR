@@ -3684,10 +3684,14 @@ private fun ImmersiveRoot(state: ObservationState) {
                     val reading = tarotReading
                     if (reading == null) {
                         flipTarot()
+                        readoutModel.gestureNote =
+                            tarotReading?.let { "星象牌 · " + it.card.nameZh }
                     } else if (reading.targetVisible) {
                         aimAtTarot(reading.card.target)
+                        tarotNote?.let { readoutModel.gestureNote = it }
                     } else {
                         tarotNote = "这张牌此刻指不到；左右挥手可以翻下一张。"
+                        readoutModel.gestureNote = tarotNote
                     }
                 }
                 // 挥动 = 下一站 / 下一张牌；都没有时如实说没有导览，不空转。
@@ -3695,19 +3699,27 @@ private fun ImmersiveRoot(state: ObservationState) {
                     gestureStatus = if (gesture == Gesture.SWIPE_LEFT) "手势：左挥" else "手势：右挥"
                     val reading = tarotReading
                     if (reading != null) {
-                        tarotReading = Tarot.next(tarotFingerprint(), reading.card.id)
+                        val next = Tarot.next(tarotFingerprint(), reading.card.id)
+                        tarotReading = next
                         tarotNote = null
+                        // 牌在右侧面板里，但手的动作要有回执：紧凑 HUD 也报一句。
+                        readoutModel.gestureNote = "星象牌 · " + next.card.nameZh +
+                            if (next.targetVisible) " → " + next.card.target else "（此刻指不到）"
                     } else if (tour.isNotEmpty()) {
                         tourIndex = (tourIndex + 1) % tour.size
                         applyTourStop(tour, tourIndex)
+                        readoutModel.gestureNote = tourNote
                     } else {
-                        tourNote = "还没有导览：先点「导览」生成今夜的站序。"
+                        tourNote = "还没有导览：先点「控制台 → 导览」生成今夜的站序。"
+                        readoutModel.gestureNote = tourNote
                     }
                 }
                 // 张开手掌 = 开工作台；与 HUD 按钮走同一个入口。
                 Gesture.OPEN_PALM -> {
                     gestureStatus = "手势：张开手掌"
                     openWorkbench()
+                    // 打开失败时原因原本只在控制台里；手势触发的人看不到控制台，必须回执。
+                    workbenchNote?.let { readoutModel.gestureNote = it }
                 }
                 // 双手捧合 = 浪漫模式：只收起控制台与开场，退出仍是同一手势 + 控制台。
                 Gesture.PRAYER -> {
@@ -4195,6 +4207,12 @@ private fun ImmersiveRoot(state: ObservationState) {
     LaunchedEffect(state.error) {
         readoutModel.problemLine = state.error
     }
+    // 手势回执是「刚才那一下做了什么」，不是常驻状态：6 秒后自动让位。
+    LaunchedEffect(readoutModel.gestureNote) {
+        val note = readoutModel.gestureNote ?: return@LaunchedEffect
+        delay(6_000)
+        if (readoutModel.gestureNote == note) readoutModel.gestureNote = null
+    }
     LaunchedEffect(aimLabel, lock) {
         readoutModel.aimLabel = aimLabel
         readoutModel.lock = lock
@@ -4289,6 +4307,8 @@ private fun ImmersiveRoot(state: ObservationState) {
         readoutModel.storyTarget,
         readoutModel.folkloreLine,
         readoutModel.linkLine,
+        readoutModel.modeNote,
+        readoutModel.gestureNote,
     ).size
     val headPanelSize = panelSize(
         820.dp,
@@ -5185,6 +5205,8 @@ private class ImmersiveReadoutModel {
      * 未配对时也写「GNSS 状态不可读」，不让缺失被误读成「一切正常」。
      */
     var linkLine by mutableStateOf<String?>(null)
+    /** 手势动作的瞬时回执；6 秒后自动消失，不与常驻读数抢位置。 */
+    var gestureNote by mutableStateOf<String?>(null)
 }
 
 /** 星信息卡的数据模型：世界锚定面板只读这些字段，避免面板自己算天球。 */
@@ -5614,6 +5636,10 @@ private fun ImmersiveHeadReadout(
         }
         model.modeNote?.let {
             Text(text = it, style = UiType.Micro, color = UiTokens.Honest, maxLines = 2)
+        }
+        model.gestureNote?.takeIf { it.isNotBlank() }?.let {
+            // 手势回执：6 秒后自动消失；常驻模式提示仍走上面的 modeNote。
+            Text(text = it, style = UiType.Micro, color = UiTokens.Selected, maxLines = 2)
         }
         val currentLock = model.lock
         var showGestureHint by remember { mutableStateOf(true) }
