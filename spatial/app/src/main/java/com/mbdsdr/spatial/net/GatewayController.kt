@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.mbdsdr.spatial.data.StationFormat
 import com.mbdsdr.spatial.sdr.SdrFormat
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -514,10 +515,27 @@ object GatewayFormat {
         val siteEl = json.get("site") ?: return null
         if (siteEl.isJsonNull) return null
         if (!siteEl.isJsonObject) throw IllegalArgumentException("site 不是 JSON 对象")
-        val site = siteEl.asJsonObject
-        val kind = stringAt(site, "source_kind")?.trim()?.lowercase()
+        return sourceKindOf(siteEl.asJsonObject)
+    }
+
+    /**
+     * `/status` 的站址来源（`station.source_kind`）。
+     *
+     * 与 `/panorama` 同一严格三态与同一归一化（老网关的 `station.source`
+     * 只有本身是三态词时才采用）；缺字段/类型不对 → null，调用方写「未知」，
+     * **不默认 GNSS**。站址为 null 时也返回 null。
+     */
+    fun stationSource(json: JsonObject): String? {
+        val stationEl = json.get("station") ?: return null
+        if (stationEl.isJsonNull || !stationEl.isJsonObject) return null
+        return sourceKindOf(stationEl.asJsonObject)
+    }
+
+    /** 三态归一化：`source_kind` 优先，其次接受本身是三态词的老 `source`。 */
+    private fun sourceKindOf(source: JsonObject): String? {
+        val kind = stringAt(source, "source_kind")?.trim()?.lowercase()
         if (kind != null && kind in SITE_SOURCE_KINDS) return kind
-        val legacy = stringAt(site, "source")?.trim()?.lowercase()
+        val legacy = stringAt(source, "source")?.trim()?.lowercase()
         return legacy?.takeIf { it in SITE_SOURCE_KINDS }
     }
 
@@ -1083,7 +1101,9 @@ object GatewayFormat {
         val lat = num(station, "lat_deg")
         val lon = num(station, "lon_deg")
         val stationText = if (lat != null && lon != null) {
-            String.format(java.util.Locale.US, "%.2f, %.2f", lat, lon)
+            // 来源与 HUD/手机同一套叫法：手填不能被读成 GNSS 定位。
+            String.format(java.util.Locale.US, "%.2f, %.2f", lat, lon) +
+                "（" + StationFormat.sourceLabel(stationSource(json)) + "）"
         } else {
             "—"
         }

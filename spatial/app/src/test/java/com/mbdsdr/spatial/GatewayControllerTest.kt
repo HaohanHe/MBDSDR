@@ -67,7 +67,7 @@ class GatewayControllerTest {
         }
 
     private fun statusPayload(
-        station: String = """{"lat_deg":45.0,"lon_deg":120.0}""",
+        station: String = """{"lat_deg":45.0,"lon_deg":120.0,"source_kind":"gnss"}""",
         atUtc: String = "1970-01-01T00:00:01Z",
         sdr: String = """{"connected":true,"stalled":false,"last_update_utc":"$atUtc"}""",
         gnss: String = """{"connected":true,"fix":true,"last_update_utc":"$atUtc"}""",
@@ -2880,11 +2880,12 @@ class GatewayControllerTest {
     fun statusSummaryIsHonestAboutProbeAndMissing() {
         val full = JsonParser.parseString(
             """{"schema":"mbdsdr.desktop-status/1",
-               "station":{"lat_deg":45.0,"lon_deg":120.0,"alt_m":10.0},
+               "station":{"lat_deg":45.0,"lon_deg":120.0,"alt_m":10.0,
+                          "source_kind":"gnss"},
                "sdr":{"rtl_tcp":{"host":"127.0.0.1","port":1234},
                       "dongle_probed":false},"missing":[]}""").asJsonObject
         assertEquals(
-            "桌面状态：站址 45.00, 120.00 · SDR —（未探测 dongle，更新 —）"
+            "桌面状态：站址 45.00, 120.00（GNSS） · SDR —（未探测 dongle，更新 —）"
                 + " · rtl_tcp 127.0.0.1:1234 · 租约 — · GNSS — · 缺项 —",
             GatewayFormat.statusSummary(full),
         )
@@ -2897,6 +2898,31 @@ class GatewayControllerTest {
                 + " · 缺项 station, sdr",
             GatewayFormat.statusSummary(empty),
         )
+    }
+
+    @Test
+    fun statusSummaryStationSourceIsStrictThreeState() {
+        fun summary(station: String): String = GatewayFormat.statusSummary(
+            JsonParser.parseString("""{"station":$station,"missing":[]}""")
+                .asJsonObject)
+
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"gnss"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（GNSS）"))
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"manual"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（手填）"))
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"none"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（未知）"))
+        // 老网关没有 source_kind，说明文字也不是三态词：只能写未知。
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source":"配置"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（未知）"))
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（未知）"))
+        // 手填绝不能被读成 GNSS 定位。
+        assertFalse(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"manual"}""")
+            .contains("GNSS）"))
+        // 站址为 null / 类型错误：不写来源，也不在「—」后面拼括号。
+        assertTrue(summary("null").startsWith("桌面状态：站址 —"))
+        assertTrue(summary("""[1,2]""").startsWith("桌面状态：站址 —"))
     }
 
     @Test
@@ -3006,7 +3032,7 @@ class GatewayControllerTest {
         c.pair()
 
         c.refreshStatus()
-        assertEquals("桌面状态：站址 45.00, 120.00 · SDR — · rtl_tcp — · 租约 —"
+        assertEquals("桌面状态：站址 45.00, 120.00（GNSS） · SDR — · rtl_tcp — · 租约 —"
                 + " · GNSS — · 缺项 sdr",
             c.state.statusText)
         assertEquals("桌面状态已更新", c.state.status)
