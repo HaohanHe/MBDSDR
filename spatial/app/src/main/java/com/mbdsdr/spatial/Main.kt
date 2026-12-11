@@ -1747,11 +1747,22 @@ private fun WorkbenchObservePage(
                         val mhz = PassActions.presetMhz(pass)
                         if (mhz != null) {
                             ActionChip(text = "收听", onClick = {
+                                // 只预填频点不够：面板里的「下一条过境」轨迹/
+                                // 多普勒还停在上一条选中项，会变成「用第 2 条的
+                                // 频率跟第 1 条的轨迹」。先把选中过境切到这一条。
+                                val switched = state.gateway.selectPass(pass)
                                 state.sdrPresetMhz = mhz
                                 state.sdrPresetMode = PassActions.presetMode(pass)
+                                val contextNote = if (switched) {
+                                    "面板的过境上下文也切到这条（多普勒跟这条轨迹）；"
+                                } else {
+                                    "但列表刚刷新、这条已不在列表里，" +
+                                        "多普勒仍按当前选中过境；"
+                                }
                                 aimNote = "已把 ${pass.name} 的下行 " +
                                     String.format(java.util.Locale.US, "%.4f", mhz) +
-                                    " MHz 预填到射电页；开收仍要你点一下。"
+                                    " MHz 预填到射电页；" + contextNote +
+                                    "开收仍要你点一下。"
                                 onOpenRadio()
                             })
                         }
@@ -1782,7 +1793,12 @@ private fun WorkbenchRadioPage(state: ObservationState, onOpenSpectrum: () -> Un
             SdrPanel(
                 gateway = state.gateway,
                 presetMhz = state.sdrPresetMhz,
-                onPresetConsumed = { state.sdrPresetMhz = null },
+                // 链路模式也要带过来：只预填频点会让面板按上一次/默认解调开听。
+                presetMode = state.sdrPresetMode,
+                onPresetConsumed = {
+                    state.sdrPresetMhz = null
+                    state.sdrPresetMode = null
+                },
                 passName = state.gatewaySnapshot.nextPassName,
                 passTrack = state.gatewaySnapshot.nextPassTrack,
                 passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
@@ -1938,7 +1954,12 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
             SdrPanel(
                 gateway = state.gateway,
                 presetMhz = state.sdrPresetMhz,
-                onPresetConsumed = { state.sdrPresetMhz = null },
+                // 链路模式也要带过来：只预填频点会让面板按上一次/默认解调开听。
+                presetMode = state.sdrPresetMode,
+                onPresetConsumed = {
+                    state.sdrPresetMhz = null
+                    state.sdrPresetMode = null
+                },
                 passName = state.gatewaySnapshot.nextPassName,
                 passTrack = state.gatewaySnapshot.nextPassTrack,
                 passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,

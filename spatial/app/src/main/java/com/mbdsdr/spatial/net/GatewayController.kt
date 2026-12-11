@@ -1915,6 +1915,26 @@ class GatewayController(
         }
     }
 
+    /**
+     * 选中指定的那一条过境（工作台「今晚」按行点「收听」时用）。
+     *
+     * 光把频点预填进面板不够：面板里的「下一条过境」轨迹/多普勒仍会被
+     * 上一条选中项带走，结果是用第 2 条过境的频率跟第 1 条过境的轨迹。
+     * 这里按「同名 + 同一升起时刻」在现有列表里定位，定位不到就不改状态
+     * （返回 false），绝不凭空塞一条列表里没有的过境。
+     */
+    fun selectPass(pass: PassTarget): Boolean {
+        synchronized(connectionLock) {
+            val current = state
+            val index = current.passChoices.indexOfFirst {
+                it.name == pass.name && it.riseUnix == pass.riseUnix
+            }
+            if (index < 0) return false
+            state = withPassChoice(current, current.passChoices[index], index)
+            return true
+        }
+    }
+
     /** 扁平 nextPass* 字段整体换成 [target]；null 表示清空，不留上一条残留。 */
     private fun withPassChoice(
         base: GatewayUiState,

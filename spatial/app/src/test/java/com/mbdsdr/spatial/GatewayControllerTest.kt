@@ -595,6 +595,42 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun selectPassSwitchesTheClickedRowAndIgnoresGhosts() {
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
+            {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
+             "max_alt_deg":50.0,"downlink_hz":145800000.0,"downlink_mode":"nfm",
+             "track":[{"unix":2000,"az":30.0,"el":10.0}]},
+            {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertEquals("A", c.state.nextPassName)
+
+        // 用户在「今晚」里点第 2 条「收听」：选中项必须整体跟过去，
+        // 否则会变成「用 B 的频点跟 A 的轨迹」。
+        val b = c.state.passChoices.first { it.name == "B" }
+        assertTrue(c.selectPass(b))
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+        assertEquals(145_800_000.0, c.state.nextPassDownlinkHz ?: 0.0, 1e-9)
+        assertEquals(1, c.state.nextPassTrack.size)
+
+        // 列表里没有的过境（刷新后已被替换）不得凭空写进状态。
+        assertFalse(c.selectPass(b.copy(name = "C")))
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+    }
+
+    @Test
     fun refreshPanoramaStoresSummaryAndBearer() {
         val fake = FakeGateway { call ->
             when (call.path) {
