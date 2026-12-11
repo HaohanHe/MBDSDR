@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: MIT
+"""`spatial/tools/check_release_apk.py` 的行为测试。
+
+为什么值得钉：这个脚本是头显「装得上、点了能开」的唯一离线闸门，而它自己
+的失败会很安静——判据写错时脚本照样打印 PASS。这里用合成 xmltree / 伪造 APK
+把每条判据的正反两面都钉住，尤其是「相邻兄弟节点的 intent-filter 漏进窗口，
+把不可启动的 activity 误判成启动入口」这一种（2026-12-11 修掉的形态）。
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import sys
+import zipfile
+
+import pytest
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+_SCRIPT = os.path.join(_ROOT, "spatial", "tools", "check_release_apk.py")
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("check_release_apk", _SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+m = _load()
+
+#: aapt2 36.x 的真实输出形态（缩略，字段顺序与实测一致）。
+_BADGING_AAPT2 = """\
+package: name='com.mbdsdr.spatial' versionCode='1' versionName='6.2.8' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'34'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='com.picovr.permission.HAND_TRACKING'
+uses-permission: name='com.picovr.permission.SPATIAL_ANCHOR'
+uses-permission: name='com.mbdsdr.spatial.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'MBDSDR'
+native-code: 'arm64-v8a' 'x86_64'
+"""
+
+#: 旧 aapt 用 `sdkVersion:` 而不是 `minSdkVersion:`，两个都得认。
+_BADGING_LEGACY = """\
+package: name='com.mbdsdr.spatial' versionCode='1' versionName='6.2.8'
+sdkVersion:'24'
+targetSdkVersion:'33'
+native-code: 'arm64-v8a'
+"""
+
+#: 真实 xmltree 的结构：元素一行，属性逐行缩进；activity-alias 才是启动入口。
+_XMLTREE = """\
+N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: manifest (line=2)
+        A: package="com.mbdsdr.spatial" (Raw: "com.mbdsdr.spatial")
+          E: activity (line=34)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.mbdsdr.spatial.ImmersiveActivity" (Raw: "com.mbdsdr.spatial.ImmersiveActivity")
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
+          E: activity-alias (line=67)
+            A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f0c0003
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.mbdsdr.spatial.SkyDemoLauncher" (Raw: "com.mbdsdr.spatial.SkyDemoLauncher")
+            A: http://schemas.android.com/apk/res/android:targetActivity(0x01010202)="com.mbdsdr.spatial.ImmersiveActivity" (Raw: "com.mbdsdr.spatial.ImmersiveActivity")
+              E: intent-filter (line=72)
+                  E: action (line=73)
+                    A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.action.MAIN" (Raw: "android.intent.action.MAIN")
+                  E: category (line=75)
+                    A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.category.LAUNCHER" (Raw: "android.intent.category.LAUNCHER")
+"""
+
+#: 退化形态：MAIN/LAUNCHER 只挂在与 activity 同级（兄弟）的节点上，
+#: activity 本身不可启动——按固定行数开窗会误判。
+_XMLTREE_SIBLING_FILTER = """\
+  E: manifest (line=2)
+          E: activity (line=34)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.mbdsdr.spatial.ImmersiveActivity"
+          E: intent-filter (line=40)
+              E: action (line=41)
+                A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.action.MAIN"
+              E: category (line=43)
+                A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.category.LAUNCHER"
+"""
+
+_XMLTREE_NO_LAUNCHER = """\
+  E: manifest (line=2)
+          E: activity (line=34)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.mbdsdr.spatial.ImmersiveActivity"
+          E: activity (line=85)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.mbdsdr.spatial.LaunchActivity"
+"""
+
+
+def test_parse_badging_aapt2_form():
+    info = m.parse_badging(_BADGING_AAPT2)
+    assert info["package"] == "com.mbdsdr.spatial"
+    assert info["version_name"] == "6.2.8"
+    assert info["min_sdk"] == "34"
+    assert info["target_sdk"] == "35"
+    assert info["native_code"] == ["arm64-v8a", "x86_64"]
+    assert "android.permission.INTERNET" in info["permissions"]
+
+
+def test_parse_badging_legacy_sdk_version_key():
+    info = m.parse_badging(_BADGING_LEGACY)
+    assert info["min_sdk"] == "24"
+    assert info["target_sdk"] == "33"
+
+
+def test_launcher_alias_is_detected_with_its_own_name():
+    ok, name = m.check_launcher(_XMLTREE)
+    assert ok is True
+    assert name == "com.mbdsdr.spatial.SkyDemoLauncher"
+
+
+def test_launcher_does_not_borrow_sibling_intent_filter():
+    ok, _ = m.check_launcher(_XMLTREE_SIBLING_FILTER)
+    assert ok is False
+
+
+def test_launcher_absent_when_no_main_launcher():
+    ok, name = m.check_launcher(_XMLTREE_NO_LAUNCHER)
+    assert ok is False
+    assert name == ""
+
+
+def _fake_zip(tmp_path, glb_compress: int, count: int):
+    """造一个只含 assets/*.glb 的假 APK。"""
+    apk = tmp_path / "app-release.apk"
+    with zipfile.ZipFile(apk, "w") as zf:
+        for i in range(count):
+            zf.writestr(zipfile.ZipInfo(f"assets/eq/part{i}.glb"), b"glTF" + b"\0" * 8,
+                        compress_type=glb_compress)
+    return apk
+
+
+def _fake_sources(tmp_path, count: int):
+    assets = tmp_path / "app" / "src" / "main" / "assets" / "eq"
+    assets.mkdir(parents=True, exist_ok=True)
+    for i in range(count):
+        (assets / f"part{i}.glb").write_bytes(b"glTF")
+    return tmp_path
+
+
+def test_glb_all_stored_passes(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "SPATIAL", _fake_sources(tmp_path, 2))
+    apk = _fake_zip(tmp_path, zipfile.ZIP_STORED, 2)
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_glb_stored(zf)
+    assert ok is True, detail
+    assert "2 个" in detail
+
+
+def test_glb_deflated_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "SPATIAL", _fake_sources(tmp_path, 2))
+    apk = _fake_zip(tmp_path, zipfile.ZIP_DEFLATED, 2)
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_glb_stored(zf)
+    assert ok is False
+    assert "被压缩" in detail
+
+
+def test_glb_count_mismatch_fails(tmp_path, monkeypatch):
+    """源码有 3 个、包里只剩 2 个：空集通过不了这一关。"""
+    monkeypatch.setattr(m, "SPATIAL", _fake_sources(tmp_path, 3))
+    apk = _fake_zip(tmp_path, zipfile.ZIP_STORED, 2)
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_glb_stored(zf)
+    assert ok is False
+    assert "源码" in detail
+
+
+def test_glb_absent_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "SPATIAL", _fake_sources(tmp_path, 2))
+    apk = tmp_path / "empty.apk"
+    with zipfile.ZipFile(apk, "w") as zf:
+        zf.writestr("AndroidManifest.xml", b"\0")
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_glb_stored(zf)
+    assert ok is False
+    assert "没有" in detail
+
+
+def test_run_check_missing_apk_is_fail(tmp_path):
+    report = m.run_check(tmp_path / "nope.apk", None)
+    assert report["ok"] is False
+    assert [c["check"] for c in report["checks"]] == ["apk_exists"]
+
+
+def test_main_incomplete_when_no_aapt2(tmp_path, monkeypatch):
+    """只有 zip 判据、没有 badging：结论必须是 INCOMPLETE（退出码 2），不是 PASS。"""
+    monkeypatch.setattr(m, "SPATIAL", _fake_sources(tmp_path, 1))
+    apk = _fake_zip(tmp_path, zipfile.ZIP_STORED, 1)
+    for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        monkeypatch.delenv(env, raising=False)
+    hidden = tmp_path / "no-such-aapt2.exe"
+    assert m.main(["--apk", str(apk), "--aapt2", str(hidden)]) == 2
+
+
+def test_main_missing_apk_exit_code_is_one(tmp_path, monkeypatch):
+    for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        monkeypatch.delenv(env, raising=False)
+    assert m.main(["--apk", str(tmp_path / "nope.apk")]) == 1
+
+
+def test_real_release_apk_passes_when_present():
+    """本机构建过 release 包且找得到 aapt2 时，端到端跑一遍真产物。"""
+    apk = m.DEFAULT_APK
+    aapt2 = m.find_aapt2()
+    if not apk.is_file() or aapt2 is None:
+        pytest.skip("没有 release APK 或 aapt2（先 assembleRelease / 设 ANDROID_HOME）")
+    report = m.run_check(apk, aapt2)
+    failed = [c for c in report["checks"] if not c["ok"]]
+    assert not failed, failed
+    assert not report["skipped"], report["skipped"]

@@ -3628,6 +3628,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据线/81490f3e（修正 MODEL_HARD_GATE_PATTERNS 引用行号 539→542，改行需占档） | 2026-12-11 03:51 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（修正 MODEL_HARD_GATE_PATTERNS 引用行号 542→549，改行需占档） | 2026-12-11 06:15 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（修正 MODEL_HARD_GATE_PATTERNS 引用行号 549→554（tool_registry 新增 _HOST_RE 后位移；改行需占档）） | 2026-12-11 06:46 | 本笔 |
+| `spatial/tools/check_release_apk.py` | 证据线/248c3a42（新增头显 release APK 安装面离线校验（包名/SDK/权限/ABI/启动别名/GLB 未压缩）） | 2026-12-11 20:20 | 本笔 |
+| `tests/test_spatial_release_apk_check.py` | 证据线/248c3a42（安装面校验的判据正反两面测试（含兄弟 intent-filter 误判回归）） | 2026-12-11 20:20 | 本笔 |
+| `spatial/README.md` | 证据线/248c3a42（构建章节登记 release 安装面校验命令与退出码口径） | 2026-12-11 20:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: MIT
+"""头显 release APK 的安装面校验（离线、只读产物，不需要跑 Gradle）。
+
+为什么需要它：`spatial/` 是独立 Gradle 工程，根仓的发版闸门看不到它。
+权限被删、启动别名丢失、`.glb` 重新被压缩、包名/SDK 门槛漂移，这些
+都不会让 `assembleRelease` 失败，却会让「装到头显上」这一步出问题。
+
+用法：
+  python spatial/tools/check_release_apk.py            # 校验默认产物
+  python spatial/tools/check_release_apk.py --apk <path> --json
+
+退出码：0 全部通过；1 有判据失败；2 环境/输入不足（未检查，不冒充通过）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]          # 仓根
+SPATIAL = ROOT / "spatial"
+DEFAULT_APK = SPATIAL / "app/build/outputs/apk/release/app-release.apk"
+
+PACKAGE = "com.mbdsdr.spatial"
+EXPECTED_MIN_SDK = "34"
+EXPECTED_TARGET_SDK = "35"
+#: 业务权限必须恰好是这三个；框架自动注入的 DYNAMIC_RECEIVER_* 不参与判定。
+EXPECTED_PERMISSIONS = {
+    "android.permission.INTERNET",
+    "com.picovr.permission.HAND_TRACKING",
+    "com.picovr.permission.SPATIAL_ANCHOR",
+}
+
+
+def find_aapt2(explicit: str | None = None) -> Path | None:
+    if explicit:
+        p = Path(explicit)
+        return p if p.is_file() else None
+    for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        base = os.environ.get(env)
+        if not base:
+            continue
+        tools = sorted((Path(base) / "build-tools").glob("*/aapt2.exe"), reverse=True)
+        tools += sorted((Path(base) / "build-tools").glob("*/aapt2"), reverse=True)
+        if tools:
+            return tools[0]
+    return None
+
+
+def parse_badging(text: str) -> dict:
+    """从 `aapt2 dump badging` 文本里取安装面字段。"""
+    out = {
+        "package": "", "version_name": "",
+        "min_sdk": "", "target_sdk": "",
+        "permissions": [], "native_code": [],
+    }
+    m = re.search(r"^package: name='([^']+)' versionCode='[^']*' versionName='([^']*)'",
+                  text, re.M)
+    if m:
+        out["package"], out["version_name"] = m.group(1), m.group(2)
+    # aapt2 打 `minSdkVersion:`，旧 aapt 打 `sdkVersion:`；两个都认。
+    m = re.search(r"^(?:minSdkVersion|sdkVersion):'([^']+)'", text, re.M)
+    if m:
+        out["min_sdk"] = m.group(1)
+    m = re.search(r"^targetSdkVersion:'([^']+)'", text, re.M)
+    if m:
+        out["target_sdk"] = m.group(1)
+    out["permissions"] = re.findall(r"^uses-permission: name='([^']+)'", text, re.M)
+    m = re.search(r"^native-code: (.+)$", text, re.M)
+    if m:
+        out["native_code"] = re.findall(r"'([^']+)'", m.group(1))
+    return out
+
+
+def _children(lines: list[str], i: int) -> list[str]:
+    """xmltree 按缩进表达层级：取第 i 行之后、缩进更深的那一段。
+
+    不能用固定行数开窗：相邻兄弟节点的 intent-filter 会漏进来，把
+    「某个 activity 之后碰巧出现 MAIN/LAUNCHER」误判成该 activity 可启动。
+    """
+    base = len(lines[i]) - len(lines[i].lstrip())
+    out: list[str] = []
+    for nxt in lines[i + 1:]:
+        indent = len(nxt) - len(nxt.lstrip())
+        if indent <= base:
+            break
+        out.append(nxt)
+    return out
+
+
+def check_launcher(xmltree: str) -> tuple[bool, str]:
+    """合并清单里必须有带 MAIN+LAUNCHER 的 activity-alias/activity。
+
+    aapt2 badging 对 activity-alias 不打印 launchable-activity，只能看 xmltree。
+    """
+    lines = [ln.rstrip() for ln in xmltree.splitlines() if ln.strip()]
+    for i, ln in enumerate(lines):
+        head = ln.strip()
+        if not (head.startswith("E: activity") or head.startswith("E: activity-alias")):
+            continue
+        window = "\n".join([ln] + _children(lines, i))
+        if ("android.intent.action.MAIN" in window
+                and "android.intent.category.LAUNCHER" in window):
+            name = re.search(r'name\(0x[0-9a-f]+\)="([^"]+)"', window)
+            return True, name.group(1) if name else "(unnamed)"
+    return False, ""
+
+
+def check_glb_stored(zf: zipfile.ZipFile) -> tuple[bool, str]:
+    """所有 assets 下的 .glb 必须 STORED（compress_type=0），且数量与源码一致。
+
+    Spatial SDK 的 `Entity.load(AssetFileDescriptor)` 走 mmap、要求已知长度；
+    Android 对压缩资产不能 openFd。这里把「不压缩」钉进产物检查。
+    数量对账防另一种退化：资产整批没进包时，「没有被压缩的 .glb」会
+    空集通过，而设备模型画廊直接空掉。
+    """
+    entries = [i for i in zf.infolist() if i.filename.lower().endswith(".glb")]
+    bad = [i.filename for i in entries if i.compress_type != 0]
+    source = list((SPATIAL / "app/src/main/assets").rglob("*.glb"))
+    if not entries:
+        return False, "APK 内没有任何 .glb（设备模型画廊会空）"
+    if len(entries) != len(source):
+        return False, f"APK 内 {len(entries)} 个 .glb，源码 assets 下 {len(source)} 个"
+    if bad:
+        return False, f"被压缩的 .glb: {bad}"
+    return True, f"{len(entries)} 个 .glb 全部原样存储"
+
+
+def read_spatial_bom() -> str:
+    toml = SPATIAL / "gradle/libs.versions.toml"
+    try:
+        text = toml.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(r"^\s*spatialBom\s*=\s*\"([^\"]+)\"", text, re.M)
+    return m.group(1) if m else ""
+
+
+def run_check(apk: Path, aapt2: Path | None) -> dict:
+    """返回 {"ok": bool, "checks": [...], "skipped": [...]}（不打印）。"""
+    checks: list[dict] = []
+    skipped: list[str] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+
+    if not apk.is_file():
+        return {"ok": False, "checks": [{"check": "apk_exists", "ok": False,
+                                         "detail": f"找不到 {apk}（先 assembleRelease）"}],
+                "skipped": []}
+
+    add("apk_exists", True, f"{apk}（{apk.stat().st_size} B）")
+
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = check_glb_stored(zf)
+        add("glb_stored", ok, detail)
+
+    if aapt2 is None:
+        skipped.append("badging / launcher / permissions（缺 aapt2：设 ANDROID_HOME 或 --aapt2）")
+        return {"ok": all(c["ok"] for c in checks), "checks": checks, "skipped": skipped}
+
+    try:
+        badging = subprocess.run([str(aapt2), "dump", "badging", str(apk)],
+                                 capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        skipped.append(f"badging（aapt2 调用失败：{exc}）")
+        return {"ok": all(c["ok"] for c in checks), "checks": checks, "skipped": skipped}
+    if badging.returncode != 0:
+        skipped.append(f"badging（aapt2 退出 {badging.returncode}）")
+        return {"ok": all(c["ok"] for c in checks), "checks": checks, "skipped": skipped}
+
+    info = parse_badging(badging.stdout)
+    add("package", info["package"] == PACKAGE,
+        f"{info['package']}（期望 {PACKAGE}）")
+    bom = read_spatial_bom()
+    if bom:
+        add("version_name", info["version_name"] == bom,
+            f"{info['version_name']}（libs.versions.toml spatialBom={bom}）")
+    else:
+        skipped.append("version_name（读不到 gradle/libs.versions.toml）")
+    add("min_sdk", info["min_sdk"] == EXPECTED_MIN_SDK,
+        f"{info['min_sdk']}（期望 {EXPECTED_MIN_SDK}）")
+    add("target_sdk", info["target_sdk"] == EXPECTED_TARGET_SDK,
+        f"{info['target_sdk']}（期望 {EXPECTED_TARGET_SDK}）")
+
+    declared = {p for p in info["permissions"]
+                if not p.startswith("com.mbdsdr.spatial.DYNAMIC_RECEIVER")}
+    add("permissions", declared == EXPECTED_PERMISSIONS,
+        f"{sorted(declared)}（期望 {sorted(EXPECTED_PERMISSIONS)}）")
+    add("arm64", "arm64-v8a" in info["native_code"],
+        f"{info['native_code']}")
+
+    try:
+        tree = subprocess.run([str(aapt2), "dump", "xmltree", str(apk),
+                               "--file", "AndroidManifest.xml"],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        tree = None
+        skipped.append(f"launcher（aapt2 xmltree 失败：{exc}）")
+    if tree is not None and tree.returncode == 0:
+        ok, name = check_launcher(tree.stdout)
+        add("launcher", ok, name or "合并清单里没有 MAIN+LAUNCHER 入口")
+    elif tree is not None:
+        skipped.append(f"launcher（aapt2 xmltree 退出 {tree.returncode}）")
+
+    return {"ok": all(c["ok"] for c in checks), "checks": checks, "skipped": skipped}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="校验头显 release APK 的安装面")
+    ap.add_argument("--apk", default=str(DEFAULT_APK))
+    ap.add_argument("--aapt2", default=None, help="aapt2 路径（默认从 ANDROID_HOME 找）")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+
+    aapt2 = find_aapt2(args.aapt2)
+    report = run_check(Path(args.apk), aapt2)
+    if not report["ok"]:
+        verdict = "FAIL"
+    elif report["skipped"]:
+        verdict = "INCOMPLETE"          # 有判据没跑到，不冒充通过
+    else:
+        verdict = "PASS"
+    if args.json:
+        print(json.dumps(dict(report, verdict=verdict), ensure_ascii=False, indent=1))
+    else:
+        for c in report["checks"]:
+            print(("[ OK ] " if c["ok"] else "[FAIL] ") + c["check"] + "  " + c["detail"])
+        for s in report["skipped"]:
+            print("[SKIP] " + s)
+        print(f"结论：{verdict}"
+              f"（检查 {len(report['checks'])} 项，未检查 {len(report['skipped'])} 项）")
+    if not report["ok"]:
+        return 1
+    return 2 if report["skipped"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
