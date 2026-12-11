@@ -516,7 +516,10 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     assert data["station"] == {"lat_deg": 40.0, "lon_deg": -100.0,
                                "alt_m": 0.0}
     passes = data["passes"]
-    assert data["count"] == len(passes)
+    # count = 窗口内过境总数（截断前），returned = 这次真正带回来的条数。
+    # 拿截断后的长度当 count 会把后面的过境吞掉（客户端会以为今晚只有 3 次）。
+    assert data["returned"] == len(passes)
+    assert data["count"] >= len(passes)
     # 24h 内 ISS 在该站至少有一次 >=10° 过境。
     assert len(passes) >= 1
     rises = [p["rise_unix"] for p in passes]
@@ -564,6 +567,27 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     assert isinstance(data["tle_age_hours"], float)
     assert math.isfinite(data["tle_age_hours"])
     assert data["tle_age_hours"] > 0.0
+
+
+def test_passes_count_is_total_before_truncation(tmp_path):
+    """count 是窗口内总数，returned 是截断后的条数：两者不得混为一谈。"""
+    path = tmp_path / "tle.txt"
+    path.write_text("\n".join(_ISS_TLE), encoding="utf-8")
+    provider = build_tle_passes_provider(
+        str(path), lat=40.0, lon=-100.0, hours=48.0, min_alt=10.0)
+    full = provider()
+    assert full["count"] >= 2, "前提：48 小时内 ISS 至少两次过境"
+    assert full["returned"] == len(full["passes"])
+
+    from mbdsdr_ai.device_gateway import _compute_passes_payload
+
+    truncated = _compute_passes_payload(
+        str(path), lat=40.0, lon=-100.0, alt_m=0.0,
+        hours_v=48.0, min_alt_v=10.0, max_items=1)
+    assert len(truncated["passes"]) == 1
+    assert truncated["returned"] == 1
+    assert truncated["count"] == full["count"], "截断不得改变总数"
+    assert truncated["count"] > truncated["returned"]
 
 
 def test_tle_passes_provider_rejects_bad_args_and_empty_file(tmp_path):

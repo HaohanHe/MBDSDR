@@ -3725,6 +3725,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/{pages/settings_page.dart,services/device_gateway_status_controller.dart}` | 证据线/248c3a42（过境摘要追加 TLE 龄（formatTleAge），老网关不给就不写） | 2026-12-12 07:00 | 本笔 |
 | `mobile/lib/l10n/app_{zh,en,ja}.arb` | 证据线/248c3a42（补 TLE 龄三语文案（分钟/小时/历元在未来）） | 2026-12-12 07:00 | 本笔 |
 | `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（钉住 TLE 龄三态与摘要追加） | 2026-12-12 07:00 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（/passes 的 count 改为截断前总数、returned 为带回条数（此前 count 恒等于 returned）） | 2026-12-12 07:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境摘要：count 大于列出条数时加省略号） | 2026-12-12 07:15 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 证据线/248c3a42（过境摘要：总次数大于列出条数时加省略号） | 2026-12-12 07:15 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15869,7 +15872,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **511 用例 / 0 失败 / 1 跳过**。
 
-**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:198 — `不拿夹在端点的位置假装还在飞`（基准 `93296328`）〕（那交给
+**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:203 — `不拿夹在端点的位置假装还在飞`（基准 `93296328`）〕（那交给
 `visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
 结束后不会自动拉新列表。
 ## 354. SDR 峰值跳过中心 DC 伪峰（2026-11-29）

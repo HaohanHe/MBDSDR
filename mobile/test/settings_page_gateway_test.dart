@@ -137,7 +137,8 @@ class _FakeGateway {
       '"noise_floor_db":-70.0,"age_s":0.4,"stale":false}';
 
   static const String _passesJson =
-      '{"schema":"mbdsdr.sat-passes/1","count":2,"tle_age_hours":2.5,"passes":['
+      '{"schema":"mbdsdr.sat-passes/1","count":5,"returned":2,'
+      '"tle_age_hours":2.5,"passes":['
       '{"name":"NOAA 19","rise_utc":"2026-11-24T12:34:00Z",'
       '"set_utc":"2026-11-24T12:45:00Z","max_alt_deg":48.2,"duration_s":660},'
       '{"name":"ISS","rise_utc":"2026-11-24T13:02:00Z",'
@@ -1020,7 +1021,7 @@ void main() {
     ]);
     expect(
       find.text(
-        '过境（2 次）：NOAA 19 12:34Z 峰值 48°，ISS 13:02Z 峰值 23° · '
+        '过境（5 次）：NOAA 19 12:34Z 峰值 48°，ISS 13:02Z 峰值 23° … · '
         'TLE 距今 2.5 小时',
       ),
       findsOneWidget,

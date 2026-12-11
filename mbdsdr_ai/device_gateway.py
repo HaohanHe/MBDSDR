@@ -2275,6 +2275,10 @@ def _compute_passes_payload(
         groups, station, hours=hours_v, min_alt=min_alt_v,
         max_sats=max_sats)
     entries.sort(key=lambda item: item["pass"].rise_time.tt)
+    # count 报「窗口内一共有多少次过境」，returned 才是这次真正带回来的条数。
+    # 二者必须在截断**之前**分开算：拿截断后的长度当 count 会让
+    # 「过境 3 条」把后面那些过境吞掉（客户端据此以为今晚只有 3 次）。
+    total_count = len(entries)
     if max_items is not None and max_items > 0:
         entries = entries[:int(max_items)]
     passes = []
@@ -2298,7 +2302,6 @@ def _compute_passes_payload(
             row["track"] = []
         passes.append(row)
     passes.sort(key=lambda item: item["rise_unix"])
-    total_count = len(passes)
     if max_items is not None and max_items > 0:
         passes = passes[:int(max_items)]
     # 返回的这几条过境里**最旧**的历元（不是平均值）：只要有一条 TLE 很旧，

@@ -775,7 +775,9 @@ object GatewayFormat {
             val altText = alt?.let { String.format(java.util.Locale.US, "%.0f°", it) } ?: "—"
             rows.add("$name $rise 最高 $altText")
         }
-        val more = if (passes.size() > limit) " …" else ""
+        // count 是窗口内的过境总数，rows 只是这次带回来的前几条：两者不等就要
+        // 加省略号，否则「过境 10 条：A / B / C」会让人以为只找到 3 次。
+        val more = if (count > rows.size) " …" else ""
         return "过境 $count 条：" + rows.joinToString(" / ") + more
     }
 

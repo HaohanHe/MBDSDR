@@ -557,6 +557,23 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun passesSummaryMarksTruncationWhenCountExceedsRows() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":5,
+               "passes":[
+                 {"name":"ISS (ZARYA)","rise_utc":"2026-11-23T12:31:00+00:00","max_alt_deg":62.4},
+                 {"name":"NOAA 15","rise_utc":"2026-11-23T14:05:00+00:00","max_alt_deg":31.0},
+                 {"name":"NOAA 19","rise_utc":"2026-11-23T15:10:00+00:00","max_alt_deg":20.0}
+               ]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertTrue(text, text.startsWith("过境 5 条："))
+        assertTrue(
+            "总数大于列出条数时必须省略号，别让人以为今晚只有 3 次",
+            text.endsWith("…"),
+        )
+    }
+
+    @Test
     fun emptyPassesSaysSo() {
         val json = JsonParser.parseString(
             """{"schema":"mbdsdr.sat-passes/1","count":0,"passes":[]}""").asJsonObject

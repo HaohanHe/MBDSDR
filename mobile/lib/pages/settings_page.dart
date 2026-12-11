@@ -730,8 +730,12 @@ class _SettingsPageState extends State<SettingsPage> {
             );
           }
           final Object? countRaw = data['count'];
+          // count 是窗口内过境总数，列表只带前几条：总数更大就加省略号，
+          // 否则「过境（5 次）：A，B」会像把其余三次弄丢了。
           final int count = countRaw is num ? countRaw.toInt() : passes.length;
-          text = l10n.settingsGatewayPassesSummary('$count', items.join('，'));
+          final String listed =
+              count > items.length ? '${items.join('，')} …' : items.join('，');
+          text = l10n.settingsGatewayPassesSummary('$count', listed);
         }
         // TLE 龄：知道就说知道，老网关没给（null）就不写，绝不编一个年龄。
         final String? ageText = formatTleAge(data['tle_age_hours'], l10n);
