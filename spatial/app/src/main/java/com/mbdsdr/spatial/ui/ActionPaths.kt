@@ -51,8 +51,10 @@ object ActionPaths {
         KeyAction.STOP_RECEIVE to setOf(InputPath.HUD, InputPath.WINDOW),
         // 捏合翻牌 / HUD「翻开星象牌」
         KeyAction.FLIP_TAROT to setOf(InputPath.GESTURE, InputPath.HUD),
-        // 指向停留 / HUD「对准目标」（手机遥控的对准另走 net 层协议，不在此表）
-        KeyAction.AIM_TARGET to setOf(InputPath.GESTURE, InputPath.HUD),
+        // 指向停留 / HUD「对准目标」 / 工作台「今晚」行的「对准」按钮
+        // （手机遥控的对准另走 net 层协议，不在此表）
+        KeyAction.AIM_TARGET to setOf(
+            InputPath.GESTURE, InputPath.HUD, InputPath.WINDOW),
         // 退出沉浸没有手势语义，靠 HUD 与系统返回/手柄
         KeyAction.EXIT_IMMERSIVE to setOf(InputPath.HUD, InputPath.SYSTEM),
         // 张开手掌开关工作台 / HUD「工作台」

@@ -1,0 +1,94 @@
+package com.mbdsdr.spatial.ui
+
+import com.mbdsdr.spatial.net.PassTarget
+import com.mbdsdr.spatial.net.PassTrack
+import java.util.Locale
+
+/**
+ * 一次「对准过境」请求：由工作台「今晚」行写入，天球消费后清空。
+ *
+ * 它只描述「该指向哪儿」，不携带任何硬件动作；天球消费时按同一套限幅
+ * （方位归一到 [0,360)、高度夹到 0..89）落地。
+ */
+data class PassAimRequest(
+    val name: String,
+    val azDeg: Double,
+    val altDeg: Double,
+    val note: String,
+)
+
+/**
+ * 「今晚」三条过境的可执行动作（判据 23 的入口之一：看得到就要做得到）。
+ *
+ * 全部是纯函数，时间由调用方给，不读时钟、不碰网关：
+ * - 有轨迹且此刻在轨迹内 → 指向此刻真实位置；
+ * - 有轨迹但还没开始 → 指向轨迹起点（升起点）；
+ * - 轨迹已结束 → 不给请求（不许把观众指向一颗已经落下的卫星）；
+ * - 只有升起点方位、没有轨迹 → 只报方位、高度写 0，并在说明里讲清楚。
+ */
+object PassActions {
+
+    /** 方位归一：370 → 10、-10 → 350；非有限值返回 null。 */
+    fun normalizeAz(azDeg: Double): Double? {
+        if (!azDeg.isFinite()) return null
+        val wrapped = azDeg % 360.0
+        return if (wrapped < 0) wrapped + 360.0 else wrapped
+    }
+
+    /**
+     * 对准请求；null = 这条过境现在没有可指的方向（已结束/名字空/数值非法）。
+     */
+    fun aimRequest(pass: PassTarget, nowUnix: Long): PassAimRequest? {
+        val name = pass.name.trim()
+        if (name.isEmpty()) return null
+        val track = pass.track
+        if (track.isNotEmpty()) {
+            val endUnix = track.last().unix
+            if (nowUnix > endUnix) return null
+            val point = PassTrack.pointAt(track, nowUnix) ?: return null
+            val az = normalizeAz(point.first) ?: return null
+            val rawAlt = point.second
+            if (!rawAlt.isFinite()) return null
+            val alt = rawAlt.coerceIn(0.0, 89.0)
+            val phase = if (nowUnix < track.first().unix) {
+                "过境还没开始，指向升起点"
+            } else {
+                "过境中，指向此刻位置"
+            }
+            return PassAimRequest(
+                name = name,
+                azDeg = az,
+                altDeg = alt,
+                note = "已对准 $name：$phase（方位 ${formatDeg(az)}° / 高度 " +
+                    "${formatDeg(alt)}°）。这里只改一次瞄准，不会自动跟随；" +
+                    "要一路跟住，进工作台用「跟随过境」。",
+            )
+        }
+        val az = normalizeAz(pass.riseAzDeg) ?: return null
+        return PassAimRequest(
+            name = name,
+            azDeg = az,
+            altDeg = 0.0,
+            note = "已对准 $name 升起点方位（方位 ${formatDeg(az)}° / 高度 0°）。" +
+                "这条过境没有轨迹数据，过境中的高度未知，不做猜测。",
+        )
+    }
+
+    /** 下行频点（MHz）；缺频点/非法值返回 null——面板据此不预填、按钮置灰。 */
+    fun presetMhz(pass: PassTarget): Double? {
+        val hz = pass.downlinkHz ?: return null
+        if (!hz.isFinite() || hz <= 0.0) return null
+        val mhz = hz / 1_000_000.0
+        return if (mhz.isFinite() && mhz > 0.0) mhz else null
+    }
+
+    /** 链路模式原样传给 SDR 面板；空串不猜默认解调。 */
+    fun presetMode(pass: PassTarget): String? =
+        pass.downlinkMode.trim().takeIf { it.isNotEmpty() }
+
+    /** 「听这条」是否可用：只有真的有下行频点才给入口。 */
+    fun canListen(pass: PassTarget): Boolean = presetMhz(pass) != null
+
+    private fun formatDeg(value: Double): String =
+        String.format(Locale.US, "%.0f", value)
+}

@@ -211,6 +211,8 @@ import com.mbdsdr.spatial.ui.HardwareModelCatalog
 import com.mbdsdr.spatial.ui.HardwareModelGallery
 import com.mbdsdr.spatial.ui.LayoutOpKind
 import com.mbdsdr.spatial.ui.PassesPanel
+import com.mbdsdr.spatial.ui.PassActions
+import com.mbdsdr.spatial.ui.PassAimRequest
 import com.mbdsdr.spatial.ui.SdrPanel
 import com.mbdsdr.spatial.ui.LiveSpectrumCanvas
 import com.mbdsdr.spatial.ui.StationPanel
@@ -303,6 +305,8 @@ private class ObservationState {
     var sdrPresetMhz by mutableStateOf<Double?>(null)
     /** 「开收」同时带过去的链路模式（sstv/apt/nfm…）；只做提示，不自动开始。 */
     var sdrPresetMode by mutableStateOf<String?>(null)
+    /** 工作台「今晚」行写入的对准请求；天球消费后清空（跨 Stage 的唯一通道）。 */
+    var passAimRequest by mutableStateOf<PassAimRequest?>(null)
     /** SDR 面板上报的运行摘要；天球 HUD 直接读，没有会话时为 null。 */
     /** 默认不显示望远镜/八木；它们是教学道具，不是夜空的常驻装饰。 */
     var showEquipment by mutableStateOf(false)
@@ -1509,6 +1513,7 @@ private fun WorkbenchWindow(
                     onOpenSpectrum = onOpenSpectrum,
                     onOpenStation = onOpenStation,
                     onOpenTask = onOpenTask,
+                    onOpenRadio = { tab = WorkbenchTab.RADIO },
                 )
                 WorkbenchTab.TASK -> TaskWindow(
                     state = state,
@@ -1591,6 +1596,7 @@ private fun WorkbenchObservePage(
     onOpenSpectrum: () -> Unit,
     onOpenStation: () -> Unit,
     onOpenTask: () -> Unit,
+    onOpenRadio: () -> Unit,
 ) {
     val selected = state.selectedStar
     val info = selected?.name?.let { BaseSky.namedInfo[it] }
@@ -1701,6 +1707,23 @@ private fun WorkbenchObservePage(
                             style = UiType.Caption,
                             color = UiTokens.TextMuted,
                         )
+                        // 「看得到就要做得到」：三条过境各给对准/收听两个入口。
+                        // 对准只落一次瞄准（是否跟住由沉浸界面「跟随过境」决定）；
+                        // 收听只预填频点与链路，开收仍要人在射电页确认。
+                        ActionChip(text = "对准", onClick = {
+                            val now = System.currentTimeMillis() / 1000L
+                            PassActions.aimRequest(pass, now)?.let {
+                                state.passAimRequest = it
+                            }
+                        })
+                        val mhz = PassActions.presetMhz(pass)
+                        if (mhz != null) {
+                            ActionChip(text = "收听", onClick = {
+                                state.sdrPresetMhz = mhz
+                                state.sdrPresetMode = PassActions.presetMode(pass)
+                                onOpenRadio()
+                            })
+                        }
                     }
                 }
             }
@@ -3424,6 +3447,16 @@ private fun ImmersiveRoot(state: ObservationState) {
     val passPhase = PassTrack.phase(passTrack, nowUnix)
     // 新的一条过境（或刷新出空表）就别再显示上一条的「已结束」提示。
     LaunchedEffect(passTrack) { passNote = null }
+    // 工作台「今晚」行点「对准」：跨 Stage 只传一次请求，落地后立即清空。
+    // 只改一次瞄准，不进入持续跟随（跟随是「跟随过境」的事），也不碰网关。
+    LaunchedEffect(state.passAimRequest) {
+        val request = state.passAimRequest ?: return@LaunchedEffect
+        aimAz = request.azDeg
+        aimAlt = request.altDeg
+        followHand = false
+        passNote = request.note
+        state.passAimRequest = null
+    }
     // 过境跟随/卫星标记按秒推进，但放在叶子组件里；主体 HUD 只按分钟重组。
     ImmersiveLivePass(
         clock = clock,

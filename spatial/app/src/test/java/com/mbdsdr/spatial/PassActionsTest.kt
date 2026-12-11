@@ -1,0 +1,103 @@
+package com.mbdsdr.spatial
+
+import com.mbdsdr.spatial.net.PassTarget
+import com.mbdsdr.spatial.net.TrackPoint
+import com.mbdsdr.spatial.ui.PassActions
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 「今晚」行的对准/收听动作：只看真实轨迹与频点，缺数据就不给入口。 */
+class PassActionsTest {
+
+    private fun pass(
+        name: String = "ISS",
+        riseAz: Double = 30.0,
+        downlinkHz: Double? = 145_800_000.0,
+        mode: String = "nfm",
+        track: List<TrackPoint> = emptyList(),
+    ) = PassTarget(
+        name = name,
+        riseUnix = 1_000L,
+        peakUnix = 1_600L,
+        riseAzDeg = riseAz,
+        maxAltDeg = 45.0,
+        downlinkHz = downlinkHz,
+        downlinkMode = mode,
+        track = track,
+    )
+
+    private val track = listOf(
+        TrackPoint(unix = 1_000L, azDeg = 350.0, elDeg = 0.0),
+        TrackPoint(unix = 1_600L, azDeg = 10.0, elDeg = 45.0),
+        TrackPoint(unix = 2_200L, azDeg = 120.0, elDeg = 0.0),
+    )
+
+    @Test
+    fun aimWhilePassIsRunningPointsAtCurrentTruth() {
+        val request = PassActions.aimRequest(pass(track = track), nowUnix = 1_600L)
+        assertEquals("ISS", request?.name)
+        assertEquals(10.0, request!!.azDeg, 1e-6)
+        assertEquals(45.0, request.altDeg, 1e-6)
+        assertTrue(request.note, request.note.contains("过境中"))
+        assertTrue("不能声称会自动跟随", request.note.contains("不会自动跟随"))
+    }
+
+    @Test
+    fun aimBeforeAosPointsAtTrackStart() {
+        val request = PassActions.aimRequest(pass(track = track), nowUnix = 900L)
+        assertEquals(350.0, request!!.azDeg, 1e-6)
+        assertEquals(0.0, request.altDeg, 1e-6)
+        assertTrue(request.note, request.note.contains("还没开始"))
+    }
+
+    @Test
+    fun aimRefusesFinishedPass() {
+        assertNull("已结束的过境不能给对准目标",
+            PassActions.aimRequest(pass(track = track), nowUnix = 2_201L))
+    }
+
+    @Test
+    fun aimWithoutTrackOnlyReportsRiseAzimuthAndHonestHeight() {
+        val request = PassActions.aimRequest(pass(riseAz = 370.0), nowUnix = 500L)
+        assertEquals("方位要归一到 [0,360)", 10.0, request!!.azDeg, 1e-6)
+        assertEquals(0.0, request.altDeg, 1e-6)
+        assertTrue(request.note, request.note.contains("没有轨迹"))
+        assertTrue(request.note, request.note.contains("不做猜测"))
+    }
+
+    @Test
+    fun aimRejectsBlankNameOrBrokenNumbers() {
+        assertNull(PassActions.aimRequest(pass(name = "  "), nowUnix = 500L))
+        assertNull(PassActions.aimRequest(pass(riseAz = Double.NaN), nowUnix = 500L))
+        assertNull("方位归一失败就不能给请求",
+            PassActions.aimRequest(pass(riseAz = Double.POSITIVE_INFINITY), nowUnix = 500L))
+    }
+
+    @Test
+    fun presetOnlyExistsWithARealDownlink() {
+        assertEquals(145.8, PassActions.presetMhz(pass())!!, 1e-9)
+        assertEquals("apt", PassActions.presetMode(pass(mode = " apt ")))
+        assertNull(PassActions.presetMhz(pass(downlinkHz = null)))
+        assertNull(PassActions.presetMhz(pass(downlinkHz = 0.0)))
+        assertNull(PassActions.presetMhz(pass(downlinkHz = -1.0)))
+        assertNull(PassActions.presetMhz(pass(downlinkHz = Double.NaN)))
+        assertNull("空模式不猜解调", PassActions.presetMode(pass(mode = "  ")))
+    }
+
+    @Test
+    fun listenIsDisabledWithoutDownlink() {
+        assertTrue(PassActions.canListen(pass()))
+        assertFalse(PassActions.canListen(pass(downlinkHz = null)))
+    }
+
+    @Test
+    fun normalizeAzWrapsBothDirections() {
+        assertEquals(10.0, PassActions.normalizeAz(370.0)!!, 1e-6)
+        assertEquals(350.0, PassActions.normalizeAz(-10.0)!!, 1e-6)
+        assertEquals(0.0, PassActions.normalizeAz(360.0)!!, 1e-6)
+        assertNull(PassActions.normalizeAz(Double.NaN))
+    }
+}

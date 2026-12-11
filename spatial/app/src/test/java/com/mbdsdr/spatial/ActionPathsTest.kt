@@ -36,7 +36,7 @@ class ActionPathsTest {
             ActionPaths.table[KeyAction.FLIP_TAROT],
         )
         assertEquals(
-            setOf(InputPath.GESTURE, InputPath.HUD),
+            setOf(InputPath.GESTURE, InputPath.HUD, InputPath.WINDOW),
             ActionPaths.table[KeyAction.AIM_TARGET],
         )
         assertEquals(
@@ -59,6 +59,10 @@ class ActionPathsTest {
         assertEquals(
             setOf(InputPath.HUD, InputPath.SYSTEM),
             ActionPaths.paths(KeyAction.EXIT_IMMERSIVE),
+        )
+        assertEquals(
+            setOf(InputPath.GESTURE, InputPath.HUD, InputPath.WINDOW),
+            ActionPaths.paths(KeyAction.AIM_TARGET),
         )
         assertEquals(
             setOf(InputPath.GESTURE, InputPath.HUD),
