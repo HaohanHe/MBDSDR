@@ -167,8 +167,9 @@ offscreen）基线 **155/155 全绿**（2026-10-20 实测；含跨语言对拍 c
 i18n l10n、freq_input、快速调谐/首启向导接线、core::AppSettings 设置隔离）。
 新增测试目标只增不减；测试目标数与 ctest 注册数对不上按 bug 处理。
 
-移动端（`mobile/`）：`flutter test` 基线 **527 passed**（2026-11-19 Flutter 3.50.0 /
-Dart 3.14.0 实测；旧记录 478 为指天视图落地前、503 为指天视图落地后，只升不降）。
+移动端（`mobile/`）：`flutter test` 基线 **899 passed**（2026-12-11 Flutter 3.50.0 /
+Dart 3.14.0 实测，`All tests passed`；旧记录 527 为 2026-11-19、503 为指天视图落地后、
+478 为更早，只升不降）。
 `flutter analyze` **0 error / 0 warning**（3.50.0；62 条 info，其中 58 条是
 `material.dart` 等包废弃提示，其余为风格提示）；`flutter build apk --debug` 可出包。工具链装在仓库外
 （`D:\mbdsdr\toolchain\{flutter,android-sdk,gradle-home,pub-cache}`），
