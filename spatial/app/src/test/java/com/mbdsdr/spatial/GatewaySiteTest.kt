@@ -59,6 +59,26 @@ class GatewaySiteTest {
     }
 
     @Test
+    fun cloudPercentSharesWeatherValidation() {
+        // 数字必须是真数字：叙事层要拿它写「云量 25%」，不能从字符串反解。
+        assertEquals(
+            Integer.valueOf(25),
+            GatewayFormat.cloudPercent(
+                json("""{"weather":{"known":true,"cloud_cover_pct":25.4}}"""),
+            ),
+        )
+        // 与 weatherLine 同一套校验：known=false / 缺字段 / 越界 / 非数字一律 null。
+        assertNull(GatewayFormat.cloudPercent(
+            json("""{"weather":{"known":false,"cloud_cover_pct":25.0}}""")))
+        assertNull(GatewayFormat.cloudPercent(json("""{"weather":{"known":true}}""")))
+        assertNull(GatewayFormat.cloudPercent(
+            json("""{"weather":{"known":true,"cloud_cover_pct":120.0}}""")))
+        assertNull(GatewayFormat.cloudPercent(
+            json("""{"weather":{"known":true,"cloud_cover_pct":"25"}}""")))
+        assertNull(GatewayFormat.cloudPercent(json("""{}""")))
+    }
+
+    @Test
     fun astroLineRelaysAuthoritativeForecastWithoutRecomputing() {
         val text = GatewayFormat.astroLine(
             json("""{"tonight":{"astro":{"known":true,

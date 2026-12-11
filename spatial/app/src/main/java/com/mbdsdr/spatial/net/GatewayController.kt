@@ -109,6 +109,13 @@ data class GatewayUiState(
     val authorityLonDeg: Double? = null,
     /** 权威端全景的云量/气温一行；未取到时为空。 */
     val weatherText: String = "",
+    /**
+     * 权威端全景里的云量百分比；缺测/越界为 null。
+     *
+     * 叙事层要一个真数字，但绝不能从 [weatherText] 里反解字符串：
+     * 这里与 [GatewayFormat.weatherLine] 共用同一套校验，二者不会打架。
+     */
+    val weatherCloudPct: Int? = null,
     /** 观星指数一行（含未知原因）；未取到时为空。HUD 直接显示，不重算分档。 */
     val stargazingText: String = "",
     /** 「今夜」一行：流星雨/极光；未取到时为空。 */
@@ -121,6 +128,7 @@ private data class PanoramaBits(
     val summary: String,
     val site: Pair<Double, Double>?,
     val weather: String,
+    val cloudPct: Int?,
     val stargazing: String,
     val tonight: String,
     val clock: String,
@@ -537,15 +545,29 @@ object GatewayFormat {
         return if (reason != null) "视宁度/透明度 未知 · $reason" else "视宁度/透明度 未知"
     }
 
-    /** 云量/气温一行；缺测写缺测并带权威端给出的原因，不按晴天假设。 */
-    fun weatherLine(json: JsonObject): String {
-        val weather = objectAt(json, "weather")
-            ?: return "云量缺测（回执缺 weather）"
+    /** 云量百分比；缺测、非布尔 known、越界一律 null，不填 0、不按晴天假设。 */
+    fun cloudPercent(json: JsonObject): Int? {
+        val weather = objectAt(json, "weather") ?: return null
+        val cloud = validCloud(weather) ?: return null
+        return Math.round(cloud).toInt()
+    }
+
+    /** weather 段的统一校验：known 必须为 true 且云量在 0..100。 */
+    private fun validCloud(weather: JsonObject): Double? {
         val known = weather.get("known")?.takeIf { it.isJsonPrimitive }
             ?.asJsonPrimitive?.isBoolean == true &&
             weather.getAsJsonPrimitive("known").asBoolean
         val cloud = num(weather, "cloud_cover_pct")
-        if (!known || cloud == null || cloud !in 0.0..100.0) {
+        if (!known || cloud == null || cloud !in 0.0..100.0) return null
+        return cloud
+    }
+
+    /** 云量/气温一行；缺测写缺测并带权威端给出的原因，不按晴天假设。 */
+    fun weatherLine(json: JsonObject): String {
+        val weather = objectAt(json, "weather")
+            ?: return "云量缺测（回执缺 weather）"
+        val cloud = validCloud(weather)
+        if (cloud == null) {
             val reason = stringAt(weather, "reason")
             return if (reason.isNullOrBlank()) "云量缺测" else "云量缺测（$reason）"
         }
@@ -1363,6 +1385,7 @@ class GatewayController(
         authorityLatDeg = null,
         authorityLonDeg = null,
         weatherText = "",
+        weatherCloudPct = null,
         stargazingText = "",
         tonightText = "",
         authorityClockText = "",
@@ -1624,6 +1647,7 @@ class GatewayController(
                 GatewayFormat.panoramaSummary(json),
                 GatewayFormat.siteFix(json),
                 GatewayFormat.weatherLine(json),
+                GatewayFormat.cloudPercent(json),
                 GatewayFormat.stargazingIndexSummary(json),
                 GatewayFormat.tonightLine(json),
                 GatewayFormat.authorityClockLine(json, clock() / 1000),
@@ -1637,6 +1661,7 @@ class GatewayController(
                 authorityLatDeg = parsed.site?.first,
                 authorityLonDeg = parsed.site?.second,
                 weatherText = parsed.weather,
+                weatherCloudPct = parsed.cloudPct,
                 stargazingText = parsed.stargazing,
                 tonightText = parsed.tonight,
                 authorityClockText = parsed.clock,

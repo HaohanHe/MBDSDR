@@ -3647,6 +3647,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/Tarot.kt` | 证据线/248c3a42（星象塔罗：确定性 + 绑定真实可见目标 + 叙事水印） | 2026-12-11 23:34 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/NarrativeTest.kt` | 证据线/248c3a42（叙事层禁词与缺测断言（18 例）） | 2026-12-11 23:34 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ActionPaths.kt` | 证据线/248c3a42（关键动作冗余入口表（唯一事实源）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/SkyStory.kt` | 证据线/248c3a42（故事层输入汇总：牌面/星表/星历名字桥接 + 地平线过滤 + aimKey（22 张牌逐一对齐）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/StoryBeats.kt` | 证据线/248c3a42（首戴 3 分钟脚本：六步择句 + 五处逐步降级，不驱动自动操作） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/Folklore.kt` | 证据线/248c3a42（民俗层：节气/月相/星座文化映射，默认关，不做干支（无可核验锚点）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyStoryTest.kt` | 证据线/248c3a42（名字桥接/地平线过滤/22 张牌回声/节拍顺序（8 例）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StoryBeatsTest.kt` | 证据线/248c3a42（开场时间轴/降级不中断/取句边界/禁词（5 例）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/FolkloreTest.kt` | 证据线/248c3a42（黄经↔节气已知点/越界不猜/标注常驻/禁词（6 例）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/gatewaycontroller.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：云量百分比与 weatherLine 共用校验） | 2026-12-12 00:07 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/gatewaysitetest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：cloudPercent 正反用例） | 2026-12-12 00:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

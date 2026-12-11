@@ -173,6 +173,15 @@ import com.mbdsdr.spatial.pointing.SharedMarkerCodec
 import com.mbdsdr.spatial.pointing.SharedSkyMarker
 import com.mbdsdr.spatial.pointing.TargetKind
 import com.mbdsdr.spatial.pointing.TransportResult
+import com.mbdsdr.spatial.poetics.Narrative
+import com.mbdsdr.spatial.poetics.Folklore
+import com.mbdsdr.spatial.poetics.SkyBody
+import com.mbdsdr.spatial.poetics.SkyFingerprint
+import com.mbdsdr.spatial.poetics.SkyStory
+import com.mbdsdr.spatial.poetics.StoryBeats
+import com.mbdsdr.spatial.poetics.IntroState
+import com.mbdsdr.spatial.poetics.Tarot
+import com.mbdsdr.spatial.poetics.TarotReading
 import com.mbdsdr.spatial.sdr.LinkModeHint
 import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
@@ -340,6 +349,25 @@ private object SkyModeStore {
         cached = mode
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, mode.prefValue).apply()
+    }
+}
+
+/**
+ * 民俗层的持久化开关：默认关闭（spec §8.5 / 判据 24）。
+ *
+ * 只存用户显式选择；读取失败按关闭处理——多显示一层文化叫法比少显示
+ * 更容易越界，宁可默认不显示。
+ */
+private object FolkloreStore {
+    private const val PREFS = "sky-folklore"
+    private const val KEY = "on"
+
+    fun load(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+
+    fun save(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY, on).apply()
     }
 }
 
@@ -2973,6 +3001,10 @@ private fun ImmersiveRoot(state: ObservationState) {
     var headReadoutOn by remember { mutableStateOf(true) }
     // 沉浸模式默认只留「星空 + 视线读数 + 准星」；控制台按需展开，避免一圈边框把视野框死。
     var hudExpanded by remember { mutableStateOf(false) }
+    // 首戴 3 分钟脚本的进度（秒）：只用来择句，不驱动任何自动操作。
+    var introElapsed by remember { mutableStateOf(0) }
+    // 民俗层默认关闭；开启后 HUD 常驻标注，见 spec §8.5。
+    var folkloreOn by remember { mutableStateOf(FolkloreStore.load(context)) }
     // 「只听」的唯一事实源在进程级：独立频谱窗口也能退出，避免两个窗口各记一份。
     val sdrOnly = state.sdrOnly
     var headAnchorEntity by remember { mutableStateOf<Entity?>(null) }
@@ -3002,6 +3034,11 @@ private fun ImmersiveRoot(state: ObservationState) {
     var pointerError by remember { mutableStateOf<String?>(null) }
     val starCardModel = remember { ImmersiveStarCardModel() }
     var starCardEntity by remember { mutableStateOf<Entity?>(null) }
+    // 星象牌：内容由真实天象指纹决定（同一分钟同一站址必得同一张），不随机、不联网。
+    // 关掉即整块面板停用，不在场景里留一张过期的牌。
+    var tarotReading by remember { mutableStateOf<TarotReading?>(null) }
+    var tarotNote by remember { mutableStateOf<String?>(null) }
+    var tarotPanelEntity by remember { mutableStateOf<Entity?>(null) }
 
     fun clearTour() {
         tour = emptyList()
@@ -3441,6 +3478,153 @@ private fun ImmersiveRoot(state: ObservationState) {
             )
         }
     }
+    // —— 浪漫叙事层（M7.1 / M7.5）：事实 → 文案。
+    // 只在分钟桶/站址/锁定目标变化时重算；不把手部帧写进来，避免整屏跟着抖动重组。
+    // 星表 141 颗亮星 + 日月行星：一分钟算一次，代价远小于一帧绘制。
+    val storyBodies = remember(nowUnix / 60, lat, lon, baseReady) {
+        val list = ArrayList<SkyBody>(BaseSky.namedInfo.size + 8)
+        if (BaseSky.isLoaded) {
+            for ((name, info) in BaseSky.namedInfo) {
+                val altAz = BaseSky.namedAltAz(name, lat, lon, nowUnix) ?: continue
+                // 星表的中文名是「天狼」这种简称；桥接到牌面口径交给 SkyStory，不在这里改。
+                list += SkyBody(info.zh ?: name, altAz.first)
+            }
+        }
+        for ((body, alt, _) in planetAltAz) list += SkyBody(body.zh, alt)
+        val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
+        list += SkyBody("太阳", BaseSky.altAz(sunRa, sunDec, lat, lon, nowUnix).first)
+        val (moonRa, moonDec) = SolarSystem.moonRaDec(nowUnix)
+        list += SkyBody("月亮", BaseSky.altAz(moonRa, moonDec, lat, lon, nowUnix).first)
+        list
+    }
+    val storyVisibleTargets = remember(storyBodies) { SkyStory.visibleTargets(storyBodies) }
+    val storyFacts = remember(
+        storyBodies, storyVisibleTargets, nowUnix / 60, lat, lon, siteName,
+        bundleSite?.latDeg, gwSite, lock, gateway.weatherCloudPct,
+    ) {
+        val phase = SolarSystem.moonPhase(nowUnix)
+        SkyStory.facts(
+            siteLabel = siteName,
+            siteIsExample = bundleSite?.latDeg == null && gwSite == null,
+            moonPhaseLabel = phase.zh,
+            moonIlluminationPct = Math.round(phase.illumination * 100).toInt(),
+            planetsKnown = true,
+            visiblePlanets = SkyStory.visiblePlanets(
+                planetAltAz.map { SkyBody(it.first.zh, it.second) },
+            ),
+            cloudKnown = gateway.weatherCloudPct != null,
+            cloudPct = gateway.weatherCloudPct,
+            lstHours = BaseSky.lstDeg(nowUnix, lon) / 15.0,
+            // 锁定标签形如「木星（行星）」；叙事里只要名字，不要括号注脚。
+            targetName = lock?.label?.substringBefore("（"),
+            targetAltDeg = lock?.let { lockAltAz(it, nowUnix, lat, lon)?.first },
+        )
+    }
+    LaunchedEffect(storyFacts) {
+        readoutModel.storyLine = Narrative.tonightLine(storyFacts)
+        // 没锁定目标时不写「抬手指星」的引导；那一行已经由既有提示承担。
+        readoutModel.storyTarget = if (lock != null && storyFacts.targetAltDeg != null) {
+            Narrative.targetLine(storyFacts)
+        } else {
+            null
+        }
+        readoutModel.storyHonesty = Narrative.honestyLine(storyFacts)
+    }
+
+    // 首戴脚本计时：进沉浸后每秒加一，满 3 分钟停表。
+    // 退出沉浸即随组合销毁，不留后台定时器（spec §8.7）。
+    LaunchedEffect(Unit) {
+        while (introElapsed < StoryBeats.TOTAL_SEC) {
+            delay(1_000)
+            introElapsed += 1
+        }
+    }
+    val tonightTourReady = remember(nowUnix / 60, lat, lon) {
+        SkyTour.tonight(nowUnix, lat, lon).isNotEmpty()
+    }
+    val introState = IntroState(
+        baseReady = baseReady,
+        baseFailure = BaseSky.loadFailure,
+        handReady = handStatus.startsWith("手部追踪已就绪"),
+        handReason = handStatus,
+        tourAvailable = tonightTourReady,
+        tarotAvailable = storyVisibleTargets.isNotEmpty(),
+        gatewayPaired = gateway.paired,
+    )
+    val introBeats = remember(storyFacts, introState) {
+        StoryBeats.beats(storyFacts, introState)
+    }
+    LaunchedEffect(introBeats, introElapsed) {
+        readoutModel.introLine = if (StoryBeats.finished(introElapsed)) {
+            null
+        } else {
+            StoryBeats.beatAt(introBeats, introElapsed)?.line
+        }
+    }
+
+    // 民俗层：只在开启时算，关闭时连文案都不生成。
+    // 节气来自太阳黄经，月相沿用事实层，星座名取当前锁定星的星座（不另查库）。
+    val lockedConstellationZh = remember(lock?.starName) {
+        lock?.starName?.let { name ->
+            BaseSky.starConstellation[name]?.let { BaseSky.constellationZh[it] }
+        }
+    }
+    LaunchedEffect(folkloreOn, nowUnix / 60, lat, lon, lock?.starName, lockedConstellationZh) {
+        readoutModel.folkloreLine = if (!folkloreOn) {
+            null
+        } else {
+            val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
+            val phase = SolarSystem.moonPhase(nowUnix)
+            Folklore.hudLine(
+                Folklore.lines(
+                    eclipticLonDeg = Folklore.eclipticLongitudeDeg(sunRa, sunDec),
+                    moonPhaseZh = phase.zh,
+                    moonIlluminationPct = Math.round(phase.illumination * 100).toInt(),
+                    constellationZh = lockedConstellationZh,
+                ),
+            )
+        }
+    }
+
+    /** 星象牌的输入指纹：同一分钟 + 同一站址 + 同一批可见目标 → 同一张牌。 */
+    fun tarotFingerprint(): SkyFingerprint = SkyFingerprint(
+        minuteBucket = nowUnix / 60,
+        siteKey = SkyStory.siteKey(siteName, lat, lon),
+        visibleTargets = storyVisibleTargets,
+    )
+
+    fun flipTarot() {
+        tarotReading = Tarot.read(tarotFingerprint())
+        tarotNote = null
+    }
+
+    /** 牌面目标 → 真实方位。指不到就如实说，绝不把瞄准挪到一个看不见的方向。 */
+    fun aimAtTarot(target: String) {
+        val altAz = tarotAimAltAz(SkyStory.aimKey(target), nowUnix, lat, lon)
+        if (altAz == null) {
+            tarotNote = "没对准：星表里没有 $target 的坐标。"
+            return
+        }
+        if (altAz.first < 0.0) {
+            tarotNote = "$target 已在您的地平线下（高度 " +
+                Math.round(altAz.first) + "°），此刻指不到。"
+            return
+        }
+        followHand = false
+        followPass = false
+        clearTour()
+        aimAz = altAz.second
+        aimAlt = altAz.first.coerceIn(0.0, 89.0)
+        lock = resolveLockTarget(altAz.second, altAz.first, nowUnix, lat, lon, "星象牌")
+        val pos = "方位 " + String.format(java.util.Locale.US, "%.1f", altAz.second) +
+            "° · 高度 " + String.format(java.util.Locale.US, "%.1f", altAz.first) + "°"
+        tarotNote = if (lock != null) {
+            "已对准 $target（$pos），环标在天球上。"
+        } else {
+            "已转向 $target（$pos）；4° 内没有命名星，未锁定。"
+        }
+    }
+
     // 过境弧线：从自适应轨迹抽稀为最多 12 个弧点，减少天球实体与每帧绘制。
     // 过境结束后不再留着整段弧：没有移动点时，静止的弧容易被误读成「它还在这条线上」。
     val passArc = remember(passTrack, passPhase) {
@@ -3976,20 +4160,29 @@ private fun ImmersiveRoot(state: ObservationState) {
             pointNameplateEntity?.enabled = false
         }
     }
+    LaunchedEffect(tarotReading, tarotPanelEntity, sdrOnly) {
+        // 没有牌就没有面板；只听 SDR 时星空收起，牌也一起收，不留一块黑底浮在空中。
+        tarotPanelEntity?.enabled = tarotReading != null && !sdrOnly
+    }
 
     // 面板收在有限角度内：跟随视线的读数只占下方一条，不铺满 FOV。
     // PICO 设计规范：12sp 只是最小可读字号；沉浸 HUD 要比平面窗口更大。
-    // 600dp 宽保证正文可读；190dp 高只放目标、状态与一行提示，不留空白底板。
+    // 高度按「实际会出现几行附加读数」算，避免叠行时被裁掉半句。
+    val headExtraLines = listOfNotNull(
+        readoutModel.problemLine,
+        readoutModel.introLine,
+        // 开场脚本属于叙事层：水印与那句文案同屏，读完就知道这是叙事不是预测。
+        if (readoutModel.introLine != null) Tarot.WATERMARK else null,
+        readoutModel.storyTarget,
+        readoutModel.folkloreLine,
+    ).size
     val headPanelSize = panelSize(
         820.dp,
-        when {
-            sdrOnly -> 96.dp
-            // 有错误时多留一行：错误不能被裁掉，否则等于没显示。
-            readoutModel.problemLine != null -> 196.dp
-            else -> 154.dp
-        },
+        if (sdrOnly) 96.dp else (172.dp + 22.dp * headExtraLines),
     )
     val starPanelSize = panelSize(300.dp, 220.dp)
+    // 星象牌：牌面正文 + 常驻水印 + 两个入口；放在视右侧，不挡正前方星空。
+    val tarotPanelSize = panelSize(460.dp, 360.dp)
     // 「指给旁边的人看」名牌沿用 point2 的紧凑尺寸，与上面两块各自独立。
     val pointPanelSize = panelSize(300.dp, 190.dp)
     val statusPanelSize = panelSize(320.dp, 72.dp)
@@ -4012,6 +4205,8 @@ private fun ImmersiveRoot(state: ObservationState) {
                             onEnterSdrOnly = { setSdrOnly(true) },
                             onExitSdrOnly = { setSdrOnly(false) },
                             onOpenWorkbench = { openWorkbench() },
+                            onFlipTarot = { flipTarot() },
+                            onSkipIntro = { introElapsed = StoryBeats.TOTAL_SEC },
                         )
                     }
                 }
@@ -4052,6 +4247,25 @@ private fun ImmersiveRoot(state: ObservationState) {
                 // 环境切换黑场：贴近相机的一块大面板，替代 Stage 硬切的白闪。
                 AttachmentPanel(6, curtainPanelSize) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = curtain)))
+                }
+                // 星象牌：只有翻开后有内容；关掉即让位给星空。
+                AttachmentPanel(7, tarotPanelSize) {
+                    PicoTheme {
+                        ImmersiveTarotCard(
+                            reading = tarotReading,
+                            note = tarotNote,
+                            honesty = readoutModel.storyHonesty,
+                            onAim = {
+                                tarotReading?.takeIf { it.targetVisible }?.let {
+                                    aimAtTarot(it.card.target)
+                                }
+                            },
+                            onClose = {
+                                tarotReading = null
+                                tarotNote = null
+                            },
+                        )
+                    }
                 }
             },
             initial = { content, attachment ->
@@ -4118,6 +4332,19 @@ private fun ImmersiveRoot(state: ObservationState) {
                 }
                 content.addEntity(plateRoot)
                 pointNameplateEntity = plateRoot
+            }
+            if (tarotPanelEntity == null) {
+                // 相机锚定：牌跟着视线走，但偏到右侧，不压住准星和主 HUD。
+                val anchor = AnchorEntity(AnchorTarget.createCameraTarget())
+                attachment.entity(7)?.let { panel ->
+                    panel.components.set(TransformComponent().apply {
+                        position = Vector3(0.52f, 0.02f, -1.15f)
+                    })
+                    anchor.addChild(panel)
+                    tarotPanelEntity = panel
+                    panel.enabled = false
+                }
+                content.addEntity(anchor)
             }
             skyBuilt = true
             },
@@ -4247,6 +4474,9 @@ private fun ImmersiveRoot(state: ObservationState) {
                     color = UiTokens.Honest,
                 )
             }
+            readoutModel.storyHonesty?.takeIf { it.isNotBlank() }?.let {
+                Text(text = it, style = UiType.Body, color = UiTokens.Honest)
+            }
         }
         }
 
@@ -4306,6 +4536,17 @@ private fun ImmersiveRoot(state: ObservationState) {
                     }
                 })
                 Pill(text = "演示", on = demoRunning, onClick = { demoRunning = true })
+                // 星象牌入口在控制台里也留一份：手势/主 HUD 之外还有冗余路径（判据 23）。
+                Pill(text = "星象牌", on = tarotReading != null, onClick = { flipTarot() })
+                // 民俗层：默认关；开启后 HUD 常驻「民俗层已开启」，只做文化映射。
+                Pill(
+                    text = if (folkloreOn) "民俗层·开" else "民俗层·关",
+                    on = folkloreOn,
+                    onClick = {
+                        folkloreOn = !folkloreOn
+                        FolkloreStore.save(context, folkloreOn)
+                    },
+                )
                 Pill(text = stringResource(if (tour.isEmpty()) R.string.btn_tour else R.string.btn_next_stop), onClick = {
                     if (tour.isEmpty()) {
                         val stops = SkyTour.tonight(nowUnix, lat, lon)
@@ -4764,6 +5005,16 @@ private class ImmersiveReadoutModel {
      * （spec §6 判据 16 的欠账）。这里只做投影，不在这里改错误本身。
      */
     var problemLine by mutableStateOf<String?>(null)
+    /** 「今夜」一行（月相/照亮/可见行星）；由事实层直接生成，缺测写未知。 */
+    var storyLine by mutableStateOf<String?>(null)
+    /** 当前锁定目标的叙事行；没锁定就没有这一行。 */
+    var storyTarget by mutableStateOf<String?>(null)
+    /** 缺测清单；常驻但只在有缺项时非空，HUD 与星象牌都读同一份。 */
+    var storyHonesty by mutableStateOf<String?>(null)
+    /** 首戴 3 分钟脚本的当前一句；开场结束或用户跳过后为 null。 */
+    var introLine by mutableStateOf<String?>(null)
+    /** 民俗层摘要（含常驻标注）；关闭时为 null，HUD 不出现任何民俗字样。 */
+    var folkloreLine by mutableStateOf<String?>(null)
 }
 
 /** 星信息卡的数据模型：世界锚定面板只读这些字段，避免面板自己算天球。 */
@@ -4848,6 +5099,34 @@ private fun lockAltAz(
             ?.let { it.raDeg to it.decDeg } ?: return null
     }
     return BaseSky.altAz(raDec.first, raDec.second, lat, lon, unix)
+}
+
+/**
+ * 星象牌的指向键 → 此刻的真实方位/高度。
+ *
+ * `body:<id>` 走太阳系星历，`star:<星表中文名>` 走星表；任何一步缺测都返回 null，
+ * 调用方据此说「指不到」，不拿别的目标的位置顶替。
+ */
+private fun tarotAimAltAz(
+    key: String,
+    unix: Long,
+    lat: Double,
+    lon: Double,
+): Pair<Double, Double>? {
+    val kind = key.substringBefore(':')
+    val name = key.substringAfter(':')
+    if (kind == "body") {
+        val raDec = when (name) {
+            "sun" -> SolarSystem.sunRaDec(unix)
+            "moon" -> SolarSystem.moonRaDec(unix)
+            else -> SolarSystem.planets(unix).firstOrNull { it.id == name }
+                ?.let { it.raDeg to it.decDeg } ?: return null
+        }
+        return BaseSky.altAz(raDec.first, raDec.second, lat, lon, unix)
+    }
+    // 星表里按拉丁名索引；中文名先查回拉丁名，查不到再按原样试一次。
+    val latin = BaseSky.namedZh[name] ?: name
+    return BaseSky.namedAltAz(latin, lat, lon, unix)
 }
 
 /** 当前瞄准方向能锁定的命名星/行星；4° 内没有就返回 null，不硬凑。 */
@@ -4957,6 +5236,8 @@ private fun ImmersiveHeadReadout(
     onEnterSdrOnly: () -> Unit,
     onExitSdrOnly: () -> Unit,
     onOpenWorkbench: () -> Unit,
+    onFlipTarot: () -> Unit,
+    onSkipIntro: () -> Unit,
 ) {
     if (sdrOnly) {
         Row(
@@ -5047,6 +5328,21 @@ private fun ImmersiveHeadReadout(
                 tone = UiTokens.TextMuted,
                 onClick = onOpenWorkbench,
             )
+            // 星象牌：只在事实层有目标时才有意义，但入口常驻——
+            // 至少要知道「这一步能做什么」，翻开后有没有可指目标是牌面自己的事。
+            HudPill(
+                text = "星象牌",
+                tone = UiTokens.TextMuted,
+                onClick = onFlipTarot,
+            )
+            // 开场脚本不阻塞操作：随时可以一整段跳过，回到常驻读数。
+            if (model.introLine != null) {
+                HudPill(
+                    text = "跳过",
+                    tone = UiTokens.TextMuted,
+                    onClick = onSkipIntro,
+                )
+            }
         }
         Text(
             // 首屏只保留地点、月色和接收状态；轨道、增益、网关等技术细节
@@ -5058,6 +5354,43 @@ private fun ImmersiveHeadReadout(
             color = UiTokens.TextSecondary,
             maxLines = 1,
         )
+        // 开场脚本优先占「一句叙事」的位置；结束后自动让位给常驻的「今夜」一行。
+        // 一屏只留一句叙事（spec §8.1），不叠两段文案。
+        (model.introLine ?: model.storyLine)?.takeIf { it.isNotBlank() }?.let { line ->
+            // 每个数字都来自事实层；缺测时写「未知」，不按晴天假设。
+            Text(
+                text = line,
+                style = if (model.introLine != null) UiType.Body else UiType.Micro,
+                color = if (model.introLine != null) UiTokens.TextSecondary else UiTokens.TextTertiary,
+                maxLines = 2,
+            )
+            if (model.introLine != null) {
+                // 叙事层水印：开场脚本期间常驻，不在任何分支里被省掉（spec §8.1）。
+                Text(
+                    text = Tarot.WATERMARK,
+                    style = UiType.Micro,
+                    color = UiTokens.TextMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+        model.storyTarget?.takeIf { it.isNotBlank() }?.let { line ->
+            Text(
+                text = line,
+                style = UiType.Micro,
+                color = UiTokens.Honest,
+                maxLines = 1,
+            )
+        }
+        model.folkloreLine?.takeIf { it.isNotBlank() }?.let { line ->
+            // 民俗层是可选文化层：开启后常驻标注，关闭时不出现任何字样。
+            Text(
+                text = line,
+                style = UiType.Micro,
+                color = UiTokens.TextTertiary,
+                maxLines = 1,
+            )
+        }
         model.problemLine?.takeIf { it.isNotBlank() }?.let { problem ->
             // 沉浸是默认入口：档案/回放/加载失败必须在这里就能读到原因，
             // 而不是要求用户先进工作台（spec §6 判据 16）。
@@ -5145,6 +5478,77 @@ private fun ImmersiveHeadReadout(
  * 世界锚定的星信息卡：面板实体挂在选中星方向，用户转头时它留在天球上。
  * 字段由 [ImmersiveStarCardModel] 填好，面板本身不算天球，避免和主 HUD 两套读数。
  */
+/**
+ * 星象牌：一张真实目标绑定的牌 + 一句诗 + 一个能立刻做的动作。
+ *
+ * 三条边界在这里也必须成立：
+ * - 水印常驻，和正文分开显示，不让「叙事娱乐」被文案层吃掉；
+ * - 目标不可见时不提供「对准」按钮，改用文字说明此刻没有可指目标；
+ * - 缺测清单（[honesty]）照实列出，不因为牌面好看就把未知藏起来。
+ */
+@Composable
+private fun ImmersiveTarotCard(
+    reading: TarotReading?,
+    note: String?,
+    honesty: String?,
+    onAim: () -> Unit,
+    onClose: () -> Unit,
+) {
+    if (reading == null) return
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(UiTokens.Panel)
+            .border(1.dp, UiTokens.Hairline, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "星象牌 · " + reading.card.nameZh,
+            style = UiType.Title,
+            color = UiTokens.TextPrimary,
+            maxLines = 1,
+        )
+        Text(
+            text = reading.card.poem,
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
+            maxLines = 2,
+        )
+        Text(
+            text = reading.text,
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
+            maxLines = 4,
+        )
+        Text(
+            text = reading.watermark,
+            style = UiType.Micro,
+            color = UiTokens.Honest,
+            maxLines = 1,
+        )
+        honesty?.takeIf { it.isNotBlank() }?.let {
+            Text(text = it, style = UiType.Micro, color = UiTokens.TextTertiary, maxLines = 2)
+        }
+        note?.takeIf { it.isNotBlank() }?.let {
+            Text(text = it, style = UiType.Micro, color = UiTokens.Honest, maxLines = 2)
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (reading.targetVisible) {
+                ActionChip(
+                    text = "对准 " + reading.card.target,
+                    on = true,
+                    onClick = onAim,
+                )
+            } else {
+                ActionChip(text = "此刻指不到", on = false, onClick = {})
+            }
+            ActionChip(text = "收起", on = false, onClick = onClose)
+        }
+    }
+}
+
 @Composable
 private fun ImmersiveStarCard(model: ImmersiveStarCardModel) {
     if (!model.visible) return
