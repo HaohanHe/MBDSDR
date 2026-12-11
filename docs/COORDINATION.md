@@ -3660,6 +3660,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/LinkLine.kt` | 证据线/248c3a42（SDR/GNSS 链路文案：未配对/等待/陈旧都如实写，频点只来自过境目录） | 2026-12-12 00:19 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/LinkLineTest.kt` | 证据线/248c3a42（链路文案四种状态与频点缺测（4 例）） | 2026-12-12 00:19 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/gatewaycontrollertest.kt` | 证据线/248c3a42（§6.1 补登记：站址自动跟随（静默全景成功/失败 2 例）） | 2026-12-12 00:35 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 证据线/248c3a42（站址来源中文名公开给 HUD 复用（GNSS/手填/未知）） | 2026-12-12 00:44 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 证据线/248c3a42（来源标签三分支 + 不臆造（1 例）） | 2026-12-12 00:44 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

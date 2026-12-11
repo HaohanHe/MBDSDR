@@ -107,6 +107,8 @@ data class GatewayUiState(
     /** 权威端 `/panorama` 的站址；头显无观测包时用它算天球（不是 0,0 假站）。 */
     val authorityLatDeg: Double? = null,
     val authorityLonDeg: Double? = null,
+    /** 权威端站址来源（gnss/manual/其它）；null = 回执没说，HUD 写来源未知。 */
+    val authoritySiteSource: String? = null,
     /** 权威端全景的云量/气温一行；未取到时为空。 */
     val weatherText: String = "",
     /**
@@ -127,6 +129,7 @@ data class GatewayUiState(
 private data class PanoramaBits(
     val summary: String,
     val site: Pair<Double, Double>?,
+    val siteSource: String?,
     val weather: String,
     val cloudPct: Int?,
     val stargazing: String,
@@ -498,6 +501,18 @@ object GatewayFormat {
         if (!lat.isFinite() || !lon.isFinite()) return null
         if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return null
         return lat to lon
+    }
+
+    /**
+     * `/panorama` 的站址来源（`gnss` / `manual` / 其它原样）。
+     *
+     * 缺省或空白返回 null：HUD 写「来源未知」，不把没说来源的站址当成 GNSS。
+     */
+    fun siteSource(json: JsonObject): String? {
+        val siteEl = json.get("site") ?: return null
+        if (siteEl.isJsonNull) return null
+        if (!siteEl.isJsonObject) throw IllegalArgumentException("site 不是 JSON 对象")
+        return stringAt(siteEl.asJsonObject, "source")?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     fun stargazingIndexSummary(json: JsonObject): String {
@@ -1400,6 +1415,7 @@ class GatewayController(
         passChoiceIndex = 0,
         authorityLatDeg = null,
         authorityLonDeg = null,
+        authoritySiteSource = null,
         weatherText = "",
         weatherCloudPct = null,
         stargazingText = "",
@@ -1689,6 +1705,7 @@ class GatewayController(
             PanoramaBits(
                 GatewayFormat.panoramaSummary(json),
                 GatewayFormat.siteFix(json),
+                GatewayFormat.siteSource(json),
                 GatewayFormat.weatherLine(json),
                 GatewayFormat.cloudPercent(json),
                 GatewayFormat.stargazingIndexSummary(json),
@@ -1703,6 +1720,7 @@ class GatewayController(
                 panoramaStale = false,
                 authorityLatDeg = parsed.site?.first,
                 authorityLonDeg = parsed.site?.second,
+                authoritySiteSource = parsed.siteSource,
                 weatherText = parsed.weather,
                 weatherCloudPct = parsed.cloudPct,
                 stargazingText = parsed.stargazing,

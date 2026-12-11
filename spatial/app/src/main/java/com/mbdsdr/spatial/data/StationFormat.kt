@@ -55,9 +55,9 @@ object StationFormat {
                 ?.takeIf { it.isFinite() }
                 ?.let { String.format(Locale.US, " · %.0f m", it) }
                 .orEmpty()
-            siteText = "$base$alt（${sourceText(source)}）"
+            siteText = "$base$alt（${sourceLabel(source)}）"
         } else {
-            siteText = "不知道你在哪（来源：${sourceText(source)}）"
+            siteText = "不知道你在哪（来源：${sourceLabel(source)}）"
         }
 
         return StationLines(
@@ -72,8 +72,10 @@ object StationFormat {
     /**
      * 来源中文名：spec 要求站址窗口显示「GNSS / 手填 / 未知」。
      * `none`/缺失写「未知」，不认识的真实来源保持原样（不臆造归类）。
+     *
+     * 沉浸 HUD 的权威端站址也用它，确保观测包与网关两条站址路径同一套叫法。
      */
-    private fun sourceText(source: String?): String = when {
+    fun sourceLabel(source: String?): String = when {
         source == "gnss" -> "GNSS"
         source == "manual" -> "手填"
         source == "none" || source.isNullOrBlank() -> "未知"

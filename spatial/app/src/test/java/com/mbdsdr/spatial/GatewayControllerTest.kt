@@ -625,7 +625,7 @@ class GatewayControllerTest {
                 "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
                 "/panorama" -> GatewayResponse(
                     200,
-                    """{"site":{"lat_deg":45.0,"lon_deg":120.0},
+                    """{"site":{"lat_deg":45.0,"lon_deg":120.0,"source":"gnss"},
                        "sun":{"alt_deg":-20.0},"missing":[]}""",
                 )
                 else -> GatewayResponse(404, """{"reason":"not found"}""")
@@ -640,6 +640,7 @@ class GatewayControllerTest {
         // 站址必须自动流到头显：配对后不点「刷新全景」也能拿到权威端 GNSS/手填站址。
         assertEquals(45.0, c.state.authorityLatDeg!!, 1e-9)
         assertEquals(120.0, c.state.authorityLonDeg!!, 1e-9)
+        assertEquals("gnss", c.state.authoritySiteSource)
         assertTrue(c.state.panoramaText.contains("45.00"))
         // 后台轮询不得把用户刚看到的操作提示刷成「全景已更新」。
         assertEquals(statusBefore, c.state.status)

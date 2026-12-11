@@ -43,6 +43,41 @@ class GatewaySiteTest {
     }
 
     @Test
+    fun siteSourceIsRelayedWithoutGuessing() {
+        assertEquals(
+            "gnss",
+            GatewayFormat.siteSource(
+                json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"gnss"}}"""),
+            ),
+        )
+        assertEquals(
+            "manual",
+            GatewayFormat.siteSource(
+                json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"manual"}}"""),
+            ),
+        )
+        // 不认识的来源保持原样，不臆造归类。
+        assertEquals(
+            "config",
+            GatewayFormat.siteSource(
+                json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"config"}}"""),
+            ),
+        )
+        // 缺字段/空白 → null（HUD 写「来源未知」），不默认成 GNSS。
+        assertNull(GatewayFormat.siteSource(json("""{"site":{"lat_deg":1,"lon_deg":2}}""")))
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"  "}}""")))
+        assertNull(GatewayFormat.siteSource(json("""{}""")))
+        assertNull(GatewayFormat.siteSource(json("""{"site":null}""")))
+    }
+
+    @Test
+    fun siteSourceWrongTypeIsProtocolFailure() {
+        val failure = runCatching { GatewayFormat.siteSource(json("""{"site":[]}""")) }
+        assertTrue("site 类型错误必须显式失败", failure.isFailure)
+    }
+
+    @Test
     fun weatherKnownShowsCloudAndTemperature() {
         val text = GatewayFormat.weatherLine(
             json("""{"weather":{"known":true,"cloud_cover_pct":25.0,"temperature_c":-3.2}}"""),

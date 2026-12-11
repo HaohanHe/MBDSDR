@@ -32,6 +32,17 @@ class StationFormatTest {
     )
 
     @Test
+    fun sourceLabelIsSharedByBundleAndAuthorityPaths() {
+        assertEquals("GNSS", StationFormat.sourceLabel("gnss"))
+        assertEquals("手填", StationFormat.sourceLabel("manual"))
+        assertEquals("未知", StationFormat.sourceLabel("none"))
+        assertEquals("未知", StationFormat.sourceLabel(null))
+        assertEquals("未知", StationFormat.sourceLabel("  "))
+        // 不认识的来源原样保留，不臆造归类。
+        assertEquals("config", StationFormat.sourceLabel("config"))
+    }
+
+    @Test
     fun nullBundleIsHonestEmptyState() {
         val lines = StationFormat.lines(null)
 
