@@ -168,6 +168,7 @@ import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
 import com.mbdsdr.spatial.net.PassCommand
+import com.mbdsdr.spatial.net.PassTarget
 import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.net.SharedPrefsGatewayPairingStore
@@ -212,7 +213,6 @@ import com.mbdsdr.spatial.ui.HardwareModelGallery
 import com.mbdsdr.spatial.ui.LayoutOpKind
 import com.mbdsdr.spatial.ui.PassesPanel
 import com.mbdsdr.spatial.ui.PassActions
-import com.mbdsdr.spatial.ui.PassAimRequest
 import com.mbdsdr.spatial.ui.SdrPanel
 import com.mbdsdr.spatial.ui.LiveSpectrumCanvas
 import com.mbdsdr.spatial.ui.StationPanel
@@ -305,8 +305,13 @@ private class ObservationState {
     var sdrPresetMhz by mutableStateOf<Double?>(null)
     /** 「开收」同时带过去的链路模式（sstv/apt/nfm…）；只做提示，不自动开始。 */
     var sdrPresetMode by mutableStateOf<String?>(null)
-    /** 工作台「今晚」行写入的对准请求；天球消费后清空（跨 Stage 的唯一通道）。 */
-    var passAimRequest by mutableStateOf<PassAimRequest?>(null)
+    /**
+     * 工作台「今晚」行交给天球的**待对准过境**；天球消费后清空。
+     *
+     * 传的是过境本身而不是算好的方位/高度：方位要用沉浸界面那台时钟
+     * （含 QA 的模拟时间）算，墙钟算出来的方向在模拟时间里是错的。
+     */
+    var pendingAimPass by mutableStateOf<PassTarget?>(null)
     /** SDR 面板上报的运行摘要；天球 HUD 直接读，没有会话时为 null。 */
     /** 默认不显示望远镜/八木；它们是教学道具，不是夜空的常驻装饰。 */
     var showEquipment by mutableStateOf(false)
@@ -1719,16 +1724,11 @@ private fun WorkbenchObservePage(
                         // 对准只落一次瞄准（是否跟住由沉浸界面「跟随过境」决定）；
                         // 收听只预填频点与链路，开收仍要人在射电页确认。
                         ActionChip(text = "对准", onClick = {
-                            val now = System.currentTimeMillis() / 1000L
-                            val request = PassActions.aimRequest(pass, now)
-                            if (request == null) {
-                                aimNote = "${pass.name} 已经结束，不能对准；等下一次过境。"
-                            } else {
-                                state.passAimRequest = request
-                                aimNote = "已对准 ${request.name}：方位 " +
-                                    "${Math.round(request.azDeg)}° / 高度 " +
-                                    "${Math.round(request.altDeg)}°（回星空看环标）"
-                            }
+                            // 只把过境递过去：方位要由沉浸界面用同一台（可能被
+                            // 模拟的）时钟算，见 ObservationState.pendingAimPass。
+                            state.pendingAimPass = pass
+                            aimNote = "已请求对准 ${pass.name}；回到星空看环标。" +
+                                "已过境的不会改瞄准。"
                         })
                         val mhz = PassActions.presetMhz(pass)
                         if (mhz != null) {
@@ -3464,15 +3464,20 @@ private fun ImmersiveRoot(state: ObservationState) {
     val passPhase = PassTrack.phase(passTrack, nowUnix)
     // 新的一条过境（或刷新出空表）就别再显示上一条的「已结束」提示。
     LaunchedEffect(passTrack) { passNote = null }
-    // 工作台「今晚」行点「对准」：跨 Stage 只传一次请求，落地后立即清空。
-    // 只改一次瞄准，不进入持续跟随（跟随是「跟随过境」的事），也不碰网关。
-    LaunchedEffect(state.passAimRequest) {
-        val request = state.passAimRequest ?: return@LaunchedEffect
-        aimAz = request.azDeg
-        aimAlt = request.altDeg
-        followHand = false
-        passNote = request.note
-        state.passAimRequest = null
+    // 工作台「今晚」行点「对准」：只把过境递过来，方位在这里用同一台时钟算
+    // （QA 会把 clock 拨到模拟时间，墙钟算出来的方向在模拟时间里是错的）。
+    LaunchedEffect(state.pendingAimPass) {
+        val pass = state.pendingAimPass ?: return@LaunchedEffect
+        state.pendingAimPass = null
+        val request = PassActions.aimRequest(pass, clock.unix)
+        if (request == null) {
+            passNote = "${pass.name} 已经结束，没有改瞄准；等下一次过境。"
+        } else {
+            aimAz = request.azDeg
+            aimAlt = request.altDeg
+            followHand = false
+            passNote = request.note
+        }
     }
     // 过境跟随/卫星标记按秒推进，但放在叶子组件里；主体 HUD 只按分钟重组。
     ImmersiveLivePass(
