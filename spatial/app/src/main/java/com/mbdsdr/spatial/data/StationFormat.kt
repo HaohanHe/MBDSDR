@@ -82,6 +82,27 @@ object StationFormat {
         else -> source
     }
 
+    /**
+     * 沉浸 HUD 的权威端站址标签（来源 + 定位状态 + 陈旧）。
+     *
+     * `source=gnss` 只说明**这个站址是从 GNSS 来的**；GNSS 现在有没有定位要看
+     * `/status.gnss.fix`。已知丢 fix 时必须写「GNSS（未定位）」——否则用户会
+     * 把上一次定位的坐标当成此刻的位置。`fix` 未知（没取到状态）不额外加字，
+     * 也不猜成已定位。
+     */
+    fun authorityLabel(
+        source: String?,
+        gnssFix: Boolean?,
+        stale: Boolean,
+    ): String {
+        val label = if (source == "gnss" && gnssFix == false) {
+            "GNSS（未定位）"
+        } else {
+            sourceLabel(source)
+        }
+        return "权威端站址 · " + label + (if (stale) " · 上次" else "")
+    }
+
     /** 三段分别缺则写 `—`；三段全缺时整行只写一个 `—`。 */
     private fun timeText(time: ObsTime): String {
         val parts = listOf(time.utc, time.source, time.precision)

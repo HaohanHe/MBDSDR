@@ -2926,6 +2926,44 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun gnssFixOnlyAcceptsRealBooleans() {
+        fun parse(text: String) = JsonParser.parseString(text).asJsonObject
+        assertEquals(true, GatewayFormat.gnssFix(parse("""{"gnss":{"fix":true}}""")))
+        assertEquals(false, GatewayFormat.gnssFix(parse("""{"gnss":{"fix":false}}""")))
+        // 「不知道」不能被读成「已定位」。
+        assertNull(GatewayFormat.gnssFix(parse("""{"gnss":{"fix":"true"}}""")))
+        assertNull(GatewayFormat.gnssFix(parse("""{"gnss":{}}""")))
+        assertNull(GatewayFormat.gnssFix(parse("""{"gnss":null}""")))
+        assertNull(GatewayFormat.gnssFix(parse("""{}""")))
+    }
+
+    @Test
+    fun refreshStatusCarriesGnssFixIntoState() {
+        var fix = "false"
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/status" -> GatewayResponse(
+                    200,
+                    statusPayload(
+                        gnss = """{"connected":true,"fix":$fix,
+                                  "last_update_utc":"1970-01-01T00:00:01Z"}"""
+                    ),
+                )
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshStatus()
+        assertEquals(false, c.state.gnssFix)
+        fix = "true"
+        c.refreshStatus()
+        assertEquals(true, c.state.gnssFix)
+    }
+
+    @Test
     fun statusSummaryShowsLiveSdrAndGnssWithoutGnssCoordinates() {
         val full = JsonParser.parseString(
             """{"schema":"mbdsdr.desktop-status/1",

@@ -110,6 +110,13 @@ data class GatewayUiState(
     val authorityLonDeg: Double? = null,
     /** 权威端站址来源（gnss/manual/其它）；null = 回执没说，HUD 写来源未知。 */
     val authoritySiteSource: String? = null,
+    /**
+     * 权威端 `/status.gnss.fix`：true 已定位 / false 只在线搜星 / null 未取到。
+     *
+     * 站址来源是 `gnss` 时，这个值决定 HUD 能不能写「GNSS」而不是
+     * 「GNSS（未定位）」——坐标可能是上一次定位留下的。
+     */
+    val gnssFix: Boolean? = null,
     /** 权威端全景的云量/气温一行；未取到时为空。 */
     val weatherText: String = "",
     /**
@@ -530,6 +537,14 @@ object GatewayFormat {
         if (stationEl.isJsonNull || !stationEl.isJsonObject) return null
         return sourceKindOf(stationEl.asJsonObject)
     }
+
+    /**
+     * `/status.gnss.fix`：true 已定位 / false 只在线搜星 / null 未知。
+     *
+     * 只有布尔才算数；缺字段、`null`、字符串 `"true"` 一律 null——「不知道」
+     * 不能被读成「已定位」，否则 HUD 会把上次定位的坐标当成此刻位置。
+     */
+    fun gnssFix(json: JsonObject): Boolean? = boolAt(objectAt(json, "gnss"), "fix")
 
     /** 三态归一化：`source_kind` 优先，其次接受本身是三态词的老 `source`。 */
     private fun sourceKindOf(source: JsonObject): String? {
@@ -2038,6 +2053,7 @@ class GatewayController(
                 GatewayFormat.hardwareSummary(data),
                 updatedAtMs,
                 updatedElapsedMs,
+                GatewayFormat.gnssFix(data),
             )
         } ?: return
         commitIfCurrent(request) {
@@ -2048,6 +2064,7 @@ class GatewayController(
                 statusUpdatedAtMs = snapshot.updatedAtMs,
                 statusUpdatedElapsedMs = snapshot.updatedElapsedMs,
                 statusStale = false,
+                gnssFix = snapshot.gnssFix,
                 // 后台轮询不覆盖用户正在看的操作提示。
                 status = if (silent) it.status else "桌面状态已更新")
         }
@@ -2058,6 +2075,7 @@ class GatewayController(
         val hardwareText: String,
         val updatedAtMs: Long,
         val updatedElapsedMs: Long,
+        val gnssFix: Boolean?,
     )
 
     fun refreshSdrStatus() {

@@ -43,6 +43,37 @@ class StationFormatTest {
     }
 
     @Test
+    fun authorityLabelDowngradesGnssWithoutFix() {
+        // GNSS 在线但没定位：坐标是上一次解留下的，只能写「未定位」。
+        assertEquals(
+            "权威端站址 · GNSS（未定位）",
+            StationFormat.authorityLabel("gnss", gnssFix = false, stale = false),
+        )
+        assertEquals(
+            "权威端站址 · GNSS（未定位） · 上次",
+            StationFormat.authorityLabel("gnss", gnssFix = false, stale = true),
+        )
+        assertEquals(
+            "权威端站址 · GNSS",
+            StationFormat.authorityLabel("gnss", gnssFix = true, stale = false),
+        )
+        // 没取到 /status 时不额外加字，也不猜成已定位。
+        assertEquals(
+            "权威端站址 · GNSS",
+            StationFormat.authorityLabel("gnss", gnssFix = null, stale = false),
+        )
+        // 手填/未知与 fix 无关：手填站址不会因为 GNSS 丢 fix 被写成未定位。
+        assertEquals(
+            "权威端站址 · 手填",
+            StationFormat.authorityLabel("manual", gnssFix = false, stale = false),
+        )
+        assertEquals(
+            "权威端站址 · 未知",
+            StationFormat.authorityLabel(null, gnssFix = false, stale = false),
+        )
+    }
+
+    @Test
     fun nullBundleIsHonestEmptyState() {
         val lines = StationFormat.lines(null)
 

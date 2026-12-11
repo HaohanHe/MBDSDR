@@ -2764,11 +2764,10 @@ private fun ImmersiveRoot(state: ObservationState) {
     }
     val siteName = when {
         bundleSite?.latDeg != null -> "包内站址"
-        // 权威端站址必须写明来源：GNSS / 手填 / 未知，不然用户不知道天球锚在哪。
-        gwSite != null && gateway.panoramaStale ->
-            "权威端站址 · " + StationFormat.sourceLabel(gateway.authoritySiteSource) + " · 上次"
-        gwSite != null ->
-            "权威端站址 · " + StationFormat.sourceLabel(gateway.authoritySiteSource)
+        // 权威端站址必须写明来源与定位状态：GNSS 丢 fix 时坐标是上一次定位留下的，
+        // 只能写「GNSS（未定位）」，不能继续读成此刻的位置。
+        gwSite != null -> StationFormat.authorityLabel(
+            gateway.authoritySiteSource, gateway.gnssFix, gateway.panoramaStale)
         else -> sites[siteIdx].third
     }
     // 没有可信站址时不能判定校准是否仍适用；此时按「站址已变」处理并提示，
