@@ -1711,7 +1711,10 @@ private fun WorkbenchObservePage(
                 }
                 val clockFmt = DateTimeFormatter.ofPattern("HH:mm")
                     .withZone(java.time.ZoneId.systemDefault())
-                for (pass in upcoming) {
+                for ((row, pass) in upcoming.withIndex()) {
+                    // 「当前」= 面板多普勒/HUD「下一条过境」此刻读的那一条；
+                    // 点别的行「收听」或 HUD「换过境」都会把这枚标记挪过去。
+                    val selected = row == state.gatewaySnapshot.passChoiceIndex
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1722,10 +1725,20 @@ private fun WorkbenchObservePage(
                             color = UiTokens.TextSecondary,
                             modifier = Modifier.width(46.dp),
                         )
+                        if (selected) {
+                            Text(
+                                text = "当前",
+                                style = UiType.Caption,
+                                color = UiTokens.Selected,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "当前选中的过境"
+                                },
+                            )
+                        }
                         Text(
                             text = pass.name,
                             style = UiType.Body.copy(lineHeight = 20.sp),
-                            color = UiTokens.TextPrimary,
+                            color = if (selected) UiTokens.Selected else UiTokens.TextPrimary,
                             maxLines = 1,
                             modifier = Modifier.weight(1f),
                         )

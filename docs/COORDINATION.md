@@ -3716,6 +3716,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（补 listCaption 两例（新鲜/陈旧）） | 2026-12-12 06:06 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,net/GatewayController.kt}` | 证据线/248c3a42（「收听」把选中过境与链路模式一并交给射电页：新增 selectPass，短面板补 presetMode 与清理） | 2026-12-12 06:22 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（钉住 selectPass 切换整组字段、列表外过境不改状态） | 2026-12-12 06:22 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（「今晚」行标出当前选中过境（多普勒/HUD 以此为准）） | 2026-12-12 06:33 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
