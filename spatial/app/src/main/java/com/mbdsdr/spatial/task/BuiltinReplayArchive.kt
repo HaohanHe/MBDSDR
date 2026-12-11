@@ -16,13 +16,20 @@ object BuiltinReplayArchive {
     const val SOURCE_LABEL =
         "内置回放档案 · 真实 OTA 采集 FM 88.1 MHz · 2026-10-28 08:55:58Z · 0.512 s（非实时）"
 
-    data class Loaded(val json: String, val audioUri: Uri?)
+    /**
+     * 读取结果。失败必须带原因：内置回放是「没有硬件时」的默认演示，
+     * 读不到时静默当成「没有观测包」会让界面看起来只是缺数据，查不出真因。
+     */
+    sealed class Outcome {
+        data class Loaded(val json: String, val audioUri: Uri?) : Outcome()
+        data class Failed(val reason: String) : Outcome()
+    }
 
-    fun load(context: Context): Loaded? = try {
+    fun load(context: Context): Outcome = try {
         val json = context.assets.open(BUNDLE_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        Loaded(json, materializeAudio(context))
+        Outcome.Loaded(json, materializeAudio(context))
     } catch (e: Exception) {
-        null
+        Outcome.Failed("${e.javaClass.simpleName}: ${e.message ?: "无详情"}")
     }
 
     private fun materializeAudio(context: Context): Uri? = try {

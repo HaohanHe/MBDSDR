@@ -266,6 +266,84 @@ def test_sky_catalog_missing_or_broken_fails(tmp_path):
     assert "内容不全" in detail
 
 
+_WAV = b"RIFF" + (2000).to_bytes(4, "little") + b"WAVE" + b"\0" * 2048
+
+
+def _replay_bundle(**over) -> bytes:
+    import json as _json
+    data = {
+        "schema": "mbdsdr.spatial/1",
+        "timeline": [{"at_s": 0}, {"at_s": 1}],
+        "spectrum": {"frames": [[0.0]]},
+        "audio": [{"path": "audio/demod.wav", "label": "demod:wfm"}],
+    }
+    data.update(over)
+    return _json.dumps(data).encode()
+
+
+def _replay_zip(tmp_path, bundle: bytes, wav: bytes = _WAV, name: str = "assets.apk"):
+    apk = tmp_path / name
+    with zipfile.ZipFile(apk, "w") as zf:
+        zf.writestr("assets/replay/bundle.json", bundle)
+        zf.writestr("assets/replay/audio/demod.wav", wav)
+    return apk
+
+
+def test_replay_bundle_self_consistent_passes(tmp_path):
+    apk = _replay_zip(tmp_path, _replay_bundle())
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_replay_bundle(zf)
+    assert ok is True, detail
+    assert "时间轴 2 条" in detail and "频谱 1 帧" in detail
+
+
+def test_replay_bundle_absent_fails(tmp_path):
+    apk = _asset_zip(tmp_path, {"assets/other.json": b"{}"})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_replay_bundle(zf)
+    assert ok is False
+    assert "bundle.json" in detail
+
+
+def test_replay_bundle_wrong_schema_fails(tmp_path):
+    apk = _replay_zip(tmp_path, _replay_bundle(schema="mbdsdr.spatial/2"))
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_replay_bundle(zf)
+    assert ok is False
+    assert "schema" in detail
+
+
+def test_replay_bundle_empty_timeline_or_frames_fails(tmp_path):
+    for over, needle in (({"timeline": []}, "timeline"),
+                         ({"spectrum": {"frames": []}}, "frames"),
+                         ({"audio": []}, "audio")):
+        apk = _replay_zip(tmp_path, _replay_bundle(**over), name=f"b{needle}.apk")
+        with zipfile.ZipFile(apk) as zf:
+            ok, detail = m.check_replay_bundle(zf)
+        assert ok is False
+        assert needle in detail
+
+
+def test_replay_bundle_missing_audio_path_fails(tmp_path):
+    """档案里写了 audio/xxx.wav 却没打进去：Kotlin 侧静默无回放。"""
+    apk = _replay_zip(
+        tmp_path,
+        _replay_bundle(audio=[{"path": "audio/nope.wav", "label": "demod:wfm"}]),
+    )
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_replay_bundle(zf)
+    assert ok is False
+    assert "不存在" in detail
+
+
+def test_replay_bundle_broken_wav_header_fails(tmp_path):
+    apk = _replay_zip(tmp_path, _replay_bundle(), wav=b"NOTWAV" + b"\0" * 2048)
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_replay_bundle(zf)
+    assert ok is False
+    assert "WAV" in detail
+
+
 def test_parse_badging_aapt2_form():
     info = m.parse_badging(_BADGING_AAPT2)
     assert info["package"] == "com.mbdsdr.spatial"
@@ -373,7 +451,9 @@ def test_main_incomplete_when_no_aapt2(tmp_path, monkeypatch):
         tmp_path,
         {"assets/eq/part0.glb": b"glTF",
          "assets/sky_base.json": _SKY_OK,
-         "assets/audio/night_wind.wav": b"RIFF"},
+         "assets/audio/night_wind.wav": b"RIFF",
+         "assets/replay/bundle.json": _replay_bundle(),
+         "assets/replay/audio/demod.wav": _WAV},
         stored={"assets/eq/part0.glb", "assets/audio/night_wind.wav"},
     )
     for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):

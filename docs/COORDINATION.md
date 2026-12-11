@@ -3637,6 +3637,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/res/values/strings.xml` | 证据线/248c3a42（hud_site_example 改为 %1 占位符） | 2026-12-11 20:57 | 本笔 |
 | `spatial/app/src/main/res/values-en/strings.xml` | 证据线/248c3a42（英文 hud_site_example 同步占位符） | 2026-12-11 20:57 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 证据线/248c3a42（慢但成功的续租不得被判成拼帧超时（跨模块集成用例）） | 2026-12-11 21:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/task/BuiltinReplayArchive.kt` | 证据线/248c3a42（内置回放读取失败改为带原因的 Outcome，不再静默 null） | 2026-12-11 21:37 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -15781,7 +15782,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **511 用例 / 0 失败 / 1 跳过**。
 
-**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:197 — `不拿夹在端点的位置假装还在飞`（基准 `93296328`）〕（那交给
+**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:198 — `不拿夹在端点的位置假装还在飞`（基准 `93296328`）〕（那交给
 `visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
 结束后不会自动拉新列表。
 ## 354. SDR 峰值跳过中心 DC 伪峰（2026-11-29）

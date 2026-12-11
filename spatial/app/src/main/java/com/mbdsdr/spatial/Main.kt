@@ -2328,9 +2328,18 @@ class SpatialApplication : Application() {
         appScope.launch {
             if (appState.replayBootstrapped) return@launch
             appState.replayBootstrapped = true
-            val loaded = withContext(Dispatchers.IO) { BuiltinReplayArchive.load(this@SpatialApplication) }
-                ?: return@launch
+            val outcome = withContext(Dispatchers.IO) {
+                BuiltinReplayArchive.load(this@SpatialApplication)
+            }
+            // 用户已经有自己的包了：内置演示读不到不算问题，也不该盖掉他的包。
             if (appState.bundle != null) return@launch
+            if (outcome is BuiltinReplayArchive.Outcome.Failed) {
+                // 静默当成「没有观测包」会让人以为只是缺数据；把真因写出来。
+                appState.error = "内置回放档案不可用（${outcome.reason}）；" +
+                    "可在工作台手动选择观测包目录"
+                return@launch
+            }
+            val loaded = outcome as BuiltinReplayArchive.Outcome.Loaded
             stopAudio(appState)
             appState.treeUri = null
             appState.audioUri = loaded.audioUri

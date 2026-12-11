@@ -263,6 +263,47 @@ def check_dex_components(zf: zipfile.ZipFile, classes: list[str]) -> tuple[bool,
     return True, f"{len(classes)} 个清单组件类都在 dex 里"
 
 
+REPLAY_BUNDLE = "assets/replay/bundle.json"
+
+
+def check_replay_bundle(zf: zipfile.ZipFile) -> tuple[bool, str]:
+    """内置回放档案必须自洽：schema、时间轴、频谱帧、音频路径与 WAV 头都在。
+
+    这是「没有硬件时评委戴上去能看到什么」的默认路径：档案缺失或半截时，
+    Kotlin 侧的 `BuiltinReplayArchive` 只会静默不加载，界面上看不到默认回放。
+    """
+    try:
+        raw = zf.read(REPLAY_BUNDLE)
+    except KeyError:
+        return False, f"包里没有 {REPLAY_BUNDLE}（无硬件时就没有默认回放）"
+    try:
+        root = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        return False, f"replay/bundle.json 解析失败：{exc}"
+    schema = root.get("schema")
+    if schema != "mbdsdr.spatial/1":
+        return False, f"schema 不是 mbdsdr.spatial/1：{schema}"
+    timeline = root.get("timeline") or []
+    if not timeline:
+        return False, "timeline 为空"
+    frames = (root.get("spectrum") or {}).get("frames") or []
+    if not frames:
+        return False, "spectrum.frames 为空（回放没有频谱可看）"
+    audio = root.get("audio") or []
+    if not audio:
+        return False, "audio 为空（回放没有声音）"
+    names = set(zf.namelist())
+    missing = [str(a.get("path") or "") for a in audio
+               if not a.get("path") or f"assets/replay/{a['path']}" not in names]
+    if missing:
+        return False, f"audio.path 在包里不存在：{missing}"
+    wav = zf.read(f"assets/replay/{audio[0]['path']}")
+    if len(wav) < 1024 or wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+        return False, "回放音频不是可用的 WAV（RIFF/WAVE 头或长度不对）"
+    return True, (f"schema 通过 · 时间轴 {len(timeline)} 条 · 频谱 {len(frames)} 帧 · "
+                  f"音频 {len(audio)} 条（{audio[0]['path']}，{len(wav)} B）")
+
+
 def read_spatial_bom() -> str:
     toml = SPATIAL / "gradle/libs.versions.toml"
     try:
@@ -298,6 +339,8 @@ def run_check(apk: Path, aapt2: Path | None) -> dict:
         add("assets_openfd_stored", ok, detail)
         ok, detail = check_sky_catalog(zf)
         add("sky_catalog", ok, detail)
+        ok, detail = check_replay_bundle(zf)
+        add("replay_bundle", ok, detail)
 
     if aapt2 is None:
         skipped.append("badging / launcher / permissions（缺 aapt2：设 ANDROID_HOME 或 --aapt2）")

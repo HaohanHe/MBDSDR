@@ -74,7 +74,8 @@ python spatial/tools/check_release_apk.py --apk <路径> --json
 类名；入口类被洗掉/改名时 `assembleRelease` 照样成功，装上去点开即崩），
 以及**代码按名字打开的 asset 都在包内**（用 Kotlin 里的 `assets.open`/
 `openFd` 字面量对账，而不是手写清单；`openFd` 的必须未压缩），内置星表
-`sky_base.json` 能解析出非空的星/具名星/星座线。
+`sky_base.json` 能解析出非空的星/具名星/星座线，内置回放档案
+`replay/bundle.json` 自洽（schema、时间轴、频谱帧、音频路径与 WAV 头都在）。
 退出码 `0` 全通过 / `1` 有判据失败 / `2` 有判据没跑到（缺 aapt2、缺 APK），
 **`2` 不是通过**。这些都不会让 `assembleRelease` 失败，却会让「装到头显」
 这一步出问题，所以单独钉死；根仓 `release_check.py` 看不到这个独立 Gradle
