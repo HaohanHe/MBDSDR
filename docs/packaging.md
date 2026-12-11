@@ -294,7 +294,7 @@ stdio_sink           D:\mbdsdr\logs\mbdsdr_startup.log
 
 `python scripts/release_check.py` 按序执行 docs → claims → gen_reconcile →
 action_dup → guards → smoke → optional → qt → narrow → overlap → log；`--release`
-另加 `apk`（头显安装面 14 项）、build、subtree、single、signal。每步打印
+另加 `apk`（头显安装面 15 项）、build、subtree、single、signal。每步打印
 `[PASS]/[FAIL]/[SKIP]` 与耗时，
 **任一步 FAIL 立即停止**并打印该步「下一步该查什么」（`--keep-going` 仅用于出
 完整报告）。末行汇总 `PASS n / FAIL n / SKIP n`，FAIL 退出码 1、只测了一半
@@ -311,7 +311,7 @@ action_dup → guards → smoke → optional → qt → narrow → overlap → l
 - `not_run`：失败即停或 `--steps` 未选中，`detail` 注明「前序失败：<步骤>」；
 - `no_apk`：没有头显 release APK（`spatial/app/build/outputs/apk/release/`）；
   先 `cd spatial && .\gradlew.bat :app:assembleRelease`——不拿上一次的包冒充本次结论；
-- `incomplete_apk`：头显 14 项判据没跑全（典型是缺 `aapt2`：设 `ANDROID_HOME`）
+- `incomplete_apk`：头显 15 项判据没跑全（典型是缺 `aapt2`：设 `ANDROID_HOME`）
   这与 `check_release_apk.py` 自己的 `INCOMPLETE` 同口径——未检查不算通过；
 - `no_device`：留给需要真硬件的步骤（当前闸门无此步骤）。
 
@@ -757,7 +757,7 @@ canonical 拍定为 `0.2.0`；唯一手抄点是 `mbdsdr_ai/VERSION`，其余全
 | `_show_about` 渲染文本 | `版本 v0.2.1-verify` |
 | spec `VSVersionInfo`（stub 求值） | filevers=`(0,2,1,0)`、FileVersion 串=`0.2.1-verify` |
 
-首轮证伪曾实测到两处硬失败（已修）（`52b0f587` — `docs/packaging.md:704` — `MBDSDR_VERSION_NUMERIC`，基准 `0583eab1`；该提交的 `git show --name-only` 同时列出 `cpp/CMakeLists.txt`/`desktop/MBDSDR.spec`）：`project(VERSION 0.2.1-verify)` 直接
+首轮证伪曾实测到两处硬失败（已修）（`52b0f587` — `docs/packaging.md:710` — `MBDSDR_VERSION_NUMERIC`，基准 `0583eab1`；该提交的 `git show --name-only` 同时列出 `cpp/CMakeLists.txt`/`desktop/MBDSDR.spec`）：`project(VERSION 0.2.1-verify)` 直接
 configure 失败（`VERSION "0.2.1-verify" format invalid`）；spec 用 `int(p)` 拆段
 在 `1-verify` 上抛 `ValueError`。这两处正是“单一真值源”最容易被后缀打穿的地方。复跑：`python scripts/release_manifest.py --only version --dist d:\mbdsdr\.tmp\pyi-dist14`。
 

@@ -452,6 +452,60 @@ def test_glb_absent_fails(tmp_path, monkeypatch):
     assert "没有" in detail
 
 
+def test_assets_match_source_detects_stale_apk(tmp_path):
+    """改了源没重打包：包能装、跑的是旧资产——这条判据必须红。"""
+    src = tmp_path / "assets_src"
+    (src / "audio").mkdir(parents=True)
+    (src / "audio" / "night_wind.wav").write_bytes(b"RIFF-new")
+    (src / "sky_base.json").write_bytes(_SKY_OK)
+
+    same = _asset_zip(tmp_path, {"assets/audio/night_wind.wav": b"RIFF-new",
+                                 "assets/sky_base.json": _SKY_OK})
+    with zipfile.ZipFile(same) as zf:
+        ok, detail = m.check_assets_match_source(zf, src)
+    assert ok is True, detail
+    assert "2 个" in detail
+
+    stale = _asset_zip(tmp_path, {"assets/audio/night_wind.wav": b"RIFF-old",
+                                  "assets/sky_base.json": _SKY_OK},
+                       stored=None)
+    with zipfile.ZipFile(stale) as zf:
+        ok, detail = m.check_assets_match_source(zf, src)
+    assert ok is False
+    assert "night_wind.wav" in detail
+    assert "sky_base.json" not in detail
+
+
+def test_assets_match_source_ignores_generated_entries(tmp_path):
+    """dexopt/星表这类构建期生成物没有源文件，不应算不一致。"""
+    src = tmp_path / "assets_src"
+    src.mkdir()
+    (src / "sky_base.json").write_bytes(_SKY_OK)
+    apk = _asset_zip(tmp_path, {"assets/sky_base.json": _SKY_OK,
+                                "assets/dexopt/baseline.prof": b"\0",
+                                "assets/stars.bin": b"\0"})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_assets_match_source(zf, src)
+    assert ok is True, detail
+    assert "1 个" in detail
+
+
+def test_assets_match_source_without_source_dir_or_overlap_fails(tmp_path):
+    """源目录不在或一个条目都对不上：判据没跑，不能算通过。"""
+    apk = _asset_zip(tmp_path, {"assets/sky_base.json": _SKY_OK})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_assets_match_source(zf, tmp_path / "absent")
+    assert ok is False
+    assert "源 assets 目录不存在" in detail
+
+    empty = tmp_path / "empty_src"
+    empty.mkdir()
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_assets_match_source(zf, empty)
+    assert ok is False
+    assert "没有一个条目" in detail
+
+
 def test_run_check_missing_apk_is_fail(tmp_path):
     report = m.run_check(tmp_path / "nope.apk", None)
     assert report["ok"] is False

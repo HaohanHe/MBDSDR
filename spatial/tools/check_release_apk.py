@@ -2,8 +2,9 @@
 """头显 release APK 的安装面校验（离线、只读产物，不需要跑 Gradle）。
 
 为什么需要它：`spatial/` 是独立 Gradle 工程，根仓的发版闸门看不到它。
-权限被删、启动别名丢失、`.glb` 重新被压缩、包名/SDK 门槛漂移，这些
-都不会让 `assembleRelease` 失败，却会让「装到头显上」这一步出问题。
+权限被删、启动别名丢失、`.glb` 重新被压缩、包名/SDK 门槛漂移、资产改了源
+却没重打包，这些都不会让 `assembleRelease` 失败，却会让「装到头显上」
+这一步出问题。
 
 用法：
   python spatial/tools/check_release_apk.py            # 校验默认产物
@@ -214,6 +215,41 @@ def check_glb_stored(zf: zipfile.ZipFile) -> tuple[bool, str]:
     return True, f"{len(entries)} 个 .glb 全部原样存储"
 
 
+def check_assets_match_source(
+        zf: zipfile.ZipFile,
+        src_dir: Path | None = None) -> tuple[bool, str]:
+    """APK 里的 assets 必须与 `app/src/main/assets` 源文件**逐字节**一致。
+
+    只比「两边都有」的条目：`dexopt/baseline.prof` 与 `stars.bin`/`dso.json` 等
+    由构建或数据管线生成，源目录里没有对应文件，不算缺失。不一致就是
+    「改了源没重打包」——包能装上，但跑的是旧资产，比缺文件更难察觉。
+
+    可比条目为 0 时判失败：那说明源目录路径已经变了，此判据形同虚设。
+    """
+    src = src_dir or (SPATIAL / "app" / "src" / "main" / "assets")
+    if not src.is_dir():
+        return False, f"源 assets 目录不存在：{src}（无法对账，不能算通过）"
+    compared = 0
+    diffs: list[str] = []
+    for info in zf.infolist():
+        if info.is_dir() or not info.filename.startswith("assets/"):
+            continue
+        rel = info.filename[len("assets/"):]
+        candidate = src / rel
+        if not candidate.is_file():
+            continue
+        compared += 1
+        if zf.read(info) != candidate.read_bytes():
+            diffs.append(rel)
+    if compared == 0:
+        return False, f"没有一个条目能与源对账（源目录 {src}）"
+    if diffs:
+        shown = "、".join(diffs[:5])
+        more = f" 等 {len(diffs)} 个" if len(diffs) > 5 else ""
+        return False, f"{compared} 个可比条目中 {len(diffs)} 个与源码不一致：{shown}{more}"
+    return True, f"{compared} 个可比条目与源码逐字节一致"
+
+
 #: 清单里声明的组件标签；activity-alias 不引入新类，要的是 targetActivity。
 _COMPONENT_TAGS = ("activity", "activity-alias", "service", "receiver", "provider")
 
@@ -351,6 +387,8 @@ def run_check(apk: Path, aapt2: Path | None) -> dict:
         add("assets_openfd_stored", ok, detail)
         ok, detail = check_sky_catalog(zf)
         add("sky_catalog", ok, detail)
+        ok, detail = check_assets_match_source(zf)
+        add("assets_match_source", ok, detail)
         ok, detail = check_replay_bundle(zf)
         add("replay_bundle", ok, detail)
 
