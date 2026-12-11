@@ -7,6 +7,7 @@
     <string name="hud_base_credit">底图 HYG v4.1 · V≤6.5 · J2000</string>
     <string name="hud_base_limits">未含岁差/自行/折射 · %1$s</string>
     <string name="hud_base_loading">星表：解析中…（首帧不阻塞，稍后自动出现）</string>
+    <string name="hud_base_failed">星表：加载失败（%1$s）——重开应用或重装后再试；当前不显示底图星。</string>
     <string name="hud_lst"> · LST %1$s h</string>
     <string name="hud_sdr">SDR：%1$s</string>
     <string name="hud_sun_moon">太阳 %1$d° · 月亮 %2$d° · 照亮 %3$d%% · %4$s（低精度）</string>

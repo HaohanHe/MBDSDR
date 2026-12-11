@@ -929,7 +929,8 @@ private fun SkyWindow(
             centerAlt = viewAlt,
             fov = viewFov,
             baseNote = if (showBase && !baseReady) {
-                "底图：星表解析中…（首帧不阻塞，稍后自动出现）"
+                BaseSky.loadFailure?.let { "底图：星表加载失败（$it）；当前不显示底图星。" }
+                    ?: "底图：星表解析中…（首帧不阻塞，稍后自动出现）"
             } else if (showBase) {
                 "底图：HYG v4.1 真实星表 V≤6.5 · J2000 · 未含岁差/自行/折射 · " +
                     (if (bundle?.site?.latDeg != null) "包内站址" else "示例站址 0,0")
@@ -4127,7 +4128,14 @@ private fun ImmersiveRoot(state: ObservationState) {
                 color = UiTokens.TextTertiary,
             )
             if (!baseReady) {
-                Text(
+                // 失败必须与「还在解析」区分：不能让人一直等一个不会再出现的星表。
+                BaseSky.loadFailure?.let { failure ->
+                    Text(
+                        text = stringResource(R.string.hud_base_failed, failure),
+                        style = UiType.Body,
+                        color = UiTokens.Danger,
+                    )
+                } ?: Text(
                     text = stringResource(R.string.hud_base_loading),
                     style = UiType.Body,
                     color = UiTokens.Honest,
@@ -5032,10 +5040,11 @@ private fun ImmersiveHeadReadout(
         }
         if (model.synced && !model.baseReady) {
             Text(
-                text = "星表加载中，星名稍后补齐。",
+                text = BaseSky.loadFailure?.let { "星表加载失败：$it" }
+                    ?: "星表加载中，星名稍后补齐。",
                 style = UiType.Micro,
-                color = UiTokens.Honest,
-                maxLines = 1,
+                color = if (BaseSky.loadFailure != null) UiTokens.Danger else UiTokens.Honest,
+                maxLines = 2,
             )
         }
         model.modeNote?.let {
