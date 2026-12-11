@@ -111,6 +111,81 @@ def check_launcher(xmltree: str) -> tuple[bool, str]:
     return False, ""
 
 
+#: 代码按名字打开 asset 的两条写法；值里带 `$` 的是动态拼接，静态判不了。
+_ASSET_OPEN = re.compile(r'assets\.open\(\s*"([^"$]+)"')
+_ASSET_OPENFD = re.compile(r'assets\.openFd\(\s*"([^"$]+)"')
+_ASSET_CONST = re.compile(r'const val [A-Z_]*ASSET[A-Z_]*\s*=\s*"([^"$]+)"')
+
+
+def referenced_assets() -> dict[str, set[str]]:
+    """扫 Kotlin 源码里按字面量打开的 asset → {包内相对路径: {open, openFd, const}}。
+
+    用「代码要什么」对账「包里有什么」，而不是维护一份手写清单：清单会漂移，
+    而 `assets.open("x")` 就是运行时真实的依赖。
+    """
+    refs: dict[str, set[str]] = {}
+    src = SPATIAL / "app/src/main/java"
+    for kt in src.rglob("*.kt"):
+        try:
+            text = kt.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in _ASSET_OPEN.finditer(text):
+            refs.setdefault(m.group(1), set()).add("open")
+        for m in _ASSET_OPENFD.finditer(text):
+            refs.setdefault(m.group(1), set()).add("openFd")
+        for m in _ASSET_CONST.finditer(text):
+            refs.setdefault(m.group(1), set()).add("const")
+    return refs
+
+
+def check_required_assets(zf: zipfile.ZipFile, refs: dict[str, set[str]]) -> tuple[bool, str]:
+    """代码按名字打开的 asset 必须都在包里。
+
+    `sourceSets["main"].assets.srcDir("../mobile/assets/sky")` 这类跨目录共享，
+    换个检出位置或清理一次就可能静默丢文件；丢了以后星空贴图/内置回看/夜色
+    音效都是「功能悄悄没了」，而 `assembleRelease` 不会报错。
+    """
+    if not refs:
+        return False, "没有扫到任何 assets.open 字面量（扫描失效，不能当通过）"
+    names = set(zf.namelist())
+    missing = sorted(p for p in refs if f"assets/{p}" not in names)
+    if missing:
+        return False, f"代码要用但包里没有：{missing}"
+    return True, f"{len(refs)} 个代码引用的 asset 都在包内"
+
+
+def check_openfd_stored(zf: zipfile.ZipFile, refs: dict[str, set[str]]) -> tuple[bool, str]:
+    """`assets.openFd` 的资产必须 STORED；Android 对压缩资产不能 openFd。"""
+    table = {i.filename: i.compress_type for i in zf.infolist()}
+    users = sorted(p for p, modes in refs.items() if "openFd" in modes)
+    if not users:
+        return False, "没有扫到任何 assets.openFd 字面量（扫描失效，不能当通过）"
+    bad = [p for p in users if table.get(f"assets/{p}") not in (None, 0)]
+    if bad:
+        return False, f"openFd 读取的资产被压缩了：{bad}"
+    return True, f"{len(users)} 个 openFd 资产都是 STORED（{users}）"
+
+
+def check_sky_catalog(zf: zipfile.ZipFile) -> tuple[bool, str]:
+    """内置星表必须在包里且能解析出非空的星/具名星/星座线。"""
+    try:
+        raw = zf.read("assets/sky_base.json")
+    except KeyError:
+        return False, "包里没有 assets/sky_base.json（穿上头显就是一片空天）"
+    try:
+        root = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        return False, f"sky_base.json 解析失败：{exc}"
+    stars = root.get("stars") or []
+    named = root.get("named") or []
+    lines = root.get("lines") or {}
+    if not stars or not named or not lines:
+        return False, (f"sky_base.json 内容不全：stars={len(stars)} "
+                       f"named={len(named)} lines={len(lines)}")
+    return True, f"{len(stars)} 颗底图星 / {len(named)} 颗具名星 / {len(lines)} 个星座线组"
+
+
 def check_glb_stored(zf: zipfile.ZipFile) -> tuple[bool, str]:
     """所有 assets 下的 .glb 必须 STORED（compress_type=0），且数量与源码一致。
 
@@ -213,9 +288,16 @@ def run_check(apk: Path, aapt2: Path | None) -> dict:
 
     add("apk_exists", True, f"{apk}（{apk.stat().st_size} B）")
 
+    refs = referenced_assets()
     with zipfile.ZipFile(apk) as zf:
         ok, detail = check_glb_stored(zf)
         add("glb_stored", ok, detail)
+        ok, detail = check_required_assets(zf, refs)
+        add("assets_present", ok, detail)
+        ok, detail = check_openfd_stored(zf, refs)
+        add("assets_openfd_stored", ok, detail)
+        ok, detail = check_sky_catalog(zf)
+        add("sky_catalog", ok, detail)
 
     if aapt2 is None:
         skipped.append("badging / launcher / permissions（缺 aapt2：设 ANDROID_HOME 或 --aapt2）")

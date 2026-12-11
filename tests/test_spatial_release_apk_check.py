@@ -170,6 +170,102 @@ def test_dex_components_empty_class_list_fails(tmp_path):
     assert "组件类" in detail
 
 
+def _asset_zip(tmp_path, files: dict[str, bytes | None], stored: set[str] | None = None):
+    """按 {包内名: 内容} 造假 APK；stored 里的条目用 STORED，其余 DEFLATED。"""
+    apk = tmp_path / "assets.apk"
+    stored = stored or set()
+    with zipfile.ZipFile(apk, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data if data is not None else b"x",
+                        compress_type=zipfile.ZIP_STORED if name in stored
+                        else zipfile.ZIP_DEFLATED)
+    return apk
+
+
+_SKY_OK = (b'{"stars":[[1,2,3]],"named":[{"n":"Sirius","ra":1,"dec":2}],'
+           b'"lines":{"Ori": [["a","b"]]}}')
+
+
+def test_required_assets_present_passes(tmp_path):
+    refs = {"sky_base.json": {"open"}, "audio/night_wind.wav": {"openFd"}}
+    apk = _asset_zip(tmp_path, {"assets/sky_base.json": _SKY_OK,
+                                "assets/audio/night_wind.wav": b"RIFF"})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_required_assets(zf, refs)
+    assert ok is True, detail
+    assert "2 个" in detail
+
+
+def test_required_assets_missing_fails(tmp_path):
+    """跨目录共享的 assets 目录丢了，功能会悄悄没了，而打包照样成功。"""
+    refs = {"sky_base.json": {"open"}, "replay/bundle.json": {"const"}}
+    apk = _asset_zip(tmp_path, {"assets/sky_base.json": _SKY_OK})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_required_assets(zf, refs)
+    assert ok is False
+    assert "replay/bundle.json" in detail
+
+
+def test_required_assets_empty_scan_fails(tmp_path):
+    apk = _asset_zip(tmp_path, {"assets/sky_base.json": _SKY_OK})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_required_assets(zf, {})
+    assert ok is False
+    assert "扫描失效" in detail
+
+
+def test_openfd_asset_must_be_stored(tmp_path):
+    refs = {"audio/night_wind.wav": {"openFd"}}
+    good = _asset_zip(tmp_path, {"assets/audio/night_wind.wav": b"RIFF"},
+                      stored={"assets/audio/night_wind.wav"})
+    with zipfile.ZipFile(good) as zf:
+        ok, detail = m.check_openfd_stored(zf, refs)
+    assert ok is True, detail
+
+    bad = _asset_zip(tmp_path, {"assets/audio/night_wind.wav": b"RIFF"})
+    with zipfile.ZipFile(bad) as zf:
+        ok, detail = m.check_openfd_stored(zf, refs)
+    assert ok is False
+    assert "被压缩" in detail
+
+
+def test_openfd_check_ignores_plain_open_assets(tmp_path):
+    """只对 `assets.openFd` 的资产要求 STORED；`assets.open` 压缩了也能读。"""
+    refs = {"sky/milkyway.json": {"open"}}
+    apk = _asset_zip(tmp_path, {"assets/sky/milkyway.json": b"{}"})
+    with zipfile.ZipFile(apk) as zf:
+        ok, _ = m.check_openfd_stored(zf, refs)
+    assert ok is False          # 没有 openFd 引用 → 扫描/判定没跑，不能算通过
+
+
+def test_sky_catalog_parses(tmp_path):
+    apk = _asset_zip(tmp_path, {"assets/sky_base.json": _SKY_OK})
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_sky_catalog(zf)
+    assert ok is True, detail
+    assert "1 颗底图星" in detail
+
+
+def test_sky_catalog_missing_or_broken_fails(tmp_path):
+    no_file = _asset_zip(tmp_path, {"assets/other.json": b"{}"})
+    with zipfile.ZipFile(no_file) as zf:
+        ok, detail = m.check_sky_catalog(zf)
+    assert ok is False
+    assert "sky_base.json" in detail
+
+    broken = _asset_zip(tmp_path, {"assets/sky_base.json": b"{not json"})
+    with zipfile.ZipFile(broken) as zf:
+        ok, detail = m.check_sky_catalog(zf)
+    assert ok is False
+    assert "解析失败" in detail
+
+    empty = _asset_zip(tmp_path, {"assets/sky_base.json": b'{"stars":[]}'})
+    with zipfile.ZipFile(empty) as zf:
+        ok, detail = m.check_sky_catalog(zf)
+    assert ok is False
+    assert "内容不全" in detail
+
+
 def test_parse_badging_aapt2_form():
     info = m.parse_badging(_BADGING_AAPT2)
     assert info["package"] == "com.mbdsdr.spatial"
@@ -269,7 +365,17 @@ def test_run_check_missing_apk_is_fail(tmp_path):
 def test_main_incomplete_when_no_aapt2(tmp_path, monkeypatch):
     """只有 zip 判据、没有 badging：结论必须是 INCOMPLETE（退出码 2），不是 PASS。"""
     monkeypatch.setattr(m, "SPATIAL", _fake_sources(tmp_path, 1))
-    apk = _fake_zip(tmp_path, zipfile.ZIP_STORED, 1)
+    monkeypatch.setattr(m, "referenced_assets", lambda: {
+        "sky_base.json": {"open"},
+        "audio/night_wind.wav": {"openFd"},
+    })
+    apk = _asset_zip(
+        tmp_path,
+        {"assets/eq/part0.glb": b"glTF",
+         "assets/sky_base.json": _SKY_OK,
+         "assets/audio/night_wind.wav": b"RIFF"},
+        stored={"assets/eq/part0.glb", "assets/audio/night_wind.wav"},
+    )
     for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         monkeypatch.delenv(env, raising=False)
     hidden = tmp_path / "no-such-aapt2.exe"
