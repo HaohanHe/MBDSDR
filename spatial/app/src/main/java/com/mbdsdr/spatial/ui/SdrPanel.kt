@@ -215,6 +215,13 @@ fun SdrPanel(
     var audioText by remember { mutableStateOf<String?>(null) }
     var audioGeneration by remember { mutableStateOf(0L) }
     var audioMode by remember { mutableStateOf(DemodMode.NFM) }
+    // 链路预选解调：只在尚未收听时切，正在收听不偷偷换（会断掉已开的音频链）。
+    // 只在链路明确写了本机支持的解调时才动；SSTV/SSB/未知链路保持用户原选择。
+    LaunchedEffect(presetMode) {
+        val recommended = LinkModeHint.forMode(presetMode)?.recommended
+            ?: return@LaunchedEffect
+        if (!listening) audioMode = recommended
+    }
     // SSTV VIS：只认「这是哪种模式」的握手；只有 VIS 8（Robot 36）+ NFM 才接灰度图。
     var sstvText by remember { mutableStateOf<String?>(null) }
     val sstvHitRef = remember { AtomicReference<SstvVisDetector.Hit?>(null) }

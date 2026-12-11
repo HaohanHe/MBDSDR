@@ -1,5 +1,6 @@
 package com.mbdsdr.spatial
 
+import com.mbdsdr.spatial.dsp.DemodMode
 import com.mbdsdr.spatial.sdr.LinkModeHint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,7 +32,27 @@ class LinkModeHintTest {
         assertEquals("NFM 语音/数据", LinkModeHint.forMode("nfm")?.title)
         assertEquals("WFM 广播", LinkModeHint.forMode("wfm")?.title)
         assertEquals("AM", LinkModeHint.forMode("am")?.title)
-        assertTrue(LinkModeHint.forMode("usb")?.action.orEmpty().contains("载波偏移"))
+        // 头显只有 NFM/AM/WFM：SSB 链路必须说清「本机没有 SSB」，不能承诺做不到的事。
+        val usb = LinkModeHint.forMode("usb")?.action.orEmpty()
+        assertTrue(usb, usb.contains("没有 SSB 解调"))
+        assertTrue(usb, usb.contains("桌面解码"))
+        assertTrue(usb, !usb.contains("用 USB 收听"))
+        val lsb = LinkModeHint.forMode("lsb")?.action.orEmpty()
+        assertTrue(lsb, lsb.contains("没有 SSB 解调"))
+    }
+
+    @Test
+    fun recommendedDemodOnlyWhenTheHeadsetReallySupportsIt() {
+        assertEquals(DemodMode.NFM, LinkModeHint.forMode("nfm")?.recommended)
+        assertEquals(DemodMode.NFM, LinkModeHint.forMode("apt")?.recommended)
+        assertEquals(DemodMode.WFM, LinkModeHint.forMode("wfm")?.recommended)
+        assertEquals(DemodMode.AM, LinkModeHint.forMode("am")?.recommended)
+        // 不猜：目录只写 SSTV、没写调制；LRPT/SSB/未知本机都没有对应解调。
+        assertNull(LinkModeHint.forMode("sstv")?.recommended)
+        assertNull(LinkModeHint.forMode("lrpt")?.recommended)
+        assertNull(LinkModeHint.forMode("usb")?.recommended)
+        assertNull(LinkModeHint.forMode("lsb")?.recommended)
+        assertNull(LinkModeHint.forMode("dvb-s2")?.recommended)
     }
 
     @Test

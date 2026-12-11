@@ -3693,6 +3693,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ActionPaths.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:35 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/ActionPathsTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:35 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:57 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/LinkModeHint.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/LinkModeHintTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
