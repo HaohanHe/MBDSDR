@@ -62,11 +62,11 @@ def test_pass_comes_from_script_verdict_and_passes_the_apk_path(tmp_path):
         "    print('[FAIL] argv ' + repr(rest))\n"
         "    raise SystemExit(1)\n"
         "print('[ OK ] apk_exists  同路径')\n"
-        "print('结论：PASS（检查 14 项，未检查 0 项）')\n"
+        "print('结论：PASS（检查 15 项，未检查 0 项）')\n"
     ))
     status, reason, detail = mod.apk_release_verdict(apk, script=script)
     assert (status, reason) == ("PASS", "")
-    assert "14 项" in detail
+    assert "15 项" in detail
 
 
 def test_incomplete_is_skip_with_reason_not_pass(tmp_path):
@@ -87,7 +87,7 @@ def test_red_criteria_fail_with_the_failing_lines(tmp_path):
     mod = _load()
     script = _fake_script(tmp_path, "fake_fail.py", (
         "print('[FAIL] permissions  ['com.picovr.permission.HAND_TRACKING']'\n"
-        "print('结论：FAIL（检查 14 项，未检查 0 项）')\n"
+        "print('结论：FAIL（检查 15 项，未检查 0 项）')\n"
         "raise SystemExit(1)\n"
     ))
     status, reason, detail = mod.apk_release_verdict(
