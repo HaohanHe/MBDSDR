@@ -3731,6 +3731,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境可追判据改为 LOS（缺 set_unix 才退回峰值），过峰值后不再凭空消失） | 2026-12-12 07:22 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 证据线/248c3a42（§6.1 补登记（LOS 判据用例）） | 2026-12-12 07:22 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境摘要时刻补 UTC 标记 Z（与手机同口径），缺失仍是 —） | 2026-12-12 07:36 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,poetics/LinkLine.kt}` | 证据线/248c3a42（HUD SDR 段按 AOS..LOS 区分「正在过境/下一条/刚落地平线」，倒计时改到 AOS） | 2026-12-12 07:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

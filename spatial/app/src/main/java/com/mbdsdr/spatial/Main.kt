@@ -4305,13 +4305,17 @@ private fun ImmersiveRoot(state: ObservationState) {
     }
     // 紧凑 HUD 的 SDR 段：在收报频率；闲置时报下一条真实过境与下行频点。
     LaunchedEffect(
-        state.sdrRuntime, gateway.nextPassName, gateway.nextPassPeakUnix,
-        gateway.nextPassDownlinkHz, gateway.passesStale, nowUnix / 60,
+        state.sdrRuntime, gateway.nextPassName, gateway.nextPassRiseUnix,
+        gateway.nextPassPeakUnix, gateway.nextPassTrack, gateway.nextPassDownlinkHz,
+        gateway.passesStale, nowUnix / 60,
     ) {
         readoutModel.sdrSegment = LinkLine.sdrSegment(
             running = state.sdrRuntime != null,
             centerMhzText = state.sdrRuntime?.let { SdrFormat.formatCenterMhz(it.centerHz) },
             passName = gateway.nextPassName,
+            passRiseUnix = gateway.nextPassRiseUnix,
+            // LOS 由轨迹末点给出：网关侧筛过境也用同一条轨迹，口径一致。
+            passLosUnix = gateway.nextPassTrack.lastOrNull()?.unix ?: 0L,
             passPeakUnix = gateway.nextPassPeakUnix,
             downlinkHz = gateway.nextPassDownlinkHz,
             nowUnix = nowUnix,
