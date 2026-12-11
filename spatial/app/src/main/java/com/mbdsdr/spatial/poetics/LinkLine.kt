@@ -35,13 +35,29 @@ object LinkLine {
     /**
      * 星象牌旁的过境下行提示。频点只来自过境目录；名称或频点缺失就返回 null，
      * 不写「随便试试某个频率」。
+     *
+     * 给了 AOS/LOS/现在时刻时，若正处过境窗口就标「正在过境」——同一个频点，
+     * 「现在能收」和「过一会儿能收」是两回事；缺少窗口信息时不猜，保持原样。
      */
-    fun passLink(name: String?, downlinkHz: Double?, stale: Boolean): String? {
+    fun passLink(
+        name: String?,
+        downlinkHz: Double?,
+        stale: Boolean,
+        passRiseUnix: Long = 0L,
+        passLosUnix: Long = 0L,
+        nowUnix: Long = 0L,
+    ): String? {
         val pass = name?.trim().takeUnless { it.isNullOrEmpty() } ?: return null
         val hz = downlinkHz?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        val inProgress = passRiseUnix > 0L && passLosUnix >= passRiseUnix &&
+            nowUnix > 0L && nowUnix in passRiseUnix..passLosUnix
+        val notes = listOfNotNull(
+            if (inProgress) "正在过境" else null,
+            if (stale) "上次结果" else null,
+        )
+        val suffix = if (notes.isEmpty()) "" else "（${notes.joinToString(" · ")}）"
         return "SDR：" + pass + " 下行 " +
-            String.format(Locale.US, "%.4f", hz / 1e6) + " MHz" +
-            if (stale) "（上次结果）" else ""
+            String.format(Locale.US, "%.4f", hz / 1e6) + " MHz" + suffix
     }
 
     /**

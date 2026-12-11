@@ -68,6 +68,37 @@ class LinkLineTest {
     }
 
     @Test
+    fun passLinkMarksInProgressOnlyInsideTheWindow() {
+        // 窗口内：同一频点此刻就能收，必须写出来。
+        assertEquals(
+            "SDR：ISS 下行 145.8000 MHz（正在过境）",
+            LinkLine.passLink(
+                "ISS", 145_800_000.0, false,
+                passRiseUnix = 900L, passLosUnix = 1_300L, nowUnix = 1_000L,
+            ),
+        )
+        assertEquals(
+            "SDR：ISS 下行 145.8000 MHz（正在过境 · 上次结果）",
+            LinkLine.passLink(
+                "ISS", 145_800_000.0, true,
+                passRiseUnix = 900L, passLosUnix = 1_300L, nowUnix = 1_000L,
+            ),
+        )
+        // 窗口外或窗口未知：不标「正在过境」（不猜）。
+        assertEquals(
+            "SDR：ISS 下行 145.8000 MHz",
+            LinkLine.passLink(
+                "ISS", 145_800_000.0, false,
+                passRiseUnix = 1_500L, passLosUnix = 1_900L, nowUnix = 1_000L,
+            ),
+        )
+        assertEquals(
+            "SDR：ISS 下行 145.8000 MHz",
+            LinkLine.passLink("ISS", 145_800_000.0, false),
+        )
+    }
+
+    @Test
     fun sdrSegmentShowsRunningOrNextRealPass() {
         // 在收：只报频率，细节留给 SDR 面板。
         assertEquals(

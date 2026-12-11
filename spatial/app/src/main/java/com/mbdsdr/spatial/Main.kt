@@ -4446,11 +4446,18 @@ private fun ImmersiveRoot(state: ObservationState) {
     // 星象牌：牌面正文 + 常驻水印 + 两个入口；放在视右侧，不挡正前方星空。
     val tarotPanelSize = panelSize(460.dp, 360.dp)
     // 牌面旁边带一条真实的过境下行：频点只来自过境目录，查不到就不写（spec §8.4）。
+    // 正处过境窗口时标「正在过境」——同一频点，「现在能收」与「过会儿能收」不同。
     val tarotLinkHint = remember(
         gateway.nextPassName, gateway.nextPassDownlinkHz, gateway.passesStale,
+        gateway.nextPassRiseUnix, gateway.nextPassTrack, nowUnix / 60,
     ) {
         LinkLine.passLink(
-            gateway.nextPassName, gateway.nextPassDownlinkHz, gateway.passesStale,
+            gateway.nextPassName,
+            gateway.nextPassDownlinkHz,
+            gateway.passesStale,
+            passRiseUnix = gateway.nextPassRiseUnix,
+            passLosUnix = gateway.nextPassTrack.lastOrNull()?.unix ?: 0L,
+            nowUnix = nowUnix,
         )
     }
     // 「指给旁边的人看」名牌沿用 point2 的紧凑尺寸，与上面两块各自独立。
