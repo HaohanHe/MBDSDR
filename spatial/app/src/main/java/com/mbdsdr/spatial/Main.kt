@@ -1691,11 +1691,24 @@ private fun WorkbenchObservePage(
                 )
             } else {
                 // 刷新失败仍留着旧列表时，这一行必须改口：旧过境不是「最新 TLE」。
-                Text(
-                    text = PassActions.listCaption(state.gatewaySnapshot.passesStale),
-                    style = UiType.Caption,
-                    color = UiTokens.TextSecondary,
-                )
+                // 陈旧不能是死胡同：就地给「重试刷新」，不把用户赶回网关页找按钮。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = PassActions.listCaption(state.gatewaySnapshot.passesStale),
+                        style = UiType.Caption,
+                        color = UiTokens.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.gatewaySnapshot.passesStale) {
+                        ActionChip(
+                            text = "重试刷新",
+                            onClick = { state.gateway.refreshPasses() },
+                        )
+                    }
+                }
                 val clockFmt = DateTimeFormatter.ofPattern("HH:mm")
                     .withZone(java.time.ZoneId.systemDefault())
                 for (pass in upcoming) {
