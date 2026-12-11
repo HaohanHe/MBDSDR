@@ -249,32 +249,39 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     }
   }
 
-  /// 解析 /passes 的第一条记录；缺字段/类型不符返回 null（不猜过境）。
+  /// 解析 `/passes` 里第一条**还没落地平线**的记录（容忍 60 s，与头显
+  /// `passTargets` 同口径）；已结束的过境跳过，缺字段/类型不符返回 null
+  /// （不猜过境，也不把刚结束的那条当成「下一过境」）。
   _NextPass? _parseNextPass() {
     final Object? rawList = _passes?['passes'];
     if (rawList is! List || rawList.isEmpty) return null;
-    final Object? rawFirst = rawList.first;
-    if (rawFirst is! Map) return null;
-    final Object? name = rawFirst['name'];
-    final Object? rise = rawFirst['rise_unix'];
-    final Object? set = rawFirst['set_unix'];
-    if (name is! String || rise is! num || set is! num) return null;
-    final Object? maxAlt = rawFirst['max_alt_deg'];
-    final Object? downlinkHz = rawFirst['downlink_hz'];
-    final Object? downlinkMode = rawFirst['downlink_mode'];
-    return _NextPass(
-      name: name,
-      riseUnix: rise.toDouble(),
-      setUnix: set.toDouble(),
-      maxAlt: maxAlt is num ? maxAlt.toDouble() : null,
-      downlinkHz: downlinkHz is num && downlinkHz.isFinite &&
-              downlinkHz >= 1e5 && downlinkHz <= 1e11
-          ? downlinkHz.toDouble()
-          : null,
-      downlinkMode: downlinkMode is String && downlinkMode.trim().isNotEmpty
-          ? downlinkMode.trim()
-          : null,
-    );
+    final double now =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    for (final Object? entry in rawList) {
+      if (entry is! Map) continue;
+      final Object? name = entry['name'];
+      final Object? rise = entry['rise_unix'];
+      final Object? set = entry['set_unix'];
+      if (name is! String || rise is! num || set is! num) continue;
+      if (set.toDouble() < now - 60.0) continue;
+      final Object? maxAlt = entry['max_alt_deg'];
+      final Object? downlinkHz = entry['downlink_hz'];
+      final Object? downlinkMode = entry['downlink_mode'];
+      return _NextPass(
+        name: name,
+        riseUnix: rise.toDouble(),
+        setUnix: set.toDouble(),
+        maxAlt: maxAlt is num ? maxAlt.toDouble() : null,
+        downlinkHz: downlinkHz is num && downlinkHz.isFinite &&
+                downlinkHz >= 1e5 && downlinkHz <= 1e11
+            ? downlinkHz.toDouble()
+            : null,
+        downlinkMode: downlinkMode is String && downlinkMode.trim().isNotEmpty
+            ? downlinkMode.trim()
+            : null,
+      );
+    }
+    return null;
   }
 
   /// 提醒正文：分钟数 + 目录下行频点/模式（缺测不拼）。
@@ -399,7 +406,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       return '$prefix: ${l10n.remoteSkyNoPasses}';
     }
     final _NextPass? pass = _parseNextPass();
-    if (pass == null) return '$prefix: ${l10n.remoteSkyPassesUnknown}';
+    if (pass == null) {
+      // 列表里有过境但都已落地平线：不能说「无过境数据」（数据在，只是过期），
+      // 也不能把刚结束的那条当「下一过境」。
+      return '$prefix: ${l10n.remoteSkyPassesAllEnded}';
+    }
     final DateTime riseLocal = DateTime.fromMillisecondsSinceEpoch(
       (pass.riseUnix * 1000).round(),
       isUtc: true,

@@ -37,6 +37,7 @@
   "remoteSkyPassMaxAlt": "最大 {alt}°",
   "remoteSkyNoPasses": "今後 24 時間にパスなし",
   "remoteSkyPassesUnknown": "パスデータなし",
+  "remoteSkyPassesAllEnded": "表示されたパスはすべて終了（更新待ち）",
 
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",

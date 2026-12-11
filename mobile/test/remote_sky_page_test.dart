@@ -353,6 +353,66 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('ended first pass is skipped instead of mocked as next',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 2,
+      'passes': <Map<String, dynamic>>[
+        // 已落地平线 5 分钟：不能再当「下一过境」。
+        <String, dynamic>{
+          'name': 'ALREADY GONE',
+          'rise_unix': nowSec - 900,
+          'set_unix': nowSec - 300,
+          'max_alt_deg': 30.0,
+        },
+        <String, dynamic>{
+          'name': 'REAL NEXT',
+          'rise_unix': nowSec + 600,
+          'set_unix': nowSec + 900,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下一过境: REAL NEXT'), findsOneWidget);
+    expect(find.textContaining('ALREADY GONE'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('all passes ended says so instead of no-data', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'GONE',
+          'rise_unix': nowSec - 900,
+          'set_unix': nowSec - 300,
+          'max_alt_deg': 30.0,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    // 数据在、只是过期：不能说「无过境数据」，也不能装作还有下一过境。
+    expect(find.text('下一过境: 列出的过境都已结束（等刷新）'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('network failure keeps last sky and labels it offline',
       (tester) async {
     final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());

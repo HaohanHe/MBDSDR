@@ -37,6 +37,7 @@
   "remoteSkyPassMaxAlt": "max {alt}°",
   "remoteSkyNoPasses": "No pass in the next 24 h",
   "remoteSkyPassesUnknown": "Pass data unavailable",
+  "remoteSkyPassesAllEnded": "All listed passes have ended (waiting for refresh)",
 
   "statusConnected": "rtl_tcp connected",
   "statusConnecting": "Connecting…",

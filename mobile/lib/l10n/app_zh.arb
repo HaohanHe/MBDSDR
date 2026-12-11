@@ -96,6 +96,7 @@
   },
   "remoteSkyNoPasses": "未来 24 小时无过境",
   "remoteSkyPassesUnknown": "无过境数据",
+  "remoteSkyPassesAllEnded": "列出的过境都已结束（等刷新）",
 
   "statusConnected": "rtl_tcp 已连接",
   "statusConnecting": "连接中…",
