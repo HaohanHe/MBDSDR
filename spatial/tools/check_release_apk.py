@@ -131,6 +131,63 @@ def check_glb_stored(zf: zipfile.ZipFile) -> tuple[bool, str]:
     return True, f"{len(entries)} 个 .glb 全部原样存储"
 
 
+#: 清单里声明的组件标签；activity-alias 不引入新类，要的是 targetActivity。
+_COMPONENT_TAGS = ("activity", "activity-alias", "service", "receiver", "provider")
+
+
+def manifest_component_classes(xmltree: str, package: str) -> list[str]:
+    """合并清单里由框架按**类名**加载的类（application/组件/alias 目标）。
+
+    这些名字写在二进制清单里，R8 看不到；一旦被洗掉或改名，装上去就是
+    点开即崩——而 `assembleRelease` 照样成功。框架类（android./androidx.）
+    不在本包 dex 里，剔除。
+    """
+    lines = [ln.rstrip() for ln in xmltree.splitlines() if ln.strip()]
+    found: list[str] = []
+    for i, ln in enumerate(lines):
+        head = ln.strip()
+        if not head.startswith("E: "):
+            continue
+        tag = head[3:].split(" ", 1)[0].strip()
+        if tag != "application" and tag not in _COMPONENT_TAGS:
+            continue
+        window = "\n".join([ln] + _children(lines, i))
+        attr = "targetActivity" if tag == "activity-alias" else "name"
+        m = re.search(rf'(?:^|:){attr}\(0x[0-9a-f]+\)="([^"]+)"', window, re.M)
+        if not m:
+            continue
+        name = m.group(1)
+        if name.startswith("."):
+            name = package + name
+        elif "." not in name:
+            name = f"{package}.{name}"
+        if name.startswith(("android.", "androidx.")):
+            continue
+        if name not in found:
+            found.append(name)
+    return found
+
+
+def check_dex_components(zf: zipfile.ZipFile, classes: list[str]) -> tuple[bool, str]:
+    """清单声明的类必须能在 dex 字符串表里按原名找到。
+
+    dex 的字符串表含类描述符 `Lcom/x/Y;`；R8 洗掉或改名后这个名字就消失。
+    清单是二进制 XML，不参与 dex 字符串池，所以这里不会自我印证。
+    """
+    if not classes:
+        return False, "清单里没有解析到任何组件类（清单或解析异常）"
+    dex = [zf.read(i.filename) for i in zf.infolist()
+           if re.fullmatch(r"classes\d*\.dex", i.filename)]
+    if not dex:
+        return False, "APK 内没有 classes*.dex"
+    missing = [c for c in classes
+               if not any(("L" + c.replace(".", "/") + ";").encode() in blob
+                          for blob in dex)]
+    if missing:
+        return False, f"清单声明的类在 dex 里找不到（R8 可能洗掉/未打包）：{missing}"
+    return True, f"{len(classes)} 个清单组件类都在 dex 里"
+
+
 def read_spatial_bom() -> str:
     toml = SPATIAL / "gradle/libs.versions.toml"
     try:
@@ -207,6 +264,10 @@ def run_check(apk: Path, aapt2: Path | None) -> dict:
     if tree is not None and tree.returncode == 0:
         ok, name = check_launcher(tree.stdout)
         add("launcher", ok, name or "合并清单里没有 MAIN+LAUNCHER 入口")
+        classes = manifest_component_classes(tree.stdout, info["package"] or PACKAGE)
+        with zipfile.ZipFile(apk) as zf:
+            ok, detail = check_dex_components(zf, classes)
+        add("dex_components", ok, detail)
     elif tree is not None:
         skipped.append(f"launcher（aapt2 xmltree 退出 {tree.returncode}）")
 

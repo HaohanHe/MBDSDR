@@ -69,7 +69,9 @@ python spatial/tools/check_release_apk.py --apk <路径> --json
 判据是「装得上、点了能开」这件事本身：包名 `com.mbdsdr.spatial`、版本号与
 `gradle/libs.versions.toml` 的 `spatialBom` 一致、minSdk 34 / targetSdk 35、
 权限恰好 `INTERNET/HAND_TRACKING/SPATIAL_ANCHOR`、`arm64-v8a`、设备模型 `.glb`
-全部未压缩且数量与源码一致、合并清单里存在 MAIN+LAUNCHER 启动别名。
+全部未压缩且数量与源码一致、合并清单里存在 MAIN+LAUNCHER 启动别名，
+以及**合并清单声明的 component 类都还在 dex 里**（R8 看不到二进制清单里的
+类名；入口类被洗掉/改名时 `assembleRelease` 照样成功，装上去点开即崩）。
 退出码 `0` 全通过 / `1` 有判据失败 / `2` 有判据没跑到（缺 aapt2、缺 APK），
 **`2` 不是通过**。这些都不会让 `assembleRelease` 失败，却会让「装到头显」
 这一步出问题，所以单独钉死；根仓 `release_check.py` 看不到这个独立 Gradle

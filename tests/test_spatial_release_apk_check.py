@@ -92,6 +92,83 @@ _XMLTREE_NO_LAUNCHER = """\
             A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.mbdsdr.spatial.LaunchActivity"
 """
 
+#: 清单组件类解析：application 用 name，alias 用 targetActivity，相对名补包名。
+_XMLTREE_COMPONENTS = """\
+  E: manifest (line=2)
+    A: package="com.mbdsdr.spatial" (Raw: "com.mbdsdr.spatial")
+      E: application (line=23)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)=".SpatialApplication" (Raw: ".SpatialApplication")
+          E: activity (line=34)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)=".ImmersiveActivity" (Raw: ".ImmersiveActivity")
+          E: activity-alias (line=67)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)=".SkyDemoLauncher" (Raw: ".SkyDemoLauncher")
+            A: http://schemas.android.com/apk/res/android:targetActivity(0x01010202)=".ImmersiveActivity" (Raw: ".ImmersiveActivity")
+          E: provider (line=110)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.pico.spatial.ui.design.SpatialUIProvider" (Raw: "com.pico.spatial.ui.design.SpatialUIProvider")
+          E: service (line=140)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.work.impl.background.systemjob.SystemJobService" (Raw: "androidx.work.impl.background.systemjob.SystemJobService")
+"""
+
+
+def test_manifest_component_classes_resolve_and_drop_framework():
+    classes = m.manifest_component_classes(_XMLTREE_COMPONENTS, "com.mbdsdr.spatial")
+    assert classes == [
+        "com.mbdsdr.spatial.SpatialApplication",
+        "com.mbdsdr.spatial.ImmersiveActivity",
+        "com.pico.spatial.ui.design.SpatialUIProvider",
+    ], classes
+
+
+def _dex_zip(tmp_path, names: list[str], dex: bytes | None = None):
+    """造一个带 classes.dex（字符串表等价物）的假 APK。"""
+    apk = tmp_path / "dex.apk"
+    if dex is None:
+        dex = b"Dex\n" + b"".join(b"L" + n.replace(".", "/").encode() + b";\0"
+                                  for n in names)
+    with zipfile.ZipFile(apk, "w") as zf:
+        zf.writestr("classes.dex", dex)
+    return apk
+
+
+def test_dex_components_all_present_passes(tmp_path):
+    names = ["com.mbdsdr.spatial.SpatialApplication",
+             "com.pico.spatial.ui.design.SpatialUIProvider"]
+    apk = _dex_zip(tmp_path, names)
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_dex_components(zf, names)
+    assert ok is True, detail
+    assert "2 个" in detail
+
+
+def test_dex_components_missing_class_fails(tmp_path):
+    """R8 洗掉/改名后类描述符消失——这是「装上去点开即崩」的形态。"""
+    apk = _dex_zip(tmp_path, ["com.mbdsdr.spatial.SpatialApplication"])
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_dex_components(
+            zf, ["com.mbdsdr.spatial.SpatialApplication",
+                 "com.mbdsdr.spatial.ImmersiveActivity"])
+    assert ok is False
+    assert "ImmersiveActivity" in detail
+
+
+def test_dex_components_without_dex_fails(tmp_path):
+    apk = tmp_path / "nodex.apk"
+    with zipfile.ZipFile(apk, "w") as zf:
+        zf.writestr("AndroidManifest.xml", b"\0")
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_dex_components(zf, ["com.mbdsdr.spatial.SpatialApplication"])
+    assert ok is False
+    assert "classes" in detail
+
+
+def test_dex_components_empty_class_list_fails(tmp_path):
+    """解析不到组件类不能当通过——那说明清单解析这两步已经坏了。"""
+    apk = _dex_zip(tmp_path, ["com.mbdsdr.spatial.SpatialApplication"])
+    with zipfile.ZipFile(apk) as zf:
+        ok, detail = m.check_dex_components(zf, [])
+    assert ok is False
+    assert "组件类" in detail
+
 
 def test_parse_badging_aapt2_form():
     info = m.parse_badging(_BADGING_AAPT2)
