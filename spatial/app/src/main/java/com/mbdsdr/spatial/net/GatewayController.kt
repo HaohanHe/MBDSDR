@@ -1883,19 +1883,34 @@ class GatewayController(
                 if (current.busy) current.copy(busy = false) else current
             }
         } ?: return
-        val (summary, targets, first) = parsed
-        commitIfCurrent(request) {
+        val (summary, targets) = parsed
+        commitIfCurrent(request) { current ->
+            // 刷新不得把「当前选中过境」重置回第一条：用户可能正用它跟多普勒。
+            // 同名同升起时刻还在新列表里就继续选中它；它真的消失了才退回第一条，
+            // 并在手动刷新时说明换了哪一条。
+            val previousName = current.nextPassName
+            val previousRise = current.nextPassRiseUnix
+            val keep = if (previousName.isBlank()) -1 else targets.indexOfFirst {
+                it.name == previousName && it.riseUnix == previousRise
+            }
+            val index = if (keep >= 0) keep else 0
+            val droppedNote = when {
+                keep > 0 -> "过境已更新（仍选中 $previousName）"
+                keep < 0 && previousName.isNotBlank() && targets.isNotEmpty() ->
+                    "过境已更新（原来选中的 $previousName 不在新列表里，改选第一条）"
+                else -> "过境已更新"
+            }
             withPassChoice(
-                it.copy(
+                current.copy(
                     busy = false,
                     passesText = summary,
                     passesUpdatedUnix = nowUnix,
                     passesStale = false,
                     passChoices = targets,
-                    status = if (silent) it.status else "过境已更新",
+                    status = if (silent) current.status else droppedNote,
                 ),
-                first,
-                index = 0,
+                targets.getOrNull(index),
+                index = index,
             )
         }
     }

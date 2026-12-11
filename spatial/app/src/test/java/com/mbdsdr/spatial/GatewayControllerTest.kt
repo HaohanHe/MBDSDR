@@ -631,6 +631,48 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun refreshKeepsSelectedPassAndFallsBackOnlyWhenItDisappears() {
+        val withBoth = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
+            {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
+             "max_alt_deg":50.0,"downlink_hz":145800000.0,"downlink_mode":"nfm",
+             "track":[{"unix":2000,"az":30.0,"el":10.0}]},
+            {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0}]}"""
+        val withoutB = """{"schema":"mbdsdr.sat-passes/1","count":1,"passes":[
+            {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0}]}"""
+        var payload = withBoth
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertTrue(c.selectPass(c.state.passChoices.first { it.name == "B" }))
+        assertEquals(1, c.state.passChoiceIndex)
+
+        // 刷新不能把「当前选中过境」重置回第一条——用户可能正用它跟多普勒。
+        c.refreshPasses()
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+        assertEquals(145_800_000.0, c.state.nextPassDownlinkHz ?: 0.0, 1e-9)
+        assertTrue(c.state.status, c.state.status.contains("仍选中 B"))
+
+        // 这条过境真的从新列表里消失：才退回第一条，并说明原来那条不在。
+        payload = withoutB
+        c.refreshPasses()
+        assertEquals("A", c.state.nextPassName)
+        assertEquals(0, c.state.passChoiceIndex)
+        assertNull(c.state.nextPassDownlinkHz)
+        assertTrue(c.state.status, c.state.status.contains("不在新列表里"))
+    }
+
+    @Test
     fun refreshPanoramaStoresSummaryAndBearer() {
         val fake = FakeGateway { call ->
             when (call.path) {
