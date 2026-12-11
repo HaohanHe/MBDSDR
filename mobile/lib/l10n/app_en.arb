@@ -257,6 +257,7 @@
     }
   },
   "settingsGatewayStationSourceGnss": "GNSS fix",
+  "settingsGatewayStationSourceGnssNoFix": "GNSS, no fix",
   "settingsGatewayStationSourceManual": "Manual",
   "settingsGatewayStationSourceUnknown": "Source unknown",
   "settingsGatewayReason": "Reason {reason}",

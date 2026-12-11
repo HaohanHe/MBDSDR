@@ -370,7 +370,12 @@ String formatDeviceGatewayStatusSummary(
         '${(station['lon_deg'] as num).toStringAsFixed(2)}';
     // 与头显同一严格三态：只有网关明确说 gnss 才写「GNSS 定位」，
     // 手填/缺字段一律按来源未知，绝不把坐标读成定位结果。
+    // `source_kind=gnss` 只说明坐标曾经来自 GNSS；此刻有没有定位看 gnss.fix，
+    // 已知丢 fix 时必须降级——坐标是上一次解留下的。
+    final Object? gnssBlock = data['gnss'];
+    final Object? gnssFix = gnssBlock is Map ? gnssBlock['fix'] : null;
     final String source = switch (station['source_kind']) {
+      'gnss' when gnssFix == false => l10n.settingsGatewayStationSourceGnssNoFix,
       'gnss' => l10n.settingsGatewayStationSourceGnss,
       'manual' => l10n.settingsGatewayStationSourceManual,
       _ => l10n.settingsGatewayStationSourceUnknown,

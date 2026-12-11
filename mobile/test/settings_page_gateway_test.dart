@@ -472,6 +472,33 @@ void main() {
     expect(summarize('manual', 'zh'), isNot(contains('GNSS 定位')));
   });
 
+  test('站址来源 gnss 但丢 fix 时降级为「GNSS 未定位」', () {
+    String summarize(Object? fix, String locale) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'station': <String, dynamic>{
+          'lat_deg': 45.0,
+          'lon_deg': 120.0,
+          'source_kind': 'gnss',
+        },
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          if (fix != null) 'fix': fix,
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(Locale(locale)),
+    );
+
+    // 坐标是上一次定位留下的：不能继续读成「GNSS 定位」。
+    expect(summarize(false, 'zh'), contains('45.00, 120.00 · GNSS 未定位'));
+    expect(summarize(true, 'zh'), contains('45.00, 120.00 · GNSS 定位'));
+    // 没报告 fix 时不额外加字，也不猜成已定位。
+    expect(summarize(null, 'zh'), contains('45.00, 120.00 · GNSS 定位'));
+    expect(summarize(false, 'en'), contains('GNSS, no fix'));
+    expect(summarize(false, 'ja'), contains('GNSS 未測位'));
+  });
+
   testWidgets('手动读取返回 401 时清凭据并显示鉴权失效', (tester) async {
     tester.view.physicalSize = const Size(420, 5200);
     tester.view.devicePixelRatio = 1.0;
