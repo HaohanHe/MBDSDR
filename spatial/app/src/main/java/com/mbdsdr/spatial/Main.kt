@@ -2349,7 +2349,11 @@ class SpatialApplication : Application() {
             if (appState.store.load(loaded.json)) {
                 appState.bundle = appState.store.bundle
                 appState.taskSourceLabel = BuiltinReplayArchive.SOURCE_LABEL
-                appState.error = null
+                // 音频没准备好时档案仍可用（频谱/时间轴都在），但要说出来：
+                // 半截 wav 被当可用文件时播放器只会静默无声，用户无从判断。
+                appState.error = loaded.audioFailure?.let {
+                    "内置回放音频不可用（$it）；频谱与时间轴仍可查看"
+                }
             } else {
                 appState.error = appState.store.lastError
             }
