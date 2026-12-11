@@ -193,6 +193,7 @@ import com.mbdsdr.spatial.poetics.LinkLine
 import com.mbdsdr.spatial.poetics.Tarot
 import com.mbdsdr.spatial.poetics.TarotReading
 import com.mbdsdr.spatial.sdr.LinkModeHint
+import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
@@ -4196,6 +4197,21 @@ private fun ImmersiveRoot(state: ObservationState) {
     LaunchedEffect(state.sdrRuntime) {
         readoutModel.sdrLine = SdrRuntimeFormat.line(state.sdrRuntime)
     }
+    // 紧凑 HUD 的 SDR 段：在收报频率；闲置时报下一条真实过境与下行频点。
+    LaunchedEffect(
+        state.sdrRuntime, gateway.nextPassName, gateway.nextPassPeakUnix,
+        gateway.nextPassDownlinkHz, gateway.passesStale, nowUnix / 60,
+    ) {
+        readoutModel.sdrSegment = LinkLine.sdrSegment(
+            running = state.sdrRuntime != null,
+            centerMhzText = state.sdrRuntime?.let { SdrFormat.formatCenterMhz(it.centerHz) },
+            passName = gateway.nextPassName,
+            passPeakUnix = gateway.nextPassPeakUnix,
+            downlinkHz = gateway.nextPassDownlinkHz,
+            nowUnix = nowUnix,
+            stale = gateway.passesStale,
+        )
+    }
     // 链路常驻（SDR/GNSS 时刻都插着）：已配对读桌面硬件段，未配对说明为什么读不到。
     LaunchedEffect(gateway.paired, gateway.hardwareText, gateway.statusStale, gateway.status) {
         readoutModel.linkLine = LinkLine.text(
@@ -5179,6 +5195,8 @@ private class ImmersiveReadoutModel {
     var lat by mutableStateOf(0.0)
     var lon by mutableStateOf(0.0)
     var sdrLine by mutableStateOf("SDR：状态读取中…")
+    /** 紧凑 HUD 的 SDR 段：在收报频率，闲置报下一条过境；由 LinkLine 统一措辞。 */
+    var sdrSegment by mutableStateOf("闲置")
     var baseReady by mutableStateOf(false)
     var aimLabel by mutableStateOf("")
     var lock by mutableStateOf<ImmersiveLock?>(null)
@@ -5558,7 +5576,7 @@ private fun ImmersiveHeadReadout(
             // 进工作台查看，避免把 HUD 写成一行调试日志。
             text = model.siteName + "   ·   月 " + Math.round(moonAlt) + "° / " +
                 Math.round(moonPhase.illumination * 100) + "%   ·   " +
-                model.sdrLine.removePrefix("SDR："),
+                model.sdrSegment,
             style = UiType.Body,
             color = UiTokens.TextSecondary,
             maxLines = 1,

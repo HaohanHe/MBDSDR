@@ -66,4 +66,51 @@ class LinkLineTest {
         assertNull(LinkLine.passLink("  ", 145_800_000.0, false))
         assertNull(LinkLine.passLink("ISS", Double.NaN, false))
     }
+
+    @Test
+    fun sdrSegmentShowsRunningOrNextRealPass() {
+        // 在收：只报频率，细节留给 SDR 面板。
+        assertEquals(
+            "接收中 145.800 MHz",
+            LinkLine.sdrSegment(
+                running = true, centerMhzText = "145.800 MHz", passName = "ISS",
+                passPeakUnix = 0L, downlinkHz = null, nowUnix = 1_000L, stale = false),
+        )
+        // 闲置 + 下一条过境：报倒计时与实际下行频点（来自过境目录）。
+        assertEquals(
+            "闲置 · 下一条过境 ISS 12 分钟后 · 145.8000 MHz",
+            LinkLine.sdrSegment(
+                running = false, centerMhzText = null, passName = "ISS",
+                passPeakUnix = 1_000L + 12 * 60, downlinkHz = 145_800_000.0,
+                nowUnix = 1_000L, stale = false),
+        )
+        assertEquals(
+            "闲置 · 下一条过境 ISS 12 分钟后 · 145.8000 MHz（上次结果）",
+            LinkLine.sdrSegment(
+                running = false, centerMhzText = null, passName = "ISS",
+                passPeakUnix = 1_000L + 12 * 60, downlinkHz = 145_800_000.0,
+                nowUnix = 1_000L, stale = true),
+        )
+        // 已过峰值：如实说，不写「即将」。
+        assertEquals(
+            "闲置 · 下一条过境 ISS 已过峰值",
+            LinkLine.sdrSegment(
+                running = false, centerMhzText = null, passName = "ISS",
+                passPeakUnix = 500L, downlinkHz = 145_800_000.0,
+                nowUnix = 1_000L, stale = false),
+        )
+        // 没有过境数据：只写闲置，不编「即将过境」。
+        assertEquals(
+            "闲置",
+            LinkLine.sdrSegment(
+                running = false, centerMhzText = null, passName = "",
+                passPeakUnix = 0L, downlinkHz = null, nowUnix = 1_000L, stale = false),
+        )
+        assertEquals(
+            "闲置",
+            LinkLine.sdrSegment(
+                running = false, centerMhzText = null, passName = "ISS",
+                passPeakUnix = 0L, downlinkHz = null, nowUnix = 1_000L, stale = false),
+        )
+    }
 }

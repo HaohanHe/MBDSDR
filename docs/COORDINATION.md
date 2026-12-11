@@ -3667,6 +3667,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 证据线/248c3a42（站址来源映射：gnss/manual，preview/None→none） | 2026-12-12 01:18 | 本笔 |
 | `tests/test_device_gateway_sensors.py` | 证据线/248c3a42（source_kind 三态与归一化（GNSS/模拟站）） | 2026-12-12 01:18 | 本笔 |
 | `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（来源提供者注入 + 不冒充 GNSS） | 2026-12-12 01:18 | 本笔 |
+| `docs/hardcoded-parameters.md` | 证据线/248c3a42（main_window 行号 +14 后重定位 dbfs 引用） | 2026-12-12 01:28 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（main_window 行号 +14 后重定位采样率提示（4 处）） | 2026-12-12 01:28 | 本笔 |
+| `docs/PRD.md` | 证据线/248c3a42（main_window 行号 +14 后重定位 0 Hz 引用） | 2026-12-12 01:28 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（main_window 行号 +14 后重定位 _on_device_unplugged） | 2026-12-12 01:28 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

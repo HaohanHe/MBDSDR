@@ -43,4 +43,44 @@ object LinkLine {
             String.format(Locale.US, "%.4f", hz / 1e6) + " MHz" +
             if (stale) "（上次结果）" else ""
     }
+
+    /**
+     * 紧凑 HUD 的 SDR 段（拼在站址/月色那一行末尾）。
+     *
+     * - 在收：报频率，不重复面板里已有的细节；
+     * - 闲置且有下一条过境：报「几分钟后 + 下行频点」——这是此刻真正可做的事；
+     * - 闲置且没有过境数据：只写「闲置」，不编一个「即将过境」。
+     *
+     * 时间只用调用方给的本机分钟桶，不在这里读时钟。
+     */
+    fun sdrSegment(
+        running: Boolean,
+        centerMhzText: String?,
+        passName: String?,
+        passPeakUnix: Long,
+        downlinkHz: Double?,
+        nowUnix: Long,
+        stale: Boolean,
+    ): String {
+        if (running) {
+            val mhz = centerMhzText?.trim().takeUnless { it.isNullOrEmpty() }
+            return if (mhz == null) "接收中" else "接收中 $mhz"
+        }
+        val pass = passName?.trim().takeUnless { it.isNullOrEmpty() } ?: return "闲置"
+        if (passPeakUnix <= 0L || nowUnix <= 0L) return "闲置"
+        val minutes = (passPeakUnix - nowUnix) / 60
+        val base = when {
+            minutes < 0L -> "闲置 · 下一条过境 $pass 已过峰值"
+            minutes == 0L -> "闲置 · 下一条过境 $pass 就在此刻"
+            else -> "闲置 · 下一条过境 $pass $minutes 分钟后"
+        }
+        val hz = downlinkHz?.takeIf { it.isFinite() && it > 0.0 }
+        // 过峰值后不再报频点：那条频率属于已经过去的机会，留着容易被当成「现在能收」。
+        val freq = if (minutes >= 0L) {
+            hz?.let { " · " + String.format(Locale.US, "%.4f", it / 1e6) + " MHz" }.orEmpty()
+        } else {
+            ""
+        }
+        return base + freq + if (stale) "（上次结果）" else ""
+    }
 }
