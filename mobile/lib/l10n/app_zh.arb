@@ -348,6 +348,19 @@
       "alt": {"type": "String"}
     }
   },
+  "settingsGatewayPassesTleMinutes": "TLE 距今 {minutes} 分钟",
+  "@settingsGatewayPassesTleMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesTleHours": "TLE 距今 {hours} 小时",
+  "@settingsGatewayPassesTleHours": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesTleFuture": "TLE 历元在未来（本机/网关时钟可疑）",
   "settingsGatewaySpectrum": "读取频谱快照",
   "settingsGatewaySpectrumModeSnapshot": "只读·非实时",
   "settingsGatewaySpectrumModeRealtime": "实时",

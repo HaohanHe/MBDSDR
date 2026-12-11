@@ -507,8 +507,21 @@ String _statusNumber(Object? raw, {int digits = 0}) {
   return digits == 0 ? raw.toInt().toString() : raw.toStringAsFixed(digits);
 }
 
-String _statusReason(Map<Object?, Object?> raw) {
-  for (final Object? value in <Object?>[
+/// 过境 TLE 龄：只转述网关给的 `tle_age_hours`（返回条目里最旧一条 TLE 历元
+/// 距今多久）。null = 老网关没给或不是有限数——不编年龄；负数是历元在未来，
+/// 属时钟可疑，照实说而不是夹成 0。
+String? formatTleAge(Object? raw, AppLocalizations l10n) {
+  if (raw is! num || !raw.isFinite) return null;
+  final double hours = raw.toDouble();
+  if (hours < 0) return l10n.settingsGatewayPassesTleFuture;
+  final int minutes = (hours * 60).round();
+  if (minutes < 60) {
+    return l10n.settingsGatewayPassesTleMinutes('$minutes');
+  }
+  return l10n.settingsGatewayPassesTleHours(hours.toStringAsFixed(1));
+}
+
+String _statusReason(Map<Object?, Object?> raw) {  for (final Object? value in <Object?>[
     raw['last_read_reason'],
     raw['reason'],
   ]) {

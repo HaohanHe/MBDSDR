@@ -3722,6 +3722,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,net/GatewayController.kt,ui/PassActions.kt}` | 证据线/248c3a42（解析并展示 TLE 龄：列表抬头「TLE 距今 X」替代笼统的「最新 TLE」） | 2026-12-12 06:53 | 本笔 |
 | `tests/test_device_gateway.py` | 证据线/248c3a42（钉住历元字段与「解析不出就 null」） | 2026-12-12 06:53 | 本笔 |
 | `spatial/README.md` | 证据线/248c3a42（补 /passes 的 TLE 龄字段与「今晚」抬头口径） | 2026-12-12 06:56 | 本笔 |
+| `mobile/lib/{pages/settings_page.dart,services/device_gateway_status_controller.dart}` | 证据线/248c3a42（过境摘要追加 TLE 龄（formatTleAge），老网关不给就不写） | 2026-12-12 07:00 | 本笔 |
+| `mobile/lib/l10n/app_{zh,en,ja}.arb` | 证据线/248c3a42（补 TLE 龄三语文案（分钟/小时/历元在未来）） | 2026-12-12 07:00 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（钉住 TLE 龄三态与摘要追加） | 2026-12-12 07:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

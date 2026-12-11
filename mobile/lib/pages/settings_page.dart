@@ -733,6 +733,9 @@ class _SettingsPageState extends State<SettingsPage> {
           final int count = countRaw is num ? countRaw.toInt() : passes.length;
           text = l10n.settingsGatewayPassesSummary('$count', items.join('，'));
         }
+        // TLE 龄：知道就说知道，老网关没给（null）就不写，绝不编一个年龄。
+        final String? ageText = formatTleAge(data['tle_age_hours'], l10n);
+        if (ageText != null) text = '$text · $ageText';
         return text;
       },
       commit: (String text) => setState(() => _gwPassesText = text),

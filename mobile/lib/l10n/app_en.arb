@@ -289,6 +289,9 @@
       "alt": {"type": "String"}
     }
   },
+  "settingsGatewayPassesTleMinutes": "TLE {minutes} min old",
+  "settingsGatewayPassesTleHours": "TLE {hours} h old",
+  "settingsGatewayPassesTleFuture": "TLE epoch is in the future (check clocks)",
   "settingsGatewaySpectrum": "Read spectrum snapshot",
   "settingsGatewaySpectrumModeSnapshot": "read-only, not live",
   "settingsGatewaySpectrumModeRealtime": "live",

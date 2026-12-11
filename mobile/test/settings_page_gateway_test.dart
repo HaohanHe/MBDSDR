@@ -137,7 +137,7 @@ class _FakeGateway {
       '"noise_floor_db":-70.0,"age_s":0.4,"stale":false}';
 
   static const String _passesJson =
-      '{"schema":"mbdsdr.sat-passes/1","count":2,"passes":['
+      '{"schema":"mbdsdr.sat-passes/1","count":2,"tle_age_hours":2.5,"passes":['
       '{"name":"NOAA 19","rise_utc":"2026-11-24T12:34:00Z",'
       '"set_utc":"2026-11-24T12:45:00Z","max_alt_deg":48.2,"duration_s":660},'
       '{"name":"ISS","rise_utc":"2026-11-24T13:02:00Z",'
@@ -227,6 +227,27 @@ Finder _fieldByLabel(String label) =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('TLE 龄文案', () {
+    final AppLocalizations zh = lookupAppLocalizations(const Locale('zh'));
+
+    test('老网关没给 / 类型不对 / 非有限值 都不写年龄', () {
+      expect(formatTleAge(null, zh), isNull);
+      expect(formatTleAge('2.5', zh), isNull);
+      expect(formatTleAge(double.nan, zh), isNull);
+    });
+
+    test('不足一小时按分钟，满一小时按小时', () {
+      expect(formatTleAge(0.5, zh), 'TLE 距今 30 分钟');
+      expect(formatTleAge(0.999, zh), 'TLE 距今 1.0 小时');
+      expect(formatTleAge(2.44, zh), 'TLE 距今 2.4 小时');
+    });
+
+    test('负龄不夹成 0，明说历元在未来', () {
+      expect(formatTleAge(-0.5, zh), contains('在未来'));
+      expect(formatTleAge(-0.5, zh), isNot(contains('距今')));
+    });
+  });
 
   test('状态客户端拒绝缺少信封字段的半截回执', () async {
     final DeviceGatewayClient client = DeviceGatewayClient(
@@ -998,7 +1019,10 @@ void main() {
       '/passes',
     ]);
     expect(
-      find.text('过境（2 次）：NOAA 19 12:34Z 峰值 48°，ISS 13:02Z 峰值 23°'),
+      find.text(
+        '过境（2 次）：NOAA 19 12:34Z 峰值 48°，ISS 13:02Z 峰值 23° · '
+        'TLE 距今 2.5 小时',
+      ),
       findsOneWidget,
     );
 
