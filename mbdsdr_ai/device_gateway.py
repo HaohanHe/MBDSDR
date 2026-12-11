@@ -57,7 +57,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from urllib.parse import parse_qs, urlparse
 
 from .headset_command import (
@@ -2112,18 +2112,33 @@ def build_serial_gnss_runtime(port: str, baudrate: int = 9600) -> Dict[str, Any]
     }
 
 
+def _resolve_site_source(source: Union[str, Callable[[], str]]) -> str:
+    """把「常量或现读提供者」收敛成严格三态。
+
+    提供者抛错一律按 ``none``：读不到来源时宁可让客户端写「来源未知」，
+    也不能把没证明的来源说成 GNSS。
+    """
+    if callable(source):
+        try:
+            return _normalize_site_source_kind(source())
+        except Exception:  # noqa: BLE001 - 来源读取失败必须可见但不得冒充
+            return "none"
+    return _normalize_site_source_kind(source)
+
+
 def build_station_panorama_provider(
         station_provider: Callable[[], Tuple[Optional[float], Optional[float],
                                              Optional[float]]],
         *, allow_live: bool = False,
         site_note: str = "设备网关（权威端）",
-        site_source: str = "none",
+        site_source: Union[str, Callable[[], str]] = "none",
 ) -> Callable[[], Dict[str, Any]]:
     """每次调用都重新取站址：桌面换站/GNSS fix 后立刻反映到 `/panorama`。
 
     ``station_provider`` 返回 ``(lat, lon, alt_m)``；缺经纬度即抛错（500 带原因），
     不拿示例站或上一次的坐标顶替。``site_source`` 是严格三态
-    （gnss/manual/none），由调用方按站址真实来源给出；缺省 none。
+    （gnss/manual/none），可以是常量，也可以是**每次现读的提供者**——桌面
+    运行中换站址来源（GNSS/手填）时，来源标签不能停在网关启动那一刻。
     """
 
     def provider() -> Dict[str, Any]:
@@ -2133,7 +2148,7 @@ def build_station_panorama_provider(
                 "权威端未配置站址：先设置观测位置（GNSS/手填）后再取全景")
         return _panorama_now(
             la, lo, alt, allow_live, site_note=site_note,
-            site_source=site_source)
+            site_source=_resolve_site_source(site_source))
 
     return provider
 
@@ -2355,7 +2370,7 @@ def build_desktop_status_provider(
                                              Optional[float]]],
         *, sdr_status_provider: Optional[Callable[[], Dict[str, Any]]] = None,
         runtime_sources_provider: Optional[Callable[[], Dict[str, Any]]] = None,
-        site_source: str = "none",
+        site_source: Union[str, Callable[[], str]] = "none",
 ) -> Callable[[], Dict[str, Any]]:
     """`/status`：站址 + SDR/GNSS 实时状态 + 缺项。
 
@@ -2364,8 +2379,9 @@ def build_desktop_status_provider(
     ``dongle_probed``——``connected`` 才是连接事实。GNSS 只投影端口、定位、
     卫星/HDOP、天线与更新时间，绝不把经纬度/海拔带进状态信封。
 
-    ``site_source`` 与 ``/panorama`` 同一严格三态（gnss/manual/none），写进
-    ``station.source_kind``：手机端只有拿到它才能不把手填站址读成 GNSS 定位。
+    ``site_source`` 与 ``/panorama`` 同一严格三态（gnss/manual/none），
+    写进 ``station.source_kind``；可传常量或每次现读的提供者——桌面运行中
+    换来源时，手机端不能还在看启动那一刻的标签。
     """
 
     def provider() -> Dict[str, Any]:
@@ -2384,7 +2400,7 @@ def build_desktop_status_provider(
                 "lat_deg": float(lat),
                 "lon_deg": float(lon),
                 "alt_m": None if alt is None else float(alt),
-                "source_kind": _normalize_site_source_kind(site_source),
+                "source_kind": _resolve_site_source(site_source),
             }
 
         configured_sdr = None

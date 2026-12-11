@@ -151,6 +151,30 @@ def test_status_station_source_kind_is_strict_three_state():
     assert "station" in missing["missing"]
 
 
+def test_site_source_provider_is_reread_on_every_request():
+    """运行中切换站址来源必须立刻反映，不能停在网关启动那一刻。"""
+    station = lambda: (43.78684, 126.62899, 214.1)  # noqa: E731
+    kind = {"value": "manual"}
+
+    panorama = build_station_panorama_provider(
+        station, site_source=lambda: kind["value"])
+    assert panorama()["site"]["source_kind"] == "manual"
+    kind["value"] = "gnss"
+    assert panorama()["site"]["source_kind"] == "gnss"
+
+    status = build_desktop_status_provider(station, site_source=lambda: kind["value"])
+    assert status()["station"]["source_kind"] == "gnss"
+    kind["value"] = "config"          # 不认识的值 → none，不冒充
+    assert status()["station"]["source_kind"] == "none"
+    assert panorama()["site"]["source_kind"] == "none"
+
+    def boom():
+        raise RuntimeError("读不到来源")
+
+    assert build_desktop_status_provider(
+        station, site_source=boom)()["station"]["source_kind"] == "none"
+
+
 def test_panorama_snapshot_uses_real_site_and_marks_missing_weather():
     data = gateway_module._panorama_now(
         43.78684, 126.62899, 214.1, False, site_note="GNSS COM3",

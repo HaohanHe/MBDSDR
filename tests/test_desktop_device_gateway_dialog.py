@@ -1008,6 +1008,42 @@ def test_status_endpoint_from_dialog(qapp):
         dlg.close()
 
 
+def test_station_source_kind_follows_runtime_changes(qapp):
+    """运行中换站址来源（GNSS/手填）：/panorama 与 /status 都要跟着变。"""
+    import json
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    kind = {"value": "manual"}
+    dlg = DeviceGatewayDialog(
+        _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
+        station_source_kind_provider=lambda: kind["value"])
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        paired = gw.registry.pair("111111", "手机", "handheld")
+        headers = {"Authorization": "Bearer " + paired["token"]}
+
+        status, raw, _ = gw.dispatch("GET", "/panorama", b"", headers)
+        assert status == 200, raw
+        assert json.loads(raw)["site"]["source_kind"] == "manual"
+
+        kind["value"] = "gnss"
+        status, raw, _ = gw.dispatch("GET", "/panorama", b"", headers)
+        assert status == 200, raw
+        assert json.loads(raw)["site"]["source_kind"] == "gnss"
+
+        status, raw, _ = gw.dispatch("GET", "/status", b"", headers)
+        assert status == 200, raw
+        assert json.loads(raw)["station"]["source_kind"] == "gnss"
+
+        kind["value"] = "preview"        # 示例站：客户端必须读成「来源未知」
+        status, raw, _ = gw.dispatch("GET", "/status", b"", headers)
+        assert json.loads(raw)["station"]["source_kind"] == "none"
+    finally:
+        dlg.close()
+
+
 def test_spectrum_endpoint_from_dialog(qapp):
     """/spectrum 只转桌面当前帧：没帧 503，有帧给只读快照。"""
     import json

@@ -349,13 +349,15 @@ class DeviceGatewayDialog(QDialog):
             self._station_provider,
             allow_live=self.allow_live_check.isChecked(),
             site_note="桌面权威端",
-            site_source=self._station_source_kind())
+            # 传提供者而不是启动时的快照：运行中换站址来源（GNSS/手填）时，
+            # `/panorama` 与 `/status` 的来源标签必须跟着变，不能停在启动那一刻。
+            site_source=self._station_source_kind)
         passes_provider = self._build_passes_provider()
         status_provider = build_desktop_status_provider(
             self._safe_station,
             sdr_status_provider=self._sdr_status_for_status,
             runtime_sources_provider=self._runtime_sources_provider,
-            site_source=self._station_source_kind())
+            site_source=self._station_source_kind)
         spectrum_provider = (None if self._spectrum_frame_provider is None
                              else build_desktop_spectrum_provider(
                                  self._spectrum_frame_provider))

@@ -3696,6 +3696,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/LinkModeHint.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/LinkModeHintTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `tests/test_device_gateway_sensors.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

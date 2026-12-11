@@ -496,6 +496,8 @@ desktop/` 无命中），所以真实策略是**断了就放弃**：自动重试
 - `station.source_kind` 与 `/panorama` 的 `site.source_kind` 同一严格三态（`gnss`/`manual`/`none`）：
   CLI 的 `--gnss-port` 发 `gnss`、显式 `--lat/--lon` 发 `manual`、只读配置文件与读取失败发 `none`；
   老网关（无该字段）在客户端按 `none` 处理——手机端据此不把手填站址读成 GNSS 定位。
+  桌面传的是**每次现读的提供者**：运行中把来源从手填换成 GNSS（或反过来），
+  `/panorama` 与 `/status` 下一次请求就跟着变，不需要重启网关；提供者抛错按 `none`。
 - 无实时快照、快照读取失败或形状错误时，`sdr/gnss` 为 `null`，`missing` 明确列出 `sdr.live`/`gnss` 或具体错误；不得回退成 `connected=true`。
 
 真实硬件探针 `D:/mbdsdr/output/realtime_gateway_status_1126.json` 验证：启动后 SDR/GNSS 在线且 GNSS 有 fix；模拟 SDR 掉线后排定重连并恢复；恢复前后 `/status` 均 HTTP 200、`missing=[]`，GNSS 状态不含坐标。Android 15 模拟器装机 `D:/mbdsdr/output/mobile_realtime_status_acceptance_1126.json` 进一步验证：配对后自动刷新，暂停网关监听后旧摘要标“未联网·上次结果”，恢复后自动清除 stale 且无需重新配对。探针与截图未记录 token 或真实坐标。
