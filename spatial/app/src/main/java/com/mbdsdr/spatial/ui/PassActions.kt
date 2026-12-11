@@ -89,6 +89,18 @@ object PassActions {
     /** 「听这条」是否可用：只有真的有下行频点才给入口。 */
     fun canListen(pass: PassTarget): Boolean = presetMhz(pass) != null
 
+    /**
+     * 「今晚」列表上方那行说明。
+     *
+     * 刷新失败但留着旧列表时，**不能**再写「最新 TLE」——那份过境可能已经是
+     * 几小时前的；与 HUD 链路行的「（上次结果）」同一口径。
+     */
+    fun listCaption(stale: Boolean): String = if (stale) {
+        "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
+    } else {
+        "本地时间 · 最新 TLE"
+    }
+
     private fun formatDeg(value: Double): String =
         String.format(Locale.US, "%.0f", value)
 }

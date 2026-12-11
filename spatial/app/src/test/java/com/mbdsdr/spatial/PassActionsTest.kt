@@ -100,4 +100,23 @@ class PassActionsTest {
         assertEquals(0.0, PassActions.normalizeAz(360.0)!!, 1e-6)
         assertNull(PassActions.normalizeAz(Double.NaN))
     }
+
+    @Test
+    fun listCaptionSaysLatestOnlyWhenRefreshed() {
+        val fresh = PassActions.listCaption(stale = false)
+        assertEquals("本地时间 · 最新 TLE", fresh)
+        assertFalse("新鲜结果不该写「上次结果」", fresh.contains("上次"))
+    }
+
+    @Test
+    fun listCaptionStopsClaimingLatestWhenStale() {
+        val stale = PassActions.listCaption(stale = true)
+        assertTrue(stale, stale.contains("上次结果"))
+        assertTrue("要点明刷新失败", stale.contains("刷新失败"))
+        assertTrue("要明说不「最新」", stale.contains("不是最新 TLE"))
+        assertTrue(
+            "不能以「最新」开头，那等于照旧宣称最新",
+            !stale.startsWith("本地时间 · 最新"),
+        )
+    }
 }

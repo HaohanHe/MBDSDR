@@ -1690,8 +1690,9 @@ private fun WorkbenchObservePage(
                     UiTokens.TextTertiary,
                 )
             } else {
+                // 刷新失败仍留着旧列表时，这一行必须改口：旧过境不是「最新 TLE」。
                 Text(
-                    text = "本地时间 · 最新 TLE",
+                    text = PassActions.listCaption(state.gatewaySnapshot.passesStale),
                     style = UiType.Caption,
                     color = UiTokens.TextSecondary,
                 )
