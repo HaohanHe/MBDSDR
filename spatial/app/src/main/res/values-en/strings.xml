@@ -12,7 +12,7 @@
     <string name="hud_angular">True angular size: Sun %1$s · Moon %2$s%3$s</string>
     <string name="hud_angular_planets"> · Planets %1$s</string>
     <string name="hud_angular_note">Planets are usually under one pixel; the marker is a minimum dot plus glow, not a size exaggeration.</string>
-    <string name="hud_site_example">Example site 0,0: not your location; bearings are not your window.\nLoad an observation bundle or pair the desktop authority.</string>
+    <string name="hud_site_example">%1$s: not your location; bearings are not your window.\nLoad an observation bundle or pair the desktop authority.</string>
     <string name="hud_aim">Aim (%1$s) az %2$d° / alt %3$d° → %4$s</string>
     <string name="hud_aim_hand">Hand</string>
     <string name="hud_aim_hud">HUD</string>

@@ -4215,7 +4215,9 @@ private fun ImmersiveRoot(state: ObservationState) {
             }
             if (bundleSite?.latDeg == null && gwSite == null) {
                 Text(
-                    text = stringResource(R.string.hud_site_example),
+                    // 站址可以在 HUD 里循环切换示例 A/B/C；文案必须跟着实际用的那个走，
+                    // 不能写死 0,0——否则用户切到示例站点 A 后读到的是假的站名。
+                    text = stringResource(R.string.hud_site_example, siteName),
                     style = UiType.Body,
                     color = UiTokens.Honest,
                 )

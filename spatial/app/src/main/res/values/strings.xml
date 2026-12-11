@@ -16,7 +16,7 @@
     <string name="hud_angular">真实角径：太阳 %1$s · 月亮 %2$s%3$s</string>
     <string name="hud_angular_planets"> · 行星 %1$s</string>
     <string name="hud_angular_note">行星常小到不足一像素；画的是最小标记点+光晕，不是角径放大。</string>
-    <string name="hud_site_example">示例站址 0,0：不是你所在地，方位不代表你家窗外。\n请在工作台加载观测包或配对权威端。</string>
+    <string name="hud_site_example">%1$s：不是你所在地，方位不代表你家窗外。\n请在工作台加载观测包或配对权威端。</string>
     <string name="hud_aim">瞄准（%1$s） az %2$d° / alt %3$d° → %4$s</string>
     <string name="hud_aim_hand">手部</string>
     <string name="hud_aim_hud">HUD</string>

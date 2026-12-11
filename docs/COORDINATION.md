@@ -3633,6 +3633,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 证据线/248c3a42（构建章节登记 release 安装面校验命令与退出码口径） | 2026-12-11 20:20 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SpectrumReader.kt` | 证据线/248c3a42（拼帧预算 10s→15s：容得下 12s 最坏续租，避免把健康会话按拼帧超时停掉） | 2026-12-11 20:43 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SpectrumReaderTest.kt` | 证据线/248c3a42（机制用例显式传预算 + 默认预算 11s/16s 两侧回归） | 2026-12-11 20:43 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（沉浸 HUD 的站址示例文案传实际站址名，不写死 0,0） | 2026-12-11 20:57 | 本笔 |
+| `spatial/app/src/main/res/values/strings.xml` | 证据线/248c3a42（hud_site_example 改为 %1 占位符） | 2026-12-11 20:57 | 本笔 |
+| `spatial/app/src/main/res/values-en/strings.xml` | 证据线/248c3a42（英文 hud_site_example 同步占位符） | 2026-12-11 20:57 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
