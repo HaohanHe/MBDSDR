@@ -3728,6 +3728,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（/passes 的 count 改为截断前总数、returned 为带回条数（此前 count 恒等于 returned）） | 2026-12-12 07:15 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境摘要：count 大于列出条数时加省略号） | 2026-12-12 07:15 | 本笔 |
 | `mobile/lib/pages/settings_page.dart` | 证据线/248c3a42（过境摘要：总次数大于列出条数时加省略号） | 2026-12-12 07:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境可追判据改为 LOS（缺 set_unix 才退回峰值），过峰值后不再凭空消失） | 2026-12-12 07:22 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 证据线/248c3a42（§6.1 补登记（LOS 判据用例）） | 2026-12-12 07:22 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

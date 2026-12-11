@@ -895,10 +895,14 @@ object GatewayFormat {
                 ?.takeIf { it.isNotBlank() } ?: continue
             val rise = num(p, "rise_unix")?.toLong() ?: continue
             val peak = num(p, "peak_unix")?.toLong() ?: rise
+            // 是否「还能追」按 LOS（落地平线）判定，不是按峰值：过峰值后卫星
+            // 往往还在地平线上几分钟，按峰值砍会让跟到一半的过境在 HUD/SDR
+            // 里凭空消失。老回执没有 set_unix 时才退回峰值，保留原先的保守口径。
+            val los = num(p, "set_unix")?.toLong() ?: peak
             val riseAz = num(p, "rise_az_deg") ?: continue
             val maxAlt = num(p, "max_alt_deg") ?: continue
             if (!riseAz.isFinite() || !maxAlt.isFinite()) continue
-            if (peak < nowUnix - 60L) continue
+            if (los < nowUnix - 60L) continue
             val downlink = num(p, "downlink_hz")
             val mode = p.get("downlink_mode")?.takeIf { it.isJsonPrimitive }
                 ?.asString?.trim().orEmpty()
