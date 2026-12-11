@@ -1601,6 +1601,14 @@ private fun WorkbenchObservePage(
     val selected = state.selectedStar
     val info = selected?.name?.let { BaseSky.namedInfo[it] }
     val upcoming = state.gatewaySnapshot.passChoices.take(3)
+    // 点「对准」后就在原地给回执：天球在另一个窗口，背后的 passNote 看不到。
+    var aimNote by remember { mutableStateOf<String?>(null) }
+    // 过境列表变了（刷新/换下一条）就把上一条的回执收掉，避免张冠李戴。
+    LaunchedEffect(
+        upcoming.size,
+        upcoming.firstOrNull()?.name,
+        upcoming.firstOrNull()?.riseUnix,
+    ) { aimNote = null }
     // 窗口是 960×560：单列内容只占左边四成，右边整块空着，看起来像没做完。
     // 改成左「当前目标」右「今晚」两栏，窗口宽度才被用起来；两栏各自可滚，
     // 第三条过境也不会被静默裁掉。
@@ -1712,8 +1720,14 @@ private fun WorkbenchObservePage(
                         // 收听只预填频点与链路，开收仍要人在射电页确认。
                         ActionChip(text = "对准", onClick = {
                             val now = System.currentTimeMillis() / 1000L
-                            PassActions.aimRequest(pass, now)?.let {
-                                state.passAimRequest = it
+                            val request = PassActions.aimRequest(pass, now)
+                            if (request == null) {
+                                aimNote = "${pass.name} 已经结束，不能对准；等下一次过境。"
+                            } else {
+                                state.passAimRequest = request
+                                aimNote = "已对准 ${request.name}：方位 " +
+                                    "${Math.round(request.azDeg)}° / 高度 " +
+                                    "${Math.round(request.altDeg)}°（回星空看环标）"
                             }
                         })
                         val mhz = PassActions.presetMhz(pass)
@@ -1721,11 +1735,15 @@ private fun WorkbenchObservePage(
                             ActionChip(text = "收听", onClick = {
                                 state.sdrPresetMhz = mhz
                                 state.sdrPresetMode = PassActions.presetMode(pass)
+                                aimNote = "已把 ${pass.name} 的下行 " +
+                                    String.format(java.util.Locale.US, "%.4f", mhz) +
+                                    " MHz 预填到射电页；开收仍要你点一下。"
                                 onOpenRadio()
                             })
                         }
                     }
                 }
+                aimNote?.let { NoticeLine(it, UiTokens.TextSecondary) }
             }
         }
     }
