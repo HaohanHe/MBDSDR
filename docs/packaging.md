@@ -292,8 +292,10 @@ stdio_sink           D:\mbdsdr\logs\mbdsdr_startup.log
 
 ### 5.3 发布前自检脚本（`scripts/release_check.py`）
 
-`python scripts/release_check.py` 按序执行 build → smoke → subtree → single →
-optional → qt → narrow → overlap → log；每步打印 `[PASS]/[FAIL]/[SKIP]` 与耗时，
+`python scripts/release_check.py` 按序执行 docs → claims → gen_reconcile →
+action_dup → guards → smoke → optional → qt → narrow → overlap → log；`--release`
+另加 `apk`（头显安装面 14 项）、build、subtree、single、signal。每步打印
+`[PASS]/[FAIL]/[SKIP]` 与耗时，
 **任一步 FAIL 立即停止**并打印该步「下一步该查什么」（`--keep-going` 仅用于出
 完整报告）。末行汇总 `PASS n / FAIL n / SKIP n`，FAIL 退出码 1、只测了一半
 （SKIP）退出码 2；**环境预检不通过退出码 3**（见下）。三态结果逐条写
@@ -307,6 +309,10 @@ optional → qt → narrow → overlap → log；每步打印 `[PASS]/[FAIL]/[SK
 
 - `no_gui`：真屏 windows 指纹拿不到（无桌面会话 / 加载不到平台插件）；
 - `not_run`：失败即停或 `--steps` 未选中，`detail` 注明「前序失败：<步骤>」；
+- `no_apk`：没有头显 release APK（`spatial/app/build/outputs/apk/release/`）；
+  先 `cd spatial && .\gradlew.bat :app:assembleRelease`——不拿上一次的包冒充本次结论；
+- `incomplete_apk`：头显 14 项判据没跑全（典型是缺 `aapt2`：设 `ANDROID_HOME`）
+  这与 `check_release_apk.py` 自己的 `INCOMPLETE` 同口径——未检查不算通过；
 - `no_device`：留给需要真硬件的步骤（当前闸门无此步骤）。
 
 `--workpath/--distpath` 与 `PYINSTALLER_CONFIG_DIR` 全在 D 盘，脚本对 C 盘产物

@@ -12,6 +12,10 @@
 * ``guards`` 步把「只在 docs/code-guards.md 登记、没有任何入口」的廉价机检统一
   接进来（无 Qt、不写盘、单项实测 < 15s；清单与不接入理由见 ``GUARD_CHECKS``），
   任一非 0 即 FAIL——闸门不接入口等于没有；
+* ``apk`` 步跑 ``spatial/tools/check_release_apk.py``，判头显 release APK 的
+  安装面（清单/权限/入口/资产 stored/星表/回放包，共 14 项）。它只进 ``--release``：
+  日常改桌面代码时没有头显包是常态。没有产物 ``SKIP(no_apk)``、缺 aapt2 等
+  判据没跑全 ``SKIP(incomplete_apk)``——SKIP 是「没验」，绝不当 PASS；
 * 所有产物（build/dist/config/日志 diff）只落 D 盘；落点若在 C 盘直接判 FAIL；
 * 缺件场景不是「看有没有弹窗」，而是**弹窗标题 + 正文逐字全匹配**
   （整棵子树缺失 / 只缺单文件 / 可选件缺失 三类各一份期望原文）；
@@ -26,6 +30,7 @@
   每个都有自己的实测上限（``SIZE_LIMITS``）；不另造第二套统计；
 * 结果三态 PASS/FAIL/SKIP 逐条落 ``.tmp/release_check/result.json``，
   SKIP 带原因码（``no_gui`` 真屏指纹拿不到、``not_run`` 失败即停后未执行、
+  ``no_apk`` 没有头显 release 产物、``incomplete_apk`` 头显判据没跑全、
   ``no_device`` 留给需要真硬件的步骤）；
 * 日志落点：启动日志本身不得落在任何 ``C:\\Users\\<user>`` 路径；快照已知
   用户目录，并只扫**产品日志的声明落点**（本地/漫游 AppData 的
@@ -40,7 +45,7 @@
     # 日常闸（11 步）：源码级判据 + 对最近一次产物的启动/缺件探针
     python scripts/release_check.py
 
-    # 发版前完整闸门（15 步）：另加 build / subtree / single / signal
+    # 发版前完整闸门（16 步）：另加 apk / build / subtree / single / signal
     python scripts/release_check.py --release
 
     # 临时只跑某几步
@@ -159,15 +164,17 @@ DEFAULT_WORK = os.path.join(TMP_ROOT, "pyi-build12")
 DEFAULT_DIAG_DIST = os.path.join(TMP_ROOT, "pyi-dist12-noarchive")
 DEFAULT_DIAG_WORK = os.path.join(TMP_ROOT, "pyi-build12-noarchive")
 
-ALL_STEPS = ("docs", "claims", "gen_reconcile", "action_dup", "guards", "build",
-             "smoke", "subtree", "single", "signal", "optional", "qt", "narrow",
-             "overlap", "log")
+ALL_STEPS = ("docs", "claims", "gen_reconcile", "action_dup", "guards", "apk",
+             "build", "smoke", "subtree", "single", "signal", "optional", "qt",
+             "narrow", "overlap", "log")
 
 #: 日常闸：去掉四个「产物步」——build 产主包，subtree 产 noarchive 诊断包并
 #: 删 _external，single/signal 复用同一诊断包删单文件/单目录。这四步的判据
 #: 只在真包上成立，且合计占整条命令 54%–66% 墙钟；日常改代码不需要每次重打包。
 #: 保留 smoke/optional/qt 是对**最近一次 release 产物**的探针：缺包会 FAIL，
 #: 不会用旧包冒充 HEAD 的打包结论（打包结论以 ``--release`` 为准）。
+#: ``apk``（头显安装面）也只进发版闸门：日常改桌面代码时没有头显包是常态，
+#: 把它挂进日常只会让 exit 2 变成噪声，反教会人跳过闸门。
 DAILY_STEPS = ("docs", "claims", "gen_reconcile", "action_dup", "guards", "smoke",
                "optional", "qt", "narrow", "overlap", "log")
 
@@ -269,6 +276,10 @@ FAIL_HINTS = {
               "GUARD_CHECKS 里删掉来变绿；若某个脚本长期红且属于待清库存，"
               "按 docs/code-guards.md 的登记写清「暂不接入 + 触发条件」，"
               "而不是让它常年红着挡住发版",
+    "apk": "单跑 `python spatial/tools/check_release_apk.py` 看哪条判据红："
+           "清单/权限类改 spatial/app/src/main/AndroidManifest.xml，"
+           "资产/glb 类看 app/src/main/assets 与 SDK 的 stored 要求，"
+           "入口类看合并清单里的 MAIN+LAUNCHER；缺 aapt2 会判 SKIP 而不是 PASS",
     "build": "查 PyInstaller 输出与 --workpath 下的 warn-MBDSDR.txt；"
              "对照 desktop/MBDSDR.spec 的 datas/hiddenimports",
     "smoke": "看启动日志 [smoke] 行的失败模块名；"
@@ -318,6 +329,52 @@ def _assert_on_d(path: str) -> None:
 
 def _exe_of(dist_dir: str) -> str:
     return os.path.join(dist_dir, "MBDSDR", EXE_NAME)
+
+
+#: 头显 release APK 与其安装面校验脚本（离线、只读产物，判据 14 项）。
+#: 根仓发版闸门以前只覆盖桌面 exe，头显 APK 的清单/资产/入口全靠人工记着跑
+#: `spatial/tools/check_release_apk.py`——登记了但没人跑，等于没有闸门。
+HEADLESS_APK = os.path.join(ROOT, "spatial", "app", "build", "outputs", "apk",
+                            "release", "app-release.apk")
+APK_CHECK_SCRIPT = os.path.join(ROOT, "spatial", "tools",
+                               "check_release_apk.py")
+
+
+def apk_release_verdict(apk: str | None = None, *, script: str | None = None,
+                        timeout: int = 300) -> tuple[str, str, str]:
+    """头显 APK 安装面判据 → ``(status, reason_code, detail)``。
+
+    - 没有产物：``SKIP/no_apk``——不拿上一次的包冒充本次结论；
+    - 脚本退出 2（缺 aapt2 等判据没跑全）：``SKIP/incomplete_apk``，
+      与脚本自己的「未检查不算通过」同一口径；
+    - 退出 1：FAIL 并带 ``[FAIL]`` 行；退出 0：PASS 并带结论行。
+
+    ``apk``/``script`` 可注入：测试用假脚本覆盖三种退出码，不必真打一个 APK。
+    """
+    target = apk or HEADLESS_APK
+    if not os.path.isfile(target):
+        return ("SKIP", "no_apk",
+                f"没有头显 release APK（{target}）：先 cd spatial 跑 "
+                f"gradlew :app:assembleRelease")
+    proc = subprocess.run(
+        [sys.executable, script or APK_CHECK_SCRIPT, "--apk", target],
+        cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    verdict = next((ln for ln in lines if ln.startswith("结论：")), "")
+    if proc.returncode == 0:
+        return "PASS", "", verdict or "安装面判据全过"
+    if proc.returncode == 2:
+        skips = [ln for ln in lines if ln.startswith("[SKIP]")]
+        return ("SKIP", "incomplete_apk",
+                (verdict or "有判据没跑到，不冒充通过")
+                + ("｜" + "；".join(skips[:3]) if skips else ""))
+    fails = [ln for ln in lines if ln.startswith("[FAIL]")]
+    detail = f"脚本退出 {proc.returncode}"
+    if verdict:
+        detail += "｜" + verdict
+    detail += "｜" + ("；".join(fails[:5]) if fails else "；".join(lines[-3:]))
+    return "FAIL", "", detail
 
 
 def _window_text(hwnd: int, maxlen: int = 65536) -> str:
@@ -1101,6 +1158,9 @@ def main() -> int:
     ap.add_argument("--diag-work-dir", default=DEFAULT_DIAG_WORK)
     ap.add_argument("--diff-against", default=None,
                     help="体积/文件数比对基准；默认自动取 .tmp 下上一次 pyi-distN")
+    ap.add_argument("--apk", default=None,
+                    help="头显 release APK 路径（默认 spatial/app/build/outputs/"
+                         "apk/release/app-release.apk；apk 步判 SKIP 不等于通过）")
     ap.add_argument("--skip-user-scan", action="store_true",
                     help="跳过产品日志落点扫描（只保留已知落点快照）")
     ap.add_argument("--full-scan", action="store_true",
@@ -1368,6 +1428,14 @@ def main() -> int:
             return False, "红：" + "、".join(bad) + "｜" + detail
         return True, detail
 
+    def do_apk() -> tuple[str, str, str]:
+        """头显 release APK 安装面（14 项判据，离线只读产物）。
+
+        没有产物就 SKIP(no_apk)——不拿上一次的包冒充本次结论；缺 aapt2 等
+        「判据没跑全」由脚本自己退出 2，这里同样转成 SKIP(incomplete_apk)。
+        """
+        return apk_release_verdict(args.apk)
+
     def do_build() -> tuple[bool, str]:
         exe = _build(args.dist_dir, args.work_dir, noarchive=False)
         payload = _payload_dir(args.dist_dir)
@@ -1543,6 +1611,7 @@ def main() -> int:
         ("gen_reconcile", do_gen_reconcile),
         ("action_dup", do_action_dup),
         ("guards", do_guards),
+        ("apk", do_apk),
         ("build", do_build),
         ("smoke", do_smoke),
         ("subtree", do_subtree),
