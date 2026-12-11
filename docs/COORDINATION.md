@@ -3655,6 +3655,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/FolkloreTest.kt` | 证据线/248c3a42（黄经↔节气已知点/越界不猜/标注常驻/禁词（6 例）） | 2026-12-12 00:05 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/gatewaycontroller.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：云量百分比与 weatherLine 共用校验） | 2026-12-12 00:07 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/gatewaysitetest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：cloudPercent 正反用例） | 2026-12-12 00:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gesture/HandGeometry.kt` | 证据线/248c3a42（手部几何阈值唯一出处：捏合/指出/捧合/掌心法线（左右手镜像）） | 2026-12-12 00:13 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/HandGeometryTest.kt` | 证据线/248c3a42（几何阈值/左右手镜像/退化输入（7 例）） | 2026-12-12 00:13 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

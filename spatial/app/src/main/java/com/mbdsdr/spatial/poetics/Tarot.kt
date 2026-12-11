@@ -84,8 +84,22 @@ object Tarot {
      * 读一张牌：CRC32 决定起始牌位，从该位环形扫描，取第一张目标此刻可见的牌。
      * 扫完一圈都不可见时仍返回起始牌，但如实标记 [TarotReading.targetVisible] 为 false。
      */
-    fun read(fp: SkyFingerprint): TarotReading {
-        val start = startIndex(fingerprintKey(fp))
+    fun read(fp: SkyFingerprint): TarotReading = scan(fp, startIndex(fingerprintKey(fp)))
+
+    /**
+     * 下一张牌：从 [afterId] 的后一张开始按同一规则环形扫描。
+     *
+     * 挥手「下一张牌」用它；仍然只落在可见目标上，扫完一圈没有可见目标时
+     * 停在后一张牌并如实说「此刻指不到」——不为了「下一张」去编一个目标。
+     */
+    fun next(fp: SkyFingerprint, afterId: Int): TarotReading {
+        val size = deck.size
+        val start = ((afterId + 1) % size + size) % size
+        return scan(fp, start)
+    }
+
+    /** 从 [start] 位开始环形扫描第一张可见牌；全不可见时返回起始牌并标 false。 */
+    private fun scan(fp: SkyFingerprint, start: Int): TarotReading {
         val size = deck.size
         for (step in 0 until size) {
             val card = deck[(start + step) % size]

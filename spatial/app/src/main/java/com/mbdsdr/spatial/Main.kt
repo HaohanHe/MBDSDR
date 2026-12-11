@@ -41,6 +41,15 @@ import com.mbdsdr.spatial.sky.SkyOrientation
 import com.mbdsdr.spatial.sky.StageYaw
 import com.mbdsdr.spatial.equipment.EquipmentLayout
 import com.mbdsdr.spatial.equipment.EquipmentSceneHolder
+import com.mbdsdr.spatial.gesture.Gesture
+import com.mbdsdr.spatial.gesture.GestureRecognizer
+import com.mbdsdr.spatial.gesture.HandGeometry
+import com.mbdsdr.spatial.gesture.HandPoints
+import com.mbdsdr.spatial.gesture.HandSample
+import com.mbdsdr.spatial.gesture.Vec3
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPose
+import kotlinx.coroutines.channels.Channel
 import com.mbdsdr.spatial.sky.SkySphereHolder
 import com.mbdsdr.spatial.sky.SolarSystem
 import com.mbdsdr.spatial.anchor.ObservationStation
@@ -2769,6 +2778,11 @@ private fun ImmersiveRoot(state: ObservationState) {
         if (!handGranted) handPermissionLauncher.launch(handPermission)
     }
     val handProvider = remember { HandTrackingProvider() }
+    // 手势识别（M7.3b）：几何判定在 HandGeometry，抗抖动在 GestureRecognizer；
+    // 采样在传感器回调里做，事件送进单飞队列，由 Compose 侧统一派发动作。
+    val gestureRecognizer = remember { GestureRecognizer() }
+    val gestureEvents = remember { Channel<Gesture>(Channel.UNLIMITED) }
+    var gestureStatus by remember { mutableStateOf("手势：等待手部") }
     // 授权状态变化时重建监听：未授权只报状态，不启动 provider。
     DisposableEffect(handProvider, handGranted) {
         var handRunning = false
@@ -2780,6 +2794,33 @@ private fun ImmersiveRoot(state: ObservationState) {
                 val leftAim = data.leftAim?.takeIf { it.isReady }
                 val aim = rightAim ?: leftAim
                 val pointingHand = if (rightAim != null) PointingHand.RIGHT else PointingHand.LEFT
+                // 同一帧的真实关节位置同时喂给手势识别；缺失就喂一帧「手不在视野」，
+                // 让丢失宽限按时间推进，而不是被回调频率决定。
+                val rightPoints = data.right?.let { handPointsOf(it) }
+                val leftPoints = data.left?.let { handPointsOf(it) }
+                val active = rightPoints ?: leftPoints
+                val sampleMs = android.os.SystemClock.elapsedRealtime()
+                if (active == null) {
+                    gestureRecognizer.onSample(
+                        HandSample(sampleMs, null, null, null, false, false, false, false),
+                    )?.let { gestureEvents.trySend(it.gesture) }
+                } else {
+                    val sample = HandSample(
+                        tMs = sampleMs,
+                        indexTip = active.indexTip,
+                        thumbTip = active.thumbTip,
+                        palm = active.palm,
+                        pointing = HandGeometry.pointing(active),
+                        pinchingRaw = HandGeometry.pinching(active),
+                        palmFacingCamera = HandGeometry.palmFacingCamera(
+                            active, GESTURE_CAMERA_STAGE, isLeftHand = rightPoints == null,
+                        ),
+                        bothPalmsClose = HandGeometry.palmsClose(
+                            leftPoints?.palm, rightPoints?.palm,
+                        ),
+                    )
+                    gestureRecognizer.onSample(sample)?.let { gestureEvents.trySend(it.gesture) }
+                }
                 // DataProvider 的位姿在 Stage 坐标系；必须转到天球所在的 SpatialView 坐标后再反解。
                 // 根实体未就绪时 aimDirection 返回 null，视为「暂不可用」，不沿用上一帧方向。
                 val dir = aim?.let { holder.aimDirection(it.aimPose.rotation) }
@@ -3005,6 +3046,8 @@ private fun ImmersiveRoot(state: ObservationState) {
     var introElapsed by remember { mutableStateOf(0) }
     // 民俗层默认关闭；开启后 HUD 常驻标注，见 spec §8.5。
     var folkloreOn by remember { mutableStateOf(FolkloreStore.load(context)) }
+    // 浪漫模式（双手捧合）：只收起控制台与开场文案，不隐藏读数——隐藏了就没有退出入口。
+    var romanticMode by remember { mutableStateOf(false) }
     // 「只听」的唯一事实源在进程级：独立频谱窗口也能退出，避免两个窗口各记一份。
     val sdrOnly = state.sdrOnly
     var headAnchorEntity by remember { mutableStateOf<Entity?>(null) }
@@ -3624,6 +3667,63 @@ private fun ImmersiveRoot(state: ObservationState) {
             "已转向 $target（$pos）；4° 内没有命名星，未锁定。"
         }
     }
+
+    // 手势派发：传感器回调只把事件送进队列，动作统一在 Compose 侧执行，
+    // 保证所有状态修改都发生在组合作用域里（与点按 HUD 完全同一条代码路径）。
+    LaunchedEffect(Unit) {
+        while (true) {
+            val gesture = gestureEvents.receive()
+            when (gesture) {
+                // 捏合 = 确认/翻牌（spec §8.3）：没牌就翻一张，有牌就对牌面目标。
+                Gesture.PINCH -> {
+                    gestureStatus = "手势：捏合"
+                    val reading = tarotReading
+                    if (reading == null) {
+                        flipTarot()
+                    } else if (reading.targetVisible) {
+                        aimAtTarot(reading.card.target)
+                    } else {
+                        tarotNote = "这张牌此刻指不到；左右挥手可以翻下一张。"
+                    }
+                }
+                // 挥动 = 下一站 / 下一张牌；都没有时如实说没有导览，不空转。
+                Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT -> {
+                    gestureStatus = if (gesture == Gesture.SWIPE_LEFT) "手势：左挥" else "手势：右挥"
+                    val reading = tarotReading
+                    if (reading != null) {
+                        tarotReading = Tarot.next(tarotFingerprint(), reading.card.id)
+                        tarotNote = null
+                    } else if (tour.isNotEmpty()) {
+                        tourIndex = (tourIndex + 1) % tour.size
+                        applyTourStop(tour, tourIndex)
+                    } else {
+                        tourNote = "还没有导览：先点「导览」生成今夜的站序。"
+                    }
+                }
+                // 张开手掌 = 开工作台；与 HUD 按钮走同一个入口。
+                Gesture.OPEN_PALM -> {
+                    gestureStatus = "手势：张开手掌"
+                    openWorkbench()
+                }
+                // 双手捧合 = 浪漫模式：只收起控制台与开场，退出仍是同一手势 + 控制台。
+                Gesture.PRAYER -> {
+                    gestureStatus = "手势：双手捧合"
+                    romanticMode = !romanticMode
+                    hudExpanded = false
+                    if (romanticMode) {
+                        introElapsed = StoryBeats.TOTAL_SEC
+                        readoutModel.modeNote =
+                            "浪漫模式：只留星空与一行读数；双手再捧合退出。"
+                    } else {
+                        readoutModel.modeNote = null
+                    }
+                }
+                // 指向停留已由手部瞄准的 1.2 s 自动锁定承担，这里不重复触发。
+                Gesture.POINT, Gesture.NONE -> Unit
+            }
+        }
+    }
+
 
     // 过境弧线：从自适应轨迹抽稀为最多 12 个弧点，减少天球实体与每帧绘制。
     // 过境结束后不再留着整段弧：没有移动点时，静止的弧容易被误读成「它还在这条线上」。
@@ -4359,7 +4459,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         )
         // 这里是世界锚定的细节卡；核心读数已移到相机锚定面板，抬头也能读。
         Text(
-            text = stationStatus + "\n" + trackingStatus + "\n" + commandStatus,
+            text = stationStatus + "\n" + trackingStatus + "\n" + commandStatus + "\n" + gestureStatus,
             modifier = Modifier.align(Alignment.TopEnd).padding(20.dp),
             style = UiType.Body,
             color = UiTokens.Honest,
@@ -4510,6 +4610,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 ActionChip(text = "收起", on = true, onClick = { hudExpanded = false })
             }
             Hairline()
+            Text(
+                // 手势不是唯一路径，但必须先被人看见；这条守则在控制台常驻。
+                text = "手势：捏合 翻牌/确认 · 张开手掌 工作台 · 左右挥手 下一站/下一张 · " +
+                    "双手捧合 浪漫模式 · 指向停留 锁定星",
+                style = UiType.Micro,
+                color = UiTokens.TextMuted,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = stringResource(if (running) R.string.btn_pause else R.string.btn_continue), on = !running, onClick = { running = !running })
                 Pill(text = stringResource(R.string.btn_now), onClick = {
@@ -4980,6 +5087,40 @@ private fun ImmersivePassFreshness(clock: ImmersiveClock, state: GatewayUiState)
  * 相机锚定读数面板的数据源：面板由独立 ComposeView 渲染，
  * 这里用 Compose 状态把站址/SDR/锁定目标同步进去，避免捕获一次性旧值。
  */
+/**
+ * 手势采样用的相机位置（Stage 坐标，米）。
+ *
+ * PICO Stage 原点在游玩区地面中心，站立/坐姿眼高约 1.5 m；这里只用它判
+ * 「掌心法线是否朝向观察者」，不参与指向与测距。**真机需复核**：若用户
+ * 长期远离原点坐姿使用，这个近似会有偏差；偏差只会影响「张开手掌」
+ * 这一个开关类手势，不会影响捏合/挥手/捧合。
+ */
+private val GESTURE_CAMERA_STAGE = Vec3(0f, 1.5f, 0f)
+
+/** 从一帧手部姿态取识别器需要的关键关节；缺任何一个就返回 null（不猜位置）。 */
+private fun handPointsOf(pose: HandPose): HandPoints? {
+    fun vec(index: HandJoint.Index): Vec3? = runCatching {
+        pose.joint(index).position
+    }.getOrNull()?.let { Vec3(it.x, it.y, it.z) }
+
+    val wrist = vec(HandJoint.Index.WRIST) ?: return null
+    val palm = vec(HandJoint.Index.PALM) ?: return null
+    val indexTip = vec(HandJoint.Index.INDEX_TIP) ?: return null
+    val thumbTip = vec(HandJoint.Index.THUMB_TIP) ?: return null
+    val middleTip = vec(HandJoint.Index.MIDDLE_TIP) ?: return null
+    val indexBase = vec(HandJoint.Index.INDEX_METACARPAL) ?: return null
+    val littleBase = vec(HandJoint.Index.LITTLE_METACARPAL) ?: return null
+    return HandPoints(
+        wrist = wrist,
+        palm = palm,
+        indexTip = indexTip,
+        thumbTip = thumbTip,
+        middleTip = middleTip,
+        indexMetacarpal = indexBase,
+        littleMetacarpal = littleBase,
+    )
+}
+
 private class ImmersiveReadoutModel {
     var synced by mutableStateOf(false)
     var siteName by mutableStateOf("—")

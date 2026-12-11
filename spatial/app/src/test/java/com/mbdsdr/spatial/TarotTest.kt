@@ -70,6 +70,39 @@ class TarotTest {
     }
 
     @Test
+    fun nextMovesToADifferentVisibleCardWithoutWrappingAwayFromVisibility() {
+        val allTargets = Tarot.deck.map { it.target }.toSet()
+        val fp = fingerprint(4_321L, allTargets)
+        val first = Tarot.read(fp)
+        val second = Tarot.next(fp, first.card.id)
+        assertTrue("下一张也必须是可见目标", second.targetVisible)
+        assertTrue("下一张不能原地不动", second.card.id != first.card.id)
+        val third = Tarot.next(fp, second.card.id)
+        assertTrue(third.targetVisible)
+        assertTrue(third.card.id != second.card.id)
+    }
+
+    @Test
+    fun nextWrapsAroundWhenOnlyTheFirstCardIsVisible() {
+        val card0 = Tarot.deck[0]
+        val fp = fingerprint(9L, setOf(card0.target))
+        // 从最后一张往后翻，环形扫描必须回到 0 号牌，而不是被边界卡住。
+        val reading = Tarot.next(fp, Tarot.deck.last().id)
+        assertTrue(reading.targetVisible)
+        assertEquals(card0.id, reading.card.id)
+    }
+
+    @Test
+    fun nextWithNothingVisibleAdvancesAndSaysNoTarget() {
+        val fp = fingerprint(9L, emptySet())
+        val after = 7
+        val reading = Tarot.next(fp, after)
+        assertFalse(reading.targetVisible)
+        assertEquals((after + 1) % Tarot.deck.size, reading.card.id)
+        assertEquals(Tarot.WATERMARK, reading.watermark)
+    }
+
+    @Test
     fun watermarkIsAlwaysTheConstant() {
         assertEquals("叙事娱乐 · 不是预测", Tarot.WATERMARK)
         val visible = Tarot.read(fingerprint(7L, setOf("月球")))
