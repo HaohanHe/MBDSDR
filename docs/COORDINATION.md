@@ -3639,6 +3639,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 证据线/248c3a42（慢但成功的续租不得被判成拼帧超时（跨模块集成用例）） | 2026-12-11 21:05 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/task/BuiltinReplayArchive.kt` | 证据线/248c3a42（内置回放读取失败改为带原因的 Outcome，不再静默 null） | 2026-12-11 21:37 | 本笔 |
 | `AGENTS.md` | 证据线/248c3a42（mobile baseline 527→899（2026-12-11 实测，只升不降）） | 2026-12-11 22:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/TarotTest.kt` | 证据线/248c3a42（塔罗确定性/覆盖/可见性（8 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/ActionPathsTest.kt` | 证据线/248c3a42（冗余表逐行钉住 + 反例（6 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GestureRecognizerTest.kt` | 证据线/248c3a42（手势边界语义（7 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gesture/GestureRecognizer.kt` | 证据线/248c3a42（手势状态机：停留/去抖/滞回/丢失宽限） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/Narrative.kt` | 证据线/248c3a42（叙事文案层：缺测不编造，数字只来自事实层） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/Tarot.kt` | 证据线/248c3a42（星象塔罗：确定性 + 绑定真实可见目标 + 叙事水印） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/NarrativeTest.kt` | 证据线/248c3a42（叙事层禁词与缺测断言（18 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ActionPaths.kt` | 证据线/248c3a42（关键动作冗余入口表（唯一事实源）） | 2026-12-11 23:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
