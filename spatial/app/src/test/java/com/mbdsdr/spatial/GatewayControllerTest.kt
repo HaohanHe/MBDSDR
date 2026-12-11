@@ -537,8 +537,9 @@ class GatewayControllerTest {
                ]}""").asJsonObject
         val text = GatewayFormat.passesSummary(json)
         assertTrue(text.startsWith("过境 2 条："))
-        assertTrue(text.contains("ISS (ZARYA) 12:31 最高 62°"))
-        assertTrue(text.contains("NOAA 15 14:05 最高 31°"))
+        // 摘要里的时刻是权威端给的 UTC，必须带 Z 才不会被读成本地时间。
+        assertTrue(text, text.contains("ISS (ZARYA) 12:31Z 最高 62°"))
+        assertTrue(text, text.contains("NOAA 15 14:05Z 最高 31°"))
     }
 
     @Test
@@ -554,6 +555,16 @@ class GatewayControllerTest {
             "null 不等于 0 小时",
             GatewayFormat.tleAgeHours(json("""{"tle_age_hours":null}""")),
         )
+    }
+
+    @Test
+    fun passesSummaryKeepsDashWhenRiseMissing() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,"passes":[
+                 {"name":"NO RISE","max_alt_deg":20.0}]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertTrue(text, text.contains("NO RISE — 最高 20°"))
+        assertTrue("缺时刻不能补出 UTC 标记", !text.contains("—Z"))
     }
 
     @Test

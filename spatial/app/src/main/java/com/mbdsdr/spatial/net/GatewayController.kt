@@ -771,9 +771,12 @@ object GatewayFormat {
                 ?.takeIf { it.isNotBlank() } ?: "未命名"
             val rise = p.get("rise_utc")?.takeIf { it.isJsonPrimitive }?.asString
                 ?.substringAfter('T', "")?.take(5)?.takeIf { it.length == 5 } ?: "—"
+            // 这条是权威端给的 UTC 时刻（工作台「今晚」才用本机时区）：
+            // 不标 Z 会被读成本地时间（手机侧同一字段一直写 12:34Z）。
+            val riseText = if (rise == "—") rise else rise + "Z"
             val alt = num(p, "max_alt_deg")
             val altText = alt?.let { String.format(java.util.Locale.US, "%.0f°", it) } ?: "—"
-            rows.add("$name $rise 最高 $altText")
+            rows.add("$name $riseText 最高 $altText")
         }
         // count 是窗口内的过境总数，rows 只是这次带回来的前几条：两者不等就要
         // 加省略号，否则「过境 10 条：A / B / C」会让人以为只找到 3 次。
