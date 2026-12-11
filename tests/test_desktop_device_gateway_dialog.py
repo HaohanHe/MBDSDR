@@ -237,6 +237,39 @@ def test_sky_provider_reaches_running_gateway(qapp):
         dlg.close()
 
 
+def test_station_source_kind_never_fakes_gnss(qapp):
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def dialog(provider):
+        return DeviceGatewayDialog(
+            _station(), port=0, hosts=["127.0.0.1"],
+            registry=_registry(), station_source_kind_provider=provider)
+
+    cases = [
+        (lambda: "gnss", "gnss"),
+        (lambda: " MANUAL ", "manual"),
+        (lambda: "preview", "none"),
+        (lambda: None, "none"),
+        (lambda: "config", "none"),
+    ]
+    for provider, expected in cases:
+        dlg = dialog(provider)
+        try:
+            assert dlg._station_source_kind() == expected
+        finally:
+            dlg.close()
+
+    def boom():
+        raise RuntimeError("读来源失败")
+
+    dlg = dialog(boom)
+    try:
+        # 读取失败也按 none：不能让头显把未知来源当成 GNSS。
+        assert dlg._station_source_kind() == "none"
+    finally:
+        dlg.close()
+
+
 def test_close_really_stops_listener(qapp):
     from device_gateway_dialog import DeviceGatewayDialog
 
@@ -380,6 +413,9 @@ def test_main_window_wires_gateway_action(monkeypatch):
     def sky():
         return {"ok": True}
 
+    def source_kind():
+        return "gnss"
+
     stub = types.SimpleNamespace(
         _device_gateway_dialog=None,
         _device_station_triplet=station,
@@ -387,6 +423,7 @@ def test_main_window_wires_gateway_action(monkeypatch):
         _device_runtime_sources=runtime,
         _device_sky_view=sky,
         _device_sdr_busy=busy,
+        _device_station_source_kind=source_kind,
         _sdr_arbitration_lock=object())
     MainWindow._open_device_gateway(stub)
     MainWindow._open_device_gateway(stub)
@@ -399,6 +436,7 @@ def test_main_window_wires_gateway_action(monkeypatch):
     assert providers["runtime_sources_provider"] is runtime
     assert providers["sky_provider"] is sky
     assert providers["desktop_sdr_busy_provider"] is busy
+    assert providers["station_source_kind_provider"] is source_kind
     assert providers["sdr_arbitration_lock"] is stub._sdr_arbitration_lock
     assert stub._device_gateway_dialog.shown == 2
     assert shown == [stub._device_gateway_dialog] * 2

@@ -8501,6 +8501,19 @@ class MainWindow(QMainWindow):
         return (self._observer_lat, self._observer_lon,
                 self._observer_alt_m)
 
+    def _device_station_source_kind(self) -> str:
+        """站址来源三态：只有真 GNSS fix 才是 gnss，其余静态站址一律 manual。
+
+        ``preview``（示例占位）与 ``None`` 都不算已知来源，交给网关收敛成 none；
+        头显据此显示「来源未知」，不把示例站址说成 GNSS。
+        """
+        source = getattr(self, "_observer_source", None)
+        if source == "gnss":
+            return "gnss"
+        if source in ("config", "place", "manual"):
+            return "manual"
+        return "none"
+
     def _device_sdr_busy(self) -> bool:
         """网关租约仲裁的桌面占用真值：连接预留或真实后端已连接。
 
@@ -8698,7 +8711,8 @@ class MainWindow(QMainWindow):
                 runtime_sources_provider=self._device_runtime_sources,
                 sky_provider=self._device_sky_view,
                 desktop_sdr_busy_provider=self._device_sdr_busy,
-                sdr_arbitration_lock=self._sdr_arbitration_lock)
+                sdr_arbitration_lock=self._sdr_arbitration_lock,
+                station_source_kind_provider=self._device_station_source_kind)
             self._device_gateway_dialog = dlg
         dlg.show()
         dlg.raise_()

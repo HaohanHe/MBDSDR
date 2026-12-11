@@ -43,30 +43,41 @@ class GatewaySiteTest {
     }
 
     @Test
-    fun siteSourceIsRelayedWithoutGuessing() {
+    fun siteSourceUsesStrictKindAndNeverTranslatesNotes() {
+        // 新字段 source_kind 优先：gnss/manual/none 三态。
         assertEquals(
             "gnss",
             GatewayFormat.siteSource(
-                json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"gnss"}}"""),
+                json("""{"site":{"lat_deg":1,"lon_deg":2,"source_kind":"gnss"}}"""),
             ),
         )
+        // 老网关把说明文字放在 source；只有它本身是三态词时才采用。
         assertEquals(
             "manual",
             GatewayFormat.siteSource(
                 json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"manual"}}"""),
             ),
         )
-        // 不认识的来源保持原样，不臆造归类。
+        // 说明文字（桌面权威端/GNSS COM6/config）不翻译成来源，交给 HUD 写未知。
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"桌面权威端"}}""")))
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"GNSS COM6"}}""")))
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"config"}}""")))
+        // source_kind 给了不认识的值时退回说明文字；说明文字也不是三态 → null。
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,
+                     "source":"设备网关（权威端）","source_kind":"mystery"}}""")))
+        // source_kind 不认识、source 是三态 → 仍可用。
         assertEquals(
-            "config",
+            "gnss",
             GatewayFormat.siteSource(
-                json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"config"}}"""),
+                json("""{"site":{"lat_deg":1,"lon_deg":2,
+                         "source":"gnss","source_kind":"mystery"}}"""),
             ),
         )
-        // 缺字段/空白 → null（HUD 写「来源未知」），不默认成 GNSS。
         assertNull(GatewayFormat.siteSource(json("""{"site":{"lat_deg":1,"lon_deg":2}}""")))
-        assertNull(GatewayFormat.siteSource(
-            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"  "}}""")))
         assertNull(GatewayFormat.siteSource(json("""{}""")))
         assertNull(GatewayFormat.siteSource(json("""{"site":null}""")))
     }

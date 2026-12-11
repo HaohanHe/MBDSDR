@@ -72,9 +72,13 @@ class DeviceGatewayDialog(QDialog):
                  sky_provider: Optional[Callable[[], dict]] = None,
                  desktop_sdr_busy_provider: Optional[
                      Callable[[], bool]] = None,
-                 sdr_arbitration_lock=None):
+                 sdr_arbitration_lock=None,
+                 station_source_kind_provider: Optional[
+                     Callable[[], str]] = None):
         super().__init__(parent)
         self._station_provider = station_provider
+        #: 站址来源严格三态（gnss/manual/none）；缺入口时一律 none，不冒充 GNSS。
+        self._station_source_kind_provider = station_source_kind_provider
         self._registry = registry
         #: 桌面当前频谱帧（None = 未连接/已停止）；只转成只读快照，不造数据。
         self._spectrum_frame_provider = spectrum_frame_provider
@@ -344,7 +348,8 @@ class DeviceGatewayDialog(QDialog):
         provider = build_station_panorama_provider(
             self._station_provider,
             allow_live=self.allow_live_check.isChecked(),
-            site_note="桌面权威端")
+            site_note="桌面权威端",
+            site_source=self._station_source_kind())
         passes_provider = self._build_passes_provider()
         status_provider = build_desktop_status_provider(
             self._safe_station,
@@ -432,6 +437,20 @@ class DeviceGatewayDialog(QDialog):
             return self._station_provider()
         except Exception:
             return None, None, None
+
+    def _station_source_kind(self) -> str:
+        """站址来源三态：只认 gnss/manual，其余（含 preview/None）一律 none。
+
+        读取失败也按 none：宁可让头显写「来源未知」，也不能把没证明的来源说成 GNSS。
+        """
+        provider = self._station_source_kind_provider
+        if provider is None:
+            return "none"
+        try:
+            value = str(provider() or "").strip().lower()
+        except Exception:
+            return "none"
+        return value if value in ("gnss", "manual") else "none"
 
     def _sdr_status_for_status(self):
         """给 `/status` 的 SDR 段：只报配置/租约，明确「未探测 dongle」。"""

@@ -2003,8 +2003,19 @@ class DeviceGateway:
         return True
 
 
+#: `site.source_kind` 的合法三态；与观测包 `site.source` 同一口径。
+SITE_SOURCE_KINDS = ("gnss", "manual", "none")
+
+
+def _normalize_site_source_kind(kind: Optional[str]) -> str:
+    """把任意来源标签收敛成 gnss/manual/none，未知一律 none（不冒充 GNSS）。"""
+    value = (kind or "").strip().lower()
+    return value if value in SITE_SOURCE_KINDS else "none"
+
+
 def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
-                  allow_live: bool, *, site_note: str) -> Dict[str, Any]:
+                  allow_live: bool, *, site_note: str,
+                  site_source: str = "none") -> Dict[str, Any]:
     """按给定站址构造一次全景（时钟/时基在这里统一处理）。"""
     from datetime import datetime, timezone
 
@@ -2027,7 +2038,10 @@ def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
     # `/panorama` 的设备客户端仍读 source/旧缺测名/visible；保留这些兼容
     # 字段，同时不退回旧实现（天气/空间天气/月光仍以 build_panorama 为准）。
     site = data.setdefault("site", {})
+    # source 保持旧语义（说明文字，兼容老客户端）；source_kind 是新客户端的
+    # 严格三态，HUD 只认这一个，不会把「桌面权威端」这类说明当成 GNSS。
     site["source"] = site_note
+    site["source_kind"] = _normalize_site_source_kind(site_source)
     missing = data.setdefault("missing", [])
     for legacy_key, modern_prefix in (
             ("cloud_cover", "weather.cloud_cover_pct"),
@@ -2102,12 +2116,14 @@ def build_station_panorama_provider(
         station_provider: Callable[[], Tuple[Optional[float], Optional[float],
                                              Optional[float]]],
         *, allow_live: bool = False,
-        site_note: str = "设备网关（权威端）"
+        site_note: str = "设备网关（权威端）",
+        site_source: str = "none",
 ) -> Callable[[], Dict[str, Any]]:
     """每次调用都重新取站址：桌面换站/GNSS fix 后立刻反映到 `/panorama`。
 
     ``station_provider`` 返回 ``(lat, lon, alt_m)``；缺经纬度即抛错（500 带原因），
-    不拿示例站或上一次的坐标顶替。
+    不拿示例站或上一次的坐标顶替。``site_source`` 是严格三态
+    （gnss/manual/none），由调用方按站址真实来源给出；缺省 none。
     """
 
     def provider() -> Dict[str, Any]:
@@ -2115,14 +2131,18 @@ def build_station_panorama_provider(
         if la is None or lo is None:
             raise RuntimeError(
                 "权威端未配置站址：先设置观测位置（GNSS/手填）后再取全景")
-        return _panorama_now(la, lo, alt, allow_live, site_note=site_note)
+        return _panorama_now(
+            la, lo, alt, allow_live, site_note=site_note,
+            site_source=site_source)
 
     return provider
 
 
 def build_default_panorama_provider(
         *, lat: Optional[float] = None, lon: Optional[float] = None,
-        allow_live: bool = False) -> Callable[[], Dict[str, Any]]:
+        allow_live: bool = False,
+        site_source: str = "none",
+) -> Callable[[], Dict[str, Any]]:
     """构造 `/panorama` 的默认 provider：复用 `build_panorama` 单一实现。
 
     站址优先用显式参数；没有则读 ``~/.mbdsdr/config.json`` 的地面站坐标。
@@ -2138,7 +2158,8 @@ def build_default_panorama_provider(
             la, lo = sw.default_station()
         return la, lo, None
 
-    return build_station_panorama_provider(station, allow_live=allow_live)
+    return build_station_panorama_provider(
+        station, allow_live=allow_live, site_source=site_source)
 
 
 def parse_tle_groups(text: str) -> List[List[str]]:
@@ -2589,11 +2610,14 @@ def _main(argv: Optional[List[str]] = None) -> int:
         station_provider = gnss_runtime["station"]
         provider = build_station_panorama_provider(
             station_provider, allow_live=args.allow_live,
-            site_note=f"GNSS {args.gnss_port}")
+            site_note=f"GNSS {args.gnss_port}", site_source="gnss")
     else:
         station_provider = None
         provider = build_default_panorama_provider(
-            lat=args.lat, lon=args.lon, allow_live=args.allow_live)
+            lat=args.lat, lon=args.lon, allow_live=args.allow_live,
+            # 显式给了经纬度就是手填；只读配置文件时无法证明来源，保持 none。
+            site_source="manual" if (args.lat is not None and args.lon is not None)
+            else "none")
     passes_provider = None
     if args.tle_file:
         if station_provider is not None:

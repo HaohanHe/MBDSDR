@@ -504,16 +504,24 @@ object GatewayFormat {
     }
 
     /**
-     * `/panorama` 的站址来源（`gnss` / `manual` / 其它原样）。
+     * `/panorama` 的站址来源（`gnss` / `manual` / `none`）。
      *
-     * 缺省或空白返回 null：HUD 写「来源未知」，不把没说来源的站址当成 GNSS。
+     * 优先读新字段 `site.source_kind`（严格三态）；老网关只有 `site.source`
+     * 说明文字（如「桌面权威端」「GNSS COM6」），**只有它本身就是三态词时**才采用，
+     * 否则返回 null → HUD 写「来源未知」。不把说明文字硬翻译成 GNSS。
      */
     fun siteSource(json: JsonObject): String? {
         val siteEl = json.get("site") ?: return null
         if (siteEl.isJsonNull) return null
         if (!siteEl.isJsonObject) throw IllegalArgumentException("site 不是 JSON 对象")
-        return stringAt(siteEl.asJsonObject, "source")?.trim()?.takeIf { it.isNotEmpty() }
+        val site = siteEl.asJsonObject
+        val kind = stringAt(site, "source_kind")?.trim()?.lowercase()
+        if (kind != null && kind in SITE_SOURCE_KINDS) return kind
+        val legacy = stringAt(site, "source")?.trim()?.lowercase()
+        return legacy?.takeIf { it in SITE_SOURCE_KINDS }
     }
+
+    private val SITE_SOURCE_KINDS = setOf("gnss", "manual", "none")
 
     fun stargazingIndexSummary(json: JsonObject): String {
         val index = objectAt(objectAt(json, "tonight"), "index")

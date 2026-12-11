@@ -625,7 +625,8 @@ class GatewayControllerTest {
                 "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
                 "/panorama" -> GatewayResponse(
                     200,
-                    """{"site":{"lat_deg":45.0,"lon_deg":120.0,"source":"gnss"},
+                    """{"site":{"lat_deg":45.0,"lon_deg":120.0,
+                               "source":"桌面权威端","source_kind":"gnss"},
                        "sun":{"alt_deg":-20.0},"missing":[]}""",
                 )
                 else -> GatewayResponse(404, """{"reason":"not found"}""")
