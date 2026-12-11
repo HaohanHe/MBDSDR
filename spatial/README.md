@@ -80,6 +80,24 @@ python spatial/tools/check_release_apk.py --apk <路径> --json
 这一步出问题，所以单独钉死；根仓 `release_check.py` 看不到这个独立 Gradle
 工程，故本校验只登记在 spatial 发版流程里。
 
+## 安装到头显（侧载）
+
+```powershell
+adb devices                                                   # 先确认能看到头显序列号
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb shell am start -n com.mbdsdr.spatial/.SkyDemoLauncher      # 可选：直接拉起
+```
+
+- 包用的是 **debug 签名**（见上），只用于侧载/比赛演示。
+  `INSTALL_PARSE_FAILED_NO_CERTIFICATES` 说明拿到的是 `*-unsigned.apk` 或签名
+  材料坏了：重新 `assembleRelease`，再跑上面的安装面校验。
+- `INSTALL_FAILED_OLDER_SDK`：设备 runtime 低于 minSdk 34。本工程按 PICO OS 6
+  （Android 14）起的；不要改 minSdk 绕过——Spatial 6.2.8 需要对应 runtime。
+- 首次进入即是 360° 天球（中性示例站址 0,0 + 内置真实星表），不需要网关；
+  工作台、网关配对、内置回看都在 HUD 里。
+- **以上三步未在 PICO 真机上验证**（本机没有可用目标，见「诚实边界」）。
+  安装面校验只能证明「包本身没问题」，不能证明「这台设备装上了」。
+
 ## 数据：spatial bundle
 
 由仓库根目录的 Python 侧导出（**头显不跑 Python**）：
