@@ -644,12 +644,15 @@ private fun SkyWindow(
 
     // 启动即铺满 360°：主视图是沉浸天球，而不是先让人看一个矩形窗口。
     // Stage 打不开时仍留在工作台，并在坞里给出原因；不静默失败。
+    // stageNote 声明必须早于这个 effect（自动进入与手动「进入沉浸」共用同一条提示）。
+    var stageNote by remember { mutableStateOf<String?>(null) }
     var autoEnteredImmersive by remember { mutableStateOf(false) }
     LaunchedEffect(autoEnterStage) {
         if (!autoEnterStage) return@LaunchedEffect
         if (autoEnteredImmersive) return@LaunchedEffect
         autoEnteredImmersive = true
-        runCatching {
+        val modeLabel = immersiveMode.labelZh
+        val result = try {
             navigator.openStage(
                 "immersive-sky",
                 style = if (immersiveMode == SkyDisplayMode.PASSTHROUGH) {
@@ -658,6 +661,23 @@ private fun SkyWindow(
                     StageStyle.Progressive
                 },
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            stageNote = "没能自动进入沉浸：${e.message ?: e.javaClass.simpleName}。" +
+                "现在可点「进入$modeLabel」重试；仍失败时先留在工作台。"
+            return@LaunchedEffect
+        }
+        stageNote = when (result) {
+            is OpenStageResult.Allowed -> null
+            is OpenStageResult.NotAllowed ->
+                "没能自动进入沉浸：系统当前不允许全屏空间。" +
+                    "现在可点「进入$modeLabel」重试，或继续用工作台。"
+            is OpenStageResult.Error ->
+                "没能自动进入沉浸：${result.code} ${result.reason}。" +
+                    "现在可点「进入$modeLabel」重试；仍失败时继续用工作台。"
+            else -> "没能自动进入沉浸：系统没有给出原因。" +
+                "现在可点「进入$modeLabel」重试。"
         }
     }
 
@@ -761,7 +781,7 @@ private fun SkyWindow(
     // 指向镜模型加载失败时如实显示，不把空场景当成「模型就在那」。
     var pointerError by remember { mutableStateOf<String?>(null) }
     // 打开 Stage 的结果必须回显：被系统策略拦截时不能表现为“点了没反应”。
-    var stageNote by remember { mutableStateOf<String?>(null) }
+    // （stageNote 的 remember 已上移到自动进入 effect 之前，这里只保留其它状态。）
     LaunchedEffect(pickNote) {
         if (pickNote != null) {
             delay(2_500)
