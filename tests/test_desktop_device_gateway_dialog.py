@@ -978,7 +978,8 @@ def test_status_endpoint_from_dialog(qapp):
     }
     dlg = DeviceGatewayDialog(
         _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
-        runtime_sources_provider=lambda: snapshot)
+        runtime_sources_provider=lambda: snapshot,
+        station_source_kind_provider=lambda: "gnss")
     try:
         dlg.sdr_edit.setText("127.0.0.1:1234")
         dlg.start_gateway()
@@ -992,7 +993,9 @@ def test_status_endpoint_from_dialog(qapp):
         assert data["schema"] == "mbdsdr.desktop-status/1"
         assert data["authority"] == "desktop"
         assert data["station"] == {
-            "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0}
+            "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0,
+            # 对话框把 GNSS 来源注入 /status，手机端据此不把手填读成定位。
+            "source_kind": "gnss"}
         assert data["sdr"]["rtl_tcp"] == {"host": "127.0.0.1", "port": 1234}
         assert data["sdr"]["lease_active"] is False
         assert data["sdr"]["connected"] is True

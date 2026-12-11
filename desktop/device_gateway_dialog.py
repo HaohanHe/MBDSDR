@@ -354,7 +354,8 @@ class DeviceGatewayDialog(QDialog):
         status_provider = build_desktop_status_provider(
             self._safe_station,
             sdr_status_provider=self._sdr_status_for_status,
-            runtime_sources_provider=self._runtime_sources_provider)
+            runtime_sources_provider=self._runtime_sources_provider,
+            site_source=self._station_source_kind())
         spectrum_provider = (None if self._spectrum_frame_provider is None
                              else build_desktop_spectrum_provider(
                                  self._spectrum_frame_provider))

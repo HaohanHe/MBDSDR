@@ -339,7 +339,8 @@ class DeviceGatewayStatusController extends ChangeNotifier {
 
 /// 桌面状态唯一格式化入口：完整设置页摘要与主界面紧凑摘要共用字段语义。
 ///
-/// 完整格式保留站址；紧凑格式只消费 SDR/GNSS/缺项。GNSS 坐标永不参与格式化。
+/// 完整格式保留站址并标注来源三态（gnss/manual/none）；紧凑格式只消费
+/// SDR/GNSS/缺项。GNSS 状态块里的经纬度永不参与格式化。
 String formatDeviceGatewayStatusSummary(
   Map<String, dynamic> data,
   AppLocalizations l10n, {
@@ -367,6 +368,14 @@ String formatDeviceGatewayStatusSummary(
     stationText =
         '${(station['lat_deg'] as num).toStringAsFixed(2)}, '
         '${(station['lon_deg'] as num).toStringAsFixed(2)}';
+    // 与头显同一严格三态：只有网关明确说 gnss 才写「GNSS 定位」，
+    // 手填/缺字段一律按来源未知，绝不把坐标读成定位结果。
+    final String source = switch (station['source_kind']) {
+      'gnss' => l10n.settingsGatewayStationSourceGnss,
+      'manual' => l10n.settingsGatewayStationSourceManual,
+      _ => l10n.settingsGatewayStationSourceUnknown,
+    };
+    stationText = '$stationText · $source';
   }
   return l10n.settingsGatewayStatusSummary(stationText, sdr, gnss, missingText);
 }

@@ -115,9 +115,11 @@ def test_serial_gnss_drives_station_and_sanitized_status(monkeypatch):
 
     assert station() == (43.78684, 126.62899, 214.1)
     status = build_desktop_status_provider(
-        station, runtime_sources_provider=status_source)()
+        station, runtime_sources_provider=status_source,
+        site_source="gnss")()
     snapshot = status
     assert snapshot["station"]["lat_deg"] == 43.78684
+    assert snapshot["station"]["source_kind"] == "gnss"
     assert snapshot["gnss"]["connected"] is True
     assert snapshot["gnss"]["fix"] is True
     assert snapshot["gnss"]["port"] == "COM3"
@@ -125,6 +127,28 @@ def test_serial_gnss_drives_station_and_sanitized_status(monkeypatch):
     assert snapshot["gnss"]["hdop"] == 1.8
     assert "lat_deg" not in snapshot["gnss"]
     assert "lon_deg" not in snapshot["gnss"]
+
+
+def test_status_station_source_kind_is_strict_three_state():
+    """/status 的站址来源与 /panorama 同口径：手填不能被读成 GNSS 定位。"""
+    station = lambda: (43.78684, 126.62899, 214.1)  # noqa: E731
+
+    for declared, expected in (("gnss", "gnss"),
+                               (" MANUAL ", "manual"),
+                               ("preview", "none"),
+                               ("", "none")):
+        status = build_desktop_status_provider(
+            station, site_source=declared)()
+        assert status["station"]["source_kind"] == expected
+
+    # 没有来源入口（老调用点）一律 none：默认值不能是 gnss。
+    assert build_desktop_status_provider(station)()["station"]["source_kind"] \
+        == "none"
+    # 站址缺失时不给 source_kind，避免「没有站址但有来源」这种半截信封。
+    missing = build_desktop_status_provider(
+        lambda: (None, None, None), site_source="gnss")()
+    assert missing["station"] is None
+    assert "station" in missing["missing"]
 
 
 def test_panorama_snapshot_uses_real_site_and_marks_missing_weather():

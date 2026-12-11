@@ -256,6 +256,9 @@
       "hdop": {"type": "String"}
     }
   },
+  "settingsGatewayStationSourceGnss": "GNSS 測位",
+  "settingsGatewayStationSourceManual": "手動入力",
+  "settingsGatewayStationSourceUnknown": "出典不明",
   "settingsGatewayReason": "理由 {reason}",
   "@settingsGatewayReason": {
     "placeholders": {

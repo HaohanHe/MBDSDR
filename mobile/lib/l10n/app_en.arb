@@ -256,6 +256,9 @@
       "hdop": {"type": "String"}
     }
   },
+  "settingsGatewayStationSourceGnss": "GNSS fix",
+  "settingsGatewayStationSourceManual": "Manual",
+  "settingsGatewayStationSourceUnknown": "Source unknown",
   "settingsGatewayReason": "Reason {reason}",
   "@settingsGatewayReason": {
     "placeholders": {

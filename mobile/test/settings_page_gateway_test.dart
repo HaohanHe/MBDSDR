@@ -185,8 +185,10 @@ class _FakeGateway {
       '"devices":[{"id":"d3","role":"lens","name":"手机C"}]}';
 }
 
+// 老网关不给 station.source_kind：站址照显示，来源必须写「来源未知」，
+// 不能被读成 GNSS 定位。
 const String _legacyStatusSummary =
-    '站址 10.00, 20.00 · SDR — · 设备 — · rtl_tcp 127.0.0.1:1234 · '
+    '站址 10.00, 20.00 · 来源未知 · SDR — · 设备 — · rtl_tcp 127.0.0.1:1234 · '
     '更新 — · 租约：空闲 · 原因 仅配置了 rtl_tcp 地址与租约状态，未探测 dongle · '
     'GNSS — · 缺项 —';
 const String _liveStatusSummary =
@@ -440,6 +442,34 @@ void main() {
 
     expect(text, startsWith('SDR —'));
     expect(text, isNot(contains('SDR 在线')));
+  });
+
+  test('站址来源严格三态：手填与缺失都不得读成 GNSS 定位', () {
+    String summarize(Object? sourceKind, String locale) {
+      final Map<String, dynamic> station = <String, dynamic>{
+        'lat_deg': 45.0,
+        'lon_deg': 120.0,
+        'alt_m': 10.0,
+      };
+      if (sourceKind != null) station['source_kind'] = sourceKind;
+      return formatDeviceGatewayStatusSummary(
+        <String, dynamic>{
+          'station': station,
+          'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+          'gnss': <String, dynamic>{'connected': true, 'fix': true},
+          'missing': <Object?>[],
+        },
+        lookupAppLocalizations(Locale(locale)),
+      );
+    }
+
+    expect(summarize('gnss', 'zh'), contains('45.00, 120.00 · GNSS 定位'));
+    expect(summarize('manual', 'zh'), contains('45.00, 120.00 · 手填'));
+    expect(summarize('preview', 'zh'), contains('45.00, 120.00 · 来源未知'));
+    expect(summarize(null, 'zh'), contains('45.00, 120.00 · 来源未知'));
+    expect(summarize('gnss', 'en'), contains('45.00, 120.00 · GNSS fix'));
+    expect(summarize('manual', 'ja'), contains('45.00, 120.00 · 手動入力'));
+    expect(summarize('manual', 'zh'), isNot(contains('GNSS 定位')));
   });
 
   testWidgets('手动读取返回 401 时清凭据并显示鉴权失效', (tester) async {

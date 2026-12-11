@@ -315,6 +315,9 @@
       "hdop": {"type": "String"}
     }
   },
+  "settingsGatewayStationSourceGnss": "GNSS 定位",
+  "settingsGatewayStationSourceManual": "手填",
+  "settingsGatewayStationSourceUnknown": "来源未知",
   "settingsGatewayReason": "原因 {reason}",
   "@settingsGatewayReason": {
     "placeholders": {

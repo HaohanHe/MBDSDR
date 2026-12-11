@@ -1287,7 +1287,9 @@ def test_status_provider_builder_marks_missing_and_errors():
             "dongle_probed": False,
         })()
     assert full["station"] == {
-        "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0}
+        "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0,
+        # 未声明来源就是 none：不能默认为 gnss。
+        "source_kind": "none"}
     assert full["missing"] == ["sdr.live", "gnss"]
     assert full["sdr"]["rtl_tcp"]["port"] == 1234
 

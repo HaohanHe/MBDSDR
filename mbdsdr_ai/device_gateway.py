@@ -2355,6 +2355,7 @@ def build_desktop_status_provider(
                                              Optional[float]]],
         *, sdr_status_provider: Optional[Callable[[], Dict[str, Any]]] = None,
         runtime_sources_provider: Optional[Callable[[], Dict[str, Any]]] = None,
+        site_source: str = "none",
 ) -> Callable[[], Dict[str, Any]]:
     """`/status`：站址 + SDR/GNSS 实时状态 + 缺项。
 
@@ -2362,6 +2363,9 @@ def build_desktop_status_provider(
     提供桌面当前真实硬件快照。两者都有时实时字段覆盖配置字段，且不再返回
     ``dongle_probed``——``connected`` 才是连接事实。GNSS 只投影端口、定位、
     卫星/HDOP、天线与更新时间，绝不把经纬度/海拔带进状态信封。
+
+    ``site_source`` 与 ``/panorama`` 同一严格三态（gnss/manual/none），写进
+    ``station.source_kind``：手机端只有拿到它才能不把手填站址读成 GNSS 定位。
     """
 
     def provider() -> Dict[str, Any]:
@@ -2380,6 +2384,7 @@ def build_desktop_status_provider(
                 "lat_deg": float(lat),
                 "lon_deg": float(lon),
                 "alt_m": None if alt is None else float(alt),
+                "source_kind": _normalize_site_source_kind(site_source),
             }
 
         configured_sdr = None
@@ -2611,13 +2616,16 @@ def _main(argv: Optional[List[str]] = None) -> int:
         provider = build_station_panorama_provider(
             station_provider, allow_live=args.allow_live,
             site_note=f"GNSS {args.gnss_port}", site_source="gnss")
+        status_site_source = "gnss"
     else:
         station_provider = None
+        # 显式给了经纬度就是手填；只读配置文件时无法证明来源，保持 none。
+        status_site_source = (
+            "manual" if (args.lat is not None and args.lon is not None)
+            else "none")
         provider = build_default_panorama_provider(
             lat=args.lat, lon=args.lon, allow_live=args.allow_live,
-            # 显式给了经纬度就是手填；只读配置文件时无法证明来源，保持 none。
-            site_source="manual" if (args.lat is not None and args.lon is not None)
-            else "none")
+            site_source=status_site_source)
     passes_provider = None
     if args.tle_file:
         if station_provider is not None:
@@ -2678,6 +2686,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
         runtime_sources_provider=(
             None if gnss_runtime is None
             else gnss_runtime["runtime_sources_provider"]),
+        site_source=status_site_source,
     )
     try:
         gw = DeviceGateway(host=args.host, port=args.port,
