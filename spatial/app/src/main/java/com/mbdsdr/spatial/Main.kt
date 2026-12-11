@@ -3665,8 +3665,10 @@ private fun ImmersiveRoot(state: ObservationState) {
         lock = resolveLockTarget(altAz.second, altAz.first, nowUnix, lat, lon, "星象牌")
         val pos = "方位 " + String.format(java.util.Locale.US, "%.1f", altAz.second) +
             "° · 高度 " + String.format(java.util.Locale.US, "%.1f", altAz.first) + "°"
+        // spec §8.4：对准后要显示一句真实读数；有锁定就取星表/星历详情，查不到就不写。
+        val detail = lock?.let { lockDetailText(it, nowUnix) }
         tarotNote = if (lock != null) {
-            "已对准 $target（$pos），环标在天球上。"
+            "已对准 $target（$pos），环标在天球上。" + (detail?.let { " $it。" } ?: "")
         } else {
             "已转向 $target（$pos）；4° 内没有命名星，未锁定。"
         }
@@ -4402,6 +4404,12 @@ private fun ImmersiveRoot(state: ObservationState) {
                             onAim = {
                                 tarotReading?.takeIf { it.targetVisible }?.let {
                                     aimAtTarot(it.card.target)
+                                }
+                            },
+                            onNext = {
+                                tarotReading?.let {
+                                    tarotReading = Tarot.next(tarotFingerprint(), it.card.id)
+                                    tarotNote = null
                                 }
                             },
                             onClose = {
@@ -5707,6 +5715,7 @@ private fun ImmersiveTarotCard(
     honesty: String?,
     linkHint: String?,
     onAim: () -> Unit,
+    onNext: () -> Unit,
     onClose: () -> Unit,
 ) {
     if (reading == null) return
@@ -5768,6 +5777,8 @@ private fun ImmersiveTarotCard(
             } else {
                 ActionChip(text = "此刻指不到", on = false, onClick = {})
             }
+            // 挥手的冗余入口：控制器/鼠标/触控用户同样能翻下一张。
+            ActionChip(text = "下一张", on = false, onClick = onNext)
             ActionChip(text = "收起", on = false, onClick = onClose)
         }
     }
