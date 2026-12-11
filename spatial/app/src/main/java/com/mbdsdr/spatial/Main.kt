@@ -3894,6 +3894,10 @@ private fun ImmersiveRoot(state: ObservationState) {
     LaunchedEffect(state.sdrRuntime) {
         readoutModel.sdrLine = SdrRuntimeFormat.line(state.sdrRuntime)
     }
+    // 沉浸 HUD 必须能看到全局错误：默认入口不经过工作台。
+    LaunchedEffect(state.error) {
+        readoutModel.problemLine = state.error
+    }
     LaunchedEffect(aimLabel, lock) {
         readoutModel.aimLabel = aimLabel
         readoutModel.lock = lock
@@ -3976,7 +3980,15 @@ private fun ImmersiveRoot(state: ObservationState) {
     // 面板收在有限角度内：跟随视线的读数只占下方一条，不铺满 FOV。
     // PICO 设计规范：12sp 只是最小可读字号；沉浸 HUD 要比平面窗口更大。
     // 600dp 宽保证正文可读；190dp 高只放目标、状态与一行提示，不留空白底板。
-    val headPanelSize = panelSize(820.dp, if (sdrOnly) 96.dp else 154.dp)
+    val headPanelSize = panelSize(
+        820.dp,
+        when {
+            sdrOnly -> 96.dp
+            // 有错误时多留一行：错误不能被裁掉，否则等于没显示。
+            readoutModel.problemLine != null -> 196.dp
+            else -> 154.dp
+        },
+    )
     val starPanelSize = panelSize(300.dp, 220.dp)
     // 「指给旁边的人看」名牌沿用 point2 的紧凑尺寸，与上面两块各自独立。
     val pointPanelSize = panelSize(300.dp, 190.dp)
@@ -4745,6 +4757,13 @@ private class ImmersiveReadoutModel {
     /** 只在刚拧过皇冠键的两三秒内显示沉浸度，不常驻占着 HUD。 */
     var crownHint by mutableStateOf(false)
     var modeNote by mutableStateOf<String?>(null)
+    /**
+     * 全局错误（档案/回放/加载）在沉浸 HUD 的投影。
+     *
+     * 沉浸模式是默认入口；错误只在工作台显示，等于默认路径上看不到原因
+     * （spec §6 判据 16 的欠账）。这里只做投影，不在这里改错误本身。
+     */
+    var problemLine by mutableStateOf<String?>(null)
 }
 
 /** 星信息卡的数据模型：世界锚定面板只读这些字段，避免面板自己算天球。 */
@@ -5039,6 +5058,16 @@ private fun ImmersiveHeadReadout(
             color = UiTokens.TextSecondary,
             maxLines = 1,
         )
+        model.problemLine?.takeIf { it.isNotBlank() }?.let { problem ->
+            // 沉浸是默认入口：档案/回放/加载失败必须在这里就能读到原因，
+            // 而不是要求用户先进工作台（spec §6 判据 16）。
+            Text(
+                text = "⚠ $problem",
+                style = UiType.Body,
+                color = UiTokens.Danger,
+                maxLines = 2,
+            )
+        }
         // 皇冠是平台级控制（Progressive 样式），两种模式下都能拧；
         // 只要用户真的拧动过就短暂显示当前值，不再只在「现实」模式里提示。
         if (model.crownHint) {
