@@ -3636,6 +3636,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（沉浸 HUD 的站址示例文案传实际站址名，不写死 0,0） | 2026-12-11 20:57 | 本笔 |
 | `spatial/app/src/main/res/values/strings.xml` | 证据线/248c3a42（hud_site_example 改为 %1 占位符） | 2026-12-11 20:57 | 本笔 |
 | `spatial/app/src/main/res/values-en/strings.xml` | 证据线/248c3a42（英文 hud_site_example 同步占位符） | 2026-12-11 20:57 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 证据线/248c3a42（慢但成功的续租不得被判成拼帧超时（跨模块集成用例）） | 2026-12-11 21:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
