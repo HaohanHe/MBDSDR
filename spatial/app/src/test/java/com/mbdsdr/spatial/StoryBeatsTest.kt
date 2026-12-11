@@ -93,6 +93,20 @@ class StoryBeatsTest {
     }
 
     @Test
+    fun tourAndGatewayBeatsPointAtReachableEntries() {
+        val beats = StoryBeats.beats(fullFacts, healthy())
+        // 导览在控制台里；文案必须指到「控制台 → 导览」，不能只说「点导览」。
+        assertTrue(beats[3].line.contains("控制台"))
+        assertTrue(beats[3].line.contains("导览"))
+        // 网关配对在工作台里，不能在文案里让用户在 HUD 上找不存在的按钮。
+        val unpaired = StoryBeats.beats(
+            fullFacts, healthy().copy(gatewayPaired = false),
+        )
+        assertTrue(unpaired[5].line.contains("工作台"))
+        assertTrue(unpaired[5].line.contains("网关"))
+    }
+
+    @Test
     fun introCopyAvoidsFortuneTelling() {
         val banned = listOf("运势", "财运", "预测", "注定", "必将")
         val beats = StoryBeats.beats(fullFacts, healthy())
