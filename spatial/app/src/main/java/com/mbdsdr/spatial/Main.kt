@@ -189,6 +189,7 @@ import com.mbdsdr.spatial.poetics.SkyFingerprint
 import com.mbdsdr.spatial.poetics.SkyStory
 import com.mbdsdr.spatial.poetics.StoryBeats
 import com.mbdsdr.spatial.poetics.IntroState
+import com.mbdsdr.spatial.poetics.LinkLine
 import com.mbdsdr.spatial.poetics.Tarot
 import com.mbdsdr.spatial.poetics.TarotReading
 import com.mbdsdr.spatial.sdr.LinkModeHint
@@ -4178,6 +4179,15 @@ private fun ImmersiveRoot(state: ObservationState) {
     LaunchedEffect(state.sdrRuntime) {
         readoutModel.sdrLine = SdrRuntimeFormat.line(state.sdrRuntime)
     }
+    // 链路常驻（SDR/GNSS 时刻都插着）：已配对读桌面硬件段，未配对说明为什么读不到。
+    LaunchedEffect(gateway.paired, gateway.hardwareText, gateway.statusStale, gateway.status) {
+        readoutModel.linkLine = LinkLine.text(
+            paired = gateway.paired,
+            hardwareText = gateway.hardwareText,
+            status = gateway.status,
+            stale = gateway.statusStale,
+        )
+    }
     // 沉浸 HUD 必须能看到全局错误：默认入口不经过工作台。
     LaunchedEffect(state.error) {
         readoutModel.problemLine = state.error
@@ -4275,6 +4285,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         if (readoutModel.introLine != null) Tarot.WATERMARK else null,
         readoutModel.storyTarget,
         readoutModel.folkloreLine,
+        readoutModel.linkLine,
     ).size
     val headPanelSize = panelSize(
         820.dp,
@@ -4283,6 +4294,14 @@ private fun ImmersiveRoot(state: ObservationState) {
     val starPanelSize = panelSize(300.dp, 220.dp)
     // 星象牌：牌面正文 + 常驻水印 + 两个入口；放在视右侧，不挡正前方星空。
     val tarotPanelSize = panelSize(460.dp, 360.dp)
+    // 牌面旁边带一条真实的过境下行：频点只来自过境目录，查不到就不写（spec §8.4）。
+    val tarotLinkHint = remember(
+        gateway.nextPassName, gateway.nextPassDownlinkHz, gateway.passesStale,
+    ) {
+        LinkLine.passLink(
+            gateway.nextPassName, gateway.nextPassDownlinkHz, gateway.passesStale,
+        )
+    }
     // 「指给旁边的人看」名牌沿用 point2 的紧凑尺寸，与上面两块各自独立。
     val pointPanelSize = panelSize(300.dp, 190.dp)
     val statusPanelSize = panelSize(320.dp, 72.dp)
@@ -4355,6 +4374,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                             reading = tarotReading,
                             note = tarotNote,
                             honesty = readoutModel.storyHonesty,
+                            linkHint = tarotLinkHint,
                             onAim = {
                                 tarotReading?.takeIf { it.targetVisible }?.let {
                                     aimAtTarot(it.card.target)
@@ -5156,6 +5176,11 @@ private class ImmersiveReadoutModel {
     var introLine by mutableStateOf<String?>(null)
     /** 民俗层摘要（含常驻标注）；关闭时为 null，HUD 不出现任何民俗字样。 */
     var folkloreLine by mutableStateOf<String?>(null)
+    /**
+     * 链路一行（SDR/GNSS/租约）：来自桌面 `/status` 的硬件段，不含站址坐标。
+     * 未配对时也写「GNSS 状态不可读」，不让缺失被误读成「一切正常」。
+     */
+    var linkLine by mutableStateOf<String?>(null)
 }
 
 /** 星信息卡的数据模型：世界锚定面板只读这些字段，避免面板自己算天球。 */
@@ -5532,6 +5557,15 @@ private fun ImmersiveHeadReadout(
                 maxLines = 1,
             )
         }
+        model.linkLine?.takeIf { it.isNotBlank() }?.let { line ->
+            // SDR/GNSS 时刻插着：链路一行常驻，未配对时也写清为什么读不到 GNSS。
+            Text(
+                text = line,
+                style = UiType.Micro,
+                color = UiTokens.TextMuted,
+                maxLines = 2,
+            )
+        }
         model.problemLine?.takeIf { it.isNotBlank() }?.let { problem ->
             // 沉浸是默认入口：档案/回放/加载失败必须在这里就能读到原因，
             // 而不是要求用户先进工作台（spec §6 判据 16）。
@@ -5632,6 +5666,7 @@ private fun ImmersiveTarotCard(
     reading: TarotReading?,
     note: String?,
     honesty: String?,
+    linkHint: String?,
     onAim: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -5670,6 +5705,15 @@ private fun ImmersiveTarotCard(
         )
         honesty?.takeIf { it.isNotBlank() }?.let {
             Text(text = it, style = UiType.Micro, color = UiTokens.TextTertiary, maxLines = 2)
+        }
+        linkHint?.takeIf { it.isNotBlank() }?.let {
+            // 频点来自过境目录而不是牌面：写明出处，避免读成「牌说用这个频率」。
+            Text(
+                text = it + "（来自过境目录，不是牌面预测）",
+                style = UiType.Micro,
+                color = UiTokens.TextMuted,
+                maxLines = 2,
+            )
         }
         note?.takeIf { it.isNotBlank() }?.let {
             Text(text = it, style = UiType.Micro, color = UiTokens.Honest, maxLines = 2)
