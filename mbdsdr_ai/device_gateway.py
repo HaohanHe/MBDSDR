@@ -67,6 +67,7 @@ from .headset_command import (
     HeadsetCommandRegistry,
 )
 from .serial_gnss import SerialGNSSReader
+from .tle_epoch import parse_tle_epoch
 
 __all__ = [
     "ROLES",
@@ -2279,6 +2280,11 @@ def _compute_passes_payload(
     passes = []
     for item in entries:
         row = _pass_to_dict(item["pass"])
+        # TLE 历元（来自这份 TLE 自己的第 1 行）：过境精度随历元变旧而下降，
+        # 头显要能说「这份 TLE 有多旧」。解析不出就写 null，绝不猜一个历元。
+        line1 = next((ln for ln in item["tle_lines"] if ln.startswith("1 ")), "")
+        epoch = parse_tle_epoch(line1)
+        row["tle_epoch_utc"] = epoch.isoformat() if epoch is not None else None
         # 连续指向的采样轨：与过境预报同一条 SGP4/站心变换；失败给空表，
         # 头显退回「只对 AOS」，不补点、不外推。
         # 按角步长自适应采样（而非固定 24 点）：过顶自动加密，低仰角稀疏；
@@ -2295,6 +2301,24 @@ def _compute_passes_payload(
     total_count = len(passes)
     if max_items is not None and max_items > 0:
         passes = passes[:int(max_items)]
+    # 返回的这几条过境里**最旧**的历元（不是平均值）：只要有一条 TLE 很旧，
+    # 预报精度就按最旧那条算。全部解析不出就两个字段都给 null，不拿「现在」冒充。
+    known_epochs: List[datetime] = []
+    for row in passes:
+        raw_epoch = row.get("tle_epoch_utc")
+        if not raw_epoch:
+            continue
+        try:
+            known_epochs.append(datetime.fromisoformat(str(raw_epoch)))
+        except ValueError:
+            continue
+    oldest_epoch = min(known_epochs) if known_epochs else None
+    tle_age_hours: Optional[float] = None
+    if oldest_epoch is not None:
+        # 历元在未来（负龄）也原样给出：那是本机/网关时钟可疑的证据，不夹成 0。
+        tle_age_hours = round(
+            (datetime.now(timezone.utc) - oldest_epoch).total_seconds() / 3600.0,
+            3)
     return {
         "schema": PASSES_SCHEMA,
         "source": "sgp4",
@@ -2304,6 +2328,9 @@ def _compute_passes_payload(
         "min_alt_deg": min_alt_v,
         "station": {"lat_deg": float(lat), "lon_deg": float(lon),
                     "alt_m": float(alt_m)},
+        "tle_epoch_oldest_utc": (
+            oldest_epoch.isoformat() if oldest_epoch is not None else None),
+        "tle_age_hours": tle_age_hours,
         "passes": passes,
     }
 

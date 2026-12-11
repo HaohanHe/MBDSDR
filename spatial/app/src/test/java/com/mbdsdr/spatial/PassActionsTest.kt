@@ -118,5 +118,33 @@ class PassActionsTest {
             "不能以「最新」开头，那等于照旧宣称最新",
             !stale.startsWith("本地时间 · 最新"),
         )
+        // 陈旧优先于年龄：刷新失败时不许拿旧的年龄去粉饰新鲜度。
+        assertEquals(stale, PassActions.listCaption(stale = true, tleAgeHours = 0.2))
+    }
+
+    @Test
+    fun listCaptionReportsRealTleAgeWhenGatewayGivesIt() {
+        val young = PassActions.listCaption(stale = false, tleAgeHours = 0.5)
+        assertTrue(young, young.contains("30 分钟"))
+        assertFalse("不足一小时不写小时", young.contains("小时"))
+        val older = PassActions.listCaption(stale = false, tleAgeHours = 2.44)
+        assertTrue(older, older.contains("2.4 小时"))
+        assertFalse("知道年龄就不该只说「最新」", older.contains("最新 TLE"))
+    }
+
+    @Test
+    fun listCaptionFlagsFutureEpochAndFallsBackWhenUnknown() {
+        val future = PassActions.listCaption(stale = false, tleAgeHours = -0.5)
+        assertTrue(future, future.contains("在未来"))
+        assertTrue("要指出时钟可疑", future.contains("时钟可疑"))
+        // 老网关没给年龄：只能说「最新 TLE」（最新取到），不能编年龄。
+        assertEquals(
+            "本地时间 · 最新 TLE",
+            PassActions.listCaption(stale = false, tleAgeHours = null),
+        )
+        assertEquals(
+            "本地时间 · 最新 TLE",
+            PassActions.listCaption(stale = false, tleAgeHours = Double.NaN),
+        )
     }
 }

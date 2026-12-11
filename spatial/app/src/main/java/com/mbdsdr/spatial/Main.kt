@@ -1697,7 +1697,10 @@ private fun WorkbenchObservePage(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = PassActions.listCaption(state.gatewaySnapshot.passesStale),
+                        text = PassActions.listCaption(
+                            state.gatewaySnapshot.passesStale,
+                            state.gatewaySnapshot.tleAgeHours,
+                        ),
                         style = UiType.Caption,
                         color = UiTokens.TextSecondary,
                         modifier = Modifier.weight(1f),

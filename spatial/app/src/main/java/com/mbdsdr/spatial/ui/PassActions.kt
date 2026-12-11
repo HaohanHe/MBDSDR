@@ -94,11 +94,19 @@ object PassActions {
      *
      * 刷新失败但留着旧列表时，**不能**再写「最新 TLE」——那份过境可能已经是
      * 几小时前的；与 HUD 链路行的「（上次结果）」同一口径。
+     *
+     * [tleAgeHours] 是网关给的「最旧一条 TLE 历元距今小时数」：知道就说知道，
+     * 老网关没给（null）才退回「最新 TLE」——这里的「最新」指最新取到，
+     * 不是宣称 TLE 新鲜。负数代表历元在未来，属于时钟可疑，照实说。
      */
-    fun listCaption(stale: Boolean): String = if (stale) {
-        "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
-    } else {
-        "本地时间 · 最新 TLE"
+    fun listCaption(stale: Boolean, tleAgeHours: Double? = null): String = when {
+        stale -> "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
+        tleAgeHours == null || !tleAgeHours.isFinite() -> "本地时间 · 最新 TLE"
+        tleAgeHours < 0.0 -> "本地时间 · TLE 历元在未来（本机/网关时钟可疑）"
+        tleAgeHours < 1.0 -> "本地时间 · TLE 距今 " +
+            Math.round(tleAgeHours * 60).toInt() + " 分钟"
+        else -> "本地时间 · TLE 距今 " +
+            String.format(Locale.US, "%.1f", tleAgeHours) + " 小时"
     }
 
     private fun formatDeg(value: Double): String =

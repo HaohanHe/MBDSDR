@@ -542,6 +542,21 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun tleAgeHoursReadsOnlyFiniteGatewayValue() {
+        fun json(text: String) = JsonParser.parseString(text).asJsonObject
+        assertEquals(2.5, GatewayFormat.tleAgeHours(json("""{"tle_age_hours":2.5}""")) ?: 0.0, 1e-9)
+        assertNull("老网关没给龄就只能是未知", GatewayFormat.tleAgeHours(json("{}")))
+        assertNull(
+            "字符串不是数，不能当年龄读",
+            GatewayFormat.tleAgeHours(json("""{"tle_age_hours":"2.5"}""")),
+        )
+        assertNull(
+            "null 不等于 0 小时",
+            GatewayFormat.tleAgeHours(json("""{"tle_age_hours":null}""")),
+        )
+    }
+
+    @Test
     fun emptyPassesSaysSo() {
         val json = JsonParser.parseString(
             """{"schema":"mbdsdr.sat-passes/1","count":0,"passes":[]}""").asJsonObject
@@ -550,7 +565,8 @@ class GatewayControllerTest {
 
     @Test
     fun refreshPassesKeepsChoicesAndCyclesWithoutLeftovers() {
-        val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"tle_age_hours":2.5,
+            "passes":[
             {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
              "max_alt_deg":50.0,"downlink_hz":145800000.0,"downlink_mode":"nfm",
              "track":[{"unix":2000,"az":30.0,"el":10.0}]},
@@ -574,6 +590,8 @@ class GatewayControllerTest {
         assertEquals("过境已更新", c.state.status)
         assertFalse(c.state.busy)
         assertNull(c.state.nextPassDownlinkHz)
+        // TLE 龄只转述网关给的值：知道多旧才敢写「距今」。
+        assertEquals(2.5, c.state.tleAgeHours ?: 0.0, 1e-9)
 
         c.selectNextPass()
         assertEquals("B", c.state.nextPassName)

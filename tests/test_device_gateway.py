@@ -8,6 +8,7 @@
 4. 没有任何写硬件端点；`/bridge/*` 这类写路径在本网关 404。
 """
 import json
+import math
 import os
 import sys
 import time
@@ -523,7 +524,8 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     keys = {"name", "rise_utc", "set_utc", "peak_utc", "rise_unix",
             "set_unix", "peak_unix", "max_alt_deg", "rise_az_deg",
             "set_az_deg", "duration_s", "sunlit",
-            "downlink_hz", "downlink_mode", "downlink_note", "track"}
+            "downlink_hz", "downlink_mode", "downlink_note", "track",
+            "tle_epoch_utc"}
     for p in passes:
         assert set(p) == keys
         assert p["name"] == "ISS (ZARYA)"
@@ -553,6 +555,15 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         # AOS 接近 → 正多普勒；LOS 远离 → 负多普勒（145.8 MHz 的 ISS）。
         assert track[0]["doppler_hz"] > 0.0
         assert track[-1]["doppler_hz"] < 0.0
+        # TLE 历元逐条给出（来自各自 TLE 第 1 行），并汇总出「最旧的那条」：
+        # 预报精度按最旧 TLE 算，不能只看最新一条。
+        assert p["tle_epoch_utc"].endswith("+00:00")
+    assert data["tle_epoch_oldest_utc"] is not None
+    assert data["tle_epoch_oldest_utc"].endswith("+00:00")
+    # 测试 TLE 是历史历元：龄必须是有限正数，不是 0 也不是 None。
+    assert isinstance(data["tle_age_hours"], float)
+    assert math.isfinite(data["tle_age_hours"])
+    assert data["tle_age_hours"] > 0.0
 
 
 def test_tle_passes_provider_rejects_bad_args_and_empty_file(tmp_path):
@@ -569,6 +580,20 @@ def test_tle_passes_provider_rejects_bad_args_and_empty_file(tmp_path):
         str(tmp_path / "missing.txt"), lat=1, lon=2)
     with pytest.raises(FileNotFoundError):
         missing()
+
+
+def test_passes_tle_epoch_unknown_stays_null(tmp_path, monkeypatch):
+    """历元解析不出时三个字段都给 null：不拿「现在」冒充 TLE 历元。"""
+    path = tmp_path / "tle.txt"
+    path.write_text("\n".join(_ISS_TLE), encoding="utf-8")
+    import mbdsdr_ai.device_gateway as dg
+
+    monkeypatch.setattr(dg, "parse_tle_epoch", lambda line1: None)
+    data = dg.build_tle_passes_provider(str(path), lat=40.0, lon=-100.0)()
+    assert data["passes"], "前提：历元未知不影响照常预报过境"
+    assert all(p["tle_epoch_utc"] is None for p in data["passes"])
+    assert data["tle_epoch_oldest_utc"] is None
+    assert data["tle_age_hours"] is None
 
 
 def test_station_passes_provider_reorders_station_each_call(tmp_path):

@@ -53,6 +53,13 @@ data class GatewayUiState(
     /** 上次刷新失败但留有旧摘要：面板据此标注「未联网·上次结果」。 */
     val panoramaStale: Boolean = false,
     val passesStale: Boolean = false,
+    /**
+     * 返回过境里最旧一条 TLE 的历元距今小时数（`/passes.tle_age_hours`）。
+     *
+     * null = 老网关没给或解析不出——此时只能说「最新 TLE」（最新取到），
+     * 不能编一个年龄；负数是历元在未来，说明时钟可疑。
+     */
+    val tleAgeHours: Double? = null,
     /** 权威端当前天空视图一行（`mbdsdr.sky-view/1`）；未取到时为空。 */
     val skyText: String = "",
     /** 上次成功取到 `/sky` 的本机 Unix 秒；0 = 本段连接尚无快照。 */
@@ -752,8 +759,7 @@ object GatewayFormat {
         return "位姿 ${rows.size} 条：" + rows.joinToString(" / ")
     }
 
-    fun passesSummary(json: JsonObject, limit: Int = 3): String {
-        val passes = json.getAsJsonArray("passes") ?: return "无过境数据"
+    fun passesSummary(json: JsonObject, limit: Int = 3): String {        val passes = json.getAsJsonArray("passes") ?: return "无过境数据"
         val count = json.get("count")?.takeIf { it.isJsonPrimitive }?.asInt ?: passes.size()
         if (passes.size() == 0) return "过境 0 条（检查 TLE 与站址）"
         val rows = mutableListOf<String>()
@@ -772,6 +778,15 @@ object GatewayFormat {
         val more = if (passes.size() > limit) " …" else ""
         return "过境 $count 条：" + rows.joinToString(" / ") + more
     }
+
+    /**
+     * `/passes.tle_age_hours`：这批过境里最旧一条 TLE 的历元距今小时数。
+     *
+     * null = 老网关没给（或不是有限数）——此时只能说「最新 TLE」（指最新取到），
+     * 不能编一个年龄；负数是历元在未来，原样交给文案层说明时钟可疑。
+     */
+    fun tleAgeHours(json: JsonObject): Double? =
+        num(json, "tle_age_hours")?.takeIf { it.isFinite() }
 
     /** `/sky` 信封：缺 schema/stars/view 的截断回执不显示成天空。 */
     fun isSkyViewEnvelope(json: JsonObject): Boolean =
@@ -1231,6 +1246,18 @@ object GatewayFormat {
         return SdrFormat.decibelsToLevels(db).toList()
     }
 }
+
+/**
+ * `/passes` 一次回执里本控制器要落地的三样东西：摘要、可选过境、TLE 龄。
+ *
+ * TLE 龄只转述权威端给的 `tle_age_hours`，不在这里按本机时钟重算——网关
+ * 读的是同一份 TLE 文件，重算只会多一处漂移源。
+ */
+private data class PassesReply(
+    val summary: String,
+    val targets: List<PassTarget>,
+    val tleAgeHours: Double?,
+)
 
 class GatewayController(
     private val clock: () -> Long = System::currentTimeMillis,
@@ -1875,7 +1902,11 @@ class GatewayController(
             }) {
                 val json = client.passes(request.token)
                 val targets = GatewayFormat.passTargets(json, nowUnix)
-                Triple(GatewayFormat.passesSummary(json), targets, targets.firstOrNull())
+                PassesReply(
+                    summary = GatewayFormat.passesSummary(json),
+                    targets = targets,
+                    tleAgeHours = GatewayFormat.tleAgeHours(json),
+                )
             }
         } finally {
             // 协程取消等未进入常规失败回调的路径也不能留下永久 busy=true。
@@ -1906,6 +1937,7 @@ class GatewayController(
                     passesText = summary,
                     passesUpdatedUnix = nowUnix,
                     passesStale = false,
+                    tleAgeHours = parsed.tleAgeHours,
                     passChoices = targets,
                     status = if (silent) current.status else droppedNote,
                 ),
