@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import com.mbdsdr.spatial.sky.BaseSky
 import com.mbdsdr.spatial.sky.CalibrationStatus
+import com.mbdsdr.spatial.sky.ExampleSites
 import com.mbdsdr.spatial.sky.PointingCalibration
 import com.mbdsdr.spatial.sky.PointingCalibrationMath
 import com.mbdsdr.spatial.sky.PointingCalibrationStore
@@ -2431,15 +2432,9 @@ private fun ImmersiveRoot(state: ObservationState) {
     val clock = remember { ImmersiveClock(System.currentTimeMillis() / 1000) }
     val minuteBucket by clock.minute
     val nowUnix = minuteBucket * 60
-    // 默认站址取吉林市（演示站，界面明确标注「演示」）；
-    // 有观测包或已配对网关时，下面仍以真实站址优先。
-    val sites = listOf(
-        Triple(43.84, 126.55, "吉林·演示站"),
-        Triple(40.0, 116.4, "北京"),
-        Triple(29.6, 91.1, "拉萨"),
-        Triple(-33.9, 151.2, "悉尼"),
-        Triple(0.0, 0.0, "赤道 0,0"),
-    )
+    // 站址一律用中性示例（0,0 / 示例 A/B/C），不内置任何真实城市坐标：
+    // 公开仓库的默认站址必须是示例值；真实站址只来自观测包或已配对网关。
+    val sites = ExampleSites.all
     var siteIdx by remember { mutableStateOf(0) }
     var aimAz by remember { mutableStateOf(180.0) }
     var aimAlt by remember { mutableStateOf(30.0) }
@@ -3237,7 +3232,7 @@ private fun ImmersiveRoot(state: ObservationState) {
 
         // 开场先给一句“这场演示在哪里”，再进入第一站；不是一上来就报参数。
         // 时间来自固定演示星历，必须明确写“演示剧本”，不能冒充此刻真实天象。
-        say("行空 · 演示剧本 · 冬夜 21:30，吉林。猎户座正从东南方升起。")
+        say("行空 · 演示剧本 · 冬夜 21:30，示例站点。猎户座正从东南方升起。")
         wait(5_000)
 
         // 讲解必须跟着「实际指到的那颗星」走：固定星历下有些名星可能在地平线下
