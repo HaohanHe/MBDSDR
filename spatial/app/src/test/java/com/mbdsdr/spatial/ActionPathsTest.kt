@@ -22,12 +22,13 @@ class ActionPathsTest {
 
     @Test
     fun tableMatchesSpecRowByRow() {
+        // 起停接收没有手势语义：第二入口是头显独立 SDR 窗口，不是「计划中的手势」。
         assertEquals(
-            setOf(InputPath.GESTURE, InputPath.HUD),
+            setOf(InputPath.HUD, InputPath.WINDOW),
             ActionPaths.table[KeyAction.START_RECEIVE],
         )
         assertEquals(
-            setOf(InputPath.GESTURE, InputPath.HUD),
+            setOf(InputPath.HUD, InputPath.WINDOW),
             ActionPaths.table[KeyAction.STOP_RECEIVE],
         )
         assertEquals(
@@ -71,19 +72,19 @@ class ActionPathsTest {
     }
 
     @Test
-    fun gestureActionsAreExactlyTheGesturedOnes() {
+    fun gestureActionsAreExactlyTheWiredOnes() {
+        // 只登记已经接真实手部帧的三个动作；起停接收没有手势语义。
         assertEquals(
             setOf(
-                KeyAction.START_RECEIVE,
-                KeyAction.STOP_RECEIVE,
                 KeyAction.FLIP_TAROT,
                 KeyAction.AIM_TARGET,
                 KeyAction.OPEN_WORKBENCH,
             ),
             ActionPaths.gestureActions(),
         )
-        // 退出沉浸没有手势语义，只剩 HUD 与系统返回
         assertTrue(KeyAction.EXIT_IMMERSIVE !in ActionPaths.gestureActions())
+        assertTrue(KeyAction.START_RECEIVE !in ActionPaths.gestureActions())
+        assertTrue(KeyAction.STOP_RECEIVE !in ActionPaths.gestureActions())
     }
 
     @Test

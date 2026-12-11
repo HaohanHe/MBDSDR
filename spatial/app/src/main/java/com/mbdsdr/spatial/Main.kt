@@ -4329,6 +4329,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                             onOpenWorkbench = { openWorkbench() },
                             onFlipTarot = { flipTarot() },
                             onSkipIntro = { introElapsed = StoryBeats.TOTAL_SEC },
+                            onOpenConsole = { hudExpanded = true },
                         )
                     }
                 }
@@ -5407,6 +5408,7 @@ private fun ImmersiveHeadReadout(
     onOpenWorkbench: () -> Unit,
     onFlipTarot: () -> Unit,
     onSkipIntro: () -> Unit,
+    onOpenConsole: () -> Unit,
 ) {
     if (sdrOnly) {
         Row(
@@ -5503,6 +5505,14 @@ private fun ImmersiveHeadReadout(
                 text = "星象牌",
                 tone = UiTokens.TextMuted,
                 onClick = onFlipTarot,
+            )
+            // 控制台：导览/校准/站点切换/民俗层开关都在里面。
+            // 之前 `hudExpanded` 从没有入口置 true，等于整块控制台不可达；
+            // 这个胶囊就是它唯一的入口，不能省。
+            HudPill(
+                text = "控制台",
+                tone = UiTokens.TextMuted,
+                onClick = onOpenConsole,
             )
             // 开场脚本不阻塞操作：随时可以一整段跳过，回到常驻读数。
             if (model.introLine != null) {

@@ -19,6 +19,8 @@ enum class KeyAction(val labelZh: String) {
 enum class InputPath(val labelZh: String) {
     GESTURE("手势"),
     HUD("HUD 按钮"),
+    /** 头显里的独立 WindowContainer（如「只听 SDR」频谱窗口），与相机 HUD 是两个表面。 */
+    WINDOW("头显独立窗口"),
     PHONE("手机遥控"),
     SYSTEM("系统返回/手柄"),
 }
@@ -36,14 +38,17 @@ object ActionPaths {
     private const val MIN_PATHS = 2
 
     /**
-     * 登记表。手势的具体语义见规范 §8.3：捏合=确认/翻牌、掌心向外=停止、
-     * 指向=对准、张开手掌=开关工作台。
+     * 登记表。只登记**已经接线**的入口；手势表以规范 §8.3 为准：
+     * 捏合=确认/翻牌、张开手掌=开关工作台、指向=对准。
+     *
+     * 起停接收没有手势语义（规范未定义），第二入口是头显独立 SDR 窗口
+     * （`SdrPanel` 在「只听 SDR」窗口里同样有开始/停止），不是手势。
      */
     val table: Map<KeyAction, Set<InputPath>> = mapOf(
-        // 捏合确认 / HUD「开始接收」
-        KeyAction.START_RECEIVE to setOf(InputPath.GESTURE, InputPath.HUD),
-        // 掌心向外 / HUD「停止接收」
-        KeyAction.STOP_RECEIVE to setOf(InputPath.GESTURE, InputPath.HUD),
+        // HUD「开始接收」/ 独立 SDR 窗口的开始按钮
+        KeyAction.START_RECEIVE to setOf(InputPath.HUD, InputPath.WINDOW),
+        // HUD「停止接收」/ 独立 SDR 窗口的停止按钮
+        KeyAction.STOP_RECEIVE to setOf(InputPath.HUD, InputPath.WINDOW),
         // 捏合翻牌 / HUD「翻开星象牌」
         KeyAction.FLIP_TAROT to setOf(InputPath.GESTURE, InputPath.HUD),
         // 指向停留 / HUD「对准目标」（手机遥控的对准另走 net 层协议，不在此表）
