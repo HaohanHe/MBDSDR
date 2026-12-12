@@ -177,6 +177,48 @@ class PassActionsTest {
     }
 
     @Test
+    fun listCaptionStatesTheFiltersFromReceipt() {
+        // 筛选口径来自回执：窗口 24 小时、最低仰角 10°。
+        assertEquals(
+            "本地时间 · 未来 24 小时 · 仰角 ≥10° · TLE 距今 2.5 小时",
+            PassActions.listCaption(
+                stale = false,
+                tleAgeHours = 2.5,
+                hours = 24.0,
+                minAltDeg = 10.0,
+            ),
+        )
+        // 6.5 小时不被截成 6；缺一项就少说一项，不替网关编口径。
+        assertTrue(
+            PassActions.listCaption(stale = false, hours = 6.5)
+                .contains("未来 6.5 小时"),
+        )
+        assertFalse(
+            PassActions.listCaption(stale = false, hours = 6.0).contains("仰角"),
+        )
+        assertFalse(
+            PassActions.listCaption(stale = false, minAltDeg = 10.0)
+                .contains("未来"),
+        )
+        // 陈旧时不谈口径，只说明「上次结果」——旧列表的筛选条件不再代表现状。
+        assertEquals(
+            PassActions.listCaption(stale = true),
+            PassActions.listCaption(
+                stale = true, hours = 24.0, minAltDeg = 10.0),
+        )
+    }
+
+    @Test
+    fun emptyListNoteUsesReceiptWindowForZero() {
+        val zero = PassActions.emptyListNote(
+            stale = false, returned = 0, count = 0, hours = 6.0)
+        assertTrue(zero, zero.contains("未来 6 小时"))
+        assertFalse("给了窗口就不写含糊的「未来窗口」", zero.contains("未来窗口"))
+        val unknown = PassActions.emptyListNote(stale = false, returned = 0, count = 0)
+        assertTrue("老网关没给窗口才退回含糊说法", unknown.contains("未来窗口"))
+    }
+
+    @Test
     fun emptyListNoteSeparatesNotFetchedFromFetchedButUnusable() {
         val notFetched = PassActions.emptyListNote(stale = false, returned = null)
         assertTrue(notFetched, notFetched.contains("还没数据"))

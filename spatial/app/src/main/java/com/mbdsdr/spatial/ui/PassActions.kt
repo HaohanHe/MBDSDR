@@ -125,11 +125,44 @@ object PassActions {
      * [tleAgeHours] 是网关给的「最旧一条 TLE 历元距今小时数」：知道就说知道，
      * 老网关没给（null）才退回「最新 TLE」——这里的「最新」指最新取到，
      * 不是宣称 TLE 新鲜。负数代表历元在未来，属于时钟可疑，照实说。
+     *
+     * [hours]/[minAltDeg] 是这份列表的筛选口径（回执里的 `hours`/
+     * `min_alt_deg`）：不写出来，读者会以为「没列出来 = 天上没有」，
+     * 其实可能只是低于最低仰角或被窗口截掉。缺字段就不写，不替网关编口径。
      */
-    fun listCaption(stale: Boolean, tleAgeHours: Double? = null): String = when {
-        stale -> "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
-        else -> "本地时间 · " + (tleAgeText(tleAgeHours) ?: "最新 TLE")
+    fun listCaption(
+        stale: Boolean,
+        tleAgeHours: Double? = null,
+        hours: Double? = null,
+        minAltDeg: Double? = null,
+    ): String {
+        if (stale) return "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
+        val parts = mutableListOf("本地时间")
+        criteriaText(hours, minAltDeg)?.let { parts.add(it) }
+        parts.add(tleAgeText(tleAgeHours) ?: "最新 TLE")
+        return parts.joinToString(" · ")
     }
+
+    /**
+     * 列表的筛选口径一句话（「未来 24 小时 · 仰角 ≥10°」）；两项都没有就
+     * 返回 null（老网关没给，不编）。
+     */
+    private fun criteriaText(hours: Double?, minAltDeg: Double?): String? {
+        val window = hours?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { "未来 ${numberText(it)} 小时" }
+        val minAlt = minAltDeg?.takeIf { it.isFinite() }
+            ?.let { "仰角 ≥${numberText(it)}°" }
+        val items = listOfNotNull(window, minAlt)
+        return if (items.isEmpty()) null else items.joinToString(" · ")
+    }
+
+    /** 整数值不带小数点（24.0 → 24），带小数的保留一位（6.5 → 6.5）。 */
+    private fun numberText(value: Double): String =
+        if (value == Math.floor(value) && Math.abs(value) < 1e9) {
+            value.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.1f", value)
+        }
 
     /**
      * 「今晚」列表为空时的说明。三种空必须分开说，不能都写成「还没数据」：
@@ -145,6 +178,7 @@ object PassActions {
         returned: Int?,
         count: Int? = null,
         tleAgeHours: Double? = null,
+        hours: Double? = null,
     ): String {
         val age = tleAgeText(tleAgeHours)
         val ageTail = if (age != null) "；$age" else ""
@@ -160,7 +194,9 @@ object PassActions {
             val more = count?.takeIf { it > 0 }?.let {
                 "（网关说窗口内有 $it 条，但这次回执一条都没带回）"
             } ?: ""
-            return "这次取到 0 条过境$more：未来窗口内没有过境（不是没取到）$ageTail"
+            val window = hours?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { "未来 ${numberText(it)} 小时" } ?: "未来窗口"
+            return "这次取到 0 条过境$more：$window 内没有过境（不是没取到）$ageTail"
         }
         val truncation = count?.takeIf { it > returned }?.let {
             "（窗口内共 $it 条，回执只带回 $returned 条）"

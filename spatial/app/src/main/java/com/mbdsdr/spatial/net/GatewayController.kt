@@ -70,6 +70,10 @@ data class GatewayUiState(
     val passesReturned: Int? = null,
     /** 同一回执的窗口内总数（`count`，截断前）；null = 老网关没给这个字段。 */
     val passesCount: Int? = null,
+    /** 同一回执的过境窗口小时数（`hours`）；null = 老网关没给，不写窗口。 */
+    val passesHours: Double? = null,
+    /** 同一回执的最低仰角（`min_alt_deg`）；null = 老网关没给，不写筛选口径。 */
+    val passesMinAltDeg: Double? = null,
     /** 权威端当前天空视图一行（`mbdsdr.sky-view/1`）；未取到时为空。 */
     val skyText: String = "",
     /** 上次成功取到 `/sky` 的本机 Unix 秒；0 = 本段连接尚无快照。 */
@@ -820,6 +824,14 @@ object GatewayFormat {
     fun passesCount(json: JsonObject): Int? =
         num(json, "count")?.takeIf { it.isFinite() }?.toInt()
 
+    /** `/passes.hours`：窗口小时数；非有限/≤0 视为缺测（不写窗口）。 */
+    fun passesHours(json: JsonObject): Double? =
+        num(json, "hours")?.takeIf { it.isFinite() && it > 0.0 }
+
+    /** `/passes.min_alt_deg`：列表的最低仰角；非有限视为缺测。 */
+    fun passesMinAltDeg(json: JsonObject): Double? =
+        num(json, "min_alt_deg")?.takeIf { it.isFinite() }
+
     /** `/sky` 信封：缺 schema/stars/view 的截断回执不显示成天空。 */
     fun isSkyViewEnvelope(json: JsonObject): Boolean =
         stringAt(json, "schema") == "mbdsdr.sky-view/1" &&
@@ -1334,6 +1346,10 @@ private data class PassesReply(
     val returned: Int,
     /** 窗口内总数（截断前）；老网关没给就是 null。 */
     val count: Int?,
+    /** 窗口小时数（`hours`）；老网关没给就是 null。 */
+    val hours: Double?,
+    /** 最低仰角（`min_alt_deg`）；老网关没给就是 null。 */
+    val minAltDeg: Double?,
 )
 
 class GatewayController(
@@ -1549,6 +1565,8 @@ class GatewayController(
         passesStale = false,
         passesReturned = null,
         passesCount = null,
+        passesHours = null,
+        passesMinAltDeg = null,
         skyText = "",
         skyUpdatedUnix = 0L,
         skyStale = false,
@@ -1987,6 +2005,8 @@ class GatewayController(
                     tleAgeHours = GatewayFormat.tleAgeHours(json),
                     returned = json.getAsJsonArray("passes")?.size() ?: 0,
                     count = GatewayFormat.passesCount(json),
+                    hours = GatewayFormat.passesHours(json),
+                    minAltDeg = GatewayFormat.passesMinAltDeg(json),
                 )
             }
         } finally {
@@ -2027,6 +2047,8 @@ class GatewayController(
                     tleAgeHours = parsed.tleAgeHours,
                     passesReturned = parsed.returned,
                     passesCount = parsed.count,
+                    passesHours = parsed.hours,
+                    passesMinAltDeg = parsed.minAltDeg,
                     passChoices = targets,
                     status = if (silent) current.status else droppedNote,
                 ),

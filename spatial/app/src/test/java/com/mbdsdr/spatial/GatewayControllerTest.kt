@@ -701,7 +701,8 @@ class GatewayControllerTest {
     @Test
     fun refreshPassesRecordsReturnedAndCountEvenWhenNothingIsUsable() {
         var nowMs = 1_000_000L
-        val payload = """{"schema":"mbdsdr.sat-passes/1","count":5,"passes":[
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":5,"hours":6.0,
+            "min_alt_deg":10.0,"passes":[
             {"name":"GONE","rise_unix":1500,"peak_unix":1600,"set_unix":1800,
              "rise_az_deg":10.0,"max_alt_deg":30.0}]}"""
         val fake = FakeGateway { call ->
@@ -718,6 +719,9 @@ class GatewayControllerTest {
         assertEquals(1, c.state.passChoices.size)
         assertEquals("回执条数要记下来，不能只留可追列表", 1, c.state.passesReturned)
         assertEquals(5, c.state.passesCount)
+        // 筛选口径也要留下：否则「今晚」说不清这份列表是按什么筛的。
+        assertEquals(6.0, c.state.passesHours ?: 0.0, 1e-9)
+        assertEquals(10.0, c.state.passesMinAltDeg ?: 0.0, 1e-9)
 
         // 时间推进到这条已落地平线：回执仍有 1 条，但一条都不可追。
         nowMs = 2_000_000L

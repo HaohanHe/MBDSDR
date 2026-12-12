@@ -1707,6 +1707,7 @@ private fun WorkbenchObservePage(
                             gw.passesReturned,
                             gw.passesCount,
                             gw.tleAgeHours,
+                            gw.passesHours,
                         ),
                         style = UiType.Caption,
                         color = UiTokens.TextTertiary,
@@ -1730,6 +1731,8 @@ private fun WorkbenchObservePage(
                         text = PassActions.listCaption(
                             state.gatewaySnapshot.passesStale,
                             state.gatewaySnapshot.tleAgeHours,
+                            state.gatewaySnapshot.passesHours,
+                            state.gatewaySnapshot.passesMinAltDeg,
                         ),
                         style = UiType.Caption,
                         color = UiTokens.TextSecondary,
