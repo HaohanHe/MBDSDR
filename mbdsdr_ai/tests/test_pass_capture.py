@@ -246,6 +246,29 @@ def test_doppler_failure_does_not_reuse_stale_frequency(tmp_path):
     assert backend.tuned == [100e6]  # only the final restoration touched hardware
 
 
+def test_hand_edited_plan_must_use_a_catalog_downlink(tmp_path):
+    """plan 是 JSON，人手能改：频点不在该星目录里就拒绝执行，不录「名不符实」。"""
+    plan = _plan(tmp_path)  # NOAA 19 · apt · 137.100 MHz
+    backend = _Backend()
+
+    wrong_freq = dict(plan, downlink_hz=137_500_000.0, tuning_hz=137_500_000.0)
+    with pytest.raises(pc.CaptureError) as bad_freq:
+        pc.run_pass_capture(wrong_freq, _manager(backend), now=lambda: 95,
+                            sleep=lambda _: None)
+    assert bad_freq.value.code == "link_not_in_catalog"
+    assert "137.500 MHz" in str(bad_freq.value)
+    assert "137.100 MHz" in str(bad_freq.value)  # 候选要列出来，别只说「错了」
+
+    wrong_sat = dict(plan, satellite="NOT IN CATALOG 12345")
+    with pytest.raises(pc.CaptureError) as bad_sat:
+        pc.run_pass_capture(wrong_sat, _manager(backend), now=lambda: 95,
+                            sleep=lambda _: None)
+    assert bad_sat.value.code == "unknown_satellite"
+
+    # 校验发生在碰硬件之前：两次拒绝都不应产生任何调谐。
+    assert backend.tuned == []
+
+
 def test_sstv_execution_writes_real_audio_and_reports_decode_failure(tmp_path):
     plan = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)", link_index=2)
     backend = _Backend()

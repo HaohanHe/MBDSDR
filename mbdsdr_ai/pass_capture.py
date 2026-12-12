@@ -294,6 +294,37 @@ def decode_capture(plan: Dict[str, Any], audio_path: Optional[str] = None
             "decode_reason": f"mode_{mode}_decoder_not_in_capture_slice", "image": None}
 
 
+def _verify_plan_link(plan: Dict[str, Any]) -> None:
+    """手工 plan（``action=run`` 直接吃 JSON）也必须指到目录里真实存在的下行。
+
+    plan 带着卫星名与 ``downlink_hz``，执行器据此调谐并跑多普勒。plan 是
+    JSON，人手/模型都能改：频点若不在该星目录里（或改成了别的星的下行），
+    录下来的东西与报告里的名字对不上。这里按目录重查，宁可拒绝执行，
+    也不录一段「名字是 A、频点是 B」的数据。
+
+    容差 1 kHz：目录里是精确值，允许手工按 MHz 四位小数回填。
+    """
+    name = str(plan.get("satellite") or "")
+    found = find_tuning_options(name)
+    if found is None:
+        raise CaptureError("unknown_satellite", f"链路目录没有 {name} 的下行")
+    if found["entry"]["_link_name"] == "qo_100":
+        raise CaptureError("geostationary_no_pass",
+                           "QO-100 是 GEO 常驻转发器，不使用 LEO AOS/LOS 多普勒会话；请用链路书签接收")
+    links = list(found["downlinks"])
+    hz = float(plan.get("downlink_hz") or 0.0)
+    for item in links:
+        freq = item.get("freq_hz")
+        if isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
+                and abs(float(freq) - hz) <= 1_000.0:
+            return
+    listing = " / ".join(_link_label(i, item) for i, item in enumerate(links))
+    raise CaptureError(
+        "link_not_in_catalog",
+        f"计划频点 {hz / 1e6:.3f} MHz 不在 {name} 的目录下行里（{listing}）；"
+        "手工 plan 必须用目录里的频点")
+
+
 def run_pass_capture(plan: Dict[str, Any], manager: Any,
                      station: Optional[Dict[str, float]] = None,
                      now: Optional[Callable[[], float]] = None,
@@ -309,6 +340,7 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
     The executor never auto-connects hardware and never emits fake IQ.
     """
     _validate_plan(plan)
+    _verify_plan_link(plan)
     now = now or time.time
     sleep = sleep or time.sleep
     station = None if station is None else dict(station)
