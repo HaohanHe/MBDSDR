@@ -221,6 +221,12 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayGnssFixAge": "Last fix {seconds} s ago",
+  "@settingsGatewayGnssFixAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
   "settingsGatewayGnssPort": "Port {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

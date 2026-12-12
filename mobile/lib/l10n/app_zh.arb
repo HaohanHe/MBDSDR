@@ -280,6 +280,12 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayGnssFixAge": "距上次定位 {seconds} s",
+  "@settingsGatewayGnssFixAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
   "settingsGatewayGnssPort": "端口 {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

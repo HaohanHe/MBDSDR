@@ -2498,6 +2498,7 @@ def build_desktop_status_provider(
                             for key in (
                                 "connected", "port", "fix", "satellites",
                                 "hdop", "antenna", "last_update_utc",
+                                "fix_age_s",
                                 "time_source", "precision", "site_source",
                                 "reason",
                             )

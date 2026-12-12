@@ -3176,6 +3176,7 @@ class GatewayControllerTest {
                "gnss":{"connected":true,"port":"COM10","fix":true,
                        "satellites":8,"hdop":0.8,"antenna":"ok",
                        "last_update_utc":"2026-11-26T06:00:01Z",
+                       "fix_age_s":1.5,
                        "lat_deg":12.34,"lon_deg":56.78},
                "missing":[]}""").asJsonObject
         val text = GatewayFormat.statusSummary(full)
@@ -3191,6 +3192,7 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("COM10"))
         assertTrue(text, text.contains("卫星 8"))
         assertTrue(text, text.contains("HDOP 0.8"))
+        assertTrue("已定位要说清多久前定位的", text.contains("定位 1.5 s 前"))
         assertTrue(text, text.contains("2026-11-26T06:00:01Z"))
         assertFalse(text, text.contains("12.34"))
         assertFalse(text, text.contains("56.78"))
@@ -3224,7 +3226,8 @@ class GatewayControllerTest {
                       "rtl_tcp":{"host":7,"port":"1234"},
                       "lease_active":"true","lease":[]},
                "gnss":{"connected":1,"fix":"true","satellites":"8",
-                       "hdop":"0.8","last_update_utc":false},
+                       "hdop":"0.8","last_update_utc":false,
+                       "fix_age_s":"1.5"},
                "missing":["gnss"]}""").asJsonObject
         val text = GatewayFormat.statusSummary(malformed)
         assertTrue(text, text.contains("SDR —"))
@@ -3234,6 +3237,8 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("缺项 gnss"))
         assertFalse("字符串年龄不是年龄，不能写「距上次数据 6 s」",
             text.contains("距上次数据"))
+        assertFalse("字符串年龄不能写成「定位 1.5 s 前」",
+            text.contains("定位 1.5"))
         assertFalse(text, text.contains("在线"))
         assertFalse(text, text.contains("已定位"))
 

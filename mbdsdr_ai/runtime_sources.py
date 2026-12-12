@@ -744,6 +744,11 @@ class RuntimeSources:
         if last_sync_reason:
             reason = f"{reason}；{last_sync_reason}" if reason else last_sync_reason
 
+        # 定位时刻距今秒数：正常 1 Hz 刷新时接近 0；串口还连着但不再出 NMEA
+        # 时会一直涨——只写「已定位」分不出「刚定位」和「一小时前的旧解」。
+        fix_ts = _finite(gnss_info.get("timestamp"))
+        fix_age = (now - fix_ts) if gnss_info["fix"] and fix_ts is not None else None
+
         gnss = {
             "connected": gnss_info["connected"],
             "port": gnss_info["port"],
@@ -758,6 +763,8 @@ class RuntimeSources:
             "satellites": gnss_info["satellites"],
             "hdop": gnss_info["hdop"],
             "last_update_utc": _iso_utc(gnss_info["timestamp"]),
+            # 原样给出（负数=GNSS/本机时钟回拨），不夹成 0 冒充刚定位。
+            "fix_age_s": fix_age,
             "reason": reason,
         }
         with self._lock:

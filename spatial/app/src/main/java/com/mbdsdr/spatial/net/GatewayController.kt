@@ -1264,8 +1264,17 @@ object GatewayFormat {
             "端口 ${stringAt(gnss, "port") ?: "—"}",
             "卫星 $satellites",
             "HDOP $hdop",
-            "更新 ${stringAt(gnss, "last_update_utc") ?: "—"}",
         )
+        // 「已定位」没有年龄就分不出刚定位与一小时前的旧解：串口连着但
+        // 不再出 NMEA 时，这个数字会一直涨。负数=权威端时钟回拨，照实写。
+        num(gnss, "fix_age_s")?.let {
+            details.add(if (it >= 0.0) {
+                "定位 ${decimalText(it)} s 前"
+            } else {
+                "定位 ${decimalText(it)} s 前（权威端时钟回拨）"
+            })
+        }
+        details.add("更新 ${stringAt(gnss, "last_update_utc") ?: "—"}")
         stringAt(gnss, "reason")?.let { details.add("原因 $it") }
         return state + "（${details.joinToString("，")}）"
     }

@@ -499,6 +499,12 @@ String _gnssStatusText(
   parts.add(
     l10n.settingsGatewayGnssHdop(_statusNumber(raw['hdop'], digits: 2)),
   );
+  // 「已定位」要带年龄：串口还连着但不再出 NMEA 时，旧解会一直被读成已定位。
+  // 负数=权威端时钟回拨（头显会写明），这里不猜、不显示。
+  final Object? fixAge = raw['fix_age_s'];
+  if (fixAge is num && fixAge.isFinite && fixAge >= 0) {
+    parts.add(l10n.settingsGatewayGnssFixAge(_statusSeconds(fixAge)));
+  }
   parts.add(l10n.settingsGatewayUpdated(_statusUtc(raw['last_update_utc'])));
   final String reason = _statusReason(raw);
   if (reason.isNotEmpty) parts.add(l10n.settingsGatewayReason(reason));

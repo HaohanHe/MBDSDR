@@ -1199,6 +1199,37 @@ def test_device_runtime_sources_use_current_desktop_hardware(window, monkeypatch
     assert "lon_deg" not in snapshot["gnss"]
 
 
+def test_device_runtime_sources_reports_gnss_fix_age(window, monkeypatch):
+    """「已定位」必须带年龄：串口连着但不再出 NMEA 时旧解会一直被读成已定位。"""
+    backend = SimpleNamespace(
+        device=SimpleNamespace(name="RTL-SDR"),
+        status=SimpleNamespace(connected=True, error="", last_data_age_s=0.2),
+    )
+    position = SimpleNamespace(
+        source="real", lat=45.0, lon=120.0, sats=8, hdop=0.8,
+        antenna="ok", timestamp=time.time() - 12.0,
+    )
+    gnss = SimpleNamespace(
+        is_connected=True,
+        port="COM10",
+        get_position=lambda: position,
+        stop=lambda: None,
+    )
+    monkeypatch.setattr(window, "_active_sdr_backend", backend)
+    monkeypatch.setattr(window, "_gnss", gnss)
+
+    snapshot = window._device_runtime_sources()
+
+    assert snapshot["gnss"]["fix"] is True
+    assert snapshot["gnss"]["fix_age_s"] == pytest.approx(12.0, abs=1.5)
+
+    # 没定位就没有年龄（不拿 null 当 0 说「刚刚定位」）。
+    position.source = "none"
+    snapshot = window._device_runtime_sources()
+    assert snapshot["gnss"]["fix"] is False
+    assert snapshot["gnss"]["fix_age_s"] is None
+
+
 def test_device_runtime_sources_project_link_stale_and_data_age(window, monkeypatch):
     backend = SimpleNamespace(
         device=SimpleNamespace(name="RTL-SDR"),

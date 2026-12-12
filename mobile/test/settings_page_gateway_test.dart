@@ -165,6 +165,7 @@ class _FakeGateway {
       '"reason":"reader timeout","rtl_tcp":{"host":"192.168.1.20","port":1234},'
       '"lease_active":true,"lease":{"name":"头显","role":"headset"}},'
       '"gnss":{"connected":true,"port":"/dev/ttyUSB0","fix":true,'
+      '"fix_age_s":1.5,'
       '"satellites":11,"hdop":0.82,"antenna":"external",'
       '"last_update_utc":"2026-11-24T12:34:55Z","time_source":"gnss",'
       '"precision":1.5,"site_source":"desktop","reason":""},'
@@ -198,6 +199,7 @@ const String _liveStatusSummary =
     'rtl_tcp 192.168.1.20:1234 · '
     '自动重连 2/5 · 更新 12:34:56Z · 租约：头显 占用 · 原因 reader timeout · '
     'GNSS 在线·fix 有效 · 端口 /dev/ttyUSB0 · 卫星 11 · HDOP 0.82 · '
+    '距上次定位 1.5 s · '
     '更新 12:34:55Z · 缺项 station';
 
 Widget _wrap(Widget home) => MaterialApp(
@@ -492,6 +494,33 @@ void main() {
     expect(summarize(-0.5), contains('在线·读停顿'));
     expect(summarize(null), isNot(contains('距上次数据')));
     expect(summarize('6'), isNot(contains('距上次数据')));
+  });
+
+  test('GNSS 已定位带「距上次定位」秒数，缺测/时钟回拨不编', () {
+    String summarize(Object? fixAge) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          'fix': true,
+          'port': 'COM10',
+          'satellites': 8,
+          'hdop': 0.8,
+          'fix_age_s': ?fixAge,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    expect(summarize(12.0), contains('距上次定位 12 s'));
+    expect(summarize(0.25), contains('距上次定位 0.25 s'));
+    // 负数（GNSS/本机时钟回拨）与缺测都不猜，但「已定位」本身照实显示。
+    expect(summarize(-1.0), isNot(contains('距上次定位')));
+    expect(summarize(-1.0), contains('在线·fix 有效'));
+    expect(summarize(null), isNot(contains('距上次定位')));
+    expect(summarize('12'), isNot(contains('距上次定位')));
   });
 
   test('站址来源严格三态：手填与缺失都不得读成 GNSS 定位', () {

@@ -221,6 +221,12 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayGnssFixAge": "前回測位から {seconds} 秒",
+  "@settingsGatewayGnssFixAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
   "settingsGatewayGnssPort": "ポート {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {
