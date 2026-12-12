@@ -298,6 +298,21 @@ object PassActions {
     }
 
     /**
+     * 只有「用户挑的那条链路属于这条过境」时才把频点交出去。
+     *
+     * 过境名对不上（换过境、列表刷新）就返回 null：拿上一颗星的频点算多普勒
+     * 会算出一个数字，但对象是错的——有数比没数更危险。
+     */
+    fun pickedLinkHzFor(pickedPassName: String?, nextPassName: String,
+                        pickedHz: Double?): Double? {
+        if (pickedHz == null) return null
+        val picked = pickedPassName?.trim().orEmpty()
+        val next = nextPassName.trim()
+        if (picked.isEmpty() || next.isEmpty() || picked != next) return null
+        return pickedHz
+    }
+
+    /**
      * SDR 面板「多普勒跟随」此刻能不能点，以及「过境：X」后的状态标注。
      *
      * 只有轨迹覆盖此刻（AOS..LOS）才可点：AOS 前/ LOS 后按下去只会得到一句

@@ -306,6 +306,16 @@ private class ObservationState {
     /** 「开收」同时带过去的链路模式（sstv/apt/nfm…）；只做提示，不自动开始。 */
     var sdrPresetMode by mutableStateOf<String?>(null)
     /**
+     * 用户在工作台候选 chip 里挑定的那条链路（频点 Hz + 它属于哪条过境）。
+     *
+     * 多链路星的 `/passes` 不给单一 `downlink_hz`，天球 HUD 的「多普勒 ±」
+     * 因此一直是空的——可用户明明已经挑了、也在那条频点上收。记住「挑了哪条、
+     * 属于哪条过境」，HUD 就能按同一条算；带过境名是为了换过境后不拿上一颗
+     * 星的频点去算多普勒（那会算出一个数，但对象是错的）。
+     */
+    var pickedLinkHz by mutableStateOf<Double?>(null)
+    var pickedLinkPassName by mutableStateOf<String?>(null)
+    /**
      * 工作台「今晚」行交给天球的**待对准过境**；天球消费后清空。
      *
      * 传的是过境本身而不是算好的方位/高度：方位要用沉浸界面那台时钟
@@ -1864,6 +1874,11 @@ private fun WorkbenchObservePage(
                                                     state.sdrPresetMhz = optionMhz
                                                     state.sdrPresetMode = option.mode.trim()
                                                         .takeIf { it.isNotEmpty() }
+                                                    // 记下「这条链路属于哪条过境」：HUD 的
+                                                    // 「多普勒 ±」要按同一个基准算，否则用户
+                                                    // 挑了链路、HUD 仍一片空白。
+                                                    state.pickedLinkHz = optionMhz * 1e6
+                                                    state.pickedLinkPassName = pass.name
                                                     val contextNote = if (switched) {
                                                         "面板的过境上下文也切到这条（多普勒跟这条轨迹）；"
                                                     } else {
@@ -5216,6 +5231,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                     .withZone(ZoneOffset.UTC)
                     .format(Instant.ofEpochSecond(nextPass.nextPassRiseUnix))
                 val downlinkHz = nextPass.nextPassDownlinkHz
+                // 多链路星没有单一下行：用户在工作台挑了哪条，就按那条算多普勒
+                // （与 SDR 面板共用同一个基准函数）。挑的那条不属于这条过境时
+                // `pickedLinkHzFor` 返回 null——有数比没数更危险。
+                val pickedHz = PassActions.pickedLinkHzFor(
+                    state.pickedLinkPassName, nextPass.nextPassName,
+                    state.pickedLinkHz)
+                val dopplerBase = PassActions.dopplerBaseHz(downlinkHz, pickedHz)
                 // 与 SDR 面板的「本星链路」同一份映射：SSTV → SSTV 图像；
                 // 未知模式仍原样显示，不按默认解调猜。
                 val linkTitle = LinkModeHint
@@ -5227,6 +5249,10 @@ private fun ImmersiveRoot(state: ObservationState) {
                         } else {
                             ""
                         }
+                } ?: pickedHz?.let { hz ->
+                    // 挑过就写清是哪条，而不是继续说「未替你选」——那是自相矛盾。
+                    " · 下行 " + String.format(java.util.Locale.US, "%.4f", hz / 1e6) +
+                        " MHz（你挑的链路）"
                 } ?: PassActions.downlinkUnpickedNote(nextPass.nextPassDownlinkCount)
                     ?.let { " · $it" }
                     ?: " · 下行频点缺测"
@@ -5236,7 +5262,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                 val doppler = if (track.size >= 2 &&
                     nowUnix >= track.first().unix && nowUnix <= track.last().unix
                 ) {
-                    downlinkHz?.let { PassTrack.dopplerHz(track, nowUnix, it) }
+                    dopplerBase?.let { PassTrack.dopplerHz(track, nowUnix, it) }
                 } else {
                     null
                 }

@@ -209,6 +209,19 @@ class PassActionsTest {
     }
 
     @Test
+    fun pickedLinkOnlyCountsForItsOwnPass() {
+        // 名字对得上才把频点交出去：拿上一颗星的频点算多普勒，有数也是错的。
+        assertEquals(
+            145_825_000.0,
+            PassActions.pickedLinkHzFor("ISS (ZARYA)", "ISS (ZARYA)", 145_825_000.0),
+        )
+        assertNull(PassActions.pickedLinkHzFor("ISS (ZARYA)", "NOAA 19", 145_825_000.0))
+        assertNull(PassActions.pickedLinkHzFor(null, "ISS (ZARYA)", 145_825_000.0))
+        assertNull(PassActions.pickedLinkHzFor("ISS (ZARYA)", "  ", 145_825_000.0))
+        assertNull(PassActions.pickedLinkHzFor("ISS (ZARYA)", "ISS (ZARYA)", null))
+    }
+
+    @Test
     fun rowStateUsesLosThenFallsBackToTrackEnd() {
         val withLos = pass(losUnix = 2_200L)
         assertEquals(PassActions.RowState.BEFORE, PassActions.rowState(withLos, 500L))
