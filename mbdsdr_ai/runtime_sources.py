@@ -96,6 +96,34 @@ def _normalize_antenna(value: Any) -> str:
     return s if s in _ANTENNA_STATES else "unknown"
 
 
+def _gnss_satellites(value: Any) -> Optional[int]:
+    """卫星数只认**非负整数**；``3.7`` / ``-1`` / ``True`` / NaN 一律 None。
+
+    以前这里用 ``int(data["satellites"])`` 直接截断：``3.7`` 会变成
+    ``3``，读起来就是一个「确认过」的整数——比缺测更坏。下游三端（桌面
+    文本、Flutter、头显）都以「非负整数」为可信门，源头先按同一口径拦，
+    信封里就不会先产出假整数再靠客户端补救。
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    v = _finite(value)
+    if v is None or v < 0 or not v.is_integer():
+        return None
+    return int(v)
+
+
+def _gnss_hdop(value: Any) -> Optional[float]:
+    """HDOP 只认 ``(0, +∞)`` 的有限值；``0`` / 负数 / NaN / Inf 一律 None。
+
+    HDOP 为 0 在 NMEA 里不是「精度无限好」，而是没有可用解；负数更不可能。
+    原样放行会让界面把它显示成「极佳精度」，与诚实口径相反。
+    """
+    v = _finite(value)
+    if v is None or v <= 0:
+        return None
+    return v
+
+
 def _iso_utc(ts: Any) -> Optional[str]:
     """Unix 秒 → ``YYYY-MM-DDTHH:MM:SSZ``；非法/缺失返回 None。"""
     v = _finite(ts)
@@ -558,13 +586,8 @@ class RuntimeSources:
         info["accuracy_m"] = _finite(data.get("accuracy_m"))
         info["timestamp"] = _finite(data.get("timestamp"))
         info["antenna"] = _normalize_antenna(data.get("antenna"))
-        info["hdop"] = _finite(data.get("hdop"))
-        try:
-            info["satellites"] = (int(data["satellites"])
-                                  if data.get("satellites") is not None
-                                  else None)
-        except (TypeError, ValueError):
-            info["satellites"] = None
+        info["hdop"] = _gnss_hdop(data.get("hdop"))
+        info["satellites"] = _gnss_satellites(data.get("satellites"))
 
         if fix:
             info["reason"] = "GNSS 已连接且定位有效"
@@ -587,8 +610,9 @@ class RuntimeSources:
             "accuracy_m": rec.get("accuracy_m") if valid else None,
             "timestamp": rec.get("timestamp"),
             "antenna": _normalize_antenna(rec.get("antenna")),
-            "satellites": rec.get("satellites") if valid else None,
-            "hdop": rec.get("hdop") if valid else None,
+            "satellites": (_gnss_satellites(rec.get("satellites"))
+                           if valid else None),
+            "hdop": _gnss_hdop(rec.get("hdop")) if valid else None,
             "reason": "",
         }
         if valid:
@@ -932,12 +956,8 @@ class RuntimeSources:
         acc = _finite(data.get("accuracy_m"))
         utc = _fix_datetime(data)
         ts = _finite(data.get("timestamp"))
-        try:
-            sats = (int(data["satellites"])
-                    if data.get("satellites") is not None else None)
-        except (KeyError, TypeError, ValueError):
-            sats = None
-        hdop = _finite(data.get("hdop"))
+        sats = _gnss_satellites(data.get("satellites"))
+        hdop = _gnss_hdop(data.get("hdop"))
         valid = source in _FIX_SOURCES and lat is not None and lon is not None
 
         with self._lock:

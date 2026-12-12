@@ -348,6 +348,68 @@ def test_recorded_fix_expires_without_live_monitor(tmp_path, monkeypatch):
     assert engine.is_following_system() is True
 
 
+class _ReadingGNSS(FakeGNSS):
+    """带卫星数/HDOP 读数的假监视器：只给位置对象补两个字段。"""
+
+    def __init__(self, satellites, hdop):
+        super().__init__()
+        self._position.satellites = satellites
+        self._position.hdop = hdop
+
+
+@pytest.mark.parametrize(
+    "satellites, hdop, want_sats, want_hdop",
+    [
+        (9, 0.8, 9, 0.8),
+        (9.0, 1.0, 9, 1.0),
+        ("9", "0.8", 9, 0.8),
+        # 非整数不能被 int() 截断成「确认过的」整数（3.7 → 3 比缺测更坏）。
+        (3.7, 0.8, None, 0.8),
+        (-1, 0.8, None, 0.8),
+        (float("nan"), 0.8, None, 0.8),
+        (True, 0.8, None, 0.8),
+        # HDOP 0/负数/Inf 不是「精度极佳」，而是没有可用解。
+        (9, 0.0, 9, None),
+        (9, -0.3, 9, None),
+        (9, float("inf"), 9, None),
+    ],
+)
+def test_gnss_reading_gate_rejects_untrusted_values(
+        tmp_path, satellites, hdop, want_sats, want_hdop):
+    """卫星数只认非负整数、HDOP 只认 (0,+∞)，两个入口口径一致。
+
+    源头先在信封里拦一道：客户端（桌面文本 / Flutter / 头显）虽已各自设门，
+    但不能让 ``/status`` 先产出假读数再靠下游补救——截断成 ``3`` 的
+    ``3.7`` 在下游看起来就是可信整数。
+    """
+    # 入口一：在线监视器的 get_position()
+    ctrl = _ctrl(tmp_path)
+    engine = FakeTimeEngine()
+    live = RuntimeSources(gnss=_ReadingGNSS(satellites, hdop),
+                          time_engine=engine, station=ctrl)
+    snap = live.snapshot(now_utc=FIXED_NOW)
+    assert snap["gnss"]["fix"] is True
+    assert snap["gnss"]["satellites"] == want_sats
+    assert (snap["gnss"]["hdop"] == pytest.approx(want_hdop)
+            if want_hdop is not None else snap["gnss"]["hdop"] is None)
+
+    # 入口二：天空图 record_fix()（无监视器，快照走 _read_fix_record）
+    recorded = RuntimeSources(time_engine=FakeTimeEngine(), station=_ctrl(tmp_path))
+    snap2 = recorded.record_fix({
+        "source": "real",
+        "latitude": FIX_LAT,
+        "longitude": FIX_LON,
+        "utc_datetime": RMC_UTC.isoformat(),
+        "timestamp": FIXED_NOW,
+        "satellites": satellites,
+        "hdop": hdop,
+    })
+    assert snap2["gnss"]["fix"] is True
+    assert snap2["gnss"]["satellites"] == want_sats
+    assert (snap2["gnss"]["hdop"] == pytest.approx(want_hdop)
+            if want_hdop is not None else snap2["gnss"]["hdop"] is None)
+
+
 def test_disconnected_monitor_cannot_publish_cached_fix_or_port():
     """monitor 已断开时，即使 get_position 还返回旧 real 位置也必须清空。"""
     class _DisconnectedWithStalePosition:
