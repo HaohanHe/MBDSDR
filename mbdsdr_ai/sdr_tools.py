@@ -376,7 +376,8 @@ def register_sdr_tools(agent):
                     post_s=float(args.get("post_s", 5)),
                     gain_db=(None if args.get("gain_db") is None
                              else float(args.get("gain_db"))),
-                    link_index=int(args.get("link_index", 0)))
+                    link_index=(None if args.get("link_index") is None
+                                else int(args.get("link_index"))))
                 return ToolResult(success=True,
                                   content="过境计划（未触达硬件）：\n" +
                                   _json.dumps(plan, ensure_ascii=False, indent=2),
@@ -415,7 +416,9 @@ def register_sdr_tools(agent):
         description=(
             "卫星过境捕获会话：action=plan 生成纯计划（显式 Unix UTC AOS/LOS、"
             "产物路径、目录频点）；run 对已连接 SDR 执行准备/多普勒跟踪/IQ录制/"
-            "解码/LOS收尾。执行必须显式站址。无硬件明确失败；APT IQ→音频缺口"
+            "解码/LOS收尾。执行必须显式站址。多下行卫星必须显式给 link_index，"
+            "未给就返回 multiple_links 并列出候选（不默认取第一条）。"
+            "无硬件明确失败；APT IQ→音频缺口"
             "和未支持解码明确降级。不会自动连接设备、不发射、不伪造样本。"),
         parameters={
             "type": "object",
@@ -428,7 +431,11 @@ def register_sdr_tools(agent):
                 "mode": {"type": "string", "enum": ["apt", "sstv", "nfm", "raw", "lrpt"]},
                 "sample_rate_hz": {"type": "number"},
                 "prepare_s": {"type": "number"}, "post_s": {"type": "number"},
-                "gain_db": {"type": "number"}, "link_index": {"type": "integer"},
+                "gain_db": {"type": "number"},
+                "link_index": {
+                    "type": "integer",
+                    "description": "多下行卫星必填：所选公开下行的下标（0 起）",
+                },
                 "plan": {"type": "object"}, "audio_path": {"type": "string"},
                 "latitude": {"type": "number"}, "longitude": {"type": "number"},
                 "altitude_km": {"type": "number"},

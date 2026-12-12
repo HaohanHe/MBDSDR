@@ -1197,14 +1197,17 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
                 post_s=float(a.get("post_s", 5)),
                 gain_db=(None if a.get("gain_db") is None
                          else float(a.get("gain_db"))),
-                link_index=int(a.get("link_index", 0)))
+                link_index=(None if a.get("link_index") is None
+                            else int(a.get("link_index"))))
         except (TypeError, ValueError) as e:
             raise SDRUserError(message=f"过境计划参数错误: {e}",
                                technical_detail="sat_pass_capture plan")
 
     add("sat_pass_capture",
         "生成卫星过境捕获纯计划：目录频点、AOS/LOS、多普勒会话与产物路径。"
-        "只读规划，不触达硬件；执行请用 Agent 侧同名工具的 action=run。",
+        "只读规划，不触达硬件；执行请用 Agent 侧同名工具的 action=run。"
+        "多下行卫星（ISS/QO-100 等）必须显式给 link_index，未给就返回 "
+        "multiple_links 并列出候选——不替用户默认取第一条。",
         _schema({"satellite": _STR, "aos_unix": _NUM, "los_unix": _NUM,
                  "output_dir": _STR, "mode": _STR, "sample_rate_hz": _NUM,
                  "prepare_s": _NUM, "post_s": _NUM, "gain_db": _NUM,

@@ -11,10 +11,11 @@ from mbdsdr_ai.sat_links import load_sat_link
 from mbdsdr_ai.tool_registry import ToolRegistry
 
 
-def _plan(tmp_path, mode="apt", satellite="NOAA 19"):
+def _plan(tmp_path, mode="apt", satellite="NOAA 19", link_index=None):
     return pc.plan_pass_capture(satellite, 100.0, 110.0, str(tmp_path),
                                 mode=mode, sample_rate_hz=48000,
-                                prepare_s=10, post_s=5)
+                                prepare_s=10, post_s=5,
+                                link_index=link_index)
 
 
 def test_aos_los_boundaries_and_terminal_states():
@@ -67,6 +68,26 @@ def test_plan_uses_catalog_frequency_and_safe_artifacts(tmp_path):
 def test_qo100_is_not_given_fake_leo_pass(tmp_path):
     with pytest.raises(pc.CaptureError, match="GEO"):
         _plan(tmp_path, satellite="QO-100")
+
+
+def test_multiple_downlinks_require_an_explicit_link_index(tmp_path):
+    """多下行卫星不再默默取第一条：整段录制都按这条频点走，取错就白录。"""
+    with pytest.raises(pc.CaptureError) as excinfo:
+        _plan(tmp_path, satellite="ISS (ZARYA)")
+    assert excinfo.value.code == "multiple_links"
+    message = str(excinfo.value)
+    assert "3 条公开下行" in message
+    assert "[2] sstv 145.800 MHz" in message
+
+    # 显式选择：packet 是第二条，频点必须来自目录而不是默认值。
+    chosen = _plan(tmp_path, satellite="ISS (ZARYA)", link_index=1)
+    assert chosen["downlink_hz"] == 145_825_000.0
+    assert chosen["link"]["mode"] == "packet"
+
+    # 索引越界仍是 unknown_link（不夹到端点、不猜最近一条）。
+    with pytest.raises(pc.CaptureError) as bad:
+        _plan(tmp_path, satellite="ISS (ZARYA)", link_index=9)
+    assert bad.value.code == "unknown_link"
 
 
 def test_qo100_presets_keep_unknowns_explicit(tmp_path):
@@ -226,7 +247,7 @@ def test_doppler_failure_does_not_reuse_stale_frequency(tmp_path):
 
 
 def test_sstv_execution_writes_real_audio_and_reports_decode_failure(tmp_path):
-    plan = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)")
+    plan = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)", link_index=2)
     backend = _Backend()
     result = pc.run_pass_capture(
         plan, _manager(backend), now=_Clock([95, 100, 110.01, 111]),
@@ -257,7 +278,7 @@ def test_apt_real_audio_decodes_and_missing_audio_is_skipped(tmp_path):
 
 
 def test_sstv_missing_audio_and_raw_capture_degrade(tmp_path):
-    sstv = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)")
+    sstv = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)", link_index=2)
     assert pc.decode_capture(sstv)["decode_reason"] == "audio_required"
     raw = _plan(tmp_path, mode="raw")
     assert pc.decode_capture(raw)["decode_status"] == "skipped"

@@ -24,7 +24,7 @@ import numpy as np
 from . import orbit
 from .doppler_link import C_LIGHT_MPS
 from .recorder import AudioRecorder, IQRecorder
-from .sat_links import find_tuning_for
+from .sat_links import find_tuning_options
 
 PLANNED = "planned"
 PREPARING = "preparing"
@@ -130,16 +130,29 @@ def artifact_paths(satellite: str, output_dir: str, aos_unix: float,
             "image": stem + ".png", "report": stem + ".json"}
 
 
+def _link_label(index: int, link: Dict[str, Any]) -> str:
+    """候选链路的一行摘要：``[1] packet 145.825 MHz``。"""
+    mode = str(link.get("mode") or "").strip() or "?"
+    freq = link.get("freq_hz")
+    if isinstance(freq, (int, float)) and math.isfinite(float(freq)):
+        return f"[{index}] {mode} {float(freq) / 1e6:.3f} MHz"
+    return f"[{index}] {mode}"
+
+
 def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
                       output_dir: str, mode: str = "apt",
                       sample_rate_hz: float = 2_400_000.0,
                       prepare_s: float = 30.0, post_s: float = 5.0,
                       gain_db: Optional[float] = None,
-                      link_index: int = 0) -> Dict[str, Any]:
+                      link_index: Optional[int] = None) -> Dict[str, Any]:
     """Build a pure capture plan; explicit AOS/LOS are required (no guessing).
 
     ``downlink_hz`` is looked up in sat_links.  LEO Doppler correction is
     applied by the executor; QO-100 is rejected because it is geostationary.
+
+    ``link_index`` 对**多下行卫星**是必填：目录里只有一条时默认用它，多条
+    （ISS 话音/分组/SSTV、QO-100 窄带/宽带）且没指定时抛 ``multiple_links``
+    并列出候选——整段录制都按这条频点走，默默取第一条等于替人赌一次。
     """
     mode = str(mode).lower()
     window = capture_window(aos_unix, los_unix, prepare_s, post_s)
@@ -148,18 +161,27 @@ def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
         raise ValueError("采样率必须为正")
     if gain_db is not None:
         gain_db = _finite(gain_db, "gain_db")
-    found = find_tuning_for(str(satellite))
+    found = find_tuning_options(str(satellite))
     if found is None:
         raise CaptureError("unknown_satellite", f"链路目录没有 {satellite} 的下行")
-    links = [item for item in found["entry"]["links"]
-             if item.get("direction") == "downlink"]
+    links = list(found["downlinks"])
+    # GEO 是分类性拒绝：无论选哪条下行都没有 LEO 过境会话，先于链路选择说清楚。
+    if found["entry"]["_link_name"] == "qo_100":
+        raise CaptureError("geostationary_no_pass",
+                           "QO-100 是 GEO 常驻转发器，不使用 LEO AOS/LOS 多普勒会话；请用链路书签接收")
+    if link_index is None:
+        if len(links) != 1:
+            listing = " / ".join(
+                _link_label(i, item) for i, item in enumerate(links))
+            raise CaptureError(
+                "multiple_links",
+                f"该星有 {len(links)} 条公开下行（{listing}）；"
+                "请用 link_index 显式选择要收的那一条")
+        link_index = 0
     try:
         link = links[int(link_index)]
     except (IndexError, ValueError, TypeError) as exc:
         raise CaptureError("unknown_link", "所选下行链路不存在") from exc
-    if found["entry"]["_link_name"] == "qo_100":
-        raise CaptureError("geostationary_no_pass",
-                           "QO-100 是 GEO 常驻转发器，不使用 LEO AOS/LOS 多普勒会话；请用链路书签接收")
     artifacts = artifact_paths(str(satellite), output_dir, window["aos_unix"], mode)
     plan = dict(window, satellite=str(satellite), mode=mode,
                 sample_rate_hz=sample_rate, gain_db=gain_db,

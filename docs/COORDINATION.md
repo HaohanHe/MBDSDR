@@ -3748,6 +3748,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/ui/SdrEntryGatesTest.kt` | 证据线/248c3a42（SDR「收听」入口门控单测） | 2026-12-12 10:19 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/LiveStepExecutorTest.kt` | 证据线/248c3a42（实时执行器调谐门控单测（多下行未选 vs 没有频点）） | 2026-12-12 10:41 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/task/TaskExecution.kt` | 证据线/248c3a42（任务流调谐失败区分多下行未选与没有频点） | 2026-12-12 10:41 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 证据线/248c3a42（sat_pass_capture 多下行必须显式 link_index） | 2026-12-12 11:01 | 本笔 |
+| `mbdsdr_ai/pass_capture.py` | 证据线/248c3a42（过境捕获计划多下行不默认取第一条） | 2026-12-12 11:01 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sat_pass_capture 工具参数与描述同步多下行口径） | 2026-12-12 11:01 | 本笔 |
+| `mbdsdr_ai/tests/test_pass_capture.py` | 证据线/248c3a42（多下行显式选择用例） | 2026-12-12 11:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
