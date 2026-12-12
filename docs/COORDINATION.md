@@ -3878,6 +3878,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_spectrum_display_controls_disconnected.py` | 证据线/248c3a42（P6 衰减档位改为与 C++ tokens.h 同源（0.5/1.5/3.0 + 永久），新增 tokens.h 对拍用例） | 2026-12-13 01:44 | 本笔 |
 | `tests/test_hold_decay_tiers.py` | 证据线/248c3a42（P6 衰减档位改为与 C++ tokens.h 同源（0.5/1.5/3.0 + 永久），新增 tokens.h 对拍用例） | 2026-12-13 01:44 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§17 陈年错引 5 处按实测重定位（D5/D6/T1/T5/频谱职责）+ P6 行改写为三档下拉并与 tokens.h 同源说明） | 2026-12-13 01:48 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（全量引用审计：P9/I4/D4/D5/T5/X3 六处行号按现树重定位（含 I4 结论改为日志已统一初始化）） | 2026-12-13 01:54 | 本笔 |
+| `tests/test_reference_mechanisms_refs.py` | 证据线/248c3a42（引用门禁新增「起始行空行/闭括号」判据 + 反证，全量审计脚本 146 处 0 可疑） | 2026-12-13 01:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

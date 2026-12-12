@@ -14,7 +14,10 @@
   一律跳过——本文不冒充已核查上游行号；
 - 省略路径的续写（如 ``：`:250-257` ``）无法定位到文件，跳过（本门不管这类）；
 - 只查「文件在不在、行号超没超文件长度」，**不查那一行是不是真的写着结论**——
-  语义正确性仍要靠四元组闸门与人工复核。
+  语义正确性仍要靠四元组闸门与人工复核；
+- 但**起始行是空行或只有闭括号**必须咬：2026-12-13 全量审计扫出 6 处这种引用
+  （文件被重构后行号落到了 `}` 或空行），它们全都「文件存在、行号不越界」，
+  上一条口径查不到，只能靠人肉逐条读——把这条变成机器判据，漂移才会当场红。
 
 护栏本身要有反证与「非空」断言：只扫真树扫出空集也算绿，是无效护栏（本仓既有教训）。
 """
@@ -37,6 +40,15 @@ _OWN_PREFIXES: Tuple[str, ...] = (
 _REF_RE = re.compile(
     r"`([A-Za-z0-9_./-]+\.(?:py|kt|dart|cpp|h|hpp|json|md)):(\d+)(?:-(\d+))?`")
 
+#: 起始行「没有内容」的形态：空行、只剩闭括号/围栏。引用落到这些行上，
+#: 位置一定已经漂了（文件重构后行号没跟着走），而且「文件存在 + 行号不越界」
+#: 那两条判据都查不出来。
+_EMPTY_LINE_TOKENS = frozenset({
+    "", "}", ")", "]", "});", "})", "};", "```",
+})
+#: 有效内容的最短长度：`x=1` 这类单语句也短，但 ≥4 才可能是被引用的那句。
+_MIN_REF_LINE_CHARS = 4
+
 
 def _own_refs(lines: Iterable[str]) -> List[Tuple[int, str, int, int]]:
     """抽出自有路径引用：``(文档行号, 仓库相对路径, 起始行, 结束行)``。"""
@@ -50,23 +62,32 @@ def _own_refs(lines: Iterable[str]) -> List[Tuple[int, str, int, int]]:
     return out
 
 
-def _file_line_count(full_path: str) -> int:
+def _file_lines(full_path: str) -> List[str]:
     with open(full_path, encoding="utf-8", errors="replace") as fh:
-        return sum(1 for _ in fh)
+        return fh.read().splitlines()
 
 
 def _ref_problems(lines: Sequence[str], root: str) -> List[Tuple[int, str, str]]:
     """返回 ``(文档行号, 引用原文片段, 原因)``；空表 = 全部落地。"""
     problems: List[Tuple[int, str, str]] = []
+    cache: dict = {}
     for doc_no, path, lo, hi in _own_refs(lines):
         full = os.path.join(root, path.replace("/", os.sep))
         if not os.path.exists(full):
             problems.append((doc_no, f"{path}:{lo}", "文件不存在（模块可能已搬迁/改名）"))
             continue
-        count = _file_line_count(full)
-        if max(lo, hi) > count:
+        if full not in cache:
+            cache[full] = _file_lines(full)
+        target = cache[full]
+        if max(lo, hi) > len(target):
             problems.append(
-                (doc_no, f"{path}:{max(lo, hi)}", f"行号超出文件长度（{count} 行）"))
+                (doc_no, f"{path}:{max(lo, hi)}", f"行号超出文件长度（{len(target)} 行）"))
+            continue
+        text = target[lo - 1].strip()
+        if text in _EMPTY_LINE_TOKENS or len(text) < _MIN_REF_LINE_CHARS:
+            problems.append(
+                (doc_no, f"{path}:{lo}",
+                 f"起始行是空行/闭括号（{text!r}），行号多半已漂移"))
     return problems
 
 
@@ -95,24 +116,34 @@ def test_reference_mechanisms_doc_refs_are_not_a_empty_scan():
     assert any(p.startswith("tests/") for p in paths), paths
 
 
-def test_counterproof_scanner_bites_missing_file_and_out_of_range(tmp_path):
-    """反证：文件缺失、行号越界必须各咬一处；参考仓路径与无路径续写不许误报。"""
+def test_counterproof_scanner_bites_missing_file_out_of_range_and_stale_anchor(tmp_path):
+    """反证：文件缺失、行号越界、起始行空行/闭括号必须各咬一处；
+    参考仓路径与无路径续写不许误报。"""
     (tmp_path / "desktop").mkdir()
     (tmp_path / "desktop" / "exists.py").write_text(
-        "a\nb\nc\n", encoding="utf-8")
+        "def real_thing():\n    return 1\n\n\n}\n", encoding="utf-8")
     doc = tmp_path / "doc.md"
     doc.write_text(
         "\n".join([
-            "| 1 | `desktop/exists.py:2`（正常引用） |",
+            "| 1 | `desktop/exists.py:1`（正常引用） |",
             "| 2 | `desktop/gone.py:3`（模块已搬走） |",
             "| 3 | `desktop/exists.py:99`（行号越界） |",
             "| 4 | `stellarium/src/core/StelCore.cpp:537-551`（参考仓，跳过） |",
             "| 5 | 续写 `:250-257` 没有路径（跳过） |",
+            "| 6 | `desktop/exists.py:3`（起始行是空行，重构后没重定位） |",
+            "| 7 | `desktop/exists.py:5`（起始行只剩闭括号） |",
         ]),
         encoding="utf-8")
 
     problems = _ref_problems(_read(str(doc)), str(tmp_path))
 
-    assert [p[1] for p in problems] == ["desktop/gone.py:3", "desktop/exists.py:99"]
+    assert [p[1] for p in problems] == [
+        "desktop/gone.py:3",
+        "desktop/exists.py:99",
+        "desktop/exists.py:3",
+        "desktop/exists.py:5",
+    ]
     assert problems[0][2].startswith("文件不存在")
     assert problems[1][2].startswith("行号超出文件长度")
+    assert problems[2][2].startswith("起始行是空行")
+    assert problems[3][2].startswith("起始行是空行")
