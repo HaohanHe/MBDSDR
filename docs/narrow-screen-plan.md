@@ -3,7 +3,7 @@
 > 本篇结论未经 commit 取证，引用前须复核（判据见 `scripts/verify_claims.py`；补齐四元组 `<结论> — <hash> — <path>:<line> — <改动后字面量>` 后可摘除本行）。
 
 > 状态：**部分落地**。高度批已收（§3.1）；宽度按用户 2026-11-05 裁定改用
-> DPR 1.0 口径，验收线 **1344×700**（1366×768 扣边框/任务栏）。已落地：〔证：`9d5fb92e` — `desktop/main_window.py:5370` — `self.tx_capability_label = QToolButton()`（基准 `9d5fb92e`）〕
+> DPR 1.0 口径，验收线 **1344×700**（1366×768 扣边框/任务栏）。已落地：〔证：`9d5fb92e` — `desktop/main_window.py:5373` — `self.tx_capability_label = QToolButton()`（基准 `9d5fb92e`）〕
 > 频谱工具栏（§2.1.1）、卫星面板折叠（§3.1）、顶栏收窄（§2.3.1）。
 > 数字来源只有一个：`python scripts/ui_narrow_breakdown.py`（只读，见 §1.0）。
 > **不按 §1.0 的环境指纹复跑就不许拿这些数改代码。**
@@ -36,7 +36,7 @@
    - 主工具栏可用下限 **1670**（QToolBar 自报 52 是假的，见 §1.2）
    - 频谱工具栏 **1941**，1366 下频谱实际只有 **756** 宽（右栏常驻时）
    - 高度 **729**；1366×768 屏扣任务栏后可用约 **728**
-2. **已落地（2026-11-05）**：顶栏 1625→**1265**（§2.3.1）、频谱 1941→**688**（§2.1.1）、〔证：`9d5fb92e` — `desktop/main_window.py:5370` — `self.tx_capability_label = QToolButton()`（基准 `9d5fb92e`）〕
+2. **已落地（2026-11-05）**：顶栏 1625→**1265**（§2.3.1）、频谱 1941→**688**（§2.1.1）、〔证：`9d5fb92e` — `desktop/main_window.py:5373` — `self.tx_capability_label = QToolButton()`（基准 `9d5fb92e`）〕
    高度 729→644→**618** / 799→659→**633**（§3.1 + §3.2）。
 3. **新验收线（2026-11-11 三档，取代旧口径）**：`1000×680` / `1265×680` / `1440×900`
    （见 §0.0）。旧口径「DPR 1.0 可用 1344×700」「真屏 960×633」作废：
@@ -531,7 +531,7 @@ windows N=16 **216** / N=8 **144**；offscreen N=16 **280** / N=8 **176**。
   宽度不变，全图 41.9% 像素变化，无控件删除。
 - 测试：`test_sat_track_copy.py` + `test_pass_gate_wiring.py` **6 passed**。
 
-**宽度已收口**：offscreen 窗口宽 **1625→1265**（顶栏，§2.3.1）；真屏 **1237→960**。〔证：`9d5fb92e` — `desktop/main_window.py:5370` — `self.tx_capability_label = QToolButton()`（基准 `9d5fb92e`）〕
+**宽度已收口**：offscreen 窗口宽 **1625→1265**（顶栏，§2.3.1）；真屏 **1237→960**。〔证：`9d5fb92e` — `desktop/main_window.py:5373` — `self.tx_capability_label = QToolButton()`（基准 `9d5fb92e`）〕
 两套指纹均 ≤1360（也 ≤1344×700），见 §2.3.1 与 §4。
 
 

@@ -3809,6 +3809,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 证据线/248c3a42（接收路径用 carrier_offset_hz(link)，非法值不传） | 2026-12-12 13:52 | 本笔 |
 | `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（BFO 校验用例） | 2026-12-12 13:52 | 本笔 |
 | `tests/test_main_window_satellite_reception.py` | 证据线/248c3a42（BFO 透传/非法丢弃用例） | 2026-12-12 13:52 | 本笔 |
+| `docs/hardcoded-parameters.md` | 证据线/248c3a42（§7.7 重定位 12282→12285） | 2026-12-12 13:59 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（§7.7 重定位 10376→10379（4 处）） | 2026-12-12 13:59 | 本笔 |
+| `docs/narrow-screen-plan.md` | 证据线/248c3a42（§7.7 重定位 5370→5373（3 处）） | 2026-12-12 13:59 | 本笔 |
+| `docs/PRD.md` | 证据线/248c3a42（§7.7 重定位 9119→9122） | 2026-12-12 13:59 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 13659→13662（+13644→13647）） | 2026-12-12 13:59 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（登记 5fbe76d6 带动的 10 处重定位） | 2026-12-12 13:59 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
