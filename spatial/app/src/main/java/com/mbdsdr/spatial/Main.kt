@@ -1606,6 +1606,15 @@ private fun WorkbenchObservePage(
     val selected = state.selectedStar
     val info = selected?.name?.let { BaseSky.namedInfo[it] }
     val upcoming = state.gatewaySnapshot.passChoices.take(3)
+    // 行状态（进行中/已结束）按本机墙钟判：列表里显示的就是本机时刻。
+    // 单独起 30 s 心跳，过 AOS/LOS 后不必等别的状态变化才改字。
+    var wallNowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            wallNowUnix = System.currentTimeMillis() / 1000
+            delay(30_000L)
+        }
+    }
     // 点「对准」后就在原地给回执：天球在另一个窗口，背后的 passNote 看不到。
     var aimNote by remember { mutableStateOf<String?>(null) }
     // 过境列表变了（刷新/换下一条）就把上一条的回执收掉，避免张冠李戴。
@@ -1753,7 +1762,7 @@ private fun WorkbenchObservePage(
                         // 这一行此刻的真实状态：正在过境/已结束就写在行上，
                         // 已结束的行不再给「对准/收听」——那扇门已经关上了，
                         // 留着一个点了也没用的按钮就是假入口。
-                        val nowWallUnix = System.currentTimeMillis() / 1000
+                        val nowWallUnix = wallNowUnix
                         val rowState = PassActions.rowState(pass, nowWallUnix)
                         if (rowState == PassActions.RowState.AFTER) {
                             Text(
