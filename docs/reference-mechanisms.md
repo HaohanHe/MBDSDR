@@ -64,7 +64,7 @@
 | P12 | 书签多层堆放 | `desktop/spectrum_widget.py:1099-1147` 3 行 + 放不下只留虚线旗 | `gqrx/src/qtgui/plotter.cpp:2014-2031`（`tagEnd[level]` 逐层试放，找不到层则跳过） | **不抄**（我们已是同一 shelf-packing 思路） | 低 | 无 |
 | P13 | VFO 带内 SNR | `desktop/spectrum_widget.py:1875` `compute_snr_db()`；`test_hold_snr.py` | `sdrpp/core/src/gui/widgets/waterfall.cpp:558-585`（带内 max、带外均值、SNR=max−avg） | **不抄**（已实现，且带外强峰反向用例已覆盖） | 低 | 无 |
 | P14 | VFO 拖拽与 snap | `desktop/spectrum_widget.py:2066-2072`（中心对齐 snap 网格） | `sdrpp/core/src/gui/widgets/waterfall.cpp:465-476`（拖动后 `round(off/snap)*snap`） | **不抄**（语义一致） | 低 | 无 |
-| P15 | 频段彩带边界线 | **已落地**：`2d51c823` — `desktop/spectrum_widget.py:2157` — `def _draw_band_edges`。调用点在 overlay 遍（`:2103`），纯判据 `_band_edges_visible`（`:2134`）只在边界真落在视口内的一侧画 1px 竖线、两侧相距 <3 px 时不画，透明度常量 `_BAND_EDGE_ALPHA = 120`（`:2130`）/悬停选中 180；线条画在各自频段内侧半像素处，共享边界时是相邻两列 | `sdrpp/core/src/gui/widgets/waterfall.cpp:633-702`（`startVis/endVis` 判据见 `:692-695`、宽度门槛 `width >= 1.0`） | 判据照参考（被视口裁掉的一侧不画）；**多一处「画在谱迹之上」**——垫在谱迹渐变填充下时有数据实测几乎看不见，那时只对空谱面有效 | 低 | 1px 线会在那一列压过谱迹；有数据/无数据两种离屏画面已目验，真窗口高 DPI 未目验 |
+| P15 | 频段彩带边界线 | **已落地**：`2d51c823` — `desktop/spectrum_widget.py:2157` — `def _draw_band_edges`（后续提交 `9c6e658f` 让瀑布顶缘条也走它：`_draw_bandplan_wf_strip` 在 `:2181` 调 `:2210`，几何取同 x/宽、高 4 px 的条带矩形，线不伸进瀑布数据区）。调用点在 overlay 遍（`:2103`），纯判据 `_band_edges_visible`（`:2134`）只在边界真落在视口内的一侧画 1px 竖线、两侧相距 <3 px 时不画，透明度常量 `_BAND_EDGE_ALPHA = 120`（`:2130`）/悬停选中 180；线条画在各自频段内侧半像素处，共享边界时是相邻两列 | `sdrpp/core/src/gui/widgets/waterfall.cpp:633-702`（`startVis/endVis` 判据见 `:692-695`、宽度门槛 `width >= 1.0`） | 判据照参考（被视口裁掉的一侧不画）；**多一处「画在谱迹之上」**——垫在谱迹渐变填充下时有数据实测几乎看不见，那时只对空谱面有效 | 低 | 1px 线会在那一列压过谱迹；有数据/无数据两种离屏画面已目验，真窗口高 DPI 未目验 |
 
 ## 4. 交互 / 配置 / 可观察性
 

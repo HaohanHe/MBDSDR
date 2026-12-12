@@ -3872,6 +3872,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
 | `desktop/spectrum_widget.py` | 证据线/248c3a42（P15 瀑布顶缘条复用 _band_edges_visible/_draw_band_edges，线只占 4px 条带） | 2026-12-13 01:36 | 本笔 |
 | `tests/test_spectrum_bandplan.py` | 证据线/248c3a42（顶缘条边界线 2 条像素用例（对拍 + 不渗进数据区）） | 2026-12-13 01:36 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（P15 行补瀑布顶缘条半边（9c6e658f，_draw_bandplan_wf_strip 复用同一边界判据）） | 2026-12-13 01:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
