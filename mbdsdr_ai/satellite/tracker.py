@@ -290,12 +290,17 @@ def auto_detect_satellite(freq_hz: float, tol_hz: float = 15e3) -> Optional[Dict
     return None
 
 
-def _resolve_downlink(sat_name: str) -> dict:
+def _resolve_downlink(sat_name: str,
+                      link_hz: Optional[float] = None) -> dict:
     """解析该星的下行：优先 sat_links 目录（皮进配置），回落本表兜底。
 
     目录里的多链路星（ISS 话音/分组/SSTV、QO-100 窄带/宽带）不替用户挑：
     `ambiguous=True` 时仍按第一条给出可调频率（跟踪/接收按钮不能因此变灰），
     但把条数、候选和「按哪一条在调」写进 note，让界面能如实说明。
+
+    ``link_hz`` 是**用户已经选定的那条链路**（按频点认，不按模式名认——
+    ASRTU-1 有两条第模式都叫 bpsk，按模式选会再次变成替人挑）。命中后
+    按该条给出频点/模式/调制，`ambiguous=False`，note 清空。
 
     返回 ``{freq_hz, mode, demod, ambiguous, options, note}``；都没有则
     ``freq_hz`` 为 None（如实缺测，不猜）。``demod`` 是目录里**声明**的调制
@@ -315,6 +320,14 @@ def _resolve_downlink(sat_name: str) -> dict:
                     "note": ""}
         if advice.get("ambiguous"):
             options = advice.get("downlink_options") or []
+            picked = _pick_option_by_hz(options, link_hz)
+            if picked is not None:
+                return {"freq_hz": float(picked["freq_hz"]),
+                        "mode": str(picked.get("mode") or ""),
+                        "demod": str(picked.get("demod") or ""),
+                        "ambiguous": False,
+                        "options": options,
+                        "note": ""}
             first = options[0]
             modes = " / ".join(sorted({str(o.get("mode") or "") for o in options} - {""}))
             return {
@@ -335,17 +348,46 @@ def _resolve_downlink(sat_name: str) -> dict:
             "mode": "", "demod": "", "ambiguous": False, "options": [], "note": ""}
 
 
+def _pick_option_by_hz(options, link_hz: Optional[float]):
+    """在候选里按频点找用户选的那条（容差 1 kHz，目录值是精确的）。
+
+    找不到/没给返回 None——调用方继续走「按第一条 + 说明」的默认路径，
+    不因为一个对不上的数字就报错（老回执/目录刷新都可能让它对不上）。
+    """
+    if link_hz is None:
+        return None
+    try:
+        want = float(link_hz)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(want) or want <= 0.0:
+        return None
+    for option in options:
+        try:
+            freq = float(option.get("freq_hz"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if abs(freq - want) <= 1000.0:
+            return option
+    return None
+
+
 def _resolve_downlink_hz(sat_name: str) -> Optional[float]:
     """下行频点（兼容旧调用方）；多链路的歧义说明见 :func:`_resolve_downlink`。"""
     return _resolve_downlink(sat_name)["freq_hz"]
 
 
 def tune_command(tracker: SatelliteTracker, gs: GroundStation,
-                 t_unix: Optional[float] = None) -> Dict[str, Any]:
-    """与 rf_sky_view 联动：选中卫星 → 返回应调谐频率（含实时多普勒）。"""
+                 t_unix: Optional[float] = None,
+                 link_hz: Optional[float] = None) -> Dict[str, Any]:
+    """与 rf_sky_view 联动：选中卫星 → 返回应调谐频率（含实时多普勒）。
+
+    ``link_hz`` 是用户在界面上挑定的那条下行（按频点认）：给了就按它调，
+    不再只按目录第一条；对不上时回落默认路径并在 ``link_note`` 里说清楚。
+    """
     if t_unix is None:
         t_unix = _engine_unix()
-    link = _resolve_downlink(tracker.name)
+    link = _resolve_downlink(tracker.name, link_hz=link_hz)
     f_down = link["freq_hz"]
     if f_down is None:
         return {"error": f"未知卫星 {tracker.name} 的下行频率"}

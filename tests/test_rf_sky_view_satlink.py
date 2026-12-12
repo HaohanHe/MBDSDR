@@ -144,8 +144,8 @@ class TestDemodFollowsCatalog:
         from mbdsdr_ai.satellite import tracker as TR
         real = TR.tune_command
 
-        def _fake(tracker, gs, t_unix=None):
-            base = real(tracker, gs, t_unix)
+        def _fake(tracker, gs, t_unix=None, link_hz=None):
+            base = real(tracker, gs, t_unix, link_hz=link_hz)
             base["link_mode"] = "usb"      # 模式名说是 SSB
             base["link_demod"] = "fm"      # 目录声明是 FM —— 该按 FM 收
             return base
@@ -153,6 +153,66 @@ class TestDemodFollowsCatalog:
         monkeypatch.setattr(TR, "tune_command", _fake)
         view = _make_view_with("NOAA 19")
         assert view._compute_tune()["mode"] == "NFM"
+
+
+class TestTuneLinkMenu:
+    """多链路星「调到该星」要有逐条选择入口，不能只按第一条。
+
+    头显工作台早已把候选摆成可点 chip；桌面此前只有一句「按第一条在调」的
+    HUD 说明——看得到三条、却没有入口，等于替人拍板。
+    """
+
+    def test_multi_link_star_gets_a_candidate_menu(self):
+        view = _make_view_with("ISS (ZARYA)")
+        menu = view._tune_btn.menu()
+        assert menu is not None
+        labels = [a.text() for a in menu.actions()]
+        assert "nfm 145.8000" in labels
+        assert "packet 145.8250" in labels
+        assert "sstv 145.8000" in labels
+        # 还没挑：写清这是待选（▾），不假装已在调某一条
+        assert "▾" in view._tune_btn.text()
+
+    def test_single_link_star_keeps_plain_button(self):
+        view = _make_view_with("NOAA 19")
+        assert view._tune_btn.menu() is None
+        assert "▾" not in view._tune_btn.text()
+        assert view._tune_btn.text() == "📡 调到该星"
+
+    def test_picking_a_candidate_tunes_that_link(self):
+        view = _make_view_with("ISS (ZARYA)")
+        got = []
+        view.tune_satellite_requested.connect(got.append)
+        menu = view._tune_btn.menu()
+        action = next(a for a in menu.actions()
+                      if a.text().startswith("packet"))
+        action.trigger()
+        assert got, "选中候选后必须真的发调谐请求"
+        assert got[-1]["base_freq_hz"] == pytest.approx(145.825e6)
+        assert got[-1]["mode"] == "NFM"     # packet 的目录映射
+        # 按钮改成「现在按哪条」，不再是自己说「按第一条」
+        assert "packet 145.8250" in view._tune_btn.text()
+        # 选中之后不再有歧义，HUD 也不该再说「按第一条在调」
+        assert view._compute_tune()["link_ambiguous"] is False
+
+    def test_switching_satellite_drops_the_previous_pick(self):
+        view = _make_view_with("ISS (ZARYA)")
+        got = []
+        view.tune_satellite_requested.connect(got.append)
+        action = next(a for a in view._tune_btn.menu().actions()
+                      if a.text().startswith("packet"))
+        action.trigger()
+        # 换到单链路星：不能还带着 ISS 的 145.825 MHz 去算
+        from desktop.rf_sky_view import SkyObject
+        obj = SkyObject(name="NOAA 19", azimuth_deg=180.0, elevation_deg=45.0,
+                        obj_type="satellite")
+        view.set_objects([obj])
+        view.set_satellite_catalog([{
+            "name": "NOAA 19", "line1": TLE_L1, "line2": TLE_L2,
+            "freq_mhz": 137.1, "kind": "weather",
+        }])
+        view.on_object_picked(obj)
+        assert view._compute_tune()["base_freq_hz"] == pytest.approx(137.1e6)
 
 
 class TestSatLinkTune:

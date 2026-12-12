@@ -3781,6 +3781,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（§7.7 重定位：rf_sky_view 7941→7949（_compass_dim_ink）） | 2026-12-12 12:55 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位：rf_sky_view 11359→11367（PASS_REFRESH_SIM_S）） | 2026-12-12 12:55 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位：本轮两处四元组（5661→5669、6776→6784）） | 2026-12-12 12:55 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（多链路星「调到该星」候选菜单；按频点记住用户选的那条） | 2026-12-12 13:07 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（tune_command(link_hz) 按用户选的链路调（1 kHz 容差，对不上回落）） | 2026-12-12 13:07 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（候选菜单/挑一条/换星丢弃旧选择 用例） | 2026-12-12 13:07 | 本笔 |
+| `tests/test_satellite_tracker.py` | 证据线/248c3a42（link_hz 命中/容差/对不上回落 用例） | 2026-12-12 13:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

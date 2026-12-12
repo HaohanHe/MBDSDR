@@ -2466,6 +2466,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._pending_time_jump: Optional[str] = None
         # 选中卫星名（None=未选卫星）；定时器刷新多普勒读数
         self._tune_sat_name: Optional[str] = None
+        # 用户在多链路星里挑定的那条下行（Hz）；None=没挑，按目录第一条并在
+        # note 里说明。按频点认不按模式名认：有星的两条链路模式名相同。
+        self._tune_link_hz: Optional[float] = None
+        # 「调到该星」的候选菜单（多链路星才有），复用一个实例，不每次新建。
+        self._tune_menu: Optional[QMenu] = None
         # 跟踪环目标星名（跟踪中防止换星残留假状态）
         self._track_target_name: Optional[str] = None
         # 调谐环诚实通知（外部拒启/自动停止时说明「只有视角、未在调谐」）
@@ -4387,6 +4392,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._stop_track_ui()  # 选中失效：跟踪同步停，不残留假状态
             self._stop_gimbal_ui()  # 云台跟随随跟踪一起停
             self._tune_sat_name = None
+            self._tune_link_hz = None
             self._tune_btn.hide()
             self._track_btn.hide()
             self._receive_btn.hide()
@@ -4423,10 +4429,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._camera_btn.setEnabled(True)
         self._gimbal_btn.setEnabled(self._gimbal_available)
         self._doppler_label.show()
+        # 换星先清掉上一颗的链路选择：同一次会话里 ISS→QO-100 还带着旧频点，
+        # 会在新星候选里匹配不到而静默退回第一条（等于又替人拍板）。
+        self._tune_link_hz = None
         # 下行频点解析不了（目录外卫星）→ 置灰，诚实空态不画饼
-        tunable = self._compute_tune() is not None
+        tune_res = self._compute_tune()
+        tunable = tune_res is not None
         self._tune_btn.setEnabled(tunable)
         self._receive_btn.setEnabled(tunable)
+        self._apply_tune_link_menu(tune_res)
         # 跟踪中不随瞬时解析失败抖动禁用（环内多普勒已经接管）
         if not self._track_btn.isChecked():
             self._track_btn.setEnabled(tunable)
@@ -4625,7 +4636,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                            float(self._observer["lon"]),
                            float(observer_alt_m(self._observer)) / 1000.0)
         try:
-            res = tune_command(tr, gs)
+            # 用户在工作台上挑过链路（按频点认）就按那条算；没挑过传 None，
+            # tune_command 走「第一条 + note 说明」的默认路径。
+            res = tune_command(tr, gs, link_hz=self._tune_link_hz)
         except Exception:
             return None
         if not res or "error" in res:
@@ -4677,6 +4690,56 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             "base_freq_hz": float(res.get("base_freq_hz", 0.0)),
             "mode": res.get("mode", "NFM"),
         })
+
+    def _apply_tune_link_menu(self, res: Optional[dict]) -> None:
+        """多链路星：把候选做成「调到该星」按钮的菜单，选哪条就调哪条。
+
+        在此之前按钮只会按目录第一条调、再在 HUD 说明「按第一条在调」——
+        用户看得到三条候选却没有入口，桌面这一侧仍是替人拍板。这里把选择
+        入口补上（与头显工作台的候选 chip 同一件事）。
+
+        单链路/目录外：清掉菜单、文字复原，行为与以前完全一致。
+        """
+        pairs: List[Tuple[str, float]] = []
+        for option in ((res or {}).get("link_options") or []):
+            if not isinstance(option, dict):
+                continue
+            try:
+                hz = float(option.get("freq_hz"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(hz) or hz <= 0.0:
+                continue
+            pairs.append((str(option.get("mode") or ""), hz))
+        if len(pairs) < 2:
+            self._tune_btn.setMenu(None)
+            self._tune_btn.setText("📡 调到该星")
+            return
+        # 复用同一个菜单：每次重建会让 QMenu 越攒越多（都是本控件的子对象）。
+        if self._tune_menu is None:
+            self._tune_menu = QMenu(self)
+        self._tune_menu.clear()
+        menu = self._tune_menu
+        picked_label = None
+        for mode, hz in pairs:
+            label = f"{mode} {hz / 1e6:.4f}" if mode else f"{hz / 1e6:.4f}"
+            action = menu.addAction(label)
+            action.triggered.connect(
+                lambda _checked=False, freq=hz: self._on_tune_link_picked(freq))
+            if (self._tune_link_hz is not None
+                    and abs(hz - self._tune_link_hz) <= 1000.0):
+                picked_label = label
+        self._tune_btn.setMenu(menu)
+        # 已挑过就写清「现在按哪条」；还没挑就明确这是待选（▾）。
+        self._tune_btn.setText(
+            "📡 调到该星 ▾" if picked_label is None else f"📡 {picked_label}")
+
+    def _on_tune_link_picked(self, freq_hz: float) -> None:
+        """候选菜单里挑了一条：按它调，并把按钮文字改成这条。"""
+        self._tune_link_hz = float(freq_hz)
+        self._on_tune_satellite()
+        self._apply_tune_link_menu(self._compute_tune())
+        self._refresh_tune_doppler()
 
     def sky_action_context(self, action: str) -> Optional[Dict[str, object]]:
         """为一次天空动作收集真实目标上下文（按钮 → agent 能力协商）。
@@ -9052,6 +9115,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 选中体不可调谐: 隐藏卫星三件套, 不残留假状态
         self._info_action_rects = {}
         self._tune_sat_name = None
+        self._tune_link_hz = None
         self._stop_track_ui()
         self._track_btn.hide()
         self._stop_gimbal_ui()
@@ -10941,6 +11005,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._body_info = None
             # 取消选中：隐藏调谐按钮 + 停跟踪（发信号让主窗口停环）
             self._tune_sat_name = None
+            self._tune_link_hz = None
             self._stop_track_ui()
             self._track_btn.hide()
             self._stop_gimbal_ui()

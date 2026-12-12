@@ -166,6 +166,30 @@ def test_tune_command_carries_declared_demod():
     assert out["link_demod"] == ""
 
 
+def test_tune_command_honours_picked_link():
+    """用户挑定了某条下行（按频点认）就按它调，不再"按第一条"。
+
+    按频点而不是按模式名：ASRTU-1 有两条 bpsk，按模式选会再次变成替人挑。
+    """
+    iss = SatelliteTracker("ISS (ZARYA)", ISS_L1, ISS_L2, norad=25544)
+    out = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST,
+                       link_hz=145_825_000.0)
+    assert out["base_freq_hz"] == pytest.approx(145.825e6)
+    assert out["link_mode"] == "packet"
+    assert out["link_ambiguous"] is False
+    assert out["link_note"] == ""
+    # 容差 1 kHz：按 MHz 四位小数回填也能命中。
+    near = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST,
+                        link_hz=145_825_400.0)
+    assert near["base_freq_hz"] == pytest.approx(145.825e6)
+    # 对不上（目录刷新/老回执）→ 回落默认路径并如实说「按第一条」。
+    stale = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST,
+                         link_hz=100_000_000.0)
+    assert stale["base_freq_hz"] == pytest.approx(145.8e6)
+    assert stale["link_ambiguous"] is True
+    assert stale["link_note"]
+
+
 def test_tune_command_flags_multi_link_but_keeps_tuning():
     """多链路星（ISS）仍给出可调频点，但必须说明「按第一条在调、还有别的」。"""
     iss = SatelliteTracker("ISS (ZARYA)", ISS_L1, ISS_L2, norad=25544)
