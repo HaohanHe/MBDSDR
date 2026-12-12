@@ -52,9 +52,10 @@ MBDSDR_TEST_LOCK=0 QT_QPA_PLATFORM=offscreen \
   - K02 → 期望"近地平不画"，实测画出 25 个亮像素（真星被画了）
 - **原始根因**（行号会漂，结论不变）：
   1. 探针注入用 `monkeypatch.setattr(rf_sky_view._constel, "merged_star_index", ...)`
-     （`tests/test_planet_brightness_model.py:244`、`:348`）；
+     （旧行号 244/348 已作废；销账后改成 patch 正确链路，现注入点在
+     `tests/test_planet_brightness_model.py:294` 的 `star_catalog.select_for_view`）；
   2. 但 `RFSkyView._star_selection()`
-     （`desktop/rf_sky_view.py:4175`）走的是
+     （`desktop/rf_sky_view.py:6130`）走的是
      `mbdsdr_ai.skyengine.star_catalog.select_for_view(...)`，
      与 `merged_star_index` **完全不在同一条链上**——这个 monkeypatch 从写出来
      那天起就是空操作；

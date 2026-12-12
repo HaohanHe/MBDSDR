@@ -3906,6 +3906,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/error-code-visibility.md` | 证据线/248c3a42（§三 判定总表 25 处行号按错误码字面量重定位；§9.2/§9.3 标明 2026-11-06 快照不随重构更新） | 2026-12-13 02:40 | 本笔 |
 | `tests/test_doc_prose_refs.py` | 证据线/248c3a42（LIVING_DOCS 扩到 10 份：加入 doppler-compensation.md（9 处引用 0 问题）） | 2026-12-13 02:57 | 本笔 |
 | `tests/test_planet_brightness_model.py` | 证据线/248c3a42（淡入让首帧标签 alpha≈0，像素探针改按稳态渲染（_label_fade_forget）；断言与 VISIBLE_MIN 未动） | 2026-12-13 04:07 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K01–K04 旧注入点行号 244/348 作废；改指现注入点 :294 与 _star_selection 6130，prose 门禁当场咬出） | 2026-12-13 04:45 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
