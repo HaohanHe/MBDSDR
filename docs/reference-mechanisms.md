@@ -136,8 +136,8 @@
 
 > 次批候选（2026-12-12 复核后重排；S11 对话导览与 P11 多频段气泡已分别在 §2/§3 记为落地，不再列为候选）：
 > **S4 消光/airmass 口径**（同一物理量两处近似：渲染链 `k/sin(alt)`＝平面平行大气的 `sec z`，`atmosphere.py`/`astronomy.py` 是 Kasten-Young；**统一前要先定口径**——`extinction_delta_mag(30°) = 2k` 已被 `tests/test_astronomy.py` 钉住，换成 KY 会改动这个定律，而低仰角差异（5° 约 0.23 等）会被 3.5 等截断部分吸收）、
-> S4 消光/airmass 口径（见上一行）。**S6(b) 标签淡入**按 §2 的 S6 行复核（含四元组），只做淡入、不做淡出。**S5 的开关本身现树已有**（`_refraction_enabled`，见 §2 的 S5 行），候选只剩「低仰角位移是否改「点亮星等」判定」这一条待目验，没有代码活。P15 频段彩带边界线与 P6 衰减 hold 见 §3 对应行（含四元组），不再列入候选。
-> 另记：`atmosphere.airmass` 与 `astronomy.compute_airmass` 是同一 Kasten-Young 公式的两份实现（地平线以下分别返回 0 与 99，语义不同、都有人依赖），属待收口的重复数学源，不在本轮。
+> S4 消光/airmass 口径（见上一行）。**airmass 已收口**（2026-12-13 起 `atmosphere.kasten_young_airmass` 是唯一公式源；`atmosphere.airmass` 与 `astronomy.compute_airmass` 只保留各自地平线口径，由 `tests/test_airmass_single_source.py` 逐位对拍）；仍待定的是**折射低仰角口径**——`atmosphere.atmospheric_refraction`（截断 -3.54°，含 0.0019279 常数）、`astronomy.compute_refraction`（-0.5° 以下换 Bennett 变体且要求气象已知）、`astronomy/refraction.py`（截断 -5°，不带该常数）三份数值不同，统一前要先定产品口径。**S6(b) 标签淡入**按 §2 的 S6 行复核（含四元组），只做淡入、不做淡出。**S5 的开关本身现树已有**（`_refraction_enabled`，见 §2 的 S5 行），候选只剩「低仰角位移是否改「点亮星等」判定」这一条待目验，没有代码活。P15 频段彩带边界线与 P6 衰减 hold 见 §3 对应行（含四元组），不再列入候选。
+> 另记：`atmosphere.airmass` 与 `astronomy.compute_airmass` 现在共用 `kasten_young_airmass`，地平线以下分别返回 0 与 99 是调用方语义（消光链 vs 指向/可见性），不是公式分叉；折射仍有三份实现（见上一行），属待收口的重复数学源。
 
 ## 7. 未验证项与盲区
 

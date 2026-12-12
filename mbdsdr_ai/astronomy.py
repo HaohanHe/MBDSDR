@@ -539,17 +539,20 @@ def compute_airmass(alt_deg: float) -> float:
     计算大气质量（Airmass）。
 
     使用 Kasten-Young 公式，适用于仰角 > 0 度。
+
+    公式本体在 :func:`mbdsdr_ai.atmosphere.kasten_young_airmass`（全仓唯一
+    公式源）；这里只保留本模块的调用口径：地平线及以下给 99（指向/可见性
+    判定用「极大」表示不可观测），天顶夹到 1。
     """
     if alt_deg <= 0:
         return 99.0  # 地平线以下，大气质量极大
 
-    alt_rad = math.radians(alt_deg)
-    # Kasten-Young 公式
-    airmass = 1.0 / (
-        math.sin(alt_rad)
-        + 0.50572 * (alt_deg + 6.07995) ** (-1.6364)
-    )
-    return max(1.0, airmass)
+    try:
+        from .atmosphere import kasten_young_airmass
+    except ImportError:  # 包外直接运行时降级
+        from atmosphere import kasten_young_airmass  # type: ignore
+
+    return max(1.0, kasten_young_airmass(alt_deg))
 
 
 # ── 格式化 ────────────────────────────────────────────

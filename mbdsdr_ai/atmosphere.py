@@ -56,6 +56,7 @@ __all__ = [
     "compute_twilight_times",
     "atmospheric_refraction",
     "airmass",
+    "kasten_young_airmass",
     "sky_brightness_factor",
     "is_night",
     "sun_altitude_deg",
@@ -171,6 +172,20 @@ def atmospheric_refraction(alt_deg: float,
 
 
 # ── 大气质量 (Kasten-Young 1989) ─────────────────────────────
+def kasten_young_airmass(alt_deg: float) -> float:
+    """Kasten-Young 1989 的纯公式值（不做地平线/上限夹取）。
+
+        m = 1 / ( sin(h) + 0.50572 * (h + 6.07995)^(-1.6364) )
+
+    这是全仓 airmass 的唯一公式源：``atmosphere.airmass``（消光链）与
+    ``astronomy.compute_airmass``（指向/观测辅助）都调它，各自保留自己对
+    地平线以下的语义（前者 0、后者 99）与 ``max(1.0, m)`` 夹取——那两处是
+    调用方口径，不是物理公式。
+    """
+    return 1.0 / (math.sin(math.radians(alt_deg))
+                  + 0.50572 * (alt_deg + 6.07995) ** (-1.6364))
+
+
 def airmass(alt_deg: float) -> float:
     """大气质量 m（天顶 = 1）。
 
@@ -188,10 +203,7 @@ def airmass(alt_deg: float) -> float:
         return 0.0
     if alt_deg < 0.0:
         alt_deg = 0.0  # 地平线以下到 -2° 之间给地平线值
-    h = alt_deg
-    m = 1.0 / (math.sin(math.radians(h))
-               + 0.50572 * (h + 6.07995) ** (-1.6364))
-    return max(1.0, m)
+    return max(1.0, kasten_young_airmass(alt_deg))
 
 
 # ── 天空亮度因子（0=深夜, 1=白天）─────────────────────────────
