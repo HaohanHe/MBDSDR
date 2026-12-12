@@ -48,6 +48,23 @@ def _real_fix(utc_time=UTC.isoformat(), lat=FIX_LAT, lon=FIX_LON):
     }
 
 
+#: 每次调用都现取时钟算出来的「年龄」字段；两次 snapshot() 之间必然微差，
+#: 它们不是接线差异（2026-12-12 全量跑暴露：`fix_age_s` 进快照后本文件判红）。
+_VOLATILE_AGE_KEYS = ("data_age_s", "fix_age_s", "age_s")
+
+
+def _without_volatile_ages(snapshot):
+    """复制一份快照并去掉年龄类字段（其余原样，深度复制不污染入参）。"""
+    def _strip(node):
+        if isinstance(node, dict):
+            return {k: _strip(v) for k, v in node.items()
+                    if k not in _VOLATILE_AGE_KEYS}
+        if isinstance(node, list):
+            return [_strip(v) for v in node]
+        return node
+    return _strip(snapshot)
+
+
 @pytest.fixture
 def sources():
     """干净的单例；时间引擎在用例前后都回系统时钟。"""
@@ -174,7 +191,12 @@ def test_controller_status_sees_the_same_snapshot(sources, ctrl):
 
     snap = sources.snapshot()
     status = ctrl.get_status().to_dict()["runtime_sources"]
-    assert status == snap
+    # 接线契约：控制器用的就是进程级这份单例（不是另建一份）
+    assert ctrl._runtime_sources is sources
+    # 年龄字段按各自调用时刻现算，必然微差；去掉后必须逐键相同。
+    assert _without_volatile_ages(status) == _without_volatile_ages(snap)
+    for section, key in (("sdr", "data_age_s"), ("gnss", "fix_age_s")):
+        assert (key in snap.get(section, {})) == (key in status.get(section, {}))
     assert status["gnss"]["time_source"] == "nmea"
     assert status["site"]["source"] == "gnss"
 

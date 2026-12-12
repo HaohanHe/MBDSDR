@@ -38,6 +38,25 @@ def _sentence(body: str) -> str:
     return f"${body}*{nmea_checksum(body):02X}"
 
 
+#: 每次调用都现取时钟算出来的「年龄」字段。三个入口各自调一次 ``snapshot()``，
+#: 这些值必然微差——它们不是接线差异，逐位相等是错的断言目标。
+#: 2026-12-12 全量跑暴露：``fix_age_s`` / ``data_age_s`` 加进快照后，
+#: 「三处一致」用例开始按浮点尾差判红。
+_VOLATILE_AGE_KEYS = ("data_age_s", "fix_age_s", "age_s")
+
+
+def _without_volatile_ages(snapshot):
+    """复制一份快照并去掉年龄类字段（其余原样，深度复制不污染入参）。"""
+    def _strip(node):
+        if isinstance(node, dict):
+            return {k: _strip(v) for k, v in node.items()
+                    if k not in _VOLATILE_AGE_KEYS}
+        if isinstance(node, list):
+            return [_strip(v) for v in node]
+        return node
+    return _strip(snapshot)
+
+
 # 有效 RMC：2023-09-23 12:35:19 UTC（date=230923）
 RMC_VALID = _sentence(
     "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230923,003.1,W")
@@ -374,8 +393,15 @@ def test_controller_web_cli_runtime_sources_are_identical(
     cli = json.loads(out[start:])["runtime_sources"]
 
     assert rc == 0
-    assert web == controller
-    assert cli == controller
+    # 三个入口各自调用一次 snapshot()，年龄字段按各自调用时刻现算，必然微差；
+    # 去掉年龄后必须逐键相同——否则就是「三处各造一份快照」的接线漂移。
+    assert _without_volatile_ages(web) == _without_volatile_ages(controller)
+    assert _without_volatile_ages(cli) == _without_volatile_ages(controller)
+    # 但「字段丢了」不能被上面的过滤一起放过：年龄键与 gnss_sats 三处都要在。
+    for snap in (controller, web, cli):
+        assert "data_age_s" in snap["sdr"]
+        assert "fix_age_s" in snap["gnss"]
+        assert set(snap["gnss_sats"]) == set(controller["gnss_sats"])
 
 
 def test_sky_health_passes_runtime_sources_through(tmp_path):

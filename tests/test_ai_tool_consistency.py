@@ -79,6 +79,37 @@ def test_dict_result_with_ok_false_is_failed_at_source():
     assert res.to_dict()["success"] is False
 
 
+def test_scanner_ignores_args_reads_quoted_in_comments():
+    """注释里引用的旧代码不算读取（2026-12-12 真实注册表误报的根因）。
+
+    真实形态：`_agc_process` 的 handler 早已不读 `n`，但注释写着
+    「旧实现读 args["n"] 却从未声明」——扫描器把这句注释当成真实读取，
+    整个真实注册表被判 schema 漂移。反证：同样的名字写在**代码**里仍要报。
+    """
+    reg = ToolRegistry()
+
+    def commented(args):
+        # 旧实现读 args["n"] 却从未声明（这句是注释，不是读取）
+        return str(args.get("reference", 1.0))
+
+    _register(reg, "commented", "注释里带旧代码", 
+              {"reference": {"type": "number"}}, commented)
+    report = atc.scan_registry(reg)
+    issues = [item["issue"] for item in report["drift"]
+              if item["tool"] == "commented"]
+    assert issues == [], issues
+
+    def real_read(args):
+        # 注释之外的真实读取必须照报
+        return str(args.get("n"))
+
+    _register(reg, "real_read", "真的读了未声明参数",
+              {"reference": {"type": "number"}}, real_read)
+    issues2 = " | ".join(item["issue"] for item in atc.scan_registry(reg)["drift"]
+                         if item["tool"] == "real_read")
+    assert "n" in issues2
+
+
 def test_scanner_catches_structural_problems():
     reg = ToolRegistry()
     _register(reg, "empty_desc", "", {"x": {"type": "number"}}, lambda a: "ok")

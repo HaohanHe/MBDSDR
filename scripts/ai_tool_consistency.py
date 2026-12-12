@@ -96,6 +96,33 @@ def _handler_source(handler) -> str:
     return src
 
 
+def _strip_comments(src: str) -> str:
+    """去掉注释后再做「handler 读了哪些参数」的文本扫描。
+
+    2026-12-12 实例：`ToolRegistry.register_gnuradio_blocks_tools` 里的
+    `_agc_process` 带一句注释「旧实现读 args["n"] 却从未声明，模型永远改不了
+    它」——扫描器把注释里这串当成真实读取，真实注册表被判 schema 漂移
+    （`tests/test_ai_tool_consistency.py::test_real_registry_has_no_structural_errors`
+    红，而 handler 根本没读 `n`）。注释不是代码，必须按注释处理。
+
+    实现用 tokenize 而不是正则删 `#`：字符串里的 `#` 与三引号块都不能被误删。
+    解析失败（片段缩进不一致等）时原样返回——退回旧行为，宁可误报也不静默漏扫。
+    """
+    try:
+        import io
+        import textwrap
+        import tokenize
+
+        dedented = textwrap.dedent(src)
+        tokens = [
+            tok for tok in tokenize.generate_tokens(io.StringIO(dedented).readline)
+            if tok.type != tokenize.COMMENT
+        ]
+        return tokenize.untokenize(tokens)
+    except Exception:
+        return src
+
+
 def scan_tool(name: str, tool) -> dict:
     """扫描单个工具，返回 {"name", "fatal": [...], "drift": [...], "source_scanned": bool}。"""
     fatal = []
@@ -153,6 +180,8 @@ def scan_tool(name: str, tool) -> dict:
 
     src = _handler_source(tool.get("handler"))
     if src:
+        # 注释里引用的旧代码不算「handler 读了某参数」：先按 token 去掉注释再扫。
+        src = _strip_comments(src)
         # 去掉函数签名，避免 "def h(args):" 被误判成「把 args 整体交给某个助手」
         body = re.sub(r"def\s+\w+\s*\(\s*args\s*(?:[^)]*)\)\s*:", "", src,
                       count=1)
