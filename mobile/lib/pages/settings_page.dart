@@ -737,6 +737,13 @@ class _SettingsPageState extends State<SettingsPage> {
               count > items.length ? '${items.join('，')} …' : items.join('，');
           text = l10n.settingsGatewayPassesSummary('$count', listed);
         }
+        // 筛选口径（窗口/最低仰角）：与头显「今晚」抬头同一信息，缺字段不写。
+        final String? criteria = formatPassCriteria(
+          data['hours'],
+          data['min_alt_deg'],
+          l10n,
+        );
+        if (criteria != null) text = '$text · $criteria';
         // TLE 龄：知道就说知道，老网关没给（null）就不写，绝不编一个年龄。
         final String? ageText = formatTleAge(data['tle_age_hours'], l10n);
         if (ageText != null) text = '$text · $ageText';

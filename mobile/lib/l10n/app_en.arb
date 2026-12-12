@@ -320,6 +320,18 @@
       "alt": {"type": "String"}
     }
   },
+  "settingsGatewayPassesWindow": "Next {hours} h",
+  "@settingsGatewayPassesWindow": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesMinAlt": "min alt ≥{alt}°",
+  "@settingsGatewayPassesMinAlt": {
+    "placeholders": {
+      "alt": {"type": "String"}
+    }
+  },
   "settingsGatewayPassesTleMinutes": "TLE {minutes} min old",
   "settingsGatewayPassesTleHours": "TLE {hours} h old",
   "settingsGatewayPassesTleFuture": "TLE epoch is in the future (check clocks)",

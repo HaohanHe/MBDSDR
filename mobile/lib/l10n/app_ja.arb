@@ -320,6 +320,18 @@
       "alt": {"type": "String"}
     }
   },
+  "settingsGatewayPassesWindow": "今後 {hours} 時間",
+  "@settingsGatewayPassesWindow": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesMinAlt": "最低仰角 ≥{alt}°",
+  "@settingsGatewayPassesMinAlt": {
+    "placeholders": {
+      "alt": {"type": "String"}
+    }
+  },
   "settingsGatewayPassesTleMinutes": "TLE は {minutes} 分前",
   "settingsGatewayPassesTleHours": "TLE は {hours} 時間前",
   "settingsGatewayPassesTleFuture": "TLE の元期が未来（時計を確認）",

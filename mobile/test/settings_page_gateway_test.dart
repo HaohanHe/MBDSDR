@@ -138,6 +138,7 @@ class _FakeGateway {
 
   static const String _passesJson =
       '{"schema":"mbdsdr.sat-passes/1","count":5,"returned":2,'
+      '"hours":24.0,"min_alt_deg":10.0,'
       '"tle_age_hours":2.5,"passes":['
       '{"name":"NOAA 19","rise_utc":"2026-11-24T12:34:00Z",'
       '"set_utc":"2026-11-24T12:45:00Z","max_alt_deg":48.2,"duration_s":660},'
@@ -579,6 +580,20 @@ void main() {
     // 缺字段或认不出的值都不猜成「已授时」。
     expect(summarize(null), isNot(contains('时基')));
     expect(summarize('gps'), isNot(contains('时基')));
+  });
+
+  test('过境筛选口径：窗口与最低仰角都来自回执，缺一项少说一项', () {
+    final AppLocalizations zh = lookupAppLocalizations(const Locale('zh'));
+    expect(formatPassCriteria(24.0, 10.0, zh), '未来 24 小时 · 仰角 ≥10°');
+    // 小数保留一位，整数值不写成 24.0。
+    expect(formatPassCriteria(6.5, null, zh), '未来 6.5 小时');
+    expect(formatPassCriteria(24.0, null, zh), '未来 24 小时');
+    expect(formatPassCriteria(null, 10.0, zh), '仰角 ≥10°');
+    // 缺字段/怪值不编口径。
+    expect(formatPassCriteria(null, null, zh), isNull);
+    expect(formatPassCriteria('24', '10', zh), isNull);
+    expect(formatPassCriteria(0, 10.0, zh), '仰角 ≥10°');
+    expect(formatPassCriteria(double.nan, double.infinity, zh), isNull);
   });
 
   test('站址来源严格三态：手填与缺失都不得读成 GNSS 定位', () {
@@ -1137,7 +1152,7 @@ void main() {
     expect(
       find.text(
         '过境（5 次）：NOAA 19 12:34Z 峰值 48°，ISS 13:02Z 峰值 23° … · '
-        'TLE 距今 2.5 小时',
+        '未来 24 小时 · 仰角 ≥10° · TLE 距今 2.5 小时',
       ),
       findsOneWidget,
     );

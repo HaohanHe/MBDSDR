@@ -379,6 +379,18 @@
       "alt": {"type": "String"}
     }
   },
+  "settingsGatewayPassesWindow": "未来 {hours} 小时",
+  "@settingsGatewayPassesWindow": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesMinAlt": "仰角 ≥{alt}°",
+  "@settingsGatewayPassesMinAlt": {
+    "placeholders": {
+      "alt": {"type": "String"}
+    }
+  },
   "settingsGatewayPassesTleMinutes": "TLE 距今 {minutes} 分钟",
   "@settingsGatewayPassesTleMinutes": {
     "placeholders": {

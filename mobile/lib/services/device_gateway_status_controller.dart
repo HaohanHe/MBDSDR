@@ -562,6 +562,25 @@ String? formatTleAge(Object? raw, AppLocalizations l10n) {
   return l10n.settingsGatewayPassesTleHours(hours.toStringAsFixed(1));
 }
 
+/// 过境列表的筛选口径（回执 `hours`/`min_alt_deg`）：两项都没有返回 null。
+///
+/// 不写口径，读者会把「没列出来」当成「天上没有」——其实可能只是低于
+/// 最低仰角或被窗口截掉。缺字段就不写，不替网关编口径。
+String? formatPassCriteria(
+  Object? hours,
+  Object? minAltDeg,
+  AppLocalizations l10n,
+) {
+  final List<String> parts = <String>[];
+  if (hours is num && hours.isFinite && hours > 0) {
+    parts.add(l10n.settingsGatewayPassesWindow(_statusSeconds(hours)));
+  }
+  if (minAltDeg is num && minAltDeg.isFinite) {
+    parts.add(l10n.settingsGatewayPassesMinAlt(_statusSeconds(minAltDeg)));
+  }
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
 String _statusReason(Map<Object?, Object?> raw) {  for (final Object? value in <Object?>[
     raw['last_read_reason'],
     raw['reason'],
