@@ -79,8 +79,9 @@ def test_multiple_downlinks_require_an_explicit_link_index(tmp_path):
     assert "3 条公开下行" in message
     assert "[2] sstv 145.800 MHz" in message
 
-    # 显式选择：packet 是第二条，频点必须来自目录而不是默认值。
-    chosen = _plan(tmp_path, satellite="ISS (ZARYA)", link_index=1)
+    # 显式选择：packet 是第二条，频点必须来自目录而不是默认值（raw 不解调，
+    # 与任何链路都不矛盾）。
+    chosen = _plan(tmp_path, satellite="ISS (ZARYA)", mode="raw", link_index=1)
     assert chosen["downlink_hz"] == 145_825_000.0
     assert chosen["link"]["mode"] == "packet"
 
@@ -266,6 +267,32 @@ def test_hand_edited_plan_must_use_a_catalog_downlink(tmp_path):
     assert bad_sat.value.code == "unknown_satellite"
 
     # 校验发生在碰硬件之前：两次拒绝都不应产生任何调谐。
+    assert backend.tuned == []
+
+
+def test_capture_mode_must_match_the_link_kind(tmp_path):
+    """「录 A 解 B」要被拦下：APT 解调器不能配一条话音/图像之外的链路。"""
+    # NOAA 19 只有 apt 链路：用 sstv 捕获模式就是模式与链路自相矛盾。
+    with pytest.raises(pc.CaptureError) as mismatch:
+        _plan(tmp_path, mode="sstv")
+    assert mismatch.value.code == "mode_link_mismatch"
+    assert "sstv" in str(mismatch.value) and "apt" in str(mismatch.value)
+
+    # raw 不做解调：任何链路都能录，不算矛盾。
+    assert _plan(tmp_path, mode="raw")["mode"] == "raw"
+    # fm 话音链路允许用 nfm 解调（AO-91 是 FM 话音）。
+    assert _plan(tmp_path, mode="nfm", satellite="AO-91 (FOX-1B)")["link"]["mode"] == "fm"
+
+
+def test_hand_edited_plan_mode_must_match_the_link_kind(tmp_path):
+    """plan 的 mode 也能被改：频点合法但模式不对，执行前就要拒绝。"""
+    plan = _plan(tmp_path)  # NOAA 19 · apt
+    tampered = dict(plan, mode="sstv")
+    backend = _Backend()
+    with pytest.raises(pc.CaptureError) as bad:
+        pc.run_pass_capture(tampered, _manager(backend), now=lambda: 95,
+                            sleep=lambda _: None)
+    assert bad.value.code == "mode_link_mismatch"
     assert backend.tuned == []
 
 

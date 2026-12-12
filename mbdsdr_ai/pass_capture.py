@@ -139,6 +139,33 @@ def _link_label(index: int, link: Dict[str, Any]) -> str:
     return f"[{index}] {mode}"
 
 
+#: 捕获模式允许的目录链路模式。``raw`` 不做解调，任何链路都能录；
+#: apt/sstv/lrpt 是「这段信号就是这种业务」的断言，链路模式对不上就是名不符实
+#: （例如拿 AO-91 的 fm 话音链路去解 APT）；nfm 允许 fm（都是调频话音）。
+_LINK_MODES_FOR_CAPTURE = {
+    "apt": {"apt"},
+    "sstv": {"sstv"},
+    "lrpt": {"lrpt"},
+    "nfm": {"nfm", "fm"},
+    "raw": None,  # None = 不限
+}
+
+
+def _check_mode_link(mode: str, link: Dict[str, Any]) -> None:
+    """捕获模式与该链路声明模式必须相容，否则就是「录 A 解 B」。"""
+    allowed = _LINK_MODES_FOR_CAPTURE.get(str(mode).lower())
+    if allowed is None:
+        return
+    link_mode = str(link.get("mode") or "").strip().lower()
+    if not link_mode or link_mode in allowed:
+        return
+    raise CaptureError(
+        "mode_link_mismatch",
+        f"捕获模式 {mode} 需要链路模式 {'/'.join(sorted(allowed))}，"
+        f"但这条下行声明的是 {link_mode}；请换链路或改 mode",
+    )
+
+
 def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
                       output_dir: str, mode: str = "apt",
                       sample_rate_hz: float = 2_400_000.0,
@@ -182,6 +209,7 @@ def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
         link = links[int(link_index)]
     except (IndexError, ValueError, TypeError) as exc:
         raise CaptureError("unknown_link", "所选下行链路不存在") from exc
+    _check_mode_link(mode, link)
     artifacts = artifact_paths(str(satellite), output_dir, window["aos_unix"], mode)
     plan = dict(window, satellite=str(satellite), mode=mode,
                 sample_rate_hz=sample_rate, gain_db=gain_db,
@@ -313,11 +341,23 @@ def _verify_plan_link(plan: Dict[str, Any]) -> None:
                            "QO-100 是 GEO 常驻转发器，不使用 LEO AOS/LOS 多普勒会话；请用链路书签接收")
     links = list(found["downlinks"])
     hz = float(plan.get("downlink_hz") or 0.0)
+    # 同一频点可能有多条链路（ISS 的 145.800 既是 nfm 也是 sstv）：频点对上
+    # 只是第一步，还要有一条与捕获模式相容——按模式挑，不按目录顺序挑。
+    matching = []
     for item in links:
         freq = item.get("freq_hz")
         if isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
                 and abs(float(freq) - hz) <= 1_000.0:
-            return
+            matching.append(item)
+    if matching:
+        last: Optional[CaptureError] = None
+        for item in matching:
+            try:
+                _check_mode_link(str(plan.get("mode") or ""), item)
+                return
+            except CaptureError as exc:
+                last = exc
+        raise last or CaptureError("mode_link_mismatch", "捕获模式与链路模式不相容")
     listing = " / ".join(_link_label(i, item) for i, item in enumerate(links))
     raise CaptureError(
         "link_not_in_catalog",
