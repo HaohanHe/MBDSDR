@@ -296,6 +296,31 @@ def test_hand_edited_plan_mode_must_match_the_link_kind(tmp_path):
     assert backend.tuned == []
 
 
+def test_hand_edited_plan_artifacts_must_stay_in_the_session(tmp_path):
+    """产物路径是 JSON 里的字段：不许借别的会话的 IQ，也不许把 stem 改成别的星。"""
+    plan = _plan(tmp_path)  # NOAA 19 · apt
+    backend = _Backend()
+
+    borrowed = dict(plan, artifacts=dict(plan["artifacts"],
+                                        iq_data=str(tmp_path / "borrowed.sigmf-data")))
+    with pytest.raises(pc.CaptureError) as bad:
+        pc.run_pass_capture(borrowed, _manager(backend), now=lambda: 95,
+                            sleep=lambda _: None)
+    assert bad.value.code == "artifact_path_mismatch"
+    assert "iq_data" in str(bad.value)
+
+    renamed = dict(plan, artifacts=dict(plan["artifacts"],
+                                       stem=str(tmp_path / "OTHER_20260101T000000Z_apt")))
+    with pytest.raises(pc.CaptureError) as stem_bad:
+        pc.run_pass_capture(renamed, _manager(backend), now=lambda: 95,
+                            sleep=lambda _: None)
+    assert stem_bad.value.code == "artifact_path_mismatch"
+    assert "stem" in str(stem_bad.value)
+
+    # 拒绝发生在碰硬件之前。
+    assert backend.tuned == []
+
+
 def test_sstv_execution_writes_real_audio_and_reports_decode_failure(tmp_path):
     plan = _plan(tmp_path, mode="sstv", satellite="ISS (ZARYA)", link_index=2)
     backend = _Backend()

@@ -218,6 +218,7 @@ def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
                 doppler_hz=None, tuning_hz=float(link["freq_hz"]),
                 decode_status="pending", decode_reason="", errors=[])
     _validate_plan(plan)
+    _check_artifact_paths(plan)
     return plan
 
 
@@ -241,6 +242,45 @@ def _validate_plan(plan: Dict[str, Any]) -> None:
         path = plan.get("artifacts", {}).get(key)
         if not isinstance(path, str) or not os.path.isabs(path):
             raise CaptureError("invalid_plan", f"产物 {key} 必须为绝对路径")
+
+
+#: 产物后缀：与 `artifact_paths` 同源，手改 plan 也要落回这个名字。
+_ARTIFACT_SUFFIX = {
+    "iq_data": ".sigmf-data",
+    "iq_meta": ".sigmf-meta",
+    "audio": ".wav",
+    "image": ".png",
+    "report": ".json",
+}
+
+
+def _check_artifact_paths(plan: Dict[str, Any]) -> None:
+    """产物文件名必须与「卫星_时刻_模式」自洽，且都在 root 目录里。
+
+    plan 是 JSON，产物路径可以被人改：把两个 plan 的 `iq_data` 指到同一份文件，
+    后一个解码会借用前一个的录制并覆盖它的图；把 stem 改成别的星名，产物与
+    报告就对不上。这里按 `artifact_paths` 的同一规则重算，不一致就拒绝。
+    """
+    artifacts = plan.get("artifacts") or {}
+    root = artifacts.get("root")
+    if not isinstance(root, str) or not os.path.isabs(root):
+        raise CaptureError("invalid_plan", "产物 root 必须为绝对路径")
+    expected = artifact_paths(
+        str(plan.get("satellite") or ""), root,
+        float(plan["aos_unix"]), str(plan.get("mode") or ""))
+    stem = artifacts.get("stem")
+    if not isinstance(stem, str) or os.path.abspath(stem) != expected["stem"]:
+        raise CaptureError(
+            "artifact_path_mismatch",
+            f"产物的 stem 与「卫星_时刻_模式」不一致："
+            f"期望 {expected['stem']}，实际 {stem}")
+    for key, suffix in _ARTIFACT_SUFFIX.items():
+        actual = artifacts.get(key)
+        want = expected["stem"] + suffix
+        if not isinstance(actual, str) or os.path.abspath(actual) != want:
+            raise CaptureError(
+                "artifact_path_mismatch",
+                f"产物 {key} 必须落在本次会话目录（期望 {want}，实际 {actual}）")
 
 
 def _doppler_at(plan: Dict[str, Any], when: float, station: Dict[str, float],
@@ -380,7 +420,10 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
     The executor never auto-connects hardware and never emits fake IQ.
     """
     _validate_plan(plan)
+    # 身份（卫星/频点/模式）先判，产物路径最后判：手改 plan 时更可能导致
+    # 「卫星名不对」而不是「路径不对」，别让后者把前者的原因盖掉。
     _verify_plan_link(plan)
+    _check_artifact_paths(plan)
     now = now or time.time
     sleep = sleep or time.sleep
     station = None if station is None else dict(station)
