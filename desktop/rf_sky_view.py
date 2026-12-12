@@ -7591,14 +7591,27 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         """本帧标签统一绘制：按优先级做二维碰撞剔除（label_boxes_keep）。
 
         块的外接框 = 所有行的并集，因此块内各行永远同进同退。
+
+        淡入（S6(b)）：身份 = 各行文本（同一卫星三行算一块）。新出现的标签
+        从 0 起按 150 ms 抬到 1，避免平移/缩放时名字「啪」地跳出。**首帧不打
+        动画**（视图刚建好时全部按 1.0 起），否则截图类用例会撞上中间态。
+        只做淡入不做淡出：淡出得按旧位置继续画，而本视图标签是逐帧重排的，
+        鬼影会和新的避让结果叠字——那正是这层要防的事，所以消失保持即时。
         """
         items = self._label_items
         self._label_items = []
         if not self._show_labels:
             # 标签层关掉：本帧排队的标签直接丢弃（不清空会让下一帧把旧标签
-            # 重新吐出来，变成"关了还在"）。
+            # 重新吐出来，变成"关了还在"），淡入状态一并清掉。
+            _label_fade_forget(self)
             return
+        st = _label_fade_state(self)
+        now = time.monotonic()
+        dt = 0.0 if st["t"] is None else max(0.0, now - float(st["t"]))
+        first = st["t"] is None
+        st["t"] = now
         if not items:
+            st["alpha"].clear()
             return
         # 先按档限流（每档只留 N 条），再做二维避让。限流先于避让：否则远处
         # 座名会先占掉像素位，把近处名字挤没。宽 FOV 改用屏幕分桶摊开名额
@@ -7625,12 +7638,20 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             boxes.append((prio, float(x0), float(y0), float(x1), float(y1)))
         painter.save()
         painter.setRenderHint(QPainter.TextAntialiasing, True)
-        for i in label_boxes_keep(boxes):
+        drawn = set()
+        for i in (label_boxes_keep(boxes) if boxes else []):
             _prio, pos, lines, color = items[i]
-            painter.setPen(color)
-            for text, small, dy in lines:
-                painter.setFont(fonts[small])
-                painter.drawText(QPointF(pos.x(), pos.y() + dy), text)
+            key = tuple(t for t, _s, _dy in lines)
+            drawn.add(key)
+            prev = st["alpha"].get(key)
+            base = 0.0 if prev is None else float(prev)
+            alpha = 1.0 if (prev is None and first) \
+                else min(1.0, base + dt / LABEL_FADE_S)
+            st["alpha"][key] = alpha
+            _paint_label_block(painter, fonts, pos, lines, color, alpha)
+        # 消失即清态（不做淡出：鬼影会和新的避让结果叠字，见方法说明）
+        for key in [k for k in st["alpha"] if k not in drawn]:
+            st["alpha"].pop(key, None)
         painter.restore()
 
     # ------------------------------------------------------------------ #
@@ -11947,4 +11968,55 @@ _LINK_MODE_TO_PANEL = {
     "bpsk": "USB",
     "raw": "IQ",
 }
+
+
+# ---------------------------------------------------------------------------
+# 标签淡入淡出（S6(b)，参考 stellarium-web-engine `labels.c` 的 fader.target）
+# ---------------------------------------------------------------------------
+#: 淡入/淡出时长（秒）。参考侧是每帧朝目标 alpha 逼近的 fader，等价于一段
+#: 150 ms 的线性过渡；这里把时长写死，不引入「每帧固定步长」那种与帧率
+#: 耦合的口径（33 ms tick 与偶发掉帧都按真实 dt 折算）。
+LABEL_FADE_S = 0.15
+
+
+def _label_fade_state(view) -> Dict[str, object]:
+    """惰性创建某视图的标签淡入淡出状态（S6(b)）。
+
+    放在模块尾部而不是 ``__init__``：``rf_sky_view`` 的 ``__init__`` 在文件
+    中部，动它会平移下文全部行号，而 ``docs/`` 里有带 hash 的四元组按行号
+    引用本文件（§7.7）。状态按视图实例挂载，跨帧保留。
+
+    返回 dict：``alpha``（身份 → 当前 alpha）、``t``（上一帧单调时钟，秒）。
+    """
+    st = getattr(view, "_label_fade_state", None)
+    if st is None:
+        st: Dict[str, object] = {"alpha": {}, "t": None}
+        view._label_fade_state = st
+    return st
+
+
+def _label_fade_forget(view) -> None:
+    """丢掉淡入状态（标签层关闭时用，避免下次开启「诈尸」旧标签）。"""
+    st = getattr(view, "_label_fade_state", None)
+    if st is None:
+        return
+    st["alpha"].clear()
+    st["t"] = None
+
+
+def _paint_label_block(painter, fonts, pos, lines, color, alpha) -> None:
+    """按给定 alpha 画一整块标签（多行同进同退）。
+
+    ``alpha >= 0.999`` 时直接用原色走旧绘制路径——满不透明帧与加动画前的
+    像素逐位相同，截图类用例不受影响。
+    """
+    if alpha >= 0.999:
+        col = color
+    else:
+        col = QColor(color)
+        col.setAlphaF(max(0.0, min(1.0, float(alpha))) * color.alphaF())
+    painter.setPen(col)
+    for text, small, dy in lines:
+        painter.setFont(fonts[small])
+        painter.drawText(QPointF(pos.x(), pos.y() + dy), text)
 

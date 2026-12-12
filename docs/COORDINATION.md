@@ -3853,6 +3853,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_spectrum_display_controls_disconnected.py` | 证据线/248c3a42（新增保持衰减旋钮后：显示项元组 +1、菜单行数 10→11、可用控件 9→10） | 2026-12-12 23:52 | 本笔 |
 | `docs/tooltip-dynamic-baseline.json` | 证据线/248c3a42（登记新透传 tooltip decay_tip 两处（原因 passthrough，运行时用例同 gate_tip）） | 2026-12-12 23:52 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（P6 衰减 hold 四元组入库 + spectrum_widget 前移 24 行导致四处引用按 §7.7 重定位） | 2026-12-12 23:59 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（S6(b) 标签 150 ms 淡入：_flush_labels 按文本身份缓存 alpha，首帧满 alpha、新标签按真实 dt 抬升；不做淡出（会与避让结果叠字）） | 2026-12-13 00:05 | 本笔 |
+| `tests/test_sky_label_fade.py` | 证据线/248c3a42（新增 S6(b) 淡入专测 5 条（首帧满 alpha、150ms 到位、消失清态、关层清态、alpha 真接画笔）） | 2026-12-13 00:05 | 本笔 |
+| `tests/test_sky_label_collision.py` | 证据线/248c3a42（对拍帧改为按首帧语义渲染，避让断言口径不变） | 2026-12-13 00:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
