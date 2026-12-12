@@ -1733,6 +1733,8 @@ private fun WorkbenchObservePage(
                             state.gatewaySnapshot.tleAgeHours,
                             state.gatewaySnapshot.passesHours,
                             state.gatewaySnapshot.passesMinAltDeg,
+                            shown = upcoming.size,
+                            total = state.gatewaySnapshot.passChoices.size,
                         ),
                         style = UiType.Caption,
                         color = UiTokens.TextSecondary,

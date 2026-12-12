@@ -206,6 +206,21 @@ class PassActionsTest {
             PassActions.listCaption(
                 stale = true, hours = 24.0, minAltDeg = 10.0),
         )
+        // 面板只放得下前 3 条：多出来的必须写明，不许凭空消失。
+        assertTrue(
+            PassActions.listCaption(stale = false, shown = 3, total = 5)
+                .contains("列前 3 条（本次可追 5 条）"),
+        )
+        assertFalse(
+            "全部列出时不该多一句",
+            PassActions.listCaption(stale = false, shown = 3, total = 3)
+                .contains("列前"),
+        )
+        // 陈旧时也不写截断：旧列表的「可追条数」不代表现在。
+        assertFalse(
+            PassActions.listCaption(stale = true, shown = 3, total = 5)
+                .contains("列前"),
+        )
     }
 
     @Test

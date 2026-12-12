@@ -129,17 +129,25 @@ object PassActions {
      * [hours]/[minAltDeg] 是这份列表的筛选口径（回执里的 `hours`/
      * `min_alt_deg`）：不写出来，读者会以为「没列出来 = 天上没有」，
      * 其实可能只是低于最低仰角或被窗口截掉。缺字段就不写，不替网关编口径。
+     *
+     * [shown]/[total]：「今晚」面板只放得下前几条，但可追的过境可能更多。
+     * 截断必须写出来（「列前 3 条（本次可追 5 条）」），否则后两条凭空消失。
      */
     fun listCaption(
         stale: Boolean,
         tleAgeHours: Double? = null,
         hours: Double? = null,
         minAltDeg: Double? = null,
+        shown: Int = 0,
+        total: Int = 0,
     ): String {
         if (stale) return "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
         val parts = mutableListOf("本地时间")
         criteriaText(hours, minAltDeg)?.let { parts.add(it) }
         parts.add(tleAgeText(tleAgeHours) ?: "最新 TLE")
+        if (shown > 0 && total > shown) {
+            parts.add("列前 $shown 条（本次可追 $total 条）")
+        }
         return parts.joinToString(" · ")
     }
 
