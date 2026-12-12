@@ -3785,6 +3785,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（tune_command(link_hz) 按用户选的链路调（1 kHz 容差，对不上回落）） | 2026-12-12 13:07 | 本笔 |
 | `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（候选菜单/挑一条/换星丢弃旧选择 用例） | 2026-12-12 13:07 | 本笔 |
 | `tests/test_satellite_tracker.py` | 证据线/248c3a42（link_hz 命中/容差/对不上回落 用例） | 2026-12-12 13:07 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（§7.7 重定位 3001→3006（notify_time_jump）） | 2026-12-12 13:10 | 本笔 |
+| `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（§7.7 重定位 7949→8012（_compass_dim_ink）） | 2026-12-12 13:10 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 11367→11432（PASS_REFRESH_SIM_S）） | 2026-12-12 13:10 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位本轮两处（5669→5732、6784→6847）） | 2026-12-12 13:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -7688,7 +7692,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 赤道网格是可选层，开启时 8.4 ms 来自 18 条 `Qt.DotLine` 点线描边（不是 Python
 投影），合并路径会改变交叉点叠加观感，本批不动。
 
-**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:5669` — `self._draw_heatmap(painter)`（基准 `30f62a49`）〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
+**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:5732` — `self._draw_heatmap(painter)`（基准 `30f62a49`）〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
 从未调用——外部 `set_heatmap(cells)` 只设了 `_show_heatmap` 标志，画面永远
 空白，与「喂入真实扫描数据即绘制」的文档承诺不一致。现在 `paintEvent` 在
 网格/轨迹之后、天体层之前按 `_show_heatmap` 调用，并补 `_on_screen(pos, 15.0)`
@@ -7701,7 +7705,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 
 **文档一致性回填**（按「文档与实现不一致按 bug 处理」）：
 - `limitations-register.md` L26 旧写「视图只实现前 4 类 DSO 符号、新增两类落 fallback」
-  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:6784` — `def _draw_dso_glyph`（基准 `81afba7e`）〕；
+  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:6847` — `def _draw_dso_glyph`（基准 `81afba7e`）〕；
 - L34 旧写「后端快照没有 sunlit 字段、待后端」→ 实际已接通：
   `orbit._state_from_satrec` 输出 `sunlit/sunlit_status/illumination_model/
   boundary_uncertainty_s`，`SatelliteTracker` 四字段透传（`rf_sky_view.py:9802-9806`）。
