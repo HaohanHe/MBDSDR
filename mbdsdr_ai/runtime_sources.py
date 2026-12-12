@@ -430,6 +430,9 @@ class RuntimeSources:
             # socket/USB 还在（connected=True）也可能读不出数据。
             "stalled": False,
             "last_read_reason": "",
+            # 距最后一次真实数据的秒数（仅在线时给）：读停顿的解释不能只有
+            # 更新时刻——客户端没有「拿墙钟减」这道运算，给秒数才说得清停了多久。
+            "data_age_s": None,
         }
         if sdr is None:
             info["reason"] = "未接入 SDR 控制器/后端"
@@ -494,6 +497,8 @@ class RuntimeSources:
         age = _finite(getattr(status, "last_data_age_s", None))
         if connected and age is not None:
             info["last_update_utc"] = _iso_utc(now - age)
+            # 原样转述（负数=后端时钟回拨），不夹成 0：夸大新鲜度比缺测更坏。
+            info["data_age_s"] = age
         if info["last_update_utc"] is None:
             info["last_update_utc"] = (
                 getattr(sdr, "_sdr_last_update_utc", None)

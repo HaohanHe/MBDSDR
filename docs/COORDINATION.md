@@ -3742,6 +3742,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（换过境只在仍可追的过境里循环；全部结束则保持现选中项） | 2026-12-12 08:18 | 本笔 |
 | `mobile/lib/{pages/remote_sky_page.dart,l10n/app_zh.arb,l10n/app_en.arb,l10n/app_ja.arb}` | 证据线/248c3a42（远程天空过境中改口「正在过境」，不再叫「下一过境」） | 2026-12-12 08:21 | 本笔 |
 | `mobile/test/remote_sky_page_test.dart` | 证据线/248c3a42（钉住过境中前缀改口） | 2026-12-12 08:21 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（SDR 读停顿带 data_age_s（仅在线；负数不夹）） | 2026-12-12 08:42 | 本笔 |
+| `tests/test_desktop_hotplug_autorecovery.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 08:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

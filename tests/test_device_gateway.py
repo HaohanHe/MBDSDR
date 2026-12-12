@@ -1363,6 +1363,8 @@ def test_status_provider_projects_live_hardware_without_coordinates():
             "stalled": True,
             "last_read_reason": "读超时",
             "last_update_utc": "2026-11-26T06:00:00Z",
+            # 读停顿的时效：客户端没有「拿墙钟减」这道运算，秒数要一并转述。
+            "data_age_s": 6.0,
             "reconnect": {"enabled": True, "attempts": 2},
             "reason": "设备读停顿",
         },
@@ -1384,6 +1386,7 @@ def test_status_provider_projects_live_hardware_without_coordinates():
         runtime_sources_provider=lambda: snapshot)()
     assert status["sdr"]["connected"] is True
     assert status["sdr"]["stalled"] is True
+    assert status["sdr"]["data_age_s"] == 6.0
     assert status["sdr"]["reconnect"]["attempts"] == 2
     assert status["gnss"]["connected"] is True
     assert status["gnss"]["fix"] is True

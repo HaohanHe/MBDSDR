@@ -1216,15 +1216,19 @@ def test_device_runtime_sources_project_link_stale_and_data_age(window, monkeypa
     snapshot = window._device_runtime_sources()
     assert snapshot["sdr"]["connected"] is True
     assert snapshot["sdr"]["stalled"] is True
+    # 在线但读停顿：光给 last_update_utc 说不清停了多久，秒数要原样带出。
+    assert snapshot["sdr"]["data_age_s"] == 6.0
 
     backend.status.link_state = "connected"
     backend.status.last_data_age_s = 3.0
     snapshot = window._device_runtime_sources()
     assert snapshot["sdr"]["stalled"] is True
+    assert snapshot["sdr"]["data_age_s"] == 3.0
 
     backend.status.last_data_age_s = 0.25
     snapshot = window._device_runtime_sources()
     assert snapshot["sdr"]["stalled"] is False
+    assert snapshot["sdr"]["data_age_s"] == 0.25
 
 
 def test_gnss_retry_continues_after_twenty_failures(window, monkeypatch):

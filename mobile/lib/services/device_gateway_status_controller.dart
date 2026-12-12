@@ -409,6 +409,12 @@ String _sdrStatusText(
   if (compact) return parts.join(' · ');
 
   parts.add(l10n.settingsGatewaySdrDevice(_statusText(raw['device'])));
+  // 读停顿要能核对「停了多久」：只给更新时刻，手机上还得自己做减法。
+  // 负数=权威端时钟回拨（头显会写明），这里不猜、不显示。
+  final Object? dataAge = raw['data_age_s'];
+  if (dataAge is num && dataAge.isFinite && dataAge >= 0) {
+    parts.add(l10n.settingsGatewaySdrDataAge(_statusSeconds(dataAge)));
+  }
   final Object? endpoint = raw['rtl_tcp'];
   if (endpoint is Map &&
       endpoint['host'] is String &&
@@ -505,6 +511,14 @@ String _statusText(Object? raw) =>
 String _statusNumber(Object? raw, {int digits = 0}) {
   if (raw is! num || !raw.isFinite) return '—';
   return digits == 0 ? raw.toInt().toString() : raw.toStringAsFixed(digits);
+}
+
+/// 秒数：保留能看见的精度但去掉无意义的尾零（6.00 → 6、0.25 → 0.25），
+/// 与头显 `decimalText` 同一读感；不把 6 秒写成 6.0 秒。
+String _statusSeconds(num value) {
+  final String text = value.toStringAsFixed(2);
+  if (!text.contains('.')) return text;
+  return text.replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
 /// 过境 TLE 龄：只转述网关给的 `tle_age_hours`（返回条目里最旧一条 TLE 历元

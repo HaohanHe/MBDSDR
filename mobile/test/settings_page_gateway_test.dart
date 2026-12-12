@@ -157,6 +157,7 @@ class _FakeGateway {
       '"at_utc":"2026-11-24T12:34:56Z",'
       '"station":null,'
       '"sdr":{"connected":true,"device":"RTL-SDR","stalled":true,'
+      '"data_age_s":6.0,'
       '"last_read_reason":"reader timeout","last_update_utc":"2026-11-24T12:34:56Z",'
       '"reconnect":{"enabled":true,"attempts":2,"max_attempts":5,'
       '"next_retry_in_s":0.0,"last_error":"reader timeout",'
@@ -193,7 +194,8 @@ const String _legacyStatusSummary =
     '更新 — · 租约：空闲 · 原因 仅配置了 rtl_tcp 地址与租约状态，未探测 dongle · '
     'GNSS — · 缺项 —';
 const String _liveStatusSummary =
-    '站址 — · SDR 在线·读停顿 · 设备 RTL-SDR · rtl_tcp 192.168.1.20:1234 · '
+    '站址 — · SDR 在线·读停顿 · 设备 RTL-SDR · 距上次数据 6 s · '
+    'rtl_tcp 192.168.1.20:1234 · '
     '自动重连 2/5 · 更新 12:34:56Z · 租约：头显 占用 · 原因 reader timeout · '
     'GNSS 在线·fix 有效 · 端口 /dev/ttyUSB0 · 卫星 11 · HDOP 0.82 · '
     '更新 12:34:55Z · 缺项 station';
@@ -464,6 +466,32 @@ void main() {
 
     expect(text, startsWith('SDR —'));
     expect(text, isNot(contains('SDR 在线')));
+  });
+
+  test('SDR 读停顿带「距上次数据」秒数，缺测/时钟回拨不编', () {
+    String summarize(Object? dataAge) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{
+          'connected': true,
+          'stalled': true,
+          'device': 'RTL-SDR',
+          'data_age_s': ?dataAge,
+        },
+        'gnss': <String, dynamic>{'connected': true, 'fix': true},
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    // 6 秒不写成 6.0 秒；小数秒保留真实精度。
+    expect(summarize(6.0), contains('距上次数据 6 s'));
+    expect(summarize(6.0), isNot(contains('距上次数据 6.0 s')));
+    expect(summarize(0.25), contains('距上次数据 0.25 s'));
+    // 负数（权威端时钟回拨）与缺测都不猜，但也不许把「读停顿」写没。
+    expect(summarize(-0.5), isNot(contains('距上次数据')));
+    expect(summarize(-0.5), contains('在线·读停顿'));
+    expect(summarize(null), isNot(contains('距上次数据')));
+    expect(summarize('6'), isNot(contains('距上次数据')));
   });
 
   test('站址来源严格三态：手填与缺失都不得读成 GNSS 定位', () {

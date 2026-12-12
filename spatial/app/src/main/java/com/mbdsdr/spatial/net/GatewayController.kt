@@ -1208,6 +1208,15 @@ object GatewayFormat {
             details.add("未探测 dongle")
         }
         stringAt(sdr, "device")?.let { details.add("设备 $it") }
+        // 「在线」还不够：给得出距上次真实数据的秒数，读停顿才是可核对的。
+        // 负数=权威端时钟回拨，照实写出来，不夹成 0 冒充新鲜。
+        num(sdr, "data_age_s")?.let {
+            details.add(if (it >= 0.0) {
+                "距上次数据 ${decimalText(it)} s"
+            } else {
+                "距上次数据 ${decimalText(it)} s（权威端时钟回拨）"
+            })
+        }
         if (connected == true && stalled == true) {
             details.add("读停顿原因 ${stringAt(sdr, "last_read_reason") ?: "—"}")
         } else if (connected != true) {

@@ -215,6 +215,12 @@
       "device": {"type": "String"}
     }
   },
+  "settingsGatewaySdrDataAge": "Last data {seconds} s ago",
+  "@settingsGatewaySdrDataAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
   "settingsGatewayGnssPort": "Port {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

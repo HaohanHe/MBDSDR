@@ -274,6 +274,12 @@
       "device": {"type": "String"}
     }
   },
+  "settingsGatewaySdrDataAge": "距上次数据 {seconds} s",
+  "@settingsGatewaySdrDataAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
   "settingsGatewayGnssPort": "端口 {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

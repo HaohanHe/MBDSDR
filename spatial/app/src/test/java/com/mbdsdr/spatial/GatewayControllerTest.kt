@@ -3165,6 +3165,7 @@ class GatewayControllerTest {
                "sdr":{"connected":true,"device":"RTL-SDR","stalled":true,
                       "last_read_reason":"读超时",
                       "last_update_utc":"2026-11-26T06:00:00Z",
+                      "data_age_s":6.0,
                       "reason":"设备读停顿",
                       "reconnect":{"enabled":true,"attempts":2,
                                   "max_attempts":5,"next_retry_in_s":3.5},
@@ -3182,6 +3183,7 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("SDR 在线·读停顿"))
         assertTrue(text, text.contains("RTL-SDR"))
         assertTrue(text, text.contains("读超时"))
+        assertTrue("读停顿要说清多久没数据", text.contains("距上次数据 6 s"))
         assertTrue(text, text.contains("2026-11-26T06:00:00Z"))
         assertTrue(text, text.contains("rtl_tcp 127.0.0.1:1234"))
         assertTrue(text, text.contains("租约 headset「头显」到 06:10:00"))
@@ -3218,7 +3220,7 @@ class GatewayControllerTest {
     @Test
     fun statusSummaryTreatsMalformedOrMissingFieldsAsUnknown() {
         val malformed = JsonParser.parseString(
-            """{"sdr":{"connected":"true","stalled":1,
+            """{"sdr":{"connected":"true","stalled":1,"data_age_s":"6",
                       "rtl_tcp":{"host":7,"port":"1234"},
                       "lease_active":"true","lease":[]},
                "gnss":{"connected":1,"fix":"true","satellites":"8",
@@ -3230,6 +3232,8 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("租约 —"))
         assertTrue(text, text.contains("GNSS —"))
         assertTrue(text, text.contains("缺项 gnss"))
+        assertFalse("字符串年龄不是年龄，不能写「距上次数据 6 s」",
+            text.contains("距上次数据"))
         assertFalse(text, text.contains("在线"))
         assertFalse(text, text.contains("已定位"))
 

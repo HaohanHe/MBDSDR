@@ -2473,7 +2473,7 @@ def build_desktop_status_provider(
                             for key in (
                                 "connected", "device", "stalled",
                                 "last_read_reason", "last_update_utc",
-                                "reconnect", "reason",
+                                "data_age_s", "reconnect", "reason",
                             )
                             if key in raw_sdr
                         }
