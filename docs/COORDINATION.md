@@ -3837,6 +3837,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（负载敏感红：生产者退出观察窗口/写隔离只看本配置文件） | 2026-12-12 19:04 | 本笔 |
 | `tests/test_settings_write_isolation.py` | 证据线/248c3a42（负载敏感红：生产者退出观察窗口/写隔离只看本配置文件） | 2026-12-12 19:04 | 本笔 |
 | `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（观察窗口只对真 Thread 生效（替身无 join）） | 2026-12-12 20:16 | 本笔 |
+| `tests/test_full_integration.py` | 证据线/248c3a42（dry-call 崩溃判据改看异常报告形态（裸类名不再命中）） | 2026-12-12 21:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
