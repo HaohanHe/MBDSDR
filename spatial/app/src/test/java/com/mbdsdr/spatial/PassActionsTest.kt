@@ -18,6 +18,7 @@ class PassActionsTest {
         downlinkHz: Double? = 145_800_000.0,
         mode: String = "nfm",
         track: List<TrackPoint> = emptyList(),
+        losUnix: Long = 0L,
     ) = PassTarget(
         name = name,
         riseUnix = 1_000L,
@@ -27,6 +28,7 @@ class PassActionsTest {
         downlinkHz = downlinkHz,
         downlinkMode = mode,
         track = track,
+        losUnix = losUnix,
     )
 
     private val track = listOf(
@@ -91,6 +93,32 @@ class PassActionsTest {
     fun listenIsDisabledWithoutDownlink() {
         assertTrue(PassActions.canListen(pass()))
         assertFalse(PassActions.canListen(pass(downlinkHz = null)))
+    }
+
+    @Test
+    fun rowStateUsesLosThenFallsBackToTrackEnd() {
+        val withLos = pass(losUnix = 2_200L)
+        assertEquals(PassActions.RowState.BEFORE, PassActions.rowState(withLos, 500L))
+        assertEquals(PassActions.RowState.LIVE, PassActions.rowState(withLos, 1_500L))
+        assertEquals(PassActions.RowState.AFTER, PassActions.rowState(withLos, 2_300L))
+        assertEquals("进行中", PassActions.rowNote(withLos, 1_500L))
+        assertEquals("已结束", PassActions.rowNote(withLos, 2_300L))
+        assertNull("还没开始不标状态", PassActions.rowNote(withLos, 500L))
+
+        // 老回执没有 set_unix：用轨迹末点当 LOS，同一条判据。
+        val byTrack = pass(track = track)
+        assertEquals(PassActions.RowState.LIVE, PassActions.rowState(byTrack, 1_500L))
+        assertEquals(PassActions.RowState.AFTER, PassActions.rowState(byTrack, 2_300L))
+
+        // 既没有 LOS 也没有轨迹：状态未知，不猜「已结束」。
+        val unknown = pass()
+        assertEquals(PassActions.RowState.UNKNOWN, PassActions.rowState(unknown, 9_999L))
+        assertNull(PassActions.rowNote(unknown, 9_999L))
+        assertEquals(
+            "时刻非法也不猜",
+            PassActions.RowState.UNKNOWN,
+            PassActions.rowState(withLos, 0L),
+        )
     }
 
     @Test

@@ -173,6 +173,8 @@ data class PassTarget(
     val downlinkHz: Double?,
     val downlinkMode: String,
     val track: List<TrackPoint> = emptyList(),
+    /** LOS（落地平线）Unix 秒；老回执没有 set_unix 时为 0，由调用方退回轨迹末点。 */
+    val losUnix: Long = 0L,
 )
 
 /**
@@ -924,7 +926,8 @@ object GatewayFormat {
             }
             track.sortBy { it.unix }
             candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
-                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode, track))
+                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode, track,
+                losUnix = if (los > 0L) los else 0L))
         }
         return candidates.sortedBy { it.riseUnix }.take(limit)
     }

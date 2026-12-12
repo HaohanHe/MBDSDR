@@ -1750,37 +1750,57 @@ private fun WorkbenchObservePage(
                             style = UiType.Caption,
                             color = UiTokens.TextMuted,
                         )
-                        // 「看得到就要做得到」：三条过境各给对准/收听两个入口。
-                        // 对准只落一次瞄准（是否跟住由沉浸界面「跟随过境」决定）；
-                        // 收听只预填频点与链路，开收仍要人在射电页确认。
-                        ActionChip(text = "对准", onClick = {
-                            // 只把过境递过去：方位要由沉浸界面用同一台（可能被
-                            // 模拟的）时钟算，见 ObservationState.pendingAimPass。
-                            state.pendingAimPass = pass
-                            aimNote = "已请求对准 ${pass.name}；回到星空看环标。" +
-                                "已过境的不会改瞄准。"
-                        })
-                        val mhz = PassActions.presetMhz(pass)
-                        if (mhz != null) {
-                            ActionChip(text = "收听", onClick = {
-                                // 只预填频点不够：面板里的「下一条过境」轨迹/
-                                // 多普勒还停在上一条选中项，会变成「用第 2 条的
-                                // 频率跟第 1 条的轨迹」。先把选中过境切到这一条。
-                                val switched = state.gateway.selectPass(pass)
-                                state.sdrPresetMhz = mhz
-                                state.sdrPresetMode = PassActions.presetMode(pass)
-                                val contextNote = if (switched) {
-                                    "面板的过境上下文也切到这条（多普勒跟这条轨迹）；"
-                                } else {
-                                    "但列表刚刷新、这条已不在列表里，" +
-                                        "多普勒仍按当前选中过境；"
-                                }
-                                aimNote = "已把 ${pass.name} 的下行 " +
-                                    String.format(java.util.Locale.US, "%.4f", mhz) +
-                                    " MHz 预填到射电页；" + contextNote +
-                                    "开收仍要你点一下。"
-                                onOpenRadio()
+                        // 这一行此刻的真实状态：正在过境/已结束就写在行上，
+                        // 已结束的行不再给「对准/收听」——那扇门已经关上了，
+                        // 留着一个点了也没用的按钮就是假入口。
+                        val nowWallUnix = System.currentTimeMillis() / 1000
+                        val rowState = PassActions.rowState(pass, nowWallUnix)
+                        if (rowState == PassActions.RowState.AFTER) {
+                            Text(
+                                text = "已结束",
+                                style = UiType.Caption,
+                                color = UiTokens.TextMuted,
+                            )
+                        } else {
+                            PassActions.rowNote(pass, nowWallUnix)?.let {
+                                Text(
+                                    text = it,
+                                    style = UiType.Caption,
+                                    color = UiTokens.TextMuted,
+                                )
+                            }
+                            // 「看得到就要做得到」：三条过境各给对准/收听两个入口。
+                            // 对准只落一次瞄准（是否跟住由沉浸界面「跟随过境」决定）；
+                            // 收听只预填频点与链路，开收仍要人在射电页确认。
+                            ActionChip(text = "对准", onClick = {
+                                // 只把过境递过去：方位要由沉浸界面用同一台（可能被
+                                // 模拟的）时钟算，见 ObservationState.pendingAimPass。
+                                state.pendingAimPass = pass
+                                aimNote = "已请求对准 ${pass.name}；回到星空看环标。" +
+                                    "已过境的不会改瞄准。"
                             })
+                            val mhz = PassActions.presetMhz(pass)
+                            if (mhz != null) {
+                                ActionChip(text = "收听", onClick = {
+                                    // 只预填频点不够：面板里的「下一条过境」轨迹/
+                                    // 多普勒还停在上一条选中项，会变成「用第 2 条的
+                                    // 频率跟第 1 条的轨迹」。先把选中过境切到这一条。
+                                    val switched = state.gateway.selectPass(pass)
+                                    state.sdrPresetMhz = mhz
+                                    state.sdrPresetMode = PassActions.presetMode(pass)
+                                    val contextNote = if (switched) {
+                                        "面板的过境上下文也切到这条（多普勒跟这条轨迹）；"
+                                    } else {
+                                        "但列表刚刷新、这条已不在列表里，" +
+                                            "多普勒仍按当前选中过境；"
+                                    }
+                                    aimNote = "已把 ${pass.name} 的下行 " +
+                                        String.format(java.util.Locale.US, "%.4f", mhz) +
+                                        " MHz 预填到射电页；" + contextNote +
+                                        "开收仍要你点一下。"
+                                    onOpenRadio()
+                                })
+                            }
                         }
                     }
                 }

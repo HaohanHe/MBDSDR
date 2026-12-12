@@ -86,8 +86,35 @@ object PassActions {
     fun presetMode(pass: PassTarget): String? =
         pass.downlinkMode.trim().takeIf { it.isNotEmpty() }
 
-    /** 「听这条」是否可用：只有真的有下行频点才给入口。 */
+    /** 「收听」是否可用：只有真的有下行频点才给入口。 */
     fun canListen(pass: PassTarget): Boolean = presetMhz(pass) != null
+
+    /** 「今晚」一行此刻的状态：只按真实时间与 LOS 判，缺 LOS 就不猜。 */
+    enum class RowState { BEFORE, LIVE, AFTER, UNKNOWN }
+
+    /**
+     * 行状态：`now` 在 AOS..LOS 内为正在过境，过 LOS 为已结束，未到 AOS 为
+     * 还没开始。LOS 取 `pass.losUnix`，老回执没有就用轨迹末点；两者都没有
+     * 返回 UNKNOWN——与其猜「已结束」，不如不标。
+     */
+    fun rowState(pass: PassTarget, nowUnix: Long): RowState {
+        val los = pass.losUnix.takeIf { it > 0L }
+            ?: pass.track.lastOrNull()?.unix
+            ?: return RowState.UNKNOWN
+        if (nowUnix <= 0L) return RowState.UNKNOWN
+        return when {
+            nowUnix < pass.riseUnix -> RowState.BEFORE
+            nowUnix <= los -> RowState.LIVE
+            else -> RowState.AFTER
+        }
+    }
+
+    /** 行尾短标注：进行中/已结束；还没开始与状态未知都不标（不制造假状态）。 */
+    fun rowNote(pass: PassTarget, nowUnix: Long): String? = when (rowState(pass, nowUnix)) {
+        RowState.LIVE -> "进行中"
+        RowState.AFTER -> "已结束"
+        RowState.BEFORE, RowState.UNKNOWN -> null
+    }
 
     /**
      * 「今晚」列表上方那行说明。
