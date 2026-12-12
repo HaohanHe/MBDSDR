@@ -37,6 +37,33 @@ try:
 except Exception:  # pragma: no cover - 以 desktop 包方式导入时
     _tokens = None  # type: ignore
 
+try:  # PySide6 自带 shiboken6；纯静态检查环境下可能没有
+    import shiboken6 as _shiboken
+except Exception:  # pragma: no cover
+    _shiboken = None  # type: ignore
+
+
+def _alive(obj) -> bool:
+    """Qt 对象在 C++ 侧是否还活着（未被 delete）。
+
+    `_sync_container_height` 是用 ``QTimer.singleShot(0, ...)`` 排队到下一轮事件
+    循环执行的延迟回调；排队期间窗口可能已经被关掉、面板可能已经被移除。
+    PySide6 仍会把这条排队消息派给 Python 槽，而任何对已删 C++ 对象的属性访问
+    都会抛 ``RuntimeError: Internal C++ object already deleted``。
+
+    2026-12-12 全量跑根套件时，正是这条排队回调让「面板销毁」用例判红
+    （`_sync_container_height` → ``section.body().layout()``）。错不在那条用例：
+    延迟回调必须自己确认对象还活着。
+    """
+    if obj is None:
+        return False
+    if _shiboken is None:
+        return True
+    try:
+        return bool(_shiboken.isValid(obj))
+    except Exception:  # pragma: no cover - 已删对象上 isValid 也可能抛
+        return False
+
 #: 节标题的固定行高（像素）。SDR++ 侧栏的分组标题就是一条 24px 的灰字行。
 _SECTION_HEADER_H = 24
 
@@ -313,12 +340,24 @@ class RightColumn(QScrollArea):
             minimumHeight 变化传不到它那里，上限就停在旧值——显式补一条事件，
             否则展开末节后末几节永远顶不到视口顶部。
         """
-        for section in self._sections:
+        if not _alive(self) or not _alive(self._container) or not _alive(self._lay):
+            # 排队到下一轮事件循环时整栏可能已经被销毁（关窗/移除节）；
+            # 继续访问 C++ 对象只会抛 RuntimeError（见 `_alive` 的说明）。
+            return
+        for section in list(self._sections):
+            if not _alive(section):
+                continue
+            try:
+                body = section.body()
+            except RuntimeError:
+                continue
+            if not _alive(body):
+                continue
             # 面板内部还有折叠（如设置页 6 组）：只失效节布局不够，节布局会拿
             # body 自己的 layout 缓存（实测设置页 6 组全展开后 body.sizeHint
             # 已是 8726，节高仍停在 1528，右栏不跟着长）。body 布局也失效一次，
             # 高度才真的算进去。
-            body_lay = section.body().layout()
+            body_lay = body.layout()
             if body_lay is not None:
                 body_lay.invalidate()
                 body_lay.activate()
@@ -575,8 +614,12 @@ class RightColumn(QScrollArea):
         # 也必须立刻回到该节顶部并给出可观察反馈。随后一帧再移交焦点、
         # 校准展开后的滚动上限；焦点造成的滚动会被 _reveal_section 纠正。
         self._reveal_section(section)
-        QTimer.singleShot(0, lambda s=section: self._focus_section(s))
-        QTimer.singleShot(0, lambda s=section: self._reveal_section(s))
+        # 一帧后再移交焦点/校准滚动：排队期间窗口可能已关、节可能已被移走，
+        # 因此两个回调都先自检对象是否还活着（同 `_sync_container_height`）。
+        QTimer.singleShot(
+            0, lambda s=section: _alive(s) and self._focus_section(s))
+        QTimer.singleShot(
+            0, lambda s=section: _alive(s) and self._reveal_section(s))
         if changed:
             self.currentChanged.emit(index)
 
@@ -636,6 +679,10 @@ class RightColumn(QScrollArea):
         滚动上限要等容器 resize 事件处理完才变大，首帧可能还没跟上，这时
         下一帧再补一次（最多补 2 次）。
         """
+        if not _alive(self) or not _alive(section) or not _alive(self._container):
+            # 首帧之后的重试是排队执行的：那时整栏/该节可能已经不在了
+            # （关窗、移除节）。见 `_alive` 的说明。
+            return
         self._sync_container_height()
         lay = self._container.layout()
         if lay is not None:
