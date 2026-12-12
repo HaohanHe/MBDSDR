@@ -48,9 +48,14 @@ def test_same_value_set_does_not_rewrite_file(tmp_path, monkeypatch):
     before = _state(path)
     replaced = []
     real_replace = os.replace
+    target = os.path.abspath(str(path))
 
     def _spy(src, dst, *args, **kwargs):
-        replaced.append((str(src), str(dst)))
+        # 只关心**本文件**的落盘。同进程里还有别的写者（pytest 的 Qt 测试锁会
+        # os.replace 自己的 owner 文件；全量跑实测命中
+        # `.locks/qt_test.lock.owner.25556.tmp`），把它们算进来就是假阳性。
+        if os.path.abspath(str(dst)) == target:
+            replaced.append((str(src), str(dst)))
         return real_replace(src, dst, *args, **kwargs)
 
     monkeypatch.setattr(os, "replace", _spy)

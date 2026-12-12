@@ -3834,6 +3834,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/axioms.md` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
 | `tests/test_runtime_sources.py` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
 | `tests/test_gnss_runtime_wiring.py` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（负载敏感红：生产者退出观察窗口/写隔离只看本配置文件） | 2026-12-12 19:04 | 本笔 |
+| `tests/test_settings_write_isolation.py` | 证据线/248c3a42（负载敏感红：生产者退出观察窗口/写隔离只看本配置文件） | 2026-12-12 19:04 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

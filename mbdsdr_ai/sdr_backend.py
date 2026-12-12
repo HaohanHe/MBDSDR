@@ -1686,6 +1686,13 @@ def reader_backoff_s(failures: int, link_state: str = "") -> float:
     return 0.005
 
 
+#: `disconnect()` 里对「生产者线程是否已退出」的**第二次**观察窗口（秒）。
+#: `_ThreadedRingReader.stop()` 自身已 join 2.0 s；负载高时线程可能刚过界才退出，
+#: 这里再看一眼，避免把「已退出但没来得及 join」报成「close 结果未知」。
+#: 判据不变：窗口之后仍活着才升级为「关闭未知、保留句柄与占用、要求重试」。
+_RING_STOP_GRACE_S = 0.5
+
+
 class _ThreadedRingReader:
     """单生产者 + 多订阅者环形缓冲。
 
@@ -2750,6 +2757,13 @@ class RTLSDRBackend(SDRBackend):
                 self._hardware_close_error = exc
                 logger.warning("RTL 接收生产者停止异常，保留引用: %s", exc)
             ring_thread = getattr(self._ring_reader, "_thread", None)
+            # `stop()` 内部已 join 过 2.0 s；本机负载高时线程可能「刚过界」才退出
+            # （全量跑根套件时实测：同一条热插拔用例单跑必过、整组跑到第 8000
+            # 例才偶发「close 结果未知」）。这里再给一个短窗口，避免把「已退出
+            # 但没来得及 join」误报成关闭未知——语义不变：真卡死的驱动仍在窗口
+            # 之后判未知，句柄与占用登记照样保留、照样要求重试。
+            if ring_thread is not None and ring_thread.is_alive():
+                ring_thread.join(timeout=_RING_STOP_GRACE_S)
             if ring_thread is None or not ring_thread.is_alive():
                 self._ring_reader = None
             else:
