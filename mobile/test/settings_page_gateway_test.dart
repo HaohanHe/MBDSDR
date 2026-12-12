@@ -165,9 +165,9 @@ class _FakeGateway {
       '"reason":"reader timeout","rtl_tcp":{"host":"192.168.1.20","port":1234},'
       '"lease_active":true,"lease":{"name":"头显","role":"headset"}},'
       '"gnss":{"connected":true,"port":"/dev/ttyUSB0","fix":true,'
-      '"fix_age_s":1.5,'
+      '"fix_age_s":1.5,"time_source":"pps",'
       '"satellites":11,"hdop":0.82,"antenna":"external",'
-      '"last_update_utc":"2026-11-24T12:34:55Z","time_source":"gnss",'
+      '"last_update_utc":"2026-11-24T12:34:55Z",'
       '"precision":1.5,"site_source":"desktop","reason":""},'
       '"missing":["station"]}';
   static const String jsonEncoder =
@@ -199,7 +199,7 @@ const String _liveStatusSummary =
     'rtl_tcp 192.168.1.20:1234 · '
     '自动重连 2/5 · 更新 12:34:56Z · 租约：头显 占用 · 原因 reader timeout · '
     'GNSS 在线·fix 有效 · 端口 /dev/ttyUSB0 · 卫星 11 · HDOP 0.82 · '
-    '距上次定位 1.5 s · '
+    '时基 GNSS-PPS · 距上次定位 1.5 s · '
     '更新 12:34:55Z · 缺项 station';
 
 Widget _wrap(Widget home) => MaterialApp(
@@ -548,6 +548,37 @@ void main() {
     expect(summarize('unknown'), isNot(contains('天线')));
     expect(summarize('external'), isNot(contains('天线')));
     expect(summarize(null), isNot(contains('天线')));
+  });
+
+  test('GNSS 时基照实写：GNSS 授时 / NTP / 本机时钟 / 未知', () {
+    String summarize(Object? timeSource) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          'fix': true,
+          'port': 'COM10',
+          'satellites': 8,
+          'hdop': 0.8,
+          'time_source': ?timeSource,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    expect(summarize('pps'), contains('时基 GNSS-PPS'));
+    expect(summarize('nmea'), contains('时基 GNSS-NMEA'));
+    expect(summarize('ntp'), contains('时基 NTP'));
+    expect(summarize('none'), contains('时基 本机时钟（未授时）'));
+    expect(summarize('unknown'), contains('时基 —'));
+    // 旧网关的别名按文档口径归一：gnss=nmea、system=none。
+    expect(summarize('gnss'), contains('时基 GNSS-NMEA'));
+    expect(summarize('system'), contains('时基 本机时钟（未授时）'));
+    // 缺字段或认不出的值都不猜成「已授时」。
+    expect(summarize(null), isNot(contains('时基')));
+    expect(summarize('gps'), isNot(contains('时基')));
   });
 
   test('站址来源严格三态：手填与缺失都不得读成 GNSS 定位', () {

@@ -231,6 +231,11 @@
   "settingsGatewayGnssAntennaOpen": "アンテナ開放（給電線を確認）",
   "settingsGatewayGnssAntennaShort": "アンテナ短絡（給電線を確認）",
   "settingsGatewayGnssAntennaOk": "アンテナ正常",
+  "settingsGatewayTimeSourcePps": "時刻基準 GNSS-PPS",
+  "settingsGatewayTimeSourceNmea": "時刻基準 GNSS-NMEA",
+  "settingsGatewayTimeSourceNtp": "時刻基準 NTP",
+  "settingsGatewayTimeSourceNone": "時刻基準：本体時計（未同期）",
+  "settingsGatewayTimeSourceUnknown": "時刻基準 —",
   "settingsGatewayGnssPort": "ポート {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

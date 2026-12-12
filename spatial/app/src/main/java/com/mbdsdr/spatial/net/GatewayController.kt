@@ -1282,6 +1282,17 @@ object GatewayFormat {
             })
         }
         details.add("更新 ${stringAt(gnss, "last_update_utc") ?: "—"}")
+        // 时基：GNSS 授时（PPS/NMEA）还是本机时钟——这决定站址/过境/多普勒
+        // 的时间轴可不可信；字段缺失不写，认不出的值写「—」不猜成授时。
+        when (stringAt(gnss, "time_source")) {
+            "pps" -> details.add("时基 GNSS-PPS")
+            "nmea" -> details.add("时基 GNSS-NMEA")
+            // 旧口径别名（gnss_timestamps 文档：gnss=nmea、system=none）。
+            "gnss" -> details.add("时基 GNSS-NMEA")
+            "ntp" -> details.add("时基 NTP")
+            "none", "system" -> details.add("时基 本机时钟（未授时）")
+            "unknown" -> details.add("时基 —")
+        }
         stringAt(gnss, "reason")?.let { details.add("原因 $it") }
         return state + "（${details.joinToString("，")}）"
     }

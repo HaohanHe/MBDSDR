@@ -507,6 +507,19 @@ String _gnssStatusText(
     _ => null,
   };
   if (antennaText != null) parts.add(antennaText);
+  // 时基：GNSS 授时还是本机时钟——决定站址/过境/多普勒的时间轴可信度。
+  // 字段缺失不写；认不出的值写「—」，不猜成「已授时」。
+  final String? timeSourceText = switch (raw['time_source']) {
+    'pps' => l10n.settingsGatewayTimeSourcePps,
+    'nmea' => l10n.settingsGatewayTimeSourceNmea,
+    // 旧口径别名（gnss_timestamps 文档里 gnss=nmea、system=none）。
+    'gnss' => l10n.settingsGatewayTimeSourceNmea,
+    'ntp' => l10n.settingsGatewayTimeSourceNtp,
+    'none' || 'system' => l10n.settingsGatewayTimeSourceNone,
+    'unknown' => l10n.settingsGatewayTimeSourceUnknown,
+    _ => null,
+  };
+  if (timeSourceText != null) parts.add(timeSourceText);
   // 「已定位」要带年龄：串口还连着但不再出 NMEA 时，旧解会一直被读成已定位。
   // 负数=权威端时钟回拨（头显会写明），这里不猜、不显示。
   final Object? fixAge = raw['fix_age_s'];

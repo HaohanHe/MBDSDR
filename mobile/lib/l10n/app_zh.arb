@@ -290,6 +290,11 @@
   "settingsGatewayGnssAntennaOpen": "天线开路（检查馈线）",
   "settingsGatewayGnssAntennaShort": "天线短路（检查馈线）",
   "settingsGatewayGnssAntennaOk": "天线正常",
+  "settingsGatewayTimeSourcePps": "时基 GNSS-PPS",
+  "settingsGatewayTimeSourceNmea": "时基 GNSS-NMEA",
+  "settingsGatewayTimeSourceNtp": "时基 NTP",
+  "settingsGatewayTimeSourceNone": "时基 本机时钟（未授时）",
+  "settingsGatewayTimeSourceUnknown": "时基 —",
   "settingsGatewayGnssPort": "端口 {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

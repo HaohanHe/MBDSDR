@@ -3176,7 +3176,7 @@ class GatewayControllerTest {
                "gnss":{"connected":true,"port":"COM10","fix":true,
                        "satellites":8,"hdop":0.8,"antenna":"ok",
                        "last_update_utc":"2026-11-26T06:00:01Z",
-                       "fix_age_s":1.5,
+                       "fix_age_s":1.5,"time_source":"pps",
                        "lat_deg":12.34,"lon_deg":56.78},
                "missing":[]}""").asJsonObject
         val text = GatewayFormat.statusSummary(full)
@@ -3194,9 +3194,19 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("HDOP 0.8"))
         assertTrue("天线正常也要写出来（GNSS 真插着）", text.contains("天线 正常"))
         assertTrue("已定位要说清多久前定位的", text.contains("定位 1.5 s 前"))
+        assertTrue("时基要说清是不是 GNSS 授时", text.contains("时基 GNSS-PPS"))
         assertTrue(text, text.contains("2026-11-26T06:00:01Z"))
         assertFalse(text, text.contains("12.34"))
         assertFalse(text, text.contains("56.78"))
+
+        // 旧网关别名：gnss=nmea（gnss_timestamps 文档口径），不猜成 PPS。
+        val legacy = JsonParser.parseString(
+            """{"gnss":{"connected":true,"fix":true,"time_source":"gnss"}}""")
+            .asJsonObject
+        assertTrue(
+            GatewayFormat.statusSummary(legacy),
+            GatewayFormat.statusSummary(legacy).contains("时基 GNSS-NMEA"),
+        )
     }
 
     @Test
@@ -3208,12 +3218,15 @@ class GatewayControllerTest {
                                   "max_attempts":5,"next_retry_in_s":3.0}},
                "gnss":{"connected":true,"port":"COM10","fix":false,
                        "satellites":null,"hdop":null,"antenna":"open",
+                       "time_source":"none",
                        "last_update_utc":"2026-11-26T06:00:01Z"},
                "missing":["sdr.device"]}""").asJsonObject
         val text = GatewayFormat.statusSummary(json)
         assertTrue(text, text.contains("SDR 离线·自动重连第 2 次（3s 后）"))
         assertTrue(text, text.contains("GNSS 在线·等待定位"))
         assertTrue("等不到定位时要能看出天线开路", text.contains("天线 开路"))
+        assertTrue("没授时也要明说，别让人以为时基可信",
+            text.contains("时基 本机时钟（未授时）"))
         assertTrue(text, text.contains("卫星 —"))
         assertTrue(text, text.contains("HDOP —"))
         assertTrue(text, text.contains("缺项 sdr.device"))

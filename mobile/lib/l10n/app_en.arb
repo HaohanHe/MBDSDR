@@ -231,6 +231,11 @@
   "settingsGatewayGnssAntennaOpen": "Antenna open (check feedline)",
   "settingsGatewayGnssAntennaShort": "Antenna short (check feedline)",
   "settingsGatewayGnssAntennaOk": "Antenna OK",
+  "settingsGatewayTimeSourcePps": "Time base GNSS-PPS",
+  "settingsGatewayTimeSourceNmea": "Time base GNSS-NMEA",
+  "settingsGatewayTimeSourceNtp": "Time base NTP",
+  "settingsGatewayTimeSourceNone": "Time base: local clock (unsynced)",
+  "settingsGatewayTimeSourceUnknown": "Time base —",
   "settingsGatewayGnssPort": "Port {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {
