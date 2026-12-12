@@ -3800,6 +3800,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（HUD 下行/多普勒用 pickedLinkHz（限本过境）） | 2026-12-12 13:26 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/PassActions.kt` | 证据线/248c3a42（pickedLinkHzFor：过境名对得上才交频点） | 2026-12-12 13:26 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（过境归属用例） | 2026-12-12 13:26 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（新增：/status 的 SDR/GNSS 段写成一句人话（纯函数）） | 2026-12-12 13:39 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 证据线/248c3a42（常显 SDR/GNSS 链路线（读 /status 同一提供者）） | 2026-12-12 13:39 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（链路线文案用例（含 missing 原因/坐标不外泄）） | 2026-12-12 13:39 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（对话框链路线用例 + 修 /passes count 截断假设） | 2026-12-12 13:39 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

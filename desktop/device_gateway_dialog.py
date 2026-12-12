@@ -37,6 +37,9 @@ from mbdsdr_ai.device_gateway import (  # noqa: E402
     build_desktop_status_provider,
     build_station_panorama_provider, build_station_passes_provider,
 )
+from mbdsdr_ai.link_status_text import (  # noqa: E402
+    gnss_status_line, sdr_status_line,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +99,8 @@ class DeviceGatewayDialog(QDialog):
         #: 停机只停监听，不抹掉未到期租约；远端 rtl_tcp 会话可能仍在。
         self._sdr_leases = SdrLeaseRegistry()
         self._gateway: Optional[DeviceGateway] = None
+        #: 与 `/status` 同一个提供者；链路线直接读它，保证「界面 == 对外信封」。
+        self._status_provider: Optional[Callable[[], dict]] = None
         self._stop_error = ""
         self.setWindowTitle("多设备网关（手机/头显配对）")
         self.resize(640, 460)
@@ -243,6 +248,21 @@ class DeviceGatewayDialog(QDialog):
             Qt.TextInteractionFlag.TextSelectableByMouse)
         outer.addWidget(self.spectrum_label)
 
+        # 「SDR 和 GNSS 时刻都插着」在桌面这一侧也得看得见：以前只有 SDR 授权
+        # 与频谱快照，GNSS 连「有没有定位」都无处可查。这两行直接读 `/status`
+        # 的同一份快照（与手机/头显同源），不另探测。
+        self.link_sdr_label = QLabel("SDR 链路：—")
+        self.link_sdr_label.setWordWrap(True)
+        self.link_sdr_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        outer.addWidget(self.link_sdr_label)
+
+        self.link_gnss_label = QLabel("GNSS 链路：—")
+        self.link_gnss_label.setWordWrap(True)
+        self.link_gnss_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        outer.addWidget(self.link_gnss_label)
+
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["角色", "设备名", "最近心跳"])
         self.table.verticalHeader().setVisible(False)
@@ -277,6 +297,8 @@ class DeviceGatewayDialog(QDialog):
             self.eye_id_label.setText("目镜识别：—")
             self.sdr_label.setText("SDR 授权：—")
             self.spectrum_label.setText("频谱快照：—")
+            self.link_sdr_label.setText("SDR 链路：—")
+            self.link_gnss_label.setText("GNSS 链路：—")
             self.capture_label.setPixmap(QPixmap())
             self.capture_label.setText("最近观测帧：—")
             self._capture_frame_id = ""
@@ -334,6 +356,34 @@ class DeviceGatewayDialog(QDialog):
         self.spectrum_label.setText(
             f"频谱快照：SDR 在收（帧龄 {age_text}，{bins} bin）→ /spectrum 可读")
 
+    def _refresh_link_labels(self) -> None:
+        """SDR / GNSS 两条链路的现状：直接读 `/status` 的同一份提供者。
+
+        「时刻都插着」要能一眼看见：连没连、数据多旧、有没有定位、天线开短路、
+        时基是什么。读失败原样写在标签里——不拿上一帧的旧状态冒充现在。
+        """
+        provider = self._status_provider
+        if provider is None:
+            self.link_sdr_label.setText("SDR 链路：—")
+            self.link_gnss_label.setText("GNSS 链路：—")
+            return
+        try:
+            payload = provider()
+        except Exception as exc:  # noqa: BLE001 - 状态读取失败必须可见
+            note = f"读取失败（{type(exc).__name__}: {exc}）"
+            self.link_sdr_label.setText(f"SDR 链路：{note}")
+            self.link_gnss_label.setText(f"GNSS 链路：{note}")
+            return
+        if not isinstance(payload, dict):
+            note = "读取失败（提供者必须返回对象）"
+            self.link_sdr_label.setText(f"SDR 链路：{note}")
+            self.link_gnss_label.setText(f"GNSS 链路：{note}")
+            return
+        missing = payload.get("missing")
+        self.link_sdr_label.setText(sdr_status_line(payload.get("sdr"), missing))
+        self.link_gnss_label.setText(
+            gnss_status_line(payload.get("gnss"), missing))
+
     def start_gateway(self) -> None:
         if self._gateway is not None:
             return
@@ -381,6 +431,8 @@ class DeviceGatewayDialog(QDialog):
             self.status.setText(f"启动失败：{exc}")
             return
         self._gateway = gw
+        # 与 `/status` 共用同一份提供者：界面上的链路线不会和对外信封说两套话。
+        self._status_provider = status_provider
         self._timer.start()
         self._passes_enabled = passes_provider is not None
         self.port_spin.setValue(gw.port)
@@ -513,6 +565,7 @@ class DeviceGatewayDialog(QDialog):
             self._gateway = None
             self._station_missing = False
             self._passes_enabled = False
+        self._status_provider = None
         self._refresh_state()
         self.status.setText("网关已停止。")
         return True
@@ -557,6 +610,7 @@ class DeviceGatewayDialog(QDialog):
         self._update_eyepiece_id_label(poses)
         self._update_sdr_label(gw)
         self._update_capture_preview(gw)
+        self._refresh_link_labels()
         passes_note = ("；/passes 已启用（本地 TLE 离线 SGP4）"
                        if getattr(self, "_passes_enabled", False)
                        else "；/passes 未启用（TLE 文件留空）")

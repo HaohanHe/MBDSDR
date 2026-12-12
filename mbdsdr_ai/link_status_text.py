@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: MIT
+"""
+MBDSDR — 把 `/status` 的 SDR / GNSS 段写成一句人话
+==================================================
+
+桌面配对对话框（以及任何要展示链路状态的 Python 入口）共用这一份：
+
+`/status` 已经是「SDR 与 GNSS 此刻到底连没连、数据多旧、定位多旧、天线有没有
+短路」的唯一事实源，本模块只负责**照它说**——不重新探测、不补默认值、不猜。
+
+口径（与头显 `GatewayFormat`、手机端摘要同一套）：
+
+- 整段缺失 → 「未接入」，不说「未连接」：没拿到快照不是连接失败；
+  若 `/status.missing` 里有该段的原因（provider 抛错），把原因一并写出来，
+  不把「读不到」说成「没配」；
+- 数据/定位年龄照实写；负数是时钟回拨，不夹成 0；
+- 天线 ``open``/``short`` 带「检查馈线与接头」，``unknown`` 不占位；
+- 时基只认 ``pps``/``nmea``/``ntp``/``none``；旧别名 ``gnss``→nmea、
+  ``system``→none 按 :mod:`mbdsdr_ai.gnss_timestamps` 的文档归一；
+- 只读已知字段：经纬度/海拔等**不进**这句文本（状态信封本身也不带）。
+
+纯函数、无 Qt、无硬件依赖，可单测。
+"""
+
+from typing import Any, Dict, Optional
+
+# 时基级别 → 一句人话（与 gnss_timestamps.TIME_SOURCE_PRECISION 同一套命名）。
+_TIME_SOURCE_TEXT = {
+    "pps": "GNSS-PPS",
+    "nmea": "GNSS-NMEA",
+    "ntp": "NTP",
+    "none": "本机时钟（未授时）",
+    "unknown": "时基来源未知",
+}
+# 旧口径别名：只读兼容，不再产生新值。
+_TIME_SOURCE_ALIASES = {"gnss": "nmea", "system": "none"}
+
+# 天线状态 → 一句人话；unknown/缺测不占位（写了反而像读数）。
+_ANTENNA_TEXT = {
+    "ok": "天线正常",
+    "open": "天线开路（检查馈线与接头）",
+    "short": "天线短路（检查馈线与接头）",
+}
+
+SDR_MISSING_TEXT = "SDR 链路：未接入（未提供硬件快照）"
+GNSS_MISSING_TEXT = "GNSS 链路：未接入（未提供 GNSS 快照）"
+
+
+def _seconds_text(value: Any) -> Optional[str]:
+    """秒数→「6」「1.5」；非有限值返回 None（不拿 0 冒充读数）。"""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    if seconds != seconds or seconds in (float("inf"), float("-inf")):
+        return None
+    if seconds == int(seconds) and abs(seconds) < 1e9:
+        return str(int(seconds))
+    return f"{seconds:.1f}"
+
+
+def _age_segment(value: Any, label: str) -> Optional[str]:
+    """「距上次数据 6 s」；负值是时钟回拨，照实写而不夹成 0。"""
+    text = _seconds_text(value)
+    if text is None:
+        return None
+    try:
+        negative = float(value) < 0
+    except (TypeError, ValueError):
+        negative = False
+    return f"{label} {text} s" + ("（负值：时钟回拨）" if negative else "")
+
+
+def _reconnect_segment(reconnect: Any) -> Optional[str]:
+    """重连状态：已停就说原因，在等就说第几次、多久后重试。"""
+    if not isinstance(reconnect, dict):
+        return None
+    stopped = str(reconnect.get("stopped_reason") or "").strip()
+    if stopped:
+        return f"重连已停（{stopped}）"
+    if reconnect.get("enabled") is not True:
+        return None
+    attempts = reconnect.get("attempts")
+    wait = _seconds_text(reconnect.get("next_retry_in_s"))
+    if attempts is None and wait is None:
+        return None
+    head = f"重连第 {attempts} 次" if attempts is not None else "等待重连"
+    return head + (f"，{wait} s 后重试" if wait is not None else "")
+
+
+def _missing_reason(missing: Any, prefix: str) -> Optional[str]:
+    """从 `/status.missing` 里挑出与该段相关的第一条原因。
+
+    网关把 provider 异常收进 `missing`（如 ``sdr.live: RuntimeError: …``），
+    此时信封里该段是 null。只说「未接入」会把「读不到」说成「没配」，所以
+    有原因就带出来。
+    """
+    if not isinstance(missing, (list, tuple)):
+        return None
+    for item in missing:
+        text = str(item or "").strip()
+        if text.startswith(prefix):
+            return text
+    return None
+
+
+def sdr_status_line(sdr: Optional[Dict[str, Any]],
+                    missing: Any = None) -> str:
+    """`/status.sdr` → 一句「SDR 链路：…」。缺段/缺字都如实说。"""
+    if not isinstance(sdr, dict):
+        reason = _missing_reason(missing, "sdr")
+        return f"SDR 链路：未接入（{reason}）" if reason else SDR_MISSING_TEXT
+    connected = sdr.get("connected")
+    if connected is True:
+        head = "SDR 链路：已连接"
+    elif connected is False:
+        head = "SDR 链路：未连接"
+    else:
+        # 只有配置（rtl_tcp/租约）没有实时快照：不许写「已连接」。
+        head = "SDR 链路：仅配置（未探测 dongle）"
+    parts = [head]
+    device = str(sdr.get("device") or "").strip()
+    if device:
+        parts.append(f"设备 {device}")
+    if connected is True:
+        if sdr.get("stalled") is True:
+            parts.append("已停流（连着但没数据）")
+        age = _age_segment(sdr.get("data_age_s"), "距上次数据")
+        if age:
+            parts.append(age)
+    reason = str(sdr.get("reason") or "").strip()
+    if reason and connected is not True:
+        parts.append(reason)
+    reconnect = _reconnect_segment(sdr.get("reconnect"))
+    if reconnect:
+        parts.append(reconnect)
+    return " · ".join(parts)
+
+
+def gnss_status_line(gnss: Optional[Dict[str, Any]],
+                     missing: Any = None) -> str:
+    """`/status.gnss` → 一句「GNSS 链路：…」。定位/天线/时基逐项照实。"""
+    if not isinstance(gnss, dict):
+        reason = _missing_reason(missing, "gnss")
+        return f"GNSS 链路：未接入（{reason}）" if reason else GNSS_MISSING_TEXT
+    connected = gnss.get("connected")
+    if connected is True:
+        parts = ["GNSS 链路：已连接"]
+    elif connected is False:
+        parts = ["GNSS 链路：未连接"]
+    else:
+        parts = ["GNSS 链路：状态未知"]
+    port = str(gnss.get("port") or "").strip()
+    if port:
+        parts.append(f"端口 {port}")
+    fix = gnss.get("fix")
+    if fix is True:
+        parts.append("定位有效")
+    elif fix is False:
+        parts.append("无定位")
+    age = _age_segment(gnss.get("fix_age_s"), "距上次定位")
+    if age:
+        parts.append(age)
+    satellites = gnss.get("satellites")
+    if isinstance(satellites, (int, float)) and not isinstance(satellites, bool):
+        count = _seconds_text(satellites)
+        if count is not None and float(satellites) >= 0:
+            parts.append(f"{count} 颗卫星")
+    hdop = gnss.get("hdop")
+    if isinstance(hdop, (int, float)) and not isinstance(hdop, bool):
+        text = _seconds_text(hdop)
+        if text is not None:
+            parts.append(f"HDOP {text}")
+    antenna = _ANTENNA_TEXT.get(str(gnss.get("antenna") or "").strip().lower())
+    if antenna:
+        parts.append(antenna)
+    raw_source = str(gnss.get("time_source") or "").strip().lower()
+    source = _TIME_SOURCE_ALIASES.get(raw_source, raw_source)
+    if source in _TIME_SOURCE_TEXT:
+        parts.append(f"时基 {_TIME_SOURCE_TEXT[source]}")
+    reason = str(gnss.get("reason") or "").strip()
+    if reason and connected is not True:
+        parts.append(reason)
+    return " · ".join(parts)

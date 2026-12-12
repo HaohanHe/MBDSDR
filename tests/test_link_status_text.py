@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: MIT
+"""
+tests/test_link_status_text.py
+==============================
+`/status` 的 SDR / GNSS 段 → 一句人话（桌面配对对话框常显的那两行）。
+
+钉住的口径（与头显 `GatewayFormat`、手机摘要同一套）：
+  - 整段缺失说「未接入」，不说「未连接」——没拿到快照不是连接失败；
+  - 只有配置没有实时快照时不许写「已连接」；
+  - 数据/定位年龄照实写，负数是时钟回拨、不夹成 0，非有限值不占位；
+  - 天线开/短路带「检查馈线与接头」，unknown 不占位；
+  - 时基旧别名（gnss/system）按文档归一；只读已知字段，经纬度不进这句文本。
+
+运行：
+    python -m pytest tests/test_link_status_text.py -q
+"""
+import os
+import sys
+
+import pytest
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
+
+from mbdsdr_ai.link_status_text import (  # noqa: E402
+    GNSS_MISSING_TEXT,
+    SDR_MISSING_TEXT,
+    gnss_status_line,
+    sdr_status_line,
+)
+
+
+class TestSdrLine:
+    def test_missing_section_says_not_connected_not_failure(self):
+        assert sdr_status_line(None) == SDR_MISSING_TEXT
+        assert sdr_status_line({}) != SDR_MISSING_TEXT  # 空对象 ≠ 未接入
+        assert "未接入" in SDR_MISSING_TEXT
+        assert "未连接" not in SDR_MISSING_TEXT
+
+    def test_missing_reason_is_carried_instead_of_saying_not_configured(self):
+        """provider 抛错时 /status 把原因放进 missing：要带出来。"""
+        line = sdr_status_line(
+            None, ["sdr.live: RuntimeError: 快照读不到", "gnss"])
+        assert "未接入" in line and "RuntimeError" in line
+        assert "快照读不到" in line
+
+    def test_connected_with_device_and_data_age(self):
+        line = sdr_status_line({
+            "connected": True, "device": "RTL-SDR", "data_age_s": 6.0,
+        })
+        assert line.startswith("SDR 链路：已连接")
+        assert "设备 RTL-SDR" in line
+        assert "距上次数据 6 s" in line
+
+    def test_stalled_is_said_not_hidden(self):
+        line = sdr_status_line({"connected": True, "stalled": True})
+        assert "已停流" in line
+
+    def test_disconnected_keeps_reason(self):
+        line = sdr_status_line({
+            "connected": False, "reason": "对端关闭连接",
+        })
+        assert line.startswith("SDR 链路：未连接")
+        assert "对端关闭连接" in line
+
+    def test_config_only_never_claims_connected(self):
+        line = sdr_status_line({
+            "rtl_tcp": {"host": "127.0.0.1", "port": 1234},
+            "lease_active": False,
+        })
+        assert "仅配置" in line
+        assert "已连接" not in line
+
+    def test_negative_age_is_clock_rollback(self):
+        line = sdr_status_line({"connected": True, "data_age_s": -3.0})
+        assert "距上次数据 -3 s" in line
+        assert "时钟回拨" in line
+
+    @pytest.mark.parametrize("age", [None, float("nan"), float("inf"), "abc"])
+    def test_bad_age_is_omitted(self, age):
+        line = sdr_status_line({"connected": True, "data_age_s": age})
+        assert "距上次数据" not in line
+
+    def test_reconnect_states(self):
+        stopped = sdr_status_line({
+            "connected": False,
+            "reconnect": {"enabled": True, "stopped_reason": "达到重试上限"},
+        })
+        assert "重连已停（达到重试上限）" in stopped
+        waiting = sdr_status_line({
+            "connected": False,
+            "reconnect": {"enabled": True, "attempts": 2, "next_retry_in_s": 5},
+        })
+        assert "重连第 2 次" in waiting and "5 s 后重试" in waiting
+        disabled = sdr_status_line({
+            "connected": False, "reconnect": {"enabled": False, "attempts": 2},
+        })
+        assert "重连" not in disabled
+
+
+class TestGnssLine:
+    def test_missing_section(self):
+        assert gnss_status_line(None) == GNSS_MISSING_TEXT
+        assert gnss_status_line(None, ["sdr"]) == GNSS_MISSING_TEXT
+        with_reason = gnss_status_line(None, ["gnss: TimeoutError: 串口无响应"])
+        assert "未接入" in with_reason and "TimeoutError" in with_reason
+
+    def test_full_fix_line(self):
+        line = gnss_status_line({
+            "connected": True, "port": "COM7", "fix": True, "fix_age_s": 1.5,
+            "satellites": 9, "hdop": 0.9, "antenna": "ok",
+            "time_source": "gnss",
+        })
+        assert line.startswith("GNSS 链路：已连接")
+        assert "端口 COM7" in line
+        assert "定位有效" in line
+        assert "距上次定位 1.5 s" in line
+        assert "9 颗卫星" in line
+        assert "HDOP 0.9" in line
+        assert "天线正常" in line
+        # 旧别名 gnss → nmea（与 gnss_timestamps 文档一致）
+        assert "时基 GNSS-NMEA" in line
+
+    def test_no_fix_and_short_antenna_are_actionable(self):
+        line = gnss_status_line({
+            "connected": True, "fix": False, "antenna": "short",
+            "time_source": "none",
+        })
+        assert "无定位" in line
+        assert "天线短路（检查馈线与接头）" in line
+        assert "本机时钟（未授时）" in line
+
+    def test_unknown_antenna_does_not_take_space(self):
+        line = gnss_status_line({"connected": True, "fix": True,
+                                 "antenna": "unknown"})
+        assert "天线" not in line
+
+    def test_disconnected_keeps_reason(self):
+        line = gnss_status_line({
+            "connected": False, "reason": "串口拔出", "time_source": "system",
+        })
+        assert line.startswith("GNSS 链路：未连接")
+        assert "串口拔出" in line
+        assert "本机时钟（未授时）" in line
+
+    def test_coordinates_never_leak_into_text(self):
+        line = gnss_status_line({
+            "connected": True, "fix": True,
+            "lat_deg": 45.123, "lon_deg": 120.456, "alt_m": 88.0,
+        })
+        assert "45.123" not in line and "120.456" not in line
+        assert "88" not in line.replace("GNSS 链路", "")

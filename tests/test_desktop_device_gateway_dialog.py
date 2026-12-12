@@ -119,6 +119,63 @@ def test_start_stop_and_code(qapp):
         dlg.close()
 
 
+def test_link_lines_show_sdr_and_gnss_from_status(qapp):
+    """「SDR 和 GNSS 时刻都插着」在桌面也要看得见：两条链路线常显且同源。
+
+    以前对话框只有「SDR 授权」与「频谱快照」，GNSS 连有没有定位都无处可查。
+    这两行必须读 `/status` 的同一份提供者，启停时跟着变。
+    """
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def runtime():
+        return {
+            "sdr": {"connected": True, "device": "RTL-SDR", "data_age_s": 6},
+            "gnss": {"connected": True, "fix": True, "fix_age_s": 1.5,
+                     "satellites": 9, "antenna": "open",
+                     "time_source": "pps"},
+        }
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(),
+                              runtime_sources_provider=runtime)
+    try:
+        assert dlg.link_sdr_label.text() == "SDR 链路：—"
+        assert dlg.link_gnss_label.text() == "GNSS 链路：—"
+        dlg.start_gateway()
+        sdr_line = dlg.link_sdr_label.text()
+        gnss_line = dlg.link_gnss_label.text()
+        assert "已连接" in sdr_line and "距上次数据 6 s" in sdr_line
+        assert "定位有效" in gnss_line
+        assert "天线开路（检查馈线与接头）" in gnss_line
+        assert "时基 GNSS-PPS" in gnss_line
+        dlg.stop_gateway()
+        assert dlg.link_sdr_label.text() == "SDR 链路：—"
+        assert dlg.link_gnss_label.text() == "GNSS 链路：—"
+    finally:
+        dlg.close()
+
+
+def test_link_lines_report_reader_failure_instead_of_stale_state(qapp):
+    """状态提供者抛错：两行都写清「未接入（原因）」，不显示上一帧冒充现在。"""
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def broken():
+        raise RuntimeError("快照读不到")
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(),
+                              runtime_sources_provider=broken)
+    try:
+        dlg.start_gateway()
+        assert "未接入" in dlg.link_sdr_label.text()
+        assert "RuntimeError" in dlg.link_sdr_label.text()
+        assert "未接入" in dlg.link_gnss_label.text()
+        assert "RuntimeError" in dlg.link_gnss_label.text()
+    finally:
+        dlg.stop_gateway()
+        dlg.close()
+
+
 def test_stop_failure_keeps_gateway_retryable_and_visible(qapp):
     """stop() 抛错时不能显示“已停止”并丢掉唯一句柄。"""
     from device_gateway_dialog import DeviceGatewayDialog
@@ -340,8 +397,11 @@ def test_tle_file_enables_offline_passes(qapp, tmp_path):
         assert status == 200
         data = json.loads(raw)
         assert data["schema"] == "mbdsdr.sat-passes/1"
-        assert data["count"] == len(data["passes"])
-        assert data["count"] >= 1
+        # `count` 是窗口内总数，`returned` 才是这次带回的条数（截断上限 3）。
+        # 旧断言「count == len(passes)」在窗口里恰有 4 条过境时必红——那是把
+        # 截断当成了总数，属于测试自身的假设错误，不是信封错。
+        assert data["returned"] == len(data["passes"]) <= 3
+        assert data["count"] >= data["returned"] >= 1
         assert data["station"]["lat_deg"] == 45.0
 
         dlg.stop_gateway()
