@@ -3816,6 +3816,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 13659→13662（+13644→13647）） | 2026-12-12 13:59 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（登记 5fbe76d6 带动的 10 处重定位） | 2026-12-12 13:59 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（按现树复核 §2/§3/§6，作废五条已实现的旧结论） | 2026-12-12 14:11 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（修 device_watchdog 旧路径并在 §7 记护栏） | 2026-12-12 14:21 | 本笔 |
+| `tests/test_reference_mechanisms_refs.py` | 证据线/248c3a42（新增参考机制表引用落地护栏（含反证）） | 2026-12-12 14:21 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
