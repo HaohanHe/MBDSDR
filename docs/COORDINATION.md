@@ -3839,6 +3839,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（观察窗口只对真 Thread 生效（替身无 join）） | 2026-12-12 20:16 | 本笔 |
 | `tests/test_full_integration.py` | 证据线/248c3a42（dry-call 崩溃判据改看异常报告形态（裸类名不再命中）） | 2026-12-12 21:47 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（sdr_backend 前移 7 行，按 §7.7 重定位 1820→1827） | 2026-12-12 22:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

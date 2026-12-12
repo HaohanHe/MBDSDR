@@ -2931,9 +2931,11 @@ private fun ImmersiveRoot(state: ObservationState) {
     val siteName = when {
         bundleSite?.latDeg != null -> "包内站址"
         // 权威端站址必须写明来源与定位状态：GNSS 丢 fix 时坐标是上一次定位留下的，
-        // 只能写「GNSS（未定位）」，不能继续读成此刻的位置。
+        // 只能写「GNSS（未定位）」，不能继续读成此刻的位置；fix 还在但要带上年龄，
+        // 否则串口停出 NMEA 后「已定位」会把一小时前的解读成此刻。
         gwSite != null -> StationFormat.authorityLabel(
-            gateway.authoritySiteSource, gateway.gnssFix, gateway.panoramaStale)
+            gateway.authoritySiteSource, gateway.gnssFix, gateway.panoramaStale,
+            gateway.gnssFixAgeS)
         else -> sites[siteIdx].third
     }
     // 没有可信站址时不能判定校准是否仍适用；此时按「站址已变」处理并提示，

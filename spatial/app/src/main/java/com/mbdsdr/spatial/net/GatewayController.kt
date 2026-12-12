@@ -142,6 +142,12 @@ data class GatewayUiState(
      * 「GNSS（未定位）」——坐标可能是上一次定位留下的。
      */
     val gnssFix: Boolean? = null,
+    /**
+     * 权威端 `/status.gnss.fix_age_s`：这个解有多旧（秒）；null = 未取到。
+     *
+     * 与 [gnssFix] 配套：fix=true 只说明解过，年龄才说明它是不是此刻的。
+     */
+    val gnssFixAgeS: Double? = null,
     /** 权威端全景的云量/气温一行；未取到时为空。 */
     val weatherText: String = "",
     /**
@@ -588,6 +594,16 @@ object GatewayFormat {
      * 不能被读成「已定位」，否则 HUD 会把上次定位的坐标当成此刻位置。
      */
     fun gnssFix(json: JsonObject): Boolean? = boolAt(objectAt(json, "gnss"), "fix")
+
+    /**
+     * `/status.gnss.fix_age_s`：定位年龄（秒）；非有限数值一律 null。
+     *
+     * 与 `gnssFix` 同源不同义：fix 说的是「有没有解」，这里是「这个解多旧」。
+     * 串口还连着但不再出 NMEA 时 fix 仍是 true、年龄一直涨——HUD 必须能看到它，
+     * 否则「已定位」会被读成「此刻就在这」。
+     */
+    fun gnssFixAgeS(json: JsonObject): Double? = num(objectAt(json, "gnss"), "fix_age_s")
+
 
     /** 三态归一化：`source_kind` 优先，其次接受本身是三态词的老 `source`。 */
     private fun sourceKindOf(source: JsonObject): String? {
@@ -2309,6 +2325,7 @@ class GatewayController(
                 updatedAtMs,
                 updatedElapsedMs,
                 GatewayFormat.gnssFix(data),
+                GatewayFormat.gnssFixAgeS(data),
             )
         } ?: return
         commitIfCurrent(request) {
@@ -2320,6 +2337,7 @@ class GatewayController(
                 statusUpdatedElapsedMs = snapshot.updatedElapsedMs,
                 statusStale = false,
                 gnssFix = snapshot.gnssFix,
+                gnssFixAgeS = snapshot.gnssFixAgeS,
                 // 后台轮询不覆盖用户正在看的操作提示。
                 status = if (silent) it.status else "桌面状态已更新")
         }
@@ -2331,6 +2349,7 @@ class GatewayController(
         val updatedAtMs: Long,
         val updatedElapsedMs: Long,
         val gnssFix: Boolean?,
+        val gnssFixAgeS: Double?,
     )
 
     fun refreshSdrStatus() {

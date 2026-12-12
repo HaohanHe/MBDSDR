@@ -83,24 +83,39 @@ object StationFormat {
     }
 
     /**
-     * 沉浸 HUD 的权威端站址标签（来源 + 定位状态 + 陈旧）。
+     * 沉浸 HUD 的权威端站址标签（来源 + 定位状态 + 定位年龄 + 陈旧）。
      *
      * `source=gnss` 只说明**这个站址是从 GNSS 来的**；GNSS 现在有没有定位要看
      * `/status.gnss.fix`。已知丢 fix 时必须写「GNSS（未定位）」——否则用户会
      * 把上一次定位的坐标当成此刻的位置。`fix` 未知（没取到状态）不额外加字，
      * 也不猜成已定位。
+     *
+     * `fixAgeSeconds` 是 `/status.gnss.fix_age_s`：串口还连着但不再出 NMEA 时，
+     * 「已定位」这四个字会一直挂着，年龄才看得出这次解有多旧。缺值（老网关 /
+     * 非有限数）不加字；负数是权威端时钟回拨，照实说「时刻异常」，绝不写成
+     * 「0 秒前」冒充新鲜。
      */
     fun authorityLabel(
         source: String?,
         gnssFix: Boolean?,
         stale: Boolean,
+        fixAgeSeconds: Double? = null,
     ): String {
-        val label = if (source == "gnss" && gnssFix == false) {
-            "GNSS（未定位）"
-        } else {
-            sourceLabel(source)
+        val label = when {
+            source != "gnss" -> sourceLabel(source)
+            gnssFix == false -> "GNSS（未定位）"
+            else -> "GNSS" + fixAgeText(fixAgeSeconds)
         }
         return "权威端站址 · " + label + (if (stale) " · 上次" else "")
+    }
+
+    /** 定位年龄 → 紧凑后缀；只认有限数值，缺值/NaN 不占位。 */
+    private fun fixAgeText(seconds: Double?): String {
+        if (seconds == null || !seconds.isFinite()) return ""
+        if (seconds < 0.0) return " · 定位时刻异常（时钟回拨）"
+        if (seconds < 1.0) return " · 刚刚定位"
+        if (seconds < 60.0) return " · 定位 ${seconds.toInt()} s 前"
+        return " · 定位 ${(seconds / 60.0).toInt()} 分钟前"
     }
 
     /** 三段分别缺则写 `—`；三段全缺时整行只写一个 `—`。 */

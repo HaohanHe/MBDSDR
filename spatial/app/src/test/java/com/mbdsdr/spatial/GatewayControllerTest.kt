@@ -3251,6 +3251,57 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun gnssFixAgeOnlyAcceptsFiniteNumbers() {
+        fun parse(text: String) = JsonParser.parseString(text).asJsonObject
+        assertEquals(12.5, GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":12.5}}"""))!!, 1e-9)
+        // 0 合法（刚刚定位），负数是权威端时钟回拨——照原样给，由格式化层写字面。
+        assertEquals(0.0, GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":0}}"""))!!, 1e-9)
+        assertEquals(-3.0, GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":-3}}"""))!!, 1e-9)
+        // 缺字段/字符串/布尔/对象一律 null，不猜年龄。
+        assertNull(GatewayFormat.gnssFixAgeS(parse("""{"gnss":{}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":"12"}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":true}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(parse("""{"gnss":{"fix_age_s":null}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(parse("""{}""")))
+    }
+
+    @Test
+    fun refreshStatusCarriesGnssFixAgeIntoState() {
+        var age = "null"
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/status" -> GatewayResponse(
+                    200,
+                    statusPayload(
+                        gnss = """{"connected":true,"fix":true,
+                                  "fix_age_s":$age,
+                                  "last_update_utc":"1970-01-01T00:00:01Z"}"""
+                    ),
+                )
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshStatus()
+        assertNull(c.state.gnssFixAgeS)
+        age = "42.0"
+        c.refreshStatus()
+        assertEquals(42.0, c.state.gnssFixAgeS!!, 1e-9)
+        // 老网关不回该字段时清回 null，不沿用上一次的年龄。
+        age = "null"
+        c.refreshStatus()
+        assertNull(c.state.gnssFixAgeS)
+    }
+
+    @Test
     fun statusSummaryShowsLiveSdrAndGnssWithoutGnssCoordinates() {
         val full = JsonParser.parseString(
             """{"schema":"mbdsdr.desktop-status/1",
