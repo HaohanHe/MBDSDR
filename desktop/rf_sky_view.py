@@ -4737,9 +4737,23 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
     def _on_tune_link_picked(self, freq_hz: float) -> None:
         """候选菜单里挑了一条：按它调，并把按钮文字改成这条。"""
         self._tune_link_hz = float(freq_hz)
+        tracking = self._track_btn.isChecked()
+        if tracking:
+            # 多普勒环按旧频点算频移：换链路必须让环按新频点重开，否则会
+            # 「用 145.8 的多普勒跟 145.825」——两个数字都真实，只是配错了。
+            self._track_btn.blockSignals(True)
+            self._track_btn.setChecked(False)
+            self._track_btn.blockSignals(False)
+            self.track_toggled.emit(False, self._track_target_name or "", 0.0)
+            self._track_target_name = None
         self._on_tune_satellite()
         self._apply_tune_link_menu(self._compute_tune())
         self._refresh_tune_doppler()
+        if tracking:
+            self._track_btn.blockSignals(True)
+            self._track_btn.setChecked(True)
+            self._track_btn.blockSignals(False)
+            self._on_track_toggled(True)
 
     def sky_action_context(self, action: str) -> Optional[Dict[str, object]]:
         """为一次天空动作收集真实目标上下文（按钮 → agent 能力协商）。

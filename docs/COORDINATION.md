@@ -3789,6 +3789,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（§7.7 重定位 7949→8012（_compass_dim_ink）） | 2026-12-12 13:10 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 11367→11432（PASS_REFRESH_SIM_S）） | 2026-12-12 13:10 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位本轮两处（5669→5732、6784→6847）） | 2026-12-12 13:10 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（跟踪中换链路：停旧环→按新频点重开） | 2026-12-12 13:12 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（跟踪换链重开用例） | 2026-12-12 13:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -195,6 +195,24 @@ class TestTuneLinkMenu:
         # 选中之后不再有歧义，HUD 也不该再说「按第一条在调」
         assert view._compute_tune()["link_ambiguous"] is False
 
+    def test_switching_link_while_tracking_restarts_on_new_freq(self):
+        """跟踪中换链路：多普勒环必须按新频点重开，不能「按 145.8 跟 145.825」。"""
+        view = _make_view_with("ISS (ZARYA)")
+        track_events = []
+        view.track_toggled.connect(
+            lambda on, name, hz: track_events.append((on, name, hz)))
+        # 先开跟踪（默认按第一条 nfm 145.8）；用按钮真实勾选，和用户点按同路径
+        view._track_btn.setChecked(True)
+        assert track_events[-1][0] is True
+        assert track_events[-1][2] == pytest.approx(145.8e6)
+        # 跟踪中切到 packet：先停（旧频点），再按新频点重开
+        action = next(a for a in view._tune_btn.menu().actions()
+                      if a.text().startswith("packet"))
+        action.trigger()
+        assert [e[0] for e in track_events] == [True, False, True]
+        assert track_events[-1][2] == pytest.approx(145.825e6)
+        assert view._track_btn.isChecked() is True
+
     def test_switching_satellite_drops_the_previous_pick(self):
         view = _make_view_with("ISS (ZARYA)")
         got = []
