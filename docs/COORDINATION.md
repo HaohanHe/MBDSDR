@@ -3844,6 +3844,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S6 标签避让：离屏实测三种 FOV 的重叠剔除明细写入参考表，(a) 面积阈值判为无收益不做、(b) 150ms 淡入仍待办） | 2026-12-12 23:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
