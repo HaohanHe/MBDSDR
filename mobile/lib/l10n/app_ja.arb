@@ -227,6 +227,9 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayGnssAntennaOpen": "アンテナ開放（給電線を確認）",
+  "settingsGatewayGnssAntennaShort": "アンテナ短絡（給電線を確認）",
+  "settingsGatewayGnssAntennaOk": "アンテナ正常",
   "settingsGatewayGnssPort": "ポート {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

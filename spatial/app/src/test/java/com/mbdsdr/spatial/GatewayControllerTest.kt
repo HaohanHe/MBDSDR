@@ -3192,6 +3192,7 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("COM10"))
         assertTrue(text, text.contains("卫星 8"))
         assertTrue(text, text.contains("HDOP 0.8"))
+        assertTrue("天线正常也要写出来（GNSS 真插着）", text.contains("天线 正常"))
         assertTrue("已定位要说清多久前定位的", text.contains("定位 1.5 s 前"))
         assertTrue(text, text.contains("2026-11-26T06:00:01Z"))
         assertFalse(text, text.contains("12.34"))
@@ -3206,12 +3207,13 @@ class GatewayControllerTest {
                       "reconnect":{"enabled":true,"attempts":2,
                                   "max_attempts":5,"next_retry_in_s":3.0}},
                "gnss":{"connected":true,"port":"COM10","fix":false,
-                       "satellites":null,"hdop":null,
+                       "satellites":null,"hdop":null,"antenna":"open",
                        "last_update_utc":"2026-11-26T06:00:01Z"},
                "missing":["sdr.device"]}""").asJsonObject
         val text = GatewayFormat.statusSummary(json)
         assertTrue(text, text.contains("SDR 离线·自动重连第 2 次（3s 后）"))
         assertTrue(text, text.contains("GNSS 在线·等待定位"))
+        assertTrue("等不到定位时要能看出天线开路", text.contains("天线 开路"))
         assertTrue(text, text.contains("卫星 —"))
         assertTrue(text, text.contains("HDOP —"))
         assertTrue(text, text.contains("缺项 sdr.device"))

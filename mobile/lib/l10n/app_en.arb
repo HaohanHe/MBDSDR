@@ -227,6 +227,9 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayGnssAntennaOpen": "Antenna open (check feedline)",
+  "settingsGatewayGnssAntennaShort": "Antenna short (check feedline)",
+  "settingsGatewayGnssAntennaOk": "Antenna OK",
   "settingsGatewayGnssPort": "Port {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

@@ -523,6 +523,33 @@ void main() {
     expect(summarize('12'), isNot(contains('距上次定位')));
   });
 
+  test('GNSS 天线开路/短路/正常照实显示，未知不占位', () {
+    String summarize(Object? antenna) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          'fix': antenna == 'ok',
+          'port': 'COM10',
+          'satellites': 8,
+          'hdop': 0.8,
+          'antenna': ?antenna,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    expect(summarize('open'), contains('天线开路'));
+    expect(summarize('short'), contains('天线短路'));
+    expect(summarize('ok'), contains('天线正常'));
+    // 未知/老网关的其它措辞不猜，也不占一段位置。
+    expect(summarize('unknown'), isNot(contains('天线')));
+    expect(summarize('external'), isNot(contains('天线')));
+    expect(summarize(null), isNot(contains('天线')));
+  });
+
   test('站址来源严格三态：手填与缺失都不得读成 GNSS 定位', () {
     String summarize(Object? sourceKind, String locale) {
       final Map<String, dynamic> station = <String, dynamic>{

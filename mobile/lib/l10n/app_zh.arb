@@ -286,6 +286,9 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayGnssAntennaOpen": "天线开路（检查馈线）",
+  "settingsGatewayGnssAntennaShort": "天线短路（检查馈线）",
+  "settingsGatewayGnssAntennaOk": "天线正常",
   "settingsGatewayGnssPort": "端口 {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {

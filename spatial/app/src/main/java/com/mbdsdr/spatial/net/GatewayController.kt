@@ -1265,6 +1265,13 @@ object GatewayFormat {
             "卫星 $satellites",
             "HDOP $hdop",
         )
+        // 天线开路/短路是「连着却永远等不到定位」的常见真因；两个字就能
+        // 把原因从「等定位」变成「去查馈线」。unknown 不占位（没测就少说）。
+        when (stringAt(gnss, "antenna")) {
+            "open" -> details.add("天线 开路（检查馈线与接头）")
+            "short" -> details.add("天线 短路（检查馈线与接头）")
+            "ok" -> details.add("天线 正常")
+        }
         // 「已定位」没有年龄就分不出刚定位与一小时前的旧解：串口连着但
         // 不再出 NMEA 时，这个数字会一直涨。负数=权威端时钟回拨，照实写。
         num(gnss, "fix_age_s")?.let {

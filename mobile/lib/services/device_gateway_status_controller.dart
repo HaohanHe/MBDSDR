@@ -499,6 +499,14 @@ String _gnssStatusText(
   parts.add(
     l10n.settingsGatewayGnssHdop(_statusNumber(raw['hdop'], digits: 2)),
   );
+  // 天线开路/短路是「连着却等不到定位」的常见真因；unknown 不占位。
+  final String? antennaText = switch (raw['antenna']) {
+    'open' => l10n.settingsGatewayGnssAntennaOpen,
+    'short' => l10n.settingsGatewayGnssAntennaShort,
+    'ok' => l10n.settingsGatewayGnssAntennaOk,
+    _ => null,
+  };
+  if (antennaText != null) parts.add(antennaText);
   // 「已定位」要带年龄：串口还连着但不再出 NMEA 时，旧解会一直被读成已定位。
   // 负数=权威端时钟回拨（头显会写明），这里不猜、不显示。
   final Object? fixAge = raw['fix_age_s'];
