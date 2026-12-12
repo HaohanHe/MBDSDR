@@ -3900,6 +3900,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/design-basis.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
 | `tests/test_doc_prose_refs.py` | 证据线/248c3a42（新增活文档 prose 行号引用门禁（起始行空/闭括号即红，历史陈述按三元组白名单），含反证） | 2026-12-13 02:31 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（频谱职责行：Python 三处引用改为现结构（:879/:795-835/:2388）；C++ 侧自 dd72ba1c 后无改动，30 条判定见 parameter-unification D.7） | 2026-12-13 02:32 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
