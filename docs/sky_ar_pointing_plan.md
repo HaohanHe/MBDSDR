@@ -88,7 +88,7 @@ tools   工具面：模型编排以上能力
 
 1. **位姿融合（纯逻辑）**：**已落地**〔证：`18d1a06b` — `mbdsdr_ai/sky_pointing.py:103` — `def fuse_poses`〕。`fuse_poses` / `view_params` / `identify_direction`；`tests/test_sky_pointing.py` 16 条。
 2. **解算适配（契约 + 接入）**：**已落地（替身验证）**〔证：`18d1a06b` — `mbdsdr_ai/sky_solve.py:327` — `def solve_tetra3`（基准 `18d1a06b`）〕。`solver_status` / `solve_frame` / `solve_tetra3` / `solve_astap`；星点 < 8、超时、乱码等分支有测试；真实解算与真实夜空未验证（缺真实相机/星点）。
-3. **桌面指向模式**：**已落地（离屏）**〔证：`30f62a49` — `desktop/rf_sky_view.py:2309` — `self._sky_pointing_mode`（基准 `30f62a49`）〕。HUD 按 L0–L4 差异化；`RFSkyView` 开关默认关，只改 `rf_sky_view.py`，未改 `main_window.py`；开启时自动读取默认校准档案并在 HUD 显示「已校准（日期）」。**产品 UI 目前没有开关调用方，也没有真实 IMU/相机位姿来源**——真实指向未验证（缺硬件）。
+3. **桌面指向模式**：**已落地（离屏）**〔证：`30f62a49` — `desktop/rf_sky_view.py:2304` — `self._sky_pointing_mode`（基准 `30f62a49`）〕。HUD 按 L0–L4 差异化；`RFSkyView` 开关默认关，只改 `rf_sky_view.py`，未改 `main_window.py`；开启时自动读取默认校准档案并在 HUD 显示「已校准（日期）」。**产品 UI 目前没有开关调用方，也没有真实 IMU/相机位姿来源**——真实指向未验证（缺硬件）。
 4. **望远镜前视**：**未验证**。无真实手机/望远镜/IMU；目镜后仅作可选增强。
 
 ### 已知阻塞
