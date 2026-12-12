@@ -136,18 +136,61 @@ def test_browser_viewer_is_read_only_and_keeps_token_out_of_url():
         assert forbidden not in html
 
 
-def test_browser_viewer_does_not_render_untrusted_gnss_readings():
-    """`/status` 的 satellites/hdop 可能是 null 或坏读数，网页不能照样渲染。
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="未安装 node，跳过 JS 行为断言")
+def test_status_rows_omit_untrusted_gnss_readings(tmp_path):
+    """行为断言：`/status` 的 null/坏读数不会变成「卫星数」「HDOP」两行。
 
-    旧写法 ``if(gnss.satellites !== undefined)`` 对 ``null`` 成立，会把
-    「卫星数 null」写进面板；HDOP 只判 ``!== null`` 则会把 0/-0.3 说成精度。
+    旧写法 ``satellites !== undefined`` 对 ``null`` 成立，会把「卫星数 null」
+    写进面板；HDOP 只判 ``!== null``，0/-0.3 会被写成精度。这里直接跑
+    ``renderStatus``，按真实渲染结果判，不钉源码文本。
     """
     html = (_ROOT / "web" / "remote" / "index.html").read_text(encoding="utf-8")
-    assert "gnss.satellites !== undefined" not in html
-    assert "String(gnss.satellites)" not in html
-    assert "String(gnss.hdop)" not in html
-    assert "const sats=fmtSatellites(gnss.satellites);" in html
-    assert "const hdop=fmtHdop(gnss.hdop);" in html
+
+    def _func(name: str, args: str = "value") -> str:
+        m = re.search(rf"\n  function {name}\({args}\)\s*\{{.*?\n  \}}\n",
+                      html, re.DOTALL)
+        assert m is not None, f"未能从 index.html 抽出 {name}"
+        return m.group(0).strip("\n")
+
+    script = "\n".join((
+        "let captured = null;",
+        "const setStatus = (rows) => { captured = rows; };",
+        "let status = null;",
+        _func("fmtSatellites"), _func("fmtHdop"), _func("renderStatus", args=""),
+        """
+const cases = [
+  {gnss: {connected: true, fix: true, satellites: null, hdop: null}},
+  {gnss: {connected: true, fix: true, satellites: 9, hdop: 0.8}},
+  {gnss: {connected: true, fix: true, satellites: 3.7, hdop: 0}},
+  {gnss: {connected: true, fix: false, satellites: 0, hdop: -0.3}},
+  {gnss: {connected: false}},
+];
+const out = cases.map((c) => {
+  status = c;
+  captured = null;
+  renderStatus();
+  const pick = (k) => {
+    const row = captured.find((r) => r[0] === k);
+    return row ? row[1] : null;
+  };
+  return [pick("卫星数"), pick("HDOP")];
+});
+process.stdout.write(JSON.stringify(out));
+""",
+    ))
+    script_path = tmp_path / "render_status.js"
+    script_path.write_text(script, encoding="utf-8")
+    proc = subprocess.run(["node", str(script_path)], capture_output=True,
+                          timeout=20)
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    assert json.loads(proc.stdout.decode("utf-8")) == [
+        [None, None],       # 缺测：null 不占位（旧写法会写出「null」）
+        ["9", "0.8"],       # 可信读数原样写
+        [None, None],       # 3.7 不是整数、HDOP 0 不是精度
+        ["0", None],        # 0 颗卫星合法；负 HDOP 不写
+        [None, None],       # 未连接：不带旧读数
+    ]
 
 
 @pytest.mark.skipif(shutil.which("node") is None,

@@ -3920,6 +3920,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `web/remote/index.html` | 证据线/248c3a42（远程只读页：卫星数/HDOP 只渲染可信读数（null/小数/负数不占位）） | 2026-12-13 05:49 | 本笔 |
 | `tests/test_remote_sky.py` | 证据线/248c3a42（补远程页读数门结构断言 + node 行为断言） | 2026-12-13 05:49 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔远程页读数门改动） | 2026-12-13 05:49 | 本笔 |
+| `tests/test_remote_sky.py` | 证据线/248c3a42（远程页读数门改为 renderStatus 行为断言（源码 pin 棘轮不许新增）） | 2026-12-13 06:57 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 pin 棘轮修复） | 2026-12-13 06:57 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
