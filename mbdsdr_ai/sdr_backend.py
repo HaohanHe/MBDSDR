@@ -2763,7 +2763,12 @@ class RTLSDRBackend(SDRBackend):
             # 但没来得及 join」误报成关闭未知——语义不变：真卡死的驱动仍在窗口
             # 之后判未知，句柄与占用登记照样保留、照样要求重试。
             if ring_thread is not None and ring_thread.is_alive():
-                ring_thread.join(timeout=_RING_STOP_GRACE_S)
+                # 只对「真的 Thread」加观察窗口：测试里 `_thread` 可能是只实现
+                # `is_alive()` 的替身（test_device_owner_lock 的假生产者），
+                # 直接调 join 会 AttributeError。
+                join = getattr(ring_thread, "join", None)
+                if callable(join):
+                    join(timeout=_RING_STOP_GRACE_S)
             if ring_thread is None or not ring_thread.is_alive():
                 self._ring_reader = None
             else:
