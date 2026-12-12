@@ -28,6 +28,13 @@ data class LiveHardwareSnapshot(
     val passMaxAltDeg: Double? = null,
     val passRiseAzDeg: Double? = null,
     val downlinkHz: Double? = null,
+    /**
+     * 该星公开下行条数（网关回执的 `downlink_count`）。
+     *
+     * 多条时网关不替我们挑一条、`downlinkHz` 为 null；这时失败原因不能写成
+     * 「没有可用下行频点」——那是「没替你选」，不是「没有」。
+     */
+    val passDownlinkCount: Int? = null,
     val sdrRunning: Boolean = false,
     val sdrCenterHz: Double? = null,
     val recording: Boolean = false,
@@ -98,8 +105,15 @@ class LiveStepExecutor(
 
             TaskStepId.TUNE -> {
                 val hz = live.sdrCenterHz ?: live.downlinkHz
+                val unpicked = live.passDownlinkCount ?: 0
                 if (!live.sdrRunning) {
                     StepOutcome.Failure("SDR 未启动，无法调谐", "在工作台「射电」面板启动 SDR 后重试")
+                } else if (hz == null && unpicked > 1) {
+                    // 多下行卫星：不是「没有频点」，是网关没替人挑一条。
+                    StepOutcome.Failure(
+                        "这颗星有 $unpicked 条公开下行，网关没有替你选一条",
+                        "先在桌面按 link_mode 选定链路，或在射电面板手动填频点",
+                    )
                 } else if (hz == null) {
                     StepOutcome.Failure("没有可用下行频点", "从网关过境或观测包确认频点")
                 } else {

@@ -2298,6 +2298,7 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
         passMaxAltDeg = gw.nextPassMaxAltDeg,
         passRiseAzDeg = gw.nextPassRiseAzDeg,
         downlinkHz = gw.nextPassDownlinkHz,
+        passDownlinkCount = gw.nextPassDownlinkCount,
         sdrRunning = sdr != null,
         sdrCenterHz = sdr?.centerHz?.toDouble(),
         recording = sdr?.recording == true,
