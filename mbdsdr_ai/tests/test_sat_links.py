@@ -308,6 +308,73 @@ def test_tuning_advice_never_picks_the_first_of_many():
     assert missing["downlink_options"] == []
 
 
+def _scan_find_tuning_for_callers(root, bases=("mbdsdr_ai", "desktop")):
+    """扫 root 下 bases 目录，返回「业务代码调用 find_tuning_for」的命中清单。
+
+    允许两处：`mbdsdr_ai/sat_links.py` 里的 `def` 本身、`mbdsdr_ai/tests/`。
+    抽成函数是为了让护栏自己能被打反证（见下面 synthetic 用例）——
+    只扫真树、扫出空集也算绿，是无效护栏。
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(root)
+    pattern = re.compile(r"find_tuning_for\s*\(")
+    violations = []
+    for base in bases:
+        for path in (root / base).rglob("*.py"):
+            rel = path.relative_to(root).as_posix()
+            if rel.startswith("mbdsdr_ai/tests/"):
+                continue
+            for lineno, line in enumerate(
+                    path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                code = line.split("#", 1)[0]
+                if not pattern.search(code):
+                    continue
+                if rel == "mbdsdr_ai/sat_links.py" and code.lstrip().startswith("def "):
+                    continue
+                violations.append(f"{rel}:{lineno}: {line.strip()}")
+    return violations
+
+
+def test_find_tuning_for_has_no_production_callers():
+    """架构护栏：业务代码不许再调 `find_tuning_for`（它是「取第一条」兼容壳）。
+
+    多链路的正确入口是 `tuning_advice`（未指定 link_mode 就返回候选 +
+    ambiguous）。新代码若又用 `find_tuning_for` 给用户/模型「该拧到哪」，
+    等于把「替人拍板」这条老病请回来——这里直接钉死。
+
+    允许：`sat_links.py` 里的定义本身；注释/文档行（不含调用括号）。
+    """
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    violations = _scan_find_tuning_for_callers(root)
+    assert violations == [], (
+        "业务代码又在调 find_tuning_for（多链路会取第一条）：\n"
+        + "\n".join(violations))
+
+
+def test_guard_scanner_actually_catches_a_regression(tmp_path):
+    """护栏的反证：往合成树里放一处调用，扫描器必须咬到；定义行必须放行。"""
+    pkg = tmp_path / "mbdsdr_ai"
+    pkg.mkdir()
+    (pkg / "sat_links.py").write_text(
+        "def find_tuning_for(name):\n    return None\n", encoding="utf-8")
+    (pkg / "some_tool.py").write_text(
+        "from .sat_links import find_tuning_for\n"
+        "def tune(n):\n"
+        "    return find_tuning_for(n)  # 老毛病回来了\n",
+        encoding="utf-8")
+    (pkg / "tests").mkdir()
+    (pkg / "tests" / "test_x.py").write_text(
+        "find_tuning_for('ISS (ZARYA)')\n", encoding="utf-8")
+
+    hits = _scan_find_tuning_for_callers(tmp_path)
+    assert len(hits) == 1, hits
+    assert hits[0].startswith("mbdsdr_ai/some_tool.py:3:")
+
+
 def test_decoders_freq_table_derives_from_catalog():
     """decoders.SATELLITE_FREQUENCIES 皮进自目录：同值、键经 tle_aliases 桥接。"""
     from mbdsdr_ai.decoders import SATELLITE_FREQUENCIES
