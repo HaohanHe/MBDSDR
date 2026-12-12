@@ -234,6 +234,46 @@ class PassActionsTest {
     }
 
     @Test
+    fun dopplerGateOnlyEnablesInsideThePassWindow() {
+        val window = listOf(
+            TrackPoint(unix = 1_000L, azDeg = 0.0, elDeg = 0.0),
+            TrackPoint(unix = 1_200L, azDeg = 10.0, elDeg = 40.0),
+        )
+        fun gate(
+            nowUnix: Long,
+            downlink: Boolean = true,
+            receiving: Boolean = true,
+            following: Boolean = false,
+        ) = PassActions.dopplerGate(window, nowUnix, downlink, receiving, following)
+
+        assertTrue(gate(1_100L).enabled)
+        assertNull("窗口内不标状态", gate(1_100L).note)
+
+        // AOS 前与 LOS 后都按不动：点了只会得到「不在轨迹范围内」。
+        assertFalse("AOS 前不能点", gate(999L).enabled)
+        assertEquals("未开始", gate(999L).note)
+        assertFalse("LOS 后不能点", gate(1_201L).enabled)
+        assertEquals("已落地平线", gate(1_201L).note)
+
+        assertFalse("没在接收不能点", gate(1_100L, receiving = false).enabled)
+        assertFalse("没有下行频点不能点", gate(1_100L, downlink = false).enabled)
+        assertTrue("跟随中始终可点（用来停止）", gate(1_201L, following = true).enabled)
+
+        // 轨迹缺失/首尾倒挂：不猜阶段，禁用也不标。
+        val missing = PassActions.dopplerGate(
+            emptyList(), 1_100L, hasDownlink = true,
+            receiving = true, following = false)
+        assertFalse(missing.enabled)
+        assertNull(missing.note)
+        val reversed = listOf(window[1], window[0])
+        assertFalse(
+            PassActions.dopplerGate(
+                reversed, 1_100L, hasDownlink = true,
+                receiving = true, following = false).enabled,
+        )
+    }
+
+    @Test
     fun tleAgeCaptionSeparatesKnownUnknownAndFuture() {
         assertEquals("TLE 距今 30 分钟", PassActions.tleAgeCaption(0.5))
         assertEquals("TLE 距今 2.4 小时", PassActions.tleAgeCaption(2.44))

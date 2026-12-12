@@ -1505,7 +1505,13 @@ fun SdrPanel(
         // 都按不动。以前按钮一直可点，点下去才回一句「不在轨迹范围内」——
         // 那是假入口；这里按真实阶段禁用，并在同一行说明为什么。
         val passNowUnix = System.currentTimeMillis() / 1000
-        val passPhaseNow = PassTrack.phase(passTrack, passNowUnix)
+        val dopplerGate = PassActions.dopplerGate(
+            track = passTrack,
+            nowUnix = passNowUnix,
+            hasDownlink = passDownlinkHz != null,
+            receiving = session != null && !stopping,
+            following = dopplerFollow,
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1518,9 +1524,7 @@ fun SdrPanel(
                         startDopplerFollow()
                     }
                 },
-                enabled = dopplerFollow ||
-                    (session != null && passDownlinkHz != null &&
-                        passPhaseNow == PassTrack.Phase.LIVE && !stopping),
+                enabled = dopplerGate.enabled,
             ) {
                 Text(
                     text = if (dopplerFollow) "停止多普勒" else "多普勒跟随",
@@ -1530,11 +1534,8 @@ fun SdrPanel(
             Text(
                 text = when {
                     passName.isBlank() -> "无过境数据"
-                    passPhaseNow == PassTrack.Phase.AFTER ->
-                        "过境：$passName（已落地平线）"
-                    passPhaseNow == PassTrack.Phase.BEFORE ->
-                        "过境：$passName（未开始）"
-                    else -> "过境：$passName"
+                    dopplerGate.note == null -> "过境：$passName"
+                    else -> "过境：$passName（${dopplerGate.note}）"
                 },
                 style = PicoTheme.typography.bodySmall,
                 color = UiTokens.TextTertiary,

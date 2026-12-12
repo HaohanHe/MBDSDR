@@ -2,6 +2,7 @@ package com.mbdsdr.spatial.ui
 
 import com.mbdsdr.spatial.net.PassTarget
 import com.mbdsdr.spatial.net.PassTrack
+import com.mbdsdr.spatial.net.TrackPoint
 import java.util.Locale
 
 /**
@@ -211,6 +212,35 @@ object PassActions {
         } ?: ""
         return "这次取到的 $returned 条过境都已落地平线，或缺少 AOS 方位/峰值，" +
             "暂无可追的$truncation；等下一次刷新$ageTail"
+    }
+
+    /** [dopplerGate] 的结果：按钮能否点 + 「过境：X」后的短标注（null=不标）。 */
+    data class DopplerGate(val enabled: Boolean, val note: String?)
+
+    /**
+     * SDR 面板「多普勒跟随」此刻能不能点，以及「过境：X」后的状态标注。
+     *
+     * 只有轨迹覆盖此刻（AOS..LOS）才可点：AOS 前/ LOS 后按下去只会得到一句
+     * 「不在轨迹范围内」，那是假入口。跟随中始终可点（用来停止）；没有下行
+     * 频点或未在接收时也不可点。轨迹缺失/首尾倒挂（phase=null）不猜阶段，
+     * 按钮禁用且不加标注。
+     */
+    fun dopplerGate(
+        track: List<TrackPoint>,
+        nowUnix: Long,
+        hasDownlink: Boolean,
+        receiving: Boolean,
+        following: Boolean,
+    ): DopplerGate {
+        val phase = PassTrack.phase(track, nowUnix)
+        val enabled = following ||
+            (receiving && hasDownlink && phase == PassTrack.Phase.LIVE)
+        val note = when (phase) {
+            PassTrack.Phase.AFTER -> "已落地平线"
+            PassTrack.Phase.BEFORE -> "未开始"
+            PassTrack.Phase.LIVE, null -> null
+        }
+        return DopplerGate(enabled, note)
     }
 
     /**
