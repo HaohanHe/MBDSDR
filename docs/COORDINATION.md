@@ -3827,6 +3827,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/blob-revert-allowlist.json` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
 | `scripts/find_blob_reverts.py` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
 | `tests/test_find_blob_reverts.py` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/mcp_tools.md` | 证据线/248c3a42（重生成工具清单（生成块滞后 9 行）） | 2026-12-12 16:09 | 本笔 |
+| `tests/test_desktop_hotplug_autorecovery.py` | 证据线/248c3a42（timeguard 判红修复：时间戳改局部变量注入） | 2026-12-12 16:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

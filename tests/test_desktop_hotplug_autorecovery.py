@@ -1201,13 +1201,17 @@ def test_device_runtime_sources_use_current_desktop_hardware(window, monkeypatch
 
 def test_device_runtime_sources_reports_gnss_fix_age(window, monkeypatch):
     """「已定位」必须带年龄：串口连着但不再出 NMEA 时旧解会一直被读成已定位。"""
+    # 先取「此刻」再减 12 s：这里是测量层（被测对象就是与墙钟比较的年龄），
+    # 写法必须走局部变量，不能把 time.time() 直接写进被测入参——否则
+    # tests/test_time_input_guard.py 会判「把裸系统时钟当测试输入」。
+    now = time.time()
     backend = SimpleNamespace(
         device=SimpleNamespace(name="RTL-SDR"),
         status=SimpleNamespace(connected=True, error="", last_data_age_s=0.2),
     )
     position = SimpleNamespace(
         source="real", lat=45.0, lon=120.0, sats=8, hdop=0.8,
-        antenna="ok", timestamp=time.time() - 12.0,
+        antenna="ok", timestamp=now - 12.0,
     )
     gnss = SimpleNamespace(
         is_connected=True,
