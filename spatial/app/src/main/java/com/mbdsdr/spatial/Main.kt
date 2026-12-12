@@ -1846,6 +1846,39 @@ private fun WorkbenchObservePage(
                                         color = UiTokens.TextMuted,
                                     )
                                 }
+                                // 「未替你选」≠「没得选」：把能调的那几条摆出来。
+                                // 头显独立使用时没有桌面可选，不给入口就是死路。
+                                val choices = PassActions.downlinkChoices(pass)
+                                if (choices.isNotEmpty()) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        choices.forEach { option ->
+                                            val label = PassActions.downlinkChoiceLabel(option)
+                                            val optionMhz = PassActions.downlinkMhz(option)
+                                            ActionChip(text = "收听 $label", onClick = {
+                                                // 候选已按「频点可换算」筛过，这里再判一次
+                                                // 只是让空值无处可去。
+                                                if (optionMhz != null) {
+                                                    val switched = state.gateway.selectPass(pass)
+                                                    state.sdrPresetMhz = optionMhz
+                                                    state.sdrPresetMode = option.mode.trim()
+                                                        .takeIf { it.isNotEmpty() }
+                                                    val contextNote = if (switched) {
+                                                        "面板的过境上下文也切到这条（多普勒跟这条轨迹）；"
+                                                    } else {
+                                                        "但列表刚刷新、这条已不在列表里，" +
+                                                            "多普勒仍按当前选中过境；"
+                                                    }
+                                                    aimNote = "已按你选的链路把 ${pass.name} " +
+                                                        "下行 $label MHz 预填到射电页；" +
+                                                        contextNote + "开收仍要你点一下。"
+                                                    onOpenRadio()
+                                                }
+                                            })
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

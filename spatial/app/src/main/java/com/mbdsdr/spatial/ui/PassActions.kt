@@ -1,5 +1,6 @@
 package com.mbdsdr.spatial.ui
 
+import com.mbdsdr.spatial.net.DownlinkOption
 import com.mbdsdr.spatial.net.PassTarget
 import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.net.TrackPoint
@@ -98,7 +99,7 @@ object PassActions {
      * 这颗星收不了——所以要写明条数与下一步（去桌面选链路）。
      */
     fun downlinkUnpickedNote(count: Int?): String? =
-        count?.takeIf { it > 1 }?.let { "下行 $it 条，未替你选" }
+        count?.takeIf { it > 1 }?.let { "下行 $it 条，未替你选（工作台可挑一条）" }
 
     /** [downlinkUnpickedNote] 的过境版：已有唯一频点时不重复说。 */
     fun downlinkUnpickedNote(pass: PassTarget): String? =
@@ -123,6 +124,36 @@ object PassActions {
         } else {
             "下行 $count 条（${modes.joinToString(" / ")}），未替你选"
         }
+    }
+
+    /**
+     * 多下行时的一条候选标签：「nfm 145.8000」。
+     *
+     * 频点缺测/非法返回 null——界面上不留一个点了也调不动的空壳按钮。
+     */
+    fun downlinkChoiceLabel(option: DownlinkOption): String? {
+        val mhz = downlinkMhz(option) ?: return null
+        val mode = option.mode.trim()
+        val freq = String.format(Locale.US, "%.4f", mhz)
+        return if (mode.isEmpty()) freq else "$mode $freq"
+    }
+
+    /**
+     * 工作台「自己挑一条」的可点候选。
+     *
+     * 「未替你选」不等于「没得选」：光写一句「3 条」再让人回桌面选，
+     * 头显独立使用时就是死路。这里把能调的那几条交给界面，选中一条后
+     * 走与单链路「收听」完全相同的预填路径。
+     */
+    fun downlinkChoices(pass: PassTarget): List<DownlinkOption> =
+        pass.downlinkOptions.filter { downlinkMhz(it) != null }
+
+    /** 候选的频点（MHz）；缺测/非法返回 null（标签与预填共用同一换算口径）。 */
+    fun downlinkMhz(option: DownlinkOption): Double? {
+        val hz = option.freqHz ?: return null
+        if (!hz.isFinite() || hz <= 0.0) return null
+        val mhz = hz / 1_000_000.0
+        return if (mhz.isFinite() && mhz > 0.0) mhz else null
     }
 
     /** 「今晚」一行此刻的状态：只按真实时间与 LOS 判，缺 LOS 就不猜。 */

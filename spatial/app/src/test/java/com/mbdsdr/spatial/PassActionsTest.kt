@@ -107,7 +107,7 @@ class PassActionsTest {
         val unpicked = pass(downlinkHz = null, downlinkCount = 3)
         assertNull(PassActions.presetMhz(unpicked))
         assertEquals(
-            "下行 3 条，未替你选",
+            "下行 3 条，未替你选（工作台可挑一条）",
             PassActions.downlinkUnpickedNote(unpicked),
         )
         // 唯一链路：频点在，就不重复说条数。
@@ -148,6 +148,40 @@ class PassActionsTest {
         assertNull(
             PassActions.downlinkUnpickedDetail(
                 pass(downlinkCount = 1, downlinkOptions = listOf(DownlinkOption("apt", 137_100_000.0))),
+            ),
+        )
+    }
+
+    @Test
+    fun downlinkChoicesAreClickableWhenAmbiguous() {
+        // 「未替你选」≠「没得选」：头显独立使用时没有桌面可选，
+        // 候选必须能在工作台直接点。
+        val iss = pass(
+            downlinkHz = null,
+            downlinkCount = 3,
+            downlinkOptions = listOf(
+                DownlinkOption("nfm", 145_800_000.0),
+                DownlinkOption("packet", 145_825_000.0),
+                DownlinkOption("sstv", null),      // 频点缺测：不给空壳按钮
+            ),
+        )
+        val choices = PassActions.downlinkChoices(iss)
+        assertEquals(2, choices.size)
+        assertEquals("nfm 145.8000", PassActions.downlinkChoiceLabel(choices[0]))
+        assertEquals("packet 145.8250", PassActions.downlinkChoiceLabel(choices[1]))
+        assertEquals(145.8, PassActions.downlinkMhz(choices[0]))
+        // 频点非法（0/负/NaN）也不出现。
+        assertEquals(
+            emptyList<DownlinkOption>(),
+            PassActions.downlinkChoices(
+                pass(
+                    downlinkHz = null,
+                    downlinkCount = 2,
+                    downlinkOptions = listOf(
+                        DownlinkOption("nfm", 0.0),
+                        DownlinkOption("sstv", Double.NaN),
+                    ),
+                ),
             ),
         )
     }
