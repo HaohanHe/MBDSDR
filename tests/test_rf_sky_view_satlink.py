@@ -91,6 +91,16 @@ class TestSatLinkInfoCard:
         assert info.get("culture")
 
 
+class TestCatalogFrequency:
+    def test_multi_link_star_has_no_single_display_frequency(self):
+        """目录构建时多链路星不给单一频点：天际点标签别冒充「就在 145.8」。"""
+        from desktop.rf_sky_view import _catalog_freq_mhz
+        assert _catalog_freq_mhz("NOAA 19", None) == pytest.approx(137.1)
+        assert _catalog_freq_mhz("ISS (ZARYA)", 145.8) is None
+        # 目录外的星仍用调用方给的兜底值（不是我们编的）
+        assert _catalog_freq_mhz("SOME UNKNOWN SAT", 123.4) == 123.4
+
+
 class TestSatLinkActionContext:
     def test_receive_context_lists_all_links(self):
         """多下行星必须把全部链路交给动作协商，不能只给第一条。"""

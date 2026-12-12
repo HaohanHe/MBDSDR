@@ -1921,14 +1921,9 @@ def _load_celestrak_tle_catalog() -> List[Dict[str, object]]:
         # 缓存发现的星表里没有频率，`entry.freq_mhz` 就是 None——
         # 下游已按 None 处理（`_positive_mhz_or_none` / frequency_hz=None），
         # **不要在这里猜一个 137.x 顶上**：猜错频点会让用户按错频去听。
-        freq_mhz = entry.freq_mhz
-        try:
-            from mbdsdr_ai.sat_links import find_tuning_for
-            found = find_tuning_for(name)
-            if found is not None:
-                freq_mhz = float(found["downlink"]["freq_hz"]) / 1e6
-        except Exception:
-            pass
+        # 多链路星（ISS 三条下行）不给单一频点：天际点标签只画星名，
+        # 候选与「未替你选」由信息卡说明，避免两个入口给出不同事实。
+        freq_mhz = _catalog_freq_mhz(name, entry.freq_mhz)
         builtin = catnr in _SAT_BUILTIN_CATNRS
         catalog.append({
             "name": name,
@@ -11806,3 +11801,27 @@ class SatelliteTracker:
             _log.warning("过境预测失败，列表清空：%s: %s",
                          type(exc).__name__, exc)
             self.sky_view.set_upcoming_passes([])
+
+
+# ---------------------------------------------------------------------------
+# 目录展示频点（放在文件末尾：本文件有大量被 docs 四元组引用的行号，
+# 在中间插入函数会让那些引用整体前移，闸门当场变红）。
+# ---------------------------------------------------------------------------
+def _catalog_freq_mhz(name: str, fallback: Optional[float]) -> Optional[float]:
+    """目录构建时给这颗星的展示频点（天际点标签/多普勒读数用）。
+
+    多链路星（ISS/QO-100）**不给单一频点**：目录里第一条只是「其中一条」，
+    写上去会让天际点看起来「这颗星就在 145.8」。候选由信息卡用
+    `tuning_advice` 列出；这里返回 None，标签就只画星名。
+    单链路照给；目录外回落到调用方给的兜底值。
+    """
+    try:
+        from mbdsdr_ai.sat_links import tuning_advice
+        advice = tuning_advice(name)
+    except Exception:  # noqa: BLE001 - 目录缺失时用兜底值，不让目录崩坏天空
+        return fallback
+    if advice.get("found"):
+        return float(advice["downlink"]["freq_hz"]) / 1e6
+    if advice.get("ambiguous"):
+        return None
+    return fallback
