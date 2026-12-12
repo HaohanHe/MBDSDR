@@ -1826,7 +1826,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   / `core/controller` / 注册表测试 / 本文档；未碰 main_window / rf_sky_view /
   spectrum_widget。未推送。
 
-- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2098` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
+- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2105` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
   `sdr_backend.DEFAULT_SAMPLE_RATE_HZ` 2.048M → **2.4 MS/s**
   （"首选，不是保证"）；设备不支持时 `nearest_sample_rate()` 回落，
   `status.sample_rate_hz` 回报实际值。三套 RTL 基线收口：`osmosdr_source`
@@ -3838,6 +3838,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_settings_write_isolation.py` | 证据线/248c3a42（负载敏感红：生产者退出观察窗口/写隔离只看本配置文件） | 2026-12-12 19:04 | 本笔 |
 | `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（观察窗口只对真 Thread 生效（替身无 join）） | 2026-12-12 20:16 | 本笔 |
 | `tests/test_full_integration.py` | 证据线/248c3a42（dry-call 崩溃判据改看异常报告形态（裸类名不再命中）） | 2026-12-12 21:47 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（sdr_backend 前移 7 行，按 §7.7 重定位 1820→1827） | 2026-12-12 22:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
