@@ -803,7 +803,18 @@ object GatewayFormat {
         // count 是窗口内的过境总数，rows 只是这次带回来的前几条：两者不等就要
         // 加省略号，否则「过境 10 条：A / B / C」会让人以为只找到 3 次。
         val more = if (count > rows.size) " …" else ""
-        return "过境 $count 条：" + rows.joinToString(" / ") + more
+        // 筛选口径跟在条数后面：网关面板是用户核对「为什么只有这几条」的地方，
+        // 与工作台抬头同一信息；老网关没给就不写。
+        val criteria = passCriteria(json)?.let { "（$it）" }.orEmpty()
+        return "过境 $count 条$criteria：" + rows.joinToString(" / ") + more
+    }
+
+    /** 列表筛选口径（「未来 24 小时 · 仰角 ≥10°」）；两项都没有返回 null。 */
+    private fun passCriteria(json: JsonObject): String? {
+        val window = passesHours(json)?.let { "未来 ${decimalText(it)} 小时" }
+        val minAlt = passesMinAltDeg(json)?.let { "仰角 ≥${decimalText(it)}°" }
+        val items = listOfNotNull(window, minAlt)
+        return if (items.isEmpty()) null else items.joinToString(" · ")
     }
 
     /**

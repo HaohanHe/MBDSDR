@@ -543,6 +543,27 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun passesSummaryStatesFiltersWhenReceiptHasThem() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,"hours":24.0,
+               "min_alt_deg":10.0,"passes":[
+                 {"name":"ISS","rise_utc":"2026-11-23T12:31:00+00:00","max_alt_deg":62.4}
+               ]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertTrue(
+            text,
+            text.startsWith("过境 1 条（未来 24 小时 · 仰角 ≥10°）："),
+        )
+        // 只给窗口时只写窗口，不替网关补最低仰角。
+        val onlyWindow = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,"hours":6.5,"passes":[
+                 {"name":"ISS","max_alt_deg":62.4}]}""").asJsonObject
+        val windowText = GatewayFormat.passesSummary(onlyWindow)
+        assertTrue(windowText, windowText.startsWith("过境 1 条（未来 6.5 小时）："))
+        assertFalse(windowText, windowText.contains("仰角"))
+    }
+
+    @Test
     fun tleAgeHoursReadsOnlyFiniteGatewayValue() {
         fun json(text: String) = JsonParser.parseString(text).asJsonObject
         assertEquals(2.5, GatewayFormat.tleAgeHours(json("""{"tle_age_hours":2.5}""")) ?: 0.0, 1e-9)
