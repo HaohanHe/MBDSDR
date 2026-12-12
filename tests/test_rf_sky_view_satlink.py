@@ -78,6 +78,18 @@ class TestSatLinkInfoCard:
         assert info.get("culture") == ""
         assert info.get("downlink_machine") == ""
 
+    def test_multi_link_sat_lists_candidates_instead_of_first(self):
+        """ISS 三条下行：信息卡不写「就是 145.8」，而是列候选并写明未替你选。"""
+        view = _make_view_with("ISS (ZARYA)")
+        info = view._selected_info or {}
+        assert info.get("downlink_mhz") is None
+        assert info.get("downlink_mode") == ""
+        note = info.get("downlink_note") or ""
+        assert "nfm" in note and "packet" in note and "sstv" in note
+        assert "145.800" in note and "145.825" in note
+        # 星性注记照旧在（文化层不因歧义消失）
+        assert info.get("culture")
+
 
 class TestSatLinkActionContext:
     def test_receive_context_lists_all_links(self):
@@ -107,3 +119,13 @@ class TestSatLinkTune:
         # 目录外卫星：调谐参数算不出来（诚实空态），按钮不启用
         assert view._compute_tune() is None
         assert not view._tune_btn.isEnabled()
+
+    def test_multi_link_tune_still_works_but_declares_the_choice(self):
+        """ISS 仍可调（按钮不能因此变灰），但结果要说明按哪条在调。"""
+        view = _make_view_with("ISS (ZARYA)")
+        res = view._compute_tune()
+        assert res is not None
+        assert res["base_freq_hz"] == pytest.approx(145.8e6)
+        assert res["mode"] == "NFM"          # 模式跟着实际调的这条链路
+        assert res["link_ambiguous"] is True
+        assert "3 条公开下行" in res["link_note"]

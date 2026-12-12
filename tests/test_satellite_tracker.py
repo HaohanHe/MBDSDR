@@ -29,6 +29,9 @@ TLE_L1 = ("1 33591U 09005A   24001.50000000  .00000300  00000-0  16087-3 0  9990
 TLE_L2 = ("2 33591  99.1900 312.3500 0014200  80.0000 280.0000 14.11715000458920")
 # 2024-01-02 00:00:00 UTC
 T_TEST = 1704153600.0
+# ISS（多链路星）：同一历元，用来钉「多下行不默默取第一条」的口径。
+ISS_L1 = "1 25544U 98067A   24001.50000000  .00016717  00000-0  30303-3 0  9993"
+ISS_L2 = "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.49309023 42596"
 EXAMPLE_SITE = GroundStation(10.0, 20.0, 0.0, "Example")
 
 
@@ -141,6 +144,22 @@ def test_tune_command(tracker):
     out = tune_command(tracker, EXAMPLE_SITE, t_unix=T_TEST)
     assert out["base_freq_hz"] == DOWNLINK_FREQUENCIES["NOAA-19"]
     assert abs(out["tuned_freq_hz"] - out["base_freq_hz"]) < 5000
+    # 单链路：模式与歧义标记都要如实给，界面据此选解调方式。
+    assert out["link_mode"] == "apt"
+    assert out["link_ambiguous"] is False
+    assert out["link_note"] == ""
+
+
+def test_tune_command_flags_multi_link_but_keeps_tuning():
+    """多链路星（ISS）仍给出可调频点，但必须说明「按第一条在调、还有别的」。"""
+    iss = SatelliteTracker("ISS (ZARYA)", ISS_L1, ISS_L2, norad=25544)
+    out = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST)
+    assert out["base_freq_hz"] == pytest.approx(145.8e6)
+    assert out["link_mode"] == "nfm"
+    assert out["link_ambiguous"] is True
+    assert "3 条公开下行" in out["link_note"]
+    assert "sstv" in out["link_note"]
+    assert len(out["link_options"]) == 3
 
 
 def test_tune_command_tle_spelling_resolves_via_catalog():

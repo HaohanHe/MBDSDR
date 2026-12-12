@@ -290,21 +290,50 @@ def auto_detect_satellite(freq_hz: float, tol_hz: float = 15e3) -> Optional[Dict
     return None
 
 
-def _resolve_downlink_hz(sat_name: str) -> Optional[float]:
-    """下行频点解析顺序：sat_links 目录（皮进配置）→ 本表兜底。
+def _resolve_downlink(sat_name: str) -> dict:
+    """解析该星的下行：优先 sat_links 目录（皮进配置），回落本表兜底。
 
-    天空视图手里的 TLE 名与两表的键拼法都不保证一致（"NOAA 19" vs
-    "NOAA-19"），sat_links.find_tuning_for 已做归一化匹配。目录查不到
-    的（如 METOP 系 L 波段 HRPT）回落到本表；都没有如实 None。
+    目录里的多链路星（ISS 话音/分组/SSTV、QO-100 窄带/宽带）不替用户挑：
+    `ambiguous=True` 时仍按第一条给出可调频率（跟踪/接收按钮不能因此变灰），
+    但把条数、候选和「按哪一条在调」写进 note，让界面能如实说明。
+
+    返回 ``{freq_hz, mode, ambiguous, options, note}``；都没有则 ``freq_hz``
+    为 None（如实缺测，不猜）。
     """
     try:
-        from ..sat_links import find_tuning_for
-        found = find_tuning_for(sat_name)
-        if found is not None:
-            return float(found["downlink"]["freq_hz"])
-    except Exception:
+        from ..sat_links import tuning_advice
+        advice = tuning_advice(sat_name)
+        if advice.get("found"):
+            link = advice["downlink"]
+            return {"freq_hz": float(link["freq_hz"]),
+                    "mode": str(link.get("mode") or ""),
+                    "ambiguous": False,
+                    "options": advice.get("downlink_options") or [],
+                    "note": ""}
+        if advice.get("ambiguous"):
+            options = advice.get("downlink_options") or []
+            first = options[0]
+            modes = " / ".join(sorted({str(o.get("mode") or "") for o in options} - {""}))
+            return {
+                "freq_hz": float(first["freq_hz"]),
+                "mode": str(first.get("mode") or ""),
+                "ambiguous": True,
+                "options": options,
+                "note": (f"该星有 {advice.get('downlink_count')} 条公开下行（{modes}）；"
+                         f"这里按第一条 {modes.split(' / ')[0]} "
+                         f"{float(first['freq_hz']) / 1e6:.3f} MHz 调谐，"
+                         "要收别的链路请先在工作台按 link_mode 选定"),
+            }
+    except Exception:  # noqa: BLE001 - 目录缺失/格式异常时回落本表
         pass
-    return DOWNLINK_FREQUENCIES.get(sat_name)
+    freq = DOWNLINK_FREQUENCIES.get(sat_name)
+    return {"freq_hz": float(freq) if freq is not None else None,
+            "mode": "", "ambiguous": False, "options": [], "note": ""}
+
+
+def _resolve_downlink_hz(sat_name: str) -> Optional[float]:
+    """下行频点（兼容旧调用方）；多链路的歧义说明见 :func:`_resolve_downlink`。"""
+    return _resolve_downlink(sat_name)["freq_hz"]
 
 
 def tune_command(tracker: SatelliteTracker, gs: GroundStation,
@@ -312,7 +341,8 @@ def tune_command(tracker: SatelliteTracker, gs: GroundStation,
     """与 rf_sky_view 联动：选中卫星 → 返回应调谐频率（含实时多普勒）。"""
     if t_unix is None:
         t_unix = _engine_unix()
-    f_down = _resolve_downlink_hz(tracker.name)
+    link = _resolve_downlink(tracker.name)
+    f_down = link["freq_hz"]
     if f_down is None:
         return {"error": f"未知卫星 {tracker.name} 的下行频率"}
     d = tracker.doppler_at(t_unix, gs, f_down)
@@ -325,4 +355,10 @@ def tune_command(tracker: SatelliteTracker, gs: GroundStation,
         "tuned_freq_hz": d["tuned_freq_hz"],
         "elevation_deg": d["elevation_deg"],
         "azimuth_deg": d["azimuth_deg"],
+        # 链路上下文：解调模式按「实际在调的这条」给，不另查一遍目录；
+        # 多链路时让人看得见「现在按哪一条、还有哪些可选」。
+        "link_mode": link["mode"],
+        "link_ambiguous": link["ambiguous"],
+        "link_options": link["options"],
+        "link_note": link["note"],
     }

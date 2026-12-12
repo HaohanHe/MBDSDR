@@ -4297,6 +4297,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             "ra": None, "dec": None, "mag": None,
             "rise": None, "set": None,
             "downlink_mhz": None, "downlink_mode": "",
+            "downlink_note": "",
             "downlink_machine": "",
             "culture": "",
         }
@@ -4310,23 +4311,31 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             info["tle_source"] = str(meta.get("tle_source") or "")
             info["tle_epoch"] = str(meta.get("tle_epoch") or "")
         # 链路目录 sat_links：下行频点/体制 + 一句话星性注记（点星即听
-        # 的文化层；目录没有的星如实缺省，不编造）。
+        # 的文化层；目录没有的星如实缺省，不编造）。多链路星不写「就是这一条」，
+        # 只列候选——卡片上写死第一条，等于替人把链路选了。
         try:
             from mbdsdr_ai import sat_links as _sat_links
-            link = _sat_links.find_tuning_for(obj.name)
+            advice = _sat_links.tuning_advice(obj.name)
         except Exception:
             _sat_links = None
-            link = None
-        if link is not None:
-            dl = link["downlink"]
+            advice = None
+        if advice is not None and advice.get("found"):
+            dl = advice["downlink"]
             info["downlink_mhz"] = float(dl["freq_hz"]) / 1e6
             info["downlink_mode"] = dl.get("mode", "")
-            info["culture"] = link["entry"].get("culture", "")
+        if advice is not None and (advice.get("found") or advice.get("ambiguous")):
+            entry = advice.get("entry") or {}
+            if not info["culture"]:
+                info["culture"] = entry.get("culture", "")
             # 机器库数据龄：界面唯一一处状态，失败也只在信息卡说一句
-            info["downlink_machine"] = _sat_links.machine_entry_text(
-                link["entry"])
+            info["downlink_machine"] = _sat_links.machine_entry_text(entry)
             # 首次用到机器库时补一次后台刷新；离线/已有新鲜缓存则不起线程
             _sat_links.ensure_machine_refresh()
+        if advice is not None and advice.get("ambiguous"):
+            info["downlink_note"] = " / ".join(
+                f"{o.get('mode')} {float(o['freq_hz']) / 1e6:.3f}"
+                for o in advice.get("downlink_options") or []
+                if isinstance(o.get("freq_hz"), (int, float)))
         # Ra/Dec: 地平 -> 当前赤道 -> J2000
         gs = self._ground_station()
         if gs is not None:
@@ -4506,15 +4515,18 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return
         name = str(res.get("satellite") or self._tune_sat_name or "")
         self._track_target_name = name
-        self._track_notice = ""
-        self._track_notice_until = 0.0
+        # 多链路星：把「现在按哪一条」写在 HUD 上，别让人以为目录里只有这一条。
+        note = str(res.get("link_note") or "")
+        self._track_notice = note
+        self._track_notice_until = (time.time() + 6.0) if note else 0.0
         self.track_toggled.emit(True, name, float(res.get("base_freq_hz", 0.0)))
 
     def _on_receive_toggled(self, checked: bool):
         if not checked:
             self.receive_toggled.emit(False)
             return
-        if self._compute_tune() is None:
+        res = self._compute_tune()
+        if res is None:
             self._receive_btn.blockSignals(True)
             self._receive_btn.setChecked(False)
             self._receive_btn.blockSignals(False)
@@ -4523,6 +4535,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._track_notice_until = time.time() + 4.0
             self.update()
             return
+        note = str(res.get("link_note") or "")
+        if note:
+            self._track_notice = note
+            self._track_notice_until = time.time() + 6.0
+            self.update()
         self.receive_toggled.emit(True)
 
     def set_receive_checked(self, on: bool) -> None:
@@ -4618,20 +4635,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return None
         if not res or "error" in res:
             return None
-        # 解调模式：优先按链路目录的体制给（apt/lrpt=宽带图像 WFM），
-        # 目录没有的星回落到频率启发式。
+        # 解调模式：按「实际在调的这条链路」给（tune_command 已把 link_mode
+        # 带回来，不在这里另查一遍目录——另查会取到第一条，和真正调的频点
+        # 可能不是同一条）。目录没有的星回落到频率启发式。
         mode = ""
-        try:
-            from mbdsdr_ai.sat_links import find_tuning_for
-            link = find_tuning_for(str(res.get("satellite")
-                                       or self._tune_sat_name or ""))
-            if link is not None:
-                mode = {"apt": "WFM", "lrpt": "WFM", "nfm": "NFM",
-                        "fm": "NFM", "packet": "NFM",
-                        "bpsk": "NFM"}.get(
-                            str(link["downlink"].get("mode", "")).lower(), "")
-        except Exception:
-            pass
+        link_mode = str(res.get("link_mode") or "").lower()
+        if link_mode:
+            mode = {"apt": "WFM", "lrpt": "WFM", "nfm": "NFM",
+                    "fm": "NFM", "packet": "NFM",
+                    "bpsk": "NFM"}.get(link_mode, "")
         if not mode:
             f_down = res.get("base_freq_hz", 0.0)
             mode = "WFM" if f_down and f_down < 200e6 else "NFM"
@@ -8420,6 +8432,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             if info.get("downlink_mode"):
                 dl += f" ({info['downlink_mode']})"
             kv.append(("Downlink", dl))
+        elif info.get("downlink_note"):
+            # 多链路星：列出候选并写明未替你选，卡片不冒充「只有一个频点」。
+            kv.append(("Downlink", f"{info['downlink_note']}（未替你选）"))
         if info.get("downlink_machine"):
             kv.append(("发射机库", str(info["downlink_machine"])))
         # TLE 可追溯（B2）：来源 + 历元（有则画，无则如实缺省不画）

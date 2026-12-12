@@ -3756,6 +3756,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sat_links.py` | 证据线/248c3a42（tuning_advice：多链路必须显式 link_mode） | 2026-12-12 11:49 | 本笔 |
 | `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（tuning_advice 用例） | 2026-12-12 11:49 | 本笔 |
 | `mbdsdr_ai/tests/test_sat_link_tools.py` | 证据线/248c3a42（MCP 面多链路 tuning 用例） | 2026-12-12 11:49 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（信息卡/HUD 多链路不写死第一条） | 2026-12-12 12:01 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（tune_command 带回链路歧义上下文） | 2026-12-12 12:01 | 本笔 |
+| `tests/test_satellite_tracker.py` | 证据线/248c3a42（多链路 tune_command 用例） | 2026-12-12 12:01 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（信息卡候选与调谐声明用例） | 2026-12-12 12:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
