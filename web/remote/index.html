@@ -104,7 +104,10 @@
     const sdr=status.sdr||{}, gnss=status.gnss||{};
     const sdrState=sdr.connected ? (sdr.stalled ? "已连接 · 数据 stalled" : "已连接") : "未连接";
     const fix=gnss.fix;
-    const gnssState=gnss.connected ? (fix ? `已连接 · fix ${fix}` : "已连接 · 无 fix") : "未连接";
+    // fix 缺失 ≠ 无 fix：只有明确 false 才写「无 fix」，否则只报在线。
+    const gnssState=!gnss.connected ? "未连接"
+      : (fix === true ? "已连接 · 已定位"
+      : (fix === false ? "已连接 · 无 fix" : "已连接"));
     const rows=[["权威端",status.authority||"—"],["SDR",sdrState,sdr.connected&&!sdr.stalled?"pill ok":"pill unknown"],["GNSS",gnssState,gnss.connected&&fix?"pill ok":"pill unknown"]];
     if(sdr.device) rows.push(["设备",sdr.device]);
     const sats=fmtSatellites(gnss.satellites);

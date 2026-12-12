@@ -144,6 +144,9 @@ def test_status_rows_omit_untrusted_gnss_readings(tmp_path):
     旧写法 ``satellites !== undefined`` 对 ``null`` 成立，会把「卫星数 null」
     写进面板；HDOP 只判 ``!== null``，0/-0.3 会被写成精度。这里直接跑
     ``renderStatus``，按真实渲染结果判，不钉源码文本。
+
+    同时钉 GNSS 状态行的措辞：``fix`` 缺失不等于「无 fix」，不得替权威端
+    断言；旧写法还会把布尔原样写成「已连接 · fix true」。
     """
     html = (_ROOT / "web" / "remote" / "index.html").read_text(encoding="utf-8")
 
@@ -165,6 +168,7 @@ const cases = [
   {gnss: {connected: true, fix: true, satellites: 3.7, hdop: 0}},
   {gnss: {connected: true, fix: false, satellites: 0, hdop: -0.3}},
   {gnss: {connected: false}},
+  {gnss: {connected: true}},
 ];
 const out = cases.map((c) => {
   status = c;
@@ -174,7 +178,7 @@ const out = cases.map((c) => {
     const row = captured.find((r) => r[0] === k);
     return row ? row[1] : null;
   };
-  return [pick("卫星数"), pick("HDOP")];
+  return [pick("卫星数"), pick("HDOP"), pick("GNSS")];
 });
 process.stdout.write(JSON.stringify(out));
 """,
@@ -185,11 +189,12 @@ process.stdout.write(JSON.stringify(out));
                           timeout=20)
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     assert json.loads(proc.stdout.decode("utf-8")) == [
-        [None, None],       # 缺测：null 不占位（旧写法会写出「null」）
-        ["9", "0.8"],       # 可信读数原样写
-        [None, None],       # 3.7 不是整数、HDOP 0 不是精度
-        ["0", None],        # 0 颗卫星合法；负 HDOP 不写
-        [None, None],       # 未连接：不带旧读数
+        [None, None, "已连接 · 已定位"],   # 缺测：null 不占位（旧写法写出「null」）
+        ["9", "0.8", "已连接 · 已定位"],   # 可信读数原样写
+        [None, None, "已连接 · 已定位"],   # 3.7 不是整数、HDOP 0 不是精度
+        ["0", None, "已连接 · 无 fix"],    # 0 颗卫星合法；明确无 fix 才这么写
+        [None, None, "未连接"],            # 未连接：不带旧读数
+        [None, None, "已连接"],            # fix 字段缺失：只报在线，不替它断言无 fix
     ]
 
 

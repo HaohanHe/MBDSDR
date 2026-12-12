@@ -3927,6 +3927,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 行更新：airmass 已收口，折射三份差异待定口径） | 2026-12-13 07:44 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 airmass 收口） | 2026-12-13 07:44 | 本笔 |
 | `tests/test_airmass_single_source.py` | 证据线/248c3a42（两入口 airmass 逐位对拍 + 口径反证） | 2026-12-13 07:44 | 本笔 |
+| `web/remote/index.html` | 证据线/248c3a42（GNSS 状态行：fix true → 已定位，缺失不替权威端断言） | 2026-12-13 07:47 | 本笔 |
+| `tests/test_remote_sky.py` | 证据线/248c3a42（renderStatus 行为用例扩到 GNSS 行） | 2026-12-13 07:47 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔远程页 GNSS 措辞修正） | 2026-12-13 07:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
