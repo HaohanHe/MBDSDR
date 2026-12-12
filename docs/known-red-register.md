@@ -725,7 +725,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest "<nodeid>" -q
   - 依据：`desktop/mode_registry.py:96` 注册了 `FM`（`_BUILTIN_MODES["FM"]`，
     频偏 75 kHz，解调函数 `mbdsdr_ai.dsp:fm_demod`）；
     `desktop/control_panel.py:159` 的 `_PANEL_MODE_ORDER` 首项就是 `FM`，
-    `:462` 按「已注册」过滤后填进模式下拉；`desktop/main_window.py:1733-1734`
+    `:462` 按「已注册」过滤后填进模式下拉；`desktop/main_window.py:2177-2185`
     的顶栏 `toolbar_mode_combo` 同一列表也含 `FM`。即 FM 是真可选的解调模式，
     `a287ef63` 只是把它从列举里漏掉，不是产品删了 FM，故修文案不改断言。
   - 改动：`desktop/help_panel.py:44` 的「（可切 …）」列表补回 `FM`。

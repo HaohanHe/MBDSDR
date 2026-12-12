@@ -71,7 +71,7 @@
 
 | # | 键 | 默认 | 范围/枚举 | 消费点（文件:符号） | 即时生效 |
 |---|---|---|---|---|---|
-| 1 | `ui_language` | zh | zh/en/ja | `desktop/main.py:117` → `l10n.install_translator(Qt)` | 否，重启（行内已标注） |
+| 1 | `ui_language` | zh | zh/en/ja | `desktop/main.py:1031` → `l10n.install_translator(Qt)` | 否，重启（行内已标注） |
 | 2 | `touch_mode` | auto | auto/on/off | `desktop/main_window.py:_set_touch_mode` → `touch_manager` | 是 |
 | 3 | `theme` | default | 5 枚举 | `desktop/main_window.py:_apply_theme` → `themes` | 是 |
 | 4 | `show_waterfall` | True | bool | `desktop/spectrum_widget.py:_PlotState.show_waterfall` → `toggle_waterfall/_draw_waterfall` | 是 |
@@ -230,7 +230,7 @@
 
 补充事实：手动切换路径的 bool 返回未校验（`desktop/main_window.py:_on_sample_rate_changed` 调 `set_sample_rate` 不判返回值）——这是 C.0 第 1 条的同频项，落地时必须一并补“返回 False 也走状态栏可见错误并回填实际档”，否则会出现“下拉停在 250k、实际仍是 1.024M”的新分叉（2026-11-06 已落地：`70429a02` — `desktop/main_window.py:10379` — `该采样率未被设备接受（保持`（基准 `70429a02`），见 C.10.1）。
 `desktop/settings_panel.py` **没有**独立采样率档位表（grep `sample_rate` 无命中），只经 `control_panel`/设置下发 → 同步面为 0，但它的文案若引用档位需跟随；`cpp/src/core/app_settings.*` **没有** sampleRate 键（grep 无命中），C++ 不持久化采样率，故 C 的旧配置迁移只在 Python 侧发生，C++ 侧按 `kDefaultSampleRateHz` 起档。
-**文案审计线口径（别撞车）**：桌面 `desktop/constants.py:37`（符号 `format_sample_rate`）已统一 `MS/s`、3 位小数（取证 `d0b585a0` — `desktop/constants.py:33` — `0.250 MS/s`，其中 `:33` 是该提交当时的历史行号；行号随重构漂，定位以符号名为准；回归锁 `ebc897fa` — `tests/test_copy_units_audit.py:28` — `0.250 MS/s`）；移动端 `d543c87d` — `mobile/lib/pages/spectrum_page.dart:389` — `toStringAsFixed(3)} MS/s`（同字面量亦在 `mobile/lib/widgets/device_info_card.dart:104`）。新增 250k 时**必须显示 `0.250 MS/s`，不得写 `250 kHz`**；`docs/copy-audit.md` 的 U-03 已是这条口径，文档里不要另立单位。
+**文案审计线口径（别撞车）**：桌面 `desktop/constants.py:37`（符号 `format_sample_rate`）已统一 `MS/s`、3 位小数（取证 `d0b585a0` — `desktop/constants.py:33` — `0.250 MS/s`，其中 `:33` 是该提交当时的历史行号；行号随重构漂，定位以符号名为准；回归锁 `ebc897fa` — `tests/test_copy_units_audit.py:28` — `0.250 MS/s`）；移动端 `d543c87d` — `mobile/lib/pages/spectrum_page.dart:429` — `toStringAsFixed(3)} MS/s`（同字面量亦在 `mobile/lib/widgets/device_info_card.dart:116`）。新增 250k 时**必须显示 `0.250 MS/s`，不得写 `250 kHz`**；`docs/copy-audit.md` 的 U-03 已是这条口径，文档里不要另立单位。
 
 **`device_panel` 采样率输入为什么保留 Hz（取舍记账）**：该输入框是**下发给后端**的原始量，后端接口与 `.cf32` 帧格式都以 Hz 计；若把它改成 `MS/s` 输入框，`2048000` 这类整数会被 3 位小数截断，而采样率在调谐/抽取链路上是要精确到 Hz 的参数。折中：**输入保持 Hz，旁边给等价值**——`desktop/device_panel.py:_update_sr_equiv`，输入 `2048000` 显示 `= 2.048 MS/s`，空/非数字/非正显示 `—`；等价值只走 `format_sample_rate`（与状态栏/内核同一读数口径），**不改写输入框、不进连接载荷**。回归：`tests/test_settings_semantics.py::TestE2bSampleRateHzInputWithMsPerSEquiv`。
 
@@ -418,7 +418,7 @@ constexpr double kCandidateRatesHz[] = {
 | 2,880,000 | True | 2,880,000 | 2,880,000 | 一致 |
 | 3,200,000 | True | 3,200,000 | 3,200,000 | 一致（内核档） |
 
-结论：12 档里 **11 档请求=回读=硬件实收**，1 档（2.800M，非任何一端可见档）被吸附到 2.880M，改后回读如实报 2.880M 并由界面提示「请求 2.800 MS/s → 实际 2.880 MS/s」。改前该档回读是 2.800M，属"静默接受后 DSP 按别的率跑"的 Python 侧实例——本轮已修（取证 `70429a02` — `desktop/main_window.py:10379` — `该采样率未被设备接受（保持`（基准 `70429a02`）；测试同断言 `70429a02`（`tests/test_sample_rate_options.py:222`，`未被设备接受`））。
+结论：12 档里 **11 档请求=回读=硬件实收**，1 档（2.800M，非任何一端可见档）被吸附到 2.880M，改后回读如实报 2.880M 并由界面提示「请求 2.800 MS/s → 实际 2.880 MS/s」。改前该档回读是 2.800M，属"静默接受后 DSP 按别的率跑"的 Python 侧实例——本轮已修（取证 `70429a02` — `desktop/main_window.py:10379` — `该采样率未被设备接受（保持`（基准 `70429a02`）；测试同断言 `70429a02`（`tests/test_sample_rate_options.py:257`，`未被设备接受`））。
 
 **新增测试**（`tests/test_sample_rate_options.py`，共 12 条）：11 档逐档回读一致 + 硬件侧一致；档外 2.800M 回读=2.880M；未连接返回 `False`；主窗口槽逐档下发后 `_record_sr`/持久化均为生效值；后端拒绝时 `_record_sr` 不变、下拉回填、状态栏含「未被设备接受」、**不写配置**。实测 `12 passed`（8.77s）。
 
@@ -433,7 +433,7 @@ constexpr double kCandidateRatesHz[] = {
 | `mobile/lib/services/control_hub_client.dart` | 移动 | **新增** `fetchCapabilities()`（现有只有 `fetchStatus`/`fetchPocsagMessages`/`fetchM17Calls`/`fetchVorRadial`，无 capabilities 请求），解析 `sample_rate_options_hz` / `sample_rate_options_status`，缺省 `unknown` | 待移动端实现（C.12） |
 | `mobile/lib/services/radio_controller.dart:233/323/819` | 移动 | `_sampleRateOptionsHz`（`:233` 声明、`:323` getter、`:819` 读取，**当前全文件无赋值**）→ 在 capabilities 成功回调里赋值；`setSampleRateHz` 校验并抛明确错误 | 待移动端实现（C.12） |
 | `mobile/lib/pages/spectrum_page.dart:762-770` | 移动 | 下拉项由 `sampleRateOptionsHz` 生成；未知则禁用并显示「未知」（现状已是这样，缺的是上游赋值） | 待移动端实现（C.12） |
-| `mobile/lib/widgets/device_info_card.dart:104` | 移动 | 文案不改（仍是实际值），仅注释来源 | 待移动端实现（C.12） |
+| `mobile/lib/widgets/device_info_card.dart:116` | 移动 | 文案不改（仍是实际值），仅注释来源 | 待移动端实现（C.12） |
 | `mobile/lib/app/tokens.dart:216-227` | 移动 | 删除 `AppTokens.sampleRatesHz`（已 `@Deprecated`、无人读取） | 待移动端实现（C.12） |
 
 影响端：桌面（新增字段，纯加性）、移动（解析+下拉+校验）、rtl_tcp 直连路径（协议无能力查询 → 只能是 unknown，不得造假档位）。

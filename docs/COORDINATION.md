@@ -3894,6 +3894,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/packaging.md` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
 | `docs/performance-baseline.md` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:19 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/settings-inventory.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/design-basis.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
