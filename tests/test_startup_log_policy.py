@@ -122,6 +122,22 @@ def test_rotation_failure_degrades_to_append(tmp_path, monkeypatch):
     assert not (tmp_path / "mbdsdr_startup.log.1").exists()
 
 
+def test_open_log_append_is_line_buffered(tmp_path):
+    """行缓冲：写完一行**不 close、不 flush**，内容就已在盘上。
+
+    打包版 stderr 整个生命周期都指向这个句柄；块缓冲会把最后一段 traceback
+    留在内存里，进程被硬杀就再也取不出来。
+    """
+    log = tmp_path / "mbdsdr_startup.log"
+    fh = sp.open_log_append(str(log))
+    try:
+        assert fh.line_buffering is True
+        fh.write("第一行\n")
+        assert "第一行" in log.read_text(encoding="utf-8")
+    finally:
+        fh.close()
+
+
 def test_all_unwritable_uses_memory_buffer(monkeypatch, tmp_path):
     """全部落点不可写 → 返回空串，内容进内存缓冲，并给出固定说明。"""
     monkeypatch.delenv("MBDSDR_STARTUP_LOG", raising=False)

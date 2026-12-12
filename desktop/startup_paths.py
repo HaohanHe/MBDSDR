@@ -100,6 +100,16 @@ def rotate_log_if_needed(path: str, max_bytes: int = LOG_MAX_BYTES) -> bool:
     return True
 
 
+def open_log_append(path: str):
+    """以**行缓冲**追加打开日志文件（调用方负责关闭）。
+
+    行缓冲是关键：日志一行一条，换行即落盘；打包版 stderr 直接指向这个句柄，
+    进程被硬杀时最多丢最后半行，不会把整段 traceback 留在缓冲区里——
+    I4 记的「崩溃前 flush」缺的正是这一点（不做解释器被杀也能保全的承诺）。
+    """
+    return open(path, "a", encoding="utf-8", errors="replace", buffering=1)
+
+
 def append_startup_log(text: str) -> str:
     """写一行启动日志；无持久落点时进内存缓冲并返回空字符串。"""
     global _LAST_LOG_PATH
@@ -110,7 +120,7 @@ def append_startup_log(text: str) -> str:
         return ""
     try:
         rotate_log_if_needed(path)
-        with open(path, "a", encoding="utf-8", errors="replace") as f:
+        with open_log_append(path) as f:
             f.write(line + "\n")
         _LAST_LOG_PATH = path
         return path

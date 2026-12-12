@@ -14,7 +14,7 @@
    `numpy/__init__.py` 里的 `__import__(__package__ + ".fft")` 动态导入，静态分析
    同样看不见。**是 spec 的模块收集方式漏了文件，不是本机 scipy 残缺，也不是
    用户解压不全。**
-2. 修法已落地（`50aa1db0` — `desktop/main.py:80` — `scipy._external.array_api_compat.numpy.fft`（基准 `50aa1db0`），同一提交同改 `desktop/MBDSDR.spec`）：[MBDSDR.spec](../../desktop/MBDSDR.spec) 增加按文件系统遍历
+2. 修法已落地（`50aa1db0` — `desktop/main.py:81` — `scipy._external.array_api_compat.numpy.fft`（基准 `50aa1db0`），同一提交同改 `desktop/MBDSDR.spec`）：[MBDSDR.spec](../../desktop/MBDSDR.spec) 增加按文件系统遍历
    `scipy/_external` 的 `_collect_namespace_submodules()`；新构建
    `Analysis-00.toc` 里 `scipy._external.*` 共 **88 条**，`...numpy.fft` 在列。复跑：`python scripts/release_check.py`（build 步重生成 `Analysis-00.toc` 并核对子树）。
 3. 同时发现第二处同类缺陷：`mbdsdr_ai/astronomy/__init__.py` 用
@@ -200,7 +200,7 @@ DLL load failed while importing QtWidgets: 找不到指定的模块。
 ```
 
 （早期版本只检查「platforms 目录里有任意一个平台插件」，qoffscreen 还在时会误放行，
-Qt 随后自己 abort 成英文弹窗；已改为按实际请求平台精确匹配后复测通过（`50aa1db0` — `desktop/main.py:638` — `缺少 Qt 平台插件 platforms/`，基准 `50aa1db0`）。）
+Qt 随后自己 abort 成英文弹窗；已改为按实际请求平台精确匹配后复测通过（`50aa1db0` — `desktop/main.py:639` — `缺少 Qt 平台插件 platforms/`，基准 `50aa1db0`）。）
 
 ## 5. 四条现实约束（实际 vs 期望）
 
@@ -402,7 +402,7 @@ overlap 的 windows 两格这次正好**压在上限**（13 ≤ 13、7 ≤ 7）�
 --work-dir d:\mbdsdr\.tmp\wf2-work --diag-dist-dir d:\mbdsdr\.tmp\wf2-diag-dist
 --diag-work-dir d:\mbdsdr\.tmp\wf2-diag-work`。
 
-**子树回归已修复**：`c72896c4` — `desktop/main.py:280` — `_startup_dependency_problems`（基准 `c72896c4`）
+**子树回归已修复**：`c72896c4` — `desktop/main.py:281` — `_startup_dependency_problems`（基准 `c72896c4`）
 （`git show --name-only c72896c4` 命中 `desktop/main.py` 与 `scripts/release_check.py`；
 `git log -S _startup_dependency_problems -- desktop/main.py` 只命中该提交）。修法是把
 缺件判定改成启动期逐项必需依赖探针，不再依赖「`from main_window import MainWindow`
@@ -618,7 +618,7 @@ SHA256，再**真跑一次** `python scripts/ui_narrow_breakdown.py --json`（�
    `C:\Users\<user>\...` 下，日志会写在该安装根内。这是裁定顺序本身的结果，
    不再回落到 `%APPDATA%`/`%LOCALAPPDATA%`；如要连安装根在用户目录也拒绝，
    需另行裁定（会导致部分用户完全没有持久日志）。
-4. ACL 级只读（非 Program Files）不再靠启动期同步判断（`c295423e` — `desktop/startup_paths.py:141` — `probe_dir_writable_async`）：已改为后台线程试写 +
+4. ACL 级只读（非 Program Files）不再靠启动期同步判断（`c295423e` — `desktop/startup_paths.py:151` — `probe_dir_writable_async`）：已改为后台线程试写 +
    状态栏/日志回报（§5.1）。主线程不等待，因此不会出现「启动不报、写盘才炸」，
    但状态栏提示可能晚于窗口出现几秒。
 5. C++ 线直接双击 `mbdsdr.exe` 时，缺 `librtlsdr.dll` 仍由 Windows 加载器先拦成

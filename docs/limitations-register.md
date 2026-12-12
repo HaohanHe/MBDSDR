@@ -501,7 +501,7 @@ python -c "from mbdsdr_ai.core.mcp_server import MCPToolSet; print(len(MCPToolSe
 | --- | --- | --- | --- | --- |
 | 关闭窗口（空闲 / 录音中 / 回放解码中 / 设备已拔出 / 发射中） | **低** | 5/5 路径退出码 0、无残留线程；录音空文件按 S7 删除，状态栏无报错 | 无需修 | 正常使用；收尾时等状态栏提示消失再关机 |
 | 文件菜单「退出」 | **低** | `exit_action.triggered.connect(self.close)`，与关窗同一 `closeEvent` 路径 | 无需修 | 等同关窗 |
-| 控制台 Ctrl+C（仅 `python desktop/main.py` 开发场景；pythonw/打包版无控制台） | **中，已降为低** | 修前：中断被 PySide 吞，可能吃掉退出回调 → 事件循环不退出（卡住）；修后（`10efa40c`）：2/2 退出码 0、无残留线程、override 报错 0 条〔证：`10efa40c` — `desktop/main.py:789` — `def _install_sigint_graceful_quit(app):`（基准 `10efa40c`）〕 | **已修**（`desktop/main.py::_install_sigint_graceful_quit`） | 用户侧遇不到；开发时按一次 Ctrl+C 即优雅退出 |
+| 控制台 Ctrl+C（仅 `python desktop/main.py` 开发场景；pythonw/打包版无控制台） | **中，已降为低** | 修前：中断被 PySide 吞，可能吃掉退出回调 → 事件循环不退出（卡住）；修后（`10efa40c`）：2/2 退出码 0、无残留线程、override 报错 0 条〔证：`10efa40c` — `desktop/main.py:790` — `def _install_sigint_graceful_quit(app):`（基准 `10efa40c`）〕 | **已修**（`desktop/main.py::_install_sigint_graceful_quit`） | 用户侧遇不到；开发时按一次 Ctrl+C 即优雅退出 |
 | 任务管理器结束进程 / CI 看门狗强杀 | **中（不可修）** | 20 次强退：**11 次 `0xC0000005`（`shiboken6.abi3.dll+0x2fe08`）**，9 次正常（55%，CI 34–74%）；裸 `QWidget` 8/8 不崩；无 PDB，无法定位到函数 | **不能修**：Windows `ExitProcess` 期间 PySide/shiboken 活对象收尾竞态 | 尽量用关窗/菜单退出；强杀出现 0xC0000005 属已知家族，**不代表数据损坏或新回归** |
 | 断电 / 蓝屏 / 系统崩溃 | 不可评估 | 无数据 | 无法修 | 不属于本项 |
 

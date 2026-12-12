@@ -29,6 +29,7 @@ from startup_paths import (  # noqa: E402  (先修 sys.path 再导入同目录�
     persistent_log_note as _persistent_log_note,
     probe_dir_writable_async,
     program_dir as _program_dir,
+    open_log_append as _open_log_append,
     runtime_dll_report,
     rotate_log_if_needed as _rotate_log_if_needed,
     startup_log_path as _startup_log_path,
@@ -663,7 +664,7 @@ def _ensure_stdio_for_pythonw():
                 # 上一代日志超限先滚成 .1：打包版 stderr 在整个进程生命周期里
                 # 都指向这个文件，只在打开前滚一次，会话内的增长由下次启动兜住。
                 _rotate_log_if_needed(path)
-                return open(path, "a", encoding="utf-8", errors="replace")
+                return _open_log_append(path)
             except OSError:
                 pass
         # 日志落点都不可用 → 黑洞兜底
