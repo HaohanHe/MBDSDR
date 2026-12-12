@@ -189,31 +189,32 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   }
 
   /// 观测条件一行文本；还没取过且没失败时返回 null（不闪未知）。
+  ///
+  /// 取失败且**从没成功过**时也返回 null：那几项不是「测了但未知」，而是
+  /// 「根本没取到」——写成「云量 未知」等于把没取到冒充成一次缺测。
   String? _conditionsLine(AppLocalizations l10n) {
     final Map<String, dynamic>? data = _conditions;
-    if (data == null && !_conditionsFailed) return null;
+    if (data == null) return null;
     String cloud = '${l10n.remoteSkyCloud} ${l10n.settingsGatewayUnknown}';
     String sun = '—';
     String index = l10n.settingsGatewayUnknown;
-    if (data != null) {
-      final Object? weather = data['weather'];
-      if (weather is Map &&
-          weather['known'] == true &&
-          weather['cloud_cover_pct'] is num) {
-        cloud = l10n.settingsGatewayWeatherCloud(
-          (weather['cloud_cover_pct'] as num).toStringAsFixed(0),
-        );
-      }
-      final Object? sunBlock = data['sun'];
-      if (sunBlock is Map && sunBlock['alt_deg'] is num) {
-        sun = '${(sunBlock['alt_deg'] as num).toStringAsFixed(1)}°';
-      }
-      final Object? tonight = data['tonight'];
-      if (tonight is Map && tonight['index'] is Map) {
-        final Map<dynamic, dynamic> block = tonight['index'] as Map;
-        if (block['known'] == true && block['score'] is num) {
-          index = '${block['score']}';
-        }
+    final Object? weather = data['weather'];
+    if (weather is Map &&
+        weather['known'] == true &&
+        weather['cloud_cover_pct'] is num) {
+      cloud = l10n.settingsGatewayWeatherCloud(
+        (weather['cloud_cover_pct'] as num).toStringAsFixed(0),
+      );
+    }
+    final Object? sunBlock = data['sun'];
+    if (sunBlock is Map && sunBlock['alt_deg'] is num) {
+      sun = '${(sunBlock['alt_deg'] as num).toStringAsFixed(1)}°';
+    }
+    final Object? tonight = data['tonight'];
+    if (tonight is Map && tonight['index'] is Map) {
+      final Map<dynamic, dynamic> block = tonight['index'] as Map;
+      if (block['known'] == true && block['score'] is num) {
+        index = '${block['score']}';
       }
     }
     return '${l10n.remoteSkyConditions}: $cloud · '
@@ -400,7 +401,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final Map<String, dynamic>? data = _passes;
     if (data == null && !_passesFailed) return null;
     final String basePrefix = l10n.remoteSkyNextPass;
-    if (data == null) return '$basePrefix: ${l10n.remoteSkyPassesUnknown}';
+    if (data == null) {
+      // 一次都没取到：说「未取到」并说明会自动重试，不写「无过境数据」——
+      // 那句话读起来像「未来没有过境」，与失败是两回事。
+      return '$basePrefix: ${l10n.remoteSkyPassesNotFetched}';
+    }
     final Object? rawList = data['passes'];
     if (rawList is! List || rawList.isEmpty) {
       return '$basePrefix: ${l10n.remoteSkyNoPasses}';
@@ -559,6 +564,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                       alignment: Alignment.centerLeft,
                       child: Text(
                         l10n.remoteSkyPassesOffline(_hms(_lastPassesOkLocal)),
+                        style: const TextStyle(color: AppTokens.warning),
+                      ),
+                    ),
+                  ),
+                if (_conditionsFailed && _conditions == null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.remoteSkyConditionsNotFetched,
                         style: const TextStyle(color: AppTokens.warning),
                       ),
                     ),

@@ -20,6 +20,7 @@
   "remoteSkyOfflineStale": "Offline · last result {time}",
   "remoteSkyPassesOffline": "Passes offline · last result {time}",
   "remoteSkyConditionsOffline": "Conditions offline · last result {time}",
+  "remoteSkyConditionsNotFetched": "Conditions offline: nothing fetched yet (not cloud-unknown)",
   "remoteSkyPassAlertTitle": "Pass reminder",
   "remoteSkyPassDownlink": "DL {mhz} MHz",
   "remoteSkyPassAlertBody": "{name} passes in {minutes} min",
@@ -37,7 +38,7 @@
   "remoteSkyPassMinutes": "in {minutes} min",
   "remoteSkyPassMaxAlt": "max {alt}°",
   "remoteSkyNoPasses": "No pass in the next 24 h",
-  "remoteSkyPassesUnknown": "Pass data unavailable",
+  "remoteSkyPassesNotFetched": "not fetched (passes offline, auto-retry later)",
   "remoteSkyPassesAllEnded": "All listed passes have ended (waiting for refresh)",
 
   "statusConnected": "rtl_tcp connected",

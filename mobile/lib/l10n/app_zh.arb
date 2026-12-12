@@ -41,6 +41,7 @@
       }
     }
   },
+  "remoteSkyConditionsNotFetched": "观测条件未联网：还没取到（不是云量未知）",
   "remoteSkyPassAlertTitle": "过境提醒",
   "remoteSkyPassDownlink": "下行 {mhz} MHz",
   "remoteSkyPassAlertScheduled": "过境提醒已预约 {time}",
@@ -96,7 +97,7 @@
     }
   },
   "remoteSkyNoPasses": "未来 24 小时无过境",
-  "remoteSkyPassesUnknown": "无过境数据",
+  "remoteSkyPassesNotFetched": "未取到（过境未联网，稍后自动重试）",
   "remoteSkyPassesAllEnded": "列出的过境都已结束（等刷新）",
 
   "statusConnected": "rtl_tcp 已连接",

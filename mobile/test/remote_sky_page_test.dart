@@ -281,7 +281,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('panorama failure degrades to unknown without hiding the sky',
+  testWidgets('panorama failure says not fetched instead of claiming unknown',
       (tester) async {
     final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
@@ -292,8 +292,10 @@ void main() {
     await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
     await tester.pumpAndSettle();
     expect(find.text('ISS'), findsOneWidget);
+    // 从没取到过：如实说未联网、自动重试；不能把「没取到」写成「云量 未知」。
+    expect(find.text('观测条件未联网：还没取到（不是云量未知）'), findsOneWidget);
     expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
-        findsOneWidget);
+        findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -349,7 +351,9 @@ void main() {
         _FakeClient(_sky, passesError: const FormatException('no tle'));
     await tester.pumpWidget(_wrap(RemoteSkyPage(client: failed), settings, failed));
     await tester.pumpAndSettle();
-    expect(find.text('下一过境: 无过境数据'), findsOneWidget);
+    // 失败 ≠ 没有过境：说未取到并说明会自动重试，不写「无过境数据」。
+    expect(find.text('下一过境: 未取到（过境未联网，稍后自动重试）'), findsOneWidget);
+    expect(find.text('下一过境: 无过境数据'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

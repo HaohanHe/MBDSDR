@@ -20,6 +20,7 @@
   "remoteSkyOfflineStale": "オフライン · 前回の結果 {time}",
   "remoteSkyPassesOffline": "パス オフライン · 前回の結果 {time}",
   "remoteSkyConditionsOffline": "観測条件オフライン · 前回の結果 {time}",
+  "remoteSkyConditionsNotFetched": "観測条件オフライン：まだ取得できていません（雲量不明ではありません）",
   "remoteSkyPassAlertTitle": "パスのリマインダー",
   "remoteSkyPassDownlink": "ダウンリンク {mhz} MHz",
   "remoteSkyPassAlertBody": "{name} は {minutes} 分後にパスします",
@@ -37,7 +38,7 @@
   "remoteSkyPassMinutes": "{minutes} 分後",
   "remoteSkyPassMaxAlt": "最大 {alt}°",
   "remoteSkyNoPasses": "今後 24 時間にパスなし",
-  "remoteSkyPassesUnknown": "パスデータなし",
+  "remoteSkyPassesNotFetched": "取得できず（パスはオフライン・後で自動再試行）",
   "remoteSkyPassesAllEnded": "表示されたパスはすべて終了（更新待ち）",
 
   "statusConnected": "rtl_tcp 接続済み",
