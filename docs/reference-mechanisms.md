@@ -64,7 +64,7 @@
 | P12 | 书签多层堆放 | `desktop/spectrum_widget.py:1099-1147` 3 行 + 放不下只留虚线旗 | `gqrx/src/qtgui/plotter.cpp:2014-2031`（`tagEnd[level]` 逐层试放，找不到层则跳过） | **不抄**（我们已是同一 shelf-packing 思路） | 低 | 无 |
 | P13 | VFO 带内 SNR | `desktop/spectrum_widget.py:1875` `compute_snr_db()`；`test_hold_snr.py` | `sdrpp/core/src/gui/widgets/waterfall.cpp:558-585`（带内 max、带外均值、SNR=max−avg） | **不抄**（已实现，且带外强峰反向用例已覆盖） | 低 | 无 |
 | P14 | VFO 拖拽与 snap | `desktop/spectrum_widget.py:2066-2072`（中心对齐 snap 网格） | `sdrpp/core/src/gui/widgets/waterfall.cpp:465-476`（拖动后 `round(off/snap)*snap`） | **不抄**（语义一致） | 低 | 无 |
-| P15 | 频段彩带边界线 | `desktop/spectrum_widget.py` 当前只填半透明色块 | `sdrpp/core/src/gui/widgets/waterfall.cpp:633-702`（仅当起点/终点可见时画竖边线，见 `:692-695`） | 加左右 1px 分隔线，可提升相邻同色频段的可读性 | 低 | 视觉噪音；需要在线宽 1px 下验证 |
+| P15 | 频段彩带边界线 | **已落地**：`2d51c823` — `desktop/spectrum_widget.py:2133` — `def _draw_band_edges`。调用点在 overlay 遍（`:2079`），纯判据 `_band_edges_visible`（`:2110`）只在边界真落在视口内的一侧画 1px 竖线、两侧相距 <3 px 时不画，透明度常量 `_BAND_EDGE_ALPHA = 120`（`:2106`）/悬停选中 180；线条画在各自频段内侧半像素处，共享边界时是相邻两列 | `sdrpp/core/src/gui/widgets/waterfall.cpp:633-702`（`startVis/endVis` 判据见 `:692-695`、宽度门槛 `width >= 1.0`） | 判据照参考（被视口裁掉的一侧不画）；**多一处「画在谱迹之上」**——垫在谱迹渐变填充下时有数据实测几乎看不见，那时只对空谱面有效 | 低 | 1px 线会在那一列压过谱迹；有数据/无数据两种离屏画面已目验，真窗口高 DPI 未目验 |
 
 ## 4. 交互 / 配置 / 可观察性
 
@@ -136,7 +136,7 @@
 
 > 次批候选（2026-12-12 复核后重排；S11 对话导览与 P11 多频段气泡已分别在 §2/§3 记为落地，不再列为候选）：
 > **S4 消光/airmass 口径**（同一物理量两处近似：渲染链 `k/sin(alt)`＝平面平行大气的 `sec z`，`atmosphere.py`/`astronomy.py` 是 Kasten-Young；**统一前要先定口径**——`extinction_delta_mag(30°) = 2k` 已被 `tests/test_astronomy.py` 钉住，换成 KY 会改动这个定律，而低仰角差异（5° 约 0.23 等）会被 3.5 等截断部分吸收）、
-> S6 标签淡入淡出 + 重叠面积阈值、P6 衰减 hold、P15 频段彩带左右边界线、S5 绘制折射开关。前三条要新增用例与观感验收，后两条属视觉打磨。
+> S6 标签 150 ms 淡入淡出（重叠面积阈值按 §2 的 S6 行实测无收益，不做）、P6 衰减 hold、S5 绘制折射开关。S6(b) 要按标签身份缓存 alpha（与 33 ms tick 同源），P6 与现有 hold 语义重复、需在 UI 上区分「永久 / 衰减」。P15 频段彩带边界线见 §3 的 P15 行（含四元组），不再列入候选。
 > 另记：`atmosphere.airmass` 与 `astronomy.compute_airmass` 是同一 Kasten-Young 公式的两份实现（地平线以下分别返回 0 与 99，语义不同、都有人依赖），属待收口的重复数学源，不在本轮。
 
 ## 7. 未验证项与盲区
