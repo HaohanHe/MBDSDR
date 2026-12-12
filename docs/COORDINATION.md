@@ -3774,6 +3774,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（下层护栏：禁止业务代码直接取 downlinks[0]（含反证）） | 2026-12-12 12:39 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/LinkModeHint.kt` | 证据线/248c3a42（补 fm/packet/bpsk/cw/raw 五种目录真实模式） | 2026-12-12 12:51 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/LinkModeHintTest.kt` | 证据线/248c3a42（目录模式全覆盖用例） | 2026-12-12 12:51 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（解调映射三级判据：声明 demod 优先，其次模式名，最后频率启发式） | 2026-12-12 12:52 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（tune_command 增 link_demod（目录声明调制原样带出）） | 2026-12-12 12:52 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（解调跟随目录（usb/cw/fm/声明优先）用例） | 2026-12-12 12:52 | 本笔 |
+| `tests/test_satellite_tracker.py` | 证据线/248c3a42（link_demod 与候选 demod 用例） | 2026-12-12 12:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

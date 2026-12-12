@@ -297,8 +297,10 @@ def _resolve_downlink(sat_name: str) -> dict:
     `ambiguous=True` 时仍按第一条给出可调频率（跟踪/接收按钮不能因此变灰），
     但把条数、候选和「按哪一条在调」写进 note，让界面能如实说明。
 
-    返回 ``{freq_hz, mode, ambiguous, options, note}``；都没有则 ``freq_hz``
-    为 None（如实缺测，不猜）。
+    返回 ``{freq_hz, mode, demod, ambiguous, options, note}``；都没有则
+    ``freq_hz`` 为 None（如实缺测，不猜）。``demod`` 是目录里**声明**的调制
+    （目前只有 SSTV 链路写了 ``demod: fm``），空串表示目录没声明——调用方
+    据此决定「按声明解调」还是「按模式名映射」，不自己另编一张表。
     """
     try:
         from ..sat_links import tuning_advice
@@ -307,6 +309,7 @@ def _resolve_downlink(sat_name: str) -> dict:
             link = advice["downlink"]
             return {"freq_hz": float(link["freq_hz"]),
                     "mode": str(link.get("mode") or ""),
+                    "demod": str(link.get("demod") or ""),
                     "ambiguous": False,
                     "options": advice.get("downlink_options") or [],
                     "note": ""}
@@ -317,6 +320,7 @@ def _resolve_downlink(sat_name: str) -> dict:
             return {
                 "freq_hz": float(first["freq_hz"]),
                 "mode": str(first.get("mode") or ""),
+                "demod": str(first.get("demod") or ""),
                 "ambiguous": True,
                 "options": options,
                 "note": (f"该星有 {advice.get('downlink_count')} 条公开下行（{modes}）；"
@@ -328,7 +332,7 @@ def _resolve_downlink(sat_name: str) -> dict:
         pass
     freq = DOWNLINK_FREQUENCIES.get(sat_name)
     return {"freq_hz": float(freq) if freq is not None else None,
-            "mode": "", "ambiguous": False, "options": [], "note": ""}
+            "mode": "", "demod": "", "ambiguous": False, "options": [], "note": ""}
 
 
 def _resolve_downlink_hz(sat_name: str) -> Optional[float]:
@@ -358,6 +362,7 @@ def tune_command(tracker: SatelliteTracker, gs: GroundStation,
         # 链路上下文：解调模式按「实际在调的这条」给，不另查一遍目录；
         # 多链路时让人看得见「现在按哪一条、还有哪些可选」。
         "link_mode": link["mode"],
+        "link_demod": link["demod"],
         "link_ambiguous": link["ambiguous"],
         "link_options": link["options"],
         "link_note": link["note"],

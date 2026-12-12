@@ -115,6 +115,46 @@ class TestSatLinkActionContext:
         assert sstv["freq_hz"] == pytest.approx(145.8e6)
 
 
+class TestDemodFollowsCatalog:
+    """解调模式要读目录里写清楚的事，不许退化成频率启发式。
+
+    旧表漏了 usb/cw，QO-100 窄带（目录 usb）与 JINGAN（目录 cw）都按
+    「频率 <200 MHz → WFM，否则 NFM」判成 NFM，等于把写清楚的事猜错。
+    """
+
+    def test_ssb_link_tunes_as_usb_not_nfm(self):
+        view = _make_view_with("QO-100")
+        res = view._compute_tune()
+        assert res is not None
+        assert res["base_freq_hz"] == pytest.approx(10.4895e9)
+        assert res["mode"] == "USB"
+
+    def test_cw_link_tunes_as_cw(self):
+        view = _make_view_with("JINGAN DREAM STAR")
+        res = view._compute_tune()
+        assert res is not None
+        assert res["mode"] == "CW"
+
+    def test_fm_repeater_tunes_as_nfm(self):
+        view = _make_view_with("SO-50 (SAUDISAT 1C)")
+        assert view._compute_tune()["mode"] == "NFM"
+
+    def test_declared_demod_wins_over_mode_name(self, monkeypatch):
+        """目录声明了 demod 时以声明为准（这是第一手事实，模式名只是标签）。"""
+        from mbdsdr_ai.satellite import tracker as TR
+        real = TR.tune_command
+
+        def _fake(tracker, gs, t_unix=None):
+            base = real(tracker, gs, t_unix)
+            base["link_mode"] = "usb"      # 模式名说是 SSB
+            base["link_demod"] = "fm"      # 目录声明是 FM —— 该按 FM 收
+            return base
+
+        monkeypatch.setattr(TR, "tune_command", _fake)
+        view = _make_view_with("NOAA 19")
+        assert view._compute_tune()["mode"] == "NFM"
+
+
 class TestSatLinkTune:
     def test_tune_computes_with_catalog_freq(self):
         view = _make_view_with("NOAA 19")

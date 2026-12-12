@@ -146,8 +146,24 @@ def test_tune_command(tracker):
     assert abs(out["tuned_freq_hz"] - out["base_freq_hz"]) < 5000
     # 单链路：模式与歧义标记都要如实给，界面据此选解调方式。
     assert out["link_mode"] == "apt"
+    # 目录没给 apt 声明调制：原样空串，界面按模式名映射，不在这里编。
+    assert out["link_demod"] == ""
     assert out["link_ambiguous"] is False
     assert out["link_note"] == ""
+
+
+def test_tune_command_carries_declared_demod():
+    """目录里写了 `demod` 的链路要原样带出来（SSTV 链路写的是 fm）。
+
+    界面上一轮的解调映射只认模式名，`sstv` 不含调制信息，只能掉进频率
+    启发式；把声明带出来，解调才有第一手依据。
+    """
+    iss = SatelliteTracker("ISS (ZARYA)", ISS_L1, ISS_L2, norad=25544)
+    out = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST)
+    demods = {o["mode"]: o.get("demod") for o in out["link_options"]}
+    assert demods["sstv"] == "fm"
+    # 第一条（nfm）没声明，就是空串——不替它补一个。
+    assert out["link_demod"] == ""
 
 
 def test_tune_command_flags_multi_link_but_keeps_tuning():

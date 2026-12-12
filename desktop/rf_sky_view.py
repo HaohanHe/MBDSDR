@@ -4633,12 +4633,20 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 解调模式：按「实际在调的这条链路」给（tune_command 已把 link_mode
         # 带回来，不在这里另查一遍目录——另查会取到第一条，和真正调的频点
         # 可能不是同一条）。目录没有的星回落到频率启发式。
+        #
+        # 三级判据，越靠前越有依据：
+        #   ① 目录**声明**的 `demod`（SSTV 链路写的就是 fm，别按模式名去猜）；
+        #   ② 模式名 → 解调（覆盖 sat_links.json 里全部下行模式，含 usb/cw/
+        #      bpsk/raw——旧表漏了它们，QO-100 窄带被频率启发式判成 NFM、
+        #      CW 星被判成 NFM，是把目录里写清楚的事又猜错一遍）；
+        #   ③ 只有目录外/老回执才用频率启发式。
         mode = ""
         link_mode = str(res.get("link_mode") or "").lower()
-        if link_mode:
-            mode = {"apt": "WFM", "lrpt": "WFM", "nfm": "NFM",
-                    "fm": "NFM", "packet": "NFM",
-                    "bpsk": "NFM"}.get(link_mode, "")
+        link_demod = str(res.get("link_demod") or "").lower()
+        if link_demod in _LINK_DEMOD_TO_PANEL:
+            mode = _LINK_DEMOD_TO_PANEL[link_demod]
+        elif link_mode in _LINK_MODE_TO_PANEL:
+            mode = _LINK_MODE_TO_PANEL[link_mode]
         if not mode:
             f_down = res.get("base_freq_hz", 0.0)
             mode = "WFM" if f_down and f_down < 200e6 else "NFM"
@@ -11825,3 +11833,39 @@ def _catalog_freq_mhz(name: str, fallback: Optional[float]) -> Optional[float]:
     if advice.get("ambiguous"):
         return None
     return fallback
+
+
+# ---------------------------------------------------------------------------
+# 链路调制 → 面板解调（同样放文件末尾，理由同上：别让被引用行号整体前移）
+# ---------------------------------------------------------------------------
+# ① 目录里**声明**的调制（目前只有 SSTV 链路的 `demod: fm`）。有声明就用声明，
+#    不拿模式名二次猜——「sstv」本身不含调制信息，猜 FM 还是 SSB 都会错一半。
+_LINK_DEMOD_TO_PANEL = {
+    "fm": "NFM",
+    "nfm": "NFM",
+    "am": "AM",
+    "usb": "USB",
+    "lsb": "LSB",
+    "cw": "CW",
+}
+
+# ② 模式名 → 面板解调，覆盖 `sat_links.json` 里全部下行模式。
+#    旧表只有 apt/lrpt/nfm/fm/packet/bpsk，漏掉的 usb/cw 会掉进频率启发式：
+#    QO-100 窄带（10.4895 GHz，目录写 usb）被当成 NFM、JINGAN DREAM STAR
+#    （目录写 cw）也被当成 NFM——把目录里写清楚的事又猜错一遍。
+#    bpsk 走线性转发器，常规用 USB 收（不确定可手动改）；raw 是宽带原始 IQ，
+#    没有「解调」可给，写 IQ 表示只录不解。
+_LINK_MODE_TO_PANEL = {
+    "apt": "WFM",
+    "lrpt": "WFM",
+    "sstv": "NFM",
+    "nfm": "NFM",
+    "fm": "NFM",
+    "packet": "NFM",
+    "usb": "USB",
+    "lsb": "LSB",
+    "cw": "CW",
+    "bpsk": "USB",
+    "raw": "IQ",
+}
+
