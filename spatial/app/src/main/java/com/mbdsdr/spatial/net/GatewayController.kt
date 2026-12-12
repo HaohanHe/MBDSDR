@@ -1963,15 +1963,39 @@ class GatewayController(
      * 在已取到的过境列表里切到下一条（HUD「换过境」）。
      * 不足两条时什么都不做；切换后扁平字段整体换新，多普勒/轨迹/SDR 预填
      * 自然跟着换，不保留上一条的残留。
+     *
+     * 只在**仍可追**的过境里循环：列表要等刷新才更新，里面可能还留着已经
+     * 落地平线的过境；「换过境」不该把用户带到一条已经结束的卫星上。全部
+     * 都已结束时保持现选中项不动（界面按行状态如实标注）。
      */
     fun selectNextPass() {
         synchronized(connectionLock) {
             val current = state
             val choices = current.passChoices
             if (choices.size <= 1) return
-            val next = (current.passChoiceIndex + 1) % choices.size
-            state = withPassChoice(current, choices[next], next)
+            val nowUnix = clock() / 1000L
+            var index = current.passChoiceIndex
+            repeat(choices.size) {
+                index = (index + 1) % choices.size
+                if (passUsableAt(choices[index], nowUnix)) {
+                    state = withPassChoice(current, choices[index], index)
+                    return
+                }
+            }
         }
+    }
+
+    /**
+     * 这条过境此刻是否还值得追：按 LOS（`losUnix` → 轨迹末点 → 峰值兜底）
+     * 与 60 s 容差判断，与 [GatewayFormat.passTargets] 的筛选同口径。
+     */
+    private fun passUsableAt(pass: PassTarget, nowUnix: Long): Boolean {
+        val los = when {
+            pass.losUnix > 0L -> pass.losUnix
+            pass.track.isNotEmpty() -> pass.track.last().unix
+            else -> pass.peakUnix
+        }
+        return los >= nowUnix - 60L
     }
 
     /**

@@ -641,6 +641,45 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun selectNextPassSkipsEndedPassesAndKeepsSelectionWhenAllEnded() {
+        var nowMs = 1_000_000L
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":3,"passes":[
+            {"name":"EARLY","rise_unix":1500,"peak_unix":1600,"set_unix":1800,
+             "rise_az_deg":10.0,"max_alt_deg":30.0},
+            {"name":"MID","rise_unix":2500,"peak_unix":2600,"set_unix":2800,
+             "rise_az_deg":10.0,"max_alt_deg":40.0},
+            {"name":"LATE","rise_unix":3500,"peak_unix":3600,"set_unix":3800,
+             "rise_az_deg":10.0,"max_alt_deg":50.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake, clock = { nowMs })
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertEquals(listOf("EARLY", "MID", "LATE"), c.state.passChoices.map { it.name })
+        assertTrue(c.selectPass(c.state.passChoices.first { it.name == "LATE" }))
+        assertEquals(2, c.state.passChoiceIndex)
+
+        // 时间推进到 EARLY 已落地（LOS 1800 + 容差 60 < 2000）：
+        // 「换过境」应跳过它，落到 MID，而不是把用户带回一颗已结束的星。
+        nowMs = 2_000_000L
+        c.selectNextPass()
+        assertEquals("MID", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+
+        // 全部结束：保持现选中项不动（界面按行状态如实标注）。
+        nowMs = 9_000_000L
+        c.selectNextPass()
+        assertEquals("MID", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+    }
+
+    @Test
     fun selectPassSwitchesTheClickedRowAndIgnoresGhosts() {
         val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
             {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
