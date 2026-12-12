@@ -592,6 +592,25 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun emptyPassesStatesWindowFromReceipt() {
+        // 「未来 6 小时没有」与「未来 24 小时没有」不是一句话：窗口跟回执走。
+        val six = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":0,"hours":6.0,"passes":[]}"""
+        ).asJsonObject
+        assertEquals(
+            "未来 6 小时 0 条过境（检查 TLE 与站址）",
+            GatewayFormat.passesSummary(six),
+        )
+        val day = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":0,"hours":24.0,"passes":[]}"""
+        ).asJsonObject
+        assertEquals(
+            "未来 24 小时 0 条过境（检查 TLE 与站址）",
+            GatewayFormat.passesSummary(day),
+        )
+    }
+
+    @Test
     fun refreshPassesKeepsChoicesAndCyclesWithoutLeftovers() {
         val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"tle_age_hours":2.5,
             "passes":[

@@ -38,6 +38,14 @@
   "remoteSkyPassMinutes": "{minutes} 分後",
   "remoteSkyPassMaxAlt": "最大 {alt}°",
   "remoteSkyNoPasses": "今後 24 時間にパスなし",
+  "remoteSkyNoPassesWithin": "今後 {hours} 時間にパスなし",
+  "@remoteSkyNoPassesWithin": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
   "remoteSkyPassesNotFetched": "取得できず（パスはオフライン・後で自動再試行）",
   "remoteSkyPassesAllEnded": "表示されたパスはすべて終了（更新待ち）",
 

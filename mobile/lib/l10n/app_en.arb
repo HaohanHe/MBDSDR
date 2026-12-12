@@ -38,6 +38,14 @@
   "remoteSkyPassMinutes": "in {minutes} min",
   "remoteSkyPassMaxAlt": "max {alt}°",
   "remoteSkyNoPasses": "No pass in the next 24 h",
+  "remoteSkyNoPassesWithin": "No pass in the next {hours} h",
+  "@remoteSkyNoPassesWithin": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
   "remoteSkyPassesNotFetched": "not fetched (passes offline, auto-retry later)",
   "remoteSkyPassesAllEnded": "All listed passes have ended (waiting for refresh)",
 

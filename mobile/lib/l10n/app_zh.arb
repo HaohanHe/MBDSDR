@@ -97,6 +97,14 @@
     }
   },
   "remoteSkyNoPasses": "未来 24 小时无过境",
+  "remoteSkyNoPassesWithin": "未来 {hours} 小时无过境",
+  "@remoteSkyNoPassesWithin": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
   "remoteSkyPassesNotFetched": "未取到（过境未联网，稍后自动重试）",
   "remoteSkyPassesAllEnded": "列出的过境都已结束（等刷新）",
 

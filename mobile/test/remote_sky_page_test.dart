@@ -357,6 +357,26 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('empty pass list states the window from the receipt', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    // 回执说窗口是 6 小时：不能照写死文案说「未来 24 小时无过境」。
+    final _FakeClient sixHour = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 0,
+      'hours': 6.0,
+      'passes': <Map<String, dynamic>>[],
+    });
+    await tester.pumpWidget(
+        _wrap(RemoteSkyPage(client: sixHour), settings, sixHour));
+    await tester.pumpAndSettle();
+    expect(find.text('下一过境: 未来 6 小时无过境'), findsOneWidget);
+    expect(find.text('下一过境: 未来 24 小时无过境'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('ended first pass is skipped instead of mocked as next',
       (tester) async {
     final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());

@@ -773,7 +773,13 @@ object GatewayFormat {
 
     fun passesSummary(json: JsonObject, limit: Int = 3): String {        val passes = json.getAsJsonArray("passes") ?: return "无过境数据"
         val count = json.get("count")?.takeIf { it.isJsonPrimitive }?.asInt ?: passes.size()
-        if (passes.size() == 0) return "过境 0 条（检查 TLE 与站址）"
+        // 「0 条」没有窗口就是一句空话：未来 6 小时没有与未来 24 小时没有，
+        // 完全两回事。窗口取自回执的 hours（桌面默认 24），缺失才退回老文案。
+        if (passes.size() == 0) {
+            val hours = num(json, "hours")?.takeIf { it > 0.0 }
+            if (hours == null) return "过境 0 条（检查 TLE 与站址）"
+            return "未来 ${decimalText(hours)} 小时 0 条过境（检查 TLE 与站址）"
+        }
         val rows = mutableListOf<String>()
         for (i in 0 until minOf(limit, passes.size())) {
             val el = passes.get(i)

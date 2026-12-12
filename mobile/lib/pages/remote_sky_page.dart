@@ -408,6 +408,14 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     }
     final Object? rawList = data['passes'];
     if (rawList is! List || rawList.isEmpty) {
+      // 「未来 24 小时」不该写死：回执给了 hours 就按它说，缺失才用默认文案。
+      final Object? hours = data['hours'];
+      if (hours is num && hours.isFinite && hours > 0) {
+        final String window = hours % 1 == 0
+            ? hours.toInt().toString()
+            : hours.toStringAsFixed(1);
+        return '$basePrefix: ${l10n.remoteSkyNoPassesWithin(window)}';
+      }
       return '$basePrefix: ${l10n.remoteSkyNoPasses}';
     }
     final _NextPass? pass = _parseNextPass();
