@@ -680,6 +680,37 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun refreshPassesRecordsReturnedAndCountEvenWhenNothingIsUsable() {
+        var nowMs = 1_000_000L
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":5,"passes":[
+            {"name":"GONE","rise_unix":1500,"peak_unix":1600,"set_unix":1800,
+             "rise_az_deg":10.0,"max_alt_deg":30.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake, clock = { nowMs })
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertEquals(1, c.state.passChoices.size)
+        assertEquals("回执条数要记下来，不能只留可追列表", 1, c.state.passesReturned)
+        assertEquals(5, c.state.passesCount)
+
+        // 时间推进到这条已落地平线：回执仍有 1 条，但一条都不可追。
+        nowMs = 2_000_000L
+        c.refreshPasses()
+        assertTrue(c.state.passChoices.isEmpty())
+        assertEquals("", c.state.nextPassName)
+        assertEquals("可追列表空了，回执条数不能跟着丢", 1, c.state.passesReturned)
+        assertEquals(5, c.state.passesCount)
+        assertTrue(c.state.status, c.state.status.contains("已不可追"))
+    }
+
+    @Test
     fun selectPassSwitchesTheClickedRowAndIgnoresGhosts() {
         val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
             {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,

@@ -175,4 +175,57 @@ class PassActionsTest {
             PassActions.listCaption(stale = false, tleAgeHours = Double.NaN),
         )
     }
+
+    @Test
+    fun emptyListNoteSeparatesNotFetchedFromFetchedButUnusable() {
+        val notFetched = PassActions.emptyListNote(stale = false, returned = null)
+        assertTrue(notFetched, notFetched.contains("还没数据"))
+        assertTrue("要指路去配对", notFetched.contains("配对"))
+
+        // 真的取到 0 条：这不是「没取到」，也不能写成「还没数据」。
+        val zero = PassActions.emptyListNote(stale = false, returned = 0, count = 0)
+        assertTrue(zero, zero.contains("0 条"))
+        assertTrue(zero, zero.contains("不是没取到"))
+        assertFalse(zero, zero.contains("还没数据"))
+
+        // 取到了却都不可追：说清楚是落地平线/缺方位，并带上真实的 TLE 龄。
+        val unusable = PassActions.emptyListNote(
+            stale = false,
+            returned = 2,
+            count = 2,
+            tleAgeHours = 3.5,
+        )
+        assertTrue(unusable, unusable.contains("2 条"))
+        assertTrue(unusable, unusable.contains("落地平线"))
+        assertTrue("要带 TLE 龄", unusable.contains("3.5 小时"))
+        assertFalse(unusable, unusable.contains("还没数据"))
+    }
+
+    @Test
+    fun emptyListNoteKeepsTruncationAndStaleHonest() {
+        // count > returned：回执被截断，不能替没带回的过境下结论。
+        val truncated = PassActions.emptyListNote(stale = false, returned = 1, count = 9)
+        assertTrue(truncated, truncated.contains("窗口内共 9 条"))
+        assertTrue(truncated, truncated.contains("只带回 1 条"))
+
+        // 一条都没带回但网关说窗口内有：也是截断，不是「真的没有」。
+        val emptyButCount = PassActions.emptyListNote(
+            stale = false,
+            returned = 0,
+            count = 4,
+        )
+        assertTrue(emptyButCount, emptyButCount.contains("窗口内有 4 条"))
+        assertTrue(emptyButCount, emptyButCount.contains("一条都没带回"))
+
+        // 陈旧时不拿旧年龄粉饰：只说明刷新失败并给重试入口。
+        val stale = PassActions.emptyListNote(
+            stale = true,
+            returned = 3,
+            count = 3,
+            tleAgeHours = 0.1,
+        )
+        assertTrue(stale, stale.contains("刷新失败"))
+        assertTrue("陈旧时不拿旧年龄粉饰", !stale.contains("分钟"))
+        assertTrue(stale, stale.contains("重试刷新"))
+    }
 }

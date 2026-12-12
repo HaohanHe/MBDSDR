@@ -1693,11 +1693,32 @@ private fun WorkbenchObservePage(
         ) {
             Text("今晚", style = UiType.Value, color = UiTokens.TextPrimary)
             if (upcoming.isEmpty()) {
-                NoticeLine(
-                    "今晚的过境还没数据。配对电脑上的网关后，这里会列出三次过境；" +
-                        "没有数据时不会编造。",
-                    UiTokens.TextTertiary,
-                )
+                // 空列表有三种真相：没取过 / 窗口内 0 条 / 取到但都不可追。
+                // 统一写成「还没数据」等于把后两种说成没配对——旧列表里点过
+                // 「刷新过境」的人会以为网关坏了。
+                val gw = state.gatewaySnapshot
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = PassActions.emptyListNote(
+                            gw.passesStale,
+                            gw.passesReturned,
+                            gw.passesCount,
+                            gw.tleAgeHours,
+                        ),
+                        style = UiType.Caption,
+                        color = UiTokens.TextTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (gw.passesStale) {
+                        ActionChip(
+                            text = "重试刷新",
+                            onClick = { state.gateway.refreshPasses() },
+                        )
+                    }
+                }
             } else {
                 // 刷新失败仍留着旧列表时，这一行必须改口：旧过境不是「最新 TLE」。
                 // 陈旧不能是死胡同：就地给「重试刷新」，不把用户赶回网关页找按钮。

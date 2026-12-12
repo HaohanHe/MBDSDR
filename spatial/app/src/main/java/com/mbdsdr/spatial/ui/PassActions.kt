@@ -128,11 +128,57 @@ object PassActions {
      */
     fun listCaption(stale: Boolean, tleAgeHours: Double? = null): String = when {
         stale -> "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
-        tleAgeHours == null || !tleAgeHours.isFinite() -> "本地时间 · 最新 TLE"
-        tleAgeHours < 0.0 -> "本地时间 · TLE 历元在未来（本机/网关时钟可疑）"
-        tleAgeHours < 1.0 -> "本地时间 · TLE 距今 " +
+        else -> "本地时间 · " + (tleAgeText(tleAgeHours) ?: "最新 TLE")
+    }
+
+    /**
+     * 「今晚」列表为空时的说明。三种空必须分开说，不能都写成「还没数据」：
+     * - 没成功取过（[returned] == null）：说去配对/等读取；
+     * - 取到了，但窗口内 0 条：是真没有，不是没取到；
+     * - 取到了 N 条却一条都不可追：落地平线，或缺 AOS 方位/峰值。
+     *
+     * [count] 是网关的窗口总数（截断前）：比 [returned] 大时说明回执被截断，
+     * 剩下那些过境这次没带回来，不能替它们下结论。
+     */
+    fun emptyListNote(
+        stale: Boolean,
+        returned: Int?,
+        count: Int? = null,
+        tleAgeHours: Double? = null,
+    ): String {
+        val age = tleAgeText(tleAgeHours)
+        val ageTail = if (age != null) "；$age" else ""
+        if (stale) {
+            return "过境刷新失败：上次结果里的过境也已落地平线，暂无可追的。" +
+                "点「重试刷新」重新取（这不是最新 TLE）"
+        }
+        if (returned == null) {
+            return "今晚的过境还没数据。配对电脑上的网关后，这里会列出三次过境；" +
+                "没有数据时不会编造。"
+        }
+        if (returned <= 0) {
+            val more = count?.takeIf { it > 0 }?.let {
+                "（网关说窗口内有 $it 条，但这次回执一条都没带回）"
+            } ?: ""
+            return "这次取到 0 条过境$more：未来窗口内没有过境（不是没取到）$ageTail"
+        }
+        val truncation = count?.takeIf { it > returned }?.let {
+            "（窗口内共 $it 条，回执只带回 $returned 条）"
+        } ?: ""
+        return "这次取到的 $returned 条过境都已落地平线，或缺少 AOS 方位/峰值，" +
+            "暂无可追的$truncation；等下一次刷新$ageTail"
+    }
+
+    /**
+     * TLE 年龄的一句话；不知道（老网关没给/非有限）返回 null。
+     * 负数是历元在未来，属时钟可疑，照实说。
+     */
+    private fun tleAgeText(tleAgeHours: Double?): String? = when {
+        tleAgeHours == null || !tleAgeHours.isFinite() -> null
+        tleAgeHours < 0.0 -> "TLE 历元在未来（本机/网关时钟可疑）"
+        tleAgeHours < 1.0 -> "TLE 距今 " +
             Math.round(tleAgeHours * 60).toInt() + " 分钟"
-        else -> "本地时间 · TLE 距今 " +
+        else -> "TLE 距今 " +
             String.format(Locale.US, "%.1f", tleAgeHours) + " 小时"
     }
 

@@ -60,6 +60,16 @@ data class GatewayUiState(
      * 不能编一个年龄；负数是历元在未来，说明时钟可疑。
      */
     val tleAgeHours: Double? = null,
+    /**
+     * 最近一次成功 `/passes` 回执里带回的过境条数；null = 本段连接还没取到过。
+     *
+     * 「今晚」列表为空时必须分得清三种情况：还没取过 / 窗口内真的 0 条 /
+     * 取到的都不可追（已落地平线或缺 AOS 方位/峰值）。只看列表空，会把
+     * 「取到但都不可追」说成「还没数据」。
+     */
+    val passesReturned: Int? = null,
+    /** 同一回执的窗口内总数（`count`，截断前）；null = 老网关没给这个字段。 */
+    val passesCount: Int? = null,
     /** 权威端当前天空视图一行（`mbdsdr.sky-view/1`）；未取到时为空。 */
     val skyText: String = "",
     /** 上次成功取到 `/sky` 的本机 Unix 秒；0 = 本段连接尚无快照。 */
@@ -795,6 +805,15 @@ object GatewayFormat {
     fun tleAgeHours(json: JsonObject): Double? =
         num(json, "tle_age_hours")?.takeIf { it.isFinite() }
 
+    /**
+     * `/passes.count`：窗口内过境总数（截断前）。
+     *
+     * null = 老网关没给或不是有限数——此时「回执只带回 N 条」这类话不能编
+     * 总数，只能按 [GatewayUiState.passesReturned] 说实话。
+     */
+    fun passesCount(json: JsonObject): Int? =
+        num(json, "count")?.takeIf { it.isFinite() }?.toInt()
+
     /** `/sky` 信封：缺 schema/stars/view 的截断回执不显示成天空。 */
     fun isSkyViewEnvelope(json: JsonObject): Boolean =
         stringAt(json, "schema") == "mbdsdr.sky-view/1" &&
@@ -1269,6 +1288,10 @@ private data class PassesReply(
     val summary: String,
     val targets: List<PassTarget>,
     val tleAgeHours: Double?,
+    /** 回执实际带回的条目数；0 是「真的没有」，与「没取到」（成功前）不同。 */
+    val returned: Int,
+    /** 窗口内总数（截断前）；老网关没给就是 null。 */
+    val count: Int?,
 )
 
 class GatewayController(
@@ -1482,6 +1505,8 @@ class GatewayController(
         passesUpdatedUnix = 0L,
         panoramaStale = false,
         passesStale = false,
+        passesReturned = null,
+        passesCount = null,
         skyText = "",
         skyUpdatedUnix = 0L,
         skyStale = false,
@@ -1918,6 +1943,8 @@ class GatewayController(
                     summary = GatewayFormat.passesSummary(json),
                     targets = targets,
                     tleAgeHours = GatewayFormat.tleAgeHours(json),
+                    returned = json.getAsJsonArray("passes")?.size() ?: 0,
+                    count = GatewayFormat.passesCount(json),
                 )
             }
         } finally {
@@ -1941,6 +1968,12 @@ class GatewayController(
                 keep > 0 -> "过境已更新（仍选中 $previousName）"
                 keep < 0 && previousName.isNotBlank() && targets.isNotEmpty() ->
                     "过境已更新（原来选中的 $previousName 不在新列表里，改选第一条）"
+                keep < 0 && previousName.isNotBlank() ->
+                    "过境已更新（原来选中的 $previousName 已不可追）"
+                parsed.returned == 0 -> "过境已更新：这次窗口内 0 条过境"
+                targets.isEmpty() ->
+                    "过境已更新：取到的 ${parsed.returned} 条都不可追" +
+                        "（已落地平线或缺方位/峰值）"
                 else -> "过境已更新"
             }
             withPassChoice(
@@ -1950,6 +1983,8 @@ class GatewayController(
                     passesUpdatedUnix = nowUnix,
                     passesStale = false,
                     tleAgeHours = parsed.tleAgeHours,
+                    passesReturned = parsed.returned,
+                    passesCount = parsed.count,
                     passChoices = targets,
                     status = if (silent) current.status else droppedNote,
                 ),
