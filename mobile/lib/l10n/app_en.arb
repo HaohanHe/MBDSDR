@@ -237,6 +237,7 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayAgeNegative": "negative age (clock rolled back)",
   "settingsGatewayGnssAntennaOpen": "Antenna open (check feedline)",
   "settingsGatewayGnssAntennaShort": "Antenna short (check feedline)",
   "settingsGatewayGnssAntennaOk": "Antenna OK",

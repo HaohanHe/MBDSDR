@@ -3857,6 +3857,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_sky_label_fade.py` | 证据线/248c3a42（新增 S6(b) 淡入专测 5 条（首帧满 alpha、150ms 到位、消失清态、关层清态、alpha 真接画笔）） | 2026-12-13 00:05 | 本笔 |
 | `tests/test_sky_label_collision.py` | 证据线/248c3a42（对拍帧改为按首帧语义渲染，避让断言口径不变） | 2026-12-13 00:05 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（S6(b) 淡入四元组入库 + rf_sky_view 前移 21 行后两处引用按 §7.7 重定位（8026→8047、11446→11467）） | 2026-12-13 00:11 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

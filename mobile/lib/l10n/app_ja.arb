@@ -237,6 +237,7 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayAgeNegative": "経過時間が負（時計の巻き戻し）",
   "settingsGatewayGnssAntennaOpen": "アンテナ開放（給電線を確認）",
   "settingsGatewayGnssAntennaShort": "アンテナ短絡（給電線を確認）",
   "settingsGatewayGnssAntennaOk": "アンテナ正常",

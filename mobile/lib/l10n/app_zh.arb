@@ -303,6 +303,7 @@
       "seconds": {"type": "String"}
     }
   },
+  "settingsGatewayAgeNegative": "年龄为负（时钟回拨）",
   "settingsGatewayGnssAntennaOpen": "天线开路（检查馈线）",
   "settingsGatewayGnssAntennaShort": "天线短路（检查馈线）",
   "settingsGatewayGnssAntennaOk": "天线正常",

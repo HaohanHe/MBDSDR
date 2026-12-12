@@ -410,10 +410,15 @@ String _sdrStatusText(
 
   parts.add(l10n.settingsGatewaySdrDevice(_statusText(raw['device'])));
   // 读停顿要能核对「停了多久」：只给更新时刻，手机上还得自己做减法。
-  // 负数=权威端时钟回拨（头显会写明），这里不猜、不显示。
+  // 负数=权威端时钟回拨：不猜秒数，但**也不许藏**——桌面/头显两端都会写明
+  // 「时钟回拨」，手机端静默吞掉是跨端信息不一致（异常要可见）。
   final Object? dataAge = raw['data_age_s'];
-  if (dataAge is num && dataAge.isFinite && dataAge >= 0) {
-    parts.add(l10n.settingsGatewaySdrDataAge(_statusSeconds(dataAge)));
+  if (dataAge is num && dataAge.isFinite) {
+    parts.add(
+      dataAge >= 0
+          ? l10n.settingsGatewaySdrDataAge(_statusSeconds(dataAge))
+          : l10n.settingsGatewayAgeNegative,
+    );
   }
   final Object? endpoint = raw['rtl_tcp'];
   if (endpoint is Map &&
@@ -521,10 +526,14 @@ String _gnssStatusText(
   };
   if (timeSourceText != null) parts.add(timeSourceText);
   // 「已定位」要带年龄：串口还连着但不再出 NMEA 时，旧解会一直被读成已定位。
-  // 负数=权威端时钟回拨（头显会写明），这里不猜、不显示。
+  // 负数=权威端时钟回拨：与桌面/头显同口径，写明「时钟回拨」而不是藏起来。
   final Object? fixAge = raw['fix_age_s'];
-  if (fixAge is num && fixAge.isFinite && fixAge >= 0) {
-    parts.add(l10n.settingsGatewayGnssFixAge(_statusSeconds(fixAge)));
+  if (fixAge is num && fixAge.isFinite) {
+    parts.add(
+      fixAge >= 0
+          ? l10n.settingsGatewayGnssFixAge(_statusSeconds(fixAge))
+          : l10n.settingsGatewayAgeNegative,
+    );
   }
   parts.add(l10n.settingsGatewayUpdated(_statusUtc(raw['last_update_utc'])));
   final String reason = _statusReason(raw);
