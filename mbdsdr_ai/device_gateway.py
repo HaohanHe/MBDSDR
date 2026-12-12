@@ -2230,6 +2230,10 @@ def _pass_downlink(name: str) -> Dict[str, Any]:
       候选，让调用方去桌面显式选 `link_mode` 后再收听。
 
     频点缺失/越界时同样是 null（不编一个能调的数字）。
+
+    另给 `downlink_options`：每条下行一项 `{mode, freq_hz}`（频点缺测为 null）。
+    单链路时只有一项，查不到时为空表。客户端要在没有唯一频点时把候选列出来，
+    光有 `downlink_count` 只能说「有几条」，说不出「是哪几条」。
     """
     count = 0
     try:
@@ -2237,16 +2241,25 @@ def _pass_downlink(name: str) -> Dict[str, Any]:
         found = find_tuning_options(name) or {}
         links = [l for l in (found.get("downlinks") or []) if isinstance(l, dict)]
         count = len(links)
-        if count == 1:
-            link = links[0]
+
+        def _option(link: Dict[str, Any]) -> Dict[str, Any]:
             freq = link.get("freq_hz")
             usable = isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
                 and 1e5 <= float(freq) <= 1e11
             return {
-                "downlink_hz": float(freq) if usable else None,
+                "mode": link.get("mode"),
+                "freq_hz": float(freq) if usable else None,
+            }
+
+        options = [_option(link) for link in links]
+        if count == 1:
+            link = links[0]
+            return {
+                "downlink_hz": options[0]["freq_hz"],
                 "downlink_mode": link.get("mode"),
                 "downlink_note": link.get("note"),
                 "downlink_count": 1,
+                "downlink_options": options,
             }
         if count > 1:
             candidates = " / ".join(_link_line(link) for link in links)
@@ -2257,11 +2270,13 @@ def _pass_downlink(name: str) -> Dict[str, Any]:
                     f"该星有 {count} 条公开下行（{candidates}），没有替你选定链路；"
                     "请先在桌面明确 link_mode 再收听"),
                 "downlink_count": count,
+                "downlink_options": options,
             }
     except (ImportError, OSError, ValueError, TypeError, KeyError):
         count = 0
     return {"downlink_hz": None, "downlink_mode": None,
-            "downlink_note": None, "downlink_count": count}
+            "downlink_note": None, "downlink_count": count,
+            "downlink_options": []}
 
 
 def _pass_to_dict(p) -> Dict[str, Any]:

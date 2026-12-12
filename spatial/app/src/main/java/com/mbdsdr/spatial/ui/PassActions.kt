@@ -104,6 +104,27 @@ object PassActions {
     fun downlinkUnpickedNote(pass: PassTarget): String? =
         if (presetMhz(pass) != null) null else downlinkUnpickedNote(pass.downlinkCount)
 
+    /**
+     * 同一条消息的「带候选」版，用在空间够的地方（工作台过境行）。
+     *
+     * 只说「有 3 条」读者还得回桌面自己找；把模式列出来（nfm / packet /
+     * sstv）才能判断此刻想听哪一条。频点不在这里列——工作台一行放不下，
+     * 且频点以桌面选定链路后的回执为准。
+     */
+    fun downlinkUnpickedDetail(pass: PassTarget): String? {
+        val count = pass.downlinkCount ?: return null
+        if (presetMhz(pass) != null || count <= 1) return null
+        val modes = pass.downlinkOptions
+            .map { it.mode.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        return if (modes.isEmpty()) {
+            "下行 $count 条，未替你选"
+        } else {
+            "下行 $count 条（${modes.joinToString(" / ")}），未替你选"
+        }
+    }
+
     /** 「今晚」一行此刻的状态：只按真实时间与 LOS 判，缺 LOS 就不猜。 */
     enum class RowState { BEFORE, LIVE, AFTER, UNKNOWN }
 

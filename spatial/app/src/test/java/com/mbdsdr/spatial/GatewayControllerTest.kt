@@ -686,7 +686,10 @@ class GatewayControllerTest {
         // 「没有频点」与「有很多条、没替你选」必须能分开，否则界面只能写缺测。
         val payload = """{"schema":"mbdsdr.sat-passes/1","count":3,"passes":[
             {"name":"ISS","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
-             "max_alt_deg":50.0,"downlink_hz":null,"downlink_count":3},
+             "max_alt_deg":50.0,"downlink_hz":null,"downlink_count":3,
+             "downlink_options":[{"mode":"nfm","freq_hz":145800000.0},
+                                 {"mode":"packet","freq_hz":145825000.0},
+                                 {"mode":"sstv","freq_hz":145800000.0}]},
             {"name":"NOAA","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
              "max_alt_deg":40.0,"downlink_hz":137100000.0,"downlink_mode":"apt",
              "downlink_count":1},
@@ -713,6 +716,12 @@ class GatewayControllerTest {
         assertEquals("ISS", c.state.nextPassName)
         assertNull(c.state.nextPassDownlinkHz)
         assertEquals(3, c.state.nextPassDownlinkCount)
+        // 候选清单要带过来：界面得能说出「哪三条」，不只是「三条」。
+        assertEquals(
+            listOf("nfm", "packet", "sstv"),
+            c.state.nextPassDownlinkOptions.map { it.mode },
+        )
+        assertEquals(145_825_000.0, c.state.nextPassDownlinkOptions[1].freqHz ?: 0.0, 1e-9)
 
         // 老网关没有 downlink_count：null（不是 0），不把「没说」写成「没有」。
         c.selectNextPass()

@@ -1837,8 +1837,9 @@ private fun WorkbenchObservePage(
                                 })
                             } else {
                                 // 多条公开下行时网关不替我们挑一条：入口不出现，
-                                // 但要在同一行说明原因，不让人读成「这颗星收不了」。
-                                PassActions.downlinkUnpickedNote(pass)?.let { note ->
+                                // 但要在同一行说明原因并把候选列出来，不让人读成
+                                // 「这颗星收不了」。
+                                PassActions.downlinkUnpickedDetail(pass)?.let { note ->
                                     Text(
                                         text = note,
                                         style = UiType.Caption,

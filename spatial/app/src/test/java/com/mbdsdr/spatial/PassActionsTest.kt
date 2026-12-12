@@ -1,5 +1,6 @@
 package com.mbdsdr.spatial
 
+import com.mbdsdr.spatial.net.DownlinkOption
 import com.mbdsdr.spatial.net.PassTarget
 import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.ui.PassActions
@@ -20,6 +21,7 @@ class PassActionsTest {
         track: List<TrackPoint> = emptyList(),
         losUnix: Long = 0L,
         downlinkCount: Int? = null,
+        downlinkOptions: List<DownlinkOption> = emptyList(),
     ) = PassTarget(
         name = name,
         riseUnix = 1_000L,
@@ -29,6 +31,7 @@ class PassActionsTest {
         downlinkHz = downlinkHz,
         downlinkMode = mode,
         downlinkCount = downlinkCount,
+        downlinkOptions = downlinkOptions,
         track = track,
         losUnix = losUnix,
     )
@@ -114,6 +117,37 @@ class PassActionsTest {
         assertNull(
             PassActions.downlinkUnpickedNote(
                 pass(downlinkHz = null, downlinkCount = 0),
+            ),
+        )
+    }
+
+    @Test
+    fun multipleDownlinkDetailListsTheModes() {
+        // 工作台行空间够：把候选模式列出来，人才知道此刻要听哪一条。
+        val iss = pass(
+            downlinkHz = null,
+            downlinkCount = 3,
+            downlinkOptions = listOf(
+                DownlinkOption("nfm", 145_800_000.0),
+                DownlinkOption("packet", 145_825_000.0),
+                DownlinkOption("sstv", 145_800_000.0),
+            ),
+        )
+        assertEquals(
+            "下行 3 条（nfm / packet / sstv），未替你选",
+            PassActions.downlinkUnpickedDetail(iss),
+        )
+        // 候选缺失（老网关只有条数）就退回短句，不编模式。
+        assertEquals(
+            "下行 3 条，未替你选",
+            PassActions.downlinkUnpickedDetail(
+                pass(downlinkHz = null, downlinkCount = 3),
+            ),
+        )
+        // 唯一链路：有频点，不需要这句。
+        assertNull(
+            PassActions.downlinkUnpickedDetail(
+                pass(downlinkCount = 1, downlinkOptions = listOf(DownlinkOption("apt", 137_100_000.0))),
             ),
         )
     }

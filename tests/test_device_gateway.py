@@ -528,7 +528,7 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
             "set_unix", "peak_unix", "max_alt_deg", "rise_az_deg",
             "set_az_deg", "duration_s", "sunlit",
             "downlink_hz", "downlink_mode", "downlink_note", "downlink_count",
-            "track", "tle_epoch_utc"}
+            "downlink_options", "track", "tle_epoch_utc"}
     for p in passes:
         assert set(p) == keys
         assert p["name"] == "ISS (ZARYA)"
@@ -545,6 +545,10 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         assert p["downlink_count"] == 3
         assert "3 条公开下行" in p["downlink_note"]
         assert "packet" in p["downlink_note"]
+        # 候选清单：光有「3 条」说不出是哪三条，客户端要靠 options 列出来。
+        modes = [o["mode"] for o in p["downlink_options"]]
+        assert modes == ["nfm", "packet", "sstv"]
+        assert p["downlink_options"][1]["freq_hz"] == 145_825_000.0
         # 连续指向轨：本地 4dd03592 起按角步长自适应采样，过顶加密并封顶
         # 64 点；不再是固定 24 点，但仍须保持 AOS/LOS 与完整物理字段。
         track = p["track"]
@@ -580,6 +584,7 @@ def test_pass_downlink_single_link_is_reported():
     assert d["downlink_count"] == 1
     assert d["downlink_hz"] == 137_100_000.0
     assert d["downlink_mode"] == "apt"
+    assert d["downlink_options"] == [{"mode": "apt", "freq_hz": 137_100_000.0}]
 
 
 def test_pass_downlink_multiple_links_are_not_silently_picked():
@@ -602,7 +607,8 @@ def test_pass_downlink_unknown_satellite_reports_zero():
 
     d = _pass_downlink("NOT IN CATALOG 12345")
     assert d == {"downlink_hz": None, "downlink_mode": None,
-                 "downlink_note": None, "downlink_count": 0}
+                 "downlink_note": None, "downlink_count": 0,
+                 "downlink_options": []}
 
 
 def test_track_doppler_only_when_downlink_is_unambiguous(tmp_path, monkeypatch):

@@ -124,6 +124,8 @@ data class GatewayUiState(
     val nextPassDownlinkMode: String = "",
     /** 下一条过境所属卫星的公开下行条数；多条时频点为空、界面写「未替你选」。 */
     val nextPassDownlinkCount: Int? = null,
+    /** 下一条过境的公开下行候选（模式+频点）；用来把候选列出来而不只是报条数。 */
+    val nextPassDownlinkOptions: List<DownlinkOption> = emptyList(),
     val nextPassTrack: List<TrackPoint> = emptyList(),
     /** 本次 `/passes` 里所有仍可追的过境（升序）；HUD「换过境」在这里循环。 */
     val passChoices: List<PassTarget> = emptyList(),
@@ -179,6 +181,12 @@ data class TrackPoint(
     val rangeRateKmS: Double? = null,
 )
 
+/**
+ * 一条公开下行的候选（`/passes` 的 `downlink_options`）：模式 + 频点。
+ * 频点缺测就是 null（不替它编一个能调的数字）。
+ */
+data class DownlinkOption(val mode: String, val freqHz: Double?)
+
 /** 一条可指向的过境：AOS 方位 + 最高仰角；不猜 AOS 以外的方位。 */
 data class PassTarget(
     val name: String,
@@ -199,6 +207,8 @@ data class PassTarget(
      * 会以为这颗星不能听。放在末尾是为了不打断既有按位置构造的调用点。
      */
     val downlinkCount: Int? = null,
+    /** 多下行时的候选清单（单链路一项、查不到为空）；用来把「哪几条」写出来。 */
+    val downlinkOptions: List<DownlinkOption> = emptyList(),
 )
 
 /**
@@ -973,6 +983,17 @@ object GatewayFormat {
             // 不是「没有下行」——这两个真相在界面上要分开写。
             val downlinkCount = num(p, "downlink_count")?.toInt()
                 ?.takeIf { it >= 0 }
+            // 候选清单：多下行时把「哪几条」也带回来，界面才能列出来。
+            val downlinkOptions = ArrayList<DownlinkOption>()
+            p.getAsJsonArray("downlink_options")?.forEach { item ->
+                if (!item.isJsonObject) return@forEach
+                val o = item.asJsonObject
+                val mode = o.get("mode")?.takeIf { it.isJsonPrimitive }
+                    ?.asString?.trim().orEmpty()
+                val freq = num(o, "freq_hz")?.takeIf { it >= 1e5 && it <= 1e11 }
+                if (mode.isEmpty() && freq == null) return@forEach
+                downlinkOptions.add(DownlinkOption(mode, freq))
+            }
             val track = ArrayList<TrackPoint>()
             p.getAsJsonArray("track")?.forEach { item ->
                 if (!item.isJsonObject) return@forEach
@@ -989,8 +1010,10 @@ object GatewayFormat {
             track.sortBy { it.unix }
             candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
                 downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode,
-                downlinkCount = downlinkCount, track = track,
-                losUnix = if (los > 0L) los else 0L))
+                track = track,
+                losUnix = if (los > 0L) los else 0L,
+                downlinkCount = downlinkCount,
+                downlinkOptions = downlinkOptions))
         }
         return candidates.sortedBy { it.riseUnix }.take(limit)
     }
@@ -1604,6 +1627,7 @@ class GatewayController(
         nextPassDownlinkHz = null,
         nextPassDownlinkMode = "",
         nextPassDownlinkCount = null,
+        nextPassDownlinkOptions = emptyList(),
         nextPassTrack = emptyList(),
         passChoices = emptyList(),
         passChoiceIndex = 0,
@@ -2159,6 +2183,7 @@ class GatewayController(
         nextPassDownlinkHz = target?.downlinkHz,
         nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
         nextPassDownlinkCount = target?.downlinkCount,
+        nextPassDownlinkOptions = target?.downlinkOptions.orEmpty(),
         nextPassTrack = target?.track.orEmpty(),
     )
 
