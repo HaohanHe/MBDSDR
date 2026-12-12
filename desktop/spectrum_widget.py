@@ -2192,16 +2192,23 @@ def _draw_bandplan_wf_strip(painter, state, rect):
     hover = getattr(state, "bandplan_hover", None)
     selected = getattr(state, "bandplan_selected", None)
     painter.setPen(Qt.NoPen)
+    strip_h = 4.0
+    strip_rect = QRectF(rect.x(), rect.y(), rect.width(), strip_h)
     for i, b in enumerate(state.bandplan):
-        rng = _band_x_range(rect, view_center, span,
-                            float(b["start_hz"]), float(b["stop_hz"]))
+        f0 = float(b["start_hz"])
+        f1 = float(b["stop_hz"])
+        rng = _band_x_range(rect, view_center, span, f0, f1)
         if rng is None:
             continue
         x0, x1 = rng
         strip = QColor(_band_color(b))
         strip.setAlpha(210 if i == hover else (180 if i == selected else 130))
         painter.setBrush(QBrush(strip))
-        painter.drawRect(QRectF(x0, rect.y(), x1 - x0, 4.0))
+        painter.drawRect(QRectF(x0, rect.y(), x1 - x0, strip_h))
+        # 与谱面同一套边界判据：相邻同色频段的顶缘条也要分得开。
+        # 高度只取条带本身（4 px），线不会伸进瀑布数据区。
+        _draw_band_edges(painter, strip_rect, view_center, span, f0, f1, x0, x1,
+                         _band_color(b), i == hover or i == selected)
 
 
 def _bookmark_fields(entry) -> tuple:

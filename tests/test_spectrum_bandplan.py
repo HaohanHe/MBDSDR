@@ -681,6 +681,66 @@ class TestWaterfallStrip:
                    if c.green() > c.red() + 25 and c.green() > c.blue() + 25)
         assert hits > len(green) * 0.5, "瀑布关闭时顶缘频段锚丢失"
 
+    def _grab_pair(self, monkeypatch):
+        """(画边线, 不画边线, 当前频段表)：顶缘条 4 px 的像素对拍素材。"""
+        def grab():
+            panel = SpectrumPanel()
+            panel.resize(960, 320)
+            panel.generator.center_freq_hz = self.CENTER
+            panel.generator.sample_rate_hz = self.SPAN
+            panel.show()
+            app.processEvents()
+            panel.repaint()
+            img = panel._wf_plot.grab().toImage()
+            bands = [dict(b) for b in panel._state.bandplan]
+            return img, bands
+
+        with_edges, bands = grab()
+        monkeypatch.setattr(sw, "_band_edges_visible",
+                            lambda *a, **k: (False, False))
+        without, _ = grab()
+        return with_edges, without, bands
+
+    def test_top_strip_gets_band_edge_lines(self, monkeypatch):
+        """P15 的瀑布半边：顶缘 4 px 条带也要在频段边界画 1px 竖线。
+
+        判据与谱面同一套（`_band_edges_visible`）：只在边界真落视口内时画，
+        且线只占条带高度、不伸进瀑布数据区。
+        """
+        import numpy as np
+        with_edges, without, bands = self._grab_pair(monkeypatch)
+        a = TestBandEdges._rgba(with_edges)
+        b = TestBandEdges._rgba(without)
+        strip = slice(0, 4)
+        diff = np.any(a[strip] != b[strip], axis=2)
+        cols = {int(x): int(n) for x, n in enumerate(diff.sum(axis=0)) if n}
+        assert cols, "顶缘条一条边界线都没画"
+
+        w = with_edges.width()
+        f_left = self.CENTER - self.SPAN / 2.0
+        want = []
+        for band in bands:
+            f0, f1 = float(band["start_hz"]), float(band["stop_hz"])
+            x0 = (f0 - f_left) / self.SPAN * w
+            x1 = (f1 - f_left) / self.SPAN * w
+            if 0.0 < x0 < w:
+                want.append(x0)
+            if 0.0 < x1 < w:
+                want.append(x1)
+        assert want, "本视口内没有可画边界的频段（取样失效）"
+        for x in cols:
+            assert any(abs(x - w_) <= 2.0 for w_ in want), \
+                f"第 {x} 列不是频段边界（应在 {[round(v, 1) for v in want]} 附近）"
+
+    def test_top_strip_edges_do_not_reach_waterfall_data(self, monkeypatch):
+        """边界线只画在 4 px 条带里，不许渗进瀑布数据区。"""
+        import numpy as np
+        with_edges, without, _bands = self._grab_pair(monkeypatch)
+        a = TestBandEdges._rgba(with_edges)
+        b = TestBandEdges._rgba(without)
+        body = slice(6, with_edges.height())
+        assert not np.any(a[body] != b[body]), "边界线渗进了瀑布数据区"
+
 
 class TestBandEdges:
     """P15 频段左右边界线（参考 SDR++ `WaterFall::drawBandPlan`）。
