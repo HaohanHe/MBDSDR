@@ -308,6 +308,19 @@ def test_tuning_advice_never_picks_the_first_of_many():
     assert missing["downlink_options"] == []
 
 
+def test_carrier_offset_only_from_declared_link():
+    """BFO 只认链路显式声明：没声明/非法值一律 None，绝不拿 0 顶上。"""
+    assert SL.carrier_offset_hz(
+        {"mode": "sstv", "demod": "usb", "carrier_offset_hz": -1234.5}
+    ) == -1234.5
+    # 0 是合法值（载波正好在中心）
+    assert SL.carrier_offset_hz({"carrier_offset_hz": 0}) == 0.0
+    assert SL.carrier_offset_hz({"mode": "sstv", "demod": "fm"}) is None
+    for bad in (float("nan"), float("inf"), True, "abc", [], {}):
+        assert SL.carrier_offset_hz({"carrier_offset_hz": bad}) is None, bad
+    assert SL.carrier_offset_hz(None) is None  # type: ignore[arg-type]
+
+
 def _scan_find_tuning_for_callers(root, bases=("mbdsdr_ai", "desktop")):
     """扫 root 下 bases 目录，返回「业务代码调用 find_tuning_for」的命中清单。
 

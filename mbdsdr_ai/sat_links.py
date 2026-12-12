@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 from typing import Any, Dict, List, Optional
 
@@ -30,7 +31,8 @@ _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 __all__ = [
     "list_link_sats", "load_sat_link", "load_sat_archive", "identify_by_freq",
-    "find_tuning_for", "find_tuning_options", "register_tool_registry",
+    "find_tuning_for", "find_tuning_options", "carrier_offset_hz",
+    "register_tool_registry",
     "machine_targets", "machine_status", "machine_status_text",
     "machine_entry_text", "machine_only_links", "refresh_machine_links",
     "start_machine_refresh", "ensure_machine_refresh",
@@ -424,6 +426,30 @@ def find_tuning_options(sat_name: str) -> Optional[Dict[str, Any]]:
             if links:
                 return {"entry": entry, "downlinks": links}
     return None
+
+
+def carrier_offset_hz(link: Dict[str, Any]) -> Optional[float]:
+    """链路声明过的载波偏移（BFO，Hz）；没声明/非法值返回 None。
+
+    SSB（usb/lsb）上的 SSTV 图像不含载波，必须知道实际 BFO 才能还原基带；
+    这个值属于**某条链路**（转发器/多普勒零点），不是全局设置，所以只从
+    目录条目里读：``{"mode": "sstv", "demod": "usb", "carrier_offset_hz": -1234.5}``。
+
+    0 是合法值（载波正好在中心），照给；NaN/Inf/布尔/字符串一律 None——
+    拒绝比猜一个偏移更安全（猜错会解出一张"看起来很真"的错图）。
+    """
+    if not isinstance(link, dict):
+        return None
+    raw = link.get("carrier_offset_hz")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value):
+        return None
+    return value
 
 
 def find_tuning_for(sat_name: str) -> Optional[Dict[str, Any]]:

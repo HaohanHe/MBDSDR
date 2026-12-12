@@ -3804,6 +3804,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/device_gateway_dialog.py` | 证据线/248c3a42（常显 SDR/GNSS 链路线（读 /status 同一提供者）） | 2026-12-12 13:39 | 本笔 |
 | `tests/test_link_status_text.py` | 证据线/248c3a42（链路线文案用例（含 missing 原因/坐标不外泄）） | 2026-12-12 13:39 | 本笔 |
 | `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（对话框链路线用例 + 修 /passes count 截断假设） | 2026-12-12 13:39 | 本笔 |
+| `mbdsdr_ai/sat_links.py` | 证据线/248c3a42（carrier_offset_hz(link)：只认链路声明、严格校验） | 2026-12-12 13:52 | 本笔 |
+| `mbdsdr_ai/data/sat_links.json` | 证据线/248c3a42（_note 文档化可选 carrier_offset_hz（宁缺勿猜）） | 2026-12-12 13:52 | 本笔 |
+| `desktop/main_window.py` | 证据线/248c3a42（接收路径用 carrier_offset_hz(link)，非法值不传） | 2026-12-12 13:52 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（BFO 校验用例） | 2026-12-12 13:52 | 本笔 |
+| `tests/test_main_window_satellite_reception.py` | 证据线/248c3a42（BFO 透传/非法丢弃用例） | 2026-12-12 13:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

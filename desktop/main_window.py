@@ -3311,6 +3311,7 @@ class MainWindow(QMainWindow):
         if error:
             return {"ok": False, "status": "REFUSED", "code": error_code,
                     "reason": error, "choices": choices}
+        from mbdsdr_ai.sat_links import carrier_offset_hz
         try:
             frequency = float(link.get("freq_hz") or downlink_hz or 0.0)
         except (TypeError, ValueError):
@@ -3327,7 +3328,9 @@ class MainWindow(QMainWindow):
             satellite, frequency, follow_gimbal=bool(follow_gimbal),
             record=bool(record), decode_mode=mode if decode else "",
             decode_demod=str(link.get("demod") or ""),
-            decode_offset_hz=link.get("carrier_offset_hz"))
+            # BFO 只认目录里**某条链路**的声明（转发器属性，不是全局设置）；
+            # 没声明就是 None，控制器会如实拒绝 SSB-SSTV 自动解码，不猜 0 Hz。
+            decode_offset_hz=carrier_offset_hz(link))
         self._sat_reception_last_result = result
         self._sync_sky_receive_btn(controller.active)
         if not result.get("ok"):
