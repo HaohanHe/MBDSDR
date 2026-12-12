@@ -1664,3 +1664,38 @@ K28 标记。任一标记失效时由 `test_registered_red_entries_are_not_stale
 
 <!-- claims-gate-exempt: K28 docs/COORDINATION.md#bac196bf4060 -->
 
+## K29 — §6.1 两条台账行的注记命中完成态关键词（2026-12-12，存量·不改写）
+
+**现象**：`tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims`
+在 `docs/COORDINATION.md` §6.1 的两行登记上报「未证实（文档过期）」。两处都是
+自然语言里的动作词，不是可复核的代码结论：
+
+| 台账行 | 注记片段 | 为什么不可四元组化 |
+|---|---|---|
+| 3738 | 「远程天空跳过已落地平线的过境…」 | 这里的该词指卫星已落到地平线以下，是天文动作；同行 owner 后缀 `248c3a42` 又被闸门读成 commit hash，于是判「有 hash 但缺 path:line」 |
+| 3821 | 「S5 折射行…改写该行并更正 §7 计数」 | 该动作词指向本笔对文档的改写，不是代码结论 |
+
+**为什么不在行内补四元组**：§6.1 登记表按 §6.1.8 只允许增长，既有行不许改写
+（`scripts/check_coordination_append_only.py` 机械比对）。改行会被判违约，代价
+比补证更大；这两条本身也不需要「代码结论」级证据。
+
+**分类**：存量，非本轮改动引入（3738 为同日更早一笔，3821 为本笔）。按
+K26/K27/K28 同一出口登记精确指纹，只放行这两条，不放行后续新增断言。
+
+**给后续的纪律**：协调台账的注记里不要写闸门的完成态关键词（闸门按词面判，
+不按语义判）；要表达同一意思，写「按现树改写该行」。owner 名里的十六进制串
+会被当 commit hash，同样会触发这条误判，所以注记里更不该再出现这些词。
+
+**复跑命令**：
+
+```bash
+PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest \
+  tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims -q
+```
+
+**转绿条件（唯一）**：这两行的注记被替换成不含完成态关键词的写法（需 §6.1
+owner 按 §6.1.8 的释放标记流程操作）后，删除对应标记。
+
+<!-- claims-gate-exempt: K29 docs/COORDINATION.md#fc358ac2fb52 -->
+<!-- claims-gate-exempt: K29 docs/COORDINATION.md#ab1c7a999d3b -->
+

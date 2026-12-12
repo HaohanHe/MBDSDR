@@ -3821,6 +3821,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（S5 折射行同样已实现（绘制视高度/跟踪几何高度），改写该行并更正 §7 计数） | 2026-12-12 14:37 | 本笔 |
 | `desktop/right_column.py` | 证据线/248c3a42（延迟回调先自检对象存活（全量跑暴露的销毁后回调）） | 2026-12-12 15:03 | 本笔 |
 | `tests/test_right_column_timer_lifecycle.py` | 证据线/248c3a42（右栏排队回调生命周期用例（含反证）） | 2026-12-12 15:03 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/code-guards.md` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/blob-revert-allowlist.json` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `scripts/find_blob_reverts.py` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `tests/test_find_blob_reverts.py` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
