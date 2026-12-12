@@ -63,6 +63,33 @@ class LinkModeHintTest {
     }
 
     @Test
+    fun catalogModesAreAllMappedNotReportedAsUnknown() {
+        // 目录（sat_links.json）里真实存在的下行模式必须逐条有话说：
+        // 把它们说成「未知链路/请核对卫星目录」，等于把自家目录判成脏数据。
+        val fm = LinkModeHint.forMode("fm")
+        assertTrue(fm?.title.orEmpty(), fm?.title.orEmpty().contains("FM"))
+        assertTrue(fm?.action.orEmpty().contains("NFM"))
+        assertEquals(DemodMode.NFM, fm?.recommended)
+
+        val packet = LinkModeHint.forMode("packet")
+        assertTrue(packet?.action.orEmpty().contains("没有分组解码"))
+        // 调制是已知的 FM AFSK：预选 NFM 让用户至少听到正确解调的数据音，
+        // 但文案必须说清解不出包。
+        assertEquals(DemodMode.NFM, packet?.recommended)
+
+        // 本机没有对应解调的三条：不给预设，但也不许沉默。
+        for (mode in listOf("bpsk", "cw", "raw")) {
+            val hint = LinkModeHint.forMode(mode)
+            assertNull("$mode 不该预选解调", hint?.recommended)
+            assertTrue("$mode 缺说明", hint?.action.orEmpty().isNotEmpty())
+            assertTrue(
+                "$mode 不该被报成未知链路",
+                !hint?.title.orEmpty().startsWith("未知链路"),
+            )
+        }
+    }
+
+    @Test
     fun unknownModeStaysUnknown() {
         val unknown = LinkModeHint.forMode("DVB-S2")
         assertEquals("未知链路：dvb-s2", unknown?.title)

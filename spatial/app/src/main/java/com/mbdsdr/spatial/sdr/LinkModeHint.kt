@@ -69,6 +69,39 @@ object LinkModeHint {
                     "头显这次只能录音",
                 recommended = null,
             )
+            // 下面几种都是 `sat_links.json` 里真实存在的下行模式（AO-91/SO-50 的
+            // fm、ISS 的 packet、AO-73/ASRTU-1 的 bpsk、JINGAN 的 cw、QO-100 的
+            // raw）。不映射就等于把自家目录判成「未知链路/请核对目录」——目录没坏，
+            // 是提示表漏了。逐条写清「用什么能听到、能不能解出来」。
+            "fm" -> Hint(
+                title = "FM 卫星（窄带调频）",
+                action = "用 NFM 收听（FM 转发器/话音）",
+                recommended = DemodMode.NFM,
+            )
+            "packet" -> Hint(
+                title = "AX.25 分组数据",
+                action = "ISS 的 APRS 分组是 FM 上的 AFSK 1200：用 NFM 能听到数据音，" +
+                    "但头显没有分组解码，这次只能录音；解包请在桌面做",
+                recommended = DemodMode.NFM,
+            )
+            "bpsk" -> Hint(
+                title = "BPSK 信标/遥测",
+                action = "BPSK 需要线性（SSB）解调与相位相干解调，头显没有；" +
+                    "这次只能录音，桌面解码",
+                recommended = null,
+            )
+            "cw" -> Hint(
+                title = "CW 电报",
+                action = "头显没有 CW 解调；用 NFM/AM 能听到拍频但解不出电文，" +
+                    "桌面有 CW 解码",
+                recommended = null,
+            )
+            "raw" -> Hint(
+                title = "宽带转发器（原始 IQ）",
+                action = "这条是宽带转发器：头显只能录原始 IQ8，回放看频谱，" +
+                    "解调需桌面/离线",
+                recommended = null,
+            )
             else -> Hint(
                 title = "未知链路：$normalized",
                 action = "不按默认解调猜；请先核对卫星目录",
