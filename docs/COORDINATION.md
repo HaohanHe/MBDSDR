@@ -3845,6 +3845,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（S6 标签避让：离屏实测三种 FOV 的重叠剔除明细写入参考表，(a) 面积阈值判为无收益不做、(b) 150ms 淡入仍待办） | 2026-12-12 23:12 | 本笔 |
+| `desktop/spectrum_widget.py` | 证据线/248c3a42（P15 频段彩带左右边界线：新增 _band_edges_visible 判据与 _draw_band_edges（overlay 遍，画在谱迹之上），接管 多机线/42 的过期 claim） | 2026-12-12 23:28 | 本笔 |
+| `tests/test_spectrum_bandplan.py` | 证据线/248c3a42（P15 边界线：9 条用例（判据纯函数 + 有无边线像素对拍 + 裁切侧不画线），接管 多机线/42 的过期 claim） | 2026-12-12 23:28 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

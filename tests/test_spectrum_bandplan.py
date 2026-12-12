@@ -18,7 +18,9 @@ tests/test_spectrum_bandplan.py
   5. 面板集成/视觉: SpectrumPanel offscreen 三档缩放渲染, 色条像素落在
      预期分类色上 (z-order 回归), PNG 存证 .tmp-tool-results/bandplan_shots/;
   6. 瀑布顶缘色条: schema "谱面+瀑布色带" 的瀑布半边——顶缘 4px 条带内
-     分类色/带外干净/开关语义/瀑布画布关闭时照画 (频率锚)。
+     分类色/带外干净/开关语义/瀑布画布关闭时照画 (频率锚);
+  7. 频段左右边界线 (P15): 只在边界真落在视口内时画、被裁掉的一侧不画、
+     窄到线挤成一坨时不画; 像素级对拍「画边线 vs 不画边线」只有边界列不同。
 
 运行:
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_spectrum_bandplan.py -v
@@ -43,6 +45,7 @@ from spectrum_widget import (  # noqa: E402
     BANDPLAN_CATEGORY_COLORS,
     SpectrumPanel,
     _band_color,
+    _band_edges_visible,
     _band_matches,
     _band_overlap_tip_text,
     _band_x_range,
@@ -51,6 +54,7 @@ from spectrum_widget import (  # noqa: E402
     _parse_band_entry,
     _view_center_hz,
 )
+import spectrum_widget as sw  # noqa: E402
 
 _SHOT_DIR = os.path.join(_ROOT, ".tmp-tool-results", "bandplan_shots")
 
@@ -676,3 +680,116 @@ class TestWaterfallStrip:
         hits = sum(1 for c in green
                    if c.green() > c.red() + 25 and c.green() > c.blue() + 25)
         assert hits > len(green) * 0.5, "瀑布关闭时顶缘频段锚丢失"
+
+
+class TestBandEdges:
+    """P15 频段左右边界线（参考 SDR++ `WaterFall::drawBandPlan`）。
+
+    纯函数单测管「该不该画」，像素对拍管「真画了、且只画在边界列」——
+    后者把 `_band_edges_visible` 换成恒 False 当基线，两帧逐像素比：
+    差异列必须全部落在频段边界 ±2px 内，且每列改动高度过半（是竖线
+    不是杂点）。反证：把 `_draw_band_edges` 的调用去掉，第一、二条必红。
+    """
+
+    W, H = 960, 320
+
+    # -- 纯函数：边界可见性 ------------------------------------------------
+    def test_fully_visible_band_gets_both_edges(self):
+        rect = QRectF(0, 0, 960, 300)          # 视口 7.05–7.65 MHz
+        assert _band_edges_visible(rect, 7.35e6, 0.6e6, 7.2e6, 7.45e6) \
+            == (True, True)
+
+    def test_clipped_left_edge_not_drawn(self):
+        rect = QRectF(0, 0, 960, 300)
+        assert _band_edges_visible(rect, 7.35e6, 0.6e6, 7.0e6, 7.2e6) \
+            == (False, True), "被视口裁掉的左端不该画线"
+
+    def test_clipped_right_edge_not_drawn(self):
+        rect = QRectF(0, 0, 960, 300)
+        assert _band_edges_visible(rect, 7.35e6, 0.6e6, 7.5e6, 7.9e6) \
+            == (True, False), "被视口裁掉的右端不该画线"
+
+    def test_band_wider_than_view_has_no_edges(self):
+        rect = QRectF(0, 0, 960, 300)
+        assert _band_edges_visible(rect, 7.35e6, 0.6e6, 6.0e6, 9.0e6) \
+            == (False, False)
+
+    def test_edge_exactly_on_viewport_border_not_drawn(self):
+        """边界正好落在坐标框上——那条线已经有了，再画只是重复加粗。"""
+        rect = QRectF(0, 0, 960, 300)
+        assert _band_edges_visible(rect, 7.35e6, 0.6e6, 7.05e6, 7.2e6) \
+            == (False, True)
+
+    def test_sub_pixel_band_edges_skipped(self):
+        rect = QRectF(0, 0, 960, 300)
+        # 1.25 MHz / 960 px ≈ 1.3 kHz per px：200 Hz 频段只有 0.15 px 宽
+        assert _band_edges_visible(rect, 7.225e6, 1.25e6, 7.1e6, 7.1002e6) \
+            == (False, False)
+        # 同一频段在 1 kHz 视口下变宽到 192 px，两条边线都该画
+        assert _band_edges_visible(rect, 7.1004e6, 1000.0,
+                                   7.1e6, 7.1002e6) == (True, True)
+
+    def test_degenerate_inputs(self):
+        rect = QRectF(0, 0, 960, 300)
+        assert _band_edges_visible(rect, 7.35e6, 0.0, 7.2e6, 7.45e6) \
+            == (False, False), "span 为 0 时不能除零画线"
+        assert _band_edges_visible(QRectF(0, 0, 0, 300), 7.35e6, 0.6e6,
+                                   7.2e6, 7.45e6) == (False, False)
+        assert _band_edges_visible(rect, 7.35e6, 0.6e6, 7.3e6, 7.3e6) \
+            == (False, False), "零宽频段没有边界"
+
+    # -- 像素对拍：真画了、只画在边界列 ----------------------------------
+    def _render(self, center_hz, span_hz):
+        panel = SpectrumPanel()
+        panel.resize(self.W, self.H)
+        panel.generator.center_freq_hz = center_hz
+        panel.generator.sample_rate_hz = span_hz
+        panel.show()
+        app.processEvents()
+        panel.repaint()
+        return panel._fft_plot, panel._fft_plot.grab().toImage()
+
+    @staticmethod
+    def _rgba(img):
+        import numpy as np
+        buf = np.frombuffer(img.constBits(), dtype=np.uint8)
+        return buf.reshape(img.height(), img.bytesPerLine())[
+            :, :img.width() * 4].reshape(img.height(), img.width(), 4)
+
+    def _diff_columns(self, monkeypatch, center_hz, span_hz):
+        """返回 (画布, {列号: 该列改动行数})：画边线 vs 不画边线。"""
+        import numpy as np
+        cw, with_edges = self._render(center_hz, span_hz)
+        monkeypatch.setattr(sw, "_band_edges_visible",
+                            lambda *a, **k: (False, False))
+        _cw2, without = self._render(center_hz, span_hz)
+        diff = np.any(self._rgba(with_edges) != self._rgba(without), axis=2)
+        return cw, {int(x): int(n) for x, n in enumerate(diff.sum(axis=0)) if n}
+
+    def test_edges_paint_only_on_band_boundaries(self, monkeypatch):
+        center, span = 7.225e6, 1.25e6        # 视口 6.60–7.85 MHz
+        cw, cols = self._diff_columns(monkeypatch, center, span)
+        f_left = center - span / 2.0
+        # 40m 起 7.00、40m 止 = 41m 起 7.20、41m 止 7.45
+        want = [(f - f_left) / span * cw.width()
+                for f in (7.0e6, 7.2e6, 7.45e6)]
+        assert len(cols) >= len(want), f"边界线缺列，实测 {sorted(cols)}"
+        for x in cols:
+            assert any(abs(x - w) <= 2.0 for w in want), \
+                f"第 {x} 列不是频段边界（应落在 {[round(w, 1) for w in want]} 附近）"
+        for x, n in cols.items():
+            assert n >= cw.height() // 2, \
+                f"第 {x} 列只改了 {n} 行，不像满高竖线"
+
+    def test_clipped_band_has_no_line_at_viewport_border(self, monkeypatch):
+        center, span = 7.35e6, 0.6e6         # 视口 7.05–7.65：40m 左端在视口外
+        cw, cols = self._diff_columns(monkeypatch, center, span)
+        f_left = center - span / 2.0
+        assert cols, "完整落在视口内的 41m 边界线一条都没画"
+        assert min(cols) > 3, \
+            f"被裁掉的左侧边界不该画线，实测第 {min(cols)} 列有改动"
+        for f in (7.2e6, 7.45e6):
+            x = (f - f_left) / span * cw.width()
+            assert any(abs(c - x) <= 2.0 for c in cols), \
+                f"{f / 1e6:.2f} MHz 边界线缺失（实测列 {sorted(cols)}）"
+

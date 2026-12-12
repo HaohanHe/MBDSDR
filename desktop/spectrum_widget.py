@@ -2074,6 +2074,11 @@ def _draw_bandplan(painter, state, rect, overlay=False):
                                         rect.x(), rect.width())
     for k, (i, x0, x1, b) in enumerate(visible):
         color = _band_color(b)
+        # P15：左右边界竖线画在谱线之上——垫在最底下的 1px 线会被谱迹
+        # 渐变填充吞掉（实测有数据时几乎看不见），分不开相邻同色频段。
+        _draw_band_edges(painter, rect, view_center, span,
+                         float(b["start_hz"]), float(b["stop_hz"]),
+                         x0, x1, color, i == hover or i == selected)
         strip = QColor(color)
         strip.setAlpha(210 if i == hover else (180 if i == selected else 130))
         painter.setPen(Qt.NoPen)
@@ -2093,6 +2098,60 @@ def _draw_bandplan(painter, state, rect, overlay=False):
             painter.setPen(QPen(lc, 1))
             painter.drawText(QPointF(tx_map[k], rect.y() + rect.height() - 8.0),
                              str(b["label"]))
+
+
+#: 频段边界竖线的透明度（P15）：普通 / 悬停·选中。要让 1px 线在谱迹之上
+#: 仍分得开相邻同色频段，又不能压过谱线本身；两值都在有数据/无数据两种
+#: 画面上目验过（`.tmp-tool-results/bandplan_shots/` 同批截图口径）。
+_BAND_EDGE_ALPHA = 120
+_BAND_EDGE_ALPHA_STRONG = 180
+
+
+def _band_edges_visible(rect: QRectF, view_center_hz: float, span_hz: float,
+                        f0: float, f1: float,
+                        min_width_px: float = 3.0) -> Tuple[bool, bool]:
+    """频段左右边界是否该画竖线：(左边可见, 右边可见)。
+
+    参考 SDR++ `WaterFall::drawBandPlan`（`waterfall.cpp:692-695`）只在
+    起点/终点真落在视口内时画边线：被视口裁掉的那一侧不画，否则视口边缘
+    会多出一条看起来像频段边界的线，把人骗去看一个并不存在的分界。
+    另加宽度门槛：两条边线相距不足 ``min_width_px`` 时画出来就是一坨，
+    比不画更糊（SDR++ 的门槛是 ``width >= 1.0``，它只画顶缘短条，
+    我们画满高竖线，1px 频段会更显眼）。
+    """
+    if span_hz <= 0.0 or rect.width() <= 0.0 or f1 <= f0:
+        return (False, False)
+    f_left = view_center_hz - span_hz / 2.0
+    x0 = rect.x() + (f0 - f_left) / span_hz * rect.width()
+    x1 = rect.x() + (f1 - f_left) / span_hz * rect.width()
+    if x1 - x0 < min_width_px:
+        return (False, False)
+    lo, hi = rect.x(), rect.x() + rect.width()
+    return (lo < x0 < hi, lo < x1 < hi)
+
+
+def _draw_band_edges(painter, rect, view_center_hz, span_hz, f0, f1,
+                     x0, x1, color, strong):
+    """在频段左右边界各画 1px 竖线（画在谱线之上，底缘 4px 色条之前）。
+
+    相邻同色频段靠这两条线分开；``strong``（悬停/选中）时提亮，与填充的
+    强调语义一致。线条画在各自频段内侧半像素处，共享边界时两条线相邻而
+    不是叠在同一点——那正是「两个频段在这里接上」的样子。
+    放在 overlay 遍而不是垫底遍：垫底时谱迹渐变填充会把它盖掉（有数据
+    实测几乎看不见），那时这条线只对「没接 SDR」的空谱面有效。
+    """
+    show_l, show_r = _band_edges_visible(rect, view_center_hz, span_hz, f0, f1)
+    if not (show_l or show_r):
+        return
+    mark = QColor(color)
+    mark.setAlpha(_BAND_EDGE_ALPHA_STRONG if strong else _BAND_EDGE_ALPHA)
+    painter.setPen(QPen(mark, 1))
+    top, bottom = rect.y(), rect.y() + rect.height()
+    if show_l:
+        painter.drawLine(QPointF(x0 + 0.5, top), QPointF(x0 + 0.5, bottom))
+    if show_r:
+        painter.drawLine(QPointF(x1 - 0.5, top), QPointF(x1 - 0.5, bottom))
+    painter.setPen(Qt.NoPen)
 
 
 def _draw_bandplan_wf_strip(painter, state, rect):
