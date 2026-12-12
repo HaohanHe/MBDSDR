@@ -282,6 +282,32 @@ def test_find_tuning_for_alias_and_spelling():
     assert SL.find_tuning_for("ISS(ZARYA)") is not None
 
 
+def test_tuning_advice_never_picks_the_first_of_many():
+    """点星即听：多链路必须显式 link_mode，未指定就返回候选 + ambiguous。"""
+    single = SL.tuning_advice("NOAA 19")
+    assert single["found"] is True and single["ambiguous"] is False
+    assert single["downlink"]["mode"] == "apt"
+    assert single["downlink_count"] == 1
+
+    iss = SL.tuning_advice("ISS (ZARYA)")
+    assert iss["found"] is False and iss["ambiguous"] is True
+    assert iss["downlink"] is None
+    assert iss["downlink_count"] == 3
+    assert "nfm" in iss["note"] and "sstv" in iss["note"]
+
+    chosen = SL.tuning_advice("ISS (ZARYA)", link_mode="sstv")
+    assert chosen["found"] is True and chosen["ambiguous"] is False
+    assert chosen["downlink"]["mode"] == "sstv"
+
+    bad_mode = SL.tuning_advice("NOAA 19", link_mode="sstv")
+    assert bad_mode["found"] is False and bad_mode["unknown_link_mode"] is True
+    assert "apt" in bad_mode["note"]
+
+    missing = SL.tuning_advice("NO SUCH SAT")
+    assert missing["found"] is False and missing["downlink_count"] == 0
+    assert missing["downlink_options"] == []
+
+
 def test_decoders_freq_table_derives_from_catalog():
     """decoders.SATELLITE_FREQUENCIES 皮进自目录：同值、键经 tle_aliases 桥接。"""
     from mbdsdr_ai.decoders import SATELLITE_FREQUENCIES

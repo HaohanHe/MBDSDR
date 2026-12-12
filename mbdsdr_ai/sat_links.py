@@ -437,6 +437,56 @@ def find_tuning_for(sat_name: str) -> Optional[Dict[str, Any]]:
     return {"entry": found["entry"], "downlink": found["downlinks"][0]}
 
 
+def tuning_advice(sat_name: str,
+                  link_mode: Optional[str] = None) -> Dict[str, Any]:
+    """「点星即听」该拧到哪：**多链路必须显式 link_mode**，不取第一条。
+
+    返回字段：
+    - ``found``：是否已选定唯一一条下行（true 才有 ``downlink``）；
+    - ``ambiguous``：多链路未选定（true）——此时 ``downlink`` 为 None，
+      ``downlink_options`` 列出全部候选，让调用方/模型自己选；
+    - ``unknown_link_mode``：给了 link_mode 但不在该星档案里；
+    - ``downlink_count`` / ``downlink_options``：候选条数与候选本身。
+
+    单链路的星直接给唯一一条（``ambiguous=False``）；查不到星给
+    ``found=False`` 且三项全空——如实空态，不猜频率。
+    """
+    found = find_tuning_options(sat_name)
+    if not found:
+        return {"found": False, "ambiguous": False, "unknown_link_mode": False,
+                "downlink": None, "downlink_count": 0,
+                "downlink_options": [], "note": f"链路目录里没有 {sat_name} 的下行频点"}
+    links = list(found["downlinks"])
+    entry = found["entry"]
+    base = {"entry": entry, "downlink_count": len(links),
+            "downlink_options": links}
+    if link_mode:
+        wanted = str(link_mode).strip().lower()
+        matches = [link for link in links if wanted in link_mode_aliases(link)]
+        if len(matches) == 1:
+            return dict(base, found=True, ambiguous=False,
+                        unknown_link_mode=False, downlink=matches[0], note="")
+        if not matches:
+            modes = sorted({str(link.get("mode") or "") for link in links} - {""})
+            return dict(base, found=False, ambiguous=False,
+                        unknown_link_mode=True, downlink=None,
+                        note=(f"该星没有 link_mode={wanted} 的下行；可选："
+                              + " / ".join(modes)))
+        # 同一 link_mode 命中多条（例如同模式两个频段）：仍然不替人挑。
+        return dict(base, found=False, ambiguous=True,
+                    unknown_link_mode=False, downlink=None,
+                    note=(f"link_mode={wanted} 命中 {len(matches)} 条，"
+                          "请再按频点确认"))
+    if len(links) == 1:
+        return dict(base, found=True, ambiguous=False,
+                    unknown_link_mode=False, downlink=links[0], note="")
+    modes = sorted({str(link.get("mode") or "") for link in links} - {""})
+    return dict(base, found=False, ambiguous=True,
+                unknown_link_mode=False, downlink=None,
+                note=(f"该星有 {len(links)} 条公开下行（{' / '.join(modes)}），"
+                      "必须用 link_mode 明确选一条；不默认取第一条"))
+
+
 # ------------------------------------------------- 机器数据源（W92，SatNOGS）
 def machine_targets() -> List[Dict[str, Any]]:
     """人工目录里声明了 ``norad_cat_id`` 的星（拉库目标，去重保序）。"""
@@ -571,20 +621,16 @@ def register_tool_registry(registry) -> None:
 
     def _tuning(args):
         sat = str(args.get("norad_name", ""))
-        found = find_tuning_for(sat)
-        if found is None:
-            return ToolResult(
-                success=True,
-                content=(f"链路目录里没有 {sat} 的下行频点"
-                         "（如实空态：不猜频率）"),
-                data={"found": False})
-        entry, link = found["entry"], found["downlink"]
+        advice = tuning_advice(sat, args.get("link_mode"))
+        if not advice.get("found"):
+            return ToolResult(success=True, content=advice["note"], data=advice)
+        entry, link = advice["entry"], advice["downlink"]
         return ToolResult(
             success=True,
             content=(f"{entry['display_name']}：拧到 "
                      f"{link['freq_hz']/1e6:.4f} MHz（{link['mode']}）"
                      f"——{entry.get('culture', '')}"),
-            data={"found": True, "entry": entry, "downlink": link})
+            data=advice)
 
     registry.register(
         name="sat_link_list",
@@ -639,11 +685,14 @@ def register_tool_registry(registry) -> None:
         name="sat_link_tuning",
         description=(
             "按 TLE 星名取收听建议：norad_name 对齐轨道工具的卫星名，"
-            "返回第一条下行频点与星性注记。目录里没有就如实说没有，不猜。"
-            "副作用：纯只读。"),
+            "返回下行频点、体制与星性注记。多链路卫星（ISS/QO-100 等）必须给 "
+            "link_mode 明确选一条，否则如实返回候选与 ambiguous，不取第一条。"
+            "目录里没有就如实说没有，不猜。副作用：纯只读。"),
         parameters={
             "type": "object",
             "properties": {"norad_name": {"type": "string",
-                                          "description": "TLE 里的卫星名"}},
+                                          "description": "TLE 里的卫星名"},
+                           "link_mode": {"type": "string",
+                                         "description": "多链路必填：nfm/packet/sstv/apt/…"}},
             "required": ["norad_name"]},
         handler=_tuning, category="satellite")

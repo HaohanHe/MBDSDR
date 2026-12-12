@@ -1118,8 +1118,8 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
                       {"ok": True})[1], write=True)
 
     # ---- 卫星链路目录（sat_links：点星即听的数据底座，只读纯数据） ----
-    from ..sat_links import (find_tuning_for, identify_by_freq,
-                             list_link_sats, load_sat_archive, load_sat_link)
+    from ..sat_links import (identify_by_freq, list_link_sats,
+                             load_sat_archive, load_sat_link, tuning_advice)
 
     def _sat_archive_get(c, a):
         try:
@@ -1148,12 +1148,8 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         return {"hits": hits}
 
     def _sat_link_tuning(c, a):
-        found = find_tuning_for(str(a.get("norad_name", "")))
-        if found is None:
-            return {"found": False, "note": "链路目录里没有该星下行频点"
-                    "（如实空态，不猜频率）"}
-        return {"found": True, "entry": found["entry"],
-                "downlink": found["downlink"]}
+        # 多链路不取第一条：没给 link_mode 就返回候选 + ambiguous，让调用方选。
+        return tuning_advice(str(a.get("norad_name", "")), a.get("link_mode"))
 
     add("sat_link_list",
         "列出链路目录全部星名（知名卫星下行频点表：点星即听的数据底座）。"
@@ -1179,9 +1175,11 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         _sat_link_identify)
 
     add("sat_link_tuning",
-        "按 TLE 星名取收听建议（norad_name 对齐轨道工具卫星名）：第一条"
-        "下行频点与星性注记。目录没有就如实说没有。只读纯数据。",
-        _schema({"norad_name": _STR}, ["norad_name"]), _sat_link_tuning)
+        "按 TLE 星名取收听建议（norad_name 对齐轨道工具卫星名）：下行频点与"
+        "星性注记。多链路卫星（ISS/QO-100 等）必须给 link_mode 明确选一条，"
+        "否则返回候选 + ambiguous，不取第一条。目录没有就如实说没有。只读纯数据。",
+        _schema({"norad_name": _STR, "link_mode": _STR}, ["norad_name"]),
+        _sat_link_tuning)
 
     def _sat_pass_capture_plan(c, a):
         # MCP 面只做无副作用规划；真实硬件执行由 Agent 的 sat_pass_capture

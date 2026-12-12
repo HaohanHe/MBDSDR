@@ -77,6 +77,23 @@ def test_tuning_found_and_honest_miss():
     assert "note" in miss
 
 
+def test_tuning_multi_link_requires_explicit_mode():
+    """ISS 三条下行：不给 link_mode 就只报候选，不默认 nfm 那一条。"""
+    ts = MCPToolSet()
+    ambiguous = ts.call_tool("sat_link_tuning", {"norad_name": "ISS (ZARYA)"})
+    assert ambiguous["found"] is False
+    assert ambiguous["ambiguous"] is True
+    assert ambiguous["downlink"] is None
+    assert ambiguous["downlink_count"] == 3
+    assert [o["mode"] for o in ambiguous["downlink_options"]] == [
+        "nfm", "packet", "sstv"]
+
+    chosen = ts.call_tool("sat_link_tuning",
+                          {"norad_name": "ISS (ZARYA)", "link_mode": "packet"})
+    assert chosen["found"] is True
+    assert chosen["downlink"]["mode"] == "packet"
+
+
 # ── Agent tool_registry 面 ──────────────────────────────────
 def test_agent_surface_registration():
     from mbdsdr_ai.sdr_tools import register_sdr_tools
