@@ -96,6 +96,79 @@ def test_hold_cleared_with_data():
 
 
 # ---------------------------------------------------------------------------
+# 衰减 hold（P6 / SDR++ fftHoldSpeed 同款：hold = max(spec, hold - speed)）
+# ---------------------------------------------------------------------------
+def test_max_hold_decay_falls_toward_live_value():
+    """信号消失后包络每帧回落 N dB，触底停在实时值，不再往下跌。"""
+    from spectrum_widget import SpectrumDataGenerator
+    gen = SpectrumDataGenerator(num_bins=64)
+    gen.set_max_hold(True)
+    gen.set_hold_decay_db(2.0)
+    _push_frame(gen, 10, -50.0)                  # 首帧拷贝：-50
+    assert gen.max_hold[10] == pytest.approx(-50.0)
+    _push_frame(gen, 10, -90.0)                  # 信号没了：-50 - 2
+    assert gen.max_hold[10] == pytest.approx(-52.0)
+    for _ in range(19):                          # -52 - 2*19 = -90
+        _push_frame(gen, 10, -90.0)
+    assert gen.max_hold[10] == pytest.approx(-90.0)
+    for _ in range(5):                           # 触底 -90 后不再动
+        _push_frame(gen, 10, -90.0)
+    assert gen.max_hold[10] == pytest.approx(-90.0)
+
+
+def test_min_hold_decay_rises_toward_live_value():
+    """Min 包络的反向：每帧抬高 N dB，触顶停在实时值。"""
+    from spectrum_widget import SpectrumDataGenerator
+    gen = SpectrumDataGenerator(num_bins=64)
+    gen.set_min_hold(True)
+    gen.set_hold_decay_db(1.0)
+    _push_frame(gen, 63, -60.0, floor_db=-90.0)  # 首帧拷贝：bin0 = -90
+    assert gen.min_hold[0] == pytest.approx(-90.0)
+    _push_frame(gen, 63, -60.0, floor_db=-60.0)  # 底噪抬到 -60：-90 + 1
+    assert gen.min_hold[0] == pytest.approx(-89.0)
+    for _ in range(30):                          # 触顶 -60 后不再动
+        _push_frame(gen, 63, -60.0, floor_db=-60.0)
+    assert gen.min_hold[0] == pytest.approx(-60.0)
+
+
+def test_hold_decay_default_is_permanent():
+    """默认 0 = 永久保持（旧行为不许被衰减口径改动）。"""
+    from spectrum_widget import SpectrumDataGenerator
+    gen = SpectrumDataGenerator(num_bins=64)
+    assert gen.hold_decay_db == 0.0
+    gen.set_max_hold(True)
+    _push_frame(gen, 10, -50.0)
+    for _ in range(40):
+        _push_frame(gen, 10, -90.0)
+    assert gen.max_hold[10] == pytest.approx(-50.0), "decay=0 时包络不许回落"
+
+
+def test_hold_decay_rejects_bad_values_without_clearing_envelope():
+    from spectrum_widget import SpectrumDataGenerator
+    gen = SpectrumDataGenerator(num_bins=64)
+    gen.set_max_hold(True)
+    _push_frame(gen, 10, -50.0)
+    before = gen.max_hold.copy()
+    for bad in (-1.0, float("nan"), float("inf"), None, "x"):
+        gen.set_hold_decay_db(bad)               # type: ignore[arg-type]
+        assert gen.hold_decay_db == 0.0, f"{bad!r} 应被夹成 0（永久）"
+        assert np.array_equal(gen.max_hold, before), "改衰减速度不该清空包络"
+
+
+def test_hold_decay_spin_wires_generator(qapp):
+    """「更多」里的保持衰减旋钮接线：改值即改 generator，断连仍可改。"""
+    from spectrum_widget import SpectrumPanel
+    panel = SpectrumPanel()
+    assert panel.generator.hold_decay_db == 0.0
+    panel._hold_decay_spin.setValue(0.5)
+    assert panel.generator.hold_decay_db == pytest.approx(0.5)
+    panel.set_connected(False)
+    assert panel._hold_decay_spin.isEnabled(), "保持衰减是纯显示项，断连也得可改"
+    panel._hold_decay_spin.setValue(0.0)
+    assert panel.generator.hold_decay_db == 0.0
+
+
+# ---------------------------------------------------------------------------
 # SNR 计算
 # ---------------------------------------------------------------------------
 def _panel_with_spectrum(qapp, spec_db: np.ndarray, center=100e6, span=2.4e6):

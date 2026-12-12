@@ -3848,6 +3848,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/spectrum_widget.py` | 证据线/248c3a42（P15 频段彩带左右边界线：新增 _band_edges_visible 判据与 _draw_band_edges（overlay 遍，画在谱迹之上），接管 多机线/42 的过期 claim） | 2026-12-12 23:28 | 本笔 |
 | `tests/test_spectrum_bandplan.py` | 证据线/248c3a42（P15 边界线：9 条用例（判据纯函数 + 有无边线像素对拍 + 裁切侧不画线），接管 多机线/42 的过期 claim） | 2026-12-12 23:28 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（P15 边界线四元组入库（2d51c823 / spectrum_widget.py:2133），次批候选收敛到 S6(b)/P6/S5） | 2026-12-12 23:34 | 本笔 |
+| `desktop/spectrum_widget.py` | 证据线/248c3a42（P6 衰减 hold：generator 加 hold_decay_db/set_hold_decay_db + _update_hold 衰减口径，「更多」加保持衰减旋钮） | 2026-12-12 23:52 | 本笔 |
+| `tests/test_hold_snr.py` | 证据线/248c3a42（P6 衰减 hold 5 条用例（max/min 回落、默认永久、坏值夹 0 不清包络、旋钮接线）） | 2026-12-12 23:52 | 本笔 |
+| `tests/test_spectrum_display_controls_disconnected.py` | 证据线/248c3a42（新增保持衰减旋钮后：显示项元组 +1、菜单行数 10→11、可用控件 9→10） | 2026-12-12 23:52 | 本笔 |
+| `docs/tooltip-dynamic-baseline.json` | 证据线/248c3a42（登记新透传 tooltip decay_tip 两处（原因 passthrough，运行时用例同 gate_tip）） | 2026-12-12 23:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

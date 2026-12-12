@@ -313,8 +313,22 @@ class SpectrumDataGenerator:
         self.show_min_hold = False
         self.max_hold: Optional[np.ndarray] = None
         self.min_hold: Optional[np.ndarray] = None
+        # 衰减 hold（P6 / SDR++ fftHoldSpeed 同款语义）：每帧把包络朝实时值
+        # 回落这么多 dB，触底就停在当前实时值。0 = 永久保持（默认，旧行为）。
+        self.hold_decay_db: float = 0.0
 
     # ------------------------------------------------------------------ hold
+    def set_hold_decay_db(self, db: float):
+        """设置 hold 每帧衰减（dB/帧）。0 = 永久；非有限或负数按 0 处理。
+
+        只改衰减速度，不动已有包络——用户调旋钮时不该看到包络突然清空。
+        """
+        try:
+            v = float(db)
+        except (TypeError, ValueError):
+            v = 0.0
+        self.hold_decay_db = v if np.isfinite(v) and v > 0.0 else 0.0
+
     def set_max_hold(self, on: bool):
         """开关 Max hold；关闭即丢包络，重开从头攒。"""
         self.show_max_hold = bool(on)
@@ -328,16 +342,26 @@ class SpectrumDataGenerator:
             self.min_hold = None
 
     def _update_hold(self):
-        """把当前 spectrum 并入运行 max/min 包络（尺寸不符则重建）。"""
+        """把当前 spectrum 并入运行 max/min 包络（尺寸不符则重建）。
+
+        ``hold_decay_db > 0`` 时走衰减口径：先让旧包络朝实时值回落 N dB，
+        再取极值（SDR++ `pushFFT` 的 ``hold = max(spec, hold - speed)``）。
+        触底就停在当前实时值，不会掉到实时曲线下面。
+        """
         spec = self.spectrum
+        decay = float(self.hold_decay_db)
         if self.show_max_hold:
             if self.max_hold is None or len(self.max_hold) != self.num_bins:
                 self.max_hold = spec.copy()
+            elif decay > 0.0:
+                np.maximum(spec, self.max_hold - decay, out=self.max_hold)
             else:
                 np.maximum(self.max_hold, spec, out=self.max_hold)
         if self.show_min_hold:
             if self.min_hold is None or len(self.min_hold) != self.num_bins:
                 self.min_hold = spec.copy()
+            elif decay > 0.0:
+                np.minimum(spec, self.min_hold + decay, out=self.min_hold)
             else:
                 np.minimum(self.min_hold, spec, out=self.min_hold)
 
@@ -2986,6 +3010,26 @@ class SpectrumPanel(QWidget):
                               self._maxhold_chk))
         more_rows.append(_row(self._minhold_chk, self._bookmark_chk,
                               self._bandplan_chk))
+
+        # 衰减 hold（P6）：0 = 永久（默认，旧行为）；>0 每帧回落 N dB 后停在实时值。
+        hold_decay_label = QLabel("保持衰减:")
+        decay_tip = (
+            "Max/Min 保持每帧回落多少 dB（SDR++ fftHoldSpeed 同款语义：\n"
+            "hold = max(实时值, hold − 该值)）。\n"
+            "0 = 永久保持（默认值）；0.3 对应 SDR++ 的默认值（其 20 fps 档）；\n"
+            "回落触底就停在当前实时值，不会掉到实时曲线下面。")
+        self._hold_decay_spin = QDoubleSpinBox()
+        self._hold_decay_spin.setObjectName("holdDecaySpin")
+        self._hold_decay_spin.setRange(0.0, 10.0)
+        self._hold_decay_spin.setDecimals(1)
+        self._hold_decay_spin.setSingleStep(0.1)
+        self._hold_decay_spin.setValue(self.generator.hold_decay_db)
+        self._hold_decay_spin.setSuffix(" dB/帧")
+        self._hold_decay_spin.setToolTip(decay_tip)
+        hold_decay_label.setToolTip(decay_tip)
+        self._hold_decay_spin.valueChanged.connect(
+            lambda v: self.generator.set_hold_decay_db(float(v)))
+        more_rows.append(_row(hold_decay_label, self._hold_decay_spin))
         more_rows.append(_row(self._auto_db_chk))
 
         gate_label = QLabel("峰值门(相对本帧中位):")
