@@ -5,7 +5,8 @@
 （四元组）；配合说明、表格、复核记录里大量 ``路径:行号`` 引用没人查。
 2026-12-13 对 8 份活文档做了首轮人工审计：363 处引用里 12 处起点已经落到
 空行或 `}` 上（文件本身在、行号也没越界，所以旧判据一条都咬不到），
-逐条按符号重定位后复跑为 0。本门把同一判据固化成机器检查。
+逐条按符号重定位后复跑为 0。本门把同一判据固化成机器检查（范围后来扩到
+10 份：加入 `hw-acceptance.md` 与 `doppler-compensation.md`）。
 
 口径（有意收窄）：
 - 只认反引号里的 ``路径:行号`` / ``路径:行号-行号``，路径以本仓目录前缀开头；
@@ -37,6 +38,7 @@ LIVING_DOCS: Tuple[str, ...] = (
     "docs/design-basis.md",
     "docs/known-red-register.md",
     "docs/hw-acceptance.md",
+    "docs/doppler-compensation.md",
 )
 
 _OWN_PREFIXES: Tuple[str, ...] = (
