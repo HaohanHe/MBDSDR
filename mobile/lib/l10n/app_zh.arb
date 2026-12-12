@@ -77,6 +77,7 @@
   "remoteSkySunAlt": "太阳高度",
   "remoteSkyIndex": "观星指数",
   "remoteSkyNextPass": "下一过境",
+  "remoteSkyPassNow": "正在过境",
   "remoteSkyPassInProgress": "过境中",
   "remoteSkyPassMinutes": "{minutes} 分钟后",
   "@remoteSkyPassMinutes": {

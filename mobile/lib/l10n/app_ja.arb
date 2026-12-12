@@ -32,6 +32,7 @@
   "remoteSkySunAlt": "太陽高度",
   "remoteSkyIndex": "星空指数",
   "remoteSkyNextPass": "次のパス",
+  "remoteSkyPassNow": "パス通過中",
   "remoteSkyPassInProgress": "パス中",
   "remoteSkyPassMinutes": "{minutes} 分後",
   "remoteSkyPassMaxAlt": "最大 {alt}°",

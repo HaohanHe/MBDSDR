@@ -399,17 +399,17 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   String? _passesLine(AppLocalizations l10n) {
     final Map<String, dynamic>? data = _passes;
     if (data == null && !_passesFailed) return null;
-    final String prefix = l10n.remoteSkyNextPass;
-    if (data == null) return '$prefix: ${l10n.remoteSkyPassesUnknown}';
+    final String basePrefix = l10n.remoteSkyNextPass;
+    if (data == null) return '$basePrefix: ${l10n.remoteSkyPassesUnknown}';
     final Object? rawList = data['passes'];
     if (rawList is! List || rawList.isEmpty) {
-      return '$prefix: ${l10n.remoteSkyNoPasses}';
+      return '$basePrefix: ${l10n.remoteSkyNoPasses}';
     }
     final _NextPass? pass = _parseNextPass();
     if (pass == null) {
       // 列表里有过境但都已落地平线：不能说「无过境数据」（数据在，只是过期），
       // 也不能把刚结束的那条当「下一过境」。
-      return '$prefix: ${l10n.remoteSkyPassesAllEnded}';
+      return '$basePrefix: ${l10n.remoteSkyPassesAllEnded}';
     }
     final DateTime riseLocal = DateTime.fromMillisecondsSinceEpoch(
       (pass.riseUnix * 1000).round(),
@@ -419,8 +419,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         '${riseLocal.minute.toString().padLeft(2, '0')}';
     final double now =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    // 正在过境就不能再叫「下一过境」：同一句前缀在两种状态下意思不同。
+    final bool inProgress = pass.riseUnix <= now && pass.setUnix > now;
+    final String prefix = inProgress ? l10n.remoteSkyPassNow : l10n.remoteSkyNextPass;
     final String timing;
-    if (pass.riseUnix <= now && pass.setUnix > now) {
+    if (inProgress) {
       timing = l10n.remoteSkyPassInProgress;
     } else {
       final int minutes = ((pass.riseUnix - now) / 60.0).ceil();

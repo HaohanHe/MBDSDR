@@ -3740,6 +3740,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,net/GatewayController.kt,ui/PassActions.kt}` | 证据线/248c3a42（今晚按 AOS..LOS 标 进行中/已结束，已结束不再给对准/收听；PassTarget 增 losUnix） | 2026-12-12 08:07 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（今晚行状态加 30s 墙钟心跳，过 AOS/LOS 不再等别的重组） | 2026-12-12 08:12 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（换过境只在仍可追的过境里循环；全部结束则保持现选中项） | 2026-12-12 08:18 | 本笔 |
+| `mobile/lib/{pages/remote_sky_page.dart,l10n/app_zh.arb,l10n/app_en.arb,l10n/app_ja.arb}` | 证据线/248c3a42（远程天空过境中改口「正在过境」，不再叫「下一过境」） | 2026-12-12 08:21 | 本笔 |
+| `mobile/test/remote_sky_page_test.dart` | 证据线/248c3a42（钉住过境中前缀改口） | 2026-12-12 08:21 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

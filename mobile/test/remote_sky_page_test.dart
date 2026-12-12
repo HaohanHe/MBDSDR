@@ -641,6 +641,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(alerts.shown, isEmpty);
     expect(alerts.cancelled, isNotEmpty);
+    // 正在过境就不能再叫「下一过境」：前缀随状态改口，与头显一致。
+    expect(find.textContaining('正在过境: ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境: ISS'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

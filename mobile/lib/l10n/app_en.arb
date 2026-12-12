@@ -32,6 +32,7 @@
   "remoteSkySunAlt": "Sun altitude",
   "remoteSkyIndex": "Stargazing index",
   "remoteSkyNextPass": "Next pass",
+  "remoteSkyPassNow": "Pass in progress",
   "remoteSkyPassInProgress": "in progress",
   "remoteSkyPassMinutes": "in {minutes} min",
   "remoteSkyPassMaxAlt": "max {alt}°",
