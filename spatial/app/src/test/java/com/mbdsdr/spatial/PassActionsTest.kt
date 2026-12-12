@@ -234,6 +234,18 @@ class PassActionsTest {
     }
 
     @Test
+    fun tleAgeCaptionSeparatesKnownUnknownAndFuture() {
+        assertEquals("TLE 距今 30 分钟", PassActions.tleAgeCaption(0.5))
+        assertEquals("TLE 距今 2.4 小时", PassActions.tleAgeCaption(2.44))
+        assertEquals(
+            "TLE 历元在未来（本机/网关时钟可疑）",
+            PassActions.tleAgeCaption(-0.5),
+        )
+        assertNull("老网关没给就不编年龄", PassActions.tleAgeCaption(null))
+        assertNull(PassActions.tleAgeCaption(Double.NaN))
+    }
+
+    @Test
     fun emptyListNoteSeparatesNotFetchedFromFetchedButUnusable() {
         val notFetched = PassActions.emptyListNote(stale = false, returned = null)
         assertTrue(notFetched, notFetched.contains("还没数据"))

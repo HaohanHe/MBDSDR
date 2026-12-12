@@ -5311,13 +5311,17 @@ private fun ImmersivePassFreshness(clock: ImmersiveClock, state: GatewayUiState)
     val stale = state.passesStale ||
         (state.passesUpdatedUnix > 0L &&
             unix - state.passesUpdatedUnix > GatewayController.PASSES_TTL_SEC)
+    val freshness = GatewayFormat.freshnessSuffix(
+        unix,
+        state.passesUpdatedUnix,
+        GatewayController.PASSES_TTL_SEC,
+        state.passesStale,
+    ).removePrefix(" · ")
+    // 「数据几秒前」讲的是拉取时间；预报准不准还看 TLE 多旧——两件事都写，
+    // 陈旧结果不谈年龄（旧列表的 TLE 龄不代表现在这份）。
+    val tleAge = if (!stale) PassActions.tleAgeCaption(state.tleAgeHours) else null
     Text(
-        text = GatewayFormat.freshnessSuffix(
-            unix,
-            state.passesUpdatedUnix,
-            GatewayController.PASSES_TTL_SEC,
-            state.passesStale,
-        ).removePrefix(" · "),
+        text = if (tleAge == null) freshness else "$freshness · $tleAge",
         style = UiType.Body,
         color = if (stale) UiTokens.Honest else UiTokens.TextTertiary,
     )

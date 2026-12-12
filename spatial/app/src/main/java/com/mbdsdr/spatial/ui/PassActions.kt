@@ -144,7 +144,7 @@ object PassActions {
         if (stale) return "本地时间 · 上次结果（刷新失败，不是最新 TLE）"
         val parts = mutableListOf("本地时间")
         criteriaText(hours, minAltDeg)?.let { parts.add(it) }
-        parts.add(tleAgeText(tleAgeHours) ?: "最新 TLE")
+        parts.add(tleAgeCaption(tleAgeHours) ?: "最新 TLE")
         if (shown > 0 && total > shown) {
             parts.add("列前 $shown 条（本次可追 $total 条）")
         }
@@ -188,7 +188,7 @@ object PassActions {
         tleAgeHours: Double? = null,
         hours: Double? = null,
     ): String {
-        val age = tleAgeText(tleAgeHours)
+        val age = tleAgeCaption(tleAgeHours)
         val ageTail = if (age != null) "；$age" else ""
         if (stale) {
             return "过境刷新失败：上次结果里的过境也已落地平线，暂无可追的。" +
@@ -216,8 +216,11 @@ object PassActions {
     /**
      * TLE 年龄的一句话；不知道（老网关没给/非有限）返回 null。
      * 负数是历元在未来，属时钟可疑，照实说。
+     *
+     * 公开给 HUD「下一过境」行复用：那一行只报「数据几秒前」，而预报精度
+     * 取决于 TLE 多旧——两件事不能只报一件。
      */
-    private fun tleAgeText(tleAgeHours: Double?): String? = when {
+    fun tleAgeCaption(tleAgeHours: Double?): String? = when {
         tleAgeHours == null || !tleAgeHours.isFinite() -> null
         tleAgeHours < 0.0 -> "TLE 历元在未来（本机/网关时钟可疑）"
         tleAgeHours < 1.0 -> "TLE 距今 " +
