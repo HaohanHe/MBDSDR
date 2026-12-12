@@ -271,6 +271,14 @@ class PassActionsTest {
                 reversed, 1_100L, hasDownlink = true,
                 receiving = true, following = false).enabled,
         )
+        // 单点轨迹：phase 会判 LIVE，但算不了频移（startDopplerFollow 要
+        // 至少两个点），门也不能开——否则又是一扇点了才说不行的门。
+        val single = listOf(TrackPoint(unix = 1_100L, azDeg = 0.0, elDeg = 10.0))
+        assertFalse(
+            PassActions.dopplerGate(
+                single, 1_100L, hasDownlink = true,
+                receiving = true, following = false).enabled,
+        )
     }
 
     @Test

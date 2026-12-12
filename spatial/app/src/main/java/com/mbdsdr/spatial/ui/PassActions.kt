@@ -233,8 +233,12 @@ object PassActions {
         following: Boolean,
     ): DopplerGate {
         val phase = PassTrack.phase(track, nowUnix)
+        // 单点轨迹也算「覆盖此刻」，但 `startDopplerFollow` 需要至少两个点
+        // 才能算频移——这里同一口径，否则又是一扇点了才说「没有轨迹」的门。
+        val hasTrackWindow = track.size >= 2
         val enabled = following ||
-            (receiving && hasDownlink && phase == PassTrack.Phase.LIVE)
+            (receiving && hasDownlink && hasTrackWindow &&
+                phase == PassTrack.Phase.LIVE)
         val note = when (phase) {
             PassTrack.Phase.AFTER -> "已落地平线"
             PassTrack.Phase.BEFORE -> "未开始"
