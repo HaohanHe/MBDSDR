@@ -104,6 +104,11 @@ class StoryBeatsTest {
         )
         assertTrue(unpaired[5].line.contains("工作台"))
         assertTrue(unpaired[5].line.contains("网关"))
+        // 配对后指到真的能做的两件事：工作台「今晚」与常驻 SDR/GNSS 链路行，
+        // 不能笼统说「台面上的接收」（那会读成「正在接收」）。
+        assertTrue(beats[5].line.contains("今晚"))
+        assertTrue(beats[5].line.contains("SDR"))
+        assertTrue(beats[5].line.contains("GNSS"))
     }
 
     @Test
