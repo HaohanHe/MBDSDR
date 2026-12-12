@@ -1375,14 +1375,28 @@ fun SdrPanel(
                 color = UiTokens.Status,
             )
         }
+        // 「收听」在两个布局里必须同一口径：没有会话就禁用并写明缺什么，
+        // 不能紧凑模式亮着、点下去只回一句「先开始接收」（紧凑模式还看不到那句）。
+        val listenBlock = SdrEntryGates.listenBlockReason(
+            listening = listening,
+            hasSession = session != null,
+            stopping = stopping,
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (compact) {
                 com.mbdsdr.spatial.ui.ActionChip(
-                    text = if (listening) "停止收听" else "收听",
+                    text = if (listening) {
+                        "停止收听"
+                    } else if (listenBlock == null) {
+                        "收听"
+                    } else {
+                        "收听（$listenBlock）"
+                    },
                     on = listening,
+                    enabled = listenBlock == null,
                     onClick = { if (listening) stopListening("已停止收听") else startListening() },
                 )
                 com.mbdsdr.spatial.ui.ActionChip(
@@ -1405,11 +1419,19 @@ fun SdrPanel(
                 onClick = {
                     if (listening) stopListening("已停止收听") else startListening()
                 },
-                enabled = listening || (session != null && !stopping),
+                enabled = listenBlock == null,
             ) {
                 Text(
                     text = if (listening) "停止收听" else "收听",
                     style = PicoTheme.typography.bodySmall,
+                )
+            }
+            listenBlock?.let { reason ->
+                // 禁用态旁边直接写缺什么，不靠用户点了才知道。
+                Text(
+                    text = reason,
+                    style = PicoTheme.typography.bodySmall,
+                    color = UiTokens.TextTertiary,
                 )
             }
             Button(

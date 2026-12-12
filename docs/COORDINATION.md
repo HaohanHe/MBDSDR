@@ -3744,6 +3744,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/remote_sky_page_test.dart` | 证据线/248c3a42（钉住过境中前缀改口） | 2026-12-12 08:21 | 本笔 |
 | `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（SDR 读停顿带 data_age_s（仅在线；负数不夹）） | 2026-12-12 08:42 | 本笔 |
 | `tests/test_desktop_hotplug_autorecovery.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 08:42 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrEntryGates.kt` | 证据线/248c3a42（SDR「收听」入口门控纯函数（紧凑模式与完整面板同口径）） | 2026-12-12 10:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/ui/SdrEntryGatesTest.kt` | 证据线/248c3a42（SDR「收听」入口门控单测） | 2026-12-12 10:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
