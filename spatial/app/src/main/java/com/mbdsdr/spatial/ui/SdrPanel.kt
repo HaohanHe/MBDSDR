@@ -112,11 +112,16 @@ fun SdrPanel(
     // 天球「开收」带来的下行频点与链路：只预填，不自动开始（接收仍要人确认）。
     // 链路模式只映射成人话提示，不按默认值猜解调。
     var linkHint by remember { mutableStateOf<LinkModeHint.Hint?>(null) }
+    // 用户从工作台候选 chip 挑的那条下行（Hz）。多链路星的 `/passes` 不给
+    // 单一 `downlink_hz`，不记住这个就会「刚选完却说没有下行频点」。
+    // 按过境名重置：换了一条过境还带着上一颗星的频点会算错多普勒对象。
+    var pickedLinkHz by remember(passName) { mutableStateOf<Double?>(null) }
     LaunchedEffect(presetMhz, presetMode) {
         val mhz = presetMhz
         if (mhz != null && mhz.isFinite() && mhz > 0.0) {
             freqText = String.format(java.util.Locale.US, "%.3f", mhz)
             linkHint = LinkModeHint.forMode(presetMode)
+            pickedLinkHz = mhz * 1e6
             onPresetConsumed()
         }
     }
@@ -512,7 +517,7 @@ fun SdrPanel(
 
     fun stopDopplerFollow(restore: Boolean = true, note: String? = null) {
         val sdr = session
-        val base = passDownlinkHz
+        val base = PassActions.dopplerBaseHz(passDownlinkHz, pickedLinkHz)
         dopplerJob?.cancel()
         dopplerJob = null
         dopplerFollow = false
@@ -532,7 +537,7 @@ fun SdrPanel(
             dopplerText = "先开始接收再跟随多普勒"
             return
         }
-        val base = passDownlinkHz
+        val base = PassActions.dopplerBaseHz(passDownlinkHz, pickedLinkHz)
         if (base == null || passTrack.size < 2) {
             dopplerText = "没有可用的过境轨迹/下行频点"
             return
@@ -1530,7 +1535,8 @@ fun SdrPanel(
         val dopplerGate = PassActions.dopplerGate(
             track = passTrack,
             nowUnix = passNowUnix,
-            hasDownlink = passDownlinkHz != null,
+            // 多链路星的下行由用户挑：挑过就用那条当基准，别再说「没有频点」。
+            hasDownlink = PassActions.dopplerBaseHz(passDownlinkHz, pickedLinkHz) != null,
             receiving = session != null && !stopping,
             following = dopplerFollow,
         )

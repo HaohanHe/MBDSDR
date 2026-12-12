@@ -284,6 +284,20 @@ object PassActions {
     data class DopplerGate(val enabled: Boolean, val note: String?)
 
     /**
+     * 多普勒跟随的基准频点：网关给了唯一下行就用它，否则用用户刚挑的候选。
+     *
+     * 多链路星（ISS）的 `/passes` 不下发 `downlink_hz`（不替人挑）。用户在
+     * 工作台点了「收听 packet 145.8250」之后，面板其实已经在正确的频点上
+     * 接收；此时若还按「没有下行频点」把跟随禁用，就是把人卡在半路——刚选
+     * 完却被告知没得选。用户没挑过仍返回 null：手动改频率不算「挑了链路」，
+     * 不能凭空解锁一个会对错对象的跟随。
+     */
+    fun dopplerBaseHz(passDownlinkHz: Double?, pickedLinkHz: Double?): Double? {
+        passDownlinkHz?.takeIf { it.isFinite() && it > 0.0 }?.let { return it }
+        return pickedLinkHz?.takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    /**
      * SDR 面板「多普勒跟随」此刻能不能点，以及「过境：X」后的状态标注。
      *
      * 只有轨迹覆盖此刻（AOS..LOS）才可点：AOS 前/ LOS 后按下去只会得到一句

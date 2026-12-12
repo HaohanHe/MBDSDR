@@ -187,6 +187,28 @@ class PassActionsTest {
     }
 
     @Test
+    fun dopplerBasePrefersGatewayDownlinkThenPickedLink() {
+        // 网关给了唯一下行：以它为准（用户挑的不该覆盖目录事实）。
+        assertEquals(
+            137_100_000.0,
+            PassActions.dopplerBaseHz(137_100_000.0, 145_825_000.0),
+        )
+        // 多链路星没有单一下行：用用户刚挑的那条，否则「刚选完就说没频点」。
+        assertEquals(
+            145_825_000.0,
+            PassActions.dopplerBaseHz(null, 145_825_000.0),
+        )
+        // 没挑过 / 非法值：不许凭空解锁跟随（会对错对象算多普勒）。
+        assertNull(PassActions.dopplerBaseHz(null, null))
+        assertNull(PassActions.dopplerBaseHz(0.0, 0.0))
+        assertNull(PassActions.dopplerBaseHz(Double.NaN, -1.0))
+        assertEquals(
+            145_800_000.0,
+            PassActions.dopplerBaseHz(null, 145_800_000.0),
+        )
+    }
+
+    @Test
     fun rowStateUsesLosThenFallsBackToTrackEnd() {
         val withLos = pass(losUnix = 2_200L)
         assertEquals(PassActions.RowState.BEFORE, PassActions.rowState(withLos, 500L))

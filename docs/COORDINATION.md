@@ -3794,6 +3794,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位（5732→5746、6847→6861）） | 2026-12-12 13:15 | 本笔 |
 | `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（§7.7 重定位 8012→8026） | 2026-12-12 13:15 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 11432→11446） | 2026-12-12 13:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/PassActions.kt` | 证据线/248c3a42（dopplerBaseHz：网关下行优先、其次用户挑的链路） | 2026-12-12 13:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 证据线/248c3a42（多普勒跟随基准与门用 pickedLinkHz 兜底） | 2026-12-12 13:20 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（dopplerBaseHz 用例） | 2026-12-12 13:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
