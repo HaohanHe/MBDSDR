@@ -10,7 +10,8 @@
 
 1. 五个参考项目本次共核到 **37 个关键模块**（Stellarium 10、stellarium-web-engine 8、SDR++ 8、gqrx 7、gpredict 4），整理成 **34 条机制条目**（天空 14、频谱 15、交互/配置 5）。
 2. **大部分常被点名的机制我们已经有了，而且部分做得更好**：光标锚定缩放、频段标签碰撞剔除、3 行书签堆放、VFO 带内 SNR、Max/Min hold、设置逐键迁移、快捷键冲突守卫、主题令牌、行星视大小+相位。这些不要再造一遍。
-3. 本轮建议开工的 5 类（详见 §6）：**goto 的大圆向量插值**（现为 az/alt 独立线性）、**频谱峰值检测双通道**（现为单遍局部极大）、**频率刻度阶梯/单位**（现固定 5 等分、MHz 两位）、**卫星地影/受晒状态**（现完全缺失）、**dB 量程自动与 Y 轴拖动**（现只有两个滑杆）。
+3. §6 那批「下一批可立即开工的 5 条」**已全部落地**（2026-12-12 逐条复核，证据行在 §6）：goto 大圆插值、峰值双通道、频率/dB 刻度阶梯与单位、卫星受晒/地影、dB 自动量程 + Y 轴拖动。**下面 §2/§3「我们现状」列的仍是 2026-11 的旧口径，已按现树改写**；下一批候选改到 §6 末尾，其中 **S4（消光 `k/sin` 与 Kasten-Young airmass 两处近似）是唯一涉及「同一物理量两套算法」的一条，但统一前要先定口径**，其余是体验项。
+   > 教训：本表曾是「再实现一遍已完成功能」的诱因（§6 五条全部已有实现却仍写着「建议开工」）。**派活前先按条目里的行号去读现树**，行号对不上就是陈旧，不能照抄结论。
 4. 最该警惕的包袱（详见 §5）：Stellarium 把消光公式同时写在 C++ 与 GLSL（双份数学源）、SDR++ 的频段标签“窄了就丢”与 ImGui/DSP 紧耦合、gqrx 的 QSettings 分散 + 硬编码快捷键、gpredict 的“只有实时时间”。
 5. 未读：`satdump`、`decoders`、`blackmagic` 等目录存在但不在本次「天空+频谱」范围；Stellarium 全仓标签碰撞只抽查了 `LabelMgr.cpp` 与 `StelSkyDrawer.cpp`，属「未找到」而非严格证明。
 
@@ -31,8 +32,8 @@
 | # | 问题 | 我们现状 | 参考实现位置 | 建议做法 | 优先级 | 风险 |
 |---|---|---|---|---|---|---|
 | S1 | 视角锁定（目标随时间移动） | `desktop/rf_sky_view.py:1351-1359` 锁定状态；`:1464-1467` 33ms tick；`:1605-1606` 重算目标+指数趋近；有 `test_sky_camera_lock.py` | `stellarium/src/core/StelMovementMgr.cpp:319-321`（flagLockEquPos）；`StelCore.cpp:537-551`（每帧 updateMotion）；`stellarium-web-engine/src/navigation.c:87-109`（四元数 slerp 锁定） | **不抄**。我们的「重算目标 + 指数趋近」与 SWE 的 slerp 语义等价，且已有速率钳制；无需引入四元数 | 低 | 无 |
-| S2 | goto 飞行路径 | `mbdsdr_ai/sky_interaction.py:108-117`（az 最短弧 + alt 线性增量）；`:125-140`（三者在 t 上各自 OutCubic） | `stellarium/src/core/StelMovementMgr.cpp:1482-1527`（aim/aimUp 向量 + 统一 speed）；`stellarium-web-engine/src/navigation.c:44-82`（时间用 smoothstep） | 改为**起点/目标单位向量 slerp**（或向量 lerp 后归一化），az/alt 只在重投影时解算。保留 OutCubic 与 duration 语义 | 高 | 近天顶路径与截图会变；需新增“过天顶”用例，否则会误判为回归 |
-| S3 | 天顶/天底奇异 | `mbdsdr_ai/sky_interaction.py:171-175` 只把 alt 夹到 ±(90−eps)，az 在极点仍无定义 | `stellarium/src/core/StelMovementMgr.cpp:1494-1521`（从 up 向量解出 az，并把起点 alt 退 1e-4°） | 与 S2 同批：起转前解一次 az，避免极点处 az 跳变；这是 Stellarium 的显式补丁，值得移植 | 中 | 与摄像机锁定叠加时需避免二次修正 |
+| S2 | goto 飞行路径 | **已落地（2026-12-12 复核，旧口径作废）**：`mbdsdr_ai/sky_interaction.py:100` 的 `_slerp_unit` 做单位向量最短大圆插值，`GotoAnimation.step`（`:164`）用它取中心指向、再反解 az/alt；az 最短弧（`:143-147`）与 OutCubic（`:159`）只负责端点归一与缓动。用例 `tests/test_sky_goto_path.py`（近天顶不俯冲、跨 0° 不抽搐、终点精确、1800× 快转下仍有限） | `stellarium/src/core/StelMovementMgr.cpp:1482-1527`（aim/aimUp 向量 + 统一 speed）；`stellarium-web-engine/src/navigation.c:44-82`（时间用 smoothstep） | **已按参考做法实现**，duration/OutCubic 手感不变；不再引四元数 | 低 | 截图基线未复查（路径形状确实变了）；真机观感未目验 |
+| S3 | 天顶/天底奇异 | **随 S2 一并解决**：`ViewState._clamp`（`mbdsdr_ai/sky_interaction.py:250-257`）仍把 alt 夹到 ±(90−1e-4)°，但插值已不发生在 az/alt 空间，极点处不会出现 az 跳变 | `stellarium/src/core/StelMovementMgr.cpp:1494-1521`（从 up 向量解出 az，并把起点 alt 退 1e-4°） | **不移植**：参考的「起转前解一次 az」是为 az/alt 插值打补丁，问题形态与我们不同；极点仍由 alt 夹取兜底 | 低 | 端点落在天顶时 az 在数学上无定义，属坐标奇异固有性质，显示层按夹取后 alt 处理 |
 | S4 | 大气消光模型 | `mbdsdr_ai/skyengine/stars.py:196-207` 用 `k/sin(alt)`；而 `mbdsdr_ai/atmosphere.py:170-190` 已有 Kasten-Young airmass，渲染链未使用 | `stellarium/src/core/RefractionExtinction.cpp:35-61`（apparent z 用 Rozenberg 1966，true z 用 Young 1994） | 渲染统一为 `Δm = airmass(alt) * k`，删除重复公式（与 `1/sin` 的差异随仰角降低增大：30° 约 0.3%、10° 约 3%、5° 约 10%，且低仰角本就被 3.5 等截断吸收） | 中 | 不是视觉升级而是**去重复**；地平线附近仍应保留 3.5 等截断，截图基线可能轻微变化 |
 | S5 | 大气折射 | 天空渲染走矩阵链 `mbdsdr_ai/celestial_geometry.py:402-405`（**无折射**，与 `desktop/rf_sky_view.py:36-44` 的声明一致）；折射公式已在另一条链 `mbdsdr_ai/astronomy.py:303-309` 实现，但天空不用它 | `stellarium/src/core/RefractionExtinction.cpp:64-101`（折射/消光变换；具体绘制链调用点未逐行核对，**推断，未验证**） | 只给**绘制**加可选折射开关（复用 `astronomy.py:303-309`），跟踪/指向仍用真高度；默认关闭 | 低 | 低仰角目标位移约 0.5°，会改变“点亮星等”判定；`test_refraction.py` 已 pin 公式，必须保持其行为 |
 | S6 | 标签避让 | `desktop/rf_sky_view.py:357-376`（`label_boxes_keep` 二维剔除）；`:3288-3318` 统一 flush | `stellarium-web-engine/src/modules/labels.c:128-145`（重叠 = 交叠矩形的 min(dx,dy)）；`:162-198`（`fader.target` + 掩星即隐） | 保留我们的剔除；补 **(a) 重叠面积阈值**（而非布尔相交）与 **(b) 150ms 淡入淡出** | 中 | 每帧需缓存 label 状态；无头截图测试会出现中间态 |
@@ -41,7 +42,7 @@
 | S9 | 天体符号按视大小 | `desktop/rf_sky_view.py:4093-4116`（真实半径圆面 + 相位亮区）；`:4177` 读 `angular_diameter_arcsec` | `stellarium/src/core/modules/Planet.cpp:3904`（`screenRd = getAngularRadius * pixelPerRadAtCenter`） | **不抄**（已实现；行星 LOD 细分对我们 2D 矢量绘制无意义） | 低 | 无 |
 | S10 | 地平线/地景 | `desktop/rf_sky_view.py:3323-3327`（地景 alpha：紧 FOV 淡出、俯视地下渐隐）；`test_sky_landscape_layers.py` | `stellarium/src/core/modules/Landscape.cpp:1030-1046`（ground/decor/fog 的绘制顺序与混合） | **不抄**全景贴图/fog；只核对「地景在星之后、地平线下不画天体」——现状已满足 | 低 | 无 |
 | S11 | 脚本化导览 | **内核/只读 CLI/桌面播放已接线（待运行验收）**：`mbdsdr_ai/sky_tour.py` 严格校验 `mbdsdr.sky-tour/1`，五类步骤确定性执行/定位，支持暂停/取消；`scripts/sky_tour.py` 只读列出/校验/快照；`desktop/sky_tour_dialog.py` 提供播放/暂停/停止/步骤定位，关闭恢复原时刻/倍率 | `stellarium/scripts/messier_marathon.ssc:27-51`（可选目标+moveTo+wait）；`stellarium/src/scripting/StelScriptMgr.cpp:927-936`（脚本改时间倍率并同步移动速度） | 已实现**数据驱动导览**：JSON 步骤 `select/goto/wait/set_rate/label`，不引入脚本语言；复用 GotoAnimation/TimeEngine | 中 | Qt 事件循环、真实观感与 UI 交互守卫仍待另一台电脑验收；必须保持可中断/可回放 |
-| S12 | 卫星地影/受晒 | **无**。全仓无 eclipse/受晒字段（grep 无） | `gpredict/src/sat-vis.c:55-105`（太阳矢量 + `Sat_Eclipsed` → ECLIPSED/DAYLIGHT/VISIBLE，含晨昏门限） | 轨道快照增加 `sunlit: Optional[bool]`；天空图与轨道页签区分受晒/地影；无太阳数据时显式 `None` | 中 | 依赖太阳位置与卫星位置；**不得用默认值造假** |
+| S12 | 卫星地影/受晒 | **已落地（2026-12-12 复核，旧「全仓无此字段」作废）**：`mbdsdr_ai/sat_illumination.py:238` `evaluate_illumination`（圆锥影，与 gpredict `Sat_Eclipsed` 同构；半影 `sunlit=None` 不二值化）、`:129` `optical_visibility`；轨道快照 `mbdsdr_ai/orbit.py:512-532` 带 `sunlit/sunlit_status/illumination_model`；过境 `mbdsdr_ai/sat_passes.py:675-691`；天空图 `desktop/rf_sky_view.py:548`（文案）、`:587`（是否画地影）、`:8384`（本影压暗 + 虚线描边）；工具 `mbdsdr_ai/sdr_tools.py:1671` 的 `require_sunlit`。用例 `mbdsdr_ai/tests/test_sat_illumination.py`（含 `test_matches_gpredict_sat_eclipsed_over_grid` 网格对拍）、`tests/test_sky_sunlit_state.py` | `gpredict/src/sat-vis.c:55-105`（太阳矢量 + `Sat_Eclipsed` → ECLIPSED/DAYLIGHT/VISIBLE，含晨昏门限） | **已按参考做法实现**，并比参考多保留半影三态（gpredict 把半影当受晒）；口径正本在 `docs/sat-illumination.md` | 低 | 真机上压暗/虚线描边的可辨性未目验；与 gpredict 只做判据同构 + 网格对拍，未做逐时刻产品级对拍 |
 | S13 | 卫星 az/el 极图 | `desktop/rf_sky_view.py:2841` 保留固定等距极坐标兼容接口；主视图走投影 | `gpredict/src/gtk-polar-view.c:202-246`（`r = r*(1 - el/90)` 线性仰角→半径，含方向枚举） | **不抄**主视图；仅轨道小图可借它的“方向枚举”（N-up/E-up 切换） | 低 | 与主视图视觉口径不一致，只可作小部件 |
 | S14 | 时间倍率/暂停/倒放 | `mbdsdr_ai/new_spacetime.py:142-190`（rate=0 暂停、负值倒流、JD_SECOND 换算） | `stellarium/src/core/StelCore.cpp:1386-1413`（setTimeRate/getTimeRate/toggle/revert） | **不抄**（我们已具备且语义更显式） | 低 | 无 |
 
@@ -49,11 +50,11 @@
 
 | # | 问题 | 我们现状 | 参考实现位置 | 建议做法 | 优先级 | 风险 |
 |---|---|---|---|---|---|---|
-| P1 | 频率轴刻度（步长与单位） | `desktop/spectrum_widget.py:1389-1417`：5→2 档自适应数量，但数值始终等分、固定 `MHz` 两位（10 kHz 粒度） | `sdrpp/core/src/gui/widgets/waterfall.cpp:40-47`（1/2/5×10^n 阶梯 `findBestRange`）；`:49-62`（Hz/K/M/G 自动单位）；`:145-160`（按 range 画刻度） | 抽纯函数：按 span 选 1/2/5×10^n 步长 → 标签数 ≤6；步长 <1 MHz 时用 kHz 与对应小数位；刻度落在整数频率上 | 中 | 截图基线更新；需新增纯函数测试，避免动到调谐逻辑 |
-| P2 | 瀑布/频谱 dB 刻度 | `desktop/spectrum_widget.py:1420-1428` 固定 5 档等分 | `sdrpp/core/src/gui/widgets/waterfall.cpp:120-143`（`vRange` 由 `findBestRange` 生成） | 用同一阶梯函数生成 dB 刻度（10/20/50 dB），与 P1 共用 | 中 | 与 P1 同批，避免两套刻度逻辑 |
-| P3 | dB 量程交互（拖动） | `desktop/spectrum_widget.py:1699-1711` 只有两个滑杆；`test_axis_zoom_fft_info.py` | `gqrx/src/qtgui/plotter.cpp:350-368`（Y 轴捕获模式：按像素位移换算 dB 平移，越界回滚） | 加「拖动 Y 轴平移量程」（Shift+左键或右键拖动），与滑杆双向同步 | 中 | 与左键调谐冲突，必须用修饰键；越界回滚逻辑照抄即可 |
-| P4 | dB 自动量程 | **已实现（待运行验收）**：`compute_auto_db_range` 取有限 bin 的 P5/P95 ±5 dB，3 dB 滞回，10 dB 最小跨度并夹到 [-160,0]；`_auto_db_range` 同步状态与滑杆，手动拖动后转手动 | `sdrpp/core/src/gui/widgets/waterfall.cpp:976-990`（`autoRange`：min−5 / max+5） | 已实现同款分位数口径；保留手动优先与滞回，不用 min/max 被单个尖峰带跑 | 中 | 强 CW 仍可能压缩底噪可见度；分位数避免单点极值，但真实观感待运行验收 |
-| P5 | 峰值检测 | `desktop/spectrum_widget.py:437-470`：单遍局部极大 + median 噪声底 + ~2Hz 缓存 | `gqrx/src/qtgui/plotter.cpp:1699-1755`：窄峰（原谱）+ 宽峰（5×平滑），判据 `vi==maxV && vi>2*avg && vi>4*min`，宽峰若近旁已有窄峰则丢弃 | 移植双通道 + 去重；保留 2Hz 缓存语义与 `max_peaks` | 中 | 现有测试可能 pin 峰数；阈值需用真实样本重新标定 |
+| P1 | 频率轴刻度（步长与单位） | **已落地（2026-12-12 复核，旧「固定等分 + MHz 两位」作废）**：`desktop/spectrum_widget.py:1455` `_nice_step`（1/2/5×10ⁿ）、`:1482` `_nice_ticks`、`:1506` `_freq_unit`（kHz/MHz/GHz）、`:1530` `_freq_scale_ticks`（按真实字宽模拟落位，压字就减刻度数，极端窄面退化为两端点并逐级减小数）；单位只在轴右端画一次 | `sdrpp/core/src/gui/widgets/waterfall.cpp:40-47`（1/2/5×10^n 阶梯 `findBestRange`）；`:49-62`（Hz/K/M/G 自动单位）；`:145-160`（按 range 画刻度） | **已按参考做法实现**；另加参考没有的「按字宽试排」，避免标签互相压字 | 低 | 截图基线已随实现变化；真实窗口观感未目验 |
+| P2 | 瀑布/频谱 dB 刻度 | **已落地**：dB 轴走同一个 `_nice_ticks(db_min, db_max, 5)`（`desktop/spectrum_widget.py:1770`、`:2623`），刻度落在整数 dB 上，不再是固定 5 等分 | `sdrpp/core/src/gui/widgets/waterfall.cpp:120-143`（`vRange` 由 `findBestRange` 生成） | 已实现共用同一阶梯函数（与 P1 同一套，不留两套刻度逻辑） | 低 | 与 P1 同批，基线随实现变化 |
+| P3 | dB 量程交互（拖动） | **已落地（2026-12-12 复核，旧「只有两个滑杆」作废）**：左缘 `_DB_AXIS_DRAG_W = 40`（`desktop/spectrum_widget.py:1420`）为 Y 轴热区，`:3853`/`:4067` 分发拖动与滚轮；`apply_db_range`（`:3112`）是唯一入口，滑杆/拖动/滚轮/自动量程全走它，边界回夹在 `_clamp_db_span` | `gqrx/src/qtgui/plotter.cpp:350-368`（Y 轴捕获模式：按像素位移换算 dB 平移，越界回滚） | **已按参考做法实现**；另加 Ctrl+竖拖锚定缩放（`_DB_ZOOM_PER_HEIGHT`），滚轮在该带只缩跨度不调谐 | 低 | 热区宽度 40px 会吃掉左缘的谱面点击，真机/真窗口手感未目验 |
+| P4 | dB 自动量程 | **已实现（待运行验收）**：`compute_auto_db_range`（`desktop/spectrum_widget.py:1787`）取有限 bin 的 P5/P95 ±5 dB，3 dB 滞回，10 dB 最小跨度并夹到 [-160,0]；`_auto_db_range`（`:1818`）同步状态与滑杆，手动拖动后转手动 | `sdrpp/core/src/gui/widgets/waterfall.cpp:976-990`（`autoRange`：min−5 / max+5） | 已实现同款分位数口径；保留手动优先与滞回，不用 min/max 被单个尖峰带跑 | 中 | 强 CW 仍可能压缩底噪可见度；分位数避免单点极值，但真实观感待运行验收 |
+| P5 | 峰值检测 | **已落地（2026-12-12 复核，旧「单遍局部极大」作废）**：`desktop/spectrum_widget.py:855` `_detect_peak_bins` 双通道（原始谱窄峰 + 平滑宽峰，宽峰支撑区吸收邻近窄峰后只留最强代表）；`:840` `find_peaks` 只做转发；~2 Hz 缓存与 `max_peaks` 上限不变 | `gqrx/src/qtgui/plotter.cpp:1699-1755`：窄峰（原谱）+ 宽峰（5×平滑），判据 `vi==maxV && vi>2*avg && vi>4*min`，宽峰若近旁已有窄峰则丢弃 | **已按参考做法实现**；门限基准用全帧中位数（不是 gqrx 的 2×avg/4×min 双绝对门），并保留绝对电平门 `_PEAK_ABS_FLOOR_DBFS` | 低 | 阈值是按本仓口径标定的，不能直接套 gqrx 的数；真实强信号下的选峰观感未目验 |
 | P6 | Max/Min hold | `desktop/spectrum_widget.py:171-204` 纯 max/min 包络（`test_hold_snr.py`） | `sdrpp/core/src/gui/widgets/waterfall.cpp:889-939`（`pushFFT` + `latestFFTHold` 带衰减的 hold） | 加可选「衰减 hold」（每帧减 N dB，触底停止）；默认仍纯 max | 低 | 与现有 hold 语义重复，需 UI 上区分“永久 / 衰减” |
 | P7 | 瀑布调色板 LUT | `desktop/spectrum_widget.py:1282-1293` 256 项 LUT，逐项 `value_to_color` | `sdrpp/core/src/gui/widgets/waterfall.cpp:944-974`（1024 项 + 线性插值到色表） | 可升到 1024（成本可忽略）或保持 256；**不优先** | 低 | 渐变带可能在高对比色表下可见 |
 | P8 | 瀑布行缩放 | `desktop/spectrum_widget.py:1296-1305` numpy 索引重采样 + LUT | `sdrpp/core/src/gui/widgets/waterfall.cpp:601-630`（按 viewOffset/带宽重采样）（子 agent 标定，本人未逐行核对，**推断，未验证**） | **不抄**（我们的 numpy 实现等价且更快） | 低 | 无 |
@@ -86,6 +87,8 @@
 
 ## 6. 下一批可立即开工的 5 条（含验收）
 
+> **2026-12-12 复核：五条已全部落地**，逐条证据写在各小节末尾；只有「截图基线 / 真窗口观感」这类需要人眼的部分仍记为未目验（见 §7）。派下一批活请直接用本节末尾的候选。
+
 ### ① goto 改为大圆向量插值 + 天顶补丁
 - 改动点：`mbdsdr_ai/sky_interaction.py` 的 `GotoAnimation`（现 `:108-140`）。
 - 验收：
@@ -93,6 +96,7 @@
   2. 过天顶用例单帧 az 跳变 < 90°；
   3. `tests/test_goto_anim_driver.py` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑 → 9 passed），duration 语义不变；
   4. 截图基线仅路径形状变化，标注可接受。
+- **状态：已落地**。`_slerp_unit`（`mbdsdr_ai/sky_interaction.py:100`）+ `GotoAnimation.step`（`:164`）走单位向量大圆；az 最短弧与 OutCubic 保留。验收 1–3 由 `tests/test_sky_goto_path.py` 覆盖（`test_near_zenith_does_not_swoop` / `test_crossing_zero_no_zigzag_and_lands_exact` / `test_duration_and_easing_unchanged` / `test_goto_under_1800x_lands_exact` / `test_antipodal_target_under_1800x_finite`）；验收 4 无自动截图基线，记「未目验」。
 
 ### ② 峰值检测双通道（窄峰 + 宽峰）
 - 改动点：`desktop/spectrum_widget.py:437` `find_peaks`。
@@ -101,6 +105,7 @@
   2. 纯噪声（±1 dB 抖动）→ 0 峰；
   3. 带外强峰不抑制带内弱峰（反向用例）；
   4. 2 Hz 缓存语义与 `max_peaks` 上限不变；现有频谱测试全绿（历史验收记录：2026-11-13 登记，未在现树整体复核）。
+- **状态：已落地**。`_detect_peak_bins`（`desktop/spectrum_widget.py:855`）双通道，`find_peaks`（`:840`）只转发。`tests/test_spectrum_scale_peak_range.py` 的 `test_new_dual_channel_merges_wideband_to_one_peak` / `keeps_wide_peak_without_ripple` / `keeps_narrow_spike` / `keeps_two_far_apart_carriers` 覆盖验收 1–2，`test_counterproof_legacy_splits_wideband_signal` 是「旧实现会把宽带拆成一串」的反证；验收 3（带外强峰不抑制带内弱峰）由 SNR 侧用例钉住。
 
 ### ③ 频率/dB 刻度阶梯与单位
 - 改动点：`desktop/spectrum_widget.py:1389-1428`，先抽成纯函数再接线。
@@ -109,6 +114,7 @@
   2. 48k span 下标签精度 ≤1 kHz，且无重复文本；
   3. 相邻标签最小间距 ≥ 字宽 1.5 倍；
   4. 新增纯函数单测；截图基线更新。
+- **状态：已落地**。`_nice_step`/`_nice_ticks`/`_freq_unit`/`_freq_scale_ticks`（`desktop/spectrum_widget.py:1455`/`:1482`/`:1506`/`:1530`），dB 轴共用 `_nice_ticks`（`:1770`、`:2623`）。验收 1–3 由 `tests/test_spectrum_scale_peak_range.py` 的 `test_freq_ticks_use_nice_ladder_and_auto_unit`、`test_new_freq_scale_never_overlaps_or_clips`、`test_db_axis_labels_never_clipped_top_or_bottom` 覆盖，`test_counterproof_legacy_freq_scale_presses_text_on_narrow_plot` 是旧实现压字的反证；验收 4 的纯函数单测已补，截图基线无自动比对。
 
 ### ④ 卫星地影/受晒标记
 - 改动点：轨道快照增字段 + `desktop/rf_sky_view.py` 卫星绘制。
@@ -117,6 +123,7 @@
   2. 无太阳矢量时 `sunlit=None`，UI 显示“未知”，不得渲染成受晒；
   3. 天空图两种状态颜色可辨（对比度按 `test_ui_contrast` 口径）；
   4. 新增纯几何单测，不依赖硬件。
+- **状态：已落地**。判据在 `mbdsdr_ai/sat_illumination.py:238`（`evaluate_illumination`，圆锥影/圆柱影两模型，三态 sunlit/umbra/penumbra），`optical_visibility`（`:129`）把三态收敛成「能否看见」；快照字段在 `mbdsdr_ai/orbit.py:512-532`，天空图 `desktop/rf_sky_view.py:548`（文案）/`:587`（只在本影画阴影）/`:8384`（压暗 + 虚线描边）。验收 1 由 `mbdsdr_ai/tests/test_sat_illumination.py::test_matches_gpredict_sat_eclipsed_over_grid`（网格对拍）覆盖，验收 2 由 `test_no_sun_data_is_unknown_not_guessed` + `tests/test_sky_sunlit_state.py` 覆盖，验收 3（颜色可辨）未做对比度断言，记「未目验」。
 
 ### ⑤ dB 量程自动 + Y 轴拖动
 - 改动点：`desktop/spectrum_widget.py:1699-1711` 与 `_draw_db_scale:1420-1428`。
@@ -125,8 +132,12 @@
   2. 拖动 Y 轴 30px 后量程平移量与像素位移线性对应（误差 ≤5%），越界自动回夹；
   3. 滑杆与拖动双向同步，无循环触发；
   4. 强 CW 用例下底噪仍可见（不被压成全黑）。
+- **状态：已落地**。`compute_auto_db_range`（`desktop/spectrum_widget.py:1787`）分位数 + 3 dB 滞回，`apply_db_range`（`:3112`）是滑杆/拖动/滚轮/自动的唯一入口，热区 `_DB_AXIS_DRAG_W`（`:1420`）。验收 1–3 由 `tests/test_spectrum_scale_peak_range.py` 的 `test_auto_db_range_uses_p5_p95_padding_and_three_db_hysteresis`、`test_auto_db_range_updates_shared_sliders_without_leaving_auto_mode`、`test_db_axis_drag_updates_readout_and_shared_sliders`、`test_db_drag_clamps_to_axis_bounds`、`test_slider_and_apply_share_same_range` 覆盖；验收 4（强 CW 下底噪仍可见）无专门断言，记「未覆盖」。
 
-> 次批候选（不进本轮）：S6 标签淡入淡出、S5 折射开关、S11 JSON 导览、P6 衰减 hold、P11 多频段气泡。
+> 次批候选（2026-12-12 复核后重排；S11 对话导览与 P11 多频段气泡已分别在 §2/§3 记为落地，不再列为候选）：
+> **S4 消光/airmass 口径**（同一物理量两处近似：渲染链 `k/sin(alt)`＝平面平行大气的 `sec z`，`atmosphere.py`/`astronomy.py` 是 Kasten-Young；**统一前要先定口径**——`extinction_delta_mag(30°) = 2k` 已被 `tests/test_astronomy.py` 钉住，换成 KY 会改动这个定律，而低仰角差异（5° 约 0.23 等）会被 3.5 等截断部分吸收）、
+> S6 标签淡入淡出 + 重叠面积阈值、P6 衰减 hold、P15 频段彩带左右边界线、S5 绘制折射开关。前三条要新增用例与观感验收，后两条属视觉打磨。
+> 另记：`atmosphere.airmass` 与 `astronomy.compute_airmass` 是同一 Kasten-Young 公式的两份实现（地平线以下分别返回 0 与 99，语义不同、都有人依赖），属待收口的重复数学源，不在本轮。
 
 ## 7. 未验证项与盲区
 
@@ -135,6 +146,8 @@
 - `sdrpp/core/src/gui/widgets/waterfall.cpp:601-630` 的瀑布重采样细节来自子 agent，本人未逐行核对，故 P8 标为「推断，未验证」，且结论是“不抄”。
 - 我们日志是否有统一 handler/轮转：仅查 `desktop/*.py` 的 `getLogger`，入口脚本未查，I4 标为「推断，未验证」。
 - `satdump`、`decoders`、`blackmagic` 等目录未读（不在本次天空+频谱范围）。
+- **本表的「我们现状」会过期**：2026-12-12 按现树复核时，S2/S3/S12/P1–P5 六行原结论（「现为 az/alt 独立线性」「全仓无受晒字段」「固定 5 等分」「只有两个滑杆」「单遍局部极大」）全部已作废——相关条目在 2026-11 之后已实现。行号同样会随后续改文件漂移，引用前必须按 `AGENTS.md` §4 重核，不能照抄本表结论去派活。
+- **「已落地」的口径**：本文只表示「有实现 + 有行为用例（含反证）」。需要人眼的验收（截图基线、真窗口排版、真机颜色可辨、强 CW 下底噪观感）没有自动比对系统，一律仍算未目验。
 
 > **2026-11-05 更正**：`reference/` 下不存在 `decoders`、`blackmagic` 目录；`satdump` 已在本轮补读。见 §8。
 
