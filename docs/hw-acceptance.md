@@ -212,7 +212,7 @@ python scripts\hw_acceptance\check_ring_labels.py
 2. 打开 `sky_render.png`，检查星空布局、地平线、方位标注；
 3. 若在桌面端，实际操作缩放/拖动/切换时间。
 
-> 判据来源：太阳 ≤0.5° ↔ `scripts/hw_acceptance/ring6_sky_mode.py:157`；月球 120″ / 视直径差 12″ / 反证 600″ ↔ `:50/:54/:57`。
+> 判据来源：太阳 ≤0.5° ↔ `scripts/hw_acceptance/ring6_sky_mode.py:159-160`；月球 120″ / 视直径差 12″ / 反证 600″ ↔ `:50/:54/:57`。
 
 | 记录项 | 实测 | 合格判据 |
 |---|---|---|

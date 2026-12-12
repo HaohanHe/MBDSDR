@@ -36,6 +36,7 @@ LIVING_DOCS: Tuple[str, ...] = (
     "docs/evidence-standard.md",
     "docs/design-basis.md",
     "docs/known-red-register.md",
+    "docs/hw-acceptance.md",
 )
 
 _OWN_PREFIXES: Tuple[str, ...] = (
