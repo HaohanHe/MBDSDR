@@ -3913,6 +3913,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
+| `AGENTS.md` | 证据线/248c3a42（移动端基线 913→914（新增一条三端 GNSS 读数门用例）） | 2026-12-13 05:38 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
