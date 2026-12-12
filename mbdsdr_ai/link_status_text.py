@@ -60,15 +60,27 @@ def _seconds_text(value: Any) -> Optional[str]:
 
 
 def _age_segment(value: Any, label: str) -> Optional[str]:
-    """「距上次数据 6 s」；负值是时钟回拨，照实写而不夹成 0。"""
+    """「距上次数据 6 s」；满 60 s 换分钟（「距上次定位 12 分钟」）。
+
+    ≥60 s 用分钟是为了读得出来：一条「距上次定位 1800 s」在状态行里既占宽
+    又要用户自己除。取整口径与头显 `StationFormat.fixAgeText` 一致，**向下
+    取整**（119 s 仍是「1 分钟」），三端看到的是同一个数。
+
+    负值是时钟回拨：照实写秒数并注明，不夹成 0、也不换算成分钟——原文更
+    利于排查是哪一侧的时钟在退。
+    """
     text = _seconds_text(value)
     if text is None:
         return None
     try:
-        negative = float(value) < 0
+        seconds = float(value)
     except (TypeError, ValueError):
-        negative = False
-    return f"{label} {text} s" + ("（负值：时钟回拨）" if negative else "")
+        return None
+    if seconds < 0:
+        return f"{label} {text} s（负值：时钟回拨）"
+    if seconds >= 60.0:
+        return f"{label} {int(seconds // 60)} 分钟"
+    return f"{label} {text} s"
 
 
 def _reconnect_segment(reconnect: Any) -> Optional[str]:

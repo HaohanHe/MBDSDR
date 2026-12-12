@@ -490,6 +490,10 @@ void main() {
     expect(summarize(6.0), contains('距上次数据 6 s'));
     expect(summarize(6.0), isNot(contains('距上次数据 6.0 s')));
     expect(summarize(0.25), contains('距上次数据 0.25 s'));
+    // ≥60 s 换分钟，向下取整（与桌面/头显同一口径，119 s 仍是 1 分钟）。
+    expect(summarize(60.0), contains('距上次数据 1 分钟'));
+    expect(summarize(119.9), contains('距上次数据 1 分钟'));
+    expect(summarize(600.0), contains('距上次数据 10 分钟'));
     // 负数（权威端时钟回拨）与缺测都不猜秒数，但也不许把「读停顿」写没：
     // 桌面/头显都会写明「时钟回拨」，手机端同样要看见这个异常。
     expect(summarize(-0.5), isNot(contains('距上次数据')));
@@ -519,6 +523,9 @@ void main() {
 
     expect(summarize(12.0), contains('距上次定位 12 s'));
     expect(summarize(0.25), contains('距上次定位 0.25 s'));
+    // ≥60 s 换分钟：1800 s 写成「30 分钟」，不再让用户自己做除法。
+    expect(summarize(60.0), contains('距上次定位 1 分钟'));
+    expect(summarize(1800.0), contains('距上次定位 30 分钟'));
     // 负数（GNSS/本机时钟回拨）与缺测都不猜秒数，但「已定位」本身照实显示，
     // 且「时钟回拨」必须写出来（跨端同口径）。
     expect(summarize(-1.0), isNot(contains('距上次定位')));

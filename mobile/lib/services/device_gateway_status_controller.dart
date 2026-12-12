@@ -415,9 +415,13 @@ String _sdrStatusText(
   final Object? dataAge = raw['data_age_s'];
   if (dataAge is num && dataAge.isFinite) {
     parts.add(
-      dataAge >= 0
-          ? l10n.settingsGatewaySdrDataAge(_statusSeconds(dataAge))
-          : l10n.settingsGatewayAgeNegative,
+      dataAge < 0
+          ? l10n.settingsGatewayAgeNegative
+          : _statusAge(
+              dataAge,
+              l10n.settingsGatewaySdrDataAge,
+              l10n.settingsGatewaySdrDataAgeMinutes,
+            ),
     );
   }
   final Object? endpoint = raw['rtl_tcp'];
@@ -530,9 +534,13 @@ String _gnssStatusText(
   final Object? fixAge = raw['fix_age_s'];
   if (fixAge is num && fixAge.isFinite) {
     parts.add(
-      fixAge >= 0
-          ? l10n.settingsGatewayGnssFixAge(_statusSeconds(fixAge))
-          : l10n.settingsGatewayAgeNegative,
+      fixAge < 0
+          ? l10n.settingsGatewayAgeNegative
+          : _statusAge(
+              fixAge,
+              l10n.settingsGatewayGnssFixAge,
+              l10n.settingsGatewayGnssFixAgeMinutes,
+            ),
     );
   }
   parts.add(l10n.settingsGatewayUpdated(_statusUtc(raw['last_update_utc'])));
@@ -555,6 +563,18 @@ String _statusSeconds(num value) {
   final String text = value.toStringAsFixed(2);
   if (!text.contains('.')) return text;
   return text.replaceFirst(RegExp(r'\.?0+$'), '');
+}
+
+/// 年龄文案：<60 s 写秒（保留真实精度），≥60 s 换分钟（向下取整，119 s 仍是
+/// 「1 分钟」）。取整口径与桌面 `link_status_text._age_segment`、头显
+/// `StationFormat.fixAgeText` 一致——三端看到的是同一个数，不各自四舍五入。
+String _statusAge(
+  num seconds,
+  String Function(String) secondsText,
+  String Function(String) minutesText,
+) {
+  if (seconds >= 60) return minutesText('${seconds ~/ 60}');
+  return secondsText(_statusSeconds(seconds));
 }
 
 /// 过境 TLE 龄：只转述网关给的 `tle_age_hours`（返回条目里最旧一条 TLE 历元

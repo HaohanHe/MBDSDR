@@ -238,6 +238,18 @@
     }
   },
   "settingsGatewayAgeNegative": "経過時間が負（時計の巻き戻し）",
+  "settingsGatewaySdrDataAgeMinutes": "前回データから {minutes} 分",
+  "@settingsGatewaySdrDataAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssFixAgeMinutes": "前回測位から {minutes} 分",
+  "@settingsGatewayGnssFixAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
   "settingsGatewayGnssAntennaOpen": "アンテナ開放（給電線を確認）",
   "settingsGatewayGnssAntennaShort": "アンテナ短絡（給電線を確認）",
   "settingsGatewayGnssAntennaOk": "アンテナ正常",

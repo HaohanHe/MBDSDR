@@ -76,6 +76,23 @@ class TestSdrLine:
         assert "距上次数据 -3 s" in line
         assert "时钟回拨" in line
 
+    @pytest.mark.parametrize("age, want", [
+        (59.9, "距上次数据 59.9 s"),
+        (60.0, "距上次数据 1 分钟"),
+        (119.9, "距上次数据 1 分钟"),   # 向下取整，与头显同一口径
+        (600.0, "距上次数据 10 分钟"),
+        (3600.0, "距上次数据 60 分钟"),  # 不升小时：三端都停在分钟
+    ])
+    def test_long_age_switches_to_minutes(self, age, want):
+        line = sdr_status_line({"connected": True, "data_age_s": age})
+        assert want in line
+
+    def test_negative_age_stays_seconds_even_when_large(self):
+        """时钟回拨不换算成分钟：排查要看原文秒数。"""
+        line = sdr_status_line({"connected": True, "data_age_s": -180.0})
+        assert "距上次数据 -180 s" in line
+        assert "时钟回拨" in line
+
     @pytest.mark.parametrize("age", [None, float("nan"), float("inf"), "abc"])
     def test_bad_age_is_omitted(self, age):
         line = sdr_status_line({"connected": True, "data_age_s": age})
@@ -120,6 +137,16 @@ class TestGnssLine:
         assert "天线正常" in line
         # 旧别名 gnss → nmea（与 gnss_timestamps 文档一致）
         assert "时基 GNSS-NMEA" in line
+
+    @pytest.mark.parametrize("age, want", [
+        (59.0, "距上次定位 59 s"),
+        (60.0, "距上次定位 1 分钟"),
+        (1800.0, "距上次定位 30 分钟"),
+    ])
+    def test_long_fix_age_switches_to_minutes(self, age, want):
+        line = gnss_status_line({"connected": True, "fix": True,
+                                 "fix_age_s": age})
+        assert want in line
 
     def test_no_fix_and_short_antenna_are_actionable(self):
         line = gnss_status_line({

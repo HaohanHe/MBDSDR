@@ -3863,6 +3863,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
 | `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
 | `AGENTS.md` | 证据线/248c3a42（移动端基线更新为 2026-12-13 实测：flutter test 913 passed、analyze 0 error/0 warning / 106 info） | 2026-12-13 01:28 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
