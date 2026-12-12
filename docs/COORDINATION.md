@@ -3884,6 +3884,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main.py` | 证据线/248c3a42（I4：启动日志超 2 MiB 滚一代备份（rotate_log_if_needed），滚动失败降级追加；四条用例 + 参考表结论同步） | 2026-12-13 02:11 | 本笔 |
 | `tests/test_startup_log_policy.py` | 证据线/248c3a42（I4：启动日志超 2 MiB 滚一代备份（rotate_log_if_needed），滚动失败降级追加；四条用例 + 参考表结论同步） | 2026-12-13 02:11 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（I4：启动日志超 2 MiB 滚一代备份（rotate_log_if_needed），滚动失败降级追加；四条用例 + 参考表结论同步） | 2026-12-13 02:11 | 本笔 |
+| `docs/packaging.md` | 证据线/248c3a42（main.py 因日志轮转前移 1/4 行，本文件四元组按 §7.7 用新 HEAD blame 重定位（基准 hash 不变）） | 2026-12-13 02:16 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（main.py 因日志轮转前移 1/4 行，本文件四元组按 §7.7 用新 HEAD blame 重定位（基准 hash 不变）） | 2026-12-13 02:16 | 本笔 |
+| `docs/performance-baseline.md` | 证据线/248c3a42（main.py 因日志轮转前移 1/4 行，本文件四元组按 §7.7 用新 HEAD blame 重定位（基准 hash 不变）） | 2026-12-13 02:16 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
