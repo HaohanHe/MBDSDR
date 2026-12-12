@@ -268,6 +268,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       final Object? maxAlt = entry['max_alt_deg'];
       final Object? downlinkHz = entry['downlink_hz'];
       final Object? downlinkMode = entry['downlink_mode'];
+      final Object? downlinkCount = entry['downlink_count'];
       return _NextPass(
         name: name,
         riseUnix: rise.toDouble(),
@@ -279,6 +280,9 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
             : null,
         downlinkMode: downlinkMode is String && downlinkMode.trim().isNotEmpty
             ? downlinkMode.trim()
+            : null,
+        downlinkCount: downlinkCount is num && downlinkCount >= 0
+            ? downlinkCount.toInt()
             : null,
       );
     }
@@ -454,6 +458,13 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       downlink = ' · ${l10n.remoteSkyPassDownlink(mhz)}';
       final String? mode = pass.downlinkMode;
       if (mode != null) downlink = '$downlink ${mode.toUpperCase()}';
+    } else {
+      // 有下行但网关没替我们选（多链路卫星）：不写成「缺测」，
+      // 否则会被读成这颗星没有可收的下行。
+      final int? count = pass.downlinkCount;
+      if (count != null && count > 1) {
+        downlink = ' · ${l10n.remoteSkyPassDownlinks(count)}';
+      }
     }
     // TLE 龄：与头显/设置页同一口径；老网关没给就不写，不编年龄。
     final String? ageText = formatTleAge(data['tle_age_hours'], l10n);
@@ -852,6 +863,7 @@ class _NextPass {
     required this.maxAlt,
     required this.downlinkHz,
     required this.downlinkMode,
+    required this.downlinkCount,
   });
 
   final String name;
@@ -860,4 +872,7 @@ class _NextPass {
   final double? maxAlt;
   final double? downlinkHz;
   final String? downlinkMode;
+
+  /// 该星公开下行条数（老网关没给就 null）。多条时网关不替我们挑频点。
+  final int? downlinkCount;
 }

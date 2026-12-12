@@ -23,6 +23,7 @@
   "remoteSkyConditionsNotFetched": "Conditions offline: nothing fetched yet (not cloud-unknown)",
   "remoteSkyPassAlertTitle": "Pass reminder",
   "remoteSkyPassDownlink": "DL {mhz} MHz",
+  "remoteSkyPassDownlinks": "DL options {count} (not picked for you)",
   "remoteSkyPassAlertBody": "{name} passes in {minutes} min",
   "remoteSkyPassAlertScheduled": "Pass reminder scheduled for {time}",
   "remoteSkyPassAlertUnavailable": "System reminders unavailable · in-app countdown only",

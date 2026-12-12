@@ -527,8 +527,8 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     keys = {"name", "rise_utc", "set_utc", "peak_utc", "rise_unix",
             "set_unix", "peak_unix", "max_alt_deg", "rise_az_deg",
             "set_az_deg", "duration_s", "sunlit",
-            "downlink_hz", "downlink_mode", "downlink_note", "track",
-            "tle_epoch_utc"}
+            "downlink_hz", "downlink_mode", "downlink_note", "downlink_count",
+            "track", "tle_epoch_utc"}
     for p in passes:
         assert set(p) == keys
         assert p["name"] == "ISS (ZARYA)"
@@ -537,9 +537,14 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         assert 0.0 <= p["rise_az_deg"] < 360.0
         assert 0.0 <= p["set_az_deg"] < 360.0
         assert p["duration_s"] > 0.0
-        # ISS 的公开下行 145.8 MHz（NFM），来自 sat_links 目录，不写死在网关里。
-        assert p["downlink_hz"] == 145_800_000.0
-        assert p["downlink_mode"] == "nfm"
+        # ISS 在 sat_links 里有三条公开下行（nfm 145.800 / packet 145.825 /
+        # sstv 145.800）：网关不替用户挑一条，频点与模式都给 null，只报条数
+        # 与候选。以前悄悄取第一条，等于替人拍板一条可能不对的链路。
+        assert p["downlink_hz"] is None
+        assert p["downlink_mode"] is None
+        assert p["downlink_count"] == 3
+        assert "3 条公开下行" in p["downlink_note"]
+        assert "packet" in p["downlink_note"]
         # 连续指向轨：本地 4dd03592 起按角步长自适应采样，过顶加密并封顶
         # 64 点；不再是固定 24 点，但仍须保持 AOS/LOS 与完整物理字段。
         track = p["track"]
@@ -553,11 +558,9 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
             assert -90.0 <= s["el"] <= 90.0
             assert s["range_km"] > 0.0
             assert -15.0 < s["range_rate_km_s"] < 15.0
-            assert -5_000.0 < s["doppler_hz"] < 5_000.0
+            # 没有选定链路就没有多普勒：不给一个按猜测频点算出的数。
+            assert "doppler_hz" not in s
         assert max(s["el"] for s in track) >= 9.0
-        # AOS 接近 → 正多普勒；LOS 远离 → 负多普勒（145.8 MHz 的 ISS）。
-        assert track[0]["doppler_hz"] > 0.0
-        assert track[-1]["doppler_hz"] < 0.0
         # TLE 历元逐条给出（来自各自 TLE 第 1 行），并汇总出「最旧的那条」：
         # 预报精度按最旧 TLE 算，不能只看最新一条。
         assert p["tle_epoch_utc"].endswith("+00:00")
@@ -567,6 +570,65 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     assert isinstance(data["tle_age_hours"], float)
     assert math.isfinite(data["tle_age_hours"])
     assert data["tle_age_hours"] > 0.0
+
+
+def test_pass_downlink_single_link_is_reported():
+    """唯一一条公开下行：频点/模式照实给，条数=1。"""
+    from mbdsdr_ai.device_gateway import _pass_downlink
+
+    d = _pass_downlink("NOAA 19")
+    assert d["downlink_count"] == 1
+    assert d["downlink_hz"] == 137_100_000.0
+    assert d["downlink_mode"] == "apt"
+
+
+def test_pass_downlink_multiple_links_are_not_silently_picked():
+    """多下行卫星不取第一条：频点/模式 null，只报条数与候选。"""
+    from mbdsdr_ai.device_gateway import _pass_downlink
+
+    iss = _pass_downlink("ISS (ZARYA)")
+    assert iss["downlink_hz"] is None and iss["downlink_mode"] is None
+    assert iss["downlink_count"] == 3
+    assert "nfm" in iss["downlink_note"] and "packet" in iss["downlink_note"]
+
+    qo100 = _pass_downlink("QO-100")
+    assert qo100["downlink_hz"] is None and qo100["downlink_count"] == 2
+    assert "usb" in qo100["downlink_note"]
+
+
+def test_pass_downlink_unknown_satellite_reports_zero():
+    """目录里没有这颗星：三项 null + 条数 0，不猜最近频点。"""
+    from mbdsdr_ai.device_gateway import _pass_downlink
+
+    d = _pass_downlink("NOT IN CATALOG 12345")
+    assert d == {"downlink_hz": None, "downlink_mode": None,
+                 "downlink_note": None, "downlink_count": 0}
+
+
+def test_track_doppler_only_when_downlink_is_unambiguous(tmp_path, monkeypatch):
+    """唯一链路时网关把频点交给轨迹采样算多普勒；正负号跟着 AOS/LOS 走。
+
+    这条钉的是接线（`downlink_hz` → `sample_pass_track(freq_hz=…)`），
+    所以把目录查询换成受控的单链路返回，而不是拿 ISS 的多链路去凑。
+    """
+    from mbdsdr_ai import device_gateway
+
+    monkeypatch.setattr(device_gateway, "_pass_downlink", lambda name: {
+        "downlink_hz": 145_800_000.0, "downlink_mode": "nfm",
+        "downlink_note": None, "downlink_count": 1,
+    })
+    path = tmp_path / "tle.txt"
+    path.write_text("\n".join(_ISS_TLE), encoding="utf-8")
+    data = device_gateway._compute_passes_payload(
+        str(path), lat=40.0, lon=-100.0, alt_m=0.0,
+        hours_v=24.0, min_alt_v=10.0, max_items=1)
+    track = data["passes"][0]["track"]
+    assert 2 <= len(track) <= 64
+    for s in track:
+        assert -5_000.0 < s["doppler_hz"] < 5_000.0
+    # AOS 接近 → 正多普勒；LOS 远离 → 负多普勒（145.8 MHz 的 ISS）。
+    assert track[0]["doppler_hz"] > 0.0
+    assert track[-1]["doppler_hz"] < 0.0
 
 
 def test_passes_count_is_total_before_truncation(tmp_path):

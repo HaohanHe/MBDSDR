@@ -698,6 +698,35 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('multiple downlinks say they were not picked', (tester) async {
+    // 网关对多链路卫星不给频点：手机端不能静默不显示，否则会被读成「没有下行」。
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec + 600,
+          'set_unix': nowSec + 900,
+          'max_alt_deg': 43.0,
+          'downlink_hz': null,
+          'downlink_mode': null,
+          'downlink_count': 3,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下行 3 条（未替你选）'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('home shell exposes the read-only remote sky page', () {
     final String source = File('lib/app/home_shell.dart').readAsStringSync();
     expect(source, contains("import '../pages/remote_sky_page.dart';"));

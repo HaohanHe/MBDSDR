@@ -19,6 +19,7 @@ class PassActionsTest {
         mode: String = "nfm",
         track: List<TrackPoint> = emptyList(),
         losUnix: Long = 0L,
+        downlinkCount: Int? = null,
     ) = PassTarget(
         name = name,
         riseUnix = 1_000L,
@@ -27,6 +28,7 @@ class PassActionsTest {
         maxAltDeg = 45.0,
         downlinkHz = downlinkHz,
         downlinkMode = mode,
+        downlinkCount = downlinkCount,
         track = track,
         losUnix = losUnix,
     )
@@ -93,6 +95,27 @@ class PassActionsTest {
     fun listenIsDisabledWithoutDownlink() {
         assertTrue(PassActions.canListen(pass()))
         assertFalse(PassActions.canListen(pass(downlinkHz = null)))
+    }
+
+    @Test
+    fun multipleDownlinksSayWhyListenIsMissing() {
+        // 多条公开下行：没有频点不是「缺测」，是「网关没替你选」。
+        // 只有把条数说出来，用户才不会把「没有收听入口」读成「这颗星不能听」。
+        val unpicked = pass(downlinkHz = null, downlinkCount = 3)
+        assertNull(PassActions.presetMhz(unpicked))
+        assertEquals(
+            "下行 3 条，未替你选",
+            PassActions.downlinkUnpickedNote(unpicked),
+        )
+        // 唯一链路：频点在，就不重复说条数。
+        assertNull(PassActions.downlinkUnpickedNote(pass(downlinkCount = 1)))
+        // 老网关没给条数 / 目录里 0 条：都不编。
+        assertNull(PassActions.downlinkUnpickedNote(pass(downlinkHz = null)))
+        assertNull(
+            PassActions.downlinkUnpickedNote(
+                pass(downlinkHz = null, downlinkCount = 0),
+            ),
+        )
     }
 
     @Test

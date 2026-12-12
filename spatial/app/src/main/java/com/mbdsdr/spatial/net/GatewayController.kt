@@ -122,6 +122,8 @@ data class GatewayUiState(
     val nextPassMaxAltDeg: Double? = null,
     val nextPassDownlinkHz: Double? = null,
     val nextPassDownlinkMode: String = "",
+    /** 下一条过境所属卫星的公开下行条数；多条时频点为空、界面写「未替你选」。 */
+    val nextPassDownlinkCount: Int? = null,
     val nextPassTrack: List<TrackPoint> = emptyList(),
     /** 本次 `/passes` 里所有仍可追的过境（升序）；HUD「换过境」在这里循环。 */
     val passChoices: List<PassTarget> = emptyList(),
@@ -189,6 +191,14 @@ data class PassTarget(
     val track: List<TrackPoint> = emptyList(),
     /** LOS（落地平线）Unix 秒；老回执没有 set_unix 时为 0，由调用方退回轨迹末点。 */
     val losUnix: Long = 0L,
+    /**
+     * 该星在目录里的公开下行条数；null = 老网关没给。
+     *
+     * 多条时网关不会替我们挑一条（`downlinkHz` 为 null），界面上要写明
+     * 「有 N 条公开下行，未替你选」——否则用户只看到没有「收听」入口，
+     * 会以为这颗星不能听。放在末尾是为了不打断既有按位置构造的调用点。
+     */
+    val downlinkCount: Int? = null,
 )
 
 /**
@@ -959,6 +969,10 @@ object GatewayFormat {
             val downlink = num(p, "downlink_hz")
             val mode = p.get("downlink_mode")?.takeIf { it.isJsonPrimitive }
                 ?.asString?.trim().orEmpty()
+            // 条数：老网关不给就 null（不当作 0）；多条时 hz 为空是「没替我们选」，
+            // 不是「没有下行」——这两个真相在界面上要分开写。
+            val downlinkCount = num(p, "downlink_count")?.toInt()
+                ?.takeIf { it >= 0 }
             val track = ArrayList<TrackPoint>()
             p.getAsJsonArray("track")?.forEach { item ->
                 if (!item.isJsonObject) return@forEach
@@ -974,7 +988,8 @@ object GatewayFormat {
             }
             track.sortBy { it.unix }
             candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
-                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode, track,
+                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode,
+                downlinkCount = downlinkCount, track = track,
                 losUnix = if (los > 0L) los else 0L))
         }
         return candidates.sortedBy { it.riseUnix }.take(limit)
@@ -1588,6 +1603,7 @@ class GatewayController(
         nextPassMaxAltDeg = null,
         nextPassDownlinkHz = null,
         nextPassDownlinkMode = "",
+        nextPassDownlinkCount = null,
         nextPassTrack = emptyList(),
         passChoices = emptyList(),
         passChoiceIndex = 0,
@@ -2142,6 +2158,7 @@ class GatewayController(
         nextPassMaxAltDeg = target?.maxAltDeg,
         nextPassDownlinkHz = target?.downlinkHz,
         nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
+        nextPassDownlinkCount = target?.downlinkCount,
         nextPassTrack = target?.track.orEmpty(),
     )
 

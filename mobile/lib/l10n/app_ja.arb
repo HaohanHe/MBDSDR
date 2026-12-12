@@ -23,6 +23,7 @@
   "remoteSkyConditionsNotFetched": "観測条件オフライン：まだ取得できていません（雲量不明ではありません）",
   "remoteSkyPassAlertTitle": "パスのリマインダー",
   "remoteSkyPassDownlink": "ダウンリンク {mhz} MHz",
+  "remoteSkyPassDownlinks": "ダウンリンク {count} 件（未選択）",
   "remoteSkyPassAlertBody": "{name} は {minutes} 分後にパスします",
   "remoteSkyPassAlertScheduled": "パスのリマインダーを {time} に予約済み",
   "remoteSkyPassAlertUnavailable": "システム通知は利用できません · アプリ内カウントダウンのみ",

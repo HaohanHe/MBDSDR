@@ -2207,23 +2207,61 @@ def parse_tle_groups(text: str) -> List[List[str]]:
     return groups
 
 
+def _link_line(link: Dict[str, Any]) -> str:
+    """一条下行链路的一行摘要（模式 + 频点）；频点缺测就只写模式。"""
+    mode = str(link.get("mode") or "").strip() or "?"
+    freq = link.get("freq_hz")
+    if isinstance(freq, (int, float)) and math.isfinite(float(freq)):
+        return f"{mode} {float(freq) / 1e6:.3f} MHz"
+    return mode
+
+
 def _pass_downlink(name: str) -> Dict[str, Any]:
-    """按卫星名查公开下行频点；查不到就三项 null，不猜最近频点。"""
+    """按卫星名查公开下行频点；**多下行不替用户选**。
+
+    `find_tuning_for` 是给老调用方的「取第一条」兼容壳；对多链路卫星
+    （ISS 话音/分组/SSTV、QO-100 窄带/宽带）它会把其中一条当成唯一答案，
+    下游据此预填频点、算多普勒，等于替用户拍板一条可能不对的链路。这里改用
+    `find_tuning_options`：
+
+    - 恰好 1 条 → 照旧给 `downlink_hz`/`downlink_mode`，`downlink_count=1`；
+    - 查不到或 0 条 → 三项 null、`downlink_count=0`，不猜最近频点；
+    - 多条 → 频点与模式都给 null、`downlink_count=N`，`downlink_note` 里列出
+      候选，让调用方去桌面显式选 `link_mode` 后再收听。
+
+    频点缺失/越界时同样是 null（不编一个能调的数字）。
+    """
+    count = 0
     try:
-        from .sat_links import find_tuning_for
-        found = find_tuning_for(name) or {}
-        link = found.get("downlink") or {}
-        freq = link.get("freq_hz")
-        if isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
-                and 1e5 <= float(freq) <= 1e11:
+        from .sat_links import find_tuning_options
+        found = find_tuning_options(name) or {}
+        links = [l for l in (found.get("downlinks") or []) if isinstance(l, dict)]
+        count = len(links)
+        if count == 1:
+            link = links[0]
+            freq = link.get("freq_hz")
+            usable = isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
+                and 1e5 <= float(freq) <= 1e11
             return {
-                "downlink_hz": float(freq),
+                "downlink_hz": float(freq) if usable else None,
                 "downlink_mode": link.get("mode"),
                 "downlink_note": link.get("note"),
+                "downlink_count": 1,
+            }
+        if count > 1:
+            candidates = " / ".join(_link_line(link) for link in links)
+            return {
+                "downlink_hz": None,
+                "downlink_mode": None,
+                "downlink_note": (
+                    f"该星有 {count} 条公开下行（{candidates}），没有替你选定链路；"
+                    "请先在桌面明确 link_mode 再收听"),
+                "downlink_count": count,
             }
     except (ImportError, OSError, ValueError, TypeError, KeyError):
-        pass
-    return {"downlink_hz": None, "downlink_mode": None, "downlink_note": None}
+        count = 0
+    return {"downlink_hz": None, "downlink_mode": None,
+            "downlink_note": None, "downlink_count": count}
 
 
 def _pass_to_dict(p) -> Dict[str, Any]:

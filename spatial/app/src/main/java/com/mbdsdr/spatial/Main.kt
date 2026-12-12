@@ -1835,6 +1835,16 @@ private fun WorkbenchObservePage(
                                         "开收仍要你点一下。"
                                     onOpenRadio()
                                 })
+                            } else {
+                                // 多条公开下行时网关不替我们挑一条：入口不出现，
+                                // 但要在同一行说明原因，不让人读成「这颗星收不了」。
+                                PassActions.downlinkUnpickedNote(pass)?.let { note ->
+                                    Text(
+                                        text = note,
+                                        style = UiType.Caption,
+                                        color = UiTokens.TextMuted,
+                                    )
+                                }
                             }
                         }
                     }
@@ -5182,7 +5192,9 @@ private fun ImmersiveRoot(state: ObservationState) {
                         } else {
                             ""
                         }
-                } ?: " · 下行频点缺测"
+                } ?: PassActions.downlinkUnpickedNote(nextPass.nextPassDownlinkCount)
+                    ?.let { " · $it" }
+                    ?: " · 下行频点缺测"
                 val track = nextPass.nextPassTrack
                 val current = PassTrack.pointAt(track, nowUnix)
                 // 只在轨迹时间范围内报多普勒；范围外夹端点会误导成「此刻」的值。

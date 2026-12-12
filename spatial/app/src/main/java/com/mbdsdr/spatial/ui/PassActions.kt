@@ -90,6 +90,20 @@ object PassActions {
     /** 「收听」是否可用：只有真的有下行频点才给入口。 */
     fun canListen(pass: PassTarget): Boolean = presetMhz(pass) != null
 
+    /**
+     * 有下行、但没替用户选时的那句话（多条公开下行）。
+     *
+     * 网关对多链路卫星（ISS 话音/分组/SSTV、QO-100 窄带/宽带）不再取第一条，
+     * `downlink_hz` 为 null。如果界面只是把「收听」入口藏起来，用户会以为
+     * 这颗星收不了——所以要写明条数与下一步（去桌面选链路）。
+     */
+    fun downlinkUnpickedNote(count: Int?): String? =
+        count?.takeIf { it > 1 }?.let { "下行 $it 条，未替你选" }
+
+    /** [downlinkUnpickedNote] 的过境版：已有唯一频点时不重复说。 */
+    fun downlinkUnpickedNote(pass: PassTarget): String? =
+        if (presetMhz(pass) != null) null else downlinkUnpickedNote(pass.downlinkCount)
+
     /** 「今晚」一行此刻的状态：只按真实时间与 LOS 判，缺 LOS 就不猜。 */
     enum class RowState { BEFORE, LIVE, AFTER, UNKNOWN }
 

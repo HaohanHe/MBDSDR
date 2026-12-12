@@ -44,6 +44,14 @@
   "remoteSkyConditionsNotFetched": "观测条件未联网：还没取到（不是云量未知）",
   "remoteSkyPassAlertTitle": "过境提醒",
   "remoteSkyPassDownlink": "下行 {mhz} MHz",
+  "remoteSkyPassDownlinks": "下行 {count} 条（未替你选）",
+  "@remoteSkyPassDownlinks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "remoteSkyPassAlertScheduled": "过境提醒已预约 {time}",
   "@remoteSkyPassAlertScheduled": {
     "placeholders": {

@@ -681,6 +681,46 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun refreshPassesKeepsDownlinkCountSoMultipleLinksAreNotReadAsMissing() {
+        // 网关对多下行卫星不给频点（不替用户选），但会给条数；
+        // 「没有频点」与「有很多条、没替你选」必须能分开，否则界面只能写缺测。
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":3,"passes":[
+            {"name":"ISS","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
+             "max_alt_deg":50.0,"downlink_hz":null,"downlink_count":3},
+            {"name":"NOAA","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0,"downlink_hz":137100000.0,"downlink_mode":"apt",
+             "downlink_count":1},
+            {"name":"OLD","rise_unix":2500,"peak_unix":2600,"rise_az_deg":10.0,
+             "max_alt_deg":30.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+
+        assertEquals(listOf("NOAA", "ISS", "OLD"), c.state.passChoices.map { it.name })
+        // NOAA 只有一条下行：频点照给，条数=1。
+        assertEquals(1, c.state.nextPassDownlinkCount)
+        assertEquals(137_100_000.0, c.state.nextPassDownlinkHz ?: 0.0, 1e-9)
+
+        c.selectNextPass()
+        assertEquals("ISS", c.state.nextPassName)
+        assertNull(c.state.nextPassDownlinkHz)
+        assertEquals(3, c.state.nextPassDownlinkCount)
+
+        // 老网关没有 downlink_count：null（不是 0），不把「没说」写成「没有」。
+        c.selectNextPass()
+        assertEquals("OLD", c.state.nextPassName)
+        assertNull(c.state.nextPassDownlinkCount)
+    }
+
+    @Test
     fun selectNextPassSkipsEndedPassesAndKeepsSelectionWhenAllEnded() {
         var nowMs = 1_000_000L
         val payload = """{"schema":"mbdsdr.sat-passes/1","count":3,"passes":[
