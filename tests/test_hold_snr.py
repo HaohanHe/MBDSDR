@@ -155,16 +155,18 @@ def test_hold_decay_rejects_bad_values_without_clearing_envelope():
         assert np.array_equal(gen.max_hold, before), "改衰减速度不该清空包络"
 
 
-def test_hold_decay_spin_wires_generator(qapp):
-    """「更多」里的保持衰减旋钮接线：改值即改 generator，断连仍可改。"""
-    from spectrum_widget import SpectrumPanel
+def test_hold_decay_combo_wires_generator(qapp):
+    """「更多」里的保持衰减档位接线：改档即改 generator，断连仍可改。"""
+    from spectrum_widget import HOLD_DECAY_CHOICES, SpectrumPanel
     panel = SpectrumPanel()
     assert panel.generator.hold_decay_db == 0.0
-    panel._hold_decay_spin.setValue(0.5)
-    assert panel.generator.hold_decay_db == pytest.approx(0.5)
+    panel._hold_decay_combo.setCurrentIndex(1)
+    assert panel.generator.hold_decay_db == pytest.approx(HOLD_DECAY_CHOICES[1])
+    panel._hold_decay_combo.setCurrentIndex(3)
+    assert panel.generator.hold_decay_db == pytest.approx(HOLD_DECAY_CHOICES[3])
     panel.set_connected(False)
-    assert panel._hold_decay_spin.isEnabled(), "保持衰减是纯显示项，断连也得可改"
-    panel._hold_decay_spin.setValue(0.0)
+    assert panel._hold_decay_combo.isEnabled(), "保持衰减是纯显示项，断连也得可改"
+    panel._hold_decay_combo.setCurrentIndex(0)
     assert panel.generator.hold_decay_db == 0.0
 
 

@@ -58,7 +58,7 @@ def _interactive(widget):
 def test_display_items_enabled_but_dsp_disabled_when_disconnected(panel):
     display = (panel._palette_combo, panel._wf_smooth_chk, panel._peak_chk,
                panel._peak_spin, panel._maxhold_chk, panel._minhold_chk,
-               panel._hold_decay_spin, panel._bookmark_chk, panel._bandplan_chk,
+               panel._hold_decay_combo, panel._bookmark_chk, panel._bandplan_chk,
                panel._auto_db_chk)
     dsp = (panel._win_combo, panel._fft_combo, panel._avg_combo,
            panel._perf_combo, panel._tune_mode_btn)

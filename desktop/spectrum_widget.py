@@ -3019,24 +3019,28 @@ class SpectrumPanel(QWidget):
                               self._bandplan_chk))
 
         # 衰减 hold（P6）：0 = 永久（默认，旧行为）；>0 每帧回落 N dB 后停在实时值。
+        # 档位数值与 C++ 侧 tokens::kMaxHoldDecaySlow/Medium/Fast 同源
+        # （cpp/src/core/tokens.h:151-153），由 tests/test_hold_decay_tiers.py 对拍；
+        # 「永久」是 Python 侧既有语义，C++ 的 choices 里没有这一档（它的默认是 1.5）。
         hold_decay_label = QLabel("保持衰减:")
         decay_tip = (
             "Max/Min 保持每帧回落多少 dB（SDR++ fftHoldSpeed 同款语义：\n"
             "hold = max(实时值, hold − 该值)）。\n"
-            "0 = 永久保持（默认值）；0.3 对应 SDR++ 的默认值（其 20 fps 档）；\n"
+            "永久 = 一直保持（默认值，旧行为）；慢/中/快 = 0.5/1.5/3.0 dB/帧，\n"
+            "与 C++ 侧同名的三档同值（默认档为「中」）。\n"
             "回落触底就停在当前实时值，不会掉到实时曲线下面。")
-        self._hold_decay_spin = QDoubleSpinBox()
-        self._hold_decay_spin.setObjectName("holdDecaySpin")
-        self._hold_decay_spin.setRange(0.0, 10.0)
-        self._hold_decay_spin.setDecimals(1)
-        self._hold_decay_spin.setSingleStep(0.1)
-        self._hold_decay_spin.setValue(self.generator.hold_decay_db)
-        self._hold_decay_spin.setSuffix(" dB/帧")
-        self._hold_decay_spin.setToolTip(decay_tip)
+        self._hold_decay_combo = QComboBox()
+        self._hold_decay_combo.setObjectName("holdDecayCombo")
+        for label in HOLD_DECAY_LABELS:
+            self._hold_decay_combo.addItem(label)
+        self._hold_decay_combo.setCurrentIndex(0)
+        self._hold_decay_combo.setToolTip(decay_tip)
         hold_decay_label.setToolTip(decay_tip)
-        self._hold_decay_spin.valueChanged.connect(
-            lambda v: self.generator.set_hold_decay_db(float(v)))
-        more_rows.append(_row(hold_decay_label, self._hold_decay_spin))
+        self._hold_decay_combo.currentIndexChanged.connect(
+            lambda i: self.generator.set_hold_decay_db(
+                HOLD_DECAY_CHOICES[int(i)] if 0 <= int(i) < len(HOLD_DECAY_CHOICES)
+                else 0.0))
+        more_rows.append(_row(hold_decay_label, self._hold_decay_combo))
         more_rows.append(_row(self._auto_db_chk))
 
         gate_label = QLabel("峰值门(相对本帧中位):")
@@ -4808,3 +4812,18 @@ def create_spectrum_widget(parent=None, prefer_opengl: bool = False):
     except Exception:
         pass
     return SpectrumPanel(parent, prefer_opengl=prefer_opengl)
+
+
+# ---------------------------------------------------------------------------
+# 衰减 hold 的档位（P6）
+# ---------------------------------------------------------------------------
+#: 「更多」菜单里「保持衰减」的候选值（dB/帧）与显示文案，索引一一对应。
+#: **数值不是本文件自定的**：0.5 / 1.5 / 3.0 与 C++ 侧
+#: ``tokens::kMaxHoldDecaySlow / kMaxHoldDecayMedium / kMaxHoldDecayFast``
+#: （`cpp/src/core/tokens.h:151-153`）逐值一致，并由
+#: ``tests/test_hold_decay_tiers.py`` 直接读 tokens.h 对拍——两边各写一个
+#: 「差不多的数」是这类参数最容易悄悄分叉的地方。
+#: 0.0 是 Python 侧既有语义「永久保持」（C++ 的 choices 里没有这一档，
+#: 它的默认就是 1.5；本仓两个桌面各有各的默认，但**可选档位的数同源**）。
+HOLD_DECAY_CHOICES = (0.0, 0.5, 1.5, 3.0)
+HOLD_DECAY_LABELS = ("永久", "慢 0.5 dB/帧", "中 1.5 dB/帧", "快 3.0 dB/帧")
