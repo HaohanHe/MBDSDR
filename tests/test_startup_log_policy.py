@@ -62,6 +62,66 @@ def test_no_d_and_readonly_install_root_falls_to_programdata(monkeypatch, tmp_pa
     assert "localappdata" not in lowered
 
 
+def test_log_under_limit_is_not_rotated(tmp_path):
+    """未达上限不滚：正常短日志必须原地保留，不许每次启动都搬一遍。"""
+    log = tmp_path / "mbdsdr_startup.log"
+    log.write_text("短日志\n", encoding="utf-8")
+
+    assert sp.rotate_log_if_needed(str(log), max_bytes=1024) is False
+    assert log.read_text(encoding="utf-8") == "短日志\n"
+    assert not (tmp_path / "mbdsdr_startup.log.1").exists()
+
+
+def test_log_over_limit_rotates_to_single_backup(tmp_path):
+    """超限滚成 ``.1``；再滚一次必须**覆盖**上一代，不出现 ``.2``/``.3``。"""
+    log = tmp_path / "mbdsdr_startup.log"
+    backup = tmp_path / "mbdsdr_startup.log.1"
+    log.write_text("第一代现场\n", encoding="utf-8")
+
+    assert sp.rotate_log_if_needed(str(log), max_bytes=1) is True
+    assert not log.exists(), "滚动后应只剩备份，新文件由下一次追加建立"
+    assert "第一代现场" in backup.read_text(encoding="utf-8")
+
+    log.write_text("第二代现场\n", encoding="utf-8")
+    assert sp.rotate_log_if_needed(str(log), max_bytes=1) is True
+    assert "第二代现场" in backup.read_text(encoding="utf-8")
+    assert "第一代现场" not in backup.read_text(encoding="utf-8")
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "mbdsdr_startup.log.1"], "只许留一代备份"
+
+
+def test_append_startup_log_rotates_before_writing(tmp_path, monkeypatch):
+    """真阈值路径：文件已达 ``LOG_MAX_BYTES`` 时，追加前先滚，内容进新文件。"""
+    log = tmp_path / "mbdsdr_startup.log"
+    monkeypatch.setenv("MBDSDR_STARTUP_LOG", str(log))
+    log.write_bytes(b"x" * (sp.LOG_MAX_BYTES + 1))
+
+    written = sp.append_startup_log("到达上限后的第一条")
+
+    assert written == str(log)
+    backup = tmp_path / "mbdsdr_startup.log.1"
+    assert backup.stat().st_size == sp.LOG_MAX_BYTES + 1
+    assert "到达上限后的第一条" in log.read_text(encoding="utf-8")
+    assert "到达上限后的第一条" not in backup.read_text(encoding="utf-8")
+
+
+def test_rotation_failure_degrades_to_append(tmp_path, monkeypatch):
+    """改名失败（被占用/只读）不许吞日志：落点不变，继续追加。"""
+    log = tmp_path / "mbdsdr_startup.log"
+    monkeypatch.setenv("MBDSDR_STARTUP_LOG", str(log))
+    log.write_text("旧内容\n", encoding="utf-8")
+
+    def deny_replace(src, dst):
+        raise PermissionError(13, "拒绝访问", str(dst))
+
+    monkeypatch.setattr(sp.os, "replace", deny_replace)
+    assert sp.rotate_log_if_needed(str(log), max_bytes=1) is False
+    assert sp.append_startup_log("崩溃前的最后一句话") == str(log)
+    text = log.read_text(encoding="utf-8")
+    assert "旧内容" in text and "崩溃前的最后一句话" in text
+    assert not (tmp_path / "mbdsdr_startup.log.1").exists()
+
+
 def test_all_unwritable_uses_memory_buffer(monkeypatch, tmp_path):
     """全部落点不可写 → 返回空串，内容进内存缓冲，并给出固定说明。"""
     monkeypatch.delenv("MBDSDR_STARTUP_LOG", raising=False)
