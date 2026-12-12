@@ -350,6 +350,28 @@ def test_apt_real_audio_decodes_and_missing_audio_is_skipped(tmp_path):
     assert decoded["decode_status"] == "complete"
     assert decoded["decode"]["apt_present"] is True
     assert __import__("os").path.getsize(decoded["image"]) > 0
+    # 外部音频可用，但必须标明「不是本次录制」，别让结果看起来像本会话产物。
+    assert decoded["audio_source"] == "external"
+
+
+def test_decode_marks_whether_audio_belongs_to_the_plan(tmp_path):
+    """解码输入是哪份音频要写出来；文件不存在给明确失败，不落到「没同步」。"""
+    from scipy.io import wavfile
+    from mbdsdr_ai.noaa_apt_lite import synthesize_test_images, synthesize_apt_audio
+
+    plan = _plan(tmp_path)  # NOAA 19 · apt
+    a, b = synthesize_test_images(8)
+    audio = synthesize_apt_audio(a, b, fs=24000)
+    wavfile.write(plan["artifacts"]["audio"], 24000, (audio * 32767).astype(np.int16))
+
+    own = pc.decode_capture(plan, plan["artifacts"]["audio"])
+    assert own["decode_status"] == "complete"
+    assert own["audio_source"] == "plan"
+
+    missing = pc.decode_capture(plan, str(tmp_path / "nope.wav"))
+    assert missing["decode_status"] == "failed"
+    assert missing["decode_reason"].startswith("audio_missing:")
+    assert missing["image"] is None
 
 
 def test_sstv_missing_audio_and_raw_capture_degrade(tmp_path):

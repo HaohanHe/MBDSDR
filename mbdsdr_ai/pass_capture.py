@@ -325,24 +325,44 @@ def decode_capture(plan: Dict[str, Any], audio_path: Optional[str] = None
     APT currently needs the missing ``noaa_apt_demod`` stage to turn IQ into
     audio.  Supplying real audio uses the existing APT decoder; supplying none
     does not manufacture a cloud image.  SSTV reads a real WAV file.
+
+    解码结果一律带上 ``audio_source``：
+    - ``plan``：用的就是这份 plan 自己录的音频（最可信）；
+    - ``external``：外部指定了另一份音频（显式调用，但不属于本次录制）；
+    - ``none``：没给音频（跳过/降级）。
+    外部音频并不禁止（离线复算要用），但必须写出来，别让结果看起来像
+    「本次录制解出来的」。文件不存在时给 ``audio_missing`` 明确失败，
+    不抛异常、也不落到「没有同步」这种误导性原因上。
     """
     mode = plan["mode"]
     image = plan["artifacts"]["image"]
+    own_audio = plan["artifacts"].get("audio")
+    audio_source = "none"
+    if audio_path:
+        if not os.path.isfile(audio_path):
+            return {"decode_status": "failed",
+                    "decode_reason": f"audio_missing: {audio_path}",
+                    "image": None, "audio_source": "external"}
+        same = isinstance(own_audio, str) and \
+            os.path.abspath(own_audio) == os.path.abspath(audio_path)
+        audio_source = "plan" if same else "external"
     if mode == "sstv":
         from .sstv_decoder import decode_sstv
         if not audio_path:
-            return {"decode_status": "skipped", "decode_reason": "audio_required"}
+            return {"decode_status": "skipped", "decode_reason": "audio_required",
+                    "audio_source": audio_source}
         decoded = decode_sstv(audio_path, image)
         ok = bool(decoded.get("success"))
         return {"decode_status": "complete" if ok else "failed",
                 "decode_reason": "" if ok else str(decoded.get("error", "sstv_decode_failed")),
-                "decode": decoded, "image": image if ok else None}
+                "decode": decoded, "image": image if ok else None,
+                "audio_source": audio_source}
     if mode == "apt":
         from .noaa_apt_lite import decode_apt, save_apt_png
         if not audio_path:
             return {"decode_status": "skipped",
                     "decode_reason": "noaa_apt_demod_unavailable: 需要真实 APT 音频；IQ→FM 音频阶段尚未实现",
-                    "image": None}
+                    "image": None, "audio_source": audio_source}
         from scipy.io import wavfile
         rate, audio = wavfile.read(audio_path)
         if audio.ndim > 1:
@@ -357,9 +377,11 @@ def decode_capture(plan: Dict[str, Any], audio_path: Optional[str] = None
                 "decode_reason": "" if ok else str(decoded.get("reason", "no_apt_sync")),
                 "decode": {k: v for k, v in decoded.items()
                            if k not in ("image_a", "image_b")},
-                "image": paths.get("combo") if ok else None, "images": paths}
+                "image": paths.get("combo") if ok else None, "images": paths,
+                "audio_source": audio_source}
     return {"decode_status": "skipped",
-            "decode_reason": f"mode_{mode}_decoder_not_in_capture_slice", "image": None}
+            "decode_reason": f"mode_{mode}_decoder_not_in_capture_slice",
+            "image": None, "audio_source": audio_source}
 
 
 def _verify_plan_link(plan: Dict[str, Any]) -> None:
