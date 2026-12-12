@@ -88,6 +88,17 @@
     if(value === false) return [badText,"pill bad"];
     return [unknownText || "未知","pill unknown"];
   }
+  // 卫星数只认有限非负整数、HDOP 只认 (0,+∞)：不可信读数宁可不写，
+  // 也不能把 null 渲染成「null」或把 HDOP 0 说成精度。
+  function fmtSatellites(value){
+    if(typeof value !== "number" || !Number.isFinite(value)) return "";
+    if(!Number.isInteger(value) || value < 0) return "";
+    return String(value);
+  }
+  function fmtHdop(value){
+    if(typeof value !== "number" || !Number.isFinite(value)) return "";
+    return value > 0 ? String(value) : "";
+  }
   function renderStatus(){
     if(!status){setStatus([["连接","未连接"]]);return;}
     const sdr=status.sdr||{}, gnss=status.gnss||{};
@@ -96,8 +107,10 @@
     const gnssState=gnss.connected ? (fix ? `已连接 · fix ${fix}` : "已连接 · 无 fix") : "未连接";
     const rows=[["权威端",status.authority||"—"],["SDR",sdrState,sdr.connected&&!sdr.stalled?"pill ok":"pill unknown"],["GNSS",gnssState,gnss.connected&&fix?"pill ok":"pill unknown"]];
     if(sdr.device) rows.push(["设备",sdr.device]);
-    if(gnss.satellites !== undefined) rows.push(["卫星数",String(gnss.satellites)]);
-    if(gnss.hdop !== undefined && gnss.hdop !== null) rows.push(["HDOP",String(gnss.hdop)]);
+    const sats=fmtSatellites(gnss.satellites);
+    if(sats) rows.push(["卫星数",sats]);
+    const hdop=fmtHdop(gnss.hdop);
+    if(hdop) rows.push(["HDOP",hdop]);
     if(Array.isArray(status.missing) && status.missing.length) rows.push(["缺项",status.missing.join("；")]);
     setStatus(rows);
   }

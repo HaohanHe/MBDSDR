@@ -3917,6 +3917,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（GNSS 读数源头门：卫星数只认非负整数、HDOP 只认 (0,+∞)（/status 信封不再产出假整数）） | 2026-12-13 05:42 | 本笔 |
 | `tests/test_runtime_sources.py` | 证据线/248c3a42（补两个入口的读数门用例（在线监视器 + 天空图 record_fix）） | 2026-12-13 05:42 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔读出源头门改动） | 2026-12-13 05:42 | 本笔 |
+| `web/remote/index.html` | 证据线/248c3a42（远程只读页：卫星数/HDOP 只渲染可信读数（null/小数/负数不占位）） | 2026-12-13 05:49 | 本笔 |
+| `tests/test_remote_sky.py` | 证据线/248c3a42（补远程页读数门结构断言 + node 行为断言） | 2026-12-13 05:49 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔远程页读数门改动） | 2026-12-13 05:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

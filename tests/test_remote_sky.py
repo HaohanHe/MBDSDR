@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import ast
 import json
+import re
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from desktop.remote_sky import SCHEMA, build_sky_snapshot
 
@@ -129,3 +134,49 @@ def test_browser_viewer_is_read_only_and_keeps_token_out_of_url():
     for forbidden in ("/record", "/tune", "/set_site", "start_recording",
                       "URLSearchParams", "location.hash"):
         assert forbidden not in html
+
+
+def test_browser_viewer_does_not_render_untrusted_gnss_readings():
+    """`/status` 的 satellites/hdop 可能是 null 或坏读数，网页不能照样渲染。
+
+    旧写法 ``if(gnss.satellites !== undefined)`` 对 ``null`` 成立，会把
+    「卫星数 null」写进面板；HDOP 只判 ``!== null`` 则会把 0/-0.3 说成精度。
+    """
+    html = (_ROOT / "web" / "remote" / "index.html").read_text(encoding="utf-8")
+    assert "gnss.satellites !== undefined" not in html
+    assert "String(gnss.satellites)" not in html
+    assert "String(gnss.hdop)" not in html
+    assert "const sats=fmtSatellites(gnss.satellites);" in html
+    assert "const hdop=fmtHdop(gnss.hdop);" in html
+
+
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="未安装 node，跳过 JS 行为断言")
+def test_browser_viewer_formats_only_trusted_readings(tmp_path):
+    html = (_ROOT / "web" / "remote" / "index.html").read_text(encoding="utf-8")
+
+    def _func(name: str) -> str:
+        m = re.search(rf"\n  function {name}\(value\)\s*\{{.*?\n  \}}\n",
+                      html, re.DOTALL)
+        assert m is not None, f"未能从 index.html 抽出 {name}"
+        return m.group(0).strip("\n")
+
+    funcs = _func("fmtSatellites") + "\n" + _func("fmtHdop")
+    script = funcs + """
+
+const cases = [
+  [null, null], [9, 0.8], [9.0, 1.0], [3.7, 0.8], [-1, -0.3],
+  [0, 0], [true, "0.8"], ["9", "0.8"], [NaN, Infinity],
+];
+process.stdout.write(JSON.stringify(
+  cases.map((c) => [fmtSatellites(c[0]), fmtHdop(c[1])])));
+"""
+    script_path = tmp_path / "fmt_readings.js"
+    script_path.write_text(script, encoding="utf-8")
+    proc = subprocess.run(["node", str(script_path)], capture_output=True,
+                          timeout=20)
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    assert json.loads(proc.stdout.decode("utf-8")) == [
+        ["", ""], ["9", "0.8"], ["9", "1"], ["", "0.8"], ["", ""],
+        ["0", ""], ["", ""], ["", ""], ["", ""],
+    ]
