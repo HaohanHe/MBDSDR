@@ -503,11 +503,9 @@ String _gnssStatusText(
 
   parts.add(l10n.settingsGatewayGnssPort(_statusText(raw['port'])));
   parts.add(
-    l10n.settingsGatewayGnssSatellites(_statusNumber(raw['satellites'])),
+    l10n.settingsGatewayGnssSatellites(_statusSatellites(raw['satellites'])),
   );
-  parts.add(
-    l10n.settingsGatewayGnssHdop(_statusNumber(raw['hdop'], digits: 2)),
-  );
+  parts.add(l10n.settingsGatewayGnssHdop(_statusHdop(raw['hdop'])));
   // 天线开路/短路是「连着却等不到定位」的常见真因；unknown 不占位。
   final String? antennaText = switch (raw['antenna']) {
     'open' => l10n.settingsGatewayGnssAntennaOpen,
@@ -555,6 +553,24 @@ String _statusText(Object? raw) =>
 String _statusNumber(Object? raw, {int digits = 0}) {
   if (raw is! num || !raw.isFinite) return '—';
   return digits == 0 ? raw.toInt().toString() : raw.toStringAsFixed(digits);
+}
+
+/// 卫星数是计数：小数（上游塞错字段）/负数/非有限一律「—」。
+/// 不 `toInt()` 截断——3.7 截成 3 会捏造一个不存在的读数。
+String _statusSatellites(Object? raw) {
+  if (raw is! num ||
+      !raw.isFinite ||
+      raw < 0 ||
+      raw != raw.roundToDouble()) {
+    return '—';
+  }
+  return raw.toInt().toString();
+}
+
+/// HDOP 定义域 (0, +∞)：0/负数/NaN/Inf 是坏读数，写「—」而不是照抄。
+String _statusHdop(Object? raw) {
+  if (raw is! num || !raw.isFinite || raw <= 0) return '—';
+  return raw.toStringAsFixed(2);
 }
 
 /// 秒数：保留能看见的精度但去掉无意义的尾零（6.00 → 6、0.25 → 0.25），

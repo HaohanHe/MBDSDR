@@ -535,6 +535,38 @@ void main() {
     expect(summarize('12'), isNot(contains('距上次定位')));
   });
 
+  test('GNSS 卫星数/HDOP 只写可信读数：小数、负数、非正值一律「—」', () {
+    String summarize({Object? satellites = 8, Object? hdop = 0.8}) =>
+        formatDeviceGatewayStatusSummary(
+          <String, dynamic>{
+            'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+            'gnss': <String, dynamic>{
+              'connected': true,
+              'fix': true,
+              'port': 'COM10',
+              'satellites': ?satellites,
+              'hdop': ?hdop,
+              'last_update_utc': '2026-11-24T12:34:55Z',
+            },
+            'missing': <Object?>[],
+          },
+          lookupAppLocalizations(const Locale('zh')),
+        );
+
+    // 正常读数照实写（与桌面/头显同一份 /status）。
+    expect(summarize(), contains('卫星 8'));
+    expect(summarize(), contains('HDOP 0.80'));
+    expect(summarize(satellites: 9.0), contains('卫星 9'));
+    // 小数卫星数是上游塞错字段：不截成 3，也不写 3.7，直接「—」。
+    expect(summarize(satellites: 3.7), contains('卫星 —'));
+    expect(summarize(satellites: -1), contains('卫星 —'));
+    // HDOP 定义域 (0, +∞)：0/负数/NaN/Inf 都是坏读数。
+    expect(summarize(hdop: 0), contains('HDOP —'));
+    expect(summarize(hdop: -0.3), contains('HDOP —'));
+    expect(summarize(hdop: double.nan), contains('HDOP —'));
+    expect(summarize(hdop: double.infinity), contains('HDOP —'));
+  });
+
   test('GNSS 天线开路/短路/正常照实显示，未知不占位', () {
     String summarize(Object? antenna) => formatDeviceGatewayStatusSummary(
       <String, dynamic>{

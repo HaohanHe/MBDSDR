@@ -1341,8 +1341,13 @@ object GatewayFormat {
             }
             null -> "—"
         }
-        val satellites = intAt(gnss, "satellites")?.toString() ?: "—"
-        val hdop = decimalText(num(gnss, "hdop"))
+        // 卫星数是计数、HDOP 定义域是 (0, +∞)：小数/负数/0/NaN/Inf 都是坏
+        // 读数，写「—」而不是照抄——与桌面 `link_status_text`、手机摘要同口径。
+        val satellites = intAt(gnss, "satellites")
+            ?.takeIf { it >= 0 }?.toString() ?: "—"
+        val hdop = num(gnss, "hdop")
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { decimalText(it) } ?: "—"
         val details = mutableListOf(
             "端口 ${stringAt(gnss, "port") ?: "—"}",
             "卫星 $satellites",

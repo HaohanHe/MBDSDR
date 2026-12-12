@@ -22,6 +22,7 @@ MBDSDR — 把 `/status` 的 SDR / GNSS 段写成一句人话
 纯函数、无 Qt、无硬件依赖，可单测。
 """
 
+import math
 from typing import Any, Dict, Optional
 
 # 时基级别 → 一句人话（与 gnss_timestamps.TIME_SOURCE_PRECISION 同一套命名）。
@@ -175,14 +176,20 @@ def gnss_status_line(gnss: Optional[Dict[str, Any]],
         parts.append(age)
     satellites = gnss.get("satellites")
     if isinstance(satellites, (int, float)) and not isinstance(satellites, bool):
-        count = _seconds_text(satellites)
-        if count is not None and float(satellites) >= 0:
-            parts.append(f"{count} 颗卫星")
+        # 卫星数是计数，不是测量值：小数（3.7）是上游把浮点字段塞错了，
+        # 照抄会捏造「半颗卫星」的精度；负数是无效读数。两者都不占位。
+        value = float(satellites)
+        if math.isfinite(value) and value >= 0 and value.is_integer():
+            parts.append(f"{int(value)} 颗卫星")
     hdop = gnss.get("hdop")
     if isinstance(hdop, (int, float)) and not isinstance(hdop, bool):
-        text = _seconds_text(hdop)
-        if text is not None:
-            parts.append(f"HDOP {text}")
+        # HDOP 定义域是 (0, +∞)：0 是「非物理完美值」，负数/NaN/Inf 是坏读数。
+        # 这类值写出来比不写更误导，直接不占位。
+        value = float(hdop)
+        if math.isfinite(value) and value > 0:
+            text = _seconds_text(value)
+            if text is not None:
+                parts.append(f"HDOP {text}")
     antenna = _ANTENNA_TEXT.get(str(gnss.get("antenna") or "").strip().lower())
     if antenna:
         parts.append(antenna)

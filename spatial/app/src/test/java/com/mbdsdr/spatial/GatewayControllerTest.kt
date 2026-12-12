@@ -3354,6 +3354,18 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun statusSummaryRejectsNonPhysicalGnssReadings() {
+        // 卫星数负数、HDOP=0 都不是可信读数：三端同口径写「—」。
+        val json = JsonParser.parseString(
+            """{"gnss":{"connected":true,"fix":true,
+                      "satellites":-1,"hdop":0.0,
+                      "last_update_utc":"2026-11-26T06:00:01Z"}}""").asJsonObject
+        val text = GatewayFormat.statusSummary(json)
+        assertTrue(text, text.contains("卫星 —"))
+        assertTrue(text, text.contains("HDOP —"))
+    }
+
+    @Test
     fun statusSummarySeparatesOfflineReconnectAndWaitingFix() {
         val json = JsonParser.parseString(
             """{"sdr":{"connected":false,"device":null,"stalled":false,

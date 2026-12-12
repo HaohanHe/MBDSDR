@@ -177,3 +177,27 @@ class TestGnssLine:
         })
         assert "45.123" not in line and "120.456" not in line
         assert "88" not in line.replace("GNSS 链路", "")
+
+    @pytest.mark.parametrize("value", [3.7, 0.5, -1])
+    def test_fractional_or_negative_satellites_are_omitted(self, value):
+        """卫星数是计数：小数是上游塞错字段，负数无效——都不许占位。"""
+        line = gnss_status_line({
+            "connected": True, "fix": True, "satellites": value,
+        })
+        assert "颗卫星" not in line
+
+    def test_integral_float_satellites_render_without_fraction(self):
+        line = gnss_status_line({
+            "connected": True, "fix": True, "satellites": 9.0,
+        })
+        assert "9 颗卫星" in line
+        assert "9.0" not in line
+
+    @pytest.mark.parametrize("value", [0, 0.0, -0.3, float("nan"),
+                                       float("inf"), float("-inf")])
+    def test_nonphysical_hdop_is_omitted(self, value):
+        """HDOP 定义域 (0, +∞)：0/负数/NaN/Inf 写出来比不写更误导。"""
+        line = gnss_status_line({
+            "connected": True, "fix": True, "hdop": value,
+        })
+        assert "HDOP" not in line
