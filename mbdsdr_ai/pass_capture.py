@@ -456,6 +456,15 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
         "samples": 0, "recording_path": None, "audio_path": None,
         "image": None, "decode_status": "pending", "decode_reason": "",
         "errors": [],
+        # 复盘只读 report 就能重建「这次到底收了什么」：链路模式、计划频点、
+        # 采样率/增益、plan 的产物 stem，以及解码用的是哪份音频。
+        "schema": "mbdsdr.pass-capture/1",
+        "link_mode": (plan.get("link") or {}).get("mode"),
+        "link_freq_hz": plan["downlink_hz"],
+        "sample_rate_hz": plan.get("sample_rate_hz"),
+        "gain_db": plan.get("gain_db"),
+        "plan_stem": (plan.get("artifacts") or {}).get("stem"),
+        "audio_source": "none",
     }
 
     def fail(code: str, message: str) -> Dict[str, Any]:

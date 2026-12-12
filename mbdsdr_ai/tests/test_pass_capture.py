@@ -184,6 +184,14 @@ def test_execution_tracks_records_and_degrades_apt_honestly(tmp_path):
         assert __import__("os").path.getsize(plan["artifacts"][key]) > 0
     report = json.loads(open(plan["artifacts"]["report"], encoding="utf-8").read())
     assert report["samples"] == result["samples"]
+    # 复盘只读 report 就能重建「这次收了什么」：链路/频点/采样率/产物 stem/
+    # 解码音频来源都在稳定字段里，不用靠调用方另记一份。
+    assert report["schema"] == "mbdsdr.pass-capture/1"
+    assert report["link_mode"] == "apt"
+    assert report["link_freq_hz"] == plan["downlink_hz"]
+    assert report["sample_rate_hz"] == plan["sample_rate_hz"]
+    assert report["plan_stem"] == plan["artifacts"]["stem"]
+    assert report["audio_source"] == "none"  # 这次没有音频可解（APT 缺 IQ→音频阶段）
     assert not __import__("os").path.exists(plan["artifacts"]["image"])
     assert result["image"] is None
 
