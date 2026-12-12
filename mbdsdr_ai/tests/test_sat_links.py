@@ -375,6 +375,61 @@ def test_guard_scanner_actually_catches_a_regression(tmp_path):
     assert hits[0].startswith("mbdsdr_ai/some_tool.py:3:")
 
 
+def _scan_first_downlink_picks(root, bases=("mbdsdr_ai", "desktop")):
+    """扫「绕开 tuning_advice、直接取候选 [0]」的命中清单。
+
+    同一纪律的下层形态：不调 `find_tuning_for`，但拿
+    `find_tuning_options(...)["downlinks"][0]` 也一样是替人拍板。
+    只允许 `mbdsdr_ai/sat_links.py`（兼容壳内部那一处）。
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(root)
+    pattern = re.compile(r"""(?:downlinks["']\s*[\]\)])\s*\[\s*0\s*\]""")
+    violations = []
+    for base in bases:
+        for path in (root / base).rglob("*.py"):
+            rel = path.relative_to(root).as_posix()
+            if rel.startswith("mbdsdr_ai/tests/") or rel == "mbdsdr_ai/sat_links.py":
+                continue
+            for lineno, line in enumerate(
+                    path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if pattern.search(line.split("#", 1)[0]):
+                    violations.append(f"{rel}:{lineno}: {line.strip()}")
+    return violations
+
+
+def test_no_first_downlink_pick_outside_compat_shell():
+    """业务代码不许直接取 `downlinks[0]`：多链路的候选必须交给人/模型选。"""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    violations = _scan_first_downlink_picks(root)
+    assert violations == [], (
+        "业务代码在直接取第一条下行（多链路会替人拍板；改用 tuning_advice）：\n"
+        + "\n".join(violations))
+
+
+def test_first_downlink_guard_catches_both_spellings(tmp_path):
+    """反证：索引式与 get(...) 式两种写法都要被咬到；兼容壳文件放行。"""
+    pkg = tmp_path / "mbdsdr_ai"
+    pkg.mkdir()
+    (pkg / "sat_links.py").write_text(
+        'return found["downlinks"][0]\n', encoding="utf-8")
+    (pkg / "some_tool.py").write_text(
+        'a = found["downlinks"][0]\n'
+        'b = found.get("downlinks")[0]\n'
+        'c = "只写注释不算"\n',
+        encoding="utf-8")
+
+    hits = _scan_first_downlink_picks(tmp_path)
+    assert len(hits) == 2, hits
+    assert hits[0].startswith("mbdsdr_ai/some_tool.py:1:")
+    assert hits[1].startswith("mbdsdr_ai/some_tool.py:2:")
+
+
+
 def test_decoders_freq_table_derives_from_catalog():
     """decoders.SATELLITE_FREQUENCIES 皮进自目录：同值、键经 tle_aliases 桥接。"""
     from mbdsdr_ai.decoders import SATELLITE_FREQUENCIES

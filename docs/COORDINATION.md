@@ -3771,6 +3771,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（工作台多下行候选可点：选一条即预填频点+模式） | 2026-12-12 12:25 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/PassActions.kt` | 证据线/248c3a42（downlinkChoices/Label/Mhz 纯函数） | 2026-12-12 12:25 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（多下行候选可点用例） | 2026-12-12 12:25 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（下层护栏：禁止业务代码直接取 downlinks[0]（含反证）） | 2026-12-12 12:39 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
