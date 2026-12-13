@@ -270,7 +270,10 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   再把 7 处高频路径（get_status 环形统计、_audio_loop 写声卡、_iq_reader_loop、
   _link_state、_ring_read 健康查询、RTLSDR 两处 read_samples）改为
   `_log_once`（同一种只记一条、重复只计数）：`silent=1854` / `defects=1852`，
-  `sdr_backend.py` 66→59。总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
+  `sdr_backend.py` 66→59。批次 D 再把 10 处枚举/探测/可选依赖（按模式设带宽、
+  IQ 订阅、调谐器型号探测、序列号与 DLL 路径准备、rtl_tcp 候选目录/动态端口、
+  Pluto 的 pylibiio/SoapySDR）改为留痕：`silent=1844` / `defects=1842`，
+  `sdr_backend.py` 59→49。总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 
 ---
 

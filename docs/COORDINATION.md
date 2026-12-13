@@ -3955,6 +3955,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 §7.7 重定位（批次 C）） | 2026-12-13 11:26 | 本笔 |
 | `docs/doppler-compensation.md` | 证据线/248c3a42（prose 引用重定位到构造初始值行） | 2026-12-13 11:30 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 §7.7 重定位（批次 C 含 doppler prose）） | 2026-12-13 11:30 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（K06 批次 D：枚举/探测/可选依赖留痕（10 处）） | 2026-12-13 11:35 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 D 读数（1844/1842）） | 2026-12-13 11:35 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 D） | 2026-12-13 11:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

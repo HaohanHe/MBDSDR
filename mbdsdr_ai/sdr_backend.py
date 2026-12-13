@@ -899,8 +899,8 @@ class SDRBackend:
             bw = float(bw_info["high_hz"] - bw_info["low_hz"])
             if bw > 0 and self._apply_bandwidth(bw):
                 self.status.bandwidth_hz = bw
-        except Exception:
-            pass  # 表缺失/硬件拒绝时保留原有 bandwidth，不阻断模式切换
+        except Exception as e:  # noqa: BLE001 - 表缺失/硬件拒绝时保留原带宽，留痕
+            logger.debug("按模式设置带宽失败（保留原 bandwidth）：%s", e)
         # 模式改变 → 重建整条接收链（if_sr/解调器/重采样器都可能变）
         self._invalidate_rx_chain(rebuild=True)
         return True
@@ -938,7 +938,8 @@ class SDRBackend:
         if rr is not None and hasattr(rr, "subscribe"):
             try:
                 return rr.subscribe(name)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 订阅失败回退直接读，留痕
+                logger.debug("IQ 订阅失败（回退 read_samples）：%s", e)
                 return None
         return None
 
@@ -2064,7 +2065,8 @@ class RTLSDRBackend(SDRBackend):
                     lib.rtlsdr_close(dev)
             RTLSDRBackend._TUNER_PROBE_CACHE[key] = (tcode, now)
             return tcode
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 探测失败按 Unknown 缓存，留痕
+            _log_once("probe_tuner_type", "探测调谐器型号失败（按 Unknown）", e)
             RTLSDRBackend._TUNER_PROBE_CACHE[key] = (0, now)
             return 0
 
@@ -2234,8 +2236,8 @@ class RTLSDRBackend(SDRBackend):
             try:
                 from .windows_setup import setup_rtlsdr_windows
                 setup_rtlsdr_windows(import_test=False)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - DLL 路径准备失败不阻断枚举
+                logger.debug("枚举前准备 librtlsdr DLL 路径失败（继续枚举）：%s", e)
             import rtlsdr as _rtlsdr
             from rtlsdr import RtlSdr
             out = []
@@ -2247,7 +2249,8 @@ class RTLSDRBackend(SDRBackend):
                 RTLSDRBackend._LAST_DEVICE_COUNT = n
             try:
                 serials = RtlSdr.get_device_serial_addresses()  # list, not dict
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 序列号缺失不阻断枚举
+                logger.debug("读取设备序列号失败（按空序列号枚举）：%s", e)
                 serials = []
             for i in range(n):
                 serial = serials[i] if i < len(serials) else ""
@@ -2372,8 +2375,8 @@ class RTLSDRBackend(SDRBackend):
             from .windows_setup import default_candidate_dirs
             for d in default_candidate_dirs():
                 cands.append(os.path.join(d, "rtl_tcp.exe"))
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 候选目录缺失不阻断查找
+            logger.debug("列举 rtl_tcp 候选目录失败（继续查找）：%s", e)
         for c in cands:
             if os.path.isfile(c):
                 return c
@@ -2405,7 +2408,8 @@ class RTLSDRBackend(SDRBackend):
             probe.bind(("127.0.0.1", 0))
             port = int(probe.getsockname()[1])
             probe.close()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 取随机端口失败退回 1234
+            logger.debug("选取 rtl_tcp 动态端口失败（退回 1234）：%s", e)
             port = 1234
 
         try:
@@ -2479,8 +2483,8 @@ class RTLSDRBackend(SDRBackend):
                 try:
                     from .windows_setup import setup_rtlsdr_windows
                     setup_rtlsdr_windows(import_test=False)
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - DLL 路径准备失败不阻断打开
+                    logger.debug("打开前准备 librtlsdr DLL 路径失败（继续）：%s", e)
                 try:
                     from rtlsdr import RtlSdr
                 except Exception as e:
@@ -4936,7 +4940,8 @@ class PlutoSDRBackend(SDRBackend):
         try:
             import iio  # pylibiio
             return iio
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 可选依赖缺失；driver_status 会反复查
+            _log_once("pluto.import_iio", "Pluto 的 pylibiio 不可用", e)
             return None
 
     @classmethod
@@ -4945,7 +4950,8 @@ class PlutoSDRBackend(SDRBackend):
         try:
             import SoapySDR
             return SoapySDR
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 同上
+            _log_once("pluto.import_soapy", "Pluto 的 SoapySDR 不可用", e)
             return None
 
     @classmethod
