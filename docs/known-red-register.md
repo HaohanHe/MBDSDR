@@ -318,6 +318,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   （rtl_tcp 健康观测每帧都走，用 `_log_once`）：`silent=1753` / `defects=1751`，
   三文件 **ERROR 级 12→0**（`sdr_backend` 49→38 / `gnss_monitor` 9→8 /
   `runtime_sources` 12→10，余下全是 WARN 级「降级有返回值」）。
+  批次 J 收口启动/诊断两条收尾路径：`startup_sequence.py` 4 处
+  （读 `backend.status.error` 失败、`player.stop` 失败、`backend.disconnect`
+  失败、`_freq_bounds` 回落）与 `diag_guard.py` 3 处（`_default_terminate`、
+  `stderr_file.close()`、残留 `proc.poll()`）全部改为留痕：`silent=1746` /
+  `defects=1744`。其中 `backend.disconnect` 失败用 `logger.warning`——
+  断开失败意味着 USB 句柄可能仍被占用，再启动一次会撞 `LIBUSB_ERROR_ACCESS`，
+  属于必须进日志的收尾风险；其余是清理动作，用 `logger.debug`。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

@@ -3975,6 +3975,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_astronomy.py` | 证据线/248c3a42（新增 sec z 与 KY 分口径钉扎（逐点等值 + 三点不等 + 方向）） | 2026-12-13 14:52 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（补 f175ce6b 第三次全量（组 0/1 + 内核包）读数与耗时归因） | 2026-12-13 16:25 | 本笔 |
 | `mbdsdr_ai/{sdr_backend.py,gnss_monitor.py,runtime_sources.py}` | 证据线/248c3a42（K06 批次 I：SDR 枚举/rtl_tcp/增益/AGC/PPM/Soapy 范围与 GNSS fix 发布、RMC 两级解析的 ERROR 级静默清零（只留痕不改语义）） | 2026-12-13 16:34 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 J：startup_sequence/diag_guard 收尾路径留痕，K06 读数更新为 1746/1744） | 2026-12-13 16:45 | 本笔 |
+| `mbdsdr_ai/diag_guard.py` | 证据线/248c3a42（批次 J：诊断子进程终止/残留复查失败留痕） | 2026-12-13 16:45 | 本笔 |
+| `mbdsdr_ai/startup_sequence.py` | 证据线/248c3a42（批次 J：启动序列收尾（读状态/停播放器/断开/频率区间回落）留痕） | 2026-12-13 16:45 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

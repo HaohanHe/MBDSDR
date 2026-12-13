@@ -297,8 +297,9 @@ class StartupSequence:
             status_err = ""
             try:
                 status_err = str(getattr(getattr(backend, "status", None), "error", ""))
-            except Exception:
-                pass
+            except Exception as e:
+                # 读 status.error 失败不影响归因（classify 仍会用 exc），留痕即可。
+                logger.debug("连接失败后读取 backend.status.error 失败: %s", e)
             err = classify_connect_failure(exc, status_err)
             step.fail(err, detail=status_err)
             raise err
@@ -540,13 +541,15 @@ class StartupSequence:
         if self.player is not None:
             try:
                 self.player.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # shutdown 绝不抛异常，但「音频没停住」要留痕。
+                logger.debug("shutdown：停止音频播放器失败: %s", e)
         if self.backend is not None:
             try:
                 self.backend.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                # 断开失败意味着设备可能仍被占着：这条必须 warning，不能只吞。
+                logger.warning("shutdown：SDR 断开失败（设备可能仍被占用）: %s", e)
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -555,8 +558,9 @@ class StartupSequence:
         if fr is not None and len(fr) >= 2:
             try:
                 return float(fr[0]), float(fr[1])
-            except Exception:
-                pass
+            except Exception as e:
+                # 频段声明不可解析 → 回落 RTL 默认域（调用方口径），留痕便于查设备字典漂移。
+                logger.debug("设备频段声明不可解析（回落 RTL 默认域）: %s", e)
         return RTL_DEFAULT_MIN_FREQ_HZ, RTL_DEFAULT_MAX_FREQ_HZ
 
 

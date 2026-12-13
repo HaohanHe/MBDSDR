@@ -21,11 +21,14 @@ from __future__ import annotations
 
 import ctypes
 import json
+import logging
 import os
 import re
 import subprocess
 import tempfile
 import time
+
+logger = logging.getLogger(__name__)
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -306,8 +309,9 @@ def find_stuck_diag_processes(
 def _default_terminate(proc: Any) -> None:
     try:
         proc.terminate()
-    except Exception:
-        pass
+    except Exception as e:
+        # 子进程可能已退出；终止失败时上层另有强杀/超时兜底，留痕即可。
+        logger.debug("诊断子进程终止失败: %s", e)
 
 
 def run_worker(
@@ -376,14 +380,15 @@ def run_worker(
     finally:
         try:
             stderr_file.close()
-        except Exception:
-            pass
+        except Exception as e:
+            # 临时文件关闭失败不影响诊断结果（内容已读进 tail），留痕即可。
+            logger.debug("诊断 stderr 临时文件关闭失败: %s", e)
         if residual:
             # 子进程若奇迹般退出，也不要留下僵尸句柄；不强杀（可能无权）。
             try:
                 proc.poll()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("残留诊断子进程 poll 失败（不回收，交给退出清理）: %s", e)
 
 
 __all__ = [
