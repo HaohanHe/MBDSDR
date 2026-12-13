@@ -524,6 +524,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   是能力缺失）；条目字段非法、DeviceList 不可迭代、按索引也失败、指纹算不出
   都只是单个设备/单轮轮询的降级，用 `debug`，且枚举结果始终是**空列表或跳过
   该项**，绝不编造设备。
+  批次 AF 收口代理主循环 `agent.py` 19 处：`silent=1394` / `defects=1393`。
+  覆盖克隆目标校验两条子进程失败、地面站配置读取（损坏按未配置）、天文
+  时间的引擎退墙钟（`time_source` 已写 `system_fallback`）、工具选择四路
+  （定义表、预算、分类表、选择器）、会话事件流读取、未确认硬件槽位、
+  重复守卫的参数规范化、并发执行核兜底、流式请求失败（错误已回传调用方）、
+  `tool_calls` 的 token 估算、观测层三段状态（会话日志/hook/子代理）、
+  `/hooks` 与 `/session` 两个斜杠命令的清单读取。
+  口径：这 19 处**全部已有用户可见或结构化出口**——克隆校验的失败原因串、
+  `time_source=system_fallback`、工具选择「宁可超预算也不静默失去工具」、
+  观测层的 `broken`/`available=False`、斜杠命令的「暂无」文案。日志一律
+  `debug` 补原始异常，不把一次可降级的读取失败升级成 warning。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

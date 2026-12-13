@@ -130,6 +130,7 @@ def _clone_target_problem(path: str, url: str) -> str:
     except FileNotFoundError:
         return "本机找不到 git 命令，无法校验"
     except Exception as e:  # noqa: BLE001
+        logger.debug("校验克隆目标时运行 git rev-parse 失败: %s", clean_exc(e))
         return f"运行 git 失败: {clean_exc(e)}"
     if r.returncode != 0:
         return "rev-parse HEAD 失败（不是 Git 仓库，或克隆中断没有完整提交）"
@@ -137,6 +138,7 @@ def _clone_target_problem(path: str, url: str) -> str:
         r = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"],
                            capture_output=True, text=True, timeout=15)
     except Exception as e:  # noqa: BLE001
+        logger.debug("校验克隆目标时读取 origin 失败: %s", clean_exc(e))
         return f"读取 origin 失败: {clean_exc(e)}"
     if r.returncode != 0 or not (r.stdout or "").strip():
         return "没有 origin 远端（克隆未完成或被改过）"
@@ -337,7 +339,9 @@ class MBDSDRAgent:
                     cfg = json.load(f)
             else:
                 return (None, None)
-        except Exception:
+        except Exception as e:
+            # 配置文件损坏/无权限：按「未配置」处理，但留痕便于排查
+            logger.debug("读取地面站配置 %s 失败，按未配置处理: %s", cfg_path, e)
             return (None, None)
         try:
             lat = cfg.get("ground_station_lat")
@@ -4383,7 +4387,9 @@ class MBDSDRAgent:
                 unix_s = float(get_time_engine().now_unix())
                 source = ("simulation"
                           if abs(unix_s - time.time()) > 1.0 else "system")
-            except Exception:  # noqa: BLE001 - 引擎不可用时退墙钟并标注
+            except Exception as e:  # noqa: BLE001 - 引擎不可用时退墙钟并标注
+                # time_source 已如实写 system_fallback，日志只补原始异常
+                logger.debug("时间引擎读取失败，天文时间退墙钟: %s", e)
                 unix_s = time.time()
                 source = "system_fallback"
             jd = unix_to_jd(unix_s)
@@ -4682,22 +4688,30 @@ class MBDSDRAgent:
             return None, None
         try:
             defs = self.tool_registry.get_tool_definitions(language=self._tool_language())
-        except Exception:
+        except Exception as e:
+            # 定义表拿不到就没有工具可用：如实留痕，不假装「没有工具」
+            logger.debug("读取工具定义表失败，本轮按无工具处理: %s", e)
             return None, None
         if not defs:
             return [], None
         try:
             budget = tool_budget_tokens(self.context_manager.max_context_tokens)
-        except Exception:
+        except Exception as e:
+            # 预算读不出就用小窗口默认预算，宁可少选不越窗
+            logger.debug("工具预算读取失败，按 32768 窗口估算: %s", e)
             budget = tool_budget_tokens(32768)
         try:
             cats = {name: str((meta or {}).get("category", ""))
                     for name, meta in self.tool_registry.tools.items()}
-        except Exception:
+        except Exception as e:
+            # 分类表只影响按类筛选：退空表（等效不筛）
+            logger.debug("工具分类表构建失败，按无分类筛选: %s", e)
             cats = {}
         try:
             sel = select_tools(defs, request, budget_tokens=budget, categories=cats)
-        except Exception:
+        except Exception as e:
+            # 选择器出错退回全量定义并置 None：宁超预算也不静默失去工具
+            logger.debug("工具选择器出错，退回全量定义: %s", e)
             return defs, None
         return sel.definitions, sel
 
@@ -4806,7 +4820,9 @@ class MBDSDRAgent:
                 self._session_log = SessionLog(cid)
                 self._session_log_conv = cid
             return self._session_log.read_events()
-        except Exception:
+        except Exception as e:
+            # 事件流读取失败对审计/重放是真空洞：留痕后如实返回空表
+            logger.debug("读取会话事件流失败，按空表返回: %s", e)
             return []
 
     def chat(self, user_input: str, max_tool_rounds: int = 10,
@@ -4878,7 +4894,9 @@ class MBDSDRAgent:
         try:
             ledger = getattr(self, "sky_ledger", None)
             return ledger.unknown_slots() if ledger is not None else ()
-        except Exception:
+        except Exception as e:
+            # 未知槽位只用于提示「还缺什么」：读不到退空集，但留痕
+            logger.debug("读取未确认硬件槽位失败，按空集返回: %s", e)
             return ()
 
     def _exec_one_tool(self, tc: Dict[str, Any], tc_id: str):
@@ -4939,7 +4957,9 @@ class MBDSDRAgent:
         # repeat-call guard：检测连续相同工具+参数，递增提醒
         try:
             canon = json.dumps(fn.get("arguments", ""), sort_keys=True, ensure_ascii=False)
-        except Exception:
+        except Exception as e:
+            # 参数不可 JSON 化时退 str：重复守卫仍按「字面量相同」判重
+            logger.debug("工具参数无法规范化 JSON，重复守卫退 str: %s", e)
             canon = str(fn.get("arguments", ""))
         key = tool_name + "|" + canon
         if key == self._repeat_key:
@@ -5015,6 +5035,7 @@ class MBDSDRAgent:
                     # 执行核按构造吞掉一切异常并返回结构化失败；真到这里说明
                     # _exec_one_tool 自身有 bug——如实降级为失败结果，绝不让单个
                     # worker 的意外掀翻整轮对话（诚实失败，不伪装成功）。
+                    logger.debug("并发工具执行核异常（已降级为失败结果）: %s", _e)
                     _fn = tool_calls[i].get("function", {})
                     outcomes.append((ToolResult(
                         success=False,
@@ -5219,6 +5240,8 @@ class MBDSDRAgent:
                             cancelled = True
                             break
             except Exception as e:
+                # 流式请求失败：错误正文已原样交给调用方，日志补原始异常类型
+                logger.debug("模型流式请求失败，错误回传给调用方: %s", e)
                 response = {"success": False, "content": "", "tool_calls": [],
                             "usage": {}, "error": str(e)}
             finally:
@@ -5265,7 +5288,9 @@ class MBDSDRAgent:
                     try:
                         completion_est += estimate_tokens(
                             json.dumps(_tc, ensure_ascii=False))
-                    except Exception:
+                    except Exception as e:
+                        # tool_calls 不可 JSON 化时用 repr 估算；只是统计，不改语义
+                        logger.debug("tool_calls 无法 JSON 化，token 估算退 str: %s", e)
                         completion_est += estimate_tokens(str(_tc))
                 usage = {
                     "prompt_tokens": prompt_est,
@@ -5640,7 +5665,9 @@ class MBDSDRAgent:
                 "event_count": int(getattr(slog, "_seq", 0) or 0),
                 "broken": broken,
             }
-        except Exception:
+        except Exception as e:
+            # 返回体已标 broken=True（观测层如实降级），日志补原始异常
+            logger.debug("会话日志状态读取失败，按损坏降级上报: %s", e)
             return {"enabled": False, "active": False,
                     "path": None, "event_count": 0, "broken": True}
 
@@ -5656,7 +5683,9 @@ class MBDSDRAgent:
             stats = dict(hm.get_stats())
             stats["available"] = True
             return stats
-        except Exception:
+        except Exception as e:
+            # 返回体 available=False 已表明 hook 不可用
+            logger.debug("hook 状态读取失败，按不可用降级上报: %s", e)
             return empty
 
     def _subagents_status(self) -> Dict[str, Any]:
@@ -5682,7 +5711,9 @@ class MBDSDRAgent:
                 "queued_tasks": stats.get("queued_tasks", 0),
                 "subagents": subs,
             }
-        except Exception:
+        except Exception as e:
+            # 返回体 available=False 已表明子代理子系统不可用
+            logger.debug("子代理状态读取失败，按不可用降级上报: %s", e)
             return empty
 
     def _observability_status_text(self) -> str:
@@ -5814,7 +5845,9 @@ class MBDSDRAgent:
             ]
             try:
                 hooks = self.hook_manager.list_hooks()
-            except Exception:
+            except Exception as e:
+                # 清单读不出就按「暂无已注册钩子」展示，但留痕以免误判
+                logger.debug("/hooks 读取钩子清单失败，按空表展示: %s", e)
                 hooks = []
             if hooks:
                 lines.append("  已注册钩子:")
@@ -5871,7 +5904,9 @@ class MBDSDRAgent:
             try:
                 slog = getattr(self, "_session_log", None)
                 types = slog.event_types() if slog is not None else []
-            except Exception:
+            except Exception as e:
+                # 事件类型读不出就不列「最近事件类型」，其余状态照常展示
+                logger.debug("/session 读取事件类型失败，跳过该行: %s", e)
                 types = []
             if types:
                 tail = types[-12:]
