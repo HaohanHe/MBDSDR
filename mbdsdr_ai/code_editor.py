@@ -27,10 +27,13 @@ import time
 import shutil
 import subprocess
 import importlib
+import logging
 from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import Dict, List, Any, Optional, Tuple
 from enum import Enum
+
+logger = logging.getLogger(__name__)
 
 
 class EditStatus(str, Enum):
@@ -90,7 +93,8 @@ def _git_version_available() -> bool:
             capture_output=True, text=True, timeout=5
         )
         return result.returncode == 0
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - git 不可用属环境事实
+        logger.debug("git --version 执行失败，按不可用处理: %s", e)
         return False
 
 
@@ -322,6 +326,7 @@ class CodeEditor:
                             results["failed"] += 1
                             results["success"] = False
                     except Exception as e:
+                        logger.debug("py_compile 执行失败(%s): %s", test_file, e)
                         results["tests"].append({
                             "file": test_file,
                             "type": "py_compile",
@@ -359,6 +364,7 @@ class CodeEditor:
                     results["failed"] += 1
                     results["success"] = False
             except Exception as e:
+                logger.debug("测试命令执行失败(%s): %s", test_command, e)
                 results["tests"].append({
                     "command": test_command,
                     "type": "custom",
@@ -388,6 +394,7 @@ class CodeEditor:
                 importlib.import_module(module_name)
                 return True, f"模块 {module_name} 已导入"
         except Exception as e:
+            logger.debug("热加载失败(%s): %s", module_name, e)
             return False, f"热加载失败: {type(e).__name__}: {str(e)}"
 
     def git_commit(
@@ -440,6 +447,7 @@ class CodeEditor:
                 return False, f"提交失败: {result.stderr[:500]}"
 
         except Exception as e:
+            logger.debug("Git 提交操作异常: %s", e)
             return False, f"Git 操作失败: {type(e).__name__}: {str(e)}"
 
     def git_status(self) -> Dict[str, Any]:
@@ -475,6 +483,7 @@ class CodeEditor:
                 "recent_commits": recent_commits,
             }
         except Exception as e:
+            logger.debug("读取 git 状态失败: %s", e)
             return {"available": True, "error": str(e)}
 
     def rollback(self, edit_id: str) -> Tuple[bool, str]:
@@ -496,6 +505,7 @@ class CodeEditor:
             record.status = EditStatus.ROLLED_BACK
             return True, f"已回滚到修改前: {record.file_path}"
         except Exception as e:
+            logger.debug("回滚失败(edit_id=%s): %s", edit_id, e)
             return False, f"回滚失败: {type(e).__name__}: {str(e)}"
 
     def list_edits(self, limit: int = 20) -> List[Dict[str, Any]]:

@@ -474,6 +474,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   分级：`EarthSatellite` 构建失败用 `warning`——那是「这颗星的 TLE 不可用，
   本次跟踪不会建立」的真实失败，操作员需要看见；其余回调失败已经写进
   `PointingSnapshot` 的 FAILED 文案，日志补 `debug` 记原始异常即可。
+  批次 Z 收口代码编辑与天空工具 13 处：`silent=1473` / `defects=1471`。
+  `code_editor.py` 7 处（git 可用性探测、`py_compile` 子进程、自定义测试
+  命令、热加载、git 提交、git 状态、回滚）；`sky_tools.py` 6 处（时间引擎
+  退墙钟、月球采样、`jd_to_utc` 格式化、中文星名匹配、星官名查询、全景
+  的 `time_source` 标注）。
+  两处共同点：失败原因都已经写进返回值/结构化结果（`results["tests"]`、
+  `time_source`、`at_utc`），日志只补原始异常；`at_utc` 留空而不是编一个
+  时刻，`time_source` 记 `wall_clock` 而不是冒充时间引擎。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
