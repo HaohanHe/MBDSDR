@@ -1700,3 +1700,25 @@ owner 按 §6.1.8 的释放标记流程操作）后，删除对应标记。
 <!-- claims-gate-exempt: K29 docs/COORDINATION.md#fc358ac2fb52 -->
 <!-- claims-gate-exempt: K29 docs/COORDINATION.md#ab1c7a999d3b -->
 
+## K30 — §6.1 新增台账行注记命中完成态关键词（2026-12-13，本笔引入；不改写）
+
+**现象**：`tests/test_claims_guard.py::test_no_new_or_modified_unverified_claims`
+在 `docs/COORDINATION.md` §6.1 第 3927 行上报「未证实（文档过期）」：该行注记
+含完成态关键词「已收口」，同行 owner 后缀 `248c3a42` 又被闸门读成 commit hash，
+于是判「有 hash 但缺 path:line」。
+
+**为什么不改写该行**：§6.1.8 规定表格行只追加、不许改写
+（`scripts/check_coordination_append_only.py` 按多重集机械比对；改行等于删行）。
+与 K26/K27/K28/K29 同一出口：按精确指纹登记，只放行这一条，不放行后续新增断言。
+
+**根因与护栏**：注记是自然语言，闸门按词面判。已在
+`scripts/append_coordination_row.py` 增加前置校验：`--note` 命中与
+`verify_claims.CLAIM_RE` 同一组完成态关键词即拒绝（
+`tests/test_append_coordination_row.py` 有反证），从源头避免再造这种行。
+
+**转绿条件**：该行按 §6.1.8 的释放流程被替换成不含完成态关键词的注记后，
+删除下面这行标记。
+
+<!-- claims-gate-exempt: K30 docs/COORDINATION.md#39bfadc4676a -->
+
+

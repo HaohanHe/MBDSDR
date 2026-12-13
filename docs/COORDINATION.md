@@ -3930,6 +3930,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `web/remote/index.html` | 证据线/248c3a42（GNSS 状态行：fix true → 已定位，缺失不替权威端断言） | 2026-12-13 07:47 | 本笔 |
 | `tests/test_remote_sky.py` | 证据线/248c3a42（renderStatus 行为用例扩到 GNSS 行） | 2026-12-13 07:47 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔远程页 GNSS 措辞修正） | 2026-12-13 07:47 | 本笔 |
+| `scripts/append_coordination_row.py` | 证据线/248c3a42（note 完成态关键词前置拒绝（K30 源头护栏）） | 2026-12-13 08:58 | 本笔 |
+| `tests/test_append_coordination_row.py` | 证据线/248c3a42（反证：注记含完成态关键词必须拒绝） | 2026-12-13 08:58 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K30：§6.1 台账行注记误判的精确指纹豁免） | 2026-12-13 08:58 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 行补四元组（aab3c611 / atmosphere.py:175）） | 2026-12-13 08:58 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 claims 豁免与源头护栏） | 2026-12-13 08:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

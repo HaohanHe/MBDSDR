@@ -56,6 +56,10 @@ from typing import Iterable, List, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import file_claim as fc  # noqa: E402  （占位文件名/只读窥视，与闸同一来源）
 from claim_window import RELEASE_WINDOW_S, window_release  # noqa: E402
+# §6.1 行一旦命中完成态关键词，就会被 claims 闸门判「有 hash 但缺 path:line」，
+# 而表格行按 §6.1.8 不许改写，只能去 known-red 登记豁免（K30）。同一组关键词
+# 直接复用闸门的定义，避免两边词表漂移。
+from verify_claims import CLAIM_RE as _CLAIM_RE  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DOC = "docs/COORDINATION.md"
@@ -176,6 +180,12 @@ def validate(root: Path, registry: Path, raw_paths: str, owner: str, note: str) 
         errors.append("--note 不能为空（写清为什么占这个文件）")
     if "|" in note or "\n" in note or "\r" in note:
         errors.append("--note 不能含 | 或换行（会把 §6.1 表格写坏）")
+    if _CLAIM_RE.search(note):
+        errors.append(
+            "--note 不能含完成态关键词（已修复/已提交/已收口/已改…）：§6.1 行"
+            "按 6.1.8 不许改写，命中后会被 claims 闸门判「有 hash 但缺 "
+            "path:line」且只能登记豁免；请改写成「按现树改写该行」这类不带"
+            "完成态的措辞")
     for path in paths:
         p = Path(path)
         if p.is_absolute() or ".." in p.parts:
