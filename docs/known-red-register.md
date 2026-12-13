@@ -451,6 +451,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   这一批的分级理由是**快照必须永远能出**：这些读取都在「给 UI/网关拼一份
   只读快照」的路径上，任何一处抛错都会让整份快照失败；因此逐处回退到
   `None`/`False` 并留 `debug`，读不到就如实写「缺」，绝不猜一个值。
+  批次 W 收口 GNSS 监控读取 `gnss_monitor.py` 8 处：`silent=1508` /
+  `defects=1506`。覆盖 `SerialGNSSReader` 两条导入路（相对/包外，后者失败
+  升 `warning`——那是「本机没有串口能力」的真实事实）、`reader.start()`
+  抛错、连接态读取、`get_fix` 抛错（走 `_publish_lost` 并返回
+  `source="none"`）、GSV 帧、最近 RMC、GSA 三处透传。
+  这条链是桌面每秒轮询的单一入口：透传层任何一处抛错都会让天空图/授时
+  判定整块失效，因此全部「回退到空值 + 留痕」，绝不向上抛；
+  GNSS 掉线时用户看到的仍是「无定位」，日志里能查到是哪一项读失败。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。

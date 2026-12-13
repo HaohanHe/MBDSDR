@@ -377,10 +377,12 @@ from typing import Optional as _Opt
 
 try:
     from .serial_gnss import SerialGNSSReader
-except Exception:  # pragma: no cover - 包外直接运行/缺 pyserial 时降级
+except Exception as e:  # pragma: no cover - 包外直接运行/缺 pyserial 时降级
+    logger.debug("相对导入 SerialGNSSReader 失败，改按包外路径导入: %s", e)
     try:
         from serial_gnss import SerialGNSSReader  # type: ignore
-    except Exception:
+    except Exception as e2:  # pragma: no cover - 两条路都失败即无串口能力
+        logger.warning("GNSS 串口读取器不可用（pyserial 缺失或模块未安装）: %s", e2)
         SerialGNSSReader = None  # type: ignore
 
 
@@ -474,7 +476,8 @@ class RealGNSSMonitor:
             p = None
         try:
             self._started = bool(self._reader.start(p, b))
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 启动失败由返回值暴露
+            logger.debug("GNSS reader.start() 抛错，按启动失败返回: %s", e)
             self._started = False
         if self._started:
             self.last_stop_error = None
@@ -517,7 +520,8 @@ class RealGNSSMonitor:
             return False
         try:
             return bool(self._reader.is_connected())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 状态读取只读不抛
+            logger.debug("读取 GNSS 连接态失败，按未连接返回: %s", e)
             return False
 
     @property
@@ -536,7 +540,8 @@ class RealGNSSMonitor:
             return GNSSPosition(source="none")
         try:
             fix = self._reader.get_fix()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 读定位失败按丢失处理
+            logger.debug("读取 GNSS fix 失败，按无定位处理: %s", e)
             self._publish_lost()
             return GNSSPosition(source="none")
         if not fix or fix.get("source") != "real":
@@ -598,7 +603,8 @@ class RealGNSSMonitor:
             return []
         try:
             return self._reader.get_gsv_frames()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 天空图数据缺失按空表返回
+            logger.debug("读取 GNSS GSV 帧失败，按空表返回: %s", e)
             return []
 
     def get_last_rmc(self):
@@ -611,7 +617,8 @@ class RealGNSSMonitor:
             return None
         try:
             return self._reader.get_last_rmc()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 授时判定降级为无 RMC
+            logger.debug("读取最近 RMC 失败，按无数据返回: %s", e)
             return None
 
     def get_gsa(self):
@@ -620,5 +627,6 @@ class RealGNSSMonitor:
             return None
         try:
             return self._reader.get_gsa()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - GSA 缺失按无数据返回
+            logger.debug("读取 GNSS GSA 失败，按无数据返回: %s", e)
             return None
