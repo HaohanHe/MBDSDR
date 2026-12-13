@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import socket
 import time
@@ -49,6 +50,8 @@ from ring2_spectrum_waterfall import FLOOR_DRIFT_MAX_DB  # noqa: E402  同一统
 
 FS = 2.4e6
 SKIP = common.SKIP
+
+logger = logging.getLogger(__name__)
 
 
 def _skip_code(res: dict) -> str:
@@ -116,6 +119,8 @@ def ring1() -> dict:
         tuner = str(s.get_tuner_type())
         s.close()
     except Exception as e:
+        # tuner 探测失败已作为 FAIL 检查项记账，日志补原始异常便于区分驱动/占用
+        logger.debug("R1 tuner 探测失败: %s", e)
         checks.append(common.check("tuner_identified", False, f"pyrtlsdr: {e}"))
     t0 = time.perf_counter()
     try:
@@ -138,7 +143,9 @@ def ring1() -> dict:
     try:
         ctrl.disconnect()
         disconnect_ok = True
-    except Exception:
+    except Exception as e:
+        # 关闭失败已记为 disconnect=False 检查项，日志补异常类型
+        logger.debug("R1 disconnect 失败: %s", e)
         disconnect_ok = False
     disconnect_ms = (time.perf_counter() - t1) * 1000.0
     checks.append(common.check("disconnect", disconnect_ok, f"{disconnect_ms:.1f} ms"))
@@ -332,6 +339,8 @@ def ring4() -> dict:
     try:
         ctrl = _controller(serial)
     except Exception as e:
+        # 连接失败已按错误类型映射到用户提示，日志补原始异常
+        logger.debug("R4 连接失败（serial=%s）: %s", serial, e)
         return fail_result("R4", "解调与音频输出", f"connect 失败：{e}", {},
                            [common.check("connect", False, str(e))],
                            user_msg=common.USER_MSG["device_busy"])
@@ -463,6 +472,8 @@ def ring6() -> dict:
     try:
         from mbdsdr_ai.gnss_monitor import RealGNSSMonitor
     except Exception as e:
+        # GNSS 模块导不进来按 NO_HW SKIP，但必须留痕（否则「没插串口」与「代码坏了」同形）
+        logger.debug("R6 GNSS 模块导入失败，按 NO_HW 处理: %s", e)
         return skip_result("R6", "GNSS 定位", "NO_HW",
                            metrics={"import_error": f"{type(e).__name__}: {e}"},
                            notes="本机不可验：GNSS 模块不可导入。")

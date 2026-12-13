@@ -4116,6 +4116,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/hw_acceptance/common.py` | 证据线/248c3a42（K06 批次 AM：验收公共层 4 处（设备计数/字符串枚举/枚举回落/失败清理）补 debug） | 2026-12-14 07:38 | 本笔 |
 | `scripts/hw_acceptance/ring1_connection.py` | 证据线/248c3a42（K06 批次 AM：环 1 连接 3 处（tuner/连接失败/末检）补 debug） | 2026-12-14 07:38 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AM 读数记录（SDR/GNSS 验收工具链 14 处）） | 2026-12-14 07:38 | 本笔 |
+| `scripts/hw_acceptance/acceptance_suite.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/capture_throughput.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/manual_usb_cycle.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/station_stability.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/run_all.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/ring5_satellite_passes.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/ring6_sky_mode.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/ring7_tx_gate.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `docs/code-guards-baseline.json` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

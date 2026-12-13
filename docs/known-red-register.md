@@ -256,10 +256,10 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `7060321d`）**：`silent=1322` / `defects=1321`
+- **现状读数（2026-12-14，HEAD `0bb803b2` 之后）**：`silent=1282` / `defects=1281`
   / `whitelisted=1` / `whitelist_stale=0`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AL 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AN 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -613,7 +613,7 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   留痕避免「只做了静态检查」被当成跑过测试）、`skill_registry.py`（技能
   激活事件分发）、`tx_guard.py`（拒绝计数写入后端失败）。
   这一批之后，**`mbdsdr_ai/` 内 ERROR 级为 0**；内核 1894→253 的降幅里
-  剩下的 253 处全部是 WARN 级「降级有返回值」。当前 1322 处残存的分布是：
+  剩下的 253 处全部是 WARN 级「降级有返回值」。批次 AL 时 1322 处的分布是：
   桌面 671（`main_window.py` 372）、内核 253（全部 WARN）、`scripts/` 222、
   `tests/` 124、`experiments/` 32、`tools/` 15 —— 内核不再有「异常被完全
   吞掉、零记录」的形态。
@@ -629,6 +629,25 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   看，日志只补 `debug` 记原始异常。为什么专门收这一组：它们正是「SDR 插着
   时到底能不能验收」的证据生成器——工具自身静默失败会让环判 SKIP/FAIL
   看起来像「没插设备」，与「不伪造硬件数据」同一条红线。
+  批次 AN 继续收同一套验收套件的其余八个脚本 26 处：`silent=1282` /
+  `defects=1281`。`capture_throughput.py` 7 处（收尾断开、打开控制器重试、
+  采样率/频率/增益配置重试、读线程异常、异步读线程异常、取消异步读、
+  关闭 pyrtlsdr 句柄）、`manual_usb_cycle.py` 6 处（首帧轮询读、断开检测读、
+  插回重连、插回首帧读、建连失败后清理、收尾断开）、`station_stability.py`
+  5 处（scan/pilot/floor 三处收尾断开、逐档采样率打开失败）、
+  `acceptance_suite.py` 4 处（R1 tuner 探测、R1 disconnect、R4 连接失败、
+  R6 GNSS 模块导入）、`ring5_satellite_passes.py`（坏快照不可解析）、
+  `ring6_sky_mode.py`（站点解析失败按未设置处理）、`ring7_tx_gate.py`
+  （审计行不可解析，补行号与原文）、`run_all.py`（子进程输出非 JSON）。
+  口径：26 处全部是「失败已写进 `checks` / `metrics` / 错误清单」的路径，
+  日志只补 `debug` 原始异常；两处**句柄释放失败**（`capture_throughput` 的
+  `_close` 与 `manual_usb_cycle` 的收尾断开）特别注明「没释放会让下一次
+  打开报 ACCESS」，避免把「上一环没关干净」误判成「设备坏了/没插」。
+  同批把 `scripts/swallow_whitelist.json` 里 ring6 `_moon_reference` 的行号
+  随 logger 插入重定位（107→110），并修掉 `docs/code-guards-baseline.json`
+  登记行号长期与白名单不一致（105 vs 107）的历史错位——该错位每次扫描都会
+  报「登记无对应有效白名单」，属于基线自身的维护性红，不是产品缺陷。
+  棘轮违规数 202→197（减少，未抬基线）。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

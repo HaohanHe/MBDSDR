@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import queue
 import threading
 import time
@@ -38,6 +39,8 @@ from pathlib import Path
 import numpy as np
 
 import common
+
+logger = logging.getLogger(__name__)
 
 FS = 2.4e6
 MPX_FS = 200000
@@ -80,8 +83,9 @@ def _summary(mode, block, seconds, n, wall, reads, convs, **extra):
 def _close(ctrl):
     try:
         ctrl.disconnect()
-    except Exception:
-        pass
+    except Exception as e:
+        # 收尾失败不影响已采到的数字，但留痕（句柄没释放会让下一次打开报 ACCESS）
+        logger.debug("probe 收尾断开失败: %s", e)
 
 
 def _open_ctrl(freq, gain):
@@ -96,6 +100,7 @@ def _open_ctrl(freq, gain):
             ctrl = common.open_controller(f"rtlsdr:{devs[0].serial}")
         except Exception as e:  # noqa: BLE001
             last = e
+            logger.debug("probe 打开控制器失败，重试: %s", e)
             time.sleep(0.4)
             continue
         try:
@@ -104,6 +109,7 @@ def _open_ctrl(freq, gain):
             ctrl.set_gain(gain)
         except Exception as e:  # noqa: BLE001
             last = e
+            logger.debug("probe 配置采样率/频率/增益失败，重试: %s", e)
             _close(ctrl)
             time.sleep(0.4)
             continue
@@ -158,6 +164,8 @@ def run_thread(block, seconds, freq, gain, qsize=6):
                     q.put(blk)
             except Exception as e:  # noqa: BLE001
                 err.append(f"{type(e).__name__}: {e}")
+                # 读线程异常会进结果信封的 reader_error，日志同步留痕以便单独复跑排查
+                logger.debug("probe 读线程异常退出: %s: %s", type(e).__name__, e)
 
         th = threading.Thread(target=reader, name="probe-iq-reader", daemon=True)
         t0 = time.perf_counter()
@@ -207,6 +215,7 @@ def run_async(block, seconds, freq, gain, qsize=6):
             sdr.read_bytes_async(cb, num_bytes=int(block) * 2)
         except Exception as e:  # noqa: BLE001
             err.append(f"{type(e).__name__}: {e}")
+            logger.debug("probe 异步读线程异常: %s: %s", type(e).__name__, e)
 
     th = threading.Thread(target=runner, name="probe-async", daemon=True)
     th.start()
@@ -233,11 +242,13 @@ def run_async(block, seconds, freq, gain, qsize=6):
         sdr.cancel_read_async()
     except Exception as e:  # noqa: BLE001
         err.append(f"cancel: {type(e).__name__}: {e}")
+        logger.debug("probe 取消异步读失败: %s: %s", type(e).__name__, e)
     th.join(timeout=3.0)
     try:
         sdr.close()
-    except Exception:
-        pass
+    except Exception as e:
+        # 句柄没关掉会让下一次枚举/打开失败，必须留痕
+        logger.debug("probe 关闭 pyrtlsdr 句柄失败: %s", e)
     return _summary("async+queue", block, seconds, n, wall, [], convs,
                     callbacks=cb_n[0], queue_left=q.qsize(),
                     reader_error="; ".join(err) or None)

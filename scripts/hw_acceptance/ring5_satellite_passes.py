@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import logging
 import os
 import pathlib
 import re
@@ -21,6 +22,8 @@ import threading
 import time
 
 import common
+
+logger = logging.getLogger(__name__)
 
 # 观测站是**参数**不是测量值。默认用中性示例站，不写任何真实或近似的
 # 站址：这个脚本会被拷到别人机器上跑，坐标必须是中性的。
@@ -344,6 +347,8 @@ def verify_evidence(path) -> list[str]:
         payload = json.loads((path / "passes.json").read_text(encoding="utf-8"))
         tle_txt = (path / "tle.txt").read_text(encoding="utf-8")
     except Exception as e:  # noqa: BLE001 - 坏快照如实报红
+        # 坏快照已作为 problems 返回（环判红），日志补原始异常便于定位是哪个文件坏了
+        logger.debug("R5 证据快照不可解析（%s）: %s: %s", path, type(e).__name__, e)
         return [f"快照不可解析：{type(e).__name__}: {e}"]
 
     iso = r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"

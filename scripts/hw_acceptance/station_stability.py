@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import time
 from pathlib import Path
@@ -35,6 +36,8 @@ from pathlib import Path
 import numpy as np
 
 import common
+
+logger = logging.getLogger(__name__)
 
 FS = 2.4e6
 MPX_FS = 200000
@@ -156,8 +159,9 @@ def cmd_scan(args) -> int:
     finally:
         try:
             ctrl.disconnect()
-        except Exception:
-            pass
+        except Exception as e:
+            # scan 收尾失败不影响已写入的读数，但留痕（句柄未释放会挡住下一段）
+            logger.debug("station scan 收尾断开失败: %s", e)
     return 0
 
 
@@ -173,6 +177,8 @@ def cmd_pilot(args) -> int:
             try:
                 ctrl = _open(args.freq, fs, args.gain)
             except Exception as e:
+                # 某个采样率打不开时跳过该档并把原因写进 by_rate，日志同步留痕
+                logger.debug("pilot 采样率 %.0f 打开失败: %s", fs, e)
                 result["by_rate"].append({"rate": fs, "error": f"{type(e).__name__}: {e}"})
                 continue
             try:
@@ -186,8 +192,9 @@ def cmd_pilot(args) -> int:
             finally:
                 try:
                     ctrl.disconnect()
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 逐档换采样率时句柄没关会让下一档打开报 ACCESS，必须留痕
+                    logger.debug("pilot 换速率收尾断开失败: %s", e)
         Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=2),
                                   encoding="utf-8")
         return 0
@@ -204,8 +211,9 @@ def cmd_pilot(args) -> int:
     finally:
         try:
             ctrl.disconnect()
-        except Exception:
-            pass
+        except Exception as e:
+            # pilot 分段收尾失败不影响已采到的段，但留痕
+            logger.debug("pilot 收尾断开失败: %s", e)
     segs = [s for s in result["segments"] if s.get("ok")]
     if segs:
         freqs = [s["pilot_hz"] for s in segs]
@@ -245,8 +253,9 @@ def cmd_floor(args) -> int:
         finally:
             try:
                 ctrl.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                # floor 每轮收尾失败会让下一轮打开失败，留痕记录原因
+                logger.debug("floor 第 %d 轮收尾断开失败: %s", i + 1, e)
         time.sleep(0.4)
     drifts = [r["drift_db"] for r in runs]
     summary = {
