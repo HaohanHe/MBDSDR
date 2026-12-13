@@ -193,7 +193,7 @@ python scripts\hw_acceptance\check_ring_labels.py
 1. `python scripts\hw_acceptance\ring5_satellite_passes.py`；
 2. 记录各星 `elevation_error_deg` / `rise_error_s` / TLE 校验和 / 是否升序。
 
-> 判据来源：峰值仰角误差 ≤1.0° ↔ `scripts/hw_acceptance/ring5_satellite_passes.py:232`；升起时刻 ≤60 s ↔ `:234`；仰角门 ↔ `MIN_EL = 5.0`（`:33`）。
+> 判据来源：峰值仰角误差 ≤1.0° ↔ `scripts/hw_acceptance/ring5_satellite_passes.py:194`；升起时刻 ≤60 s ↔ `:196`；仰角门 ↔ `MIN_EL = 5.0`（`:40`）。
 
 | 记录项 | 实测 | 合格判据 |
 |---|---|---|
@@ -262,7 +262,7 @@ python scripts\hw_acceptance\check_ring_labels.py
 | `python scripts\hw_acceptance\acceptance_suite.py --hw` | **13–14 s**（连续两次 PASS 4/4） | A1–A4：librtlsdr + RTL-SDR | 只跑 A1–A4；无设备 → `PASS 0 / SKIP 4`，SKIP 计数可见 |
 | `python scripts\hw_acceptance\negative_control.py` | **29.5 s**（R5 基线占 25 s） | TLE + skyfield + `de421.bsp` + 真实 OTA 夹具 | 4 个反证必须 `RED_AS_EXPECTED`；否则退出码 1 |
 | `python -m pytest tests\test_moon_reference_acceptance.py -q` | **0.5 s**（3 passed） | `de421.bsp` + skyfield | 月球对拍 + 1h 反证回归 |
-| `python -m pytest tests\test_hw_acceptance_contract.py -q` | **1.9 s**（18 passed） | 无（纯契约） | 锁四码、锁 `skip_result` 永不 PASS、锁 `UNVERIFIED→SKIP(NO_DATA)`、锁 R/A 编号不同义、锁导频测法与采集记账、锁噪声底阈值区间、锁占位序列号重试 |
+| `python -m pytest tests\test_hw_acceptance_contract.py -q` | **2.8 s**（24 passed） | 无（纯契约） | 锁四码、锁 `skip_result` 永不 PASS、锁 `UNVERIFIED→SKIP(NO_DATA)`、锁 R/A 编号不同义、锁导频测法与采集记账、锁噪声底阈值区间、锁占位序列号重试、**锁环脚本 stdout 只许 JSON（`print` 必须走 stderr）** |
 | `python scripts\hw_acceptance\capture_throughput.py --seconds 6 --blocks 65536,262144,1048576 --modes sync,sync_only,thread,async` | 约 **3.5 min**（24 次 6 s 采集） | RTL-SDR；async 模式直连 pyrtlsdr | `throughput.json`：逐块读/转换耗时、captured/wall/吞吐/丢样；用于 §6.2.1 的归因 |
 | `python scripts\hw_acceptance\capture_throughput.py --seconds 6 --blocks 16384 --modes product --mode-runs product=3` | 约 **20 s** | RTL-SDR；开的是产品类 `RTLSDRBackend`（ring 生产者），不是验收用的 OpenDevice | `product_path.json`：ring 供给、解调 consumed、各订阅者 dropped、Σ 订阅者 `dropped_total`、ring 积压、CPU/RSS；**非门限可选证据项，不计入七环 PASS/FAIL**（判据与口径见 §6.2.4） |
 | `python scripts\hw_acceptance\check_ring_labels.py` | **0.1 s** | 无（纯文本） | 文档编号闸；`--selftest` 是它的反证（4 种改坏法必须红） |
@@ -275,6 +275,15 @@ python scripts\hw_acceptance\check_ring_labels.py
 > （与 `scripts/hw_acceptance/common.py:185` 的 `attempts: int = 4`、`:207` 的
 > `0.3 × (i + 1)` 退避常量一致，0.3+0.6+0.9 s 合计 ≈1.8 s），
 > R1 的五次开关另记 `cycle_transient_retries`，重试次数不隐藏。
+
+> **2026-12-14 无硬件复跑抓到的真缺陷（已修）**：R5 把「`[R5] 证据快照：…`」
+> 打到了 **stdout**，而 `run_all` 用 `json.loads(stdout)` 解析每环结果，于是整环
+> 被判成「脚本未输出合法 JSON」——汇总从文档里的 `PASS 3 / SKIP 4` 变成
+> `PASS 2 / FAIL 1 / SKIP 4`，看起来像「R5 坏了」，其实是环脚本违反了输出契约。
+> 修法：那行人类文案改走 stderr（操作员照样看得到），R5 的 JSON 信封独占 stdout；
+> 同一命令复跑回到 `PASS 3 / FAIL 0 / SKIP 4`（R1–R4 全 `SKIP(NO_HW)`）。
+> 防回归：契约测试新增一条静态断言——`run_all.RINGS` 里每个环脚本中任何不带
+> `file=` 的 `print()` 一律判红，口径是「环脚本 stdout 只许 JSON」。
 
 > `scripts/release_check.py` 本轮仍未改动（该文件工作区含机制线未提交改动）。
 > 可用等价闸门 `acceptance_suite.py --hw`（或 `run_all.py`）挂到其步骤表：

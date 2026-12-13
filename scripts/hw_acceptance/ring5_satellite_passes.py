@@ -18,6 +18,7 @@ import logging
 import os
 import pathlib
 import re
+import sys
 import threading
 import time
 
@@ -551,7 +552,9 @@ def run(lat: float, lon: float, alt_m: float) -> dict:
                           ctx["findings"], ctx["checks"], res["status"])
     res["artifacts"] = list(res.get("artifacts") or []) + [str(path)]
     res.setdefault("metrics", {})["evidence_dir"] = str(path)
-    print(f"[R5] 证据快照：{path}")
+    # 证据目录写在 stderr：run_all 用 json.loads(stdout) 解析每环结果，
+    # stdout 多一行人类文案就会把整环判成「脚本未输出合法 JSON」（2026-12-14 实测）。
+    print(f"[R5] 证据快照：{path}", file=sys.stderr)
     return res
 
 
