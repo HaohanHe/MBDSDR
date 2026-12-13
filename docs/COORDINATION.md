@@ -4130,6 +4130,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/hw_acceptance/ring5_satellite_passes.py` | 证据线/248c3a42（修 R5 stdout 污染（人类文案改走 stderr）并加契约测试锁住） | 2026-12-14 07:56 | 本笔 |
 | `tests/test_hw_acceptance_contract.py` | 证据线/248c3a42（修 R5 stdout 污染（人类文案改走 stderr）并加契约测试锁住） | 2026-12-14 07:56 | 本笔 |
 | `docs/hw-acceptance.md` | 证据线/248c3a42（修 R5 stdout 污染（人类文案改走 stderr）并加契约测试锁住） | 2026-12-14 07:56 | 本笔 |
+| `scripts/hw_acceptance/ring5_satellite_passes.py` | 证据线/248c3a42（R5 证据目录随 --out 走 + 单测改判 stderr/stdout 契约） | 2026-12-14 07:58 | 本笔 |
+| `docs/hw-acceptance.md` | 证据线/248c3a42（R5 证据目录随 --out 走 + 单测改判 stderr/stdout 契约） | 2026-12-14 07:58 | 本笔 |
+| `tests/test_hw_acceptance_r5_evidence.py` | 证据线/248c3a42（R5 证据目录随 --out 走 + 单测改判 stderr/stdout 契约） | 2026-12-14 07:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

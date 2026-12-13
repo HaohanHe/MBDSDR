@@ -284,6 +284,10 @@ python scripts\hw_acceptance\check_ring_labels.py
 > 同一命令复跑回到 `PASS 3 / FAIL 0 / SKIP 4`（R1–R4 全 `SKIP(NO_HW)`）。
 > 防回归：契约测试新增一条静态断言——`run_all.RINGS` 里每个环脚本中任何不带
 > `file=` 的 `print()` 一律判红，口径是「环脚本 stdout 只许 JSON」。
+> 同轮还修了证据目录不跟 `--out` 走的问题：R5 原来只认 `MBDSDR_HW_EVIDENCE_DIR`，
+> 被 `run_all --out <D 盘>` 调用时仍把快照写进仓库 `docs/hw-acceptance/evidence/<UTC>/`，
+> 每跑一次验收就在工作区留一个未跟踪目录（claim/审计口径会被它弄脏）。现在带
+> `--out` 时同时设该变量，证据落在产物根下；不带 `--out` 的单跑仍默认钉进仓库（真机留档）。
 
 > `scripts/release_check.py` 本轮仍未改动（该文件工作区含机制线未提交改动）。
 > 可用等价闸门 `acceptance_suite.py --hw`（或 `run_all.py`）挂到其步骤表：

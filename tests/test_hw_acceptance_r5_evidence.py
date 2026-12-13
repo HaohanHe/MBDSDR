@@ -73,8 +73,9 @@ def snapshot(tmp_path_factory):
     os.environ[r5.EVIDENCE_ENV] = str(root)
     orbit.fetch_tle_record = fake_fetch
     buf = io.StringIO()
+    err = io.StringIO()
     try:
-        with contextlib.redirect_stdout(buf):
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
             res = r5.run(45.0, 120.0, 200.0)
     finally:
         orbit.fetch_tle_record = real_fetch
@@ -84,7 +85,8 @@ def snapshot(tmp_path_factory):
             os.environ[r5.EVIDENCE_ENV] = old_env
 
     evidence = pathlib.Path(res["metrics"]["evidence_dir"])
-    return {"dir": evidence, "root": root, "res": res, "stdout": buf.getvalue()}
+    return {"dir": evidence, "root": root, "res": res,
+            "stdout": buf.getvalue(), "stderr": err.getvalue()}
 
 
 def _load(snapshot):
@@ -136,7 +138,10 @@ def test_snapshot_written_and_complete(snapshot):
 
 def test_run_prints_and_returns_snapshot_path(snapshot):
     path = str(snapshot["dir"])
-    assert f"[R5] 证据快照：{path}" in snapshot["stdout"]
+    # 证据目录文案必须走 stderr：stdout 只留 common.emit 的 JSON 信封，
+    # 否则 run_all 的 json.loads(stdout) 会把整环判成「脚本未输出合法 JSON」。
+    assert snapshot["stdout"] == ""
+    assert f"[R5] 证据快照：{path}" in snapshot["stderr"]
     assert snapshot["res"]["artifacts"][-1] == path
     assert snapshot["res"]["metrics"]["evidence_dir"] == path
 

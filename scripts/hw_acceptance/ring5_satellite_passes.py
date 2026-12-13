@@ -568,6 +568,10 @@ if __name__ == "__main__":
     if args.out:
         import os
         os.environ["MBDSDR_HW_ACCEPTANCE_DIR"] = args.out
+        # 证据快照默认钉进仓库 docs/hw-acceptance/evidence/<UTC>/（真机跑一次留档）；
+        # 但被 run_all --out 调用时产物根在 D 盘，证据也应跟着走，否则每跑一次
+        # 验收就在工作区堆一个未跟踪目录，把 claim/审计口径弄脏。
+        os.environ["MBDSDR_HW_EVIDENCE_DIR"] = args.out
     out = common.artifact_dir("r5_satellite_passes")
     res = common.guarded("R5", "卫星追踪与过境",
                          lambda: run(args.lat, args.lon, args.alt), device_required=False)
