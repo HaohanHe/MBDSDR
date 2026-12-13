@@ -12,6 +12,7 @@ Decoders：各种数字模式的解码器。
 5. FT4/FT8/WSPR/APRS/ADS-B（按各入口实际能力路由）
 """
 
+import logging
 import os
 import time
 
@@ -22,6 +23,8 @@ from dataclasses import dataclass
 
 # WAV 读取是通用音频原语，定义在叶子 audio_io。
 from .audio_io import read_wav_audio
+
+logger = logging.getLogger(__name__)
 
 # sgp4 卫星轨道计算
 try:
@@ -87,7 +90,8 @@ def _resolve_tle(satellite_name: str):
         try:
             from .orbit import fetch_tle
             tle = fetch_tle(catnr)
-        except Exception:
+        except Exception as e:
+            logger.debug("TLE 获取失败，%.0fs 内不再重试: %s", _TLE_FAIL_COOLDOWN_S, e)
             _TLE_FAIL_UNTIL[satellite_name] = time.monotonic() + _TLE_FAIL_COOLDOWN_S
         else:
             _TLE_FAIL_UNTIL.pop(satellite_name, None)
@@ -118,12 +122,14 @@ def _load_satellite_frequencies() -> Dict[str, float]:
     table: Dict[str, float] = {}
     try:
         from .sat_links import list_link_sats, load_sat_link
-    except Exception:
+    except Exception as e:
+        logger.debug("卫星频率表加载失败（sat_links 不可用），返回空表: %s", e)
         return table
     for key in list_link_sats():
         try:
             entry = load_sat_link(key)
-        except Exception:
+        except Exception as e:
+            logger.debug("卫星链路条目 %s 加载失败，跳过该条目: %s", key, e)
             continue
         links = [l for l in entry.get("links", [])
                  if l.get("direction") == "downlink"]
@@ -179,7 +185,8 @@ def _raw_state(
         try:
             from .new_spacetime import get_time_engine
             timestamp = float(get_time_engine().now_unix())
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            logger.debug("时间引擎不可用，退墙钟取当前时刻: %s", e)
             timestamp = time.time()
 
     # 转换为 Julian Date：直接从 Unix 秒算，保留亚秒。
@@ -481,6 +488,7 @@ def decode_noaa_apt(
             audio = resample_poly(inst, out_sr // g, int(sr_iq) // g)
             a_sr = float(out_sr)
     except Exception as e:
+        logger.debug("NOAA APT 读取/正交解调失败: %s", e)
         return {"error": f"读取/解调失败: {e}"}
 
     res = decode_apt(audio, a_sr, min_lines=8)
@@ -619,6 +627,7 @@ def decode_sstv_iq(
         g = gcd(out_sr, rate_int)
         audio = resample_poly(audio, out_sr // g, rate_int // g)
     except Exception as e:
+        logger.debug("SSTV IQ 读取/鉴频解调失败: %s", e)
         return {"error": f"读取/解调失败: {e}"}
 
     from .sstv_decoder import decode_audio
@@ -770,6 +779,7 @@ def _demod_iq_to_audio(input_path: str, sample_rate: float,
         g = gcd(int(out_sr), int(sample_rate))
         audio = resample_poly(inst, out_sr // g, int(sample_rate) // g)
     except Exception as e:
+        logger.debug("IQ 正交鉴频失败: %s", e)
         return None, 0.0, f"IQ 鉴频失败: {e}"
     return np.asarray(audio, dtype=np.float64), float(out_sr), None
 
@@ -804,6 +814,7 @@ def _demod_am_to_audio(input_path: str, sample_rate: float,
         g = gcd(int(out_sr), int(sample_rate))
         audio = resample_poly(env, out_sr // g, int(sample_rate) // g)
     except Exception as e:
+        logger.debug("IQ 包络检波失败: %s", e)
         return None, 0.0, f"IQ 包络检波失败: {e}"
     return np.asarray(audio, dtype=np.float64), float(out_sr), None
 
@@ -1011,6 +1022,7 @@ def _decode_ft4_wav(input_path: str, ext: str, result: Dict[str, Any],
             result, "ft4", "invalid_input", f"FT4 输入/参数错误: {exc}",
         )
     except Exception as exc:
+        logger.debug("FT4 解码异常（已返回结构化拒绝）: %s", exc)
         return _narrowband_reject(
             result, "ft4", "decode_error", f"FT4 解码失败: {exc}",
         )
@@ -1129,6 +1141,7 @@ def _decode_wspr_wav(input_path: str, ext: str, result: Dict[str, Any],
             result, "wspr", "invalid_input", f"WSPR 输入/参数错误: {exc}",
         )
     except Exception as exc:
+        logger.debug("WSPR 解码异常（已返回结构化拒绝）: %s", exc)
         return _narrowband_reject(
             result, "wspr", "decode_error", f"WSPR 解码失败: {exc}",
         )

@@ -352,6 +352,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   并进去，删掉旧版 33 行；`tests/test_planetarium_entry_visibility.py`
   20 passed，守卫文件 6 passed。反证做过一次：临时写一个同名两遍的探针文件，
   守卫立刻红在「文件 + 两个行号」，删掉回绿。
+  批次 M 收口解码链 14 处：`decoders.py` 10 处（TLE 获取失败进 300 s 冷却、
+  卫星频率表导入失败返回空表、单条链路条目跳过、时间引擎退墙钟、NOAA APT /
+  SSTV 的 IQ 读取与正交解调失败、IQ 正交鉴频失败、IQ 包络检波失败、
+  FT4 与 WSPR 解码异常返回结构化拒绝）与 `sdrpp_decoders.py` 4 处
+  （RDS / APT / ADS-B 解码失败、输入样本文件加载失败）：`silent=1697` /
+  `defects=1695`。
+  其中 TLE 那一处是真实的可诊断性缺口：失败后按卫星名静默冷却 300 s，
+  界面只表现为「没有星历」，日志里连一次失败都没有；现在带上冷却秒数与
+  原始异常，复现时能一眼区分「网络不通」与「编号查不到」。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
