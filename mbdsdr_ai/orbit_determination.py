@@ -28,11 +28,14 @@ MBDSDR AI 内核 - 深空追迹多普勒定轨系统
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 from typing import List, Tuple, Dict, Any, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 try:
     from .gmst import gmst_rad_iau1982
 except ImportError:  # 扁平导入（部分脚本直挂 mbdsdr_ai 目录）
@@ -236,7 +239,8 @@ def load_iq_file(path: str, sample_rate: Optional[float] = None
                     txt = fh.read().strip()
                 fs = float(txt)
                 break
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 继续找下一个旁注文件
+                logger.debug("旁注采样率读取失败(%s)，继续找下一个: %s", sidecar, e)
                 fs = None
     if fs is None:
         raise ValueError("裸 IQ 文件 (.cf32/.raw/.iq) 必须提供 sample_rate "
@@ -681,7 +685,8 @@ def _skyfield_inertial_frame():
     try:
         from skyfield import frames as _frames
         return _frames.ICRS()
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 两条框架路都不通时退字符串
+        logger.debug("skyfield 惯性框架不可用，按字符串 J2000 返回: %s", e)
         return "J2000"
 
 
@@ -708,7 +713,8 @@ def get_lro_reference(unix_times: np.ndarray,
             from skyfield.api import load as _load
             ts = _load.timescale()
             eph = _load("de421.bsp")
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 星历不可用回退 Meeus 解析理论
+            logger.debug("JPL 星历不可用，回退 Meeus 月球理论: %s", e)
             eph = None
             ts = None
 
@@ -1090,6 +1096,7 @@ def register_tool_registry(registry) -> None:
             # 诚实失败：消息同时进 content（模型可见）与 error（技术细节）。
             # 典型触发是未配置地面站坐标 / observations 项结构不符——可操作的
             # 参数与配置问题，不是运行时崩溃，不应以空 content 逃逸分类。
+            logger.debug("多普勒定轨失败（已返回诚实错误）: %s", e)
             return ToolResult(success=False, content=str(e), error=str(e),
                               tool_name="doppler_orbit_determine")
         stats = res["residual_stats"]
@@ -1263,6 +1270,7 @@ def register_tool_registry(registry) -> None:
         try:
             sky_plot(az, el, save_path=save, title=title)
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空图出图失败(%s): %s", save, e)
             return ToolResult(success=False, content=f"出图失败: {clean_exc(e)}",
                               error=str(e))
         return ToolResult(
@@ -1317,6 +1325,7 @@ def register_tool_registry(registry) -> None:
         try:
             plot_convergence_curve(t, rls, ekf, res, save_path=save, f0=f0)
         except Exception as e:  # noqa: BLE001
+            logger.debug("收敛/残差曲线出图失败(%s): %s", save, e)
             return ToolResult(success=False, content=f"出图失败: {clean_exc(e)}",
                               error=str(e))
         return ToolResult(

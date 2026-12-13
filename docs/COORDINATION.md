@@ -4036,6 +4036,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/code_editor.py` | 证据线/248c3a42（批次 Z：git 探测/子进程/热加载/提交/状态/回滚 7 处 debug 留痕） | 2026-12-13 23:27 | 本笔 |
 | `mbdsdr_ai/sky_tools.py` | 证据线/248c3a42（批次 Z：时间引擎/月球采样/时刻格式化/星名/星官/时间源 6 处 debug 留痕） | 2026-12-13 23:27 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 Z：silent 1486->1473 / defects 1484->1471 读数记录） | 2026-12-13 23:27 | 本笔 |
+| `mbdsdr_ai/modulation.py` | 证据线/248c3a42（批次 AA：调制/解调/星座/误码/眼图/抽头 7 处错误信封 debug 留痕） | 2026-12-13 23:37 | 本笔 |
+| `mbdsdr_ai/orbit_determination.py` | 证据线/248c3a42（批次 AA：旁注采样率/框架/星历回退/定轨/出图 6 处 debug 留痕） | 2026-12-13 23:37 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AA：silent 1473->1460 / defects 1471->1458 读数记录） | 2026-12-13 23:37 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

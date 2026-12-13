@@ -482,6 +482,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   两处共同点：失败原因都已经写进返回值/结构化结果（`results["tests"]`、
   `time_source`、`at_utc`），日志只补原始异常；`at_utc` 留空而不是编一个
   时刻，`time_source` 记 `wall_clock` 而不是冒充时间引擎。
+  批次 AA 收口调制积木与多普勒定轨 13 处：`silent=1460` / `defects=1458`。
+  `modulation.py` 7 处（调制/解调/星座质量/误码/链路误码/眼图/RRC 抽头，
+  全部返回 `_err(e)` 或 `ToolResult(False, ...)`）；`orbit_determination.py`
+  6 处（裸 IQ 旁注采样率、skyfield 惯性框架回落字符串 `J2000`、JPL 星历
+  回退 Meeus 月球理论、多普勒定轨诚实错误、天空图出图、收敛曲线出图）。
+  分级：这些都是「工具失败但已结构化返回」的路径，调用方拿到的是可读
+  错误而不是异常；日志用 `debug` 记原始异常，避免与用户可见的错误文案
+  重复。星历回退那一处是**有意的降级**（JPL 不可用仍能算月球），所以只
+  记 `debug`，不把「本机没下载星历」报成故障。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
