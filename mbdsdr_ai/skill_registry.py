@@ -234,5 +234,6 @@ class SkillRegistry:
                 data={"skill": sk.name, "path": sk.path, "source": sk.source},
                 source="skill_registry",
             ))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 钩子分发失败不影响技能激活本身，但要让运维看见坏钩子
+            logger.debug("技能激活事件分发失败（技能仍已激活）: %s", e)

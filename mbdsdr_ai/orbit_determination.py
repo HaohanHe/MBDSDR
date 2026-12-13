@@ -680,8 +680,9 @@ def _skyfield_inertial_frame():
     try:
         from skyfield.framelib import ICRS
         return ICRS()
-    except Exception:
-        pass
+    except Exception as e:
+        # 旧版 skyfield 没有 framelib，改走 frames 路径（下一段）
+        logger.debug("skyfield.framelib 不可用，改试 skyfield.frames: %s", e)
     try:
         from skyfield import frames as _frames
         return _frames.ICRS()

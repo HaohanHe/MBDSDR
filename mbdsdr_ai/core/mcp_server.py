@@ -27,6 +27,7 @@ server。连接动作起子进程/发网络请求，写工具走外部确认 tok
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import threading
@@ -45,6 +46,8 @@ from ..hook_commands import HookCommandRunner
 from ..tool_guard import (TRIGGER_MODEL, attach_audit_log, emit_pre_tool_use,
                           emit_tool_result, result_summary)
 from ..tool_guard import AUDIT_LOG_DEFAULT as _AUDIT_LOG_DEFAULT
+
+logger = logging.getLogger(__name__)
 from ..tool_guard import AUDIT_LOG_ENV as _AUDIT_LOG_ENV
 from ..tool_guard import AuditLog as _AuditLog
 from ..error_catalog import suggestion, user_message
@@ -463,8 +466,9 @@ def _shutdown_all(ctrl: SDRController, mgr: MCPClientManager) -> None:
     ctrl.shutdown()
     try:
         mgr.disconnect_all()
-    except Exception:  # pragma: no cover - 防御
-        pass
+    except Exception as e:  # pragma: no cover - 防御
+        # 外部 MCP 子进程/HTTP 会话可能没清干净：不阻断关闭，但要留痕
+        logger.debug("shutdown 时断开外部 MCP 客户端失败（继续关闭）: %s", e)
 
 
 # 无 toolset 上下文时的问答兜底 store（仅桌面旧路径/独立构建工具表时使用；

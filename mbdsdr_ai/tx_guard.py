@@ -827,8 +827,9 @@ def note_tx_reject(backend: Any, code: str, reason: str) -> None:
     try:
         backend.last_tx_reject = {"code": code, "reason": reason}
         backend.tx_rejects = int(getattr(backend, "tx_rejects", 0)) + 1
-    except Exception:  # noqa: BLE001 - 记录失败不影响拒绝本身
-        pass
+    except Exception as e:  # noqa: BLE001 - 记录失败不影响拒绝本身
+        # 下一行 warning 已经记录了拒绝本身；这里只补「计数没记上」的异常
+        logger.debug("发射拒绝计数写入后端失败（拒绝结果不变）: %s", e)
     logger.warning("底层 write_tx 被拒(%s): %s", code, reason)
 
 

@@ -604,6 +604,20 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   模式、`success=False` 正文），日志只补 `debug`；`position_service` /
   `adsb_map` 两处特别写明「本帧仍返回结果，只是地图少一个点」，避免把
   可观测性故障误当解码失败。
+  批次 AL 收口剩余 10 处内核 ERROR 级：`silent=1322` / `defects=1321`，
+  **`mbdsdr_ai/` 内 ERROR 级清零（10→0）**。`__init__.py`（Windows DLL
+  引导失败不再静默）、`core/mcp_server.py`（shutdown 断开外部 MCP 客户端）、
+  `limesuite_params.py`（LimeSDR 停止流）、`nanovna_dump.py`（重试前半开
+  连接清理）、`orbit_determination.py`（skyfield `framelib` 不可用改试
+  `frames`）、`sat_pipeline_runner.py`（进度回调）、`satellite/tracker.py`
+  （下行目录回落内置表）、`self_evolution.py`（回归 pytest 失败退静态检查，
+  留痕避免「只做了静态检查」被当成跑过测试）、`skill_registry.py`（技能
+  激活事件分发）、`tx_guard.py`（拒绝计数写入后端失败）。
+  这一批之后，**`mbdsdr_ai/` 内 ERROR 级为 0**；内核 1894→253 的降幅里
+  剩下的 253 处全部是 WARN 级「降级有返回值」。当前 1322 处残存的分布是：
+  桌面 671（`main_window.py` 372）、内核 253（全部 WARN）、`scripts/` 222、
+  `tests/` 124、`experiments/` 32、`tools/` 15 —— 内核不再有「异常被完全
+  吞掉、零记录」的形态。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

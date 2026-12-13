@@ -4099,6 +4099,17 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sstv_decoder.py` | 证据线/248c3a42（K06 批次 AK：三处 scipy 降级与 WAV 读取失败共 4 处补 debug（含 1 处 ERROR 级）） | 2026-12-14 07:20 | 本笔 |
 | `mbdsdr_ai/sky_tools.py` | 证据线/248c3a42（K06 批次 AK：星官索引缓存附加失败补 debug） | 2026-12-14 07:20 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AK 读数记录（内核 ERROR 级 21->10）） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/__init__.py` | 证据线/248c3a42（K06 批次 AL：Windows DLL 引导失败不再静默（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 证据线/248c3a42（K06 批次 AL：shutdown 断开外部 MCP 客户端失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/limesuite_params.py` | 证据线/248c3a42（K06 批次 AL：LimeSDR 停止流失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/nanovna_dump.py` | 证据线/248c3a42（K06 批次 AL：重试前半开连接清理失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/orbit_determination.py` | 证据线/248c3a42（K06 批次 AL：skyfield framelib 不可用改试 frames 补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/sat_pipeline_runner.py` | 证据线/248c3a42（K06 批次 AL：进度回调失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（K06 批次 AL：下行目录回落内置表补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/self_evolution.py` | 证据线/248c3a42（K06 批次 AL：回归 pytest 失败退静态检查补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/skill_registry.py` | 证据线/248c3a42（K06 批次 AL：技能激活事件分发失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/tx_guard.py` | 证据线/248c3a42（K06 批次 AL：拒绝计数写入后端失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AL 读数记录（内核 ERROR 级清零 10->0）） | 2026-12-14 07:33 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

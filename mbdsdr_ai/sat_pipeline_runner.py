@@ -17,8 +17,11 @@
 "stage ... not implemented"，便于后续逐个补齐。
 """
 
+import logging
 import time
 from typing import Any, Callable, Dict, List, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .sat_pipeline_params import (
     STAGE_LEVELS,
@@ -277,9 +280,9 @@ def run_pipeline(pipeline_id: str,
             return
         try:
             progress_cb(fraction, stage_name)
-        except Exception:
-            # 进度回调异常不得中断解码主链。
-            pass
+        except Exception as e:
+            # 进度回调异常不得中断解码主链；留痕便于定位坏回调
+            logger.debug("进度回调失败（解码继续，进度可能停滞）: %s", e)
 
     for i, stage in enumerate(todo):
         fraction = i / total

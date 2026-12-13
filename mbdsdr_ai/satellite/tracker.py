@@ -17,10 +17,13 @@ SatDump、gpredict 等开源项目仅作技术参考与致谢，本仓未包含�
 """
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 try:
     from sgp4.api import Satrec
@@ -341,8 +344,9 @@ def _resolve_downlink(sat_name: str,
                          f"{float(first['freq_hz']) / 1e6:.3f} MHz 调谐，"
                          "要收别的链路请先在工作台按 link_mode 选定"),
             }
-    except Exception:  # noqa: BLE001 - 目录缺失/格式异常时回落本表
-        pass
+    except Exception as e:  # noqa: BLE001 - 目录缺失/格式异常时回落本表
+        # 回落本表是既定语义（结果里 note 为空），但目录异常必须留痕
+        logger.debug("卫星下行目录查询失败，回落内置频点表: %s", e)
     freq = DOWNLINK_FREQUENCIES.get(sat_name)
     return {"freq_hz": float(freq) if freq is not None else None,
             "mode": "", "demod": "", "ambiguous": False, "options": [], "note": ""}

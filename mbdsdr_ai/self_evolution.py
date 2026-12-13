@@ -27,6 +27,7 @@ AI 定义无线电的自进化核心，让模型能够改进自身。
 """
 
 
+import logging
 import os
 import sys
 import time
@@ -34,6 +35,8 @@ import subprocess
 
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Callable, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .version_store import VersionStore, Version
 from .sandbox import Sandbox, SandboxResult
@@ -336,9 +339,10 @@ class SelfEvolutionEngine:
                     "passed": proc.returncode == 0,
                     "output": (proc.stdout + proc.stderr)[:800],
                 }
-            except Exception:
-                # pytest 未安装/超时：落到 py_compile 结果
-                pass
+            except Exception as e:
+                # pytest 未安装/超时：落到 py_compile 结果，但必须留痕
+                # （否则「回归只做了静态检查」会被当成跑过测试）
+                logger.debug("自进化回归 pytest 执行失败，退静态检查: %s", e)
 
         return {
             "name": f"py_compile:{os.path.basename(path)}",
