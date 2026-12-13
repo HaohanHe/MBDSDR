@@ -474,7 +474,7 @@ astronomicalDuskJD)`，时刻由 `getRTSTime(core, altitude)` 按**真实太阳�
 - **示例站**：复用 `mbdsdr_ai.solar_system.SAMPLE_SITE`（中性 45°N/120°E，
   源码明写「不指向任何真实默认站址」）。UI 层不写死城市坐标 ——
   防回潮守卫专禁硬编码个人假坐标（真实城市坐标变体），
-  第一版就撞了这条已改。示例坐标不写配置、不参与过境，GNSS/手填立即 — `c6805f7c` — `mbdsdr_ai/solar_system.py:1128` — `SAMPLE_SITE`（基准 `c6805f7c`）
+  第一版就撞了这条已改。示例坐标不写配置、不参与过境，GNSS/手填立即 — `c6805f7c` — `mbdsdr_ai/solar_system.py:1146` — `SAMPLE_SITE`（基准 `c6805f7c`）
   覆盖；全程标注「非你的位置 / 未校准」。
 - **示例态历表**：点示例才建 SatelliteTracker，太阳/月亮按该点真算；
   `_stars_hidden_by_daylight` 加保守门（示例态太阳高度未知 → 不画星），
@@ -3997,6 +3997,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/satellite_rx.py` | 证据线/248c3a42（批次 O：卫星接收/解码/云台 6 处留痕） | 2026-12-13 19:36 | 本笔 |
 | `mbdsdr_ai/solar_system.py` | 证据线/248c3a42（批次 O：DE421 下载/加载与 jplephem 段 8 处留痕） | 2026-12-13 19:36 | 本笔 |
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 O：K06 读数更新为 1670/1668） | 2026-12-13 19:36 | 本笔 |
+| `docs/{limitations-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 O：solar_system 行号位移，按 §7.7 重定位三处四元组） | 2026-12-13 19:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
