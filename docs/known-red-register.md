@@ -571,6 +571,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
     （`test_main_window_auto_recovers_after_replug`），复跑 3 passed。
   - 结论：0 产品失败；两条都是**本线自己引入/暴露的测试与文档脆弱性**，
     当轮修掉；组 1 与 `mbdsdr_ai/tests` 待跑。
+  - 组 1（同 HEAD `413c3d93`）：`8303 passed / 8 skipped / 1 xfailed`
+    （35:15，0 failed）；`mbdsdr_ai/tests`：`3306 passed / 14 skipped`
+    （3:47）。三处合计 **16 914 passed / 27 skipped / 1 xfailed / 0 failed**。
+    唯一 xfailed 仍是 K06 棘轮。
+  - **诚实边界**：组 0 跑在 `18ee4bee`，两条红修完后只单独复跑了对应文件
+    （12 passed / 3 passed）与组 1 全量，**组 0 未整组重跑**；两条红都不在
+    组 1 的用例集里，因此组 1 的 0 failed 不能替代组 0 的整组证据。
 
 ---
 
