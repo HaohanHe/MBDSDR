@@ -544,6 +544,22 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   模块；结果仍 0 failed，未做进一步优化。
   唯一 xfailed 仍是 K06 棘轮。
 
+- **2026-12-14 六次整组全量（组 0）**（批次 S–AA 与文档复核之后，HEAD
+  `18ee4bee`）：
+  - 根套件组 0：`5305 passed / 5 skipped / **2 failed**`（39:38）。
+  - 失败 1：`tests/test_new_spacetime_timeline.py::test_pass_timeline_rise_max_set`
+    ——按墙钟取 `well[0]`，此刻首个完整过境是峰值 5.27° 的掠射过境，
+    60 s 采样只落 1 个点，`len(p.trajectory) >= 2` 判红。改取轨迹最完整的
+    那次过境（`max(well, key=len(q.trajectory))`），语义不变、去掉墙钟依赖，
+    复跑 12 passed。
+  - 失败 2：`tests/test_reference_mechanisms_refs.py::
+    test_reference_mechanisms_doc_refs_are_not_a_empty_scan`
+    ——本线把 H3 的 `tests/...py:68` 改成不带行号的裸路径，`tests/` 前缀
+    覆盖面断言失去唯一命中。改为 `tests/test_desktop_hotplug_autorecovery.py:880`
+    （`test_main_window_auto_recovers_after_replug`），复跑 3 passed。
+  - 结论：0 产品失败；两条都是**本线自己引入/暴露的测试与文档脆弱性**，
+    当轮修掉；组 1 与 `mbdsdr_ai/tests` 待跑。
+
 ---
 
 ## 收口记录（原 K05，2026-11-09 18:30）

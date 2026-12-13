@@ -378,7 +378,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 |---|---|---|---|
 | H1 统一信号源注册表 | `sdrpp/core/src/signal_path/source.h:9-31`；`source.cpp:10-60` | 实现位置：`mbdsdr_ai/device_manager.py:687`、`:846`、`:884`；`mbdsdr_ai/hal.py:71` 能力位 | **照做**（保持；不抄全局单例选择） |
 | H2 注销回落空源 | `source.cpp:19-33`（`nullSource`） | 实现位置（相反策略）：`mbdsdr_ai/device_manager.py:884` 抛错；`desktop/device_watchdog.py:66`（`DeviceWatchdog`，重连 `:146`） | **明确不做**：空源会让 UI 显示「在接收」而实际无数据，是假阳性 |
-| H3 设备枚举/刷新 | `rtl_sdr_source/src/main.cpp`（117-122）手动 `refresh`、（394-395）按钮 | `d4ebd5bf` — `mbdsdr_ai/device_manager.py:1087` — `start_monitor`；实现位置：`mbdsdr_ai/device_manager.py:1087-1113` 2s 轮询；`desktop/` 对 `start_monitor` 引用 0 处 | **改良后做**：库层保留轮询；桌面接线见 `docs/limitations-register.md:582`（附 N 的 L48，已接入），验收门 `tests/test_desktop_hotplug_autorecovery.py` 已去掉 xfail |
+| H3 设备枚举/刷新 | `rtl_sdr_source/src/main.cpp`（117-122）手动 `refresh`、（394-395）按钮 | `d4ebd5bf` — `mbdsdr_ai/device_manager.py:1087` — `start_monitor`；实现位置：`mbdsdr_ai/device_manager.py:1087-1113` 2s 轮询；`desktop/` 对 `start_monitor` 引用 0 处 | **改良后做**：库层保留轮询；桌面接线见 `docs/limitations-register.md:582`（附 N 的 L48，已接入），验收门 `tests/test_desktop_hotplug_autorecovery.py:880`（`test_main_window_auto_recovers_after_replug`）已去掉 xfail |
 | H4 单设备打开失败隔离 | `rtl main.cpp:185-195`（失败仅 `flog::error`） | 实现位置：`mbdsdr_ai/device_manager.py:884-922`、`:971-991` 逐设备异常 | **照做**（保持） |
 | H5 设备错误要求重启 | `gqrx/src/applications/gqrx/mainwindow.cpp:602-611`、`:364` | 实现位置（相反策略）：`desktop/device_watchdog.py:146`（`_try_reconnect`）自动重连 | **明确不做**：把恢复推给用户是可用性缺陷 |
 | H6 USB 事件式热插拔 | `UsbRadioController.kt:68`、`:104-107` | 实现位置（替代）：`mbdsdr_ai/device_manager.py:1087-1113` 轮询 | **明确不做**：Android USB/JNI 事件模型不适用 Windows/SoapySDR |
