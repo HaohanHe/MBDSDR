@@ -231,8 +231,9 @@ class Guardian:
                             shutil.copy2(src_file, dst_file)
                             file_count += 1
                             total_size += os.path.getsize(src_file)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            # 单个文件复制失败不中断整份快照，但要留痕（快照不完整）
+                            logger.debug("快照复制 %s 失败（其余继续）: %s", src_file, e)
             else:
                 # 单个文件
                 shutil.copy2(source_path, backup_path)

@@ -9,8 +9,11 @@ weshu/direwolf 与 aprsd 仅作技术参考与致谢，本仓未包含其源代�
 经纬度编码与单位换算均为公开 APRS 规范规定的事实。
 """
 
+import logging
 from typing import Any, Dict, Optional
 from mbdsdr_ai.ax25 import AX25Frame
+
+logger = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------
@@ -392,8 +395,9 @@ def parse_aprs_frame(frame: AX25Frame) -> Dict[str, Any]:
                 if wi >= 0:
                     result['weather'] = _decode_weather(tail[wi + 1:])
                     result['comment'] = tail[:wi].strip()
-    except Exception:
-        pass
+    except Exception as e:
+        # 注释/气象段解析失败不影响已解出的经纬度，留痕便于定位异常报文
+        logger.debug("APRS 注释/气象段解析失败（保留已解字段）: %s", e)
 
     # 真位置出口（全仓唯一）：解析出位置就上报位置中枢（同位置去重，
     # 异常就地吞掉）。面板/协议栈/工具都走本函数，地图上的 APRS 目标
@@ -402,6 +406,7 @@ def parse_aprs_frame(frame: AX25Frame) -> Dict[str, Any]:
         try:
             from .position_service import ingest_aprs_position
             ingest_aprs_position(result)
-        except Exception:
-            pass
+        except Exception as e:
+            # 位置中枢写入失败不影响本帧解析结果，但要留痕（地图少一个点）
+            logger.debug("APRS 位置上报失败（本帧仍返回解析结果）: %s", e)
     return result

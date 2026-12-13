@@ -13,10 +13,13 @@ SSTV 慢扫描电视解码器（Martin M1 / Scottie S1 / Robot 36）。
 5. 频率 1500Hz=黑，2300Hz=白，线性映射
 """
 
+import logging
 import numpy as np
 import struct
 import os
 from typing import Dict, Any, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 try:
     from scipy.io import wavfile
@@ -349,7 +352,9 @@ def _find_sync_markers(freq: np.ndarray, sr: int, data_start: int,
             if len(idx) >= min_len:
                 raw.append(int(idx[0]))
                 widths.append(len(idx) / sr * 1000.0)
-    except Exception:
+    except Exception as e:
+        # scipy 不可用：退回纯 Python 逐段扫描（语义相同，速度较慢）
+        logger.debug("SSTV 同步检测 scipy 不可用，退回逐段扫描: %s", e)
         i = data_start
         while i < len(fr):
             if band[i]:
@@ -425,8 +430,9 @@ def _identify_sstv_mode(freq: np.ndarray, sr: int, data_start: int,
             if len(idx) >= min_len:
                 raw.append(int(idx[0]))
                 widths.append(len(idx) / sr * 1000.0)
-    except Exception:
-        pass
+    except Exception as e:
+        # 这里没有逐段扫描兜底：scipy 不可用即判不出模式，必须留痕
+        logger.debug("SSTV 模式识别 scipy 不可用，按 unknown 返回: %s", e)
     if len(raw) < 4:
         return "unknown", {"reason": "no-sync-markers", "vis": vis_code,
                            "n_markers": len(raw)}
@@ -903,7 +909,9 @@ def _decode_core(samples: np.ndarray, mode: str = "auto") -> Dict[str, Any]:
             idx = np.where(labeled == k)[0]
             if len(idx) >= min_sync_len:
                 candidates.append(int(idx[0]))
-    except Exception:
+    except Exception as e:
+        # scipy 不可用：退回逐段扫描（语义相同，速度较慢）
+        logger.debug("SSTV 同步候选检测 scipy 不可用，退回逐段扫描: %s", e)
         i = data_start
         while i < len(fr):
             if sync_band[i]:
@@ -1022,6 +1030,8 @@ def decode_sstv(file_path: str, output_path: Optional[str] = None,
     try:
         samples, orig_rate = _read_wav(file_path)
     except Exception as e:
+        # 错误正文已回传给调用方（success=False），日志补原始异常
+        logger.debug("SSTV 解码读取 WAV 失败: %s（%s）", file_path, e)
         return {"success": False, "error": f"WAV 读取失败: {e}"}
 
     samples = _resample_if_needed(samples, orig_rate)

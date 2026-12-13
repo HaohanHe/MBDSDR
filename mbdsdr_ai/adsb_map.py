@@ -15,10 +15,13 @@ update(frame_dict) 接收 ``mbdsdr_ai.adsb.ADSBDecoder.handle`` 返回的 dict�
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "project_equirectangular",
@@ -185,8 +188,9 @@ class AircraftTracker:
             try:
                 from .position_service import ingest_aircraft
                 ingest_aircraft(ac)
-            except Exception:
-                pass
+            except Exception as e:
+                # 位置中枢写入失败不影响本帧合并结果，但要留痕（地图少一个点）
+                logger.debug("ADS-B 位置上报失败（本帧仍返回航空器）: %s", e)
         return ac
 
     # ------------------------------------------------------------------ #

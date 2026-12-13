@@ -271,8 +271,9 @@ class IQPlayback:
         if self._mmap is not None:
             try:
                 self._mmap._mmap.close()  # type: ignore[attr-defined]
-            except Exception:
-                pass
+            except Exception as e:
+                # 关闭失败只能放弃映射句柄；对象随即置 None 不再使用
+                logger.debug("IQ 回放 mmap 关闭失败（放弃句柄）: %s", e)
         self._mmap = None
         self._cursor = 0
         self.opened = False

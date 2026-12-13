@@ -409,8 +409,9 @@ def _asterism_of_hip(agent) -> Dict[int, List[str]]:
         out[hip] = seen
     try:
         agent._sky_hip_to_asterism = out
-    except Exception:
-        pass
+    except Exception as e:
+        # 索引缓存挂到 agent 上失败只影响复用，本次返回值仍然可用
+        logger.debug("星官索引缓存附加到 agent 失败（不影响本次返回）: %s", e)
     return out
 
 

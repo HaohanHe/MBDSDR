@@ -592,6 +592,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   （后台同步重试、重置旧实例）。
   这一批的价值是**把 ERROR 级从 35 处降到 21 处**：ERROR 级是扫描器眼里
   「异常被完全吞掉、无任何记录」，比 WARN 级更接近真实事故形态。
+  批次 AK 继续收口十个模块的 ERROR 级与相邻 WARN 共 15 处：`silent=1332` /
+  `defects=1331`，**内核 ERROR 级 21→10**。`aprs_parser.py`（注释/气象段
+  解析、位置中枢上报）、`position_service.py`（订阅者回调）、`adsb_map.py`
+  （位置中枢上报）、`builtin_tle_meta.py`（来源表生成失败按空表）、
+  `device_owner.py`（损坏证据理由写入）、`guardian.py`（快照单文件复制）、
+  `playback.py`（mmap 关闭）、`web/streamer.py`（广播投递异常与死连接关闭）、
+  `sstv_decoder.py`（三处 scipy 不可用降级 + WAV 读取失败正文回传）、
+  `sky_tools.py`（星官索引缓存附加）。
+  口径：这十处**全部已有结构化返回值或显式降级**（空表、空列表、unknown
+  模式、`success=False` 正文），日志只补 `debug`；`position_service` /
+  `adsb_map` 两处特别写明「本帧仍返回结果，只是地图少一个点」，避免把
+  可观测性故障误当解码失败。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

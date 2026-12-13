@@ -94,14 +94,17 @@ class _Broadcaster:
                 sub.out.put_nowait(frame)
             except queue.Full:
                 dead.append(sub)
-            except Exception:  # pragma: no cover - 防御性
+            except Exception as e:  # pragma: no cover - 防御性
+                # 投递失败（非队列满）也按死连接处理；留痕区分「满」与「坏」
+                logger.debug("广播投递异常，按死连接移除: %s", e)
                 dead.append(sub)
         for sub in dead:
             self.remove_subscriber(sub)
             try:
                 sub.close()
-            except Exception:
-                pass
+            except Exception as e:
+                # 关闭失败只能放弃该订阅者句柄（已被移除，不会再投递）
+                logger.debug("广播移除死连接时 close 失败: %s", e)
 
 
 class SpectrumStreamer(_Broadcaster):

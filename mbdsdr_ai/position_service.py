@@ -16,10 +16,13 @@ mbdsdr_ai/position_service.py — 位置数据聚合 / 轨迹 / GeoJSON
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["PositionService", "PositionReport",
            "get_position_service", "reset_position_service",
@@ -83,8 +86,9 @@ class PositionService:
         for cb in self._subscribers:
             try:
                 cb(report)
-            except Exception:
-                pass
+            except Exception as e:
+                # 单个订阅者失败不影响其余订阅者，也不影响本次写入
+                logger.debug("位置订阅者回调失败（继续分发）: %s", e)
 
     def get(self, source: str) -> Optional[PositionReport]:
         with self._lock:

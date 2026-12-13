@@ -4088,6 +4088,17 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AJ 读数记录（ERROR 级 35->21）） | 2026-12-14 07:14 | 本笔 |
 | `mbdsdr_ai/sandbox.py` | 证据线/248c3a42（K06 批次 AJ：临时文件删除与工作目录清理两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（prose 引用重定位：S14 实现位置 new_spacetime.py 142-190 -> 158-207） | 2026-12-14 07:16 | 本笔 |
+| `mbdsdr_ai/aprs_parser.py` | 证据线/248c3a42（K06 批次 AK：注释/气象段解析与位置中枢上报两处 ERROR 级补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/position_service.py` | 证据线/248c3a42（K06 批次 AK：位置订阅者回调失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/adsb_map.py` | 证据线/248c3a42（K06 批次 AK：ADS-B 位置上报失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/builtin_tle_meta.py` | 证据线/248c3a42（K06 批次 AK：内置 TLE 来源表生成失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/device_owner.py` | 证据线/248c3a42（K06 批次 AK：损坏证据理由写入失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/guardian.py` | 证据线/248c3a42（K06 批次 AK：快照单文件复制失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/playback.py` | 证据线/248c3a42（K06 批次 AK：mmap 关闭失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/web/streamer.py` | 证据线/248c3a42（K06 批次 AK：广播投递异常与死连接关闭补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/sstv_decoder.py` | 证据线/248c3a42（K06 批次 AK：三处 scipy 降级与 WAV 读取失败共 4 处补 debug（含 1 处 ERROR 级）） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/sky_tools.py` | 证据线/248c3a42（K06 批次 AK：星官索引缓存附加失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AK 读数记录（内核 ERROR 级 21->10）） | 2026-12-14 07:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
