@@ -371,6 +371,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `warning` 会刷屏，且 UI 已由 `last_error` 出话术。
   这条链正是「模块拔插」时的必经路径：热插拔期间读异常→关句柄→重连是常态，
   过去全过程零日志，事后只能靠「面板没数」猜是线松了还是模块坏了。
+  批次 O 收口三条硬件周边链 18 处：`radio_control.py` 4 处（CI-V 回读频率
+  解析失败沿用旧值、Yaesu/Kenwood 频率字段解析失败、断开串口失败、
+  PTT 兜底 RTS 也失败）、`satellite_rx.py` 6 处（取活动后端失败、采集异常、
+  录制器收尾关闭、音频/解码附加产物失败、LRPT 解码链失败、云台指向失败）、
+  `solar_system.py` 8 处（DE421 多地址下载逐个失败、星历天体键缺失、
+  skyfield 整体失败改 jplephem、astropy 星历不可用降级、下载后加载失败、
+  skyfield Time 解析改走备用、jplephem 段缺失、取地心矢量失败）：
+  `silent=1670` / `defects=1668`。
+  三处按「会误导操作员」升级为 `warning`：PTT 两路都失败（发射没建立）、
+  采集异常（IQ 为空但调用方可能只看到 0 秒）、星历打开失败沿用既有口径。
+  其余是逐候选/逐段的回退，用 `debug`，避免一次 24h 预测把日志刷满。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

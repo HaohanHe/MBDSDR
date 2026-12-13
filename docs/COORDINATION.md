@@ -3993,6 +3993,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 N：K06 读数更新为 1688/1686） | 2026-12-13 17:33 | 本笔 |
 | `docs/axioms.md` | 证据线/248c3a42（计数基准过期（组 1 红），重跑 current_stats 更新基准） | 2026-12-13 19:24 | 本笔 |
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（第四次整组全量读数与基准过期归因） | 2026-12-13 19:24 | 本笔 |
+| `mbdsdr_ai/radio_control.py` | 证据线/248c3a42（批次 O：电台回读/断开/PTT 4 处留痕） | 2026-12-13 19:36 | 本笔 |
+| `mbdsdr_ai/satellite_rx.py` | 证据线/248c3a42（批次 O：卫星接收/解码/云台 6 处留痕） | 2026-12-13 19:36 | 本笔 |
+| `mbdsdr_ai/solar_system.py` | 证据线/248c3a42（批次 O：DE421 下载/加载与 jplephem 段 8 处留痕） | 2026-12-13 19:36 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 O：K06 读数更新为 1670/1668） | 2026-12-13 19:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

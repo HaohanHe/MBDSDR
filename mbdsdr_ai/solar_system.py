@@ -199,7 +199,10 @@ def download_de421(timeout: int = 60) -> Optional[str]:
                 )
             os.replace(tmp, target)  # 原子重命名
             return target
-        except Exception:
+        except Exception as e:
+            # 多地址回退：每个地址失败都要能看出是网络、校验还是写盘，
+            # 否则最终只表现为「下载失败」四个字。
+            logger.debug("DE421 从 %s 下载失败，尝试下一个地址: %s", url, e)
             # 清理临时文件，继续尝试下一个地址
             try:
                 if os.path.exists(tmp):
@@ -235,11 +238,14 @@ def load_de421_bsp(path: str) -> Optional["_EphemerisHandle"]:
                 try:
                     handle.planets[key] = eph[name]
                     break
-                except Exception:
+                except Exception as e:
+                    logger.debug("星历缺少天体键 %s（试 %s）: %s", key, name, e)
                     continue
         return handle
-    except Exception:
-        pass
+    except Exception as e:
+        # skyfield 路线整体失败时仍会尝试 jplephem：这里留痕，
+        # 避免「两条路线都失败」只剩最后一条的日志。
+        logger.debug("skyfield 加载星历 %s 失败，改用 jplephem: %s", path, e)
 
     # fallback: jplephem 直接加载
     try:
@@ -326,7 +332,10 @@ class _EphemerisBackend:
                 t = AstropyTime("2025-01-01T00:00:00")
                 astropy.coordinates.get_body("sun", t)
             self.kind = "vsop87_astropy"
-        except Exception:
+        except Exception as e:
+            # kind 从 "vsop87_astropy" 掉到 "none" 会影响所有日/月位置，
+            # 必须记下是哪一类失败（未装 astropy / 版本不兼容 / 数据不可用）。
+            logger.debug("astropy 太阳系星历不可用，降级到内置近似: %s", e)
             self.kind = "none"
             self._astropy = None
 
@@ -381,7 +390,9 @@ class _EphemerisBackend:
             return  # 下载失败：保持当前回退后端，不抛异常
         try:
             handle = load_de421_bsp(path)
-        except Exception:
+        except Exception as e:
+            # 下载成功但加载失败：文件可能损坏/格式不对，必须留痕。
+            logger.debug("下载到 %s 但加载星历失败: %s", path, e)
             handle = None
         if handle is not None:
             self._hot_swap_to_bsp(handle)
@@ -458,8 +469,9 @@ def _normalize_time(t: Any) -> Tuple[float, Any]:
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             return dt.timestamp(), None
-        except Exception:
-            pass
+        except Exception as e:
+            # 掉到后面的分支会改用 utc_iso/tt 解析：口径变了要留痕。
+            logger.debug("skyfield Time.utc_datetime() 失败，改走备用解析: %s", e)
 
     # datetime
     if isinstance(t, datetime):
@@ -742,7 +754,10 @@ def _jplephem_geo_vector(spk: Any, body_id: int, jd: float) -> Tuple[float, floa
     def _try(center: int, target: int):
         try:
             return spk[center, target].compute(jd)
-        except Exception:
+        except Exception as e:
+            # 缺段是 DE421 的正常情形（靠链式兜底），但要能看到缺的是哪一段：
+            # 历史实现把 center/target 写反时，这里就是唯一的线索。
+            logger.debug("jplephem 段 %s->%s 不可用: %s", center, target, e)
             return None
 
     if body_id == earth_id:
@@ -780,7 +795,10 @@ def _position_jplephem(body_key: str, t_unix: float,
     jd = _unix_to_jd(t_unix)
     try:
         v = _jplephem_geo_vector(spk, body_id, jd)
-    except Exception:
+    except Exception as e:
+        # 返回 None 会让该天体整条缺失；调用方只看到「算不出来」，
+        # 所以要把 body_id 与原因写清楚（缺段 / 文件坏了 / ID 不在本表）。
+        logger.debug("jplephem 取 %s(id=%s) 地心矢量失败: %s", body_key, body_id, e)
         return None
     ra, dec, dist_au = _icrs_xyz_to_radec_deg(*v)
     alt, az = _radec_to_altaz(ra, dec, jd, station.longitude_deg, station.latitude_deg)
