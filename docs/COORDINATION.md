@@ -4011,6 +4011,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 Q：K06 读数更新为 1627/1625） | 2026-12-13 20:03 | 本笔 |
 | `mbdsdr_ai/agent.py` | 证据线/248c3a42（批次 R：48 处工具错误信封插入 debug 留痕） | 2026-12-13 20:09 | 本笔 |
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 R：K06 读数更新为 1594/1592） | 2026-12-13 20:09 | 本笔 |
+| `docs/{limitations-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 R：agent.py 行号位移，按 §7.7 重定位一处四元组） | 2026-12-13 20:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
