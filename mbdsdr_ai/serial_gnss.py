@@ -44,10 +44,11 @@ try:
     import serial  # pyserial 3.5+
     from serial.tools import list_ports
     _SERIAL_AVAILABLE = True
-except Exception:  # pragma: no cover - 无 pyserial 时退化，不影响 import
+except Exception as e:  # pragma: no cover - 无 pyserial 时退化，不影响 import
     serial = None  # type: ignore
     list_ports = None  # type: ignore
     _SERIAL_AVAILABLE = False
+    logger.debug("pyserial 不可用，GNSS 串口功能降级（模块仍可导入）: %s", e)
 
 
 # 常见 GNSS 波特率（来源：NMEA-0183 / 各模块默认波特率表）。
@@ -617,8 +618,10 @@ class SerialGNSSReader:
                              if chip in (desc + " " + mfr).lower()),
                             None),
                     })
-            except Exception:
-                pass
+            except Exception as e:
+                # 枚举失败按「没有候选口」处理，但必须留痕：
+                # 否则「本机确实没有 GNSS」与「枚举接口坏了」不可区分。
+                logger.debug("枚举串口设备失败，候选列表可能不完整: %s", e)
         # 追加 /dev/serial/by-id 符号链接（realpath 去重）
         for info in SerialGNSSReader._discover_by_id_ports():
             if os.path.realpath(info["device"]) in seen_realpaths:
@@ -685,7 +688,8 @@ class SerialGNSSReader:
                             continue  # 本 chunk 超时，继续等到窗口结束
                         try:
                             line = raw.decode("ascii", errors="ignore")
-                        except Exception:
+                        except Exception as e:
+                            logger.debug("探测期 NMEA 行解码失败，跳过该行: %s", e)
                             continue
                         if line.startswith("$") and parser.parse(line) is not None:
                             valid += 1
@@ -700,8 +704,8 @@ class SerialGNSSReader:
                     if ser is not None:
                         try:
                             ser.close()
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("探测结束后关闭 %s 失败: %s", port, e)
         return None
 
     def _open_serial(self, port: str, baudrate: int):
@@ -868,7 +872,10 @@ class SerialGNSSReader:
                 return False
             try:
                 opened = self._open_serial(self._port, self._baudrate)  # type: ignore[arg-type]
-            except Exception:
+            except Exception as e:
+                # 重连是无限重试：这里只记 debug，靠 last_error 给 UI 出话术。
+                logger.debug("重连 %s@%s 失败，等待下次重试: %s",
+                             self._port, self._baudrate, e)
                 with self._lock:
                     self._ser = None
                     self._connected = False
@@ -925,8 +932,9 @@ class SerialGNSSReader:
                         raw = ser.read(waiting or 1)
                     except AttributeError:
                         raw = ser.readline()
-                except Exception:
+                except Exception as e:
                     # 读异常（拔线/USB 断开）→ 关掉，进入重连
+                    logger.debug("读串口异常，关闭句柄进入重连: %s", e)
                     stage = "close"
                     self._close_ser()
                     continue
@@ -950,7 +958,8 @@ class SerialGNSSReader:
                     stage = "decode"
                     try:
                         line = raw_line.decode("ascii", errors="ignore")
-                    except Exception:
+                    except Exception as e:
+                        logger.debug("读线程单行解码失败，跳过该行: %s", e)
                         continue
                     stage = "parse"
                     rec = self.parser.parse(line)
@@ -1290,8 +1299,10 @@ class NTRIPClient:
                 if self.on_data is not None:
                     try:
                         self.on_data(data)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 消费方回调抛错不该拖垮收数线程，但必须进日志：
+                        # 静默吞掉会把「消费方 bug」伪装成「链路没数据」。
+                        logger.warning("GNSS TCP 数据回调异常（已隔离，链路继续）: %s", e)
         finally:
             self.close()
 
@@ -1300,8 +1311,8 @@ class NTRIPClient:
         if self._sock is not None:
             try:
                 self._sock.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("关闭 GNSS TCP socket 失败: %s", e)
             self._sock = None
 
 
