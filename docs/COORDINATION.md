@@ -4072,6 +4072,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/web/server.py` | 证据线/248c3a42（K06 批次 AH：WebSocket 首帧/连接态/单字段/运行时快照两路共 5 处 debug 留痕） | 2026-12-14 01:54 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AH 读数记录） | 2026-12-14 01:54 | 本笔 |
 | `docs/sky_ar_pointing_plan.md` | 证据线/248c3a42（§7.7 重定位：解算适配证据 sky_solve.py 327->332，基准 hash 与字面量不动） | 2026-12-14 01:57 | 本笔 |
+| `mbdsdr_ai/gimbal.py` | 证据线/248c3a42（K06 批次 AI：ping/IMU 回读/旋转器回读/RSSI 采样共 4 处 debug 留痕（silent 1373->1361）） | 2026-12-14 02:00 | 本笔 |
+| `mbdsdr_ai/sat_consistency.py` | 证据线/248c3a42（K06 批次 AI：两套校核的 skyfield/sgp4 路径建立失败共 4 处 debug 留痕） | 2026-12-14 02:00 | 本笔 |
+| `mbdsdr_ai/sky_pointing_pipeline.py` | 证据线/248c3a42（K06 批次 AI：时刻转儒略日/地平反算/解算异常/赤道地平换算共 4 处 debug 留痕） | 2026-12-14 02:00 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AI 读数记录） | 2026-12-14 02:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -556,6 +556,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   失败先退回逐项快照、两路都失败按空快照）。
   口径：**连接态与读数一律宁缺勿假**——读不出就报「未连接/未知/空」，绝不
   沿用上一次值；首帧失败不关连接，前端仍可主动 `get_status`。
+  批次 AI 收口云台控制、三路一致性校核与指向流水线 12 处：`silent=1361` /
+  `defects=1360`。`gimbal.py` 4 处（`ping` 失败按不可达、IMU 与旋转器两路
+  姿态回读失败——**两路都失败才撤销 `pose_valid`**，绝不沿用过期「已对准」、
+  扫描单点 RSSI 读不到记 `None`）；`sat_consistency.py` 4 处（过境校核与
+  时间一致性校核各自的 skyfield / sgp4 路径建立失败，`reason` 已写明哪条
+  路径不可用）；`sky_pointing_pipeline.py` 4 处（观测时刻转儒略日、地平
+  坐标反算 RA/Dec、解算器抛异常、赤道→地平换算）。
+  口径：全部已结构化返回可机读原因（`reason` / `_fail` 码），日志只补原始
+  异常；云台姿态这一批的硬约束是「读不到就撤销有效性」，不允许上层拿旧
+  姿态当本次对准证据。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

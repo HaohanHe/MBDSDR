@@ -57,6 +57,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from datetime import datetime
@@ -64,6 +65,8 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Tuple, Union
 
 from .sky_health import classify_level
 from .sky_solve import MIN_SOLVE_STARS
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "CameraParams",
@@ -337,6 +340,8 @@ def _parse_site(site_lat_deg: Any, site_lon_deg: Any, at_utc: Any
     try:
         jd = float(utc_to_jd(at_utc))
     except Exception as exc:  # 时钟/时区库异常也要转成结构化原因
+        # 原因已结构化返回（观测时刻无法换算），日志补原始异常
+        logger.debug("观测时刻转儒略日失败: %s", exc)
         return None, (f"观测时刻无法换算成儒略日："
                       f"{type(exc).__name__}: {exc}")
     if not math.isfinite(jd):
@@ -375,6 +380,8 @@ def _parse_radec(raw: Mapping[str, Any],
             v_j2000 = altaz_to_j2000(vec_from_azalt(az, alt), station, jd)
             ra_deg, dec_deg = radec_from_vec(v_j2000)
         except Exception as exc:
+            # 原因已结构化返回（地平坐标反算失败）
+            logger.debug("解算地平坐标反算 RA/Dec 失败: %s", exc)
             return None, None, (f"解算地平坐标反算 RA/Dec 失败："
                                 f"{type(exc).__name__}: {exc}")
         return ra_deg % 360.0, float(dec_deg), None
@@ -527,6 +534,8 @@ def solve_and_verify(centroids: Any,
         raw = solver_fn(points, (width, height), fov,
                         prior=prior, observer=observer)
     except Exception as exc:
+        # solver_failed 已结构化返回，日志补原始异常
+        logger.debug("解算器抛出异常: %s", exc)
         return _fail("solver_failed",
                      f"解算器抛出异常：{type(exc).__name__}: {exc}")
 
@@ -561,6 +570,8 @@ def solve_and_verify(centroids: Any,
         v_altaz = j2000_to_altaz(vec_from_radec(ra, dec), station, jd)
         solved_az, solved_alt = azalt_from_vec(v_altaz)
     except Exception as exc:
+        # solver_failed 已结构化返回，日志补原始异常
+        logger.debug("赤道→地平换算失败: %s", exc)
         return _fail("solver_failed",
                      f"赤道→地平换算失败：{type(exc).__name__}: {exc}")
 

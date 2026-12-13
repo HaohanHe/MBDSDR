@@ -26,12 +26,15 @@ MBDSDR AI - 云台/旋转器控制模块
 
 from __future__ import annotations
 
+import logging
 import math
 import socket
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 #: rotctld 连续损坏应答闭锁阈值；空应答/网络失败不计入“损坏”。
 MAX_CORRUPTED_COMMANDS = 3
@@ -275,7 +278,9 @@ class RotctldClient:
         try:
             self.get_position()
             return True
-        except Exception:
+        except Exception as e:
+            # ping 只回答「通不通」，失败原因留给日志
+            logger.debug("rotctld ping 失败（按不可达处理）: %s", e)
             return False
 
 
@@ -386,8 +391,9 @@ class GimbalController:
                 self._pose_valid = True
                 self._pose_source = "imu"
                 return pose
-            except Exception:
-                pass
+            except Exception as e:
+                # IMU 回读失败 → 继续尝试旋转器回读；两者都失败才撤销 pose_valid
+                logger.debug("IMU 姿态回读失败，尝试旋转器回读: %s", e)
         if self.status.mode == GimbalMode.ROTCTLD and self.rotctld:
             try:
                 pose = self.rotctld.get_position()
@@ -398,8 +404,9 @@ class GimbalController:
                 self._pose_source = ("simulated" if self.rotctld.simulated
                                      else "rotctld")
                 return pose
-            except Exception:
-                pass
+            except Exception as e:
+                # 旋转器回读也失败：下面统一撤销 pose_valid，绝不沿用旧姿态
+                logger.debug("旋转器姿态回读失败，撤销姿态有效性: %s", e)
         # 本次读姿态失败 → 旧值可能已过期，必须撤销 pose_valid，
         # 否则上层会拿过期的"已对准"当真（假成功）。
         self._pose_valid = False
@@ -561,7 +568,9 @@ class GimbalController:
                 if provider is not None:
                     try:
                         rssi = float(provider())
-                    except Exception:
+                    except Exception as e:
+                        # 单点 RSSI 读不到就记 None（不参与寻峰），继续扫描
+                        logger.debug("扫描点 RSSI 读取失败，按无读数继续: %s", e)
                         rssi = None
                 entry["rssi"] = round(rssi, 1) if rssi is not None else None
             samples.append(entry)

@@ -15,10 +15,13 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence
 
 from .sat_passes import PASS_MIN_ALT_DEG
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_TOL_DEG",
@@ -88,6 +91,8 @@ def check_pass_object(
                      elevation_m=ground_station.alt_m)
         diff = sat - topo
     except Exception as exc:  # skyfield 缺失/坏 TLE
+        # reason 已如实写「skyfield 路径不可用」，日志补原始异常
+        logger.debug("三条路径校核：skyfield 路径建立失败: %s", exc)
         return {"checked": False, "consistent": None,
                 "reason": f"skyfield 路径不可用: {exc}"}
 
@@ -110,6 +115,8 @@ def check_pass_object(
         from sgp4.api import Satrec
         satrec = Satrec.twoline2rv(line1, line2)
     except Exception as exc:
+        # reason 已如实写「sgp4 路径不可用」
+        logger.debug("三条路径校核：sgp4 路径建立失败: %s", exc)
         return {"checked": False, "consistent": None,
                 "reason": f"sgp4 路径不可用: {exc}"}
     st = _state_from_satrec(satrec, name, at_unix / 86400.0 + 2440587.5,
@@ -193,6 +200,8 @@ def check_time_consistency(
         t = ts.from_datetime(_utc_dt(at_unix))
         rr = _range_and_rate(sat - topo, t)
     except Exception as exc:
+        # reason 已如实写「skyfield 路径不可用」
+        logger.debug("时间一致性校核：skyfield 路径建立失败: %s", exc)
         return {"checked": False, "consistent": None,
                 "reason": f"skyfield 路径不可用: {exc}"}
     if rr is None:
@@ -202,6 +211,8 @@ def check_time_consistency(
         from sgp4.api import Satrec
         satrec = Satrec.twoline2rv(line1, line2)
     except Exception as exc:
+        # reason 已如实写「sgp4 路径不可用」
+        logger.debug("时间一致性校核：sgp4 路径建立失败: %s", exc)
         return {"checked": False, "consistent": None,
                 "reason": f"sgp4 路径不可用: {exc}"}
     st = _state_from_satrec(satrec, name, at_unix / 86400.0 + 2440587.5,
