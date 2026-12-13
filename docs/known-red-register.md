@@ -273,7 +273,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `sdr_backend.py` 66→59。批次 D 再把 10 处枚举/探测/可选依赖（按模式设带宽、
   IQ 订阅、调谐器型号探测、序列号与 DLL 路径准备、rtl_tcp 候选目录/动态端口、
   Pluto 的 pylibiio/SoapySDR）改为留痕：`silent=1844` / `defects=1842`，
-  `sdr_backend.py` 59→49。总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
+  `sdr_backend.py` 59→49。批次 E 再把 `mbdsdr_ai/agent.py` 的 12 处
+  「观测/日志/回调自身失败」留痕（工具调用录制、args 读取、状态登记与自检、
+  会话事件写入、钩子分发、子代理冒泡、忙拒绝计数、流式回调、模型流关闭、
+  请求指标登记）：`silent=1832` / `defects=1830`，`agent.py` 64→52，
+  该文件 ERROR 级 10→0（剩下 52 处全是 WARN 级「降级有返回值」）。
+  总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
+- **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
+  组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
+  1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
+  唯一 xfailed 就是本节 K06 棘轮（`strict=True` 锁住），不是新红。
 
 ---
 

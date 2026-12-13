@@ -3962,6 +3962,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/{atmosphere.py,astronomy.py}` | 证据线/248c3a42（折射公式唯一来源：atmosphere.saemundsson_arcmin/bennett_arcmin 为唯一本体，三入口（atmosphere/astronomy.compute_refraction/astronomy.refraction）只留高度域口径；compute_refraction 低仰角不再用反向的 Bennett 系数） | 2026-12-13 11:52 | 本笔 |
 | `mbdsdr_ai/astronomy/refraction.py` | 证据线/248c3a42（折射公式委托唯一本体，保留本模块 P=1010/T=10 与 -5° 口径） | 2026-12-13 11:52 | 本笔 |
 | `tests/test_refraction.py` | 证据线/248c3a42（新增三入口同源与 -2..0° 反向 Bennett 反证钉扎） | 2026-12-13 11:52 | 本笔 |
+| `mbdsdr_ai/agent.py` | 证据线/248c3a42（K06 批次 E：工具录制/状态登记/会话事件/钩子/子代理冒泡/流回调/流关闭/指标登记的降级改留痕（仍吞异常）） | 2026-12-13 13:04 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

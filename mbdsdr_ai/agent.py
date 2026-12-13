@@ -2744,8 +2744,9 @@ class MBDSDRAgent:
                 result.success,
                 duration_ms=(time.time() - t0) * 1000.0,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            # 录制失败只影响回放素材，不影响本次工具结果；留痕但不改语义。
+            logger.debug("工具调用录制失败（%s）: %s", tool_name, e)
         if result.success:
             return result
         else:
@@ -4661,7 +4662,8 @@ class MBDSDRAgent:
         """P7.3：工具成功后把状态型参数登记进 ContextManager（跨压缩保留）。"""
         try:
             args = getattr(result, "args", None) or {}
-        except Exception:
+        except Exception as e:
+            logger.debug("工具结果 args 不可读（跳过状态登记）: %s", e)
             return
         if not isinstance(args, dict):
             return
@@ -4669,21 +4671,22 @@ class MBDSDRAgent:
             if k in args and args[k] not in (None, "", []):
                 try:
                     self.context_manager.set_state(k, args[k], source=tool_name)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("状态登记失败（键 %s，来源 %s）: %s", k, tool_name, e)
 
     def _check_state_after_compaction(self) -> None:
         """P7.3：压缩后自检关键状态；丢了就明确要求重新获取，不许假装记得。"""
         try:
             health = self.context_manager.state_health()
-        except Exception:
+        except Exception as e:
+            logger.debug("压缩后状态自检失败（按无告警继续）: %s", e)
             return
         if health.get("missing"):
             try:
                 self.context_manager.add_message(
                     "system", "[状态告警] " + health["reacquire_hint"])
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("状态告警写入失败: %s", e)
 
     def _slog(self, event_type: str, **fields) -> None:
         """向当前会话的 append-only 事件日志追加一条事件。
@@ -4699,8 +4702,9 @@ class MBDSDRAgent:
                 self._session_log = SessionLog(cid)
                 self._session_log_conv = cid
             self._session_log.emit(event_type, **fields)
-        except Exception:
-            pass
+        except Exception as e:
+            # 会话日志自身失败不能拖垮 chat 主循环：该事件算丢，但要留痕。
+            logger.debug("会话事件写入失败（%s）: %s", event_type, e)
 
     def _hook(self, event_type: str, **data) -> None:
         """向内部 HookManager 事件总线发一条事件（观测/联动用）。
@@ -4718,8 +4722,9 @@ class MBDSDRAgent:
             # 事件总线按值路由（"agent.tool_call"），这里显式取 .value。
             etype = getattr(event_type, "value", event_type)
             hm.trigger(Event(event_type=str(etype), data=data, source="agent"))
-        except Exception:
-            pass
+        except Exception as e:
+            # 观测层失败不影响本轮对话，但必须留下原因（否则总线形同虚设）。
+            logger.debug("钩子分发失败（%s）: %s", event_type, e)
 
     def _on_subagent_event(self, subagent_id: str, event_type: str,
                            fields: Optional[Dict[str, Any]] = None) -> None:
@@ -4741,8 +4746,9 @@ class MBDSDRAgent:
             et = getattr(EventType, "SUBAGENT_" + str(event_type).upper(), None)
             if et is not None:
                 self._hook(et, subagent_id=subagent_id, **fields)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("子代理事件冒泡失败（%s/%s）: %s",
+                         subagent_id, event_type, e)
 
     def get_session_events(self) -> List[Dict[str, Any]]:
         """读回当前会话的事件流（审计/重放/测试用）。"""
@@ -4773,8 +4779,9 @@ class MBDSDRAgent:
                 self._ensure_metrics_state()
                 self._busy_rejections = int(
                     getattr(self, "_busy_rejections", 0) or 0) + 1
-            except Exception:
-                pass
+            except Exception as e:
+                # 计数失败不能影响「忙」的判定结果，留痕即可。
+                logger.debug("忙拒绝计数失败: %s", e)
             return {
                 "content": "上一条请求仍在处理中，请稍候再试，或先取消当前请求。",
                 "tool_calls": [],
@@ -5155,8 +5162,9 @@ class MBDSDRAgent:
                         if on_delta is not None:
                             try:
                                 on_delta(ev["delta"])
-                            except Exception:
-                                pass
+                            except Exception as e:
+                                # 回调是 UI 侧的，它崩了不该中断本轮流式输出。
+                                logger.debug("流式回调 on_delta 失败（继续本轮）: %s", e)
                         # 回调可能同步请求取消；本轮事件处理完立即停，
                         # 不再预取下一个可能阻塞的流事件。
                         if self._cancel_pending():
@@ -5172,8 +5180,9 @@ class MBDSDRAgent:
                         close = getattr(stream, "close", None)
                         if close:
                             close()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 关闭失败只能放弃句柄（不重试、不阻塞下一轮），留痕。
+                        logger.debug("模型流关闭失败（放弃句柄）: %s", e)
 
             model_latency_ms = (time.time() - model_start) * 1000.0
 
@@ -5391,8 +5400,9 @@ class MBDSDRAgent:
         }
         try:
             self._record_request_metrics(request_metrics)
-        except Exception:
-            pass
+        except Exception as e:
+            # 指标登记失败不影响本轮返回值；留痕便于发现统计长期缺失。
+            logger.debug("本轮请求指标登记失败: %s", e)
 
         if last_error:
             self._slog("error", code=str(last_error),
