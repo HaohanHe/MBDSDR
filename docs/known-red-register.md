@@ -547,6 +547,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   设备清单用错误条目明示不可用，SCPI 查询把异常正文交给调用方；日志只补
   `debug`。特别地，时基不可用时计划**不退回墙钟**（宁可不出计划，也不给
   假过境窗）。
+  批次 AH 收口星图解算与 Web 网关 10 处：`silent=1373` / `defects=1372`。
+  `sky_solve.py` 5 处（tetra3 导入非 `ImportError` 异常、Tetra3 初始化、
+  `solve_from_centroids` 调用、tetra3 与 ASTAP 两处赤道→地平换算）；全部
+  已结构化返回 `{"ok": False, "error": "solver_error"}`，日志只补原始异常。
+  `web/server.py` 5 处（WebSocket 首帧状态下发失败、后端 `is_connected()`
+  读取失败按未连接、`_backend_value` 单字段读取失败按未知、整体运行时快照
+  失败先退回逐项快照、两路都失败按空快照）。
+  口径：**连接态与读数一律宁缺勿假**——读不出就报「未连接/未知/空」，绝不
+  沿用上一次值；首帧失败不关连接，前端仍可主动 `get_status`。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

@@ -4068,6 +4068,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sat_reception.py` | 证据线/248c3a42（K06 批次 AG：时基 blocker/本地 TLE 缓存/内置快照/过境预测/档案查询/needs_tle 共 6 处 debug 留痕（silent 1394->1383）） | 2026-12-14 01:51 | 本笔 |
 | `mbdsdr_ai/hal.py` | 证据线/248c3a42（K06 批次 AG：Soapy 硬件键/VISA 单台跳过/SCPI 查询/两处枚举错误条目共 5 处 debug 留痕） | 2026-12-14 01:51 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AG 读数记录） | 2026-12-14 01:51 | 本笔 |
+| `mbdsdr_ai/sky_solve.py` | 证据线/248c3a42（K06 批次 AH：tetra3 导入/初始化/解算调用/两处赤道地平换算共 5 处 debug 留痕（silent 1383->1373）） | 2026-12-14 01:54 | 本笔 |
+| `mbdsdr_ai/web/server.py` | 证据线/248c3a42（K06 批次 AH：WebSocket 首帧/连接态/单字段/运行时快照两路共 5 处 debug 留痕） | 2026-12-14 01:54 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AH 读数记录） | 2026-12-14 01:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -55,11 +55,14 @@ WCS 文本不会向上层泄漏，只映射成固定字段。
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import subprocess
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "ASTAP_ENV_VAR",
@@ -320,6 +323,8 @@ def _tetra3_module() -> Tuple[Any, Optional[str]]:
     except ImportError:
         return None, _UNAVAILABLE_REASON
     except Exception as exc:
+        # 导入期的非 ImportError 异常（如二进制不匹配）也要如实报不可用
+        logger.debug("tetra3 导入异常，按不可用处理: %s", exc)
         return None, f"tetra3 导入失败：{type(exc).__name__}: {exc}"
     return tetra3, None
 
@@ -373,6 +378,8 @@ def solve_tetra3(stars_px: Sequence[Sequence[float]],
     try:
         solver_obj = module.Tetra3()
     except Exception as exc:
+        # 失败原因已结构化返回 solver_error
+        logger.debug("tetra3 初始化失败: %s", exc)
         return _fail(f"tetra3 初始化失败：{type(exc).__name__}: {exc}",
                      "solver_error")
 
@@ -390,6 +397,8 @@ def solve_tetra3(stars_px: Sequence[Sequence[float]],
             fov_max_error=float(tol),
         )
     except Exception as exc:
+        # 失败原因已结构化返回 solver_error
+        logger.debug("tetra3 解算调用失败: %s", exc)
         return _fail(f"tetra3 解算异常：{type(exc).__name__}: {exc}",
                      "solver_error")
 
@@ -433,6 +442,8 @@ def solve_tetra3(stars_px: Sequence[Sequence[float]],
         try:
             az, alt = _radec_to_azalt(fields["ra"], fields["dec"], observer_v)
         except Exception as exc:
+            # 失败原因已结构化返回 solver_error
+            logger.debug("tetra3 赤道→地平换算失败: %s", exc)
             return _fail(f"tetra3 赤道→地平换算失败：{type(exc).__name__}: {exc}",
                          "solver_error")
 
@@ -662,6 +673,8 @@ def solve_astap(image_path: str,
         try:
             az, alt = _radec_to_azalt(ra, dec, observer_v)
         except Exception as exc:
+            # 失败原因已结构化返回 solver_error
+            logger.debug("ASTAP 赤道→地平换算失败: %s", exc)
             return _fail(f"ASTAP 赤道→地平换算失败：{type(exc).__name__}: {exc}",
                          "solver_error")
 
