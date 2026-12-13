@@ -491,6 +491,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   错误而不是异常；日志用 `debug` 记原始异常，避免与用户可见的错误文案
   重复。星历回退那一处是**有意的降级**（JPL 不可用仍能算月球），所以只
   记 `debug`，不把「本机没下载星历」报成故障。
+  批次 AB 收口启动序列 / 诊断守卫 / 发射门 19 处：`silent=1441` /
+  `defects=1439`。`startup_sequence.py` 7 处（sounddevice 导入、音频设备
+  枚举、条目解析、`windows_setup` 导入、`start_audio` 枚举、体检里的驱动
+  与音频两项）；`diag_guard.py` 6 处（进度 JSON 原子写、读 JSON、读进程
+  命令行、进程清单、`poll()` 返回码、stderr 尾巴）；`tx_guard.py` 6 处
+  （读 HAL 信息、`device_alive`/`is_underrun` 检查抛错、参数下发失败、
+  写波异常、暂停接收失败）。
+  发射门这一批有一条硬口径：两处「检查器自己抛错」都往保守方向降级——
+  `device_alive` 抛错按掉线、`is_underrun` 抛错按欠载，宁可停发也不续发；
+  参数下发/写波/暂停接收三处是「拒绝发射」的真实失败，原因码与文案已经
+  给到调用方，日志补 `debug` 记原始异常。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。

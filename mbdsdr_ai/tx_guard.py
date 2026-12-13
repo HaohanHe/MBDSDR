@@ -1019,7 +1019,8 @@ def capabilities_from_hal_backend(backend: Any) -> TxCapabilities:
         return TxCapabilities(known=False, source="无设备")
     try:
         info = backend.get_info()
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 - 读不到信息就按驱动键为空处理
+        logger.debug("读取 HAL 后端信息失败，按无驱动键推导: %s", e)
         info = None
     key = _driver_key(getattr(info, "driver", "") if info else "")
     if not key:
@@ -1329,7 +1330,8 @@ class TxSession:
         if callable(checker):
             try:
                 return bool(checker())
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001 - 检查失败按掉线处理
+                logger.debug("device_alive() 抛错，按设备掉线处理: %s", e)
                 return False
         status = getattr(self.backend, "status", None)
         connected = getattr(status, "connected", None)
@@ -1342,7 +1344,8 @@ class TxSession:
         if callable(checker):
             try:
                 return bool(checker())
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001 - 检查失败按欠载保守停发
+                logger.debug("is_underrun() 抛错，按欠载处理（保守停发）: %s", e)
                 return True
         return bool(getattr(self.backend, "underrun", False))
 
@@ -1507,6 +1510,7 @@ class TxSession:
             try:
                 applied = fn(float(value))
             except Exception as e:
+                logger.debug("%s下发失败，已拒绝发射: %s", what, e)
                 return self._abort(TX_FAILED, code,
                                    f"{what}下发失败（{e}），已拒绝发射")
             if applied is False:
@@ -1540,6 +1544,7 @@ class TxSession:
                                        "设备 write_tx 返回失败，已停发")
                 self.sent_samples += int(np_size(block))
         except Exception as e:  # noqa: BLE001 - 驱动异常同样必须停发
+            logger.debug("发射写波异常，已停发: %s", e)
             return self._abort(TX_FAILED, TX_WRITE_FAILED,
                                f"写波异常，已停发: {e}")
         self.state = TX_COMPLETED
@@ -1648,7 +1653,8 @@ class TxRxCoordinator:
                 t0 = self._clock()
                 try:
                     ok = pause_rx()
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:  # noqa: BLE001 - 暂停失败必须拒绝发射
+                    logger.debug("暂停接收失败，拒绝发射: %s", e)
                     dd = DuplexDecision(False, RX_CONFLICT,
                                         f"暂停接收失败，拒绝发射: {e}",
                                         RX_CONFLICT, 0.0, "duplex=half")

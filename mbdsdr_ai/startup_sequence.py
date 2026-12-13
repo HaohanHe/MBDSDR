@@ -110,18 +110,21 @@ def list_audio_outputs(sd_module: Any = None) -> List[str]:
         try:
             import sounddevice as sd  # type: ignore
             sd_module = sd
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 可选依赖缺失按无输出处理
+            logger.debug("sounddevice 不可用，按无音频输出处理: %s", e)
             return []
     try:
         devices = sd_module.query_devices()
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 探测失败按无输出处理
+        logger.debug("枚举音频设备失败，按无输出处理: %s", e)
         return []
     out: List[str] = []
     try:
         for i, d in enumerate(devices):
             if int(getattr(d, "max_output_channels", 0) or 0) > 0:
                 out.append(f"[{i}] {getattr(d, 'name', f'device {i}')}")
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 条目形态异常按无输出处理
+        logger.debug("解析音频设备条目失败，按无输出处理: %s", e)
         return []
     return out
 
@@ -194,6 +197,7 @@ class StartupSequence:
         try:
             from .windows_setup import setup_rtlsdr_windows
         except Exception as exc:  # pragma: no cover - 包内一定有，兜底
+            logger.debug("windows_setup 导入失败，按驱动不可用返回: %s", exc)
             return {"ok": False, "message": f"windows_setup 导入失败: {exc}"}
         return setup_rtlsdr_windows()
 
@@ -396,7 +400,8 @@ class StartupSequence:
         step.status = "running"
         try:
             outputs = list(self._list_audio() or [])
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 枚举失败即按无输出报错
+            logger.debug("启动音频前枚举输出设备异常，按无输出报错: %s", e)
             outputs = []
         if not outputs:
             err = NoAudioOutputError()
@@ -506,6 +511,7 @@ class StartupSequence:
                 if not res.get("ok"):
                     missing.append(f"SDR 驱动: {res.get('message', 'rtlsdr.dll 缺失')}")
             except Exception as exc:
+                logger.debug("SDR 驱动探测异常，记入 missing: %s", exc)
                 missing.append(f"SDR 驱动探测异常: {exc}")
         else:
             warnings.append(f"非 Windows 平台（{sys.platform}）：跳过 DLL 注册检查")
@@ -522,7 +528,8 @@ class StartupSequence:
         # 3) 音频输出
         try:
             outputs = list(self._list_audio() or [])
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 枚举失败按无输出记入 missing
+            logger.debug("体检枚举音频输出异常，按无输出记入 missing: %s", e)
             outputs = []
         if not outputs:
             missing.append("音频输出: 未找到音频输出设备，请检查声卡")
