@@ -48,6 +48,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -58,8 +59,14 @@ import file_claim as fc  # noqa: E402  （占位文件名/只读窥视，与闸�
 from claim_window import RELEASE_WINDOW_S, window_release  # noqa: E402
 # §6.1 行一旦命中完成态关键词，就会被 claims 闸门判「有 hash 但缺 path:line」，
 # 而表格行按 §6.1.8 不许改写，只能去 known-red 登记豁免（K30）。同一组关键词
-# 直接复用闸门的定义，避免两边词表漂移。
-from verify_claims import CLAIM_RE as _CLAIM_RE  # noqa: E402
+# 直接复用闸门的定义，避免两边词表漂移；本脚本被单独拷到裁剪环境时少了
+# verify_claims.py，退化为同字面量的本地词表（
+# tests/test_append_coordination_row.py 有「两份定义必须一致」的对拍）。
+try:
+    from verify_claims import CLAIM_RE as _CLAIM_RE  # noqa: E402
+except ImportError:  # pragma: no cover - 只在脚本被单独拷贝时走到
+    _CLAIM_RE = re.compile(
+        r"(已修复|已提交|已落地|已收口|已补齐|已解决|已修|已改|更正)")
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DOC = "docs/COORDINATION.md"

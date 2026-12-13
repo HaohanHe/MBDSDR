@@ -221,6 +221,24 @@ def test_note_with_claim_keywords_rejected(tmp_path: Path) -> None:
     assert ok.returncode == 0, ok.stdout + ok.stderr
 
 
+def test_claim_keyword_regex_matches_claims_gate():
+    """本地退路词表必须与 claims 闸门逐字一致，防止两边词表漂移。
+
+    闸门在 `scripts/verify_claims.py` 定义完成态关键词；追加工具优先复用它，
+    只有在脚本被单独拷贝（没有 verify_claims.py）时才用本地退路。两条正则
+    必须一致，否则「写行时拦得住、闸门却判红」会重新出现。
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("acr_under_test", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sys.path.insert(0, str(REPO / "scripts"))
+    import verify_claims
+
+    assert mod._CLAIM_RE.pattern == verify_claims.CLAIM_RE.pattern
+
+
 def test_two_lines_append_ten_rows_each_without_loss(tmp_path: Path) -> None:
     """反证 ①/③ 的本体：两个真进程各追加 10 行，20 行一条不丢。
 
