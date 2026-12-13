@@ -382,6 +382,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   三处按「会误导操作员」升级为 `warning`：PTT 两路都失败（发射没建立）、
   采集异常（IQ 为空但调用方可能只看到 0 秒）、星历打开失败沿用既有口径。
   其余是逐候选/逐段的回退，用 `debug`，避免一次 24h 预测把日志刷满。
+  批次 P 收口 SDR 链路客户端与重连 24 处：`reconnection.py` 7 处（status 探测
+  两路、抓拍设置、下发失败、读设备身份、读 `status.error`、回写 `reconnect_count`/
+  `link_state`）、`rtltcp_client.py` 4 处（重连前释放旧连接、初始化失败后断开、
+  关 socket、停环形读取线程）、`spyserver_client.py` 6 处（握手段解析、`__del__`
+  停止、重连前释放、初始化失败后断开、停 socket、停环形线程）、
+  `rtklib_adapter.py` 7 处（RINEX NAV 历元/单星块、NTRIP 回调、关 socket、
+  重建流前清理旧流、RTCM 回调、RTK 浮点解退回 SPP）：`silent=1646` /
+  `defects=1644`。
+  这两条 NTRIP/RTCM 回调与 `serial_gnss` 的 TCP 回调同属一类：**消费方抛错被
+  隔离是对的，但静默吞掉会把「消费方 bug」伪装成「链路没数据」**，统一用
+  `warning`；其余是重连/断开时的尽力收尾，用 `debug`。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

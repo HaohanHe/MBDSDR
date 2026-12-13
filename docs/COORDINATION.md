@@ -3998,6 +3998,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/solar_system.py` | 证据线/248c3a42（批次 O：DE421 下载/加载与 jplephem 段 8 处留痕） | 2026-12-13 19:36 | 本笔 |
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 O：K06 读数更新为 1670/1668） | 2026-12-13 19:36 | 本笔 |
 | `docs/{limitations-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 O：solar_system 行号位移，按 §7.7 重定位三处四元组） | 2026-12-13 19:43 | 本笔 |
+| `mbdsdr_ai/reconnection.py` | 证据线/248c3a42（批次 P：重连状态探测/设置恢复 7 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/rtltcp_client.py` | 证据线/248c3a42（批次 P：rtl_tcp 连接释放 4 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/spyserver_client.py` | 证据线/248c3a42（批次 P：SpyServer 连接释放 6 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/rtklib_adapter.py` | 证据线/248c3a42（批次 P：RTK/NTRIP 链路 7 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 P：K06 读数更新为 1646/1644） | 2026-12-13 19:57 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

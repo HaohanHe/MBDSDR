@@ -180,11 +180,14 @@ class ReconnectionManager:
             status = backend.get_status()
             if status is not None and getattr(status, "connected", False):
                 return True
-        except Exception:
-            pass
+        except Exception as e:
+            # 第一路失败还有第二路 is_connected()：留痕是为了能看出
+            # 「后端 status 读不出来」这种半坏状态（会走第二条判据）。
+            logger.debug("读后端 status 判断连接失败，改问 is_connected(): %s", e)
         try:
             return bool(backend.is_connected())
-        except Exception:
+        except Exception as e:
+            logger.debug("后端两路连接判据都失败，按未连接处理: %s", e)
             return False
 
     def _capture_settings(self, backend: Any) -> Dict[str, Any]:
@@ -198,8 +201,10 @@ class ReconnectionManager:
                         "demod_mode", "squelch_db", "volume", *IDENTITY_KEYS):
                 if hasattr(status, key):
                     snap[key] = getattr(status, key)
-        except Exception:
-            pass
+        except Exception as e:
+            # 抓拍失败意味着重连后参数可能回不到断开前的样子，
+            # 只能靠后面的私有属性兜底：必须留痕。
+            logger.debug("抓拍后端设置失败，重连后参数可能无法复原: %s", e)
         # hal.py SDRBackendBase 风格的私有属性兜底
         for attr in ("_center_freq", "_sample_rate", "_gain"):
             if hasattr(backend, attr):
@@ -223,6 +228,7 @@ class ReconnectionManager:
             try:
                 applied = fn(cast(value))
             except Exception as exc:
+                logger.debug("%s下发抛异常（已记入失败原因）: %s", what, exc)
                 failed.append(f"{what}下发失败（{exc}）")
                 return
             if applied is False:
@@ -250,7 +256,9 @@ class ReconnectionManager:
         identity: Dict[str, str] = {}
         try:
             status = backend.get_status()
-        except Exception:
+        except Exception as e:
+            # 返回空身份会让「换了台设备」判不出来：必须留痕。
+            logger.debug("读重连后设备身份失败，按身份未知处理: %s", e)
             return identity
         for key in IDENTITY_KEYS:
             value = getattr(status, key, None)
@@ -286,7 +294,10 @@ class ReconnectionManager:
         try:
             status = self._backend.get_status()
             return str(getattr(status, "error", "") or "")
-        except Exception:
+        except Exception as e:
+            # 读不到原因时 give_up 话术会退回通用建议：留痕才能区分
+            # 「后端没报错」与「后端状态读不出来」。
+            logger.debug("读后端 status.error 失败，失败原因留空: %s", e)
             return ""
 
     def _retry_loop(self, backend: Any) -> bool:
@@ -366,8 +377,10 @@ class ReconnectionManager:
                         status.reconnect_count = self._reconnects_total
                     if hasattr(status, "link_state"):
                         status.link_state = "connected"
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 只影响「UI 上重连次数/链路状态」这两个展示字段，
+                    # 但会让界面停在旧值，必须留痕。
+                    logger.debug("重连成功但回写 status 失败（UI 可能停在旧值）: %s", e)
                 _safe_callback(self.on_reconnected)
                 return True
 
