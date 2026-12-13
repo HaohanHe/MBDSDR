@@ -4021,6 +4021,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 T：silent 1556->1536 / defects 1554->1534 读数与分级口径） | 2026-12-13 22:48 | 本笔 |
 | `mbdsdr_ai/device_manager.py` | 证据线/248c3a42（批次 U：写频/建链/音频泵 10 处留痕，两处 catch-all 收窄为 queue.Full/Empty） | 2026-12-13 22:52 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 U：silent 1536->1526 / defects 1534->1524 读数记录） | 2026-12-13 22:52 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（补编号命名空间口径：主表与附录各自独立编号，引用须带附录名（5 组同号已注明）） | 2026-12-13 23:00 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（H1-H8 设备抽象行号按现树复核（DeviceManager 687/list_devices 846/open 884/start_monitor 1087，hal 71）；H3 的 L48 指向与 xfail 措辞按附 N 现状改写） | 2026-12-13 23:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -221,14 +221,14 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 
 | # | 机制 | 参考位置 | 我们对应实现 | 差异一句话 | 结论 |
 |---|---|---|---|---|---|
-| H1 | 统一信号源注册表（注册/选择/注销） | `sdrpp/core/src/signal_path/source.h:9-31`；`source.cpp:10-60` | `mbdsdr_ai/device_manager.py:367`（`DeviceManager`）、`:492-528`（`list_devices`）、`:530`（`open`）；`mbdsdr_ai/hal.py:49-59`（`DeviceCapability`） | SDR++ 用函数指针 handler + 全局 selected；我们 `open()` 返回可替换后端对象，失败抛异常 | 实现位置：`mbdsdr_ai/device_manager.py:367`（抽象等价）；不抄全局单例选择 |
-| H2 | 注销当前源时回落 `nullSource` | `sdrpp/core/src/signal_path/source.cpp:19-33` | `device_manager.py:530`（打开失败抛错）+ `desktop/device_watchdog.py:66`（`DeviceWatchdog` 状态机 `:58-60`、自动重连 `:146`） | SDR++ 设备消失后静默换成空源继续跑；我们把「设备消失」当错误上报并重连 | **有意不抄**：空源会让 UI 继续显示「在接收」而实际无数据，属于假阳性；本项目选择失败可见 |
-| H3 | 设备枚举与刷新 | `sdrpp/source_modules/rtl_sdr_source/src/main.cpp:117-122`（`refresh` 只由菜单触发）、`:164-177`（`selectFirst`）、`:394-395`（Refresh 按钮） | `device_manager.py:608-640`（`start_monitor` 后台轮询，回调 `added/removed`） | SDR++ 手动刷新；我们 2s 轮询热插拔 | 实现位置：`device_manager.py:608-640`（具体差异：自动轮询 vs 手动按钮） |
-| H4 | 单设备打开失败隔离 | `sdrpp/source_modules/rtl_sdr_source/src/main.cpp:185-195`（`rtlsdr_open` 失败仅 `flog::error`，不崩） | `device_manager.py:530-600`（逐设备 open/异常）；`desktop/device_watchdog.py:146` 重连 | 同等隔离；我们多一层自动重连 | 实现位置：`device_manager.py:530-600` |
+| H1 | 统一信号源注册表（注册/选择/注销） | `sdrpp/core/src/signal_path/source.h:9-31`；`source.cpp:10-60` | `mbdsdr_ai/device_manager.py:687`（`DeviceManager`）、`:846`（`list_devices`）、`:884`（`open`）；`mbdsdr_ai/hal.py:71`（`DeviceCapability`） | SDR++ 用函数指针 handler + 全局 selected；我们 `open()` 返回可替换后端对象，失败抛异常 | 实现位置：`mbdsdr_ai/device_manager.py:687`（抽象等价）；不抄全局单例选择 |
+| H2 | 注销当前源时回落 `nullSource` | `sdrpp/core/src/signal_path/source.cpp:19-33` | `device_manager.py:884`（打开失败抛错）+ `desktop/device_watchdog.py:66`（`DeviceWatchdog` 状态机 `:58-60`、自动重连 `:146`） | SDR++ 设备消失后静默换成空源继续跑；我们把「设备消失」当错误上报并重连 | **有意不抄**：空源会让 UI 继续显示「在接收」而实际无数据，属于假阳性；本项目选择失败可见 |
+| H3 | 设备枚举与刷新 | `sdrpp/source_modules/rtl_sdr_source/src/main.cpp:117-122`（`refresh` 只由菜单触发）、`:164-177`（`selectFirst`）、`:394-395`（Refresh 按钮） | `device_manager.py:1087-1113`（`start_monitor` 后台轮询，回调 `added/removed`） | SDR++ 手动刷新；我们 2s 轮询热插拔 | 实现位置：`device_manager.py:1087-1113`（具体差异：自动轮询 vs 手动按钮） |
+| H4 | 单设备打开失败隔离 | `sdrpp/source_modules/rtl_sdr_source/src/main.cpp:185-195`（`rtlsdr_open` 失败仅 `flog::error`，不崩） | `device_manager.py:884`（`open`）、`:971`（`_open_checked`，逐设备 open/异常）；`desktop/device_watchdog.py:146` 重连 | 同等隔离；我们多一层自动重连 | 实现位置：`device_manager.py:884-922`、`:971-991` |
 | H5 | 设备错误要求重启应用 | `gqrx/src/applications/gqrx/mainwindow.cpp:602-611`（「reconnect … and restart gqrx」）；`:364`（仅启动时 `getDeviceList`） | `desktop/device_watchdog.py:146-166`（`_try_reconnect`：断线→`reconnecting`→恢复 `connected`） | 上游把恢复推给用户；我们自动重连 | **有意不抄**：要求重启是可用性缺陷；仅当设备被物理占用时保留「请重插」提示 |
-| H6 | USB attach/detach 事件 + 补扫 | `onair/android/app/src/main/java/io/github/adswill/onair/usb/UsbRadioController.kt:68`（`rescan`）、`:104-107`（detach→`onLost`） | `device_manager.py:608-640` 轮询 | 事件驱动 vs 轮询 | **有意不抄**：Android USB/JNI 事件模型不适用于 Windows/SoapySDR；轮询已覆盖同一语义 |
-| H7 | 设备表 + 模式枚举 + 歧义抛错 | `satdump/src-core/dsp/device/dev.h:11-21`（`DeviceInfo`）、`:30-36`（`MODE_SINGLE_RX/TX/RX_TX`）；`dev.cpp:9-31`（`getDeviceList`，>1 实例即 `throw "Got more than one device instance"`） | `device_manager.py:58-81`（`DeviceInfo.device_key` = `driver:serial` 去重）；`hal.py:49-59`（能力位） | 上游按静态 mode 枚举；我们按能力位 + 运行时 `tx_capability()["verified"]` | 实现位置：`device_manager.py:58-81`（歧义同样失败）；不抄静态 mode 假设 |
-| H8 | `DeviceInfo` 相等性比较 | `satdump/src-core/dsp/device/dev.h:18`（`(name == b.type)`，应为 `b.name`） | `device_manager.py:58-81` 用 `device_key` | 上游实现缺陷：名字与类型错位比较 | **有意不抄**（上游 bug，去重/判重会误判） |
+| H6 | USB attach/detach 事件 + 补扫 | `onair/android/app/src/main/java/io/github/adswill/onair/usb/UsbRadioController.kt:68`（`rescan`）、`:104-107`（detach→`onLost`） | `device_manager.py:1087-1113` 轮询 | 事件驱动 vs 轮询 | **有意不抄**：Android USB/JNI 事件模型不适用于 Windows/SoapySDR；轮询已覆盖同一语义 |
+| H7 | 设备表 + 模式枚举 + 歧义抛错 | `satdump/src-core/dsp/device/dev.h:11-21`（`DeviceInfo`）、`:30-36`（`MODE_SINGLE_RX/TX/RX_TX`）；`dev.cpp:9-31`（`getDeviceList`，>1 实例即 `throw "Got more than one device instance"`） | `device_manager.py:89-158`（`DeviceInfo`，`:139` 的 `device_key` = `driver:serial` 去重）；`hal.py:71`（能力位） | 上游按静态 mode 枚举；我们按能力位 + 运行时 `tx_capability()["verified"]` | 实现位置：`device_manager.py:89-158`（歧义同样失败）；不抄静态 mode 假设 |
+| H8 | `DeviceInfo` 相等性比较 | `satdump/src-core/dsp/device/dev.h:18`（`(name == b.type)`，应为 `b.name`） | `device_manager.py:89-158` 用 `device_key`（`:139`） | 上游实现缺陷：名字与类型错位比较 | **有意不抄**（上游 bug，去重/判重会误判） |
 
 ---
 
@@ -376,14 +376,14 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 
 | 机制 | 参考做法 | 我们现状 | 决定与动作 |
 |---|---|---|---|
-| H1 统一信号源注册表 | `sdrpp/core/src/signal_path/source.h:9-31`；`source.cpp:10-60` | 实现位置：`mbdsdr_ai/device_manager.py:367`、`:492-528`、`:530`；`mbdsdr_ai/hal.py:49-59` 能力位 | **照做**（保持；不抄全局单例选择） |
-| H2 注销回落空源 | `source.cpp:19-33`（`nullSource`） | 实现位置（相反策略）：`mbdsdr_ai/device_manager.py:530` 抛错；`desktop/device_watchdog.py:66`（`DeviceWatchdog`，重连 `:146`） | **明确不做**：空源会让 UI 显示「在接收」而实际无数据，是假阳性 |
-| H3 设备枚举/刷新 | `rtl_sdr_source/src/main.cpp`（117-122）手动 `refresh`、（394-395）按钮 | `d4ebd5bf` — `mbdsdr_ai/device_manager.py:608` — `start_monitor`；实现位置：`mbdsdr_ai/device_manager.py:608-640` 2s 轮询；`desktop/` 对 `start_monitor` 引用 0 处 | **改良后做**：库层保留轮询；桌面接线挂账 `docs/limitations-register.md:555-559`（L48），验收门 `tests/test_desktop_hotplug_autorecovery.py:68` 的 `xfail(strict=True)` |
-| H4 单设备打开失败隔离 | `rtl main.cpp:185-195`（失败仅 `flog::error`） | 实现位置：`mbdsdr_ai/device_manager.py:530-600` 逐设备异常 | **照做**（保持） |
+| H1 统一信号源注册表 | `sdrpp/core/src/signal_path/source.h:9-31`；`source.cpp:10-60` | 实现位置：`mbdsdr_ai/device_manager.py:687`、`:846`、`:884`；`mbdsdr_ai/hal.py:71` 能力位 | **照做**（保持；不抄全局单例选择） |
+| H2 注销回落空源 | `source.cpp:19-33`（`nullSource`） | 实现位置（相反策略）：`mbdsdr_ai/device_manager.py:884` 抛错；`desktop/device_watchdog.py:66`（`DeviceWatchdog`，重连 `:146`） | **明确不做**：空源会让 UI 显示「在接收」而实际无数据，是假阳性 |
+| H3 设备枚举/刷新 | `rtl_sdr_source/src/main.cpp`（117-122）手动 `refresh`、（394-395）按钮 | `d4ebd5bf` — `mbdsdr_ai/device_manager.py:1087` — `start_monitor`；实现位置：`mbdsdr_ai/device_manager.py:1087-1113` 2s 轮询；`desktop/` 对 `start_monitor` 引用 0 处 | **改良后做**：库层保留轮询；桌面接线见 `docs/limitations-register.md:582`（附 N 的 L48，已接入），验收门 `tests/test_desktop_hotplug_autorecovery.py` 已去掉 xfail |
+| H4 单设备打开失败隔离 | `rtl main.cpp:185-195`（失败仅 `flog::error`） | 实现位置：`mbdsdr_ai/device_manager.py:884-922`、`:971-991` 逐设备异常 | **照做**（保持） |
 | H5 设备错误要求重启 | `gqrx/src/applications/gqrx/mainwindow.cpp:602-611`、`:364` | 实现位置（相反策略）：`desktop/device_watchdog.py:146`（`_try_reconnect`）自动重连 | **明确不做**：把恢复推给用户是可用性缺陷 |
-| H6 USB 事件式热插拔 | `UsbRadioController.kt:68`、`:104-107` | 实现位置（替代）：`mbdsdr_ai/device_manager.py:608-640` 轮询 | **明确不做**：Android USB/JNI 事件模型不适用 Windows/SoapySDR |
-| H7 设备表 + 歧义抛错 | `satdump/.../dev.h:11-21`、`:30-36`；`dev.cpp:9-31`（>1 实例即 throw） | 实现位置：`mbdsdr_ai/device_manager.py:58-81`（`device_key=driver:serial`）；`mbdsdr_ai/hal.py:49-59` | **照做**（保持；不抄静态 mode） |
-| H8 `DeviceInfo` 相等性 | `dev.h:18`（`name == b.type`） | 未做（也不做）：`device_manager.py:58-81` 用 `device_key` | **明确不做**：上游实现缺陷，去重会错位 |
+| H6 USB 事件式热插拔 | `UsbRadioController.kt:68`、`:104-107` | 实现位置（替代）：`mbdsdr_ai/device_manager.py:1087-1113` 轮询 | **明确不做**：Android USB/JNI 事件模型不适用 Windows/SoapySDR |
+| H7 设备表 + 歧义抛错 | `satdump/.../dev.h:11-21`、`:30-36`；`dev.cpp:9-31`（>1 实例即 throw） | 实现位置：`mbdsdr_ai/device_manager.py:89-158`（`device_key=driver:serial`，`:139`）；`mbdsdr_ai/hal.py:71` | **照做**（保持；不抄静态 mode） |
+| H8 `DeviceInfo` 相等性 | `dev.h:18`（`name == b.type`） | 未做（也不做）：`device_manager.py:89-158` 用 `device_key`（`:139`） | **明确不做**：上游实现缺陷，去重会错位 |
 
 #### 解码流水线（D1–D10）
 
