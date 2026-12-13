@@ -302,6 +302,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
   唯一 xfailed 就是本节 K06 棘轮（`strict=True` 锁住），不是新红。
+- **2026-12-13 二次整组全量**（HEAD `8da1a67f`，批次 E/F/G 与死导入修复之后）：
+  根套件组 0 `5307 passed / 5 skipped`（20:37）、组 1 `8300 passed / 8 skipped /
+  1 xfailed`（34:56），`mbdsdr_ai/tests` 另跑 `3306 passed / 14 skipped`（3:45），
+  三处合计 **16 913 passed / 27 skipped / 1 xfailed / 0 failed**。
+  两轮组 0/1 数字相同是因为 `ci_pytest_groups.py` 只收根 `tests/`（新增的钉扎
+  落在 `mbdsdr_ai/tests/test_sky_layer.py`，属内核包，另跑口径），不是漏跑。
+  唯一 xfailed 仍是 K06 棘轮。
 
 ---
 

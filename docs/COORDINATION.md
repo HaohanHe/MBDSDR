@@ -3968,6 +3968,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/{sky_layer_tools.py,sky_resolver.py,sky_weather.py}` | 证据线/248c3a42（K06 批次 G：天空层工具失败信封留痕 + 修 visible_satellites_now/sky_weather 误用已删私有别名 _network_disabled（可见卫星曾恒空、离线门恒 False）） | 2026-12-13 13:28 | 本笔 |
 | `mbdsdr_ai/tests/test_sky_layer.py` | 证据线/248c3a42（新增可见卫星清单三条钉扎 + sky_weather 离线门钉扎） | 2026-12-13 13:28 | 本笔 |
 | `mbdsdr_ai/net_policy.py` | 证据线/248c3a42（net_policy docstring 按现树改写：orbit 未保留 _network_disabled 别名，做法是改调用点而非补别名） | 2026-12-13 13:28 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（补 8da1a67f 二次整组全量（根套件两组 + mbdsdr_ai/tests）读数与口径说明） | 2026-12-13 14:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
