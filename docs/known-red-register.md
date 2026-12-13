@@ -333,6 +333,25 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   这一类的口径与批次 G 一致——**返回结构化错误信封不等于有日志**：模型拿到
   `success=False` 后往往只转述，服务端日志里就查不到原始异常；`debug` 级
   不会污染常规运行输出，但复现时打开就能看到 traceback 级的 `str(e)`。
+  批次 L 收口过境预测链 `sat_passes.py` 12 处：中天细化/粗扫分块/峰值邻域
+  三处批量仰角失败（`debug`，回落逐点采样）、`_alt_az` / `_range_and_rate` /
+  `_is_sunlit_geometric` 三处（`_log_once`：一次 24h 扫描会调用上千次，
+  逐次记录等于刷屏）、四处 SGP4 传播器构建失败（`warning`：返回空列表与
+  「真的没有过境」不可区分）、DopplerSampler 初始化失败（`warning`）、
+  单星预测失败跳过与多普勒曲线失败（`debug`）：`silent=1711` / `defects=1709`。
+  同轮发现并删掉一处**死代码**：`sat_passes.py` 把 `sample_pass_track` 定义了
+  两遍，后一份（多了 `max_step_deg` / `max_points`）把前一份 66 行整段遮蔽——
+  改前一份毫无效果，也不报错。删后全仓 catch-all 处理器 2942→2941。
+  举一反三：把「同一模块顶层重名定义」做成常驻守卫
+  `tests/test_import_identity_guard.py::test_no_duplicate_top_level_definitions`
+  （只查模块顶层，`try/except ImportError` 与 `if/else` 里的条件定义不收）。
+  守卫上线即抓到第二处：`tests/test_planetarium_entry_visibility.py` 里
+  `test_layer_popover_never_covers_ai_bar` 同名两遍——较新的版本（含面板
+  不得露底、命令栏宽度复原、800/1000/1280 三档）正好写在旧版之前，被旧版
+  遮蔽，等于那几条断言从未执行。修法：保留较新版本并把旧版独有的 1440 档
+  并进去，删掉旧版 33 行；`tests/test_planetarium_entry_visibility.py`
+  20 passed，守卫文件 6 passed。反证做过一次：临时写一个同名两遍的探针文件，
+  守卫立刻红在「文件 + 两个行号」，删掉回绿。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

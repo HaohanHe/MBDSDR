@@ -230,3 +230,48 @@ def test_private_import_targets_exist():
     assert checked > 50, (
         f"只核对到 {checked} 条私有名导入，守卫没真正扫到代码——"
         "若是目录结构变了，请同步更新 _iter_py_files 的 base 列表")
+
+
+# ---------------------------------------------------------------------------
+# 顶层重名定义守卫：后一份会静默遮蔽前一份
+#
+# 2026-12-13 实测：`sat_passes.py` 里 `sample_pass_track` 写了两遍，后一份
+# （多了 max_step_deg / max_points）把前一份整段变成死代码——改前一份看不出
+# 任何效果，也没有任何报错。这类遮蔽只在「改了没反应」时浪费时间。
+# 口径：只查模块顶层；`try/except ImportError` 与 `if/else` 里的条件定义
+# 不收（那是兼容层的有意写法，不是遮蔽）。
+# ---------------------------------------------------------------------------
+def _top_level_defs(path):
+    """产出模块顶层 (行号, 名字)；只收 def/class，语法错的文件跳过。"""
+    import ast
+
+    src = open(path, encoding="utf-8-sig").read()
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            yield node.lineno, node.name
+
+
+def test_no_duplicate_top_level_definitions():
+    """同一模块不许有同名的顶层 def/class（后一份遮蔽前一份）。"""
+    dup = []
+    scanned = 0
+    for path in _iter_py_files():
+        scanned += 1
+        seen = {}
+        for lineno, name in _top_level_defs(path):
+            seen.setdefault(name, []).append(lineno)
+        for name, linenos in seen.items():
+            if len(linenos) > 1:
+                rel = os.path.relpath(path, _ROOT).replace("\\", "/")
+                dup.append((rel, name, linenos))
+    assert scanned > 100, f"只扫到 {scanned} 个 .py 文件，守卫没真正跑起来"
+    assert not dup, (
+        "存在顶层重名定义，后一份会把前一份整段变成死代码"
+        "（改前一份不生效，也不报错）：\n"
+        + "\n".join(f"  {rel}: {name} 在 {linenos}"
+                    for rel, name, linenos in dup)
+        + "\n若确实要按环境二选一，请写进 try/except 或 if/else 分支（本守卫不收）。")

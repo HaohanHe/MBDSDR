@@ -3981,6 +3981,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/orbit_tools.py` | 证据线/248c3a42（批次 K：13 块轨道积木失败信封先留痕） | 2026-12-13 17:03 | 本笔 |
 | `mbdsdr_ai/acquisition.py` | 证据线/248c3a42（批次 K：采集工具失败信封/空间天气回落先留痕） | 2026-12-13 17:03 | 本笔 |
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 K：K06 读数更新为 1724/1722） | 2026-12-13 17:03 | 本笔 |
+| `mbdsdr_ai/sat_passes.py` | 证据线/248c3a42（批次 L：过境预测 12 处回落留痕 + 删除被遮蔽的死重复定义） | 2026-12-13 17:14 | 本笔 |
+| `tests/test_import_identity_guard.py` | 证据线/248c3a42（批次 L：新增顶层重名定义守卫与反证） | 2026-12-13 17:14 | 本笔 |
+| `tests/test_planetarium_entry_visibility.py` | 证据线/248c3a42（批次 L：同名测试去重（保留更强版本并并入 1440 档）） | 2026-12-13 17:14 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 L：K06 读数更新为 1711/1709，并记录重名定义守卫） | 2026-12-13 17:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
