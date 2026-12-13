@@ -125,14 +125,15 @@ def _cheap_candidate_dirs() -> List[str]:
     # 当前工作目录
     try:
         dirs.append(os.getcwd())
-    except Exception:
-        pass
+    except Exception as e:
+        # 取不到 cwd 只是少一个搜索目录，但会让「DLL 明明在当前目录」找不到。
+        logger.debug("取当前工作目录失败，跳过该搜索目录: %s", e)
 
     # 本文件所在目录（包内附带 DLL 的情况）
     try:
         dirs.append(os.path.dirname(os.path.abspath(__file__)))
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("取包目录失败，跳过该搜索目录: %s", e)
 
     # 相对 lib/ 目录
     dirs.append("lib")
@@ -342,8 +343,10 @@ def setup_rtlsdr_windows(
             lib_dir = os.path.dirname(result["libusb_path"])
             if lib_dir and os.path.normcase(lib_dir) != os.path.normcase(reg["dll_dir"]):
                 _register_dll_dir(result["libusb_path"])
-        except Exception:
-            pass
+        except Exception as e:
+            # libusb 不在 rtlsdr.dll 同目录时不注册，后面 import rtlsdr 会
+            # 报「找不到 libusb-1.0.dll」——这正是最难自查的一类失败。
+            logger.debug("注册 libusb 所在目录失败: %s", e)
 
     if not import_test:
         result["ok"] = True

@@ -4003,6 +4003,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/spyserver_client.py` | 证据线/248c3a42（批次 P：SpyServer 连接释放 6 处留痕） | 2026-12-13 19:57 | 本笔 |
 | `mbdsdr_ai/rtklib_adapter.py` | 证据线/248c3a42（批次 P：RTK/NTRIP 链路 7 处留痕） | 2026-12-13 19:57 | 本笔 |
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 P：K06 读数更新为 1646/1644） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/hal_enhanced.py` | 证据线/248c3a42（批次 Q：健康检查 4 处留痕） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/hooks.py` | 证据线/248c3a42（批次 Q：钩子失败记录 4 处留痕（并去掉冗余包裹）） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/mcp_client.py` | 证据线/248c3a42（批次 Q：MCP 子进程/transport 收尾 4 处留痕） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/time_format.py` | 证据线/248c3a42（批次 Q：三条时区探测失败留痕） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/windows_setup.py` | 证据线/248c3a42（批次 Q：DLL 搜索目录 3 处留痕） | 2026-12-13 20:03 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 Q：K06 读数更新为 1627/1625） | 2026-12-13 20:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

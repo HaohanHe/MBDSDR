@@ -393,6 +393,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   这两条 NTRIP/RTCM 回调与 `serial_gnss` 的 TCP 回调同属一类：**消费方抛错被
   隔离是对的，但静默吞掉会把「消费方 bug」伪装成「链路没数据」**，统一用
   `warning`；其余是重连/断开时的尽力收尾，用 `debug`。
+  批次 Q 收口 HAL/钩子/MCP/时区/DLL 搜索路径 19 处：`hal_enhanced.py` 4 处
+  （NaN 检测、全零检测、`_sample_rate` 两路读取、psutil 采样、音频延迟估算）、
+  `hooks.py` 4 处（stdout 写失败、诊断入队失败，外加删掉包住
+  `logger.warning` 的那层冗余 try/except——stdlib logging 的 handler 异常
+  由 `Handler.handleError` 自己吞掉，不会向上抛，再包一层只会把「日志没写出去」
+  变成无痕失败）、`mcp_client.py` 4 处（子进程等待超时改强杀、握手失败/异常收尾/
+  teardown 三处关 transport）、`time_format.py` 3 处（`TZ` 环境变量、
+  `/etc/timezone`、`/etc/localtime` 三条时区探测）、`windows_setup.py` 3 处
+  （当前目录、包目录、libusb 所在目录注册）：`silent=1627` / `defects=1625`，
+  全仓 catch-all 处理器 2941→2940。
+  `windows_setup` 那一处值得单独记：libusb 与 `rtlsdr.dll` 不同目录时注册失败，
+  后续 import 会报「找不到 libusb-1.0.dll」——这是最难自查的一类启动失败。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

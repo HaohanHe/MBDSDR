@@ -337,7 +337,10 @@ class StdioTransport(MCPTransport):
             pass
         try:
             proc.wait(timeout=2)
-        except Exception:  # pragma: no cover - 极端不退出进程
+        except Exception as e:  # pragma: no cover - 极端不退出进程
+            # 进程 2s 不退就强杀：强杀本身是兜底，但「温和收尾失败」要留痕，
+            # 否则子进程残留会表现为「端口/管道莫名被占」。
+            logger.debug("MCP 子进程等待退出超时，改为强杀: %s", e)
             try:
                 proc.kill()
             except OSError:
@@ -704,8 +707,8 @@ class MCPClient:
             # 进程（transport 尚未挂上 self._transport，必须就地 teardown）。
             try:
                 transport.close()
-            except Exception:  # pragma: no cover - 防御
-                pass
+            except Exception as close_exc:  # pragma: no cover - 防御
+                logger.debug("握手失败后关闭 transport 也失败: %s", close_exc)
             with self._lock:
                 self._teardown_locked()
                 self._state = ConnState.FAILED
@@ -719,8 +722,8 @@ class MCPClient:
         except Exception as e:  # pragma: no cover - 编程错误之外的兜底
             try:
                 transport.close()
-            except Exception:
-                pass
+            except Exception as close_exc:
+                logger.debug("异常收尾时关闭 transport 失败: %s", close_exc)
             with self._lock:
                 self._teardown_locked()
                 self._state = ConnState.FAILED
@@ -758,8 +761,8 @@ class MCPClient:
         if transport is not None:
             try:
                 transport.close()
-            except Exception:  # pragma: no cover - 防御：关闭不炸主流程
-                pass
+            except Exception as e:  # pragma: no cover - 防御：关闭不炸主流程
+                logger.debug("teardown 关闭 MCP transport 失败（进程可能残留）: %s", e)
 
     # -- 工具 -----------------------------------------------------------
     def list_tools(self) -> List[Dict[str, Any]]:
