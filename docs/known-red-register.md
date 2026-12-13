@@ -617,6 +617,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   桌面 671（`main_window.py` 372）、内核 253（全部 WARN）、`scripts/` 222、
   `tests/` 124、`experiments/` 32、`tools/` 15 —— 内核不再有「异常被完全
   吞掉、零记录」的形态。
+  批次 AM 收口 SDR/GNSS **真机验收**工具链 14 处：`silent=1308` /
+  `defects=1307`。`scripts/gnss_diag.py` 4 处（候选串口关闭、`reader.start`
+  抛异常、收尾关闭、`stdout.flush`）、`scripts/sdr_diag.py` 3 处（产品错误
+  树导入失败、收尾关闭设备、阶段记录反序列化）、
+  `scripts/hw_acceptance/common.py` 4 处（RTL 设备计数、设备字符串枚举、
+  设备枚举回落、`open_controller` 失败清理）、
+  `scripts/hw_acceptance/ring1_connection.py` 3 处（tuner 识别、连接失败、
+  循环后末检）。
+  口径：这些脚本的失败**本来就写进 `stages` / `checks` / 错误清单**给操作员
+  看，日志只补 `debug` 记原始异常。为什么专门收这一组：它们正是「SDR 插着
+  时到底能不能验收」的证据生成器——工具自身静默失败会让环判 SKIP/FAIL
+  看起来像「没插设备」，与「不伪造硬件数据」同一条红线。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

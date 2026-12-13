@@ -15,10 +15,13 @@ import argparse
 import ctypes
 import ctypes.util
 import json
+import logging
 import os
 import sys
 import time
 import traceback
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO_ROOT not in sys.path:
@@ -89,7 +92,9 @@ def rtl_device_count() -> int:
         return 0
     try:
         return int(lib.rtlsdr_get_device_count())
-    except Exception:
+    except Exception as e:
+        # 枚举失败按 0 台处理（上游据此 SKIP NO_HW，不伪造设备）
+        logger.debug("rtlsdr_get_device_count 失败，按 0 台处理: %s", e)
         return 0
 
 
@@ -112,7 +117,10 @@ def rtl_device_strings() -> list[dict]:
                 "product": prod.value.decode(errors="replace"),
                 "serial": ser.value.decode(errors="replace"),
             })
-    except Exception:
+    except Exception as e:
+        # 已枚举到的条目照常返回；失败原因留痕（环 1 身份证据可能不完整）
+        logger.debug("RTL 设备字符串枚举中断，返回已拿到的 %d 条: %s",
+                     len(out), e)
         return out
     return out
 
@@ -133,7 +141,10 @@ def real_devices() -> list:
         try:
             last = [d for d in DeviceManager().list_devices()
                     if str(getattr(d, "driver", "")).lower() != "debug"]
-        except Exception:
+        except Exception as e:
+            # 枚举异常时返回上次结果（可能是空表 → 上层按 NO_HW SKIP，不伪造）
+            logger.debug("设备枚举失败，返回上一次枚举结果（%d 台）: %s",
+                         len(last), e)
             return last
         unidentified = [
             d for d in last
@@ -203,8 +214,9 @@ def open_controller(device_id: str, attempts: int = 4):
             last = e
             try:
                 ctrl.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                # 连接失败后的清理：真正的错误由 last 上抛，这里只记清理失败
+                logger.debug("open_controller 第 %d 次尝试后清理失败: %s", i + 1, e)
             if not transient_open_error(e):
                 raise
             time.sleep(0.3 * (i + 1))

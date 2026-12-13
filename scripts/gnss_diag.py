@@ -21,11 +21,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 # 允许从仓库根目录直接运行（与 scripts/sdr_diag.py 同一约定）。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -254,8 +257,9 @@ def run_diagnostics(
                 break
             try:
                 attempt.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # 单个候选关闭失败不影响继续试下一个（错误清单已记录打开结果）
+                logger.debug("候选串口 %s 关闭失败（继续试下一个）: %s", candidate, e)
         if reader is None:
             detail = (f"候选串口 {len(names)} 个（{'、'.join(names)}）"
                       f"逐个打开均失败：{errors[-1]}；"
@@ -271,6 +275,8 @@ def run_diagnostics(
             try:
                 opened = bool(reader.start(port, baud))
             except Exception as exc:
+                # 失败已写进 stages（用户可见），日志补原始异常供复现
+                logger.debug("GNSS 串口 %s@%s 打开抛异常: %s", port, baud, exc)
                 stages.append(_stage(
                     "open", started, False,
                     f"打开 {port}@{baud} 抛异常：{type(exc).__name__}: {exc}"))
@@ -384,8 +390,9 @@ def run_diagnostics(
     finally:
         try:
             reader.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            # 收尾关闭失败不改变本次诊断结论，但要留痕（端口可能未释放）
+            logger.debug("GNSS 诊断收尾关闭串口失败: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -488,8 +495,9 @@ def main(
         print_human(result)
     try:
         sys.stdout.flush()
-    except Exception:
-        pass
+    except Exception as e:
+        # 输出已打印；flush 失败通常是管道已断开（如 head 提前退出）
+        logger.debug("stdout flush 失败（输出可能未完整送达）: %s", e)
     return result.exit_code
 
 

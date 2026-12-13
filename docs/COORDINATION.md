@@ -4111,6 +4111,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tx_guard.py` | 证据线/248c3a42（K06 批次 AL：拒绝计数写入后端失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AL 读数记录（内核 ERROR 级清零 10->0）） | 2026-12-14 07:33 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 现状读数更新：silent 1322 / defects 1321 / 内核 ERROR 级 0（批次 AL 后）） | 2026-12-14 07:35 | 本笔 |
+| `scripts/gnss_diag.py` | 证据线/248c3a42（K06 批次 AM：GNSS 诊断 4 处（候选关闭/start 异常/收尾关闭/flush）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `scripts/sdr_diag.py` | 证据线/248c3a42（K06 批次 AM：SDR 诊断 3 处（错误树导入/收尾关闭/阶段反序列化）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `scripts/hw_acceptance/common.py` | 证据线/248c3a42（K06 批次 AM：验收公共层 4 处（设备计数/字符串枚举/枚举回落/失败清理）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `scripts/hw_acceptance/ring1_connection.py` | 证据线/248c3a42（K06 批次 AM：环 1 连接 3 处（tuner/连接失败/末检）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AM 读数记录（SDR/GNSS 验收工具链 14 处）） | 2026-12-14 07:38 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

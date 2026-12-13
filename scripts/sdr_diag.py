@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import os
 import sys
@@ -32,6 +33,8 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 # 允许从仓库根目录直接运行（与 scripts/rtl_selfcheck.py 同一约定）。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -145,7 +148,9 @@ def _is_busy_error(exc: BaseException) -> bool:
     try:
         from mbdsdr_ai.error_handler import (
             DeviceBusyError, OwnerRegistryUnavailableError)
-    except Exception:  # pragma: no cover - 产品错误树不可用时按普通失败处理
+    except Exception as e:  # pragma: no cover - 产品错误树不可用时按普通失败处理
+        # 错误树都导不进来时只能按普通失败处理，但必须留痕（否则「忙」判不出来）
+        logger.debug("SDR 诊断无法导入产品错误树，按普通失败处理: %s", e)
         return False
     return isinstance(exc, (DeviceBusyError, OwnerRegistryUnavailableError))
 
@@ -365,8 +370,9 @@ def run_diagnostics(
     finally:
         try:
             device.close()
-        except Exception:
-            pass
+        except Exception as e:
+            # 收尾关闭失败不改变本次诊断结论，但要留痕（设备句柄可能未释放）
+            logger.debug("SDR 诊断收尾关闭设备失败: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -498,7 +504,9 @@ def _result_from_dict(data: Dict[str, Any]) -> DiagResult:
                 detail=str(item.get("detail") or ""),
                 elapsed_ms=float(item.get("elapsed_ms") or 0.0),
             ))
-        except Exception:
+        except Exception as e:
+            # 单条阶段记录反序列化失败只跳过该条（其余仍可读）
+            logger.debug("诊断阶段记录反序列化失败，跳过该条: %s", e)
             continue
     return DiagResult(
         stages=stages,
