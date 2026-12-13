@@ -405,6 +405,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   全仓 catch-all 处理器 2941→2940。
   `windows_setup` 那一处值得单独记：libusb 与 `rtlsdr.dll` 不同目录时注册失败，
   后续 import 会报「找不到 libusb-1.0.dll」——这是最难自查的一类启动失败。
+  批次 R 收口 Agent 操作层的工具信封：用 AST 找出「handler 第一条语句就是
+  `return ToolResult(...)`」的 48 处，逐处插入一条 `logger.debug`（消息带
+  所属嵌套工具函数名与异常对象），K06 计数上 **33 处由静默变有记录**：
+  `silent=1594` / `defects=1592`。覆盖 `sdr_signal_overview`、`baseband_save`、
+  `ft8/fst4` 编解码、`adsb/rds/apt/aprs/acars` 解调、`mount_*`、`pointing_*`、
+  `gimbal_move`、`ntp/evm/anr/squelch` 等。
+  这一批只用脚本做「纯插入」，不改任何既有语句：AST 保证插入点落在 handler
+  body 第一句之前，插完 `py_compile` 通过、8 个 agent 测试文件 94 passed。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
