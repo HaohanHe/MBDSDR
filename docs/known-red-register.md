@@ -581,6 +581,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
     唯一 xfailed 仍是 K06 棘轮（`strict=True`），不是新红。
   - 同轮扫描读数：`silent=1361` / `defects=1360` / `whitelisted=1` /
     `whitelist_stale=0`。
+  批次 AJ 收口七个小模块的 14 处 **ERROR 级**静默：`silent=1347` /
+  `defects=1346`。`audio_out.py`（`stop()` 的 stop/close 两路）、
+  `module_graph.py`（源模块断开、模块图反向停止）、`multi_user.py`
+  （共享后端 start/stop，**用 `warning`**——启动失败用户只表现为收不到
+  数据、停止失败下次会撞句柄占用）、`new_spacetime.py`（`utc_to_jd` /
+  `jd_to_utc` 的 skyfield 时标回退，用整进程只报一次的 `_log_ts_fallback`，
+  避免每次天文计算刷屏）、`sandbox.py`（临时文件删除、工作目录清理）、
+  `spacetime_features.py`（订阅回放、广播单订阅者失败）、`time_baseline.py`
+  （后台同步重试、重置旧实例）。
+  这一批的价值是**把 ERROR 级从 35 处降到 21 处**：ERROR 级是扫描器眼里
+  「异常被完全吞掉、无任何记录」，比 WARN 级更接近真实事故形态。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

@@ -4079,6 +4079,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/hardcoded-parameters.md` | 证据线/248c3a42（§7.7 重定位：sat_consistency 门限证据 143->150） | 2026-12-14 02:03 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位：T3 439->446、T4/X4 245->248） | 2026-12-14 02:03 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（七次整组全量读数（16 916 passed / 0 failed）与 K06 现状口径（silent 1361，历史 113 处为 11-09 口径）） | 2026-12-14 07:00 | 本笔 |
+| `mbdsdr_ai/audio_out.py` | 证据线/248c3a42（K06 批次 AJ：stop 的 stop/close 两路 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/module_graph.py` | 证据线/248c3a42（K06 批次 AJ：源模块断开与模块图反向停止两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/multi_user.py` | 证据线/248c3a42（K06 批次 AJ：共享后端 start/stop 两处 ERROR 级改为 warning） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/new_spacetime.py` | 证据线/248c3a42（K06 批次 AJ：utc_to_jd/jd_to_utc 时标回退两处 ERROR 级，整进程只记一次） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/spacetime_features.py` | 证据线/248c3a42（K06 批次 AJ：订阅回放与广播失败两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/time_baseline.py` | 证据线/248c3a42（K06 批次 AJ：后台同步重试与重置旧实例两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AJ 读数记录（ERROR 级 35->21）） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/sandbox.py` | 证据线/248c3a42（K06 批次 AJ：临时文件删除与工作目录清理两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

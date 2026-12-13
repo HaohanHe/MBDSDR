@@ -14,9 +14,10 @@ MBDSDR AI 内核 - 沙箱执行环境
 - 结构化失败：结果损坏、超时、内存错误均不得报成成功
 """
 
+import json
+import logging
 import os
 import sys
-import json
 import signal
 import time
 
@@ -26,6 +27,8 @@ import traceback
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, List
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -576,8 +579,9 @@ class Sandbox:
             # 清理临时文件
             try:
                 os.remove(code_file)
-            except Exception:
-                pass
+            except Exception as e:
+                # 临时文件删不掉不改变执行结果，但留下痕迹便于查泄漏
+                logger.debug("沙箱临时文件删除失败: %s（%s）", code_file, e)
 
     def execute_function(self, func_code: str, func_name: str, args: list = None,
                          kwargs: dict = None) -> SandboxResult:
@@ -633,8 +637,9 @@ class Sandbox:
         try:
             import shutil
             shutil.rmtree(self.work_dir, ignore_errors=True)
-        except Exception:
-            pass
+        except Exception as e:
+            # ignore_errors 已吞掉删除错误；这里只剩导入/路径级异常
+            logger.debug("沙箱工作目录清理失败: %s（%s）", self.work_dir, e)
 
     def get_stats(self) -> Dict[str, Any]:
         """获取沙箱统计。"""

@@ -6,6 +6,7 @@
 与轨道几何模型。
 """
 
+import logging
 import math
 import time
 import struct
@@ -14,6 +15,8 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple, Dict, Any
 from enum import Enum
 from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -79,6 +82,20 @@ GNSS_SYSTEMS = {
 # Unix epoch (1970-01-01 00:00 UTC) 对应的儒略日
 _UNIX_EPOCH_JD = 2440587.5
 
+#: skyfield 时标不可用的降级只需报一次：utc_to_jd/jd_to_utc 在每次天文
+#: 计算里都会被调用，逐次记录等于刷屏。
+_TS_FALLBACK_LOGGED = False
+
+
+def _log_ts_fallback(where: str, exc: Exception) -> None:
+    """记录一次「skyfield 时标不可用，退回 Unix 换算」（整进程只报一次）。"""
+    global _TS_FALLBACK_LOGGED
+    if _TS_FALLBACK_LOGGED:
+        return
+    _TS_FALLBACK_LOGGED = True
+    logger.warning("skyfield 时标不可用，%s 退回 Unix 时间戳换算"
+                   "（后续同类不再重复记录，精度足够 SGP4 预报）: %s", where, exc)
+
 
 def _load_skyfield_timescale():
     """惰性加载 skyfield 时间尺度（带缓存）。失败则回退到纯 Python 换算。"""
@@ -99,8 +116,8 @@ def utc_to_jd(dt: datetime) -> float:
     if _ts is not None:
         try:
             return float(_ts.utc(dt).ut1)
-        except Exception:
-            pass
+        except Exception as e:
+            _log_ts_fallback("utc_to_jd", e)
     # 回退：Unix 时间戳换算（精度足够 SGP4 预报）
     return dt.timestamp() / 86400.0 + _UNIX_EPOCH_JD
 
@@ -112,8 +129,8 @@ def jd_to_utc(jd: float) -> datetime:
             t = _ts.ut1(jd)
             return t.utc_datetime().replace(tzinfo=None) if t.utc_datetime().tzinfo is None \
                 else t.utc_datetime().astimezone(timezone.utc)
-        except Exception:
-            pass
+        except Exception as e:
+            _log_ts_fallback("jd_to_utc", e)
     # 回退
     return datetime.fromtimestamp((jd - _UNIX_EPOCH_JD) * 86400.0, tz=timezone.utc)
 

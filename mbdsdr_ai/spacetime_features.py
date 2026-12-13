@@ -23,10 +23,13 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "TemporalMode", "TimeInterval", "SpatialFeature", "Footprint",
@@ -400,8 +403,9 @@ class TemporalBus:
         if self._last is not None:
             try:
                 cb(self._last)
-            except Exception:
-                pass
+            except Exception as e:
+                # 订阅后立即回放失败：只影响该订阅者，留痕便于定位坏回调
+                logger.debug("时间上下文订阅回放失败（该订阅者跳过）: %s", e)
 
         def unsubscribe() -> None:
             if cb in self._subscribers:
@@ -415,9 +419,9 @@ class TemporalBus:
         for cb in list(self._subscribers):
             try:
                 cb(ctx)
-            except Exception:
+            except Exception as e:
                 # 一个消费者出错不该让广播链断掉，也不该静默吞掉主流程。
-                pass
+                logger.debug("时间上下文广播时单个订阅者失败（继续广播）: %s", e)
         return True
 
     def publish_from_engine(self, engine: Any, *,

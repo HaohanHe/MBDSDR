@@ -337,12 +337,14 @@ class AudioPlayer:
         if s is not None:
             try:
                 s.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # 停止失败仍要继续 close，避免句柄泄漏
+                logger.debug("音频流 stop 失败（继续 close）: %s", e)
             try:
                 s.close()
-            except Exception:
-                pass
+            except Exception as e:
+                # 关闭失败只能放弃句柄；流已置 None，不会再用
+                logger.debug("音频流 close 失败（放弃句柄）: %s", e)
 
     def set_gain(self, gain: float) -> None:
         """设置播放增益（0.0-5.0），越界会被 clip 到合法范围。"""
