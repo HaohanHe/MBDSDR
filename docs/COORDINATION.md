@@ -4124,7 +4124,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/hw_acceptance/ring5_satellite_passes.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
 | `scripts/hw_acceptance/ring6_sky_mode.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
 | `scripts/hw_acceptance/ring7_tx_gate.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/swallow_whitelist.json` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
 | `docs/code-guards-baseline.json` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
