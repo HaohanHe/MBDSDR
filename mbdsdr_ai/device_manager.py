@@ -444,8 +444,9 @@ class OpenDevice:
                                                  channels=channels)
                 try:
                     self._audio_player.start()
-                except Exception:
-                    pass  # 无声卡时降级为只缓冲，不崩
+                except Exception as e:
+                    # 无声卡时降级为只缓冲，不崩；但要留下「为什么没声」。
+                    logger.debug("声卡启动失败（降级为只缓冲）: %s", e)
             except Exception:
                 self._audio_player = None
         return self.ensure_audio_worker(mode)
@@ -550,8 +551,12 @@ class OpenDevice:
             if self._audio_player is not None:
                 try:
                     self._audio_player.write(audio)
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 每块音频都会走这里：同一故障只记一次，避免 debug 刷屏。
+                    if not getattr(self, "_audio_write_logged", False):
+                        self._audio_write_logged = True
+                        logger.debug(
+                            "声卡写入失败（后续同类只计数不刷屏，降级为只缓冲）: %s", e)
             with self._audio_lock:
                 self._audio_out_q.append(audio)
                 total = sum(b.shape[0] if hasattr(b, "shape") else len(b)
@@ -618,8 +623,8 @@ class OpenDevice:
         if self._audio_player is not None:
             try:
                 self._audio_player.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("声卡停止失败（句柄丢弃）: %s", e)
         self._audio_player = None
 
     # -- 关闭 ---------------------------------------------------------------
@@ -629,12 +634,12 @@ class OpenDevice:
         self._closed = True
         try:
             self.stop_audio()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("close 时停止音频失败（继续关闭其余资源）: %s", e)
         try:
             self._reader.close()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("close 时关闭读线程句柄失败: %s", e)
         if not self._backend_closed:
             try:
                 self._backend.close()
@@ -781,8 +786,9 @@ class DeviceManager:
                         srs = dev.listSampleRates(0)
                         if srs:
                             sample_rates = tuple(float(x) for x in srs)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("SoapySDR 采样率列表读取失败（%s）: %s",
+                                     display_name, e)
                     try:
                         # 只查第一个增益范围
                         granges = dev.getGainRange(0)
@@ -793,8 +799,9 @@ class DeviceManager:
                                 gains = tuple(
                                     round(lo + (hi - lo) * k / 4.0, 2) for k in range(5)
                                 )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("SoapySDR 增益范围探测失败（%s）: %s",
+                                     display_name, e)
                     dev.close()
                 except Exception as e:
                     logger.debug("SoapySDR 打开 probe 失败 %s: %s", display_name, e)
@@ -1044,8 +1051,12 @@ class DeviceManager:
                         backend.setupStream(
                             SoapySDR.DIRECTION_RX, "CF32", []
                         )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 流没配起来 = 后续 read_samples 必然失败；返回前必须让人
+                        # 看得见，不能把「配置失败」伪装成「已打开」。
+                        logger.warning(
+                            "SoapySDR 设备 %s 的 Rx 流配置失败（后续读取会失败）: %s",
+                            info.serial or info.name, e)
                     return OpenDevice(info, backend)
         except Exception as e:
             raise DeviceNotFoundError(f"SoapySDR 打开失败: {e}") from e

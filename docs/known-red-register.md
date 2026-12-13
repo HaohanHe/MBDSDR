@@ -278,6 +278,12 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   会话事件写入、钩子分发、子代理冒泡、忙拒绝计数、流式回调、模型流关闭、
   请求指标登记）：`silent=1832` / `defects=1830`，`agent.py` 64→52，
   该文件 ERROR 级 10→0（剩下 52 处全是 WARN 级「降级有返回值」）。
+  批次 F 再把 `mbdsdr_ai/core/controller.py`（5 处）、`mbdsdr_ai/device_manager.py`
+  （8 处）、`mbdsdr_ai/subagents.py`（5 处）的「收尾/观测失败」留痕：
+  `silent=1814` / `defects=1812`，三文件 ERROR 级合计 18→0。其中
+  `device_manager` 的 SoapySDR `setupStream` 失败改为 **warning**（流没配起来
+  后续读取必然失败，不能只当噪音）；`_audio_loop` 的声卡写入按「同一故障只记
+  一次」处理（每块音频都会走，避免刷屏）。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

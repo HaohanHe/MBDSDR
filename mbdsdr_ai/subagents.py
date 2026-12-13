@@ -25,6 +25,7 @@ Subagents：子代理框架，让主 Agent 可以创建专门的子 Agent 处理
 
 import contextvars
 import json
+import logging
 import os
 import time
 
@@ -36,6 +37,8 @@ from enum import Enum
 
 from .context_manager import estimate_message_tokens
 from .session_log import SESSION_DIR, SessionLog
+
+logger = logging.getLogger(__name__)
 
 # 子 agent 递归深度上限（默认 2：主 agent → 子 agent → 孙 agent）。
 # 显式白名单也不能绕过：达到上限后 subagent_* 工具从视图移除且调用本地拒绝。
@@ -318,15 +321,16 @@ class Subagent:
         if self.session_log is not None:
             try:
                 self.session_log.emit(event_type, **enriched)
-            except Exception:
-                pass
+            except Exception as e:
+                # 子代理日志写失败不能影响任务本身，但要留痕（事件算丢）。
+                logger.debug("子代理会话事件写入失败（%s）: %s", event_type, e)
         if self.on_event is not None:
             bubbled = dict(enriched)
             bubbled.pop("subagent_id", None)
             try:
                 self.on_event(self.subagent_id, event_type, bubbled)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("子代理事件冒泡失败（%s）: %s", event_type, e)
 
     def can_use_tool(self, tool_name: str) -> bool:
         """检查子代理是否可以使用指定工具（语义：allowed_tools=None 即全部）。
@@ -457,8 +461,8 @@ class Subagent:
         if task.callback:
             try:
                 task.callback(result)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("子任务回调失败（任务结果仍返回）: %s", e)
 
         _SUBAGENT_DEPTH.reset(depth_token)
         return result
@@ -493,8 +497,8 @@ class Subagent:
         if task.callback:
             try:
                 task.callback(result)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("深度拒绝回调失败（拒绝结果已定）: %s", e)
         return result
 
     # ── LLM 循环内部实现 ────────────────────────────────
@@ -653,8 +657,10 @@ class Subagent:
                         content, visible)
                     if parsed:
                         tool_calls = parsed
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 弱模型正文兜底解析失败 = 本轮按「无工具调用」处理（含最终
+                    # 结论语义），必须留痕，否则分不清「模型没调工具」与「解析炸了」。
+                    logger.debug("正文工具调用解析失败（按无工具调用处理）: %s", e)
 
             if not tool_calls:
                 # 无工具调用 = 最终结论（assistant 消息入上下文，独立对话保持完整）

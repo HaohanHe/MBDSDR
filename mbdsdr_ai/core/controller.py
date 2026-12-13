@@ -907,8 +907,9 @@ class SDRController:
             if connection_generation != self._connection_generation:
                 try:
                     self._close_backend_tracked(opened, "迟到 SDR 句柄关闭失败")
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 迟到句柄已由 tracked 入口保留；关闭再失败只留痕，不覆盖主流程结果。
+                    logger.debug("迟到 SDR 句柄关闭失败（已由 tracked 入口保留）: %s", e)
                 return False
         # 0 dB 是「未指定」：按调谐器离散表取中档（FC0012 → 7.1 dB），
         # 避免默认 -4 dB 把噪声底抬高十几 dB。
@@ -941,9 +942,9 @@ class SDRController:
         if failures:
             try:
                 self._close_backend_tracked(opened, "回滚关闭设备失败")
-            except Exception:
+            except Exception as e:
                 # 已由 tracked 入口保留唯一句柄，后续 connect 前重试。
-                pass
+                logger.debug("参数未生效后的回滚关闭失败（句柄留待重试）: %s", e)
             raise SDRUserError(
                 "设备已打开但初始参数未能生效：" + "；".join(failures),
                 suggestion=(
@@ -957,8 +958,8 @@ class SDRController:
                 # 不能重新安装为当前 backend，也不能触发自动重连。
                 try:
                     self._close_backend_tracked(opened, "迟到 SDR 句柄关闭失败")
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("迟到 SDR 句柄关闭失败（安装前代次已变）: %s", e)
                 return False
             self._backend = opened
             self._device_name = target.name
@@ -2382,8 +2383,9 @@ class SDRController:
                     st = get_clock_guard().status()
                     out["clock"] = st
                     out["clock_warning"] = st.get("warning", "")
-            except Exception:  # pragma: no cover
-                pass
+            except Exception as e:  # pragma: no cover
+                # 时钟守卫自身失败不影响过境计划本身；留痕后照常返回。
+                logger.debug("时钟守卫观测失败（过境计划不含 clock 段）: %s", e)
             return out
         except Exception as e:
             return {"error": "not_available", "technical_detail": str(e)}
@@ -2828,8 +2830,8 @@ class SDRController:
                 stop_event = make_event("record_stop", {"samples": int(n)})
                 stop_event["samples"] = int(n)
                 timeline.append(stop_event)
-            except Exception:  # noqa: BLE001 - 时间轴是附带信息
-                pass
+            except Exception as e:  # noqa: BLE001 - 时间轴是附带信息
+                logger.debug("录制时间轴补事件失败（不影响录音结果）: %s", e)
         result: Dict[str, Any] = {
             "recording": False, "samples": int(n), "meta_path": meta}
         if recording_error:
