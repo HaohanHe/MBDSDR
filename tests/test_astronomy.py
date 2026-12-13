@@ -270,6 +270,32 @@ class TestStarsAndSatMeta(unittest.TestCase):
         self.assertGreater(extinction_delta_mag(5.0),
                            extinction_delta_mag(10.0))
 
+    def test_extinction_uses_sec_z_not_kasten_young(self):
+        """S4 口径钉扎：渲染链消光是 k/sin(alt)（等厚大气 sec z），不是 KY。
+
+        2026-12-13 定口径（此前记「待定」）：
+        - 物理 airmass 用 Kasten-Young（`atmosphere.kasten_young_airmass`，唯一
+          公式源，指向/观测辅助链在用）；
+        - 渲染链**保持** sec z：它是每帧每星的绘制热路径，低仰角另有 0.5° 夹取
+          与 3.5 等上限主导可见性；换成 KY 会改动本文件
+          `test_extinction_delta_mag_law` 钉住的「30° = 2k」定律。
+        这条断言把「两处公式不同」变成可执行事实：将来谁想统一，必须先改本用例
+        并在 docs 里说明口径变更，而不是悄悄改一处。
+        """
+        from mbdsdr_ai.atmosphere import kasten_young_airmass
+        from mbdsdr_ai.skyengine.stars import extinction_delta_mag, EXTINCTION_K
+
+        for alt in (5.0, 10.0, 30.0):
+            sec_z = EXTINCTION_K / math.sin(math.radians(alt))
+            self.assertAlmostEqual(
+                extinction_delta_mag(alt, EXTINCTION_K), sec_z, places=9)
+            self.assertNotAlmostEqual(
+                extinction_delta_mag(alt, EXTINCTION_K),
+                EXTINCTION_K * kasten_young_airmass(alt), places=3)
+        # 方向明确：低仰角 KY 的 m 比 sec z 小（5° 约 −23%），不是噪声
+        self.assertLess(EXTINCTION_K * kasten_young_airmass(5.0),
+                        extinction_delta_mag(5.0, EXTINCTION_K))
+
     def test_extinction_delta_mag_clamped(self):
         # 奇异防护：alt<=0 不炸、Δm 上限 3.5。
         from mbdsdr_ai.skyengine.stars import (
