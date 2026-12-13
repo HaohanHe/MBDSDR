@@ -1094,6 +1094,8 @@ python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_inde
 
 > 口径：本附录只登记，不代表缺陷已被处理；`stalled` / `last_read_reason` 目前只覆盖 RTLSDR 环缓冲与兜底同步读。Pluto / bladeRF 的读停顿在修好前仍可能把调用方线程拖住，任何「已全部有界」的表述都属越界宣称。
 
+| L68 | **SoapySDR `setupStream` 失败不 fail-closed：`open()` 仍返回句柄，失败在后续读取才暴露** | `mbdsdr_ai/device_manager.py::DeviceManager._open_soapysdr`（`backend.setupStream(SoapySDR.DIRECTION_RX, "CF32", [])`，失败只记 `logger.warning`）；`OpenDevice` 无「流未配置」字段，`DeviceInfo.capability_status` 也未标 | **未验证（本机无 Soapy 硬件）**。已知口径：这是「打开成功、读取必失败」的延迟暴露形态，不是假数据；改成抛 `DeviceNotFoundError` 会改动 `open()` 的返回契约（调用方按「拿到句柄=可读」写），需先定产品语义（是拒绝打开，还是在句柄上带 `stream_ready=false` 让上层决定）。在定口径前不改。 |
+
 
 
 
