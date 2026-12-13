@@ -439,6 +439,21 @@ python -m pytest tests/test_swallow_guard.py -q -rf
     共 60 passed 覆盖，提交后再整跑一次复核）。
   - 结论：除「计数基准过期」这条维护性红外，**0 产品失败**；K06 棘轮仍是
     唯一 xfailed。
+- **2026-12-13 五次整组全量**（批次 P/Q/R 与一次 §7.7 重定位之后，HEAD
+  `e3699ea2`）：
+  - 根套件组 0：`5307 passed / 5 skipped`（34:21）
+  - 根套件组 1：`8302 passed / 8 skipped / 1 xfailed / **1 failed**`（59:36）。
+    唯一失败 `tests/test_doc_prose_refs.py::
+    test_living_docs_prose_refs_point_at_content`：
+    `docs/limitations-register.md:117` 的 prose 引用
+    `mbdsdr_ai/rtklib_adapter.py:562-566` 起点落到空行——批次 P 在
+    `parse_nav` 补留痕后该块整体下移到 567-573。修法：只改这一处行号
+    （567-573），复跑 3 passed。
+    **这条红正好证明「四元组闸门绿 ≠ 文档引用全绿」**：prose 引用不带
+    基准 hash，`verify_claims` 不查它，只有这道 prose 门能咬到。
+  - `mbdsdr_ai/tests`：`3306 passed / 14 skipped`（5:26）。
+  - 结论：0 产品失败；K06 棘轮仍是唯一 xfailed；新增的这 1 红是文档引用
+    漂移，当轮修掉。
 - **2026-12-13 三次整组全量**（批次 H + 死导入守卫 + S4 定口径之后）：
   - 根套件组 0：`5307 passed / 5 skipped`（21:44，跑在 `1074599e`；此后只追加了
     一条测试与文档，源码未变）
