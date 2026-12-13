@@ -3974,6 +3974,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 另一半定口径：物理 airmass 用 KY、渲染链保持 sec z；差异由 test_astronomy 新用例钉住） | 2026-12-13 14:52 | 本笔 |
 | `tests/test_astronomy.py` | 证据线/248c3a42（新增 sec z 与 KY 分口径钉扎（逐点等值 + 三点不等 + 方向）） | 2026-12-13 14:52 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（补 f175ce6b 第三次全量（组 0/1 + 内核包）读数与耗时归因） | 2026-12-13 16:25 | 本笔 |
+| `mbdsdr_ai/{sdr_backend.py,gnss_monitor.py,runtime_sources.py}` | 证据线/248c3a42（K06 批次 I：SDR 枚举/rtl_tcp/增益/AGC/PPM/Soapy 范围与 GNSS fix 发布、RMC 两级解析的 ERROR 级静默清零（只留痕不改语义）） | 2026-12-13 16:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

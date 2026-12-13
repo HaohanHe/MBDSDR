@@ -20,11 +20,14 @@ GNSS 频带：
 - BDS B3: 1268.520 MHz
 """
 
+import logging
 import numpy as np
 from typing import Dict, Any, List, Optional, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
+
+logger = logging.getLogger(__name__)
 
 
 class InterferenceType(Enum):
@@ -419,8 +422,10 @@ def _publish_runtime_fix(fix: Dict[str, Any]) -> None:
         except ImportError:  # 包外直接运行时降级
             from runtime_sources import get_runtime_sources  # type: ignore
         get_runtime_sources().record_fix(fix)
-    except Exception:
-        pass
+    except Exception as e:
+        # 发布失败不影响 get_position() 的返回值（本函数就该吞），但必须留痕：
+        # 否则「GNSS 有 fix 而运行时源没更新」会永远查不到原因。
+        logger.debug("GNSS fix 发布到运行时源失败（本次不更新）: %s", e)
 
 
 class RealGNSSMonitor:

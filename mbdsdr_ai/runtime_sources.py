@@ -318,15 +318,16 @@ def _rmc_datetime(rmc: str) -> Optional[datetime]:
         dt = nmea_log_to_utc_datetime([rmc])
         if dt is not None:
             return _coerce_datetime(dt)
-    except Exception:
-        pass
+    except Exception as e:
+        # 第一解析器失败不是错误（下面还有第二解析器），但两条都失败时要能查因。
+        logger.debug("RMC 时间第一解析器失败（改用 parse_gnss_rmc）: %s", e)
     try:
         from .new_spacetime import parse_gnss_rmc
         info = parse_gnss_rmc(rmc)
         if info and info.get("valid"):
             return _coerce_datetime(info.get("utc_time"))
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("RMC 时间第二解析器失败（本帧时间不可锚定）: %s", e)
     return None
 
 

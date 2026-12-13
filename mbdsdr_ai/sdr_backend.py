@@ -2296,8 +2296,9 @@ class RTLSDRBackend(SDRBackend):
         try:
             from .windows_setup import setup_rtlsdr_windows
             setup_rtlsdr_windows(import_test=False)
-        except Exception:
-            pass
+        except Exception as e:
+            # DLL 目录注册失败不影响下面的 ctypes.CDLL 兜底，但要留痕。
+            logger.debug("Windows DLL 目录注册失败（继续按 PATH 兜底）: %s", e)
 
         lib = None
         for name in ("rtlsdr.dll", "librtlsdr.dll"):
@@ -2325,8 +2326,9 @@ class RTLSDRBackend(SDRBackend):
             lib.rtlsdr_get_device_usb_strings.argtypes = [
                 ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
             lib.rtlsdr_get_device_usb_strings.restype = ctypes.c_int
-        except Exception:
-            pass
+        except Exception as e:
+            # 型号/序列号签名设置失败 → 后面读到的字符串可能不可靠，留痕。
+            logger.debug("回退枚举：设置 USB 字符串签名失败: %s", e)
 
         out = []
         for i in range(count):
@@ -2441,8 +2443,9 @@ class RTLSDRBackend(SDRBackend):
         if adapter is None:
             try:
                 proc.terminate()
-            except Exception:
-                pass
+            except Exception as e:
+                # 子进程可能已自行退出；回收失败只留痕（避免僵尸靠 disconnect 兜底）。
+                logger.debug("rtl_tcp 子进程终止失败: %s", e)
             logger.warning("rtl_tcp 兜底连接失败（%s），已回收子进程", last_err)
             return False
         self._sdr = adapter
@@ -2765,8 +2768,10 @@ class RTLSDRBackend(SDRBackend):
                     if k in extra:
                         out[k] = extra[k]
                 out["observer"] = "rtl_tcp"
-            except Exception:
-                pass
+            except Exception as e:
+                # health_fn 是每帧/每次状态轮询都会调的高频路径：同一故障只记一次。
+                _log_once("rtlsdr_rtl_tcp_health_fn",
+                          "rtl_tcp 健康观测失败（本次状态缺 observer 扩展字段）", e)
         return out
 
     def disconnect(self):
@@ -3056,11 +3061,12 @@ class RTLSDRBackend(SDRBackend):
                     target = snapped
             try:
                 self._sdr.set_manual_gain_mode(1)  # 1 = manual tuner gain
-            except Exception:
+            except Exception as e:
                 try:
                     self._sdr.gain_mode = 1
-                except Exception:
-                    pass
+                except Exception as e2:
+                    # 两条路都失败：增益模式可能仍是自动，回读会与预期不符，留痕。
+                    logger.debug("设置手动增益模式失败（两条路都不支持）: %s / %s", e, e2)
             self._sdr.gain = float(target)
             # 回读确认：pyrtlsdr 的 ``gain`` getter 调 rtlsdr_get_tuner_gain，
             # 拿到的是 librtlsdr 实际写入的离散档——setter 先按 gain_values
@@ -3165,11 +3171,11 @@ class RTLSDRBackend(SDRBackend):
             try:
                 try:
                     self._sdr.set_manual_gain_mode(0 if enabled else 1)
-                except Exception:
+                except Exception as e:
                     try:
                         self._sdr.gain_mode = 0 if enabled else 1
-                    except Exception:
-                        pass
+                    except Exception as e2:
+                        logger.debug("AGC 前置增益模式设置失败（两条路）: %s / %s", e, e2)
                 self._sdr.set_agc_mode(bool(enabled))
             except Exception:
                 try:
@@ -3210,8 +3216,9 @@ class RTLSDRBackend(SDRBackend):
                 # 返回值（含 -2 "already set"）仅记录、不抛错、不 close。
                 librtlsdr.rtlsdr_set_freq_correction(dev_p, applied)
                 return True
-        except Exception:
-            pass
+        except Exception as e:
+            # ctypes 路不通（无 dev_p 或签名不符）→ 走属性赋值；留痕区分两条路。
+            logger.debug("PPM 低层 ctypes 下发失败（改走属性赋值）: %s", e)
         # 路径 B：无 ctypes 句柄（FakeRtlSdr / RtlSdrAio 无 dev_p）——走属性赋值。
         try:
             self._sdr.freq_correction = applied
@@ -3974,8 +3981,9 @@ class SoapySDRBackend(SDRBackend):
                 lo = min(float(r.minimum()) for r in rl)
                 hi = max(float(r.maximum()) for r in rl)
                 return (lo, hi)
-        except Exception:
-            pass
+        except Exception as e:
+            # 形态不认识就回落 default（调用方口径），但留痕便于补形态分支。
+            logger.debug("Soapy 范围解析失败（回落默认值）: %s", e)
         return default
 
     @staticmethod
@@ -6545,8 +6553,9 @@ class SDRBackendManager:
                         f"已取消切换到 IQ 文件 {path} {detail}".rstrip())
                     try:
                         be.disconnect()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 旧源释放失败已写进 last_conflict；断开失败的细节再留一条痕。
+                        logger.debug("切换 IQ 文件时旧源断开失败: %s", e)
                     return None
                 self.active_backend = None
             # 硬件占用由 old.disconnect() 自己归还（IQ 文件不是硬件，不登记）。

@@ -310,6 +310,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   能导入却没有该名字即红（环境缺依赖的条目跳过并计数，不算绿）。
   反证做过一次：临时加一行 `from .orbit import _network_disabled` 立刻红在
   `文件:行 + 名字`，删掉回绿。
+  批次 I 收口 SDR/GNSS 链路的 ERROR 级静默：`sdr_backend.py` 9 处
+  （Windows DLL 目录、USB 字符串签名、rtl_tcp 子进程终止、rtl_tcp 健康观测、
+  手动增益模式两条路、AGC 前模式两条路、PPM ctypes 下发、Soapy 范围解析、
+  切换 IQ 文件时旧源断开）、`gnss_monitor.py` 1 处（fix 发布到运行时源失败）、
+  `runtime_sources.py` 2 处（RMC 时间两级解析器）全部改为留痕
+  （rtl_tcp 健康观测每帧都走，用 `_log_once`）：`silent=1753` / `defects=1751`，
+  三文件 **ERROR 级 12→0**（`sdr_backend` 49→38 / `gnss_monitor` 9→8 /
+  `runtime_sources` 12→10，余下全是 WARN 级「降级有返回值」）。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
