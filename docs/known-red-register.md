@@ -502,6 +502,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `device_alive` 抛错按掉线、`is_underrun` 抛错按欠载，宁可停发也不续发；
   参数下发/写波/暂停接收三处是「拒绝发射」的真实失败，原因码与文案已经
   给到调用方，日志补 `debug` 记原始异常。
+  批次 AC 收口同步积木与天气/观测计划 12 处：`silent=1429` / `defects=1427`。
+  `sync_tools.py` 6 处（FLL 锁频、符号同步、GMSK 调制/解调、频率轨迹、
+  Costas 载波恢复，全部返回 `_err(e)`）；`sky_weather.py` 6 处（注入天气源、
+  open-meteo 请求、晨昏时刻退固定窗口、天体趋势、可见天体清单、过境降级）。
+  口径：晨昏时刻算不出时退回 20:00–06:00 固定窗口并标 `twilight_mode=
+  fallback`，天体/过境失败写进 `notes`/`degraded` 让调用方看见缺项；日志只
+  补 `debug` 记原始异常，不把「本地天气源不可用」升级成全局故障。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
