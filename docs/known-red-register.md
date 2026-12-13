@@ -414,6 +414,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   这一批只用脚本做「纯插入」，不改任何既有语句：AST 保证插入点落在 handler
   body 第一句之前，插完 `py_compile` 通过、8 个 agent 测试文件 94 passed。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
+  批次 S 收口 `sdr_backend.py` 38 处「能力探测与降级」：`silent=1556` /
+  `defects=1554`。覆盖 RTL-SDR 的发射就绪检查、多普勒读数、音频回退、频谱
+  单帧、回退枚举的序列号/调谐器型号、pyrtlsdr 导入失败拉起 rtl_tcp、增益表
+  载入、环形读链路丢失、rtl_tcp 回收 poll、频率范围协商、调谐回读不可用、
+  AGC 两路、PPM 属性赋值、直采两路、偏置供电、AISDR Mini WebSocket；
+  SoapySDR 的范围读取/枚举条目转换/天线列表/带宽选择；USRP 的频率、采样率、
+  增益、收样本；PlutoSDR 的 USB 枚举逐个、网络探测、URI 回落、`rf_bandwidth`；
+  以及管理器侧的枚举别名、设备清单文案与 VFO 增删查。
+  分级口径与前几批一致：逐设备/逐候选/逐块的回退一律 `debug`（回退枚举会对
+  每台设备试 USB 字符串与调谐器型号，USB 枚举会连试三个地址，写 `warning`
+  会刷屏）；`_ring_read` 那处已有 `_mark_link_lost` 记账，补一条 `debug`
+  把原始异常留在日志里，避免只看到「已断开」却查不到原因。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
