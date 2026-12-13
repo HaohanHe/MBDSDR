@@ -535,6 +535,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `time_source=system_fallback`、工具选择「宁可超预算也不静默失去工具」、
   观测层的 `broken`/`available=False`、斜杠命令的「暂无」文案。日志一律
   `debug` 补原始异常，不把一次可降级的读取失败升级成 warning。
+  批次 AG 收口卫星接收计划与硬件抽象层 11 处：`silent=1383` /
+  `defects=1382`。`sat_reception.py` 6 处（时间引擎读数失败→显式
+  `time_basis_unavailable` blocker 且**不退回墙钟**、本地 TLE 缓存读取失败、
+  内置 TLE 快照导入失败、过境预测失败→`reason` 带异常类型、档案查询失败→
+  `archive_unavailable` blocker、星历档案读取失败→`needs_tle` 保持
+  `unknown`）；`hal.py` 5 处（Soapy `getHardwareKey` 失败→设备名报「未知」、
+  VISA 单台资源跳过、SCPI 查询失败→返回「查询失败: …」、Soapy 与 VISA
+  两处枚举失败→清单里如实写「…错误」条目）。
+  口径：这一批**没有一处把失败藏起来**——计划用 blocker 明确拒绝执行，
+  设备清单用错误条目明示不可用，SCPI 查询把异常正文交给调用方；日志只补
+  `debug`。特别地，时基不可用时计划**不退回墙钟**（宁可不出计划，也不给
+  假过境窗）。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -18,6 +19,8 @@ from .sat_passes import (PASS_WINDOW_MAX_HOURS, PASS_WINDOW_MIN_HOURS,
                          GroundStation, predict_passes)
 from .station import (resolve_station, station_from_config, station_from_user,
                       trust_for_calculation)
+
+logger = logging.getLogger(__name__)
 
 
 def _blocker(code: str, message: str) -> Dict[str, str]:
@@ -49,6 +52,8 @@ def _start_unix(explicit: Optional[float]) -> Tuple[Optional[float], str, List[D
     try:
         return float(get_time_engine().now_unix()), "time_engine", []
     except Exception as exc:  # noqa: BLE001 - 时基故障必须显式 blocker
+        # 已如实上抛 time_basis_unavailable blocker，日志补原始异常
+        logger.debug("时间引擎读数失败，计划标记时基不可用: %s", exc)
         return None, "unavailable", [_blocker(
             "time_basis_unavailable",
             f"时间基准不可用（{type(exc).__name__}: {exc}）；不退回墙钟")]
@@ -72,7 +77,9 @@ def _tle(norad: Optional[int], labels: List[str], line1: Optional[str],
                      "计划不会联网猜取")]
     try:
         rec = orbit.fetch_tle_record(int(norad), allow_network=False)
-    except Exception:
+    except Exception as e:
+        # 本地 TLE 缓存读取失败 → 继续走内置快照/显式阻断路径
+        logger.debug("读取 NORAD %s 的本地 TLE 缓存失败: %s", norad, e)
         rec = None
     if rec and rec.get("line1") and rec.get("line2"):
         return ((str(rec["line1"]), str(rec["line2"])),
@@ -86,8 +93,9 @@ def _tle(norad: Optional[int], labels: List[str], line1: Optional[str],
                 return ((l1, l2), {"source": sat_tracker.BUILTIN_TLE_ORIGIN_KIND,
                                    "status": "external_snapshot",
                                    "network_used": False}, [])
-    except Exception:
-        pass
+    except Exception as e:
+        # 内置快照导入失败：继续走到「没有可用本地 TLE」的显式阻断
+        logger.debug("导入内置 TLE 快照失败，跳过该来源: %s", e)
     return None, {"source": "none", "status": "unavailable", "network_used": False}, [
         _blocker("tle_unavailable",
                  f"NORAD {norad} 没有可用本地 TLE；请先刷新/导入真实 TLE，计划不会联网猜取")]
@@ -239,6 +247,8 @@ def _pass(tle_lines: Optional[Tuple[str, str]], fix: Any, trusted: bool,
         passes = predict_passes(tle_lines, gs, start_unix=start_unix,
                                 hours=hours, min_alt=min_alt)
     except Exception as exc:  # noqa: BLE001 - 计划必须显式失败
+        # 失败原因已写进 reason（调用方可见），日志补原始异常
+        logger.debug("过境预测失败，计划标记不可用: %s", exc)
         return {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"}, []
     if not passes:
         return {"status": "none_in_window", "reason": "窗口内没有达到门限的过境"}, []
@@ -322,6 +332,8 @@ def build_reception_plan(satellite_name: str, *, observer_lat: Optional[float] =
     try:
         found = sat_links.find_tuning_options(satellite_name)
     except Exception as exc:  # noqa: BLE001
+        # 档案查询失败已转成 archive_unavailable blocker
+        logger.debug("逐星接收档案查询失败: %s", exc)
         found = None
         blockers.append(_blocker("archive_unavailable", f"{type(exc).__name__}: {exc}"))
     if not found:
@@ -349,8 +361,9 @@ def build_reception_plan(satellite_name: str, *, observer_lat: Optional[float] =
     archive = None
     try:
         archive = sat_links.load_sat_archive(satellite_name)
-    except Exception:
-        pass
+    except Exception as e:
+        # 档案读不到时 needs_tle 保持 unknown（保守按需要 TLE 处理）
+        logger.debug("读取星历档案失败，needs_tle 按 unknown: %s", e)
     needs_tle = (archive or {}).get("orbit", {}).get("needs_tle", "unknown")
     if needs_tle is False:
         tle_lines = None
