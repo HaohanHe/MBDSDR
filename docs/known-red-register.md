@@ -259,13 +259,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
-- **2026-12-13 复核 + 批次 A 销账**（HEAD `270cf3ba` 起，扫描 `--no-fail`）：
+- **2026-12-13 复核 + 批次 A/B 销账**（HEAD `270cf3ba` 起，扫描 `--no-fail`）：
   `silent=1894`、逐条 `defects=1892`、`ratchet_violations=233`。同轮把
   `mbdsdr_ai/sdr_backend.py` 的 11 处断开/切换/回读路径与
   `mbdsdr_ai/runtime_sources.py` 的 3 处时间引擎读取改为 `logger.debug`
   记录（仍吞异常但留痕），扫描读数降到 `silent=1880` / `defects=1878`；
-  `sdr_backend.py` 96→85、`runtime_sources.py` 15→12。总量仍远高于基线，
-  棘轮测试保持 xfail，**不抬基线**。
+  `sdr_backend.py` 96→85、`runtime_sources.py` 15→12。随后批次 B 再把
+  AISDR（云台通道/WS 关闭）、HackRF、Soapy、USRP、Pluto 的 19 处断开/回读
+  改为留痕：`silent=1861` / `defects=1859`，`sdr_backend.py` 85→66。总量
+  仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 
 ---
 

@@ -3435,8 +3435,8 @@ class AISDRMiniBackend(SDRBackend):
                 gc.board.set_send_callable(None)
                 if gc.status.mode.value == "board_pwm":
                     gc.status.connected = False
-        except Exception:
-            pass  # 云台模块缺失不影响 SDR 主功能
+        except Exception as e:  # noqa: BLE001 - 云台模块缺失不影响 SDR 主功能
+            logger.debug("云台板载通道注入失败（不影响 SDR 主功能）：%s", e)
 
     def gimbal_set(self, az: float, el: float) -> Optional[Dict]:
         """驱动板载舵机云台（az 0-180°, el 0-90°, 负值释放）。"""
@@ -3450,8 +3450,8 @@ class AISDRMiniBackend(SDRBackend):
         if self._ws:
             try:
                 self._ws.close()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 关 WebSocket 失败不阻断收尾
+                logger.debug("关闭 AISDR WebSocket 失败（继续收尾）：%s", e)
             self._ws = None
         self._inject_gimbal_channel(available=False)
         super().disconnect()
@@ -3661,15 +3661,15 @@ class HackRFBackend(SDRBackend):
             if f > 0:
                 self.status.frequency_hz = f
                 got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 回读失败不阻断，但留痕
+            logger.debug("HackRF 回读中心频率失败（设备不支持时正常）：%s", e)
         try:
             r = float(self._hackrf.get_sample_rate())
             if r > 0:
                 self.status.sample_rate_hz = r
                 got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("HackRF 回读采样率失败（设备不支持时正常）：%s", e)
         self.status.gain_db = float(self._vga_db)
         return got > 0
 
@@ -4502,22 +4502,22 @@ class SoapySDRBackend(SDRBackend):
             self.status.sample_rate_hz = float(
                 self._sdr.getSampleRate(self._rx, self._chan))
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 设备不支持回读是正常分支，留痕
+            logger.debug("Soapy 回读采样率失败（设备不支持时正常）：%s", e)
         try:
             # 来源: Device.hpp:789 附近 getFrequency(RX, chan)
             self.status.frequency_hz = float(
                 self._sdr.getFrequency(self._rx, self._chan))
             self.status.frequency_source = "readback"
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 回读中心频率失败（设备不支持时正常）：%s", e)
         try:
             self.status.gain_db = float(
                 self._sdr.getGain(self._rx, self._chan))
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 回读增益失败（设备不支持时正常）：%s", e)
         # 用硬件真实范围覆盖构造时的占位范围。三项分开查：任一项失败不
         # 连坐其他项；采样率范围真查到了就把来源登记为 probed，界面才允许
         # 据此生成可见档位（缺省 unknown → 不回退成「按声明」）。
@@ -4525,21 +4525,21 @@ class SoapySDRBackend(SDRBackend):
             fr = self._sdr.getFrequencyRange(self._rx, self._chan)
             self.device.frequency_range = self._range_tuple(
                 fr, self.device.frequency_range)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 范围探测失败按声明值，留痕
+            logger.debug("Soapy 探测频率范围失败（按声明值）：%s", e)
         try:
             sr = self._sdr.getSampleRateRange(self._rx, self._chan)
             sr_rng = self._range_tuple_strict(sr)
             if sr_rng is not None:
                 self.device.sample_rate_range = sr_rng
                 self.device.capability_status["sample_rate_range"] = "probed"
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 探测采样率范围失败（按声明值）：%s", e)
         try:
             gr = self._sdr.getGainRange(self._rx, self._chan)
             self.device.max_gain = float(gr.maximum())
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 探测增益范围失败（按声明值）：%s", e)
         return got > 0
 
     def read_samples(self, num_samples: int) -> Optional[np.ndarray]:
@@ -4690,16 +4690,17 @@ class USRPBackend(SDRBackend):
                     continue
                 setattr(self.status, field, v)
                 got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 设备不支持回读是正常分支
+                logger.debug("USRP 回读 %s 失败（设备不支持时正常）：%s",
+                             field, e)
         return got > 0
 
     def disconnect(self):
         if self._rx_stream:
             try:
                 self._rx_stream = None
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 清引用失败不阻断收尾
+                logger.debug("USRP 清理接收流引用失败（继续收尾）：%s", e)
         if self._usrp:
             self._usrp = None
         self._tx_streamer = None
@@ -5285,21 +5286,21 @@ class PlutoSDRBackend(SDRBackend):
         try:
             if self._buffer is not None:
                 self._buffer = None  # iio Buffer GC 释放
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 释放 buffer 失败不阻断收尾
+            logger.debug("Pluto 释放 iio buffer 失败（继续收尾）：%s", e)
         try:
             if self._soapy_stream is not None and self._soapy is not None:
                 self._soapy.deactivateStream(self._soapy_stream)
                 self._soapy.closeStream(self._soapy_stream)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 关流失败不阻断收尾
+            logger.debug("Pluto 关闭接收流失败（继续收尾）：%s", e)
         try:
             tx_stream = getattr(self, "_tx_stream", None)
             if tx_stream is not None and self._soapy is not None:
                 self._soapy.deactivateStream(tx_stream)
                 self._soapy.closeStream(tx_stream)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Pluto 关闭发射流失败（继续收尾）：%s", e)
         self._tx_stream = None
         self._soapy_stream = None
         self._soapy = None
@@ -5438,21 +5439,21 @@ class PlutoSDRBackend(SDRBackend):
                 self.status.sample_rate_hz = float(
                     self._rx_chan.attrs["sampling_frequency"].value)
                 got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 属性缺失是正常分支，留痕
+                logger.debug("Pluto(iio) 回读采样率失败：%s", e)
             try:
                 if self._rx_lo_chan is not None:
                     self.status.frequency_hz = float(
                         self._rx_lo_chan.attrs["frequency"].value)
                     got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 同上
+                logger.debug("Pluto(iio) 回读中心频率失败：%s", e)
             try:
                 self.status.gain_db = float(
                     self._rx_chan.attrs["hardwaregain"].value)
                 got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 同上
+                logger.debug("Pluto(iio) 回读增益失败：%s", e)
             return got > 0
         if self._backend_lib == "soapy" and self._soapy is not None:
             try:
@@ -5460,7 +5461,8 @@ class PlutoSDRBackend(SDRBackend):
                 self.status.frequency_hz = float(self._soapy.getFrequency(self._rx, 0))
                 self.status.gain_db = float(self._soapy.getGain(self._rx, 0))
                 return True
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 回读失败按未回读返回，留痕
+                logger.debug("Pluto(Soapy) 回读失败（按未回读处理）：%s", e)
                 return False
         return False
 
