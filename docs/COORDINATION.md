@@ -3985,6 +3985,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_import_identity_guard.py` | 证据线/248c3a42（批次 L：新增顶层重名定义守卫与反证） | 2026-12-13 17:14 | 本笔 |
 | `tests/test_planetarium_entry_visibility.py` | 证据线/248c3a42（批次 L：同名测试去重（保留更强版本并并入 1440 档）） | 2026-12-13 17:14 | 本笔 |
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 L：K06 读数更新为 1711/1709，并记录重名定义守卫） | 2026-12-13 17:14 | 本笔 |
+| `docs/{hardcoded-parameters.md,sat-illumination.md}` | 证据线/248c3a42（批次 L：sat_passes 行号位移，按 §7.7 重定位两处四元组） | 2026-12-13 17:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
