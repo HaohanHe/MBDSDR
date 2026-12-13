@@ -49,6 +49,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import math
 import re
 import secrets
@@ -68,6 +69,8 @@ from .headset_command import (
 )
 from .serial_gnss import SerialGNSSReader
 from .tle_epoch import parse_tle_epoch
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "ROLES",
@@ -1587,6 +1590,7 @@ class DeviceGateway:
             try:
                 data = self._panorama_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/panorama 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "panorama_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1609,6 +1613,7 @@ class DeviceGateway:
             try:
                 data = self._sky_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/sky 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "sky_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1682,6 +1687,7 @@ class DeviceGateway:
             try:
                 data = self._passes_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/passes 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "passes_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1704,6 +1710,7 @@ class DeviceGateway:
             try:
                 data = self._status_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/status 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "status_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1726,6 +1733,7 @@ class DeviceGateway:
             try:
                 data = self._spectrum_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/spectrum 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "spectrum_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1802,6 +1810,7 @@ class DeviceGateway:
                     try:
                         desktop_busy = bool(self._desktop_sdr_busy())
                     except Exception as exc:  # noqa: BLE001 - 状态未知就不授权
+                        logger.warning("无法确认桌面是否占用 SDR（不授权）: %s", exc)
                         return 503, self._json({
                             "ok": False, "error": "sdr_busy_unknown",
                             "reason": f"无法确认桌面是否占用 SDR：{type(exc).__name__}: {exc}",
@@ -1874,6 +1883,7 @@ class DeviceGateway:
                     try:
                         desktop_busy = bool(self._desktop_sdr_busy())
                     except Exception as exc:  # noqa: BLE001 - 状态未知就不授权
+                        logger.warning("无法确认桌面是否占用 SDR（v1 接口不授权）: %s", exc)
                         return 503, self._json({
                             "ok": False, "error": "sdr_busy_unknown",
                             "reason": f"无法确认桌面是否占用 SDR：{type(exc).__name__}: {exc}",
@@ -1897,7 +1907,8 @@ class DeviceGateway:
             return None
         try:
             host, port = self._rtl_tcp_provider()
-        except Exception:  # noqa: BLE001 - 配置失败按「未配置」处理
+        except Exception as e:  # noqa: BLE001 - 配置失败按「未配置」处理
+            logger.debug("rtl_tcp 地址提供者失败（按未配置处理）: %s", e)
             return None
         host_s = str(host or "").strip()
         try:
@@ -2028,7 +2039,9 @@ def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
         engine.tick()
         jd = float(engine.now_jd())
         time_source = "time_engine"
-    except Exception:
+    except Exception as e:
+        # 时基不可用时按墙钟算（全景仍要能出），但必须留痕：墙钟=未校时口径。
+        logger.debug("时基引擎不可用，全景按墙钟时间计算: %s", e)
         jd = utc_to_jd(datetime.now(timezone.utc))
         time_source = "wall_clock"
     data = build_panorama(
@@ -2122,7 +2135,8 @@ def _resolve_site_source(source: Union[str, Callable[[], str]]) -> str:
     if callable(source):
         try:
             return _normalize_site_source_kind(source())
-        except Exception:  # noqa: BLE001 - 来源读取失败必须可见但不得冒充
+        except Exception as e:  # noqa: BLE001 - 来源读取失败必须可见但不得冒充
+            logger.debug("站址来源读取失败（按 none 上报）: %s", e)
             return "none"
     return _normalize_site_source_kind(source)
 
@@ -2351,7 +2365,10 @@ def _compute_passes_payload(
                 item["tle_lines"], station, item["pass"],
                 max_step_deg=PASS_TRACK_MAX_STEP_DEG,
                 freq_hz=row.get("downlink_hz"), max_points=max_track_points)
-        except Exception:
+        except Exception as e:
+            # 单条过境取不到轨迹就留空数组（其余过境照常返回），但留痕区分
+            # 「没有轨迹」与「轨迹算炸了」。
+            logger.debug("过境轨迹采样失败（该条 track 置空）: %s", e)
             row["track"] = []
         passes.append(row)
     passes.sort(key=lambda item: item["rise_unix"])
@@ -2475,6 +2492,8 @@ def build_desktop_status_provider(
         except Exception as exc:  # noqa: BLE001 - 状态失败要可见
             lat = lon = alt = None
             missing.append(f"station: {type(exc).__name__}: {exc}")
+            # 原因已进 missing（客户端可见）；服务端再留一条便于按时间对齐排障。
+            logger.debug("/status 站址读取失败: %s", exc)
         if lat is None or lon is None:
             if not missing:
                 missing.append("station")

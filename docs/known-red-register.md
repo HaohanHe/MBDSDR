@@ -297,6 +297,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   永远 False**；② 现在都改走 `mbdsdr_ai.net_policy.network_disabled` 公开名，
   并加三条钉扎（假轨道层必须出清单 / 空清单必须带 no_satellite_above_threshold /
   设 `MBDSDR_OFFLINE` 必须带 offline）。
+  批次 H 再把 `mbdsdr_ai/device_gateway.py`（5 个数据提供者 500、2 处无法确认
+  桌面占用 SDR 的 503、rtl_tcp 地址提供者失败、时基退墙钟、站址来源读失败、
+  过境轨迹采样失败、/status 站址读失败）与 `mbdsdr_ai/sky_resolver.py`
+  （时基退墙钟、中文星名索引、深空目录、HIP 定位、卫星状态、可见卫星失败、
+  8 条 `notes.append` 降级链）留痕：`silent=1766` / `defects=1764`。
+  网关的 500 用 `logger.warning`（权威端返回 5xx 必须能在服务端日志里对上），
+  其余用 `logger.debug`。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

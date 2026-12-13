@@ -102,7 +102,9 @@ def now_unix(when_unix: Optional[float] = None) -> float:
     try:
         from .new_spacetime import get_time_engine
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001 - 引擎不可用时退墙钟
+    except Exception as e:  # noqa: BLE001 - 引擎不可用时退墙钟
+        # 墙钟 = 未校时口径：能出数但必须留痕，否则「模拟时刻」静默失效。
+        logger.debug("时基引擎不可用，now_unix 退墙钟: %s", e)
         return time.time()
 
 
@@ -159,6 +161,7 @@ def _get_zh_names() -> Dict[str, Any]:
         _ZH_NAME_CACHE.update(index=idx, by_hyg=idx.by_hyg_id, by_hip=idx.by_hip,
                               by_name=by_name, error="")
     except Exception as e:  # noqa: BLE001 - 中文名只是增强，不是硬依赖
+        logger.debug("中文星名索引不可用（按无中文名继续）: %s", e)
         _ZH_NAME_CACHE.update(index=None, by_hyg=None, by_hip=None,
                               by_name=None, error=f"中文星名不可用: {e}")
     return _ZH_NAME_CACHE
@@ -250,7 +253,8 @@ def _dso_records():
     try:
         from .astronomy.dso import load_dso_catalog
         return load_dso_catalog()
-    except Exception:  # noqa: BLE001 - DSO 缺失不阻断恒星/行星
+    except Exception as e:  # noqa: BLE001 - DSO 缺失不阻断恒星/行星
+        logger.debug("深空目录不可用（DSO 段留空）: %s", e)
         return None
 
 
@@ -317,7 +321,9 @@ def _find_star(query: str) -> Optional[Dict[str, Any]]:
     idx = None
     try:
         idx = np.nonzero(cat.hip == int(rec.hip))[0]
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        # 星表定位失败 → 下面走「按中文名记录的坐标」分支；留痕便于分辨两种路径。
+        logger.debug("按 HIP 定位星表失败（改用中文名记录坐标）: %s", e)
         idx = None
     if idx is None or len(idx) == 0:
         # 中文名有记录但星表里没有对应 HIP：按记录坐标返回（若可用）
@@ -422,6 +428,7 @@ def resolve_object(name: str, *, latitude_deg: Optional[float] = None,
         try:
             obj = finder()
         except Exception as e:  # noqa: BLE001 - 单个目录失败不影响其它目录
+            logger.debug("可见天体：目录查询失败: %s", e)
             notes.append(f"目录查询失败: {e}")
             obj = None
         if obj:
@@ -464,7 +471,8 @@ def _satellite_state(name: str, lat: Optional[float], lon: Optional[float],
         from .orbit import compute_satellite_state
         st = compute_satellite_state(name, float(lat), float(lon),
                                      float(alt_m), when=float(t))
-    except Exception:  # noqa: BLE001 - TLE/网络不可用时诚实降级
+    except Exception as e:  # noqa: BLE001 - TLE/网络不可用时诚实降级
+        logger.debug("卫星状态不可用（%s，按无坐标返回）: %s", name, e)
         return None
     if st is None:
         return None
@@ -548,6 +556,7 @@ def visible_objects(latitude_deg: float, longitude_deg: float,
                         })
                     counts["stars"] = len(items)
             except Exception as e:  # noqa: BLE001 - 星表损坏时保留其它目录
+                logger.debug("可见天体：恒星批量计算失败: %s", e)
                 notes.append(f"恒星批量计算失败: {e}")
 
     if include_planets:
@@ -562,6 +571,7 @@ def visible_objects(latitude_deg: float, longitude_deg: float,
                     counts["planets"] += 1
                 items.append(rec)
         except Exception as e:  # noqa: BLE001
+            logger.debug("可见天体：行星/月球计算失败: %s", e)
             notes.append(f"行星/月球计算失败: {e}")
 
     if include_dso:
@@ -589,6 +599,7 @@ def visible_objects(latitude_deg: float, longitude_deg: float,
                     counts["dso"] += 1
                     items.append(rec)
             except Exception as e:  # noqa: BLE001
+                logger.debug("可见天体：深空目录计算失败: %s", e)
                 notes.append(f"深空目录计算失败: {e}")
 
     # 太阳/月球即使很亮也照常列出；排序看“是否适合观测”而非纯亮度
@@ -649,6 +660,7 @@ def visible_satellites_now(latitude_deg: float, longitude_deg: float,
                                   satellite_type=str(satellite_type),
                                   when=float(t))
     except Exception as e:  # noqa: BLE001
+        logger.debug("可见卫星计算失败（返回空清单 + 原因）: %s", e)
         return {"time_unix": t, "satellites": [], "count": 0,
                 "degraded": [{"reason": "satellite_unavailable",
                               "detail": str(e)}]}
@@ -715,6 +727,7 @@ def resolve_pointing(az_deg: float, alt_deg: float,
                     m["alt_deg"] = round(float(alt_deg), 4)
                     matches.append(m)
         except Exception as e:  # noqa: BLE001
+            logger.debug("指向反查：行星反查失败: %s", e)
             notes.append(f"行星反查失败: {e}")
 
     cat = _get_catalog()
@@ -757,6 +770,7 @@ def resolve_pointing(az_deg: float, alt_deg: float,
                         "alt_deg": round(float(alt_deg), 4),
                     })
         except Exception as e:  # noqa: BLE001
+            logger.debug("指向反查：恒星反查失败: %s", e)
             notes.append(f"恒星反查失败: {e}")
 
     if include_dso:
@@ -781,6 +795,7 @@ def resolve_pointing(az_deg: float, alt_deg: float,
                             "alt_deg": round(float(alt_deg), 4),
                         })
             except Exception as e:  # noqa: BLE001
+                logger.debug("指向反查：深空反查失败: %s", e)
                 notes.append(f"深空反查失败: {e}")
 
     if include_satellites:
@@ -804,6 +819,7 @@ def resolve_pointing(az_deg: float, alt_deg: float,
                         "separation_deg": round(sep, 4),
                     })
         except Exception as e:  # noqa: BLE001 - TLE 不可用时要诚实说明
+            logger.debug("指向反查：卫星反查不可用: %s", e)
             notes.append(f"卫星反查不可用: {e}")
 
     matches.sort(key=lambda m: (float(m.get("separation_deg", 999.0)),
