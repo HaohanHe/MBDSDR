@@ -3973,6 +3973,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_import_identity_guard.py` | 证据线/248c3a42（新增死导入常驻守卫（私有名必须在目标模块存在），带一次反证） | 2026-12-13 14:46 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 另一半定口径：物理 airmass 用 KY、渲染链保持 sec z；差异由 test_astronomy 新用例钉住） | 2026-12-13 14:52 | 本笔 |
 | `tests/test_astronomy.py` | 证据线/248c3a42（新增 sec z 与 KY 分口径钉扎（逐点等值 + 三点不等 + 方向）） | 2026-12-13 14:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（补 f175ce6b 第三次全量（组 0/1 + 内核包）读数与耗时归因） | 2026-12-13 16:25 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

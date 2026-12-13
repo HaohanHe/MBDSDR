@@ -322,6 +322,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   两轮组 0/1 数字相同是因为 `ci_pytest_groups.py` 只收根 `tests/`（新增的钉扎
   落在 `mbdsdr_ai/tests/test_sky_layer.py`，属内核包，另跑口径），不是漏跑。
   唯一 xfailed 仍是 K06 棘轮。
+- **2026-12-13 三次整组全量**（批次 H + 死导入守卫 + S4 定口径之后）：
+  - 根套件组 0：`5307 passed / 5 skipped`（21:44，跑在 `1074599e`；此后只追加了
+    一条测试与文档，源码未变）
+  - 根套件组 1：`8302 passed / 8 skipped / 1 xfailed`（58:29，HEAD `f175ce6b`，
+    已含新增的 `test_private_import_targets_exist` 与
+    `test_extinction_uses_sec_z_not_kasten_young`，比上一轮 +2）
+  - `mbdsdr_ai/tests`：`3306 passed / 14 skipped`（5:17，批次 H 改过
+    `device_gateway`/`sky_resolver` 之后复跑）
+  合计 **16 915 passed / 27 skipped / 1 xfailed / 0 failed**。
+  组 1 本轮耗时 58:29（此前约 35 分），原因是新增的死导入守卫会 import 大量
+  模块；结果仍 0 failed，未做进一步优化。
+  唯一 xfailed 仍是 K06 棘轮。
 
 ---
 
