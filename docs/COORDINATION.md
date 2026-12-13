@@ -4042,6 +4042,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_new_spacetime_timeline.py` | 证据线/248c3a42（去墙钟依赖：取轨迹最完整的完整过境，替代 well[0]） | 2026-12-14 00:32 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（H3 验收门引用补回带行号形态（tests/...py:880），恢复 tests 前缀覆盖面） | 2026-12-14 00:32 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（六次全量组 0 读数与两条红的定位/修法记账） | 2026-12-14 00:32 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（失败 2 叙述不再写反引号内的省略路径，避免引用门把 tests/...py 当真实路径） | 2026-12-14 00:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

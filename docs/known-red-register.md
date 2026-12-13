@@ -554,8 +554,9 @@ python -m pytest tests/test_swallow_guard.py -q -rf
     复跑 12 passed。
   - 失败 2：`tests/test_reference_mechanisms_refs.py::
     test_reference_mechanisms_doc_refs_are_not_a_empty_scan`
-    ——本线把 H3 的 `tests/...py:68` 改成不带行号的裸路径，`tests/` 前缀
-    覆盖面断言失去唯一命中。改为 `tests/test_desktop_hotplug_autorecovery.py:880`
+    ——本线把 H3 的验收门引用从「带行号」改成「不带行号的裸路径」，
+    `tests/` 前缀覆盖面断言失去唯一命中。改为
+    `tests/test_desktop_hotplug_autorecovery.py:880`
     （`test_main_window_auto_recovers_after_replug`），复跑 3 passed。
   - 结论：0 产品失败；两条都是**本线自己引入/暴露的测试与文档脆弱性**，
     当轮修掉；组 1 与 `mbdsdr_ai/tests` 待跑。
