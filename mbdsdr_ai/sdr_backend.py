@@ -521,8 +521,8 @@ class SDRBackend:
         """断开设备。"""
         try:
             self.stop_audio()
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 断开路径尽力而为，但留痕
+            logger.debug("断开时停止音频失败（继续断链）：%s", e)
         self.status.connected = False
         self.status.link_state = "disconnected"
         # 会话读数归零/归 None：rssi/snr 的 None 语义是「从未采到」，
@@ -625,7 +625,8 @@ class SDRBackend:
             return 0
         try:
             return max(0, int(rr.available()))
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 读积压失败按 0 处理，但留痕
+            logger.debug("读取环形缓冲积压失败（按 0 处理）：%s", e)
             return 0
 
     def _clear_ring_for_retune(self) -> None:
@@ -634,8 +635,8 @@ class SDRBackend:
         if rr is not None:
             try:
                 rr.clear()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 清空失败不阻断切换，但留痕
+                logger.debug("切换时清空环形缓冲失败（继续切换）：%s", e)
 
     def _begin_retune(self, kind: str) -> Optional[float]:
         """进入 switching；并发切换直接拒绝（不排队、不交叉）。"""
@@ -1035,15 +1036,15 @@ class SDRBackend:
         elif self._receive_chain is not None:
             try:
                 self._receive_chain.reset()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 重置失败仍可重建，但留痕
+                logger.debug("接收链重置失败（下次按需重建）：%s", e)
         # 清空环形缓冲里旧频/旧模式数据（若存在）
         rr = getattr(self, "_ring_reader", None)
         if rr is not None:
             try:
                 rr.clear()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 清空失败不阻断配置切换
+                logger.debug("配置变更时清空环形缓冲失败（继续）：%s", e)
 
     def _ensure_receive_chain(self):
         """按需构建/同步 ReceiveChain。未连接或依赖缺失返回 None（不造假）。"""
@@ -1083,8 +1084,8 @@ class SDRBackend:
             try:
                 self._receive_chain.set_squelch(self.status.squelch_db)
                 self._receive_chain.set_gain(self.status.gain_db)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 参数同步失败不重建，但留痕
+                logger.debug("接收链参数同步失败（沿用旧参数）：%s", e)
         return self._receive_chain
 
     # ---- 接收链多普勒补偿（唯一施加点：基带 NCO） ----
@@ -1387,8 +1388,8 @@ class SDRBackend:
         if self._audio_player is not None:
             try:
                 self._audio_player.stop()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 停声卡失败不阻断收尾，但留痕
+                logger.debug("停止音频播放器失败（继续收尾）：%s", e)
             self._audio_player = None
         with self._audio_out_lock:
             self._audio_out_q.clear()
@@ -1952,8 +1953,8 @@ class _ThreadedRingReader:
         if self._bounded is not None:
             try:
                 self._bounded.close()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 关缓冲失败不阻断停线程，但留痕
+                logger.debug("停止时关闭有界缓冲失败（继续 join）：%s", e)
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             # join 超时 ≠ 线程已退出：保留引用，下一次 stop()/调用方还能 join
@@ -3084,19 +3085,19 @@ class RTLSDRBackend(SDRBackend):
         try:
             self.status.frequency_hz = float(self._sdr.center_freq)
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 设备不支持回读是正常分支，留痕
+            logger.debug("RTL-SDR 回读中心频率失败（设备不支持时正常）：%s", e)
         try:
             self.status.sample_rate_hz = float(self._sdr.sample_rate)
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("RTL-SDR 回读采样率失败（设备不支持时正常）：%s", e)
         try:
             self.status.gain_db = float(self._sdr.gain)
             self.status.agc_enabled = False
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("RTL-SDR 回读增益失败（设备不支持时正常）：%s", e)
         if got:
             logger.info(f"RTL-SDR 回读硬件状态: freq={self.status.frequency_hz/1e6:.3f}MHz, "
                         f"rate={self.status.sample_rate_hz/1e3:.1f}kHz, gain={self.status.gain_db:.1f}dB")

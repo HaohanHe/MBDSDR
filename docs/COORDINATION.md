@@ -3935,6 +3935,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（K30：§6.1 台账行注记误判的精确指纹豁免） | 2026-12-13 08:58 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 行补四元组（aab3c611 / atmosphere.py:175）） | 2026-12-13 08:58 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 claims 豁免与源头护栏） | 2026-12-13 08:58 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（K06 批次 A：断开/切换/回读失败加 debug 留痕（11 处）） | 2026-12-13 09:10 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（K06 批次 A：时间引擎读取失败加 debug 留痕（3 处）） | 2026-12-13 09:10 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 复核读数与批次 A 进度） | 2026-12-13 09:10 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 A） | 2026-12-13 09:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

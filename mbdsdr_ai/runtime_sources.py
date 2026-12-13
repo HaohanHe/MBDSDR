@@ -27,11 +27,14 @@ GNSS → 时间/站址的接线有两条显式入口：读监视器的
 from __future__ import annotations
 
 import copy
+import logging
 import math
 import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
+
+logger = logging.getLogger(__name__)
 
 try:
     from .gnss_timestamps import (
@@ -440,7 +443,8 @@ class RuntimeSources:
         try:
             from .new_spacetime import get_time_engine
             return get_time_engine()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 无引擎时按 None 处理，但留痕
+            logger.debug("取时间引擎失败（按无引擎处理）：%s", e)
             return None
 
     # ------------------------------------------------------------------
@@ -741,7 +745,8 @@ class RuntimeSources:
         try:
             if engine is not None:
                 following = bool(engine.is_following_system())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 跟随状态未知记 null，但留痕
+            logger.debug("读取时间引擎跟随状态失败（following_system 记 null）：%s", e)
             following = None
 
         if time_applied and time_source in (TIME_SOURCE_PPS, TIME_SOURCE_NMEA):
@@ -859,7 +864,8 @@ class RuntimeSources:
             return True
         try:
             return bool(checker())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 状态不可确认按未跟随处理，但留痕
+            logger.debug("is_following_system 抛异常（按未跟随处理）：%s", e)
             return False
 
     def _preserved_simulation_reason(self) -> str:
