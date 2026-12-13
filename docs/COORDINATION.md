@@ -3965,6 +3965,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/agent.py` | 证据线/248c3a42（K06 批次 E：工具录制/状态登记/会话事件/钩子/子代理冒泡/流回调/流关闭/指标登记的降级改留痕（仍吞异常）） | 2026-12-13 13:04 | 本笔 |
 | `mbdsdr_ai/{core/controller.py,device_manager.py,subagents.py}` | 证据线/248c3a42（K06 批次 F：连接回滚/迟到句柄、音频收尾与声卡写入、Soapy 探测与流配置、子代理事件与回调的降级改留痕（setupStream 失败提到 warning）） | 2026-12-13 13:12 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（L68：Soapy setupStream 失败只 warn 不 fail-closed，改契约需先定产品语义） | 2026-12-13 13:22 | 本笔 |
+| `mbdsdr_ai/{sky_layer_tools.py,sky_resolver.py,sky_weather.py}` | 证据线/248c3a42（K06 批次 G：天空层工具失败信封留痕 + 修 visible_satellites_now/sky_weather 误用已删私有别名 _network_disabled（可见卫星曾恒空、离线门恒 False）） | 2026-12-13 13:28 | 本笔 |
+| `mbdsdr_ai/tests/test_sky_layer.py` | 证据线/248c3a42（新增可见卫星清单三条钉扎 + sky_weather 离线门钉扎） | 2026-12-13 13:28 | 本笔 |
+| `mbdsdr_ai/net_policy.py` | 证据线/248c3a42（net_policy docstring 按现树改写：orbit 未保留 _network_disabled 别名，做法是改调用点而非补别名） | 2026-12-13 13:28 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

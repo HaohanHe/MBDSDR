@@ -4,8 +4,13 @@
 「是否禁网」原本是 ``orbit`` 里的私有函数 ``_network_disabled``，却被
 agent、model_manager、new_spacetime、openapi_integration 等模块跨模块引用——
 私有名被外部依赖，说明它其实是公共原语、放错了地方。本模块不 import 任何
-``mbdsdr_ai`` 模块；``orbit`` 原处保留 ``_network_disabled`` 别名，既有调用方
-不变。
+``mbdsdr_ai`` 模块。
+
+**别再依赖私有别名**：``orbit`` 只在原处导入了公开名 ``network_disabled`` /
+``network_allowed``，并没有保留 ``_network_disabled``。2026-12-13 实测：
+``sky_resolver`` 与 ``sky_weather`` 里 ``from .orbit import _network_disabled``
+一直抛 ImportError 并被各自的 except 吞掉——「可见卫星」永远空、
+天气模块离线判定永远 False。两处已改用本模块的公开名；新增调用请照此写。
 """
 import os
 

@@ -62,11 +62,14 @@ _HOURLY_VARS = (
 
 
 def _offline() -> bool:
-    try:
-        from .orbit import _network_disabled
-        return bool(_network_disabled())
-    except Exception:  # noqa: BLE001 - 门不可用时按在线处理
-        return False
+    """是否禁网（用叶子 net_policy 的公开名）。
+
+    旧写法 ``from .orbit import _network_disabled`` 会抛 ImportError 并被
+    ``except: return False`` 吞掉，等于「离线模式永远不生效」——离线时仍会
+    去读网络缓存路径，与「离线优先、不静默联网」的口径相反。
+    """
+    from .net_policy import network_disabled
+    return bool(network_disabled())
 
 
 def _cache_path(lat: float, lon: float) -> str:

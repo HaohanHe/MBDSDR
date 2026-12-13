@@ -284,6 +284,19 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `device_manager` 的 SoapySDR `setupStream` 失败改为 **warning**（流没配起来
   后续读取必然失败，不能只当噪音）；`_audio_loop` 的声卡写入按「同一故障只记
   一次」处理（每块音频都会走，避免刷屏）。
+  批次 G 再把 `mbdsdr_ai/sky_layer_tools.py`（2 处站点兜底 + 17 个
+  「已返回结构化错误信封」的 handler）与 `mbdsdr_ai/sky_resolver.py`
+  （太阳历表缺失、离线探测失败）留痕：`silent=1792` / `defects=1790`。
+  **同批抓出并修掉两个真缺陷**（不是留痕顺带，是留痕暴露出来的）：
+  ① `sky_resolver.visible_satellites_now` 与 `sky_weather._offline` 都写
+  `from .orbit import _network_disabled`，而该别名在 2026-11-13 的下沉批次里
+  已按「原语下沉 + 改调用点」删掉（见
+  `docs/pending-patches/2026-11-13-d1-21-scc-closeout.md` §3.4「别名已删」），
+  这两处是漏网调用点——ImportError 被各自的 `except` 吞掉，结果是
+  **「可见卫星」清单永远空（reason=satellite_unavailable）+ 天气模块离线判定
+  永远 False**；② 现在都改走 `mbdsdr_ai.net_policy.network_disabled` 公开名，
+  并加三条钉扎（假轨道层必须出清单 / 空清单必须带 no_satellite_above_threshold /
+  设 `MBDSDR_OFFLINE` 必须带 offline）。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

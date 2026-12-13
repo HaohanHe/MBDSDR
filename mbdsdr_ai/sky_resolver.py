@@ -23,6 +23,7 @@ sky_resolver.py — 星表/行星/深空/卫星的统一解析与反查层
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import time
@@ -40,6 +41,12 @@ from .celestial_geometry import (
     vec_from_azalt,
     vec_from_radec,
 )
+# 禁网判定用叶子模块的公开名：orbit 并没有保留 `_network_disabled` 别名，
+# 旧写法 `from .orbit import _network_disabled` 一直抛 ImportError 并被吞掉，
+# 结果「可见卫星」永远返回空、天气模块的离线判定永远为 False。
+from .net_policy import network_disabled
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "PLANET_ZH",
@@ -233,8 +240,9 @@ def _planet_records(jd: float) -> List[Dict[str, Any]]:
             "magnitude": -26.74, "distance_au": 1.0,
             "angular_diameter_arcsec": 1919.0,
         })
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as e:  # noqa: BLE001
+        # 太阳没算出来就不进清单（其余行星照常给）；留痕区分「太阳历表缺」与「没画」。
+        logger.debug("太阳位置计算失败（记录中略去 sun）: %s", e)
     return out
 
 
@@ -634,7 +642,7 @@ def visible_satellites_now(latitude_deg: float, longitude_deg: float,
     """
     t = now_unix(when_unix)
     try:
-        from .orbit import visible_satellites, _network_disabled
+        from .orbit import visible_satellites
         sats = visible_satellites(float(latitude_deg), float(longitude_deg),
                                   float(altitude_m),
                                   min_elevation=float(min_elevation_deg),
@@ -657,13 +665,9 @@ def visible_satellites_now(latitude_deg: float, longitude_deg: float,
             "tle_epoch": s.get("epoch", ""),
         })
     degraded = []
-    try:
-        from .orbit import _network_disabled
-        if _network_disabled():
-            degraded.append({"reason": "offline",
-                             "detail": "离线模式：仅本地 TLE 缓存参与计算"})
-    except Exception:  # noqa: BLE001
-        pass
+    if network_disabled():
+        degraded.append({"reason": "offline",
+                         "detail": "离线模式：仅本地 TLE 缓存参与计算"})
     if not out and not degraded:
         degraded.append({"reason": "no_satellite_above_threshold",
                          "detail": "当前没有内置卫星高于给定仰角；也可能是 TLE 未缓存"})
