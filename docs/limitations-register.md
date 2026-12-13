@@ -1085,7 +1085,7 @@ python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_inde
 
 ## 附 Y：后端设备读仍无超时（Pluto IIO / bladeRF；2026-11-18，Task 93）
 
-**一句话结论：RTL-SDR 的环缓冲生产线程已改为有界读**〔证：`18d1a06b` — `mbdsdr_ai/sdr_backend.py:1845` — `self._last_read_reason`（基准 `18d1a06b`）〕**（超时置 `stalled` + `last_read_reason`，见 Task 91/92），但 PlutoSDR 的 `buffer.refill()` 与 bladeRF 的 `bladerf_sync_rx` 仍未加超时；本轮只登记，未修改，不得宣称「所有后端读都已不阻塞」。**
+**一句话结论：RTL-SDR 的环缓冲生产线程已改为有界读**〔证：`18d1a06b` — `mbdsdr_ai/sdr_backend.py:1854` — `self._last_read_reason`（基准 `18d1a06b`）〕**（超时置 `stalled` + `last_read_reason`，见 Task 91/92），但 PlutoSDR 的 `buffer.refill()` 与 bladeRF 的 `bladerf_sync_rx` 仍未加超时；本轮只登记，未修改，不得宣称「所有后端读都已不阻塞」。**
 
 | 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 / 解除条件 |
 | --- | --- | --- | --- | --- |

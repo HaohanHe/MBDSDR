@@ -457,8 +457,8 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   - 根套件组 1：`8302 passed / 8 skipped / 1 xfailed / **1 failed**`（59:36）。
     唯一失败 `tests/test_doc_prose_refs.py::
     test_living_docs_prose_refs_point_at_content`：
-    `docs/limitations-register.md:117` 的 prose 引用
-    `mbdsdr_ai/rtklib_adapter.py:562-566` 起点落到空行——批次 P 在
+    `docs/limitations-register.md:117` 的 prose 引用（指向 `rtklib_adapter.py`
+    的 `parse_nav` 留痕块，当时写的旧行号 562-566）起点落到空行——批次 P 在
     `parse_nav` 补留痕后该块整体下移到 567-573。修法：只改这一处行号
     （567-573），复跑 3 passed。
     **这条红正好证明「四元组闸门绿 ≠ 文档引用全绿」**：prose 引用不带

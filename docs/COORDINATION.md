@@ -1826,7 +1826,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   / `core/controller` / 注册表测试 / 本文档；未碰 main_window / rf_sky_view /
   spectrum_widget。未推送。
 
-- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2125` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
+- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2134` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
   `sdr_backend.DEFAULT_SAMPLE_RATE_HZ` 2.048M → **2.4 MS/s**
   （"首选，不是保证"）；设备不支持时 `nearest_sample_rate()` 回落，
   `status.sample_rate_hz` 回报实际值。三套 RTL 基线收口：`osmosdr_source`
@@ -4015,6 +4015,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/{limitations-register.md,known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（第五次整组全量读数；修掉 rtklib_adapter prose 引用漂移（组 1 唯一红）） | 2026-12-13 22:10 | 本笔 |
 | `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（批次 S：四个后端能力探测/降级 38 处补 debug 留痕（回退枚举/网络探测/写频回读/VFO）） | 2026-12-13 22:35 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 S：silent 1594->1556 / defects 1592->1554 读数与分级口径记录） | 2026-12-13 22:35 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（§7.7：sdr_backend 一处四元组行号随批次 S 下移重定位（1845->1854）） | 2026-12-13 22:42 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7：sdr_backend 默认采样率注释行号重定位（2125->2134）） | 2026-12-13 22:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
