@@ -695,8 +695,8 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 - 显式传 `min_alt=5` 的调用方行为不变（只是默认值变了）；
 - 星象仪 `PASS_MIN_ALT_DEG=10.0` 数值不变（仍是私有字面量 → P-2b）。
 
-**残留（已修）**：`mbdsdr_ai/sat_consistency.py` 的〔证：`1bc9b693` — `mbdsdr_ai/sat_consistency.py:143` — `min_alt: float = PASS_MIN_ALT_DEG,`〕
-`check_next_pass_consistency` 默认门已改为 `PASS_MIN_ALT_DEG`〔证：`1bc9b693` — `mbdsdr_ai/sat_consistency.py:143` — `min_alt: float = PASS_MIN_ALT_DEG,`〕
+**残留（已修）**：`mbdsdr_ai/sat_consistency.py` 的〔证：`1bc9b693` — `mbdsdr_ai/sat_consistency.py:150` — `min_alt: float = PASS_MIN_ALT_DEG,`〕
+`check_next_pass_consistency` 默认门已改为 `PASS_MIN_ALT_DEG`〔证：`1bc9b693` — `mbdsdr_ai/sat_consistency.py:150` — `min_alt: float = PASS_MIN_ALT_DEG,`〕
 （→ P-2c），诊断工具与 `next_pass()` 对的是同一次过境。
 
 ### 10-3 默认采样率：统一为 2.4 MS/s + 能力回落

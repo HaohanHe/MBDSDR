@@ -4076,6 +4076,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sat_consistency.py` | 证据线/248c3a42（K06 批次 AI：两套校核的 skyfield/sgp4 路径建立失败共 4 处 debug 留痕） | 2026-12-14 02:00 | 本笔 |
 | `mbdsdr_ai/sky_pointing_pipeline.py` | 证据线/248c3a42（K06 批次 AI：时刻转儒略日/地平反算/解算异常/赤道地平换算共 4 处 debug 留痕） | 2026-12-14 02:00 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AI 读数记录） | 2026-12-14 02:00 | 本笔 |
+| `docs/hardcoded-parameters.md` | 证据线/248c3a42（§7.7 重定位：sat_consistency 门限证据 143->150） | 2026-12-14 02:03 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位：T3 439->446、T4/X4 245->248） | 2026-12-14 02:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
