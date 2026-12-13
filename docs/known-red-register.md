@@ -304,6 +304,12 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   8 条 `notes.append` 降级链）留痕：`silent=1766` / `defects=1764`。
   网关的 500 用 `logger.warning`（权威端返回 5xx 必须能在服务端日志里对上），
   其余用 `logger.debug`。
+  同轮把「死导入」这一类做成常驻守卫：
+  `tests/test_import_identity_guard.py::test_private_import_targets_exist`
+  扫 `mbdsdr_ai`/`desktop`/`tests` 全部 `from <mod> import _私有名`，目标模块
+  能导入却没有该名字即红（环境缺依赖的条目跳过并计数，不算绿）。
+  反证做过一次：临时加一行 `from .orbit import _network_disabled` 立刻红在
+  `文件:行 + 名字`，删掉回绿。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /

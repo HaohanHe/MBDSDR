@@ -3970,6 +3970,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/net_policy.py` | 证据线/248c3a42（net_policy docstring 按现树改写：orbit 未保留 _network_disabled 别名，做法是改调用点而非补别名） | 2026-12-13 13:28 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（补 8da1a67f 二次整组全量（根套件两组 + mbdsdr_ai/tests）读数与口径说明） | 2026-12-13 14:34 | 本笔 |
 | `mbdsdr_ai/{device_gateway.py,sky_resolver.py}` | 证据线/248c3a42（K06 批次 H：网关 5xx/503 与天空层降级链留痕（500 用 warning，其余 debug）） | 2026-12-13 14:39 | 本笔 |
+| `tests/test_import_identity_guard.py` | 证据线/248c3a42（新增死导入常驻守卫（私有名必须在目标模块存在），带一次反证） | 2026-12-13 14:46 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
