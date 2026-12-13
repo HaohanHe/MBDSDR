@@ -383,6 +383,20 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   两轮组 0/1 数字相同是因为 `ci_pytest_groups.py` 只收根 `tests/`（新增的钉扎
   落在 `mbdsdr_ai/tests/test_sky_layer.py`，属内核包，另跑口径），不是漏跑。
   唯一 xfailed 仍是 K06 棘轮。
+- **2026-12-13 四次整组全量**（批次 I–N 与两条新守卫之后）：
+  - 根套件组 0：`5307 passed / 5 skipped`（37:47，HEAD `fdb90632`）
+  - 根套件组 1：`8302 passed / 8 skipped / 1 xfailed / 1 failed`（57:35，
+    同 HEAD）。唯一失败是 `tests/test_axioms_doc_current_stats.py::
+    test_doc_block_is_verifiable`：`docs/axioms.md` 的计数基准生成于
+    25.5 小时前，超过 `MAX_STALE_HOURS=24` 的上限，判据要求重跑
+    `python -m tools.axioms.current_stats`。已重跑（新基准 `fdb90632`，
+    违规 702 条：应修 89 / 复核 453 / 豁免 160），该文件 10 passed。
+  - `mbdsdr_ai/tests`：`3306 passed / 14 skipped`（5:12，跑在 `945e1c3b`；
+    其后只有批次 N 改了 `serial_gnss.py`，由
+    `test_serial_gnss*` / `test_gnss_tools` / `test_gnss_timestamp_alignment`
+    共 60 passed 覆盖，提交后再整跑一次复核）。
+  - 结论：除「计数基准过期」这条维护性红外，**0 产品失败**；K06 棘轮仍是
+    唯一 xfailed。
 - **2026-12-13 三次整组全量**（批次 H + 死导入守卫 + S4 定口径之后）：
   - 根套件组 0：`5307 passed / 5 skipped`（21:44，跑在 `1074599e`；此后只追加了
     一条测试与文档，源码未变）
