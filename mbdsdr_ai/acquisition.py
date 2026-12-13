@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -34,6 +35,8 @@ from typing import Any, Dict, List, Optional
 from . import space_weather
 from .sat_profile import load_sat_profile
 from .tool_registry import ToolResult, clean_exc
+
+logger = logging.getLogger(__name__)
 
 # 物理常数
 C_LIGHT_MPS = 299_792_458.0
@@ -359,6 +362,7 @@ def _sat_rx_profile(args):
             data=_profile_dict(p),
         )
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -445,6 +449,7 @@ def _geo_pointing(args):
             },
         )
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -490,6 +495,7 @@ def _dish_gain(args):
             },
         )
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -540,6 +546,7 @@ def _pointing_tolerance(args):
             },
         )
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -642,6 +649,7 @@ def _fe_link_budget(args):
             },
         )
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -715,6 +723,7 @@ def _resolve_propagation(args) -> tuple:
     try:
         return space_weather.snapshot_for_diagnosis(allow_live=bool(args.get("live", True)))
     except Exception as e:
+        logger.debug("空间天气快照采集失败，回落到静态口径: %s", e)
         return None, "", f"采集失败：{type(e).__name__}: {e}"
 
 
@@ -752,6 +761,7 @@ def _fe_diagnose(args):
                                      if x["symptom"] != d["symptom"]]},
         )
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -833,6 +843,7 @@ def _cantenna_design(args):
             },
         )
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -917,6 +928,7 @@ def _astu_rx_chain(args):
                 + "、".join(k for k in ASTU_RX_CHAIN if k != "frame_protocol_missing"))
         return ToolResult(success=True, content=f"{which}: {part}", data={which: part})
     except Exception as e:
+        logger.debug("采集工具计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 

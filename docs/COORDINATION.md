@@ -3978,6 +3978,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 J：startup_sequence/diag_guard 收尾路径留痕，K06 读数更新为 1746/1744） | 2026-12-13 16:45 | 本笔 |
 | `mbdsdr_ai/diag_guard.py` | 证据线/248c3a42（批次 J：诊断子进程终止/残留复查失败留痕） | 2026-12-13 16:45 | 本笔 |
 | `mbdsdr_ai/startup_sequence.py` | 证据线/248c3a42（批次 J：启动序列收尾（读状态/停播放器/断开/频率区间回落）留痕） | 2026-12-13 16:45 | 本笔 |
+| `mbdsdr_ai/orbit_tools.py` | 证据线/248c3a42（批次 K：13 块轨道积木失败信封先留痕） | 2026-12-13 17:03 | 本笔 |
+| `mbdsdr_ai/acquisition.py` | 证据线/248c3a42（批次 K：采集工具失败信封/空间天气回落先留痕） | 2026-12-13 17:03 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 K：K06 读数更新为 1724/1722） | 2026-12-13 17:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

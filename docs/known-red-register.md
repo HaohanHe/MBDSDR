@@ -325,6 +325,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `defects=1744`。其中 `backend.disconnect` 失败用 `logger.warning`——
   断开失败意味着 USB 句柄可能仍被占用，再启动一次会撞 `LIBUSB_ERROR_ACCESS`，
   属于必须进日志的收尾风险；其余是清理动作，用 `logger.debug`。
+  批次 K 收口「工具信封型」静默：`orbit_tools.py` 13 处（13 块轨道原子积木
+  的 `except -> _err(e)`）、`acquisition.py` 9 处（卫星接收 profile、ECEF、
+  天线增益、指向容差、链路预算、馈电诊断、罐天线设计、ASTU 接收链 8 处
+  `_err(e)`，加 1 处空间天气快照采集失败的三元组回落）全部改为先留痕再回
+  错误信封：`silent=1724` / `defects=1722`。
+  这一类的口径与批次 G 一致——**返回结构化错误信封不等于有日志**：模型拿到
+  `success=False` 后往往只转述，服务端日志里就查不到原始异常；`debug` 级
+  不会污染常规运行输出，但复现时打开就能看到 traceback 级的 `str(e)`。
   总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
