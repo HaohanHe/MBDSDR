@@ -266,8 +266,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   记录（仍吞异常但留痕），扫描读数降到 `silent=1880` / `defects=1878`；
   `sdr_backend.py` 96→85、`runtime_sources.py` 15→12。随后批次 B 再把
   AISDR（云台通道/WS 关闭）、HackRF、Soapy、USRP、Pluto 的 19 处断开/回读
-  改为留痕：`silent=1861` / `defects=1859`，`sdr_backend.py` 85→66。总量
-  仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
+  改为留痕：`silent=1861` / `defects=1859`，`sdr_backend.py` 85→66。批次 C
+  再把 7 处高频路径（get_status 环形统计、_audio_loop 写声卡、_iq_reader_loop、
+  _link_state、_ring_read 健康查询、RTLSDR 两处 read_samples）改为
+  `_log_once`（同一种只记一条、重复只计数）：`silent=1854` / `defects=1852`，
+  `sdr_backend.py` 66→59。总量仍远高于基线，棘轮测试保持 xfail，**不抬基线**。
 
 ---
 

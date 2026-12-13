@@ -3947,6 +3947,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/append_coordination_row.py` | 证据线/248c3a42（缺 verify_claims 时用本地退路词表（整跑 5 红修复）） | 2026-12-13 10:12 | 本笔 |
 | `tests/test_append_coordination_row.py` | 证据线/248c3a42（退路词表与闸门逐字对拍） | 2026-12-13 10:12 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔追加工具退路修复） | 2026-12-13 10:12 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（K06 批次 C：高频路径改 _log_once（同一种只记一条）） | 2026-12-13 11:23 | 本笔 |
+| `tests/test_swallow_log_once.py` | 证据线/248c3a42（_log_once 行为钉扎（首次记/重复计数）） | 2026-12-13 11:23 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 C 读数（1854/1852）） | 2026-12-13 11:23 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 C） | 2026-12-13 11:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

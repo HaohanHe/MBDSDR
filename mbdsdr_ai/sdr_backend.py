@@ -73,6 +73,21 @@ from typing import List, Dict, Any, Optional, Tuple, Union
 
 logger = logging.getLogger(__name__)
 
+#: 高频路径（每次读/每帧）里的降级错误：同一种只记一次，避免 debug 刷屏。
+#: 键取「位置」而非异常消息——消息里常带地址/序号，会把同一故障拆成无数条；
+#: 重复次数记在计数器里，排障时可按需查看。
+_logged_once_keys: Dict[str, int] = {}
+_logged_once_lock = threading.Lock()
+
+
+def _log_once(key: str, message: str, exc: BaseException) -> None:
+    """同一 ``key`` 的降级错误只写一条 debug 日志；之后只累加计数。"""
+    with _logged_once_lock:
+        seen = _logged_once_keys.get(key, 0)
+        _logged_once_keys[key] = seen + 1
+    if seen == 0:
+        logger.debug("%s（后续同类只计数不刷屏）：%s", message, exc)
+
 # host:port 的唯一实现（桌面连接对话框与环境变量共用）
 from mbdsdr_ai.net_utils import parse_host_port  # noqa: E402
 
@@ -960,8 +975,8 @@ class SDRBackend:
                 if not self.status.error_code:
                     self.status.error_code = error_code_for_buffer_level(
                         level["level"])
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+                _log_once("get_status.ring_stats", "读取环形缓冲统计失败", e)
         # 最后一次真实数据距今时间（有 ring 的后端在生产者成功读到时刷新）。
         last_ts = getattr(self, "_last_ring_data_time", None)
         if last_ts is not None:
@@ -1260,7 +1275,8 @@ class SDRBackend:
                     iq = self._audio_sub.read(iq_block, timeout=1.0)
                 else:
                     iq = self.read_samples(iq_block)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+                _log_once("iq_reader_loop.read", "读取 IQ 失败（本块跳过）", e)
                 iq = None
             if iq is None or len(iq) == 0:
                 if self._audio_stop_event.is_set():
@@ -1308,8 +1324,8 @@ class SDRBackend:
             if self._audio_player is not None:
                 try:
                     self._audio_player.write(audio)
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - 高频路径：只记一次
+                    _log_once("audio_loop.write", "写声卡失败（本块音频丢弃）", e)
             # 入队供 read_audio() 拉取（有界，丢旧保新）
             with self._audio_out_lock:
                 self._audio_out_q.append(audio)
@@ -1867,7 +1883,8 @@ class _ThreadedRingReader:
             return ""
         try:
             return str(fn() or "")
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+            _log_once("link_state", "读取链路状态失败（按未断开处理）", e)
             return ""
 
     def _write(self, chunk: np.ndarray):
@@ -2675,7 +2692,9 @@ class RTLSDRBackend(SDRBackend):
             if callable(health_fn):
                 try:
                     health = health_fn()
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - 高频路径：只记一次
+                    _log_once("ring_read.data_health",
+                              "读取后端数据健康失败（按无健康信息处理）", e)
                     health = None
             if health and health.get("state") == "stale":
                 self.status.link_state = "stale"
@@ -3296,7 +3315,8 @@ class RTLSDRBackend(SDRBackend):
         if self._ring_reader is not None:
             try:
                 samples = self._ring_reader.read(num_samples, timeout=1.0)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+                _log_once("rtlsdr.read_samples.ring", "从环形缓冲读样本失败", e)
                 return None
             if samples is None:
                 return None
@@ -3314,8 +3334,9 @@ class RTLSDRBackend(SDRBackend):
                     name="mbdsdr-rtl-direct-read",
                 )
             samples, code, message = self._direct_reader.read(num_samples)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
             # USB 拔出或设备错误，降级返回 None
+            _log_once("rtlsdr.read_samples.direct", "直接读设备样本失败", e)
             return None
         if samples is None:
             self._direct_read_reason = {
