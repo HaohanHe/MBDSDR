@@ -256,6 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
+- **现状读数（2026-12-14，HEAD `513a4cd1`）**：`silent=1361` / `defects=1360`
+  / `whitelisted=1` / `whitelist_stale=0`。上面「113 处一处没修」与
+  `total=1397` 是 2026-11-09 的历史口径，**不是现状**；自 2026-12-13 起
+  按批次 A–AI 逐批留痕（下方复核段逐批记账）。剩余仍以桌面
+  `desktop/main_window.py`（372）为主，归操作逻辑线；`mbdsdr_ai/` 内
+  已从 1894 降到 1361，其中 ERROR 级仍有 35 处分散在小模块（单个文件
+  1–2 处），属后续批次对象。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -566,6 +573,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：全部已结构化返回可机读原因（`reason` / `_fail` 码），日志只补原始
   异常；云台姿态这一批的硬约束是「读不到就撤销有效性」，不允许上层拿旧
   姿态当本次对准证据。
+- **2026-12-14 七次整组全量**（HEAD `513a4cd1`，批次 AD–AI 之后）：
+  - 根套件组 0：`5307 passed / 5 skipped`（20:58，0 failed）
+  - 根套件组 1：`8303 passed / 8 skipped / 1 xfailed`（34:29，0 failed）
+  - `mbdsdr_ai/tests`：`3306 passed / 14 skipped`（3:36）
+  - 三处合计 **16 916 passed / 27 skipped / 1 xfailed / 0 failed**；
+    唯一 xfailed 仍是 K06 棘轮（`strict=True`），不是新红。
+  - 同轮扫描读数：`silent=1361` / `defects=1360` / `whitelisted=1` /
+    `whitelist_stale=0`。
   批次 AE 收口上下文管理器 `context_manager.py` 6 处：`silent=1413` /
   `defects=1412`。覆盖 `tiktoken` 惰性加载（可选依赖缺失即退启发式估算，
   `_ENC_FAILED` 保证整进程只记一次）、编码器对极端输入抛错、状态值无法

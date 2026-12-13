@@ -4078,6 +4078,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AI 读数记录） | 2026-12-14 02:00 | 本笔 |
 | `docs/hardcoded-parameters.md` | 证据线/248c3a42（§7.7 重定位：sat_consistency 门限证据 143->150） | 2026-12-14 02:03 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位：T3 439->446、T4/X4 245->248） | 2026-12-14 02:03 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（七次整组全量读数（16 916 passed / 0 failed）与 K06 现状口径（silent 1361，历史 113 处为 11-09 口径）） | 2026-12-14 07:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
