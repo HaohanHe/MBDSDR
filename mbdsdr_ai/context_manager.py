@@ -15,11 +15,14 @@ MBDSDR AI 内核 - 上下文管理器
 """
 
 import json
+import logging
 import os
 import time
 import hashlib
 from dataclasses import dataclass
 from typing import List, Dict, Any, Optional, Callable, Iterable
+
+logger = logging.getLogger(__name__)
 
 
 # 常见模型的真实上下文窗口（参考各模型官方文档）
@@ -197,7 +200,10 @@ def _get_encoder():
         import tiktoken
         _ENC = tiktoken.get_encoding("cl100k_base")
         return _ENC
-    except Exception:
+    except Exception as e:
+        # tiktoken 是可选依赖：缺失/词表下载失败都退启发式估算，
+        # _ENC_FAILED 保证整进程只记一次，不刷屏
+        logger.debug("tiktoken 不可用，token 估算回退启发式: %s", e)
         _ENC_FAILED = True
         return None
 
@@ -215,8 +221,9 @@ def estimate_tokens(text: str) -> int:
     if enc is not None:
         try:
             return len(enc.encode(text))
-        except Exception:
-            pass
+        except Exception as e:
+            # 编码器在极端输入上偶发抛错：退回启发式，读数只是估算值
+            logger.debug("tiktoken 编码失败，本段回退启发式估算: %s", e)
     cjk = 0
     other = 0
     for ch in text:
@@ -377,7 +384,9 @@ class ContextManager:
             v = self.state_snapshot[k]
             try:
                 text = json.dumps(v, ensure_ascii=False)
-            except Exception:
+            except Exception as e:
+                # 状态值可能是不可 JSON 化的对象：退 repr 保证摘要仍能带出该键
+                logger.debug("状态键 %s 无法 JSON 序列化，退 repr: %s", k, e)
                 text = repr(v)
             if len(text) > 200:
                 text = text[:200] + "…"
@@ -586,8 +595,12 @@ class ContextManager:
                     try:
                         summary = self.on_compaction(removed_text)
                     except Exception as e:
+                        # 失败原因已写进摘要正文（用户可见），日志只补原始异常
+                        logger.debug("旧签名摘要回调失败，改用占位摘要: %s", e)
                         summary = f"[历史摘要生成失败: {e}] 已裁剪 {len(removed)} 条消息"
                 except Exception as e:
+                    # 同上：摘要文本本身已如实标注失败，不静默丢历史
+                    logger.debug("摘要回调失败，改用占位摘要: %s", e)
                     summary = f"[历史摘要生成失败: {e}] 已裁剪 {len(removed)} 条消息"
             if summary is None:
                 summary = (f"[上下文压缩] 已裁剪 {len(removed)} 条早期消息，"
@@ -657,7 +670,10 @@ class ContextManager:
                 system_content = (system_content + "\n\n"
                                   + build_capability_system_section(
                                       self.capability_ledger))
-            except Exception:  # noqa: BLE001 —— 账本文案失败不得阻断对话
+            except Exception as e:  # noqa: BLE001 —— 账本文案失败不得阻断对话
+                # 能力账本文案只是系统提示的补充：拼不出就退回原提示，
+                # 但必须留痕，否则「账本一直没生效」会无人知晓
+                logger.debug("能力账本文案构建失败，系统提示退回原样: %s", e)
                 system_content = self.system_prompt
         messages = [{"role": "system", "content": system_content}]
         for m in self.history:
