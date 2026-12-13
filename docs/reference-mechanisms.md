@@ -44,7 +44,7 @@
 | S11 | 脚本化导览 | **内核/只读 CLI/桌面播放已接线（待运行验收）**：`mbdsdr_ai/sky_tour.py` 严格校验 `mbdsdr.sky-tour/1`，五类步骤确定性执行/定位，支持暂停/取消；`scripts/sky_tour.py` 只读列出/校验/快照；`desktop/sky_tour_dialog.py` 提供播放/暂停/停止/步骤定位，关闭恢复原时刻/倍率 | `stellarium/scripts/messier_marathon.ssc:27-51`（可选目标+moveTo+wait）；`stellarium/src/scripting/StelScriptMgr.cpp:927-936`（脚本改时间倍率并同步移动速度） | 已实现**数据驱动导览**：JSON 步骤 `select/goto/wait/set_rate/label`，不引入脚本语言；复用 GotoAnimation/TimeEngine | 中 | Qt 事件循环、真实观感与 UI 交互守卫仍待另一台电脑验收；必须保持可中断/可回放 |
 | S12 | 卫星地影/受晒 | **已落地（2026-12-12 复核，旧「全仓无此字段」作废）**：`mbdsdr_ai/sat_illumination.py:238` `evaluate_illumination`（圆锥影，与 gpredict `Sat_Eclipsed` 同构；半影 `sunlit=None` 不二值化）、`:129` `optical_visibility`；轨道快照 `mbdsdr_ai/orbit.py:512-532` 带 `sunlit/sunlit_status/illumination_model`；过境 `mbdsdr_ai/sat_passes.py:675-691`；天空图 `desktop/rf_sky_view.py:548`（文案）、`:587`（是否画地影）、`:8384`（本影压暗 + 虚线描边）；工具 `mbdsdr_ai/sdr_tools.py:1671` 的 `require_sunlit`。用例 `mbdsdr_ai/tests/test_sat_illumination.py`（含 `test_matches_gpredict_sat_eclipsed_over_grid` 网格对拍）、`tests/test_sky_sunlit_state.py` | `gpredict/src/sat-vis.c:55-105`（太阳矢量 + `Sat_Eclipsed` → ECLIPSED/DAYLIGHT/VISIBLE，含晨昏门限） | **已按参考做法实现**，并比参考多保留半影三态（gpredict 把半影当受晒）；口径正本在 `docs/sat-illumination.md` | 低 | 真机上压暗/虚线描边的可辨性未目验；与 gpredict 只做判据同构 + 网格对拍，未做逐时刻产品级对拍 |
 | S13 | 卫星 az/el 极图 | `desktop/rf_sky_view.py:2841` 保留固定等距极坐标兼容接口；主视图走投影 | `gpredict/src/gtk-polar-view.c:202-246`（`r = r*(1 - el/90)` 线性仰角→半径，含方向枚举） | **不抄**主视图；仅轨道小图可借它的“方向枚举”（N-up/E-up 切换） | 低 | 与主视图视觉口径不一致，只可作小部件 |
-| S14 | 时间倍率/暂停/倒放 | `mbdsdr_ai/new_spacetime.py:142-190`（rate=0 暂停、负值倒流、JD_SECOND 换算） | `stellarium/src/core/StelCore.cpp:1386-1413`（setTimeRate/getTimeRate/toggle/revert） | **不抄**（我们已具备且语义更显式） | 低 | 无 |
+| S14 | 时间倍率/暂停/倒放 | `mbdsdr_ai/new_spacetime.py:158-207`（rate=0 暂停、负值倒流、JD_SECOND 换算） | `stellarium/src/core/StelCore.cpp:1386-1413`（setTimeRate/getTimeRate/toggle/revert） | **不抄**（我们已具备且语义更显式） | 低 | 无 |
 
 ## 3. 频谱侧机制
 
@@ -364,7 +364,7 @@ P1–P15 覆盖刻度、dB 量程、峰值、hold、调色板、缩放锚定、�
 | S11 脚本化导览 | `messier_marathon.ssc:27-51`；`StelScriptMgr.cpp:927-936` | 内核 `mbdsdr_ai/sky_tour.py`（严格校验 `mbdsdr.sky-tour/1`，五类步骤确定性执行/定位，可暂停/取消）、只读 `scripts/sky_tour.py`、桌面 `desktop/sky_tour_dialog.py`（播放/暂停/停止/步骤定位，关闭恢复原时刻与倍率）均已入库；用例 `tests/test_sky_tour_cli.py`、`tests/test_sky_tour_dialog.py`、`mbdsdr_ai/tests/test_sky_tour.py`（2026-12-11 复跑 **24 passed**）。来历：2026-12 云端大合并带入，`git log -S TourTarget` 只命中该合并、无单笔功能提交，故不写四元组 | **改判（早先「明确不做」已不成立）**：产品把它做成数据驱动的「观测会话」，保留可中断/可回放；仍不引入脚本引擎（扩攻击面与维护面） |
 | S12 卫星地影 | `sat-vis.c:82-105`（`Sat_Eclipsed` + 晨昏门限） | 实现位置：`mbdsdr_ai/sat_illumination.py:204-303`；`mbdsdr_ai/sat_passes.py:441-446` | **照做**（保持；不叠加肉眼可见门限，见 T7） |
 | S13 卫星 az/el 极图 | `gtk-polar-view.c:202-246`（`r*(1-el/90)` + 方向枚举） | 实现位置：`desktop/rf_sky_view.py:2841` 兼容接口；主视图走投影 | **明确不做主视图**：投影已够；只有「方向枚举」可给小部件，当前无该部件 |
-| S14 时间倍率/暂停/倒放 | `StelCore.cpp:1386-1413` | 实现位置：`mbdsdr_ai/new_spacetime.py:142-190` | **照做**（保持） |
+| S14 时间倍率/暂停/倒放 | `StelCore.cpp:1386-1413` | 实现位置：`mbdsdr_ai/new_spacetime.py:158-207` | **照做**（保持） |
 
 #### 频谱 / 瀑布（P16）
 

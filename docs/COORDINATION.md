@@ -4087,6 +4087,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/time_baseline.py` | 证据线/248c3a42（K06 批次 AJ：后台同步重试与重置旧实例两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AJ 读数记录（ERROR 级 35->21）） | 2026-12-14 07:14 | 本笔 |
 | `mbdsdr_ai/sandbox.py` | 证据线/248c3a42（K06 批次 AJ：临时文件删除与工作目录清理两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（prose 引用重定位：S14 实现位置 new_spacetime.py 142-190 -> 158-207） | 2026-12-14 07:16 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
