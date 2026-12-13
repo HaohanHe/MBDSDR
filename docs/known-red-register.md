@@ -466,6 +466,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   这一批里「工具执行异常」特意只用 `debug`：异常正文已经作为 tool 消息交给
   模型并计入 `outcome="error"`，再写 `warning` 会把一次正常的工具失败
   重复报给操作员；其余是视图/上下文拼装时的降级，缺项就退到空集或 0。
+  批次 Y 收口卫星跟踪与两级指向 14 处：`silent=1486` / `defects=1484`。
+  `sat_tracker.py` 7 处（联网刷新请求异常交回调用方、时间引擎读数退墙钟、
+  TLE 缓存目录不可用、`EarthSatellite` 构建失败、时钟守卫观测、多普勒
+  变化率、过境预测）；`pointing_session.py` 7 处（粗指向、赤道仪能力、
+  精调、Abort、粗/精状态轮询、图像解算回调）。
+  分级：`EarthSatellite` 构建失败用 `warning`——那是「这颗星的 TLE 不可用，
+  本次跟踪不会建立」的真实失败，操作员需要看见；其余回调失败已经写进
+  `PointingSnapshot` 的 FAILED 文案，日志补 `debug` 记原始异常即可。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。

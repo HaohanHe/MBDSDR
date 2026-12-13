@@ -32,8 +32,11 @@ TLE 来源（不造假）：
 """
 from __future__ import annotations
 
+import logging
 import os
 import time
+
+logger = logging.getLogger(__name__)
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Sequence
 
@@ -173,6 +176,7 @@ def _bounded_requests_get(url: str, timeout_s: float, hard_deadline_s: float):
         try:
             box["r"] = requests.get(url, timeout=(timeout_s, timeout_s))
         except Exception as e:  # noqa: BLE001 - 原样上抛给调用方
+            logger.debug("联网刷新请求失败，异常交给调用方处理: %s", e)
             box["e"] = e
 
     worker = threading.Thread(target=_run, daemon=True)
@@ -208,7 +212,8 @@ def _engine_now_unix() -> Optional[float]:
             return None
     try:
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001 - 时间引擎异常时退墙钟，不让跟踪崩
+    except Exception as e:  # noqa: BLE001 - 时间引擎异常时退墙钟，不让跟踪崩
+        logger.debug("时间引擎读数不可用，退墙钟: %s", e)
         return None
 
 
@@ -447,7 +452,8 @@ class SatelliteTracker:
         """
         try:
             cache_dir = _tle_cache_dir()
-        except Exception:  # noqa: BLE001 - 拿不到缓存目录就按无缓存处理
+        except Exception as e:  # noqa: BLE001 - 拿不到缓存目录就按无缓存处理
+            logger.debug("拿不到 TLE 缓存目录，按无缓存处理: %s", e)
             return 0
         if not os.path.isdir(cache_dir):
             return 0
@@ -707,7 +713,8 @@ class SatelliteTracker:
             return False
         try:
             sat = EarthSatellite(entry["line1"], entry["line2"], entry["name"], self._ts)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - TLE 不可用即拒绝跟踪该星
+            logger.warning("构建卫星传播器失败，拒绝跟踪 %s: %s", name, e)
             self._sat = None
             self._diff = None
             return False
@@ -802,7 +809,8 @@ class SatelliteTracker:
         try:
             from .time_basis import get_clock_guard
             cguard = get_clock_guard().observe()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 守卫失败不影响逐点几何
+            logger.debug("时钟守卫观测失败，按 ok 处理: %s", e)
             cguard = {"type": "ok"}
         clock_warning = (cguard.get("warning", "")
                          if cguard.get("type") != "ok" else "")
@@ -833,7 +841,8 @@ class SatelliteTracker:
             if r2 is not None:
                 dop2 = -r2[3] * 1000.0 / C_LIGHT_MPS * self._downlink_freq_hz
                 dop_rate = dop2 - dop
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 变化率是参考量，失败按 0
+            logger.debug("多普勒变化率计算失败，按 0 上报: %s", e)
             dop_rate = 0.0
 
         return {
@@ -921,6 +930,7 @@ class SatelliteTracker:
                 min_alt=min_alt,
                 start_unix=start_unix,
             )
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 预测失败按无过境返回
+            logger.debug("过境预测失败，按无过境返回: %s", e)
             return None
         return passes[0] if passes else None

@@ -4030,6 +4030,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 W：silent 1516->1508 / defects 1514->1506 读数记录） | 2026-12-13 23:11 | 本笔 |
 | `mbdsdr_ai/subagents.py` | 证据线/248c3a42（批次 X：子代理视图/上下文/执行异常 8 处 debug 留痕） | 2026-12-13 23:16 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 X：silent 1508->1500 / defects 1506->1498 读数记录） | 2026-12-13 23:16 | 本笔 |
+| `mbdsdr_ai/sat_tracker.py` | 证据线/248c3a42（批次 Y：跟踪链路 7 处留痕（刷新/时间引擎/缓存/EarthSatellite/时钟守卫/多普勒变化率/预测）） | 2026-12-13 23:21 | 本笔 |
+| `mbdsdr_ai/pointing_session.py` | 证据线/248c3a42（批次 Y：两级指向回调失败 7 处留痕（粗/精/能力/Abort/轮询/解算）） | 2026-12-13 23:21 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 Y：silent 1500->1486 / defects 1498->1484 读数记录） | 2026-12-13 23:21 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
