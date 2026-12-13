@@ -1766,7 +1766,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   全绿（行尾根治生效）。队列 #8 销账，收尾件拆出 #10。
 
 - 2026-11-05（接续线）：`mbdsdr_ai/agent.py` 自编程四工具从 arm_manual 自报改为外部确认一次性 `confirm_token`（`tx_guard` 单一事实源），schema 移除 arm_manual；`desktop/mcp_protocol.py` 仅改 schema 注入（执行层真人确认不变）。**报备审计线**：本次动到 `agent.py`，但只动 `_register_code_editor_tools` 段（约 3078-3244），未碰 catch-all；若审计棘轮同段在途，按 hunk 归属拆分，别整文件覆盖。
-- 2026-11-05（接续线，**给操作逻辑线**）：PTT 置灰问题已修 `9b803d07`，按钮状态可复位；复跑 `pytest tests/test_backend_tx_capability.py`。〔证：`9b803d07` — `mbdsdr_ai/sdr_backend.py:983` — `def supports_tx(self) -> bool:`（基准 `9b803d07`）〕
+- 2026-11-05（接续线，**给操作逻辑线**）：PTT 置灰问题已修 `9b803d07`，按钮状态可复位；复跑 `pytest tests/test_backend_tx_capability.py`。〔证：`9b803d07` — `mbdsdr_ai/sdr_backend.py:998` — `def supports_tx(self) -> bool:`（基准 `9b803d07`）〕
   `sdr_backend.SDRBackend` 新增
   `supports_tx()`（单一事实源：设备声明 ∧ 本类确有 `write_tx` ∧ 运行时就绪）
   与 `tx_capability()`（declared/implemented/ready/verified 四态）。HackRF / USRP /
@@ -1826,7 +1826,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   / `core/controller` / 注册表测试 / 本文档；未碰 main_window / rf_sky_view /
   spectrum_widget。未推送。
 
-- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2106` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
+- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2123` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
   `sdr_backend.DEFAULT_SAMPLE_RATE_HZ` 2.048M → **2.4 MS/s**
   （"首选，不是保证"）；设备不支持时 `nearest_sample_rate()` 回落，
   `status.sample_rate_hz` 回报实际值。三套 RTL 基线收口：`osmosdr_source`
@@ -3951,6 +3951,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_swallow_log_once.py` | 证据线/248c3a42（_log_once 行为钉扎（首次记/重复计数）） | 2026-12-13 11:23 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 C 读数（1854/1852）） | 2026-12-13 11:23 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 C） | 2026-12-13 11:23 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（按 §7.7 重定位 sdr_backend 三处四元组（批次 C 位移）） | 2026-12-13 11:26 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 §7.7 重定位（批次 C）） | 2026-12-13 11:26 | 本笔 |
+| `docs/doppler-compensation.md` | 证据线/248c3a42（prose 引用重定位到构造初始值行） | 2026-12-13 11:30 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 §7.7 重定位（批次 C 含 doppler prose）） | 2026-12-13 11:30 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
