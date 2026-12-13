@@ -4110,6 +4110,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/skill_registry.py` | 证据线/248c3a42（K06 批次 AL：技能激活事件分发失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
 | `mbdsdr_ai/tx_guard.py` | 证据线/248c3a42（K06 批次 AL：拒绝计数写入后端失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AL 读数记录（内核 ERROR 级清零 10->0）） | 2026-12-14 07:33 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 现状读数更新：silent 1322 / defects 1321 / 内核 ERROR 级 0（批次 AL 后）） | 2026-12-14 07:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
