@@ -55,7 +55,8 @@ def current_subagent_depth() -> int:
     """当前执行上下文的子 agent 深度（主 agent=0）。"""
     try:
         return int(_SUBAGENT_DEPTH.get())
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 深度是诊断量，读不到按主代理处理
+        logger.debug("子代理深度读取失败，按 0（主代理）处理: %s", e)
         return 0
 
 
@@ -529,7 +530,8 @@ class Subagent:
             return names
         try:
             names = set(self.tool_registry.get_tool_names())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 无清单即无工具视图
+            logger.debug("读取工具名清单失败，按空白名单返回: %s", e)
             return set()
         return {n for n in names if not n.startswith("subagent_")}
 
@@ -539,14 +541,16 @@ class Subagent:
             return []
         try:
             defs = self.tool_registry.get_tool_definitions() or []
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 无定义即无工具可调
+            logger.debug("读取工具定义失败，按空列表返回: %s", e)
             return []
         schemas = []
         for d in defs:
             try:
                 if d.get("function", {}).get("name") in visible:
                     schemas.append(d)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 单条畸形跳过，不拖垮整表
+                logger.debug("工具定义条目畸形，跳过: %s", e)
                 continue
         return schemas
 
@@ -560,7 +564,8 @@ class Subagent:
                 input_part = ("\n输入数据: "
                               + json.dumps(task.input_data, ensure_ascii=False,
                                            default=str))
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 序列化不了就退回 repr
+                logger.debug("input_data 无法 JSON 序列化，改用 repr: %s", e)
                 input_part = f"\n输入数据: {task.input_data!r}"
         system_content = (
             f"{self.system_prompt}\n\n"
@@ -588,7 +593,8 @@ class Subagent:
         def _total() -> int:
             try:
                 return sum(estimate_message_tokens(m) for m in self.context)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 估不出就按 0（不触发裁剪）
+                logger.debug("估算上下文 token 失败，按 0 处理: %s", e)
                 return 0
 
         if _total() <= self.max_context_tokens:
@@ -734,6 +740,7 @@ class Subagent:
                         outcome = ("executed" if getattr(res, "success", True)
                                    else "error")
                     except Exception as e:
+                        logger.debug("工具执行异常（已作为 tool 消息回灌模型）: %s", e)
                         tool_content = (
                             f"工具执行异常: {type(e).__name__}: {e}"
                             f"（未得到真实结果，不得据此下结论）")
@@ -844,7 +851,8 @@ class SubagentManager:
         # 在信号量上排队（不丢任务、不静默超额）。max_concurrent<=0 视为不限。
         try:
             _limit = int(max_concurrent)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 非法并发数按不限处理
+            logger.debug("max_concurrent 无法转 int，按 0（不限）处理: %s", e)
             _limit = 0
         self.max_concurrent = _limit if _limit > 0 else 0
         self._concurrency_sem = (

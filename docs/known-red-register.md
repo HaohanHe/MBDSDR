@@ -459,6 +459,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   这条链是桌面每秒轮询的单一入口：透传层任何一处抛错都会让天空图/授时
   判定整块失效，因此全部「回退到空值 + 留痕」，绝不向上抛；
   GNSS 掉线时用户看到的仍是「无定位」，日志里能查到是哪一项读失败。
+  批次 X 收口子代理 `subagents.py` 8 处：`silent=1500` / `defects=1498`。
+  覆盖子代理深度读取、工具名清单、工具定义表、单条定义跳过、`input_data`
+  序列化回落 `repr`、上下文 token 估算、工具执行异常（已作为 tool 消息回灌
+  模型）、`max_concurrent` 转 int。
+  这一批里「工具执行异常」特意只用 `debug`：异常正文已经作为 tool 消息交给
+  模型并计入 `outcome="error"`，再写 `warning` 会把一次正常的工具失败
+  重复报给操作员；其余是视图/上下文拼装时的降级，缺项就退到空集或 0。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
