@@ -269,6 +269,7 @@ class OpenDevice:
         try:
             self._backend.sample_rate = float(rate_hz)
         except Exception as e:
+            logger.debug("写入采样率失败，句柄判死: %s", e)
             self._fault("设置采样率", e)
         self._sample_rate_hz = float(rate_hz)
         # 链按旧采样率构建，速率变了必须重建
@@ -293,6 +294,7 @@ class OpenDevice:
         try:
             self._backend.center_freq = hz
         except Exception as e:
+            logger.debug("写入中心频率失败，句柄判死: %s", e)
             self._fault("设置频率", e)
 
     def set_gain(self, gain_db: float) -> None:
@@ -309,8 +311,10 @@ class OpenDevice:
             try:
                 self._backend.set_gain(db)
             except Exception as e2:
+                logger.debug("调用 set_gain() 失败，句柄判死: %s", e2)
                 self._fault("设置增益", e2)
         except Exception as e:
+            logger.debug("写入增益失败，句柄判死: %s", e)
             self._fault("设置增益", e)
 
     # -- 读样本 -------------------------------------------------------------
@@ -392,7 +396,8 @@ class OpenDevice:
                 from .receive_chain import ReceiveChain
                 self._chain = ReceiveChain(fs_in=self._sample_rate_hz, mode=mode)
                 self._chain_mode = mode
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 建链失败按无链返回
+                logger.debug("构建接收链失败，按未建链继续: %s", e)
                 self._chain = None
         return self._chain
 
@@ -447,7 +452,8 @@ class OpenDevice:
                 except Exception as e:
                     # 无声卡时降级为只缓冲，不崩；但要留下「为什么没声」。
                     logger.debug("声卡启动失败（降级为只缓冲）: %s", e)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 播放器不可用改为只缓冲
+                logger.debug("创建音频播放器失败，降级为只缓冲: %s", e)
                 self._audio_player = None
         return self.ensure_audio_worker(mode)
 
@@ -513,7 +519,11 @@ class OpenDevice:
                 break  # 纯拉流空闲：让出设备读通道，别饿死读谱/录制
             try:
                 iq = self.read_samples(READ_BLOCK)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 单次读失败短退避重试
+                # 音频泵每 20ms 一轮：同一故障只留首个，避免刷屏。
+                if not getattr(self, "_reader_read_error_logged", False):
+                    self._reader_read_error_logged = True
+                    logger.debug("音频读线程读样本失败（后续同类只留首个）: %s", e)
                 stop.wait(0.02)
                 continue
             if iq is None or len(iq) == 0:
@@ -524,7 +534,8 @@ class OpenDevice:
                 try:
                     raw_q.put(iq, timeout=0.1)
                     break
-                except Exception:
+                except queue.Full:
+                    # 有界队列满＝DSP 落后，背压期间继续等，不是异常。
                     continue
 
     def _audio_loop(self, stop: threading.Event,
@@ -534,7 +545,8 @@ class OpenDevice:
                 break
             try:
                 iq = raw_q.get(timeout=0.1)
-            except Exception:
+            except queue.Empty:
+                # 正常空读：读线程暂时没投递，继续等。
                 continue
             # 每轮重新解析链：set_sample_rate()/set_demod() 会把 _chain 置空或
             # 换模式，若继续用旧引用会静默死在 AttributeError 里（不出声也不报错）。
@@ -544,7 +556,11 @@ class OpenDevice:
                 continue
             try:
                 audio = chain.process(iq)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 单块处理失败跳过该块
+                # 每块音频都走这里：同一故障只留首个，避免 debug 刷屏。
+                if not getattr(self, "_chain_process_error_logged", False):
+                    self._chain_process_error_logged = True
+                    logger.debug("音频链处理失败（后续同类只留首个）: %s", e)
                 continue
             if audio is None or len(audio) == 0:
                 continue

@@ -4019,6 +4019,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据线/248c3a42（§7.7：sdr_backend 默认采样率注释行号重定位（2125->2134）） | 2026-12-13 22:42 | 本笔 |
 | `mbdsdr_ai/core/controller.py` | 证据线/248c3a42（批次 T：控制面可选能力降级 20 处补 debug 留痕（音频签名自适应/录制收尾/服务启动）） | 2026-12-13 22:48 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 T：silent 1556->1536 / defects 1554->1534 读数与分级口径） | 2026-12-13 22:48 | 本笔 |
+| `mbdsdr_ai/device_manager.py` | 证据线/248c3a42（批次 U：写频/建链/音频泵 10 处留痕，两处 catch-all 收窄为 queue.Full/Empty） | 2026-12-13 22:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 U：silent 1536->1526 / defects 1534->1524 读数记录） | 2026-12-13 22:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

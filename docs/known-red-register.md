@@ -435,6 +435,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `{"error": "not_available"}`、空块或 `None`，日志用 `debug` 记原始异常
   即可；两处**签名自适应**（`start_audio`/`read_audio`）里 `TypeError` 是
   正常分支，必须用 `debug`——写成 `warning` 会让每次调用刷两条。
+  批次 U 收口 `device_manager.py` 10 处：`silent=1526` / `defects=1524`，
+  全仓 catch-all 处理器 2940→2938。覆盖写采样率/频率/增益失败（三处
+  `_fault` 之前补原始异常）、建链失败、播放器创建失败、读线程读样本失败、
+  有界队列投递/取块、音频链逐块处理。
+  这一批有两处是**把 catch-all 收窄成精确类型**而不是加日志：`raw_q.put`
+  只会抛 `queue.Full`、`raw_q.get` 只会抛 `queue.Empty`，原来
+  `except Exception: continue` 会把真正的编程错误也吞掉；收窄后语义更准，
+  也自然从静默清单里消失。两处高频泵（读样本、逐块处理）用「首个留痕 +
+  后续只计数」的一次性标志，避免每 20 ms 刷一条。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
