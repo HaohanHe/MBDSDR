@@ -444,6 +444,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `except Exception: continue` 会把真正的编程错误也吞掉；收窄后语义更准，
   也自然从静默清单里消失。两处高频泵（读样本、逐块处理）用「首个留痕 +
   后续只计数」的一次性标志，避免每 20 ms 刷一条。
+  批次 V 收口运行时快照读取 `runtime_sources.py` 10 处：`silent=1516` /
+  `defects=1514`。覆盖属性读取与回调（`_call_or_value` 两处）、连接态
+  探测两路、重连状态读取、字段别名读取、NMEA 时间组合、ZDA 时间解析、
+  读停顿来源适配器与后端回落。
+  这一批的分级理由是**快照必须永远能出**：这些读取都在「给 UI/网关拼一份
+  只读快照」的路径上，任何一处抛错都会让整份快照失败；因此逐处回退到
+  `None`/`False` 并留 `debug`，读不到就如实写「缺」，绝不猜一个值。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。

@@ -152,12 +152,14 @@ def _call_or_value(obj: Any, name: str) -> Any:
         return None
     try:
         attr = getattr(obj, name)
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 快照读取失败按缺失处理
+        logger.debug("读取属性 %s 失败，按 None 返回: %s", name, e)
         return None
     if callable(attr):
         try:
             return attr()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 回调失败按缺失处理
+            logger.debug("调用 %s() 失败，按 None 返回: %s", name, e)
             return None
     return attr
 
@@ -169,12 +171,14 @@ def _read_connected(obj: Any) -> bool:
     for name in ("is_connected", "connected"):
         try:
             attr = getattr(obj, name)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 试下一个连接态字段
+            logger.debug("探测连接态属性 %s 失败，试下一个: %s", name, e)
             continue
         if callable(attr):
             try:
                 attr = attr()
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 试下一个连接态字段
+                logger.debug("调用 %s() 读连接态失败，试下一个: %s", name, e)
                 continue
         if attr is not None:
             return bool(attr)
@@ -192,7 +196,8 @@ def _read_reconnect(sdr: Any) -> Dict[str, Any]:
         return out
     try:
         raw = getter()
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 读不到重连态就给完整空态
+        logger.debug("读取 SDR 重连状态失败，按空态返回: %s", e)
         return out
     if not isinstance(raw, Mapping):
         return out
@@ -243,7 +248,8 @@ def _as_mapping(obj: Any) -> Dict[str, Any]:
                 if hasattr(obj, name):
                     out[key] = getattr(obj, name)
                     break
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 跳过坏字段，继续下一个别名
+                logger.debug("读取字段 %s 失败，跳过该别名: %s", name, e)
                 continue
     return out
 
@@ -286,7 +292,8 @@ def _combine_nmea(utc_time: Any, date: Any) -> Optional[datetime]:
         except ImportError:  # 包外直接运行时降级
             from gnss_timestamps import combine_nmea_time_date  # type: ignore
         return _coerce_datetime(combine_nmea_time_date(utc_time, date))
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 时间缺失按未知处理，不猜日期
+        logger.debug("NMEA 时间组合失败，按缺失处理: %s", e)
         return None
 
 
@@ -354,7 +361,8 @@ def _gnss_datetime(monitor: Any) -> Optional[datetime]:
         try:
             from .gnss_timestamps import nmea_log_to_utc_datetime
             dt = nmea_log_to_utc_datetime([zda.strip()])
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - ZDA 解析失败按缺失处理
+            logger.debug("ZDA 时间解析失败，按缺失处理: %s", e)
             dt = None
         if dt is not None:
             return _coerce_datetime(dt)
@@ -484,14 +492,16 @@ class RuntimeSources:
         # 统一投影）；没有适配器字段时再读后端自己的 stalled。
         try:
             source_stalled = getattr(sdr, "stalled", None)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 适配器缺字段时改读后端
+            logger.debug("读取来源适配器 stalled 失败，改读后端: %s", e)
             source_stalled = None
         if isinstance(source_stalled, bool):
             info["stalled"] = source_stalled
         else:
             try:
                 info["stalled"] = bool(getattr(backend, "stalled", False))
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 读不到就按未停顿上报
+                logger.debug("读取后端 stalled 失败，按 False 上报: %s", e)
                 info["stalled"] = False
         try:
             source_reason = getattr(sdr, "last_read_reason", None)
