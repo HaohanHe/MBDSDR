@@ -509,6 +509,21 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：晨昏时刻算不出时退回 20:00–06:00 固定窗口并标 `twilight_mode=
   fallback`，天体/过境失败写进 `notes`/`degraded` 让调用方看见缺项；日志只
   补 `debug` 记原始异常，不把「本地天气源不可用」升级成全局故障。
+  批次 AD 收口音频输出与设备枚举 10 处：`silent=1419` / `defects=1417`，
+  `whitelisted=1` / `whitelist_stale=0`。`audio_out.py` 5 处（模块级
+  `sounddevice` 导入、`start()` 打开流、`write()` 单块、重采样、`set_gain`）；
+  `audio_device_manager.py` 5 处（模块级导入、设备项字段规范化、`query_devices`
+  返回值两路迭代回落、监视循环指纹计算）。
+  这一批顺带做了**守正**的一步：`audio_out.py` 的模块级导入原先靠
+  `scripts/swallow_whitelist.json` 豁免，现在自己写 `debug` 留痕，豁免失去
+  依据（扫描器报 `whitelist_stale=1`），因此把该条从白名单删除，白名单只剩
+  `scripts/hw_acceptance/ring6_sky_mode.py` 的 `_moon_reference`（skyfield +
+  仓库外 de421.bsp 的真实外部边界）。`tests/test_swallow_guard.py` 的实数
+  钉扎同步改为 `len(entries) == 1`——白名单只减不增，能自己留痕的边界不许
+  再占豁免名额。分级：`query_devices` 本身失败用 `warning`（整块枚举拿不到，
+  是能力缺失）；条目字段非法、DeviceList 不可迭代、按索引也失败、指纹算不出
+  都只是单个设备/单轮轮询的降级，用 `debug`，且枚举结果始终是**空列表或跳过
+  该项**，绝不编造设备。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。

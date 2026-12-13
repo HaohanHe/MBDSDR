@@ -4051,6 +4051,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sync_tools.py` | 证据线/248c3a42（批次 AC：FLL/符号同步/GMSK/频率轨迹/Costas 6 处 debug 留痕） | 2026-12-14 01:22 | 本笔 |
 | `mbdsdr_ai/sky_weather.py` | 证据线/248c3a42（批次 AC：天气源/晨昏窗口/天体趋势/过境降级 6 处 debug 留痕） | 2026-12-14 01:22 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 AC：silent 1441->1429 / defects 1439->1427 读数记录） | 2026-12-14 01:22 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 AD：音频输出 audio_out.py 5 处与设备枚举 audio_device_manager.py 5 处留痕；模块级 sounddevice 导入已有 debug，删除其白名单豁免（silent 1419 / whitelisted 1 / stale 0）） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：mbdsdr_ai/audio_device_manager.py 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：mbdsdr_ai/audio_out.py 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：scripts/swallow_whitelist.json 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：tests/test_swallow_guard.py 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `mbdsdr_ai/audio_device_manager.py` | 证据线/248c3a42（批次 AD 同一笔：mbdsdr_ai/audio_device_manager.py 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
+| `mbdsdr_ai/audio_out.py` | 证据线/248c3a42（批次 AD 同一笔：mbdsdr_ai/audio_out.py 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
+| `scripts/swallow_whitelist.json` | 证据线/248c3a42（批次 AD 同一笔：scripts/swallow_whitelist.json 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
+| `tests/test_swallow_guard.py` | 证据线/248c3a42（批次 AD 同一笔：tests/test_swallow_guard.py 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -25,16 +25,20 @@ MBDSDR AI 内核 - 实时音频输出
 """
 
 import collections
+import logging
 import threading
 from typing import Optional
 
 import numpy as np
 
+logger = logging.getLogger(__name__)
+
 # sounddevice 是可选依赖：导入失败时整体降级，不抛异常
 try:
     import sounddevice as sd  # type: ignore
     _SD_AVAILABLE = True
-except Exception:  # pragma: no cover - 取决于运行环境
+except Exception as e:  # pragma: no cover - 取决于运行环境
+    logger.debug("sounddevice 导入失败，音频输出降级为不可用: %s", e)
     sd = None  # type: ignore
     _SD_AVAILABLE = False
 
@@ -228,7 +232,8 @@ class AudioPlayer:
                 )
                 self._stream.start()
                 return True
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 打开失败即降级为不可用
+                logger.debug("打开音频流失败，降级为不可用: %s", e)
                 # 打开失败（无设备 / 采样率不支持等）：降级为不可用
                 self._stream = None
                 self.available = False
@@ -291,7 +296,8 @@ class AudioPlayer:
                 self._queue.append(data)
                 self._queued_samples += n
             return n
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 单块写入失败按 0 返回
+            logger.debug("写入音频块失败，本块丢弃: %s", e)
             return 0
 
     def _resample_to_native(self, data: np.ndarray, in_sr: float) -> np.ndarray:
@@ -316,7 +322,8 @@ class AudioPlayer:
             self._resamp_cache[key] = rs
         try:
             return rs.process(data)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 重采样失败原样返回，上层 clip
+            logger.debug("重采样失败，按原样返回: %s", e)
             # 重采样异常兜底：原样返回（不放大、不崩溃），上层 clip
             return np.asarray(data, dtype=np.float32)
 
@@ -341,7 +348,8 @@ class AudioPlayer:
         """设置播放增益（0.0-5.0），越界会被 clip 到合法范围。"""
         try:
             g = float(gain)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 非数值增益忽略本次设置
+            logger.debug("增益不是数值，忽略本次设置: %s", e)
             return
         self.gain = max(0.0, min(5.0, g))
 

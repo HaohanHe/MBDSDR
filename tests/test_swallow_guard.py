@@ -257,7 +257,7 @@ def test_real_whitelist_entry_passes_full_gate():
     entries = json.loads(
         (REPO_ROOT / "scripts" / "swallow_whitelist.json").read_text(encoding="utf-8")
     )["entries"]
-    assert len(entries) == 2, "新增白名单必须逐条人工复核，这里按实数钉扎"
+    assert len(entries) == 1, "新增白名单必须逐条人工复核，这里按实数钉扎"
     for entry in entries:
         assert scanner._entry_issue(entry, REPO_ROOT) == "", entry.get("path")
 
@@ -266,7 +266,12 @@ def test_real_whitelist_entry_passes_full_gate():
 
 
 def test_audio_player_degrades_without_sounddevice(monkeypatch):
-    """覆盖白名单 audio_out.py:37：sounddevice 缺失时整条音频链降级。"""
+    """sounddevice 缺失时整条音频链降级。
+
+    该导入边界（``audio_out.py`` 模块级）现在自己写 ``debug`` 留痕，
+    已从 ``scripts/swallow_whitelist.json`` 移出——白名单只留真正静默的
+    外部边界；本用例钉的是降级行为本身，不依赖白名单条款。
+    """
     import numpy as np
     from mbdsdr_ai import audio_out
 
