@@ -426,6 +426,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   每台设备试 USB 字符串与调谐器型号，USB 枚举会连试三个地址，写 `warning`
   会刷屏）；`_ring_read` 那处已有 `_mark_link_lost` 记账，补一条 `debug`
   把原始异常留在日志里，避免只看到「已断开」却查不到原因。
+  批次 T 收口控制面 `core/controller.py` 20 处：`silent=1536` / `defects=1534`。
+  覆盖主增益解析、重试关闭后端、后端 `start_audio` 两代签名、极简鉴频、
+  后端 `read_audio` 两代签名、调制识别、解码器模块导入、TLE 来源分析、
+  过境一致性对拍、过境预测、卫星调谐、录制器打开/快照/起点事件/关闭、
+  远程控制与 Web 服务启动、ANR 噪声底学习。
+  分级口径：这些都是「可选能力缺失 / 后端不支持」的降级，调用方已经拿到
+  `{"error": "not_available"}`、空块或 `None`，日志用 `debug` 记原始异常
+  即可；两处**签名自适应**（`start_audio`/`read_audio`）里 `TypeError` 是
+  正常分支，必须用 `debug`——写成 `warning` 会让每次调用刷两条。
 - **2026-12-13 整组全量**（HEAD `f56ac6f3`，批次 C/D 与折射收口之后）：
   组 0 `5307 passed / 5 skipped`（21:26），组 1 `8300 passed / 8 skipped /
   1 xfailed`（34:59），合计 **13 607 passed / 13 skipped / 1 xfailed / 0 failed**。
