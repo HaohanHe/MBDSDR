@@ -23,9 +23,11 @@ from typing import Dict, List, Any, Optional, Tuple
 try:
     from .gmst import gmst_rad_iau1982
     from .geodesy import WGS72 as _WGS72_ELLIPSOID
+    from .atmosphere import saemundsson_arcmin as _saemundsson_arcmin
 except ImportError:  # 扁平导入（部分脚本直挂 mbdsdr_ai 目录）
     from gmst import gmst_rad_iau1982
     from geodesy import WGS72 as _WGS72_ELLIPSOID
+    from atmosphere import saemundsson_arcmin as _saemundsson_arcmin
 from enum import Enum
 
 from .environment_facts import (
@@ -54,10 +56,9 @@ J2000_MJD = 51544.5
 # 地球参数
 EARTH_FLATTENING = 1.0 / 298.257223563  # WGS84 扁率
 
-# Saemundsson 公式的气象归一化基准（只是公式里的参考量，不是观测缺省值）。
-# 观测气象缺项时绝不用这两条基准代入，而是返回 None / 标 unknown。
-REFRACTION_REF_PRESSURE_HPA = 1013.25
-REFRACTION_REF_TEMPERATURE_K = 283.15
+# 折射公式本体在 ``mbdsdr_ai.atmosphere``（saemundsson_arcmin / bennett_arcmin），
+# 与 airmass 同一布局。此处不再保留独立的气象归一化基准常量：Saemundsson
+# 原式的基准就是 P=1010 hPa、283/(273+T)，多一份常量就等于多一个口径。
 
 
 def _weather_status_of(facts: List["EnvironmentFact"], now=None) -> str:
@@ -515,23 +516,14 @@ def compute_refraction(
     if alt_deg < -2.0:
         return 0.0
 
-    # 折射公式（弧分）
-    # R = 1.02 / tan(h + 10.3/(h + 5.11))
-    h = alt_deg
-    if h > -0.5:
-        refraction_arcmin = 1.02 / math.tan(math.radians(h + 10.3 / (h + 5.11)))
-    else:
-        # 低仰角使用更复杂的公式
-        refraction_arcmin = 1.0 / math.tan(math.radians(h + 7.31 / (h + 4.4)))
-
-    # 气象修正（实测值对公式参考态的归一化）
-    pressure_factor = float(observer.pressure_hpa) / REFRACTION_REF_PRESSURE_HPA
-    temp_kelvin = float(observer.temperature_c) + 273.15
-    temp_factor = REFRACTION_REF_TEMPERATURE_K / temp_kelvin
-    refraction_arcmin *= pressure_factor * temp_factor
-
-    # 转为度
-    return refraction_arcmin / 60.0
+    # 正向（几何 → 视）只允许 Saemundsson；公式本体与气象归一化都在
+    # ``atmosphere.saemundsson_arcmin``。旧实现在 -0.5° 以下改用 Bennett
+    # 系数——那是「视 → 几何」的反向公式，方向用反了，已按唯一公式源纠正。
+    return _saemundsson_arcmin(
+        alt_deg,
+        float(observer.pressure_hpa),
+        float(observer.temperature_c),
+    ) / 60.0
 
 
 def compute_airmass(alt_deg: float) -> float:

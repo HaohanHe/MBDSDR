@@ -54,6 +54,8 @@ except Exception:  # pragma: no cover - 直接脚本运行
 __all__ = [
     "TwilightInfo",
     "compute_twilight_times",
+    "saemundsson_arcmin",
+    "bennett_arcmin",
     "atmospheric_refraction",
     "airmass",
     "kasten_young_airmass",
@@ -136,15 +138,55 @@ def sun_altitude_deg(jd_ut: float, lat_deg: float, lon_deg: float) -> float:
 
 
 # ── 大气折射 ─────────────────────────────────────────────────
+# 公式本体只有这里一份（与 airmass 同一布局：物理公式在下，调用口径在上）。
+#   正向（几何高度 → 视高度）：Saemundsson
+#   反向（视高度 → 几何高度）：Bennett
+# 两者都只返回「公式值」（弧分），**不**替调用方决定地平线以下怎么取：
+#   * ``atmospheric_refraction``（本模块）：≤ -3.54° 归零、> 90° 归零；
+#   * ``astronomy.compute_refraction``：气象未实测不代算（返回 ``None``）、
+#     < -2° 归零；
+#   * ``astronomy.refraction``：≤ -5° 归零（该模块公开参考值的既有口径）。
+# 这三个都是产品/接口语义，不是物理公式；公式只允许在这里改。
+
+
+def saemundsson_arcmin(true_alt_deg: float,
+                       pressure_hpa: float = 1013.25,
+                       temperature_c: float = 10.0) -> float:
+    """Saemundsson 正向折射（角分）：几何高度 → 视高度的抬升量。
+
+        r = (P/1010) * (283/(273+T)) * [1.02/tan(h + 10.3/(h+5.11)) + 0.0019279]
+
+    ``h`` 为几何高度（度）。末项 0.0019279 是公式自带的常数项（量级 1e-3′，
+    可忽略但按原式保留，改动会让全仓参考值同时漂移）。
+    本函数不做高度域取舍——见上方注释里各调用方的口径。
+    """
+    press_temp_corr = pressure_hpa / 1010.0 * 283.0 / (273.0 + temperature_c)
+    x = math.radians(true_alt_deg + 10.3 / (true_alt_deg + 5.11))
+    return press_temp_corr * (1.02 / math.tan(x) + 0.0019279)
+
+
+def bennett_arcmin(obs_alt_deg: float,
+                   pressure_hpa: float = 1013.25,
+                   temperature_c: float = 10.0) -> float:
+    """Bennett 反向折射（角分）：视高度 → 几何高度需扣除的量。
+
+        r = (P/1010) * (283/(273+T)) * [1.00/tan(h + 7.31/(h+4.4)) + 0.0013515]
+
+    ``h`` 为**视**高度（度）。反向路径只能用这条公式：拿 Bennett 系数去算
+    几何→视方向（旧 ``astronomy.compute_refraction`` 在 -0.5° 以下的做法）
+    属于用错方向的公式。
+    """
+    press_temp_corr = pressure_hpa / 1010.0 * 283.0 / (273.0 + temperature_c)
+    x = math.radians(obs_alt_deg + 7.31 / (obs_alt_deg + 4.4))
+    return press_temp_corr * (1.0 / math.tan(x) + 0.0013515)
+
+
 def atmospheric_refraction(alt_deg: float,
                           pressure_hpa: float = 1013.25,
                           temperature_c: float = 10.0) -> float:
     """大气折射修正角（度，正值 = 视高度比几何高度高）。
 
-    使用 Saemundsson 公式（几何高度 → 视高度）：
-
-        r = (P/1010) * (283/(273+T)) / 60
-            * [ 1.02 / tan((h + 10.3/(h+5.11))°) + 0.0019279 ]
+    公式本体在 :func:`saemundsson_arcmin`；本函数只保留自己的高度域口径。
 
     标准大气(P=1013.25, T=10°C)下：
       - h=0°   → ≈ 0.48°（约 29'，地平线附近典型值 29-34'）
@@ -160,11 +202,7 @@ def atmospheric_refraction(alt_deg: float,
     """
     if alt_deg <= -3.54:
         return 0.0
-    h = alt_deg
-    press_temp_corr = pressure_hpa / 1010.0 * 283.0 / (273.0 + temperature_c) / 60.0
-    x = math.radians(h + 10.3 / (h + 5.11))
-    r_arcmin = 1.02 / math.tan(x) + 0.0019279
-    r_deg = press_temp_corr * r_arcmin
+    r_deg = saemundsson_arcmin(alt_deg, pressure_hpa, temperature_c) / 60.0
     # 天顶处截断
     if alt_deg > 90.0:
         r_deg = 0.0
