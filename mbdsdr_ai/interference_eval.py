@@ -20,10 +20,13 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["jammer_generate", "interference_assess", "register_tool_registry"]
 
@@ -271,6 +274,8 @@ def register_tool_registry(registry) -> None:
                       else None),
             )
         except Exception as e:  # noqa: BLE001
+            # 合成失败：正文已带原因（clean_exc），日志补同一份
+            logger.debug("interference_eval 干扰合成失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"干扰合成失败: {clean_exc(e)}")
         data = {k: v for k, v in res.items() if k != "iq"}
@@ -284,6 +289,8 @@ def register_tool_registry(registry) -> None:
                 args.get("before", []), args.get("after", []),
                 float(args.get("sample_rate_hz", 1e6)))
         except Exception as e:  # noqa: BLE001
+            # 评估失败（长度不一致/非有限值）≠ 干扰很小；正文带原因，日志补同一份
+            logger.debug("interference_eval 干扰评估失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"干扰评估失败: {clean_exc(e)}")
         return ToolResult(success=True,

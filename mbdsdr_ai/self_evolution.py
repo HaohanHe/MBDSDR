@@ -315,6 +315,10 @@ class SelfEvolutionEngine:
             syntax_ok = proc.returncode == 0
             syntax_out = (proc.stderr or proc.stdout or "")[:600]
         except Exception as e:
+            # py_compile 自己都跑不起来（解释器异常/超时）→ 按语法不通过，
+            # 原因写进 syntax_out 供上层展示，同时留痕
+            logger.debug("self_evolution py_compile 执行异常（按不通过处理）path=%s: %s",
+                         path, e)
             syntax_ok = False
             syntax_out = f"py_compile 异常: {type(e).__name__}: {e}"
 
@@ -472,6 +476,8 @@ class SelfEvolutionEngine:
                 restored.append(rp)
                 self._disk_backups.pop(pid, None)
             except Exception as e:
+                # 真实文件回滚失败 → 立刻中止并如实报错（不假装回滚成功，也不继续删备份）
+                logger.debug("self_evolution 真实文件回滚失败 path=%s: %s", rp, e)
                 return False, f"真实文件 {rp} 回滚失败: {e}"
         # 2) 再回退版本库
         if version_id:

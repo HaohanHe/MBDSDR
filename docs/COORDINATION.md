@@ -4264,6 +4264,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1033 / defects=1032 / ratchet=158，批次 BG 记账） | 2026-12-15 01:26 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BG 十二处）） | 2026-12-15 01:26 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（sdr_tools 顶部增行后站址提醒四元组 5064→5066（保留基准 cff501fc）） | 2026-12-15 01:29 | 本笔 |
+| `mbdsdr_ai/session_log.py` | 证据线/248c3a42（批次 BH：初始化/序列化/写盘失败三处补 debug（接管 2026-11-13 起超时的旧 claim A03静默降级线/6ae85f56，已超时 45944 分钟）） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/model_manager.py` | 证据线/248c3a42（批次 BH：工具参数与弱模型 JSON 三处解析失败补 debug） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/llm_judge.py` | 证据线/248c3a42（批次 BH：LLM 评判回退与解析失败默认分两处补 debug，占位分已注明） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/self_evolution.py` | 证据线/248c3a42（批次 BH：py_compile 执行异常与真实文件回滚失败两处补 debug） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/interference_eval.py` | 证据线/248c3a42（批次 BH：干扰合成与评估失败两处补 debug） | 2026-12-15 01:36 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1021 / defects=1020 / ratchet=157，批次 BH 记账并写明 repro 不入白名单的口径） | 2026-12-15 01:36 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BH 十二处）） | 2026-12-15 01:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

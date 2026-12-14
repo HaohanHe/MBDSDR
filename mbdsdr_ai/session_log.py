@@ -15,10 +15,13 @@ MBDSDR AI 内核 - 会话事件日志（append-only JSONL）
 - daemon 友好：每次 emit 即 flush，进程崩溃也不丢已发生的事件。
 """
 import json
+import logging
 import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 SESSION_DIR = os.path.expanduser("~/.mbdsdr/sessions")
 
@@ -61,7 +64,9 @@ class SessionLog:
                 os.makedirs(self.directory, exist_ok=True)
                 self._path = os.path.join(
                     self.directory, f"{conversation_id}.jsonl")
-            except Exception:
+            except Exception as exc:
+                # 目录/路径建不出来 → 整份会话日志停写；必须留痕，否则「没日志」会被读成「没事件」
+                logger.debug("session_log 初始化失败（后续 emit 变 no-op）: %s", exc)
                 self._broken = True
 
     @property
@@ -86,14 +91,20 @@ class SessionLog:
             event.update(fields)
             try:
                 line = json.dumps(event, ensure_ascii=False, default=str)
-            except Exception:
+            except Exception as exc:
+                # 序列化失败 → 整份日志停写（继续写会写出半截行，读回时更糟）
+                logger.debug("session_log 事件序列化失败（停写）type=%s: %s",
+                             event_type, exc)
                 self._broken = True
                 return None
             try:
                 with open(self._path, "a", encoding="utf-8") as f:
                     f.write(line + "\n")
                     f.flush()
-            except Exception:
+            except Exception as exc:
+                # 写盘失败（盘满/只读/权限）→ 停写；日志要说清是哪一步失败
+                logger.debug("session_log 事件写盘失败（停写）path=%s: %s",
+                             self._path, exc)
                 self._broken = True
                 return None
             return event

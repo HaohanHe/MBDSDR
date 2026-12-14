@@ -256,13 +256,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `c72af2ba` 之后 + 批次 BG 工作树）**：`silent=1033` /
-  `defects=1032` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=158`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `f9e0f6b4` 之后 + 批次 BH 工作树）**：`silent=1021` /
+  `defects=1020` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=157`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BG 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BH 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 125 处全部是 WARN 级「降级有返回值」。
+  `mbdsdr_ai/` 113 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
+  113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -790,6 +791,22 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   「修复前/修复后」两列的 `sdr_tools.py` 行号已与现树不符（如 `no_rssi` 现
   8757、表内 7846），但那是当轮审计的时间点快照，机械平移等于改写历史证据，
   故**保持原样**；今后新增引用一律走四元组 + 基准提交。
+  批次 BH 收**会话日志 / 模型管理 / 自进化 / 评判与干扰评估** 12 处：
+  `silent=1021` / `defects=1020`，ratchet 158→157。`session_log.py` 3 处
+  （初始化建目录失败、事件序列化失败、事件写盘失败——一律停写并留痕，
+  因为「没日志」最容易被读成「没事件」）、`model_manager.py` 3 处
+  （工具参数二次解析失败原样回传、弱模型 JSON 直解失败、容错修复仍失败
+  按无调用处理）、`llm_judge.py` 2 处（LLM 评判失败回退规则分、评判响应
+  解析失败回退默认 5 分——两处都是**占位分不是真实评判**，必须留痕）、
+  `self_evolution.py` 2 处（`py_compile` 自身执行异常按不通过、真实文件
+  回滚失败立刻中止）、`interference_eval.py` 2 处（干扰合成/评估失败）。
+  **口径新增（`scripts/repro/` 不入白名单）**：剩余 113 处全部在
+  `scripts/repro/` 的 25 个**带日期的一次性复现/剖析脚本**里。按
+  `scripts/swallow_whitelist.json` 的四问（外部边界 reason + user_visible +
+  覆盖测试 + trigger 源码级校验），它们一条都不成立——不是第三方/网络/硬件
+  边界，也没有覆盖测试，硬登记会被门禁判「不合格」。所以**不登记、不放宽
+  闸门、不为了降数字去改一次性脚本**：它们不进产品面质量口径，数字保持
+  可见，逐批推进只在 `mbdsdr_ai/` 与 `scripts/`（非 repro）上做。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

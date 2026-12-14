@@ -28,10 +28,13 @@ LLMJudge：用 LLM 作为评判者，对 Agent 的输出进行多维评分。
 """
 
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Any, Optional, Callable
 from enum import Enum
+
+logger = logging.getLogger(__name__)
 
 
 class JudgeDimension(str, Enum):
@@ -191,7 +194,8 @@ class LLMJudge:
             # 解析 LLM 输出（期望 JSON 格式）
             return self._parse_judge_response(content)
         except Exception as e:
-            # LLM 调用失败，回退到规则评分
+            # LLM 调用失败，回退到规则评分——必须留痕，否则「规则分」会被当成「模型判的」
+            logger.debug("llm_judge LLM 评判失败（回退规则评分）: %s", e)
             return self._judge_with_rules(question, answer, tool_calls, context)
 
     def _build_judge_prompt(
@@ -285,8 +289,9 @@ class LLMJudge:
             result.verdict = result.get_verdict()
             return result
 
-        except Exception:
-            # 解析失败，返回默认评分
+        except Exception as exc:
+            # 解析失败 → 默认 5 分（占位，不是真实评判结果）；日志留原始异常
+            logger.debug("llm_judge 评判响应解析失败（回退默认 5 分占位）: %s", exc)
             return JudgeResult(
                 overall_score=5.0,
                 dimensions=[DimensionScore(dimension="parse_error", score=5.0, weight=1.0, reasoning="LLM 输出解析失败")],
