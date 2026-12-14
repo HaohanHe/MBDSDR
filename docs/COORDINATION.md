@@ -4324,6 +4324,19 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tle_fetch.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
 | `mbdsdr_ai/web_bridge_mcp.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
 | `docs/learn/nanovna/feature-parity.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十六批（BN）：任务编排/流水线守护 12 文件异常降级补 debug（feature_manager/guardian/module_graph/pointing_runner/sat_image_processing/sat_pipeline_runner/scheduler/skill_registry/star_detect/tool_budget/vna_pipeline/workflow_engine）；读数 silent 960→948、ratchet 145→143、内核顶层 42→30；tool_budget.py 按过期 14167 分钟接管（旧线 多机线/42）） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/feature_manager.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/guardian.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/module_graph.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/pointing_runner.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/sat_image_processing.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/sat_pipeline_runner.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/scheduler.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/skill_registry.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/star_detect.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/tool_budget.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/vna_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/workflow_engine.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -348,6 +348,9 @@ class Scheduler:
             cron_weekdays = cls._parse_cron_field(parts[4], 0, 6)
             py_weekdays = {7 if w == 0 else w for w in cron_weekdays}
         except Exception:
+            # cron 表达式解析失败：按 1 小时间隔兜底（不是「每分钟」也不是停摆），
+            # 原因留在 debug 里，免得用户以为表达式生效了
+            logger.debug("cron 表达式解析失败，按 3600s 间隔兜底: %r", cron_expr)
             return after_ts + 3600
 
         dt = datetime.datetime.fromtimestamp(after_ts)

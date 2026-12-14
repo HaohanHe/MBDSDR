@@ -7,11 +7,14 @@
 """
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 from typing import Callable, Optional
 
 from .pointing_session import PointingRequest, PointingSession, PointingSnapshot, PointingStage
+
+logger = logging.getLogger(__name__)
 
 
 class PointingRunner:
@@ -91,6 +94,10 @@ class PointingRunner:
                     return
                 # 移动/验证阶段忽略迟到的确认，不让旧点击推进新阶段。
         except Exception as exc:  # 驱动器自身故障也必须让 UI 收到终态
+            # UI 收到 FAILED 终态；debug 留目标名与异常，便于区分「设备拒绝」
+            # 与「驱动器自身炸了」——两者对外都是失败，但归因不同
+            logger.debug("指向驱动器异常（目标 %s）: %s",
+                         getattr(request, "target_name", "?"), exc)
             self._publish(PointingSnapshot(
                 PointingStage.FAILED, f"指向驱动器异常：{exc}",
                 error="driver_exception", target_name=request.target_name))

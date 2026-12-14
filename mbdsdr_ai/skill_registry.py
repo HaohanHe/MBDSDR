@@ -212,6 +212,8 @@ class SkillRegistry:
             with open(sk.path, "r", encoding="utf-8") as f:
                 text = f.read()
         except Exception as e:  # noqa: BLE001
+            # 读取失败以可读文案回给模型（技能名 + 原因），debug 带路径
+            logger.debug("技能 %s 正文读取失败（%s）: %s", name, sk.path, e)
             return f"读取技能 {name} 失败: {e}"
         _, body = _parse_frontmatter(text)
         self._emit_activated(sk)

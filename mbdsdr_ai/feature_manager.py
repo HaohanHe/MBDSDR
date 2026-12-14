@@ -14,11 +14,14 @@ mbdsdr_ai/feature_manager.py — 特性插件管理器
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from .plugin_manager import Plugin
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["Feature", "FeatureManager", "FeatureState"]
 
@@ -131,5 +134,8 @@ class FeatureManager:
                 if entry.started:
                     try:
                         entry.instance.process(data)
-                    except Exception:
+                    except Exception as exc:
+                        # 单个特性处理失败只把自己置 ERROR，不牵连其他特性的广播
+                        logger.debug("特性 %s 处理数据失败，标记 ERROR: %s",
+                                     getattr(entry.instance, "name", "?"), exc)
                         entry.instance._state = FeatureState.ERROR

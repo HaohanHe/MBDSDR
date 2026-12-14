@@ -387,7 +387,11 @@ class WorkflowEngine:
         # 简单条件：变量名存在且非空/非False
         try:
             return bool(context.get(condition, False))
-        except Exception:
+        except Exception as exc:
+            # context 不是映射等异常 → 按「条件成立」继续（原行为），
+            # debug 留条件原文，免得条件静默变成恒真而无人察觉
+            logger.debug("工作流条件求值异常，按成立处理（%r）: %s",
+                         condition, exc)
             return True
 
     # ── 执行工作流 ──────────────────────────────────────

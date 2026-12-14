@@ -22,9 +22,12 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from .fill_evidence_example import filter_shape_py, tdr_length_py
 from .tdr_modes import full_profile
@@ -120,6 +123,8 @@ def analyze_one_port(freqs_hz, s11, z0: float = 50.0, vf: float = 0.66,
                               else float(prof.z_ohm[k]) for k in pick],
         }
     except Exception as e:                       # 诚实记录失败原因
+        # TDR 失败只让 tdr 段带 error，其余子分析照常；debug 留点数与 VF
+        logger.debug("TDR 分析失败（%d 点，vf=%s）: %s", len(f), vf, e)
         out["tdr"] = {"error": str(e)}
 
     try:

@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `fa50a638` 之后 + 批次 BM 工作树）**：`silent=960` /
-  `defects=959` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=145`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `34899620` 之后 + 批次 BN 工作树）**：`silent=948` /
+  `defects=947` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=143`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BM 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BN 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 42 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
+  `mbdsdr_ai/` 30 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
   113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
@@ -875,6 +875,20 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   「用户拒绝了动作」。
   同笔重定位：`limitations-register.md` L747 与 `learn/nanovna/feature-parity.md`
   的 `nanovna_dump.py:247→249`（顶部增日志行所致）。
+  批次 BN 收**任务编排 / 流水线守护** 12 处：`silent=948` / `defects=947`，
+  ratchet 145→143。`feature_manager` 1 处（单个特性处理失败只置自身 ERROR）、
+  `guardian` 1 处（回滚失败带异常类型回给调用方）、`module_graph` 1 处
+  （RDS 解码器构造失败 → 本节点不出 RDS，`None` 不是「没有 RDS 信号」）、
+  `pointing_runner` 1 处（驱动器自身故障也发 FAILED 终态）、
+  `sat_image_processing` 1 处（增强链失败回失败信封）、`sat_pipeline_runner`
+  1 处（阶段异常收敛为失败并带阶段名）、`scheduler` 1 处（cron 解析失败按
+  3600s 兜底）、`skill_registry` 1 处（技能正文读取失败）、`star_detect` 1 处
+  （内部异常折成 `bad_image` 而不是「没有星」）、`tool_budget` 1 处
+  （定义序列化失败按 0 token）、`vna_pipeline` 1 处（TDR 段带 error，其余段
+  照常）、`workflow_engine` 1 处（条件求值异常按成立继续）。
+  口径：**「失败」与「没东西」不能共用一个返回值**——`module_graph` 的
+  `None`、`star_detect` 的 `bad_image`、`scheduler` 的 3600s 兜底，
+  都必须能查到是「哪一环坏了」而不是「本来就没有」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

@@ -391,7 +391,10 @@ class RDSDecoderModule(Module):
         try:
             from .rds_lite import RDSDecoder  # 复用已有 lite 实现
             self._dec = RDSDecoder()
-        except Exception:
+        except Exception as exc:
+            # 解码器不可用：节点照常「运行」但不出 RDS（None 表示没解出来，
+            # 不是「没有 RDS 信号」），原因留在 debug 里
+            logger.debug("RDSDecoderModule 解码器构造失败，本节点不出 RDS: %s", exc)
             self._dec = None
         self.running = True
 
