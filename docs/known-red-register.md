@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `7f6f0d0b` 之后 + 批次 CD 工作树）**：`silent=750` /
-  `defects=749` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=115`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `6c9fd5ed` 之后 + 批次 CE 工作树）**：`silent=735` /
+  `defects=734` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=112`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CD 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CE 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1054,6 +1054,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   的三处（应用布局、恢复页签顺序、保存布局）保持 warning 级不动。
   行号影响：文档里没有以该文件为锚的四元组，两道快文档门与
   `verify_claims` 均无需重定位（163|0|0|0）。
+  批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
+  `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
+  ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
+  （带样本数）、IQ 总线异常、主题深浅、底图风格回退；MCP：`clean_exc`、
+  两处关闭客户端、同步工具调用失败；右栏：`tokens`/`shiboken6` 导入降级、
+  `_alive` 的 `isValid` 异常。
+  口径：**「解码器坏了」和「没信号」在界面上必须留下不同证据**——
+  ADS-B 面板的空态诊断行本来就区分两者，debug 再补原始异常与样本数；
+  右栏延迟回调的「对象已死」判定不变，只把 `isValid` 自身抛异常这件事留痕。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
