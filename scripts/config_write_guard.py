@@ -49,6 +49,7 @@ from __future__ import annotations
 import builtins
 import io
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -56,6 +57,8 @@ import threading
 import traceback
 
 import guard_common
+
+logger = logging.getLogger(__name__)
 
 _RECORDS = []
 _PRINTED = set()
@@ -354,8 +357,9 @@ def _append_log(rec):
                 "op": rec["op"], "path": rec["path"], "detail": rec["detail"],
                 "stack": "".join(rec["stack"][-6:]),
             }, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as e:  # noqa: BLE001
+        # 哨兵落盘失败不能拖垮被测脚本，但必须留痕（否则「没记录」被当成「没写」）
+        logger.debug("config_write_guard 写审计日志失败（记录丢弃）: %s", e)
     finally:
         _STATE.depth -= 1
 

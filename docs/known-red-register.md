@@ -256,10 +256,10 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `ff5dd439` 之后）**：`silent=1250` / `defects=1249`
+- **现状读数（2026-12-14，HEAD `96d9a510` 之后）**：`silent=1241` / `defects=1240`
   / `whitelisted=1` / `whitelist_stale=0`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AP 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AQ 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -629,6 +629,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   看，日志只补 `debug` 记原始异常。为什么专门收这一组：它们正是「SDR 插着
   时到底能不能验收」的证据生成器——工具自身静默失败会让环判 SKIP/FAIL
   看起来像「没插设备」，与「不伪造硬件数据」同一条红线。
+  批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
+  `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
+  导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
+  失败返回 None 表示「无法判定」、机检项自身炸掉记 FAIL）、
+  `scripts/guard_common.py` 2 处（两处退出前 `flush` 失败——进程马上
+  `os._exit(3)`，报告可能缺尾）、`scripts/config_write_guard.py` 1 处
+  （哨兵自己的审计日志落盘失败：不写日志的哨兵等于没有哨兵）、
+  `scripts/bench_dsp_throughput.py` 2 处（录制文件与录制器收尾关闭，
+  没关掉的句柄会被资源哨戒算成泄漏）。
+  口径：这 9 处结论**本来就在报告/表格里可见**（FAIL 条目、`None`＝无法判定、
+  `problems` 文案），日志只补 `debug` 记原始异常；两处「哨兵自身落盘失败」
+  按最严口径补，因为静默会让「没记录」被读成「没写」。
   批次 AP 收「闸门与审计」脚本 21 处：`silent=1250` / `defects=1249`。
   `scripts/qsettings_guard.py` 5 处（审计日志落盘失败、`fileName()` 不可用时
   记 `<unavailable>`、判定 store 是否临时失败按真实存储拦截、某模块换不掉
@@ -2001,9 +2013,9 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 |---|---|---|---|
 | 1 | `pyproject.toml` 写死版本字面量：第 70/75 行 | **误报**：两处都是 sdist 残留目录名 `mbdsdr_ai-<canonical>`，不是版本声明 | **按误报销账**：第 75 行现为 `"mbdsdr_ai-[0-9]*"`（排除任意版本残留目录），注释同步；改动 `686f8313` |
 | 2 | 全仓手写 canonical 字面量（先 4 处、后 6 处） | **5 处误报 + 1 处文案**：`pyproject`/`.gitignore`/`COORDINATION` 4 处同为 `<name>-<x.y.z>` 目录名；`desktop/settings.py` 第 143 行是「0.2 系列及更早」的历史文案；另 2 处是**本 K24 段落自己**引用 canonical | 已修：扫描器只跳过「紧跟在 `name-` 后的版本」（文件名片段），独立字面量照旧拦（`aaf98c44` — `scripts/release_manifest.py:131` — `ARTIFACT_VERSION_PREFIX_RE`）；文案改「0.2 系列及更早」（`cb5602f4`，`desktop/settings.py:143`）；本段改写消除自触发 2 处；复跑 `--only version` → PASS 16 / FAIL 0 |
-| 3 | `tomli` ← 声明了但产物没有 | **口径缺陷，不是产品缺陷**：`tomli` 只在 `requirements.txt` 以 `python_version < "3.11"` 声明，产物解释器是 3.14；产品代码零导入，仅 3.10 测试用 | 已修：依赖检查按**产物解释器版本**评估环境标记（`aaf98c44` — `scripts/release_manifest.py:502` — `_marker_applies`），标记为假记 SKIP；取不到产物版本时仍按声明面校验（宁可报缺，不静默放过）；复跑 `--only deps` → tomli SKIP（环境标记为假） |
+| 3 | `tomli` ← 声明了但产物没有 | **口径缺陷，不是产品缺陷**：`tomli` 只在 `requirements.txt` 以 `python_version < "3.11"` 声明，产物解释器是 3.14；产品代码零导入，仅 3.10 测试用 | 已修：依赖检查按**产物解释器版本**评估环境标记（`aaf98c44` — `scripts/release_manifest.py:504` — `_marker_applies`，基准 `aaf98c44`），标记为假记 SKIP；取不到产物版本时仍按声明面校验（宁可报缺，不静默放过）；复跑 `--only deps` → tomli SKIP（环境标记为假） |
 | 4 | 差集①「声明了但产物没有」：tomli | 与 #3 同一根因的第二条计数 | 同 #3 |
-| 5 | 产物凭据形状 4 个第三方二进制 | **误报**，逐条核定：3 个 Qt TLS 模块命中的是 PEM **头标记字符串**（`-----BEGIN … PRIVATE KEY-----`，无密钥正文）；scipy `.pyd` 的 `ghs_` 是 40 字符 base62 串嵌在更长标识符中（GitHub PAT 不会嵌在标识符内部） | 已修：新增产物二进制登记（`aaf98c44` — `scripts/release_manifest.py:1073` — `ARTIFACT_SECRET_ALLOWLIST`），**路径 + sha256 + 规则名 + review_by** 四元组；sha 变、规则变、过期任一发生即重新 FAIL；复跑 `--only secrets` → PASS（4 处登记误报命中） |
+| 5 | 产物凭据形状 4 个第三方二进制 | **误报**，逐条核定：3 个 Qt TLS 模块命中的是 PEM **头标记字符串**（`-----BEGIN … PRIVATE KEY-----`，无密钥正文）；scipy `.pyd` 的 `ghs_` 是 40 字符 base62 串嵌在更长标识符中（GitHub PAT 不会嵌在标识符内部） | 已修：新增产物二进制登记（`aaf98c44` — `scripts/release_manifest.py:1077` — `ARTIFACT_SECRET_ALLOWLIST`，基准 `aaf98c44`），**路径 + sha256 + 规则名 + review_by** 四元组；sha 变、规则变、过期任一发生即重新 FAIL；复跑 `--only secrets` → PASS（4 处登记误报命中） |
 
 - **当前结果（2026-11-13，产物 `pyi-dist19` / 构建 HEAD `c9bb1572`）**：
   `--only version` **PASS（16 项，0 FAIL）**；`--only secrets` **PASS**

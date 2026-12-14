@@ -9,8 +9,11 @@ vs QSettings.setValue），记账字段、拦截方式、报告格式都不同�
 from __future__ import annotations
 
 import atexit
+import logging
 import os
 import sys
+
+logger = logging.getLogger(__name__)
 
 
 def log_records(path):
@@ -38,8 +41,9 @@ def install_exit_check(flag, records, report):
         try:
             sys.stdout.flush()
             sys.stderr.flush()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 进程马上 os._exit(3)，flush 失败不影响退出码；留痕说明报告可能缺尾
+            logger.debug("guard_common 退出前 flush 失败（报告可能缺尾）: %s", e)
         os._exit(3)
 
     atexit.register(_check)
@@ -65,8 +69,8 @@ def install_log_exit_check(flag, path, phrase, prefix):
         try:
             sys.stdout.flush()
             sys.stderr.flush()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            logger.debug("guard_common 日志判定退出前 flush 失败: %s", e)
         os._exit(3)
 
     atexit.register(_check)

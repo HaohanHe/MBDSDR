@@ -4148,6 +4148,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十二批：闸门/审计/演示链脚本 21 处留痕（AP）） | 2026-12-14 08:10 | 本笔 |
 | `docs/hw-acceptance.md` | 证据线/248c3a42（补四元组：R5 stderr 修复证据（claims 闸门红）） | 2026-12-14 19:56 | 本笔 |
 | `docs/axioms.md` | 证据线/248c3a42（重设计数基准：基线 sha=5ae03741，生成时刻 2026-12-14T21:44:31+08:00） | 2026-12-14 21:46 | 本笔 |
+| `scripts/release_check.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/release_manifest.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/guard_common.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/config_write_guard.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/bench_dsp_throughput.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

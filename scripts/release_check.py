@@ -65,6 +65,7 @@ import argparse
 import ctypes
 import difflib
 import json
+import logging
 import os
 import re
 import shutil
@@ -76,6 +77,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+logger = logging.getLogger(__name__)
 TMP_ROOT = os.path.join(os.path.dirname(ROOT), ".tmp")
 RC_DIR = os.path.join(TMP_ROOT, "release_check")
 SPEC = os.path.join(ROOT, "desktop", "MBDSDR.spec")
@@ -1230,6 +1232,8 @@ def main() -> int:
                 ok, detail = raw
                 status = "PASS" if ok else "FAIL"
         except Exception as exc:  # noqa: BLE001 - 步骤异常一律记 FAIL，不能崩在闸门里
+            # 已按 FAIL 落进结果表并打印，日志补原始异常（含是哪个步骤）
+            logger.debug("release_check 步骤 %s 抛异常，按 FAIL 记账: %s", name, exc)
             status, detail = "FAIL", f"{type(exc).__name__}: {exc}"
         elapsed = time.time() - started
         results.append({"step": name, "status": status,
@@ -1271,6 +1275,8 @@ def main() -> int:
             import check_help_paths
             render = check_help_paths.check_render_points()
         except Exception as e:  # noqa: BLE001 - 跑不起来也算没查，不能静默当绿
+            # 已把「渲染点闸门跑不起来」写进 problems（整步 FAIL），日志补原因
+            logger.debug("release_check 渲染点闸门导入/执行失败: %s", e)
             render = [f"渲染点闸门跑不起来：{type(e).__name__}: {e}"]
         if render:
             problems.append(f"渲染点 {len(render)} 处：" + "；".join(render[:3]))

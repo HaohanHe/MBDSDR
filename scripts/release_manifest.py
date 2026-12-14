@@ -47,6 +47,7 @@ import argparse
 import ctypes
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -57,6 +58,7 @@ from importlib import metadata as im
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 TMP_ROOT = ROOT.parent / ".tmp"
 SPEC = ROOT / "desktop" / "MBDSDR.spec"
 PYPROJECT = ROOT / "pyproject.toml"
@@ -521,7 +523,9 @@ def _marker_applies(line: str, py_ver: tuple[int, int] | None) -> bool | None:
     env["python_full_version"] = f"{py_ver[0]}.{py_ver[1]}.0"
     try:
         return bool(Marker(marker.strip()).evaluate(env))
-    except Exception:
+    except Exception as e:
+        # 解析不了标记时返回 None（该行按「无法判定」跳过，不冒充命中），原因留痕
+        logger.debug("release_manifest marker 无法求值（%s）: %s", marker, e)
         return None
 
 
@@ -1232,6 +1236,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             items = CHECKS[name](dist)
         except Exception as exc:  # 机检自身失败也要明确红，不静默
+            # 结论已按 FAIL 写进 items（人类可读表里可见），日志补是哪个检查项炸的
+            logger.debug("release_manifest 检查项 %s 执行失败: %s", name, exc)
             items = [{"status": FAIL, "text": f"检查执行失败：{type(exc).__name__}: {exc}"}]
         for it in items:
             human.append(f"  [{it['status']}] {it['text']}")
