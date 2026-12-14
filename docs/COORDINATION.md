@@ -4386,6 +4386,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 BU 台账：顶部现状读数改 878/877/131、逐批复核段补 BU 一段（面板占位口径）） | 2026-12-15 04:44 | 本笔 |
 | `desktop/touch_helpers.py` | 证据线/248c3a42（K06 批次 BV：六处 except 分支补 logger.debug（触屏/手势类导入、触摸属性、最小尺寸、手势注册、滚动区标记）） | 2026-12-15 04:58 | 本笔 |
 | `desktop/capability_drawer.py` | 证据线/248c3a42（K06 批次 BV：六处 except 分支补 logger.debug（工具列举/Hooks 事件类/统计/编排/本地桥/明细），接管原 WorkBuddy 过期占用） | 2026-12-15 04:58 | 本笔 |
+| `desktop/sat_ground_map.py` | 证据线/248c3a42（K06 批次 BW：九处 except 分支补 logger.debug（要素层/时间广播/位置中枢/退订/关闭/上报/覆盖圈/台址数据/缩放）） | 2026-12-15 05:03 | 本笔 |
+| `desktop/notification_bar.py` | 证据线/248c3a42（K06 批次 BW：三处 except 分支补 log.debug（错误码层查询/状态色令牌/主题色板），通知级别与兜底色不变） | 2026-12-15 05:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

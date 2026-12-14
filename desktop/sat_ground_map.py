@@ -19,6 +19,7 @@ observing_sites`）、``sat_ground_track``（轨迹 + 星下点）、
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -28,6 +29,8 @@ from PySide6.QtWidgets import (
 )
 
 from tokens import tokens as _tok
+
+logger = logging.getLogger(__name__)
 
 try:  # 公用地图（缺 QtNetwork 时降级为提示，不影响面板其余功能）
     from osm_map import OsmMapView
@@ -119,7 +122,8 @@ class SatelliteGroundMap(QWidget):
                 self.spacetime_layer = SpacetimeFeatureLayer(
                     self.view, get_ground_features(),
                     detail_cb=self._emit_feature_detail)
-            except Exception:  # pragma: no cover - 要素层缺失不拖累原地图
+            except Exception as exc:  # pragma: no cover - 要素层缺失不拖累原地图
+                logger.debug("时空要素层初始化失败，原地图继续可用: %s", exc)
                 self.spacetime_layer = None
         self._attach_buses()
         # Qt 对象销毁时自动退订（Python 侧 __del__ 不保证时机）。
@@ -132,7 +136,8 @@ class SatelliteGroundMap(QWidget):
             from mbdsdr_ai.spacetime_features import get_temporal_bus
             self._unsubscribe_time = get_temporal_bus().subscribe(
                 self._on_temporal_context)
-        except Exception:  # pragma: no cover
+        except Exception as exc:  # pragma: no cover
+            logger.debug("时间广播订阅失败，覆盖圈不随时刻重算: %s", exc)
             self._unsubscribe_time = None
         try:
             from mbdsdr_ai.position_service import get_position_service
@@ -142,7 +147,8 @@ class SatelliteGroundMap(QWidget):
             # 否则「先上报、后开图」时图上永远是空的。
             for rep in svc.all_latest():
                 self._on_position_report(rep)
-        except Exception:  # pragma: no cover
+        except Exception as exc:  # pragma: no cover
+            logger.debug("位置中枢订阅失败，移动目标不进图: %s", exc)
             self._unsubscribe_pos = None
 
     def shutdown(self) -> None:
@@ -153,15 +159,16 @@ class SatelliteGroundMap(QWidget):
             if fn is not None:
                 try:
                     fn()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("总线退订失败（%s），面板销毁后由总线侧兜底: %s",
+                                 name, exc)
         layer = self.spacetime_layer
         self.spacetime_layer = None
         if layer is not None:
             try:
                 layer.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("要素层关闭失败，随控件析构回收: %s", exc)
 
     def _on_temporal_context(self, ctx) -> None:
         """时间广播：按广播时刻整体重算覆盖圈/轨迹（不移动视图）。"""
@@ -187,8 +194,9 @@ class SatelliteGroundMap(QWidget):
                 self.spacetime_layer.refresh()
             elif self.view is not None:
                 self.view.update()
-        except Exception:  # pragma: no cover - 上报异常不拖累地图
-            pass
+        except Exception as exc:  # pragma: no cover - 上报异常不拖累地图
+            logger.debug("位置上报入图失败（来源 %s）: %s",
+                         getattr(report, "source", "?"), exc)
 
     def _emit_feature_detail(self, text: str, suggestion: str,
                              level: str) -> None:
@@ -335,8 +343,8 @@ class SatelliteGroundMap(QWidget):
                 bus.publish_from_engine(get_time_engine())
             layer.set_footprint(
                 footprint_from_satellite(footprint, when_unix=when_unix))
-        except Exception:  # pragma: no cover - 要素层异常不拖累原地图
-            pass
+        except Exception as exc:  # pragma: no cover - 要素层异常不拖累原地图
+            logger.debug("星下点覆盖圈发布失败，本帧不画足迹: %s", exc)
 
     @property
     def error_text(self) -> str:
@@ -409,12 +417,14 @@ class SatelliteGroundMap(QWidget):
         """
         try:
             from mbdsdr_ai.astronomy.observing_sites import SITES
-        except Exception:  # pragma: no cover - 数据模块缺失不拖累地图
+        except Exception as exc:  # pragma: no cover - 数据模块缺失不拖累地图
+            logger.debug("台址数据模块不可用，本帧不打点: %s", exc)
             return
         try:
             _z = getattr(self.view, "zoom", 3)
             zoom = int(_z() if callable(_z) else _z)
-        except Exception:  # pragma: no cover
+        except Exception as exc:  # pragma: no cover
+            logger.debug("地图缩放读取失败，按国内视角 3 级绘制: %s", exc)
             zoom = 3
         white = QColor(255, 255, 255, 215)
         for site in SITES:

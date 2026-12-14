@@ -279,7 +279,8 @@ class NotificationBar(QFrame):
         """码所属层 → 通知级别（接入/工具错误用错误红，其余按警告）。"""
         try:
             layer = error_catalog.spec(code).layer
-        except Exception:  # noqa: BLE001 - 目录异常不得阻断错误呈现
+        except Exception as exc:  # noqa: BLE001 - 目录异常不得阻断错误呈现
+            log.debug("错误码 %s 查不到层，按错误红呈现: %s", code, exc)
             return "error"
         if layer in (error_catalog.LAYER_ACCESS, error_catalog.LAYER_TOOL,
                      error_catalog.LAYER_RECORDER, error_catalog.LAYER_DECODE):
@@ -349,14 +350,16 @@ class NotificationBar(QFrame):
             kind = {"error": "danger", "warning": "warning",
                     "success": "success", "info": "busy"}.get(self._level, "danger")
             return t.status_color(kind)
-        except Exception:  # noqa: BLE001 - 取不到令牌就用中性色，不崩
+        except Exception as exc:  # noqa: BLE001 - 取不到令牌就用中性色，不崩
+            log.debug("状态色令牌读取失败，通知条描边退中性红: %s", exc)
             return "#B85C5C"
 
     def _apply_style(self) -> None:
         try:
             from tokens import tokens
             c = tokens().COLORS
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            log.debug("主题色板不可用，通知条走内置兜底色: %s", exc)
             c = {}
         bg = c.get("bg_alt", c.get("card", "#2A2A2A"))
         fg = c.get("text", "#FFFFFF")
