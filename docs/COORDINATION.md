@@ -4392,6 +4392,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/device_panel.py` | 证据线/248c3a42（K06 批次 BX：九处 except 分支补 logger.debug（内核导入/采样率兜底/声卡枚举/枚举任务/同步枚举/身份别名/index 转换/占用查询/损坏证据）） | 2026-12-15 05:13 | 本笔 |
 | `desktop/panel_registry.py` | 证据线/248c3a42（K06 批次 BX：三处 except 分支补 logger.debug（可选面板导入/构造失败、星象仪工厂回退）） | 2026-12-15 05:13 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 BX：device_panel 两处行号锚点重定位为 371/501（失败消息原文与首红提交不变）） | 2026-12-15 05:13 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位 panel_registry.py:39→42（新增 logging 行导致下移，基准 6685cd72 不变）） | 2026-12-15 05:15 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -9927,7 +9928,7 @@ RTL-SDR 的 USB 句柄。
 里标「该加」的 5 项）——Q1 通知条（`desktop/notification_bar.py`）、Q3 面板工厂
 （`PanelSpec.factory`）、D2 解调锁状态（`lrpt_modem.py` 双阈值迟滞）、T1 过境
 极坐标（`sat_track_panel.PolarPassPlot`）、P1 rtl_433 协议字段/统计
-（`rtl433_decoder.DeviceDecoder.fields/disabled/stats`）**都已落地**〔证：`6685cd72` — `desktop/panel_registry.py:39` — `class PanelSpec`〕，没有需要
+（`rtl433_decoder.DeviceDecoder.fields/disabled/stats`）**都已落地**〔证：`6685cd72` — `desktop/panel_registry.py:42` — `class PanelSpec`〕，没有需要
 重做的项。其余三项逐条证据：
 - D2 解调锁状态：〔证：`47427fd0` — `mbdsdr_ai/lrpt_modem.py:324` — `locked_once`〕
 - T1 过境极坐标：〔证：`651eafeb` — `desktop/sat_track_panel.py:113` — `class PolarPassPlot`〕
