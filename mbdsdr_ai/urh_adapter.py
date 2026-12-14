@@ -445,6 +445,8 @@ def register_urh_tools(registry) -> None:
                        "hint": "完整 IQ 见 data.complex_iq，可直接传给 urh_decode_iq"}
             return ToolResult(True, json.dumps(summary, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「URH 调制失败: 原因」（success=False），日志补同一份
+            logger.debug("urh_adapter 调制失败: %s", e)
             return ToolResult(False, f"URH 调制失败: {e}")
 
     def _urh_demodulate(args):
@@ -468,6 +470,8 @@ def register_urh_tools(registry) -> None:
                     "source": "urh  afp_demod"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「URH 解调失败: 原因」（success=False），日志补同一份
+            logger.debug("urh_adapter 解调失败: %s", e)
             return ToolResult(False, f"URH 解调失败: {e}")
 
     def _urh_decode_iq(args):
@@ -504,6 +508,8 @@ def register_urh_tools(registry) -> None:
                     "source": "urh URHDecoder"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「URH 位判决失败: 原因」（success=False），日志补同一份
+            logger.debug("urh_adapter 位判决失败: %s", e)
             return ToolResult(False, f"URH 位判决失败: {e}")
 
     def _urh_detect_sync(args):
@@ -519,6 +525,8 @@ def register_urh_tools(registry) -> None:
                     "source": "urh awre / ProtocolAnalyzer.py"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「同步字检测失败: 原因」（success=False），日志补同一份
+            logger.debug("urh_adapter 同步字检测失败: %s", e)
             return ToolResult(False, f"同步字检测失败: {e}")
 
     registry.register(
