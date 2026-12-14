@@ -846,8 +846,8 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `new_spacetime.py:158-207→160-209`、`:142-190→144-192`；
   `PRD.md` 与 `PRD-现状对照.md` 的 `new_spacetime.py:142-190→144-192`、
   `:121→123`（含 `#L121→#L123` 锚点）。
-  **一处自伤已修**：按行号批量替换时 `tests/test_astronomy.py:296` 被
-  `astronomy.py:296` 的子串匹配误改，读回后已复原——这也是为什么
+  **一处自伤当场复原**：按行号批量替换时 `tests/test_astronomy.py:296` 被
+  `astronomy.py:296` 的子串匹配误改，读回后已逐行核对并复原——这也是为什么
   行号改写必须「读回逐行核对」，不能只信脚本跑成功。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门

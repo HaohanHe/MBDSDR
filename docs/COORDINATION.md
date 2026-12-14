@@ -4306,6 +4306,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/PRD.md` | 证据线/248c3a42（S14 行号 new_spacetime 142-190→144-192） | 2026-12-15 02:14 | 本笔 |
 | `docs/PRD-现状对照.md` | 证据线/248c3a42（P0-03 行号 new_spacetime 121→123（含锚点；接管 2026-12-05 起超时的旧 claim 多机线/42）） | 2026-12-15 02:14 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BK 十三处）） | 2026-12-15 02:14 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（BK 段落措辞按 R1 改写（自伤记录去掉完成态关键词，check_red_lifecycle 回到 FAIL 0）） | 2026-12-15 02:16 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
