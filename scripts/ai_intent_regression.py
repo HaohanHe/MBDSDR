@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
 import sys
 
@@ -37,6 +38,8 @@ os.environ.setdefault("MBDSDR_NULL_AUDIO", "1")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+
+logger = logging.getLogger(__name__)
 
 # 门禁下限：只许随基准集扩容而提高，不许为了变绿而降低（tests 钉住）
 MIN_ACCURACY = 0.95
@@ -116,6 +119,8 @@ def evaluate_live_cases(cases: list, definitions: list, manager,
                 if event.get("done"):
                     final = event
         except Exception as exc:
+            # 单例异常按「传输失败」记账（不冒充通过），日志补原始异常与用例
+            logger.debug("ai_intent_regression 用例 %s 客户端异常: %s", case.get("id"), exc)
             final = {"done": True, "success": False, "content": "",
                      "tool_calls": [], "usage": {},
                      "error": f"{type(exc).__name__}: {exc}",
@@ -219,6 +224,8 @@ def _probe_timeout(api_key: str, base_url: str, model: str) -> dict:
             if event.get("done"):
                 final = event
     except Exception as exc:
+        # 超时探针的异常本身就是证据的一部分（observed/ok/error_code 都会上报），留痕补原文
+        logger.debug("ai_intent_regression 超时探针异常: %s", exc)
         final = {"success": False, "error_code": "client_exception",
                  "error": f"{type(exc).__name__}: {exc}"}
     return {

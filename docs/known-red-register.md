@@ -256,10 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `818e2656` 之后）**：`silent=1231` / `defects=1230`
-  / `whitelisted=1` / `whitelist_stale=0`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-14，HEAD `18c502be` 之后 + 批次 AS 工作树）**：`silent=1221` /
+  `defects=1220` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=181`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AR 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AS 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -640,6 +641,19 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `UNKNOWN` 行带缺失字段、`source_scanned` 口径），日志只补 `debug` 原始异常；
   两处特别写明「返回空串＝没扫到，不冒充通过」，避免一致性扫描把「没扫到」
   读成「没有漂移」。
+  批次 AS 收「AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度」10 处：
+  `silent=1221` / `defects=1220`，`ratchet_violations` 185→181。
+  `scripts/ai_guidance_smoke.py` 2 处（Agent 配置读不到按空配置继续、修复建议
+  投递失败）、`scripts/ai_intent_regression.py` 2 处（单用例客户端异常记
+  `client_exception` 不冒充通过、短超时探针终态）、`scripts/culture_gallery.py`
+  2 处（`sendPostedEvents` 延迟删除残留、文化条目元数据读取）、
+  `scripts/export_spatial_bundle.py` 2 处（过境预测失败原样进 `blockers`、
+  解调失败原样进 `derr`）、`scripts/decode_sensitivity.py` 2 处
+  （AIS / ADS-B 解码异常记 `decode_error:<类型>`）。
+  口径：这 10 处结论**本来就有可见出口**（`blockers` / `derr` /
+  `decode_error:` 前缀 / `client_exception` 终态），日志只补 `debug` 原始异常，
+  不改判定；特别写清「解调/解码失败仍按失败计，只是日志留痕」，避免把留痕
+  误读成「改成通过了」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

@@ -4160,6 +4160,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/check_roadmap_blocking.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
 | `scripts/ai_tool_consistency.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `scripts/ai_guidance_smoke.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/ai_intent_regression.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/culture_gallery.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/export_spatial_bundle.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/decode_sensitivity.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

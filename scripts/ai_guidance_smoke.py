@@ -27,12 +27,14 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
 import re
 import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+logger = logging.getLogger(__name__)
 sys.path.insert(0, ROOT)
 
 #: 行首编号清单（"1. " / "1) "），用来抓模型无视「不要编号」的风格漂移。
@@ -73,7 +75,9 @@ def load_agent_config():
     path = os.path.expanduser(CONFIG_PATH)
     try:
         data = ConfigStore(path).read() or {}
-    except Exception:
+    except Exception as e:
+        # 配置文件坏了按「没有文件」走环境变量兜底，但必须留痕（否则像没配过）
+        logger.debug("ai_guidance_smoke 读取 Agent 配置失败（按空配置继续）: %s", e)
         data = {}
     file_cfg = AgentConfig.from_dict(data) if data else AgentConfig()
     if not cfg.api_key:
@@ -163,7 +167,9 @@ def publish_fix(fix) -> bool:
         from mbdsdr_ai.runtime_sources import get_runtime_sources
         get_runtime_sources().record_fix(fix)
         return True
-    except Exception:
+    except Exception as e:
+        # 发布失败只影响「时间/站址同源」这一项的覆盖面，调用方按 False 记，留痕补原因
+        logger.debug("ai_guidance_smoke 发布定位到运行时快照失败: %s", e)
         return False
 
 

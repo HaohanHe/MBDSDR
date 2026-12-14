@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import os
 import shutil
@@ -44,6 +45,8 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
@@ -217,6 +220,8 @@ def _compute_passes(record, hours: float,
                 [tle["name"], tle["line1"], tle["line2"]], station,
                 hours=hours, start_unix=start_unix)
         except Exception as e:  # noqa: BLE001 - 原因必须原样进 blockers
+            # 失败原因已原样写进 blockers（导出会显示「该星无过境」），日志补同一份
+            logger.debug("export_spatial_bundle 过境预测失败 %s: %s", tle["name"], e)
             blockers.append(f"过境预测失败（{tle['name']}）："
                             f"{type(e).__name__}: {e}")
             continue
@@ -614,6 +619,9 @@ def main(argv=None) -> int:
                     plan["data_paths"][0], demod,
                     hints=_product_hints(record, plan["data_paths"][0]))
             except Exception as e:  # noqa: BLE001 - 原因必须原样进 blockers
+                # 原因已原样进 derr/blockers（导出会显示「解调失败」），日志补同一份
+                logger.debug("export_spatial_bundle 解调失败 %s: %s",
+                             plan["data_paths"][0], e)
                 audio, audio_sr, derr = None, 0, f"{type(e).__name__}: {e}"
             if derr:
                 audio_error = f"解调失败：{derr}"

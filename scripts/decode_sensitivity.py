@@ -394,6 +394,7 @@ def evaluate_ais(iq, fs, case=None) -> tuple:
     try:
         out = ais.ais_decode_iq(iq, fs)
     except Exception as exc:                     # 解码异常也算失败，但原因要留痕
+        logger.debug("decode_sensitivity AIS 解码异常: %s", exc)
         return False, f"decode_error:{type(exc).__name__}"
     hit = any(m.get("mmsi") == truth_mmsi for m in out["messages"])
     if hit:
@@ -413,6 +414,7 @@ def evaluate_adsb(iq, fs, case=None) -> tuple:
     try:
         r = adsb.decode_baseband(iq, fs=fs, long_frame=True, max_frames=8)
     except Exception as exc:
+        logger.debug("decode_sensitivity ADS-B 解码异常: %s", exc)
         return False, f"decode_error:{type(exc).__name__}"
     frames = r.get("frames") or []
     for f in frames:

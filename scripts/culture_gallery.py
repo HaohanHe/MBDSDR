@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import logging
 import os
 import re
 import subprocess
@@ -43,6 +44,8 @@ import time
 import traceback
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # offscreen 插件不带字体库：Windows 下不指到系统字体目录，文字会变方框。
@@ -322,8 +325,9 @@ def _render_child(args: argparse.Namespace) -> int:
             if app is not None:
                 app.sendPostedEvents(None, QEvent.DeferredDelete)
                 app.processEvents()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 清不掉延迟删除只让子进程多背一点内存，截图已落盘；留痕说明
+            logger.debug("culture_gallery 子进程 sendPostedEvents(DeferredDelete) 失败: %s", e)
         if report_path:
             with open(report_path, "w", encoding="utf-8") as fh:
                 json.dump(row, fh, ensure_ascii=False, indent=2)
@@ -365,6 +369,8 @@ def _run_culture(system_id: str, out_dir: str, args: argparse.Namespace,
     except KeyError:
         return _failed_row(system_id, f"未知天空文化体系: {system_id!r}", utc)
     except Exception as exc:  # noqa: BLE001 - 单包元数据坏了不影响其它
+        # 失败行已带原因写进报告（该体系记 FAIL），日志补体系 id 与原始异常
+        logger.debug("culture_gallery 体系 %s 元数据读取失败: %s", system_id, exc)
         return _failed_row(
             system_id, f"{type(exc).__name__}: {exc}", utc)
 
