@@ -4201,6 +4201,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/learn/phase14/pass_predict.py` | 证据线/248c3a42（K06 第四十八批（AV）：pass_predict 留痕 + refraction.py 调用面按实测写明 API-only） | 2026-12-14 23:48 | 本笔 |
 | `mbdsdr_ai/astronomy/refraction.py` | 证据线/248c3a42（K06 第四十八批（AV）：pass_predict 留痕 + refraction.py 调用面按实测写明 API-only） | 2026-12-14 23:48 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十八批（AV）：pass_predict 留痕 + refraction.py 调用面按实测写明 API-only） | 2026-12-14 23:48 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（claims 闸门：批次 AV 段落的措辞按现树改写（去掉完成态关键词）） | 2026-12-14 23:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

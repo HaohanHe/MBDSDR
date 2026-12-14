@@ -694,13 +694,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   日志级别时才可见——不把「写了留痕」读成「运行时会打印」。
   批次 AV 收 1 处（`docs/learn/phase14/pass_predict.py` 在线拉 TLE 失败——
   原因本来作为返回值正文交给调用方，日志补同一份）：`silent=1161` /
-  `defects=1160`。同批**更正一条 spec 事实**：原文把
+  `defects=1160`。同批**按实测对齐一条 spec 事实**：原文把
   `astronomy.compute_refraction` 与 `astronomy/refraction.py` 一起写成
   「两个 API-only 入口」，实测只有后者是 API-only（全仓引用仅
   `atmosphere.py` 的口径注释与 `tests/test_refraction.py`），前者有产品调用方
   （`agent.py` 指向引导、`pointing_solver.py` 求解器、`astronomy.py` 内部两处），
-  已在 `mbdsdr_ai/astronomy/refraction.py` 的模块文档里写明调用面。
-  这类更正值钱的地方在于：把有调用方的函数写成「没人用」，会让后续清理误删。
+  调用面已写进 `mbdsdr_ai/astronomy/refraction.py` 的模块文档。
+  这类按实测对齐的价值在于：把有调用方的函数写成「没人用」，会让后续清理误删。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
