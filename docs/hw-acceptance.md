@@ -276,8 +276,9 @@ python scripts\hw_acceptance\check_ring_labels.py
 > `0.3 × (i + 1)` 退避常量一致，0.3+0.6+0.9 s 合计 ≈1.8 s），
 > R1 的五次开关另记 `cycle_transient_retries`，重试次数不隐藏。
 
-> **2026-12-14 无硬件复跑抓到的真缺陷（已修）**：R5 把「`[R5] 证据快照：…`」
-> 打到了 **stdout**，而 `run_all` 用 `json.loads(stdout)` 解析每环结果，于是整环
+> **2026-12-14 无硬件复跑抓到的真缺陷（已修）**〔证：`f9aae156` — `scripts/hw_acceptance/ring5_satellite_passes.py:557` — `file=sys.stderr)`〕：
+> R5 把「`[R5] 证据快照：…`」打到了 **stdout**，
+> 而 `run_all` 用 `json.loads(stdout)` 解析每环结果，于是整环
 > 被判成「脚本未输出合法 JSON」——汇总从文档里的 `PASS 3 / SKIP 4` 变成
 > `PASS 2 / FAIL 1 / SKIP 4`，看起来像「R5 坏了」，其实是环脚本违反了输出契约。
 > 修法：那行人类文案改走 stderr（操作员照样看得到），R5 的 JSON 信封独占 stdout；
