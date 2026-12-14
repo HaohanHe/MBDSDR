@@ -2160,6 +2160,12 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 ## K20 — tooltip 守卫 4 条（2026-11-13 收口，已转绿 `5e0bb563`）
 
 - **再检绑定**：验证提交 `befc9169`；文件集合 `desktop/sat_track_panel.py`、`tests/test_tooltip_guard.py`、`tests/test_tooltip_dynamic_runtime.py`、`tests/test_sat_track_tle_landing.py`、`tests/test_sat_track_panel_timer_lifecycle.py`
+- **再检（2026-12-15，Windows 主工作树，K06 批次 CH 之后）**：
+  `desktop/sat_track_panel.py` 在批次 CH 补了 2 处 `logger.debug`（时间引擎不可用
+  按无时间基准处理、内置卫星目录缺失退回单星），判定与文案未变；按再检义务
+  重跑四个绑定测试文件：
+  `QT_QPA_PLATFORM=offscreen python -m pytest tests/test_tooltip_guard.py tests/test_tooltip_dynamic_runtime.py tests/test_sat_track_tle_landing.py tests/test_sat_track_panel_timer_lifecycle.py -q`
+  → `27 passed, 1 warning in 27.12s`。本条的绑定提交随下一笔更新（那一笔只动本文件）；
 - **本轮复跑（2026-12-06，Linux 沙箱）**：原始五个绑定文件中，四个测试文件
   `tests/test_tooltip_guard.py tests/test_tooltip_dynamic_runtime.py tests/test_sat_track_tle_landing.py tests/test_sat_track_panel_timer_lifecycle.py`
   → `27 passed in 25.59s`；`desktop/sat_track_panel.py` 无改动。主窗延迟槽与无主兼容
