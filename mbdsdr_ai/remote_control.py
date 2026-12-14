@@ -189,7 +189,9 @@ class RemoteControl:
                         break
                     try:
                         line = raw.decode("utf-8", "replace")
-                    except Exception:
+                    except Exception as exc:
+                        # 解码彻底失败（非 bytes 等）→ 空行交给 process_line 回错误
+                        logger.debug("远程控制收到无法解码的请求行: %s", exc)
                         line = ""
                     resp = rc.process_line(line)
                     if resp == CLOSE_CONNECTION:

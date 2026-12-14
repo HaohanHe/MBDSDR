@@ -414,13 +414,17 @@ class DeviceEnumerator:
                     name = rtlsdr.librtlsdr.rtlsdr_get_device_name(i)
                     if isinstance(name, bytes):
                         name = name.decode("utf-8", "replace")
-                except Exception:
+                except Exception as exc:
+                    # 型号名拿不到不影响枚举：用驱动通用名占位，序号仍可定位
+                    logger.debug("RTL-SDR #%d 型号名读取失败，用通用名占位: %s", i, exc)
                     name = "RTL-SDR"
                 try:
                     serial = rtlsdr.librtlsdr.rtlsdr_get_device_serial(i)
                     if isinstance(serial, bytes):
                         serial = serial.decode("utf-8", "replace")
-                except Exception:
+                except Exception as exc:
+                    # 序列号缺失留空串（不编造），后续按 index 认设备
+                    logger.debug("RTL-SDR #%d 序列号读取失败，留空: %s", i, exc)
                     serial = ""
                 devices.append({
                     "driver": "rtl",

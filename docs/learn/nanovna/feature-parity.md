@@ -676,7 +676,7 @@ resume/vbat/freqoffset/edelay/bandwidth）两面对齐情况此前已登记；�
   新增 `tcxo_hz` 字段——仅在固件回出可解析 `current: <Hz>` 时出现，老固件
   字段缺失而非伪造 0。
 - **未验证（证据不足）**：当时回显 `current: 26000000`，但仓内无原始串口日志/抓包留存；
-  `mbdsdr_ai/nanovna_dump.py:247` 的 `current: 26000000` 是**回放夹具**，不构成真机证据
+  `mbdsdr_ai/nanovna_dump.py:249` 的 `current: 26000000` 是**回放夹具**，不构成真机证据
   （2026-11-05 复核，见 `docs/limitations-register.md` 附 P）。复跑需 NanoVNA + COM 口。
 
 ## 缺口 2：capture 屏幕截图（原为"探测到特性但无实现"的半适配）

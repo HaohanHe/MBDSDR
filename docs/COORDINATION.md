@@ -4314,6 +4314,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/verify_chain.py` | 证据线/248c3a42（批次 BL：验证链整体与单项锚点失败两处补 debug，items 结构不变） | 2026-12-15 02:29 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=972 / defects=971 / ratchet=146，批次 BL 记账） | 2026-12-15 02:29 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BL 十二处）） | 2026-12-15 02:29 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十五批（BM）：外部适配器/服务链路（kismet/mobile_server/nanovna/osmosdr/remote_control/satnogs/sdrangel/tle_fetch/web_bridge_mcp）12 处异常降级补 debug；读数 silent 972→960、ratchet 146→145、内核顶层 54→42；mobile_server.py 按过期 46000 分钟接管（旧线 A03静默降级线）） | 2026-12-15 02:42 | 本笔 |
+| `mbdsdr_ai/kismet_adapter.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/mobile_server.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/osmosdr_source.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/remote_control.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/satnogs_adapter.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/sdrangel_plugins.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/tle_fetch.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/web_bridge_mcp.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `docs/learn/nanovna/feature-parity.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

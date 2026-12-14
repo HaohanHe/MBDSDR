@@ -21,9 +21,12 @@ Kismet 仅作技术参考与致谢，本仓未包含其源代码。
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 # ============================================================
 # 802.11 帧常量（IEEE 802.11 标准位域）
@@ -162,7 +165,9 @@ class Dot11IEParser:
             return "", True
         try:
             s = ie_data.decode("utf-8", errors="replace")
-        except Exception:
+        except Exception as exc:
+            # UTF-8 严格解码失败 → latin-1 单字节投影兜底（SSID 允许任意字节）
+            logger.debug("kismet SSID utf-8 解码失败，回落 latin-1: %s", exc)
             s = ie_data.decode("latin-1", errors="replace")
         # 
         s = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in s)

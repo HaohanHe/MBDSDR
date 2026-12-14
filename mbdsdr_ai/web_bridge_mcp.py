@@ -41,12 +41,15 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from mbdsdr_ai.web_bridge import TOKEN_FIELDS, envelope
+
+logger = logging.getLogger(__name__)
 
 #: 确认有效期（秒）：够人看清提示再点，又不至于挂着一条长期授权
 DEFAULT_CONFIRM_TTL_S = 60.0
@@ -229,6 +232,10 @@ def make_confirm_channel(
                                        note="web bridge: user confirmation",
                                        source=source)
         except Exception as exc:      # 签发失败 = 不放行，绝不降级成裸调用
+            # 确认 token 签发异常 → manual_gate_unavailable（fail-closed），
+            # debug 里留异常类型与原因，便于区分「tx_guard 未就绪」与「参数非法」
+            logger.debug("确认 token 签发失败（%s），按不可用拒绝: %s",
+                         name, exc)
             return envelope("manual_gate_unavailable", name,
                             gated=True, notFailure=True, gate="mcp",
                             detail=f"{type(exc).__name__}: {exc}")
@@ -268,7 +275,9 @@ def build_default_backend(
             registry = McpToolSetRegistry(toolset)
             if not registry.get_tool_names():
                 registry = None
-        except Exception:      # 依赖缺失 / 构造失败 → 诚实离线，不假装在线
+        except Exception as exc:      # 依赖缺失 / 构造失败 → 诚实离线，不假装在线
+            # 真实原因（缺 mcp 依赖 / 构造抛错）只在 debug 留痕，对外一律离线空态
+            logger.debug("MCP 后端构造失败，回落诚实离线桥: %s", exc)
             registry = None
     if registry is None:
         return WebBridge(satellites=satellites, site_trusted=site_trusted), None, pending

@@ -47,6 +47,7 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 import socket
 import time
@@ -63,6 +64,8 @@ from .error_catalog import (
 )
 from .time_format import iso_utc_z
 from .tle_epoch import parse_tle_epoch
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_SOURCE",
@@ -724,6 +727,8 @@ class TleFetcher:
                                 self.policy.hard_deadline_s)
             parsed, failure = _parse_tle_body(body, catnr)
         except Exception as e:  # noqa: BLE001 - 网络/DNS/超时统一分类
+            # 取数失败按统一分类降级（缓存回退/诚实报错），分类结果进 failure
+            logger.debug("TLE %s 联网取数失败，按统一分类降级: %s", catnr, e)
             parsed, failure = None, classify_failure(exc=e)
             retry_after = self._retry_after_s(e)
         if parsed is None:
@@ -831,6 +836,8 @@ class TleFetcher:
                                 self.policy.hard_deadline_s)
             entries, failure = _parse_tle_group(body)
         except Exception as e:  # noqa: BLE001 - 网络/DNS/超时统一分类
+            # 群组拉取失败：entries 置空 + failure 说明原因，调用方据此判 unavailable
+            logger.debug("TLE 群组 %s 拉取失败，按统一分类降级: %s", url, e)
             entries, failure = [], classify_failure(exc=e)
             retry_after = self._retry_after_s(e)
 

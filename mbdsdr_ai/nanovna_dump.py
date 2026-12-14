@@ -234,6 +234,7 @@ def _capture_screenshot(client, path: str) -> dict:
         return {"ok": True, "path": path, "bytes": len(bmp),
                 "width": CAPTURE_WIDTH, "height": CAPTURE_HEIGHT}
     except Exception as e:  # noqa: BLE001 - 诚实信封：截图失败不拖垮测量
+        logger.debug("nanovna 截图失败（诚实信封返回）: %s", e)
         return {"ok": False, "error": str(e)}
 
 
