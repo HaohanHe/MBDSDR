@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `0cb32ec7` 之后 + 批次 CA 工作树）**：`silent=800` /
-  `defects=799` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=120`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `da22ef13` 之后 + 批次 CB 工作树）**：`silent=784` /
+  `defects=783` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=117`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CA 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CB 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1027,6 +1027,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   的诚实边界，日志只补原始异常，不新增任何兜底瓦片；
   协商层同理，`veto` 查询失败回落「未否决」是设计，但必须留痕，
   否则「谁把 Hooks 打挂了」永远查不到。
+  批次 CB 收**触屏管理 / 分段增益 / NTRIP 面板** 16 处（`touch_manager.py` 5 +
+  `gain_panel.py` 5 + `ntrip_panel.py` 6）：`silent=784` / `defects=783`，
+  ratchet 120→117。触屏管理：Qt5/Qt6 触控类导入与两路设备枚举、Win32
+  数字化仪能力查询；增益面板：分级模块导入、回读、`stage_info`、分级信息、
+  总增益累加；NTRIP：连接线程、配置下发、停止、字节数、1s 轮询、关闭事件。
+  口径：**"查不到触屏"不等于"没有触屏"，也不等于"有触屏"**——三态必须靠
+  日志分开；增益面板继续坚持「未知 / 不支持」不拿滑杆下限冒充设备读数；
+  NTRIP 面板的 debug **不写口令与配置值**（模块红线：密码不入日志）。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
