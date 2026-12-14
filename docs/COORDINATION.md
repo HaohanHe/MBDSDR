@@ -4273,6 +4273,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BH 十二处）） | 2026-12-15 01:36 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（R8 清账：K 条目 1308/1502/1594/2009/2164 按实测重跑后把验证提交更新到 85926a51（check_red_lifecycle 由 FAIL 7 回到 FAIL 0）） | 2026-12-15 01:44 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（R8 清账）） | 2026-12-15 01:44 | 本笔 |
+| `mbdsdr_ai/sat_links.py` | 证据线/248c3a42（批次 BI：链路书签/卫星档案/频率反查三处补 debug，ToolResult 正文不变） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/sat_links_fetch.py` | 证据线/248c3a42（批次 BI：下载线程异常与单星发射机库拉取失败两处补 debug） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/sat_profile.py` | 证据线/248c3a42（批次 BI：卫星参数与帧布局两处补 debug） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/tc_uplink.py` | 证据线/248c3a42（批次 BI：TC 帧构建/解析/调制三处补 debug，不改 CRC 判定） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/doppler_link.py` | 证据线/248c3a42（批次 BI：取位置失败与时间引擎不可用两处补 debug） | 2026-12-15 01:55 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1009 / defects=1008 / ratchet=155，批次 BI 记账） | 2026-12-15 01:55 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L39 四元组随 tc_uplink 增行 46→49（保留基准 bc9eaabd）） | 2026-12-15 01:55 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BI 十二处）） | 2026-12-15 01:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

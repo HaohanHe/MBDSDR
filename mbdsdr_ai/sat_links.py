@@ -20,12 +20,15 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import os
 from typing import Any, Dict, List, Optional
 
 from . import sat_links_fetch, sat_profile
 from .net_policy import network_allowed
+
+logger = logging.getLogger(__name__)
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
@@ -609,6 +612,9 @@ def register_tool_registry(registry) -> None:
         try:
             entry = load_sat_link(str(args.get("name", "")))
         except Exception as e:  # noqa: BLE001
+            # 取链路失败：正文已带原因，日志补同一份（区分「目录没有」与「读坏了」）
+            logger.debug("sat_links 取卫星链路失败 name=%r: %s",
+                         args.get("name"), clean_exc(e))
             return ToolResult(success=False, content=f"取卫星链路失败: {clean_exc(e)}")
         return ToolResult(
             success=True,
@@ -619,6 +625,8 @@ def register_tool_registry(registry) -> None:
         try:
             archive = load_sat_archive(str(args.get("name", "")))
         except Exception as e:  # noqa: BLE001
+            logger.debug("sat_links 取卫星档案失败 name=%r: %s",
+                         args.get("name"), clean_exc(e))
             return ToolResult(success=False, content=f"取卫星档案失败: {clean_exc(e)}")
         return ToolResult(
             success=True,
@@ -631,6 +639,8 @@ def register_tool_registry(registry) -> None:
             tol = float(args.get("tolerance_hz", 3000.0))
             hits = identify_by_freq(freq, tol)
         except Exception as e:  # noqa: BLE001
+            # 频率反查失败 ≠ 「这段频谱没有已知卫星」：后者是成功且 hits 为空的另一条路
+            logger.debug("sat_links 频率反查失败: %s", clean_exc(e))
             return ToolResult(success=False, content=f"频率反查失败: {clean_exc(e)}")
         if not hits:
             return ToolResult(

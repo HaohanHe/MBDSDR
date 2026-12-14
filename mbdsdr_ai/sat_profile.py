@@ -18,8 +18,11 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 from typing import Any, Dict, List, Sequence
+
+logger = logging.getLogger(__name__)
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
@@ -247,6 +250,9 @@ def register_tool_registry(registry) -> None:
         try:
             prof = load_sat_profile(str(args.get("name", "")))
         except Exception as e:  # noqa: BLE001
+            # 取不到参数 ≠ 该星没有参数：正文带原因，日志补同一份
+            logger.debug("sat_profile 取卫星参数失败 name=%r: %s",
+                         args.get("name"), clean_exc(e))
             return ToolResult(success=False, content=f"取卫星参数失败: {clean_exc(e)}")
         return ToolResult(
             success=True,
@@ -264,6 +270,8 @@ def register_tool_registry(registry) -> None:
         try:
             layout = load_frame_layout(str(args.get("name", "")))
         except Exception as e:  # noqa: BLE001
+            logger.debug("sat_profile 取帧布局失败 name=%r: %s",
+                         args.get("name"), clean_exc(e))
             return ToolResult(success=False, content=f"取帧布局失败: {clean_exc(e)}")
         return ToolResult(
             success=True,
