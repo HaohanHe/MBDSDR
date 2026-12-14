@@ -349,6 +349,8 @@ def _deferred_import_worker(plan: list[str], results) -> None:
             importlib.import_module(module)
             results.put((module, None))
         except Exception as exc:  # noqa: BLE001 - 加载失败要如实报出，不能崩
+            _append_startup_log(
+                f"[selfcheck] 延后导入失败：{module}: {type(exc).__name__}: {exc}")
             results.put((module, f"{type(exc).__name__}: {exc}"))
 
 
@@ -464,6 +466,8 @@ def _run_import_probe(spec: str) -> int:
             importlib.import_module(name)
             line = f"[probe] OK {name}"
         except Exception as exc:  # noqa: BLE001 - 任何导入失败都要如实报出
+            _append_startup_log(
+                f"[probe] 导入异常：{name}: {type(exc).__name__}: {exc}")
             failed.append(name)
             line = f"[probe] FAIL {name}: {type(exc).__name__}: {exc}"
         if stream is not None:
@@ -1112,8 +1116,8 @@ def main():
     if splash is not None:
         try:
             splash.finish(window)
-        except Exception:  # noqa: BLE001 - 收尾失败不得拦启动
-            pass
+        except Exception as _splash_ex:  # noqa: BLE001 - 收尾失败不得拦启动
+            _append_startup_log(f"[mbdsdr] splash 收尾失败，忽略: {_splash_ex}")
 
     # scipy 私有子树的真 import 放到首帧之后（_start_deferred_imports 钉在主窗
     # 首个 Paint 派发完毕之后才起工作线程）：实测首次导入 1.0–1.3 s，压在首帧前
