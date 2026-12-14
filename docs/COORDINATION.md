@@ -4374,6 +4374,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/core/cli.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
 | `mbdsdr_ai/core/mcp_server.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
 | `mbdsdr_ai/core/tool_surface_map.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第七十一批（BS）：桌面接收流水线关停路径 desktop/receive_pipeline.py 12 处 except: pass 补 debug；读数 silent 914→902；§7.7 重定位 PRD-现状对照 第10行 receive_pipeline 133→156） | 2026-12-15 03:52 | 本笔 |
+| `desktop/receive_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十一批（BS）在该文件补关停路径 debug 日志） | 2026-12-15 03:52 | 本笔 |
+| `docs/PRD-现状对照.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十一批（BS）在该文件补关停路径 debug 日志） | 2026-12-15 03:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

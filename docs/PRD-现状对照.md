@@ -91,7 +91,7 @@ PRD v1.1 把主线从“专业可复算观测台”扩展为“新手一指识�
 | 7 | P0-07 | S5 录音/回放不互斥 | 操作逻辑 | 回放前停录落盘；录音前停回放；不假活、不自动续录 | 修复在位 | 修复在位 — `7f518fe6` — desktop/main_window.py:14236 — `self._apply_recording(False)`（基准 `7f518fe6`） |
 | 8 | P0-07 | S6 长录音同步 .tolist() | 数据 | 回放不阻塞 UI（后台读盘）；load_iq 不返回 Python list | 修复在位 | 修复在位 — `815ec729` — mbdsdr_ai/baseband_io.py:473 — `"iq": iq,`（基准 `815ec729`） |
 | 9 | P0-07 | S7 写盘失败静默退内存 | 数据 | 磁盘不可用直接拒绝开始；写失败停录并报已写字节 | 修复在位 | 修复在位 — `d0b585a0` — desktop/main_window.py:10935 — `_report_record_abort`（基准 `d0b585a0`） |
-| 10 | P0-06 | S8 断源无上报、频谱定格 | 接入层 | 断源短时内 UI 显示已断开（原因）；频谱停止清帧；给重连入口；不无限重试假活 | 修复在位 | 修复在位 — `7f518fe6` — desktop/receive_pipeline.py:133 — `STALL_TIMEOUT_S = 1.0`（基准 `7f518fe6`） |
+| 10 | P0-06 | S8 断源无上报、频谱定格 | 接入层 | 断源短时内 UI 显示已断开（原因）；频谱停止清帧；给重连入口；不无限重试假活 | 修复在位 | 修复在位 — `7f518fe6` — desktop/receive_pipeline.py:156 — `STALL_TIMEOUT_S = 1.0`（基准 `7f518fe6`） |
 | 11 | P0-06 | S9 连接失败只改标签 | 接入层 | 失败禁用调谐/录音/收听等依赖控件并显示原因；恢复后解禁 | 修复在位 | 修复在位 — `95087ccc` — desktop/main_window.py:7642 — `cp.set_connected(connected)`（基准 `95087ccc`） |
 | 12 | P0-09 | S10 命令条绕过忙锁 | 工具审计 | 命令条与 AI 面板共享忙锁；连发两条只执行一条 | 修复在位 | 修复在位 — `2579e284` — desktop/main_window.py:8422 — `if self.ai_panel._call_ai(text) is False:`（基准 `2579e284`） |
 | 13 | P0-09 | S11 失败前 UI 先行变更 | 操作逻辑 | 工具失败时频率/模式/音量不变；先执行、成功后同步 UI | 修复在位 | 修复在位 — `742d485e` — desktop/main_window.py:9489 — `self._pending_ui_sync[tool_name] = params`（基准 `742d485e`） |

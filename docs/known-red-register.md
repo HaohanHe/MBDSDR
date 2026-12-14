@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `79a4c4b3` 之后 + 批次 BR 工作树）**：`silent=914` /
-  `defects=913` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `3e8aca1c` 之后 + 批次 BS 工作树）**：`silent=902` /
+  `defects=901` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=134`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BR 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BS 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
   `mbdsdr_ai/tests` 6 处属测试装置；`scripts/repro/` 113 处属**一次性复现脚本**
@@ -941,6 +941,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   **至此内核产品代码清零**：`mbdsdr_ai/` 顶层 0、`core/` 0、`web/` 0；剩下
   `mbdsdr_ai/tests` 6 处属测试装置（可选依赖探测、竞态辅助函数），按「测试
   装置不登记进产品棘轮」的既有口径不并入本批。
+  批次 BS 收**桌面接收流水线关停路径** 12 处（单文件）：`silent=902` /
+  `defects=901`，ratchet 仍 134（桌面文件不在棘轮基线内）。全部是
+  `except: pass`：`_reap_pipeline_threads` 3 处（下游/reader 的 `wait` 失败、
+  `threads_stale` 信号发射失败）、`IqReaderThread` 2 处（`read_failed` 信号、
+  `stop_writer`）、`FftWorker`/`DemodWorker`/`RecordTap` 各 1 处（`stop_reader`）、
+  `ReceivePipeline.shutdown` 4 处（reader/splitter/下游/五条流的关闭）。
+  口径：**关停路径的异常不是「无所谓」，而是「已经尽力」**——吞掉它会让
+  「界面为什么没弹残留线程告警」「为什么某条流还在跑」变成无从查起；
+  这里一律 `log.debug` 后再继续，不改变关停顺序与耗时预算。
+  同笔按 §7.7 重定位 `PRD-现状对照.md` 第 10 行的
+  `desktop/receive_pipeline.py:133→156`（基准 `7f518fe6` 不变）。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

@@ -69,15 +69,20 @@ def _reap_pipeline_threads(pipe_ref, downstream, reader):
     for t in downstream:
         try:
             t.wait(int(STOP_TIMEOUT_DOWNSTREAM_S * 1000))
-        except Exception:
-            pass
+        except Exception as exc:
+            # wait 抛异常（对象已析构等）不该阻塞关停，但必须留痕，
+            # 否则「为什么这个下游没等到」会变成无声的
+            log.debug("下游线程 wait 失败（%s）: %s",
+                      t.objectName() or type(t).__name__, exc)
     # reader 最后 join：它的阻塞点是设备 read（rtl_tcp 套接字 2.0 s 超时），
     # 先等它没有意义，只会把前面的预算叠加到最坏值上。
     if reader is not None:
         try:
             reader.wait(int(STOP_TIMEOUT_READER_S * 1000))
-        except Exception:
-            pass
+        except Exception as exc:
+            # reader 是最后一个 join，异常同样不能吞：留痕后仍继续判 stale
+            log.debug("reader 线程 wait 失败（%s）: %s",
+                      reader.objectName() or type(reader).__name__, exc)
 
     stale = [t for t in ([reader] + downstream)
              if t is not None and t.isRunning()]
@@ -92,8 +97,10 @@ def _reap_pipeline_threads(pipe_ref, downstream, reader):
     if stale:
         try:
             pipe.threads_stale.emit([type(t).__name__ for t in stale])
-        except Exception:
-            pass
+        except Exception as exc:
+            # 信号发不出去（对象正在销毁）不影响「已判 stale」这一事实，
+            # 但要有痕迹，否则界面永不显示残留线程告警时无从排查
+            log.debug("threads_stale 信号发射失败: %s", exc)
     try:
         pipe.shutdown_finished.emit(not stale)
     except RuntimeError:
@@ -178,8 +185,10 @@ class IqReaderThread(QThread):
                     last_report = now
                     try:
                         self.read_failed.emit(last_reason)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # 掉线告警发不出去时上层就收不到升级信号，必须留痕
+                        log.debug("read_failed 信号发射失败（原因 %r）: %s",
+                                  last_reason, exc)
                 self.msleep(2)
                 continue
             last_ok = time.monotonic()
@@ -201,8 +210,9 @@ class IqReaderThread(QThread):
         self._running = False
         try:
             self._out.stop_writer()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 环形缓冲已随管线销毁时 stop_writer 会抛，退出流程照旧继续
+            log.debug("ReaderThread.stop_writer 失败（按已析构处理）: %s", exc)
 
 
 # ======================================================================
@@ -276,8 +286,10 @@ class FftWorker(QThread):
         self._running = False
         try:
             self._in.stop_reader()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 输入流可能已随管线销毁：关停照旧继续，但要能查到是哪一类线程
+            log.debug("%s.stop_reader 失败（按已析构处理）: %s",
+                      type(self).__name__, exc)
 
 
 # ======================================================================
@@ -642,8 +654,10 @@ class DemodWorker(QThread):
         self._running = False
         try:
             self._in.stop_reader()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 输入流可能已随管线销毁：关停照旧继续，但要能查到是哪一类线程
+            log.debug("%s.stop_reader 失败（按已析构处理）: %s",
+                      type(self).__name__, exc)
 
 
 # ======================================================================
@@ -729,8 +743,10 @@ class RecordTap(QThread):
         self._running = False
         try:
             self._in.stop_reader()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 输入流可能已随管线销毁：关停照旧继续，但要能查到是哪一类线程
+            log.debug("%s.stop_reader 失败（按已析构处理）: %s",
+                      type(self).__name__, exc)
 
 
 # ======================================================================
@@ -912,20 +928,22 @@ class ReceivePipeline(QObject):
         # 1) 先停生产者（reader），唤醒其 swap()
         try:
             self._reader.shutdown()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 后续步骤按「已尽力」继续：这里失败通常意味着对象已半销毁
+            log.debug("ReceivePipeline.shutdown reader 停止失败: %s", exc)
         # 2) splitter 停读输入流（唤醒其 read()）
         try:
             self._splitter.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("ReceivePipeline.shutdown splitter 停止失败: %s", exc)
         # 3) 停各下游消费者（唤醒各自 read()）
         for w in (x for x in (self._fft, self._demod1, self._demod2,
                               self._record) if x is not None):
             try:
                 w.shutdown()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("ReceivePipeline.shutdown 下游 %s 停止失败: %s",
+                          type(w).__name__, exc)
         # 4) 清停止标志并关流：先清标志再关，免得关流途中又灌进一帧。
         for s in (x for x in (self._input, self._spectrum_stream,
                               self._vfo1_stream, self._vfo2_stream,
@@ -933,8 +951,10 @@ class ReceivePipeline(QObject):
             try:
                 s.stop_reader()
                 s.stop_writer()
-            except Exception:
-                pass
+            except Exception as exc:
+                # 流对象可能已析构；不阻断关停，但要留下是哪条流
+                log.debug("ReceivePipeline.shutdown 流 %s 关闭失败: %s",
+                          type(s).__name__, exc)
         # 5) join 交给后台回收线程（GUI 线程到此返回，耗时 ≈ 0）。
         #    只把 weakref 交给回收线程：管线对象随时可能被上层释放。
         reaper = self._reaper
