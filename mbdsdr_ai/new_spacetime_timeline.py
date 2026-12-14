@@ -25,6 +25,7 @@ MBDSDR 新时空 —— 卫星过境时间线 / 授时状态 / 频率-轨道关�
 - 不伪造 TLE、不伪造轨道数据、不预存地区台站列表。
 """
 
+import logging
 import math
 try:
     from .gmst import gmst_rad_iau1982
@@ -33,6 +34,8 @@ except ImportError:  # 扁平导入（部分脚本直挂 mbdsdr_ai 目录）
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Any, Tuple
+
+logger = logging.getLogger(__name__)
 
 try:
     from sgp4.api import Satrec, jday
@@ -404,7 +407,9 @@ class TimelineEngine:
         for name, line1, line2 in satellites:
             try:
                 sat = Satrec.twoline2rv(line1, line2)
-            except Exception:
+            except Exception as exc:
+                # 坏 TLE 跳过（该星不进时间轴），星名与原因必须留痕
+                logger.debug("new_spacetime_timeline 跳过坏 TLE %s: %s", name, exc)
                 continue
             if sat.error != 0:
                 continue
@@ -588,7 +593,9 @@ class TimelineEngine:
         try:
             best_sec, best_el = _sat_passes.refine_culmination(
                 _el_az, 0.0, span)
-        except Exception:
+        except Exception as exc:
+            # 细扫失败 → 保留粗扫结果（不造假峰值），原因留痕
+            logger.debug("new_spacetime_timeline 峰值细扫失败（保留粗扫）: %s", exc)
             return
         if best_el <= -900.0:      # 细扫全部失败：保留粗扫结果，不造假
             return
@@ -664,7 +671,9 @@ class TimelineEngine:
                     )
                 except NTPError:
                     continue
-                except Exception:
+                except Exception as exc:
+                    # 单个 NTP 服务器异常 → 换下一个（最终仍可能「未同步」），原因留痕
+                    logger.debug("new_spacetime_timeline NTP 查询异常: %s", exc)
                     continue
 
         # 3) 都没有 / 都失败 → 未同步
@@ -692,7 +701,10 @@ class TimelineEngine:
                 inc = self.tle_inclination(line2)          # deg
                 ecc = self.tle_eccentricity(line2)         # 0..1
                 catnr = int(line1[2:7].strip())
-            except Exception:
+            except Exception as exc:
+                # 轨道根数解析失败 → 该星不进频率-轨道点集，原因留痕
+                logger.debug("new_spacetime_timeline 轨道根数解析失败 %s: %s",
+                             name, exc)
                 continue
 
             # 平均运动（rad/s）→ 半长轴

@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `0f6e5173` 之后 + 批次 BA 工作树）**：`silent=1105` /
-  `defects=1104` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=168`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `3660da21` 之后 + 批次 BB 工作树）**：`silent=1093` /
+  `defects=1092` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=166`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BA 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BB 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -735,6 +735,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `openapi_integration.py` 4 处（ISS 位置、在轨人员、天气、附近航空器——一律
   `{"success": False, "error": 原因}`）。口径：在线 API 失败**不是**产品失败，
   但必须留下「哪次请求为什么失败」，否则「没有数据」会被误读成「天上是空的」。
+  批次 BB 收**空间天气 / 帧布局 / 时空时间轴** 12 处：`silent=1093` / `defects=1092`，
+  ratchet 168→166。`space_weather.py` 4 处（六项并发采集中单项失败记在样本
+  `error` 字段、站址配置读不到按未设置、最新快照读不出、快照落盘失败）、
+  `frame_layout_tool.py` 4 处（PyYAML 可选依赖缺失只支持 dict spec、布局加载/
+  字段提取/CRC 校验）、`new_spacetime_timeline.py` 4 处（坏 TLE 跳过、峰值细扫
+  失败保留粗扫、单个 NTP 服务器异常换下一个、轨道根数解析失败跳过）。
+  口径：这 12 处**失败都已写进返回结构**（样本 `error`、`ToolResult` 正文、
+  跳过计数），日志只补 `debug`；两处特别注明「保留粗扫/不造假峰值」与
+  「没配置站址就按未设置」，避免把缺省值读成真实测量。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

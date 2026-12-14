@@ -30,7 +30,10 @@ spec 结构（dict / JSON）：
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Dict, List, Optional, Sequence, Union
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "frame_layout_spec_load",
@@ -43,7 +46,9 @@ __all__ = [
 try:
     import yaml as _yaml
     _HAS_YAML = True
-except Exception:  # noqa: BLE001 - PyYAML 为可选依赖
+except Exception as exc:  # noqa: BLE001 - PyYAML 为可选依赖
+    # 没装 PyYAML → 只支持 dict 形态的 spec（加载时会给出原因），留痕
+    logger.debug("frame_layout_tool PyYAML 不可用（仅支持 dict spec）: %s", exc)
     _HAS_YAML = False
 
 _FIELD_TYPES = ("uint", "int", "ascii", "bytes")
@@ -300,6 +305,8 @@ def register_tool_registry(registry) -> None:
         try:
             res = frame_layout_spec_load(args.get("spec", ""))
         except Exception as e:  # noqa: BLE001
+            # 结论已带「布局加载失败: 原因」（success=False），日志补同一份
+            logger.debug("frame_layout_tool 布局加载失败: %s", e)
             return ToolResult(success=False,
                               content=f"布局加载失败: {clean_exc(e)}")
         return ToolResult(success=True,
@@ -313,6 +320,8 @@ def register_tool_registry(registry) -> None:
                 frame = bytes.fromhex(frame)
             res = field_extract(frame, args.get("spec", {}))
         except Exception as e:  # noqa: BLE001
+            # 结论已带「字段提取失败: 原因」（success=False），日志补同一份
+            logger.debug("frame_layout_tool 字段提取失败: %s", e)
             return ToolResult(success=False,
                               content=f"字段提取失败: {clean_exc(e)}")
         return ToolResult(success=True,
@@ -336,6 +345,8 @@ def register_tool_registry(registry) -> None:
                     if args.get("crc_offset_bytes") is not None else None),
             )
         except Exception as e:  # noqa: BLE001
+            # 结论已带「CRC 校验失败: 原因」（success=False），日志补同一份
+            logger.debug("frame_layout_tool CRC 校验失败: %s", e)
             return ToolResult(success=False,
                               content=f"CRC 校验失败: {clean_exc(e)}")
         ok = bool(res["ok"])
