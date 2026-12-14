@@ -1557,7 +1557,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
    （纯擦除上限 32 = 纯纠错 16 的两倍）。真录 40-80s 宽窗实测：**盲解
    0 条 → 擦除链 9 条**（另 1 条 version=2 被结构判据剔除）。
    ⚠ 顺带挖出真 bug：原 `decode()` 缺伴随式验证，t 超限时把不自洽解当
-   成功（17 错报 1 错、重编码距离 33）——已修，C++ 同步补验证 — `a694b322` — `mbdsdr_ai/fec.py:372` — `decode_with_reliability`。
+   成功（17 错报 1 错、重编码距离 33）——已修，C++ 同步补验证 — `a694b322` — `mbdsdr_ai/fec.py:375` — `decode_with_reliability`（基准 `a694b322`）。
 10. **[已闭环（afb76976，11-08 夜）]** 图像链收尾件：
     ~~C++ lrptDecodeCadu 同迁 woven~~ **已做（a694b322，未编译验证）**；
     ~~形状判据过滤~~ **已做（真录 fixture 层 version=1 过滤）**；
