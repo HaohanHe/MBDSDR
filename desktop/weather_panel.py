@@ -45,6 +45,8 @@ import time
 import wave
 from typing import Dict, List, Optional
 
+logger = logging.getLogger(__name__)
+
 # 允许 desktop/ 直接跑，也允许被 main_window import
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -52,7 +54,9 @@ import numpy as np  # noqa: E402
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，失败消息退回原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -115,8 +119,6 @@ ENHANCE_OPS = {
 #: 源码树里的东西）。输出与用户数据一律落 ``~/.mbdsdr/``（与 adsb_panel 的
 #: ``~/.mbdsdr/adsb`` 同口径）。
 _OUT_DIR = os.path.expanduser(os.path.join("~", ".mbdsdr", "weather"))
-
-logger = logging.getLogger(__name__)
 
 
 def _theme_colors() -> Dict[str, str]:
@@ -1030,6 +1032,7 @@ class WeatherPanel(QWidget):
             from PIL import Image
             Image.open(self._current_png).save(path)
         except Exception as exc:  # noqa: BLE001 - 失败必须可见
+            logger.debug("云图另存失败: %s", exc)
             self._update_status(
                 extra=f"保存 PNG 失败: {target_name}（{type(exc).__name__}）")
             return
@@ -1059,6 +1062,7 @@ class WeatherPanel(QWidget):
                 self._show_image(out_png)
                 self._load_history()
         except Exception as e:  # noqa: BLE001
+            logger.debug("云图后处理失败: %s", e)
             self._update_status(extra=f"后处理失败: {_clean_exc(e)}")
 
     # ------------------------------------------------------------------

@@ -38,6 +38,10 @@ if __name__ == "themes":
 # 设计令牌单一来源：主题色只从 tokens.THEME_COLORS 取，不在本文件写 hex。
 from tokens import contrast_ratio, relative_luminance, tokens
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 # ============================================================================
 # QSS 位图图标（定色，与主题无关）
@@ -111,8 +115,9 @@ def _spin_arrow_url(up: bool) -> str:
         p.drawPolygon(QPolygonF(pts))
         p.end()
         img.save(path, "PNG")
-    except Exception:
+    except Exception as exc:
         # 生成失败不阻断主题应用：只是没有箭头，输入框本身仍可用。
+        logger.debug("微调箭头位图生成失败，退回无箭头: %s", exc)
         return ""
     return path.replace("\\", "/")
 
@@ -149,7 +154,8 @@ def _check_mark_url(disabled: bool = False) -> str:
                                   QPointF(21.0, 7.5)]))
         p.end()
         img.save(path, "PNG")
-    except Exception:
+    except Exception as exc:
+        logger.debug("对勾位图生成失败，退回系统指示符: %s", exc)
         return ""
     return path.replace("\\", "/")
 
@@ -192,8 +198,8 @@ def _platform_font_pt() -> float:
                 got = float(app.font().pointSizeF())
                 if got > 0:
                     pt = got
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("读取平台字号失败，按设计基准: %s", exc)
         _PLATFORM_FONT_PT = pt
     return _PLATFORM_FONT_PT
 
@@ -772,8 +778,9 @@ class Theme:
             qss_same = current == qss or current.startswith(qss)
             if app.palette() == palette and app.font() == font and qss_same:
                 return qss              # 早退：本次生效的就是 qss，不是 None
-        except Exception:
+        except Exception as exc:
             qss_same = False            # 比较失败（异常平台）则照常应用
+            logger.debug("样式表/palette 比较失败，按已变更全量应用: %s", exc)
 
         app.setPalette(palette)
         app.setFont(font)

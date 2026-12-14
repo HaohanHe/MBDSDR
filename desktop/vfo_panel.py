@@ -21,6 +21,7 @@ MBDSDR 多 VFO 面板（desktop/vfo_panel.py）
 """
 from __future__ import annotations
 
+import logging
 from typing import Optional, Callable
 
 from PySide6.QtCore import Qt, Signal, QTimer
@@ -33,10 +34,13 @@ from PySide6.QtGui import QBrush, QColor
 from tokens import tokens
 from readouts import format_bandwidth_hz, format_frequency_hz
 
+logger = logging.getLogger(__name__)
+
 try:  # pragma: no cover - 内核缺失时面板降级
     from mbdsdr_ai.vfo_manager import VfoManager
     _VFO_MGR_OK = True
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("VFO 内核不可用，面板降级为未连接: %s", exc)
     VfoManager = None  # type: ignore
     _VFO_MGR_OK = False
 
@@ -80,7 +84,8 @@ class VfoPanel(QWidget):
         if self._mgr is None and _VFO_MGR_OK and VfoManager is not None:
             try:
                 self._mgr = VfoManager()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("VFO 管理器构造失败，面板降级为未连接: %s", exc)
                 self._mgr = None
         self._connected = False
         # 提供给面板的"当前中心频率"回调（主窗口注入，新建 VFO 时取中心频）
@@ -252,7 +257,8 @@ class VfoPanel(QWidget):
         if self._center_freq_provider is not None:
             try:
                 center = float(self._center_freq_provider())
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("中心频率回调失败，按未知中心频率处理: %s", exc)
                 center = 0.0
         if center <= 0:
             # 中心频率未知时不能凭空按 100 MHz 新建——那是替用户编一个他们
