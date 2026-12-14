@@ -4409,6 +4409,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/aprs_panel.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（AX.25/APRS 导入、解调、帧序列化、帧解析）） | 2026-12-15 06:05 | 本笔 |
 | `desktop/spacetime_map_layer.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（picked 连接/断开、状态色令牌、详情回调、广播退订）） | 2026-12-15 06:05 | 本笔 |
 | `desktop/bookmark_panel.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（clean_exc、管理器初始化、列表读取、两处当前频率）） | 2026-12-15 06:05 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 CC 台账：读数改 769/768/115，补「没收到包 vs 解不开」口径一段） | 2026-12-15 06:09 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

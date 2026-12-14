@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `da22ef13` 之后 + 批次 CB 工作树）**：`silent=784` /
-  `defects=783` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=117`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `2846e47f` 之后 + 批次 CC 工作树）**：`silent=769` /
+  `defects=768` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=115`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CB 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CC 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1035,6 +1035,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：**"查不到触屏"不等于"没有触屏"，也不等于"有触屏"**——三态必须靠
   日志分开；增益面板继续坚持「未知 / 不支持」不拿滑杆下限冒充设备读数；
   NTRIP 面板的 debug **不写口令与配置值**（模块红线：密码不入日志）。
+  批次 CC 收**APRS / 时空要素层 / 书签面板** 15 处（`aprs_panel.py` 5 +
+  `spacetime_map_layer.py` 5 + `bookmark_panel.py` 5）：`silent=769` /
+  `defects=768`，ratchet 117→115。APRS：AX.25 与解析模块导入、解调异常、
+  去重签名序列化、帧解析；要素层：picked 连接/断开、状态色令牌、详情回调、
+  广播退订；书签：`clean_exc` 退化、管理器初始化、列表读取、两处当前频率。
+  口径：**「没收到包」与「收到但解不开」必须分开**——APRS 面板空态一律写
+  「等待 144.390MHz 数据包」，解调/解析失败只在日志里区分；书签面板的
+  「书签加载失败：…」多步修复指引一字未改，日志只补原始异常。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
