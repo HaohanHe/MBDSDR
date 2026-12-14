@@ -256,10 +256,10 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `41017b53` 之后）**：`silent=1271` / `defects=1270`
+- **现状读数（2026-12-14，HEAD `ff5dd439` 之后）**：`silent=1250` / `defects=1249`
   / `whitelisted=1` / `whitelist_stale=0`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AO 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AP 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -629,6 +629,19 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   看，日志只补 `debug` 记原始异常。为什么专门收这一组：它们正是「SDR 插着
   时到底能不能验收」的证据生成器——工具自身静默失败会让环判 SKIP/FAIL
   看起来像「没插设备」，与「不伪造硬件数据」同一条红线。
+  批次 AP 收「闸门与审计」脚本 21 处：`silent=1250` / `defects=1249`。
+  `scripts/qsettings_guard.py` 5 处（审计日志落盘失败、`fileName()` 不可用时
+  记 `<unavailable>`、判定 store 是否临时失败按真实存储拦截、某模块换不掉
+  `QSettings` 符号、导入钩子安装失败——最后一条最关键：钩子没装上，被测脚本
+  会直连真实注册表，静默就等于「隔离生效」的假象）+
+  `scripts/demo_chain.py` 6 处（观测站/星表/星官/下行目录/TLE/卫星索引六路
+  降级，失败原因本来就在演示输出里）+ `scripts/release_gate.py` 4 处
+  （天空指向两处模块导入、L1 HUD 构建、任一检查项执行失败 → 一律
+  `NOT_VERIFIED`，不冒充通过）+ `scripts/perf_probe.py` 3 处（提升进程优先级、
+  CPU 型号、单行 profile 解析失败）+ `scripts/tool_availability_audit.py` 3 处
+  （上游工具调用失败、逐工具基线清理、往返断言器自身抛异常）。
+  口径：这 21 处失败**全部已有可见结论**（`NOT_VERIFIED` 文案、演示输出、
+  审计分组、`<unavailable>` 记账），日志只补 `debug` 原始异常，不改判定。
   批次 AO 把同一主题的长跑/探针脚本 11 处补齐：`silent=1271` / `defects=1270`。
   `scripts/soak_receive_chain.py` 5 处（RSS/句柄数/线程数/GC 四项资源采样失败
   一律记 `-1` 表示「本点缺样」，录制文件收尾关闭失败）、

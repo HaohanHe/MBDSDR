@@ -25,12 +25,15 @@ import datetime as dt
 import gc
 import json
 import os
+import logging
 import platform
 import statistics
 import subprocess
 import sys
 import time
 import tracemalloc
+
+logger = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MBDSDR_NO_HW", "1")
@@ -45,8 +48,9 @@ try:  # pragma: no cover - 仅 Windows 有效
     import ctypes
     ctypes.windll.kernel32.SetPriorityClass(
         ctypes.windll.kernel32.GetCurrentProcess(), 0x80)  # HIGH_PRIORITY_CLASS
-except Exception:
-    pass
+except Exception as e:
+    # 提不了优先级只会让读数抖一点，探针继续；留痕说明本次读数不带优先级
+    logger.debug("perf_probe 提升进程优先级失败（读数抖动可能变大）: %s", e)
 
 PY = sys.executable
 
@@ -58,7 +62,9 @@ def _cpu_name() -> str:
              "(Get-CimInstance Win32_Processor).Name"], text=True,
             timeout=10, stderr=subprocess.DEVNULL)
         return out.strip()
-    except Exception:
+    except Exception as e:
+        # 拿不到 CPU 型号只影响报告表头（退 platform.processor()），原因留痕
+        logger.debug("perf_probe 读取 CPU 型号失败，退 platform.processor(): %s", e)
         return platform.processor() or "unknown"
 
 
@@ -136,7 +142,9 @@ def section_startup() -> dict:
                 total_cum = c
             if c >= 0.15:
                 import_rows.append((name, round(int(self_us) / 1e6, 3), round(c, 3)))
-        except Exception:
+        except Exception as e:
+            # 单行解析不了就跳过该行（不让报告整段失败），但要留痕是哪一行
+            logger.debug("perf_probe 跳过无法解析的 profile 行: %s | %s", e, s[:120])
             continue
     import_rows.sort(key=lambda r: -r[2])
     # 1b) 分段（独立子进程）
