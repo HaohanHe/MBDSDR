@@ -7,8 +7,11 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, Iterable, List, Mapping
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = "mbdsdr.sky-view/1"
 DEFAULT_MAX_STARS = 1200
@@ -71,13 +74,15 @@ def _planet_rows(sky, gs, jd: float) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
     try:
         positions = sky._planet_positions(jd)
-    except Exception:
+    except Exception as exc:
+        logger.debug("行星位置计算失败，快照里不带行星行: %s", exc)
         return rows
     for key, pos in positions.items():
         try:
             az, alt = azalt_from_vec(j2000_to_altaz(
                 vec_from_radec(float(pos.ra_deg), float(pos.dec_deg)), gs, jd))
-        except Exception:
+        except Exception as exc:
+            logger.debug("行星 %s 坐标换算失败，跳过该行: %s", key, exc)
             continue
         if not math.isfinite(az) or not math.isfinite(alt) or alt < 0.0:
             continue

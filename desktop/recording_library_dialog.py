@@ -24,8 +24,11 @@ desktop 里零引用（``PRD-现状对照.md`` §2 第 19 行）。
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
+
+logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -289,7 +292,8 @@ class RecordingLibraryDialog(QDialog):
             return os.path.normpath(str(entry["trash_path"]))
         try:
             return self._library().entry_path(entry)
-        except Exception:
+        except Exception as exc:
+            logger.debug("录音条目取路径失败，显示为空: %s", exc)
             return ""
 
     def _fill_table(self) -> None:
@@ -529,7 +533,8 @@ class RecordingLibraryDialog(QDialog):
         try:
             path = self._library().entry_path(entry)
             name = os.path.basename(path)
-        except Exception:
+        except Exception as exc:
+            logger.debug("回收站确认框取路径失败，按路径未知展示: %s", exc)
             path, name = "", "（路径未知）"
         answer = QMessageBox.question(
             self, "移入回收站",

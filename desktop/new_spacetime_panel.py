@@ -23,6 +23,7 @@ MBDSDR 新时空差异化面板
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -30,6 +31,8 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QSize, Signal
 from PySide6.QtGui import (
@@ -749,6 +752,7 @@ class NewSpacetimePanel(QWidget):
             try:
                 result = self._compute_refresh(inputs)
             except Exception as e:  # noqa: BLE001 - 必须带回 GUI 线程说明原因
+                logger.debug("过境刷新计算失败，带回错误结果: %s", e)
                 result = {"error": f"{type(e).__name__}: {e}"}
             self.refresh_finished.emit(result)
 
@@ -1163,5 +1167,5 @@ class NewSpacetimePanel(QWidget):
         if th is not None and th.is_alive():
             try:
                 th.join(timeout=35.0)
-            except Exception:  # noqa: BLE001 - 收尾不许因 join 异常中断
-                pass
+            except Exception as exc:  # noqa: BLE001 - 收尾不许因 join 异常中断
+                logger.debug("刷新线程 join 异常，忽略并继续收尾: %s", exc)
