@@ -23,12 +23,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from mbdsdr_ai.tool_results import ToolResult, tool_success
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------- 状态口径
 STATUS_OK = "ok"                 # 真跑完了，回执是工具真实结果
@@ -131,7 +134,8 @@ class LocalAgentBridge:
                  "parameters": t.get("parameters", {})}
                 for t in reg.list_tools(include_unavailable=True)
             ]
-        except Exception:
+        except Exception as exc:
+            logger.debug("工具清单读取失败，本地能力按 0 个工具呈现: %s", exc)
             self._tools = []
 
     def capabilities(self) -> List[Dict[str, Any]]:
@@ -299,8 +303,9 @@ class LocalAgentBridge:
             ev = Event(event_type=event_type, data=data, source="local_agent_bridge")
             veto = hm.veto_for(ev)
             return veto
-        except Exception:
+        except Exception as exc:
             # Hooks 不可用不该让本地能力整体消失；如实返回 None（未否决）
+            logger.debug("Hooks 否决查询失败，按「未否决」继续: %s", exc)
             return None
 
     def _record_task(self, name: str, tool: str, params: Dict[str, Any],
@@ -322,7 +327,9 @@ class LocalAgentBridge:
                                 max_retries=0)
             orch.execute(order=[tid])
             return tid
-        except Exception:
+        except Exception as exc:
+            logger.debug("工具调用登记编排任务失败（%s），回执卡仍照实显示: %s",
+                         name, exc)
             return None
 
     def handle(self, text: str, confirm: bool = False,
@@ -454,6 +461,7 @@ class LocalAgentBridge:
                 content = result.content if ok else (result.error or result.content)
                 latency = (time.perf_counter() - t0) * 1000.0
             except Exception as e:
+                logger.debug("工具调用抛出异常（%s）: %s", name, e)
                 ok, content, latency = False, "%s: %s" % (type(e).__name__, e), 0.0
                 # 补一份显式失败结果：登记任务时同样按 success 判失败，
                 # 不因「没有 result 对象」就落到 COMPLETED。
@@ -520,15 +528,18 @@ class LocalAgentBridge:
         try:
             hooks = hm.list_hooks() if hm is not None else []
             hist = hm.get_history(limit=1000) if hm is not None else []
-        except Exception:
+        except Exception as exc:
+            logger.debug("Hooks 统计读取失败，常驻状态条记 0: %s", exc)
             hooks, hist = [], []
         try:
             tasks = orch.list_tasks() if orch is not None else []
-        except Exception:
+        except Exception as exc:
+            logger.debug("编排任务清单读取失败，常驻状态条记 0: %s", exc)
             tasks = []
         try:
             stats = orch.get_stats() if orch is not None else {}
-        except Exception:
+        except Exception as exc:
+            logger.debug("编排统计读取失败，常驻状态条记空: %s", exc)
             stats = {}
         return {
             "kernel": self.agent is not None,
