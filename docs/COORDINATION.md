@@ -4406,6 +4406,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/gain_panel.py` | 证据线/248c3a42（K06 批次 CB：五处 except 分支补 logger.debug（分级模块导入、回读/stage_info/分级信息、总增益累加）） | 2026-12-15 05:53 | 本笔 |
 | `desktop/ntrip_panel.py` | 证据线/248c3a42（K06 批次 CB：六处 except 分支补 logger.debug（连接/下发/停止/字节数/轮询/关闭），不写口令） | 2026-12-15 05:53 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 CB 台账：读数改 784/783/117，补触屏三态与 NTRIP 不写口令口径一段） | 2026-12-15 05:56 | 本笔 |
+| `desktop/aprs_panel.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（AX.25/APRS 导入、解调、帧序列化、帧解析）） | 2026-12-15 06:05 | 本笔 |
+| `desktop/spacetime_map_layer.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（picked 连接/断开、状态色令牌、详情回调、广播退订）） | 2026-12-15 06:05 | 本笔 |
+| `desktop/bookmark_panel.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（clean_exc、管理器初始化、列表读取、两处当前频率）） | 2026-12-15 06:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

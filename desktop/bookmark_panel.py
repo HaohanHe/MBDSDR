@@ -14,6 +14,7 @@ MBDSDR 书签管理器面板（desktop/bookmark_panel.py）
 """
 from __future__ import annotations
 
+import logging
 import os
 from typing import Optional, Callable, List
 
@@ -30,6 +31,8 @@ from mode_registry import get as _get_mode
 # 频率读数唯一口径（6 位小数 MHz = 1 Hz），面板不再就地拼小数位。
 from readouts import format_frequency_hz
 
+logger = logging.getLogger(__name__)
+
 try:  # pragma: no cover
     from mbdsdr_ai.bookmark_manager import BookmarkManager, Bookmark
     _KERNEL_AVAILABLE = True
@@ -42,7 +45,9 @@ except Exception as _e:  # noqa: BLE001
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，失败消息退化为原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -162,6 +167,8 @@ class BookmarkPanel(QWidget):
             self._mgr = BookmarkManager(config_dir=self._config_dir) \
                 if self._config_dir is not None else BookmarkManager()
         except Exception as e:  # noqa: BLE001
+            logger.debug("书签管理模块初始化失败（%s）: %s",
+                         self._config_dir or "用户配置目录", e)
             self._mgr = None
             where = str(self._config_dir) if self._config_dir is not None \
                 else "用户配置目录"
@@ -209,7 +216,8 @@ class BookmarkPanel(QWidget):
         q = self.search_box.text().strip()
         try:
             items: List = self._mgr.search(q) if q else self._mgr.all()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("书签列表读取失败（关键字 %r），按空列表呈现: %s", q, exc)
             items = []
         matched = [bm for bm in items
                    if not self._current_group
@@ -266,7 +274,8 @@ class BookmarkPanel(QWidget):
         if self._current_freq_provider is not None:
             try:
                 freq = float(self._current_freq_provider())
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("当前频率读取失败，按 0 处理（提示手输）: %s", exc)
                 freq = 0.0
         if freq <= 0:
             QMessageBox.information(self, "添加书签", "无当前频率（未连接 SDR 或未调谐）。\n"
@@ -377,7 +386,8 @@ class BookmarkPanel(QWidget):
         if self._current_freq_provider is not None:
             try:
                 freq = float(self._current_freq_provider())
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("最近书签：当前频率读取失败，按 0 处理: %s", exc)
                 freq = 0.0
         if freq <= 0:
             QMessageBox.information(

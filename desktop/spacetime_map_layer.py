@@ -16,11 +16,14 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPolygonF
+
+logger = logging.getLogger(__name__)
 
 from mbdsdr_ai.spacetime_features import (
     FeatureCollection, FeatureState, Footprint, QueryResult, SpatialFeature,
@@ -112,8 +115,8 @@ class SpacetimeFeatureLayer:
         if hasattr(view, "picked"):
             try:
                 view.picked.connect(self.on_picked)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("地图 picked 信号连接失败，点选详情不可用: %s", exc)
 
     # ---------------------------------------------------------------- 配色
     @staticmethod
@@ -131,8 +134,8 @@ class SpacetimeFeatureLayer:
                 c = QColor(t.status_color(kind))
                 if c.isValid():
                     out[state] = c
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("状态色令牌读取失败，要素沿用内置兜底色: %s", exc)
         return out
 
     # ---------------------------------------------------------------- 数据
@@ -184,8 +187,8 @@ class SpacetimeFeatureLayer:
             return
         try:
             cb(text, suggestion, level)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("详情回调抛异常，点选与重绘继续: %s", exc)
 
     def _detach_bus(self) -> None:
         """解绑广播订阅；未订阅过（构造中途失败）也安全。"""
@@ -194,8 +197,8 @@ class SpacetimeFeatureLayer:
             return
         try:
             unsub()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("时间广播退订失败，随图层析构回收: %s", exc)
 
     def close(self) -> None:
         """解绑（面板销毁时调用），避免信号挂着已释放的对象。"""
@@ -203,8 +206,8 @@ class SpacetimeFeatureLayer:
         try:
             if hasattr(self.view, "picked"):
                 self.view.picked.disconnect(self.on_picked)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("picked 信号断开失败，随视图析构回收: %s", exc)
         if hasattr(self.view, "remove_layer"):
             self.view.remove_layer(self._layer_name)
 
