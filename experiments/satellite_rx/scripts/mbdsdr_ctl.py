@@ -21,7 +21,9 @@ mbdsdr_ctl.py — MBDSDR 桌面端统一遥控入口（大工具形态）
   python mbdsdr_ctl.py snapshot                    # 导出频谱截图
   python mbdsdr_ctl.py raw <tool> '<json args>'    # 任意命令逃生门
 """
-import argparse, json, sys, time, urllib.request, urllib.error
+import argparse, json, logging, sys, time, urllib.request, urllib.error
+
+logger = logging.getLogger(__name__)
 
 BASE = "http://127.0.0.1:50732"
 
@@ -36,6 +38,8 @@ def post(tool, args, retries=4):
             with urllib.request.urlopen(req, timeout=15) as r:
                 return json.loads(r.read().decode())
         except Exception as e:
+            # 单次失败要重试，最终结论已带「无响应({retries}次重试)」原因，日志补每次异常
+            logger.debug("mbdsdr_ctl.post 第 %s/%s 次失败 %s: %s", i + 1, retries, tool, e)
             last = e
             time.sleep(0.8 * (i + 1))
     return {"ok": False, "error": f"ControlHub 无响应({retries}次重试): {last}"}
@@ -47,6 +51,7 @@ def get(path="/status", retries=3):
             with urllib.request.urlopen(BASE + path, timeout=15) as r:
                 return json.loads(r.read().decode())
         except Exception as e:
+            logger.debug("mbdsdr_ctl.get 第 %s/%s 次失败 %s: %s", i + 1, retries, path, e)
             last = e
             time.sleep(0.8 * (i + 1))
     return {"ok": False, "error": f"ControlHub 无响应: {last}"}

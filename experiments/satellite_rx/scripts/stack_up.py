@@ -18,7 +18,9 @@ stack_up.py — MBDSDR 接收栈的守护式启动器（稳定性基础设施）
   python stack_up.py --check                                      # 只体检一次
   python stack_up.py --stop                                       # 全停
 """
-import argparse, json, os, subprocess, sys, time, urllib.request
+import argparse, json, logging, os, subprocess, sys, time, urllib.request
+
+logger = logging.getLogger(__name__)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "stack_state.json")
@@ -37,6 +39,8 @@ def ctl(tool, args=None, timeout=12):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())
     except Exception as e:
+        # 控制面调用失败按 {"ok": False, "error": ...} 返回给调用方（可见），日志补同一份
+        logger.debug("stack_up.ctl 控制面调用失败 %s: %s", tool, e)
         return {"ok": False, "error": str(e)}
 
 
@@ -44,7 +48,9 @@ def alive():
     try:
         with urllib.request.urlopen(BASE + "/", timeout=6) as r:
             return r.status == 200
-    except Exception:
+    except Exception as exc:
+        # 探活失败按「不活」返回（守护据此计数），原因留痕
+        logger.debug("stack_up.alive 探活失败: %s", exc)
         return False
 
 
@@ -69,8 +75,9 @@ def mark_stop(reason="user"):
     try:
         with open(STOP_FLAG, "w", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {reason}\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        # 写不了停止标记 → 守护可能「不复位」，必须留痕（这里不能用 log，它也要落盘）
+        logger.debug("stack_up.mark_stop 写停止标记失败 %s: %s", STOP_FLAG, exc)
 
 
 def clear_stop():
@@ -78,8 +85,9 @@ def clear_stop():
     try:
         if os.path.exists(STOP_FLAG):
             os.remove(STOP_FLAG)
-    except Exception:
-        pass
+    except Exception as exc:
+        # 清不掉停止标记 → 守护会误以为用户还要它停，必须留痕
+        logger.debug("stack_up.clear_stop 删除停止标记失败 %s: %s", STOP_FLAG, exc)
 
 
 def mbdsdr_running():
@@ -93,7 +101,9 @@ def mbdsdr_running():
                              capture_output=True, text=True,
                              stdout=subprocess.PIPE).stdout or ""
         return "mbdsdr.exe" in out
-    except Exception:
+    except Exception as exc:
+        # 探测失败保守按「还在」算（避免误判成用户关机而停摆），原因留痕
+        logger.debug("stack_up.mbdsdr_running 进程探测失败（保守算在跑）: %s", exc)
         return True      # 探测失败保守处理：按"还在"算，避免误判成用户关机
 
 
@@ -104,8 +114,9 @@ def log(msg):
     try:
         with open(os.path.join(HERE, "stack_guard.log"), "a", encoding="utf-8") as f:
             f.write(line + "\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        # 日志本身落不了盘：只能退到 stderr 的 logger，绝不再递归调 log()
+        logger.debug("stack_up.log 写 stack_guard.log 失败: %s", exc)
 
 
 def start_stack(freq_hz, rate_hz, detached=False):
@@ -161,6 +172,8 @@ def apply_colormap():
         else:
             src = f"registry 值无效({val!r})，回退默认"
     except Exception as e:
+        # 回退原因本来就写进 src 并由 log() 记一行；日志再补原始异常
+        logger.debug("stack_up.apply_colormap 读注册表色图失败: %s", e)
         src = f"winreg 读失败({e.__class__.__name__}: {e})，回退默认"
     if p is None:
         p = default_p
@@ -181,8 +194,9 @@ def load_state():
     if os.path.exists(STATE):
         try:
             return json.load(open(STATE))
-        except Exception:
-            pass
+        except Exception as exc:
+            # 状态文件坏了 → 按默认频率/采样率起栈，原因必须留痕
+            logger.debug("stack_up.load_state 读 %s 失败（用默认值）: %s", STATE, exc)
     return {"freq_hz": 137100000, "rate_hz": 1024000, "mode": "NFM"}
 
 

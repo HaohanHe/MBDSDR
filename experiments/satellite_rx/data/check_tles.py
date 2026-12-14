@@ -19,7 +19,9 @@ Celestrak 批量拉取会混入错误行（`Invalid query` / `No GP data` / HTML
   python check_tles.py <文件...>      # 只校验指定文件
 退出码：0=全干净， 1=有问题（逐条列出）。
 """
-import glob, os, sys
+import glob, logging, os, sys
+
+logger = logging.getLogger(__name__)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 注意：别用裸 "404" 当污染词——TLE 科学计数法里 64042-3 这类会误伤
@@ -45,6 +47,8 @@ def check_file(fn):
     try:
         raw = open(fn, encoding="utf-8", errors="replace").read().splitlines()
     except Exception as e:
+        # 读不了的文件照样算「有问题」（返回问题列表），原因已进正文，日志补一份
+        logger.debug("check_tles 读文件失败 %s: %s", fn, e)
         return 0, [f"读不了: {e}"]
     lines = [(i + 1, l.rstrip()) for i, l in enumerate(raw) if l.strip()]
 

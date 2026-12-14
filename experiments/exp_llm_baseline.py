@@ -30,10 +30,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 import os
 import sys
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -111,7 +114,9 @@ def ask_llm(mm, std_f: float, std_a: float, snr: float) -> str:
         if not r.get("success"):
             return "ERROR"
         return parse_llm_answer(r.get("content", ""))
-    except Exception:
+    except Exception as exc:
+        # 调用失败一律记 "ERROR"（统计口径里算错，不冒充答对），原因留痕
+        logger.debug("exp_llm_baseline 单题调用失败（记 ERROR）: %s", exc)
         return "ERROR"
 
 
@@ -147,7 +152,10 @@ def main():
             try:
                 with open(cache_path, encoding="utf-8") as f:
                     cache = json.load(f)
-            except Exception:
+            except Exception as exc:
+                # 缓存坏了 → 按空缓存继续（不丢样本、只是要重跑），原因留痕
+                logger.debug("exp_llm_baseline 读缓存失败 %s（按空缓存）: %s",
+                             cache_path, exc)
                 cache = {}
         print(f"[LLM] 已启用 model={args.model}  base_url={base_url}  "
               f"缓存={cache_path}  已缓存样本={len(cache)}")

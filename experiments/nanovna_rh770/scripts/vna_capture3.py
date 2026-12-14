@@ -2,8 +2,10 @@
 禁发：scan / scan 0 / pause / reset（前两者卡死过设备）。
 用法: python vna_capture3.py <标签> [平均次数=24]
 """
-import sys, time, json, os
+import sys, time, json, os, logging
 import serial
+
+logger = logging.getLogger(__name__)
 
 PORT = "COM11"
 BAUD = 115200
@@ -102,8 +104,9 @@ for (start, stop, _) in SEGMENTS:
 
 try:
     ser.close()
-except Exception:
-    pass
+except Exception as exc:
+    # 扫描已结束，关不掉串口不影响结果落盘，原因留痕
+    logger.debug("vna_capture3 收尾关闭串口失败: %s", exc)
 os.makedirs(OUT_DIR, exist_ok=True)
 path = os.path.join(OUT_DIR, f"{LABEL}.json")
 with open(path, "w", encoding="utf-8") as f:

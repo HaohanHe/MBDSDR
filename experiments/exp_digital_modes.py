@@ -22,6 +22,7 @@
 
 import argparse
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -35,6 +36,8 @@ sys.path.insert(0, ROOT)
 
 from mbdsdr_ai import adsb  # noqa: E402
 from mbdsdr_ai.sstv_decoder import decode_sstv_from_samples  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 OUT_DIR = os.path.join(ROOT, "paper", "experiments")
 
@@ -106,7 +109,9 @@ def run_sstv(trials, seed, sr=44100, snr_grid=(None, 20, 15, 10, 5, 0, -5)):
                 rmses.append(float(np.sqrt(np.mean((d - g) ** 2))))
                 rowfrac.append(r.get("rows_decoded", nrows) / 256.0)
                 succ += 1
-            except Exception:
+            except Exception as exc:
+                # 单次试验失败不计入成功（成功率如实偏低），原因必须留痕
+                logger.debug("exp_digital_modes 单次 SSTV 试验失败: %s", exc)
                 continue
         row = {
             "snr_db": "clean" if snr is None else snr,

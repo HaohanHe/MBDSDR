@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `0679e7ff` 之后 + 批次 AT 工作树）**：`silent=1212` /
-  `defects=1211` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=173`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-14，HEAD `495b4e3d` 之后 + 批次 AU 工作树）**：`silent=1162` /
+  `defects=1161` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=170`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AT 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AU 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -668,6 +668,30 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：这 9 处**结论本来就在报告/返回结构里可见**（失败正文、`error`/`runner_error`、
   空串＝没取到、类名兜底），日志只补 `debug` 原始异常；三处特别写明
   「空串/`error` 不冒充通过」的语义，防止留痕被读成判定放宽。
+  批次 AU 收「公理检查器 + 硬件自检 + 引导工具 + MCP 桥 + 卫星实测脚本」50 处：
+  `silent=1162` / `defects=1161`，`ratchet_violations` 173→170。
+  `tools/axioms/checks.py` 7 处（A01/A02/A05/A13 取表达式或断言源码失败、
+  `_literal_text`/`_receiver_text` 返回空串、A14 豁免表读不出来按空表）、
+  `tools/axioms/model.py` 2 处（一元运算/比较求值失败按「非常量」）、
+  `tools/axioms/survey.py` 1 处（检查器自身崩溃已记 `<scanner>` 条目）、
+  `tools/hw_selfcheck/selfcheck.py` 3 处（命令未预期异常、用户名/组读取失败、
+  模块探测失败）、`tools/onboarding/onboard.py` 2 处（IQPlayback 回读验证异常、
+  频谱图生成失败——原因本来就在 `evidence` 里）、`mbdsdr_mcp_client.py` 3 处
+  （关 WebSocket 失败、`tools/list` 与 `tools/call` 失败——原因本来就在
+  JSON-RPC `error.message` / `isError` 正文里）、`experiments/` 20 处
+  （`satellite_rx/scripts` 的 `stack_up` 8 / `passes_leo` 2 / `sat_radar` 2 /
+  `sat_catch` 1 / `pass_recorder` 2 / `mbdsdr_ctl` 2，加
+  `nanovna_rh770/scripts` 的 `vna_capture2` 2 / `vna_capture3` 1，加实验入口
+  `exp_digital_modes` 1 / `exp_fhss_detection` 1 / `exp_llm_baseline` 2 /
+  `exp_ota_run` 3 / `exp_sstv_identification` 3 / `exp_weak_model_toolcall` 1 /
+  `satellite_rx/data/check_tles` 1）。
+  口径：`experiments/` 这批正是「SDR/GNSS 插着时怎么实测」的脚本，失败信息
+  本来就打印给操作员（`[warn]`、`{"ok": False, "error": ...}`、跳过坏 TLE），
+  日志只补 `debug`；三处**进程/串口收尾失败**（录音进程、串口关闭）特别注明
+  「没关干净会让下一次打开报占用」，避免把「没释放」读成「硬件坏了」。
+  一处**如实降级说明**：`exp_weak_model_toolcall` 刻意
+  `logging.disable(WARNING)`（论文数据要纯净），所以那行 `debug` 只在放开
+  日志级别时才可见——不把「写了留痕」读成「运行时会打印」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

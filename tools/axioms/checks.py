@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import os
 import re
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .model import (
     Axiom,
@@ -132,7 +135,10 @@ def _literal_text(unit: Unit, node: ast.AST) -> str:
         return node.value
     try:
         return ast.get_source_segment(unit.text, node) or ""
-    except Exception:
+    except Exception as exc:
+        # 返回空串＝「取不到源码片段」，调用方按「没有字面量」继续，不冒充已校验
+        logger.debug("axioms.checks._literal_text 取源码片段失败 %s: %s",
+                     unit.path, exc)
         return ""
 
 
@@ -164,8 +170,10 @@ def scan_a01(units: List[Unit]) -> List[Finding]:
                 if isinstance(v, ast.FormattedValue):
                     try:
                         expr_parts.append(ast.get_source_segment(unit.text, v.value) or "")
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # 取不到表达式片段就当空串（该 f-string 的上下文少一段），只留痕
+                        logger.debug("axioms.checks A01 取表达式片段失败 %s:%s: %s",
+                                     unit.path, node.lineno, exc)
             context = " ".join(expr_parts) + " " + src
             covered = (
                 (FACT_FREQ.search(context) and re.search(r"GHz|MHz|kHz|Hz", literal_text) is not None)
@@ -223,8 +231,10 @@ def scan_a02(units: List[Unit]) -> List[Finding]:
                 expr = ""
                 try:
                     expr = ast.get_source_segment(unit.text, val.value) or ""
-                except Exception:
-                    pass
+                except Exception as exc:
+                    # 取不到表达式就按空串继续（该条按「上下文不足」不报），只留痕
+                    logger.debug("axioms.checks A02 取表达式片段失败 %s:%s: %s",
+                                 unit.path, node.lineno, exc)
                 if "MHz" in literals and dec < 6 and re.search(r"freq|hz|MHz", expr, re.I):
                     _add(
                         findings, "A02", unit, node.lineno,
@@ -638,8 +648,10 @@ def scan_a05(units: List[Unit]) -> List[Finding]:
             test_src = ""
             try:
                 test_src = ast.get_source_segment(unit.text, node.test) or ""
-            except Exception:
-                pass
+            except Exception as exc:
+                # 取不到断言源码就当空串（后续按「不含 is_alive」跳过），只留痕
+                logger.debug("axioms.checks A05 取断言源码失败 %s:%s: %s",
+                             unit.path, node.lineno, exc)
             if "is_alive" not in test_src:
                 continue
             fn = fn_nodes.get(node.lineno)
@@ -932,7 +944,10 @@ def _receiver_text(unit: Unit, call: ast.Call) -> str:
         return ""
     try:
         return ast.get_source_segment(unit.text, call.func.value) or ""
-    except Exception:
+    except Exception as exc:
+        # 返回空串＝「取不到接收者文本」，该条按「不适用」跳过，不冒充已检查
+        logger.debug("axioms.checks._receiver_text 取接收者文本失败 %s: %s",
+                     unit.path, exc)
         return ""
 
 
@@ -1653,8 +1668,10 @@ def scan_a13(units: List[Unit]) -> List[Finding]:
                 cmp_src = ""
                 try:
                     cmp_src = ast.get_source_segment(unit.text, node) or ""
-                except Exception:
-                    pass
+                except Exception as exc:
+                    # 取不到比较式源码就当空串（后续按「没用唯一事实」照常报），只留痕
+                    logger.debug("axioms.checks A13 取比较式源码失败 %s:%s: %s",
+                                 unit.path, node.lineno, exc)
                 if any(re.search(rf"\b{u}\b", cmp_src) for u in UNIQUE_FIELDS):
                     continue
                 _add(
@@ -1803,7 +1820,9 @@ def scan_a14(repo: Repo, docs: List[Unit]) -> List[Finding]:
     if os.path.isfile(wpath):
         try:
             data = json.loads(_read(wpath))
-        except Exception:
+        except Exception as exc:
+            # 豁免表读不出来 → 按空表继续（等于「没有任何豁免」），原因必须留痕
+            logger.debug("axioms.checks A14 读豁免表失败 %s: %s", wpath, exc)
             data = {}
         for i, item in enumerate((data.get("waivers") or []) if isinstance(data, dict) else []):
             rel = str(item.get("path", ""))

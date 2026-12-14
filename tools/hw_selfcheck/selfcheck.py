@@ -140,6 +140,8 @@ def run_cmd(
     except PermissionError as e:
         return None, "", "", f"permission denied: {e}"
     except Exception as e:  # noqa: BLE001 - 自检脚本必须绝不崩
+        # 原因已作为第四元组返回（调用方会写进 detail），日志补同一份
+        logger.debug("hw_selfcheck.run_cmd 未预期异常 %s: %s", cmd[0] if cmd else "", e)
         return None, "", "", f"unexpected error: {type(e).__name__}: {e}"
 
 
@@ -174,8 +176,9 @@ def current_user_groups() -> set[str]:
         for g in grp.getgrall():
             if pw.pw_name in g.gr_mem or g.gr_gid == pw.pw_gid:
                 names.add(g.gr_name)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # 取不到用户名/组名 → 返回空集合（权限检查按「未知」继续），原因留痕
+        logger.debug("hw_selfcheck.current_user_groups 取用户名/组失败: %s", exc)
     return names
 
 
@@ -673,7 +676,9 @@ def check_dependencies() -> CheckResult:
     def _has_mod(name: str) -> bool:
         try:
             return importlib.util.find_spec(name) is not None
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            # 探测失败按「没有这个模块」记（依赖检查会写缺失项），原因留痕
+            logger.debug("hw_selfcheck 模块探测失败 %s: %s", name, exc)
             return False
 
     py_rtlsdr = _has_mod("rtlsdr")

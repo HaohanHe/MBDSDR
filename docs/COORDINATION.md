@@ -4176,6 +4176,28 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/system_diag.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
 | `scripts/ui_interaction_audit.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `tools/axioms/checks.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/axioms/model.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/axioms/survey.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/hw_selfcheck/selfcheck.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/onboarding/onboard.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `mbdsdr_mcp_client.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/stack_up.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/passes_leo.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/sat_radar.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/sat_catch.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/pass_recorder.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/mbdsdr_ctl.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/nanovna_rh770/scripts/vna_capture2.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/nanovna_rh770/scripts/vna_capture3.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_digital_modes.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_fhss_detection.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_llm_baseline.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_ota_run.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_sstv_identification.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_weak_model_toolcall.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/data/check_tles.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
