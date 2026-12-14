@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `67ed0973` 之后 + 批次 BZ 工作树）**：`silent=814` /
-  `defects=813` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=122`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `0cb32ec7` 之后 + 批次 CA 工作树）**：`silent=800` /
+  `defects=799` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=120`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BZ 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CA 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1017,6 +1017,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `桌面占用状态未知…暂停签发`），日志只补原始异常，避免同一个短句
   掩盖「提供者抛异常」与「提供者返回 None」两种完全不同的故障。
   另外两处原本是 `except: pass`（上下文用量、流式增量），改为 debug 后继续。
+  批次 CA 收**OSM 地图 / 本地能力协商** 14 处（`osm_map.py` 7 +
+  `local_agent_bridge.py` 7）：`silent=800` / `defects=799`，ratchet 122→120。
+  地图侧：系统代理探测、瓦片请求头/超时、暗色瓦片写盘、触屏手势 mixin 导入、
+  手势信号连接、图层绘制、注入瓦片源（请求与瓦片几处带 URL / z-x-y）；
+  协商层：工具清单读取、Hooks 否决查询、编排任务登记、工具调用抛异常、
+  Hooks 统计、任务清单、编排统计。
+  口径：**"没有底图"与"底图加载失败"要能分开**——无网/无代理是不画假海岸线
+  的诚实边界，日志只补原始异常，不新增任何兜底瓦片；
+  协商层同理，`veto` 查询失败回落「未否决」是设计，但必须留痕，
+  否则「谁把 Hooks 打挂了」永远查不到。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
