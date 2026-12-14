@@ -519,7 +519,7 @@ star_catalog.naked_eye_limit_mag is stars.naked_eye_limit_mag: True
 
 ### 6.3 暂缓（需要跨线决策，本线不动）
 
-- ~~**D-3 FFT 档位**~~ **已收口（2026-11-05）**：`FFT_SIZES` 已删掉 8192/16384〔证：`e883a62b` — `desktop/spectrum_widget.py:258` — `FFT_SIZES = (1024, 2048, 4096)`〕，
+- ~~**D-3 FFT 档位**~~ **已收口（2026-11-05）**：`FFT_SIZES` 已删掉 8192/16384〔证：`e883a62b` — `desktop/spectrum_widget.py:267` — `FFT_SIZES = (1024, 2048, 4096)`〕，
   与 schema / C++ / AI 三档逐项一致；旧值回落最近档 4096 并记录原因
   （§2.4 D-3）。
 - **D-6 过境预测两套采样**：`rf_sky_view` 为 UI 流畅用 300 s/30 s，

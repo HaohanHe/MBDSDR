@@ -54,9 +54,9 @@
 | P2 | 瀑布/频谱 dB 刻度 | `a2be554a` — `desktop/spectrum_widget.py:1770` — `_nice_ticks(state.db_min, state.db_max, 5)`；dB 轴与 P1 共用同一阶梯函数，刻度落在整数 dB 上，不再是固定 5 等分 | `sdrpp/core/src/gui/widgets/waterfall.cpp:120-143`（`vRange` 由 `findBestRange` 生成） | 已实现共用同一阶梯函数（与 P1 同一套，不留两套刻度逻辑） | 低 | 与 P1 同批，基线随实现变化 |
 | P3 | dB 量程交互（拖动） | **已落地（2026-12-12 复核，旧「只有两个滑杆」作废）**：左缘 `_DB_AXIS_DRAG_W = 40`（`desktop/spectrum_widget.py:1420`）为 Y 轴热区，`:3853`/`:4067` 分发拖动与滚轮；`apply_db_range`（`:3112`）是唯一入口，滑杆/拖动/滚轮/自动量程全走它，边界回夹在 `_clamp_db_span` | `gqrx/src/qtgui/plotter.cpp:350-368`（Y 轴捕获模式：按像素位移换算 dB 平移，越界回滚） | **已按参考做法实现**；另加 Ctrl+竖拖锚定缩放（`_DB_ZOOM_PER_HEIGHT`），滚轮在该带只缩跨度不调谐 | 低 | 热区宽度 40px 会吃掉左缘的谱面点击，真机/真窗口手感未目验 |
 | P4 | dB 自动量程 | **已实现（待运行验收）**：`compute_auto_db_range`（`desktop/spectrum_widget.py:1787`）取有限 bin 的 P5/P95 ±5 dB，3 dB 滞回，10 dB 最小跨度并夹到 [-160,0]；`_auto_db_range`（`:1818`）同步状态与滑杆，手动拖动后转手动 | `sdrpp/core/src/gui/widgets/waterfall.cpp:976-990`（`autoRange`：min−5 / max+5） | 已实现同款分位数口径；保留手动优先与滞回，不用 min/max 被单个尖峰带跑 | 中 | 强 CW 仍可能压缩底噪可见度；分位数避免单点极值，但真实观感待运行验收 |
-| P5 | 峰值检测 | **已落地（2026-12-12 复核，旧「单遍局部极大」作废）**：`desktop/spectrum_widget.py:855` `_detect_peak_bins` 双通道（原始谱窄峰 + 平滑宽峰，宽峰支撑区吸收邻近窄峰后只留最强代表）；`:840` `find_peaks` 只做转发；~2 Hz 缓存与 `max_peaks` 上限不变 | `gqrx/src/qtgui/plotter.cpp:1699-1755`：窄峰（原谱）+ 宽峰（5×平滑），判据 `vi==maxV && vi>2*avg && vi>4*min`，宽峰若近旁已有窄峰则丢弃 | **已按参考做法实现**；门限基准用全帧中位数（不是 gqrx 的 2×avg/4×min 双绝对门），并保留绝对电平门 `_PEAK_ABS_FLOOR_DBFS` | 低 | 阈值是按本仓口径标定的，不能直接套 gqrx 的数；真实强信号下的选峰观感未目验 |
-| P6 | Max/Min hold | **已落地**：`2eb67565` — `desktop/spectrum_widget.py:321` — `def set_hold_decay_db`。`hold_decay_db` 默认 0（永久，旧行为不变，`:318`）；`_update_hold`（`:344`）在 decay>0 时走衰减口径 `np.maximum(spec, hold - decay)`（`:357`，Min 侧对称 +decay）；「更多」菜单是**三档下拉** `_hold_decay_combo`（`:3028` 起，档位常量 `HOLD_DECAY_CHOICES = (0.0, 0.5, 1.5, 3.0)` 在文件尾部），数值与 `cpp/src/core/tokens.h:151-153`（`kMaxHoldDecaySlow/Medium/Fast`，C++ 默认 1.5）同源，由 `tests/test_hold_decay_tiers.py` 逐档对拍 | `sdrpp/core/src/gui/widgets/waterfall.cpp:889-939`（`pushFFT` 里 `latestFFTHold[i] = max(latestFFT[i], latestFFTHold[i] - fftHoldSpeed)`，见 `:937`；速度按 `menus/display.cpp:41-45` 由帧率折算） | 按参考语义实现，但速度显式写成「dB/帧」而不是内部的 `value/(rate*10)`，用户不用反推；0 是真的永久（不是极小衰减） | 低 | 与纯 max hold 共用同一条包络线，靠档位区分「永久 / 衰减」；真机手感未目验 |
-| P7 | 瀑布调色板 LUT | `desktop/spectrum_widget.py:1282-1293` 256 项 LUT，逐项 `value_to_color` | `sdrpp/core/src/gui/widgets/waterfall.cpp:944-974`（1024 项 + 线性插值到色表） | 可升到 1024（成本可忽略）或保持 256；**不优先** | 低 | 渐变带可能在高对比色表下可见 |
+| P5 | 峰值检测 | **已落地（2026-12-12 复核，旧「单遍局部极大」作废）**：`desktop/spectrum_widget.py:888` `_detect_peak_bins` 双通道（原始谱窄峰 + 平滑宽峰，宽峰支撑区吸收邻近窄峰后只留最强代表）；`:873` `find_peaks` 只做转发；~2 Hz 缓存与 `max_peaks` 上限不变 | `gqrx/src/qtgui/plotter.cpp:1699-1755`：窄峰（原谱）+ 宽峰（5×平滑），判据 `vi==maxV && vi>2*avg && vi>4*min`，宽峰若近旁已有窄峰则丢弃 | **已按参考做法实现**；门限基准用全帧中位数（不是 gqrx 的 2×avg/4×min 双绝对门），并保留绝对电平门 `_PEAK_ABS_FLOOR_DBFS` | 低 | 阈值是按本仓口径标定的，不能直接套 gqrx 的数；真实强信号下的选峰观感未目验 |
+| P6 | Max/Min hold | **已落地**：`2eb67565` — `desktop/spectrum_widget.py:330` — `def set_hold_decay_db`。`hold_decay_db` 默认 0（永久，旧行为不变，`:318`）；`_update_hold`（`:344`）在 decay>0 时走衰减口径 `np.maximum(spec, hold - decay)`（`:357`，Min 侧对称 +decay）；「更多」菜单是**三档下拉** `_hold_decay_combo`（`:3028` 起，档位常量 `HOLD_DECAY_CHOICES = (0.0, 0.5, 1.5, 3.0)` 在文件尾部），数值与 `cpp/src/core/tokens.h:151-153`（`kMaxHoldDecaySlow/Medium/Fast`，C++ 默认 1.5）同源，由 `tests/test_hold_decay_tiers.py` 逐档对拍 | `sdrpp/core/src/gui/widgets/waterfall.cpp:889-939`（`pushFFT` 里 `latestFFTHold[i] = max(latestFFT[i], latestFFTHold[i] - fftHoldSpeed)`，见 `:937`；速度按 `menus/display.cpp:41-45` 由帧率折算） | 按参考语义实现，但速度显式写成「dB/帧」而不是内部的 `value/(rate*10)`，用户不用反推；0 是真的永久（不是极小衰减） | 低 | 与纯 max hold 共用同一条包络线，靠档位区分「永久 / 衰减」；真机手感未目验 |
+| P7 | 瀑布调色板 LUT | `desktop/spectrum_widget.py:2507-2518` 256 项 LUT（`_wf_build_lut`），逐项 `value_to_color` | `sdrpp/core/src/gui/widgets/waterfall.cpp:944-974`（1024 项 + 线性插值到色表） | 可升到 1024（成本可忽略）或保持 256；**不优先** | 低 | 渐变带可能在高对比色表下可见 |
 | P8 | 瀑布行缩放 | `desktop/spectrum_widget.py:1296-1305` numpy 索引重采样 + LUT | `sdrpp/core/src/gui/widgets/waterfall.cpp:601-630`（按 viewOffset/带宽重采样）（子 agent 标定，本人未逐行核对，**推断，未验证**） | **不抄**（我们的 numpy 实现等价且更快） | 低 | 无 |
 | P9 | 缩放锚定光标 | `desktop/spectrum_widget.py:3738-3764`（`_zoom_span`：锚点频率不变，`new_view_center = anchor_freq - (r - 0.5) * new_span`）；`test_zoom_to_cursor.py` | `gqrx/src/qtgui/plotter.cpp:842-869`（`new_FftCenter = old + offset*(1-step)`，并做边界回夹、span 取偶） | **不抄**（已实现同款锚定公式） | 低 | 无 |
 | P10 | 频段标签放置 | `desktop/spectrum_widget.py:709-739`：forced/high/low 三级 + 碰撞剔除 + 带太窄不画 | `sdrpp/core/src/gui/widgets/waterfall.cpp:697-700`（只判 `txtSz.x <= width`，**无碰撞**）；`gqrx/src/qtgui/plotter.cpp:2062-2079`（`elidedText` 截断，无碰撞） | **不抄**。我们的分级剔除优于两者；保留 | 低 | 无 |
@@ -64,7 +64,7 @@
 | P12 | 书签多层堆放 | `desktop/spectrum_widget.py:1099-1147` 3 行 + 放不下只留虚线旗 | `gqrx/src/qtgui/plotter.cpp:2014-2031`（`tagEnd[level]` 逐层试放，找不到层则跳过） | **不抄**（我们已是同一 shelf-packing 思路） | 低 | 无 |
 | P13 | VFO 带内 SNR | `desktop/spectrum_widget.py:1875` `compute_snr_db()`；`test_hold_snr.py` | `sdrpp/core/src/gui/widgets/waterfall.cpp:558-585`（带内 max、带外均值、SNR=max−avg） | **不抄**（已实现，且带外强峰反向用例已覆盖） | 低 | 无 |
 | P14 | VFO 拖拽与 snap | `desktop/spectrum_widget.py:2066-2072`（中心对齐 snap 网格） | `sdrpp/core/src/gui/widgets/waterfall.cpp:465-476`（拖动后 `round(off/snap)*snap`） | **不抄**（语义一致） | 低 | 无 |
-| P15 | 频段彩带边界线 | **已落地**：`2d51c823` — `desktop/spectrum_widget.py:2157` — `def _draw_band_edges`（后续提交 `9c6e658f` 让瀑布顶缘条也走它：`_draw_bandplan_wf_strip` 在 `:2181` 调 `:2210`，几何取同 x/宽、高 4 px 的条带矩形，线不伸进瀑布数据区）。调用点在 overlay 遍（`:2103`），纯判据 `_band_edges_visible`（`:2134`）只在边界真落在视口内的一侧画 1px 竖线、两侧相距 <3 px 时不画，透明度常量 `_BAND_EDGE_ALPHA = 120`（`:2130`）/悬停选中 180；线条画在各自频段内侧半像素处，共享边界时是相邻两列 | `sdrpp/core/src/gui/widgets/waterfall.cpp:633-702`（`startVis/endVis` 判据见 `:692-695`、宽度门槛 `width >= 1.0`） | 判据照参考（被视口裁掉的一侧不画）；**多一处「画在谱迹之上」**——垫在谱迹渐变填充下时有数据实测几乎看不见，那时只对空谱面有效 | 低 | 1px 线会在那一列压过谱迹；有数据/无数据两种离屏画面已目验，真窗口高 DPI 未目验 |
+| P15 | 频段彩带边界线 | **已落地**：`2d51c823` — `desktop/spectrum_widget.py:2166` — `def _draw_band_edges`（后续提交 `9c6e658f` 让瀑布顶缘条也走它：`_draw_bandplan_wf_strip` 在 `:2181` 调 `:2210`，几何取同 x/宽、高 4 px 的条带矩形，线不伸进瀑布数据区）。调用点在 overlay 遍（`:2103`），纯判据 `_band_edges_visible`（`:2134`）只在边界真落在视口内的一侧画 1px 竖线、两侧相距 <3 px 时不画，透明度常量 `_BAND_EDGE_ALPHA = 120`（`:2130`）/悬停选中 180；线条画在各自频段内侧半像素处，共享边界时是相邻两列 | `sdrpp/core/src/gui/widgets/waterfall.cpp:633-702`（`startVis/endVis` 判据见 `:692-695`、宽度门槛 `width >= 1.0`） | 判据照参考（被视口裁掉的一侧不画）；**多一处「画在谱迹之上」**——垫在谱迹渐变填充下时有数据实测几乎看不见，那时只对空谱面有效 | 低 | 1px 线会在那一列压过谱迹；有数据/无数据两种离屏画面已目验，真窗口高 DPI 未目验 |
 
 ## 4. 交互 / 配置 / 可观察性
 
@@ -99,13 +99,13 @@
 - **状态：已落地**。`50910f5d` — `mbdsdr_ai/sky_interaction.py:100` — `def _slerp_unit`；`GotoAnimation.step`（`:164`）走单位向量大圆；az 最短弧与 OutCubic 保留。验收 1–3 由 `tests/test_sky_goto_path.py` 覆盖（`test_near_zenith_does_not_swoop` / `test_crossing_zero_no_zigzag_and_lands_exact` / `test_duration_and_easing_unchanged` / `test_goto_under_1800x_lands_exact` / `test_antipodal_target_under_1800x_finite`）；验收 4 无自动截图基线，记「未目验」。
 
 ### ② 峰值检测双通道（窄峰 + 宽峰）
-- 改动点：`desktop/spectrum_widget.py:437` `find_peaks`。
+- 改动点：`desktop/spectrum_widget.py:873` `find_peaks`。
 - 验收：
   1. 合成谱「两个窄峰 + 一个宽平台」→ 恰好 3 个峰、无重复报告；
   2. 纯噪声（±1 dB 抖动）→ 0 峰；
   3. 带外强峰不抑制带内弱峰（反向用例）；
   4. 2 Hz 缓存语义与 `max_peaks` 上限不变；现有频谱测试全绿（历史验收记录：2026-11-13 登记，未在现树整体复核）。
-- **状态：已落地**。`d602eabb` — `desktop/spectrum_widget.py:879` — `def _detect_peak_bins`；`find_peaks`（`:864`）只转发。`tests/test_spectrum_scale_peak_range.py` 的 `test_new_dual_channel_merges_wideband_to_one_peak` / `keeps_wide_peak_without_ripple` / `keeps_narrow_spike` / `keeps_two_far_apart_carriers` 覆盖验收 1–2，`test_counterproof_legacy_splits_wideband_signal` 是「旧实现会把宽带拆成一串」的反证；验收 3（带外强峰不抑制带内弱峰）由 SNR 侧用例钉住。
+- **状态：已落地**。`d602eabb` — `desktop/spectrum_widget.py:888` — `def _detect_peak_bins`；`find_peaks`（`:864`）只转发。`tests/test_spectrum_scale_peak_range.py` 的 `test_new_dual_channel_merges_wideband_to_one_peak` / `keeps_wide_peak_without_ripple` / `keeps_narrow_spike` / `keeps_two_far_apart_carriers` 覆盖验收 1–2，`test_counterproof_legacy_splits_wideband_signal` 是「旧实现会把宽带拆成一串」的反证；验收 3（带外强峰不抑制带内弱峰）由 SNR 侧用例钉住。
 
 ### ③ 频率/dB 刻度阶梯与单位
 - 改动点：`desktop/spectrum_widget.py:1389-1428`，先抽成纯函数再接线。
@@ -114,7 +114,7 @@
   2. 48k span 下标签精度 ≤1 kHz，且无重复文本；
   3. 相邻标签最小间距 ≥ 字宽 1.5 倍；
   4. 新增纯函数单测；截图基线更新。
-- **状态：已落地**。`d602eabb` — `desktop/spectrum_widget.py:1479` — `def _nice_step`；同一批还有 `_nice_ticks`（`:1506`）、`_freq_unit`（`:1530`）、`_freq_scale_ticks`（`:1554`），dB 轴共用 `_nice_ticks`（`:1794`、`:2356`、`:2706` 三处）。验收 1–3 由 `tests/test_spectrum_scale_peak_range.py` 的 `test_freq_ticks_use_nice_ladder_and_auto_unit`、`test_new_freq_scale_never_overlaps_or_clips`、`test_db_axis_labels_never_clipped_top_or_bottom` 覆盖，`test_counterproof_legacy_freq_scale_presses_text_on_narrow_plot` 是旧实现压字的反证；验收 4 的纯函数单测已补，截图基线无自动比对。
+- **状态：已落地**。`d602eabb` — `desktop/spectrum_widget.py:1488` — `def _nice_step`；同一批还有 `_nice_ticks`（`:1506`）、`_freq_unit`（`:1530`）、`_freq_scale_ticks`（`:1554`），dB 轴共用 `_nice_ticks`（`:1794`、`:2356`、`:2706` 三处）。验收 1–3 由 `tests/test_spectrum_scale_peak_range.py` 的 `test_freq_ticks_use_nice_ladder_and_auto_unit`、`test_new_freq_scale_never_overlaps_or_clips`、`test_db_axis_labels_never_clipped_top_or_bottom` 覆盖，`test_counterproof_legacy_freq_scale_presses_text_on_narrow_plot` 是旧实现压字的反证；验收 4 的纯函数单测已补，截图基线无自动比对。
 
 ### ④ 卫星地影/受晒标记
 - 改动点：轨道快照增字段 + `desktop/rf_sky_view.py` 卫星绘制。
@@ -126,13 +126,13 @@
 - **状态：已落地**。`3fc46b98` — `mbdsdr_ai/sat_illumination.py:238` — `def evaluate_illumination`（圆锥影/圆柱影两模型，三态 sunlit/umbra/penumbra）；`optical_visibility`（`:129`）把三态收敛成「能否看见」，快照字段在 `mbdsdr_ai/orbit.py:517-537`，天空图 `desktop/rf_sky_view.py:548`（文案）/`:587`（只在本影画阴影）/`:8384`（压暗 + 虚线描边）。验收 1 由 `mbdsdr_ai/tests/test_sat_illumination.py::test_matches_gpredict_sat_eclipsed_over_grid`（网格对拍）覆盖，验收 2 由 `test_no_sun_data_is_unknown_not_guessed` + `tests/test_sky_sunlit_state.py` 覆盖，验收 3（颜色可辨）未做对比度断言，记「未目验」。
 
 ### ⑤ dB 量程自动 + Y 轴拖动
-- 改动点：`desktop/spectrum_widget.py:1699-1711` 与 `_draw_db_scale:1420-1428`。
+- 改动点：`desktop/spectrum_widget.py:1820` `compute_auto_db_range` 与 `_draw_db_scale:2714`。
 - 验收：
   1. “自动”用 P5/P95 ±5 dB，滞回 ≥3 dB；
   2. 拖动 Y 轴 30px 后量程平移量与像素位移线性对应（误差 ≤5%），越界自动回夹；
   3. 滑杆与拖动双向同步，无循环触发；
   4. 强 CW 用例下底噪仍可见（不被压成全黑）。
-- **状态：已落地**。`91f36c27` — `desktop/spectrum_widget.py:1811` — `def compute_auto_db_range`（分位数 + 3 dB 滞回）；`apply_db_range`（`:3215`）是滑杆/拖动/滚轮/自动的唯一入口，热区 `_DB_AXIS_DRAG_W`（`:1444`）。验收 1–3 由 `tests/test_spectrum_scale_peak_range.py` 的 `test_auto_db_range_uses_p5_p95_padding_and_three_db_hysteresis`、`test_auto_db_range_updates_shared_sliders_without_leaving_auto_mode`、`test_db_axis_drag_updates_readout_and_shared_sliders`、`test_db_drag_clamps_to_axis_bounds`、`test_slider_and_apply_share_same_range` 覆盖；验收 4（强 CW 下底噪仍可见）无专门断言，记「未覆盖」。
+- **状态：已落地**。`91f36c27` — `desktop/spectrum_widget.py:1820` — `def compute_auto_db_range`（分位数 + 3 dB 滞回）；`apply_db_range`（`:3215`）是滑杆/拖动/滚轮/自动的唯一入口，热区 `_DB_AXIS_DRAG_W`（`:1444`）。验收 1–3 由 `tests/test_spectrum_scale_peak_range.py` 的 `test_auto_db_range_uses_p5_p95_padding_and_three_db_hysteresis`、`test_auto_db_range_updates_shared_sliders_without_leaving_auto_mode`、`test_db_axis_drag_updates_readout_and_shared_sliders`、`test_db_drag_clamps_to_axis_bounds`、`test_slider_and_apply_share_same_range` 覆盖；验收 4（强 CW 下底噪仍可见）无专门断言，记「未覆盖」。
 
 > 次批候选（2026-12-12 复核后重排；S11 对话导览与 P11 多频段气泡已分别在 §2/§3 记为落地，不再列为候选）：
 > **S4 消光/airmass 口径**（同一物理量两处近似：渲染链 `k/sin(alt)`＝平面平行大气的 `sec z`，`atmosphere.py`/`astronomy.py` 是 Kasten-Young；**统一前要先定口径**——`extinction_delta_mag(30°) = 2k` 已被 `tests/test_astronomy.py` 钉住，换成 KY 会改动这个定律，而低仰角差异（5° 约 0.23 等）会被 3.5 等截断部分吸收）、

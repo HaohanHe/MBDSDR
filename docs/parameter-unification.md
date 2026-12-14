@@ -647,7 +647,7 @@ S_state 62、D_merge 0；R_region 用宽通道关闭实验拆为同格 303 / 仅
 
 | # | 定义点 | C++ 原文（文件:行） | Python 原文（文件:行） | 对 C++ 独有方向的作用 |
 |---|---|---|---|---|
-| 1 | 检测域 / 池化顺序 | `cpp/src/dsp/peak_detector.cpp:30-32`：`binHz = fs/(n-1)`，直接在 2048 原始帧上找峰，无池化 | `desktop/spectrum_widget.py:535-536`：`self.spectrum = self._resample_max(power_db)`（生产 4:1 → 512）；同栅格 2048 时 `:563-564` `if len(spec) == self.num_bins: return spec` | 基线两侧不同域；同栅格复跑已消除 |
+| 1 | 检测域 / 池化顺序 | `cpp/src/dsp/peak_detector.cpp:30-32`：`binHz = fs/(n-1)`，直接在 2048 原始帧上找峰，无池化 | `desktop/spectrum_widget.py:648-649`：`self.spectrum = self._resample_max(power_db)`（生产 4:1 → 512）；同栅格 2048 时 `:712-713` `if len(spec) == self.num_bins: return spec` | 基线两侧不同域；同栅格复跑已消除 |
 | 2 | 局部极大与平台边缘 | `peak_detector.cpp:40-41`：`v > dbfs[i-1] && v >= dbfs[i+1]`（平台取**左缘**） | `spectrum_widget.py:729-731`：`spectrum >= left && spectrum > right`（平台取**右缘**） | 平台宽 ≥2 bin 时代表点差 1..w-1 bin；1 bin=500.24 Hz，已超 500 Hz 配对容差 |
 | 3 | 门限基准与比较 | `peak_detector.cpp:21-24`：中位取 `sorted[n/2]`（偶数取上中位），`:40-41` 用严格 `v > levelGate` | `spectrum_widget.py:717`：`float(np.median(ss))`（偶数取均值）；`:729-731` 用非严格 `spectrum >= thresh` | 基准差实测 max 0.0294 dB / mean 0.0042 dB；只在恰好压门时翻转（方向多为 Python 独有） |
 | 4 | 宽通道 / 平滑合并 | 无宽通道；只有原始局部极大 | `spectrum_widget.py:734-738` 平滑窗 `win=max(3,(n//64)*2+1)`；`:750-756` 相邻宽峰合并；`:760-777` 支撑区内窄峰被一个宽峰代表吸收 | Python 可把窄峰整条丢弃/换成远处的宽峰代表；C++ 无此路径。**本轮主因之一** |
