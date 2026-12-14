@@ -33,11 +33,14 @@ Web Mercator 坐标，右下角常驻 ODbL 署名。
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import sys
 from dataclasses import dataclass
 from typing import List, Optional
+
+logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -50,7 +53,8 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 try:  # 数据层可选：缺了面板仍能点地图，只是搜不了
     from mbdsdr_ai.location import Place, make_provider  # noqa: E402
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("地点检索数据层不可用，面板退化为只能点地图: %s", exc)
     Place = None          # type: ignore
     make_provider = None  # type: ignore
 
@@ -58,7 +62,8 @@ try:  # 地图：OSM 在线瓦片（缺 QtNetwork 时面板退化为只有搜索
     from osm_map import (  # noqa: E402
         STYLES, OsmMapView, RegionDownloader, style_for_dark,
     )
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("OSM 地图控件不可用，面板退化为搜索+手填: %s", exc)
     OsmMapView = None      # type: ignore
     STYLES = {}            # type: ignore
     RegionDownloader = None  # type: ignore
@@ -115,6 +120,7 @@ def _search_once(provider, query: str) -> _SearchResult:
             error = "地点检索未返回结果"
         return _SearchResult(query, tuple(hits or ()), error)
     except Exception as exc:  # noqa: BLE001
+        logger.debug("地点检索失败（关键字 %s）: %s", query, exc)
         return _SearchResult(query, (), f"{type(exc).__name__}: {exc}")
 
 
@@ -595,7 +601,8 @@ class LocationPanel(QFrame):
         if self._provider is None and make_provider is not None:
             try:
                 self._provider = make_provider("auto")
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("地点检索 provider 构造失败，按不可用呈现: %s", exc)
                 self._provider = None
         return self._provider
 

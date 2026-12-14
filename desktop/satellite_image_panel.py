@@ -45,13 +45,16 @@ from PySide6.QtWidgets import (  # noqa: E402
 try:
     from mbdsdr_ai import noaa_apt_lite as _apt
     _HAS_APT = True
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("APT 解码器导入失败，面板按「解码器不可用」降级: %s", exc)
     _apt = None
     _HAS_APT = False
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，失败消息退化为原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -88,6 +91,7 @@ class _AptIQDecodeWorker(QObject):
                 self._path, output_dir=_IMG_DIR,
                 sample_rate=self._sample_rate_hz)
         except Exception as exc:  # noqa: BLE001 - worker boundary
+            logger.debug("APT 解码线程失败（%s）: %s", self._path, exc)
             result = {"error": f"{type(exc).__name__}: {_clean_exc(exc)}"}
         self.finished.emit(result)
 
@@ -113,6 +117,7 @@ class _SstvIQDecodeWorker(QObject):
                 sample_rate=self._sample_rate_hz, demod=self._demod,
                 offset_hz=self._offset_hz)
         except Exception as exc:  # noqa: BLE001 - worker boundary
+            logger.debug("SSTV 解码线程失败（%s）: %s", self._path, exc)
             result = {"error": f"{type(exc).__name__}: {_clean_exc(exc)}"}
         self.finished.emit(result)
 
@@ -360,6 +365,7 @@ class SatelliteImagePanel(QWidget):
         try:
             from weather_panel import DecodeWorker
         except Exception as exc:
+            logger.debug("LRPT 解码器导入失败，本次解码不启动: %s", exc)
             self.stats_label.setText(
                 f"LRPT 解码器不可用: {type(exc).__name__}: {_clean_exc(exc)}")
             return False
@@ -645,6 +651,7 @@ class SatelliteImagePanel(QWidget):
         try:
             result = _apt.decode_apt(audio, self._audio_sr)
         except Exception as e:
+            logger.debug("APT 内存解码失败: %s", e)
             self.stats_label.setText(f"解码失败: {_clean_exc(e)}")
             self.image_label.setText(SAT_FAILED_TEXT)
             return
@@ -665,6 +672,7 @@ class SatelliteImagePanel(QWidget):
         try:
             paths = _apt.save_apt_png(result, prefix)
         except Exception as e:
+            logger.debug("APT 出图保存失败（%s）: %s", prefix, e)
             self.stats_label.setText(f"保存 PNG 失败: {_clean_exc(e)}")
             return
         combo = paths.get("combo")
@@ -728,6 +736,8 @@ class SatelliteImagePanel(QWidget):
             from PIL import Image
             Image.open(self._current_png).save(path)
         except Exception as exc:
+            logger.debug("云图另存失败（%s -> %s）: %s",
+                         self._current_png, target_name, exc)
             self.stats_label.setText(
                 f"保存 PNG 失败: {target_name}（{type(exc).__name__}）")
             return
