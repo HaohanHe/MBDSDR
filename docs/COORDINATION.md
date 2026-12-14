@@ -4221,6 +4221,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sdrtrunk_adapter.py` | 证据线/248c3a42（K06 第五十二批（AZ）：在线接收/集群无线电适配器静默吞噬补 debug） | 2026-12-15 00:27 | 本笔 |
 | `mbdsdr_ai/urh_adapter.py` | 证据线/248c3a42（K06 第五十二批（AZ）：在线接收/集群无线电适配器静默吞噬补 debug） | 2026-12-15 00:27 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十二批（AZ）：在线接收/集群无线电适配器静默吞噬补 debug） | 2026-12-15 00:27 | 本笔 |
+| `mbdsdr_ai/pat_adapter.py` | 证据线/248c3a42（K06 第五十三批（BA）：业余无线电传输/外部在线 API 静默吞噬补 debug） | 2026-12-15 00:41 | 本笔 |
+| `mbdsdr_ai/openapi_integration.py` | 证据线/248c3a42（K06 第五十三批（BA）：业余无线电传输/外部在线 API 静默吞噬补 debug） | 2026-12-15 00:41 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十三批（BA）：业余无线电传输/外部在线 API 静默吞噬补 debug） | 2026-12-15 00:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

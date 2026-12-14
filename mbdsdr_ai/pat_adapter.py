@@ -20,10 +20,13 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -278,6 +281,8 @@ def register_pat_tools(registry) -> None:
                 data={"methods": methods},
             )
         except Exception as e:  # pragma: no cover
+            # 结论已带「list_transport_methods 失败: 原因」（success=False），日志补同一份
+            logger.debug("pat_adapter 传输方式列举失败: %s", e)
             return ToolResult(False, f"list_transport_methods 失败: {e}")
 
     def _encode_message(args: Dict[str, Any]) -> ToolResult:
@@ -305,6 +310,8 @@ def register_pat_tools(registry) -> None:
                       "n_bytes": len(blob)},
             )
         except Exception as e:
+            # 结论已带「B2F 编码失败: 原因」（success=False），日志补同一份
+            logger.debug("pat_adapter B2F 编码失败: %s", e)
             return ToolResult(False, f"B2F 编码失败: {e}")
 
     def _decode_message(args: Dict[str, Any]) -> ToolResult:
@@ -324,6 +331,8 @@ def register_pat_tools(registry) -> None:
                 },
             )
         except Exception as e:
+            # 结论已带「B2F 解码失败: 原因」（success=False），日志补同一份
+            logger.debug("pat_adapter B2F 解码失败: %s", e)
             return ToolResult(False, f"B2F 解码失败: {e}")
 
     def _mid_list(args: Dict[str, Any]) -> ToolResult:
@@ -337,6 +346,8 @@ def register_pat_tools(registry) -> None:
                 data={"entries": [vars(b) for b in back]},
             )
         except Exception as e:
+            # 结论已带「MID 列表失败: 原因」（success=False），日志补同一份
+            logger.debug("pat_adapter MID 列表失败: %s", e)
             return ToolResult(False, f"MID 列表失败: {e}")
 
     registry.register(

@@ -14,10 +14,13 @@ MBDSDR AI - OpenAPI 集成层
 - AIS船舶
 """
 
+import logging
 import math
 
 import requests
 from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 
 def _offline() -> bool:
@@ -60,6 +63,8 @@ def get_iss_position() -> Dict:
                 "message": "ISS位置获取成功",
             }
     except Exception as e:
+        # 失败结论已随 {"success": False, "error": 原因} 返回，日志补原始异常
+        logger.debug("openapi_integration 在线查询失败: %s", e)
         return {"success": False, "error": str(e)}
 
     return {"success": False, "error": "获取失败"}
@@ -87,6 +92,8 @@ def get_people_in_space() -> Dict:
             "message": f"当前太空有{number}人",
         }
     except Exception as e:
+        # 失败结论已随 {"success": False, "error": 原因} 返回，日志补原始异常
+        logger.debug("openapi_integration 在线查询失败: %s", e)
         return {"success": False, "error": str(e)}
 
 
@@ -119,6 +126,8 @@ def get_weather(lat: float, lon: float) -> Dict:
             "message": f"温度{current.get('temperature_2m', '?')}°C，风速{current.get('wind_speed_10m', '?')}km/h",
         }
     except Exception as e:
+        # 失败结论已随 {"success": False, "error": 原因} 返回，日志补原始异常
+        logger.debug("openapi_integration 在线查询失败: %s", e)
         return {"success": False, "error": str(e)}
 
 
@@ -167,6 +176,8 @@ def get_aircraft_nearby(lat: float, lon: float, radius_km: float = 50) -> Dict:
             "message": f"半径{radius_km}km内有{len(states)}架飞机",
         }
     except Exception as e:
+        # 失败结论已随 {"success": False, "error": 原因} 返回，日志补原始异常
+        logger.debug("openapi_integration 在线查询失败: %s", e)
         return {"success": False, "error": str(e)}
 
 
