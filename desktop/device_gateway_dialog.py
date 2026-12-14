@@ -333,6 +333,7 @@ class DeviceGatewayDialog(QDialog):
         try:
             frame = provider()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
+            logger.debug("频谱快照帧来源抛异常，标签落「读取失败」: %s", exc)
             self.spectrum_label.setText(
                 f"频谱快照：读取失败（{type(exc).__name__}: {exc}）")
             return
@@ -370,6 +371,7 @@ class DeviceGatewayDialog(QDialog):
         try:
             payload = provider()
         except Exception as exc:  # noqa: BLE001 - 状态读取失败必须可见
+            logger.debug("链路状态来源抛异常，两行链路都落「读取失败」: %s", exc)
             note = f"读取失败（{type(exc).__name__}: {exc}）"
             self.link_sdr_label.setText(f"SDR 链路：{note}")
             self.link_gnss_label.setText(f"GNSS 链路：{note}")
@@ -490,7 +492,8 @@ class DeviceGatewayDialog(QDialog):
     def _safe_station(self):
         try:
             return self._station_provider()
-        except Exception:
+        except Exception as exc:
+            logger.debug("站址提供者读取失败，按未知站址处理: %s", exc)
             return None, None, None
 
     def _station_source_kind(self) -> str:
@@ -503,7 +506,8 @@ class DeviceGatewayDialog(QDialog):
             return "none"
         try:
             value = str(provider() or "").strip().lower()
-        except Exception:
+        except Exception as exc:
+            logger.debug("站址来源读取失败，按 none 呈现（不猜 GNSS）: %s", exc)
             return "none"
         return value if value in ("gnss", "manual") else "none"
 
@@ -595,6 +599,7 @@ class DeviceGatewayDialog(QDialog):
         try:
             roster = gw.registry.roster()
         except Exception as exc:  # noqa: BLE001
+            logger.debug("名册读取失败，状态行如实提示: %s", exc)
             self.status.setText(f"名册读取失败：{exc}")
             return
         devices = roster.get("devices") or []
@@ -675,6 +680,7 @@ class DeviceGatewayDialog(QDialog):
         try:
             fused = gw.fuse_now()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
+            logger.debug("融合位姿计算失败，标签写明原因: %s", exc)
             self.fuse_label.setText(f"融合位姿：计算失败（{exc}）")
             return
         if not fused.get("valid"):
@@ -702,12 +708,14 @@ class DeviceGatewayDialog(QDialog):
         try:
             data = gw.sdr_leases.status()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
+            logger.debug("SDR 租约状态读取失败，标签如实提示: %s", exc)
             self.sdr_label.setText(f"SDR 授权：状态读取失败（{exc}）")
             return
         lease = data.get("lease")
         try:
             desktop_busy = self._desktop_sdr_busy()
         except Exception as exc:  # noqa: BLE001 - 未知占用必须可见
+            logger.debug("桌面 SDR 占用状态未知，按暂停签发处理: %s", exc)
             suffix = f"（桌面占用状态未知：{type(exc).__name__}，暂停签发）"
         else:
             suffix = "（桌面占用，暂停签发）" if desktop_busy else ""
