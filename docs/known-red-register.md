@@ -256,15 +256,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `9adffe0b` 之后 + 批次 BQ 工作树）**：`silent=918` /
-  `defects=917` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=136`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `79a4c4b3` 之后 + 批次 BR 工作树）**：`silent=914` /
+  `defects=913` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=134`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BQ 逐批留痕（下方复核段逐批记账）。
-  剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` **顶层 0 处**（批次 BQ 后清零，`mbdsdr_ai/core` 与 `mbdsdr_ai/web`
-  另有存量）；`scripts/repro/` 113 处属**一次性复现脚本**（见下方 BH 段落的
-  口径说明，不入白名单）。
+  **不是现状**；自 2026-12-13 起按批次 A–BR 逐批留痕（下方复核段逐批记账）。
+  剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；**内核产品
+  代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
+  `mbdsdr_ai/tests` 6 处属测试装置；`scripts/repro/` 113 处属**一次性复现脚本**
+  （见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -930,6 +930,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   **内核顶层清零后的边界**：这不等于「全仓无静默吞噬」——桌面
   `desktop/main_window.py` 372 处归操作逻辑线、`scripts/repro/` 113 处属
   一次性脚本、`mbdsdr_ai/core` 与 `mbdsdr_ai/web` 另有存量，三块都未清零。
+  批次 BR 收**内核服务面（MCP/CLI/工具面映射）** 4 处：`silent=914` /
+  `defects=913`，ratchet 136→134。`core/cli.py` 1 处（连设备名都读不到时
+  文案照旧「未知设备」，debug 分清「后端没连」与「get_status 炸了」）、
+  `core/mcp_server.py` 2 处（数组转 JSON 失败留 shape/dtype；请求处理异常
+  除 stderr 外另进文件日志）、`core/tool_surface_map.py` 1 处（「没有解析器」
+  与「解析器炸了」都返回 None，debug 分开）。
+  口径：**协议通道上的提示（stderr/stdout）不能替代日志**——stdio MCP 的
+  stdout 是协议面、stderr 在 GUI 里看不见，所以文件日志必须另留一条。
+  **至此内核产品代码清零**：`mbdsdr_ai/` 顶层 0、`core/` 0、`web/` 0；剩下
+  `mbdsdr_ai/tests` 6 处属测试装置（可选依赖探测、竞态辅助函数），按「测试
+  装置不登记进产品棘轮」的既有口径不并入本批。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

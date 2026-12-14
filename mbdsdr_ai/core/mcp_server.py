@@ -1861,6 +1861,10 @@ def _ndarray_to_json(arr: Any) -> Any:
         return {"data": [float(x) for x in arr.tolist()],
                 "length": int(arr.size)}
     except Exception as e:  # pragma: no cover
+        # 数组转 JSON 失败：照旧回 not_available（带 technical_detail），
+        # debug 留形状/dtype 便于区分「不是数组」与「含不可序列化元素」
+        logger.debug("数组转 JSON 失败（%s, dtype=%s）: %s",
+                     getattr(arr, "shape", None), getattr(arr, "dtype", None), e)
         return {"error": "not_available", "technical_detail": str(e)}
 
 
@@ -2492,6 +2496,10 @@ def run_mcp_server(controller: Optional[SDRController] = None) -> None:
         try:
             resp = toolset.handle_request(req)
         except Exception as e:  # pragma: no cover
+            # stderr 是协议侧的即时提示（stdio 通道不能写 stdout），
+            # logger 另留一条进文件日志，便于事后定位是哪类请求把处理器打崩
+            logger.debug("MCP 请求处理异常（method=%s）: %s",
+                         (req.get("method") if isinstance(req, dict) else None), e)
             sys.stderr.write(f"[mcp] 处理异常: {e}\n")
             continue
         if resp is not None:

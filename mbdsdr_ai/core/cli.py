@@ -21,6 +21,8 @@ from .controller import SDRController, VALID_MODES
 from .errors import SDRUserError
 from ..device_owner import CLI_OWNER, OWNER_CHANNEL_CLI
 
+logger = logging.getLogger(__name__)
+
 # 进程退出码：唯一事实源。docs/cli_usage.md 的退出码表必须与本组常量一致
 # （tests/test_cli_exit_codes.py 解析文档表格做钉扎）。
 EXIT_OK = 0
@@ -132,7 +134,10 @@ def _no_sample_reason(ctrl: SDRController) -> str:
     if not device:
         try:
             device = str(ctrl.get_status().device or "")
-        except Exception:
+        except Exception as exc:
+            # 连设备名都读不到时文案照旧写「未知设备」，但 debug 要能区分
+            # 「后端没连」与「get_status 自己炸了」
+            logger.debug("CLI 读取设备名失败，按未知设备提示: %s", exc)
             device = ""
     timeout_s = reason.get("timeout_s")
     wait = f"，等待 {float(timeout_s):.1f} 秒" if timeout_s else ""

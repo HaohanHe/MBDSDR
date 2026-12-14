@@ -4370,6 +4370,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/rtcm3_decoder.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
 | `mbdsdr_ai/rtk_solver.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第七十批（BR）：内核服务面（core/cli、core/mcp_server 两处、core/tool_surface_map）4 处异常降级补 debug；读数 silent 918→914、ratchet 136→134，内核产品代码（顶层+core+web）清零；tool_surface_map.py 按过期 14025 分钟接管（旧线 多机线/42）） | 2026-12-15 03:46 | 本笔 |
+| `mbdsdr_ai/core/cli.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
+| `mbdsdr_ai/core/tool_surface_map.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

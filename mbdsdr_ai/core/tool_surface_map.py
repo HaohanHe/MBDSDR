@@ -25,8 +25,11 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Optional, Set
+
+logger = logging.getLogger(__name__)
 
 #: MCP 工具名 → registry 注册名。只收「别名解析器能真实解析到注册名」的项。
 MCP_TO_REGISTRY: Dict[str, str] = {
@@ -732,6 +735,8 @@ def resolve_mcp_tool(name: str, registry: object) -> Optional[str]:
     tools: Mapping[str, object] = getattr(registry, "tools", {})
     try:
         resolved = registry.resolve_tool_name(name)  # type: ignore[attr-defined]
-    except Exception:  # noqa: BLE001 - 缺解析器时按「无对应」处理
+    except Exception as exc:  # noqa: BLE001 - 缺解析器时按「无对应」处理
+        # 「没有解析器」与「解析器炸了」都返回 None，但 debug 要能分开
+        logger.debug("MCP 工具 %s 别名解析失败，按无对应处理: %s", name, exc)
         return None
     return resolved if resolved in tools else None
