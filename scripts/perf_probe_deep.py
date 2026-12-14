@@ -27,12 +27,15 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
 import platform
 import statistics
 import subprocess
 import sys
 import time
+
+logger = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MBDSDR_NULL_AUDIO", "1")
@@ -72,7 +75,9 @@ def _cpu_name():
              "(Get-CimInstance Win32_Processor).Name"],
             text=True, timeout=10, stderr=subprocess.DEVNULL)
         return out.strip()
-    except Exception:
+    except Exception as exc:
+        # 取不到 CPU 名就退回 platform.processor()/unknown，异常只做留痕
+        logger.debug("perf_probe_deep 取 CPU 名失败（退回 platform.processor）: %s", exc)
         return platform.processor() or "unknown"
 
 

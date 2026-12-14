@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -54,6 +55,8 @@ from typing import Iterable, List, Optional, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -404,6 +407,8 @@ def _check(art: Artifact) -> Result:
     except subprocess.TimeoutExpired:
         return Result(art, "error", "生成器超时")
     except Exception as exc:  # noqa: BLE001 - 跑不起来也必须报红，不能当绿
+        # 结论本来就是 error（红），这里只留原始异常，不能把「没跑成」读成「没差异」
+        logger.debug("check_generated_artifacts 检查 %s 抛异常: %s", art.id, exc)
         return Result(art, "error", f"{type(exc).__name__}: {exc}")
 
 

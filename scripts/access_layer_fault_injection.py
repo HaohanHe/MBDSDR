@@ -56,6 +56,8 @@ from mbdsdr_ai.spyserver_client import (  # noqa: E402
     SpyServerError,
 )
 
+logger = logging.getLogger(__name__)
+
 _RTL_HEADER = b"RTL0" + struct.pack(">II", 5, 29)
 _SPY_TEXT = b"Name=FakeSpyServer\0SampleRate=2048000\0Version=0\0"
 _SPY_HANDSHAKE = (_SPY_TEXT + b"\0" * (1024 - len(_SPY_TEXT)))[:1024]
@@ -767,6 +769,9 @@ def main() -> int:
             expected, observed = fn()
             bad = _compare(expected, observed)
         except Exception as e:  # noqa: BLE001
+            # 场景抛异常本来就记成失败（bad 里带类型与正文），日志补同一份
+            logger.debug("access_layer_fault_injection 场景 %s 抛异常: %s",
+                         name, e)
             expected, observed = {}, {"exception": f"{type(e).__name__}: {e}"}
             bad = [f"scenario raised {type(e).__name__}: {e}"]
         elapsed = round(time.time() - t0, 3)

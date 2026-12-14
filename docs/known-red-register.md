@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `18c502be` 之后 + 批次 AS 工作树）**：`silent=1221` /
-  `defects=1220` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=181`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-14，HEAD `0679e7ff` 之后 + 批次 AT 工作树）**：`silent=1212` /
+  `defects=1211` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=173`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AS 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AT 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -654,6 +654,20 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `decode_error:` 前缀 / `client_exception` 终态），日志只补 `debug` 原始异常，
   不改判定；特别写清「解调/解码失败仍按失败计，只是日志留痕」，避免把留痕
   误读成「改成通过了」。
+  批次 AT 收「审计/自检脚本」9 处非 repro 静默：`silent=1212` / `defects=1211`，
+  `ratchet_violations` 181→173。`access_layer_fault_injection.py` 1 处（场景
+  抛异常仍记失败并带 `exception` 正文）、`audit_source_text_pins.py` 1 处
+  （取源码片段失败返回空串＝「片段不可用」，不冒充已校验）、
+  `audit_unclaimed_changes.py` 1 处（路径归一化失败→台账里查不到这个名字）、
+  `check_generated_artifacts.py` 1 处（检查抛异常记 `error`＝红，不能读成
+  「没差异」）、`head_symbol_check.py` 1 处（读取进程收尾失败改 `kill`）、
+  `perf_probe_deep.py` 1 处（CPU 名退回 `platform.processor()`）、
+  `report_token_dual_values.py` 1 处（`stdout` 切 UTF-8 失败）、
+  `system_diag.py` 1 处（单侧 runner 崩记 `runner_error`）、
+  `ui_interaction_audit.py` 1 处（窗口标题取不到退回类名，仍算「确实弹了窗」）。
+  口径：这 9 处**结论本来就在报告/返回结构里可见**（失败正文、`error`/`runner_error`、
+  空串＝没取到、类名兜底），日志只补 `debug` 原始异常；三处特别写明
+  「空串/`error` 不冒充通过」的语义，防止留痕被读成判定放宽。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

@@ -4166,6 +4166,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/export_spatial_bundle.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
 | `scripts/decode_sensitivity.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/access_layer_fault_injection.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/audit_source_text_pins.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/audit_unclaimed_changes.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/check_generated_artifacts.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/head_symbol_check.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/perf_probe_deep.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/report_token_dual_values.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/system_diag.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/ui_interaction_audit.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

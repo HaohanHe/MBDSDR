@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -42,6 +43,9 @@ ROOT = Path(
     os.environ.get("MBDSDR_REPO_ROOT") or Path(__file__).resolve().parents[1]
 )
 sys.path.insert(0, str(ROOT / "scripts"))
+
+logger = logging.getLogger(__name__)
+
 import file_claim as fc  # noqa: E402  （与 claim 工具同一套占位解析）
 from claim_window import claim_active  # noqa: E402  （判活唯一口径，与闸共用）
 
@@ -84,7 +88,9 @@ def _active_owner(path: str, now: float, marker_dir=None) -> str:
     """
     try:
         key, _display = fc.canonical_path(path)
-    except Exception:
+    except Exception as exc:
+        # 路径归一化失败 → 视为「台账里没有这个名字」，但原因必须留痕
+        logger.debug("audit_unclaimed_changes 路径归一化失败 %s: %s", path, exc)
         return ""
     marker = fc._marker_for(key)
     if marker_dir is not None:
