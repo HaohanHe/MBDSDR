@@ -4247,6 +4247,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BE 十二处）） | 2026-12-15 01:06 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（orbit.py 顶部加 import/logging 后行号 +5：受晒快照、二分、粗扫、allow_stale 四处引用按现树重定位） | 2026-12-15 01:08 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（受晒四元组 533→538、快照区间改 498-538（orbit.py 顶部增行导致）） | 2026-12-15 01:08 | 本笔 |
+| `mbdsdr_ai/xastir_adapter.py` | 证据线/248c3a42（批次 BF：APRS 对象编码 / 帧解码 / 地理围栏三处补 debug，ToolResult 正文不变） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/sigdigger_adapter.py` | 证据线/248c3a42（批次 BF：信道检测 / 调制识别 / 峰值检测三处补 debug） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/gpredict_adapter.py` | 证据线/248c3a42（批次 BF：粗采样站位失败置 None 与时间引擎回退墙钟两处补 debug） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/r2cloud_adapter.py` | 证据线/248c3a42（批次 BF：调度与元数据两处补 debug，error 码不变） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/gnuradio_blocks.py` | 证据线/248c3a42（批次 BF：无 scipy 的滤波/重采样两处降级补 debug） | 2026-12-15 01:18 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1045 / defects=1044 / ratchet=164，批次 BF 记账） | 2026-12-15 01:18 | 本笔 |
+| `docs/error-code-visibility.md` | 证据线/248c3a42（r2cloud 两处 error 码行号随 import 增行重定位 380→385、388→395） | 2026-12-15 01:18 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BF 十二处）） | 2026-12-15 01:18 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

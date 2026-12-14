@@ -19,10 +19,13 @@ ge=398600.8 km^3/s^2），与 SGP4 标准一致，勿与 WGS-84 混用。
 """
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple, Dict, Any
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -711,7 +714,10 @@ class SatPassPredictor:
             try:
                 ob = self._obs_at_unix(t)
                 samples.append((t, ob))
-            except Exception:
+            except Exception as exc:
+                # 该时刻站位解算失败 → 记 None 占位（不伪造坐标），采样继续
+                logger.debug("gpredict 粗采样站位解算失败 t=%.3f（置 None 跳过）: %s",
+                             t, exc)
                 samples.append((t, None))
             t += step_s
 
@@ -798,7 +804,9 @@ def _engine_unix() -> float:
     try:
         from .new_spacetime import get_time_engine
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        # 时间引擎不可用 → 回退墙钟；记一条以便区分「模拟时刻」与「系统时刻」
+        logger.debug("gpredict 时间引擎不可用（回退墙钟 time.time）: %s", exc)
         return time.time()
 
 

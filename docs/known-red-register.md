@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `e970f312` 之后 + 批次 BE 工作树）**：`silent=1057` /
-  `defects=1056` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `a648972c` 之后 + 批次 BF 工作树）**：`silent=1045` /
+  `defects=1044` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=164`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BE 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BF 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 149 处全部是 WARN 级「降级有返回值」。
+  `mbdsdr_ai/` 137 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -765,6 +765,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   None、升落扫描单点传播失败跳过）。口径：`None`/空串一律是「没解出来」的
   占位，日志只补 `debug`，不把缺省值写成测量值；`orbit` 的下载线程异常本来
   就要原样上抛给调用方，日志只记是哪个 URL 失败。
+  批次 BF 收**剩余第三方无线电/观测软件适配器与 DSP 块** 12 处：`silent=1045` /
+  `defects=1044`，ratchet 保持 164。`xastir_adapter.py` 3 处（APRS 对象编码、
+  帧解码、地理围栏）、`sigdigger_adapter.py` 3 处（信道检测、调制识别、峰值
+  检测）、`gpredict_adapter.py` 2 处（粗采样站位解算失败置 None、时间引擎
+  不可用回退墙钟）、`r2cloud_adapter.py` 2 处（调度 `schedule_failed`、
+  元数据 `meta_failed`）、`gnuradio_blocks.py` 2 处（无 scipy 时
+  `_design_taps` 退矩形窗、`process` 走手写内插抽取）。口径：前两个适配器的
+  失败已随 `ToolResult(False, "…失败: 原因")` 返回；`gnuradio_blocks` 两处
+  **是降级不是等价实现**（通带不等波纹、边界效应不同），必须留痕，否则会被
+  当成设计好的滤波器读。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

@@ -157,8 +157,8 @@ FAILED tests/test_error_remedy_links.py::test_every_catalog_code_is_registered -
 | 29 | `unknown_device` | AI 指定未知设备名 | 是 | P1、P2 | `mbdsdr_ai/rtl433_decoder.py:867` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
 | 30 | `doppler_failed` | 卫星解码时多普勒补偿计算失败 | 是 | P1、P2 | `mbdsdr_ai/satnogs_adapter.py:373` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
 | 31 | `ogn_decode_failed` | OGN 报文解码失败 | 是 | P1、P2 | `mbdsdr_ai/sdrangel_plugins.py:411` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
-| 32 | `schedule_failed` | 云图排程失败 | 是 | P1、P2 | `mbdsdr_ai/r2cloud_adapter.py:380` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
-| 33 | `meta_failed` | 云图元数据获取失败 | 是 | P1、P2 | `mbdsdr_ai/r2cloud_adapter.py:388` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
+| 32 | `schedule_failed` | 云图排程失败 | 是 | P1、P2 | `mbdsdr_ai/r2cloud_adapter.py:385` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
+| 33 | `meta_failed` | 云图元数据获取失败 | 是 | P1、P2 | `mbdsdr_ai/r2cloud_adapter.py:395` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
 | 34 | `bad_hex` | RDS 工具收到非法十六进制串 | 是 | P1、P2 | `mbdsdr_ai/rds_lite.py:558` → `desktop/ai_panel.py:_append_step_card`（`错误 `）；`desktop/status_panel.py:format_decode_result`（`错误码 `） | 已补（解码工具族，`e95945b`） |
 | 35 | `unknown_mode` | 解码卡收到能力表未登记的数字模式 | 是 | P2 | `mbdsdr_ai/decode_router.py:811-816` → `desktop/status_panel.py:DECODE_ERROR_LABELS` / `format_decode_result`（`错误码 {code}`） | 已补（解码结果族，`e95945b`） |
 | 36 | `missing_sample` | 解码卡输入的捕获文件不存在或为空 | 是 | P2 | `mbdsdr_ai/decode_router.py:827-831` → `desktop/status_panel.py:DECODE_ERROR_LABELS` / `format_decode_result`（`错误码 {code}`） | 已补（解码结果族，`e95945b`） |
@@ -508,8 +508,8 @@ python -c "import sys; sys.path.insert(0,'.'); sys.path.insert(0,'desktop'); imp
 | 29 | `unknown_device` | `mbdsdr_ai/rtl433_decoder.py:798` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/rtl433_decoder.py:798` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
 | 30 | `doppler_failed` | `mbdsdr_ai/satnogs_adapter.py:373` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/satnogs_adapter.py:373` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
 | 31 | `ogn_decode_failed` | `mbdsdr_ai/sdrangel_plugins.py:411` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/sdrangel_plugins.py:411` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
-| 32 | `schedule_failed` | `mbdsdr_ai/r2cloud_adapter.py:380` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/r2cloud_adapter.py:380` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
-| 33 | `meta_failed` | `mbdsdr_ai/r2cloud_adapter.py:388` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/r2cloud_adapter.py:388` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
+| 32 | `schedule_failed` | `mbdsdr_ai/r2cloud_adapter.py:385` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/r2cloud_adapter.py:385` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
+| 33 | `meta_failed` | `mbdsdr_ai/r2cloud_adapter.py:395` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/r2cloud_adapter.py:395` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
 | 34 | `bad_hex` | `mbdsdr_ai/rds_lite.py:558` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:263` | `mbdsdr_ai/rds_lite.py:558` → `desktop/ai_panel.py:701`；`desktop/status_panel.py:273` |
 | 35 | `unknown_mode` | `mbdsdr_ai/decode_router.py:573-578` → `desktop/status_panel.py:244,263` | `mbdsdr_ai/decode_router.py:811-816` → `desktop/status_panel.py:185,273` |
 | 36 | `missing_sample` | `mbdsdr_ai/decode_router.py:586-591` → `desktop/status_panel.py:244,263` | `mbdsdr_ai/decode_router.py:827-831` → `desktop/status_panel.py:185,273` |

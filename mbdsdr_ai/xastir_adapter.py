@@ -19,9 +19,12 @@ xastir 仅作技术参考与致谢，本仓未包含其源代码；纯 Python �
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -219,6 +222,8 @@ def register_xastir_tools(registry) -> None:
                       "n_bytes": len(pkt)},
             )
         except Exception as e:
+            # APRS 对象帧没编出来：正文已带原因，日志补同一份便于离线复盘
+            logger.debug("xastir APRS 对象编码失败: %s", e)
             return ToolResult(False, f"对象编码失败: {e}")
 
     def _decode_frame(args: Dict[str, Any]) -> ToolResult:
@@ -232,6 +237,8 @@ def register_xastir_tools(registry) -> None:
                 data=res,
             )
         except Exception as e:
+            # 帧解不出来 ≠ 对端没发：正文带原因，日志补同一份
+            logger.debug("xastir APRS 帧解码失败: %s", e)
             return ToolResult(False, f"帧解码失败: {e}")
 
     def _geofence(args: Dict[str, Any]) -> ToolResult:
@@ -253,6 +260,8 @@ def register_xastir_tools(registry) -> None:
                 data={"inside": inside, "distances_m": dists},
             )
         except Exception as e:
+            # 围栏/距离算不出来时正文已带原因；日志留痕，别让「0 点在内」被当真
+            logger.debug("xastir 地理围栏失败: %s", e)
             return ToolResult(False, f"地理围栏失败: {e}")
 
     registry.register(
