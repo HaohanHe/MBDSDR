@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `7f1420c0` 之后 + 批次 AX 工作树）**：`silent=1137` /
-  `defects=1136` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `8b17931d` 之后 + 批次 AY 工作树）**：`silent=1125` /
+  `defects=1124` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=168`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AX 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AY 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -718,6 +718,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：这 10 处**错误正文本来就随 `ToolResult(success=False, content="…失败: 原因")`
   返回给模型**（CCSDS 另有 `_err()` 统一信封），日志只补 `debug` 原始异常；
   不把「日志里没写」当成「没失败」，也不把留痕读成判定放宽。
+  批次 AY 收**第三方数字语音/软件无线电适配器** 12 处：`silent=1125` /
+  `defects=1124`，ratchet 保持 168。`m17_adapter.py` 4 处（CRC / 卷积码 /
+  4FSK 往返、LSF 构造）、`op25_adapter.py` 4 处（NID 解码与往返、IMBE 解析、
+  Phase2 信息）、`sdrsharp_adapter.py` 4 处（设备枚举、窗函数、FFT、插件契约）。
+  口径同 AX：这些适配器的错误正文都已随 `ToolResult(False, "…失败: 原因")`
+  返回，日志只补 `debug`。为什么专门收这一组：它们正是「SDR 插着但第三方
+  工具/插件不可用」时唯一能看到的原因来源，静默会让失败看起来像「设备没插」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

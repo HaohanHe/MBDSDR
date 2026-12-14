@@ -4213,6 +4213,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/blind_param_est.py` | 证据线/248c3a42（K06 第五十批（AX）：信号处理/帧协议工具静默吞噬补 debug） | 2026-12-15 00:13 | 本笔 |
 | `mbdsdr_ai/ccsds_tools.py` | 证据线/248c3a42（K06 第五十批（AX）：信号处理/帧协议工具静默吞噬补 debug） | 2026-12-15 00:13 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十批（AX）：信号处理/帧协议工具静默吞噬补 debug） | 2026-12-15 00:13 | 本笔 |
+| `mbdsdr_ai/m17_adapter.py` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
+| `mbdsdr_ai/op25_adapter.py` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
+| `mbdsdr_ai/sdrsharp_adapter.py` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
