@@ -49,7 +49,7 @@ PRD v1.1 把主线从“专业可复算观测台”扩展为“新手一指识�
 | P0-09 | 半有 → **有** | S10 忙锁统一、S11 两链均成功后同步、S12 缺参拒绝、S13 真人门 + 审计全在位（§2 对应行四元组） |
 | P0-10 | 半有 → **有\*** | S2 原子写 + 损坏备份拒写、S12 收口；H-3 未逐条复核，保留星号 |
 | P0-11 | 半有 → **有** | 比例校验与 `parse_layout_ratio` 共用解析；撤销栈 + `ui_layout_undo` 工具 + 焦点感知 Ctrl+Z 在位 — `cf4817c4` — desktop/main_window.py:4799 — `_handle_ui_undo_shortcut` |
-| P0-07 | 半有 → **有** | M4 录音库对话框（列出/回放/移入回收站）与 M5 启动残留扫描都在位 — `792186c6` — desktop/recording_library_dialog.py:96 — `class RecordingLibraryDialog`；S4/S6/S7/L3 早已收口（§2 第 19/20 行） |
+| P0-07 | 半有 → **有** | M4 录音库对话框（列出/回放/移入回收站）与 M5 启动残留扫描都在位 — `792186c6` — desktop/recording_library_dialog.py:99 — `class RecordingLibraryDialog`；S4/S6/S7/L3 早已收口（§2 第 19/20 行） |
 | P0-06/08 | 仍半有，缺口收窄 | P0-06 的 B1/S8/S9 在位，调谐语义待真机；P0-08 真 provider 未联调 |
 
 ---
