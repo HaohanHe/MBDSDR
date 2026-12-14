@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `30bf5574` 之后 + 批次 AW 工作树）**：`silent=1147` /
-  `defects=1146` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `7f1420c0` 之后 + 批次 AX 工作树）**：`silent=1137` /
+  `defects=1136` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=168`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AW 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AX 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -711,6 +711,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：这 14 处**结论本来就写给调用方/模型**（`skipped` 计数、`note` 里的
   「numpy 不可用」、`success=False` 正文），日志只补 `debug`；`gnss_timestamps`
   特别注明「两路导入都失败才置 `None`」，避免把「解析器缺失」读成「没有星历」。
+  批次 AX 收**信号处理/帧协议工具** 10 处：`silent=1137` / `defects=1136`，
+  ratchet 保持 168。`bch_codecs.py` 3 处（生成式推导、编码、译码）、
+  `blind_param_est.py` 3 处（调制识别、符号率估计、滚降系数估计）、
+  `ccsds_tools.py` 4 处（帧构造、ASRTU 遥测解帧、比特层同步、IQ 解调+同步）。
+  口径：这 10 处**错误正文本来就随 `ToolResult(success=False, content="…失败: 原因")`
+  返回给模型**（CCSDS 另有 `_err()` 统一信封），日志只补 `debug` 原始异常；
+  不把「日志里没写」当成「没失败」，也不把留痕读成判定放宽。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

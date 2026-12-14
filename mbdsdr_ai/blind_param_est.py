@@ -18,10 +18,13 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "modulation_classify", "symbol_rate_estimate", "alpha_estimate",
@@ -413,6 +416,8 @@ def register_tool_registry(registry) -> None:
                 top_n=int(args.get("top_n", 3)),
             )
         except Exception as e:  # noqa: BLE001
+            # 结论已带「调制识别失败: 原因」（success=False），日志补同一份
+            logger.debug("blind_param_est 调制识别失败: %s", e)
             return ToolResult(success=False,
                               content=f"调制识别失败: {clean_exc(e)}")
         ok = not res.get("ambiguous")
@@ -436,6 +441,8 @@ def register_tool_registry(registry) -> None:
                 snr_threshold_db=float(args.get("snr_threshold_db", 10.0)),
             )
         except Exception as e:  # noqa: BLE001
+            # 结论已带「符号率估计失败: 原因」（success=False），日志补同一份
+            logger.debug("blind_param_est 符号率估计失败: %s", e)
             return ToolResult(success=False,
                               content=f"符号率估计失败: {clean_exc(e)}")
         ok = res.get("symbol_rate_hz") is not None
@@ -458,6 +465,8 @@ def register_tool_registry(registry) -> None:
                 guard=float(args.get("guard", 0.15)),
             )
         except Exception as e:  # noqa: BLE001
+            # 结论已带「滚降系数估计失败: 原因」（success=False），日志补同一份
+            logger.debug("blind_param_est 滚降系数估计失败: %s", e)
             return ToolResult(success=False,
                               content=f"滚降系数估计失败: {clean_exc(e)}")
         return ToolResult(

@@ -19,7 +19,10 @@ DVB-S2 专用 BCH 与完整 BCH+LDPC 级联不在本模块的能力边界内。
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "Gf2m", "bch_generator_poly", "bch_encode", "bch_decode",
@@ -292,6 +295,8 @@ def register_tool_registry(registry) -> None:
                                      else int(args.get("primitive_poly", 0x11D)))
             out = {k: (hex(v) if k == "g" else v) for k, v in r.items()}
         except Exception as e:  # noqa: BLE001
+            # 结论已带「BCH 生成式推导失败: 原因」（success=False），日志补同一份
+            logger.debug("bch_codecs 生成式推导失败: %s", e)
             return ToolResult(success=False,
                               content=f"BCH 生成式推导失败: {clean_exc(e)}")
         return ToolResult(
@@ -310,6 +315,8 @@ def register_tool_registry(registry) -> None:
                 raise ValueError("message 必须提供（0/1 列表，长 k）")
             cw = bch_encode([int(b) & 1 for b in msg], gen)
         except Exception as e:  # noqa: BLE001
+            # 结论已带「BCH 编码失败: 原因」（success=False），日志补同一份
+            logger.debug("bch_codecs 编码失败: %s", e)
             return ToolResult(success=False,
                               content=f"BCH 编码失败: {clean_exc(e)}")
         return ToolResult(success=True,
@@ -326,6 +333,8 @@ def register_tool_registry(registry) -> None:
                 raise ValueError("codeword 必须提供（0/1 列表，长 n）")
             r = bch_decode([int(b) & 1 for b in cw], gen)
         except Exception as e:  # noqa: BLE001
+            # 结论已带「BCH 译码失败: 原因」（success=False），日志补同一份
+            logger.debug("bch_codecs 译码失败: %s", e)
             return ToolResult(success=False,
                               content=f"BCH 译码失败: {clean_exc(e)}")
         if r["uncorrectable"]:
