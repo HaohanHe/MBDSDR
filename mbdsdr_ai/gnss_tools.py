@@ -20,12 +20,15 @@ serials 的 GSV 帧只到 UI 层，模型手里既没有卫星仰角，也没有
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from .gnss_sky_reference import (
     GnssSatellite, compare_with_imu, fit_boresight,
     satellites_from_gsv_frames,
 )
+
+logger = logging.getLogger(__name__)
 
 #: 每次回答都带上的边界声明。模型转述时不该把粗指向说成精指向。
 SCOPE = ("GNSS 的方位/仰角是接收机用星历算出来的，不说明镜筒指哪；"
@@ -46,7 +49,9 @@ def _live_gsv_frames():
         block = (get_runtime_sources().snapshot() or {}).get("gnss_sats") or {}
         frames = block.get("frames")
         return frames if frames else None
-    except Exception:
+    except Exception as exc:
+        # 读不到运行时快照 = 「没有真实观测」，返回 None（工具按缺输入给提示），留痕
+        logger.debug("gnss_tools 读取运行时 GSV 快照失败（按无观测）: %s", exc)
         return None
 
 

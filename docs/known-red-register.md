@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `1227e031` 之后 + 批次 AV 工作树）**：`silent=1161` /
-  `defects=1160` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=170`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `30bf5574` 之后 + 批次 AW 工作树）**：`silent=1147` /
+  `defects=1146` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=168`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AV 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AW 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -701,6 +701,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   （`agent.py` 指向引导、`pointing_solver.py` 求解器、`astronomy.py` 内部两处），
   调用面已写进 `mbdsdr_ai/astronomy/refraction.py` 的模块文档。
   这类按实测对齐的价值在于：把有调用方的函数写成「没人用」，会让后续清理误删。
+  批次 AW 收 **GNSS/GPS 内核** 14 处：`silent=1147` / `defects=1146`，
+  `ratchet_violations` 170→168。`gnss_orientation.py` 3 处（标准 NMEA 解析器
+  不可用时退回宽松解析、GSV 校验和不可判的行跳过、numpy 缺失退回仅航向估计）、
+  `gnss_timestamps.py` 2 处（包内/扁平两路 `NMEAParser` 导入失败——两路都失败才置
+  `None`，后续按无 GNSS 处理）、`gnss_tools.py` 1 处（读运行时 GSV 快照失败＝
+  「没有真实观测」）、`gps_bit_sync.py` 3 处、`gps_ca.py` 2 处、`gps_nav.py` 3 处
+  （工具返回 `ToolResult(success=False, content="…失败: 原因")`，日志补同一份）。
+  口径：这 14 处**结论本来就写给调用方/模型**（`skipped` 计数、`note` 里的
+  「numpy 不可用」、`success=False` 正文），日志只补 `debug`；`gnss_timestamps`
+  特别注明「两路导入都失败才置 `None`」，避免把「解析器缺失」读成「没有星历」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

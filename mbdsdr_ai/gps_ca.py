@@ -21,10 +21,13 @@ gps-sdr-sim 比特级一致（PRN 1-32）的标准 C/A 码。PRN 34/37 同码是
 恒 −1 是 m 序列性质，不是 C/A 的。
 """
 import io
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 #: 公开 ICD-GPS-200 的多项式（Figure 3-8 / 3-9 的 TAP NUMBERS）
 G1_TAPS = (3, 10)                       # 1 + X^3 + X^10
@@ -382,6 +385,8 @@ def register_tool_registry(registry) -> None:
                            "（IS-GPS-200 Table 3-I 的 PRN 相位分配）已内置，"
                            "用 kind=ca 加 prn 取用。")
         except Exception as e:  # noqa: BLE001
+            # 结论已带「伪随机序列生成失败：原因」（success=False），日志补同一份
+            logger.debug("gps_ca 伪随机序列生成失败: %s", e)
             return ToolResult(success=False,
                               content=f"伪随机序列生成失败：{type(e).__name__}: {e}")
         return ToolResult(success=True,
@@ -418,6 +423,8 @@ def register_tool_registry(registry) -> None:
                                                       default=str),
                                   data=res)
         except Exception as e:  # noqa: BLE001
+            # 结论已带「码相关捕获失败：原因」（success=False），日志补同一份
+            logger.debug("gps_ca 码相关捕获失败: %s", e)
             return ToolResult(success=False,
                               content=f"码相关捕获失败：{clean_exc(e)}")
         return ToolResult(success=True,
