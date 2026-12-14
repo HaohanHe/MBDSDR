@@ -21,10 +21,13 @@ MBDSDR 桌面端面板注册表
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
 from tokens import tokens
+
+logger = logging.getLogger(__name__)
 
 
 # 停靠区语义（与 QDockWidgetArea 对应的逻辑分区）
@@ -77,14 +80,18 @@ def _optional_factory(module_name: str,
     def _factory():
         try:
             mod = __import__(module_name)
-        except Exception:  # noqa: BLE001 - 缺依赖不得拖垮启动
+        except Exception as exc:  # noqa: BLE001 - 缺依赖不得拖垮启动
+            logger.debug("可选面板 %s 导入失败，按「无此面板」降级: %s",
+                         module_name, exc)
             return None
         cls = getattr(mod, class_name, None)
         if cls is None:
             return None
         try:
             return cls()
-        except Exception:  # noqa: BLE001 - 控件构造失败等同「无此面板」
+        except Exception as exc:  # noqa: BLE001 - 控件构造失败等同「无此面板」
+            logger.debug("可选面板 %s.%s 构造失败，按「无此面板」降级: %s",
+                         module_name, class_name, exc)
             return None
     return _factory
 
@@ -102,8 +109,8 @@ def _sky_factory():
         widget = _factory()
         if widget is not None:
             return widget
-    except Exception:  # noqa: BLE001 - 工厂缺失/异常时回退，与旧行为一致
-        pass
+    except Exception as exc:  # noqa: BLE001 - 工厂缺失/异常时回退，与旧行为一致
+        logger.debug("星象仪工厂不可用，回退 RFSkyView 直构: %s", exc)
     from rf_sky_view import RFSkyView
     return RFSkyView()
 

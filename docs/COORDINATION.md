@@ -4389,6 +4389,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/sat_ground_map.py` | 证据线/248c3a42（K06 批次 BW：九处 except 分支补 logger.debug（要素层/时间广播/位置中枢/退订/关闭/上报/覆盖圈/台址数据/缩放）） | 2026-12-15 05:03 | 本笔 |
 | `desktop/notification_bar.py` | 证据线/248c3a42（K06 批次 BW：三处 except 分支补 log.debug（错误码层查询/状态色令牌/主题色板），通知级别与兜底色不变） | 2026-12-15 05:03 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 BV/BW 台账：现状读数改 854/853/128，补两段口径（触屏降级、地图断链可追）） | 2026-12-15 05:03 | 本笔 |
+| `desktop/device_panel.py` | 证据线/248c3a42（K06 批次 BX：九处 except 分支补 logger.debug（内核导入/采样率兜底/声卡枚举/枚举任务/同步枚举/身份别名/index 转换/占用查询/损坏证据）） | 2026-12-15 05:13 | 本笔 |
+| `desktop/panel_registry.py` | 证据线/248c3a42（K06 批次 BX：三处 except 分支补 logger.debug（可选面板导入/构造失败、星象仪工厂回退）） | 2026-12-15 05:13 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BX：device_panel 两处行号锚点重定位为 371/501（失败消息原文与首红提交不变）） | 2026-12-15 05:13 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

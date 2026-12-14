@@ -2146,7 +2146,7 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 
 | nodeid | 失败消息首行 | 首次变红 |
 |---|---|---|
-| `test_dynamic_tooltips_are_honest` | `AssertionError: 动态 tooltip 有量纲却没写来源/置信标注：`（`desktop/device_panel.py:365` / `:494`） | `ff7e3288`（2026-11-12 22:36，设备枚举看门狗文案） |
+| `test_dynamic_tooltips_are_honest` | `AssertionError: 动态 tooltip 有量纲却没写来源/置信标注：`（`desktop/device_panel.py:371` / `:501`） | `ff7e3288`（2026-11-12 22:36，设备枚举看门狗文案） |
 | `test_every_passthrough_tooltip_is_registered` | `AssertionError: 以下透传 tooltip 没有进登记表（也就不可能有运行时兜底）：`（`desktop/control_panel.py:506` / `:1045` `_step_tooltip_text()`） | `b97b0cd1`（2026-11-11 23:34，步进 tooltip 随当前档位生成） |
 | `test_tooltip_baseline_only_shrinks` | `AssertionError: 新增了不合规 tooltip（长度 <12 或与控件可见文字逐字相同）：`（`main_window.py::收起右栏浮层（Esc）::too_short`） | `c204e945`（2026-11-12 11:20，右栏浮层临时展开按钮） |
 | `test_baseline_file_stays_in_sync_with_counter` | `AssertionError: assert 3 == 4`（基线 3 条 vs 当前 4 条） | `c204e945`（同上，出现第 4 条违规） |
