@@ -256,14 +256,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `860d7f98` 之后 + 批次 BP 工作树）**：`silent=924` /
-  `defects=923` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=137`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `9adffe0b` 之后 + 批次 BQ 工作树）**：`silent=918` /
+  `defects=917` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=136`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BP 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BQ 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 6 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
-  113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
+  `mbdsdr_ai/` **顶层 0 处**（批次 BQ 后清零，`mbdsdr_ai/core` 与 `mbdsdr_ai/web`
+  另有存量）；`scripts/repro/` 113 处属**一次性复现脚本**（见下方 BH 段落的
+  口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -916,6 +917,19 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `total=-1` 是「不知道」而不是「0 条漏记」。
   同笔重定位：`PRD-现状对照.md` P0-11 的 `ui_actions.py:37→40`、
   撤销栈 `:60→63`（顶部增日志行所致，原文两处已各差 1 行）。
+  批次 BQ 收**GNSS/定位与解析收尾** 6 处（内核顶层清零）：`silent=918` /
+  `defects=917`，ratchet 137→136。`aprs_parser` 1 处（信息字段 latin-1 解码
+  失败按「不是可解析载荷」返回骨架）、`atmosphere` 1 处（`GroundStation`
+  导入失败置 None 兜底）、`audio_io` 1 处（WAV 读取失败照旧回 `(None,0.0,原因)`）、
+  `orbit_dynamics` 1 处（scipy 缺失改纯 numpy RK4——**不是等价路径**）、
+  `rtcm3_decoder` 1 处（解不出仍回 `supported=False` 不丢帧）、`rtk_solver`
+  1 处（HDOP 算不出给 99 而不是编一个像样的数）。
+  口径：**兜底值必须是「明显的异常值」**——`hdop=99` 与
+  `supported=False` 都是让调用方一眼能判不可信，而不是伪装成正常结果。
+  同笔按 §7.7 重定位 `reference-mechanisms.md` 的 `atmosphere.py:213→219`。
+  **内核顶层清零后的边界**：这不等于「全仓无静默吞噬」——桌面
+  `desktop/main_window.py` 372 处归操作逻辑线、`scripts/repro/` 113 处属
+  一次性脚本、`mbdsdr_ai/core` 与 `mbdsdr_ai/web` 另有存量，三块都未清零。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

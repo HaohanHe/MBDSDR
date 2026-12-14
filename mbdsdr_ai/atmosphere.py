@@ -38,16 +38,22 @@ Stellarium 仅作为技术参考与致谢，本模块未包含其源代码。
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, date, timedelta, timezone
 from typing import Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 # 复用 sat_passes.GroundStation 的接口（lat_deg/lon_deg/alt_m），
 # 不直接 import 以避免循环依赖；结构化鸭子类型即可。
 try:  # 允许作为包导入
     from .sat_passes import GroundStation
 except Exception:  # pragma: no cover - 直接脚本运行
+    # 直接脚本运行/循环依赖时用 None 兜底（调用方按鸭子类型自行传对象），
+    # 这里必须留痕，否则「站址类型缺失」会表现成莫名 AttributeError
+    logger.debug("atmosphere 无法导入 sat_passes.GroundStation，置 None 兜底")
     GroundStation = None  # type: ignore
 
 

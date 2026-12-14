@@ -327,7 +327,11 @@ def parse_aprs_frame(frame: AX25Frame) -> Dict[str, Any]:
         return result
     try:
         info = frame.info.decode('latin-1')
-    except Exception:
+    except Exception as exc:
+        # 信息字段解不出来：按「不是可解析 APRS 载荷」返回骨架结果，
+        # debug 留字节数，便于区分「空信息域」与「类型不对」
+        logger.debug("APRS 信息字段 latin-1 解码失败（%s 字节）: %s",
+                     len(frame.info or b""), exc)
         return result
     if not info:
         return result

@@ -4362,6 +4362,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/bounded_read.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
 | `mbdsdr_ai/tool_guard.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
 | `docs/PRD-现状对照.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十九批（BQ）：GNSS/定位与解析收尾（aprs_parser/atmosphere/audio_io/orbit_dynamics/rtcm3_decoder/rtk_solver）6 处异常降级补 debug；读数 silent 924→918、ratchet 137→136，内核顶层 6→0；§7.7 重定位 reference-mechanisms atmosphere 213→219） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/aprs_parser.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/atmosphere.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/audio_io.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/orbit_dynamics.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/rtcm3_decoder.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/rtk_solver.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

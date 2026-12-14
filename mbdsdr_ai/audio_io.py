@@ -6,9 +6,12 @@
 ``wave``，不 import 任何 ``mbdsdr_ai`` 模块；``decoders`` 原处保留同名别名
 （``_read_wav_audio``），既有调用方不变。
 """
+import logging
 from typing import Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 def read_wav_audio(input_path: str) -> Tuple[Optional[np.ndarray], float, Optional[str]]:
@@ -32,6 +35,8 @@ def read_wav_audio(input_path: str) -> Tuple[Optional[np.ndarray], float, Option
         if ch > 1:
             audio = audio.reshape(-1, ch).mean(axis=1)
     except Exception as e:
+        # 读取失败照旧回「(None, 0.0, 原因)」，debug 留路径便于确认是文件还是解码
+        logger.debug("读取 WAV 失败（%s）: %s", input_path, e)
         return None, 0.0, f"读取 WAV 失败: {e}"
     if audio.size == 0:
         return None, sr, "WAV 中没有音频样本"

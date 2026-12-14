@@ -21,11 +21,14 @@ RTKLIB 仅作为技术参考与致谢，本模块未包含其源代码。
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from .geodesy import (
     CLIGHT, CoordinateConverter, R2D, PI,
@@ -312,7 +315,11 @@ class RTKFloatSolver:
         try:
             Q = self.P[:3, :3]
             hdop = float(np.sqrt(Q[0, 0] + Q[1, 1]))
-        except Exception:
+        except Exception as exc:
+            # 协方差块取不出 → hdop 给 99（明显异常值，调用方按不可信处理），
+            # debug 留状态维数与原因，避免「99 看起来像个正常大数」
+            logger.debug("RTK 浮点解 HDOP 计算失败（状态维数 %d）: %s",
+                         len(self.x), exc)
             hdop = 99.0
 
         return {
