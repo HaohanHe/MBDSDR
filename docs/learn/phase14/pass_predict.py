@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -42,6 +43,8 @@ _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+logger = logging.getLogger(__name__)
 
 from mbdsdr_ai.sat_passes import (  # noqa: E402
     GroundStation,
@@ -109,6 +112,8 @@ def _resolve_tle(sat: Dict[str, Any]) -> Tuple[Optional[List[str]], str]:
             l1, l2 = fetch_tle(int(catnr))
             return [sat["name"], l1, l2], f"celestrak(catnr={catnr})"
         except Exception as e:  # noqa: BLE001
+            # 失败原因已作为返回值正文交给调用方（诚实地跳过，不伪造过境），日志补一份
+            logger.debug("pass_predict 在线拉 TLE 失败 catnr=%s: %s", catnr, e)
             return None, (f"norad_catnr={catnr} 在线拉 TLE 失败（{type(e).__name__}）；"
                           f"请手动把官方 TLE 粘进 tle_lines。")
     return None, "未录入 TLE（norad_catnr / tle_lines 均空）——待官方发布填入。"

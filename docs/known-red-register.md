@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `495b4e3d` 之后 + 批次 AU 工作树）**：`silent=1162` /
-  `defects=1161` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-14，HEAD `1227e031` 之后 + 批次 AV 工作树）**：`silent=1161` /
+  `defects=1160` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=170`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AU 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AV 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -692,6 +692,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   一处**如实降级说明**：`exp_weak_model_toolcall` 刻意
   `logging.disable(WARNING)`（论文数据要纯净），所以那行 `debug` 只在放开
   日志级别时才可见——不把「写了留痕」读成「运行时会打印」。
+  批次 AV 收 1 处（`docs/learn/phase14/pass_predict.py` 在线拉 TLE 失败——
+  原因本来作为返回值正文交给调用方，日志补同一份）：`silent=1161` /
+  `defects=1160`。同批**更正一条 spec 事实**：原文把
+  `astronomy.compute_refraction` 与 `astronomy/refraction.py` 一起写成
+  「两个 API-only 入口」，实测只有后者是 API-only（全仓引用仅
+  `atmosphere.py` 的口径注释与 `tests/test_refraction.py`），前者有产品调用方
+  （`agent.py` 指向引导、`pointing_solver.py` 求解器、`astronomy.py` 内部两处），
+  已在 `mbdsdr_ai/astronomy/refraction.py` 的模块文档里写明调用面。
+  这类更正值钱的地方在于：把有调用方的函数写成「没人用」，会让后续清理误删。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

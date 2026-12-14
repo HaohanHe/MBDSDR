@@ -29,6 +29,13 @@ mbdsdr_ai/astronomy/refraction.py — 大气折射校正
 ``P=1010 hPa / T=10°C``（与下方参考测试值同基准）与 ``≤ -5°`` 归零。
 单位是角分；三份折射实现（本模块 / ``atmosphere.atmospheric_refraction`` /
 ``astronomy.compute_refraction``）共用同一份公式，不再各写一遍。
+
+**调用面（2026-12-14 按全仓引用实测）**：本模块是 **API-only**——产品路径不用
+它（全仓引用只有 ``atmosphere.py`` 的口径注释与 ``tests/test_refraction.py``）；
+产品实际走的是 ``astronomy.compute_refraction``（``agent.py`` 指向引导、
+``pointing_solver.py`` 求解器、``astronomy.py`` 内部两个入口）。接产品时必须
+按参考表 S4 重新评估本模块的 ``P=1010/T=10`` 与 ``≤ -5°`` 归零口径是否与
+唯一本体一致，不要直接拿它替换产品入口。
 """
 
 from __future__ import annotations
