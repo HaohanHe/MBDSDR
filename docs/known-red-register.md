@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `3e8aca1c` 之后 + 批次 BS 工作树）**：`silent=902` /
-  `defects=901` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=134`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `de33e58a` 之后 + 批次 BT 工作树）**：`silent=890` /
+  `defects=889` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=133`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BS 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BT 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
   `mbdsdr_ai/tests` 6 处属测试装置；`scripts/repro/` 113 处属**一次性复现脚本**
@@ -952,6 +952,12 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   这里一律 `log.debug` 后再继续，不改变关停顺序与耗时预算。
   同笔按 §7.7 重定位 `PRD-现状对照.md` 第 10 行的
   `desktop/receive_pipeline.py:133→156`（基准 `7f518fe6` 不变）。
+  批次 BT 收**桌面频谱控件** 12 处（单文件）：`silent=890` / `defects=889`，
+  ratchet 134→133。4 处可选依赖兜底（`VfoManager`、`tokens`、`mode_registry`、
+  `touch_helpers`）与 8 处 `except: pass`（分隔条宽/分区比令牌读取、IQ 总线发布、
+  调谐与频段气泡、离开控件隐藏气泡、触屏信号连接、渲染平台探测）。
+  口径：**「可选依赖缺失」和「这段代码算错了」必须分开**——前者的正确行为是
+  降级（VFO/触屏/令牌不进 UI），后者是 bug；只加一行 debug 就把两者分开了。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

@@ -51,21 +51,28 @@ except ImportError:
 # VFO 拖拽时移动 current / 新建 VFO，并按悬停/点击确认维护三态焦点。
 try:
     from mbdsdr_ai.vfo_manager import VfoManager
-except Exception:  # pragma: no cover - 防御性：后端包未就位时不阻塞 UI 启动
+except Exception as exc:  # pragma: no cover - 防御性：后端包未就位时不阻塞 UI 启动
+    # 面板会退化成「无 VFO 管理器」，拖拽新建 VFO 不可用；必须留痕，
+    # 否则表现为「VFO 功能莫名消失」
+    _log.debug("VfoManager 导入失败，多 VFO 功能不可用: %s", exc)
     VfoManager = None  # type: ignore
 
 # CarWith 设计令牌：QSplitter handle 厚度 / FFT-瀑布分区比例统一从 tokens 取，
 # 不在此处散落 magic number。
 try:
     from tokens import tokens as _tokens
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    # 令牌缺失会退化成代码里的兜底像素值；留痕以便区分「没装令牌」与「值算错」
+    _log.debug("tokens 导入失败，分隔条/分区比走本地兜底: %s", exc)
     _tokens = None  # type: ignore
 
 # 滤波宽窄预设 + 模式查询（键盘 , / . 档位步进 / 单键切解调的数据源，
 # gqrx kbd-shortcuts.txt / filter_preset_table 惯例）
 try:
     from mode_registry import next_bandwidth_preset, get as _get_demod_mode
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    # 预设表缺失 → 键盘 , / . 步进与单键切解调静默失效，必须留痕
+    _log.debug("mode_registry 导入失败，带宽预设/解调查询不可用: %s", exc)
     next_bandwidth_preset = None  # type: ignore
     _get_demod_mode = None  # type: ignore
 
@@ -128,7 +135,9 @@ def owns_local_shortcuts(widget) -> bool:
 # 触屏手势：双指捏合缩放 + 单指拖动平移（Surface/平板）。鼠标模式下零旁路。
 try:
     from touch_helpers import PinchZoomMixin
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    # 触屏手势缺失 → 平板/Surface 上捏合与拖动失效（鼠标路径不受影响），需留痕
+    _log.debug("touch_helpers 导入失败，触屏捏合/拖动不可用: %s", exc)
     PinchZoomMixin = object  # type: ignore
 
 
@@ -2818,8 +2827,10 @@ class SpectrumPanel(QWidget):
         # handle 厚度统一取自 tokens（4px）；QSS 里也写了，这里显式兜底。
         try:
             self._splitter.setHandleWidth(int(_tokens().SIZE["splitter_handle"]))
-        except Exception:
-            pass
+        except Exception as exc:
+            # 令牌读取失败 → 沿用 QSplitter 默认 handle 宽度（QSS 仍在），
+            # 视觉差异要能查到原因
+            _log.debug("分隔条宽度令牌读取失败，沿用默认值: %s", exc)
         self._splitter.addWidget(self._fft_plot)
         self._splitter.addWidget(self._wf_plot)
         # 弹性分区：stretch 因子 3:2（对应 tokens RATIO spectrum_fft/spectrum_wf），
@@ -3448,8 +3459,10 @@ class SpectrumPanel(QWidget):
         try:
             from desktop.iq_bus import get_iq_bus
             get_iq_bus().publish(iq, sample_rate, cf)
-        except Exception:
-            pass
+        except Exception as exc:
+            # IQ 总线是「新增消费者」的接线点：发布失败不影响本面板绘制，
+            # 但会让其它消费者收不到帧，必须留痕
+            _log.debug("IQ 总线发布失败（%d 样本）: %s", len(iq), exc)
 
     def set_markers(self, freqs_hz):
         """外部批量设置活动频点 marker（Hz 列表）。空列表/None 清空。
@@ -3507,8 +3520,9 @@ class SpectrumPanel(QWidget):
             fft_h = int(round(total * f / h))
             wf_h = max(60, total - fft_h)
             self._splitter.setSizes([fft_h, wf_h])
-        except Exception:
-            pass
+        except Exception as exc:
+            # 分区比拿不到 → 保持当前尺寸（不硬套 3:2），留痕说明没按令牌排
+            _log.debug("FFT/瀑布分区比例计算失败，保持当前尺寸: %s", exc)
 
     def set_snap_interval(self, hz: float):
         """主窗口设置滚轮 / 键盘调谐步进网格（Hz），转发给 _PlotState。"""
@@ -3941,8 +3955,9 @@ class _TuningPlotMixin:
         """
         try:
             QToolTip.showText(QCursor.pos(), text, self, self.rect(), 800)
-        except Exception:  # noqa: BLE001 —— 提示是辅助，失败绝不影响调谐
-            pass
+        except Exception as exc:  # noqa: BLE001 —— 提示是辅助，失败绝不影响调谐
+            # 调谐提示弹不出来不影响调谐本身，但「为什么没有提示」要能查
+            _log.debug("调谐提示气泡显示失败: %s", exc)
 
     def wheelEvent(self, event):
         # main_window.cpp:579-609：有 VFO 时滚轮=调谐；否则缩放。
@@ -4333,8 +4348,10 @@ class _TuningPlotMixin:
                             self)
                     else:
                         QToolTip.hideText()
-                except Exception:  # noqa: BLE001 —— 气泡是辅助，失败静默
-                    pass
+                except Exception as exc:  # noqa: BLE001 —— 气泡是辅助，失败静默
+                    # 频段气泡失败不改悬停逻辑，但留痕以便区分「没命中」与「画不出」
+                    _log.debug("频段重叠气泡显示失败（%.3f MHz）: %s",
+                               hover_freq / 1e6, exc)
 
         if self._is_panning:
             dx = event.position().x() - self._press_anchor_x
@@ -4609,8 +4626,9 @@ class _TuningPlotMixin:
         if hover_stale:
             try:
                 QToolTip.hideText()
-            except Exception:  # noqa: BLE001 —— 气泡是辅助，失败静默
-                pass
+            except Exception as exc:  # noqa: BLE001 —— 气泡是辅助，失败静默
+                # 离开控件时藏不掉气泡会留下悬浮残影，留痕便于定位平台差异
+                _log.debug("离开控件时隐藏气泡失败: %s", exc)
             self.update()
         super().leaveEvent(event)
 
@@ -4644,8 +4662,9 @@ class SpectrumCurveWidget(*_PinchBases, _TuningPlotMixin, QWidget):
             try:
                 self.pinch_scale_changed.connect(self._on_touch_pinch_zoom)
                 self.pan_changed.connect(self._on_touch_pan)
-            except Exception:
-                pass
+            except Exception as exc:
+                # 信号接不上 → 触屏捏合/拖动静默失效（鼠标路径仍在），必须留痕
+                _log.debug("触屏手势信号连接失败，捏合/拖动不可用: %s", exc)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.update)
         self._timer.start(50)
@@ -4809,8 +4828,11 @@ def create_spectrum_widget(parent=None, prefer_opengl: bool = False):
                     if QApplication.instance() else "")
         if platform in ("offscreen", "minimal", "webgl"):
             prefer_opengl = False
-    except Exception:
-        pass
+    except Exception as exc:
+        # 平台探测失败 → 保持调用方给的 prefer_opengl（不强行改渲染后端），
+        # 留痕以便解释「为什么 offscreen 下还开了 OpenGL」
+        _log.debug("渲染平台探测失败，沿用调用方 prefer_opengl=%s: %s",
+                   prefer_opengl, exc)
     return SpectrumPanel(parent, prefer_opengl=prefer_opengl)
 
 
