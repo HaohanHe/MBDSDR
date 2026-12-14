@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `34899620` 之后 + 批次 BN 工作树）**：`silent=948` /
-  `defects=947` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=143`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `6f064687` 之后 + 批次 BO 工作树）**：`silent=936` /
+  `defects=935` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=142`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BN 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BO 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 30 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
+  `mbdsdr_ai/` 18 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
   113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
@@ -889,6 +889,20 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：**「失败」与「没东西」不能共用一个返回值**——`module_graph` 的
   `None`、`star_detect` 的 `bad_image`、`scheduler` 的 3600s 兜底，
   都必须能查到是「哪一环坏了」而不是「本来就没有」。
+  批次 BO 收**SDR 数字信号处理与解码链** 12 处：`silent=936` / `defects=935`，
+  ratchet 143→142。`channelizer` 1 处（抗混叠设计失败停在已排好的级数）、
+  `cma_equalizer` 1 处（均衡失败带星座与符号数）、`dsp` 1 处（重采样窗预设计
+  失败退回逐帧 sinc）、`fec` 1 处（差分编解码工具失败带工具名）、
+  `audio_resampler` 1 处（scipy 不可用改手工 Hann 窗）、`fm_scan` 1 处
+  （单频点采集失败跳过）、`background_decoder` 1 处（单解码器异常只标本条）、
+  `decode_router` 1 处（逐协议错误进 `protocol_errors`）、`mimo_v2` 1 处
+  （硬件时间戳不可用退回墙钟）、`meteor_sat` 1 处（CADU 条目归一化失败计未知）、
+  `lrpt_image` 1 处（坏码截断保留已解块）、`lrpt_pipeline` 1 处（Viterbi 失败
+  不伪造 CADU）。
+  口径：**「用兜底值继续」必须能查出来**——`mimo_v2` 退回墙钟会掉同步精度、
+  `dsp` 退回逐帧 sinc 会慢、`channelizer` 停在少数级会留混叠，三者都不是
+  「等价实现」。同笔按 §7.7 重定位 `reference-mechanisms.md` D6 四元组
+  `lrpt_pipeline.py:143→146`。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

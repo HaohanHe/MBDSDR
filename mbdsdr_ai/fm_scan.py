@@ -231,7 +231,10 @@ def scan_fm_band(
     for center in freqs:
         try:
             iq = acquire(float(center), sample_rate_hz, dwell_samples)
-        except Exception:
+        except Exception as exc:
+            # 单频点采集失败跳过（不伪造静噪），debug 留频点与原因
+            logger.debug("FM 扫描频点 %.3f MHz 采集失败，跳过: %s",
+                         center / 1e6, exc)
             iq = None
         if iq is None or len(iq) < 16:
             continue

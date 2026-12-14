@@ -833,6 +833,8 @@ def _route_rtl433(ctx: _Ctx) -> Dict[str, Any]:
             try:
                 out = R.decode_pulses(pulses, device_type)
             except Exception as exc:  # 单协议失败不拖垮其它协议
+                # 逐协议错误进 protocol_errors（对调用方可见），debug 留异常
+                logger.debug("rtl_433 协议 %s 解码失败: %s", device_type, exc)
                 result.setdefault("protocol_errors", {})[device_type] = str(exc)
                 continue
             if out:

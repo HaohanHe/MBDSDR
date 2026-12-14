@@ -933,7 +933,10 @@ def probe_cadu_sync(cadus, max_frames: int = 64) -> Dict:
     for item in list(cadus)[:max_frames]:
         try:
             raw = _cadu_item_to_bytes(item)
-        except Exception:  # noqa: BLE001（不可归一化也只算未知）
+        except Exception as exc:  # noqa: BLE001（不可归一化也只算未知）
+            # 只计入 unknown（不猜格式），debug 留条目类型便于定位
+            logger.debug("Meteor CADU 条目无法归一化为字节（%s），计为未知: %s",
+                         type(item).__name__, exc)
             n_unknown += 1
             continue
         n_frames += 1

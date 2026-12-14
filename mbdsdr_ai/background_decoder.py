@@ -15,11 +15,14 @@ mbdsdr_ai/background_decoder.py — 后台解码调度
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["BackgroundDecoder", "BackgroundScheduler", "AnomalyDetector", "DecodeResult"]
 
@@ -98,6 +101,9 @@ class BackgroundScheduler:
             try:
                 data = dec.decode_fn()
             except Exception as e:  # noqa: BLE001
+                # 单个解码器抛异常只把结果标成 error，不影响其它解码器
+                logger.debug("后台解码器 %s 执行失败（%.3f MHz）: %s",
+                             dec.name, dec.frequency_hz / 1e6, e)
                 data = {"error": str(e)}
             r = DecodeResult(decoder=dec.name, frequency_hz=dec.frequency_hz,
                              timestamp=self._clock(), data=data)

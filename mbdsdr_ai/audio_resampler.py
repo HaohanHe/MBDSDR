@@ -23,10 +23,13 @@
 """
 from __future__ import annotations
 
+import logging
 from math import gcd
 from typing import Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 def _design_lowpass_taps(in_sr: float, out_sr: float,
@@ -52,8 +55,10 @@ def _design_lowpass_taps(in_sr: float, out_sr: float,
     try:
         from scipy.signal import firwin
         taps = firwin(numtaps, cutoff / nyq, window="hann")
-    except Exception:
+    except Exception as exc:
         # scipy 不可用：窗 sinc 手工实现（Hann 窗）
+        logger.debug("scipy.signal.firwin 不可用（numtaps=%d, cutoff/nyq=%.4f），"
+                     "改用手工 Hann 窗 sinc: %s", numtaps, cutoff / nyq, exc)
         half = numtaps // 2
         n = np.arange(numtaps) - half
         # sinc

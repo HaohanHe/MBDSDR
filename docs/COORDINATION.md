@@ -4337,6 +4337,20 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tool_budget.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
 | `mbdsdr_ai/vna_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
 | `mbdsdr_ai/workflow_engine.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十七批（BO）：SDR 数字信号处理与解码链（channelizer/cma_equalizer/dsp/fec/audio_resampler/fm_scan/background_decoder/decode_router/mimo_v2/meteor_sat/lrpt_image/lrpt_pipeline）12 处异常降级补 debug；读数 silent 948→936、ratchet 143→142、内核顶层 30→18；§7.7 重定位 reference-mechanisms D6 四元组 143→146） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/channelizer.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/cma_equalizer.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/dsp.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/fec.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/audio_resampler.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/fm_scan.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/background_decoder.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/decode_router.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/mimo_v2.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/meteor_sat.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/lrpt_image.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/lrpt_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
