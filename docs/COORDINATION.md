@@ -4139,6 +4139,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/serial_gnss_probe.py` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
 | `docs/packaging.md` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
+| `docs/real_hw_acceptance_20261103.md` | 证据线/248c3a42（§7.7 重定位：real_hw_acceptance.py 四元组 221->224（仅行号）） | 2026-12-14 08:06 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
