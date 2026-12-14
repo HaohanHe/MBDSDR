@@ -15,20 +15,26 @@ MBDSDR 桌面端触屏辅助工具
 
 from __future__ import annotations
 
+import logging
 from typing import Optional, Tuple
 
 import shiboken6
 
 from PySide6.QtCore import Qt, QEvent, QPointF, Signal
+
+logger = logging.getLogger(__name__)
+
 try:
     from PySide6.QtGui import QTouchEvent, QMouseEvent
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("QtGui 触屏事件类不可用，触屏事件降级为鼠标事件: %s", exc)
     QTouchEvent = None  # type: ignore
     QMouseEvent = None  # type: ignore
 try:
     # PySide6 把手势类放在 QtWidgets（QtGui 里只有 QNativeGestureEvent）
     from PySide6.QtWidgets import QGestureEvent, QPinchGesture, QPanGesture
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("手势类导入失败，捏合/拖动不可用: %s", exc)
     QGestureEvent = None  # type: ignore
     QPinchGesture = None  # type: ignore
     QPanGesture = None  # type: ignore
@@ -42,8 +48,8 @@ def enable_touch_events(widget: QWidget) -> None:
     """给控件开启触屏事件接受（WA_AcceptTouchEvents）。"""
     try:
         widget.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("开启 WA_AcceptTouchEvents 失败，控件退回鼠标事件: %s", exc)
 
 
 def apply_touch_target(widget: QWidget, min_h: int = TOUCH_TARGET_MIN,
@@ -62,8 +68,8 @@ def apply_touch_target(widget: QWidget, min_h: int = TOUCH_TARGET_MIN,
         new_w = max(cur_w, min_w) if min_w > 0 else cur_w
         if new_h != cur_h or new_w != cur_w:
             widget.setMinimumSize(new_w, new_h)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("触控最小尺寸设置失败，保留原尺寸: %s", exc)
 
 
 def apply_touch_targets(parent: QWidget) -> None:
@@ -133,8 +139,8 @@ class PinchZoomMixin:
         try:
             self.grabGesture(Qt.GestureType.PinchGesture)
             self.grabGesture(Qt.GestureType.PanGesture)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("手势注册失败，捏合/拖动不可用: %s", exc)
 
     def event(self, event: QEvent) -> bool:
         """拦截手势事件。"""
@@ -231,8 +237,8 @@ class TouchFriendlyScrollArea(QScrollArea):
         if tm.is_touch_mode():
             try:
                 self.setProperty("_touch_scroll", True)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("滚动区触屏标记设置失败，按普通滚动区使用: %s", exc)
 
 
 # ─────────────────────────────────────────────────────────────────────
