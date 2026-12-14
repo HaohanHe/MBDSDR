@@ -36,10 +36,10 @@ python scripts/axioms.py --prioritize \
 
 ### 当前计数（工具生成，按基准 sha 钉住，勿手改）
 
-<!-- axioms-current-stats:begin（由 python -m tools.axioms.current_stats 生成；基准 fdb9063263b9d4de0df41ecd3f481ef532d07d98 生成于 2026-12-13T19:24:09+08:00） -->
-违规 702 条：应修 89，复核 453，豁免 160。
-D1 10 / D2 169 / D3 264 / D4 46 / D5 151 / D6 62 / D7 0 / D8 0。
-校验指纹 sha256:19b1319fa494ba5aa987f9da7b7d31ac3831847f32a79a65838e5a15adf50871
+<!-- axioms-current-stats:begin（由 python -m tools.axioms.current_stats 生成；基准 5ae037411aed128c0b8ed7507d6e2d48152affe0 生成于 2026-12-14T21:44:31+08:00） -->
+违规 695 条：应修 81，复核 454，豁免 160。
+D1 10 / D2 161 / D3 264 / D4 46 / D5 152 / D6 62 / D7 0 / D8 0。
+校验指纹 sha256:f10b4519308d61adb7b479022d92dd93efec8da92443f44300c19684094ed9ed
 <!-- axioms-current-stats:end -->
 
 `tests/test_axioms_doc_current_stats.py` 只做三种检查，且**不跟 HEAD 比**：
