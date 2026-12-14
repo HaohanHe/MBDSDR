@@ -12,6 +12,7 @@ QO-100 is geostationary and intentionally has no LEO pass session.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -20,6 +21,8 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from . import orbit
 from .doppler_link import C_LIGHT_MPS
@@ -590,6 +593,8 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
     except CaptureError as exc:
         return fail(exc.code, str(exc))
     except Exception as exc:  # device/runtime failure: close real files below
+        # 失败已进 result["errors"]（面板可见），日志补同一份
+        logger.debug("pass_capture 采集中异常: %s", exc)
         result["errors"].append({"code": "capture_exception",
                                  "message": f"{type(exc).__name__}: {exc}"})
         result["success"] = False
@@ -598,6 +603,8 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
             try:
                 meta = recorder.close()
             except Exception as exc:  # noqa: BLE001
+                # 录制器收尾失败不丢弃已录内容，但必须留痕（句柄没关会被算泄漏）
+                logger.debug("pass_capture 录制器 close 失败: %s", exc)
                 result["errors"].append({"code": "recorder_close_failed", "message": str(exc)})
                 meta = None
             result["iq_meta"] = meta
@@ -615,6 +622,8 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
             backend.set_sample_rate(old["sample_rate_hz"])
             backend.set_frequency(old["frequency_hz"])
         except Exception as exc:  # noqa: BLE001
+            # 恢复调谐失败不许抹掉本次采集，但「下次打开报占用」的根因要留痕
+            logger.debug("pass_capture 恢复调谐失败: %s", exc)
             result["errors"].append({"code": "restore_failed", "message": str(exc)})
 
     if result["state"] == CANCELLED:

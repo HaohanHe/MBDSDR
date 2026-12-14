@@ -13,8 +13,11 @@ orbit.fetch_tle() 从 Celestrak 或本地缓存提供。无 TLE 时不传播、�
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Optional, Dict, List
+
+logger = logging.getLogger(__name__)
 
 #: 升落穿越点二分的时间容差（秒）。``next_rise_set`` 用它作为停止条件，
 #: 也是「AOS/LOS 时刻误差上界」的唯一声明值——调用方与断言都引用这里，
@@ -86,7 +89,10 @@ def cospar_from_tle(line1: str, override: str = "") -> str:
         rest = raw[2:]
         century = 1900 if yy >= 57 else 2000
         return f"{century + yy}-{rest}"
-    except Exception:
+    except Exception as exc:
+        # 解不出国际编号就返回空串（占位），不拼一个看起来像真的编号
+        logger.debug("satellites 解析 COSPAR 失败 line1=%r（返回空串）: %s",
+                     line1[:15], exc)
         return ""
 
 
@@ -94,7 +100,10 @@ def norad_from_tle(line1: str) -> Optional[int]:
     """从 line1 解析 NORAD 编号 (第 3-7 列)。"""
     try:
         return int(line1[2:7])
-    except Exception:
+    except Exception as exc:
+        # 解析不出 NORAD 编号 → None（占位），不猜
+        logger.debug("satellites 解析 NORAD 失败 line1=%r（返回 None）: %s",
+                     line1[:7], exc)
         return None
 
 
@@ -118,7 +127,9 @@ def next_rise_set(satrec, lat: float, lon: float, alt_km: float,
     def _alt_at(jd: float) -> Optional[float]:
         try:
             st = orbit._state_from_satrec(satrec, "x", jd, lat, lon, alt_km)
-        except Exception:
+        except Exception as exc:
+            # 单个采样点传播失败 → None，由上层 continue 跳过；不伪造仰角
+            logger.debug("satellites 升落扫描传播失败 jd=%.8f（跳过该点）: %s", jd, exc)
             return None
         return None if st is None else float(st["elevation"])
 

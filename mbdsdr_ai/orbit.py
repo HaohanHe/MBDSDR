@@ -18,6 +18,7 @@ gpredict 仅作为技术参考与致谢，本模块未包含其源代码。
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import time
@@ -26,6 +27,8 @@ import ssl
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Any, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 try:  # 包内正常路径
     from .sat_illumination import (
@@ -192,6 +195,8 @@ def _bounded_urlopen(req, timeout_s: float, hard_deadline_s: float):
         try:
             box["r"] = urllib.request.urlopen(req, timeout=timeout_s, context=_CTX)
         except Exception as e:  # noqa: BLE001 - 原样上抛给调用方
+            # 异常会原样上抛（调用方按 TimeoutError/网络错降级），这里只留痕
+            logger.debug("orbit TLE 下载线程失败 %s: %s", req.full_url, e)
             box["e"] = e
 
     worker = threading.Thread(target=_run, daemon=True)
@@ -586,7 +591,9 @@ def compute_satellite_state(
         return None
     try:
         line1, line2 = fetch_tle(catnr)
-    except Exception:
+    except Exception as exc:
+        # 取不到 TLE → 返回 None（上层如实报「无轨道数据」），不伪造状态；原因留痕
+        logger.debug("orbit 取 TLE 失败 catnr=%s: %s", catnr, exc)
         return None
     sat = Satrec.twoline2rv(line1, line2)
     # unix -> UTC 儒略日
@@ -750,6 +757,8 @@ def _predict_passes_impl(
             try:
                 rec = fetch_tle_record(catnr)
             except Exception as e:  # noqa: BLE001 - 无数据如实留痕
+                # 结论已作为 degraded 条目进返回值（面板可见），日志补同一份
+                logger.debug("orbit 取 TLE 记录失败 %s(%s): %s", name, catnr, e)
                 degraded.append({
                     "satellite": name, "catnr": catnr,
                     "reason": "tle_unavailable", "detail": str(e)})

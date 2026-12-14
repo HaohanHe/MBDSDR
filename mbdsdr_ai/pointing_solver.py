@@ -20,9 +20,12 @@ pointing_solver.py — 目标天体 -> 云台/转台指向指令解算
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from typing import Any, Dict, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "solve_pointing",
@@ -180,7 +183,9 @@ def solve_pointing(target: Any, observer: Any = None,
                                humidity=float(humidity))
     try:
         refraction = float(compute_refraction(alt, observer_legacy))
-    except Exception:  # noqa: BLE001 - 极端低仰角时折射模型可能不适用
+    except Exception as exc:  # noqa: BLE001 - 极端低仰角时折射模型可能不适用
+        # 折射模型在极端仰角不适用：按 0 处理并在 notes 里如实说明，不假装算过
+        logger.debug("pointing_solver 折射修正失败 alt=%.3f（按 0 处理）: %s", alt, exc)
         refraction = 0.0
         notes.append("仰角过低，折射修正按 0 处理")
     apparent_alt = alt + refraction
@@ -196,7 +201,10 @@ def solve_pointing(target: Any, observer: Any = None,
         parallactic = math.degrees(math.atan2(
             math.sin(ha_r),
             math.tan(lat_r) * math.cos(dec_r) - math.sin(dec_r) * math.cos(ha_r)))
-    except Exception:  # noqa: BLE001 - 极区/奇异点
+    except Exception as exc:  # noqa: BLE001 - 极区/奇异点
+        # 极区/奇异点解不出视差角：给 None（占位），不编一个数出来
+        logger.debug("pointing_solver 视差角解算失败 ha=%.3f dec=%.3f（置 None）: %s",
+                     ha, dec, exc)
         parallactic = None
 
     # 角速度：赤道目标按 ±1 s 差分；固定地平目标速度为 0
@@ -321,7 +329,9 @@ def _engine_now() -> float:
     try:
         from .new_spacetime import get_time_engine
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        # 时间引擎不可用 → 回退墙钟；记一条，便于区分「引擎时间」与「系统时间」
+        logger.debug("pointing_solver 时间引擎不可用（回退墙钟 time.time）: %s", exc)
         return time.time()
 
 

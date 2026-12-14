@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `92e01c42` 之后 + 批次 BD 工作树）**：`silent=1069` /
-  `defects=1068` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=166`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `e970f312` 之后 + 批次 BE 工作树）**：`silent=1057` /
+  `defects=1056` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=164`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BD 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BE 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
+  `mbdsdr_ai/` 149 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -756,6 +756,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：这些失败**都带 `stage` 或「…失败: 原因」正文**（面板/模型可见），
   日志只补 `debug`；FY-4/Meteor 的 `stage` 是排障关键（demod / frame_sync /
   reassemble / entropy_decode / save_png），静默会让「段不全」看起来像「没信号」。
+  批次 BE 收**轨道传播 / 过境捕获 / 指向解算** 12 处：`silent=1057` / `defects=1056`，
+  ratchet 166→164。`orbit.py` 3 处（TLE 下载线程异常原样上抛、单星取 TLE 失败
+  返回 None、过境预报取 TLE 记录失败）、`pass_capture.py` 3 处（采集循环异常、
+  录制器 close 失败——句柄没关会被资源哨戒算泄漏、恢复调谐失败）、
+  `pointing_solver.py` 3 处（折射修正按 0、视差角置 None、时间引擎不可用回退
+  墙钟）、`skyengine/satellites.py` 3 处（COSPAR 解析返回空串、NORAD 解析返回
+  None、升落扫描单点传播失败跳过）。口径：`None`/空串一律是「没解出来」的
+  占位，日志只补 `debug`，不把缺省值写成测量值；`orbit` 的下载线程异常本来
+  就要原样上抛给调用方，日志只记是哪个 URL 失败。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

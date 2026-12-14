@@ -4239,6 +4239,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/ardop_adapter.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
 | `mbdsdr_ai/js8call_adapter.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/orbit.py` | 证据线/248c3a42（批次 BE：TLE 下载线程 / 单星取 TLE / 过境记录取 TLE 三处补 debug，异常仍原样上抛） | 2026-12-15 01:06 | 本笔 |
+| `mbdsdr_ai/pass_capture.py` | 证据线/248c3a42（批次 BE：采集循环 / 录制器 close / 恢复调谐三处补 debug，失败出口不变） | 2026-12-15 01:06 | 本笔 |
+| `mbdsdr_ai/pointing_solver.py` | 证据线/248c3a42（批次 BE：折射按 0 / 视差角 None / 时间引擎回退墙钟三处补 debug） | 2026-12-15 01:06 | 本笔 |
+| `mbdsdr_ai/skyengine/satellites.py` | 证据线/248c3a42（批次 BE：COSPAR 与 NORAD 解析、升落单点传播三处补 debug，占位值不变） | 2026-12-15 01:06 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1057 / defects=1056 / ratchet=164，批次 BE 记账） | 2026-12-15 01:06 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BE 十二处）） | 2026-12-15 01:06 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（orbit.py 顶部加 import/logging 后行号 +5：受晒快照、二分、粗扫、allow_stale 四处引用按现树重定位） | 2026-12-15 01:08 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（受晒四元组 533→538、快照区间改 498-538（orbit.py 顶部增行导致）） | 2026-12-15 01:08 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
