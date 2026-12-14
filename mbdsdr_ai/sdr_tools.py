@@ -3503,7 +3503,9 @@ def _sdr_preconnect(mgr, args):
         if did:
             try:
                 known = {d.get("device_id") for d in mgr.list_devices()}
-            except Exception:  # noqa: BLE001 - 仅影响提示
+            except Exception as exc:  # noqa: BLE001 - 仅影响提示
+                # 枚举失败只是少一句提醒，不能因此报保存失败；但必须留痕
+                logger.debug("sdr_tools 设备枚举失败（跳过预配置提示）: %s", exc)
                 known = None
             if known is not None and did not in known:
                 content += (f"；注意：设备 {did} 当前不在枚举列表中，"
@@ -5364,7 +5366,9 @@ def _get_gps(mgr):
     try:
         from .runtime_sources import get_runtime_sources
         data = (get_runtime_sources().snapshot() or {}).get("gnss")
-    except Exception:
+    except Exception as exc:
+        # 运行时快照不可用 → 退回注入的 mgr.gnss；两条都没有才报未连接
+        logger.debug("sdr_tools 运行时快照读取失败（退回 mgr.gnss）: %s", exc)
         data = None
     if not data or (not data.get("connected") and not data.get("fix")):
         gnss = getattr(mgr, "gnss", None)

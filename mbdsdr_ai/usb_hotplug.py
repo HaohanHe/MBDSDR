@@ -299,6 +299,8 @@ class WindowsSetupApiProbe:
                             authoritative=bool(instance_ids),
                             detail=f"SetupAPI 枚举到 {len(instance_ids)} 个 USB 实例")
         except Exception as exc:  # noqa: BLE001 - 探针绝不能向上抛
+            # 探针失败如实报 PROBE_FAILED（不是「设备不在」）；日志留原始异常
+            logger.debug("usb_hotplug SetupAPI 探针失败（按不可用上报）: %s", exc)
             return Presence(PROBE_FAILED, authoritative=False,
                             detail=f"{type(exc).__name__}: {exc}")
 
@@ -636,6 +638,8 @@ class HotplugMonitor:
         try:
             result = self._probe.probe()
         except Exception as exc:  # noqa: BLE001 - 探针异常按「不可用」上报
+            # 「探不出来」与「确认不在」必须分开：这里只报不可用，不冒充拔掉了
+            logger.debug("usb_hotplug 探针抛出异常（按不可用上报）: %s", exc)
             return Presence(PROBE_FAILED, authoritative=False,
                             detail=f"{type(exc).__name__}: {exc}")
         if not isinstance(result, Presence):

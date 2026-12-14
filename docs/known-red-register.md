@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `a648972c` 之后 + 批次 BF 工作树）**：`silent=1045` /
-  `defects=1044` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=164`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `c72af2ba` 之后 + 批次 BG 工作树）**：`silent=1033` /
+  `defects=1032` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=158`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BF 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BG 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 137 处全部是 WARN 级「降级有返回值」。
+  `mbdsdr_ai/` 125 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -775,6 +775,21 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   失败已随 `ToolResult(False, "…失败: 原因")` 返回；`gnuradio_blocks` 两处
   **是降级不是等价实现**（通带不等波纹、边界效应不同），必须留痕，否则会被
   当成设计好的滤波器读。
+  批次 BG 收**设备接入面** 12 处：`silent=1033` / `defects=1032`，ratchet
+  164→158。`preconnect.py` 3 处（读配置失败按未配置、保存/清除预配置失败）、
+  `usb_hotplug.py` 2 处（SetupAPI 探针失败、探针抛异常，一律报
+  `PROBE_FAILED` 而不是「设备不在」）、`device_gateway.py` 2 处（配置态 SDR
+  状态读取失败、运行时快照整体读不到 → `sdr.live`/`gnss` 同时记缺失）、
+  `device_identity.py` 2 处（canonical 键解析失败降级临时身份、别名解析失败
+  按空别名）、`device_owner.py` 1 处（进程启动时刻读取失败按 `PROC_UNKNOWN`，
+  宁可拒连也不清掉活着的持有者）、`sdr_tools.py` 2 处（枚举失败跳过预配置
+  提示、运行时快照不可用退回 `mgr.gnss`）。这一组正对「SDR 和 GNSS 时刻都
+  插着」：**「探不出来」与「确认没插」必须分开**，否则拔设备与探针故障在
+  面板上是同一行字。
+  另记一条**不为省事而改历史**：复核 `error-code-visibility.md` 时发现该表
+  「修复前/修复后」两列的 `sdr_tools.py` 行号已与现树不符（如 `no_rssi` 现
+  8757、表内 7846），但那是当轮审计的时间点快照，机械平移等于改写历史证据，
+  故**保持原样**；今后新增引用一律走四元组 + 基准提交。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

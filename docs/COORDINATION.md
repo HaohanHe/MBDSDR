@@ -4255,6 +4255,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1045 / defects=1044 / ratchet=164，批次 BF 记账） | 2026-12-15 01:18 | 本笔 |
 | `docs/error-code-visibility.md` | 证据线/248c3a42（r2cloud 两处 error 码行号随 import 增行重定位 380→385、388→395） | 2026-12-15 01:18 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BF 十二处）） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/preconnect.py` | 证据线/248c3a42（批次 BG：读配置失败 / 保存失败 / 清除失败三处补 debug，证据行不变） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/usb_hotplug.py` | 证据线/248c3a42（批次 BG：探针失败与探针抛异常两处补 debug，仍报 PROBE_FAILED 不报不在） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（批次 BG：配置态 SDR 与运行时快照（sdr.live/gnss）两处补 debug） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/device_identity.py` | 证据线/248c3a42（批次 BG：canonical 键降级与别名解析两处补 debug） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/device_owner.py` | 证据线/248c3a42（批次 BG：进程启动时刻读取失败按未知处理并补 debug） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（批次 BG：枚举失败跳过提示、运行时快照退回 mgr.gnss 两处补 debug） | 2026-12-15 01:26 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1033 / defects=1032 / ratchet=158，批次 BG 记账） | 2026-12-15 01:26 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BG 十二处）） | 2026-12-15 01:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -2510,6 +2510,8 @@ def build_desktop_status_provider(
             try:
                 raw = sdr_status_provider()
             except Exception as exc:  # noqa: BLE001
+                # 配置态 SDR 取不到：missing 里已有「sdr: 异常」证据行，日志补同一份
+                logger.debug("device_gateway 配置态 SDR 状态读取失败: %s", exc)
                 missing.append(f"sdr: {type(exc).__name__}: {exc}")
             else:
                 if raw is None:
@@ -2527,6 +2529,8 @@ def build_desktop_status_provider(
             try:
                 snapshot = runtime_sources_provider()
             except Exception as exc:  # noqa: BLE001
+                # 运行时快照整体取不到 → sdr.live 与 gnss 同时记缺失（不许猜成「没插」）
+                logger.debug("device_gateway 运行时快照读取失败（sdr.live/gnss 记缺失）: %s", exc)
                 missing.extend([
                     f"sdr.live: {type(exc).__name__}: {exc}",
                     f"gnss: {type(exc).__name__}: {exc}",

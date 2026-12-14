@@ -339,8 +339,9 @@ def _proc_probe(pid: int) -> Tuple[str, Optional[float]]:
             return PROC_UNKNOWN, None       # 没权限读 = 查不到，不等于不存在
         fields = data[data.rindex(")") + 2:].split()
         return PROC_ALIVE, float(fields[19]) / float(os.sysconf("SC_CLK_TCK"))
-    except Exception:
-        # 任何意外都按「未知」：宁可拒连，也不能清掉活着的持有者。
+    except Exception as exc:
+        # 任何意外都按「未知」：宁可拒连，也不能清掉活着的持有者。日志留 pid 与原因
+        logger.debug("device_owner 读进程启动时刻失败 pid=%s（按未知处理）: %s", pid, exc)
         return PROC_UNKNOWN, None
 
 
