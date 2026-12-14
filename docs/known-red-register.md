@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `33619fb4` 之后 + 批次 BJ 工作树）**：`silent=997` /
-  `defects=996` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=154`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `65eeb249` 之后 + 批次 BK 工作树）**：`silent=984` /
+  `defects=983` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=147`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BJ 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BK 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 89 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
+  `mbdsdr_ai/` 76 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
   113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
@@ -830,6 +830,25 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   不同的路，`doppler_compensation` 的空表是「读不到」而不是「没信号」。
   同笔重定位：`limitations-register.md` L41 两处 schema 行号 406-411→413-418、
   431-434→438-441（`df_position` 顶部增行所致）。
+  批次 BK 收**星图叠加 / 天文时基 / 星下点** 13 处：`silent=984` / `defects=983`，
+  ratchet 154→147。`overlay_asterisms` 3 处（站址对象转换、星官数据源导入、
+  投影函数抛异常）、`astronomy` 2 处（`unix_to_jd` 与过境缺省时刻的时间引擎
+  回退）、`ground_track` 1 处（TLE 新鲜度算不出按 `none`）、`new_spacetime`
+  1 处（skyfield timescale 回退纯 Python）、`satellite/tracker` 1 处（时间引擎
+  回退墙钟）、`sky_calibration` 1 处（档案迁移失败）、`sky_resolver` 1 处
+  （行星历表**只保留恒星/DSO**）、`sky_satellites` 1 处（卫星位置计算失败
+  → `matched=False` + `reason`）、`spacetime_features` 1 处（引擎不可用按
+  `TemporalContext.unknown()`）、`time_baseline` 1 处（NTP 查询异常不改基准）。
+  口径：**「缺数据 / 算不出 / 引擎不可用」三者都要留下是哪一种**——尤其
+  `sky_resolver` 的行星失败仍会列出恒星，`ground_track` 的 `status=none` 是
+  「不知道」而不是「新鲜」。同笔把活文档里的行号按现树重定位：
+  `reference-mechanisms.md` `astronomy.py:303-309→306-312`、
+  `new_spacetime.py:158-207→160-209`、`:142-190→144-192`；
+  `PRD.md` 与 `PRD-现状对照.md` 的 `new_spacetime.py:142-190→144-192`、
+  `:121→123`（含 `#L121→#L123` 锚点）。
+  **一处自伤已修**：按行号批量替换时 `tests/test_astronomy.py:296` 被
+  `astronomy.py:296` 的子串匹配误改，读回后已复原——这也是为什么
+  行号改写必须「读回逐行核对」，不能只信脚本跑成功。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

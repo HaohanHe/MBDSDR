@@ -478,7 +478,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   - AC-03.2 跳时后目标落地必解锁；仍在地平线上必继续锁定，位置差 ≤0.05°（独立 SGP4 对拍）。
   - AC-03.3 暂停后连续 10 帧模拟时刻不变。
   - AC-03.4 所有时间输入测试注入固定时刻；`tests/test_time_input_guard.py` 绿。
-- **现状**：有｜证据：`mbdsdr_ai/new_spacetime.py:142-190`（`set_rate` 含 rate=0 暂停与负值倒流）；`desktop/rf_sky_view.py:1702-1703`（`_time_rate` 读取）、`:6002-6040`（倍率按钮与"倍率=模拟时间推进速度，不是帧率"文案）、`:6101-6128`（`_set_rate`）、`:1987`（`notify_time_jump` 跳时）；`docs/time-source.md`（18 个场景审计 + 14 条违反项处置见该文档）；`docs/limitations-register.md` L32。
+- **现状**：有｜证据：`mbdsdr_ai/new_spacetime.py:144-192`（`set_rate` 含 rate=0 暂停与负值倒流）；`desktop/rf_sky_view.py:1702-1703`（`_time_rate` 读取）、`:6002-6040`（倍率按钮与"倍率=模拟时间推进速度，不是帧率"文案）、`:6101-6128`（`_set_rate`）、`:1987`（`notify_time_jump` 跳时）；`docs/time-source.md`（18 个场景审计 + 14 条违反项处置见该文档）；`docs/limitations-register.md` L32。
 - **依赖**：无。
 
 ### P0-04 目标锁定：摄像机环 + 调谐环

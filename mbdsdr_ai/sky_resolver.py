@@ -218,7 +218,9 @@ def _planet_records(jd: float) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         planets = compute_all(jd)
-    except Exception:  # noqa: BLE001 - 行星历表缺失时保留恒星/DSO
+    except Exception as exc:  # noqa: BLE001 - 行星历表缺失时保留恒星/DSO
+        # 行星算不出来 ≠ 天上没有行星：上层仍会列出恒星/深空，日志说明缺的是行星
+        logger.debug("sky_resolver 行星历表计算失败（只保留恒星/DSO）: %s", exc)
         return out
     for name, p in planets.items():
         if name == "moon":

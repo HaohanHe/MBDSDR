@@ -159,7 +159,9 @@ def _engine_unix() -> float:
     try:
         from ..new_spacetime import get_time_engine
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        # 时间引擎不可用 → 退墙钟；日志留痕，避免「模拟时刻」与「系统时刻」混淆
+        logger.debug("satellite/tracker 时间引擎不可用（退墙钟）: %s", exc)
         return time.time()
 
 

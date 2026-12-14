@@ -435,7 +435,9 @@ class TemporalBus:
         try:
             t = float(engine.now_unix())
             following = bool(engine.is_following_system())
-        except Exception:
+        except Exception as exc:
+            # 引擎读不出来 → TemporalContext.unknown()（如实「不知道」），日志留原因
+            logger.debug("spacetime_features 时间引擎不可用（按 unknown 上下文）: %s", exc)
             ctx = TemporalContext.unknown()
             self.publish(ctx)
             return ctx

@@ -4291,6 +4291,21 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=997 / defects=996 / ratchet=154，批次 BJ 记账） | 2026-12-15 02:06 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（L41 两处 schema 行号按现树重定位 406-411→413-418、431-434→438-441） | 2026-12-15 02:06 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BJ 十二处）） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/overlay_asterisms.py` | 证据线/248c3a42（批次 BK：站址转换/星官数据源/投影异常三处补 debug，NaN 占位不变） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/astronomy.py` | 证据线/248c3a42（批次 BK：unix_to_jd 与过境缺省时刻的时间引擎回退两处补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/ground_track.py` | 证据线/248c3a42（批次 BK：TLE 新鲜度算不出按 none 并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/new_spacetime.py` | 证据线/248c3a42（批次 BK：skyfield timescale 回退纯 Python 补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（批次 BK：时间引擎回退墙钟补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/sky_calibration.py` | 证据线/248c3a42（批次 BK：档案迁移失败补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/sky_resolver.py` | 证据线/248c3a42（批次 BK：行星历表失败只保留恒星/DSO 并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/sky_satellites.py` | 证据线/248c3a42（批次 BK：位置计算失败 reason 不变并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/spacetime_features.py` | 证据线/248c3a42（批次 BK：引擎不可用按 unknown 上下文并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/time_baseline.py` | 证据线/248c3a42（批次 BK：NTP 查询异常信封不变并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=984 / defects=983 / ratchet=147，批次 BK 记账并写明子串误改已复原） | 2026-12-15 02:14 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（astronomy 与 new_spacetime 顶部增行后三处行号按现树重定位） | 2026-12-15 02:14 | 本笔 |
+| `docs/PRD.md` | 证据线/248c3a42（S14 行号 new_spacetime 142-190→144-192） | 2026-12-15 02:14 | 本笔 |
+| `docs/PRD-现状对照.md` | 证据线/248c3a42（P0-03 行号 new_spacetime 121→123（含锚点；接管 2026-12-05 起超时的旧 claim 多机线/42）） | 2026-12-15 02:14 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BK 十三处）） | 2026-12-15 02:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

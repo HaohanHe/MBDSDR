@@ -16,10 +16,13 @@ Astronomy：通用天文计算能力。
 仅作为技术参考与致谢，本模块未包含其源代码。
 """
 
+import logging
 import math
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Any, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 try:
     from .gmst import gmst_rad_iau1982
     from .geodesy import WGS72 as _WGS72_ELLIPSOID
@@ -302,7 +305,9 @@ def unix_to_jd(unix_time: float = None) -> float:
         try:
             from .new_spacetime import get_time_engine
             unix_time = float(get_time_engine().now_unix())
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            # 时间引擎不可用 → 退系统时钟；日志留痕，便于区分「模拟时刻」与「墙钟」
+            logger.debug("astronomy unix_to_jd 时间引擎不可用（退系统时钟）: %s", exc)
             unix_time = time.time()
     return unix_time / 86400.0 + 2440587.5
 
@@ -681,7 +686,9 @@ def predict_satellite_pass(
         try:
             from .new_spacetime import get_time_engine
             start_time = float(get_time_engine().now_unix())
-        except Exception:  # noqa: BLE001 - 引擎不可用时退系统时钟
+        except Exception as exc:  # noqa: BLE001 - 引擎不可用时退系统时钟
+            # 同一语义的另一入口：过境/太阳系位置缺省时刻
+            logger.debug("astronomy start_time 时间引擎不可用（退系统时钟）: %s", exc)
             start_time = time.time()
 
     satellite = Satrec.twoline2rv(tle_line1, tle_line2)

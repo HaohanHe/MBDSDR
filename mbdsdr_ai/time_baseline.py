@@ -126,6 +126,8 @@ class TimeBaseline:
         try:
             r = fn(server, timeout=float(timeout))
         except Exception as e:  # noqa: BLE001 - 网络异常也要信封化
+            # 查询异常不改基准，但要在日志里留下「哪台服务器、什么异常」
+            logger.debug("time_baseline NTP 查询异常 server=%s: %s", server, e)
             return {"ok": False, "source": "ntp", "server": server,
                     "error": f"NTP 查询异常: {e}", "status": self.status()}
         if not r.get("reachable"):

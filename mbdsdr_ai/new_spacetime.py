@@ -102,7 +102,9 @@ def _load_skyfield_timescale():
     try:
         from skyfield.api import load as _sf_load
         return _sf_load().timescale()
-    except Exception:
+    except Exception as exc:
+        # skyfield 不可用 → 回退纯 Python 换算（精度足够 SGP4 预报）；留痕说明走了哪条
+        logger.debug("new_spacetime skyfield timescale 不可用（回退纯 Python 换算）: %s", exc)
         return None
 
 

@@ -57,6 +57,7 @@ mbdsdr_ai/overlay_asterisms.py — 星官叠加数据层（T08）
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -69,6 +70,8 @@ from .celestial_geometry import (
     j2000_to_altaz_many,
     vec_from_radec,
 )
+
+logger = logging.getLogger(__name__)
 
 # 裁剪状态（枚举字符串；渲染层按它决定要不要画、怎么画）
 CLIP_BOTH_IN = "both_in"
@@ -434,7 +437,9 @@ def _as_station(site: Any) -> Optional[GroundStation]:
     if callable(conv):
         try:
             return conv()
-        except Exception:  # pragma: no cover - 事实对象的转换失败按不可用处理
+        except Exception as exc:  # pragma: no cover - 事实对象的转换失败按不可用处理
+            # 站址转换失败 → 本层不画（按不可用），日志留原因
+            logger.debug("overlay_asterisms 站址对象转换失败（按不可用处理）: %s", exc)
             return None
     try:
         return GroundStation(float(site.longitude), float(site.latitude),
@@ -447,7 +452,9 @@ def _as_station(site: Any) -> Optional[GroundStation]:
 def _default_source():
     try:
         from .skyengine.xingguan import get_xingguan
-    except Exception:  # pragma: no cover - 数据缺失按不可用处理
+    except Exception as exc:  # pragma: no cover - 数据缺失按不可用处理
+        # 星官数据源导入失败 → 不画（如实「没有数据」），日志留原因
+        logger.debug("overlay_asterisms 星官数据源不可用（按无数据处理）: %s", exc)
         return None
     try:
         return get_xingguan()
@@ -525,7 +532,9 @@ def _project_safe(project: ProjectFn, az: np.ndarray, alt: np.ndarray
         return np.zeros(0), np.zeros(0)
     try:
         x, y = project(az, alt)
-    except Exception:  # pragma: no cover - 投影异常按不可投影处理（诚实）
+    except Exception as exc:  # pragma: no cover - 投影异常按不可投影处理（诚实）
+        # 投影抛异常 → 全 NaN（不可画），绝不回退到别的投影
+        logger.debug("overlay_asterisms 投影函数抛异常（按不可投影处理）: %s", exc)
         return np.full(az.size, np.nan), np.full(az.size, np.nan)
     x = np.asarray(x, dtype=float).reshape(-1)
     y = np.asarray(y, dtype=float).reshape(-1)
