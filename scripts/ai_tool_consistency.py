@@ -23,10 +23,13 @@
 import argparse
 import inspect
 import json
+import logging
 import os
 import re
 import sys
 import time
+
+logger = logging.getLogger(__name__)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -82,7 +85,9 @@ def _handler_source(handler) -> str:
     """
     try:
         src = inspect.getsource(handler)
-    except Exception:
+    except Exception as e:
+        # 拿不到源码时返回空串（调用方按「没扫到」处理，不冒充通过），原因留痕
+        logger.debug("ai_tool_consistency 取 handler 源码失败: %s", e)
         return ""
     if "lambda" in src:
         globs = getattr(handler, "__globals__", None) or {}
@@ -91,8 +96,9 @@ def _handler_source(handler) -> str:
             if callable(fn):
                 try:
                     src += "\n" + inspect.getsource(fn)
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 下层函数源码取不到只是少扫一段（lambda 部分仍在），留痕说明
+                    logger.debug("ai_tool_consistency 取被调函数 %s 源码失败: %s", name, e)
     return src
 
 
@@ -119,7 +125,9 @@ def _strip_comments(src: str) -> str:
             if tok.type != tokenize.COMMENT
         ]
         return tokenize.untokenize(tokens)
-    except Exception:
+    except Exception as e:
+        # 解析失败退回旧行为（含注释照扫，宁可误报不漏扫），原因留痕
+        logger.debug("ai_tool_consistency 去注释失败，退回原样扫描: %s", e)
         return src
 
 

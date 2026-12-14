@@ -256,10 +256,10 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `96d9a510` 之后）**：`silent=1241` / `defects=1240`
+- **现状读数（2026-12-14，HEAD `818e2656` 之后）**：`silent=1231` / `defects=1230`
   / `whitelisted=1` / `whitelist_stale=0`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AQ 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AR 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -629,6 +629,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   看，日志只补 `debug` 记原始异常。为什么专门收这一组：它们正是「SDR 插着
   时到底能不能验收」的证据生成器——工具自身静默失败会让环判 SKIP/FAIL
   看起来像「没插设备」，与「不伪造硬件数据」同一条红线。
+  批次 AR 收「GUI 冒烟 / 路线图阻塞判定 / 工具一致性」10 处：`silent=1231` /
+  `defects=1230`。`scripts/gui_panel_smoke.py` 4 处（主题导入、`Theme.apply`、
+  单面板构造失败、`sendPostedEvents(DeferredDelete)` 清不掉延迟删除）、
+  `scripts/check_roadmap_blocking.py` 3 处（逐标的 claim 状态解析失败 →
+  `UNKNOWN` 且原因可见、claim 台账整体读不到、`stdout` 切 UTF-8 失败）、
+  `scripts/ai_tool_consistency.py` 3 处（取 handler 源码失败返回空串＝没扫到、
+  取 lambda 内被调函数源码失败、`tokenize` 去注释失败退回含注释扫描）。
+  口径：这 10 处结论**本来就有可见出口**（报告 `applied=False` 行、
+  `UNKNOWN` 行带缺失字段、`source_scanned` 口径），日志只补 `debug` 原始异常；
+  两处特别写明「返回空串＝没扫到，不冒充通过」，避免一致性扫描把「没扫到」
+  读成「没有漂移」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

@@ -4156,6 +4156,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（§7.7 重定位：release_manifest 四元组行号（131->133、806->810）并补坐标基准） | 2026-12-14 22:09 | 本笔 |
 | `docs/packaging.md` | 证据线/248c3a42（§7.7 重定位：release_manifest 四元组行号（131->133、806->810）并补坐标基准） | 2026-12-14 22:09 | 本笔 |
+| `scripts/gui_panel_smoke.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `scripts/check_roadmap_blocking.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `scripts/ai_tool_consistency.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

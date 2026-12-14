@@ -55,6 +55,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import logging
 import os
 import re
 import shutil
@@ -78,6 +79,7 @@ os.environ.setdefault("QT_SCALE_FACTOR", "1.0")
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DESKTOP = os.path.join(_REPO, "desktop")
+logger = logging.getLogger(__name__)
 _DEFAULT_OUT = os.path.join("dist", "gui-smoke")
 _SIZE_RE = re.compile(r"^(\d+)x(\d+)$")
 
@@ -160,6 +162,8 @@ def _apply_app_theme(app):
     try:
         from themes import DEFAULT_THEME, get_theme
     except Exception as exc:  # noqa: BLE001 - 降级不拦截图
+        # 主题没套上会直接写在报告里（applied=False + detail），日志补原始异常
+        logger.debug("gui_panel_smoke 导入 themes 失败: %s", exc)
         return (False, entry, None,
                 f"导入 themes 失败（{type(exc).__name__}: {exc}）")
     try:
@@ -167,6 +171,7 @@ def _apply_app_theme(app):
         theme.apply(app)
         return True, entry, theme.name, None
     except Exception as exc:  # noqa: BLE001 - 降级不拦截图
+        logger.debug("gui_panel_smoke Theme.apply 失败: %s", exc)
         return (False, entry, None,
                 f"Theme.apply 失败（{type(exc).__name__}: {exc}）")
 
@@ -346,6 +351,8 @@ def _run_one(spec, app, out_dir: str, width: int, height: int,
             screenshot_size=[pixmap.width(), pixmap.height()],
         )
     except Exception as exc:  # noqa: BLE001 - 单面板失败只记账，继续下一个
+        # 失败原因与栈帧已写进 row（报告里可见），日志补同一份便于按面板过滤
+        logger.debug("gui_panel_smoke 面板构造失败: %s: %s", type(exc).__name__, exc)
         row.update(
             error=f"{type(exc).__name__}: {exc}",
             error_type=type(exc).__name__,
@@ -362,8 +369,9 @@ def _run_one(spec, app, out_dir: str, width: int, height: int,
         try:
             from PySide6.QtCore import QEvent
             app.sendPostedEvents(None, QEvent.DeferredDelete)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 清不掉延迟删除只会让下一个面板多背一点内存，不拦截图；留痕说明
+            logger.debug("gui_panel_smoke sendPostedEvents(DeferredDelete) 失败: %s", e)
         app.processEvents()
         gc.collect()
     return row
