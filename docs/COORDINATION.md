@@ -4263,6 +4263,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（批次 BG：枚举失败跳过提示、运行时快照退回 mgr.gnss 两处补 debug） | 2026-12-15 01:26 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1033 / defects=1032 / ratchet=158，批次 BG 记账） | 2026-12-15 01:26 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BG 十二处）） | 2026-12-15 01:26 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（sdr_tools 顶部增行后站址提醒四元组 5064→5066（保留基准 cff501fc）） | 2026-12-15 01:29 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
