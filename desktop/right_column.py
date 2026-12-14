@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import List, Optional
 
 from PySide6.QtCore import (
@@ -32,14 +33,18 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+logger = logging.getLogger(__name__)
+
 try:
     from tokens import tokens as _tokens
-except Exception:  # pragma: no cover - 以 desktop 包方式导入时
+except Exception as exc:  # pragma: no cover - 以 desktop 包方式导入时
+    logger.debug("tokens 不可用，右栏退回内置配色: %s", exc)
     _tokens = None  # type: ignore
 
 try:  # PySide6 自带 shiboken6；纯静态检查环境下可能没有
     import shiboken6 as _shiboken
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("shiboken6 不可用，_alive 退化为「不做存活判定」: %s", exc)
     _shiboken = None  # type: ignore
 
 
@@ -61,7 +66,8 @@ def _alive(obj) -> bool:
         return True
     try:
         return bool(_shiboken.isValid(obj))
-    except Exception:  # pragma: no cover - 已删对象上 isValid 也可能抛
+    except Exception as exc:  # pragma: no cover - 已删对象上 isValid 也可能抛
+        logger.debug("shiboken.isValid 抛异常，按「对象已死」处理: %s", exc)
         return False
 
 #: 节标题的固定行高（像素）。SDR++ 侧栏的分组标题就是一条 24px 的灰字行。
