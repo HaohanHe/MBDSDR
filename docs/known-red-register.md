@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `9de67e01` 之后 + 批次 BY 工作树）**：`silent=830` /
-  `defects=829` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=124`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `67ed0973` 之后 + 批次 BZ 工作树）**：`silent=814` /
+  `defects=813` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=122`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BY 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BZ 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1006,6 +1006,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：**「解码失败」不能只有一句"失败"**——用户看到的是同一句
   「解码失败（原因见下方状态行）」，但原因可能是解码器没装、文件读不了、
   PNG 存不下；日志把三者拆开，状态行文案一字未改。
+  批次 BZ 收**AI 面板 / 设备网关对话框** 16 处（`ai_panel.py` 8 +
+  `device_gateway_dialog.py` 8）：`silent=814` / `defects=813`，ratchet 124→122。
+  AI 面板侧：`clean_exc` 退化、上下文用量读取、本地端点体检、观测站同步回调、
+  本地能力协商桥构造与刷新、本地桥实时状态、流式增量写入；网关对话框侧：
+  频谱快照帧来源、链路状态来源、站址提供者、站址来源三态、名册读取、
+  融合位姿、SDR 租约状态、桌面 SDR 占用状态。
+  口径：**面板上的"读取失败"必须是可归因的失败**——网关对话框每行状态都
+  把原因写进可见文案（`读取失败（XxxError: …）`、`计算失败（…）`、
+  `桌面占用状态未知…暂停签发`），日志只补原始异常，避免同一个短句
+  掩盖「提供者抛异常」与「提供者返回 None」两种完全不同的故障。
+  另外两处原本是 `except: pass`（上下文用量、流式增量），改为 debug 后继续。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

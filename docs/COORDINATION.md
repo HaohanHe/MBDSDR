@@ -4398,6 +4398,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 BX/BY 台账：读数改 830/829/124，补两段口径与 device_panel 锚点重定位说明） | 2026-12-15 05:23 | 本笔 |
 | `desktop/ai_panel.py` | 证据线/248c3a42（K06 批次 BZ：八处 except 分支补 logger.debug（clean_exc/上下文用量/端点体检/观测站同步/本地桥构造与刷新/实时状态/流式增量）） | 2026-12-15 05:30 | 本笔 |
 | `desktop/device_gateway_dialog.py` | 证据线/248c3a42（K06 批次 BZ：八处 except 分支补 logger.debug（频谱帧/链路来源/站址三态/名册/融合位姿/SDR 租约/桌面占用）） | 2026-12-15 05:30 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BZ 台账：读数改 814/813/122，补「读取失败必须可归因」口径一段） | 2026-12-15 05:33 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
