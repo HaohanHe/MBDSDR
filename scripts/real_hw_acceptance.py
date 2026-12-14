@@ -34,12 +34,15 @@ MBDSDR 真机七环验收（接真实 RTL-SDR 的端到端验收）
 
 import argparse
 import json
+import logging
 import os
 import subprocess
 import sys
 import threading
 import time
 import traceback
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -513,6 +516,8 @@ def ring6_digital(outdir, aprs_seconds):
         else:
             ev["station_source"] = "none（GNSS 串口不可用）"
     except Exception as exc:  # noqa: BLE001 - 验收不因 GNSS 异常中断
+        # 观测站最终记为 none（验收继续），但必须留痕区分「没串口」与「代码异常」
+        logger.debug("real_hw R6 GNSS 观测站读取异常: %s: %s", type(exc).__name__, exc)
         ev["station_source"] = f"none（{type(exc).__name__}: {exc}）"
     finally:
         if gnss is not None:
@@ -525,6 +530,8 @@ def ring6_digital(outdir, aprs_seconds):
         try:
             passes[norad] = ctrl.get_satellite_pass(norad)
         except Exception as e:
+            # 逐星失败已记进 passes[norad]["error"]（该星按不可行处理），日志补原因
+            logger.debug("real_hw R6 过境预报失败 norad=%s: %s", norad, e)
             passes[norad] = {"error": str(e)}
 
     ths = [threading.Thread(target=q, args=(n,), daemon=True)
@@ -747,6 +754,8 @@ def main():
         RtlSdr().close()
         release = "末检：设备可被新句柄打开（已释放）"
     except Exception as e:
+        # 末检打不开已写进 results.json 的 release_final_check（判 FAIL），日志补原因
+        logger.debug("real_hw 释放末检失败（新句柄打不开）: %s", e)
         release = f"末检 FAIL：{e}"
 
     results_path = os.path.join(outdir, "results.json")

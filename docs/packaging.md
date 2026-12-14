@@ -767,7 +767,7 @@ configure 失败（`VERSION "0.2.1-verify" format invalid`）；spec 用 `int(p)
 |---|---|---|
 | `mbdsdr_ai/VERSION` | canonical（唯一手抄点） | 保留 |
 | cpp/src/main.cpp、cpp/src/ui/about_dialog.cpp | 曾是第二处手抄（C++ 应用/关于框） | 已改为 `d5542262` — `cpp/src/main.cpp:22` — `mbdsdr_version.h` 生成头，纳入机检 |
-| scripts/real_hw_acceptance.py | 曾是第二处手抄（便携包目录名） | 已改为 `d5542262` — `scripts/real_hw_acceptance.py:692` — `_portable_version`（基准 `d5542262`） 读 VERSION，纳入机检 |
+| scripts/real_hw_acceptance.py | 曾是第二处手抄（便携包目录名） | 已改为 `d5542262` — `scripts/real_hw_acceptance.py:699` — `_portable_version`（基准 `d5542262`） 读 VERSION，纳入机检 |
 | `README.md` 首行 | 面向读者的版本声明（手写，非派生） | manifest 与 canonical 逐字比对，不一致即 FAIL |
 | `docs/packaging.md` | 说明文字里的示例/canonical 引用 | 说明性，不是取值点 |
 | `docs/learn/nanovna/protocol-study.md` | NanoVNA **固件**版本阈值，与本项目版本无关 | 不处理 |

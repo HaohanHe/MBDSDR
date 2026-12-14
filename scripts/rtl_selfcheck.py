@@ -16,9 +16,12 @@ RTL-SDR 一键硬件自检（MBDSDR）
 """
 
 import argparse
+import logging
 import sys
 import time
 import os
+
+logger = logging.getLogger(__name__)
 
 # 允许从仓库根目录直接运行
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -54,7 +57,9 @@ def check_dependencies(args):
         import numpy  # noqa: F401
         ok(f"numpy 已安装（{numpy.__version__}）")
         have["numpy"] = True
-    except Exception:
+    except Exception as e:
+        # 已按 FAIL 记录到检查项（numpy 是唯一硬依赖），日志补导入失败原文
+        logger.debug("rtl_selfcheck numpy 导入失败: %s", e)
         fail("未安装 numpy：pip install numpy")
         have["numpy"] = False
 
@@ -165,6 +170,8 @@ def acquire_and_analyze(backend, args, have):
     try:
         samples = backend.read_samples(n)
     except Exception as e:
+        # 采样失败已按 FAIL 记录，日志补原始异常（区分驱动/占用/参数越界）
+        logger.debug("rtl_selfcheck 采样抛异常: %s: %s", type(e).__name__, e)
         fail(f"采样抛异常：{e}")
         return False
     dt = time.time() - t0

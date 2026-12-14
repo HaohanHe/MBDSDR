@@ -256,10 +256,10 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-14，HEAD `0bb803b2` 之后）**：`silent=1282` / `defects=1281`
+- **现状读数（2026-12-14，HEAD `41017b53` 之后）**：`silent=1271` / `defects=1270`
   / `whitelisted=1` / `whitelist_stale=0`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–AN 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–AO 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -629,6 +629,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   看，日志只补 `debug` 记原始异常。为什么专门收这一组：它们正是「SDR 插着
   时到底能不能验收」的证据生成器——工具自身静默失败会让环判 SKIP/FAIL
   看起来像「没插设备」，与「不伪造硬件数据」同一条红线。
+  批次 AO 把同一主题的长跑/探针脚本 11 处补齐：`silent=1271` / `defects=1270`。
+  `scripts/soak_receive_chain.py` 5 处（RSS/句柄数/线程数/GC 四项资源采样失败
+  一律记 `-1` 表示「本点缺样」，录制文件收尾关闭失败）、
+  `scripts/real_hw_acceptance.py` 3 处（R6 GNSS 观测站读取异常、逐星过境预报
+  失败、释放末检新句柄打不开）、`scripts/rtl_selfcheck.py` 2 处（numpy 导入、
+  采样抛异常）、`scripts/serial_gnss_probe.py` 1 处（扫波特率时串口关闭失败）。
+  口径：这些脚本的失败**都已有可见出口**（`fail()` 文案、`resources=-1` 缺样
+  口径、`passes[norad]["error"]`、`release_final_check`），日志只补 `debug`
+  记原始异常。两处**资源释放失败**（soak 录制文件、GNSS 串口）特别注明后果：
+  句柄/串口没关会被下一段趋势或下一个波特率算进去，看起来像「泄漏/口坏了」。
   批次 AN 继续收同一套验收套件的其余八个脚本 26 处：`silent=1282` /
   `defects=1281`。`capture_throughput.py` 7 处（收尾断开、打开控制器重试、
   采样率/频率/增益配置重试、读线程异常、异步读线程异常、取消异步读、
