@@ -256,12 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `de33e58a` 之后 + 批次 BT 工作树）**：`silent=890` /
-  `defects=889` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=133`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `11d53f34` 之后 + 批次 BU 工作树）**：`silent=878` /
+  `defects=877` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=131`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BT 逐批留痕（下方复核段逐批记账）。
-  剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；**内核产品
+  **不是现状**；自 2026-12-13 起按批次 A–BU 逐批留痕（下方复核段逐批记账）。
+  剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
+  `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
   `mbdsdr_ai/tests` 6 处属测试装置；`scripts/repro/` 113 处属**一次性复现脚本**
   （见下方 BH 段落的口径说明，不入白名单）。
@@ -958,6 +959,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   调谐与频段气泡、离开控件隐藏气泡、触屏信号连接、渲染平台探测）。
   口径：**「可选依赖缺失」和「这段代码算错了」必须分开**——前者的正确行为是
   降级（VFO/触屏/令牌不进 UI），后者是 bug；只加一行 debug 就把两者分开了。
+  批次 BU 收**桌面状态面板 / 扫频面板** 12 处（`status_panel.py` 7 +
+  `scanner_panel.py` 5）：`silent=878` / `defects=877`，ratchet 133→131。
+  `status_panel.py`：连接时长换算、连接卡片刷新（原为 `except: pass`，ERROR 级）、
+  `_safe_get` 属性读取、运行时快照读取、GNSS 天线状态、卫星 SNR 排序、时间戳解析。
+  `scanner_panel.py`：`clean_exc` 退化、采样率兜底、调谐失败、读样本失败、
+  活动段 `to_dict` 失败（后两处 debug 带 MHz 频率读数，便于事后对上「哪一步没读回」）。
+  口径：**面板上的 `—` / `unknown` 是结论，不是借口**——`_safe_get` 吞掉的是
+  「后端对象属性怎么取都炸」，`_gnss_antenna_state` 吞掉的是「快照读不出来」；
+  两者对用户都显示占位，但没有日志就分不清「设备没报」和「我们没读到」。
+  扫频侧同理：「未连接 / 读取失败 / 已取消」三类结论一字未改，只补原始异常，
+  避免把「设备没给数据」记成「这个频段干净」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

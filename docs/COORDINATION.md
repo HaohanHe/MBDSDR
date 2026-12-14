@@ -4383,6 +4383,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/parameter-unification.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十二批（BT）后行号重定位） | 2026-12-15 04:09 | 本笔 |
 | `desktop/status_panel.py` | 证据线/248c3a42（K06 批次 BU：六处 except 分支补 logger.debug（连接时长换算/连接卡片刷新/属性读取/运行时快照/天线状态/SNR 排序/时间戳解析），判定与文案不变） | 2026-12-15 04:38 | 本笔 |
 | `desktop/scanner_panel.py` | 证据线/248c3a42（K06 批次 BU：五处 except 分支补 logger.debug（clean_exc 退化/采样率兜底/调谐失败/读样本失败/活动段转 dict），扫频结论与提示不变） | 2026-12-15 04:38 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BU 台账：顶部现状读数改 878/877/131、逐批复核段补 BU 一段（面板占位口径）） | 2026-12-15 04:44 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
