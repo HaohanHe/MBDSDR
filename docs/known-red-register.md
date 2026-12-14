@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `aeda91f5` 之后 + 批次 BW 工作树）**：`silent=854` /
-  `defects=853` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=128`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `9de67e01` 之后 + 批次 BY 工作树）**：`silent=830` /
+  `defects=829` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=124`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BW 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BY 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -987,6 +987,25 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   状态色令牌读取失败、主题色板不可用。
   口径：**「地图没画」与「数据没来」必须能分开**——订阅失败、要素层缺失、
   上报异常三者对用户都是「图上什么都没有」，只有日志能指出断在哪一环。
+  批次 BX 收**设备面板 / 面板注册表** 12 处（`device_panel.py` 9 +
+  `panel_registry.py` 3）：`silent=842` / `defects=841`，ratchet 128→126。
+  设备面板侧：枚举/身份/占用内核导入、性能档采样率兜底、声卡输出枚举、
+  后台枚举任务、同步枚举入口、身份别名计算、`args.index` 转换、
+  占用状态查询、损坏证据文件枚举；注册表侧：可选面板导入/构造失败、
+  星象仪工厂回退。
+  口径：**「枚举不可用」和「一台设备都没插」是两件事**——前者是依赖缺失，
+  后者是现场事实，面板上文案已经分开（`_ENUM_FAILED_COMBO` /
+  `_NO_DEVICE_COMBO`），日志再补一层原始异常，才能区分「谁把枚举打挂了」。
+  代价：`device_panel.py` 顶部插入 logging/logger 两行，行号整体下移，
+  历史失败消息里的 `:365` / `:494` 按新行重定位为 `:371` / `:501`。
+  批次 BY 收**卫星图像面板 / 地点面板** 12 处（`satellite_image_panel.py` 8 +
+  `location_panel.py` 4）：`silent=830` / `defects=829`，ratchet 126→124。
+  图像面板侧：APT 解码器与 `clean_exc` 导入、APT/SSTV 解码线程边界、
+  LRPT 解码器导入、内存解码、出图保存、云图另存（线程与出图 debug 带路径）；
+  地点面板侧：检索数据层/OSM 控件降级、检索异常（带关键字）、provider 构造。
+  口径：**「解码失败」不能只有一句"失败"**——用户看到的是同一句
+  「解码失败（原因见下方状态行）」，但原因可能是解码器没装、文件读不了、
+  PNG 存不下；日志把三者拆开，状态行文案一字未改。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

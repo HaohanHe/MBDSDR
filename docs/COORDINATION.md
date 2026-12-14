@@ -4395,6 +4395,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位 panel_registry.py:39→42（新增 logging 行导致下移，基准 6685cd72 不变）） | 2026-12-15 05:15 | 本笔 |
 | `desktop/satellite_image_panel.py` | 证据线/248c3a42（K06 批次 BY：八处 except 分支补 logger.debug（APT/clean_exc 导入、APT/SSTV 线程、LRPT 导入、内存解码、出图保存、云图另存）） | 2026-12-15 05:20 | 本笔 |
 | `desktop/location_panel.py` | 证据线/248c3a42（K06 批次 BY：四处 except 分支补 logger.debug（检索数据层/OSM 控件降级、检索异常、provider 构造），接管原多机线过期占用） | 2026-12-15 05:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BX/BY 台账：读数改 830/829/124，补两段口径与 device_panel 锚点重定位说明） | 2026-12-15 05:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
