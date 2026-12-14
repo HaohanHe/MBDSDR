@@ -4402,6 +4402,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/osm_map.py` | 证据线/248c3a42（K06 批次 CA：七处 except 分支补 logger.debug（系统代理/请求头超时/暗色写盘/手势 mixin 与信号/图层绘制/注入瓦片源）） | 2026-12-15 05:46 | 本笔 |
 | `desktop/local_agent_bridge.py` | 证据线/248c3a42（K06 批次 CA：七处 except 分支补 logger.debug（工具清单/Hooks 否决/任务登记/调用异常/统计与清单）） | 2026-12-15 05:46 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（批次 CA 台账：读数改 800/799/120，补「没有底图 vs 加载失败」口径一段） | 2026-12-15 05:49 | 本笔 |
+| `desktop/touch_manager.py` | 证据线/248c3a42（K06 批次 CB：五处 except 分支补 logger.debug（Qt5/Qt6 触控类导入、两路设备枚举、Win32 能力查询）） | 2026-12-15 05:53 | 本笔 |
+| `desktop/gain_panel.py` | 证据线/248c3a42（K06 批次 CB：五处 except 分支补 logger.debug（分级模块导入、回读/stage_info/分级信息、总增益累加）） | 2026-12-15 05:53 | 本笔 |
+| `desktop/ntrip_panel.py` | 证据线/248c3a42（K06 批次 CB：六处 except 分支补 logger.debug（连接/下发/停止/字节数/轮询/关闭），不写口令） | 2026-12-15 05:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

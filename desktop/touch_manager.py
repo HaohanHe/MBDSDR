@@ -26,17 +26,23 @@ MBDSDR 桌面端触屏管理器
 
 from __future__ import annotations
 
+import logging
 import sys
 from typing import List, Optional
 
 from PySide6.QtCore import QObject, Signal
+
+logger = logging.getLogger(__name__)
+
 try:
     from PySide6.QtGui import QTouchDevice      # Qt5 路径
-except Exception:  # pragma: no cover - PySide6(Qt6) 无此类
+except Exception as exc:  # pragma: no cover - PySide6(Qt6) 无此类
+    logger.debug("Qt5 QTouchDevice 不可用（Qt6 正常）: %s", exc)
     QTouchDevice = None  # type: ignore
 try:
     from PySide6.QtGui import QPointingDevice   # Qt6 路径
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("Qt6 QPointingDevice 不可用，触屏检测降级: %s", exc)
     QPointingDevice = None  # type: ignore
 
 
@@ -83,14 +89,14 @@ class TouchManager(QObject):
             try:
                 return [d for d in QPointingDevice.devices()
                         if d.deviceType() == QPointingDevice.DeviceType.TouchScreen]
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Qt6 指针设备枚举失败: %s", exc)
         if QTouchDevice is not None:
             try:
                 return [d for d in QTouchDevice.devices()
                         if d.type() == QTouchDevice.DeviceType.TouchScreen]
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Qt5 触控设备枚举失败: %s", exc)
         return []
 
     @staticmethod
@@ -114,7 +120,8 @@ class TouchManager(QObject):
             digitizer = int(user32.GetSystemMetrics(94))
             max_touches = int(user32.GetSystemMetrics(95))
             return bool(digitizer & 0xC0) or max_touches > 0
-        except Exception:
+        except Exception as exc:
+            logger.debug("Win32 数字化仪能力查询失败，按无触屏处理: %s", exc)
             return False
 
     @classmethod
