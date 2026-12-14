@@ -65,7 +65,9 @@ import connect_request_store as _req_store
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，失败消息退回原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -251,6 +253,7 @@ class _ModuleEnumTask(QRunnable):
             from mbdsdr_ai.sdr_backend import enumerate_all_sdr_devices
             devices, err = list(enumerate_all_sdr_devices()), None
         except Exception as exc:  # noqa: BLE001 - 失败必须回传，不静默
+            logger.debug("SDR 设备枚举异常，回传给面板: %s", exc)
             devices, err = None, _clean_exc(exc)
         try:
             self._signals.finished.emit(devices, err, self._token)
