@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `6c9fd5ed` 之后 + 批次 CE 工作树）**：`silent=735` /
-  `defects=734` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=112`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `d448fc03` 之后 + 批次 CF 工作树）**：`silent=719` /
+  `defects=718` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=109`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CE 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CF 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1054,6 +1054,22 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   的三处（应用布局、恢复页签顺序、保存布局）保持 warning 级不动。
   行号影响：文档里没有以该文件为锚的四元组，两道快文档门与
   `verify_claims` 均无需重定位（163|0|0|0）。
+  批次 CF 收**主题 / 搜索源 / VFO / 天气 / 布局仓库** 16 处（`themes.py` 4 +
+  `search_providers.py` 3 + `vfo_panel.py` 3 + `weather_panel.py` 3 +
+  `layout_store.py` 3）：`silent=719` / `defects=718`，ratchet 112→109。
+  主题：微调箭头/对勾位图生成失败、平台字号读取失败（原为空体 `pass`）、
+  palette 与 QSS 比较失败；搜索源：卫星目录与两处书签库读取失败；
+  VFO：内核导入/管理器构造失败、中心频率回调失败；天气：`clean_exc`
+  降级、云图另存与后处理失败；布局仓库：base64 双向转换失败、标准配置目录
+  不可用。
+  口径：**「降级」不等于「随便返回个空就行」**——位图生成失败退回无箭头、
+  书签库读失败按无书签、布局配置目录不可用退回空基路径，这些返回值与控制流
+  一字未动，只把原始异常留到 debug；面板原有的用户可见提示（状态行/空态原因）
+  一条不减。
+  行号影响：`desktop/themes.py` 焦点环那条四元组随本批下移，
+  `docs/2026-11-12-user-decisions.md` 的 `themes.py:571` 已按
+  `git blame -L 577,577` 重定位为 `:577`（基准 `96e5ff2c` 不变），
+  `verify_claims` 复跑 163|0|0|0。
   批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
   `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
   ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
