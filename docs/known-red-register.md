@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `d448fc03` 之后 + 批次 CF 工作树）**：`silent=719` /
-  `defects=718` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `c34cd6af` 之后 + 批次 CG 工作树）**：`silent=711` /
+  `defects=710` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=109`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CF 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CG 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1070,6 +1070,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `docs/2026-11-12-user-decisions.md` 的 `themes.py:571` 已按
   `git blame -L 577,577` 重定位为 `:577`（基准 `96e5ff2c` 不变），
   `verify_claims` 复跑 163|0|0|0。
+  批次 CG 收**ADS-B / 降噪 / 模块 / 调制面板** 8 处（`adsb_panel.py` 2 +
+  `anr_panel.py` 2 + `module_panel.py` 2 + `modulation_panel.py` 2）：
+  `silent=711` / `defects=710`，ratchet 保持 109。
+  ADS-B：解码内核导入降级、解码异常（带样本数与采样率）；降噪：内核导入与
+  实例构造失败；模块：`clean_exc` 降级、SDR 枚举异常（仍回传面板）；
+  调制：内核导入降级、`clean_exc` 降级、采样率读取失败。
+  口径：**「解不出来」和「没信号」必须留下不同证据**——ADS-B 这条以前两者
+  都只是 `return`，现在异常带样本数入 debug，界面空态文案一字未改。
+  行号影响：`desktop/module_panel.py` 整体下移 2 行，
+  `docs/redundancy-register.md` 的 B5 四元组（`:101`、`:776`）已按
+  `git blame -L 768,768` 重定位为 `:768`（基准 `7bea149a` 不变），
+  同格 `_fill_sample_rate_options` 引用校正为 `:761`。
   批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
   `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
   ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
