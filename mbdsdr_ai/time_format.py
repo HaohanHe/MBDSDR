@@ -129,6 +129,8 @@ def _probe_system_tz() -> Tuple[Optional[Any], str]:
 
             return tzwinlocal(), "tzwinlocal"
         except Exception as exc:  # 缺 dateutil / Windows API 不可用
+            # 拿不到带 DST 的本地时区 → 返回原因给上层展示；日志补同一份
+            logger.debug("time_format tzwinlocal 不可用: %s", exc)
             return None, f"tzwinlocal 不可用：{exc}"
     tz = _posix_zone_from_files()
     if tz is not None:
@@ -138,6 +140,8 @@ def _probe_system_tz() -> Tuple[Optional[Any], str]:
 
         return tzlocal(), "tzlocal"
     except Exception as exc:
+        # 最后一路也失败 → 交给上层按固定偏移兜底；日志留原始异常
+        logger.debug("time_format tzlocal 不可用: %s", exc)
         return None, f"tzlocal 不可用：{exc}"
 
 

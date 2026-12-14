@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `a3573634` 之后 + 批次 BI 工作树）**：`silent=1009` /
-  `defects=1008` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=155`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `33619fb4` 之后 + 批次 BJ 工作树）**：`silent=997` /
+  `defects=996` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=154`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BI 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BJ 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 101 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
+  `mbdsdr_ai/` 89 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
   113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
@@ -819,6 +819,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   返回）、`sat_profile` 的取不到参数 ≠ 该星没有参数。
   同笔重定位：`limitations-register.md` L39 四元组随 `tc_uplink` 顶部增行
   46→49（保留基准 `bc9eaabd`）。
+  批次 BJ 收**定位/测向/多普勒/扰动** 12 处：`silent=997` / `defects=996`，
+  ratchet 155→154。`df_position` 2 处（阵列测向、TDOA 定位）、`df_amplitude`
+  1 处（比幅测向）、`interferometry` 2 处（互相关测向、分辨率/可见度）、
+  `fhss_dehop` 2 处（跳频跟踪、解跳解调）、`doppler_compensation` 1 处
+  （读源读数失败按空表）、`orbit_perturbation` 2 处（J2 STM 传播、Laplace
+  初轨）、`time_format` 2 处（`tzwinlocal`/`tzlocal` 不可用）。
+  口径：这批几乎全是「**算不出来 ≠ 值是 0/没有来波**」——`df_position` 与
+  `interferometry` 的抛异常路径与「`azimuth_deg is None` 的成功返回」是两条
+  不同的路，`doppler_compensation` 的空表是「读不到」而不是「没信号」。
+  同笔重定位：`limitations-register.md` L41 两处 schema 行号 406-411→413-418、
+  431-434→438-441（`df_position` 顶部增行所致）。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

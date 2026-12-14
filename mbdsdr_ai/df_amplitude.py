@@ -22,8 +22,11 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["df_amplitude_compare", "register_tool_registry"]
 
@@ -190,6 +193,8 @@ def register_tool_registry(registry) -> None:
                 pattern_table=args.get("pattern_table"),
             )
         except Exception as e:  # noqa: BLE001
+            # 比幅失败 ≠ 偏轴角为 0：正文带原因，日志补同一份
+            logger.debug("df_amplitude 比幅测向失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"比幅测向失败: {clean_exc(e)}")
         ok = res["off_boresight_deg"] is not None

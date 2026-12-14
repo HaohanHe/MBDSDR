@@ -4281,6 +4281,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1009 / defects=1008 / ratchet=155，批次 BI 记账） | 2026-12-15 01:55 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（L39 四元组随 tc_uplink 增行 46→49（保留基准 bc9eaabd）） | 2026-12-15 01:55 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BI 十二处）） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/df_position.py` | 证据线/248c3a42（批次 BJ：阵列测向与 TDOA 两处补 debug，schema 判定不变） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/df_amplitude.py` | 证据线/248c3a42（批次 BJ：比幅测向失败补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/interferometry.py` | 证据线/248c3a42（批次 BJ：互相关测向与分辨率/可见度两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/fhss_dehop.py` | 证据线/248c3a42（批次 BJ：跳频跟踪与解跳解调两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/doppler_compensation.py` | 证据线/248c3a42（批次 BJ：读源读数失败按空表并补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/orbit_perturbation.py` | 证据线/248c3a42（批次 BJ：J2 STM 传播与 Laplace 初轨两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/time_format.py` | 证据线/248c3a42（批次 BJ：tzwinlocal/tzlocal 不可用两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=997 / defects=996 / ratchet=154，批次 BJ 记账） | 2026-12-15 02:06 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L41 两处 schema 行号按现树重定位 406-411→413-418、431-434→438-441） | 2026-12-15 02:06 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BJ 十二处）） | 2026-12-15 02:06 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
