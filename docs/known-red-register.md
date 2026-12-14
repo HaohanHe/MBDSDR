@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `2846e47f` 之后 + 批次 CC 工作树）**：`silent=769` /
-  `defects=768` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `7f6f0d0b` 之后 + 批次 CD 工作树）**：`silent=750` /
+  `defects=749` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=115`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CC 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CD 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1043,6 +1043,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：**「没收到包」与「收到但解不开」必须分开**——APRS 面板空态一律写
   「等待 144.390MHz 数据包」，解调/解析失败只在日志里区分；书签面板的
   「书签加载失败：…」多步修复指引一字未改，日志只补原始异常。
+  批次 CD 收**停靠布局管理器** 19 处（`dock_layout_manager.py` 单文件）：
+  `silent=750` / `defects=749`，ratchet 115 不变（桌面文件不在棘轮基线内）。
+  站点：双击分隔条复位、布局清单读取、内置判定、主窗口停靠状态快照、
+  三栏 splitter 状态与尺寸、页签可见性读取/恢复、停靠与三栏恢复、
+  删除用户布局、回到出厂、浮动 Dock 边距、频谱分隔条复位、
+  分隔条复位过滤器安装、活动布局读取、启动恢复与启动读盘。
+  口径：**布局恢复失败必须"退到上一个可用状态"，不能半套布局**——
+  这些分支的返回值/控制流一字未改，只补 debug；已带 `logger.warning`
+  的三处（应用布局、恢复页签顺序、保存布局）保持 warning 级不动。
+  行号影响：文档里没有以该文件为锚的四元组，两道快文档门与
+  `verify_claims` 均无需重定位（163|0|0|0）。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
