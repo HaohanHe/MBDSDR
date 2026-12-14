@@ -962,7 +962,8 @@ class StatusPanel(QWidget):
             if start:
                 try:
                     uptime_s = max(0.0, datetime.datetime.now().timestamp() - float(start))
-                except Exception:
+                except Exception as exc:
+                    logger.debug("连接时长换算失败，按未上报显示: %s", exc)
                     uptime_s = None
         if uptime_s is None or uptime_s <= 0:
             self.dev_uptime.setText("—")
@@ -1080,8 +1081,8 @@ class StatusPanel(QWidget):
                 if text in self._CONN_PLACEHOLDER_TEXTS or text.startswith("已连接"):
                     self.conn_status.setText("未连接")
                     self.conn_status.setStyleSheet("")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("连接卡片状态刷新失败，保留当前指示器: %s", exc)
 
     def set_sdr_connected(self, connected: bool):
         """连接状态切换：连接时正常显示；断开时把 SDR 相关字段全部 "—" 并整组置灰。"""
@@ -1156,7 +1157,8 @@ class StatusPanel(QWidget):
             return None
         try:
             return getattr(obj, attr, None)
-        except Exception:
+        except Exception as exc:
+            logger.debug("读属性 %s 触发异常，按缺失处理: %s", attr, exc)
             return None
 
     def set_runtime_snapshot_provider(self, provider) -> None:
@@ -1184,7 +1186,8 @@ class StatusPanel(QWidget):
         try:
             snapshot = self._runtime_snapshot()
             sdr = snapshot.get("sdr") or {}
-        except Exception:
+        except Exception as exc:
+            logger.debug("运行时快照读取失败，停顿态按未知处理: %s", exc)
             return
 
         connected = bool(sdr.get("connected"))
@@ -1416,7 +1419,8 @@ class StatusPanel(QWidget):
             snapshot = self._runtime_snapshot()
             gnss = snapshot.get("gnss") or {}
             return str(gnss.get("antenna") or "unknown")
-        except Exception:
+        except Exception as exc:
+            logger.debug("GNSS 天线状态读取失败，按 unknown 处理: %s", exc)
             return "unknown"
 
     def _update_signal_strength(self, signals):
@@ -1434,7 +1438,8 @@ class StatusPanel(QWidget):
                 key=lambda s: float(s.get("snr_db", 0)),
                 reverse=True,
             )[:5]
-        except Exception:
+        except Exception as exc:
+            logger.debug("卫星 SNR 排序失败，质量行显示占位: %s", exc)
             self.gps_signals.setText("—")
             return
         if not ranked:
@@ -1507,7 +1512,8 @@ class StatusPanel(QWidget):
         try:
             dt = datetime.datetime.fromtimestamp(float(ts))
             label.setText(f"更新于 {dt.strftime('%H:%M:%S')}")
-        except Exception:
+        except Exception as exc:
+            logger.debug("时间戳解析失败，显示占位: %s", exc)
             label.setText("—")
 
     @Slot(str, dict)
