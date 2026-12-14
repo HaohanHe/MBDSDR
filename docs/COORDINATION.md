@@ -4351,6 +4351,17 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/lrpt_image.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
 | `mbdsdr_ai/lrpt_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
 | `docs/reference-mechanisms.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十八批（BP）：动作总线/星图/资产/审计面（tripo_assets/ui_actions/sky_actions/sky_hud/sky_layer_tools/time_sync/golden_regression/bounded_read/tool_guard）12 处异常降级补 debug；读数 silent 936→924、ratchet 142→137、内核顶层 18→6；PRD-现状对照 P0-11 行号 37→40/60→63 重定位） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/tripo_assets.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/ui_actions.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/sky_actions.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/sky_hud.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/sky_layer_tools.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/time_sync.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/golden_regression.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/bounded_read.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/tool_guard.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `docs/PRD-现状对照.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

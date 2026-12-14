@@ -467,6 +467,9 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                                                           False)))
                         passes.extend(_pass_to_dict(p) for p in plist)
                     except Exception as e:  # noqa: BLE001 - 单条坏 TLE 不拖垮全部
+                        # degraded 里如实记原因（对调用方可见），debug 留 TLE 头
+                        logger.debug("TLE 过境预测失败，计入 degraded（%s）: %s",
+                                     rec[:2], e)
                         degraded.append({"reason": "tle_predict_failed",
                                          "detail": str(e),
                                          "tle_head": rec[:2]})

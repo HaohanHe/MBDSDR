@@ -22,10 +22,13 @@ MCP 面完全相同（``~/.mbdsdr/audit.jsonl``），不另建第二处账本。
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .audit_health import (
     audit_drop_snapshot,
@@ -238,6 +241,10 @@ class AuditLog:
                                            ledger=self.path)
                 total = int(snapshot.get("dropped") or 0)
             except Exception:  # noqa: BLE001 - 计数失败也不能冒泡
+                # 连「漏记计数」都失败：只能给 -1 表示「不知道」，并留原因
+                # （health 文件不可写时常走到这里，是磁盘/权限问题的第一现场）
+                logger.debug("审计漏记计数失败（ledger=%s），按 -1 未知处理",
+                             self.path)
                 reason, total = "other", -1
             print(f"[tool_guard] 审计账本写入失败（fail-open，累计漏记 "
                   f"{total} 条，最近原因={reason}）: {e}", file=sys.stderr)

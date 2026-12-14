@@ -18,10 +18,13 @@
 """
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 import time
 from typing import Any, Callable, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 #: 单次设备读的默认等待上限（秒）。RTL-SDR 正常一块 8192 样本在毫秒级返回；
 #: 2 秒足够覆盖 USB 抖动，又不会让 CLI/录制在设备卡死时长时间挂住。
@@ -67,6 +70,9 @@ class BoundedReader:
             try:
                 self._done.put((token, True, self._read_fn(arg)))
             except Exception as exc:  # 交给调用线程按原类型处理
+                # 异常原样回传（调用线程重新抛出），debug 只留类型便于归因
+                logger.debug("有界读执行异常（%s），原样回传调用线程: %s",
+                             type(exc).__name__, exc)
                 self._done.put((token, False, exc))
 
     def read(self, arg: Any,

@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `6f064687` 之后 + 批次 BO 工作树）**：`silent=936` /
-  `defects=935` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=142`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `860d7f98` 之后 + 批次 BP 工作树）**：`silent=924` /
+  `defects=923` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=137`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BO 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BP 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 18 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
+  `mbdsdr_ai/` 6 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
   113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
@@ -903,6 +903,19 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `dsp` 退回逐帧 sinc 会慢、`channelizer` 停在少数级会留混叠，三者都不是
   「等价实现」。同笔按 §7.7 重定位 `reference-mechanisms.md` D6 四元组
   `lrpt_pipeline.py:143→146`。
+  批次 BP 收**动作总线 / 星图 / 资产 / 审计面** 12 处：`silent=924` /
+  `defects=923`，ratchet 142→137。`tripo_assets` 3 处（下载/提交/轮询三类异常
+  分别归自己的错误码）、`ui_actions` 2 处（执行与撤销失败都把逆操作放回栈）、
+  `sky_actions` 1 处（天空动作失败回执）、`sky_hud` 1 处（口语文本失败留空串，
+  不编一句假话）、`sky_layer_tools` 1 处（坏 TLE 计入 `degraded`）、
+  `time_sync` 1 处（NTP 不可达如实 `reachable=False`）、`golden_regression` 1 处
+  （golden 断言失败）、`bounded_read` 1 处（异常原样回传调用线程）、
+  `tool_guard` 1 处（连漏记计数都失败时给 `-1` 表示「不知道」）。
+  口径：**「降级结果」要能区分是哪一层降的**——`time_sync` 的
+  `reachable=False` 与「服务器回了个坏包」不是一回事，`tool_guard` 的
+  `total=-1` 是「不知道」而不是「0 条漏记」。
+  同笔重定位：`PRD-现状对照.md` P0-11 的 `ui_actions.py:37→40`、
+  撤销栈 `:60→63`（顶部增日志行所致，原文两处已各差 1 行）。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

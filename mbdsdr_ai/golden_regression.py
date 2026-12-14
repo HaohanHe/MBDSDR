@@ -26,9 +26,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 from typing import Any, Dict, List, Optional, Union
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["golden_assert", "register_tool_registry"]
 
@@ -177,6 +180,8 @@ def register_tool_registry(registry) -> None:
             tolerances = args.get("tolerances") or {}
             res = golden_assert(actual, args.get("golden", ""), tolerances)
         except Exception as e:  # noqa: BLE001
+            # 参数/计算错误照旧回失败信封（golden 永不被工具覆写）
+            logger.debug("golden 断言计算失败: %s", e)
             return ToolResult(success=False,
                               content=f"golden 断言失败: {clean_exc(e)}")
         ok = bool(res["match"])

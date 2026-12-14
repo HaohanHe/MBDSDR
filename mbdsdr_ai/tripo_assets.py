@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import math
 import os
 import re
@@ -42,6 +43,8 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import net_policy
+
+logger = logging.getLogger(__name__)
 
 #: Tripo 官方 API 根地址（大赛教程已核实）。
 BASE_URL = "https://openapi.tripo3d.ai/v3"
@@ -393,6 +396,8 @@ def _download_model(transport: Any, model_url: str, out_path: str,
         except _ResponseError as exc:
             return _failure(ERROR_DOWNLOAD_FAILED, f"下载模型失败：{exc}")
         except Exception as exc:  # noqa: BLE001 - 全部如实分类
+            # 非响应类异常（网络中断/磁盘满）仍归 download_failed，debug 留类型
+            logger.debug("Tripo 模型下载异常（%s）: %s", model_url, exc)
             return _failure(ERROR_DOWNLOAD_FAILED,
                             f"下载模型失败：{type(exc).__name__}: {exc}")
 
@@ -487,6 +492,8 @@ def generate_model(
         return _failure(ERROR_SUBMIT_INVALID_RESPONSE,
                         f"提交响应无法解析：{exc}")
     except Exception as exc:  # noqa: BLE001
+        # 提交阶段的非响应异常（连接/超时）仍归 submit_failed，debug 留模型名
+        logger.debug("Tripo 提交任务异常（model=%s）: %s", model_text, exc)
         return _failure(ERROR_SUBMIT_FAILED,
                         f"提交任务失败：{type(exc).__name__}: {exc}")
     try:
@@ -512,6 +519,8 @@ def generate_model(
             return _failure(ERROR_POLL_INVALID_RESPONSE,
                             f"轮询响应无法解析：{exc}")
         except Exception as exc:  # noqa: BLE001
+            # 轮询异常归 poll_failed，debug 留 task_id 便于对账
+            logger.debug("Tripo 轮询任务异常（task=%s）: %s", task_id, exc)
             return _failure(ERROR_POLL_FAILED,
                             f"轮询任务失败：{type(exc).__name__}: {exc}")
         try:

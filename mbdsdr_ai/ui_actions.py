@@ -25,9 +25,12 @@ MBDSDR - AI 动态 UI 动作总线（模型 → 界面，小范围真做）
 """
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 UI_ACTION_VERBS = (
     "show_panel", "hide_panel", "select_tab", "focus_panel", "set_layout_ratio",
@@ -101,6 +104,9 @@ class UiActionBus:
                     "ok": False, "status": "UNAVAILABLE",
                     "reason": "UI 执行器未挂载"}
             except Exception as e:  # noqa: BLE001 —— 执行失败诚实回执
+                # 回执里已带异常类型与原因（对用户可见），debug 再补动作名
+                logger.debug("界面动作执行失败（%s）: %s",
+                             action.get("action") or action.get("name"), e)
                 res = {"ok": False, "status": "ERROR",
                        "reason": f"{type(e).__name__}: {e}"}
             if res.get("ok") and res.get("inverse") is not None:
@@ -126,6 +132,8 @@ class UiActionBus:
         try:
             res = self.executor(inverse)
         except Exception as e:  # noqa: BLE001
+            # 撤销失败把逆操作放回栈（不假装撤销成功），debug 留原因
+            logger.debug("界面撤销执行失败，逆操作已放回栈: %s", e)
             with self._lock:
                 self._undo_stack.append(inverse)
             return {"ok": False, "status": "ERROR",
