@@ -181,6 +181,8 @@ def register_inspectrum_tools(registry) -> None:
             out["source"] = "inspectrum  / "
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「带宽测量失败: 原因」（success=False），日志补同一份
+            logger.debug("inspectrum_adapter 带宽测量失败: %s", e)
             return ToolResult(False, f"带宽测量失败: {clean_exc(e)}")
 
     def _measure_period(args):
@@ -195,6 +197,8 @@ def register_inspectrum_tools(registry) -> None:
             out["source"] = "inspectrum  垂直游标测周期"
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「周期测量失败: 原因」（success=False），日志补同一份
+            logger.debug("inspectrum_adapter 周期测量失败: %s", e)
             return ToolResult(False, f"周期测量失败: {e}")
 
     def _measure_duty(args):
@@ -207,6 +211,8 @@ def register_inspectrum_tools(registry) -> None:
             out["source"] = "inspectrum util.h range_t.length()"
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「占空比测量失败: 原因」（success=False），日志补同一份
+            logger.debug("inspectrum_adapter 占空比测量失败: %s", e)
             return ToolResult(False, f"占空比测量失败: {e}")
 
     registry.register(

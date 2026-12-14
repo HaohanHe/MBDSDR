@@ -4229,6 +4229,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/new_spacetime_timeline.py` | 证据线/248c3a42（K06 第五十四批（BB）：空间天气/帧布局/时空时间轴静默吞噬补 debug） | 2026-12-15 00:47 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十四批（BB）：空间天气/帧布局/时空时间轴静默吞噬补 debug） | 2026-12-15 00:47 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（§7.7：批次 BB 插入 import 导致 new_spacetime_timeline.py 行号漂移，四元组按现树重定位） | 2026-12-15 00:49 | 本笔 |
+| `mbdsdr_ai/cubicsdr_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/gqrx_receiver.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/hdsdr_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/inspectrum_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
