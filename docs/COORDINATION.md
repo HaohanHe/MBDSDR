@@ -4234,6 +4234,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/hdsdr_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
 | `mbdsdr_ai/inspectrum_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/fengyun_sat.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/lrpt_vcdu.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/ardop_adapter.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/js8call_adapter.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `743ae0ca` 之后 + 批次 BC 工作树）**：`silent=1081` /
-  `defects=1080` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `92e01c42` 之后 + 批次 BD 工作树）**：`silent=1069` /
+  `defects=1068` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=166`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BC 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BD 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
   `mbdsdr_ai/` 253 处全部是 WARN 级「降级有返回值」。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
@@ -749,6 +749,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `gqrx_receiver.py` 3 处（AGC、IQ 校正、接收机创建）、`hdsdr_adapter.py` 3 处
   （RF 增益计算、带宽预设、增益表）、`inspectrum_adapter.py` 3 处（带宽/周期/
   占空比测量）。口径同 AY/AZ：错误正文已随 `ToolResult(False, …)` 返回，日志补 `debug`。
+  批次 BD 收**气象卫星下行链** 12 处：`silent=1069` / `defects=1068`，ratchet 保持 166。
+  `fengyun_sat.py` 3 处（FY-4 IQ 解调、PNG 落盘、工具侧读 IQ 失败）、
+  `lrpt_vcdu.py` 3 处（段重组、熵解码、PNG 落盘）、`ardop_adapter.py` 3 处
+  （星座图、帧构造、状态机）、`js8call_adapter.py` 3 处（子模式、编码、解码）。
+  口径：这些失败**都带 `stage` 或「…失败: 原因」正文**（面板/模型可见），
+  日志只补 `debug`；FY-4/Meteor 的 `stage` 是排障关键（demod / frame_sync /
+  reassemble / entropy_decode / save_png），静默会让「段不全」看起来像「没信号」。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

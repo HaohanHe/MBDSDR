@@ -22,12 +22,15 @@
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from .lrpt_huffman import LrptJpegError, locate_scan_start
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "VcduPacket",
@@ -429,6 +432,8 @@ def meteor_segments_to_image(segments: List[bytes], out_png: str, *,
     try:
         scan = reassemble_meteor_scan(segments)
     except Exception as e:  # noqa: BLE001
+        # 结论已带 stage=reassemble 与 error 正文，日志补同一份
+        logger.debug("lrpt_vcdu 图像段重组失败: %s", e)
         return {"success": False, "stage": "reassemble",
                 "error": f"{type(e).__name__}: {e}"}
     if not getattr(scan, "complete", False):
@@ -447,6 +452,8 @@ def meteor_segments_to_image(segments: List[bytes], out_png: str, *,
             (getattr(scan, "quant_tables", None) or None)
         img = decode_meteor_scan(scan, tables)
     except Exception as e:  # noqa: BLE001
+        # 结论已带 stage=entropy_decode 与 error 正文，日志补同一份
+        logger.debug("lrpt_vcdu 熵解码失败: %s", e)
         return {"success": False, "stage": "entropy_decode",
                 "error": f"{type(e).__name__}: {e}",
                 "width": int(getattr(scan, "width", 0) or 0),
@@ -462,6 +469,8 @@ def meteor_segments_to_image(segments: List[bytes], out_png: str, *,
         from PIL import Image
         Image.fromarray(np.asarray(arr)).save(out_png)
     except Exception as e:  # noqa: BLE001
+        # 结论已带 stage=save_png 与 error 正文，日志补同一份
+        logger.debug("lrpt_vcdu 图像落盘失败 %s: %s", out_png, e)
         return {"success": False, "stage": "save_png",
                 "error": f"{type(e).__name__}: {e}"}
     return {
