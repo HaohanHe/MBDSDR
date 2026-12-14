@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `19a7e155` 之后 + 批次 CH 工作树）**：`silent=703` /
-  `defects=702` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=105`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `02a66b31` 之后 + 批次 CI 工作树）**：`silent=656` /
+  `defects=655` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=103`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CH 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CI 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1099,6 +1099,24 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `class RecordingLibraryDialog` `:96→:99`（基准 `792186c6` 不变）；
   K20 的再检绑定文件集合含 `sat_track_panel.py`，已重跑四个绑定测试文件
   （`27 passed`）并把绑定提交更新为 `58a060b4`（见 K20 节）。
+  批次 CI 收**启动入口与星图视图前半** 34 处（`main.py` 3 + `rf_sky_view.py` 31）：
+  `silent=656` / `defects=655`，ratchet 105→103。
+  main.py 沿用本文件既有的启动日志通道 `_append_startup_log`（不引入第二套
+  日志设施）：延后导入失败、导入探针异常、splash 收尾失败（原为 `pass`）。
+  rf_sky_view：模块级触屏助手；星等门统计字段/星表 meta/DSO 轴比与名称字段；
+  卫星 TLE 与状态解算、轨迹采样、选中星 TLE、跟踪内核、调谐计算；时间倍率与
+  儒略日/模拟秒的引擎回退；站址可信度与运行时快照；赤道网格环、行星位置与
+  坐标换算、恒星视觉模型（标量 + 向量两版）；全天星表/深空目录不可用；
+  星座系统名、星系朝向基点、链路目录/候选、上下文时间格式化。
+  口径：**回退分支可以「按默认继续」，但必须留下为什么回退**——所有返回值、
+  控制流、界面提示条文案一字未改，只加 `_log.debug`。
+  行号影响：`main.py` +4、`rf_sky_view.py` 向前累计下移，11 条四元组按
+  `git blame -L <新行>,<新行>` 重定位（基准提交全部不变，明细见提交
+  `02a66b31`）：packaging `main.py:639→643`、prototype-gap `:847→849`、
+  user-decisions `:8047→8084`、COORDINATION `:5746→5774`/`:6861→6896`/
+  `:1456→1462`、limitations-register `:3006→3023` 与 `main.py:790→794`、
+  performance-baseline `main.py:990→994`、reference-mechanisms `:11467→11506`、
+  sky_ar_pointing_plan `:2304→2313`。
   批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
   `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
   ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
