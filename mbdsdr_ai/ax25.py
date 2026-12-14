@@ -871,7 +871,9 @@ class APRSPacket:
 
         try:
             info = frame.info.decode('latin-1', errors='replace')
-        except Exception:
+        except Exception as exc:
+            # 信息字段不是可解字节串 → 判为不是 APRS 报文（返回 None），日志留痕
+            logger.debug("ax25 APRS 信息字段解码失败（按非 APRS 处理）: %s", exc)
             return None
 
         if not info:
@@ -1167,6 +1169,8 @@ def parse_ax25_from_audio(audio_path: str) -> List[AX25Frame]:
         modem = AFSKModem(sample_rate=sample_rate)
         return modem.demodulate(audio)
     except Exception as e:
+        # 解不出比特 → 空表（不是「没有报文」的证据）；日志留原始异常
+        logger.debug("ax25 AFSK 音频解调失败（按无数据返回）: %s", e)
         return []
 
 

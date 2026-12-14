@@ -12,8 +12,11 @@ FT4: 7.5秒周期，4FSK（4 音，20.83 Hz 音隔，~90 Hz 带宽），~3W
 
 import subprocess
 import json
+import logging
 import os
 from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 
 # ========================================================================
@@ -213,10 +216,13 @@ def get_dvbs_params() -> Dict:
 # 入口，提供统一函数，避免 demod 沦为旁路模块；demod.py 保持不动、不删除。
 try:  # 包内相对导入优先，兼容直接脚本运行
     from .demod import QPSKDemodulator, ViterbiDecoder
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    # 包内相对导入失败 → 试扁平导入；两路都失败才置 None（能力缺失，后续按不可用处理）
+    logger.debug("digital_modes 包内导入 demod 失败，改试扁平导入: %s", exc)
     try:
         from mbdsdr_ai.demod import QPSKDemodulator, ViterbiDecoder
-    except Exception:
+    except Exception as exc2:
+        logger.debug("digital_modes 扁平导入 demod 也失败（置 None）: %s", exc2)
         QPSKDemodulator = None
         ViterbiDecoder = None
 

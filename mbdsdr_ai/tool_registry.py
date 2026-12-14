@@ -16,6 +16,7 @@ MBDSDR AI 内核 - 工具注册表
 
 import fnmatch
 import json
+import logging
 from datetime import datetime, timezone
 from functools import lru_cache
 import math
@@ -46,6 +47,8 @@ from .hooks import HookManager
 from .tool_guard import (TRIGGER_MODEL, TRIGGER_USER, attach_audit_log,
                          emit_pre_tool_use, emit_tool_result,
                          normalize_trigger)
+
+logger = logging.getLogger(__name__)
 
 
 def hex_bytes(args: Dict[str, Any], key: str):
@@ -1121,7 +1124,9 @@ class ToolRegistry:
                     if _txt[:1] in "{[":
                         try:
                             _parsed = json.loads(_txt)
-                        except Exception:
+                        except Exception as exc:
+                            # 文本像 JSON 但解析失败 → data 保持为空（不造假结构化结果）
+                            logger.debug("tool_registry content 形似 JSON 但解析失败: %s", exc)
                             _parsed = None
                         if isinstance(_parsed, (dict, list)):
                             result.data = _parsed
@@ -2154,6 +2159,8 @@ class ToolRegistry:
                     float(args.get("scan_angle_deg", SA.LRPT_SCAN_ANGLE_DEG)),
                 )
             except Exception as e:  # noqa: BLE001
+                # 投影失败：正文已带原因与排查提示，日志补同一份
+                logger.debug("tool_registry 像素投影计算失败: %s", clean_exc(e))
                 return ToolResult(
                     success=False,
                     content=f"投影计算失败: {type(e).__name__}: {e}。请检查卫星位置/速度是否有效。",
@@ -2287,7 +2294,9 @@ class ToolRegistry:
         import json as _json
         try:
             from mbdsdr_ai import gpredict_adapter as GAD
-        except Exception:
+        except Exception as exc:
+            # 拉不到 gpredict 适配器 → 本检查项直接不产出（GAD=None 走下方 return）
+            logger.debug("tool_registry gpredict_adapter 导入失败（跳过该检查）: %s", exc)
             GAD = None
         if GAD is None:
             return

@@ -256,13 +256,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `65eeb249` 之后 + 批次 BK 工作树）**：`silent=984` /
-  `defects=983` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=147`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `27cde4c0` 之后 + 批次 BL 工作树）**：`silent=972` /
+  `defects=971` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=146`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BK 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BL 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；内核
-  `mbdsdr_ai/` 76 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
+  `mbdsdr_ai/` 64 处全部是 WARN 级「降级有返回值」；另有 `scripts/repro/`
   113 处属**一次性复现脚本**（见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
@@ -849,6 +849,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   **一处自伤当场复原**：按行号批量替换时 `tests/test_astronomy.py:296` 被
   `astronomy.py:296` 的子串匹配误改，读回后已逐行核对并复原——这也是为什么
   行号改写必须「读回逐行核对」，不能只信脚本跑成功。
+  批次 BL 收**工具注册 / 协议栈 / 链路校验** 12 处：`silent=972` / `defects=971`，
+  ratchet 147→146。`ax25` 2 处（APRS 信息字段解码失败按非 APRS、AFSK 音频
+  解调失败按无数据）、`digital_modes` 2 处（`demod` 的包内/扁平两路导入，
+  两路都失败才置 None）、`protocol_stack` 3 处（协议解码失败带 `error` 字段、
+  列出协议、工具侧协议解码）、`tool_registry` 3 处（形似 JSON 解析失败不造假
+  结构化结果、像素投影失败、`gpredict_adapter` 导入失败跳过该检查）、
+  `verify_chain` 2 处（验证链整体失败、单项锚点失败照常进 `items`）。
+  口径：**空表 / None / 少一项，都必须能查到是哪一种**——`ax25` 的空表不是
+  「没有报文」的证据，`tool_registry` 的 `data` 为空不是「没有结构化结果」，
+  `verify_chain` 的单项 `ok=False` 要能指出是哪个任务哪条异常。
+  本轮无活文档行号需要改：引用集中在 `error-code-visibility.md`、
+  `COORDINATION.md`、`axioms-first-run.md` 三份历史记录，按既有口径保持原样。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值

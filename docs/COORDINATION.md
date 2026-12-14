@@ -4307,6 +4307,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/PRD-现状对照.md` | 证据线/248c3a42（P0-03 行号 new_spacetime 121→123（含锚点；接管 2026-12-05 起超时的旧 claim 多机线/42）） | 2026-12-15 02:14 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BK 十三处）） | 2026-12-15 02:14 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（BK 段落措辞按 R1 改写（自伤记录去掉完成态关键词，check_red_lifecycle 回到 FAIL 0）） | 2026-12-15 02:16 | 本笔 |
+| `mbdsdr_ai/ax25.py` | 证据线/248c3a42（批次 BL：APRS 信息字段解码与 AFSK 解调失败两处补 debug，空表语义不变） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/digital_modes.py` | 证据线/248c3a42（批次 BL：demod 两路导入失败两处补 debug，仍置 None） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/protocol_stack.py` | 证据线/248c3a42（批次 BL：协议解码/列出/工具侧三处补 debug） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/tool_registry.py` | 证据线/248c3a42（批次 BL：JSON 提升/像素投影/gpredict 导入三处补 debug（接管 2026-12-05 起超时的旧 claim 多机线/42）） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/verify_chain.py` | 证据线/248c3a42（批次 BL：验证链整体与单项锚点失败两处补 debug，items 结构不变） | 2026-12-15 02:29 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=972 / defects=971 / ratchet=146，批次 BL 记账） | 2026-12-15 02:29 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BL 十二处）） | 2026-12-15 02:29 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
