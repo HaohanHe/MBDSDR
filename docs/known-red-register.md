@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `11d53f34` 之后 + 批次 BU 工作树）**：`silent=878` /
-  `defects=877` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=131`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `aeda91f5` 之后 + 批次 BW 工作树）**：`silent=854` /
+  `defects=853` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=128`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–BU 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–BW 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -970,6 +970,23 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   两者对用户都显示占位，但没有日志就分不清「设备没报」和「我们没读到」。
   扫频侧同理：「未连接 / 读取失败 / 已取消」三类结论一字未改，只补原始异常，
   避免把「设备没给数据」记成「这个频段干净」。
+  批次 BV 收**触屏助手 / 能力矩阵** 12 处（`touch_helpers.py` 6 +
+  `capability_drawer.py` 6）：`silent=866` / `defects=865`，ratchet 131→130。
+  `touch_helpers.py`：QtGui 触屏事件类/手势类导入、`WA_AcceptTouchEvents`、
+  触控最小尺寸、`grabGesture`、滚动区触屏标记；`capability_drawer.py`：
+  `list_tools`、Hooks `EventType` 枚举、Hooks 统计、编排器统计、本地桥
+  `live_state`、任务/事件明细。
+  口径：**触屏能力缺失是降级，不是失败**——鼠标模式旁路本来就零开销，
+  但没有日志就分不清「用户设备不支持」和「我们的手势注册炸了」；
+  能力矩阵同理，卡片上的「统计不可用 / 已装载 / 暂无」必须能追到原始异常。
+  批次 BW 收**地面站地图 / 通知条** 12 处（`sat_ground_map.py` 9 +
+  `notification_bar.py` 3）：`silent=854` / `defects=853`，ratchet 130→128。
+  地图侧：时空要素层初始化、时间广播订阅、位置中枢订阅、总线退订、
+  要素层关闭、位置上报入图（debug 带来源名）、星下点覆盖圈发布、
+  台址数据模块缺失、地图缩放读取；通知条侧：错误码查层失败、
+  状态色令牌读取失败、主题色板不可用。
+  口径：**「地图没画」与「数据没来」必须能分开**——订阅失败、要素层缺失、
+  上报异常三者对用户都是「图上什么都没有」，只有日志能指出断在哪一环。
   批次 AQ 收「发布检查与哨兵公共层」9 处：`silent=1241` / `defects=1240`。
   `scripts/release_check.py` 2 处（任一步骤抛异常一律记 FAIL、渲染点闸门
   导入失败也算「没查」）、`scripts/release_manifest.py` 2 处（marker 求值
