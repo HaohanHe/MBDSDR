@@ -5454,7 +5454,11 @@ def _get_gps(mgr):
         }
     if not data.get("fix"):
         if data.get("connected"):
-            return "GPS 定位: 搜索中（已连接，等待定位）"
+            # 已连接却在等定位：天线开路/短路是「等不到」的常见真因，必须一起说，
+            # 否则模型只会建议「再等等」，用户不会去查馈线。
+            note = _antenna_note(data.get("antenna"))
+            text = "GPS 定位: 搜索中（已连接，等待定位）"
+            return f"{text}　{note}" if note else text
         # 「未连接」有两种：真没插，与口开着却没数据（波特率/接线/不是 GNSS）。
         # 快照里带着原因就照说——只说「未检测到串口」会让模型去建议换线。
         reason = str(data.get("port_error") or "").strip()

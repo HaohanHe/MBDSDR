@@ -4631,6 +4631,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 证据线/248c3a42（L52 四元组坐标随 sdr_tools 插入重定位到 HEAD 现行行号） | 2026-12-16 02:23 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（头显 SDR 摘要：stopped_reason 非空时写「重连已停（原因）」，不再报第 N 次/N s 后） | 2026-12-16 02:29 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（新增 statusSummarySaysStoppedInsteadOfStillRetrying（含 HUD 行与空白原因反例）） | 2026-12-16 02:29 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_get_gps 已连接等定位时把 antenna open/short 一起交给模型） | 2026-12-16 02:35 | 本笔 |
+| `tests/test_sdr_get_gps_runtime.py` | 证据线/248c3a42（新增天线故障随「搜索中」一起报的用例（含 ok 不占位）） | 2026-12-16 02:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -43,6 +43,20 @@ def test_connected_but_no_fix_is_honest(monkeypatch):
     assert "搜索中" in _get_gps(None)
 
 
+def test_connected_waiting_fix_surfaces_antenna_fault(monkeypatch):
+    """已连接却在等定位时，天线开路是真因，不能只让模型说「再等等」。"""
+    _use(monkeypatch, {"connected": True, "fix": False, "antenna": "open"})
+    out = _get_gps(None)
+    assert "搜索中" in out
+    assert "天线开路" in out
+    assert "馈线" in out
+    _use(monkeypatch, {"connected": True, "fix": False, "antenna": "short"})
+    assert "天线短路" in _get_gps(None)
+    # 天线正常/未知时不占位（不制造噪声）。
+    _use(monkeypatch, {"connected": True, "fix": False, "antenna": "ok"})
+    assert "天线" not in _get_gps(None)
+
+
 def test_not_connected_says_so(monkeypatch):
     _use(monkeypatch, {"connected": False, "fix": False})
     assert "未连接" in _get_gps(None)
