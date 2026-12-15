@@ -4537,7 +4537,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                        "或联网获取后再试）")
             else:
                 why = ("观测地点未设置，无法计算跟踪频点"
-                       "（设置 → 卫星与多普勒 → 观测地点纬度/经度）")
+                       "（设置 → 天文观测 → 观测地点纬度/经度）")
             self._track_notice = f"无法跟踪：{why}"
             self._track_notice_until = time.time() + 4.0
             self.update()
@@ -7417,7 +7417,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         if self._ground_station() is not None:
             return True
         self._camera_notice = (
-            "未设置观测地点：无法计算方位（设置 → 卫星与多普勒 → 观测地点纬度/经度）")
+            "未设置观测地点：无法计算方位（设置 → 天文观测 → 观测地点纬度/经度）")
         self._camera_notice_until = time.time() + 6.0
         self.update()
         return False

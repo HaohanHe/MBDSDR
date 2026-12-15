@@ -4566,6 +4566,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tools/hw_selfcheck/test_selfcheck.py` | 证据线/248c3a42（补 --timeout 接线用例（run_cmd 认值 + main 装值，含反证）） | 2026-12-15 22:12 | 本笔 |
 | `tools/hw_selfcheck/README.md` | 证据线/248c3a42（--timeout 说明按实际语义改写为「覆盖每次子进程超时」） | 2026-12-15 22:12 | 本笔 |
 | `tests/test_agent_guidance_policy.py` | 证据线/248c3a42（新增「提示词本体不带观测数字」判据与喂毒反证） | 2026-12-15 22:17 | 本笔 |
+| `scripts/check_help_paths.py` | 证据线/248c3a42（把 rf_sky_view 移出延迟表，恢复闸门扫描（分组名按 PANEL_SECTIONS 核）） | 2026-12-15 22:34 | 本笔 |
+| `tests/test_real_software_wiring.py` | 证据线/248c3a42（用例 docstring 跟随设置页分组口径（天文观测），断言不动） | 2026-12-15 22:34 | 本笔 |
+| `docs/pending-patches/2026-11-11-mainwindow-copy-A6-A7-A10.md` | 证据线/248c3a42（A6 建议的分组名按设置页 PANEL_SECTIONS 口径（天文观测），并补复核说明） | 2026-12-15 22:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

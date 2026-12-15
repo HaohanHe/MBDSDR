@@ -364,8 +364,6 @@ _SCAN_DEFERRED = {
     "desktop/main_window.py":
         "归 G1 采样率线（本任务禁改），文案修正已登记 "
         "docs/pending-patches/2026-11-11-mainwindow-copy-A6-A7-A10.md",
-    "desktop/rf_sky_view.py":
-        "归 A03 第一批线，claim 未释放",
 }
 
 #: 段尾切分：箭头段里常混着散文（「点「选择目录…」」），只取紧贴箭头的那个词。

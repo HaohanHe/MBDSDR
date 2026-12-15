@@ -219,8 +219,11 @@ def test_sky_search_needs_station_notice(qapp):
     """无观测地点时点搜索结果要提示，不静默 return。
 
     随 ``eb8515dc`` 同步：B3 把泛称「地面站」改成了设置页真实项名
-    「设置 → 卫星与多普勒 → 观测地点纬度/经度」（rf_sky_view.py:5102），
+    「设置 → 天文观测 → 观测地点纬度/经度」（`desktop/rf_sky_view.py`），
     断言跟着产品文案走，不再钉旧口号。
+    2026-12-15 复核：分组名原写作「卫星与多普勒」——那是 **schema 的数据归属
+    标签**，设置页实际分组是「天文观测」（`desktop/settings_panel.py:166`）；
+    文案已按 UI 口径改，`scripts/check_help_paths.py` 也把该文件纳回闸门。
     """
     from rf_sky_view import RFSkyView
 
