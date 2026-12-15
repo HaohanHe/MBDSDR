@@ -4471,6 +4471,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_sdr_toolchain_helper.py` | 证据线/248c3a42（K06 批次 CQ：连接首设备抛出异常区分 skip 与红前补 debug 日志） | 2026-12-15 19:20 | 本笔 |
 | `tests/test_record_replay_config.py` | 证据线/248c3a42（K06 批次 CQ：回放定时器线程已销毁停止失败补 debug 日志） | 2026-12-15 19:20 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CQ 台账留痕：现状读数 555/554/82 与逐批复核段） | 2026-12-15 19:23 | 本笔 |
+| `tests/test_panel_registry_factory.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_orphan_connection.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_settings_schema.py` | 证据线/248c3a42（K06 批次 CR：用例收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_sample_rate_single_source.py` | 证据线/248c3a42（K06 批次 CR：git show 取源码失败退回磁盘补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_record_center_freq_changes.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_mcp_server.py` | 证据线/248c3a42（K06 批次 CR：用例收尾关闭控制器补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_link_state_visibility.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾停重连与拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_layout_store_corruption_recovery.py` | 证据线/248c3a42（K06 批次 CR：预设文件不可读按空预设返回补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_notification_bar.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

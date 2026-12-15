@@ -17,6 +17,7 @@
   6. 改值立即生效：主题/触屏/频谱/星象仪/观测站都调用 host 既有入口。
 """
 import json
+import logging
 import os
 import sys
 
@@ -27,6 +28,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 from PySide6.QtWidgets import QApplication, QLabel, QSpinBox  # noqa: E402
 
@@ -1813,8 +1816,8 @@ def test_startup_restores_immediate_items_without_perf_override(
     finally:
         try:
             w._disconnect()
-        except Exception:  # noqa: BLE001 - 收尾失败不掩盖主断言
-            pass
+        except Exception as exc:  # noqa: BLE001 - 收尾失败不掩盖主断言
+            _log.debug("用例收尾拆连接失败（不影响主断言）: %s", exc)
         w.close()
 
 

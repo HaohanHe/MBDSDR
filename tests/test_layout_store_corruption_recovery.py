@@ -23,11 +23,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
+
+_log = logging.getLogger(__name__)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
@@ -171,7 +174,8 @@ class _LegacyLayoutStore:
             if not isinstance(obj, dict) or not isinstance(obj.get("presets"), dict):
                 return empty
             return obj
-        except Exception:  # noqa: BLE001 - 旧实现就是静默吞掉
+        except Exception as exc:  # noqa: BLE001 - 旧实现就是静默吞掉
+            _log.debug("预设文件不可读或结构不对，按空预设返回: %s", exc)
             return empty
 
     def _save(self, obj) -> bool:
