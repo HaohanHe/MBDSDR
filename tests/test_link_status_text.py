@@ -55,6 +55,15 @@ class TestSdrLine:
     def test_stalled_is_said_not_hidden(self):
         line = sdr_status_line({"connected": True, "stalled": True})
         assert "已停流" in line
+        assert not line.rstrip().endswith("：")  # 没原因就不补冒号
+
+    def test_stalled_carries_read_reason(self):
+        """停流原因是可诊断信息，一句话版不能只写「已停流」。"""
+        line = sdr_status_line({
+            "connected": True, "stalled": True,
+            "last_read_reason": "读超时（5 s 没有新样本）",
+        })
+        assert "已停流（连着但没数据）：读超时（5 s 没有新样本）" in line
 
     def test_disconnected_keeps_reason(self):
         line = sdr_status_line({

@@ -147,7 +147,12 @@ def sdr_status_line(sdr: Optional[Dict[str, Any]],
         parts.append(f"设备 {device}")
     if connected is True:
         if sdr.get("stalled") is True:
-            parts.append("已停流（连着但没数据）")
+            # 「已停流」不是诊断：同一段快照里就有 last_read_reason（前端没数据/
+            # 后端读超时…）。桌面状态面板与头显摘要都已写出，手机非紧凑行也带
+            # reason，一句话版不能吞掉——空原因时不补冒号。
+            read_reason = str(sdr.get("last_read_reason") or "").strip()
+            parts.append("已停流（连着但没数据）"
+                         + (f"：{read_reason}" if read_reason else ""))
         age = _age_segment(sdr.get("data_age_s"), "距上次数据")
         if age:
             parts.append(age)
