@@ -378,7 +378,6 @@ def _audit_sigmf_meta(tmpdir) -> str:
 # 需要专门替身参数（真实样本 / 合法文本），否则只能得到"缺样本"而非真跑
 _SPECIAL_ARGS = {
     "ft8_encode": lambda tmp: {"text": "CQ BI1AAA OM74"},
-    "ft8_unpack_message": lambda tmp: {"bits": []},  # 由 ft8_encode 产物回填
     "baudot_encode": lambda tmp: {"text": "HELLO"},
     "baudot_decode": lambda tmp: {"words": []},  # 由 baudot_encode 产物回填
     "bell103_modulate_text": lambda tmp: {"text": "HELLO"},
