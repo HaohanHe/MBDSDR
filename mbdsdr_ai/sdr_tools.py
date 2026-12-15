@@ -6411,8 +6411,21 @@ def _analyze_recording(args):
     if len(samples) == 0:
         return "错误: 文件中没有样本数据"
 
-    sample_rate = metadata.get("sample_rate_hz", 2400000.0)
-    center_freq = metadata.get("center_hz", 0.0)
+    # 采样率/中心频率：sidecar 的键名有两套史（录制线程写 center_freq +
+    # sample_rate，另有 center_hz/sample_rate_hz 兼容键）。只认其中一套会让
+    # 一份真实录制静默变成「2.4MHz / 0Hz」，报告里还看不出是默认值。
+    # 采样率/中心频率：sidecar 的键名有两套史（录制线程写 center_freq +
+    # sample_rate，另有 center_hz/sample_rate_hz 兼容键）。只认其中一套会让
+    # 一份真实录制静默变成「2.4MHz / 0Hz」，报告里还看不出是默认值。
+    rate_hz = _sidecar_number(metadata, ("sample_rate", "sample_rate_hz"))
+    center_hz = _sidecar_number(metadata, ("center_freq", "center_hz", "frequency_hz"))
+    sample_rate = rate_hz or 2400000.0
+    center_freq = center_hz or 0.0
+    defaults_used = []
+    if rate_hz is None:
+        defaults_used.append(f"采样率 {sample_rate/1e6:.2f} MHz")
+    if center_hz is None:
+        defaults_used.append("中心频率 0 Hz")
 
     # IQ 前端校正
     if correct_iq:
@@ -6435,6 +6448,16 @@ def _analyze_recording(args):
     result += f"格式: {ext}\n"
     if metadata.get("_read_error"):
         result += f"警告: {metadata['_read_error']}；以下采样率/中心频率为默认值，不代表真实录制参数。\n"
+    elif defaults_used:
+        # 没 sidecar（外部工具录的/本仓 sidecar 写失败）或 sidecar 里没这两个键：
+        # 报告必须自己说明"这几个数是默认值"，否则用户会把 2.4MHz/0Hz 当成真参数。
+        if not os.path.exists(sidecar_path):
+            result += (f"警告: 未找到 sidecar 元数据（{sidecar_path}），"
+                       f"{'、'.join(defaults_used)} 按默认值；不代表真实录制参数。"
+                       "回放/解码请显式给 sample_rate_hz 与 center_freq_hz。\n")
+        else:
+            result += (f"警告: sidecar 未记录 {'、'.join(defaults_used)}，按默认值；"
+                       "不代表真实录制参数。\n")
     result += f"样本数: {len(samples)}\n"
     result += f"采样率: {_fmt_sample_rate(sample_rate)}\n"
     if center_freq > 0:
