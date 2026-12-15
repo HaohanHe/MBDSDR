@@ -728,7 +728,7 @@ git grep -n "frequency_manager_v2"    # 生产侧 0 命中；仅 docs 与测试
 | R5 桌面录制/回放旁路 | C3 | 行号按当前树校正为 `:6405/:6468/:8105` |
 | R6 频率格式化 4 套 | A4 | **冲突**：本表证据为 5 份；裁定见 6.3 |
 | R7 dBFS/dBµV 两套 | **A11（新增）** | 新登 |
-| R8 错误码文案 3 套 | A6（改判）+ **A7/A8（新增）** | 拆分，见 6.3；实现位置已按 HEAD 更正：`90f5eccc` — `desktop/status_panel.py:233` — `DECODE_ERROR_LABELS`（基准 `90f5eccc`）（短标签）、`desktop/troubleshooting.py:249 CODE_NEXT_STEPS`（逐码"下一步"）、`mbdsdr_ai/error_catalog.py:704 ERRORS`（码表/标题/详情/remedy 语义源） |
+| R8 错误码文案 3 套 | A6（改判）+ **A7/A8（新增）** | 拆分，见 6.3；实现位置已按 HEAD 更正：`90f5eccc` — `desktop/status_panel.py:237` — `DECODE_ERROR_LABELS`（基准 `90f5eccc`）（短标签）、`desktop/troubleshooting.py:249 CODE_NEXT_STEPS`（逐码"下一步"）、`mbdsdr_ai/error_catalog.py:704 ERRORS`（码表/标题/详情/remedy 语义源） |
 | R9 错误码常量 3 套 | **A9（新增）** | 新登 |
 | R10 `~/.mbdsdr` 路径 | **B10（新增）** | 新登 |
 | R11 移动端工具目录快照 | **B11（新增）** | 新登 |
