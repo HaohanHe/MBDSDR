@@ -4637,6 +4637,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_status_panel_gnss_antenna.py` | 证据线/248c3a42（新增等待定位×天线开/短告警与 ok 不占位用例；坐标用例改用 unknown 隔离） | 2026-12-16 02:42 | 本笔 |
 | `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（一句话版「已停流」后补 last_read_reason（空原因不补冒号）） | 2026-12-16 02:47 | 本笔 |
 | `tests/test_link_status_text.py` | 证据线/248c3a42（新增停流原因透传用例与无原因不补冒号断言） | 2026-12-16 02:47 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 增加链路健康行（link_state/error_category/last_data_age_s），stale 不再报成正常） | 2026-12-16 02:53 | 本笔 |
+| `tests/test_sdr_status_link_health.py` | 证据线/248c3a42（钉住链路健康行：stale/年龄/时钟回拨/未知态/仅错误类） | 2026-12-16 02:53 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号对齐实际字面量（6047/6132→6954/7039）） | 2026-12-16 02:53 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 四元组坐标 5125→5164（随链路健康插入）） | 2026-12-16 02:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

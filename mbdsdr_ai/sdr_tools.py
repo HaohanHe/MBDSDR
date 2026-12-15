@@ -3620,6 +3620,40 @@ def _absent_device_reason(mgr) -> str:
     return ""
 
 
+#: `SDRStatus.link_state` → 一句人话；未知值原样写，不猜成正常。
+_LINK_STATE_TEXT = {
+    "connected": "正常",
+    "connecting": "连接中",
+    "stale": "读停顿（连着但没有新数据）",
+    "disconnected": "已断开",
+    "failed": "失败",
+}
+
+
+def _link_health_line(status: SDRStatus) -> str:
+    """链路健康一行：状态 + 错误类 + 最近数据年龄；没有观测字段时不占位。
+
+    只看 `connected` 会把半开链路报成「一切正常」：`stale` 时 socket 还连着、
+    频率/增益照读，但一个样本都没进来，模型据此会说「设备正常」，用户不会去
+    查网线/天线。
+    """
+    link = str(getattr(status, "link_state", "") or "").strip().lower()
+    category = str(getattr(status, "error_category", "") or "").strip()
+    age = getattr(status, "last_data_age_s", None)
+    if not link and not category and age is None:
+        return ""
+    text = f"链路: {_LINK_STATE_TEXT.get(link, link or '未知')}"
+    if category:
+        text += f"（{category}）"
+    if isinstance(age, (int, float)) and not isinstance(age, bool):
+        if math.isfinite(float(age)):
+            if age >= 0:
+                text += f"，最近数据 {float(age):.1f} s 前"
+            else:
+                text += "，最近数据时间戳在未来（时钟回拨，不夹成 0）"
+    return text
+
+
 def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
     if not status:
         reason = str(reason or "").strip()
@@ -3636,6 +3670,11 @@ def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
     lines = [
         "=== SDR 状态 ===",
         head,
+    ]
+    link_line = _link_health_line(status)
+    if link_line:
+        lines.append(link_line)
+    lines.extend([
         f"频率: {status.frequency_hz/1e6:.3f} MHz",
         f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}",
         f"增益: {status.gain_db:.1f} dB ({'AGC开' if status.agc_enabled else '手动'})",
@@ -3647,7 +3686,7 @@ def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
         f"录制: {'是' if status.recording else '否'}" + (f" ({status.recording_path})" if status.recording else ""),
         f"运行时间: {status.uptime_seconds:.0f} 秒",
         f"已读样本: {status.samples_read:,}",
-    ]
+    ])
     return "\n".join(lines)
 
 
