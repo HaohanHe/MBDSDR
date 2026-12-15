@@ -677,7 +677,8 @@ def register_sdr_tools(agent):
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: ToolResult(
             success=True,
-            content=_format_status(mgr.get_status(), _absent_device_reason(mgr))),
+            content=_format_status(mgr.get_status(), _absent_device_reason(mgr),
+                                   _active_device_label(mgr))),
         category="sdr_device",
     )
 
@@ -3724,7 +3725,28 @@ def _data_quality_line(status: SDRStatus) -> str:
     return "数据: " + "；".join(parts)
 
 
-def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
+def _active_device_label(mgr) -> str:
+    """当前活跃设备的「名字（device_id）」；取不到就空串（不猜、不编）。
+
+    多设备切换后，只看频率/增益根本分不清这份状态是哪台设备的——模型会把 A 的
+    读数当 B 的。这里是状态里唯一能回答「你说的是哪台」的字段。
+    """
+    try:
+        backend = mgr.get_active()
+        device = getattr(backend, "device", None) if backend is not None else None
+        if device is None:
+            return ""
+        name = str(getattr(device, "name", "") or "").strip()
+        device_id = str(getattr(device, "device_id", "") or "").strip()
+        if name and device_id:
+            return f"{name}（{device_id}）"
+        return name or device_id
+    except (AttributeError, RuntimeError, TypeError):
+        return ""
+
+
+def _format_status(status: Optional[SDRStatus], reason: str = "",
+                   device: str = "") -> str:
     if not status:
         reason = str(reason or "").strip()
         if not reason:
@@ -3741,6 +3763,9 @@ def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
         "=== SDR 状态 ===",
         head,
     ]
+    device = str(device or "").strip()
+    if device:
+        lines.append(f"设备: {device}")
     link_line = _link_health_line(status)
     if link_line:
         lines.append(link_line)
