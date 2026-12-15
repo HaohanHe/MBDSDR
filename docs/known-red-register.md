@@ -2929,4 +2929,49 @@ owner 按 §6.1.8 的释放标记流程操作）后，删除对应标记。
 
 <!-- claims-gate-exempt: K30 docs/COORDINATION.md#39bfadc4676a -->
 
+## K31 — `check_claim_coordination.py` 全量模式常红：19 条「文档有、台账无」（2026-12-15，存量）
+
+**现象**：`python scripts\check_claim_coordination.py`（无参数 = 全量交叉校验）
+退出码 3，末段报 `[文档有、台账无] 19 条`。三条来源互不相同：
+
+1. **6 条指向 `.trae/specs/multi-device-interconnect/spec.md`**（文档线名=多机线/42）。
+   该路径不在版本控制里，`file_claim` 永远不可能为它留下台账记录；
+2. **9 条是多人共写文件**：`docs/known-red-register.md` 六行、
+   `docs/code-guards.md` 一行、`tests/test_file_claim.py` 一行、
+   `mobile/test/sky_layout_small_screen_test.dart` 一行。台账**有**这些路径的记录，
+   只是 owner 是另外几个名字（身份归一与行交接之前登记的）；
+3. **4 条台账零记录**：`tests/test_settings_explicit_defaults.py`、
+   `tests/test_release_check_log_scan.py`、`tests/test_claim_gate.py`、
+   `mbdsdr_ai/net_utils.py`。
+
+**分类**：存量（不是本轮改动引入；本轮只是第一次把它当闸来跑）。
+
+**根因**：§6.1 是只增表（`check_coordination_append_only.py` 按多重集比对），
+释放 claim 不删行；身份归一之后旧行的线名与台账 owner 自然对不上；`.trae` 下的
+行更是无法认领。全量模式把「历史行」与「登记了却没认领」判成同一类红，于是这
+19 条按现有判据永远清不掉。
+
+**影响面**：pre-commit ④ 用的是 `--staged` 分支（只查本笔要提交的文件），那条是绿的；
+红只出现在无参数的全量模式，因此不阻断提交，但会让「跑一遍所有闸」的人看到一条
+无账的常红。
+
+**复跑命令**：
+
+```bash
+python scripts\check_claim_coordination.py; echo "rc=$?"
+python scripts\check_claim_coordination.py --staged; echo "rc=$?"   # pre-commit 用的那条
+```
+
+**转绿条件（任一条成立即可）**：
+
+1. 全量模式把「路径未被版本控制跟踪」与「台账有记录但 owner 不同（历史/归一前）」
+   两类降为 INFO，只在「被跟踪且台账零记录」时判红，并为三类各配一条判据用例；
+2. 或裁定全量模式只作人工审计视图、退出码恒 0，红项留在报告里；
+3. 验收：改后全量模式退出码与裁定一致，且 `--staged` 行为不变
+   （`python -m pytest tests\test_claims_guard.py -q` 仍 8 passed）。
+
+**为什么本轮不动**：这条闸的语义归「claim/协调」那条线，`--staged` 是它正在用的
+入口；替别人改红判据，比在账上写清它为什么红更糟。
+
+
 
