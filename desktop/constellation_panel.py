@@ -38,6 +38,8 @@ from PySide6.QtWidgets import (
 
 from constants import cons_of_talker as _cons_of_talker
 from tokens import tokens
+# 定位维度短标签与天空图共用一份词汇（3D/2D/无/未知），本文件不另写映射。
+from mbdsdr_ai.link_status_text import fix_dimension_short
 
 
 # 星座模板：{name: [(i, q), ...]} 单位圆归一化坐标
@@ -100,7 +102,8 @@ def _prn_key(sat: dict):
     return (0, prn) if isinstance(prn, int) else (1, str(prn))
 
 
-def _gnss_status_text(sats, used, connected: bool, port_error: str = "") -> str:
+def _gnss_status_text(sats, used, connected: bool, port_error: str = "",
+                      has_gsa: bool = False) -> str:
     if not sats:
         # 「未连接」有两种：真的没连（插线/换口）与口开着却收不到数据（波特率/接线）。
         # 后者把「等定位」变成「去查」，与状态面板/配对对话框同一细分。
@@ -108,11 +111,16 @@ def _gnss_status_text(sats, used, connected: bool, port_error: str = "") -> str:
             return ("GNSS 未连接 · 串口开着但没数据" if not connected
                     else "GNSS 已连接 · 串口开着但没数据")
         return "GNSS 未连接 · 无可见卫星" if not connected else "GNSS 已连接 · 暂无可见卫星"
+    if not has_gsa:
+        # 没有 GSA 时「参与定位」是**没报**，不是「0 颗」：写 0 会被读成
+        # 「一颗都没参与，所以没定位」，与状态面板里已给出的经纬度自相矛盾。
+        return f"GNSS · 可见 {len(sats)} 颗 · 参与定位未知（无 GSA）"
     n_used = sum(1 for s in sats if _sat_used(s, used))
     return f"GNSS · 可见 {len(sats)} 颗 · 参与定位 {n_used} 颗"
 
 
-def _gnss_status_detail(sats, used, port_error: str = "") -> str:
+def _gnss_status_detail(sats, used, port_error: str = "", has_gsa: bool = False,
+                        fix_type=None) -> str:
     """状态行的完整版（按星座分组 + 口径说明），放 tooltip 防止窄列折行。"""
     if not sats:
         return port_error or ""
@@ -122,8 +130,15 @@ def _gnss_status_detail(sats, used, port_error: str = "") -> str:
         counts[name] = counts.get(name, 0) + 1
     parts = [f"{_CONS_SHORT.get(n, n)} {counts[n]}"
              for n in _CONS_ORDER if n in counts]
+    head = f"可见 {len(sats)} 颗（{' / '.join(parts)}）"
+    if not has_gsa:
+        # 图上的实心/半透明语义依赖 GSA；没有 GSA 时所有柱子都只能按「仅可见」
+        # 画，这里必须说明，否则用户会把半透明读成「接收机说它没参与解算」。
+        return (f"{head} · 参与定位未知（未收到 GSA）"
+                " · 柱高=信噪比；未收到 GSA，图上不区分是否参与解算（全部按仅可见画）")
     n_used = sum(1 for s in sats if _sat_used(s, used))
-    return (f"可见 {len(sats)} 颗（{' / '.join(parts)}）· 参与定位 {n_used} 颗"
+    dim = fix_dimension_short(fix_type)
+    return (f"{head} · 参与定位 {n_used} 颗 · 固定 {dim}"
             " · 柱高=信噪比，实心=参与定位，半透明=仅可见")
 
 
@@ -630,6 +645,9 @@ class ConstellationPanel(QWidget):
                     }
             sats = list(merged.values())
         used = _used_keys(gsa_frame, connected)
+        # 「收到 GSA」与「GSA 说没星参与」是两件事：前者缺了就不能把参与定位写成 0。
+        has_gsa = bool(gsa_frame) and bool(connected)
+        fix_type = gsa_frame.get("fix_type") if isinstance(gsa_frame, dict) else None
         self._gnss_sats = sats
         self._gnss_used = used
         self._gnss_connected = bool(connected)
@@ -638,10 +656,12 @@ class ConstellationPanel(QWidget):
         self.gnss_view.update_sats(sats, used, connected,
                                    port_error=self._gnss_port_error)
         self.gnss_status.setText(
-            _gnss_status_text(sats, used, connected, self._gnss_port_error))
+            _gnss_status_text(sats, used, connected, self._gnss_port_error,
+                              has_gsa=has_gsa))
         # 窄列里长文案会折行被裁掉，细节放 tooltip，状态行只留短句
         self.gnss_status.setToolTip(
-            _gnss_status_detail(sats, used, self._gnss_port_error))
+            _gnss_status_detail(sats, used, self._gnss_port_error,
+                                has_gsa=has_gsa, fix_type=fix_type))
 
     # ------------------------------------------------------------------ 槽
     def _on_template_changed(self, name: str):
