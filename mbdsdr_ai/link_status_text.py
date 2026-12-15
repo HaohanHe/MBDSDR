@@ -134,6 +134,29 @@ def fix_quality_is_non_satellite(value: Any) -> bool:
         return False
 
 
+#: NMEA GSA `mode2` → 一句口径（公开定义：1=无定位 / 2=2D / 3=3D）。
+#: 2D 解只约束平面，GGA 里的高度不是解算高程——不说这一句，用户会把接收机
+#: 猜的高度当成当前高程；1 是接收机明确说「没有定位」，与「没报」不同。
+FIX_DIM_TEXT = {
+    1: "接收机报无定位（GSA 模式 1）",
+    2: "2D 定位（无高程约束）",
+    3: "3D 定位",
+}
+
+
+def fix_dimension_note(value: Any) -> str:
+    """定位维度注记（如「2D 定位（无高程约束）」）；缺测/非 1..3 返回空串。"""
+    if isinstance(value, bool):
+        return ""
+    try:
+        dim = int(value)
+    except (TypeError, ValueError):
+        return ""
+    if isinstance(value, float) and not value.is_integer():
+        return ""
+    return FIX_DIM_TEXT.get(dim, "")
+
+
 def fix_age_note(value: Any, stale_after_s: float = FIX_STALE_S) -> str:
     """定位年龄的一句话：新鲜给空串，不新/时钟回拨各给一句。
 

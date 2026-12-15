@@ -144,6 +144,23 @@ def _gnss_fix_quality(value: Any) -> Optional[int]:
     return quality if 0 <= quality <= 8 else None
 
 
+def _gnss_fix_type(value: Any) -> Optional[int]:
+    """NMEA GSA 定位维度归一：只认 1/2/3，其余（含缺测/布尔/0）→ None。
+
+    0 不是 GSA 的合法 mode2（有的模块在无解时填 0），按「没报」处理；
+    1（无定位）是接收机的明确结论，要原样带走，不能被当成缺测吞掉。
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        dim = int(value)
+    except (TypeError, ValueError):
+        return None
+    return dim if dim in (1, 2, 3) else None
+
+
 def _iso_utc(ts: Any) -> Optional[str]:
     """Unix 秒 → ``YYYY-MM-DDTHH:MM:SSZ``；非法/缺失返回 None。"""
     v = _finite(ts)
@@ -266,6 +283,9 @@ def _as_mapping(obj: Any) -> Dict[str, Any]:
         # NMEA GGA 第 6 字段：定位解类型（1=GPS / 4=RTK固定 / 5=RTK浮动 / 6=DR…）。
         # 只投递，不改判：0 与缺测都照实带出去，由展示层决定怎么说。
         "fix_quality": ("fix_quality", "quality"),
+        # NMEA GSA 的 mode2：1=无 / 2=2D / 3=3D。2D 解只有平面约束，
+        # 高度不是解算值——投递它，展示层才能给「海拔」加对限定语。
+        "fix_type": ("fix_type", "fix_dim"),
     }
     for key, names in aliases.items():
         for name in names:
@@ -593,6 +613,8 @@ class RuntimeSources:
             "satellites": None,
             "hdop": None,
             "fix_quality": None,
+            # GSA 定位维度（1/2/3）；没有 GSA 或已失鲜时 None（不猜 3D）。
+            "fix_type": None,
             # 速度/航向只随有效 fix 有意义（无定位时 RMC 的旧速度已在上游清空，
             # 这里再按 fix 门一次，避免断开后快照里还挂着上次的读数）。
             "speed_kmh": None,
@@ -643,6 +665,7 @@ class RuntimeSources:
         info["hdop"] = _gnss_hdop(data.get("hdop"))
         info["satellites"] = _gnss_satellites(data.get("satellites"))
         info["fix_quality"] = _gnss_fix_quality(data.get("fix_quality"))
+        info["fix_type"] = _gnss_fix_type(data.get("fix_type"))
         # 速度/航向/UTC 只在有坐标时发布：无定位时的 RMC 旧值不构成「当前运动」。
         if fix:
             speed = _finite(data.get("speed_kmh"))
@@ -679,6 +702,7 @@ class RuntimeSources:
                            if valid else None),
             "hdop": _gnss_hdop(rec.get("hdop")) if valid else None,
             "fix_quality": _gnss_fix_quality(rec.get("fix_quality")),
+            "fix_type": _gnss_fix_type(rec.get("fix_type")),
             "speed_kmh": rec.get("speed_kmh") if valid else None,
             "course_deg": rec.get("course_deg") if valid else None,
             "utc_datetime": rec.get("utc_datetime") if valid else None,
@@ -859,6 +883,8 @@ class RuntimeSources:
             "alt_m": gnss_info["alt_m"] if gnss_info["fix"] else None,
             # 接收机原话：0 是「报了但无效」、None 是「没报」，两件事都照实发布。
             "fix_quality": gnss_info.get("fix_quality"),
+            # 维度随接收机原话发布：2D 解的高度不是解算高程，展示层据此加限定。
+            "fix_type": gnss_info.get("fix_type"),
             "speed_kmh": gnss_info.get("speed_kmh"),
             "course_deg": gnss_info.get("course_deg"),
             # GNSS UTC（NMEA 时间），与 ``last_update_utc``（本机收报时刻）不同源，
@@ -1071,6 +1097,7 @@ class RuntimeSources:
                 # 与 ``_read_gnss`` 同形：两条入口（监视器对象 / 天空图 record_fix）
                 # 投影出的快照字段必须一致，否则工具与面板看到两种事实。
                 "fix_quality": _gnss_fix_quality(data.get("fix_quality")),
+                "fix_type": _gnss_fix_type(data.get("fix_type")),
                 "speed_kmh": (speed if valid and speed is not None
                               and speed >= 0.0 else None),
                 "course_deg": (course if valid and course is not None

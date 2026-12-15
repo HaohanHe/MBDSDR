@@ -528,6 +528,9 @@ class SerialGNSSReader:
         # 各类观测的独立墙钟新鲜度。_fix["timestamp"] 只表示“最近有合法 NMEA”，
         # 供连接/天空图使用；GGA、RMC、UTC 必须各自过期，不能被 GSV/GSA 续命。
         self._gga_time: Optional[float] = None
+        # GSA 的定位维度（1/2/3）有自己的一份观测时刻：GSA 停止更新后
+        # 维度必须跟着失鲜，不能拿十秒前的「3D」给当前的 2D 解背书。
+        self._gsa_time: Optional[float] = None
         self._rmc_time: Optional[float] = None
         self._motion_time: Optional[float] = None
         self._rmc_utc_time: Optional[float] = None
@@ -559,6 +562,10 @@ class SerialGNSSReader:
             "source": "none",
             "latitude": None, "longitude": None, "altitude_m": None,
             "satellites": None, "hdop": None,
+            # GSA 的 mode2（1=无 / 2=2D / 3=3D）；没收到 GSA 时为 None。
+            # 2D 解只有平面约束，GGA 里的高度不是解算高程——不把它写出来，
+            # 用户就会把「接收机猜的高度」当成当前高程。
+            "fix_type": None,
             "speed_kmh": None, "course_deg": None,
             "utc_time": None, "fix_quality": 0,
             # 完整 UTC（ZDA 优先，其次 RMC 日期+时间）；只有 hhmmss 时为 None。
@@ -846,6 +853,7 @@ class SerialGNSSReader:
             self._buf = b""
             self._fix = self._empty_fix()
             self._gga_time = None
+            self._gsa_time = None
             self._rmc_time = None
             self._motion_time = None
             self._rmc_utc_time = None
@@ -1110,6 +1118,11 @@ class SerialGNSSReader:
                 talker = rec.get("talker")
                 if talker:
                     self._latest_gsa[talker] = dict(rec)
+                    self._gsa_time = now
+                    # 维度取「最能代表当前定位」的一档（3D>2D>无），与
+                    # get_gsa() 顶层 fix_type 同一份实现，不另写一条比较链。
+                    best = self._best_fix_type_locked()
+                    f["fix_type"] = best or None
             elif s == "TXT":
                 # 天线状态以**最新一条**带状态词的 GPTXT 为准：
                 # OPEN/SHORT 告警之后收到 OK 必须清除，不能被旧语句钉住。
@@ -1117,6 +1130,19 @@ class SerialGNSSReader:
                 if antenna in ("open", "short", "ok"):
                     f["antenna"] = antenna
                     f["antenna_text"] = rec.get("antenna_text")
+
+    def _best_fix_type_locked(self) -> int:
+        """GSA 维度取最高精度：3D(3) > 2D(2) > 无(1/0)；没有 GSA 返回 0。
+
+        调用方必须已持有 ``self._lock``。``get_gsa()`` 的顶层 ``fix_type``
+        与 fix 快照里的 ``fix_type`` 都走这一份比较，避免两处各写一套优先级。
+        """
+        best = 0
+        for rec in self._latest_gsa.values():
+            ft = rec.get("fix_type", 0) or 0
+            if ft > best:
+                best = ft
+        return best
 
     @staticmethod
     def _fresh(timestamp: Optional[float], now: float) -> bool:
@@ -1140,6 +1166,9 @@ class SerialGNSSReader:
             fix = dict(self._fix)
             gga_fresh = self._fresh(self._gga_time, now)
             rmc_fresh = self._fresh(self._rmc_time, now)
+            if not self._fresh(self._gsa_time, now):
+                # GSA 停更 → 维度未知（None），不沿用上一次的 2D/3D 结论。
+                fix["fix_type"] = None
             if not gga_fresh:
                 fix["altitude_m"] = None
                 fix["satellites"] = None
@@ -1226,17 +1255,12 @@ class SerialGNSSReader:
                 return {}
             out: Dict[str, Any] = {}
             used: List[int] = []
-            best_fix = 0
             for talker, rec in self._latest_gsa.items():
                 g = dict(rec)
                 prns = list(rec.get("satellites_used", []) or [])
                 g["prns"] = prns  # 任务约定的字段名别名
                 out[talker] = g
                 used.extend(prns)
-                ft = rec.get("fix_type", 0) or 0
-                # 取最高精度：3D(3) > 2D(2) > 无(1/0)
-                if ft > best_fix:
-                    best_fix = ft
             # 顶层合并 used PRN（去重、保序），供天空图直接高亮
             seen = set()
             merged_used: List[int] = []
@@ -1245,7 +1269,7 @@ class SerialGNSSReader:
                     seen.add(p)
                     merged_used.append(p)
             out["satellites_used"] = merged_used
-            out["fix_type"] = best_fix
+            out["fix_type"] = self._best_fix_type_locked()
             return out
 
 

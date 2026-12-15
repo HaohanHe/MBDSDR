@@ -5978,9 +5978,14 @@ def _get_gps(mgr):
     # 海拔/速度/航向/UTC：工具描述从第 1 版就承诺了这四项，回执却一直只给
     # 经纬度+卫星数。这里补齐，缺测一律说缺测（不拿 0 顶替、不拿本机收报
     # 时刻冒充 GNSS UTC）。
+    dim = data.get("fix_type")
     alt = _reading(data.get("alt_m"))
     if alt is None:
         parts.append("海拔 —（该帧未给 GGA 海拔）")
+    elif isinstance(dim, (int, float)) and not isinstance(dim, bool) and int(dim) == 2:
+        # 2D 解只有平面约束，接收机给的高度不是解算出来的高程（常见是上次 3D
+        # 的残值或 0）。原样标 MSL 会让人当实测高程用，必须一起说清。
+        parts.append(f"海拔 {alt:.1f} m（GGA 原始值，2D 解无高程约束）")
     else:
         # GGA 第 9 字段是相对大地水准面的海拔（MSL），不是椭球高；不做换算。
         parts.append(f"海拔 {alt:.1f} m（GGA 海拔，MSL）")
@@ -6002,10 +6007,15 @@ def _get_gps(mgr):
         parts.append("UTC —（本帧未给完整日期时间）")
     # 定位质量：工具描述承诺过这一项，实现却一直没输出。普通 GPS 与 RTK 固定解
     # 的坐标可信度差一个量级；6/7/8（DR/人工/仿真）根本不是卫星解算。
-    from .link_status_text import fix_quality_note
+    from .link_status_text import fix_quality_note, fix_dimension_note
     quality_note = fix_quality_note(data.get("fix_quality"))
     if quality_note:
         parts.append(f"定位质量 {quality_note}")
+    # 定位维度（GSA mode2）：2D 解只约束平面，上面那一行「海拔」就不是解算高程——
+    # 不提这一句，用户会把它当当前高程用。没有 GSA 时留空，不猜 3D。
+    dim_note = fix_dimension_note(dim)
+    if dim_note:
+        parts.append(f"定位模式 {dim_note}")
     age_note = _fix_age_note(data)
     if age_note:
         parts.append(age_note)

@@ -399,6 +399,9 @@ class GNSSPosition:
     # 缺测给 None、接收机明确报 0 也给 0：两件事不能混。丢了它，上层只能
     # 一律当「已定位」，普通 GPS 与 RTK 固定解看起来一模一样。
     fix_quality: _Opt[int] = None
+    # NMEA GSA 的 mode2（1=无 / 2=2D / 3=3D）；没收到 GSA 时为 None。
+    # 2D 解没有高程约束，展示层据此把「高度」降级说明——丢了它就只能当 3D。
+    fix_type: _Opt[int] = None
     speed: _Opt[float] = None       # km/h
     course: _Opt[float] = None       # 度
     utc_time: _Opt[str] = None
@@ -559,6 +562,7 @@ class RealGNSSMonitor:
             sats=fix.get("satellites"),
             hdop=fix.get("hdop"),
             fix_quality=fix.get("fix_quality"),
+            fix_type=fix.get("fix_type"),
             speed=fix.get("speed_kmh"),
             course=fix.get("course_deg"),
             utc_time=fix.get("utc_time"),

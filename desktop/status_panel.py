@@ -23,7 +23,8 @@ from PySide6.QtGui import QFont
 from tokens import tokens
 from mbdsdr_ai.squelch import margin_threshold_db
 from mbdsdr_ai.link_status_text import (fix_age_note, fix_quality_note,
-                                        fix_quality_is_non_satellite)
+                                        fix_quality_is_non_satellite,
+                                        fix_dimension_note)
 from constants import format_sample_rate
 from readouts import (
     EMPTY as _EMPTY,
@@ -108,6 +109,9 @@ _SRC_USER = "用户配置"
 #: 旧标签写成「GNSS 椭球高」是基准面写错（本仓 limitations-register 已登记
 #: 「GNSS 海拔是 MSL、未做椭球高/正高换算」）；这里如实标 MSL，不做换算。
 _SRC_GNSS_MSL = "GGA 海拔，MSL"
+#: 2D 解（GSA mode2=2）只约束平面：GGA 里的高度是接收机原始值，不是解算高程
+#: （常见是上次 3D 的残值或 0），不能沿用 MSL 那套「实测海拔」口径。
+_SRC_GNSS_2D_ALT = "GGA 原始值，2D 解无高程约束"
 _SRC_RECEIVER = "接收机报告"
 _SRC_IMU_RAW = "未校准原始读数"
 
@@ -1443,17 +1447,26 @@ class StatusPanel(QWidget):
             # 「已定位」同时挂着「质量码 0（接收机报无有效定位）」。
             quality = fix_dict.get("fix_quality")
         quality_note = fix_quality_note(quality)
+        dim_present, dim = self._gnss_fix_type()
+        if not dim_present:
+            dim = fix_dict.get("fix_type")
+        dim_note = fix_dimension_note(dim)
         parts = ["已定位"]
         # 解算类型：普通 GPS 与 RTK 固定解的坐标可信度差一个量级；6/7/8 更是
         # 「不是卫星解算」（DR/人工/仿真），与真实定位同样只写「已定位」就是假的。
         if quality_note:
             parts.append(quality_note)
+        # 定位维度：2D 解没有高程约束（下面的「高度」行会改口径说明），
+        # 1 是接收机明确报「没有定位」——两种都不该只挂「已定位」。
+        if dim_note:
+            parts.append(dim_note)
         if age_note:
             parts.append(age_note)
         if antenna_alarm:
             parts.append(antenna_alarm)
         self.gps_fix.setText(" · ".join(parts))
-        if age_note or antenna_alarm or fix_quality_is_non_satellite(quality):
+        if (age_note or antenna_alarm or fix_quality_is_non_satellite(quality)
+                or dim in (1, 2)):
             self.gps_fix.setStyleSheet(
                 "color: " + tokens().status_color("warning") + ";")
         else:
@@ -1470,7 +1483,8 @@ class StatusPanel(QWidget):
         self.gps_lat.setText(f"{lat:.6f}" if lat is not None else "—")
         self.gps_lon.setText(f"{lon:.6f}" if lon is not None else "—")
         self.gps_alt.setText(_provenance(
-            f"{alt:.1f} m" if alt is not None else _EMPTY, _SRC_GNSS_MSL))
+            f"{alt:.1f} m" if alt is not None else _EMPTY,
+            _SRC_GNSS_2D_ALT if dim == 2 else _SRC_GNSS_MSL))
         self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
         self.gps_error.setText(format_gst_error(fix_dict.get("gst")))
         # 可选：最强 5 颗卫星 SNR（无 satellite_signals 字段时显示 '--'，不报错）
@@ -1521,6 +1535,21 @@ class StatusPanel(QWidget):
         if "fix_quality" not in gnss:
             return False, None
         return True, gnss.get("fix_quality")
+
+    def _gnss_fix_type(self):
+        """读面板绑定的运行时 GNSS 快照里的 ``fix_type``（GSA mode2）。
+
+        返回 ``(键是否存在, 值)``，语义同 :meth:`_gnss_fix_quality`：没有 GSA
+        时值为 None（不猜 3D），键不存在时由调用方决定退回老口径。
+        """
+        try:
+            gnss = self._runtime_snapshot().get("gnss") or {}
+        except Exception as exc:  # noqa: BLE001 - 读快照失败不该影响每秒刷新
+            logger.debug("GNSS 定位维度读取失败，按未报处理: %s", exc)
+            return False, None
+        if "fix_type" not in gnss:
+            return False, None
+        return True, gnss.get("fix_type")
 
     def _gnss_fix_age_s(self):
         """读面板绑定的运行时 GNSS 快照里的 ``fix_age_s``（秒）；读不到给 None。
