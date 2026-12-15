@@ -3669,6 +3669,35 @@ def _no_device_text(mgr, action: str) -> str:
     return f"{head}；先 sdr_connect 或 sdr_open_iq_file"
 
 
+#: `SDRStatus.frequency_source` → 读数来源注记；空串=尚未观测，不注（不猜成设备回读）。
+_FREQUENCY_SOURCE_NOTE = {
+    "request": "（请求值，设备未回执）",
+    "readback": "（设备回读）",
+}
+
+
+def _frequency_source_note(status: SDRStatus) -> str:
+    """频率读数的来源：请求值 / 设备回读 / 未观测。"""
+    src = str(getattr(status, "frequency_source", "") or "").strip().lower()
+    return _FREQUENCY_SOURCE_NOTE.get(src, "")
+
+
+def _retune_line(status: SDRStatus) -> str:
+    """采样率/带宽切换瞬态：进行中说已耗时，失败说原因；idle/completed 不占位。"""
+    state = str(getattr(status, "retune_state", "") or "").strip().lower()
+    if state not in ("switching", "failed"):
+        return ""
+    kind = {"sample_rate": "采样率", "bandwidth": "带宽"}.get(
+        str(getattr(status, "retune_kind", "") or "").strip().lower(), "参数")
+    if state == "switching":
+        elapsed_ms = getattr(status, "retune_elapsed_ms", None)
+        if isinstance(elapsed_ms, (int, float)) and not isinstance(elapsed_ms, bool):
+            return f"切换: {kind}进行中（已 {float(elapsed_ms):.0f} ms）"
+        return f"切换: {kind}进行中"
+    err = str(getattr(status, "retune_error", "") or "").strip()
+    return f"切换: {kind}失败" + (f"（{err}）" if err else "")
+
+
 def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
     if not status:
         reason = str(reason or "").strip()
@@ -3689,8 +3718,11 @@ def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
     link_line = _link_health_line(status)
     if link_line:
         lines.append(link_line)
+    retune_line = _retune_line(status)
+    if retune_line:
+        lines.append(retune_line)
     lines.extend([
-        f"频率: {status.frequency_hz/1e6:.3f} MHz",
+        f"频率: {status.frequency_hz/1e6:.3f} MHz{_frequency_source_note(status)}",
         f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}",
         f"增益: {status.gain_db:.1f} dB ({'AGC开' if status.agc_enabled else '手动'})",
         f"解调: {status.demod_mode}",

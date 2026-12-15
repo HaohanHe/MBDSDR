@@ -4658,6 +4658,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_get_imu：无通道写「不可用（未接入驱动，不等于设备没有 IMU）」，空读数写「无数据」，描述不再承诺 BMI260） | 2026-12-16 03:22 | 本笔 |
 | `tests/test_sdr_get_imu_honesty.py` | 证据线/248c3a42（钉住无通道/无数据/读取失败/真实读数四态） | 2026-12-16 03:22 | 本笔 |
 | `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6974/7059→6976/7061） | 2026-12-16 03:22 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 频率行注来源（request/readback），新增采样率/带宽切换瞬态行） | 2026-12-16 03:28 | 本笔 |
+| `tests/test_sdr_status_frequency_source.py` | 证据线/248c3a42（钉住频率来源注记与切换进行中/失败/idle 不占位） | 2026-12-16 03:28 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5184→5216） | 2026-12-16 03:28 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6976/7061→7008/7093） | 2026-12-16 03:28 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
