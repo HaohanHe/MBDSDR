@@ -13,6 +13,7 @@
     QT_QPA_PLATFORM=offscreen python3 -m pytest \
         tests/test_ui_vfo_constellation.py -q --tb=short
 """
+import logging
 import os
 import sys
 
@@ -26,6 +27,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -330,8 +333,8 @@ class TestDevicePanel:
         # 停掉热插拔轮询定时器，避免异步回调在断言中途改状态
         try:
             p._hotplug_timer.stop()
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("停热插拔轮询定时器失败（仅影响异步回调时机）: %s", exc)
         # 无设备时连接按钮置灰（无论枚举结果如何，未选中设备不可连）
         p.refresh_devices()
         # 若真枚举到设备（CI 环境偶发），按钮可能可用；这里只验证不崩
@@ -342,8 +345,8 @@ class TestDevicePanel:
         p = DevicePanel()
         try:
             p._hotplug_timer.stop()
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("停热插拔轮询定时器失败（仅影响异步回调时机）: %s", exc)
         p.set_connected(True, "RTL-SDR #0")
         assert "已连接" in p.status_label.text()
         assert p.disconnect_btn.isEnabled() is True

@@ -29,6 +29,7 @@
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_bookmark_bandwidth.py -v
 """
 import json
+import logging
 import os
 import sys
 
@@ -38,6 +39,8 @@ os.environ.setdefault("MBDSDR_OFFLINE", "1")
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
+
+_log = logging.getLogger(__name__)
 
 
 def _saved_entries(raw):
@@ -67,8 +70,8 @@ def mw(isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
     w._bookmarks.clear()
     w._sync_spectrum_bookmarks()
     # 不给别的模块留状态：写回进入本模块前的值并立即落盘。
@@ -76,8 +79,8 @@ def mw(isolated_profile):
         w.settings.set(k, v)
     try:
         w.settings.flush()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾还原设置落盘失败（不影响断言结论）: %s", exc)
 
 
 def _spy_slot(mw):

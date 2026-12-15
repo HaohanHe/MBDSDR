@@ -12,6 +12,7 @@
    `tests/conftest.py::_restore_font_scale_globals`（autouse）负责；
    这里断言它真的生效，顺带把"谁会把状态留在进程里"钉成可执行事实。
 """
+import logging
 import os
 import sys
 
@@ -23,6 +24,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -98,8 +101,8 @@ def test_desktop_package_import_whitelist(qtapp, isolated_profile):
     finally:
         try:
             win._teardown_connection()
-        except Exception:  # noqa: BLE001 - 拆线失败不影响断言
-            pass
+        except Exception as exc:  # noqa: BLE001 - 拆线失败不影响断言
+            _log.debug("用例收尾拆连接失败（不影响断言结论）: %s", exc)
 
     extra = sorted((after - before) - ALLOWED_DESKTOP_PACKAGE_KEYS)
     assert not extra, (
@@ -213,6 +216,8 @@ def test_private_import_targets_exist():
             try:
                 mod = importlib.import_module(mod_name)
             except Exception as exc:  # noqa: BLE001 - 环境缺依赖时跳过，不算绿
+                _log.debug("私有导入点 %s 的目标模块 %s 导入失败，按环境缺依赖跳过: %s",
+                           rel, mod_name, exc)
                 skipped.append((rel, lineno, mod_name, type(exc).__name__))
                 continue
             checked += 1

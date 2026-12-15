@@ -12,6 +12,7 @@ font 0.9 ms 都已无油水），这段时间无法缩短，只能给反馈。�
 2. 切换结束后恢复切换前的原文案；
 3. 切换前状态栏本来是空的，结束后必须仍是空的（不留永久提示）。
 """
+import logging
 import os
 import sys
 
@@ -22,6 +23,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 _BUSY_TEXT = "正在应用主题…"
 
@@ -40,8 +43,8 @@ def window(isolated_profile, qtapp):
     yield w
     try:
         w.close()
-    except Exception:  # noqa: BLE001 - 收尾失败不影响断言结论
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不影响断言结论
+        _log.debug("模块级窗口关闭失败（不影响断言结论）: %s", exc)
 
 
 @pytest.fixture()
@@ -53,8 +56,8 @@ def other_theme(window):
     yield target
     try:
         window._apply_theme(cur)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("用例收尾切回原主题 %s 失败: %s", cur, exc)
 
 
 @pytest.fixture()
