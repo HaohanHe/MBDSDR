@@ -6185,6 +6185,11 @@ class SDRBackendManager:
         #: 最近一次 connect() 的说明（沿用了哪台 / 为何拒绝）。工具层据此
         #: 把"未指定设备"这类话换成带设备名与索引的可操作提示。
         self.last_connect_notice = ""
+        #: 最近一次 vfo_* 动作的失败/降级原因（空=无）。`vfo_select` 返回 False
+        #: 至少有三种来源（vfo_id 不存在 / 设备拒绝该频率 / 下发抛异常），工具层
+        #: 一律说「未找到 VFO」就是把用户引去找一个本来存在的预设。原因按
+        #: 「谁知道得多」排序：这里记最贴近真因的那条，工具层只转述。
+        self.last_vfo_notice = ""
         self._cfg_store = None   # 延迟构造 ConfigStore（测试可替换）
 
         self._discover_lock = threading.Lock()
@@ -6661,9 +6666,11 @@ class SDRBackendManager:
 
     def vfo_add(self, name: str, frequency_hz: float, demod_mode: str = "FM",
                 bandwidth_hz: float = 12500) -> Optional[str]:
-        """添加一个 VFO。返回 vfo_id；参数非法时返回 None。"""
+        """添加一个 VFO。返回 vfo_id；参数非法时返回 None（原因见 last_vfo_notice）。"""
+        self.last_vfo_notice = ""
         try:
             if frequency_hz is None or float(frequency_hz) <= 0:
+                self.last_vfo_notice = f"频率必须大于 0（收到 {frequency_hz!r}）"
                 return None
             self._vfo_counter += 1
             vfo_id = f"vfo_{self._vfo_counter}"
@@ -6678,12 +6685,16 @@ class SDRBackendManager:
             return vfo_id
         except Exception as e:  # noqa: BLE001 - 参数非法按添加失败返回
             logger.debug("VFO 添加失败（参数非法或内部错误）: %s", e)
+            self.last_vfo_notice = (f"添加 VFO 内部错误（{type(e).__name__}: {e}）；"
+                                    "不一定是频率问题")
             return None
 
     def vfo_remove(self, vfo_id: str) -> bool:
         """删除一个 VFO。如果是当前激活的，先取消激活。不存在则返回 False。"""
+        self.last_vfo_notice = ""
         try:
             if vfo_id not in self.vfos:
+                self.last_vfo_notice = f"未找到 VFO {vfo_id!r}（先 vfo_list 核对 vfo_id）"
                 return False
             if self.active_vfo_id == vfo_id:
                 self.active_vfo_id = None
@@ -6691,6 +6702,8 @@ class SDRBackendManager:
             return True
         except Exception as e:  # noqa: BLE001 - 删除失败按 False 返回
             logger.debug("VFO 删除失败(%s): %s", vfo_id, e)
+            self.last_vfo_notice = (f"删除 VFO 内部错误（{type(e).__name__}: {e}）；"
+                                    f"VFO {vfo_id!r} 不一定不存在")
             return False
 
     def vfo_list(self) -> List[Dict]:
@@ -6703,8 +6716,10 @@ class SDRBackendManager:
 
     def vfo_select(self, vfo_id: str) -> bool:
         """切换到指定 VFO：设置 active_backend 的频率和解调模式，标记该 VFO 为 active。"""
+        self.last_vfo_notice = ""
         try:
             if vfo_id not in self.vfos:
+                self.last_vfo_notice = f"未找到 VFO {vfo_id!r}（先 vfo_list 核对 vfo_id）"
                 return False
             vfo = self.vfos[vfo_id]
             # 先真正下发到硬件，成功后才改 active 标记：否则切频被拒绝时「当前
@@ -6717,17 +6732,31 @@ class SDRBackendManager:
                         applied = be.set_frequency(vfo["frequency_hz"])
                     except Exception as e:
                         logger.warning("VFO 切换下发频率异常(%s): %s", vfo_id, e)
+                        self.last_vfo_notice = (
+                            f"下发频率 {vfo['frequency_hz']/1e6:.3f} MHz 异常"
+                            f"（{type(e).__name__}: {e}）")
                         return False
                     if applied is False:
+                        st = getattr(be, "status", None)
+                        err = str(getattr(st, "error", "") or "").strip()
                         logger.warning("VFO 切换被后端拒绝(%s): %.3f Hz",
                                        vfo_id, vfo["frequency_hz"])
+                        self.last_vfo_notice = (
+                            f"设备拒绝频率 {vfo['frequency_hz']/1e6:.3f} MHz"
+                            f"（{err or '后端未给出原因'}）；VFO 本身是存在的，"
+                            "先核对设备频率范围/链路")
                         return False
-                # set_demod 不存在时只设频率
+                # set_demod 不存在时只设频率；下发失败不能装作解调也切了——
+                # 频率已生效，所以仍然切换成功，但必须把「解调没跟上」说出来。
                 if connected and hasattr(be, "set_demod"):
                     try:
                         be.set_demod(vfo["demod_mode"])
                     except Exception as e:
                         logger.warning("VFO 切换设置解调模式失败(%s): %s", vfo_id, e)
+                        self.last_vfo_notice = (
+                            f"频率已切到 {vfo['frequency_hz']/1e6:.3f} MHz，但解调模式 "
+                            f"{vfo['demod_mode']} 未下发成功（{type(e).__name__}: {e}）；"
+                            "硬件可能仍在旧解调模式")
             # 切换时把之前 active 的 VFO 标记为非 active
             for vid, v in self.vfos.items():
                 v["active"] = (vid == vfo_id)
@@ -6735,6 +6764,7 @@ class SDRBackendManager:
             return True
         except Exception as e:
             logger.warning("VFO 切换失败(%s): %s", vfo_id, e)
+            self.last_vfo_notice = f"切换 VFO 内部错误（{type(e).__name__}: {e}）"
             return False
 
     def vfo_get_active(self) -> Optional[Dict]:

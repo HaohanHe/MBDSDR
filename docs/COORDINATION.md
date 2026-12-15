@@ -4675,6 +4675,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5270→5276） | 2026-12-16 03:42 | 本笔 |
 | `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 7062/7147→7068/7153） | 2026-12-16 03:42 | 本笔 |
 | `tests/test_sdr_record_stop_honest.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:15 | 本笔 |
+| `tests/test_vfo_failure_reason.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

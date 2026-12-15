@@ -3328,6 +3328,16 @@ def _get_frequency_result(mgr) -> "ToolResult":
                       content=f"当前频率: {freq:.0f} Hz ({freq / 1e6:.3f} MHz)")
 
 
+def _vfo_failure_reason(mgr, fallback: str) -> str:
+    """优先转述管理器留下的 vfo 失败原因；它没说时才用调用点的兜底判断。
+
+    `vfo_select` 的 False 至少有三个来源（vfo_id 不存在 / 设备拒绝该频率 /
+    下发抛异常），在本函数出现之前三者在工具层被一律写成「未找到 VFO」。
+    """
+    notice = str(getattr(mgr, "last_vfo_notice", "") or "").strip()
+    return notice or fallback
+
+
 def _vfo_add_tool(mgr, args) -> "ToolResult":
     name = str(args.get("name", "")).strip()
     freq = args.get("frequency_hz")
@@ -3343,9 +3353,20 @@ def _vfo_add_tool(mgr, args) -> "ToolResult":
         bandwidth_hz = float(bandwidth_hz)
     except (TypeError, ValueError):
         bandwidth_hz = 12500
+    if not math.isfinite(freq) or freq <= 0:
+        # 参数本身不合法：由工具直接判，不把「频率必须 >0」当成后端的唯一失败原因。
+        return ToolResult(
+            success=False,
+            content=f"添加 VFO 失败: 频率必须大于 0（收到 {freq!r}）: {name}",
+        )
     vid = mgr.vfo_add(name, freq, demod_mode, bandwidth_hz)
     if not vid:
-        return ToolResult(success=False, content=f"添加 VFO 失败（频率必须 >0）: {name} @ {freq} Hz")
+        return ToolResult(
+            success=False,
+            content=f"添加 VFO 失败: "
+                    f"{_vfo_failure_reason(mgr, '管理器没有给出失败原因（这不一定是频率问题）')}"
+                    f" — {name} @ {freq} Hz",
+        )
     return ToolResult(
         success=True,
         content=f"已添加 VFO: id={vid} 名称=\"{name}\" 频率={freq/1e6:.3f} MHz 解调={demod_mode} 带宽={bandwidth_hz:.0f} Hz",
@@ -3358,7 +3379,8 @@ def _vfo_remove_tool(mgr, args) -> "ToolResult":
         return ToolResult(success=False, content="必须提供 vfo_id")
     ok = mgr.vfo_remove(vid)
     if not ok:
-        return ToolResult(success=False, content=f"删除失败：未找到 VFO \"{vid}\"")
+        return ToolResult(success=False,
+                          content=f"删除失败：{_vfo_failure_reason(mgr, f'未找到 VFO {vid!r}')}")
     return ToolResult(success=True, content=f"已删除 VFO: {vid}")
 
 
@@ -3388,16 +3410,17 @@ def _vfo_select_tool(mgr, args) -> "ToolResult":
         return ToolResult(success=False, content="必须提供 vfo_id")
     ok = mgr.vfo_select(vid)
     if not ok:
-        return ToolResult(success=False, content=f"切换失败：未找到 VFO \"{vid}\"")
+        return ToolResult(success=False,
+                          content=f"切换失败：{_vfo_failure_reason(mgr, f'未找到 VFO {vid!r}')}")
     active = mgr.vfo_get_active()
     if not active:
         return ToolResult(success=False, content="切换后未获取到激活 VFO 信息")
-    return ToolResult(
-        success=True,
-        content=f"已切换到 VFO [{active['vfo_id']}] {active['name']} — "
-                f"{active['frequency_hz']/1e6:.3f} MHz  解调={active['demod_mode']}  "
-                f"BW={active['bandwidth_hz']:.0f} Hz",
-    )
+    text = (f"已切换到 VFO [{active['vfo_id']}] {active['name']} — "
+            f"{active['frequency_hz']/1e6:.3f} MHz  解调={active['demod_mode']}  "
+            f"BW={active['bandwidth_hz']:.0f} Hz")
+    # 频率切成功、解调没跟上属于「部分完成」：不能回一句「已切换 解调=FM」了事。
+    notice = str(getattr(mgr, "last_vfo_notice", "") or "").strip()
+    return ToolResult(success=True, content=_append_warning(text, notice) if notice else text)
 
 def _preconnect_store(store=None):
     """预配置的读写入口：默认 ``~/.mbdsdr/config.json``，测试可注入。"""
