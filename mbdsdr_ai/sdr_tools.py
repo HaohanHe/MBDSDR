@@ -3290,7 +3290,7 @@ def _get_frequency_result(mgr) -> "ToolResult":
     if backend is None:
         return ToolResult(
             success=False,
-            content="未连接设备或未打开 IQ 文件，无法查询频率（先 sdr_connect / sdr_open_iq_file）",
+            content=_no_device_text(mgr, "查询频率"),
             error="not_connected",
         )
     freq = backend.get_frequency()
@@ -3652,6 +3652,21 @@ def _link_health_line(status: SDRStatus) -> str:
             else:
                 text += "，最近数据时间戳在未来（时钟回拨，不夹成 0）"
     return text
+
+
+def _no_device_text(mgr, action: str) -> str:
+    """没有可用后端时的统一失败文案：带上管理器已知的失败原因。
+
+    `错误:` 前缀是仓内「错误:即失败」契约（registry 会把 success=True 的这类
+    文本翻成失败）。管理器记得「为什么没连上」时不能只回一句「设备未连接」，
+    那会让模型误判成「没插设备」。
+    """
+    reason = _absent_device_reason(mgr)
+    head = f"错误: 设备未连接，无法{action}"
+    if reason:
+        return (f"{head}（最近一次连接/切换未成功：{reason}）；"
+                "查不到不等于没插设备：先 sdr_list_devices 核对能否枚举，再 sdr_connect")
+    return f"{head}；先 sdr_connect 或 sdr_open_iq_file"
 
 
 def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
@@ -4592,7 +4607,7 @@ def _noaa_apt_decode_tool(mgr, args) -> "ToolResult":
 def _spectrum_analyze(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接，请先调用 sdr_connect"
+        return _no_device_text(mgr, "做频谱分析")
     fft_size = args.get("fft_size", 1024)
     num_samples = args.get("num_samples", fft_size)
     samples = backend.read_samples(num_samples)

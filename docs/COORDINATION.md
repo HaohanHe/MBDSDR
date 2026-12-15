@@ -4641,6 +4641,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_sdr_status_link_health.py` | 证据线/248c3a42（钉住链路健康行：stale/年龄/时钟回拨/未知态/仅错误类） | 2026-12-16 02:53 | 本笔 |
 | `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号对齐实际字面量（6047/6132→6954/7039）） | 2026-12-16 02:53 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（L52 四元组坐标 5125→5164（随链路健康插入）） | 2026-12-16 02:53 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（频谱分析/读频的无设备文案带 last_connect_notice/last_conflict 原因（_no_device_text）） | 2026-12-16 02:58 | 本笔 |
+| `tests/test_sdr_no_device_reason.py` | 证据线/248c3a42（钉住无设备原因透传与无原因朴素提示） | 2026-12-16 02:58 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5164→5179（随 _no_device_text 插入）） | 2026-12-16 02:58 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6954/7039→6969/7054） | 2026-12-16 02:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

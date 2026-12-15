@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+"""没有可用 SDR 后端时，工具必须把「为什么没连上」交给模型。
+
+背景：`sdr_status` / `sdr_list_devices` / `sdr_connect` 都已经能带出
+`last_connect_notice` / `last_conflict`，但频谱分析与读频这两个最常用的入口
+仍只回一句「设备未连接」。模型据此会建议「插一根 SDR」，而真实原因可能是
+「上一台还没释放」或「libusb 被占用」。本文件钉住：
+  - 有原因 → 原因进文案，并明说「查不到不等于没插设备」+ 下一步；
+  - 无原因 → 保留朴素提示（不臆造原因）；
+  - 读频工具同时保持 `success=False` / `error=not_connected`。
+"""
+from __future__ import annotations
+
+from mbdsdr_ai.sdr_tools import (_get_frequency_result, _spectrum_analyze)
+
+
+class _Mgr:
+    def __init__(self, notice="", conflict=""):
+        self.last_connect_notice = notice
+        self.last_conflict = conflict
+
+    def get_active(self):
+        return None
+
+
+def test_spectrum_analyze_without_device_carries_reason():
+    mgr = _Mgr(notice="激活 RTL-SDR 失败: LIBUSB_ERROR_ACCESS(-3)（设备被占用）")
+    text = _spectrum_analyze(mgr, None, {})
+    assert text.startswith("错误: 设备未连接")
+    assert "LIBUSB_ERROR_ACCESS" in text
+    assert "不等于没插设备" in text
+    assert "sdr_list_devices" in text
+
+
+def test_frequency_without_device_carries_reason():
+    r = _get_frequency_result(_Mgr(conflict="旧源 0 未完全释放"))
+    assert r.success is False
+    assert r.error == "not_connected"
+    assert "旧源 0 未完全释放" in r.content
+
+
+def test_without_any_reason_keeps_plain_hint():
+    text = _spectrum_analyze(_Mgr(), None, {})
+    assert text == ("错误: 设备未连接，无法做频谱分析；"
+                    "先 sdr_connect 或 sdr_open_iq_file")
