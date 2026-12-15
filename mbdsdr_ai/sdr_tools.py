@@ -4529,7 +4529,8 @@ def _noaa_apt_decode_tool(mgr, args) -> "ToolResult":
         backend = _get_backend(mgr)
         if not backend or not backend.status.connected:
             return ToolResult(success=False,
-                              content="错误: 设备未连接（给 input_path 可离线解码 WAV/IQ 文件）")
+                              content=_no_device_text(mgr, "解码 NOAA APT")
+                              + "；也可给 input_path 离线解码 WAV/IQ 文件")
         dev_type = getattr(backend.device, "device_type", "")
         if dev_type == "iq_file":
             sr = float(backend.get_sample_rate())
@@ -4817,7 +4818,9 @@ def _wfm_stereo_tool(mgr, args) -> "ToolResult":
     else:
         backend = _get_backend(mgr)
         if not backend or not backend.status.connected:
-            return ToolResult(success=False, content="设备未连接（给 input_path 可离线解码 IQ 文件）")
+            return ToolResult(success=False,
+                              content=_no_device_text(mgr, "解调 WFM 立体声")
+                              + "；也可给 input_path 离线解码 IQ 文件")
         sr_req = float(args.get("sample_rate_khz", 240.0)) * 1e3
         old = (backend.get_frequency(), backend.get_sample_rate(),
                getattr(backend.status, "demod_mode", "WFM"))
@@ -9457,9 +9460,7 @@ def _listen_fm_tool(mgr, args) -> "ToolResult":
 
     backend = _get_backend(mgr)
     if backend is None or not getattr(backend, "status", None) or not backend.status.connected:
-        return ToolResult(success=False, content=(
-            "设备未连接，无法收听。请先 sdr_connect 连接 SDR 设备（RTL-SDR/HackRF 等），"
-            "。"))
+        return ToolResult(success=False, content=_no_device_text(mgr, "收听 FM"))
 
     # 如果已有 listener 在运行，先停掉
     if listener is not None and listener.is_running:

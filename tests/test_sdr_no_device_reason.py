@@ -97,3 +97,26 @@ def test_decode_tools_carry_reason_in_failure_envelope():
         r = fn(_Mgr(notice=_REASON), {})
         assert r.success is False
         assert "LIBUSB_ERROR_ACCESS" in r.content
+
+
+def test_noaa_apt_keeps_offline_hint_alongside_reason():
+    r = st._noaa_apt_decode_tool(_Mgr(notice=_REASON), {})
+    assert r.success is False
+    assert "LIBUSB_ERROR_ACCESS" in r.content
+    assert "input_path" in r.content
+
+
+def test_wfm_stereo_keeps_offline_hint_alongside_reason():
+    r = st._wfm_stereo_tool(_Mgr(notice=_REASON), {})
+    assert r.success is False
+    assert "LIBUSB_ERROR_ACCESS" in r.content
+    assert "input_path" in r.content
+
+
+def test_listen_fm_carries_reason_without_dangling_punctuation():
+    r = st._listen_fm_tool(_Mgr(notice=_REASON),
+                           {"action": "start", "freq_mhz": 100.0})
+    assert r.success is False
+    assert "LIBUSB_ERROR_ACCESS" in r.content
+    # 旧文案出现过「，。」这种拼接残留，改文案时别把它带回来
+    assert "，。" not in r.content
