@@ -302,6 +302,8 @@ def run_diagnostics(
         # 从这里开始必须保证串口被关闭（reader.stop() 会 join 读线程）。
         # ── 2/5 收到 NMEA ──────────────────────────────────────────────
         started = time.monotonic()
+        # 原始字节基线：本窗口内到底有没有字节进来，决定「没数据」的两种成因。
+        rx_before = int(getattr(reader, "rx_bytes", 0) or 0)
         fix, got_nmea = _poll(
             reader.get_fix,
             lambda f: str(f.get("source") or "") == "real",
@@ -310,6 +312,15 @@ def run_diagnostics(
             result.fix = _fix_view(fix)
             detail = (f"在 {timeout:.1f} s 内未收到任何合法 NMEA 语句"
                       f"（检查波特率是否为 {baud}、TX/RX 是否接反、模块是否上电）")
+            rx_got = max(0, int(getattr(reader, "rx_bytes", 0) or 0) - rx_before)
+            if rx_got == 0:
+                # 一个字节都没有：这不是「波特率差一点」，而是根本没东西在发。
+                detail += ("；本窗口内**一个字节都没有收到**——该口上没有设备在发数据"
+                           "（选错口、模块没上电，或口是蓝牙/虚拟串口）")
+            else:
+                # 字节来了却拼不出合法语句：多半是波特率不对或不是 NMEA 设备。
+                detail += (f"；本窗口收到 {rx_got} 字节但没有一条合法 NMEA"
+                           "（波特率可能不对，或该口接的不是 NMEA 设备）")
             silence = str(getattr(reader, "last_error", "") or "")
             if silence.startswith("串口 "):
                 # 读线程自己判出的「口开着却没数据」比上面的通用建议更具体：

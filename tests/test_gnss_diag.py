@@ -70,6 +70,8 @@ class FakeReader:
         self.stopped = False
         # 读线程自报的最近一次失败原因（真实 reader 有，替身默认没有）
         self.last_error = None
+        # 累计原始字节（真实 reader 的 rx_bytes；替身默认 0）
+        self.rx_bytes = 0
 
     def start(self, port, baudrate):
         self.started.append((port, baudrate))
@@ -208,6 +210,47 @@ def test_no_nmea_surfaces_reader_silence_reason(capsys):
     detail = json.loads(capsys.readouterr().out)["stages"][-1]["detail"]
     assert "读线程记录" in detail
     assert "该口不是 GNSS 模块" in detail
+
+
+def test_no_nmea_zero_bytes_says_nothing_arrived(capsys):
+    """零字节时结论必须是「该口上没有东西在发」，不是「波特率差一点」。"""
+    m = _load()
+    reader = FakeReader(_fix())
+    reader.rx_bytes = 0
+    rc = m.main(
+        ["--timeout", TIMEOUT, "--json"],
+        make_reader=lambda: reader,
+        list_ports=lambda: [{"device": "COM6"}],
+    )
+    assert rc == m.EXIT_NO_NMEA == 3
+    detail = json.loads(capsys.readouterr().out)["stages"][-1]["detail"]
+    assert "一个字节都没有收到" in detail
+    assert "选错口" in detail
+    assert "字节但没有一条合法 NMEA" not in detail
+
+
+def test_no_nmea_with_bytes_blames_baud_not_absence(capsys):
+    """有字节但没有合法语句：结论应是波特率/不是 NMEA 设备，不能怪「没插」。"""
+    m = _load()
+
+    class _BytesDuringPoll(FakeReader):
+        """轮询期间串口开始涌字节（错波特率下的典型形态）。"""
+
+        def get_fix(self):
+            self.rx_bytes = 4096
+            return super().get_fix()
+
+    reader = _BytesDuringPoll(_fix())
+    rc = m.main(
+        ["--timeout", TIMEOUT, "--json"],
+        make_reader=lambda: reader,
+        list_ports=lambda: [{"device": "COM6"}],
+    )
+    assert rc == m.EXIT_NO_NMEA == 3
+    detail = json.loads(capsys.readouterr().out)["stages"][-1]["detail"]
+    assert "收到 4096 字节" in detail
+    assert "波特率可能不对" in detail
+    assert "一个字节都没有收到" not in detail
 
 
 def test_auto_detect_uses_first_openable_candidate(capsys):

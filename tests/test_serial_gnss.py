@@ -1050,6 +1050,44 @@ def test_monitor_start_accepts_port_baud_args():
     assert m._reader.calls == [(None, 9600)]
 
 
+def test_reader_counts_raw_bytes_even_when_no_valid_nmea():
+    """字节来了但没有合法 NMEA 时，``rx_bytes`` 仍要+1——这是「波特率不对」
+    与「口上一个字节都没有」两种结论的唯一区分依据。"""
+    line = b"garbage-not-nmea\n"
+
+    class _OneGarbageThenSilent:
+        def __init__(self):
+            self._sent = False
+            self.closed = False
+            self._release = threading.Event()
+
+        def readline(self):
+            if not self._sent:
+                self._sent = True
+                return line
+            self._release.wait()
+            return b""
+
+        def close(self):
+            self.closed = True
+            self._release.set()
+
+    reader = SerialGNSSReader()
+    reader._data_timeout = 5.0          # 窗口内不靠超时触发断线
+    reader._reconnect_interval = 0.02
+    ser = _OneGarbageThenSilent()
+    reader._open_serial = lambda port, baud: ser
+    assert reader.start("COM_FAKE", 9600) is True
+    try:
+        deadline = time.time() + 2.0
+        while time.time() < deadline and reader.rx_bytes < len(line):
+            time.sleep(0.01)
+        assert reader.rx_bytes >= len(line), reader.rx_bytes
+        assert reader.get_fix()["source"] == "none", "垃圾字节不得被当成定位"
+    finally:
+        reader.stop()
+
+
 def test_monitor_is_connected_delegates():
     from mbdsdr_ai.gnss_monitor import RealGNSSMonitor
 

@@ -514,6 +514,11 @@ class SerialGNSSReader:
         self._close_retry: List[Any] = []
         # 行缓冲：批量读进来的原始字节先攒着，再按 \n 切行（见 _read_loop）
         self._buf = b""
+        # 累计收到的**原始字节数**（自对象创建起，跨重连不清零）。
+        # 只给诊断用：它把「一个字节都没来」（选错口/没上电）与「字节来了但
+        # 没有一条合法 NMEA」（波特率不符/不是 NMEA 设备）分成两种结论——
+        # 这两类故障用户要做的事完全不同。不参与任何定位/授时判定。
+        self.rx_bytes = 0
         # 热插拔状态
         self._connected = False          # 串口真正打开且近期有数据
         self._data_timeout = 5.0         # 连续无数据超过此秒数视为断线
@@ -974,6 +979,7 @@ class SerialGNSSReader:
                 stage = "buffer"
                 last_data = time.time()
                 self._connected = True
+                self.rx_bytes += len(raw)
                 self._clear_transient_error()
                 self._buf += raw
                 # 只处理完整行；半行留在缓冲里等下一批。缓冲上限防御：
