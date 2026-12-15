@@ -928,9 +928,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   口径：**兜底值必须是「明显的异常值」**——`hdop=99` 与
   `supported=False` 都是让调用方一眼能判不可信，而不是伪装成正常结果。
   同笔按 §7.7 重定位 `reference-mechanisms.md` 的 `atmosphere.py:213→219`。
-  **内核顶层清零后的边界**：这不等于「全仓无静默吞噬」——桌面
-  `desktop/main_window.py` 372 处归操作逻辑线、`scripts/repro/` 113 处属
-  一次性脚本、`mbdsdr_ai/core` 与 `mbdsdr_ai/web` 另有存量，三块都未清零。
+  **内核顶层清零后的边界（2026-12-15 按现树复核）**：这不等于「全仓无静默吞噬」——
+  桌面 `desktop/main_window.py` 372 处归操作逻辑线、`scripts/repro/` 112 处属
+  一次性脚本；`mbdsdr_ai/core` 与 `mbdsdr_ai/web` 在批次 BR 之后已无 K06
+  非 INFO 项（见下方 BR 段），两块合计 484 与实测 `silent` 自洽。
+  这条「repro 属一次性取证、不进产品面」的豁免口径**不再只靠口头**：由
+  `tests/test_repro_scripts_scope.py` 机械钉住三条——目录内脚本必须按日期命名
+  或在 `SUPPORT_MODULES` 登记理由、产品/测试代码不得反向 import repro 模块、
+  目录内不得出现 `test_*.py`；并做了两处反证（临时放无日期脚本 / 临时在
+  `tests/` 里 import `_qsettings_startup`，两条都必须红）。
   批次 BR 收**内核服务面（MCP/CLI/工具面映射）** 4 处：`silent=914` /
   `defects=913`，ratchet 136→134。`core/cli.py` 1 处（连设备名都读不到时
   文案照旧「未知设备」，debug 分清「后端没连」与「get_status 炸了」）、
