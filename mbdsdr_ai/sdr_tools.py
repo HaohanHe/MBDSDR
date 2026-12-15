@@ -3273,14 +3273,19 @@ def _switch_device_result(mgr, device_id: str) -> "ToolResult":
     active = mgr.get_active()
     if ok and active is not None:
         return ToolResult(success=True, content=f"已切换到: {active.device.name}")
-    reason = getattr(mgr, "last_conflict", "") or "设备不存在或无法打开"
+    # 原因要按「谁知道」排序：`switch_device` 内部会走一遍 connect，失败时
+    # 后端留下的 `last_connect_notice` 比 `last_conflict` 更贴近真因；两者都空
+    # 时不许写成「设备不存在」——那是把「没记录」当成「查过了」。
+    reason = _absent_device_reason(mgr)
     pending = ""
     if active is not None and mgr._backend_needs_cleanup(active):
         pending = (f"；旧源 {active.device.device_id} 的句柄/占用尚未确认释放并保留，"
                    "请先重试 sdr_disconnect，不要直接再次切换")
+    head = (f"切换失败：{reason}" if reason
+            else "切换失败：管理器没有留下失败原因（这不等于「设备不存在」）")
     return ToolResult(
         success=False,
-        content=(f"切换失败：{reason}。先用 sdr_list_devices 核对 device_id"
+        content=(f"{head}。先用 sdr_list_devices 核对 device_id 是否能枚举到"
                  f"{pending}"),
         error="device_unavailable",
     )
