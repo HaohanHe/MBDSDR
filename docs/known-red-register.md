@@ -256,11 +256,12 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `ac4b03d7` 之后 + 批次 CS 工作树）**：`silent=537` /
-  `defects=536` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=68`，其中 **`mbdsdr_ai/` 内 ERROR 级
-  已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CS 逐批留痕（下方复核段逐批记账）。
+- **现状读数（2026-12-15，HEAD `17d9afcc` 之后 + 批次 CT 工作树）**：`silent=502` /
+  `defects=501` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=42`，其中 **`mbdsdr_ai/` 内 ERROR 级
+  已为 0**，**`tests/` 下 K06 非 INFO 项已归零（0 文件 / 0 项）**。
+  上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
+  **不是现状**；自 2026-12-13 起按批次 A–CT 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；`desktop/`
   其余产品文件已清零（含 `desktop/rf_sky_view.py`，批次 CJ），**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，其次为 `tests/` 下
@@ -1151,6 +1152,24 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   窗口几何。
   口径同 CK：**测试装置的兜底分支也要能解释自己**，无硬件时照旧诚实跳过
   （`test_gui_real_hardware` 本机 1 skipped）。
+  批次 CT 收**tests/ 剩余 35 个文件各 1 处**（三分组并行处理）：`silent=502` /
+  `defects=501`，ratchet 68→42，**`tests/` 下 K06 非 INFO 项归零
+  （0 文件 / 0 项）**。覆盖面：桌面夹具收尾 `_disconnect` /
+  `_teardown_connection` / 关窗（22 个文件）、控制器与 worker 收尾
+  （`cli`、`decoder_streamability`、`four_entry_state_parity`、
+  `start_decoder_capability_honesty`、`floating_layout_memory`、
+  `escape_cancels_long_ops`）、以及 9 个兜底分支（`fake_rtl` 同步 import
+  rtlsdr 失败仍装 fake 包、`bookmark_tags` 写回配置落盘失败、`clean_exc`
+  的 numpy 空数组 max、`full_integration` 的 dry-call 计入崩溃清单、
+  `gk2a_jp2` 截断 JP2 交断言判红、`identity_redline` 的 git 清单退化目录扫描、
+  `sky_track_frame_merge` 停跟踪、`ui_gap_fill` 切回 ide、`tool_health_check`
+  无参调用异常归 CRASH 继续）。
+  口径：**「计入崩溃清单 / 交断言判红 / 退化扫描」这些判定一个没改成放过**，
+  日志只补异常文本；`clean_exc` 那条的语义是「本用例正是要它处理这个异常」。
+  行号影响：三个被四元组引用的文件整体下移 3 行，已按 §7.7 只改行号——
+  `test_identity_redline.py:201→205`、`test_user_layouts.py:33→36`、
+  `test_ui_wiring_audit.py:73→76`（基准 `fe43c747` / `692fb3ce` /
+  `86fdbd0b` 均不变，提交 `17d9afcc`）；verify_claims 回 163|0|0|0。
   批次 CS 收**九个测试文件** 9 处（`test_main_window_session_gate.py` /
   `test_hw_rejection_visible.py` 的收尾 `_disconnect`，
   `test_listen_state_machine.py` / `test_shortcuts_guard.py` /

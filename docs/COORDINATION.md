@@ -4527,6 +4527,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_user_layouts.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
 | `tests/tool_health_check.py` | 证据线/248c3a42（K06 批次 CT：工具无参调用抛异常归 CRASH 后继续补 debug 日志） | 2026-12-15 19:55 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 CT 后四元组重定位 3 条：identity_redline 201→205、user_layouts 33→36、ui_wiring_audit 73→76（基准均不变）） | 2026-12-15 20:01 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CT 台账留痕：现状读数 502/501/42 与 tests 归零说明） | 2026-12-15 20:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
