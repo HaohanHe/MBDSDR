@@ -3449,21 +3449,37 @@ def _sdr_connect(mgr, device_id, store=None):
             content += "；" + "；".join(notes)
         return ToolResult(success=True, content=content)
 
-    reason = note or getattr(mgr, "last_conflict", "") or "连接失败"
-    content = f"连接失败：{reason}"
+    reason = note or getattr(mgr, "last_conflict", "") or ""
+    if reason:
+        content = f"连接失败：{reason}"
+    else:
+        # 管理器没留原因时不能只写「连接失败：连接失败」——那是同义反复，
+        # 也会被模型读成「设备不存在」。这里如实说「没有原因」，并给下一步。
+        content = ("连接失败：管理器没有留下失败原因（这不等于「设备不存在」，"
+                   "也不是「没插设备」的结论）")
     if attempts > 1:
         content += (f"（已尝试 {tried} 次、间隔 {interval:g}s，已停止重试；"
                     f"不会无限静默重试）")
+    enumerated = True
+    enum_error = ""
     try:
         devices = mgr.list_devices()
     except Exception as e:  # noqa: BLE001 - 枚举失败不能盖住真实失败原因
         logger.debug("list_devices 失败（仅影响提示里的可选清单）: %s", e)
         devices = []
+        enumerated = False
+        enum_error = f"{type(e).__name__}: {e}"
     if devices:
         choices = "；".join(
             f"{i}) {d.get('name')}（{d.get('device_id')}）"
             for i, d in enumerate(devices, 1))
         content += f"。可用设备：{choices}。请显式传 device_id 指定要连哪台。"
+    elif enumerated:
+        content += ("。当前未枚举到任何设备：先确认插好/驱动（Windows 用 Zadig "
+                    "装 WinUSB），再用 sdr_list_devices 看每条来源的枚举原因。")
+    else:
+        content += (f"。枚举设备时出错（{enum_error}）：无法判断是「本机没有设备」"
+                    "还是「枚举本身失败」，不要据此断言设备不存在。")
     if notes:
         content += "；" + "；".join(notes)
     return ToolResult(success=False, content=content)
