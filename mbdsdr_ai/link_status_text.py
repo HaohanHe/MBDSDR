@@ -157,6 +157,26 @@ def fix_dimension_note(value: Any) -> str:
     return FIX_DIM_TEXT.get(dim, "")
 
 
+#: 天空图卡片这类窄位置的短标签（与 ``FIX_DIM_TEXT`` 同源同判据）。
+#: 只有 GSA 明说 1 才是「无（定位）」；0/None 是「没收到 GSA」，一律「未知」——
+#: 旧实现把两者都画成「无」，于是不吐 GSA 的模块明明已定位，卡片却说没定位。
+FIX_DIM_SHORT = {1: "无", 2: "2D", 3: "3D"}
+FIX_DIM_UNKNOWN_SHORT = "未知"
+
+
+def fix_dimension_short(value: Any, unknown: str = FIX_DIM_UNKNOWN_SHORT) -> str:
+    """定位维度短标签：3/2/1 → ``3D``/``2D``/``无``；没报（0/None/垃圾值）→ unknown。"""
+    if isinstance(value, bool) or value is None:
+        return unknown
+    if isinstance(value, float) and not value.is_integer():
+        return unknown
+    try:
+        dim = int(value)
+    except (TypeError, ValueError):
+        return unknown
+    return FIX_DIM_SHORT.get(dim, unknown)
+
+
 def fix_age_note(value: Any, stale_after_s: float = FIX_STALE_S) -> str:
     """定位年龄的一句话：新鲜给空串，不新/时钟回拨各给一句。
 

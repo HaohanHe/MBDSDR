@@ -81,6 +81,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Tuple, Set
 
 from mbdsdr_ai.time_format import resolve_tz_info
+from mbdsdr_ai.link_status_text import fix_dimension_short
 
 from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal, QEvent
 from PySide6.QtGui import (
@@ -167,6 +168,11 @@ except ImportError:  # pragma: no cover - 兼容 desktop 目录直接上 sys.pat
 
 from themes import relative_luminance
 from tokens import tokens
+
+#: 天空图没有卫星可画时的空态文案。判据只有「GSV 有没有进来」，而串口可能
+#: 连着、只吐 GGA/RMC（有的模块默认关 GSV）——所以只报「没有卫星数据」，
+#: 不写「未连接」（那是另一件事，且这里没有连接状态可依据）。
+_GNSS_NO_DATA_TEXT = "GNSS 无卫星数据（未收到 GSV）"
 
 _log = logging.getLogger(__name__)
 
@@ -3542,6 +3548,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         self._gnss_connected = len(self._gnss_satellites) > 0
         self.update()
+
+    def _gnss_fix_text(self) -> str:
+        """卡片上的「固定: …」：3D/2D/无，**没收到 GSA 时写「未知」**。
+
+        旧实现用 ``{3:"3D",2:"2D"}.get(..., "无")``，把「没收到 GSA」（0）与
+        「接收机报无定位」（1）画成同一个「无」——不少模块根本不吐 GSA，于是
+        明明已定位，天空图卡片却说没定位。短标签词汇收口在
+        ``link_status_text.fix_dimension_short``，不再本文件自写一份映射。
+        """
+        return fix_dimension_short(self._gnss_fix_type)
 
     def add_object(self, obj: SkyObject):
         self._objects.append(obj)
@@ -10762,8 +10778,12 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             # 这行字直接画在天光渐变上，没有卡片底：固定 gray_300 夜间
             # 1.65–3.19:1、白天（天顶 #3F6E9E 起）低到 1.18:1。改用昼夜自适应墨色。
             painter.setPen(self._ink())
+            # 只写「没有卫星数据」。这里唯一的判据是 GSV 有没有进来，而串口
+            # 完全可能连着、只吐 GGA/RMC（有的模块默认关 GSV）——写「未连接」
+            # 就把「没数据」说成了「没插/没开」。
             painter.drawText(QRectF(0, self.height() * 0.30, self.width(), 60),
-                             Qt.AlignHCenter | Qt.AlignVCenter, "GNSS 未连接")
+                             Qt.AlignHCenter | Qt.AlignVCenter,
+                             _GNSS_NO_DATA_TEXT)
             painter.restore()
             return
 
@@ -10773,7 +10793,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         n_vis = len(self._gnss_satellites)
         n_used = len(self._gnss_sats_used)
-        fix_txt = {3: "3D", 2: "2D"}.get(self._gnss_fix_type, "无")
+        fix_txt = self._gnss_fix_text()
 
         cons_order = ["GPS", "BeiDou", "GLONASS", "Galileo", "未知"]
         rows = [c for c in cons_order if counts.get(c, 0) > 0]
