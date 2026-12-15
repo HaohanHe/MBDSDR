@@ -673,7 +673,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_status",
-        description="查询当前 SDR 设备完整状态（连接状态/频率/采样率/增益/AGC/解调模式/RSSI/SNR/录音状态/温度）。前置条件: 无（未连接也可查询）。失败恢复: 未连接时返回未连接状态而非报错。能力边界: 只读查询，不改变任何设备状态; 任何操作前不确定设备状态时，先用它确认。",
+        description="查询当前 SDR 设备完整状态（连接状态/频率/采样率/增益/AGC/解调模式/RSSI/SNR/录音状态/温度/链路健康/重连次数/丢样与欠读）。前置条件: 无（未连接也可查询）。失败恢复: 未连接时返回未连接状态而非报错。能力边界: 只读查询，不改变任何设备状态; 任何操作前不确定设备状态时，先用它确认。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: ToolResult(
             success=True,
@@ -3655,6 +3655,23 @@ def _link_health_line(status: SDRStatus) -> str:
     return text
 
 
+def _reconnect_line(status: SDRStatus) -> str:
+    """重连次数一行：>0 才写。
+
+    `reconnect_count` 是「现在连着、但这一路已经断过若干次」的唯一痕迹：
+    网络源（rtl_tcp/SpyServer）半路掉线又被 `reconnection` 自动拉回后，
+    `link_state` 会重新变回 `connected`、读数也照旧，报「链路正常」并不算撒谎，
+    却会让用户/模型完全不知道这条链路刚才在抖。0 次不出行（不占位）。
+    """
+    try:
+        count = int(getattr(status, "reconnect_count", 0) or 0)
+    except (TypeError, ValueError):
+        return ""
+    if count <= 0:
+        return ""
+    return f"重连: 已自动重连 {count} 次（进程启动以来；当前连着不代表没断过）"
+
+
 def _no_device_text(mgr, action: str) -> str:
     """没有可用后端时的统一失败文案：带上管理器已知的失败原因。
 
@@ -3700,7 +3717,7 @@ def _retune_line(status: SDRStatus) -> str:
 
 
 def _data_quality_line(status: SDRStatus) -> str:
-    """数据质量一行：丢样/欠读/缓冲水位；全为零或未知时不占位。
+    """数据质量一行：丢样/欠读/切换丢弃/缓冲水位；全为零或未知时不占位。
 
     这几项是「连着、也有读数，但数据在掉」的唯一证据：半速源、环形缓冲覆盖、
     读侧跟不上都只在这里留下痕迹，模型看不到就会把频谱当可靠读数解释。
@@ -3712,6 +3729,9 @@ def _data_quality_line(status: SDRStatus) -> str:
     underruns = int(getattr(status, "underruns", 0) or 0)
     if underruns > 0:
         parts.append(f"欠读 {underruns} 次")
+    retune_dropped = int(getattr(status, "retune_dropped_samples", 0) or 0)
+    if retune_dropped > 0:
+        parts.append(f"切换丢弃 {retune_dropped:,} 样点")
     level = str(getattr(status, "buffer_level", "") or "").strip()
     if level:
         text = f"缓冲 {level}"
@@ -3769,6 +3789,9 @@ def _format_status(status: Optional[SDRStatus], reason: str = "",
     link_line = _link_health_line(status)
     if link_line:
         lines.append(link_line)
+    reconnect_line = _reconnect_line(status)
+    if reconnect_line:
+        lines.append(reconnect_line)
     retune_line = _retune_line(status)
     if retune_line:
         lines.append(retune_line)
