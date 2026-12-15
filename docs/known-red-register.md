@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `e9ae9b4f` 之后 + 批次 CO 工作树）**：`silent=574` /
-  `defects=573` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=91`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `fcc98808` 之后 + 批次 CP 工作树）**：`silent=564` /
+  `defects=563` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=88`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CO 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CP 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；`desktop/`
   其余产品文件已清零（含 `desktop/rf_sky_view.py`，批次 CJ），**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，其次为 `tests/` 下
@@ -1151,6 +1151,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   窗口几何。
   口径同 CK：**测试装置的兜底分支也要能解释自己**，无硬件时照旧诚实跳过
   （`test_gui_real_hardware` 本机 1 skipped）。
+  批次 CP 收**五个测试文件** 10 处（`test_bookmark_bandwidth.py` 2 +
+  `test_import_identity_guard.py` 2 + `test_lrpt_meteor_real_golden.py` 2 +
+  `test_theme_switch_feedback.py` 2 + `test_ui_vfo_constellation.py` 2）：
+  `silent=564` / `defects=563`，ratchet 91→88。覆盖夹具收尾拆连接与还原
+  设置落盘、私有导入点目标模块导入失败（按环境缺依赖跳过）、真录
+  Viterbi 与 CADU 擦除解码失败、模块级窗口关闭与收尾切回原主题、停热插拔
+  轮询定时器。
+  口径：**「跳过/继续」的判定一个字没改**——尤其 LRPT 真录两条是「该朝向
+  /该候选不可解，继续下一个」，日志只带上异常文本；`skip` 语义仍是
+  「环境缺依赖不算绿」。行号影响：无四元组引用这 5 个文件。
   批次 CO 收**五个 UI 行为测试文件** 10 处（`test_interaction_wiring.py` 2 +
   `test_record_replay_fidelity.py` 2 + `test_ui_interaction_guard.py` 2 +
   `test_ui_layout_actions.py` 2 + `test_ui_stability_resources.py` 2）：
