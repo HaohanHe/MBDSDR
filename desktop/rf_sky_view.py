@@ -9232,7 +9232,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             try:
                 from mbdsdr_ai.celestial_geometry import azalt_from_vec
                 az, alt = azalt_from_vec(j2000_to_altaz(v, gs, jd))
-            except Exception:
+            except Exception as exc:
+                _log.debug("升降扫描单点换算失败，跳过该采样: %s", exc)
                 continue
             above = alt > threshold_alt_deg
             if prev_above is False and above and out["rise_jd"] is None:
@@ -9266,7 +9267,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             from mbdsdr_ai.skyengine.sky_culture import names_for_hip
             enabled = set(self.constellation_systems())
             all_names = names_for_hip(hip) or {}
-        except Exception:
+        except Exception as exc:
+            _log.debug("文化星名查询失败，卡片少一行: %s", exc)
             return ""
         if not isinstance(all_names, dict):
             return ""
@@ -9297,7 +9299,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 continue
             try:
                 tag = str(_constel.system_info(pack_id).get("tag") or pack_id)
-            except Exception:
+            except Exception as exc:
+                _log.debug("文化系统名读取失败，标签退回 id %s: %s", pack_id, exc)
                 tag = str(pack_id)
             bits.append(f"{tag}：{name}")
             if len(bits) >= limit:
@@ -9571,7 +9574,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 # None = 选中天体在视轴背面：不兜到中心画假环，信息卡照常出。
                 pos = self._sky_to_screen_finite(
                     az, max(self._display_alt_deg(alt), -2.0))
-            except Exception:
+            except Exception as exc:
+                _log.debug("选中高亮环位置换算失败，本帧不画环: %s", exc)
                 pos = None
             if pos is not None:
                 # 选中环同样是静态的：不再按 2s 呼吸缩放（理由同上）。
@@ -9609,7 +9613,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                     gs, self._current_jd())
                 az, alt = azalt_from_vec(vv)
                 azalt_text = f"{format_azimuth(az)}  {self._format_alt_pair(alt)}"
-            except Exception:
+            except Exception as exc:
+                _log.debug("信息卡实时方位/高度换算失败，显示占位: %s", exc)
                 azalt_text = "—"
         kv = [
             ("星等 (mag)", "—" if info.get("mag") is None
@@ -10000,7 +10005,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         """左下读数卡当前占用矩形（布局避让用；尺寸随窗口变，随时可算）。"""
         try:
             return QRectF(self._immersive_card_geometry()["rect"])
-        except Exception:  # pragma: no cover - 字体/历表异常不外溢到布局
+        except Exception as exc:  # pragma: no cover - 字体/历表异常不外溢到布局
+            _log.debug("沉浸卡几何计算失败，按空矩形避让: %s", exc)
             return QRectF()
 
     def _draw_immersive_card(self, painter: QPainter) -> None:
@@ -11032,8 +11038,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                       if center_pos is not None else None)
             self.zoom_at_cursor(num_steps, cursor)
             self._note_sky_manual_adjust()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("双指捏合缩放处理失败，本拍不动视角: %s", exc)
 
     def _on_touch_pan(self, dx: float, dy: float) -> None:
         """单指拖动平移：复用 SkyInteractionHandler 的 screen_to_sky 反投影平移。"""
@@ -11058,8 +11064,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self.view_state.pan(daz, dalt)
             self.on_view_changed()
             self._note_sky_manual_adjust()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("单指拖动平移处理失败，本拍不动视角: %s", exc)
 
     # ------------------------------------------------------------------ 钩子
     def on_view_changed(self) -> None:
@@ -11320,8 +11326,8 @@ class RFSkyViewPanel(QFrame):
             eng.set_unix(eng.now_unix() + seconds)
             # 告知锁定逻辑：这是一次性跳时，不是正常时间推进
             self.sky_view.notify_time_jump(jump)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("跳时通知失败，锁定逻辑本拍不更新: %s", exc)
         self._update_label()
 
     def _reset_time(self):
@@ -11336,8 +11342,8 @@ class RFSkyViewPanel(QFrame):
             label = ("跳到此刻" if abs(delta) < 1.0
                      else f"跳到此刻 {format_duration_s(delta)}")
             self.sky_view.notify_time_jump(label)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("回到此刻失败，时间基准保持原状: %s", exc)
         self._update_label()
 
     def _set_rate(self, rate: float):
@@ -11359,8 +11365,8 @@ class RFSkyViewPanel(QFrame):
                 if eng._sim_jd is None:
                     eng.set_unix(eng.now_unix())
                 eng.set_rate(float(rate))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("设置时间倍率失败，按钮状态仍按请求值刷新: %s", exc)
         for label, btn in self._rate_buttons.items():
             want = {"⏸": 0.0, "▶": 1.0}.get(label)
             if want is not None:
@@ -11386,14 +11392,16 @@ class RFSkyViewPanel(QFrame):
             else:
                 suffix = f" · 倒放 ×{abs(rate):g} 模拟时间"
             self.time_label.setText(format_utc_datetime(t) + suffix)
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间标签刷新失败，退回「实时」: %s", exc)
             self.time_label.setText("实时")
 
     def get_sim_time(self) -> float:
         try:
             from mbdsdr_ai.new_spacetime import get_time_engine
             return get_time_engine().now_unix()
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，模拟时刻按墙钟: %s", exc)
             return time.time()
 
     def set_objects(self, objects):
@@ -11447,7 +11455,8 @@ def compute_pass_peaks(catalog, lat, lon, alt_km, t0_unix, *,
         name = str(entry["name"])
         try:
             sat = Satrec.twoline2rv(str(entry["line1"]), str(entry["line2"]))
-        except Exception:
+        except Exception as exc:
+            _log.debug("过境预测中卫星 %s TLE 无效，跳过: %s", name, exc)
             continue
 
         def _el_at(sec: float):
@@ -11455,7 +11464,8 @@ def compute_pass_peaks(catalog, lat, lon, alt_km, t0_unix, *,
                 st = orbit._state_from_satrec(
                     sat, name, (t0_unix + sec) / 86400.0 + 2440587.5,
                     lat, lon, alt_km)
-            except Exception:
+            except Exception as exc:
+                _log.debug("过境仰角采样失败，按无解处理: %s", exc)
                 return None
             return None if st is None else float(st["elevation"])
 
@@ -11620,7 +11630,8 @@ class SatelliteTracker:
             return False
         try:
             rows = provider()
-        except Exception:
+        except Exception as exc:
+            _log.debug("卫星目录提供方失败，保留上一份目录: %s", exc)
             return False
         if rows is None:
             return False
@@ -11642,7 +11653,8 @@ class SatelliteTracker:
         try:
             from sgp4.api import Satrec
             sat = Satrec.twoline2rv(line1, line2)
-        except Exception:
+        except Exception as exc:
+            _log.debug("卫星 %s 的 TLE 解算失败，缓存里不留旧值: %s", name, exc)
             return None
         self._satrec_cache[name] = sat
         return sat
@@ -11654,7 +11666,8 @@ class SatelliteTracker:
             eng = get_time_engine()
             eng.tick()
             return eng.now_unix()
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，模拟秒按墙钟: %s", exc)
             return time.time()
 
     def _compute_sun_moon(self, t_unix: float) -> Tuple[Optional[Dict], Optional[Dict], float]:
@@ -11666,7 +11679,8 @@ class SatelliteTracker:
             from mbdsdr_ai import atmosphere
             sun_alt = atmosphere.sun_altitude_deg(jd, self.lat, self.lon)
             brightness = atmosphere.sky_brightness_factor(sun_alt)
-        except Exception:
+        except Exception as exc:
+            _log.debug("天色亮度因子不可用，按 0 处理: %s", exc)
             sun_alt = None
         try:
             from mbdsdr_ai.atmosphere import _sun_ra_dec_deg, _gmst_deg
@@ -11685,8 +11699,8 @@ class SatelliteTracker:
             sin_az = -math.cos(dec_r) * math.sin(ha) / cos_alt
             az = (math.degrees(math.atan2(sin_az, cos_az)) + 360.0) % 360.0
             sun = {"az": az, "alt": alt}
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("太阳低精度坐标计算失败，本拍不带太阳: %s", exc)
         try:
             from mbdsdr_ai import solar_system as _sol
             sp = _sol.get_sun_position(
@@ -11699,8 +11713,8 @@ class SatelliteTracker:
                        "ra_deg": sp.ra_deg, "dec_deg": sp.dec_deg,
                        "distance_au": sp.distance_au,
                        "diameter_deg": sp.angular_diameter_deg}
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("太阳视直径历表不可用，保留仅方位/高度的太阳: %s", exc)
         try:
             from mbdsdr_ai import solar_system
             mp = solar_system.get_moon_position(
@@ -11713,7 +11727,8 @@ class SatelliteTracker:
                         "illum": mp.illumination,
                         "phase_angle_deg": mp.phase_angle_deg,
                         "diameter_deg": mp.angular_diameter_deg}
-        except Exception:
+        except Exception as exc:
+            _log.debug("月球历表计算失败，本拍不带月亮: %s", exc)
             moon = None
         return sun, moon, brightness
 
@@ -11768,8 +11783,8 @@ class SatelliteTracker:
         try:
             sun, moon, brightness = self._compute_sun_moon(t_unix)
             self.sky_view.set_celestial_bodies(sun, moon, brightness)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("日月与天色计算失败，本拍保留旧值: %s", exc)
 
         # TLE 目录为空 -> 不计算卫星（过期轨迹/过境也要撤掉，不冒充现行数据）
         if not self._catalog:
@@ -11810,7 +11825,8 @@ class SatelliteTracker:
                     sat, name, jd_utc,
                     self.lat, self.lon, self.alt_km,
                     epoch=line1[18:32].strip() if len(line1) > 32 else "")
-            except Exception:
+            except Exception as exc:
+                _log.debug("过境扫描中卫星 %s 状态解算失败，跳过: %s", name, exc)
                 continue
 
             if state is None:
@@ -11855,7 +11871,8 @@ class SatelliteTracker:
                         self.lat, self.lon, self.alt_km)
                     if st is not None:
                         pts.append((float(st["azimuth"]), float(st["elevation"])))
-                except Exception:
+                except Exception as exc:
+                    _log.debug("轨迹点解算失败，跳过该点（卫星 %s）: %s", name, exc)
                     continue
             if pts:
                 # 带锚点：快转下视图侧据此重算完整曲线，不画过期轨迹
@@ -11870,8 +11887,8 @@ class SatelliteTracker:
         # 未来过境列表（best-effort；快转下按模拟时间差重算，见 _maybe_refresh_passes）
         try:
             self._maybe_refresh_passes(jd_utc, t_unix)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("过境列表刷新失败，本拍保留旧列表: %s", exc)
 
     def _engine_rate(self) -> float:
         """当前时间倍率（取不到引擎按 1.0）。"""
@@ -11905,7 +11922,8 @@ class SatelliteTracker:
         """取宿主（主窗口）的 settings 实例；取不到时用 schema 默认值。"""
         try:
             return getattr(self.sky_view.window(), "settings", None)
-        except Exception:
+        except Exception as exc:
+            _log.debug("宿主导出设置取不到，按 schema 默认值: %s", exc)
             return None
 
     def _refresh_passes(self, jd_utc: float):
@@ -11966,7 +11984,8 @@ def _catalog_freq_mhz(name: str, fallback: Optional[float]) -> Optional[float]:
     try:
         from mbdsdr_ai.sat_links import tuning_advice
         advice = tuning_advice(name)
-    except Exception:  # noqa: BLE001 - 目录缺失时用兜底值，不让目录崩坏天空
+    except Exception as exc:  # noqa: BLE001 - 目录缺失时用兜底值，不让目录崩坏天空
+        _log.debug("链路目录不可用，下行频率退回兜底值: %s", exc)
         return fallback
     if advice.get("found"):
         return float(advice["downlink"]["freq_hz"]) / 1e6
