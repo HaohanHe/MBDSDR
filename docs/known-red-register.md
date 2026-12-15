@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `560827cc` 之后 + 批次 CN 工作树）**：`silent=584` /
-  `defects=583` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=93`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `e9ae9b4f` 之后 + 批次 CO 工作树）**：`silent=574` /
+  `defects=573` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=91`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CN 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CO 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；`desktop/`
   其余产品文件已清零（含 `desktop/rf_sky_view.py`，批次 CJ），**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，其次为 `tests/` 下
@@ -1151,6 +1151,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   窗口几何。
   口径同 CK：**测试装置的兜底分支也要能解释自己**，无硬件时照旧诚实跳过
   （`test_gui_real_hardware` 本机 1 skipped）。
+  批次 CO 收**五个 UI 行为测试文件** 10 处（`test_interaction_wiring.py` 2 +
+  `test_record_replay_fidelity.py` 2 + `test_ui_interaction_guard.py` 2 +
+  `test_ui_layout_actions.py` 2 + `test_ui_stability_resources.py` 2）：
+  `silent=574` / `defects=573`，ratchet 93→91。覆盖的是停启动定时器
+  （不自动连真硬件）、收尾 `_disconnect()`/`_stop_replay()`、清理窗口几何
+  配置失败保留原文件、复原观测点后重套用站址失败。
+  口径：**这些 `except: pass` 存在的理由就是「不连真硬件/不影响断言」，
+  日志只把理由与被吞的异常对齐**——夹具顺序、清理流程与断言一字未动；
+  该批五个文件的 K06 非 INFO 项归零。行号影响：无四元组引用这 5 个文件。
   批次 CN 收**三个测试装置文件** 6 处（`mbdsdr_ai/tests/test_sat_links_machine.py` 2 +
   `tests/test_sdr_backend_audio.py` 2 + `tests/tool_selftest.py` 2）：
   `silent=584` / `defects=583`，ratchet 94→93。卫星发射机机器数据源的
