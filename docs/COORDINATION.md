@@ -4550,6 +4550,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/design-basis.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：tokens.py:401→404（符号 planetarium_strip_w，两处，基准不变）） | 2026-12-15 20:30 | 本笔 |
 | `docs/design_tokens_mapping.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：tokens.py:211→214（字面量 #9A5F33，基准不变）） | 2026-12-15 20:30 | 本笔 |
 | `docs/redundancy-register.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：connect_request_store.py:341→344（符号 fill_payload，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CU 台账留痕：现状读数 484/483/32、desktop 剩余面按现树校准、逐批复核段） | 2026-12-15 20:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

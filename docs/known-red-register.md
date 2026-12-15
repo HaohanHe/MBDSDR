@@ -256,17 +256,16 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `17d9afcc` 之后 + 批次 CT 工作树）**：`silent=502` /
-  `defects=501` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=42`，其中 **`mbdsdr_ai/` 内 ERROR 级
-  已为 0**，**`tests/` 下 K06 非 INFO 项已归零（0 文件 / 0 项）**。
+- **现状读数（2026-12-15，HEAD `0085ea01` 之后 + 批次 CU 工作树）**：`silent=484` /
+  `defects=483` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=32`，其中 **`mbdsdr_ai/` 内 ERROR 级
+  已为 0**，**`tests/` 与 `mbdsdr_ai/tests` 下 K06 非 INFO 项已归零**。
   上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CT 逐批留痕（下方复核段逐批记账）。
-  剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；`desktop/`
-  其余产品文件已清零（含 `desktop/rf_sky_view.py`，批次 CJ），**内核产品
-  代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，其次为 `tests/` 下
-  若干 2–3 处的小型测试装置文件；`mbdsdr_ai/tests` 6 处属测试装置；`scripts/repro/` 113 处属**一次性复现脚本**
-  （见下方 BH 段落的口径说明，不入白名单）。
+  **不是现状**；自 2026-12-13 起按批次 A–CU 逐批留痕（下方复核段逐批记账）。
+  剩余面只有两块：`desktop/main_window.py`（372，归操作逻辑线）与
+  `scripts/repro/`（112，一次性复现脚本，见下方 BH 段落口径，不入白名单）；
+  合计 484 与实测 `silent` 自洽。`desktop/` 其余文件**曾有 13 个各 1 处**
+  （此前「已清零」的写法不准确，批次 CU 已逐处收掉、不再有残余）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
   2026-11-09 的读数，结论（未修、不抬基线）不变。
@@ -1152,6 +1151,23 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   窗口几何。
   口径同 CK：**测试装置的兜底分支也要能解释自己**，无硬件时照旧诚实跳过
   （`test_gui_real_hardware` 本机 1 skipped）。
+  批次 CU 收**desktop 残余 13 + 内核测试 4 + 验收脚本 1，共 18 处**：
+  `silent=484` / `defects=483`，ratchet 42→32。desktop 侧
+  （`ai_sdr_session`/`ai_steps`/`connect_request_store`/`constants`/
+  `diagnostics_data`/`mode_registry`/`perf_profile`/`pointing_dialog`/
+  `satellite_reception`/`settings_panel`/`situation_sound`/`spatial_export`/
+  `tokens`）全部是「依赖/能力不可用 → 退回字面量或跳过该动作」的降级分支，
+  其中 `constants.py` 与 `connect_request_store.py` 的 logger 被上移到
+  模块级 try 之前（否则回退分支自己会 NameError）；`satellite_reception`
+  那处是 ERROR 级 EMPTY，改用 `error` 级留痕。
+  口径：**降级方向与返回值全都没改**——退回 2_400_000、退回 str()、
+  退回 10.0pt、按放行处理、按空提示，逐项原样；只有异常文本进日志。
+  同时更正台账此前「`desktop/` 其余产品文件已清零」的不准确表述：实际曾
+  有 13 个文件各 1 处，本批逐处收掉后才真正归零。
+  行号影响：`constants.py`（→`:44`）、`tokens.py`（→`:214` / `:404`）、
+  `connect_request_store.py`（→`:344`）四处 prose 锚点按 §7.7 只改行号，
+  基准 `d0b585a0` / `f6b84942` / `5ba61b70` / `f336aed9` 均不变
+  （提交 `0085ea01`）；verify_claims 回 163|0|0|0。
   批次 CT 收**tests/ 剩余 35 个文件各 1 处**（三分组并行处理）：`silent=502` /
   `defects=501`，ratchet 68→42，**`tests/` 下 K06 非 INFO 项归零
   （0 文件 / 0 项）**。覆盖面：桌面夹具收尾 `_disconnect` /
