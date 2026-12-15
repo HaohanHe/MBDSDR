@@ -4594,6 +4594,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_device_manager.py` | 证据线/248c3a42（notes 收集用例 + 替身签名跟随） | 2026-12-16 00:24 | 本笔 |
 | `tests/test_sdr_diag.py` | 证据线/248c3a42（后端说明回执与纯函数用例） | 2026-12-16 00:24 | 本笔 |
 | `tests/test_wfm_stereo_deemph.py` | 证据线/248c3a42（枚举替身接受 notes 出参） | 2026-12-16 00:24 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（GNSS 快照新增 port_error（串口/重连原因，缺省 null）） | 2026-12-16 00:41 | 本笔 |
+| `desktop/status_panel.py` | 证据线/248c3a42（未连接细分「串口开着但没数据」，原因放 tooltip） | 2026-12-16 00:41 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（状态信封放行 port_error） | 2026-12-16 00:41 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（补 port_error 字段口径（缺省不写）） | 2026-12-16 00:41 | 本笔 |
+| `tests/test_runtime_sources.py` | 证据线/248c3a42（port_error 进快照/缺省 null 用例） | 2026-12-16 00:41 | 本笔 |
+| `tests/test_status_panel_gnss_antenna.py` | 证据线/248c3a42（未连接细分与 tooltip 三条用例（接管超时旧 claim）） | 2026-12-16 00:41 | 本笔 |
+| `tests/test_device_gateway.py` | 证据线/248c3a42（port_error 透传用例） | 2026-12-16 00:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

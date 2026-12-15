@@ -568,11 +568,17 @@ class RuntimeSources:
             "satellites": None,
             "hdop": None,
             "reason": "",
+            # 串口侧「为什么连不上/没数据」的原因（来自 reader.last_error）。
+            # 断开不等于没插：口开着却没字节、重连失败都会落在这里。
+            "port_error": None,
         }
         if obj is None:
             info["reason"] = "未接入 GNSS 监视器（需显式启用）"
             return info
 
+        reader = getattr(obj, "_reader", None)
+        port_error = str(getattr(reader, "last_error", "") or "").strip()
+        info["port_error"] = port_error or None
         info["connected"] = _read_connected(obj)
         if not info["connected"]:
             # monitor 可能保留最后一次 real 位置/端口；断开状态下这些字段
@@ -629,6 +635,8 @@ class RuntimeSources:
                            if valid else None),
             "hdop": _gnss_hdop(rec.get("hdop")) if valid else None,
             "reason": "",
+            # 这条入口只拿到投影后的 fix，没有串口对象 → 原因未知（null）。
+            "port_error": None,
         }
         if valid:
             info["reason"] = "GNSS 已连接且定位有效（天空图入口）"
@@ -805,6 +813,9 @@ class RuntimeSources:
             "last_update_utc": _iso_utc(gnss_info["timestamp"]),
             # 原样给出（负数=GNSS/本机时钟回拨），不夹成 0 冒充刚定位。
             "fix_age_s": fix_age,
+            # 串口/重连原因：客户端据此把「未连接」细分成「口开着但没数据」等，
+            # 缺省 null（不猜）。
+            "port_error": gnss_info.get("port_error"),
             "reason": reason,
         }
         with self._lock:

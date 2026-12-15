@@ -290,6 +290,34 @@ def test_gnss_offline_without_manual_site_reports_none(tmp_path):
     assert snap["gnss"]["lat_deg"] is None
 
 
+def test_gnss_port_error_is_published_only_when_present(tmp_path):
+    """串口/重连原因要进快照：断开时写明「为什么」，没有原因就是 null。
+
+    这是「未连接」与「口开着但没数据」在消费端（状态面板/手机/头显）分得开
+    的唯一依据；缺省 null 表示未知，不猜。
+    """
+    ctrl = _ctrl(tmp_path)
+    monitor = FakeGNSS()
+    engine = FakeTimeEngine()
+    sources = RuntimeSources(sdr=ctrl, gnss=monitor,
+                             time_engine=engine, station=ctrl)
+
+    online = sources.sync_gnss(now_utc=FIXED_NOW)
+    assert online["gnss"]["port_error"] is None, "在线且无错误时不得写原因"
+
+    class _Reader:
+        last_error = "串口 COM6 已打开，但 5 s 内没有收到任何数据"
+
+    monitor._reader = _Reader()
+    monitor.connected = False
+    offline = sources.sync_gnss(now_utc=FIXED_NOW + 1.0)
+    assert offline["gnss"]["port_error"] == _Reader.last_error
+
+    monitor._reader = None
+    plain = sources.sync_gnss(now_utc=FIXED_NOW + 2.0)
+    assert plain["gnss"]["port_error"] is None
+
+
 def test_no_sdr_reports_reason_but_keeps_sky_time_fields(
         monkeypatch, tmp_path):
     ctrl = _ctrl(tmp_path)

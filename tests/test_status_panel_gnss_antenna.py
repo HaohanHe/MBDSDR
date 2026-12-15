@@ -62,6 +62,39 @@ def _patch_antenna(monkeypatch, state):
 
 
 class TestAntennaAlarm:
+    def test_disconnected_shows_port_error_and_tooltip(self):
+        """口开着却没数据时，未连接要细分并给出完整原因（tooltip）。"""
+        reason = ("串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线，"
+                  "或该口不是 GNSS 模块（scripts/gnss_diag.py 可逐段定位）")
+        panel = StatusPanel(runtime_snapshot_provider=lambda: {
+            "gnss": {"antenna": "unknown", "port_error": reason},
+        })
+        panel.update_gnss({"source": "none", "timestamp": None})
+
+        assert "串口开着但没数据" in panel.gps_fix.text()
+        assert panel.gps_fix.toolTip() == reason
+
+    def test_disconnected_without_port_error_stays_plain(self):
+        """没有原因时保持原样「未连接」，不臆造「口有问题」。"""
+        panel = StatusPanel(runtime_snapshot_provider=lambda: {
+            "gnss": {"antenna": "unknown", "port_error": None},
+        })
+        panel.update_gnss({"source": "none", "timestamp": None})
+
+        assert panel.gps_fix.text() == "未连接"
+        assert panel.gps_fix.toolTip() == ""
+
+    def test_connected_waiting_fix_ignores_port_error(self):
+        """已连接只是等待定位时，不得把旧的 port_error 贴到标题上。"""
+        panel = StatusPanel(runtime_snapshot_provider=lambda: {
+            "gnss": {"antenna": "unknown", "port_error": "旧的串口错误"},
+        })
+        panel.update_gnss({"source": "real", "latitude": None,
+                           "longitude": None, "timestamp": None})
+
+        assert panel.gps_fix.text() == "已连接 · 等待定位"
+        assert panel.gps_fix.toolTip() == ""
+
     def test_injected_antenna_provider_overrides_healthy_global_singleton(
             self, monkeypatch):
         _patch_antenna(monkeypatch, "ok")

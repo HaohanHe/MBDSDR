@@ -2577,6 +2577,9 @@ def build_desktop_status_provider(
                                 "fix_age_s",
                                 "time_source", "precision", "site_source",
                                 "reason",
+                                # 串口/重连原因：客户端据此把「未连接」细分成
+                                # 「口开着但没数据」。缺省不写（不猜）。
+                                "port_error",
                             )
                             if key in raw_gnss
                         }

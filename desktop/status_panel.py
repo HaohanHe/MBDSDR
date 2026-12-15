@@ -1302,8 +1302,20 @@ class StatusPanel(QWidget):
                 pass
 
     def _show_gnss_without_fix(self, *, connected: bool) -> None:
-        """无有效定位时清空全部读数；区分未连接与已连接但等待定位。"""
-        self.gps_fix.setText("已连接 · 等待定位" if connected else "未连接")
+        """无有效定位时清空全部读数；区分未连接与已连接但等待定位。
+
+        未连接时再看一眼运行时快照里的 ``gnss.port_error``：**口开着却没数据**
+        （选错口/波特率不符/模块没上电）与「没插」是两件事，前者要显示出来，
+        完整原因放 tooltip，避免标题被长句撑开。
+        """
+        text = "已连接 · 等待定位" if connected else "未连接"
+        self.gps_fix.setToolTip("")
+        if not connected:
+            port_error = self._gnss_port_error()
+            if port_error:
+                text = "未连接 · 串口开着但没数据"
+                self.gps_fix.setToolTip(port_error)
+        self.gps_fix.setText(text)
         self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
         self.gps_sats.setText("—")
         self.gps_lat.setText("—")
@@ -1407,6 +1419,20 @@ class StatusPanel(QWidget):
         self.gps_error.setText(format_gst_error(fix_dict.get("gst")))
         # 可选：最强 5 颗卫星 SNR（无 satellite_signals 字段时显示 '--'，不报错）
         self._update_signal_strength(fix_dict.get("satellite_signals"))
+
+    def _gnss_port_error(self) -> str:
+        """读面板绑定的运行时 GNSS 快照里的 ``port_error``。
+
+        与 ``_gnss_antenna_state`` 同一读口：延迟读取、异常吞掉按空串处理，
+        绝不因为「读不到原因」把面板打成异常态，也不把读失败猜成「口有问题」。
+        """
+        try:
+            snapshot = self._runtime_snapshot()
+            gnss = snapshot.get("gnss") or {}
+            return str(gnss.get("port_error") or "").strip()
+        except Exception as exc:  # noqa: BLE001 - 读快照失败不该影响每秒刷新
+            logger.debug("GNSS 串口原因读取失败，按无原因处理: %s", exc)
+            return ""
 
     def _gnss_antenna_state(self) -> str:
         """读面板绑定的运行时 GNSS 快照里的 ``antenna``。

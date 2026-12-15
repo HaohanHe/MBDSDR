@@ -1447,6 +1447,7 @@ def test_status_provider_projects_live_hardware_without_coordinates():
             "antenna": "ok",
             "last_update_utc": "2026-11-26T06:00:01Z",
             "fix_age_s": 1.5,
+            "port_error": "串口 COM6 已打开，但 5 s 内没有收到任何数据",
             "reason": "GNSS 已连接且定位有效",
         },
     }
@@ -1460,6 +1461,8 @@ def test_status_provider_projects_live_hardware_without_coordinates():
     assert status["gnss"]["connected"] is True
     assert status["gnss"]["fix"] is True
     assert status["gnss"]["fix_age_s"] == 1.5
+    assert status["gnss"]["port_error"] == (
+        "串口 COM6 已打开，但 5 s 内没有收到任何数据")
     assert status["gnss"]["port"] == "COM10"
     assert status["gnss"]["satellites"] == 8
     assert "lat_deg" not in status["gnss"]
