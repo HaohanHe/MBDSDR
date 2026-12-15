@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `b0070113` 之后 + 批次 CJ 工作树）**：`silent=628` /
-  `defects=627` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=103`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `bf20ab6a` 之后 + 批次 CK 工作树）**：`silent=610` /
+  `defects=609` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=100`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CJ 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CK 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1130,6 +1130,19 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   不变）；参考机制表的 prose 锚点按当前实现校正（S5 折射 `:330/:343/:2342/
   :7331/:7547-7575`、S6 `:955/:7678`、S10 地景 alpha `:2014-2025`、
   S12 `:550/:589/:8442`）——其中地景那条此前指到 `:3323-3327` 早已不是实现处。
+  批次 CK 收**测试装置** 18 处（`tests/conftest.py` 9 +
+  `tests/test_flowgraph_runtime.py` 5 + `tests/test_ui_hard_defects.py` 4）：
+  `silent=610` / `defects=609`，ratchet 103→100。
+  conftest 新增模块级 `_log`（放在 sys.path 铺垫之前）：PySide6 裁剪判定、
+  模块属性取不到、QSettings 隔离守卫与两处恢复失败、QApplication 取不到、
+  时间引擎复位、themes 缺失、Qt 缺失时的顶层回收跳过；flowgraph 是同一
+  清理模式的 5 处 `sch.wait()` 超时；UI 硬缺陷是窗口几何前置清理、停启动
+  定时器、两处收尾 `_disconnect()` 失败。
+  口径：**测试装置的 `except: pass` 也要能解释自己**——失败仍不阻断用例，
+  只把原因写进 debug；断言、夹具顺序、清理流程一律未改。
+  行号影响：`tests/conftest.py` 下移 5 行，
+  `docs/python-crash-20261105.md:6` 的看门狗注释四元组 `:693→:698`
+  （基准 `11472b89` 不变）。
   批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
   `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
   ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
