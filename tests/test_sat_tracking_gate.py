@@ -11,6 +11,7 @@
 - ``require_confirm`` 为真且用户说是 / 无需确认 → 正常进入跟踪；
 - 进入跟踪后每一拍下发调谐前同样读 ``allow_tune``（执行层闸门）。
 """
+import logging
 import os
 import sys
 
@@ -21,6 +22,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 _SAT = "NOAA 19"
 
@@ -39,8 +42,8 @@ def window(isolated_profile, qtapp):
     yield w
     try:
         w._stop_satellite_tracking()
-    except Exception:  # noqa: BLE001 - 收尾失败不影响断言结论
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不影响断言结论
+        _log.debug("模块级窗口收尾停跟踪失败: %s", exc)
 
 
 class _FakeLoopTracker:
@@ -108,8 +111,8 @@ def gate(window, monkeypatch):
     yield _install
     try:
         window._stop_satellite_tracking()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("闸门用例收尾停跟踪失败: %s", exc)
 
 
 def _tracking_active(window) -> bool:

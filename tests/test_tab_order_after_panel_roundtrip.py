@@ -11,6 +11,7 @@
 反证：删掉两处 ``QTimer.singleShot(0, self._setup_tab_order)`` 后，
 调用次数断言与实际焦点链断言同时红。
 """
+import logging
 import os
 import sys
 
@@ -25,6 +26,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
 
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -43,8 +46,8 @@ def window(qtapp, isolated_profile):
         w._recording = False
         w._return_all_panes(persist=False)
         w._teardown_connection()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("收回面板/拆连接收尾失败（不影响断言结论）: %s", exc)
 
 
 def _walk(start, stop):
@@ -75,8 +78,9 @@ def _keys(widgets):
                 try:
                     text = str(fn())
                     break
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    _log.debug("控件 %r 的 %s() 取不到文案: %s",
+                               type(w).__name__, attr, exc)
         out.append((type(w).__name__, w.objectName(), text))
     return out
 

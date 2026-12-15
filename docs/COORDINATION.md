@@ -4440,6 +4440,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_gui_real_hardware.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
 | `tests/test_copy_entry_points.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
 | `tests/test_default_surface_no_mechanism_terms.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/network_hotplug_regression.py` | 证据线/248c3a42（K06 批次 CM：pyrtlsdr 缺失与设备枚举失败两处 SKIP 分支补 debug 日志） | 2026-12-15 18:36 | 本笔 |
+| `tests/test_replay_archive_ui.py` | 证据线/248c3a42（K06 批次 CM：fixture 收回/拆连接收尾两处 except 补 debug 日志） | 2026-12-15 18:36 | 本笔 |
+| `tests/test_tab_order_after_panel_roundtrip.py` | 证据线/248c3a42（K06 批次 CM：fixture 收尾与控件文案回退两处 except 补 debug 日志） | 2026-12-15 18:36 | 本笔 |
+| `tests/test_sat_tracking_gate.py` | 证据线/248c3a42（K06 批次 CM：模块级窗口与闸门用例两处收尾 except 补 debug 日志） | 2026-12-15 18:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
