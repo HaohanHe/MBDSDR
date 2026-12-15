@@ -1067,3 +1067,114 @@ def test_monitor_is_connected_delegates():
     m._reader = None
     assert m.is_connected is False
     assert m.start() is False
+
+
+# ============================================================
+# 5. 「开着但不说话」≠「没插」：读线程必须把三种没数据分开
+# ============================================================
+
+class _SilentSerial:
+    """端口打开、但一个字节都不吐（选错口 / 波特率不符 / 模块没上电）。
+
+    ``chat_after`` 给定时，读到第 N 次之后开始吐同一行 NMEA——用来模拟
+    「用户换了波特率/插对了线」链路自愈。
+    """
+
+    def __init__(self, chat_after=None, line=b""):
+        self.closed = False
+        self.reads = 0
+        self._chat_after = chat_after
+        self._line = line
+
+    @property
+    def in_waiting(self):
+        return 0
+
+    def read(self, n):
+        self.reads += 1
+        time.sleep(0.005)
+        if self._chat_after is not None and self.reads > self._chat_after:
+            return self._line
+        return b""
+
+    def close(self):
+        self.closed = True
+
+
+def test_reader_silent_port_records_reason_not_just_disconnected():
+    """串口开着却收不到数据：`last_error` 必须写明「已打开但没数据」。
+
+    反证：删掉静默超时分支里的 `last_error` 赋值 → 本用例红（面板只剩
+    「未连接」，用户会去查一根其实插好的线）。
+    """
+    reader = SerialGNSSReader()
+    reader._data_timeout = 0.05
+    reader._reconnect_interval = 0.02
+    ser = _SilentSerial()
+    reader._open_serial = lambda port, baud: ser
+    assert reader.start("COM_FAKE", 9600) is True
+    try:
+        deadline = time.time() + 3.0
+        while time.time() < deadline and not reader.last_error:
+            time.sleep(0.01)
+        err = reader.last_error or ""
+        assert "COM_FAKE" in err and "已打开" in err, err
+        assert "没有收到任何数据" in err, err
+        assert "gnss_diag" in err, "话术必须给用户指一条可跑的诊断路径"
+    finally:
+        reader.stop()
+
+
+def test_reader_recovered_link_clears_transient_reason():
+    """静默超时后又读到数据：自愈的旧原因必须清掉，不能常驻。"""
+    reader = SerialGNSSReader()
+    reader._data_timeout = 0.05
+    reader._reconnect_interval = 0.02
+    ser = _SilentSerial(chat_after=30, line=mk(GGA_BODY))
+    reader._open_serial = lambda port, baud: ser
+    assert reader.start("COM_FAKE", 9600) is True
+    try:
+        deadline = time.time() + 5.0
+        recovered = False
+        while time.time() < deadline:
+            if reader.last_error is None and reader.get_fix()["source"] == "real":
+                recovered = True
+                break
+            time.sleep(0.01)
+        assert recovered, (reader.last_error, reader.get_fix()["source"])
+    finally:
+        reader.stop()
+
+
+def test_reader_reconnect_failure_records_reason():
+    """重连一直打不开：`last_error` 必须带「重连 … 失败：<原因>」。
+
+    这条是读线程里那句「靠 last_error 给 UI 出话术」承诺的可执行化——
+    原来只记 debug，字段始终是 None。
+    """
+    reader = SerialGNSSReader()
+    reader._data_timeout = 0.05
+    reader._reconnect_interval = 0.02
+    ser = _SilentSerial()
+    calls = {"n": 0}
+
+    def fake_open(port, baud):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise OSError("port busy")
+        return ser
+
+    reader._open_serial = fake_open
+    assert reader.start("COM_FAKE", 9600) is True
+    try:
+        deadline = time.time() + 3.0
+        err = ""
+        while time.time() < deadline:
+            err = reader.last_error or ""
+            if err.startswith("重连 "):
+                break
+            time.sleep(0.01)
+        assert err.startswith("重连 "), err
+        assert "port busy" in err, err
+    finally:
+        reader.stop()

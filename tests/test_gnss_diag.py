@@ -68,6 +68,8 @@ class FakeReader:
         self.start_error = start_error
         self.started = []
         self.stopped = False
+        # 读线程自报的最近一次失败原因（真实 reader 有，替身默认没有）
+        self.last_error = None
 
     def start(self, port, baudrate):
         self.started.append((port, baudrate))
@@ -183,6 +185,29 @@ def test_auto_detect_no_nmea_names_untried_candidates(capsys):
     # 没有偷偷去开第二个候选：这与 `test_auto_detect_uses_first_openable_candidate`
     # 的「只试到能打开为止」是同一口径。
     assert reader.started == [("COM6", 9600)]
+
+
+def test_no_nmea_surfaces_reader_silence_reason(capsys):
+    """口开着却收不到数据时，回执带上读线程自报的具体原因。
+
+    读线程（`SerialGNSSReader`）会把「串口已打开但没有数据」写成一条能指路的
+    话；诊断工具不展示它就等于没记。反证：删掉 `detail += 读线程记录` →
+    「该口不是 GNSS 模块」不再出现在回执里。
+    """
+    m = _load()
+    reader = FakeReader(_fix())
+    reader.last_error = ("串口 COM6 已打开，但 5 s 内没有收到任何数据："
+                         "检查波特率/接线，或该口不是 GNSS 模块"
+                         "（scripts/gnss_diag.py 可逐段定位）")
+    rc = m.main(
+        ["--timeout", TIMEOUT, "--json"],
+        make_reader=lambda: reader,
+        list_ports=lambda: [{"device": "COM6"}],
+    )
+    assert rc == m.EXIT_NO_NMEA == 3
+    detail = json.loads(capsys.readouterr().out)["stages"][-1]["detail"]
+    assert "读线程记录" in detail
+    assert "该口不是 GNSS 模块" in detail
 
 
 def test_auto_detect_uses_first_openable_candidate(capsys):

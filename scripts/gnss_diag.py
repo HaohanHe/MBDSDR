@@ -310,6 +310,11 @@ def run_diagnostics(
             result.fix = _fix_view(fix)
             detail = (f"在 {timeout:.1f} s 内未收到任何合法 NMEA 语句"
                       f"（检查波特率是否为 {baud}、TX/RX 是否接反、模块是否上电）")
+            silence = str(getattr(reader, "last_error", "") or "")
+            if silence.startswith("串口 "):
+                # 读线程自己判出的「口开着却没数据」比上面的通用建议更具体：
+                # 它把「选错口/波特率不符」与「线没插」分成了两句话。
+                detail += f"；读线程记录：{silence}"
             if untried:
                 detail += (f"；另有 {len(untried)} 个候选未试"
                            f"（{'、'.join(untried)}）——若模块在别的口上，"

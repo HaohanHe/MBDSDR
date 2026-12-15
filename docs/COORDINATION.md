@@ -4571,6 +4571,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/pending-patches/2026-11-11-mainwindow-copy-A6-A7-A10.md` | 证据线/248c3a42（A6 建议的分组名按设置页 PANEL_SECTIONS 口径（天文观测），并补复核说明） | 2026-12-15 22:34 | 本笔 |
 | `scripts/check_help_paths.py` | 证据线/248c3a42（设置路径第三段（项名）按节内行标题核，合写项拆段子串比对） | 2026-12-15 22:45 | 本笔 |
 | `tests/test_help_path_truthfulness.py` | 证据线/248c3a42（项名核验三条反证（错别字/跨组/防空转）） | 2026-12-15 22:46 | 本笔 |
+| `mbdsdr_ai/serial_gnss.py` | 证据线/248c3a42（静默口与重连失败的原因写进 last_error，链路恢复时清掉会自愈项） | 2026-12-15 22:55 | 本笔 |
+| `scripts/gnss_diag.py` | 证据线/248c3a42（无 NMEA 阶段的回执带上读线程自报的静默原因） | 2026-12-15 22:55 | 本笔 |
+| `tests/test_serial_gnss.py` | 证据线/248c3a42（静默口/自愈清理/重连失败三条用例） | 2026-12-15 22:55 | 本笔 |
+| `tests/test_gnss_diag.py` | 证据线/248c3a42（替身补 last_error，钉住回执展示静默原因） | 2026-12-15 22:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

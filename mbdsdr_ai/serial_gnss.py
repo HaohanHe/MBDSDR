@@ -475,6 +475,12 @@ class NMEAParser:
 # 串口读取
 # ============================================================
 
+#: 会**自愈**的失败原因前缀：链路一恢复就必须清掉，否则面板会一直挂着
+#: 上一段会话的「重连失败/串口静默」。只清本类自己造的两类；`start()` 的
+#: 打开失败（PermissionError 等）由 start() 自己重置，不在这里顺手抹掉。
+_TRANSIENT_ERROR_PREFIXES = ("串口 ", "重连 ")
+
+
 class SerialGNSSReader:
     """后台线程读串口 NMEA，维护最新 fix 状态。
 
@@ -798,6 +804,12 @@ class SerialGNSSReader:
         """返回串口是否真正打开且在读数据（后台线程维护状态）。"""
         return self._running.is_set() and self._connected
 
+    def _clear_transient_error(self) -> None:
+        """链路恢复（又读到数据）后清掉会自愈的原因，不让旧话术常驻面板。"""
+        err = self.last_error
+        if err and err.startswith(_TRANSIENT_ERROR_PREFIXES):
+            self.last_error = None
+
     @property
     def port(self) -> Optional[str]:
         """**实际打开**的串口名（自动探测时是探测结果，不是调用方传的 None）。
@@ -873,7 +885,11 @@ class SerialGNSSReader:
             try:
                 opened = self._open_serial(self._port, self._baudrate)  # type: ignore[arg-type]
             except Exception as e:
-                # 重连是无限重试：这里只记 debug，靠 last_error 给 UI 出话术。
+                # 重连是无限重试：不刷屏，但 ``last_error`` 必须带原因——
+                # UI/诊断只认这个字段，留空会让「模块没插」与「口被占用」
+                # 在面板上是同一行字（batch BG 红线：探不出来 ≠ 确认没插）。
+                self.last_error = (f"重连 {self._port}@{self._baudrate} 失败："
+                                   f"{type(e).__name__}: {e}")
                 logger.debug("重连 %s@%s 失败，等待下次重试: %s",
                              self._port, self._baudrate, e)
                 with self._lock:
@@ -943,11 +959,22 @@ class SerialGNSSReader:
                     stage = "timeout"
                     if time.time() - last_data > self._data_timeout:
                         stage = "close"
+                        # 端口**开着**却一个字节都不吐（选错口/波特率不符/
+                        # 模块没上电）：这既不是「没插」也不是「打不开」，
+                        # 必须留一条能给用户指路的原因，否则面板只剩
+                        # 「未连接」，用户会去查一根其实插好的线。
+                        self.last_error = (
+                            f"串口 {self._port} 已打开，但 {self._data_timeout:g} s "
+                            "内没有收到任何数据：检查波特率/接线，或该口不是 "
+                            "GNSS 模块（scripts/gnss_diag.py 可逐段定位）")
+                        logger.debug("GNSS 串口静默超时（%s@%s），关闭句柄进入重连",
+                                     self._port, self._baudrate)
                         self._close_ser()
                     continue
                 stage = "buffer"
                 last_data = time.time()
                 self._connected = True
+                self._clear_transient_error()
                 self._buf += raw
                 # 只处理完整行；半行留在缓冲里等下一批。缓冲上限防御：
                 # 若对端一直不发 \n（非 NMEA 设备/波特率不匹配），截断避免无限增长。
