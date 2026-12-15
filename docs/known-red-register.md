@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `02a66b31` 之后 + 批次 CI 工作树）**：`silent=656` /
-  `defects=655` / `whitelisted=1` / `whitelist_stale=0` /
+- **现状读数（2026-12-15，HEAD `b0070113` 之后 + 批次 CJ 工作树）**：`silent=628` /
+  `defects=627` / `whitelisted=1` / `whitelist_stale=0` /
   `ratchet_violations=103`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CI 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CJ 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1117,6 +1117,19 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   `:1456→1462`、limitations-register `:3006→3023` 与 `main.py:790→794`、
   performance-baseline `main.py:990→994`、reference-mechanisms `:11467→11506`、
   sky_ar_pointing_plan `:2304→2313`。
+  批次 CJ 收**星图视图后半** 28 处（单文件 `rf_sky_view.py`）：
+  `silent=628` / `defects=627`，ratchet 保持 103；**该文件非 INFO 项归零**。
+  信息卡（升降扫描、文化星名与系统名、高亮环、实时方位高度）、控制器
+  （日月与天色、太阳视直径、月球历表、时间标签/模拟时刻/跳时/回到此刻/
+  设置倍率、双指与单指手势、过境刷新）、目录（提供方失败保留上一份、TLE
+  解算、过境 TLE 与仰角采样、轨迹点）、视口（沉浸读数卡几何）、链路
+  （下行频率兜底）。
+  口径：**「保留上一份」和「按默认继续」都要写清为什么**——回退返回值一个
+  没改，用户可见行为（手势、时间、过境、标签）一字未动。
+  行号影响：`PASS_REFRESH_SIM_S` 四元组 `:11506→11516`（基准 `8d3ea22c`
+  不变）；参考机制表的 prose 锚点按当前实现校正（S5 折射 `:330/:343/:2342/
+  :7331/:7547-7575`、S6 `:955/:7678`、S10 地景 alpha `:2014-2025`、
+  S12 `:550/:589/:8442`）——其中地景那条此前指到 `:3323-3327` 早已不是实现处。
   批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
   `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
   ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
