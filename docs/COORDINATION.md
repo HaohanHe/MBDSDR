@@ -4546,6 +4546,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tests/test_optional_deps.py` | 证据线/248c3a42（K06 批次 CU：依赖导入失败按不可用处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
 | `mbdsdr_ai/tests/test_time_basis.py` | 证据线/248c3a42（K06 批次 CU：缺 tzdata 时 DST 用例按跳过补 debug 日志） | 2026-12-15 20:25 | 本笔 |
 | `scripts/hw_acceptance/ring6_sky_mode.py` | 证据线/248c3a42（K06 批次 CU：skyfield 或星历不可用时月亮参考返 UNVERIFIED 补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：constants.py:33→44（符号 format_sample_rate，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/design-basis.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：tokens.py:401→404（符号 planetarium_strip_w，两处，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/design_tokens_mapping.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：tokens.py:211→214（字面量 #9A5F33，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/redundancy-register.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：connect_request_store.py:341→344（符号 fill_payload，基准不变）） | 2026-12-15 20:30 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
