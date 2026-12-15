@@ -4968,7 +4968,20 @@ def _record_start(mgr, args):
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     freq_mhz = int(backend.get_frequency() / 1e6)
     save_path = args.get("save_path") or os.path.join(save_dir, f"mbdsdr_{freq_mhz}MHz_{timestamp}.{fmt}")
-    backend.start_recording(save_path, duration, fmt=fmt, gain=gain, decimation=decimation)
+    started = backend.start_recording(save_path, duration, fmt=fmt, gain=gain,
+                                      decimation=decimation)
+    # 后端返回 False 有两种真实原因：已经在录（旧文件还在写）与启动失败。
+    # 旧实现忽略返回值，照样回「开始录制」+ 新路径——既假成功，又把「正在写哪个
+    # 文件」说错，后面的 recording_path 会被直接喂给解码步骤。
+    if not started:
+        st = getattr(backend, "status", None)
+        if bool(getattr(st, "recording", False)):
+            active = str(getattr(st, "recording_path", "") or "").strip()
+            return (f"错误: 已在录制中（当前文件 {active or '未知'}）；"
+                    "先 sdr_record_stop 再开始新的录制，不要重复下发"), {}
+        reason = str(getattr(st, "error", "") or "").strip()
+        detail = f"：{reason}" if reason else "（后端未给出原因，可先用 sdr_status 看连接与最近错误）"
+        return f"错误: 录制启动失败{detail}；未写入任何文件", {}
     text = (f"开始录制\n格式: {fmt}\n路径: {save_path}\n时长: {'持续' if duration == 0 else f'{duration}秒'}\n"
             f"频率: {backend.get_frequency()/1e6:.3f} MHz\n采样率: {_fmt_sample_rate(backend.get_sample_rate())}\n"
             f"抽取: {decimation}x\n增益: {gain}")
