@@ -1826,7 +1826,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   / `core/controller` / 注册表测试 / 本文档；未碰 main_window / rf_sky_view /
   spectrum_widget。未推送。
 
-- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2134` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
+- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2151` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
   `sdr_backend.DEFAULT_SAMPLE_RATE_HZ` 2.048M → **2.4 MS/s**
   （"首选，不是保证"）；设备不支持时 `nearest_sample_rate()` 回落，
   `status.sample_rate_hz` 回报实际值。三套 RTL 基线收口：`osmosdr_source`
