@@ -256,15 +256,15 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `c4581b24` 之后 + 批次 CL 工作树）**：`silent=598` /
-  `defects=597` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=97`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `71e11379` 之后 + 批次 CM 工作树）**：`silent=590` /
+  `defects=589` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=94`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CL 逐批留痕（下方复核段逐批记账）。
-  剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
-  `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
-  代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
-  `mbdsdr_ai/tests` 6 处属测试装置；`scripts/repro/` 113 处属**一次性复现脚本**
+  **不是现状**；自 2026-12-13 起按批次 A–CM 逐批留痕（下方复核段逐批记账）。
+  剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；`desktop/`
+  其余产品文件已清零（含 `desktop/rf_sky_view.py`，批次 CJ），**内核产品
+  代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，其次为 `tests/` 下
+  若干 2–3 处的小型测试装置文件；`mbdsdr_ai/tests` 6 处属测试装置；`scripts/repro/` 113 处属**一次性复现脚本**
   （见下方 BH 段落的口径说明，不入白名单）。
 - **2026-11-13 复核**（HEAD `99a61044`，独立 worktree，`--runxfail` 单跑）：
   `total=1626 > 基线 1284（新增 342）`，仍红、仍未改基线；上面 `1397` 是
@@ -1151,6 +1151,18 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   窗口几何。
   口径同 CK：**测试装置的兜底分支也要能解释自己**，无硬件时照旧诚实跳过
   （`test_gui_real_hardware` 本机 1 skipped）。
+  批次 CM 收**四个测试装置文件** 8 处（`tests/network_hotplug_regression.py` 2 +
+  `tests/test_replay_archive_ui.py` 2 +
+  `tests/test_tab_order_after_panel_roundtrip.py` 2 +
+  `tests/test_sat_tracking_gate.py` 2）：`silent=590` / `defects=589`，
+  ratchet 97→94。hotplug 是 `pyrtlsdr` 缺失与设备枚举失败两条 SKIP 分支；
+  回放档案是 fixture 收回面板/拆连接收尾；tab order 是 fixture 收尾与控件
+  `text()`/`title()` 取不到时回退空串；卫星闸门是模块级窗口与闸门 fixture
+  收尾停跟踪。
+  口径：**SKIP 的原因已经在返回值里，日志只补原始异常**——`network_hotplug`
+  的 verdict/原因文案一字未改，仍是「SKIP 不算通过」；三个 GUI 测试的断言、
+  夹具顺序与清理流程同样未动。行号影响：无四元组引用这 4 个文件，
+  `verify_claims` 163 条全绿（错引 0 / 需重定位 0）。
   批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
   `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
   ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
