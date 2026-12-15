@@ -5733,8 +5733,12 @@ class FileIQBackend(SDRBackend):
     sidecar 损坏如实报错，绝不静默按默认值播（那是按错误速率/频率解释数据）。
     """
 
-    def __init__(self, path: str, sample_rate: float = 2_400_000,
-                 center_freq: float = 100_000_000, loop: bool = True, fmt: str = None):
+    def __init__(self, path: str, sample_rate: float = None,
+                 center_freq: float = None, loop: bool = True, fmt: str = None):
+        # ``None`` = 调用方没给（构造默认值不是文件元数据）。真实来源由 ``_load``
+        # 从 sidecar / wav 头里补；补不到就记成 ``default``，工具面据此告警。
+        rate = 2_400_000.0 if sample_rate is None else float(sample_rate)
+        freq = 100_000_000.0 if center_freq is None else float(center_freq)
         device = SDRDevice(
             device_type="iq_file",
             device_id=f"iqfile_{os.path.basename(path)}",
@@ -5762,10 +5766,16 @@ class FileIQBackend(SDRBackend):
         self._fmt = fmt
         self._samples = None
         self._cursor = 0
-        self._rate = sample_rate
-        self._freq = center_freq
-        self.status.sample_rate_hz = sample_rate
-        self.status.frequency_hz = center_freq
+        self._rate = rate
+        self._freq = freq
+        #: 采样率/中心频率的来源：explicit（调用方给的）/ sidecar / wav_header /
+        #: default（谁都没给，用的是构造默认值）。空串=待 ``_load`` 填。
+        self._source = {
+            "sample_rate": "" if sample_rate is None else "explicit",
+            "center_freq": "" if center_freq is None else "explicit",
+        }
+        self.status.sample_rate_hz = rate
+        self.status.frequency_hz = freq
 
     def _load(self) -> int:
         import json
@@ -5787,10 +5797,16 @@ class FileIQBackend(SDRBackend):
                 raise ValueError(
                     f"IQ sidecar 解析失败（{meta_path}）: {type(e).__name__}: {e}。"
                     "请修复或删除该 sidecar 后重试。") from e
-            self._rate = meta.get("sample_rate",
-                         meta.get("sample_rate_hz", self._rate))
-            self._freq = meta.get("center_freq",
-                         meta.get("center_hz", self._freq))
+            rate_hz = meta.get("sample_rate", meta.get("sample_rate_hz"))
+            freq_hz = meta.get("center_freq", meta.get("center_hz"))
+            if (isinstance(rate_hz, (int, float)) and not isinstance(rate_hz, bool)
+                    and rate_hz > 0):
+                self._rate = float(rate_hz)
+                self._source["sample_rate"] = "sidecar"
+            if (isinstance(freq_hz, (int, float)) and not isinstance(freq_hz, bool)
+                    and freq_hz > 0):
+                self._freq = float(freq_hz)
+                self._source["center_freq"] = "sidecar"
             self._fmt = meta.get("format", self._fmt)
             wav_scale = float(meta.get("wav_scale", 1.0))
         ext = (self._fmt or os.path.splitext(self._path)[1].lower().lstrip(".")).lower()
@@ -5825,6 +5841,7 @@ class FileIQBackend(SDRBackend):
             if meta_path is None and header_rate > 0:
                 # 无 sidecar 时 wav 头帧率是真实元数据，不拿构造默认值冒充
                 self._rate = float(header_rate)
+                self._source["sample_rate"] = "wav_header"
         elif ext == "csv":
             data = np.loadtxt(self._path, delimiter=",", skiprows=1, ndmin=2)
             if data.size == 0:
@@ -5840,6 +5857,11 @@ class FileIQBackend(SDRBackend):
                 f"不支持的 IQ 文件格式: {ext}（支持 npy/cu8/cfile/cs16/wav/csv）")
         if len(self._samples) == 0:
             raise ValueError(f"IQ 文件不含任何样本: {self._path}")
+        # 谁都没给的两个字段明确记成 default：下游据此告警「这是默认值，不是文件
+        # 元数据」。cu8/cf32/cs16/npy/csv 这类裸流本身不带速率/频点，猜不出来。
+        for key in ("sample_rate", "center_freq"):
+            if not self._source[key]:
+                self._source[key] = "default"
         self.status.sample_rate_hz = self._rate
         self.status.frequency_hz = self._freq
         return len(self._samples)
@@ -5898,6 +5920,9 @@ class FileIQBackend(SDRBackend):
             "duration_s": n / self._rate if self._rate else 0,
             "cursor": self._cursor, "sample_rate": self._rate,
             "center_freq": self._freq, "loop": self._loop,
+            # 采样率/中心频率各自从哪来：explicit / sidecar / wav_header / default
+            "sample_rate_source": self._source.get("sample_rate", ""),
+            "center_freq_source": self._source.get("center_freq", ""),
         }
 
     def _apply_frequency(self, freq_hz: float) -> bool:
@@ -6629,10 +6654,15 @@ class SDRBackendManager:
     def get_active(self) -> Optional[SDRBackend]:
         return self.active_backend
 
-    def open_iq_file(self, path: str, sample_rate: float = 2_400_000,
-                     center_freq: float = 100_000_000, loop: bool = True,
+    def open_iq_file(self, path: str, sample_rate: float = None,
+                     center_freq: float = None, loop: bool = True,
                      fmt: str = None) -> Optional["FileIQBackend"]:
-        """打开 IQ 录制文件作为回放源并切换为当前设备（离线复现实验）。"""
+        """打开 IQ 录制文件作为回放源并切换为当前设备（离线复现实验）。
+
+        采样率/中心频率不传（``None``）表示「调用方也不知道」：由 sidecar / wav 头
+        提供，都没有就按构造默认值并在 ``playback_info`` 里标成 ``default``，
+        让工具面告警，不把默认值冒充文件元数据。
+        """
         be = FileIQBackend(path, sample_rate, center_freq, loop, fmt)
         if not be.connect():
             # 打开失败必须留原因：上层工具只能看到 ``None``，没有原因就只能写成

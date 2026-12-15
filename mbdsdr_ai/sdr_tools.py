@@ -4002,8 +4002,10 @@ def _tool_open_iq_file(mgr, args) -> "ToolResult":
                           content=f"IQ 文件不存在: {path}")
     be = mgr.open_iq_file(
         path,
-        sample_rate=args.get("sample_rate_hz", 2_400_000),
-        center_freq=args.get("center_freq_hz", 100_000_000),
+        # 不传就是 None：由后端从 sidecar / wav 头取；都没有时后端会标 default，
+        # 下面据此告警。把 2.4MHz/100MHz 当参数传进来会掩盖「文件里没写」。
+        sample_rate=args.get("sample_rate_hz"),
+        center_freq=args.get("center_freq_hz"),
         loop=args.get("loop", True),
         fmt=args.get("format"),
     )
@@ -4019,15 +4021,24 @@ def _tool_open_iq_file(mgr, args) -> "ToolResult":
                        "sample_rate_hz/center_freq_hz 再试。")
         return ToolResult(success=False, content=content, error="sdr_error")
     info = be.playback_info()
-    return ToolResult(
-        success=True,
-        content=(
-            f"已切换到 IQ 文件回放源: {os.path.basename(path)}\n"
-            f"时长: {info['duration_s']:.2f}s，总样本: {info['total_samples']:,}\n"
-            f"采样率: {_fmt_sample_rate(info['sample_rate'])}，中心频率: {info['center_freq']/1e6:.3f} MHz\n"
-            f"循环回放: {'是' if info['loop'] else '否'}。现可对其调用频谱/解调/CW/FT8/SSTV/ADS-B 等工具。"
-        ),
+    text = (
+        f"已切换到 IQ 文件回放源: {os.path.basename(path)}\n"
+        f"时长: {info['duration_s']:.2f}s，总样本: {info['total_samples']:,}\n"
+        f"采样率: {_fmt_sample_rate(info['sample_rate'])}，中心频率: {info['center_freq']/1e6:.3f} MHz\n"
+        f"循环回放: {'是' if info['loop'] else '否'}。现可对其调用频谱/解调/CW/FT8/SSTV/ADS-B 等工具。"
     )
+    # 参数来源要能分辨：sidecar/wav 头/explicit 都是真值，default 是构造默认值。
+    # 旧实现把 2.4MHz + 100MHz 直接写进回执，用户会当成文件自带的元数据。
+    guessed = []
+    if info.get("sample_rate_source") == "default":
+        guessed.append(f"采样率 {_fmt_sample_rate(info['sample_rate'])}")
+    if info.get("center_freq_source") == "default":
+        guessed.append(f"中心频率 {info['center_freq']/1e6:.3f} MHz")
+    if guessed:
+        text += ("\n警告: " + "、".join(guessed)
+                 + " 是默认值（文件无 sidecar、也未显式传参），不代表真实录制参数；"
+                 "若已知请带 sample_rate_hz/center_freq_hz 重新打开该文件。")
+    return ToolResult(success=True, content=text)
 
 
 def _sweep_scan_tool(mgr, args) -> "ToolResult":
