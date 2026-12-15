@@ -512,10 +512,16 @@ def parse_gnss_rmc(nmea_sentence: str) -> Optional[Dict[str, Any]]:
         else:
             utc_time = None
 
-        # 速度（节）
-        speed_knots = float(fields[7]) if fields[7] else 0.0
-        # 航向（度）
-        course = float(fields[8]) if fields[8] else 0.0
+        # 速度（节）/ 航向（度）：空字段是「这一句没给」，不是 0。
+        # 旧实现把空字段填成 0.0，下游显示「0.0 节 = 静止」——把缺测说成读数。
+        speed_knots = float(fields[7]) if fields[7] else None
+        course = float(fields[8]) if fields[8] else None
+
+        # status=V 表示导航数据不可信，很多模块此时仍填上一次的经纬度；
+        # 与 serial_gnss._parse_rmc 同口径掐掉，避免把旧站址当当前站址。
+        if status != 'A':
+            latitude = None
+            longitude = None
 
         return {
             "utc_time": utc_time,
@@ -523,7 +529,7 @@ def parse_gnss_rmc(nmea_sentence: str) -> Optional[Dict[str, Any]]:
             "latitude": latitude,
             "longitude": longitude,
             "speed_knots": speed_knots,
-            "speed_kmh": speed_knots * 1.852,
+            "speed_kmh": None if speed_knots is None else speed_knots * 1.852,
             "course_deg": course,
             "valid": status == 'A',
         }

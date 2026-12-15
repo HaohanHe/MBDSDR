@@ -4686,6 +4686,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_get_frequency_source_note.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:04 | 本笔 |
 | `tests/test_status_panel_provenance.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:09 | 本笔 |
 | `tests/test_gnss_fix_quality_surface.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:15 | 本笔 |
+| `tests/test_gnss_rmc_parser_honesty.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:21 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

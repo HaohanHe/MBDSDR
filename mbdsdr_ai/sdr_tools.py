@@ -7101,8 +7101,18 @@ def _gnss_parse_rmc(args):
         lines.append(f"纬度: {result['latitude']:.6f}°")
     if result['longitude'] is not None:
         lines.append(f"经度: {result['longitude']:.6f}°")
-    lines.append(f"速度: {result['speed_knots']:.1f} 节 = {result['speed_kmh']:.1f} km/h")
-    lines.append(f"航向: {result['course_deg']:.1f}°")
+    elif not result['valid']:
+        lines.append("经纬度: —（状态 V：接收机报导航数据不可信，不展示坐标）")
+    # 空字段是「没给」，不是 0：旧实现直接 .1f 格式化 0.0，看起来像静止。
+    if result['speed_knots'] is None:
+        lines.append("速度: —（该句未给速度字段）")
+    else:
+        lines.append(f"速度: {result['speed_knots']:.1f} 节 = "
+                     f"{result['speed_kmh']:.1f} km/h")
+    if result['course_deg'] is None:
+        lines.append("航向: —（该句未给航向字段）")
+    else:
+        lines.append(f"航向: {result['course_deg']:.1f}°")
     return '\n'.join(lines)
 
 
