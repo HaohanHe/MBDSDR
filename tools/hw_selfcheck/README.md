@@ -19,7 +19,7 @@ python3 tools/hw_selfcheck/selfcheck.py
 # 机器可读 JSON（供 CI / 上游 MCP 采集）
 python3 tools/hw_selfcheck/selfcheck.py --json
 
-# 调整子进程超时（默认 15s）
+# 覆盖每次子进程的超时（秒；不传就按各检查点自己的设定）
 python3 tools/hw_selfcheck/selfcheck.py --timeout 20
 ```
 

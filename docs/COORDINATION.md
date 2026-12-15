@@ -4563,6 +4563,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_audio_device_manager.py` | 证据线/248c3a42（修 FakeSD 同名覆盖导致的递归替身并补一条流替身用例） | 2026-12-15 21:17 | 本笔 |
 | `tests/test_gnss_diag.py` | 证据线/248c3a42（补自动探测无 NMEA 时点名未试候选的用例（含单候选反面断言）） | 2026-12-15 21:25 | 本笔 |
 | `tests/test_rtl_selfcheck_exit_codes.py` | 证据线/248c3a42（新增 rtl_selfcheck 退出码三态与 --branch 契约用例（含两处反证）） | 2026-12-15 21:42 | 本笔 |
+| `tools/hw_selfcheck/test_selfcheck.py` | 证据线/248c3a42（补 --timeout 接线用例（run_cmd 认值 + main 装值，含反证）） | 2026-12-15 22:12 | 本笔 |
+| `tools/hw_selfcheck/README.md` | 证据线/248c3a42（--timeout 说明按实际语义改写为「覆盖每次子进程超时」） | 2026-12-15 22:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

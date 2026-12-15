@@ -16,7 +16,7 @@ mbdsdr_ai/ Python 原型）所需的 SDR / 声卡 / GNSS 串口 / 依赖环境�
 用法：
   python3 selfcheck.py                # 人类可读报告
   python3 selfcheck.py --json         # 机器可读 JSON
-  python3 selfcheck.py --timeout 15   # 子进程默认超时（秒）
+  python3 selfcheck.py --timeout 15   # 覆盖每次子进程超时（秒）
 
 退出码：
   0  全部检查无 FAIL（允许 WARN）
@@ -109,6 +109,11 @@ class CheckResult:
 # 基础工具
 # ---------------------------------------------------------------------------
 
+#: `--timeout` 的落点：非 None 时覆盖 `run_cmd` 里的每次子进程超时。
+#: 放在模块级是因为各检查函数都自己传秒数，没有统一入口可注入。
+_CMD_TIMEOUT: float | None = None
+
+
 def _now_iso() -> str:
     return _dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -122,7 +127,13 @@ def run_cmd(
 
     返回 (returncode, stdout_text, stderr_text, error_string)。
     任何异常（命令不存在/超时/被杀）都吞掉并转成 error_string，绝不抛。
+
+    ``--timeout`` 通过模块级 ``_CMD_TIMEOUT`` 覆盖这里的 timeout：各检查点都写
+    自己的秒数（5/15/…），不覆盖的话那个参数就是死的（历史形态：帮助里写着
+    「子进程默认超时（秒）」，实际一次都没被读）。
     """
+    if _CMD_TIMEOUT is not None:
+        timeout = _CMD_TIMEOUT
     try:
         proc = subprocess.run(
             cmd,
@@ -809,10 +820,13 @@ def build_json(results: list[CheckResult], summary: dict[str, Any]) -> dict[str,
 # ---------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    global _CMD_TIMEOUT
     ap = argparse.ArgumentParser(description="MBDSDR 真机环境一键自检（只读）")
     ap.add_argument("--json", action="store_true", help="输出机器可读 JSON")
-    ap.add_argument("--timeout", type=float, default=15.0, help="子进程默认超时（秒）")
+    ap.add_argument("--timeout", type=float, default=15.0,
+                    help="覆盖每次子进程超时（秒）")
     args = ap.parse_args(argv)
+    _CMD_TIMEOUT = args.timeout
 
     results: list[CheckResult] = []
     try:
