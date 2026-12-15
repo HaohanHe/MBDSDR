@@ -30,6 +30,7 @@ import os
 import sys
 import time
 import json
+import inspect
 import threading
 import numpy as np
 from datetime import datetime, timezone
@@ -652,7 +653,7 @@ def register_sdr_tools(agent):
         name="sdr_list_devices",
         description="枚举所有可用 SDR 设备（类型/频率范围/采样率范围/最大增益/连接状态）。连接前第一步；列表为空即本机无可用硬件——如实空态，不要虚构设备。返回的 device_id 供 sdr_connect / sdr_switch_device 使用。",
         parameters={"type": "object", "properties": {}, "required": []},
-        handler=lambda args: ToolResult(success=True, content=json.dumps(mgr.list_devices(), ensure_ascii=False, indent=2)),
+        handler=lambda args: _tool_list_devices(mgr, args),
         category="sdr_device",
     )
 
@@ -3569,6 +3570,38 @@ def _fmt_readout(value, digits: int = 1, unit: str = "") -> str:
     if not math.isfinite(v):
         return "—"
     return f"{v:.{digits}f}" + (f" {unit}" if unit else "")
+
+
+def _tool_list_devices(mgr, args) -> "ToolResult":
+    """枚举设备；**查不了**时给失败信封+原因，不冒充「没有设备」。
+
+    `DeviceManager.list_devices(notes=...)` 的 notes 是后端不可用/枚举抛错的
+    真实原因（SoapySDR 没装、驱动拒绝打开…）。空表 + 有原因 = 查不了，必须
+    给 success=False 让模型去修环境；空表 + 无原因才是「确实没插」。
+    成功时仍返回纯 JSON 列表（保持既有回执契约）。
+    """
+    notes: list[str] = []
+    fn = getattr(mgr, "list_devices", None)
+    if not callable(fn):
+        return ToolResult(success=False, content="枚举不可用：管理器没有 list_devices",
+                          error="sdr_enum_unavailable")
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):  # 内建/替身取不到签名：按老签名调用
+        params = {}
+    try:
+        devices = fn(notes=notes) if "notes" in params else fn()
+    except TypeError:  # 老替身没有 notes 出参
+        devices = fn()
+    devices = list(devices or [])
+    if not devices and notes:
+        return ToolResult(
+            success=False,
+            content=("枚举不可用（查不到设备不等于没有设备）：" + "；".join(notes)),
+            error="sdr_enum_unavailable",
+        )
+    return ToolResult(success=True,
+                      content=json.dumps(devices, ensure_ascii=False, indent=2))
 
 
 def _format_status(status: Optional[SDRStatus]) -> str:
