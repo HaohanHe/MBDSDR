@@ -114,6 +114,34 @@ class TestSdrLine:
         })
         assert "重连" not in disabled
 
+    def test_reconnect_last_error_is_shown_and_truncated(self):
+        """重连一直失败时要说原因，长原因截断但保留开头（用户能认出来）。"""
+        line = sdr_status_line({
+            "connected": False,
+            "reconnect": {"enabled": True, "attempts": 3,
+                          "next_retry_in_s": 2,
+                          "last_error": "OSError: [Errno 13] Access is denied"},
+        })
+        assert "重连第 3 次" in line
+        assert "最近错误：OSError" in line
+        assert "Access is denied" in line
+
+        long_line = sdr_status_line({
+            "connected": False,
+            "reconnect": {"enabled": True, "attempts": 1,
+                          "last_error": "X" * 200},
+        })
+        assert "…" in long_line
+        assert "X" * 100 not in long_line, "长原因必须截断，别撑爆一行"
+
+    def test_reconnect_error_alone_is_enough_to_report(self):
+        """只有 last_error、没有次数/等待时也要报（不能吞掉「为什么」。"""
+        line = sdr_status_line({
+            "connected": False,
+            "reconnect": {"enabled": True, "last_error": "TimeoutError: 打开超时"},
+        })
+        assert "等待重连" in line and "TimeoutError" in line
+
 
 class TestGnssLine:
     def test_missing_section(self):
@@ -169,6 +197,30 @@ class TestGnssLine:
         assert line.startswith("GNSS 链路：未连接")
         assert "串口拔出" in line
         assert "本机时钟（未授时）" in line
+
+    def test_disconnected_keeps_port_error(self):
+        """口开着却没数据时，一句话版也要说出来（与面板同一细分）。"""
+        reason = ("串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线，"
+                  "或该口不是 GNSS 模块")
+        line = gnss_status_line({
+            "connected": False, "reason": "GNSS 未连接",
+            "port_error": reason, "time_source": "system",
+        })
+        assert "串口 COM6 已打开" in line
+        assert line.index("GNSS 未连接") < line.index("串口 COM6 已打开"), (
+            "先说结论再说原因，避免句子读起来像「开着」")
+
+    def test_connected_ignores_port_error(self):
+        """已连接时不贴旧的串口错误（自愈后不该继续吓人）。"""
+        line = gnss_status_line({
+            "connected": True, "fix": True, "port_error": "旧的串口错误",
+        })
+        assert "旧的串口错误" not in line
+
+    def test_empty_port_error_is_ignored(self):
+        line = gnss_status_line({"connected": False, "port_error": "   "})
+        assert line.startswith("GNSS 链路：未连接")
+        assert line.count("·") == 0 or "  " not in line
 
     def test_coordinates_never_leak_into_text(self):
         line = gnss_status_line({

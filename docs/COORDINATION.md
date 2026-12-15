@@ -4601,6 +4601,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_runtime_sources.py` | 证据线/248c3a42（port_error 进快照/缺省 null 用例） | 2026-12-16 00:41 | 本笔 |
 | `tests/test_status_panel_gnss_antenna.py` | 证据线/248c3a42（未连接细分与 tooltip 三条用例（接管超时旧 claim）） | 2026-12-16 00:41 | 本笔 |
 | `tests/test_device_gateway.py` | 证据线/248c3a42（port_error 透传用例） | 2026-12-16 00:41 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（第197轮：gnss_status_line 未连接时追加 port_error（先结论后原因），_reconnect_segment 展示 last_error 并截断到 80 字符） | 2026-12-16 00:47 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（第197轮：5 条用例钉住未连接时带 port_error、已连接不贴旧错、last_error 单独可报且长原因截断） | 2026-12-16 00:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

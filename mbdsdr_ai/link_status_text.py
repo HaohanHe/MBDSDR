@@ -85,7 +85,11 @@ def _age_segment(value: Any, label: str) -> Optional[str]:
 
 
 def _reconnect_segment(reconnect: Any) -> Optional[str]:
-    """重连状态：已停就说原因，在等就说第几次、多久后重试。"""
+    """重连状态：已停就说原因，在等就说第几次、多久后重试。
+
+    `last_error` 是重连失败的真实原因（网关信封里已放行）；只报「第 N 次」
+    等于让用户猜为什么一直连不上，所以一并带上（截断到一句可读长度）。
+    """
     if not isinstance(reconnect, dict):
         return None
     stopped = str(reconnect.get("stopped_reason") or "").strip()
@@ -95,10 +99,16 @@ def _reconnect_segment(reconnect: Any) -> Optional[str]:
         return None
     attempts = reconnect.get("attempts")
     wait = _seconds_text(reconnect.get("next_retry_in_s"))
-    if attempts is None and wait is None:
+    error = str(reconnect.get("last_error") or "").strip()
+    if attempts is None and wait is None and not error:
         return None
     head = f"重连第 {attempts} 次" if attempts is not None else "等待重连"
-    return head + (f"，{wait} s 后重试" if wait is not None else "")
+    tail = f"，{wait} s 后重试" if wait is not None else ""
+    if error:
+        if len(error) > 80:
+            error = error[:79] + "…"
+        tail += f"（最近错误：{error}）"
+    return head + tail
 
 
 def _missing_reason(missing: Any, prefix: str) -> Optional[str]:
@@ -200,4 +210,9 @@ def gnss_status_line(gnss: Optional[Dict[str, Any]],
     reason = str(gnss.get("reason") or "").strip()
     if reason and connected is not True:
         parts.append(reason)
+    port_error = str(gnss.get("port_error") or "").strip()
+    if port_error and connected is not True:
+        # 「未连接」有两种：真的没连，与口开着却收不到数据。后者要查波特率/换口，
+        # 前者要插线——面板与手机分开说，这里一句话版也不能混。
+        parts.append(port_error)
     return " · ".join(parts)
