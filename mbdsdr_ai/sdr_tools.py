@@ -3787,12 +3787,23 @@ def _no_device_text(mgr, action: str) -> str:
 _FREQUENCY_SOURCE_NOTE = {
     "request": "（请求值，设备未回执）",
     "readback": "（设备回读）",
+    # 文件回放源（IQ 文件）专用：这个数从哪来，而不是「设备说了什么」。
+    "sidecar": "（文件元数据）",
+    "wav_header": "（wav 头）",
+    "explicit": "（打开时显式指定）",
+    "default": "（默认值，非文件元数据）",
 }
 
 
 def _frequency_source_note(status: SDRStatus) -> str:
-    """频率读数的来源：请求值 / 设备回读 / 未观测。"""
+    """频率读数的来源：请求值 / 设备回读 / 文件元数据 / 默认值 / 未观测。"""
     src = str(getattr(status, "frequency_source", "") or "").strip().lower()
+    return _FREQUENCY_SOURCE_NOTE.get(src, "")
+
+
+def _sample_rate_source_note(status: SDRStatus) -> str:
+    """采样率读数的来源注记（词汇与频率来源同一套；空串=设备侧未标注）。"""
+    src = str(getattr(status, "sample_rate_source", "") or "").strip().lower()
     return _FREQUENCY_SOURCE_NOTE.get(src, "")
 
 
@@ -3969,7 +3980,7 @@ def _format_status(status: Optional[SDRStatus], reason: str = "",
         lines.append(quality_line)
     lines.extend([
         f"频率: {status.frequency_hz/1e6:.3f} MHz{_frequency_source_note(status)}",
-        f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}",
+        f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}{_sample_rate_source_note(status)}",
         f"增益: {status.gain_db:.1f} dB ({'AGC开' if status.agc_enabled else '手动'})",
         f"解调: {status.demod_mode}",
         f"硬件带宽: {_bandwidth_text(status)}",

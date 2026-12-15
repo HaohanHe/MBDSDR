@@ -5862,6 +5862,10 @@ class FileIQBackend(SDRBackend):
         for key in ("sample_rate", "center_freq"):
             if not self._source[key]:
                 self._source[key] = "default"
+        # 状态里也要能看出「这两个数是文件元数据还是默认值」：`sdr_status` 与桌面
+        # 状态面板读的是 status，不是 playback_info。
+        self.status.sample_rate_source = self._source["sample_rate"]
+        self.status.frequency_source = self._source["center_freq"]
         self.status.sample_rate_hz = self._rate
         self.status.frequency_hz = self._freq
         return len(self._samples)
@@ -5927,10 +5931,15 @@ class FileIQBackend(SDRBackend):
 
     def _apply_frequency(self, freq_hz: float) -> bool:
         self._freq = freq_hz
+        # 回放源被显式调谐后，这个数就不再来自文件元数据了。
+        self._source["center_freq"] = "explicit"
+        self.status.frequency_source = "explicit"
         return True
 
     def _apply_sample_rate(self, rate_hz: float) -> bool:
         self._rate = rate_hz
+        self._source["sample_rate"] = "explicit"
+        self.status.sample_rate_source = "explicit"
         return True
 
 
