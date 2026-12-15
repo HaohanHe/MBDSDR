@@ -4626,6 +4626,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_sdr_get_gps_runtime.py` | 证据线/248c3a42（第213轮：新增两条用例（原因进模型文案、空白原因退回旧口径）） | 2026-12-16 02:05 | 本笔 |
 | `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（第214轮：sdr_list_devices 透传 Enumerate notes，空表且有原因给 success=False） | 2026-12-16 02:13 | 本笔 |
 | `tests/test_sdr_list_devices_notes.py` | 证据线/248c3a42（第214轮：新增 4 条用例钉住查不了/没有设备/正常/老替身四种形态） | 2026-12-16 02:13 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 无活跃设备时带出 last_connect_notice/last_conflict 原因，未连接时连接行带 status.error） | 2026-12-16 02:23 | 本笔 |
+| `tests/test_sdr_status_absent_reason.py` | 证据线/248c3a42（钉住 sdr_status 无设备时的原因透传与未连接 status.error 展示） | 2026-12-16 02:23 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 四元组坐标随 sdr_tools 插入重定位到 HEAD 现行行号） | 2026-12-16 02:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

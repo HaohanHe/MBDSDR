@@ -675,7 +675,9 @@ def register_sdr_tools(agent):
         name="sdr_status",
         description="查询当前 SDR 设备完整状态（连接状态/频率/采样率/增益/AGC/解调模式/RSSI/SNR/录音状态/温度）。前置条件: 无（未连接也可查询）。失败恢复: 未连接时返回未连接状态而非报错。能力边界: 只读查询，不改变任何设备状态; 任何操作前不确定设备状态时，先用它确认。",
         parameters={"type": "object", "properties": {}, "required": []},
-        handler=lambda args: ToolResult(success=True, content=_format_status(mgr.get_status())),
+        handler=lambda args: ToolResult(
+            success=True,
+            content=_format_status(mgr.get_status(), _absent_device_reason(mgr))),
         category="sdr_device",
     )
 
@@ -3604,12 +3606,36 @@ def _tool_list_devices(mgr, args) -> "ToolResult":
                       content=json.dumps(devices, ensure_ascii=False, indent=2))
 
 
-def _format_status(status: Optional[SDRStatus]) -> str:
+def _absent_device_reason(mgr) -> str:
+    """没有活跃设备时管理器已知的原因（连接/切换失败）；空串=确实没连过。
+
+    与 `sdr_list_devices` 的 notes 同口径：`last_connect_notice` 是「沿用了
+    哪台/为什么没连上」，`last_conflict` 是切换/释放冲突。两者都没有才是
+    「没插/没尝试过」。
+    """
+    for attr in ("last_connect_notice", "last_conflict"):
+        reason = str(getattr(mgr, attr, "") or "").strip()
+        if reason:
+            return reason
+    return ""
+
+
+def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
     if not status:
-        return "没有已连接的设备"
+        reason = str(reason or "").strip()
+        if not reason:
+            return "没有已连接的设备"
+        return ("没有已连接的设备"
+                f"（最近一次连接/切换未成功：{reason}）\n"
+                "→ 这不等于「没插设备」：先用 sdr_list_devices 核对能否枚举，"
+                "再按上面的原因修环境后重试 sdr_connect。")
+    head = f"连接: {'是' if status.connected else '否'}"
+    link_error = str(getattr(status, "error", "") or "").strip()
+    if not status.connected and link_error:
+        head += f"（{link_error}）"
     lines = [
         "=== SDR 状态 ===",
-        f"连接: {'是' if status.connected else '否'}",
+        head,
         f"频率: {status.frequency_hz/1e6:.3f} MHz",
         f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}",
         f"增益: {status.gain_db:.1f} dB ({'AGC开' if status.agc_enabled else '手动'})",
