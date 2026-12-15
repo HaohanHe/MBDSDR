@@ -5665,31 +5665,15 @@ def _antenna_note(status) -> str:
     }.get(str(status or "").strip().lower(), "")
 
 
-#: 定位年龄超过这个秒数才算「不是刚定位」：NMEA 常见 1 Hz，连漏 5 句说明
-#: 串口出来的已经不是新解（监视器仍会吐最后一个 fix）。
-_FIX_STALE_S = 5.0
-
-
 def _fix_age_note(data) -> str:
     """定位年龄：只在「不新」或「时钟回拨」时出声，新鲜不占位。
 
     串口还连着、NMEA 却不再更新时，监视器仍会吐出最后一个 fix——不报年龄，
-    这条旧解念起来和刚定位一模一样。桌面一句话版、手机、头显都已按
-    ``fix_age_s`` 报（``mbdsdr_ai/link_status_text._age_segment`` 是唯一口径），
-    AI 回执不能独缺这一行。
+    这条旧解念起来和刚定位一模一样。阈值与文本都收口在
+    ``link_status_text.fix_age_note``（桌面 GPS 面板读同一句，不造第二份口径）。
     """
-    from .link_status_text import _age_segment
-    age = data.get("fix_age_s")
-    if not isinstance(age, (int, float)) or isinstance(age, bool):
-        return ""
-    if not math.isfinite(float(age)):
-        return ""
-    if float(age) < 0:
-        return _age_segment(float(age), "距上次定位") or ""
-    if float(age) <= _FIX_STALE_S:
-        return ""
-    text = _age_segment(float(age), "距上次定位")
-    return f"{text}（不是刚定位）" if text else ""
+    from .link_status_text import fix_age_note
+    return fix_age_note(data.get("fix_age_s"))
 
 
 def _get_gps(mgr):

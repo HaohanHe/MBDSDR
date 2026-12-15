@@ -84,6 +84,33 @@ def _age_segment(value: Any, label: str) -> Optional[str]:
     return f"{label} {text} s"
 
 
+#: 定位年龄超过这个秒数才算「不是刚定位」：NMEA 常见 1 Hz，连漏 5 句说明
+#: 串口出来的已经不是新解（监视器仍会吐出最后一个 fix）。
+FIX_STALE_S = 5.0
+
+
+def fix_age_note(value: Any, stale_after_s: float = FIX_STALE_S) -> str:
+    """定位年龄的一句话：新鲜给空串，不新/时钟回拨各给一句。
+
+    AI 的 ``sdr_get_gps`` 与桌面 GPS 面板共用这一句——同一条快照，
+    三端不该看到两种说法。负值只报「负值：时钟回拨」，不夹成 0、
+    也不叠「不是刚定位」（那是给「旧解」用的，不是给「时钟倒退」用的）。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return ""
+    seconds = float(value)
+    if not math.isfinite(seconds):
+        return ""
+    text = _age_segment(seconds, "距上次定位")
+    if not text:
+        return ""
+    if seconds < 0:
+        return text
+    if seconds <= float(stale_after_s):
+        return ""
+    return f"{text}（不是刚定位）"
+
+
 def _reconnect_segment(reconnect: Any) -> Optional[str]:
     """重连状态：已停就说原因，在等就说第几次、多久后重试。
 

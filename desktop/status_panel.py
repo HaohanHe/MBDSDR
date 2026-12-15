@@ -22,6 +22,7 @@ from PySide6.QtGui import QFont
 
 from tokens import tokens
 from mbdsdr_ai.squelch import margin_threshold_db
+from mbdsdr_ai.link_status_text import fix_age_note
 from constants import format_sample_rate
 from readouts import (
     EMPTY as _EMPTY,
@@ -1404,13 +1405,19 @@ class StatusPanel(QWidget):
 
         # 已定位：绿色（token success）；天线开/短路时在定位文本后追告警并转
         # warning 色——天线失效会让定位时有时无，比“已定位”更该被看见。
+        # 定位年龄同理：串口停更时最后一个 fix 还挂着，不写年龄就等于说「刚定位」。
         antenna_alarm = _GNSS_ANTENNA_ALARMS.get(self._gnss_antenna_state())
+        age_note = fix_age_note(self._gnss_fix_age_s())
+        parts = ["已定位"]
+        if age_note:
+            parts.append(age_note)
         if antenna_alarm:
-            self.gps_fix.setText(f"已定位 · {antenna_alarm}")
+            parts.append(antenna_alarm)
+        self.gps_fix.setText(" · ".join(parts))
+        if age_note or antenna_alarm:
             self.gps_fix.setStyleSheet(
                 "color: " + tokens().status_color("warning") + ";")
         else:
-            self.gps_fix.setText("已定位")
             self.gps_fix.setStyleSheet(
                 "color: " + tokens().COLORS["success"] + ";")
         self.gps_group.setTitle("GPS / 北斗")
@@ -1458,6 +1465,21 @@ class StatusPanel(QWidget):
         except Exception as exc:
             logger.debug("GNSS 天线状态读取失败，按 unknown 处理: %s", exc)
             return "unknown"
+
+    def _gnss_fix_age_s(self):
+        """读面板绑定的运行时 GNSS 快照里的 ``fix_age_s``（秒）；读不到给 None。
+
+        与 ``_gnss_antenna_state`` 同一读口：延迟读取、异常吞掉按缺测处理。
+        串口还连着、NMEA 却停更时监视器仍会吐最后一个 fix——不报年龄，
+        「已定位」会一直挂在界面上，看起来像刚定位。
+        """
+        try:
+            snapshot = self._runtime_snapshot()
+            gnss = snapshot.get("gnss") or {}
+            return gnss.get("fix_age_s")
+        except Exception as exc:
+            logger.debug("GNSS 定位年龄读取失败，按缺测处理: %s", exc)
+            return None
 
     def _update_signal_strength(self, signals):
         """可选：显示最强 5 颗卫星的 SNR。
