@@ -520,3 +520,67 @@ def test_tool_registry_smoke():
     assert tune.data["found"]
     no_tune = reg.call("sat_link_tuning", {"norad_name": "XYZ"})
     assert no_tune.data["found"] is False
+
+
+# ---------------------------------------------------------------------------
+# 诚实边界：BFO（SSB-SSTV 的载波偏移）宁缺勿猜
+# ---------------------------------------------------------------------------
+#: 目录里目前**没有任何一条链路**声明真实 BFO（spec §7「诚实边界」段）。
+#: 新增真实 BFO 时必须成对更新：①链路补 `bfo_source`（实测或公开的转发器
+#: 参数出处）②改 spec §7 那句「没有任何一条链路声明真实 BFO」③把这个常数
+#: 改成新的条数。漏改任一处，本文件与文档就会互相掰腕子。
+_EXPECTED_BFO_LINKS = 0
+
+
+def _catalog() -> dict:
+    data = json.loads((DATA_DIR / "sat_links.json").read_text("utf-8"))
+    return {k: v for k, v in data.items() if not k.startswith("_")}
+
+
+def test_every_satellite_and_downlink_declares_provenance():
+    """频点与方向必须可追溯：卫星级 source 非空、链路只含 downlink。"""
+    sats = _catalog()
+    assert len(sats) >= 5, f"目录只剩 {len(sats)} 颗星，疑似被误删"
+    bad_source, bad_links = [], []
+    for sid, sat in sats.items():
+        if not str(sat.get("source") or "").strip():
+            bad_source.append(sid)
+        links = sat.get("links") or []
+        if not links:
+            bad_links.append(f"{sid}（links 为空）")
+            continue
+        for i, ln in enumerate(links):
+            if not isinstance(ln, dict):
+                bad_links.append(f"{sid}[{i}] 不是对象")
+                continue
+            if ln.get("direction") != "downlink":
+                bad_links.append(f"{sid}[{i}] direction={ln.get('direction')!r}")
+            hz = ln.get("freq_hz")
+            if (not isinstance(hz, (int, float)) or isinstance(hz, bool)
+                    or hz < 1e7):
+                bad_links.append(f"{sid}[{i}] freq_hz={hz!r}")
+            if not str(ln.get("mode") or "").strip():
+                bad_links.append(f"{sid}[{i}] mode 为空")
+    assert not bad_source, "缺少 source 的卫星：" + ", ".join(bad_source)
+    assert not bad_links, ("链路不满足下行/频点/模式契约：\n  "
+                           + "\n  ".join(bad_links))
+
+
+def test_bfo_links_are_cited_and_count_is_documented():
+    """BFO 只许「有出处才填」；条数与 `_EXPECTED_BFO_LINKS` 成对更新。"""
+    sats = _catalog()
+    declared = [(sid, ln) for sid, sat in sats.items()
+                for ln in (sat.get("links") or [])
+                if isinstance(ln, dict) and "carrier_offset_hz" in ln]
+    uncited = [f"{sid}: carrier_offset_hz={ln['carrier_offset_hz']!r}"
+               for sid, ln in declared
+               if not str(ln.get("bfo_source") or "").strip()]
+    assert not uncited, (
+        "以下链路声明了 carrier_offset_hz 却没给 bfo_source，属于「猜 BFO」：\n  "
+        + "\n  ".join(uncited)
+        + "\n判据：SSB 图像不含载波，BFO 必须来自实测或公开的转发器参数；"
+          "没有出处就留空，让接收链如实降级为「仅录制」。")
+    assert len(declared) == _EXPECTED_BFO_LINKS, (
+        f"目录里声明 BFO 的链路数 {len(declared)} != 登记的 "
+        f"{_EXPECTED_BFO_LINKS}；新增真实 BFO 时请同时改 spec §7 那句"
+        "「没有任何一条链路声明真实 BFO」与这个常数。")
