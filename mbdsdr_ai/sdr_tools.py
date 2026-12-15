@@ -5716,7 +5716,11 @@ def _get_gps(mgr):
             # 已连接却在等定位：天线开路/短路是「等不到」的常见真因，必须一起说，
             # 否则模型只会建议「再等等」，用户不会去查馈线。
             note = _antenna_note(data.get("antenna"))
-            text = "GPS 定位: 搜索中（已连接，等待定位）"
+            # 端口要说：本机同时有多个候选口（蓝牙串口 vs USB），换错口是最常见的
+            # 「连上了却没定位」；只说「已连接」等于把排查的第一步藏起来。
+            port = str(data.get("port") or "").strip()
+            port_text = f"，端口 {port}" if port else ""
+            text = f"GPS 定位: 搜索中（已连接{port_text}，等待定位）"
             return f"{text}　{note}" if note else text
         # 「未连接」有两种：真没插，与口开着却没数据（波特率/接线/不是 GNSS）。
         # 快照里带着原因就照说——只说「未检测到串口」会让模型去建议换线。
@@ -5731,9 +5735,16 @@ def _get_gps(mgr):
     hdop = data.get("hdop")
     parts = [
         f"GPS 定位: {lat:.5f}, {lon:.5f}",
+    ]
+    # 定位来自哪个口：同一台机常有多个候选串口（蓝牙/虚拟口/真模块），
+    # 报出端口才能让用户核对「这条解是不是那根天线的」。
+    port = str(data.get("port") or "").strip()
+    if port:
+        parts.append(f"端口 {port}")
+    parts.extend([
         f"卫星 {sats if sats is not None else '?'} 颗",
         f"HDOP {hdop if hdop is not None else '?'}",
-    ]
+    ])
     age_note = _fix_age_note(data)
     if age_note:
         parts.append(age_note)
