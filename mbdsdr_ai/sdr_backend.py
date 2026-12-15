@@ -6613,6 +6613,13 @@ class SDRBackendManager:
         """打开 IQ 录制文件作为回放源并切换为当前设备（离线复现实验）。"""
         be = FileIQBackend(path, sample_rate, center_freq, loop, fmt)
         if not be.connect():
+            # 打开失败必须留原因：上层工具只能看到 ``None``，没有原因就只能写成
+            # 「格式不支持或文件损坏」，那是猜测（真实原因可能是长度不足、
+            # 采样参数与 cu8 原始文件不匹配等，处理动作完全不同）。
+            reason = str(getattr(getattr(be, "status", None), "error", "") or "").strip()
+            self.last_connect_notice = (
+                f"打开 IQ 文件失败：{reason}" if reason
+                else f"打开 IQ 文件失败：后端未给出原因（{path}）")
             return None
         with self._switch_lock:
             old = self.active_backend

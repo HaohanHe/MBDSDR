@@ -3953,12 +3953,15 @@ def _tool_open_iq_file(mgr, args) -> "ToolResult":
         fmt=args.get("format"),
     )
     if be is None:
-        conflict = getattr(mgr, "last_conflict", "")
-        if conflict:
-            content = f"未切换到 IQ 文件：{conflict}；请先重试 sdr_disconnect。"
+        # 管理器现在会把「为什么打不开」写进 last_connect_notice（旧源未释放则写
+        # last_conflict）；有原因就照说，没有原因也不许猜成「文件损坏」。
+        reason = _absent_device_reason(mgr)
+        if reason:
+            content = f"未切换到 IQ 文件：{reason}。"
         else:
-            content = ("打开 IQ 文件失败：格式不支持或文件损坏。支持 cu8/cfile/cs16/npy；"
-                       "原始格式需通过 sample_rate_hz/center_freq_hz 告知录制参数。")
+            content = ("打开 IQ 文件失败：管理器没有留下失败原因（这不等于文件损坏）。"
+                       "可显式传 format=cu8/cfile/cs16/npy 与录制时的 "
+                       "sample_rate_hz/center_freq_hz 再试。")
         return ToolResult(success=False, content=content, error="sdr_error")
     info = be.playback_info()
     return ToolResult(
