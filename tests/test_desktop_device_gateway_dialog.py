@@ -176,6 +176,49 @@ def test_link_lines_report_reader_failure_instead_of_stale_state(qapp):
         dlg.close()
 
 
+def test_link_lines_show_why_not_connected(qapp):
+    """「未连接」要带原因：口开着没数据 vs 真的没连、重连为什么一直失败。
+
+    原因在库层与状态里都有（`gnss.port_error` / `sdr.reconnect.last_error`），
+    但用户只看得见这两行；对话框不转述，等于链路在最后一米断掉。
+    """
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def runtime():
+        return {
+            "sdr": {
+                "connected": False,
+                "reconnect": {"enabled": True, "attempts": 3,
+                              "next_retry_in_s": 2,
+                              "last_error": "OSError: 设备被占用"},
+            },
+            "gnss": {
+                "connected": False,
+                "port_error": ("串口 COM6 已打开，但 5 s 内没有收到任何数据："
+                               "检查波特率/接线"),
+                "time_source": "system",
+            },
+        }
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(),
+                              runtime_sources_provider=runtime)
+    try:
+        dlg.start_gateway()
+        sdr_line = dlg.link_sdr_label.text()
+        gnss_line = dlg.link_gnss_label.text()
+        assert "未连接" in sdr_line
+        assert "重连第 3 次" in sdr_line
+        assert "最近错误：OSError" in sdr_line
+        assert "未连接" in gnss_line
+        assert "串口 COM6 已打开" in gnss_line
+        # 先说结论再说原因：句子不能读成「口开着」= 好消息。
+        assert gnss_line.index("未连接") < gnss_line.index("串口 COM6 已打开")
+    finally:
+        dlg.stop_gateway()
+        dlg.close()
+
+
 def test_stop_failure_keeps_gateway_retryable_and_visible(qapp):
     """stop() 抛错时不能显示“已停止”并丢掉唯一句柄。"""
     from device_gateway_dialog import DeviceGatewayDialog
