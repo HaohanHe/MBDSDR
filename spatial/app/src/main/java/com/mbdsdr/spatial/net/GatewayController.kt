@@ -1279,12 +1279,25 @@ object GatewayFormat {
             null -> "—"
         }
         val reconnect = objectAt(sdr, "reconnect")
+        // 重连失败的真实原因（网关已放行）：只报「第 N 次」等于让用户猜为什么
+        // 一直连不上。与桌面一句话版同口径——截断到 80 字符保留开头。
+        val reconnectError = stringAt(reconnect, "last_error")?.trim().orEmpty()
+        val reconnectWhy = when {
+            reconnectError.isEmpty() -> ""
+            reconnectError.length > 80 -> "（最近错误：${reconnectError.take(79)}…）"
+            else -> "（最近错误：$reconnectError）"
+        }
         val reconnectText = if (connected == false &&
             boolAt(reconnect, "enabled") == true
         ) {
             val attempts = intAt(reconnect, "attempts")
             val retry = decimalText(num(reconnect, "next_retry_in_s"))
-            "·自动重连第 ${attempts?.toString() ?: "—"} 次（${retry}s 后）"
+            if (attempts != null) {
+                "·自动重连第 $attempts 次（${retry}s 后）$reconnectWhy"
+            } else {
+                // 只有原因、没有次数/等待时也要报，不能因为「没有第几次」就吞掉原因。
+                "·等待重连$reconnectWhy"
+            }
         } else ""
         val details = mutableListOf<String>()
         if (connected == null && boolAt(sdr, "dongle_probed") == false) {
@@ -1353,6 +1366,13 @@ object GatewayFormat {
             "卫星 $satellites",
             "HDOP $hdop",
         )
+        // 「离线」有两种真相：真的没连（插线/换口）与口开着却收不到数据（查波特率）。
+        // 权威端把后者放在 port_error；桌面面板/一句话版/手机摘要都已分开说，
+        // 头显若只写「离线」，用户会去拔一根其实插着的线。
+        val portError = stringAt(gnss, "port_error")?.trim().orEmpty()
+        if (connected != true && portError.isNotEmpty()) {
+            details.add(0, "串口开着但没数据：$portError")
+        }
         // 天线开路/短路是「连着却永远等不到定位」的常见真因；两个字就能
         // 把原因从「等定位」变成「去查馈线」。unknown 不占位（没测就少说）。
         when (stringAt(gnss, "antenna")) {

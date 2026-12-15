@@ -3391,6 +3391,73 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun statusSummarySeparatesPortOpenNoDataFromUnplugged() {
+        // 权威端把「口开着却收不到数据」放在 gnss.port_error（桌面面板、桌面一句话版、
+        // 手机摘要都已据此细分）。头显只写「离线」的话，用户会去拔一根插着的线。
+        val opened = JsonParser.parseString(
+            """{"gnss":{"connected":false,"port":"COM6","fix":false,
+                      "port_error":"串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线"}}""")
+            .asJsonObject
+        val text = GatewayFormat.statusSummary(opened)
+        assertTrue(text, text.contains("串口开着但没数据"))
+        assertTrue(text, text.contains("5 s 内没有收到任何数据"))
+        assertTrue(
+            "先说结论再说原因：原因要排在端口/读数之前",
+            text.indexOf("串口开着但没数据") < text.indexOf("端口 COM6"),
+        )
+
+        // 没有原因（真没连）时不加这句，否则会把「没插」说成「口开着」。
+        val unplugged = JsonParser.parseString(
+            """{"gnss":{"connected":false,"port":"COM6","fix":false}}""").asJsonObject
+        assertFalse(
+            GatewayFormat.statusSummary(unplugged),
+            GatewayFormat.statusSummary(unplugged).contains("串口开着但没数据"),
+        )
+
+        // 已连接时旧原因不占位：自愈之后不该继续吓人。
+        val healed = JsonParser.parseString(
+            """{"gnss":{"connected":true,"fix":true,"port":"COM6",
+                      "port_error":"旧的串口错误"}}""").asJsonObject
+        assertFalse(GatewayFormat.statusSummary(healed),
+            GatewayFormat.statusSummary(healed).contains("旧的串口错误"))
+    }
+
+    @Test
+    fun statusSummaryShowsReconnectLastErrorAndTruncatesIt() {
+        // 重连只报「第 N 次」等于让用户猜为什么一直连不上（与桌面一句话版同口径）。
+        val json = JsonParser.parseString(
+            """{"sdr":{"connected":false,
+                      "reconnect":{"enabled":true,"attempts":3,"next_retry_in_s":2.0,
+                                  "last_error":"OSError: [Errno 13] Access is denied"}}}""")
+            .asJsonObject
+        val text = GatewayFormat.statusSummary(json)
+        assertTrue(text, text.contains("自动重连第 3 次（2s 后）"))
+        assertTrue(text, text.contains("最近错误：OSError"))
+        assertTrue(text, text.contains("Access is denied"))
+
+        // 长原因截断但保留开头：不能把整段堆进一行。
+        val long = "X".repeat(200)
+        val truncated = GatewayFormat.statusSummary(
+            JsonParser.parseString(
+                """{"sdr":{"connected":false,
+                          "reconnect":{"enabled":true,"attempts":1,"last_error":"$long"}}}""")
+                .asJsonObject,
+        )
+        assertTrue(truncated, truncated.contains("…"))
+        assertFalse(truncated, truncated.contains("X".repeat(100)))
+
+        // 只有原因、没有次数时也要报：head 退成「等待重连」，原因不能丢。
+        val onlyError = GatewayFormat.statusSummary(
+            JsonParser.parseString(
+                """{"sdr":{"connected":false,
+                          "reconnect":{"enabled":true,"last_error":"TimeoutError: 打开超时"}}}""")
+                .asJsonObject,
+        )
+        assertTrue(onlyError, onlyError.contains("等待重连"))
+        assertTrue(onlyError, onlyError.contains("TimeoutError"))
+    }
+
+    @Test
     fun statusSummaryTreatsMalformedOrMissingFieldsAsUnknown() {
         val malformed = JsonParser.parseString(
             """{"sdr":{"connected":"true","stalled":1,"data_age_s":"6",
