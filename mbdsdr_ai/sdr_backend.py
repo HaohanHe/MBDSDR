@@ -5036,7 +5036,7 @@ class PlutoSDRBackend(SDRBackend):
     # enumerate()：扫描 USB / 网络 PlutoSDR
     # ------------------------------------------------------------------
     @classmethod
-    def enumerate(cls) -> List[Dict[str, Any]]:
+    def enumerate(cls, notes: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """扫描可用 PlutoSDR 设备。
 
         优先用 pylibiio 的 ``iio.scan_contexts()``（USB 枚举）；
@@ -5052,6 +5052,12 @@ class PlutoSDRBackend(SDRBackend):
         out: List[Dict[str, Any]] = []
         iio_mod = cls._try_import_iio()
 
+        if iio_mod is None:
+            # 没有 libiio：这一路**查不了**，不是「没有 Pluto」。
+            # 原因写进 notes，让上层报 unknown 而不是 missing。
+            if notes is not None:
+                notes.append("PlutoSDR 枚举不可用：未安装 pylibiio（iio）")
+
         if iio_mod is not None:
             # 路径 1：libiio scan_contexts() —— 枚举 USB / 网络 / 串行上下文
             try:
@@ -5065,6 +5071,9 @@ class PlutoSDRBackend(SDRBackend):
                         out.append(cls._make_entry(uri_s, desc_s))
             except Exception as e:
                 logger.debug(f"iio.scan_contexts() 失败: {e}")
+                if notes is not None:
+                    notes.append(
+                        f"PlutoSDR 枚举异常（iio.scan_contexts：{type(e).__name__}: {e}）")
 
             # 路径 1b：USB 枚举兜底（scan_contexts 在某些后端下返回空）
             if not out:
@@ -5087,7 +5096,9 @@ class PlutoSDRBackend(SDRBackend):
                 out.append(net_entry)
 
         if not out:
-            # 无设备 / 无驱动：静默返回空列表（调用方不应报错）
+            # 无设备：静默返回空列表（调用方不应报错）。
+            # 注意区分两种情况：有 iio 却没有设备 = 真的没有（不写 note，上层按
+            # missing 计）；没有 iio = 查不了（已在上面写过 note，上层按 unknown 计）。
             logger.debug("PlutoSDRBackend.enumerate(): 未发现 PlutoSDR 设备"
                          "（无 libiio/SoapySDR 或无硬件）。")
         return out
@@ -6844,7 +6855,7 @@ def enumerate_all_sdr_devices(notes: Optional[List[str]] = None) -> List[Dict[st
     #      无 libiio/SoapySDR 或无硬件时 enumerate() 返回 []，绝不伪造设备。
     #      频率出厂 325 MHz–3.8 GHz（可解锁 70 MHz–6 GHz），覆盖 2.2 GHz LRO / 1.69 GHz GK-2A。
     try:
-        for dev in PlutoSDRBackend.enumerate():
+        for dev in PlutoSDRBackend.enumerate(notes=notes):
             key = dev.get("uri") or f"plutosdr_{dev.get('serial', '')}"
             if key in merged:
                 continue
@@ -6877,6 +6888,8 @@ def enumerate_all_sdr_devices(notes: Optional[List[str]] = None) -> List[Dict[st
             }
     except Exception as e:
         logger.warning(f"PlutoSDR 枚举异常: {e}")
+        if notes is not None:
+            notes.append(f"PlutoSDR 枚举异常（{type(e).__name__}: {e}）")
 
     # 5) gr-osmosdr 通用后端枚举（rtl/hackrf/bladerf/uhd/soapy 统一设备字符串）
     #    参考: mbdsdr_ai/osmosdr_source.py（gr-osmosdr 设备字符串约定仅作技术参考）

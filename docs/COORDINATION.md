@@ -4586,6 +4586,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 证据线/248c3a42（L40 四元组重定位 agent.py 4458→4469（基准 81490f3e 不变）） | 2026-12-15 23:27 | 本笔 |
 | `tools/hw_selfcheck/selfcheck.py` | 证据线/248c3a42（GNSS 无 NMEA 按字节数分「零字节」与「有字节无语句」两种原因） | 2026-12-15 23:33 | 本笔 |
 | `tools/hw_selfcheck/test_selfcheck.py` | 证据线/248c3a42（两条原因分档纯函数用例） | 2026-12-15 23:33 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（PlutoSDR.enumerate 加 notes：无 libiio 记原因，有 libiio 无设备不记） | 2026-12-16 00:15 | 本笔 |
+| `tests/test_plutosdr_backend.py` | 证据线/248c3a42（有/无 libiio 两种空表原因用例） | 2026-12-16 00:15 | 本笔 |
+| `tests/test_soapysdr_backend.py` | 证据线/248c3a42（notes 跨后端透传用例） | 2026-12-16 00:15 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

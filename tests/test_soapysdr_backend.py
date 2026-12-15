@@ -212,6 +212,42 @@ class TestEnumerateAllDedup(unittest.TestCase):
         # hackrf 仍在
         self.assertIn("SN0001", serials)
 
+    def test_notes_pass_through_when_every_backend_unavailable(self):
+        """枚举为空时，「查不了」的原因必须原样传到调用方（供上层报 unknown）。"""
+        from mbdsdr_ai import sdr_backend as sb
+
+        def no_soapy(cls, notes=None):
+            if notes is not None:
+                notes.append("SoapySDR 不可用（测试注入）")
+            return []
+
+        def no_rtl(notes=None):
+            return []
+
+        def no_pluto(cls, notes=None):
+            if notes is not None:
+                notes.append("PlutoSDR 枚举不可用：未安装 pylibiio（测试注入）")
+            return []
+
+        class _NoOsmo:
+            @staticmethod
+            def enumerate():
+                return []
+
+        with mock.patch.object(sb.SoapySDRBackend, "list_devices",
+                               classmethod(no_soapy)), \
+                mock.patch.object(sb.RTLSDRBackend, "list_devices",
+                                  staticmethod(no_rtl)), \
+                mock.patch.object(sb.PlutoSDRBackend, "enumerate",
+                                  classmethod(no_pluto)), \
+                mock.patch("mbdsdr_ai.osmosdr_source.DeviceEnumerator", _NoOsmo):
+            notes: list = []
+            devs = sb.enumerate_all_sdr_devices(notes=notes)
+        self.assertEqual(devs, [])
+        self.assertEqual(len(notes), 2, notes)
+        self.assertTrue(any("SoapySDR" in n for n in notes), notes)
+        self.assertTrue(any("pylibiio" in n for n in notes), notes)
+
 
 class TestReadSamplesTimeout(unittest.TestCase):
     """红线：readStream 超时/无可读样本时返回空 complex64 数组，绝不造假 IQ。"""
