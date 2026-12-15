@@ -7,6 +7,7 @@
 1. real fix + ``antenna=open`` → 「定位」行含「天线开路」，用 warning token；
 2. real fix + ``antenna=ok`` → 不出现告警词，仍是成功色「已定位」；
 3. 无 fix + ``antenna=open`` → 仍「未连接」，不因天线告警变成“已定位”；
+   已连接但等不到定位时则写成「已连接 · 等待定位 · 天线开路」（warning 色）；
 4. 快照读取抛异常 → 面板不抛，按原样显示「已定位」；
 5. real 但坐标缺失/非有限/越界 → 「已连接 · 等待定位」并清坐标；
 6. 注入的当前后端快照优先于健康全局单例。
@@ -121,7 +122,7 @@ class TestAntennaAlarm:
             "inf-lon", "lat-high", "lat-low", "lon-high", "lon-low"])
     def test_real_source_without_valid_coordinates_waits_for_fix(
             self, monkeypatch, latitude, longitude):
-        _patch_antenna(monkeypatch, "open")
+        _patch_antenna(monkeypatch, "unknown")
         panel = StatusPanel()
         panel.update_gnss(dict(_FIX))
         panel.update_gnss(dict(_FIX, latitude=latitude, longitude=longitude))
@@ -215,6 +216,35 @@ class TestAntennaAlarm:
         assert "已定位" not in text
         assert not any(w in text for w in _ALARM_WORDS)
         assert panel.gps_lat.text() == "—"
+
+    def test_waiting_fix_with_open_antenna_warns(self, monkeypatch):
+        """已连接却等不到定位时，天线开路要和「等待定位」一起说。"""
+        _patch_antenna(monkeypatch, "open")
+        panel = StatusPanel()
+        panel.update_gnss({"source": "real", "latitude": None,
+                           "longitude": None, "timestamp": None})
+        text = panel.gps_fix.text()
+        assert text.startswith("已连接 · 等待定位")
+        assert "天线开路" in text
+        assert tokens().status_color("warning") in panel.gps_fix.styleSheet()
+        # 空态仍是空态：告警不把坐标补成读数
+        assert panel.gps_lat.text() == "—"
+
+    def test_waiting_fix_with_short_antenna_warns(self, monkeypatch):
+        _patch_antenna(monkeypatch, "short")
+        panel = StatusPanel()
+        panel.update_gnss({"source": "real", "latitude": None,
+                           "longitude": None, "timestamp": None})
+        assert "天线短路" in panel.gps_fix.text()
+
+    def test_waiting_fix_with_ok_antenna_stays_plain(self, monkeypatch):
+        _patch_antenna(monkeypatch, "ok")
+        panel = StatusPanel()
+        panel.update_gnss({"source": "real", "latitude": None,
+                           "longitude": None, "timestamp": None})
+        text = panel.gps_fix.text()
+        assert text == "已连接 · 等待定位"
+        assert not any(w in text for w in _ALARM_WORDS)
 
     def test_snapshot_failure_keeps_plain_fix(self, monkeypatch):
         def _boom():

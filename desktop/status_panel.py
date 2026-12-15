@@ -1310,13 +1310,23 @@ class StatusPanel(QWidget):
         """
         text = "已连接 · 等待定位" if connected else "未连接"
         self.gps_fix.setToolTip("")
+        warning = False
         if not connected:
             port_error = self._gnss_port_error()
             if port_error:
                 text = "未连接 · 串口开着但没数据"
                 self.gps_fix.setToolTip(port_error)
+        else:
+            # 已连接却一直等不到定位时，天线开/短路是常见真因（没有馈线就永远
+            # 等不到），必须和「等待定位」一起说；ok/unknown 不占位。
+            alarm = _GNSS_ANTENNA_ALARMS.get(self._gnss_antenna_state())
+            if alarm:
+                text += f" · {alarm}"
+                warning = True
         self.gps_fix.setText(text)
-        self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
+        self.gps_fix.setStyleSheet(
+            "color: " + (tokens().status_color("warning") if warning
+                         else tokens().text("tertiary")) + ";")
         self.gps_sats.setText("—")
         self.gps_lat.setText("—")
         self.gps_lon.setText("—")

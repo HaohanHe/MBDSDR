@@ -4633,6 +4633,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（新增 statusSummarySaysStoppedInsteadOfStillRetrying（含 HUD 行与空白原因反例）） | 2026-12-16 02:29 | 本笔 |
 | `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_get_gps 已连接等定位时把 antenna open/short 一起交给模型） | 2026-12-16 02:35 | 本笔 |
 | `tests/test_sdr_get_gps_runtime.py` | 证据线/248c3a42（新增天线故障随「搜索中」一起报的用例（含 ok 不占位）） | 2026-12-16 02:35 | 本笔 |
+| `desktop/status_panel.py` | 证据线/248c3a42（面板「等待定位」时把 antenna open/short 一起写进 GPS 行并转 warning 色） | 2026-12-16 02:42 | 本笔 |
+| `tests/test_status_panel_gnss_antenna.py` | 证据线/248c3a42（新增等待定位×天线开/短告警与 ok 不占位用例；坐标用例改用 unknown 隔离） | 2026-12-16 02:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
