@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `bf20ab6a` 之后 + 批次 CK 工作树）**：`silent=610` /
-  `defects=609` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=100`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `c4581b24` 之后 + 批次 CL 工作树）**：`silent=598` /
+  `defects=597` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=97`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CK 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CL 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；其次是
   `desktop/rf_sky_view.py`（72）等桌面面板，**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，仅剩
@@ -1143,6 +1143,14 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   行号影响：`tests/conftest.py` 下移 5 行，
   `docs/python-crash-20261105.md:6` 的看门狗注释四元组 `:693→:698`
   （基准 `11472b89` 不变）。
+  批次 CL 收**四个 UI 行为测试文件** 12 处（`test_app_mode_default.py` 3 +
+  `test_gui_real_hardware.py` 3 + `test_copy_entry_points.py` 3 +
+  `test_default_surface_no_mechanism_terms.py` 3）：`silent=598` / `defects=597`，
+  ratchet 100→97。停启动定时器、收尾复位 app_mode、收尾 `_disconnect()`、
+  Windows RTL 驱动铺垫与无设备跳过、控件无 `text()`/非 item 型、前置清理
+  窗口几何。
+  口径同 CK：**测试装置的兜底分支也要能解释自己**，无硬件时照旧诚实跳过
+  （`test_gui_real_hardware` 本机 1 skipped）。
   批次 CE 收**ADS-B 地图 / MCP Worker / 右栏** 15 处（`adsb_map_panel.py` 8 +
   `mcp_worker.py` 4 + `right_column.py` 3）：`silent=735` / `defects=734`，
   ratchet 115→112。ADS-B：触屏/地图/解码模块导入、表格滚动模式、解码异常
