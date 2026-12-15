@@ -198,7 +198,8 @@ const String _legacyStatusSummary =
 const String _liveStatusSummary =
     '站址 — · SDR 在线·读停顿 · 设备 RTL-SDR · 距上次数据 6 s · '
     'rtl_tcp 192.168.1.20:1234 · '
-    '自动重连 2/5 · 更新 12:34:56Z · 租约：头显 占用 · 原因 reader timeout · '
+    '自动重连 2/5 · 最近错误 reader timeout · 更新 12:34:56Z · 租约：头显 占用 · '
+    '原因 reader timeout · '
     'GNSS 在线·fix 有效 · 端口 /dev/ttyUSB0 · 卫星 11 · HDOP 0.82 · '
     '时基 GNSS-PPS · 距上次定位 1.5 s · '
     '更新 12:34:55Z · 缺项 station';
@@ -635,6 +636,70 @@ void main() {
     expect(
       summarize(connected: true, portError: reason),
       isNot(contains('串口开着但没数据')),
+    );
+  });
+
+  test('SDR 重连：停了说停与原因，失败带最近错误且截断', () {
+    String summarize(Map<String, dynamic> reconnect) =>
+        formatDeviceGatewayStatusSummary(
+          <String, dynamic>{
+            'sdr': <String, dynamic>{
+              'connected': false,
+              'reconnect': reconnect,
+              'last_update_utc': '2026-11-24T12:34:55Z',
+            },
+            'gnss': <String, dynamic>{
+              'connected': true,
+              'fix': true,
+              'last_update_utc': '2026-11-24T12:34:55Z',
+            },
+            'missing': <Object?>[],
+          },
+          lookupAppLocalizations(const Locale('zh')),
+        );
+
+    // 已经停了就别再写「第 N/M 次」——那会让人以为它还在试。
+    final String stopped = summarize(<String, dynamic>{
+      'enabled': true,
+      'attempts': 3,
+      'max_attempts': 3,
+      'stopped_reason': '达到重试上限',
+    });
+    expect(stopped, contains('重连已停（达到重试上限）'));
+    expect(stopped, isNot(contains('s 后重试')));
+
+    // 重连一直失败时要带原因（桌面一句话版与头显摘要同口径）。
+    final String failed = summarize(<String, dynamic>{
+      'enabled': true,
+      'attempts': 2,
+      'max_attempts': 6,
+      'next_retry_in_s': 4,
+      'last_error': 'OSError: [Errno 13] Access is denied',
+    });
+    expect(failed, contains('最近错误 OSError'));
+    expect(failed, contains('Access is denied'));
+
+    // 长原因截断但保留开头：不能把整段堆进一行。
+    final String longReason = summarize(<String, dynamic>{
+      'enabled': true,
+      'attempts': 1,
+      'last_error': List<String>.filled(200, 'X').join(),
+    });
+    expect(longReason, contains('…'));
+    expect(longReason, isNot(contains(List<String>.filled(100, 'X').join())));
+
+    // 缺原因 / 空白原因都不占位。
+    expect(
+      summarize(<String, dynamic>{'enabled': true, 'attempts': 1}),
+      isNot(contains('最近错误')),
+    );
+    expect(
+      summarize(<String, dynamic>{
+        'enabled': true,
+        'attempts': 1,
+        'last_error': '   ',
+      }),
+      isNot(contains('最近错误')),
     );
   });
 
@@ -1755,7 +1820,8 @@ void main() {
     expect(
       find.text(
         '站址 — · SDR 离线 · 设备 — · rtl_tcp 127.0.0.1:1234 · '
-        '自动重连 3/4 · 2.5 s 后重试 · 更新 — · 租约：空闲 · 原因 device missing · '
+        '自动重连 3/4 · 2.5 s 后重试 · 最近错误 device missing · 更新 — · '
+        '租约：空闲 · 原因 device missing · '
         'GNSS 在线·等待 fix · 端口 — · 卫星 — · HDOP — · 更新 — · 缺项 —',
       ),
       findsOneWidget,

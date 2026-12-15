@@ -435,22 +435,34 @@ String _sdrStatusText(
 
   final Object? reconnect = raw['reconnect'];
   if (reconnect is Map && reconnect['enabled'] == true) {
-    final Object? maxAttempts = reconnect['max_attempts'];
-    final String reconnectText = maxAttempts is num && maxAttempts == 0
-        ? l10n.settingsGatewaySdrReconnectUnlimited(
-            _statusNumber(reconnect['attempts']),
-          )
-        : l10n.settingsGatewaySdrReconnect(
-            _statusNumber(reconnect['attempts']),
-            _statusNumber(maxAttempts),
-          );
-    parts.add(reconnectText);
-    if (connected == false) {
-      parts.add(
-        l10n.settingsGatewaySdrRetry(
-          _statusNumber(reconnect['next_retry_in_s'], digits: 1),
-        ),
-      );
+    final Object? stopped = reconnect['stopped_reason'];
+    if (stopped is String && stopped.trim().isNotEmpty) {
+      // 重连已经停了：还写「第 N/M 次」会让人以为它还在试，必须说停与停的原因。
+      parts.add(l10n.settingsGatewaySdrReconnectStopped(stopped.trim()));
+    } else {
+      final Object? maxAttempts = reconnect['max_attempts'];
+      final String reconnectText = maxAttempts is num && maxAttempts == 0
+          ? l10n.settingsGatewaySdrReconnectUnlimited(
+              _statusNumber(reconnect['attempts']),
+            )
+          : l10n.settingsGatewaySdrReconnect(
+              _statusNumber(reconnect['attempts']),
+              _statusNumber(maxAttempts),
+            );
+      parts.add(reconnectText);
+      if (connected == false) {
+        parts.add(
+          l10n.settingsGatewaySdrRetry(
+            _statusNumber(reconnect['next_retry_in_s'], digits: 1),
+          ),
+        );
+      }
+    }
+    // 最近一次重连失败的原因：只报「第 N 次」等于让用户猜为什么一直连不上
+    // （桌面一句话版与头显摘要同口径：截断到 80 字符、保留开头）。
+    final Object? lastError = reconnect['last_error'];
+    if (lastError is String && lastError.trim().isNotEmpty) {
+      parts.add(l10n.settingsGatewaySdrLastError(_clipReason(lastError.trim())));
     }
   }
   parts.add(l10n.settingsGatewayUpdated(_statusUtc(raw['last_update_utc'])));
@@ -561,6 +573,11 @@ String _gnssStatusText(
 
 String _statusText(Object? raw) =>
     raw is String && raw.trim().isNotEmpty ? raw.trim() : '—';
+
+/// 原因原文截断：保留开头（用户能认出是权限拒绝还是打开超时），
+/// 与桌面一句话版/头显摘要同一 80 字符口径。
+String _clipReason(String text) =>
+    text.length > 80 ? '${text.substring(0, 79)}…' : text;
 
 String _statusNumber(Object? raw, {int digits = 0}) {
   if (raw is! num || !raw.isFinite) return '—';

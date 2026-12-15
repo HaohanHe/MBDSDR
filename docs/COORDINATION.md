@@ -4609,6 +4609,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（第199轮：头显状态摘要读 gnss.port_error 细分「口开着没数据」，SDR 重连带 reconnect.last_error 并截断） | 2026-12-16 01:02 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（第199轮：两条用例钉住 port_error 与 reconnect.last_error 的头显口径（含截断与先后顺序）） | 2026-12-16 01:02 | 本笔 |
 | `docs/network-layer.md` | 证据线/248c3a42（第200轮：补 sdr.reconnect.last_error 语义与 port_error 四处客户端实现口径） | 2026-12-16 01:06 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（第201轮：SDR 重连有 stopped_reason 时说停与原因，last_error 展示并截断到 80 字符） | 2026-12-16 01:14 | 本笔 |
+| `mobile/lib/l10n/{app_zh,app_en,app_ja}.arb` | 证据线/248c3a42（第201轮：新增 settingsGatewaySdrReconnectStopped 与 settingsGatewaySdrLastError 三语条目） | 2026-12-16 01:14 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（第201轮：新增 SDR 重连用例并同步三条含 last_error 的摘要期望） | 2026-12-16 01:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

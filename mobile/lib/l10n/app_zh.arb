@@ -350,6 +350,18 @@
       "delay": {"type": "String"}
     }
   },
+  "settingsGatewaySdrReconnectStopped": "重连已停（{reason}）",
+  "@settingsGatewaySdrReconnectStopped": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrLastError": "最近错误 {error}",
+  "@settingsGatewaySdrLastError": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "settingsGatewayUpdated": "更新 {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {

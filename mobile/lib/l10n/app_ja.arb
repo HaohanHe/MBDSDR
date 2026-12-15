@@ -284,6 +284,18 @@
       "delay": {"type": "String"}
     }
   },
+  "settingsGatewaySdrReconnectStopped": "再接続は停止（{reason}）",
+  "@settingsGatewaySdrReconnectStopped": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrLastError": "直近のエラー {error}",
+  "@settingsGatewaySdrLastError": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "settingsGatewayUpdated": "更新 {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {

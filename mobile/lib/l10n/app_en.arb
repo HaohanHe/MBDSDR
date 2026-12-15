@@ -284,6 +284,18 @@
       "delay": {"type": "String"}
     }
   },
+  "settingsGatewaySdrReconnectStopped": "Reconnect stopped ({reason})",
+  "@settingsGatewaySdrReconnectStopped": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrLastError": "Last error {error}",
+  "@settingsGatewaySdrLastError": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "settingsGatewayUpdated": "Updated {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {
