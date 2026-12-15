@@ -11,12 +11,15 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import struct
 import tempfile
 import wave
 from typing import Callable, Dict, List, Optional, Tuple
+
+_log = logging.getLogger(__name__)
 
 #: 合成采样率：短提示音不需要 44.1 kHz，22.05 kHz 足够且文件更小。
 SAMPLE_RATE = 22050
@@ -117,8 +120,8 @@ class SituationSound:
         for player in self._players.values():
             try:
                 player.setVolume(self._volume)  # type: ignore[attr-defined]
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.debug("播放器不认音量设置，该声源音量保持原值: %s", exc)
 
     # ---- 播放 ----
     def play(self, kind: object) -> bool:

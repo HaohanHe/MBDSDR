@@ -6,10 +6,13 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+_log = logging.getLogger(__name__)
 
 # 主窗在包上下文优先 desktop.satellite_reception，在脚本上下文回退裸导入。
 # 两个名字必须指向同一模块/类，否则测试与主窗可能持有不同控制器类型。
@@ -78,8 +81,10 @@ class SatelliteReceptionController:
     def _say(self, message: str) -> None:
         try:
             self._status(message)
-        except Exception:
-            pass
+        except Exception as exc:
+            # 状态提示只是给人看的一句话：它的回调炸了不该中断接收状态机，
+            # 但也不能无声无息——按 error 记下，本次提示丢弃、流程继续。
+            _log.error("状态提示回调抛异常，本次提示已丢弃（接收流程继续）: %s", exc)
 
     def _call(self, name: str, fn: Callable, *args) -> Tuple[bool, Any]:
         try:

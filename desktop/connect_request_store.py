@@ -41,10 +41,16 @@ import weakref
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional
 
+#: 必须早于下方模块级 try：回退分支要用它记日志。
+logger = logging.getLogger(__name__)
+
 try:  # 裸名导入：与面板/常量的既有约定一致
     import constants
     CONNECT_SAMPLE_RATE_KEY = constants.CONNECT_SAMPLE_RATE_KEY
-except Exception:  # pragma: no cover - 单独打包/工具脚本下的安全回退
+except Exception as exc:  # pragma: no cover - 单独打包/工具脚本下的安全回退
+    # 常量模块只在"单独打包/工具脚本"下缺失：采样率键退回与 constants 相同的
+    # 字面量，请求存储其余功能不受影响，因此继续给默认值。
+    logger.debug("constants 不可用，采样率载荷键退回字面量：%s", exc)
     constants = None  # type: ignore[assignment]
     CONNECT_SAMPLE_RATE_KEY = "_sample_rate"
 
@@ -56,9 +62,6 @@ from mbdsdr_ai.device_identity import (  # noqa: E402
     describe as _describe_identity,
     describe_all as _describe_identities,
 )
-
-
-logger = logging.getLogger(__name__)
 
 #: 身份键质量：来自设备自报的持久标识（serial / uri / rtl_tcp host:port）。
 STABLE = _SB_STABLE

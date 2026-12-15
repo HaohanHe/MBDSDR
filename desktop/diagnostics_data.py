@@ -29,7 +29,11 @@ mbdsdr_ai -> desktop 的反向依赖（D1）。核心层只保留脱敏与注册
 from __future__ import annotations
 
 import importlib
+import logging
 from typing import Any, Dict, List
+
+#: 必须早于下方模块级 try：导入回退分支在导入区就执行。
+_log = logging.getLogger(__name__)
 
 try:  # 包上下文（测试 / 其它 desktop 模块）
     from . import startup_paths as sp
@@ -118,7 +122,10 @@ def _collect_errors() -> Dict[str, Any]:
         try:
             module = importlib.import_module(module_name)
             value = getattr(module, attr)()
-        except Exception:      # noqa: BLE001 - 模块未加载时跳过，不编造空错误
+        except Exception as exc:  # noqa: BLE001 - 模块未加载时跳过，不编造空错误
+            # 该来源未加载/取值抛错只说明这一路没有错误可报：跳过它，
+            # 其余来源照常汇总，诊断页不会因此整页打不开。
+            _log.debug("诊断取 %s 最近一次错误失败，跳过该来源: %s", name, exc)
             continue
         if value:
             found.append({"name": name, "error": str(value), "source": "module"})

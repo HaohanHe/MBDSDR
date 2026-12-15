@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import io
+import logging
 import os
 import sys
 from contextlib import redirect_stdout
@@ -23,6 +24,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, ROOT)
 
 from mbdsdr_ai.optional_deps import check_optional_deps, print_deps_status  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 KNOWN = ["scipy", "skyfield", "pyserial", "PySide6", "SoapySDR"]
 
@@ -42,7 +45,8 @@ def _actually_importable(name: str) -> bool:
     try:
         importlib.import_module(IMPORT_NAME[name])
         return True
-    except Exception:
+    except Exception as exc:
+        _log.debug("依赖 %s 导入失败，按不可用处理: %s", name, exc)
         return False
 
 

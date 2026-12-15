@@ -4528,6 +4528,24 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/tool_health_check.py` | 证据线/248c3a42（K06 批次 CT：工具无参调用抛异常归 CRASH 后继续补 debug 日志） | 2026-12-15 19:55 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 CT 后四元组重定位 3 条：identity_redline 201→205、user_layouts 33→36、ui_wiring_audit 73→76（基准均不变）） | 2026-12-15 20:01 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CT 台账留痕：现状读数 502/501/42 与 tests 归零说明） | 2026-12-15 20:01 | 本笔 |
+| `desktop/ai_sdr_session.py` | 证据线/248c3a42（K06 批次 CU：PySide6 不可用时 AI 会话退化为同线程执行补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/ai_steps.py` | 证据线/248c3a42（K06 批次 CU：工具参数无法 JSON 序列化时预览退回 str() 补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/connect_request_store.py` | 证据线/248c3a42（K06 批次 CU：constants 不可用时采样率载荷键退回字面量补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/constants.py` | 证据线/248c3a42（K06 批次 CU：sdr_backend 不可用时采样率基准退回字面量补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/diagnostics_data.py` | 证据线/248c3a42（K06 批次 CU：诊断取最近一次错误失败跳过该来源补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/mode_registry.py` | 证据线/248c3a42（K06 批次 CU：解调函数懒加载失败按不可用处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/perf_profile.py` | 证据线/248c3a42（K06 批次 CU：无法核对采样率离散表时按放行处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/pointing_dialog.py` | 证据线/248c3a42（K06 批次 CU：验证帧取帧源构建失败预览保持不可用补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/satellite_reception.py` | 证据线/248c3a42（K06 批次 CU：状态提示回调抛异常时本次提示丢弃并以 error 级留痕） | 2026-12-15 20:25 | 本笔 |
+| `desktop/settings_panel.py` | 证据线/248c3a42（K06 批次 CU：字号提示助手不可用时提示按空处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/situation_sound.py` | 证据线/248c3a42（K06 批次 CU：播放器不认音量设置时该声源音量保持原值补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/spatial_export.py` | 证据线/248c3a42（K06 批次 CU：导出 CLI 抛异常时按失败把原文交给界面补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/tokens.py` | 证据线/248c3a42（K06 批次 CU：字号令牌解析失败按默认 10pt 补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/exp_phase58_multisat.py` | 证据线/248c3a42（K06 批次 CU：拉 TLE 失败该星记 FAIL 并继续补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/test_mobile_server.py` | 证据线/248c3a42（K06 批次 CU：服务未起好 50ms 后重试连接补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/test_optional_deps.py` | 证据线/248c3a42（K06 批次 CU：依赖导入失败按不可用处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/test_time_basis.py` | 证据线/248c3a42（K06 批次 CU：缺 tzdata 时 DST 用例按跳过补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `scripts/hw_acceptance/ring6_sky_mode.py` | 证据线/248c3a42（K06 批次 CU：skyfield 或星历不可用时月亮参考返 UNVERIFIED 补 debug 日志） | 2026-12-15 20:25 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -107,7 +107,8 @@ def _moon_reference(jd: float):
         dia_arcsec = 206264.806 * 2.0 * math.atan(1737.4 / dist_km)
         return {"ra_deg": float(ra._degrees), "dec_deg": float(dec.degrees),
                 "dia_arcsec": dia_arcsec, "dist_km": dist_km, "path": path}
-    except Exception:
+    except Exception as exc:
+        logger.debug("skyfield 或星历文件不可用，月亮参考按 UNVERIFIED 返回 None: %s", exc)
         return None
 
 

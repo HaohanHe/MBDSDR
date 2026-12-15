@@ -27,7 +27,10 @@ MBDSDR 桌面端 CarWith 设计体系 Token 单例
 
 from __future__ import annotations
 
+import logging
 from typing import Dict
+
+_log = logging.getLogger(__name__)
 
 
 # ----------------------------------------------------------------------
@@ -519,7 +522,8 @@ class DesignTokens:
         """
         try:
             pt = float(px_str.replace("px", "")) * 0.75
-        except Exception:
+        except Exception as exc:
+            _log.debug("字号令牌 %r 解析失败，按默认 10pt: %s", px_str, exc)
             return 10.0
         return round(pt * self._font_scale, 1)
 

@@ -22,11 +22,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import socket
 import sys
 
 import pytest
+
+_log = logging.getLogger(__name__)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -392,7 +395,8 @@ def test_serve_end_to_end_handshake():
                 try:
                     ws = await websockets.connect(f"ws://127.0.0.1:{port}")
                     break
-                except Exception:
+                except Exception as exc:
+                    _log.debug("服务尚未起好，50ms 后重试连接: %s", exc)
                     await asyncio.sleep(0.05)
             assert ws is not None, "server did not come up"
             async with ws:

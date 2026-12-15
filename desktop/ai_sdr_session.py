@@ -42,7 +42,10 @@ _GUI_TIMEOUT_S = 10.0
 try:  # pragma: no cover - 无 Qt 的 CLI 环境走降级分支
     from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal, Slot
     _QT_OK = True
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    # 没有 PySide6 只是少了跨线程桥：写路径退化为本线程直接执行，
+    # CLI/单测照常工作，所以按降级继续。
+    logger.debug("PySide6 不可用，AI 会话退化为同线程执行：%s", exc)
     QCoreApplication = QObject = QThread = object  # type: ignore[assignment]
     Signal = Slot = None  # type: ignore[assignment]
     _QT_OK = False
