@@ -22,7 +22,8 @@ from PySide6.QtGui import QFont
 
 from tokens import tokens
 from mbdsdr_ai.squelch import margin_threshold_db
-from mbdsdr_ai.link_status_text import fix_age_note
+from mbdsdr_ai.link_status_text import (fix_age_note, fix_quality_note,
+                                        fix_quality_is_non_satellite)
 from constants import format_sample_rate
 from readouts import (
     EMPTY as _EMPTY,
@@ -1434,13 +1435,19 @@ class StatusPanel(QWidget):
         # 定位年龄同理：串口停更时最后一个 fix 还挂着，不写年龄就等于说「刚定位」。
         antenna_alarm = _GNSS_ANTENNA_ALARMS.get(self._gnss_antenna_state())
         age_note = fix_age_note(self._gnss_fix_age_s())
+        quality = fix_dict.get("fix_quality")
+        quality_note = fix_quality_note(quality)
         parts = ["已定位"]
+        # 解算类型：普通 GPS 与 RTK 固定解的坐标可信度差一个量级；6/7/8 更是
+        # 「不是卫星解算」（DR/人工/仿真），与真实定位同样只写「已定位」就是假的。
+        if quality_note:
+            parts.append(quality_note)
         if age_note:
             parts.append(age_note)
         if antenna_alarm:
             parts.append(antenna_alarm)
         self.gps_fix.setText(" · ".join(parts))
-        if age_note or antenna_alarm:
+        if age_note or antenna_alarm or fix_quality_is_non_satellite(quality):
             self.gps_fix.setStyleSheet(
                 "color: " + tokens().status_color("warning") + ";")
         else:

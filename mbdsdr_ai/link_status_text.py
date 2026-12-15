@@ -88,6 +88,51 @@ def _age_segment(value: Any, label: str) -> Optional[str]:
 #: 串口出来的已经不是新解（监视器仍会吐出最后一个 fix）。
 FIX_STALE_S = 5.0
 
+#: NMEA GGA `fix_quality` → 一句口径（NMEA-0183 字段 6 的公开定义）。
+#: 6/7/8 不是卫星解算结果（航位推算/人工/仿真），和真实定位一样只写「已定位」
+#: 就是把非卫星解当成定位；0 表示接收机明确说「无效」。
+FIX_QUALITY_TEXT = {
+    0: "质量码 0（接收机报无有效定位）",
+    1: "GPS",
+    2: "DGPS",
+    3: "PPS",
+    4: "RTK 固定",
+    5: "RTK 浮动",
+    6: "航位推算（非卫星解算）",
+    7: "人工输入（非卫星解算）",
+    8: "仿真数据（非真实定位）",
+}
+
+#: 这些质量码的坐标不是卫星解算出来的，上屏要降级成警告色。
+FIX_QUALITY_NON_SATELLITE = frozenset({6, 7, 8})
+
+
+def fix_quality_note(value: Any) -> str:
+    """定位质量注记（如「RTK 浮动」）；缺测/非 0..8 返回空串（不猜成 GPS）。
+
+    只认整数（含整值浮点）：``None``/空串是「没报」，与 ``0``（报了但无效）
+    必须分开——前者不占位，后者要明说接收机否认了这次定位。
+    """
+    if isinstance(value, bool):
+        return ""
+    try:
+        quality = int(value)
+    except (TypeError, ValueError):
+        return ""
+    if isinstance(value, float) and not value.is_integer():
+        return ""
+    return FIX_QUALITY_TEXT.get(quality, "")
+
+
+def fix_quality_is_non_satellite(value: Any) -> bool:
+    """质量码是否属于「不是卫星解算」那一档（6/7/8）。"""
+    if isinstance(value, bool):
+        return False
+    try:
+        return int(value) in FIX_QUALITY_NON_SATELLITE
+    except (TypeError, ValueError):
+        return False
+
 
 def fix_age_note(value: Any, stale_after_s: float = FIX_STALE_S) -> str:
     """定位年龄的一句话：新鲜给空串，不新/时钟回拨各给一句。

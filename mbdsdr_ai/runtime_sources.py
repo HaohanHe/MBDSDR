@@ -127,6 +127,23 @@ def _gnss_hdop(value: Any) -> Optional[float]:
     return v
 
 
+def _gnss_fix_quality(value: Any) -> Optional[int]:
+    """NMEA ``fix_quality`` 归一：只认 0..8 的整数，其余（含缺测/布尔）→ None。
+
+    0 是「接收机报了、但说无有效定位」，与 None（没报）语义不同，都要保留；
+    越界/非整数属解析垃圾，按未报处理，不猜成 GPS。
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        quality = int(value)
+    except (TypeError, ValueError):
+        return None
+    return quality if 0 <= quality <= 8 else None
+
+
 def _iso_utc(ts: Any) -> Optional[str]:
     """Unix 秒 → ``YYYY-MM-DDTHH:MM:SSZ``；非法/缺失返回 None。"""
     v = _finite(ts)
@@ -241,6 +258,9 @@ def _as_mapping(obj: Any) -> Dict[str, Any]:
         "antenna": ("antenna",),
         "satellites": ("satellites", "sats", "numsats"),
         "hdop": ("hdop",),
+        # NMEA GGA 第 6 字段：定位解类型（1=GPS / 4=RTK固定 / 5=RTK浮动 / 6=DR…）。
+        # 只投递，不改判：0 与缺测都照实带出去，由展示层决定怎么说。
+        "fix_quality": ("fix_quality", "quality"),
     }
     for key, names in aliases.items():
         for name in names:
@@ -567,6 +587,7 @@ class RuntimeSources:
             "antenna": "unknown",
             "satellites": None,
             "hdop": None,
+            "fix_quality": None,
             "reason": "",
             # 串口侧「为什么连不上/没数据」的原因（来自 reader.last_error）。
             # 断开不等于没插：口开着却没字节、重连失败都会落在这里。
@@ -609,6 +630,7 @@ class RuntimeSources:
         info["antenna"] = _normalize_antenna(data.get("antenna"))
         info["hdop"] = _gnss_hdop(data.get("hdop"))
         info["satellites"] = _gnss_satellites(data.get("satellites"))
+        info["fix_quality"] = _gnss_fix_quality(data.get("fix_quality"))
 
         if fix:
             info["reason"] = "GNSS 已连接且定位有效"
@@ -634,6 +656,7 @@ class RuntimeSources:
             "satellites": (_gnss_satellites(rec.get("satellites"))
                            if valid else None),
             "hdop": _gnss_hdop(rec.get("hdop")) if valid else None,
+            "fix_quality": _gnss_fix_quality(rec.get("fix_quality")),
             "reason": "",
             # 这条入口只拿到投影后的 fix，没有串口对象 → 原因未知（null）。
             "port_error": None,

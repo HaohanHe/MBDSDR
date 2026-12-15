@@ -5964,6 +5964,12 @@ def _get_gps(mgr):
         f"卫星 {sats if sats is not None else '?'} 颗",
         f"HDOP {hdop if hdop is not None else '?'}",
     ])
+    # 定位质量：工具描述承诺过这一项，实现却一直没输出。普通 GPS 与 RTK 固定解
+    # 的坐标可信度差一个量级；6/7/8（DR/人工/仿真）根本不是卫星解算。
+    from .link_status_text import fix_quality_note
+    quality_note = fix_quality_note(data.get("fix_quality"))
+    if quality_note:
+        parts.append(f"定位质量 {quality_note}")
     age_note = _fix_age_note(data)
     if age_note:
         parts.append(age_note)
