@@ -100,19 +100,22 @@ def _prn_key(sat: dict):
     return (0, prn) if isinstance(prn, int) else (1, str(prn))
 
 
-def _gnss_status_text(sats, used, connected: bool) -> str:
-    if not connected:
-        return "GNSS 未连接 · 无可见卫星"
+def _gnss_status_text(sats, used, connected: bool, port_error: str = "") -> str:
     if not sats:
-        return "GNSS 已连接 · 暂无可见卫星"
+        # 「未连接」有两种：真的没连（插线/换口）与口开着却收不到数据（波特率/接线）。
+        # 后者把「等定位」变成「去查」，与状态面板/配对对话框同一细分。
+        if port_error:
+            return ("GNSS 未连接 · 串口开着但没数据" if not connected
+                    else "GNSS 已连接 · 串口开着但没数据")
+        return "GNSS 未连接 · 无可见卫星" if not connected else "GNSS 已连接 · 暂无可见卫星"
     n_used = sum(1 for s in sats if _sat_used(s, used))
     return f"GNSS · 可见 {len(sats)} 颗 · 参与定位 {n_used} 颗"
 
 
-def _gnss_status_detail(sats, used) -> str:
+def _gnss_status_detail(sats, used, port_error: str = "") -> str:
     """状态行的完整版（按星座分组 + 口径说明），放 tooltip 防止窄列折行。"""
     if not sats:
-        return ""
+        return port_error or ""
     counts = {}
     for s in sats:
         name = s.get("constellation")
@@ -144,12 +147,16 @@ class _GnssSkyView(QWidget):
         self._empty_text = "GNSS 未连接 · 无可见卫星"
         self._hits: list = []     # 上一次绘制的 (x, w, sat)，给悬停命中用
 
-    def update_sats(self, sats, used, connected: bool) -> None:
+    def update_sats(self, sats, used, connected: bool,
+                    port_error: str = "") -> None:
         self._sats = list(sats or [])
         self._used = set(used or ())
         self._connected = bool(connected)
         if self._sats:
             self._empty_text = ""
+        elif port_error:
+            self._empty_text = ("GNSS 已连接 · 串口开着但没数据" if self._connected
+                                else "GNSS 未连接 · 串口开着但没数据")
         elif self._connected:
             self._empty_text = "GNSS 已连接 · 暂无可见卫星"
         else:
@@ -454,6 +461,7 @@ class ConstellationPanel(QWidget):
         self._gnss_sats: list = []
         self._gnss_used: set = set()
         self._gnss_connected = False
+        self._gnss_port_error = ""
         self._build_ui()
         self._apply_connected_state()
 
@@ -596,7 +604,7 @@ class ConstellationPanel(QWidget):
         self.gnss_only_btn.setChecked(not self._sdr_overlay)
 
     def update_gnss(self, gsv_frames, gsa_frame=None,
-                    connected: bool = False) -> None:
+                    connected: bool = False, port_error: str = "") -> None:
         """主窗口 1s 轮询喂入 NMEA GSV/GSA：只画真上报的卫星。
 
         未连接时整层清空（``get_gsv_frames()`` 在串口停掉后仍会返回上一帧，
@@ -625,10 +633,15 @@ class ConstellationPanel(QWidget):
         self._gnss_sats = sats
         self._gnss_used = used
         self._gnss_connected = bool(connected)
-        self.gnss_view.update_sats(sats, used, connected)
-        self.gnss_status.setText(_gnss_status_text(sats, used, connected))
+        reason = str(port_error or "").strip()
+        self._gnss_port_error = "" if sats else reason
+        self.gnss_view.update_sats(sats, used, connected,
+                                   port_error=self._gnss_port_error)
+        self.gnss_status.setText(
+            _gnss_status_text(sats, used, connected, self._gnss_port_error))
         # 窄列里长文案会折行被裁掉，细节放 tooltip，状态行只留短句
-        self.gnss_status.setToolTip(_gnss_status_detail(sats, used))
+        self.gnss_status.setToolTip(
+            _gnss_status_detail(sats, used, self._gnss_port_error))
 
     # ------------------------------------------------------------------ 槽
     def _on_template_changed(self, name: str):

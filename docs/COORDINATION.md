@@ -4616,6 +4616,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（第204轮：两条用例补 hardwareSummary（HUD 硬件行）入口断言，原因两处入口都要有） | 2026-12-16 01:24 | 本笔 |
 | `mobile/lib/{gnss/usb_gnss_controller,widgets/usb_gnss_status_line}.dart` | 证据线/248c3a42（第209轮：5 s 无字节即报「串口开着但没数据」，收到字节/换会话/停止即撤；状态行照此细分） | 2026-12-16 01:39 | 本笔 |
 | `mobile/test/{usb_gnss_controller,usb_gnss_status_line}_test.dart` | 证据线/248c3a42（第209轮：新增 3 条用例（窗口未到不下结论、收到字节撤销、状态行文案）） | 2026-12-16 01:39 | 本笔 |
+| `desktop/constellation_panel.py` | 证据线/248c3a42（第210轮：星座图状态行与空态按 port_error 细分「串口开着但没数据」，有真 GSV 时不占位） | 2026-12-16 01:52 | 本笔 |
+| `desktop/main_window.py` | 证据线/248c3a42（第210轮：1s 轮询把 reader.last_error 作为 port_error 传给星座图） | 2026-12-16 01:52 | 本笔 |
+| `docs/tooltip-dynamic-baseline.json` | 证据线/248c3a42（第210轮：登记 status_panel 的 port_error 透传 tooltip（第196轮遗漏），并更新 constellation 表达式） | 2026-12-16 01:52 | 本笔 |
+| `tests/{test_ui_vfo_constellation,test_tooltip_dynamic_runtime}.py` | 证据线/248c3a42（第210轮：星座图细分用例 + 状态面板 port_error tooltip 运行时兜底用例） | 2026-12-16 01:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

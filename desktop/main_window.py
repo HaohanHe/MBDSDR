@@ -18139,8 +18139,14 @@ class MainWindow(QMainWindow):
                 # 不再只靠 SDR 的 I/Q 画散点（SDR 全向天线收不到卫星）。
                 cp = getattr(self, "constellation_panel", None)
                 if cp is not None and hasattr(cp, "update_gnss"):
+                    # 串口侧「为什么没有数据」：口开着却收不到 NMEA 时，星座图
+                    # 不该只说「未连接」（用户会去拔一根插着的线）。
+                    reader = getattr(self._gnss, "_reader", None)
+                    port_error = str(
+                        getattr(reader, "last_error", "") or "").strip()
                     cp.update_gnss(gsv_frames, gsa_frame,
-                                   bool(self._gnss.is_connected))
+                                   bool(self._gnss.is_connected),
+                                   port_error=port_error)
         except Exception:
             pass
 

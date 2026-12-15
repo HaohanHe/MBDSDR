@@ -3,9 +3,15 @@
   "entries": [
     {
       "file": "desktop/constellation_panel.py",
-      "expr": "_gnss_status_detail(sats, used)",
+      "expr": "_gnss_status_detail(sats, used, self._gnss_port_error)",
       "reason": "passthrough",
       "runtime_test": "tests/test_tooltip_dynamic_runtime.py::test_constellation_panel_passthrough_tooltips_self_describe"
+    },
+    {
+      "file": "desktop/status_panel.py",
+      "expr": "port_error",
+      "reason": "passthrough",
+      "runtime_test": "tests/test_tooltip_dynamic_runtime.py::test_status_panel_gnss_port_error_tooltip_self_describe"
     },
     {
       "file": "desktop/control_panel.py",

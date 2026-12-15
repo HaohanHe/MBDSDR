@@ -347,6 +347,20 @@ def test_constellation_panel_passthrough_tooltips_self_describe(qapp):
     _check_file(calls, "desktop/constellation_panel.py")
 
 
+def test_status_panel_gnss_port_error_tooltip_self_describe(qapp):
+    """口开着却没数据时，状态面板把完整原因放 tooltip（标题只留短句）。"""
+    from status_panel import StatusPanel
+
+    def triggers(p):
+        p._gnss_port_error = lambda: (
+            "串口 COM6 已打开，但 5 s 内没有收到任何数据"
+            "（未确认波特率/接线）")
+        p._show_gnss_without_fix(connected=False)
+
+    _, calls = _record(StatusPanel, [triggers])
+    _check_file(calls, "desktop/status_panel.py")
+
+
 def test_weather_panel_passthrough_tooltips_self_describe(qapp, tmp_path):
     from weather_panel import WeatherPanel
 
