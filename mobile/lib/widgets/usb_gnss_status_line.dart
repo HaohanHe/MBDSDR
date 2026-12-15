@@ -43,9 +43,17 @@ class UsbGnssStatusLine extends StatelessWidget {
             Icons.usb_off,
           ),
           UsbGnssStatus.connected => (
-            fix.hasFix ? 'USB GNSS 已定位' : 'USB GNSS 已连接 · 等待定位',
-            fix.hasFix ? AppTokens.success : AppTokens.textSecondary,
-            Icons.gps_fixed,
+            // 「已连接」有两种：在搜星（可能等几十秒）与口开着却一字节都没来
+            // （接错口/模块不输出 NMEA）。后者要动手，不能混成「等待定位」。
+            source.noDataReason != null
+                ? 'USB GNSS 已连接 · 串口开着但没数据'
+                : (fix.hasFix ? 'USB GNSS 已定位' : 'USB GNSS 已连接 · 等待定位'),
+            fix.hasFix
+                ? AppTokens.success
+                : (source.noDataReason != null
+                      ? AppTokens.warning
+                      : AppTokens.textSecondary),
+            fix.hasFix ? Icons.gps_fixed : Icons.gps_not_fixed,
           ),
           UsbGnssStatus.readFailed => (
             'USB GNSS 读失败 · 重连中',
@@ -80,6 +88,7 @@ class UsbGnssStatusLine extends StatelessWidget {
         };
         final details = <String>[
           if (source.error != null && source.error!.isNotEmpty) source.error!,
+          if (source.noDataReason != null) source.noDataReason!,
           if (source.session?.limitation != null) source.session!.limitation!,
         ].join('\n');
         return Tooltip(

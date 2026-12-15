@@ -760,4 +760,72 @@ void main() {
       port.dispose();
     });
   });
+
+  test('口开着但 5 s 内一字节没有时报原因，收到数据后撤销', () {
+    fakeAsync((async) {
+      final port = FakeUsbSerialPort(
+        devices: const [
+          UsbDeviceInfo(
+            deviceId: 1,
+            productName: 'USB GNSS',
+            manufacturerName: 'test',
+            vidPid: '1546:01A9',
+            hasBulkIn: true,
+            serialCandidate: true,
+          ),
+        ],
+      );
+      final controller = UsbGnssController(
+        port: port,
+        clock: () => DateTime.utc(2026, 11, 27),
+      );
+      controller.start();
+      async.flushMicrotasks();
+      expect(controller.status, UsbGnssStatus.connected);
+      expect(controller.noDataReason, isNull);
+
+      // 5 s 窗口没到就先下结论会冤杀刚上电的模块（TTFF 本来就要等）。
+      async.elapse(const Duration(seconds: 4));
+      expect(controller.noDataReason, isNull);
+      async.elapse(const Duration(milliseconds: 1200));
+      expect(controller.noDataReason, isNotNull);
+      expect(controller.noDataReason, contains('5 s 内没有收到任何数据'));
+
+      // 收到任意字节（哪怕不是有效 NMEA）就撤销：此刻属于「在搜星」。
+      port.emit(Uint8List.fromList(utf8.encode('noise')));
+      async.flushMicrotasks();
+      expect(controller.noDataReason, isNull);
+      controller.dispose();
+      port.dispose();
+    });
+  });
+
+  test('5 s 内收到过字节就不算「口开着没数据」', () {
+    fakeAsync((async) {
+      final port = FakeUsbSerialPort(
+        devices: const [
+          UsbDeviceInfo(
+            deviceId: 1,
+            productName: 'USB GNSS',
+            manufacturerName: 'test',
+            vidPid: '1546:01A9',
+            hasBulkIn: true,
+            serialCandidate: true,
+          ),
+        ],
+      );
+      final controller = UsbGnssController(
+        port: port,
+        clock: () => DateTime.utc(2026, 11, 27),
+      );
+      controller.start();
+      async.flushMicrotasks();
+      port.emit(Uint8List.fromList(utf8.encode('noise')));
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 10));
+      expect(controller.noDataReason, isNull);
+      controller.dispose();
+      port.dispose();
+    });
+  });
 }

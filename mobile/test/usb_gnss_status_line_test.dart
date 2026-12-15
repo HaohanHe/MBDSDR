@@ -79,6 +79,38 @@ void main() {
     await port.dispose();
   });
 
+  testWidgets('USB GNSS 口开着没数据时状态行说清楚，不冒充「等待定位」', (tester) async {
+    final port = FakeUsbSerialPort(
+      supportsUsbHost: true,
+      devices: const [
+        UsbDeviceInfo(
+          deviceId: 1,
+          productName: 'GNSS',
+          manufacturerName: '',
+          vidPid: '',
+          hasBulkIn: true,
+          serialCandidate: true,
+        ),
+      ],
+    );
+    final controller = UsbGnssController(port: port)..start();
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
+      ),
+    );
+    // 刚连上：等一会儿定位是正常的，先说「等待定位」。
+    expect(find.text('USB GNSS 已连接 · 等待定位'), findsOneWidget);
+    // 5 s 窗口过后仍一字节没有：该动手了（换口/确认模块输出 NMEA）。
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('USB GNSS 已连接 · 串口开着但没数据'), findsOneWidget);
+    expect(find.text('USB GNSS 已连接 · 等待定位'), findsNothing);
+    expect(find.textContaining('45.5'), findsNothing);
+    controller.dispose();
+    await port.dispose();
+  });
+
   testWidgets('USB GNSS 状态行显示平台不支持且不显示坐标', (tester) async {
     final port = FakeUsbSerialPort(supportsUsbHost: false);
     final controller = UsbGnssController(port: port)..start();
