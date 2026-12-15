@@ -5,6 +5,7 @@
 对照报告里做一次，并保留原始快照。
 """
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -13,6 +14,8 @@ import pytest
 
 from mbdsdr_ai import sat_links as SL
 from mbdsdr_ai import sat_links_fetch as SF
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(autouse=True)
@@ -550,6 +553,7 @@ def _race_legacy(cache_dir, norad, barrier, q):
         os.replace(tmp, path)           # 旧实现：无锁直写
         q.put((norad, "ok", True))
     except BaseException as e:          # noqa: BLE001 - 子进程需回报
+        _log.debug("legacy 无锁写入子进程失败，回报主进程: %s", e)
         q.put((norad, "EXC", f"{type(e).__name__}: {e}"))
 
 
@@ -566,6 +570,7 @@ def _race_fixed(cache_dir, norad, barrier, q):
                          opener=opener)
         q.put((norad, res["state"], res["written"]))
     except BaseException as e:          # noqa: BLE001
+        _log.debug("fixed 刷新子进程失败，回报主进程: %s", e)
         q.put((norad, "EXC", f"{type(e).__name__}: {e}"))
 
 

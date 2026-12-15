@@ -5,6 +5,7 @@ test_sdr_backend_audio.py — SDRBackend 实时音频集成（无硬件，合成
 红线：无硬件 = 未连接，不造假。这里用 FakeRTL 子类注入合成 IQ 验证链路，
 绝不把合成数据当真实设备读数。
 """
+import logging
 import os
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -13,6 +14,8 @@ import numpy as np
 import pytest
 
 from mbdsdr_ai.sdr_backend import SDRBackend, SDRDevice
+
+_log = logging.getLogger(__name__)
 
 
 class FakeSDR:
@@ -57,8 +60,8 @@ class FakeBackend(SDRBackend):
     def disconnect(self):
         try:
             self.stop_audio()
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("假后端断开时停音频失败（收尾不阻断断开）: %s", exc)
         if self._sdr:
             self._sdr.close()
             self._sdr = None
@@ -69,7 +72,8 @@ class FakeBackend(SDRBackend):
             return None
         try:
             return self._sdr.read_samples(n)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("假后端读样本失败，按无数据返回 None: %s", exc)
             return None
 
 
