@@ -1970,6 +1970,10 @@ QT_QPA_PLATFORM=offscreen python -m pytest "<nodeid>" -q
   被 `73a8cbdc` 的合并碰过，按再检义务复跑：
   `python -m pytest tests/test_settings_ui_coverage.py -q` → `69 passed in 2.05s`；
   `python scripts/settings_inventory.py --check` → `文档块一致`（exit 0）。
+- **再检（2026-12-15，Windows 主工作树，R8 二次复核）**：`85926a51` 之后
+  `desktop/settings_panel.py` 又被 `9256afa3`（K06 批次 CU）碰过，按再检义务复跑：
+  `python -m pytest tests/test_settings_ui_coverage.py -q` → `69 passed in 1.76s`；
+  `python scripts/settings_inventory.py --check` → `文档块一致`（exit 0）。
   条数与 2026-12-06 记录的 `69 passed` 一致，判据未放宽。绑定更新为 `85926a51`。
 - **再检（2026-12-06，Linux 沙箱）**：`python -m pytest tests/test_settings_ui_coverage.py -q`
   → `69 passed in 1.35s`；`python scripts/settings_inventory.py` →
@@ -2494,6 +2498,10 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
   被 `73a8cbdc` 的合并碰过，按再检义务复跑单节点：
   `python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`
   → `1 passed in 1.79s`。绑定更新为 `85926a51`。
+- **再检（2026-12-15，Windows 主工作树，R8 二次复核）**：`85926a51` 之后
+  `desktop/settings_panel.py` 又被 `9256afa3`（K06 批次 CU）碰过，复跑单节点：
+  `python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`
+  → `1 passed in 1.73s`。
 - **再检（2026-12-06，Linux 沙箱）**：`python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`
   → `1 passed in 1.61s`；同文件与 tooltip 守卫、卫星 TLE/定时器组合计 `29 passed`。
   本条两个绑定文件无未提交修改，再检基线 `befc9169`；K20 新增的主窗生命周期修复单独披露，
