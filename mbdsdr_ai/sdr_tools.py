@@ -5019,10 +5019,37 @@ def _record_start(mgr, args):
 
 def _record_stop(mgr):
     backend = _get_backend(mgr)
-    if not backend or not backend.status.recording:
+    if not backend:
+        # 没有后端就没有本进程的录制，这是「确实没在录」，不是失败。
         return "没有正在进行的录制", {}
-    path = backend.stop_recording()
-    size = os.path.getsize(path) if os.path.exists(path) else 0
+    if not backend.status.recording:
+        # 定时录制/防爆盘到限会自己收尾（线程把 recording 置 False，但 recording_path
+        # 还留着）。旧实现到这里只说「没有正在进行的录制」，用户刚想停的那份文件
+        # 就再也拿不到路径了——路径是查得出来的事实，不该丢。
+        last = str(getattr(backend.status, "recording_path", "") or "").strip()
+        if not last or not os.path.exists(last):
+            return "没有正在进行的录制", {}
+        return (f"没有正在进行的录制（已自行结束，多为定时录制到点或防爆盘到限）\n"
+                f"最近一次录制文件: {last}\n"
+                f"大小: {os.path.getsize(last)/1024:.1f} KB"), {"recording_path": last}
+    path = str(backend.stop_recording() or "").strip()
+    if not path:
+        # 停止动作发生了却没留下路径：不许拼成「文件: / 大小: 0.0 KB」冒充写成功，
+        # 也不许把空串塞进 recording_path 让工作流拿去解码。
+        return ("错误: 录制已停止，但后端没有给出文件路径（这不等于没有写入）；"
+                "先 sdr_status 看 recording_path，或直接看录制目录里最新的文件。"), {}
+    if not os.path.exists(path):
+        # 录制线程建不出文件（目录不可写/盘满/中途断开）时它只把异常打进日志，
+        # status 里没有原因可引。这里只说事实 + 下一步，不替它猜原因。
+        return (f"错误: 录制已停止，但文件没有生成：{path}\n"
+                "后端没把失败原因带回（录制线程的异常只进日志），"
+                "可先看 sdr_status 的链路/最近数据与录制目录权限、磁盘剩余空间。\n"
+                "这个路径不能拿去解码或回放。"), {}
+    size = os.path.getsize(path)
+    if size <= 0:
+        return (f"错误: 录制已停止，文件是 0 字节：{path}\n"
+                "一个样本都没写进去，不能当有效录制回放或解码；"
+                "先确认录制期间设备有数据（sdr_status 的链路/最近数据），再重录。"), {}
     text = f"录制已停止\n文件: {path}\n大小: {size/1024:.1f} KB"
     return text, {"recording_path": path}
 
