@@ -5370,7 +5370,11 @@ def _get_gps(mgr):
         # 运行时快照不可用 → 退回注入的 mgr.gnss；两条都没有才报未连接
         logger.debug("sdr_tools 运行时快照读取失败（退回 mgr.gnss）: %s", exc)
         data = None
-    if not data or (not data.get("connected") and not data.get("fix")):
+    # 快照已经查过串口、给了原因（口开着却没数据）时不许退回 mgr 的空态：
+    # 那会把「知道为什么」换成「未检测到串口」，模型就会建议换线。
+    has_reason = bool(str((data or {}).get("port_error") or "").strip())
+    if not data or (not data.get("connected") and not data.get("fix")
+                    and not has_reason):
         gnss = getattr(mgr, "gnss", None)
         if gnss is None:
             return "GPS 定位: 未连接（未检测到 GNSS 串口）"
@@ -5390,9 +5394,14 @@ def _get_gps(mgr):
             "antenna": "unknown",
         }
     if not data.get("fix"):
-        return ("GPS 定位: 搜索中（已连接，等待定位）"
-                if data.get("connected")
-                else "GPS 定位: 未连接（未检测到 GNSS 串口）")
+        if data.get("connected"):
+            return "GPS 定位: 搜索中（已连接，等待定位）"
+        # 「未连接」有两种：真没插，与口开着却没数据（波特率/接线/不是 GNSS）。
+        # 快照里带着原因就照说——只说「未检测到串口」会让模型去建议换线。
+        reason = str(data.get("port_error") or "").strip()
+        if reason:
+            return f"GPS 定位: 未连接（{reason}）"
+        return "GPS 定位: 未连接（未检测到 GNSS 串口）"
     lat, lon = data.get("lat_deg"), data.get("lon_deg")
     if lat is None or lon is None:
         return "GPS 定位: 搜索中（定位数据不完整）"

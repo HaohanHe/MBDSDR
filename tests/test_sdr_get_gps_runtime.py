@@ -48,6 +48,22 @@ def test_not_connected_says_so(monkeypatch):
     assert "未连接" in _get_gps(None)
 
 
+def test_port_open_no_data_reason_reaches_model(monkeypatch):
+    """口开着却没数据时，模型要拿到原因，不能只读到「未检测到串口」。"""
+    reason = "串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线"
+    _use(monkeypatch, {"connected": False, "fix": False, "port_error": reason})
+    out = _get_gps(None)
+    assert "未连接" in out
+    assert "串口 COM6 已打开" in out
+    assert "5 s 内没有收到任何数据" in out
+    assert "未检测到 GNSS 串口" not in out
+
+
+def test_blank_port_error_keeps_old_wording(monkeypatch):
+    _use(monkeypatch, {"connected": False, "fix": False, "port_error": "   "})
+    assert "未检测到 GNSS 串口" in _get_gps(None)
+
+
 def test_legacy_mgr_gnss_fallback(monkeypatch):
     _use(monkeypatch, {"connected": False, "fix": False})
 

@@ -4622,6 +4622,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/{test_ui_vfo_constellation,test_tooltip_dynamic_runtime}.py` | 证据线/248c3a42（第210轮：星座图细分用例 + 状态面板 port_error tooltip 运行时兜底用例） | 2026-12-16 01:52 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（第211轮：两条绑定 test_tooltip_dynamic_runtime 的条目按 R8 复跑并换绑到 94462cf4） | 2026-12-16 01:56 | 本笔 |
 | `docs/network-layer.md` | 证据线/248c3a42（第212轮：port_error 客户端口径由四处改五处（补主界面星座图，附状态行与 tooltip）） | 2026-12-16 01:58 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（第213轮：sdr_get_gps 在未连接时带出 port_error，且不再被 mgr 空态覆盖） | 2026-12-16 02:05 | 本笔 |
+| `tests/test_sdr_get_gps_runtime.py` | 证据线/248c3a42（第213轮：新增两条用例（原因进模型文案、空白原因退回旧口径）） | 2026-12-16 02:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
