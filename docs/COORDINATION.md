@@ -4589,6 +4589,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（PlutoSDR.enumerate 加 notes：无 libiio 记原因，有 libiio 无设备不记） | 2026-12-16 00:15 | 本笔 |
 | `tests/test_plutosdr_backend.py` | 证据线/248c3a42（有/无 libiio 两种空表原因用例） | 2026-12-16 00:15 | 本笔 |
 | `tests/test_soapysdr_backend.py` | 证据线/248c3a42（notes 跨后端透传用例） | 2026-12-16 00:15 | 本笔 |
+| `mbdsdr_ai/device_manager.py` | 证据线/248c3a42（list_devices 加 notes 出参：SoapySDR/RTL 不可用原因带出） | 2026-12-16 00:24 | 本笔 |
+| `scripts/sdr_diag.py` | 证据线/248c3a42（第 1 段回执追加「后端说明」，空表不再只说没发现） | 2026-12-16 00:24 | 本笔 |
+| `tests/test_device_manager.py` | 证据线/248c3a42（notes 收集用例 + 替身签名跟随） | 2026-12-16 00:24 | 本笔 |
+| `tests/test_sdr_diag.py` | 证据线/248c3a42（后端说明回执与纯函数用例） | 2026-12-16 00:24 | 本笔 |
+| `tests/test_wfm_stereo_deemph.py` | 证据线/248c3a42（枚举替身接受 notes 出参） | 2026-12-16 00:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

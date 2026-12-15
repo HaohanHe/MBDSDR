@@ -744,13 +744,15 @@ class DeviceManager:
         logger.warning(info.identity_warning)
 
     # -- 枚举 ---------------------------------------------------------------
-    def _probe_rtlsdr(self) -> List[DeviceInfo]:
+    def _probe_rtlsdr(self, notes: Optional[List[str]] = None) -> List[DeviceInfo]:
         """通过 pyrtlsdr 枚举本机 USB RTL-SDR；导入失败/无设备返回 []。"""
         try:
             from .sdr_backend import RTLSDRBackend, rtlsdr_native_entry
-            items = RTLSDRBackend.list_devices()
+            items = RTLSDRBackend.list_devices(notes=notes)
         except Exception as e:
             logger.debug("RTLSDRBackend 枚举不可用，跳过 RTL-SDR: %s", e)
+            if notes is not None:
+                notes.append(f"原生 RTL-SDR 枚举不可用（{type(e).__name__}: {e}）")
             return []
         out: List[DeviceInfo] = []
         for it in items:
@@ -773,17 +775,21 @@ class DeviceManager:
             out.append(info)
         return out
 
-    def _probe_soapysdr(self) -> List[DeviceInfo]:
+    def _probe_soapysdr(self, notes: Optional[List[str]] = None) -> List[DeviceInfo]:
         """通过 SoapySDR 枚举所有驱动的设备（HackRF/BladeRF/PlutoSDR/USRP...）。"""
         try:
             import SoapySDR  # type: ignore
         except Exception as e:
             logger.debug("SoapySDR 不可用，跳过枚举: %s", e)
+            if notes is not None:
+                notes.append(f"SoapySDR 不可用（{type(e).__name__}: {e}）")
             return []
         try:
             results = SoapySDR.Device.enumerate()
         except Exception as e:
             logger.warning("SoapySDR.enumerate 失败: %s", e)
+            if notes is not None:
+                notes.append(f"SoapySDR 枚举失败（{type(e).__name__}: {e}）")
             return []
         out: List[DeviceInfo] = []
         for i, sarg in enumerate(results or []):
@@ -843,11 +849,16 @@ class DeviceManager:
                 logger.warning("解析 SoapySDR 结果失败: %s", e)
         return out
 
-    def list_devices(self) -> List[DeviceInfo]:
-        """枚举所有可见设备。无硬件时返回 []，绝不造假。"""
+    def list_devices(self, notes: Optional[List[str]] = None) -> List[DeviceInfo]:
+        """枚举所有可见设备。无硬件时返回 []，绝不造假。
+
+        ``notes`` 是可选**出参**：把「后端不可用 / 枚举抛错」的原因写进去。
+        空表本身只表示「没枚举到」；缺库与没插设备对用户是两件事，调用方
+        可以据此报 unknown 而不是替用户断言「你没有 SDR」。
+        """
         out: List[DeviceInfo] = []
-        out.extend(self._probe_rtlsdr())
-        out.extend(self._probe_soapysdr())
+        out.extend(self._probe_rtlsdr(notes=notes))
+        out.extend(self._probe_soapysdr(notes=notes))
         out.extend(self._probe_rtltcp())
         return out
 

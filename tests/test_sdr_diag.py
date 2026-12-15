@@ -110,6 +110,40 @@ def test_no_device_exit_1(capsys):
     out = capsys.readouterr().out
     assert "[1/5]" in out and "[5/5]" not in out
     assert "未发现可用 SDR 设备" in out
+    assert "后端说明" not in out, "注入的假枚举不写原因，回执不该凭空出现说明"
+
+
+def test_no_device_reports_backend_notes(monkeypatch, capsys):
+    """空表 + 后端不可用时，第 1 段必须说明「查不了」，而不是只说「没发现」。
+
+    实机形态：SoapySDR/pylibiio 没装、没有棒 → 用户该去装库或查占用，
+    而不是拿「未发现设备」去插一根其实插好的线。
+    """
+    m = _load()
+    import mbdsdr_ai.device_manager as dm
+
+    def fake_list(self, notes=None):
+        if notes is not None:
+            notes.append("SoapySDR 不可用（测试注入）")
+            notes.append("PlutoSDR 枚举不可用：未安装 pylibiio（测试注入）")
+        return []
+
+    monkeypatch.setattr(dm.DeviceManager, "list_devices", fake_list)
+    rc = m.main([], probe_owner=_free_owner)
+    assert rc == m.EXIT_NO_DEVICE == 1
+    out = capsys.readouterr().out
+    assert "未发现可用 SDR 设备" in out
+    assert "后端说明" in out
+    assert "SoapySDR 不可用（测试注入）" in out
+    assert "pylibiio" in out
+
+
+def test_backend_note_suffix_joins_and_skips_blanks():
+    m = _load()
+    assert m._backend_note_suffix([]) == ""
+    assert m._backend_note_suffix(["", "  "]) == ""
+    got = m._backend_note_suffix(["A", " ", "B"])
+    assert got == "；后端说明：A；B", got
 
 
 def test_busy_device_exit_2(capsys):

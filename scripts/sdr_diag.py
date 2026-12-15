@@ -32,7 +32,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +169,18 @@ def _device_text(info: Any) -> str:
     return f"{name} [{key}]" if key else name
 
 
+def _backend_note_suffix(notes: Sequence[str]) -> str:
+    """枚举原因的后缀：空表/部分来源不可用时把「为什么」写进回执。
+
+    与 GNSS 诊断同一口径：空表不等于「没有设备」——后端没装或枚举抛错时，
+    用户该装库/查占用，而不是去插一根其实插好的线。
+    """
+    items = [str(n).strip() for n in notes or [] if str(n).strip()]
+    if not items:
+        return ""
+    return "；后端说明：" + "；".join(items)
+
+
 def select_device(devices: List[Any], spec: str = "") -> Tuple[Optional[Any], str]:
     """按 ``--device`` 选一台；空 spec = 第一个非 debug 设备。
 
@@ -232,10 +244,13 @@ def run_diagnostics(
                           exit_code=code, device=device_label)
 
     # 依赖注入：测试传假实现；生产路径共用同一台 DeviceManager。
+    enum_notes: List[str] = []
     if list_devices is None or open_device is None:
         from mbdsdr_ai.device_manager import DeviceManager
         manager = DeviceManager()
-        list_devices = list_devices or manager.list_devices
+        # 原因只从**生产路径**收：注入的假 list_devices 不写 notes（测试可控）。
+        list_devices = list_devices or (
+            lambda: manager.list_devices(notes=enum_notes))
         open_device = open_device or manager.open
     probe_owner = probe_owner or _default_owner_state
 
@@ -253,6 +268,7 @@ def run_diagnostics(
         detail = reason
         if devices:
             detail += "；当前可见：" + "、".join(_device_text(d) for d in devices)
+        detail += _backend_note_suffix(enum_notes)
         record(_stage("enumerate", started, False, detail))
         return finish("no_device", EXIT_NO_DEVICE)
 
@@ -261,6 +277,7 @@ def run_diagnostics(
     warning = str(getattr(info, "identity_warning", "") or "")
     if warning:
         detail += f"；注意：{warning}"
+    detail += _backend_note_suffix(enum_notes)
     record(_stage("enumerate", started, True, detail))
 
     # ── 2/5 占用登记 ───────────────────────────────────────────────────
