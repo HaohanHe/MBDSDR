@@ -3476,6 +3476,37 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun statusSummarySaysStoppedInsteadOfStillRetrying() {
+        // 达到重试上限后 supervisor 写 stopped_reason；此时再写「第 N 次 / N s 后」
+        // 会被读成「它还在试」。桌面一句话版与手机设置页已按「重连已停（原因）」，
+        // 头显摘要必须同口径。
+        val json = JsonParser.parseString(
+            """{"sdr":{"connected":false,
+                      "reconnect":{"enabled":true,"attempts":5,"next_retry_in_s":8.0,
+                                  "stopped_reason":"达到重试上限（5 次）",
+                                  "last_error":"OSError: [Errno 13] Access is denied"}}}""")
+            .asJsonObject
+        val text = GatewayFormat.statusSummary(json)
+        assertTrue(text, text.contains("重连已停（达到重试上限（5 次））"))
+        assertFalse(text, text.contains("自动重连第"))
+        assertFalse(text, text.contains("s 后"))
+
+        // HUD 硬件行同一口径：不能只在完整状态行里说停。
+        val hud = GatewayFormat.hardwareSummary(json)
+        assertTrue(hud, hud.contains("重连已停（达到重试上限（5 次））"))
+        assertFalse(hud, hud.contains("自动重连第"))
+
+        // 空白 stopped_reason 不能当成「已停」，仍按在等写。
+        val blank = JsonParser.parseString(
+            """{"sdr":{"connected":false,
+                      "reconnect":{"enabled":true,"attempts":2,
+                                  "next_retry_in_s":3.0,"stopped_reason":"   "}}}""")
+            .asJsonObject
+        val blankText = GatewayFormat.statusSummary(blank)
+        assertTrue(blankText, blankText.contains("自动重连第 2 次"))
+    }
+
+    @Test
     fun statusSummaryTreatsMalformedOrMissingFieldsAsUnknown() {
         val malformed = JsonParser.parseString(
             """{"sdr":{"connected":"true","stalled":1,"data_age_s":"6",

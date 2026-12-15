@@ -1287,18 +1287,23 @@ object GatewayFormat {
             reconnectError.length > 80 -> "（最近错误：${reconnectError.take(79)}…）"
             else -> "（最近错误：$reconnectError）"
         }
-        val reconnectText = if (connected == false &&
-            boolAt(reconnect, "enabled") == true
-        ) {
-            val attempts = intAt(reconnect, "attempts")
-            val retry = decimalText(num(reconnect, "next_retry_in_s"))
-            if (attempts != null) {
-                "·自动重连第 $attempts 次（${retry}s 后）$reconnectWhy"
-            } else {
-                // 只有原因、没有次数/等待时也要报，不能因为「没有第几次」就吞掉原因。
-                "·等待重连$reconnectWhy"
+        // 重连已停（达到上限/用户关闭/不可恢复）时还写「第 N 次、N s 后」，
+        // 会被读成「它还在试」。与桌面一句话版、手机设置页同口径：只说停与原因。
+        val stoppedReason = stringAt(reconnect, "stopped_reason")?.trim().orEmpty()
+        val reconnectText = when {
+            stoppedReason.isNotEmpty() -> "·重连已停（$stoppedReason）"
+            connected == false && boolAt(reconnect, "enabled") == true -> {
+                val attempts = intAt(reconnect, "attempts")
+                val retry = decimalText(num(reconnect, "next_retry_in_s"))
+                if (attempts != null) {
+                    "·自动重连第 $attempts 次（${retry}s 后）$reconnectWhy"
+                } else {
+                    // 只有原因、没有次数/等待时也要报，不能因为「没有第几次」就吞掉原因。
+                    "·等待重连$reconnectWhy"
+                }
             }
-        } else ""
+            else -> ""
+        }
         val details = mutableListOf<String>()
         if (connected == null && boolAt(sdr, "dongle_probed") == false) {
             details.add("未探测 dongle")
