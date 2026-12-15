@@ -13,11 +13,14 @@
 
 反证：把某条路径改成不存在的「量子面板」→ ``_unresolved`` 必须报出来。
 """
+import logging
 import os
 import re
 import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+_log = logging.getLogger(__name__)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -106,8 +109,8 @@ def main_window(qtapp, isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不拖垮用例
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不拖垮用例
+        _log.debug("收尾断开设备失败，继续: %s", exc)
     w.close()
 
 
@@ -207,16 +210,17 @@ def _text_index(window) -> dict:
         else:
             try:
                 add(wdg.text(), "control", wdg)
-            except Exception:  # noqa: BLE001 - 不是所有 QWidget 都有 text()
-                pass
+            except Exception as exc:  # noqa: BLE001 - 不是所有 QWidget 都有 text()
+                _log.debug("控件 %s 没有 text()，跳过该条: %s", type(wdg).__name__, exc)
             if isinstance(wdg, QTabWidget):
                 for i in range(wdg.count()):
                     add(wdg.tabText(i), "tab", wdg)
             try:
                 for i in range(wdg.count()):
                     add(wdg.itemText(i), "item", wdg)
-            except Exception:  # noqa: BLE001 - 非 item 型控件没有 count/itemText
-                pass
+            except Exception as exc:  # noqa: BLE001 - 非 item 型控件没有 count/itemText
+                _log.debug("控件 %s 不是 item 型，跳过条目文本: %s",
+                           type(wdg).__name__, exc)
     for action in window.findChildren(QAction):
         add(action.text(), "action", action)
     for menu in window.findChildren(QMenu):

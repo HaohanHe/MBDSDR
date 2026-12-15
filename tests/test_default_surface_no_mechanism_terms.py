@@ -50,8 +50,8 @@ def window(isolated_profile):
             data.pop("window", None)
             with open(gui_cfg, "w", encoding="utf-8") as fh:
                 json.dump(data, fh, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("前置清理窗口几何失败，继续: %s", exc)
 
     from settings import DesktopSettings
     ds = DesktopSettings.load()
@@ -61,8 +61,8 @@ def window(isolated_profile):
     for timer in getattr(w, "_startup_timers", []):
         try:
             timer.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("停启动定时器失败，继续: %s", exc)
     w.show()
     app.processEvents()
     yield w
@@ -75,8 +75,8 @@ def window(isolated_profile):
     app.processEvents()
     try:
         ds.set("app_mode", old_mode)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("收尾复位 app_mode 失败，继续: %s", exc)
     for k, v in backup.items():
         if v is None:
             qs.remove(k)

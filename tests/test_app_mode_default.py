@@ -14,12 +14,15 @@
 运行:
     QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_app_mode_default.py -q
 """
+import logging
 import os
 import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -71,8 +74,8 @@ def make_window(isolated_profile, qapp):
         for t in getattr(w, "_startup_timers", []):
             try:
                 t.stop()
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.debug("停启动定时器失败，继续: %s", exc)
         w.setAttribute(Qt.WA_DontShowOnScreen, True)
         w.show()
         for _ in range(6):
@@ -86,12 +89,12 @@ def make_window(isolated_profile, qapp):
         try:
             w.settings.set("app_mode", "ide", explicit=False)
             w.set_app_mode("ide")
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("收尾复位 app_mode 失败，继续: %s", exc)
         try:
             w._disconnect()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("收尾断开设备失败，继续: %s", exc)
         try:
             w.close()
         except RuntimeError:

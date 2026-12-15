@@ -4436,6 +4436,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/conftest.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CK 补 debug 日志）） | 2026-12-15 18:19 | 本笔 |
 | `tests/test_flowgraph_runtime.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CK 补 debug 日志）） | 2026-12-15 18:19 | 本笔 |
 | `tests/test_ui_hard_defects.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CK 补 debug 日志）） | 2026-12-15 18:19 | 本笔 |
+| `tests/test_app_mode_default.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/test_gui_real_hardware.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/test_copy_entry_points.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/test_default_surface_no_mechanism_terms.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
