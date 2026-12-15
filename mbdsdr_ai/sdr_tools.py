@@ -1430,7 +1430,9 @@ def register_sdr_tools(agent):
         name="sdr_recordings_list",
         description="列出所有历史录制文件。包括文件名、格式、时长、大小、采样率、中心频率、录制时间。用于回放或后续分析。"
                     "前置条件: 无（任意时刻可查）。"
-                    "失败恢复: 录制目录不存在时返回空列表/无文件提示而非报错——表示尚无录制文件。"
+                    "失败恢复: 录制目录不存在时返回'没有录制文件'而非报错——表示尚无录制；"
+                    "目录存在但读不出来（权限）时回`错误:`并带原因，不拿空列表冒充「没有录制」。"
+                    "单个文件的 sidecar 损坏/文件属性读不到只影响该条目（meta_error/error 字段），不拖垮整份列表。"
                     "能力边界: 只读列表，不删除文件; 打开某个文件请用 sdr_open_iq_file。",
         parameters={
             "type": "object",
@@ -5076,35 +5078,71 @@ def _record_stop(mgr):
     text = f"录制已停止\n文件: {path}\n大小: {size/1024:.1f} KB"
     return text, {"recording_path": path}
 
+def _sidecar_number(meta, keys) -> Optional[float]:
+    """从 sidecar 里按多个候选键取一个正数；取不到返回 None（不猜 0）。
+
+    录制 sidecar 的键名有两套史：录制线程/`FileIQBackend` 写
+    `center_freq`+`sample_rate`（另有 `center_hz`/`sample_rate_hz` 兼容键），
+    旧资料里才写 `frequency_hz`。只认其中一套就会把真实录制显示成「频率未知」。
+    """
+    for key in keys:
+        value = meta.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if math.isfinite(float(value)) and value > 0:
+                return float(value)
+    return None
+
+
 def _recordings_list(args):
     save_dir = os.path.expanduser("~/.mbdsdr/recordings")
     if not os.path.exists(save_dir):
         return "没有录制文件"
+    try:
+        names = os.listdir(save_dir)
+    except OSError as e:
+        # 目录在、但列不出来（权限/被移除）。这里若回空列表，等于告诉模型
+        # 「你没有录制」——与事实相反，故如实报错。
+        return f"错误: 录制目录无法读取: {save_dir}（{type(e).__name__}: {e}）"
     files = []
-    for f in os.listdir(save_dir):
+    for f in names:
         fpath = os.path.join(save_dir, f)
-        if os.path.isfile(fpath):
+        if not os.path.isfile(fpath):
+            continue
+        try:
             stat = os.stat(fpath)
-            meta_path = fpath + ".json"
-            meta = {}
-            if os.path.exists(meta_path):
-                try:
-                    with open(meta_path) as mf:
-                        meta = json.load(mf)
-                except (OSError, ValueError, TypeError) as e:
-                    # sidecar 坏了不等于文件坏了：降级为"无元数据"，但把原因
-                    # 带到输出里，避免用户以为这段录制本来就没记频率。
-                    logger.warning("录制 sidecar 解析失败（%s）: %s", meta_path, e)
-                    meta = {"_meta_error": f"sidecar 无法解析: {e}"}
-            files.append({
-                "filename": f,
-                "size_kb": round(stat.st_size / 1024, 1),
-                "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
-                "frequency_mhz": meta.get("frequency_hz", 0) / 1e6 if meta.get("frequency_hz") else None,
-                "sample_rate_mhz": meta.get("sample_rate_hz", 0) / 1e6 if meta.get("sample_rate_hz") else None,
-                "meta_error": meta.get("_meta_error"),
-            })
-    files.sort(key=lambda x: x["modified"], reverse=True)
+        except OSError as e:
+            # 单个文件 stat 失败（列举后被删/坏链接）不该让整份列表失败。
+            logger.warning("录制文件属性读取失败（%s）: %s", fpath, e)
+            files.append({"filename": f,
+                          "error": f"无法读取文件属性: {type(e).__name__}: {e}"})
+            continue
+        meta_path = fpath + ".json"
+        meta = {}
+        if os.path.exists(meta_path):
+            try:
+                with open(meta_path) as mf:
+                    meta = json.load(mf)
+            except (OSError, ValueError, TypeError) as e:
+                # sidecar 坏了不等于文件坏了：降级为"无元数据"，但把原因
+                # 带到输出里，避免用户以为这段录制本来就没记频率。
+                logger.warning("录制 sidecar 解析失败（%s）: %s", meta_path, e)
+                meta = {"_meta_error": f"sidecar 无法解析: {e}"}
+        if not isinstance(meta, dict):
+            # sidecar 是合法 JSON 但不是对象（例如中间被写成列表）：同样降级，留原因。
+            meta = {"_meta_error": f"sidecar 内容不是对象（{type(meta).__name__}）"}
+        freq_hz = _sidecar_number(meta, ("center_freq", "center_hz", "frequency_hz"))
+        rate_hz = _sidecar_number(meta, ("sample_rate", "sample_rate_hz"))
+        files.append({
+            "filename": f,
+            "size_kb": round(stat.st_size / 1024, 1),
+            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
+            "format": meta.get("format"),
+            "duration_s": meta.get("duration_s"),
+            "frequency_mhz": round(freq_hz / 1e6, 6) if freq_hz else None,
+            "sample_rate_mhz": round(rate_hz / 1e6, 6) if rate_hz else None,
+            "meta_error": meta.get("_meta_error"),
+        })
+    files.sort(key=lambda x: str(x.get("modified") or ""), reverse=True)
     limit = args.get("limit", 20)
     return json.dumps(files[:limit], ensure_ascii=False, indent=2)
 
