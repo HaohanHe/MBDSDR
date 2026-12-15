@@ -4449,6 +4449,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_sdr_backend_audio.py` | 证据线/248c3a42（K06 批次 CN：假后端断开停音频与读样本失败两处补 debug 日志） | 2026-12-15 18:44 | 本笔 |
 | `tests/tool_selftest.py` | 证据线/248c3a42（K06 批次 CN：取 definition 失败与工具调用抛异常两处补 debug 日志） | 2026-12-15 18:44 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CN 台账留痕：现状读数 584/583/93 与逐批复核段） | 2026-12-15 18:48 | 本笔 |
+| `tests/test_interaction_wiring.py` | 证据线/248c3a42（K06 批次 CO：停启动定时器与收尾拆连接两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_record_replay_fidelity.py` | 证据线/248c3a42（K06 批次 CO：收尾停回放与拆连接两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_ui_interaction_guard.py` | 证据线/248c3a42（K06 批次 CO：停启动定时器与收尾拆连接两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_ui_layout_actions.py` | 证据线/248c3a42（K06 批次 CO：清理窗口几何配置与停启动定时器两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_ui_stability_resources.py` | 证据线/248c3a42（K06 批次 CO：两处复原观测点后重套用站址失败补 debug 日志） | 2026-12-15 18:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

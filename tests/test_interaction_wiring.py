@@ -16,6 +16,7 @@ tests/test_interaction_wiring.py
     QT_QPA_PLATFORM=offscreen MBDSDR_NULL_AUDIO=1 MBDSDR_NO_HW=1 \
         python -m pytest tests/test_interaction_wiring.py -q
 """
+import logging
 import os
 import sys
 
@@ -33,6 +34,8 @@ sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
 from PySide6.QtCore import QSettings  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -66,16 +69,16 @@ def main_window(isolated_profile):
     for timer in getattr(win, "_startup_timers", []):
         try:
             timer.stop()          # 不自动连真硬件
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("停启动定时器失败（仅为不自动连真硬件）: %s", exc)
     win._panels_set_sdr_connected(False)
     win.show()
     app.processEvents()
     yield win
     try:
         win._disconnect()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("用例收尾拆连接失败（不影响断言结论）: %s", exc)
     win.close()
     win.deleteLater()
     app.processEvents()

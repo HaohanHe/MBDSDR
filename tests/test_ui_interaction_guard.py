@@ -17,6 +17,7 @@ tests/test_ui_interaction_guard.py
 
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_ui_interaction_guard.py -v
 """
+import logging
 import os
 import sys
 import warnings
@@ -34,6 +35,8 @@ for path in (_ROOT, os.path.join(_ROOT, "desktop"), os.path.join(_ROOT, "scripts
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, QSettings  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 import ui_interaction_audit as audit  # noqa: E402
 
@@ -90,8 +93,8 @@ def main_window(isolated_home):
     for timer in getattr(win, "_startup_timers", []):
         try:
             timer.stop()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("停启动定时器失败（本用例不连真硬件）: %s", exc)
     win._panels_set_sdr_connected(False)
     win.resize(1400, 900)
     win.show()
@@ -102,8 +105,8 @@ def main_window(isolated_home):
     finally:
         try:
             win._disconnect()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("用例收尾拆连接失败（不影响断言结论）: %s", exc)
         win.close()
         app.sendPostedEvents(None, QEvent.DeferredDelete)
 
