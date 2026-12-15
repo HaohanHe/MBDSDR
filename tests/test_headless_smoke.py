@@ -14,12 +14,15 @@ Headless 架构自检测试（验收标准）
 
 from __future__ import annotations
 
+import logging
 import sys
 
 import numpy as np
 import pytest
 
 from mbdsdr_ai.core import SDRController, SDRUserError
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -29,8 +32,8 @@ def ctrl(tmp_path_factory):
     yield c
     try:
         c.shutdown()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾关闭控制器失败（不影响断言结论）: %s", exc)
 
 
 def test_no_qt_imported():

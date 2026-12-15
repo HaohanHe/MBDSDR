@@ -12,6 +12,8 @@ MCP 文案会静默过期，调用方只能靠报错猜能力。
 """
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from mbdsdr_ai.core import (
@@ -21,6 +23,8 @@ from mbdsdr_ai.core import (
 )
 from mbdsdr_ai.core import controller as controller_mod
 from mbdsdr_ai.core.mcp_server import MCPToolSet, _build_tool_table
+
+_log = logging.getLogger(__name__)
 
 
 class _AllowAllPolicy:
@@ -37,8 +41,8 @@ def ts(tmp_path):
     yield MCPToolSet(ctrl, policy=_AllowAllPolicy())
     try:
         ctrl.shutdown()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾关闭控制器失败（不影响断言结论）: %s", exc)
 
 
 def _start_decoder_desc(table):

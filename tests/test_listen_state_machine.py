@@ -3,10 +3,13 @@
 对照 SDR++ main_window.h:51 ``bool playing = false``：
 source 连上后必须用户显式点 PLAY 才启动解调与声卡。
 """
+import logging
 import os
 import sys
 
 import pytest
+
+_log = logging.getLogger(__name__)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -298,8 +301,8 @@ def win(qtapp, isolated_profile):
     yield w
     try:
         w._teardown_connection()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
     w.close()
     qtapp.processEvents()
     w.deleteLater()

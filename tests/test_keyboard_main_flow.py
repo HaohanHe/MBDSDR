@@ -29,8 +29,11 @@
 运行:
     python -m pytest tests/test_keyboard_main_flow.py -q
 """
+import logging
 import os
 import sys
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MBDSDR_NO_HW", "1")
@@ -134,8 +137,8 @@ def win(isolated_profile):
     yield w
     try:
         w._teardown_connection()
-    except Exception:  # noqa: BLE001 - 清场失败不掩盖用例结论
-        pass
+    except Exception as exc:  # noqa: BLE001 - 清场失败不掩盖用例结论
+        _log.debug("夹具清场拆连接失败（不掩盖用例结论）: %s", exc)
     w.close()
     w.deleteLater()
     app.processEvents()

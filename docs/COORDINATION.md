@@ -4481,6 +4481,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_layout_store_corruption_recovery.py` | 证据线/248c3a42（K06 批次 CR：预设文件不可读按空预设返回补 debug 日志） | 2026-12-15 19:36 | 本笔 |
 | `tests/test_notification_bar.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CR 台账留痕：现状读数 546/545/75 与逐批复核段） | 2026-12-15 19:39 | 本笔 |
+| `tests/test_main_window_session_gate.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_listen_state_machine.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_mcp_decoder_registry.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_sky_daylight_stars.py` | 证据线/248c3a42（K06 批次 CS：星历换算 alt/az 失败跳过该星补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_shortcuts_guard.py` | 证据线/248c3a42（K06 批次 CS：夹具清场拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_keyboard_main_flow.py` | 证据线/248c3a42（K06 批次 CS：夹具清场拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_headless_smoke.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_ground_track.py` | 证据线/248c3a42（K06 批次 CS：skyfield 不可用按 skip 处理补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_hw_rejection_visible.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

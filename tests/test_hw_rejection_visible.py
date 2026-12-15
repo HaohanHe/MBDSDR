@@ -13,9 +13,12 @@
 
 反证口径：任一处改回旧行为（吞异常/忽略 False），对应用例必红。
 """
+import logging
 import os
 import sys
 from types import SimpleNamespace
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -42,8 +45,8 @@ def mw(qtapp):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不拖垮用例
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不拖垮用例
+        _log.debug("夹具收尾拆连接失败（不拖垮用例）: %s", exc)
     w.close()
 
 

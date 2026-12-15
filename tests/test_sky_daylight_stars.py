@@ -20,8 +20,11 @@ L24 同一条）：太阳高度 ≥ -0.833°（日落标准定义：34′ 大气
 去掉（旧实现全天画星），第 3、4 条必红；把阈值改成 0° 或恒定 False，
 第 1 条必红。
 """
+import logging
 import os
 import sys
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -175,7 +178,8 @@ def _pick_a_bright_star_on_screen(v):
         try:
             az, alt = azalt_from_vec(
                 j2000_to_altaz(vec_from_radec(s.ra_deg, s.dec_deg), gs, jd))
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("星历换算 alt/az 失败，跳过该星: %s", exc)
             continue
         if alt < 10.0:
             continue
