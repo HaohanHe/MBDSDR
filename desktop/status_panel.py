@@ -107,6 +107,25 @@ _SRC_GNSS_ELLIPSOID = "GNSS 椭球高"
 _SRC_RECEIVER = "接收机报告"
 _SRC_IMU_RAW = "未校准原始读数"
 
+#: `SDRStatus.frequency_source` / `sample_rate_source` 的文件回放源词汇 → 上屏口径。
+#: 文件源的 2.4 MS/s / 100 MHz 可能只是构造默认值，写成「设备报告」就是假读数。
+_SRC_FILE_SOURCE = {
+    "sidecar": "文件元数据",
+    "wav_header": "wav 头",
+    "explicit": "打开时指定",
+    "default": "默认值，非文件元数据",
+}
+#: 设备侧来源词汇 → 上屏口径（request=只下发未回执，readback=设备回读）。
+_SRC_DEVICE_SOURCE = {"request": _SRC_SETPOINT, "readback": _SRC_DEVICE}
+
+
+def _readout_source(status, field: str, fallback: str) -> str:
+    """按 status 的来源字段选上屏口径；认不出的值用调用点的旧标签（不猜）。"""
+    src = str(getattr(status, field, "") or "").strip().lower()
+    if src in _SRC_FILE_SOURCE:
+        return _SRC_FILE_SOURCE[src]
+    return _SRC_DEVICE_SOURCE.get(src, fallback)
+
 
 def _provenance(text, source: str) -> str:
     """给读数追加中文来源后缀；空态原样返回，不把空值包装成读数。
@@ -880,10 +899,10 @@ class StatusPanel(QWidget):
         else:
             self.rx_freq.setText(_provenance(
                 format_frequency_hz(self._safe_get(status, "frequency_hz")),
-                _SRC_SETPOINT))
+                _readout_source(status, "frequency_source", _SRC_SETPOINT)))
             self.rx_srate.setText(_provenance(
                 _fmt_rate(self._safe_get(status, "sample_rate_hz")),
-                _SRC_DEVICE))
+                _readout_source(status, "sample_rate_source", _SRC_DEVICE)))
             self.rx_bw.setText(_provenance(
                 format_bandwidth_hz(
                     self._safe_get(status, "bandwidth_hz"), zero_text=_SRC_AUTO),
@@ -918,7 +937,8 @@ class StatusPanel(QWidget):
             freq = self._safe_get(status, "frequency_hz")
             if freq is not None:
                 self.freq_value.setText(_provenance(
-                    format_frequency_hz(freq), _SRC_SETPOINT))
+                    format_frequency_hz(freq),
+                    _readout_source(status, "frequency_source", _SRC_SETPOINT)))
             demod = self._safe_get(status, "demod_mode")
             if demod:
                 self.mode_value.setText(str(demod))
