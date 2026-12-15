@@ -117,8 +117,8 @@ def _clean_record_replay_state(window):
         if obj is not None and hasattr(obj, "stop"):
             try:
                 obj.stop()
-            except Exception:  # noqa: BLE001 - 定时器/线程已销毁也要继续归零
-                pass
+            except Exception as exc:  # noqa: BLE001 - 定时器/线程已销毁也要继续归零
+                log.debug("回放定时器/线程已销毁，停止失败但继续归零: %s", exc)
         setattr(window, attr, None)
     fh = getattr(window, "_record_stream_fh", None)
     if fh is not None:

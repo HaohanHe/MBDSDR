@@ -4462,6 +4462,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_ui_vfo_constellation.py` | 证据线/248c3a42（K06 批次 CP：两处停热插拔轮询定时器失败补 debug 日志） | 2026-12-15 19:11 | 本笔 |
 | `tests/test_import_identity_guard.py` | 证据线/248c3a42（K06 批次 CP：用例收尾拆连接与私有导入点目标模块导入失败两处补 debug 日志） | 2026-12-15 19:12 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CP 台账留痕：现状读数 564/563/88 与逐批复核段） | 2026-12-15 19:16 | 本笔 |
+| `tests/tool_param_smoke.py` | 证据线/248c3a42（K06 批次 CQ：mock 设备连接失败与带参调用抛异常记为 CRASH 两处补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_right_column_collapse.py` | 证据线/248c3a42（K06 批次 CQ：夹具收尾复位录音停定时器关窗补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_recording_stop_guard.py` | 证据线/248c3a42（K06 批次 CQ：夹具收尾复位录音与拆连接补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_sat_tune_failure_surfaced.py` | 证据线/248c3a42（K06 批次 CQ：模块级窗口收尾停卫星跟踪补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_settings_convergence.py` | 证据线/248c3a42（K06 批次 CQ：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_serial_gnss.py` | 证据线/248c3a42（K06 批次 CQ：残缺 GGA 解析抛异常按缺陷判红前补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_sdr_toolchain_helper.py` | 证据线/248c3a42（K06 批次 CQ：连接首设备抛出异常区分 skip 与红前补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_record_replay_config.py` | 证据线/248c3a42（K06 批次 CQ：回放定时器线程已销毁停止失败补 debug 日志） | 2026-12-15 19:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

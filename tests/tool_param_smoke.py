@@ -16,6 +16,7 @@ tool_health_check.py 只做无参调用，102 个工具停在 NEED_ARG。
   CRASH     抛异常
 用法: python3 tests/tool_param_smoke.py
 """
+import logging
 import os
 import sys
 import json
@@ -25,6 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from mbdsdr_ai.agent import MBDSDRAgent, AgentConfig
 from mbdsdr_ai.sdr_tools import register_sdr_tools
+
+_log = logging.getLogger(__name__)
 
 # 仓库内真实存在的小文件，供读文件类工具真跑
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -343,8 +346,8 @@ def main():
     # 频谱/采集类工具大多要求先有设备；先连一个 mock 设备
     try:
         reg.call("sdr_connect", {"device_id": "mock"})
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("mock 设备连接失败，后续按无设备继续体检: %s", exc)
 
     # 预建文件类工具需要的临时目录/文件
     os.makedirs("/tmp/mbdsdr_param_out", exist_ok=True)
@@ -380,6 +383,7 @@ def main():
             if cat == "ASSERT_FAIL":
                 snippet = reason[:90]
         except Exception as e:
+            _log.debug("工具 %s 带参调用抛异常，记为 CRASH: %s", name, e)
             cat, snippet = "CRASH", f"{type(e).__name__}: {e}"[:90]
         buckets[cat].append(name)
         detail.append((name, cat, args, snippet))

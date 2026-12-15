@@ -16,6 +16,7 @@
 运行:
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_right_column_collapse.py -v
 """
+import logging
 import os
 import sys
 
@@ -30,6 +31,8 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, QSettings, QTimer, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QToolButton  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -62,8 +65,8 @@ def window(isolated_profile):
         if getattr(w, "_record_timer", None) is not None:
             w._record_timer.stop()
         w.close()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾复位录音/停定时器/关窗失败（不影响断言结论）: %s", exc)
 
 
 def _shrink_to_min(w):

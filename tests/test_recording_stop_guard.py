@@ -11,6 +11,7 @@
 反证：去掉 ``_on_disconnect_clicked`` / ``_connect_backend`` 里的录音确认后，
 前两条用例的「必须弹框」「取消后录音继续」同时变红。
 """
+import logging
 import os
 import sys
 from types import SimpleNamespace
@@ -25,6 +26,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
         sys.path.insert(0, _p)
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 _REC_PATH = r"D:\mbdsdr\recordings\guard_test.iq"
 
@@ -44,8 +47,8 @@ def window(qtapp, isolated_profile):
     try:
         w._recording = False
         w._teardown_connection()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾复位录音与拆连接失败（不影响断言结论）: %s", exc)
 
 
 def _fake_exec(boxes, answer):

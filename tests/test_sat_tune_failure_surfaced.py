@@ -17,6 +17,7 @@
 
 只看状态栏文案与频次，不碰真实硬件、不断言耗时。
 """
+import logging
 import os
 import sys
 
@@ -27,6 +28,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 _SAT = "NOAA 19"
 
@@ -45,8 +48,8 @@ def window(isolated_profile, qtapp):
     yield w
     try:
         w._stop_satellite_tracking()
-    except Exception:  # noqa: BLE001 - 收尾失败不影响断言结论
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不影响断言结论
+        _log.debug("模块级窗口收尾停卫星跟踪失败（不影响断言结论）: %s", exc)
 
 
 class _PollLoop:

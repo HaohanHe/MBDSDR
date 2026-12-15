@@ -16,6 +16,7 @@ MBDSDR AI - 串口 GNSS 端到端测试
 测试坐标为合成已知向量，不代表真实定位。
 """
 
+import logging
 import os
 import sys
 import time
@@ -24,6 +25,8 @@ import threading
 import unittest.mock as mock
 
 import pytest
+
+_log = logging.getLogger(__name__)
 
 # 仓库根加入 sys.path（与 tests/ 下其它测试一致）
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -274,6 +277,7 @@ def test_malformed_sentences():
     try:
         r = p.parse(mk("GNGGA,abc,def").decode("ascii"))
     except Exception as e:  # pragma: no cover
+        _log.debug("残缺 GGA 解析抛异常（按缺陷判红）: %s", e)
         pytest.fail(f"残缺 GGA 崩溃: {e}")
     assert r is None or isinstance(r, dict)
     # 空串 / None
