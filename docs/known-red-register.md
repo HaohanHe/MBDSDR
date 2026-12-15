@@ -2352,7 +2352,13 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 
 ## K20 — tooltip 守卫 4 条（2026-11-13 收口，已转绿 `5e0bb563`）
 
-- **再检绑定**：验证提交 `58a060b4`；文件集合 `desktop/sat_track_panel.py`、`tests/test_tooltip_guard.py`、`tests/test_tooltip_dynamic_runtime.py`、`tests/test_sat_track_tle_landing.py`、`tests/test_sat_track_panel_timer_lifecycle.py`
+- **再检绑定**：验证提交 `94462cf4`；文件集合 `desktop/sat_track_panel.py`、`tests/test_tooltip_guard.py`、`tests/test_tooltip_dynamic_runtime.py`、`tests/test_sat_track_tle_landing.py`、`tests/test_sat_track_panel_timer_lifecycle.py`
+- **再检（2026-12-16，Windows 主工作树，R8：`94462cf4` 动了本条绑定的
+  `tests/test_tooltip_dynamic_runtime.py`）**：该笔只新增一条用例
+  （状态面板 `port_error` tooltip 的运行时兜底）并把 constellation 的登记表达式
+  改成新调用形态，判定面未变。在干净树（HEAD `94462cf4`）实跑：
+  `QT_QPA_PLATFORM=offscreen python -m pytest tests/test_tooltip_guard.py tests/test_tooltip_dynamic_runtime.py tests/test_sat_track_tle_landing.py tests/test_sat_track_panel_timer_lifecycle.py -q`
+  → `28 passed, 1 warning in 26.32s`。绑定更新为 `94462cf4`；
 - **再检（2026-12-15，Windows 主工作树，K06 批次 CH 之后）**：
   `desktop/sat_track_panel.py` 在批次 CH 补了 2 处 `logger.debug`（时间引擎不可用
   按无时间基准处理、内置卫星目录缺失退回单星），判定与文案未变；按再检义务
@@ -2505,7 +2511,12 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 > 本条原为 K20 段末一句「属存量问题」，没有 K 编号：机检抓不到、下一班翻 K 表
 > 也看不到。2026-11-13 按正式条目补编号，结论（存量、非 K20 引入）不变。
 
-- **再检绑定**：验证提交 `446b4245`；文件集合 `tests/test_tooltip_dynamic_runtime.py`、`desktop/settings_panel.py`
+- **再检绑定**：验证提交 `94462cf4`；文件集合 `tests/test_tooltip_dynamic_runtime.py`、`desktop/settings_panel.py`
+- **再检（2026-12-16，Windows 主工作树，R8：`94462cf4` 动了本条绑定的
+  `tests/test_tooltip_dynamic_runtime.py`）**：该笔只在同一文件里新增状态面板
+  用例，`desktop/settings_panel.py` 未动。在干净树（HEAD `94462cf4`）复跑单节点：
+  `python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`
+  → `1 passed in 23.26s`。绑定更新为 `94462cf4`。
 - **再检（2026-12-15，Windows 主工作树，R8 清账）**：`befc9169` 之后 `desktop/settings_panel.py`
   被 `73a8cbdc` 的合并碰过，按再检义务复跑单节点：
   `python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`

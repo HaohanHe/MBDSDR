@@ -4620,6 +4620,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 证据线/248c3a42（第210轮：1s 轮询把 reader.last_error 作为 port_error 传给星座图） | 2026-12-16 01:52 | 本笔 |
 | `docs/tooltip-dynamic-baseline.json` | 证据线/248c3a42（第210轮：登记 status_panel 的 port_error 透传 tooltip（第196轮遗漏），并更新 constellation 表达式） | 2026-12-16 01:52 | 本笔 |
 | `tests/{test_ui_vfo_constellation,test_tooltip_dynamic_runtime}.py` | 证据线/248c3a42（第210轮：星座图细分用例 + 状态面板 port_error tooltip 运行时兜底用例） | 2026-12-16 01:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（第211轮：两条绑定 test_tooltip_dynamic_runtime 的条目按 R8 复跑并换绑到 94462cf4） | 2026-12-16 01:56 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
