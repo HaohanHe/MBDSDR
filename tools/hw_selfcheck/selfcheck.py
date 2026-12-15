@@ -561,9 +561,33 @@ def check_soundcard() -> CheckResult:
 # 检查 5：GNSS 串口
 # ---------------------------------------------------------------------------
 
+def _no_nmea_reason(nbytes: int, read_timeout: float) -> str:
+    """没有合法 NMEA 时按「有没有字节」给两种原因（纯函数，跨平台可测）。
+
+    这两种故障用户要做的事完全不同：一个字节都没来 → 选错口/没上电；
+    字节来了但拼不出语句 → 波特率不对或该口不是 NMEA 设备。把它们写成同一句
+    "no NMEA" 等于让用户猜。
+    """
+    if nbytes <= 0:
+        return (f"no bytes at all within {read_timeout:g}s"
+                "（选错口/模块没上电/波特率完全不符）")
+    return (f"read {nbytes} bytes but no NMEA $-line"
+            "（波特率不对，或该口不是 NMEA 设备）")
+
+
+def _gnss_no_nmea_summary(total_bytes: int) -> str:
+    """GNSS 检查第 5 项的「没有 NMEA」总结：同样按字节数分开说。"""
+    if total_bytes <= 0:
+        return ("存在串口设备但**一个字节都没有收到**"
+                "（选错口、模块没上电，或波特率完全不符）")
+    return (f"存在串口设备且收到 {total_bytes} 字节，但没有一条 NMEA"
+            "（波特率不对，或该口不是 NMEA 设备）")
+
+
 def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[str, Any]:
     """以指定波特率打开串口，读少量字节，判断是否 NMEA。只读。"""
-    info: dict[str, Any] = {"device": dev_path, "baud": baud, "ok": False, "sample": None, "reason": None}
+    info: dict[str, Any] = {"device": dev_path, "baud": baud, "ok": False,
+                            "sample": None, "reason": None, "bytes": 0}
     fd = -1
     try:
         import termios  # 仅 Unix
@@ -611,6 +635,7 @@ def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[
                 break
             buf += chunk
 
+        info["bytes"] = len(buf)
         info["sample"] = buf[:200].decode("ascii", errors="replace")
         for line in buf.splitlines():
             line = line.strip()
@@ -619,7 +644,7 @@ def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[
                 info["reason"] = f"matched NMEA line: {line[:60].decode('ascii', errors='replace')}"
                 break
         if not info["ok"] and not info["reason"]:
-            info["reason"] = "read ok but no NMEA $-line within timeout"
+            info["reason"] = _no_nmea_reason(len(buf), read_timeout)
         return info
     finally:
         try:
@@ -671,7 +696,9 @@ def check_gnss_serial() -> CheckResult:
         r.add_evidence(f"共 {found_nmea} 个串口输出 NMEA 语句")
     else:
         r.status = WARN
-        r.add_evidence("存在串口设备但未读到 NMEA（可能模块未定位/未接线/波特率不对）")
+        total_bytes = sum(int((p or {}).get("bytes") or 0)
+                          for p in r.detail.get("probes", []))
+        r.add_evidence(_gnss_no_nmea_summary(total_bytes))
         r.add_fix("  试 sudo cat /dev/ttyUSB0（Ctrl-C 退出）肉眼看是否有 $ 开头行")
         r.add_fix("  常见 GNSS 模块波特率：9600（NMEA 默认）/ 38400 / 115200")
     return r

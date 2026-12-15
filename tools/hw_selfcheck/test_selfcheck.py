@@ -316,5 +316,26 @@ def test_run_cmd_keeps_explicit_timeout_when_flag_absent():
     assert seen == [5]
 
 
+def test_gnss_no_nmea_reason_splits_zero_bytes_vs_garbage():
+    """「没数据」要按字节数分成两种原因：零字节 ≠ 有字节但拼不出语句。
+
+    这两种故障用户要做的事不同（换口/检查供电 vs 换波特率/确认是 NMEA 设备），
+    写成同一句 "no NMEA" 等于让用户猜。纯函数，跨平台可测。
+    """
+    zero = sc._no_nmea_reason(0, 1.0)
+    assert "no bytes at all" in zero and "1s" in zero
+    garbage = sc._no_nmea_reason(37, 1.0)
+    assert "read 37 bytes" in garbage
+    assert "波特率不对" in garbage
+
+
+def test_gnss_no_nmea_summary_splits_zero_bytes_vs_garbage():
+    """第 5 项的总结也要分开说；零字节时不能说成「未读到」（像模块没接对）。"""
+    zero = sc._gnss_no_nmea_summary(0)
+    assert "一个字节都没有收到" in zero
+    many = sc._gnss_no_nmea_summary(1234)
+    assert "收到 1234 字节" in many and "波特率不对" in many
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
