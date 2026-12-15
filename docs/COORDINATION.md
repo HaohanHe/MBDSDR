@@ -4490,6 +4490,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_headless_smoke.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:43 | 本笔 |
 | `tests/test_ground_track.py` | 证据线/248c3a42（K06 批次 CS：skyfield 不可用按 skip 处理补 debug 日志） | 2026-12-15 19:43 | 本笔 |
 | `tests/test_hw_rejection_visible.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CS 台账留痕：现状读数 537/536/68 与逐批复核段） | 2026-12-15 19:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

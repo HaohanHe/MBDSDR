@@ -256,11 +256,11 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   修好后 strict 会变 `XPASS` → 红，强制销账删标记。
 - **诚实边界**：对外说「desktop 全量」时必须同时说明 K06 的 113 处存量
   静默吞噬**未修**，只是按已知红登记；`xfailed` 不等于绿。
-- **现状读数（2026-12-15，HEAD `41b5e61b` 之后 + 批次 CR 工作树）**：`silent=546` /
-  `defects=545` / `whitelisted=1` / `whitelist_stale=0` /
-  `ratchet_violations=75`，其中 **`mbdsdr_ai/` 内 ERROR 级
+- **现状读数（2026-12-15，HEAD `ac4b03d7` 之后 + 批次 CS 工作树）**：`silent=537` /
+  `defects=536` / `whitelisted=1` / `whitelist_stale=0` /
+  `ratchet_violations=68`，其中 **`mbdsdr_ai/` 内 ERROR 级
   已为 0**。上面「113 处一处没修」与 `total=1397` 是 2026-11-09 的历史口径，
-  **不是现状**；自 2026-12-13 起按批次 A–CR 逐批留痕（下方复核段逐批记账）。
+  **不是现状**；自 2026-12-13 起按批次 A–CS 逐批留痕（下方复核段逐批记账）。
   剩余仍以桌面 `desktop/main_window.py`（372）为主，归操作逻辑线；`desktop/`
   其余产品文件已清零（含 `desktop/rf_sky_view.py`，批次 CJ），**内核产品
   代码（`mbdsdr_ai/` 顶层 + `core/` + `web/`）已清零**，其次为 `tests/` 下
@@ -1151,6 +1151,17 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   窗口几何。
   口径同 CK：**测试装置的兜底分支也要能解释自己**，无硬件时照旧诚实跳过
   （`test_gui_real_hardware` 本机 1 skipped）。
+  批次 CS 收**九个测试文件** 9 处（`test_main_window_session_gate.py` /
+  `test_hw_rejection_visible.py` 的收尾 `_disconnect`，
+  `test_listen_state_machine.py` / `test_shortcuts_guard.py` /
+  `test_keyboard_main_flow.py` 的收尾 `_teardown_connection`，
+  `test_mcp_decoder_registry.py` / `test_headless_smoke.py` 的控制器关闭，
+  `test_sky_daylight_stars.py` 的星历换算失败跳过该星，
+  `test_ground_track.py` 的 skyfield 缺失按 skip）：
+  `silent=537` / `defects=536`，ratchet 75→68。
+  口径：**跳过的语义仍是「本环境不具备条件」**——skyfield 缺失照旧
+  `_HAS_SKYFIELD = False`、星历换算失败照旧 `continue`；只有异常文本进 debug。
+  行号影响：无四元组引用这 9 个文件。
   批次 CR 收**九个测试文件** 9 处（`test_panel_registry_factory.py` /
   `test_orphan_connection.py` / `test_notification_bar.py` /
   `test_record_center_freq_changes.py` / `test_settings_schema.py` 的收尾
