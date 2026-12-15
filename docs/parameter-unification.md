@@ -693,11 +693,11 @@ S_state 62、D_merge 0；R_region 用宽通道关闭实验拆为同格 303 / 仅
 - **判定**：保留字段名。数据源是 SDR 归一化 PSD（`|I/Q|²/Hz`）的相对比值，单位随后端（dBFS 或 dBµV），**不是 dBm**，不能按绝对功率换算。改名会破坏 `workflow_engine` 对 `rssi_by_azimuth` / `peak_az` 的回填与现有消费方，故按「字段名兼容 + 展示层明写」处理。
 - **展示口径**：平均功率 / 噪声基底 / 峰值功率 / 峰值RSSI 一律标「相对读数，非 dBm」。
 - 四元组：
-  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:49` — `平均功率（相对读数 dB，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:50` — `噪声基底（相对读数 dB，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:53` — `峰值功率（相对读数 dB，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7448` — `平均功率: {result.power_dbm:.1f} dB（相对读数，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7533` — `峰值RSSI: {result['peak_rssi_dbm']}（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:52` — `平均功率（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:53` — `噪声基底（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:56` — `峰值功率（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7484` — `平均功率: {result.power_dbm:.1f} dB（相对读数，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7569` — `峰值RSSI: {result['peak_rssi_dbm']}（相对读数 dB，非 dBm）`
 
 ### E.2 C++ RSSI 注释与头文件初值对齐
 
