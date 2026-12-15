@@ -4569,6 +4569,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/check_help_paths.py` | 证据线/248c3a42（把 rf_sky_view 移出延迟表，恢复闸门扫描（分组名按 PANEL_SECTIONS 核）） | 2026-12-15 22:34 | 本笔 |
 | `tests/test_real_software_wiring.py` | 证据线/248c3a42（用例 docstring 跟随设置页分组口径（天文观测），断言不动） | 2026-12-15 22:34 | 本笔 |
 | `docs/pending-patches/2026-11-11-mainwindow-copy-A6-A7-A10.md` | 证据线/248c3a42（A6 建议的分组名按设置页 PANEL_SECTIONS 口径（天文观测），并补复核说明） | 2026-12-15 22:34 | 本笔 |
+| `scripts/check_help_paths.py` | 证据线/248c3a42（设置路径第三段（项名）按节内行标题核，合写项拆段子串比对） | 2026-12-15 22:45 | 本笔 |
+| `tests/test_help_path_truthfulness.py` | 证据线/248c3a42（项名核验三条反证（错别字/跨组/防空转）） | 2026-12-15 22:46 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
