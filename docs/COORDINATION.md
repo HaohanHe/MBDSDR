@@ -4552,6 +4552,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/redundancy-register.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：connect_request_store.py:341→344（符号 fill_payload，基准不变）） | 2026-12-15 20:30 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CU 台账留痕：现状读数 484/483/32、desktop 剩余面按现树校准、逐批复核段） | 2026-12-15 20:31 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（R8 再检：K17 与 K20 绑定因 CU 触碰 settings_panel 后复跑，记录实测输出） | 2026-12-15 20:33 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（R8 绑定更新：K17 与 K20 段末条验证提交换为 446b4245） | 2026-12-15 20:33 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

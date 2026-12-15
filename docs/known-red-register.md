@@ -1965,7 +1965,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest "<nodeid>" -q
 
 ## K17 — 设置向前覆盖：3 个字段无 UI 入口也无理由（2026-11-13 实跑，已转绿 `dad6324f`）
 
-- **再检绑定**：验证提交 `85926a51`；文件集合 `scripts/settings_inventory.py`、`tests/test_settings_ui_coverage.py`、`desktop/config_schema.py`、`desktop/control_panel.py`、`desktop/settings_panel.py`
+- **再检绑定**：验证提交 `446b4245`；文件集合 `scripts/settings_inventory.py`、`tests/test_settings_ui_coverage.py`、`desktop/config_schema.py`、`desktop/control_panel.py`、`desktop/settings_panel.py`
 - **再检（2026-12-15，Windows 主工作树，R8 清账）**：`befc9169` 之后 `desktop/settings_panel.py`
   被 `73a8cbdc` 的合并碰过，按再检义务复跑：
   `python -m pytest tests/test_settings_ui_coverage.py -q` → `69 passed in 2.05s`；
@@ -2493,7 +2493,7 @@ baseline 56 → 58（`BUILT_AT` 同步 58），每条带 owner + reason：
 > 本条原为 K20 段末一句「属存量问题」，没有 K 编号：机检抓不到、下一班翻 K 表
 > 也看不到。2026-11-13 按正式条目补编号，结论（存量、非 K20 引入）不变。
 
-- **再检绑定**：验证提交 `85926a51`；文件集合 `tests/test_tooltip_dynamic_runtime.py`、`desktop/settings_panel.py`
+- **再检绑定**：验证提交 `446b4245`；文件集合 `tests/test_tooltip_dynamic_runtime.py`、`desktop/settings_panel.py`
 - **再检（2026-12-15，Windows 主工作树，R8 清账）**：`befc9169` 之后 `desktop/settings_panel.py`
   被 `73a8cbdc` 的合并碰过，按再检义务复跑单节点：
   `python -m pytest tests/test_tooltip_dynamic_runtime.py::test_settings_panel_passthrough_tooltips_self_describe -q`
