@@ -11,7 +11,10 @@
 """
 from __future__ import annotations
 
-from mbdsdr_ai.sdr_tools import (_get_frequency_result, _spectrum_analyze)
+import pytest
+
+from mbdsdr_ai import sdr_tools as st
+from mbdsdr_ai.sdr_tools import _get_frequency_result, _spectrum_analyze
 
 
 class _Mgr:
@@ -43,3 +46,25 @@ def test_without_any_reason_keeps_plain_hint():
     text = _spectrum_analyze(_Mgr(), None, {})
     assert text == ("错误: 设备未连接，无法做频谱分析；"
                     "先 sdr_connect 或 sdr_open_iq_file")
+
+
+_REASON = "激活 RTL-SDR 失败: LIBUSB_ERROR_ACCESS(-3)（设备被占用）"
+
+
+@pytest.mark.parametrize("fn", [
+    st._spectrum_screenshot,
+    st._spectrum_find_signals,
+    st._spectrum_center_offset,
+    st._spectrum_text,
+])
+def test_spectrum_family_carries_reason(fn):
+    """频谱族其余入口（截图/找信号/中心偏移/文本）同口径带原因。"""
+    text = fn(_Mgr(notice=_REASON), None, {})
+    assert text.startswith("错误: 设备未连接")
+    assert "LIBUSB_ERROR_ACCESS" in text
+
+
+def test_record_start_carries_reason_and_empty_sidecar():
+    text, data = st._record_start(_Mgr(notice=_REASON), {})
+    assert data == {}
+    assert "LIBUSB_ERROR_ACCESS" in text

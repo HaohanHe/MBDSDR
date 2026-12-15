@@ -4649,7 +4649,7 @@ def _spectrum_pan(spec, offset_hz, mgr):
 def _spectrum_screenshot(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "生成频谱截图")
     save_dir = os.path.expanduser("~/.mbdsdr/screenshots")
     os.makedirs(save_dir, exist_ok=True)
     timestamp = time.strftime("%Y%m%d_%H%M%S")
@@ -4682,7 +4682,7 @@ def _spectrum_screenshot(mgr, spec, args):
 def _spectrum_find_signals(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "查找信号")
     samples = backend.read_samples(2048)
     if samples is None:
         return "错误: 该设备不支持 IQ 样本"
@@ -4700,7 +4700,7 @@ def _spectrum_find_signals(mgr, spec, args):
 def _spectrum_center_offset(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "估算中心偏移")
     samples = backend.read_samples(4096)
     if samples is None:
         return "错误: 该设备不支持 IQ 样本"
@@ -4712,7 +4712,7 @@ def _spectrum_center_offset(mgr, spec, args):
 def _spectrum_text(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "生成文本频谱")
     samples = backend.read_samples(1024)
     if samples is None:
         return "错误: 该设备不支持 IQ 样本"
@@ -4722,7 +4722,7 @@ def _spectrum_text(mgr, spec, args):
 def _record_start(mgr, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接", {}
+        return _no_device_text(mgr, "开始录制"), {}
     duration = args.get("duration", 0)
     fmt = args.get("format", "cf32")
     gain = args.get("gain", 1.0)
