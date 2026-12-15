@@ -4054,7 +4054,8 @@ def _adsb_decode_tool(mgr, args) -> "ToolResult":
     """采集/读取一段 1090MHz IQ，解码 ADS-B/Mode S。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return ToolResult(success=False, content="错误: 设备未连接")
+        return ToolResult(success=False,
+                          content=_no_device_text(mgr, "解码 ADS-B"))
 
     duration = min(float(args.get("duration_s", 8.0)), 30.0)
     k = float(args.get("threshold_sigma", 4.0))
@@ -4159,7 +4160,8 @@ def _rds_decode_tool(mgr, args) -> "ToolResult":
     """采集/读取一段 FM 复合基带，解码 RDS（PS 电台名/PI/PTY）。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return ToolResult(success=False, content="错误: 设备未连接")
+        return ToolResult(success=False,
+                          content=_no_device_text(mgr, "解码 RDS"))
 
     duration = min(float(args.get("duration_s", 5.0)), 15.0)
     dev_type = getattr(backend.device, "device_type", "")
@@ -5555,7 +5557,7 @@ def _get_imu(mgr):
 def _identify_modulation(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "识别调制方式")
     num_samples = args.get("num_samples", 4096)
     samples = backend.read_samples(num_samples)
     if samples is None:
@@ -5567,7 +5569,7 @@ def _detect_fhss(mgr, spec, args):
     """跳频信号检测（真实实现）。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "检测跳频信号")
 
     num_frames = args.get("num_frames", 50)
     frame_interval_ms = args.get("frame_interval_ms", 10)
@@ -5612,7 +5614,7 @@ def _detect_fhss(mgr, spec, args):
 def _measure_signal(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "测量信号")
     num_samples = args.get("num_samples", 4096)
     samples = backend.read_samples(num_samples)
     if samples is None:
@@ -5636,7 +5638,7 @@ def _measure_signal(mgr, spec, args):
 def _ai_sweep(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "做 AI 扫频")
     freq_start = args["freq_start_hz"]
     freq_end = args["freq_end_hz"]
     step = args["step_hz"]
@@ -5711,7 +5713,7 @@ def _ai_sweep(mgr, spec, args):
 def _ai_find_center(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "找信号中心")
     current_freq = backend.get_frequency()
     search_range = args.get("search_range_hz", 50000)
     num_steps = args.get("num_steps", 20)
@@ -5775,7 +5777,7 @@ def _iq_correct(mgr, args):
     """IQ 前端校正：DC 阻断 + I/Q 平衡 + 抽取。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "做 IQ 校正")
 
     num_samples = args.get("num_samples", 16384)
     dc_block = args.get("dc_block", True)
@@ -5849,7 +5851,7 @@ def _demodulate(mgr, args):
     """真实解调当前信号。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "解调当前信号")
 
     num_samples = args.get("num_samples", 16384)
     mode = args.get("mode", backend.status.demod_mode or "FM")

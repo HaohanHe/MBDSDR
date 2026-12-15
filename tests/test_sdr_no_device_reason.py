@@ -68,3 +68,32 @@ def test_record_start_carries_reason_and_empty_sidecar():
     text, data = st._record_start(_Mgr(notice=_REASON), {})
     assert data == {}
     assert "LIBUSB_ERROR_ACCESS" in text
+
+
+@pytest.mark.parametrize("fn", [
+    st._identify_modulation,
+    st._detect_fhss,
+    st._measure_signal,
+    st._ai_sweep,
+    st._ai_find_center,
+])
+def test_analysis_family_carries_reason(fn):
+    """分析族（识别/跳频/测量/AI 扫频/找中心）同口径带原因。"""
+    text = fn(_Mgr(notice=_REASON), None, {})
+    assert text.startswith("错误: 设备未连接")
+    assert "LIBUSB_ERROR_ACCESS" in text
+
+
+@pytest.mark.parametrize("fn", [st._iq_correct, st._demodulate])
+def test_processing_family_carries_reason(fn):
+    """校正/解调两个入口（签名无 spec）同样带原因。"""
+    text = fn(_Mgr(notice=_REASON), {})
+    assert text.startswith("错误: 设备未连接")
+    assert "LIBUSB_ERROR_ACCESS" in text
+
+
+def test_decode_tools_carry_reason_in_failure_envelope():
+    for fn in (st._adsb_decode_tool, st._rds_decode_tool):
+        r = fn(_Mgr(notice=_REASON), {})
+        assert r.success is False
+        assert "LIBUSB_ERROR_ACCESS" in r.content
