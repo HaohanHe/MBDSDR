@@ -4670,6 +4670,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_sdr_status_device_identity.py` | 证据线/248c3a42（钉住设备身份四种情形（全名/仅名/仅 id/无或抛错）） | 2026-12-16 03:38 | 本笔 |
 | `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5245→5270） | 2026-12-16 03:38 | 本笔 |
 | `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 7037/7122→7062/7147） | 2026-12-16 03:38 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 兑现温度：仅正有限值输出，0/None/NaN 不出行） | 2026-12-16 03:42 | 本笔 |
+| `tests/test_sdr_status_temperature.py` | 证据线/248c3a42（钉住温度输出与不伪造 0.0 三种输入） | 2026-12-16 03:42 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5270→5276） | 2026-12-16 03:42 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 7062/7147→7068/7153） | 2026-12-16 03:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

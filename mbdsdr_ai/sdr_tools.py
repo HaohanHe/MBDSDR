@@ -3788,6 +3788,12 @@ def _format_status(status: Optional[SDRStatus], reason: str = "",
         f"运行时间: {status.uptime_seconds:.0f} 秒",
         f"已读样本: {status.samples_read:,}",
     ])
+    # 温度：工具描述一直承诺「温度」，实现却从没输出过。`device_temp` 默认 0.0
+    # 表示「没读到」，不许写成 0.0 ℃ 冒充读数（U-02 同一条红线）。
+    temp = getattr(status, "device_temp", None)
+    if isinstance(temp, (int, float)) and not isinstance(temp, bool):
+        if math.isfinite(float(temp)) and float(temp) > 0:
+            lines.append(f"温度: {float(temp):.1f} ℃")
     return "\n".join(lines)
 
 
