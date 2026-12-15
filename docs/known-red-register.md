@@ -1168,8 +1168,9 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   那处是 ERROR 级 EMPTY，改用 `error` 级留痕。
   口径：**降级方向与返回值全都没改**——退回 2_400_000、退回 str()、
   退回 10.0pt、按放行处理、按空提示，逐项原样；只有异常文本进日志。
-  同时更正台账此前「`desktop/` 其余产品文件已清零」的不准确表述：实际曾
-  有 13 个文件各 1 处，本批逐处收掉后才真正归零。
+  另：此前「`desktop/` 其余产品文件已清零」的说法与实测不符（实际曾有
+  13 个文件各 1 处），本批逐处收掉后归零——代码提交 `9256afa3` —
+  `desktop/satellite_reception.py:84` — `_log.error("状态提示回调抛异常…")`。
   行号影响：`constants.py`（→`:44`）、`tokens.py`（→`:214` / `:404`）、
   `connect_request_store.py`（→`:344`）四处 prose 锚点按 §7.7 只改行号，
   基准 `d0b585a0` / `f6b84942` / `5ba61b70` / `f336aed9` 均不变

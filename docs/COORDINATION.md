@@ -4555,6 +4555,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（R8 绑定更新：K17 与 K20 段末条验证提交换为 446b4245） | 2026-12-15 20:33 | 本笔 |
 | `tests/test_repro_scripts_scope.py` | 证据线/248c3a42（K06 边界口径机械化：新增 repro 目录护栏（命名/反向 import/不被 pytest 收集三条 + 两处反证）） | 2026-12-15 20:39 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 边界口径按现树校准：repro 112 处、core/web 无剩余、护栏落到 tests/test_repro_scripts_scope.py） | 2026-12-15 20:39 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（claims 门：CU 段 desktop 表述按现树改写并补代码四元组（9256afa3）） | 2026-12-15 20:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
