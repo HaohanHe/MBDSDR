@@ -720,9 +720,15 @@ def register_sdr_tools(agent):
                               content="频率设置失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
         # 只调一次 set_frequency（原实现 success 与 content 条件各调一次，重复副作用）
         ok = b.set_frequency(args["frequency_hz"])
-        return ToolResult(success=bool(ok),
-                          content=(f"频率已设置: {args['frequency_hz']/1e6:.3f} MHz"
-                                   if ok else "频率设置失败（超出设备范围）"))
+        if ok:
+            return ToolResult(
+                success=True,
+                content=f"频率已设置: {args['frequency_hz']/1e6:.3f} MHz")
+        # 原因取自后端（越界会带设备真实上下限；下发失败会带异常），
+        # 不再写死「超出设备范围」——那会把总线错误/回滚说成越界（审计 F13）。
+        return ToolResult(
+            success=False,
+            content=f"频率设置失败：{_setter_refusal_reason(b, '频率')}")
 
     agent.tool_registry.register(
         name="sdr_set_frequency",
@@ -756,9 +762,14 @@ def register_sdr_tools(agent):
             return ToolResult(success=False, content=reason,
                               error="device_session_locked")
         ok = b.set_sample_rate(args["sample_rate_hz"])
-        return ToolResult(success=bool(ok),
-                          content=(f"采样率已设置: {_fmt_sample_rate(args['sample_rate_hz'])}"
-                                   if ok else "采样率设置失败"))
+        if ok:
+            return ToolResult(
+                success=True,
+                content=f"采样率已设置: {_fmt_sample_rate(args['sample_rate_hz'])}")
+        # 后端会把「不在支持档位/下发失败」写进 status.error；照它说，别只写「失败」。
+        return ToolResult(
+            success=False,
+            content=f"采样率设置失败：{_setter_refusal_reason(b, '采样率')}")
 
     agent.tool_registry.register(
         name="sdr_set_sample_rate",
@@ -789,12 +800,15 @@ def register_sdr_tools(agent):
             return ToolResult(success=False, content=reason,
                               error="device_session_locked")
         ok = getattr(b, method_name)(value)
+        if ok:
+            return ToolResult(success=True, content=ok_msg)
+        label = _SESSION_WRITE_LABELS.get(method_name, "设备参数")
+        # 「未提供底层原因」是旧文案里的假话：后端失败时会把原因写进
+        # status.error（越界/不支持/下发异常），这里必须把它读出来。
         return ToolResult(
-            success=bool(ok),
-            content=ok_msg if ok else user_message(
-                "handler_error", tool=method_name,
-                detail="后端 setter 返回 False（未提供底层原因）"),
-            error="" if ok else "handler_error")
+            success=False,
+            content=f"{label}设置失败：{_setter_refusal_reason(b, label)}",
+            error="handler_error")
 
     def _set_bandwidth_h(args):
         from .modes_defaults import check_bandwidth
@@ -822,11 +836,10 @@ def register_sdr_tools(agent):
                  else check_bandwidth(mode, bandwidth))
         ok = bool(b.set_bandwidth(bandwidth))
         if not ok:
+            # 同 `_guard_backend_set`：原因来自后端 status.error，不写「未提供底层原因」。
             return ToolResult(
                 success=False,
-                content=user_message(
-                    "handler_error", tool="set_bandwidth",
-                    detail="后端 setter 返回 False（未提供底层原因）"),
+                content=f"带宽设置失败：{_setter_refusal_reason(b, '带宽')}",
                 error="handler_error")
         content = (f"带宽已设置: {bandwidth:g} Hz（自动）" if bandwidth == 0
                    else f"带宽已设置: {bandwidth:g} Hz")
@@ -908,8 +921,18 @@ def register_sdr_tools(agent):
                               content="解调模式设置失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
         mode = args["mode"]
         ok = b.set_demod(mode)
-        return ToolResult(success=bool(ok),
-                          content=f"解调模式已设置: {mode.upper()}" if ok else f"不支持的解调模式: {mode}")
+        if ok:
+            return ToolResult(success=True, content=f"解调模式已设置: {mode.upper()}")
+        # 后端对非法模式直接返回 False、不写 status.error；此时「不支持」是已知事实，
+        # 但仍要把合法清单给出，别让用户猜。后端若写了原因（例如接收链重建失败）就照它说。
+        detail = str(getattr(getattr(b, "status", None), "error", "") or "").strip()
+        if detail:
+            return ToolResult(
+                success=False, content=f"解调模式设置失败：{detail}")
+        return ToolResult(
+            success=False,
+            content=(f"不支持的解调模式: {mode}"
+                     "（可用: FM/AM/SSB/LSB/USB/CW/NFM/WFM/RAW/DIG）"))
 
     agent.tool_registry.register(
         name="sdr_set_demod",
