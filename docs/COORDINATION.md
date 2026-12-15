@@ -4603,6 +4603,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_device_gateway.py` | 证据线/248c3a42（port_error 透传用例） | 2026-12-16 00:41 | 本笔 |
 | `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（第197轮：gnss_status_line 未连接时追加 port_error（先结论后原因），_reconnect_segment 展示 last_error 并截断到 80 字符） | 2026-12-16 00:47 | 本笔 |
 | `tests/test_link_status_text.py` | 证据线/248c3a42（第197轮：5 条用例钉住未连接时带 port_error、已连接不贴旧错、last_error 单独可报且长原因截断） | 2026-12-16 00:47 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（第198轮：手机摘要用 port_error 细分「口开着没数据」，紧凑行只给短句、明细带原因原文） | 2026-12-16 00:55 | 本笔 |
+| `mobile/lib/l10n/{app_zh,app_en,app_ja}.arb` | 证据线/248c3a42（第198轮：新增 settingsGatewayGnssPortOpenNoData 三语条目，配合手机摘要细分） | 2026-12-16 00:55 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（第198轮：新增 1 条用例，钉住口开着没数据与真没连分开说、已连接不贴旧原因） | 2026-12-16 00:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

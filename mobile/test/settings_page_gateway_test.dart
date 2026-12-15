@@ -594,6 +594,50 @@ void main() {
     expect(summarize(null), isNot(contains('天线')));
   });
 
+  test('GNSS 未连接时把「口开着没数据」与「真的没连」分开说', () {
+    String summarize({
+      Object? connected = false,
+      Object? portError,
+      bool compact = false,
+    }) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': ?connected,
+          'fix': false,
+          'port': 'COM6',
+          'port_error': ?portError,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+      compact: compact,
+    );
+
+    const String reason = '串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线';
+    // 口开着没数据：摘要给短句，明细带完整原因（与桌面面板/桌面一句话版同一细分）。
+    expect(summarize(portError: reason), contains('串口开着但没数据'));
+    expect(summarize(portError: reason), contains('5 s 内没有收到任何数据'));
+    // 紧凑行只给结论，不把整段原因塞进状态条。
+    expect(
+      summarize(portError: reason, compact: true),
+      contains('串口开着但没数据'),
+    );
+    expect(
+      summarize(portError: reason, compact: true),
+      isNot(contains('检查波特率')),
+    );
+    // 没有原因（真没连）时不加这句，否则会把「没插」说成「口开着」。
+    expect(summarize(), isNot(contains('串口开着但没数据')));
+    expect(summarize(portError: '   '), isNot(contains('串口开着但没数据')));
+    // 已连接时旧原因不占位：自愈之后不该继续吓人。
+    expect(
+      summarize(connected: true, portError: reason),
+      isNot(contains('串口开着但没数据')),
+    );
+  });
+
   test('GNSS 时基照实写：GNSS 授时 / NTP / 本机时钟 / 未知', () {
     String summarize(Object? timeSource) => formatDeviceGatewayStatusSummary(
       <String, dynamic>{

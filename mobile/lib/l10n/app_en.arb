@@ -219,6 +219,7 @@
   "settingsGatewayGnssFix": "Online · fix valid",
   "settingsGatewayGnssWaitingFix": "Online · waiting for fix",
   "settingsGatewayGnssFixUnknown": "Online · fix —",
+  "settingsGatewayGnssPortOpenNoData": "Port open, no data",
   "settingsGatewaySdrDevice": "Device {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {

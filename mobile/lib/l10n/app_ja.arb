@@ -219,6 +219,7 @@
   "settingsGatewayGnssFix": "オンライン・fix 有効",
   "settingsGatewayGnssWaitingFix": "オンライン・fix 待機中",
   "settingsGatewayGnssFixUnknown": "オンライン・fix —",
+  "settingsGatewayGnssPortOpenNoData": "ポートは開いているがデータなし",
   "settingsGatewaySdrDevice": "デバイス {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {

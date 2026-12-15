@@ -285,6 +285,7 @@
   "settingsGatewayGnssFix": "在线·fix 有效",
   "settingsGatewayGnssWaitingFix": "在线·等待 fix",
   "settingsGatewayGnssFixUnknown": "在线·fix —",
+  "settingsGatewayGnssPortOpenNoData": "串口开着但没数据",
   "settingsGatewaySdrDevice": "设备 {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {

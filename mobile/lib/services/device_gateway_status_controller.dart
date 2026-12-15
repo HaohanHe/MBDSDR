@@ -499,6 +499,16 @@ String _gnssStatusText(
   } else {
     parts.add('—');
   }
+  // 「未连接」有两种真相：真的没连（插线/换口）与口开着却收不到数据（查波特率）。
+  // 权威端把后者放在 port_error；桌面状态面板与桌面一句话版都已据此细分，手机
+  // 不许再混成一句「离线」——否则用户会去拔一根其实插着的线。
+  final Object? portErrorRaw = raw['port_error'];
+  final String portError =
+      portErrorRaw is String ? portErrorRaw.trim() : '';
+  final bool portOpenNoData = portError.isNotEmpty && connected != true;
+  if (portOpenNoData) {
+    parts.add(l10n.settingsGatewayGnssPortOpenNoData);
+  }
   if (compact) return parts.join(' · ');
 
   parts.add(l10n.settingsGatewayGnssPort(_statusText(raw['port'])));
@@ -544,6 +554,8 @@ String _gnssStatusText(
   parts.add(l10n.settingsGatewayUpdated(_statusUtc(raw['last_update_utc'])));
   final String reason = _statusReason(raw);
   if (reason.isNotEmpty) parts.add(l10n.settingsGatewayReason(reason));
+  // 原因原文照登（不翻译也不截断）：它点名了端口与等待窗口，是唯一能照做的线索。
+  if (portOpenNoData) parts.add(portError);
   return parts.join(' · ');
 }
 
