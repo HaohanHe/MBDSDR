@@ -124,15 +124,31 @@ def test_panel_shows_quality_and_warns_for_non_satellite():
     from desktop.status_panel import StatusPanel
 
     QApplication.instance() or QApplication(sys.argv)
-    panel = StatusPanel()
+    quality = {}
+
+    def _provider():
+        return {"gnss": dict(quality)}
+
+    panel = StatusPanel(runtime_snapshot_provider=_provider)
     fix = {"source": "real", "latitude": 10.0, "longitude": 20.0,
            "altitude_m": 12.5, "satellites": 9, "hdop": 0.9}
+
+    quality["fix_quality"] = 5
+    panel.update_gnss({**fix, "fix_quality": 0})
+    assert "已定位" in panel.gps_fix.text()
+    assert "RTK 浮动" in panel.gps_fix.text()
+    # 主窗口拼的 fix_dict 里 fix_quality 恒为 0（占位），不得盖掉接收机原话
+    assert "质量码 0" not in panel.gps_fix.text()
+
+    quality["fix_quality"] = 8
+    panel.update_gnss({**fix, "fix_quality": 0})
+    assert "仿真数据（非真实定位）" in panel.gps_fix.text()
+
+    # 快照里没有质量键（老口径/无数据源）才退回调用方给的 fix_dict
+    quality.clear()
     panel.update_gnss({**fix, "fix_quality": 5})
     assert "已定位" in panel.gps_fix.text()
     assert "RTK 浮动" in panel.gps_fix.text()
-
-    panel.update_gnss({**fix, "fix_quality": 8})
-    assert "仿真数据（非真实定位）" in panel.gps_fix.text()
 
     panel.update_gnss(fix)
     assert "已定位" in panel.gps_fix.text()

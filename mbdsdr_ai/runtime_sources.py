@@ -258,6 +258,11 @@ def _as_mapping(obj: Any) -> Dict[str, Any]:
         "antenna": ("antenna",),
         "satellites": ("satellites", "sats", "numsats"),
         "hdop": ("hdop",),
+        # 运动学与时间：工具描述承诺了「速度/航向/UTC」，快照不投递就等于
+        # 承诺了却永远拿不到。0 节/0° 是有意义的读数，缺测仍要留 None。
+        "speed_kmh": ("speed_kmh", "speed"),
+        "course_deg": ("course_deg", "course"),
+        "utc_datetime": ("utc_datetime",),
         # NMEA GGA 第 6 字段：定位解类型（1=GPS / 4=RTK固定 / 5=RTK浮动 / 6=DR…）。
         # 只投递，不改判：0 与缺测都照实带出去，由展示层决定怎么说。
         "fix_quality": ("fix_quality", "quality"),
@@ -588,6 +593,13 @@ class RuntimeSources:
             "satellites": None,
             "hdop": None,
             "fix_quality": None,
+            # 速度/航向只随有效 fix 有意义（无定位时 RMC 的旧速度已在上游清空，
+            # 这里再按 fix 门一次，避免断开后快照里还挂着上次的读数）。
+            "speed_kmh": None,
+            "course_deg": None,
+            # 完整 GNSS UTC（ISO-8601 Z）：只来自 NMEA 的 hhmmss+ddmmyy，
+            # 绝不拿本机收报时刻冒充。
+            "utc_datetime": None,
             "reason": "",
             # 串口侧「为什么连不上/没数据」的原因（来自 reader.last_error）。
             # 断开不等于没插：口开着却没字节、重连失败都会落在这里。
@@ -631,6 +643,16 @@ class RuntimeSources:
         info["hdop"] = _gnss_hdop(data.get("hdop"))
         info["satellites"] = _gnss_satellites(data.get("satellites"))
         info["fix_quality"] = _gnss_fix_quality(data.get("fix_quality"))
+        # 速度/航向/UTC 只在有坐标时发布：无定位时的 RMC 旧值不构成「当前运动」。
+        if fix:
+            speed = _finite(data.get("speed_kmh"))
+            info["speed_kmh"] = (speed
+                                 if speed is not None and speed >= 0.0 else None)
+            course = _finite(data.get("course_deg"))
+            info["course_deg"] = (course if course is not None
+                                  and 0.0 <= course <= 360.0 else None)
+            dt = _fix_datetime(data)
+            info["utc_datetime"] = _iso_utc(dt.timestamp()) if dt else None
 
         if fix:
             info["reason"] = "GNSS 已连接且定位有效"
@@ -657,6 +679,9 @@ class RuntimeSources:
                            if valid else None),
             "hdop": _gnss_hdop(rec.get("hdop")) if valid else None,
             "fix_quality": _gnss_fix_quality(rec.get("fix_quality")),
+            "speed_kmh": rec.get("speed_kmh") if valid else None,
+            "course_deg": rec.get("course_deg") if valid else None,
+            "utc_datetime": rec.get("utc_datetime") if valid else None,
             "reason": "",
             # 这条入口只拿到投影后的 fix，没有串口对象 → 原因未知（null）。
             "port_error": None,
@@ -830,6 +855,15 @@ class RuntimeSources:
             "site_source": site["source"],
             "lat_deg": gnss_info["lat_deg"],
             "lon_deg": gnss_info["lon_deg"],
+            # 海拔随坐标同口径：无 fix 时不给（不拿断开前的旧高度冒充当前高程）。
+            "alt_m": gnss_info["alt_m"] if gnss_info["fix"] else None,
+            # 接收机原话：0 是「报了但无效」、None 是「没报」，两件事都照实发布。
+            "fix_quality": gnss_info.get("fix_quality"),
+            "speed_kmh": gnss_info.get("speed_kmh"),
+            "course_deg": gnss_info.get("course_deg"),
+            # GNSS UTC（NMEA 时间），与 ``last_update_utc``（本机收报时刻）不同源，
+            # 上游要区分「接收机说几点」与「我们几点收到」。
+            "utc_datetime": gnss_info.get("utc_datetime"),
             "antenna": gnss_info["antenna"],
             "satellites": gnss_info["satellites"],
             "hdop": gnss_info["hdop"],
@@ -1005,6 +1039,8 @@ class RuntimeSources:
         lon = _finite(data.get("longitude", data.get("lon")))
         alt = _finite(data.get("altitude_m", data.get("alt_m")))
         acc = _finite(data.get("accuracy_m"))
+        speed = _finite(data.get("speed_kmh", data.get("speed")))
+        course = _finite(data.get("course_deg", data.get("course")))
         utc = _fix_datetime(data)
         ts = _finite(data.get("timestamp"))
         sats = _gnss_satellites(data.get("satellites"))
@@ -1032,6 +1068,15 @@ class RuntimeSources:
                 "antenna": _normalize_antenna(data.get("antenna")),
                 "satellites": sats if valid else None,
                 "hdop": hdop if valid else None,
+                # 与 ``_read_gnss`` 同形：两条入口（监视器对象 / 天空图 record_fix）
+                # 投影出的快照字段必须一致，否则工具与面板看到两种事实。
+                "fix_quality": _gnss_fix_quality(data.get("fix_quality")),
+                "speed_kmh": (speed if valid and speed is not None
+                              and speed >= 0.0 else None),
+                "course_deg": (course if valid and course is not None
+                               and 0.0 <= course <= 360.0 else None),
+                "utc_datetime": (_iso_utc(utc.timestamp())
+                                 if valid and utc is not None else None),
             }
 
         engine = self._resolve_engine()

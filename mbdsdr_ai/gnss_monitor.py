@@ -395,6 +395,10 @@ class GNSSPosition:
     alt: _Opt[float] = None
     sats: _Opt[int] = None
     hdop: _Opt[float] = None
+    # NMEA GGA 第 6 字段（1=GPS / 4=RTK固定 / 5=RTK浮动 / 6=DR…）。
+    # 缺测给 None、接收机明确报 0 也给 0：两件事不能混。丢了它，上层只能
+    # 一律当「已定位」，普通 GPS 与 RTK 固定解看起来一模一样。
+    fix_quality: _Opt[int] = None
     speed: _Opt[float] = None       # km/h
     course: _Opt[float] = None       # 度
     utc_time: _Opt[str] = None
@@ -554,6 +558,7 @@ class RealGNSSMonitor:
             alt=fix.get("altitude_m"),
             sats=fix.get("satellites"),
             hdop=fix.get("hdop"),
+            fix_quality=fix.get("fix_quality"),
             speed=fix.get("speed_kmh"),
             course=fix.get("course_deg"),
             utc_time=fix.get("utc_time"),

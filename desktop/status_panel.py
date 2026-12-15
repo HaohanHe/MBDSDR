@@ -1435,7 +1435,13 @@ class StatusPanel(QWidget):
         # 定位年龄同理：串口停更时最后一个 fix 还挂着，不写年龄就等于说「刚定位」。
         antenna_alarm = _GNSS_ANTENNA_ALARMS.get(self._gnss_antenna_state())
         age_note = fix_age_note(self._gnss_fix_age_s())
-        quality = fix_dict.get("fix_quality")
+        quality_present, quality = self._gnss_fix_quality()
+        if not quality_present:
+            # 快照里没有质量位时才退回调用方给的 fix_dict（老口径）。注意顺序：
+            # 主窗口拼的 fix_dict 里 ``fix_quality`` 是恒为 0 的占位值
+            # （desktop/main_window.py 的 _poll_gnss），把它当接收机原话会让
+            # 「已定位」同时挂着「质量码 0（接收机报无有效定位）」。
+            quality = fix_dict.get("fix_quality")
         quality_note = fix_quality_note(quality)
         parts = ["已定位"]
         # 解算类型：普通 GPS 与 RTK 固定解的坐标可信度差一个量级；6/7/8 更是
@@ -1498,6 +1504,23 @@ class StatusPanel(QWidget):
         except Exception as exc:
             logger.debug("GNSS 天线状态读取失败，按 unknown 处理: %s", exc)
             return "unknown"
+
+    def _gnss_fix_quality(self):
+        """读面板绑定的运行时 GNSS 快照里的 ``fix_quality``。
+
+        返回 ``(键是否存在, 值)``：``fix_quality`` 为 None 是「接收机没报」，
+        为 0 是「报了且说无有效定位」——两者不能一律当成缺测，否则接收机
+        明确否认的定位会被界面说成「已定位」。键不存在（旧快照/无数据源）时
+        返回 ``(False, None)``，由调用方决定退回老口径。
+        """
+        try:
+            gnss = self._runtime_snapshot().get("gnss") or {}
+        except Exception as exc:  # noqa: BLE001 - 读快照失败不该影响每秒刷新
+            logger.debug("GNSS 定位质量读取失败，按未报处理: %s", exc)
+            return False, None
+        if "fix_quality" not in gnss:
+            return False, None
+        return True, gnss.get("fix_quality")
 
     def _gnss_fix_age_s(self):
         """读面板绑定的运行时 GNSS 快照里的 ``fix_age_s``（秒）；读不到给 None。

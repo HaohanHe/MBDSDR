@@ -1816,7 +1816,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_get_gps",
-        description="获取当前 GPS 定位信息。包括经纬度、海拔、速度、航向、卫星数、HDOP、定位质量、UTC 时间。需要设备带 GPS 模块（自研 ai-sdr Mini 带 ATGM336H 北斗/GPS 双模）。",
+        description="获取当前 GPS 定位信息。包括经纬度、海拔（GGA 的 MSL 口径，非椭球高）、速度、航向、卫星数、HDOP、定位质量、UTC 时间。需要设备带 GPS 模块（自研 ai-sdr Mini 带 ATGM336H 北斗/GPS 双模）。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: ToolResult(success=True, content=_get_gps(mgr)),
         category="sdr_location",
@@ -5895,6 +5895,17 @@ def _fix_age_note(data) -> str:
     return fix_age_note(data.get("fix_age_s"))
 
 
+def _reading(value):
+    """把快照里的数值读数归一成 float；布尔/非数/NaN/Inf 一律按缺测（None）。
+
+    缺测与「读数是 0」必须分开：0 节、0° 都是真实读数，不能和「没报」混成一句。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    return v if math.isfinite(v) else None
+
+
 def _get_gps(mgr):
     # 首选进程级运行时快照：桌面每秒把真实 GNSS fix 发布到
     # ``runtime_sources``，卫星数/HDOP/天线告警同源；没有快照时才退回注入的
@@ -5964,6 +5975,31 @@ def _get_gps(mgr):
         f"卫星 {sats if sats is not None else '?'} 颗",
         f"HDOP {hdop if hdop is not None else '?'}",
     ])
+    # 海拔/速度/航向/UTC：工具描述从第 1 版就承诺了这四项，回执却一直只给
+    # 经纬度+卫星数。这里补齐，缺测一律说缺测（不拿 0 顶替、不拿本机收报
+    # 时刻冒充 GNSS UTC）。
+    alt = _reading(data.get("alt_m"))
+    if alt is None:
+        parts.append("海拔 —（该帧未给 GGA 海拔）")
+    else:
+        # GGA 第 9 字段是相对大地水准面的海拔（MSL），不是椭球高；不做换算。
+        parts.append(f"海拔 {alt:.1f} m（GGA 海拔，MSL）")
+    speed = _reading(data.get("speed_kmh"))
+    course = _reading(data.get("course_deg"))
+    if speed is None and course is None:
+        parts.append("速度/航向 —（该帧 RMC 没有可用运动字段）")
+    else:
+        parts.append(f"速度 {speed:.1f} km/h" if speed is not None
+                     else "速度 —（该帧 RMC 未给速度）")
+        parts.append(f"航向 {course:.1f}°" if course is not None
+                     else "航向 —（该帧 RMC 未给航向）")
+    utc_text = str(data.get("utc_datetime") or "").strip()
+    if utc_text:
+        parts.append(f"UTC {utc_text}")
+    else:
+        # 只有 hhmmss 没有日期时无法锚定 UTC；``last_update_utc`` 是本机收报
+        # 时刻，不是接收机时间，不能拿来充数。
+        parts.append("UTC —（本帧未给完整日期时间）")
     # 定位质量：工具描述承诺过这一项，实现却一直没输出。普通 GPS 与 RTK 固定解
     # 的坐标可信度差一个量级；6/7/8（DR/人工/仿真）根本不是卫星解算。
     from .link_status_text import fix_quality_note
