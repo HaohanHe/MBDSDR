@@ -7,6 +7,9 @@ A. **同作用域重名定义**：模块顶层或类体里**无条件**出现两
    ——后者静默顶掉前者，前者成为永远调不到的死代码。
    有意同名必须豁免：`@property` + `@x.setter` 的访问器对。
 B. **同一 dict 字面量重复字符串键**——后值覆盖前值，前一条永远读不到。
+C. **类属性是可变字面量、又被实例方法就地改**——本以为是「每个实例一份」，
+   其实整类共用一份：前一个实例 append 进去的东西会出现在后一个实例里。
+   `__init__` 里 `self.X = []` 不算（那是每实例一份），只读查表也不算。
 
 2026-12-15 实测（B 的第一个真命中）：`scripts/tool_availability_audit.py` 的
 `_SPECIAL_ARGS` 把 `ft8_unpack_message` 写了两遍——`{"bits": []}` 与
@@ -36,6 +39,12 @@ _SCAN_ROOTS = ("mbdsdr_ai/", "desktop/", "web/", "core/", "scripts/", "tests/")
 
 #: 属性访问器：`@x.setter` / `@x.getter` / `@x.deleter` 与 getter 同名是有意的。
 _ACCESSOR_DECOS = frozenset({"setter", "getter", "deleter"})
+
+#: 就地修改可变对象的常用方法名（用于识别「改类属性」这一形态）。
+_MUTATORS = frozenset({
+    "append", "extend", "add", "update", "insert", "pop", "remove",
+    "discard", "clear", "setdefault", "popitem", "sort", "reverse",
+})
 
 _BRANCHY = (ast.If, ast.Try, ast.For, ast.While, ast.With, ast.AsyncWith) + (
     (ast.Match,) if hasattr(ast, "Match") else ())
@@ -117,6 +126,71 @@ def _dup_dict_keys(tree: ast.Module) -> list[tuple[str, int, int]]:
     return out
 
 
+def _mutable_literal(node) -> bool:
+    if isinstance(node, (ast.List, ast.Dict, ast.Set, ast.ListComp)):
+        return True
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in {"list", "dict", "set"})
+
+
+def _shared_state_mutations(cls: ast.ClassDef) -> list[tuple[str, int, str, int]]:
+    """类体里的可变字面量被 `self.X.改()` / `self.X[...] = ` 就地改。
+
+    返回 [(属性名, 声明行, 方法名, 使用行)]。只读用法（当常量表查表）不算。
+    `__init__` 里 `self.X = []` 属于每实例一份，也不是这一类——它压根不在
+    类体里的可变字面量清单里。
+    """
+    attrs: dict[str, int] = {}
+    for stmt in cls.body:
+        if isinstance(stmt, ast.Assign) and _mutable_literal(stmt.value):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    attrs[target.id] = stmt.lineno
+        elif (isinstance(stmt, ast.AnnAssign) and stmt.value is not None
+              and isinstance(stmt.target, ast.Name)
+              and _mutable_literal(stmt.value)):
+            attrs[stmt.target.id] = stmt.lineno
+    if not attrs:
+        return []
+    out: list[tuple[str, int, str, int]] = []
+    for fn in ast.walk(cls):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for node in ast.walk(fn):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in _MUTATORS
+                    and isinstance(node.func.value, ast.Attribute)
+                    and isinstance(node.func.value.value, ast.Name)
+                    and node.func.value.value.id == "self"
+                    and node.func.value.attr in attrs):
+                name = node.func.value.attr
+                out.append((name, attrs[name], fn.name, node.lineno))
+            elif (isinstance(node, ast.Assign) and len(node.targets) == 1
+                  and isinstance(node.targets[0], ast.Subscript)
+                  and isinstance(node.targets[0].value, ast.Attribute)
+                  and isinstance(node.targets[0].value.value, ast.Name)
+                  and node.targets[0].value.value.id == "self"
+                  and node.targets[0].value.attr in attrs):
+                name = node.targets[0].value.attr
+                out.append((name, attrs[name], fn.name, node.lineno))
+    return out
+
+
+def test_no_class_level_mutable_state_mutated_per_instance():
+    """类属性是可变字面量、又被实例方法就地改：全类共用，不是每实例一份。"""
+    hits: list[str] = []
+    for rel, tree in _parse_all().items():
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for name, decl, fn, use in _shared_state_mutations(node):
+                hits.append(f"{rel}:{use} {node.name}.{name} 声明于 :{decl}"
+                            f"，被 {fn}() 就地改")
+    assert not hits, ("类属性可变且被实例改写（跨实例共享状态）:\n"
+                      + "\n".join(hits[:20]))
+
+
 def test_no_duplicate_top_level_or_class_definitions():
     hits: list[str] = []
     for rel, tree in _parse_all().items():
@@ -192,3 +266,40 @@ def test_guard_flags_duplicate_def_and_key():
     assert [h[0] for h in _dup_definitions(tree.body)] == ["probe"]
     tree = ast.parse(_SRC_DUP_KEY)
     assert [h[0] for h in _dup_dict_keys(tree)] == ["a"]
+
+
+_SRC_SHARED_STATE = """
+class Worker:
+    joins = []
+
+    def join(self, timeout=None):
+        self.joins.append(timeout)
+
+    def counters(self):
+        self.joins[0] = 1
+"""
+
+_SRC_PER_INSTANCE_STATE = """
+class Worker:
+    LIMITS = {"max": 3}
+
+    def __init__(self, n):
+        self.limits = {}
+        self.n = n
+
+    def note(self, key):
+        self.limits[key] = self.n
+
+    def ceiling(self):
+        return self.LIMITS["max"]
+"""
+
+
+def test_guard_flags_shared_class_state_but_not_per_instance():
+    """类属性可变 + 实例方法就地改 → 红；`__init__` 建实例属性、只读查表 → 不红。"""
+    tree = ast.parse(_SRC_SHARED_STATE)
+    hits = _shared_state_mutations(tree.body[0])
+    assert [h[0] for h in hits] == ["joins", "joins"], hits
+    assert {h[2] for h in hits} == {"join", "counters"}
+    tree = ast.parse(_SRC_PER_INSTANCE_STATE)
+    assert _shared_state_mutations(tree.body[0]) == []

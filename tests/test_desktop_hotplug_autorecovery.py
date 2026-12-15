@@ -402,7 +402,11 @@ def test_gnss_shutdown_worker_join_is_bounded(window):
 
     class PendingWorker:
         alive = True
-        joins = []
+
+        def __init__(self):
+            # joins 必须是每实例一份：写在类体里会被所有实例共用，
+            # 前一个用例 append 的 timeout 会漏进后一个用例。
+            self.joins = []
 
         def is_alive(self):
             return self.alive
