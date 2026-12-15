@@ -44,6 +44,7 @@ from . import doppler_link
 from .sdr_backend import SDRBackendManager
 from .sdr_status import (SDRStatus, format_sample_rate,
                          DEFAULT_SAMPLE_RATE_HZ)
+from .squelch import margin_threshold_db
 from .spectrum_processor import SpectrumProcessor
 from .dsp import front_end, demodulate, DCBlocker, IQCalibrator, compute_snr, estimate_bandwidth, wfm_broadcast_demod, rds_decode_from_wfm, audio_to_playback
 from .audio_out import AudioPlayer
@@ -3745,6 +3746,36 @@ def _data_quality_line(status: SDRStatus) -> str:
     return "数据: " + "；".join(parts)
 
 
+def _squelch_text(status: SDRStatus) -> str:
+    """静噪读数：按「谁在生效」分支，只有绝对门才允许标 dBFS。
+
+    ``SDRStatus.squelch_db`` 的语义是**余量刻度**（-100≈0 dB、-50≈6 dB、
+    -20≈16 dB），不是绝对 dBFS。旧状态行写 ``静噪: -50.0 dB`` 等于把两套语义
+    混成一个数字，模型会当成 -50 dBFS 去解释；只有 ``squelch_threshold_dbfs``
+    （真正下发给解调链的绝对门）才配得上 dBFS 这个单位。分支与
+    ``desktop/status_panel.py:_fmt_squelch`` 同口径，这里只是不复用桌面模块。
+    """
+    by = str(getattr(status, "squelch_applied_by", "") or "none").strip()
+    if by == "cpp-auto":
+        return "自动（底噪 +8 dB，C++ 内核）"
+    if by == "cpp-manual":
+        thr = getattr(status, "squelch_threshold_dbfs", None)
+        if isinstance(thr, (int, float)) and not isinstance(thr, bool):
+            if math.isfinite(float(thr)):
+                return f"{float(thr):.0f} dBFS（C++ 手动门）"
+        return "C++ 手动门（门限未回读）"
+    if by != "desktop-margin":
+        # 来源是 none/未知：默认值 -150 只是「完全开门」的余量刻度，不是读数。
+        return "未设置（余量刻度默认 -150 = 完全开门，不是 dBFS）"
+    try:
+        value = float(status.squelch_db)
+    except (TypeError, ValueError):
+        return "未设置（余量刻度，不是 dBFS）"
+    if not math.isfinite(value):
+        return "未设置（余量刻度，不是 dBFS）"
+    return f"{value:.0f}（{margin_threshold_db(value):.0f} dB 余量，桌面生效）"
+
+
 def _active_device_label(mgr) -> str:
     """当前活跃设备的「名字（device_id）」；取不到就空串（不猜、不编）。
 
@@ -3806,7 +3837,7 @@ def _format_status(status: Optional[SDRStatus], reason: str = "",
         f"带宽: {status.bandwidth_hz if status.bandwidth_hz > 0 else '自动'} Hz",
         f"RSSI: {_fmt_readout(status.rssi_db, 1, status.rssi_unit)}"
         f", SNR: {_fmt_readout(status.snr_db, 1, 'dB')}",
-        f"静噪: {status.squelch_db} dB, 音量: {status.volume:.0%}",
+        f"静噪: {_squelch_text(status)}；音量: {status.volume:.0%}",
         f"录制: {'是' if status.recording else '否'}" + (f" ({status.recording_path})" if status.recording else ""),
         f"运行时间: {status.uptime_seconds:.0f} 秒",
         f"已读样本: {status.samples_read:,}",
