@@ -157,7 +157,32 @@ def test_auto_detect_opened_but_no_nmea_exit_3(capsys):
     out = capsys.readouterr().out
     assert "已打开 COM4 @ 9600 8N1（自动探测命中）" in out
     assert "未收到任何合法 NMEA" in out
+    assert "未试" not in out, "只有一个候选时不该提「未试」"
     assert reader.stopped is True
+
+
+def test_auto_detect_no_nmea_names_untried_candidates(capsys):
+    """命中第一个能打开的口却没有 NMEA 时，回执必须点名**没试过**的候选。
+
+    实机现场（2026-12-15）：COM6 是蓝牙串口，能打开但永远没有 NMEA；真模块
+    若插在后面的口上，只给「检查波特率/接线」的建议会把用户引去查错的口。
+    判定口径不变（仍停在 no_nmea、不偷偷去试后面的口），只是把话说全。
+    """
+    m = _load()
+    reader = FakeReader(_fix())
+    rc = m.main(
+        ["--timeout", TIMEOUT, "--json"],
+        make_reader=lambda: reader,
+        list_ports=lambda: [{"device": "COM6"}, {"device": "COM10"}],
+    )
+    assert rc == m.EXIT_NO_NMEA == 3
+    payload = json.loads(capsys.readouterr().out)
+    detail = payload["stages"][-1]["detail"]
+    assert "COM10" in detail and "未试" in detail
+    assert "--port" in detail
+    # 没有偷偷去开第二个候选：这与 `test_auto_detect_uses_first_openable_candidate`
+    # 的「只试到能打开为止」是同一口径。
+    assert reader.started == [("COM6", 9600)]
 
 
 def test_auto_detect_uses_first_openable_candidate(capsys):

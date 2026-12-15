@@ -219,6 +219,7 @@ def run_diagnostics(
     started = time.monotonic()
     port = port_arg
     detected_note = ""
+    untried: List[str] = []
     reader = None
     if not port:
         try:
@@ -266,6 +267,11 @@ def run_diagnostics(
                       "请关闭占用该端口的程序后重试")
             stages.append(_stage("open", started, False, detail))
             return finish("open_failed", EXIT_OPEN_FAILED)
+        # 自动探测只认「第一个能打开」的口（这是有意口径，见测试），剩下的候选
+        # 从未被读过。判定不变，但必须写进回执：否则用户会拿着「检查波特率/
+        # 接线」的建议去查一个本来就不是 GNSS 的口（实机现场：蓝牙串口 COM6
+        # 能打开却永远没有 NMEA，真模块在别的口上）。
+        untried = names[names.index(port) + 1:] if port in names else []
 
     if reader is None:
         reader = make_reader()
@@ -302,10 +308,13 @@ def run_diagnostics(
             timeout)
         if not got_nmea:
             result.fix = _fix_view(fix)
-            stages.append(_stage(
-                "nmea", started, False,
-                f"在 {timeout:.1f} s 内未收到任何合法 NMEA 语句"
-                f"（检查波特率是否为 {baud}、TX/RX 是否接反、模块是否上电）"))
+            detail = (f"在 {timeout:.1f} s 内未收到任何合法 NMEA 语句"
+                      f"（检查波特率是否为 {baud}、TX/RX 是否接反、模块是否上电）")
+            if untried:
+                detail += (f"；另有 {len(untried)} 个候选未试"
+                           f"（{'、'.join(untried)}）——若模块在别的口上，"
+                           "用 --port 指定后重跑，别拿这条建议去查非 GNSS 的口")
+            stages.append(_stage("nmea", started, False, detail))
             return finish("no_nmea", EXIT_NO_NMEA)
         result.fix = _fix_view(fix)
         stages.append(_stage(
