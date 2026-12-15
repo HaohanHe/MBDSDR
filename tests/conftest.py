@@ -32,6 +32,7 @@ import hashlib
 import importlib.util
 import inspect
 import json
+import logging
 import os
 import shlex
 import shutil
@@ -45,6 +46,8 @@ import types
 from contextlib import contextmanager
 
 import pytest
+
+_log = logging.getLogger(__name__)
 
 # 让会话级守卫能直接定位 desktop/settings.py（各测试文件各自加 path 前先垫一层）。
 _ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -527,7 +530,8 @@ def _class_builds_gui(obj):
         return True
     try:
         from PySide6.QtWidgets import QWidget
-    except Exception:  # noqa: BLE001 - 裁剪环境没装 PySide6
+    except Exception as exc:  # noqa: BLE001 - 裁剪环境没装 PySide6
+        _log.debug("PySide6 缺失，GUI 类判定一律按否: %s", exc)
         return False
     try:
         return issubclass(obj, QWidget)
@@ -594,7 +598,8 @@ def _module_gui_evidence(mod):
     for name in names:
         try:
             obj = getattr(mod, name)
-        except Exception:  # noqa: BLE001 - 模块自定义 __getattr__ 的边角
+        except Exception as exc:  # noqa: BLE001 - 模块自定义 __getattr__ 的边角
+            _log.debug("模块 %s 的 %s 取不到，跳过该名字: %s", modname, name, exc)
             continue
         if _class_builds_gui(obj):
             return "引用 GUI 类 %s（%s）" % (name, modname)
@@ -1762,7 +1767,8 @@ def _qsettings_guard():
     try:
         import qsettings_guard
         return qsettings_guard
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("QSettings 隔离守卫不可用，跳过隔离: %s", exc)
         return None
 
 
@@ -1808,7 +1814,8 @@ def _install_qsettings_isolation():
             try:
                 mod.QSettings = IsolatedQSettings
                 patched[name] = mod
-            except Exception:  # noqa: BLE001 - 个别模块禁止赋值，跳过即可
+            except Exception as exc:  # noqa: BLE001 - 个别模块禁止赋值，跳过即可
+                _log.debug("模块 %s 禁止赋值 QSettings，跳过: %s", name, exc)
                 continue
     qtcore.QSettings = IsolatedQSettings
     _QS_ISOLATION["patched"] = patched
@@ -1825,7 +1832,8 @@ def _restore_qsettings_isolation():
         try:
             if getattr(mod, "__dict__", {}).get("QSettings") is not real:
                 mod.QSettings = real
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("恢复模块 %s 的 QSettings 失败，跳过: %s", name, exc)
             continue
     real.setDefaultFormat(_QS_ISOLATION["format"])
     for scope in (real.UserScope, real.SystemScope):
@@ -1938,7 +1946,8 @@ def _live_qapp():
             return None
         app.font()                       # 触碰一次：C++ 侧已删会抛 RuntimeError
         return app
-    except Exception:  # noqa: BLE001 - 裁剪环境没装 PySide6 时一律跳过
+    except Exception as exc:  # noqa: BLE001 - 裁剪环境没装 PySide6 时一律跳过
+        _log.debug("QApplication 取不到（裁剪环境或已删），跳过: %s", exc)
         return None
 
 
@@ -2121,8 +2130,8 @@ def _restore_time_engine():
         eng = get_time_engine()
         eng.set_time_now()
         eng.set_rate(1.0)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("复位时间引擎失败，下个用例可能带着旧倍率: %s", exc)
 
 
 @pytest.fixture(autouse=True)
@@ -2140,7 +2149,8 @@ def _restore_font_scale_globals():
     """
     try:
         import themes
-    except Exception:  # noqa: BLE001 - 裁剪环境没有 themes 时跳过
+    except Exception as exc:  # noqa: BLE001 - 裁剪环境没有 themes 时跳过
+        _log.debug("themes 不可用，跳过字号全局复位: %s", exc)
         yield
         return
 
@@ -2181,7 +2191,8 @@ def _recycle_top_level_widgets():
     try:
         from PySide6.QtCore import QEvent, QTimer
         from PySide6.QtWidgets import QApplication
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("Qt 不可用，跳过顶层控件回收: %s", exc)
         return
     app = QApplication.instance()
     if app is None:
