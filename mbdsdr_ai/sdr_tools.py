@@ -3698,6 +3698,32 @@ def _retune_line(status: SDRStatus) -> str:
     return f"切换: {kind}失败" + (f"（{err}）" if err else "")
 
 
+def _data_quality_line(status: SDRStatus) -> str:
+    """数据质量一行：丢样/欠读/缓冲水位；全为零或未知时不占位。
+
+    这几项是「连着、也有读数，但数据在掉」的唯一证据：半速源、环形缓冲覆盖、
+    读侧跟不上都只在这里留下痕迹，模型看不到就会把频谱当可靠读数解释。
+    """
+    parts = []
+    dropped = int(getattr(status, "dropped_samples", 0) or 0)
+    if dropped > 0:
+        parts.append(f"丢弃 {dropped:,} 样点")
+    underruns = int(getattr(status, "underruns", 0) or 0)
+    if underruns > 0:
+        parts.append(f"欠读 {underruns} 次")
+    level = str(getattr(status, "buffer_level", "") or "").strip()
+    if level:
+        text = f"缓冲 {level}"
+        fill = int(getattr(status, "buffer_fill", 0) or 0)
+        cap = int(getattr(status, "buffer_capacity", 0) or 0)
+        if fill > 0 and cap > 0:
+            text += f"（未读 {fill:,}/{cap:,}）"
+        parts.append(text)
+    if not parts:
+        return ""
+    return "数据: " + "；".join(parts)
+
+
 def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
     if not status:
         reason = str(reason or "").strip()
@@ -3721,6 +3747,9 @@ def _format_status(status: Optional[SDRStatus], reason: str = "") -> str:
     retune_line = _retune_line(status)
     if retune_line:
         lines.append(retune_line)
+    quality_line = _data_quality_line(status)
+    if quality_line:
+        lines.append(quality_line)
     lines.extend([
         f"频率: {status.frequency_hz/1e6:.3f} MHz{_frequency_source_note(status)}",
         f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}",

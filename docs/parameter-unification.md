@@ -696,8 +696,8 @@ S_state 62、D_merge 0；R_region 用宽通道关闭实验拆为同格 303 / 仅
   - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:49` — `平均功率（相对读数 dB，非 dBm）`
   - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:50` — `噪声基底（相对读数 dB，非 dBm）`
   - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:53` — `峰值功率（相对读数 dB，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7008` — `平均功率: {result.power_dbm:.1f} dB（相对读数，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7093` — `峰值RSSI: {result['peak_rssi_dbm']}（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7037` — `平均功率: {result.power_dbm:.1f} dB（相对读数，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7122` — `峰值RSSI: {result['peak_rssi_dbm']}（相对读数 dB，非 dBm）`
 
 ### E.2 C++ RSSI 注释与头文件初值对齐
 
