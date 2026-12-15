@@ -4613,6 +4613,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/{app_zh,app_en,app_ja}.arb` | 证据线/248c3a42（第201轮：新增 settingsGatewaySdrReconnectStopped 与 settingsGatewaySdrLastError 三语条目） | 2026-12-16 01:14 | 本笔 |
 | `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（第201轮：新增 SDR 重连用例并同步三条含 last_error 的摘要期望） | 2026-12-16 01:14 | 本笔 |
 | `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（第202轮：新增用例钉住对话框两条链路线转述 port_error 与 reconnect.last_error（先结论后原因）） | 2026-12-16 01:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（第204轮：两条用例补 hardwareSummary（HUD 硬件行）入口断言，原因两处入口都要有） | 2026-12-16 01:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

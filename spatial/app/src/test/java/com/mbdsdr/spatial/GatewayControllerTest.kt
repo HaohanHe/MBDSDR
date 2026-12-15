@@ -3420,6 +3420,13 @@ class GatewayControllerTest {
                       "port_error":"旧的串口错误"}}""").asJsonObject
         assertFalse(GatewayFormat.statusSummary(healed),
             GatewayFormat.statusSummary(healed).contains("旧的串口错误"))
+
+        // HUD 那条「硬件行」走 hardwareSummary（LinkLine 直接转述它），
+        // 不是 statusSummary：同一个原因必须也出现在这条入口上。
+        val hud = GatewayFormat.hardwareSummary(opened)
+        assertTrue(hud, hud.contains("串口开着但没数据"))
+        assertTrue(hud, hud.contains("5 s 内没有收到任何数据"))
+        assertFalse(hud, hud.contains("站址"))  // 硬件行不携带站址坐标口径
     }
 
     @Test
@@ -3455,6 +3462,17 @@ class GatewayControllerTest {
         )
         assertTrue(onlyError, onlyError.contains("等待重连"))
         assertTrue(onlyError, onlyError.contains("TimeoutError"))
+
+        // HUD 硬件行同一口径：重连原因不能只在「完整状态行」里有。
+        val hud = GatewayFormat.hardwareSummary(
+            JsonParser.parseString(
+                """{"sdr":{"connected":false,
+                          "reconnect":{"enabled":true,"attempts":3,
+                                      "last_error":"OSError: 设备被占用"}}}""")
+                .asJsonObject,
+        )
+        assertTrue(hud, hud.contains("自动重连第 3 次"))
+        assertTrue(hud, hud.contains("最近错误：OSError"))
     }
 
     @Test
