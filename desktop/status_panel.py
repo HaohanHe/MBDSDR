@@ -103,7 +103,10 @@ _SRC_SETPOINT = "设定值"
 _SRC_SMETER = "按 dBFS 校准参考"
 _SRC_AUTO = "自动"
 _SRC_USER = "用户配置"
-_SRC_GNSS_ELLIPSOID = "GNSS 椭球高"
+#: GNSS 高度口径：GGA 第 9 字段是**海拔（相对大地水准面/MSL）**，不是椭球高。
+#: 旧标签写成「GNSS 椭球高」是基准面写错（本仓 limitations-register 已登记
+#: 「GNSS 海拔是 MSL、未做椭球高/正高换算」）；这里如实标 MSL，不做换算。
+_SRC_GNSS_MSL = "GGA 海拔，MSL"
 _SRC_RECEIVER = "接收机报告"
 _SRC_IMU_RAW = "未校准原始读数"
 
@@ -1395,7 +1398,7 @@ class StatusPanel(QWidget):
             self.gps_lon.setText(f"{lon:.6f}" if lon is not None else "—")
             self.gps_alt.setText(_provenance(
                 f"{alt:.1f} m" if alt is not None else _EMPTY,
-                _SRC_GNSS_ELLIPSOID))
+                _SRC_GNSS_MSL))
             self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
             self.gps_error.setText(format_gst_error(gps.get("gst")))
             self.gps_signals.setText("—")
@@ -1454,7 +1457,7 @@ class StatusPanel(QWidget):
         self.gps_lat.setText(f"{lat:.6f}" if lat is not None else "—")
         self.gps_lon.setText(f"{lon:.6f}" if lon is not None else "—")
         self.gps_alt.setText(_provenance(
-            f"{alt:.1f} m" if alt is not None else _EMPTY, _SRC_GNSS_ELLIPSOID))
+            f"{alt:.1f} m" if alt is not None else _EMPTY, _SRC_GNSS_MSL))
         self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
         self.gps_error.setText(format_gst_error(fix_dict.get("gst")))
         # 可选：最强 5 颗卫星 SNR（无 satellite_signals 字段时显示 '--'，不报错）

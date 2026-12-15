@@ -5,7 +5,7 @@ spec P2 要求「任何界面数值都要带来源与不确定度」。状态面
 ``status_panel._provenance()`` 追加中文后缀，本文件钉两件事：
 
 1. 12 条口径（本机时钟/实测/设备报告/后端报告/设定值/S表校准参考/自动/
-   用户配置/GNSS 椭球高/接收机报告/未校准原始读数）逐条落到文本；
+   用户配置/GGA 海拔 MSL/接收机报告/未校准原始读数）逐条落到文本；
 2. 空态不许被包装成读数：``—`` 仍是 ``—``，带宽的「自动」不会变成
    「自动（自动）」——加来源不许把「没数据」伪装成「有数据」。
 
@@ -51,8 +51,8 @@ _READINGS = [
     ("sample-rate", sp._SRC_DEVICE, "2.400 MS/s", "2.400 MS/s（设备报告）"),
     ("bandwidth", sp._SRC_AUTO, "2.4 kHz", "2.4 kHz（自动）"),
     ("ppm", sp._SRC_USER, "+7 ppm", "+7 ppm（用户配置）"),
-    ("gps-alt", sp._SRC_GNSS_ELLIPSOID, "12.5 m",
-     "12.5 m（GNSS 椭球高）"),
+    ("gps-alt", sp._SRC_GNSS_MSL, "12.5 m",
+     "12.5 m（GGA 海拔，MSL）"),
     ("gps-sats", sp._SRC_RECEIVER, "9", "9（接收机报告）"),
     ("sat-snr", sp._SRC_RECEIVER, "#12 41dB", "#12 41dB（接收机报告）"),
     ("imu", sp._SRC_IMU_RAW, "9.81", "9.81（未校准原始读数）"),
@@ -133,7 +133,7 @@ def test_mcp_status_path_marks_device_report_and_setpoint():
 
 
 @pytest.mark.usefixtures("qapp")
-def test_gnss_alt_is_ellipsoid_height_and_counts_are_receiver_reported():
+def test_gnss_alt_is_msl_height_and_counts_are_receiver_reported():
     panel = sp.StatusPanel()
     try:
         panel.update_gnss({
@@ -148,7 +148,7 @@ def test_gnss_alt_is_ellipsoid_height_and_counts_are_receiver_reported():
                 {"id": 3, "snr_db": 35.0},
             ],
         })
-        assert panel.gps_alt.text() == "12.5 m（GNSS 椭球高）"
+        assert panel.gps_alt.text() == "12.5 m（GGA 海拔，MSL）"
         assert panel.gps_sats.text() == "9（接收机报告）"
         assert panel.gps_signals.text() == (
             "#12 41dB  #3 35dB（接收机报告）")
