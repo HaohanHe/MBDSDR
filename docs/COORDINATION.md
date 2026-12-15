@@ -4608,6 +4608,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（第198轮：新增 1 条用例，钉住口开着没数据与真没连分开说、已连接不贴旧原因） | 2026-12-16 00:55 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（第199轮：头显状态摘要读 gnss.port_error 细分「口开着没数据」，SDR 重连带 reconnect.last_error 并截断） | 2026-12-16 01:02 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（第199轮：两条用例钉住 port_error 与 reconnect.last_error 的头显口径（含截断与先后顺序）） | 2026-12-16 01:02 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（第200轮：补 sdr.reconnect.last_error 语义与 port_error 四处客户端实现口径） | 2026-12-16 01:06 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

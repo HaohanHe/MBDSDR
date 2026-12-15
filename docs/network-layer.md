@@ -503,7 +503,15 @@ desktop/` 无命中），所以真实策略是**断了就放弃**：自动重试
   （如「串口 COM6 已打开，但 5 s 内没有收到任何数据…」或「重连 COM6@9600 失败：…」），
   来自 `SerialGNSSReader.last_error`；没有原因时**不写**该字段（不拿空串冒充）。
   客户端据此把「未连接」细分成「口开着但没数据」与「真的没连」——两者用户要做的
-  事不同（查波特率/换口 vs 插线）。
+  事不同（查波特率/换口 vs 插线）。当前四处已按此实现：桌面状态面板（标题 +
+  tooltip）、桌面一句话版（配对对话框两行）、手机设置页摘要、头显状态摘要；
+  已连接时都不贴旧原因（自愈后不该继续吓人）。
+- `sdr.reconnect.last_error`：重连失败的真实原因（握手/权限/打开超时等原文），
+  只在 `reconnect.enabled=true` 时有意义；客户端必须在「第 N 次 / N s 后重试」
+  之外把它写出来（长原因截断保留开头），且**只有原因、没有次数与等待时也要报**
+  （head 退成「等待重连」），不许因为「没有第几次」整段吞掉。桌面一句话版
+  （`mbdsdr_ai/link_status_text.py`，配对对话框那两行）、手机设置页摘要、
+  头显状态摘要三处同口径。
 
 真实硬件探针 `D:/mbdsdr/output/realtime_gateway_status_1126.json` 验证：启动后 SDR/GNSS 在线且 GNSS 有 fix；模拟 SDR 掉线后排定重连并恢复；恢复前后 `/status` 均 HTTP 200、`missing=[]`，GNSS 状态不含坐标。Android 15 模拟器装机 `D:/mbdsdr/output/mobile_realtime_status_acceptance_1126.json` 进一步验证：配对后自动刷新，暂停网关监听后旧摘要标“未联网·上次结果”，恢复后自动清除 stale 且无需重新配对。探针与截图未记录 token 或真实坐标。
 
