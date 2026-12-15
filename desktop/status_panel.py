@@ -554,7 +554,10 @@ class StatusPanel(QWidget):
         self.rx_srate.setObjectName("statusValue")
         rx_layout.addWidget(self.rx_srate, 0, 3)
 
-        rx_layout.addWidget(QLabel("解调带宽:"), 1, 0)
+        # 这里是**设备射频带宽**（`SDRStatus.bandwidth_hz`，set_bandwidth 下发，
+        # 0=自动），不是解调/VFO 带宽。旧标签写「解调带宽」会把两个数字混成一个，
+        # 与控制面板「解调带宽（中频滤波宽度）…与模块面板的『硬件带宽』不同」相悖。
+        rx_layout.addWidget(QLabel("硬件带宽:"), 1, 0)
         self.rx_bw = QLabel("—")
         self.rx_bw.setObjectName("statusValue")
         rx_layout.addWidget(self.rx_bw, 1, 1)
