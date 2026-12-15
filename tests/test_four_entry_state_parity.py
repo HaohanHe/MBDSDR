@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import urllib.request
 
@@ -15,6 +16,8 @@ import pytest
 from mbdsdr_ai.core import SDRController
 from mbdsdr_ai.core.cli import run
 from mbdsdr_ai.web.server import WebServer
+
+_log = logging.getLogger(__name__)
 
 _FREQ = 123_456_789.0
 _SAMPLE_RATE = 1_024_000.0
@@ -43,8 +46,8 @@ def ctrl(tmp_path):
     yield c
     try:
         c.shutdown()
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.debug("夹具收尾关闭控制器失败（不影响四端状态对拍）: %s", exc)
 
 
 def test_cli_and_web_report_same_state(ctrl, capsys):

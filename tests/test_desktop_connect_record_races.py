@@ -7,10 +7,13 @@ not timing distributions or sleeps.
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
 from types import SimpleNamespace
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MBDSDR_OFFLINE", "1")
@@ -40,8 +43,8 @@ def window(qapp, isolated_profile):
     yield w
     try:
         w._teardown_connection()
-    except Exception:  # noqa: BLE001 - cleanup must not mask the test result
-        pass
+    except Exception as exc:  # noqa: BLE001 - cleanup must not mask the test result
+        _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
     w.close()
 
 

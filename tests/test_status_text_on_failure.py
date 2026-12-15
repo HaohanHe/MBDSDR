@@ -21,6 +21,7 @@
 
 反证：任一处改回旧行为，对应用例必红。
 """
+import logging
 import os
 import sys
 from types import SimpleNamespace
@@ -36,6 +37,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+_log = logging.getLogger(__name__)
+
 
 @pytest.fixture(scope="module")
 def qtapp(isolated_profile):
@@ -50,7 +53,8 @@ def mw(qtapp):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("收尾断开连接失败（窗口随后 close，文案诚实性断言已完成）: %s", exc)
         pass
     w.close()
 

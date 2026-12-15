@@ -25,6 +25,7 @@
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_ui_wiring_audit.py -v
 """
 import ast
+import logging
 import os
 import sys
 from types import SimpleNamespace
@@ -38,6 +39,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -77,7 +80,8 @@ def mw_window(isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不拖垮用例
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不拖垮用例
+        _log.debug("收尾断开连接失败（接线断言已完成，不拖垮用例）: %s", exc)
         pass
     w.close()
 

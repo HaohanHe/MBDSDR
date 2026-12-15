@@ -4491,6 +4491,41 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_ground_track.py` | 证据线/248c3a42（K06 批次 CS：skyfield 不可用按 skip 处理补 debug 日志） | 2026-12-15 19:43 | 本笔 |
 | `tests/test_hw_rejection_visible.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CS 台账留痕：现状读数 537/536/68 与逐批复核段） | 2026-12-15 19:54 | 本笔 |
+| `tests/fake_rtl.py` | 证据线/248c3a42（K06 批次 CT：同步 import rtlsdr 失败后继续装 fake 包补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_audio_route_anr.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_bookmark_apply.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_bookmark_tags.py` | 证据线/248c3a42（K06 批次 CT：收尾写回配置并落盘失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_clean_exc.py` | 证据线/248c3a42（K06 批次 CT：numpy 空数组 max 异常交由 clean_exc 处理补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_cli.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connect_backgrounded.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connect_late_success.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connect_timeout_race.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关窗失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connection_controls_guard.py` | 证据线/248c3a42（K06 批次 CT：用例收尾复位录音与拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_cross_panel_rendering.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_decoder_streamability.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_desktop_connect_record_races.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_desktop_ui_responsiveness.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_device_name_fallback.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_discoverability_help.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾断开主窗口补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_escape_cancels_long_ops.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾复位 worker 与拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_floating_layout_memory.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾归位浮层补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_font_scale_note_contract.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_four_entry_state_parity.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_full_integration.py` | 证据线/248c3a42（K06 批次 CT：工具 dry-call 抛异常计入崩溃清单补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_gk2a_jp2.py` | 证据线/248c3a42（K06 批次 CT：截断 JP2 解码抛异常交断言判红前补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_hw_rollback_shows_device_truth.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾断开主窗口补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_identity_redline.py` | 证据线/248c3a42（K06 批次 CT：git ls-files 取不到清单退化目录扫描补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_sky_selection_cleanup.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_sky_track_frame_merge.py` | 证据线/248c3a42（K06 批次 CT：收尾停卫星跟踪补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_start_decoder_capability_honesty.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_status_text_on_failure.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_theme_qss_growth.py` | 证据线/248c3a42（K06 批次 CT：收尾关窗失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_touch_adaptation.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_ui_gap_fill.py` | 证据线/248c3a42（K06 批次 CT：收尾切回 ide 形态失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_ui_hotpath_honesty.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_ui_wiring_audit.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_user_layouts.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/tool_health_check.py` | 证据线/248c3a42（K06 批次 CT：工具无参调用抛异常归 CRASH 后继续补 debug 日志） | 2026-12-15 19:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

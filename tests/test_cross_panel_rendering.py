@@ -38,6 +38,7 @@
 * 过境卫星：这三个面板都不渲染卫星信息（在卫星面板），没有可对比点。
 * 采样率：只有状态面板渲染，没有可对比点。
 """
+import logging
 import os
 import re
 import sys
@@ -57,6 +58,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 # 状态面板用 getattr 读状态字段，真实后端返回的是 SDRStatus 对象而非 dict：
 # 这里直接用真实类型，避免用「假对象」把面板的读取接口测歪。
 from mbdsdr_ai.sdr_backend import SDRStatus  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 # ---- 统一模拟状态：三个面板拿到的是同一组数 --------------------------------
 FREQ_HZ = 145_500_000.0
@@ -362,7 +365,10 @@ def main_window(isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不掩盖测试结论
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不掩盖测试结论
+        _log.debug(
+            "模块级夹具收尾时 MainWindow._disconnect() 失败（不掩盖已采集的渲染比对结论）: %s",
+            exc)
         pass
     w.close()
 

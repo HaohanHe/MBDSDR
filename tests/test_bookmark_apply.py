@@ -8,6 +8,7 @@
 运行:
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_bookmark_apply.py -v
 """
+import logging
 import os
 import sys
 import types
@@ -21,6 +22,8 @@ sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -90,7 +93,10 @@ def mw(isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:
+    except Exception as exc:
+        _log.debug(
+            "模块级夹具收尾时 MainWindow._disconnect() 失败（断言已完成，不影响结论）: %s",
+            exc)
         pass
 
 

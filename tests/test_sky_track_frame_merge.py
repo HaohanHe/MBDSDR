@@ -16,6 +16,7 @@
   2. 未跟踪时天空刷新不得停摆（不许「天空图更新逻辑被砍掉」）；
   3. 反证：去掉天空节流只改天空频率，跟踪仍逐帧——两者独立可调。
 """
+import logging
 import os
 import sys
 
@@ -26,6 +27,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +45,8 @@ def window(isolated_profile, qtapp):
     yield w
     try:
         w._stop_satellite_tracking()
-    except Exception:  # noqa: BLE001 - 收尾失败不影响断言结论
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不影响断言结论
+        _log.debug("收尾停止卫星跟踪失败（仅释放夹具窗口，帧节拍断言已完成）: %s", exc)
         pass
 
 

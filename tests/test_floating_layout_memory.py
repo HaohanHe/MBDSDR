@@ -5,8 +5,11 @@
 就让他看啥，别老给他决定」。这里钉的是：摆过一次，下次打开还是那样；
 关窗不丢；主动归位才清；已有几何不被启动时级联摆放覆盖。
 """
+import logging
 import os
 import sys
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -80,8 +83,8 @@ def test_popout_layout_survives_restart_and_clears_on_explicit_return(
     finally:
         try:
             w._return_all_panes()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("夹具收尾归位浮层失败（不影响摆位记忆断言）: %s", exc)
         w.close()
 
 

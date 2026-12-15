@@ -15,6 +15,7 @@ MBDSDR AI 内核 - 全面端到端集成测试
     - 失败项详情
 """
 
+import logging
 import sys
 import os
 import json
@@ -30,6 +31,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from mbdsdr_ai import MBDSDRAgent, AgentConfig
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -1360,6 +1363,7 @@ def test_tool_callability(result: TestResult, agent: MBDSDRAgent,
             if hits:
                 crashes.append((name, low.lower()[:120]))
         except Exception as e:  # noqa: BLE001
+            _log.debug("工具 dry-call 抛异常（已计入崩溃清单，不中断其余工具）: %s", e)
             crashes.append((name, repr(e)[:120]))
     result.record("全部工具无硬件不崩溃", len(crashes) == 0,
                   "" if not crashes else "; ".join(f"{n}:{m}" for n, m in crashes[:5]))

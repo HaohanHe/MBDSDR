@@ -16,9 +16,12 @@
 运行:
     QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_desktop_ui_responsiveness.py -v
 """
+import logging
 import os
 import sys
 import math
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -190,8 +193,8 @@ def main_window(isolated_profile):
     # 清理：断开 + 关闭
     try:
         mw._disconnect()
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
     mw.close()
 
 

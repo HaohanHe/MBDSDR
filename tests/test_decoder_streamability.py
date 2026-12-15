@@ -11,6 +11,7 @@ P0-04（文件级入口）：拿静音/全零输入喂文件级入口，必须�
 """
 from __future__ import annotations
 
+import logging
 import threading
 import wave
 
@@ -25,6 +26,8 @@ from mbdsdr_ai.core import (
 from mbdsdr_ai.core.errors import DecoderNotStreamableError
 from mbdsdr_ai.core.mcp_server import MCPToolSet
 from mbdsdr_ai.decode_router import run_digital_mode, supported_modes
+
+_log = logging.getLogger(__name__)
 
 
 class _AllowAllPolicy:
@@ -42,7 +45,8 @@ def ctrl(tmp_path):
     yield c
     try:
         c.shutdown()
-    except Exception:
+    except Exception as exc:
+        _log.debug("夹具收尾时 controller.shutdown() 失败（断言已采集，不影响结论）: %s", exc)
         pass
 
 

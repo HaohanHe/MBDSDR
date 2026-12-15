@@ -16,6 +16,7 @@ MainWindow 用户自定义布局 offscreen 测试
 运行:
     QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_user_layouts.py -v
 """
+import logging
 import os
 import sys
 
@@ -28,6 +29,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtWidgets import QApplication, QTabWidget  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +64,8 @@ def main_window(qapp, tmp_path_factory, isolated_profile):
     dock_layout_manager.layout_store = old_store_factory
     try:
         w._disconnect()
-    except Exception:
+    except Exception as exc:
+        _log.debug("收尾断开连接失败（共用窗口随后 close 释放，布局断言已完成）: %s", exc)
         pass
     w.close()
 

@@ -8,6 +8,7 @@ GUI 线程直接调用、只在前面 ``processEvents()`` 冲一次事件循环 
 反证方式：假装后端 connect 要 400 ms，期间每 50 ms 的定时器必须照常触发。
 改前（阻塞式 connect）在 400 ms 内一次都打不进来；改后应能打到 4 次以上。
 """
+import logging
 import os
 import sys
 import time
@@ -20,6 +21,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 
 class _SlowDevice:
@@ -96,7 +99,10 @@ def window(isolated_profile, qtapp):
     yield w
     try:
         w._teardown_connection()
-    except Exception:  # noqa: BLE001 - 收尾失败不影响断言结论
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不影响断言结论
+        _log.debug(
+            "模块级夹具收尾时 _teardown_connection() 失败（不影响事件循环断言结论）: %s",
+            exc)
         pass
 
 

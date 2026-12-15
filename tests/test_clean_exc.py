@@ -7,9 +7,13 @@
 - KeyError → 点名缺少的参数；
 - 未收录英文 → 中文类型名 + 原文（保留排查细节）。
 """
+import logging
+
 import numpy as np
 
 from mbdsdr_ai.tool_registry import clean_exc
+
+_log = logging.getLogger(__name__)
 
 
 def test_chinese_message_passthrough():
@@ -97,6 +101,7 @@ def test_real_numpy_exception_end_to_end():
     try:
         np.array([], dtype=float).max()
     except Exception as e:  # numpy raises ValueError
+        _log.debug("numpy 空数组 max() 抛出的异常（本用例正是要 clean_exc 处理它）: %s", e)
         out = clean_exc(e)
     assert "输入数据为空" in out
     assert "zero-size" not in out

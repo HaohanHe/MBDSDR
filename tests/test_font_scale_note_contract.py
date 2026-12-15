@@ -14,8 +14,11 @@
 2026-12-05：主题状态已提供 `font_scale_signals().changed`，设置页在标签
 创建后订阅；降档和恢复无提示都会刷新，不再依赖启动流程手动调用。
 """
+import logging
 import os
 import sys
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -75,5 +78,5 @@ def test_fit_scale_to_screen_shows_note_in_settings_panel(
     finally:
         try:
             win._teardown_connection()
-        except Exception:  # noqa: BLE001 - 拆线失败不影响断言
-            pass
+        except Exception as exc:  # noqa: BLE001 - 拆线失败不影响断言
+            _log.debug("夹具收尾拆连接失败（不影响字号提示断言）: %s", exc)

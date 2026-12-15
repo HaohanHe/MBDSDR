@@ -23,9 +23,12 @@
 
 规则字面量用拼接构造，避免本文件自身命中自己的规则。
 """
+import logging
 import os
 import re
 import subprocess
+
+_log = logging.getLogger(__name__)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = _ROOT
@@ -78,7 +81,8 @@ def _tracked_files():
             ["git", "-C", REPO, "ls-files"],
             capture_output=True, text=True, encoding="utf-8",
             errors="ignore", timeout=120).stdout
-    except Exception:
+    except Exception as exc:
+        _log.debug("git ls-files 取不到 tracked 清单（退化为目录扫描）: %s", exc)
         out = ""
     files = [f for f in out.split("\n") if f]
     if files:

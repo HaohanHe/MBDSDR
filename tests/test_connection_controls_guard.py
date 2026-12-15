@@ -10,6 +10,7 @@
 
 反证：去掉 ``_set_connect_busy`` 调用（或 listen_combo 那段），对应断言红。
 """
+import logging
 import os
 import sys
 from types import SimpleNamespace
@@ -24,6 +25,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
         sys.path.insert(0, _p)
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -41,7 +44,10 @@ def window(qtapp, isolated_profile):
     try:
         w._recording = False
         w._teardown_connection()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _log.debug(
+            "用例收尾时复位 _recording / _teardown_connection() 失败（不影响本用例断言）: %s",
+            exc)
         pass
 
 

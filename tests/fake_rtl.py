@@ -26,10 +26,13 @@
 
 import contextlib
 import importlib
+import logging
 import sys
 import types
 
 import numpy as np
+
+_log = logging.getLogger(__name__)
 
 
 class _StubType:
@@ -65,7 +68,10 @@ def fake_rtlsdr_package(rtl_cls):
     # ① 同步：等并发线程 in-flight 的真 rtlsdr 加载落定（import 按模块锁排队）
     try:
         importlib.import_module("rtlsdr")
-    except Exception:
+    except Exception as exc:
+        _log.debug(
+            "同步 import rtlsdr 失败（本机 DLL 缺符号等同样算加载已落定，可继续装 fake 包）: %s",
+            exc)
         pass  # 本机 DLL 缺符号等 import 期失败也算「落定」，key 已被清理
 
     fake_mod = types.ModuleType("rtlsdr")
