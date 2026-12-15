@@ -1716,7 +1716,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
    - `tests/test_ui_stability_resources.py`：`mw` 没请求 `isolated_profile`，
      直接 `MainWindow()` 且 `close()` 触发 `settings.flush()`。守卫实测
      1074→1074 bytes、sha256 不变、仅 mtime 变（**+0 bytes 的同内容写入
-     同样判红**）。**已修 `f0f68cc6`**（`mw(qapp, isolated_profile)`），〔证：`f0f68cc6` — `tests/test_ui_stability_resources.py:79` — `def mw(qapp, isolated_profile):`（基准 `f0f68cc6`）〕
+     同样判红**）。**已修 `f0f68cc6`**（`mw(qapp, isolated_profile)`），〔证：`f0f68cc6` — `tests/test_ui_stability_resources.py:82` — `def mw(qapp, isolated_profile):`（基准 `f0f68cc6`）〕
      连跑两次守卫绿、真实配置 sha/长度/mtime 全不变；**没有把守卫改成
      忽略 mtime**。
    - `tests/test_device_switch_flow.py`：**不是写配置的文件**。单文件复跑
@@ -4455,6 +4455,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_ui_layout_actions.py` | 证据线/248c3a42（K06 批次 CO：清理窗口几何配置与停启动定时器两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
 | `tests/test_ui_stability_resources.py` | 证据线/248c3a42（K06 批次 CO：两处复原观测点后重套用站址失败补 debug 日志） | 2026-12-15 18:55 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CO 台账留痕：现状读数 574/573/91 与逐批复核段） | 2026-12-15 18:58 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 CO 后四元组重定位：test_ui_stability_resources.py:79→82（基准 f0f68cc6 不变）） | 2026-12-15 19:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
