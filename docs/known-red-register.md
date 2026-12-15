@@ -1431,7 +1431,7 @@ python -m pytest tests/test_swallow_guard.py -q -rf
 | 契约基线（5） | 5 条源码文本 pin 改成行为断言（键集合、code object 全局引用、真实帧入口发布/喂帧、假 client 下发失败）；文档渲染点行号按实测重钉；`record_dir_inside_program_ack` 写明无 UI 入口的理由并重生成盘点表 |
 | 前轮落盘（4） | typing / timeguard / inventory 表 / `_return_all_panes` 菜单拼写 |
 | 顺序依赖（1） | `test_start_recording_stops_replay_first` 隔离复跑自然转绿 |
-| 未修转登记（2） | K06 静默吞噬棘轮 113 处（xfail 锁定，一处没修）；K07 UI 交互守卫 9 个假活按钮（xfail 锁定；挂起根因已真修） |
+| 未修转登记（2） | K06 静默吞噬棘轮（当时 113 处，现按批次 A–CU 降到 484，只剩 `desktop/main_window.py` 与 `scripts/repro/`）；K07 UI 交互守卫 9 个假活按钮（当时 xfail 锁定；2026-12-15 全仓 grep 只剩 `tests/test_swallow_guard.py:329` 一处 `@pytest.mark.xfail`，K07 侧现无标记，见 `tests/test_keyboard_main_flow.py:19` 注释） |
 
 **验证**：无并发进程下实跑的轻量批次 `30 passed`（产品/测试装置）、
 `13 passed + 1 随后重生成`（文案/文档/盘点）、`14 passed`（pin 退役）、
@@ -1517,8 +1517,13 @@ python -m pytest tests/test_swallow_guard.py -q -rf
   **这是当前代码 `fbd27f9f` 的唯一权威全量数字**。
 - **诚实边界**：`7 xfailed` 里 K06（113 处静默吞噬）与 K07（九个假活
   按钮）一处没修，只是按已知红登记；**全量 PASS 不等于没有欠账**。
-  kernel 组本轮未重跑（上次 `2827 passed` 属改动前），真机 RTL2832U /
-  GNSS 不在位、硬件项由套件自己 skip，均继续 `not_verified`。
+  *2026-12-15 复核*：上面 `7 xfailed` 属 `fbd27f9f` 那次全量快照，**不是现状**——
+  全仓 `@pytest.mark.xfail` 只剩 `tests/test_swallow_guard.py:329`（K06 棘轮）
+  一处；K07 侧现无 xfail 标记（`tests/test_keyboard_main_flow.py:19` 注释记
+  「原 xfail 已摘」）。K06 读数现为 `silent=484`，见本文档顶部现状段。
+  kernel 组本轮未重跑（上次 `2827 passed` 属改动前）；真机 RTL2832U / GNSS
+  不在位、硬件项由套件自己 skip，因此均继续 `not_verified`——原因是本机没有
+  SDR 棒与 GNSS 串口（缺设备，按诚实边界不动）。
 - **转绿条件**：`test_scenario_a_pass_to_archive` / `test_scenario_c_plan_and_degrade`
   在任意运行时刻单跑与固定顺序全量均绿；`pass_case` 保持 function scope
   （改回 module scope 必须红）。
