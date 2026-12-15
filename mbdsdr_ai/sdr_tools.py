@@ -674,7 +674,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_status",
-        description="查询当前 SDR 设备完整状态（连接状态/频率/采样率/增益/AGC/解调模式/RSSI/SNR/录音状态/温度/链路健康/重连次数/丢样与欠读）。前置条件: 无（未连接也可查询）。失败恢复: 未连接时返回未连接状态而非报错。能力边界: 只读查询，不改变任何设备状态; 任何操作前不确定设备状态时，先用它确认。",
+        description="查询当前 SDR 设备完整状态（连接状态/频率/采样率/硬件带宽/增益/AGC/解调模式/RSSI/SNR/录音状态/温度/链路健康/重连次数/丢样与欠读）。前置条件: 无（未连接也可查询）。失败恢复: 未连接时返回未连接状态而非报错。能力边界: 只读查询，不改变任何设备状态; 任何操作前不确定设备状态时，先用它确认。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: ToolResult(
             success=True,
@@ -3792,6 +3792,30 @@ def _recent_error_line(status: SDRStatus) -> str:
     return f"最近错误: {err}（连接仍在；下一次成功设置/回读会清掉）"
 
 
+def _bandwidth_text(status: SDRStatus) -> str:
+    """硬件带宽（设备射频带宽）：0=自动，无效值显「—」。
+
+    ``SDRStatus.bandwidth_hz`` 是**设备射频带宽**（``set_bandwidth`` 下发，0=自动），
+    不是解调/VFO 带宽（那套在 ``desktop/mode_registry``）。旧行写成
+    ``带宽: 自动 Hz`` / ``带宽: 2400000 Hz``：前者把「自动」当数字再拼单位，后者
+    让模型自己做除法。单位按量级换挡，同一档内不换精度（999 999 Hz 写
+    ``1000.0 kHz``，不在阈值处改精度）。
+    """
+    hz = getattr(status, "bandwidth_hz", 0)
+    if isinstance(hz, bool) or not isinstance(hz, (int, float)):
+        return "—"
+    value = float(hz)
+    if not math.isfinite(value) or value < 0:
+        return "—"
+    if value == 0:
+        return "自动"
+    if value >= 1e6:
+        return f"{value / 1e6:.3f} MHz"
+    if value >= 1e3:
+        return f"{value / 1e3:.1f} kHz"
+    return f"{value:.0f} Hz"
+
+
 def _active_device_label(mgr) -> str:
     """当前活跃设备的「名字（device_id）」；取不到就空串（不猜、不编）。
 
@@ -3853,7 +3877,7 @@ def _format_status(status: Optional[SDRStatus], reason: str = "",
         f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}",
         f"增益: {status.gain_db:.1f} dB ({'AGC开' if status.agc_enabled else '手动'})",
         f"解调: {status.demod_mode}",
-        f"带宽: {status.bandwidth_hz if status.bandwidth_hz > 0 else '自动'} Hz",
+        f"硬件带宽: {_bandwidth_text(status)}",
         f"RSSI: {_fmt_readout(status.rssi_db, 1, status.rssi_unit)}"
         f", SNR: {_fmt_readout(status.snr_db, 1, 'dB')}",
         f"静噪: {_squelch_text(status)}；音量: {status.volume:.0%}",
