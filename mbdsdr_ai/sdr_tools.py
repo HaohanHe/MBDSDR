@@ -1797,7 +1797,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_get_imu",
-        description="获取当前 IMU 姿态信息。包括加速度计(XYZ)、陀螺仪(XYZ)、磁力计(XYZ)、欧拉角(横滚/俯仰/偏航)、四元数、温度。用于天线指向、AR 叠加、干扰源方向查找。需要设备带 IMU（自研 ai-sdr Mini 带 BMI260 + TMAG5273）。",
+        description="读取 IMU 姿态（航向/加速度）。当前版本尚未接入九轴驱动：没有数据通道时如实报「不可用」，不要据此断言设备没有 IMU；接入后返回真实航向与加速度，绝不编造读数。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: ToolResult(success=True, content=_get_imu(mgr)),
         category="sdr_location",
@@ -5541,17 +5541,19 @@ def _get_gps(mgr):
 
 
 def _get_imu(mgr):
-    # 真实数据源：九轴 IMU 串口/I2C。没接硬件就显未连接，不编加速度/航向。
+    # 真实数据源：九轴 IMU 串口/I2C。没有通道就如实说「不可用」，
+    # 不能把「这一版还没接入驱动」说成「设备没装 IMU」（同 GNSS/SDR 的失败信号口径）。
     imu = getattr(mgr, "imu", None)
     if imu is None:
-        return "IMU 姿态: 未连接（未检测到九轴硬件）"
+        return ("IMU 姿态: 不可用（当前版本还没接入九轴驱动，没有可读的 IMU "
+                "数据通道；这不等于设备上没有 IMU）")
     try:
         d = imu.status()
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as e:
         logger.warning("IMU 状态读取失败: %s", e)
         return f"IMU 姿态: 读取失败（{e}）；IMU 硬件可能已断开"
     if not d:
-        return "IMU 姿态: 未连接（无数据）"
+        return "IMU 姿态: 无数据（通道在，但没读到读数）"
     return (
         f"IMU 姿态: 航向 {d.get('heading_deg', '?'):.1f}°　"
         f"加速度({d.get('ax', '?'):.2f},{d.get('ay', '?'):.2f},{d.get('az', '?'):.2f})g"
