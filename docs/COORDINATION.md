@@ -4558,6 +4558,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/known-red-register.md` | 证据线/248c3a42（claims 门：CU 段 desktop 表述按现树改写并补代码四元组（9256afa3）） | 2026-12-15 20:43 | 本笔 |
 | `docs/known-red-register.md` | 证据线/248c3a42（K07 xfail 说法按现树校准（全仓只剩 test_swallow_guard.py:329 一处），not_verified 段补缺设备原因） | 2026-12-15 20:48 | 本笔 |
 | `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（BFO 宁缺勿猜：新增目录来源与条数两条护栏，含无来源注入反证） | 2026-12-15 20:52 | 本笔 |
+| `mbdsdr_ai/tests/test_code_editor_git_rc.py` | 证据线/248c3a42（新增 git 返回码回归（add 失败与非仓库 status 两条反证）） | 2026-12-15 21:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

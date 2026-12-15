@@ -417,11 +417,22 @@ class CodeEditor:
             # git add
             if files:
                 add_files = [self._resolve_path(f) for f in files]
-                subprocess.run(["git", "add"] + add_files, cwd=self.project_root,
-                               capture_output=True, text=True, timeout=30)
+                add_result = subprocess.run(
+                    ["git", "add"] + add_files, cwd=self.project_root,
+                    capture_output=True, text=True, timeout=30)
             else:
-                subprocess.run(["git", "add", "-A"], cwd=self.project_root,
-                               capture_output=True, text=True, timeout=30)
+                add_result = subprocess.run(
+                    ["git", "add", "-A"], cwd=self.project_root,
+                    capture_output=True, text=True, timeout=30)
+
+            # add 失败（路径不存在/索引被锁/被忽略）时必须在这里停手：否则下面的
+            # `git commit` 会提交索引里**别处**已有的暂存并返回 0，于是点名要提交
+            # 的文件没进去，回执却写「已提交」——失败被当成了成功。
+            if add_result.returncode != 0:
+                detail = (add_result.stderr or add_result.stdout or "").strip()[:500]
+                logger.debug("git add 失败(rc=%s): %s", add_result.returncode, detail)
+                return False, (f"添加失败（git add 返回 {add_result.returncode}）: "
+                               f"{detail}")
 
             # git commit
             result = subprocess.run(
@@ -460,6 +471,13 @@ class CodeEditor:
                 ["git", "status", "--short"],
                 cwd=self.project_root, capture_output=True, text=True, timeout=10
             )
+            # 命令失败（非仓库/索引坏）时 stdout 是空的：再按空串往下拼，就会把
+            # 「读不到」说成「工作树干净」。读不到就报读不到。
+            if result.returncode != 0:
+                detail = (result.stderr or "").strip()[:500]
+                logger.debug("git status 失败(rc=%s): %s", result.returncode, detail)
+                return {"available": True,
+                        "error": f"git status 返回 {result.returncode}: {detail}"}
             files = [line.strip() for line in result.stdout.strip().split('\n') if line.strip()]
 
             # 获取当前分支
