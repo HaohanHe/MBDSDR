@@ -3717,6 +3717,32 @@ def _reconnect_line(status: SDRStatus) -> str:
     return f"重连: 已自动重连 {count} 次（进程启动以来；当前连着不代表没断过）"
 
 
+def _iq_read_failure(backend) -> str:
+    """`read_samples()` 返回 None 时的一句话：先分清「设备不出 IQ」与「这次没读到」。
+
+    None 至少有三种来源：设备本身不出 IQ（SI4732）、链路停流/掉线、读超时。
+    旧回执一律说「该设备不支持 IQ 样本」——后两种是链路问题，用户该去查 USB/
+    网线或等数据，而不是换设备。这里按能力位 `device.supports_iq` 分开说。
+    """
+    device = getattr(backend, "device", None)
+    if device is not None and getattr(device, "supports_iq", True) is False:
+        return "错误: 该设备不支持 IQ 样本输出（只输出解调后音频，如 SI4732）"
+    st = getattr(backend, "status", None)
+    err = str(getattr(st, "error", "") or "").strip()
+    link = str(getattr(st, "link_state", "") or "").strip().lower()
+    age = getattr(st, "last_data_age_s", None)
+    parts = ["错误: 读取 IQ 样本失败（该设备应支持 IQ，原因不是「不支持 IQ」）"]
+    if link:
+        parts.append(f"链路: {_LINK_STATE_TEXT.get(link, link)}")
+    if err:
+        parts.append(f"最近错误: {err}")
+    if isinstance(age, (int, float)) and not isinstance(age, bool):
+        if math.isfinite(float(age)) and age >= 0:
+            parts.append(f"最近数据 {float(age):.1f} s 前")
+    return ("；".join(parts)
+            + "。先用 sdr_status 看链路与最近错误，再检查 USB/网线或稍后重试。")
+
+
 def _no_device_text(mgr, action: str) -> str:
     """没有可用后端时的统一失败文案：带上管理器已知的失败原因。
 
@@ -4851,7 +4877,7 @@ def _spectrum_analyze(mgr, spec, args):
     num_samples = args.get("num_samples", fft_size)
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate(), fft_size)
     signals = spec.find_signals(spectrum, threshold_db=-60)
     result = {
@@ -4924,7 +4950,7 @@ def _spectrum_find_signals(mgr, spec, args):
         return _no_device_text(mgr, "查找信号")
     samples = backend.read_samples(2048)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate())
     threshold = args.get("threshold_db", -60)
     min_bw = args.get("min_bandwidth_hz", 1000)
@@ -4942,7 +4968,7 @@ def _spectrum_center_offset(mgr, spec, args):
         return _no_device_text(mgr, "估算中心偏移")
     samples = backend.read_samples(4096)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate(), fft_size=4096)
     expected = args.get("expected_freq_hz")
     result = spec.estimate_center_offset(spectrum, expected_freq=expected)
@@ -4954,7 +4980,7 @@ def _spectrum_text(mgr, spec, args):
         return _no_device_text(mgr, "生成文本频谱")
     samples = backend.read_samples(1024)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate())
     return spec.generate_spectrum_text(spectrum, max_bins=args.get("max_bins", 60))
 
@@ -5840,7 +5866,7 @@ def _identify_modulation(mgr, spec, args):
     num_samples = args.get("num_samples", 4096)
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     features = spec.extract_modulation_features(samples, backend.get_sample_rate())
     return json.dumps(features, ensure_ascii=False, indent=2)
 
@@ -5861,7 +5887,7 @@ def _detect_fhss(mgr, spec, args):
     samples = backend.read_samples(min(total_samples, 1000000))  # 最多 100 万样本
 
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
 
     result = detect_fhss(
         samples, backend.get_sample_rate(), backend.get_frequency(),
@@ -5897,7 +5923,7 @@ def _measure_signal(mgr, spec, args):
     num_samples = args.get("num_samples", 4096)
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate(), fft_size=4096)
     expected = args.get("expected_freq_hz")
     offset = spec.estimate_center_offset(spectrum, expected_freq=expected)
@@ -6065,7 +6091,7 @@ def _iq_correct(mgr, args):
 
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
 
     # 校正前诊断
     dc_i_before = float(np.mean(samples.real))
@@ -6150,7 +6176,7 @@ def _demodulate(mgr, args):
         blocks.append(np.asarray(part))
         got += len(part)
     if not blocks:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     samples = np.concatenate(blocks)
 
     # 真实解调
@@ -8464,7 +8490,7 @@ def _cfo_correct(mgr, args):
             return "错误: 设备未连接，请先调用 sdr_connect，或通过 iq_samples 提供样本"
         iq = backend.read_samples(int(args.get("num_samples", 16384)))
         if iq is None:
-            return "错误: 该设备不支持 IQ 样本输出"
+            return _iq_read_failure(backend)
         fs = backend.get_sample_rate()
         source = "设备实时采集"
     else:
@@ -8654,7 +8680,7 @@ def _energy_sense(mgr, args):
         n_cap = int(args.get("n_samples", 1024))
         raw = backend.read_samples(n_cap)
         if raw is None:
-            return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）"
+            return _iq_read_failure(backend)
         iq = np.asarray(raw, dtype=np.complex128)
         source = "设备实时采集"
 
@@ -8697,7 +8723,7 @@ def _signal_detect(mgr, spec, args):
         return "错误: 设备未连接，请先调用 sdr_connect"
     samples = backend.read_samples(4096)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）"
+        return _iq_read_failure(backend)
 
     rel_threshold_db = float(args.get('threshold_db', 10.0))
     min_bw = float(args.get('min_bw_hz', 1000.0))
@@ -8862,7 +8888,7 @@ def _signal_detect_interference(mgr, spec, args):
         return "错误: 设备未连接，请先调用 sdr_connect", {}
     samples = backend.read_samples(4096)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）", {}
+        return _iq_read_failure(backend), {}
 
     spectrum = spec.compute_spectrum(
         samples, backend.get_frequency(), backend.get_sample_rate(), fft_size=4096)
