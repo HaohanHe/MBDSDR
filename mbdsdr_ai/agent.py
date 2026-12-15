@@ -2953,12 +2953,23 @@ class MBDSDRAgent:
 
         # SDR：枚举失败 ≠ 没有设备。失败时给 None（保持 unknown），
         # 因为"驱动装坏了"和"没插设备"是两件事，对用户意味着完全不同的下一步。
+        # 同理，「后端库没装」也不等于「没插棒」：枚举入口把原因写进 notes，
+        # 有原因且零设备时只能报 unknown，不能替用户断言「你没有 SDR」。
         try:
             from .sdr_backend import enumerate_all_sdr_devices
 
-            devices = enumerate_all_sdr_devices() or []
-            probes["sdr"] = bool(devices)
-            detail["sdr_devices"] = len(devices)
+            enum_notes: List[str] = []
+            devices = enumerate_all_sdr_devices(notes=enum_notes) or []
+            if devices:
+                probes["sdr"] = True
+                detail["sdr_devices"] = len(devices)
+            elif enum_notes:
+                probes["sdr"] = None
+                detail["sdr_devices"] = 0
+                detail["sdr_notes"] = enum_notes
+            else:
+                probes["sdr"] = False
+                detail["sdr_devices"] = 0
         except Exception as exc:  # noqa: BLE001 - 探测失败要如实留痕
             probes["sdr"] = None
             detail["sdr_error"] = f"{type(exc).__name__}: {exc}"

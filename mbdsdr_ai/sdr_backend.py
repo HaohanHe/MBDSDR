@@ -2238,8 +2238,14 @@ class RTLSDRBackend(SDRBackend):
         self._rtl_tcp_proc = None
 
     @staticmethod
-    def list_devices() -> list:
-        """枚举本机 USB RTL-SDR，返回 [{index, serial, tuner}]，无库/无设备返回 []。"""
+    def list_devices(notes: Optional[List[str]] = None) -> list:
+        """枚举本机 USB RTL-SDR，返回 [{index, serial, tuner}]，无库/无设备返回 []。
+
+        ``notes`` 是可选**出参**：空表时把「为什么空」写进去（库缺失 / pyrtlsdr
+        不可用）。返回 [] 本身永远只表示「没枚举到」——把「后端没装」读成
+        「没插棒」会让用户去查一根其实插好的线（见 agent.probe_hardware_
+        capabilities 对 unknown 的用法）。
+        """
         try:
             # Windows: guide rtlsdr/libusb DLLs (incl. SDR++/SDR# extracted dirs)
             try:
@@ -2270,6 +2276,8 @@ class RTLSDRBackend(SDRBackend):
         except ImportError as e:
             # 缺 pyrtlsdr 库：必须 log 出来，不能和"无设备"静默混为一谈
             logger.warning("pyrtlsdr 未安装，无法枚举 RTL-SDR 设备: %s", e)
+            if notes is not None:
+                notes.append("pyrtlsdr 未安装：RTL-SDR 原生 USB 枚举不可用")
             return []
         except Exception as e:
             # pyrtlsdr 可能在 import 期就炸（本机实测：librtlsdr.dll 未导出
@@ -2279,6 +2287,9 @@ class RTLSDRBackend(SDRBackend):
             _warn_once(
                 "pyrtlsdr_unusable",
                 "pyrtlsdr 不可用（%s），回退仓库自有 ctypes 枚举", e)
+            if notes is not None:
+                notes.append(
+                    f"pyrtlsdr 不可用（{type(e).__name__}: {e}）")
             return RTLSDRBackend._enumerate_via_ctypes()
 
     @staticmethod
@@ -4041,12 +4052,15 @@ class SoapySDRBackend(SDRBackend):
     # 枚举：优先 Python 绑定，降级 SoapySDRUtil CLI，都没有返回 []
     # ------------------------------------------------------------------
     @classmethod
-    def list_devices(cls) -> List[Dict[str, Any]]:
+    def list_devices(cls, notes: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """枚举真实 SoapySDR 设备。
 
         返回每台设备一个 dict，键：driver/label/serial/manufacturer/product/
         gain_range/freq_range/sample_rate_range/device_args。
         无 Python 绑定、无 CLI 时返回 [] 并 log warning（**绝不**返回假设备）。
+
+        ``notes`` 是可选**出参**：把「后端本身不可用」的原因写进去，供上层把
+        「枚举为空」分成 unknown（后端没装）与 missing（真的没插）。
         """
         # 路径 1：原生 Python 绑定
         try:
@@ -4059,21 +4073,32 @@ class SoapySDRBackend(SDRBackend):
                 "未安装 SoapySDR Python 绑定：pip install SoapySDR"
                 "（并按需安装 SoapyRTLSDR/SoapyHackRF/SoapyPlutoSDR 等驱动模块）。"
                 "原始导入错误: %s", e)
+            if notes is not None:
+                notes.append(
+                    f"SoapySDR Python 绑定未安装（{type(e).__name__}）")
         except Exception as e:
             SoapySDR = None
             logger.warning(f"SoapySDR 导入异常，降级 CLI 枚举: {e}")
+            if notes is not None:
+                notes.append(f"SoapySDR 导入异常（{type(e).__name__}: {e}）")
 
         if SoapySDR is not None:
             try:
                 return cls._enumerate_via_python(SoapySDR)
             except Exception as e:
                 logger.warning(f"SoapySDR Python 枚举失败，尝试 CLI 降级: {e}")
+                if notes is not None:
+                    notes.append(
+                        f"SoapySDR Python 枚举失败（{type(e).__name__}: {e}）")
 
         # 路径 2：SoapySDRUtil --find 命令行
         try:
             return cls._enumerate_via_cli()
         except Exception as e:
             _warn_once("soapy_cli_failed", "SoapySDRUtil CLI 枚举失败: %s", e)
+            if notes is not None:
+                notes.append(
+                    f"SoapySDRUtil CLI 枚举失败（{type(e).__name__}: {e}）")
 
         # 路径 3：都没有 → 优雅报设备未找到（返回 []，绝不抛异常到上层、绝不假设备）
         _warn_once(
@@ -4083,6 +4108,8 @@ class SoapySDRBackend(SDRBackend):
             "并按需安装对应 Soapy* 驱动模块后再识别硬件。"
             "（此为本进程内静态环境事实，仅首次报出，不予重复刷屏）"
         )
+        if notes is not None:
+            notes.append("SoapySDR 不可用（既无 Python 绑定也无 SoapySDRUtil）")
         return []
 
     @classmethod
@@ -6753,7 +6780,7 @@ def rtlsdr_native_entry(dev: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
+def enumerate_all_sdr_devices(notes: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """枚举本机所有可用 SDR 设备并去重合并。
 
     合并来源：
@@ -6767,6 +6794,10 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
     已覆盖到同 serial 的原生条目时优先保留 SoapySDR 条目。
 
     返回 [] 表示"真的没发现设备"（绝不返回假设备/mock）。
+
+    ``notes`` 是可选**出参**：把各来源「为什么是空」写进去（后端不可用/枚举
+    抛错）。它让调用方能区分「没有硬件」与「后端没装/枚举坏了」——后者该报
+    unknown，而不是替用户断言「你没有 SDR」。
     """
     # 进程级「不碰真硬件」开关：测试/审计环境要求确定性空枚举。
     # 以前只在构造时替身 _discover，TTL 到期重探仍会枚举到真机（本机插着
@@ -6783,16 +6814,18 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
     # 1) SoapySDR 总线枚举（信息最全，先放）。
     #    打 source="soapy" 标记，供 build_backend_for_device 与 UI 下拉框区分来源。
     try:
-        for dev in SoapySDRBackend.list_devices():
+        for dev in SoapySDRBackend.list_devices(notes=notes):
             dev = dict(dev)
             dev.setdefault("source", "soapy")
             merged[_key_of(dev)] = dev
     except Exception as e:
         logger.warning(f"SoapySDR 枚举异常: {e}")
+        if notes is not None:
+            notes.append(f"SoapySDR 枚举异常（{type(e).__name__}: {e}）")
 
     # 2) 原生 RTL-SDR（pyrtlsdr）——与 SoapySDR 的 rtlsdr 条目去重
     try:
-        for dev in RTLSDRBackend.list_devices():
+        for dev in RTLSDRBackend.list_devices(notes=notes):
             serial = dev.get("serial", "")
             key = serial or f"rtl_index_{dev.get('index', 0)}"
             if key in merged:
@@ -6800,6 +6833,8 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
             merged[key] = rtlsdr_native_entry(dev)
     except Exception as e:
         logger.warning(f"原生 RTL-SDR 枚举异常: {e}")
+        if notes is not None:
+            notes.append(f"原生 RTL-SDR 枚举异常（{type(e).__name__}: {e}）")
 
     # 3) HackRF / bladeRF / LimeSDR：不再无条件列出。
     #    这些设备只有在被真实枚举到时才出现——SoapySDR 总线(步骤1)或

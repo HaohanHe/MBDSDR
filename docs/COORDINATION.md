@@ -4580,6 +4580,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/gnss_diag.py` | 证据线/248c3a42（无 NMEA 时按本窗口字节数分「没东西在发」与「波特率不对」） | 2026-12-15 23:09 | 本笔 |
 | `tests/test_serial_gnss.py` | 证据线/248c3a42（垃圾字节仍计数且不冒充定位） | 2026-12-15 23:09 | 本笔 |
 | `tests/test_gnss_diag.py` | 证据线/248c3a42（零字节/有字节两种回执措辞） | 2026-12-15 23:09 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（枚举三入口加 notes 出参：空表带上「后端不可用」的原因） | 2026-12-15 23:23 | 本笔 |
+| `mbdsdr_ai/agent.py` | 证据线/248c3a42（能力探测：有原因且零设备一律 unknown，不替用户断言没有 SDR） | 2026-12-15 23:24 | 本笔 |
+| `tests/test_capability_probe.py` | 证据线/248c3a42（notes→unknown / 无 notes→missing 分档，含两后端原因用例） | 2026-12-15 23:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
