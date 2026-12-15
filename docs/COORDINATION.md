@@ -4575,6 +4575,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `scripts/gnss_diag.py` | 证据线/248c3a42（无 NMEA 阶段的回执带上读线程自报的静默原因） | 2026-12-15 22:55 | 本笔 |
 | `tests/test_serial_gnss.py` | 证据线/248c3a42（静默口/自愈清理/重连失败三条用例） | 2026-12-15 22:55 | 本笔 |
 | `tests/test_gnss_diag.py` | 证据线/248c3a42（替身补 last_error，钉住回执展示静默原因） | 2026-12-15 22:55 | 本笔 |
+| `tests/test_help_path_truthfulness.py` | 证据线/248c3a42（延迟表自我作废：登记单须在、路径须仍对不上） | 2026-12-15 23:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
