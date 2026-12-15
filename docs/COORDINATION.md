@@ -1319,7 +1319,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   1. ~~cpp/ctest `engine_integration`（slow）~~ **已销账（fbbe5c8）**——
      本地单跑 3 次全过、全量 ctest 162/162 绿，判定 CI runner 环境特有
      flaky，非代码真错；
-  2. ~~tests/(B) `test_identity_redline` 误伤~~ **已修（fe43c74，WorkBuddy）**——〔证：`fe43c74` — `tests/test_identity_redline.py:201` — `def test_phone_rule_ignores_hashes_but_flags_prose():`（基准 `fe43c747`）〕
+  2. ~~tests/(B) `test_identity_redline` 误伤~~ **已修（fe43c74，WorkBuddy）**——〔证：`fe43c74` — `tests/test_identity_redline.py:205` — `def test_phone_rule_ignores_hashes_but_flags_prose():`（基准 `fe43c747`）〕
      49dc00d 入库的金样 `tests/golden/dvbs2_ldpc_vectors.json` 里 SHA-256
      摘要十六进制串内嵌 11 位号码形态（摘要巧合，非 PII）；扫描器学会忽略
      长 hex/base64 token 内的数字巧合（散文里的真号照咬，双向钉扎）
@@ -1502,7 +1502,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
 ## 三、接下来要办啥（队列）
 
 0. **[我，续]** 队列第 0 条（2026-11-08 下午复核）：
-   ① **存量挂起已修复销账**：`test_user_layouts.py` fixture 改 module — `692fb3ce` — `tests/test_user_layouts.py:33` — `scope="module"`
+   ① **存量挂起已修复销账**：`test_user_layouts.py` fixture 改 module — `692fb3ce` — `tests/test_user_layouts.py:36` — `scope="module"`
    scope（共用窗口），整文件 10 passed / 8.32s，随机顺序 7.78s 全绿（历史记录：2026-11-08 下午复核）；
    根因是每例新建 MainWindow 的 Qt 对象累积，非产品代码。
    ② **真机复验仍待设备**：本轮 COM4 与 RTL2832U 都不在位（只有蓝牙
@@ -4526,6 +4526,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_ui_wiring_audit.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
 | `tests/test_user_layouts.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
 | `tests/tool_health_check.py` | 证据线/248c3a42（K06 批次 CT：工具无参调用抛异常归 CRASH 后继续补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 CT 后四元组重定位 3 条：identity_redline 201→205、user_layouts 33→36、ui_wiring_audit 73→76（基准均不变）） | 2026-12-15 20:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -6697,7 +6698,7 @@ HEAD `2f83f482` 实测：白名单 103 行，`test_waivers_are_not_stale` 红 **
 |---|---|---|
 | P1 回放读盘移后台（`_replay_recording` 仍冻 GUI 4.9 s） | 操作逻辑线（`desktop/main_window.py` 持有中） | `docs/pending-patches/2026-11-06-handoff-p1-replay-main-window.md` |
 | P2-C `control_panel` 未连接增益标「—」 | 设置架构线（该文件工作树有在途改动） | `docs/pending-patches/2026-11-06-handoff-p2c-control-panel-gain.md` |
-| test_ui_wiring_audit 4 条基线红 + 1 条连带红 | 已修 4 条 — `86fdbd0b` — `tests/test_ui_wiring_audit.py:73` — `mw_window`（基准 `86fdbd0b`）（**测试侧**，改断言/白名单/接线判定，产品代码未动；详见 §7.3.1 A，复跑 `pytest tests/test_ui_wiring_audit.py`）；#5 留给 P2-C | `docs/pending-patches/2026-11-06-baseline-red-owners.md` |
+| test_ui_wiring_audit 4 条基线红 + 1 条连带红 | 已修 4 条 — `86fdbd0b` — `tests/test_ui_wiring_audit.py:76` — `mw_window`（基准 `86fdbd0b`）（**测试侧**，改断言/白名单/接线判定，产品代码未动；详见 §7.3.1 A，复跑 `pytest tests/test_ui_wiring_audit.py`）；#5 留给 P2-C | `docs/pending-patches/2026-11-06-baseline-red-owners.md` |
 
 其余待落库项（P2-A/B/D/E、P3）仍在
 `docs/pending-patches/2026-11-06-ux-basis-main-window.md`，每条附反证用例。
