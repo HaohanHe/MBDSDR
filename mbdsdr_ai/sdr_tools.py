@@ -3776,6 +3776,22 @@ def _squelch_text(status: SDRStatus) -> str:
     return f"{value:.0f}（{margin_threshold_db(value):.0f} dB 余量，桌面生效）"
 
 
+def _recent_error_line(status: SDRStatus) -> str:
+    """已连接时的「最近一次失败」：单独一行，不污染「连接: 是」。
+
+    ``SDRStatus.error`` 的契约是「最近一次 setter 失败/硬件回读失败」，各 setter
+    成功与重新读到数据时都会置空（见 ``sdr_backend`` 的连接/设置/读样本路径），
+    所以「连着却有非空 error」= 最近一次操作没成功。旧实现只在未连接时显示它，
+    已连接时整句丢掉——查一次 status 的人看不到刚才增益/带宽/发射被拒过。
+    """
+    if not getattr(status, "connected", False):
+        return ""
+    err = str(getattr(status, "error", "") or "").strip()
+    if not err:
+        return ""
+    return f"最近错误: {err}（连接仍在；下一次成功设置/回读会清掉）"
+
+
 def _active_device_label(mgr) -> str:
     """当前活跃设备的「名字（device_id）」；取不到就空串（不猜、不编）。
 
@@ -3823,6 +3839,9 @@ def _format_status(status: Optional[SDRStatus], reason: str = "",
     reconnect_line = _reconnect_line(status)
     if reconnect_line:
         lines.append(reconnect_line)
+    error_line = _recent_error_line(status)
+    if error_line:
+        lines.append(error_line)
     retune_line = _retune_line(status)
     if retune_line:
         lines.append(retune_line)
