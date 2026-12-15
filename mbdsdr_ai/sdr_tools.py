@@ -746,7 +746,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_get_frequency",
-        description="查询当前接收频率。返回中心频率 Hz 和 MHz。前置条件: 设备已连接或已打开 IQ 文件; 未连接时返回调用错误而非虚构频率值，先 sdr_connect 再查。能力边界: 只读查询，不改变任何设备状态。",
+        description="查询当前接收频率。返回中心频率 Hz 和 MHz，并注明读数来源（请求值未回执 / 设备回读 / 文件元数据 / 默认值）。前置条件: 设备已连接或已打开 IQ 文件; 未连接时返回调用错误而非虚构频率值，先 sdr_connect 再查。能力边界: 只读查询，不改变任何设备状态。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: _get_frequency_result(mgr),
         category="sdr_frequency",
@@ -3317,7 +3317,7 @@ def _switch_device_result(mgr, device_id: str) -> "ToolResult":
 
 
 def _get_frequency_result(mgr) -> "ToolResult":
-    """查询频率：未连接时如实报错，绝不虚构频率值。"""
+    """查询频率：未连接时如实报错，绝不虚构频率值；带读数来源注记。"""
     backend = _get_backend(mgr)
     if backend is None:
         return ToolResult(
@@ -3326,8 +3326,12 @@ def _get_frequency_result(mgr) -> "ToolResult":
             error="not_connected",
         )
     freq = backend.get_frequency()
+    # 这个数可能是「只下发未回执的请求值」，也可能是 IQ 文件源的 sidecar/默认值。
+    # 只在 sdr_status 里注来源、这里不注，同一个读数就有两种可信度。
+    status = getattr(backend, "status", None)
+    note = _frequency_source_note(status) if status is not None else ""
     return ToolResult(success=True,
-                      content=f"当前频率: {freq:.0f} Hz ({freq / 1e6:.3f} MHz)")
+                      content=f"当前频率: {freq:.0f} Hz ({freq / 1e6:.3f} MHz){note}")
 
 
 def _vfo_failure_reason(mgr, fallback: str) -> str:
