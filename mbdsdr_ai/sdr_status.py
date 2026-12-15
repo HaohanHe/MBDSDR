@@ -88,6 +88,9 @@ class SDRStatus:
     recording: bool = False
     recording_path: str = ""
     recording_duration: float = 0.0
+    # 最近一次录制的失败/降级原因（空=无）。录制线程异常、收尾关闭失败、sidecar
+    # 写不进去，旧实现只 print 一眼就没了——工具侧只能说「文件没生成」却说不出原因。
+    recording_error: str = ""
     device_temp: float = 0.0
     samples_read: int = 0
     uptime_seconds: float = 0.0

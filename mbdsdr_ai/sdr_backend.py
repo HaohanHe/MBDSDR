@@ -1465,6 +1465,7 @@ class SDRBackend:
         self.status.recording = True
         self.status.recording_path = path
         self.status.recording_duration = duration
+        self.status.recording_error = ""       # 新一轮录制：上一次的失败原因不跟过来
         self._recording_format = fmt
         self._recording_gain = gain
         self._recording_decimation = decimation
@@ -1568,7 +1569,10 @@ class SDRBackend:
                         break  # csv 到限：文本写完即收尾
 
         except Exception as e:
-            print(f"录制线程错误: {e}")
+            # 旧实现只 print 一句：线程挂了、文件可能一个字节都没写，但 status
+            # 里查不到原因，工具侧只能回「文件没生成」并把用户引去猜权限/磁盘。
+            self.status.recording_error = f"{type(e).__name__}: {e}"
+            logger.warning("录制线程错误（%s）: %s", path, e)
         finally:
             close_error = None
             try:
@@ -1581,6 +1585,12 @@ class SDRBackend:
                 # 后面照样会写 sidecar，不标出来等于告诉回放方「这份文件完整」。
                 close_error = e
                 logger.warning("录制文件收尾关闭失败，文件可能不完整: %s", e)
+                _tail = (f"录制文件收尾关闭失败（{type(e).__name__}: {e}）；"
+                         "文件尾部（WAV 头/最后一块）可能没落盘")
+                # 线程已经报过错时保留根因在前，收尾问题追加在后，不互相覆盖。
+                self.status.recording_error = (
+                    f"{self.status.recording_error}；{_tail}"
+                    if self.status.recording_error else _tail)
             self.status.recording = False
             self._write_recording_sidecar(path, fmt_l, effective_rate,
                                           samples_total, decimation,
@@ -1616,7 +1626,14 @@ class SDRBackend:
             with open(path + ".json", "w", encoding="utf-8") as f:
                 json.dump(metadata, f, indent=2, ensure_ascii=False)
         except Exception as e:
-            print(f"写 sidecar JSON 错误: {e}")
+            # sidecar 写不进去 = 文件在、元数据没了：回放方只能猜采样率/中心频率。
+            # 旧实现只 print，工具侧「录制已停止」看不出这份文件缺元数据。
+            _tail = (f"sidecar 元数据写入失败（{type(e).__name__}: {e}）；"
+                     "回放/解码时需显式给 sample_rate_hz/center_freq_hz")
+            logger.warning("写录制 sidecar 失败（%s）: %s", path, e)
+            self.status.recording_error = (
+                f"{self.status.recording_error}；{_tail}"
+                if self.status.recording_error else _tail)
 
     def stop_recording(self) -> str:
         """停止录制，返回文件路径。定时自动停止后再调用也应幂等返回该路径。"""

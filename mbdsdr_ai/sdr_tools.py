@@ -3980,6 +3980,10 @@ def _format_status(status: Optional[SDRStatus], reason: str = "",
         f"运行时间: {status.uptime_seconds:.0f} 秒",
         f"已读样本: {status.samples_read:,}",
     ])
+    # 录制线程/收尾/sidecar 的失败原因：只在有值时出行，避免每次状态都挂一行空话。
+    rec_error = str(getattr(status, "recording_error", "") or "").strip()
+    if rec_error:
+        lines.append(f"录制异常: {rec_error}")
     # 温度：工具描述一直承诺「温度」，实现却从没输出过。`device_temp` 默认 0.0
     # 表示「没读到」，不许写成 0.0 ℃ 冒充读数（U-02 同一条红线）。
     temp = getattr(status, "device_temp", None)
@@ -5054,9 +5058,17 @@ def _record_stop(mgr):
         last = str(getattr(backend.status, "recording_path", "") or "").strip()
         if not last or not os.path.exists(last):
             return "没有正在进行的录制", {}
-        return (f"没有正在进行的录制（已自行结束，多为定时录制到点或防爆盘到限）\n"
+        size = os.path.getsize(last)
+        rec = str(getattr(backend.status, "recording_error", "") or "").strip()
+        if size <= 0:
+            # 定时录制/防爆盘收尾也可能一个样本都没写进来，别拿「已自行结束」当正常。
+            return (f"错误: 最近一次录制（已自行结束）是 0 字节：{last}\n"
+                    + (f"后端原因: {rec}\n" if rec else "")
+                    + "没有写入任何样本，不能回放或解码。"), {}
+        text = (f"没有正在进行的录制（已自行结束，多为定时录制到点或防爆盘到限）\n"
                 f"最近一次录制文件: {last}\n"
-                f"大小: {os.path.getsize(last)/1024:.1f} KB"), {"recording_path": last}
+                f"大小: {size/1024:.1f} KB")
+        return (_append_warning(text, rec) if rec else text), {"recording_path": last}
     path = str(backend.stop_recording() or "").strip()
     if not path:
         # 停止动作发生了却没留下路径：不许拼成「文件: / 大小: 0.0 KB」冒充写成功，
@@ -5064,19 +5076,26 @@ def _record_stop(mgr):
         return ("错误: 录制已停止，但后端没有给出文件路径（这不等于没有写入）；"
                 "先 sdr_status 看 recording_path，或直接看录制目录里最新的文件。"), {}
     if not os.path.exists(path):
-        # 录制线程建不出文件（目录不可写/盘满/中途断开）时它只把异常打进日志，
-        # status 里没有原因可引。这里只说事实 + 下一步，不替它猜原因。
+        # 录制线程建不出文件（目录不可写/盘满/中途断开）时异常只进日志；
+        # 现在后端把原因写进 status.recording_error，能转述就转述，不替它猜。
+        rec = str(getattr(backend.status, "recording_error", "") or "").strip()
         return (f"错误: 录制已停止，但文件没有生成：{path}\n"
-                "后端没把失败原因带回（录制线程的异常只进日志），"
-                "可先看 sdr_status 的链路/最近数据与录制目录权限、磁盘剩余空间。\n"
+                + (f"后端原因: {rec}\n" if rec
+                   else "后端没把失败原因带回（录制线程的异常只进日志）。\n")
+                + "可先看 sdr_status 的链路/最近数据与录制目录权限、磁盘剩余空间。\n"
                 "这个路径不能拿去解码或回放。"), {}
     size = os.path.getsize(path)
     if size <= 0:
+        rec = str(getattr(backend.status, "recording_error", "") or "").strip()
         return (f"错误: 录制已停止，文件是 0 字节：{path}\n"
-                "一个样本都没写进去，不能当有效录制回放或解码；"
+                + (f"后端原因: {rec}\n" if rec else "")
+                + "一个样本都没写进去，不能当有效录制回放或解码；"
                 "先确认录制期间设备有数据（sdr_status 的链路/最近数据），再重录。"), {}
     text = f"录制已停止\n文件: {path}\n大小: {size/1024:.1f} KB"
-    return text, {"recording_path": path}
+    # 文件在、但收尾/sidecar 出过问题：成功回执后面必须带出来，否则回放方
+    # 会以为元数据齐全（缺 sidecar 时采样率/中心频率只能靠猜）。
+    rec = str(getattr(backend.status, "recording_error", "") or "").strip()
+    return (_append_warning(text, rec) if rec else text), {"recording_path": path}
 
 def _sidecar_number(meta, keys) -> Optional[float]:
     """从 sidecar 里按多个候选键取一个正数；取不到返回 None（不猜 0）。
