@@ -66,9 +66,9 @@ object FriendlyError {
             detail.contains("IPv4") || detail.contains("主机必须") ->
                 "桌面地址要填局域网 IPv4 地址（例如 192.168.1.20）"
             code == "bad_role" || detail.contains("角色必须是") ->
-                "设备角色不合法；在电脑端改用 headset 角色配对"
+                "设备角色不合法；在电脑端改用头显角色配对"
             code == "command_role_denied" || (detail.contains("角色") && detail.contains("不能")) ->
-                "当前设备角色没有这项权限；在电脑端改用 headset 角色配对"
+                "当前设备角色没有这项权限；在电脑端改用头显角色配对"
             status == 401 || code == "unauthorized" || lower.contains("unauthorized") ||
                 detail.contains("缺少或无效的设备 token") ->
                 "未通过网关验证；重新配对或重新输入配对码"

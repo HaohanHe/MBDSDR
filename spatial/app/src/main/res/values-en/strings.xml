@@ -3,7 +3,7 @@
     <string name="hud_title">Sky dome · the whole space is the celestial sphere</string>
     <string name="hud_base_credit">Base map HYG v4.1 · V≤6.0 · J2000</string>
     <string name="hud_base_limits">No precession, proper motion, or refraction · %1$s</string>
-    <string name="hud_base_loading">Star catalog: parsing… (first frame is not blocked)</string>
+    <string name="hud_base_loading">Loading star catalog… stars appear shortly</string>
     <string name="hud_lst"> · LST %1$s h</string>
     <string name="hud_sdr">SDR: %1$s</string>
     <string name="hud_sun_moon">Sun %1$d° · Moon %2$d° · %3$d%% lit · %4$s (low precision)</string>
@@ -11,9 +11,9 @@
     <string name="hud_planets">Visible planets: %1$s</string>
     <string name="hud_angular">True angular size: Sun %1$s · Moon %2$s%3$s</string>
     <string name="hud_angular_planets"> · Planets %1$s</string>
-    <string name="hud_angular_note">Planets are usually under one pixel; the marker is a minimum dot plus glow, not a size exaggeration.</string>
-    <string name="hud_site_example">Example site 0,0: not your location; bearings are not your window.\nLoad an observation bundle or pair the desktop authority.</string>
-    <string name="hud_aim">Aim (%1$s) az %2$d° / alt %3$d° → %4$s</string>
+    <string name="hud_angular_note">Planets are usually under one pixel; the chart draws a minimum dot plus glow.</string>
+    <string name="hud_site_example">Site: %1$s (%2$s) · demo preset, not your location\nLoad an observation bundle or pair with the desktop to switch to your real site</string>
+    <string name="hud_aim">Aim (%1$s) az %2$d° · el %3$d° → %4$s</string>
     <string name="hud_aim_hand">Hand</string>
     <string name="hud_aim_hud">HUD</string>
     <string name="hud_hand_tracking">Hand tracking: %1$s</string>
@@ -37,8 +37,8 @@
     <string name="btn_point_phone">Aim by phone</string>
     <string name="btn_az_minus">Az −10°</string>
     <string name="btn_az_plus">Az +10°</string>
-    <string name="btn_alt_minus">Alt −5°</string>
-    <string name="btn_alt_plus">Alt +5°</string>
+    <string name="btn_alt_minus">El −5°</string>
+    <string name="btn_alt_plus">El +5°</string>
     <string name="btn_aim_aos">Aim AOS</string>
     <string name="btn_aim_now">Aim now</string>
     <string name="btn_follow_on">Follow pass</string>
