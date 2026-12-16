@@ -37,7 +37,7 @@ fun TerrainPreview(modifier: Modifier = Modifier) {
     if (loadError != null) {
         Text(
             text = "地形加载失败：$loadError",
-            style = PicoTheme.typography.bodySmall,
+            style = UiType.Caption,
             color = PicoTheme.colorScheme.error,
         )
         return

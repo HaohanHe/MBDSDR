@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.mbdsdr.spatial.data.SpectrumFormat
 import com.mbdsdr.spatial.data.SpectrumFrame
 import com.mbdsdr.spatial.ui.UiTokens
+import com.mbdsdr.spatial.ui.UiType
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
@@ -97,7 +98,7 @@ fun SpectrumCanvas(
                 Text(
                     text = it,
                     modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     // 官方 LabelTertiaryAlpha 在我们这块近黑底上几乎读不出来
                     // （评审第一眼就会以为进度是坏的），换成我们自己的次要文字色。
                     color = UiTokens.TextMuted,

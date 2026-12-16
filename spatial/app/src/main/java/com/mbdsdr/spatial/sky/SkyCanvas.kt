@@ -231,7 +231,7 @@ fun SkyCanvas(
                 if (!loaded && emptyHint == null) {
                     Text(
                         text = "内置回放档案载入后会自动出现；也可以点下方「选择观测包目录」载入自己的观测包。",
-                        style = PicoTheme.typography.bodySmall,
+                        style = UiType.Caption,
                         color = UiTokens.TextSecondary,
                     )
                 }
@@ -240,13 +240,13 @@ fun SkyCanvas(
                 Text(
                     text = "头顶",
                     modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     color = UiTokens.TextSecondary,
                 )
                 Text(
                     text = countText(stars.size, totalStars, truncated, dsos.size, baseCount),
                     modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     color = UiTokens.TextTertiary,
                 )
             }
@@ -397,13 +397,13 @@ fun SkyCanvas(
             Text(
                 text = "头顶",
                 modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = PicoTheme.colorTokens.LabelSecondaryAlpha,
             )
             Text(
                 text = countText(stars.size, totalStars, truncated, dsos.size, baseCount),
                 modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = PicoTheme.colorTokens.LabelTertiaryAlpha,
             )
             Column(
@@ -413,7 +413,7 @@ fun SkyCanvas(
                 if (baseNote != null) {
                     Text(
                         text = baseNote,
-                        style = PicoTheme.typography.bodySmall,
+                        style = UiType.Caption,
                         color = UiTokens.TextSecondary,
                     )
                 }
@@ -421,12 +421,12 @@ fun SkyCanvas(
                     Text(
                         text = "深空来源：${dsoSource?.source ?: "未知"} · " +
                             (dsoSource?.sourceLicense ?: "许可未知"),
-                        style = PicoTheme.typography.bodySmall,
+                        style = UiType.Caption,
                         color = UiTokens.TextSecondary,
                     )
                     Text(
                         text = dsoHonestyText(dsoHonesty),
-                        style = PicoTheme.typography.bodySmall,
+                        style = UiType.Caption,
                         color = UiTokens.TextTertiary,
                     )
                 }

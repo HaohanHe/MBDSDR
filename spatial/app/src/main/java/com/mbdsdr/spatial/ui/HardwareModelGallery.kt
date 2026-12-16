@@ -116,7 +116,7 @@ internal fun HardwareModelGallery(
         )
         Text(
             text = DEMO_BOUNDARY,
-            style = PicoTheme.typography.bodySmall,
+            style = UiType.Caption,
             color = PicoTheme.colorScheme.labelSecondary,
         )
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -141,7 +141,7 @@ internal fun HardwareModelGallery(
                             ) {
                                 Text(
                                     text = if (isSelected) "当前 · ${model.label}" else model.label,
-                                    style = PicoTheme.typography.bodySmall,
+                                    style = UiType.Caption,
                                 )
                             }
                         }
@@ -156,7 +156,7 @@ internal fun HardwareModelGallery(
                 } else {
                     "未找到所选硬件模型，请重新选择。"
                 },
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = PicoTheme.colorScheme.labelSecondary,
                 modifier = Modifier.semantics {
                     contentDescription = "当前没有可显示的硬件模型"
@@ -170,7 +170,7 @@ internal fun HardwareModelGallery(
             )
             Text(
                 text = selectedModel.description,
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = PicoTheme.colorScheme.labelSecondary,
             )
             // A new key disposes the old owner/entity before the next preview starts.
@@ -202,7 +202,7 @@ internal fun HardwareModelPreview(model: HardwareModel) {
         if (loadError != null) {
             Text(
                 text = "${model.label}加载失败：$loadError",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = PicoTheme.colorScheme.error,
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -236,7 +236,7 @@ internal fun HardwareModelPreview(model: HardwareModel) {
             )
             Text(
                 text = if (loaded) "模型已加载" else "正在加载本地模型…",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = PicoTheme.colorScheme.labelSecondary,
                 modifier = Modifier
                     .align(Alignment.TopStart)
