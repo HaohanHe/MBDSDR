@@ -226,14 +226,19 @@ fun GatewayPanel(
             }
         }
         }
-        Text(
-            text = state.status,
-            style = UiType.Body,
-            color = when {
-                state.authInvalid || state.statusStale || !state.paired -> UiTokens.Honest
-                else -> UiTokens.Status
-            },
-        )
+        if (state.busy) {
+            val busySince = remember { SystemClock.elapsedRealtime() }
+            IndeterminateProgress(label = state.status, startedAtElapsedMs = busySince)
+        } else {
+            Text(
+                text = state.status,
+                style = UiType.Body,
+                color = when {
+                    state.authInvalid || state.statusStale || !state.paired -> UiTokens.Honest
+                    else -> UiTokens.Status
+                },
+            )
+        }
         // 按钮变灰也要说清「为什么不可用」和「现在能做什么」，不让人靠猜。
         disabledHint(state)?.let { hint ->
             Text(

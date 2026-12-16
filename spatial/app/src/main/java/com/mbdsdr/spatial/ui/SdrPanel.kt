@@ -1,6 +1,7 @@
 package com.mbdsdr.spatial.ui
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -132,6 +133,7 @@ fun SdrPanel(
     var peakToNoiseDb by remember { mutableStateOf<Double?>(null) }
     var lastDiagAtMs by remember { mutableStateOf(0L) }
     var receivedFrame by remember { mutableStateOf(false) }
+    var connectStartedAtMs by remember { mutableStateOf(0L) }
     var tunedCenterHz by remember { mutableStateOf(0L) }
     var tunedSampleRateHz by remember {
         mutableStateOf(SdrSession.DEFAULT_SAMPLE_RATE_HZ)
@@ -207,11 +209,13 @@ fun SdrPanel(
     // 离线 SSTV：录制 IQ8 → NFM → VIS → Robot 36/72；与接收/回放/录制互斥。
     var offlineJob by remember { mutableStateOf<Job?>(null) }
     var offlineText by remember { mutableStateOf<String?>(null) }
+    var offlineStartedAtMs by remember { mutableStateOf(0L) }
     var offlineResult by remember { mutableStateOf<RecordedSstvDecoder.Result?>(null) }
     var offlineVersion by remember { mutableStateOf(0) }
     // 离线 APT：录制 IQ8 → NFM ±17 kHz → 2400 Hz AM → A/B 云图。
     var offlineAptJob by remember { mutableStateOf<Job?>(null) }
     var offlineAptText by remember { mutableStateOf<String?>(null) }
+    var offlineAptStartedAtMs by remember { mutableStateOf(0L) }
     var offlineAptResult by remember { mutableStateOf<RecordedAptDecoder.Result?>(null) }
     var offlineAptVersion by remember { mutableStateOf(0) }
 
@@ -667,6 +671,7 @@ fun SdrPanel(
             offlineText = "还没有可解码的录制：先接收后点「录制 IQ8」"
             return
         }
+        offlineStartedAtMs = SystemClock.elapsedRealtime()
         offlineText = "离线解码中：${file.name}（NFM → VIS → Robot 36/72，最多 100 s）"
         offlineResult = null
         offlineJob = scope.launch {
@@ -704,6 +709,7 @@ fun SdrPanel(
             offlineAptText = "还没有可解码的录制：先接收后点「录制 IQ8」"
             return
         }
+        offlineAptStartedAtMs = SystemClock.elapsedRealtime()
         offlineAptText = "离线解 APT：${file.name}（NFM ±17 kHz → 2400 Hz AM，最多 120 s）"
         offlineAptResult = null
         offlineAptJob = scope.launch {
@@ -921,6 +927,7 @@ fun SdrPanel(
         pendingSession = sdr
         receivedFrame = false
         running = true
+        connectStartedAtMs = SystemClock.elapsedRealtime()
         status = "申请授权并连接 rtl_tcp…"
         scope.launch {
             try {
@@ -1408,6 +1415,12 @@ fun SdrPanel(
             }
         }
         }
+        if ((running && !receivedFrame) || stopping) {
+            IndeterminateProgress(
+                label = if (stopping) "正在关闭连接并释放授权…" else "正在连接并等待首帧…",
+                startedAtElapsedMs = connectStartedAtMs.takeIf { t -> t > 0L },
+            )
+        }
         Text(
             text = status,
             style = UiType.Body,
@@ -1669,11 +1682,18 @@ fun SdrPanel(
             )
         }
         offlineText?.let {
-            Text(
-                text = it,
-                style = PicoTheme.typography.bodySmall,
-                color = UiTokens.Status,
-            )
+            if (offlineJob != null) {
+                IndeterminateProgress(
+                    label = it,
+                    startedAtElapsedMs = offlineStartedAtMs.takeIf { t -> t > 0L },
+                )
+            } else {
+                Text(
+                    text = it,
+                    style = PicoTheme.typography.bodySmall,
+                    color = UiTokens.Status,
+                )
+            }
         }
         offlineResult?.decoder?.takeIf { it.rowsDecoded > 0 }?.let { decoder ->
             SstvImageCanvas(
@@ -1683,11 +1703,18 @@ fun SdrPanel(
             )
         }
         offlineAptText?.let {
-            Text(
-                text = it,
-                style = PicoTheme.typography.bodySmall,
-                color = UiTokens.Status,
-            )
+            if (offlineAptJob != null) {
+                IndeterminateProgress(
+                    label = it,
+                    startedAtElapsedMs = offlineAptStartedAtMs.takeIf { t -> t > 0L },
+                )
+            } else {
+                Text(
+                    text = it,
+                    style = PicoTheme.typography.bodySmall,
+                    color = UiTokens.Status,
+                )
+            }
         }
         offlineAptResult?.apt?.takeIf { it.present }?.let { apt ->
             AptImageCanvas(

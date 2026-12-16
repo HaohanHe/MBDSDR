@@ -29,6 +29,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextFieldColors
 import com.pico.spatial.ui.design.TextFieldDefaults
@@ -202,15 +208,30 @@ fun ActionChip(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = UiType.Body,
-            color = when {
-                !enabled -> UiTokens.TextMuted
-                on -> UiTokens.Selected
-                else -> UiTokens.TextPrimary
-            },
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // 选中态双通道：颜色 + 圆点形状，不靠轨道透明度那一点差值。
+            if (on) {
+                Box(
+                    Modifier
+                        .width(6.dp)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (enabled) UiTokens.Selected else UiTokens.TextMuted),
+                )
+            }
+            Text(
+                text = text,
+                style = UiType.Body,
+                color = when {
+                    !enabled -> UiTokens.TextMuted
+                    on -> UiTokens.Selected
+                    else -> UiTokens.TextPrimary
+                },
+            )
+        }
     }
 }
 
@@ -368,6 +389,52 @@ fun StatusColumn(
         )
         Text(text = value, style = UiType.Title, color = tone)
         Text(text = detail, style = UiType.Caption, color = UiTokens.TextTertiary)
+    }
+}
+
+/**
+ * 不定态进度：不假造百分比——一颗呼吸光点 + 文案（可带已等秒数）。
+ * 用于「不知道还要多久」的忙碌态（配对中 / 申请授权并连接 / 离线解码）。
+ */
+@Composable
+fun IndeterminateProgress(
+    label: String,
+    modifier: Modifier = Modifier,
+    tone: Color = UiTokens.Status,
+    startedAtElapsedMs: Long? = null,
+) {
+    val pulse = remember { Animatable(0.35f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            pulse.animateTo(1f, tween(600))
+            pulse.animateTo(0.35f, tween(600))
+        }
+    }
+    val elapsedSec: Long? = if (startedAtElapsedMs != null) {
+        val now by produceState(SystemClock.elapsedRealtime(), key1 = startedAtElapsedMs) {
+            while (true) {
+                value = SystemClock.elapsedRealtime()
+                delay(1_000)
+            }
+        }
+        ((now - startedAtElapsedMs) / 1000L).coerceAtLeast(0L)
+    } else {
+        null
+    }
+    val shown = if (elapsedSec == null) label else "$label · 已等 ${elapsedSec} s"
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .width(10.dp)
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tone.copy(alpha = pulse.value)),
+        )
+        Text(text = shown, style = UiType.Caption, color = tone)
     }
 }
 

@@ -5071,14 +5071,14 @@ private fun ImmersiveHeadReadout(
             // 文案与退出时的「退出只听」同一套词，不要一会儿「只看」一会儿「只听」。
             HudPill(
                 text = "只听 SDR",
-                tone = UiTokens.TextMuted,
+                tone = UiTokens.TextSecondary,
                 onClick = onEnterSdrOnly,
             )
             // 工作台：Stage 里没有别的平面入口（底部 2D 控制条在 Stage 中不渲染），
             // 想调频、配对、看档案必须从这里进。
             HudPill(
                 text = "工作台",
-                tone = UiTokens.TextMuted,
+                tone = UiTokens.TextSecondary,
                 onClick = onOpenWorkbench,
             )
         }
