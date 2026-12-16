@@ -147,6 +147,8 @@ class _TapRadio extends ChangeNotifier implements RadioApi {
 void main() {
   testWidgets('点书签 chip 真实跳频并应用模式', (tester) async {
     final radio = _TapRadio();
+    // 书签跳频只在已连接时可用（未连接禁用是诚实行为）。
+    radio.status = ConnectionStatus.connected;
     const bookmarks = <Bookmark>[
       Bookmark(name: '测试台', frequencyHz: 146520000, mode: 'wfm', bandwidthHz: 200000),
     ];

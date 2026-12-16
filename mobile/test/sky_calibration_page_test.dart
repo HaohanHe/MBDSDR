@@ -135,7 +135,7 @@ void main() {
     final Map<String, dynamic> en = readArb('en');
     final Map<String, dynamic> ja = readArb('ja');
     final Set<String> zhKeys = calibrationKeys(zh);
-    expect(zhKeys, hasLength(47));
+    expect(zhKeys, hasLength(50));
     expect(calibrationKeys(en), zhKeys);
     expect(calibrationKeys(ja), zhKeys);
     for (final String key in zhKeys) {
