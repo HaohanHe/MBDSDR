@@ -1546,9 +1546,12 @@ class _ControlPanel extends StatelessWidget {
                         ? AppTokens.accent
                         : AppTokens.textAt(AppTokens.textAlphaFaint),
                   ),
-                  Text(
-                    connected ? t.scanTitle : t.scanNeedsConnection,
-                    style: AppTokens.auxiliary,
+                  Flexible(
+                    child: Text(
+                      connected ? t.scanTitle : t.scanNeedsConnection,
+                      style: AppTokens.auxiliary,
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ],
               ),

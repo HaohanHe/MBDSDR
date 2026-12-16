@@ -13,6 +13,7 @@ import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/pages/help_page.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
+import 'package:mbdsdr_mobile/widgets/first_run_guide.dart';
 import 'package:provider/provider.dart';
 
 class _MemKv implements KvStore {
@@ -190,7 +191,10 @@ void main() {
     await tester.pumpWidget(_wrap(settings, radio));
     await tester.pump();
 
-    await tester.tap(find.text('去设置'));
+    await tester.tap(find.descendant(
+      of: find.byType(FirstRunGuide),
+      matching: find.text('去设置'),
+    ));
     await tester.pump();
 
     // 引导仍在（去设置不清标记），但外壳已切到设置页（底栏设置项高亮）。

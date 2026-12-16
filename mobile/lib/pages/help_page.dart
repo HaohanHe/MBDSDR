@@ -29,7 +29,8 @@ class HelpPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: AppTokens.spacingM),
             child: Text(
-              AppLocalizations.of(context)!.helpChineseOnlyNotice,
+              AppLocalizations.of(context)?.helpChineseOnlyNotice ??
+                  '应用手册目前只有中文版；其他语言界面下此页仍显示中文。',
               style: AppTokens.auxiliary,
             ),
           ),
