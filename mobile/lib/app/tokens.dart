@@ -379,6 +379,10 @@ abstract final class AppTokens {
   /// 导航预测标签最大宽。
   static const double kSkyNavLabelMaxWidth = 110.0;
 
+  /// 导航预测标签最多绘制数量（按仰角从高到低取前 N 个，其余只画空心圈）。
+  /// 真机实测：9+ 颗 GNSS 同时在视时全量标签会铺满雷达并压住方位/仰角度数。
+  static const int kSkyNavLabelMaxCount = 5;
+
   /// 卫星名标签最大宽。
   static const double kSkySatLabelMaxWidth = 96.0;
 

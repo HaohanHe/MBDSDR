@@ -277,18 +277,30 @@ class _PolarPainter extends CustomPainter {
     final R = side / 2 - AppTokens.kSkyOuterMargin;
     if (R <= AppTokens.kSkyMinRadius) return;
 
-    _paintGrid(canvas, c, R);
+    // 方位/仰角度数与四正方位字母先占位：标签不得压住网格文字。
+    final gridLabels = <Rect>[];
+    _paintGrid(canvas, c, R, gridLabels);
     _paintArcs(canvas, c, R);
     _paintSelectedTrajectory(canvas, c, R);
     _paintNavRings(canvas, c, R);
+    // 星点/空心圈不进 occupied（否则 30+ 个圈会把所有标签都挤没），
+    // 而作为「软避让」标记：候选位置里优先选不压圈、且尽量靠近星点的那个。
+    final markers = <Rect>[
+      for (final v in <SatVisibility>[...visible, ...navVisible])
+        if (v.el > 0.0)
+          Rect.fromCircle(
+            center: polarPoint(c, R, v.az, v.el),
+            radius: AppTokens.kSkyNavRingRadius,
+          ),
+    ];
     // 真实卫星标签优先占位；导航星标签最后画，复用同一批已占矩形，
     // 避免「预: GPS…」几十个标签在中天叠成一团。
-    final occupied = _paintSatellites(canvas, c, R, size);
-    _paintNavLabels(canvas, c, R, size, occupied);
+    final occupied = _paintSatellites(canvas, c, R, size, gridLabels, markers);
+    _paintNavLabels(canvas, c, R, size, occupied, markers);
   }
 
   // ---- 网格：极淡，不喧宾夺主 --------------------------------------------
-  void _paintGrid(Canvas canvas, Offset c, double R) {
+  void _paintGrid(Canvas canvas, Offset c, double R, List<Rect> occupied) {
     final faint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = AppTokens.kSkyGridStrokeWidth;
@@ -325,11 +337,11 @@ class _PolarPainter extends CustomPainter {
           c + dir * (R + AppTokens.kSkyTickLength), faint);
     }
 
-    _paintAzimuthLabels(canvas, c, R);
-    _paintAltitudeLabels(canvas, c, R);
+    _paintAzimuthLabels(canvas, c, R, occupied);
+    _paintAltitudeLabels(canvas, c, R, occupied);
   }
 
-  void _paintAzimuthLabels(Canvas canvas, Offset c, double R) {
+  void _paintAzimuthLabels(Canvas canvas, Offset c, double R, List<Rect> occupied) {
     final Map<int, String> cardinal = cardinals;
     for (var az = 0; az < 360; az += 30) {
       final theta = az * math.pi / 180.0;
@@ -348,11 +360,13 @@ class _PolarPainter extends CustomPainter {
       )..layout();
       final at = c +
           dir * (R + AppTokens.kSkyOuterMargin - AppTokens.kSkyAzLabelInset);
-      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+      final topLeft = at - Offset(tp.width / 2, tp.height / 2);
+      tp.paint(canvas, topLeft);
+      occupied.add((topLeft & tp.size).inflate(1));
     }
   }
 
-  void _paintAltitudeLabels(Canvas canvas, Offset c, double R) {
+  void _paintAltitudeLabels(Canvas canvas, Offset c, double R, List<Rect> occupied) {
     // 在西侧（270°）辐条上标注 30°/60° 仰角圈。
     for (final el in _altitudeRings) {
       final p = polarPoint(c, R, 270.0, el);
@@ -365,8 +379,10 @@ class _PolarPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, p +
-          Offset(AppTokens.kSkyAltLabelDx, -tp.height + AppTokens.kSkyAltLabelDy));
+      final topLeft = p +
+          Offset(AppTokens.kSkyAltLabelDx, -tp.height + AppTokens.kSkyAltLabelDy);
+      tp.paint(canvas, topLeft);
+      occupied.add((topLeft & tp.size).inflate(1));
     }
   }
 
@@ -453,11 +469,20 @@ class _PolarPainter extends CustomPainter {
   }
 
   // ---- 导航星「预:」标签：与真实卫星标签共用避让，宁缺不叠 --------------
-  void _paintNavLabels(
-      Canvas canvas, Offset c, double R, Size size, List<Rect> occupied) {
+  void _paintNavLabels(Canvas canvas, Offset c, double R, Size size,
+      List<Rect> occupied, List<Rect> markers) {
     final items = navVisible.where((v) => v.el > 0.0).toList()
       ..sort((a, b) => b.el.compareTo(a.el));
-    for (final v in items) {
+    // 只给仰角最高的前 N 颗画标签；其余保留空心圈，避免真机上铺满整张雷达。
+    // 标记圈本身也占位，所以近天顶拥挤时逐级外扩锚点（15 → 26 → 38），
+    // 放远后补一根细引线指向星点；实在放不下宁可少画一个，也不叠字压圈。
+    const radii = <double>[
+      AppTokens.kSkyLabelAnchorRadius,
+      AppTokens.kSkyLabelAnchorRadius * 1.75,
+      AppTokens.kSkyLabelAnchorRadius * 2.55,
+    ];
+    const pad = AppTokens.kSkyLabelPad;
+    for (final v in items.take(AppTokens.kSkyNavLabelMaxCount)) {
       final p = polarPoint(c, R, v.az, v.el);
       final tp = TextPainter(
         text: TextSpan(
@@ -470,24 +495,63 @@ class _PolarPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: AppTokens.kSkyNavLabelMaxWidth);
 
-      final placed = placeLabelAvoiding(
-        point: p,
-        labelWidth: tp.width,
-        labelHeight: tp.height,
-        canvasSize: size,
-        occupied: occupied,
-      );
-      if (placed == null) continue;
-      occupied.add(placed.rect);
-      tp.paint(canvas, placed.anchor - Offset(tp.width / 2, tp.height / 2));
+      Rect? chosen;
+      Offset? anchor;
+      var bestHits = 1 << 30;
+      for (final radius in radii) {
+        for (var k = 0; k < 8; k++) {
+          final ang = -math.pi / 2 + k * math.pi / 4.0;
+          final lp = p + Offset(math.cos(ang), math.sin(ang)) * radius;
+          final rect = Rect.fromCenter(
+            center: lp,
+            width: tp.width + pad * 2,
+            height: tp.height + pad * 2,
+          );
+          if (rect.left < AppTokens.kSkyEdgeInset ||
+              rect.right > size.width - AppTokens.kSkyEdgeInset ||
+              rect.top < AppTokens.kSkyEdgeInset ||
+              rect.bottom > size.height - AppTokens.kSkyEdgeInset) {
+            continue;
+          }
+          if (occupied.any((r) => r.overlaps(rect))) continue;
+          var hits = 0;
+          for (final m in markers) {
+            if (m.overlaps(rect)) hits++;
+          }
+          if (hits < bestHits) {
+            bestHits = hits;
+            chosen = rect;
+            anchor = lp;
+          }
+          if (bestHits == 0) break;
+        }
+        if (bestHits == 0) break;
+      }
+      if (chosen == null || anchor == null) continue;
+      occupied.add(chosen);
+      if ((anchor - p).distance > AppTokens.kSkyLeaderMinGap) {
+        canvas.drawLine(
+          p,
+          anchor -
+              Offset(tp.width / 2, tp.height / 2) *
+                  AppTokens.kSkyLeaderEndFraction,
+          Paint()
+            ..color = AppTokens.warning.withValues(alpha: 0.35)
+            ..strokeWidth = AppTokens.kSkyLeaderStrokeWidth,
+        );
+      }
+      tp.paint(canvas, anchor - Offset(tp.width / 2, tp.height / 2));
     }
   }
 
   // ---- 卫星点 + 避让标签 --------------------------------------------------
   /// 返回已占用的标签矩形，供导航星标签继续避让（真实卫星优先）。
-  List<Rect> _paintSatellites(Canvas canvas, Offset c, double R, Size size) {
+  List<Rect> _paintSatellites(Canvas canvas, Offset c, double R, Size size,
+      List<Rect> reserved, List<Rect> markers) {
+    // 网格文字先占位；真实卫星标签与导航星标签都在此基础上继续避让。
+    final occupied = <Rect>[...reserved];
     final items = visible.where((v) => v.el > 0.0).toList();
-    if (items.isEmpty) return <Rect>[];
+    if (items.isEmpty) return occupied;
 
     // 仰角最高（最接近过顶）者用 accent 高亮。
     SatVisibility? top;
@@ -523,7 +587,6 @@ class _PolarPainter extends CustomPainter {
 
     // 标签避让：仰角高的优先；8 向试位，重叠/越界则放弃（宁可稀疏不叠字）。
     items.sort((a, b) => b.el.compareTo(a.el));
-    final occupied = <Rect>[];
     const pad = AppTokens.kSkyLabelPad;
     for (final v in items) {
       final p = polarPoint(c, R, v.az, v.el);
@@ -541,6 +604,7 @@ class _PolarPainter extends CustomPainter {
 
       Rect? chosen;
       Offset? anchor;
+      var bestHits = 1 << 30;
       for (var k = 0; k < 8; k++) {
         final ang = k * math.pi / 4.0;
         final lp = p +
@@ -556,9 +620,17 @@ class _PolarPainter extends CustomPainter {
         }
         // 不与已放置标签重叠。
         if (occupied.any((r) => r.overlaps(rect))) continue;
-        chosen = rect;
-        anchor = lp;
-        break;
+        // 软避让：优先不压住任何星点/空心圈。
+        var hits = 0;
+        for (final m in markers) {
+          if (m.overlaps(rect)) hits++;
+        }
+        if (hits < bestHits) {
+          bestHits = hits;
+          chosen = rect;
+          anchor = lp;
+        }
+        if (bestHits == 0) break;
       }
       if (chosen == null || anchor == null) continue;
       occupied.add(chosen);

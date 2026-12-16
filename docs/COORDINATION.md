@@ -3942,6 +3942,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/services/tle_client.dart` | 冲刺线/6fc90c2d（TLE 错误文案去裸枚举/URI，改可操作提示） | 2026-12-17 02:48 | 本笔 |
 | `mobile/test/sky_page_test.dart` | 冲刺线/6fc90c2d（天空页测试同步分组标签断言） | 2026-12-17 02:48 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 02:48 | 本笔 |
+| `mobile/lib/widgets/compass_dial.dart` | 冲刺线/6fc90c2d（SkyRadar 导航标签降噪：网格占位+前5颗+锚点外扩引线+软避让星点） | 2026-12-17 02:58 | 本笔 |
+| `mobile/lib/app/tokens.dart` | 冲刺线/6fc90c2d（新增导航标签最大数量 token kSkyNavLabelMaxCount） | 2026-12-17 02:58 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（无 host 时不重复显示设置 rtl_tcp 地址按钮） | 2026-12-17 02:58 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（未连接时不显示默认频率/模式读数） | 2026-12-17 02:58 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 02:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

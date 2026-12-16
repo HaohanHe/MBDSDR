@@ -293,6 +293,7 @@ class _AudioRoutingStatus extends StatelessWidget {
         ? (radio.squelchOpen ? l10n.recordingsSquelchOpen : l10n.recordingsSquelchClosed)
         : l10n.recordingsSquelchBypass;
     final mhz = (radio.freqHz / 1e6).toStringAsFixed(4);
+    final connected = radio.status == ConnectionStatus.connected;
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
@@ -311,7 +312,9 @@ class _AudioRoutingStatus extends StatelessWidget {
           const SizedBox(width: AppTokens.spacingM),
           Text('$conn · $gate', style: AppTokens.auxiliary),
           const Spacer(),
-          Text('$mhz MHz · ${radio.mode.label}', style: AppTokens.mono),
+          // 未连接时不显示 144.0000 MHz 默认读数，避免误以为正在收音。
+          if (connected)
+            Text('$mhz MHz · ${radio.mode.label}', style: AppTokens.mono),
         ],
       ),
     );

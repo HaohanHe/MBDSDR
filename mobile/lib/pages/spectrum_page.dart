@@ -1159,7 +1159,8 @@ class _ControlPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // 竖屏：主操作置顶（面板高度只有半屏，先给连接/断开）。
-            if (primaryActionFirst) ...[
+            // 未配置 host 时「设置 rtl_tcp 地址」已由下方空态给出，这里不再重复。
+            if (primaryActionFirst && _hasHost) ...[
               _primaryAction(context, connected),
               const SizedBox(height: AppTokens.spacingL),
             ],
@@ -1440,7 +1441,7 @@ class _ControlPanel extends StatelessWidget {
               onSelectionChanged: (s) => onPersistenceChanged(s.first),
             ),
             // ---- 组间分段：主操作（宽屏留在底部；竖屏已提前到面板顶部）----
-            if (!primaryActionFirst) ...[
+            if (!primaryActionFirst && _hasHost) ...[
               const SizedBox(height: AppTokens.spacingL),
               // 连接 / 断开。
               _primaryAction(context, connected),
