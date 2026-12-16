@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
+import '../l10n/gen/app_localizations.dart';
 
 class HelpPage extends StatelessWidget {
   const HelpPage({super.key});
@@ -24,7 +25,14 @@ class HelpPage extends StatelessWidget {
       ),
       body: ListView(
         padding: const EdgeInsets.all(AppTokens.spacingL),
-        children: const <Widget>[
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppTokens.spacingM),
+            child: Text(
+              AppLocalizations.of(context)!.helpChineseOnlyNotice,
+              style: AppTokens.auxiliary,
+            ),
+          ),
           _Section(
             title: '快速开始',
             children: <Widget>[

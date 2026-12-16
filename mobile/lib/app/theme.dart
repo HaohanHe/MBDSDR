@@ -82,6 +82,8 @@ abstract final class AppTheme {
       textTheme: base.textTheme.apply(
         bodyColor: AppTokens.textPrimary,
         displayColor: AppTokens.textPrimary,
+        fontFamily: AppTokens.sansFallback.first,
+        fontFamilyFallback: AppTokens.sansFallback,
       ),
       // 涟漪克制：低透明度淡入，不做高亮强闪。
       splashColor: AppTokens.accent.withValues(alpha: 0.08),
