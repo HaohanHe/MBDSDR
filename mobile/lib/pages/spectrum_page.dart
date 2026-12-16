@@ -1135,7 +1135,7 @@ class _ControlPanel extends StatelessWidget {
     );
     if (result == null) return;
     onAddBookmark?.call(
-      result.trim(),
+      result.trim() == preset ? '' : result.trim(),
       controller.freqHz,
       controller.mode.name,
       bandwidthForMode(controller.mode),
