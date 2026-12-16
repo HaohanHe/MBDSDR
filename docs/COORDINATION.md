@@ -4058,6 +4058,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/services/chat_session_store.dart` | 冲刺线/6fc90c2d（新增 removeLastAssistantLine 按角色+时间戳撤回并落盘） | 2026-12-17 06:24 | 本笔 |
 | `mobile/test/chat_session_store_test.dart` | 冲刺线/6fc90c2d（新增重试撤回半截错误行测试） | 2026-12-17 06:24 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L97 聊天重试重复累积半截错误行修复与重建） | 2026-12-17 06:26 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（扫描方向按钮改用三语 scanUp/scanDown，不再硬编码中文上行/下行） | 2026-12-17 06:29 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 spectrumScanUp/Down（普通键 540）） | 2026-12-17 06:29 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 spectrumScanUp/Down Up/Down） | 2026-12-17 06:29 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 spectrumScanUp/Down アップ/ダウン） | 2026-12-17 06:29 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

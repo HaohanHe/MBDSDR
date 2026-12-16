@@ -867,5 +867,7 @@
   "skyGroupAmateur": "アマチュア",
   "skyGroupWeather": "気象衛星",
   "skyGroupGnss": "GNSS",
-  "skyOfflineTleNotice": "オンライン取得に失敗したため同梱のオフラインTLEスナップショットを使用中（{date} 取得・非リアルタイム、通過時刻にずれの可能性があります）。"
+  "skyOfflineTleNotice": "オンライン取得に失敗したため同梱のオフラインTLEスナップショットを使用中（{date} 取得・非リアルタイム、通過時刻にずれの可能性があります）。",
+  "spectrumScanUp": "アップ",
+  "spectrumScanDown": "ダウン"
 }

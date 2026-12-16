@@ -54,6 +54,8 @@ class SpectrumStrings {
     required this.scanStartLabel,
     required this.scanEndLabel,
     required this.scanDirection,
+    required this.scanUp,
+    required this.scanDown,
     required this.scanHitHold,
     required this.scanContinueNow,
     required this.scanInvalidNumbers,
@@ -124,6 +126,8 @@ class SpectrumStrings {
   final String scanStartLabel;
   final String scanEndLabel;
   final String scanDirection;
+  final String scanUp;
+  final String scanDown;
   final String scanHitHold;
   final String scanContinueNow;
   final String scanInvalidNumbers;
@@ -196,6 +200,8 @@ class SpectrumStrings {
     scanStartLabel: '起始 (MHz)',
     scanEndLabel: '结束 (MHz)',
     scanDirection: '方向',
+    scanUp: '上行',
+    scanDown: '下行',
     scanHitHold: '命中停留',
     scanContinueNow: '立即继续',
     scanInvalidNumbers: '请输入数字（MHz），如 144.800',
@@ -266,6 +272,8 @@ class SpectrumStrings {
     scanStartLabel: l10n.spectrumScanStartLabel,
     scanEndLabel: l10n.spectrumScanEndLabel,
     scanDirection: l10n.spectrumScanDirection,
+    scanUp: l10n.spectrumScanUp,
+    scanDown: l10n.spectrumScanDown,
     scanHitHold: l10n.spectrumScanHitHold,
     scanContinueNow: l10n.spectrumScanContinueNow,
     scanInvalidNumbers: l10n.spectrumScanInvalidNumbers,
@@ -1005,7 +1013,12 @@ class _ControlPanel extends StatelessWidget {
                     ),
                     segments: [
                       for (final d in ScanDirection.values)
-                        ButtonSegment(value: d, label: Text(d.label)),
+                        ButtonSegment(
+                          value: d,
+                          label: Text(
+                            d == ScanDirection.up ? t.scanUp : t.scanDown,
+                          ),
+                        ),
                     ],
                     selected: {dir},
                     onSelectionChanged: (s) => setDialog(() => dir = s.first),
