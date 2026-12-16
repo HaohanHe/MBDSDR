@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../app/readout_source.dart';
 import '../app/tokens.dart';
 import '../dsp/fft_processor.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../models/bookmark.dart';
 import '../models/radio_state.dart';
 import '../services/control_hub_client.dart';
@@ -28,19 +29,326 @@ int bandwidthForMode(DemodMode mode) => switch (mode) {
   DemodMode.wfm => 200000,
 };
 
+/// 频谱页文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
+/// widget 侧从 AppLocalizations 注入其他语言；无 l10n 祖先时回落中文。
+class SpectrumStrings {
+  const SpectrumStrings({
+    required this.unknownError,
+    required this.noRealtimeIq,
+    required this.connectError,
+    required this.notConnectedTitle,
+    required this.retryConnect,
+    required this.setRtlTcpAddress,
+    required this.reconnecting,
+    required this.connecting,
+    required this.squelchOpen,
+    required this.squelchClosed,
+    required this.squelchOff,
+    required this.autoGain,
+    required this.disconnect,
+    required this.frequencyDialogTitle,
+    required this.cancel,
+    required this.frequencyInvalid,
+    required this.confirm,
+    required this.scanTitle,
+    required this.scanStartLabel,
+    required this.scanEndLabel,
+    required this.scanDirection,
+    required this.scanHitHold,
+    required this.scanContinueNow,
+    required this.scanInvalidNumbers,
+    required this.scanEndAfterStart,
+    required this.scanFreqPositive,
+    required this.start,
+    required this.bookmarkTitle,
+    required this.bookmarkNameHint,
+    required this.bookmarkSave,
+    required this.sampleRateLabel,
+    required this.sampleRateUnknownUnsupported,
+    required this.sampleRateUnknownOutOfRange,
+    required this.gain,
+    required this.mute,
+    required this.unmute,
+    required this.squelch,
+    required this.threshold,
+    required this.auto,
+    required this.persistence,
+    required this.clear,
+    required this.persistenceOff,
+    required this.persistenceLow,
+    required this.persistenceHigh,
+    required this.recordingStopTooltip,
+    required this.recordingStartTooltip,
+    required this.recordingNotConnectedTooltip,
+    required this.recordingActive,
+    required this.record,
+    required this.scanPaused,
+    required this.scanning,
+    required this.resume,
+    required this.pause,
+    required this.stop,
+    required this.scanNearbyTooltip,
+    required this.scanNeedsDevice,
+    required this.scanNeedsConnection,
+    required this.bookmarkCurrent,
+    required this.bookmarkedCurrent,
+    required this.pinTooltip,
+    required this.markedCurrent,
+    required this.pinCurrentHint,
+    required this.calipersTitle,
+    required this.placeCursorA,
+    required this.placeCursorB,
+    required this.placeCursorNeedsConnection,
+    required this.clearCursors,
+    AppLocalizations? l10n,
+  }) : _l10n = l10n;
+
+  final String unknownError;
+  final String noRealtimeIq;
+  final String connectError;
+  final String notConnectedTitle;
+  final String retryConnect;
+  final String setRtlTcpAddress;
+  final String reconnecting;
+  final String connecting;
+  final String squelchOpen;
+  final String squelchClosed;
+  final String squelchOff;
+  final String autoGain;
+  final String disconnect;
+  final String frequencyDialogTitle;
+  final String cancel;
+  final String frequencyInvalid;
+  final String confirm;
+  final String scanTitle;
+  final String scanStartLabel;
+  final String scanEndLabel;
+  final String scanDirection;
+  final String scanHitHold;
+  final String scanContinueNow;
+  final String scanInvalidNumbers;
+  final String scanEndAfterStart;
+  final String scanFreqPositive;
+  final String start;
+  final String bookmarkTitle;
+  final String bookmarkNameHint;
+  final String bookmarkSave;
+  final String sampleRateLabel;
+  final String sampleRateUnknownUnsupported;
+  final String sampleRateUnknownOutOfRange;
+  final String gain;
+  final String mute;
+  final String unmute;
+  final String squelch;
+  final String threshold;
+  final String auto;
+  final String persistence;
+  final String clear;
+  final String persistenceOff;
+  final String persistenceLow;
+  final String persistenceHigh;
+  final String recordingStopTooltip;
+  final String recordingStartTooltip;
+  final String recordingNotConnectedTooltip;
+  final String recordingActive;
+  final String record;
+  final String scanPaused;
+  final String scanning;
+  final String resume;
+  final String pause;
+  final String stop;
+  final String scanNearbyTooltip;
+  final String scanNeedsDevice;
+  final String scanNeedsConnection;
+  final String bookmarkCurrent;
+  final String bookmarkedCurrent;
+  final String pinTooltip;
+  final String markedCurrent;
+  final String pinCurrentHint;
+  final String calipersTitle;
+  final String placeCursorA;
+  final String placeCursorB;
+  final String placeCursorNeedsConnection;
+  final String clearCursors;
+
+  /// 非 null 时，带插值的方法直接委托给生成的 l10n 方法。
+  final AppLocalizations? _l10n;
+
+  static const SpectrumStrings zh = SpectrumStrings(
+    unknownError: '未知错误',
+    noRealtimeIq: '当前无实时 IQ，不显示模拟数据。',
+    connectError: '连接错误',
+    notConnectedTitle: '未连接 rtl_tcp',
+    retryConnect: '重试连接',
+    setRtlTcpAddress: '设置 rtl_tcp 地址',
+    reconnecting: '连接中断，自动重连中',
+    connecting: '正在连接 rtl_tcp…',
+    squelchOpen: '静噪 有信号',
+    squelchClosed: '静噪 静音',
+    squelchOff: '静噪关闭',
+    autoGain: '自动增益',
+    disconnect: '断开',
+    frequencyDialogTitle: '输入频率 (MHz)',
+    cancel: '取消',
+    frequencyInvalid: '请输入数字，如 145.800',
+    confirm: '确定',
+    scanTitle: '范围扫描',
+    scanStartLabel: '起始 (MHz)',
+    scanEndLabel: '结束 (MHz)',
+    scanDirection: '方向',
+    scanHitHold: '命中停留',
+    scanContinueNow: '立即继续',
+    scanInvalidNumbers: '请输入数字（MHz），如 144.800',
+    scanEndAfterStart: '结束频率需大于起始频率',
+    scanFreqPositive: '频率需大于 0',
+    start: '开始',
+    bookmarkTitle: '收藏此频点',
+    bookmarkNameHint: '名称（可留空，默认显示频率）',
+    bookmarkSave: '收藏',
+    sampleRateLabel: '采样率',
+    sampleRateUnknownUnsupported: '未知（设备未报告采样率范围）',
+    sampleRateUnknownOutOfRange: '未知（当前速率不在可用档位内）',
+    gain: '增益',
+    mute: '静音',
+    unmute: '取消静音',
+    squelch: '静噪',
+    threshold: '门限',
+    auto: '自动',
+    persistence: '余晖',
+    clear: '清除',
+    persistenceOff: '关',
+    persistenceLow: '低',
+    persistenceHigh: '高',
+    recordingStopTooltip: '停止录制并保存 .wav',
+    recordingStartTooltip: '录制当前解调音频（落盘 .wav）',
+    recordingNotConnectedTooltip: '未连接 rtl_tcp：无真实解调音频可录制',
+    recordingActive: '录制中…',
+    record: '录制',
+    scanPaused: '已暂停',
+    scanning: '扫描中',
+    resume: '恢复',
+    pause: '暂停',
+    stop: '停止',
+    scanNearbyTooltip: '在当前频率附近范围扫描',
+    scanNeedsDevice: '需连接设备后才能范围扫描',
+    scanNeedsConnection: '范围扫描（需连接）',
+    bookmarkCurrent: '收藏当前频点',
+    bookmarkedCurrent: '已收藏当前频点',
+    pinTooltip: '钉住此频点为固定标记',
+    markedCurrent: '已标记当前频点',
+    pinCurrentHint: '钉住当前频点（画布琥珀虚线）',
+    calipersTitle: '测频差游标 A/B（只读测量，不调谐）',
+    placeCursorA: '在视窗中心放游标 A',
+    placeCursorB: '在视窗中心放游标 B',
+    placeCursorNeedsConnection: '需连接后才能放置游标',
+    clearCursors: '清除游标 A/B',
+  );
+
+  factory SpectrumStrings.of(AppLocalizations l10n) => SpectrumStrings(
+    unknownError: l10n.spectrumUnknownError,
+    noRealtimeIq: l10n.spectrumNoRealtimeIq,
+    connectError: l10n.spectrumConnectError,
+    notConnectedTitle: l10n.emptyNotConnectedTitle,
+    retryConnect: l10n.spectrumRetryConnect,
+    setRtlTcpAddress: l10n.spectrumSetRtlTcpAddress,
+    reconnecting: l10n.statusReconnecting,
+    connecting: l10n.spectrumConnecting,
+    squelchOpen: l10n.spectrumSquelchOpen,
+    squelchClosed: l10n.spectrumSquelchClosed,
+    squelchOff: l10n.spectrumSquelchOff,
+    autoGain: l10n.spectrumAutoGain,
+    disconnect: l10n.spectrumDisconnect,
+    frequencyDialogTitle: l10n.spectrumFrequencyDialogTitle,
+    cancel: l10n.chatCancel,
+    frequencyInvalid: l10n.spectrumFrequencyInvalid,
+    confirm: l10n.spectrumConfirm,
+    scanTitle: l10n.spectrumScanTitle,
+    scanStartLabel: l10n.spectrumScanStartLabel,
+    scanEndLabel: l10n.spectrumScanEndLabel,
+    scanDirection: l10n.spectrumScanDirection,
+    scanHitHold: l10n.spectrumScanHitHold,
+    scanContinueNow: l10n.spectrumScanContinueNow,
+    scanInvalidNumbers: l10n.spectrumScanInvalidNumbers,
+    scanEndAfterStart: l10n.spectrumScanEndAfterStart,
+    scanFreqPositive: l10n.spectrumScanFreqPositive,
+    start: l10n.spectrumStart,
+    bookmarkTitle: l10n.spectrumBookmarkTitle,
+    bookmarkNameHint: l10n.spectrumBookmarkNameHint,
+    bookmarkSave: l10n.spectrumBookmarkSave,
+    sampleRateLabel: l10n.deviceSampleRateLabel,
+    sampleRateUnknownUnsupported: l10n.spectrumSampleRateUnknownUnsupported,
+    sampleRateUnknownOutOfRange: l10n.spectrumSampleRateUnknownOutOfRange,
+    gain: l10n.spectrumGain,
+    mute: l10n.settingsMute,
+    unmute: l10n.settingsUnmute,
+    squelch: l10n.spectrumSquelch,
+    threshold: l10n.spectrumThreshold,
+    auto: l10n.spectrumAuto,
+    persistence: l10n.spectrumPersistence,
+    clear: l10n.spectrumClear,
+    persistenceOff: l10n.spectrumPersistenceOff,
+    persistenceLow: l10n.spectrumPersistenceLow,
+    persistenceHigh: l10n.spectrumPersistenceHigh,
+    recordingStopTooltip: l10n.spectrumRecordingStopTooltip,
+    recordingStartTooltip: l10n.spectrumRecordingStartTooltip,
+    recordingNotConnectedTooltip: l10n.spectrumRecordingNotConnectedTooltip,
+    recordingActive: l10n.spectrumRecordingActive,
+    record: l10n.spectrumRecord,
+    scanPaused: l10n.spectrumScanPaused,
+    scanning: l10n.spectrumScanning,
+    resume: l10n.spectrumResume,
+    pause: l10n.spectrumPause,
+    stop: l10n.spectrumStop,
+    scanNearbyTooltip: l10n.spectrumScanNearbyTooltip,
+    scanNeedsDevice: l10n.spectrumScanNeedsDevice,
+    scanNeedsConnection: l10n.spectrumScanNeedsConnection,
+    bookmarkCurrent: l10n.spectrumBookmarkCurrent,
+    bookmarkedCurrent: l10n.spectrumBookmarkedCurrent,
+    pinTooltip: l10n.spectrumPinTooltip,
+    markedCurrent: l10n.spectrumMarkedCurrent,
+    pinCurrentHint: l10n.spectrumPinCurrentHint,
+    calipersTitle: l10n.spectrumCalipersTitle,
+    placeCursorA: l10n.spectrumPlaceCursorA,
+    placeCursorB: l10n.spectrumPlaceCursorB,
+    placeCursorNeedsConnection: l10n.spectrumPlaceCursorNeedsConnection,
+    clearCursors: l10n.spectrumClearCursors,
+    l10n: l10n,
+  );
+
+  String tuneFailed(String error) =>
+      _l10n?.spectrumTuneFailed(error) ??
+      '调谐失败：没能切到目标频率。下一步：确认已连接后再试（原始信息：$error）';
+
+  String gainValue(String gain) =>
+      _l10n?.spectrumGainValue(gain) ?? '增益 $gain dB';
+
+  String connectTo(String host, String port) =>
+      _l10n?.spectrumConnectTo(host, port) ?? '连接 $host:$port';
+
+  String scanSummary(String db) =>
+      _l10n?.spectrumScanSummary(db) ?? '步进 25 kHz · 命中门限 $db dBFS';
+
+  String recordingFailed(String error) =>
+      _l10n?.spectrumRecordingFailed(error) ??
+      '录音操作失败：下一步：确认已连接且存储可写后重试（原始信息：$error）';
+}
+
 /// 调谐失败必须显式反馈；未连接/写失败不能变成未捕获异步异常。
 Future<void> _setFrequencyOrReport(
   BuildContext context,
   RadioApi controller,
   int hz,
 ) async {
+  final AppLocalizations? l10n = AppLocalizations.of(context);
+  final SpectrumStrings t =
+      l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
   try {
     await controller.setFrequencyHz(hz);
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text('调谐失败：没能切到目标频率。下一步：确认已连接后再试（原始信息：$e）')));
+    ).showSnackBar(SnackBar(content: Text(t.tuneFailed('$e'))));
   }
 }
 
@@ -249,6 +557,9 @@ class _DisplayArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t =
+        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
     switch (controller.status) {
       case ConnectionStatus.disconnected:
       case ConnectionStatus.error:
@@ -256,17 +567,17 @@ class _DisplayArea extends StatelessWidget {
         return EmptyState(
           icon: Icons.waterfall_chart_outlined,
           title: controller.status == ConnectionStatus.error
-              ? '连接错误'
-              : '未连接 rtl_tcp',
+              ? t.connectError
+              : t.notConnectedTitle,
           message: controller.status == ConnectionStatus.error
-              ? '${controller.errorMessage ?? '未知错误'}\n当前无实时 IQ，不显示模拟数据。'
-              : '当前无实时 IQ，不显示模拟数据。',
+              ? '${controller.errorMessage ?? t.unknownError}\n${t.noRealtimeIq}'
+              : t.noRealtimeIq,
           // 有主机但连接报错时给「重试连接」；没主机才引导去设置。
           actionLabel: hasHost
               ? (controller.status == ConnectionStatus.error
-                    ? '重试连接'
+                    ? t.retryConnect
                     : null)
-              : '设置 rtl_tcp 地址',
+              : t.setRtlTcpAddress,
           onAction: hasHost
               ? (controller.status == ConnectionStatus.error
                     ? () => unawaited(
@@ -285,8 +596,8 @@ class _DisplayArea extends StatelessWidget {
               const SizedBox(height: AppTokens.spacingM),
               Text(
                 controller.status == ConnectionStatus.reconnecting
-                    ? '连接中断，自动重连中'
-                    : '正在连接 rtl_tcp…',
+                    ? t.reconnecting
+                    : t.connecting,
                 style: AppTokens.auxiliary,
               ),
             ],
@@ -403,6 +714,9 @@ class _StatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t =
+        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
     final rssi = _rssiDb;
     return Container(
       width: double.infinity,
@@ -435,8 +749,8 @@ class _StatusBar extends StatelessWidget {
           // 静噪：基于解调音频真实 RMS 电平的门控开合，克制小字。
           _StatusChip(
             controller.squelchEnabled
-                ? (controller.squelchOpen ? '静噪 有信号' : '静噪 静音')
-                : '静噪关闭',
+                ? (controller.squelchOpen ? t.squelchOpen : t.squelchClosed)
+                : t.squelchOff,
           ),
           _StatusChip(
             withSource(
@@ -446,9 +760,9 @@ class _StatusBar extends StatelessWidget {
           ),
           _StatusChip(
             controller.autoGain
-                ? '自动增益'
+                ? t.autoGain
                 : withSource(
-                    '增益 ${controller.gainDb.toStringAsFixed(1)} dB',
+                    t.gainValue(controller.gainDb.toStringAsFixed(1)),
                     ReadoutSources.deviceReport,
                   ),
           ),
@@ -543,6 +857,9 @@ class _ControlPanel extends StatelessWidget {
 
   /// 「连接/断开」主操作：未配置 host 时退化为去设置页。
   Widget _primaryAction(BuildContext context, bool connected) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t =
+        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
     return FilledButton.icon(
       style: FilledButton.styleFrom(
         // 主操作胶囊化，与 Chip/步进按钮同圆角层级。
@@ -558,10 +875,10 @@ class _ControlPanel extends StatelessWidget {
       icon: Icon(connected ? Icons.link_off : Icons.rss_feed),
       label: Text(
         !_hasHost
-            ? '设置 rtl_tcp 地址'
+            ? t.setRtlTcpAddress
             : connected
-            ? '断开'
-            : '连接 ${rtlHost.trim()}:$rtlPort',
+            ? t.disconnect
+            : t.connectTo(rtlHost.trim(), '$rtlPort'),
       ),
     );
   }
@@ -576,6 +893,9 @@ class _ControlPanel extends StatelessWidget {
   }
 
   Future<void> _promptFrequency(BuildContext context) async {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t =
+        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
     final ctrl = TextEditingController(
       text: (controller.freqHz / 1e6).toStringAsFixed(4),
     );
@@ -585,7 +905,7 @@ class _ControlPanel extends StatelessWidget {
       builder: (outerCtx) => StatefulBuilder(
         builder: (ctx, setDialog) => AlertDialog(
           backgroundColor: AppTokens.bgBar,
-          title: const Text('输入频率 (MHz)', style: AppTokens.sectionTitle),
+          title: Text(t.frequencyDialogTitle, style: AppTokens.sectionTitle),
           content: TextField(
             controller: ctrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -595,18 +915,18 @@ class _ControlPanel extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
+              child: Text(t.cancel),
             ),
             TextButton(
               onPressed: () {
                 final double? mhz = double.tryParse(ctrl.text.trim());
                 if (mhz == null || !mhz.isFinite || mhz <= 0) {
-                  setDialog(() => error = '请输入数字，如 145.800');
+                  setDialog(() => error = t.frequencyInvalid);
                   return;
                 }
                 Navigator.pop(ctx, ctrl.text);
               },
-              child: const Text('确定'),
+              child: Text(t.confirm),
             ),
           ],
         ),
@@ -623,6 +943,9 @@ class _ControlPanel extends StatelessWidget {
   /// 命中门限取当前静噪门限（真实电平阈值），走真实调谐+真实量测。
   /// 方向（上行/下行）与命中停留时长在弹窗内配置，均取自 AppTokens 具名常量。
   Future<void> _promptScan(BuildContext context) async {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t =
+        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
     final center = controller.freqHz / 1e6;
     final startCtrl = TextEditingController(
       text: (center - 0.5).clamp(24.0, 1700.0).toStringAsFixed(4),
@@ -640,13 +963,13 @@ class _ControlPanel extends StatelessWidget {
       builder: (outerCtx) => StatefulBuilder(
         builder: (ctx, setDialog) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('范围扫描', style: AppTokens.sectionTitle),
+        title: Text(t.scanTitle, style: AppTokens.sectionTitle),
         content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: startCtrl,
-                decoration: const InputDecoration(labelText: '起始 (MHz)'),
+                decoration: InputDecoration(labelText: t.scanStartLabel),
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -654,7 +977,7 @@ class _ControlPanel extends StatelessWidget {
               ),
               TextField(
                 controller: endCtrl,
-                decoration: const InputDecoration(labelText: '结束 (MHz)'),
+                decoration: InputDecoration(labelText: t.scanEndLabel),
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -664,7 +987,7 @@ class _ControlPanel extends StatelessWidget {
               // 扫描方向：上行（start→end 递增）/ 下行（end→start 递减）。
               Row(
                 children: [
-                  const Text('方向', style: AppTokens.auxiliary),
+                  Text(t.scanDirection, style: AppTokens.auxiliary),
                   const SizedBox(width: AppTokens.spacingM),
                   SegmentedButton<ScanDirection>(
                     style: ButtonStyle(
@@ -693,7 +1016,7 @@ class _ControlPanel extends StatelessWidget {
               // 命中停留：命中频点额外驻留时长（0=立即继续）。选项来自 AppTokens。
               Row(
                 children: [
-                  const Text('命中停留', style: AppTokens.auxiliary),
+                  Text(t.scanHitHold, style: AppTokens.auxiliary),
                   const SizedBox(width: AppTokens.spacingM),
                   Expanded(
                     child: DropdownButton<int>(
@@ -707,7 +1030,7 @@ class _ControlPanel extends StatelessWidget {
                         for (final ms in AppTokens.scanHitHoldMsOptions)
                           DropdownMenuItem(
                             value: ms,
-                            child: Text(ms == 0 ? '立即继续' : '${ms ~/ 1000} s'),
+                            child: Text(ms == 0 ? t.scanContinueNow : '${ms ~/ 1000} s'),
                           ),
                       ],
                       onChanged: (v) => setDialog(
@@ -719,7 +1042,9 @@ class _ControlPanel extends StatelessWidget {
               ),
               const SizedBox(height: AppTokens.spacingS),
               Text(
-                '步进 25 kHz · 命中门限 ${controller.squelchThresholdDb.toStringAsFixed(0)} dBFS',
+                t.scanSummary(
+                  controller.squelchThresholdDb.toStringAsFixed(0),
+                ),
                 style: AppTokens.auxiliary,
               ),
               if (error != null) ...[
@@ -734,7 +1059,7 @@ class _ControlPanel extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
+              child: Text(t.cancel),
             ),
             TextButton(
               onPressed: () {
@@ -742,20 +1067,20 @@ class _ControlPanel extends StatelessWidget {
                 final double? end = double.tryParse(endCtrl.text.trim());
                 if (start == null || !start.isFinite ||
                     end == null || !end.isFinite) {
-                  setDialog(() => error = '请输入数字（MHz），如 144.800');
+                  setDialog(() => error = t.scanInvalidNumbers);
                   return;
                 }
                 if (end <= start) {
-                  setDialog(() => error = '结束频率需大于起始频率');
+                  setDialog(() => error = t.scanEndAfterStart);
                   return;
                 }
                 if (start <= 0) {
-                  setDialog(() => error = '频率需大于 0');
+                  setDialog(() => error = t.scanFreqPositive);
                   return;
                 }
                 Navigator.pop(ctx, true);
               },
-              child: const Text('开始'),
+              child: Text(t.start),
             ),
           ],
         ),
@@ -781,26 +1106,29 @@ class _ControlPanel extends StatelessWidget {
   /// 收藏当前频点：弹窗让用户命名（默认用频率占位，可改；不留空则存无名书签）。
   /// 自动带入真实当前频率 / 模式 / 带宽。绝不预存假台名。
   Future<void> _promptAddBookmark(BuildContext context) async {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t =
+        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
     final preset = (controller.freqHz / 1e6).toStringAsFixed(4);
     final nameCtrl = TextEditingController(text: preset);
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('收藏此频点', style: AppTokens.sectionTitle),
+        title: Text(t.bookmarkTitle, style: AppTokens.sectionTitle),
         content: TextField(
           controller: nameCtrl,
           style: AppTokens.body,
-          decoration: const InputDecoration(hintText: '名称（可留空，默认显示频率）'),
+          decoration: InputDecoration(hintText: t.bookmarkNameHint),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+            child: Text(t.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, nameCtrl.text),
-            child: const Text('收藏'),
+            child: Text(t.bookmarkSave),
           ),
         ],
       ),
@@ -816,6 +1144,9 @@ class _ControlPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t =
+        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
     final connected = controller.status == ConnectionStatus.connected;
     return SingleChildScrollView(
       child: Container(
@@ -900,7 +1231,7 @@ class _ControlPanel extends StatelessWidget {
             // 采样率下拉。
             Row(
               children: [
-                const Text('采样率', style: AppTokens.auxiliary),
+                Text(t.sampleRateLabel, style: AppTokens.auxiliary),
                 const SizedBox(width: AppTokens.spacingM),
                 Expanded(
                   child: Builder(
@@ -911,7 +1242,7 @@ class _ControlPanel extends StatelessWidget {
                       if (options == null || options.isEmpty) {
                         return DropdownButton<double>(
                           items: <DropdownMenuItem<double>>[],
-                          hint: const Text('未知（设备未报告采样率范围）'),
+                          hint: Text(t.sampleRateUnknownUnsupported),
                           isExpanded: true,
                           onChanged: null,
                         );
@@ -921,7 +1252,7 @@ class _ControlPanel extends StatelessWidget {
                           : null;
                       return DropdownButton<double>(
                         value: value,
-                        hint: const Text('未知（当前速率不在可用档位内）'),
+                        hint: Text(t.sampleRateUnknownOutOfRange),
                         isExpanded: true,
                         dropdownColor: AppTokens.bgBar,
                         style: AppTokens.mono,
@@ -948,7 +1279,7 @@ class _ControlPanel extends StatelessWidget {
             // autoGain，并经 setGainMode(0x03)+setAgcMode(0x08) 真实下发）。
             Row(
               children: [
-                const Text('自动增益', style: AppTokens.auxiliary),
+                Text(t.autoGain, style: AppTokens.auxiliary),
                 const Spacer(),
                 Switch(
                   value: controller.autoGain,
@@ -962,7 +1293,7 @@ class _ControlPanel extends StatelessWidget {
             // 增益滑杆。
             Row(
               children: [
-                const Text('增益', style: AppTokens.auxiliary),
+                Text(t.gain, style: AppTokens.auxiliary),
                 Expanded(
                   child: Slider(
                     min: AppTokens.gainMinDb,
@@ -987,7 +1318,7 @@ class _ControlPanel extends StatelessWidget {
             Row(
               children: [
                 IconButton(
-                  tooltip: controller.muted ? '取消静音' : '静音',
+                  tooltip: controller.muted ? t.unmute : t.mute,
                   icon: Icon(
                     controller.muted ? Icons.volume_off : Icons.volume_up,
                   ),
@@ -1017,7 +1348,7 @@ class _ControlPanel extends StatelessWidget {
             // 门限越高（越接近 0）越严；未连接时置灰。
             Row(
               children: [
-                const Text('静噪', style: AppTokens.auxiliary),
+                Text(t.squelch, style: AppTokens.auxiliary),
                 const Spacer(),
                 Switch(
                   value: controller.squelchEnabled,
@@ -1028,11 +1359,11 @@ class _ControlPanel extends StatelessWidget {
             const SizedBox(height: AppTokens.spacingM),
             Row(
               children: [
-                const Text('门限', style: AppTokens.auxiliary),
+                Text(t.threshold, style: AppTokens.auxiliary),
                 // 自动门限：门限 = 实测同域噪声底 + 裕量，自动跟随。开启时滑杆
                 // 只读（手动拖滑杆会经 controller 退出自动）。对齐桌面「自动门限」。
                 FilterChip(
-                  label: const Text('自动', style: AppTokens.auxiliary),
+                  label: Text(t.auto, style: AppTokens.auxiliary),
                   selected: controller.squelchAuto,
                   visualDensity: VisualDensity.compact,
                   onSelected: (connected && controller.squelchEnabled)
@@ -1065,7 +1396,7 @@ class _ControlPanel extends StatelessWidget {
             const SizedBox(height: AppTokens.spacingL),
             Row(
               children: [
-                const Text('余晖', style: AppTokens.auxiliary),
+                Text(t.persistence, style: AppTokens.auxiliary),
                 const Spacer(),
                 if (persistence.isOn)
                   TextButton.icon(
@@ -1074,7 +1405,7 @@ class _ControlPanel extends StatelessWidget {
                       Icons.layers_clear,
                       size: AppTokens.iconSizeInline,
                     ),
-                    label: const Text('清除', style: AppTokens.auxiliary),
+                    label: Text(t.clear, style: AppTokens.auxiliary),
                   ),
               ],
             ),
@@ -1091,12 +1422,18 @@ class _ControlPanel extends StatelessWidget {
                   const BorderSide(color: AppTokens.divider),
                 ),
               ),
-              segments: const [
-                ButtonSegment(value: SpectrumPersistence.off, label: Text('关')),
-                ButtonSegment(value: SpectrumPersistence.low, label: Text('低')),
+              segments: [
+                ButtonSegment(
+                  value: SpectrumPersistence.off,
+                  label: Text(t.persistenceOff),
+                ),
+                ButtonSegment(
+                  value: SpectrumPersistence.low,
+                  label: Text(t.persistenceLow),
+                ),
                 ButtonSegment(
                   value: SpectrumPersistence.high,
-                  label: Text('高'),
+                  label: Text(t.persistenceHigh),
                 ),
               ],
               selected: {persistence},
@@ -1116,10 +1453,10 @@ class _ControlPanel extends StatelessWidget {
               children: [
                 IconButton(
                   tooltip: controller.recording
-                      ? '停止录制并保存 .wav'
+                      ? t.recordingStopTooltip
                       : (connected
-                            ? '录制当前解调音频（落盘 .wav）'
-                            : '未连接 rtl_tcp：无真实解调音频可录制'),
+                            ? t.recordingStartTooltip
+                            : t.recordingNotConnectedTooltip),
                   color: controller.recording
                       ? AppTokens.danger
                       : AppTokens.textAt(AppTokens.textAlphaFaint),
@@ -1140,14 +1477,14 @@ class _ControlPanel extends StatelessWidget {
                           } catch (e) {
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('录音操作失败：下一步：确认已连接且存储可写后重试（原始信息：$e）')),
+                              SnackBar(content: Text(t.recordingFailed('$e'))),
                             );
                           }
                         }
                       : null,
                 ),
                 Text(
-                  controller.recording ? '录制中…' : '录制',
+                  controller.recording ? t.recordingActive : t.record,
                   style: AppTokens.auxiliary,
                 ),
               ],
@@ -1167,7 +1504,7 @@ class _ControlPanel extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      '${controller.scanPaused ? '已暂停' : '扫描中'} '
+                      '${controller.scanPaused ? t.scanPaused : t.scanning} '
                       '${controller.scanHz != null ? '${(controller.scanHz! / 1e6).toStringAsFixed(3)} MHz' : '—'} · '
                       '${(controller.scanProgress * 100).round()}%',
                       style: AppTokens.mono,
@@ -1185,7 +1522,7 @@ class _ControlPanel extends StatelessWidget {
                       controller.scanPaused ? Icons.play_arrow : Icons.pause,
                       size: AppTokens.iconSizeInlineLg,
                     ),
-                    label: Text(controller.scanPaused ? '恢复' : '暂停'),
+                    label: Text(controller.scanPaused ? t.resume : t.pause),
                   ),
                   TextButton.icon(
                     onPressed: () => controller.stopScan(),
@@ -1193,7 +1530,7 @@ class _ControlPanel extends StatelessWidget {
                       Icons.stop_circle_outlined,
                       size: AppTokens.iconSizeInlineLg,
                     ),
-                    label: const Text('停止'),
+                    label: Text(t.stop),
                   ),
                 ],
               ),
@@ -1202,7 +1539,7 @@ class _ControlPanel extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
-                    tooltip: connected ? '在当前频率附近范围扫描' : '需连接设备后才能范围扫描',
+                    tooltip: connected ? t.scanNearbyTooltip : t.scanNeedsDevice,
                     icon: const Icon(Icons.tune),
                     onPressed: connected ? () => _promptScan(context) : null,
                     color: connected
@@ -1210,7 +1547,7 @@ class _ControlPanel extends StatelessWidget {
                         : AppTokens.textAt(AppTokens.textAlphaFaint),
                   ),
                   Text(
-                    connected ? '范围扫描' : '范围扫描（需连接）',
+                    connected ? t.scanTitle : t.scanNeedsConnection,
                     style: AppTokens.auxiliary,
                   ),
                 ],
@@ -1222,7 +1559,7 @@ class _ControlPanel extends StatelessWidget {
               Row(
                 children: [
                   IconButton(
-                    tooltip: '收藏此频点',
+                    tooltip: t.bookmarkTitle,
                     icon: const Icon(Icons.bookmark_add_outlined),
                     onPressed: () => _promptAddBookmark(context),
                   ),
@@ -1230,8 +1567,8 @@ class _ControlPanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       bookmarks.any((b) => b.frequencyHz == controller.freqHz)
-                          ? '已收藏当前频点'
-                          : '收藏当前频点',
+                          ? t.bookmarkedCurrent
+                          : t.bookmarkCurrent,
                       style: AppTokens.auxiliary,
                     ),
                   ),
@@ -1273,7 +1610,7 @@ class _ControlPanel extends StatelessWidget {
               Row(
                 children: [
                   IconButton(
-                    tooltip: '钉住此频点为固定标记',
+                    tooltip: t.pinTooltip,
                     icon: const Icon(Icons.push_pin_outlined),
                     onPressed: onAddFixedMark,
                   ),
@@ -1283,8 +1620,8 @@ class _ControlPanel extends StatelessWidget {
                       fixedMarksHz.any(
                             (f) => (f - controller.freqHz).abs() < 1.0,
                           )
-                          ? '已标记当前频点'
-                          : '钉住当前频点（画布琥珀虚线）',
+                          ? t.markedCurrent
+                          : t.pinCurrentHint,
                       style: AppTokens.auxiliary,
                     ),
                   ),
@@ -1321,25 +1658,25 @@ class _ControlPanel extends StatelessWidget {
             // 纯画布叠加：点「游标A/B」落在当前视窗中心，两线同框即画 Δf；
             // 不调谐、不改 DSP、不持久化。未连接时禁用（无帧可测）。
             const SizedBox(height: AppTokens.spacingL),
-            const Text('测频差游标 A/B（只读测量，不调谐）', style: AppTokens.auxiliary),
+            Text(t.calipersTitle, style: AppTokens.auxiliary),
             const SizedBox(height: AppTokens.spacingS),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
-                  tooltip: connected ? '在视窗中心放游标 A' : '需连接后才能放置游标',
+                  tooltip: connected ? t.placeCursorA : t.placeCursorNeedsConnection,
                   icon: const Text('A', style: AppTokens.mono),
                   color: AppTokens.success,
                   onPressed: onPlaceCursorA,
                 ),
                 IconButton(
-                  tooltip: connected ? '在视窗中心放游标 B' : '需连接后才能放置游标',
+                  tooltip: connected ? t.placeCursorB : t.placeCursorNeedsConnection,
                   icon: const Text('B', style: AppTokens.mono),
                   color: AppTokens.traceColor,
                   onPressed: onPlaceCursorB,
                 ),
                 IconButton(
-                  tooltip: '清除游标 A/B',
+                  tooltip: t.clearCursors,
                   icon: const Icon(
                     Icons.close,
                     size: AppTokens.iconSizeInlineLg,
