@@ -1,0 +1,79 @@
+{
+  "name": "gnss-antenna",
+  "file": "gnss-antenna.glb",
+  "sha256": "bfb4ca42c73472a0bb889c2fe0a7b4eec91b2782fe58819a6f0cbc4288b39b20",
+  "bytes": 228284,
+  "triangles": 1394,
+  "materials": 1,
+  "images": 2,
+  "dimensions_meters_world": [
+    0.8004,
+    0.3523,
+    0.9961
+  ],
+  "bounds_min": [
+    -0.3943,
+    -0.1751,
+    -0.5
+  ],
+  "bounds_max": [
+    0.4061,
+    0.1771,
+    0.4961
+  ],
+  "components": [
+    "tripo_node_5f63a872-221e-4075-bcc7-1947a"
+  ],
+  "coordinate_system": "meters; +Y up; model centered near origin (not grounded); preview positions it explicitly",
+  "source": {
+    "generator": "Tripo",
+    "pipeline": "tripo make text_to_model (P2-20260801) -> tripo mesh decimate (highpoly_to_lowpoly, v2.0, face-limit 1500) -> local gltf-transform weld/simplify/textureCompress 512 -> GLB",
+    "task_id": "5f63a872-221e-4075-bcc7-1947afdd3c01",
+    "task_type": "text_to_model",
+    "created_at": "2026-12-16T19:03:23.860561Z",
+    "completed_at": "2026-12-16T19:04:09.364842Z",
+    "prompt": "A compact magnetic-mount GNSS puck antenna with a short coax cable and SMA connector, black weatherproof round housing, clean realistic product prop, isolated object, neutral background, no text, no logos",
+    "model": "P2-20260801",
+    "credits_consumed": 145,
+    "credits_breakdown": [
+      {
+        "task_id": "5f63a872-221e-4075-bcc7-1947afdd3c01",
+        "type": "text_to_model",
+        "credits_consumed": 110
+      },
+      {
+        "task_id": "362dba13-f36e-4407-b6ea-0f80b9ba9e1f",
+        "type": "highpoly_to_lowpoly",
+        "credits_consumed": 30
+      },
+      {
+        "task_id": "7e5261c8-f9aa-4f3c-b6f1-16800174f2ae",
+        "type": "convert_model",
+        "credits_consumed": 5
+      }
+    ],
+    "intermediate": {
+      "base_glb_bytes": 1576272,
+      "base_glb_triangles": 20172,
+      "lowpoly_task_id": "362dba13-f36e-4407-b6ea-0f80b9ba9e1f",
+      "lowpoly_glb_bytes": 1332628,
+      "lowpoly_glb_triangles": 2603,
+      "local_headset": {
+        "tool": "gltf-transform weld+simplify(MeshoptSimplifier,ratio=0.5378)+textureCompress(sharp,jpeg,512)",
+        "triangles": 1394,
+        "textures": 2
+      }
+    },
+    "label": "磁吸 GNSS 蘑菇头天线 + 线缆"
+  },
+  "usage": "Tripo-generated demo/prop model for interactive hardware gallery; schematic representation only, not a measurement of antenna gain, pattern, or dimensions.",
+  "license_status": "not_verified; review Tripo account terms before external distribution",
+  "validation": {
+    "glb_version": "2.0",
+    "external_uris": false,
+    "embedded_textures": true,
+    "under_1_mib": true,
+    "triangle_budget": 8000,
+    "triangles_within_budget": true
+  }
+}

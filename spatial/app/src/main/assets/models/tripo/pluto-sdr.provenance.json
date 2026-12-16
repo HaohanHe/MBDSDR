@@ -1,0 +1,48 @@
+{
+  "name": "pluto-sdr",
+  "file": "pluto-sdr.glb",
+  "sha256": "2f7892f3eaa990555c0e68a3a205b334ed82c57293d37fbfa7a14e94e8785791",
+  "bytes": 243232,
+  "triangles": 1399,
+  "materials": 1,
+  "images": 3,
+  "dimensions_meters_world": [
+    0.998,
+    0.4629,
+    0.8203
+  ],
+  "bounds_min": [
+    -0.499,
+    -0.2314,
+    -0.4111
+  ],
+  "bounds_max": [
+    0.499,
+    0.2314,
+    0.4092
+  ],
+  "components": [
+    "tripo_node_480aaa44-5e73-42ef-a3ee-1f9f9c386eb4"
+  ],
+  "coordinate_system": "meters; +Y up; model centered near origin (not grounded); preview positions it explicitly",
+  "source": {
+    "generator": "Tripo",
+    "pipeline": "tripo-cli image_to_model (mesh + baked texture); headset GLB exported via glTF-Transform",
+    "task_id": "480aaa44-5e73-42ef-a3ee-1f9f9c386eb4",
+    "task_type": "image_to_model",
+    "credits_consumed": 50,
+    "created_at": "2026-12-01T06:30:16.054Z",
+    "label": "RTL-SDR 接收棒 + 天线 + USB 线",
+    "note": "Task id matches the tripo_node name inside the GLB."
+  },
+  "usage": "Tripo-generated demo/prop model for interactive hardware gallery; schematic representation only, not a measurement or a calibrated model of any specific radio.",
+  "license_status": "not_verified; review Tripo account terms before external distribution",
+  "validation": {
+    "glb_version": "2.0",
+    "external_uris": false,
+    "embedded_textures": true,
+    "under_1_mib": true,
+    "triangle_budget": 8000,
+    "triangles_within_budget": true
+  }
+}

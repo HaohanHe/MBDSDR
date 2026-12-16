@@ -3949,6 +3949,20 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 02:58 | 本笔 |
 | `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（注释并回同一行，恢复 spectrum_page:1240 行号锚点） | 2026-12-17 03:00 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:00 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/pluto-sdr.glb` | 冲刺线/6fc90c2d（Tripo 3D 模型接入（含 provenance）） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/pluto-sdr.provenance.json` | 冲刺线/6fc90c2d（Tripo 3D 模型来源/哈希/许可 provenance） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/dipole-antenna.glb` | 冲刺线/6fc90c2d（Tripo 3D 模型接入（含 provenance）） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/dipole-antenna.provenance.json` | 冲刺线/6fc90c2d（Tripo 3D 模型来源/哈希/许可 provenance） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/gnss-antenna.glb` | 冲刺线/6fc90c2d（Tripo 3D 模型接入（含 provenance）） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/gnss-antenna.provenance.json` | 冲刺线/6fc90c2d（Tripo 3D 模型来源/哈希/许可 provenance） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/sdr-host.glb` | 冲刺线/6fc90c2d（Tripo 3D 模型接入（含 provenance）） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/assets/models/tripo/sdr-host.provenance.json` | 冲刺线/6fc90c2d（Tripo 3D 模型来源/哈希/许可 provenance） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/TripoHardwareCatalog.kt` | 冲刺线/6fc90c2d（新增 Tripo 硬件模型目录注册表） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（模型面板列表加入 TripoHardwareCatalog） | 2026-12-17 03:07 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/TripoModelAssetTest.kt` | 冲刺线/6fc90c2d（新增 Tripo 资产契约测试） | 2026-12-17 03:07 | 本笔 |
+| `spatial/README.md` | 冲刺线/6fc90c2d（画廊节补 Tripo 四件资产与许可/来源说明） | 2026-12-17 03:07 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L85：Tripo 生成件接入但运行时未验） | 2026-12-17 03:07 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

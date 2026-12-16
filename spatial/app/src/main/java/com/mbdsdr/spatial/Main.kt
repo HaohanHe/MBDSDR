@@ -195,6 +195,7 @@ import com.mbdsdr.spatial.ui.GatewayPanel
 import com.mbdsdr.spatial.ui.EquipmentWorkbenchCatalog
 import com.mbdsdr.spatial.ui.HardwareModelCatalog
 import com.mbdsdr.spatial.ui.HardwareModelGallery
+import com.mbdsdr.spatial.ui.TripoHardwareCatalog
 import com.mbdsdr.spatial.ui.LayoutOpKind
 import com.mbdsdr.spatial.ui.PassesPanel
 import com.mbdsdr.spatial.ui.SdrPanel
@@ -1284,12 +1285,14 @@ private fun SkyWindow(
             }
             if (showHardwareModels) {
                 Text(
-                    text = "硬件模型演示画廊（六件旧 + 首批工作台件）",
+                    text = "硬件模型演示画廊（六件旧 + 首批工作台件 + Tripo 生成件）",
                     style = UiType.Body,
                     color = UiTokens.TextSecondary,
                 )
                 HardwareModelGallery(
-                    models = HardwareModelCatalog.models + EquipmentWorkbenchCatalog.models,
+                    models = HardwareModelCatalog.models +
+                        EquipmentWorkbenchCatalog.models +
+                        TripoHardwareCatalog.models,
                     title = "硬件模型演示画廊",
                 )
             }
