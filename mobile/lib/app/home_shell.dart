@@ -64,6 +64,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  int _settingsAiFocusTick = 0;
   String _chatDraft = '';
   int _chatDraftRevision = 0;
 
@@ -225,6 +226,14 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _index = 5);
   }
 
+  /// AI 页空态「去设置」：切到设置页并滚到「AI 助手」分区。
+  void _openAiSettings() {
+    setState(() {
+      _index = 5;
+      _settingsAiFocusTick++;
+    });
+  }
+
   void _openTelescopeSetupGuide() {
     setState(() {
       _chatDraft = telescopeSetupGuideDraft;
@@ -368,7 +377,7 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
               manualMode: settings.aiManualMode,
-              onOpenSettings: _openSettings,
+              onOpenSettings: _openAiSettings,
               store: chatSessions,
               initialDraft: _chatDraft,
               draftRevision: _chatDraftRevision,
@@ -469,7 +478,11 @@ class _HomeShellState extends State<HomeShell> {
             ),
             const ActivityLogPage(),
             widget.settingsPageBuilder?.call(settings, radio) ??
-                SettingsPage(settings: settings, radio: radio),
+                SettingsPage(
+                  settings: settings,
+                  radio: radio,
+                  aiFocusTick: _settingsAiFocusTick,
+                ),
           ],
         );
         if (!showGuide) return stack;

@@ -27,10 +27,15 @@ class SettingsPage extends StatefulWidget {
     required this.settings,
     required this.radio,
     this.gatewayClientBuilder,
+    this.aiFocusTick = 0,
     super.key,
   });
 
   final SettingsService settings;
+
+  /// AI 页空态「去设置」发起时递增：页面先滚到「AI 助手」分区，
+  /// 用户不用从顶部一路下滑找 API key 输入框。
+  final int aiFocusTick;
 
   /// 收音机接口：用于「设备信息」分区真实回读连接态/采样率/频率。
   final RadioApi radio;
@@ -62,6 +67,10 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscureKey = true;
   bool _keyMasked = true;
   bool _locating = false;
+
+  final ScrollController _scrollCtrl = ScrollController();
+  final GlobalKey _aiSectionKey = GlobalKey();
+  bool _pendingAiScroll = false;
 
   /// 网关请求在途：禁用重复动作；端点/凭据变化会立即使旧请求失效。
   bool _gatewayActionBusy = false;
@@ -126,8 +135,47 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   @override
+  void didUpdateWidget(covariant SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.aiFocusTick != oldWidget.aiFocusTick) {
+      _pendingAiScroll = true;
+      WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
+    }
+  }
+
+  /// 逐步向下跳转直到「AI 助手」分区进入构建范围（ListView 懒加载，
+  /// 分区未构建时拿不到 RenderObject），随后平滑滚到视口顶部附近。
+  void _stepAiScroll(Duration _) {
+    if (!mounted || !_pendingAiScroll) return;
+    final BuildContext? target = _aiSectionKey.currentContext;
+    if (target != null) {
+      _pendingAiScroll = false;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.04,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+    if (!_scrollCtrl.hasClients) {
+      WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
+      return;
+    }
+    final ScrollPosition pos = _scrollCtrl.position;
+    if (pos.pixels >= pos.maxScrollExtent) {
+      _pendingAiScroll = false;
+      return;
+    }
+    final double next = (pos.pixels + 400.0).clamp(0.0, pos.maxScrollExtent);
+    _scrollCtrl.jumpTo(next);
+    WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
+  }
+
+  @override
   void dispose() {
     widget.settings.removeListener(_handleGatewaySettingsChanged);
+    _scrollCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _chHostCtrl.dispose();
@@ -1130,8 +1178,13 @@ class _SettingsPageState extends State<SettingsPage> {
     };
   }
 
-  Widget _section({required String title, required List<Widget> children}) {
+  Widget _section({
+    Key? key,
+    required String title,
+    required List<Widget> children,
+  }) {
     return Container(
+      key: key,
       margin: const EdgeInsets.symmetric(
         horizontal: AppTokens.spacingL,
         vertical: AppTokens.spacingM,
@@ -1153,6 +1206,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     return ListView(
+      controller: _scrollCtrl,
       padding: const EdgeInsets.symmetric(vertical: AppTokens.spacingL),
       children: <Widget>[
         // ---------------------------------------------------- rtl_tcp
@@ -1541,6 +1595,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
         // ---------------------------------------------------- AI 助手
         _section(
+          key: _aiSectionKey,
           title: l10n.settingsSectionAi,
           children: <Widget>[
             TextField(

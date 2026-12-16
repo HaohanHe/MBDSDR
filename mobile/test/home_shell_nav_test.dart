@@ -629,4 +629,40 @@ void main() {
     // 宽屏不出现底栏。
     expect(find.byType(BottomNavigationBar), findsNothing);
   });
+
+  testWidgets('AI 空态「去设置」切到设置并滚到 AI 助手分区', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    final radio = RadioController();
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    await tester.tap(find.text('AI'));
+    await tester.pump();
+    final Finder aiSettingsBtn = find.descendant(
+      of: find.byType(ChatPage),
+      matching: find.text('去设置'),
+    );
+    expect(aiSettingsBtn, findsOneWidget);
+    await tester.tap(aiSettingsBtn);
+    // 逐步滚动的多帧 + ensureVisible 动画：用有界 pump，避免依赖 pumpAndSettle。
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // 设置页打开后已滚到「AI 助手」分区，鼠标/手指无需再从顶部下滑。
+    final Finder aiTitle = find.text('AI 助手');
+    expect(aiTitle, findsOneWidget);
+    final Rect rect = tester.getRect(aiTitle);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.top, lessThan(420));
+    expect(rect.bottom, lessThanOrEqualTo(844));
+    expect(find.text('API key'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
