@@ -993,10 +993,11 @@ class _ControlPanel extends StatelessWidget {
               ),
               const SizedBox(height: AppTokens.spacingS),
               // 扫描方向：上行（start→end 递增）/ 下行（end→start 递减）。
-              Row(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(t.scanDirection, style: AppTokens.auxiliary),
-                  const SizedBox(width: AppTokens.spacingM),
+                  const SizedBox(height: AppTokens.spacingS),
                   SegmentedButton<ScanDirection>(
                     style: ButtonStyle(
                       backgroundColor: WidgetStateProperty.resolveWith(
@@ -1370,9 +1371,17 @@ class _ControlPanel extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppTokens.spacingM),
+            // 窄栏/长语言（en Threshold / ja しきい値）下不挤爆：标签可省略，
+            // 滑杆独占下一行全宽。
             Row(
               children: [
-                Text(t.threshold, style: AppTokens.auxiliary),
+                Expanded(
+                  child: Text(
+                    t.threshold,
+                    style: AppTokens.auxiliary,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 // 自动门限：门限 = 实测同域噪声底 + 裕量，自动跟随。开启时滑杆
                 // 只读（手动拖滑杆会经 controller 退出自动）。对齐桌面「自动门限」。
                 FilterChip(
@@ -1383,27 +1392,26 @@ class _ControlPanel extends StatelessWidget {
                       ? (v) => controller.setSquelchAuto(v)
                       : null,
                 ),
-                Expanded(
-                  child: Slider(
-                    min: AppTokens.squelchThresholdMinDb,
-                    max: AppTokens.squelchThresholdMaxDb,
-                    value: controller.squelchThresholdDb.clamp(
-                      AppTokens.squelchThresholdMinDb,
-                      AppTokens.squelchThresholdMaxDb,
-                    ),
-                    onChanged:
-                        (connected &&
-                            controller.squelchEnabled &&
-                            !controller.squelchAuto)
-                        ? controller.setSquelchThresholdDb
-                        : null,
-                  ),
-                ),
+                const SizedBox(width: AppTokens.spacingS),
                 Text(
                   '${controller.squelchThresholdDb.toStringAsFixed(0)} dBFS',
                   style: AppTokens.mono,
                 ),
               ],
+            ),
+            Slider(
+              min: AppTokens.squelchThresholdMinDb,
+              max: AppTokens.squelchThresholdMaxDb,
+              value: controller.squelchThresholdDb.clamp(
+                AppTokens.squelchThresholdMinDb,
+                AppTokens.squelchThresholdMaxDb,
+              ),
+              onChanged:
+                  (connected &&
+                      controller.squelchEnabled &&
+                      !controller.squelchAuto)
+                  ? controller.setSquelchThresholdDb
+                  : null,
             ),
             // ---- 组间分段：余晖（历史帧渐隐叠加）----
             const SizedBox(height: AppTokens.spacingL),

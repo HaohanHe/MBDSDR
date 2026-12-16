@@ -4065,6 +4065,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L98 范围扫描方向按钮三语 l10n 修复与重建） | 2026-12-17 06:30 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L92 spectrum_page InkWell 行号重定位 1539→1552（l10n 按钮改动增行）） | 2026-12-17 06:31 | 本笔 |
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（spectrum_page sampleRatesHz 行号重定位 1240→1253） | 2026-12-17 06:31 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（门限控制分两行防窄栏溢出；扫描方向标签与按钮改 Column 防长语言溢出） | 2026-12-17 06:35 | 本笔 |
+| `mobile/test/radio_scan_panel_test.dart` | 冲刺线/6fc90c2d（新增 en/ja 扫描方向本地化且无溢出的 widget 测试） | 2026-12-17 06:35 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L92 InkWell 行号 1552→1560） | 2026-12-17 06:35 | 本笔 |
+| `docs/parameter-unification.md` | 冲刺线/6fc90c2d（spectrum_page 1240→1253→1254） | 2026-12-17 06:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/dsp/fft_processor.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/models/recording.dart';
 import 'package:mbdsdr_mobile/pages/spectrum_page.dart';
@@ -201,4 +202,31 @@ void main() {
     expect(find.text('暂停'), findsOneWidget);
     expect(find.text('恢复'), findsNothing);
   });
+
+  for (final entry in <String, List<String>>{'en': ['Up', 'Down'], 'ja': ['アップ', 'ダウン']}.entries) {
+    testWidgets('扫描方向按钮在 ${entry.key} 界面显示本地化文案且无中文', (tester) async {
+      final radio = _ScanRadio()..scanning = false;
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: Locale(entry.key),
+        home: Scaffold(
+          body: SpectrumPage(
+            controller: radio,
+            rtlHost: '127.0.0.1',
+            rtlPort: 1234,
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.ensureVisible(find.byIcon(Icons.tune));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      expect(find.text(entry.value[0]), findsOneWidget);
+      expect(find.text(entry.value[1]), findsOneWidget);
+      expect(find.text('上行'), findsNothing);
+      expect(find.text('下行'), findsNothing);
+    });
+  }
 }
