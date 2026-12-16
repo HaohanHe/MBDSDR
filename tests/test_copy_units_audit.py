@@ -348,7 +348,7 @@ def test_t06_squelch_states_are_chinese_and_single_vocabulary():
     cpp = re.findall(r'QStringLiteral\("(静噪[^"]*)"\)', _CPP_STATUS)
     assert cpp == ["静噪关闭", "静噪 有信号", "静噪 静音"], cpp
     states = set(re.findall(r"'静噪[^']*'", _MOBILE_SPECTRUM))
-    required = {"'静噪 有信号'", "'静噪 静音'", "'静噪关闭'"}
+    required = {"'静噪打开 · 有声'", "'静噪关闭 · 静音'", "'静噪关闭'"}
     assert required <= states, states
     assert re.findall(r"\bSQ OPEN\b", _MOBILE_SPECTRUM) == []
 
