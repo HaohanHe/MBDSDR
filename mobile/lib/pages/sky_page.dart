@@ -218,6 +218,13 @@ class SkyStrings {
   String refreshFailed(String error) =>
       _l10n?.skyRefreshFailed(error) ?? '刷新失败：$error';
 
+  String groupLabel(TleGroup g) => switch (g) {
+        TleGroup.stations => _l10n?.skyGroupStations ?? '空间站',
+        TleGroup.amateur => _l10n?.skyGroupAmateur ?? '业余卫星',
+        TleGroup.weather => _l10n?.skyGroupWeather ?? '气象卫星',
+        TleGroup.gnss => _l10n?.skyGroupGnss ?? '导航星座',
+      };
+
   String captureNotOpened(String msg, String reason) =>
       _l10n?.skyCaptureNotOpened(msg, reason) ?? '$msg；未打开指天视图：$reason';
 
@@ -1170,6 +1177,14 @@ class _DopplerAutoControl extends StatelessWidget {
 
 /// 诚实时态条：左侧设备真实本地时钟（秒级刷新），右侧本站位置。
 /// 无定位/无手填坐标时如实显示「未定位」，绝不编造经纬度。
+String _fmtCoord(double v) {
+  if (v == 0) return '0.0';
+  String s = v.toStringAsFixed(5);
+  s = s.replaceFirst(RegExp(r'0+$'), '');
+  if (s.endsWith('.')) s = '${s}0';
+  return s;
+}
+
 class _StatusBar extends StatelessWidget {
   const _StatusBar({
     required this.clock,
@@ -1197,7 +1212,7 @@ class _StatusBar extends StatelessWidget {
     final stationText = station == null
         ? t.stationUnlocated
         : withSource(
-            t.stationCoords('${station!.lat}', '${station!.lon}'),
+            t.stationCoords(_fmtCoord(station!.lat), _fmtCoord(station!.lon)),
             stationSource,
           );
     return Container(
@@ -1446,7 +1461,7 @@ class _GroupChips extends StatelessWidget {
             children: TleGroup.values
                 .map(
                   (g) => ChoiceChip(
-                    label: Text(g.query),
+                    label: Text(t.groupLabel(g)),
                     selected: g == group,
                     onSelected: (_) => onChanged(g),
                   ),

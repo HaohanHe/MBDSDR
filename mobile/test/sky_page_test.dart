@@ -347,7 +347,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(SkyPage), findsOneWidget);
     // 分组 chip 出现。
-    expect(find.text('stations'), findsOneWidget);
+    expect(find.text('空间站'), findsOneWidget);
     // 读数来源（P2）：设备时钟与手填本站坐标都带后缀。
     expect(find.textContaining('设备时钟（未校准）'), findsOneWidget);
     expect(find.text('本站 40.0, -100.0（手填）'), findsOneWidget);

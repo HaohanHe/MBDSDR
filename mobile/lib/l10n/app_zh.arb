@@ -1011,5 +1011,9 @@
   "readoutDeviceReport": "设备报告",
   "calibrationErrorFormat": "数据格式不对，无法解析",
   "calibrationErrorIncomplete": "数据还不完整，请重试",
-  "calibrationErrorUnknown": "未知原因"
+  "calibrationErrorUnknown": "未知原因",
+  "skyGroupStations": "空间站",
+  "skyGroupAmateur": "业余卫星",
+  "skyGroupWeather": "气象卫星",
+  "skyGroupGnss": "导航星座"
 }

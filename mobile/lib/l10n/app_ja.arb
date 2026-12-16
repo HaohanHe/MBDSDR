@@ -862,5 +862,9 @@
   "readoutDeviceReport": "デバイス報告値",
   "calibrationErrorFormat": "データ形式が正しくないため解析できません",
   "calibrationErrorIncomplete": "データがまだ不完全です。再試行してください",
-  "calibrationErrorUnknown": "原因不明"
+  "calibrationErrorUnknown": "原因不明",
+  "skyGroupStations": "宇宙ステーション",
+  "skyGroupAmateur": "アマチュア",
+  "skyGroupWeather": "気象衛星",
+  "skyGroupGnss": "GNSS"
 }

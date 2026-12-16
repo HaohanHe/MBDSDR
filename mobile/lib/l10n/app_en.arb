@@ -862,5 +862,9 @@
   "readoutDeviceReport": "Device reported",
   "calibrationErrorFormat": "Unexpected data format; could not parse",
   "calibrationErrorIncomplete": "Data is incomplete; please try again",
-  "calibrationErrorUnknown": "Unknown reason"
+  "calibrationErrorUnknown": "Unknown reason",
+  "skyGroupStations": "Stations",
+  "skyGroupAmateur": "Amateur",
+  "skyGroupWeather": "Weather",
+  "skyGroupGnss": "GNSS"
 }

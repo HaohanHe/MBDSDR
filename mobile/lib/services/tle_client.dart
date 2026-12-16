@@ -76,24 +76,24 @@ class TleClient {
       final text = chunks.join();
       if (resp.statusCode != HttpStatus.ok) {
         throw TleFetchException(
-            'Celestrak 返回 HTTP ${resp.statusCode}（$uri）');
+            '获取卫星轨道数据失败（服务器返回 ${resp.statusCode}），请稍后重试');
       }
       if (text.trim().isEmpty) {
-        throw TleFetchException('Celestrak 返回空文本（$uri）');
+        throw TleFetchException('获取卫星轨道数据失败（返回内容为空），请稍后重试');
       }
       final result = Tle.parseBatch(text);
       if (result.isEmpty) {
-        throw TleFetchException('未能从响应中解析出 TLE（$uri）');
+        throw TleFetchException('获取卫星轨道数据失败（内容无法解析），请稍后重试');
       }
       _cache[group] = result;
       _lastUpdated[group] = DateTime.now().toUtc();
       return result;
     } on TimeoutException {
-      throw TleFetchException('拉取 $group 超时（${timeout.inSeconds}s）');
+      throw TleFetchException('获取卫星轨道数据超时（${timeout.inSeconds} 秒），请检查网络后重试');
     } on TleFetchException {
       rethrow;
     } catch (e) {
-      throw TleFetchException('拉取 $group 失败', e);
+      throw TleFetchException('获取卫星轨道数据失败，请检查网络后重试', e);
     }
   }
 

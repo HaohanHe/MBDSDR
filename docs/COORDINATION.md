@@ -3935,6 +3935,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/widgets/usb_gnss_status_line.dart` | 冲刺线/6fc90c2d（USB GNSS 权限被拒文案对齐回前台重试行为 + 测试） | 2026-12-17 01:11 | 本笔 |
 | `mobile/test/usb_gnss_status_line_test.dart` | 冲刺线/6fc90c2d（USB GNSS 权限被拒文案对齐回前台重试行为 + 测试） | 2026-12-17 01:11 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（UX-13 无音频输出设备提示补下一步（等行数）） | 2026-12-17 01:14 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（天空过境 TLE 分组标签本地化（en）） | 2026-12-17 02:48 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（天空过境 TLE 分组标签本地化（ja）） | 2026-12-17 02:48 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（天空过境 TLE 分组标签本地化（zh）） | 2026-12-17 02:48 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空页：TLE 分组中文标签 + 本站坐标格式化（去 14 位小数）） | 2026-12-17 02:48 | 本笔 |
+| `mobile/lib/services/tle_client.dart` | 冲刺线/6fc90c2d（TLE 错误文案去裸枚举/URI，改可操作提示） | 2026-12-17 02:48 | 本笔 |
+| `mobile/test/sky_page_test.dart` | 冲刺线/6fc90c2d（天空页测试同步分组标签断言） | 2026-12-17 02:48 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 02:48 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
