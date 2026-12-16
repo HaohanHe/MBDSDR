@@ -47,7 +47,7 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
             Icons.usb,
           ),
           UsbGnssStatus.permissionDenied => (
-            l10n?.usbGnssPermissionDenied ?? 'USB GNSS 授权被拒 · 请重新插拔或重启',
+            l10n?.usbGnssPermissionDenied ?? 'USB GNSS 授权被拒 · 去系统设置允许后返回，或重新插拔',
             AppTokens.warning,
             Icons.usb_off,
           ),

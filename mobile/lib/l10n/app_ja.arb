@@ -801,7 +801,7 @@
   "usbGnssUnsupported": "この端末では外付け USB GNSS に対応していません",
   "usbGnssNoDevice": "USB GNSS が見つかりません",
   "usbGnssWaitingPermission": "USB GNSS の許可待ち",
-  "usbGnssPermissionDenied": "USB GNSS の許可が拒否されました · 再接続または再起動してください",
+  "usbGnssPermissionDenied": "USB GNSS の許可が拒否されました · システム設定で許可して戻るか、再接続してください",
   "usbGnssFix": "USB GNSS 測位済み",
   "usbGnssConnectedWaitingFix": "USB GNSS 接続済み · 測位待ち",
   "usbGnssReadFailedReconnecting": "USB GNSS 読み取り失敗 · 再接続中",

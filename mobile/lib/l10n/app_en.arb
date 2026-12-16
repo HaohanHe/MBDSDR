@@ -801,7 +801,7 @@
   "usbGnssUnsupported": "This platform does not support external USB GNSS",
   "usbGnssNoDevice": "No USB GNSS detected",
   "usbGnssWaitingPermission": "USB GNSS waiting for permission",
-  "usbGnssPermissionDenied": "USB GNSS permission denied · replug or restart",
+  "usbGnssPermissionDenied": "USB GNSS permission denied · allow it in system settings and return, or replug",
   "usbGnssFix": "USB GNSS has a fix",
   "usbGnssConnectedWaitingFix": "USB GNSS connected · waiting for a fix",
   "usbGnssReadFailedReconnecting": "USB GNSS read failed · reconnecting",

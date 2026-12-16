@@ -34,7 +34,7 @@ void main() {
         home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
       ),
     );
-    expect(find.text('USB GNSS 授权被拒 · 请重新插拔或重启'), findsOneWidget);
+    expect(find.text('USB GNSS 授权被拒 · 去系统设置允许后返回，或重新插拔'), findsOneWidget);
     expect(find.textContaining('45.5'), findsNothing);
     controller.dispose();
     await port.dispose();
