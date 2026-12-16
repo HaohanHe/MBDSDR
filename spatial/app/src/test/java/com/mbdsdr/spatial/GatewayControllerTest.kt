@@ -2822,7 +2822,7 @@ class GatewayControllerTest {
                "sdr":{"rtl_tcp":{"host":"127.0.0.1","port":1234},
                       "dongle_probed":false},"missing":[]}""").asJsonObject
         assertEquals(
-            "桌面状态：站址 45.00, 120.00 · SDR —（未探测 dongle，更新 —）"
+            "桌面状态：站址 45.00, 120.00 · SDR —（未检测到 SDR 硬件，更新 —）"
                 + " · rtl_tcp 127.0.0.1:1234 · 租约 — · GNSS — · 缺项 —",
             GatewayFormat.statusSummary(full),
         )

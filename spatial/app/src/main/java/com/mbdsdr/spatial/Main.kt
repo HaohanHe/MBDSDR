@@ -965,7 +965,7 @@ private fun SkyWindow(
             )
             Box(Modifier.weight(1f))
             StatusChip(
-                text = if (state.gatewaySnapshot.paired) "实时链路 已配对" else "离线 · 档案可用",
+                text = if (state.gatewaySnapshot.paired) "实时链路已连接" else "离线 · 仅本地档案",
                 tone = if (state.gatewaySnapshot.paired) UiTokens.Success else UiTokens.Honest,
             )
             StatusChip(
@@ -1100,7 +1100,7 @@ private fun SkyWindow(
                 )
                 StatusColumn(
                     label = "连接",
-                    value = if (state.gatewaySnapshot.paired) "实时链路 已配对" else "离线 · 档案可用",
+                    value = if (state.gatewaySnapshot.paired) "实时链路已连接" else "离线 · 仅本地档案",
                     detail = if (state.gatewaySnapshot.paired) {
                         "${state.gatewaySnapshot.host}:${state.gatewaySnapshot.portText}"
                     } else {
@@ -1128,9 +1128,9 @@ private fun SkyWindow(
                         },
                     )
                     if (state.gatewaySnapshot.paired) {
-                        append("；实时链路已配对，可去「射电」开始接收")
+                        append("；实时链路已连接，可去「射电」开始接收")
                     } else {
-                        append("；实时链路与 SDR 未配对，暂不可用")
+                        append("；实时链路与 SDR 未连接，暂不可用")
                     }
                     if (bundle != null && bundle.site.latDeg == null) {
                         append("；星空按示例站址 0,0 计算，不是你所在地")
@@ -1439,7 +1439,7 @@ private fun WorkbenchWindow(
             }
             Spacer(Modifier.weight(1f))
             StatusChip(
-                text = if (state.gatewaySnapshot.paired) "网关已配对" else "离线 · 本地档案",
+                text = if (state.gatewaySnapshot.paired) "实时链路已连接" else "离线 · 仅本地档案",
                 tone = if (state.gatewaySnapshot.paired) UiTokens.Success else UiTokens.TextTertiary,
             )
             ActionChip(text = "收起", onClick = onClose)

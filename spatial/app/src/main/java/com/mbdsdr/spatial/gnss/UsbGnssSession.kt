@@ -153,7 +153,7 @@ class UsbGnssSession(
         val buf = ByteArray(1024)
         val splitter = NmeaLineSplitter()
         var lastPublish = 0L
-        publish("已连接 ${activeBaud} baud · 等待卫星定位…")
+        publish("GNSS 已连接（${activeBaud} baud）· 等待定位…")
         while (running) {
             readAndFeed(port, buf, splitter)
             val now = SystemClock.elapsedRealtime()
@@ -161,9 +161,9 @@ class UsbGnssSession(
                 lastPublish = now
                 val snap = merger.snapshot()
                 val text = if (snap.hasFix) {
-                    "已连接 ${activeBaud} baud · 定位有效"
+                    "GNSS 已连接（${activeBaud} baud）· 定位有效"
                 } else {
-                    "已连接 ${activeBaud} baud · 等待有效定位…"
+                    "GNSS 已连接（${activeBaud} baud）· 等待有效定位…"
                 }
                 publish(text, snap)
             }

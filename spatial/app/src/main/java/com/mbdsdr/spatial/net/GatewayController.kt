@@ -1080,7 +1080,7 @@ object GatewayFormat {
         } else ""
         val details = mutableListOf<String>()
         if (connected == null && boolAt(sdr, "dongle_probed") == false) {
-            details.add("未探测 dongle")
+            details.add("未检测到 SDR 硬件")
         }
         stringAt(sdr, "device")?.let { details.add("设备 $it") }
         if (connected == true && stalled == true) {

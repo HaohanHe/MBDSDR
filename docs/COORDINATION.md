@@ -3870,6 +3870,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/device_panel.py` | 冲刺线/6fc90c2d（桌面端对话框/状态栏文案对照参考项目修订（观测地点/仰角、下一步、去内部词）） | 2026-12-17 00:08 | 本笔 |
 | `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（桌面端对话框/状态栏文案对照参考项目修订（观测地点/仰角、下一步、去内部词）） | 2026-12-17 00:08 | 本笔 |
 | `tests/test_desktop_device_gateway_dialog.py` | 冲刺线/6fc90c2d（桌面端对话框/状态栏文案对照参考项目修订（观测地点/仰角、下一步、去内部词）） | 2026-12-17 00:08 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/UsbGnssSession.kt` | 冲刺线/6fc90c2d（空间端 GNSS/SDR 状态与配对状态文案修订（说人话、状态归一）） | 2026-12-17 00:10 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 冲刺线/6fc90c2d（空间端 GNSS/SDR 状态与配对状态文案修订（说人话、状态归一）） | 2026-12-17 00:10 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 冲刺线/6fc90c2d（空间端 GNSS/SDR 状态与配对状态文案修订（说人话、状态归一）） | 2026-12-17 00:10 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（空间端 GNSS/SDR 状态与配对状态文案修订（说人话、状态归一）） | 2026-12-17 00:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
