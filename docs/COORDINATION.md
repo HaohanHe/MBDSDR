@@ -3647,6 +3647,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 冲刺线/6fc90c2d（参赛冲刺 spatial C 档：增益输入放行 auto） | 2026-12-16 18:51 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/TaskPanel.kt` | 冲刺线/6fc90c2d（参赛冲刺 spatial C 档：任务档案详情去工程黑话） | 2026-12-16 18:51 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/GatewayPanel.kt` | 冲刺线/6fc90c2d（参赛冲刺 spatial C 档：11 按钮拆两行防溢出） | 2026-12-16 18:51 | 本笔 |
+| `desktop/capability_catalog.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P2：搜索位置文案对齐实现） | 2026-12-16 18:53 | 本笔 |
+| `desktop/rf_sky_view.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P2：站址提示指向「📍 地点」） | 2026-12-16 18:53 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P2：时间流速失败提示/导出起始目录） | 2026-12-16 18:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

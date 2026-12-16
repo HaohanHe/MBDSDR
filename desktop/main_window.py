@@ -4196,7 +4196,10 @@ class MainWindow(QMainWindow):
         try:
             from mbdsdr_ai.new_spacetime import get_time_engine
             eng = get_time_engine()
-        except Exception:
+        except Exception as exc:
+            self.statusBar().showMessage(
+                f"时间流速不可用：时间引擎加载失败（{type(exc).__name__}）",
+                MSG_IMPORTANT)
             return
         steps = self._TIME_RATE_STEPS
         try:
@@ -4217,7 +4220,9 @@ class MainWindow(QMainWindow):
                 tracker = getattr(self, "sat_tracker", None)
                 if tracker is not None:
                     tracker.refresh()
-        except Exception:
+        except Exception as exc:
+            self.statusBar().showMessage(
+                f"时间流速切换失败：{type(exc).__name__}: {exc}", MSG_IMPORTANT)
             return
         self._sync_time_rate_btn()
         self.sky_view.update()
@@ -8514,8 +8519,13 @@ class MainWindow(QMainWindow):
         """文件 → 导出观测档案：复用档案校验与原子 JSON/CSV 写出。"""
         from mbdsdr_ai.observation_record import load_record
 
+        start_dir = ""
+        try:
+            start_dir = str(getattr(self.settings, "record_dir", "") or "")
+        except Exception:
+            start_dir = ""
         archive, _ = QFileDialog.getOpenFileName(
-            self, "选择要导出的观测档案", "",
+            self, "选择要导出的观测档案", start_dir,
             "观测档案 (*.observation.json);;JSON (*.json);;所有文件 (*.*)")
         if not archive:
             return
@@ -8566,8 +8576,13 @@ class MainWindow(QMainWindow):
             from spatial_export import (  # type: ignore[no-redef]
                 default_out_dir, export_spatial_bundle)
 
+        start_dir = ""
+        try:
+            start_dir = str(getattr(self.settings, "record_dir", "") or "")
+        except Exception:
+            start_dir = ""
         archive, _ = QFileDialog.getOpenFileName(
-            self, "选择观测档案", "",
+            self, "选择观测档案", start_dir,
             "观测档案 (*.observation.json);;JSON (*.json);;所有文件 (*.*)")
         if not archive:
             return
