@@ -18,6 +18,19 @@ import '../services/settings_service.dart';
 import '../widgets/compass_dial.dart';
 import '../widgets/empty_state.dart';
 
+/// 把异常压成一句人话：不把整段堆栈/类名原文甩给用户；认不出的保留首行。
+String calibrationErrorText(Object error) {
+  if (error is FormatException) {
+    return '数据格式不对，无法解析';
+  }
+  if (error is StateError) {
+    return '数据还不完整，请重试';
+  }
+  final String firstLine = error.toString().split('\n').first.trim();
+  if (firstLine.isEmpty) return '未知原因';
+  return firstLine.length > 120 ? '${firstLine.substring(0, 120)}…' : firstLine;
+}
+
 class CalibrationTarget {
   const CalibrationTarget({
     required this.hip,
@@ -293,7 +306,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
       onError: (Object error) {
         if (!mounted) return;
         final AppLocalizations l10n = AppLocalizations.of(context)!;
-        setState(() => _error = l10n.calibrationSensorError('$error'));
+        setState(() => _error = l10n.calibrationSensorError(calibrationErrorText(error)));
       },
     );
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -327,7 +340,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
     } catch (error) {
       if (!mounted) return;
       final AppLocalizations l10n = AppLocalizations.of(context)!;
-      setState(() => _error = l10n.calibrationLoadFailed('$error'));
+      setState(() => _error = l10n.calibrationLoadFailed(calibrationErrorText(error)));
     }
   }
 
@@ -451,7 +464,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
         SnackBar(content: Text(l10n.calibrationSaved)),
       );
     } catch (error) {
-      if (mounted) setState(() => _error = l10n.calibrationSaveFailed('$error'));
+      if (mounted) setState(() => _error = l10n.calibrationSaveFailed(calibrationErrorText(error)));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -463,7 +476,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
       await widget.settings.clearSkyCalibration();
       if (mounted) setState(() => _error = '');
     } catch (error) {
-      if (mounted) setState(() => _error = l10n.calibrationDeleteFailed('$error'));
+      if (mounted) setState(() => _error = l10n.calibrationDeleteFailed(calibrationErrorText(error)));
     }
   }
 

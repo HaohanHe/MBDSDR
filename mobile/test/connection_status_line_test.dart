@@ -1,7 +1,7 @@
 // ConnectionStatusLine：安静状态行文案与真实错误透出。
 //
 // 用内存 FakeRadioApi（实现 RadioApi）脚本化 status / errorMessage，
-// 不触碰真实网络。覆盖：运行中掉线 →「设备断开，等待重插」；
+// 不触碰真实网络。覆盖：运行中掉线 →「连接中断，自动重连中」；
 // 失败 → 展示真实原因；已连接 → 低调已连接。
 library;
 
@@ -55,10 +55,10 @@ Widget _wrap(Widget child) => MaterialApp(
 );
 
 void main() {
-  testWidgets('运行中掉线（reconnecting）显示「设备断开，等待重插」', (tester) async {
+  testWidgets('运行中掉线（reconnecting）显示「连接中断，自动重连中」', (tester) async {
     final radio = FakeRadioApi(status: ConnectionStatus.reconnecting);
     await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
-    expect(find.text('设备断开，等待重插'), findsOneWidget);
+    expect(find.text('连接中断，自动重连中'), findsOneWidget);
     // 禁用红黄警示大贴纸：不应出现 danger 色。
     expect(
       find.byWidgetPredicate(
@@ -135,7 +135,7 @@ void main() {
     radio.status = ConnectionStatus.reconnecting;
     radio.errorMessage = 'transport disconnected';
     await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
-    expect(find.text('设备断开，等待重插'), findsOneWidget);
+    expect(find.text('连接中断，自动重连中'), findsOneWidget);
     expect(find.textContaining('AudioTrack write failed'), findsNothing);
   });
 

@@ -40,7 +40,7 @@
 
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",
-  "statusReconnecting": "デバイスが切断されました。再接続を待機中",
+  "statusReconnecting": "接続が切れました。自動再接続中",
   "statusDisconnected": "rtl_tcp 未接続",
   "statusConnectFailed": "接続に失敗しました",
 
@@ -67,7 +67,8 @@
   "settingsPortLabel": "ポート",
   "settingsRtlRunHint": "PC または Raspberry Pi で実行：rtl_tcp -a 0.0.0.0",
   "settingsSectionControlHub": "デスクトップ ControlHub（リモートデコード）",
-  "settingsChHostHint": "既定 127.0.0.1；空欄 = 無効、例：192.168.1.20",
+  "settingsChHostHint": "空欄 = 無効；デスクトップ機のアドレスを入力、例：192.168.1.20",
+  "desktopUnpairedHint": "デスクトップ未ペア · 設定へ",
   "settingsChPortHint": "既定 50732",
   "settingsChHelp": "/status、/pocsag_messages、/m17_calls、/vor_radial を読み取り専用で取得。デコードはデスクトップエンジンで行われ、モバイルはビューアです。",
   "settingsSectionDeviceGateway": "マルチデバイスゲートウェイ（ペアリング）",
@@ -466,6 +467,9 @@
   "toastCoordCleared": "この座標をクリアしました",
   "toastCoordInvalid": "座標の形式が無効：{raw}",
   "toastCoordSaved": "座標を保存しました",
+  "toastLatOutOfRange": "緯度が範囲外です：-90°〜90° の範囲で入力してください",
+  "toastLonOutOfRange": "経度が範囲外です：-180°〜180° の範囲で入力してください",
+  "toastLocationTimeout": "測位がタイムアウトしました：この環境では位置情報を取得できません。再試行するか座標を手入力してください",
   "toastLocationServiceOff": "先にシステムの位置情報サービスを有効にしてください",
   "toastLocationDenied": "位置情報の許可が拒否されました。システム設定で有効にできます",
   "toastLocationSaved": "現在地を書き込みました",
@@ -597,7 +601,7 @@
   "@calibrationCorrupt": {
     "placeholders": {"error": {"type": "String"}}
   },
-  "calibrationDisclaimer": "キャリブレーションは固定オフセットのみを補正し、コンパス精度を保証しません。目標の方位と仰角で星の中心に合わせてください。ロール零位は2つの星の方向から求め、適用時に実時刻のロール読み取り値に加算します。",
+  "calibrationDisclaimer": "キャリブレーションは固定の方向ずれだけを補正するもので、方位磁針が正確になるわけではありません。星の実際の方位と仰角に合わせて、照準を星の中心に合わせてください。スマホの左右の傾き（ロール）のゼロ点は 2 つの星の方向から計算し、使用時はリアルタイムのロール読み取り値を加算します。",
   "calibrationNextPair": "別の星の組を試す（{current}/{total}）",
   "@calibrationNextPair": {
     "placeholders": {

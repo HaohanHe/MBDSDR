@@ -15,11 +15,14 @@ class DesktopHardwareStatusLine extends StatelessWidget {
       builder: (BuildContext context, DeviceGatewayStatusController status, _) {
         final String? summary = status.summary;
         final bool authorizationExpired = status.authorizationExpired;
-        if (!authorizationExpired && (summary == null || summary.isEmpty)) {
-          return const SizedBox.shrink();
-        }
+        // 未配对/还没有摘要时不再整行藏掉：给一条「桌面未配对 · 去设置」占位，
+        // 让「桌面硬件常驻在线」在界面上看得见，而不是一片空白。
+        final bool unpaired =
+            !authorizationExpired && (summary == null || summary.isEmpty);
         final AppLocalizations l10n = AppLocalizations.of(context)!;
-        final String text = authorizationExpired
+        final String text = unpaired
+            ? l10n.desktopUnpairedHint
+            : authorizationExpired
             ? l10n.settingsGatewayAuthorizationExpired
             : status.stale
             ? '${l10n.settingsGatewayStatusStale} · $summary'
@@ -31,14 +34,15 @@ class DesktopHardwareStatusLine extends StatelessWidget {
               width: AppTokens.statusDotSize,
               height: AppTokens.statusDotSize,
               decoration: BoxDecoration(
-                color: switch (status.health) {
-                  DeviceGatewayHealth.online => AppTokens.success.withValues(
-                    alpha: 0.8,
-                  ),
-                  DeviceGatewayHealth.warning => AppTokens.warning,
-                  DeviceGatewayHealth.offline ||
-                  DeviceGatewayHealth.unknown => AppTokens.textSecondary,
-                },
+                color: unpaired
+                    ? AppTokens.textSecondary
+                    : switch (status.health) {
+                        DeviceGatewayHealth.online =>
+                          AppTokens.success.withValues(alpha: 0.8),
+                        DeviceGatewayHealth.warning => AppTokens.warning,
+                        DeviceGatewayHealth.offline ||
+                        DeviceGatewayHealth.unknown => AppTokens.textSecondary,
+                      },
                 shape: BoxShape.circle,
               ),
             ),
@@ -52,6 +56,8 @@ class DesktopHardwareStatusLine extends StatelessWidget {
                   fontSize: AppTokens.annotationFontSize,
                   color: authorizationExpired
                       ? AppTokens.danger
+                      : unpaired
+                      ? AppTokens.textSecondary
                       : status.stale
                       ? AppTokens.warning
                       : AppTokens.textSecondary,

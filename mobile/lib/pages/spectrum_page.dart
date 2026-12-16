@@ -565,26 +565,37 @@ class _ControlPanel extends StatelessWidget {
     final ctrl = TextEditingController(
       text: (controller.freqHz / 1e6).toStringAsFixed(4),
     );
+    String? error;
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTokens.bgBar,
-        title: const Text('输入频率 (MHz)', style: AppTokens.sectionTitle),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          style: AppTokens.mono,
+      builder: (outerCtx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          backgroundColor: AppTokens.bgBar,
+          title: const Text('输入频率 (MHz)', style: AppTokens.sectionTitle),
+          content: TextField(
+            controller: ctrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: AppTokens.mono,
+            decoration: InputDecoration(errorText: error),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () {
+                final double? mhz = double.tryParse(ctrl.text.trim());
+                if (mhz == null || !mhz.isFinite || mhz <= 0) {
+                  setDialog(() => error = '请输入数字，如 145.800');
+                  return;
+                }
+                Navigator.pop(ctx, ctrl.text);
+              },
+              child: const Text('确定'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('确定'),
-          ),
-        ],
       ),
     );
     if (result == null || !context.mounted) return;
@@ -609,13 +620,14 @@ class _ControlPanel extends StatelessWidget {
     // 命中停留默认 AppTokens.scanHitHoldMsDefault（对齐桌面 FixedMs holdMs=2000）。
     ScanDirection dir = ScanDirection.up;
     int holdMs = AppTokens.scanHitHoldMsDefault;
+    String? error;
     final result = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (outerCtx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
         title: const Text('范围扫描', style: AppTokens.sectionTitle),
-        content: StatefulBuilder(
-          builder: (ctx, setDialog) => Column(
+        content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
@@ -696,19 +708,43 @@ class _ControlPanel extends StatelessWidget {
                 '步进 25 kHz · 命中门限 ${controller.squelchThresholdDb.toStringAsFixed(0)} dBFS',
                 style: AppTokens.auxiliary,
               ),
+              if (error != null) ...[
+                const SizedBox(height: AppTokens.spacingS),
+                Text(
+                  error!,
+                  style: AppTokens.auxiliary.copyWith(color: AppTokens.danger),
+                ),
+              ],
             ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () {
+                final double? start = double.tryParse(startCtrl.text.trim());
+                final double? end = double.tryParse(endCtrl.text.trim());
+                if (start == null || !start.isFinite ||
+                    end == null || !end.isFinite) {
+                  setDialog(() => error = '请输入数字（MHz），如 144.800');
+                  return;
+                }
+                if (end <= start) {
+                  setDialog(() => error = '结束频率需大于起始频率');
+                  return;
+                }
+                if (start <= 0) {
+                  setDialog(() => error = '频率需大于 0');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('开始'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('开始'),
-          ),
-        ],
       ),
     );
     if (result != true) return;
@@ -1117,7 +1153,8 @@ class _ControlPanel extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      '${controller.scanPaused ? '已暂停' : '扫描中'} ${(controller.scanHz != null ? controller.scanHz! / 1e6 : 0).toStringAsFixed(3)} MHz · '
+                      '${controller.scanPaused ? '已暂停' : '扫描中'} '
+                      '${controller.scanHz != null ? '${(controller.scanHz! / 1e6).toStringAsFixed(3)} MHz' : '—'} · '
                       '${(controller.scanProgress * 100).round()}%',
                       style: AppTokens.mono,
                       maxLines: 1,
@@ -1195,11 +1232,19 @@ class _ControlPanel extends StatelessWidget {
                       InputChip(
                         label: Text(bm.displayLabel, style: AppTokens.mono),
                         // 跳频 + 模式可用时一并应用（移动端带宽随模式派生）。
-                        onPressed: () {
-                          controller.setFrequencyHz(bm.frequencyHz);
-                          final m = bm.modeEnum;
-                          if (m != null) controller.setMode(m);
-                        },
+                        onPressed: connected
+                            ? () {
+                                unawaited(
+                                  _setFrequencyOrReport(
+                                    context,
+                                    controller,
+                                    bm.frequencyHz,
+                                  ),
+                                );
+                                final m = bm.modeEnum;
+                                if (m != null) controller.setMode(m);
+                              }
+                            : null,
                         onDeleted: onRemoveBookmark == null
                             ? null
                             : () => onRemoveBookmark!(bm.frequencyHz),
@@ -1242,7 +1287,15 @@ class _ControlPanel extends StatelessWidget {
                           '${(f / 1e6).toStringAsFixed(4)} MHz',
                           style: AppTokens.mono,
                         ),
-                        onPressed: () => controller.setFrequencyHz(f.round()),
+                        onPressed: connected
+                            ? () => unawaited(
+                                _setFrequencyOrReport(
+                                  context,
+                                  controller,
+                                  f.round(),
+                                ),
+                              )
+                            : null,
                         onDeleted: onRemoveFixedMark == null
                             ? null
                             : () => onRemoveFixedMark!(f),

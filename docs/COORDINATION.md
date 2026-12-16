@@ -3633,6 +3633,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P0/P1：回放链路牌/重连文案/顶栏回放频率/符号替换） | 2026-12-16 18:41 | 本笔 |
 | `desktop/rf_sky_view.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P1：信息卡与搜索类型名中文化） | 2026-12-16 18:41 | 本笔 |
 | `desktop/floating_panel.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P1：浮层按钮生僻符号换安全字形） | 2026-12-16 18:41 | 本笔 |
+| `mobile/lib/services/settings_service.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：默认主机留空/经纬度越界保护） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：坐标范围校验/定位超时与永久拒绝出口） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：回放非实时标注与徽标） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：scanHz 缺测占位/对话框校验/书签断连禁用） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/pages/sky_calibration_page.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：校准错误文案说人话） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/widgets/desktop_hardware_status_line.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：未配对占位行） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：中英文案更新与新增键） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：英文文案更新与新增键） | 2026-12-16 18:47 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：日文文案更新与新增键） | 2026-12-16 18:47 | 本笔 |
+| `mobile/test/connection_status_line_test.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：重连文案期望值成对更新） | 2026-12-16 18:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

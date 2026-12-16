@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
@@ -928,7 +930,13 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast(l10n.toastModelSaved);
   }
 
-  void _saveCoordinate(TextEditingController ctrl, void Function(double?) set) {
+  void _saveCoordinate(
+    TextEditingController ctrl,
+    void Function(double?) set, {
+    double? lo,
+    double? hi,
+    String? rangeError,
+  }) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final String raw = ctrl.text.trim();
     if (raw.isEmpty) {
@@ -937,8 +945,12 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     final double? v = double.tryParse(raw);
-    if (v == null) {
+    if (v == null || !v.isFinite) {
       _toast(l10n.toastCoordInvalid(raw), error: true);
+      return;
+    }
+    if ((lo != null && v < lo) || (hi != null && v > hi)) {
+      _toast(rangeError ?? l10n.toastCoordInvalid(raw), error: true);
       return;
     }
     set(v);
@@ -948,15 +960,19 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 输入即静默落盘：不按键盘「完成」、直接切走也不丢坐标。
   ///
   /// 空串/半截输入（如「-」「40.」）先不写，也不弹 toast；等用户输入完整
-  /// 数字后再落盘。清空仍走 [_saveCoordinate]（提交时空值 = 清除坐标）。
+  /// 数字后再落盘。越界值（纬度超出 ±90 / 经度超出 ±180）同样不落盘，
+  /// 留在输入框里等用户改正。清空仍走 [_saveCoordinate]（提交时空值 = 清除坐标）。
   void _saveCoordinateSilent(
     TextEditingController ctrl,
-    void Function(double?) set,
-  ) {
+    void Function(double?) set, {
+    double? lo,
+    double? hi,
+  }) {
     final String raw = ctrl.text.trim();
     if (raw.isEmpty) return;
     final double? v = double.tryParse(raw);
-    if (v == null) return;
+    if (v == null || !v.isFinite) return;
+    if ((lo != null && v < lo) || (hi != null && v > hi)) return;
     set(v);
   }
 
@@ -975,12 +991,23 @@ class _SettingsPageState extends State<SettingsPage> {
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (permission == LocationPermission.deniedForever) {
+        // 永久拒绝只能去系统设置里改：直接把权限页打开，用户回来再点定位。
+        await Geolocator.openAppSettings();
+        if (!mounted) return;
         _toast(l10n.toastLocationDenied, error: true);
         return;
       }
-      final Position pos = await Geolocator.getCurrentPosition();
+      if (permission == LocationPermission.denied) {
+        _toast(l10n.toastLocationDenied, error: true);
+        return;
+      }
+      // 没有超时的话室内/无星环境里转圈可能永远不停。
+      final Position pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
       if (!mounted) return;
       widget.settings.stationLat = pos.latitude;
       widget.settings.stationLon = pos.longitude;
@@ -989,6 +1016,8 @@ class _SettingsPageState extends State<SettingsPage> {
       _lonCtrl.text = _d2s(pos.longitude);
       _altCtrl.text = _d2s(pos.altitude);
       _toast(l10n.toastLocationSaved);
+    } on TimeoutException {
+      _toast(l10n.toastLocationTimeout, error: true);
     } catch (e) {
       _toast(l10n.toastLocationFailed(e.toString()), error: true);
     } finally {
@@ -1145,8 +1174,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
         // ---------------------------------------------------- 桌面 ControlHub（远程只读解码）
         // 与本机 rtl_tcp 相互独立：移动端只读查看桌面引擎的 POCSAG/M17/VOR 解码结果。
-        // 默认 127.0.0.1:50732（与桌面回环端点一致，本机查看器开箱可达）；
-        // 主机留空 = 不启用，频谱页远程解码面板退化为「去设置」空态，不假连。
+        // 默认主机留空（手机上的 127.0.0.1 连不通桌面）；用户填桌面机地址
+        // 才启用；主机留空时远程解码面板退化为「去设置」空态，不假连。
         _section(
           title: l10n.settingsSectionControlHub,
           children: <Widget>[
@@ -1593,16 +1622,24 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (_) => _saveCoordinateSilent(
                 _latCtrl,
                 (double? v) => widget.settings.stationLat = v,
+                lo: -90,
+                hi: 90,
               ),
               onTapOutside: (_) =>
                   FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: () => _saveCoordinate(
                 _latCtrl,
                 (double? v) => widget.settings.stationLat = v,
+                lo: -90,
+                hi: 90,
+                rangeError: l10n.toastLatOutOfRange,
               ),
               onSubmitted: (_) => _saveCoordinate(
                 _latCtrl,
                 (double? v) => widget.settings.stationLat = v,
+                lo: -90,
+                hi: 90,
+                rangeError: l10n.toastLatOutOfRange,
               ),
             ),
             const SizedBox(height: AppTokens.spacingM),
@@ -1615,16 +1652,24 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (_) => _saveCoordinateSilent(
                 _lonCtrl,
                 (double? v) => widget.settings.stationLon = v,
+                lo: -180,
+                hi: 180,
               ),
               onTapOutside: (_) =>
                   FocusManager.instance.primaryFocus?.unfocus(),
               onEditingComplete: () => _saveCoordinate(
                 _lonCtrl,
                 (double? v) => widget.settings.stationLon = v,
+                lo: -180,
+                hi: 180,
+                rangeError: l10n.toastLonOutOfRange,
               ),
               onSubmitted: (_) => _saveCoordinate(
                 _lonCtrl,
                 (double? v) => widget.settings.stationLon = v,
+                lo: -180,
+                hi: 180,
+                rangeError: l10n.toastLonOutOfRange,
               ),
             ),
             const SizedBox(height: AppTokens.spacingM),

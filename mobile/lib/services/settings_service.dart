@@ -137,14 +137,14 @@ const String _kRtlPort = 'rtlPort';
 /// POCSAG/M17/VOR 解码结果经 HTTP 暴露的只读通道。host 留空 = 未配置，远程
 /// 解码面板退化为「去设置」空态，不假连。
 ///
-/// Phase27：默认值与桌面 HttpControlServer 对齐——桌面端点仅绑定 127.0.0.1
-/// 回环、默认端口 50732（tokens::kControlHttpDefaultPort）。移动端作为「本机
-/// 桌面查看器」时出厂即指向本机回环，开箱可达；远程查看由用户改主机地址。
+/// 默认主机留空 = 未配置：手机上的 127.0.0.1 是手机自己，连不通桌面
+/// ControlHub，出厂就指回环只会让首启频谱页一直报连接错误。用户在设置页
+/// 填入桌面机地址后才启用；未配置时远程解码面板退化为「去设置」空态。
 const String _kControlHubHost = 'controlHubHost';
 const String _kControlHubPort = 'controlHubPort';
 
-/// 桌面 ControlHub HTTP 默认主机（与桌面端回环绑定一致）。
-const String kDefaultControlHubHost = '127.0.0.1';
+/// 桌面 ControlHub HTTP 默认主机：空串 = 未配置（不是 127.0.0.1）。
+const String kDefaultControlHubHost = '';
 
 /// 桌面 ControlHub HTTP 默认端口（对齐 tokens::kControlHttpDefaultPort = 50732）。
 const int kDefaultControlHubPort = 50732;
@@ -490,9 +490,13 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 本站纬度（度），null 表示未设置。
+  /// 本站纬度（度），null 表示未设置；越界值不落盘（喂给星历只会得到假数据）。
   double? get stationLat => _stationLat;
   set stationLat(double? value) {
+    if (value != null &&
+        (!value.isFinite || value < -90.0 || value > 90.0)) {
+      return;
+    }
     _stationLat = value;
     if (value == null) {
       unawaited(_kv.remove(_kStationLat));
@@ -502,9 +506,13 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 本站经度（度），null 表示未设置。
+  /// 本站经度（度），null 表示未设置；越界值不落盘。
   double? get stationLon => _stationLon;
   set stationLon(double? value) {
+    if (value != null &&
+        (!value.isFinite || value < -180.0 || value > 180.0)) {
+      return;
+    }
     _stationLon = value;
     if (value == null) {
       unawaited(_kv.remove(_kStationLon));
@@ -855,8 +863,17 @@ class SettingsService extends ChangeNotifier {
         _deviceGatewayDeviceId.isNotEmpty &&
         kDeviceRoles.contains(_deviceGatewayRole);
     _apiModel = _kv.getString(_kApiModel) ?? kDefaultApiModel;
-    _stationLat = _kv.getDouble(_kStationLat);
-    _stationLon = _kv.getDouble(_kStationLon);
+    // 存量脏值不沿用：越界/非有限的经纬度当作未设置，避免喂给星历。
+    final double? storedLat = _kv.getDouble(_kStationLat);
+    final double? storedLon = _kv.getDouble(_kStationLon);
+    _stationLat = (storedLat != null && storedLat.isFinite &&
+            storedLat >= -90.0 && storedLat <= 90.0)
+        ? storedLat
+        : null;
+    _stationLon = (storedLon != null && storedLon.isFinite &&
+            storedLon >= -180.0 && storedLon <= 180.0)
+        ? storedLon
+        : null;
     _stationAlt = _kv.getDouble(_kStationAlt);
     _skyCalibration = null;
     _skyCalibrationError = '';

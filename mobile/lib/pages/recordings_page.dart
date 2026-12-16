@@ -211,7 +211,10 @@ class RecordingsPage extends StatelessWidget {
                     ],
                   ),
                 ),
-              _AudioRoutingStatus(radio: radio),
+              if (playing != null)
+                _ReplayStatusBar(playing: playing!)
+              else
+                _AudioRoutingStatus(radio: radio),
               Expanded(
                 child: recordings.isEmpty
                     ? const EmptyState(
@@ -233,6 +236,40 @@ class RecordingsPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 回放（非实时）状态行：录音文件回放期间替掉实时收音状态，
+/// 避免把文件回放误读成「正在收音」。
+class _ReplayStatusBar extends StatelessWidget {
+  const _ReplayStatusBar({required this.playing});
+
+  final RecordingMeta playing;
+
+  @override
+  Widget build(BuildContext context) {
+    final mhz = (playing.frequencyHz / 1e6).toStringAsFixed(4);
+    return Container(
+      margin: const EdgeInsets.all(AppTokens.spacingM),
+      padding: const EdgeInsets.all(AppTokens.spacingM),
+      decoration: AppTokens.cardDecoration(),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.play_circle_outline,
+            size: AppTokens.iconSizeInlineLg,
+            color: AppTokens.warning,
+          ),
+          const SizedBox(width: AppTokens.spacingM),
+          Expanded(
+            child: Text(
+              '回放中（非实时）：本机录音文件 · $mhz MHz · ${playing.mode.toUpperCase()}',
+              style: AppTokens.auxiliary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -336,6 +373,16 @@ class _RecordingList extends StatelessWidget {
                   style: AppTokens.body,
                 ),
               ),
+              if (isPlaying) ...[
+                const SizedBox(width: AppTokens.spacingS),
+                Text(
+                  '回放·非实时',
+                  style: AppTokens.auxiliary.copyWith(
+                    color: AppTokens.warning,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
               if (r.complete == false) ...[
                 const SizedBox(width: AppTokens.spacingS),
                 Text(
