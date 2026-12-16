@@ -411,6 +411,38 @@ SDR/GNSS/租约/缺项，**不含 station 坐标**；快照超过 6 秒自动标
 - **赛期内新增**：`spatial/` 工程（Kotlin Spatial）、`mbdsdr_ai/spatial_bundle.py` + `scripts/export_spatial_bundle.py`、Kotlin 侧 bundle 解析/投影/四窗/选星/档案/站址/过境/播放与 JVM 单测。
 - **复用而非重做**：星表 HYG、解调链、观测档案 schema、噪声与空态规则全部来自既有内核；头显只读离线包，不另造数据格式。
 
+## 本地直插（USB host，U0–U4）
+
+PICO Space Pro / PICO OS 6 把主机全功能 Type-C 作为外部接口，系统层支持键盘/鼠标/手柄；
+**官方没有承诺任意 USB 外设可被 App 经 Android UsbManager 读写**——本期按「能力协商」实现，
+系统不给就诚实显示未开放，绝不假设。
+
+- **平台层（U0）**：Manifest 声明 `<uses-feature android:name="android.hardware.usb.host" android:required="false" />`；
+  `usb/UsbHostProbe`（feature 检测 + 枚举）、`usb/UsbDeviceCatalog`（VID:PID/设备类识别，未知设备不猜）、
+  `usb/UsbPermissionGate`（`FLAG_MUTABLE` + `RECEIVER_NOT_EXPORTED`，90 秒超时）；工作台「系统」页
+  「本地设备」卡：无 host / 无设备走诚实空态。**不声明 `USB_DEVICE_ATTACHED` intent-filter**——
+  热插拔只挂面板内的运行时接收器，不重启界面、不打断演示剧本。
+- **GNSS 直插（U1）**：`gnss/` 纯 Kotlin NMEA 解析/合并（GGA/RMC/GLL 等子集、XOR 校验和、talker 白名单；
+  RMC V 与 GGA quality=0 清坐标；10 秒分项过期，无数据 `source=none`）；`UsbGnssSession` 用
+  usb-serial-for-android 3.12.0（MIT）驱动 CH340/CP2102/FTDI 等串口，逐档波特率试读 ≥3 条合法 NMEA 才锁定；
+  fix **只进进程内存、不落盘**。站址要用户在本地设备卡里显式点「使用本地站址」才生效
+  （未启用/失效时自动回落既有来源），HUD 站名显示「本地 GNSS（直插）」。
+- **SDR 直插（U2）**：`sdr/SdrSource` 统一契约（`SdrSession` 网关 rtl_tcp 与 `UsbSdrSession` 本地 USB 同形，
+  DSP/解调/音频/UI 零改动复用）；`sdr/usb/Rtl2832uDevice` 纯 Kotlin 寄存器层（vendor 控制传输框架、
+  demod 页寄存器、I2C 中继、GPIO、默认 FIR、基带初始化、采样率含 300k–900k 死区拒绝、ppm 校正、复位 FIFO）
+  与 `Fc0012Tuner`（初始化表、PLL 方案、VCO 校准切段、5 档增益；上界用实测 **948.5 MHz**）。
+  寄存器事实来源见 `NOTICE.md` §三。SdrPanel 只有在本地设备卡里**授权了 RTL2832U** 才出现
+  「源：网关 / 本地 USB」chip；本地源不申请网关租约、不改 /status；默认仍走网关路径。
+- **观测包 USB 导入（U3，探针先行）**：现有 `OpenDocumentTree` + `BundleDocuments` 走 SAF；若系统文件
+  选择器能看到 U 盘（OS 挂载为存储卷），零新代码即可选目录；看不到才考虑 libaums 只读导入——是否
+  可见由另一台电脑手机 OTG / 模拟器探针确认，本批不引入新依赖。
+- **共享空间多窗口（U4）**：`ui/LayoutMemory` 把伴随窗（频谱/档案/站址/任务）的方位偏好落到私有 prefs，
+  重启恢复；工作台「系统」页方位 chip 循环切换 + 恢复默认；缺省仍是 `WindowLayout` 冻结默认值。
+  不做跨应用数据共享。
+- **诚实边界**：以上全部只在另一台电脑的手机 OTG / 模拟器上可验，**PICO Space Pro 真机未验证**
+  （头显固件是否把 USB 外设透传给应用、OTG 供电能力均为外部未知事实）；Android USB host 层结论
+  也不代表 PICO OS 6 的固件行为。静态检查仅证明语法与范围。
+
 ## 诚实边界
 
 - 本机构建与 JVM 单元测试可验证；PICO CLI 0.7.0、Qoder CLI、Java 21、Android SDK 35 与 Spatial 6.2.8 工具链已配置。官方 PICO 6.2.1 模拟器包已下载、修复并完成 ZIP 全量 CRC 校验，QEMU 与系统镜像齐全；原 `Pico` AVD 未删除。C: 盘 SDK 已逐文件校验后迁到 `D:/mbdsdr/toolchain/pico-home/sdk`，原路径以目录联接保持 CLI 兼容；Gradle 缓存也改走 D:。

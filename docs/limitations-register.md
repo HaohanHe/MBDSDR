@@ -1094,8 +1094,13 @@ python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_inde
 
 > 口径：本附录只登记，不代表缺陷已被处理；`stalled` / `last_read_reason` 目前只覆盖 RTLSDR 环缓冲与兜底同步读。Pluto / bladeRF 的读停顿在修好前仍可能把调用方线程拖住，任何「已全部有界」的表述都属越界宣称。
 
+## 附 Z：本地 USB 直插（PICO Space Pro / PICO OS 6；2026-12-16）
 
-
-
-
-
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 / 解除条件 |
+| --- | --- | --- | --- | --- |
+| L68 | **头显 USB host 开放性未验证**：官方只承诺系统级键鼠/手柄，未承诺任意 USB 外设可被 App 经 UsbManager 读写；OTG 供电能力未知 | `spatial/app/src/main/java/com/mbdsdr/spatial/usb/UsbHostProbe.kt`（feature 检测 + 诚实空态）；PICO OS 6 官方 FAQ 未提外设透传 | **`not_verified`**（无真机） | Space Pro 真机插 RTL2832U / GNSS 串口，看系统枚举与 App 本地设备卡结果；解除前材料不得写「直插已验证」 |
+| L69 | **SDR 直插只在 FC0012 上可验，另一台电脑手机 OTG 尚未跑**：驱动序列以 librtlsdr 事实转录（控制传输框架/初始化/采样率/FC0012 PLL 与增益），本机只有 JVM 单测黄金向量 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/usb/Rtl2832uDevice.kt`、`Fc0012Tuner.kt`、`Rtl2832uDeviceTest.kt`、`Fc0012TunerTest.kt` | **`not_verified`**（运行未跑；纯逻辑单测亦待另一台电脑） | `cd spatial && gradlew.bat :app:testDebugUnitTest :app:assembleDebug`；手机 OTG + dongle 用探针跑 bulk 字节率 ≥4MB/s 与频谱；失败则按 U2 降级路径只保留「枚举+授权+探测」层 |
+| L70 | **GNSS 直插串口链路未真跑**：CH340 等驱动来自 usb-serial-for-android（MIT，JitPack 首次解析需联网），VID:PID 未在真机探针确认 | `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/UsbGnssSession.kt`；`spatial/settings.gradle.kts` 新增 jitpack | **`not_verified`**（运行未跑） | 另一台电脑手机 OTG + GNSS 模块跑探针：NMEA 行稳定输出、fix 与站名「本地 GNSS（直插）」；不通过则只保留离线解析单测 |
+| L71 | **观测包 U 盘导入：系统文件选择器是否能看到 U 盘未验**；不可见时需要后续引入 libaums 只读 FAT32 导入（本期未引） | 既有 `Main.kt` OpenDocumentTree + `data/BundleDocuments.kt`；`usb/LocalDeviceCard.kt` 文案 | **`not_verified`** | 手机/模拟器插 U 盘后在 OpenDocumentTree 里看是否出现存储卷；不可见再开 U3 后续批次 |
+| L72 | **6.2.8 Stage 相对 placement 实测不生效**（既有布局结论同样适用于 U4 方位偏好）：LayoutMemory 记的是用户意图 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/WindowLayout.kt` 注释（6.2.8 实测）；`ui/LayoutMemory.kt` | 布局落位 **`not_verified`**；偏好编解码有 JVM 单测 | 新模拟器 / OS 6 真机看方位 chip 是否改变窗口落位 |
+| L73 | **桌面不感知头显本地直插**：本地 USB SDR 不申请网关租约、/status 契约未改；GNSS fix 只随既有 /pointing 契约流向已配对网关 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/UsbSdrSession.kt`、`gnss/LocalGnssHub.kt` | 有意的契约边界，不是缺陷 | 如需桌面感知，另开 /status 扩展批（不在本期） |
