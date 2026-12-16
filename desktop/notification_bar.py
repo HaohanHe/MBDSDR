@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from mbdsdr_ai import error_catalog
-from error_remedy import open_remedy, remedy_for_code
+from error_remedy import open_remedy, remedy_for_code; from themes import qss_font_size
 
 log = logging.getLogger(__name__)
 
@@ -368,23 +368,23 @@ class NotificationBar(QFrame):
             f" border:1px solid {accent}; border-left:4px solid {accent};"
             " border-radius:6px; }"
             "QLabel#notificationLevel {"
-            f" color:{accent}; font-weight:600; font-size:9pt;"
+            f" color:{accent}; font-weight:600; font-size:{qss_font_size(9)};"
             " padding:0 2px; }"
             "QLabel#notificationMessage {"
-            f" color:{fg}; font-size:9pt; }}"
+            f" color:{fg}; font-size:{qss_font_size(9)}; }}"
             "QLabel#notificationSuggestion {"
-            f" color:{dim}; font-size:9pt; }}"
+            f" color:{dim}; font-size:{qss_font_size(9)}; }}"
             "QLabel#notificationCount {"
-            f" color:{dim}; font-size:9pt; }}"
+            f" color:{dim}; font-size:{qss_font_size(9)}; }}"
             "QPushButton#notificationAction, QPushButton#notificationRetry {"
             f" color:{accent}; background:transparent; border:1px solid {accent};"
-            " border-radius:4px; padding:1px 8px; font-size:9pt; }"
+            " border-radius:4px; padding:1px 8px; font-size:" + qss_font_size(9) + "; }"
             "QPushButton#notificationAction:hover,"
             " QPushButton#notificationRetry:hover {"
             f" background:{accent}; color:{bg}; }}"
             "QToolButton#notificationClose {"
             f" color:{dim}; background:transparent; border:none;"
-            " font-size:10pt; padding:0 4px; }"
+            " font-size:" + qss_font_size(10) + "; padding:0 4px; }"
             "QToolButton#notificationClose:hover {"
             f" color:{fg}; }}")
 

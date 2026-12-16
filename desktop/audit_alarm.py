@@ -34,7 +34,7 @@ for _p in (_HERE, _ROOT):
 from mbdsdr_ai.audit_health import (  # noqa: E402
     audit_drop_snapshot,
     reason_text,
-)
+); from themes import qss_font_size
 
 log = logging.getLogger(__name__)
 
@@ -124,7 +124,7 @@ def _build_label_class():
                 "QLabel#audit_drop_alarm {"
                 " color: #E8B04B; background: transparent;"
                 " border: 1px solid #E8B04B; border-radius: 4px;"
-                " padding: 0 6px; font-size: 9pt; }")
+                " padding: 0 6px; font-size: " + qss_font_size(9) + "; }")
             self.setVisible(False)
 
         def snapshot(self) -> dict:

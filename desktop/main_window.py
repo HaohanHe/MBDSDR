@@ -713,7 +713,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from themes import get_theme, THEMES, DEFAULT_THEME
+from themes import get_theme, THEMES, DEFAULT_THEME, qss_font_size
 from mbdsdr_ai.net_utils import parse_host_port
 from mbdsdr_ai.tool_results import tool_success
 # 强调色底上的墨色由 themes 按实际对比度算（浅色主题白字只有 3.09:1）
@@ -2168,7 +2168,7 @@ class MainWindow(QMainWindow):
         # 大字号频率显示（等宽字体 bold；由 _update_status_bar 从真实后端同步）
         self.toolbar_freq_label = QLabel("—")
         self.toolbar_freq_label.setStyleSheet(
-            "font-family: 'Consolas','Menlo',monospace; font-size:14pt;"
+            f"font-family: 'Consolas','Menlo',monospace; font-size:{qss_font_size(14)};"
             " font-weight:700; padding:0 6px;")
         self.toolbar_freq_label.setToolTip("当前中心频率（实时从后端读取）")
         toolbar.addWidget(self.toolbar_freq_label)
@@ -2725,7 +2725,7 @@ class MainWindow(QMainWindow):
         # 不要占满宽度（满宽灰条会把 20 个节标题压成"按钮列表"观感）。
         self.right_nav.setStyleSheet(
             "QToolButton#rightTabNav { background: transparent; border: none;"
-            " padding: 0 4px; color: #939393; font-size: 9pt; }"
+            " padding: 0 4px; color: #939393; font-size: " + qss_font_size(9) + "; }"
             "QToolButton#rightTabNav:hover { color: #ffffff; }")
         right_col = QWidget()
         right_col.setObjectName("rightColumn")
@@ -3588,7 +3588,7 @@ class MainWindow(QMainWindow):
         link_label.setWordWrap(False)
         link_label.setStyleSheet(
             "QLabel#planetariumLink { background: transparent; color: "
-            + self._tok('gray_100', '#D9D9D9') + "; font-size: 8.5pt; }")
+            + self._tok('gray_100', '#D9D9D9') + "; font-size: " + qss_font_size(8.5) + "; }")
         strip_lay.addWidget(link_label, 0, Qt.AlignHCenter)
         self._planetarium_link_label = link_label
         # 录音指示：只读 _recording/_record_seconds，不自起计时
@@ -3598,7 +3598,7 @@ class MainWindow(QMainWindow):
         rec_indicator.setWordWrap(True)
         rec_indicator.setStyleSheet(
             f"QLabel#planetariumRecIndicator {{ color: "
-            f"{self._tok('danger', '#E5484D')}; font-size: 9pt; }}")
+            f"{self._tok('danger', '#E5484D')}; font-size: {qss_font_size(9)}; }}")
         rec_indicator.setVisible(False)
         strip_lay.addWidget(rec_indicator, 0, Qt.AlignHCenter)
         # 图层矩阵：对齐原型 skyToolbar 的按钮集合（轨道/标签/大气/地景/
@@ -3628,7 +3628,7 @@ class MainWindow(QMainWindow):
         _pop_title = QLabel("图层", self._layer_popover)
         _pop_title.setStyleSheet(
             "background: transparent; color: rgba(220,228,239,0.72);"
-            " font-size: 9pt;")
+            f" font-size: {qss_font_size(9)};")
         _pop_lay.addWidget(_pop_title)
         self._layer_popover.hide()
 
@@ -3696,7 +3696,7 @@ class MainWindow(QMainWindow):
         self._dso_profile_btn.setStyleSheet(
             "QPushButton { background: transparent; color: rgba(200,210,225,0.72);"
             " border: 1px solid rgba(255,255,255,0.10); border-radius: 6px;"
-            " font-size: 8.5pt; padding: 2px 6px; }"
+            " font-size: " + qss_font_size(8.5) + "; padding: 2px 6px; }"
             "QPushButton:hover { background: rgba(255,255,255,0.08); }")
         self._dso_profile_btn.clicked.connect(self._on_dso_profile_btn)
         _pop_lay.addWidget(self._dso_profile_btn)
@@ -3707,7 +3707,7 @@ class MainWindow(QMainWindow):
         self._limit_mag_label.setWordWrap(True)
         self._limit_mag_label.setStyleSheet(
             "background: transparent; color: rgba(200,210,225,0.62);"
-            " font-size: 8.5pt; padding-top: 2px;")
+            " font-size: " + qss_font_size(8.5) + "; padding-top: 2px;")
         self._limit_mag_label.setToolTip(
             "当前天顶极限星等（Bortle 光害 + 晨昏压制）。这是渲染近似，"
             "不是望远镜口径增益：换个镜子不会让这个数字变大。")
@@ -4564,7 +4564,7 @@ class MainWindow(QMainWindow):
         label.setToolTip(tip)
         label.setStyleSheet(
             "QLabel#planetariumLink { background: transparent; color: "
-            + color + "; font-size: 8.5pt; }")
+            + color + "; font-size: " + qss_font_size(8.5) + "; }")
 
     def _sync_replay_freq_readout(self) -> None:
         """回放（离线）期间顶栏大频率：跟随回放中心频率并标注「回放」。
@@ -6416,7 +6416,7 @@ class MainWindow(QMainWindow):
             # padding 3px + 1px 边框 = 原来的 4px 内边距，横幅总高不变。
             # 横幅在频谱控件上方，高 1px 频谱就矮 1px（基线 320x296 实测），
             # 加边框必须从 padding 里扣回来，否则布局连锁漂移。
-            f" padding:3px 8px; font-size:9pt; }}")
+            f" padding:3px 8px; font-size:{qss_font_size(9)}; }}")
 
     def _connect_button_qss(self) -> str:
         """主操作（连接）按钮高亮 QSS——强调色取自**当前主题**，不写死 hex。
@@ -15104,7 +15104,7 @@ class MainWindow(QMainWindow):
         lamp.setStyleSheet(
             "QToolButton#rightStripLamp { border: none;"
             f" color: {self._tok('success' if connected else 'disabled_gray', '#599788')};"
-            " font-size: 18pt; }")
+            " font-size: " + qss_font_size(18) + "; }")
         lamp.setAccessibleName(f"连接状态：{state}")
         lamp.setToolTip(f"连接状态：{state}（点击展开右栏）")
 
@@ -15122,7 +15122,7 @@ class MainWindow(QMainWindow):
         btn.setStyleSheet(
             "QToolButton#rightStripRecord { border: none;"
             f" color: {self._tok('danger', '#B85C5C') if rec else self._tok('text_primary', '#FFFFFF')};"
-            " font-size: 16pt; }")
+            " font-size: " + qss_font_size(16) + "; }")
 
     def _schedule_right_column_mode_update(self) -> None:
         """把收窄判定推迟到本次 resize 落地之后。
@@ -15631,7 +15631,7 @@ class MainWindow(QMainWindow):
                 _tbl_color = self._tok('light_text', '#5B7B8C')
                 rows.append(
                     "<table width='100%' cellspacing='2' cellpadding='2' "
-                    "style='font-size:8pt;'>"
+                    f"style='font-size:{qss_font_size(8)};'>"
                     f"<tr style='color:{_tbl_color};'><td><b>中心MHz</b></td>"
                     "<td><b>带宽kHz</b></td><td><b>峰值dB</b></td></tr>")
                 for a in activities:

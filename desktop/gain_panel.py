@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QGroupBox, QFormLayout,
 )
 
-from tokens import tokens
+from tokens import tokens; from themes import qss_font_size
 
 try:  # pragma: no cover
     from mbdsdr_ai.gain_staging import GainStager
@@ -80,7 +80,7 @@ class _StageSlider(QWidget):
         """
         color = ("palette(placeholder-text)" if not exempt
                  else tokens().COLORS["disabled_gray"])
-        self.range_label.setStyleSheet(f"color:{color}; font-size:8pt;")
+        self.range_label.setStyleSheet(f"color:{color}; font-size:{qss_font_size(8)};")
 
     def setup_stage(self, elem_name: str, min_db: float, max_db: float,
                     supported: bool) -> None:

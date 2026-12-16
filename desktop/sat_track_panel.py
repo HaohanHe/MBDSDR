@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget, QCheckBox, QSizePolicy,
 )
 
-from tokens import tokens
+from tokens import tokens; from themes import qss_font_size
 
 # 两个**语义不同**的仰角量，别合并：
 #   VISIBLE_MIN_ALT_DEG（5°）= 当前可见/跟踪门：仰角低于它就不再把状态当作
@@ -476,7 +476,7 @@ class SatTrackPanel(QFrame):
         root.setSpacing(8)
 
         title = QLabel("卫星闭环自动跟踪")
-        title.setStyleSheet("font-size: 11pt; font-weight: 600; color: "
+        title.setStyleSheet(f"font-size: {qss_font_size(11)}; font-weight: 600; color: "
                             + tokens().text("secondary") + ";")
         root.addWidget(title)
 
@@ -486,7 +486,7 @@ class SatTrackPanel(QFrame):
         self.tle_date_label = QLabel("TLE 日期: --")
         self.tle_date_label.setWordWrap(True)
         self.tle_date_label.setStyleSheet("color: " + tokens().text("tertiary")
-                                         + "; font-size: 8.5pt;")
+                                         + "; font-size: " + qss_font_size(8.5) + ";")
         tle_row.addWidget(self.tle_date_label, 1)
         # 陈旧提示旁的一键入口：看到「建议更新星历」不用再去找下面的按钮。
         self.tle_refresh_btn = QPushButton("刷新星历")
@@ -506,7 +506,7 @@ class SatTrackPanel(QFrame):
         self.tle_status_label.setSizePolicy(QSizePolicy.Ignored,
                                             QSizePolicy.Preferred)
         self.tle_status_label.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-size: 8.5pt;")
+            "color: " + tokens().text("tertiary") + "; font-size: " + qss_font_size(8.5) + ";")
         self.tle_status_label.setVisible(False)
         root.addWidget(self.tle_status_label)
 
@@ -582,7 +582,7 @@ class SatTrackPanel(QFrame):
         self.pass_gate_label.setObjectName("passGateLabel")
         self.pass_gate_label.setWordWrap(True)
         self.pass_gate_label.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-size: 8.5pt;")
+            "color: " + tokens().text("tertiary") + "; font-size: " + qss_font_size(8.5) + ";")
         el_layout.addWidget(self.pass_gate_label)
         self._refresh_pass_gate_label()
         root.addWidget(el_box)
@@ -603,7 +603,7 @@ class SatTrackPanel(QFrame):
         self.countdown_label.setSizePolicy(QSizePolicy.Ignored,
                                            QSizePolicy.Preferred)
         self.countdown_label.setStyleSheet(
-            "font-size: 12pt; font-weight: 600; color: "
+            f"font-size: {qss_font_size(12)}; font-weight: 600; color: "
             + tokens().text("secondary") + ";")
         cd_layout.addWidget(self.countdown_label)
         self.pass_abs_label = QLabel("--")
@@ -613,7 +613,7 @@ class SatTrackPanel(QFrame):
         self.pass_abs_label.setSizePolicy(QSizePolicy.Ignored,
                                           QSizePolicy.Preferred)
         self.pass_abs_label.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-size: 8.5pt;")
+            "color: " + tokens().text("tertiary") + "; font-size: " + qss_font_size(8.5) + ";")
         cd_layout.addWidget(self.pass_abs_label)
         self.utc_check = QCheckBox("UTC 显示")
         self.utc_check.setObjectName("passUtcCheck")
@@ -643,7 +643,7 @@ class SatTrackPanel(QFrame):
         self.polar_hint.setMinimumWidth(0)
         self.polar_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.polar_hint.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-size: 8.5pt;")
+            "color: " + tokens().text("tertiary") + "; font-size: " + qss_font_size(8.5) + ";")
         polar_layout.addWidget(self.polar_hint)
         root.addWidget(polar_box)
 
@@ -662,7 +662,7 @@ class SatTrackPanel(QFrame):
         self.doppler_hint.setMinimumWidth(0)
         self.doppler_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.doppler_hint.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-size: 8.5pt;")
+            "color: " + tokens().text("tertiary") + "; font-size: " + qss_font_size(8.5) + ";")
         doppler_layout.addWidget(self.doppler_hint)
         root.addWidget(doppler_box)
 
@@ -696,7 +696,7 @@ class SatTrackPanel(QFrame):
         self.ground_hint.setMinimumWidth(0)
         self.ground_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.ground_hint.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-size: 8.5pt;")
+            "color: " + tokens().text("tertiary") + "; font-size: " + qss_font_size(8.5) + ";")
         gform.addRow(self.ground_hint)
         self.ground_refresh_btn = QPushButton("计算轨迹")
         self.ground_refresh_btn.setToolTip(
@@ -903,7 +903,7 @@ class SatTrackPanel(QFrame):
             text += f" · {pol['hint']}"
         self.tle_date_label.setText(text)
         self.tle_date_label.setStyleSheet(
-            "color: " + self._tle_color(pol["severity"]) + "; font-size: 8.5pt;")
+            "color: " + self._tle_color(pol["severity"]) + "; font-size: " + qss_font_size(8.5) + ";")
         self.tle_date_label.setToolTip(
             "；".join(x for x in (pol["reason"], pol["next_action"]) if x))
 
@@ -943,7 +943,7 @@ class SatTrackPanel(QFrame):
             parts.append(pol["hint"])
         self.tle_date_label.setText(" · ".join(parts))
         self.tle_date_label.setStyleSheet(
-            "color: " + self._tle_color(pol["severity"]) + "; font-size: 8.5pt;")
+            "color: " + self._tle_color(pol["severity"]) + "; font-size: " + qss_font_size(8.5) + ";")
         self.tle_date_label.setToolTip(
             "；".join(x for x in (pol["reason"], pol["next_action"]) if x))
 
@@ -954,7 +954,7 @@ class SatTrackPanel(QFrame):
         self._pass_warning = NO_TLE_TEXT
         self.tle_date_label.setText(f"TLE: 无 · {NO_TLE_TEXT}")
         self.tle_date_label.setStyleSheet(
-            "color: " + tokens().status_color("danger") + "; font-size: 8.5pt;")
+            "color: " + tokens().status_color("danger") + "; font-size: " + qss_font_size(8.5) + ";")
         self.tle_date_label.setToolTip(
             "本地没有可用星历：联网刷新、导入 .tle 文件或检查 "
             "MBDSDR_TLE_CACHE_DIR 后再预报过境。")

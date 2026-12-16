@@ -3743,6 +3743,18 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/recording_library_dialog.py` | 冲刺线/6fc90c2d（X5 desktop 错误漏斗收编与文案修缮） | 2026-12-16 22:27 | 本笔 |
 | `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（X5 desktop 错误漏斗收编与文案修缮） | 2026-12-16 22:27 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X5 desktop 错误漏斗收编与文案修缮） | 2026-12-16 22:27 | 本笔 |
+| `desktop/ai_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/audit_alarm.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/gain_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/new_spacetime_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/notification_bar.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/rf_sky_view.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/sat_track_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/status_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/weather_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/modulation_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

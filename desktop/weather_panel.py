@@ -64,7 +64,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QLineEdit, QProgressBar, QListWidget, QListWidgetItem,
 )
 
-from themes import get_theme, DEFAULT_THEME  # noqa: E402
+from themes import get_theme, DEFAULT_THEME, font_scale  # noqa: E402
 from readouts import format_frequency_hz  # noqa: E402
 # 采样率语法与设备面板同源：同一个字段名不允许两种写法（见 B1）。
 from device_panel import parse_sample_rate  # noqa: E402
@@ -665,7 +665,7 @@ class WeatherPanel(QWidget):
             f"background-color:{self._c['bg_alt']};"
             f"border:1px dashed {self._c['border']};border-radius:6px;"
             f"color:{self._c['text_disabled']};")
-        f = QFont(self.image_label.font()); f.setPointSize(12)
+        f = QFont(self.image_label.font()); f.setPointSizeF(12 * font_scale())
         self.image_label.setFont(f)
         il.addWidget(self.image_label, 1)
 

@@ -81,7 +81,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from tokens import tokens
+from tokens import tokens; from themes import qss_font_size
 
 # 过境筛选门只从 settings 读取（与天空图同一组入口，见 docs/settings-inventory.md）。
 try:
@@ -430,7 +430,7 @@ class NewSpacetimePanel(QWidget):
         self.amr_mod_label.setObjectName("amrModLabel")
         self.amr_mod_label.setAlignment(Qt.AlignCenter)
         self.amr_mod_label.setStyleSheet(
-            f"font-size: 20pt; font-weight: 700; color: {COLOR_TEXT_SEC};"
+            f"font-size: {qss_font_size(20)}; font-weight: 700; color: {COLOR_TEXT_SEC};"
             f"padding: 6px;")
         lay.addWidget(self.amr_mod_label)
 
@@ -610,7 +610,7 @@ class NewSpacetimePanel(QWidget):
         if result.signal_detected:
             self.amr_mod_label.setText(result.modulation)
             self.amr_mod_label.setStyleSheet(
-                f"font-size: 20pt; font-weight: 700; color: {COLOR_PRIMARY};"
+                f"font-size: {qss_font_size(20)}; font-weight: 700; color: {COLOR_PRIMARY};"
                 f"padding: 6px;")
             self.amr_conf_bar.setValue(int(round(max(0.0, min(1.0, result.confidence)) * 100)))
             self.bw_label.setText(
@@ -621,7 +621,7 @@ class NewSpacetimePanel(QWidget):
         else:
             self.amr_mod_label.setText(_NO_SIGNAL_TEXT)
             self.amr_mod_label.setStyleSheet(
-                f"font-size: 20pt; font-weight: 700; color: {COLOR_TEXT_SEC};"
+                f"font-size: {qss_font_size(20)}; font-weight: 700; color: {COLOR_TEXT_SEC};"
                 f"padding: 6px;")
             self.amr_conf_bar.setValue(0)
             self.bw_label.setText(_NA)

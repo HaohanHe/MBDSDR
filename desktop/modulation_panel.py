@@ -19,7 +19,7 @@ from typing import Optional
 import numpy as np
 
 from constants import DEFAULT_SAMPLE_RATE_HZ
-from readouts import format_bandwidth_hz
+from readouts import format_bandwidth_hz; from themes import font_scale
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -144,7 +144,7 @@ class ModulationPanel(QWidget):
         self.mod_label = QLabel("--")
         self.mod_label.setAlignment(Qt.AlignCenter)
         f = self.mod_label.font()
-        f.setPointSize(22)
+        f.setPointSizeF(22 * font_scale())
         f.setBold(True)
         self.mod_label.setFont(f)
         v.addWidget(self.mod_label)

@@ -50,7 +50,7 @@ try:
 except ImportError:  # pragma: no cover - 模块缺失时对话栏退化为旧行为
     LocalAgentBridge = None
 import ai_steps  # noqa: E402  # 步骤卡投影（Qt 无关）
-from tokens import tokens as _tok  # noqa: E402
+from tokens import tokens as _tok; from themes import qss_font_size  # noqa: E402
 
 # AI 调用失败分流：按 error_code / HTTP 状态给出**不同的**下一步。
 # 旧写法把 401、模型名不存在、429、超时全说成「检查 API Key 与网络后重试」，
@@ -500,14 +500,14 @@ class AIPanel(QWidget):
         # 标题/内核状态/常驻状态条三处随主题走（palette 角色）：浅色主题下
         # 原来的白字只有 1.11:1。对话区仍是固定深底，见 _chat_colors。
         title_label.setStyleSheet(
-            "font-size: 11pt; font-weight: 600; color: palette(window-text);")
+            f"font-size: {qss_font_size(11)}; font-weight: 600; color: palette(window-text);")
         title_bar.addWidget(title_label)
         title_bar.addStretch()
 
         # AI 内核状态指示
         self.ai_status_label = QLabel()
         self.ai_status_label.setStyleSheet(
-            "font-size: 8pt; color: palette(placeholder-text);")
+            f"font-size: {qss_font_size(8)}; color: palette(placeholder-text);")
         self._update_ai_status()
         title_bar.addWidget(self.ai_status_label)
 
@@ -515,7 +515,7 @@ class AIPanel(QWidget):
         self.config_btn = QPushButton(self.tr("配置"))
         self.config_btn.setMinimumHeight(24)
         self.config_btn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-        self.config_btn.setStyleSheet("font-size: 8pt; padding: 2px 8px;")
+        self.config_btn.setStyleSheet(f"font-size: {qss_font_size(8)}; padding: 2px 8px;")
         self.config_btn.clicked.connect(self._show_config)
         title_bar.addWidget(self.config_btn)
 
@@ -529,7 +529,7 @@ class AIPanel(QWidget):
         # 显示成空方框；真正的空框是下面 padding 被子类样式吃掉造成的。
         self.pop_btn.setToolTip("把这个面板弹出成可拖动的自由窗口（也能再归位）")
         self.pop_btn.setStyleSheet(
-            "font-size:10pt;background:transparent;"
+            f"font-size:{qss_font_size(10)};background:transparent;"
             "color:palette(placeholder-text);"
             "border:1px solid palette(mid);border-radius:5px;"
             "padding:0px;")  # 全局 QSS 的 8px/18px 内边距会把这个 26px 窄按钮的
@@ -550,7 +550,7 @@ class AIPanel(QWidget):
             "QPushButton { text-align: left; padding: 2px 8px;"
             " background-color: palette(alternate-base);"
             " color: palette(window-text); border: 1px solid palette(mid);"
-            " border-radius: 5px; font-size: 8pt; }"
+            " border-radius: 5px; font-size: " + qss_font_size(8) + "; }"
             "QPushButton:hover { background-color: palette(button); }")
         self.live_btn.clicked.connect(self._toggle_live_details)
         layout.addWidget(self.live_btn)
@@ -559,7 +559,7 @@ class AIPanel(QWidget):
         self.live_details.setTextFormat(Qt.RichText)
         self.live_details.setVisible(False)
         self.live_details.setStyleSheet(
-            "color: palette(placeholder-text); font-size: 8pt;"
+            f"color: palette(placeholder-text); font-size: {qss_font_size(8)};"
             " padding: 4px 8px; background: palette(alternate-base);"
             " border-radius: 4px;")
         layout.addWidget(self.live_details)
@@ -576,7 +576,7 @@ class AIPanel(QWidget):
                 border: 1px solid {_chat['panel_border']};
                 border-radius: 6px;
                 padding: 8px;
-                font-size: 9pt;
+                font-size: {qss_font_size(9)};
                 color: {_chat['text']};
             }}
         """)
@@ -588,7 +588,7 @@ class AIPanel(QWidget):
         # 挤压/被裁（用户 2026-11-10：「里面内容写得乱七八糟」）。
         quick_group = QGroupBox("快捷指令（选一条即发送）")
         quick_group.setStyleSheet(
-            f"QGroupBox {{ font-size: 8pt; color: {_t.COLORS['text_muted']}; "
+            f"QGroupBox {{ font-size: {qss_font_size(8)}; color: {_t.COLORS['text_muted']}; "
             f"border: none; margin-top: 4px; }}")
         quick_layout = QHBoxLayout()
         quick_layout.setSpacing(6)
@@ -635,7 +635,7 @@ class AIPanel(QWidget):
         self.attach_btn.setToolTip(
             "附加本地图片（png/jpg/jpeg/webp/gif，可多选）")
         self.attach_btn.setStyleSheet(
-            "QPushButton { font-size: 8pt; background: transparent;"
+            "QPushButton { font-size: " + qss_font_size(8) + "; background: transparent;"
             " color: palette(placeholder-text);"
             " border: 1px solid palette(mid); border-radius: 6px;"
             " padding: 0px; }"
@@ -651,7 +651,7 @@ class AIPanel(QWidget):
                 padding: 6px 10px;
                 border: 1px solid {_t.COLORS['gray_200']};
                 border-radius: 6px;
-                font-size: 9pt;
+                font-size: {qss_font_size(9)};
                 background: {_t.COLORS['card_1']};
                 color: {_t.COLORS['gray_100']};
             }}
@@ -670,7 +670,7 @@ class AIPanel(QWidget):
                 color: white;
                 border: none;
                 border-radius: 6px;
-                font-size: 9pt;
+                font-size: {qss_font_size(9)};
                 font-weight: 500;
             }}
             QPushButton:hover {{ background: {_t.COLORS['accent_warm_hover']}; }}
@@ -685,7 +685,7 @@ class AIPanel(QWidget):
         # cpp/src/ui/task_steps_view.h（StepResult：工具/关键参数/状态/结果摘要/耗时）
         self.tool_log_group = QGroupBox("执行步骤")
         self.tool_log_group.setStyleSheet(
-            f"QGroupBox {{ font-size: 8pt; color: {_t.COLORS['text_muted']}; "
+            f"QGroupBox {{ font-size: {qss_font_size(8)}; color: {_t.COLORS['text_muted']}; "
             f"border: none; margin-top: 4px; }}")
         tool_log_layout = QVBoxLayout()
         tool_log_layout.setContentsMargins(0, 4, 0, 0)
@@ -718,7 +718,7 @@ class AIPanel(QWidget):
         self.toggle_log_btn.setMinimumHeight(20)
         self.toggle_log_btn.setMaximumHeight(22)
         self.toggle_log_btn.setStyleSheet(
-            f"font-size: 8pt; color: {_t.COLORS['gray_200']}; border: none;"
+            f"font-size: {qss_font_size(8)}; color: {_t.COLORS['gray_200']}; border: none;"
             f" background: transparent; padding: 0 4px; text-align: left;")
         self.toggle_log_btn.clicked.connect(self._toggle_log)
         layout.addWidget(self.toggle_log_btn)
@@ -731,7 +731,7 @@ class AIPanel(QWidget):
             if not getattr(self.agent.config, "api_key", ""):
                 self.ai_status_label.setText(self.tr("未配置 API"))
                 self.ai_status_label.setStyleSheet(
-                    f"font-size: 8pt; color: "
+                    f"font-size: {qss_font_size(8)}; color: "
                     f"{_tok().status_color('warning', bg=_chat_colors()['panel_bg'])};")
                 return
             model = self.agent.model_manager.model
@@ -750,16 +750,16 @@ class AIPanel(QWidget):
                 pass
             self.ai_status_label.setText(f"LLM: {model.split('/')[-1]}{ctx_info}")
             self.ai_status_label.setStyleSheet(
-                f"font-size: 8pt; color: {_tok().COLORS['status_success']};")
+                f"font-size: {qss_font_size(8)}; color: {_tok().COLORS['status_success']};")
         elif AI_CORE_AVAILABLE:
             self.ai_status_label.setText(self.tr("未配置 API"))
             self.ai_status_label.setStyleSheet(
-                f"font-size: 8pt; color: "
+                f"font-size: {qss_font_size(8)}; color: "
                 f"{_tok().status_color('warning', bg=_chat_colors()['panel_bg'])};")
         else:
             self.ai_status_label.setText(self.tr("AI 内核不可用"))
             self.ai_status_label.setStyleSheet(
-                f"font-size: 8pt; color: "
+                f"font-size: {qss_font_size(8)}; color: "
                 f"{_tok().status_color('danger', bg=_chat_colors()['panel_bg'])};")
 
     def _show_config(self):
@@ -814,7 +814,7 @@ class AIPanel(QWidget):
         probe_label = QLabel(self.tr("尚未检测"))
         probe_label.setWordWrap(True)
         probe_label.setStyleSheet(
-            "font-size: 8pt; color: palette(placeholder-text);")
+            f"font-size: {qss_font_size(8)}; color: palette(placeholder-text);")
         form.addRow("", probe_label)
 
         def _detect():
@@ -829,7 +829,7 @@ class AIPanel(QWidget):
                     model_edit.text().strip())
                 probe_label.setText(text)
                 probe_label.setStyleSheet(
-                    f"font-size: 8pt; color: {_tok().status_color(level)};")
+                    f"font-size: {qss_font_size(8)}; color: {_tok().status_color(level)};")
             finally:
                 QApplication.restoreOverrideCursor()
                 probe_btn.setEnabled(True)
@@ -1062,12 +1062,12 @@ class AIPanel(QWidget):
             attach_note = "".join(self._thumbnail_html(path) for path in images)
         else:
             attach_note = (
-                f'<br><span style="color: {c["text_secondary"]}; font-size: 8pt;">'
+                f'<br><span style="color: {c["text_secondary"]}; font-size: {qss_font_size(8)};">'
                 f'（附图 {image_count} 张）</span>' if image_count else "")
         self._append_to_view(
             f'<div style="margin: 6px 0; padding: 8px; background: {c["user_bg"]};'
             f' border-radius: 6px; border-left: 3px solid {c["user_edge"]};'
-            f'"><span style="color: {c["user_edge"]}; font-size: 8pt;">你</span><br>'
+            f'"><span style="color: {c["user_edge"]}; font-size: {qss_font_size(8)};">你</span><br>'
             f'<span style="color: {c["text"]};">{_esc(text)}</span>'
             f'{attach_note}</div>')
 
@@ -1082,7 +1082,7 @@ class AIPanel(QWidget):
         image = self._load_thumbnail(path)
         if image is None:
             return (f'<br><span style="color: {c["text_secondary"]};'
-                    f' font-size: 8pt;">（无法预览：{_esc(name)}）</span>')
+                    f' font-size: {qss_font_size(8)};">（无法预览：{_esc(name)}）</span>')
         self._thumb_seq += 1
         token = str(self._thumb_seq)
         href = f"mbdsdr-image:{token}"
@@ -1188,14 +1188,14 @@ class AIPanel(QWidget):
         self._append_to_view(
             f'<div style="margin: 6px 0; padding: 8px; background: {c["ai_bg"]};'
             f' border-radius: 6px; border-left: 3px solid {c["ai_edge"]};'
-            f'"><span style="color: {c["ai_edge"]}; font-size: 8pt;">AI</span><br>'
+            f'"><span style="color: {c["ai_edge"]}; font-size: {qss_font_size(8)};">AI</span><br>'
             f'<span style="color: {c["text"]};">{safe_text}</span></div>')
 
     def _add_system_message(self, text: str):
         c = _chat_colors()
         self._append_to_view(
             f'<div style="margin: 4px 0; padding: 4px 8px; background: {c["sys_bg"]};'
-            f' border-radius: 4px; font-size: 8pt; color: {c["sys_text"]};'
+            f' border-radius: 4px; font-size: {qss_font_size(8)}; color: {c["sys_text"]};'
             f'">{_esc(text)}</div>')
 
     # ── 执行步骤卡（字段语义对齐 cpp StepResult / mobile TaskStep）─────
@@ -1257,7 +1257,7 @@ class AIPanel(QWidget):
         label.setWordWrap(True)
         label.setTextFormat(Qt.RichText)
         label.setStyleSheet(
-            f"font-size: 8pt; color: {_t['gray_100']}; background: transparent;")
+            f"font-size: {qss_font_size(8)}; color: {_t['gray_100']}; background: transparent;")
         lay.addWidget(label)
         # 插在尾部 stretch 之前
         self.step_list_layout.insertWidget(self.step_list_layout.count() - 1, card)
@@ -1378,14 +1378,14 @@ class AIPanel(QWidget):
             name = QLabel(os.path.basename(path))
             name.setMaximumWidth(180)
             name.setStyleSheet(
-                f"font-size: 8pt; color: {_t['gray_100']};"
+                f"font-size: {qss_font_size(8)}; color: {_t['gray_100']};"
                 " background: transparent; border: none;")
             row.addWidget(name)
             remove = QPushButton("×")
             remove.setFixedSize(16, 16)
             remove.setToolTip("移除这个附件（不会删除本地文件）")
             remove.setStyleSheet(
-                "QPushButton { font-size: 9pt; border: none;"
+                "QPushButton { font-size: " + qss_font_size(9) + "; border: none;"
                 " background: transparent; color: palette(placeholder-text);"
                 " padding: 0px; }"
                 "QPushButton:hover { color: palette(window-text); }")
@@ -1494,7 +1494,7 @@ class AIPanel(QWidget):
         self._append_to_view(
             f'<div style="margin: 6px 0; padding: 8px; background: {_c["ai_bg"]}; '
             f'border-radius: 6px; border-left: 3px solid {_c["ai_edge"]};">'
-            f'<span style="color: {_c["ai_edge"]}; font-size: 8pt;">AI</span><br>')
+            f'<span style="color: {_c["ai_edge"]}; font-size: {qss_font_size(8)};">AI</span><br>')
 
         self._worker_thread.start()
         return True
@@ -1643,7 +1643,7 @@ class AIPanel(QWidget):
             '<b style="color:#DCE6F5;">%s</b> '
             '<span style="color:%s;">%s</span> '
             '<span style="color:#8FA0B8;">%s</span><br>'
-            '<span style="color:#9AA8BC;font-size:8pt;">参数 %s</span><br>'
+            f'<span style="color:#9AA8BC;font-size:{qss_font_size(8)};">参数 %s</span><br>'
             '<span style="color:#CFDAEA;">%s</span></div>'
             % ("rgba(20,26,36,0.65)", color, tool, color, label,
                lat_txt, args_txt, content))
@@ -1654,7 +1654,7 @@ class AIPanel(QWidget):
             btn = QPushButton("确认执行 " + name)
             btn.setMinimumHeight(24)
             btn.setStyleSheet(
-                "font-size:8pt;padding:2px 10px;background:#B8792F;"
+                f"font-size:{qss_font_size(8)};padding:2px 10px;background:#B8792F;"
                 "color:#0B0E14;border:none;border-radius:5px;")
             btn.clicked.connect(
                 lambda _c=False, n=name, a=cargs:

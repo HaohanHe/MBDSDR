@@ -165,7 +165,7 @@ except ImportError:  # pragma: no cover - 兼容 desktop 目录直接上 sys.pat
         effective_show_low_elevation_passes,
     )
 
-from themes import relative_luminance
+from themes import relative_luminance, qss_font_size
 from tokens import tokens
 
 _log = logging.getLogger(__name__)
@@ -2400,7 +2400,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._doppler_label.setStyleSheet(
             "QLabel { background: " + _t.COLORS["card_2"] + "; color: "
             + _t.text("secondary") + ";"
-            " padding:2px 6px; border-radius:3px; font-size:9pt; }")
+            " padding:2px 6px; border-radius:3px; font-size:" + qss_font_size(9) + "; }")
         self._tune_btn.setStyleSheet(
             "QPushButton { background: " + _t.COLORS["accent"] + "; color: "
             + _t.COLORS["bg_dark"] + ";"
@@ -11057,9 +11057,9 @@ class RFSkyViewPanel(QFrame):
             "QPushButton { background: " + _t.COLORS["card_3"] + "; color: "
             + _t.text("secondary") + ";"
             " border: none; border-radius: 3px;"
-            " padding: 2px 8px; font-size: 9pt; min-width: 40px; }"
+            " padding: 2px 8px; font-size: " + qss_font_size(9) + "; min-width: 40px; }"
             "QPushButton:hover { background: " + _t.COLORS["card_hover"] + "; }"
-            "QLabel { color: " + _t.text("tertiary") + "; font-size: 9pt; padding: 0 8px; }"
+            "QLabel { color: " + _t.text("tertiary") + "; font-size: " + qss_font_size(9) + "; padding: 0 8px; }"
         )
         bar = QHBoxLayout(control_bar)
         bar.setContentsMargins(8, 2, 8, 2)

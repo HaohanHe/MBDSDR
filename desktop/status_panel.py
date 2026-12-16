@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFont
 
-from tokens import tokens
+from tokens import tokens; from themes import qss_font_size
 from mbdsdr_ai.squelch import margin_threshold_db
 from constants import format_sample_rate
 from readouts import (
@@ -464,7 +464,7 @@ class StatusPanel(QWidget):
 
         self.conn_indicator = QLabel("OFF")
         self.conn_indicator.setStyleSheet(
-            "color: " + tokens().COLORS["danger"] + "; font-size: 16pt;")
+            "color: " + tokens().COLORS["danger"] + f"; font-size: {qss_font_size(16)};")
         conn_layout.addWidget(self.conn_indicator)
 
         self.conn_status = QLabel("未连接")
@@ -1063,7 +1063,7 @@ class StatusPanel(QWidget):
             if connected:
                 self.conn_indicator.setStyleSheet(
                     "color: " + tokens().status_color("success")
-                    + "; font-size: 12pt; font-weight: 600;")
+                    + f"; font-size: {qss_font_size(12)}; font-weight: 600;")
                 self.conn_indicator.setText("ON")
                 if self.conn_status.text().strip() in self._CONN_PLACEHOLDER_TEXTS:
                     name = self.dev_name.text().strip()
@@ -1072,7 +1072,7 @@ class StatusPanel(QWidget):
             else:
                 self.conn_indicator.setStyleSheet(
                     "color: " + tokens().status_color("danger")
-                    + "; font-size: 12pt; font-weight: 600;")
+                    + f"; font-size: {qss_font_size(12)}; font-weight: 600;")
                 self.conn_indicator.setText("OFF")
                 text = self.conn_status.text().strip()
                 # 「已连接 …」「已连接 · 无样本（超时）」都要收回「未连接」；
@@ -1233,13 +1233,13 @@ class StatusPanel(QWidget):
         if connected:
             self.conn_indicator.setStyleSheet(
                 "color: " + tokens().COLORS["success"]
-                + "; font-size: 12pt; font-weight: 600;")
+                + f"; font-size: {qss_font_size(12)}; font-weight: 600;")
             self.conn_indicator.setText("ON")
             self.conn_status.setText(message)
         else:
             self.conn_indicator.setStyleSheet(
                 "color: " + tokens().COLORS["danger"]
-                + "; font-size: 12pt; font-weight: 600;")
+                + f"; font-size: {qss_font_size(12)}; font-weight: 600;")
             self.conn_indicator.setText("OFF")
             self.conn_status.setText(message)
 
