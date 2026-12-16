@@ -3849,6 +3849,23 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/device_panel.py` | 冲刺线/6fc90c2d（热插拔常驻守卫：未显示不启计时器） | 2026-12-16 23:47 | 本笔 |
 | `tests/test_device_panel_hotplug_watch.py` | 冲刺线/6fc90c2d（热插拔常驻守卫：未显示不启计时器） | 2026-12-16 23:47 | 本笔 |
 | `docs/always-on-20261216.md` | 冲刺线/6fc90c2d（热插拔常驻守卫：未显示不启计时器） | 2026-12-16 23:47 | 本笔 |
+| `spatial/app/src/main/res/values/strings.xml` | 冲刺线/6fc90c2d（HUD 文案对照参考项目修订（方位/仰角、去掉工程自述）） | 2026-12-17 00:04 | 本笔 |
+| `spatial/app/src/main/res/values-en/strings.xml` | 冲刺线/6fc90c2d（英文文案同步修订） | 2026-12-17 00:04 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ErrorCopy.kt` | 冲刺线/6fc90c2d（角色提示改「头显角色」，去掉内部 role key） | 2026-12-17 00:04 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/astro/tle_freshness.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/pages/tools_catalog_page.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/pages/remote_sky_page.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/test/recordings_page_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/test/remote_sky_page_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/test/timing_panel_placement_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/test/sky_page_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `mobile/test/tle_freshness_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -112,23 +112,23 @@ class SkyStrings {
     stationUnlocated: '未定位',
     retry: '重试',
     retryLocate: '重试定位',
-    locationDisabled: '定位服务未开启。过境预测需要您的位置。',
-    locationDenied: '定位权限被拒绝，无法计算可见过境。',
-    locationDeniedForever: '定位权限被永久拒绝，请在系统设置中开启。',
+    locationDisabled: '定位没开：打开系统定位，才能算出你这里能看到的过境。',
+    locationDenied: '定位权限被拒绝，看不到可见过境。到系统设置里打开定位权限后再试。',
+    locationDeniedForever: '定位权限被永久拒绝：到系统设置 → 应用 → MBDSDR → 权限 → 位置中允许，回到本页就能继续。',
     locationUnavailable: '定位服务已开启，但这一次拿不到位置（可能室内或卫星信号不足）。',
     enableLocation: '开启定位',
     aligned: '已对准 ✓',
-    passesEmpty: '未来 24h 无可见过境',
+    passesEmpty: '未来 24 小时无可见过境',
     capture: '捕获',
     noDownlink: '无下行频率数据',
     navTitle: '在视导航卫星（预测·SGP4 传播，非实时接收）',
-    navNoEphemeris: '无导航星历·需联网拉取 GNSS TLE',
+    navNoEphemeris: '导航星历未加载，联网刷新后获取',
     navEmpty: '当前无在地平线上的导航卫星',
     captureNoRadio: '接收机未连接，无法捕获',
     reasonNoStation: '缺少本站坐标，无法计算当前方位/仰角',
     reasonNoTle: '缺少该卫星 TLE，无法计算当前方位/仰角',
     reasonSgp4: 'SGP4 传播失败，无法计算当前方位/仰角',
-    scrubberNeedsStationAndTle: '需要本站与 TLE 后可拖拽预览时间',
+    scrubberNeedsStationAndTle: '设好本站位置并加载轨道数据后，才能拖动预览时间',
     previewRealtime: '实时',
   );
 
@@ -216,6 +216,17 @@ class SkyStrings {
 
   String captureNotOpened(String msg, String reason) =>
       _l10n?.skyCaptureNotOpened(msg, reason) ?? '$msg；未打开指天视图：$reason';
+
+  String passesEmptyHint() =>
+      _l10n?.skyPassesEmptyHint ??
+      '可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。';
+
+  String tleFreshText(int days) =>
+      _l10n?.skyTleFresh(days) ?? '轨道数据 $days 天前更新';
+
+  String tleStaleText(int days) =>
+      _l10n?.skyTleStale(days) ??
+      '轨道数据已 $days 天未更新，过境时刻可能有偏差；建议刷新';
 }
 
 /// 捕获后跳指天视图所需的目标几何；[target] 为 null 时 [reason] 说明缺什么。
@@ -344,8 +355,12 @@ class SkyController extends ChangeNotifier {
   DateTime? get lastUpdated => _lastUpdated;
 
   /// TLE 新鲜度标注（基于真实 epoch）；无 TLE 为 null（诚实空态）。
-  String? get freshnessLabel =>
-      tleFreshnessLabel(_tles, DateTime.now().toUtc());
+  String? get freshnessLabel => tleFreshnessLabel(
+        _tles,
+        DateTime.now().toUtc(),
+        freshText: strings.tleFreshText,
+        staleText: strings.tleStaleText,
+      );
 
   /// 是否存在过期 TLE（用于状态着色）。
   bool get tleStale {
@@ -1651,7 +1666,18 @@ class _PassList extends StatelessWidget {
     final AppLocalizations? l10n = AppLocalizations.of(context);
     final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     if (passes.isEmpty) {
-      final Widget empty = Text(t.passesEmpty, style: AppTokens.auxiliary);
+      final Widget empty = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(t.passesEmpty, style: AppTokens.auxiliary),
+          const SizedBox(height: AppTokens.spacingS),
+          Text(
+            t.passesEmptyHint(),
+            style: AppTokens.auxiliary,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      );
       return embedded
           ? Padding(
               padding: const EdgeInsets.all(AppTokens.spacingS),

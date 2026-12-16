@@ -176,15 +176,15 @@ class SpectrumStrings {
 
   static const SpectrumStrings zh = SpectrumStrings(
     unknownError: '未知错误',
-    noRealtimeIq: '当前无实时 IQ，不显示模拟数据。',
+    noRealtimeIq: '当前没有实时数据，连接接收机后这里会显示频谱。',
     connectError: '连接错误',
     notConnectedTitle: '未连接 rtl_tcp',
     retryConnect: '重试连接',
     setRtlTcpAddress: '设置 rtl_tcp 地址',
     reconnecting: '连接中断，自动重连中',
     connecting: '正在连接 rtl_tcp…',
-    squelchOpen: '静噪 有信号',
-    squelchClosed: '静噪 静音',
+    squelchOpen: '静噪打开 · 有声',
+    squelchClosed: '静噪关闭 · 静音',
     squelchOff: '静噪关闭',
     autoGain: '自动增益',
     disconnect: '断开',

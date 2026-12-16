@@ -20,11 +20,23 @@ double? oldestTleAgeDaysUtc(List<Tle> tles, DateTime nowUtc) {
 bool isTleStaleAgeDays(double ageDays) => ageDays > AppTokens.tleFreshMaxDays;
 
 /// 新鲜度一句话标注（无 TLE 返回 null，由调用方决定空态）。
-/// 形如「TLE 3 天前 · 新鲜」/「TLE 19 天前 · 过期，建议刷新」。
-String? tleFreshnessLabel(List<Tle> tles, DateTime nowUtc) {
+/// 可由调用方传入本地化模板；缺省为中文。
+String? tleFreshnessLabel(
+  List<Tle> tles,
+  DateTime nowUtc, {
+  String Function(int days)? freshText,
+  String Function(int days)? staleText,
+}) {
   final double? age = oldestTleAgeDaysUtc(tles, nowUtc);
   if (age == null) return null;
   final int days = age.round();
   final bool stale = isTleStaleAgeDays(age);
-  return 'TLE $days 天前 · ${stale ? '过期，建议刷新' : '新鲜'}';
+  return stale
+      ? (staleText ?? _defaultTleStaleText)(days)
+      : (freshText ?? _defaultTleFreshText)(days);
 }
+
+String _defaultTleFreshText(int days) => '轨道数据 $days 天前更新';
+
+String _defaultTleStaleText(int days) =>
+    '轨道数据已 $days 天未更新，过境时刻可能有偏差；建议刷新';

@@ -120,7 +120,7 @@ class RecordingsPage extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.activityLogClear, style: TextStyle(color: AppTokens.danger)),
+            child: Text(l10n.recordingsClearAction, style: TextStyle(color: AppTokens.danger)),
           ),
         ],
       ),

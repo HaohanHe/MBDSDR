@@ -116,7 +116,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TimingPanel), findsOneWidget);
     expect(find.text('无 GNSS 授时'), findsOneWidget);
-    expect(find.textContaining('不伪造 fix'), findsOneWidget);
+    expect(find.textContaining('不会把系统钟当成 GNSS 时间'), findsOneWidget);
 
     // 再收起：maintainState=false -> 子组件销毁，计时器随之取消。
     await tester.tap(find.text('时间与授时'));

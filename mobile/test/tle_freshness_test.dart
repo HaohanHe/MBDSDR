@@ -42,9 +42,9 @@ void main() {
   test('tleFreshnessLabel：空→null；新鲜/过期文案', () {
     expect(tleFreshnessLabel(const [], DateTime.utc(2026)), isNull);
     final freshNow = tle.epoch.add(const Duration(days: 3));
-    expect(tleFreshnessLabel([tle], freshNow), contains('新鲜'));
+    expect(tleFreshnessLabel([tle], freshNow), contains('天前更新'));
     final staleNow = tle.epoch.add(const Duration(days: 30));
     final label = tleFreshnessLabel([tle], staleNow);
-    expect(label, contains('过期'));
+    expect(label, contains('未更新'));
   });
 }

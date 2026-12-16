@@ -58,10 +58,9 @@ class ToolsCatalogStrings {
 
   String intro(String count) =>
       _l10n?.toolsCatalogIntro(count) ??
-      '桌面端共 $count 个 Agent 工具；本页只读对照。'
-          '「已接入」表示与移动端 AI 当前注册工具同名；其余标注'
-          '「桌面端提供 / 移动端未接入」，是诚实缺口而非能力声明。'
-          'read=只读 / write=写动作（手动模式被拦截）。';
+      '桌面端共 $count 个 Agent 工具，本页只读对照。'
+          '「已接入」可在手机端 AI 里使用；标「桌面端提供」的手机端暂不可用。'
+          'read = 只读，write = 写动作（手动模式会被拦截）。';
 }
 
 class ToolsCatalogPage extends StatelessWidget {

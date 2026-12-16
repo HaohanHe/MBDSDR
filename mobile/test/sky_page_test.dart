@@ -300,7 +300,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('正在获取位置…'), findsOneWidget);
-    expect(find.textContaining('定位服务未开启'), findsNothing);
+    expect(find.textContaining('定位没开'), findsNothing);
   });
 
   testWidgets('服务开但拿不到位置：如实说明并给「重试定位」', (tester) async {

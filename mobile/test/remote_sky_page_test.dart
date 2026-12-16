@@ -320,7 +320,7 @@ void main() {
     await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
     await tester.pumpAndSettle();
     expect(client.passesCalls, greaterThan(0));
-    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境：ISS'), findsOneWidget);
     expect(find.textContaining('10 分钟后'), findsOneWidget);
     expect(find.textContaining('最高 43°'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -339,14 +339,14 @@ void main() {
     });
     await tester.pumpWidget(_wrap(RemoteSkyPage(client: empty), settings, empty));
     await tester.pumpAndSettle();
-    expect(find.text('下一过境: 未来 24 小时无过境'), findsOneWidget);
+    expect(find.text('下一过境：未来 24 小时无过境'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
 
     final _FakeClient failed =
         _FakeClient(_sky, passesError: const FormatException('no tle'));
     await tester.pumpWidget(_wrap(RemoteSkyPage(client: failed), settings, failed));
     await tester.pumpAndSettle();
-    expect(find.text('下一过境: 无过境数据'), findsOneWidget);
+    expect(find.text('下一过境：未知（桌面端未提供数据）'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -395,7 +395,7 @@ void main() {
     });
     await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
     await tester.pumpAndSettle();
-    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境：ISS'), findsOneWidget);
     expect(find.textContaining('过境未联网'), findsNothing);
 
     client.passesError = const SocketException('offline');
@@ -403,9 +403,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // 取不到新过境时不能把上次结果说成「没有过境」。
-    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境：ISS'), findsOneWidget);
     expect(find.textContaining('过境未联网 · 上次结果'), findsOneWidget);
-    expect(find.text('下一过境: 无过境数据'), findsNothing);
+    expect(find.text('下一过境：未知（桌面端未提供数据）'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

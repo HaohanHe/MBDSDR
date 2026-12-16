@@ -396,13 +396,13 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final Map<String, dynamic>? data = _passes;
     if (data == null && !_passesFailed) return null;
     final String prefix = l10n.remoteSkyNextPass;
-    if (data == null) return '$prefix: ${l10n.remoteSkyPassesUnknown}';
+    if (data == null) return '$prefix：${l10n.remoteSkyPassesUnknown}';
     final Object? rawList = data['passes'];
     if (rawList is! List || rawList.isEmpty) {
-      return '$prefix: ${l10n.remoteSkyNoPasses}';
+      return '$prefix：${l10n.remoteSkyNoPasses}';
     }
     final _NextPass? pass = _parseNextPass();
-    if (pass == null) return '$prefix: ${l10n.remoteSkyPassesUnknown}';
+    if (pass == null) return '$prefix：${l10n.remoteSkyPassesUnknown}';
     final DateTime riseLocal = DateTime.fromMillisecondsSinceEpoch(
       (pass.riseUnix * 1000).round(),
       isUtc: true,
@@ -431,7 +431,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       final String? mode = pass.downlinkMode;
       if (mode != null) downlink = '$downlink ${mode.toUpperCase()}';
     }
-    return '$prefix: ${pass.name} $clock ($timing$alt$downlink)';
+    return '$prefix：${pass.name} $clock ($timing$alt$downlink)';
   }
 
   @override

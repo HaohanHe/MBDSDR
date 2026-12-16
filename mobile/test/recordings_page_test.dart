@@ -90,7 +90,7 @@ void main() {
       _wrap(RecordingsPage(radio: _StatusRadio(), settings: settings)),
     );
     expect(find.text('暂无录音'), findsOneWidget);
-    expect(find.textContaining('真实录制的 .wav 会保存在本机'), findsOneWidget);
+    expect(find.textContaining('录下的 .wav 只保存在本机'), findsOneWidget);
     // 音频路由状态真实反映「未连接」。
     expect(find.textContaining('未连接'), findsOneWidget);
   });
@@ -175,7 +175,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.delete_outline));
     await tester.pumpAndSettle();
-    expect(find.text('删除这条录音'), findsOneWidget);
+    expect(find.text('永久删除这条录音？'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(settings.recordings.length, 1);
@@ -253,8 +253,8 @@ void main() {
     );
     await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('清空录音文件'), findsOneWidget);
-    await tester.tap(find.text('清空'));
+    expect(find.text('永久删除全部录音？'), findsOneWidget);
+    await tester.tap(find.text('全部删除'));
     await tester.pumpAndSettle();
     expect(store.deleted, [meta]);
     expect(settings.recordings, isEmpty);
