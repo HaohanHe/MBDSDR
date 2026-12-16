@@ -8531,7 +8531,7 @@ class MainWindow(QMainWindow):
             return
         record, err = load_record(archive)
         if err:
-            QMessageBox.warning(self, "导出观测档案", err)
+            self._show_error_dialog(QMessageBox.Warning, "导出观测档案", "这份观测档案读不出来。下一步：确认文件存在且格式正确后重试。\n原始信息：" + str(err))
             return
         errors = record.validate_for_export()
         if errors:
@@ -8790,8 +8790,8 @@ class MainWindow(QMainWindow):
             try:
                 from desktop.device_gateway_dialog import DeviceGatewayDialog
             except ImportError as exc:
-                QMessageBox.warning(
-                    self, "多设备网关不可用", f"对话框加载失败：{exc}")
+                self._show_error_dialog(QMessageBox.Warning, "多设备网关不可用",
+                    f"网关设置窗口没能打开。下一步：确认安装完整后重试。\n原始信息：{exc}")
                 return
         dlg = getattr(self, "_device_gateway_dialog", None)
         if dlg is None:
@@ -10339,11 +10339,11 @@ class MainWindow(QMainWindow):
                 except Exception as e:
                     logger.warning("回放中切换采样率失败: %s", e)
                     self._sync_sample_rate_display_from_backend(self._record_sr)
-                    QMessageBox.warning(
-                        self, "回放中",
+                    self._show_error_dialog(
+                        QMessageBox.Warning, "回放中",
                         f"设备采样率切换失败（保持 "
-                        f"{format_sample_rate(self._record_sr)}）：{e}\n"
-                        "本次回放不受影响，仍按文件自身速率解码。")
+                        f"{format_sample_rate(self._record_sr)}）。\n"
+                        f"本次回放不受影响，仍按文件自身速率解码。\n原始信息：{e}")
                     return
                 if ok is False or abs(applied - rate) > 1.0:
                     self.control_panel.set_sample_rate(applied)
@@ -13108,7 +13108,7 @@ class MainWindow(QMainWindow):
                 f"原因：{detail}")
             logger.error("recording rejected: invalid backend sample rate: %s",
                          detail)
-            QMessageBox.warning(self, "无法录音：采样率未知", reason)
+            self._show_error_dialog(QMessageBox.Warning, "无法录音：采样率未知", reason)
             self._fail_recording_start("采样率未知，未创建录音文件")
             return
         try:
@@ -13126,7 +13126,7 @@ class MainWindow(QMainWindow):
                 f"原因：{detail}")
             logger.error("recording rejected: invalid backend frequency: %s",
                          detail)
-            QMessageBox.warning(self, "无法录音：中心频率未知", reason)
+            self._show_error_dialog(QMessageBox.Warning, "无法录音：中心频率未知", reason)
             self._fail_recording_start("中心频率未知，未创建录音文件")
             return
 
@@ -15672,9 +15672,9 @@ class MainWindow(QMainWindow):
                 from desktop.recording_library_dialog import (
                     RecordingLibraryDialog)
             except ImportError as exc:
-                QMessageBox.warning(
-                    self, "录音库不可用",
-                    f"录音库对话框加载失败：{exc}")
+                self._show_error_dialog(QMessageBox.Warning, "录音库不可用",
+                    f"录音库窗口没能打开。下一步：确认安装完整后重试。\n"
+                    f"原始信息：{exc}")
                 return
         root = ""
         try:
@@ -16103,7 +16103,7 @@ class MainWindow(QMainWindow):
             return
         if rec.get("error"):
             self._clear_replay_plan_view()
-            QMessageBox.warning(self, "回放失败", str(rec["error"]))
+            self._show_error_dialog(QMessageBox.Warning, "回放失败", "录音没有读出来，这次没法回放。下一步：换一段录音或确认文件仍存在后重试。\n原始信息：" + str(rec["error"]))
             return
         self._begin_replay_from_rec(rec, self._replay_load_path)
 
@@ -16111,7 +16111,7 @@ class MainWindow(QMainWindow):
         """读盘完成后在 GUI 线程起播（原同步正文整体搬来，只多 path 参数）。"""
         if rec.get("error"):
             self._clear_replay_plan_view()
-            QMessageBox.warning(self, "回放失败", str(rec["error"]))
+            self._show_error_dialog(QMessageBox.Warning, "回放失败", "录音没有读出来，这次没法回放。下一步：换一段录音或确认文件仍存在后重试。\n原始信息：" + str(rec["error"]))
             return
         try:
             iq = np.asarray(rec["iq"], dtype=np.complex64)

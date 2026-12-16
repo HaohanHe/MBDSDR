@@ -3793,6 +3793,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/remote_sky_page.dart` | 冲刺线/6fc90c2d（X9 补遗 remote sky 空态/触觉/裸字号） | 2026-12-16 22:53 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X9 补遗 remote sky 空态/触觉/裸字号） | 2026-12-16 22:53 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（X9 补遗 remote sky 空态/触觉/裸字号） | 2026-12-16 22:53 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（X5 补遗 8 处弹窗收编进漏斗） | 2026-12-16 22:56 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X5 补遗 8 处弹窗收编进漏斗） | 2026-12-16 22:56 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
