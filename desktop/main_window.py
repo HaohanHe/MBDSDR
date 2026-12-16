@@ -3713,7 +3713,7 @@ class MainWindow(QMainWindow):
             "不是望远镜口径增益：换个镜子不会让这个数字变大。")
         _pop_lay.addWidget(self._limit_mag_label)
         # 「▦ 图层」：图层面板的开合（默认收起——天空要干净，选项按需出现）
-        self._planetarium_layer_btn = QPushButton("▦ 图层", strip)
+        self._planetarium_layer_btn = QPushButton("图层", strip)
         self._planetarium_layer_btn.setObjectName("planetariumLayers")
         self._planetarium_layer_btn.setCheckable(True)
         self._planetarium_layer_btn.setToolTip(
@@ -3830,7 +3830,7 @@ class MainWindow(QMainWindow):
         # 星象仪沉浸（对齐 demo 右上角那颗 ⛶）：用户要的是"点一下天空铺满
         # 应用窗口"，不是把整个软件窗口丢进 OS 全屏——后者按 F11 就有。
         # 文案随沉浸状态切换（⛶ 沉浸 / ⊡ 退出沉浸）。
-        self._planetarium_fs_btn = QPushButton("⛶ 沉浸")
+        self._planetarium_fs_btn = QPushButton("⊞ 沉浸")
         self._planetarium_fs_btn.setObjectName("planetariumFullscreen")
         self._planetarium_fs_btn.setToolTip(
             "收起左右栏，让星空铺满窗口（窗口本身仍可移动；窗口全屏按 F11）")
@@ -3864,7 +3864,7 @@ class MainWindow(QMainWindow):
         # 页签形态下的常驻全屏按钮：竖排浮层条只属于顶层「星象仪模式」，
         # 在「星象仪模式」页签里它不出现，用户就找不到全屏入口（实指）。
         # 这颗 ⛶ 挂在 sky_view 右下角，两种形态都在。
-        fs = QPushButton("⛶", self.sky_view)
+        fs = QPushButton("⊞", self.sky_view)
         fs.setObjectName("skyFullscreenInline")
         fs.setFixedSize(30, 30)
         fs.setToolTip("收起左右栏，让星空铺满窗口（窗口全屏按 F11）")
@@ -4493,16 +4493,55 @@ class MainWindow(QMainWindow):
             return
         backend = getattr(self, "_active_sdr_backend", None)
         pipeline = getattr(self, "_pipeline", None)
-        if backend is None or pipeline is None:
-            text = "SDR 未连接"
-            color = self._tok('gray_100', '#D9D9D9')
-            tip = ("按 Esc 回主界面，点工具栏「连接」选设备。"
-                   "星空来自离线星历，此时没有真实射频数据。")
+        replay_timer = getattr(self, "_replay_timer", None)
+        if replay_timer is not None and pipeline is None:
+            # 回放（离线）：频谱/瀑布在动，但数据来自录音文件，不是实时接收。
+            # 链路牌不能显示「SDR 未连接」让观众把回放当实时。
+            try:
+                playing = bool(replay_timer.isActive()
+                               and not getattr(self, "_replay_paused_by_idle", False))
+            except RuntimeError:
+                playing = False
+            text = "回放（离线）"
+            color = self._tok('warning', '#E5B455')
+            try:
+                center_hz = float(getattr(self, "_replay_center_hz", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                center_hz = 0.0
+            pos_s = float(getattr(self, "_replay_pos", 0) or 0) / max(
+                1.0, float(getattr(self, "_replay_sr", 0) or 1.0))
+            freq_note = (f"中心 {center_hz / 1e6:.3f} MHz"
+                         if math.isfinite(center_hz) and center_hz > 0
+                         else "频率未知")
+            tip = ("离线档案回放（不是实时接收）："
+                   f"{'播放中' if playing else '已暂停'} · {freq_note} · {pos_s:.1f}s。"
+                   "频谱与瀑布来自录音文件，不是设备采样。")
+        elif backend is None or pipeline is None:
+            rstate = str(getattr(self, "_sdr_reconnect_state", "stopped") or "stopped")
+            if rstate == "retrying":
+                # 主窗正在自动重连，星象仪里也要看得见进度，不能只写「未连接」。
+                attempts = int(getattr(self, "_sdr_reconnect_attempts", 0) or 0)
+                cap = int(getattr(self, "_sdr_reconnect_max_attempts", 6) or 6)
+                text = f"自动重连中 {attempts}/{cap}"
+                color = self._tok('gray_100', '#D9D9D9')
+                tip = (f"设备掉线后正在自动重连（第 {attempts}/{cap} 次）。"
+                       "星空来自离线星历，可照常看；频谱暂无实时数据。")
+            else:
+                text = "SDR 未连接"
+                color = self._tok('gray_100', '#D9D9D9')
+                tip = ("按 Esc 回主界面，点工具栏「连接」选设备。"
+                       "星空来自离线星历，此时没有真实射频数据。")
         elif getattr(self, "_link_degraded", False):
             text = "数据流中断"
             color = self._tok('danger', '#E5484D')
-            tip = ("连接仍在但收不到 IQ 数据，正在等待恢复；"
-                   "持续 10 秒会按断开处理（不会自动重连）。")
+            will_reconnect = bool(
+                getattr(self, "_sdr_auto_reconnect_enabled", False)
+                and getattr(self, "_sdr_auto_reconnect_wanted", False)
+                and not getattr(self, "_sdr_auto_reconnect_disabled", False)
+                and os.environ.get("MBDSDR_OFFLINE") != "1")
+            tip = ("连接仍在但收不到 IQ 数据，正在等待恢复；持续 10 秒会按断开处理，"
+                   + ("随后自动重连。" if will_reconnect
+                      else "本机未开启自动重连，届时请点工具栏「连接」重试。"))
         else:
             text = "SDR 已连接"
             color = self._tok('success', '#6BA89A')
@@ -4513,14 +4552,54 @@ class MainWindow(QMainWindow):
                 name = ""
             tip = "频谱与瀑布来自设备实时采样" + (
                 f"（{name}）" if name else "")
-        if getattr(self, "_planetarium_link_cache", None) == (text, color):
+        if getattr(self, "_planetarium_link_cache", None) == (text, color, tip):
             return
-        self._planetarium_link_cache = (text, color)
+        self._planetarium_link_cache = (text, color, tip)
         label.setText(text)
         label.setToolTip(tip)
         label.setStyleSheet(
             "QLabel#planetariumLink { background: transparent; color: "
             + color + "; font-size: 8.5pt; }")
+
+    def _sync_replay_freq_readout(self) -> None:
+        """回放（离线）期间顶栏大频率：跟随回放中心频率并标注「回放」。
+
+        回放不走后端轮询，不主动写会停在旧设备值上；tooltip 也要改口径，
+        不能继续写「实时从后端读取」。只在内容变化时写控件。
+        """
+        label = getattr(self, "toolbar_freq_label", None)
+        if label is None:
+            return
+        timer = getattr(self, "_replay_timer", None)
+        if timer is not None:
+            try:
+                center_hz = float(getattr(self, "_replay_center_hz", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                center_hz = 0.0
+            try:
+                playing = bool(timer.isActive()
+                               and not getattr(self, "_replay_paused_by_idle", False))
+            except RuntimeError:
+                playing = False
+            if math.isfinite(center_hz) and center_hz > 0:
+                text = f"{center_hz / 1e6:.3f} MHz · 回放"
+            else:
+                text = "回放 · 频率未知"
+            tip = (("回放中" if playing else "回放已暂停")
+                   + "（离线档案回放，不是实时接收）：中心频率来自录音文件")
+            state = (text, tip)
+            if getattr(self, "_replay_freq_cache", None) != state:
+                self._replay_freq_cache = state
+                label.setText(text)
+                label.setToolTip(tip)
+            return
+        if getattr(self, "_replay_freq_cache", None) is not None:
+            self._replay_freq_cache = None
+            label.setToolTip("当前中心频率（实时从后端读取）")
+            try:
+                self._update_status_bar()
+            except Exception:
+                pass
 
     def _enter_planetarium(self) -> None:
         if getattr(self, "_app_mode", "ide") == "planetarium":
@@ -6460,9 +6539,13 @@ class MainWindow(QMainWindow):
                     lbl.setText(txt)
                 except Exception:
                     pass
-            # 顶栏大字号频率显示同步为「—」（无后端绝不展示旧值/假值）
+            # 顶栏大字号频率显示同步为「—」（无后端绝不展示旧值/假值）；
+            # 回放（离线）期间归回放读数管，不能被清成「—」。
             try:
-                self.toolbar_freq_label.setText("—")
+                if getattr(self, "_replay_timer", None) is not None:
+                    self._sync_replay_freq_readout()
+                else:
+                    self.toolbar_freq_label.setText("—")
             except Exception:
                 pass
             try:
@@ -6489,14 +6572,19 @@ class MainWindow(QMainWindow):
         # 0 Hz 的语义是“设备尚未上报真实频点”（重连后常见），不是 0.000 MHz；
         # 三处读数同源，统一用占位，绝不写假数值。
         try:
+            replay_on = getattr(self, "_replay_timer", None) is not None
             if f_hz > 0:
                 self.status_freq.setText(f"频率: {f_hz / 1e6:.3f} MHz")
-                self.toolbar_freq_label.setText(f"{f_hz / 1e6:.3f} MHz")
+                if not replay_on:
+                    self.toolbar_freq_label.setText(f"{f_hz / 1e6:.3f} MHz")
                 self.dock_freq_label.setText(f"{f_hz / 1e6:.3f} MHz")
             else:
                 self.status_freq.setText("频率: —")
-                self.toolbar_freq_label.setText("—")
+                if not replay_on:
+                    self.toolbar_freq_label.setText("—")
                 self.dock_freq_label.setText("—")
+            if replay_on:
+                self._sync_replay_freq_readout()
         except Exception:
             pass
         # 顶栏解调模式下拉同步（blockSignals 防回环；后端未上报则不动，不编造）
@@ -13371,7 +13459,7 @@ class MainWindow(QMainWindow):
         except (AttributeError, RuntimeError):
             pass
         self.statusBar().showMessage(
-            "星象仪沉浸：只留天空（⛶ 还原；窗口全屏按 F11）" if on
+            "星象仪沉浸：只留天空（⊞ 还原；窗口全屏按 F11）" if on
             else "已退出星象仪沉浸", MSG_NORMAL)
         self._sync_fullscreen_btn()
 
@@ -13398,7 +13486,7 @@ class MainWindow(QMainWindow):
             splitter.setSizes([total, 0, 0])
             self._sky_immersive = True
             self.statusBar().showMessage(
-                "星象仪沉浸：天空已铺满窗口（⛶ 还原；窗口全屏按 F11）",
+                "星象仪沉浸：天空已铺满窗口（⊞ 还原；窗口全屏按 F11）",
                 MSG_NORMAL)
         else:
             self._sky_immersive = False
@@ -13444,25 +13532,25 @@ class MainWindow(QMainWindow):
         btn = getattr(self, "_planetarium_fs_btn", None)
         if btn is not None:
             if in_planetarium:
-                btn.setText("⊡ 退出沉浸" if pimm else "⛶ 沉浸")
+                btn.setText("⊞ 退出沉浸" if pimm else "⊞ 沉浸")
                 btn.setToolTip("恢复浮层工具条（窗口全屏按 F11）" if pimm
                                else "收起浮层只留天空（窗口全屏按 F11）")
             elif imm:
-                btn.setText("⊡ 退出沉浸")
+                btn.setText("⊞ 退出沉浸")
                 btn.setToolTip("恢复左右栏（天空仍留在窗口里）")
             else:
-                btn.setText("⛶ 沉浸")
+                btn.setText("⊞ 沉浸")
                 btn.setToolTip(
                     "收起左右栏，让星空铺满窗口（窗口全屏按 F11）")
         # 页签形态那颗 30×30 角标与浮层按钮共用同一入口，文案一起跟。
         fs = getattr(self, "_sky_fs_btn", None)
         if fs is not None:
             if in_planetarium:
-                fs.setText("⊡" if pimm else "⛶")
+                fs.setText("⊞")
                 fs.setToolTip("退出星象仪沉浸" if pimm
                               else "星象仪沉浸（窗口全屏按 F11）")
             else:
-                fs.setText("⊡" if imm else "⛶")
+                fs.setText("⊞")
                 fs.setToolTip("退出星象仪沉浸" if imm
                               else "星空铺满窗口（窗口全屏按 F11）")
 
@@ -15884,6 +15972,7 @@ class MainWindow(QMainWindow):
             self._apply_listen_state(self._listen_state)
         playing = self._replay_timer.isActive()
         self._sync_replay_timeline()
+        self._sync_replay_freq_readout()
         self.statusBar().showMessage(
             f"回放{'中' if playing else '已暂停'} · 已定位到 "
             f"{self._replay_pos / self._replay_sr:.3f}s（样本 {self._replay_pos:,}）",
@@ -16130,6 +16219,7 @@ class MainWindow(QMainWindow):
         self.doppler_chip.setEnabled(False)
         self.doppler_chip.setToolTip("回放中：保持原频率，自动预偏不可用")
         self._refresh_tx_button_state()
+        self._sync_replay_freq_readout()
 
     def _replay_tick(self):
         """回放定时器：按采样率把下一块真实 IQ 推给频谱 + 解调链出声。
@@ -16173,6 +16263,7 @@ class MainWindow(QMainWindow):
         step_note = (f" · {event_label(step)} @ 录制偏移 {event_offset(step)}"
                      + ("（墙钟估算）" if step.get("index_source") == "wall" else "")) if step else ""
         self._sync_replay_timeline()
+        self._sync_replay_freq_readout()
         if getattr(self, "_replay_unknown_duration", False):
             self.statusBar().showMessage(
                 f"回放中: {cur_s:.1f}s（总时长未知：录制中改过采样率）"
@@ -16226,6 +16317,7 @@ class MainWindow(QMainWindow):
             "发射上行反向预偏；点击开关补偿（目标失效自动关闭并提示）")
         self._refresh_tx_readout()
         self._refresh_tx_button_state()
+        self._sync_replay_freq_readout()
 
     def _open_ntrip_dialog(self):
         """打开 NTRIP 配置对话框（非模态）。

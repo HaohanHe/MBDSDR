@@ -440,6 +440,38 @@ COMMON_STAR_ALIASES: Dict[str, Tuple[str, ...]] = {
 }
 
 
+# 类型名显示口径：信息卡/搜索副标题一律中文；目录里没收录的英文类型原样保留，不猜。
+_KIND_LABEL_ZH = {
+    "Space Station": "空间站",
+    "Artificial Satellite": "人造卫星",
+    "Weather Satellite": "气象卫星",
+    "Amateur Satellite": "业余卫星",
+    "Satellite": "卫星",
+    "Moon": "月球",
+    "Planet": "行星",
+    "Star": "恒星",
+    "Deep Sky Object": "深空天体",
+    "Galaxy": "星系",
+    "Nebula": "星云",
+    "Cluster": "星团",
+    "Cluster Nebula": "星团星云",
+    "Double Star": "双星",
+    "Supernova Remnant": "超新星遗迹",
+    "Open Cluster": "疏散星团",
+    "Globular Cluster": "球状星团",
+}
+
+
+def _kind_label_zh(label) -> str:
+    """把类型名翻成中文展示；已是中文/未收录的值原样返回。"""
+    s = str(label or "").strip()
+    if not s:
+        return ""
+    if s in _KIND_LABEL_ZH:
+        return _KIND_LABEL_ZH[s]
+    return _KIND_LABEL_ZH.get(s.replace("_", " ").title(), s)
+
+
 def star_search_terms(text: str) -> Tuple[str, ...]:
     """搜索词归一：返回原词 + 去掉末尾「星」的词（天狼星→天狼）。
 
@@ -4073,9 +4105,10 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             hay = (name + " " + " ".join(info.get("aliases", [])) + " "
                    + str(info.get("norad") or "")).lower()
             if text in hay:
+                zh_kind = _kind_label_zh(info["kind_label"])
                 self._search_results.append({
-                    "kind": info["kind"], "kind_label": info["kind_label"],
-                    "label": name, "sub": info["kind_label"],
+                    "kind": info["kind"], "kind_label": zh_kind,
+                    "label": name, "sub": zh_kind,
                     "az": None, "alt": None, "obj_name": name,
                 })
         # 2) 恒星: 口语常用名（北极星/北斗七星/天狼星…）先解析成专名，
@@ -4107,8 +4140,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 self._search_results.append({
                     "kind": "star", "kind_label": "恒星",
                     "label": zh if zh else cs.name,
-                    "sub": (f"Star · {cs.name} · {cs.con}" if zh
-                            else f"Star · {cs.con}"),
+                    "sub": (f"恒星 · {cs.name} · {cs.con}" if zh
+                            else f"恒星 · {cs.con}"),
                     "ra": cs.ra_deg, "dec": cs.dec_deg, "vmag": cs.vmag,
                     # 选中卡与定位共用这一条 HYG 结果，不退回旧亮星索引。
                     "name": cs.name, "hyg_id": cs.hyg_id, "hip": cs.hip,
@@ -4133,7 +4166,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 self._search_results.append({
                     "kind": "star", "kind_label": "恒星",
                     "label": zh if zh else st.name,
-                    "sub": f"Star · {st.name}" if zh else "Star",
+                    "sub": f"恒星 · {st.name}" if zh else "恒星",
                     "ra": st.ra_deg, "dec": st.dec_deg, "vmag": st.vmag,
                     "name": st.name,
                     # 兜底结果也带 hyg_id，选中定位与星图同一自行口径；
@@ -4145,8 +4178,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             zh = str(style["zh"])
             if text in en or text in zh.lower():
                 self._search_results.append({
-                    "kind": "planet", "kind_label": "Planet",
-                    "label": f"{zh} {en.capitalize()}", "sub": "Planet",
+                    "kind": "planet", "kind_label": "行星",
+                    "label": f"{zh} {en.capitalize()}", "sub": "行星",
                     "key": en, "zh": zh,
                 })
         # 4) 深空: 编号（M/NGC/IC/C）+ 英文名 + 中文名 + 别名。
@@ -4155,10 +4188,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         try:
             for e in self._dso_catalog().search(text, limit=12):
                 self._search_results.append({
-                    "kind": "dso", "kind_label": "Deep Sky Object",
+                    "kind": "dso", "kind_label": "深空天体",
                     "label": e.zh_name or e.name,
-                    "sub": (f"{e.name} · "
-                            f"{e.dso_type.replace('_', ' ').title()}"),
+                    "sub": f"{e.name} · {_kind_label_zh(e.dso_type)}",
                     "key": e.name, "dso_type": e.dso_type,
                     "con": e.constellation,
                 })
@@ -8391,7 +8423,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         _t = tokens()
         norad = info.get("norad")
         title = f"NORAD {norad}" if norad else obj.name
-        kind_label = info.get("kind_label", "Satellite")
+        kind_label = _kind_label_zh(info.get("kind_label", "Satellite"))
 
         rise = info.get("rise"); sset = info.get("set")
 
@@ -9474,7 +9506,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         close_reserve = 26.0
         key_col_w = max(fm.horizontalAdvance(k) for k, _ in kv)
 
-        head = [str(info.get("title") or ""), str(info.get("kind_label") or ""),
+        head = [str(info.get("title") or ""),
+                _kind_label_zh(info.get("kind_label") or ""),
                 "又名：" + " · ".join(info.get("aliases") or ["—"])]
         widths = [fm.horizontalAdvance(t) for t in head]
         widths += [key_col_w + 10 + fm.horizontalAdvance(v) for _, v in kv]

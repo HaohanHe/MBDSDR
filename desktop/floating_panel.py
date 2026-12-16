@@ -132,13 +132,13 @@ class FloatingPanel(QFrame):
         hl.addWidget(self._collapse_btn)
 
         self._detach_btn = QToolButton()
-        self._detach_btn.setText("⤢")
+        self._detach_btn.setText("弹")
         self._detach_btn.setToolTip("弹出为独立自由窗口 / 收回画布内")
         self._detach_btn.clicked.connect(self.toggle_detach)
         hl.addWidget(self._detach_btn)
 
         self._return_btn = QToolButton()
-        self._return_btn.setText("⤶")
+        self._return_btn.setText("归")
         self._return_btn.setToolTip("归位：把面板放回原来的三栏位置")
         self._return_btn.clicked.connect(self.request_return)
         hl.addWidget(self._return_btn)
@@ -178,7 +178,7 @@ class FloatingPanel(QFrame):
             self._collapse_btn.setText("+")
             self.apply_collapsed_geometry()
         if s.value(base + "/detached") in (True, "true", "1", 1):
-            self._detach_btn.setText("⤡")
+            self._detach_btn.setText("收")
             self._set_detached(True)
         if pos is not None:
             p = pos if hasattr(pos, "x") else None
@@ -332,7 +332,7 @@ class FloatingPanel(QFrame):
 
     def toggle_detach(self) -> None:
         self._set_detached(not self._detached)
-        self._detach_btn.setText("⤡" if self._detached else "⤢")
+        self._detach_btn.setText("收" if self._detached else "弹")
         self.save_geometry()
 
     def attach_to_canvas(self) -> None:
@@ -345,7 +345,7 @@ class FloatingPanel(QFrame):
         if not self._detached:
             return
         self._set_detached(False)
-        self._detach_btn.setText("⤢")
+        self._detach_btn.setText("弹")
         self.save_geometry()
 
     # ---------------------------------------------------------------- 归位

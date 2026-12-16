@@ -3630,6 +3630,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（参赛冲刺：演示路径 P0/P1 修复（控制台入口/收尾手随/星表竞态/站址文案/文案快修）） | 2026-12-16 18:36 | 本笔 |
 | `spatial/app/src/main/res/values/strings.xml` | 冲刺线/6fc90c2d（参赛冲刺：站址/听见/按钮文案快修） | 2026-12-16 18:36 | 本笔 |
 | `spatial/app/src/main/res/drawable/ic_launcher_foreground.xml` | 冲刺线/6fc90c2d（参赛冲刺：图标注释名称统一回 MBDSDR） | 2026-12-16 18:36 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P0/P1：回放链路牌/重连文案/顶栏回放频率/符号替换） | 2026-12-16 18:41 | 本笔 |
+| `desktop/rf_sky_view.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P1：信息卡与搜索类型名中文化） | 2026-12-16 18:41 | 本笔 |
+| `desktop/floating_panel.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P1：浮层按钮生僻符号换安全字形） | 2026-12-16 18:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
