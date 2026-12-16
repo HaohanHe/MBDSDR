@@ -1535,47 +1535,56 @@ class _ControlPanel extends StatelessWidget {
                 ],
               ),
             ] else
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    tooltip: connected ? t.scanNearbyTooltip : t.scanNeedsDevice,
-                    icon: const Icon(Icons.tune),
-                    onPressed: connected ? () => _promptScan(context) : null,
-                    color: connected
-                        ? AppTokens.accent
-                        : AppTokens.textAt(AppTokens.textAlphaFaint),
-                  ),
-                  Flexible(
-                    child: Text(
-                      connected ? t.scanTitle : t.scanNeedsConnection,
-                      style: AppTokens.auxiliary,
-                      textAlign: TextAlign.center,
+              // 整行可点：图标与文字「范围扫描」都是同一入口（真机实测只点文字无响应）。
+              InkWell(
+                borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+                onTap: connected ? () => _promptScan(context) : null,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: connected ? t.scanNearbyTooltip : t.scanNeedsDevice,
+                      icon: const Icon(Icons.tune),
+                      onPressed: connected ? () => _promptScan(context) : null,
+                      color: connected
+                          ? AppTokens.accent
+                          : AppTokens.textAt(AppTokens.textAlphaFaint),
                     ),
-                  ),
-                ],
+                    Flexible(
+                      child: Text(
+                        connected ? t.scanTitle : t.scanNeedsConnection,
+                        style: AppTokens.auxiliary,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             // 收藏当前频点（命名弹窗）+ 已收藏列表：点击真实跳频并应用模式/带宽。
             // 书签默认空，不内置台名/位置。
             if (onAddBookmark != null) ...[
               const SizedBox(height: AppTokens.spacingL),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: t.bookmarkTitle,
-                    icon: const Icon(Icons.bookmark_add_outlined),
-                    onPressed: () => _promptAddBookmark(context),
-                  ),
-                  const SizedBox(width: AppTokens.spacingS),
-                  Expanded(
-                    child: Text(
-                      bookmarks.any((b) => b.frequencyHz == controller.freqHz)
-                          ? t.bookmarkedCurrent
-                          : t.bookmarkCurrent,
-                      style: AppTokens.auxiliary,
+              InkWell(
+                borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+                onTap: () => _promptAddBookmark(context),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: t.bookmarkTitle,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      onPressed: () => _promptAddBookmark(context),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: AppTokens.spacingS),
+                    Expanded(
+                      child: Text(
+                        bookmarks.any((b) => b.frequencyHz == controller.freqHz)
+                            ? t.bookmarkedCurrent
+                            : t.bookmarkCurrent,
+                        style: AppTokens.auxiliary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               if (bookmarks.isNotEmpty)
                 Wrap(
@@ -1610,25 +1619,29 @@ class _ControlPanel extends StatelessWidget {
             // 与书签（跳频）区分：标记只在画布画竖线，不改频率。
             if (onAddFixedMark != null) ...[
               const SizedBox(height: AppTokens.spacingL),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: t.pinTooltip,
-                    icon: const Icon(Icons.push_pin_outlined),
-                    onPressed: onAddFixedMark,
-                  ),
-                  const SizedBox(width: AppTokens.spacingS),
-                  Expanded(
-                    child: Text(
-                      fixedMarksHz.any(
-                            (f) => (f - controller.freqHz).abs() < 1.0,
-                          )
-                          ? t.markedCurrent
-                          : t.pinCurrentHint,
-                      style: AppTokens.auxiliary,
+              InkWell(
+                borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+                onTap: onAddFixedMark,
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: t.pinTooltip,
+                      icon: const Icon(Icons.push_pin_outlined),
+                      onPressed: onAddFixedMark,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: AppTokens.spacingS),
+                    Expanded(
+                      child: Text(
+                        fixedMarksHz.any(
+                              (f) => (f - controller.freqHz).abs() < 1.0,
+                            )
+                            ? t.markedCurrent
+                            : t.pinCurrentHint,
+                        style: AppTokens.auxiliary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               if (fixedMarksHz.isNotEmpty)
                 Wrap(
