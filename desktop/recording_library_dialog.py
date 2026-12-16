@@ -404,7 +404,7 @@ class RecordingLibraryDialog(QDialog):
             lib = self._library()
             paths = [(e, lib.entry_path(e)) for e in chosen]
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "无法预演迁移", f"解析录音路径失败：{exc}")
+            QMessageBox.warning(self, "无法准备副本", f"没能找到这条录音在库里的位置，副本还没开始复制。下一步：点「刷新 / 核对磁盘」后再试。\n原始信息：{exc}")
             return
         copyable = []
         missing = 0
@@ -429,7 +429,7 @@ class RecordingLibraryDialog(QDialog):
             return
         scope = "当前选中的录音" if selected is not None else "全部可列出录音"
         answer = QMessageBox.question(
-            self, "迁移副本预演",
+            self, "复制到新目录 · 迁移副本预演",
             f"源库：{self._root}\n"
             f"目标库：{dest}\n"
             f"范围：{scope}\n"
@@ -472,7 +472,7 @@ class RecordingLibraryDialog(QDialog):
         try:
             path = self._library().entry_path(entry)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "无法回放", f"解析路径失败：{exc}")
+            QMessageBox.warning(self, "无法回放", f"没能找到这条录音在库里的位置。下一步：点「刷新 / 核对磁盘」后再试。\n原始信息：{exc}")
             return
         if not os.path.exists(path):
             QMessageBox.warning(
@@ -492,7 +492,7 @@ class RecordingLibraryDialog(QDialog):
             trash_path = self._entry_display_path(entry)
             original = lib.entry_path(entry)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "无法恢复", f"解析路径失败：{exc}")
+            QMessageBox.warning(self, "无法恢复", f"没能找到这条录音在库里的位置。下一步：点「刷新 / 核对磁盘」后再试。\n原始信息：{exc}")
             return
         if not trash_path or not os.path.exists(trash_path):
             QMessageBox.warning(
@@ -512,7 +512,7 @@ class RecordingLibraryDialog(QDialog):
             result = lib.restore_entry(entry_id, confirm=True)
         except Exception as exc:  # noqa: BLE001
             self.status.setText(f"恢复未完成：{type(exc).__name__}: {exc}")
-            QMessageBox.warning(self, "恢复未完成", str(exc))
+            QMessageBox.warning(self, "恢复未完成", f"录音没能移回原路径。下一步：确认原路径可写后重试。\n原始信息：{exc}")
             return
         self.refresh()
         self.status.setText(result.message)

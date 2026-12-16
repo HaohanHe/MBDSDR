@@ -143,7 +143,7 @@ class DeviceGatewayDialog(QDialog):
         tle_row = QHBoxLayout()
         self.tle_edit = QLineEdit()
         self.tle_edit.setPlaceholderText(
-            "可选：本地 TLE 文件，提供则启用 /passes（离线 SGP4）")
+            "可选：本地 TLE 文件（卫星轨道根数，供离线预测过境）")
         tle_row.addWidget(self.tle_edit)
         self.tle_browse_btn = QPushButton("浏览…")
         self.tle_browse_btn.clicked.connect(self.browse_tle)
@@ -152,11 +152,11 @@ class DeviceGatewayDialog(QDialog):
 
         self.sdr_edit = QLineEdit()
         self.sdr_edit.setPlaceholderText(
-            "可选：rtl_tcp 地址 HOST:PORT（如 127.0.0.1:1234）；"
-            "提供则允许头显申请 SDR 一次性授权")
+            "可选：电脑上 rtl_tcp 服务的地址，形如 127.0.0.1:1234；"
+            "填了才允许头显临时借用 SDR")
         form.addRow("rtl_tcp", self.sdr_edit)
         self.desktop_busy_check = QCheckBox(
-            "桌面自报正在占用 SDR（勾选后拒绝签发头显授权）")
+            "我这边正在用 SDR（勾选后不再批准头显借用）")
         self.desktop_busy_check.setObjectName("gatewayDesktopBusy")
         self.desktop_busy_check.toggled.connect(self._on_policy_changed)
         form.addRow("", self.desktop_busy_check)
@@ -196,7 +196,7 @@ class DeviceGatewayDialog(QDialog):
         code_row.addStretch(1)
         outer.addLayout(code_row)
 
-        self.url_label = QLabel("网关未启动")
+        self.url_label = QLabel("网关未启动：填好上面的选项后点「启动网关」，配对码会显示在这里")
         self.url_label.setWordWrap(True)
         self.url_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -267,7 +267,7 @@ class DeviceGatewayDialog(QDialog):
         self.desktop_busy_check.setEnabled(not running)
         if not running:
             self.code_label.setText("—")
-            self.url_label.setText("网关未启动")
+            self.url_label.setText("网关未启动：填好上面的选项后点「启动网关」，配对码会显示在这里")
             self.fuse_label.setText("融合位姿：—")
             self.poses_label.setText("逐设备位姿：—")
             self.eye_id_label.setText("目镜识别：—")

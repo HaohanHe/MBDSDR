@@ -3739,6 +3739,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/SdrStatusToneTest.kt` | 冲刺线/6fc90c2d（X4 spatial 字体收口与状态色调） | 2026-12-16 22:24 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 冲刺线/6fc90c2d（X4 spatial 字体收口与状态色调） | 2026-12-16 22:24 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X4 spatial 字体收口与状态色调） | 2026-12-16 22:24 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（X5 desktop 错误漏斗收编与文案修缮） | 2026-12-16 22:27 | 本笔 |
+| `desktop/recording_library_dialog.py` | 冲刺线/6fc90c2d（X5 desktop 错误漏斗收编与文案修缮） | 2026-12-16 22:27 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（X5 desktop 错误漏斗收编与文案修缮） | 2026-12-16 22:27 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X5 desktop 错误漏斗收编与文案修缮） | 2026-12-16 22:27 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

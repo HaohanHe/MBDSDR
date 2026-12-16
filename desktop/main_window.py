@@ -1893,7 +1893,7 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
 
         # 头显观测包走 CLI 的同一份导出实现（desktop/spatial_export.py 只做壳）。
-        export_spatial_action = QAction("导出头显观测包...", self)
+        export_spatial_action = QAction("导出头显观测包...", self); export_spatial_action.setToolTip("把一份观测档案打包成给 PICO 头显离线查看的观测包（本地档案与回放用）；与下方 JSON/CSV 导出不同")
         export_spatial_action.triggered.connect(self._export_spatial_bundle_dialog)
         file_menu.addAction(export_spatial_action)
 
@@ -1907,7 +1907,7 @@ class MainWindow(QMainWindow):
 
         # M2.1b：多设备网关（手机镜头/目镜/手持 + 头显配对）。只读端点，
         # 不提供写硬件；默认回环，局域网地址需用户显式选择。
-        device_gateway_action = QAction("多设备网关（配对）...", self)
+        device_gateway_action = QAction("多设备网关（配对）...", self); device_gateway_action.setToolTip("启动局域网网关，让手机或头显凭 6 位配对码接入；涉及局域网凭据，需显式点击、不配快捷键")
         device_gateway_action.triggered.connect(self._open_device_gateway)
         file_menu.addAction(device_gateway_action)
 
@@ -8857,7 +8857,7 @@ class MainWindow(QMainWindow):
             devices = enumerate_all_sdr_devices()
         except Exception as e:
             devices = []
-            QMessageBox.warning(self, "设备枚举失败", f"枚举 SDR 设备时出错：\n{e}")
+            self._show_error_dialog(QMessageBox.Warning, "设备枚举失败", f"没能列出 SDR 设备，设备列表先按空处理。下一步：确认驱动与 USB 连接后重试。\n原始信息：{e}")
 
         dlg = QDialog(self)
         dlg.setWindowTitle("选择 SDR 设备")
@@ -15649,7 +15649,7 @@ class MainWindow(QMainWindow):
     def _on_sweep_failed(self, msg: str):
         self._sweep_cleanup()
         self.statusBar().showMessage(f"扫频失败：{msg}", MSG_IMPORTANT)
-        QMessageBox.warning(self, "扫频失败", f"扫频过程出错：\n{msg}")
+        self._show_error_dialog(QMessageBox.Warning, "扫频失败", f"扫频没有完成。下一步：确认设备仍连接后重试。\n原始信息：{msg}")
 
     def _on_sweep_cancelled(self):
         self._sweep_cleanup()
@@ -15837,7 +15837,7 @@ class MainWindow(QMainWindow):
             from mbdsdr_ai import baseband_io  # noqa: F401
         except Exception as e:  # noqa: BLE001
             self._clear_replay_plan_view()
-            QMessageBox.warning(self, "回放失败", f"baseband_io 不可用：\n{e}")
+            self._show_error_dialog(QMessageBox.Warning, "回放失败", f"缺少内置回放组件（baseband_io 不可导入），这次没法读取录音。下一步：恢复完整安装或重新安装 MBDSDR 后再试。\n原始信息：{e}", code="missing_dependency")
             return
         # 普通 IQ 文件：清掉上一份档案的计划，避免套用到这段录音上
         self._replay_plan = None
@@ -16028,7 +16028,7 @@ class MainWindow(QMainWindow):
             from mbdsdr_ai import baseband_io
         except Exception as e:  # noqa: BLE001
             self._clear_replay_plan_view()
-            QMessageBox.warning(self, "回放失败", f"baseband_io 不可用：\n{e}")
+            self._show_error_dialog(QMessageBox.Warning, "回放失败", f"缺少内置回放组件（baseband_io 不可导入），这次没法读取录音。下一步：恢复完整安装或重新安装 MBDSDR 后再试。\n原始信息：{e}", code="missing_dependency")
             return
 
         self._replay_load_cancel.clear()
@@ -16122,7 +16122,7 @@ class MainWindow(QMainWindow):
                 raise ValueError("有效 IQ 样本为空或采样率/中心频率无效")
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             self._clear_replay_plan_view()
-            QMessageBox.warning(self, "回放失败", str(exc))
+            self._show_error_dialog(QMessageBox.Warning, "回放失败", "录音数据无效，无法回放。下一步：换一段录音或重新录制后再试。\n原始信息：" + str(exc))
             return
         if rec.get("truncated"):
             # 截断必须先说出来再起播：把「只载入前 N 个」装成「回放完成」
@@ -16980,7 +16980,7 @@ class MainWindow(QMainWindow):
                 AltAzCoord(alt_deg=float(el), az_deg=float(az)),
                 observer, unix_to_jd(when))
         except Exception as exc:
-            QMessageBox.warning(self, "无法计算指向坐标", str(exc))
+            self._show_error_dialog(QMessageBox.Warning, "无法计算指向坐标", "当前目标与时间的坐标换算失败。下一步：检查观测地点与系统时间后重试。\n原始信息：" + str(exc))
             return
         try:
             from desktop.pointing_dialog import PointingDialog
@@ -17041,7 +17041,7 @@ class MainWindow(QMainWindow):
             from mbdsdr_ai.sky_tour import parse_tour
             document = parse_tour(raw)
         except (OSError, UnicodeDecodeError, ValueError) as exc:
-            QMessageBox.warning(self, "导览无效", str(exc))
+            self._show_error_dialog(QMessageBox.Warning, "导览无效", "这个导览文件读不出来。下一步：换一个导览文件或检查文件格式后重试。\n原始信息：" + str(exc))
             return
 
         old = getattr(self, "_sky_tour_dialog", None)
