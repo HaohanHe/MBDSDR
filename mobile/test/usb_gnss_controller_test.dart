@@ -323,6 +323,42 @@ void main() {
     });
   });
 
+  test('回前台立即重试退避中的连接，已连接时不重复打开', () {
+    fakeAsync((async) {
+      final port = FakeUsbSerialPort(
+        devices: const [
+          UsbDeviceInfo(
+            deviceId: 1,
+            productName: 'USB GNSS',
+            manufacturerName: 'test',
+            vidPid: '1546:01A9',
+            hasBulkIn: true,
+            serialCandidate: true,
+          ),
+        ],
+      );
+      final controller = UsbGnssController(port: port);
+      controller.start();
+      async.flushMicrotasks();
+      expect(controller.status, UsbGnssStatus.connected);
+      expect(port.openCalls, 1);
+
+      controller.onAppResumed();
+      async.flushMicrotasks();
+      expect(port.openCalls, 1, reason: '已连接时回前台不得重复打开');
+
+      port.fail(reason: 'cable glitch');
+      async.flushMicrotasks();
+      expect(controller.status, UsbGnssStatus.readFailed);
+      controller.onAppResumed();
+      async.flushMicrotasks();
+      expect(port.openCalls, 2, reason: '回前台应立即重试，不等退避计时器');
+      expect(controller.status, UsbGnssStatus.connected);
+      controller.dispose();
+      port.dispose();
+    });
+  });
+
   test('停止等待 close 完成期间不发布 stopped', () {
     fakeAsync((async) {
       final closeGate = Completer<void>();

@@ -279,6 +279,19 @@ class UsbGnssController extends ChangeNotifier {
     unawaited(_connect(run));
   }
 
+  /// 应用回到前台：若服务仍在运行且当前没有活跃连接/进行中的连接（退避或扫描
+  /// 等待中），取消等待立即重试一次；权限被拒时保持不动（需重新插拔或去系统
+  /// 设置允许后由系统再次触发打开）。
+  void onAppResumed() {
+    if (_disposed || !_running || _connecting || _permissionDenied) return;
+    if (_active != null) return;
+    _scanTimer?.cancel();
+    _scanTimer = null;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    unawaited(_connect(_runGeneration));
+  }
+
   void _scheduleFixExpiry() {
     _staleTimer?.cancel();
     final last = _lastPublishedAt;

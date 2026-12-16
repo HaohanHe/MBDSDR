@@ -3913,6 +3913,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（桌面端 GNSS 常驻在线修复（自动探测语义/设置即时生效/失败原因透传/异步枚举）） | 2026-12-17 00:28 | 本笔 |
 | `tests/test_gnss_autodetect_reconnect.py` | 冲刺线/6fc90c2d（桌面端 GNSS 常驻在线修复（自动探测语义/设置即时生效/失败原因透传/异步枚举）） | 2026-12-17 00:28 | 本笔 |
 | `tests/test_desktop_hotplug_autorecovery.py` | 冲刺线/6fc90c2d（桌面端 GNSS 常驻在线修复（自动探测语义/设置即时生效/失败原因透传/异步枚举）） | 2026-12-17 00:28 | 本笔 |
+| `mobile/lib/gnss/usb_gnss_controller.dart` | 冲刺线/6fc90c2d（移动端 USB GNSS 回前台立即重试（生命周期观察者）+ 用例） | 2026-12-17 00:29 | 本笔 |
+| `mobile/lib/main.dart` | 冲刺线/6fc90c2d（移动端 USB GNSS 回前台立即重试（生命周期观察者）+ 用例） | 2026-12-17 00:29 | 本笔 |
+| `mobile/test/usb_gnss_controller_test.dart` | 冲刺线/6fc90c2d（移动端 USB GNSS 回前台立即重试（生命周期观察者）+ 用例） | 2026-12-17 00:29 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

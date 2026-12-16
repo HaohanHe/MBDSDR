@@ -129,8 +129,37 @@ Future<void> main() async {
   );
 }
 
-class MbdsdrApp extends StatelessWidget {
+class MbdsdrApp extends StatefulWidget {
   const MbdsdrApp({super.key});
+
+  @override
+  State<MbdsdrApp> createState() => _MbdsdrAppState();
+}
+
+class _MbdsdrAppState extends State<MbdsdrApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // 退后台/被冻结后回到前台：让 USB GNSS 链路立即重试一次，不等退避计时器。
+      try {
+        context.read<UsbGnssController>().onAppResumed();
+      } catch (_) {
+        // 提供者未挂载时忽略；不影响 UI。
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
