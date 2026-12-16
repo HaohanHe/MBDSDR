@@ -10,6 +10,8 @@ import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/pass_alert_notifier.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/widgets/desktop_hardware_status_line.dart';
+import 'package:mbdsdr_mobile/widgets/empty_state.dart';
+import 'package:mbdsdr_mobile/widgets/haptics.dart';
 
 /// P2-06 手机远程天空：只读 GET /sky，不控制射频、不提交位姿、不上传录音。
 class RemoteSkyPage extends StatefulWidget {
@@ -337,6 +339,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       );
       if (!mounted) return;
       if (ok) {
+        unawaited(AppHaptics.passAlert());
         setState(() {
           _scheduledRiseUnix = riseKey;
           _alertUnavailable = false;
@@ -355,6 +358,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     );
     if (!mounted) return;
     if (ok) {
+      unawaited(AppHaptics.passAlert());
       _alertedRiseUnix = riseKey;
       _setAlertUnavailable(false);
     } else {
@@ -482,7 +486,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         ],
       ),
       body: !_canRequest
-          ? _Empty(message: l10n.remoteSkyUnpaired, hint: l10n.remoteSkyUnpairedHint)
+          ? EmptyState(
+              icon: Icons.cloud_outlined,
+              title: l10n.remoteSkyUnpaired,
+              message: l10n.remoteSkyUnpairedHint,
+            )
           : Column(
               children: <Widget>[
                 const Padding(
@@ -646,33 +654,6 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   }
 }
 
-class _Empty extends StatelessWidget {
-  const _Empty({required this.message, required this.hint});
-
-  final String message;
-  final String hint;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTokens.spacingXXL),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.cloud_outlined,
-                size: AppTokens.iconSizeEmpty, color: AppTokens.textSecondary),
-            const SizedBox(height: AppTokens.spacingL),
-            Text(message, textAlign: TextAlign.center, style: AppTokens.body),
-            const SizedBox(height: AppTokens.spacingM),
-            Text(hint, textAlign: TextAlign.center, style: AppTokens.auxiliary),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SkyCanvas extends StatelessWidget {
   const _SkyCanvas({required this.snapshot});
 
@@ -722,7 +703,7 @@ class _RemoteSkyPainter extends CustomPainter {
   void _label(Canvas canvas, Offset offset, String text, Color color) {
     if (text.isEmpty) return;
     final TextPainter painter = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(color: color, fontSize: 11)),
+      text: TextSpan(text: text, style: TextStyle(color: color, fontSize: AppTokens.annotationFontSize)),
       textDirection: TextDirection.ltr,
     )..layout();
     painter.paint(canvas, Offset(offset.dx + 6, offset.dy - 6));

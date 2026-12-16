@@ -1115,3 +1115,5 @@ python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_inde
 | L77 | **desktop 剩余未收编弹窗与豁免**：closeEvent 保存失败等路径保留 `QMessageBox.warning`（被 `tests/test_close_recording_guard.py` 钉住，改走漏斗会破测试）；55 处 painter 绘制期 `setPointSize` 不随字号档缩放（画布刻度 42 + painter 13） | `docs/ux-sprint-20261216.md` X5/X6 节；`tests/test_close_recording_guard.py` | 有意保留 / 豁免 | 改测试钉扎方式后再收编；画布字体缩放需要几何重构，不在竞赛窗内 |
 | L78 | **spatial 剩余 bodySmall 欠账**：SkyCanvas 8 处、SpectrumCanvas 1 处、HardwareModelGallery 6 处、TerrainPreview 1 处；StationPanel 2 处属他线脏文件不碰 | `docs/ux-sprint-20261216.md` X4 节 | 欠账 | 画布类随几何重构评估；StationPanel 由持有线处理 |
 | L79 | **X0–X11 全部运行验证未跑**：spatial JVM 单测/assembleDebug、desktop 定向 pytest+根 tests A/B+ui_baseline、mobile gen-l10n/analyze/test/iOS 权限弹窗、真机首启欢迎均 `not_verified` | `docs/ux-sprint-20261216.md`；仓库外 `RUNSHEET-20261219-截图录屏执行单.md` 第八章 | **`not_verified`** | 另一台电脑按 RUNSHEET 第八章逐项勾选；任一批红按 commit 回退或保底 `edec2c75` |
+
+**补记（2026-12-16 晚）**：附 AA 的 L76 中「remote sky 私有 _Empty 未换 EmptyState」「过境提醒触觉未接」两项已在本日 `X9 补遗` 落地（`mobile/lib/pages/remote_sky_page.dart`；见 `docs/ux-sprint-20261216.md` X9 补遗节）；L74/L75/L76 其余欠账不变，运行验证仍 `not_verified`。
