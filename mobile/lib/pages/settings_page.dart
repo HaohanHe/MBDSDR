@@ -1730,11 +1730,8 @@ class _SettingsPageState extends State<SettingsPage> {
             Wrap(
               spacing: AppTokens.spacingM,
               children: <Widget>[
-                ChoiceChip(
-                  label: Text(l10n.settingsThemeDefault),
-                  selected: widget.settings.themeName == kDefaultThemeName,
-                  onSelected: (_) {},
-                ),
+                // 目前只有默认主题一种：用不可点的 Chip 陈述，不给假操作。
+                Chip(label: Text(l10n.settingsThemeDefault)),
               ],
             ),
           ],

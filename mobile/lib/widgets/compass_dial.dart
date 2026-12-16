@@ -312,7 +312,7 @@ class _PolarPainter extends CustomPainter {
   }
 
   void _paintAzimuthLabels(Canvas canvas, Offset c, double R) {
-    const cardinal = {0: 'N', 90: 'E', 180: 'S', 270: 'W'};
+    const cardinal = {0: '北', 90: '东', 180: '南', 270: '西'};
     for (var az = 0; az < 360; az += 30) {
       final theta = az * math.pi / 180.0;
       final dir = Offset(math.sin(theta), -math.cos(theta));

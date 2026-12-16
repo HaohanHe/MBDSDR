@@ -182,6 +182,7 @@ class _SpectrumPageState extends State<SpectrumPage> {
                 final display = _DisplayArea(
                   controller: controller,
                   rtlHost: widget.rtlHost,
+                  rtlPort: widget.rtlPort,
                   persistence: _persistence,
                   persistenceClearTick: _clearTick,
                   fixedMarksHz: widget.fixedMarksHz,
@@ -220,6 +221,7 @@ class _SpectrumPageState extends State<SpectrumPage> {
 class _DisplayArea extends StatelessWidget {
   final RadioApi controller;
   final String rtlHost;
+  final int rtlPort;
   final SpectrumPersistence persistence;
   final int persistenceClearTick;
   final List<double> fixedMarksHz;
@@ -234,6 +236,7 @@ class _DisplayArea extends StatelessWidget {
   const _DisplayArea({
     required this.controller,
     required this.rtlHost,
+    required this.rtlPort,
     required this.persistence,
     required this.persistenceClearTick,
     required this.fixedMarksHz,
@@ -258,8 +261,19 @@ class _DisplayArea extends StatelessWidget {
           message: controller.status == ConnectionStatus.error
               ? '${controller.errorMessage ?? '未知错误'}\n当前无实时 IQ，不显示模拟数据。'
               : '当前无实时 IQ，不显示模拟数据。',
-          actionLabel: hasHost ? null : '设置 rtl_tcp 地址',
-          onAction: hasHost ? null : onOpenSettings,
+          // 有主机但连接报错时给「重试连接」；没主机才引导去设置。
+          actionLabel: hasHost
+              ? (controller.status == ConnectionStatus.error
+                    ? '重试连接'
+                    : null)
+              : '设置 rtl_tcp 地址',
+          onAction: hasHost
+              ? (controller.status == ConnectionStatus.error
+                    ? () => unawaited(
+                        controller.connect(rtlHost.trim(), rtlPort),
+                      )
+                    : null)
+              : onOpenSettings,
         );
       case ConnectionStatus.connecting:
       case ConnectionStatus.reconnecting:
@@ -271,7 +285,7 @@ class _DisplayArea extends StatelessWidget {
               const SizedBox(height: AppTokens.spacingM),
               Text(
                 controller.status == ConnectionStatus.reconnecting
-                    ? '设备断开，等待重插'
+                    ? '连接中断，自动重连中'
                     : '正在连接 rtl_tcp…',
                 style: AppTokens.auxiliary,
               ),
@@ -1321,7 +1335,7 @@ class _ControlPanel extends StatelessWidget {
                 IconButton(
                   tooltip: connected ? '在视窗中心放游标 B' : '需连接后才能放置游标',
                   icon: const Text('B', style: AppTokens.mono),
-                  color: const Color(0xFFE57FD0),
+                  color: AppTokens.traceColor,
                   onPressed: onPlaceCursorB,
                 ),
                 IconButton(

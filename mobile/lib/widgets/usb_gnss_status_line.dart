@@ -4,14 +4,21 @@ import '../app/tokens.dart';
 import '../gnss/usb_gnss_controller.dart';
 
 /// 外接 USB GNSS 的安静状态行；只显示链路/定位状态，不显示坐标。
-class UsbGnssStatusLine extends StatelessWidget {
+class UsbGnssStatusLine extends StatefulWidget {
   const UsbGnssStatusLine({required this.controller, super.key});
 
   final UsbGnssController? controller;
 
   @override
+  State<UsbGnssStatusLine> createState() => _UsbGnssStatusLineState();
+}
+
+class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
-    final source = controller;
+    final source = widget.controller;
     if (source == null) return const SizedBox.shrink();
     return AnimatedBuilder(
       animation: source,
@@ -82,25 +89,50 @@ class UsbGnssStatusLine extends StatelessWidget {
           if (source.error != null && source.error!.isNotEmpty) source.error!,
           if (source.session?.limitation != null) source.session!.limitation!,
         ].join('\n');
+        // 错误详情不能只藏在 Tooltip 里（手机长按难发现）：点一下展开/收起。
+        final hasDetails = details.isNotEmpty;
         return Tooltip(
-          message: details.isEmpty ? text : '$text\n$details',
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(icon, size: AppTokens.annotationFontSize, color: color),
-              const SizedBox(width: AppTokens.spacingS),
-              Flexible(
-                child: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTokens.auxiliary.copyWith(
-                    fontSize: AppTokens.annotationFontSize,
-                    color: color,
-                  ),
+          message: hasDetails ? '$text\n$details' : text,
+          child: InkWell(
+            onTap: hasDetails
+                ? () => setState(() => _expanded = !_expanded)
+                : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      icon,
+                      size: AppTokens.annotationFontSize,
+                      color: color,
+                    ),
+                    const SizedBox(width: AppTokens.spacingS),
+                    Flexible(
+                      child: Text(
+                        text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.auxiliary.copyWith(
+                          fontSize: AppTokens.annotationFontSize,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                if (_expanded && hasDetails)
+                  Text(
+                    details,
+                    style: AppTokens.auxiliary.copyWith(
+                      fontSize: AppTokens.annotationFontSize,
+                      color: AppTokens.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
       },

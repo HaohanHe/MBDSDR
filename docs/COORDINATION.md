@@ -3660,6 +3660,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/prototype-gap.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
 | `docs/reference-mechanisms.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
 | `docs/sky_ar_pointing_plan.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `mobile/lib/widgets/compass_dial.dart` | 冲刺线/6fc90c2d（参赛冲刺 M2：方位中文/死控件/USB 展开/连接错误重试） | 2026-12-16 18:58 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（参赛冲刺 M2：方位中文/死控件/USB 展开/连接错误重试） | 2026-12-16 18:58 | 本笔 |
+| `mobile/lib/widgets/usb_gnss_status_line.dart` | 冲刺线/6fc90c2d（参赛冲刺 M2：方位中文/死控件/USB 展开/连接错误重试） | 2026-12-16 18:58 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（参赛冲刺 M2：方位中文/死控件/USB 展开/连接错误重试） | 2026-12-16 18:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
