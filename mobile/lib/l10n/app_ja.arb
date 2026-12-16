@@ -666,5 +666,18 @@
   "recordingsSquelchBypass": "スケルチバイパス",
   "recordingsReplayBadge": "再生・非リアルタイム",
   "recordingsIncomplete": "不完全",
-  "recordingsAbortedReason": "中断理由：{reason}"
+  "recordingsAbortedReason": "中断理由：{reason}",
+  "spacetimeTitleSpacetime": "時空状態",
+  "spacetimeTitleReceiving": "受信状態",
+  "spacetimeTitleTimeSource": "時刻ソース",
+  "spacetimeTextSystemClock": "system（端末時計、GNSS 時刻ではありません）",
+  "spacetimeTitleGnss": "GNSS 測位",
+  "spacetimeTextNoFix": "fix なし",
+  "spacetimeTitleTarget": "受信ターゲット",
+  "spacetimeTextNoTarget": "受信ターゲットなし",
+  "spacetimeTitleDoppler": "ドップラー補償",
+  "spacetimeTextNoDoppler": "未補償（ターゲットなし）",
+  "spacetimeDopplerTrackingPrefix": "補償中・累計",
+  "spacetimeDopplerValuePrefix": "補償値",
+  "spacetimeSatellitesPrefix": "衛星"
 }

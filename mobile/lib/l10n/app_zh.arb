@@ -785,5 +785,18 @@
   "recordingsReplayBadge": "回放·非实时",
   "recordingsIncomplete": "不完整",
   "recordingsAbortedReason": "中断原因：{reason}",
-  "@recordingsAbortedReason": {"placeholders": {"reason": {"type": "String"}}}
+  "@recordingsAbortedReason": {"placeholders": {"reason": {"type": "String"}}},
+  "spacetimeTitleSpacetime": "时空状态",
+  "spacetimeTitleReceiving": "接收状态",
+  "spacetimeTitleTimeSource": "时间源",
+  "spacetimeTextSystemClock": "system（本机时钟，非 GNSS 授时）",
+  "spacetimeTitleGnss": "GNSS 定位",
+  "spacetimeTextNoFix": "无 fix",
+  "spacetimeTitleTarget": "接收目标",
+  "spacetimeTextNoTarget": "无接收目标",
+  "spacetimeTitleDoppler": "多普勒补偿",
+  "spacetimeTextNoDoppler": "未补偿（无目标）",
+  "spacetimeDopplerTrackingPrefix": "补偿中·累计",
+  "spacetimeDopplerValuePrefix": "补偿值",
+  "spacetimeSatellitesPrefix": "星"
 }

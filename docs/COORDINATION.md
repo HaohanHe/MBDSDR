@@ -3812,6 +3812,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（recordings_page 全量 l10n 接线） | 2026-12-16 23:04 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（recordings_page 全量 l10n 接线） | 2026-12-16 23:04 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（recordings_page 全量 l10n 接线） | 2026-12-16 23:04 | 本笔 |
+| `mobile/lib/pages/spacetime_status.dart` | 冲刺线/6fc90c2d（spacetime_status 注入式 l10n） | 2026-12-16 23:07 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（spacetime_status 注入式 l10n） | 2026-12-16 23:07 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（spacetime_status 注入式 l10n） | 2026-12-16 23:07 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（spacetime_status 注入式 l10n） | 2026-12-16 23:07 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（spacetime_status 注入式 l10n） | 2026-12-16 23:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

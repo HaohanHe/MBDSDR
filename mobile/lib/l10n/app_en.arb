@@ -666,5 +666,18 @@
   "recordingsSquelchBypass": "Squelch bypassed",
   "recordingsReplayBadge": "Replay · not live",
   "recordingsIncomplete": "Incomplete",
-  "recordingsAbortedReason": "stopped: {reason}"
+  "recordingsAbortedReason": "stopped: {reason}",
+  "spacetimeTitleSpacetime": "Spacetime status",
+  "spacetimeTitleReceiving": "Receive status",
+  "spacetimeTitleTimeSource": "Time source",
+  "spacetimeTextSystemClock": "system (local clock, not GNSS time)",
+  "spacetimeTitleGnss": "GNSS fix",
+  "spacetimeTextNoFix": "No fix",
+  "spacetimeTitleTarget": "Receive target",
+  "spacetimeTextNoTarget": "No receive target",
+  "spacetimeTitleDoppler": "Doppler compensation",
+  "spacetimeTextNoDoppler": "Not compensated (no target)",
+  "spacetimeDopplerTrackingPrefix": "Compensating · total",
+  "spacetimeDopplerValuePrefix": "Offset",
+  "spacetimeSatellitesPrefix": "sats "
 }

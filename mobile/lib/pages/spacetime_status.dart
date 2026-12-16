@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
 import '../gnss/gnss_fix.dart';
+import '../l10n/gen/app_localizations.dart';
 
 /// 四格语义角色（widget 无关；与桌面 SpRole 对齐）。
 enum SpRole { neutral, info, ok, warn, danger }
@@ -24,6 +25,105 @@ class SpCell {
   final String title;
   final String text;
   final SpRole role;
+}
+
+
+/// 时空状态四格文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
+/// widget 侧从 AppLocalizations 注入其他语言；无 l10n 祖先时回落中文。
+class SpacetimeStrings {
+  const SpacetimeStrings({
+    required this.titleSpacetime,
+    required this.titleReceiving,
+    required this.titleTimeSource,
+    required this.textSystemClock,
+    required this.titleGnss,
+    required this.textNoFix,
+    required this.titleTarget,
+    required this.textNoTarget,
+    required this.titleDoppler,
+    required this.textNoDoppler,
+    required this.dopplerTrackingPrefix,
+    required this.dopplerValuePrefix,
+    required this.satellitesPrefix,
+  });
+
+  final String titleSpacetime;
+  final String titleReceiving;
+  final String titleTimeSource;
+  final String textSystemClock;
+  final String titleGnss;
+  final String textNoFix;
+  final String titleTarget;
+  final String textNoTarget;
+  final String titleDoppler;
+  final String textNoDoppler;
+  final String dopplerTrackingPrefix;
+  final String dopplerValuePrefix;
+  final String satellitesPrefix;
+
+  static const SpacetimeStrings zh = SpacetimeStrings(
+    titleSpacetime: '时空状态',
+    titleReceiving: '接收状态',
+    titleTimeSource: '时间源',
+    textSystemClock: 'system（本机时钟，非 GNSS 授时）',
+    titleGnss: 'GNSS 定位',
+    textNoFix: '无 fix',
+    titleTarget: '接收目标',
+    textNoTarget: '无接收目标',
+    titleDoppler: '多普勒补偿',
+    textNoDoppler: '未补偿（无目标）',
+    dopplerTrackingPrefix: '补偿中·累计',
+    dopplerValuePrefix: '补偿值',
+    satellitesPrefix: '星',
+  );
+
+  factory SpacetimeStrings.of(AppLocalizations l10n) => SpacetimeStrings(
+        titleSpacetime: l10n.spacetimeTitleSpacetime,
+        titleReceiving: l10n.spacetimeTitleReceiving,
+        titleTimeSource: l10n.spacetimeTitleTimeSource,
+        textSystemClock: l10n.spacetimeTextSystemClock,
+        titleGnss: l10n.spacetimeTitleGnss,
+        textNoFix: l10n.spacetimeTextNoFix,
+        titleTarget: l10n.spacetimeTitleTarget,
+        textNoTarget: l10n.spacetimeTextNoTarget,
+        titleDoppler: l10n.spacetimeTitleDoppler,
+        textNoDoppler: l10n.spacetimeTextNoDoppler,
+        dopplerTrackingPrefix: l10n.spacetimeDopplerTrackingPrefix,
+        dopplerValuePrefix: l10n.spacetimeDopplerValuePrefix,
+        satellitesPrefix: l10n.spacetimeSatellitesPrefix,
+      );
+
+  SpacetimeStrings copyWith({
+    String? titleSpacetime,
+    String? titleReceiving,
+    String? titleTimeSource,
+    String? textSystemClock,
+    String? titleGnss,
+    String? textNoFix,
+    String? titleTarget,
+    String? textNoTarget,
+    String? titleDoppler,
+    String? textNoDoppler,
+    String? dopplerTrackingPrefix,
+    String? dopplerValuePrefix,
+    String? satellitesPrefix,
+  }) =>
+      SpacetimeStrings(
+        titleSpacetime: titleSpacetime ?? this.titleSpacetime,
+        titleReceiving: titleReceiving ?? this.titleReceiving,
+        titleTimeSource: titleTimeSource ?? this.titleTimeSource,
+        textSystemClock: textSystemClock ?? this.textSystemClock,
+        titleGnss: titleGnss ?? this.titleGnss,
+        textNoFix: textNoFix ?? this.textNoFix,
+        titleTarget: titleTarget ?? this.titleTarget,
+        textNoTarget: textNoTarget ?? this.textNoTarget,
+        titleDoppler: titleDoppler ?? this.titleDoppler,
+        textNoDoppler: textNoDoppler ?? this.textNoDoppler,
+        dopplerTrackingPrefix:
+            dopplerTrackingPrefix ?? this.dopplerTrackingPrefix,
+        dopplerValuePrefix: dopplerValuePrefix ?? this.dopplerValuePrefix,
+        satellitesPrefix: satellitesPrefix ?? this.satellitesPrefix,
+      );
 }
 
 /// 时空状态四格的不可变视图模型（纯 Dart，可单测）。
@@ -56,16 +156,18 @@ class SpacetimeStatus {
     double? dopplerHz,
     bool dopplerActive = false,
     double? dopplerAppliedHz,
+    SpacetimeStrings? strings,
   }) {
+    final SpacetimeStrings s = strings ?? SpacetimeStrings.zh;
     // 时间源：真实 NMEA 语句且带 UTC -> gnss；否则 system（本机时钟，诚实告诫）。
     final hasUtc = fix.source == 'real' &&
         fix.utcTime != null &&
         fix.utcTime!.isNotEmpty;
     final SpCell ts = hasUtc
-        ? SpCell(title: '时间源', text: 'GNSS ${fix.utcTime}', role: SpRole.ok)
-        : const SpCell(
-            title: '时间源',
-            text: 'system（本机时钟，非 GNSS 授时）',
+        ? SpCell(title: s.titleTimeSource, text: 'GNSS ${fix.utcTime}', role: SpRole.ok)
+        : SpCell(
+            title: s.titleTimeSource,
+            text: s.textSystemClock,
             role: SpRole.warn);
 
     // GNSS 定位：无 fix -> 诚实空态（绝不画假坐标）。
@@ -74,12 +176,12 @@ class SpacetimeStatus {
     final String gnssDetail = fix.hasFix
         ? '${fix.latitude!.toStringAsFixed(5)},'
             '${fix.longitude!.toStringAsFixed(5)}'
-            '${fix.satellites != null ? ' · 星${fix.satellites}' : ''}'
+            '${fix.satellites != null ? ' · ${s.satellitesPrefix}${fix.satellites}' : ''}'
             '${fix.hdop != null ? ' · HDOP ${fix.hdop!.toStringAsFixed(1)}' : ''}'
         : '';
     final SpCell g = fix.hasFix
-        ? SpCell(title: 'GNSS 定位', text: gnssDetail, role: SpRole.ok)
-        : const SpCell(title: 'GNSS 定位', text: '无 fix', role: SpRole.neutral);
+        ? SpCell(title: s.titleGnss, text: gnssDetail, role: SpRole.ok)
+        : SpCell(title: s.titleGnss, text: s.textNoFix, role: SpRole.neutral);
 
     // 接收目标：优先真实选中目标；否则连接中的当前频率；否则诚实空态。
     final hasTarget = targetName != null && targetName.isNotEmpty;
@@ -88,15 +190,15 @@ class SpacetimeStatus {
       final f = (freqHz != null && freqHz > 0)
           ? ' · ${(freqHz / 1e6).toStringAsFixed(4)} MHz'
           : '';
-      t = SpCell(title: '接收目标', text: '$targetName$f', role: SpRole.info);
+      t = SpCell(title: s.titleTarget, text: '$targetName$f', role: SpRole.info);
     } else if (radioConnected && freqHz != null && freqHz > 0) {
       t = SpCell(
-        title: '接收目标',
+        title: s.titleTarget,
         text: '${(freqHz / 1e6).toStringAsFixed(4)} MHz',
         role: SpRole.info,
       );
     } else {
-      t = const SpCell(title: '接收目标', text: '无接收目标', role: SpRole.neutral);
+      t = SpCell(title: s.titleTarget, text: s.textNoTarget, role: SpRole.neutral);
     }
 
     // 多普勒补偿：三态优先级——
@@ -106,20 +208,20 @@ class SpacetimeStatus {
     final SpCell d;
     if (dopplerActive && dopplerAppliedHz != null && hasTarget) {
       d = SpCell(
-        title: '多普勒补偿',
-        text: '补偿中·累计 ${dopplerAppliedHz.toStringAsFixed(0)} Hz',
+        title: s.titleDoppler,
+        text: '${s.dopplerTrackingPrefix} ${dopplerAppliedHz.toStringAsFixed(0)} Hz',
         role: SpRole.ok,
       );
     } else if (dopplerHz != null && hasTarget) {
       d = SpCell(
-        title: '多普勒补偿',
-        text: '补偿值 ${dopplerHz.toStringAsFixed(1)} Hz',
+        title: s.titleDoppler,
+        text: '${s.dopplerValuePrefix} ${dopplerHz.toStringAsFixed(1)} Hz',
         role: SpRole.ok,
       );
     } else {
-      d = const SpCell(
-        title: '多普勒补偿',
-        text: '未补偿（无目标）',
+      d = SpCell(
+        title: s.titleDoppler,
+        text: s.textNoDoppler,
         role: SpRole.neutral,
       );
     }
@@ -200,6 +302,9 @@ class SpacetimeStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpacetimeStrings spStrings =
+        l10n == null ? SpacetimeStrings.zh : SpacetimeStrings.of(l10n);
     final s = SpacetimeStatus.fromServices(
       fix: fix,
       radioConnected: radioConnected,
@@ -208,6 +313,7 @@ class SpacetimeStatusCard extends StatelessWidget {
       dopplerHz: dopplerHz,
       dopplerActive: dopplerActive,
       dopplerAppliedHz: dopplerAppliedHz,
+      strings: spStrings,
     );
     // 2x2 用自然高度的 Row 排布（不锁 childAspectRatio），紧凑空间里不溢出。
     Widget row(SpCell a, SpCell b) => Row(
@@ -225,7 +331,7 @@ class SpacetimeStatusCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            showMechanism ? '时空状态' : '接收状态',
+            showMechanism ? spStrings.titleSpacetime : spStrings.titleReceiving,
             style: AppTokens.sectionTitle,
           ),
           const SizedBox(height: AppTokens.spacingS),
