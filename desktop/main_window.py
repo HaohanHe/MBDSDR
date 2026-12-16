@@ -5730,7 +5730,7 @@ class MainWindow(QMainWindow):
             try:
                 if not player.start():
                     self.statusBar().showMessage(
-                        "无音频输出设备（收听已关闭，频谱/录制不受影响）",
+                        "无音频输出设备：收听已关闭，频谱与录制不受影响。下一步：检查系统默认输出设备或声卡驱动后重启。",
                         MSG_IMPORTANT)
                     self._listen_state = "idle"
                     self._listening = False
@@ -11362,7 +11362,7 @@ class MainWindow(QMainWindow):
                 if not self._audio_player.start():
                     self._listening = False
                     self.statusBar().showMessage(
-                        "无音频输出设备（收听已关闭，频谱/录制不受影响）",
+                        "无音频输出设备：收听已关闭，频谱与录制不受影响。下一步：检查系统默认输出设备或声卡驱动后重启。",
                         MSG_IMPORTANT)
             except Exception:
                 pass

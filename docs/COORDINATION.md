@@ -3934,6 +3934,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（USB GNSS 权限被拒文案对齐回前台重试行为 + 测试） | 2026-12-17 01:11 | 本笔 |
 | `mobile/lib/widgets/usb_gnss_status_line.dart` | 冲刺线/6fc90c2d（USB GNSS 权限被拒文案对齐回前台重试行为 + 测试） | 2026-12-17 01:11 | 本笔 |
 | `mobile/test/usb_gnss_status_line_test.dart` | 冲刺线/6fc90c2d（USB GNSS 权限被拒文案对齐回前台重试行为 + 测试） | 2026-12-17 01:11 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（UX-13 无音频输出设备提示补下一步（等行数）） | 2026-12-17 01:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
