@@ -251,6 +251,43 @@ def test_gnss_poll_restarts_previously_started_monitor(window, monkeypatch):
     assert calls == [True]
 
 
+def test_replug_retries_unknown_disconnect_before_auto_connect(window, monkeypatch):
+    """拔线时关闭抛异常留下「关闭未知」：设备重插先重试关闭，成功后再自动连接。"""
+    monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+    w = window
+
+    class _FlakyBackend(_FakeBackend):
+        def __init__(self):
+            super().__init__()
+            self.fail_disconnect = True
+            self.disconnects = 0
+
+        def disconnect(self):
+            self.disconnects += 1
+            if self.fail_disconnect:
+                raise OSError("device gone")
+            return super().disconnect()
+
+    backend = _FlakyBackend()
+    monkeypatch.setattr(w, "_sdr_auto_reconnect_enabled", True)
+    monkeypatch.setattr(w, "_sdr_auto_reconnect_wanted", True)
+    monkeypatch.setattr(w, "_sdr_auto_reconnect_disabled", False)
+    monkeypatch.setattr(w, "_active_sdr_backend", backend)
+    w._disconnect_sdr_backend(backend, why="测试拔线")
+    assert id(backend) in w._sdr_disconnect_unknown
+    monkeypatch.setattr(w, "_active_sdr_backend", None)
+    backend.fail_disconnect = False
+
+    calls = []
+    monkeypatch.setattr(w, "_auto_enumerate_and_connect_async",
+                        lambda: calls.append("connect"))
+    w._on_device_plugged("RTL-SDR")
+
+    assert id(backend) not in w._sdr_disconnect_unknown, "重插后必须重试关闭旧后端"
+    assert backend.disconnects == 2
+    assert calls == ["connect"], "旧后端确认关闭后应继续自动连接"
+
+
 def test_gnss_setting_change_applies_immediately(window, monkeypatch):
     """改 GNSS 端口/波特率：停退避计时器、作废旧代次、断开旧会话并立即按新值重连。"""
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)

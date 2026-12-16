@@ -13932,7 +13932,7 @@ class MainWindow(QMainWindow):
             dp = getattr(self, "device_panel", None)
             if dp is not None and hasattr(dp, "refresh_devices"):
                 (getattr(dp, "refresh_devices_async", None) or dp.refresh_devices)()
-            self.statusBar().showMessage(f"检测到新设备: {label}", MSG_NORMAL)
+            self._sdr_disconnect_unknown and self._retry_sdr_disconnects(); self.statusBar().showMessage(f"检测到新设备: {label}", MSG_NORMAL)
             if (not self._sdr_auto_reconnect_enabled
                     or self._sdr_auto_reconnect_disabled
                     or self._active_sdr_backend is not None
