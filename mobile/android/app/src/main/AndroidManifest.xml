@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 外部 USB GNSS（USB-TTL 串口）。required=false：无 USB host 的设备仍可装。 -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- 网络：rtl_tcp 接收机、CelesTrak TLE、桌面 ControlHub/多设备网关、AI API。
+         debug/profile 清单只在开发构建里带 INTERNET；release 必须在主清单声明，否则
+         正式包连不上任何网络端点（2026-12-17 真机 release 实测：连接 rtl_tcp 直接中断）。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- 内置定位（geolocator）：过境预测测站坐标需要高精度定位；
          geolocator_android 合并清单只带 FOREGROUND_SERVICE_LOCATION，需显式声明本权限。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
