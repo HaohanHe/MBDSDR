@@ -3717,6 +3717,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 冲刺线/6fc90c2d（U5 文档收口（README 本地直插 U0–U4 章节 + limitations 附 Z L68–L73）） | 2026-12-16 21:41 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（U5 文档收口（README 本地直插 U0–U4 章节 + limitations 附 Z L68–L73）） | 2026-12-16 21:41 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U5 文档收口（README 本地直插 U0–U4 章节 + limitations 附 Z L68–L73）） | 2026-12-16 21:41 | 本笔 |
+| `docs/ux-copy-guide.md` | 冲刺线/6fc90c2d（X0 三端 UX 口径文档（新文件）） | 2026-12-16 22:11 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
