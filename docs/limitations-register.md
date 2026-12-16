@@ -1123,3 +1123,14 @@ python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_inde
 **补记（2026-12-16 晚·三）**：附 AA 的 L74 所列四页（spectrum / recordings / activity_log / spacetime_status）硬编码中文已全部迁入 arb 文案束（见 `docs/ux-sprint-20261216.md` X9 深化一至四节；spectrum 因 6 个 widget 测试无本地化 delegate，保留 Dart 内 zh 兜底常量，en/ja 走 arb）；L75 的 sky_page / tools_catalog 全量 l10n 与散点样式欠账不变。运行验证仍 `not_verified`。
 
 **补记（2026-12-16 晚·四）**：附 AA 的 L75 所列 sky_page / tools_catalog_page 硬编码中文已迁入 arb 文案束（`SkyStrings` / `ToolsCatalogStrings`，见 `docs/ux-sprint-20261216.md` X9 深化五；与 spectrum 同理保留 Dart zh 兜底常量以免破无 delegate 的 widget 测试）；L75 的散点 TextStyle 其余项与所有运行验证仍待另一台电脑。
+
+
+## 附 AB：常驻在线审计修复与参考项目对照文案批（2026-12-17）
+
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 / 解除条件 |
+| --- | --- | --- | --- | --- |
+| L80 | **三端常驻在线审计仍有未改项**：spatial 切工作台 Tab 会销毁 SDR 会话、SDR 中途断线不自动重连、退后台即停 SDR、热插拔监听只挂在「系统」页本地设备卡、快速断开→连接 GNSS 的 USB 抢占风险；mobile 无前台服务保活（仅加回前台立即重试与权限被拒回前台重试）；desktop 未知关闭态只在设备重插时重试，无定时重试 | `docs/always-on-20261216.md` 末节；两路只读审计结论（代码引用见该文） | 已修部分仅为静态核对与纯逻辑假对象实跑；未改项等真机/Compose/Qt 行为验证 | 另一台电脑跑 RUNSHEET §九与 spatial 单测/模拟器；按实测再决定是否上 hoist 会话/前台服务 |
+| L81 | **参考项目对照文案批运行验证未跑**：三端文案修订、arb 530 键三语、USB GNSS/任务步骤/远程解码/极坐标方位等接入 l10n、定位永久拒绝按钮改「去系统设置」 | `docs/ux-reference-study-20261217.md`；仓库外 `FINAL-STATUS-20261216.md` | `flutter gen-l10n` / analyze / test、Gradle 单测、pytest 全部 `not_verified`；测试断言已按新文案同步（见 HANDOFF 补充） | 另一台电脑先 `flutter gen-l10n` 再 analyze/test（基线只增）；desktop/spatial 按 HANDOFF §三 |
+| L82 | **mobile 剩余硬编码面（如实记录）**：`task_template.dart` 模板标题/草稿文本、`help_page.dart`（中文优先豁免）、`camera_capture.dart` 等内部错误文本，以及他线在途文件 `pointing_page.dart`、`device_info_card.dart` 未纳入 | `docs/ux-reference-study-20261217.md` 五节 | 未迁 arb；读数来源后缀已清 | 他线文件收口后再评估；help_page 需全量译文后才可解除豁免 |
+| L83 | **Part B 预研全部为合成自检**：PoseTracker v2（准静态）、运动滞后表、双码/共面三码/非共面三码与几何误差敏感度、合成端到端检测→解位姿，均为本机合成数据 | `output/partB_markers/README.md`、`pose_proto_result.txt`、`multi_marker_result.txt`、`e2e_proto_result.txt` | B8-1 真手机夜拍与 B8-4 真机夜测 `not_verified`；合成端到端显示检测角点 ~0.5–0.8 px 系统偏移与高噪声偶发镜像翻转 | 按 README「使用步骤」打印 150 mm 码拍真照片回填；真机用 `rectifiedVSTAccess` 内参重跑 |
+| L84 | **参考项目使用边界**：对照的得到大脑/眼镜手机投屏为反编译包（只读字符串/资源），Look4Sat/Notally/gqrx/gpredict/SDR++/Stellarium zh_CN/SatDump 仅观察文案与交互规律 | `docs/ux-reference-study-20261217.md` 一、四节 | 未复制受许可限制代码；反编译仅读取打包后的字符串与资源 | 后续继续遵守同一口径 |
