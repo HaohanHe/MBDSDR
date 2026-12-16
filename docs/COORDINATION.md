@@ -3989,6 +3989,19 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（回放/不完整徽标 Flexible 省略） | 2026-12-17 03:50 | 本笔 |
 | `mobile/lib/widgets/remote_decoder_panel.dart` | 冲刺线/6fc90c2d（来源标注 Flexible 省略） | 2026-12-17 03:50 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:50 | 本笔 |
+| `mobile/pubspec.yaml` | 冲刺线/6fc90c2d（声明 assets/tle/ 资产目录） | 2026-12-17 03:58 | 本笔 |
+| `mobile/assets/tle/stations.tle` | 冲刺线/6fc90c2d（随包离线 CelesTrak TLE 快照（2026-12-17 抓取）） | 2026-12-17 03:58 | 本笔 |
+| `mobile/assets/tle/amateur.tle` | 冲刺线/6fc90c2d（随包离线 CelesTrak TLE 快照（2026-12-17 抓取）） | 2026-12-17 03:58 | 本笔 |
+| `mobile/assets/tle/weather.tle` | 冲刺线/6fc90c2d（随包离线 CelesTrak TLE 快照（2026-12-17 抓取）） | 2026-12-17 03:58 | 本笔 |
+| `mobile/assets/tle/gnss.tle` | 冲刺线/6fc90c2d（随包离线 CelesTrak TLE 快照（2026-12-17 抓取）） | 2026-12-17 03:58 | 本笔 |
+| `mobile/assets/tle/provenance.json` | 冲刺线/6fc90c2d（离线 TLE 快照元数据（时间/SHA-256/边界）） | 2026-12-17 03:58 | 本笔 |
+| `mobile/lib/services/tle_client.dart` | 冲刺线/6fc90c2d（TleClient 支持离线快照兜底） | 2026-12-17 03:58 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空页接入离线 TLE 兜底与离线提示） | 2026-12-17 03:58 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 skyOfflineTleNotice 三语键） | 2026-12-17 03:58 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 skyOfflineTleNotice 三语键） | 2026-12-17 03:58 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyOfflineTleNotice 三语键） | 2026-12-17 03:58 | 本笔 |
+| `mobile/test/tle_offline_fallback_test.dart` | 冲刺线/6fc90c2d（新增离线 TLE 兜底契约测试） | 2026-12-17 03:58 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

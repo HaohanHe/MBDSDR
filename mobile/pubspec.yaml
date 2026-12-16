@@ -35,6 +35,7 @@ flutter:
   # 由 scripts/build_mobile_sky_assets.py 生成；不入资产声明就等于设备上读不到。
   assets:
     - assets/sky/
+    - assets/tle/
   # 官方 gen-l10n：pub get / run / test 时按 l10n.yaml 生成 AppLocalizations
   # 到 lib/l10n/gen/（生成进源码目录，非 synthetic package）。
   generate: true

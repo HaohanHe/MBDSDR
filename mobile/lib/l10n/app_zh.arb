@@ -1015,5 +1015,7 @@
   "skyGroupStations": "空间站",
   "skyGroupAmateur": "业余卫星",
   "skyGroupWeather": "气象卫星",
-  "skyGroupGnss": "导航星座"
+  "skyGroupGnss": "导航星座",
+  "skyOfflineTleNotice": "联网拉取失败，正在使用随包离线星历（{date} 抓取，非实时，过境时刻可能有偏差）",
+  "@skyOfflineTleNotice": {"placeholders": {"date": {"type": "String"}}}
 }

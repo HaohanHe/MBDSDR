@@ -1,0 +1,38 @@
+{
+  "groups": {
+    "stations": {
+      "file": "stations.tle",
+      "bytes": 1848,
+      "sha256": "236b0869920166f2763ed42f9e8fe859460894d3142d1a10e2554e060454e31d",
+      "satellites": 11,
+      "lines": 33
+    },
+    "amateur": {
+      "file": "amateur.tle",
+      "bytes": 15792,
+      "sha256": "c8cfddc9ae67c8e1eee503e8ee339c5a22f81c257a4533831d03b0be36e31584",
+      "satellites": 94,
+      "lines": 282
+    },
+    "weather": {
+      "file": "weather.tle",
+      "bytes": 12432,
+      "sha256": "fa30557ef7d17dee9394edcd458a85f1a5be24afd590dc67d0709bdbbf8e2c72",
+      "satellites": 74,
+      "lines": 222
+    },
+    "gnss": {
+      "file": "gnss.tle",
+      "bytes": 25368,
+      "sha256": "846f00ff9fe2601178c9345c656697ce1ca6cc930907641c1e2b48f4ab3c4bd2",
+      "satellites": 151,
+      "lines": 453
+    }
+  },
+  "schema": "mbdsdr.mobile-offline-tle/1",
+  "fetched_at_utc": "2026-12-16T19:54:30Z",
+  "source": "CelesTrak GP (https://celestrak.org/NORAD/elements/gp.php?GROUP=<group>&FORMAT=tle)",
+  "fetch_route": "operator PC via local proxy (phone direct network received HTTP 403 on 2026-12-17)",
+  "usage": "Offline fallback snapshot for the mobile Sky page when Celestrak cannot be reached; clearly labelled as offline/stale. Orbital elements decay quickly; refresh online before demo/launch. Not for conjunction screening or navigation.",
+  "license_status": "CelesTrak GP data is published for public use; retain source attribution. Snapshot redistributed as-is for offline demo fallback."
+}

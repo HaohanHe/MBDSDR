@@ -866,5 +866,6 @@
   "skyGroupStations": "Stations",
   "skyGroupAmateur": "Amateur",
   "skyGroupWeather": "Weather",
-  "skyGroupGnss": "GNSS"
+  "skyGroupGnss": "GNSS",
+  "skyOfflineTleNotice": "Online fetch failed — using the bundled offline TLE snapshot (fetched {date}; not live, pass times may drift)."
 }

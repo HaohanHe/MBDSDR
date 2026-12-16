@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:mbdsdr_mobile/app/readout_source.dart';
 import 'package:mbdsdr_mobile/app/station_controller.dart';
@@ -30,6 +32,31 @@ import 'package:mbdsdr_mobile/services/satellite_capture.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
 import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
+
+/// 读取随包离线 TLE 快照（assets/tle/provenance.json + 四组 .tle）。
+/// 只写在联网拉取失败后的兜底路径；抓取时间取自 provenance，UI 必须标注离线。
+Future<TleOfflineSnapshot?> _loadBundledTleSnapshot() async {
+  try {
+    final Map<String, dynamic> prov =
+        jsonDecode(await rootBundle.loadString('assets/tle/provenance.json'))
+            as Map<String, dynamic>;
+    final DateTime? asOf =
+        DateTime.tryParse('${prov['fetched_at_utc']}')?.toUtc();
+    if (asOf == null) return null;
+    final Map<TleGroup, String> texts = <TleGroup, String>{};
+    for (final TleGroup g in TleGroup.values) {
+      try {
+        texts[g] = await rootBundle.loadString('assets/tle/${g.query}.tle');
+      } catch (_) {
+        // 单组缺失不阻断其他组兜底。
+      }
+    }
+    if (texts.isEmpty) return null;
+    return TleOfflineSnapshot(asOfUtc: asOf, texts: texts);
+  } catch (_) {
+    return null;
+  }
+}
 
 /// 天空页文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
 /// widget 侧从 AppLocalizations 注入其他语言；无 l10n 祖先时回落中文。
@@ -232,6 +259,10 @@ class SkyStrings {
       _l10n?.skyPassesEmptyHint ??
       '可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。';
 
+  String offlineTleNotice(String date) =>
+      _l10n?.skyOfflineTleNotice(date) ??
+      '联网拉取失败，正在使用随包离线星历（$date 抓取，非实时，过境时刻可能有偏差）';
+
   String tleFreshText(int days) =>
       _l10n?.skyTleFresh(days) ?? '轨道数据 $days 天前更新';
 
@@ -305,6 +336,8 @@ class SkyController extends ChangeNotifier {
   bool _refreshing = false;
   String? _error;
   DateTime? _lastUpdated;
+  bool _usingOfflineTle = false;
+  DateTime? _offlineTleAsOf;
   DateTime? _geometryTime;
 
   // ---- 时间预览滑条（具名常量）----
@@ -364,6 +397,12 @@ class SkyController extends ChangeNotifier {
   bool get refreshing => _refreshing;
   String? get error => _error;
   DateTime? get lastUpdated => _lastUpdated;
+
+  /// 当前轨道数据是否来自随包离线快照兜底（联网拉取失败）。
+  bool get usingOfflineTle => _usingOfflineTle;
+
+  /// 离线快照抓取时间（UTC）；仅 [usingOfflineTle] 为 true 时有值。
+  DateTime? get offlineTleAsOf => _offlineTleAsOf;
 
   /// TLE 新鲜度标注（基于真实 epoch）；无 TLE 为 null（诚实空态）。
   String? get freshnessLabel => tleFreshnessLabel(
@@ -624,10 +663,16 @@ class SkyController extends ChangeNotifier {
       final fetched = await _tle.fetch(_group);
       _tles = fetched;
       _lastUpdated = _tle.lastUpdated(_group);
+      _usingOfflineTle = _tle.usedOffline(_group);
+      _offlineTleAsOf = _usingOfflineTle ? _lastUpdated : null;
       _recomputeGeometry();
       // 尽力单独拉取 GNSS 导航星历：失败不影响主列表（保持空态）。
       try {
         _navTles = await _tle.fetch(TleGroup.gnss);
+        if (_tle.usedOffline(TleGroup.gnss) && !_usingOfflineTle) {
+          _usingOfflineTle = true;
+          _offlineTleAsOf = _tle.lastUpdated(TleGroup.gnss);
+        }
       } catch (_) {
         // 导航星历拉取失败：保持 _navTles 为空，UI 显示诚实空态。
         _navTles = const [];
@@ -810,7 +855,8 @@ class _SkyPageState extends State<SkyPage> {
     _c =
         widget._controller ??
         SkyController(
-          tleClient: widget._tleClient ?? TleClient(),
+          tleClient: widget._tleClient ??
+              TleClient(offlineLoader: _loadBundledTleSnapshot),
           locationService:
               widget._locationService ?? GeolocatorLocationService(),
           orientationService:
@@ -978,6 +1024,8 @@ class _SkyPageState extends State<SkyPage> {
   }
 
   Widget _buildMain() {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final radar = SkyRadar(
@@ -1012,6 +1060,39 @@ class _SkyPageState extends State<SkyPage> {
             freshnessLabel: _c.freshnessLabel,
             stale: _c.tleStale,
           ),
+          if (_c.usingOfflineTle)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.spacingM,
+                0,
+                AppTokens.spacingM,
+                AppTokens.spacingS,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Icon(
+                    Icons.cloud_off_outlined,
+                    size: AppTokens.iconSizeInline,
+                    color: AppTokens.warning,
+                  ),
+                  const SizedBox(width: AppTokens.spacingS),
+                  Expanded(
+                    child: Text(
+                      t.offlineTleNotice(
+                        _c.offlineTleAsOf!
+                            .toLocal()
+                            .toIso8601String()
+                            .substring(0, 10),
+                      ),
+                      style: AppTokens.auxiliary.copyWith(
+                        color: AppTokens.warning,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (_c.error != null)
             _ErrorBanner(error: _c.error!, onRetry: _c.refresh),
           // 顶部刷新指示：2px 发丝进度条，不抢视觉。

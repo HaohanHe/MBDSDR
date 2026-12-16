@@ -36,12 +36,23 @@ class TleFetchException implements Exception {
       cause == null ? 'TleFetchException: $message' : 'TleFetchException: $message ($cause)';
 }
 
+/// 随包离线 TLE 快照（assets/tle）；联网失败时兜底，UI 必须注明离线与抓取时间。
+class TleOfflineSnapshot {
+  const TleOfflineSnapshot({required this.asOfUtc, required this.texts});
+
+  final DateTime asOfUtc;
+  final Map<TleGroup, String> texts;
+}
+
 /// 从 Celestrak 拉取 TLE 并做内存缓存。
 ///
 /// 仅使用 dart:io [HttpClient]，15s 超时；不内置任何密钥/坐标。
 class TleClient {
-  TleClient({HttpClient? httpClient, this.userAgent = 'mbdsdr-sky/1.0'})
-      : _http = httpClient ?? HttpClient();
+  TleClient({
+    HttpClient? httpClient,
+    this.userAgent = 'mbdsdr-sky/1.0',
+    this.offlineLoader,
+  }) : _http = httpClient ?? HttpClient();
 
   static const String _baseUrl =
       'https://celestrak.org/NORAD/elements/gp.php';
@@ -49,6 +60,15 @@ class TleClient {
 
   final HttpClient _http;
   final String userAgent;
+
+  /// 离线兜底加载器（页面层从 assets/tle 读取）；null = 不启用离线兜底。
+  final Future<TleOfflineSnapshot?> Function()? offlineLoader;
+
+  final Set<TleGroup> _offline = <TleGroup>{};
+  TleOfflineSnapshot? _offlineSnapshotLoaded;
+
+  /// 该分组最近一次是否由离线快照兜底（联网失败）。
+  bool usedOffline(TleGroup group) => _offline.contains(group);
 
   /// 上次成功拉取的分组 -> TLE 列表。
   final Map<TleGroup, List<Tle>> _cache = <TleGroup, List<Tle>>{};
@@ -62,8 +82,24 @@ class TleClient {
   /// 某分组上次成功拉取时间。
   DateTime? lastUpdated(TleGroup group) => _lastUpdated[group];
 
-  /// 拉取某分组 TLE。成功后写入缓存并返回。失败抛 [TleFetchException]。
+  /// 拉取某分组 TLE。成功写入缓存并返回；联网失败且启用了离线兜底时返回
+  /// 随包快照（[usedOffline] 为 true，lastUpdated 记快照抓取时间）；
+  /// 无兜底可用时抛 [TleFetchException]。
   Future<List<Tle>> fetch(TleGroup group) async {
+    try {
+      final List<Tle> result = await _fetchOnline(group);
+      _offline.remove(group);
+      return result;
+    } on TleFetchException {
+      final List<Tle>? fallback = await _loadOffline(group);
+      if (fallback == null) rethrow;
+      _offline.add(group);
+      _cache[group] = fallback;
+      return fallback;
+    }
+  }
+
+  Future<List<Tle>> _fetchOnline(TleGroup group) async {
     final uri = Uri.parse('$_baseUrl?GROUP=${group.query}&FORMAT=tle');
     try {
       final req = await _http.getUrl(uri).timeout(timeout);
@@ -95,6 +131,26 @@ class TleClient {
     } catch (e) {
       throw TleFetchException('获取卫星轨道数据失败，请检查网络后重试', e);
     }
+  }
+
+  Future<List<Tle>?> _loadOffline(TleGroup group) async {
+    final loader = offlineLoader;
+    if (loader == null) return null;
+    TleOfflineSnapshot? snapshot = _offlineSnapshotLoaded;
+    if (snapshot == null) {
+      try {
+        snapshot = await loader();
+      } catch (_) {
+        snapshot = null;
+      }
+      _offlineSnapshotLoaded = snapshot;
+    }
+    final String? text = snapshot?.texts[group];
+    if (text == null || text.trim().isEmpty) return null;
+    final List<Tle> parsed = Tle.parseBatch(text);
+    if (parsed.isEmpty) return null;
+    _lastUpdated[group] = snapshot!.asOfUtc;
+    return parsed;
   }
 
   /// 释放底层 client。
