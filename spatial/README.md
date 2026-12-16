@@ -25,7 +25,7 @@ HUD 另有「今夜导览」：按月亮 → 五大行星（固定亮序）→ �
 | 项 | 版本 |
 | --- | --- |
 | Spatial BOM | 6.2.8 |
-| AGP / Kotlin | 8.8.2 / 2.2.10 |
+| AGP / Kotlin | 8.8.2 / 2.0.0 |
 | compileSdk / minSdk / targetSdk | 35 / 34 / 35 |
 | abiFilters | arm64-v8a |
 | Gradle | 8.10.2 |
@@ -51,7 +51,7 @@ release 出包（2026-12-10 首次跑通）：
 .\gradlew.bat :app:assembleRelease
 ```
 
-产物 `app/build/outputs/apk/release/app-release.apk`（22.7 MB，R8 + lintVital 通过）。
+产物 `app/build/outputs/apk/release/app-release.apk`（22.8 MB，R8 + lintVital 通过）。
 没有正式签名材料时 release 回退 **debug 签名**（与 mobile 端一致），
 侧载/比赛演示可直接 `adb install`，正式分发需另配正式 keystore。
 首次 `--offline` 构建会因 `lint-gradle` 未缓存失败，联网跑通一次后即可离线复现。

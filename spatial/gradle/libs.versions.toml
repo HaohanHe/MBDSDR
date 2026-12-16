@@ -1,9 +1,9 @@
 [versions]
 agp = "8.8.2"
-kotlin = "2.2.10"
+kotlin = "2.0.0"
 coreKtx = "1.13.0"
 spatialBom = "6.2.8"
-usbSerial = "3.12.0"
+usbSerial = "3.10.0" # 3.11+ 依赖 kotlin-stdlib 2.2.10；3.10.0 为纯 Java，与 Kotlin 2.0.0/R8 兼容
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

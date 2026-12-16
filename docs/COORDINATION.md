@@ -4021,6 +4021,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:37 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L89：移动端 release 出包与真机启动验证） | 2026-12-17 04:42 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:42 | 本笔 |
+| `spatial/gradle/libs.versions.toml` | 冲刺线/6fc90c2d（usb-serial 降 3.10.0、Kotlin 回 2.0.0 消除 R8 告警） | 2026-12-17 04:49 | 本笔 |
+| `spatial/README.md` | 冲刺线/6fc90c2d（版本表 Kotlin 2.0.0、release 22.8 MB） | 2026-12-17 04:49 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L90：Kotlin 2.0.0+usb-serial 3.10.0 消除 R8 告警） | 2026-12-17 04:49 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
