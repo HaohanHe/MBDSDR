@@ -359,6 +359,42 @@ void main() {
     });
   });
 
+  test('权限被拒后回前台重试授权：恢复授权即可重新连接', () {
+    fakeAsync((async) {
+      final port = FakeUsbSerialPort(
+        devices: const [
+          UsbDeviceInfo(
+            deviceId: 1,
+            productName: 'USB GNSS',
+            manufacturerName: 'test',
+            vidPid: '1546:01A9',
+            hasBulkIn: true,
+            serialCandidate: true,
+          ),
+        ],
+      );
+      final controller = UsbGnssController(port: port);
+      controller.start();
+      async.flushMicrotasks();
+      expect(controller.status, UsbGnssStatus.connected);
+
+      port.fail(
+        kind: UsbSerialFailureKind.permissionDenied,
+        reason: 'denied',
+      );
+      async.flushMicrotasks();
+      expect(controller.status, UsbGnssStatus.permissionDenied);
+      final int callsBefore = port.openCalls;
+
+      controller.onAppResumed();
+      async.flushMicrotasks();
+      expect(port.openCalls, callsBefore + 1, reason: '回前台应重新请求一次授权/打开');
+      expect(controller.status, UsbGnssStatus.connected);
+      controller.dispose();
+      port.dispose();
+    });
+  });
+
   test('停止等待 close 完成期间不发布 stopped', () {
     fakeAsync((async) {
       final closeGate = Completer<void>();

@@ -280,11 +280,13 @@ class UsbGnssController extends ChangeNotifier {
   }
 
   /// 应用回到前台：若服务仍在运行且当前没有活跃连接/进行中的连接（退避或扫描
-  /// 等待中），取消等待立即重试一次；权限被拒时保持不动（需重新插拔或去系统
-  /// 设置允许后由系统再次触发打开）。
+  /// 等待中），取消等待立即重试一次。权限被拒后用户可能已去系统设置打开权限
+  /// 再回来：清掉拒绝标记重试一次；仍无权限会在 _onFailure 里重新置位并停下，
+  /// 不会形成弹窗循环。
   void onAppResumed() {
-    if (_disposed || !_running || _connecting || _permissionDenied) return;
+    if (_disposed || !_running || _connecting) return;
     if (_active != null) return;
+    _permissionDenied = false;
     _scanTimer?.cancel();
     _scanTimer = null;
     _reconnectTimer?.cancel();
