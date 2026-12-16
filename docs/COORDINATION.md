@@ -3650,6 +3650,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/capability_catalog.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P2：搜索位置文案对齐实现） | 2026-12-16 18:53 | 本笔 |
 | `desktop/rf_sky_view.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P2：站址提示指向「📍 地点」） | 2026-12-16 18:53 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（参赛冲刺桌面端 P2：时间流速失败提示/导出起始目录） | 2026-12-16 18:53 | 本笔 |
+| `docs/2026-11-12-user-decisions.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/hardcoded-parameters.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/narrow-screen-plan.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/parameter-unification.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/PRD.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/prototype-gap.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/reference-mechanisms.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
+| `docs/sky_ar_pointing_plan.md` | 冲刺线/6fc90c2d（参赛冲刺 R1：§7.7 四元组行号重定位（行位移复位）） | 2026-12-16 18:56 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
@@ -7553,7 +7563,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 赤道网格是可选层，开启时 8.4 ms 来自 18 条 `Qt.DotLine` 点线描边（不是 Python
 投影），合并路径会改变交叉点叠加观感，本批不动。
 
-**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:5654` — `self._draw_heatmap(painter)`（基准 `30f62a49`）〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
+**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:5686` — `self._draw_heatmap(painter)`（基准 `30f62a49`）〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
 从未调用——外部 `set_heatmap(cells)` 只设了 `_show_heatmap` 标志，画面永远
 空白，与「喂入真实扫描数据即绘制」的文档承诺不一致。现在 `paintEvent` 在
 网格/轨迹之后、天体层之前按 `_show_heatmap` 调用，并补 `_on_screen(pos, 15.0)`
@@ -7566,7 +7576,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 
 **文档一致性回填**（按「文档与实现不一致按 bug 处理」）：
 - `limitations-register.md` L26 旧写「视图只实现前 4 类 DSO 符号、新增两类落 fallback」
-  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:6769` — `def _draw_dso_glyph`（基准 `81afba7e`）〕；
+  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:6801` — `def _draw_dso_glyph`（基准 `81afba7e`）〕；
 - L34 旧写「后端快照没有 sunlit 字段、待后端」→ 实际已接通：
   `orbit._state_from_satrec` 输出 `sunlit/sunlit_status/illumination_model/
   boundary_uncertainty_s`，`SatelliteTracker` 四字段透传（`rf_sky_view.py:9802-9806`）。
@@ -7630,7 +7640,7 @@ description 里没有「距离 X km」）时发现两处把「未知」写成了
   `发射机库/下次过境` 为中文），属有意混排。
 
 **B. 距离改读字段（真缺陷，本轮修）**：信息卡的距离此前**只**能从
-`description` 文本正则抠（`_parse_distance_km`）。这与径向速度已修过的毛病〔证：`36d31748` — `desktop/rf_sky_view.py:1456` — `def format_distance_km`（基准 `36d31748`）〕（本项复跑 `pytest tests/test_sky_readouts.py -q` → `70 passed`）
+`description` 文本正则抠（`_parse_distance_km`）。这与径向速度已修过的毛病〔证：`36d31748` — `desktop/rf_sky_view.py:1488` — `def format_distance_km`（基准 `36d31748`）〕（本项复跑 `pytest tests/test_sky_readouts.py -q` → `70 passed`）
 同源——文案一变，卡片就静默退回「—」，且在解析失败时毫无提示。现按
 `range_rate_kms` 相同口径落字段：
 - `SkyObject` 新增 `range_km`（sgp4 原值，`None` = 未提供）；
