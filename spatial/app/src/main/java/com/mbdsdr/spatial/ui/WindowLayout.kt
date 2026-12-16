@@ -109,12 +109,15 @@ object WindowLayout {
     fun placementFor(
         spec: WindowSpec,
         containers: List<ContainerProxy>,
+        preferredSide: LayoutSide? = null,
     ): Placement {
         val anchor = containers.firstOrNull { it.id == spec.anchorId }
             // Stage-only 时没有 Default 主窗，退到 Stage 容器本身，避免 placement 悬空。
             ?: containers.firstOrNull { it.id == "immersive-sky" }
             ?: return Placement.none()
-        return when (spec.side) {
+        // U4：用户在「工作台 · 系统」里改过方位才用偏好；缺省仍是 spec.side（冻结默认）。
+        val side = preferredSide ?: spec.side
+        return when (side) {
             LayoutSide.LEFT -> Placement.left(anchor)
             LayoutSide.RIGHT -> Placement.right(anchor)
             LayoutSide.BELOW -> Placement.bottom(anchor)

@@ -3709,6 +3709,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/usb/LocalDeviceCard.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
 | `NOTICE.md` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/LayoutMemory.kt` | 冲刺线/6fc90c2d（U4 共享空间多窗口（布局方位记忆 LayoutMemory + 工作台方位 chip，spatial）） | 2026-12-16 21:40 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/LayoutMemoryTest.kt` | 冲刺线/6fc90c2d（U4 共享空间多窗口（布局方位记忆 LayoutMemory + 工作台方位 chip，spatial）） | 2026-12-16 21:40 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/WindowLayout.kt` | 冲刺线/6fc90c2d（U4 共享空间多窗口（布局方位记忆 LayoutMemory + 工作台方位 chip，spatial）） | 2026-12-16 21:40 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（U4 共享空间多窗口（布局方位记忆 LayoutMemory + 工作台方位 chip，spatial）） | 2026-12-16 21:40 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U4 共享空间多窗口（布局方位记忆 LayoutMemory + 工作台方位 chip，spatial）） | 2026-12-16 21:40 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

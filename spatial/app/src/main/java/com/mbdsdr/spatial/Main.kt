@@ -56,6 +56,7 @@ import com.mbdsdr.spatial.net.stringArgument
 import com.mbdsdr.spatial.net.result
 import com.mbdsdr.spatial.tracking.TrackingHub
 import com.mbdsdr.spatial.usb.LocalDeviceCard
+import com.mbdsdr.spatial.ui.LayoutMemory
 import com.mbdsdr.spatial.gnss.LocalGnssHub
 import com.pico.spatial.ui.foundation.dsl.Stage
 import androidx.compose.foundation.layout.Box
@@ -425,7 +426,7 @@ fun mainApp(scope: SpatialAppScope) =
             ),
             resizeType = ContainerResizeType.ContentSize,
             enableMaterialBackground = false,
-            placement = { WindowLayout.placementFor(WindowLayout.WORKBENCH_SPEC, containers) },
+            placement = { WindowLayout.placementFor(WindowLayout.WORKBENCH_SPEC, containers, LayoutMemory.sideFor(WindowLayout.WORKBENCH_SPEC.id)) },
         ) {
             PicoTheme {
                 val navigator = LocalSpatialNavigator.current
@@ -464,7 +465,7 @@ fun mainApp(scope: SpatialAppScope) =
             defaultSize = WindowContainerSize(SPECTRUM_SPEC.widthDp.dp, SPECTRUM_SPEC.heightDp.dp),
             resizeType = ContainerResizeType.ContentSize,
             enableMaterialBackground = false,
-            placement = { WindowLayout.placementFor(SPECTRUM_SPEC, containers) },
+            placement = { WindowLayout.placementFor(SPECTRUM_SPEC, containers, LayoutMemory.sideFor(SPECTRUM_SPEC.id)) },
         ) {
             PicoTheme {
                 SpectrumWindow(
@@ -483,7 +484,7 @@ fun mainApp(scope: SpatialAppScope) =
             defaultSize = WindowContainerSize(ARCHIVE_SPEC.widthDp.dp, ARCHIVE_SPEC.heightDp.dp),
             resizeType = ContainerResizeType.ContentSize,
             enableMaterialBackground = true,
-            placement = { WindowLayout.placementFor(ARCHIVE_SPEC, containers) },
+            placement = { WindowLayout.placementFor(ARCHIVE_SPEC, containers, LayoutMemory.sideFor(ARCHIVE_SPEC.id)) },
         ) {
             PicoTheme {
                 ArchiveWindow(
@@ -502,7 +503,7 @@ fun mainApp(scope: SpatialAppScope) =
             defaultSize = WindowContainerSize(STATION_SPEC.widthDp.dp, STATION_SPEC.heightDp.dp),
             resizeType = ContainerResizeType.ContentSize,
             enableMaterialBackground = true,
-            placement = { WindowLayout.placementFor(STATION_SPEC, containers) },
+            placement = { WindowLayout.placementFor(STATION_SPEC, containers, LayoutMemory.sideFor(STATION_SPEC.id)) },
         ) {
             PicoTheme {
                 StationWindow(
@@ -523,7 +524,7 @@ fun mainApp(scope: SpatialAppScope) =
             defaultSize = WindowContainerSize(TASK_SPEC.widthDp.dp, TASK_SPEC.heightDp.dp),
             resizeType = ContainerResizeType.ContentSize,
             enableMaterialBackground = true,
-            placement = { WindowLayout.placementFor(TASK_SPEC, containers) },
+            placement = { WindowLayout.placementFor(TASK_SPEC, containers, LayoutMemory.sideFor(TASK_SPEC.id)) },
         ) {
             PicoTheme {
                 TaskWindow(
@@ -1768,6 +1769,23 @@ private fun WorkbenchSystemPage(state: ObservationState, onResetLayout: () -> Un
         }
         Hairline()
         LocalDeviceCard()
+        Hairline()
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (id in listOf("spectrum", "archive", "station", "task")) {
+                val name = when (id) {
+                    "spectrum" -> "频谱"
+                    "archive" -> "档案"
+                    "station" -> "站址"
+                    else -> "任务"
+                }
+                ActionChip(
+                    text = "$name：${LayoutMemory.sideLabel(id)}",
+                    on = LayoutMemory.sideFor(id) != null,
+                    onClick = { LayoutMemory.cycleSide(id) },
+                )
+            }
+            ActionChip(text = "恢复默认方位", onClick = { LayoutMemory.resetToDefaults() })
+        }
         GatewayPanel(
             controller = state.gateway,
             onChanged = { state.gatewaySnapshot = it },
@@ -2287,6 +2305,8 @@ class SpatialApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // U4：窗口方位偏好落盘恢复（缺省仍是 WindowLayout 冻结默认，演示路径不变）。
+        LayoutMemory.init(this)
         // host/port/deviceId 落盘；配对码与 token 仍只在进程内。
         appState.gateway.bindPairingStore(SharedPrefsGatewayPairingStore(this))
         // 观测档案落到应用私有目录；重启后仍在，任务窗直接读磁盘。
