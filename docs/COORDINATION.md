@@ -3718,6 +3718,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（U5 文档收口（README 本地直插 U0–U4 章节 + limitations 附 Z L68–L73）） | 2026-12-16 21:41 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U5 文档收口（README 本地直插 U0–U4 章节 + limitations 附 Z L68–L73）） | 2026-12-16 21:41 | 本笔 |
 | `docs/ux-copy-guide.md` | 冲刺线/6fc90c2d（X0 三端 UX 口径文档（新文件）） | 2026-12-16 22:11 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ErrorCopy.kt` | 冲刺线/6fc90c2d（X1 spatial 友好错误层） | 2026-12-16 22:15 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/FriendlyErrorTest.kt` | 冲刺线/6fc90c2d（X1 spatial 友好错误层） | 2026-12-16 22:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 冲刺线/6fc90c2d（X1 spatial 友好错误层） | 2026-12-16 22:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 冲刺线/6fc90c2d（X1 spatial 友好错误层） | 2026-12-16 22:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（X1 spatial 友好错误层） | 2026-12-16 22:15 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X1 spatial 友好错误层） | 2026-12-16 22:15 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

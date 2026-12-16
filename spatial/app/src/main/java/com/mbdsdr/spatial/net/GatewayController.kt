@@ -5,6 +5,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.mbdsdr.spatial.sdr.SdrFormat
+import com.mbdsdr.spatial.ui.FriendlyError
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1544,12 +1545,14 @@ class GatewayController(
                 }
             }
         } catch (e: IllegalArgumentException) {
+            val friendly = FriendlyError.line(e.message, "配对失败")
             commitForGeneration(request.generation) {
-                it.copy(busy = false, status = "配对失败：${e.message}")
+                it.copy(busy = false, status = friendly)
             }
         } catch (e: DeviceGatewayException) {
+            val friendly = FriendlyError.line(e.message, "配对失败", e.status, e.errorCode)
             commitForGeneration(request.generation) {
-                it.copy(busy = false, status = "配对失败：${e.message}")
+                it.copy(busy = false, status = friendly)
             }
         }
     }

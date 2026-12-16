@@ -325,7 +325,7 @@ fun SdrPanel(
             }
             if (recorder == null) {
                 recording = false
-                recordText = "无法创建录制文件：${result.exceptionOrNull()?.message ?: "未知错误"}"
+                recordText = FriendlyError.line(result.exceptionOrNull()?.message, "无法创建录制文件")
                 return@launch
             }
             recorderRef.set(recorder)
@@ -352,7 +352,7 @@ fun SdrPanel(
                 "已保存 $name · ${SdrFormat.formatDurationSeconds(stats.seconds)}" +
                     " · ${SdrFormat.formatBytes(stats.bytes)}（WAV/IQ8，未解调）"
             } else {
-                "录制收尾失败：${outcome.exceptionOrNull()?.message ?: "未知错误"}"
+                FriendlyError.line(outcome.exceptionOrNull()?.message, "录制收尾失败")
             }
         }
     }
@@ -463,7 +463,7 @@ fun SdrPanel(
             }
             val chain = opened.getOrNull()
             if (chain == null) {
-                audioText = "无法打开音频输出：${opened.exceptionOrNull()?.message ?: "未知错误"}"
+                audioText = FriendlyError.line(opened.exceptionOrNull()?.message, "无法打开音频输出")
                 return@launch
             }
             if (generation != audioGeneration || session !== current) {
@@ -577,7 +577,7 @@ fun SdrPanel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                dopplerText = "多普勒跟随中断：${e.message ?: "重调谐失败"}"
+                dopplerText = FriendlyError.line(e.message, "多普勒跟随中断")
             } finally {
                 dopplerFollow = false
                 dopplerJob = null
@@ -613,7 +613,7 @@ fun SdrPanel(
             if (reader == null) {
                 playing = false
                 playbackJob = null
-                playbackText = "回放失败：${opened.exceptionOrNull()?.message ?: "无法打开文件"}"
+                playbackText = FriendlyError.line(opened.exceptionOrNull()?.message, "回放失败")
                 return@launch
             }
             playbackText = "回放中：${file.name} · ${iqWavSummary(reader)}（仅频谱，不解调）"
@@ -638,7 +638,7 @@ fun SdrPanel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                playbackText = "回放中断：${e.message ?: "读取失败"}"
+                playbackText = FriendlyError.line(e.message, "回放中断")
             } finally {
                 withContext(NonCancellable) { runCatching { reader.close() } }
                 playing = false
@@ -739,12 +739,12 @@ fun SdrPanel(
         cleanupFailed = failure != null
         stopping = failure != null
         val cleanupText = failure?.let {
-            "；停止未完成：${it.message ?: "连接关闭或授权释放失败"}"
+            "；" + FriendlyError.line(it.message, "停止未完成")
         } ?: "；连接已关闭，授权已释放"
         status = when {
             gateway.state.authInvalid -> GATEWAY_AUTH_INVALID_MESSAGE + cleanupText
             cleanupContext != null -> cleanupContext + cleanupText
-            failure != null -> "停止未完成：${failure.message ?: "连接关闭或授权释放失败"}"
+            failure != null -> FriendlyError.line(failure.message, "停止未完成")
             else -> "已停止：连接已关闭，授权已释放"
         }
     }
@@ -1054,7 +1054,7 @@ fun SdrPanel(
                                             runCatching { recorder.close() }
                                             recordWriteError.compareAndSet(
                                                 null,
-                                                e.message ?: "录制写入失败",
+                                                FriendlyError.line(e.message, "录制写入失败"),
                                             )
                                         }
                                     }
@@ -1107,7 +1107,7 @@ fun SdrPanel(
                                                         if (aptBufferRef.compareAndSet(aptBuffer, null)) {
                                                             aptFailureRef.compareAndSet(
                                                                 null,
-                                                                e.message ?: "APT 解调失败",
+                                                                FriendlyError.line(e.message, "APT 解调失败"),
                                                             )
                                                         }
                                                     }
@@ -1129,7 +1129,7 @@ fun SdrPanel(
                                             runCatching { chain.sink.close() }
                                             audioFailureRef.compareAndSet(
                                                 null,
-                                                e.message ?: "音频处理失败",
+                                                FriendlyError.line(e.message, "音频处理失败"),
                                             )
                                         }
                                     }
@@ -1157,7 +1157,7 @@ fun SdrPanel(
                                 waterfall.clear()
                                 waterfallTick = 0
                                 tunedCenterHz = 0L
-                                cleanupContext = "接收中断：${e.message}"
+                                cleanupContext = FriendlyError.line(e.message, "接收中断")
                                 stopping = true
                                 cleanupFailed = false
                                 status = if (authInvalid || gateway.state.authInvalid) {
@@ -1189,7 +1189,7 @@ fun SdrPanel(
                     waterfall.clear()
                     waterfallTick = 0
                     tunedCenterHz = 0L
-                    cleanupContext = "启动失败：${e.message}"
+                    cleanupContext = FriendlyError.line(e.message, "启动失败")
                     stopping = true
                     cleanupFailed = false
                     status = if (authInvalid || gateway.state.authInvalid) {
@@ -1768,7 +1768,7 @@ fun SdrPanel(
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    status = "重调失败：${e.message ?: "连接不可用"}"
+                                    status = FriendlyError.line(e.message, "重调失败")
                                 }
                             }
                         }

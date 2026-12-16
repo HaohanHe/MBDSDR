@@ -56,6 +56,7 @@ import com.mbdsdr.spatial.net.stringArgument
 import com.mbdsdr.spatial.net.result
 import com.mbdsdr.spatial.tracking.TrackingHub
 import com.mbdsdr.spatial.usb.LocalDeviceCard
+import com.mbdsdr.spatial.ui.FriendlyError
 import com.mbdsdr.spatial.ui.LayoutMemory
 import com.mbdsdr.spatial.gnss.LocalGnssHub
 import com.pico.spatial.ui.foundation.dsl.Stage
@@ -1164,7 +1165,7 @@ private fun SkyWindow(
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            stageNote = "没能进入沉浸：${e.message ?: e.javaClass.simpleName}。" +
+                            stageNote = FriendlyError.line(e.message ?: e.javaClass.simpleName, "没能进入沉浸") + "。" +
                                 "现在可再点「进入${immersiveMode.labelZh}」重试；仍失败时先留在天球窗口。"
                             return@launch
                         }
@@ -3057,7 +3058,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             )
             workbenchNote = null
         } catch (e: Exception) {
-            workbenchNote = "打开工作台失败：${e.message ?: e.javaClass.simpleName}。" +
+            workbenchNote = FriendlyError.line(e.message ?: e.javaClass.simpleName, "打开工作台失败") + "。" +
                 "现在可再点「工作台」重试；若仍失败，可点「退出沉浸」回主窗口。"
         }
     }
@@ -3071,7 +3072,7 @@ private fun ImmersiveRoot(state: ObservationState) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                workbenchNote = "退出沉浸失败：${e.message ?: e.javaClass.simpleName}。" +
+                workbenchNote = FriendlyError.line(e.message ?: e.javaClass.simpleName, "退出沉浸失败") + "。" +
                     "现在可再点「退出沉浸」重试；若仍失败，可先点「工作台」从平面窗口返回。"
             }
         }
@@ -3968,7 +3969,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     )
                     workbenchNote = null
                 } catch (e: Exception) {
-                    workbenchNote = "切换只听模式失败：${e.message ?: e.javaClass.simpleName}"
+                    workbenchNote = FriendlyError.line(e.message ?: e.javaClass.simpleName, "切换只听模式失败")
                 }
             } finally {
                 repeat(10) { i ->
@@ -4363,7 +4364,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                         navigator.openWindowContainer(TASK_SPEC.id, TASK_SPEC.tag, Bundle())
                         workbenchNote = null
                     } catch (e: Exception) {
-                        workbenchNote = "打开任务窗口失败：${e.message ?: e.javaClass.simpleName}"
+                        workbenchNote = FriendlyError.line(e.message ?: e.javaClass.simpleName, "打开任务窗口失败")
                     }
                 })
                 // Stage + Window 混合：只想要 SDR 的人，不必进工作台。
@@ -4372,7 +4373,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                         navigator.openWindowContainer(SPECTRUM_SPEC.id, SPECTRUM_SPEC.tag, Bundle())
                         workbenchNote = null
                     } catch (e: Exception) {
-                        workbenchNote = "打开 SDR 窗口失败：${e.message ?: e.javaClass.simpleName}"
+                        workbenchNote = FriendlyError.line(e.message ?: e.javaClass.simpleName, "打开 SDR 窗口失败")
                     }
                 })
                 // 只听：藏起星空与设备，只留 SDR 窗口；再点一次回到星空。
@@ -5328,7 +5329,7 @@ private fun PointingScope(
                         holder.value = e
                     }
                     .onFailure { e ->
-                        loadError = "指向镜模型加载失败：${e.message ?: e.javaClass.simpleName}"
+                        loadError = FriendlyError.line(e.message ?: e.javaClass.simpleName, "指向镜模型加载失败")
                     }
             }
         }
