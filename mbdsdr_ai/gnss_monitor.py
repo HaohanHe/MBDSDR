@@ -520,6 +520,17 @@ class RealGNSSMonitor:
         """本次会话是否已调用过 start()（不管底层串口当前是否在线）。"""
         return self._started
 
+    @property
+    def last_error(self) -> Optional[str]:
+        """最近一次打开/读取失败原因（reader 未提供或正常时为 None）。"""
+        if self._reader is None:
+            return None
+        try:
+            value = getattr(self._reader, "last_error", None)
+            return str(value) if value else None
+        except Exception:
+            return None
+
     def get_position(self) -> GNSSPosition:
         """返回最新定位。无串口/无 fix 时 source='none'，坐标全 None。
 

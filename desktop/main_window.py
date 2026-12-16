@@ -5875,12 +5875,12 @@ class MainWindow(QMainWindow):
         elif key == "perf_profile":
             self._apply_perf_profile(str(value))
         elif key in ("gnss_port", "gnss_baudrate"):
-            self._gnss_port = str(self.settings.get("gnss_port", "") or "")
+            _old_gnss = (str(getattr(self, "_gnss_port", "") or ""), getattr(self, "_gnss_baudrate", 9600)); self._gnss_port = str(self.settings.get("gnss_port", "") or "")
             try: self._gnss_baudrate = int(self.settings.get("gnss_baudrate", 9600) or 9600)
             except (TypeError, ValueError): self._gnss_baudrate = 9600
-            if (not self._gnss.is_connected and not self._gnss_auto_disabled
-                    and os.environ.get("MBDSDR_OFFLINE") != "1"):
-                self._auto_connect_gnss_async()
+            _changed = (self._gnss_port, self._gnss_baudrate) != _old_gnss; _gnss = getattr(self, "_gnss", None)
+            if _changed and _gnss is not None: self._gnss_auto_generation = getattr(self, "_gnss_auto_generation", 0) + 1; self._gnss_auto_tries = 0; _tmr = getattr(self, "_gnss_retry_timer", None); _tmr is not None and _tmr.stop(); _stp = getattr(_gnss, "stop", None); (getattr(_gnss, "started", False) or getattr(_gnss, "is_connected", False)) and callable(_stp) and _stp()
+            if _gnss is not None and not getattr(self, "_gnss_auto_disabled", False) and os.environ.get("MBDSDR_OFFLINE") != "1" and (_changed or not getattr(_gnss, "is_connected", False)): self._auto_connect_gnss_async()
 
     def _apply_callsign(self, cs: str) -> None:
         """把设置里的呼号同步给兼容垫片与天空视图（页面不再常驻展示）。"""
@@ -13931,7 +13931,7 @@ class MainWindow(QMainWindow):
         try:
             dp = getattr(self, "device_panel", None)
             if dp is not None and hasattr(dp, "refresh_devices"):
-                dp.refresh_devices()
+                (getattr(dp, "refresh_devices_async", None) or dp.refresh_devices)()
             self.statusBar().showMessage(f"检测到新设备: {label}", MSG_NORMAL)
             if (not self._sdr_auto_reconnect_enabled
                     or self._sdr_auto_reconnect_disabled
@@ -17782,7 +17782,7 @@ class MainWindow(QMainWindow):
         except Exception as e:          # noqa: BLE001 - 探测失败不许崩
             detail = f"{type(e).__name__}: {e}"
         try:
-            self._gnss_auto_done.emit(ok, detail, generation)
+            self._gnss_auto_done.emit(ok, detail or ("" if ok else str(getattr(self._gnss, "last_error", "") or "")), generation)
         except RuntimeError:
             pass                        # 窗口已销毁，正常退出路径
 

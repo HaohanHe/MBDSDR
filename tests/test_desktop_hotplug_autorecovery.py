@@ -251,6 +251,54 @@ def test_gnss_poll_restarts_previously_started_monitor(window, monkeypatch):
     assert calls == [True]
 
 
+def test_gnss_setting_change_applies_immediately(window, monkeypatch):
+    """改 GNSS 端口/波特率：停退避计时器、作废旧代次、断开旧会话并立即按新值重连。"""
+    monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+    w = window
+    gnss = _FakeGNSSMonitor(started=True, connected=True)
+    monkeypatch.setattr(w, "_gnss", gnss)
+    monkeypatch.setattr(w, "_gnss_auto_disabled", False)
+    monkeypatch.setattr(w, "_gnss_auto_generation", 5)
+    monkeypatch.setattr(w, "_gnss_auto_tries", 3)
+    monkeypatch.setattr(w, "_gnss_port", "")
+    monkeypatch.setattr(w, "_gnss_baudrate", 9600)
+
+    class _Timer:
+        def __init__(self):
+            self.stopped = False
+
+        def stop(self):
+            self.stopped = True
+
+    timer = _Timer()
+    monkeypatch.setattr(w, "_gnss_retry_timer", timer)
+    calls = []
+    monkeypatch.setattr(w, "_auto_connect_gnss_async", lambda: calls.append(True))
+    monkeypatch.setattr(
+        w.settings, "get",
+        lambda key, default=None: {"gnss_port": "COM11", "gnss_baudrate": 115200}.get(key, default))
+
+    w._on_setting_changed("gnss_port", "COM11")
+
+    assert w._gnss_port == "COM11" and w._gnss_baudrate == 115200
+    assert timer.stopped is True
+    assert w._gnss_auto_generation == 6
+    assert w._gnss_auto_tries == 0
+    assert gnss.started is False and gnss.is_connected is False
+    assert calls == [True]
+
+
+def test_gnss_setting_change_without_monitor_is_safe(window, monkeypatch):
+    """gnss_monitor 不可用（_gnss is None）时改 GNSS 设置不得抛异常。"""
+    w = window
+    monkeypatch.setattr(w, "_gnss", None)
+    monkeypatch.setattr(
+        w.settings, "get",
+        lambda key, default=None: {"gnss_port": "COM12", "gnss_baudrate": 9600}.get(key, default))
+    w._on_setting_changed("gnss_port", "COM12")
+    assert w._gnss_port == "COM12"
+
+
 def test_gnss_recovery_uses_actual_endpoint_not_startup_config(window, monkeypatch):
     """自动识别成功的会话失联后，按实际 COM 口/波特率重启，不重扫配置。"""
     monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)

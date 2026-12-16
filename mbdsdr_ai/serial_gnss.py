@@ -750,8 +750,9 @@ class SerialGNSSReader:
                 self._ser = None
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 return False
+            keep_auto = (port == self._port and self._port_autodetected)
             self._port, self._baudrate = port, baudrate
-            self._port_autodetected = autodetected
+            self._port_autodetected = autodetected or keep_auto
             self._connected = True
             self._stop_requested.clear()
             self._running.set()

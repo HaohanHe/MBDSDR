@@ -112,3 +112,20 @@ def test_explicit_port_start_is_not_marked_autodetected():
     assert reader.start("COM10", 9600) is False
     assert called == []
     assert reader._port_autodetected is False
+
+
+def test_restart_same_autodetected_port_keeps_autodetect_semantics():
+    """主窗重连会用真实端点重启同一个自动探测来的口，该会话仍须保持自动语义。"""
+    reader = SerialGNSSReader()
+    reader._data_timeout = 0.5
+    reader.auto_detect = lambda: {"port": "COM5", "baudrate": 9600}
+    reader._open_serial = lambda port, baud: _QuietSerial()
+    try:
+        assert reader.start(None) is True
+        assert reader._port_autodetected is True
+        assert reader.start(reader.port, reader.baudrate) is True
+        assert reader._port_autodetected is True, "同一自动探测口重启不得退化成显式端口"
+        assert reader.start("COM10", 9600) is True
+        assert reader._port_autodetected is False, "换了显式端口后不再自动探测"
+    finally:
+        reader.stop()
