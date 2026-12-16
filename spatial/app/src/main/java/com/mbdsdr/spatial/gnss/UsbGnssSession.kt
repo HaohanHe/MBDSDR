@@ -26,6 +26,7 @@ class UsbGnssSession(
     private val baudrates: List<Int> = DEFAULT_BAUDRATES,
     private val detectWindowMs: Long = DETECT_WINDOW_MS,
     private val onUpdate: (GnssFixSnapshot, String) -> Unit,
+    private val onClosed: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -118,6 +119,9 @@ class UsbGnssSession(
             running = false
             activeBaud = null
             if (wasRunning && !failed) publish("已断开", GnssFixSnapshot.NONE)
+            // 会话线程无论正常停止、拔线还是读失败都会走到这里；通知持有者清掉
+            // connected/fix，避免拔线后仍显示「断开 GNSS」且无法再点「连接 GNSS」。
+            mainHandler.post { onClosed() }
         }
     }
 

@@ -3906,6 +3906,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/app/readout_source.dart` | 冲刺线/6fc90c2d（移动端读数来源后缀 l10n 三语接入） | 2026-12-17 00:22 | 本笔 |
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（移动端读数来源后缀 l10n 三语接入） | 2026-12-17 00:22 | 本笔 |
 | `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（移动端读数来源后缀 l10n 三语接入） | 2026-12-17 00:22 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/LocalGnssHub.kt` | 冲刺线/6fc90c2d（空间端 USB GNSS 会话自然结束清状态 + 重连不静默关本地站址开关 + 代次防迟到回调） | 2026-12-17 00:24 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/UsbGnssSession.kt` | 冲刺线/6fc90c2d（空间端 USB GNSS 会话自然结束清状态 + 重连不静默关本地站址开关 + 代次防迟到回调） | 2026-12-17 00:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
