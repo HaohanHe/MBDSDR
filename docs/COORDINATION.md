@@ -3923,6 +3923,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_desktop_hotplug_autorecovery.py` | 冲刺线/6fc90c2d（设备重插先重试关闭未知 SDR 后端 + 用例） | 2026-12-17 00:32 | 本笔 |
 | `spatial/app/src/main/res/values-en/strings.xml` | 冲刺线/6fc90c2d（英文资源补 hud_tonight_demo 并修正星等上限 6.0→6.5 与中文一致） | 2026-12-17 00:35 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（追加附 AB：常驻在线未改项/文案批未验/Part B 合成自检边界） | 2026-12-17 00:51 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（校准页错误回退文案 l10n（3 键×3 语）） | 2026-12-17 01:01 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（校准页错误回退文案 l10n（3 键×3 语）） | 2026-12-17 01:01 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（校准页错误回退文案 l10n（3 键×3 语）） | 2026-12-17 01:01 | 本笔 |
+| `mobile/lib/pages/sky_calibration_page.dart` | 冲刺线/6fc90c2d（校准页错误回退文案 l10n（3 键×3 语）） | 2026-12-17 01:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

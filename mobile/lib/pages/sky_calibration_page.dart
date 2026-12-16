@@ -19,15 +19,15 @@ import '../widgets/compass_dial.dart';
 import '../widgets/empty_state.dart';
 
 /// 把异常压成一句人话：不把整段堆栈/类名原文甩给用户；认不出的保留首行。
-String calibrationErrorText(Object error) {
+String calibrationErrorText(Object error, {AppLocalizations? l10n}) {
   if (error is FormatException) {
-    return '数据格式不对，无法解析';
+    return l10n?.calibrationErrorFormat ?? '数据格式不对，无法解析';
   }
   if (error is StateError) {
-    return '数据还不完整，请重试';
+    return l10n?.calibrationErrorIncomplete ?? '数据还不完整，请重试';
   }
   final String firstLine = error.toString().split('\n').first.trim();
-  if (firstLine.isEmpty) return '未知原因';
+  if (firstLine.isEmpty) return l10n?.calibrationErrorUnknown ?? '未知原因';
   return firstLine.length > 120 ? '${firstLine.substring(0, 120)}…' : firstLine;
 }
 
@@ -306,7 +306,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
       onError: (Object error) {
         if (!mounted) return;
         final AppLocalizations l10n = AppLocalizations.of(context)!;
-        setState(() => _error = l10n.calibrationSensorError(calibrationErrorText(error)));
+        setState(() => _error = l10n.calibrationSensorError(calibrationErrorText(error, l10n: l10n)));
       },
     );
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -340,7 +340,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
     } catch (error) {
       if (!mounted) return;
       final AppLocalizations l10n = AppLocalizations.of(context)!;
-      setState(() => _error = l10n.calibrationLoadFailed(calibrationErrorText(error)));
+      setState(() => _error = l10n.calibrationLoadFailed(calibrationErrorText(error, l10n: l10n)));
     }
   }
 
@@ -464,7 +464,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
         SnackBar(content: Text(l10n.calibrationSaved)),
       );
     } catch (error) {
-      if (mounted) setState(() => _error = l10n.calibrationSaveFailed(calibrationErrorText(error)));
+      if (mounted) setState(() => _error = l10n.calibrationSaveFailed(calibrationErrorText(error, l10n: l10n)));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -476,7 +476,7 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
       await widget.settings.clearSkyCalibration();
       if (mounted) setState(() => _error = '');
     } catch (error) {
-      if (mounted) setState(() => _error = l10n.calibrationDeleteFailed(calibrationErrorText(error)));
+      if (mounted) setState(() => _error = l10n.calibrationDeleteFailed(calibrationErrorText(error, l10n: l10n)));
     }
   }
 

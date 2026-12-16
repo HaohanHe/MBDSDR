@@ -859,5 +859,8 @@
   "readoutPrediction": "予測",
   "readoutSetpoint": "設定値",
   "readoutMeasuredPeak": "実測ピーク",
-  "readoutDeviceReport": "デバイス報告値"
+  "readoutDeviceReport": "デバイス報告値",
+  "calibrationErrorFormat": "データ形式が正しくないため解析できません",
+  "calibrationErrorIncomplete": "データがまだ不完全です。再試行してください",
+  "calibrationErrorUnknown": "原因不明"
 }

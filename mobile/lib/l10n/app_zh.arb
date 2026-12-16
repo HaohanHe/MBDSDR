@@ -1008,5 +1008,8 @@
   "readoutPrediction": "预测",
   "readoutSetpoint": "设定值",
   "readoutMeasuredPeak": "实测峰值",
-  "readoutDeviceReport": "设备报告"
+  "readoutDeviceReport": "设备报告",
+  "calibrationErrorFormat": "数据格式不对，无法解析",
+  "calibrationErrorIncomplete": "数据还不完整，请重试",
+  "calibrationErrorUnknown": "未知原因"
 }

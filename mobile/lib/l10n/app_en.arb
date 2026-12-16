@@ -859,5 +859,8 @@
   "readoutPrediction": "Predicted",
   "readoutSetpoint": "Setpoint",
   "readoutMeasuredPeak": "Measured peak",
-  "readoutDeviceReport": "Device reported"
+  "readoutDeviceReport": "Device reported",
+  "calibrationErrorFormat": "Unexpected data format; could not parse",
+  "calibrationErrorIncomplete": "Data is incomplete; please try again",
+  "calibrationErrorUnknown": "Unknown reason"
 }
