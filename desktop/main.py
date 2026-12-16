@@ -1103,7 +1103,7 @@ def main():
         print(f"[mbdsdr] 字号自动降档失败，按请求倍率启动: {_fs_ex}",
               file=sys.stderr)
 
-    window.show()
+    window.show(); import welcome_state as _welcome_state; _welcome_state.maybe_show_first_run_welcome(window, app)  # X7 首启欢迎：非 offscreen 且未读过才开帮助步骤页（非模态）
     if splash is not None:
         try:
             splash.finish(window)

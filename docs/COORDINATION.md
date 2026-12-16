@@ -3755,6 +3755,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/weather_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
 | `desktop/modulation_panel.py` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X6 desktop 字体缩放贯通） | 2026-12-16 22:32 | 本笔 |
+| `desktop/welcome_state.py` | 冲刺线/6fc90c2d（X7 desktop 首启欢迎） | 2026-12-16 22:34 | 本笔 |
+| `tests/test_welcome_state.py` | 冲刺线/6fc90c2d（X7 desktop 首启欢迎） | 2026-12-16 22:34 | 本笔 |
+| `desktop/main.py` | 冲刺线/6fc90c2d（X7 desktop 首启欢迎） | 2026-12-16 22:34 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X7 desktop 首启欢迎） | 2026-12-16 22:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
