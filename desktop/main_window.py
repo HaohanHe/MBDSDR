@@ -4590,13 +4590,13 @@ class MainWindow(QMainWindow):
                 text = f"{center_hz / 1e6:.3f} MHz · 回放"
             else:
                 text = "回放 · 频率未知"
-            tip = (("回放中" if playing else "回放已暂停")
-                   + "（离线档案回放，不是实时接收）：中心频率来自录音文件")
-            state = (text, tip)
+            state = (text, "回放中" if playing else "回放已暂停")
             if getattr(self, "_replay_freq_cache", None) != state:
                 self._replay_freq_cache = state
                 label.setText(text)
-                label.setToolTip(tip)
+                label.setToolTip(
+                    ("回放中" if playing else "回放已暂停")
+                    + "（离线档案回放，不是实时接收）：中心频率来自录音文件")
             return
         if getattr(self, "_replay_freq_cache", None) is not None:
             self._replay_freq_cache = None

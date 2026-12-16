@@ -4033,6 +4033,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 05:02 | 本笔 |
 | `mobile/test/android_manifest_release_contract_test.dart` | 冲刺线/6fc90c2d（新增主清单权限契约测试（防 release 缺 INTERNET 回归）） | 2026-12-17 05:04 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 05:04 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（回放频率 tooltip 内联常量，补透传登记缺口（等行数 18909）） | 2026-12-17 05:08 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 05:08 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
