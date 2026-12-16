@@ -117,12 +117,14 @@ class Fc0012TunerTest {
         val t = RecordingTransport()
         val dev = Rtl2832uDevice(t)
         assertTrue(Fc0012Tuner.setFrequency(dev, 433_920_000L))
-        // 6 个 PLL 寄存器 + 0x0e 校准三次写（0x80, 0x00, 0x00）；vcoHigh 且回读 0 不触发切换
-        assertEquals(9, t.i2cWrites.size)
+        // 6 个 PLL 寄存器 + 0x0e 校准三次写（0x80, 0x00, 0x00）+ 回读前写 1 字节寄存器号；
+        // vcoHigh 且回读 0 不触发切换
+        assertEquals(10, t.i2cWrites.size)
         val expect = listOf(
             listOf(0x01, 9), listOf(0x02, 29), listOf(0x03, 8),
             listOf(0x04, 136), listOf(0x05, 23), listOf(0x06, 170),
             listOf(0x0e, 0x80), listOf(0x0e, 0x00), listOf(0x0e, 0x00),
+            listOf(0x0e),
         )
         assertEquals(expect, t.i2cWrites.map { it.second })
     }
@@ -138,9 +140,10 @@ class Fc0012TunerTest {
                 Fc0012Plan(regs = listOf(3, 30, 0, 0, 39, 168), vcoHigh = true),
             ),
         )
-        assertEquals(12, tHigh.i2cWrites.size)
-        assertEquals(listOf(0x06, 160), tHigh.i2cWrites[6].second)
-        assertEquals(listOf(0x0e, 0x80), tHigh.i2cWrites[7].second)
+        assertEquals(13, tHigh.i2cWrites.size)
+        assertEquals(listOf(0x0e), tHigh.i2cWrites[9].second)
+        assertEquals(listOf(0x06, 160), tHigh.i2cWrites[10].second)
+        assertEquals(listOf(0x0e, 0x80), tHigh.i2cWrites[11].second)
 
         // vcoHigh=false 且回读 0x01（<0x02）→ 置 reg6 bit3 并重新校准
         val tLow = RecordingTransport()
@@ -151,7 +154,7 @@ class Fc0012TunerTest {
                 Fc0012Plan(regs = listOf(2, 24, 56, 227, 15, 162), vcoHigh = false),
             ),
         )
-        assertEquals(12, tLow.i2cWrites.size)
-        assertEquals(listOf(0x06, 170), tLow.i2cWrites[6].second)
+        assertEquals(13, tLow.i2cWrites.size)
+        assertEquals(listOf(0x06, 170), tLow.i2cWrites[10].second)
     }
 }

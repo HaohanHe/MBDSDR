@@ -72,7 +72,8 @@ object FriendlyError {
             status == 401 || code == "unauthorized" || lower.contains("unauthorized") ||
                 detail.contains("缺少或无效的设备 token") ->
                 "未通过网关验证；重新配对或重新输入配对码"
-            status == 409 || code == "sdr_busy_desktop" || code == "sdr_leased" ||
+            (status == 409 && code !in setOf("sdr_lease_stale", "no_lease", "not_holder") &&
+                !detail.contains("租约")) || code == "sdr_busy_desktop" || code == "sdr_leased" ||
                 detail.contains("占用") || detail.contains("借用中") ->
                 "SDR 正被桌面端或其他设备使用；等对方释放后再试"
             code == "sdr_lease_stale" || code == "no_lease" || code == "not_holder" ||

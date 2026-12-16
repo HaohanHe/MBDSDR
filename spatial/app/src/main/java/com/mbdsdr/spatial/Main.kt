@@ -1537,7 +1537,6 @@ private fun WorkbenchTabBar(selected: WorkbenchTab, onSelect: (WorkbenchTab) -> 
     }
 }
 
-@Composable
 /**
  * 首启欢迎卡：三件事实 + 两个动作 + 可关闭；只读一次，读完落 WelcomeMemory。
  */
@@ -1583,6 +1582,7 @@ private fun WelcomeCard(
     }
 }
 
+@Composable
 private fun WorkbenchObservePage(
     state: ObservationState,
     onOpenSpectrum: () -> Unit,

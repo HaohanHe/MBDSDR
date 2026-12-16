@@ -4008,6 +4008,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:11 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L86：合成 rtl_tcp 验证边界） | 2026-12-17 04:12 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:12 | 本笔 |
+| `spatial/gradle/libs.versions.toml` | 冲刺线/6fc90c2d（Kotlin 升 2.2.10 对齐 usb-serial stdlib） | 2026-12-17 04:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（修复重复/缺失 @Composable 标注） | 2026-12-17 04:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ErrorCopy.kt` | 冲刺线/6fc90c2d（租约失效分支不再被 409 吞掉） | 2026-12-17 04:20 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/Fc0012TunerTest.kt` | 冲刺线/6fc90c2d（I2C 写序列期望补读地址写事务） | 2026-12-17 04:20 | 本笔 |
+| `spatial/README.md` | 冲刺线/6fc90c2d（版本表 Kotlin 2.2.10） | 2026-12-17 04:20 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L87：空间端编译单测跑通） | 2026-12-17 04:20 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
