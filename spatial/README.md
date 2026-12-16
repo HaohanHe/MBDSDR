@@ -461,3 +461,11 @@ PICO Space Pro / PICO OS 6 把主机全功能 Type-C 作为外部接口，系统
   GLB 放到星方向 3.2 m，信息卡挂在该方向的 AttachmentPanel 上，相机读数另给
   转向指引。**世界锚定面板的朝向/遮挡与真机可读性未验证**。
 - 未在真实夜空、未在 PICO 设备上做端到端验收。
+
+## 本地直插 UX 加固（X1–X4，2026-12-16）
+
+- `ui/ErrorCopy.kt` `FriendlyError`：连不上网关/超时/DNS/401/锁定/配对码/角色/SDR 租约忙/4xx/5xx 给两段式标题，原始串保留在 detail；已接入 `GatewayController.pair()`、`SdrPanel` 14 处异常直出、`Main.kt` 7 处兜底。
+- `ui/Chrome.kt` `IndeterminateProgress`：呼吸光点 + 可选「已等 N s」，不做假百分比；`ActionChip` 选中态加 6dp 圆点（色+形双通道）。
+- `ui/WelcomeMemory.kt`：首启欢迎卡只在「未读 && 非演示运行 && 用户打开工作台观测页」三条件同时成立时出现；HUD「帮助」pill 重看欢迎与手势提示；12 秒手势提示改为只自动出现一次、可重召；演示剧本未改。
+- 字号：主界面各页（SdrPanel / SkyCanvas / SpectrumCanvas / HardwareModelGallery / TerrainPreview）由 `PicoTheme.typography.bodySmall` 统一改为 `UiType.Caption`（14sp Medium）；仅 `StationPanel.kt` 尚余 2 处（他线在途）。`SdrStatusTone` 纯函数替换「含未即警告」的色调启发式。
+- 运行验证待另一台电脑（`gradlew :app:testDebugUnitTest :app:assembleDebug` + 模拟器手检）；批次-commit 对照见 `docs/ux-sprint-20261216.md`。

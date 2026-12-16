@@ -244,3 +244,11 @@ repos/      克隆的上游源码（仅供学习，不入产品路径）
 - **Python `python -m mbdsdr_ai.core.mcp_server`**：控制器定向子集，便于在测试台与自动化脚本里直接驱动设备。
 - **Python `mbdsdr-mcp`**：完整 AI 注册表镜像，随 Python 包安装；源码 checkout 也可用 `python mbdsdr_ai_mcp_server.py`。全量面与 registry 的双向差由 `python scripts/tool_surface_audit.py` 独立钉住，不能借控制器子集白名单掩盖缺失。
 - **写门并非统一参数协议**：C++ 与控制器 Python 面走 `arm_manual` / 手动 gate；全量 AI 镜像走 `ToolCallGate` 的外部一次性 `confirm_token`（模型自报 `arm_manual` 不构成确认）。三条入口都必须在工具实现前拦截未确认写动作，但客户端不能假定参数名或令牌语义相同。
+
+## 用户体验（三端，2026-12-16）
+
+- 口径：`docs/ux-copy-guide.md`（错误三段式、空态四分类、三端字体口径、首启引导原则、豁免登记）；术语沿用 `docs/terminology.md`。
+- spatial：配对/控制/回放等失败走两段式文案（`FriendlyError`，原始信息保留在 detail 括号）；连接/采集/离线解码有不定态进度（呼吸光点 + 已等秒数，不造百分比）；选中态 ActionChip 色+圆点双通道；工作台「观测」页首启欢迎卡（只读一次、演示运行期抑制、不挡星空）+ HUD「帮助」可重看手势教学；主界面字号统一 `UiType.Caption`（14sp Medium），状态色调走 `SdrStatusTone`。
+- desktop：`_show_error_dialog` 漏斗覆盖导出/枚举/扫频/回放/录音前探测/录音库/网关卡等弹窗；界面字号全部经 `themes.qss_font_size()`（100% 缩放像素不变，125%/150% 生效；画布/painter 字体登记豁免）；首次启动自动打开非模态帮助「三步上手」页一次（offscreen 自动化不触发）；设备常驻在线：启动自动连 SDR/GNSS、GNSS 自动端口拔插改号重连、重连中状态可见、改设置即时重连（`docs/always-on-20261216.md`）。
+- mobile：iOS 过境通知权限请求修正；定位权限前置理由对话框；AppToast / AppHaptics（配对成功、连接成功、录音起停、过境提醒）；首启引导横幅加「去看天空」；空态工厂 `noRecordings / noActivity / connectionError`；错误 SnackBar 人话+下一步+原始信息；各页面文案迁入官方 gen-l10n（三语 arb 普通键集对齐；无本地化 delegate 的测试宿主回落中文常量）；`fontFamilyFallback` 接 `AppTokens.sansFallback`。
+- 逐批记录与 commit 对照：`docs/ux-sprint-20261216.md`。运行验证（Gradle / pytest / Flutter / 模拟器）在另一台电脑执行，清单见 `RUNSHEET-20261219-截图录屏执行单.md` 第八、九章；移动端在 `flutter analyze` / `test` 之前必须先跑 `flutter gen-l10n`。
