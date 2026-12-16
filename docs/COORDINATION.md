@@ -3824,6 +3824,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（spectrum_page l10n 提取（L74 四页收口）） | 2026-12-16 23:15 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（spectrum_page l10n 提取（L74 四页收口）） | 2026-12-16 23:15 | 本笔 |
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（§7.7 四元组行号重定位（spectrum_page 文案提取后 909→1240）） | 2026-12-16 23:15 | 本笔 |
+| `mobile/lib/app/tokens.dart` | 冲刺线/6fc90c2d（散点样式清理 caliperB token） | 2026-12-16 23:17 | 本笔 |
+| `mobile/lib/widgets/spectrum_display.dart` | 冲刺线/6fc90c2d（散点样式清理 caliperB token） | 2026-12-16 23:17 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（散点样式清理 caliperB token） | 2026-12-16 23:17 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

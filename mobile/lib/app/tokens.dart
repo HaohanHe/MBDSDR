@@ -48,6 +48,9 @@ abstract final class AppTokens {
   static const Color warning = Color(0xFFE0B35A);
   static const Color danger = Color(0xFFE74C3C);
 
+  /// B 游标线色（品红）：频谱画游标 B 线与标签。
+  static const Color caliperB = Color(0xFFE57FD0);
+
   // ---------------------------------------------------------------- 圆角
   static const double radiusPanel = 24;
   static const double radiusCard = 10;

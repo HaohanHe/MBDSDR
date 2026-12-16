@@ -659,7 +659,7 @@ class _SpectrumPainter extends CustomPainter {
         if (x >= 0 && x <= size.width) {
           bx = x;
           canvas.drawLine(Offset(x, 0), Offset(x, size.height),
-              Paint()..color = const Color(0xFFE57FD0)..strokeWidth = 1.2);
+              Paint()..color = AppTokens.caliperB..strokeWidth = 1.2);
         }
       }
       // 顶部 A / B 标签。
@@ -682,7 +682,7 @@ class _SpectrumPainter extends CustomPainter {
           text: 'B',
           style: AppTokens.mono.copyWith(
             fontSize: AppTokens.annotationFontSize,
-            color: const Color(0xFFE57FD0),
+            color: AppTokens.caliperB,
             fontWeight: AppTokens.weightMedium,
           ),
         );
