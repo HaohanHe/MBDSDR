@@ -379,21 +379,29 @@ class _RecordingList extends StatelessWidget {
               ),
               if (isPlaying) ...[
                 const SizedBox(width: AppTokens.spacingS),
-                Text(
-                  l10n.recordingsReplayBadge,
-                  style: AppTokens.auxiliary.copyWith(
-                    color: AppTokens.warning,
-                    fontWeight: FontWeight.bold,
+                Flexible(
+                  child: Text(
+                    l10n.recordingsReplayBadge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTokens.auxiliary.copyWith(
+                      color: AppTokens.warning,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
               if (r.complete == false) ...[
                 const SizedBox(width: AppTokens.spacingS),
-                Text(
-                  l10n.recordingsIncomplete,
-                  style: AppTokens.auxiliary.copyWith(
-                    color: AppTokens.danger,
-                    fontWeight: FontWeight.bold,
+                Flexible(
+                  child: Text(
+                    l10n.recordingsIncomplete,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTokens.auxiliary.copyWith(
+                      color: AppTokens.danger,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],

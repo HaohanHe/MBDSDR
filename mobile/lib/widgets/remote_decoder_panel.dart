@@ -222,7 +222,14 @@ class _SourceCard extends StatelessWidget {
                   size: AppTokens.iconSizeInline,
                   color: AppTokens.textAt(AppTokens.textAlphaFaint)),
               const SizedBox(width: AppTokens.spacingS),
-              Text(source, style: AppTokens.auxiliary),
+              Flexible(
+                child: Text(
+                  source,
+                  style: AppTokens.auxiliary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: AppTokens.spacingS),

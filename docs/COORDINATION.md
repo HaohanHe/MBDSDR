@@ -3985,6 +3985,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/bookmark_tap_test.dart` | 冲刺线/6fc90c2d（书签跳频用例补 Connected 前置） | 2026-12-17 03:47 | 本笔 |
 | `mobile/test/sky_calibration_page_test.dart` | 冲刺线/6fc90c2d（校准键数量断言同步 50） | 2026-12-17 03:47 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:47 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（引导卡卫星名 Expanded 省略防溢出） | 2026-12-17 03:50 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（回放/不完整徽标 Flexible 省略） | 2026-12-17 03:50 | 本笔 |
+| `mobile/lib/widgets/remote_decoder_panel.dart` | 冲刺线/6fc90c2d（来源标注 Flexible 省略） | 2026-12-17 03:50 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:50 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

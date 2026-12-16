@@ -1633,9 +1633,16 @@ class _GuidanceCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(v.name, style: AppTokens.sectionTitle),
-              const Spacer(),
-              if (aligned)
+              Expanded(
+                child: Text(
+                  v.name,
+                  style: AppTokens.sectionTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (aligned) ...[
+                const SizedBox(width: AppTokens.spacingS),
                 Text(
                   t.aligned,
                   style: const TextStyle(
@@ -1643,6 +1650,7 @@ class _GuidanceCard extends StatelessWidget {
                     fontWeight: AppTokens.weightSemi,
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: AppTokens.spacingS),
