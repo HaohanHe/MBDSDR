@@ -4049,6 +4049,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L94 AI 空态去设置自动滚到 AI 助手分区真机验证） | 2026-12-17 05:45 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L95 AI key 保存/清除与工具清单真机 release 验证） | 2026-12-17 05:59 | 本笔 |
 | `NOTICE.md` | 冲刺线/6fc90c2d（usb-serial 版本订正 3.12.0→3.10.0（实际锁定版本）） | 2026-12-17 06:06 | 本笔 |
+| `spatial/README.md` | 冲刺线/6fc90c2d（README 断言修正：Stage style=2 / abiFilters +x86_64 / 演示站不再是 0,0） | 2026-12-17 06:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

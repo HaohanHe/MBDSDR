@@ -2,8 +2,8 @@
 
 MBDSDR 的 PICO Spatial（Android/Kotlin）入口。它不是另一个产品：四块内容与桌面、手机共用同一套语义，数据默认来自导出的 **spatial bundle**；bundle 路径离线，网关与 SDR 只在用户操作下联网，不伪造星空。M4 的只读网关客户端与主窗网关面板已就绪，可在用户操作下读取权威端 `/panorama`、`/passes`；M4.2 已接授权、rtl_tcp 连接、调谐与相对幅度谱。四窗未用增量数据替换 bundle。
 
-**默认入口是 Full Space 天球**（`Stage("immersive-sky")`，`ImmersiveActivity` 持
-`pico.spatial.stage.id`，`stage.style=3` FULL）：戴上头显即整个空间为真实星表星空，
+**默认入口是 Progressive Stage 天球**（`Stage("immersive-sky")`，`ImmersiveActivity` 持
+`pico.spatial.stage.id`，`stage.style=2` Progressive；SDK 契约 1=Mixed/2=Progressive/3=Full，默认与 openStage 一致以支持皇冠混合）：戴上头显即整个空间为真实星表星空，
 不是先看到一个平面窗口。手部追踪就绪时，抬起手/食指的 AimPose 射线直接反解
 方位/高度并匹配命名星；不支持或未授权时如实显示「手部追踪不可用」并退回 HUD 步进，
 绝不假装手部已就绪。四窗降为**可选工作台**，由天球 HUD 的「工作台」按需打开。
@@ -27,7 +27,7 @@ HUD 另有「今夜导览」：按月亮 → 五大行星（固定亮序）→ �
 | Spatial BOM | 6.2.8 |
 | AGP / Kotlin | 8.8.2 / 2.0.0 |
 | compileSdk / minSdk / targetSdk | 35 / 34 / 35 |
-| abiFilters | arm64-v8a |
+| abiFilters | arm64-v8a + x86_64 |
 | Gradle | 8.10.2 |
 
 依赖仓库包含 `https://artifact.bytedance.com/repository/Volcengine`（Spatial 制品）。
@@ -84,7 +84,7 @@ python scripts/export_spatial_bundle.py <档案>.observation.json -o <输出目�
 
 ## 演示脚本（约 3 分钟，头显优先）
 
-1. **0:00** 启动应用：直接进入 Full Space 天球（默认示例站点 0,0，真实星表），
+1. **0:00** 启动应用：直接进入 Stage 天球（默认演示站 43.84, 126.55，非用户位置；真实星表），
    整个空间是星空，不是四窗。
 2. **0:30** 抬起手/食指指向一颗星：HUD 显示「手部 · 星名 · 星座 · 星等/光年/光谱」；
    手部追踪不可用时如实显示原因，并可用 HUD 步进按钮。
