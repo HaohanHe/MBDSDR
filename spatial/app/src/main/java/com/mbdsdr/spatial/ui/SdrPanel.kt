@@ -60,7 +60,6 @@ import com.mbdsdr.spatial.sdr.iqWavSummary
 import com.mbdsdr.spatial.sdr.playRecordedSpectrum
 import com.mbdsdr.spatial.sdr.readSpectrumLoop
 import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import com.mbdsdr.spatial.ui.UiTokens
@@ -1274,7 +1273,7 @@ fun SdrPanel(
         ) {
             Text(
                 text = if (compact) "中心频率" else "SDR 接收（头显直连）",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextSecondary,
             )
             if (compact) {
@@ -1292,7 +1291,7 @@ fun SdrPanel(
                     freqText = input.filter { it.isDigit() || it == '.' }.take(8)
                 },
                 modifier = Modifier.width(if (compact) 184.dp else 110.dp),
-                textStyle = if (compact) UiType.Title else PicoTheme.typography.bodySmall,
+                textStyle = if (compact) UiType.Title else UiType.Caption,
                 colors = darkTextFieldColors(),
             )
             if (compact) {
@@ -1306,7 +1305,7 @@ fun SdrPanel(
             }
             Text(
                 text = "MHz",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
             if (localUsbAvailable || localSource) {
@@ -1328,7 +1327,7 @@ fun SdrPanel(
                         running -> "停止"
                         else -> "开始接收"
                     },
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                 )
             }
         }
@@ -1339,7 +1338,7 @@ fun SdrPanel(
         ) {
             Text(
                 text = "增益",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextSecondary,
             )
             TextField(
@@ -1355,7 +1354,7 @@ fun SdrPanel(
             )
             Text(
                 text = "dB（空=自动）",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
             TextField(
@@ -1368,7 +1367,7 @@ fun SdrPanel(
             )
             Text(
                 text = "PPM",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
         }
@@ -1385,19 +1384,19 @@ fun SdrPanel(
         ) {
             Text(
                 text = "常用频率",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextSecondary,
             )
             Button(onClick = { saveCurrentBookmark() }) {
-                Text(text = "存当前", style = PicoTheme.typography.bodySmall)
+                Text(text = "存当前", style = UiType.Caption)
             }
             Button(onClick = { clearBookmarks() }, enabled = bookmarks.isNotEmpty()) {
-                Text(text = "清空", style = PicoTheme.typography.bodySmall)
+                Text(text = "清空", style = UiType.Caption)
             }
             if (bookmarks.isEmpty()) {
                 Text(
                     text = "无：存下当前频率，下次一点即填",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     color = UiTokens.TextTertiary,
                 )
             }
@@ -1408,7 +1407,7 @@ fun SdrPanel(
                     Button(onClick = { applyBookmark(bookmark) }) {
                         Text(
                             text = bookmark.label,
-                            style = PicoTheme.typography.bodySmall,
+                            style = UiType.Caption,
                         )
                     }
                 }
@@ -1424,9 +1423,7 @@ fun SdrPanel(
         Text(
             text = status,
             style = UiType.Body,
-            color = if (status.contains("失败") || status.contains("无法") ||
-                status.contains("中断") || status.contains("未")
-            ) {
+            color = if (SdrStatusTone.toneOf(status) == StatusTone.HONEST) {
                 UiTokens.Honest
             } else {
                 UiTokens.Status
@@ -1473,36 +1470,36 @@ fun SdrPanel(
             ) {
                 Text(
                     text = if (listening) "停止收听" else "收听",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                 )
             }
             Button(
                 onClick = { chooseMode(DemodMode.NFM) },
                 enabled = audioMode != DemodMode.NFM,
             ) {
-                Text(text = "NFM", style = PicoTheme.typography.bodySmall)
+                Text(text = "NFM", style = UiType.Caption)
             }
             Button(
                 onClick = { chooseMode(DemodMode.AM) },
                 enabled = audioMode != DemodMode.AM,
             ) {
-                Text(text = "AM", style = PicoTheme.typography.bodySmall)
+                Text(text = "AM", style = UiType.Caption)
             }
             Button(
                 onClick = { chooseMode(DemodMode.WFM) },
                 enabled = audioMode != DemodMode.WFM,
             ) {
-                Text(text = "WFM", style = PicoTheme.typography.bodySmall)
+                Text(text = "WFM", style = UiType.Caption)
             }
             Button(
                 onClick = { clearSstv() },
                 enabled = sstvText != null,
             ) {
-                Text(text = "清除 SSTV", style = PicoTheme.typography.bodySmall)
+                Text(text = "清除 SSTV", style = UiType.Caption)
             }
             Text(
                 text = "单声道 · NFM 4.5 kHz 信道低通 / WFM 去加重 · 无静噪",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
             }
@@ -1511,13 +1508,13 @@ fun SdrPanel(
         Text(
             text = audioText
                 ?: "收听：NFM 窄带话音 / AM 航空 / WFM 广播（单声道）；缓冲满会丢段",
-            style = PicoTheme.typography.bodySmall,
+            style = UiType.Caption,
             color = UiTokens.TextTertiary,
         )
         sstvText?.let {
             Text(
                 text = it,
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.Status,
             )
         }
@@ -1542,19 +1539,19 @@ fun SdrPanel(
             ) {
                 Text(
                     text = if (aptActive) "停止 APT" else "APT 收集",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                 )
             }
             Text(
                 text = "NOAA 137 MHz · 2400 Hz AM · 仅 NFM · ±17 kHz；上限 60 s",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
         }
         aptText?.let {
             Text(
                 text = it,
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.Status,
             )
         }
@@ -1583,19 +1580,19 @@ fun SdrPanel(
             ) {
                 Text(
                     text = if (dopplerFollow) "停止多普勒" else "多普勒跟随",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                 )
             }
             Text(
                 text = if (passName.isBlank()) "无过境数据" else "过境：$passName",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
         }
         Text(
             text = dopplerText
                 ?: "多普勒跟随：按过境轨迹每秒重调中心频率；需接收中且轨迹覆盖此刻",
-            style = PicoTheme.typography.bodySmall,
+            style = UiType.Caption,
             color = UiTokens.TextTertiary,
         )
         Row(
@@ -1610,12 +1607,12 @@ fun SdrPanel(
             ) {
                 Text(
                     text = if (recording) "停止录制" else "录制 IQ8",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                 )
             }
             Text(
                 text = "WAV · 原始基带，不解调",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
         }
@@ -1626,7 +1623,7 @@ fun SdrPanel(
             } else {
                 recordText
             },
-            style = PicoTheme.typography.bodySmall,
+            style = UiType.Caption,
             color = UiTokens.TextTertiary,
         )
         Row(
@@ -1642,19 +1639,19 @@ fun SdrPanel(
             ) {
                 Text(
                     text = if (playing) "停止回放" else "回放最近录制",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                 )
             }
             Text(
                 text = "仅频谱，不解调",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
         }
         Text(
             text = playbackText
                 ?: "回放：读取 iq/ 里最新的 WAV，按 5 帧/秒重画频谱与瀑布",
-            style = PicoTheme.typography.bodySmall,
+            style = UiType.Caption,
             color = UiTokens.TextTertiary,
         )
         Row(
@@ -1666,18 +1663,18 @@ fun SdrPanel(
                 enabled = offlineJob == null && offlineAptJob == null && !running &&
                     !playing && !recording && !stopping && !cleanupFailed,
             ) {
-                Text(text = "离线解 SSTV", style = PicoTheme.typography.bodySmall)
+                Text(text = "离线解 SSTV", style = UiType.Caption)
             }
             Button(
                 onClick = { startOfflineApt() },
                 enabled = offlineJob == null && offlineAptJob == null && !running &&
                     !playing && !recording && !stopping && !cleanupFailed,
             ) {
-                Text(text = "离线解 APT", style = PicoTheme.typography.bodySmall)
+                Text(text = "离线解 APT", style = UiType.Caption)
             }
             Text(
                 text = "录制 IQ → NFM → Robot 36/72 或 APT（最多 100/120 s）",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
         }
@@ -1690,7 +1687,7 @@ fun SdrPanel(
             } else {
                 Text(
                     text = it,
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     color = UiTokens.Status,
                 )
             }
@@ -1711,7 +1708,7 @@ fun SdrPanel(
             } else {
                 Text(
                     text = it,
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     color = UiTokens.Status,
                 )
             }
@@ -1728,7 +1725,7 @@ fun SdrPanel(
         if (spectrum.isNotEmpty()) {
             Text(
                 text = "相对幅度谱（按峰值归一化，不是 dBm；黄线≈局部峰值）",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
             val peakHz = if (tunedCenterHz > 0L) {
@@ -1741,7 +1738,7 @@ fun SdrPanel(
                 Text(
                     text = "估算峰值 ${SdrFormat.formatCenterMhz(Math.round(peakHz))}" +
                         "（按相对幅度，非校准；已忽略中心 DC 尖峰）",
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     color = UiTokens.TextTertiary,
                 )
             }
@@ -1752,7 +1749,7 @@ fun SdrPanel(
                         "峰-噪 %.0f dB（本帧最强 bin（不含中心 DC）÷ 中位 bin；相对幅度，非 dBm）",
                         it,
                     ),
-                    style = PicoTheme.typography.bodySmall,
+                    style = UiType.Caption,
                     color = UiTokens.TextTertiary,
                 )
             }
@@ -1806,7 +1803,7 @@ fun SdrPanel(
         if (!compact && waterfallTick > 0 && waterfall.count > 0) {
             Text(
                 text = "瀑布（相对幅度，最近 ${waterfall.rows} 帧；不是 dBm）",
-                style = PicoTheme.typography.bodySmall,
+                style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )
             WaterfallCanvas(
