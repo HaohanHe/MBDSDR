@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/pages/activity_log_page.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:provider/provider.dart';
 
@@ -103,6 +104,9 @@ void main() {
 
   group('ActivityLogPage', () {
     Widget wrapPage(SettingsService s) => MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('zh'),
           home: ChangeNotifierProvider<SettingsService>.value(
             value: s,
             child: const ActivityLogPage(),
