@@ -571,7 +571,7 @@ class _ControlPanel extends StatelessWidget {
         controller.status == ConnectionStatus.connecting) {
       await controller.disconnect();
     } else {
-      await controller.connect(rtlHost.trim(), rtlPort);
+      await controller.connect(rtlHost.trim(), rtlPort); if (controller.status == ConnectionStatus.connected) { unawaited(AppHaptics.success()); }
     }
   }
 
