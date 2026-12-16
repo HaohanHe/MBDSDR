@@ -4,40 +4,50 @@
 import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../models/task_step.dart';
 
 /// 把真实工具调用翻译成用户能理解的动作状态。未知工具保留原名，
 /// 不猜测功能，也不冒充已实现。
-String humanToolStatus(TaskStep step) {
+String humanToolStatus(TaskStep step, {AppLocalizations? l10n}) {
   final String? action = switch (step.tool) {
-    'set_frequency' || 'tune_frequency' => '正在转向目标频率',
-    'set_mode' => '正在切换接收模式',
-    'set_gain' => '正在调整接收灵敏度',
-    'set_sample_rate' => '正在调整接收带宽',
-    'start_recording' => '正在开始接收',
-    'stop_recording' => '正在保存录音',
-    'set_squelch' => '正在调整信号门限',
-    'predict_passes' => '正在预测目标过境',
+    'set_frequency' || 'tune_frequency' =>
+      l10n?.taskProgressTune ?? '正在转向目标频率',
+    'set_mode' => l10n?.taskProgressMode ?? '正在切换接收模式',
+    'set_gain' => l10n?.taskProgressGain ?? '正在调整接收灵敏度',
+    'set_sample_rate' => l10n?.taskProgressSampleRate ?? '正在调整接收带宽',
+    'start_recording' => l10n?.taskProgressStartRecording ?? '正在开始接收',
+    'stop_recording' => l10n?.taskProgressStopRecording ?? '正在保存录音',
+    'set_squelch' => l10n?.taskProgressSquelch ?? '正在调整信号门限',
+    'predict_passes' => l10n?.taskProgressPredictPasses ?? '正在预测目标过境',
     'get_status' ||
     'get_recording_state' ||
     'get_squelch_status' ||
-    'get_scan_status' => '正在检查设备状态',
-    'list_bookmarks' || 'list_recordings' => '正在查找已存内容',
+    'get_scan_status' => l10n?.taskProgressCheckStatus ?? '正在检查设备状态',
+    'list_bookmarks' || 'list_recordings' =>
+      l10n?.taskProgressListSaved ?? '正在查找已存内容',
     _ => null,
   };
   if (action == null) {
     return switch (step.status) {
-      TaskStepStatus.running => '正在执行 ${step.tool}',
-      TaskStepStatus.success => '${step.tool}：已完成',
-      TaskStepStatus.failed => '${step.tool}：未完成',
+      TaskStepStatus.running =>
+        l10n?.taskProgressRunningTool(step.tool) ?? '正在执行 ${step.tool}',
+      TaskStepStatus.success =>
+        l10n?.taskProgressToolDone(step.tool) ?? '${step.tool}：已完成',
+      TaskStepStatus.failed =>
+        l10n?.taskProgressToolFailed(step.tool) ?? '${step.tool}：未完成',
     };
   }
   final bool needsConfirmation =
       step.status == TaskStepStatus.failed &&
       (step.summary.contains('gated') || step.summary.contains('手动模式'));
-  if (needsConfirmation) return '需要你确认';
-  if (step.status == TaskStepStatus.success) return '已完成';
-  if (step.status == TaskStepStatus.failed) return '未完成';
+  if (needsConfirmation) return l10n?.taskProgressNeedsConfirm ?? '需要你确认';
+  if (step.status == TaskStepStatus.success) {
+    return l10n?.taskProgressDone ?? '已完成';
+  }
+  if (step.status == TaskStepStatus.failed) {
+    return l10n?.taskProgressNotDone ?? '未完成';
+  }
   return action;
 }
 
@@ -65,7 +75,7 @@ class TaskProgressView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: AppTokens.spacingS),
             child: Text(
-              '执行步骤',
+              AppLocalizations.of(context)?.taskStepsTitle ?? '执行步骤',
               style: AppTokens.auxiliary.copyWith(
                 fontSize: AppTokens.annotationFontSize,
                 color: AppTokens.textAt(AppTokens.textAlphaTertiary),
@@ -94,6 +104,7 @@ class _StepRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppTokens.spacingS),
       child: Row(
@@ -120,7 +131,7 @@ class _StepRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
-                  humanToolStatus(step),
+                  humanToolStatus(step, l10n: l10n),
                   style: AppTokens.auxiliary.copyWith(
                     fontSize: AppTokens.annotationFontSize + 1,
                     fontWeight: AppTokens.weightMedium,

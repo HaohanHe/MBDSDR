@@ -19,6 +19,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../models/control_hub.dart';
 import '../services/control_hub_client.dart';
 import 'empty_state.dart';
@@ -146,13 +147,17 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     if (widget.client == null) {
       return EmptyState(
         icon: Icons.dns_outlined,
-        title: '未配置桌面 ControlHub',
-        message: '在「设置」中填写桌面 ControlHub 的主机与端口，'
-            '即可只读查看远程 POCSAG / M17 / VOR 解码结果。',
-        actionLabel: widget.onOpenSettings == null ? null : '去设置',
+        title: l10n?.remoteDecoderUnconfiguredTitle ?? '未配置桌面 ControlHub',
+        message: l10n?.remoteDecoderUnconfiguredMessage ??
+            '在「设置」中填写桌面 ControlHub 的主机与端口，'
+                '即可只读查看远程 POCSAG / M17 / VOR 解码结果。',
+        actionLabel: widget.onOpenSettings == null
+            ? null
+            : (l10n?.chatOpenSettings ?? '去设置'),
         onAction: widget.onOpenSettings,
       );
     }
@@ -166,9 +171,10 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
       case _Phase.error:
         return EmptyState(
           icon: Icons.cloud_off_outlined,
-          title: '无法连接远程解码引擎',
-          message: '${_error ?? '未知错误'}\n解码在桌面引擎进行，移动端仅为查看器。',
-          actionLabel: '重试',
+          title: l10n?.remoteDecoderConnectFailedTitle ?? '无法连接远程解码引擎',
+          message: '${_error ?? (l10n?.remoteDecoderUnknownError ?? '未知错误')}\n'
+              '${l10n?.remoteDecoderViewerNote ?? '解码在桌面引擎进行，移动端仅为查看器。'}',
+          actionLabel: l10n?.emptyRetry ?? '重试',
           onAction: _refresh,
         );
       case _Phase.ready:
@@ -177,17 +183,17 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _SourceCard(
-              source: '远程引擎 · POCSAG',
+              source: l10n?.remoteDecoderSource('POCSAG') ?? '远程引擎 · POCSAG',
               child: PocsagMessageList(messages: _pocsag),
             ),
             const SizedBox(height: AppTokens.spacingM),
             _SourceCard(
-              source: '远程引擎 · M17',
+              source: l10n?.remoteDecoderSource('M17') ?? '远程引擎 · M17',
               child: M17CallList(calls: _m17),
             ),
             const SizedBox(height: AppTokens.spacingM),
             _SourceCard(
-              source: '远程引擎 · VOR',
+              source: l10n?.remoteDecoderSource('VOR') ?? '远程引擎 · VOR',
               child: VorRadialView(result: _vor),
             ),
           ],
@@ -237,8 +243,9 @@ class PocsagMessageList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     if (messages.isEmpty) {
-      return const Text('暂无寻呼消息（桌面引擎无 POCSAG 解码）',
+      return Text(l10n?.pocsagEmpty ?? '暂无寻呼消息（桌面引擎无 POCSAG 解码）',
           style: AppTokens.auxiliary);
     }
     return Column(
@@ -256,7 +263,7 @@ class PocsagMessageList extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
                     Text('RIC ${m.address}', style: AppTokens.mono),
-                    Text('功能 ${m.function}', style: AppTokens.mono),
+                    Text(l10n?.pocsagFunction('${m.function}') ?? '功能 ${m.function}', style: AppTokens.mono),
                     _Badge(label: m.type.label),
                   ],
                 ),
@@ -283,8 +290,9 @@ class M17CallList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     if (calls.isEmpty) {
-      return const Text('暂无 M17 呼叫（桌面引擎无 M17 解码）',
+      return Text(l10n?.m17Empty ?? '暂无 M17 呼叫（桌面引擎无 M17 解码）',
           style: AppTokens.auxiliary);
     }
     return Column(
@@ -308,8 +316,8 @@ class M17CallList extends StatelessWidget {
                       tone: c.crcOk ? _BadgeTone.good : _BadgeTone.bad,
                     ),
                     if (c.voiceUndecoded)
-                      const _Badge(
-                        label: '语音 · 未解码',
+                      _Badge(
+                        label: l10n?.m17VoiceUndecoded ?? '语音 · 未解码',
                         tone: _BadgeTone.warn,
                       ),
                   ],
@@ -338,6 +346,7 @@ class VorRadialView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,7 +354,9 @@ class VorRadialView extends StatelessWidget {
         Row(
           children: <Widget>[
             _Badge(
-              label: result.locked ? '已锁定' : '未锁定',
+              label: result.locked
+                  ? (l10n?.vorLocked ?? '已锁定')
+                  : (l10n?.vorUnlocked ?? '未锁定'),
               tone: result.locked ? _BadgeTone.good : _BadgeTone.neutral,
             ),
             const Spacer(),
@@ -374,8 +385,9 @@ class VorRadialView extends StatelessWidget {
           children: <Widget>[
             Text(
               result.locked
-                  ? '质量 ${(result.quality * 100).round()}%'
-                  : '未锁定：不显示方位',
+                  ? (l10n?.vorQuality((result.quality * 100).round()) ??
+                      '质量 ${(result.quality * 100).round()}%')
+                  : (l10n?.vorUnlockedNote ?? '未锁定：不显示方位'),
               style: AppTokens.auxiliary,
             ),
             if (result.morseId.trim().isNotEmpty)
