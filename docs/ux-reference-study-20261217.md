@@ -71,7 +71,8 @@
 
 - 参考项目只用于观察文案与交互规律，未复制任何 GPL/闭源代码；反编译项目只读取打包后的字符串与资源。
 - 本轮全部改动只经本机静态核对（arb JSON 与键集/占位符比对、Dart/Kotlin 括号配对、Python `ast.parse`、等行数/等行尾断言、`verify_claims`）；`flutter gen-l10n` / `analyze` / `test`、Gradle 单测、pytest、模拟器均 `not_verified`，待另一台电脑一次验收。
-- 诚实标注（未校准、档案回放非实时、缺测/未知、估算）全部保留；身份红线与桌面铁律（不出现受限词、不用「所在地」）在原位复核。
+- 诚实标注（未校准、档案回放非实时、缺测/未知、估算）全部保留；身份红线与桌面铁律（不出现受限词、不写具体居住地指代词）在原位复核。
+- 未纳入本轮的移动端硬编码面（如实记欠账）：`readout_source.dart` 读数来源后缀常量、`task_template.dart` 模板标题/提示、`help_page.dart`（中文优先豁免）、`camera_capture.dart` 等内部异常文案，以及他线在途文件 `pointing_page.dart`、`device_info_card.dart`。
 
 ## 五、后续补批（同日）
 
