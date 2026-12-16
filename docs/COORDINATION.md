@@ -4053,6 +4053,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（指向引导仰角不可用不再误点亮已对准；自动多普勒已开时可关闭） | 2026-12-17 06:18 | 本笔 |
 | `mobile/lib/pages/spacetime_status.dart` | 冲刺线/6fc90c2d（有目标但未连接不再显示陈旧频率） | 2026-12-17 06:18 | 本笔 |
 | `mobile/test/spacetime_status_test.dart` | 冲刺线/6fc90c2d（新增未连接目标不显示频率测试） | 2026-12-17 06:18 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 移动端指向引导/自动多普勒/时空状态三处修复与重建） | 2026-12-17 06:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
