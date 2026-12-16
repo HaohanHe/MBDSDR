@@ -187,7 +187,8 @@ class SpacetimeStatus {
     final hasTarget = targetName != null && targetName.isNotEmpty;
     late final SpCell t;
     if (hasTarget) {
-      final f = (freqHz != null && freqHz > 0)
+      // 未连接时不把陈旧/默认频率贴在目标后面（与录音页/桌面同一诚实口径）。
+      final f = (radioConnected && freqHz != null && freqHz > 0)
           ? ' · ${(freqHz / 1e6).toStringAsFixed(4)} MHz'
           : '';
       t = SpCell(title: s.titleTarget, text: '$targetName$f', role: SpRole.info);

@@ -83,6 +83,25 @@ void main() {
       expect(s.doppler.text, '未补偿（无目标）');
     });
 
+    test('有目标但未连接 -> 不显示陈旧/默认频率；连接后才附加频率', () {
+      final off = SpacetimeStatus.fromServices(
+        fix: GnssFix.empty,
+        targetName: 'ISS',
+        freqHz: 144000000,
+        radioConnected: false,
+      );
+      expect(off.target.text, 'ISS');
+      expect(off.target.text, isNot(contains('MHz')));
+
+      final on = SpacetimeStatus.fromServices(
+        fix: GnssFix.empty,
+        targetName: 'ISS',
+        freqHz: 137100000,
+        radioConnected: true,
+      );
+      expect(on.target.text, 'ISS · 137.1000 MHz');
+    });
+
     test('有目标 + 真实多普勒 -> 显示补偿值数字；无 Doppler 不显示数字', () {
       final withDop = SpacetimeStatus.fromServices(
         fix: GnssFix.empty,

@@ -1249,7 +1249,8 @@ class _DopplerAutoControl extends StatelessWidget {
               ],
             ),
           ),
-          Switch(value: value, onChanged: enabled ? onChanged : null),
+          // 已开启时即使条件暂不满足也允许关闭，避免 1 Hz 闭环卡在打开态无法停。
+          Switch(value: value, onChanged: (enabled || value) ? onChanged : null),
         ],
       ),
     );
@@ -1696,6 +1697,8 @@ class _GuidanceCard extends StatelessWidget {
           : t.turnLeft(d.abs().toStringAsFixed(0));
     }
     if (o.pitch == null) {
+      // 仰角不可用就无法判定「已对准」，不能让方位命中单独点亮 ✓。
+      aligned = false;
       elText = t.elAttitudeUnavailable(v.el.toStringAsFixed(0));
     } else {
       final d = v.el - o.pitch!;
