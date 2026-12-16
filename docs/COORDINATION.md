@@ -3846,6 +3846,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/FriendlyErrorTest.kt` | 冲刺线/6fc90c2d（测试断言复推修正（FriendlyError locked / WelcomeMemory gesture）） | 2026-12-16 23:42 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/WelcomeMemoryTest.kt` | 冲刺线/6fc90c2d（测试断言复推修正（FriendlyError locked / WelcomeMemory gesture）） | 2026-12-16 23:42 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（测试断言复推修正（FriendlyError locked / WelcomeMemory gesture）） | 2026-12-16 23:42 | 本笔 |
+| `desktop/device_panel.py` | 冲刺线/6fc90c2d（热插拔常驻守卫：未显示不启计时器） | 2026-12-16 23:47 | 本笔 |
+| `tests/test_device_panel_hotplug_watch.py` | 冲刺线/6fc90c2d（热插拔常驻守卫：未显示不启计时器） | 2026-12-16 23:47 | 本笔 |
+| `docs/always-on-20261216.md` | 冲刺线/6fc90c2d（热插拔常驻守卫：未显示不启计时器） | 2026-12-16 23:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

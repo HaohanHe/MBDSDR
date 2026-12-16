@@ -282,15 +282,23 @@ class DevicePanel(QWidget):
         # 但自动重连策略开启期间（设备常驻在线场景）主窗会调 set_hotplug_watch(True)，
         # 面板隐藏也继续轮询，插回设备能立刻发现；用户断开或策略关闭时再停表。
         self._hotplug_watch_always = False
+        self._ever_shown = False
 
     def set_hotplug_watch(self, enabled: bool) -> None:
         """自动重连策略开启期间：面板隐藏也继续热插拔轮询。
 
         默认关闭（保持不可见即停表）；主窗在启动自动连接 / 手动连接 / 设置启用自动恢复时
         打开，用户点断开或策略关闭时关掉（面板不可见则同步停表）。
+        主窗从未显示、面板也从未显示过（如单元测试构造期）时只记住意图不启动计时器，
+        避免在测试事件循环里发生真实 USB 枚举；窗口可见后照常轮询。
         """
         self._hotplug_watch_always = bool(enabled)
         if self._hotplug_watch_always:
+            win = self.window()
+            host_visible = self.isVisible() or (
+                win is not None and win is not self and win.isVisible())
+            if not (host_visible or self._ever_shown):
+                return
             if not self._hotplug_timer.isActive():
                 self._hotplug_timer.start()
         elif not self.isVisible():
@@ -298,6 +306,7 @@ class DevicePanel(QWidget):
 
     def showEvent(self, event):  # noqa: N802 - Qt 命名
         super().showEvent(event)
+        self._ever_shown = True
         if not self._hotplug_timer.isActive():
             self._hotplug_timer.start()
 

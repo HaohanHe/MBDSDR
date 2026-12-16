@@ -36,6 +36,12 @@ def test_hidden_panel_polls_only_when_watch_enabled():
         panel._first_enum_timer.stop()
         assert panel._hotplug_watch_always is False
 
+        # 主窗/面板都从未显示过（测试构造期）：只记住意图不启计时器，不在事件循环里枚举真实 USB
+        panel.set_hotplug_watch(True)
+        assert panel._hotplug_timer.isActive() is False
+        assert panel._hotplug_watch_always is True
+        panel.set_hotplug_watch(False)
+
         panel.show()
         app.processEvents()
         panel._first_enum_timer.stop()
