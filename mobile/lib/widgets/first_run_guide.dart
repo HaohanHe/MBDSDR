@@ -17,6 +17,7 @@ class FirstRunGuide extends StatelessWidget {
     super.key,
     required this.onOpenSettings,
     required this.onDismiss,
+    required this.onOpenSky,
   });
 
   /// 跳转设置页（由外壳注入：切到设置页下标）。
@@ -24,6 +25,9 @@ class FirstRunGuide extends StatelessWidget {
 
   /// 「知道了」：写持久化标记并移除横幅。
   final VoidCallback onDismiss;
+
+  /// 「去看天空」：直接切到天空页（天空只需 1 次点击，≤3 步见真实星空）。
+  final VoidCallback onOpenSky;
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +65,10 @@ class FirstRunGuide extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: AppTokens.spacingS,
               children: <Widget>[
+                FilledButton.tonal(
+                  onPressed: onOpenSky,
+                  child: Text(l10n.guideGoSky),
+                ),
                 TextButton(
                   onPressed: onDismiss,
                   child: Text(l10n.guideDismiss),

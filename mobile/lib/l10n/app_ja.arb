@@ -625,5 +625,10 @@
       "targetAz": {"type": "String"},
       "targetAlt": {"type": "String"}
     }
-  }
+  },
+  "guideGoSky": "空を見に行く",
+  "locationRationaleTitle": "位置情報の用途",
+  "locationRationaleBody": "MBDSDR は通過時刻・可視衛星・コンパスの向きの計算に位置情報を使います。端末内のみで使用し、外部には送信しません。",
+  "locationRationaleContinue": "許可へ進む",
+  "locationRationaleCancel": "今はしない"
 }

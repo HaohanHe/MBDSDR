@@ -625,5 +625,10 @@
       "targetAz": {"type": "String"},
       "targetAlt": {"type": "String"}
     }
-  }
+  },
+  "guideGoSky": "Go to sky",
+  "locationRationaleTitle": "What location is used for",
+  "locationRationaleBody": "MBDSDR uses your location to compute pass times, visible satellites and compass direction. It stays on this device and is never uploaded.",
+  "locationRationaleContinue": "Continue",
+  "locationRationaleCancel": "Not now"
 }

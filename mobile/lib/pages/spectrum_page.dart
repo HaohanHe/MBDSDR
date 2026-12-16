@@ -20,7 +20,7 @@ import '../services/radio_controller.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/remote_decoder_panel.dart';
 import '../widgets/s_meter.dart';
-import '../widgets/spectrum_display.dart';
+import '../widgets/spectrum_display.dart'; import '../widgets/haptics.dart';
 
 /// 由解调模式派生的信道带宽（Hz）。移动端带宽随模式而定，不单独控制。
 int bandwidthForMode(DemodMode mode) => switch (mode) {
@@ -40,7 +40,7 @@ Future<void> _setFrequencyOrReport(
     if (!context.mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text('调谐失败：$e')));
+    ).showSnackBar(SnackBar(content: Text('调谐失败：没能切到目标频率。下一步：确认已连接后再试（原始信息：$e）')));
   }
 }
 
@@ -1133,14 +1133,14 @@ class _ControlPanel extends StatelessWidget {
                       ? () async {
                           try {
                             if (controller.recording) {
-                              await controller.stopRecording();
+                              await controller.stopRecording(); unawaited(AppHaptics.recordToggle());
                             } else {
-                              await controller.startRecording();
+                              await controller.startRecording(); unawaited(AppHaptics.recordToggle());
                             }
                           } catch (e) {
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('录音操作失败：$e')),
+                              SnackBar(content: Text('录音操作失败：下一步：确认已连接且存储可写后重试（原始信息：$e）')),
                             );
                           }
                         }

@@ -476,7 +476,7 @@ class _HomeShellState extends State<HomeShell> {
         return Column(
           children: <Widget>[
             FirstRunGuide(
-              onOpenSettings: _openSettings,
+              onOpenSettings: _openSettings, onOpenSky: () => setState(() => _index = 1),
               onDismiss: () => settings.firstRunGuideSeen = true,
             ),
             Expanded(child: stack),

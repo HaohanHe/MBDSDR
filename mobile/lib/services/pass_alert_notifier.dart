@@ -62,9 +62,9 @@ class LocalPassAlertNotifier implements PassAlertNotifier {
           // 会在通知栏显示成一块白色实心方块。
           android: AndroidInitializationSettings('@drawable/ic_stat_pass'),
           iOS: DarwinInitializationSettings(
-            requestAlertPermission: false,
-            requestBadgePermission: false,
-            requestSoundPermission: false,
+            requestAlertPermission: true,
+            requestBadgePermission: true,
+            requestSoundPermission: true,
           ),
         ),
       );

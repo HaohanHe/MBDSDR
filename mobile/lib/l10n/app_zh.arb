@@ -739,5 +739,10 @@
       "targetAz": {"type": "String"},
       "targetAlt": {"type": "String"}
     }
-  }
+  },
+  "guideGoSky": "去看天空",
+  "locationRationaleTitle": "定位用来做什么",
+  "locationRationaleBody": "MBDSDR 用位置计算过境时刻、可见卫星和罗盘方向，只在本机使用，不上传服务器。",
+  "locationRationaleContinue": "继续授权",
+  "locationRationaleCancel": "暂不授权"
 }

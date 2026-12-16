@@ -3759,6 +3759,17 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_welcome_state.py` | 冲刺线/6fc90c2d（X7 desktop 首启欢迎） | 2026-12-16 22:34 | 本笔 |
 | `desktop/main.py` | 冲刺线/6fc90c2d（X7 desktop 首启欢迎） | 2026-12-16 22:34 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X7 desktop 首启欢迎） | 2026-12-16 22:34 | 本笔 |
+| `mobile/lib/widgets/app_toast.dart` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/widgets/haptics.dart` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/widgets/first_run_guide.dart` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/services/pass_alert_notifier.dart` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

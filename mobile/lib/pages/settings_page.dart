@@ -11,6 +11,8 @@ import '../services/device_gateway_status_controller.dart';
 import '../services/radio_controller.dart';
 import '../services/settings_service.dart';
 import '../widgets/device_info_card.dart';
+import '../widgets/app_toast.dart';
+import '../widgets/haptics.dart';
 import '../widgets/timing_panel.dart';
 
 // ============================================================================
@@ -152,13 +154,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _toast(String message, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: error ? AppTokens.danger : AppTokens.bgBar,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    AppToast.show(context, message, error: error);
   }
 
   // ------------------------------------------------------------ 各字段保存
@@ -445,7 +441,7 @@ class _SettingsPageState extends State<SettingsPage> {
       });
       _gwCodeCtrl.clear();
       _gwNameCtrl.text = confirmedName;
-      _toast(l10n.toastGatewayPaired);
+      _toast(l10n.toastGatewayPaired); unawaited(AppHaptics.success());
     } on DeviceGatewayException catch (e) {
       if (!pairRequestCurrent()) return;
       _toast(l10n.toastGatewayPairFailed(e.message), error: true);
@@ -977,6 +973,29 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   // ------------------------------------------------------------ 自动定位
+  /// 定位权限前置理由：先说清为什么用定位（过境/可见星/罗盘，仅本机），
+  /// 用户同意后再触发系统授权弹窗；被拒后再次点定位仍会先看到这一页。
+  Future<bool> _confirmLocationRationale(AppLocalizations l10n) async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(l10n.locationRationaleTitle),
+        content: Text(l10n.locationRationaleBody),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.locationRationaleCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.locationRationaleContinue),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
   Future<void> _locate() async {
     // 文案在异步间隙之前取定（use_build_context_synchronously 口径）。
     final AppLocalizations l10n = AppLocalizations.of(context)!;
@@ -989,6 +1008,8 @@ class _SettingsPageState extends State<SettingsPage> {
       }
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
+        if (!mounted) return;
+        if (!await _confirmLocationRationale(l10n)) return;
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.deniedForever) {
