@@ -11,7 +11,58 @@ import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
 import '../app/tool_catalog.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../widgets/empty_state.dart';
+
+/// 工具清单页文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
+/// widget 侧从 AppLocalizations 注入其他语言；无 l10n 祖先时回落中文。
+class ToolsCatalogStrings {
+  const ToolsCatalogStrings({
+    required this.title,
+    required this.emptyTitle,
+    required this.emptyMessage,
+    required this.implementedTag,
+    required this.desktopOnlyTag,
+    required this.mobileMissingTag,
+    AppLocalizations? l10n,
+  }) : _l10n = l10n;
+
+  final String title;
+  final String emptyTitle;
+  final String emptyMessage;
+  final String implementedTag;
+  final String desktopOnlyTag;
+  final String mobileMissingTag;
+
+  /// 非 null 时，带插值的方法直接委托给生成的 l10n 方法。
+  final AppLocalizations? _l10n;
+
+  static const ToolsCatalogStrings zh = ToolsCatalogStrings(
+    title: 'AI 工具清单',
+    emptyTitle: '暂无工具目录',
+    emptyMessage: '工具清单数据为空。',
+    implementedTag: '已接入',
+    desktopOnlyTag: '桌面端提供',
+    mobileMissingTag: '移动端未接入',
+  );
+
+  factory ToolsCatalogStrings.of(AppLocalizations l10n) => ToolsCatalogStrings(
+    title: l10n.chatToolsTooltip,
+    emptyTitle: l10n.toolsCatalogEmptyTitle,
+    emptyMessage: l10n.toolsCatalogEmptyMessage,
+    implementedTag: l10n.toolsCatalogImplemented,
+    desktopOnlyTag: l10n.toolsCatalogDesktopOnly,
+    mobileMissingTag: l10n.toolsCatalogMobileMissing,
+    l10n: l10n,
+  );
+
+  String intro(String count) =>
+      _l10n?.toolsCatalogIntro(count) ??
+      '桌面端共 $count 个 Agent 工具；本页只读对照。'
+          '「已接入」表示与移动端 AI 当前注册工具同名；其余标注'
+          '「桌面端提供 / 移动端未接入」，是诚实缺口而非能力声明。'
+          'read=只读 / write=写动作（手动模式被拦截）。';
+}
 
 class ToolsCatalogPage extends StatelessWidget {
   const ToolsCatalogPage({super.key, this.implemented = kMobileImplementedToolNames});
@@ -21,18 +72,21 @@ class ToolsCatalogPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final ToolsCatalogStrings t =
+        l10n == null ? ToolsCatalogStrings.zh : ToolsCatalogStrings.of(l10n);
     const all = kDesktopToolCatalog;
     return Scaffold(
       backgroundColor: AppTokens.bgMain,
       appBar: AppBar(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('AI 工具清单', style: AppTokens.appTitle),
+        title: Text(t.title, style: AppTokens.appTitle),
       ),
       body: all.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: Icons.build_circle_outlined,
-              title: '暂无工具目录',
-              message: '工具清单数据为空。',
+              title: t.emptyTitle,
+              message: t.emptyMessage,
             )
           : ListView(
               children: [
@@ -40,10 +94,7 @@ class ToolsCatalogPage extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.all(AppTokens.spacingM),
                   child: Text(
-                    '桌面端共 ${all.length} 个 Agent 工具；本页只读对照。'
-                    '「已接入」表示与移动端 AI 当前注册工具同名；其余标注'
-                    '「桌面端提供 / 移动端未接入」，是诚实缺口而非能力声明。'
-                    'read=只读 / write=写动作（手动模式被拦截）。',
+                    t.intro('${all.length}'),
                     style: AppTokens.auxiliary,
                   ),
                 ),
@@ -63,6 +114,9 @@ class _ToolTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final ToolsCatalogStrings t =
+        l10n == null ? ToolsCatalogStrings.zh : ToolsCatalogStrings.of(l10n);
     return ListTile(
       dense: true,
       leading: Icon(
@@ -91,7 +145,7 @@ class _ToolTile extends StatelessWidget {
             ),
             if (implemented)
               Text(
-                '已接入',
+                t.implementedTag,
                 style: AppTokens.auxiliary.copyWith(
                   height: 1.0,
                   color: AppTokens.success,
@@ -99,14 +153,14 @@ class _ToolTile extends StatelessWidget {
               )
             else ...<Widget>[
               Text(
-                '桌面端提供',
+                t.desktopOnlyTag,
                 style: AppTokens.auxiliary.copyWith(
                   height: 1.0,
                   color: AppTokens.textSecondary,
                 ),
               ),
               Text(
-                '移动端未接入',
+                t.mobileMissingTag,
                 style: AppTokens.auxiliary.copyWith(
                   height: 1.0,
                   color: AppTokens.textSecondary,

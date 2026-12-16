@@ -3827,6 +3827,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/app/tokens.dart` | 冲刺线/6fc90c2d（散点样式清理 caliperB token） | 2026-12-16 23:17 | 本笔 |
 | `mobile/lib/widgets/spectrum_display.dart` | 冲刺线/6fc90c2d（散点样式清理 caliperB token） | 2026-12-16 23:17 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（散点样式清理 caliperB token） | 2026-12-16 23:17 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（sky_page/tools_catalog l10n 提取（L75 收口）） | 2026-12-16 23:25 | 本笔 |
+| `mobile/lib/pages/tools_catalog_page.dart` | 冲刺线/6fc90c2d（sky_page/tools_catalog l10n 提取（L75 收口）） | 2026-12-16 23:25 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（sky_page/tools_catalog l10n 提取（L75 收口）） | 2026-12-16 23:25 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（sky_page/tools_catalog l10n 提取（L75 收口）） | 2026-12-16 23:25 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（sky_page/tools_catalog l10n 提取（L75 收口）） | 2026-12-16 23:25 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（sky_page/tools_catalog l10n 提取（L75 收口）） | 2026-12-16 23:25 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（sky_page/tools_catalog l10n 提取（L75 收口）） | 2026-12-16 23:25 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

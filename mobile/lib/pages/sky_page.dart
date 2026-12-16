@@ -13,6 +13,7 @@ import 'package:mbdsdr_mobile/astro/sgp4.dart';
 import 'package:mbdsdr_mobile/astro/tle.dart';
 import 'package:mbdsdr_mobile/astro/tle_freshness.dart';
 import 'package:mbdsdr_mobile/gnss/usb_gnss_controller.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/models/satellite_downlink.dart';
@@ -29,6 +30,193 @@ import 'package:mbdsdr_mobile/services/satellite_capture.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
 import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
+
+/// 天空页文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
+/// widget 侧从 AppLocalizations 注入其他语言；无 l10n 祖先时回落中文。
+class SkyStrings {
+  const SkyStrings({
+    required this.title,
+    required this.calibrationTooltip,
+    required this.setupGuideTooltip,
+    required this.pointingTooltip,
+    required this.locating,
+    required this.dopplerAutoTitle,
+    required this.dopplerAutoSubActive,
+    required this.dopplerAutoSubDisabled,
+    required this.stationUnlocated,
+    required this.retry,
+    required this.retryLocate,
+    required this.locationDisabled,
+    required this.locationDenied,
+    required this.locationDeniedForever,
+    required this.locationUnavailable,
+    required this.enableLocation,
+    required this.aligned,
+    required this.passesEmpty,
+    required this.capture,
+    required this.noDownlink,
+    required this.navTitle,
+    required this.navNoEphemeris,
+    required this.navEmpty,
+    required this.captureNoRadio,
+    required this.reasonNoStation,
+    required this.reasonNoTle,
+    required this.reasonSgp4,
+    required this.scrubberNeedsStationAndTle,
+    required this.previewRealtime,
+    AppLocalizations? l10n,
+  }) : _l10n = l10n;
+
+  final String title;
+  final String calibrationTooltip;
+  final String setupGuideTooltip;
+  final String pointingTooltip;
+  final String locating;
+  final String dopplerAutoTitle;
+  final String dopplerAutoSubActive;
+  final String dopplerAutoSubDisabled;
+  final String stationUnlocated;
+  final String retry;
+  final String retryLocate;
+  final String locationDisabled;
+  final String locationDenied;
+  final String locationDeniedForever;
+  final String locationUnavailable;
+  final String enableLocation;
+  final String aligned;
+  final String passesEmpty;
+  final String capture;
+  final String noDownlink;
+  final String navTitle;
+  final String navNoEphemeris;
+  final String navEmpty;
+  final String captureNoRadio;
+  final String reasonNoStation;
+  final String reasonNoTle;
+  final String reasonSgp4;
+  final String scrubberNeedsStationAndTle;
+  final String previewRealtime;
+
+  /// 非 null 时，带插值的方法直接委托给生成的 l10n 方法。
+  final AppLocalizations? _l10n;
+
+  static const SkyStrings zh = SkyStrings(
+    title: '天空过境',
+    calibrationTooltip: '两星校准',
+    setupGuideTooltip: '架设指导',
+    pointingTooltip: '指天视图',
+    locating: '正在获取位置…',
+    dopplerAutoTitle: '实时多普勒补偿',
+    dopplerAutoSubActive: '1 Hz 限幅闭环改频（对齐桌面）',
+    dopplerAutoSubDisabled: '需已连接接收机并选中目录内目标',
+    stationUnlocated: '未定位',
+    retry: '重试',
+    retryLocate: '重试定位',
+    locationDisabled: '定位服务未开启。过境预测需要您的位置。',
+    locationDenied: '定位权限被拒绝，无法计算可见过境。',
+    locationDeniedForever: '定位权限被永久拒绝，请在系统设置中开启。',
+    locationUnavailable: '定位服务已开启，但这一次拿不到位置（可能室内或卫星信号不足）。',
+    enableLocation: '开启定位',
+    aligned: '已对准 ✓',
+    passesEmpty: '未来 24h 无可见过境',
+    capture: '捕获',
+    noDownlink: '无下行频率数据',
+    navTitle: '在视导航卫星（预测·SGP4 传播，非实时接收）',
+    navNoEphemeris: '无导航星历·需联网拉取 GNSS TLE',
+    navEmpty: '当前无在地平线上的导航卫星',
+    captureNoRadio: '接收机未连接，无法捕获',
+    reasonNoStation: '缺少本站坐标，无法计算当前方位/仰角',
+    reasonNoTle: '缺少该卫星 TLE，无法计算当前方位/仰角',
+    reasonSgp4: 'SGP4 传播失败，无法计算当前方位/仰角',
+    scrubberNeedsStationAndTle: '需要本站与 TLE 后可拖拽预览时间',
+    previewRealtime: '实时',
+  );
+
+  factory SkyStrings.of(AppLocalizations l10n) => SkyStrings(
+    title: l10n.skyTitle,
+    calibrationTooltip: l10n.calibrationTitle,
+    setupGuideTooltip: l10n.skySetupGuideTooltip,
+    pointingTooltip: l10n.skyPointingTooltip,
+    locating: l10n.skyLocating,
+    dopplerAutoTitle: l10n.skyDopplerAutoTitle,
+    dopplerAutoSubActive: l10n.skyDopplerAutoSubActive,
+    dopplerAutoSubDisabled: l10n.skyDopplerAutoSubDisabled,
+    stationUnlocated: l10n.skyStationUnlocated,
+    retry: l10n.emptyRetry,
+    retryLocate: l10n.emptyRetryLocate,
+    locationDisabled: l10n.skyLocationDisabled,
+    locationDenied: l10n.skyLocationDenied,
+    locationDeniedForever: l10n.skyLocationDeniedForever,
+    locationUnavailable: l10n.skyLocationUnavailable,
+    enableLocation: l10n.skyEnableLocation,
+    aligned: l10n.skyAligned,
+    passesEmpty: l10n.skyPassesEmpty,
+    capture: l10n.skyCapture,
+    noDownlink: l10n.skyNoDownlink,
+    navTitle: l10n.skyNavTitle,
+    navNoEphemeris: l10n.skyNavNoEphemeris,
+    navEmpty: l10n.skyNavEmpty,
+    captureNoRadio: l10n.skyCaptureNoRadio,
+    reasonNoStation: l10n.skyReasonNoStation,
+    reasonNoTle: l10n.skyReasonNoTle,
+    reasonSgp4: l10n.skyReasonSgp4,
+    scrubberNeedsStationAndTle: l10n.skyScrubberNeedsStationAndTle,
+    previewRealtime: l10n.skyPreviewRealtime,
+    l10n: l10n,
+  );
+
+  String stationCoords(String lat, String lon) =>
+      _l10n?.skyStationCoords(lat, lon) ?? '本站 $lat, $lon';
+
+  String updatedAt(String time) => _l10n?.skyUpdatedAt(time) ?? '更新于 $time';
+
+  String previewPlusMinutes(String minutes) =>
+      _l10n?.skyPreviewPlusMinutes(minutes) ?? '预览 +$minutes 分';
+
+  String previewMinutes(String minutes) =>
+      _l10n?.skyPreviewMinutes(minutes) ?? '预览 $minutes 分';
+
+  String azCompassUnavailable(String az) =>
+      _l10n?.skyAzCompassUnavailable(az) ?? '方位 $az°（罗盘不可用）';
+
+  String turnRight(String deg) => _l10n?.skyTurnRight(deg) ?? '右转 $deg°';
+
+  String turnLeft(String deg) => _l10n?.skyTurnLeft(deg) ?? '左转 $deg°';
+
+  String elAttitudeUnavailable(String el) =>
+      _l10n?.skyElAttitudeUnavailable(el) ?? '仰角 $el°（姿态不可用）';
+
+  String raisePhone(String deg) =>
+      _l10n?.skyRaisePhone(deg) ?? '抬高手机 $deg°';
+
+  String lowerPhone(String deg) =>
+      _l10n?.skyLowerPhone(deg) ?? '降低手机 $deg°';
+
+  String targetAzEl(String az, String el) =>
+      _l10n?.skyTargetAzEl(az, el) ?? '目标 az $az° / el $el°';
+
+  String passSubtitle(
+    String time,
+    String maxEl,
+    String minutes,
+    String riseAz,
+  ) =>
+      _l10n?.skyPassSubtitle(time, maxEl, minutes, riseAz) ??
+      '$time 升起 · 最高仰角 $maxEl° · 持续 $minutes 分 · 升起方位 $riseAz°';
+
+  String navPredictedPrefix(String name) =>
+      _l10n?.skyNavPredictedPrefix(name) ?? '预: $name';
+
+  String navSubtitle(String az, String el, String range) =>
+      _l10n?.skyNavSubtitle(az, el, range) ??
+      '方位 $az° · 仰角 $el° · 距离 $range km';
+
+  String refreshFailed(String error) =>
+      _l10n?.skyRefreshFailed(error) ?? '刷新失败：$error';
+
+  String captureNotOpened(String msg, String reason) =>
+      _l10n?.skyCaptureNotOpened(msg, reason) ?? '$msg；未打开指天视图：$reason';
+}
 
 /// 捕获后跳指天视图所需的目标几何；[target] 为 null 时 [reason] 说明缺什么。
 typedef CapturePointingTarget = ({AzEl? target, Tle? tle, String? reason});
@@ -62,6 +250,9 @@ class SkyController extends ChangeNotifier {
   final LocationService _loc;
   final OrientationService _ori;
   final DateTime Function() _clock;
+
+  /// 文案束：widget 侧由 SkyPage 注入本地化；无注入时默认中文。
+  SkyStrings strings = SkyStrings.zh;
 
   /// 外壳手填本站位置（非 null 时跳过定位）。
   final Station? manualStation;
@@ -322,7 +513,7 @@ class SkyController extends ChangeNotifier {
   Future<CaptureOutcome> capture(Pass p) async {
     final r = radio;
     if (r == null) {
-      return const CaptureUnavailable(reason: '接收机未连接，无法捕获');
+      return CaptureUnavailable(reason: strings.captureNoRadio);
     }
     Tle? tle;
     for (final t in _tles) {
@@ -347,7 +538,7 @@ class SkyController extends ChangeNotifier {
   CapturePointingTarget currentPointingTarget(Pass p) {
     final st = station;
     if (st == null) {
-      return (target: null, tle: null, reason: '缺少本站坐标，无法计算当前方位/仰角');
+      return (target: null, tle: null, reason: strings.reasonNoStation);
     }
     Tle? tle;
     for (final t in _tles) {
@@ -357,7 +548,7 @@ class SkyController extends ChangeNotifier {
       }
     }
     if (tle == null) {
-      return (target: null, tle: null, reason: '缺少该卫星 TLE，无法计算当前方位/仰角');
+      return (target: null, tle: null, reason: strings.reasonNoTle);
     }
     try {
       return (
@@ -366,7 +557,7 @@ class SkyController extends ChangeNotifier {
         reason: null,
       );
     } on Sgp4Exception {
-      return (target: null, tle: null, reason: 'SGP4 传播失败，无法计算当前方位/仰角');
+      return (target: null, tle: null, reason: strings.reasonSgp4);
     }
   }
 
@@ -419,7 +610,7 @@ class SkyController extends ChangeNotifier {
       // 只给中文原因，不把异常类名糊到用户脸上。
       _error = e.message;
     } catch (e) {
-      _error = '刷新失败：$e';
+      _error = strings.refreshFailed('$e');
     }
     _refreshing = false;
     notifyListeners();
@@ -638,28 +829,31 @@ class _SkyPageState extends State<SkyPage> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
+    _c.strings = t;
     return Scaffold(
       backgroundColor: AppTokens.bgMain,
       appBar: AppBar(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('天空过境', style: AppTokens.appTitle),
+        title: Text(t.title, style: AppTokens.appTitle),
         actions: [
           if (widget.settings != null)
             IconButton(
               key: const Key('sky-open-calibration'),
               icon: const Icon(Icons.center_focus_strong, color: AppTokens.accent),
-              tooltip: '两星校准',
+              tooltip: t.calibrationTooltip,
               onPressed: _openCalibration,
             ),
           if (widget.onOpenSetupGuide != null)
             IconButton(
               icon: const Icon(Icons.camera_alt_outlined, color: AppTokens.accent),
-              tooltip: '架设指导',
+              tooltip: t.setupGuideTooltip,
               onPressed: widget.onOpenSetupGuide,
             ),
           IconButton(
             icon: const Icon(Icons.explore_outlined, color: AppTokens.accent),
-            tooltip: '指天视图',
+            tooltip: t.pointingTooltip,
             onPressed: _openPointing,
           ),
           IconButton(
@@ -683,7 +877,7 @@ class _SkyPageState extends State<SkyPage> {
                 ),
               ),
       ),
-      body: _buildBody(),
+      body: _buildBody(t),
     );
   }
 
@@ -719,16 +913,16 @@ class _SkyPageState extends State<SkyPage> {
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(SkyStrings t) {
     if (_c.station == null) {
       if (_c.locStatus == LocationStatus.locating) {
-        return const Center(
+        return Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(),
-              SizedBox(height: AppTokens.spacingL),
-              Text('正在获取位置…', style: AppTokens.auxiliary),
+              const CircularProgressIndicator(),
+              const SizedBox(height: AppTokens.spacingL),
+              Text(t.locating, style: AppTokens.auxiliary),
             ],
           ),
         );
@@ -905,7 +1099,11 @@ class _DopplerAutoControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String sub = enabled ? '1 Hz 限幅闭环改频（对齐桌面）' : '需已连接接收机并选中目录内目标';
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
+    final String sub = enabled
+        ? t.dopplerAutoSubActive
+        : t.dopplerAutoSubDisabled;
     return Container(
       constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
       margin: const EdgeInsets.fromLTRB(
@@ -932,7 +1130,7 @@ class _DopplerAutoControl extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('实时多普勒补偿', style: AppTokens.body),
+                Text(t.dopplerAutoTitle, style: AppTokens.body),
                 Text(
                   sub,
                   style: AppTokens.auxiliary.copyWith(
@@ -969,14 +1167,19 @@ class _StatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = clock.toLocal();
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
+    final now = clock.toLocal();
     final timeText = withSource(
-      '${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}',
+      '${_two(now.hour)}:${_two(now.minute)}:${_two(now.second)}',
       ReadoutSources.deviceClock,
     );
     final stationText = station == null
-        ? '未定位'
-        : withSource('本站 ${station!.lat}, ${station!.lon}', stationSource);
+        ? t.stationUnlocated
+        : withSource(
+            t.stationCoords('${station!.lat}', '${station!.lon}'),
+            stationSource,
+          );
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppTokens.spacingM,
@@ -1069,6 +1272,8 @@ class _TimeScrubberState extends State<_TimeScrubber> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     if (!widget.enabled) {
       return Container(
         padding: const EdgeInsets.symmetric(
@@ -1079,16 +1284,19 @@ class _TimeScrubberState extends State<_TimeScrubber> {
           color: AppTokens.card1,
           border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
         ),
-        child: const Row(
+        child: Row(
           children: [
-            Icon(
+            const Icon(
               Icons.history,
               size: AppTokens.iconSizeInline,
               color: AppTokens.textSecondary,
             ),
-            SizedBox(width: AppTokens.spacingS),
+            const SizedBox(width: AppTokens.spacingS),
             Expanded(
-              child: Text('需要本站与 TLE 后可拖拽预览时间', style: AppTokens.auxiliary),
+              child: Text(
+                t.scrubberNeedsStationAndTle,
+                style: AppTokens.auxiliary,
+              ),
             ),
           ],
         ),
@@ -1096,15 +1304,15 @@ class _TimeScrubberState extends State<_TimeScrubber> {
     }
 
     final value = _scrubbing ? _dragMin : 0.0;
-    final t = widget.geometryTime?.toLocal();
-    final timeText = t == null
+    final gt = widget.geometryTime?.toLocal();
+    final timeText = gt == null
         ? '--:--:--'
-        : '${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}';
+        : '${_two(gt.hour)}:${_two(gt.minute)}:${_two(gt.second)}';
     final offsetMin = _scrubbing ? _dragMin.round() : 0;
     final (String badge, Color badgeColor) = switch (offsetMin) {
-      0 => ('实时', AppTokens.textSecondary),
-      final m when m > 0 => ('预览 +$m 分', AppTokens.warning),
-      final m => ('预览 $m 分', AppTokens.warning),
+      0 => (t.previewRealtime, AppTokens.textSecondary),
+      final m when m > 0 => (t.previewPlusMinutes('$m'), AppTokens.warning),
+      final m => (t.previewMinutes('$m'), AppTokens.warning),
     };
 
     return Container(
@@ -1205,6 +1413,8 @@ class _GroupChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     return Padding(
       padding: const EdgeInsets.all(AppTokens.spacingM),
       child: Column(
@@ -1232,7 +1442,9 @@ class _GroupChips extends StatelessWidget {
                 children: [
                   if (lastUpdated != null)
                     Text(
-                      '更新于 ${lastUpdated!.toLocal().toString().substring(11, 19)}',
+                      t.updatedAt(
+                        lastUpdated!.toLocal().toString().substring(11, 19),
+                      ),
                       style: AppTokens.auxiliary.copyWith(
                         fontSize: AppTokens.annotationFontSize,
                         color: AppTokens.textAt(AppTokens.textAlphaTertiary),
@@ -1264,6 +1476,8 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
@@ -1279,7 +1493,7 @@ class _ErrorBanner extends StatelessWidget {
           ),
           const SizedBox(width: AppTokens.spacingM),
           Expanded(child: Text(error, style: AppTokens.body)),
-          TextButton(onPressed: onRetry, child: const Text('重试')),
+          TextButton(onPressed: onRetry, child: Text(t.retry)),
         ],
       ),
     );
@@ -1298,12 +1512,14 @@ class _LocationEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     final msg = switch (status) {
-      LocationStatus.locating => '正在获取位置…',
-      LocationStatus.disabled => '定位服务未开启。过境预测需要您的位置。',
-      LocationStatus.denied => '定位权限被拒绝，无法计算可见过境。',
-      LocationStatus.deniedForever => '定位权限被永久拒绝，请在系统设置中开启。',
-      LocationStatus.unavailable => '定位服务已开启，但这一次拿不到位置（可能室内或卫星信号不足）。',
+      LocationStatus.locating => t.locating,
+      LocationStatus.disabled => t.locationDisabled,
+      LocationStatus.denied => t.locationDenied,
+      LocationStatus.deniedForever => t.locationDeniedForever,
+      LocationStatus.unavailable => t.locationUnavailable,
       LocationStatus.available => '',
     };
     // 「拿不到位置」不是权限问题，给「重试」而不是把用户丢进系统设置。
@@ -1322,7 +1538,7 @@ class _LocationEmpty extends StatelessWidget {
             FilledButton.icon(
               onPressed: retryable ? onRetry : onEnable,
               icon: Icon(retryable ? Icons.refresh : Icons.settings),
-              label: Text(retryable ? '重试定位' : '开启定位'),
+              label: Text(retryable ? t.retryLocate : t.enableLocation),
             ),
           ],
         ),
@@ -1338,6 +1554,8 @@ class _GuidanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     final v = controller.selectedVisibility!;
     final o = controller.orientation;
     const tol = 6.0;
@@ -1346,23 +1564,23 @@ class _GuidanceCard extends StatelessWidget {
     String elText;
     var aligned = false;
     if (o.heading == null) {
-      azText = '方位 ${v.az.toStringAsFixed(0)}°（罗盘不可用）';
+      azText = t.azCompassUnavailable(v.az.toStringAsFixed(0));
     } else {
       var d = (v.az - o.heading!) % 360.0;
       if (d > 180) d -= 360;
       aligned = d.abs() < tol;
       azText = d >= 0
-          ? '右转 ${d.abs().toStringAsFixed(0)}°'
-          : '左转 ${d.abs().toStringAsFixed(0)}°';
+          ? t.turnRight(d.abs().toStringAsFixed(0))
+          : t.turnLeft(d.abs().toStringAsFixed(0));
     }
     if (o.pitch == null) {
-      elText = '仰角 ${v.el.toStringAsFixed(0)}°（姿态不可用）';
+      elText = t.elAttitudeUnavailable(v.el.toStringAsFixed(0));
     } else {
       final d = v.el - o.pitch!;
       aligned = aligned && d.abs() < tol;
       elText = d >= 0
-          ? '抬高手机 ${d.toStringAsFixed(0)}°'
-          : '降低手机 ${(-d).toStringAsFixed(0)}°';
+          ? t.raisePhone(d.toStringAsFixed(0))
+          : t.lowerPhone((-d).toStringAsFixed(0));
     }
 
     return Container(
@@ -1377,9 +1595,9 @@ class _GuidanceCard extends StatelessWidget {
               Text(v.name, style: AppTokens.sectionTitle),
               const Spacer(),
               if (aligned)
-                const Text(
-                  '已对准 ✓',
-                  style: TextStyle(
+                Text(
+                  t.aligned,
+                  style: const TextStyle(
                     color: AppTokens.success,
                     fontWeight: AppTokens.weightSemi,
                   ),
@@ -1391,7 +1609,10 @@ class _GuidanceCard extends StatelessWidget {
           Text(elText, style: AppTokens.body),
           Text(
             withSource(
-              '目标 az ${v.az.toStringAsFixed(0)}° / el ${v.el.toStringAsFixed(0)}°',
+              t.targetAzEl(
+                v.az.toStringAsFixed(0),
+                v.el.toStringAsFixed(0),
+              ),
               ReadoutSources.prediction,
             ),
             style: AppTokens.mono,
@@ -1427,14 +1648,16 @@ class _PassList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     if (passes.isEmpty) {
-      const Widget empty = Text('未来 24h 无可见过境', style: AppTokens.auxiliary);
+      final Widget empty = Text(t.passesEmpty, style: AppTokens.auxiliary);
       return embedded
-          ? const Padding(
-              padding: EdgeInsets.all(AppTokens.spacingS),
+          ? Padding(
+              padding: const EdgeInsets.all(AppTokens.spacingS),
               child: Center(child: empty),
             )
-          : const Center(child: empty);
+          : Center(child: empty);
     }
     return ListView.builder(
       shrinkWrap: embedded,
@@ -1442,9 +1665,9 @@ class _PassList extends StatelessWidget {
       itemCount: passes.length,
       itemBuilder: (context, i) {
         final p = passes[i];
-        final t = p.riseTime.toLocal();
-        final hh = t.hour.toString().padLeft(2, '0');
-        final mm = t.minute.toString().padLeft(2, '0');
+        final lt = p.riseTime.toLocal();
+        final hh = lt.hour.toString().padLeft(2, '0');
+        final mm = lt.minute.toString().padLeft(2, '0');
         final hasDl = controller.hasDownlink(p);
         return ListTile(
           dense: true,
@@ -1456,8 +1679,12 @@ class _PassList extends StatelessWidget {
           title: Text(p.name, style: AppTokens.body),
           subtitle: Text(
             withSource(
-              '$hh:$mm 升起 · 最高仰角 ${p.maxEl.toStringAsFixed(0)}° · '
-              '持续 ${p.duration.inMinutes} 分 · 升起方位 ${p.riseAz.toStringAsFixed(0)}°',
+              t.passSubtitle(
+                '$hh:$mm',
+                p.maxEl.toStringAsFixed(0),
+                '${p.duration.inMinutes}',
+                p.riseAz.toStringAsFixed(0),
+              ),
               ReadoutSources.sgp4Prediction,
             ),
             style: AppTokens.auxiliary,
@@ -1466,11 +1693,11 @@ class _PassList extends StatelessWidget {
           trailing: hasDl
               ? TextButton(
                   onPressed: () => _onCapture(context, p),
-                  child: const Text('捕获'),
+                  child: Text(t.capture),
                 )
-              : const Tooltip(
-                  message: '无下行频率数据',
-                  child: Text('无下行频率数据', style: AppTokens.auxiliary),
+              : Tooltip(
+                  message: t.noDownlink,
+                  child: Text(t.noDownlink, style: AppTokens.auxiliary),
                 ),
           onTap: () => controller.select(p.name),
         );
@@ -1479,6 +1706,8 @@ class _PassList extends StatelessWidget {
   }
 
   Future<void> _onCapture(BuildContext context, Pass p) async {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final CaptureOutcome outcome = await controller.capture(p);
@@ -1500,12 +1729,15 @@ class _PassList extends StatelessWidget {
     final AzEl? target = pointing.target;
     final Station? st = controller.station;
     if (target == null || st == null) {
-      final String reason = pointing.reason ?? '缺少本站坐标，无法计算当前方位/仰角';
+      final String reason = pointing.reason ?? t.reasonNoStation;
       messenger
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text('$msg；未打开指天视图：$reason', style: AppTokens.auxiliary),
+            content: Text(
+              t.captureNotOpened(msg, reason),
+              style: AppTokens.auxiliary,
+            ),
           ),
         );
       return;
@@ -1541,6 +1773,8 @@ class _NavSatList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     final nav = controller.visibleNav;
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingS),
@@ -1554,7 +1788,7 @@ class _NavSatList extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            '在视导航卫星（预测·SGP4 传播，非实时接收）',
+            t.navTitle,
             style: AppTokens.auxiliary.copyWith(
               fontSize: AppTokens.annotationFontSize,
               color: AppTokens.textAt(AppTokens.textAlphaTertiary),
@@ -1563,16 +1797,19 @@ class _NavSatList extends StatelessWidget {
           const SizedBox(height: AppTokens.spacingS),
           Expanded(
             child: !controller.hasNavTle
-                ? const Center(
+                ? Center(
                     child: Text(
-                      '无导航星历·需联网拉取 GNSS TLE',
+                      t.navNoEphemeris,
                       style: AppTokens.auxiliary,
                       textAlign: TextAlign.center,
                     ),
                   )
                 : nav.isEmpty
-                ? const Center(
-                    child: Text('当前无在地平线上的导航卫星', style: AppTokens.auxiliary),
+                ? Center(
+                    child: Text(
+                      t.navEmpty,
+                      style: AppTokens.auxiliary,
+                    ),
                   )
                 : ListView.builder(
                     itemCount: nav.length,
@@ -1586,11 +1823,16 @@ class _NavSatList extends StatelessWidget {
                           color: AppTokens.warning,
                           size: AppTokens.iconSizeInlineLg,
                         ),
-                        title: Text('预: ${v.name}', style: AppTokens.body),
+                        title: Text(
+                          t.navPredictedPrefix(v.name),
+                          style: AppTokens.body,
+                        ),
                         subtitle: Text(
-                          '方位 ${v.az.toStringAsFixed(0)}° · '
-                          '仰角 ${v.el.toStringAsFixed(0)}° · '
-                          '距离 ${v.range.toStringAsFixed(0)} km',
+                          t.navSubtitle(
+                            v.az.toStringAsFixed(0),
+                            v.el.toStringAsFixed(0),
+                            v.range.toStringAsFixed(0),
+                          ),
                           style: AppTokens.auxiliary,
                         ),
                       );

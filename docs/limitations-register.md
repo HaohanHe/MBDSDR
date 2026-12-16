@@ -1121,3 +1121,5 @@ python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_inde
 **补记（2026-12-16 晚·二）**：附 AA 的 L78（spatial 剩余 bodySmall）中 SkyCanvas 8 / SpectrumCanvas 1 / HardwareModelGallery 6 / TerrainPreview 1 共 16 处已收口为 `UiType.Caption`（`docs/ux-sprint-20261216.md` X4 补遗节）；仅余 `StationPanel.kt` 2 处（他线脏文件）。运行验证仍 `not_verified`。
 
 **补记（2026-12-16 晚·三）**：附 AA 的 L74 所列四页（spectrum / recordings / activity_log / spacetime_status）硬编码中文已全部迁入 arb 文案束（见 `docs/ux-sprint-20261216.md` X9 深化一至四节；spectrum 因 6 个 widget 测试无本地化 delegate，保留 Dart 内 zh 兜底常量，en/ja 走 arb）；L75 的 sky_page / tools_catalog 全量 l10n 与散点样式欠账不变。运行验证仍 `not_verified`。
+
+**补记（2026-12-16 晚·四）**：附 AA 的 L75 所列 sky_page / tools_catalog_page 硬编码中文已迁入 arb 文案束（`SkyStrings` / `ToolsCatalogStrings`，见 `docs/ux-sprint-20261216.md` X9 深化五；与 spectrum 同理保留 Dart zh 兜底常量以免破无 delegate 的 widget 测试）；L75 的散点 TextStyle 其余项与所有运行验证仍待另一台电脑。
