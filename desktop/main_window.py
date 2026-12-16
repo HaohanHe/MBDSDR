@@ -1671,8 +1671,8 @@ class MainWindow(QMainWindow):
         self._iq_poll_timer.timeout.connect(self._poll_sdr_iq)
 
         # (D) 真实串口 GNSS 轮询定时器：每 1s 读一次 NMEA fix。
-        # 不在启动时自动开串口——用户可能没接 GNSS；等「工具 → 连接 GNSS」手动触发。
-        # 定时器照常跑：未连接时 _poll_gnss 把状态显示为“GNSS: 未连接”。
+        # 启动后 400ms 自动连接 GNSS（auto=true，空端口走 auto_detect，无模块时静默退避重试）；
+        # 定时器照常跑：未连接时 _poll_gnss 显示“GNSS: 未连接”，自动恢复进行中显示“GNSS: 重连中…”。
         self._gnss_timer = QTimer(self)
         # 轮询间隔跟性能档走：省电档 2 s，避免 1 s 一次在主线程反复刷
         # 状态栏/天空图，把 IQ 流水线挤得"原地不动"。
@@ -5876,11 +5876,11 @@ class MainWindow(QMainWindow):
             self._apply_perf_profile(str(value))
         elif key in ("gnss_port", "gnss_baudrate"):
             self._gnss_port = str(self.settings.get("gnss_port", "") or "")
-            try:
-                self._gnss_baudrate = int(
-                    self.settings.get("gnss_baudrate", 9600) or 9600)
-            except (TypeError, ValueError):
-                self._gnss_baudrate = 9600
+            try: self._gnss_baudrate = int(self.settings.get("gnss_baudrate", 9600) or 9600)
+            except (TypeError, ValueError): self._gnss_baudrate = 9600
+            if (not self._gnss.is_connected and not self._gnss_auto_disabled
+                    and os.environ.get("MBDSDR_OFFLINE") != "1"):
+                self._auto_connect_gnss_async()
 
     def _apply_callsign(self, cs: str) -> None:
         """把设置里的呼号同步给兼容垫片与天空视图（页面不再常驻展示）。"""
@@ -18139,7 +18139,7 @@ class MainWindow(QMainWindow):
                 self._auto_connect_gnss_async()
         try:
             if not connected:
-                self.status_gps.setText("GNSS: 未连接")
+                self.status_gps.setText("GNSS: 重连中…" if ((bool(getattr(self._gnss, "started", False)) or self._gnss_auto_thread is not None or self._gnss_retry_timer is not None) and not self._gnss_auto_disabled and os.environ.get("MBDSDR_OFFLINE") != "1") else "GNSS: 未连接")
             else:
                 sats = pos.sats if isinstance(pos.sats, int) and pos.sats >= 0 else 0
                 if pos.lat is not None and pos.lon is not None:

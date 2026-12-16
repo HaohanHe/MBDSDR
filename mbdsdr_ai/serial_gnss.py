@@ -496,6 +496,9 @@ class SerialGNSSReader:
         self._lock = threading.Lock()
         self._port: Optional[str] = None
         self._baudrate: Optional[int] = None
+        # 端口是否由 auto_detect 选出的：拔插导致系统改号（COM5→COM7）时，
+        # 重连应重新自动探测；用户显式指定的端口永远不被自动探测覆盖。
+        self._port_autodetected = False
         # 最近一次 start() 打开失败的原因（类型: 消息）。诊断脚本据此把
         # 「被占用 PermissionError 13」与「本机没有该口」区分开，而不是统一
         # 报成一句无信息量的 False。
@@ -727,6 +730,7 @@ class SerialGNSSReader:
                 self.last_error = "previous GNSS read thread is still stopping"
                 return False
             # 空串 / 纯空格视为未指定 → auto_detect
+            autodetected = False
             if isinstance(port, str) and port.strip() == "":
                 port = None
             if port is None:
@@ -735,6 +739,7 @@ class SerialGNSSReader:
                     self.last_error = "自动探测未找到任何可用串口"
                     return False
                 port, baudrate = info["port"], info["baudrate"]
+                autodetected = True
             elif baudrate is None:
                 # 用户指定了串口号但没给波特率：CH340 GNSS 模块默认 9600
                 baudrate = 9600
@@ -746,6 +751,7 @@ class SerialGNSSReader:
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 return False
             self._port, self._baudrate = port, baudrate
+            self._port_autodetected = autodetected
             self._connected = True
             self._stop_requested.clear()
             self._running.set()
@@ -866,9 +872,26 @@ class SerialGNSSReader:
                 return False
             if not self._running.is_set():
                 return False
+            re_port, re_baud = self._port, self._baudrate
             try:
-                opened = self._open_serial(self._port, self._baudrate)  # type: ignore[arg-type]
+                opened = self._open_serial(re_port, re_baud)  # type: ignore[arg-type]
             except Exception:
+                opened = None
+            if (opened is None and self._port_autodetected
+                    and not self._stop_requested.is_set()):
+                # 自动探测来的端口：旧口号打不开时重新探测一次，找到谁就用谁
+                # （Windows 拔插重枚举可能改号）；用户显式指定的端口不在此列。
+                try:
+                    info = self.auto_detect()
+                except Exception:
+                    info = None
+                if info is not None:
+                    try:
+                        opened = self._open_serial(info["port"], info["baudrate"])
+                        re_port, re_baud = info["port"], info["baudrate"]
+                    except Exception:
+                        opened = None
+            if opened is None:
                 with self._lock:
                     self._ser = None
                     self._connected = False
@@ -882,6 +905,8 @@ class SerialGNSSReader:
                 if not cancelled:
                     self._ser = opened
                     self._connected = True
+                    self._port = re_port
+                    self._baudrate = re_baud
             if cancelled:
                 try:
                     opened.close()
