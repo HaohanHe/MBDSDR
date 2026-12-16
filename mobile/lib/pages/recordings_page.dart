@@ -6,6 +6,7 @@ import '../models/recording.dart';
 import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/settings_service.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../widgets/empty_state.dart';
 
 // ============================================================================
@@ -62,23 +63,24 @@ class RecordingsPage extends StatelessWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, RecordingMeta meta) async {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('删除这条录音', style: AppTokens.sectionTitle),
-        content: const Text(
-          '将同时删除本机 WAV、对应的信息文件（JSON）和索引记录。此操作不可撤销。',
+        title: Text(l10n.recordingsDeleteTitle, style: AppTokens.sectionTitle),
+        content: Text(
+          l10n.recordingsDeleteBody,
           style: AppTokens.body,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+            child: Text(l10n.chatCancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除', style: TextStyle(color: AppTokens.danger)),
+            child: Text(l10n.recordingsDeleteAction, style: TextStyle(color: AppTokens.danger)),
           ),
         ],
       ),
@@ -86,38 +88,39 @@ class RecordingsPage extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     final recordingStore = store;
     if (recordingStore == null) {
-      _showMessage(context, '录音文件库不可用，未删除任何内容', error: true);
+      _showMessage(context, l10n.recordingsStoreUnavailable, error: true);
       return;
     }
     try {
       await recordingStore.delete(meta);
       if (!context.mounted) return;
       settings.removeRecording(meta);
-      _showMessage(context, '录音文件与索引已删除');
+      _showMessage(context, l10n.recordingsDeletedOne);
     } catch (error) {
       if (!context.mounted) return;
-      _showMessage(context, '删除失败，索引已保留：$error', error: true);
+      _showMessage(context, l10n.recordingsDeleteFailed('$error'), error: true);
     }
   }
 
   Future<void> _confirmClear(BuildContext context) async {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('清空录音文件', style: AppTokens.sectionTitle),
-        content: const Text(
-          '将删除全部本机 WAV、对应的信息文件（JSON）和索引记录。此操作不可撤销。',
+        title: Text(l10n.recordingsClearTitle, style: AppTokens.sectionTitle),
+        content: Text(
+          l10n.recordingsClearBody,
           style: AppTokens.body,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+            child: Text(l10n.chatCancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('清空', style: TextStyle(color: AppTokens.danger)),
+            child: Text(l10n.activityLogClear, style: TextStyle(color: AppTokens.danger)),
           ),
         ],
       ),
@@ -125,7 +128,7 @@ class RecordingsPage extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     final recordingStore = store;
     if (recordingStore == null) {
-      _showMessage(context, '录音文件库不可用，未删除任何内容', error: true);
+      _showMessage(context, l10n.recordingsStoreUnavailable, error: true);
       return;
     }
     final entries = List<RecordingMeta>.of(settings.recordings);
@@ -146,11 +149,11 @@ class RecordingsPage extends StatelessWidget {
       settings.removeRecording(meta);
     }
     if (failures.isEmpty) {
-      _showMessage(context, '全部录音文件与索引已删除');
+      _showMessage(context, l10n.recordingsClearedAll);
     } else {
       _showMessage(
         context,
-        '部分录音删除失败，失败项索引已保留：${failures.join('；')}',
+        l10n.recordingsPartialDeleteFailed(failures.join('；')),
         error: true,
       );
     }
@@ -158,6 +161,7 @@ class RecordingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
     // 监听 settings：删除/清空索引后立即重建列表。
     return ListenableBuilder(
       listenable: settings,
@@ -167,10 +171,10 @@ class RecordingsPage extends StatelessWidget {
           backgroundColor: AppTokens.bgMain,
           appBar: AppBar(
             backgroundColor: AppTokens.bgBar,
-            title: const Text('录音', style: AppTokens.appTitle),
+            title: Text(l10n.navRecordings, style: AppTokens.appTitle),
             actions: [
               IconButton(
-                tooltip: '清空',
+                tooltip: l10n.activityLogClear,
                 icon: const Icon(Icons.delete_sweep_outlined),
                 onPressed: recordings.isEmpty
                     ? null
@@ -202,7 +206,7 @@ class RecordingsPage extends StatelessWidget {
                       const SizedBox(width: AppTokens.spacingM),
                       Expanded(
                         child: Text(
-                          '回放失败：$playbackError',
+                          l10n.recordingsPlaybackFailed(playbackError ?? ''),
                           style: AppTokens.body.copyWith(
                             color: AppTokens.danger,
                           ),
@@ -243,6 +247,7 @@ class _ReplayStatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
     final mhz = (playing.frequencyHz / 1e6).toStringAsFixed(4);
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingM),
@@ -258,7 +263,7 @@ class _ReplayStatusBar extends StatelessWidget {
           const SizedBox(width: AppTokens.spacingM),
           Expanded(
             child: Text(
-              '回放中（非实时）：本机录音文件 · $mhz MHz · ${playing.mode.toUpperCase()}',
+              l10n.recordingsPlayingNonRealtime(mhz, playing.mode.toUpperCase()),
               style: AppTokens.auxiliary,
             ),
           ),
@@ -276,16 +281,17 @@ class _AudioRoutingStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
     final conn = switch (radio.status) {
-      ConnectionStatus.connected => '收音中',
-      ConnectionStatus.connecting => '连接中',
-      ConnectionStatus.reconnecting => '重连中',
-      ConnectionStatus.error => '错误',
-      ConnectionStatus.disconnected => '未连接',
+      ConnectionStatus.connected => l10n.recordingsStatusRadioing,
+      ConnectionStatus.connecting => l10n.recordingsStatusConnecting,
+      ConnectionStatus.reconnecting => l10n.recordingsStatusReconnecting,
+      ConnectionStatus.error => l10n.recordingsStatusError,
+      ConnectionStatus.disconnected => l10n.connStatusDisconnected,
     };
     final gate = radio.squelchEnabled
-        ? (radio.squelchOpen ? '静噪开·有声' : '静噪关·静音')
-        : '静噪旁路';
+        ? (radio.squelchOpen ? l10n.recordingsSquelchOpen : l10n.recordingsSquelchClosed)
+        : l10n.recordingsSquelchBypass;
     final mhz = (radio.freqHz / 1e6).toStringAsFixed(4);
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingM),
@@ -338,6 +344,7 @@ class _RecordingList extends StatelessWidget {
     return ListView.builder(
       itemCount: recordings.length,
       itemBuilder: (context, i) {
+        final AppLocalizations l10n = AppLocalizations.of(context)!;
         final r = recordings[i];
         final mhz = (r.frequencyHz / 1e6).toStringAsFixed(4);
         final canPlay =
@@ -370,7 +377,7 @@ class _RecordingList extends StatelessWidget {
               if (isPlaying) ...[
                 const SizedBox(width: AppTokens.spacingS),
                 Text(
-                  '回放·非实时',
+                  l10n.recordingsReplayBadge,
                   style: AppTokens.auxiliary.copyWith(
                     color: AppTokens.warning,
                     fontWeight: FontWeight.bold,
@@ -380,7 +387,7 @@ class _RecordingList extends StatelessWidget {
               if (r.complete == false) ...[
                 const SizedBox(width: AppTokens.spacingS),
                 Text(
-                  '不完整',
+                  l10n.recordingsIncomplete,
                   style: AppTokens.auxiliary.copyWith(
                     color: AppTokens.danger,
                     fontWeight: FontWeight.bold,
@@ -393,11 +400,11 @@ class _RecordingList extends StatelessWidget {
             '${_fmtTime(r.startedAt)}'
             '${r.note.isEmpty ? '' : ' · ${r.note}'}'
             '${r.durationMs != null ? ' · ${(r.durationMs! / 1000).round()}s' : ''}'
-            '${r.complete == false && r.abortedReason != null ? ' · 中断原因：${r.abortedReason}' : ''}',
+            '${r.complete == false && r.abortedReason != null ? ' · ${l10n.recordingsAbortedReason(r.abortedReason!)}' : ''}',
             style: AppTokens.auxiliary,
           ),
           trailing: IconButton(
-            tooltip: '删除',
+            tooltip: l10n.recordingsDeleteAction,
             icon: const Icon(
               Icons.delete_outline,
               size: AppTokens.iconSizeInlineLg,
