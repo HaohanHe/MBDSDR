@@ -960,12 +960,13 @@ class _SkyPageState extends State<SkyPage> {
   /// 本站坐标来源：设置里手填的坐标标「手填」，系统定位标「系统定位」，
   /// 没有可核实来源时标「未知」，不猜。
   String _stationSource() {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     return switch (_c.stationController.source) {
-      StationSource.manual => ReadoutSources.manualStation,
-      StationSource.usbGnss => ReadoutSources.usbGnss,
-      StationSource.systemLocation => ReadoutSources.systemLocation,
-      StationSource.desktopGateway => ReadoutSources.desktopGateway,
-      null => ReadoutSources.unknown,
+      StationSource.manual => readoutManualStation(l10n),
+      StationSource.usbGnss => readoutUsbGnss(l10n),
+      StationSource.systemLocation => readoutSystemLocation(l10n),
+      StationSource.desktopGateway => readoutDesktopGateway(l10n),
+      null => readoutUnknown(l10n),
     };
   }
 
@@ -1191,7 +1192,7 @@ class _StatusBar extends StatelessWidget {
     final now = clock.toLocal();
     final timeText = withSource(
       '${_two(now.hour)}:${_two(now.minute)}:${_two(now.second)}',
-      ReadoutSources.deviceClock,
+      readoutDeviceClock(l10n),
     );
     final stationText = station == null
         ? t.stationUnlocated
@@ -1638,7 +1639,7 @@ class _GuidanceCard extends StatelessWidget {
                 v.az.toStringAsFixed(0),
                 v.el.toStringAsFixed(0),
               ),
-              ReadoutSources.prediction,
+              readoutPrediction(l10n),
             ),
             style: AppTokens.mono,
           ),
@@ -1721,7 +1722,7 @@ class _PassList extends StatelessWidget {
                 '${p.duration.inMinutes}',
                 p.riseAz.toStringAsFixed(0),
               ),
-              ReadoutSources.sgp4Prediction,
+              readoutSgp4Prediction(l10n),
             ),
             style: AppTokens.auxiliary,
           ),

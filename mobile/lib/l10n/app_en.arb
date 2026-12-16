@@ -848,5 +848,16 @@
   "compassSouth": "S",
   "compassWest": "W",
   "taskTemplatesBarTitle": "Templates (tap to fill the draft, then edit)",
-  "skyOpenSettings": "Open system settings"
+  "skyOpenSettings": "Open system settings",
+  "readoutDeviceClock": "Device clock (uncalibrated)",
+  "readoutManualStation": "Manual",
+  "readoutSystemLocation": "System location",
+  "readoutUsbGnss": "USB GNSS",
+  "readoutDesktopGateway": "Desktop gateway",
+  "readoutUnknown": "Unknown",
+  "readoutSgp4Prediction": "Predicted · SGP4",
+  "readoutPrediction": "Predicted",
+  "readoutSetpoint": "Setpoint",
+  "readoutMeasuredPeak": "Measured peak",
+  "readoutDeviceReport": "Device reported"
 }

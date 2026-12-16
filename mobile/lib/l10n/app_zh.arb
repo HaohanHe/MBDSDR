@@ -997,5 +997,16 @@
   "compassSouth": "南",
   "compassWest": "西",
   "taskTemplatesBarTitle": "任务模板（点击填入草稿，可再修改）",
-  "skyOpenSettings": "去系统设置"
+  "skyOpenSettings": "去系统设置",
+  "readoutDeviceClock": "设备时钟（未校准）",
+  "readoutManualStation": "手填",
+  "readoutSystemLocation": "系统定位",
+  "readoutUsbGnss": "USB GNSS",
+  "readoutDesktopGateway": "桌面网关",
+  "readoutUnknown": "未知",
+  "readoutSgp4Prediction": "预测·SGP4",
+  "readoutPrediction": "预测",
+  "readoutSetpoint": "设定值",
+  "readoutMeasuredPeak": "实测峰值",
+  "readoutDeviceReport": "设备报告"
 }

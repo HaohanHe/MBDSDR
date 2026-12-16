@@ -733,7 +733,7 @@ class _StatusBar extends StatelessWidget {
           _StatusChip(
             withSource(
               '${(controller.freqHz / 1e6).toStringAsFixed(6)} MHz',
-              ReadoutSources.setpoint,
+              readoutSetpoint(l10n),
             ),
             primary: true,
           ),
@@ -743,7 +743,7 @@ class _StatusBar extends StatelessWidget {
                 ? 'RSSI —'
                 : withSource(
                     'RSSI ${rssi.toStringAsFixed(1)} dBFS',
-                    ReadoutSources.measuredPeak,
+                    readoutMeasuredPeak(l10n),
                   ),
           ),
           // 静噪：基于解调音频真实 RMS 电平的门控开合，克制小字。
@@ -755,7 +755,7 @@ class _StatusBar extends StatelessWidget {
           _StatusChip(
             withSource(
               '${(controller.sampleRateHz / 1e6).toStringAsFixed(3)} MS/s',
-              ReadoutSources.deviceReport,
+              readoutDeviceReport(l10n),
             ),
           ),
           _StatusChip(
@@ -763,7 +763,7 @@ class _StatusBar extends StatelessWidget {
                 ? t.autoGain
                 : withSource(
                     t.gainValue(controller.gainDb.toStringAsFixed(1)),
-                    ReadoutSources.deviceReport,
+                    readoutDeviceReport(l10n),
                   ),
           ),
         ],

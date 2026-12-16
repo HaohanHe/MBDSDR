@@ -848,5 +848,16 @@
   "compassSouth": "南",
   "compassWest": "西",
   "taskTemplatesBarTitle": "タスクテンプレート（タップで下書きに入力、あとで編集可）",
-  "skyOpenSettings": "システム設定を開く"
+  "skyOpenSettings": "システム設定を開く",
+  "readoutDeviceClock": "端末時計（未校正）",
+  "readoutManualStation": "手入力",
+  "readoutSystemLocation": "システム位置情報",
+  "readoutUsbGnss": "USB GNSS",
+  "readoutDesktopGateway": "デスクトップゲートウェイ",
+  "readoutUnknown": "不明",
+  "readoutSgp4Prediction": "予測·SGP4",
+  "readoutPrediction": "予測",
+  "readoutSetpoint": "設定値",
+  "readoutMeasuredPeak": "実測ピーク",
+  "readoutDeviceReport": "デバイス報告値"
 }
