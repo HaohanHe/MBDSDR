@@ -13,6 +13,7 @@ import 'package:mbdsdr_mobile/gnss/usb_gnss_controller.dart';
 import 'package:mbdsdr_mobile/gnss/usb_serial_port.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
+import 'package:mbdsdr_mobile/pages/activity_log_page.dart';
 import 'package:mbdsdr_mobile/pages/chat_page.dart';
 import 'package:mbdsdr_mobile/pages/pointing_page.dart';
 import 'package:mbdsdr_mobile/pages/settings_page.dart';
@@ -579,6 +580,29 @@ void main() {
 
     // AppBar 历史入口存在（窄屏进入活动记录的通道）。
     expect(find.byIcon(Icons.history), findsOneWidget);
+  });
+
+  testWidgets('点 AppBar 历史入口进活动记录不崩（底栏 currentIndex 合法占位）',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    final radio = RadioController();
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.history));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ActivityLogPage), findsOneWidget);
+    final bar = tester.widget<BottomNavigationBar>(
+      find.byType(BottomNavigationBar),
+    );
+    expect(bar.currentIndex, inInclusiveRange(0, bar.items.length - 1));
   });
 
   testWidgets('宽屏(800)走 NavigationRail，保留 6 个目的地', (tester) async {

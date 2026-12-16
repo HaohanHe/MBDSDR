@@ -516,19 +516,35 @@ class _HomeShellState extends State<HomeShell> {
             ),
           );
         }
+        final int barIndex = barDestinations.indexWhere(
+          (d) => d.stackIndex == _index,
+        );
+        final bool barOnPage = barIndex >= 0;
         return Scaffold(
           appBar: appBar,
           body: body,
           bottomNavigationBar: BottomNavigationBar(
-            // 底栏位置与 IndexedStack 页下标解耦；当前页不在底栏（活动记录）
-            // 时 indexWhere 返回 -1，不高亮任何项。
-            currentIndex: barDestinations.indexWhere(
-              (d) => d.stackIndex == _index,
-            ),
+            // 显式 fixed：传了 selected/unselected 颜色时 Flutter 默认会变成
+            // shifting（未选中项隐藏文字），原界面是 5 项都带标签。
+            type: BottomNavigationBarType.fixed,
+            // 底栏位置与 IndexedStack 页下标解耦。当前页不在底栏（活动记录）时
+            // indexWhere 返回 -1；BottomNavigationBar 断言 currentIndex >= 0
+            //（真机点历史入口直接红屏），故传合法下标 0 占位，并把颜色与图标都
+            // 按未选中渲染，不高亮任何一项。
+            currentIndex: barOnPage ? barIndex : 0,
+            selectedItemColor: barOnPage ? null : AppTokens.textSecondary,
+            unselectedItemColor: barOnPage ? null : AppTokens.textSecondary,
+            selectedFontSize: barOnPage ? 14.0 : 12.0,
             onTap: (int i) =>
                 setState(() => _index = barDestinations[i].stackIndex),
             items: <BottomNavigationBarItem>[
-              for (final d in barDestinations) d.item,
+              for (final d in barDestinations)
+                barOnPage
+                    ? d.item
+                    : BottomNavigationBarItem(
+                        icon: d.item.icon,
+                        label: d.item.label,
+                      ),
             ],
           ),
         );
