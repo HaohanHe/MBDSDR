@@ -3963,6 +3963,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/README.md` | 冲刺线/6fc90c2d（画廊节补 Tripo 四件资产与许可/来源说明） | 2026-12-17 03:07 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L85：Tripo 生成件接入但运行时未验） | 2026-12-17 03:07 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:07 | 本笔 |
+| `spatial/README.md` | 冲刺线/6fc90c2d（Tripo 节移至文末，恢复 README:155 行号锚点） | 2026-12-17 03:09 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:09 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

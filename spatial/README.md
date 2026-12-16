@@ -123,20 +123,6 @@ Tripo 账号条款。当前完成资产结构/体积/哈希单测与编译接入
 | 抛物面天线 | `models/parabolic-antenna.glb` |
 | 射电望远镜 | `models/radio-telescope.glb` |
 
-另有两件首批工作台件（`models/equipment/spectrum-analyzer.glb`、`models/equipment/sdr-chain.glb`），
-以及四件 Tripo 生成件（`TripoHardwareCatalog`，`models/tripo/`，均 < 1 MiB、≤ 8000 三角面、
-自带 512 级烘焙贴图，来源/任务 ID/SHA-256/许可状态见各自 `.provenance.json`）：
-
-| 模型 | 本地资产 | 来源 |
-| --- | --- | --- |
-| RTL-SDR 接收棒 + 天线 + USB 线 | `models/tripo/pluto-sdr.glb` | Tripo image_to_model（2026-12-01，50 积分） |
-| 双振子偶极天线套件 | `models/tripo/dipole-antenna.glb` | Tripo image_to_model（2026-12-01，50 积分） |
-| SDR 主机屏蔽盒 | `models/tripo/sdr-host.glb` | Tripo image_to_model（2026-12-01，50 积分） |
-| 磁吸 GNSS 蘑菇头天线 | `models/tripo/gnss-antenna.glb` | Tripo text_to_model P2 → 低模（2026-12-17，共 145 积分）→ 本地 512 贴图/1394 面整理 |
-
-Tripo 资产许可状态均为 `not_verified`，对外分发前必须复核 Tripo 账号条款；均只作示意模型，
-不表示真实尺寸、增益、方向图或接收性能。
-
 这些资产仅用于外观与空间交互演示，界面明确标注 **“示意模型，不参与天文/射频/测绘计算”**；
 它们不是仪器校准、方向图、链路预算、定位或测绘数据源。选择为空或未知时不显示旧模型，
 加载失败会显示原因；切换或收起预览会销毁旧实体，晚到的异步实体也不会加入场景。
@@ -483,3 +469,20 @@ PICO Space Pro / PICO OS 6 把主机全功能 Type-C 作为外部接口，系统
 - `ui/WelcomeMemory.kt`：首启欢迎卡只在「未读 && 非演示运行 && 用户打开工作台观测页」三条件同时成立时出现；HUD「帮助」pill 重看欢迎与手势提示；12 秒手势提示改为只自动出现一次、可重召；演示剧本未改。
 - 字号：主界面各页（SdrPanel / SkyCanvas / SpectrumCanvas / HardwareModelGallery / TerrainPreview）由 `PicoTheme.typography.bodySmall` 统一改为 `UiType.Caption`（14sp Medium）；仅 `StationPanel.kt` 尚余 2 处（他线在途）。`SdrStatusTone` 纯函数替换「含未即警告」的色调启发式。
 - 运行验证待另一台电脑（`gradlew :app:testDebugUnitTest :app:assembleDebug` + 模拟器手检）；批次-commit 对照见 `docs/ux-sprint-20261216.md`。
+
+## 硬件模型画廊：Tripo 生成件（2026-12-17 接入，追加在文末以保旧行号）
+
+「模型」面板的 `HardwareModelGallery` 在六件程序化模型 + 两件工作台件
+（`models/equipment/spectrum-analyzer.glb`、`models/equipment/sdr-chain.glb`）之后，
+再追加四件 Tripo 生成件（`TripoHardwareCatalog`，`models/tripo/`，均 < 1 MiB、≤ 8000 三角面、
+自带烘焙贴图，来源/任务 ID/SHA-256/许可状态见各自 `.provenance.json`）：
+
+| 模型 | 本地资产 | 来源 |
+| --- | --- | --- |
+| RTL-SDR 接收棒 + 天线 + USB 线 | `models/tripo/pluto-sdr.glb` | Tripo image_to_model（2026-12-01，50 积分） |
+| 双振子偶极天线套件 | `models/tripo/dipole-antenna.glb` | Tripo image_to_model（2026-12-01，50 积分） |
+| SDR 主机屏蔽盒 | `models/tripo/sdr-host.glb` | Tripo image_to_model（2026-12-01，50 积分） |
+| 磁吸 GNSS 蘑菇头天线 | `models/tripo/gnss-antenna.glb` | Tripo text_to_model P2 → 低模（2026-12-17，共 145 积分）→ 本地 512 贴图/1394 面整理 |
+
+Tripo 资产许可状态均为 `not_verified`，对外分发前必须复核 Tripo 账号条款；均只作示意模型，
+不表示真实尺寸、增益、方向图或接收性能，同样受「示意模型，不参与天文/射频/测绘计算」边界约束。
