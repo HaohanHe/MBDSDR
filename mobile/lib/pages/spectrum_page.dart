@@ -1158,8 +1158,7 @@ class _ControlPanel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 竖屏：主操作置顶（面板高度只有半屏，先给连接/断开）。
-            // 未配置 host 时「设置 rtl_tcp 地址」已由下方空态给出，这里不再重复。
+            // 竖屏：主操作置顶（面板高度只有半屏，先给连接/断开）；无 host 时下方空态已给入口。
             if (primaryActionFirst && _hasHost) ...[
               _primaryAction(context, connected),
               const SizedBox(height: AppTokens.spacingL),
