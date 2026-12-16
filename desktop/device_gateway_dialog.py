@@ -368,8 +368,8 @@ class DeviceGatewayDialog(QDialog):
                                sdr_arbitration_lock=self._sdr_arbitration_lock)
             url = gw.start()
         except Exception as exc:  # noqa: BLE001 - 启动失败必须可见
-            QMessageBox.warning(self, "网关启动失败",
-                                f"{type(exc).__name__}: {exc}")
+            QMessageBox.warning(self, "网关没有启动",
+                                f"端口可能被占用或没有权限；换个端口或检查防火墙后重试。\n{type(exc).__name__}: {exc}")
             self.status.setText(f"启动失败：{exc}")
             return
         self._gateway = gw
@@ -393,8 +393,8 @@ class DeviceGatewayDialog(QDialog):
                     else "；SDR 授权未启用（rtl_tcp 留空）")
         if self._station_missing:
             self.status.setText(
-                "网关已启动，但当前未设置站址：/panorama 会回 500，"
-                "请先设置观测位置（GNSS/手填）。" + passes_note + sdr_note)
+                "网关已启动，但还没有设置观测地点：手机端的全景请求会被拒绝，"
+                "请先用 GNSS 或手填设置观测地点。" + passes_note + sdr_note)
         else:
             self.status.setText(
                 "网关已启动。手机/头显用配对码换 token 后即可读 /panorama、"
@@ -543,8 +543,8 @@ class DeviceGatewayDialog(QDialog):
                     else "；SDR 授权未启用")
         if getattr(self, "_station_missing", False):
             self.status.setText(
-                f"已配对 {len(devices)} 台；当前未设置站址：/panorama 会回 500"
-                "（先设置观测位置）。" + passes_note + sdr_note)
+                f"已配对 {len(devices)} 台；还没有设置观测地点（手机端的全景请求会被拒绝，"
+                "请先用 GNSS 或手填设置观测地点）。" + passes_note + sdr_note)
         elif poses:
             self.status.setText(
                 f"已配对 {len(devices)} 台；收到 {len(poses)} 个设备的位姿。"

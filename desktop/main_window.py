@@ -3380,7 +3380,7 @@ class MainWindow(QMainWindow):
         ctx = self._sky_action_context("receive")
         if ctx is None:
             self.statusBar().showMessage(
-                "无法发起接收：缺少卫星/观测站/链路数据", MSG_NORMAL)
+                "无法开始接收：缺少卫星、观测地点或链路数据；先在天空图选一颗卫星，并设置观测地点", MSG_NORMAL)
             self._sync_sky_receive_btn(False)
             return
         self._request_sky_action("receive", ctx)
@@ -3393,7 +3393,7 @@ class MainWindow(QMainWindow):
         ctx = self._sky_action_context("tune")
         if ctx is None:
             self.statusBar().showMessage(
-                "无法发起调谐：缺少卫星/观测站/链路数据", MSG_NORMAL)
+                "无法开始调谐：缺少卫星、观测地点或链路数据；先在天空图选一颗卫星，并设置观测地点", MSG_NORMAL)
             return
         self._request_sky_action("tune", ctx)
 
@@ -3406,7 +3406,7 @@ class MainWindow(QMainWindow):
         ctx = self._sky_action_context("track")
         if ctx is None:
             self.statusBar().showMessage(
-                "无法发起跟踪：缺少卫星/观测站/链路数据", MSG_NORMAL)
+                "无法开始跟踪：缺少卫星、观测地点或链路数据；先在天空图选一颗卫星，并设置观测地点", MSG_NORMAL)
             self._sync_sky_track_btn(False)
             return
         self._request_sky_action("track", ctx)
@@ -3419,7 +3419,7 @@ class MainWindow(QMainWindow):
         ctx = self._sky_action_context("gimbal_follow")
         if ctx is None:
             self.statusBar().showMessage(
-                "无法发起云台跟随：缺少卫星/观测站数据", MSG_NORMAL)
+                "无法开始云台跟随：缺少卫星或观测地点；先在天空图选一颗卫星，并设置观测地点", MSG_NORMAL)
             self._sync_sky_gimbal_btn(False)
             return
         blocked = self._tle_gimbal_block_reason()
@@ -14666,7 +14666,7 @@ class MainWindow(QMainWindow):
         gc = self._activate_gimbal_if_needed()
         if gc is None:
             self.statusBar().showMessage(
-                "无可用云台后端：连接 ai-sdr-mini 或在 AI 对话里配置 rotctld",
+                "无可用旋转器：请连接 ai-sdr-mini，或在 AI 对话里配置 rotctld",
                 MSG_NORMAL)
             self._sync_sky_gimbal_btn(False)
             return
@@ -16958,12 +16958,12 @@ class MainWindow(QMainWindow):
             return
         if self._activate_gimbal_if_needed() is None:
             QMessageBox.warning(
-                self, "无可用云台", "请先连接 ai-sdr-mini 或配置 rotctld 后端。")
+                self, "还没有可用的旋转器", "下一步：连接 ai-sdr-mini 旋转器，或在设置里填写 rotctld 地址后重试。")
             return
         az = context.get("azimuth_deg")
         el = context.get("elevation_deg")
         if az is None or el is None:
-            QMessageBox.warning(self, "缺目标坐标", "当前目标没有可用方位角/高度角。")
+            QMessageBox.warning(self, "这个目标没有位置数据", "当前目标算不出方位角和仰角。下一步：换一个有轨道数据的目标后再试。")
             return
         try:
             from mbdsdr_ai.astronomy import (
@@ -17831,7 +17831,7 @@ class MainWindow(QMainWindow):
         start()；打开失败不抛异常，仅在状态栏提示。成功/失败均持久化到 gui_config.json。
         """
         if self._gnss is None:
-            QMessageBox.warning(self, "GNSS", "串口 GNSS 依赖不可用（pyserial 未安装）。")
+            QMessageBox.warning(self, "无法连接 GNSS 接收机", "缺少串口组件 pyserial，读不到 GNSS。下一步：安装 pyserial 后重启，或改用「手填坐标」设置观测地点。")
             return
         dlg = QDialog(self)
         dlg.setWindowTitle("连接 GNSS")
@@ -17929,14 +17929,14 @@ class MainWindow(QMainWindow):
             self._gnss_auto_tries = 0
             try:
                 self.statusBar().showMessage(
-                    f"GNSS 已连接: {port} @ {baud}，正在搜星…", MSG_NORMAL)
+                    f"GNSS 已连接（{port} · {baud} bps）· 等待定位…", MSG_NORMAL)
             except RuntimeError:
                 pass
             return
         try:
             self.statusBar().showMessage(
-                f"GNSS 连接失败: {self._gnss_port or '自动检测'} @ {self._gnss_baudrate}"
-                f"（{detail or '未返回原因'}），将按退避重试",
+                f"GNSS 连接失败（{self._gnss_port or '自动检测'} · {self._gnss_baudrate} bps）"
+                f"：{detail or '未返回原因'}；将按退避重试",
                 MSG_IMPORTANT,
             )
         except RuntimeError:
@@ -18590,7 +18590,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self, "SDR 尚未释放",
                 "SDR 后端关闭结果未知，设备可能仍被占用，主窗口暂未关闭。\n"
-                "请检查设备连接后再次点击“断开”，确认释放成功再退出。")
+                "请检查设备连接后再次点击「断开」，确认释放成功再退出。")
             event.ignore()
             return
         # 关闭即回收：断连路径抛异常也要跑到（上面已吞），否则定时器/全局钩子残留。

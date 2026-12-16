@@ -258,7 +258,7 @@ def test_without_station_starts_but_warns(qapp):
     try:
         dlg.start_gateway()
         assert dlg._gateway is not None
-        assert "未设置站址" in dlg.status.text()
+        assert "还没有设置观测地点" in dlg.status.text()
         dlg._gateway.registry.pair("111111", "手机", "handheld")
         status, raw, _ = dlg._gateway.dispatch(
             "GET", "/panorama", b"", {"Authorization": "Bearer t1"})

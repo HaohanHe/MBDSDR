@@ -3866,6 +3866,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/timing_panel_placement_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
 | `mobile/test/sky_page_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
 | `mobile/test/tle_freshness_test.dart` | 冲刺线/6fc90c2d（移动端文案对照参考项目修订（空态/错误/静噪统一/TLE 本地化/去元话语）） | 2026-12-17 00:05 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（桌面端对话框/状态栏文案对照参考项目修订（观测地点/仰角、下一步、去内部词）） | 2026-12-17 00:08 | 本笔 |
+| `desktop/device_panel.py` | 冲刺线/6fc90c2d（桌面端对话框/状态栏文案对照参考项目修订（观测地点/仰角、下一步、去内部词）） | 2026-12-17 00:08 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（桌面端对话框/状态栏文案对照参考项目修订（观测地点/仰角、下一步、去内部词）） | 2026-12-17 00:08 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 冲刺线/6fc90c2d（桌面端对话框/状态栏文案对照参考项目修订（观测地点/仰角、下一步、去内部词）） | 2026-12-17 00:08 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

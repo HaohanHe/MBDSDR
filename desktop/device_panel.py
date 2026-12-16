@@ -690,7 +690,7 @@ class DevicePanel(QWidget):
                             self._current_dev_key = event.key
                     dev = self._connected_device or {}
                     self.status_label.setText(
-                        f"已连接: {dev.get('label') or '设备'}")
+                        f"已连接 · {dev.get('label') or '设备'}")
                 elif self._devices:
                     self.status_label.setText(
                         f"检测到 {len(self._devices)} 台设备")
@@ -1126,7 +1126,7 @@ class DevicePanel(QWidget):
                         "本次不检测拔出，也不按下拉框选中项猜设备。", dev_label)
             self.connect_btn.setEnabled(False)
             self.disconnect_btn.setEnabled(True)
-            text = f"已连接: {dev_label or '设备'}"
+            text = f"已连接 · {dev_label or '设备'}"
             if self._unverified_capabilities:
                 # 连上之后仍留在面板上：不是一闪而过的状态栏提示。
                 # RTL 这类「接受高采样率但可能丢样」不会有失败事件，
@@ -1168,7 +1168,7 @@ class DevicePanel(QWidget):
     def _on_connect_clicked(self):
         idx = self.dev_combo.currentIndex()
         if idx < 0 or idx >= len(self._devices):
-            QMessageBox.information(self, "提示", "未选择 SDR 设备")
+            QMessageBox.information(self, "未选择 SDR 设备", "先在下拉框里选一台设备再点「连接」；列表为空就点「刷新」重新查找。")
             return
         dev = dict(self._devices[idx])
         # 新的连接请求重新计「未校验」清单，避免上一次连接的标记残留。
