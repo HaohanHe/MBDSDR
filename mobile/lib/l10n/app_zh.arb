@@ -754,5 +754,9 @@
   "emptyRetry": "重试",
   "settingsGatewayHowSteps": "三步配对：电脑端菜单「文件 → 多设备网关（配对）...」→ 点「启动网关」并复制窗口里的 6 位配对码 → 回到这里填代码点「配对」。",
   "settingsGatewayCodeHelp": "配对码在哪里？在电脑端「多设备网关（配对）」窗口的「配对码：」一行；轮换配对码或重启网关会换成新码。",
-  "helpChineseOnlyNotice": "应用手册目前只有中文版；其他语言界面下此页仍显示中文。"
+  "helpChineseOnlyNotice": "应用手册目前只有中文版；其他语言界面下此页仍显示中文。",
+  "activityLogTitle": "活动日志",
+  "activityLogClear": "清空",
+  "activityLogClearTitle": "清空活动日志",
+  "activityLogClearBody": "将删除全部自动观察记录（不影响你的书签）。此操作不可撤销。"
 }

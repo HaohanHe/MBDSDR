@@ -5,6 +5,7 @@ import '../app/tokens.dart';
 import '../models/activity_log.dart';
 import '../services/settings_service.dart';
 import '../widgets/empty_state.dart';
+import '../l10n/gen/app_localizations.dart';
 
 // ============================================================================
 // 信号活动日志：自动追加的真实观察记录（频率/时间/电平/模式/来源）。
@@ -18,23 +19,24 @@ class ActivityLogPage extends StatelessWidget {
   const ActivityLogPage({super.key});
 
   Future<void> _confirmClear(BuildContext context, SettingsService s) async {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('清空活动日志', style: AppTokens.sectionTitle),
-        content: const Text(
-          '将删除全部自动观察记录（不影响你的书签）。此操作不可撤销。',
+        title: Text(l10n.activityLogClearTitle, style: AppTokens.sectionTitle),
+        content: Text(
+          l10n.activityLogClearBody,
           style: AppTokens.body,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+            child: Text(l10n.chatCancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('清空', style: TextStyle(color: AppTokens.danger)),
+            child: Text(l10n.activityLogClear, style: TextStyle(color: AppTokens.danger)),
           ),
         ],
       ),
@@ -51,15 +53,16 @@ class ActivityLogPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
     return Scaffold(
       backgroundColor: AppTokens.bgMain,
       appBar: AppBar(
         backgroundColor: AppTokens.bgBar,
-        title: const Text('活动日志', style: AppTokens.appTitle),
+        title: Text(l10n.activityLogTitle, style: AppTokens.appTitle),
         actions: [
           Consumer<SettingsService>(
             builder: (context, settings, _) => IconButton(
-              tooltip: '清空',
+              tooltip: l10n.activityLogClear,
               icon: const Icon(Icons.delete_sweep_outlined),
               onPressed: settings.activities.isEmpty
                   ? null

@@ -3802,6 +3802,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/HardwareModelGallery.kt` | 冲刺线/6fc90c2d（X4 补遗 16 处 bodySmall 收口） | 2026-12-16 23:00 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/TerrainPreview.kt` | 冲刺线/6fc90c2d（X4 补遗 16 处 bodySmall 收口） | 2026-12-16 23:00 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X4 补遗 16 处 bodySmall 收口） | 2026-12-16 23:00 | 本笔 |
+| `mobile/lib/pages/activity_log_page.dart` | 冲刺线/6fc90c2d（activity_log_page 全量 l10n 接线） | 2026-12-16 23:02 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（activity_log_page 全量 l10n 接线） | 2026-12-16 23:02 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（activity_log_page 全量 l10n 接线） | 2026-12-16 23:02 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（activity_log_page 全量 l10n 接线） | 2026-12-16 23:02 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（activity_log_page 全量 l10n 接线） | 2026-12-16 23:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

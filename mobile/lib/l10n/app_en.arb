@@ -640,5 +640,9 @@
   "emptyRetry": "Retry",
   "settingsGatewayHowSteps": "Three steps to pair: on desktop open File → Multi-device gateway (pair)… → tap Start gateway and copy the 6-digit code → enter it here and tap Pair.",
   "settingsGatewayCodeHelp": "Where is the code? On the desktop Multi-device gateway window, on the “Pairing code:” line; rotating the code or restarting the gateway issues a new one.",
-  "helpChineseOnlyNotice": "This in-app manual is currently available in Chinese only."
+  "helpChineseOnlyNotice": "This in-app manual is currently available in Chinese only.",
+  "activityLogTitle": "Activity log",
+  "activityLogClear": "Clear",
+  "activityLogClearTitle": "Clear activity log",
+  "activityLogClearBody": "Deletes all automatically recorded activity entries (bookmarks are not affected). This cannot be undone."
 }

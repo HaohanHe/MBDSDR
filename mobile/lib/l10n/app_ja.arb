@@ -640,5 +640,9 @@
   "emptyRetry": "再試行",
   "settingsGatewayHowSteps": "ペアリングは3ステップ：PC 側メニュー「ファイル → マルチデバイスゲートウェイ（ペアリング）...」→「ゲートウェイ起動」を押して6桁コードをコピー → ここに入力して「ペアリング」。",
   "settingsGatewayCodeHelp": "コードはどこ？PC 側のマルチデバイスゲートウェイ画面の「ペアリングコード：」の行です。コードを更新したり再起動すると新しいコードになります。",
-  "helpChineseOnlyNotice": "このアプリ内マニュアルは現在中国語版のみです。"
+  "helpChineseOnlyNotice": "このアプリ内マニュアルは現在中国語版のみです。",
+  "activityLogTitle": "アクティビティログ",
+  "activityLogClear": "消去",
+  "activityLogClearTitle": "アクティビティログを消去",
+  "activityLogClearBody": "自動記録された観測履歴をすべて削除します（ブックマークには影響しません）。この操作は取り消せません。"
 }
