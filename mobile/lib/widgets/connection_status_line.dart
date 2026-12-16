@@ -91,7 +91,7 @@ class ConnectionStatusLine extends StatelessWidget {
           const SizedBox(width: AppTokens.spacingS),
           Flexible(
             child: Text(
-              _trimmedError(l10n, liveAudioErrorMessage, fallback: '实时音频输出失败'),
+              _trimmedError(l10n, liveAudioErrorMessage, fallback: l10n.statusLiveAudioFailed),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTokens.auxiliary.copyWith(

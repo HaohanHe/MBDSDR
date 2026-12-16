@@ -797,5 +797,19 @@
   "skyTleFresh": "軌道データは {days} 日前に更新",
   "skyTleStale": "軌道データが {days} 日更新されていません。パス時刻にずれが出ることがあります。更新をおすすめします",
   "skyPassesEmptyHint": "軌道データが未読み込み、自局が未設定、またはこの時間帯に本当にパスが無い可能性があります。まず軌道データを更新してください。",
-  "recordingsClearAction": "すべて削除"
+  "recordingsClearAction": "すべて削除",
+  "usbGnssUnsupported": "この端末では外付け USB GNSS に対応していません",
+  "usbGnssNoDevice": "USB GNSS が見つかりません",
+  "usbGnssWaitingPermission": "USB GNSS の許可待ち",
+  "usbGnssPermissionDenied": "USB GNSS の許可が拒否されました · 再接続または再起動してください",
+  "usbGnssFix": "USB GNSS 測位済み",
+  "usbGnssConnectedWaitingFix": "USB GNSS 接続済み · 測位待ち",
+  "usbGnssReadFailedReconnecting": "USB GNSS 読み取り失敗 · 再接続中",
+  "usbGnssReconnecting": "USB GNSS 再接続中",
+  "usbGnssStopping": "USB GNSS シリアルポートを解放中",
+  "usbGnssStopFailed": "USB GNSS の停止に失敗 · ハードウェアの解放が未確認です",
+  "usbGnssStopped": "USB GNSS 停止済み",
+  "usbGnssIdle": "USB GNSS 未起動",
+  "statusLiveAudioFailed": "リアルタイム音声出力に失敗しました",
+  "sMeterNoSignal": "信号なし"
 }

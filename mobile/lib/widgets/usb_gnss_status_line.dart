@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
 import '../gnss/usb_gnss_controller.dart';
+import '../l10n/gen/app_localizations.dart';
 
 /// 外接 USB GNSS 的安静状态行；只显示链路/定位状态，不显示坐标。
 class UsbGnssStatusLine extends StatefulWidget {
@@ -23,6 +24,7 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
     return AnimatedBuilder(
       animation: source,
       builder: (BuildContext context, Widget? child) {
+        final AppLocalizations? l10n = AppLocalizations.of(context);
         final fix = source.fix;
         final (
           String text,
@@ -30,57 +32,59 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
           IconData icon,
         ) = switch (source.status) {
           UsbGnssStatus.unsupported => (
-            '当前平台不支持外接 USB GNSS',
+            l10n?.usbGnssUnsupported ?? '当前平台不支持外接 USB GNSS',
             AppTokens.textSecondary,
             Icons.usb_off,
           ),
           UsbGnssStatus.noDevice => (
-            '未检测到 USB GNSS',
+            l10n?.usbGnssNoDevice ?? '未检测到 USB GNSS',
             AppTokens.textSecondary,
             Icons.usb,
           ),
           UsbGnssStatus.waitingPermission => (
-            'USB GNSS 等待授权',
+            l10n?.usbGnssWaitingPermission ?? 'USB GNSS 等待授权',
             AppTokens.warning,
             Icons.usb,
           ),
           UsbGnssStatus.permissionDenied => (
-            'USB GNSS 授权被拒 · 请重新插拔或重启',
+            l10n?.usbGnssPermissionDenied ?? 'USB GNSS 授权被拒 · 请重新插拔或重启',
             AppTokens.warning,
             Icons.usb_off,
           ),
           UsbGnssStatus.connected => (
-            fix.hasFix ? 'USB GNSS 已定位' : 'USB GNSS 已连接 · 等待定位',
+            fix.hasFix
+                ? (l10n?.usbGnssFix ?? 'USB GNSS 已定位')
+                : (l10n?.usbGnssConnectedWaitingFix ?? 'USB GNSS 已连接 · 等待定位'),
             fix.hasFix ? AppTokens.success : AppTokens.textSecondary,
             Icons.gps_fixed,
           ),
           UsbGnssStatus.readFailed => (
-            'USB GNSS 读失败 · 重连中',
+            l10n?.usbGnssReadFailedReconnecting ?? 'USB GNSS 读失败 · 重连中',
             AppTokens.warning,
             Icons.gps_off,
           ),
           UsbGnssStatus.reconnecting => (
-            'USB GNSS 重连中',
+            l10n?.usbGnssReconnecting ?? 'USB GNSS 重连中',
             AppTokens.warning,
             Icons.gps_not_fixed,
           ),
           UsbGnssStatus.stopping => (
-            'USB GNSS 正在释放串口',
+            l10n?.usbGnssStopping ?? 'USB GNSS 正在释放串口',
             AppTokens.warning,
             Icons.usb_off,
           ),
           UsbGnssStatus.stopFailed => (
-            'USB GNSS 关闭失败 · 硬件未确认释放',
+            l10n?.usbGnssStopFailed ?? 'USB GNSS 关闭失败 · 硬件未确认释放',
             AppTokens.warning,
             Icons.usb_off,
           ),
           UsbGnssStatus.stopped => (
-            'USB GNSS 已停止',
+            l10n?.usbGnssStopped ?? 'USB GNSS 已停止',
             AppTokens.textSecondary,
             Icons.usb_off,
           ),
           UsbGnssStatus.idle => (
-            'USB GNSS 未启动',
+            l10n?.usbGnssIdle ?? 'USB GNSS 未启动',
             AppTokens.textSecondary,
             Icons.usb,
           ),

@@ -797,5 +797,19 @@
   "skyTleFresh": "Orbital data updated {days} d ago",
   "skyTleStale": "Orbital data is {days} days old; pass times may drift. Refresh recommended.",
   "skyPassesEmptyHint": "Orbital data may not be loaded, no station may be set, or none occurs in this window; try refreshing orbital data first.",
-  "recordingsClearAction": "Delete all"
+  "recordingsClearAction": "Delete all",
+  "usbGnssUnsupported": "This platform does not support external USB GNSS",
+  "usbGnssNoDevice": "No USB GNSS detected",
+  "usbGnssWaitingPermission": "USB GNSS waiting for permission",
+  "usbGnssPermissionDenied": "USB GNSS permission denied · replug or restart",
+  "usbGnssFix": "USB GNSS has a fix",
+  "usbGnssConnectedWaitingFix": "USB GNSS connected · waiting for a fix",
+  "usbGnssReadFailedReconnecting": "USB GNSS read failed · reconnecting",
+  "usbGnssReconnecting": "USB GNSS reconnecting",
+  "usbGnssStopping": "USB GNSS releasing the serial port",
+  "usbGnssStopFailed": "USB GNSS close failed · hardware release not confirmed",
+  "usbGnssStopped": "USB GNSS stopped",
+  "usbGnssIdle": "USB GNSS not started",
+  "statusLiveAudioFailed": "Live audio output failed",
+  "sMeterNoSignal": "No signal"
 }

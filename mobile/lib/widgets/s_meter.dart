@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
 import '../dsp/fft_processor.dart';
+import '../l10n/gen/app_localizations.dart';
 
 /// 从真实频谱帧提取带内电平。返回 (峰值信号 dBFS, 噪声底 dBFS)。
 /// 诚实参考域：dBFS（相对量），RTL-SDR 无前端路径校准，不冒充 dBm。
@@ -117,6 +118,7 @@ class _SMeterState extends State<SMeter> {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     final signal = widget.signalDbfs;
     final noise = widget.noiseFloorDbfs;
     final unit = (signal != null && noise != null)
@@ -139,7 +141,7 @@ class _SMeterState extends State<SMeter> {
                 )),
             const SizedBox(width: AppTokens.spacingM),
             Expanded(
-              child: Text('无信号',
+              child: Text(l10n?.sMeterNoSignal ?? '无信号',
                   style: AppTokens.mono.copyWith(
                     fontSize: AppTokens.annotationFontSize,
                     color: AppTokens.textAt(AppTokens.textAlphaFaint),

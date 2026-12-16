@@ -940,5 +940,19 @@
   "skyTleStale": "轨道数据已 {days} 天未更新，过境时刻可能有偏差；建议刷新",
   "@skyTleStale": {"placeholders": {"days": {"type": "int"}}},
   "skyPassesEmptyHint": "可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。",
-  "recordingsClearAction": "全部删除"
+  "recordingsClearAction": "全部删除",
+  "usbGnssUnsupported": "当前平台不支持外接 USB GNSS",
+  "usbGnssNoDevice": "未检测到 USB GNSS",
+  "usbGnssWaitingPermission": "USB GNSS 等待授权",
+  "usbGnssPermissionDenied": "USB GNSS 授权被拒 · 请重新插拔或重启",
+  "usbGnssFix": "USB GNSS 已定位",
+  "usbGnssConnectedWaitingFix": "USB GNSS 已连接 · 等待定位",
+  "usbGnssReadFailedReconnecting": "USB GNSS 读失败 · 重连中",
+  "usbGnssReconnecting": "USB GNSS 重连中",
+  "usbGnssStopping": "USB GNSS 正在释放串口",
+  "usbGnssStopFailed": "USB GNSS 关闭失败 · 硬件未确认释放",
+  "usbGnssStopped": "USB GNSS 已停止",
+  "usbGnssIdle": "USB GNSS 未启动",
+  "statusLiveAudioFailed": "实时音频输出失败",
+  "sMeterNoSignal": "无信号"
 }
