@@ -480,6 +480,7 @@ class _PolarPainter extends CustomPainter {
       AppTokens.kSkyLabelAnchorRadius,
       AppTokens.kSkyLabelAnchorRadius * 1.75,
       AppTokens.kSkyLabelAnchorRadius * 2.55,
+      AppTokens.kSkyLabelAnchorRadius * 3.4,
     ];
     const pad = AppTokens.kSkyLabelPad;
     for (final v in items.take(AppTokens.kSkyNavLabelMaxCount)) {
@@ -605,30 +606,38 @@ class _PolarPainter extends CustomPainter {
       Rect? chosen;
       Offset? anchor;
       var bestHits = 1 << 30;
-      for (var k = 0; k < 8; k++) {
-        final ang = k * math.pi / 4.0;
-        final lp = p +
-            Offset(math.cos(ang), math.sin(ang)) * AppTokens.kSkyLabelAnchorRadius;
-        final rect = Rect.fromCenter(
-            center: lp, width: tp.width + pad * 2, height: tp.height + pad * 2);
-        // 不越出画布。
-        if (rect.left < AppTokens.kSkyEdgeInset ||
-            rect.right > size.width - AppTokens.kSkyEdgeInset ||
-            rect.top < AppTokens.kSkyEdgeInset ||
-            rect.bottom > size.height - AppTokens.kSkyEdgeInset) {
-          continue;
-        }
-        // 不与已放置标签重叠。
-        if (occupied.any((r) => r.overlaps(rect))) continue;
-        // 软避让：优先不压住任何星点/空心圈。
-        var hits = 0;
-        for (final m in markers) {
-          if (m.overlaps(rect)) hits++;
-        }
-        if (hits < bestHits) {
-          bestHits = hits;
-          chosen = rect;
-          anchor = lp;
+      // 密集区先近后远（15 → 26 → 38）：压住星点就外扩一圈再试，配细引线。
+      const radii = <double>[
+        AppTokens.kSkyLabelAnchorRadius,
+        AppTokens.kSkyLabelAnchorRadius * 1.75,
+        AppTokens.kSkyLabelAnchorRadius * 2.55,
+      ];
+      for (final radius in radii) {
+        for (var k = 0; k < 8; k++) {
+          final ang = k * math.pi / 4.0;
+          final lp = p + Offset(math.cos(ang), math.sin(ang)) * radius;
+          final rect = Rect.fromCenter(
+              center: lp, width: tp.width + pad * 2, height: tp.height + pad * 2);
+          // 不越出画布。
+          if (rect.left < AppTokens.kSkyEdgeInset ||
+              rect.right > size.width - AppTokens.kSkyEdgeInset ||
+              rect.top < AppTokens.kSkyEdgeInset ||
+              rect.bottom > size.height - AppTokens.kSkyEdgeInset) {
+            continue;
+          }
+          // 不与已放置标签重叠。
+          if (occupied.any((r) => r.overlaps(rect))) continue;
+          // 软避让：优先不压住任何星点/空心圈。
+          var hits = 0;
+          for (final m in markers) {
+            if (m.overlaps(rect)) hits++;
+          }
+          if (hits < bestHits) {
+            bestHits = hits;
+            chosen = rect;
+            anchor = lp;
+          }
+          if (bestHits == 0) break;
         }
         if (bestHits == 0) break;
       }
