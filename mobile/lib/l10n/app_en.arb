@@ -847,5 +847,6 @@
   "compassEast": "E",
   "compassSouth": "S",
   "compassWest": "W",
-  "taskTemplatesBarTitle": "Templates (tap to fill the draft, then edit)"
+  "taskTemplatesBarTitle": "Templates (tap to fill the draft, then edit)",
+  "skyOpenSettings": "Open system settings"
 }

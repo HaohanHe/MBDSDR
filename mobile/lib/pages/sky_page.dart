@@ -51,6 +51,7 @@ class SkyStrings {
     required this.locationDeniedForever,
     required this.locationUnavailable,
     required this.enableLocation,
+    required this.openSettings,
     required this.aligned,
     required this.passesEmpty,
     required this.capture,
@@ -83,6 +84,7 @@ class SkyStrings {
   final String locationDeniedForever;
   final String locationUnavailable;
   final String enableLocation;
+  final String openSettings;
   final String aligned;
   final String passesEmpty;
   final String capture;
@@ -117,6 +119,7 @@ class SkyStrings {
     locationDeniedForever: '定位权限被永久拒绝：到系统设置 → 应用 → MBDSDR → 权限 → 位置中允许，回到本页就能继续。',
     locationUnavailable: '定位服务已开启，但这一次拿不到位置（可能室内或卫星信号不足）。',
     enableLocation: '开启定位',
+    openSettings: '去系统设置',
     aligned: '已对准 ✓',
     passesEmpty: '未来 24 小时无可见过境',
     capture: '捕获',
@@ -149,6 +152,7 @@ class SkyStrings {
     locationDeniedForever: l10n.skyLocationDeniedForever,
     locationUnavailable: l10n.skyLocationUnavailable,
     enableLocation: l10n.skyEnableLocation,
+    openSettings: l10n.skyOpenSettings,
     aligned: l10n.skyAligned,
     passesEmpty: l10n.skyPassesEmpty,
     capture: l10n.skyCapture,
@@ -1539,6 +1543,12 @@ class _LocationEmpty extends StatelessWidget {
     };
     // 「拿不到位置」不是权限问题，给「重试」而不是把用户丢进系统设置。
     final bool retryable = status == LocationStatus.unavailable;
+    // 永久拒绝后系统授权弹窗不再出现，按钮必须如实说「去系统设置」。
+    final String actionLabel = retryable
+        ? t.retryLocate
+        : (status == LocationStatus.deniedForever
+            ? t.openSettings
+            : t.enableLocation);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppTokens.spacingL),
@@ -1553,7 +1563,7 @@ class _LocationEmpty extends StatelessWidget {
             FilledButton.icon(
               onPressed: retryable ? onRetry : onEnable,
               icon: Icon(retryable ? Icons.refresh : Icons.settings),
-              label: Text(retryable ? t.retryLocate : t.enableLocation),
+              label: Text(actionLabel),
             ),
           ],
         ),

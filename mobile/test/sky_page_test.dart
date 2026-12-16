@@ -285,7 +285,7 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('定位权限被永久拒绝'), findsOneWidget);
-    expect(find.text('开启定位'), findsOneWidget);
+    expect(find.text('去系统设置'), findsOneWidget);
   });
 
   testWidgets('首次定位未返回：说「正在获取位置…」，不谎称服务未开启', (tester) async {

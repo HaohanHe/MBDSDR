@@ -847,5 +847,6 @@
   "compassEast": "東",
   "compassSouth": "南",
   "compassWest": "西",
-  "taskTemplatesBarTitle": "タスクテンプレート（タップで下書きに入力、あとで編集可）"
+  "taskTemplatesBarTitle": "タスクテンプレート（タップで下書きに入力、あとで編集可）",
+  "skyOpenSettings": "システム設定を開く"
 }

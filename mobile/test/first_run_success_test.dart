@@ -371,7 +371,7 @@ void main() {
 
     // 诚实空态：说真实原因，并给出去系统设置的入口。
     expect(find.textContaining('定位权限被永久拒绝'), findsOneWidget);
-    expect(find.text('开启定位'), findsOneWidget);
+    expect(find.text('去系统设置'), findsOneWidget);
     // 不得出现极坐标星空（星点/假星空），也不得编造本站坐标。
     expect(find.byType(SkyRadar), findsNothing);
     expect(find.textContaining('本站'), findsNothing);
