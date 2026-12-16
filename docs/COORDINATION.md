@@ -3694,6 +3694,21 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/settings.gradle.kts` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
 | `NOTICE.md` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrSource.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/UsbSdrSession.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/usb/Rtl2832uDevice.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/usb/Fc0012Tuner.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/usb/UsbDeviceSdrTransport.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/usb/LocalSdrHub.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/Rtl2832uDeviceTest.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/Fc0012TunerTest.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SdrSession.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanelSessionCoordinator.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/ui/SdrPanelSessionCoordinatorTest.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/usb/LocalDeviceCard.kt` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `NOTICE.md` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U2 SDR 直插（RTL2832U/FC0012 寄存器层+USB 传输+UsbSdrSession+SdrPanel 源选择，spatial）） | 2026-12-16 21:38 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

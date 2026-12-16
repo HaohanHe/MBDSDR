@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.mbdsdr.spatial.gnss.GnssFixFormat
 import com.mbdsdr.spatial.gnss.LocalGnssHub
+import com.mbdsdr.spatial.sdr.usb.LocalSdrHub
 import com.mbdsdr.spatial.ui.ActionChip
 import com.mbdsdr.spatial.ui.EmptyHint
 import com.mbdsdr.spatial.ui.NoticeLine
@@ -65,6 +66,8 @@ fun LocalDeviceCard(modifier: Modifier = Modifier) {
         } else {
             devices.filter { manager.hasPermission(it) }.map { it.deviceName }.toSet()
         }
+        // SDR 直插（U2）：把「已授权的 RTL2832U」同步给 LocalSdrHub，SdrPanel 据此出现本地源选项。
+        LocalSdrHub.refresh(context)
         if (devices.isEmpty()) note = null
     }
 

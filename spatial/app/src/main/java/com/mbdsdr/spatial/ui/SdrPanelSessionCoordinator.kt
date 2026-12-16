@@ -1,6 +1,6 @@
 package com.mbdsdr.spatial.ui
 
-import com.mbdsdr.spatial.sdr.SdrSession
+import com.mbdsdr.spatial.sdr.SdrSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -228,22 +228,22 @@ internal class SdrPanelSessionCoordinator<Session : Any>(
  */
 internal object SdrPanelSessionRegistry {
     private val lock = Any()
-    private val retained = mutableMapOf<Any, SdrPanelSessionCoordinator<SdrSession>>()
+    private val retained = mutableMapOf<Any, SdrPanelSessionCoordinator<SdrSource>>()
 
-    fun existing(key: Any): SdrPanelSessionCoordinator<SdrSession>? = synchronized(lock) {
+    fun existing(key: Any): SdrPanelSessionCoordinator<SdrSource>? = synchronized(lock) {
         retained[key]
     }
 
     fun retain(
         key: Any,
-        coordinator: SdrPanelSessionCoordinator<SdrSession>,
+        coordinator: SdrPanelSessionCoordinator<SdrSource>,
     ) = synchronized(lock) {
         if (coordinator.cleanupFailed && coordinator.hasSession) retained[key] = coordinator
     }
 
     fun release(
         key: Any,
-        coordinator: SdrPanelSessionCoordinator<SdrSession>,
+        coordinator: SdrPanelSessionCoordinator<SdrSource>,
     ) = synchronized(lock) {
         if (retained[key] === coordinator) retained.remove(key)
     }

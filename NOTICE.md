@@ -163,6 +163,14 @@
 - **CelesTrak**（https://celestrak.org/ ）公开发布的 TLE / 验证星历：用于 SGP4
   精度核对与（无网络时的）离线演示星历，历元必然过时。
 
+- **RTL2832U / Fitipower FC0012 寄存器事实**（steve-m/librtlsdr，GPL-2.0，
+  <https://github.com/steve-m/librtlsdr>，`src/librtlsdr.c`、`src/tuner_fc0012.c`、
+  `include/tuner_fc0012.h`）：`spatial/` 本地 SDR 直插（`sdr/usb/Rtl2832uDevice.kt`、
+  `sdr/usb/Fc0012Tuner.kt`）的寄存器地址、位值、初始化/PLL/增益序列属于功能事实，
+  按仓库既有 `mbdsdr_ai/rtlsdr_params.py` 对 FC0012 增益表的同类口径转录；实现为
+  自写 Kotlin，未复制 C 代码，上游源码不随本仓分发。频率上界 948.5MHz 取仓库
+  自有真机实测（`rtlsdr_params.py:216`）。
+
 ## 三b、WTFPL / 宽松许可参考实现（保留归属）
 
 下列上游源码以 WTFPL（或同类极宽松许可）发布，本项目在独立实现纪律下以其**协议事实与

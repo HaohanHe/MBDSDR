@@ -3,6 +3,7 @@ package com.mbdsdr.spatial.ui
 import com.google.gson.JsonObject
 import com.mbdsdr.spatial.sdr.SdrGatewayPort
 import com.mbdsdr.spatial.sdr.SdrSession
+import com.mbdsdr.spatial.sdr.SdrSource
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
@@ -273,7 +274,7 @@ class SdrPanelSessionCoordinatorTest {
         dispatcher = QueuedDispatcher()
         scope = CoroutineScope(SupervisorJob() + dispatcher)
         var closeCalls = 0
-        lateinit var coordinator: SdrPanelSessionCoordinator<SdrSession>
+        lateinit var coordinator: SdrPanelSessionCoordinator<SdrSource>
         coordinator = SdrPanelSessionCoordinator(
             scope,
             dispatcher,

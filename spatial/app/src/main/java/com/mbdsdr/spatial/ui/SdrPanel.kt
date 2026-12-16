@@ -51,6 +51,9 @@ import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.dsp.SstvVisDetector
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sdr.SdrSession
+import com.mbdsdr.spatial.sdr.SdrSource
+import com.mbdsdr.spatial.sdr.UsbSdrSession
+import com.mbdsdr.spatial.sdr.usb.LocalSdrHub
 import com.mbdsdr.spatial.sdr.WaterfallBuffer
 import com.mbdsdr.spatial.sdr.iqWavSummary
 import com.mbdsdr.spatial.sdr.playRecordedSpectrum
@@ -133,8 +136,10 @@ fun SdrPanel(
     var tunedSampleRateHz by remember {
         mutableStateOf(SdrSession.DEFAULT_SAMPLE_RATE_HZ)
     }
-    var session by remember { mutableStateOf<SdrSession?>(null) }
-    var pendingSession by remember { mutableStateOf<SdrSession?>(null) }
+    var session by remember { mutableStateOf<SdrSource?>(null) }
+    var pendingSession by remember { mutableStateOf<SdrSource?>(null) }
+    // 本地 SDR 直插（U2）：默认仍走网关 rtl_tcp；用户切到本地源且设备已授权才用 USB。
+    var localSource by remember { mutableStateOf(false) }
     var sessionGeneration by remember { mutableStateOf(0L) }
     var sessionOperation by remember { mutableStateOf(0L) }
     var cleanupContext by remember { mutableStateOf<String?>(null) }
@@ -149,8 +154,8 @@ fun SdrPanel(
     val passTrackNow by rememberUpdatedState(passTrack)
     val passNameNow by rememberUpdatedState(passName)
 
-    fun newCoordinator(): SdrPanelSessionCoordinator<SdrSession> {
-        lateinit var coordinator: SdrPanelSessionCoordinator<SdrSession>
+    fun newCoordinator(): SdrPanelSessionCoordinator<SdrSource> {
+        lateinit var coordinator: SdrPanelSessionCoordinator<SdrSource>
         coordinator = SdrPanelSessionCoordinator(
             cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             cleanupDispatcher = Dispatchers.IO,
@@ -177,6 +182,8 @@ fun SdrPanel(
     // 基带录制：录的是未解调的原始 IQ8（标准 WAV），不是解调后的音频；
     // 文件放在应用私有外部目录 iq/，不需要存储权限，卸载即清理。
     val context = LocalContext.current
+    // 本地 SDR 直插（U2）：只有「本地设备」卡里授权了 RTL2832U，源切换 chip 才出现。
+    val localUsbAvailable = LocalSdrHub.device != null
     val bookmarkPrefs = remember {
         context.getSharedPreferences("sdr_bookmarks", Context.MODE_PRIVATE)
     }
@@ -852,22 +859,40 @@ fun SdrPanel(
             }
             return
         }
+        if (localSource) LocalSdrHub.refresh(context)
+        val localDevice = if (localSource) LocalSdrHub.device else null
+        if (localSource && localDevice == null) {
+            status = "本地 SDR 未就绪：先在「工作台 · 系统 · 本地设备」授权 RTL2832U，再点「刷新」"
+            return
+        }
         val st = gateway.state
-        if (!st.paired || st.token.isBlank()) {
-            status = "未配对：先在网关面板完成配对"
-            return
-        }
-        if (st.role != "headset") {
-            status = "当前角色 ${st.role} 不能直连 SDR（仅 headset）"
-            return
-        }
-        val port = st.portText.toIntOrNull()
-        if (port == null || port !in 1..65535) {
-            status = "网关端口不合法：先在上面填 1–65535"
-            return
+        var port = 0
+        if (localDevice == null) {
+            if (!st.paired || st.token.isBlank()) {
+                status = "未配对：先在网关面板完成配对"
+                return
+            }
+            if (st.role != "headset") {
+                status = "当前角色 ${st.role} 不能直连 SDR（仅 headset）"
+                return
+            }
+            val parsedPort = st.portText.toIntOrNull()
+            if (parsedPort == null || parsedPort !in 1..65535) {
+                status = "网关端口不合法：先在上面填 1–65535"
+                return
+            }
+            port = parsedPort
         }
         val requestedHz = SdrFormat.parseCenterHz(freqText) ?: run {
-            status = "频率需为 MHz 数值（24–1766），例如 145.800"
+            status = if (localDevice != null) {
+                "频率需为 MHz 数值（本地 FC0012：24–948.5），例如 145.800"
+            } else {
+                "频率需为 MHz 数值（24–1766），例如 145.800"
+            }
+            return
+        }
+        if (localDevice != null && requestedHz > UsbSdrSession.MAX_CENTER_HZ) {
+            status = "本地 FC0012 上界 948.5 MHz（实测），不能调到 ${SdrFormat.formatCenterMhz(requestedHz)}"
             return
         }
         val gain = SdrFormat.parseGainInput(gainText)
@@ -883,9 +908,14 @@ fun SdrPanel(
         val generation = gateway.currentConnectionGeneration()
         val operation = coordinator.beginStart() ?: return
         sessionOperation = operation
-        val sdr = SdrSession(
-            DeviceGatewaySdrPort(
-                DeviceGatewayClient(st.host.trim(), port)))
+        val sdr: SdrSource = if (localDevice != null) {
+            UsbSdrSession(context, localDevice)
+        } else {
+            SdrSession(
+                DeviceGatewaySdrPort(
+                    DeviceGatewayClient(st.host.trim(), port)))
+        }
+        val closingNote = if (sdr is UsbSdrSession) "正在关闭本地 USB 会话…" else "正在关闭连接并释放授权…"
         if (!coordinator.attachStart(operation, sdr)) return
         sessionGeneration = generation
         pendingSession = sdr
@@ -895,14 +925,23 @@ fun SdrPanel(
         scope.launch {
             try {
                 val info = withContext(Dispatchers.IO) {
-                    sdr.start(
-                        token = st.token,
-                        role = st.role,
-                        centerHz = requestedHz,
-                        sampleRateHz = SdrSession.DEFAULT_SAMPLE_RATE_HZ,
-                        gainTenthDb = gainTenthDb,
-                        ppm = ppm,
-                    )
+                    when (sdr) {
+                        is UsbSdrSession -> sdr.start(
+                            centerHz = requestedHz,
+                            sampleRateHz = SdrSession.DEFAULT_SAMPLE_RATE_HZ,
+                            gainTenthDb = gainTenthDb,
+                            ppm = ppm,
+                        )
+                        is SdrSession -> sdr.start(
+                            token = st.token,
+                            role = st.role,
+                            centerHz = requestedHz,
+                            sampleRateHz = SdrSession.DEFAULT_SAMPLE_RATE_HZ,
+                            gainTenthDb = gainTenthDb,
+                            ppm = ppm,
+                        )
+                        else -> throw IllegalStateException("未知 SDR 源")
+                    }
                 }
                 if (!coordinator.completeStart(operation, sdr) ||
                     pendingSession !== sdr || operation != sessionOperation
@@ -916,12 +955,20 @@ fun SdrPanel(
                 tunedSampleRateHz = info.sampleRateHz
                 peakToNoiseDb = null
                 lastDiagAtMs = 0L
-                val connectionText = "已连接 ${info.endpointHost}:${info.endpointPort}" +
-                    " · tuner ${info.tunerType}" +
-                    " · 中心 ${SdrFormat.formatCenterMhz(info.centerHz)}" +
-                    " · 跨度 ${SdrFormat.formatSpanMhz(info.sampleRateHz / 2.0)}" +
-                    " · 增益 ${SdrFormat.formatGainDb(gainTenthDb)}" +
-                    " · PPM $ppm"
+                val connectionText = if (sdr is UsbSdrSession) {
+                    "已连接本地 USB · ${sdr.tunerLabel}" +
+                        " · 中心 ${SdrFormat.formatCenterMhz(info.centerHz)}" +
+                        " · 跨度 ${SdrFormat.formatSpanMhz(info.sampleRateHz / 2.0)}" +
+                        " · 增益 ${SdrFormat.formatGainDb(gainTenthDb)}" +
+                        " · PPM $ppm"
+                } else {
+                    "已连接 ${info.endpointHost}:${info.endpointPort}" +
+                        " · tuner ${info.tunerType}" +
+                        " · 中心 ${SdrFormat.formatCenterMhz(info.centerHz)}" +
+                        " · 跨度 ${SdrFormat.formatSpanMhz(info.sampleRateHz / 2.0)}" +
+                        " · 增益 ${SdrFormat.formatGainDb(gainTenthDb)}" +
+                        " · PPM $ppm"
+                }
                 status = "$connectionText · 等待频谱首帧"
                 job = scope.launch(Dispatchers.IO) {
                     try {
@@ -1116,7 +1163,7 @@ fun SdrPanel(
                                 status = if (authInvalid || gateway.state.authInvalid) {
                                     GATEWAY_AUTH_INVALID_MESSAGE + "；正在关闭连接并释放授权…"
                                 } else {
-                                    "$cleanupContext；正在关闭连接并释放授权…"
+                                    "$cleanupContext；$closingNote"
                                 }
                             }
                         }
@@ -1148,7 +1195,7 @@ fun SdrPanel(
                     status = if (authInvalid || gateway.state.authInvalid) {
                         GATEWAY_AUTH_INVALID_MESSAGE + "；正在关闭连接并释放授权…"
                     } else {
-                        "$cleanupContext；正在关闭连接并释放授权…"
+                        "$cleanupContext；$closingNote"
                     }
                 }
             }
@@ -1255,6 +1302,14 @@ fun SdrPanel(
                 style = PicoTheme.typography.bodySmall,
                 color = UiTokens.TextTertiary,
             )
+            if (localUsbAvailable || localSource) {
+                com.mbdsdr.spatial.ui.ActionChip(
+                    text = if (localSource) "源：本地 USB" else "源：网关",
+                    on = localSource,
+                    enabled = !running && !stopping,
+                    onClick = { localSource = !localSource },
+                )
+            }
             Button(
                 onClick = { if (running || cleanupFailed) stop() else start() },
                 enabled = (!stopping || cleanupFailed) && !playing,

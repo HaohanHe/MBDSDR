@@ -73,7 +73,7 @@ class SdrSession(
     private val gateway: SdrGatewayPort,
     private val transport: RtlTcpTransport = SocketRtlTcpTransport(),
     private val clock: () -> Double = { System.currentTimeMillis() / 1000.0 },
-) {
+) : SdrSource {
     private enum class State { IDLE, STARTING, ACTIVE, CLOSING, CLOSED }
 
     private val lock = Any()
@@ -99,7 +99,7 @@ class SdrSession(
 
     /** 已建立的会话快照；未启动为 null。 */
     @Volatile
-    var info: SdrSessionInfo? = null
+    override var info: SdrSessionInfo? = null
         private set
 
     val isActive: Boolean get() = state == State.ACTIVE
@@ -254,7 +254,7 @@ class SdrSession(
     fun readIq(buffer: ByteArray): Int = readIq(buffer, 0, buffer.size)
 
     /** 从 [offset] 起最多读 [length] 字节（拼帧用）。 */
-    fun readIq(buffer: ByteArray, offset: Int, length: Int): Int {
+    override fun readIq(buffer: ByteArray, offset: Int, length: Int): Int {
         terminalFailure?.let { throw it }
         val rtl = client ?: throw RtlTcpException("SDR 会话未启动")
         renewLeaseIfNeeded(rtl)
@@ -286,7 +286,7 @@ class SdrSession(
      * 只发一条 0x01，不重新申请授权、不重发采样率/增益/ppm；
      * 未启动/已停止/租约到期都按与 [readIq] 相同的终态错误处理，不静默继续。
      */
-    fun retune(centerHz: Long) {
+    override fun retune(centerHz: Long) {
         terminalFailure?.let { throw it }
         val rtl = client ?: throw RtlTcpException("SDR 会话未启动")
         renewLeaseIfNeeded(rtl)
@@ -504,7 +504,7 @@ class SdrSession(
      * 释放失败原样抛出并保留 token/lease_id，下一次 close 可重试，绝不伪装成功。
      * 清理使用不可取消上下文，调用方取消也不能丢掉已取得的租约。
      */
-    suspend fun close() = withContext(NonCancellable) {
+    override suspend fun close() = withContext(NonCancellable) {
         val done = CompletableDeferred<Unit>()
         val previous = synchronized(lock) {
             val tail = closeTail
