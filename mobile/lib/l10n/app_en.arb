@@ -68,7 +68,7 @@
   "settingsRtlRunHint": "Run on a PC or Raspberry Pi: rtl_tcp -a 0.0.0.0",
   "settingsSectionControlHub": "Desktop ControlHub (remote decoding)",
   "settingsChHostHint": "Empty = disabled; enter desktop address, e.g. 192.168.1.20",
-  "desktopUnpairedHint": "Desktop not paired · Settings",
+  "desktopUnpairedHint": "Desktop unpaired · Set up",
   "settingsChPortHint": "Default 50732",
   "settingsChHelp": "Read-only fetch of /status, /pocsag_messages, /m17_calls and /vor_radial; decoding runs in the desktop engine, mobile is a viewer.",
   "settingsSectionDeviceGateway": "Multi-device gateway (pairing)",

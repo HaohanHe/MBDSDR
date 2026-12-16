@@ -589,7 +589,17 @@ class _PolarPainter extends CustomPainter {
     // 标签避让：仰角高的优先；8 向试位，重叠/越界则放弃（宁可稀疏不叠字）。
     items.sort((a, b) => b.el.compareTo(a.el));
     const pad = AppTokens.kSkyLabelPad;
+    // 只标仰角最高的前 N 颗（选中星必保）；其余保留星点，避免长英文名互叠。
+    final labelItems = <SatVisibility>[];
     for (final v in items) {
+      if (v.name == selectedName) labelItems.add(v);
+    }
+    for (final v in items) {
+      if (labelItems.length >= AppTokens.kSkySatLabelMaxCount) break;
+      if (v.name == selectedName) continue;
+      labelItems.add(v);
+    }
+    for (final v in labelItems) {
       final p = polarPoint(c, R, v.az, v.el);
       final isSelected = v.name == selectedName;
       final tp = TextPainter(
