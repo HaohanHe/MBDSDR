@@ -630,5 +630,14 @@
   "locationRationaleTitle": "What location is used for",
   "locationRationaleBody": "MBDSDR uses your location to compute pass times, visible satellites and compass direction. It stays on this device and is never uploaded.",
   "locationRationaleContinue": "Continue",
-  "locationRationaleCancel": "Not now"
+  "locationRationaleCancel": "Not now",
+  "emptyNoRecordingsTitle": "No recordings yet",
+  "emptyNoRecordingsMessage": "Recorded .wav files are saved on this device and listed here by time, frequency and mode once a recording session ends.",
+  "emptyNoActivityTitle": "No signal activity yet",
+  "emptyNoActivityMessage": "Once connected to rtl_tcp, moments when the squelch really opens are recorded here automatically.",
+  "emptyConnectionErrorTitle": "Connection error",
+  "emptyConnectionErrorMessage": "This step did not succeed. Check the connection and try again.",
+  "emptyRetry": "Retry",
+  "settingsGatewayHowSteps": "Three steps to pair: on desktop open File → Multi-device gateway (pair)… → tap Start gateway and copy the 6-digit code → enter it here and tap Pair.",
+  "settingsGatewayCodeHelp": "Where is the code? On the desktop Multi-device gateway window, on the “Pairing code:” line; rotating the code or restarting the gateway issues a new one."
 }

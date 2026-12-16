@@ -1240,6 +1240,9 @@ class _SettingsPageState extends State<SettingsPage> {
         _section(
           title: l10n.settingsSectionDeviceGateway,
           children: <Widget>[
+            Text(l10n.settingsGatewayHowSteps, style: AppTokens.body),
+            Text(l10n.settingsGatewayCodeHelp, style: AppTokens.auxiliary),
+            const SizedBox(height: AppTokens.spacingS),
             Text(
               widget.settings.controlHubHost.trim().isEmpty
                   ? l10n.settingsGatewayHostMissing

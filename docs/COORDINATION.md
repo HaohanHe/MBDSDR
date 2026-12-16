@@ -3770,6 +3770,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X8 mobile 真缺陷与反馈层） | 2026-12-16 22:38 | 本笔 |
+| `mobile/lib/widgets/empty_state.dart` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
+| `mobile/lib/pages/activity_log_page.dart` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X9 mobile 空态统一与配对闭环） | 2026-12-16 22:39 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

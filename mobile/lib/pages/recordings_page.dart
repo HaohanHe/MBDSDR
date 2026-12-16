@@ -68,7 +68,7 @@ class RecordingsPage extends StatelessWidget {
         backgroundColor: AppTokens.bgBar,
         title: const Text('删除这条录音', style: AppTokens.sectionTitle),
         content: const Text(
-          '将同时删除本机 WAV、sidecar JSON 和索引记录。此操作不可撤销。',
+          '将同时删除本机 WAV、对应的信息文件（JSON）和索引记录。此操作不可撤销。',
           style: AppTokens.body,
         ),
         actions: [
@@ -107,7 +107,7 @@ class RecordingsPage extends StatelessWidget {
         backgroundColor: AppTokens.bgBar,
         title: const Text('清空录音文件', style: AppTokens.sectionTitle),
         content: const Text(
-          '将删除全部本机 WAV、sidecar JSON 和索引记录。此操作不可撤销。',
+          '将删除全部本机 WAV、对应的信息文件（JSON）和索引记录。此操作不可撤销。',
           style: AppTokens.body,
         ),
         actions: [
@@ -217,13 +217,7 @@ class RecordingsPage extends StatelessWidget {
                 _AudioRoutingStatus(radio: radio),
               Expanded(
                 child: recordings.isEmpty
-                    ? const EmptyState(
-                        icon: Icons.fiber_manual_record_outlined,
-                        title: '暂无录音',
-                        message:
-                            '真实录制的 .wav 会保存在本机；录制会话结束后，'
-                            '按时间 / 频率 / 模式列在这里。',
-                      )
+                    ? EmptyState.noRecordings(context)
                     : _RecordingList(
                         recordings: recordings,
                         onDelete: (m) => _confirmDelete(context, m),

@@ -630,5 +630,14 @@
   "locationRationaleTitle": "位置情報の用途",
   "locationRationaleBody": "MBDSDR は通過時刻・可視衛星・コンパスの向きの計算に位置情報を使います。端末内のみで使用し、外部には送信しません。",
   "locationRationaleContinue": "許可へ進む",
-  "locationRationaleCancel": "今はしない"
+  "locationRationaleCancel": "今はしない",
+  "emptyNoRecordingsTitle": "録音はまだありません",
+  "emptyNoRecordingsMessage": "録音した .wav はこの端末に保存され、録音セッション終了後に時刻・周波数・モード順でここに表示されます。",
+  "emptyNoActivityTitle": "信号アクティビティはまだありません",
+  "emptyNoActivityMessage": "rtl_tcp に接続して待機すると、スケルチが実際に開いた時刻がここに自動記録されます。",
+  "emptyConnectionErrorTitle": "接続エラー",
+  "emptyConnectionErrorMessage": "この操作は成功しませんでした。接続を確認して再試行してください。",
+  "emptyRetry": "再試行",
+  "settingsGatewayHowSteps": "ペアリングは3ステップ：PC 側メニュー「ファイル → マルチデバイスゲートウェイ（ペアリング）...」→「ゲートウェイ起動」を押して6桁コードをコピー → ここに入力して「ペアリング」。",
+  "settingsGatewayCodeHelp": "コードはどこ？PC 側のマルチデバイスゲートウェイ画面の「ペアリングコード：」の行です。コードを更新したり再起動すると新しいコードになります。"
 }

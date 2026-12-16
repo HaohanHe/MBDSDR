@@ -78,6 +78,45 @@ class EmptyState extends StatelessWidget {
     );
   }
 
+  /// 还没有录音：功能正常但尚未产生内容（事实 + 下一步）。
+  factory EmptyState.noRecordings(BuildContext context, {Key? key}) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    return EmptyState(
+      key: key,
+      icon: Icons.fiber_manual_record_outlined,
+      title: l10n.emptyNoRecordingsTitle,
+      message: l10n.emptyNoRecordingsMessage,
+    );
+  }
+
+  /// 还没有信号活动：功能正常但尚未产生内容。
+  factory EmptyState.noActivity(BuildContext context, {Key? key}) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    return EmptyState(
+      key: key,
+      icon: Icons.history,
+      title: l10n.emptyNoActivityTitle,
+      message: l10n.emptyNoActivityMessage,
+    );
+  }
+
+  /// 出错：走三段式（出了什么事 + 下一步 + 重试按钮）。
+  factory EmptyState.connectionError(
+    BuildContext context, {
+    VoidCallback? onRetry,
+    Key? key,
+  }) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    return EmptyState(
+      key: key,
+      icon: Icons.error_outline,
+      title: l10n.emptyConnectionErrorTitle,
+      message: l10n.emptyConnectionErrorMessage,
+      actionLabel: onRetry == null ? null : l10n.emptyRetry,
+      onAction: onRetry,
+    );
+  }
+
   final IconData icon;
   final String title;
   final String? message;

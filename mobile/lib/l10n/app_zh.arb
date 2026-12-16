@@ -744,5 +744,14 @@
   "locationRationaleTitle": "定位用来做什么",
   "locationRationaleBody": "MBDSDR 用位置计算过境时刻、可见卫星和罗盘方向，只在本机使用，不上传服务器。",
   "locationRationaleContinue": "继续授权",
-  "locationRationaleCancel": "暂不授权"
+  "locationRationaleCancel": "暂不授权",
+  "emptyNoRecordingsTitle": "暂无录音",
+  "emptyNoRecordingsMessage": "真实录制的 .wav 会保存在本机；录制会话结束后，按时间 / 频率 / 模式列在这里。",
+  "emptyNoActivityTitle": "暂无信号活动",
+  "emptyNoActivityMessage": "连接 rtl_tcp 并值守后，静噪门真实开门（有信号过声）的时刻会自动记录在这里。",
+  "emptyConnectionErrorTitle": "连接出错",
+  "emptyConnectionErrorMessage": "这一步没有成功。检查连接后再试一次。",
+  "emptyRetry": "重试",
+  "settingsGatewayHowSteps": "三步配对：电脑端菜单「文件 → 多设备网关（配对）...」→ 点「启动网关」并复制窗口里的 6 位配对码 → 回到这里填代码点「配对」。",
+  "settingsGatewayCodeHelp": "配对码在哪里？在电脑端「多设备网关（配对）」窗口的「配对码：」一行；轮换配对码或重启网关会换成新码。"
 }

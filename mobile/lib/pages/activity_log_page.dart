@@ -72,13 +72,7 @@ class ActivityLogPage extends StatelessWidget {
         builder: (context, settings, _) {
           final items = settings.activities;
           if (items.isEmpty) {
-            return const EmptyState(
-              icon: Icons.history,
-              title: '暂无信号活动',
-              message:
-                  '连接 rtl_tcp 并值守后，静噪门真实开门（有信号过声）的时刻会自动记录在这里。'
-                  '未连接或无信号时保持为空，不预置假记录。',
-            );
+            return EmptyState.noActivity(context);
           }
           return ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: AppTokens.spacingM),
