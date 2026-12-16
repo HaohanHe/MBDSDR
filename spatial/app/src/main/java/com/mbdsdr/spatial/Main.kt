@@ -2396,7 +2396,7 @@ private val DEMO_TOUR_POETRY = mapOf(
 /** 第 [index] 站的讲解；站名永远取实际指向的那颗星。 */
 internal fun demoTourLine(star: SkyTour.Stop, index: Int): String {
     val note = DEMO_TOUR_POETRY[star.name]
-        ?: "${star.kind}，此刻高度 ${Math.round(star.altDeg)}°。"
+        ?: "${star.kind}，演示高度 ${Math.round(star.altDeg)}°。"
     return "演示 · 第 ${index + 1} 站：${star.zh}。$note"
 }
 
@@ -2411,10 +2411,10 @@ private fun ImmersiveRoot(state: ObservationState) {
     val clock = remember { ImmersiveClock(System.currentTimeMillis() / 1000) }
     val minuteBucket by clock.minute
     val nowUnix = minuteBucket * 60
-    // 默认站址取吉林市（演示站，界面明确标注「演示」）；
+    // 默认站址是演示站（界面明确标注「演示」），站名不带真实城市名；
     // 有观测包或已配对网关时，下面仍以真实站址优先。
     val sites = listOf(
-        Triple(43.84, 126.55, "吉林·演示站"),
+        Triple(43.84, 126.55, "演示站"),
         Triple(40.0, 116.4, "北京"),
         Triple(29.6, 91.1, "拉萨"),
         Triple(-33.9, 151.2, "悉尼"),
@@ -3074,7 +3074,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
     }
 
-    // 评委从桌面直接点开也要能看：默认自动进入 90 秒演示；
+    // 评委从桌面直接点开也要能看：默认自动进入约 100 秒演示（实测全剧本含停顿约 99 秒）；
     // 需要普通模式时用 `--ez demo false` 显式关闭。
     val autoDemo = remember {
         val intent = (context.findActivity() as? android.app.Activity)?.intent
@@ -3194,6 +3194,9 @@ private fun ImmersiveRoot(state: ObservationState) {
         suspend fun wait(ms: Long) {
             kotlinx.coroutines.delay(if (autoDemoFast) ms / 10 else ms)
         }
+        // 星表在后台解析（见上面的 LaunchedEffect(Unit)）；等它完成再取站，
+        // 否则 BaseSky.namedInfo 还是空的，五颗名星查不到，导览会退化成只有月亮/行星。
+        while (!baseReady) kotlinx.coroutines.delay(50)
         val stops = SkyTour.tonight(clock.unix, lat, lon)
         if (stops.isEmpty()) {
             say("演示：这一刻没有地平线以上的亮目标。")
@@ -3217,7 +3220,7 @@ private fun ImmersiveRoot(state: ObservationState) {
 
         // 开场先给一句“这场演示在哪里”，再进入第一站；不是一上来就报参数。
         // 时间来自固定演示星历，必须明确写“演示剧本”，不能冒充此刻真实天象。
-        say("行空 · 演示剧本 · 冬夜 21:30，吉林。猎户座正从东南方升起。")
+        say("MBDSDR · 演示剧本 · 冬夜 21:30，演示站。猎户座正从东南方升起。")
         wait(5_000)
 
         // 讲解必须跟着「实际指到的那颗星」走：固定星历下有些名星可能在地平线下
@@ -3241,8 +3244,8 @@ private fun ImmersiveRoot(state: ObservationState) {
             wait(waitMs)
         }
 
-        // 前面 70 秒只留星空；最后再把 SDR 小窗请出来，别让窗口挡住猎户座。
-        say("演示 · 指星与讲解由工具链驱动；接收与归档单独演示。")
+        // 前面约 75 秒只留星空；最后再把 SDR 小窗请出来，别让窗口挡住猎户座。
+        say("演示 · 指星与讲解是自动的；接收与归档单独演示。")
         wait(4_000)
         if (autoDemoNoSdr) {
             // 没有 SDR 硬件时绝不能宣称“正在接收”。这轮只展示星空。
@@ -3253,12 +3256,22 @@ private fun ImmersiveRoot(state: ObservationState) {
                     navigator.openWindowContainer(SPECTRUM_SPEC.id, SPECTRUM_SPEC.tag, Bundle())
                 }
                 android.util.Log.i("MBDSDR-DEMO", "SDR window result=$res")
-                // 没有实时 IQ 源时，频谱窗口展示的是档案回放/示意，必须说明来源。
-                say("演示 · 频谱窗口已打开：当前是档案回放，不是实时接收。")
-                NightAmbience.chime(context)
+                if (res == null) {
+                    // 超时没开出来就如实说，不能把没开的窗口说成已打开。
+                    say("演示 · 频谱窗口没能自动打开，可在工作台里点「听见」。")
+                } else {
+                    // 没有实时 IQ 源时，频谱窗口展示的是档案回放/示意，必须说明来源；
+                    // 连观测包都没加载时窗内写的是「回放不可用」，台词不能抢在窗口前面说「是档案回放」。
+                    if (state.bundle != null) {
+                        say("演示 · 频谱窗口已打开：当前是档案回放，不是实时接收。")
+                    } else {
+                        say("演示 · 频谱窗口已打开：还没有加载观测包，窗内回放不可用。")
+                    }
+                    NightAmbience.chime(context)
+                }
             } catch (e: Exception) {
                 android.util.Log.e("MBDSDR-DEMO", "SDR window open failed", e)
-                say("演示 · SDR 窗口打开失败：${e.message}")
+                say("演示 · 频谱窗口没能自动打开，可在工作台里点「听见」。")
             }
         }
         wait(12_000)
@@ -3267,6 +3280,10 @@ private fun ImmersiveRoot(state: ObservationState) {
         // 皇冠是平台级沉浸度控制（应用不能替用户拧），只听 SDR 藏在 HUD 小 chip 里。
         say("演示 · 拧皇冠键：星空退回房间；点「只听 SDR」只留频谱。")
         wait(8_000)
+        // 收尾把控制权交还给人：applyTourStop 在每一站都把 followHand 关了，
+        // 不恢复的话「轮到你指一颗星」就是一句空话——手随关着，1.2 秒自动锁定不会触发。
+        releaseTour()
+        followHand = true
         say("演示结束：现在，轮到你指一颗星。")
         android.util.Log.i("MBDSDR-DEMO", "script finished (fast=$autoDemoFast)")
         demoRunning = false
@@ -4082,6 +4099,15 @@ private fun ImmersiveRoot(state: ObservationState) {
             },
         )
 
+        // 控制台入口常驻在右上角：「收起」只能把 hudExpanded 置 false，
+        // 没有入口就永远打不开整块控制台（退出沉浸/重播演示/取消锁定/站址/校准都在里面）。
+        if (!hudExpanded) {
+            ActionChip(
+                text = "控制台",
+                modifier = Modifier.align(Alignment.TopEnd).padding(20.dp),
+                onClick = { hudExpanded = true },
+            )
+        }
         if (hudExpanded) {
         Text(
             text = stringResource(R.string.hud_title),
@@ -4147,7 +4173,10 @@ private fun ImmersiveRoot(state: ObservationState) {
             }
             if (gateway.tonightText.isNotBlank()) {
                 Text(
-                    text = stringResource(R.string.hud_tonight, gateway.tonightText),
+                    text = stringResource(
+                        if (clock.unix == 1796304600L) R.string.hud_tonight_demo else R.string.hud_tonight,
+                        gateway.tonightText,
+                    ),
                     style = UiType.Body,
                     color = UiTokens.TextTertiary,
                 )
@@ -4191,8 +4220,15 @@ private fun ImmersiveRoot(state: ObservationState) {
                 )
             }
             if (bundleSite?.latDeg == null && gwSite == null) {
+                // 站址文案必须跟天球实际用的站址一致：从 sites[siteIdx] 现取名称与坐标，
+                // 不再写死 0,0 假装天球按 0,0 算。
+                val s = sites[siteIdx]
                 Text(
-                    text = stringResource(R.string.hud_site_example),
+                    text = stringResource(
+                        R.string.hud_site_example,
+                        s.third,
+                        String.format(java.util.Locale.US, "%.2f, %.2f", s.first, s.second),
+                    ),
                     style = UiType.Body,
                     color = UiTokens.Honest,
                 )

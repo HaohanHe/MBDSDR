@@ -3627,6 +3627,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据重定位线/7b2c（按 evidence-standard §7.7 重定位 67 条四元组（改坐标+补基准）） | 2026-12-11 01:13 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/81490f3e（修正 MODEL_HARD_GATE_PATTERNS 引用行号 539→542，改行需占档） | 2026-12-11 03:51 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（修正 MODEL_HARD_GATE_PATTERNS 引用行号 542→549，改行需占档） | 2026-12-11 06:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（参赛冲刺：演示路径 P0/P1 修复（控制台入口/收尾手随/星表竞态/站址文案/文案快修）） | 2026-12-16 18:36 | 本笔 |
+| `spatial/app/src/main/res/values/strings.xml` | 冲刺线/6fc90c2d（参赛冲刺：站址/听见/按钮文案快修） | 2026-12-16 18:36 | 本笔 |
+| `spatial/app/src/main/res/drawable/ic_launcher_foreground.xml` | 冲刺线/6fc90c2d（参赛冲刺：图标注释名称统一回 MBDSDR） | 2026-12-16 18:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
