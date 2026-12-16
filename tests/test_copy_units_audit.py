@@ -372,12 +372,14 @@ def test_u07_gain_unit_has_a_space_but_combo_stays_layout_locked():
     # 增益标签走真实信号处理路径：数字与单位之间必须有空格
     panel._on_gain_changed(0)
     assert panel.gain_val.text() == "0.0 dB"
-    # 移动端是跨语言文案：解析「一位小数 + 数字与单位间必须有空格」
+    # 移动端是跨语言文案：标签已走 l10n（t.gain），数值解析
+    # 「一位小数 + 数字与单位间必须有空格」。
     import re
     gain = re.findall(
-        r"(?:G|增益) \$\{controller\.gainDb\.toStringAsFixed\((\d)\)\}( ?)dB'",
+        r"\$\{controller\.gainDb\.toStringAsFixed\((\d)\)\}( ?)dB'",
         _MOBILE_SPECTRUM)
     assert gain == [("1", " ")], gain
+    assert re.search(r"Text\(t\.gain,", _MOBILE_SPECTRUM)
 
 
 def test_e04_bookmark_failure_says_what_survives_and_what_to_do():

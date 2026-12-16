@@ -4002,6 +4002,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyOfflineTleNotice 三语键） | 2026-12-17 03:58 | 本笔 |
 | `mobile/test/tle_offline_fallback_test.dart` | 冲刺线/6fc90c2d（新增离线 TLE 兜底契约测试） | 2026-12-17 03:58 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:58 | 本笔 |
+| `tests/test_copy_units_audit.py` | 冲刺线/6fc90c2d（U-07 断言适配移动端 l10n 增益标签） | 2026-12-17 04:02 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
