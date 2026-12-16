@@ -41,7 +41,7 @@ object UsbHostReport {
      */
     fun readinessLine(device: LocalUsbDevice): String = when (device.capability) {
         LocalUsbCapability.RTL_SDR -> "SDR 直插：设备已识别；驱动与会话待后续批次接入"
-        LocalUsbCapability.GNSS_SERIAL -> "GNSS 直插：串口设备已识别；会话待后续批次接入"
+        LocalUsbCapability.GNSS_SERIAL -> "GNSS 直插：串口已识别；授权后可连接（NMEA 只入内存，不落盘）"
         LocalUsbCapability.MASS_STORAGE -> "U 盘：系统文件选择器可见时，也可直接在「选择观测包目录」里选"
         LocalUsbCapability.UNKNOWN -> "未识别设备：不猜测用途"
     }

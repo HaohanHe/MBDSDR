@@ -70,6 +70,8 @@ dependencies {
     implementation(libs.spatial.sense)
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("androidx.activity:activity-compose:1.10.1")
+    // GNSS 直插：CH340/CP2102/FTDI 等 USB 串口驱动（MIT，JitPack）。
+    implementation(libs.usb.serial)
     testImplementation("junit:junit:4.13.2")
 }
 

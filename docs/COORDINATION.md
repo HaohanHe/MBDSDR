@@ -3676,6 +3676,24 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/UsbDeviceCatalogTest.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/UsbHostReportTest.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/NmeaParser.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/NmeaLineSplitter.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/GnssFixMerger.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/UsbGnssSession.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gnss/LocalGnssHub.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/NmeaParserTest.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/NmeaLineSplitterTest.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GnssFixMergerTest.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/usb/LocalDeviceCard.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/usb/UsbHostProbe.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/app/build.gradle.kts` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/gradle/libs.versions.toml` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `spatial/settings.gradle.kts` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `NOTICE.md` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U1 GNSS 直插（NMEA 解析/合并/串口会话/本地站址显式启用，spatial）） | 2026-12-16 21:30 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

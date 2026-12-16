@@ -56,6 +56,7 @@ import com.mbdsdr.spatial.net.stringArgument
 import com.mbdsdr.spatial.net.result
 import com.mbdsdr.spatial.tracking.TrackingHub
 import com.mbdsdr.spatial.usb.LocalDeviceCard
+import com.mbdsdr.spatial.gnss.LocalGnssHub
 import com.pico.spatial.ui.foundation.dsl.Stage
 import androidx.compose.foundation.layout.Box
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -2451,8 +2452,16 @@ private fun ImmersiveRoot(state: ObservationState) {
     val gwLat = gateway.authorityLatDeg
     val gwLon = gateway.authorityLonDeg
     val gwSite = if (gwLat != null && gwLon != null) gwLat to gwLon else null
-    val lat = bundleSite?.latDeg ?: gwSite?.first ?: sites[siteIdx].first
-    val lon = bundleSite?.lonDeg ?: gwSite?.second ?: sites[siteIdx].second
+    // 本地 GNSS 直插（U1）：只有用户在「本地设备」卡里显式启用且 fix 有效时才参与站址；
+    // fix 只活在进程内存里，不落盘。未启用时站址解析与既有路径完全一致。
+    val localGnssFix = LocalGnssHub.fix
+    val localSite = if (LocalGnssHub.useLocalFix && localGnssFix.hasFix) {
+        localGnssFix.latitudeDeg!! to localGnssFix.longitudeDeg!!
+    } else {
+        null
+    }
+    val lat = localSite?.first ?: bundleSite?.latDeg ?: gwSite?.first ?: sites[siteIdx].first
+    val lon = localSite?.second ?: bundleSite?.lonDeg ?: gwSite?.second ?: sites[siteIdx].second
     var baseReady by remember { mutableStateOf(BaseSky.isLoaded) }
     LaunchedEffect(Unit) {
         if (!baseReady) {
@@ -2672,6 +2681,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         }
     }
     val siteName = when {
+        localSite != null -> "本地 GNSS（直插）"
         bundleSite?.latDeg != null -> "包内站址"
         gwSite != null && gateway.panoramaStale -> "权威端站址（上次）"
         gwSite != null -> "权威端站址"
@@ -2679,7 +2689,7 @@ private fun ImmersiveRoot(state: ObservationState) {
     }
     // 没有可信站址时不能判定校准是否仍适用；此时按「站址已变」处理并提示，
     // 不用 0,0 站址悄悄沿用旧残差。
-    val siteKnown = bundleSite?.latDeg != null || gwSite != null
+    val siteKnown = localSite != null || bundleSite?.latDeg != null || gwSite != null
     // 校准有效期按真实墙钟算，不跟着模拟时钟暂停：停表 25 小时也要能判过期。
     var wallNowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) {
@@ -4237,7 +4247,7 @@ private fun ImmersiveRoot(state: ObservationState) {
                     color = UiTokens.Honest,
                 )
             }
-            if (bundleSite?.latDeg == null && gwSite == null) {
+            if (bundleSite?.latDeg == null && gwSite == null && localSite == null) {
                 // 站址文案必须跟天球实际用的站址一致：从 sites[siteIdx] 现取名称与坐标，
                 // 不再写死 0,0 假装天球按 0,0 算。
                 val s = sites[siteIdx]

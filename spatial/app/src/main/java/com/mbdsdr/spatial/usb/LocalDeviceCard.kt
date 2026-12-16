@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.mbdsdr.spatial.gnss.GnssFixFormat
+import com.mbdsdr.spatial.gnss.LocalGnssHub
 import com.mbdsdr.spatial.ui.ActionChip
 import com.mbdsdr.spatial.ui.EmptyHint
 import com.mbdsdr.spatial.ui.NoticeLine
@@ -41,7 +43,9 @@ import com.pico.spatial.ui.design.Text
  * - 热插拔：只在卡片位于组合树期间注册 ATTACHED / DETACHED 运行时接收器
  *   （Manifest 不声明 USB_DEVICE_ATTACHED intent-filter，插入外设不会重启界面、
  *   打断演示剧本）；
- * - U0 阶段只到「枚举 + 授权」，能收什么由后续会话层接入后再报。
+ * - GNSS 串口（U1）：授权后可连接/断开；NMEA 只进进程内存，站址要用户显式点
+ *   「使用本地站址」才生效（见 LocalGnssHub）；
+ * - 其它设备（SDR 等）：U0 阶段只到「枚举 + 授权」，能收什么由后续会话层接入后再报。
  */
 @Composable
 fun LocalDeviceCard(modifier: Modifier = Modifier) {
@@ -120,6 +124,11 @@ fun LocalDeviceCard(modifier: Modifier = Modifier) {
                             refresh()
                         }
                     },
+                    onConnectGnss = {
+                        val local = UsbHostProbe.toLocalDevice(device)
+                        LocalGnssHub.connect(context.applicationContext, device, local.idHex)
+                    },
+                    onDisconnectGnss = { LocalGnssHub.disconnect() },
                 )
             }
         }
@@ -132,8 +141,12 @@ private fun LocalDeviceRow(
     device: UsbDevice,
     granted: Boolean,
     onRequestPermission: () -> Unit,
+    onConnectGnss: () -> Unit,
+    onDisconnectGnss: () -> Unit,
 ) {
     val local = UsbHostProbe.toLocalDevice(device)
+    val gnssDevice = local.capability == LocalUsbCapability.GNSS_SERIAL
+    val thisGnssActive = gnssDevice && LocalGnssHub.connected && LocalGnssHub.deviceIdHex == local.idHex
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -161,6 +174,48 @@ private fun LocalDeviceRow(
             )
             if (!granted) {
                 ActionChip(text = "授权", onClick = onRequestPermission)
+            }
+        }
+        if (gnssDevice && granted) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ActionChip(
+                    text = if (thisGnssActive) "断开 GNSS" else "连接 GNSS",
+                    onClick = { if (thisGnssActive) onDisconnectGnss() else onConnectGnss() },
+                )
+                if (thisGnssActive) {
+                    ActionChip(
+                        text = "使用本地站址",
+                        on = LocalGnssHub.useLocalFix,
+                        enabled = LocalGnssHub.fix.hasFix || LocalGnssHub.useLocalFix,
+                        onClick = { LocalGnssHub.useLocalFix = !LocalGnssHub.useLocalFix },
+                    )
+                }
+            }
+        }
+        if (thisGnssActive) {
+            StatusChip(
+                text = if (LocalGnssHub.fix.hasFix) "本地定位有效" else "等待有效定位",
+                tone = if (LocalGnssHub.fix.hasFix) UiTokens.Success else UiTokens.Honest,
+            )
+            Text(
+                LocalGnssHub.status,
+                style = UiType.Caption,
+                color = UiTokens.TextSecondary,
+            )
+            Text(
+                GnssFixFormat.fixLine(LocalGnssHub.fix),
+                style = UiType.Caption,
+                color = UiTokens.TextPrimary,
+            )
+            if (LocalGnssHub.fix.hasFix) {
+                Text(
+                    GnssFixFormat.SOURCE_NOTE,
+                    style = UiType.Caption,
+                    color = UiTokens.TextMuted,
+                )
             }
         }
     }

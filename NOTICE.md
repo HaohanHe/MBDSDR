@@ -25,6 +25,12 @@
 - **fftea**（MIT）：`mobile/` 端 FFT 计算依赖，经 Flutter package 引入；详见
   `mobile/NOTICE.md` 的表述，保留其原始许可证与版权声明。
 
+### 头显端（`spatial/`）
+
+- **usb-serial-for-android 3.12.0**（MIT，mik3y 等）：`spatial/` 本地 GNSS 直插的
+  USB 串口驱动（CH340/CH341/CP2102/FTDI/PL2303/CDC），经 JitPack（`com.github.mik3y`）
+  引入，**本仓库未修改其源代码**；仅调用其驱动接口，不含 GPL 代码。
+
 ### 桌面端（`cpp/`）
 
 - **Qt 6**（LGPL-3.0）：`cpp/` 桌面 GUI、音频与串口等，以**动态链接**方式使用，

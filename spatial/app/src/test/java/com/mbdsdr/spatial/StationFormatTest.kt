@@ -117,4 +117,14 @@ class StationFormatTest {
         assertEquals("real_hw", lines.evidence)
         assertEquals(blockers, lines.blockers)
     }
+
+    @Test
+    fun localGnssSourceIsKnownAndLabeled() {
+        val lines = StationFormat.lines(
+            bundle(site = Site(latDeg = 10.0, lonDeg = 20.0, altM = null, source = "gnss-local")),
+        )
+
+        assertTrue(lines.hasSite)
+        assertEquals("10.0000, 20.0000（本地 GNSS 直插）", lines.site)
+    }
 }

@@ -14,14 +14,14 @@ data class StationLines(
 /**
  * 站址/时刻/证据/阻塞 → 展示文案。
  *
- * 站址来源不是 gnss/manual，或经纬度缺失时，只说「不知道你在哪」，
+ * 站址来源不是 gnss/manual/gnss-local，或经纬度缺失时，只说「不知道你在哪」，
  * 绝不把缺失坐标渲染成 0.0。
  */
 object StationFormat {
-    private val KNOWN_SOURCES = setOf("gnss", "manual")
+    private val KNOWN_SOURCES = setOf("gnss", "manual", "gnss-local")
 
     /**
-     * 站址是否已知：经纬度非空且有限，来源是 gnss/manual。
+     * 站址是否已知：经纬度非空且有限，来源是 gnss/manual/gnss-local。
      * `lines()` 与天空空态共用这一份判断，不出现第二套规则。
      */
     fun hasKnownSite(bundle: SpatialBundle): Boolean {
@@ -76,6 +76,7 @@ object StationFormat {
     private fun sourceText(source: String?): String = when {
         source == "gnss" -> "GNSS"
         source == "manual" -> "手填"
+        source == "gnss-local" -> "本地 GNSS 直插"
         source == "none" || source.isNullOrBlank() -> "未知"
         else -> source
     }
