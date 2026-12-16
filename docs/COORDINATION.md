@@ -4017,6 +4017,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:20 | 本笔 |
 | `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（默认书签名称与频率相同时存空，修重复频率标签） | 2026-12-17 04:30 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:30 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L88：release 出包/R8 告警边界） | 2026-12-17 04:37 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 04:37 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
