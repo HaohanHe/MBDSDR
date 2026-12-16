@@ -254,6 +254,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     final Map<String, dynamic> stale =
         jsonDecode(_FakeGateway._liveStatusJson) as Map<String, dynamic>;
@@ -285,6 +286,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     final Map<String, dynamic> skewed =
         jsonDecode(_FakeGateway._liveStatusJson) as Map<String, dynamic>;
@@ -320,6 +322,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     Duration monotonic = Duration.zero;
     final DeviceGatewayStatusController controller =
@@ -356,6 +359,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     final Map<String, dynamic> future =
         jsonDecode(_FakeGateway._liveStatusJson) as Map<String, dynamic>;
@@ -397,6 +401,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     final Completer<GatewayHttpResponse> pending =
         Completer<GatewayHttpResponse>();
@@ -451,6 +456,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-old';
     settings.deviceGatewayDeviceId = 'dev-old';
     var requests = 0;
@@ -500,6 +506,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-valid';
     settings.deviceGatewayDeviceId = 'dev-valid';
     final RadioController radio = RadioController();
@@ -551,6 +558,7 @@ void main() {
     );
     await settings.load();
     settings.controlHubHost = '192.168.1.20';
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-old';
     settings.deviceGatewayDeviceId = 'dev-old';
     final Completer<GatewayHttpResponse> pending =
@@ -600,6 +608,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-old';
     settings.deviceGatewayDeviceId = 'dev-old';
     final Completer<GatewayHttpResponse> pending =
@@ -652,6 +661,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayPort = 8771;
     settings.deviceGatewayToken = 'tok-A';
@@ -753,6 +763,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-old';
     final Completer<GatewayHttpResponse> pending =
         Completer<GatewayHttpResponse>();
@@ -806,6 +817,7 @@ void main() {
     );
     await settings.load();
     settings.controlHubHost = '192.168.1.20';
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayPort = 8771;
     settings.deviceGatewayToken = 'tok-A';
     final Completer<GatewayHttpResponse> pending =
@@ -850,6 +862,7 @@ void main() {
     final _MemSecure secure = _MemSecure();
     final SettingsService settings = SettingsService(kv: kv, secure: secure);
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
 
     final _FakeGateway fake = _FakeGateway();
     await tester.pumpWidget(
@@ -1008,6 +1021,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     final _FakeGateway fake = _FakeGateway();
     await tester.pumpWidget(
       _wrapSettings(
@@ -1039,6 +1053,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     final Completer<GatewayHttpResponse> oldResponse =
@@ -1118,6 +1133,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     final DeviceGatewayStatusController controller =
         DeviceGatewayStatusController(
@@ -1158,6 +1174,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     final Completer<GatewayHttpResponse> pending =
         Completer<GatewayHttpResponse>();
@@ -1220,6 +1237,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.controlHubHost = '';
     settings.deviceGatewayToken = 'tok-1';
     final List<String> paths = <String>[];
@@ -1265,6 +1283,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     final _FakeGateway fake = _FakeGateway();
 
     await tester.pumpWidget(
@@ -1310,6 +1329,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     final List<String> paths = <String>[];
@@ -1369,6 +1389,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1413,6 +1434,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1476,6 +1498,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1524,6 +1547,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     final List<String> paths = <String>[];
@@ -1586,6 +1610,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1639,6 +1664,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1704,6 +1730,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     String panorama =
         '{"site":{},"sun":{},"weather":{},"space_weather":{},'
@@ -1778,6 +1805,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1822,6 +1850,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1868,6 +1897,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
     final _FakeGateway fake = _FakeGateway();
 
@@ -1906,6 +1936,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     settings.deviceGatewayToken = 'tok-1';
 
     await tester.pumpWidget(
@@ -1947,6 +1978,7 @@ void main() {
     final _MemSecure secure = _MemSecure();
     final SettingsService settings = SettingsService(kv: kv, secure: secure);
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     final _FakeGateway fake = _FakeGateway();
     final RadioController radio = RadioController();
     addTearDown(radio.dispose);
@@ -2055,6 +2087,7 @@ void main() {
       final _MemSecure secure = _MemSecure();
       final SettingsService settings = SettingsService(kv: kv, secure: secure);
       await settings.load();
+    settings.controlHubHost = '192.168.1.20';
       await settings.confirmDeviceGatewayPairing(
         token: 'tok-old',
         deviceId: 'dev-old',
@@ -2109,6 +2142,7 @@ void main() {
       secure: _MemSecure(),
     );
     await settings.load();
+    settings.controlHubHost = '192.168.1.20';
     final _FakeGateway fake = _FakeGateway();
 
     await tester.pumpWidget(
