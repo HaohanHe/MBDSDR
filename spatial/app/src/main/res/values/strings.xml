@@ -63,4 +63,12 @@
     <string name="hud_lock_hint">抬手，指一下那颗星；停一秒多，我就告诉你它叫什么。</string>
     <string name="hud_lock_title">%1$s · 已锁定</string>
     <string name="hud_lock_source">锁定来源：%1$s · 点 HUD「取消锁定」恢复自由指向</string>
+    <string name="welcome_title">这台头显能做什么</string>
+    <string name="welcome_fact_sky">· 抬头看真实星表：朝向哪边，天球就转到哪边。</string>
+    <string name="welcome_fact_radio">· 接上 SDR：频谱、瀑布与听声都在这台设备上完成。</string>
+    <string name="welcome_fact_gesture">· 抬手用食指指星并停一秒多，就能锁定它。</string>
+    <string name="welcome_start_pointing">开始指星</string>
+    <string name="welcome_pair_desktop">配对电脑</string>
+    <string name="welcome_dismiss">先不看了</string>
+    <string name="hud_help_pill">帮助</string>
 </resources>

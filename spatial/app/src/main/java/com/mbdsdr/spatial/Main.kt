@@ -57,6 +57,9 @@ import com.mbdsdr.spatial.net.result
 import com.mbdsdr.spatial.tracking.TrackingHub
 import com.mbdsdr.spatial.usb.LocalDeviceCard
 import com.mbdsdr.spatial.ui.FriendlyError
+import com.mbdsdr.spatial.ui.SessionFlags
+import com.mbdsdr.spatial.ui.WelcomeMemory
+import com.mbdsdr.spatial.ui.WelcomePolicy
 import com.mbdsdr.spatial.ui.LayoutMemory
 import com.mbdsdr.spatial.gnss.LocalGnssHub
 import com.pico.spatial.ui.foundation.dsl.Stage
@@ -1453,6 +1456,8 @@ private fun WorkbenchWindow(
                     onOpenSpectrum = onOpenSpectrum,
                     onOpenStation = onOpenStation,
                     onOpenTask = onOpenTask,
+                    onStartPointing = onClose,
+                    onOpenRadio = { tab = WorkbenchTab.RADIO },
                 )
                 WorkbenchTab.TASK -> TaskWindow(
                     state = state,
@@ -1530,15 +1535,68 @@ private fun WorkbenchTabBar(selected: WorkbenchTab, onSelect: (WorkbenchTab) -> 
 }
 
 @Composable
+/**
+ * 首启欢迎卡：三件事实 + 两个动作 + 可关闭；只读一次，读完落 WelcomeMemory。
+ */
+@Composable
+private fun WelcomeCard(
+    onStartPointing: () -> Unit,
+    onPairDesktop: () -> Unit,
+) {
+    GlassPanel(modifier = Modifier.fillMaxWidth(), padding = 16) {
+        Text(
+            text = stringResource(R.string.welcome_title),
+            style = UiType.Value,
+            color = UiTokens.TextPrimary,
+        )
+        Text(
+            text = stringResource(R.string.welcome_fact_sky),
+            style = UiType.Caption,
+            color = UiTokens.TextSecondary,
+        )
+        Text(
+            text = stringResource(R.string.welcome_fact_radio),
+            style = UiType.Caption,
+            color = UiTokens.TextSecondary,
+        )
+        Text(
+            text = stringResource(R.string.welcome_fact_gesture),
+            style = UiType.Caption,
+            color = UiTokens.TextSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrimaryAction(text = stringResource(R.string.welcome_start_pointing), onClick = {
+                WelcomeMemory.markWelcomeSeen()
+                onStartPointing()
+            })
+            ActionChip(text = stringResource(R.string.welcome_pair_desktop), onClick = {
+                WelcomeMemory.markWelcomeSeen()
+                onPairDesktop()
+            })
+            ActionChip(text = stringResource(R.string.welcome_dismiss), onClick = {
+                WelcomeMemory.markWelcomeSeen()
+            })
+        }
+    }
+}
+
 private fun WorkbenchObservePage(
     state: ObservationState,
     onOpenSpectrum: () -> Unit,
     onOpenStation: () -> Unit,
     onOpenTask: () -> Unit,
+    onStartPointing: () -> Unit,
+    onOpenRadio: () -> Unit,
 ) {
     val selected = state.selectedStar
     val info = selected?.name?.let { BaseSky.namedInfo[it] }
     val upcoming = state.gatewaySnapshot.passChoices.take(3)
+    // 首启欢迎：未读过 && 非演示中 && 用户主动打开工作台，三者同时成立才显示（X3）。
+    val showWelcome = WelcomePolicy.shouldShowWelcome(
+        seen = WelcomeMemory.welcomeSeen,
+        demoRunning = SessionFlags.demoRunning,
+        workbenchOpenedByUser = true,
+    )
     // 窗口是 960×560：单列内容只占左边四成，右边整块空着，看起来像没做完。
     // 改成左「当前目标」右「今晚」两栏，窗口宽度才被用起来；两栏各自可滚，
     // 第三条过境也不会被静默裁掉。
@@ -1553,6 +1611,9 @@ private fun WorkbenchObservePage(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (showWelcome) {
+                WelcomeCard(onStartPointing = onStartPointing, onPairDesktop = onOpenRadio)
+            }
             Text(
                 text = info?.zh ?: selected?.name ?: "尚未选择目标",
                 style = UiType.Display,
@@ -2308,6 +2369,8 @@ class SpatialApplication : Application() {
         super.onCreate()
         // U4：窗口方位偏好落盘恢复（缺省仍是 WindowLayout 冻结默认，演示路径不变）。
         LayoutMemory.init(this)
+        // X3：首启欢迎与手势提示的记忆（一次性，落私有 prefs；不挡星空、不自动开窗）。
+        WelcomeMemory.init(this)
         // host/port/deviceId 落盘；配对码与 token 仍只在进程内。
         appState.gateway.bindPairingStore(SharedPrefsGatewayPairingStore(this))
         // 观测档案落到应用私有目录；重启后仍在，任务窗直接读磁盘。
@@ -2468,6 +2531,9 @@ private fun ImmersiveRoot(state: ObservationState) {
     var tourIndex by remember { mutableStateOf(0) }
     var tourNote by remember { mutableStateOf<String?>(null) }
     var demoRunning by remember { mutableStateOf(false) }
+    // 演示是否在跑同步到进程级：工作台窗口据此在演示期间不弹欢迎卡（冻结面）。
+    LaunchedEffect(demoRunning) { SessionFlags.demoRunning = demoRunning }
+    DisposableEffect(Unit) { onDispose { SessionFlags.demoRunning = false } }
     var tourFollowing by remember { mutableStateOf(false) }
     // 开场信息放在 HUD 字幕里；不再用会停留的 3D 标题卡挡星空。
     val gwLat = gateway.authorityLatDeg
@@ -4153,6 +4219,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         if (!hudExpanded) {
             ActionChip(
                 text = "控制台",
+                on = !WelcomeMemory.welcomeSeen,
                 modifier = Modifier.align(Alignment.TopEnd).padding(20.dp),
                 onClick = { hudExpanded = true },
             )
@@ -5022,6 +5089,7 @@ private fun ImmersiveHeadReadout(
         }
         return
     }
+    var helpOpen by remember { mutableStateOf(false) }
     val unix = clock.unix
     val nowUnix = (unix / 60) * 60
     val lstHours = BaseSky.lstDeg(nowUnix, model.lon) / 15.0
@@ -5081,6 +5149,15 @@ private fun ImmersiveHeadReadout(
                 tone = UiTokens.TextSecondary,
                 onClick = onOpenWorkbench,
             )
+            // 帮助：随时重看「这台头显能做什么」与手势提示；看过不再自动出现。
+            HudPill(
+                text = stringResource(R.string.hud_help_pill),
+                tone = UiTokens.TextSecondary,
+                onClick = {
+                    helpOpen = !helpOpen
+                    WelcomeMemory.markGestureHintSeen()
+                },
+            )
         }
         Text(
             // 首屏只保留地点、月色和接收状态；轨道、增益、网关等技术细节
@@ -5117,11 +5194,50 @@ private fun ImmersiveHeadReadout(
         model.modeNote?.let {
             Text(text = it, style = UiType.Micro, color = UiTokens.Honest, maxLines = 2)
         }
+        if (helpOpen) {
+            GlassPanel(modifier = Modifier.fillMaxWidth(), padding = 14) {
+                Text(
+                    text = stringResource(R.string.welcome_title),
+                    style = UiType.Value,
+                    color = UiTokens.TextPrimary,
+                )
+                Text(
+                    text = stringResource(R.string.welcome_fact_sky),
+                    style = UiType.Caption,
+                    color = UiTokens.TextSecondary,
+                )
+                Text(
+                    text = stringResource(R.string.welcome_fact_radio),
+                    style = UiType.Caption,
+                    color = UiTokens.TextSecondary,
+                )
+                Text(
+                    text = stringResource(R.string.welcome_fact_gesture),
+                    style = UiType.Caption,
+                    color = UiTokens.TextSecondary,
+                )
+                Text(
+                    text = stringResource(R.string.hud_lock_hint),
+                    style = UiType.Caption,
+                    color = UiTokens.TextSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionChip(
+                        text = stringResource(R.string.welcome_dismiss),
+                        on = true,
+                        onClick = { helpOpen = false },
+                    )
+                }
+            }
+        }
         val currentLock = model.lock
-        var showGestureHint by remember { mutableStateOf(true) }
+        var showGestureHint by remember { mutableStateOf(!WelcomeMemory.gestureHintSeen) }
         LaunchedEffect(Unit) {
             delay(12_000)
-            showGestureHint = false
+            if (showGestureHint) {
+                showGestureHint = false
+                WelcomeMemory.markGestureHintSeen()
+            }
         }
         if (currentLock == null) {
             // 错误/目标提示优先；普通手势教学只在首次进入时短暂出现，
