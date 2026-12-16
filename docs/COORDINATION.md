@@ -3928,6 +3928,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（校准页错误回退文案 l10n（3 键×3 语）） | 2026-12-17 01:01 | 本笔 |
 | `mobile/lib/pages/sky_calibration_page.dart` | 冲刺线/6fc90c2d（校准页错误回退文案 l10n（3 键×3 语）） | 2026-12-17 01:01 | 本笔 |
 | `tests/test_copy_units_audit.py` | 冲刺线/6fc90c2d（静噪词表统一后同步根测试 test_t06 期望（旧断言会红）） | 2026-12-17 01:04 | 本笔 |
+| `tests/test_gnss_monitor_last_error.py` | 冲刺线/6fc90c2d（RealGNSSMonitor.last_error 纯 Python 回归测试） | 2026-12-17 01:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
