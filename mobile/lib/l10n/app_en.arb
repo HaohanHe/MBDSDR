@@ -842,5 +842,10 @@
   "vorLocked": "Locked",
   "vorUnlocked": "Not locked",
   "vorQuality": "Quality {pct}%",
-  "vorUnlockedNote": "Not locked: bearing hidden"
+  "vorUnlockedNote": "Not locked: bearing hidden",
+  "compassNorth": "N",
+  "compassEast": "E",
+  "compassSouth": "S",
+  "compassWest": "W",
+  "taskTemplatesBarTitle": "Templates (tap to fill the draft, then edit)"
 }

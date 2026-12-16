@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:mbdsdr_mobile/app/tokens.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/astro/coordinates.dart';
 import 'package:mbdsdr_mobile/astro/sgp4.dart';
 import 'package:mbdsdr_mobile/astro/tle.dart';
@@ -169,6 +170,7 @@ class SkyRadar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     final station = this.station;
     final nowUtc = now?.toUtc();
     final arcs = <_PassArc>[];
@@ -203,6 +205,14 @@ class SkyRadar extends StatelessWidget {
               arcs: arcs,
               selectedTrajectory: selectedTrajectory,
               navVisible: navVisible,
+              cardinals: <int, String>{
+                0: l10n?.compassNorth ?? '北',
+                90: l10n?.compassEast ?? '东',
+                180: l10n?.compassSouth ?? '南',
+                270: l10n?.compassWest ?? '西',
+              },
+              navLabel: (String name) =>
+                  l10n?.skyNavPredictedPrefix(name) ?? '预: $name',
             ),
           ),
         );
@@ -238,6 +248,8 @@ class _PolarPainter extends CustomPainter {
     required this.arcs,
     required this.selectedTrajectory,
     this.navVisible = const <SatVisibility>[],
+    required this.cardinals,
+    required this.navLabel,
   });
 
   final List<SatVisibility> visible;
@@ -249,6 +261,12 @@ class _PolarPainter extends CustomPainter {
 
   /// 在视导航卫星（预测）叠加层数据源。
   final List<SatVisibility> navVisible;
+
+  /// 四正方位显示文本（0/90/180/270），随界面语言切换。
+  final Map<int, String> cardinals;
+
+  /// 导航星标签格式（含「预:」前缀的本地化）。
+  final String Function(String name) navLabel;
 
   static const List<double> _altitudeRings = [30.0, 60.0];
 
@@ -312,7 +330,7 @@ class _PolarPainter extends CustomPainter {
   }
 
   void _paintAzimuthLabels(Canvas canvas, Offset c, double R) {
-    const cardinal = {0: '北', 90: '东', 180: '南', 270: '西'};
+    final Map<int, String> cardinal = cardinals;
     for (var az = 0; az < 360; az += 30) {
       final theta = az * math.pi / 180.0;
       final dir = Offset(math.sin(theta), -math.cos(theta));
@@ -443,7 +461,7 @@ class _PolarPainter extends CustomPainter {
       final p = polarPoint(c, R, v.az, v.el);
       final tp = TextPainter(
         text: TextSpan(
-          text: '预: ${v.name}',
+          text: navLabel(v.name),
           style: const TextStyle(
             fontSize: AppTokens.annotationFontSize,
             color: AppTokens.warning,
@@ -567,5 +585,7 @@ class _PolarPainter extends CustomPainter {
       !identical(old.visible, visible) ||
       !identical(old.arcs, arcs) ||
       !identical(old.selectedTrajectory, selectedTrajectory) ||
-      !identical(old.navVisible, navVisible);
+      !identical(old.navVisible, navVisible) ||
+      old.cardinals.toString() != cardinals.toString() ||
+      old.navLabel != navLabel;
 }

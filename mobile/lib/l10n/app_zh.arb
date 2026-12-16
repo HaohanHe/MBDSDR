@@ -991,5 +991,10 @@
   "vorUnlocked": "未锁定",
   "vorQuality": "质量 {pct}%",
   "@vorQuality": {"placeholders": {"pct": {"type": "int"}}},
-  "vorUnlockedNote": "未锁定：不显示方位"
+  "vorUnlockedNote": "未锁定：不显示方位",
+  "compassNorth": "北",
+  "compassEast": "东",
+  "compassSouth": "南",
+  "compassWest": "西",
+  "taskTemplatesBarTitle": "任务模板（点击填入草稿，可再修改）"
 }

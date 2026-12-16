@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../models/task_template.dart';
 
 class TaskTemplatesBar extends StatelessWidget {
@@ -20,6 +21,7 @@ class TaskTemplatesBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
     final List<TaskTemplate> list = templates ?? builtinTaskTemplates();
     if (list.isEmpty) return const SizedBox.shrink();
     return Container(
@@ -38,7 +40,7 @@ class TaskTemplatesBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Text(
-            '任务模板（点击填入草稿，可再修改）',
+            l10n?.taskTemplatesBarTitle ?? '任务模板（点击填入草稿，可再修改）',
             style: AppTokens.auxiliary.copyWith(
               fontSize: AppTokens.annotationFontSize,
               color: AppTokens.textAt(AppTokens.textAlphaTertiary),

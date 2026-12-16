@@ -842,5 +842,10 @@
   "vorLocked": "ロック済み",
   "vorUnlocked": "未ロック",
   "vorQuality": "品質 {pct}%",
-  "vorUnlockedNote": "未ロック：方位は表示しません"
+  "vorUnlockedNote": "未ロック：方位は表示しません",
+  "compassNorth": "北",
+  "compassEast": "東",
+  "compassSouth": "南",
+  "compassWest": "西",
+  "taskTemplatesBarTitle": "タスクテンプレート（タップで下書きに入力、あとで編集可）"
 }
