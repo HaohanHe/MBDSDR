@@ -212,6 +212,9 @@ private class AudioEngine(private val emitStreamFailure: (String, Int) -> Unit) 
     private val pendingLiveCleanup = mutableListOf<LiveStreamGeneration>()
     private val pendingFileCleanup = mutableListOf<FilePlaybackResources>()
     private val filePlayback = PlaybackRegistry<FilePlaybackResources>()
+    // 文件回放泵跑在 mbdsdr-file-player 线程；MethodChannel 必须在 Android 主线程调用
+    //（真机试点播直接 FATAL：Methods marked with @UiThread must be executed on the main thread）。
+    private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var fileGeneration = 0L
 
     // 实时流写线程：MethodChannel 回调跑在 Android 主线程上，而 AudioTrack.write
@@ -388,17 +391,29 @@ private class AudioEngine(private val emitStreamFailure: (String, Int) -> Unit) 
                 write = { buffer, offset, length -> track.write(buffer, offset, length) },
                 emitPosition = { position ->
                     if (fileGeneration == generation) {
-                        channel.invokeMethod("onPosition", position.toMethodMap(generation))
+                        mainHandler.post {
+                            if (fileGeneration == generation) {
+                                channel.invokeMethod("onPosition", position.toMethodMap(generation))
+                            }
+                        }
                     }
                 },
                 emitComplete = {
                     if (fileGeneration == generation) {
-                        channel.invokeMethod("onComplete", filePlayback.position().toMethodMap(generation))
+                        mainHandler.post {
+                            if (fileGeneration == generation) {
+                                channel.invokeMethod("onComplete", filePlayback.position().toMethodMap(generation))
+                            }
+                        }
                     }
                 },
                 emitFailure = { failure ->
                     if (fileGeneration == generation) {
-                        channel.invokeMethod("onFailed", failure.position.toMethodMap(generation))
+                        mainHandler.post {
+                            if (fileGeneration == generation) {
+                                channel.invokeMethod("onFailed", failure.position.toMethodMap(generation))
+                            }
+                        }
                     }
                 },
                 sleep = { millis -> Thread.sleep(millis) },
