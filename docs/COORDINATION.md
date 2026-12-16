@@ -3978,6 +3978,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/help_page.dart` | 冲刺线/6fc90c2d（帮助页中文声明 l10n 空安全回退） | 2026-12-17 03:37 | 本笔 |
 | `mobile/test/help_and_onboarding_test.dart` | 冲刺线/6fc90c2d（「去设置」查找限定首跑引导内） | 2026-12-17 03:37 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:37 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（桌面网关用例补 controlHubHost，6 旧红转绿） | 2026-12-17 03:42 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（登记本笔占位行） | 2026-12-17 03:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

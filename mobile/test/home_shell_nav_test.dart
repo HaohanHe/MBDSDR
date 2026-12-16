@@ -228,6 +228,7 @@ void main() {
   test('桌面硬件状态健康分类覆盖在线、停顿、等待定位、离线与未知', () async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
+    settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
 
     Future<DeviceGatewayHealth> healthFor(String payload) async {
@@ -305,6 +306,7 @@ void main() {
 
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
+    settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final radio = RadioController();
     int statusRequests = 0;
@@ -368,6 +370,7 @@ void main() {
 
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
+    settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final radio = RadioController();
     int statusRequests = 0;
@@ -414,6 +417,7 @@ void main() {
   testWidgets('桌面状态快照超过 TTL 自动陈旧，刷新成功恢复', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
+    settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     var now = DateTime.utc(2026, 11, 26, 7);
     Duration monotonic = Duration.zero;
@@ -458,6 +462,7 @@ void main() {
   testWidgets('网关 401 清失效凭据、停止轮询，重新配对后恢复', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
+    settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     settings.deviceGatewayDeviceId = 'dev-1';
     var unauthorized = false;
@@ -519,6 +524,7 @@ void main() {
   testWidgets('主界面把 401 显示为鉴权失效而非未联网', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
+    settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final controller = DeviceGatewayStatusController(
       settings: settings,
