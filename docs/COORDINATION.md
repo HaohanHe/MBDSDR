@@ -4046,6 +4046,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（AI 空态去设置切到设置并滚到 AI 助手分区） | 2026-12-17 05:45 | 本笔 |
 | `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（aiFocusTick 懒加载逐步滚到 AI 助手分区） | 2026-12-17 05:45 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（新增 AI 空态去设置自动滚动测试） | 2026-12-17 05:45 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L94 AI 空态去设置自动滚到 AI 助手分区真机验证） | 2026-12-17 05:45 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
