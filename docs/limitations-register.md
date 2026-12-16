@@ -1104,3 +1104,14 @@ python -c "from mbdsdr_ai.sdr_backend import HackRFBackend as K;be=K(device_inde
 | L71 | **观测包 U 盘导入：系统文件选择器是否能看到 U 盘未验**；不可见时需要后续引入 libaums 只读 FAT32 导入（本期未引） | 既有 `Main.kt` OpenDocumentTree + `data/BundleDocuments.kt`；`usb/LocalDeviceCard.kt` 文案 | **`not_verified`** | 手机/模拟器插 U 盘后在 OpenDocumentTree 里看是否出现存储卷；不可见再开 U3 后续批次 |
 | L72 | **6.2.8 Stage 相对 placement 实测不生效**（既有布局结论同样适用于 U4 方位偏好）：LayoutMemory 记的是用户意图 | `spatial/app/src/main/java/com/mbdsdr/spatial/ui/WindowLayout.kt` 注释（6.2.8 实测）；`ui/LayoutMemory.kt` | 布局落位 **`not_verified`**；偏好编解码有 JVM 单测 | 新模拟器 / OS 6 真机看方位 chip 是否改变窗口落位 |
 | L73 | **桌面不感知头显本地直插**：本地 USB SDR 不申请网关租约、/status 契约未改；GNSS fix 只随既有 /pointing 契约流向已配对网关 | `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/UsbSdrSession.kt`、`gnss/LocalGnssHub.kt` | 有意的契约边界，不是缺陷 | 如需桌面感知，另开 /status 扩展批（不在本期） |
+
+## 附 AA：三端 UX 全量补齐（X0–X11；2026-12-16）
+
+| 编号 | 条目 | 来源线 / 证据 | 现状 | 复跑条件 / 解除条件 |
+| --- | --- | --- | --- | --- |
+| L74 | **mobile 四页全量 l10n 未接线**：spectrum_page / recordings_page / activity_log_page / spacetime_status 大量硬编码中文未迁入 arb（熔断降级；仅本轮新增/改造的点位走 l10n） | `docs/ux-sprint-20261216.md` X9 节；`mobile/lib/pages/spectrum_page.dart` 等 | 欠账（有意降级） | 下一轮按页迁移，zh arb 值与现硬编码逐字节比对后接线 |
+| L75 | **mobile 次级页 l10n 与散点样式欠账**：sky_page / tools_catalog_page 未全量 l10n；help_page 中文优先（页首已加诚实提示 `helpChineseOnlyNotice`）；remote_sky_page 等处裸 fontSize TextStyle 未全量 token 化 | `docs/ux-sprint-20261216.md` X10 节；`mobile/lib/pages/help_page.dart` | 欠账（有意降级） | 熔断后按页补；token 化后跑 `flutter test --concurrency=1` |
+| L76 | **mobile 空态与触觉未全覆盖**：remote_sky_page 私有 _Empty 未换 EmptyState；频谱页手写空态（含「不显示模拟数据」尾句）未换工厂；触觉只接配对成功与录音起停（连接成功/过境提醒未接） | `mobile/lib/widgets/empty_state.dart`、`mobile/lib/widgets/haptics.dart`、`mobile/lib/pages/spectrum_page.dart` | 欠账 | 后续按 X0 四分类逐页替换；接触觉前确认 unit test 环境无 Binding 依赖 |
+| L77 | **desktop 剩余未收编弹窗与豁免**：closeEvent 保存失败等路径保留 `QMessageBox.warning`（被 `tests/test_close_recording_guard.py` 钉住，改走漏斗会破测试）；55 处 painter 绘制期 `setPointSize` 不随字号档缩放（画布刻度 42 + painter 13） | `docs/ux-sprint-20261216.md` X5/X6 节；`tests/test_close_recording_guard.py` | 有意保留 / 豁免 | 改测试钉扎方式后再收编；画布字体缩放需要几何重构，不在竞赛窗内 |
+| L78 | **spatial 剩余 bodySmall 欠账**：SkyCanvas 8 处、SpectrumCanvas 1 处、HardwareModelGallery 6 处、TerrainPreview 1 处；StationPanel 2 处属他线脏文件不碰 | `docs/ux-sprint-20261216.md` X4 节 | 欠账 | 画布类随几何重构评估；StationPanel 由持有线处理 |
+| L79 | **X0–X11 全部运行验证未跑**：spatial JVM 单测/assembleDebug、desktop 定向 pytest+根 tests A/B+ui_baseline、mobile gen-l10n/analyze/test/iOS 权限弹窗、真机首启欢迎均 `not_verified` | `docs/ux-sprint-20261216.md`；仓库外 `RUNSHEET-20261219-截图录屏执行单.md` 第八章 | **`not_verified`** | 另一台电脑按 RUNSHEET 第八章逐项勾选；任一批红按 commit 回退或保底 `edec2c75` |

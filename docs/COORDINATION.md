@@ -3784,6 +3784,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（X10 mobile 字体回退链与帮助页提示） | 2026-12-16 22:41 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（X10 mobile 字体回退链与帮助页提示） | 2026-12-16 22:41 | 本笔 |
 | `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X10 mobile 字体回退链与帮助页提示） | 2026-12-16 22:41 | 本笔 |
+| `docs/ux-sprint-20261216.md` | 冲刺线/6fc90c2d（X11 UX 收口（记录与 limitations 附 AA）） | 2026-12-16 22:42 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（X11 UX 收口（记录与 limitations 附 AA）） | 2026-12-16 22:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
