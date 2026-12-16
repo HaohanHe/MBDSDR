@@ -1283,7 +1283,10 @@ fun SdrPanel(
             TextField(
                 value = gainText,
                 onValueChange = { input ->
-                    gainText = input.filter { it.isDigit() || it == '.' }.take(5)
+                    // 解析器支持 auto/自动 表示 AGC；输入框也得放行字母，否则打不进去。
+                    gainText = input.filter {
+                        it.isLetter() || it.isDigit() || it == '.'
+                    }.take(5)
                 },
                 modifier = Modifier.width(70.dp),
                 colors = darkTextFieldColors(),

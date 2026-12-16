@@ -536,8 +536,9 @@ fun mainApp(scope: SpatialAppScope) =
     }
 
 /**
- * 默认布局复位：关闭全部伴随窗口后按注册的 `placement` 重新打开。
- * 不关闭主窗口「头顶」，也不改 `ObservationState` 里的观测包与选中星。
+ * 收起全部伴随窗口（听见/回看/此刻/任务），只留主窗口「头顶」。
+ * 不重新铺开四窗——需要时按「听见/回看/此刻」或工作台的入口再打开；
+ * 不改 `ObservationState` 里的观测包与选中星。
  */
 private fun resetWindowLayout(navigator: SpatialNavigator) {
     for (op in WindowLayout.resetPlan()) {
@@ -1184,7 +1185,7 @@ private fun SkyWindow(
                     onClick = { dockExpanded = !dockExpanded },
                 )
             }
-            // 三个伴随窗口的显式入口：不依赖「复位布局」间接重开。
+            // 三个伴随窗口的显式入口：不依赖「收起伴随窗」间接重开。
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = stringResource(R.string.btn_hear), onClick = {
                     navigator.openWindowContainer(SPECTRUM_SPEC.id, SPECTRUM_SPEC.tag, Bundle())
@@ -1199,7 +1200,7 @@ private fun SkyWindow(
             if (dockExpanded) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionChip(text = "选择观测包", onClick = { picker.launch(null) })
-                ActionChip(text = "复位布局", onClick = { resetWindowLayout(navigator) })
+                ActionChip(text = "收起伴随窗", onClick = { resetWindowLayout(navigator) })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = "连线", on = showLines, onClick = { showLines = !showLines })
@@ -1290,11 +1291,11 @@ private fun SkyWindow(
                 state.audioStopUnknown -> null
                 audio != null && audioUri != null -> null
                 bundle == null -> "播放不可用：还没有加载观测包。" +
-                    "现在可点「选择观测包目录」加载包含 bundle.json 的整个目录。"
+                    "现在可点「更多」→「选择观测包」加载包含 bundle.json 的整个目录。"
                 audio == null -> "播放不可用：这个观测包没有录音条目。" +
                     "现在可换一个带录音的包，或先用「听见」看频谱。"
                 else -> "播放不可用：包内录音路径无效。" +
-                    "现在可重新选择观测包目录，并确认 audio/ 下的文件存在。"
+                    "现在可重新选择观测包，并确认 audio/ 下的文件存在。"
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1358,9 +1359,9 @@ private fun SkyWindow(
                 Text(text = it, style = UiType.Body, color = PicoTheme.colorScheme.error)
                 Text(
                     text = if (state.audioStopUnknown) {
-                        "现在可点「重试停止」；若仍失败，重新选择观测包目录后再播放。"
+                        "现在可点「重试停止」；若仍失败，重新选择观测包后再播放。"
                     } else {
-                        "现在可点「播放」重试；若反复失败，重新选择观测包目录。"
+                        "现在可点「播放」重试；若反复失败，重新选择观测包。"
                     },
                     style = UiType.Body,
                     color = UiTokens.Honest,
@@ -1761,7 +1762,7 @@ private fun WorkbenchSystemPage(state: ObservationState, onResetLayout: () -> Un
                 on = state.showEquipment,
                 onClick = { state.showEquipment = !state.showEquipment },
             )
-            ActionChip(text = "重置伴随窗口", onClick = onResetLayout)
+            ActionChip(text = "收起伴随窗", onClick = onResetLayout)
         }
         Hairline()
         GatewayPanel(
@@ -1895,7 +1896,7 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = if (hasLive) "实时 SDR" else "听见",
+            text = "听见",
             style = UiType.Value,
             color = UiTokens.TextPrimary,
         )
@@ -1957,7 +1958,7 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
             Text(
                 text = when {
                     bundle == null -> "回放不可用：还没有加载观测包。" +
-                        "现在可点「选择观测包目录」加载含 bundle.json 的目录。"
+                        "现在可点「更多」→「选择观测包」加载含 bundle.json 的目录。"
                     (spectrum?.frames?.size ?: 0) < 2 -> "回放不可用：包内频谱帧不足 2 帧。" +
                         "现在可加载其它观测包，或先看静态首帧。"
                     else -> "回放不可用：谱段时长为 0。" +
@@ -1974,6 +1975,7 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
 /** 子窗口「回看」：事件列表；点一行请求「听见」跳到该时刻。 */
 @Composable
 private fun ArchiveWindow(state: ObservationState, modifier: Modifier = Modifier) {
+    val navigator = LocalSpatialNavigator.current
     val bundle = state.bundle
     val events = bundle?.timeline ?: emptyList()
     val sampleRateHz = bundle?.spectrum?.sampleRateHz
@@ -2000,9 +2002,23 @@ private fun ArchiveWindow(state: ObservationState, modifier: Modifier = Modifier
             )
             if (decision.canJump && decision.atS != null) {
                 selectedEvent = row
-                state.requestedAtS = decision.atS
+                if (state.sdrOnly) {
+                    // 只听 SDR 时「听见」窗显示实时会话，档案回放被收起：如实说跳不了。
+                    state.requestedAtS = null
+                    state.jumpNote = "当前是「只听 SDR」：先退出只听，回看才能跳到档案时刻。"
+                } else {
+                    state.requestedAtS = decision.atS
+                    // 跳转要有可见落点：听见窗没开时顺手把它打开（固定 tag 复用），
+                    // 否则「已跳到 x s」提示后面什么都看不到。
+                    val opened = runCatching {
+                        navigator.openWindowContainer(SPECTRUM_SPEC.id, SPECTRUM_SPEC.tag, Bundle())
+                    }.isSuccess
+                    state.jumpNote = if (opened) decision.note
+                    else "跳转已记录，但「听见」窗没能自动打开；可在工作台里点「听见」后再点一次事件。"
+                }
+            } else {
+                state.jumpNote = decision.note
             }
-            state.jumpNote = decision.note
         },
         modifier = modifier.fillMaxSize().padding(24.dp),
     )
@@ -2260,7 +2276,7 @@ private fun selectionText(star: Star?): String {
     val mag = star.mag?.let { String.format(Locale.US, "%.1f 等", it) } ?: "星等 —"
     val alt = star.altDeg?.let { String.format(Locale.US, "%.1f°", it) } ?: "—"
     val az = star.azDeg?.let { String.format(Locale.US, "%.1f°", it) } ?: "—"
-    return "$name · $mag · alt $alt / az $az"
+    return "$name · $mag · 高度 $alt / 方位 $az"
 }
 
 class SpatialApplication : Application() {
@@ -5006,8 +5022,14 @@ private fun ImmersiveHeadReadout(
             // 三个入口原来只有文字大小的点击区（约 28dp 高），手指点不稳，
             // 按下也没有任何反馈。PICO 指南要求手/指交互给最小 48dp 命中区
             // 和可见的按压反馈，这里补上，胶囊本身仍保持原来的小尺寸。
+            // 文案写成动作，并与工作台共用 SkyDisplayMode.labelZh 一套词
+            // （透视 / 星空），不再一会儿「现实」一会儿「透视」。
             HudPill(
-                text = if (model.displayMode == SkyDisplayMode.VR) "星空" else "现实",
+                text = if (model.displayMode == SkyDisplayMode.VR) {
+                    "切到${SkyDisplayMode.PASSTHROUGH.labelZh}"
+                } else {
+                    "切到${SkyDisplayMode.VR.labelZh}"
+                },
                 tone = UiTokens.TextSecondary,
                 onClick = onToggleDisplay,
             )
@@ -5197,7 +5219,7 @@ private fun ImmersivePointNameplate(model: ImmersivePointNameplateModel) {
             color = UiTokens.TextTertiary,
         )
         Text(
-            text = "仅按本机观察者视角朝向；第二个人站在侧面时读数会变窄。",
+            text = "按第一观察者视角定位。",
             style = UiType.Body,
             color = UiTokens.TextTertiary,
         )

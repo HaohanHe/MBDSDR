@@ -146,6 +146,8 @@ fun GatewayPanel(
                 )
             }
         }
+        // 11 个按钮原来挤一行，窄窗必溢出：拆成两行（刷新类 / 状态与租约类）。
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,6 +188,11 @@ fun GatewayPanel(
             ) {
                 Text(text = "刷新融合", style = UiType.Body)
             }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(
                 onClick = { run { controller.refreshSdrStatus() } },
                 enabled = state.paired && !state.busy,
@@ -217,6 +224,7 @@ fun GatewayPanel(
             ) {
                 Text(text = "释放 SDR", style = UiType.Body)
             }
+        }
         }
         Text(
             text = state.status,

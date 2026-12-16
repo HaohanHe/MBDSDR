@@ -81,7 +81,7 @@ fun TaskPanel(
         ) {
             PanelHeader(
                 title = "观测任务",
-                kicker = "Observation runbook",
+                kicker = "七步流程",
                 subtitle = "七个步骤，状态只由真实执行结果改变",
             )
 
@@ -355,9 +355,22 @@ private fun evidenceTag(kind: TaskEvidenceKind): String = when (kind) {
     TaskEvidenceKind.COMPUTED -> "· 计算"
 }
 
+/** 步骤枚举名 → 界面中文（认不出的保留原文，不猜）。 */
+private fun taskStepLabel(key: String): String =
+    TaskStepId.entries.firstOrNull { it.name == key }?.title ?: key
+
+private fun taskStepStateLabel(value: String): String = when (value) {
+    TaskStepState.NOT_STARTED.name -> "未开始"
+    TaskStepState.RUNNING.name -> "进行中"
+    TaskStepState.SUCCESS.name -> "成功"
+    TaskStepState.FAILED.name -> "失败"
+    TaskStepState.NEEDS_CONFIRM.name -> "需要确认"
+    else -> value
+}
+
 /** 档案详情只逐字展示落盘字段；缺失显示「未记录」，不补默认值。 */
 private fun archiveDetailLines(archive: ObservationArchive): List<String> = buildList {
-    add("schema：${archive.schema}")
+    add("格式版本：${archive.schema}")
     add("创建：${archive.createdUtc} · 观测：${archive.observedUtc ?: "未记录"}")
     add("数据来源：${archive.dataMode}")
     val time = archive.time
@@ -375,13 +388,13 @@ private fun archiveDetailLines(archive: ObservationArchive): List<String> = buil
     )
     val device = archive.device
     add(
-        "设备：driver ${device?.driver ?: "—"} · name ${device?.name ?: "—"} · " +
-            "serial ${device?.serial ?: "—"}"
+        "设备：驱动 ${device?.driver ?: "—"} · 名称 ${device?.name ?: "—"} · " +
+            "序列号 ${device?.serial ?: "—"}"
     )
     val tuning = archive.tuning
     add(
-        "参数：${tuning?.centerFreqHz ?: "—"} Hz · ${tuning?.sampleRateHz ?: "—"} Sa/s · " +
-            "${tuning?.durationS ?: "—"} s · 增益 ${tuning?.gainDb ?: "—"} dB"
+        "参数：中心 ${tuning?.centerFreqHz ?: "—"} Hz · 采样率 ${tuning?.sampleRateHz ?: "—"} 样本/秒 · " +
+            "时长 ${tuning?.durationS ?: "—"} s · 增益 ${tuning?.gainDb ?: "—"} dB"
     )
     val artifacts = archive.artifacts.orEmpty()
     if (artifacts.isEmpty()) {
@@ -390,13 +403,16 @@ private fun archiveDetailLines(archive: ObservationArchive): List<String> = buil
         for (artifact in artifacts) {
             add(
                 "产物：${artifact.kind} · ${artifact.path} · ${artifact.bytes ?: "—"} B · " +
-                    "sha256 ${artifact.sha256 ?: "未计算"} · present=${artifact.present}"
+                    "SHA-256 ${artifact.sha256 ?: "未计算"} · " +
+                    "是否存在 ${if (artifact.present) "是" else "否"}"
             )
         }
     }
     add("结论：${archive.result?.summary ?: "未记录"}")
     add(
-        "七步：${archive.result?.steps?.entries?.joinToString("、") { "${it.key}=${it.value}" } ?: "未记录"}"
+        "七步：" + (archive.result?.steps?.entries?.joinToString("、") {
+            "${taskStepLabel(it.key)}：${taskStepStateLabel(it.value)}"
+        } ?: "未记录")
     )
     archive.evidence?.let { add("证据：$it") }
     archive.source?.let { add("来源：${it.sourceId ?: "—"} · ${it.sourceLabel ?: "—"}") }

@@ -3643,6 +3643,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：英文文案更新与新增键） | 2026-12-16 18:47 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：日文文案更新与新增键） | 2026-12-16 18:47 | 本笔 |
 | `mobile/test/connection_status_line_test.dart` | 冲刺线/6fc90c2d（参赛冲刺移动端 P0/P1：重连文案期望值成对更新） | 2026-12-16 18:47 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（参赛冲刺 spatial C 档：回看跳转开窗/收起伴随窗文案/显示模式胶囊/名牌） | 2026-12-16 18:51 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 冲刺线/6fc90c2d（参赛冲刺 spatial C 档：增益输入放行 auto） | 2026-12-16 18:51 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/TaskPanel.kt` | 冲刺线/6fc90c2d（参赛冲刺 spatial C 档：任务档案详情去工程黑话） | 2026-12-16 18:51 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/GatewayPanel.kt` | 冲刺线/6fc90c2d（参赛冲刺 spatial C 档：11 按钮拆两行防溢出） | 2026-12-16 18:51 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
