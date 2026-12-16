@@ -55,6 +55,7 @@ import com.mbdsdr.spatial.net.CommandOutcome
 import com.mbdsdr.spatial.net.stringArgument
 import com.mbdsdr.spatial.net.result
 import com.mbdsdr.spatial.tracking.TrackingHub
+import com.mbdsdr.spatial.usb.LocalDeviceCard
 import com.pico.spatial.ui.foundation.dsl.Stage
 import androidx.compose.foundation.layout.Box
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -1765,6 +1766,7 @@ private fun WorkbenchSystemPage(state: ObservationState, onResetLayout: () -> Un
             ActionChip(text = "收起伴随窗", onClick = onResetLayout)
         }
         Hairline()
+        LocalDeviceCard()
         GatewayPanel(
             controller = state.gateway,
             onChanged = { state.gatewaySnapshot = it },

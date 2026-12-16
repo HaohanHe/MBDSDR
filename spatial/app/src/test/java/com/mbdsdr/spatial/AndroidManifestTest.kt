@@ -119,4 +119,34 @@ class AndroidManifestTest {
         assertEquals(".ImmersiveActivity", launcher.getAttribute("android:targetActivity"))
         assertEquals("true", launcher.getAttribute("android:exported"))
     }
+
+    @Test
+    fun declaresOptionalUsbHostWithoutAttachAutoLaunchFilter() {
+        val manifest = sequenceOf(
+            File("src/main/AndroidManifest.xml"),
+            File("app/src/main/AndroidManifest.xml"),
+        ).first { it.isFile }
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
+
+        val features = document.getElementsByTagName("uses-feature")
+        var usbHost: org.w3c.dom.Element? = null
+        for (i in 0 until features.length) {
+            val element = features.item(i) as org.w3c.dom.Element
+            if (element.getAttribute("android:name") == "android.hardware.usb.host") {
+                usbHost = element
+            }
+        }
+        assertTrue("必须声明可选 USB host 能力", usbHost != null)
+        assertEquals("false", usbHost!!.getAttribute("android:required"))
+
+        // 热插拔不走 intent-filter 自动拉起 Activity：那会在演示中重启界面、打断剧本。
+        val actions = document.getElementsByTagName("action")
+        for (i in 0 until actions.length) {
+            val name = actions.item(i).attributes?.getNamedItem("android:name")?.nodeValue
+            assertTrue(
+                "不得声明 USB_DEVICE_ATTACHED 自动拉起",
+                name != "android.hardware.usb.action.USB_DEVICE_ATTACHED",
+            )
+        }
+    }
 }

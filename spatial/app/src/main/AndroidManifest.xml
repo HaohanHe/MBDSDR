@@ -7,6 +7,11 @@
     <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
     <!-- 持久空间锚点：Manifest 声明 + 系统空间锚点服务/运行时授权，失败不降级成普通锚点。 -->
     <uses-permission android:name="com.picovr.permission.SPATIAL_ANCHOR" />
+    <!-- USB host：可选能力（required=false）。PICO Space Pro / 模拟器是否开放由
+         系统声明与运行时探针决定；无此能力时应用诚实显示「未开放」，不阻断任何既有路径。
+         也不声明 USB_DEVICE_ATTACHED intent-filter：热插拔不走「插上即拉起 Activity」，
+         避免打断演示剧本。 -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <application
         android:name=".SpatialApplication"

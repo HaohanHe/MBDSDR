@@ -3666,6 +3666,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（参赛冲刺 M2：方位中文/死控件/USB 展开/连接错误重试） | 2026-12-16 18:58 | 本笔 |
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（参赛冲刺 R2：M2 行位移后再校正一条四元组） | 2026-12-16 18:59 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（参赛冲刺 R2：登记行） | 2026-12-16 18:59 | 本笔 |
+| `spatial/app/src/main/AndroidManifest.xml` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/AndroidManifestTest.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/usb/UsbDeviceCatalog.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/usb/UsbHostProbe.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/usb/UsbPermissionGate.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/usb/LocalDeviceCard.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/UsbDeviceCatalogTest.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/UsbHostReportTest.kt` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（U0 USB 直插平台基础（设备目录/授权门/本地设备卡/测试，spatial）） | 2026-12-16 21:25 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
