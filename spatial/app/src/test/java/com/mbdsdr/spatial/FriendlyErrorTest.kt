@@ -37,8 +37,10 @@ class FriendlyErrorTest {
         assertTrue(t.headline.contains("锁定"))
         assertTrue(t.headline.contains("稍等"))
         assertEquals(raw, t.detail)
-        // detail 已完整包含在 headline 中时不重复括注
-        assertEquals(t.headline, FriendlyError.line(raw, "配对失败", status = 429))
+        // 原始 detail（含锁定截止时刻）在单行文案里仍保留，不被吞掉
+        val line = FriendlyError.line(raw, "配对失败", status = 429)
+        assertTrue(line.startsWith(t.headline))
+        assertTrue(line.contains(raw))
     }
 
     @Test

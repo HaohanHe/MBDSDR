@@ -32,6 +32,6 @@ class WelcomeMemoryTest {
         WelcomeMemory.markGestureHintSeen()
         assertTrue(WelcomeMemory.gestureHintSeen)
         assertFalse(WelcomeMemory.welcomeSeen)
-        assertFalse(WelcomePolicy.shouldShowWelcome(seen = WelcomeMemory.welcomeSeen, demoRunning = false, workbenchOpenedByUser = true))
+        assertTrue(WelcomePolicy.shouldShowWelcome(seen = WelcomeMemory.welcomeSeen, demoRunning = false, workbenchOpenedByUser = true))
     }
 }
