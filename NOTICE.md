@@ -27,7 +27,7 @@
 
 ### 头显端（`spatial/`）
 
-- **usb-serial-for-android 3.12.0**（MIT，mik3y 等）：`spatial/` 本地 GNSS 直插的
+- **usb-serial-for-android 3.10.0**（MIT，mik3y 等；3.11+ 依赖 kotlin-stdlib 2.2.10，固定纯 Java 的 3.10.0 以兼容 Kotlin 2.0.0/R8）：`spatial/` 本地 GNSS 直插的
   USB 串口驱动（CH340/CH341/CP2102/FTDI/PL2303/CDC），经 JitPack（`com.github.mik3y`）
   引入，**本仓库未修改其源代码**；仅调用其驱动接口，不含 GPL 代码。
 
