@@ -332,4 +332,33 @@ void main() {
       expect(back.steps.single.status, TaskStepStatus.failed);
     });
   });
+
+
+  group('重试撤回半截错误行', () {
+    test('removeLastAssistantLine 仅撤回匹配时间戳的最后一条 assistant 行', () async {
+      final _MemKv kv = _MemKv();
+      final ChatSessionStore store = ChatSessionStore(kv: kv);
+      await store.load();
+      final String id = store.currentId;
+      store.appendLine(id, const SessionLine(role: 'user', content: 'q', tsMs: 100));
+      store.appendLine(
+        id,
+        const SessionLine(role: 'assistant', content: '半截错误', tsMs: 200),
+      );
+      store.setIncomplete(id, true);
+
+      // 时间戳不匹配：不撤。
+      store.removeLastAssistantLine(id, tsMs: 999);
+      expect(store.messagesFor(id).length, 2);
+
+      // 匹配：撤回并落盘。
+      store.removeLastAssistantLine(id, tsMs: 200);
+      expect(store.messagesFor(id).map((SessionLine l) => l.content).toList(), ['q']);
+      expect(kv.getString('aiSession.$id')!, isNot(contains('半截错误')));
+
+      // 最后一行不是 assistant：绝不误删 user 行。
+      store.removeLastAssistantLine(id, tsMs: 100);
+      expect(store.messagesFor(id).length, 1);
+    });
+  });
 }

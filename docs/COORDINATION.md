@@ -4054,6 +4054,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/spacetime_status.dart` | 冲刺线/6fc90c2d（有目标但未连接不再显示陈旧频率） | 2026-12-17 06:18 | 本笔 |
 | `mobile/test/spacetime_status_test.dart` | 冲刺线/6fc90c2d（新增未连接目标不显示频率测试） | 2026-12-17 06:18 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 移动端指向引导/自动多普勒/时空状态三处修复与重建） | 2026-12-17 06:20 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（重试前撤回已固化的半截 assistant 错误行并标记 incomplete） | 2026-12-17 06:24 | 本笔 |
+| `mobile/lib/services/chat_session_store.dart` | 冲刺线/6fc90c2d（新增 removeLastAssistantLine 按角色+时间戳撤回并落盘） | 2026-12-17 06:24 | 本笔 |
+| `mobile/test/chat_session_store_test.dart` | 冲刺线/6fc90c2d（新增重试撤回半截错误行测试） | 2026-12-17 06:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

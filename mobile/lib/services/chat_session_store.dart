@@ -289,6 +289,21 @@ class ChatSessionStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 重试前撤回刚固化的半截 assistant 错误行。
+  ///
+  /// 只在最后一行确为 assistant 且时间戳匹配（或任一方为 0 的旧数据）时撤回，
+  /// 绝不误删上一条合法回复或 user 行。撤回后立即落盘。
+  void removeLastAssistantLine(String id, {int tsMs = 0}) {
+    final List<SessionLine>? lines = _cache[id];
+    if (lines == null || lines.isEmpty) return;
+    final SessionLine last = lines.last;
+    if (last.role != 'assistant') return;
+    if (tsMs != 0 && last.tsMs != 0 && last.tsMs != tsMs) return;
+    lines.removeLast();
+    _persistSession(id);
+    notifyListeners();
+  }
+
   /// 标记当前会话「流式回复写到一半」。新一轮开始 = true，正常收尾 = false。
   void setIncomplete(String id, bool incomplete) {
     final SessionInfo? info = _meta[id];

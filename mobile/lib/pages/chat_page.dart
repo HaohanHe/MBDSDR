@@ -492,6 +492,14 @@ class _ChatPageState extends State<ChatPage> {
     if (idx < 0) return;
     final _UiMessage failed = _messages[idx];
     // 重试前先把上一条错误行从存储里撤掉（它是半截），重跑成功后重新固化。
+    final ChatSessionStore? store = _store;
+    if (store != null) {
+      store.removeLastAssistantLine(
+        store.currentId,
+        tsMs: failed.time.millisecondsSinceEpoch,
+      );
+      store.setIncomplete(store.currentId, true);
+    }
     setState(() {
       _messages.removeAt(idx);
       failed.error = null;
