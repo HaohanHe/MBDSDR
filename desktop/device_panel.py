@@ -277,8 +277,24 @@ class DevicePanel(QWidget):
         self._hotplug_timer = QTimer(self)
         self._hotplug_timer.setInterval(2000)
         self._hotplug_timer.timeout.connect(self._on_hotplug_poll)
-        # 热插拔轮询只在本面板可见时跑：隐藏时每 2s 一次 USB 枚举纯属白烧
+        # 默认只在本面板可见时跑热插拔轮询：隐藏时每 2s 一次 USB 枚举纯属白烧
         # CPU/IO（用户口径：没开启的功能不许在后台跑）。
+        # 但自动重连策略开启期间（设备常驻在线场景）主窗会调 set_hotplug_watch(True)，
+        # 面板隐藏也继续轮询，插回设备能立刻发现；用户断开或策略关闭时再停表。
+        self._hotplug_watch_always = False
+
+    def set_hotplug_watch(self, enabled: bool) -> None:
+        """自动重连策略开启期间：面板隐藏也继续热插拔轮询。
+
+        默认关闭（保持不可见即停表）；主窗在启动自动连接 / 手动连接 / 设置启用自动恢复时
+        打开，用户点断开或策略关闭时关掉（面板不可见则同步停表）。
+        """
+        self._hotplug_watch_always = bool(enabled)
+        if self._hotplug_watch_always:
+            if not self._hotplug_timer.isActive():
+                self._hotplug_timer.start()
+        elif not self.isVisible():
+            self._hotplug_timer.stop()
 
     def showEvent(self, event):  # noqa: N802 - Qt 命名
         super().showEvent(event)
@@ -286,7 +302,8 @@ class DevicePanel(QWidget):
             self._hotplug_timer.start()
 
     def hideEvent(self, event):  # noqa: N802 - Qt 命名
-        self._hotplug_timer.stop()
+        if not self._hotplug_watch_always:
+            self._hotplug_timer.stop()
         super().hideEvent(event)
 
     # ------------------------------------------------------------------ UI

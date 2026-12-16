@@ -7560,7 +7560,7 @@ class MainWindow(QMainWindow):
             logger.warning("读取 SDR 自动恢复策略失败，按默认开启: %s", exc)
             policy = {"enabled": True, "source": "default",
                       "max_attempts": 6}
-        self._sdr_auto_reconnect_enabled = bool(policy.get("enabled"))
+        self._sdr_auto_reconnect_enabled = bool(policy.get("enabled")); _dp = getattr(self, "device_panel", None); _dp and _dp.set_hotplug_watch(bool(policy.get("enabled")) and self._sdr_auto_reconnect_wanted and not self._sdr_auto_reconnect_disabled)
         self._sdr_auto_reconnect_source = str(policy.get("source") or "default")
         self._sdr_reconnect_max_attempts = max(
             1, min(20, int(policy.get("max_attempts", 6))))
@@ -7681,7 +7681,7 @@ class MainWindow(QMainWindow):
                 or self._sdr_auto_reconnect_disabled
                 or os.environ.get("MBDSDR_OFFLINE") == "1"):
             return
-        self._sdr_auto_reconnect_wanted = True
+        self._sdr_auto_reconnect_wanted = True; _dp = getattr(self, "device_panel", None); _dp and _dp.set_hotplug_watch(True)
         self._stop_sdr_auto_reconnect()
         self._sdr_reconnect_state = "retrying"
         self._auto_enumerate_and_connect_async()
@@ -7805,7 +7805,7 @@ class MainWindow(QMainWindow):
                 self._close_late_backend(backend, "迟到自动枚举结果")
             return
         if backend is not None or payload.get("device") is not None:
-            self._sdr_auto_reconnect_wanted = True
+            self._sdr_auto_reconnect_wanted = True; _dp = getattr(self, "device_panel", None); _dp and _dp.set_hotplug_watch(True)
         if backend is not None:
             ok = self._connect_backend(
                 backend,
@@ -8342,7 +8342,7 @@ class MainWindow(QMainWindow):
         面板只能显示「已连接: 设备」且不检测拔出（2026-11-22 真机日志实证）。
         """
         # 连接成功：停掉旧 worker，切换到真实后端
-        self._sdr_auto_reconnect_wanted = True
+        self._sdr_auto_reconnect_wanted = True; _dp = getattr(self, "device_panel", None); _dp and _dp.set_hotplug_watch(True)
         self._sdr_auto_reconnect_disabled = False
         self._stop_sdr_auto_reconnect()
         self._sdr_reconnect_state = "connected"
@@ -9530,7 +9530,7 @@ class MainWindow(QMainWindow):
         self._auto_enum_pending = False
         if clear_recovery:
             self._clear_sdr_recovery_target()
-        self._sdr_auto_reconnect_disabled = True
+        self._sdr_auto_reconnect_disabled = True; _dp = getattr(self, "device_panel", None); _dp and _dp.set_hotplug_watch(False)
         self._sdr_auto_reconnect_wanted = False
         self._stop_sdr_auto_reconnect()
         if self._sdr_disconnect_unknown:
@@ -9563,7 +9563,7 @@ class MainWindow(QMainWindow):
         # 窄条状态灯跟着真实连接态走（颜色/可访问名/tooltip 三处同步）。
         self._sync_right_strip_link(bool(connected))
         if connected:
-            self._sdr_auto_reconnect_wanted = True
+            self._sdr_auto_reconnect_wanted = True; _dp = getattr(self, "device_panel", None); _dp and _dp.set_hotplug_watch(True)
             self._sdr_auto_reconnect_disabled = False
             self._stop_sdr_auto_reconnect()
             self.conn_label.setText(f"  状态: {message}  ")
@@ -13938,7 +13938,7 @@ class MainWindow(QMainWindow):
                     or self._active_sdr_backend is not None
                     or os.environ.get("MBDSDR_OFFLINE") == "1"):
                 return
-            self._sdr_auto_reconnect_wanted = True
+            self._sdr_auto_reconnect_wanted = True; _dp = getattr(self, "device_panel", None); _dp and _dp.set_hotplug_watch(True)
             self._stop_sdr_auto_reconnect()
             self._sdr_reconnect_state = "retrying"
             self._auto_enumerate_and_connect_async()
