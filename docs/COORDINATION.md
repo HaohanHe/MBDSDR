@@ -4347,6 +4347,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/widgets/nav_bounce_icon.dart` | 冲刺线/6fc90c2d（新增 NavBounceIcon 公共组件（选中 0.80→1.0 easeOutBack 260ms，减弱动态不缩放）） | 2026-12-18 00:51 | 本笔 |
 | `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（底栏 activeIcon 与侧栏 selectedIcon 接入 NavBounceIcon 弹跳（key 随选中状态重建）） | 2026-12-18 00:51 | 本笔 |
 | `mobile/test/nav_bounce_icon_test.dart` | 冲刺线/6fc90c2d（新增 NavBounceIcon 三项测试（进场/切换/减弱动态）） | 2026-12-18 00:51 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L145（导航图标弹跳）+ home_shell 5 处锚点重定位（119/135/161/474/543）） | 2026-12-18 00:51 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L145 协调行） | 2026-12-18 00:51 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
