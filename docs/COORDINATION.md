@@ -4194,6 +4194,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect） | 2026-12-17 21:18 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect） | 2026-12-17 21:18 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L119：录音页未连接任务化文案+去连接入口 + 真机目视） | 2026-12-17 21:19 | 本笔 |
+| `mobile/lib/services/settings_service.dart` | 冲刺线/6fc90c2d（新增 proactiveNotifications（默认开，持久化）） | 2026-12-17 21:24 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（系统通知开关关闭时清签名并不发通知（行内保持行数）） | 2026-12-17 21:24 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（主动 Agent 分区新增「系统通知」开关与说明） | 2026-12-17 21:24 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（新增系统通知开关关闭不发/重开恢复用例） | 2026-12-17 21:24 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 settingsAgentNotifications(+Help)（zh/en/ja）） | 2026-12-17 21:24 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 settingsAgentNotifications(+Help)） | 2026-12-17 21:24 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 settingsAgentNotifications(+Help)） | 2026-12-17 21:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

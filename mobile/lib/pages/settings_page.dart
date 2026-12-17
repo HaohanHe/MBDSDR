@@ -1759,6 +1759,28 @@ class _SettingsPageState extends State<SettingsPage> {
               l10n.settingsAgentPassRemindersHelp,
               style: AppTokens.auxiliary,
             ),
+            const SizedBox(height: AppTokens.spacingL),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    l10n.settingsAgentNotifications,
+                    style: AppTokens.body,
+                  ),
+                ),
+                Switch(
+                  value: widget.settings.proactiveNotifications,
+                  onChanged: (bool on) => setState(
+                    () => widget.settings.proactiveNotifications = on,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(
+              l10n.settingsAgentNotificationsHelp,
+              style: AppTokens.auxiliary,
+            ),
           ],
         ),
 

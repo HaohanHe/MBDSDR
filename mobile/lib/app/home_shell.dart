@@ -139,7 +139,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _dispatchNotifications() {
     final ProactiveAgentController? agent = _proactiveAgent;
-    final ProactiveNotifier? notifier = _proactiveNotifier;
+    final ProactiveNotifier? notifier = _proactiveNotifier; if (!(_maybeRead<SettingsService>()?.proactiveNotifications ?? false)) { _notifiedSignatures.clear(); return; }
     final AppLocalizations? l10n = _l10n;
     if (agent == null || notifier == null || l10n == null || !mounted) return;
     final List<ProactiveSuggestion> list = agent.suggestions;

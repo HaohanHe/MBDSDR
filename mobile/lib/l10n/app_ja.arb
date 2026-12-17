@@ -1147,5 +1147,7 @@
   "agentAuditFailed": "失敗：{error}",
   "skyPassOfflineBadge": "オフライン星暦・誤差の可能性",
   "recordingsDisconnectedHint": "受信機が未接続です：録音の前に接続してください",
-  "recordingsGoConnect": "接続へ"
+  "recordingsGoConnect": "接続へ",
+  "settingsAgentNotifications": "システム通知",
+  "settingsAgentNotificationsHelp": "新しい提案が出たとき（アプリ起動中）にシステム通知を出します。オフの場合はアプリ内の表示と上部のベルだけになります。"
 }

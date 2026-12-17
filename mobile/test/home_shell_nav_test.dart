@@ -864,4 +864,34 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('关闭「系统通知」开关后不发系统通知；重新开启恢复', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.firstRunGuideSeen = true;
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    settings.proactiveNotifications = false;
+    final radio = RadioController();
+    final notifier = _FakeProactiveNotifier();
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, proactiveNotifier: notifier),
+    );
+    await tester.pump();
+    settings.rtlHost = '192.168.1.50';
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown, isEmpty);
+
+    settings.proactiveNotifications = true;
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 1);
+    expect(notifier.shown.first.title, '接收机未连接');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

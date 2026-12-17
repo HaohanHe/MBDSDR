@@ -205,6 +205,9 @@ const String _kProactiveReceiverWatch = 'proactiveReceiverWatch';
 /// 信号活动提醒开关（默认开）：关闭后不提示新到的静噪/扫描活动。
 const String _kProactiveSignalReminders = 'proactiveSignalReminders';
 
+/// 主动值守系统通知开关（默认开）：关闭后只保留应用内提示与顶栏铃铛。
+const String _kProactiveNotifications = 'proactiveNotifications';
+
 /// 频点书签列表，JSON 数组字符串落盘。
 ///
 /// 结构升级：旧版只存频率数字数组（如 `[144000000,145000000]`）；新版存对象数组
@@ -279,6 +282,7 @@ class SettingsService extends ChangeNotifier {
   bool _proactivePassReminders = true;
   bool _proactiveReceiverWatch = true;
   bool _proactiveSignalReminders = true;
+  bool _proactiveNotifications = true;
 
   /// 首跑引导已看过（持久化）。false = 尚未看过，首屏挂引导卡片。
   bool _firstRunGuideSeen = false;
@@ -655,6 +659,15 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 主动值守系统通知开关（默认开）。读写即持久化。
+  bool get proactiveNotifications => _proactiveNotifications;
+  set proactiveNotifications(bool value) {
+    if (_proactiveNotifications == value) return;
+    _proactiveNotifications = value;
+    unawaited(_kv.setBool(_kProactiveNotifications, value));
+    notifyListeners();
+  }
+
   /// 首跑引导看过标记。读写即持久化；外壳据此决定是否挂引导卡片。
   bool get firstRunGuideSeen => _firstRunGuideSeen;
   set firstRunGuideSeen(bool value) {
@@ -959,6 +972,7 @@ class SettingsService extends ChangeNotifier {
     _proactivePassReminders = _kv.getBool(_kProactivePassReminders) ?? true;
     _proactiveReceiverWatch = _kv.getBool(_kProactiveReceiverWatch) ?? true;
     _proactiveSignalReminders = _kv.getBool(_kProactiveSignalReminders) ?? true;
+    _proactiveNotifications = _kv.getBool(_kProactiveNotifications) ?? true;
 
     // 首跑引导：缺失回退 false（未看过，首屏挂引导）。
     _firstRunGuideSeen = _kv.getBool(_kFirstRunGuideSeen) ?? false;
