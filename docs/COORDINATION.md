@@ -4221,6 +4221,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L126：桌面主动值守无头快照 CLI） | 2026-12-17 21:52 | 本笔 |
 | `mbdsdr_ai/tests/test_proactive_snapshot_cli.py` | 冲刺线/6fc90c2d（新增无头快照 CLI 5 项单测） | 2026-12-17 21:54 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L127：补 L126 CLI 单测 5 项） | 2026-12-17 21:55 | 本笔 |
+| `mobile/lib/pages/help_page.dart` | 冲刺线/6fc90c2d（新增「主动值守（本地 Agent）」帮助分节，更新 AI/设置行描述） | 2026-12-17 21:58 | 本笔 |
+| `mobile/test/help_and_onboarding_test.dart` | 冲刺线/6fc90c2d（帮助页分节列表加入「主动值守（本地 Agent）」） | 2026-12-17 21:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
