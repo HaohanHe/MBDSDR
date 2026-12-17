@@ -4486,6 +4486,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（星图几何时刻不等 TLE（无星历也可显示恒星/行星/DSO）） | 2026-12-18 06:32 | 本笔 |
 | `mobile/test/sky_time_scrub_test.dart` | 冲刺线/6fc90c2d（星图几何时刻不等 TLE（无星历也可显示恒星/行星/DSO）） | 2026-12-18 06:32 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加星图几何不等TLE协调行） | 2026-12-18 06:32 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L169 星图几何不等TLE） | 2026-12-18 06:35 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L169 协调行） | 2026-12-18 06:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
