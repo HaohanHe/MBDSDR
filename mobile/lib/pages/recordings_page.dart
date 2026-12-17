@@ -8,6 +8,7 @@ import '../services/recording_store.dart';
 import '../services/settings_service.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/fade_slide_in.dart';
 
 // ============================================================================
 // 录音页：录音列表 + 真实删除 +（可选）文件回放。
@@ -377,7 +378,7 @@ class _RecordingList extends StatelessWidget {
             playing != null &&
             playing!.startedAtEpochMs == r.startedAtEpochMs &&
             playing!.frequencyHz == r.frequencyHz;
-        return ListTile(
+        final Widget tile = ListTile(
           dense: true,
           leading: Icon(
             canPlay
@@ -440,6 +441,13 @@ class _RecordingList extends StatelessWidget {
             ),
             onPressed: () => onDelete(r),
           ),
+        );
+        return FadeSlideIn(
+          key: ValueKey<String>(
+            'rec-${r.startedAtEpochMs}-${r.frequencyHz}-$i',
+          ),
+          delay: Duration(milliseconds: 24 * (i < 8 ? i : 8)),
+          child: tile,
         );
       },
     );

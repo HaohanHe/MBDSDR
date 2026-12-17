@@ -4290,6 +4290,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sgp4_julian_test.dart` | 冲刺线/6fc90c2d（新增 julianDate/GMST 回归测试） | 2026-12-17 23:46 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L135（日/月/月相 + 儒略日修复）+ sky_dome 3 处锚点重定位（47/301/365）） | 2026-12-17 23:47 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L135 协调行） | 2026-12-17 23:47 | 本笔 |
+| `mobile/lib/widgets/fade_slide_in.dart` | 冲刺线/6fc90c2d（新增公共入场动效组件 FadeSlideIn（淡入+上移、delay 错峰、disableAnimations 直接显示）） | 2026-12-17 23:54 | 本笔 |
+| `mobile/lib/pages/activity_log_page.dart` | 冲刺线/6fc90c2d（活动日志条目接入 FadeSlideIn 错峰入场） | 2026-12-17 23:54 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（录音列表条目接入 FadeSlideIn 错峰入场） | 2026-12-17 23:54 | 本笔 |
+| `mobile/test/fade_slide_in_test.dart` | 冲刺线/6fc90c2d（新增 FadeSlideIn 动效与减弱动态测试） | 2026-12-17 23:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

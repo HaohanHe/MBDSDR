@@ -5,6 +5,7 @@ import '../app/tokens.dart';
 import '../models/activity_log.dart';
 import '../services/settings_service.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/fade_slide_in.dart';
 import '../l10n/gen/app_localizations.dart';
 
 // ============================================================================
@@ -84,7 +85,13 @@ class ActivityLogPage extends StatelessWidget {
               height: 1,
               color: AppTokens.cardEdge,
             ),
-            itemBuilder: (context, i) => _ActivityTile(entry: items[i], fmt: _fmtTime),
+            itemBuilder: (context, i) => FadeSlideIn(
+              key: ValueKey<String>(
+                'activity-${items[i].observedAt.millisecondsSinceEpoch}-${items[i].frequencyHz}-$i',
+              ),
+              delay: Duration(milliseconds: 24 * (i < 8 ? i : 8)),
+              child: _ActivityTile(entry: items[i], fmt: _fmtTime),
+            ),
           );
         },
       ),
