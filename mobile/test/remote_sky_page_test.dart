@@ -85,6 +85,7 @@ class _FakeClient extends DeviceGatewayClient {
     this.panoramaError,
     this.passesPayload,
     this.passesError,
+    this.proactivePayload,
   }) : super(host: '127.0.0.1', port: 8771);
   final Map<String, dynamic> payload;
   final Map<String, dynamic>? panoramaPayload;
@@ -95,9 +96,12 @@ class _FakeClient extends DeviceGatewayClient {
 
   /// 可变：测试中途模拟网关不可达，验证「上次过境」降级。
   Object? passesError;
+  final Map<String, dynamic>? proactivePayload;
+  Object? proactiveError;
   int skyCalls = 0;
   int panoramaCalls = 0;
   int passesCalls = 0;
+  int proactiveCalls = 0;
 
   /// 可变：测试中途模拟网关不可达，验证「上次结果」降级。
   Object? skyError;
@@ -123,6 +127,14 @@ class _FakeClient extends DeviceGatewayClient {
     final Object? error = passesError;
     if (error != null) throw error;
     return passesPayload ?? <String, dynamic>{};
+  }
+
+  @override
+  Future<Map<String, dynamic>> proactive(String token) async {
+    proactiveCalls++;
+    final Object? error = proactiveError;
+    if (error != null) throw error;
+    return proactivePayload ?? <String, dynamic>{};
   }
 }
 
@@ -271,6 +283,71 @@ void main() {
     await tester.pump();
     expect(opened, 1);
     expect(client.skyCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('paired page shows desktop proactive suggestions (readonly)', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client = _FakeClient(
+      _sky,
+      proactivePayload: <String, dynamic>{
+        'schema': 'mbdsdr.proactive-briefing/1',
+        'readonly': true,
+        'suggestions': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'action': 'open_sky',
+            'title': '过境即将开始',
+            'detail': 'ISS 将于 21:40 升起 · 离线星历·可能偏差',
+          },
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
+    await tester.pumpAndSettle();
+    expect(client.proactiveCalls, greaterThan(0));
+    expect(find.textContaining('桌面值守: 过境即将开始'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('remote proactive empty and failure states are honest', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient empty = _FakeClient(
+      _sky,
+      proactivePayload: <String, dynamic>{'suggestions': <dynamic>[]},
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: empty), settings, empty),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('桌面值守: 当前没有待处理建议'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    final _FakeClient failed = _FakeClient(_sky)
+      ..proactiveError = StateError('gateway down');
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: failed), settings, failed),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('桌面值守暂不可用'), findsOneWidget);
+    expect(find.textContaining('桌面值守: 当前没有待处理建议'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -797,7 +874,10 @@ void main() {
     final String source = File('lib/app/home_shell.dart').readAsStringSync();
     expect(source, contains("import '../pages/remote_sky_page.dart';"));
     expect(source, contains('l10n.tooltipRemoteSky'));
-    expect(source, contains('RemoteSkyPage(onOpenSettings: _openGatewaySettings)'));
+    expect(
+      source,
+      contains('RemoteSkyPage(onOpenSettings: _openGatewaySettings)'),
+    );
   });
 
   test(

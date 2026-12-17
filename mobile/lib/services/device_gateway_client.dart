@@ -163,6 +163,10 @@ class DeviceGatewayClient {
   /// 页面按模型解析；缺站址/无新鲜快照由服务端如实返回错误。
   Future<Map<String, dynamic>> sky(String token) => _get('/sky', token);
 
+  /// 桌面主动值守规则引擎的只读建议（mbdsdr.proactive-briefing/1）。
+  Future<Map<String, dynamic>> proactive(String token) =>
+      _get('/proactive', token);
+
   Future<Map<String, dynamic>> poses(String token) => _get('/poses', token);
 
   /// 权威端过境预报（`mbdsdr.sat-passes/1`）。

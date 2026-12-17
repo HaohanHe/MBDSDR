@@ -1875,5 +1875,8 @@
   "helpDescTle": "卫星轨道根数，过境预测的输入；随轨道摄动逐渐失准。",
   "helpDescGateway": "桌面上的多设备服务：手机用配对码绑定角色后，只读名册/全景/过境；本机不发调谐、录音或改站址。",
   "helpDescFov": "视场角，镜头/目镜一次能看到的天空范围。相机帧会上报按 EXIF 焦距换算的近似值，未做畸变标定，不能当精确测量用。",
-  "helpTermDeviceGateway": "设备网关"
+  "helpTermDeviceGateway": "设备网关",
+  "remoteSkyProactive": "桌面值守",
+  "remoteSkyProactiveNone": "当前没有待处理建议",
+  "remoteSkyProactiveFailed": "桌面值守暂不可用"
 }

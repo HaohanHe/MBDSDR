@@ -43,12 +43,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   Timer? _timer;
   Timer? _conditionsTimer;
   Timer? _passesTimer;
+  Timer? _proactiveTimer;
   int _generation = 0;
   bool _loading = false;
   bool _conditionsLoading = false;
   bool _conditionsFailed = false;
   bool _passesLoading = false;
   bool _passesFailed = false;
+  bool _proactiveLoading = false;
+  bool _proactiveFailed = false;
   bool _configured = false;
   String? _error;
   RemoteSkySnapshot? _snapshot;
@@ -63,6 +66,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   DateTime? _lastConditionsOkLocal;
   Map<String, dynamic>? _conditions;
   Map<String, dynamic>? _passes;
+  Map<String, dynamic>? _proactive;
+  DateTime? _lastProactiveOkLocal;
   String _configurationKey = '';
   PassAlertNotifier? _passAlerts;
 
@@ -94,6 +99,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       const Duration(seconds: 60),
       (_) => _refreshPasses(),
     );
+    // 桌面主动值守（只读建议，过境窗口 15 分钟）：30 秒刷新足够。
+    _proactiveTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refreshProactive(),
+    );
   }
 
   @override
@@ -107,6 +117,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     unawaited(_refresh());
     unawaited(_refreshConditions());
     unawaited(_refreshPasses());
+    unawaited(_refreshProactive());
   }
 
   void _onSettingsChanged() {
@@ -114,6 +125,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     unawaited(_refresh());
     unawaited(_refreshConditions());
     unawaited(_refreshPasses());
+    unawaited(_refreshProactive());
   }
 
   void _configureClient() {
@@ -130,6 +142,9 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _conditionsFailed = false;
     _passes = null;
     _passesFailed = false;
+    _proactive = null;
+    _proactiveFailed = false;
+    _proactiveLoading = false;
     _error = null;
     _loading = false;
     _conditionsLoading = false;
@@ -266,6 +281,60 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     } finally {
       if (generation == _generation) _passesLoading = false;
     }
+  }
+
+  /// 只读拉取桌面 /proactive（主动值守规则引擎）；失败不猜建议。
+  Future<void> _refreshProactive() async {
+    if (!mounted || !_configured || !_canRequest || _proactiveLoading) return;
+    final int generation = _generation;
+    final DeviceGatewayClient? client = _client;
+    final String token = _settings.deviceGatewayToken;
+    if (client == null) return;
+    _proactiveLoading = true;
+    try {
+      final Map<String, dynamic> raw = await client.proactive(token);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _proactive = raw;
+        _proactiveFailed = false;
+        _lastProactiveOkLocal = DateTime.now();
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      // 失败保留上次成功结果并在行尾标注离线，不把「没取到」写成「没有建议」。
+      setState(() => _proactiveFailed = true);
+    } finally {
+      if (generation == _generation) _proactiveLoading = false;
+    }
+  }
+
+  /// 桌面主动值守一行：列出最多 3 条建议（只读，需用户在桌面确认执行）。
+  String? _proactiveLine(AppLocalizations l10n) {
+    final Map<String, dynamic>? data = _proactive;
+    if (data == null && !_proactiveFailed) return null;
+    if (data == null) return l10n.remoteSkyProactiveFailed;
+    final String stale = _proactiveFailed
+        ? ' · ${l10n.remoteSkyOfflineStale(_hms(_lastProactiveOkLocal))}'
+        : '';
+    final Object? rawList = data['suggestions'];
+    if (rawList is! List || rawList.isEmpty) {
+      return '${l10n.remoteSkyProactive}: ${l10n.remoteSkyProactiveNone}$stale';
+    }
+    final List<String> parts = <String>[];
+    for (final Object? item in rawList.take(3)) {
+      if (item is! Map) continue;
+      final Object? title = item['title'];
+      final Object? detail = item['detail'];
+      if (title is String && title.isNotEmpty) {
+        parts.add(
+          detail is String && detail.isNotEmpty ? '$title（$detail）' : title,
+        );
+      }
+    }
+    if (parts.isEmpty) {
+      return '${l10n.remoteSkyProactive}: ${l10n.remoteSkyProactiveNone}$stale';
+    }
+    return '${l10n.remoteSkyProactive}: ${parts.join('；')}$stale';
   }
 
   /// 解析 /passes 的第一条记录；缺字段/类型不符返回 null（不猜过境）。
@@ -469,6 +538,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _timer?.cancel();
     _conditionsTimer?.cancel();
     _passesTimer?.cancel();
+    _proactiveTimer?.cancel();
     if (_configured) _settings.removeListener(_onSettingsChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -489,6 +559,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final String? conditions = _conditionsLine(l10n);
     final String? nextPass = _passesLine(l10n);
     final String? alertLine = _alertLine(l10n);
+    final String? proactiveLine = _proactiveLine(l10n);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.remoteSkyTitle),
@@ -501,6 +572,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                     unawaited(_refresh());
                     unawaited(_refreshConditions());
                     unawaited(_refreshPasses());
+                    unawaited(_refreshProactive());
                   },
             icon: const Icon(Icons.refresh),
           ),
@@ -557,6 +629,21 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                       child: Text(
                         alertLine,
                         style: _alertUnavailable
+                            ? const TextStyle(color: AppTokens.warning)
+                            : AppTokens.auxiliary,
+                      ),
+                    ),
+                  ),
+                if (proactiveLine != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.spacingL,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        proactiveLine,
+                        style: _proactiveFailed && _proactive == null
                             ? const TextStyle(color: AppTokens.warning)
                             : AppTokens.auxiliary,
                       ),

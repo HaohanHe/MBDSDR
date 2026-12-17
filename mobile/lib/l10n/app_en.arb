@@ -1273,5 +1273,8 @@
   "helpDescTle": "Satellite orbital elements, the input for pass prediction; accuracy decays with orbital perturbations.",
   "helpDescGateway": "Multi-device service on the desktop: after the phone binds a role with the pairing code, it reads roster/panorama/passes; the phone does not send tuning, recording or site changes.",
   "helpDescFov": "Field of view: how much sky the lens/eyepiece sees at once. Camera frames report an approximation converted from EXIF focal length, without distortion calibration—not for precise measurement.",
-  "helpTermDeviceGateway": "Device gateway"
+  "helpTermDeviceGateway": "Device gateway",
+  "remoteSkyProactive": "Desktop watch",
+  "remoteSkyProactiveNone": "No pending suggestions",
+  "remoteSkyProactiveFailed": "Desktop watch unavailable"
 }

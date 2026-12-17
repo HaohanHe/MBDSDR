@@ -1273,5 +1273,8 @@
   "helpDescTle": "衛星の軌道要素でパス予報の入力。軌道摂動で徐々に精度が落ちます。",
   "helpDescGateway": "PC 上のマルチデバイスサービス。スマホがペアリングコードで役割を紐付けると名簿／パノラマ／パスを読み取り専用で取得。スマホから同調・録音・測站変更は送りません。",
   "helpDescFov": "視野角。レンズ／接眼レンズが一度に見える天空の範囲。カメラフレームは EXIF 焦点距離から換算した近似値を報告し、歪み補正は未実施のため精密測定には使えません。",
-  "helpTermDeviceGateway": "デバイスゲートウェイ"
+  "helpTermDeviceGateway": "デバイスゲートウェイ",
+  "remoteSkyProactive": "PC 見守り",
+  "remoteSkyProactiveNone": "未処理の提案はありません",
+  "remoteSkyProactiveFailed": "PC 見守りは利用できません"
 }
