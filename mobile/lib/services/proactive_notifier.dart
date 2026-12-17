@@ -19,8 +19,15 @@ abstract class ProactiveNotifier {
 /// 真机实现：flutter_local_notifications 23.x，独立渠道「主动值守」。
 /// 初始化与 Android 13+ 通知权限延迟到第一次真正要提醒时。
 class LocalProactiveNotifier implements ProactiveNotifier {
-  LocalProactiveNotifier({FlutterLocalNotificationsPlugin? plugin})
-    : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  LocalProactiveNotifier({
+    FlutterLocalNotificationsPlugin? plugin,
+    void Function()? onTap,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+       _onTap = onTap;
+
+  /// 用户点通知时回调（外壳注入：切到 AI 值守页）。仅应用存活期间有效；
+  /// 被杀进程后从通知冷启动仍走默认入口（未做 launch details 深链）。
+  final void Function()? _onTap;
 
   static const String channelId = 'mbdsdr-agent';
   static const NotificationDetails _details = NotificationDetails(
@@ -51,6 +58,9 @@ class LocalProactiveNotifier implements ProactiveNotifier {
             requestSoundPermission: true,
           ),
         ),
+        onDidReceiveNotificationResponse: (NotificationResponse response) {
+          _onTap?.call();
+        },
       );
       if (ok == false) {
         _available = false;

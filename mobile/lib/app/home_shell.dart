@@ -165,6 +165,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         .removeWhere((String sig) => !currentSignatures.contains(sig));
   }
 
+  /// 点主动值守系统通知 → 切到 AI 值守页（底栏「AI」，索引 2）。
+  void _openAgentWatchTab() {
+    if (!mounted) return;
+    setState(() => _index = 2);
+  }
+
   static String _hm(DateTime? t) {
     if (t == null) return '—';
     final DateTime local = t.toLocal();
@@ -244,7 +250,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
     }
     if (_proactiveAgent != null && _proactiveNotifier == null) {
-      _proactiveNotifier = widget.proactiveNotifier ?? LocalProactiveNotifier();
+      _proactiveNotifier = widget.proactiveNotifier ?? LocalProactiveNotifier(onTap: _openAgentWatchTab);
       _proactiveAgent!.addListener(_onAgentForNotifications);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _onAgentForNotifications();
