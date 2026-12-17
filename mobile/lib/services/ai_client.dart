@@ -339,6 +339,12 @@ class AiClient {
     return (enabled: false, budget: budget);
   }
 
+  /// Qwen3 文本模型（非 VL）在 SiliconFlow 默认开启思考，会为极短回复消耗
+  /// 数百 reasoning token；显式关闭以控制用量（2026-12-17 实测 283→0）。
+  @visibleForTesting
+  static bool disableThinkingForModel(String model) =>
+      model.startsWith('Qwen/Qwen3') && !model.contains('VL');
+
   // ------------------------------------------------------------- OpenAI 请求体
   @visibleForTesting
   static Map<String, dynamic> buildRequestJson({
@@ -348,6 +354,7 @@ class AiClient {
     required String model,
     bool thinkingEnabled = false,
     int thinkingBudget = AppTokens.kThinkingBudgetTokens,
+    bool disableThinking = false,
   }) {
     final Map<String, dynamic> body = <String, dynamic>{
       'model': model,
@@ -370,6 +377,8 @@ class AiClient {
     if (thinkingEnabled) {
       body['enable_thinking'] = true;
       body['thinking_budget'] = thinkingBudget;
+    } else if (disableThinking) {
+      body['enable_thinking'] = false;
     }
     return body;
   }
@@ -658,6 +667,7 @@ class AiClient {
           model: model,
           thinkingEnabled: thinking.enabled,
           thinkingBudget: thinking.budget,
+          disableThinking: disableThinkingForModel(model),
         );
         final String body = jsonEncode(reqJson);
         final Map<String, String> headers = <String, String>{

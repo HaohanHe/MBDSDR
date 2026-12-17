@@ -337,6 +337,10 @@ class ModelManager:
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice
+        # Qwen3 文本模型在 SiliconFlow 默认开启思考，会为短回复消耗数百
+        # reasoning token；显式关闭以控制用量（2026-12-17 实测 283→0）。
+        if "Qwen3" in str(self.model) and "VL" not in str(self.model):
+            payload["enable_thinking"] = False
 
         # 重试循环
         last_error = None
@@ -464,6 +468,8 @@ class ModelManager:
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice
+        if "Qwen3" in str(self.model) and "VL" not in str(self.model):
+            payload["enable_thinking"] = False
 
         # Sprint 8：流式重试冗余。chat_stream 是 agent 主循环实际走的路径，
         # 此前零重试——单次瞬时 429/5xx/timeout/断连就整轮失败，而非流式 chat

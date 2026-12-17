@@ -878,4 +878,18 @@ data: [DONE]''';
       );
     });
   });
+
+  test('Qwen3-8B 显式关闭 thinking；Qwen3-VL 不误关', () {
+    expect(AiClient.disableThinkingForModel('Qwen/Qwen3-8B'), isTrue);
+    expect(AiClient.disableThinkingForModel('Qwen/Qwen3-VL-8B-Thinking'), isFalse);
+    final Map<String, dynamic> body = AiClient.buildRequestJson(
+      messages: const <ChatMessage>[],
+      tools: const <AiTool>[],
+      stream: true,
+      model: 'Qwen/Qwen3-8B',
+      disableThinking: true,
+    );
+    expect(body['enable_thinking'], isFalse);
+    expect(body.containsKey('thinking_budget'), isFalse);
+  });
 }
