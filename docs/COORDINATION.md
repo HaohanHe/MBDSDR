@@ -4255,6 +4255,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/settings_page_gateway_test.dart` | 冲刺线/6fc90c2d（新增发现→chip→自动填 host/port 且配对码仍为空测试） | 2026-12-17 23:13 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L132（局域网无感发现）+ settings_page 4 处锚点重定位（1001/1783/1860/1877）） | 2026-12-17 23:14 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L132 协调行） | 2026-12-17 23:14 | 本笔 |
+| `mobile/android/app/src/main/kotlin/mbdsdr/app/NfcGatewayBridge.kt` | 冲刺线/6fc90c2d（新增 NFC NDEF 读写桥（mbdsdr/nfc：readerMode 读/写网关 URI，不含配对码）） | 2026-12-17 23:25 | 本笔 |
+| `mobile/android/app/src/main/kotlin/mbdsdr/app/MainActivity.kt` | 冲刺线/6fc90c2d（接入 mbdsdr/nfc 通道与 onPause/onDestroy 清理） | 2026-12-17 23:25 | 本笔 |
+| `mobile/android/app/src/main/AndroidManifest.xml` | 冲刺线/6fc90c2d（声明 NFC 权限与 uses-feature(required=false)） | 2026-12-17 23:26 | 本笔 |
+| `mobile/lib/services/nfc_connect.dart` | 冲刺线/6fc90c2d（新增 NFC 服务与 URI/JSON 解析纯函数（mbdsdr://gateway、mbdsdr://discover）） | 2026-12-17 23:26 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（多设备网关分区新增 NFC 碰一碰读取/写入按钮与忙碌态提示） | 2026-12-17 23:26 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 9 个 NFC 键（zh）） | 2026-12-17 23:26 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 9 个 NFC 键（en）） | 2026-12-17 23:26 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 9 个 NFC 键（ja）） | 2026-12-17 23:26 | 本笔 |
+| `mobile/test/nfc_connect_test.dart` | 冲刺线/6fc90c2d（新增解析/构造纯函数 + mock 通道服务测试） | 2026-12-17 23:26 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 冲刺线/6fc90c2d（新增 NFC 读取填值/discover/超时/关闭/写入 URI 不含 token 用例） | 2026-12-17 23:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

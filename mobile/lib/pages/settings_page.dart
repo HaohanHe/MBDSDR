@@ -7,8 +7,9 @@ import 'package:provider/provider.dart';
 import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/device_gateway_client.dart';
-import '../services/lan_discovery.dart';
 import '../services/device_gateway_status_controller.dart';
+import '../services/lan_discovery.dart';
+import '../services/nfc_connect.dart';
 import '../services/radio_controller.dart';
 import '../services/settings_service.dart';
 import '../widgets/device_info_card.dart';
@@ -29,6 +30,7 @@ class SettingsPage extends StatefulWidget {
     required this.radio,
     this.gatewayClientBuilder,
     this.lanDiscovery,
+    this.nfcGateway,
     this.aiFocusTick = 0,
     super.key,
   });
@@ -50,6 +52,9 @@ class SettingsPage extends StatefulWidget {
 
   /// 局域网发现器（测试可注入返回固定结果的子类）；null 时用真实 UDP 广播。
   final LanDesktopDiscovery? lanDiscovery;
+
+  /// NFC 读写服务（测试可注入替身）；null 时用真实 mbdsdr/nfc 通道。
+  final NfcGatewayService? nfcGateway;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -85,6 +90,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _lastGatewayToken;
 
   bool _gwDiscovering = false;
+  bool _gwNfcBusy = false;
   bool _gwDiscoverAttempted = false;
   List<DiscoveredDesktop> _gwFound = const <DiscoveredDesktop>[];
 
@@ -183,6 +189,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    if (_gwNfcBusy) {
+      (widget.nfcGateway ?? const NfcGatewayService()).cancel();
+    }
     widget.settings.removeListener(_handleGatewaySettingsChanged);
     _scrollCtrl.dispose();
     _hostCtrl.dispose();
@@ -353,6 +362,86 @@ class _SettingsPageState extends State<SettingsPage> {
       _lastGatewayPort = d.port;
     });
     _toast(AppLocalizations.of(context)!.settingsGatewayApplied(d.host, '${d.port}'));
+  }
+
+  Future<void> _nfcReadGateway() async {
+    if (_gwNfcBusy) return;
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final NfcGatewayService svc =
+        widget.nfcGateway ?? const NfcGatewayService();
+    if (!await svc.isAvailable()) {
+      if (mounted) _toast(l10n.settingsGatewayNfcUnavailable, error: true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _gwNfcBusy = true);
+    final NfcConnectResult r = await svc.read();
+    if (!mounted) return;
+    setState(() => _gwNfcBusy = false);
+    if (r.status == 'read') {
+      final NfcGatewayConfig? cfg = parseNfcGatewayUri(r.text ?? '');
+      if (cfg == null) {
+        _toast(l10n.settingsGatewayNfcInvalid, error: true);
+        return;
+      }
+      if (cfg.discover) {
+        await _discoverDesktop();
+        return;
+      }
+      _applyDiscoveredDesktop(
+        DiscoveredDesktop(
+          host: cfg.host,
+          port: cfg.port,
+          name: cfg.name ?? 'NFC',
+        ),
+      );
+    } else if (r.status == 'timeout') {
+      _toast(l10n.settingsGatewayNfcTimeout, error: true);
+    } else if (r.status == 'unavailable' || r.status == 'disabled') {
+      _toast(l10n.settingsGatewayNfcUnavailable, error: true);
+    } else if (r.status == 'cancelled') {
+      return;
+    } else {
+      _toast(l10n.settingsGatewayNfcInvalid, error: true);
+    }
+  }
+
+  Future<void> _nfcWriteGateway() async {
+    if (_gwNfcBusy) return;
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final String host = _chHostCtrl.text.trim();
+    final int? port = int.tryParse(_gwPortCtrl.text.trim());
+    final bool hostOk =
+        host.isNotEmpty &&
+        host.length <= 253 &&
+        RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(host);
+    if (!hostOk || port == null || port < 1 || port > 65535) {
+      _toast(l10n.settingsGatewayNfcWriteNeedEndpoint, error: true);
+      return;
+    }
+    final NfcGatewayService svc =
+        widget.nfcGateway ?? const NfcGatewayService();
+    if (!await svc.isAvailable()) {
+      if (mounted) _toast(l10n.settingsGatewayNfcUnavailable, error: true);
+      return;
+    }
+    final String uri = buildNfcGatewayUri(host: host, port: port);
+    if (!mounted) return;
+    setState(() => _gwNfcBusy = true);
+    final NfcConnectResult r = await svc.write(uri);
+    if (!mounted) return;
+    setState(() => _gwNfcBusy = false);
+    if (r.status == 'written') {
+      _toast(l10n.settingsGatewayNfcWritten(uri));
+    } else if (r.status == 'timeout') {
+      _toast(l10n.settingsGatewayNfcTimeout, error: true);
+    } else if (r.status == 'unavailable' || r.status == 'disabled') {
+      _toast(l10n.settingsGatewayNfcUnavailable, error: true);
+    } else if (r.status == 'cancelled') {
+      return;
+    } else {
+      _toast(l10n.settingsGatewayNfcWriteFailed, error: true);
+    }
   }
 
   DeviceGatewayClient _gatewayClient({String? host, int? port}) {
@@ -1369,8 +1458,40 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                   label: Text(l10n.settingsGatewayDiscover),
                 ),
+                OutlinedButton.icon(
+                  key: const Key('settings-gateway-nfc-read'),
+                  onPressed: _gwNfcBusy ? null : _nfcReadGateway,
+                  icon: _gwNfcBusy
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(
+                          Icons.nfc,
+                          size: AppTokens.iconSizeInline,
+                        ),
+                  label: Text(l10n.settingsGatewayNfcRead),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('settings-gateway-nfc-write'),
+                  onPressed: _gwNfcBusy ? null : _nfcWriteGateway,
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    size: AppTokens.iconSizeInline,
+                  ),
+                  label: Text(l10n.settingsGatewayNfcWrite),
+                ),
               ],
             ),
+            if (_gwNfcBusy)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTokens.spacingS),
+                child: Text(
+                  l10n.settingsGatewayNfcWaiting,
+                  style: AppTokens.auxiliary,
+                ),
+              ),
             if (_gwDiscovering)
               Padding(
                 padding: const EdgeInsets.only(top: AppTokens.spacingS),

@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 预约的过境提醒在重启后由插件重新排期（非精确闹钟，无需 exact 权限）。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- NFC 碰一碰（读写网关地址 NDEF 标签）：required=false，无 NFC 的设备仍可装。 -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <!-- DeviceGateway/ControlHub are user-configured LAN HTTP endpoints; targetSdk 36
          otherwise blocks them before pairing or status requests can run. -->
     <application

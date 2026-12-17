@@ -17,6 +17,7 @@ import 'package:mbdsdr_mobile/pages/settings_page.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
 import 'package:mbdsdr_mobile/services/lan_discovery.dart';
+import 'package:mbdsdr_mobile/services/nfc_connect.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:provider/provider.dart';
@@ -226,6 +227,7 @@ Finder _fieldByLabel(String label) =>
 
 void main() {
   _registerDiscoveryTest();
+  _registerNfcTests();
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('状态客户端拒绝缺少信封字段的半截回执', () async {
@@ -2233,5 +2235,222 @@ void _registerDiscoveryTest() {
     expect(settings.controlHubHost, '192.168.1.77');
     expect(settings.deviceGatewayPort, 8771);
     expect(settings.deviceGatewayToken, isEmpty);
+  });
+}
+
+class _FakeNfc extends NfcGatewayService {
+  _FakeNfc({
+    this.available = true,
+    this.readResult = const NfcConnectResult(status: 'timeout'),
+    this.writeStatus = 'written',
+  });
+
+  final bool available;
+  final NfcConnectResult readResult;
+  final String writeStatus;
+  final List<String> writtenUris = <String>[];
+
+  @override
+  Future<bool> isAvailable() async => available;
+
+  @override
+  Future<NfcConnectResult> read({
+    Duration timeout = const Duration(seconds: 30),
+  }) async => readResult;
+
+  @override
+  Future<NfcConnectResult> write(
+    String uri, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    writtenUris.add(uri);
+    return NfcConnectResult(status: writeStatus, uri: uri);
+  }
+
+  @override
+  Future<void> cancel() async {}
+}
+
+void _registerNfcTests() {
+  testWidgets('NFC 碰一碰读取：标签里的网关地址自动填 host/port（不填配对码）', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 5200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+    final _FakeNfc nfc = _FakeNfc(
+      readResult: const NfcConnectResult(
+        status: 'read',
+        text:
+            'mbdsdr://gateway?host=10.1.2.3&port=8771&name=%E4%B9%A6%E6%88%BFNFC',
+      ),
+    );
+    await tester.pumpWidget(
+      _wrapSettings(
+        SettingsPage(settings: settings, radio: radio, nfcGateway: nfc),
+      ),
+    );
+    await tester.pump();
+
+    final Finder btn = find.byKey(const Key('settings-gateway-nfc-read'));
+    await tester.ensureVisible(btn);
+    await tester.pump();
+    await tester.tap(btn);
+    await tester.pump();
+    await tester.pump();
+
+    expect(settings.controlHubHost, '10.1.2.3');
+    expect(settings.deviceGatewayPort, 8771);
+    expect(settings.deviceGatewayToken, isEmpty);
+    expect(find.textContaining('已填入 10.1.2.3:8771'), findsOneWidget);
+  });
+
+  testWidgets('NFC 读取到 discover：触发局域网发现并出结果 chip', (tester) async {
+    tester.view.physicalSize = const Size(420, 5200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+    final _FakeNfc nfc = _FakeNfc(
+      readResult: const NfcConnectResult(
+        status: 'read',
+        text: 'mbdsdr://discover',
+      ),
+    );
+    await tester.pumpWidget(
+      _wrapSettings(
+        SettingsPage(
+          settings: settings,
+          radio: radio,
+          nfcGateway: nfc,
+          lanDiscovery: _FakeDiscovery(const <DiscoveredDesktop>[
+            DiscoveredDesktop(host: '192.168.1.88', port: 8771, name: '客厅电脑'),
+          ]),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final Finder btn = find.byKey(const Key('settings-gateway-nfc-read'));
+    await tester.ensureVisible(btn);
+    await tester.pump();
+    await tester.tap(btn);
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey<String>('settings-gateway-found-192.168.1.88:8771')),
+      findsOneWidget,
+    );
+    expect(settings.deviceGatewayToken, isEmpty);
+  });
+
+  testWidgets('NFC 超时/关闭：如实提示，不改设置', (tester) async {
+    tester.view.physicalSize = const Size(420, 5200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '192.168.1.20';
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+    final _FakeNfc nfc = _FakeNfc(
+      readResult: const NfcConnectResult(status: 'timeout'),
+    );
+    await tester.pumpWidget(
+      _wrapSettings(
+        SettingsPage(settings: settings, radio: radio, nfcGateway: nfc),
+      ),
+    );
+    await tester.pump();
+    final Finder btn = find.byKey(const Key('settings-gateway-nfc-read'));
+    await tester.ensureVisible(btn);
+    await tester.pump();
+    await tester.tap(btn);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('未检测到 NFC 标签'), findsOneWidget);
+    expect(settings.controlHubHost, '192.168.1.20');
+  });
+
+  testWidgets('NFC 未开启：如实提示，不改设置', (tester) async {
+    tester.view.physicalSize = const Size(420, 5200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '192.168.1.20';
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+    final _FakeNfc off = _FakeNfc(available: false);
+    await tester.pumpWidget(
+      _wrapSettings(
+        SettingsPage(settings: settings, radio: radio, nfcGateway: off),
+      ),
+    );
+    await tester.pump();
+    final Finder btn = find.byKey(const Key('settings-gateway-nfc-read'));
+    await tester.ensureVisible(btn);
+    await tester.pump();
+    await tester.tap(btn);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('未开启 NFC'), findsOneWidget);
+    expect(settings.controlHubHost, '192.168.1.20');
+  });
+
+  testWidgets('NFC 写入标签：只写网关 URI（不含配对码/token）', (tester) async {
+    tester.view.physicalSize = const Size(420, 5200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '10.1.2.3';
+    settings.deviceGatewayPort = 8771;
+    settings.deviceGatewayToken = 'secret-token-should-not-leak';
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+    final _FakeNfc nfc = _FakeNfc();
+    await tester.pumpWidget(
+      _wrapSettings(
+        SettingsPage(settings: settings, radio: radio, nfcGateway: nfc),
+      ),
+    );
+    await tester.pump();
+
+    final Finder btn = find.byKey(const Key('settings-gateway-nfc-write'));
+    await tester.ensureVisible(btn);
+    await tester.pump();
+    await tester.tap(btn);
+    await tester.pump();
+    await tester.pump();
+
+    expect(nfc.writtenUris, <String>[
+      'mbdsdr://gateway?host=10.1.2.3&port=8771',
+    ]);
+    expect(nfc.writtenUris.single.contains('secret-token'), isFalse);
+    expect(nfc.writtenUris.single.contains('code='), isFalse);
+    expect(find.textContaining('已写入 NFC 标签'), findsOneWidget);
   });
 }

@@ -1162,5 +1162,14 @@
   "settingsGatewayDiscovering": "同じ Wi-Fi の PC を検索中…",
   "settingsGatewayDiscoverNone": "PC が見つかりません：PC 側で「多デバイスゲートウェイ」が起動し、同じ Wi-Fi にいるか確認してください",
   "settingsGatewayDiscoverHelp": "PC のアドレスとポートのみ自動入力します。ペアリングコードは PC 側の 6 桁を入力してください（検出パケットに含みません）",
-  "settingsGatewayApplied": "{host}:{port} を入力しました。PC 側の 6 桁ペアリングコードを入力してください"
+  "settingsGatewayApplied": "{host}:{port} を入力しました。PC 側の 6 桁ペアリングコードを入力してください",
+  "settingsGatewayNfcRead": "NFC タグを読む",
+  "settingsGatewayNfcWrite": "NFC タグに書き込む",
+  "settingsGatewayNfcWaiting": "NFC タグに近づけてください…",
+  "settingsGatewayNfcUnavailable": "この端末では NFC が無効または利用できません",
+  "settingsGatewayNfcTimeout": "NFC タグを検出できませんでした（タイムアウト）",
+  "settingsGatewayNfcInvalid": "この NFC タグは MBDSDR ゲートウェイのアドレスではありません",
+  "settingsGatewayNfcWritten": "NFC タグに書き込みました：{uri}",
+  "settingsGatewayNfcWriteFailed": "書き込み失敗：タグが読み取り専用か離れました",
+  "settingsGatewayNfcWriteNeedEndpoint": "先に PC のアドレスとポートを入力してください"
 }

@@ -1664,5 +1664,21 @@
         "type": "String"
       }
     }
-  }
+  },
+  "settingsGatewayNfcRead": "NFC 碰一碰读取",
+  "settingsGatewayNfcWrite": "写入 NFC 标签",
+  "settingsGatewayNfcWaiting": "请把手机贴近 NFC 标签…",
+  "settingsGatewayNfcUnavailable": "此设备未开启 NFC（或不可用）",
+  "settingsGatewayNfcTimeout": "未检测到 NFC 标签（已超时）",
+  "settingsGatewayNfcInvalid": "NFC 标签内容不是 MBDSDR 网关地址",
+  "settingsGatewayNfcWritten": "已写入 NFC 标签：{uri}",
+  "@settingsGatewayNfcWritten": {
+    "placeholders": {
+      "uri": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsGatewayNfcWriteFailed": "写入失败：标签只读或已离开",
+  "settingsGatewayNfcWriteNeedEndpoint": "请先填写电脑地址与端口再写入标签"
 }

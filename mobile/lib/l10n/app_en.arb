@@ -1162,5 +1162,14 @@
   "settingsGatewayDiscovering": "Looking for desktops on the same Wi-Fi…",
   "settingsGatewayDiscoverNone": "No desktop found: make sure the desktop device gateway is running and on the same Wi-Fi",
   "settingsGatewayDiscoverHelp": "Fills in the desktop address and port only; the 6-digit pairing code still comes from the desktop (discovery carries no pairing code)",
-  "settingsGatewayApplied": "Filled {host}:{port} — now enter the 6-digit pairing code shown on the desktop"
+  "settingsGatewayApplied": "Filled {host}:{port} — now enter the 6-digit pairing code shown on the desktop",
+  "settingsGatewayNfcRead": "Read NFC tag",
+  "settingsGatewayNfcWrite": "Write NFC tag",
+  "settingsGatewayNfcWaiting": "Hold the phone near the NFC tag…",
+  "settingsGatewayNfcUnavailable": "NFC is off or unavailable on this device",
+  "settingsGatewayNfcTimeout": "No NFC tag detected (timed out)",
+  "settingsGatewayNfcInvalid": "This NFC tag does not contain an MBDSDR gateway address",
+  "settingsGatewayNfcWritten": "Wrote NFC tag: {uri}",
+  "settingsGatewayNfcWriteFailed": "Write failed: tag is read-only or moved away",
+  "settingsGatewayNfcWriteNeedEndpoint": "Enter the desktop address and port before writing the tag"
 }

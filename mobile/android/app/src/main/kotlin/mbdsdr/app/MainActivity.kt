@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private val AUDIO_STREAM_CHANNEL = "mbdsdr/audio_stream"
     private val USB_SERIAL_CHANNEL = "mbdsdr/usb_serial"
     private val CAMERA_CHANNEL = "mbdsdr/camera"
+    private val NFC_CHANNEL = "mbdsdr/nfc"
     companion object {
         const val ACTION_USB_PERMISSION = "mbdsdr.app.USB_PERMISSION"
     }
@@ -39,6 +40,7 @@ class MainActivity : FlutterActivity() {
     private lateinit var audioEngine: AudioEngine
     private var usb: UsbSerialHost? = null
     private lateinit var cameraCapture: CameraCapture
+    private lateinit var nfcBridge: NfcGatewayBridge
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -169,6 +171,31 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // ---- mbdsdr/nfc：NFC 碰一碰读写网关地址（NDEF URI，不含配对码） ----
+        nfcBridge = NfcGatewayBridge(this)
+        val nfcChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NFC_CHANNEL)
+        nfcChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isAvailable" -> result.success(nfcBridge.isAvailable())
+                "startRead" -> nfcBridge.startRead(
+                    call.argument<Number>("timeoutMs")?.toLong() ?: 30_000L,
+                    result,
+                )
+                "startWrite" -> nfcBridge.startWrite(
+                    call.argument<String>("uri") ?: "",
+                    call.argument<Number>("timeoutMs")?.toLong() ?: 30_000L,
+                    result,
+                )
+                "cancel" -> nfcBridge.cancel(result)
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onPause() {
+        if (::nfcBridge.isInitialized) nfcBridge.pause()
+        super.onPause()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -181,6 +208,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (::nfcBridge.isInitialized) nfcBridge.dispose()
         if (::audioEngine.isInitialized) {
             try {
                 audioEngine.dispose()
