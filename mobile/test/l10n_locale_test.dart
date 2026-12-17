@@ -164,7 +164,7 @@ void main() {
       ));
       await tester.pump();
 
-      expect(find.text('First time? Three steps to get going'), findsOneWidget);
+      expect(find.text('First time? Connect in three steps'), findsOneWidget);
       expect(find.text('频谱'), findsNothing);
 
       final BottomNavigationBar bar = tester.widget<BottomNavigationBar>(

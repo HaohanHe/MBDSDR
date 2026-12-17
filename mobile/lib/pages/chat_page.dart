@@ -24,6 +24,7 @@ import '../models/task_step.dart';
 import '../services/ai_client.dart';
 import '../services/chat_session_store.dart';
 import '../services/proactive_agent.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/proactive_briefing_panel.dart';
 import '../widgets/task_progress.dart';
@@ -145,6 +146,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
   final List<_UiMessage> _messages = <_UiMessage>[];
   final List<ChatMessage> _history = <ChatMessage>[];
@@ -198,6 +200,7 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     _sub?.cancel();
     _controller.dispose();
+    _inputFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -705,17 +708,14 @@ class _ChatPageState extends State<ChatPage> {
       ):
         // 自动压缩真实发生：与手动压缩共用统一纯函数出文案，弹一次瞬态提示。
         // 不动 _history 本体（下一次 send 仍按阈值自动折）；这里只做可观测告知。
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              compactionStatusText(
-                compressedTurns: compressedUserTurns,
-                charsUsed: charsUsed,
-                budgetChars: budgetChars,
-              ),
-            ),
-            duration: AppTokens.kAiCompactionNotice,
+        AppToast.show(
+          context,
+          compactionStatusText(
+            compressedTurns: compressedUserTurns,
+            charsUsed: charsUsed,
+            budgetChars: budgetChars,
           ),
+          duration: AppTokens.kAiCompactionNotice,
         );
       case AiErrorEvent(:final String message):
         assistantMsg.streaming = false;
@@ -824,7 +824,10 @@ class _ChatPageState extends State<ChatPage> {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const ToolsCatalogPage()),
             ),
-            icon: const Icon(Icons.build_circle_outlined, size: AppTokens.iconSizeInlineLg),
+            icon: const Icon(
+              Icons.build_circle_outlined,
+              size: AppTokens.iconSizeInlineLg,
+            ),
             label: Text(l10n.chatToolsTooltip),
           ),
         ],
@@ -1037,8 +1040,9 @@ class _ChatPageState extends State<ChatPage> {
           icon: Icons.chat_bubble_outline,
           title: l10n.chatEmptyTitle,
           message: l10n.chatEmptyMessage,
-          actionLabel: l10n.chatNewSessionButton,
-          onAction: _busy ? null : _newSession,
+          // 当前已是空会话：再点「新建会话」只会换一段空会话；直接聚焦输入框。
+          actionLabel: l10n.chatStartTyping,
+          onAction: _busy ? null : _inputFocus.requestFocus,
         );
       }
       return Center(
@@ -1238,6 +1242,7 @@ class _ChatPageState extends State<ChatPage> {
                 alignment: Alignment.center,
                 child: TextField(
                   controller: _controller,
+                  focusNode: _inputFocus,
                   enabled: widget.isConfigured && !_busy,
                   minLines: 1,
                   maxLines: 5,

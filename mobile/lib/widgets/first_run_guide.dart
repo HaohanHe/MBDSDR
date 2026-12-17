@@ -2,7 +2,8 @@
 //
 // 设计取舍：
 //   * 不做阻断式模态向导——第一次打开 App 的用户可能只想先看一眼频谱；
-//   * 一张可消除的横幅卡挂在首页顶部，三步要点 + 两个动作（去设置 / 知道了）；
+//   * 一张可消除的横幅卡只挂在频谱页（首页）顶部，不再挤压天空/过境等页；
+//   * 三步要点 + 主按钮「去设置」、次按钮「去看天空」、文字按钮「知道了」；
 //   * 「知道了」即写持久化标记，之后永不再出现；设置页仍可从头帮助页随时查看。
 // 诚实性：只描述当前真实存在的功能，不承诺未接线能力。
 library;
@@ -47,8 +48,11 @@ class FirstRunGuide extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                const Icon(Icons.explore_outlined,
-                    size: AppTokens.iconSizeInlineLg, color: AppTokens.accent),
+                const Icon(
+                  Icons.explore_outlined,
+                  size: AppTokens.iconSizeInlineLg,
+                  color: AppTokens.accent,
+                ),
                 const SizedBox(width: AppTokens.spacingM),
                 Flexible(
                   child: Text(l10n.guideTitle, style: AppTokens.sectionTitle),
@@ -65,6 +69,10 @@ class FirstRunGuide extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: AppTokens.spacingS,
               children: <Widget>[
+                FilledButton(
+                  onPressed: onOpenSettings,
+                  child: Text(l10n.guideOpenSettings),
+                ),
                 FilledButton.tonal(
                   onPressed: onOpenSky,
                   child: Text(l10n.guideGoSky),
@@ -72,10 +80,6 @@ class FirstRunGuide extends StatelessWidget {
                 TextButton(
                   onPressed: onDismiss,
                   child: Text(l10n.guideDismiss),
-                ),
-                FilledButton(
-                  onPressed: onOpenSettings,
-                  child: Text(l10n.guideOpenSettings),
                 ),
               ],
             ),

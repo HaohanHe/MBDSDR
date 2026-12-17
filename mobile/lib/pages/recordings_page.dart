@@ -7,6 +7,7 @@ import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/settings_service.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/fade_slide_in.dart';
 
@@ -59,12 +60,7 @@ class RecordingsPage extends StatelessWidget {
     String message, {
     bool error = false,
   }) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: error ? AppTokens.danger : null,
-      ),
-    );
+    AppToast.show(context, message, error: error);
   }
 
   Future<void> _confirmDelete(BuildContext context, RecordingMeta meta) async {
@@ -74,10 +70,7 @@ class RecordingsPage extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
         title: Text(l10n.recordingsDeleteTitle, style: AppTokens.sectionTitle),
-        content: Text(
-          l10n.recordingsDeleteBody,
-          style: AppTokens.body,
-        ),
+        content: Text(l10n.recordingsDeleteBody, style: AppTokens.body),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -85,7 +78,10 @@ class RecordingsPage extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.recordingsDeleteAction, style: TextStyle(color: AppTokens.danger)),
+            child: Text(
+              l10n.recordingsDeleteAction,
+              style: TextStyle(color: AppTokens.danger),
+            ),
           ),
         ],
       ),
@@ -114,10 +110,7 @@ class RecordingsPage extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
         title: Text(l10n.recordingsClearTitle, style: AppTokens.sectionTitle),
-        content: Text(
-          l10n.recordingsClearBody,
-          style: AppTokens.body,
-        ),
+        content: Text(l10n.recordingsClearBody, style: AppTokens.body),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -125,7 +118,10 @@ class RecordingsPage extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.recordingsClearAction, style: TextStyle(color: AppTokens.danger)),
+            child: Text(
+              l10n.recordingsClearAction,
+              style: TextStyle(color: AppTokens.danger),
+            ),
           ),
         ],
       ),
@@ -268,7 +264,10 @@ class _ReplayStatusBar extends StatelessWidget {
           const SizedBox(width: AppTokens.spacingM),
           Expanded(
             child: Text(
-              l10n.recordingsPlayingNonRealtime(mhz, playing.mode.toUpperCase()),
+              l10n.recordingsPlayingNonRealtime(
+                mhz,
+                playing.mode.toUpperCase(),
+              ),
               style: AppTokens.auxiliary,
             ),
           ),
@@ -296,7 +295,9 @@ class _AudioRoutingStatus extends StatelessWidget {
       ConnectionStatus.disconnected => l10n.connStatusDisconnected,
     };
     final gate = radio.squelchEnabled
-        ? (radio.squelchOpen ? l10n.recordingsSquelchOpen : l10n.recordingsSquelchClosed)
+        ? (radio.squelchOpen
+              ? l10n.recordingsSquelchOpen
+              : l10n.recordingsSquelchClosed)
         : l10n.recordingsSquelchBypass;
     final mhz = (radio.freqHz / 1e6).toStringAsFixed(4);
     final connected = radio.status == ConnectionStatus.connected;
@@ -308,9 +309,7 @@ class _AudioRoutingStatus extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            connected
-                ? Icons.radio_button_checked
-                : Icons.radio_button_off,
+            connected ? Icons.radio_button_checked : Icons.radio_button_off,
             size: AppTokens.iconSizeInlineLg,
             color: connected
                 ? AppTokens.success
@@ -320,9 +319,7 @@ class _AudioRoutingStatus extends StatelessWidget {
           // 未连接时给任务化文案（录制前要先连接收机），不拿「静噪旁路」等术语说事。
           Expanded(
             child: Text(
-              disconnected
-                  ? l10n.recordingsDisconnectedHint
-                  : '$conn · $gate',
+              disconnected ? l10n.recordingsDisconnectedHint : '$conn · $gate',
               style: AppTokens.auxiliary,
             ),
           ),

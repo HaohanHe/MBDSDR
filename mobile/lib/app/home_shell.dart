@@ -23,7 +23,8 @@ import '../services/ai_client.dart';
 import '../services/chat_session_store.dart';
 import '../services/device_gateway_status_controller.dart';
 import '../services/pose_reporter.dart';
-import '../services/proactive_agent.dart'; import '../services/proactive_notifier.dart';
+import '../services/proactive_agent.dart';
+import '../services/proactive_notifier.dart';
 import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/sat_passes_provider.dart';
@@ -48,7 +49,8 @@ class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     @visibleForTesting this.skyPageBuilder,
-    @visibleForTesting this.settingsPageBuilder, @visibleForTesting this.proactiveNotifier,
+    @visibleForTesting this.settingsPageBuilder,
+    @visibleForTesting this.proactiveNotifier,
   });
 
   /// 天空页构建注入（仅测试）：生产不传，走真实 SkyPage（系统定位/真实
@@ -59,7 +61,8 @@ class HomeShell extends StatefulWidget {
 
   /// 设置页构建注入（仅测试）：生产走默认构造，状态仍从 Provider 读取。
   final Widget Function(SettingsService settings, RadioApi radio)?
-  settingsPageBuilder; final ProactiveNotifier? proactiveNotifier;
+  settingsPageBuilder;
+  final ProactiveNotifier? proactiveNotifier;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -72,6 +75,7 @@ class _HomeShellState extends State<HomeShell>
   /// 常驻在线：冷启动自动连接只尝试一次（失败后由 RadioController 退避自愈）。
   bool _bootConnectTried = false;
   int _settingsAiFocusTick = 0;
+  int _settingsStationFocusTick = 0;
   String _chatDraft = '';
   int _chatDraftRevision = 0;
 
@@ -109,10 +113,10 @@ class _HomeShellState extends State<HomeShell>
       duration: const Duration(milliseconds: 240),
       value: 1.0,
     );
-    _tabOpacity =
-        Tween<double>(begin: 0.72, end: 1.0).animate(
-          CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic),
-        );
+    _tabOpacity = Tween<double>(
+      begin: 0.72,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic));
   }
 
   /// 切页：保持 IndexedStack 页面状态，只做 240ms 淡入。
@@ -125,7 +129,8 @@ class _HomeShellState extends State<HomeShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _maybeRead<RadioController>()?.retryReconnectNow(); _connectSavedReceiverIfDisconnected();
+      _maybeRead<RadioController>()?.retryReconnectNow();
+      _connectSavedReceiverIfDisconnected();
     }
   }
 
@@ -160,7 +165,11 @@ class _HomeShellState extends State<HomeShell>
 
   void _dispatchNotifications() {
     final ProactiveAgentController? agent = _proactiveAgent;
-    final ProactiveNotifier? notifier = _proactiveNotifier; if (!(_maybeRead<SettingsService>()?.proactiveNotifications ?? false)) { _notifiedSignatures.clear(); return; }
+    final ProactiveNotifier? notifier = _proactiveNotifier;
+    if (!(_maybeRead<SettingsService>()?.proactiveNotifications ?? false)) {
+      _notifiedSignatures.clear();
+      return;
+    }
     final AppLocalizations? l10n = _l10n;
     if (agent == null || notifier == null || l10n == null || !mounted) return;
     final List<ProactiveSuggestion> list = agent.suggestions;
@@ -175,15 +184,12 @@ class _HomeShellState extends State<HomeShell>
       currentSignatures.add(sig);
       if (!_notifiedSignatures.add(sig)) continue;
       unawaited(
-        notifier.show(
-          id: sig.hashCode & 0x7fffffff,
-          title: title,
-          body: body,
-        ),
+        notifier.show(id: sig.hashCode & 0x7fffffff, title: title, body: body),
       );
     }
-    _notifiedSignatures
-        .removeWhere((String sig) => !currentSignatures.contains(sig));
+    _notifiedSignatures.removeWhere(
+      (String sig) => !currentSignatures.contains(sig),
+    );
   }
 
   /// 点主动值守系统通知 → 切到 AI 值守页（底栏「AI」，索引 2）。
@@ -271,13 +277,17 @@ class _HomeShellState extends State<HomeShell>
       }
     }
     if (_proactiveAgent != null && _proactiveNotifier == null) {
-      _proactiveNotifier = widget.proactiveNotifier ?? LocalProactiveNotifier(onTap: _openAgentWatchTab);
+      _proactiveNotifier =
+          widget.proactiveNotifier ??
+          LocalProactiveNotifier(onTap: _openAgentWatchTab);
       _proactiveAgent!.addListener(_onAgentForNotifications);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _onAgentForNotifications();
         // 通知点击冷启动：初始化后查询 launch details，命中则切 AI 值守页。
-        unawaited(_proactiveNotifier?.handleLaunchTap() ?? Future<void>.value());
+        unawaited(
+          _proactiveNotifier?.handleLaunchTap() ?? Future<void>.value(),
+        );
       });
     }
     if (!_bootConnectTried) {
@@ -397,9 +407,7 @@ class _HomeShellState extends State<HomeShell>
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.waterfall_chart_outlined),
           activeIcon: NavBounceIcon(
-            key: ValueKey<String>(
-              'bar-0-${selectedStackIndex == 0}',
-            ),
+            key: ValueKey<String>('bar-0-${selectedStackIndex == 0}'),
             icon: Icons.waterfall_chart,
             active: selectedStackIndex == 0,
           ),
@@ -411,9 +419,7 @@ class _HomeShellState extends State<HomeShell>
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.public_outlined),
           activeIcon: NavBounceIcon(
-            key: ValueKey<String>(
-              'bar-1-${selectedStackIndex == 1}',
-            ),
+            key: ValueKey<String>('bar-1-${selectedStackIndex == 1}'),
             icon: Icons.public,
             active: selectedStackIndex == 1,
           ),
@@ -425,9 +431,7 @@ class _HomeShellState extends State<HomeShell>
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.chat_bubble_outline),
           activeIcon: NavBounceIcon(
-            key: ValueKey<String>(
-              'bar-2-${selectedStackIndex == 2}',
-            ),
+            key: ValueKey<String>('bar-2-${selectedStackIndex == 2}'),
             icon: Icons.chat_bubble,
             active: selectedStackIndex == 2,
           ),
@@ -439,9 +443,7 @@ class _HomeShellState extends State<HomeShell>
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.fiber_manual_record_outlined),
           activeIcon: NavBounceIcon(
-            key: ValueKey<String>(
-              'bar-3-${selectedStackIndex == 3}',
-            ),
+            key: ValueKey<String>('bar-3-${selectedStackIndex == 3}'),
             icon: Icons.fiber_manual_record,
             active: selectedStackIndex == 3,
           ),
@@ -453,9 +455,7 @@ class _HomeShellState extends State<HomeShell>
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.settings_outlined),
           activeIcon: NavBounceIcon(
-            key: ValueKey<String>(
-              'bar-5-${selectedStackIndex == 5}',
-            ),
+            key: ValueKey<String>('bar-5-${selectedStackIndex == 5}'),
             icon: Icons.settings,
             active: selectedStackIndex == 5,
           ),
@@ -476,6 +476,16 @@ class _HomeShellState extends State<HomeShell>
     setState(() {
       _index = 5;
       _settingsAiFocusTick++;
+    });
+    if (changed) _tabFade.forward(from: 0.0);
+  }
+
+  /// 天空页取不到定位时的「手动填写坐标」：切到设置页并把「本站位置」滚进视口。
+  void _openStationSettings() {
+    final bool changed = _index != 5;
+    setState(() {
+      _index = 5;
+      _settingsStationFocusTick++;
     });
     if (changed) _tabFade.forward(from: 0.0);
   }
@@ -590,7 +600,8 @@ class _HomeShellState extends State<HomeShell>
         final RadioController radio = context.read<RadioController>();
         // 首跑引导（OnAir 向导模式轻量版）：未看过时横幅挂 body 顶部，
         // 不阻断操作；「知道了」写持久化标记后永不再现。
-        final bool showGuide = !settings.firstRunGuideSeen;
+        // 首跑引导只在频谱页（首页，index 0）挂出，不再挤压天空/过境等页。
+        final bool showGuide = !settings.firstRunGuideSeen && _index == 0;
         // 回放注入：store 解析 wav 绝对路径，player 走 mbdsdr/audio 通道。
         // 任一缺失（导航单测）→ onPlay/onStop 为 null，录音页不渲染假播放按钮。
         final RecordingStore? store = _maybeRead<RecordingStore>();
@@ -644,7 +655,10 @@ class _HomeShellState extends State<HomeShell>
                   poseReporter: PoseReporter(settings: settings),
                   settings: settings,
                   onOpenSetupGuide: _openTelescopeSetupGuide,
-                  onPassesChanged: (pass, offline) { _proactiveAgent?.updateNextPass(pass, offline: offline); },
+                  onOpenStationSettings: _openStationSettings,
+                  onPassesChanged: (pass, offline) {
+                    _proactiveAgent?.updateNextPass(pass, offline: offline);
+                  },
                 ),
             ChatPage(
               isConfigured: settings.apiKey.isNotEmpty,
@@ -775,16 +789,20 @@ class _HomeShellState extends State<HomeShell>
                   settings: settings,
                   radio: radio,
                   aiFocusTick: _settingsAiFocusTick,
+                  stationFocusTick: _settingsStationFocusTick,
                 ),
           ],
         );
-        final Widget animated =
-            FadeTransition(opacity: _tabOpacity, child: stack);
+        final Widget animated = FadeTransition(
+          opacity: _tabOpacity,
+          child: stack,
+        );
         if (!showGuide) return animated;
         return Column(
           children: <Widget>[
             FirstRunGuide(
-              onOpenSettings: _openSettings, onOpenSky: () => _switchTab(1),
+              onOpenSettings: _openSettings,
+              onOpenSky: () => _switchTab(1),
               onDismiss: () => settings.firstRunGuideSeen = true,
             ),
             Expanded(child: animated),
@@ -802,10 +820,7 @@ class _HomeShellState extends State<HomeShell>
         final AppBar appBar = _buildAppBar(l10n);
         final Widget body = _buildBody();
         final List<({BottomNavigationBarItem item, int stackIndex})>
-        barDestinations = _barDestinations(
-          l10n,
-          _index == 4 ? -1 : _index,
-        );
+        barDestinations = _barDestinations(l10n, _index == 4 ? -1 : _index);
         if (constraints.maxWidth >= 720) {
           return Scaffold(
             appBar: appBar,

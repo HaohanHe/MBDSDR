@@ -50,18 +50,18 @@ class _MemSecure implements SecureStore {
 /// 测试壳固定源语言 zh（gen-l10n delegates + 显式 locale），
 /// 既有引导文案断言与源语言真值一致。
 Widget _wrap(SettingsService settings, RadioController radio) => MaterialApp(
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('zh'),
-      home: MultiProvider(
-        providers: <ChangeNotifierProvider<ChangeNotifier>>[
-          ChangeNotifierProvider<SettingsService>.value(value: settings),
-          ChangeNotifierProvider<RadioController>.value(value: radio),
-        ],
-        child: const HomeShell(),
-      ),
-    );
+  debugShowCheckedModeBanner: false,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: const Locale('zh'),
+  home: MultiProvider(
+    providers: <ChangeNotifierProvider<ChangeNotifier>>[
+      ChangeNotifierProvider<SettingsService>.value(value: settings),
+      ChangeNotifierProvider<RadioController>.value(value: radio),
+    ],
+    child: const HomeShell(),
+  ),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -155,13 +155,13 @@ void main() {
     await tester.pumpWidget(_wrap(settings, radio));
     await tester.pump();
 
-    expect(find.text('第一次使用？三步上路'), findsOneWidget);
+    expect(find.text('第一次用？三步连上电脑'), findsOneWidget);
 
     await tester.tap(find.text('知道了'));
     await tester.pump();
 
     // 横幅消失 + 持久化标记落盘。
-    expect(find.text('第一次使用？三步上路'), findsNothing);
+    expect(find.text('第一次用？三步连上电脑'), findsNothing);
     expect(settings.firstRunGuideSeen, isTrue);
   });
 
@@ -176,7 +176,7 @@ void main() {
     await tester.pumpWidget(_wrap(settings, radio));
     await tester.pump();
 
-    expect(find.text('第一次使用？三步上路'), findsNothing);
+    expect(find.text('第一次用？三步连上电脑'), findsNothing);
     // 帮助入口不受引导状态影响，始终可达。
     expect(find.byIcon(Icons.help_outline), findsOneWidget);
   });
@@ -192,16 +192,47 @@ void main() {
     await tester.pumpWidget(_wrap(settings, radio));
     await tester.pump();
 
-    await tester.tap(find.descendant(
-      of: find.byType(FirstRunGuide),
-      matching: find.text('去设置'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FirstRunGuide),
+        matching: find.text('去设置'),
+      ),
+    );
     await tester.pump();
 
-    // 引导仍在（去设置不清标记），但外壳已切到设置页（底栏设置项高亮）。
+    // 离开频谱页后引导不再挤压其他页；标记未被清除（未点「知道了」），
+    // 回到频谱页仍会出现；外壳已切到设置页（底栏设置项高亮）。
+    expect(find.byType(FirstRunGuide), findsNothing);
+    expect(settings.firstRunGuideSeen, isFalse);
     final bar = tester.widget<BottomNavigationBar>(
       find.byType(BottomNavigationBar),
     );
     expect(bar.items[bar.currentIndex].label, '设置');
+  });
+
+  testWidgets('引导「去看天空」：切到天空页且引导不再覆盖该页', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = await settingsWith(guideSeen: false);
+    final radio = RadioController();
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FirstRunGuide),
+        matching: find.text('去看天空'),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(FirstRunGuide), findsNothing);
+    final bar = tester.widget<BottomNavigationBar>(
+      find.byType(BottomNavigationBar),
+    );
+    expect(bar.items[bar.currentIndex].label, '天空');
   });
 }

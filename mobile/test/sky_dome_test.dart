@@ -475,9 +475,6 @@ void _registerStarLabelTest() {
       find.byType(CustomPaint),
     )) {
       final dynamic p = cp.painter;
-      if (p is _SkyDomePainterProbe) {
-        continue;
-      }
       try {
         final dynamic labels = p.starLabels;
         if (labels is List &&
@@ -490,14 +487,11 @@ void _registerStarLabelTest() {
     }
     expect(found, isNotNull, reason: '亮星名应传给画笔（默认 en 环境取西名）');
     expect(found!.length, 1, reason: '2.5 等暗星不显示星名');
-    expect(found!.first.text, 'TestStar');
+    expect(found.first.text, 'TestStar');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
   });
 }
-
-// 占位类型，仅用于 dynamic 分支不误命中（永不实例化）。
-class _SkyDomePainterProbe {}
 
 
 void _registerInfoCardTest() {

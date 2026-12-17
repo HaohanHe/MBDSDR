@@ -18,10 +18,12 @@ import '../models/bookmark.dart';
 import '../models/radio_state.dart';
 import '../services/control_hub_client.dart';
 import '../services/radio_controller.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/remote_decoder_panel.dart';
 import '../widgets/s_meter.dart';
-import '../widgets/spectrum_display.dart'; import '../widgets/haptics.dart';
+import '../widgets/spectrum_display.dart';
+import '../widgets/haptics.dart';
 
 /// 由解调模式派生的信道带宽（Hz）。移动端带宽随模式而定，不单独控制。
 int bandwidthForMode(DemodMode mode) => switch (mode) {
@@ -348,15 +350,14 @@ Future<void> _setFrequencyOrReport(
   int hz,
 ) async {
   final AppLocalizations? l10n = AppLocalizations.of(context);
-  final SpectrumStrings t =
-      l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+  final SpectrumStrings t = l10n == null
+      ? SpectrumStrings.zh
+      : SpectrumStrings.of(l10n);
   try {
     await controller.setFrequencyHz(hz);
   } catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(t.tuneFailed('$e'))));
+    AppToast.show(context, t.tuneFailed('$e'), error: true);
   }
 }
 
@@ -566,8 +567,9 @@ class _DisplayArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final SpectrumStrings t =
-        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     switch (controller.status) {
       case ConnectionStatus.disconnected:
       case ConnectionStatus.error:
@@ -580,18 +582,14 @@ class _DisplayArea extends StatelessWidget {
           message: controller.status == ConnectionStatus.error
               ? '${controller.errorMessage ?? t.unknownError}\n${t.noRealtimeIq}'
               : t.noRealtimeIq,
-          // 有主机但连接报错时给「重试连接」；没主机才引导去设置。
+          // 有主机时始终给可点的「连接 / 重试连接」；没主机才引导去设置。
           actionLabel: hasHost
               ? (controller.status == ConnectionStatus.error
                     ? t.retryConnect
-                    : null)
+                    : (l10n?.emptyConnect ?? '连接'))
               : t.setRtlTcpAddress,
           onAction: hasHost
-              ? (controller.status == ConnectionStatus.error
-                    ? () => unawaited(
-                        controller.connect(rtlHost.trim(), rtlPort),
-                      )
-                    : null)
+              ? () => unawaited(controller.connect(rtlHost.trim(), rtlPort))
               : onOpenSettings,
         );
       case ConnectionStatus.connecting:
@@ -723,8 +721,9 @@ class _StatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final SpectrumStrings t =
-        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     final rssi = _rssiDb;
     return Container(
       width: double.infinity,
@@ -866,8 +865,9 @@ class _ControlPanel extends StatelessWidget {
   /// 「连接/断开」主操作：未配置 host 时退化为去设置页。
   Widget _primaryAction(BuildContext context, bool connected) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final SpectrumStrings t =
-        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     return FilledButton.icon(
       style: FilledButton.styleFrom(
         // 主操作胶囊化，与 Chip/步进按钮同圆角层级。
@@ -896,14 +896,18 @@ class _ControlPanel extends StatelessWidget {
         controller.status == ConnectionStatus.connecting) {
       await controller.disconnect();
     } else {
-      await controller.connect(rtlHost.trim(), rtlPort); if (controller.status == ConnectionStatus.connected) { unawaited(AppHaptics.success()); }
+      await controller.connect(rtlHost.trim(), rtlPort);
+      if (controller.status == ConnectionStatus.connected) {
+        unawaited(AppHaptics.success());
+      }
     }
   }
 
   Future<void> _promptFrequency(BuildContext context) async {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final SpectrumStrings t =
-        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     final ctrl = TextEditingController(
       text: (controller.freqHz / 1e6).toStringAsFixed(4),
     );
@@ -952,8 +956,9 @@ class _ControlPanel extends StatelessWidget {
   /// 方向（上行/下行）与命中停留时长在弹窗内配置，均取自 AppTokens 具名常量。
   Future<void> _promptScan(BuildContext context) async {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final SpectrumStrings t =
-        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     final center = controller.freqHz / 1e6;
     final startCtrl = TextEditingController(
       text: (center - 0.5).clamp(24.0, 1700.0).toStringAsFixed(4),
@@ -970,9 +975,9 @@ class _ControlPanel extends StatelessWidget {
       context: context,
       builder: (outerCtx) => StatefulBuilder(
         builder: (ctx, setDialog) => AlertDialog(
-        backgroundColor: AppTokens.bgBar,
-        title: Text(t.scanTitle, style: AppTokens.sectionTitle),
-        content: Column(
+          backgroundColor: AppTokens.bgBar,
+          title: Text(t.scanTitle, style: AppTokens.sectionTitle),
+          content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
@@ -1044,7 +1049,9 @@ class _ControlPanel extends StatelessWidget {
                         for (final ms in AppTokens.scanHitHoldMsOptions)
                           DropdownMenuItem(
                             value: ms,
-                            child: Text(ms == 0 ? t.scanContinueNow : '${ms ~/ 1000} s'),
+                            child: Text(
+                              ms == 0 ? t.scanContinueNow : '${ms ~/ 1000} s',
+                            ),
                           ),
                       ],
                       onChanged: (v) => setDialog(
@@ -1056,9 +1063,7 @@ class _ControlPanel extends StatelessWidget {
               ),
               const SizedBox(height: AppTokens.spacingS),
               Text(
-                t.scanSummary(
-                  controller.squelchThresholdDb.toStringAsFixed(0),
-                ),
+                t.scanSummary(controller.squelchThresholdDb.toStringAsFixed(0)),
                 style: AppTokens.auxiliary,
               ),
               if (error != null) ...[
@@ -1079,8 +1084,10 @@ class _ControlPanel extends StatelessWidget {
               onPressed: () {
                 final double? start = double.tryParse(startCtrl.text.trim());
                 final double? end = double.tryParse(endCtrl.text.trim());
-                if (start == null || !start.isFinite ||
-                    end == null || !end.isFinite) {
+                if (start == null ||
+                    !start.isFinite ||
+                    end == null ||
+                    !end.isFinite) {
                   setDialog(() => error = t.scanInvalidNumbers);
                   return;
                 }
@@ -1121,8 +1128,9 @@ class _ControlPanel extends StatelessWidget {
   /// 自动带入真实当前频率 / 模式 / 带宽。绝不预存假台名。
   Future<void> _promptAddBookmark(BuildContext context) async {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final SpectrumStrings t =
-        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     final preset = (controller.freqHz / 1e6).toStringAsFixed(4);
     final nameCtrl = TextEditingController(text: preset);
     final result = await showDialog<String>(
@@ -1159,8 +1167,9 @@ class _ControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final SpectrumStrings t =
-        l10n == null ? SpectrumStrings.zh : SpectrumStrings.of(l10n);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     final connected = controller.status == ConnectionStatus.connected;
     return SingleChildScrollView(
       child: Container(
@@ -1491,14 +1500,18 @@ class _ControlPanel extends StatelessWidget {
                       ? () async {
                           try {
                             if (controller.recording) {
-                              await controller.stopRecording(); unawaited(AppHaptics.recordToggle());
+                              await controller.stopRecording();
+                              unawaited(AppHaptics.recordToggle());
                             } else {
-                              await controller.startRecording(); unawaited(AppHaptics.recordToggle());
+                              await controller.startRecording();
+                              unawaited(AppHaptics.recordToggle());
                             }
                           } catch (e) {
                             if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(t.recordingFailed('$e'))),
+                            AppToast.show(
+                              context,
+                              t.recordingFailed('$e'),
+                              error: true,
                             );
                           }
                         }
@@ -1564,7 +1577,9 @@ class _ControlPanel extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     IconButton(
-                      tooltip: connected ? t.scanNearbyTooltip : t.scanNeedsDevice,
+                      tooltip: connected
+                          ? t.scanNearbyTooltip
+                          : t.scanNeedsDevice,
                       icon: const Icon(Icons.tune),
                       onPressed: connected ? () => _promptScan(context) : null,
                       color: connected
@@ -1701,13 +1716,17 @@ class _ControlPanel extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
-                  tooltip: connected ? t.placeCursorA : t.placeCursorNeedsConnection,
+                  tooltip: connected
+                      ? t.placeCursorA
+                      : t.placeCursorNeedsConnection,
                   icon: const Text('A', style: AppTokens.mono),
                   color: AppTokens.success,
                   onPressed: onPlaceCursorA,
                 ),
                 IconButton(
-                  tooltip: connected ? t.placeCursorB : t.placeCursorNeedsConnection,
+                  tooltip: connected
+                      ? t.placeCursorB
+                      : t.placeCursorNeedsConnection,
                   icon: const Text('B', style: AppTokens.mono),
                   color: AppTokens.traceColor,
                   onPressed: onPlaceCursorB,

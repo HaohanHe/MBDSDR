@@ -4396,6 +4396,22 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（DSO 名称标签接入 _placeLabelAvoiding 避让（DSO 标签互不重叠，放不下跳过）） | 2026-12-18 02:32 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L156（DSO 标签避让）+ sky_dome 2 处锚点重定位（2301/2313）） | 2026-12-18 02:33 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L156 协调行） | 2026-12-18 02:33 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/widgets/app_toast.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/lib/widgets/first_run_guide.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/test/help_and_onboarding_test.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/test/l10n_locale_test.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（移动端首跑引导收口到频谱页+空态下一步(连接/手动坐标/聚焦输入)+统一 AppToast） | 2026-12-18 04:58 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端引导/空态收口协调行） | 2026-12-18 04:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

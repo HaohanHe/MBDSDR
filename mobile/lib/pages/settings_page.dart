@@ -32,6 +32,7 @@ class SettingsPage extends StatefulWidget {
     this.lanDiscovery,
     this.nfcGateway,
     this.aiFocusTick = 0,
+    this.stationFocusTick = 0,
     super.key,
   });
 
@@ -40,6 +41,9 @@ class SettingsPage extends StatefulWidget {
   /// AI 页空态「去设置」发起时递增：页面先滚到「AI 助手」分区，
   /// 用户不用从顶部一路下滑找 API key 输入框。
   final int aiFocusTick;
+
+  /// 天空页「手动填写坐标」发起时递增：页面滚到「本站位置」分区。
+  final int stationFocusTick;
 
   /// 收音机接口：用于「设备信息」分区真实回读连接态/采样率/频率。
   final RadioApi radio;
@@ -80,7 +84,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _aiSectionKey = GlobalKey();
+  final GlobalKey _stationSectionKey = GlobalKey();
   bool _pendingAiScroll = false;
+  bool _pendingStationScroll = false;
 
   /// 网关请求在途：禁用重复动作；端点/凭据变化会立即使旧请求失效。
   bool _gatewayActionBusy = false;
@@ -156,6 +162,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _pendingAiScroll = true;
       WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
     }
+    if (widget.stationFocusTick != oldWidget.stationFocusTick) {
+      _pendingStationScroll = true;
+      WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
+    }
   }
 
   /// 逐步向下跳转直到「AI 助手」分区进入构建范围（ListView 懒加载，
@@ -185,6 +195,34 @@ class _SettingsPageState extends State<SettingsPage> {
     final double next = (pos.pixels + 400.0).clamp(0.0, pos.maxScrollExtent);
     _scrollCtrl.jumpTo(next);
     WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
+  }
+
+  /// 与 [_stepAiScroll] 同一套懒加载定位，目标换成「本站位置」分区。
+  void _stepStationScroll(Duration _) {
+    if (!mounted || !_pendingStationScroll) return;
+    final BuildContext? target = _stationSectionKey.currentContext;
+    if (target != null) {
+      _pendingStationScroll = false;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.04,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+    if (!_scrollCtrl.hasClients) {
+      WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
+      return;
+    }
+    final ScrollPosition pos = _scrollCtrl.position;
+    if (pos.pixels >= pos.maxScrollExtent) {
+      _pendingStationScroll = false;
+      return;
+    }
+    final double next = (pos.pixels + 400.0).clamp(0.0, pos.maxScrollExtent);
+    _scrollCtrl.jumpTo(next);
+    WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
   }
 
   @override
@@ -361,7 +399,9 @@ class _SettingsPageState extends State<SettingsPage> {
       _lastGatewayHost = d.host;
       _lastGatewayPort = d.port;
     });
-    _toast(AppLocalizations.of(context)!.settingsGatewayApplied(d.host, '${d.port}'));
+    _toast(
+      AppLocalizations.of(context)!.settingsGatewayApplied(d.host, '${d.port}'),
+    );
   }
 
   Future<void> _nfcReadGateway() async {
@@ -620,7 +660,8 @@ class _SettingsPageState extends State<SettingsPage> {
       });
       _gwCodeCtrl.clear();
       _gwNameCtrl.text = confirmedName;
-      _toast(l10n.toastGatewayPaired); unawaited(AppHaptics.success());
+      _toast(l10n.toastGatewayPaired);
+      unawaited(AppHaptics.success());
     } on DeviceGatewayException catch (e) {
       if (!pairRequestCurrent()) return;
       _toast(l10n.toastGatewayPairFailed(e.message), error: true);
@@ -1467,10 +1508,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           height: 14,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(
-                          Icons.nfc,
-                          size: AppTokens.iconSizeInline,
-                        ),
+                      : const Icon(Icons.nfc, size: AppTokens.iconSizeInline),
                   label: Text(l10n.settingsGatewayNfcRead),
                 ),
                 OutlinedButton.icon(
@@ -1920,10 +1958,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
             const SizedBox(height: AppTokens.spacingS),
-            Text(
-              l10n.settingsAgentLocalWatchHelp,
-              style: AppTokens.auxiliary,
-            ),
+            Text(l10n.settingsAgentLocalWatchHelp, style: AppTokens.auxiliary),
             const SizedBox(height: AppTokens.spacingL),
             Row(
               children: <Widget>[
@@ -2017,6 +2052,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
         // ---------------------------------------------------- 本站位置
         _section(
+          key: _stationSectionKey,
           title: l10n.settingsSectionStation,
           children: <Widget>[
             Row(

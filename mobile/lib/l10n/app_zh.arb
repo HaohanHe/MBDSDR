@@ -100,10 +100,10 @@
   "statusReconnecting": "连接中断，自动重连中",
   "statusDisconnected": "rtl_tcp 未连接",
   "statusConnectFailed": "连接失败",
-  "guideTitle": "第一次使用？三步上路",
-  "guideStep1": "在「设置」里填 rtl_tcp 的地址和端口（电脑和手机连同一个 Wi-Fi）",
-  "guideStep2": "回频谱页点「连接」，瀑布图动起来就成了",
-  "guideStep3": "点瀑布选个频率，选对解调模式就能听",
+  "guideTitle": "第一次用？三步连上电脑",
+  "guideStep1": "电脑打开 MBDSDR，确认 rtl_tcp / GNSS 已插好，手机和电脑连同一个 Wi-Fi",
+  "guideStep2": "点「去设置」：点「发现电脑（局域网）」自动填入地址，或手动填 rtl_tcp 地址和端口",
+  "guideStep3": "回到频谱页点「连接」，瀑布图动起来后点选频率、选解调模式就能听",
   "guideDismiss": "知道了",
   "guideOpenSettings": "去设置",
   "emptyNotConnectedTitle": "未连接 rtl_tcp",
@@ -1803,5 +1803,7 @@
   "skyDsoTypeDouble": "双星",
   "skyDsoTypeClusterNebula": "星团+星云",
   "skyPreviewLock": "锁定时刻",
-  "skyPreviewUnlock": "回实时"
+  "skyPreviewUnlock": "回实时",
+  "skyManualStation": "手动填写坐标",
+  "chatStartTyping": "开始输入"
 }

@@ -41,10 +41,10 @@
   "statusReconnecting": "接続が切れました。自動再接続中",
   "statusDisconnected": "rtl_tcp 未接続",
   "statusConnectFailed": "接続に失敗しました",
-  "guideTitle": "初めてですか？3ステップで始めましょう",
-  "guideStep1": "「設定」で rtl_tcp のホストとポートを入力（PC とスマホは同じ Wi-Fi に）",
-  "guideStep2": "スペクトラムに戻って「接続」をタップ。ウォーターフォールが動けば接続完了",
-  "guideStep3": "ウォーターフォールをタップして周波数を選び、復調モードを合わせると聴けます",
+  "guideTitle": "初めてですか？3ステップで接続",
+  "guideStep1": "PC で MBDSDR を起動し rtl_tcp / GNSS を接続、スマホと PC を同じ Wi-Fi に",
+  "guideStep2": "「設定へ」→「PC を検出（LAN）」で自動入力、または rtl_tcp のホストとポートを手入力",
+  "guideStep3": "スペクトラムに戻って「接続」、ウォーターフォールが動いたら周波数と復調モードを選んで受信",
   "guideDismiss": "わかりました",
   "guideOpenSettings": "設定を開く",
   "emptyNotConnectedTitle": "rtl_tcp 未接続",
@@ -1201,5 +1201,7 @@
   "skyDsoTypeDouble": "二重星",
   "skyDsoTypeClusterNebula": "星団＋星雲",
   "skyPreviewLock": "時刻を固定",
-  "skyPreviewUnlock": "リアルタイムへ"
+  "skyPreviewUnlock": "リアルタイムへ",
+  "skyManualStation": "座標を手動入力",
+  "chatStartTyping": "入力を始める"
 }

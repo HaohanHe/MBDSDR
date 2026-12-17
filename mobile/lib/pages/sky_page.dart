@@ -30,6 +30,7 @@ import 'package:mbdsdr_mobile/services/pose_reporter.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/satellite_capture.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
+import 'package:mbdsdr_mobile/widgets/app_toast.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
 import 'package:mbdsdr_mobile/widgets/sky_dome.dart';
 import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
@@ -41,8 +42,9 @@ Future<TleOfflineSnapshot?> _loadBundledTleSnapshot() async {
     final Map<String, dynamic> prov =
         jsonDecode(await rootBundle.loadString('assets/tle/provenance.json'))
             as Map<String, dynamic>;
-    final DateTime? asOf =
-        DateTime.tryParse('${prov['fetched_at_utc']}')?.toUtc();
+    final DateTime? asOf = DateTime.tryParse(
+      '${prov['fetched_at_utc']}',
+    )?.toUtc();
     if (asOf == null) return null;
     final Map<TleGroup, String> texts = <TleGroup, String>{};
     for (final TleGroup g in TleGroup.values) {
@@ -146,7 +148,8 @@ class SkyStrings {
     retryLocate: '重试定位',
     locationDisabled: '定位没开：打开系统定位，才能算出你这里能看到的过境。',
     locationDenied: '定位权限被拒绝，看不到可见过境。到系统设置里打开定位权限后再试。',
-    locationDeniedForever: '定位权限被永久拒绝：到系统设置 → 应用 → MBDSDR → 权限 → 位置中允许，回到本页就能继续。',
+    locationDeniedForever:
+        '定位权限被永久拒绝：到系统设置 → 应用 → MBDSDR → 权限 → 位置中允许，回到本页就能继续。',
     locationUnavailable: '定位服务已开启，但这一次拿不到位置（可能室内或卫星信号不足）。',
     enableLocation: '开启定位',
     openSettings: '去系统设置',
@@ -221,8 +224,7 @@ class SkyStrings {
   String previewHourMinute(String h, String m) =>
       _l10n?.skyPreviewHourMinute(h, m) ?? '$h 小时 $m 分';
 
-  String previewHourOnly(String h) =>
-      _l10n?.skyPreviewHourOnly(h) ?? '$h 小时';
+  String previewHourOnly(String h) => _l10n?.skyPreviewHourOnly(h) ?? '$h 小时';
 
   String previewMinuteOnly(String m) =>
       _l10n?.skyPreviewMinuteOnly(m) ?? '$m 分';
@@ -246,11 +248,9 @@ class SkyStrings {
   String elAttitudeUnavailable(String el) =>
       _l10n?.skyElAttitudeUnavailable(el) ?? '仰角 $el°（姿态不可用）';
 
-  String raisePhone(String deg) =>
-      _l10n?.skyRaisePhone(deg) ?? '抬高手机 $deg°';
+  String raisePhone(String deg) => _l10n?.skyRaisePhone(deg) ?? '抬高手机 $deg°';
 
-  String lowerPhone(String deg) =>
-      _l10n?.skyLowerPhone(deg) ?? '降低手机 $deg°';
+  String lowerPhone(String deg) => _l10n?.skyLowerPhone(deg) ?? '降低手机 $deg°';
 
   String targetAzEl(String az, String el) =>
       _l10n?.skyTargetAzEl(az, el) ?? '目标 az $az° / el $el°';
@@ -275,18 +275,17 @@ class SkyStrings {
       _l10n?.skyRefreshFailed(error) ?? '刷新失败：$error';
 
   String groupLabel(TleGroup g) => switch (g) {
-        TleGroup.stations => _l10n?.skyGroupStations ?? '空间站',
-        TleGroup.amateur => _l10n?.skyGroupAmateur ?? '业余卫星',
-        TleGroup.weather => _l10n?.skyGroupWeather ?? '气象卫星',
-        TleGroup.gnss => _l10n?.skyGroupGnss ?? '导航星座',
-      };
+    TleGroup.stations => _l10n?.skyGroupStations ?? '空间站',
+    TleGroup.amateur => _l10n?.skyGroupAmateur ?? '业余卫星',
+    TleGroup.weather => _l10n?.skyGroupWeather ?? '气象卫星',
+    TleGroup.gnss => _l10n?.skyGroupGnss ?? '导航星座',
+  };
 
   String captureNotOpened(String msg, String reason) =>
       _l10n?.skyCaptureNotOpened(msg, reason) ?? '$msg；未打开指天视图：$reason';
 
   String passesEmptyHint() =>
-      _l10n?.skyPassesEmptyHint ??
-      '可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。';
+      _l10n?.skyPassesEmptyHint ?? '可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。';
 
   String offlineTleNotice(String date) =>
       _l10n?.skyOfflineTleNotice(date) ??
@@ -296,8 +295,7 @@ class SkyStrings {
       _l10n?.skyTleFresh(days) ?? '轨道数据 $days 天前更新';
 
   String tleStaleText(int days) =>
-      _l10n?.skyTleStale(days) ??
-      '轨道数据已 $days 天未更新，过境时刻可能有偏差；建议刷新';
+      _l10n?.skyTleStale(days) ?? '轨道数据已 $days 天未更新，过境时刻可能有偏差；建议刷新';
 }
 
 /// 捕获后跳指天视图所需的目标几何；[target] 为 null 时 [reason] 说明缺什么。
@@ -439,11 +437,11 @@ class SkyController extends ChangeNotifier {
 
   /// TLE 新鲜度标注（基于真实 epoch）；无 TLE 为 null（诚实空态）。
   String? get freshnessLabel => tleFreshnessLabel(
-        _tles,
-        DateTime.now().toUtc(),
-        freshText: strings.tleFreshText,
-        staleText: strings.tleStaleText,
-      );
+    _tles,
+    DateTime.now().toUtc(),
+    freshText: strings.tleFreshText,
+    staleText: strings.tleStaleText,
+  );
 
   /// 是否存在过期 TLE（用于状态着色）。
   bool get tleStale {
@@ -730,8 +728,8 @@ class SkyController extends ChangeNotifier {
       _clearGeometry();
       return;
     }
-      // 该分组没有可用 TLE：清空星点/过境/选中，绝不把上一组的列表
-      // 继续挂在新的分组名下（实机切到 noaa 时曾继续显示 stations 的 ISS）。
+    // 该分组没有可用 TLE：清空星点/过境/选中，绝不把上一组的列表
+    // 继续挂在新的分组名下（实机切到 noaa 时曾继续显示 stations 的 ISS）。
     final now = _clock().toUtc();
     // 预览（尤其「锁定时刻」）期间若因定位/TLE 刷新重算几何，保持预览时刻，
     // 不能把几何时间拉回实时（否则星图瞬间变回当前，滑块还停在预览位）。
@@ -858,6 +856,7 @@ class SkyPage extends StatefulWidget {
     this.poseReporter,
     this.settings,
     this.onOpenSetupGuide,
+    this.onOpenStationSettings,
     this.onPassesChanged,
   }) : _tleClient = tleClient,
        _locationService = locationService,
@@ -893,6 +892,9 @@ class SkyPage extends StatefulWidget {
   /// 打开 AI 架设指导并带入可编辑草稿；null 时不显示入口。
   final VoidCallback? onOpenSetupGuide;
 
+  /// 取不到定位时跳设置页「本站位置」手填经纬度；null 时不显示入口。
+  final VoidCallback? onOpenStationSettings;
+
   @override
   State<SkyPage> createState() => _SkyPageState();
 }
@@ -921,7 +923,8 @@ class _SkyPageState extends State<SkyPage> {
     _c =
         widget._controller ??
         SkyController(
-          tleClient: widget._tleClient ??
+          tleClient:
+              widget._tleClient ??
               TleClient(offlineLoader: _loadBundledTleSnapshot),
           locationService:
               widget._locationService ?? GeolocatorLocationService(),
@@ -980,13 +983,19 @@ class _SkyPageState extends State<SkyPage> {
           if (widget.settings != null)
             IconButton(
               key: const Key('sky-open-calibration'),
-              icon: const Icon(Icons.center_focus_strong, color: AppTokens.accent),
+              icon: const Icon(
+                Icons.center_focus_strong,
+                color: AppTokens.accent,
+              ),
               tooltip: t.calibrationTooltip,
               onPressed: _openCalibration,
             ),
           if (widget.onOpenSetupGuide != null)
             IconButton(
-              icon: const Icon(Icons.camera_alt_outlined, color: AppTokens.accent),
+              icon: const Icon(
+                Icons.camera_alt_outlined,
+                color: AppTokens.accent,
+              ),
               tooltip: t.setupGuideTooltip,
               onPressed: widget.onOpenSetupGuide,
             ),
@@ -1025,12 +1034,14 @@ class _SkyPageState extends State<SkyPage> {
   void _openCalibration() {
     final SettingsService? settings = widget.settings;
     if (settings == null) return;
-    Navigator.of(context).push<void>(MaterialPageRoute<void>(
-      builder: (_) => SkyCalibrationPage(
-        settings: settings,
-        stationController: _c.stationController,
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SkyCalibrationPage(
+          settings: settings,
+          stationController: _c.stationController,
+        ),
       ),
-    ));
+    );
   }
 
   void _openPointing() {
@@ -1071,6 +1082,7 @@ class _SkyPageState extends State<SkyPage> {
           status: _c.locStatus,
           onEnable: _c.openLocationSettings,
           onRetry: _c.refresh,
+          onManual: widget.onOpenStationSettings,
         );
       }
     }
@@ -1246,13 +1258,15 @@ class _SkyPageState extends State<SkyPage> {
               child: _NextPassCard(
                 pass: _c.passes.first,
                 strings: t,
-                offline: _c.usingOfflineTle, onTap: () => _c.select(_c.passes.first.name),
+                offline: _c.usingOfflineTle,
+                onTap: () => _c.select(_c.passes.first.name),
               ),
             ),
           passSlot(
             _PassList(
               passes: _c.passes,
-              controller: _c, offline: _c.usingOfflineTle,
+              controller: _c,
+              offline: _c.usingOfflineTle,
               clock: widget._clock,
               settings: widget.settings,
               poseReporter: widget.poseReporter,
@@ -1268,7 +1282,15 @@ class _SkyPageState extends State<SkyPage> {
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(flex: 3, child: Padding(padding: const EdgeInsets.symmetric(horizontal: AppTokens.spacingS), child: hero)),
+              Expanded(
+                flex: 3,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.spacingS,
+                  ),
+                  child: hero,
+                ),
+              ),
               Expanded(flex: 2, child: buildSide(scrollable: false)),
             ],
           )
@@ -1476,7 +1498,10 @@ class _DopplerAutoControl extends StatelessWidget {
             ),
           ),
           // 已开启时即使条件暂不满足也允许关闭，避免 1 Hz 闭环卡在打开态无法停。
-          Switch(value: value, onChanged: (enabled || value) ? onChanged : null),
+          Switch(
+            value: value,
+            onChanged: (enabled || value) ? onChanged : null,
+          ),
         ],
       ),
     );
@@ -1654,9 +1679,7 @@ class _TimeScrubberState extends State<_TimeScrubber> {
 
     final value = _scrubbing
         ? _dragMin
-        : (widget.locked
-              ? widget.previewOffset.inMinutes.toDouble()
-              : 0.0);
+        : (widget.locked ? widget.previewOffset.inMinutes.toDouble() : 0.0);
     final gt = widget.geometryTime?.toLocal();
     final timeText = gt == null
         ? '--:--:--'
@@ -1747,7 +1770,9 @@ class _TimeScrubberState extends State<_TimeScrubber> {
             iconSize: 18,
             icon: Icon(
               widget.locked ? Icons.lock : Icons.lock_open_outlined,
-              color: widget.locked ? AppTokens.warning : AppTokens.textSecondary,
+              color: widget.locked
+                  ? AppTokens.warning
+                  : AppTokens.textSecondary,
             ),
             onPressed: widget.onToggleLock,
           ),
@@ -1884,10 +1909,12 @@ class _LocationEmpty extends StatelessWidget {
     required this.status,
     required this.onEnable,
     required this.onRetry,
+    this.onManual,
   });
   final LocationStatus status;
   final VoidCallback onEnable;
   final VoidCallback onRetry;
+  final VoidCallback? onManual;
 
   @override
   Widget build(BuildContext context) {
@@ -1907,8 +1934,8 @@ class _LocationEmpty extends StatelessWidget {
     final String actionLabel = retryable
         ? t.retryLocate
         : (status == LocationStatus.deniedForever
-            ? t.openSettings
-            : t.enableLocation);
+              ? t.openSettings
+              : t.enableLocation);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppTokens.spacingL),
@@ -1925,6 +1952,15 @@ class _LocationEmpty extends StatelessWidget {
               icon: Icon(retryable ? Icons.refresh : Icons.settings),
               label: Text(actionLabel),
             ),
+            if (onManual != null) ...<Widget>[
+              const SizedBox(height: AppTokens.spacingS),
+              TextButton.icon(
+                key: const Key('sky-manual-station'),
+                onPressed: onManual,
+                icon: const Icon(Icons.edit_location_alt_outlined),
+                label: Text(l10n?.skyManualStation ?? '手动填写坐标'),
+              ),
+            ],
           ],
         ),
       ),
@@ -2004,10 +2040,7 @@ class _GuidanceCard extends StatelessWidget {
           Text(elText, style: AppTokens.body),
           Text(
             withSource(
-              t.targetAzEl(
-                v.az.toStringAsFixed(0),
-                v.el.toStringAsFixed(0),
-              ),
+              t.targetAzEl(v.az.toStringAsFixed(0), v.el.toStringAsFixed(0)),
               readoutPrediction(l10n),
             ),
             style: AppTokens.mono,
@@ -2050,9 +2083,7 @@ class _NextPassCard extends StatelessWidget {
           padding: const EdgeInsets.all(AppTokens.spacingM),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-            border: Border.all(
-              color: AppTokens.accent.withValues(alpha: 0.45),
-            ),
+            border: Border.all(color: AppTokens.accent.withValues(alpha: 0.45)),
           ),
           child: Row(
             children: <Widget>[
@@ -2073,7 +2104,9 @@ class _NextPassCard extends StatelessWidget {
                           strings.nextPassTitle,
                           style: AppTokens.auxiliary.copyWith(
                             fontSize: AppTokens.annotationFontSize,
-                            color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+                            color: AppTokens.textAt(
+                              AppTokens.textAlphaTertiary,
+                            ),
                           ),
                         ),
                         if (dl != null)
@@ -2120,7 +2153,9 @@ class _NextPassCard extends StatelessWidget {
                             ),
                             const SizedBox(width: AppTokens.spacingS),
                             Text(
-                              AppLocalizations.of(context)?.skyPassOfflineBadge ??
+                              AppLocalizations.of(
+                                    context,
+                                  )?.skyPassOfflineBadge ??
                                   '离线星历·可能偏差',
                               style: AppTokens.auxiliary.copyWith(
                                 fontSize: AppTokens.annotationFontSize,
@@ -2263,11 +2298,8 @@ class _PassList extends StatelessWidget {
       CaptureUnavailable() => outcome.reason,
     };
     if (outcome is! CaptureApplied) {
-      messenger
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(content: Text(msg, style: AppTokens.auxiliary)),
-        );
+      messenger.clearSnackBars();
+      AppToast.showOn(messenger, msg, error: true);
       return;
     }
     // 捕获成功：按「当前时刻」真实几何打开指天视图。算不出就不跳，并如实
@@ -2277,21 +2309,12 @@ class _PassList extends StatelessWidget {
     final Station? st = controller.station;
     if (target == null || st == null) {
       final String reason = pointing.reason ?? t.reasonNoStation;
-      messenger
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              t.captureNotOpened(msg, reason),
-              style: AppTokens.auxiliary,
-            ),
-          ),
-        );
+      messenger.clearSnackBars();
+      AppToast.showOn(messenger, t.captureNotOpened(msg, reason), error: true);
       return;
     }
-    messenger
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(msg, style: AppTokens.auxiliary)));
+    messenger.clearSnackBars();
+    AppToast.showOn(messenger, msg);
     await navigator.push(
       MaterialPageRoute<void>(
         builder: (_) => PointingPage(

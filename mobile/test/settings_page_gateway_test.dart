@@ -2242,12 +2242,11 @@ class _FakeNfc extends NfcGatewayService {
   _FakeNfc({
     this.available = true,
     this.readResult = const NfcConnectResult(status: 'timeout'),
-    this.writeStatus = 'written',
   });
 
   final bool available;
   final NfcConnectResult readResult;
-  final String writeStatus;
+  final String writeStatus = 'written';
   final List<String> writtenUris = <String>[];
 
   @override

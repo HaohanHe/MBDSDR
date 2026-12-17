@@ -41,10 +41,10 @@
   "statusReconnecting": "Connection lost, reconnecting automatically",
   "statusDisconnected": "rtl_tcp not connected",
   "statusConnectFailed": "Connection failed",
-  "guideTitle": "First time? Three steps to get going",
-  "guideStep1": "In Settings, enter the rtl_tcp host and port (phone and computer on the same Wi-Fi)",
-  "guideStep2": "Back on Spectrum, tap Connect; a moving waterfall means you're connected",
-  "guideStep3": "Tap the waterfall to pick a frequency, then choose the right demod mode to listen",
+  "guideTitle": "First time? Connect in three steps",
+  "guideStep1": "Open MBDSDR on the desktop with rtl_tcp / GNSS plugged in; put phone and PC on the same Wi-Fi",
+  "guideStep2": "Tap “Go to settings” → “Find desktop (LAN)” to auto-fill, or type the rtl_tcp host and port",
+  "guideStep3": "Back on Spectrum, tap “Connect”; once the waterfall moves, pick a frequency and demod mode to listen",
   "guideDismiss": "Got it",
   "guideOpenSettings": "Open settings",
   "emptyNotConnectedTitle": "rtl_tcp not connected",
@@ -1201,5 +1201,7 @@
   "skyDsoTypeDouble": "Double star",
   "skyDsoTypeClusterNebula": "Cluster + nebula",
   "skyPreviewLock": "Pin time",
-  "skyPreviewUnlock": "Back to live"
+  "skyPreviewUnlock": "Back to live",
+  "skyManualStation": "Enter coordinates manually",
+  "chatStartTyping": "Start typing"
 }
