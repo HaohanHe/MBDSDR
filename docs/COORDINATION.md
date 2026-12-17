@@ -4095,6 +4095,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增主动 Agent 设置 4 键（en）） | 2026-12-17 18:34 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增主动 Agent 设置 4 键（ja）） | 2026-12-17 18:34 | 本笔 |
 | `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增关闭本地值守开关测试） | 2026-12-17 18:34 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L101 设置页主动 Agent 分区与本地值守开关真机验证） | 2026-12-17 18:37 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
