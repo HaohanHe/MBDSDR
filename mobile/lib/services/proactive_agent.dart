@@ -119,7 +119,7 @@ class ProactiveAgentController extends ChangeNotifier {
       );
     }
     final Pass? pass = _nextPass;
-    if (stationReady && pass != null) {
+    if (settings.proactivePassReminders && stationReady && pass != null) {
       final DateTime now = _clock().toUtc();
       final Duration untilRise = pass.riseTime.toUtc().difference(now);
       final bool soon =

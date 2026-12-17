@@ -1693,6 +1693,28 @@ class _SettingsPageState extends State<SettingsPage> {
               l10n.settingsAgentLocalWatchHelp,
               style: AppTokens.auxiliary,
             ),
+            const SizedBox(height: AppTokens.spacingL),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    l10n.settingsAgentPassReminders,
+                    style: AppTokens.body,
+                  ),
+                ),
+                Switch(
+                  value: widget.settings.proactivePassReminders,
+                  onChanged: (bool on) => setState(
+                    () => widget.settings.proactivePassReminders = on,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(
+              l10n.settingsAgentPassRemindersHelp,
+              style: AppTokens.auxiliary,
+            ),
           ],
         ),
 

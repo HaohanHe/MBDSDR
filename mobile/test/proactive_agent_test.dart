@@ -451,4 +451,34 @@ void main() {
     expect(radio.lastFrequencyHz, 145800000);
     expect(radio.lastMode, DemodMode.nfm);
   });
+
+  test('关闭过境提醒开关后过境不提示；重新打开恢复', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    settings.proactivePassReminders = false;
+    final DateTime now = DateTime.utc(2026, 12, 17, 10, 0);
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => now,
+    );
+    addTearDown(agent.dispose);
+    agent.updateNextPass(Pass(
+      name: 'ISS',
+      catalogNumber: 25544,
+      riseTime: now.add(const Duration(minutes: 5)),
+      riseAz: 0,
+      setTime: now.add(const Duration(minutes: 12)),
+      setAz: 0,
+      maxEl: 42,
+      maxTime: now.add(const Duration(minutes: 8)),
+    ));
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSky), isFalse);
+    settings.proactivePassReminders = true;
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSky), isTrue);
+  });
 }

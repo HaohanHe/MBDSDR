@@ -4116,6 +4116,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（过境建议卡显示捕获按钮并弹结果 SnackBar） | 2026-12-17 19:00 | 本笔 |
 | `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增 ISS 145.800 MHz 捕获调谐测试） | 2026-12-17 19:00 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L106 过境建议捕获到真实下行） | 2026-12-17 19:02 | 本笔 |
+| `mobile/lib/services/settings_service.dart` | 冲刺线/6fc90c2d（新增 proactivePassReminders（默认开，持久化）） | 2026-12-17 19:04 | 本笔 |
+| `mobile/lib/services/proactive_agent.dart` | 冲刺线/6fc90c2d（过境建议受 proactivePassReminders 控制） | 2026-12-17 19:04 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（主动 Agent 分区新增过境提醒开关） | 2026-12-17 19:04 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增过境提醒 2 键（zh/en/ja）） | 2026-12-17 19:04 | 本笔 |
+| `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增过境提醒开关测试） | 2026-12-17 19:04 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

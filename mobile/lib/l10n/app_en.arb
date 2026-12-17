@@ -902,5 +902,7 @@
   "chatDeleteAction": "Delete",
   "agentSuggestionPassTitle": "Pass starting soon",
   "agentPassDetail": "{name} rises at {time}, max elevation {el}°. Open the sky page?",
-  "agentOpenSky": "Open sky"
+  "agentOpenSky": "Open sky",
+  "settingsAgentPassReminders": "Pass reminders",
+  "settingsAgentPassRemindersHelp": "Reminds you 15 minutes before or during a pass; dismissed passes stay quiet."
 }
