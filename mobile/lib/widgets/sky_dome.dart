@@ -2225,6 +2225,7 @@ class _SkyDomePainter extends CustomPainter {
     _paintHorizon(canvas, size, proj);
 
     // 5) 亮深空天体：按类型着色 + 角径随放大增长（白天淡出）。
+    final List<Rect> dsoOccupied = <Rect>[];
     for (final _DomePoint d in dsos) {
       if (starVis <= 0.02) break;
       final Offset? o = proj(d.az, d.alt);
@@ -2324,9 +2325,19 @@ class _SkyDomePainter extends CustomPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        final double lx = (o.dx + r + 3).clamp(2.0, size.width - tp.width - 2);
-        final double ly = (o.dy - tp.height / 2).clamp(2.0, size.height - tp.height - 2);
-        tp.paint(canvas, Offset(lx, ly));
+        final ({Rect rect, Offset anchor})? placed = _placeLabelAvoiding(
+          point: o,
+          labelWidth: tp.width,
+          labelHeight: tp.height,
+          canvasSize: size,
+          occupied: dsoOccupied,
+          pad: 2,
+          anchorRadius: r + 2,
+        );
+        if (placed != null) {
+          tp.paint(canvas, placed.rect.topLeft);
+          dsoOccupied.add(placed.rect);
+        }
       }
     }
 
