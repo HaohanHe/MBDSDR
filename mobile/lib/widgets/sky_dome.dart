@@ -309,6 +309,9 @@ double skyDomeDsoRadiusPx({
 /// DSO 名称标签只在放大到 FOV ≤72° 时显示（默认 96° 全景不堆名字）。
 bool skyDomeShowDsoLabels(double fovDeg) => fovDeg <= 72.0;
 
+/// 星官名称只在进一步放大（FOV ≤60°）时显示，默认全景不堆名字。
+bool skyDomeShowAsterismLabels(double fovDeg) => fovDeg <= 60.0;
+
 class _DomeSegment {
   const _DomeSegment(this.azA, this.altA, this.azB, this.altB);
   final double azA;
@@ -377,6 +380,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   // 天文缓存（每秒/站址/星表变化时重算；动画 tick 只重投影）。
   List<_DomeStar> _stars = const <_DomeStar>[];
   List<_DomeSegment> _segments = const <_DomeSegment>[];
+  List<({double az, double alt, String text, int stars})> _asterismLabels =
+      const <({double az, double alt, String text, int stars})>[];
   List<_DomePoint> _mw = const <_DomePoint>[];
   List<_DomePoint> _dsos = const <_DomePoint>[];
   List<
@@ -647,6 +652,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     if (assets == null || st == null || now == null) {
       _stars = const <_DomeStar>[];
       _segments = const <_DomeSegment>[];
+      _asterismLabels =
+          const <({double az, double alt, String text, int stars})>[];
       _mw = const <_DomePoint>[];
       _dsos = const <_DomePoint>[];
       _starLabels =
@@ -738,6 +745,43 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         }
       }
     }
+
+    // 2.4) 星官名称：取星官成员星（地平以上）的水平坐标单位向量平均方向，
+    //      跨 0/360° 不失真；至少 2 颗可见成员才标注，按成员数排序最多 16 个。
+    final List<({double az, double alt, String text, int stars})> astLabels =
+        <({double az, double alt, String text, int stars})>[];
+    for (final Asterism a in assets.catalog.asterisms) {
+      if (a.name.isEmpty) continue;
+      final Set<int> hips = <int>{};
+      for (final List<int> poly in a.polylines) {
+        hips.addAll(poly);
+      }
+      double x = 0, y = 0, z = 0;
+      int n = 0;
+      for (final int hip in hips) {
+        final ({double az, double alt})? aa = byHip[hip];
+        if (aa == null || aa.alt <= 0) continue;
+        final double azr = aa.az * math.pi / 180.0;
+        final double altr = aa.alt * math.pi / 180.0;
+        x += math.cos(altr) * math.cos(azr);
+        y += math.cos(altr) * math.sin(azr);
+        z += math.sin(altr);
+        n++;
+      }
+      if (n < 2) continue;
+      final double len = math.sqrt(x * x + y * y + z * z);
+      if (len <= 1e-6) continue;
+      final double alt =
+          math.asin((z / len).clamp(-1.0, 1.0)) * 180.0 / math.pi;
+      final double az =
+          ((math.atan2(y, x) * 180.0 / math.pi) % 360.0 + 360.0) % 360.0;
+      astLabels.add((az: az, alt: alt, text: a.name, stars: n));
+    }
+    astLabels.sort((a, b) => b.stars.compareTo(a.stars));
+    final List<({double az, double alt, String text, int stars})>
+    asterismLabels = astLabels.length > 16
+        ? astLabels.sublist(0, 16)
+        : astLabels;
 
     // 2.5) 亮星名（星名层）：只取亮于 1.8 等且有名字的星，最多 16 颗，按亮度排序。
     final List<
@@ -939,6 +983,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
 
     _stars = stars;
     _segments = segs;
+    _asterismLabels = asterismLabels;
     _mw = mw;
     _dsos = dsos;
     _dsoInfos = dsoInfos;
@@ -1306,6 +1351,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     sunLabel: l10n?.skyDomeSun ?? '太阳',
                     moonLabel: l10n?.skyDomeMoon ?? '月亮',
                     starLabels: starLabelTexts,
+                    asterismLabels: _asterismLabels,
                     planets: _planets,
                     preferEn: preferEn,
                     sunAltDeg: _sunPos?.alt ?? -90.0,
@@ -1817,6 +1863,8 @@ class _SkyDomePainter extends CustomPainter {
     this.sunLabel = '太阳',
     this.moonLabel = '月亮',
     this.starLabels = const <({double az, double alt, String text})>[],
+    this.asterismLabels =
+        const <({double az, double alt, String text, int stars})>[],
     this.planets =
         const <
           ({
@@ -1854,6 +1902,7 @@ class _SkyDomePainter extends CustomPainter {
   final String sunLabel;
   final String moonLabel;
   final List<({double az, double alt, String text})> starLabels;
+  final List<({double az, double alt, String text, int stars})> asterismLabels;
   final List<
     ({
       String id,
@@ -2243,10 +2292,51 @@ class _SkyDomePainter extends CustomPainter {
     // 4) 地平线 / 地面 / 四正方位。
     _paintHorizon(canvas, size, proj);
 
-    // 5) 亮深空天体：按类型着色 + 角径随放大增长（白天淡出）。
-    // 标签避让矩形跨层共享：DSO 名 → 亮星名 → 行星名 → 卫星标签依次避让，
-    // 不再各用各的列表导致两层标签叠在一起。
+    // 4.5) 星官名称（放大到 FOV ≤60°）：画在成员星平均方向；与 DSO 名 /
+    //      亮星名 / 行星名 / 卫星标签共用同一避让表，放不下跳过。
+    // 标签避让矩形跨层共享：星官名 → DSO 名 → 亮星名 → 行星名 → 卫星标签。
     final List<Rect> labelOccupied = <Rect>[];
+    if (skyDomeShowAsterismLabels(fov) &&
+        starVis > 0.02 &&
+        asterismLabels.isNotEmpty) {
+      for (final ({double az, double alt, String text, int stars}) l
+          in asterismLabels) {
+        final Offset? o = proj(l.az, l.alt);
+        if (o == null) continue;
+        if (o.dx < 12 ||
+            o.dx > size.width - 12 ||
+            o.dy < 12 ||
+            o.dy > size.height - 12) {
+          continue;
+        }
+        final TextPainter tp = TextPainter(
+          text: TextSpan(
+            text: l.text,
+            style: TextStyle(
+              color: const Color(0xFF9FB7D9).withValues(alpha: 0.62 * starVis),
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+              letterSpacing: 1.2,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final ({Rect rect, Offset anchor})? placed = _placeLabelAvoiding(
+          point: o,
+          labelWidth: tp.width + 6,
+          labelHeight: tp.height + 3,
+          canvasSize: size,
+          occupied: labelOccupied,
+          pad: 2,
+          anchorRadius: 0,
+        );
+        if (placed == null) continue;
+        tp.paint(canvas, placed.rect.topLeft + const Offset(3, 1));
+        labelOccupied.add(placed.rect);
+      }
+    }
+
+    // 5) 亮深空天体：按类型着色 + 角径随放大增长（白天淡出）。
     for (final _DomePoint d in dsos) {
       if (starVis <= 0.02) break;
       final Offset? o = proj(d.az, d.alt);
@@ -2689,6 +2779,7 @@ class _SkyDomePainter extends CustomPainter {
   bool shouldRepaint(covariant _SkyDomePainter old) {
     return old.stars != stars ||
         old.segments != segments ||
+        old.asterismLabels != asterismLabels ||
         old.milkyway != milkyway ||
         old.dsos != dsos ||
         old.visible != visible ||

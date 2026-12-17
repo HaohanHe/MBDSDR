@@ -221,6 +221,7 @@ void main() {
   _registerAmbientLightTest();
   _registerSunMoonTest();
   _registerStarLabelTest();
+  _registerAsterismLabelTest();
   _registerInfoCardTest();
   _registerPlanetTest();
   _registerSearchTest();
@@ -228,7 +229,6 @@ void main() {
   _registerDaySkyTest();
   _registerDsoRadiusTest();
 }
-
 
 class _FakeOrientation implements OrientationService {
   final StreamController<DeviceOrientation> controller =
@@ -312,10 +312,10 @@ void _registerSensorFollowTest() {
   });
 }
 
-
 class _FakeLight extends LightSensorService {
   _FakeLight();
-  final StreamController<double> controller = StreamController<double>.broadcast();
+  final StreamController<double> controller =
+      StreamController<double>.broadcast();
 
   @override
   Stream<double> lux() => controller.stream;
@@ -387,7 +387,6 @@ void _registerAmbientLightTest() {
   });
 }
 
-
 void _registerSunMoonTest() {
   testWidgets('太阳/月亮：正午与午夜渲染不抛异常', (tester) async {
     final SkyAssets assets = SkyAssets(
@@ -428,7 +427,6 @@ void _registerSunMoonTest() {
     await tester.pump(const Duration(milliseconds: 600));
   });
 }
-
 
 void _registerStarLabelTest() {
   testWidgets('亮星名标签：有星名层时传给画笔并按语言取中文/西名', (tester) async {
@@ -493,6 +491,86 @@ void _registerStarLabelTest() {
   });
 }
 
+void _registerAsterismLabelTest() {
+  test('星官名称标签阈值：默认全景不显示，放大到 ≤60° 才显示', () {
+    expect(skyDomeShowAsterismLabels(96), isFalse);
+    expect(skyDomeShowAsterismLabels(61), isFalse);
+    expect(skyDomeShowAsterismLabels(60), isTrue);
+    expect(skyDomeShowAsterismLabels(26), isTrue);
+  });
+
+  testWidgets('星官名称：成员星平均方向生成标签并传给画笔', (tester) async {
+    final SkyAssets assets = SkyAssets(
+      stars: <SkyStar>[
+        SkyStar(raDeg: 0, decDeg: 28, vmag: 0.5, bv: 0.0, hip: 100),
+        SkyStar(raDeg: 0, decDeg: 29, vmag: 0.6, bv: 0.0, hip: 101),
+      ],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[
+          Asterism(
+            name: '测试星官',
+            regionName: '测试垣',
+            polylines: <List<int>>[
+              <int>[100, 101],
+            ],
+          ),
+          Asterism(
+            name: '单星不标',
+            regionName: '测试垣',
+            polylines: <List<int>>[
+              <int>[100],
+            ],
+          ),
+        ],
+        regionNames: <String, String>{'测试垣': '测试垣'},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2024, 3, 20, 12),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    List<({double az, double alt, String text, int stars})>? found;
+    for (final CustomPaint cp in tester.widgetList<CustomPaint>(
+      find.byType(CustomPaint),
+    )) {
+      final dynamic p = cp.painter;
+      try {
+        final dynamic labels = p.asterismLabels;
+        if (labels is List && labels.isNotEmpty) {
+          found = labels
+              .cast<({double az, double alt, String text, int stars})>();
+          break;
+        }
+      } catch (_) {}
+    }
+    expect(found, isNotNull, reason: '星官名称应传给画笔');
+    expect(found!.length, 1, reason: '单成员星官不标注、不重复');
+    expect(found.first.text, '测试星官');
+    expect(found.first.stars, 2);
+    expect(found.first.alt, greaterThan(0));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+}
 
 void _registerInfoCardTest() {
   testWidgets('点选亮星弹信息卡：名称/星等/星官/高度方位，可关闭', (tester) async {
@@ -586,7 +664,6 @@ void _registerInfoCardTest() {
   });
 }
 
-
 void _registerPlanetTest() {
   testWidgets('行星：渲染不抛异常且地平上行星传给画笔', (tester) async {
     final SkyAssets assets = SkyAssets(
@@ -635,7 +712,6 @@ void _registerPlanetTest() {
     await tester.pump(const Duration(milliseconds: 600));
   });
 }
-
 
 void _registerSearchTest() {
   testWidgets('搜索亮星：输入名称出结果、点结果聚焦并弹信息卡；无匹配如实提示', (tester) async {
@@ -716,7 +792,6 @@ void _registerSearchTest() {
   });
 }
 
-
 void _registerDaySkyTest() {
   test('天空配色与星点可见度：夜/晨昏/昼三段且随太阳高度单调淡出', () {
     final List<Color> night = skyDomeBackgroundColors(-30);
@@ -727,8 +802,14 @@ void _registerDaySkyTest() {
     expect(twi.first, isNot(night.first));
     expect(twi.first, isNot(day.first));
     // 天顶应比地平更暗（亮度递增）。
-    expect(night.first.computeLuminance(), lessThan(night.last.computeLuminance()));
-    expect(day.first.computeLuminance(), greaterThan(night.first.computeLuminance()));
+    expect(
+      night.first.computeLuminance(),
+      lessThan(night.last.computeLuminance()),
+    );
+    expect(
+      day.first.computeLuminance(),
+      greaterThan(night.first.computeLuminance()),
+    );
 
     expect(skyDomeStarVisibilityFactor(-20), 1.0);
     expect(skyDomeStarVisibilityFactor(-6), 1.0);
@@ -741,7 +822,6 @@ void _registerDaySkyTest() {
     );
   });
 }
-
 
 void _registerDsoCardTest() {
   testWidgets('点选深空天体环弹信息卡：名称/星等/星座/视大小', (tester) async {
@@ -841,7 +921,6 @@ void _registerDsoCardTest() {
     await tester.pump(const Duration(milliseconds: 600));
   });
 }
-
 
 void _registerDsoRadiusTest() {
   test('DSO 标记半径：小角径保持基础符号，放大视场时大天体变大并封顶 14', () {
