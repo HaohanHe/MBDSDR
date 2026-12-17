@@ -4329,6 +4329,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增天空配色与星点可见度测试（夜/晨昏/昼、单调淡出）） | 2026-12-18 00:26 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L141（昼夜/晨昏天空）+ sky_dome 6 处锚点重定位（82/416/480/829/1471/1883）） | 2026-12-18 00:26 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L141 协调行） | 2026-12-18 00:26 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空时间预览窗口 ±30 分→±12 小时（48 档 30 分），徽标按小时/分格式化） | 2026-12-18 00:32 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 5 个预览跨度格式化键（zh）） | 2026-12-18 00:32 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 5 个预览跨度格式化键（en）） | 2026-12-18 00:32 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 5 个预览跨度格式化键（ja）） | 2026-12-18 00:32 | 本笔 |
+| `mobile/test/sky_time_scrub_test.dart` | 冲刺线/6fc90c2d（预览偏移夹取测试改为 ±720 分） | 2026-12-18 00:32 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

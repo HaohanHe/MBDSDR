@@ -1187,5 +1187,10 @@
   "skyDomeInfoDistanceAu": "距離 {au} AU",
   "skyDomeSearch": "検索",
   "skyDomeSearchHint": "明るい星 / 惑星 / 月を検索…",
-  "skyDomeSearchNoResult": "一致する明るい星・惑星がありません"
+  "skyDomeSearchNoResult": "一致する明るい星・惑星がありません",
+  "skyPreviewPlusSpan": "プレビュー +{span}",
+  "skyPreviewMinusSpan": "プレビュー −{span}",
+  "skyPreviewHourMinute": "{h} 時間 {m} 分",
+  "skyPreviewHourOnly": "{h} 時間",
+  "skyPreviewMinuteOnly": "{m} 分"
 }

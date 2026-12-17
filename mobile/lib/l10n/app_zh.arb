@@ -1744,5 +1744,48 @@
   },
   "skyDomeSearch": "搜索",
   "skyDomeSearchHint": "搜索亮星 / 行星 / 月亮…",
-  "skyDomeSearchNoResult": "没有匹配的亮星/行星"
+  "skyDomeSearchNoResult": "没有匹配的亮星/行星",
+  "skyPreviewPlusSpan": "预览 +{span}",
+  "@skyPreviewPlusSpan": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "skyPreviewMinusSpan": "预览 −{span}",
+  "@skyPreviewMinusSpan": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "skyPreviewHourMinute": "{h} 小时 {m} 分",
+  "@skyPreviewHourMinute": {
+    "placeholders": {
+      "h": {
+        "type": "String"
+      },
+      "m": {
+        "type": "String"
+      }
+    }
+  },
+  "skyPreviewHourOnly": "{h} 小时",
+  "@skyPreviewHourOnly": {
+    "placeholders": {
+      "h": {
+        "type": "String"
+      }
+    }
+  },
+  "skyPreviewMinuteOnly": "{m} 分",
+  "@skyPreviewMinuteOnly": {
+    "placeholders": {
+      "m": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -1187,5 +1187,10 @@
   "skyDomeInfoDistanceAu": "Distance {au} AU",
   "skyDomeSearch": "Search",
   "skyDomeSearchHint": "Search bright stars / planets / Moon…",
-  "skyDomeSearchNoResult": "No matching bright star or planet"
+  "skyDomeSearchNoResult": "No matching bright star or planet",
+  "skyPreviewPlusSpan": "Preview +{span}",
+  "skyPreviewMinusSpan": "Preview −{span}",
+  "skyPreviewHourMinute": "{h}h {m}m",
+  "skyPreviewHourOnly": "{h}h",
+  "skyPreviewMinuteOnly": "{m}m"
 }

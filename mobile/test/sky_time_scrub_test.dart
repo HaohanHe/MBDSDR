@@ -158,12 +158,12 @@ void main() {
       c.endPreview();
     });
 
-    test('预览偏移被夹到 ±30 分钟窗口', () async {
+    test('预览偏移被夹到 ±12 小时（720 分）窗口', () async {
       final c = _makeController(fixedNow);
       await c.refresh();
-      c.seekPreview(const Duration(minutes: 60)); // 超出 +30
+      c.seekPreview(const Duration(minutes: 1000)); // 超出 +720
       await Future<void>.delayed(settle);
-      expect(c.previewOffset, const Duration(minutes: 30));
+      expect(c.previewOffset, const Duration(minutes: 720));
       c.endPreview();
     });
   });

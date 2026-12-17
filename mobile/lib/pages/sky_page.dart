@@ -212,6 +212,30 @@ class SkyStrings {
   String previewMinutes(String minutes) =>
       _l10n?.skyPreviewMinutes(minutes) ?? '预览 $minutes 分';
 
+  String previewPlusSpan(String span) =>
+      _l10n?.skyPreviewPlusSpan(span) ?? '预览 +$span';
+
+  String previewMinusSpan(String span) =>
+      _l10n?.skyPreviewMinusSpan(span) ?? '预览 −$span';
+
+  String previewHourMinute(String h, String m) =>
+      _l10n?.skyPreviewHourMinute(h, m) ?? '$h 小时 $m 分';
+
+  String previewHourOnly(String h) =>
+      _l10n?.skyPreviewHourOnly(h) ?? '$h 小时';
+
+  String previewMinuteOnly(String m) =>
+      _l10n?.skyPreviewMinuteOnly(m) ?? '$m 分';
+
+  /// 把预览偏移分钟数格式化成「N 小时 M 分」。
+  String previewSpan(int absMinutes) {
+    final int h = absMinutes ~/ 60;
+    final int m = absMinutes % 60;
+    if (h == 0) return previewMinuteOnly('$m');
+    if (m == 0) return previewHourOnly('$h');
+    return previewHourMinute('$h', '$m');
+  }
+
   String azCompassUnavailable(String az) =>
       _l10n?.skyAzCompassUnavailable(az) ?? '方位 $az°（罗盘不可用）';
 
@@ -351,7 +375,7 @@ class SkyController extends ChangeNotifier {
 
   // ---- 时间预览滑条（具名常量）----
   /// 允许在「实时」上向前/向后预览的分钟数窗口（±）。
-  static const double previewRangeMinutes = 30;
+  static const double previewRangeMinutes = 720;
 
   /// 拖拽期间几何重算的节流间隔：连续 onChanged 在此间隔内合并，
   /// 只取最新偏移做一次真实 SGP4 重算（trailing 限频）。
@@ -1612,8 +1636,14 @@ class _TimeScrubberState extends State<_TimeScrubber> {
     final offsetMin = _scrubbing ? _dragMin.round() : 0;
     final (String badge, Color badgeColor) = switch (offsetMin) {
       0 => (t.previewRealtime, AppTokens.textSecondary),
-      final m when m > 0 => (t.previewPlusMinutes('$m'), AppTokens.warning),
-      final m => (t.previewMinutes('$m'), AppTokens.warning),
+      final m when m > 0 => (
+        t.previewPlusSpan(t.previewSpan(m)),
+        AppTokens.warning,
+      ),
+      final m => (
+        t.previewMinusSpan(t.previewSpan(m.abs())),
+        AppTokens.warning,
+      ),
     };
 
     return Container(
@@ -1649,7 +1679,8 @@ class _TimeScrubberState extends State<_TimeScrubber> {
               child: Slider(
                 min: -SkyController.previewRangeMinutes,
                 max: SkyController.previewRangeMinutes,
-                divisions: (SkyController.previewRangeMinutes * 2).round(),
+                // 24 小时窗口按 30 分钟一档（48 格）：拖到正午/黄昏以看昼景与晨昏。
+                divisions: 48,
                 value: value.clamp(
                   -SkyController.previewRangeMinutes,
                   SkyController.previewRangeMinutes,
