@@ -40,11 +40,8 @@ class _AvailableLocation implements LocationService {
   @override
   LocationStatus get status => LocationStatus.available;
   @override
-  Station? get station => StationObservation(
-    lat: 31.25,
-    lon: 121.5,
-    observedAt: DateTime.now(),
-  );
+  Station? get station =>
+      StationObservation(lat: 31.25, lon: 121.5, observedAt: DateTime.now());
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
@@ -96,11 +93,8 @@ class _CountingLocation implements LocationService {
   @override
   LocationStatus get status => LocationStatus.available;
   @override
-  Station? get station => StationObservation(
-    lat: 31.25,
-    lon: 121.5,
-    observedAt: DateTime.now(),
-  );
+  Station? get station =>
+      StationObservation(lat: 31.25, lon: 121.5, observedAt: DateTime.now());
   @override
   Stream<Station> get stationStream => const Stream.empty();
   @override
@@ -473,6 +467,37 @@ void main() {
     expect(find.textContaining('缺少该卫星 TLE'), findsOneWidget);
   });
 
+  test('站址晚到（先无站后手填）：自动补拉一次 TLE，卫星/过境就绪', () async {
+    Station? manual;
+    final stations = StationController(
+      usbGnss: null,
+      manualStationProvider: () => manual,
+    );
+    final controller = SkyController(
+      tleClient: _IssTleClient(),
+      locationService: _DeniedLocation(),
+      orientationService: _UnavailableOrientation(),
+      stationController: stations,
+      clock: () => _captureTime,
+    );
+    addTearDown(controller.dispose);
+    addTearDown(stations.dispose);
+    controller.start();
+    await controller.refresh();
+    expect(controller.station, isNull);
+    expect(controller.hasTle, isFalse);
+
+    // 用户在设置里补填本站坐标 → 共享站址通知
+    manual = const Station(lat: 40, lon: 116, alt: 0);
+    stations.refresh();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    expect(controller.station, isNotNull);
+    expect(controller.hasTle, isTrue, reason: '站址到位后应自动补拉 TLE');
+    expect(controller.passes, isNotEmpty);
+    expect(controller.visible, isNotEmpty);
+  });
+
   test('共享站址丢失：可见卫星、过境与几何时间缓存全部清空', () async {
     Station? manual = _station;
     final stations = StationController(
@@ -557,7 +582,9 @@ void main() {
     // 仍保留 SGP4 预测来源后缀。
     expect(find.textContaining('预测·SGP4'), findsWidgets);
   });
-  testWidgets('下一场过境主卡显示目录内卫星的真实下行频率与模式（ISS 145.800 MHz · NFM）', (tester) async {
+  testWidgets('下一场过境主卡显示目录内卫星的真实下行频率与模式（ISS 145.800 MHz · NFM）', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);

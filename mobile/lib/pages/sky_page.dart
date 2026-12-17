@@ -582,6 +582,12 @@ class SkyController extends ChangeNotifier {
     _syncLocationStatus();
     _recomputeGeometry();
     notifyListeners();
+    // 站址晚到（先无定位、后手填/GNSS/网关）：首次 refresh 因无站址已直接返回，
+    // 这里补拉一次 TLE（拉取中由 _refreshing 防重入）；后续站点变化只重算几何，
+    // 不重复拉星历。
+    if (station != null && _tles.isEmpty && !_refreshing) {
+      unawaited(refresh());
+    }
   }
 
   void _syncLocationStatus() {
