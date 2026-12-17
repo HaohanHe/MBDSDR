@@ -4237,6 +4237,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（动效：主动建议卡入场 260ms 上滑+淡入） | 2026-12-17 22:51 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（新增切页淡入中间态/结束态断言） | 2026-12-17 22:51 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L130：动效首批；重定位 home_shell 锚点） | 2026-12-17 22:51 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（SkyDome 新增「跟随朝向」（罗盘航向+俯仰，α=0.22 低通，平滑滞后 3s 超时提示，拖动即回手动）） | 2026-12-17 23:00 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增跟随朝向测试（假朝向源/低通/拖动退出）） | 2026-12-17 23:00 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyDomeFollow / skyDomeFollowWaiting / skyDomeFollowFailed（zh/en/ja）） | 2026-12-17 23:00 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 3 个跟随朝向键） | 2026-12-17 23:00 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 3 个跟随朝向键） | 2026-12-17 23:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

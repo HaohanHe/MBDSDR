@@ -31,6 +31,7 @@ import '../astro/sky_transform.dart';
 import '../astro/tle.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/satellite.dart';
+import '../services/orientation_service.dart';
 
 /// 立体投影默认视场（度）。
 const double kSkyDomeFovDefault = 96.0;
@@ -197,6 +198,7 @@ class SkyDome extends StatefulWidget {
     this.now,
     this.navVisible = const <SatVisibility>[],
     this.assets,
+    this.orientationService,
   });
 
   final List<SatVisibility> visible;
@@ -208,6 +210,10 @@ class SkyDome extends StatefulWidget {
 
   /// 可注入星表（测试用）；null 时从打包资产加载（BundleSkyAssetSource）。
   final SkyAssets? assets;
+
+  /// 可注入朝向源（测试用）；null 时在首次开启「跟随朝向」时自建
+  /// ImuOrientationService（罗盘 + 加速度/陀螺仪，不带注入不启动传感器）。
+  final OrientationService? orientationService;
 
   @override
   State<SkyDome> createState() => _SkyDomeState();
@@ -243,6 +249,16 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   int _astroKeySiteLon = 1 << 30;
   int _astroKeyMs = -1;
   bool _astroDirty = true;
+
+  // 传感器朝向跟随（罗盘航向 + 俯仰；α=0.22 低通，跨 0/360 走最短弧）。
+  bool _followSensors = false;
+  bool _hasSensorFix = false;
+  bool _sensorFailed = false;
+  StreamSubscription<DeviceOrientation>? _oriSub;
+  ImuOrientationService? _ownOrientation;
+  Timer? _followTimeout;
+  double? _smoothAz;
+  double? _smoothAlt;
 
   @override
   void initState() {
@@ -299,8 +315,78 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     }
   }
 
+  void _stopFollow() {
+    _oriSub?.cancel();
+    _oriSub = null;
+    _followTimeout?.cancel();
+    _followTimeout = null;
+    _followSensors = false;
+    _hasSensorFix = false;
+    _sensorFailed = false;
+  }
+
+  /// 开/关「跟随朝向」：开启后视图中心跟着手机航向/俯仰走；拖动星图或再点一次即停。
+  void _toggleFollow() {
+    if (_followSensors) {
+      setState(_stopFollow);
+      return;
+    }
+    final OrientationService svc = widget.orientationService ??
+        (_ownOrientation ??= ImuOrientationService());
+    _flingCtl.stop();
+    _moveCtl.stop();
+    _smoothAz = null;
+    _smoothAlt = null;
+    _oriSub?.cancel();
+    _followTimeout?.cancel();
+    setState(() {
+      _followSensors = true;
+      _hasSensorFix = false;
+      _sensorFailed = false;
+    });
+    _oriSub = svc.stream.listen(
+      (DeviceOrientation o) {
+        final double? h = o.heading;
+        if (h == null || !mounted) return;
+        // 手机平放桌面时俯仰约为负（指向地面）：跟随模式下限钳到 0°（地平线居中），
+        // 避免一开跟随就整屏看地面；抬头到 82° 封顶（不翻转）。
+        final double targetAlt = (o.pitch ?? 20.0).clamp(0.0, 82.0);
+        setState(() {
+          if (_smoothAz == null || _smoothAlt == null) {
+            _smoothAz = _normAz(h);
+            _smoothAlt = targetAlt;
+          } else {
+            double d = (h - _smoothAz!) % 360.0;
+            if (d > 180.0) d -= 360.0;
+            if (d < -180.0) d += 360.0;
+            _smoothAz = _normAz(_smoothAz! + d * 0.22);
+            _smoothAlt = _smoothAlt! + (targetAlt - _smoothAlt!) * 0.22;
+          }
+          _centerAz = _smoothAz!;
+          _centerAlt = _smoothAlt!;
+          _hasSensorFix = true;
+          _sensorFailed = false;
+        });
+      },
+      onError: (Object _) {
+        if (!mounted) return;
+        setState(() => _sensorFailed = true);
+      },
+    );
+    _followTimeout = Timer(const Duration(seconds: 3), () {
+      if (!mounted || !_followSensors || _hasSensorFix) return;
+      setState(() {
+        _stopFollow();
+        _sensorFailed = true;
+      });
+    });
+  }
+
   @override
   void dispose() {
+    _oriSub?.cancel();
+    _followTimeout?.cancel();
+    _ownOrientation?.dispose();
     _twinkleTicker.dispose();
     _phase.dispose();
     _flingCtl.dispose();
@@ -487,6 +573,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                 behavior: HitTestBehavior.opaque,
                 onTapUp: _onTapUp,
                 onScaleStart: (ScaleStartDetails d) {
+                  if (_followSensors) setState(_stopFollow);
                   _flingCtl.stop();
                   _moveCtl.stop();
                   _gAz = _centerAz;
@@ -565,10 +652,19 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                       ),
                       const SizedBox(width: AppTokens.spacingS),
                       Text(
-                        l10n?.skyDomeHint ?? '拖动环视 · 双指缩放 · 点选卫星',
+                        _followSensors && !_hasSensorFix
+                            ? (l10n?.skyDomeFollowWaiting ??
+                                '朝向跟随中：等待罗盘/姿态…')
+                            : (_sensorFailed
+                                ? (l10n?.skyDomeFollowFailed ??
+                                    '未取到罗盘/姿态：请检查传感器或校准后再试')
+                                : (l10n?.skyDomeHint ??
+                                    '拖动环视 · 双指缩放 · 点选卫星')),
                         style: AppTokens.auxiliary.copyWith(
                           fontSize: AppTokens.annotationFontSize,
-                          color: const Color(0xFFCFE0FA),
+                          color: _sensorFailed
+                              ? AppTokens.warning
+                              : const Color(0xFFCFE0FA),
                         ),
                       ),
                     ],
@@ -589,25 +685,60 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
               Positioned(
                 right: AppTokens.spacingM,
                 bottom: AppTokens.spacingM,
-                child: Material(
-                  color: const Color(0x9908121F),
-                  shape: const CircleBorder(
-                    side: BorderSide(color: Color(0x337FB4E8)),
-                  ),
-                  child: IconButton(
-                    key: const Key('sky-dome-reset'),
-                    tooltip: l10n?.skyDomeReset ?? '回中',
-                    icon: const Icon(
-                      Icons.my_location,
-                      size: AppTokens.iconSizeInlineLg,
-                      color: Color(0xFFA6C8FF),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Material(
+                      color: _followSensors
+                          ? const Color(0xCC16351F)
+                          : const Color(0x9908121F),
+                      shape: CircleBorder(
+                        side: BorderSide(
+                          color: _followSensors
+                              ? const Color(0xAA7DCC7D)
+                              : const Color(0x337FB4E8),
+                        ),
+                      ),
+                      child: IconButton(
+                        key: const Key('sky-dome-follow'),
+                        tooltip: l10n?.skyDomeFollow ?? '跟随朝向',
+                        icon: Icon(
+                          _followSensors
+                              ? Icons.explore
+                              : Icons.explore_outlined,
+                          size: AppTokens.iconSizeInlineLg,
+                          color: _followSensors
+                              ? const Color(0xFF9EF0A0)
+                              : const Color(0xFFA6C8FF),
+                        ),
+                        onPressed: _toggleFollow,
+                      ),
                     ),
-                    onPressed: () => _animateViewTo(
-                      180.0,
-                      28.0,
-                      kSkyDomeFovDefault,
+                    const SizedBox(height: AppTokens.spacingS),
+                    Material(
+                      color: const Color(0x9908121F),
+                      shape: const CircleBorder(
+                        side: BorderSide(color: Color(0x337FB4E8)),
+                      ),
+                      child: IconButton(
+                        key: const Key('sky-dome-reset'),
+                        tooltip: l10n?.skyDomeReset ?? '回中',
+                        icon: const Icon(
+                          Icons.my_location,
+                          size: AppTokens.iconSizeInlineLg,
+                          color: Color(0xFFA6C8FF),
+                        ),
+                        onPressed: () {
+                          if (_followSensors) setState(_stopFollow);
+                          _animateViewTo(
+                            180.0,
+                            28.0,
+                            kSkyDomeFovDefault,
+                          );
+                        },
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
               Positioned(
@@ -616,7 +747,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                 child: Row(
                   children: <Widget>[
                     const Icon(
-                      Icons.explore_outlined,
+                      Icons.public,
                       size: 12,
                       color: Color(0xFF8FA9CA),
                     ),

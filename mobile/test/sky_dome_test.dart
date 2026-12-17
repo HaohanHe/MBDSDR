@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Stellarium 风格全天星图（SkyDome）测试：立体投影几何、B−V 星色、真实数据渲染与点选。
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:mbdsdr_mobile/astro/sky_assets.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart' show SkySite;
 import 'package:mbdsdr_mobile/astro/tle.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
+import 'package:mbdsdr_mobile/services/orientation_service.dart';
 import 'package:mbdsdr_mobile/widgets/sky_dome.dart';
 
 void main() {
@@ -210,5 +212,89 @@ void main() {
   test('SkySite 仅作坐标值（避免未使用告警的编译期锚点）', () {
     const SkySite site = SkySite(latDeg: 0, lonDeg: 0);
     expect(math.cos(site.latDeg), 1.0);
+  });
+  _registerSensorFollowTest();
+}
+
+
+class _FakeOrientation implements OrientationService {
+  final StreamController<DeviceOrientation> controller =
+      StreamController<DeviceOrientation>.broadcast();
+  @override
+  Stream<DeviceOrientation> get stream => controller.stream;
+  @override
+  void dispose() {
+    controller.close();
+  }
+}
+
+DeviceOrientation _ori(double heading, double pitch) => DeviceOrientation(
+  heading: heading,
+  pitch: pitch,
+  roll: 0,
+  hasCompass: true,
+  hasImu: true,
+);
+
+void _registerSensorFollowTest() {
+  testWidgets('跟随朝向：罗盘/俯仰驱动视角并低通平滑；拖动即回手动', (tester) async {
+    final _FakeOrientation fake = _FakeOrientation();
+    final SkyAssets assets = SkyAssets(
+      stars: const <SkyStar>[],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2026, 1, 1),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+              orientationService: fake,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('AZ 180° · ALT 28°'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sky-dome-follow')));
+    await tester.pump();
+    expect(find.textContaining('朝向跟随中'), findsOneWidget);
+
+    fake.controller.add(_ori(120, 40));
+    await tester.pump();
+    expect(find.textContaining('AZ 120° · ALT 40°'), findsOneWidget);
+
+    // 第二拍走 α=0.22 低通：120 + 180*0.22 = 159.6° → 160°，40 + (10-40)*0.22 = 33.4° → 33°。
+    fake.controller.add(_ori(300, 10));
+    await tester.pump();
+    expect(find.textContaining('AZ 160° · ALT 33°'), findsOneWidget);
+
+    // 手指拖动星图 → 立即停止跟随（图标回到未选中的 outlined），后续传感器事件不再改视角。
+    await tester.drag(find.byType(SkyDome), const Offset(40, 0));
+    await tester.pump();
+    expect(find.byIcon(Icons.explore_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.explore), findsNothing);
+    fake.controller.add(_ori(10, 5));
+    await tester.pump();
+    expect(find.textContaining('AZ 10°'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+    fake.dispose();
   });
 }

@@ -1154,5 +1154,8 @@
   "skyDomeReset": "視野を戻す",
   "skyViewChart": "星図",
   "skyViewRadar": "レーダー",
-  "skyDomeAssetUnavailable": "星表を利用できません：{error}"
+  "skyDomeAssetUnavailable": "星表を利用できません：{error}",
+  "skyDomeFollow": "向きに追従",
+  "skyDomeFollowWaiting": "追従中：コンパス/姿勢を待機中…",
+  "skyDomeFollowFailed": "コンパス/姿勢を取得できません：センサーや校正を確認してください"
 }

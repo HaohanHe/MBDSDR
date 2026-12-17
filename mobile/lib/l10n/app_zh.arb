@@ -1646,5 +1646,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "skyDomeFollow": "跟随朝向",
+  "skyDomeFollowWaiting": "朝向跟随中：等待罗盘/姿态…",
+  "skyDomeFollowFailed": "未取到罗盘/姿态：请检查传感器或校准后再试"
 }
