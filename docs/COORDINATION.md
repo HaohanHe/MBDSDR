@@ -4135,6 +4135,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L109 顶栏主动建议提示） | 2026-12-17 19:29 | 本笔 |
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（离线 TLE 提示条加就地重试按钮（audit-22）） | 2026-12-17 19:34 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page aligned=false 行号 1721→1726） | 2026-12-17 19:34 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空页新增下一场过境主焦点卡（点击选中）） | 2026-12-17 19:40 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page 锚点重定位 1726→1744） | 2026-12-17 19:40 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -1063,5 +1063,6 @@
   "@agentSignalDetail": {"placeholders": {"freq": {"type": "String"}, "mode": {"type": "String"}, "level": {"type": "String"}}},
   "agentOpenSpectrum": "去频谱",
   "agentPendingTooltip": "本地值守：{count} 条建议待处理",
-  "@agentPendingTooltip": {"placeholders": {"count": {"type": "int"}}}
+  "@agentPendingTooltip": {"placeholders": {"count": {"type": "int"}}},
+  "skyNextPassTitle": "下一场过境"
 }

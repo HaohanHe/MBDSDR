@@ -908,5 +908,6 @@
   "agentSuggestionSignalTitle": "Signal activity detected",
   "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
   "agentOpenSpectrum": "Open spectrum",
-  "agentPendingTooltip": "Local watch: {count} suggestion(s) need you"
+  "agentPendingTooltip": "Local watch: {count} suggestion(s) need you",
+  "skyNextPassTitle": "Next pass"
 }

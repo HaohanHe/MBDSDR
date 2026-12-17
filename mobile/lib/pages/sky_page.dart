@@ -81,6 +81,7 @@ class SkyStrings {
     required this.openSettings,
     required this.aligned,
     required this.passesEmpty,
+    required this.nextPassTitle,
     required this.capture,
     required this.noDownlink,
     required this.navTitle,
@@ -114,6 +115,7 @@ class SkyStrings {
   final String openSettings;
   final String aligned;
   final String passesEmpty;
+  final String nextPassTitle;
   final String capture;
   final String noDownlink;
   final String navTitle;
@@ -149,6 +151,7 @@ class SkyStrings {
     openSettings: '去系统设置',
     aligned: '已对准 ✓',
     passesEmpty: '未来 24 小时无可见过境',
+    nextPassTitle: '下一场过境',
     capture: '捕获',
     noDownlink: '无下行频率数据',
     navTitle: '在视导航卫星（预测·SGP4 传播，非实时接收）',
@@ -182,6 +185,7 @@ class SkyStrings {
     openSettings: l10n.skyOpenSettings,
     aligned: l10n.skyAligned,
     passesEmpty: l10n.skyPassesEmpty,
+    nextPassTitle: l10n.skyNextPassTitle,
     capture: l10n.skyCapture,
     noDownlink: l10n.skyNoDownlink,
     navTitle: l10n.skyNavTitle,
@@ -1146,6 +1150,20 @@ class _SkyPageState extends State<SkyPage> {
           ),
           if (_c.selectedVisibility != null)
             slot(_GuidanceCard(controller: _c), height: 104),
+          if (_c.passes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.spacingM,
+                0,
+                AppTokens.spacingM,
+                AppTokens.spacingS,
+              ),
+              child: _NextPassCard(
+                pass: _c.passes.first,
+                strings: t,
+                onTap: () => _c.select(_c.passes.first.name),
+              ),
+            ),
           passSlot(
             _PassList(
               passes: _c.passes,
@@ -1776,6 +1794,85 @@ class _GuidanceCard extends StatelessWidget {
             style: AppTokens.mono,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 下一场过境卡：把观测者最关心的「下一件事」前置为单个主焦点（Stellarium 式导览思路）。
+class _NextPassCard extends StatelessWidget {
+  const _NextPassCard({
+    required this.pass,
+    required this.strings,
+    required this.onTap,
+  });
+
+  final Pass pass;
+  final SkyStrings strings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final lt = pass.riseTime.toLocal();
+    final hh = lt.hour.toString().padLeft(2, '0');
+    final mm = lt.minute.toString().padLeft(2, '0');
+    return Material(
+      color: AppTokens.card1,
+      borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(AppTokens.spacingM),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+            border: Border.all(
+              color: AppTokens.accent.withValues(alpha: 0.45),
+            ),
+          ),
+          child: Row(
+            children: <Widget>[
+              const Icon(
+                Icons.flight_takeoff,
+                color: AppTokens.accent,
+                size: AppTokens.iconSizeInlineLg,
+              ),
+              const SizedBox(width: AppTokens.spacingM),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      strings.nextPassTitle,
+                      style: AppTokens.auxiliary.copyWith(
+                        fontSize: AppTokens.annotationFontSize,
+                        color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.spacingS),
+                    Text(
+                      pass.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTokens.body,
+                    ),
+                    const SizedBox(height: AppTokens.spacingS),
+                    Text(
+                      strings.passSubtitle(
+                        '$hh:$mm',
+                        pass.maxEl.toStringAsFixed(0),
+                        '${pass.duration.inMinutes}',
+                        pass.riseAz.toStringAsFixed(0),
+                      ),
+                      style: AppTokens.auxiliary,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
