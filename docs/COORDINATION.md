@@ -4180,6 +4180,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/services/radio_controller.dart` | 冲刺线/6fc90c2d（新增 retryReconnectNow：回前台取消退避等待立即重试（手动断开不重试）） | 2026-12-17 21:00 | 本笔 |
 | `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（resumed 时调用 radio.retryReconnectNow()（行内保持行数）） | 2026-12-17 21:00 | 本笔 |
 | `mobile/test/radio_controller_test.dart` | 冲刺线/6fc90c2d（新增 retryReconnectNow 两例测试（立即重试/主动断开不重试）） | 2026-12-17 21:00 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L117：回前台立即重试退避重连 + 真机闭环） | 2026-12-17 21:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
