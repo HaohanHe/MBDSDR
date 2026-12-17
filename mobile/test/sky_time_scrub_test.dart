@@ -20,7 +20,9 @@ const Station _station = Station(lat: 40.0, lon: -100.0);
 
 class _FakeTle extends TleClient {
   @override
-  Future<List<Tle>> fetch(TleGroup group) async => [Tle.fromLines(_issL1, _issL2)];
+  Future<List<Tle>> fetch(TleGroup group) async => [
+    Tle.fromLines(_issL1, _issL2),
+  ];
 
   @override
   DateTime? lastUpdated(TleGroup group) => DateTime.utc(2024);
@@ -97,8 +99,7 @@ void main() {
       await Future<void>.delayed(settle);
 
       expect(c.isPreview, isTrue);
-      final previewTime =
-          fixedNow.subtract(const Duration(minutes: 10));
+      final previewTime = fixedNow.subtract(const Duration(minutes: 10));
       expect(c.geometryTime, previewTime);
 
       // 独立传播：不走 controller 的 visibleAt，直接 Sgp4 + azElAt。
@@ -123,8 +124,7 @@ void main() {
       await Future<void>.delayed(settle);
       expect(c.isPreview, isTrue);
       // 应用的是最后一次 -20，而非中间的 -5/-10。
-      expect(
-          c.geometryTime, fixedNow.subtract(const Duration(minutes: 20)));
+      expect(c.geometryTime, fixedNow.subtract(const Duration(minutes: 20)));
     });
 
     test('松手：endPreview 回到实时并按 now 重算', () async {
@@ -151,6 +151,8 @@ void main() {
       await c.refresh();
       expect(c.hasTle, isFalse);
       expect(c.visible, isEmpty);
+      // 无 TLE 时星图仍有时刻（恒星/行星不依赖 TLE），只有卫星层为空。
+      expect(c.geometryTime, fixedNow);
 
       c.seekPreview(const Duration(minutes: -10));
       await Future<void>.delayed(settle);
@@ -169,14 +171,16 @@ void main() {
   });
 
   testWidgets('手填站 + fake TLE：滑条渲染实时徽标与 Slider', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: SkyPage(
-        manualStation: _station,
-        orientationService: _NoopOrientation(),
-        tleClient: _FakeTle(),
-        locationService: _NoopLocation(),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SkyPage(
+          manualStation: _station,
+          orientationService: _NoopOrientation(),
+          tleClient: _FakeTle(),
+          locationService: _NoopLocation(),
+        ),
       ),
-    ));
+    );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(Slider), findsOneWidget);
@@ -184,14 +188,16 @@ void main() {
   });
 
   testWidgets('锁定时刻：拖滑块松手不回实时，解锁后回实时', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: SkyPage(
-        manualStation: _station,
-        orientationService: _NoopOrientation(),
-        tleClient: _FakeTle(),
-        locationService: _NoopLocation(),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SkyPage(
+          manualStation: _station,
+          orientationService: _NoopOrientation(),
+          tleClient: _FakeTle(),
+          locationService: _NoopLocation(),
+        ),
       ),
-    ));
+    );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('实时'), findsOneWidget);
@@ -213,7 +219,6 @@ void main() {
     expect(find.text('实时'), findsOneWidget);
   });
 
-
   test('预览中 refresh：保留预览偏移与预览时刻几何（锁定不因刷新被拉回实时）', () async {
     final c = _makeController(fixedNow);
     await c.refresh();
@@ -228,5 +233,4 @@ void main() {
     c.endPreview();
     expect(c.geometryTime, fixedNow);
   });
-
 }

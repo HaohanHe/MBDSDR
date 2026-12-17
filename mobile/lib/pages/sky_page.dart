@@ -690,6 +690,12 @@ class SkyController extends ChangeNotifier {
         }
       }
       _syncLocationStatus();
+      if (_tles.isEmpty) {
+        // 星图（恒星/行星/DSO）只依赖站址与时刻：TLE 尚未拉到时先给出几何
+        // 时刻与通知，避免站址已就绪却整张星图空白；卫星列表仍为空态。
+        _recomputeGeometry();
+        notifyListeners();
+      }
 
       final fetched = await _tle.fetch(_group);
       _tles = fetched;
@@ -724,19 +730,23 @@ class SkyController extends ChangeNotifier {
       _clearGeometry();
       return;
     }
-    if (_tles.isEmpty) {
-      _clearGeometry();
-      return;
-    }
-    // 该分组没有可用 TLE：清空星点/过境/选中，绝不把上一组的列表
-    // 继续挂在新的分组名下（实机切到 noaa 时曾继续显示 stations 的 ISS）。
     final now = _clock().toUtc();
     // 预览（尤其「锁定时刻」）期间若因定位/TLE 刷新重算几何，保持预览时刻，
     // 不能把几何时间拉回实时（否则星图瞬间变回当前，滑块还停在预览位）。
     final DateTime geomNow = _previewOffset == Duration.zero
         ? now
         : now.add(_previewOffset);
+    // 几何时刻先于 TLE 就绪：星图只依赖站址与时刻，TLE 缺失/加载中也要有
+    // 可用时刻；卫星层（可见/过境/选中）在无 TLE 时保持诚实空态。
     _geometryTime = geomNow;
+    if (_tles.isEmpty) {
+      _visible = const [];
+      _passes = const [];
+      _selectedName = null;
+      _dopplerAppliedHz = null;
+      onPassesChanged?.call(null, false);
+      return;
+    }
     _visible = visibleAt(geomNow, _tles, st);
     _passes = predictPasses(
       _tles,
