@@ -1057,5 +1057,9 @@
   "@agentPassDetail": {"placeholders": {"name": {"type": "String"}, "time": {"type": "String"}, "el": {"type": "String"}}},
   "agentOpenSky": "去天空页",
   "settingsAgentPassReminders": "过境提醒",
-  "settingsAgentPassRemindersHelp": "过境前 15 分钟或过境中提示；忽略后同一场不再打扰。"
+  "settingsAgentPassRemindersHelp": "过境前 15 分钟或过境中提示；忽略后同一场不再打扰。",
+  "agentSuggestionSignalTitle": "检测到信号活动",
+  "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
+  "@agentSignalDetail": {"placeholders": {"freq": {"type": "String"}, "mode": {"type": "String"}, "level": {"type": "String"}}},
+  "agentOpenSpectrum": "去频谱"
 }

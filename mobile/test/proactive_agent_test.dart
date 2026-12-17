@@ -481,4 +481,90 @@ void main() {
     settings.proactivePassReminders = true;
     expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSky), isTrue);
   });
+
+  test('新信号活动 → 生成「检测到信号活动」建议；旧日志不回溯；新活动重新提醒', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.addActivity(
+      frequencyHz: 145500000,
+      levelDbfs: -60,
+      mode: 'nfm',
+      source: 'squelch',
+      epochMsUtc: 1000,
+    );
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+    // 构造前的旧活动不产生建议（避免启动即旧事重提）。
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSpectrum), isFalse);
+
+    settings.addActivity(
+      frequencyHz: 144800000,
+      levelDbfs: -55.5,
+      mode: 'nfm',
+      source: 'scan',
+      epochMsUtc: 2000,
+    );
+    final ProactiveSuggestion s1 = agent.suggestions.singleWhere(
+      (ProactiveSuggestion x) => x.action == ProactiveAction.openSpectrum,
+    );
+    expect(s1.signalFreqHz, 144800000);
+    expect(s1.signalMode, 'nfm');
+    expect(s1.signalLevelDbfs, -55.5);
+
+    agent.dismiss(s1.id);
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSpectrum), isFalse);
+
+    settings.addActivity(
+      frequencyHz: 145000000,
+      levelDbfs: -50,
+      mode: 'nfm',
+      source: 'squelch',
+      epochMsUtc: 3000,
+    );
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSpectrum), isTrue);
+  });
+
+  testWidgets('信号活动建议卡显示频率/模式/电平，点去频谱触发回调', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+    settings.addActivity(
+      frequencyHz: 145800000,
+      levelDbfs: -48.2,
+      mode: 'nfm',
+      source: 'scan',
+      epochMsUtc: 4000,
+    );
+    var opened = 0;
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('zh'),
+      home: Scaffold(
+        body: ProactiveBriefingPanel(
+          controller: agent,
+          onOpenSettings: () {},
+          onOpenSky: () {},
+          onOpenSpectrum: () => opened++,
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('检测到信号活动'), findsOneWidget);
+    expect(find.text('145.8000 MHz · NFM · -48.2 dBFS'), findsOneWidget);
+    final Finder go = find.text('去频谱');
+    await tester.ensureVisible(go);
+    await tester.tap(go);
+    await tester.pump();
+    expect(opened, 1);
+  });
 }

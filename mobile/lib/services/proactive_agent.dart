@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app/station_controller.dart';
 import '../astro/passes.dart';
+import '../models/activity_log.dart';
 import '../models/radio_state.dart';
 import '../models/satellite.dart';
 import '../models/satellite_downlink.dart';
@@ -22,7 +23,7 @@ import 'satellite_capture.dart';
 import 'radio_controller.dart';
 import 'settings_service.dart';
 
-enum ProactiveAction { reconnectReceiver, openSettings, openSky }
+enum ProactiveAction { reconnectReceiver, openSettings, openSky, openSpectrum }
 
 @immutable
 class ProactiveSuggestion {
@@ -35,6 +36,9 @@ class ProactiveSuggestion {
     this.passRise,
     this.passMaxEl,
     this.pass,
+    this.signalFreqHz,
+    this.signalMode,
+    this.signalLevelDbfs,
   });
 
   final String id;
@@ -45,6 +49,9 @@ class ProactiveSuggestion {
   final DateTime? passRise;
   final double? passMaxEl;
   final Pass? pass;
+  final int? signalFreqHz;
+  final String? signalMode;
+  final double? signalLevelDbfs;
 }
 
 class ProactiveAgentController extends ChangeNotifier {
@@ -54,6 +61,8 @@ class ProactiveAgentController extends ChangeNotifier {
     this.stations,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
+    final List<ActivityEntry> initial = settings.activities;
+    _lastActivityKey = initial.isEmpty ? null : _activityKey(initial.first);
     settings.addListener(_refresh);
     if (radio is Listenable) (radio as Listenable).addListener(_refresh);
     stations?.addListener(_refresh);
@@ -67,6 +76,10 @@ class ProactiveAgentController extends ChangeNotifier {
 
   /// 最近一次由天空页提供的下一场可用过境（无站址/无 TLE 时为 null）。
   Pass? _nextPass;
+
+  /// 最近一条新到的真实信号活动（仅由构造后的新增活动触发，不回溯旧日志）。
+  ActivityEntry? _latestSignal;
+  String? _lastActivityKey;
   final Set<String> _dismissed = <String>{};
   bool _busyReconnect = false;
   String? _actionError;
@@ -138,6 +151,18 @@ class ProactiveAgentController extends ChangeNotifier {
         );
       }
     }
+    final ActivityEntry? sig = _latestSignal;
+    if (sig != null) {
+      out.add(
+        ProactiveSuggestion(
+          id: 'signal_${sig.epochMsUtc}_${sig.frequencyHz}',
+          action: ProactiveAction.openSpectrum,
+          signalFreqHz: sig.frequencyHz,
+          signalMode: sig.mode,
+          signalLevelDbfs: sig.levelDbfs,
+        ),
+      );
+    }
     if (!stationReady) {
       out.add(
         const ProactiveSuggestion(
@@ -148,6 +173,10 @@ class ProactiveAgentController extends ChangeNotifier {
     }
     return out;
   }
+
+  static String? _activityKey(ActivityEntry? a) => a == null
+      ? null
+      : '${a.epochMsUtc}_${a.frequencyHz}_${a.source}';
 
   /// 当前是否有真实测站（USB/桌面/手填任一仲裁结果）。
   Station? get station =>
@@ -194,6 +223,7 @@ class ProactiveAgentController extends ChangeNotifier {
         return reconnectReceiver();
       case ProactiveAction.openSettings:
       case ProactiveAction.openSky:
+      case ProactiveAction.openSpectrum:
         return true;
     }
   }
@@ -222,6 +252,13 @@ class ProactiveAgentController extends ChangeNotifier {
 
   void _refresh() {
     if (_disposed) return;
+    final List<ActivityEntry> acts = settings.activities;
+    final ActivityEntry? latest = acts.isEmpty ? null : acts.first;
+    final String? key = _activityKey(latest);
+    if (key != _lastActivityKey) {
+      _lastActivityKey = key;
+      _latestSignal = latest;
+    }
     // 条件已消失的忽略项要清掉，之后同类事件可以重新提醒。
     final Set<String> activeIds = _rawSuggestions()
         .map((ProactiveSuggestion s) => s.id)

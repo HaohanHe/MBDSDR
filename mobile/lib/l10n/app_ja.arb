@@ -904,5 +904,8 @@
   "agentPassDetail": "{name} は {time} に昇り、最大仰角 {el}°。星空ページを開きますか？",
   "agentOpenSky": "星空を開く",
   "settingsAgentPassReminders": "通過リマインダー",
-  "settingsAgentPassRemindersHelp": "通過の15分前または通過中に通知します。無視した通過は再通知しません。"
+  "settingsAgentPassRemindersHelp": "通過の15分前または通過中に通知します。無視した通過は再通知しません。",
+  "agentSuggestionSignalTitle": "信号アクティビティを検知",
+  "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
+  "agentOpenSpectrum": "スペクトラムを開く"
 }

@@ -18,12 +18,14 @@ class ProactiveBriefingPanel extends StatelessWidget {
     required this.controller,
     this.onOpenSettings,
     this.onOpenSky,
+    this.onOpenSpectrum,
     this.compact = false,
   });
 
   final ProactiveAgentController controller;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenSky;
+  final VoidCallback? onOpenSpectrum;
   final bool compact;
 
   @override
@@ -119,6 +121,7 @@ class ProactiveBriefingPanel extends StatelessWidget {
                     l10n: l10n,
                     onOpenSettings: onOpenSettings,
                     onOpenSky: onOpenSky,
+                    onOpenSpectrum: onOpenSpectrum,
                   )
               else if (!compact)
                 Padding(
@@ -227,6 +230,7 @@ class _SuggestionCard extends StatelessWidget {
     required this.l10n,
     required this.onOpenSettings,
     required this.onOpenSky,
+    required this.onOpenSpectrum,
   });
 
   final ProactiveSuggestion suggestion;
@@ -234,10 +238,12 @@ class _SuggestionCard extends StatelessWidget {
   final AppLocalizations l10n;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenSky;
+  final VoidCallback? onOpenSpectrum;
 
   bool get _isReconnect =>
       suggestion.action == ProactiveAction.reconnectReceiver;
   bool get _isPass => suggestion.action == ProactiveAction.openSky;
+  bool get _isSignal => suggestion.action == ProactiveAction.openSpectrum;
 
   String _formatRise(DateTime t) {
     final DateTime local = t.toLocal();
@@ -247,9 +253,11 @@ class _SuggestionCard extends StatelessWidget {
 
   String get _title => _isPass
       ? l10n.agentSuggestionPassTitle
-      : (_isReconnect
-            ? l10n.agentSuggestionReconnectTitle
-            : l10n.agentSuggestionStationTitle);
+      : (_isSignal
+            ? l10n.agentSuggestionSignalTitle
+            : (_isReconnect
+                  ? l10n.agentSuggestionReconnectTitle
+                  : l10n.agentSuggestionStationTitle));
 
   String get _detail => _isPass
       ? l10n.agentPassDetail(
@@ -259,18 +267,30 @@ class _SuggestionCard extends StatelessWidget {
               : _formatRise(suggestion.passRise!),
           (suggestion.passMaxEl ?? 0).toStringAsFixed(0),
         )
-      : (_isReconnect
-            ? l10n.agentReconnectReceiverDetail(
-                suggestion.host ?? '',
-                suggestion.port ?? 0,
+      : (_isSignal
+            ? l10n.agentSignalDetail(
+                ((suggestion.signalFreqHz ?? 0) / 1e6).toStringAsFixed(4),
+                (suggestion.signalMode ?? '').isEmpty
+                    ? '—'
+                    : (suggestion.signalMode ?? '').toUpperCase(),
+                suggestion.signalLevelDbfs == null
+                    ? '—'
+                    : suggestion.signalLevelDbfs!.toStringAsFixed(1),
               )
-            : l10n.agentSetStationDetail);
+            : (_isReconnect
+                  ? l10n.agentReconnectReceiverDetail(
+                      suggestion.host ?? '',
+                      suggestion.port ?? 0,
+                    )
+                  : l10n.agentSetStationDetail));
 
   String get _actionLabel => _isPass
       ? l10n.agentOpenSky
-      : (_isReconnect
-            ? (_isBusy ? l10n.agentBusyReconnect : l10n.agentReconnectReceiver)
-            : l10n.agentSetStation);
+      : (_isSignal
+            ? l10n.agentOpenSpectrum
+            : (_isReconnect
+                  ? (_isBusy ? l10n.agentBusyReconnect : l10n.agentReconnectReceiver)
+                  : l10n.agentSetStation));
 
   bool get _isBusy => _isReconnect && controller.busyReconnect;
 
@@ -287,6 +307,10 @@ class _SuggestionCard extends StatelessWidget {
   }
 
   Future<void> _run(BuildContext context) async {
+    if (_isSignal) {
+      onOpenSpectrum?.call();
+      return;
+    }
     if (_isPass) {
       onOpenSky?.call();
       return;

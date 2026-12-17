@@ -101,6 +101,7 @@ class ChatPage extends StatefulWidget {
     this.draftRevision = 0,
     this.proactiveAgent,
     this.onOpenSky,
+    this.onOpenSpectrum,
   });
 
   /// 每次发送时构造一个新的 AiClient（外壳注入 key / 工具）。
@@ -135,6 +136,9 @@ class ChatPage extends StatefulWidget {
 
   /// 主动建议「去天空页」回调（外壳注入切页）。
   final VoidCallback? onOpenSky;
+
+  /// 主动建议「去频谱」回调（外壳注入切页）。
+  final VoidCallback? onOpenSpectrum;
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -752,6 +756,7 @@ class _ChatPageState extends State<ChatPage> {
                       controller: agent,
                       onOpenSettings: widget.onOpenSettings,
                       onOpenSky: widget.onOpenSky,
+                      onOpenSpectrum: widget.onOpenSpectrum,
                     ),
                     _buildUnconfiguredModelCard(),
                   ],
@@ -772,6 +777,7 @@ class _ChatPageState extends State<ChatPage> {
                 compact: true,
                 onOpenSettings: widget.onOpenSettings,
                 onOpenSky: widget.onOpenSky,
+                onOpenSpectrum: widget.onOpenSpectrum,
               ),
             Expanded(child: _buildList()),
             if (widget.manualMode) _buildModeStrip(),

@@ -401,6 +401,7 @@ class _HomeShellState extends State<HomeShell> {
               draftRevision: _chatDraftRevision,
               proactiveAgent: _proactiveAgent,
               onOpenSky: () => setState(() => _index = 1),
+              onOpenSpectrum: () => setState(() => _index = 0),
             ),
             RecordingsPage(
               radio: radio,
