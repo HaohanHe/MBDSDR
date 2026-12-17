@@ -4462,6 +4462,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加远程天空未配对出口协调行） | 2026-12-18 05:51 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L165 远程天空未配对出口） | 2026-12-18 05:51 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L165 协调行） | 2026-12-18 05:51 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L165 补真机证据） | 2026-12-18 05:55 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L165 补验协调行） | 2026-12-18 05:55 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
