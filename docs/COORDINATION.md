@@ -4423,6 +4423,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 冲刺线/6fc90c2d（头显侧局域网发现桌面网关（UDP 8772）并接入配对面板） | 2026-12-18 04:59 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/LanGatewayDiscoveryTest.kt` | 冲刺线/6fc90c2d（头显侧局域网发现桌面网关（UDP 8772）并接入配对面板） | 2026-12-18 04:59 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加头显局域网发现协调行） | 2026-12-18 04:59 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L157-L159 + 重定位 L92/L96 锚点） | 2026-12-18 05:04 | 本笔 |
+| `docs/parameter-unification.md` | 冲刺线/6fc90c2d（重定位 spectrum_page 锚点 1254→1263） | 2026-12-18 05:04 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L157-L159 协调行） | 2026-12-18 05:04 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
