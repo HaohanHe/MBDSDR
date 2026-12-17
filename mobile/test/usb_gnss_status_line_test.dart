@@ -36,6 +36,14 @@ void main() {
     );
     expect(find.text('USB GNSS 授权被拒 · 去系统设置允许后返回，或重新插拔'), findsOneWidget);
     expect(find.textContaining('45.5'), findsNothing);
+
+    // 授权被拒时提供应用内「重试」：点按重新打开串口（等同从系统设置允许后返回前台）。
+    expect(find.text('重试'), findsOneWidget);
+    final int opensBefore = port.openCalls;
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    expect(port.openCalls, opensBefore + 1);
+    expect(find.text('USB GNSS 授权被拒 · 去系统设置允许后返回，或重新插拔'), findsNothing);
     controller.dispose();
     await port.dispose();
   });

@@ -127,6 +127,25 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
                     ),
                   ],
                 ),
+                // 授权被拒：应用内直接「重试」（等同从系统设置返回前台），
+                // 用户在设置里打开权限后无需重新插拔即可重连；仍无权限会重新置位。
+                if (source.status == UsbGnssStatus.permissionDenied)
+                  TextButton(
+                    onPressed: source.onAppResumed,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingS,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      l10n?.emptyRetry ?? '重试',
+                      style: AppTokens.auxiliary.copyWith(
+                        fontSize: AppTokens.annotationFontSize,
+                      ),
+                    ),
+                  ),
                 if (_expanded && hasDetails)
                   Text(
                     details,
