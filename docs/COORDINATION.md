@@ -4112,6 +4112,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增过境建议生成/忽略/卡片测试） | 2026-12-17 18:54 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L105 过境事件接入主动 Agent 真机验证） | 2026-12-17 18:57 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page aligned=false 行号 1701→1721（过境回调增行）） | 2026-12-17 18:58 | 本笔 |
+| `mobile/lib/services/proactive_agent.dart` | 冲刺线/6fc90c2d（过境建议新增捕获到真实下行（需已连接+目录有下行）） | 2026-12-17 19:00 | 本笔 |
+| `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（过境建议卡显示捕获按钮并弹结果 SnackBar） | 2026-12-17 19:00 | 本笔 |
+| `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增 ISS 145.800 MHz 捕获调谐测试） | 2026-12-17 19:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/proactive_agent.dart';
+import '../services/satellite_capture.dart';
 
 class ProactiveBriefingPanel extends StatelessWidget {
   const ProactiveBriefingPanel({
@@ -273,6 +274,18 @@ class _SuggestionCard extends StatelessWidget {
 
   bool get _isBusy => _isReconnect && controller.busyReconnect;
 
+  Future<void> _runCapture(BuildContext context) async {
+    final CaptureOutcome? outcome = await controller.capturePassFor(suggestion);
+    if (!context.mounted || outcome == null) return;
+    final String text = switch (outcome) {
+      CaptureApplied() => outcome.describe(),
+      CaptureUnavailable(:final String reason) => reason,
+    };
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(text)),
+    );
+  }
+
   Future<void> _run(BuildContext context) async {
     if (_isPass) {
       onOpenSky?.call();
@@ -324,6 +337,11 @@ class _SuggestionCard extends StatelessWidget {
                 onPressed: _isBusy ? null : () => _run(context),
                 child: Text(_actionLabel),
               ),
+              if (_isPass && controller.canCapturePass(suggestion))
+                OutlinedButton(
+                  onPressed: () => _runCapture(context),
+                  child: Text(l10n.skyCapture),
+                ),
               TextButton(
                 onPressed: () => controller.dismiss(suggestion.id),
                 child: Text(l10n.agentDismiss),

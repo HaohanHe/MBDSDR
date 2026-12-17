@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/astro/passes.dart';
+import 'package:mbdsdr_mobile/services/satellite_capture.dart';
 import 'package:mbdsdr_mobile/dsp/fft_processor.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
@@ -89,6 +90,8 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
   String? connectedHost;
   int? connectedPort;
   bool failConnect = false;
+  int? lastFrequencyHz;
+  DemodMode? lastMode;
 
   @override
   Future<void> connect(String host, int port) async {
@@ -109,9 +112,14 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
   }
 
   @override
-  Future<void> setFrequencyHz(int hz) async {}
+  Future<void> setFrequencyHz(int hz) async {
+    lastFrequencyHz = hz;
+  }
+
   @override
-  void setMode(DemodMode mode) {}
+  void setMode(DemodMode mode) {
+    lastMode = mode;
+  }
   @override
   Future<void> setGainDb(double db) async {}
   @override
@@ -408,5 +416,39 @@ void main() {
     await tester.tap(go);
     await tester.pump();
     expect(opened, 1);
+  });
+
+  test('过境有真实下行且接收机已连接 → 允许捕获到下行并真实调谐（ISS 145.800 MHz）', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final DateTime now = DateTime.utc(2026, 12, 17, 10, 0);
+    final _FakeRadio radio = _FakeRadio()..status = ConnectionStatus.connected;
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => now,
+    );
+    addTearDown(agent.dispose);
+    agent.updateNextPass(Pass(
+      name: 'ISS (ZARYA)',
+      catalogNumber: 25544,
+      riseTime: now.add(const Duration(minutes: 5)),
+      riseAz: 0,
+      setTime: now.add(const Duration(minutes: 12)),
+      setAz: 0,
+      maxEl: 40,
+      maxTime: now.add(const Duration(minutes: 8)),
+    ));
+    final ProactiveSuggestion s = agent.suggestions.singleWhere(
+      (ProactiveSuggestion x) => x.action == ProactiveAction.openSky,
+    );
+    expect(agent.canCapturePass(s), isTrue);
+    final CaptureOutcome? out = await agent.capturePassFor(s);
+    expect(out, isA<CaptureApplied>());
+    expect(radio.lastFrequencyHz, 145800000);
+    expect(radio.lastMode, DemodMode.nfm);
   });
 }

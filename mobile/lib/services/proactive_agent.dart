@@ -16,6 +16,9 @@ import 'package:flutter/foundation.dart';
 import '../app/station_controller.dart';
 import '../astro/passes.dart';
 import '../models/radio_state.dart';
+import '../models/satellite.dart';
+import '../models/satellite_downlink.dart';
+import 'satellite_capture.dart';
 import 'radio_controller.dart';
 import 'settings_service.dart';
 
@@ -31,6 +34,7 @@ class ProactiveSuggestion {
     this.passName,
     this.passRise,
     this.passMaxEl,
+    this.pass,
   });
 
   final String id;
@@ -40,6 +44,7 @@ class ProactiveSuggestion {
   final String? passName;
   final DateTime? passRise;
   final double? passMaxEl;
+  final Pass? pass;
 }
 
 class ProactiveAgentController extends ChangeNotifier {
@@ -128,6 +133,7 @@ class ProactiveAgentController extends ChangeNotifier {
             passName: pass.name,
             passRise: pass.riseTime,
             passMaxEl: pass.maxEl,
+            pass: pass,
           ),
         );
       }
@@ -141,6 +147,36 @@ class ProactiveAgentController extends ChangeNotifier {
       );
     }
     return out;
+  }
+
+  /// 当前是否有真实测站（USB/桌面/手填任一仲裁结果）。
+  Station? get station =>
+      stations?.station ??
+      (settings.hasManualStation
+          ? Station(
+              lat: settings.stationLat!,
+              lon: settings.stationLon!,
+              alt: settings.stationAlt!,
+            )
+          : null);
+
+  /// 该过境建议是否能「捕获到下行」：接收机已连接且目录含真实下行频率。
+  bool canCapturePass(ProactiveSuggestion s) =>
+      s.pass != null &&
+      satelliteDownlink(s.pass!.catalogNumber) != null &&
+      receiverConnected;
+
+  /// 用户点击「捕获」后执行一次真实调谐（一次性多普勒偏置，不实时跟踪）。
+  Future<CaptureOutcome?> capturePassFor(ProactiveSuggestion s) async {
+    final Pass? p = s.pass;
+    if (p == null) return null;
+    return capturePass(
+      radio: radio,
+      pass: p,
+      tle: null,
+      station: station,
+      now: _clock(),
+    );
   }
 
   /// 忽略某条建议：直到该条件先消失再出现之前，不再提示（防重复打扰）。
