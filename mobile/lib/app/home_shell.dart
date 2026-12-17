@@ -373,6 +373,7 @@ class _HomeShellState extends State<HomeShell> {
                   poseReporter: PoseReporter(settings: settings),
                   settings: settings,
                   onOpenSetupGuide: _openTelescopeSetupGuide,
+                  onPassesChanged: _proactiveAgent?.updateNextPass,
                 ),
             ChatPage(
               isConfigured: settings.apiKey.isNotEmpty,
@@ -399,6 +400,7 @@ class _HomeShellState extends State<HomeShell> {
               initialDraft: _chatDraft,
               draftRevision: _chatDraftRevision,
               proactiveAgent: _proactiveAgent,
+              onOpenSky: () => setState(() => _index = 1),
             ),
             RecordingsPage(
               radio: radio,

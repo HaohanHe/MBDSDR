@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/astro/passes.dart';
 import 'package:mbdsdr_mobile/dsp/fft_processor.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
@@ -153,7 +154,7 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
   void resumeScan() {}
 }
 
-Widget _wrapPanel(ProactiveAgentController controller, {VoidCallback? onOpenSettings}) {
+Widget _wrapPanel(ProactiveAgentController controller, {VoidCallback? onOpenSettings, VoidCallback? onOpenSky}) {
   return MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -162,6 +163,7 @@ Widget _wrapPanel(ProactiveAgentController controller, {VoidCallback? onOpenSett
       body: ProactiveBriefingPanel(
         controller: controller,
         onOpenSettings: onOpenSettings,
+        onOpenSky: onOpenSky,
       ),
     ),
   );
@@ -318,5 +320,93 @@ void main() {
     settings.proactiveLocalEnabled = true;
     await tester.pump();
     expect(find.text('接收机未连接'), findsOneWidget);
+  });
+
+  test('下一场 15 分钟内过境 → 生成过境建议；过期/无站址不提示', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final DateTime now = DateTime.utc(2026, 12, 17, 10, 0);
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => now,
+    );
+    addTearDown(agent.dispose);
+
+    final Pass soon = Pass(
+      name: 'ISS',
+      catalogNumber: 25544,
+      riseTime: now.add(const Duration(minutes: 5)),
+      riseAz: 10,
+      setTime: now.add(const Duration(minutes: 12)),
+      setAz: 20,
+      maxEl: 42.0,
+      maxTime: now.add(const Duration(minutes: 8)),
+    );
+    agent.updateNextPass(soon);
+    final ProactiveSuggestion s = agent.suggestions.singleWhere(
+      (ProactiveSuggestion s) => s.action == ProactiveAction.openSky,
+    );
+    expect(s.passName, 'ISS');
+    expect(s.passMaxEl, 42.0);
+
+    agent.dismiss(s.id);
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSky), isFalse);
+
+    // 过境结束后不再提示；重新推 null 也不提示。
+    agent.updateNextPass(Pass(
+      name: 'ISS',
+      catalogNumber: 25544,
+      riseTime: now.subtract(const Duration(minutes: 30)),
+      riseAz: 0,
+      setTime: now.subtract(const Duration(minutes: 20)),
+      setAz: 0,
+      maxEl: 42,
+      maxTime: now.subtract(const Duration(minutes: 25)),
+    ));
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSky), isFalse);
+    agent.updateNextPass(null);
+    expect(agent.suggestions.any((ProactiveSuggestion x) => x.action == ProactiveAction.openSky), isFalse);
+  });
+
+  testWidgets('过境建议卡片显示真实升起时间/仰角；点去天空页触发回调', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final DateTime now = DateTime.utc(2026, 12, 17, 10, 0);
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => now,
+    );
+    addTearDown(agent.dispose);
+    agent.updateNextPass(Pass(
+      name: 'NOAA 19',
+      catalogNumber: 33591,
+      riseTime: now.add(const Duration(minutes: 4)),
+      riseAz: 0,
+      setTime: now.add(const Duration(minutes: 11)),
+      setAz: 0,
+      maxEl: 33.0,
+      maxTime: now.add(const Duration(minutes: 7)),
+    ));
+    var opened = 0;
+    await tester.pumpWidget(_wrapPanel(agent, onOpenSettings: () {}, onOpenSky: () => opened++));
+    await tester.pump();
+    expect(find.text('过境即将开始'), findsOneWidget);
+    expect(find.textContaining('NOAA 19'), findsOneWidget);
+    expect(find.textContaining('33°'), findsOneWidget);
+    final Finder go = find.text('去天空页');
+    await tester.ensureVisible(go);
+    await tester.tap(go);
+    await tester.pump();
+    expect(opened, 1);
   });
 }

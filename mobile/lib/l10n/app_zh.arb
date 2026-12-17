@@ -1051,5 +1051,9 @@
   "agentLocalDisabled": "本地值守已关闭（设置 → 主动 Agent 可开启）",
   "chatDeleteConfirmTitle": "删除这个会话？",
   "chatDeleteConfirmBody": "会话记录将从本机删除，此操作不可撤销。",
-  "chatDeleteAction": "删除"
+  "chatDeleteAction": "删除",
+  "agentSuggestionPassTitle": "过境即将开始",
+  "agentPassDetail": "{name} 将于 {time} 升起，最高仰角 {el}°；要打开天空页查看吗？",
+  "@agentPassDetail": {"placeholders": {"name": {"type": "String"}, "time": {"type": "String"}, "el": {"type": "String"}}},
+  "agentOpenSky": "去天空页"
 }

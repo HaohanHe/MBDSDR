@@ -286,6 +286,7 @@ class SkyController extends ChangeNotifier {
     this.usbGnss,
     StationController? stationController,
     DateTime Function()? clock,
+    this.onPassesChanged,
   }) : _tle = tleClient,
        _loc = locationService,
        _ori = orientationService,
@@ -313,6 +314,9 @@ class SkyController extends ChangeNotifier {
   /// 可选射频接口：非 null 时过境行可「捕获」真实调谐。
   /// 测试注入 fake；缺省（null）时捕获入口退化为诚实提示。
   final RadioApi? radio;
+
+  /// 下一场可用过境推给本地主动 Agent（外壳注入；测试可不传）。
+  final ValueChanged<Pass?>? onPassesChanged;
 
   /// 外接 USB GNSS 的真实内存态；坐标不落盘，手填站址优先级更高。
   final UsbGnssController? usbGnss;
@@ -709,6 +713,16 @@ class SkyController extends ChangeNotifier {
       stepSeconds: 60,
       startTime: now,
     );
+    // 把最早一场尚未结束的过境推给主动 Agent；无则推 null。
+    Pass? nextPass;
+    for (final Pass p in _passes) {
+      if (p.setTime.toUtc().isAfter(now)) {
+        if (nextPass == null || p.riseTime.isBefore(nextPass.riseTime)) {
+          nextPass = p;
+        }
+      }
+    }
+    onPassesChanged?.call(nextPass);
     // 选中失效则清空。
     if (_selectedName != null &&
         !_visible.any((v) => v.name == _selectedName)) {
@@ -722,6 +736,7 @@ class SkyController extends ChangeNotifier {
     _geometryTime = null;
     _selectedName = null;
     _dopplerAppliedHz = null;
+    onPassesChanged?.call(null);
   }
 
   /// 拖拽时间滑条：进入/更新预览时刻。
@@ -809,6 +824,7 @@ class SkyPage extends StatefulWidget {
     this.poseReporter,
     this.settings,
     this.onOpenSetupGuide,
+    this.onPassesChanged,
   }) : _tleClient = tleClient,
        _locationService = locationService,
        _orientationService = orientationService,
@@ -828,6 +844,9 @@ class SkyPage extends StatefulWidget {
 
   /// 外接 USB GNSS；生产由应用级 Provider 注入，坐标仅保留在内存。
   final UsbGnssController? usbGnss;
+
+  /// 把下一场可用过境推给本地主动 Agent（外壳注入；测试可不传）。
+  final ValueChanged<Pass?>? onPassesChanged;
 
   /// 与指天、AI 共用的应用级有效测站状态；缺省时本页自建隔离实例。
   final StationController? stationController;
@@ -866,6 +885,7 @@ class _SkyPageState extends State<SkyPage> {
           usbGnss: widget.usbGnss,
           stationController: widget.stationController,
           clock: widget._clock,
+          onPassesChanged: widget.onPassesChanged,
         );
     _c.start();
     _c.addListener(_onChange);

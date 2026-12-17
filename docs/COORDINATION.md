@@ -4103,6 +4103,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L103 真机 Qwen3-8B 只读工具调用闭环 + Python 流式验证） | 2026-12-17 18:46 | 本笔 |
 | `mobile/lib/widgets/compass_dial.dart` | 冲刺线/6fc90c2d（雷达标签加半透明底衬，避免空心圈/网格压字） | 2026-12-17 18:48 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L104 雷达标签半透明底衬真机目视确认） | 2026-12-17 18:50 | 本笔 |
+| `mobile/lib/services/proactive_agent.dart` | 冲刺线/6fc90c2d（新增下一场过境建议（15 分钟内/进行中，可忽略，去天空页）） | 2026-12-17 18:54 | 本笔 |
+| `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（过境建议卡显示真实升起时刻/仰角+去天空页） | 2026-12-17 18:54 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（透传 onOpenSky 到值守面板） | 2026-12-17 18:54 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（SkyPage onPassesChanged→主动 Agent；onOpenSky 切天空页） | 2026-12-17 18:54 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空页把最早未结束过境推给主动 Agent） | 2026-12-17 18:54 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增过境建议 3 键（zh/en/ja）） | 2026-12-17 18:54 | 本笔 |
+| `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增过境建议生成/忽略/卡片测试） | 2026-12-17 18:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

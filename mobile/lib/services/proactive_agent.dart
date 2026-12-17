@@ -14,11 +14,12 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../app/station_controller.dart';
+import '../astro/passes.dart';
 import '../models/radio_state.dart';
 import 'radio_controller.dart';
 import 'settings_service.dart';
 
-enum ProactiveAction { reconnectReceiver, openSettings }
+enum ProactiveAction { reconnectReceiver, openSettings, openSky }
 
 @immutable
 class ProactiveSuggestion {
@@ -27,12 +28,18 @@ class ProactiveSuggestion {
     required this.action,
     this.host,
     this.port,
+    this.passName,
+    this.passRise,
+    this.passMaxEl,
   });
 
   final String id;
   final ProactiveAction action;
   final String? host;
   final int? port;
+  final String? passName;
+  final DateTime? passRise;
+  final double? passMaxEl;
 }
 
 class ProactiveAgentController extends ChangeNotifier {
@@ -40,7 +47,8 @@ class ProactiveAgentController extends ChangeNotifier {
     required this.settings,
     required this.radio,
     this.stations,
-  }) {
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now {
     settings.addListener(_refresh);
     if (radio is Listenable) (radio as Listenable).addListener(_refresh);
     stations?.addListener(_refresh);
@@ -50,7 +58,10 @@ class ProactiveAgentController extends ChangeNotifier {
   final SettingsService settings;
   final RadioApi radio;
   final StationController? stations;
+  final DateTime Function() _clock;
 
+  /// 最近一次由天空页提供的下一场可用过境（无站址/无 TLE 时为 null）。
+  Pass? _nextPass;
   final Set<String> _dismissed = <String>{};
   bool _busyReconnect = false;
   String? _actionError;
@@ -70,6 +81,19 @@ class ProactiveAgentController extends ChangeNotifier {
   bool get busyReconnect => _busyReconnect;
   String? get actionError => _actionError;
 
+  /// 天空页推送下一场过境；null 表示当前没有可用预测。
+  void updateNextPass(Pass? pass) {
+    if (_disposed) return;
+    if (identical(_nextPass, pass) ||
+        (_nextPass?.name == pass?.name &&
+            _nextPass?.riseTime == pass?.riseTime &&
+            _nextPass?.maxEl == pass?.maxEl)) {
+      return;
+    }
+    _nextPass = pass;
+    _refresh();
+  }
+
   /// 当前对用户可见的主动建议（已过滤忽略项）。
   List<ProactiveSuggestion> get suggestions => enabled
       ? _rawSuggestions()
@@ -88,6 +112,25 @@ class ProactiveAgentController extends ChangeNotifier {
           port: settings.rtlPort,
         ),
       );
+    }
+    final Pass? pass = _nextPass;
+    if (stationReady && pass != null) {
+      final DateTime now = _clock().toUtc();
+      final Duration untilRise = pass.riseTime.toUtc().difference(now);
+      final bool soon =
+          untilRise <= const Duration(minutes: 15) &&
+          pass.setTime.toUtc().isAfter(now);
+      if (soon) {
+        out.add(
+          ProactiveSuggestion(
+            id: 'pass_${pass.name}_${pass.riseTime.toUtc().millisecondsSinceEpoch}',
+            action: ProactiveAction.openSky,
+            passName: pass.name,
+            passRise: pass.riseTime,
+            passMaxEl: pass.maxEl,
+          ),
+        );
+      }
     }
     if (!stationReady) {
       out.add(
@@ -114,6 +157,7 @@ class ProactiveAgentController extends ChangeNotifier {
       case ProactiveAction.reconnectReceiver:
         return reconnectReceiver();
       case ProactiveAction.openSettings:
+      case ProactiveAction.openSky:
         return true;
     }
   }

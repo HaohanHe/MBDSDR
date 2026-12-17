@@ -100,6 +100,7 @@ class ChatPage extends StatefulWidget {
     this.initialDraft,
     this.draftRevision = 0,
     this.proactiveAgent,
+    this.onOpenSky,
   });
 
   /// 每次发送时构造一个新的 AiClient（外壳注入 key / 工具）。
@@ -131,6 +132,9 @@ class ChatPage extends StatefulWidget {
 
   /// 本地主动 Agent（无需 API key）：提供值守简报与待确认建议动作。
   final ProactiveAgentController? proactiveAgent;
+
+  /// 主动建议「去天空页」回调（外壳注入切页）。
+  final VoidCallback? onOpenSky;
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -747,6 +751,7 @@ class _ChatPageState extends State<ChatPage> {
                     ProactiveBriefingPanel(
                       controller: agent,
                       onOpenSettings: widget.onOpenSettings,
+                      onOpenSky: widget.onOpenSky,
                     ),
                     _buildUnconfiguredModelCard(),
                   ],
@@ -766,6 +771,7 @@ class _ChatPageState extends State<ChatPage> {
                 controller: widget.proactiveAgent!,
                 compact: true,
                 onOpenSettings: widget.onOpenSettings,
+                onOpenSky: widget.onOpenSky,
               ),
             Expanded(child: _buildList()),
             if (widget.manualMode) _buildModeStrip(),

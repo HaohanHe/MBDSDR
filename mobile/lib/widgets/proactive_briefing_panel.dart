@@ -16,11 +16,13 @@ class ProactiveBriefingPanel extends StatelessWidget {
     super.key,
     required this.controller,
     this.onOpenSettings,
+    this.onOpenSky,
     this.compact = false,
   });
 
   final ProactiveAgentController controller;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenSky;
   final bool compact;
 
   @override
@@ -115,6 +117,7 @@ class ProactiveBriefingPanel extends StatelessWidget {
                     controller: controller,
                     l10n: l10n,
                     onOpenSettings: onOpenSettings,
+                    onOpenSky: onOpenSky,
                   )
               else if (!compact)
                 Padding(
@@ -222,34 +225,59 @@ class _SuggestionCard extends StatelessWidget {
     required this.controller,
     required this.l10n,
     required this.onOpenSettings,
+    required this.onOpenSky,
   });
 
   final ProactiveSuggestion suggestion;
   final ProactiveAgentController controller;
   final AppLocalizations l10n;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenSky;
 
   bool get _isReconnect =>
       suggestion.action == ProactiveAction.reconnectReceiver;
+  bool get _isPass => suggestion.action == ProactiveAction.openSky;
 
-  String get _title => _isReconnect
-      ? l10n.agentSuggestionReconnectTitle
-      : l10n.agentSuggestionStationTitle;
+  String _formatRise(DateTime t) {
+    final DateTime local = t.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)}';
+  }
 
-  String get _detail => _isReconnect
-      ? l10n.agentReconnectReceiverDetail(
-          suggestion.host ?? '',
-          suggestion.port ?? 0,
+  String get _title => _isPass
+      ? l10n.agentSuggestionPassTitle
+      : (_isReconnect
+            ? l10n.agentSuggestionReconnectTitle
+            : l10n.agentSuggestionStationTitle);
+
+  String get _detail => _isPass
+      ? l10n.agentPassDetail(
+          suggestion.passName ?? '',
+          suggestion.passRise == null
+              ? '—'
+              : _formatRise(suggestion.passRise!),
+          (suggestion.passMaxEl ?? 0).toStringAsFixed(0),
         )
-      : l10n.agentSetStationDetail;
+      : (_isReconnect
+            ? l10n.agentReconnectReceiverDetail(
+                suggestion.host ?? '',
+                suggestion.port ?? 0,
+              )
+            : l10n.agentSetStationDetail);
 
-  String get _actionLabel => _isReconnect
-      ? (_isBusy ? l10n.agentBusyReconnect : l10n.agentReconnectReceiver)
-      : l10n.agentSetStation;
+  String get _actionLabel => _isPass
+      ? l10n.agentOpenSky
+      : (_isReconnect
+            ? (_isBusy ? l10n.agentBusyReconnect : l10n.agentReconnectReceiver)
+            : l10n.agentSetStation);
 
   bool get _isBusy => _isReconnect && controller.busyReconnect;
 
   Future<void> _run(BuildContext context) async {
+    if (_isPass) {
+      onOpenSky?.call();
+      return;
+    }
     if (!_isReconnect) {
       onOpenSettings?.call();
       return;

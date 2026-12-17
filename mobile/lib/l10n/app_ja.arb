@@ -899,5 +899,8 @@
   "agentLocalDisabled": "ローカル見守りはオフです（設定 → プロアクティブ Agent で有効化）",
   "chatDeleteConfirmTitle": "このセッションを削除しますか？",
   "chatDeleteConfirmBody": "この端末からセッションを削除します。元に戻せません。",
-  "chatDeleteAction": "削除"
+  "chatDeleteAction": "削除",
+  "agentSuggestionPassTitle": "通過がまもなく始まります",
+  "agentPassDetail": "{name} は {time} に昇り、最大仰角 {el}°。星空ページを開きますか？",
+  "agentOpenSky": "星空を開く"
 }

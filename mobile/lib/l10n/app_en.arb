@@ -899,5 +899,8 @@
   "agentLocalDisabled": "Local watch is off (Settings → Proactive agent to enable)",
   "chatDeleteConfirmTitle": "Delete this session?",
   "chatDeleteConfirmBody": "This session will be removed from this device. This cannot be undone.",
-  "chatDeleteAction": "Delete"
+  "chatDeleteAction": "Delete",
+  "agentSuggestionPassTitle": "Pass starting soon",
+  "agentPassDetail": "{name} rises at {time}, max elevation {el}°. Open the sky page?",
+  "agentOpenSky": "Open sky"
 }
