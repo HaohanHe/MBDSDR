@@ -170,10 +170,12 @@ class ProactiveAgentController extends ChangeNotifier {
 
   List<ProactiveSuggestion> _rawSuggestions() {
     final List<ProactiveSuggestion> out = <ProactiveSuggestion>[];
+    // 退避重连中（reconnecting）仍给出建议：点「重连接收机」会取消退避、
+    // 立即用已保存地址重试；仅在正在握手（connecting）时不重复提示。
     if (settings.proactiveReceiverWatch &&
         receiverConfigured &&
         !receiverConnected &&
-        !receiverConnecting) {
+        radio.status != ConnectionStatus.connecting) {
       out.add(
         ProactiveSuggestion(
           id: 'reconnect_receiver',

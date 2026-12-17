@@ -8,6 +8,7 @@ import '../audio/file_player.dart';
 import '../gnss/usb_gnss_controller.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/recording.dart';
+import '../models/radio_state.dart';
 import '../models/satellite.dart';
 import '../models/task_template.dart';
 import '../pages/activity_log_page.dart';
@@ -63,8 +64,11 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
+
+  /// 常驻在线：冷启动自动连接只尝试一次（失败后由 RadioController 退避自愈）。
+  bool _bootConnectTried = false;
   int _settingsAiFocusTick = 0;
   String _chatDraft = '';
   int _chatDraftRevision = 0;
@@ -90,6 +94,33 @@ class _HomeShellState extends State<HomeShell> {
   /// 首次 predict 才联网；与天空页共用同一预测路径，不另造执行链。未注入前
   /// predict_passes 恒回「未配置」诚实空态（见 ai_tools.dart）。
   final SatPassesService _passesService = SatPassesService();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _connectSavedReceiverIfDisconnected();
+    }
+  }
+
+  /// 常驻在线：已保存接收机地址且「接收机断连值守」开启时，启动/回前台
+  /// 若处于断开态就自动发起连接。连接失败由 RadioController 指数退避自愈；
+  /// 退避中面板仍提供「重连接收机」立即重试。
+  void _connectSavedReceiverIfDisconnected() {
+    final SettingsService? settings = _maybeRead<SettingsService>();
+    final RadioController? radio = _maybeRead<RadioController>();
+    if (settings == null || radio == null) return;
+    if (!settings.proactiveReceiverWatch) return;
+    final String host = settings.rtlHost.trim();
+    if (host.isEmpty) return;
+    if (radio.status != ConnectionStatus.disconnected) return;
+    unawaited(radio.connect(host, settings.rtlPort));
+  }
 
   @override
   void didChangeDependencies() {
@@ -123,10 +154,19 @@ class _HomeShellState extends State<HomeShell> {
         );
       }
     }
+    if (!_bootConnectTried) {
+      _bootConnectTried = true;
+      // 首帧后再发起连接：connect() 会同步 notifyListeners，构建期触发会撞
+      // Provider 的 _dirty 断言。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _connectSavedReceiverIfDisconnected();
+      });
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _playSub?.cancel();
     _proactiveAgent?.dispose();
     super.dispose();

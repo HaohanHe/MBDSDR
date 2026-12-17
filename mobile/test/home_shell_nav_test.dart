@@ -1,5 +1,6 @@
 // 响应式外壳：窄屏底部导航收敛为 5 项（Material 3 建议 ≤5），
 // 「活动记录」收进 AppBar 历史入口；宽屏 NavigationRail 保留 6 项。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -11,7 +12,9 @@ import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/gnss/nmea_parser.dart';
 import 'package:mbdsdr_mobile/gnss/usb_gnss_controller.dart';
 import 'package:mbdsdr_mobile/gnss/usb_serial_port.dart';
+import 'package:mbdsdr_mobile/dsp/iq.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
+import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/pages/activity_log_page.dart';
 import 'package:mbdsdr_mobile/pages/chat_page.dart';
@@ -21,6 +24,7 @@ import 'package:mbdsdr_mobile/pages/sky_page.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
+import 'package:mbdsdr_mobile/services/rtl_tcp_client.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/widgets/desktop_hardware_status_line.dart';
 import 'package:provider/provider.dart';
@@ -90,6 +94,47 @@ String _nmea(String body) =>
 
 /// 测试壳固定源语言 zh（gen-l10n delegates + 显式 locale），
 /// 既有标签断言与源语言真值一致。
+/// 冷启动自动连接假客户端：不建真实 Socket，只记录 connect 参数。
+class _AutoConnectFakeClient extends RtlTcpClient {
+  // ignore: close_sinks
+  final StreamController<IqBlock> _iq = StreamController<IqBlock>.broadcast();
+  ConnectionStatus _status = ConnectionStatus.disconnected;
+  int connectCalls = 0;
+  String? lastHost;
+  int? lastPort;
+
+  @override
+  Stream<IqBlock> get iqStream => _iq.stream;
+  @override
+  ConnectionStatus get status => _status;
+  @override
+  String? get lastError;
+
+  @override
+  Future<void> connect(String host, int port) async {
+    connectCalls += 1;
+    lastHost = host;
+    lastPort = port;
+    _status = ConnectionStatus.connected;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _status = ConnectionStatus.disconnected;
+  }
+
+  @override
+  Future<void> setGainMode({required bool automatic}) async {}
+  @override
+  Future<void> setAgcMode({required bool on}) async {}
+  @override
+  Future<void> setGainDb(double db) async {}
+  @override
+  Future<void> setSampleRateHz(int hz) async {}
+  @override
+  Future<void> setFrequencyHz(int hz) async {}
+}
+
 Widget _wrap(
   SettingsService settings,
   RadioController radio, {
@@ -699,10 +744,13 @@ void main() {
     settings.stationLat = 10.0;
     settings.stationLon = 20.0;
     settings.stationAlt = 0.0;
-    settings.rtlHost = '192.168.1.50';
     final radio = RadioController();
 
     await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    // 冷启动自动连接只尝试一次；首帧后再保存地址 → 走「断连建议」路径
+    // （不触发真实 Socket 连接），此时顶栏应出现常驻铃铛。
+    settings.rtlHost = '192.168.1.50';
     await tester.pump();
     final Finder bell = find.byIcon(Icons.notifications_active_outlined);
     expect(bell, findsOneWidget);
@@ -711,5 +759,49 @@ void main() {
     expect(find.text('尚未配置 AI API key'), findsOneWidget);
     expect(find.text('接收机未连接'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('常驻在线：冷启动即自动连接已保存的接收机地址', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.rtlHost = '192.168.1.50';
+    settings.rtlPort = 1234;
+    final client = _AutoConnectFakeClient();
+    final radio = RadioController(clientFactory: () => client);
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(client.connectCalls, 1);
+    expect(client.lastHost, '192.168.1.50');
+    expect(client.lastPort, 1234);
+    expect(radio.status, ConnectionStatus.connected);
+    await tester.pumpWidget(const SizedBox.shrink());
+    radio.dispose();
+  });
+
+  testWidgets('常驻在线：关闭「接收机断连值守」或未保存地址时，冷启动不自动连接', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.rtlHost = '192.168.1.50';
+    settings.proactiveReceiverWatch = false;
+    final client = _AutoConnectFakeClient();
+    final radio = RadioController(clientFactory: () => client);
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(client.connectCalls, 0);
+    expect(radio.status, ConnectionStatus.disconnected);
+    await tester.pumpWidget(const SizedBox.shrink());
+    radio.dispose();
   });
 }

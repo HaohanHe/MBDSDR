@@ -1602,7 +1602,7 @@
   },
   "skyNextPassTitle": "下一场过境",
   "settingsAgentReceiverWatch": "接收机断连值守",
-  "settingsAgentReceiverWatchHelp": "已保存接收机地址但当前未连接时，提议一键重连。",
+  "settingsAgentReceiverWatchHelp": "启动或回到前台时自动连接已保存的接收机；断线自动退避重试，仍失败时提议一键重连。",
   "settingsAgentSignalReminders": "信号活动提醒",
   "settingsAgentSignalRemindersHelp": "静噪打开或扫描命中新活动时，提示并带你去看频谱。",
   "agentNextPassLine": "下一事件：{name} · {time} 升起",

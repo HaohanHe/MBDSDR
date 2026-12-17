@@ -90,6 +90,11 @@ class _FakeRadio extends ChangeNotifier implements RadioApi {
   String? connectedHost;
   int? connectedPort;
   bool failConnect = false;
+
+  void setStatus(ConnectionStatus s) {
+    status = s;
+    notifyListeners();
+  }
   int? lastFrequencyHz;
   DemodMode? lastMode;
 
@@ -673,6 +678,38 @@ void main() {
     expect(
       agent.suggestions.any((ProactiveSuggestion s) => s.action == ProactiveAction.openSpectrum),
       isTrue,
+    );
+  });
+
+  test('退避重连中（reconnecting）仍给出可立即执行的建议；握手/已连接时不提示', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    final _FakeRadio radio = _FakeRadio();
+    radio.setStatus(ConnectionStatus.reconnecting);
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isTrue,
+    );
+    radio.setStatus(ConnectionStatus.connecting);
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isFalse,
+    );
+    radio.setStatus(ConnectionStatus.reconnecting);
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isTrue,
+    );
+    radio.setStatus(ConnectionStatus.connected);
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isFalse,
     );
   });
 

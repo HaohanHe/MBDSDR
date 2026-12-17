@@ -1134,7 +1134,7 @@
   "agentPendingTooltip": "Local watch: {count} suggestion(s) need you",
   "skyNextPassTitle": "Next pass",
   "settingsAgentReceiverWatch": "Receiver disconnect watch",
-  "settingsAgentReceiverWatchHelp": "Offer one-tap reconnect when a saved receiver address is not connected.",
+  "settingsAgentReceiverWatchHelp": "Auto-connect to the saved receiver on launch or return to foreground; drops retry with backoff, and a failed link offers one-tap reconnect.",
   "settingsAgentSignalReminders": "Signal activity alerts",
   "settingsAgentSignalRemindersHelp": "When squelch opens or a scan finds new activity, alert you and open the spectrum.",
   "agentNextPassLine": "Next event: {name} rises at {time}",

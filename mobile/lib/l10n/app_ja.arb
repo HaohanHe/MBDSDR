@@ -1134,7 +1134,7 @@
   "agentPendingTooltip": "ローカル見守り：未対応の提案 {count} 件",
   "skyNextPassTitle": "次の通過",
   "settingsAgentReceiverWatch": "受信機の再接続見守り",
-  "settingsAgentReceiverWatchHelp": "保存済みの受信機アドレスに未接続のとき、ワンタップ再接続を提案します。",
+  "settingsAgentReceiverWatchHelp": "起動時や復帰時に保存済みの受信機へ自動接続します。切断時はバックオフで再接続し、失敗が続く場合はワンタップ再接続を提案します。",
   "settingsAgentSignalReminders": "信号アクティビティ通知",
   "settingsAgentSignalRemindersHelp": "スケルチが開くかスキャンが新しい活動を検出したとき、通知してスペクトルへ案内します。",
   "agentNextPassLine": "次のイベント：{name} が {time} に上昇",

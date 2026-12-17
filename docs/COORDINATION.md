@@ -4146,6 +4146,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 12 个主动 Agent 留痕/开关 l10n 键） | 2026-12-17 20:00 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 12 个主动 Agent 留痕/开关 l10n 键） | 2026-12-17 20:00 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L110：主动 Agent v2 留痕/下一事件行/分项开关 + 真机目视） | 2026-12-17 20:02 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（常驻在线：冷启动首帧后自动连接已保存接收机 + 回前台断连立即重试（受 proactiveReceiverWatch 门控）） | 2026-12-17 20:12 | 本笔 |
+| `mobile/lib/services/proactive_agent.dart` | 冲刺线/6fc90c2d（退避重连中(reconnecting)仍给出可立即执行的重连建议（connecting 时不重复提示）） | 2026-12-17 20:12 | 本笔 |
+| `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增 reconnecting/connecting/connected 建议显隐测试） | 2026-12-17 20:12 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（新增冷启动自动连接/开关关闭不连接 2 例 + 铃铛测试改首帧后保存地址） | 2026-12-17 20:12 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（更新 settingsAgentReceiverWatchHelp 说明自动连接语义（zh/en/ja 同步）） | 2026-12-17 20:12 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（更新 settingsAgentReceiverWatchHelp） | 2026-12-17 20:12 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（更新 settingsAgentReceiverWatchHelp） | 2026-12-17 20:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
