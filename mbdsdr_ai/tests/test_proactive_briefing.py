@@ -14,6 +14,7 @@ from mbdsdr_ai.proactive_briefing import (  # noqa: E402
     ACTION_OPEN_SPECTRUM,
     ACTION_RECONNECT,
     ProactiveBriefingEngine,
+    next_pass_from_tle,
     pass_to_briefing,
 )
 
@@ -229,3 +230,38 @@ def test_audit_cap_clear_and_json_dicts():
     payload = eng.poll_dicts()
     assert payload and payload[0]["action"] == ACTION_RECONNECT
     assert json.loads(json.dumps(payload, ensure_ascii=False))[0]["host"] == "c"
+
+
+def test_next_pass_from_tle_real_sgp4_and_engine_suggestion():
+    """真实 SGP4 过境 → next_pass_from_tle → 规则引擎在窗口内给出「过境即将开始」。"""
+    from mbdsdr_ai import sat_tracker
+
+    tle = sat_tracker._BUILTIN_TLES[0]
+    station = SimpleNamespace(lat_deg=40.0, lon_deg=-100.0, alt_m=0.0)
+    start = 1790340000.0  # 2026-09-25 12:00 UTC，靠近内置快照历元
+    info = next_pass_from_tle(tle, station, hours=12.0, start_unix=start, now_unix=start)
+    assert info is not None
+    assert info["name"]
+    assert info["rise_unix"] >= start
+    assert info["set_unix"] > info["rise_unix"]
+    assert info["max_alt"] > 10.0
+
+    # 起点之后已结束的场次被过滤（只能是更晚的第二场或 None）
+    later = next_pass_from_tle(
+        tle, station, hours=12.0, start_unix=start, now_unix=info["set_unix"] + 1.0
+    )
+    assert later is None or later["set_unix"] > info["set_unix"] + 1.0
+
+    # 无 TLE → None，不造假
+    assert next_pass_from_tle([], station, hours=6.0, start_unix=start) is None
+
+    # 规则引擎集成：升起前 5 分钟（15 分钟内）→ 过境建议，仍要求 station_ready
+    clock = _Clock(info["rise_unix"] - 300.0)
+    eng = ProactiveBriefingEngine(clock=clock)
+    eng.update_next_pass(info, offline=False)
+    assert ACTION_OPEN_SKY not in [s.action for s in eng.poll()]  # 缺站址时不提示过境
+    eng.set_station_ready(True)
+    sky = [s for s in eng.poll() if s.action == ACTION_OPEN_SKY]
+    assert len(sky) == 1
+    assert sky[0].pass_name == info["name"]
+    assert sky[0].pass_rise_unix == info["rise_unix"]

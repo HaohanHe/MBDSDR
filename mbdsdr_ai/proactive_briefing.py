@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 #: 过境前多少秒内才提示「过境即将开始」（与移动端一致：15 分钟）。
 PASS_SOON_WINDOW_S = 15 * 60.0
@@ -334,6 +334,46 @@ class ProactiveBriefingEngine:
         return [s.to_dict() for s in self.poll()]
 
 
+def next_pass_from_tle(
+    tle_lines: Sequence[str],
+    ground_station: Any,
+    *,
+    hours: float = 24.0,
+    start_unix: Optional[float] = None,
+    now_unix: Optional[float] = None,
+    min_alt: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    """用真实 SGP4（:func:`mbdsdr_ai.sat_passes.predict_passes`）算最近一场尚未结束的过境。
+
+    ``start_unix`` 为预测起点（不传取当前时刻）；``now_unix`` 用于过滤「已结束」
+    的场次（默认等于起点）。TLE 空/无效或无过境时返回 None，绝不造假。
+    返回 ``{"name","rise_unix","set_unix","max_alt"}``，可直接传给
+    :meth:`ProactiveBriefingEngine.update_next_pass`。
+    """
+    from .sat_passes import GroundStation, predict_passes
+
+    if not isinstance(ground_station, GroundStation):
+        ground_station = GroundStation(
+            lat_deg=float(getattr(ground_station, "lat_deg")),
+            lon_deg=float(getattr(ground_station, "lon_deg")),
+            alt_m=float(getattr(ground_station, "alt_m", 0.0) or 0.0),
+        )
+    start = float(start_unix) if start_unix is not None else time.time()
+    now = float(now_unix) if now_unix is not None else start
+    kwargs: Dict[str, Any] = {"hours": float(hours), "start_unix": start}
+    if min_alt is not None:
+        kwargs["min_alt"] = float(min_alt)
+    passes = predict_passes(list(tle_lines), ground_station, **kwargs)
+    best: Optional[Dict[str, Any]] = None
+    for sat_pass in passes:
+        info = pass_to_briefing(sat_pass)
+        if info["set_unix"] <= now:
+            continue
+        if best is None or info["rise_unix"] < best["rise_unix"]:
+            best = info
+    return best
+
+
 __all__ = [
     "ACTION_OPEN_SETTINGS",
     "ACTION_OPEN_SKY",
@@ -344,5 +384,6 @@ __all__ = [
     "ProactiveAuditEntry",
     "ProactiveBriefingEngine",
     "ProactiveSuggestion",
+    "next_pass_from_tle",
     "pass_to_briefing",
 ]
