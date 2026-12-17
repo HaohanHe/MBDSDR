@@ -226,6 +226,18 @@ void main() {
       find.byType(BottomNavigationBar),
     );
     expect(bar.items[bar.currentIndex].label, '设置');
+
+    // 「去设置」直接把「多设备网关（配对）」分区滚进首屏（引导第 2 步的
+    // 「发现电脑（局域网）|手填地址」入口就在这里），不用从顶部一路下滑。
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final Finder gwTitle = find.text('多设备网关（配对）');
+    expect(gwTitle, findsOneWidget);
+    final Rect rect = tester.getRect(gwTitle);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.top, lessThan(420));
+    expect(find.byKey(const Key('settings-gateway-discover')), findsOneWidget);
   });
 
   testWidgets('引导「去看天空」：切到天空页且引导不再覆盖该页', (tester) async {

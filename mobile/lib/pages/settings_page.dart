@@ -33,6 +33,7 @@ class SettingsPage extends StatefulWidget {
     this.nfcGateway,
     this.aiFocusTick = 0,
     this.stationFocusTick = 0,
+    this.gatewayFocusTick = 0,
     super.key,
   });
 
@@ -44,6 +45,9 @@ class SettingsPage extends StatefulWidget {
 
   /// 天空页「手动填写坐标」发起时递增：页面滚到「本站位置」分区。
   final int stationFocusTick;
+
+  /// 首跑引导「去设置」发起时递增：页面滚到「多设备网关（配对）」分区。
+  final int gatewayFocusTick;
 
   /// 收音机接口：用于「设备信息」分区真实回读连接态/采样率/频率。
   final RadioApi radio;
@@ -85,8 +89,10 @@ class _SettingsPageState extends State<SettingsPage> {
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _aiSectionKey = GlobalKey();
   final GlobalKey _stationSectionKey = GlobalKey();
+  final GlobalKey _gatewaySectionKey = GlobalKey();
   bool _pendingAiScroll = false;
   bool _pendingStationScroll = false;
+  bool _pendingGatewayScroll = false;
 
   /// 网关请求在途：禁用重复动作；端点/凭据变化会立即使旧请求失效。
   bool _gatewayActionBusy = false;
@@ -153,6 +159,20 @@ class _SettingsPageState extends State<SettingsPage> {
     _lastGatewayPort = s.deviceGatewayPort;
     _lastGatewayToken = s.deviceGatewayToken;
     s.addListener(_handleGatewaySettingsChanged);
+    // 首跑引导切页会改变树结构、重建设置页状态：初始 tick 非 0 时
+    // 同样在首帧后滚到目标分区（否则 didUpdateWidget 不会触发）。
+    if (widget.aiFocusTick > 0) {
+      _pendingAiScroll = true;
+      WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
+    }
+    if (widget.stationFocusTick > 0) {
+      _pendingStationScroll = true;
+      WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
+    }
+    if (widget.gatewayFocusTick > 0) {
+      _pendingGatewayScroll = true;
+      WidgetsBinding.instance.addPostFrameCallback(_stepGatewayScroll);
+    }
   }
 
   @override
@@ -166,15 +186,41 @@ class _SettingsPageState extends State<SettingsPage> {
       _pendingStationScroll = true;
       WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
     }
+    if (widget.gatewayFocusTick != oldWidget.gatewayFocusTick) {
+      _pendingGatewayScroll = true;
+      WidgetsBinding.instance.addPostFrameCallback(_stepGatewayScroll);
+    }
   }
 
-  /// 逐步向下跳转直到「AI 助手」分区进入构建范围（ListView 懒加载，
-  /// 分区未构建时拿不到 RenderObject），随后平滑滚到视口顶部附近。
-  void _stepAiScroll(Duration _) {
-    if (!mounted || !_pendingAiScroll) return;
-    final BuildContext? target = _aiSectionKey.currentContext;
+  void _stepAiScroll(Duration _) => _scrollToSection(
+    _aiSectionKey,
+    () => _pendingAiScroll,
+    () => _pendingAiScroll = false,
+  );
+
+  void _stepStationScroll(Duration _) => _scrollToSection(
+    _stationSectionKey,
+    () => _pendingStationScroll,
+    () => _pendingStationScroll = false,
+  );
+
+  void _stepGatewayScroll(Duration _) => _scrollToSection(
+    _gatewaySectionKey,
+    () => _pendingGatewayScroll,
+    () => _pendingGatewayScroll = false,
+  );
+
+  /// 逐步向下跳转直到目标分区进入构建范围（ListView 懒加载，分区未构建时
+  /// 拿不到 RenderObject），随后平滑滚到视口顶部附近。
+  void _scrollToSection(
+    GlobalKey key,
+    bool Function() pending,
+    VoidCallback done,
+  ) {
+    if (!mounted || !pending()) return;
+    final BuildContext? target = key.currentContext;
     if (target != null) {
-      _pendingAiScroll = false;
+      done();
       Scrollable.ensureVisible(
         target,
         alignment: 0.04,
@@ -184,45 +230,21 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     if (!_scrollCtrl.hasClients) {
-      WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
-      return;
-    }
-    final ScrollPosition pos = _scrollCtrl.position;
-    if (pos.pixels >= pos.maxScrollExtent) {
-      _pendingAiScroll = false;
-      return;
-    }
-    final double next = (pos.pixels + 400.0).clamp(0.0, pos.maxScrollExtent);
-    _scrollCtrl.jumpTo(next);
-    WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
-  }
-
-  /// 与 [_stepAiScroll] 同一套懒加载定位，目标换成「本站位置」分区。
-  void _stepStationScroll(Duration _) {
-    if (!mounted || !_pendingStationScroll) return;
-    final BuildContext? target = _stationSectionKey.currentContext;
-    if (target != null) {
-      _pendingStationScroll = false;
-      Scrollable.ensureVisible(
-        target,
-        alignment: 0.04,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
+      WidgetsBinding.instance.addPostFrameCallback(
+        (Duration _) => _scrollToSection(key, pending, done),
       );
       return;
     }
-    if (!_scrollCtrl.hasClients) {
-      WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
-      return;
-    }
     final ScrollPosition pos = _scrollCtrl.position;
     if (pos.pixels >= pos.maxScrollExtent) {
-      _pendingStationScroll = false;
+      done();
       return;
     }
     final double next = (pos.pixels + 400.0).clamp(0.0, pos.maxScrollExtent);
     _scrollCtrl.jumpTo(next);
-    WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (Duration _) => _scrollToSection(key, pending, done),
+    );
   }
 
   @override
@@ -1464,6 +1486,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // 桌面「多设备网关」的客户端：只读名册/全景，配对后按角色授权。
         // 主机与 ControlHub 分区共用（同一台桌面机），本机不发调谐/录音/改站址。
         _section(
+          key: _gatewaySectionKey,
           title: l10n.settingsSectionDeviceGateway,
           children: <Widget>[
             Text(l10n.settingsGatewayHowSteps, style: AppTokens.body),

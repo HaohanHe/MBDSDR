@@ -4448,6 +4448,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L162/L163 协调行） | 2026-12-18 05:30 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L162 补真机 toast 证据） | 2026-12-18 05:37 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L162 补验协调行） | 2026-12-18 05:37 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（首跑引导去设置直达多设备网关分区） | 2026-12-18 05:42 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（首跑引导去设置直达多设备网关分区） | 2026-12-18 05:42 | 本笔 |
+| `mobile/test/help_and_onboarding_test.dart` | 冲刺线/6fc90c2d（首跑引导去设置直达多设备网关分区） | 2026-12-18 05:42 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加引导直达网关分区协调行） | 2026-12-18 05:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

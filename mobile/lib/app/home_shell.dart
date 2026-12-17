@@ -76,6 +76,7 @@ class _HomeShellState extends State<HomeShell>
   bool _bootConnectTried = false;
   int _settingsAiFocusTick = 0;
   int _settingsStationFocusTick = 0;
+  int _settingsGatewayFocusTick = 0;
   String _chatDraft = '';
   int _chatDraftRevision = 0;
 
@@ -490,6 +491,17 @@ class _HomeShellState extends State<HomeShell>
     if (changed) _tabFade.forward(from: 0.0);
   }
 
+  /// 首跑引导「去设置」：切到设置页并把「多设备网关（配对）」分区滚进视口
+  /// （引导第 2 步说的「发现电脑（局域网）/手填地址」就在这个分区）。
+  void _openGatewaySettings() {
+    final bool changed = _index != 5;
+    setState(() {
+      _index = 5;
+      _settingsGatewayFocusTick++;
+    });
+    if (changed) _tabFade.forward(from: 0.0);
+  }
+
   void _openTelescopeSetupGuide() {
     final bool changed = _index != 2;
     setState(() {
@@ -790,6 +802,7 @@ class _HomeShellState extends State<HomeShell>
                   radio: radio,
                   aiFocusTick: _settingsAiFocusTick,
                   stationFocusTick: _settingsStationFocusTick,
+                  gatewayFocusTick: _settingsGatewayFocusTick,
                 ),
           ],
         );
@@ -801,7 +814,7 @@ class _HomeShellState extends State<HomeShell>
         return Column(
           children: <Widget>[
             FirstRunGuide(
-              onOpenSettings: _openSettings,
+              onOpenSettings: _openGatewaySettings,
               onOpenSky: () => _switchTab(1),
               onDismiss: () => settings.firstRunGuideSeen = true,
             ),
