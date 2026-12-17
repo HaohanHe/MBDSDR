@@ -268,6 +268,9 @@ class _DomePoint {
     this.intensity,
     this.size, [
     this.dsoType = '',
+    this.axisRatio,
+    this.positionAngleDeg,
+    this.sizeMinor,
   ]);
   final double az;
   final double alt;
@@ -278,6 +281,11 @@ class _DomePoint {
 
   /// DSO 类型（cluster/galaxy/nebula/supernova_remnant/double_star）；银河为空串。
   final String dsoType;
+
+  /// 轴比（短/长，OpenNGC 提供时）；位置角（度，自北向东）；短轴角分（可选）。
+  final double? axisRatio;
+  final double? positionAngleDeg;
+  final double? sizeMinor;
 }
 
 /// DSO 标记半径：基础符号半径与真实角径取大者（放大视场时大天体自然变大，封顶 14 逻辑像素）。
@@ -806,7 +814,18 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         if (mag == null || mag > 8.6) continue;
         final aa = altAz(o.raDeg, o.decDeg);
         if (aa.alt <= 0) continue;
-        dsos.add(_DomePoint(aa.az, aa.alt, mag, o.sizeArcmin ?? 1.0, o.dsoType));
+        dsos.add(
+          _DomePoint(
+            aa.az,
+            aa.alt,
+            mag,
+            o.sizeArcmin ?? 1.0,
+            o.dsoType,
+            o.axisRatio,
+            o.positionAngleDeg,
+            o.sizeMinorArcmin,
+          ),
+        );
         dsoInfos.add((
           az: aa.az,
           alt: aa.alt,
@@ -2227,14 +2246,58 @@ class _SkyDomePainter extends CustomPainter {
           Paint()..color = c.withValues(alpha: 0.08 * starVis),
         );
       }
-      canvas.drawCircle(
-        o,
-        r,
-        Paint()
-          ..color = c.withValues(alpha: 0.62 * starVis)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = r > 4 ? 1.1 : 0.9,
-      );
+      final Paint stroke = Paint()
+        ..color = c.withValues(alpha: 0.62 * starVis)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r > 4 ? 1.1 : 0.9;
+      // 星系/星云/星团+星云：有轴比时按椭圆画；位置角已知时按天球 PA（北起向东）
+      // 通过投影小步长的屏幕方向旋转（未知 PA 取屏幕水平，不臆造角度）。
+      final double? ar = d.axisRatio;
+      final double minorRatio = (ar != null && ar > 0 && ar < 1)
+          ? ar
+          : (d.sizeMinor != null && d.size > 0
+                ? (d.sizeMinor! / d.size).clamp(0.05, 1.0)
+                : 1.0);
+      final bool useEllipse =
+          (d.dsoType == 'galaxy' ||
+              d.dsoType == 'nebula' ||
+              d.dsoType == 'cluster_nebula') &&
+          minorRatio < 0.95;
+      if (useEllipse) {
+        double angle = 0.0;
+        final double? pa = d.positionAngleDeg;
+        if (pa != null) {
+          const double deltaDeg = 0.5;
+          final double paRad = pa * math.pi / 180.0;
+          final double alt2 = (d.alt + deltaDeg * math.cos(paRad)).clamp(
+            -89.9,
+            89.9,
+          );
+          final double cosAlt = math
+              .cos(d.alt * math.pi / 180.0)
+              .abs()
+              .clamp(0.05, 1.0);
+          final double az2 = d.az + deltaDeg * math.sin(paRad) / cosAlt;
+          final Offset? p2 = proj(az2, alt2);
+          if (p2 != null && (p2 - o).distance > 0.01) {
+            angle = math.atan2(p2.dy - o.dy, p2.dx - o.dx);
+          }
+        }
+        canvas.save();
+        canvas.translate(o.dx, o.dy);
+        canvas.rotate(angle);
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: r * 2,
+            height: r * 2 * minorRatio,
+          ),
+          stroke,
+        );
+        canvas.restore();
+      } else {
+        canvas.drawCircle(o, r, stroke);
+      }
     }
 
     // 6) 星点：视星等 → 半径/亮度；B−V → 颜色；60fps 闪烁；亮星带加法光晕；白天淡出。

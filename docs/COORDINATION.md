@@ -4385,6 +4385,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增 skyDomeDsoRadiusPx 纯函数测试） | 2026-12-18 02:13 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L153（DSO 类型着色/角径半径）+ sky_dome 6 处锚点重定位（488/552/949/1608/1653/2041）） | 2026-12-18 02:13 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L153 协调行） | 2026-12-18 02:13 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（DSO 椭圆：星系/星云按轴比绘制椭圆，位置角已知时按天球 PA 投影方向旋转） | 2026-12-18 02:19 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（DSO 用例新增星系对象（轴比0.4/PA35）渲染不抛异常断言） | 2026-12-18 02:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

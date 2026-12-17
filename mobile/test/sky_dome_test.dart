@@ -758,7 +758,7 @@ void _registerDsoCardTest() {
         sourceUrl: '',
         license: 'test',
         attribution: 'test',
-        count: 1,
+        count: 2,
         generatedUtc: '2026-01-01T00:00:00Z',
       ),
       objects: const <DsoObject>[
@@ -771,6 +771,19 @@ void _registerDsoCardTest() {
           zhName: '测试星团',
           magnitude: 5.8,
           sizeArcmin: 20,
+        ),
+        DsoObject(
+          name: 'GX1',
+          dsoType: 'galaxy',
+          raDeg: 350,
+          decDeg: -52,
+          constellation: 'Tst',
+          zhName: '测试星系',
+          magnitude: 7.5,
+          sizeArcmin: 30,
+          sizeMinorArcmin: 12,
+          axisRatio: 0.4,
+          positionAngleDeg: 35,
         ),
       ],
     );
@@ -807,6 +820,7 @@ void _registerDsoCardTest() {
       ),
     );
     await tester.pump();
+    expect(tester.takeException(), isNull);
     // RA 0h Dec −52° 在赤道测站春分正午：正南仰角约 38°。
     final Offset p = skyDomeProject(
       azDeg: 180,
