@@ -253,7 +253,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _proactiveNotifier = widget.proactiveNotifier ?? LocalProactiveNotifier(onTap: _openAgentWatchTab);
       _proactiveAgent!.addListener(_onAgentForNotifications);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onAgentForNotifications();
+        if (!mounted) return;
+        _onAgentForNotifications();
+        // 通知点击冷启动：初始化后查询 launch details，命中则切 AI 值守页。
+        unawaited(_proactiveNotifier?.handleLaunchTap() ?? Future<void>.value());
       });
     }
     if (!_bootConnectTried) {

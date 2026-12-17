@@ -4181,6 +4181,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（resumed 时调用 radio.retryReconnectNow()（行内保持行数）） | 2026-12-17 21:00 | 本笔 |
 | `mobile/test/radio_controller_test.dart` | 冲刺线/6fc90c2d（新增 retryReconnectNow 两例测试（立即重试/主动断开不重试）） | 2026-12-17 21:00 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L117：回前台立即重试退避重连 + 真机闭环） | 2026-12-17 21:00 | 本笔 |
+| `mobile/lib/services/proactive_notifier.dart` | 冲刺线/6fc90c2d（新增 ProactiveNotificationHost 可测宿主缝 + handleLaunchTap 冷启动 launch details） | 2026-12-17 21:08 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（首帧后调用 handleLaunchTap（通知点击冷启动切 AI 值守页）） | 2026-12-17 21:08 | 本笔 |
+| `mobile/test/proactive_notifier_test.dart` | 冲刺线/6fc90c2d（新增通知封装 3 项测试（回调/冷启动/非通知启动）） | 2026-12-17 21:08 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（_FakeProactiveNotifier 实现 handleLaunchTap） | 2026-12-17 21:08 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

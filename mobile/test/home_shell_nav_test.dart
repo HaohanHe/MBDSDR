@@ -140,6 +140,8 @@ class _FakeProactiveNotifier implements ProactiveNotifier {
   final List<({int id, String title, String body})> shown =
       <({int id, String title, String body})>[];
   @override
+  Future<void> handleLaunchTap() async {}
+  @override
   Future<bool> show({
     required int id,
     required String title,
