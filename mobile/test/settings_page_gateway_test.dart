@@ -16,6 +16,7 @@ import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/pages/settings_page.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
+import 'package:mbdsdr_mobile/services/lan_discovery.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:provider/provider.dart';
@@ -224,6 +225,7 @@ Finder _fieldByLabel(String label) =>
     find.ancestor(of: find.text(label), matching: find.byType(TextField));
 
 void main() {
+  _registerDiscoveryTest();
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('状态客户端拒绝缺少信封字段的半截回执', () async {
@@ -2176,5 +2178,60 @@ void main() {
     expect(settings.deviceGatewayPairingConfirmed, isTrue);
     expect(settings.deviceGatewayPaired, isTrue);
     expect(find.text('已配对 · 目镜（认星）'), findsOneWidget);
+  });
+}
+
+class _FakeDiscovery extends LanDesktopDiscovery {
+  _FakeDiscovery(this.found);
+  final List<DiscoveredDesktop> found;
+  @override
+  Future<List<DiscoveredDesktop>> discover() async => found;
+}
+
+void _registerDiscoveryTest() {
+  testWidgets('局域网发现电脑：点结果自动填 host/port（不填配对码）', (tester) async {
+    tester.view.physicalSize = const Size(420, 5200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+    await tester.pumpWidget(
+      _wrapSettings(
+        SettingsPage(
+          settings: settings,
+          radio: radio,
+          lanDiscovery: _FakeDiscovery(const <DiscoveredDesktop>[
+            DiscoveredDesktop(host: '192.168.1.77', port: 8771, name: '书房电脑'),
+          ]),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final Finder btn = find.byKey(const Key('settings-gateway-discover'));
+    await tester.ensureVisible(btn);
+    await tester.pump();
+    await tester.tap(btn);
+    await tester.pump();
+    await tester.pump();
+
+    final Finder chip = find.byKey(
+      const ValueKey<String>('settings-gateway-found-192.168.1.77:8771'),
+    );
+    await tester.ensureVisible(chip);
+    await tester.pump();
+    expect(find.textContaining('书房电脑'), findsOneWidget);
+    expect(find.textContaining('发现包不含配对码'), findsOneWidget);
+    await tester.tap(chip);
+    await tester.pump();
+
+    expect(settings.controlHubHost, '192.168.1.77');
+    expect(settings.deviceGatewayPort, 8771);
+    expect(settings.deviceGatewayToken, isEmpty);
   });
 }

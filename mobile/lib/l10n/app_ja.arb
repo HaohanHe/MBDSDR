@@ -1157,5 +1157,10 @@
   "skyDomeAssetUnavailable": "星表を利用できません：{error}",
   "skyDomeFollow": "向きに追従",
   "skyDomeFollowWaiting": "追従中：コンパス/姿勢を待機中…",
-  "skyDomeFollowFailed": "コンパス/姿勢を取得できません：センサーや校正を確認してください"
+  "skyDomeFollowFailed": "コンパス/姿勢を取得できません：センサーや校正を確認してください",
+  "settingsGatewayDiscover": "PC を探す（LAN）",
+  "settingsGatewayDiscovering": "同じ Wi-Fi の PC を検索中…",
+  "settingsGatewayDiscoverNone": "PC が見つかりません：PC 側で「多デバイスゲートウェイ」が起動し、同じ Wi-Fi にいるか確認してください",
+  "settingsGatewayDiscoverHelp": "PC のアドレスとポートのみ自動入力します。ペアリングコードは PC 側の 6 桁を入力してください（検出パケットに含みません）",
+  "settingsGatewayApplied": "{host}:{port} を入力しました。PC 側の 6 桁ペアリングコードを入力してください"
 }

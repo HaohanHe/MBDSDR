@@ -4243,6 +4243,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 3 个跟随朝向键） | 2026-12-17 23:00 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 3 个跟随朝向键） | 2026-12-17 23:00 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L131：传感器朝向跟随 + 真机目视） | 2026-12-17 23:01 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 冲刺线/6fc90c2d（DeviceGateway 接入发现应答器（allow_lan 时随网关启停，新增 discovery_port/discovery_name）） | 2026-12-17 23:13 | 本笔 |
+| `mbdsdr_ai/lan_discovery.py` | 冲刺线/6fc90c2d（新增桌面侧局域网 UDP 发现应答器（MBDSDR_DISCOVER_V1，不含配对码）） | 2026-12-17 23:13 | 本笔 |
+| `mbdsdr_ai/tests/test_lan_discovery.py` | 冲刺线/6fc90c2d（新增发现协议 4 项测试（无密钥字段/探针严格/回环应答/网关联动）） | 2026-12-17 23:13 | 本笔 |
+| `mobile/lib/services/lan_discovery.dart` | 冲刺线/6fc90c2d（新增手机侧 UDP 发现客户端（strict 解析/广播/超时返回空）） | 2026-12-17 23:13 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（多设备网关分区新增「发现电脑（局域网）」按钮+结果 chip 自动填 host/port（不含配对码）） | 2026-12-17 23:13 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 5 个网关发现键（zh）） | 2026-12-17 23:13 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 5 个网关发现键（en）） | 2026-12-17 23:13 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 5 个网关发现键（ja）） | 2026-12-17 23:13 | 本笔 |
+| `mobile/test/lan_discovery_test.dart` | 冲刺线/6fc90c2d（新增解析器 + 回环 UDP 发现测试） | 2026-12-17 23:13 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 冲刺线/6fc90c2d（新增发现→chip→自动填 host/port 且配对码仍为空测试） | 2026-12-17 23:13 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

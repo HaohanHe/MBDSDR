@@ -1075,7 +1075,9 @@ class DeviceGateway:
                  headset_commands: Optional[HeadsetCommandRegistry] = None,
                  command_operator_token: Optional[str] = None,
                  sensor_hub: Optional[Any] = None,
-                 allow_live: bool = False):
+                 allow_live: bool = False,
+                 discovery_port: Optional[int] = None,
+                 discovery_name: str = "MBDSDR Desktop"):
         self.host = _validate_bind(host, allow_lan)
         self.port = int(port)
         self.allow_lan = bool(allow_lan)
@@ -1095,6 +1097,10 @@ class DeviceGateway:
         #: 对方空闲”的检查/写入竞态。未注入时网关自身仍保证原子签发。
         self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
         self._allow_live = bool(allow_live)
+        #: 局域网 UDP 发现应答（allow_lan 时随 start() 启动；端口 None=默认 8772，0=临时端口）
+        self._discovery_port = discovery_port
+        self._discovery_name = str(discovery_name or "MBDSDR Desktop")
+        self.discovery: Optional[Any] = None
         #: 电脑 Agent → 头显命令通道。operator token 与设备配对 token 分离，
         #: 但共用 Bearer 认证；token 不进健康检查、响应或日志。
         self.headset_commands = headset_commands or HeadsetCommandRegistry()
@@ -1981,6 +1987,20 @@ class DeviceGateway:
         self._thread = threading.Thread(target=self._server.serve_forever,
                                         daemon=True)
         self._thread.start()
+        if self.allow_lan:
+            try:
+                from .lan_discovery import (DEFAULT_DISCOVERY_PORT,
+                                            GatewayDiscoveryResponder)
+                port = (DEFAULT_DISCOVERY_PORT if self._discovery_port is None
+                        else int(self._discovery_port))
+                responder = GatewayDiscoveryResponder(
+                    http_port=self.port, name=self._discovery_name,
+                    bind_host="0.0.0.0", port=port)
+                responder.start()
+                self.discovery = responder
+            except Exception:
+                # 发现端口被占/无网络权限不得拖垮 HTTP 网关：手机仍可手动填地址。
+                self.discovery = None
         return f"http://{self.host}:{self.port}/"
 
     def stop(self) -> bool:
@@ -1989,6 +2009,13 @@ class DeviceGateway:
         不能在 shutdown/join 成功前清空引用：shutdown 抛错或 join 超时后，
         调用方必须还能对同一个 server/thread 重试，否则会留下无句柄的监听。
         """
+        discovery = self.discovery
+        if discovery is not None:
+            try:
+                discovery.stop()
+            except Exception:
+                pass
+            self.discovery = None
         server = self._server
         thread = self._thread
         if server is not None:

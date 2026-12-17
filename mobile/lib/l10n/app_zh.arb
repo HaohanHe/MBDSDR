@@ -1649,5 +1649,20 @@
   },
   "skyDomeFollow": "跟随朝向",
   "skyDomeFollowWaiting": "朝向跟随中：等待罗盘/姿态…",
-  "skyDomeFollowFailed": "未取到罗盘/姿态：请检查传感器或校准后再试"
+  "skyDomeFollowFailed": "未取到罗盘/姿态：请检查传感器或校准后再试",
+  "settingsGatewayDiscover": "发现电脑（局域网）",
+  "settingsGatewayDiscovering": "正在寻找同一 Wi-Fi 下的电脑…",
+  "settingsGatewayDiscoverNone": "没发现电脑：请确认电脑端已启动「多设备网关」且与手机在同一 Wi-Fi",
+  "settingsGatewayDiscoverHelp": "只自动填入电脑地址与端口；配对码仍需从电脑端查看后输入（发现包不含配对码）",
+  "settingsGatewayApplied": "已填入 {host}:{port}，请继续输入电脑端的 6 位配对码",
+  "@settingsGatewayApplied": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "port": {
+        "type": "String"
+      }
+    }
+  }
 }

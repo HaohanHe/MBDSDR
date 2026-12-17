@@ -1157,5 +1157,10 @@
   "skyDomeAssetUnavailable": "Star catalog unavailable: {error}",
   "skyDomeFollow": "Follow heading",
   "skyDomeFollowWaiting": "Following: waiting for compass/motion…",
-  "skyDomeFollowFailed": "No compass/motion data: check sensors or calibration"
+  "skyDomeFollowFailed": "No compass/motion data: check sensors or calibration",
+  "settingsGatewayDiscover": "Find desktop (LAN)",
+  "settingsGatewayDiscovering": "Looking for desktops on the same Wi-Fi…",
+  "settingsGatewayDiscoverNone": "No desktop found: make sure the desktop device gateway is running and on the same Wi-Fi",
+  "settingsGatewayDiscoverHelp": "Fills in the desktop address and port only; the 6-digit pairing code still comes from the desktop (discovery carries no pairing code)",
+  "settingsGatewayApplied": "Filled {host}:{port} — now enter the 6-digit pairing code shown on the desktop"
 }

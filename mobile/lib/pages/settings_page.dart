@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/device_gateway_client.dart';
+import '../services/lan_discovery.dart';
 import '../services/device_gateway_status_controller.dart';
 import '../services/radio_controller.dart';
 import '../services/settings_service.dart';
@@ -27,6 +28,7 @@ class SettingsPage extends StatefulWidget {
     required this.settings,
     required this.radio,
     this.gatewayClientBuilder,
+    this.lanDiscovery,
     this.aiFocusTick = 0,
     super.key,
   });
@@ -45,6 +47,9 @@ class SettingsPage extends StatefulWidget {
   /// 默认指向真实桌面网关；测试注入 fake 传输即可离线验证配对/全景路径。
   final DeviceGatewayClient Function(String host, int port)?
   gatewayClientBuilder;
+
+  /// 局域网发现器（测试可注入返回固定结果的子类）；null 时用真实 UDP 广播。
+  final LanDesktopDiscovery? lanDiscovery;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -78,6 +83,10 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _lastGatewayHost;
   late int _lastGatewayPort;
   late String _lastGatewayToken;
+
+  bool _gwDiscovering = false;
+  bool _gwDiscoverAttempted = false;
+  List<DiscoveredDesktop> _gwFound = const <DiscoveredDesktop>[];
 
   /// 最近一次取回的全景摘要（null = 还没取过）。
   String? _gwPanoramaText;
@@ -311,6 +320,39 @@ class _SettingsPageState extends State<SettingsPage> {
     } on FormatException catch (e) {
       _toast(e.message, error: true);
     }
+  }
+
+  Future<void> _discoverDesktop() async {
+    if (_gwDiscovering) return;
+    setState(() {
+      _gwDiscovering = true;
+      _gwDiscoverAttempted = false;
+      _gwFound = const <DiscoveredDesktop>[];
+    });
+    List<DiscoveredDesktop> found;
+    try {
+      found = await (widget.lanDiscovery ?? LanDesktopDiscovery()).discover();
+    } catch (_) {
+      found = const <DiscoveredDesktop>[];
+    }
+    if (!mounted) return;
+    setState(() {
+      _gwDiscovering = false;
+      _gwDiscoverAttempted = true;
+      _gwFound = found;
+    });
+  }
+
+  void _applyDiscoveredDesktop(DiscoveredDesktop d) {
+    setState(() {
+      _chHostCtrl.text = d.host;
+      _gwPortCtrl.text = '${d.port}';
+      widget.settings.controlHubHost = d.host;
+      widget.settings.deviceGatewayPort = d.port;
+      _lastGatewayHost = d.host;
+      _lastGatewayPort = d.port;
+    });
+    _toast(AppLocalizations.of(context)!.settingsGatewayApplied(d.host, '${d.port}'));
   }
 
   DeviceGatewayClient _gatewayClient({String? host, int? port}) {
@@ -1306,6 +1348,74 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
               style: AppTokens.auxiliary,
             ),
+            const SizedBox(height: AppTokens.spacingS),
+            Wrap(
+              spacing: AppTokens.spacingS,
+              runSpacing: AppTokens.spacingS,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                OutlinedButton.icon(
+                  key: const Key('settings-gateway-discover'),
+                  onPressed: _gwDiscovering ? null : _discoverDesktop,
+                  icon: _gwDiscovering
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(
+                          Icons.wifi_find_outlined,
+                          size: AppTokens.iconSizeInline,
+                        ),
+                  label: Text(l10n.settingsGatewayDiscover),
+                ),
+              ],
+            ),
+            if (_gwDiscovering)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTokens.spacingS),
+                child: Text(
+                  l10n.settingsGatewayDiscovering,
+                  style: AppTokens.auxiliary,
+                ),
+              )
+            else if (_gwDiscoverAttempted && _gwFound.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTokens.spacingS),
+                child: Text(
+                  l10n.settingsGatewayDiscoverNone,
+                  style: AppTokens.auxiliary,
+                ),
+              )
+            else if (_gwFound.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTokens.spacingS),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      l10n.settingsGatewayDiscoverHelp,
+                      style: AppTokens.auxiliary,
+                    ),
+                    const SizedBox(height: AppTokens.spacingS),
+                    Wrap(
+                      spacing: AppTokens.spacingS,
+                      runSpacing: AppTokens.spacingS,
+                      children: <Widget>[
+                        for (final DiscoveredDesktop d in _gwFound)
+                          ActionChip(
+                            key: ValueKey<String>(
+                              'settings-gateway-found-${d.host}:${d.port}',
+                            ),
+                            avatar: const Icon(Icons.computer, size: 16),
+                            label: Text('${d.name} · ${d.host}:${d.port}'),
+                            onPressed: () => _applyDiscoveredDesktop(d),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: AppTokens.spacingM),
             TextField(
               controller: _gwPortCtrl,
