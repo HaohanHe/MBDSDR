@@ -567,4 +567,163 @@ void main() {
     await tester.pump();
     expect(opened, 1);
   });
+  test('留痕：提议/忽略/重连成功与失败均记录真实动作与错误；清空生效', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => DateTime.utc(2026, 12, 17, 10, 0),
+    );
+    addTearDown(agent.dispose);
+
+    expect(
+      agent.audit.any((ProactiveAuditEntry e) =>
+          e.kind == ProactiveAuditKind.proposed &&
+          e.action == ProactiveAction.reconnectReceiver &&
+          e.at == DateTime.utc(2026, 12, 17, 10, 0)),
+      isTrue,
+    );
+    final int proposedBefore = agent.audit
+        .where((ProactiveAuditEntry e) => e.kind == ProactiveAuditKind.proposed)
+        .length;
+    // 条件消失再出现算新事件 → 重新记一次「提议」。
+    settings.proactiveReceiverWatch = false;
+    settings.proactiveReceiverWatch = true;
+    expect(
+      agent.audit
+          .where((ProactiveAuditEntry e) => e.kind == ProactiveAuditKind.proposed)
+          .length,
+      proposedBefore + 1,
+    );
+
+    agent.dismiss('station_missing');
+    expect(agent.audit.first.kind, ProactiveAuditKind.dismissed);
+    expect(agent.audit.first.action, ProactiveAction.openSettings);
+
+    expect(await agent.perform(ProactiveAction.reconnectReceiver), isTrue);
+    expect(agent.audit[0].kind, ProactiveAuditKind.succeeded);
+    expect(agent.audit[1].kind, ProactiveAuditKind.accepted);
+    expect(agent.audit[1].action, ProactiveAction.reconnectReceiver);
+
+    agent.clearAudit();
+    expect(agent.audit, isEmpty);
+
+    final _FakeRadio bad = _FakeRadio()..failConnect = true;
+    final ProactiveAgentController failed = ProactiveAgentController(
+      settings: settings,
+      radio: bad,
+    );
+    addTearDown(failed.dispose);
+    expect(await failed.reconnectReceiver(), isFalse);
+    expect(failed.audit[0].kind, ProactiveAuditKind.failed);
+    expect(failed.audit[0].error, contains('connection refused'));
+    expect(failed.audit[1].kind, ProactiveAuditKind.accepted);
+  });
+
+  test('分项开关：关闭接收机值守/信号活动提醒后对应建议消失，重新打开恢复', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isTrue,
+    );
+    expect(settings.proactiveReceiverWatch, isTrue);
+    settings.proactiveReceiverWatch = false;
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isFalse,
+    );
+    settings.proactiveReceiverWatch = true;
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isTrue,
+    );
+
+    settings.addActivity(
+      frequencyHz: 145800000,
+      levelDbfs: -50,
+      mode: 'nfm',
+      source: 'scan',
+      epochMsUtc: 9000,
+    );
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.action == ProactiveAction.openSpectrum),
+      isTrue,
+    );
+    settings.proactiveSignalReminders = false;
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.action == ProactiveAction.openSpectrum),
+      isFalse,
+    );
+    settings.proactiveSignalReminders = true;
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.action == ProactiveAction.openSpectrum),
+      isTrue,
+    );
+  });
+
+  testWidgets('面板显示最近动作留痕与下一场过境行，清空按钮生效', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => DateTime.utc(2026, 12, 17, 10, 2),
+    );
+    addTearDown(agent.dispose);
+    agent.updateNextPass(Pass(
+      name: 'ISS',
+      catalogNumber: 25544,
+      riseTime: DateTime.utc(2026, 12, 17, 20, 30),
+      riseAz: 0,
+      setTime: DateTime.utc(2026, 12, 17, 20, 40),
+      setAz: 0,
+      maxEl: 40,
+      maxTime: DateTime.utc(2026, 12, 17, 20, 35),
+    ));
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('zh'),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ProactiveBriefingPanel(controller: agent),
+        ),
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.textContaining('下一事件：ISS'), findsOneWidget);
+    // 留痕默认折叠：明细不在屏上，点开才显示。
+    expect(find.text('最近动作（本次会话）'), findsOneWidget);
+    expect(find.textContaining('已感知并提议'), findsNothing);
+    await tester.ensureVisible(find.text('最近动作（本次会话）'));
+    await tester.tap(find.text('最近动作（本次会话）'));
+    await tester.pump();
+    expect(find.textContaining('已感知并提议'), findsWidgets);
+    final Finder clear = find.text('清空');
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pump();
+    expect(find.text('最近动作（本次会话）'), findsNothing);
+  });
 }

@@ -199,6 +199,12 @@ const String _kProactiveLocalEnabled = 'proactiveLocalEnabled';
 /// 主动过境提醒开关（默认开）：关闭后不提示 15 分钟内/进行中的过境。
 const String _kProactivePassReminders = 'proactivePassReminders';
 
+/// 接收机断连值守开关（默认开）：关闭后不提议重连。
+const String _kProactiveReceiverWatch = 'proactiveReceiverWatch';
+
+/// 信号活动提醒开关（默认开）：关闭后不提示新到的静噪/扫描活动。
+const String _kProactiveSignalReminders = 'proactiveSignalReminders';
+
 /// 频点书签列表，JSON 数组字符串落盘。
 ///
 /// 结构升级：旧版只存频率数字数组（如 `[144000000,145000000]`）；新版存对象数组
@@ -271,6 +277,8 @@ class SettingsService extends ChangeNotifier {
   bool _aiManualMode = false;
   bool _proactiveLocalEnabled = true;
   bool _proactivePassReminders = true;
+  bool _proactiveReceiverWatch = true;
+  bool _proactiveSignalReminders = true;
 
   /// 首跑引导已看过（持久化）。false = 尚未看过，首屏挂引导卡片。
   bool _firstRunGuideSeen = false;
@@ -629,6 +637,24 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 接收机断连值守开关（默认开）。读写即持久化。
+  bool get proactiveReceiverWatch => _proactiveReceiverWatch;
+  set proactiveReceiverWatch(bool value) {
+    if (_proactiveReceiverWatch == value) return;
+    _proactiveReceiverWatch = value;
+    unawaited(_kv.setBool(_kProactiveReceiverWatch, value));
+    notifyListeners();
+  }
+
+  /// 信号活动提醒开关（默认开）。读写即持久化。
+  bool get proactiveSignalReminders => _proactiveSignalReminders;
+  set proactiveSignalReminders(bool value) {
+    if (_proactiveSignalReminders == value) return;
+    _proactiveSignalReminders = value;
+    unawaited(_kv.setBool(_kProactiveSignalReminders, value));
+    notifyListeners();
+  }
+
   /// 首跑引导看过标记。读写即持久化；外壳据此决定是否挂引导卡片。
   bool get firstRunGuideSeen => _firstRunGuideSeen;
   set firstRunGuideSeen(bool value) {
@@ -931,6 +957,8 @@ class SettingsService extends ChangeNotifier {
     _aiManualMode = _kv.getBool(_kAiManualMode) ?? false;
     _proactiveLocalEnabled = _kv.getBool(_kProactiveLocalEnabled) ?? true;
     _proactivePassReminders = _kv.getBool(_kProactivePassReminders) ?? true;
+    _proactiveReceiverWatch = _kv.getBool(_kProactiveReceiverWatch) ?? true;
+    _proactiveSignalReminders = _kv.getBool(_kProactiveSignalReminders) ?? true;
 
     // 首跑引导：缺失回退 false（未看过，首屏挂引导）。
     _firstRunGuideSeen = _kv.getBool(_kFirstRunGuideSeen) ?? false;

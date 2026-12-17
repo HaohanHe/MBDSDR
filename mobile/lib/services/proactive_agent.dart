@@ -25,6 +25,27 @@ import 'settings_service.dart';
 
 enum ProactiveAction { reconnectReceiver, openSettings, openSky, openSpectrum }
 
+/// 主动 Agent 留痕类别：感知到并提议 / 用户同意执行 / 用户忽略 / 执行成功 / 执行失败。
+enum ProactiveAuditKind { proposed, accepted, dismissed, succeeded, failed }
+
+/// 一条主动 Agent 留痕（仅本次会话内存，不落盘；记录真实动作与真实错误）。
+@immutable
+class ProactiveAuditEntry {
+  const ProactiveAuditEntry({
+    required this.at,
+    required this.action,
+    required this.kind,
+    this.suggestionId,
+    this.error,
+  });
+
+  final DateTime at;
+  final ProactiveAction action;
+  final ProactiveAuditKind kind;
+  final String? suggestionId;
+  final String? error;
+}
+
 @immutable
 class ProactiveSuggestion {
   const ProactiveSuggestion({
@@ -81,9 +102,37 @@ class ProactiveAgentController extends ChangeNotifier {
   ActivityEntry? _latestSignal;
   String? _lastActivityKey;
   final Set<String> _dismissed = <String>{};
+  final Set<String> _visibleIds = <String>{};
+  final List<ProactiveAuditEntry> _audit = <ProactiveAuditEntry>[];
+  static const int _auditCap = 30;
   bool _busyReconnect = false;
   String? _actionError;
   bool _disposed = false;
+
+  /// 天空页最近一次推送的下一场过境（未推送为 null）。
+  Pass? get nextPass => _nextPass;
+
+  /// 最近动作/感知留痕：新的在前，最多 30 条；仅本次会话内存。
+  List<ProactiveAuditEntry> get audit =>
+      List<ProactiveAuditEntry>.unmodifiable(_audit.reversed);
+
+  void clearAudit() {
+    if (_disposed || _audit.isEmpty) return;
+    _audit.clear();
+    notifyListeners();
+  }
+
+  void _record(ProactiveAction action, ProactiveAuditKind kind,
+      {String? id, String? error}) {
+    _audit.add(ProactiveAuditEntry(
+      at: _clock(),
+      action: action,
+      kind: kind,
+      suggestionId: id,
+      error: error,
+    ));
+    if (_audit.length > _auditCap) _audit.removeAt(0);
+  }
 
   bool get receiverConnected => radio.status == ConnectionStatus.connected;
   bool get receiverConfigured => settings.rtlHost.trim().isNotEmpty;
@@ -121,7 +170,10 @@ class ProactiveAgentController extends ChangeNotifier {
 
   List<ProactiveSuggestion> _rawSuggestions() {
     final List<ProactiveSuggestion> out = <ProactiveSuggestion>[];
-    if (receiverConfigured && !receiverConnected && !receiverConnecting) {
+    if (settings.proactiveReceiverWatch &&
+        receiverConfigured &&
+        !receiverConnected &&
+        !receiverConnecting) {
       out.add(
         ProactiveSuggestion(
           id: 'reconnect_receiver',
@@ -151,7 +203,8 @@ class ProactiveAgentController extends ChangeNotifier {
         );
       }
     }
-    final ActivityEntry? sig = _latestSignal;
+    final ActivityEntry? sig =
+        settings.proactiveSignalReminders ? _latestSignal : null;
     if (sig != null) {
       out.add(
         ProactiveSuggestion(
@@ -211,7 +264,17 @@ class ProactiveAgentController extends ChangeNotifier {
   /// 忽略某条建议：直到该条件先消失再出现之前，不再提示（防重复打扰）。
   void dismiss(String id) {
     if (_disposed || _dismissed.contains(id)) return;
+    final List<ProactiveSuggestion> current = suggestions;
+    int idx = -1;
+    for (int i = 0; i < current.length; i++) {
+      if (current[i].id == id) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) return;
     _dismissed.add(id);
+    _record(current[idx].action, ProactiveAuditKind.dismissed, id: id);
     notifyListeners();
   }
 
@@ -235,14 +298,18 @@ class ProactiveAgentController extends ChangeNotifier {
     if (host.isEmpty) return false;
     _busyReconnect = true;
     _actionError = null;
+    _record(ProactiveAction.reconnectReceiver, ProactiveAuditKind.accepted);
     notifyListeners();
     try {
       await radio.connect(host, settings.rtlPort);
       // 用户已同意这次重连：先压住，等条件真正变化后自然恢复。
       _dismissed.add('reconnect_receiver');
+      _record(ProactiveAction.reconnectReceiver, ProactiveAuditKind.succeeded);
       return true;
     } catch (e) {
       _actionError = '$e';
+      _record(ProactiveAction.reconnectReceiver, ProactiveAuditKind.failed,
+          error: _actionError);
       return false;
     } finally {
       _busyReconnect = false;
@@ -260,10 +327,20 @@ class ProactiveAgentController extends ChangeNotifier {
       _latestSignal = latest;
     }
     // 条件已消失的忽略项要清掉，之后同类事件可以重新提醒。
-    final Set<String> activeIds = _rawSuggestions()
-        .map((ProactiveSuggestion s) => s.id)
-        .toSet();
+    final List<ProactiveSuggestion> raw = _rawSuggestions();
+    final Set<String> activeIds =
+        raw.map((ProactiveSuggestion s) => s.id).toSet();
     _dismissed.removeWhere((String id) => !activeIds.contains(id));
+    // 留痕：仅对新出现（且未被忽略）的建议记一条「已感知并提议」，
+    // 避免每次刷新重复刷屏；条件消失后再出现才算新事件。
+    if (enabled) {
+      for (final ProactiveSuggestion s in raw) {
+        if (!_dismissed.contains(s.id) && _visibleIds.add(s.id)) {
+          _record(s.action, ProactiveAuditKind.proposed, id: s.id);
+        }
+      }
+    }
+    _visibleIds.removeWhere((String id) => !activeIds.contains(id));
     notifyListeners();
   }
 

@@ -4137,6 +4137,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page aligned=false 行号 1721→1726） | 2026-12-17 19:34 | 本笔 |
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空页新增下一场过境主焦点卡（点击选中）） | 2026-12-17 19:40 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page 锚点重定位 1726→1744） | 2026-12-17 19:40 | 本笔 |
+| `mobile/lib/services/proactive_agent.dart` | 冲刺线/6fc90c2d（主动 Agent v2：本次会话留痕(提议/忽略/同意/成功/失败)+评估分项开关+nextPass 透出） | 2026-12-17 20:00 | 本笔 |
+| `mobile/lib/services/settings_service.dart` | 冲刺线/6fc90c2d（新增 proactiveReceiverWatch / proactiveSignalReminders（默认开，持久化）） | 2026-12-17 20:00 | 本笔 |
+| `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（面板新增「下一事件」行与折叠式「最近动作（本次会话）」留痕（可展开/清空）） | 2026-12-17 20:00 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（主动 Agent 分区新增 接收机断连值守 / 信号活动提醒 两个开关） | 2026-12-17 20:00 | 本笔 |
+| `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增留痕/分项开关/面板留痕与下一事件行 3 组测试） | 2026-12-17 20:00 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 12 个主动 Agent 留痕/开关 l10n 键（zh/en/ja 同步）） | 2026-12-17 20:00 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 12 个主动 Agent 留痕/开关 l10n 键） | 2026-12-17 20:00 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 12 个主动 Agent 留痕/开关 l10n 键） | 2026-12-17 20:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

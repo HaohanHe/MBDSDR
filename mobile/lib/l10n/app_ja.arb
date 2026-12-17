@@ -1,6 +1,5 @@
 {
   "@@locale": "ja",
-
   "navSpectrum": "スペクトラム",
   "navSky": "スカイ",
   "navAi": "AI",
@@ -37,20 +36,17 @@
   "remoteSkyPassMaxAlt": "最大 {alt}°",
   "remoteSkyNoPasses": "今後 24 時間にパスなし",
   "remoteSkyPassesUnknown": "不明（デスクトップ側から未提供）",
-
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",
   "statusReconnecting": "接続が切れました。自動再接続中",
   "statusDisconnected": "rtl_tcp 未接続",
   "statusConnectFailed": "接続に失敗しました",
-
   "guideTitle": "初めてですか？3ステップで始めましょう",
   "guideStep1": "「設定」で rtl_tcp のホストとポートを入力（PC とスマホは同じ Wi-Fi に）",
   "guideStep2": "スペクトラムに戻って「接続」をタップ。ウォーターフォールが動けば接続完了",
   "guideStep3": "ウォーターフォールをタップして周波数を選び、復調モードを合わせると聴けます",
   "guideDismiss": "わかりました",
   "guideOpenSettings": "設定を開く",
-
   "emptyNotConnectedTitle": "rtl_tcp 未接続",
   "emptyNotConnectedMessage": "「設定」で受信機のホストとポートを確認し、PC または Raspberry Pi で rtl_tcp を起動してください。",
   "emptyConnect": "接続",
@@ -60,7 +56,6 @@
   "emptyNoSatellitesTitle": "利用可能な衛星データがありません",
   "emptyNoSatellitesMessage": "軌道要素（TLE）をまだ読み込めていません。ネットワークを確認して更新するか、先に測定局の位置を設定してください。",
   "emptyRefresh": "更新",
-
   "settingsSectionRtlTcp": "rtl_tcp 受信機",
   "settingsHostLabel": "ホスト",
   "settingsHostHint": "例：192.168.1.10",
@@ -76,7 +71,9 @@
   "settingsGatewayEndpoint": "デスクトップゲートウェイ：{endpoint}（ホストは ControlHub セクション由来）",
   "@settingsGatewayEndpoint": {
     "placeholders": {
-      "endpoint": {"type": "String"}
+      "endpoint": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPortHint": "既定 8771",
@@ -96,7 +93,9 @@
   "settingsGatewayPaired": "ペアリング済み · {role}",
   "@settingsGatewayPaired": {
     "placeholders": {
-      "role": {"type": "String"}
+      "role": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayNotPaired": "未ペアリング",
@@ -106,28 +105,50 @@
   "settingsGatewayRosterSummary": "名簿（{count} 台）：{items}",
   "@settingsGatewayRosterSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "items": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPanoramaSummary": "観測地点 {site} · 太陽高度 {sunAlt}° · 天気 {weather} · 宇宙天気 {space} · {index} · 欠落 {missing}",
   "@settingsGatewayPanoramaSummary": {
     "placeholders": {
-      "site": {"type": "String"},
-      "sunAlt": {"type": "String"},
-      "weather": {"type": "String"},
-      "space": {"type": "String"},
-      "index": {"type": "String"},
-      "missing": {"type": "String"}
+      "site": {
+        "type": "String"
+      },
+      "sunAlt": {
+        "type": "String"
+      },
+      "weather": {
+        "type": "String"
+      },
+      "space": {
+        "type": "String"
+      },
+      "index": {
+        "type": "String"
+      },
+      "missing": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayIndexKnown": "観星指数 {score} · {level}{detail}",
   "@settingsGatewayIndexKnown": {
     "description": "権威端の tonight.index の既知結果。score/level は再計算せず、detail は text を転記",
     "placeholders": {
-      "score": {"type": "String"},
-      "level": {"type": "String"},
-      "detail": {"type": "String"}
+      "score": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayIndexUnknown": "観星指数 不明",
@@ -135,9 +156,15 @@
   "@settingsGatewayAstroKnown": {
     "description": "権威端 tonight.astro の既知 text/at/source。端末では再計算しない",
     "placeholders": {
-      "detail": {"type": "String"},
-      "at": {"type": "String"},
-      "source": {"type": "String"}
+      "detail": {
+        "type": "String"
+      },
+      "at": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayAstroUnknown": "シーイング/透明度 不明",
@@ -150,37 +177,49 @@
   "settingsGatewayWeatherCloud": "雲量 {cloud}%",
   "@settingsGatewayWeatherCloud": {
     "placeholders": {
-      "cloud": {"type": "String"}
+      "cloud": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceKp": "Kp {kp}",
   "@settingsGatewaySpaceKp": {
     "placeholders": {
-      "kp": {"type": "String"}
+      "kp": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceF107": "F10.7 {f107}",
   "@settingsGatewaySpaceF107": {
     "placeholders": {
-      "f107": {"type": "String"}
+      "f107": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceSsn": "SSN {ssn}",
   "@settingsGatewaySpaceSsn": {
     "placeholders": {
-      "ssn": {"type": "String"}
+      "ssn": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceXray": "X線 {xray}",
   "@settingsGatewaySpaceXray": {
     "placeholders": {
-      "xray": {"type": "String"}
+      "xray": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpacePartial": "不完全（{items}）",
   "@settingsGatewaySpacePartial": {
     "placeholders": {
-      "items": {"type": "String"}
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayStatus": "デスクトップ状態を取得",
@@ -191,15 +230,25 @@
   "settingsGatewayStatusCompactMissing": " · 欠落 {missing}",
   "@settingsGatewayStatusCompactMissing": {
     "placeholders": {
-      "missing": {"type": "String"}
+      "missing": {
+        "type": "String"
+      }
     }
   },
   "@settingsGatewayStatusSummary": {
     "placeholders": {
-      "station": {"type": "String"},
-      "sdr": {"type": "String"},
-      "gnss": {"type": "String"},
-      "missing": {"type": "String"}
+      "station": {
+        "type": "String"
+      },
+      "sdr": {
+        "type": "String"
+      },
+      "gnss": {
+        "type": "String"
+      },
+      "missing": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayOnline": "オンライン",
@@ -211,62 +260,84 @@
   "settingsGatewaySdrDevice": "デバイス {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {
-      "device": {"type": "String"}
+      "device": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssPort": "ポート {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {
-      "port": {"type": "String"}
+      "port": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrReconnect": "自動再接続 {attempts}/{maxAttempts}",
   "@settingsGatewaySdrReconnect": {
     "placeholders": {
-      "attempts": {"type": "String"},
-      "maxAttempts": {"type": "String"}
+      "attempts": {
+        "type": "String"
+      },
+      "maxAttempts": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrReconnectUnlimited": "自動再接続 {attempts} 回目・継続中",
   "@settingsGatewaySdrReconnectUnlimited": {
     "placeholders": {
-      "attempts": {"type": "String"}
+      "attempts": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrRetry": "{delay} s 後に再試行",
   "@settingsGatewaySdrRetry": {
     "placeholders": {
-      "delay": {"type": "String"}
+      "delay": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayUpdated": "更新 {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {
-      "time": {"type": "String"}
+      "time": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssSatellites": "衛星 {count}",
   "@settingsGatewayGnssSatellites": {
     "placeholders": {
-      "count": {"type": "String"}
+      "count": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssHdop": "HDOP {hdop}",
   "@settingsGatewayGnssHdop": {
     "placeholders": {
-      "hdop": {"type": "String"}
+      "hdop": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayReason": "理由 {reason}",
   "@settingsGatewayReason": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayStatusFailed": "デスクトップ状態の取得に失敗：{reason}",
   "@toastGatewayStatusFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPasses": "パスを取得",
@@ -274,16 +345,26 @@
   "settingsGatewayPassesSummary": "パス（{count} 回）：{items}",
   "@settingsGatewayPassesSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "items": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesItem": "{name} {time} 最大仰角 {alt}°",
   "@settingsGatewayPassesItem": {
     "placeholders": {
-      "name": {"type": "String"},
-      "time": {"type": "String"},
-      "alt": {"type": "String"}
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrum": "スペクトルスナップショットを取得",
@@ -292,27 +373,47 @@
   "settingsGatewaySpectrumSummary": "スペクトル（{mode}）：中心 {center} MHz · サンプル {rate} MHz · {bins} bin · ピーク {peak} · ノイズフロア {noise} dB · フレーム経過 {age}",
   "@settingsGatewaySpectrumSummary": {
     "placeholders": {
-      "mode": {"type": "String"},
-      "center": {"type": "String"},
-      "rate": {"type": "String"},
-      "bins": {"type": "String"},
-      "peak": {"type": "String"},
-      "noise": {"type": "String"},
-      "age": {"type": "String"}
+      "mode": {
+        "type": "String"
+      },
+      "center": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      },
+      "bins": {
+        "type": "String"
+      },
+      "peak": {
+        "type": "String"
+      },
+      "noise": {
+        "type": "String"
+      },
+      "age": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrumPeak": "{freq} MHz / {power} dB",
   "@settingsGatewaySpectrumPeak": {
     "placeholders": {
-      "freq": {"type": "String"},
-      "power": {"type": "String"}
+      "freq": {
+        "type": "String"
+      },
+      "power": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrumNoPeak": "有限 bin なし",
   "settingsGatewaySpectrumAge": "{age} 秒",
   "@settingsGatewaySpectrumAge": {
     "placeholders": {
-      "age": {"type": "String"}
+      "age": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrumAgeUnknown": "不明",
@@ -320,38 +421,58 @@
   "settingsGatewaySpectrumNullBins": "{count} 個の bin が非有限",
   "@settingsGatewaySpectrumNullBins": {
     "placeholders": {
-      "count": {"type": "String"}
+      "count": {
+        "type": "String"
+      }
     }
   },
   "toastGatewaySpectrumFailed": "スペクトル取得に失敗：{reason}",
   "@toastGatewaySpectrumFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayFuse": "融合を取得",
   "settingsGatewayFuseSummary": "融合（{count} 件・{level}）：方位 {az}°・高度 {alt}°・精度 ±{acc}°・取得元 {sources}",
   "@settingsGatewayFuseSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "level": {"type": "String"},
-      "az": {"type": "String"},
-      "alt": {"type": "String"},
-      "acc": {"type": "String"},
-      "sources": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      },
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      },
+      "acc": {
+        "type": "String"
+      },
+      "sources": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayFuseUnavailable": "融合は利用できません：{reason}",
   "@settingsGatewayFuseUnavailable": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayFuseNoReason": "権威端から理由がありません",
   "toastGatewayFuseFailed": "融合の取得に失敗：{reason}",
   "@toastGatewayFuseFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPoses": "姿勢を取得",
@@ -359,44 +480,68 @@
   "settingsGatewayPosesSummary": "姿勢（{count} 件）：{items}",
   "@settingsGatewayPosesSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "items": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPoseItem": "{role}・方位 {az}° 高度 {alt}° ±{acc}°",
   "@settingsGatewayPoseItem": {
     "placeholders": {
-      "role": {"type": "String"},
-      "az": {"type": "String"},
-      "alt": {"type": "String"},
-      "acc": {"type": "String"}
+      "role": {
+        "type": "String"
+      },
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      },
+      "acc": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPoseIdentification": "・{name} HIP {hip} 角距離 {sep}°",
   "@settingsGatewayPoseIdentification": {
     "placeholders": {
-      "name": {"type": "String"},
-      "hip": {"type": "String"},
-      "sep": {"type": "String"}
+      "name": {
+        "type": "String"
+      },
+      "hip": {
+        "type": "String"
+      },
+      "sep": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayPosesFailed": "姿勢の取得に失敗：{reason}",
   "@toastGatewayPosesFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayLeaseFree": "リース：空き",
   "settingsGatewayLeaseHeld": "リース：{holder} が使用中",
   "@settingsGatewayLeaseHeld": {
     "placeholders": {
-      "holder": {"type": "String"}
+      "holder": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayPassesFailed": "パスの取得に失敗：{reason}",
   "@toastGatewayPassesFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayNameRequired": "先にデバイス名を入力してください",
@@ -405,7 +550,9 @@
   "toastGatewayPairFailed": "ペアリング失敗：{reason}",
   "@toastGatewayPairFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayUnpaired": "ペアリングを解除しました",
@@ -439,13 +586,11 @@
   "languageNameZh": "简体中文",
   "languageNameEn": "English",
   "languageNameJa": "日本語",
-
   "timingTitle": "時刻同期",
   "timingSystemClock": "システム {time} UTC",
   "timingFixLine": "fix {time}  Δt {deltaMs} ms",
   "timingGnssNoFix": "GNSS fix なし",
   "timingNoGnss": "GNSS 時刻なし",
-
   "deviceStatusLabel": "状態",
   "deviceBackendLabel": "バックエンド",
   "deviceSampleRateLabel": "サンプルレート",
@@ -455,7 +600,6 @@
   "connStatusReconnecting": "再接続待ち",
   "connStatusError": "接続失敗",
   "connStatusDisconnected": "未接続",
-
   "toastHostSaved": "ホストを保存しました",
   "toastPortInvalid": "ポートは 1–65535 の整数で入力してください",
   "toastPortSaved": "ポートを保存しました",
@@ -475,7 +619,6 @@
   "toastLocationSaved": "現在地を書き込みました",
   "toastLocationFailed": "測位に失敗しました：{error}",
   "toastLanguageSaved": "言語を切り替えました",
-
   "chatSessionListTooltip": "会話リスト",
   "chatSessionTitleFallback": "新しい会話",
   "chatCompactEmpty": "この会話にはまだ圧縮できる履歴がありません",
@@ -507,11 +650,19 @@
   "calibrationWest": "西",
   "calibrationSensorError": "姿勢センサーの読み取りに失敗しました：{error}",
   "@calibrationSensorError": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationLoadFailed": "星表資産の読み込みに失敗しました：{error}",
   "@calibrationLoadFailed": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationNoStationTitle": "有効な測定局がありません",
   "calibrationNoStationMessage": "手動測定局、システム位置情報、USB GNSS のいずれかを先に設定してください。",
@@ -520,16 +671,26 @@
   "calibrationTargetProgress": "目標 {current}/{total}：{name}",
   "@calibrationTargetProgress": {
     "placeholders": {
-      "current": {"type": "String"},
-      "total": {"type": "String"},
-      "name": {"type": "String"}
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
     }
   },
   "calibrationTargetGeometry": "方位 {az}° · 仰角 {alt}°",
   "@calibrationTargetGeometry": {
     "placeholders": {
-      "az": {"type": "String"},
-      "alt": {"type": "String"}
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "calibrationWaitOrientation": "コンパスと姿勢センサーデータを待機中。有効な姿勢が得られてから記録を始めます。",
@@ -537,23 +698,43 @@
   "calibrationGuidanceElAligned": "仰角が合っています",
   "calibrationGuidanceTurnRight": "右へ {degrees}° 回転",
   "@calibrationGuidanceTurnRight": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceTurnLeft": "左へ {degrees}° 回転",
   "@calibrationGuidanceTurnLeft": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceLookUp": "{degrees}° 上を向く",
   "@calibrationGuidanceLookUp": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceLookDown": "{degrees}° 下を向く",
   "@calibrationGuidanceLookDown": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceBelowHorizon": "目標は地平線の下です（仰角 {alt}°）。昇るまで待ってください",
   "@calibrationGuidanceBelowHorizon": {
-    "placeholders": {"alt": {"type": "String"}}
+    "placeholders": {
+      "alt": {
+        "type": "String"
+      }
+    }
   },
   "calibrationDeviceName": "デバイス名",
   "calibrationDeviceDefault": "私のスマートフォン",
@@ -564,15 +745,25 @@
   "calibrationPreviewRejected": "キャリブレーションが拒否されました",
   "calibrationFailure": "キャリブレーションが拒否されました（{error}）。再取得してください。",
   "@calibrationFailure": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationFovTooSmall": "空の表示に適用するには視野が0.5度以上必要です",
   "calibrationOffsets": "方位オフセット {az}° · 仰角オフセット {alt}° · ロール零位 {roll}°",
   "@calibrationOffsets": {
     "placeholders": {
-      "az": {"type": "String"},
-      "alt": {"type": "String"},
-      "roll": {"type": "String"}
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      },
+      "roll": {
+        "type": "String"
+      }
     }
   },
   "calibrationSave": "プロファイルを保存",
@@ -582,48 +773,80 @@
   "calibrationTargetTooLow": "目標の仰角が20度を下回りました。最初からやり直してください",
   "calibrationSaveFailed": "保存に失敗しました。以前のプロファイルは置き換えられていません：{error}",
   "@calibrationSaveFailed": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationDeleteFailed": "削除に失敗しました。以前のプロファイルは残っています：{error}",
   "@calibrationDeleteFailed": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationExisting": "既存のキャリブレーションプロファイル",
   "calibrationExistingSubtitle": "{device} · 検証時刻 {time}",
   "@calibrationExistingSubtitle": {
     "placeholders": {
-      "device": {"type": "String"},
-      "time": {"type": "String"}
+      "device": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
     }
   },
   "calibrationDelete": "削除",
   "calibrationCorrupt": "保存済みプロファイルが破損しています：{error}",
   "@calibrationCorrupt": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationDisclaimer": "キャリブレーションは固定の方向ずれだけを補正するもので、方位磁針が正確になるわけではありません。星の実際の方位と仰角に合わせて、照準を星の中心に合わせてください。スマホの左右の傾き（ロール）のゼロ点は 2 つの星の方向から計算し、使用時はリアルタイムのロール読み取り値を加算します。",
   "calibrationNextPair": "別の星の組を試す（{current}/{total}）",
   "@calibrationNextPair": {
     "placeholders": {
-      "current": {"type": "String"},
-      "total": {"type": "String"}
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
     }
   },
   "calibrationSaved": "キャリブレーションを保存し、空の表示と姿勢レポートに適用しました",
   "calibrationSemanticsAvailable": "目標の方位 {targetAz} 度、仰角 {targetAlt} 度。現在の方位 {heading} 度、仰角 {pitch} 度",
   "@calibrationSemanticsAvailable": {
     "placeholders": {
-      "targetAz": {"type": "String"},
-      "targetAlt": {"type": "String"},
-      "heading": {"type": "String"},
-      "pitch": {"type": "String"}
+      "targetAz": {
+        "type": "String"
+      },
+      "targetAlt": {
+        "type": "String"
+      },
+      "heading": {
+        "type": "String"
+      },
+      "pitch": {
+        "type": "String"
+      }
     }
   },
   "calibrationSemanticsUnavailable": "目標の方位 {targetAz} 度、仰角 {targetAlt} 度。現在の姿勢は利用できません",
   "@calibrationSemanticsUnavailable": {
     "placeholders": {
-      "targetAz": {"type": "String"},
-      "targetAlt": {"type": "String"}
+      "targetAz": {
+        "type": "String"
+      },
+      "targetAlt": {
+        "type": "String"
+      }
     }
   },
   "guideGoSky": "空を見に行く",
@@ -909,5 +1132,17 @@
   "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
   "agentOpenSpectrum": "スペクトラムを開く",
   "agentPendingTooltip": "ローカル見守り：未対応の提案 {count} 件",
-  "skyNextPassTitle": "次の通過"
+  "skyNextPassTitle": "次の通過",
+  "settingsAgentReceiverWatch": "受信機の再接続見守り",
+  "settingsAgentReceiverWatchHelp": "保存済みの受信機アドレスに未接続のとき、ワンタップ再接続を提案します。",
+  "settingsAgentSignalReminders": "信号アクティビティ通知",
+  "settingsAgentSignalRemindersHelp": "スケルチが開くかスキャンが新しい活動を検出したとき、通知してスペクトルへ案内します。",
+  "agentNextPassLine": "次のイベント：{name} が {time} に上昇",
+  "agentAuditTitle": "最近のアクション（今回のセッション）",
+  "agentAuditClear": "クリア",
+  "agentAuditProposed": "検知して提案",
+  "agentAuditAccepted": "承認して実行",
+  "agentAuditDismissed": "無視",
+  "agentAuditSucceeded": "成功",
+  "agentAuditFailed": "失敗：{error}"
 }

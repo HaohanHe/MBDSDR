@@ -1698,6 +1698,50 @@ class _SettingsPageState extends State<SettingsPage> {
               children: <Widget>[
                 Expanded(
                   child: Text(
+                    l10n.settingsAgentReceiverWatch,
+                    style: AppTokens.body,
+                  ),
+                ),
+                Switch(
+                  value: widget.settings.proactiveReceiverWatch,
+                  onChanged: (bool on) => setState(
+                    () => widget.settings.proactiveReceiverWatch = on,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(
+              l10n.settingsAgentReceiverWatchHelp,
+              style: AppTokens.auxiliary,
+            ),
+            const SizedBox(height: AppTokens.spacingL),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    l10n.settingsAgentSignalReminders,
+                    style: AppTokens.body,
+                  ),
+                ),
+                Switch(
+                  value: widget.settings.proactiveSignalReminders,
+                  onChanged: (bool on) => setState(
+                    () => widget.settings.proactiveSignalReminders = on,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(
+              l10n.settingsAgentSignalRemindersHelp,
+              style: AppTokens.auxiliary,
+            ),
+            const SizedBox(height: AppTokens.spacingL),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
                     l10n.settingsAgentPassReminders,
                     style: AppTokens.body,
                   ),

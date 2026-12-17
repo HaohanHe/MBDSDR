@@ -1,6 +1,5 @@
 {
   "@@locale": "zh",
-
   "navSpectrum": "频谱",
   "navSky": "天空",
   "navAi": "AI",
@@ -96,20 +95,17 @@
   },
   "remoteSkyNoPasses": "未来 24 小时无过境",
   "remoteSkyPassesUnknown": "未知（桌面端未提供数据）",
-
   "statusConnected": "rtl_tcp 已连接",
   "statusConnecting": "连接中…",
   "statusReconnecting": "连接中断，自动重连中",
   "statusDisconnected": "rtl_tcp 未连接",
   "statusConnectFailed": "连接失败",
-
   "guideTitle": "第一次使用？三步上路",
   "guideStep1": "在「设置」里填 rtl_tcp 的地址和端口（电脑和手机连同一个 Wi-Fi）",
   "guideStep2": "回频谱页点「连接」，瀑布图动起来就成了",
   "guideStep3": "点瀑布选个频率，选对解调模式就能听",
   "guideDismiss": "知道了",
   "guideOpenSettings": "去设置",
-
   "emptyNotConnectedTitle": "未连接 rtl_tcp",
   "emptyNotConnectedMessage": "请在「设置」中确认接收机主机与端口，并在电脑或树莓派上启动 rtl_tcp。",
   "emptyConnect": "连接",
@@ -119,7 +115,6 @@
   "emptyNoSatellitesTitle": "暂无可用卫星数据",
   "emptyNoSatellitesMessage": "尚未加载到卫星轨道参数（TLE）。请检查网络后刷新，或先设置本站位置。",
   "emptyRefresh": "刷新",
-
   "settingsSectionRtlTcp": "rtl_tcp 接收机",
   "settingsHostLabel": "主机地址",
   "settingsHostHint": "如 192.168.1.10",
@@ -135,7 +130,9 @@
   "settingsGatewayEndpoint": "桌面网关：{endpoint}（主机取自 ControlHub 分区）",
   "@settingsGatewayEndpoint": {
     "placeholders": {
-      "endpoint": {"type": "String"}
+      "endpoint": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPortHint": "默认 8771",
@@ -155,7 +152,9 @@
   "settingsGatewayPaired": "已配对 · {role}",
   "@settingsGatewayPaired": {
     "placeholders": {
-      "role": {"type": "String"}
+      "role": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayNotPaired": "未配对",
@@ -165,28 +164,50 @@
   "settingsGatewayRosterSummary": "名册（{count} 台）：{items}",
   "@settingsGatewayRosterSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "items": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPanoramaSummary": "站址 {site} · 太阳高度 {sunAlt}° · 天气 {weather} · 空间天气 {space} · {index} · 缺项 {missing}",
   "@settingsGatewayPanoramaSummary": {
     "placeholders": {
-      "site": {"type": "String"},
-      "sunAlt": {"type": "String"},
-      "weather": {"type": "String"},
-      "space": {"type": "String"},
-      "index": {"type": "String"},
-      "missing": {"type": "String"}
+      "site": {
+        "type": "String"
+      },
+      "sunAlt": {
+        "type": "String"
+      },
+      "weather": {
+        "type": "String"
+      },
+      "space": {
+        "type": "String"
+      },
+      "index": {
+        "type": "String"
+      },
+      "missing": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayIndexKnown": "观星指数 {score} · {level}{detail}",
   "@settingsGatewayIndexKnown": {
     "description": "权威端 tonight.index 的已知结果；score/level 均不重算，detail 为权威端text",
     "placeholders": {
-      "score": {"type": "String"},
-      "level": {"type": "String"},
-      "detail": {"type": "String"}
+      "score": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayIndexUnknown": "观星指数 未知",
@@ -194,9 +215,15 @@
   "@settingsGatewayAstroKnown": {
     "description": "权威端 tonight.astro 的已知 text/at/source；端上不重算",
     "placeholders": {
-      "detail": {"type": "String"},
-      "at": {"type": "String"},
-      "source": {"type": "String"}
+      "detail": {
+        "type": "String"
+      },
+      "at": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayAstroUnknown": "视宁度/透明度 未知",
@@ -209,37 +236,49 @@
   "settingsGatewayWeatherCloud": "云量 {cloud}%",
   "@settingsGatewayWeatherCloud": {
     "placeholders": {
-      "cloud": {"type": "String"}
+      "cloud": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceKp": "Kp {kp}",
   "@settingsGatewaySpaceKp": {
     "placeholders": {
-      "kp": {"type": "String"}
+      "kp": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceF107": "F10.7 {f107}",
   "@settingsGatewaySpaceF107": {
     "placeholders": {
-      "f107": {"type": "String"}
+      "f107": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceSsn": "SSN {ssn}",
   "@settingsGatewaySpaceSsn": {
     "placeholders": {
-      "ssn": {"type": "String"}
+      "ssn": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpaceXray": "X 射线 {xray}",
   "@settingsGatewaySpaceXray": {
     "placeholders": {
-      "xray": {"type": "String"}
+      "xray": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpacePartial": "不完整（{items}）",
   "@settingsGatewaySpacePartial": {
     "placeholders": {
-      "items": {"type": "String"}
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayStatus": "读取桌面状态",
@@ -250,15 +289,25 @@
   "settingsGatewayStatusCompactMissing": " · 缺项 {missing}",
   "@settingsGatewayStatusCompactMissing": {
     "placeholders": {
-      "missing": {"type": "String"}
+      "missing": {
+        "type": "String"
+      }
     }
   },
   "@settingsGatewayStatusSummary": {
     "placeholders": {
-      "station": {"type": "String"},
-      "sdr": {"type": "String"},
-      "gnss": {"type": "String"},
-      "missing": {"type": "String"}
+      "station": {
+        "type": "String"
+      },
+      "sdr": {
+        "type": "String"
+      },
+      "gnss": {
+        "type": "String"
+      },
+      "missing": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayOnline": "在线",
@@ -270,62 +319,84 @@
   "settingsGatewaySdrDevice": "设备 {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {
-      "device": {"type": "String"}
+      "device": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssPort": "端口 {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {
-      "port": {"type": "String"}
+      "port": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrReconnect": "自动重连 {attempts}/{maxAttempts}",
   "@settingsGatewaySdrReconnect": {
     "placeholders": {
-      "attempts": {"type": "String"},
-      "maxAttempts": {"type": "String"}
+      "attempts": {
+        "type": "String"
+      },
+      "maxAttempts": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrReconnectUnlimited": "自动重连第 {attempts} 次·持续重试",
   "@settingsGatewaySdrReconnectUnlimited": {
     "placeholders": {
-      "attempts": {"type": "String"}
+      "attempts": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrRetry": "{delay} s 后重试",
   "@settingsGatewaySdrRetry": {
     "placeholders": {
-      "delay": {"type": "String"}
+      "delay": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayUpdated": "更新 {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {
-      "time": {"type": "String"}
+      "time": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssSatellites": "卫星 {count}",
   "@settingsGatewayGnssSatellites": {
     "placeholders": {
-      "count": {"type": "String"}
+      "count": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssHdop": "HDOP {hdop}",
   "@settingsGatewayGnssHdop": {
     "placeholders": {
-      "hdop": {"type": "String"}
+      "hdop": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayReason": "原因 {reason}",
   "@settingsGatewayReason": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayStatusFailed": "读取桌面状态失败：{reason}",
   "@toastGatewayStatusFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPasses": "读取过境",
@@ -333,16 +404,26 @@
   "settingsGatewayPassesSummary": "过境（{count} 次）：{items}",
   "@settingsGatewayPassesSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "items": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesItem": "{name} {time} 峰值 {alt}°",
   "@settingsGatewayPassesItem": {
     "placeholders": {
-      "name": {"type": "String"},
-      "time": {"type": "String"},
-      "alt": {"type": "String"}
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrum": "读取频谱快照",
@@ -351,27 +432,47 @@
   "settingsGatewaySpectrumSummary": "频谱（{mode}）：中心 {center} MHz · 采样 {rate} MHz · {bins} bin · 峰值 {peak} · 噪声底 {noise} dB · 帧龄 {age}",
   "@settingsGatewaySpectrumSummary": {
     "placeholders": {
-      "mode": {"type": "String"},
-      "center": {"type": "String"},
-      "rate": {"type": "String"},
-      "bins": {"type": "String"},
-      "peak": {"type": "String"},
-      "noise": {"type": "String"},
-      "age": {"type": "String"}
+      "mode": {
+        "type": "String"
+      },
+      "center": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      },
+      "bins": {
+        "type": "String"
+      },
+      "peak": {
+        "type": "String"
+      },
+      "noise": {
+        "type": "String"
+      },
+      "age": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrumPeak": "{freq} MHz / {power} dB",
   "@settingsGatewaySpectrumPeak": {
     "placeholders": {
-      "freq": {"type": "String"},
-      "power": {"type": "String"}
+      "freq": {
+        "type": "String"
+      },
+      "power": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrumNoPeak": "无有限 bin",
   "settingsGatewaySpectrumAge": "{age} s",
   "@settingsGatewaySpectrumAge": {
     "placeholders": {
-      "age": {"type": "String"}
+      "age": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySpectrumAgeUnknown": "未知",
@@ -379,38 +480,58 @@
   "settingsGatewaySpectrumNullBins": "{count} 个 bin 非有限",
   "@settingsGatewaySpectrumNullBins": {
     "placeholders": {
-      "count": {"type": "String"}
+      "count": {
+        "type": "String"
+      }
     }
   },
   "toastGatewaySpectrumFailed": "读取频谱失败：{reason}",
   "@toastGatewaySpectrumFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayFuse": "读取融合",
   "settingsGatewayFuseSummary": "融合（{count} 条 · {level}）：方位 {az}° · 高度 {alt}° · 精度 ±{acc}° · 来源 {sources}",
   "@settingsGatewayFuseSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "level": {"type": "String"},
-      "az": {"type": "String"},
-      "alt": {"type": "String"},
-      "acc": {"type": "String"},
-      "sources": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      },
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      },
+      "acc": {
+        "type": "String"
+      },
+      "sources": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayFuseUnavailable": "融合不可用：{reason}",
   "@settingsGatewayFuseUnavailable": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayFuseNoReason": "权威端未给原因",
   "toastGatewayFuseFailed": "读取融合失败：{reason}",
   "@toastGatewayFuseFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPoses": "读取位姿",
@@ -418,44 +539,68 @@
   "settingsGatewayPosesSummary": "位姿（{count} 条）：{items}",
   "@settingsGatewayPosesSummary": {
     "placeholders": {
-      "count": {"type": "String"},
-      "items": {"type": "String"}
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPoseItem": "{role} · 方位 {az}° 高度 {alt}° ±{acc}°",
   "@settingsGatewayPoseItem": {
     "placeholders": {
-      "role": {"type": "String"},
-      "az": {"type": "String"},
-      "alt": {"type": "String"},
-      "acc": {"type": "String"}
+      "role": {
+        "type": "String"
+      },
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      },
+      "acc": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPoseIdentification": " · {name} HIP {hip} 角距 {sep}°",
   "@settingsGatewayPoseIdentification": {
     "placeholders": {
-      "name": {"type": "String"},
-      "hip": {"type": "String"},
-      "sep": {"type": "String"}
+      "name": {
+        "type": "String"
+      },
+      "hip": {
+        "type": "String"
+      },
+      "sep": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayPosesFailed": "读取位姿失败：{reason}",
   "@toastGatewayPosesFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayLeaseFree": "租约：空闲",
   "settingsGatewayLeaseHeld": "租约：{holder} 占用",
   "@settingsGatewayLeaseHeld": {
     "placeholders": {
-      "holder": {"type": "String"}
+      "holder": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayPassesFailed": "读取过境失败：{reason}",
   "@toastGatewayPassesFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayNameRequired": "请先填写设备名",
@@ -464,7 +609,9 @@
   "toastGatewayPairFailed": "配对失败：{reason}",
   "@toastGatewayPairFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "toastGatewayUnpaired": "已解除配对",
@@ -495,9 +642,15 @@
   "@settingsCoordActive": {
     "description": "本站位置生效摘要；lat/lon 为带方向后缀的格式化坐标，alt 为海拔数值文本",
     "placeholders": {
-      "lat": { "type": "String" },
-      "lon": { "type": "String" },
-      "alt": { "type": "String" }
+      "lat": {
+        "type": "String"
+      },
+      "lon": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "settingsSectionAppearance": "外观",
@@ -506,7 +659,6 @@
   "languageNameZh": "简体中文",
   "languageNameEn": "English",
   "languageNameJa": "日本語",
-
   "timingTitle": "授时",
   "@timingTitle": {
     "description": "授时面板标题"
@@ -515,15 +667,21 @@
   "@timingSystemClock": {
     "description": "系统钟一行；time 为 HH:MM:SS（UTC）",
     "placeholders": {
-      "time": { "type": "String" }
+      "time": {
+        "type": "String"
+      }
     }
   },
   "timingFixLine": "fix {time}  Δt {deltaMs} ms",
   "@timingFixLine": {
     "description": "GNSS fix 一行；time 为 fix 时刻，deltaMs 为系统钟与 fix 的绝对差",
     "placeholders": {
-      "time": { "type": "String" },
-      "deltaMs": { "type": "int" }
+      "time": {
+        "type": "String"
+      },
+      "deltaMs": {
+        "type": "int"
+      }
     }
   },
   "timingGnssNoFix": "GNSS 无 fix",
@@ -534,7 +692,6 @@
   "@timingNoGnss": {
     "description": "无 GNSS/定位模块（移动端默认诚实空态）"
   },
-
   "deviceStatusLabel": "状态",
   "deviceBackendLabel": "后端",
   "deviceSampleRateLabel": "采样率",
@@ -544,7 +701,6 @@
   "connStatusReconnecting": "等待重连",
   "connStatusError": "连接失败",
   "connStatusDisconnected": "未连接",
-
   "toastHostSaved": "已保存主机地址",
   "toastPortInvalid": "端口必须是 1–65535 的整数",
   "toastPortSaved": "已保存端口",
@@ -558,7 +714,9 @@
   "@toastCoordInvalid": {
     "description": "坐标解析失败提示；raw 为用户输入的原始文本",
     "placeholders": {
-      "raw": { "type": "String" }
+      "raw": {
+        "type": "String"
+      }
     }
   },
   "toastCoordSaved": "已保存坐标",
@@ -572,11 +730,12 @@
   "@toastLocationFailed": {
     "description": "定位失败提示；error 为真实异常文本，不伪造原因",
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "toastLanguageSaved": "已切换语言",
-
   "chatSessionListTooltip": "会话列表",
   "chatSessionTitleFallback": "新会话",
   "chatCompactEmpty": "当前会话还没有可压缩的历史",
@@ -584,8 +743,12 @@
   "@chatCompactBelow": {
     "description": "压缩上下文按钮禁用原因；used 为当前占用字符估算，budget 为字符预算常量",
     "placeholders": {
-      "used": { "type": "int" },
-      "budget": { "type": "int" }
+      "used": {
+        "type": "int"
+      },
+      "budget": {
+        "type": "int"
+      }
     }
   },
   "chatCompactReady": "压缩早期对话为占位（不删除落盘原文）",
@@ -611,7 +774,9 @@
   "@chatFoldMarker": {
     "description": "上下文折叠占位说明；count 为真实被折走的 user 轮次数",
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "calibrationTitle": "两星校准",
@@ -621,11 +786,19 @@
   "calibrationWest": "西",
   "calibrationSensorError": "姿态传感器读取失败：{error}",
   "@calibrationSensorError": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationLoadFailed": "星表资产读取失败：{error}",
   "@calibrationLoadFailed": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationNoStationTitle": "没有有效站址",
   "calibrationNoStationMessage": "请先设置手填站址、系统定位或 USB GNSS。",
@@ -634,16 +807,26 @@
   "calibrationTargetProgress": "目标 {current}/{total}：{name}",
   "@calibrationTargetProgress": {
     "placeholders": {
-      "current": {"type": "String"},
-      "total": {"type": "String"},
-      "name": {"type": "String"}
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
     }
   },
   "calibrationTargetGeometry": "方位 {az}° · 仰角 {alt}°",
   "@calibrationTargetGeometry": {
     "placeholders": {
-      "az": {"type": "String"},
-      "alt": {"type": "String"}
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "calibrationWaitOrientation": "等待罗盘与姿态传感器数据；拿到有效姿态后才开始记录。",
@@ -651,23 +834,43 @@
   "calibrationGuidanceElAligned": "仰角已对准",
   "calibrationGuidanceTurnRight": "向右转 {degrees}°",
   "@calibrationGuidanceTurnRight": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceTurnLeft": "向左转 {degrees}°",
   "@calibrationGuidanceTurnLeft": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceLookUp": "抬头 {degrees}°",
   "@calibrationGuidanceLookUp": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceLookDown": "低头 {degrees}°",
   "@calibrationGuidanceLookDown": {
-    "placeholders": {"degrees": {"type": "String"}}
+    "placeholders": {
+      "degrees": {
+        "type": "String"
+      }
+    }
   },
   "calibrationGuidanceBelowHorizon": "目标在地平线下（仰角 {alt}°），等它升起",
   "@calibrationGuidanceBelowHorizon": {
-    "placeholders": {"alt": {"type": "String"}}
+    "placeholders": {
+      "alt": {
+        "type": "String"
+      }
+    }
   },
   "calibrationDeviceName": "设备名称",
   "calibrationDeviceDefault": "我的手机",
@@ -678,15 +881,25 @@
   "calibrationPreviewRejected": "校准被拒绝",
   "calibrationFailure": "校准被拒绝（{error}）。请重新采集。",
   "@calibrationFailure": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationFovTooSmall": "视场至少需要 0.5°，低于该值无法在指天视图中应用",
   "calibrationOffsets": "方位偏置 {az}° · 俯仰偏置 {alt}° · 横滚零位 {roll}°",
   "@calibrationOffsets": {
     "placeholders": {
-      "az": {"type": "String"},
-      "alt": {"type": "String"},
-      "roll": {"type": "String"}
+      "az": {
+        "type": "String"
+      },
+      "alt": {
+        "type": "String"
+      },
+      "roll": {
+        "type": "String"
+      }
     }
   },
   "calibrationSave": "确认保存",
@@ -696,48 +909,80 @@
   "calibrationTargetTooLow": "目标仰角已低于 20°，请重新开始",
   "calibrationSaveFailed": "保存失败，旧档案未替换：{error}",
   "@calibrationSaveFailed": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationDeleteFailed": "删除失败，旧档案仍保留：{error}",
   "@calibrationDeleteFailed": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationExisting": "已有校准档案",
   "calibrationExistingSubtitle": "{device} · 验证于 {time}",
   "@calibrationExistingSubtitle": {
     "placeholders": {
-      "device": {"type": "String"},
-      "time": {"type": "String"}
+      "device": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
     }
   },
   "calibrationDelete": "删除",
   "calibrationCorrupt": "已有档案损坏：{error}",
   "@calibrationCorrupt": {
-    "placeholders": {"error": {"type": "String"}}
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "calibrationDisclaimer": "校准只修正固定的方向偏差，不代表指南针变准；请对着亮星的实际方位与仰角，把准星对准星的中心。手机左右歪斜（横滚）的零位由两颗星的方向算出来，使用时再叠加手机的实时横滚读数。",
   "calibrationNextPair": "换一对亮星（{current}/{total}）",
   "@calibrationNextPair": {
     "placeholders": {
-      "current": {"type": "String"},
-      "total": {"type": "String"}
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
     }
   },
   "calibrationSaved": "校准档案已保存，并用于指天视图与位姿上报",
   "calibrationSemanticsAvailable": "目标方位 {targetAz} 度，仰角 {targetAlt} 度；当前方位 {heading} 度，仰角 {pitch} 度",
   "@calibrationSemanticsAvailable": {
     "placeholders": {
-      "targetAz": {"type": "String"},
-      "targetAlt": {"type": "String"},
-      "heading": {"type": "String"},
-      "pitch": {"type": "String"}
+      "targetAz": {
+        "type": "String"
+      },
+      "targetAlt": {
+        "type": "String"
+      },
+      "heading": {
+        "type": "String"
+      },
+      "pitch": {
+        "type": "String"
+      }
     }
   },
   "calibrationSemanticsUnavailable": "目标方位 {targetAz} 度，仰角 {targetAlt} 度；当前姿态不可用",
   "@calibrationSemanticsUnavailable": {
     "placeholders": {
-      "targetAz": {"type": "String"},
-      "targetAlt": {"type": "String"}
+      "targetAz": {
+        "type": "String"
+      },
+      "targetAlt": {
+        "type": "String"
+      }
     }
   },
   "guideGoSky": "去看天空",
@@ -765,16 +1010,43 @@
   "recordingsStoreUnavailable": "录音文件库不可用，未删除任何内容",
   "recordingsDeletedOne": "录音文件与索引已删除",
   "recordingsDeleteFailed": "删除失败，索引已保留：{error}",
-  "@recordingsDeleteFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@recordingsDeleteFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "recordingsClearTitle": "永久删除全部录音？",
   "recordingsClearBody": "将删除全部本机 WAV、对应的信息文件（JSON）和索引记录。此操作不可撤销。",
   "recordingsClearedAll": "全部录音文件与索引已删除",
   "recordingsPartialDeleteFailed": "部分录音删除失败，失败项索引已保留：{failures}",
-  "@recordingsPartialDeleteFailed": {"placeholders": {"failures": {"type": "String"}}},
+  "@recordingsPartialDeleteFailed": {
+    "placeholders": {
+      "failures": {
+        "type": "String"
+      }
+    }
+  },
   "recordingsPlaybackFailed": "回放失败：{error}",
-  "@recordingsPlaybackFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@recordingsPlaybackFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "recordingsPlayingNonRealtime": "回放中（非实时）：本机录音文件 · {mhz} MHz · {mode}",
-  "@recordingsPlayingNonRealtime": {"placeholders": {"mhz": {"type": "String"}, "mode": {"type": "String"}}},
+  "@recordingsPlayingNonRealtime": {
+    "placeholders": {
+      "mhz": {
+        "type": "String"
+      },
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
   "recordingsStatusRadioing": "收音中",
   "recordingsStatusConnecting": "连接中",
   "recordingsStatusReconnecting": "重连中",
@@ -785,7 +1057,13 @@
   "recordingsReplayBadge": "回放·非实时",
   "recordingsIncomplete": "不完整",
   "recordingsAbortedReason": "中断原因：{reason}",
-  "@recordingsAbortedReason": {"placeholders": {"reason": {"type": "String"}}},
+  "@recordingsAbortedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "spacetimeTitleSpacetime": "时空状态",
   "spacetimeTitleReceiving": "接收状态",
   "spacetimeTitleTimeSource": "时间源",
@@ -800,7 +1078,13 @@
   "spacetimeDopplerValuePrefix": "补偿值",
   "spacetimeSatellitesPrefix": "星",
   "spectrumTuneFailed": "调谐失败：没能切到目标频率。下一步：确认已连接后再试（原始信息：{error}）",
-  "@spectrumTuneFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@spectrumTuneFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "spectrumUnknownError": "未知错误",
   "spectrumNoRealtimeIq": "当前没有实时数据，连接接收机后这里会显示频谱。",
   "spectrumConnectError": "连接错误",
@@ -812,10 +1096,25 @@
   "spectrumSquelchOff": "静噪关闭",
   "spectrumAutoGain": "自动增益",
   "spectrumGainValue": "增益 {gain} dB",
-  "@spectrumGainValue": {"placeholders": {"gain": {"type": "String"}}},
+  "@spectrumGainValue": {
+    "placeholders": {
+      "gain": {
+        "type": "String"
+      }
+    }
+  },
   "spectrumDisconnect": "断开",
   "spectrumConnectTo": "连接 {host}:{port}",
-  "@spectrumConnectTo": {"placeholders": {"host": {"type": "String"}, "port": {"type": "String"}}},
+  "@spectrumConnectTo": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "port": {
+        "type": "String"
+      }
+    }
+  },
   "spectrumFrequencyDialogTitle": "输入频率 (MHz)",
   "spectrumFrequencyInvalid": "请输入数字，如 145.800",
   "spectrumConfirm": "确定",
@@ -826,7 +1125,13 @@
   "spectrumScanHitHold": "命中停留",
   "spectrumScanContinueNow": "立即继续",
   "spectrumScanSummary": "步进 25 kHz · 命中门限 {db} dBFS",
-  "@spectrumScanSummary": {"placeholders": {"db": {"type": "String"}}},
+  "@spectrumScanSummary": {
+    "placeholders": {
+      "db": {
+        "type": "String"
+      }
+    }
+  },
   "spectrumScanInvalidNumbers": "请输入数字（MHz），如 144.800",
   "spectrumScanEndAfterStart": "结束频率需大于起始频率",
   "spectrumScanFreqPositive": "频率需大于 0",
@@ -849,7 +1154,13 @@
   "spectrumRecordingStartTooltip": "录制当前解调音频（落盘 .wav）",
   "spectrumRecordingNotConnectedTooltip": "未连接 rtl_tcp：无真实解调音频可录制",
   "spectrumRecordingFailed": "录音操作失败：下一步：确认已连接且存储可写后重试（原始信息：{error}）",
-  "@spectrumRecordingFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@spectrumRecordingFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "spectrumRecordingActive": "录制中…",
   "spectrumRecord": "录制",
   "spectrumScanPaused": "已暂停",
@@ -879,15 +1190,42 @@
   "skyDopplerAutoSubDisabled": "需已连接接收机并选中目录内目标",
   "skyStationUnlocated": "未定位",
   "skyStationCoords": "本站 {lat}, {lon}",
-  "@skyStationCoords": {"placeholders": {"lat": {"type": "String"}, "lon": {"type": "String"}}},
+  "@skyStationCoords": {
+    "placeholders": {
+      "lat": {
+        "type": "String"
+      },
+      "lon": {
+        "type": "String"
+      }
+    }
+  },
   "skyUpdatedAt": "更新于 {time}",
-  "@skyUpdatedAt": {"placeholders": {"time": {"type": "String"}}},
+  "@skyUpdatedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "skyScrubberNeedsStationAndTle": "设好本站位置并加载轨道数据后，才能拖动预览时间",
   "skyPreviewRealtime": "实时",
   "skyPreviewPlusMinutes": "预览 +{minutes} 分",
-  "@skyPreviewPlusMinutes": {"placeholders": {"minutes": {"type": "String"}}},
+  "@skyPreviewPlusMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
   "skyPreviewMinutes": "预览 {minutes} 分",
-  "@skyPreviewMinutes": {"placeholders": {"minutes": {"type": "String"}}},
+  "@skyPreviewMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
   "skyLocationDisabled": "定位没开：打开系统定位，才能算出你这里能看到的过境。",
   "skyLocationDenied": "定位权限被拒绝，看不到可见过境。到系统设置里打开定位权限后再试。",
   "skyLocationDeniedForever": "定位权限被永久拒绝：到系统设置 → 应用 → MBDSDR → 权限 → 位置中允许，回到本页就能继续。",
@@ -895,50 +1233,161 @@
   "skyEnableLocation": "开启定位",
   "skyAligned": "已对准 ✓",
   "skyAzCompassUnavailable": "方位 {az}°（罗盘不可用）",
-  "@skyAzCompassUnavailable": {"placeholders": {"az": {"type": "String"}}},
+  "@skyAzCompassUnavailable": {
+    "placeholders": {
+      "az": {
+        "type": "String"
+      }
+    }
+  },
   "skyTurnRight": "右转 {deg}°",
-  "@skyTurnRight": {"placeholders": {"deg": {"type": "String"}}},
+  "@skyTurnRight": {
+    "placeholders": {
+      "deg": {
+        "type": "String"
+      }
+    }
+  },
   "skyTurnLeft": "左转 {deg}°",
-  "@skyTurnLeft": {"placeholders": {"deg": {"type": "String"}}},
+  "@skyTurnLeft": {
+    "placeholders": {
+      "deg": {
+        "type": "String"
+      }
+    }
+  },
   "skyElAttitudeUnavailable": "仰角 {el}°（姿态不可用）",
-  "@skyElAttitudeUnavailable": {"placeholders": {"el": {"type": "String"}}},
+  "@skyElAttitudeUnavailable": {
+    "placeholders": {
+      "el": {
+        "type": "String"
+      }
+    }
+  },
   "skyRaisePhone": "抬高手机 {deg}°",
-  "@skyRaisePhone": {"placeholders": {"deg": {"type": "String"}}},
+  "@skyRaisePhone": {
+    "placeholders": {
+      "deg": {
+        "type": "String"
+      }
+    }
+  },
   "skyLowerPhone": "降低手机 {deg}°",
-  "@skyLowerPhone": {"placeholders": {"deg": {"type": "String"}}},
+  "@skyLowerPhone": {
+    "placeholders": {
+      "deg": {
+        "type": "String"
+      }
+    }
+  },
   "skyTargetAzEl": "目标 az {az}° / el {el}°",
-  "@skyTargetAzEl": {"placeholders": {"az": {"type": "String"}, "el": {"type": "String"}}},
+  "@skyTargetAzEl": {
+    "placeholders": {
+      "az": {
+        "type": "String"
+      },
+      "el": {
+        "type": "String"
+      }
+    }
+  },
   "skyPassesEmpty": "未来 24 小时无可见过境",
   "skyPassSubtitle": "{time} 升起 · 最高仰角 {maxEl}° · 持续 {minutes} 分 · 升起方位 {riseAz}°",
-  "@skyPassSubtitle": {"placeholders": {"time": {"type": "String"}, "maxEl": {"type": "String"}, "minutes": {"type": "String"}, "riseAz": {"type": "String"}}},
+  "@skyPassSubtitle": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "maxEl": {
+        "type": "String"
+      },
+      "minutes": {
+        "type": "String"
+      },
+      "riseAz": {
+        "type": "String"
+      }
+    }
+  },
   "skyCapture": "捕获",
   "skyNoDownlink": "无下行频率数据",
   "skyNavTitle": "在视导航卫星（预测·SGP4 传播，非实时接收）",
   "skyNavNoEphemeris": "导航星历未加载，联网刷新后获取",
   "skyNavEmpty": "当前无在地平线上的导航卫星",
   "skyNavPredictedPrefix": "预: {name}",
-  "@skyNavPredictedPrefix": {"placeholders": {"name": {"type": "String"}}},
+  "@skyNavPredictedPrefix": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "skyNavSubtitle": "方位 {az}° · 仰角 {el}° · 距离 {range} km",
-  "@skyNavSubtitle": {"placeholders": {"az": {"type": "String"}, "el": {"type": "String"}, "range": {"type": "String"}}},
+  "@skyNavSubtitle": {
+    "placeholders": {
+      "az": {
+        "type": "String"
+      },
+      "el": {
+        "type": "String"
+      },
+      "range": {
+        "type": "String"
+      }
+    }
+  },
   "skyCaptureNoRadio": "接收机未连接，无法捕获",
   "skyReasonNoStation": "缺少本站坐标，无法计算当前方位/仰角",
   "skyReasonNoTle": "缺少该卫星 TLE，无法计算当前方位/仰角",
   "skyReasonSgp4": "SGP4 传播失败，无法计算当前方位/仰角",
   "skyRefreshFailed": "刷新失败：{error}",
-  "@skyRefreshFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@skyRefreshFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "skyCaptureNotOpened": "{msg}；未打开指天视图：{reason}",
-  "@skyCaptureNotOpened": {"placeholders": {"msg": {"type": "String"}, "reason": {"type": "String"}}},
+  "@skyCaptureNotOpened": {
+    "placeholders": {
+      "msg": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "toolsCatalogEmptyTitle": "暂无工具目录",
   "toolsCatalogEmptyMessage": "工具清单数据为空。",
   "toolsCatalogIntro": "桌面端共 {count} 个 Agent 工具，本页只读对照。「已接入」可在手机端 AI 里使用；标「桌面端提供」的手机端暂不可用。read = 只读，write = 写动作（手动模式会被拦截）。",
-  "@toolsCatalogIntro": {"placeholders": {"count": {"type": "String"}}},
+  "@toolsCatalogIntro": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "toolsCatalogImplemented": "已接入",
   "toolsCatalogDesktopOnly": "桌面端提供",
   "toolsCatalogMobileMissing": "移动端未接入",
   "skyTleFresh": "轨道数据 {days} 天前更新",
-  "@skyTleFresh": {"placeholders": {"days": {"type": "int"}}},
+  "@skyTleFresh": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
   "skyTleStale": "轨道数据已 {days} 天未更新，过境时刻可能有偏差；建议刷新",
-  "@skyTleStale": {"placeholders": {"days": {"type": "int"}}},
+  "@skyTleStale": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
   "skyPassesEmptyHint": "可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。",
   "recordingsClearAction": "全部删除",
   "usbGnssUnsupported": "当前平台不支持外接 USB GNSS",
@@ -967,11 +1416,29 @@
   "taskProgressCheckStatus": "正在检查设备状态",
   "taskProgressListSaved": "正在查找已存内容",
   "taskProgressRunningTool": "正在执行 {tool}",
-  "@taskProgressRunningTool": {"placeholders": {"tool": {"type": "String"}}},
+  "@taskProgressRunningTool": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
   "taskProgressToolDone": "{tool}：已完成",
-  "@taskProgressToolDone": {"placeholders": {"tool": {"type": "String"}}},
+  "@taskProgressToolDone": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
   "taskProgressToolFailed": "{tool}：未完成",
-  "@taskProgressToolFailed": {"placeholders": {"tool": {"type": "String"}}},
+  "@taskProgressToolFailed": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
   "taskProgressNeedsConfirm": "需要你确认",
   "taskProgressDone": "已完成",
   "taskProgressNotDone": "未完成",
@@ -981,16 +1448,34 @@
   "remoteDecoderUnknownError": "未知错误",
   "remoteDecoderViewerNote": "解码在桌面引擎进行，移动端仅为查看器。",
   "remoteDecoderSource": "远程引擎 · {name}",
-  "@remoteDecoderSource": {"placeholders": {"name": {"type": "String"}}},
+  "@remoteDecoderSource": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pocsagEmpty": "暂无寻呼消息（桌面引擎无 POCSAG 解码）",
   "pocsagFunction": "功能 {fn}",
-  "@pocsagFunction": {"placeholders": {"fn": {"type": "String"}}},
+  "@pocsagFunction": {
+    "placeholders": {
+      "fn": {
+        "type": "String"
+      }
+    }
+  },
   "m17Empty": "暂无 M17 呼叫（桌面引擎无 M17 解码）",
   "m17VoiceUndecoded": "语音 · 未解码",
   "vorLocked": "已锁定",
   "vorUnlocked": "未锁定",
   "vorQuality": "质量 {pct}%",
-  "@vorQuality": {"placeholders": {"pct": {"type": "int"}}},
+  "@vorQuality": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
   "vorUnlockedNote": "未锁定：不显示方位",
   "compassNorth": "北",
   "compassEast": "东",
@@ -1017,7 +1502,13 @@
   "skyGroupWeather": "气象卫星",
   "skyGroupGnss": "导航星座",
   "skyOfflineTleNotice": "联网拉取失败，正在使用随包离线星历（{date} 抓取，非实时，过境时刻可能有偏差）",
-  "@skyOfflineTleNotice": {"placeholders": {"date": {"type": "String"}}},
+  "@skyOfflineTleNotice": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "spectrumScanUp": "上行",
   "spectrumScanDown": "下行",
   "agentLocalTitle": "本地值守",
@@ -1037,12 +1528,27 @@
   "agentDismiss": "忽略",
   "agentReconnectReceiver": "重连接收机",
   "agentReconnectReceiverDetail": "接收机 {host}:{port} 未连接；要我重新连接吗？",
-  "@agentReconnectReceiverDetail": {"placeholders": {"host": {"type": "String"}, "port": {"type": "int"}}},
+  "@agentReconnectReceiverDetail": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "agentSetStation": "设置本站位置",
   "agentSetStationDetail": "天空与过境需要本站位置；可连接 USB GNSS 或在设置中填写。",
   "agentBusyReconnect": "正在重新连接…",
   "agentActionFailed": "操作失败：{error}",
-  "@agentActionFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@agentActionFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "agentSuggestionReconnectTitle": "接收机未连接",
   "agentSuggestionStationTitle": "还没有本站位置",
   "settingsSectionAgent": "主动 Agent",
@@ -1054,15 +1560,74 @@
   "chatDeleteAction": "删除",
   "agentSuggestionPassTitle": "过境即将开始",
   "agentPassDetail": "{name} 将于 {time} 升起，最高仰角 {el}°；要打开天空页查看吗？",
-  "@agentPassDetail": {"placeholders": {"name": {"type": "String"}, "time": {"type": "String"}, "el": {"type": "String"}}},
+  "@agentPassDetail": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "el": {
+        "type": "String"
+      }
+    }
+  },
   "agentOpenSky": "去天空页",
   "settingsAgentPassReminders": "过境提醒",
   "settingsAgentPassRemindersHelp": "过境前 15 分钟或过境中提示；忽略后同一场不再打扰。",
   "agentSuggestionSignalTitle": "检测到信号活动",
   "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
-  "@agentSignalDetail": {"placeholders": {"freq": {"type": "String"}, "mode": {"type": "String"}, "level": {"type": "String"}}},
+  "@agentSignalDetail": {
+    "placeholders": {
+      "freq": {
+        "type": "String"
+      },
+      "mode": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      }
+    }
+  },
   "agentOpenSpectrum": "去频谱",
   "agentPendingTooltip": "本地值守：{count} 条建议待处理",
-  "@agentPendingTooltip": {"placeholders": {"count": {"type": "int"}}},
-  "skyNextPassTitle": "下一场过境"
+  "@agentPendingTooltip": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "skyNextPassTitle": "下一场过境",
+  "settingsAgentReceiverWatch": "接收机断连值守",
+  "settingsAgentReceiverWatchHelp": "已保存接收机地址但当前未连接时，提议一键重连。",
+  "settingsAgentSignalReminders": "信号活动提醒",
+  "settingsAgentSignalRemindersHelp": "静噪打开或扫描命中新活动时，提示并带你去看频谱。",
+  "agentNextPassLine": "下一事件：{name} · {time} 升起",
+  "@agentNextPassLine": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "agentAuditTitle": "最近动作（本次会话）",
+  "agentAuditClear": "清空",
+  "agentAuditProposed": "已感知并提议",
+  "agentAuditAccepted": "已同意并执行",
+  "agentAuditDismissed": "已忽略",
+  "agentAuditSucceeded": "执行成功",
+  "agentAuditFailed": "执行失败：{error}",
+  "@agentAuditFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }

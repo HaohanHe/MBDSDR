@@ -112,6 +112,38 @@ class ProactiveBriefingPanel extends StatelessWidget {
                   ),
                 ],
               ),
+              // 过境建议卡已在展示时不重复写「下一事件」行（同一信息只说一次）。
+              // 紧凑模式也保留这一行：已配置模型时用户同样需要知道下一事件。
+              if (controller.nextPass != null &&
+                  !all.any((ProactiveSuggestion s) =>
+                      s.action == ProactiveAction.openSky))
+                Padding(
+                  padding: const EdgeInsets.only(top: AppTokens.spacingM),
+                  child: Row(
+                    children: <Widget>[
+                      const Icon(
+                        Icons.event_outlined,
+                        size: AppTokens.iconSizeInline,
+                        color: AppTokens.textSecondary,
+                      ),
+                      const SizedBox(width: AppTokens.spacingS),
+                      Expanded(
+                        child: Text(
+                          l10n.agentNextPassLine(
+                            controller.nextPass!.name,
+                            _formatHm(controller.nextPass!.riseTime),
+                          ),
+                          style: AppTokens.auxiliary,
+                        ),
+                      ),
+                      if (onOpenSky != null)
+                        TextButton(
+                          onPressed: onOpenSky,
+                          child: Text(l10n.agentOpenSky),
+                        ),
+                    ],
+                  ),
+                ),
               if (shown.isNotEmpty)
                 for (final ProactiveSuggestion s in shown)
                   _SuggestionCard(
@@ -131,12 +163,20 @@ class ProactiveBriefingPanel extends StatelessWidget {
                     style: AppTokens.auxiliary,
                   ),
                 ),
+              if (controller.audit.isNotEmpty)
+                _AuditSection(controller: controller, l10n: l10n),
               ],
             ],
           ),
         );
       },
     );
+  }
+
+  static String _formatHm(DateTime t) {
+    final DateTime local = t.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)}';
   }
 
   String _receiverText(AppLocalizations l10n) {
@@ -146,6 +186,131 @@ class ProactiveBriefingPanel extends StatelessWidget {
       return l10n.agentReceiverUnconfigured;
     }
     return l10n.agentReceiverDisconnected;
+  }
+}
+
+/// 最近动作/感知留痕（本次会话，新的在前，最多显示 4 条）。
+/// 默认折叠为一行，点开才显示明细——不把主操作（如「去设置」）挤出首屏。
+class _AuditSection extends StatefulWidget {
+  const _AuditSection({required this.controller, required this.l10n});
+
+  final ProactiveAgentController controller;
+  final AppLocalizations l10n;
+
+  @override
+  State<_AuditSection> createState() => _AuditSectionState();
+}
+
+class _AuditSectionState extends State<_AuditSection> {
+  bool _expanded = false;
+
+  static String _actionTitle(AppLocalizations l10n, ProactiveAction a) {
+    switch (a) {
+      case ProactiveAction.reconnectReceiver:
+        return l10n.agentSuggestionReconnectTitle;
+      case ProactiveAction.openSettings:
+        return l10n.agentSuggestionStationTitle;
+      case ProactiveAction.openSky:
+        return l10n.agentSuggestionPassTitle;
+      case ProactiveAction.openSpectrum:
+        return l10n.agentSuggestionSignalTitle;
+    }
+  }
+
+  static String _hm(DateTime t) {
+    final DateTime local = t.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  static String _verb(AppLocalizations l10n, ProactiveAuditEntry e) {
+    switch (e.kind) {
+      case ProactiveAuditKind.proposed:
+        return l10n.agentAuditProposed;
+      case ProactiveAuditKind.accepted:
+        return l10n.agentAuditAccepted;
+      case ProactiveAuditKind.dismissed:
+        return l10n.agentAuditDismissed;
+      case ProactiveAuditKind.succeeded:
+        return l10n.agentAuditSucceeded;
+      case ProactiveAuditKind.failed:
+        return l10n.agentAuditFailed(e.error ?? '');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = widget.l10n;
+    final ProactiveAgentController controller = widget.controller;
+    final List<ProactiveAuditEntry> entries =
+        controller.audit.take(4).toList(growable: false);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppTokens.spacingS),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Divider(height: 1, color: AppTokens.cardEdge),
+          Semantics(
+            button: true,
+            expanded: _expanded,
+            child: InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.history,
+                      size: AppTokens.iconSizeInline,
+                      color: AppTokens.textSecondary,
+                    ),
+                    const SizedBox(width: AppTokens.spacingS),
+                    Expanded(
+                      child: Text(
+                        l10n.agentAuditTitle,
+                        style: AppTokens.auxiliary.copyWith(
+                          color: AppTokens.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      _expanded
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      size: AppTokens.iconSizeInline,
+                      color: AppTokens.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (_expanded) ...<Widget>[
+            for (final ProactiveAuditEntry e in entries)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '${_hm(e.at)} · ${_verb(l10n, e)} · '
+                  '${_actionTitle(l10n, e.action)}',
+                  style: AppTokens.auxiliary.copyWith(
+                    fontSize: AppTokens.annotationFontSize,
+                    color: e.kind == ProactiveAuditKind.failed
+                        ? AppTokens.danger
+                        : AppTokens.textSecondary,
+                  ),
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: controller.clearAudit,
+                child: Text(l10n.agentAuditClear),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 
