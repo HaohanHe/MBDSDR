@@ -374,6 +374,112 @@ def next_pass_from_tle(
     return best
 
 
+def receiver_state_from_controller(
+    controller: Any, *, host: str = "", port: int = 0
+) -> Dict[str, Any]:
+    """把桌面 ``SDRController`` 的连接/重连状态采样成 ``set_receiver`` 入参。
+
+    连接→connected；未连接且重连监督器仍启用且未停止→reconnecting；否则 disconnected。
+    ``configured`` 只认调用方提供的非空 host（不猜地址）。读状态异常时保守按
+    未配置/未连接处理，避免误报。
+    """
+    clean_host = str(host or "").strip()
+    try:
+        fn = getattr(controller, "is_connected", None)
+        connected = bool(fn() if callable(fn) else fn)
+        status_fn = getattr(controller, "sdr_reconnect_status", None)
+        status = status_fn() if callable(status_fn) else {}
+        if not isinstance(status, dict):
+            status = {}
+    except Exception:
+        return {
+            "configured": False,
+            "connected": False,
+            "state": "disconnected",
+            "host": clean_host,
+            "port": int(port),
+        }
+    if connected:
+        state = "connected"
+    elif status.get("enabled") and not status.get("stopped_reason"):
+        state = "reconnecting"
+    else:
+        state = "disconnected"
+    return {
+        "configured": bool(clean_host),
+        "connected": connected,
+        "state": state,
+        "host": clean_host,
+        "port": int(port),
+    }
+
+
+def station_ready_from_sources(
+    *, manual_station_ready: bool = False, gnss_monitor: Any = None
+) -> bool:
+    """站址是否就绪：手填优先；否则要求 GNSS 串口在线且拿到真实 fix（source=real 且有经纬度）。"""
+    if manual_station_ready:
+        return True
+    if gnss_monitor is None:
+        return False
+    try:
+        conn_fn = getattr(gnss_monitor, "is_connected", None)
+        if callable(conn_fn) and not conn_fn():
+            return False
+        pos = gnss_monitor.get_position()
+        return (
+            getattr(pos, "source", "none") == "real"
+            and getattr(pos, "lat", None) is not None
+            and getattr(pos, "lon", None) is not None
+        )
+    except Exception:
+        return False
+
+
+def refresh_engine(
+    engine: ProactiveBriefingEngine,
+    *,
+    controller: Any = None,
+    host: str = "",
+    port: int = 0,
+    manual_station_ready: bool = False,
+    gnss_monitor: Any = None,
+    next_pass: Optional[Dict[str, Any]] = None,
+    tle_lines: Optional[Sequence[str]] = None,
+    ground_station: Any = None,
+    offline: bool = False,
+    now_unix: Optional[float] = None,
+) -> List[ProactiveSuggestion]:
+    """把桌面真实对象（SDRController / RealGNSSMonitor / TLE+测站）采样进引擎并评估一次。
+
+    只读：不连接设备、不改任何对象状态。``next_pass`` 缺省但给了 ``tle_lines`` 与
+    ``ground_station`` 时用 :func:`next_pass_from_tle` 现算（真实 SGP4）；两者都没有
+    时保留引擎已有的下一场过境。返回 ``engine.poll()`` 的可见建议。
+    """
+    if controller is not None:
+        st = receiver_state_from_controller(controller, host=host, port=port)
+        engine.set_receiver(
+            configured=st["configured"],
+            connected=st["connected"],
+            state=st["state"],
+            host=st["host"],
+            port=st["port"],
+        )
+    engine.set_station_ready(
+        station_ready_from_sources(
+            manual_station_ready=manual_station_ready, gnss_monitor=gnss_monitor
+        )
+    )
+    info = next_pass
+    if info is None and tle_lines is not None and ground_station is not None:
+        info = next_pass_from_tle(
+            tle_lines, ground_station, start_unix=now_unix, now_unix=now_unix
+        )
+    if info is not None or (tle_lines is not None and ground_station is not None):
+        engine.update_next_pass(info, offline=offline)
+    return engine.poll()
+
+
 __all__ = [
     "ACTION_OPEN_SETTINGS",
     "ACTION_OPEN_SKY",
@@ -386,4 +492,7 @@ __all__ = [
     "ProactiveSuggestion",
     "next_pass_from_tle",
     "pass_to_briefing",
+    "receiver_state_from_controller",
+    "refresh_engine",
+    "station_ready_from_sources",
 ]

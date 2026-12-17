@@ -16,6 +16,9 @@ from mbdsdr_ai.proactive_briefing import (  # noqa: E402
     ProactiveBriefingEngine,
     next_pass_from_tle,
     pass_to_briefing,
+    receiver_state_from_controller,
+    refresh_engine,
+    station_ready_from_sources,
 )
 
 
@@ -265,3 +268,123 @@ def test_next_pass_from_tle_real_sgp4_and_engine_suggestion():
     assert len(sky) == 1
     assert sky[0].pass_name == info["name"]
     assert sky[0].pass_rise_unix == info["rise_unix"]
+
+
+class _FakeController:
+    def __init__(self, connected=False, reconnect_enabled=True, stopped=""):
+        self.connected = connected
+        self.reconnect_enabled = reconnect_enabled
+        self.stopped = stopped
+
+    def is_connected(self):
+        return self.connected
+
+    def sdr_reconnect_status(self):
+        return {
+            "enabled": self.reconnect_enabled,
+            "connected": self.connected,
+            "attempts": 2,
+            "stopped_reason": self.stopped,
+        }
+
+
+class _FakeGnssMonitor:
+    def __init__(self, connected, pos):
+        self._connected = connected
+        self._pos = pos
+
+    def is_connected(self):
+        return self._connected
+
+    def get_position(self):
+        return self._pos
+
+
+def test_receiver_state_from_controller_and_refresh_engine():
+    clock = _Clock(10_000)
+    eng = ProactiveBriefingEngine(clock=clock)
+    ctl = _FakeController(connected=False)
+
+    st = receiver_state_from_controller(ctl, host="192.168.1.50", port=1234)
+    assert st["configured"] is True
+    assert st["connected"] is False
+    assert st["state"] == "reconnecting"
+
+    out = refresh_engine(
+        eng, controller=ctl, host="192.168.1.50", port=1234, manual_station_ready=True
+    )
+    assert ACTION_RECONNECT in [s.action for s in out]
+
+    # 已连接 → 不再提示重连
+    ctl.connected = True
+    out = refresh_engine(
+        eng, controller=ctl, host="192.168.1.50", port=1234, manual_station_ready=True
+    )
+    assert ACTION_RECONNECT not in [s.action for s in out]
+
+    # 未给 host → 不猜地址、不提示重连；gave_up 后仍给人工重连建议
+    ctl.connected = False
+    ctl.reconnect_enabled = False
+    ctl.stopped = "gave_up"
+    out = refresh_engine(
+        eng, controller=ctl, host="", port=1234, manual_station_ready=True
+    )
+    assert ACTION_RECONNECT not in [s.action for s in out]
+    out = refresh_engine(
+        eng, controller=ctl, host="192.168.1.50", port=1234, manual_station_ready=True
+    )
+    assert ACTION_RECONNECT in [s.action for s in out]
+
+    # 控制器读状态抛异常 → 保守按未连接/未配置，不误报
+    class _BadCtl:
+        def is_connected(self):
+            raise RuntimeError("boom")
+
+    bad = receiver_state_from_controller(_BadCtl(), host="192.168.1.50", port=1234)
+    assert bad["connected"] is False and bad["configured"] is False
+
+
+def test_station_ready_from_gnss_sources_and_offline_pass_flag():
+    ok_pos = SimpleNamespace(source="real", lat=10.0, lon=20.0)
+    assert station_ready_from_sources(manual_station_ready=True) is True
+    assert station_ready_from_sources(
+        manual_station_ready=False, gnss_monitor=_FakeGnssMonitor(True, ok_pos)
+    ) is True
+    assert station_ready_from_sources(
+        manual_station_ready=False, gnss_monitor=_FakeGnssMonitor(False, ok_pos)
+    ) is False
+    assert station_ready_from_sources(
+        manual_station_ready=False,
+        gnss_monitor=_FakeGnssMonitor(
+            True, SimpleNamespace(source="none", lat=None, lon=None)
+        ),
+    ) is False
+
+    class _BadMon:
+        def is_connected(self):
+            raise RuntimeError("boom")
+
+    assert station_ready_from_sources(gnss_monitor=_BadMon()) is False
+
+    # refresh_engine 透传 offline 与站址来源；gave_up 后给重连建议 + 离线过境建议
+    now = 1_700_000_000.0
+    eng = ProactiveBriefingEngine(clock=_Clock(now))
+    out = refresh_engine(
+        eng,
+        controller=_FakeController(
+            connected=False, reconnect_enabled=False, stopped="gave_up"
+        ),
+        host="192.168.1.50",
+        port=1234,
+        gnss_monitor=_FakeGnssMonitor(True, ok_pos),
+        next_pass={
+            "name": "ISS (ZARYA)",
+            "rise_unix": now + 300,
+            "set_unix": now + 720,
+            "max_alt": 40.0,
+        },
+        offline=True,
+    )
+    sky = [s for s in out if s.action == ACTION_OPEN_SKY]
+    assert len(sky) == 1 and sky[0].pass_offline is True
+    assert ACTION_RECONNECT in [s.action for s in out]
