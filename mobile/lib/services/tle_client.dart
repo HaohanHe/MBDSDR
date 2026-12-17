@@ -16,12 +16,12 @@ enum TleGroup {
 
   /// Celestrak 分组名。
   String get query => switch (this) {
-        TleGroup.stations => 'stations',
-        TleGroup.amateur => 'amateur',
-        TleGroup.weather => 'weather',
-        // GNSS 导航星座合集（GPS/GLONASS/Galileo/BeiDou），供在视导航星预测。
-        TleGroup.gnss => 'gnss',
-      };
+    TleGroup.stations => 'stations',
+    TleGroup.amateur => 'amateur',
+    TleGroup.weather => 'weather',
+    // GNSS 导航星座合集（GPS/GLONASS/Galileo/BeiDou），供在视导航星预测。
+    TleGroup.gnss => 'gnss',
+  };
 }
 
 /// TLE 拉取失败时抛出的诚实异常（无静默回退、无假数据）。
@@ -32,8 +32,9 @@ class TleFetchException implements Exception {
   final Object? cause;
 
   @override
-  String toString() =>
-      cause == null ? 'TleFetchException: $message' : 'TleFetchException: $message ($cause)';
+  String toString() => cause == null
+      ? 'TleFetchException: $message'
+      : 'TleFetchException: $message ($cause)';
 }
 
 /// 随包离线 TLE 快照（assets/tle）；联网失败时兜底，UI 必须注明离线与抓取时间。
@@ -52,10 +53,10 @@ class TleClient {
     HttpClient? httpClient,
     this.userAgent = 'mbdsdr-sky/1.0',
     this.offlineLoader,
+    this.offlineFallbackAfter = const Duration(seconds: 4),
   }) : _http = httpClient ?? HttpClient();
 
-  static const String _baseUrl =
-      'https://celestrak.org/NORAD/elements/gp.php';
+  static const String _baseUrl = 'https://celestrak.org/NORAD/elements/gp.php';
   static const Duration timeout = Duration(seconds: 15);
 
   final HttpClient _http;
@@ -63,6 +64,10 @@ class TleClient {
 
   /// 离线兜底加载器（页面层从 assets/tle 读取）；null = 不启用离线兜底。
   final Future<TleOfflineSnapshot?> Function()? offlineLoader;
+
+  /// 提供随包离线快照时的在线等待上限：超过即先用离线快照（标离线），
+  /// 不让 15s 网络超时拖住星图卫星/过境首屏（弱网/离线快速可用）。
+  final Duration offlineFallbackAfter;
 
   final Set<TleGroup> _offline = <TleGroup>{};
   TleOfflineSnapshot? _offlineSnapshotLoaded;
@@ -87,9 +92,20 @@ class TleClient {
   /// 无兜底可用时抛 [TleFetchException]。
   Future<List<Tle>> fetch(TleGroup group) async {
     try {
-      final List<Tle> result = await _fetchOnline(group);
+      final Future<List<Tle>> online = _fetchOnline(group);
+      final List<Tle> result = offlineLoader != null
+          ? await online.timeout(offlineFallbackAfter)
+          : await online;
       _offline.remove(group);
       return result;
+    } on TimeoutException catch (e) {
+      final List<Tle>? fallback = await _loadOffline(group);
+      if (fallback == null) {
+        throw TleFetchException('获取卫星轨道数据超时，请检查网络后重试', e);
+      }
+      _offline.add(group);
+      _cache[group] = fallback;
+      return fallback;
     } on TleFetchException {
       final List<Tle>? fallback = await _loadOffline(group);
       if (fallback == null) rethrow;
@@ -111,8 +127,7 @@ class TleClient {
       }
       final text = chunks.join();
       if (resp.statusCode != HttpStatus.ok) {
-        throw TleFetchException(
-            '获取卫星轨道数据失败（服务器返回 ${resp.statusCode}），请稍后重试');
+        throw TleFetchException('获取卫星轨道数据失败（服务器返回 ${resp.statusCode}），请稍后重试');
       }
       if (text.trim().isEmpty) {
         throw TleFetchException('获取卫星轨道数据失败（返回内容为空），请稍后重试');
