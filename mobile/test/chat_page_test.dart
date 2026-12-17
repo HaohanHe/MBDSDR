@@ -663,4 +663,40 @@ void main() {
     expect(find.text('echo_probe：已完成'), findsOneWidget);
     expect(find.textContaining('HTTP 500'), findsOneWidget);
   });
+
+  testWidgets('删除会话先弹确认：取消保留，确认才删除', (tester) async {
+    final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
+    await store.load();
+    final String s1 = store.currentId;
+    store.appendLine(s1, const SessionLine(role: 'user', content: 'q'));
+    store.createSession(title: '第二段');
+    expect(store.sessions.length, 2);
+
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    await tester.pumpAndSettle();
+    expect(find.text('删除这个会话？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(store.sessions.length, 2);
+
+    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(store.sessions.length, 1);
+  });
 }

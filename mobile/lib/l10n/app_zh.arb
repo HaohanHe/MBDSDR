@@ -1048,5 +1048,8 @@
   "settingsSectionAgent": "主动 Agent",
   "settingsAgentLocalWatch": "本地值守",
   "settingsAgentLocalWatchHelp": "无需 API key：检测到接收机断连或缺少本站位置时主动提示；关闭后只保留手动操作。",
-  "agentLocalDisabled": "本地值守已关闭（设置 → 主动 Agent 可开启）"
+  "agentLocalDisabled": "本地值守已关闭（设置 → 主动 Agent 可开启）",
+  "chatDeleteConfirmTitle": "删除这个会话？",
+  "chatDeleteConfirmBody": "会话记录将从本机删除，此操作不可撤销。",
+  "chatDeleteAction": "删除"
 }

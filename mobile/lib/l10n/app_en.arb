@@ -896,5 +896,8 @@
   "settingsSectionAgent": "Proactive agent",
   "settingsAgentLocalWatch": "Local watch",
   "settingsAgentLocalWatchHelp": "No API key needed: proactively surfaces receiver offline or missing station. When off, only manual actions remain.",
-  "agentLocalDisabled": "Local watch is off (Settings → Proactive agent to enable)"
+  "agentLocalDisabled": "Local watch is off (Settings → Proactive agent to enable)",
+  "chatDeleteConfirmTitle": "Delete this session?",
+  "chatDeleteConfirmBody": "This session will be removed from this device. This cannot be undone.",
+  "chatDeleteAction": "Delete"
 }

@@ -896,5 +896,8 @@
   "settingsSectionAgent": "プロアクティブ Agent",
   "settingsAgentLocalWatch": "ローカル見守り",
   "settingsAgentLocalWatchHelp": "APIキー不要：受信機の切断や観測地点未設定を検知して通知します。オフにすると手動操作のみになります。",
-  "agentLocalDisabled": "ローカル見守りはオフです（設定 → プロアクティブ Agent で有効化）"
+  "agentLocalDisabled": "ローカル見守りはオフです（設定 → プロアクティブ Agent で有効化）",
+  "chatDeleteConfirmTitle": "このセッションを削除しますか？",
+  "chatDeleteConfirmBody": "この端末からセッションを削除します。元に戻せません。",
+  "chatDeleteAction": "削除"
 }

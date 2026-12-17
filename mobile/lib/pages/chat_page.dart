@@ -259,6 +259,34 @@ class _ChatPageState extends State<ChatPage> {
     setState(_loadCurrentSession);
   }
 
+  /// 删除会话前二次确认：会话记录不可撤销（与录音/活动日志同一防错口径）。
+  Future<void> _confirmDeleteSession(String id) async {
+    if (_busy) return;
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogCtx) => AlertDialog(
+        backgroundColor: AppTokens.bgBar,
+        title: Text(l10n.chatDeleteConfirmTitle, style: AppTokens.sectionTitle),
+        content: Text(l10n.chatDeleteConfirmBody, style: AppTokens.body),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: Text(l10n.chatCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: Text(
+              l10n.chatDeleteAction,
+              style: const TextStyle(color: AppTokens.danger),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) _deleteSession(id);
+  }
+
   // ------------------------------------------------------------- 手动压缩（G1）
   /// 当前 LLM 上下文的估算占用字符（所有 content 长度之和，与 compactHistory 同口径）。
   int get _historyCharsUsed {
@@ -779,6 +807,14 @@ class _ChatPageState extends State<ChatPage> {
             onPressed: widget.onOpenSettings,
             child: Text(l10n.chatOpenSettings),
           ),
+          const SizedBox(height: AppTokens.spacingS),
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ToolsCatalogPage()),
+            ),
+            icon: const Icon(Icons.build_circle_outlined, size: AppTokens.iconSizeInlineLg),
+            label: Text(l10n.chatToolsTooltip),
+          ),
         ],
       ),
     );
@@ -925,7 +961,9 @@ class _ChatPageState extends State<ChatPage> {
                           icon: const Icon(Icons.delete_outline),
                           tooltip: l10n.chatDeleteTooltip,
                           color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-                          onPressed: _busy ? null : () => _deleteSession(s.id),
+                          onPressed: _busy
+                              ? null
+                              : () => _confirmDeleteSession(s.id),
                         ),
                       ],
                     ),
