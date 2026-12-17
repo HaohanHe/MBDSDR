@@ -109,6 +109,23 @@ class _CountingLocation implements LocationService {
   void dispose() {}
 }
 
+/// 主分组立即返回；GNSS 导航星历挂起（验证主列表不等 GNSS 才通知 UI）。
+class _SlowGnssTleClient extends TleClient {
+  final Completer<List<Tle>> gnss = Completer<List<Tle>>();
+
+  @override
+  Future<List<Tle>> fetch(TleGroup group) async {
+    if (group == TleGroup.gnss) return gnss.future;
+    return <Tle>[Tle.fromLines(_IssTleClient.l1, _IssTleClient.l2)];
+  }
+
+  @override
+  bool usedOffline(TleGroup group) => false;
+
+  @override
+  DateTime? lastUpdated(TleGroup group) => DateTime.utc(2026, 10, 26);
+}
+
 /// 首次定位永不返回：页面必须说「正在获取位置…」，不得谎称未开启。
 class _HangingLocation implements LocationService {
   @override
@@ -465,6 +482,36 @@ void main() {
     );
     expect(find.textContaining('未打开指天视图'), findsOneWidget);
     expect(find.textContaining('缺少该卫星 TLE'), findsOneWidget);
+  });
+
+  test('主 TLE 就绪即通知 UI（不等 GNSS 导航星历挂起）', () async {
+    final stations = StationController(
+      usbGnss: null,
+      manualStationProvider: () => const Station(lat: 40, lon: 116, alt: 0),
+    );
+    final _SlowGnssTleClient tle = _SlowGnssTleClient();
+    final controller = SkyController(
+      tleClient: tle,
+      locationService: _DeniedLocation(),
+      orientationService: _UnavailableOrientation(),
+      stationController: stations,
+      clock: () => _captureTime,
+    );
+    addTearDown(controller.dispose);
+    addTearDown(stations.dispose);
+    controller.start();
+    int notifications = 0;
+    controller.addListener(() => notifications++);
+    final Future<void> fut = controller.refresh();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(controller.hasTle, isTrue);
+    expect(controller.passes, isNotEmpty);
+    expect(notifications, greaterThan(0), reason: '主分组就绪应先通知，不等 GNSS');
+    expect(tle.gnss.isCompleted, isFalse);
+
+    tle.gnss.complete(const <Tle>[]);
+    await fut;
   });
 
   test('站址晚到（先无站后手填）：自动补拉一次 TLE，卫星/过境就绪', () async {

@@ -709,6 +709,9 @@ class SkyController extends ChangeNotifier {
       _usingOfflineTle = _tle.usedOffline(_group);
       _offlineTleAsOf = _usingOfflineTle ? _lastUpdated : null;
       _recomputeGeometry();
+      // 主分组已就绪：先通知 UI（卫星/过境/离线星历徽标立即出现），GNSS 导航
+      // 星历仍单独拉取，不让它再拖一个 4s/15s 超时周期。
+      notifyListeners();
       // 尽力单独拉取 GNSS 导航星历：失败不影响主列表（保持空态）。
       try {
         _navTles = await _tle.fetch(TleGroup.gnss);

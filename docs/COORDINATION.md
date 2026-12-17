@@ -4502,6 +4502,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L171 协调行） | 2026-12-18 06:54 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（重定位 L96 sky_page 锚点 2009→2015） | 2026-12-18 06:59 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加锚点重定位协调行） | 2026-12-18 06:59 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（主 TLE 就绪即通知 UI（不等 GNSS）） | 2026-12-18 07:01 | 本笔 |
+| `mobile/test/sky_page_test.dart` | 冲刺线/6fc90c2d（主 TLE 就绪即通知 UI（不等 GNSS）） | 2026-12-18 07:01 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加主TLE就绪即通知协调行） | 2026-12-18 07:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
