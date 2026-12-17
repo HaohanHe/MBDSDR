@@ -4417,6 +4417,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/phone_bridge_tools.py` | 冲刺线/6fc90c2d（桌面网关对话框接通头显指令环（operator token 注入+发送面板/指向回显）） | 2026-12-18 04:59 | 本笔 |
 | `tests/test_desktop_device_gateway_dialog.py` | 冲刺线/6fc90c2d（桌面网关对话框接通头显指令环（operator token 注入+发送面板/指向回显）） | 2026-12-18 04:59 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面头显指令环接线协调行） | 2026-12-18 04:59 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/LanGatewayDiscovery.kt` | 冲刺线/6fc90c2d（头显侧局域网发现桌面网关（UDP 8772）并接入配对面板） | 2026-12-18 04:59 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 冲刺线/6fc90c2d（头显侧局域网发现桌面网关（UDP 8772）并接入配对面板） | 2026-12-18 04:59 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/GatewayPanel.kt` | 冲刺线/6fc90c2d（头显侧局域网发现桌面网关（UDP 8772）并接入配对面板） | 2026-12-18 04:59 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 冲刺线/6fc90c2d（头显侧局域网发现桌面网关（UDP 8772）并接入配对面板） | 2026-12-18 04:59 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/LanGatewayDiscoveryTest.kt` | 冲刺线/6fc90c2d（头显侧局域网发现桌面网关（UDP 8772）并接入配对面板） | 2026-12-18 04:59 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加头显局域网发现协调行） | 2026-12-18 04:59 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

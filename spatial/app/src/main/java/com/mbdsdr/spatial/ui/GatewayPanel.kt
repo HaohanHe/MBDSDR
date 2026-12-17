@@ -145,6 +145,15 @@ fun GatewayPanel(
                     style = UiType.Body,
                 )
             }
+            Button(
+                onClick = { run { controller.discoverDesktop() } },
+                enabled = !state.busy && !state.discovering,
+            ) {
+                Text(
+                    text = if (state.discovering) "发现中…" else "发现电脑（局域网）",
+                    style = UiType.Body,
+                )
+            }
         }
         // 11 个按钮原来挤一行，窄窗必溢出：拆成两行（刷新类 / 状态与租约类）。
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

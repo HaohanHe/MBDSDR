@@ -45,6 +45,8 @@ data class GatewayUiState(
     /** 权威端已拒绝进程内 token；必须重新配对，不能按普通断网重试。 */
     val authInvalid: Boolean = false,
     val busy: Boolean = false,
+    /** 正在局域网 UDP 发现桌面网关（发现期间禁用重复点击）。 */
+    val discovering: Boolean = false,
     val status: String = "未配对：输入桌面地址（局域网 IP）与配对码",
     val panoramaText: String = "",
     val passesText: String = "",
@@ -1158,6 +1160,9 @@ class GatewayController(
     private val elapsedClock: () -> Long = SystemClock::elapsedRealtime,
     /** 仅测试/特殊入口用；生产默认空，避免头显把「自己」当成桌面网关。 */
     private val initialHost: String = "",
+    /** 局域网发现实现；测试注入固定结果，生产走 UDP 广播 8772。 */
+    private val discoverGateway: (Int) -> DiscoveredGateway? =
+        { timeout -> LanGatewayDiscovery.discover(timeout) },
     private val clientFactory: (String, Int) -> DeviceGatewayClient =
         { host, port -> DeviceGatewayClient(host, port) },
 ) {
@@ -1466,6 +1471,45 @@ class GatewayController(
             connectionGeneration++
             state = authenticationFailureState()
             true
+        }
+    }
+
+    /**
+     * 局域网发现桌面网关（UDP 8772）：找到后自动填地址/端口并清掉旧凭据，
+     * 配对码仍由用户输入；没找到时如实说明并保持原地址不动。
+     * 阻塞调用（最长约 2.2 s），UI 必须放到 IO 线程执行。
+     */
+    fun discoverDesktop() {
+        synchronized(connectionLock) {
+            if (state.busy || state.discovering) return
+            state = state.copy(
+                discovering = true,
+                status = "正在局域网寻找桌面网关（UDP ${LanGatewayDiscovery.DISCOVERY_PORT}）…",
+            )
+        }
+        val found = runCatching {
+            discoverGateway(LanGatewayDiscovery.DEFAULT_TIMEOUT_MS)
+        }.getOrNull()
+        synchronized(connectionLock) {
+            if (found == null) {
+                state = state.copy(
+                    discovering = false,
+                    status = "没找到桌面网关：确认电脑端已启动网关并选了局域网地址、" +
+                        "手机/头显连同一个 Wi-Fi，或手动填地址",
+                )
+                return
+            }
+            connectionGeneration++
+            state = state.clearEndpointData().copy(
+                host = found.host,
+                portText = found.port.toString(),
+                token = "",
+                paired = false,
+                authInvalid = false,
+                deviceId = "",
+                discovering = false,
+                status = "已发现「${found.name}」${found.host}:${found.port}；填配对码后点「配对」",
+            )
         }
     }
 

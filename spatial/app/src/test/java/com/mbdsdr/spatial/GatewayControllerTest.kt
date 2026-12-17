@@ -3,6 +3,7 @@ package com.mbdsdr.spatial
 import com.google.gson.JsonParser
 import com.mbdsdr.spatial.net.DeviceGatewayClient
 import com.mbdsdr.spatial.net.DeviceGatewayException
+import com.mbdsdr.spatial.net.DiscoveredGateway
 import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayResponse
@@ -3001,6 +3002,58 @@ class GatewayControllerTest {
         assertTrue(c.state.status.contains("桌面状态失败"))
         assertTrue(c.state.status.contains("无上次结果"))
         assertFalse(c.state.busy)
+    }
+    @Test
+    fun discoverDesktopFillsHostPortAndClearsOldCredentials() {
+        val fake = FakeGateway { call ->
+            if (call.path == "/pair") {
+                GatewayResponse(200, """{"token":"tok-old","device":{"role":"headset","id":"d1"}}""")
+            } else {
+                GatewayResponse(200, "{}")
+            }
+        }
+        val c = GatewayController(
+            clock = { 1_000L },
+            elapsedClock = { 10_000L },
+            initialHost = "10.0.0.9",
+            discoverGateway = { DiscoveredGateway("10.0.0.20", 8771, "书房电脑") },
+        ) { host, port ->
+            DeviceGatewayClient(host, port, fake)
+        }
+        c.updateCode("123456")
+        c.pair()
+        assertTrue(c.state.paired)
+
+        c.discoverDesktop()
+
+        assertEquals("10.0.0.20", c.state.host)
+        assertEquals("8771", c.state.portText)
+        assertFalse(c.state.paired)
+        assertEquals("", c.state.token)
+        assertEquals("", c.state.deviceId)
+        assertFalse(c.state.discovering)
+        assertTrue(c.state.status.contains("已发现"))
+        assertTrue(c.state.status.contains("书房电脑"))
+        assertTrue(c.state.status.contains("配对"))
+    }
+
+    @Test
+    fun discoverDesktopTimeoutKeepsAddressAndSaysSo() {
+        val fake = FakeGateway { GatewayResponse(200, "{}") }
+        val c = GatewayController(
+            clock = { 1_000L },
+            elapsedClock = { 10_000L },
+            initialHost = "10.0.0.9",
+            discoverGateway = { null },
+        ) { host, port ->
+            DeviceGatewayClient(host, port, fake)
+        }
+
+        c.discoverDesktop()
+
+        assertEquals("10.0.0.9", c.state.host)
+        assertFalse(c.state.discovering)
+        assertTrue(c.state.status.contains("没找到桌面网关"))
     }
 }
 
