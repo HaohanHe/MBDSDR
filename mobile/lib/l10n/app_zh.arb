@@ -1680,5 +1680,6 @@
     }
   },
   "settingsGatewayNfcWriteFailed": "写入失败：标签只读或已离开",
-  "settingsGatewayNfcWriteNeedEndpoint": "请先填写电脑地址与端口再写入标签"
+  "settingsGatewayNfcWriteNeedEndpoint": "请先填写电脑地址与端口再写入标签",
+  "skyDomeNightOn": "夜间（环境光）"
 }

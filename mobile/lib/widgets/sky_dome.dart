@@ -31,6 +31,7 @@ import '../astro/sky_transform.dart';
 import '../astro/tle.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/satellite.dart';
+import '../services/light_sensor.dart';
 import '../services/orientation_service.dart';
 
 /// 立体投影默认视场（度）。
@@ -199,6 +200,7 @@ class SkyDome extends StatefulWidget {
     this.navVisible = const <SatVisibility>[],
     this.assets,
     this.orientationService,
+    this.lightSensor,
   });
 
   final List<SatVisibility> visible;
@@ -214,6 +216,9 @@ class SkyDome extends StatefulWidget {
   /// 可注入朝向源（测试用）；null 时在首次开启「跟随朝向」时自建
   /// ImuOrientationService（罗盘 + 加速度/陀螺仪，不带注入不启动传感器）。
   final OrientationService? orientationService;
+
+  /// 可注入环境光服务（测试用）；null 时用真实 `mbdsdr/light`（无传感器则静默保持正常亮度）。
+  final LightSensorService? lightSensor;
 
   @override
   State<SkyDome> createState() => _SkyDomeState();
@@ -260,6 +265,10 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   double? _smoothAz;
   double? _smoothAlt;
 
+  // 环境光夜间模式：lux < 8 进入、≥ 20 退出（回差避免闪烁）。
+  bool _nightMode = false;
+  StreamSubscription<double>? _lightSub;
+
   @override
   void initState() {
     super.initState();
@@ -280,6 +289,27 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       _astroDirty = true;
     } else {
       _loadAssets();
+    }
+    _startLightWatch();
+  }
+
+  void _startLightWatch() {
+    if (_lightSub != null) return;
+    final LightSensorService svc =
+        widget.lightSensor ?? const LightSensorService();
+    try {
+      _lightSub = svc.lux().listen(
+        (double lux) {
+          if (!mounted) return;
+          final bool dark = _nightMode ? lux < 20.0 : lux < 8.0;
+          if (dark != _nightMode) setState(() => _nightMode = dark);
+        },
+        onError: (Object _) {
+          // 无光线传感器/未授权：保持正常亮度。
+        },
+      );
+    } catch (_) {
+      _lightSub = null;
     }
   }
 
@@ -384,6 +414,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _lightSub?.cancel();
+    _lightSub = null;
     _oriSub?.cancel();
     _followTimeout?.cancel();
     _ownOrientation?.dispose();
@@ -628,6 +660,13 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                   child: const SizedBox.expand(),
                 ),
               ),
+              if (_nightMode)
+                IgnorePointer(
+                  child: DecoratedBox(
+                    key: const Key('sky-dome-night'),
+                    decoration: const BoxDecoration(color: Color(0x33FF2D2D)),
+                  ),
+                ),
               // 顶部提示：模式 + 手势。
               Positioned(
                 left: AppTokens.spacingM,
@@ -753,7 +792,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     ),
                     const SizedBox(width: AppTokens.spacingS),
                     Text(
-                      'AZ ${_centerAz.toStringAsFixed(0)}° · ALT ${_centerAlt.toStringAsFixed(0)}° · FOV ${_fov.toStringAsFixed(0)}°',
+                      'AZ ${_centerAz.toStringAsFixed(0)}° · ALT ${_centerAlt.toStringAsFixed(0)}° · FOV ${_fov.toStringAsFixed(0)}°${_nightMode ? ' · ${l10n?.skyDomeNightOn ?? '夜间（环境光）'}' : ''}',
                       style: AppTokens.auxiliary.copyWith(
                         fontSize: AppTokens.annotationFontSize,
                         color: const Color(0xFF8FA9CA),

@@ -10,6 +10,7 @@ import android.os.Looper
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import kotlin.concurrent.thread
 
@@ -30,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private val USB_SERIAL_CHANNEL = "mbdsdr/usb_serial"
     private val CAMERA_CHANNEL = "mbdsdr/camera"
     private val NFC_CHANNEL = "mbdsdr/nfc"
+    private val LIGHT_CHANNEL = "mbdsdr/light"
     companion object {
         const val ACTION_USB_PERMISSION = "mbdsdr.app.USB_PERMISSION"
     }
@@ -41,6 +43,7 @@ class MainActivity : FlutterActivity() {
     private var usb: UsbSerialHost? = null
     private lateinit var cameraCapture: CameraCapture
     private lateinit var nfcBridge: NfcGatewayBridge
+    private lateinit var lightBridge: LightSensorBridge
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -191,6 +194,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // ---- mbdsdr/light：环境光 lux 流（星图夜间模式自适应） ----
+        lightBridge = LightSensorBridge(this)
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger, LIGHT_CHANNEL
+        ).setStreamHandler(lightBridge)
     }
 
     override fun onPause() {
@@ -209,6 +218,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         if (::nfcBridge.isInitialized) nfcBridge.dispose()
+        if (::lightBridge.isInitialized) lightBridge.dispose()
         if (::audioEngine.isInitialized) {
             try {
                 audioEngine.dispose()

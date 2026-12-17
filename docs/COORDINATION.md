@@ -4267,6 +4267,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/settings_page_gateway_test.dart` | 冲刺线/6fc90c2d（新增 NFC 读取填值/discover/超时/关闭/写入 URI 不含 token 用例） | 2026-12-17 23:26 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L133（NFC 碰一碰读写）+ settings_page 5 处锚点重定位（334/1090/1904/1981/1998）） | 2026-12-17 23:26 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L133 协调行） | 2026-12-17 23:26 | 本笔 |
+| `mobile/android/app/src/main/kotlin/mbdsdr/app/LightSensorBridge.kt` | 冲刺线/6fc90c2d（新增环境光 lux EventChannel 桥（mbdsdr/light，无传感器如实报 unavailable）） | 2026-12-17 23:33 | 本笔 |
+| `mobile/android/app/src/main/kotlin/mbdsdr/app/MainActivity.kt` | 冲刺线/6fc90c2d（接入 mbdsdr/light EventChannel 与销毁清理） | 2026-12-17 23:33 | 本笔 |
+| `mobile/lib/services/light_sensor.dart` | 冲刺线/6fc90c2d（新增环境光 lux 流封装（测试可注入）） | 2026-12-17 23:33 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（SkyDome 订阅环境光，<8lux 夜间红滤色（回差退出 ≥20lux），信息条标注夜间模式） | 2026-12-17 23:33 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyDomeNightOn（zh）） | 2026-12-17 23:33 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 skyDomeNightOn（en）） | 2026-12-17 23:33 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 skyDomeNightOn（ja）） | 2026-12-17 23:33 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增环境光夜间模式用例（暗→红滤色、回差、恢复退出）） | 2026-12-17 23:33 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -11,6 +11,7 @@ import 'package:mbdsdr_mobile/astro/sky_transform.dart' show SkySite;
 import 'package:mbdsdr_mobile/astro/tle.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/services/orientation_service.dart';
+import 'package:mbdsdr_mobile/services/light_sensor.dart';
 import 'package:mbdsdr_mobile/widgets/sky_dome.dart';
 
 void main() {
@@ -214,6 +215,7 @@ void main() {
     expect(math.cos(site.latDeg), 1.0);
   });
   _registerSensorFollowTest();
+  _registerAmbientLightTest();
 }
 
 
@@ -296,5 +298,80 @@ void _registerSensorFollowTest() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
     fake.dispose();
+  });
+}
+
+
+class _FakeLight extends LightSensorService {
+  _FakeLight();
+  final StreamController<double> controller = StreamController<double>.broadcast();
+
+  @override
+  Stream<double> lux() => controller.stream;
+
+  void dispose() {
+    controller.close();
+  }
+}
+
+void _registerAmbientLightTest() {
+  testWidgets('环境光夜间模式：暗环境叠加红滤色，回差退出', (tester) async {
+    final _FakeLight light = _FakeLight();
+    final SkyAssets assets = SkyAssets(
+      stars: const <SkyStar>[],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2026, 1, 1),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+              lightSensor: light,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-night')), findsNothing);
+
+    // 白天：正常亮度。
+    light.controller.add(120);
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-night')), findsNothing);
+
+    // 暗环境（<8 lux）：进入夜间模式。
+    light.controller.add(3);
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-night')), findsOneWidget);
+    expect(find.textContaining('夜间（环境光）'), findsOneWidget);
+
+    // 回差：12 lux 仍保持夜间（≥20 才退出）。
+    light.controller.add(12);
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-night')), findsOneWidget);
+
+    // 光照恢复到 30 lux：退出夜间模式。
+    light.controller.add(30);
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-night')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+    light.dispose();
   });
 }

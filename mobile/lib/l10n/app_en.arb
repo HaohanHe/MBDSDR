@@ -1171,5 +1171,6 @@
   "settingsGatewayNfcInvalid": "This NFC tag does not contain an MBDSDR gateway address",
   "settingsGatewayNfcWritten": "Wrote NFC tag: {uri}",
   "settingsGatewayNfcWriteFailed": "Write failed: tag is read-only or moved away",
-  "settingsGatewayNfcWriteNeedEndpoint": "Enter the desktop address and port before writing the tag"
+  "settingsGatewayNfcWriteNeedEndpoint": "Enter the desktop address and port before writing the tag",
+  "skyDomeNightOn": "Night mode (ambient light)"
 }
