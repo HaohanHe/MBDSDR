@@ -1061,5 +1061,7 @@
   "agentSuggestionSignalTitle": "检测到信号活动",
   "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
   "@agentSignalDetail": {"placeholders": {"freq": {"type": "String"}, "mode": {"type": "String"}, "level": {"type": "String"}}},
-  "agentOpenSpectrum": "去频谱"
+  "agentOpenSpectrum": "去频谱",
+  "agentPendingTooltip": "本地值守：{count} 条建议待处理",
+  "@agentPendingTooltip": {"placeholders": {"count": {"type": "int"}}}
 }

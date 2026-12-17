@@ -907,5 +907,6 @@
   "settingsAgentPassRemindersHelp": "Reminds you 15 minutes before or during a pass; dismissed passes stay quiet.",
   "agentSuggestionSignalTitle": "Signal activity detected",
   "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
-  "agentOpenSpectrum": "Open spectrum"
+  "agentOpenSpectrum": "Open spectrum",
+  "agentPendingTooltip": "Local watch: {count} suggestion(s) need you"
 }

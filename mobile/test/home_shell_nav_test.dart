@@ -687,4 +687,29 @@ void main() {
     expect(find.text('尚未配置 AI API key'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('有主动建议时顶栏常驻提示图标，点击直达 AI 值守页', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.firstRunGuideSeen = true;
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    settings.rtlHost = '192.168.1.50';
+    final radio = RadioController();
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    final Finder bell = find.byIcon(Icons.notifications_active_outlined);
+    expect(bell, findsOneWidget);
+    await tester.tap(bell);
+    await tester.pump();
+    expect(find.text('尚未配置 AI API key'), findsOneWidget);
+    expect(find.text('接收机未连接'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -286,6 +286,30 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       actions: <Widget>[
+        // 主动 Agent 有未处理建议时在顶栏常驻提醒（任何页面可见），点击直达 AI 值守页。
+        if (_proactiveAgent != null)
+          ListenableBuilder(
+            listenable: _proactiveAgent!,
+            builder: (BuildContext context, _) {
+              final int count = _proactiveAgent!.suggestions.length;
+              if (count == 0) return const SizedBox.shrink();
+              return IconButton(
+                icon: const Icon(Icons.notifications_active_outlined),
+                color: AppTokens.accent,
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(
+                    AppTokens.touchMin,
+                    AppTokens.touchMin,
+                  ),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                tooltip: l10n.agentPendingTooltip(count),
+                onPressed: () => setState(() => _index = 2),
+              );
+            },
+          ),
         IconButton(
           icon: const Icon(Icons.cloud_outlined),
           tooltip: l10n.tooltipRemoteSky,

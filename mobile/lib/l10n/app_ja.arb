@@ -907,5 +907,6 @@
   "settingsAgentPassRemindersHelp": "通過の15分前または通過中に通知します。無視した通過は再通知しません。",
   "agentSuggestionSignalTitle": "信号アクティビティを検知",
   "agentSignalDetail": "{freq} MHz · {mode} · {level} dBFS",
-  "agentOpenSpectrum": "スペクトラムを開く"
+  "agentOpenSpectrum": "スペクトラムを開く",
+  "agentPendingTooltip": "ローカル見守り：未対応の提案 {count} 件"
 }
