@@ -4202,6 +4202,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 settingsAgentNotifications(+Help)） | 2026-12-17 21:24 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 settingsAgentNotifications(+Help)） | 2026-12-17 21:24 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L120：系统通知开关 + 真机开关目视） | 2026-12-17 21:25 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（下一场过境主卡标题行右侧显示目录内下行频率与模式（下行 145.800 MHz · NFM），不增加卡片高度） | 2026-12-17 21:31 | 本笔 |
+| `mobile/test/sky_page_test.dart` | 冲刺线/6fc90c2d（新增下一场过境主卡下行频率·模式测试） | 2026-12-17 21:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

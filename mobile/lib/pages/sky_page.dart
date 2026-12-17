@@ -1820,6 +1820,7 @@ class _NextPassCard extends StatelessWidget {
     final lt = pass.riseTime.toLocal();
     final hh = lt.hour.toString().padLeft(2, '0');
     final mm = lt.minute.toString().padLeft(2, '0');
+    final SatDownlink? dl = satelliteDownlink(pass.catalogNumber);
     return Material(
       color: AppTokens.card1,
       borderRadius: BorderRadius.circular(AppTokens.radiusCard),
@@ -1847,12 +1848,28 @@ class _NextPassCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Text(
-                      strings.nextPassTitle,
-                      style: AppTokens.auxiliary.copyWith(
-                        fontSize: AppTokens.annotationFontSize,
-                        color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-                      ),
+                    Row(
+                      children: <Widget>[
+                        Text(
+                          strings.nextPassTitle,
+                          style: AppTokens.auxiliary.copyWith(
+                            fontSize: AppTokens.annotationFontSize,
+                            color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+                          ),
+                        ),
+                        if (dl != null)
+                          Expanded(
+                            child: Text(
+                              '${AppLocalizations.of(context)?.remoteSkyPassDownlink((dl.downlinkHz / 1e6).toStringAsFixed(3)) ?? '下行 ${(dl.downlinkHz / 1e6).toStringAsFixed(3)} MHz'} · ${dl.mode.label}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: AppTokens.auxiliary.copyWith(
+                                fontSize: AppTokens.annotationFontSize,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: AppTokens.spacingS),
                     Text(

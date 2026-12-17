@@ -557,4 +557,25 @@ void main() {
     // 仍保留 SGP4 预测来源后缀。
     expect(find.textContaining('预测·SGP4'), findsWidgets);
   });
+  testWidgets('下一场过境主卡显示目录内卫星的真实下行频率与模式（ISS 145.800 MHz · NFM）', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          manualStation: const Station(lat: 40, lon: -100),
+          orientationService: _UnavailableOrientation(),
+          tleClient: _FakeTleClient(),
+          locationService: _DeniedLocation(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.textContaining('下行 145.800 MHz'), findsOneWidget);
+    expect(find.textContaining('NFM'), findsWidgets);
+  });
 }
