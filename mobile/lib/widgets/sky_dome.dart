@@ -380,6 +380,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   // 天文缓存（每秒/站址/星表变化时重算；动画 tick 只重投影）。
   List<_DomeStar> _stars = const <_DomeStar>[];
   List<_DomeSegment> _segments = const <_DomeSegment>[];
+  List<List<({double az, double alt, int color})>> _planetTrails =
+      const <List<({double az, double alt, int color})>>[];
   List<({double az, double alt, String zh, String en, int stars})>
   _asterismLabels =
       const <({double az, double alt, String zh, String en, int stars})>[];
@@ -653,6 +655,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     if (assets == null || st == null || now == null) {
       _stars = const <_DomeStar>[];
       _segments = const <_DomeSegment>[];
+      _planetTrails = const <List<({double az, double alt, int color})>>[];
       _asterismLabels =
           const <({double az, double alt, String zh, String en, int stars})>[];
       _mw = const <_DomePoint>[];
@@ -982,8 +985,37 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
             ),
         ];
 
+    // 7.5) 行星轨迹：同一时刻 ±5 天、逐日采样（低精度历表），供星图背景弧线。
+    final Map<String, List<({double az, double alt})>> trailPts =
+        <String, List<({double az, double alt})>>{};
+    for (int d = -5; d <= 5; d++) {
+      final double jdD = jd + d;
+      for (final PlanetPosition p in planetPositions(jdD)) {
+        final AzAlt pa = planetAltAz(
+          planet: p,
+          jd: jdD,
+          latDeg: st.lat,
+          lonDeg: st.lon,
+        );
+        trailPts.putIfAbsent(p.id, () => <({double az, double alt})>[]).add((
+          az: pa.azDeg,
+          alt: pa.altDeg,
+        ));
+      }
+    }
+    final List<List<({double az, double alt, int color})>> planetTrails =
+        <List<({double az, double alt, int color})>>[];
+    for (final PlanetPosition p in planetPositions(jd)) {
+      final List<({double az, double alt})>? pts = trailPts[p.id];
+      if (pts == null) continue;
+      planetTrails.add(<({double az, double alt, int color})>[
+        for (final q in pts) (az: q.az, alt: q.alt, color: p.colorArgb),
+      ]);
+    }
+
     _stars = stars;
     _segments = segs;
+    _planetTrails = planetTrails;
     _asterismLabels = asterismLabels;
     _mw = mw;
     _dsos = dsos;
@@ -1367,6 +1399,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     starLabels: starLabelTexts,
                     asterismLabels: asterismLabelTexts,
                     planets: _planets,
+                    planetTrails: _planetTrails,
                     preferEn: preferEn,
                     sunAltDeg: _sunPos?.alt ?? -90.0,
                     visible: widget.visible,
@@ -1878,6 +1911,7 @@ class _SkyDomePainter extends CustomPainter {
     this.moonLabel = '月亮',
     this.starLabels = const <({double az, double alt, String text})>[],
     this.asterismLabels = const <({double az, double alt, String text})>[],
+    this.planetTrails = const <List<({double az, double alt, int color})>>[],
     this.planets =
         const <
           ({
@@ -1916,6 +1950,7 @@ class _SkyDomePainter extends CustomPainter {
   final String moonLabel;
   final List<({double az, double alt, String text})> starLabels;
   final List<({double az, double alt, String text})> asterismLabels;
+  final List<List<({double az, double alt, int color})>> planetTrails;
   final List<
     ({
       String id,
@@ -2086,6 +2121,40 @@ class _SkyDomePainter extends CustomPainter {
           o + const Offset(12, 1),
           '$moonLabel ${(f * 100).round()}%',
           const Color(0xFFD9E6FF),
+        );
+      }
+    }
+  }
+
+  void _paintPlanetTrails(
+    Canvas canvas,
+    Size size,
+    Offset? Function(double az, double alt) proj,
+  ) {
+    if (planetTrails.isEmpty) return;
+    final double vis = skyDomeStarVisibilityFactor(sunAltDeg);
+    if (vis <= 0.02) return;
+    for (final List<({double az, double alt, int color})> trail
+        in planetTrails) {
+      for (int i = 0; i + 1 < trail.length; i++) {
+        final ({double az, double alt, int color}) p0 = trail[i];
+        final ({double az, double alt, int color}) p1 = trail[i + 1];
+        if (p0.alt <= -1.0 || p1.alt <= -1.0) continue;
+        final Offset? a = proj(p0.az, p0.alt);
+        final Offset? b = proj(p1.az, p1.alt);
+        if (a == null || b == null) continue;
+        if ((a.dx - b.dx).abs() > size.width * 1.2 ||
+            (a.dy - b.dy).abs() > size.height * 1.2) {
+          continue;
+        }
+        canvas.drawLine(
+          a,
+          b,
+          Paint()
+            ..color = Color(p1.color).withValues(alpha: 0.26 * vis)
+            ..strokeWidth = 1.1
+            ..strokeCap = StrokeCap.round
+            ..style = PaintingStyle.stroke,
         );
       }
     }
@@ -2504,6 +2573,7 @@ class _SkyDomePainter extends CustomPainter {
     _paintStarLabels(canvas, size, proj, labelOccupied);
 
     // 6.7) 五大行星：彩色点 + 细环 + 名称。
+    _paintPlanetTrails(canvas, size, proj);
     _paintPlanets(canvas, size, proj, labelOccupied);
 
     // 7) 导航卫星（预测）：暗空心圈，不抢真实轨道目标。
@@ -2791,6 +2861,7 @@ class _SkyDomePainter extends CustomPainter {
   bool shouldRepaint(covariant _SkyDomePainter old) {
     return old.stars != stars ||
         old.segments != segments ||
+        old.planetTrails != planetTrails ||
         old.asterismLabels != asterismLabels ||
         old.milkyway != milkyway ||
         old.dsos != dsos ||

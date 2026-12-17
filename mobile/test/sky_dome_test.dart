@@ -224,6 +224,7 @@ void main() {
   _registerAsterismLabelTest();
   _registerInfoCardTest();
   _registerPlanetTest();
+  _registerPlanetTrailTest();
   _registerSearchTest();
   _registerDsoCardTest();
   _registerDaySkyTest();
@@ -659,6 +660,67 @@ void _registerInfoCardTest() {
     await tester.tap(find.byKey(const Key('sky-dome-info-close')));
     await tester.pump();
     expect(find.byKey(const Key('sky-dome-info-card')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+}
+
+void _registerPlanetTrailTest() {
+  testWidgets('行星轨迹：±5 天逐日采样传给画笔（5 条 × 11 点）', (tester) async {
+    const SkyAssets assets = SkyAssets(
+      stars: <SkyStar>[],
+      catalog: AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2024, 3, 20, 12),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    List<List<({double az, double alt, int color})>>? found;
+    for (final CustomPaint cp in tester.widgetList<CustomPaint>(
+      find.byType(CustomPaint),
+    )) {
+      final dynamic p = cp.painter;
+      try {
+        final dynamic trails = p.planetTrails;
+        if (trails is List && trails.isNotEmpty) {
+          found = trails.cast<List<({double az, double alt, int color})>>();
+          break;
+        }
+      } catch (_) {}
+    }
+    expect(found, isNotNull, reason: '行星轨迹应传给画笔');
+    expect(found!.length, 5, reason: '五大行星各一条轨迹');
+    for (final List<({double az, double alt, int color})> trail in found) {
+      expect(trail.length, 11, reason: '±5 天逐日采样共 11 点');
+      expect(
+        trail.every(
+          (q) => q.az.isFinite && q.alt.isFinite && q.alt >= -90 && q.alt <= 90,
+        ),
+        isTrue,
+      );
+    }
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
   });
