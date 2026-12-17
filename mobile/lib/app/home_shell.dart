@@ -437,7 +437,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   poseReporter: PoseReporter(settings: settings),
                   settings: settings,
                   onOpenSetupGuide: _openTelescopeSetupGuide,
-                  onPassesChanged: _proactiveAgent?.updateNextPass,
+                  onPassesChanged: (pass, offline) { _proactiveAgent?.updateNextPass(pass, offline: offline); },
                 ),
             ChatPage(
               isConfigured: settings.apiKey.isNotEmpty,

@@ -56,7 +56,7 @@ class ProactiveSuggestion {
     this.passName,
     this.passRise,
     this.passMaxEl,
-    this.pass,
+    this.pass, this.passOffline = false,
     this.signalFreqHz,
     this.signalMode,
     this.signalLevelDbfs,
@@ -69,7 +69,7 @@ class ProactiveSuggestion {
   final String? passName;
   final DateTime? passRise;
   final double? passMaxEl;
-  final Pass? pass;
+  final Pass? pass; final bool passOffline;
   final int? signalFreqHz;
   final String? signalMode;
   final double? signalLevelDbfs;
@@ -96,7 +96,7 @@ class ProactiveAgentController extends ChangeNotifier {
   final DateTime Function() _clock;
 
   /// 最近一次由天空页提供的下一场可用过境（无站址/无 TLE 时为 null）。
-  Pass? _nextPass;
+  Pass? _nextPass; bool _nextPassOffline = false;
 
   /// 最近一条新到的真实信号活动（仅由构造后的新增活动触发，不回溯旧日志）。
   ActivityEntry? _latestSignal;
@@ -149,15 +149,15 @@ class ProactiveAgentController extends ChangeNotifier {
   String? get actionError => _actionError;
 
   /// 天空页推送下一场过境；null 表示当前没有可用预测。
-  void updateNextPass(Pass? pass) {
+  void updateNextPass(Pass? pass, {bool offline = false}) {
     if (_disposed) return;
-    if (identical(_nextPass, pass) ||
+    if ((identical(_nextPass, pass) ||
         (_nextPass?.name == pass?.name &&
             _nextPass?.riseTime == pass?.riseTime &&
-            _nextPass?.maxEl == pass?.maxEl)) {
+            _nextPass?.maxEl == pass?.maxEl)) && _nextPassOffline == offline) {
       return;
     }
-    _nextPass = pass;
+    _nextPass = pass; _nextPassOffline = offline;
     _refresh();
   }
 
@@ -200,7 +200,7 @@ class ProactiveAgentController extends ChangeNotifier {
             passName: pass.name,
             passRise: pass.riseTime,
             passMaxEl: pass.maxEl,
-            pass: pass,
+            pass: pass, passOffline: _nextPassOffline,
           ),
         );
       }

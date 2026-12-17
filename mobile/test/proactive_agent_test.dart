@@ -713,6 +713,87 @@ void main() {
     );
   });
 
+  test('离线星历：updateNextPass(offline:true) 建议带 passOffline；同一场改在线会刷新', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final DateTime now = DateTime.utc(2026, 12, 17, 10, 0);
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => now,
+    );
+    addTearDown(agent.dispose);
+    final Pass pass = Pass(
+      name: 'ISS',
+      catalogNumber: 25544,
+      riseTime: now.add(const Duration(minutes: 5)),
+      riseAz: 0,
+      setTime: now.add(const Duration(minutes: 12)),
+      setAz: 0,
+      maxEl: 42,
+      maxTime: now.add(const Duration(minutes: 8)),
+    );
+    agent.updateNextPass(pass, offline: true);
+    ProactiveSuggestion s = agent.suggestions.singleWhere(
+      (ProactiveSuggestion x) => x.action == ProactiveAction.openSky,
+    );
+    expect(s.passOffline, isTrue);
+
+    // 同一场、同一对象改回在线（联网成功）→ 仍会刷新为 false。
+    agent.updateNextPass(pass, offline: false);
+    s = agent.suggestions.singleWhere(
+      (ProactiveSuggestion x) => x.action == ProactiveAction.openSky,
+    );
+    expect(s.passOffline, isFalse);
+  });
+
+  testWidgets('离线星历过境建议卡显示「离线星历·可能偏差」徽标，在线时不显示', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final DateTime now = DateTime.utc(2026, 12, 17, 10, 0);
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+      clock: () => now,
+    );
+    addTearDown(agent.dispose);
+    final Pass pass = Pass(
+      name: 'ISS',
+      catalogNumber: 25544,
+      riseTime: now.add(const Duration(minutes: 5)),
+      riseAz: 0,
+      setTime: now.add(const Duration(minutes: 12)),
+      setAz: 0,
+      maxEl: 42,
+      maxTime: now.add(const Duration(minutes: 8)),
+    );
+    agent.updateNextPass(pass, offline: true);
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('zh'),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ProactiveBriefingPanel(controller: agent),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('离线星历·可能偏差'), findsOneWidget);
+
+    agent.updateNextPass(pass, offline: false);
+    await tester.pump();
+    expect(find.text('离线星历·可能偏差'), findsNothing);
+  });
+
   testWidgets('面板显示最近动作留痕与下一场过境行，清空按钮生效', (tester) async {
     final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await _loadSettings(settings);

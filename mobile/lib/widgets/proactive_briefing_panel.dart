@@ -516,6 +516,27 @@ class _SuggestionCard extends StatelessWidget {
           Text(_title, style: AppTokens.body),
           const SizedBox(height: AppTokens.spacingS),
           Text(_detail, style: AppTokens.auxiliary),
+          if (suggestion.passOffline)
+            Padding(
+              padding: const EdgeInsets.only(top: AppTokens.spacingS),
+              child: Row(
+                children: <Widget>[
+                  const Icon(
+                    Icons.cloud_off_outlined,
+                    size: 12,
+                    color: AppTokens.warning,
+                  ),
+                  const SizedBox(width: AppTokens.spacingS),
+                  Text(
+                    l10n.skyPassOfflineBadge,
+                    style: AppTokens.auxiliary.copyWith(
+                      fontSize: AppTokens.annotationFontSize,
+                      color: AppTokens.warning,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           const SizedBox(height: AppTokens.spacingM),
           Wrap(
             spacing: AppTokens.spacingS,

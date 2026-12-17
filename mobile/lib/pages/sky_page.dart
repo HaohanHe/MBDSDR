@@ -320,7 +320,7 @@ class SkyController extends ChangeNotifier {
   final RadioApi? radio;
 
   /// 下一场可用过境推给本地主动 Agent（外壳注入；测试可不传）。
-  final ValueChanged<Pass?>? onPassesChanged;
+  final void Function(Pass? pass, bool offline)? onPassesChanged;
 
   /// 外接 USB GNSS 的真实内存态；坐标不落盘，手填站址优先级更高。
   final UsbGnssController? usbGnss;
@@ -726,7 +726,7 @@ class SkyController extends ChangeNotifier {
         }
       }
     }
-    onPassesChanged?.call(nextPass);
+    onPassesChanged?.call(nextPass, _usingOfflineTle);
     // 选中失效则清空。
     if (_selectedName != null &&
         !_visible.any((v) => v.name == _selectedName)) {
@@ -740,7 +740,7 @@ class SkyController extends ChangeNotifier {
     _geometryTime = null;
     _selectedName = null;
     _dopplerAppliedHz = null;
-    onPassesChanged?.call(null);
+    onPassesChanged?.call(null, false);
   }
 
   /// 拖拽时间滑条：进入/更新预览时刻。
@@ -850,7 +850,7 @@ class SkyPage extends StatefulWidget {
   final UsbGnssController? usbGnss;
 
   /// 把下一场可用过境推给本地主动 Agent（外壳注入；测试可不传）。
-  final ValueChanged<Pass?>? onPassesChanged;
+  final void Function(Pass? pass, bool offline)? onPassesChanged;
 
   /// 与指天、AI 共用的应用级有效测站状态；缺省时本页自建隔离实例。
   final StationController? stationController;
