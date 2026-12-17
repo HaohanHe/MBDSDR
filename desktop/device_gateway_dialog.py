@@ -103,6 +103,8 @@ class DeviceGatewayDialog(QDialog):
         #: 指令面板即时反馈（错误/校验提示）；5 秒内不被 2 秒轮询覆盖。
         self._command_feedback = ""
         self._command_feedback_at = 0.0
+        #: 主动值守每 5 次名册刷新（约 10s）评估一次，避免频繁现算过境。
+        self._proactive_tick = 0
         self.setWindowTitle("多设备网关（手机/头显配对）")
         self.resize(680, 520)
         self._build_ui(port, hosts)
@@ -273,6 +275,9 @@ class DeviceGatewayDialog(QDialog):
         self.command_label = QLabel("头显指令：—")
         self.command_label.setWordWrap(True)
         outer.addWidget(self.command_label)
+        self.proactive_label = QLabel("主动值守：—")
+        self.proactive_label.setWordWrap(True)
+        outer.addWidget(self.proactive_label)
 
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["角色", "设备名", "最近心跳"])
@@ -304,7 +309,9 @@ class DeviceGatewayDialog(QDialog):
             widget.setEnabled(running)
         if not running:
             self._command_feedback = ""
+            self._proactive_tick = 0
             self.command_label.setText("头显指令：—（启动网关后可发送，头显轮询 /command/next 取走）")
+            self.proactive_label.setText("主动值守：—（启动网关后按真实状态评估）")
             self.code_label.setText("—")
             self.url_label.setText("网关未启动：填好上面的选项后点「启动网关」，配对码会显示在这里")
             self.fuse_label.setText("融合位姿：—")
@@ -625,6 +632,24 @@ class DeviceGatewayDialog(QDialog):
         self._command_feedback_at = time.monotonic()
         self.command_label.setText(message)
 
+    def _update_proactive_label(self, gw) -> None:
+        """主动值守一行：只读建议（不自动执行）；失败如实说失败，不编建议。"""
+        try:
+            data = gw.proactive_snapshot()
+        except Exception as exc:  # noqa: BLE001
+            self.proactive_label.setText(f"主动值守：评估失败（{type(exc).__name__}: {exc}）")
+            return
+        items = data.get("suggestions") if isinstance(data, dict) else None
+        if not isinstance(items, list) or not items:
+            self.proactive_label.setText("主动值守：当前没有待处理建议")
+            return
+        parts = []
+        for item in items[:3]:
+            if isinstance(item, dict):
+                parts.append(f"{item.get('title') or '建议'}（{item.get('action') or '?'}）")
+        self.proactive_label.setText(
+            f"主动值守（{len(items)}，只读建议，需用户确认）：" + "；".join(parts))
+
     def _update_command_label(self, gw, *, keep_feedback: bool = False) -> None:
         """状态行：最近审计事件 + 最近一次头显指向；没有就如实写没有。"""
         # 面板刚给出的校验/失败提示先保留 5 秒，不被 2 秒名册轮询立刻盖掉。
@@ -694,6 +719,9 @@ class DeviceGatewayDialog(QDialog):
         self._update_sdr_label(gw)
         self._update_capture_preview(gw)
         self._update_command_label(gw)
+        self._proactive_tick += 1
+        if self._proactive_tick == 1 or self._proactive_tick % 5 == 0:
+            self._update_proactive_label(gw)
         passes_note = ("；/passes 已启用（本地 TLE 离线 SGP4）"
                        if getattr(self, "_passes_enabled", False)
                        else "；/passes 未启用（TLE 文件留空）")

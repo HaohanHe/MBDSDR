@@ -66,6 +66,8 @@ from .headset_command import (
     CommandValidationError,
     HeadsetCommandRegistry,
 )
+from .proactive_briefing import ProactiveBriefingEngine
+from .proactive_gateway import PROACTIVE_SCHEMA, build_proactive_payload
 from .serial_gnss import SerialGNSSReader
 
 __all__ = [
@@ -1120,6 +1122,8 @@ class DeviceGateway:
         #: 头显最近一次指向结果（每台设备一条），只用于 Agent 读取与展示。
         self._pointings: Dict[str, Dict[str, Any]] = {}
         self._pointings_lock = threading.Lock()
+        #: 主动值守规则引擎（/proactive 与对话框共用；只读，不自动执行）。
+        self._proactive_engine: Optional[ProactiveBriefingEngine] = None
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -1342,6 +1346,28 @@ class DeviceGateway:
             **fused,
         }
 
+    def proactive_snapshot(self, *, now_unix: Optional[float] = None
+                           ) -> Dict[str, Any]:
+        """主动值守（只读）：用当前真实 /status 与 /passes 快照刷新规则引擎。"""
+        if self._proactive_engine is None:
+            self._proactive_engine = ProactiveBriefingEngine()
+        status = None
+        if self._status_provider is not None:
+            try:
+                raw = self._status_provider()
+                status = raw if isinstance(raw, dict) else None
+            except Exception:  # noqa: BLE001 - 状态失败按缺站/未连接处理，不阻塞评估
+                status = None
+        passes = None
+        if self._passes_provider is not None:
+            try:
+                raw_p = self._passes_provider()
+                passes = raw_p if isinstance(raw_p, dict) else None
+            except Exception:  # noqa: BLE001 - 过境失败不阻塞其余规则
+                passes = None
+        return build_proactive_payload(
+            self._proactive_engine, status=status, passes=passes, now_unix=now_unix)
+
     # ------------------------------------------------------------------ 路由
     def dispatch(self, method: str, path: str, body: bytes = b"",
                  headers: Optional[Dict[str, str]] = None
@@ -1381,6 +1407,11 @@ class DeviceGateway:
                     "schema": POINTING_SCHEMA,
                     "ingest": "/pointing",
                     "operator_read": True,
+                },
+                "proactive": {
+                    "schema": PROACTIVE_SCHEMA,
+                    "path": "/proactive",
+                    "readonly": True,
                 },
             }), "application/json"
 
@@ -1717,6 +1748,18 @@ class DeviceGateway:
                 return 500, self._json({
                     "ok": False, "error": "status_bad_shape",
                     "reason": "provider 必须返回对象",
+                }), "application/json"
+            return 200, self._json(data), "application/json"
+
+        if route == "/proactive":
+            if method != "GET":
+                return 405, self._json({"ok": False, "error": "method_not_allowed"}), "application/json"
+            try:
+                data = self.proactive_snapshot()
+            except Exception as exc:  # noqa: BLE001 - 失败要可见
+                return 500, self._json({
+                    "ok": False, "error": "proactive_failed",
+                    "reason": f"{type(exc).__name__}: {exc}",
                 }), "application/json"
             return 200, self._json(data), "application/json"
 
