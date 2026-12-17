@@ -112,6 +112,24 @@ void main() {
     await reveal(find.text('设备网关'));
   });
 
+  testWidgets('帮助页英文界面走英文文案（不再只显示中文）', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: Locale('en'),
+        home: HelpPage(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Help'), findsOneWidget);
+    expect(find.text('Quick start'), findsOneWidget);
+    expect(find.textContaining('Chinese only'), findsNothing);
+    expect(find.text('帮助'), findsNothing);
+    expect(find.text('快速开始'), findsNothing);
+  });
+
   // ---------------------------------------------------------------- 入口可达性
 
   testWidgets('AppBar 帮助图标可达帮助页', (tester) async {

@@ -4426,6 +4426,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L157-L159 + 重定位 L92/L96 锚点） | 2026-12-18 05:04 | 本笔 |
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（重定位 spectrum_page 锚点 1254→1263） | 2026-12-18 05:04 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L157-L159 协调行） | 2026-12-18 05:04 | 本笔 |
+| `mobile/lib/pages/help_page.dart` | 冲刺线/6fc90c2d（帮助页 en/ja 全量本地化（71 个 help* 三语键）） | 2026-12-18 05:12 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（帮助页 en/ja 全量本地化（71 个 help* 三语键）） | 2026-12-18 05:12 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（帮助页 en/ja 全量本地化（71 个 help* 三语键）） | 2026-12-18 05:12 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（帮助页 en/ja 全量本地化（71 个 help* 三语键）） | 2026-12-18 05:12 | 本笔 |
+| `mobile/test/help_and_onboarding_test.dart` | 冲刺线/6fc90c2d（帮助页 en/ja 全量本地化（71 个 help* 三语键）） | 2026-12-18 05:12 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加帮助页三语化协调行） | 2026-12-18 05:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
