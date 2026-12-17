@@ -1677,11 +1677,12 @@ class _TimeScrubberState extends State<_TimeScrubber> {
     };
 
     return Container(
+      // 行内加了锁定按钮后收紧上下留白，避免在矮屏挤掉下方列表高度（曾溢出 8px）。
       padding: const EdgeInsets.fromLTRB(
         AppTokens.spacingM,
-        AppTokens.spacingS,
+        2,
         AppTokens.spacingM,
-        AppTokens.spacingS,
+        2,
       ),
       decoration: const BoxDecoration(
         color: AppTokens.card1,
@@ -1735,19 +1736,26 @@ class _TimeScrubberState extends State<_TimeScrubber> {
           const SizedBox(width: AppTokens.spacingS),
           Text(timeText, style: AppTokens.mono),
           const SizedBox(width: AppTokens.spacingS),
-          IconButton(
-            key: const Key('sky-preview-lock'),
-            tooltip: widget.locked
+          // 紧凑锁按钮：不用 IconButton（其最小点击尺寸会把这一行抬高、挤掉矮屏列表高度）。
+          Tooltip(
+            message: widget.locked
                 ? (l10n?.skyPreviewUnlock ?? '回实时')
                 : (l10n?.skyPreviewLock ?? '锁定时刻'),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            iconSize: 16,
-            icon: Icon(
-              widget.locked ? Icons.lock : Icons.lock_open_outlined,
-              color: widget.locked ? AppTokens.warning : AppTokens.textSecondary,
+            child: InkResponse(
+              key: const Key('sky-preview-lock'),
+              onTap: widget.onToggleLock,
+              radius: 16,
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(
+                  widget.locked ? Icons.lock : Icons.lock_open_outlined,
+                  size: 16,
+                  color: widget.locked
+                      ? AppTokens.warning
+                      : AppTokens.textSecondary,
+                ),
+              ),
             ),
-            onPressed: widget.onToggleLock,
           ),
           const SizedBox(width: AppTokens.spacingS),
           Container(
