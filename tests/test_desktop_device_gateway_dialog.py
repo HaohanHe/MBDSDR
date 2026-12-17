@@ -1297,6 +1297,13 @@ def test_headset_command_panel_exports_operator_env_and_enqueues(qapp):
                    and ev.get("action") == "headset.open_workbench"
                    for ev in events)
         assert "headset.open_workbench" in dlg.command_label.text()
+        # 2b) 校验失败提示在 2 秒轮询刷新后仍保留（不被最近指令盖掉）。
+        dlg.cmd_action.setCurrentText("headset.point_target")
+        dlg.cmd_arg.setText("")
+        dlg.cmd_send.click()
+        assert "需要填写 target_id" in dlg.command_label.text()
+        dlg._refresh_roster()
+        assert "需要填写 target_id" in dlg.command_label.text()
         # 3) 启动时未配置的 Agent 工具，现在能经 HTTP + operator token 入队。
         payload = {
             "schema": COMMAND_SCHEMA,

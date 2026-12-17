@@ -100,6 +100,9 @@ class DeviceGatewayDialog(QDialog):
         self._stop_error = ""
         #: 本对话框写入进程 env 的键值（停止时只清理值仍相等的项）。
         self._exported_env: dict = {}
+        #: 指令面板即时反馈（错误/校验提示）；5 秒内不被 2 秒轮询覆盖。
+        self._command_feedback = ""
+        self._command_feedback_at = 0.0
         self.setWindowTitle("多设备网关（手机/头显配对）")
         self.resize(680, 520)
         self._build_ui(port, hosts)
@@ -300,6 +303,7 @@ class DeviceGatewayDialog(QDialog):
         for widget in (self.cmd_action, self.cmd_arg, self.cmd_send):
             widget.setEnabled(running)
         if not running:
+            self._command_feedback = ""
             self.command_label.setText("头显指令：—（启动网关后可发送，头显轮询 /command/next 取走）")
             self.code_label.setText("—")
             self.url_label.setText("网关未启动：填好上面的选项后点「启动网关」，配对码会显示在这里")
@@ -592,7 +596,7 @@ class DeviceGatewayDialog(QDialog):
         }.get(action)
         if field is not None:
             if not arg:
-                self.command_label.setText(f"头显指令：{action} 需要填写 {field}")
+                self._set_command_feedback(f"头显指令：{action} 需要填写 {field}")
                 return
             args[field] = arg
         payload = {
@@ -605,20 +609,29 @@ class DeviceGatewayDialog(QDialog):
         try:
             status, result = gw.headset_commands.submit(payload)
         except Exception as exc:  # noqa: BLE001 - 失败必须可见
-            self.command_label.setText(f"头显指令失败：{type(exc).__name__}: {exc}")
+            self._set_command_feedback(f"头显指令失败：{type(exc).__name__}: {exc}")
             return
         if 200 <= status < 300 and result.get("ok", False):
             self.cmd_arg.clear()
-            self.command_label.setText(
-                f"头显指令：已入队 {action}（{payload['command_id'][:8]}…）"
-                "，等待头显轮询 /command/next 取走并回 ack")
+            self._command_feedback = ""
+            self._command_feedback_at = 0.0
+            self._update_command_label(gw)
         else:
             reason = result.get("reason") or result.get("error") or f"HTTP {status}"
-            self.command_label.setText(f"头显指令失败：{reason}")
-        self._update_command_label(gw, keep_feedback=True)
+            self._set_command_feedback(f"头显指令失败：{reason}")
+
+    def _set_command_feedback(self, message: str) -> None:
+        self._command_feedback = message
+        self._command_feedback_at = time.monotonic()
+        self.command_label.setText(message)
 
     def _update_command_label(self, gw, *, keep_feedback: bool = False) -> None:
         """状态行：最近审计事件 + 最近一次头显指向；没有就如实写没有。"""
+        # 面板刚给出的校验/失败提示先保留 5 秒，不被 2 秒名册轮询立刻盖掉。
+        if (not keep_feedback and self._command_feedback
+                and time.monotonic() - self._command_feedback_at < 5.0):
+            self.command_label.setText(self._command_feedback)
+            return
         try:
             events = gw.headset_commands.audit()[-3:]
             pointings = gw.recent_pointings()
