@@ -4193,6 +4193,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect（zh/en/ja）） | 2026-12-17 21:18 | 本笔 |
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect） | 2026-12-17 21:18 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect） | 2026-12-17 21:18 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L119：录音页未连接任务化文案+去连接入口 + 真机目视） | 2026-12-17 21:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
