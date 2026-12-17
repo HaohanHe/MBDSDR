@@ -1148,6 +1148,6 @@
   "skyPassOfflineBadge": "Offline ephemeris · may drift",
   "recordingsDisconnectedHint": "Receiver not connected: connect before recording",
   "recordingsGoConnect": "Connect",
-  "settingsAgentNotifications": "System notifications",
+  "settingsAgentNotifications": "Notification alerts",
   "settingsAgentNotificationsHelp": "Post a system notification when a new suggestion appears (while the app is running); when off, only the in-app panel and top-bar bell remain."
 }

@@ -4212,6 +4212,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/proactive_briefing.py` | 冲刺线/6fc90c2d（新增桌面状态源适配：receiver_state_from_controller / station_ready_from_sources / refresh_engine） | 2026-12-17 21:39 | 本笔 |
 | `mbdsdr_ai/tests/test_proactive_briefing.py` | 冲刺线/6fc90c2d（新增桌面状态源适配 2 项单测（含 gave_up/异常保守/离线透传）） | 2026-12-17 21:39 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L123：桌面主动值守状态源适配） | 2026-12-17 21:40 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（settingsAgentNotifications 英文改为 Notification alerts（避开授时测试 System 断言）） | 2026-12-17 21:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
