@@ -4378,6 +4378,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/help_page.dart` | 冲刺线/6fc90c2d（帮助页更新：天空全天星图/时间锁定/信息卡、发现电脑与 NFC 说明、多设备网关条目） | 2026-12-18 01:49 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L151（帮助页同步）+ help_page 锚点重定位（91→99）） | 2026-12-18 01:49 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L151 协调行） | 2026-12-18 01:49 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（恢复 44dp 锁按钮；_NavSatList 改 LayoutBuilder 紧凑自适应+正文可滚动，消除矮屏溢出） | 2026-12-18 02:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

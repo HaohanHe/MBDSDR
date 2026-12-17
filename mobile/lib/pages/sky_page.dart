@@ -1736,26 +1736,20 @@ class _TimeScrubberState extends State<_TimeScrubber> {
           const SizedBox(width: AppTokens.spacingS),
           Text(timeText, style: AppTokens.mono),
           const SizedBox(width: AppTokens.spacingS),
-          // 紧凑锁按钮：不用 IconButton（其最小点击尺寸会把这一行抬高、挤掉矮屏列表高度）。
-          Tooltip(
-            message: widget.locked
+          // 44×44 触控目标的锁按钮；矮屏溢出由 _NavSatList 紧凑自适应消化（见 L152）。
+          IconButton(
+            key: const Key('sky-preview-lock'),
+            tooltip: widget.locked
                 ? (l10n?.skyPreviewUnlock ?? '回实时')
                 : (l10n?.skyPreviewLock ?? '锁定时刻'),
-            child: InkResponse(
-              key: const Key('sky-preview-lock'),
-              onTap: widget.onToggleLock,
-              radius: 16,
-              child: Padding(
-                padding: const EdgeInsets.all(3),
-                child: Icon(
-                  widget.locked ? Icons.lock : Icons.lock_open_outlined,
-                  size: 16,
-                  color: widget.locked
-                      ? AppTokens.warning
-                      : AppTokens.textSecondary,
-                ),
-              ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            iconSize: 18,
+            icon: Icon(
+              widget.locked ? Icons.lock : Icons.lock_open_outlined,
+              color: widget.locked ? AppTokens.warning : AppTokens.textSecondary,
             ),
+            onPressed: widget.onToggleLock,
           ),
           const SizedBox(width: AppTokens.spacingS),
           Container(
@@ -2337,62 +2331,70 @@ class _NavSatList extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
         border: Border.all(color: AppTokens.cardEdge),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            t.navTitle,
-            style: AppTokens.auxiliary.copyWith(
-              fontSize: AppTokens.annotationFontSize,
-              color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-            ),
-          ),
-          const SizedBox(height: AppTokens.spacingS),
-          Expanded(
-            child: !controller.hasNavTle
-                ? Center(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints c) {
+          // 矮屏（如 800×600 横屏）时只渲染内容本体，标题让位；正文可滚动，
+          // 不再因外层高度不足触发 RenderFlex 溢出（L149/L152）。
+          final bool tight = c.maxHeight < 72;
+          final Widget body = !controller.hasNavTle
+              ? Center(
+                  child: SingleChildScrollView(
                     child: Text(
                       t.navNoEphemeris,
                       style: AppTokens.auxiliary,
                       textAlign: TextAlign.center,
                     ),
-                  )
-                : nav.isEmpty
-                ? Center(
-                    child: Text(
-                      t.navEmpty,
-                      style: AppTokens.auxiliary,
-                    ),
-                  )
-                : ListView.builder(
-                    itemCount: nav.length,
-                    itemBuilder: (context, i) {
-                      final v = nav[i];
-                      return ListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        leading: const Icon(
-                          Icons.satellite_alt,
-                          color: AppTokens.warning,
-                          size: AppTokens.iconSizeInlineLg,
-                        ),
-                        title: Text(
-                          t.navPredictedPrefix(v.name),
-                          style: AppTokens.body,
-                        ),
-                        subtitle: Text(
-                          t.navSubtitle(
-                            v.az.toStringAsFixed(0),
-                            v.el.toStringAsFixed(0),
-                            v.range.toStringAsFixed(0),
-                          ),
-                          style: AppTokens.auxiliary,
-                        ),
-                      );
-                    },
                   ),
-          ),
-        ],
+                )
+              : nav.isEmpty
+              ? Center(
+                  child: SingleChildScrollView(
+                    child: Text(t.navEmpty, style: AppTokens.auxiliary),
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: nav.length,
+                  itemBuilder: (context, i) {
+                    final v = nav[i];
+                    return ListTile(
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      leading: const Icon(
+                        Icons.satellite_alt,
+                        color: AppTokens.warning,
+                        size: AppTokens.iconSizeInlineLg,
+                      ),
+                      title: Text(
+                        t.navPredictedPrefix(v.name),
+                        style: AppTokens.body,
+                      ),
+                      subtitle: Text(
+                        t.navSubtitle(
+                          v.az.toStringAsFixed(0),
+                          v.el.toStringAsFixed(0),
+                          v.range.toStringAsFixed(0),
+                        ),
+                        style: AppTokens.auxiliary,
+                      ),
+                    );
+                  },
+                );
+          if (tight) return body;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                t.navTitle,
+                style: AppTokens.auxiliary.copyWith(
+                  fontSize: AppTokens.annotationFontSize,
+                  color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+                ),
+              ),
+              const SizedBox(height: AppTokens.spacingS),
+              Expanded(child: body),
+            ],
+          );
+        },
       ),
     );
   }
