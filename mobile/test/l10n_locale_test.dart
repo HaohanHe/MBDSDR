@@ -68,12 +68,12 @@ class _MemSecure implements SecureStore {
 
 /// 本地化测试壳：delegates + 显式 locale（与 main.dart 同一套 gen-l10n 接线）。
 Widget _wrapLocale(Locale locale, Widget home) => MaterialApp(
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: locale,
-      home: home,
-    );
+  debugShowCheckedModeBanner: false,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: locale,
+  home: home,
+);
 
 /// 读取 arb 的非元数据键集合（@ 开头为元数据）。
 Set<String> _arbKeys(String locale) {
@@ -92,21 +92,20 @@ void main() {
       final Set<String> zh = _arbKeys('zh');
       expect(zh, isNotEmpty);
       for (final String locale in kSupportedUiLocales) {
-        expect(
-          _arbKeys(locale),
-          zh,
-          reason: '$locale 的键集合必须与源语言 zh 完全一致',
-        );
+        expect(_arbKeys(locale), zh, reason: '$locale 的键集合必须与源语言 zh 完全一致');
       }
     });
 
     test('三语抽样键值对得上（同一键名 → 各语言真值）', () async {
-      final AppLocalizations zh =
-          await AppLocalizations.delegate.load(const Locale('zh'));
-      final AppLocalizations en =
-          await AppLocalizations.delegate.load(const Locale('en'));
-      final AppLocalizations ja =
-          await AppLocalizations.delegate.load(const Locale('ja'));
+      final AppLocalizations zh = await AppLocalizations.delegate.load(
+        const Locale('zh'),
+      );
+      final AppLocalizations en = await AppLocalizations.delegate.load(
+        const Locale('en'),
+      );
+      final AppLocalizations ja = await AppLocalizations.delegate.load(
+        const Locale('ja'),
+      );
 
       expect(zh.navSettings, '设置');
       expect(en.navSettings, 'Settings');
@@ -125,14 +124,16 @@ void main() {
 
   group('en locale 渲染', () {
     testWidgets('ChatPage 未配置空态渲染英文文案，中文文案不出现', (tester) async {
-      await tester.pumpWidget(_wrapLocale(
-        const Locale('en'),
-        ChatPage(
-          isConfigured: false,
-          clientFactory: () => AiClient(apiKey: 'x'),
-          onOpenSettings: () {},
+      await tester.pumpWidget(
+        _wrapLocale(
+          const Locale('en'),
+          ChatPage(
+            isConfigured: false,
+            clientFactory: () => AiClient(apiKey: 'x'),
+            onOpenSettings: () {},
+          ),
         ),
-      ));
+      );
       await tester.pump();
 
       expect(find.text('AI API key not configured yet'), findsOneWidget);
@@ -152,16 +153,18 @@ void main() {
       await settings.load();
       final RadioController radio = RadioController();
 
-      await tester.pumpWidget(_wrapLocale(
-        const Locale('en'),
-        MultiProvider(
-          providers: <ChangeNotifierProvider<ChangeNotifier>>[
-            ChangeNotifierProvider<SettingsService>.value(value: settings),
-            ChangeNotifierProvider<RadioController>.value(value: radio),
-          ],
-          child: const HomeShell(),
+      await tester.pumpWidget(
+        _wrapLocale(
+          const Locale('en'),
+          MultiProvider(
+            providers: <ChangeNotifierProvider<ChangeNotifier>>[
+              ChangeNotifierProvider<SettingsService>.value(value: settings),
+              ChangeNotifierProvider<RadioController>.value(value: radio),
+            ],
+            child: const HomeShell(),
+          ),
         ),
-      ));
+      );
       await tester.pump();
 
       expect(find.text('First time? Connect in three steps'), findsOneWidget);
@@ -195,16 +198,20 @@ void main() {
     final RadioController radio = RadioController();
 
     // 与 main.dart 同构：locale 取自 SettingsService，变更即重建 MaterialApp。
-    await tester.pumpWidget(ListenableBuilder(
-      listenable: settings,
-      builder: (BuildContext context, _) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: Locale(settings.uiLocaleCode),
-        home: Scaffold(body: SettingsPage(settings: settings, radio: radio)),
+    await tester.pumpWidget(
+      ListenableBuilder(
+        listenable: settings,
+        builder: (BuildContext context, _) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale(settings.uiLocaleCode),
+          home: Scaffold(
+            body: SettingsPage(settings: settings, radio: radio),
+          ),
+        ),
       ),
-    ));
+    );
     await tester.pump();
 
     // 语言分区在页面下部：滚到可见（ListView 懒构建）。
@@ -219,9 +226,13 @@ void main() {
 
     await tester.tap(find.text('English'));
     await tester.pump();
+    await tester.pump();
 
-    // 落盘 + 设置生效 + locale 跟随重建（分区标题已换英文）。
+    // 落盘 + 设置生效 + locale 跟随重建（分区标题已换英文）；
+    // 切换提示也随新语言显示英文，不残留旧语言的「已切换语言」。
     expect(settings.uiLocaleCode, 'en');
+    expect(find.text('Language switched'), findsOneWidget);
+    expect(find.text('已切换语言'), findsNothing);
     expect(kv.d['uiLocale'], 'en');
     // 英文文案更长、页面更高，标题可能滑出懒构建窗口，重新滚到可见。
     await tester.scrollUntilVisible(

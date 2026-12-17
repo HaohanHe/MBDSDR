@@ -2177,7 +2177,17 @@ class _SettingsPageState extends State<SettingsPage> {
                         return;
                       }
                       setState(() => widget.settings.uiLocaleCode = code);
-                      _toast(l10n.toastLanguageSaved);
+                      // 新语言在下一帧随 MaterialApp 重建生效：等这一帧结束再取
+                      // 新 locale 的文案弹提示，避免切到英文后仍弹「已切换语言」。
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        final AppLocalizations? fresh = AppLocalizations.of(
+                          context,
+                        );
+                        _toast(
+                          fresh?.toastLanguageSaved ?? l10n.toastLanguageSaved,
+                        );
+                      });
                     },
                   ),
               ],
