@@ -66,18 +66,30 @@ class PhoneBridgeTools:
                 "检查手机端配对、MBDSDR_DEVICE_GATEWAY_URL 与 operator token 后重试。"),
         )
 
+    def _resolved(self) -> tuple[str, str]:
+        """构造后 env 才被网关对话框写入：每次请求动态回退读 env。"""
+        base = (self.gateway_url or os.getenv(
+            "MBDSDR_DEVICE_GATEWAY_URL", "")).strip().rstrip("/")
+        token = (self.operator_token
+                 or os.getenv("MBDSDR_DEVICE_OPERATOR_TOKEN", "")
+                 or os.getenv("MBDSDR_HEADSET_OPERATOR_TOKEN", "")).strip()
+        return base, token
+
     def _headers(self) -> Optional[Dict[str, str]]:
-        if not self.gateway_url or not self.operator_token:
+        _base, token = self._resolved()
+        if not token:
             return None
-        return {"Authorization": f"Bearer {self.operator_token}",
+        return {"Authorization": f"Bearer {token}",
                 "Accept": "application/json"}
 
     # ---------------------------------------------------------------- transport
     def _get_json(self, path: str) -> Optional[tuple[int, Dict[str, Any]]]:
-        headers = self._headers()
-        if headers is None:
+        base, token = self._resolved()
+        if not base or not token:
             return None
-        request = Request(self.gateway_url + path, method="GET", headers=headers)
+        request = Request(base + path, method="GET",
+                          headers={"Authorization": f"Bearer {token}",
+                                   "Accept": "application/json"})
         try:
             with urlopen(request, timeout=self.http_timeout_s) as response:
                 raw = response.read(1024 * 1024)
@@ -99,10 +111,12 @@ class PhoneBridgeTools:
         return status, data
 
     def _get_bytes(self, path: str) -> Optional[tuple[int, bytes, str, str]]:
-        headers = self._headers()
-        if headers is None:
+        base, token = self._resolved()
+        if not base or not token:
             return None
-        request = Request(self.gateway_url + path, method="GET", headers=headers)
+        request = Request(base + path, method="GET",
+                          headers={"Authorization": f"Bearer {token}",
+                                   "Accept": "application/json"})
         try:
             with urlopen(request, timeout=self.http_timeout_s) as response:
                 raw = response.read(4 * 1024 * 1024)

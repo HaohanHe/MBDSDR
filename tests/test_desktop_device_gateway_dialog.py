@@ -1261,3 +1261,60 @@ def test_loopback_host_status_does_not_claim_lan_discovery(qapp):
     finally:
         dlg.stop_gateway()
         dlg.close()
+
+
+def test_headset_command_panel_exports_operator_env_and_enqueues(qapp):
+    """网关启动后把 URL+operator token 交给同进程 Agent 工具，并能发头显指令。"""
+    import time
+    import uuid
+
+    from device_gateway_dialog import DeviceGatewayDialog
+    from mbdsdr_ai.headset_command import COMMAND_SCHEMA
+    from mbdsdr_ai.headset_tools import HeadsetCommandTools
+
+    keys = ("MBDSDR_DEVICE_GATEWAY_URL", "MBDSDR_HEADSET_OPERATOR_TOKEN",
+            "MBDSDR_DEVICE_OPERATOR_TOKEN")
+    saved = {k: os.environ.pop(k, None) for k in keys}
+    # 模拟桌面主窗：Agent 在网关启动之前就构造好工具（当时 env 为空）。
+    tools = HeadsetCommandTools(gateway_url="", operator_token="")
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(), discovery_port=0)
+    dlg.show()
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        assert gw is not None
+        # 1) env 已导出（token 不显示在界面上，只在进程内）。
+        assert os.environ.get("MBDSDR_DEVICE_GATEWAY_URL", "").startswith("http://")
+        assert os.environ.get("MBDSDR_HEADSET_OPERATOR_TOKEN") == gw.command_operator_token
+        assert gw.command_operator_token not in dlg.command_label.text()
+        assert gw.command_operator_token not in dlg.status.text()
+        # 2) 面板发送一条无需参数的指令 → 权威队列收到。
+        dlg.cmd_action.setCurrentText("headset.open_workbench")
+        dlg.cmd_send.click()
+        events = gw.headset_commands.audit()
+        assert any(ev.get("event") == "queued"
+                   and ev.get("action") == "headset.open_workbench"
+                   for ev in events)
+        assert "headset.open_workbench" in dlg.command_label.text()
+        # 3) 启动时未配置的 Agent 工具，现在能经 HTTP + operator token 入队。
+        payload = {
+            "schema": COMMAND_SCHEMA,
+            "command_id": uuid.uuid4().hex,
+            "action": "headset.open_workbench",
+            "arguments": {},
+            "issued_at": time.time(),
+        }
+        status, data = tools.submit(payload)
+        assert status == 201 and data.get("ok") is True, (status, data)
+        status, data = tools.latest_pointing()
+        assert status == 200 and "pointings" in data, (status, data)
+    finally:
+        dlg.stop_gateway()
+        dlg.close()
+        for k in keys:
+            os.environ.pop(k, None)
+            if saved[k] is not None:
+                os.environ[k] = saved[k]
+    # 4) 停止网关后清理自己导出的 env，不把 token 留在进程里。
+    assert "MBDSDR_HEADSET_OPERATOR_TOKEN" not in os.environ

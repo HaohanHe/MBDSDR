@@ -52,16 +52,22 @@ class HeadsetCommandTools:
 
     def _request(self, method: str, path: str, payload: Optional[dict] = None
                  ) -> Optional[tuple[int, Dict[str, Any]]]:
-        if not self.gateway_url:
+        # 桌面主窗先构造 Agent、后由「多设备网关」对话框启动网关并导出 env，
+        # 因此构造时为空时每次请求回退读 env，避免工具永远停在「未配置」。
+        base = (self.gateway_url or os.getenv(
+            "MBDSDR_DEVICE_GATEWAY_URL", "")).strip().rstrip("/")
+        token = (self.operator_token or os.getenv(
+            "MBDSDR_HEADSET_OPERATOR_TOKEN", "")).strip()
+        if not base:
             return None
-        if not self.operator_token:
+        if not token:
             return 503, {"ok": False, "error": "gateway_not_configured",
                          "message": "MBDSDR_HEADSET_OPERATOR_TOKEN is required"}
         body = None if payload is None else json.dumps(
             payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
         request = Request(
-            self.gateway_url + path, data=body, method=method,
-            headers={"Authorization": f"Bearer {self.operator_token}",
+            base + path, data=body, method=method,
+            headers={"Authorization": f"Bearer {token}",
                      "Content-Type": "application/json"},
         )
         try:

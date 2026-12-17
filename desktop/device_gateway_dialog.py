@@ -19,6 +19,7 @@ import socket
 import sys
 import threading
 import time
+import uuid
 from typing import Callable, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -37,6 +38,7 @@ from mbdsdr_ai.device_gateway import (  # noqa: E402
     build_desktop_status_provider,
     build_station_panorama_provider, build_station_passes_provider,
 )
+from mbdsdr_ai.headset_command import COMMAND_SCHEMA  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -96,8 +98,10 @@ class DeviceGatewayDialog(QDialog):
         self._sdr_leases = SdrLeaseRegistry()
         self._gateway: Optional[DeviceGateway] = None
         self._stop_error = ""
+        #: 本对话框写入进程 env 的键值（停止时只清理值仍相等的项）。
+        self._exported_env: dict = {}
         self.setWindowTitle("多设备网关（手机/头显配对）")
-        self.resize(640, 460)
+        self.resize(680, 520)
         self._build_ui(port, hosts)
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
@@ -244,6 +248,29 @@ class DeviceGatewayDialog(QDialog):
             Qt.TextInteractionFlag.TextSelectableByMouse)
         outer.addWidget(self.spectrum_label)
 
+        # 头显/手机编排：operator token 不显示在界面，只在进程内用于本面板
+        # 与本地 Agent 工具；发送走同进程权威 headset_commands 队列。
+        cmd_row = QHBoxLayout()
+        self.cmd_action = QComboBox()
+        self.cmd_action.addItems([
+            "headset.point_target", "headset.select_site",
+            "headset.start_pass", "headset.open_workbench"])
+        self.cmd_action.setToolTip(
+            "headset.point_target 填 target_id；select_site 填 site_id；"
+            "start_pass 填 pass_id；open_workbench 不用填参数")
+        self.cmd_arg = QLineEdit()
+        self.cmd_arg.setPlaceholderText("target_id / site_id / pass_id（open_workbench 留空）")
+        self.cmd_send = QPushButton("发送到头显")
+        self.cmd_send.clicked.connect(self._send_headset_command)
+        cmd_row.addWidget(QLabel("头显指令："))
+        cmd_row.addWidget(self.cmd_action)
+        cmd_row.addWidget(self.cmd_arg, 1)
+        cmd_row.addWidget(self.cmd_send)
+        outer.addLayout(cmd_row)
+        self.command_label = QLabel("头显指令：—")
+        self.command_label.setWordWrap(True)
+        outer.addWidget(self.command_label)
+
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["角色", "设备名", "最近心跳"])
         self.table.verticalHeader().setVisible(False)
@@ -270,7 +297,10 @@ class DeviceGatewayDialog(QDialog):
         self.tle_browse_btn.setEnabled(not running)
         self.sdr_edit.setEnabled(not running)
         self.desktop_busy_check.setEnabled(not running)
+        for widget in (self.cmd_action, self.cmd_arg, self.cmd_send):
+            widget.setEnabled(running)
         if not running:
+            self.command_label.setText("头显指令：—（启动网关后可发送，头显轮询 /command/next 取走）")
             self.code_label.setText("—")
             self.url_label.setText("网关未启动：填好上面的选项后点「启动网关」，配对码会显示在这里")
             self.fuse_label.setText("融合位姿：—")
@@ -379,6 +409,7 @@ class DeviceGatewayDialog(QDialog):
             self.status.setText(f"启动失败：{exc}")
             return
         self._gateway = gw
+        self._export_headset_runtime(gw, url)
         self._timer.start()
         self._passes_enabled = passes_provider is not None
         self.port_spin.setValue(gw.port)
@@ -496,6 +527,7 @@ class DeviceGatewayDialog(QDialog):
             return False
         self._stop_error = ""
         self._timer.stop()
+        self._clear_headset_runtime()
         with self._sdr_arbitration_lock:
             self._gateway = None
             self._station_missing = False
@@ -521,6 +553,97 @@ class DeviceGatewayDialog(QDialog):
             return
         QGuiApplication.clipboard().setText(self.code_label.text())
         self.status.setText("配对码已复制到剪贴板。")
+
+    # ------------------------------------------------------ 头显编排接线
+    def _export_headset_runtime(self, gw, url: str) -> None:
+        """把网关地址与 operator token 交给同进程 Agent 工具（不打印、不落盘）。"""
+        self._clear_headset_runtime()
+        values = {
+            "MBDSDR_DEVICE_GATEWAY_URL": str(url),
+            "MBDSDR_HEADSET_OPERATOR_TOKEN": str(
+                getattr(gw, "command_operator_token", "") or ""),
+            "MBDSDR_DEVICE_OPERATOR_TOKEN": str(
+                getattr(gw, "command_operator_token", "") or ""),
+        }
+        for key, value in values.items():
+            if value:
+                os.environ[key] = value
+                self._exported_env[key] = value
+
+    def _clear_headset_runtime(self) -> None:
+        for key, value in list(self._exported_env.items()):
+            if os.environ.get(key) == value:
+                os.environ.pop(key, None)
+        self._exported_env = {}
+
+    def _send_headset_command(self) -> None:
+        """把面板输入变成一条 headset-command 入队（同进程，权威校验）。"""
+        gw = self._gateway
+        if gw is None:
+            self.command_label.setText("头显指令：网关未启动")
+            return
+        action = self.cmd_action.currentText().strip()
+        arg = self.cmd_arg.text().strip()
+        args = {}
+        field = {
+            "headset.point_target": "target_id",
+            "headset.select_site": "site_id",
+            "headset.start_pass": "pass_id",
+        }.get(action)
+        if field is not None:
+            if not arg:
+                self.command_label.setText(f"头显指令：{action} 需要填写 {field}")
+                return
+            args[field] = arg
+        payload = {
+            "schema": COMMAND_SCHEMA,
+            "command_id": uuid.uuid4().hex,
+            "action": action,
+            "arguments": args,
+            "issued_at": time.time(),
+        }
+        try:
+            status, result = gw.headset_commands.submit(payload)
+        except Exception as exc:  # noqa: BLE001 - 失败必须可见
+            self.command_label.setText(f"头显指令失败：{type(exc).__name__}: {exc}")
+            return
+        if 200 <= status < 300 and result.get("ok", False):
+            self.cmd_arg.clear()
+            self.command_label.setText(
+                f"头显指令：已入队 {action}（{payload['command_id'][:8]}…）"
+                "，等待头显轮询 /command/next 取走并回 ack")
+        else:
+            reason = result.get("reason") or result.get("error") or f"HTTP {status}"
+            self.command_label.setText(f"头显指令失败：{reason}")
+        self._update_command_label(gw, keep_feedback=True)
+
+    def _update_command_label(self, gw, *, keep_feedback: bool = False) -> None:
+        """状态行：最近审计事件 + 最近一次头显指向；没有就如实写没有。"""
+        try:
+            events = gw.headset_commands.audit()[-3:]
+            pointings = gw.recent_pointings()
+        except Exception:  # noqa: BLE001
+            return
+        parts = []
+        if events:
+            rows = []
+            for ev in events:
+                rows.append(f"{ev.get('event') or ev.get('type') or '?'}"
+                            f"·{ev.get('action') or '?'}")
+            parts.append("最近指令：" + " / ".join(rows))
+        if pointings:
+            p = pointings[0]
+            name = p.get("display_name") or p.get("target_name") or p.get("marker_id") or "—"
+            fresh = "新鲜" if p.get("fresh") else "已陈旧"
+            parts.append(
+                f"最近指向：{name} az {float(p.get('az_deg') or 0):.1f}° "
+                f"alt {float(p.get('alt_deg') or 0):.1f}°（{fresh}）")
+        if not parts:
+            if not keep_feedback:
+                self.command_label.setText(
+                    "头显指令：暂无（上方可发一条；头显轮询 /command/next 取走）")
+            return
+        self.command_label.setText("；".join(parts))
 
     def _lan_discovery_note(self) -> str:
         """运行状态里的局域网发现说明：只按网关真实状态写，不粉饰。"""
@@ -557,6 +680,7 @@ class DeviceGatewayDialog(QDialog):
         self._update_eyepiece_id_label(poses)
         self._update_sdr_label(gw)
         self._update_capture_preview(gw)
+        self._update_command_label(gw)
         passes_note = ("；/passes 已启用（本地 TLE 离线 SGP4）"
                        if getattr(self, "_passes_enabled", False)
                        else "；/passes 未启用（TLE 文件留空）")
