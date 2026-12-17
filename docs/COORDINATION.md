@@ -4159,6 +4159,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyPassOfflineBadge（离线星历·可能偏差）zh/en/ja） | 2026-12-17 20:18 | 本笔 |
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 skyPassOfflineBadge） | 2026-12-17 20:18 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 skyPassOfflineBadge） | 2026-12-17 20:18 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L112：天空页过境逐条离线降级徽标 + 真机目视） | 2026-12-17 20:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
