@@ -31,9 +31,13 @@ class RecordingsPage extends StatelessWidget {
     this.onStop,
     this.playing,
     this.playbackError,
+    this.onOpenConnect,
   });
 
   final RadioApi radio;
+
+  /// 未连接态「去连接」入口回调（外壳注入：切到频谱页连接接收机）。
+  final VoidCallback? onOpenConnect;
   final SettingsService settings;
 
   /// 真实文件库；删除/清空必须等待配对文件删除成功后才更新索引。
@@ -218,7 +222,7 @@ class RecordingsPage extends StatelessWidget {
               if (playing != null)
                 _ReplayStatusBar(playing: playing!)
               else
-                _AudioRoutingStatus(radio: radio),
+                _AudioRoutingStatus(radio: radio, onOpenConnect: onOpenConnect),
               Expanded(
                 child: recordings.isEmpty
                     ? EmptyState.noRecordings(context)
@@ -275,9 +279,10 @@ class _ReplayStatusBar extends StatelessWidget {
 
 /// 安静的真实音频路由状态行：连接 / 静噪门 / 当前频率模式。
 class _AudioRoutingStatus extends StatelessWidget {
-  const _AudioRoutingStatus({required this.radio});
+  const _AudioRoutingStatus({required this.radio, this.onOpenConnect});
 
   final RadioApi radio;
+  final VoidCallback? onOpenConnect;
 
   @override
   Widget build(BuildContext context) {
@@ -294,6 +299,7 @@ class _AudioRoutingStatus extends StatelessWidget {
         : l10n.recordingsSquelchBypass;
     final mhz = (radio.freqHz / 1e6).toStringAsFixed(4);
     final connected = radio.status == ConnectionStatus.connected;
+    final disconnected = radio.status == ConnectionStatus.disconnected;
     return Container(
       margin: const EdgeInsets.all(AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
@@ -301,17 +307,29 @@ class _AudioRoutingStatus extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            radio.status == ConnectionStatus.connected
+            connected
                 ? Icons.radio_button_checked
                 : Icons.radio_button_off,
             size: AppTokens.iconSizeInlineLg,
-            color: radio.status == ConnectionStatus.connected
+            color: connected
                 ? AppTokens.success
                 : AppTokens.textAt(AppTokens.textAlphaFaint),
           ),
           const SizedBox(width: AppTokens.spacingM),
-          Text('$conn · $gate', style: AppTokens.auxiliary),
-          const Spacer(),
+          // 未连接时给任务化文案（录制前要先连接收机），不拿「静噪旁路」等术语说事。
+          Expanded(
+            child: Text(
+              disconnected
+                  ? l10n.recordingsDisconnectedHint
+                  : '$conn · $gate',
+              style: AppTokens.auxiliary,
+            ),
+          ),
+          if (disconnected && onOpenConnect != null)
+            TextButton(
+              onPressed: onOpenConnect,
+              child: Text(l10n.recordingsGoConnect),
+            ),
           // 未连接时不显示 144.0000 MHz 默认读数，避免误以为正在收音。
           if (connected)
             Text('$mhz MHz · ${radio.mode.label}', style: AppTokens.mono),

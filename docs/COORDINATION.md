@@ -4187,6 +4187,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（_FakeProactiveNotifier 实现 handleLaunchTap） | 2026-12-17 21:08 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L118：通知点击冷启动直达 AI 值守页 + 真机闭环） | 2026-12-17 21:08 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L115 锚点按 §7.7 重定位 61→122（宿主缝重构后）） | 2026-12-17 21:11 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（录音页未连接态任务化文案「尚未连接接收机：录制前请先连接」+ 可选「去连接」入口（onOpenConnect）） | 2026-12-17 21:18 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（RecordingsPage 注入 onOpenConnect 切回频谱页） | 2026-12-17 21:18 | 本笔 |
+| `mobile/test/recordings_page_test.dart` | 冲刺线/6fc90c2d（新增未连接任务化文案与去连接回调测试） | 2026-12-17 21:18 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect（zh/en/ja）） | 2026-12-17 21:18 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect） | 2026-12-17 21:18 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 recordingsDisconnectedHint / recordingsGoConnect） | 2026-12-17 21:18 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

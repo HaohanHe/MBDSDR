@@ -1630,5 +1630,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "recordingsDisconnectedHint": "尚未连接接收机：录制前请先连接",
+  "recordingsGoConnect": "去连接"
 }

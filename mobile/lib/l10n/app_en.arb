@@ -1145,5 +1145,7 @@
   "agentAuditDismissed": "Dismissed",
   "agentAuditSucceeded": "Succeeded",
   "agentAuditFailed": "Failed: {error}",
-  "skyPassOfflineBadge": "Offline ephemeris · may drift"
+  "skyPassOfflineBadge": "Offline ephemeris · may drift",
+  "recordingsDisconnectedHint": "Receiver not connected: connect before recording",
+  "recordingsGoConnect": "Connect"
 }

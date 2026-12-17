@@ -578,6 +578,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               radio: radio,
               settings: settings,
               store: store,
+              onOpenConnect: () => setState(() => _index = 0),
               // 有 wavFileName 的条目才渲染播放按钮；store/player 齐全才可点。
               onPlay: (store != null && player != null)
                   ? (RecordingMeta meta) async {

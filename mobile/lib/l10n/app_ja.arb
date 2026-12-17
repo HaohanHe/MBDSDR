@@ -1145,5 +1145,7 @@
   "agentAuditDismissed": "無視",
   "agentAuditSucceeded": "成功",
   "agentAuditFailed": "失敗：{error}",
-  "skyPassOfflineBadge": "オフライン星暦・誤差の可能性"
+  "skyPassOfflineBadge": "オフライン星暦・誤差の可能性",
+  "recordingsDisconnectedHint": "受信機が未接続です：録音の前に接続してください",
+  "recordingsGoConnect": "接続へ"
 }

@@ -95,6 +95,26 @@ void main() {
     expect(find.textContaining('未连接'), findsOneWidget);
   });
 
+  testWidgets('未连接时给任务化提示与「去连接」入口（点按回调）', (tester) async {
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    var opened = 0;
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(
+          radio: _StatusRadio(),
+          settings: settings,
+          onOpenConnect: () => opened++,
+        ),
+      ),
+    );
+    expect(find.text('尚未连接接收机：录制前请先连接'), findsOneWidget);
+    expect(find.textContaining('静噪旁路'), findsNothing);
+    await tester.tap(find.text('去连接'));
+    await tester.pump();
+    expect(opened, 1);
+  });
+
   testWidgets('有元数据时：按频率/模式/时间渲染列表', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
