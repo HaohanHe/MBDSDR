@@ -892,5 +892,9 @@
   "agentBusyReconnect": "Reconnecting…",
   "agentActionFailed": "Action failed: {error}",
   "agentSuggestionReconnectTitle": "Receiver offline",
-  "agentSuggestionStationTitle": "No station yet"
+  "agentSuggestionStationTitle": "No station yet",
+  "settingsSectionAgent": "Proactive agent",
+  "settingsAgentLocalWatch": "Local watch",
+  "settingsAgentLocalWatchHelp": "No API key needed: proactively surfaces receiver offline or missing station. When off, only manual actions remain.",
+  "agentLocalDisabled": "Local watch is off (Settings → Proactive agent to enable)"
 }

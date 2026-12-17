@@ -1668,6 +1668,34 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
 
+        // ---------------------------------------------------- 主动 Agent
+        _section(
+          title: l10n.settingsSectionAgent,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    l10n.settingsAgentLocalWatch,
+                    style: AppTokens.body,
+                  ),
+                ),
+                Switch(
+                  value: widget.settings.proactiveLocalEnabled,
+                  onChanged: (bool on) => setState(
+                    () => widget.settings.proactiveLocalEnabled = on,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(
+              l10n.settingsAgentLocalWatchHelp,
+              style: AppTokens.auxiliary,
+            ),
+          ],
+        ),
+
         // ---------------------------------------------------- 本站位置
         _section(
           title: l10n.settingsSectionStation,

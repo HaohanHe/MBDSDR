@@ -892,5 +892,9 @@
   "agentBusyReconnect": "再接続中…",
   "agentActionFailed": "操作に失敗しました：{error}",
   "agentSuggestionReconnectTitle": "受信機が未接続です",
-  "agentSuggestionStationTitle": "観測地点が未設定です"
+  "agentSuggestionStationTitle": "観測地点が未設定です",
+  "settingsSectionAgent": "プロアクティブ Agent",
+  "settingsAgentLocalWatch": "ローカル見守り",
+  "settingsAgentLocalWatchHelp": "APIキー不要：受信機の切断や観測地点未設定を検知して通知します。オフにすると手動操作のみになります。",
+  "agentLocalDisabled": "ローカル見守りはオフです（設定 → プロアクティブ Agent で有効化）"
 }

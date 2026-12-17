@@ -30,6 +30,7 @@ class ProactiveBriefingPanel extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (BuildContext context, _) {
+        final bool enabled = controller.enabled;
         final List<ProactiveSuggestion> all = controller.suggestions;
         final List<ProactiveSuggestion> shown = compact
             ? all.take(1).toList(growable: false)
@@ -70,6 +71,17 @@ class ProactiveBriefingPanel extends StatelessWidget {
               ),
               const SizedBox(height: AppTokens.spacingS),
               Text(l10n.agentLocalSubtitle, style: AppTokens.auxiliary),
+              if (!enabled)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppTokens.spacingM),
+                  child: Text(
+                    l10n.agentLocalDisabled,
+                    style: AppTokens.auxiliary.copyWith(
+                      color: AppTokens.textSecondary,
+                    ),
+                  ),
+                )
+              else ...<Widget>[
               const SizedBox(height: AppTokens.spacingM),
               Wrap(
                 spacing: AppTokens.spacingM,
@@ -112,6 +124,7 @@ class ProactiveBriefingPanel extends StatelessWidget {
                     style: AppTokens.auxiliary,
                   ),
                 ),
+              ],
             ],
           ),
         );

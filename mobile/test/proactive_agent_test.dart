@@ -295,4 +295,28 @@ void main() {
     expect(find.textContaining('接收机 · 已连接'), findsOneWidget);
     expect(find.text('接收机未连接'), findsNothing);
   });
+
+  testWidgets('关闭本地值守开关后不产生建议并显示关闭提示', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    settings.proactiveLocalEnabled = false;
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+
+    expect(agent.suggestions, isEmpty);
+    await tester.pumpWidget(_wrapPanel(agent));
+    await tester.pump();
+    expect(find.textContaining('本地值守已关闭'), findsOneWidget);
+    expect(find.text('接收机未连接'), findsNothing);
+
+    // 重新打开后恢复真实建议
+    settings.proactiveLocalEnabled = true;
+    await tester.pump();
+    expect(find.text('接收机未连接'), findsOneWidget);
+  });
 }

@@ -4087,6 +4087,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/ai_client_test.dart` | 冲刺线/6fc90c2d（新增 Qwen3-8B 关闭 thinking 断言） | 2026-12-17 18:24 | 本笔 |
 | `mbdsdr_ai/model_manager.py` | 冲刺线/6fc90c2d（chat/chat_stream 对 Qwen3 非 VL 模型 enable_thinking=false） | 2026-12-17 18:24 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L100 Qwen3-8B 默认模型+关思考+真机真实对话） | 2026-12-17 18:32 | 本笔 |
+| `mobile/lib/services/settings_service.dart` | 冲刺线/6fc90c2d（新增 proactiveLocalEnabled（默认开，持久化）） | 2026-12-17 18:34 | 本笔 |
+| `mobile/lib/services/proactive_agent.dart` | 冲刺线/6fc90c2d（本地值守关闭时不出建议） | 2026-12-17 18:34 | 本笔 |
+| `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（面板显示本地值守已关闭提示） | 2026-12-17 18:34 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（设置页新增主动 Agent 分区+本地值守开关） | 2026-12-17 18:34 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增主动 Agent 设置 4 键（zh/en/ja）） | 2026-12-17 18:34 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增主动 Agent 设置 4 键（en）） | 2026-12-17 18:34 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增主动 Agent 设置 4 键（ja）） | 2026-12-17 18:34 | 本笔 |
+| `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增关闭本地值守开关测试） | 2026-12-17 18:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

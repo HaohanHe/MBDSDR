@@ -66,13 +66,16 @@ class ProactiveAgentController extends ChangeNotifier {
       stations?.station != null ||
       (stations == null && settings.hasManualStation);
   bool get chatConfigured => settings.apiKey.trim().isNotEmpty;
+  bool get enabled => settings.proactiveLocalEnabled;
   bool get busyReconnect => _busyReconnect;
   String? get actionError => _actionError;
 
   /// 当前对用户可见的主动建议（已过滤忽略项）。
-  List<ProactiveSuggestion> get suggestions => _rawSuggestions()
-      .where((ProactiveSuggestion s) => !_dismissed.contains(s.id))
-      .toList(growable: false);
+  List<ProactiveSuggestion> get suggestions => enabled
+      ? _rawSuggestions()
+            .where((ProactiveSuggestion s) => !_dismissed.contains(s.id))
+            .toList(growable: false)
+      : const <ProactiveSuggestion>[];
 
   List<ProactiveSuggestion> _rawSuggestions() {
     final List<ProactiveSuggestion> out = <ProactiveSuggestion>[];
