@@ -5,7 +5,7 @@
 // 算法来源（公开天文年历低精度公式）：
 //   * 太阳：Meeus《Astronomical Algorithms》第 25 章低精度公式（~0.01° 级，1950–2050 可用）；
 //   * 月亮：Paul Schlyter「How to compute planetary positions」月球轨道根数 + 主要摄动项
-//     （赤经赤纬约 1–2′ 级，月相可达百分之几以内）；
+//     （与 Skyfield de421 对照实测：高度误差 ≤0.91°、方位 ≤0.15°，仅星图展示用）；
 //   * 坐标为当日赤道坐标（of date），地平转换用 sky_transform.altAzFromDate。
 //
 // 诚实边界：低精度公式，不含章动/视差/折射修正，只用于星图展示与太阳高度参考，
