@@ -1110,6 +1110,11 @@ class _SkyPageState extends State<SkyPage> {
                       ),
                     ),
                   ),
+                  // audit-22：离线提示条就地给「重试」，不必再去找右上角刷新。
+                  TextButton(
+                    onPressed: _c.refreshing ? null : _c.refresh,
+                    child: Text(l10n?.emptyRetry ?? '重试'),
+                  ),
                 ],
               ),
             ),
