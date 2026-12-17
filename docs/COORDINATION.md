@@ -4232,6 +4232,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyDomeHint/skyDomeReset/skyViewChart/skyViewRadar/skyDomeAssetUnavailable（zh/en/ja）） | 2026-12-17 22:42 | 本笔 |
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 5 个 SkyDome 键） | 2026-12-17 22:42 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 5 个 SkyDome 键） | 2026-12-17 22:42 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L129：SkyDome 星图重做；重定位 L96/L112/L121 锚点） | 2026-12-17 22:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
