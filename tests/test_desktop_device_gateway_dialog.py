@@ -1218,3 +1218,46 @@ def test_latest_capture_is_previewed_then_cleared_on_stop(qapp):
         if dlg._gateway is not None:
             dlg.stop_gateway()
         dlg.close()
+
+
+def test_lan_host_status_mentions_udp_discovery(qapp):
+    """选私有/非回环 127.0.0.2 时：开启 allow_lan 与 UDP 发现，状态栏告知手机怎么发现。"""
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.2"],
+                              registry=_registry(), discovery_port=0)
+    dlg.show()
+    dlg.host_combo.setCurrentText("127.0.0.2")
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        assert gw is not None
+        assert gw.discovery is not None, "allow_lan 时发现应答器应随网关启动"
+        assert gw.discovery.port and gw.discovery.port != 8772
+        text = dlg.status.text()
+        assert "局域网发现已开启" in text
+        assert f"UDP {gw.discovery.port}" in text
+        assert "发现电脑（局域网）" in text
+        assert "仍需输入配对码" in text
+    finally:
+        dlg.stop_gateway()
+        dlg.close()
+
+
+def test_loopback_host_status_does_not_claim_lan_discovery(qapp):
+    """默认回环：不开启局域网发现，状态栏不宣称发现已开启。"""
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(), discovery_port=0)
+    dlg.show()
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        assert gw is not None
+        assert gw.discovery is None
+        text = dlg.status.text()
+        assert "局域网发现已开启" not in text
+    finally:
+        dlg.stop_gateway()
+        dlg.close()

@@ -72,7 +72,8 @@ class DeviceGatewayDialog(QDialog):
                  sky_provider: Optional[Callable[[], dict]] = None,
                  desktop_sdr_busy_provider: Optional[
                      Callable[[], bool]] = None,
-                 sdr_arbitration_lock=None):
+                 sdr_arbitration_lock=None,
+                 discovery_port: Optional[int] = None):
         super().__init__(parent)
         self._station_provider = station_provider
         self._registry = registry
@@ -89,6 +90,8 @@ class DeviceGatewayDialog(QDialog):
         #: 最近一次已显示的观测帧 id；相同 id 不重复解码。
         self._capture_frame_id = ""
         self._sdr_arbitration_lock = sdr_arbitration_lock or threading.RLock()
+        #: 局域网 UDP 发现端口（None=默认 8772；测试传 0 取随机端口）。
+        self._discovery_port = discovery_port
         #: 停机只停监听，不抹掉未到期租约；远端 rtl_tcp 会话可能仍在。
         self._sdr_leases = SdrLeaseRegistry()
         self._gateway: Optional[DeviceGateway] = None
@@ -114,6 +117,8 @@ class DeviceGatewayDialog(QDialog):
             "填 rtl_tcp 地址后可给头显签发 SDR 独占授权（网关不碰 dongle）；"
             "SDR 在收时 /spectrum 提供只读幅度谱快照（不是实时流）；"
             "/sky 提供当前天空视图快照（星/行星/卫星/日月，不含录音或控制）。"
+            "选私有网段地址时同时开启局域网发现（UDP 8772），手机设置里点"
+            "「发现电脑（局域网）」即可自动填入地址与端口（不含配对码）。"
             "关闭本窗口会停止网关。")
         tip.setWordWrap(True)
         tip.setStyleSheet("color:#5B7B8C;")
@@ -365,7 +370,8 @@ class DeviceGatewayDialog(QDialog):
                                spectrum_provider=spectrum_provider,
                                rtl_tcp_provider=rtl_provider,
                                desktop_sdr_busy=self._desktop_sdr_busy,
-                               sdr_arbitration_lock=self._sdr_arbitration_lock)
+                               sdr_arbitration_lock=self._sdr_arbitration_lock,
+                               discovery_port=self._discovery_port)
             url = gw.start()
         except Exception as exc:  # noqa: BLE001 - 启动失败必须可见
             QMessageBox.warning(self, "网关没有启动",
@@ -391,14 +397,17 @@ class DeviceGatewayDialog(QDialog):
         sdr_note = ("；SDR 授权已启用（可签发给 headset）"
                     if rtl_provider is not None
                     else "；SDR 授权未启用（rtl_tcp 留空）")
+        lan_note = self._lan_discovery_note()
         if self._station_missing:
             self.status.setText(
                 "网关已启动，但还没有设置观测地点：手机端的全景请求会被拒绝，"
-                "请先用 GNSS 或手填设置观测地点。" + passes_note + sdr_note)
+                "请先用 GNSS 或手填设置观测地点。" + passes_note + sdr_note
+                + lan_note)
         else:
             self.status.setText(
                 "网关已启动。手机/头显用配对码换 token 后即可读 /panorama、"
-                "/sky、/roster；没有写硬件端点。" + passes_note + sdr_note)
+                "/sky、/roster；没有写硬件端点。" + passes_note + sdr_note
+                + lan_note)
         self._refresh_roster()
 
     def _parse_rtl_tcp(self):
@@ -513,6 +522,19 @@ class DeviceGatewayDialog(QDialog):
         QGuiApplication.clipboard().setText(self.code_label.text())
         self.status.setText("配对码已复制到剪贴板。")
 
+    def _lan_discovery_note(self) -> str:
+        """运行状态里的局域网发现说明：只按网关真实状态写，不粉饰。"""
+        gw = self._gateway
+        if gw is None or not getattr(gw, "allow_lan", False):
+            return ""
+        disc = getattr(gw, "discovery", None)
+        if disc is not None and getattr(disc, "port", None):
+            return (
+                f"；局域网发现已开启（UDP {disc.port}）：手机设置里点"
+                "「发现电脑（局域网）」即可自动填入地址与端口（仍需输入配对码）")
+        return ("；局域网发现未启动（UDP 端口绑定失败）：手机可手动填地址，"
+                "或贴 NFC 标签/写入 NFC 标签")
+
     def _refresh_roster(self) -> None:
         gw = self._gateway
         if gw is None:
@@ -544,15 +566,16 @@ class DeviceGatewayDialog(QDialog):
         if getattr(self, "_station_missing", False):
             self.status.setText(
                 f"已配对 {len(devices)} 台；还没有设置观测地点（手机端的全景请求会被拒绝，"
-                "请先用 GNSS 或手填设置观测地点）。" + passes_note + sdr_note)
+                "请先用 GNSS 或手填设置观测地点）。" + passes_note + sdr_note
+                + self._lan_discovery_note())
         elif poses:
             self.status.setText(
                 f"已配对 {len(devices)} 台；收到 {len(poses)} 个设备的位姿。"
-                + passes_note + sdr_note)
+                + passes_note + sdr_note + self._lan_discovery_note())
         else:
             self.status.setText(
                 f"已配对 {len(devices)} 台；暂无位姿上报。"
-                + passes_note + sdr_note)
+                + passes_note + sdr_note + self._lan_discovery_note())
         if self._stop_error:
             self._show_stop_error()
 

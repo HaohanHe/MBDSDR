@@ -4340,6 +4340,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/astro/planets.dart` | 冲刺线/6fc90c2d（更正行星低精度误差标注（实测 0.31°/0.14°/0.08°）） | 2026-12-18 00:40 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L143（Skyfield 对照）+ 更正 L141/L142 晨昏已真机目视文字） | 2026-12-18 00:40 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L143 协调行） | 2026-12-18 00:40 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（网关对话框透传 discovery_port，选局域网/非回环地址时启动 UDP 发现，状态栏/提示写明手机「发现电脑（局域网）」用法） | 2026-12-18 00:45 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 冲刺线/6fc90c2d（新增 LAN 主机状态栏提示发现/回环不宣称发现两用例） | 2026-12-18 00:45 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
