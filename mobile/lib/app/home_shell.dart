@@ -23,7 +23,7 @@ import '../services/ai_client.dart';
 import '../services/chat_session_store.dart';
 import '../services/device_gateway_status_controller.dart';
 import '../services/pose_reporter.dart';
-import '../services/proactive_agent.dart';
+import '../services/proactive_agent.dart'; import '../services/proactive_notifier.dart';
 import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/sat_passes_provider.dart';
@@ -47,7 +47,7 @@ class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     @visibleForTesting this.skyPageBuilder,
-    @visibleForTesting this.settingsPageBuilder,
+    @visibleForTesting this.settingsPageBuilder, @visibleForTesting this.proactiveNotifier,
   });
 
   /// 天空页构建注入（仅测试）：生产不传，走真实 SkyPage（系统定位/真实
@@ -58,7 +58,7 @@ class HomeShell extends StatefulWidget {
 
   /// 设置页构建注入（仅测试）：生产走默认构造，状态仍从 Provider 读取。
   final Widget Function(SettingsService settings, RadioApi radio)?
-  settingsPageBuilder;
+  settingsPageBuilder; final ProactiveNotifier? proactiveNotifier;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -122,9 +122,98 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     unawaited(radio.connect(host, settings.rtlPort));
   }
 
+  /// 系统通知（主动值守）：新出现的建议用系统通知提醒一次。
+  ProactiveNotifier? _proactiveNotifier;
+  final Set<String> _notifiedSignatures = <String>{};
+  AppLocalizations? _l10n;
+  Timer? _notifyDebounce;
+
+  /// 输入过程（如逐字符改主机地址）会连续触发多次建议变化：去抖 600ms，
+  /// 只在状态稳定后把最终建议发成系统通知，避免每敲一个字弹一条。
+  void _onAgentForNotifications() {
+    _notifyDebounce?.cancel();
+    _notifyDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) _dispatchNotifications();
+    });
+  }
+
+  void _dispatchNotifications() {
+    final ProactiveAgentController? agent = _proactiveAgent;
+    final ProactiveNotifier? notifier = _proactiveNotifier;
+    final AppLocalizations? l10n = _l10n;
+    if (agent == null || notifier == null || l10n == null || !mounted) return;
+    final List<ProactiveSuggestion> list = agent.suggestions;
+    // 按「标题+正文」去重而不是按建议 id：天空页重算会让同一场过境的
+    // riseTime 毫秒变化导致 id 变化，但用户看到的仍是同一条提醒（同一分钟）。
+    final Set<String> currentSignatures = <String>{};
+    for (final ProactiveSuggestion s in list) {
+      // 缺站址启动瞬间常见、且通常很快由定位恢复——只留面板卡，不发系统通知。
+      if (s.action == ProactiveAction.openSettings) continue;
+      final (String title, String body) = _notificationText(l10n, s);
+      final String sig = '$title|$body';
+      currentSignatures.add(sig);
+      if (!_notifiedSignatures.add(sig)) continue;
+      unawaited(
+        notifier.show(
+          id: sig.hashCode & 0x7fffffff,
+          title: title,
+          body: body,
+        ),
+      );
+    }
+    _notifiedSignatures
+        .removeWhere((String sig) => !currentSignatures.contains(sig));
+  }
+
+  static String _hm(DateTime? t) {
+    if (t == null) return '—';
+    final DateTime local = t.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  (String, String) _notificationText(
+    AppLocalizations l10n,
+    ProactiveSuggestion s,
+  ) {
+    switch (s.action) {
+      case ProactiveAction.reconnectReceiver:
+        return (
+          l10n.agentSuggestionReconnectTitle,
+          l10n.agentReconnectReceiverDetail(s.host ?? '', s.port ?? 0),
+        );
+      case ProactiveAction.openSettings:
+        return (l10n.agentSuggestionStationTitle, l10n.agentSetStationDetail);
+      case ProactiveAction.openSky:
+        final String detail = l10n.agentPassDetail(
+          s.passName ?? '',
+          _hm(s.passRise),
+          (s.passMaxEl ?? 0).toStringAsFixed(0),
+        );
+        return (
+          l10n.agentSuggestionPassTitle,
+          s.passOffline ? '$detail · ${l10n.skyPassOfflineBadge}' : detail,
+        );
+      case ProactiveAction.openSpectrum:
+        return (
+          l10n.agentSuggestionSignalTitle,
+          l10n.agentSignalDetail(
+            ((s.signalFreqHz ?? 0) / 1e6).toStringAsFixed(4),
+            (s.signalMode ?? '').isEmpty
+                ? '—'
+                : (s.signalMode ?? '').toUpperCase(),
+            s.signalLevelDbfs == null
+                ? '—'
+                : s.signalLevelDbfs!.toStringAsFixed(1),
+          ),
+        );
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _l10n = AppLocalizations.of(context);
     // 订阅原生回放终态：失败展示原因，正常完成不展示错误。
     _playSub?.cancel();
     final FilePlayer? player = _maybeRead();
@@ -154,6 +243,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         );
       }
     }
+    if (_proactiveAgent != null && _proactiveNotifier == null) {
+      _proactiveNotifier = widget.proactiveNotifier ?? LocalProactiveNotifier();
+      _proactiveAgent!.addListener(_onAgentForNotifications);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onAgentForNotifications();
+      });
+    }
     if (!_bootConnectTried) {
       _bootConnectTried = true;
       // 首帧后再发起连接：connect() 会同步 notifyListeners，构建期触发会撞
@@ -167,7 +263,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _notifyDebounce?.cancel();
     _playSub?.cancel();
+    _proactiveAgent?.removeListener(_onAgentForNotifications);
     _proactiveAgent?.dispose();
     super.dispose();
   }

@@ -4166,6 +4166,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（过境建议卡在 passOffline 时显示「离线星历·可能偏差」） | 2026-12-17 20:25 | 本笔 |
 | `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增 passOffline 单元与卡片徽标 widget 测试） | 2026-12-17 20:25 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L113：过境主动建议引用离线星历状态 + 真机目视） | 2026-12-17 20:25 | 本笔 |
+| `mobile/lib/services/proactive_notifier.dart` | 冲刺线/6fc90c2d（新增主动值守系统通知通道（mbdsdr-agent）） | 2026-12-17 20:41 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（新建议去抖 600ms 后发系统通知一次（按标题+正文签名去重；缺站址不发）） | 2026-12-17 20:41 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（新增主动值守系统通知去抖/去重 widget 测试） | 2026-12-17 20:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

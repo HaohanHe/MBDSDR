@@ -25,6 +25,7 @@ import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/rtl_tcp_client.dart';
+import 'package:mbdsdr_mobile/services/proactive_notifier.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/widgets/desktop_hardware_status_line.dart';
 import 'package:provider/provider.dart';
@@ -135,9 +136,24 @@ class _AutoConnectFakeClient extends RtlTcpClient {
   Future<void> setFrequencyHz(int hz) async {}
 }
 
+class _FakeProactiveNotifier implements ProactiveNotifier {
+  final List<({int id, String title, String body})> shown =
+      <({int id, String title, String body})>[];
+  @override
+  Future<bool> show({
+    required int id,
+    required String title,
+    required String body,
+  }) async {
+    shown.add((id: id, title: title, body: body));
+    return true;
+  }
+}
+
 Widget _wrap(
   SettingsService settings,
   RadioController radio, {
+  ProactiveNotifier? proactiveNotifier,
   DeviceGatewayStatusController? statusController,
   UsbGnssController? usbGnss,
   StationController? stations,
@@ -161,7 +177,7 @@ Widget _wrap(
       if (stations != null)
         ChangeNotifierProvider<StationController>.value(value: stations),
     ],
-    child: HomeShell(settingsPageBuilder: settingsPageBuilder),
+    child: HomeShell(settingsPageBuilder: settingsPageBuilder, proactiveNotifier: proactiveNotifier),
   ),
 );
 
@@ -803,5 +819,47 @@ void main() {
     expect(radio.status, ConnectionStatus.disconnected);
     await tester.pumpWidget(const SizedBox.shrink());
     radio.dispose();
+  });
+  testWidgets('主动值守系统通知：新建议出现发一次通知，重复刷新不重复', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.firstRunGuideSeen = true;
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final radio = RadioController();
+    final notifier = _FakeProactiveNotifier();
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, proactiveNotifier: notifier),
+    );
+    await tester.pump();
+    expect(notifier.shown, isEmpty);
+
+    settings.rtlHost = '192.168.1.50';
+    // 去抖 600ms 后才真正发通知。
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 1);
+    expect(notifier.shown.first.title, '接收机未连接');
+    expect(notifier.shown.first.body, contains('192.168.1.50:1234'));
+
+    // 无关刷新（过境提醒开关开合）不改变这条建议的标题/正文 → 不重复通知。
+    settings.proactivePassReminders = false;
+    await tester.pump(const Duration(milliseconds: 700));
+    settings.proactivePassReminders = true;
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 1);
+
+    // 用户可见内容变化（端口改了）→ 视为新提醒，再发一次。
+    settings.rtlPort = 1235;
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 2);
+    expect(notifier.shown.last.body, contains('192.168.1.50:1235'));
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
