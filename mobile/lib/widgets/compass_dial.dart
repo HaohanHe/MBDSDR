@@ -541,8 +541,20 @@ class _PolarPainter extends CustomPainter {
             ..strokeWidth = AppTokens.kSkyLeaderStrokeWidth,
         );
       }
+      _paintLabelBackground(canvas, chosen);
       tp.paint(canvas, anchor - Offset(tp.width / 2, tp.height / 2));
     }
+  }
+
+  /// 标签底衬：遮住穿过文字的空心圈/网格线，避免「标记圈压字」看起来像删除线。
+  void _paintLabelBackground(Canvas canvas, Rect rect) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect,
+        const Radius.circular(AppTokens.radiusSmall),
+      ),
+      Paint()..color = AppTokens.bgMain.withValues(alpha: 0.78),
+    );
   }
 
   // ---- 卫星点 + 避让标签 --------------------------------------------------
@@ -665,6 +677,7 @@ class _PolarPainter extends CustomPainter {
               ..color = AppTokens.textAt(0.25)
               ..strokeWidth = AppTokens.kSkyLeaderStrokeWidth);
       }
+      _paintLabelBackground(canvas, chosen);
       tp.paint(canvas, anchor - Offset(tp.width / 2, tp.height / 2));
     }
     return occupied;
