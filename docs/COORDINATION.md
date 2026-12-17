@@ -4172,6 +4172,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L114：主动值守系统通知 + 真机目视 + 权限/去抖边界） | 2026-12-17 20:41 | 本笔 |
 | `mobile/lib/services/proactive_notifier.dart` | 冲刺线/6fc90c2d（LocalProactiveNotifier 支持 onTap 回调（onDidReceiveNotificationResponse）） | 2026-12-17 20:48 | 本笔 |
 | `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（点主动值守通知切到 AI 值守页（_openAgentWatchTab，索引 2）） | 2026-12-17 20:48 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L115：点通知直达 AI 值守页 + 更正 L114 API key 持久化记录） | 2026-12-17 20:48 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
