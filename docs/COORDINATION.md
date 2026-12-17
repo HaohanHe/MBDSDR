@@ -4363,6 +4363,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（DSO 用例改用 cluster 并断言显示「星团」） | 2026-12-18 01:11 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L147（DSO 类型行）+ sky_dome 6 处锚点重定位（465/529/926/1585/1630/2018）） | 2026-12-18 01:12 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L147 协调行） | 2026-12-18 01:12 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空时间预览新增「锁定时刻」按钮（锁定时松手不回实时、可点选天体）；refresh 重算保留预览时刻几何） | 2026-12-18 01:26 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyPreviewLock/Unlock（zh）） | 2026-12-18 01:26 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 skyPreviewLock/Unlock（en）） | 2026-12-18 01:26 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 skyPreviewLock/Unlock（ja）） | 2026-12-18 01:26 | 本笔 |
+| `mobile/test/sky_time_scrub_test.dart` | 冲刺线/6fc90c2d（新增锁定/解锁用例与预览中 refresh 保留预览时刻用例） | 2026-12-18 01:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

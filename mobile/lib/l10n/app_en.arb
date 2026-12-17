@@ -1199,5 +1199,7 @@
   "skyDsoTypeNebula": "Nebula",
   "skyDsoTypeSnr": "Supernova remnant",
   "skyDsoTypeDouble": "Double star",
-  "skyDsoTypeClusterNebula": "Cluster + nebula"
+  "skyDsoTypeClusterNebula": "Cluster + nebula",
+  "skyPreviewLock": "Pin time",
+  "skyPreviewUnlock": "Back to live"
 }

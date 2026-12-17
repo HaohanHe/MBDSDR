@@ -182,4 +182,51 @@ void main() {
     expect(find.byType(Slider), findsOneWidget);
     expect(find.text('实时'), findsOneWidget);
   });
+
+  testWidgets('锁定时刻：拖滑块松手不回实时，解锁后回实时', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: SkyPage(
+        manualStation: _station,
+        orientationService: _NoopOrientation(),
+        tleClient: _FakeTle(),
+        locationService: _NoopLocation(),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('实时'), findsOneWidget);
+    expect(find.byKey(const Key('sky-preview-lock')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sky-preview-lock')));
+    await tester.pump();
+    await tester.drag(find.byType(Slider), const Offset(120, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // 锁定后松手仍保持预览，并显示「预览 +…」徽标。
+    expect(find.textContaining('预览 +'), findsOneWidget);
+
+    // 解锁：回实时。
+    await tester.tap(find.byKey(const Key('sky-preview-lock')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('预览 +'), findsNothing);
+    expect(find.text('实时'), findsOneWidget);
+  });
+
+
+  test('预览中 refresh：保留预览偏移与预览时刻几何（锁定不因刷新被拉回实时）', () async {
+    final c = _makeController(fixedNow);
+    await c.refresh();
+    c.seekPreview(const Duration(minutes: 60));
+    await Future<void>.delayed(settle);
+    expect(c.previewOffset, const Duration(minutes: 60));
+    final DateTime geoBefore = c.geometryTime!;
+    await c.refresh();
+    expect(c.previewOffset, const Duration(minutes: 60));
+    expect(c.geometryTime, geoBefore);
+    expect(c.geometryTime, fixedNow.add(const Duration(minutes: 60)));
+    c.endPreview();
+    expect(c.geometryTime, fixedNow);
+  });
+
 }

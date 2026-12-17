@@ -1801,5 +1801,7 @@
   "skyDsoTypeNebula": "星云",
   "skyDsoTypeSnr": "超新星遗迹",
   "skyDsoTypeDouble": "双星",
-  "skyDsoTypeClusterNebula": "星团+星云"
+  "skyDsoTypeClusterNebula": "星团+星云",
+  "skyPreviewLock": "锁定时刻",
+  "skyPreviewUnlock": "回实时"
 }

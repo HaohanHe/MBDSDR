@@ -1199,5 +1199,7 @@
   "skyDsoTypeNebula": "星雲",
   "skyDsoTypeSnr": "超新星残骸",
   "skyDsoTypeDouble": "二重星",
-  "skyDsoTypeClusterNebula": "星団＋星雲"
+  "skyDsoTypeClusterNebula": "星団＋星雲",
+  "skyPreviewLock": "時刻を固定",
+  "skyPreviewUnlock": "リアルタイムへ"
 }

@@ -733,8 +733,13 @@ class SkyController extends ChangeNotifier {
       // 该分组没有可用 TLE：清空星点/过境/选中，绝不把上一组的列表
       // 继续挂在新的分组名下（实机切到 noaa 时曾继续显示 stations 的 ISS）。
     final now = _clock().toUtc();
-    _geometryTime = now;
-    _visible = visibleAt(now, _tles, st);
+    // 预览（尤其「锁定时刻」）期间若因定位/TLE 刷新重算几何，保持预览时刻，
+    // 不能把几何时间拉回实时（否则星图瞬间变回当前，滑块还停在预览位）。
+    final DateTime geomNow = _previewOffset == Duration.zero
+        ? now
+        : now.add(_previewOffset);
+    _geometryTime = geomNow;
+    _visible = visibleAt(geomNow, _tles, st);
     _passes = predictPasses(
       _tles,
       st,
@@ -894,6 +899,16 @@ class SkyPage extends StatefulWidget {
 
 class _SkyPageState extends State<SkyPage> {
   late final SkyController _c;
+
+  /// 时间预览锁定：松手不回实时（便于在预览时刻点选太阳/月亮/行星看信息卡）。
+  bool _previewLocked = false;
+
+  void _togglePreviewLock() {
+    setState(() {
+      _previewLocked = !_previewLocked;
+      if (!_previewLocked) _c.endPreview();
+    });
+  }
 
   /// 天空主视图模式：0=星图（默认，Stellarium 风格），1=极坐标雷达。
   int _skyMode = 0;
@@ -1293,8 +1308,11 @@ class _SkyPageState extends State<SkyPage> {
           enabled: _c.station != null && _c.hasTle,
           geometryTime: _c.geometryTime,
           isPreview: _c.isPreview,
+          locked: _previewLocked,
+          previewOffset: _c.previewOffset,
           onSeek: _c.seekPreview,
           onEnd: _c.endPreview,
+          onToggleLock: _togglePreviewLock,
         ),
         Expanded(child: body),
       ],
@@ -1576,6 +1594,9 @@ class _TimeScrubber extends StatefulWidget {
     required this.isPreview,
     required this.onSeek,
     required this.onEnd,
+    this.locked = false,
+    this.previewOffset = Duration.zero,
+    this.onToggleLock,
   });
 
   final bool enabled;
@@ -1583,6 +1604,9 @@ class _TimeScrubber extends StatefulWidget {
   final bool isPreview;
   final ValueChanged<Duration> onSeek;
   final VoidCallback onEnd;
+  final bool locked;
+  final Duration previewOffset;
+  final VoidCallback? onToggleLock;
 
   @override
   State<_TimeScrubber> createState() => _TimeScrubberState();
@@ -1628,12 +1652,18 @@ class _TimeScrubberState extends State<_TimeScrubber> {
       );
     }
 
-    final value = _scrubbing ? _dragMin : 0.0;
+    final value = _scrubbing
+        ? _dragMin
+        : (widget.locked
+              ? widget.previewOffset.inMinutes.toDouble()
+              : 0.0);
     final gt = widget.geometryTime?.toLocal();
     final timeText = gt == null
         ? '--:--:--'
         : '${_two(gt.hour)}:${_two(gt.minute)}:${_two(gt.second)}';
-    final offsetMin = _scrubbing ? _dragMin.round() : 0;
+    final offsetMin = _scrubbing
+        ? _dragMin.round()
+        : (widget.locked ? widget.previewOffset.inMinutes : 0);
     final (String badge, Color badgeColor) = switch (offsetMin) {
       0 => (t.previewRealtime, AppTokens.textSecondary),
       final m when m > 0 => (
@@ -1697,13 +1727,28 @@ class _TimeScrubberState extends State<_TimeScrubber> {
                     _dragMin = 0;
                     _scrubbing = false;
                   });
-                  widget.onEnd();
+                  if (!widget.locked) widget.onEnd();
                 },
               ),
             ),
           ),
           const SizedBox(width: AppTokens.spacingS),
           Text(timeText, style: AppTokens.mono),
+          const SizedBox(width: AppTokens.spacingS),
+          IconButton(
+            key: const Key('sky-preview-lock'),
+            tooltip: widget.locked
+                ? (l10n?.skyPreviewUnlock ?? '回实时')
+                : (l10n?.skyPreviewLock ?? '锁定时刻'),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            iconSize: 16,
+            icon: Icon(
+              widget.locked ? Icons.lock : Icons.lock_open_outlined,
+              color: widget.locked ? AppTokens.warning : AppTokens.textSecondary,
+            ),
+            onPressed: widget.onToggleLock,
+          ),
           const SizedBox(width: AppTokens.spacingS),
           Container(
             padding: const EdgeInsets.symmetric(
