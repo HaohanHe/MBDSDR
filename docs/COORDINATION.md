@@ -4216,6 +4216,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L124：英文通知开关文案修正 + 全量回归结果） | 2026-12-17 21:43 | 本笔 |
 | `mobile/lib/widgets/usb_gnss_status_line.dart` | 冲刺线/6fc90c2d（授权被拒状态行加应用内「重试」按钮（调 onAppResumed，等同返回前台）） | 2026-12-17 21:48 | 本笔 |
 | `mobile/test/usb_gnss_status_line_test.dart` | 冲刺线/6fc90c2d（授权被拒用例追加点重试重新 open 串口断言） | 2026-12-17 21:48 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L125：GNSS 授权被拒应用内重试 + 修正后全量 943 通过） | 2026-12-17 21:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
