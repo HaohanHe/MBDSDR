@@ -31,6 +31,7 @@ import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/satellite_capture.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
+import 'package:mbdsdr_mobile/widgets/sky_dome.dart';
 import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
 
 /// 读取随包离线 TLE 快照（assets/tle/provenance.json + 四组 .tle）。
@@ -869,6 +870,9 @@ class SkyPage extends StatefulWidget {
 
 class _SkyPageState extends State<SkyPage> {
   late final SkyController _c;
+
+  /// 天空主视图模式：0=星图（默认，Stellarium 风格），1=极坐标雷达。
+  int _skyMode = 0;
   Timer? _clockTicker;
   DateTime _wallClock = DateTime.now();
 
@@ -1052,13 +1056,55 @@ class _SkyPageState extends State<SkyPage> {
     final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    final radar = SkyRadar(
-      visible: _c.visible,
-      selectedName: _c.selectedName,
-      onSelect: _c.select,
-      station: _c.station,
-      now: _c.geometryTime,
-      navVisible: _c.visibleNav,
+    final Widget hero = Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 360),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (Widget child, Animation<double> anim) {
+              return FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.965, end: 1.0).animate(anim),
+                  child: child,
+                ),
+              );
+            },
+            child: _skyMode == 0
+                ? SkyDome(
+                    key: const ValueKey<String>('sky-dome'),
+                    visible: _c.visible,
+                    navVisible: _c.visibleNav,
+                    selectedName: _c.selectedName,
+                    onSelect: _c.select,
+                    station: _c.station,
+                    now: _c.geometryTime,
+                  )
+                : SkyRadar(
+                    key: const ValueKey<String>('sky-radar'),
+                    visible: _c.visible,
+                    selectedName: _c.selectedName,
+                    onSelect: _c.select,
+                    station: _c.station,
+                    now: _c.geometryTime,
+                    navVisible: _c.visibleNav,
+                  ),
+          ),
+        ),
+        // 浮层切换条：不占主视图高度（小屏雷达最小高约束保持不变）。
+        Positioned(
+          top: AppTokens.spacingS,
+          right: AppTokens.spacingS,
+          child: _SkyModeToggle(
+            mode: _skyMode,
+            chartLabel: l10n?.skyViewChart ?? '星图',
+            radarLabel: l10n?.skyViewRadar ?? '雷达',
+            onChanged: (int m) => setState(() => _skyMode = m),
+          ),
+        ),
+      ],
     );
     // 竖屏（尤其 360×640 dp 小机）里固定卡片 + 两个列表的最小高度会超过
     // 4/7 分栏，Flutter 会报 BOTTOM OVERFLOWED。这里让竖屏整页可滚：
@@ -1183,7 +1229,7 @@ class _SkyPageState extends State<SkyPage> {
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(flex: 3, child: Center(child: radar)),
+              Expanded(flex: 3, child: Padding(padding: const EdgeInsets.symmetric(horizontal: AppTokens.spacingS), child: hero)),
               Expanded(flex: 2, child: buildSide(scrollable: false)),
             ],
           )
@@ -1205,7 +1251,7 @@ class _SkyPageState extends State<SkyPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(height: radarH, child: radar),
+                    SizedBox(height: radarH, child: hero),
                     buildSide(scrollable: true),
                   ],
                 ),
@@ -1237,6 +1283,101 @@ class _SkyPageState extends State<SkyPage> {
 /// 诚实边界：未连接/无目标/目录外卫星/时间预览态时禁用；开启后由
 /// SkyController 以 1 Hz 限幅闭环改频，关闭即停。整行最小触控高 ≥44
 /// （AppTokens.touchMin），不做更小触控区。
+/// 星图 / 雷达 浮层切换（选中有 220ms 颜色过渡；键盘/读屏可达）。
+class _SkyModeToggle extends StatelessWidget {
+  const _SkyModeToggle({
+    required this.mode,
+    required this.chartLabel,
+    required this.radarLabel,
+    required this.onChanged,
+  });
+
+  final int mode;
+  final String chartLabel;
+  final String radarLabel;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item({
+      required Key key,
+      required int value,
+      required IconData icon,
+      required String label,
+    }) {
+      final bool selected = mode == value;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+          onTap: () => onChanged(value),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.spacingM,
+              vertical: 5,
+            ),
+            decoration: BoxDecoration(
+              color: selected ? AppTokens.selectedFill : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  icon,
+                  size: 13,
+                  color: selected
+                      ? AppTokens.selectedText
+                      : AppTokens.textSecondary,
+                ),
+                const SizedBox(width: AppTokens.spacingS),
+                Text(
+                  label,
+                  style: AppTokens.auxiliary.copyWith(
+                    fontSize: AppTokens.annotationFontSize,
+                    color: selected
+                        ? AppTokens.selectedText
+                        : AppTokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: const Color(0xAA08121F),
+        borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+        border: Border.all(color: const Color(0x337FB4E8)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          item(
+            key: const Key('sky-mode-chart'),
+            value: 0,
+            icon: Icons.auto_awesome,
+            label: chartLabel,
+          ),
+          item(
+            key: const Key('sky-mode-radar'),
+            value: 1,
+            icon: Icons.radar,
+            label: radarLabel,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DopplerAutoControl extends StatelessWidget {
   const _DopplerAutoControl({
     required this.enabled,

@@ -4224,6 +4224,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/help_page.dart` | 冲刺线/6fc90c2d（新增「主动值守（本地 Agent）」帮助分节，更新 AI/设置行描述） | 2026-12-17 21:58 | 本笔 |
 | `mobile/test/help_and_onboarding_test.dart` | 冲刺线/6fc90c2d（帮助页分节列表加入「主动值守（本地 Agent）」） | 2026-12-17 21:58 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L128：帮助页主动值守分节 + 真机目视） | 2026-12-17 22:00 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（新增 Stellarium 风格全天星图 SkyDome（立体投影/星表/星官/银河/DSO/卫星轨迹/闪烁/惯性/缩放/点选）） | 2026-12-17 22:42 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空页主视图切换为 SkyDome（默认星图，浮层切换星图/雷达，AnimatedSwitcher 360ms）） | 2026-12-17 22:42 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增 SkyDome 5 项测试（投影/反投影/星色/渲染点选/拖动）） | 2026-12-17 22:42 | 本笔 |
+| `mobile/test/first_run_success_test.dart` | 冲刺线/6fc90c2d（真星空判据改为 SkyDome（默认）并切雷达复核真实数据） | 2026-12-17 22:42 | 本笔 |
+| `mobile/test/sky_layout_small_screen_test.dart` | 冲刺线/6fc90c2d（最小高约束覆盖星图与雷达双模式） | 2026-12-17 22:42 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyDomeHint/skyDomeReset/skyViewChart/skyViewRadar/skyDomeAssetUnavailable（zh/en/ja）） | 2026-12-17 22:42 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 5 个 SkyDome 键） | 2026-12-17 22:42 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 5 个 SkyDome 键） | 2026-12-17 22:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

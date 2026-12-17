@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: MIT
+// Stellarium 风格全天星图（SkyDome）测试：立体投影几何、B−V 星色、真实数据渲染与点选。
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
+import 'package:mbdsdr_mobile/astro/sky_assets.dart';
+import 'package:mbdsdr_mobile/astro/sky_transform.dart' show SkySite;
+import 'package:mbdsdr_mobile/astro/tle.dart';
+import 'package:mbdsdr_mobile/models/satellite.dart';
+import 'package:mbdsdr_mobile/widgets/sky_dome.dart';
+
+void main() {
+  const Offset center = Offset(150, 150);
+  const double radius = 150;
+
+  test('立体投影：视线中心落在画布中心；东/西/上方向符号正确', () {
+    final Offset? c = skyDomeProject(
+      azDeg: 180,
+      altDeg: 28,
+      centerAzDeg: 180,
+      centerAltDeg: 28,
+      fovDeg: 96,
+      center: center,
+      radius: radius,
+    );
+    expect(c, isNotNull);
+    expect((c! - center).distance, lessThan(1e-6));
+
+    // 面朝南（az=180）时，东（az=90）在左手边 → dx < 0。
+    final Offset? east = skyDomeProject(
+      azDeg: 90,
+      altDeg: 28,
+      centerAzDeg: 180,
+      centerAltDeg: 28,
+      fovDeg: 96,
+      center: center,
+      radius: radius,
+    );
+    expect(east, isNotNull);
+    expect(east!.dx, lessThan(center.dx));
+
+    // 更高仰角在屏幕上方（dy < center.dy）。
+    final Offset? higher = skyDomeProject(
+      azDeg: 180,
+      altDeg: 50,
+      centerAzDeg: 180,
+      centerAltDeg: 28,
+      fovDeg: 96,
+      center: center,
+      radius: radius,
+    );
+    expect(higher, isNotNull);
+    expect(higher!.dy, lessThan(center.dy));
+
+    // 相机背后的点不可投影（返回 null，不画到画布上）。
+    final Offset? behind = skyDomeProject(
+      azDeg: 0,
+      altDeg: -40,
+      centerAzDeg: 180,
+      centerAltDeg: 28,
+      fovDeg: 60,
+      center: center,
+      radius: radius,
+    );
+    expect(behind, isNull);
+  });
+
+  test('投影/反投影往返：多点误差 < 0.2°', () {
+    const List<(double, double)> pts = <(double, double)>[
+      (180.0, 28.0),
+      (150.0, 45.0),
+      (220.0, 10.0),
+      (95.0, 60.0),
+      (270.0, 5.0),
+    ];
+    for (final (double az, double alt) in pts) {
+      final Offset? p = skyDomeProject(
+        azDeg: az,
+        altDeg: alt,
+        centerAzDeg: 180,
+        centerAltDeg: 30,
+        fovDeg: 96,
+        center: center,
+        radius: radius,
+      );
+      expect(p, isNotNull, reason: '($az,$alt) 应可投影');
+      final ({double azDeg, double altDeg})? back = skyDomeUnproject(
+        pos: p!,
+        centerAzDeg: 180,
+        centerAltDeg: 30,
+        fovDeg: 96,
+        center: center,
+        radius: radius,
+      );
+      expect(back, isNotNull);
+      double dAz = (back!.azDeg - az) % 360.0;
+      if (dAz > 180) dAz -= 360;
+      if (dAz < -180) dAz += 360;
+      expect(dAz.abs(), lessThan(0.2), reason: 'az 往返 ($az → ${back.azDeg})');
+      expect(
+        (back.altDeg - alt).abs(),
+        lessThan(0.2),
+        reason: 'alt 往返 ($alt → ${back.altDeg})',
+      );
+    }
+  });
+
+  test('B−V 星色：蓝星偏蓝、红星偏暖；NaN 回落中性白', () {
+    final Color blue = skyDomeStarColor(-0.3);
+    expect(blue.b, greaterThan(blue.r));
+    final Color red = skyDomeStarColor(1.8);
+    expect(red.r, greaterThan(red.b));
+    final Color neutral = skyDomeStarColor(double.nan);
+    expect(neutral.r, greaterThan(0.9));
+    expect(neutral.b, greaterThan(0.9));
+  });
+
+  testWidgets('真实星表数据渲染：不抛异常、可点选在视卫星并触发回调', (tester) async {
+    const String l1 =
+        '1 25544U 98067A   26300.50000000  .00016717  00000-0  10270-3 0  0864';
+    const String l2 =
+        '2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.72125391563537';
+    final Tle tle = Tle.fromLines(l1, l2);
+    final SkyAssets assets = SkyAssets(
+      stars: const <SkyStar>[
+        SkyStar(raDeg: 10, decDeg: -10, vmag: 0.5, bv: -0.2, hip: 1),
+        SkyStar(raDeg: 12, decDeg: -8, vmag: 2.0, bv: 0.8, hip: 2),
+        SkyStar(raDeg: 14, decDeg: -12, vmag: 5.5, bv: 1.5, hip: 3),
+      ],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[
+          Asterism(
+            name: '测试星官',
+            regionName: '测试',
+            polylines: <List<int>>[
+              <int>[1, 2, 3],
+            ],
+          ),
+        ],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+      milkyway: const <MilkyWayPoint>[
+        MilkyWayPoint(raDeg: 11, decDeg: -9, intensity: 0.6),
+        MilkyWayPoint(raDeg: 12, decDeg: -8, intensity: 0.2),
+      ],
+    );
+    final DateTime utc = DateTime.utc(2026, 1, 1, 0, 0);
+    final Station station = const Station(lat: 0, lon: 0, alt: 0);
+    final List<SatVisibility> visible = <SatVisibility>[
+      SatVisibility(
+        name: 'ISS',
+        az: 180,
+        el: 45,
+        range: 500,
+        altitudeKm: 420,
+        tle: tle,
+      ),
+    ];
+    final List<String> selected = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: station,
+              now: utc,
+              visible: visible,
+              selectedName: null,
+              onSelect: selected.add,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(CustomPaint), findsWidgets);
+
+    // 卫星在默认视角（az=180, alt=28, fov=96）下的投影位置点按 → 选中。
+    final Offset satScreen = skyDomeProject(
+      azDeg: 180,
+      altDeg: 45,
+      centerAzDeg: 180,
+      centerAltDeg: 28,
+      fovDeg: kSkyDomeFovDefault,
+      center: const Offset(150, 150),
+      radius: 150,
+    )!;
+    final Offset topLeft = tester.getTopLeft(find.byType(SkyDome));
+    await tester.tapAt(topLeft + satScreen);
+    await tester.pump();
+    expect(selected, <String>['ISS']);
+
+    // 拖动环视（带惯性）不应抛异常；随后卸载释放 Ticker。
+    await tester.drag(find.byType(SkyDome), const Offset(-60, 30));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+
+  test('SkySite 仅作坐标值（避免未使用告警的编译期锚点）', () {
+    const SkySite site = SkySite(latDeg: 0, lonDeg: 0);
+    expect(math.cos(site.latDeg), 1.0);
+  });
+}

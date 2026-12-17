@@ -149,6 +149,16 @@ void main() {
 
     expect(tester.takeException(), isNull);
 
+    // 默认星图主视图同样有最小高（不被首跑横幅压成点）。
+    final Finder domeFinder = find.byKey(const ValueKey<String>('sky-dome'));
+    final Size domeSize = tester.getSize(domeFinder);
+    expect(domeSize.height, greaterThanOrEqualTo(219.5));
+    expect(domeSize.height, lessThanOrEqualTo(331.0));
+
+    // 切到雷达后，旧极坐标视图仍占据同一块最小高（浮层切换条不占高度）。
+    await tester.tap(find.byKey(const Key('sky-mode-radar')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
     final Size radar = tester.getSize(find.byType(SkyRadar));
     expect(radar.height, greaterThanOrEqualTo(219.5));
     expect(radar.height, lessThanOrEqualTo(331.0));

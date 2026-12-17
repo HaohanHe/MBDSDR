@@ -1,0 +1,1213 @@
+// SPDX-License-Identifier: MIT
+//
+// Stellarium 风格全天星图（SkyDome）。
+//
+// 和旧极坐标雷达（SkyRadar = 一个圆 + 30°/60° 圈 + 卫星点）不同，这里画的是
+// 「抬头真正看到的天」：
+//   * 球面立体投影（stereographic）：中心 (az0, alt0) 可拖、视场 FOV 可双指缩放；
+//   * 地平线与地面、四正方位（N 强调色）、大气渐层；
+//   * 真实星表（stars.bin：视星等 → 半径/亮度，B−V → 黑体近似色，60fps 闪烁）、
+//     星官连线（asterisms.json）、银河点云（milkyway.json）、亮深空天体（dso.json）；
+//   * 在视卫星来自调用方传入的真实 SGP4 几何（visible/navVisible），选中卫星画真实
+//     传播轨迹（前后 ±10 分钟）与脉冲准星，不自己造轨道。
+//
+// 诚实边界：缺站址 / 缺星表时不画假星，只显示原因；卫星点与轨迹全部来自真实数据。
+// 动效：闪烁相位由 Ticker 驱动（repaint 驱动，不重建整棵树）；拖动带惯性；星图/雷达
+// 切换由外层 AnimatedSwitcher 完成。
+
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show PointMode;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
+
+import '../app/tokens.dart';
+import '../astro/asterism_overlay.dart';
+import '../astro/coordinates.dart';
+import '../astro/sgp4.dart';
+import '../astro/sky_assets.dart';
+import '../astro/sky_transform.dart';
+import '../astro/tle.dart';
+import '../l10n/gen/app_localizations.dart';
+import '../models/satellite.dart';
+
+/// 立体投影默认视场（度）。
+const double kSkyDomeFovDefault = 96.0;
+const double kSkyDomeFovMin = 26.0;
+const double kSkyDomeFovMax = 140.0;
+
+/// 全天星图投影：方位/仰角 → 画布偏移（立体投影；在相机背后返回 null）。
+///
+/// 坐标系：东-北-天右手系。以 [centerAzDeg]/[centerAltDeg] 为视线中心，
+/// 角距 θ 的点落在距 [center] 为 radius * tan(θ/2) / tan(fov/4) 的位置。
+Offset? skyDomeProject({
+  required double azDeg,
+  required double altDeg,
+  required double centerAzDeg,
+  required double centerAltDeg,
+  required double fovDeg,
+  required Offset center,
+  required double radius,
+}) {
+  double rad(double d) => d * math.pi / 180.0;
+  final az = rad(azDeg);
+  final alt = rad(altDeg);
+  final vx = math.cos(alt) * math.sin(az);
+  final vy = math.cos(alt) * math.cos(az);
+  final vz = math.sin(alt);
+  final caz = rad(centerAzDeg);
+  final calt = rad(centerAltDeg);
+  final fx = math.cos(calt) * math.sin(caz);
+  final fy = math.cos(calt) * math.cos(caz);
+  final fz = math.sin(calt);
+  var rx = fy;
+  var ry = -fx;
+  var rz = 0.0;
+  final rl = math.sqrt(rx * rx + ry * ry);
+  if (rl < 1e-9) {
+    rx = 1.0;
+    ry = 0.0;
+  } else {
+    rx /= rl;
+    ry /= rl;
+  }
+  // up = r × f
+  final ux = ry * fz - rz * fy;
+  final uy = rz * fx - rx * fz;
+  final uz = rx * fy - ry * fx;
+  final x = vx * rx + vy * ry + vz * rz;
+  final y = vx * ux + vy * uy + vz * uz;
+  final z = vx * fx + vy * fy + vz * fz;
+  if (z <= -0.08) return null;
+  final fov = fovDeg.clamp(kSkyDomeFovMin, 160.0);
+  final halfFov = rad(fov / 2.0);
+  final k = radius / math.tan(halfFov / 2.0);
+  final d = 1.0 + z;
+  if (d.abs() < 1e-6) return null;
+  return center + Offset(k * x / d, -k * y / d);
+}
+
+/// 反投影：画布偏移 → 方位/仰角（用于将来点选恒星/DSO；本轮只用于调试/测试）。
+({double azDeg, double altDeg})? skyDomeUnproject({
+  required Offset pos,
+  required double centerAzDeg,
+  required double centerAltDeg,
+  required double fovDeg,
+  required Offset center,
+  required double radius,
+}) {
+  double rad(double d) => d * math.pi / 180.0;
+  final fov = fovDeg.clamp(kSkyDomeFovMin, 160.0);
+  final k = radius / math.tan(rad(fov / 2.0) / 2.0);
+  final px = (pos.dx - center.dx) / k;
+  final py = -(pos.dy - center.dy) / k;
+  // 立体投影逆变换：单位球面上的点 (2px, 2py, 1 - px² - py²)/(1 + px² + py²)
+  final r2 = px * px + py * py;
+  final nx = 2 * px / (1 + r2);
+  final ny = 2 * py / (1 + r2);
+  final nz = (1 - r2) / (1 + r2);
+  final caz = rad(centerAzDeg);
+  final calt = rad(centerAltDeg);
+  final fx = math.cos(calt) * math.sin(caz);
+  final fy = math.cos(calt) * math.cos(caz);
+  final fz = math.sin(calt);
+  var rx = fy;
+  var ry = -fx;
+  var rz = 0.0;
+  final rl = math.sqrt(rx * rx + ry * ry);
+  if (rl < 1e-9) {
+    rx = 1.0;
+    ry = 0.0;
+  } else {
+    rx /= rl;
+    ry /= rl;
+  }
+  final ux = ry * fz - rz * fy;
+  final uy = rz * fx - rx * fz;
+  final uz = rx * fy - ry * fx;
+  final vx = nx * rx + ny * ux + nz * fx;
+  final vy = nx * ry + ny * uy + nz * fy;
+  final vz = nx * rz + ny * uz + nz * fz;
+  final alt = math.asin(vz.clamp(-1.0, 1.0)) * 180.0 / math.pi;
+  var az = math.atan2(vx, vy) * 180.0 / math.pi;
+  az = az % 360.0;
+  if (az < 0) az += 360.0;
+  return (azDeg: az, altDeg: alt);
+}
+
+/// B−V 色指数 → 星色（近似黑体：蓝白 → 白 → 暖橙）。
+Color skyDomeStarColor(double bv) {
+  if (bv.isNaN) return const Color(0xFFF2F5FF);
+  final t = bv.clamp(-0.4, 2.0);
+  if (t < 0.0) {
+    return Color.lerp(
+      const Color(0xFF9BB8FF),
+      const Color(0xFFFFFFFF),
+      (t + 0.4) / 0.4,
+    )!;
+  }
+  if (t < 0.8) {
+    return Color.lerp(
+      const Color(0xFFFFFFFF),
+      const Color(0xFFFFF1D0),
+      t / 0.8,
+    )!;
+  }
+  return Color.lerp(
+    const Color(0xFFFFF1D0),
+    const Color(0xFFFFAE63),
+    ((t - 0.8) / 1.2).clamp(0.0, 1.0),
+  )!;
+}
+
+class _DomeStar {
+  const _DomeStar(this.az, this.alt, this.vmag, this.bv, this.seed);
+  final double az;
+  final double alt;
+  final double vmag;
+  final double bv;
+  final int seed;
+}
+
+class _DomePoint {
+  const _DomePoint(this.az, this.alt, this.intensity, this.size);
+  final double az;
+  final double alt;
+  final double intensity;
+  final double size;
+}
+
+class _DomeSegment {
+  const _DomeSegment(this.azA, this.altA, this.azB, this.altB);
+  final double azA;
+  final double altA;
+  final double azB;
+  final double altB;
+}
+
+/// Stellarium 风格全天星图组件。
+class SkyDome extends StatefulWidget {
+  const SkyDome({
+    super.key,
+    required this.visible,
+    required this.selectedName,
+    required this.onSelect,
+    this.station,
+    this.now,
+    this.navVisible = const <SatVisibility>[],
+    this.assets,
+  });
+
+  final List<SatVisibility> visible;
+  final List<SatVisibility> navVisible;
+  final String? selectedName;
+  final ValueChanged<String> onSelect;
+  final Station? station;
+  final DateTime? now;
+
+  /// 可注入星表（测试用）；null 时从打包资产加载（BundleSkyAssetSource）。
+  final SkyAssets? assets;
+
+  @override
+  State<SkyDome> createState() => _SkyDomeState();
+}
+
+class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
+  SkyAssets? _assets;
+  String _assetError = '';
+
+  // 视角：中心方位/仰角（度）与视场（度）。
+  double _centerAz = 180.0;
+  double _centerAlt = 28.0;
+  double _fov = kSkyDomeFovDefault;
+
+  // 手势起点快照。
+  double _gAz = 180.0, _gAlt = 28.0, _gFov = kSkyDomeFovDefault;
+  Offset _gFocal = Offset.zero;
+  Size _lastSize = Size.zero;
+
+  late final Ticker _twinkleTicker;
+  final ValueNotifier<double> _phase = ValueNotifier<double>(0.0);
+  late final AnimationController _flingCtl;
+  late final AnimationController _moveCtl;
+  double _fAz0 = 180, _fAlt0 = 28, _fFov0 = kSkyDomeFovDefault;
+  double _tAz = 180, _tAlt = 28, _tFov = kSkyDomeFovDefault;
+
+  // 天文缓存（每秒/站址/星表变化时重算；动画 tick 只重投影）。
+  List<_DomeStar> _stars = const <_DomeStar>[];
+  List<_DomeSegment> _segments = const <_DomeSegment>[];
+  List<_DomePoint> _mw = const <_DomePoint>[];
+  List<_DomePoint> _dsos = const <_DomePoint>[];
+  int _astroKeySiteLat = 1 << 30;
+  int _astroKeySiteLon = 1 << 30;
+  int _astroKeyMs = -1;
+  bool _astroDirty = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _twinkleTicker = createTicker((Duration elapsed) {
+      // 4s 周期内相位 0..2π。
+      _phase.value = (elapsed.inMilliseconds % 4000) / 4000.0;
+    })..start();
+    _flingCtl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    )..addListener(_onFlingTick);
+    _moveCtl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    )..addListener(_onMoveTick);
+    if (widget.assets != null) {
+      _assets = widget.assets;
+      _astroDirty = true;
+    } else {
+      _loadAssets();
+    }
+  }
+
+  Future<void> _loadAssets() async {
+    try {
+      final SkyAssets loaded = await const BundleSkyAssetSource().load();
+      if (!mounted) return;
+      setState(() {
+        _assets = loaded;
+        _astroDirty = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _assetError = '$e');
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SkyDome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.assets != null && !identical(widget.assets, _assets)) {
+      _assets = widget.assets;
+      _astroDirty = true;
+    }
+    final Station? st = widget.station;
+    final int ms = widget.now?.toUtc().millisecondsSinceEpoch ?? -1;
+    final int latKey = st == null ? (1 << 30) : (st.lat * 1e5).round();
+    final int lonKey = st == null ? (1 << 30) : (st.lon * 1e5).round();
+    if (latKey != _astroKeySiteLat ||
+        lonKey != _astroKeySiteLon ||
+        ms != _astroKeyMs) {
+      _astroDirty = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _twinkleTicker.dispose();
+    _phase.dispose();
+    _flingCtl.dispose();
+    _moveCtl.dispose();
+    super.dispose();
+  }
+
+  void _recomputeAstro() {
+    final SkyAssets? assets = _assets;
+    final Station? st = widget.station;
+    final DateTime? now = widget.now;
+    if (assets == null || st == null || now == null) {
+      _stars = const <_DomeStar>[];
+      _segments = const <_DomeSegment>[];
+      _mw = const <_DomePoint>[];
+      _dsos = const <_DomePoint>[];
+      return;
+    }
+    final double jd = Sgp4.julianDate(now.toUtc());
+    final Map<int, ({double az, double alt})> byHip =
+        <int, ({double az, double alt})>{};
+
+    ({double az, double alt}) altAz(double ra, double dec) {
+      final aa = altAzFromJ2000(
+        raDeg: ra,
+        decDeg: dec,
+        latDeg: st.lat,
+        lonDeg: st.lon,
+        jdUt1: jd,
+      );
+      return (az: aa.azDeg, alt: aa.altDeg);
+    }
+
+    // 1) 星表：只算肉眼极限内且有星官引用或亮于 6.5 等的星。
+    final List<_DomeStar> stars = <_DomeStar>[];
+    for (final SkyStar s in assets.stars) {
+      if (s.vmag > 6.6) continue;
+      final aa = altAz(s.raDeg, s.decDeg);
+      if (s.hip != 0) byHip[s.hip] = aa;
+      if (aa.alt > -2.0) {
+        stars.add(
+          _DomeStar(
+            aa.az,
+            aa.alt,
+            s.vmag,
+            s.bv,
+            (s.hip != 0 ? s.hip : s.raDeg.round() * 31 + s.decDeg.round()) &
+                0x7fffffff,
+          ),
+        );
+      }
+    }
+
+    // 2) 星官连线（端点星缺失或在地平下则跳过该段）。
+    final List<_DomeSegment> segs = <_DomeSegment>[];
+    for (final Asterism a in assets.catalog.asterisms) {
+      for (final List<int> poly in a.polylines) {
+        for (int i = 0; i + 1 < poly.length; i++) {
+          final p0 = byHip[poly[i]];
+          final p1 = byHip[poly[i + 1]];
+          if (p0 == null || p1 == null) continue;
+          if (p0.alt <= -1.0 || p1.alt <= -1.0) continue;
+          segs.add(_DomeSegment(p0.az, p0.alt, p1.az, p1.alt));
+        }
+      }
+    }
+
+    // 3) 银河点云。
+    final List<_DomePoint> mw = <_DomePoint>[];
+    for (final MilkyWayPoint p in assets.milkyway) {
+      final aa = altAz(p.raDeg, p.decDeg);
+      if (aa.alt > -2.0) {
+        mw.add(_DomePoint(aa.az, aa.alt, p.intensity, 1.0));
+      }
+    }
+
+    // 4) 亮深空天体（星等可用的 M/NGC 亮目标，画小环）。
+    final List<_DomePoint> dsos = <_DomePoint>[];
+    final DsoCatalog? dso = assets.dsoCatalog;
+    if (dso != null) {
+      for (final DsoObject o in dso.objects) {
+        final double? mag = o.magnitude;
+        if (mag == null || mag > 8.6) continue;
+        final aa = altAz(o.raDeg, o.decDeg);
+        if (aa.alt <= 0) continue;
+        dsos.add(_DomePoint(aa.az, aa.alt, mag, 1.0));
+      }
+    }
+
+    _stars = stars;
+    _segments = segs;
+    _mw = mw;
+    _dsos = dsos;
+  }
+
+  void _onFlingTick() {
+    final double t = Curves.decelerate.transform(_flingCtl.value);
+    setState(() {
+      _centerAz = _normAz(_fAz0 + (_tAz - _fAz0) * t);
+      _centerAlt = _fAlt0 + (_tAlt - _fAlt0) * t;
+      _fov = _fFov0 + (_tFov - _fFov0) * t;
+    });
+  }
+
+  void _onMoveTick() {
+    final double t = Curves.easeOutCubic.transform(_moveCtl.value);
+    setState(() {
+      _centerAz = _normAz(_fAz0 + (_tAz - _fAz0) * t);
+      _centerAlt = _fAlt0 + (_tAlt - _fAlt0) * t;
+      _fov = _fFov0 + (_tFov - _fFov0) * t;
+    });
+  }
+
+  static double _normAz(double a) {
+    var x = a % 360.0;
+    if (x < 0) x += 360.0;
+    return x;
+  }
+
+  void _animateViewTo(double az, double alt, double fov) {
+    _fAz0 = _centerAz;
+    _fAlt0 = _centerAlt;
+    _fFov0 = _fov;
+    // 走最短方位弧（避免从 350° 转到 10° 时绕大圈）。
+    double d = (az - _centerAz) % 360.0;
+    if (d > 180.0) d -= 360.0;
+    if (d < -180.0) d += 360.0;
+    _tAz = _centerAz + d;
+    _tAlt = alt.clamp(-12.0, 82.0);
+    _tFov = fov.clamp(kSkyDomeFovMin, kSkyDomeFovMax);
+    _flingCtl.stop();
+    _moveCtl.forward(from: 0);
+  }
+
+  void _onTapUp(TapUpDetails d) {
+    final Size size = _lastSize;
+    if (size.isEmpty) return;
+    final Offset center = Offset(size.width / 2, size.height / 2);
+    final double radius = math.min(size.width, size.height) * 0.5;
+    String? best;
+    double bestDist = 34.0;
+    for (final SatVisibility v in widget.visible) {
+      if (v.el <= 0) continue;
+      final Offset? p = skyDomeProject(
+        azDeg: v.az,
+        altDeg: v.el,
+        centerAzDeg: _centerAz,
+        centerAltDeg: _centerAlt,
+        fovDeg: _fov,
+        center: center,
+        radius: radius,
+      );
+      if (p == null) continue;
+      final double dist = (p - d.localPosition).distance;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = v.name;
+      }
+    }
+    if (best != null) widget.onSelect(best);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final bool ready = _assets != null && widget.station != null && widget.now != null;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final Size size = Size(constraints.maxWidth, constraints.maxHeight);
+        _lastSize = size;
+        if (ready && _astroDirty) {
+          _astroKeySiteLat = (widget.station!.lat * 1e5).round();
+          _astroKeySiteLon = (widget.station!.lon * 1e5).round();
+          _astroKeyMs = widget.now!.toUtc().millisecondsSinceEpoch;
+          _astroDirty = false;
+          _recomputeAstro();
+        }
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: _onTapUp,
+                onScaleStart: (ScaleStartDetails d) {
+                  _flingCtl.stop();
+                  _moveCtl.stop();
+                  _gAz = _centerAz;
+                  _gAlt = _centerAlt;
+                  _gFov = _fov;
+                  _gFocal = d.localFocalPoint;
+                },
+                onScaleUpdate: (ScaleUpdateDetails d) {
+                  if (size.isEmpty) return;
+                  final double degPerPx =
+                      _fov / math.max(80.0, math.min(size.width, size.height));
+                  final Offset df = d.localFocalPoint - _gFocal;
+                  setState(() {
+                    if (d.pointerCount >= 2 && d.scale > 0.01) {
+                      _fov = (_gFov / d.scale)
+                          .clamp(kSkyDomeFovMin, kSkyDomeFovMax);
+                    }
+                    _centerAz = _normAz(_gAz - df.dx * degPerPx);
+                    _centerAlt = (_gAlt + df.dy * degPerPx).clamp(-12.0, 82.0);
+                  });
+                },
+                onScaleEnd: (ScaleEndDetails d) {
+                  final Offset v = d.velocity.pixelsPerSecond;
+                  if (v.distance < 80.0 || size.isEmpty) return;
+                  final double degPerPx =
+                      _fov / math.max(80.0, math.min(size.width, size.height));
+                  _fAz0 = _centerAz;
+                  _fAlt0 = _centerAlt;
+                  _fFov0 = _fov;
+                  _tAz = _centerAz - v.dx * degPerPx * 0.22;
+                  _tAlt = (_centerAlt + v.dy * degPerPx * 0.22).clamp(-12.0, 82.0);
+                  _tFov = _fov;
+                  _flingCtl.forward(from: 0);
+                },
+                child: CustomPaint(
+                  painter: _SkyDomePainter(
+                    stars: _stars,
+                    segments: _segments,
+                    milkyway: _mw,
+                    dsos: _dsos,
+                    visible: widget.visible,
+                    navVisible: widget.navVisible,
+                    selectedName: widget.selectedName,
+                    station: widget.station,
+                    now: widget.now,
+                    centerAz: _centerAz,
+                    centerAlt: _centerAlt,
+                    fov: _fov,
+                    phase: _phase,
+                    repaint: _phase,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              // 顶部提示：模式 + 手势。
+              Positioned(
+                left: AppTokens.spacingM,
+                top: AppTokens.spacingM,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.spacingM,
+                    vertical: AppTokens.spacingS,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0x9908121F),
+                    borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+                    border: Border.all(color: const Color(0x337FB4E8)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Icon(
+                        Icons.auto_awesome,
+                        size: 12,
+                        color: Color(0xFFA6C8FF),
+                      ),
+                      const SizedBox(width: AppTokens.spacingS),
+                      Text(
+                        l10n?.skyDomeHint ?? '拖动环视 · 双指缩放 · 点选卫星',
+                        style: AppTokens.auxiliary.copyWith(
+                          fontSize: AppTokens.annotationFontSize,
+                          color: const Color(0xFFCFE0FA),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_assetError.isNotEmpty)
+                Center(
+                  child: Text(
+                    l10n?.skyDomeAssetUnavailable(_assetError) ??
+                        '星表不可用：$_assetError',
+                    style: AppTokens.auxiliary.copyWith(
+                      color: AppTokens.warning,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              Positioned(
+                right: AppTokens.spacingM,
+                bottom: AppTokens.spacingM,
+                child: Material(
+                  color: const Color(0x9908121F),
+                  shape: const CircleBorder(
+                    side: BorderSide(color: Color(0x337FB4E8)),
+                  ),
+                  child: IconButton(
+                    key: const Key('sky-dome-reset'),
+                    tooltip: l10n?.skyDomeReset ?? '回中',
+                    icon: const Icon(
+                      Icons.my_location,
+                      size: AppTokens.iconSizeInlineLg,
+                      color: Color(0xFFA6C8FF),
+                    ),
+                    onPressed: () => _animateViewTo(
+                      180.0,
+                      28.0,
+                      kSkyDomeFovDefault,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: AppTokens.spacingM,
+                bottom: AppTokens.spacingM,
+                child: Row(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.explore_outlined,
+                      size: 12,
+                      color: Color(0xFF8FA9CA),
+                    ),
+                    const SizedBox(width: AppTokens.spacingS),
+                    Text(
+                      'AZ ${_centerAz.toStringAsFixed(0)}° · ALT ${_centerAlt.toStringAsFixed(0)}° · FOV ${_fov.toStringAsFixed(0)}°',
+                      style: AppTokens.auxiliary.copyWith(
+                        fontSize: AppTokens.annotationFontSize,
+                        color: const Color(0xFF8FA9CA),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+
+({Rect rect, Offset anchor})? _placeLabelAvoiding({
+  required Offset point,
+  required double labelWidth,
+  required double labelHeight,
+  required Size canvasSize,
+  required List<Rect> occupied,
+  double pad = 2,
+  double anchorRadius = 8,
+}) {
+  final List<Offset> anchors = <Offset>[
+    Offset(point.dx - labelWidth / 2, point.dy - anchorRadius - pad - labelHeight),
+    Offset(point.dx + anchorRadius, point.dy - labelHeight - pad),
+    Offset(point.dx + anchorRadius + pad, point.dy - labelHeight / 2),
+    Offset(point.dx + anchorRadius, point.dy + pad),
+    Offset(point.dx - labelWidth / 2, point.dy + anchorRadius + pad),
+    Offset(point.dx - anchorRadius - labelWidth, point.dy + pad),
+    Offset(point.dx - anchorRadius - pad - labelWidth, point.dy - labelHeight / 2),
+    Offset(point.dx - anchorRadius - labelWidth, point.dy - labelHeight - pad),
+  ];
+  for (final Offset a in anchors) {
+    final Rect r = Rect.fromLTWH(a.dx, a.dy, labelWidth, labelHeight);
+    if (r.left < 2 ||
+        r.top < 2 ||
+        r.right > canvasSize.width - 2 ||
+        r.bottom > canvasSize.height - 2) {
+      continue;
+    }
+    if (occupied.any((Rect o) => o.overlaps(r.inflate(1)))) continue;
+    return (rect: r, anchor: a);
+  }
+  return null;
+}
+
+class _SkyDomePainter extends CustomPainter {
+  _SkyDomePainter({
+    required this.stars,
+    required this.segments,
+    required this.milkyway,
+    required this.dsos,
+    required this.visible,
+    required this.navVisible,
+    required this.selectedName,
+    required this.station,
+    required this.now,
+    required this.centerAz,
+    required this.centerAlt,
+    required this.fov,
+    required this.phase,
+    super.repaint,
+  });
+
+  final List<_DomeStar> stars;
+  final List<_DomeSegment> segments;
+  final List<_DomePoint> milkyway;
+  final List<_DomePoint> dsos;
+  final List<SatVisibility> visible;
+  final List<SatVisibility> navVisible;
+  final String? selectedName;
+  final Station? station;
+  final DateTime? now;
+  final double centerAz;
+  final double centerAlt;
+  final double fov;
+  final ValueNotifier<double> phase;
+
+  // 轨迹采样与 SkyRadar 同口径：±10 分钟、30 s 步长，只留真实传播的仰角>0 点。
+  static const int _kTrajHalfMin = 10;
+  static const int _kTrajStepS = 30;
+
+  List<({double az, double el})> _sampleSelectedTrajectory(
+    Tle tle,
+    DateTime nowUtc,
+  ) {
+    final Station? st = station;
+    if (st == null) return const <({double az, double el})>[];
+    final List<({double az, double el})> out = <({double az, double el})>[];
+    try {
+      final Sgp4 sat = Sgp4(tle);
+      final DateTime start =
+          nowUtc.subtract(const Duration(minutes: _kTrajHalfMin));
+      final DateTime end = nowUtc.add(const Duration(minutes: _kTrajHalfMin));
+      DateTime t = start;
+      while (!t.isAfter(end)) {
+        final AzEl a = azElAt(sat, t, st);
+        if (a.el > 0) out.add((az: a.az, el: a.el));
+        t = t.add(const Duration(seconds: _kTrajStepS));
+      }
+    } on Sgp4Exception {
+      return const <({double az, double el})>[];
+    }
+    return out;
+  }
+
+  List<({double az, double el})> _sampleArc(Tle tle, DateTime nowUtc) {
+    final Station? st = station;
+    if (st == null) return const <({double az, double el})>[];
+    final List<({double az, double el})> out = <({double az, double el})>[];
+    try {
+      final Sgp4 sat = Sgp4(tle);
+      DateTime t = nowUtc;
+      final DateTime end = t.add(const Duration(minutes: 20));
+      while (t.isBefore(end)) {
+        t = t.add(const Duration(seconds: 30));
+        final AzEl a = azElAt(sat, t, st);
+        out.add((az: a.az, el: a.el));
+        if (a.el <= 0.0) break;
+      }
+    } on Sgp4Exception {
+      return const <({double az, double el})>[];
+    }
+    return out;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = Offset(size.width / 2, size.height / 2);
+    final double radius = math.min(size.width, size.height) * 0.5;
+    final double ph = phase.value;
+
+    Offset? proj(double az, double alt) => skyDomeProject(
+      azDeg: az,
+      altDeg: alt,
+      centerAzDeg: centerAz,
+      centerAltDeg: centerAlt,
+      fovDeg: fov,
+      center: center,
+      radius: radius,
+    );
+
+    // 1) 夜空大气渐层：天顶深蓝黑 → 低空偏亮蓝 → 地平暖灰蓝。
+    final Rect all = Offset.zero & size;
+    canvas.drawRect(
+      all,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color(0xFF03070F),
+            Color(0xFF071226),
+            Color(0xFF0C1E3A),
+            Color(0xFF142B4A),
+          ],
+          stops: <double>[0.0, 0.42, 0.78, 1.0],
+        ).createShader(all),
+    );
+
+    // 2) 银河：按强度分桶的加法混合点云（柔和不抢星点）。
+    if (milkyway.isNotEmpty) {
+      final List<List<Offset>> buckets = List<List<Offset>>.generate(
+        6,
+        (_) => <Offset>[],
+      );
+      for (final _DomePoint p in milkyway) {
+        final Offset? o = proj(p.az, p.alt);
+        if (o == null) continue;
+        if (o.dx < -40 ||
+            o.dx > size.width + 40 ||
+            o.dy < -40 ||
+            o.dy > size.height + 40) {
+          continue;
+        }
+        final int b = ((p.intensity.clamp(0.0, 1.0)) * 5).round();
+        buckets[b].add(o);
+      }
+      for (int b = 0; b < buckets.length; b++) {
+        if (buckets[b].isEmpty) continue;
+        final double a = (0.035 + 0.055 * b / 5.0) * (0.85 + 0.15 * _wave(ph, b));
+        canvas.drawPoints(
+          PointMode.points,
+          buckets[b],
+          Paint()
+            ..color = const Color(0xFFBFD4FF).withValues(alpha: a)
+            ..strokeWidth = 2.4 + b * 0.35
+            ..strokeCap = StrokeCap.round
+            ..blendMode = BlendMode.plus,
+        );
+      }
+    }
+
+    // 3) 星官连线（青白细线，低透明度）。
+    if (segments.isNotEmpty) {
+      final Paint linePaint = Paint()
+        ..color = const Color(0xFFA6FFFF).withValues(alpha: 0.30)
+        ..strokeWidth = 0.85
+        ..style = PaintingStyle.stroke;
+      for (final _DomeSegment s in segments) {
+        final Offset? a = proj(s.azA, s.altA);
+        final Offset? b = proj(s.azB, s.altB);
+        if (a == null || b == null) continue;
+        if ((a.dx - b.dx).abs() > size.width * 1.6 ||
+            (a.dy - b.dy).abs() > size.height * 1.6) {
+          continue;
+        }
+        canvas.drawLine(a, b, linePaint);
+      }
+    }
+
+    // 4) 地平线 / 地面 / 四正方位。
+    _paintHorizon(canvas, size, proj);
+
+    // 5) 亮深空天体：小虚线环。
+    for (final _DomePoint d in dsos) {
+      final Offset? o = proj(d.az, d.alt);
+      if (o == null) continue;
+      if (o.dx < -10 ||
+          o.dx > size.width + 10 ||
+          o.dy < -10 ||
+          o.dy > size.height + 10) {
+        continue;
+      }
+      final double r = (3.2 - (d.intensity - 5.0) * 0.35).clamp(1.4, 3.4);
+      canvas.drawCircle(
+        o,
+        r,
+        Paint()
+          ..color = const Color(0xFF67D6C6).withValues(alpha: 0.55)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9,
+      );
+    }
+
+    // 6) 星点：视星等 → 半径/亮度；B−V → 颜色；60fps 闪烁；亮星带加法光晕。
+    for (final _DomeStar s in stars) {
+      final Offset? o = proj(s.az, s.alt);
+      if (o == null) continue;
+      if (o.dx < -6 ||
+          o.dx > size.width + 6 ||
+          o.dy < -6 ||
+          o.dy > size.height + 6) {
+        continue;
+      }
+      final double tw = 1.0 -
+          0.26 * _twinkle(s.seed, ph);
+      final double r = (0.55 + (6.6 - s.vmag) * 0.42).clamp(0.55, 4.6);
+      final Color base = skyDomeStarColor(s.bv);
+      final double alpha =
+          ((0.98 - s.vmag * 0.085).clamp(0.32, 0.98)) * tw;
+      if (r > 1.25) {
+        canvas.drawCircle(
+          o,
+          r * 2.6,
+          Paint()
+            ..color = base.withValues(alpha: 0.10 * tw)
+            ..blendMode = BlendMode.plus,
+        );
+      }
+      canvas.drawCircle(
+        o,
+        r,
+        Paint()..color = base.withValues(alpha: alpha.clamp(0.0, 1.0)),
+      );
+    }
+
+    // 7) 导航卫星（预测）：暗空心圈，不抢真实轨道目标。
+    final Paint navPaint = Paint()
+      ..color = AppTokens.warning.withValues(alpha: 0.42)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    for (final SatVisibility v in navVisible) {
+      if (v.el <= 0) continue;
+      final Offset? o = proj(v.az, v.el);
+      if (o == null) continue;
+      if (o.dx < -4 ||
+          o.dx > size.width + 4 ||
+          o.dy < -4 ||
+          o.dy > size.height + 4) {
+        continue;
+      }
+      canvas.drawCircle(o, 2.4, navPaint);
+    }
+
+    // 8) 过境轨迹（真实传播采样）：未来弧淡琥珀；选中轨迹绿高亮。
+    final DateTime? nowUtc = now?.toUtc();
+    if (nowUtc != null) {
+      for (final SatVisibility v in visible) {
+        if (v.el <= 0) continue;
+        final bool sel = v.name == selectedName;
+        if (!sel) continue;
+        final List<({double az, double el})> traj =
+            _sampleSelectedTrajectory(v.tle, nowUtc);
+        _paintTrack(
+          canvas,
+          size,
+          proj,
+          traj,
+          const Color(0xFF7DCC7D),
+          0.85,
+          1.8,
+        );
+      }
+      for (final SatVisibility v in visible) {
+        if (v.el <= 0 || v.name == selectedName) continue;
+        final List<({double az, double el})> arc = _sampleArc(v.tle, nowUtc);
+        if (arc.length < 2) continue;
+        _paintTrack(
+          canvas,
+          size,
+          proj,
+          arc,
+          const Color(0xFFFFD166),
+          0.22,
+          1.1,
+        );
+      }
+    }
+
+    // 9) 卫星点 + 标签（选中优先；用避让器防重叠）。
+    final List<Rect> occupied = <Rect>[];
+    final List<SatVisibility> ordered = <SatVisibility>[
+      ...visible.where((SatVisibility v) => v.name == selectedName),
+      ...visible.where((SatVisibility v) => v.name != selectedName),
+    ];
+    int labelled = 0;
+    for (final SatVisibility v in ordered) {
+      if (v.el <= 0) continue;
+      final Offset? o = proj(v.az, v.el);
+      if (o == null) continue;
+      if (o.dx < -6 ||
+          o.dx > size.width + 6 ||
+          o.dy < -6 ||
+          o.dy > size.height + 6) {
+        continue;
+      }
+      final bool sel = v.name == selectedName;
+      if (sel) {
+        final double pulse = 8.0 + 5.0 * _wave(ph, 2);
+        canvas.drawCircle(
+          o,
+          pulse,
+          Paint()
+            ..color = const Color(0xFF7DCC7D).withValues(alpha: 0.45)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6,
+        );
+        canvas.drawCircle(
+          o,
+          4.4,
+          Paint()..color = const Color(0xFF9EF0A0),
+        );
+      } else {
+        canvas.drawCircle(
+          o,
+          3.4,
+          Paint()..color = const Color(0xFFF5F8FF),
+        );
+        canvas.drawCircle(
+          o,
+          6.2,
+          Paint()
+            ..color = const Color(0xFFF5F8FF).withValues(alpha: 0.18)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0,
+        );
+      }
+      if (sel || labelled < 5) {
+        final TextPainter tp = TextPainter(
+          text: TextSpan(
+            text: v.name,
+            style: TextStyle(
+              color: sel
+                  ? const Color(0xFFB6F5B8)
+                  : const Color(0xFFDCE7F8),
+              fontSize: 10.5,
+              fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: 120);
+        final double lw = tp.width + 8;
+        final double lh = tp.height + 4;
+        final ({Rect rect, Offset anchor})? placed =
+            _placeLabelAvoiding(
+              point: o,
+              labelWidth: lw,
+              labelHeight: lh,
+              canvasSize: size,
+              occupied: occupied,
+              pad: 2,
+              anchorRadius: 8,
+            );
+        if (placed != null) {
+          occupied.add(placed.rect);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              placed.rect,
+              const Radius.circular(4),
+            ),
+            Paint()..color = const Color(0x9908121F),
+          );
+          tp.paint(
+            canvas,
+            Offset(placed.rect.left + 4, placed.rect.top + 2),
+          );
+          if (!sel) labelled++;
+        }
+      }
+    }
+  }
+
+  void _paintTrack(
+    Canvas canvas,
+    Size size,
+    Offset? Function(double az, double alt) proj,
+    List<({double az, double el})> pts,
+    Color color,
+    double alpha,
+    double width,
+  ) {
+    if (pts.length < 2) return;
+    final Paint paint = Paint()
+      ..color = color.withValues(alpha: alpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    final Path path = Path();
+    Offset? prev;
+    for (final ({double az, double el}) p in pts) {
+      final Offset? o = proj(p.az, p.el);
+      if (o == null) {
+        prev = null;
+        continue;
+      }
+      if (o.dx < -size.width ||
+          o.dx > size.width * 2 ||
+          o.dy < -size.height ||
+          o.dy > size.height * 2) {
+        prev = null;
+        continue;
+      }
+      if (prev != null && (o - prev).distance < size.width * 0.8) {
+        path.moveTo(prev.dx, prev.dy);
+        path.lineTo(o.dx, o.dy);
+      }
+      prev = o;
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  void _paintHorizon(
+    Canvas canvas,
+    Size size,
+    Offset? Function(double az, double alt) proj,
+  ) {
+    // 采样方位 0..360（含 360 以便收口），把地平线可见部分连成折线。
+    final List<Offset?> samples = <Offset?>[];
+    for (int a = 0; a <= 360; a += 2) {
+      samples.add(proj(a.toDouble(), 0.0));
+    }
+    // 逐个连续段填地面（地平面以下）并画地平线亮边。
+    int i = 0;
+    while (i < samples.length) {
+      if (samples[i] == null) {
+        i++;
+        continue;
+      }
+      final List<Offset> run = <Offset>[samples[i]!];
+      int j = i + 1;
+      while (j < samples.length && samples[j] != null) {
+        final Offset p = samples[j]!;
+        if ((p - run.last).distance > size.longestSide * 1.2) break;
+        run.add(p);
+        j++;
+      }
+      if (run.length >= 2 && run.first.dx <= size.width + 40) {
+        final Path ground = Path()..moveTo(run.first.dx, run.first.dy);
+        for (int k = 1; k < run.length; k++) {
+          ground.lineTo(run[k].dx, run[k].dy);
+        }
+        ground
+          ..lineTo(run.last.dx, size.height + 2)
+          ..lineTo(run.first.dx, size.height + 2)
+          ..close();
+        final Rect bounds = ground.getBounds();
+        canvas.drawPath(
+          ground,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[Color(0xFF0A1220), Color(0xFF05080F)],
+            ).createShader(bounds),
+        );
+        // 地平线辉光 + 亮边。
+        final Path line = Path()..moveTo(run.first.dx, run.first.dy);
+        for (int k = 1; k < run.length; k++) {
+          line.lineTo(run[k].dx, run[k].dy);
+        }
+        canvas.drawPath(
+          line,
+          Paint()
+            ..color = const Color(0xFF7FB4E8).withValues(alpha: 0.16)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 7
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+        );
+        canvas.drawPath(
+          line,
+          Paint()
+            ..color = const Color(0xFF9CC4F2).withValues(alpha: 0.75)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6,
+        );
+      }
+      i = j;
+    }
+    // 四正方位。
+    const List<(double, String, bool)> cardinals = <(double, String, bool)>[
+      (0.0, 'N', true),
+      (90.0, 'E', false),
+      (180.0, 'S', false),
+      (270.0, 'W', false),
+    ];
+    for (final (double az, String label, bool north) in cardinals) {
+      final Offset? o = proj(az, 0.0);
+      if (o == null) continue;
+      if (o.dx < 8 ||
+          o.dx > size.width - 8 ||
+          o.dy < 8 ||
+          o.dy > size.height - 8) {
+        continue;
+      }
+      final TextPainter tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            color: north
+                ? const Color(0xFFFFD166)
+                : const Color(0xFFB8D2F2),
+            fontSize: north ? 15 : 13,
+            fontWeight: north ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(
+        canvas,
+        Offset(o.dx - tp.width / 2, o.dy - tp.height - 6),
+      );
+    }
+  }
+
+  static double _wave(double phase01, int seed) {
+    return 0.5 + 0.5 * math.sin(phase01 * 2 * math.pi + seed * 1.7);
+  }
+
+  static double _twinkle(int seed, double phase01) {
+    // 每颗星用自身种子取不同相位/频率，避免整屏同频呼吸。
+    final double f1 = 1 + (seed % 3);
+    final double p = phase01 * 2 * math.pi;
+    return 0.5 +
+        0.35 * math.sin(p * f1 + seed * 0.61) +
+        0.15 * math.sin(p * (f1 + 1) + seed * 0.27);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SkyDomePainter old) {
+    return old.stars != stars ||
+        old.segments != segments ||
+        old.milkyway != milkyway ||
+        old.dsos != dsos ||
+        old.visible != visible ||
+        old.navVisible != navVisible ||
+        old.selectedName != selectedName ||
+        old.station != station ||
+        old.now != now ||
+        old.centerAz != centerAz ||
+        old.centerAlt != centerAlt ||
+        old.fov != fov;
+  }
+}

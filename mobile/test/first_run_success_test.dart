@@ -28,6 +28,7 @@ import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/services/tle_client.dart';
 import 'package:mbdsdr_mobile/widgets/compass_dial.dart';
+import 'package:mbdsdr_mobile/widgets/sky_dome.dart';
 import 'package:provider/provider.dart';
 
 class _MemKv implements KvStore {
@@ -242,14 +243,29 @@ void main() {
     expect(find.text('接收状态'), findsOneWidget);
     expect(find.text('时间源'), findsNothing);
     expect(find.text('GNSS 定位'), findsNothing);
-    // 真星空判据：极坐标图里的可见卫星来自真实 TLE + SGP4（不是标题/占位）。
+    // 真星空判据（默认主视图 = Stellarium 风格星图 SkyDome）：可见卫星来自
+    // 真实 TLE + SGP4（不是标题/占位），且画布确实在页面上。
+    final Finder domeFinder = find.byKey(const ValueKey<String>('sky-dome'));
+    final SkyDome dome = tester.widget<SkyDome>(domeFinder);
+    expect(
+      dome.visible.where((SatVisibility v) => v.el > 0).isNotEmpty,
+      isTrue,
+      reason: '真实 TLE+SGP4 应算出在视卫星；空列表说明没画真星空',
+    );
+    expect(
+      find.descendant(of: domeFinder, matching: find.byType(CustomPaint)),
+      findsWidgets,
+    );
+    // 切到「雷达」仍可看极坐标视图（同一份真实数据）。
+    await tester.tap(find.byKey(const Key('sky-mode-radar')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
     final SkyRadar radar = tester.widget<SkyRadar>(find.byType(SkyRadar));
     expect(
       radar.visible.where((SatVisibility v) => v.el > 0).isNotEmpty,
       isTrue,
       reason: '真实 TLE+SGP4 应算出在视卫星；空列表说明没画真星空',
     );
-    // 极坐标画布确实在页面上（不是只有数据对象）。
     expect(
       find.descendant(
         of: find.byType(SkyRadar),
@@ -337,9 +353,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('天空过境'), findsOneWidget);
-    // 步数内确实看到了真实在视卫星，而不只是切到了标题。
-    final SkyRadar radar = tester.widget<SkyRadar>(find.byType(SkyRadar));
-    expect(radar.visible.where((SatVisibility v) => v.el > 0), isNotEmpty);
+    // 步数内确实看到了真实在视卫星，而不只是切到了标题（默认星图视图）。
+    final SkyDome dome = tester.widget<SkyDome>(
+      find.byKey(const ValueKey<String>('sky-dome')),
+    );
+    expect(dome.visible.where((SatVisibility v) => v.el > 0), isNotEmpty);
     expect(
       userSteps.length,
       lessThanOrEqualTo(3),

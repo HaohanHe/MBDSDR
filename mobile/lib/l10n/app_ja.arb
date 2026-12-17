@@ -1149,5 +1149,10 @@
   "recordingsDisconnectedHint": "受信機が未接続です：録音の前に接続してください",
   "recordingsGoConnect": "接続へ",
   "settingsAgentNotifications": "システム通知",
-  "settingsAgentNotificationsHelp": "新しい提案が出たとき（アプリ起動中）にシステム通知を出します。オフの場合はアプリ内の表示と上部のベルだけになります。"
+  "settingsAgentNotificationsHelp": "新しい提案が出たとき（アプリ起動中）にシステム通知を出します。オフの場合はアプリ内の表示と上部のベルだけになります。",
+  "skyDomeHint": "ドラッグで見回す・ピンチでズーム・衛星をタップ",
+  "skyDomeReset": "視野を戻す",
+  "skyViewChart": "星図",
+  "skyViewRadar": "レーダー",
+  "skyDomeAssetUnavailable": "星表を利用できません：{error}"
 }

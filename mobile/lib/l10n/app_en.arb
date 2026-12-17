@@ -1149,5 +1149,10 @@
   "recordingsDisconnectedHint": "Receiver not connected: connect before recording",
   "recordingsGoConnect": "Connect",
   "settingsAgentNotifications": "Notification alerts",
-  "settingsAgentNotificationsHelp": "Post a system notification when a new suggestion appears (while the app is running); when off, only the in-app panel and top-bar bell remain."
+  "settingsAgentNotificationsHelp": "Post a system notification when a new suggestion appears (while the app is running); when off, only the in-app panel and top-bar bell remain.",
+  "skyDomeHint": "Drag to look around · Pinch to zoom · Tap a satellite",
+  "skyDomeReset": "Reset view",
+  "skyViewChart": "Sky",
+  "skyViewRadar": "Radar",
+  "skyDomeAssetUnavailable": "Star catalog unavailable: {error}"
 }
