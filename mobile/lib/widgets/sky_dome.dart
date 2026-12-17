@@ -28,6 +28,7 @@ import '../astro/coordinates.dart';
 import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
 import '../astro/sky_transform.dart';
+import '../astro/star_names.dart';
 import '../astro/sun_moon.dart';
 import '../astro/tle.dart';
 import '../l10n/gen/app_localizations.dart';
@@ -251,6 +252,9 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   List<_DomeSegment> _segments = const <_DomeSegment>[];
   List<_DomePoint> _mw = const <_DomePoint>[];
   List<_DomePoint> _dsos = const <_DomePoint>[];
+  List<({double az, double alt, double vmag, String zh, String en})>
+  _starLabels =
+      const <({double az, double alt, double vmag, String zh, String en})>[];
   ({double az, double alt})? _sunPos;
   ({double az, double alt})? _moonPos;
   double _moonIllum = 0;
@@ -441,6 +445,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       _segments = const <_DomeSegment>[];
       _mw = const <_DomePoint>[];
       _dsos = const <_DomePoint>[];
+      _starLabels =
+          const <({double az, double alt, double vmag, String zh, String en})>[];
       _sunPos = null;
       _moonPos = null;
       return;
@@ -494,6 +500,31 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       }
     }
 
+    // 2.5) 亮星名（星名层）：只取亮于 1.8 等且有名字的星，最多 16 颗，按亮度排序。
+    final List<({double az, double alt, double vmag, String zh, String en})>
+    starLabels =
+        <({double az, double alt, double vmag, String zh, String en})>[];
+    if (assets.names.isNotEmpty) {
+      for (final SkyStar s in assets.stars) {
+        if (s.vmag > 1.8 || s.hip == 0) continue;
+        final StarNameEntry? ne = assets.names[s.hip];
+        if (ne == null || !ne.hasName) continue;
+        final aa = altAz(s.raDeg, s.decDeg);
+        if (aa.alt <= 0) continue;
+        starLabels.add((
+          az: aa.az,
+          alt: aa.alt,
+          vmag: s.vmag,
+          zh: ne.zh,
+          en: ne.en,
+        ));
+      }
+      starLabels.sort((a, b) => a.vmag.compareTo(b.vmag));
+      if (starLabels.length > 16) {
+        starLabels.removeRange(16, starLabels.length);
+      }
+    }
+
     // 3) 银河点云。
     final List<_DomePoint> mw = <_DomePoint>[];
     for (final MilkyWayPoint p in assets.milkyway) {
@@ -529,6 +560,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     _segments = segs;
     _mw = mw;
     _dsos = dsos;
+    _starLabels = starLabels;
   }
 
   void _onFlingTick() {
@@ -613,6 +645,21 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           _astroDirty = false;
           _recomputeAstro();
         }
+        final String lang = Localizations.localeOf(context).languageCode;
+        final bool preferEn = lang != 'zh' && lang != 'ja';
+        final List<({double az, double alt, String text})> starLabelTexts =
+            _starLabels
+                .map(
+                  (l) => (
+                    az: l.az,
+                    alt: l.alt,
+                    text: preferEn && l.en.isNotEmpty
+                        ? l.en
+                        : (l.zh.isNotEmpty ? l.zh : l.en),
+                  ),
+                )
+                .where((l) => l.text.isNotEmpty)
+                .toList(growable: false);
         return ClipRRect(
           borderRadius: BorderRadius.circular(AppTokens.radiusCard),
           child: Stack(
@@ -669,6 +716,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     moonWaxing: _moonWaxing,
                     sunLabel: l10n?.skyDomeSun ?? '太阳',
                     moonLabel: l10n?.skyDomeMoon ?? '月亮',
+                    starLabels: starLabelTexts,
                     visible: widget.visible,
                     navVisible: widget.navVisible,
                     selectedName: widget.selectedName,
@@ -878,6 +926,7 @@ class _SkyDomePainter extends CustomPainter {
     this.moonWaxing = true,
     this.sunLabel = '太阳',
     this.moonLabel = '月亮',
+    this.starLabels = const <({double az, double alt, String text})>[],
     required this.visible,
     required this.navVisible,
     required this.selectedName,
@@ -900,6 +949,7 @@ class _SkyDomePainter extends CustomPainter {
   final bool moonWaxing;
   final String sunLabel;
   final String moonLabel;
+  final List<({double az, double alt, String text})> starLabels;
   final List<SatVisibility> visible;
   final List<SatVisibility> navVisible;
   final String? selectedName;
@@ -1055,6 +1105,48 @@ class _SkyDomePainter extends CustomPainter {
           const Color(0xFFD9E6FF),
         );
       }
+    }
+  }
+
+  void _paintStarLabels(
+    Canvas canvas,
+    Size size,
+    Offset? Function(double az, double alt) proj,
+  ) {
+    if (starLabels.isEmpty) return;
+    final List<Rect> occupied = <Rect>[];
+    for (final ({double az, double alt, String text}) l in starLabels) {
+      final Offset? o = proj(l.az, l.alt);
+      if (o == null) continue;
+      if (o.dx < 8 ||
+          o.dx > size.width - 8 ||
+          o.dy < 8 ||
+          o.dy > size.height - 8) {
+        continue;
+      }
+      final TextPainter tp = TextPainter(
+        text: TextSpan(
+          text: l.text,
+          style: const TextStyle(
+            color: Color(0xB8CFE0FA),
+            fontSize: 9.5,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final ({Rect rect, Offset anchor})? placed = _placeLabelAvoiding(
+        point: o,
+        labelWidth: tp.width,
+        labelHeight: tp.height,
+        canvasSize: size,
+        occupied: occupied,
+        pad: 2,
+        anchorRadius: 6,
+      );
+      if (placed == null) continue;
+      tp.paint(canvas, placed.rect.topLeft);
+      occupied.add(placed.rect);
     }
   }
 
@@ -1227,6 +1319,9 @@ class _SkyDomePainter extends CustomPainter {
 
     // 6.5) 太阳 / 月亮（低精度历表；地平以下不画）。
     _paintSunMoon(canvas, size, proj);
+
+    // 6.6) 亮星名：避让已占用标签，放不下就跳过。
+    _paintStarLabels(canvas, size, proj);
 
     // 7) 导航卫星（预测）：暗空心圈，不抢真实轨道目标。
     final Paint navPaint = Paint()

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
 import 'package:mbdsdr_mobile/astro/sky_assets.dart';
+import 'package:mbdsdr_mobile/astro/star_names.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart' show SkySite;
 import 'package:mbdsdr_mobile/astro/tle.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
@@ -217,6 +218,7 @@ void main() {
   _registerSensorFollowTest();
   _registerAmbientLightTest();
   _registerSunMoonTest();
+  _registerStarLabelTest();
 }
 
 
@@ -418,3 +420,73 @@ void _registerSunMoonTest() {
     await tester.pump(const Duration(milliseconds: 600));
   });
 }
+
+
+void _registerStarLabelTest() {
+  testWidgets('亮星名标签：有星名层时传给画笔并按语言取中文/西名', (tester) async {
+    final SkyAssets assets = SkyAssets(
+      stars: <SkyStar>[
+        // 春分正午 UTC、赤道测站：RA 0h Dec +28° 位于正南仰角 ~62°，在默认视场（AZ180/ALT28/FOV96）内。
+        SkyStar(raDeg: 0, decDeg: 28, vmag: 0.1, bv: 0.0, hip: 100),
+        SkyStar(raDeg: 0, decDeg: 28.5, vmag: 2.5, bv: 0.0, hip: 101),
+      ],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+      names: const <int, StarNameEntry>{
+        100: StarNameEntry(zh: '测试亮星', en: 'TestStar'),
+        101: StarNameEntry(zh: '暗星不该显示', en: 'Faint'),
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2024, 3, 20, 12),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    List<({double az, double alt, String text})>? found;
+    for (final CustomPaint cp in tester.widgetList<CustomPaint>(
+      find.byType(CustomPaint),
+    )) {
+      final dynamic p = cp.painter;
+      if (p is _SkyDomePainterProbe) {
+        continue;
+      }
+      try {
+        final dynamic labels = p.starLabels;
+        if (labels is List &&
+            labels.isNotEmpty &&
+            labels.first.toString().contains('TestStar')) {
+          found = labels.cast<({double az, double alt, String text})>();
+          break;
+        }
+      } catch (_) {}
+    }
+    expect(found, isNotNull, reason: '亮星名应传给画笔（默认 en 环境取西名）');
+    expect(found!.length, 1, reason: '2.5 等暗星不显示星名');
+    expect(found!.first.text, 'TestStar');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+}
+
+// 占位类型，仅用于 dynamic 分支不误命中（永不实例化）。
+class _SkyDomePainterProbe {}
