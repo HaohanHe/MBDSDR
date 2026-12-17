@@ -5,10 +5,17 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 const String kLightChannelName = 'mbdsdr/light';
+
+/// 自动化测试环境（flutter test）不自动订阅真实平台通道，避免无插件宿主
+/// 在 EventChannel.onListen 抛出 MissingPluginException；测试须注入假服务。
+final bool kLightSensorAutoStart =
+    kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST');
 
 class LightSensorService {
   const LightSensorService({

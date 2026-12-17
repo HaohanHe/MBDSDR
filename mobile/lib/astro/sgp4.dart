@@ -486,28 +486,14 @@ class Sgp4 {
   // ------------------------------------------------------------------
 
   /// UTC DateTime -> 儒略日（UT1 近似，忽略 UT1-UTC）。
+  ///
+  /// 修正记录（2026-12-17）：旧实现把 `(153*mmm+2)/5` 写成浮点除（应整除）
+  /// 且漏了儒略日正午边界的 −0.5，结果比真实 JD 大 1.3 天，导致 GMST 偏转
+  /// 约 100°（星图/过境方位与时间整体错位）。现改用 Unix 纪元偏移，与
+  /// `sky_transform.julianDateFromUtc` 同式，避免逐月累加与整除陷阱。
   static double julianDate(DateTime utc) {
-    final y = utc.year;
-    final m = utc.month;
-    final dayFloat = utc.day +
-        (utc.hour +
-                (utc.minute +
-                        (utc.second +
-                            utc.millisecond / 1000.0 +
-                                utc.microsecond / 1000000.0) /
-                            60.0) /
-                    60.0) /
-            24.0;
-    final a = (14 - m) ~/ 12;
-    final yyy = y + 4800 - a;
-    final mmm = m + 12 * a - 3;
-    return dayFloat +
-        (153 * mmm + 2) / 5.0 +
-        365 * yyy +
-        yyy ~/ 4 -
-        yyy ~/ 100 +
-        yyy ~/ 400 -
-        32045.0;
+    final int ms = utc.toUtc().millisecondsSinceEpoch;
+    return 2440587.5 + ms / 86400000.0;
   }
 
   /// 格林尼治恒星时（rad），Vallado eq.3-45。

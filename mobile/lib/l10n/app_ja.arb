@@ -1172,5 +1172,7 @@
   "settingsGatewayNfcWritten": "NFC タグに書き込みました：{uri}",
   "settingsGatewayNfcWriteFailed": "書き込み失敗：タグが読み取り専用か離れました",
   "settingsGatewayNfcWriteNeedEndpoint": "先に PC のアドレスとポートを入力してください",
-  "skyDomeNightOn": "夜間（環境光）"
+  "skyDomeNightOn": "夜間（環境光）",
+  "skyDomeSun": "太陽",
+  "skyDomeMoon": "月"
 }

@@ -216,6 +216,7 @@ void main() {
   });
   _registerSensorFollowTest();
   _registerAmbientLightTest();
+  _registerSunMoonTest();
 }
 
 
@@ -373,5 +374,47 @@ void _registerAmbientLightTest() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
     light.dispose();
+  });
+}
+
+
+void _registerSunMoonTest() {
+  testWidgets('太阳/月亮：正午与午夜渲染不抛异常', (tester) async {
+    final SkyAssets assets = SkyAssets(
+      stars: const <SkyStar>[],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+    );
+    Widget build(DateTime utc) => MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 300,
+          height: 300,
+          child: SkyDome(
+            assets: assets,
+            station: const Station(lat: 0, lon: 0, alt: 0),
+            now: utc,
+            visible: const <SatVisibility>[],
+            selectedName: null,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+    // 赤道春分正午：太阳在天顶附近。
+    await tester.pumpWidget(build(DateTime.utc(2024, 3, 20, 12)));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    // 午夜：太阳在地平下不画，月亮按低精度历表绘制。
+    await tester.pumpWidget(build(DateTime.utc(2024, 3, 20, 0)));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
   });
 }

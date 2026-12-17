@@ -4277,6 +4277,17 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增环境光夜间模式用例（暗→红滤色、回差、恢复退出）） | 2026-12-17 23:33 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L134（环境光夜间模式）+ sky_dome 2 处锚点重定位（46/359）） | 2026-12-17 23:33 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L134 协调行） | 2026-12-17 23:33 | 本笔 |
+| `mobile/lib/astro/sgp4.dart` | 冲刺线/6fc90c2d（修复 julianDate 偏大 1.3 天 bug（浮点除+漏半日偏移）→ Unix 纪元同式） | 2026-12-17 23:46 | 本笔 |
+| `mobile/lib/astro/sun_moon.dart` | 冲刺线/6fc90c2d（新增太阳/月亮低精度历表（Meeus/Schlyter）+ 月相照亮比） | 2026-12-17 23:46 | 本笔 |
+| `mobile/lib/services/light_sensor.dart` | 冲刺线/6fc90c2d（环境光服务加 flutter test 不自动订阅保护（kLightSensorAutoStart）） | 2026-12-17 23:46 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（SkyDome 叠加太阳辉光/月亮月相盘（含标签），使用修正后儒略日） | 2026-12-17 23:46 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyDomeSun/skyDomeMoon（zh）） | 2026-12-17 23:46 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 skyDomeSun/skyDomeMoon（en）） | 2026-12-17 23:46 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 skyDomeSun/skyDomeMoon（ja）） | 2026-12-17 23:46 | 本笔 |
+| `mobile/test/first_run_success_test.dart` | 冲刺线/6fc90c2d（在视卫星搜索改为逐分钟扫描（修正儒略日后真实过境 3 分钟窗口）） | 2026-12-17 23:46 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增太阳/月亮正午午夜渲染用例） | 2026-12-17 23:46 | 本笔 |
+| `mobile/test/sun_moon_test.dart` | 冲刺线/6fc90c2d（新增太阳至点分点/地平高度/月相/月亮运动测试） | 2026-12-17 23:46 | 本笔 |
+| `mobile/test/sgp4_julian_test.dart` | 冲刺线/6fc90c2d（新增 julianDate/GMST 回归测试） | 2026-12-17 23:46 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

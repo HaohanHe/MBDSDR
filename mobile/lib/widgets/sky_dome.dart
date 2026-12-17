@@ -28,6 +28,7 @@ import '../astro/coordinates.dart';
 import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
 import '../astro/sky_transform.dart';
+import '../astro/sun_moon.dart';
 import '../astro/tle.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/satellite.dart';
@@ -250,6 +251,10 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   List<_DomeSegment> _segments = const <_DomeSegment>[];
   List<_DomePoint> _mw = const <_DomePoint>[];
   List<_DomePoint> _dsos = const <_DomePoint>[];
+  ({double az, double alt})? _sunPos;
+  ({double az, double alt})? _moonPos;
+  double _moonIllum = 0;
+  bool _moonWaxing = true;
   int _astroKeySiteLat = 1 << 30;
   int _astroKeySiteLon = 1 << 30;
   int _astroKeyMs = -1;
@@ -295,6 +300,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
 
   void _startLightWatch() {
     if (_lightSub != null) return;
+    if (widget.lightSensor == null && !kLightSensorAutoStart) return;
     final LightSensorService svc =
         widget.lightSensor ?? const LightSensorService();
     try {
@@ -435,6 +441,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       _segments = const <_DomeSegment>[];
       _mw = const <_DomePoint>[];
       _dsos = const <_DomePoint>[];
+      _sunPos = null;
+      _moonPos = null;
       return;
     }
     final double jd = Sgp4.julianDate(now.toUtc());
@@ -507,6 +515,15 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         dsos.add(_DomePoint(aa.az, aa.alt, mag, 1.0));
       }
     }
+
+    // 5) 太阳 / 月亮（当日赤道坐标低精度历表 → 地平坐标 + 月相照亮比）。
+    final AzAlt sa = sunAltAz(jd: jd, latDeg: st.lat, lonDeg: st.lon);
+    final AzAlt ma = moonAltAz(jd: jd, latDeg: st.lat, lonDeg: st.lon);
+    final MoonPhase mp = moonPhase(jd);
+    _sunPos = (az: sa.azDeg, alt: sa.altDeg);
+    _moonPos = (az: ma.azDeg, alt: ma.altDeg);
+    _moonIllum = mp.illuminated;
+    _moonWaxing = mp.waxing;
 
     _stars = stars;
     _segments = segs;
@@ -646,6 +663,12 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     segments: _segments,
                     milkyway: _mw,
                     dsos: _dsos,
+                    sun: _sunPos,
+                    moon: _moonPos,
+                    moonIllum: _moonIllum,
+                    moonWaxing: _moonWaxing,
+                    sunLabel: l10n?.skyDomeSun ?? '太阳',
+                    moonLabel: l10n?.skyDomeMoon ?? '月亮',
                     visible: widget.visible,
                     navVisible: widget.navVisible,
                     selectedName: widget.selectedName,
@@ -849,6 +872,12 @@ class _SkyDomePainter extends CustomPainter {
     required this.segments,
     required this.milkyway,
     required this.dsos,
+    this.sun,
+    this.moon,
+    this.moonIllum = 0,
+    this.moonWaxing = true,
+    this.sunLabel = '太阳',
+    this.moonLabel = '月亮',
     required this.visible,
     required this.navVisible,
     required this.selectedName,
@@ -865,6 +894,12 @@ class _SkyDomePainter extends CustomPainter {
   final List<_DomeSegment> segments;
   final List<_DomePoint> milkyway;
   final List<_DomePoint> dsos;
+  final ({double az, double alt})? sun;
+  final ({double az, double alt})? moon;
+  final double moonIllum;
+  final bool moonWaxing;
+  final String sunLabel;
+  final String moonLabel;
   final List<SatVisibility> visible;
   final List<SatVisibility> navVisible;
   final String? selectedName;
@@ -921,6 +956,132 @@ class _SkyDomePainter extends CustomPainter {
       return const <({double az, double el})>[];
     }
     return out;
+  }
+
+  void _paintSunMoon(
+    Canvas canvas,
+    Size size,
+    Offset? Function(double az, double alt) proj,
+  ) {
+    bool onScreen(Offset o) =>
+        o.dx > -60 &&
+        o.dx < size.width + 60 &&
+        o.dy > -60 &&
+        o.dy < size.height + 60;
+
+    final ({double az, double alt})? s = sun;
+    if (s != null && s.alt > -0.5) {
+      final Offset? o = proj(s.az, s.alt);
+      if (o != null && onScreen(o)) {
+        const Color warm = Color(0xFFFFB74D);
+        canvas.drawCircle(
+          o,
+          46,
+          Paint()
+            ..color = warm.withValues(alpha: 0.06)
+            ..blendMode = BlendMode.plus,
+        );
+        canvas.drawCircle(
+          o,
+          30,
+          Paint()
+            ..color = warm.withValues(alpha: 0.12)
+            ..blendMode = BlendMode.plus,
+        );
+        canvas.drawCircle(
+          o,
+          18,
+          Paint()
+            ..color = warm.withValues(alpha: 0.22)
+            ..blendMode = BlendMode.plus,
+        );
+        canvas.drawCircle(
+          o,
+          7.5,
+          Paint()
+            ..color = const Color(0xFFFFE9B8)
+            ..blendMode = BlendMode.plus,
+        );
+        canvas.drawCircle(o, 4.2, Paint()..color = const Color(0xFFFFF8E1));
+        _paintBodyText(
+          canvas,
+          size,
+          o + const Offset(11, -7),
+          sunLabel,
+          const Color(0xFFFFE082),
+        );
+      }
+    }
+
+    final ({double az, double alt})? m = moon;
+    if (m != null && m.alt > -0.5) {
+      final Offset? o = proj(m.az, m.alt);
+      if (o != null && onScreen(o)) {
+        const double r = 8.5;
+        canvas.drawCircle(
+          o,
+          r * 2.4,
+          Paint()
+            ..color = const Color(0xFFCFE3FF).withValues(alpha: 0.10)
+            ..blendMode = BlendMode.plus,
+        );
+        canvas.drawCircle(
+          o,
+          r,
+          Paint()..color = const Color(0xFFE9EEF8).withValues(alpha: 0.95),
+        );
+        final double f = moonIllum.clamp(0.0, 1.0);
+        // 两个等半径圆错位近似月相：f=1 全亮，f=0 全暗，f=0.5 半亮。
+        final double d = 2 * r * f;
+        final Offset shadowCenter = o + Offset(moonWaxing ? -d : d, 0);
+        canvas.drawCircle(
+          shadowCenter,
+          r,
+          Paint()..color = const Color(0xFF06101F).withValues(alpha: 0.93),
+        );
+        canvas.drawCircle(
+          o,
+          r,
+          Paint()
+            ..color = const Color(0xFFB9CCE8).withValues(alpha: 0.55)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.7,
+        );
+        _paintBodyText(
+          canvas,
+          size,
+          o + const Offset(12, 1),
+          '$moonLabel ${(f * 100).round()}%',
+          const Color(0xFFD9E6FF),
+        );
+      }
+    }
+  }
+
+  void _paintBodyText(
+    Canvas canvas,
+    Size size,
+    Offset anchor,
+    String text,
+    Color color,
+  ) {
+    final TextPainter tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    double dx = anchor.dx;
+    double dy = anchor.dy;
+    if (dx + tp.width > size.width - 4) dx = size.width - 4 - tp.width;
+    if (dy < 4) dy = 4;
+    if (dy + tp.height > size.height - 4) dy = size.height - 4 - tp.height;
+    tp.paint(canvas, Offset(dx, dy));
   }
 
   @override
@@ -1063,6 +1224,9 @@ class _SkyDomePainter extends CustomPainter {
         Paint()..color = base.withValues(alpha: alpha.clamp(0.0, 1.0)),
       );
     }
+
+    // 6.5) 太阳 / 月亮（低精度历表；地平以下不画）。
+    _paintSunMoon(canvas, size, proj);
 
     // 7) 导航卫星（预测）：暗空心圈，不抢真实轨道目标。
     final Paint navPaint = Paint()

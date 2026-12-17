@@ -133,8 +133,10 @@ DateTime _findVisibleTime() {
   final Tle tle = Tle.fromLines(_FakeTleClient.l1, _FakeTleClient.l2);
   final Sgp4 sat = Sgp4(tle);
   final DateTime base = DateTime.utc(2026, 10, 27, 12);
-  for (var m = 0; m < 24 * 4; m++) {
-    final DateTime t = base.add(Duration(minutes: 15 * m));
+  // 逐分钟扫描：ISS 单次过境峰值窗口约 3 分钟，15 分钟步长会漏掉；
+  // 修正儒略日（旧实现偏大 1.3 天）后按真实几何扫描真实过境。
+  for (var m = 0; m < 24 * 60; m++) {
+    final DateTime t = base.add(Duration(minutes: m));
     try {
       if (azElAt(sat, t, _neutralStation).el > 20) return t;
     } on Sgp4Exception {
