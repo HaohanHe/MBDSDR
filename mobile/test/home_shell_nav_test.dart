@@ -894,4 +894,31 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('切页有 240ms 淡入过渡（页面状态仍由 IndexedStack 保持）', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    final radio = RadioController();
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    final Finder fade = find
+        .ancestor(of: find.byType(IndexedStack), matching: find.byType(FadeTransition))
+        .first;
+    expect(tester.widget<FadeTransition>(fade).opacity.value, 1.0);
+
+    await tester.tap(find.text('AI'));
+    await tester.pump();
+    final double mid = tester.widget<FadeTransition>(fade).opacity.value;
+    expect(mid, lessThan(1.0));
+    expect(mid, greaterThanOrEqualTo(0.72));
+
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<FadeTransition>(fade).opacity.value, closeTo(1.0, 0.001));
+    expect(find.byType(IndexedStack), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

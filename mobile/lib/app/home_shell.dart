@@ -64,7 +64,8 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+class _HomeShellState extends State<HomeShell>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int _index = 0;
 
   /// 常驻在线：冷启动自动连接只尝试一次（失败后由 RadioController 退避自愈）。
@@ -95,10 +96,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// predict_passes 恒回「未配置」诚实空态（见 ai_tools.dart）。
   final SatPassesService _passesService = SatPassesService();
 
+  late final AnimationController _tabFade;
+  late final Animation<double> _tabOpacity;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _tabFade = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+      value: 1.0,
+    );
+    _tabOpacity =
+        Tween<double>(begin: 0.72, end: 1.0).animate(
+          CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic),
+        );
+  }
+
+  /// 切页：保持 IndexedStack 页面状态，只做 240ms 淡入。
+  void _switchTab(int i) {
+    if (i == _index) return;
+    setState(() => _index = i);
+    _tabFade.forward(from: 0.0);
   }
 
   @override
@@ -168,7 +188,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// 点主动值守系统通知 → 切到 AI 值守页（底栏「AI」，索引 2）。
   void _openAgentWatchTab() {
     if (!mounted) return;
-    setState(() => _index = 2);
+    _switchTab(2);
   }
 
   static String _hm(DateTime? t) {
@@ -271,6 +291,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _tabFade.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _notifyDebounce?.cancel();
     _playSub?.cancel();
@@ -387,23 +408,27 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _openSettings() {
-    setState(() => _index = 5);
+    _switchTab(5);
   }
 
   /// AI 页空态「去设置」：切到设置页并滚到「AI 助手」分区。
   void _openAiSettings() {
+    final bool changed = _index != 5;
     setState(() {
       _index = 5;
       _settingsAiFocusTick++;
     });
+    if (changed) _tabFade.forward(from: 0.0);
   }
 
   void _openTelescopeSetupGuide() {
+    final bool changed = _index != 2;
     setState(() {
       _chatDraft = telescopeSetupGuideDraft;
       _chatDraftRevision++;
       _index = 2;
     });
+    if (changed) _tabFade.forward(from: 0.0);
   }
 
   AppBar _buildAppBar(AppLocalizations l10n) {
@@ -439,21 +464,37 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             listenable: _proactiveAgent!,
             builder: (BuildContext context, _) {
               final int count = _proactiveAgent!.suggestions.length;
-              if (count == 0) return const SizedBox.shrink();
-              return IconButton(
-                icon: const Icon(Icons.notifications_active_outlined),
-                color: AppTokens.accent,
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  fixedSize: const Size(
-                    AppTokens.touchMin,
-                    AppTokens.touchMin,
-                  ),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                tooltip: l10n.agentPendingTooltip(count),
-                onPressed: () => setState(() => _index = 2),
+              return AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (Widget child, Animation<double> a) {
+                  return FadeTransition(
+                    opacity: a,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.6, end: 1.0).animate(a),
+                      child: child,
+                    ),
+                  );
+                },
+                child: count == 0
+                    ? const SizedBox.shrink(key: ValueKey<String>('bell-off'))
+                    : IconButton(
+                        key: const ValueKey<String>('bell-on'),
+                        icon: const Icon(Icons.notifications_active_outlined),
+                        color: AppTokens.accent,
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size(
+                            AppTokens.touchMin,
+                            AppTokens.touchMin,
+                          ),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        tooltip: l10n.agentPendingTooltip(count),
+                        onPressed: () => _switchTab(2),
+                      ),
               );
             },
           ),
@@ -478,7 +519,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         IconButton(
           icon: const Icon(Icons.history),
           tooltip: l10n.tooltipActivityLog,
-          onPressed: () => setState(() => _index = 4),
+          onPressed: () => _switchTab(4),
         ),
       ],
     );
@@ -571,14 +612,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               initialDraft: _chatDraft,
               draftRevision: _chatDraftRevision,
               proactiveAgent: _proactiveAgent,
-              onOpenSky: () => setState(() => _index = 1),
-              onOpenSpectrum: () => setState(() => _index = 0),
+              onOpenSky: () => _switchTab(1),
+              onOpenSpectrum: () => _switchTab(0),
             ),
             RecordingsPage(
               radio: radio,
               settings: settings,
               store: store,
-              onOpenConnect: () => setState(() => _index = 0),
+              onOpenConnect: () => _switchTab(0),
               // 有 wavFileName 的条目才渲染播放按钮；store/player 齐全才可点。
               onPlay: (store != null && player != null)
                   ? (RecordingMeta meta) async {
@@ -678,14 +719,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
           ],
         );
-        if (!showGuide) return stack;
+        final Widget animated =
+            FadeTransition(opacity: _tabOpacity, child: stack);
+        if (!showGuide) return animated;
         return Column(
           children: <Widget>[
             FirstRunGuide(
-              onOpenSettings: _openSettings, onOpenSky: () => setState(() => _index = 1),
+              onOpenSettings: _openSettings, onOpenSky: () => _switchTab(1),
               onDismiss: () => settings.firstRunGuideSeen = true,
             ),
-            Expanded(child: stack),
+            Expanded(child: animated),
           ],
         );
       },
@@ -709,7 +752,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 NavigationRail(
                   extended: constraints.maxWidth >= 900,
                   selectedIndex: _index,
-                  onDestinationSelected: (int i) => setState(() => _index = i),
+                  onDestinationSelected: _switchTab,
                   destinations: _railDestinations(l10n),
                 ),
                 const VerticalDivider(
@@ -741,8 +784,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             selectedItemColor: barOnPage ? null : AppTokens.textSecondary,
             unselectedItemColor: barOnPage ? null : AppTokens.textSecondary,
             selectedFontSize: barOnPage ? 14.0 : 12.0,
-            onTap: (int i) =>
-                setState(() => _index = barDestinations[i].stackIndex),
+            onTap: (int i) => _switchTab(barDestinations[i].stackIndex),
             items: <BottomNavigationBarItem>[
               for (final d in barDestinations)
                 barOnPage

@@ -502,7 +502,20 @@ class _SuggestionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String? error = _isReconnect ? controller.actionError : null;
-    return Container(
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (BuildContext context, double t, Widget? child) {
+        return Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, 12.0 * (1.0 - t)),
+            child: child,
+          ),
+        );
+      },
+      child: Container(
       margin: const EdgeInsets.only(top: AppTokens.spacingM),
       padding: const EdgeInsets.all(AppTokens.spacingM),
       decoration: BoxDecoration(
@@ -567,6 +580,7 @@ class _SuggestionCard extends StatelessWidget {
               ),
             ),
         ],
+      ),
       ),
     );
   }
