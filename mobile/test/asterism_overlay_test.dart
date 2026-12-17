@@ -188,6 +188,7 @@ void main() {
           'asterisms': <dynamic>[
             <String, dynamic>{
               'name': '北斗',
+              'en': 'Northern Dipper',
               'lines': <dynamic>[
                 <int>[1, 2, 3],
               ],
@@ -227,6 +228,9 @@ void main() {
         catalog.asterisms.map((a) => a.name),
         <String>['北斗', '角'],
       );
+      // en 字段缺失时回退空串（绘制层据此回退中文名）。
+      expect(catalog.asterisms.first.enName, 'Northern Dipper');
+      expect(catalog.asterisms.last.enName, '');
     });
 
     test('折线元素是 int（不是字符串/浮点），星官归到所属星区', () {

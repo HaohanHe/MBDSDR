@@ -509,6 +509,7 @@ void _registerAsterismLabelTest() {
         asterisms: <Asterism>[
           Asterism(
             name: '测试星官',
+            enName: 'Test Asterism',
             regionName: '测试垣',
             polylines: <List<int>>[
               <int>[100, 101],
@@ -548,7 +549,7 @@ void _registerAsterismLabelTest() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    List<({double az, double alt, String text, int stars})>? found;
+    List<({double az, double alt, String text})>? found;
     for (final CustomPaint cp in tester.widgetList<CustomPaint>(
       find.byType(CustomPaint),
     )) {
@@ -556,16 +557,15 @@ void _registerAsterismLabelTest() {
       try {
         final dynamic labels = p.asterismLabels;
         if (labels is List && labels.isNotEmpty) {
-          found = labels
-              .cast<({double az, double alt, String text, int stars})>();
+          found = labels.cast<({double az, double alt, String text})>();
           break;
         }
       } catch (_) {}
     }
     expect(found, isNotNull, reason: '星官名称应传给画笔');
     expect(found!.length, 1, reason: '单成员星官不标注、不重复');
-    expect(found.first.text, '测试星官');
-    expect(found.first.stars, 2);
+    // 默认测试环境 locale 为 en → 取英文译名；空 enName 时回退中文。
+    expect(found.first.text, 'Test Asterism');
     expect(found.first.alt, greaterThan(0));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));

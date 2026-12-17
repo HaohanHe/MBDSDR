@@ -109,19 +109,22 @@ List<SkyStar> parseStarsBin(Uint8List bytes) {
   final expect = 12 + count * kStarsRecordBytes;
   if (bytes.length != expect) {
     throw FormatException(
-        'stars.bin 长度不符：${bytes.length} != $expect（$count 条记录）');
+      'stars.bin 长度不符：${bytes.length} != $expect（$count 条记录）',
+    );
   }
 
   final out = <SkyStar>[];
   for (var i = 0; i < count; i++) {
     final off = 12 + i * kStarsRecordBytes;
-    out.add(SkyStar(
-      raDeg: view.getFloat32(off, Endian.little),
-      decDeg: view.getFloat32(off + 4, Endian.little),
-      vmag: view.getFloat32(off + 8, Endian.little),
-      bv: view.getFloat32(off + 12, Endian.little),
-      hip: view.getUint32(off + 16, Endian.little),
-    ));
+    out.add(
+      SkyStar(
+        raDeg: view.getFloat32(off, Endian.little),
+        decDeg: view.getFloat32(off + 4, Endian.little),
+        vmag: view.getFloat32(off + 8, Endian.little),
+        bv: view.getFloat32(off + 12, Endian.little),
+        hip: view.getUint32(off + 16, Endian.little),
+      ),
+    );
   }
   return out;
 }
@@ -130,12 +133,16 @@ List<SkyStar> parseStarsBin(Uint8List bytes) {
 class Asterism {
   const Asterism({
     required this.name,
+    this.enName = '',
     required this.regionName,
     required this.polylines,
   });
 
   /// 星官名（如"北斗"）。
   final String name;
+
+  /// 英文译名（数据里 274 个星官均有 `en`；缺失时为空串，回退中文名）。
+  final String enName;
 
   /// 所属星区（三垣之一或二十八宿之一）。
   final String regionName;
@@ -189,11 +196,14 @@ AsterismCatalog parseAsterismsJson(String jsonText) {
         polys.add(p.cast<int>());
       }
       if (polys.isEmpty) continue;
-      out.add(Asterism(
-        name: a['name'] as String,
-        regionName: regionName,
-        polylines: polys,
-      ));
+      out.add(
+        Asterism(
+          name: a['name'] as String,
+          enName: (a['en'] as String?) ?? '',
+          regionName: regionName,
+          polylines: polys,
+        ),
+      );
     }
     for (final s in (r['single_star_asterisms'] as List?) ?? const []) {
       singles.add(s as String);
@@ -255,8 +265,7 @@ class AsterismPresence {
   bool get truncated => membersInView < membersTotal;
 
   /// 装不下的程度（视场内成员 / 总数）。0 表示完全不在画面里。
-  double get coverage =>
-      membersTotal == 0 ? 0.0 : membersInView / membersTotal;
+  double get coverage => membersTotal == 0 ? 0.0 : membersInView / membersTotal;
 }
 
 /// 一次叠加计算的结果。
@@ -306,11 +315,11 @@ class SkyOverlayEngine {
     this.limitMag = 6.5,
     this.dsos = const <DsoObject>[],
     this.milkyway = const <MilkyWayPoint>[],
-  })  : _byHip = {
-          for (final s in stars)
-            if (s.hip != 0) s.hip: s,
-        },
-        _dsoEngine = DsoOverlayEngine(dsos);
+  }) : _byHip = {
+         for (final s in stars)
+           if (s.hip != 0) s.hip: s,
+       },
+       _dsoEngine = DsoOverlayEngine(dsos);
 
   final List<SkyStar> stars;
   final AsterismCatalog catalog;
@@ -393,8 +402,7 @@ class SkyOverlayEngine {
         if (p == null) continue;
         // 在画布内（留半屏余量）才算"看得见"。全屏外的不计入 membersInView，
         // 但它们所在的线段仍会通过裁剪画到边界。
-        if (isOnCanvas(p, view.width, view.height,
-            margin: view.minDim * 0.5)) {
+        if (isOnCanvas(p, view.width, view.height, margin: view.minDim * 0.5)) {
           inView++;
         }
       }
@@ -421,42 +429,45 @@ class SkyOverlayEngine {
               aaB.altDeg,
               view,
               drawable: (double az, double alt) =>
-                  alt > -altMarginDeg &&
-                  isDirectionDrawable(az, alt, view),
+                  alt > -altMarginDeg && isDirectionDrawable(az, alt, view),
             );
             if (pts.length != 2) continue;
             pa = pts[0];
             pb = pts[1];
           }
 
-          final clipped =
-              clipSegmentToRect(pa, pb, view.width, view.height);
+          final clipped = clipSegmentToRect(pa, pb, view.width, view.height);
           if (clipped == null) continue; // 整段在画布外
 
-          final wasClipped = (clipped.a.x - pa.x).abs() > 1e-6 ||
+          final wasClipped =
+              (clipped.a.x - pa.x).abs() > 1e-6 ||
               (clipped.a.y - pa.y).abs() > 1e-6 ||
               (clipped.b.x - pb.x).abs() > 1e-6 ||
               (clipped.b.y - pb.y).abs() > 1e-6;
 
-          segs.add(OverlaySegment(
-            a: clipped.a,
-            b: clipped.b,
-            asterism: ast.name,
-            regionName: ast.regionName,
-            clipped: wasClipped,
-          ));
+          segs.add(
+            OverlaySegment(
+              a: clipped.a,
+              b: clipped.b,
+              asterism: ast.name,
+              regionName: ast.regionName,
+              clipped: wasClipped,
+            ),
+          );
         }
       }
 
       if (segs.isEmpty) continue; // 完全不在画面里
 
-      presences.add(AsterismPresence(
-        name: ast.name,
-        regionName: ast.regionName,
-        membersInView: inView,
-        membersTotal: members.length,
-        segments: segs,
-      ));
+      presences.add(
+        AsterismPresence(
+          name: ast.name,
+          regionName: ast.regionName,
+          membersInView: inView,
+          membersTotal: members.length,
+          segments: segs,
+        ),
+      );
     }
 
     // 三、按"视场内成员数"降序：最该被认出来的排前面。
@@ -549,12 +560,11 @@ class SkyOverlayEngine {
     required AzAlt center,
     required List<ProjectedDso> projected,
     required double maxSeparationDeg,
-  }) =>
-      _dsoEngine.pickDso(
-        center: center,
-        projected: projected,
-        maxSeparationDeg: maxSeparationDeg,
-      );
+  }) => _dsoEngine.pickDso(
+    center: center,
+    projected: projected,
+    maxSeparationDeg: maxSeparationDeg,
+  );
 
   /// 某颗星此刻的地平坐标与身份（点星详情用）。
   AzAlt? starAltAz({

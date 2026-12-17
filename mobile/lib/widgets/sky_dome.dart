@@ -380,8 +380,9 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   // 天文缓存（每秒/站址/星表变化时重算；动画 tick 只重投影）。
   List<_DomeStar> _stars = const <_DomeStar>[];
   List<_DomeSegment> _segments = const <_DomeSegment>[];
-  List<({double az, double alt, String text, int stars})> _asterismLabels =
-      const <({double az, double alt, String text, int stars})>[];
+  List<({double az, double alt, String zh, String en, int stars})>
+  _asterismLabels =
+      const <({double az, double alt, String zh, String en, int stars})>[];
   List<_DomePoint> _mw = const <_DomePoint>[];
   List<_DomePoint> _dsos = const <_DomePoint>[];
   List<
@@ -653,7 +654,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       _stars = const <_DomeStar>[];
       _segments = const <_DomeSegment>[];
       _asterismLabels =
-          const <({double az, double alt, String text, int stars})>[];
+          const <({double az, double alt, String zh, String en, int stars})>[];
       _mw = const <_DomePoint>[];
       _dsos = const <_DomePoint>[];
       _starLabels =
@@ -748,8 +749,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
 
     // 2.4) 星官名称：取星官成员星（地平以上）的水平坐标单位向量平均方向，
     //      跨 0/360° 不失真；至少 2 颗可见成员才标注，按成员数排序最多 16 个。
-    final List<({double az, double alt, String text, int stars})> astLabels =
-        <({double az, double alt, String text, int stars})>[];
+    final List<({double az, double alt, String zh, String en, int stars})>
+    astLabels = <({double az, double alt, String zh, String en, int stars})>[];
     for (final Asterism a in assets.catalog.asterisms) {
       if (a.name.isEmpty) continue;
       final Set<int> hips = <int>{};
@@ -775,10 +776,10 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           math.asin((z / len).clamp(-1.0, 1.0)) * 180.0 / math.pi;
       final double az =
           ((math.atan2(y, x) * 180.0 / math.pi) % 360.0 + 360.0) % 360.0;
-      astLabels.add((az: az, alt: alt, text: a.name, stars: n));
+      astLabels.add((az: az, alt: alt, zh: a.name, en: a.enName, stars: n));
     }
     astLabels.sort((a, b) => b.stars.compareTo(a.stars));
-    final List<({double az, double alt, String text, int stars})>
+    final List<({double az, double alt, String zh, String en, int stars})>
     asterismLabels = astLabels.length > 16
         ? astLabels.sublist(0, 16)
         : astLabels;
@@ -1222,6 +1223,19 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                 )
                 .where((l) => l.text.isNotEmpty)
                 .toList(growable: false);
+        final List<({double az, double alt, String text})> asterismLabelTexts =
+            _asterismLabels
+                .map(
+                  (l) => (
+                    az: l.az,
+                    alt: l.alt,
+                    text: preferEn && l.en.isNotEmpty
+                        ? l.en
+                        : (l.zh.isNotEmpty ? l.zh : l.en),
+                  ),
+                )
+                .where((l) => l.text.isNotEmpty)
+                .toList(growable: false);
         final String query = _searchCtrl.text.trim().toLowerCase();
         List<_SkyInfo> searchHits = const <_SkyInfo>[];
         if (query.isNotEmpty) {
@@ -1351,7 +1365,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     sunLabel: l10n?.skyDomeSun ?? '太阳',
                     moonLabel: l10n?.skyDomeMoon ?? '月亮',
                     starLabels: starLabelTexts,
-                    asterismLabels: _asterismLabels,
+                    asterismLabels: asterismLabelTexts,
                     planets: _planets,
                     preferEn: preferEn,
                     sunAltDeg: _sunPos?.alt ?? -90.0,
@@ -1863,8 +1877,7 @@ class _SkyDomePainter extends CustomPainter {
     this.sunLabel = '太阳',
     this.moonLabel = '月亮',
     this.starLabels = const <({double az, double alt, String text})>[],
-    this.asterismLabels =
-        const <({double az, double alt, String text, int stars})>[],
+    this.asterismLabels = const <({double az, double alt, String text})>[],
     this.planets =
         const <
           ({
@@ -1902,7 +1915,7 @@ class _SkyDomePainter extends CustomPainter {
   final String sunLabel;
   final String moonLabel;
   final List<({double az, double alt, String text})> starLabels;
-  final List<({double az, double alt, String text, int stars})> asterismLabels;
+  final List<({double az, double alt, String text})> asterismLabels;
   final List<
     ({
       String id,
@@ -2299,8 +2312,7 @@ class _SkyDomePainter extends CustomPainter {
     if (skyDomeShowAsterismLabels(fov) &&
         starVis > 0.02 &&
         asterismLabels.isNotEmpty) {
-      for (final ({double az, double alt, String text, int stars}) l
-          in asterismLabels) {
+      for (final ({double az, double alt, String text}) l in asterismLabels) {
         final Offset? o = proj(l.az, l.alt);
         if (o == null) continue;
         if (o.dx < 12 ||
