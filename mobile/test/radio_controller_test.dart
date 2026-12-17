@@ -1476,6 +1476,55 @@ void main() {
     });
   });
 
+  group('自动重连状态机', () {
+    test('回前台 retryReconnectNow：取消退避等待立即重试；已连接时为空操作', () {
+      FakeAsync().run((async) {
+        var allowConnect = false;
+        final client = FakeRtlTcpClient(onConnect: () => allowConnect);
+        final ctl = RadioController(sink: RecordingPcmSink(), clientFactory: () => client);
+
+        ctl.connect('host', 1234); // 失败 → 退避 1s
+        async.elapse(Duration.zero);
+        expect(ctl.status, ConnectionStatus.reconnecting);
+        expect(client.connectCalls, 1);
+
+        // 不等 1s 退避，立即重试成功。
+        allowConnect = true;
+        ctl.retryReconnectNow();
+        async.elapse(Duration.zero);
+        expect(client.connectCalls, 2);
+        expect(ctl.status, ConnectionStatus.connected);
+
+        // 已连接时调用是空操作。
+        ctl.retryReconnectNow();
+        async.elapse(Duration.zero);
+        expect(client.connectCalls, 2);
+
+        ctl.dispose();
+        async.elapse(Duration.zero);
+      });
+    });
+
+    test('retryReconnectNow：用户主动断开后不重试', () {
+      FakeAsync().run((async) {
+        final client = FakeRtlTcpClient(onConnect: () => false);
+        final ctl = RadioController(sink: RecordingPcmSink(), clientFactory: () => client);
+        ctl.connect('host', 1234);
+        async.elapse(Duration.zero);
+        expect(ctl.status, ConnectionStatus.reconnecting);
+        ctl.disconnect();
+        async.elapse(Duration.zero);
+        final int calls = client.connectCalls;
+        ctl.retryReconnectNow();
+        async.elapse(const Duration(seconds: 30));
+        expect(client.connectCalls, calls);
+        expect(ctl.status, ConnectionStatus.disconnected);
+        ctl.dispose();
+        async.elapse(Duration.zero);
+      });
+    });
+  });
+
   group('disconnect/connect sink 生命周期', () {
     test(
       'connected reconnect during gated sink dispose is not dropped',

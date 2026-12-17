@@ -733,6 +733,16 @@ class RadioController extends ChangeNotifier
     _beginReconnect('重连失败: ${_establishError ?? '无法连接'}');
   }
 
+  /// 退后台/被冻结后回到前台：若正处于退避重连，取消等待立即重试一次
+  /// （用户主动断开时 _userDisconnected=true，不重试）。
+  Future<void> retryReconnectNow() async {
+    if (_disposed || _userDisconnected) return;
+    if (_status != ConnectionStatus.reconnecting) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    await _reconnectTick(_sessionGeneration);
+  }
+
   void _invalidateRadioControls() {
     final controls = _controlSession;
     _controlSession = null;
