@@ -4288,6 +4288,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增太阳/月亮正午午夜渲染用例） | 2026-12-17 23:46 | 本笔 |
 | `mobile/test/sun_moon_test.dart` | 冲刺线/6fc90c2d（新增太阳至点分点/地平高度/月相/月亮运动测试） | 2026-12-17 23:46 | 本笔 |
 | `mobile/test/sgp4_julian_test.dart` | 冲刺线/6fc90c2d（新增 julianDate/GMST 回归测试） | 2026-12-17 23:46 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L135（日/月/月相 + 儒略日修复）+ sky_dome 3 处锚点重定位（47/301/365）） | 2026-12-17 23:47 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L135 协调行） | 2026-12-17 23:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
