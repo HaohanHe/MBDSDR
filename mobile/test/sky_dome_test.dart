@@ -881,4 +881,11 @@ void _registerDsoRadiusTest() {
     expect(mid, lessThanOrEqualTo(big));
     expect(mid, greaterThanOrEqualTo(2.9));
   });
+
+  test('DSO 名称标签阈值：默认全景不显示，放大到 ≤72° 才显示', () {
+    expect(skyDomeShowDsoLabels(96), isFalse);
+    expect(skyDomeShowDsoLabels(73), isFalse);
+    expect(skyDomeShowDsoLabels(72), isTrue);
+    expect(skyDomeShowDsoLabels(26), isTrue);
+  });
 }

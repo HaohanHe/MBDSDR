@@ -271,6 +271,8 @@ class _DomePoint {
     this.axisRatio,
     this.positionAngleDeg,
     this.sizeMinor,
+    this.dsoZh = '',
+    this.dsoEn = '',
   ]);
   final double az;
   final double alt;
@@ -286,6 +288,10 @@ class _DomePoint {
   final double? axisRatio;
   final double? positionAngleDeg;
   final double? sizeMinor;
+
+  /// DSO 中文名/西名（放大到标签阈值内显示）。
+  final String dsoZh;
+  final String dsoEn;
 }
 
 /// DSO 标记半径：基础符号半径与真实角径取大者（放大视场时大天体自然变大，封顶 14 逻辑像素）。
@@ -299,6 +305,9 @@ double skyDomeDsoRadiusPx({
   final double angular = f * (sizeArcmin / 120.0) * (math.pi / 180.0);
   return math.max(baseRadius, angular.clamp(baseRadius, 14.0));
 }
+
+/// DSO 名称标签只在放大到 FOV ≤72° 时显示（默认 96° 全景不堆名字）。
+bool skyDomeShowDsoLabels(double fovDeg) => fovDeg <= 72.0;
 
 class _DomeSegment {
   const _DomeSegment(this.azA, this.altA, this.azB, this.altB);
@@ -824,6 +833,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
             o.axisRatio,
             o.positionAngleDeg,
             o.sizeMinorArcmin,
+            o.zhName,
+            o.name,
           ),
         );
         dsoInfos.add((
@@ -2297,6 +2308,25 @@ class _SkyDomePainter extends CustomPainter {
         canvas.restore();
       } else {
         canvas.drawCircle(o, r, stroke);
+      }
+      if (skyDomeShowDsoLabels(fov) && (d.dsoZh.isNotEmpty || d.dsoEn.isNotEmpty)) {
+        final String label = preferEn && d.dsoEn.isNotEmpty
+            ? d.dsoEn
+            : (d.dsoZh.isNotEmpty ? d.dsoZh : d.dsoEn);
+        final TextPainter tp = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: TextStyle(
+              color: c.withValues(alpha: 0.82 * starVis),
+              fontSize: 9,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final double lx = (o.dx + r + 3).clamp(2.0, size.width - tp.width - 2);
+        final double ly = (o.dy - tp.height / 2).clamp(2.0, size.height - tp.height - 2);
+        tp.paint(canvas, Offset(lx, ly));
       }
     }
 
