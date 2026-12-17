@@ -4208,6 +4208,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（修正 L121 l10n 引用计数表述（实为 680 不变）） | 2026-12-17 21:33 | 本笔 |
 | `mbdsdr_ai/proactive_briefing.py` | 冲刺线/6fc90c2d（新增 next_pass_from_tle：真实 SGP4 过境 → 引擎入参（过滤已结束场次/空 TLE 返回 None）） | 2026-12-17 21:35 | 本笔 |
 | `mbdsdr_ai/tests/test_proactive_briefing.py` | 冲刺线/6fc90c2d（新增真实 SGP4 集成测试（next_pass_from_tle → 窗口内建议）） | 2026-12-17 21:35 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L122：桌面主动值守接真实 SGP4 过境源） | 2026-12-17 21:36 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
