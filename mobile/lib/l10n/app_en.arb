@@ -1174,5 +1174,14 @@
   "settingsGatewayNfcWriteNeedEndpoint": "Enter the desktop address and port before writing the tag",
   "skyDomeNightOn": "Night mode (ambient light)",
   "skyDomeSun": "Sun",
-  "skyDomeMoon": "Moon"
+  "skyDomeMoon": "Moon",
+  "skyDomeInfoStarMag": "mag {mag}",
+  "skyDomeInfoStarCon": "Con {con}",
+  "skyDomeInfoStarAsterism": "Asterism {asterism}",
+  "skyDomeInfoAltAz": "Alt {alt}° · Az {az}°",
+  "skyDomeInfoMoonPhase": "Moon · {pct}% lit ({trend})",
+  "skyDomeWaxing": "waxing",
+  "skyDomeWaning": "waning",
+  "skyDomeInfoLowPrecision": "low-precision ephemeris",
+  "skyDomeInfoClose": "Close"
 }

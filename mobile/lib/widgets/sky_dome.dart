@@ -174,6 +174,33 @@ class _DomeStar {
   final int seed;
 }
 
+/// 点选到的天空对象（星 / 太阳 / 月亮）——只存事实字段，文案在 build 按语言生成。
+class _SkyInfo {
+  const _SkyInfo({
+    required this.kind,
+    required this.nameZh,
+    required this.nameEn,
+    required this.az,
+    required this.alt,
+    this.vmag,
+    this.con = '',
+    this.asterism = '',
+    this.moonIllum,
+    this.moonWaxing = true,
+  });
+
+  final String kind; // 'star' | 'sun' | 'moon'
+  final String nameZh;
+  final String nameEn;
+  final double az;
+  final double alt;
+  final double? vmag;
+  final String con;
+  final String asterism;
+  final double? moonIllum;
+  final bool moonWaxing;
+}
+
 class _DomePoint {
   const _DomePoint(this.az, this.alt, this.intensity, this.size);
   final double az;
@@ -252,9 +279,27 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   List<_DomeSegment> _segments = const <_DomeSegment>[];
   List<_DomePoint> _mw = const <_DomePoint>[];
   List<_DomePoint> _dsos = const <_DomePoint>[];
-  List<({double az, double alt, double vmag, String zh, String en})>
+  List<
+    ({
+      double az,
+      double alt,
+      double vmag,
+      String zh,
+      String en,
+      String con,
+      String asterism,
+    })>
   _starLabels =
-      const <({double az, double alt, double vmag, String zh, String en})>[];
+      const <
+    ({
+      double az,
+      double alt,
+      double vmag,
+      String zh,
+      String en,
+      String con,
+      String asterism,
+    })>[];
   ({double az, double alt})? _sunPos;
   ({double az, double alt})? _moonPos;
   double _moonIllum = 0;
@@ -277,6 +322,9 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   // 环境光夜间模式：lux < 8 进入、≥ 20 退出（回差避免闪烁）。
   bool _nightMode = false;
   StreamSubscription<double>? _lightSub;
+
+  // 点选对象信息卡（星/日/月）；null 不显示。
+  _SkyInfo? _info;
 
   @override
   void initState() {
@@ -446,7 +494,16 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       _mw = const <_DomePoint>[];
       _dsos = const <_DomePoint>[];
       _starLabels =
-          const <({double az, double alt, double vmag, String zh, String en})>[];
+          const <
+    ({
+      double az,
+      double alt,
+      double vmag,
+      String zh,
+      String en,
+      String con,
+      String asterism,
+    })>[];
       _sunPos = null;
       _moonPos = null;
       return;
@@ -501,9 +558,28 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     }
 
     // 2.5) 亮星名（星名层）：只取亮于 1.8 等且有名字的星，最多 16 颗，按亮度排序。
-    final List<({double az, double alt, double vmag, String zh, String en})>
+    final List<
+    ({
+      double az,
+      double alt,
+      double vmag,
+      String zh,
+      String en,
+      String con,
+      String asterism,
+    })>
     starLabels =
-        <({double az, double alt, double vmag, String zh, String en})>[];
+        <
+          ({
+            double az,
+            double alt,
+            double vmag,
+            String zh,
+            String en,
+            String con,
+            String asterism,
+          })
+        >[];
     if (assets.names.isNotEmpty) {
       for (final SkyStar s in assets.stars) {
         if (s.vmag > 1.8 || s.hip == 0) continue;
@@ -517,6 +593,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           vmag: s.vmag,
           zh: ne.zh,
           en: ne.en,
+          con: ne.con,
+          asterism: ne.asterisms.isNotEmpty ? ne.asterisms.first : '',
         ));
       }
       starLabels.sort((a, b) => a.vmag.compareTo(b.vmag));
@@ -627,7 +705,93 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         best = v.name;
       }
     }
-    if (best != null) widget.onSelect(best);
+    if (best != null) {
+      widget.onSelect(best);
+      if (_info != null) setState(() => _info = null);
+      return;
+    }
+
+    Offset? proj(double az, double alt) => skyDomeProject(
+      azDeg: az,
+      altDeg: alt,
+      centerAzDeg: _centerAz,
+      centerAltDeg: _centerAlt,
+      fovDeg: _fov,
+      center: center,
+      radius: radius,
+    );
+
+    _SkyInfo? pick;
+    double pickDist = 26.0;
+    final Offset tap = d.localPosition;
+
+    void considerBody(
+      ({double az, double alt})? pos,
+      double threshold,
+      _SkyInfo info,
+    ) {
+      if (pos == null || pos.alt <= 0) return;
+      final Offset? p = proj(pos.az, pos.alt);
+      if (p == null) return;
+      final double dist = (p - tap).distance;
+      if (dist < threshold && dist < pickDist) {
+        pickDist = dist;
+        pick = info;
+      }
+    }
+
+    final ({double az, double alt})? sunPos = _sunPos;
+    if (sunPos != null) {
+      considerBody(
+        sunPos,
+        24.0,
+        _SkyInfo(
+          kind: 'sun',
+          nameZh: '太阳',
+          nameEn: 'Sun',
+          az: sunPos.az,
+          alt: sunPos.alt,
+        ),
+      );
+    }
+    final ({double az, double alt})? moonPos = _moonPos;
+    if (moonPos != null) {
+      considerBody(
+        moonPos,
+        24.0,
+        _SkyInfo(
+          kind: 'moon',
+          nameZh: '月亮',
+          nameEn: 'Moon',
+          az: moonPos.az,
+          alt: moonPos.alt,
+          moonIllum: _moonIllum,
+          moonWaxing: _moonWaxing,
+        ),
+      );
+    }
+    for (final ({double az, double alt, double vmag, String zh, String en, String con, String asterism}) l
+        in _starLabels) {
+      considerBody(
+        (az: l.az, alt: l.alt),
+        20.0,
+        _SkyInfo(
+          kind: 'star',
+          nameZh: l.zh,
+          nameEn: l.en,
+          az: l.az,
+          alt: l.alt,
+          vmag: l.vmag,
+          con: l.con,
+          asterism: l.asterism,
+        ),
+      );
+    }
+    if (pick != null) {
+      setState(() => _info = pick);
+    } else if (_info != null) {
+      setState(() => _info = null);
+    }
   }
 
   @override
@@ -851,6 +1015,19 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                   ],
                 ),
               ),
+              if (_info != null)
+                Positioned(
+                  left: AppTokens.spacingM,
+                  top: 52,
+                  child: _SkyInfoCard(
+                    key: const Key('sky-dome-info-card'),
+                    info: _info!,
+                    preferEn: preferEn,
+                    lang: lang,
+                    l10n: l10n,
+                    onClose: () => setState(() => _info = null),
+                  ),
+                ),
               Positioned(
                 left: AppTokens.spacingM,
                 bottom: AppTokens.spacingM,
@@ -912,6 +1089,124 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     return (rect: r, anchor: a);
   }
   return null;
+}
+
+class _SkyInfoCard extends StatelessWidget {
+  const _SkyInfoCard({
+    super.key,
+    required this.info,
+    required this.preferEn,
+    required this.lang,
+    required this.l10n,
+    required this.onClose,
+  });
+
+  final _SkyInfo info;
+  final bool preferEn;
+  final String lang;
+  final AppLocalizations? l10n;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final int alt = info.alt.round();
+    final int az = info.az.round() % 360;
+    final String altAz =
+        l10n?.skyDomeInfoAltAz('$alt', '$az') ?? '高度 $alt° · 方位 $az°';
+    String title;
+    final List<String> sub = <String>[];
+    if (info.kind == 'star') {
+      final String name = preferEn && info.nameEn.isNotEmpty
+          ? info.nameEn
+          : (info.nameZh.isNotEmpty ? info.nameZh : info.nameEn);
+      title = name;
+      if (info.vmag != null) {
+        sub.add(
+          l10n?.skyDomeInfoStarMag(info.vmag!.toStringAsFixed(1)) ??
+              '视星等 ${info.vmag!.toStringAsFixed(1)}',
+        );
+      }
+      if (info.con.isNotEmpty) {
+        sub.add(l10n?.skyDomeInfoStarCon(info.con) ?? '星座 ${info.con}');
+      }
+      if (info.asterism.isNotEmpty) {
+        sub.add(
+          l10n?.skyDomeInfoStarAsterism(info.asterism) ??
+              '星官 ${info.asterism}',
+        );
+      }
+      sub.add(altAz);
+    } else if (info.kind == 'moon') {
+      final int pct = ((info.moonIllum ?? 0) * 100).round();
+      final String trendZh = info.moonWaxing ? '盈' : '亏';
+      final String trendEn = info.moonWaxing ? 'waxing' : 'waning';
+      final String trendJa = info.moonWaxing ? '満ちていく' : '欠けていく';
+      final String trend = lang == 'zh'
+          ? (l10n?.skyDomeWaxing ?? trendZh)
+          : (preferEn ? (l10n?.skyDomeWaxing ?? trendEn) : trendJa);
+      title =
+          l10n?.skyDomeInfoMoonPhase('$pct', trend) ??
+          '月亮 · 照亮 $pct%（$trend）';
+      sub.add(altAz);
+      sub.add(l10n?.skyDomeInfoLowPrecision ?? '低精度历表');
+    } else {
+      title = l10n?.skyDomeSun ?? '太阳';
+      sub.add(altAz);
+      sub.add(l10n?.skyDomeInfoLowPrecision ?? '低精度历表');
+    }
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 250),
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+        AppTokens.spacingS,
+        AppTokens.spacingS,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xE008121F),
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: const Color(0x557FB4E8)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: AppTokens.body.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFFE6F0FF),
+                  ),
+                ),
+                Text(
+                  sub.join(' · '),
+                  style: AppTokens.auxiliary.copyWith(
+                    fontSize: AppTokens.annotationFontSize,
+                    color: const Color(0xFF9FB8D8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: const Key('sky-dome-info-close'),
+            tooltip: l10n?.skyDomeInfoClose ?? '关闭',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            iconSize: 14,
+            icon: const Icon(Icons.close, color: Color(0xFF9FB8D8)),
+            onPressed: onClose,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SkyDomePainter extends CustomPainter {

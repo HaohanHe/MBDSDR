@@ -1683,5 +1683,55 @@
   "settingsGatewayNfcWriteNeedEndpoint": "请先填写电脑地址与端口再写入标签",
   "skyDomeNightOn": "夜间（环境光）",
   "skyDomeSun": "太阳",
-  "skyDomeMoon": "月亮"
+  "skyDomeMoon": "月亮",
+  "skyDomeInfoStarMag": "视星等 {mag}",
+  "@skyDomeInfoStarMag": {
+    "placeholders": {
+      "mag": {
+        "type": "String"
+      }
+    }
+  },
+  "skyDomeInfoStarCon": "星座 {con}",
+  "@skyDomeInfoStarCon": {
+    "placeholders": {
+      "con": {
+        "type": "String"
+      }
+    }
+  },
+  "skyDomeInfoStarAsterism": "星官 {asterism}",
+  "@skyDomeInfoStarAsterism": {
+    "placeholders": {
+      "asterism": {
+        "type": "String"
+      }
+    }
+  },
+  "skyDomeInfoAltAz": "高度 {alt}° · 方位 {az}°",
+  "@skyDomeInfoAltAz": {
+    "placeholders": {
+      "alt": {
+        "type": "String"
+      },
+      "az": {
+        "type": "String"
+      }
+    }
+  },
+  "skyDomeInfoMoonPhase": "月亮 · 照亮 {pct}%（{trend}）",
+  "@skyDomeInfoMoonPhase": {
+    "placeholders": {
+      "pct": {
+        "type": "String"
+      },
+      "trend": {
+        "type": "String"
+      }
+    }
+  },
+  "skyDomeWaxing": "盈",
+  "skyDomeWaning": "亏",
+  "skyDomeInfoLowPrecision": "低精度历表",
+  "skyDomeInfoClose": "关闭"
 }

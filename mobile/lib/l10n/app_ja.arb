@@ -1174,5 +1174,14 @@
   "settingsGatewayNfcWriteNeedEndpoint": "先に PC のアドレスとポートを入力してください",
   "skyDomeNightOn": "夜間（環境光）",
   "skyDomeSun": "太陽",
-  "skyDomeMoon": "月"
+  "skyDomeMoon": "月",
+  "skyDomeInfoStarMag": "等級 {mag}",
+  "skyDomeInfoStarCon": "星座 {con}",
+  "skyDomeInfoStarAsterism": "星官 {asterism}",
+  "skyDomeInfoAltAz": "高度 {alt}° · 方位 {az}°",
+  "skyDomeInfoMoonPhase": "月 · 照度 {pct}%（{trend}）",
+  "skyDomeWaxing": "満ちていく",
+  "skyDomeWaning": "欠けていく",
+  "skyDomeInfoLowPrecision": "低精度暦",
+  "skyDomeInfoClose": "閉じる"
 }

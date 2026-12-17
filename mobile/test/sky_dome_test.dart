@@ -10,6 +10,7 @@ import 'package:mbdsdr_mobile/astro/sky_assets.dart';
 import 'package:mbdsdr_mobile/astro/star_names.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart' show SkySite;
 import 'package:mbdsdr_mobile/astro/tle.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/satellite.dart';
 import 'package:mbdsdr_mobile/services/orientation_service.dart';
 import 'package:mbdsdr_mobile/services/light_sensor.dart';
@@ -219,6 +220,7 @@ void main() {
   _registerAmbientLightTest();
   _registerSunMoonTest();
   _registerStarLabelTest();
+  _registerInfoCardTest();
 }
 
 
@@ -490,3 +492,96 @@ void _registerStarLabelTest() {
 
 // 占位类型，仅用于 dynamic 分支不误命中（永不实例化）。
 class _SkyDomePainterProbe {}
+
+
+void _registerInfoCardTest() {
+  testWidgets('点选亮星弹信息卡：名称/星等/星官/高度方位，可关闭', (tester) async {
+    final SkyAssets assets = SkyAssets(
+      stars: <SkyStar>[
+        // 春分正午 UTC、赤道测站：RA 0h Dec −52° 位于正南仰角 ~38°，避开顶部提示条。
+        SkyStar(raDeg: 0, decDeg: -52, vmag: 0.1, bv: 0.0, hip: 100),
+      ],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+      names: const <int, StarNameEntry>{
+        100: StarNameEntry(
+          zh: '测试亮星',
+          en: 'TestStar',
+          con: 'Tst',
+          asterisms: <String>['测试官'],
+        ),
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2024, 3, 20, 12),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // 用画笔拿到的亮星名实际方位（LST 有几十角分漂移，不写死 180/38）。
+    ({double az, double alt, String text})? label;
+    for (final CustomPaint cp in tester.widgetList<CustomPaint>(
+      find.byType(CustomPaint),
+    )) {
+      final dynamic p = cp.painter;
+      try {
+        final dynamic labels = p.starLabels;
+        if (labels is List && labels.isNotEmpty) {
+          final dynamic first = labels.first;
+          label = (
+            az: first.az as double,
+            alt: first.alt as double,
+            text: first.text as String,
+          );
+          break;
+        }
+      } catch (_) {}
+    }
+    expect(label, isNotNull, reason: '测试星应生成星名标签');
+    final Offset topLeft = tester.getTopLeft(find.byType(SkyDome));
+    final Offset starPoint = skyDomeProject(
+      azDeg: label!.az,
+      altDeg: label.alt,
+      centerAzDeg: 180,
+      centerAltDeg: 28,
+      fovDeg: 96,
+      center: const Offset(150, 150),
+      radius: 150,
+    )!;
+    await tester.tapAt(topLeft + starPoint);
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-info-card')), findsOneWidget);
+    expect(find.textContaining('测试亮星'), findsOneWidget);
+    expect(find.textContaining('视星等 0.1'), findsOneWidget);
+    expect(find.textContaining('星座 Tst'), findsOneWidget);
+    expect(find.textContaining('星官 测试官'), findsOneWidget);
+    expect(find.textContaining('高度'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sky-dome-info-close')));
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-info-card')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+}

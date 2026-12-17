@@ -4302,6 +4302,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增亮星名标签用例（假星名层，验证传给画笔与暗星过滤）） | 2026-12-17 23:59 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L137（亮星名标签）+ sky_dome 3 处锚点重定位（48/305/369）） | 2026-12-17 23:59 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L137 协调行） | 2026-12-17 23:59 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（SkyDome 点选亮星/太阳/月亮弹信息卡（名称/星等/星座/星官/高度方位/月相，可关闭）） | 2026-12-18 00:07 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 9 个对象信息卡键（zh）） | 2026-12-18 00:07 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 9 个对象信息卡键（en）） | 2026-12-18 00:07 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 9 个对象信息卡键（ja）） | 2026-12-18 00:07 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增点选亮星弹信息卡并关闭用例） | 2026-12-18 00:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
