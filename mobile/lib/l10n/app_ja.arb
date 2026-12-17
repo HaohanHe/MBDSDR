@@ -1144,5 +1144,6 @@
   "agentAuditAccepted": "承認して実行",
   "agentAuditDismissed": "無視",
   "agentAuditSucceeded": "成功",
-  "agentAuditFailed": "失敗：{error}"
+  "agentAuditFailed": "失敗：{error}",
+  "skyPassOfflineBadge": "オフライン星暦・誤差の可能性"
 }

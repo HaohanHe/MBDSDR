@@ -4154,6 +4154,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（更新 settingsAgentReceiverWatchHelp） | 2026-12-17 20:12 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（更新 settingsAgentReceiverWatchHelp） | 2026-12-17 20:12 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L111：移动端接收机常驻在线（冷启动自动连接+回前台重试）+ 真机闭环） | 2026-12-17 20:13 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（过境逐条离线降级：_NextPassCard/_PassList 在离线星历快照时标「离线星历·可能偏差」（调用点行数不变）） | 2026-12-17 20:18 | 本笔 |
+| `mobile/test/sky_page_test.dart` | 冲刺线/6fc90c2d（新增离线星历徽标测试（下一场卡+过境行≥2 处；保留 SGP4 来源）） | 2026-12-17 20:18 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyPassOfflineBadge（离线星历·可能偏差）zh/en/ja） | 2026-12-17 20:18 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 skyPassOfflineBadge） | 2026-12-17 20:18 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 skyPassOfflineBadge） | 2026-12-17 20:18 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

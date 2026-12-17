@@ -1161,13 +1161,13 @@ class _SkyPageState extends State<SkyPage> {
               child: _NextPassCard(
                 pass: _c.passes.first,
                 strings: t,
-                onTap: () => _c.select(_c.passes.first.name),
+                offline: _c.usingOfflineTle, onTap: () => _c.select(_c.passes.first.name),
               ),
             ),
           passSlot(
             _PassList(
               passes: _c.passes,
-              controller: _c,
+              controller: _c, offline: _c.usingOfflineTle,
               clock: widget._clock,
               settings: widget.settings,
               poseReporter: widget.poseReporter,
@@ -1805,11 +1805,15 @@ class _NextPassCard extends StatelessWidget {
     required this.pass,
     required this.strings,
     required this.onTap,
+    this.offline = false,
   });
 
   final Pass pass;
   final SkyStrings strings;
   final VoidCallback onTap;
+
+  /// 本次过境预测是否来自随包离线星历（联网失败兜底）——是则逐条降级标注。
+  final bool offline;
 
   @override
   Widget build(BuildContext context) {
@@ -1867,6 +1871,29 @@ class _NextPassCard extends StatelessWidget {
                       ),
                       style: AppTokens.auxiliary,
                     ),
+                    if (offline)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            const Icon(
+                              Icons.cloud_off_outlined,
+                              size: 12,
+                              color: AppTokens.warning,
+                            ),
+                            const SizedBox(width: AppTokens.spacingS),
+                            Text(
+                              AppLocalizations.of(context)?.skyPassOfflineBadge ??
+                                  '离线星历·可能偏差',
+                              style: AppTokens.auxiliary.copyWith(
+                                fontSize: AppTokens.annotationFontSize,
+                                color: AppTokens.warning,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1882,6 +1909,7 @@ class _PassList extends StatelessWidget {
   const _PassList({
     required this.passes,
     required this.controller,
+    this.offline = false,
     this.clock,
     this.settings,
     this.poseReporter,
@@ -1889,6 +1917,9 @@ class _PassList extends StatelessWidget {
   });
   final List<Pass> passes;
   final SkyController controller;
+
+  /// 本次过境预测是否来自随包离线星历（联网失败兜底）。
+  final bool offline;
 
   /// 指天视图的时间源；与天空页共用，测试可注入。
   final DateTime Function()? clock;
@@ -1943,17 +1974,31 @@ class _PassList extends StatelessWidget {
             size: AppTokens.iconSizeInlineLg,
           ),
           title: Text(p.name, style: AppTokens.body),
-          subtitle: Text(
-            withSource(
-              t.passSubtitle(
-                '$hh:$mm',
-                p.maxEl.toStringAsFixed(0),
-                '${p.duration.inMinutes}',
-                p.riseAz.toStringAsFixed(0),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                withSource(
+                  t.passSubtitle(
+                    '$hh:$mm',
+                    p.maxEl.toStringAsFixed(0),
+                    '${p.duration.inMinutes}',
+                    p.riseAz.toStringAsFixed(0),
+                  ),
+                  readoutSgp4Prediction(l10n),
+                ),
+                style: AppTokens.auxiliary,
               ),
-              readoutSgp4Prediction(l10n),
-            ),
-            style: AppTokens.auxiliary,
+              if (offline)
+                Text(
+                  l10n?.skyPassOfflineBadge ?? '离线星历·可能偏差',
+                  style: AppTokens.auxiliary.copyWith(
+                    fontSize: AppTokens.annotationFontSize,
+                    color: AppTokens.warning,
+                  ),
+                ),
+            ],
           ),
           // 有真实下行频率才可捕获；无频率者禁用并诚实提示。
           trailing: hasDl

@@ -1144,5 +1144,6 @@
   "agentAuditAccepted": "Approved and ran",
   "agentAuditDismissed": "Dismissed",
   "agentAuditSucceeded": "Succeeded",
-  "agentAuditFailed": "Failed: {error}"
+  "agentAuditFailed": "Failed: {error}",
+  "skyPassOfflineBadge": "Offline ephemeris · may drift"
 }

@@ -78,6 +78,15 @@ class _FakeTleClient extends TleClient {
   DateTime? lastUpdated(TleGroup group) => DateTime.utc(2024);
 }
 
+/** 离线兜底假 TLE 客户端：usedOffline 恒 true，lastUpdated 取当前时刻。 */
+class _OfflineTleClient extends _FakeTleClient {
+  @override
+  bool usedOffline(TleGroup group) => true;
+
+  @override
+  DateTime? lastUpdated(TleGroup group) => DateTime.now().toUtc();
+}
+
 /// 记录 resolve 次数：切 TLE 分组不应重复解析定位。
 class _CountingLocation implements LocationService {
   @override
@@ -520,5 +529,32 @@ void main() {
       isEmpty,
       reason: '空分组必须清空上一组过境，不能继续挂 stations 的 ISS',
     );
+  });
+  testWidgets('离线星历快照：下一场过境卡与每条过境行都标「离线星历·可能偏差」', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _wrap(
+        SkyPage(
+          manualStation: const Station(lat: 40, lon: -100),
+          orientationService: _UnavailableOrientation(),
+          tleClient: _OfflineTleClient(),
+          locationService: _DeniedLocation(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(SkyPage), findsOneWidget);
+    // 离线提示条仍在（页面级），且每条过境都带离线降级徽标（下一场卡 + 过境行）。
+    expect(find.text('离线星历·可能偏差'), findsWidgets);
+    // 离线徽标来自使用离线快照后的过境卡；至少下一场卡一张 + 列表行各一条。
+    final int badgeCount = find.text('离线星历·可能偏差').evaluate().length;
+    expect(badgeCount, greaterThanOrEqualTo(2));
+    // 仍保留 SGP4 预测来源后缀。
+    expect(find.textContaining('预测·SGP4'), findsWidgets);
   });
 }
