@@ -4086,6 +4086,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/services/ai_client.dart` | 冲刺线/6fc90c2d（Qwen3 文本模型请求显式 enable_thinking=false 控成本） | 2026-12-17 18:24 | 本笔 |
 | `mobile/test/ai_client_test.dart` | 冲刺线/6fc90c2d（新增 Qwen3-8B 关闭 thinking 断言） | 2026-12-17 18:24 | 本笔 |
 | `mbdsdr_ai/model_manager.py` | 冲刺线/6fc90c2d（chat/chat_stream 对 Qwen3 非 VL 模型 enable_thinking=false） | 2026-12-17 18:24 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L100 Qwen3-8B 默认模型+关思考+真机真实对话） | 2026-12-17 18:32 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
