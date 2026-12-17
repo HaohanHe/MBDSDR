@@ -4079,6 +4079,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增主动 Agent 规则与面板测试） | 2026-12-17 18:09 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（新增 AI 页无 key 本地值守面板测试） | 2026-12-17 18:09 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L99 移动端主动 Agent v1 本地值守层与面板） | 2026-12-17 18:12 | 本笔 |
+| `mobile/lib/services/ai_client.dart` | 冲刺线/6fc90c2d（默认模型改 Qwen/Qwen3-8B（8B级，用户指定）） | 2026-12-17 18:22 | 本笔 |
+| `mobile/lib/services/settings_service.dart` | 冲刺线/6fc90c2d（默认 apiModel Qwen/Qwen3-8B） | 2026-12-17 18:22 | 本笔 |
+| `mobile/test/settings_service_test.dart` | 冲刺线/6fc90c2d（默认模型断言更新 Qwen/Qwen3-8B） | 2026-12-17 18:22 | 本笔 |
+| `desktop/ai_panel.py` | 冲刺线/6fc90c2d（AI 配置默认模型兜底改 Qwen/Qwen3-8B） | 2026-12-17 18:22 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

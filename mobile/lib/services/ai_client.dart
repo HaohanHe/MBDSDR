@@ -293,7 +293,7 @@ class ContextCompaction {
 // ---------------------------------------------------------------------------
 
 class AiClient {
-  static const String defaultModel = 'Qwen/Qwen2.5-7B-Instruct';
+  static const String defaultModel = 'Qwen/Qwen3-8B';
   static const String _endpoint =
       'https://api.siliconflow.cn/v1/chat/completions';
 

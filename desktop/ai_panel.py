@@ -797,7 +797,7 @@ class AIPanel(QWidget):
         model_edit = QLineEdit()
         model_edit.setText(
             (self.agent.config.model if self.agent else None)
-            or self._saved_config.get("model", "Qwen/Qwen3-VL-8B-Thinking")
+            or self._saved_config.get("model", "Qwen/Qwen3-8B")
         )
         form.addRow(self.tr("模型:"), model_edit)
 
@@ -975,7 +975,7 @@ class AIPanel(QWidget):
         final_model = (
             model
             or self._saved_config.get("model", "")
-            or os.environ.get("MBDSDR_MODEL", "Qwen/Qwen3-VL-8B-Thinking")
+            or os.environ.get("MBDSDR_MODEL", "Qwen/Qwen3-8B")
         )
 
         from mbdsdr_ai.model_manager import is_local_endpoint

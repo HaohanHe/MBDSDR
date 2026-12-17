@@ -118,7 +118,7 @@ void main() {
     expect(s.rtlHost, '');
     expect(s.rtlPort, 1234);
     expect(s.apiKey, '');
-    expect(s.apiModel, 'Qwen/Qwen2.5-7B-Instruct');
+    expect(s.apiModel, 'Qwen/Qwen3-8B');
     expect(s.stationLat, isNull);
     expect(s.stationLon, isNull);
     expect(s.stationAlt, isNull);

@@ -125,7 +125,7 @@ class FlutterSecureStorageStore implements SecureStore {
 }
 
 // ---------------------------------------------------------------- 键名与默认值
-const String kDefaultApiModel = 'Qwen/Qwen2.5-7B-Instruct';
+const String kDefaultApiModel = 'Qwen/Qwen3-8B';
 const String kDefaultThemeName = '默认';
 
 const String _kRtlHost = 'rtlHost';
