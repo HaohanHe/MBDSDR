@@ -56,7 +56,12 @@ const Map<String, dynamic> _sky = <String, dynamic>{
     'rotation': 0.0,
   },
   'stars': <Map<String, dynamic>>[
-    <String, dynamic>{'name': 'Alpha', 'az_deg': 110.0, 'alt_deg': 35.0, 'mag': 1.0},
+    <String, dynamic>{
+      'name': 'Alpha',
+      'az_deg': 110.0,
+      'alt_deg': 35.0,
+      'mag': 1.0,
+    },
   ],
   'bodies': <Map<String, dynamic>>[],
   'objects': <Map<String, dynamic>>[
@@ -74,22 +79,26 @@ const Map<String, dynamic> _sky = <String, dynamic>{
 };
 
 class _FakeClient extends DeviceGatewayClient {
-  _FakeClient(this.payload,
-      {this.panoramaPayload,
-      this.panoramaError,
-      this.passesPayload,
-      this.passesError})
-      : super(host: '127.0.0.1', port: 8771);
+  _FakeClient(
+    this.payload, {
+    this.panoramaPayload,
+    this.panoramaError,
+    this.passesPayload,
+    this.passesError,
+  }) : super(host: '127.0.0.1', port: 8771);
   final Map<String, dynamic> payload;
   final Map<String, dynamic>? panoramaPayload;
+
   /// 可变：测试中途模拟全景不可达，验证「上次观测条件」降级。
   Object? panoramaError;
   final Map<String, dynamic>? passesPayload;
+
   /// 可变：测试中途模拟网关不可达，验证「上次过境」降级。
   Object? passesError;
   int skyCalls = 0;
   int panoramaCalls = 0;
   int passesCalls = 0;
+
   /// 可变：测试中途模拟网关不可达，验证「上次结果」降级。
   Object? skyError;
   @override
@@ -185,14 +194,24 @@ void main() {
     expect(snapshot.objects.single.frequencyHz, 437800000.0);
     expect(snapshot.objects.single.opticalVisible, isTrue);
     expect(snapshot.stale, isFalse);
-    expect(() => RemoteSkySnapshot.parse(<String, dynamic>{
-      ..._sky,
-      'schema': 'wrong',
-    }), throwsFormatException);
-    expect(() => RemoteSkySnapshot.parse(<String, dynamic>{
-      ..._sky,
-      'view': <String, dynamic>{'center_az': double.nan, 'center_alt': 0, 'fov_deg': 60},
-    }), throwsFormatException);
+    expect(
+      () => RemoteSkySnapshot.parse(<String, dynamic>{
+        ..._sky,
+        'schema': 'wrong',
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => RemoteSkySnapshot.parse(<String, dynamic>{
+        ..._sky,
+        'view': <String, dynamic>{
+          'center_az': double.nan,
+          'center_alt': 0,
+          'fov_deg': 60,
+        },
+      }),
+      throwsFormatException,
+    );
   });
 
   test('projection centers the desktop view and rejects offscreen points', () {
@@ -209,24 +228,66 @@ void main() {
     expect(projectRemoteSkyPoint(view, 290, 35), isNull);
   });
 
-  testWidgets('unpaired page is an honest empty state and sends no request', (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('unpaired page is an honest empty state and sends no request', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     final _FakeClient client = _FakeClient(_sky);
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pump();
     expect(find.text('尚未配对桌面网关'), findsOneWidget);
+    // 没有回调时不渲染假按钮；有回调时给「去设置」出口。
+    expect(find.text('去设置'), findsNothing);
     expect(client.skyCalls, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('paired page renders desktop sky and has no control actions', (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('unpaired empty state offers 去设置 action when callback provided', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    final _FakeClient client = _FakeClient(_sky);
+    int opened = 0;
+    await tester.pumpWidget(
+      _wrap(
+        RemoteSkyPage(client: client, onOpenSettings: () => opened++),
+        settings,
+        client,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('尚未配对桌面网关'), findsOneWidget);
+    await tester.tap(find.text('去设置'));
+    await tester.pump();
+    expect(opened, 1);
+    expect(client.skyCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('paired page renders desktop sky and has no control actions', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final _FakeClient client = _FakeClient(_sky);
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
     expect(client.skyCalls, greaterThan(0));
     expect(find.text('ISS'), findsOneWidget);
@@ -237,87 +298,120 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('paired page shows observing conditions from panorama', (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('paired page shows observing conditions from panorama', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
-    final _FakeClient client = _FakeClient(_sky, panoramaPayload: <String, dynamic>{
-      'ok': true,
-      'schema': 'mbdsdr.sky-panorama/1',
-      'weather': <String, dynamic>{'known': true, 'cloud_cover_pct': 32},
-      'sun': <String, dynamic>{'alt_deg': -12.3},
-      'tonight': <String, dynamic>{
-        'index': <String, dynamic>{'known': true, 'score': 62},
+    final _FakeClient client = _FakeClient(
+      _sky,
+      panoramaPayload: <String, dynamic>{
+        'ok': true,
+        'schema': 'mbdsdr.sky-panorama/1',
+        'weather': <String, dynamic>{'known': true, 'cloud_cover_pct': 32},
+        'sun': <String, dynamic>{'alt_deg': -12.3},
+        'tonight': <String, dynamic>{
+          'index': <String, dynamic>{'known': true, 'score': 62},
+        },
       },
-    });
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
     expect(client.panoramaCalls, greaterThan(0));
-    expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'),
-        findsOneWidget);
+    expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('missing weather stays unknown instead of assuming clear sky',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('missing weather stays unknown instead of assuming clear sky', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
-    final _FakeClient client = _FakeClient(_sky, panoramaPayload: <String, dynamic>{
-      'ok': true,
-      'schema': 'mbdsdr.sky-panorama/1',
-      'weather': <String, dynamic>{'known': false},
-      'sun': <String, dynamic>{'alt_deg': 5.0},
-      'tonight': <String, dynamic>{
-        'index': <String, dynamic>{'known': false},
+    final _FakeClient client = _FakeClient(
+      _sky,
+      panoramaPayload: <String, dynamic>{
+        'ok': true,
+        'schema': 'mbdsdr.sky-panorama/1',
+        'weather': <String, dynamic>{'known': false},
+        'sun': <String, dynamic>{'alt_deg': 5.0},
+        'tonight': <String, dynamic>{
+          'index': <String, dynamic>{'known': false},
+        },
       },
-    });
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('观测条件: 云量 未知 · 太阳高度 5.0° · 观星指数 未知'),
-        findsOneWidget);
+    expect(find.text('观测条件: 云量 未知 · 太阳高度 5.0° · 观星指数 未知'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('panorama failure degrades to unknown without hiding the sky',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('panorama failure degrades to unknown without hiding the sky', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
-    final _FakeClient client =
-        _FakeClient(_sky, panoramaError: const FormatException('bad panorama'));
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    final _FakeClient client = _FakeClient(
+      _sky,
+      panoramaError: const FormatException('bad panorama'),
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
     expect(find.text('ISS'), findsOneWidget);
-    expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
-        findsOneWidget);
+    expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('next pass is shown with countdown and honest empty states',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('next pass is shown with countdown and honest empty states', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final double nowSec =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
-    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 1,
-      'passes': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'name': 'ISS',
-          'rise_unix': nowSec + 600,
-          'set_unix': nowSec + 900,
-          'max_alt_deg': 43.0,
-        },
-      ],
-    });
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 600,
+            'set_unix': nowSec + 900,
+            'max_alt_deg': 43.0,
+          },
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
     expect(client.passesCalls, greaterThan(0));
     expect(find.textContaining('下一过境：ISS'), findsOneWidget);
@@ -326,38 +420,57 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('empty and failed pass data are labelled, not treated as clear',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('empty and failed pass data are labelled, not treated as clear', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
-    final _FakeClient empty = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 0,
-      'passes': <Map<String, dynamic>>[],
-    });
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: empty), settings, empty));
+    final _FakeClient empty = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 0,
+        'passes': <Map<String, dynamic>>[],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: empty), settings, empty),
+    );
     await tester.pumpAndSettle();
     expect(find.text('下一过境：未来 24 小时无过境'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
 
-    final _FakeClient failed =
-        _FakeClient(_sky, passesError: const FormatException('no tle'));
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: failed), settings, failed));
+    final _FakeClient failed = _FakeClient(
+      _sky,
+      passesError: const FormatException('no tle'),
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: failed), settings, failed),
+    );
     await tester.pumpAndSettle();
     expect(find.text('下一过境：未知（桌面端未提供数据）'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('network failure keeps last sky and labels it offline',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('network failure keeps last sky and labels it offline', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final _FakeClient client = _FakeClient(_sky);
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
     expect(find.text('ISS'), findsOneWidget);
     expect(find.textContaining('未联网 · 上次结果'), findsNothing);
@@ -373,27 +486,36 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('passes failure keeps last pass and labels it offline',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('passes failure keeps last pass and labels it offline', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final double nowSec =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
-    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 1,
-      'passes': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'name': 'ISS',
-          'rise_unix': nowSec + 600,
-          'set_unix': nowSec + 900,
-          'max_alt_deg': 43.0,
-        },
-      ],
-    });
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 600,
+            'set_unix': nowSec + 900,
+            'max_alt_deg': 43.0,
+          },
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('下一过境：ISS'), findsOneWidget);
     expect(find.textContaining('过境未联网'), findsNothing);
@@ -409,64 +531,83 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('conditions failure keeps last conditions and labels it offline',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
-    await settings.load();
-    settings.controlHubHost = '127.0.0.1';
-    settings.deviceGatewayToken = 'tok-1';
-    final _FakeClient client = _FakeClient(_sky, panoramaPayload: <String, dynamic>{
-      'ok': true,
-      'schema': 'mbdsdr.sky-panorama/1',
-      'weather': <String, dynamic>{'known': true, 'cloud_cover_pct': 32},
-      'sun': <String, dynamic>{'alt_deg': -12.3},
-      'tonight': <String, dynamic>{
-        'index': <String, dynamic>{'known': true, 'score': 62},
-      },
-    });
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
-    await tester.pumpAndSettle();
-    expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'),
-        findsOneWidget);
+  testWidgets(
+    'conditions failure keeps last conditions and labels it offline',
+    (tester) async {
+      final SettingsService settings = SettingsService(
+        kv: _MemKv(),
+        secure: _MemSecure(),
+      );
+      await settings.load();
+      settings.controlHubHost = '127.0.0.1';
+      settings.deviceGatewayToken = 'tok-1';
+      final _FakeClient client = _FakeClient(
+        _sky,
+        panoramaPayload: <String, dynamic>{
+          'ok': true,
+          'schema': 'mbdsdr.sky-panorama/1',
+          'weather': <String, dynamic>{'known': true, 'cloud_cover_pct': 32},
+          'sun': <String, dynamic>{'alt_deg': -12.3},
+          'tonight': <String, dynamic>{
+            'index': <String, dynamic>{'known': true, 'score': 62},
+          },
+        },
+      );
+      await tester.pumpWidget(
+        _wrap(RemoteSkyPage(client: client), settings, client),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'), findsOneWidget);
 
-    client.panoramaError = const SocketException('offline');
-    await tester.tap(find.byIcon(Icons.refresh));
-    await tester.pumpAndSettle();
+      client.panoramaError = const SocketException('offline');
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pumpAndSettle();
 
-    // 取不到新条件时保留上次结果，不能退化成「云量 未知」。
-    expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'),
-        findsOneWidget);
-    expect(find.textContaining('观测条件未联网 · 上次结果'), findsOneWidget);
-    expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
-        findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      // 取不到新条件时保留上次结果，不能退化成「云量 未知」。
+      expect(find.text('观测条件: 云量 32% · 太阳高度 -12.3° · 观星指数 62'), findsOneWidget);
+      expect(find.textContaining('观测条件未联网 · 上次结果'), findsOneWidget);
+      expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
-  testWidgets('next pass within 30 minutes raises one system alert',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('next pass within 30 minutes raises one system alert', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final double nowSec =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
-    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 1,
-      'passes': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'name': 'ISS',
-          'rise_unix': nowSec + 600,
-          'set_unix': nowSec + 900,
-          'max_alt_deg': 43.0,
-          'downlink_hz': 145800000.0,
-          'downlink_mode': 'sstv',
-        },
-      ],
-    });
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 600,
+            'set_unix': nowSec + 900,
+            'max_alt_deg': 43.0,
+            'downlink_hz': 145800000.0,
+            'downlink_mode': 'sstv',
+          },
+        ],
+      },
+    );
     final _FakeAlerts alerts = _FakeAlerts();
     await tester.pumpWidget(
-        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+      _wrap(
+        RemoteSkyPage(client: client, passAlerts: alerts),
+        settings,
+        client,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(alerts.shown.length, 1);
     expect(alerts.shown.single['body'], contains('ISS'));
@@ -481,36 +622,47 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('pass outside the alert window is scheduled, not fired now',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('pass outside the alert window is scheduled, not fired now', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final double nowSec =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
-    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 1,
-      'passes': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'name': 'ISS',
-          'rise_unix': nowSec + 3600,
-          'set_unix': nowSec + 3900,
-          'max_alt_deg': 43.0,
-        },
-      ],
-    });
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 3600,
+            'set_unix': nowSec + 3900,
+            'max_alt_deg': 43.0,
+          },
+        ],
+      },
+    );
     final _FakeAlerts alerts = _FakeAlerts();
     await tester.pumpWidget(
-        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+      _wrap(
+        RemoteSkyPage(client: client, passAlerts: alerts),
+        settings,
+        client,
+      ),
+    );
     await tester.pumpAndSettle();
     // 窗口还没到：现在不打扰，但预约在 rise-30min 的系统闹钟。
     expect(alerts.shown, isEmpty);
     expect(alerts.scheduled.length, 1);
     final DateTime at = alerts.scheduled.single['at']! as DateTime;
-    expect(at.millisecondsSinceEpoch ~/ 1000,
-        closeTo(nowSec + 3600 - 1800, 2));
+    expect(at.millisecondsSinceEpoch ~/ 1000, closeTo(nowSec + 3600 - 1800, 2));
     expect(alerts.scheduled.single['body']! as String, contains('ISS'));
     expect(alerts.scheduled.single['body']! as String, contains('30'));
     // 页面如实告诉用户提醒已预约，而不是悄悄排完不吭声。
@@ -524,57 +676,82 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('unavailable system alerts are surfaced honestly', (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('unavailable system alerts are surfaced honestly', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final double nowSec =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
-    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 1,
-      'passes': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'name': 'ISS',
-          'rise_unix': nowSec + 3600,
-          'set_unix': nowSec + 3900,
-          'max_alt_deg': 43.0,
-        },
-      ],
-    });
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 3600,
+            'set_unix': nowSec + 3900,
+            'max_alt_deg': 43.0,
+          },
+        ],
+      },
+    );
     final _FakeAlerts alerts = _FakeAlerts()..available = false;
     await tester.pumpWidget(
-        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+      _wrap(
+        RemoteSkyPage(client: client, passAlerts: alerts),
+        settings,
+        client,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(alerts.scheduled.length, 1);
     expect(find.text('系统提醒不可用 · 仅应用内倒计时'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('pass already in progress clears the system alert',
-      (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+  testWidgets('pass already in progress clears the system alert', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final double nowSec =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
-    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 1,
-      'passes': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'name': 'ISS',
-          'rise_unix': nowSec - 60,
-          'set_unix': nowSec + 600,
-          'max_alt_deg': 43.0,
-        },
-      ],
-    });
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec - 60,
+            'set_unix': nowSec + 600,
+            'max_alt_deg': 43.0,
+          },
+        ],
+      },
+    );
     final _FakeAlerts alerts = _FakeAlerts();
     await tester.pumpWidget(
-        _wrap(RemoteSkyPage(client: client, passAlerts: alerts), settings, client));
+      _wrap(
+        RemoteSkyPage(client: client, passAlerts: alerts),
+        settings,
+        client,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(alerts.shown, isEmpty);
     expect(alerts.cancelled, isNotEmpty);
@@ -582,27 +759,35 @@ void main() {
   });
 
   testWidgets('next pass shows catalog downlink and mode', (tester) async {
-    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
     await settings.load();
     settings.controlHubHost = '127.0.0.1';
     settings.deviceGatewayToken = 'tok-1';
     final double nowSec =
         DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
-    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
-      'schema': 'mbdsdr.sat-passes/1',
-      'count': 1,
-      'passes': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'name': 'ISS',
-          'rise_unix': nowSec + 600,
-          'set_unix': nowSec + 900,
-          'max_alt_deg': 43.0,
-          'downlink_hz': 145800000.0,
-          'downlink_mode': 'sstv',
-        },
-      ],
-    });
-    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 600,
+            'set_unix': nowSec + 900,
+            'max_alt_deg': 43.0,
+            'downlink_hz': 145800000.0,
+            'downlink_mode': 'sstv',
+          },
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('下行 145.800 MHz SSTV'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -612,29 +797,38 @@ void main() {
     final String source = File('lib/app/home_shell.dart').readAsStringSync();
     expect(source, contains("import '../pages/remote_sky_page.dart';"));
     expect(source, contains('l10n.tooltipRemoteSky'));
-    expect(source, contains('const RemoteSkyPage()'));
+    expect(source, contains('RemoteSkyPage(onOpenSettings: _openGatewaySettings)'));
   });
 
-  test('gateway client sky method is GET with bearer and no request body', () async {
-    Uri? seenUrl;
-    String? seenMethod;
-    Map<String, String>? seenHeaders;
-    String? seenBody;
-    final DeviceGatewayClient client = DeviceGatewayClient(
-      host: '127.0.0.1',
-      port: 8771,
-      transport: (Uri url, String method, Map<String, String> headers, String? body) async {
-        seenUrl = url;
-        seenMethod = method;
-        seenHeaders = headers;
-        seenBody = body;
-        return GatewayHttpResponse(200, jsonEncode(_sky));
-      },
-    );
-    await client.sky('tok-1');
-    expect(seenUrl?.path, '/sky');
-    expect(seenMethod, 'GET');
-    expect(seenHeaders?['Authorization'], 'Bearer tok-1');
-    expect(seenBody, isNull);
-  });
+  test(
+    'gateway client sky method is GET with bearer and no request body',
+    () async {
+      Uri? seenUrl;
+      String? seenMethod;
+      Map<String, String>? seenHeaders;
+      String? seenBody;
+      final DeviceGatewayClient client = DeviceGatewayClient(
+        host: '127.0.0.1',
+        port: 8771,
+        transport:
+            (
+              Uri url,
+              String method,
+              Map<String, String> headers,
+              String? body,
+            ) async {
+              seenUrl = url;
+              seenMethod = method;
+              seenHeaders = headers;
+              seenBody = body;
+              return GatewayHttpResponse(200, jsonEncode(_sky));
+            },
+      );
+      await client.sky('tok-1');
+      expect(seenUrl?.path, '/sky');
+      expect(seenMethod, 'GET');
+      expect(seenHeaders?['Authorization'], 'Bearer tok-1');
+      expect(seenBody, isNull);
+    },
+  );
 }

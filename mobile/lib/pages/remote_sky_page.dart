@@ -20,12 +20,17 @@ class RemoteSkyPage extends StatefulWidget {
     @visibleForTesting this.client,
     @visibleForTesting this.clientBuilder,
     @visibleForTesting this.passAlerts,
+    this.onOpenSettings,
   });
 
   final DeviceGatewayClient? client;
   final DeviceGatewayClient Function(String host, int port)? clientBuilder;
+
   /// 系统过境提醒；测试注入 fake，生产用本地通知实现。
   final PassAlertNotifier? passAlerts;
+
+  /// 未配对空态的「去设置」：先退出本页，再由外壳切到设置页并滚到多设备网关分区。
+  final VoidCallback? onOpenSettings;
 
   @override
   State<RemoteSkyPage> createState() => _RemoteSkyPageState();
@@ -47,20 +52,26 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   bool _configured = false;
   String? _error;
   RemoteSkySnapshot? _snapshot;
+
   /// 最近一次成功拿到 `/sky` 的本机时刻（只用于「未联网·上次结果」标注）。
   DateTime? _lastSkyOkLocal;
+
   /// 最近一次成功拿到 `/passes` 的本机时刻；与天空分开记。
   DateTime? _lastPassesOkLocal;
+
   /// 最近一次成功拿到 `/panorama` 的本机时刻；与天空/过境分开记。
   DateTime? _lastConditionsOkLocal;
   Map<String, dynamic>? _conditions;
   Map<String, dynamic>? _passes;
   String _configurationKey = '';
   PassAlertNotifier? _passAlerts;
+
   /// 已经为哪一次过境（rise_unix 取整）发过系统提醒；同一过境只提醒一次。
   int? _alertedRiseUnix;
+
   /// 已经为哪一次过境预约了「窗口起点」系统提醒；应用关闭也由系统闹钟触发。
   int? _scheduledRiseUnix;
+
   /// 系统提醒不可用时为 true（插件缺失或授权被拒），页面据此如实提示。
   bool _alertUnavailable = false;
 
@@ -75,10 +86,14 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     _timer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
     // 天气/观星指数变化慢，且 /panorama 可能现采网络数据：60 秒足够。
     _conditionsTimer = Timer.periodic(
-        const Duration(seconds: 60), (_) => _refreshConditions());
+      const Duration(seconds: 60),
+      (_) => _refreshConditions(),
+    );
     // 过境预报由桌面按本地 TLE 现算；1 分钟刷新足够，且避免高频读盘。
     _passesTimer = Timer.periodic(
-        const Duration(seconds: 60), (_) => _refreshPasses());
+      const Duration(seconds: 60),
+      (_) => _refreshPasses(),
+    );
   }
 
   @override
@@ -102,7 +117,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   }
 
   void _configureClient() {
-    final String key = '${_settings.controlHubHost}|'
+    final String key =
+        '${_settings.controlHubHost}|'
         '${_settings.deviceGatewayPort}|'
         '${_settings.deviceGatewayToken}|'
         '${_settings.deviceGatewayPaired}';
@@ -125,8 +141,10 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     if (widget.client != null) {
       _client = widget.client;
     } else {
-      final builder = widget.clientBuilder ??
-          (String host, int port) => DeviceGatewayClient(host: host, port: port);
+      final builder =
+          widget.clientBuilder ??
+          (String host, int port) =>
+              DeviceGatewayClient(host: host, port: port);
       _client = builder(_settings.controlHubHost, _settings.deviceGatewayPort);
     }
   }
@@ -268,8 +286,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       riseUnix: rise.toDouble(),
       setUnix: set.toDouble(),
       maxAlt: maxAlt is num ? maxAlt.toDouble() : null,
-      downlinkHz: downlinkHz is num && downlinkHz.isFinite &&
-              downlinkHz >= 1e5 && downlinkHz <= 1e11
+      downlinkHz:
+          downlinkHz is num &&
+              downlinkHz.isFinite &&
+              downlinkHz >= 1e5 &&
+              downlinkHz <= 1e11
           ? downlinkHz.toDouble()
           : null,
       downlinkMode: downlinkMode is String && downlinkMode.trim().isNotEmpty
@@ -283,7 +304,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     String body = l10n.remoteSkyPassAlertBody(pass.name, minutes);
     final double? hz = pass.downlinkHz;
     if (hz != null) {
-      body = '$body · '
+      body =
+          '$body · '
           '${l10n.remoteSkyPassDownlink((hz / 1e6).toStringAsFixed(3))}';
       final String? mode = pass.downlinkMode;
       if (mode != null) body = '$body ${mode.toUpperCase()}';
@@ -299,8 +321,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final PassAlertNotifier? alerter = _passAlerts;
     final _NextPass? pass = _parseNextPass();
-    final double now =
-        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final double now = DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
     if (pass == null || pass.riseUnix <= now) {
       _alertedRiseUnix = null;
       _scheduledRiseUnix = null;
@@ -375,15 +396,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   String? _alertLine(AppLocalizations l10n) {
     final _NextPass? pass = _parseNextPass();
     if (pass == null) return null;
-    final double now =
-        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final double now = DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
     if (pass.riseUnix <= now) return null;
     if (_scheduledRiseUnix == pass.riseUnix.round()) {
       final DateTime at = DateTime.fromMillisecondsSinceEpoch(
         ((pass.riseUnix - _passAlertWindow.inSeconds) * 1000).round(),
         isUtc: true,
       ).toLocal();
-      final String clock = '${at.hour.toString().padLeft(2, '0')}:'
+      final String clock =
+          '${at.hour.toString().padLeft(2, '0')}:'
           '${at.minute.toString().padLeft(2, '0')}';
       return l10n.remoteSkyPassAlertScheduled(clock);
     }
@@ -407,10 +428,10 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       (pass.riseUnix * 1000).round(),
       isUtc: true,
     ).toLocal();
-    final String clock = '${riseLocal.hour.toString().padLeft(2, '0')}:'
+    final String clock =
+        '${riseLocal.hour.toString().padLeft(2, '0')}:'
         '${riseLocal.minute.toString().padLeft(2, '0')}';
-    final double now =
-        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final double now = DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
     final String timing;
     if (pass.riseUnix <= now && pass.setUnix > now) {
       timing = l10n.remoteSkyPassInProgress;
@@ -490,6 +511,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
               icon: Icons.cloud_outlined,
               title: l10n.remoteSkyUnpaired,
               message: l10n.remoteSkyUnpairedHint,
+              actionLabel: widget.onOpenSettings == null
+                  ? null
+                  : l10n.chatOpenSettings,
+              onAction: widget.onOpenSettings == null
+                  ? null
+                  : () {
+                      Navigator.of(context).maybePop();
+                      widget.onOpenSettings!();
+                    },
             )
           : Column(
               children: <Widget>[
@@ -500,7 +530,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (conditions != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppTokens.spacingL),
+                      horizontal: AppTokens.spacingL,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(conditions, style: AppTokens.auxiliary),
@@ -509,7 +540,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (nextPass != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppTokens.spacingL),
+                      horizontal: AppTokens.spacingL,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(nextPass, style: AppTokens.auxiliary),
@@ -518,7 +550,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (alertLine != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppTokens.spacingL),
+                      horizontal: AppTokens.spacingL,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
@@ -532,7 +565,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (_error != null && snapshot != null && !snapshot.stale)
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppTokens.spacingL),
+                      horizontal: AppTokens.spacingL,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
@@ -544,7 +578,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (_passesFailed && _passes != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppTokens.spacingL),
+                      horizontal: AppTokens.spacingL,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
@@ -556,12 +591,14 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (_conditionsFailed && _conditions != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppTokens.spacingL),
+                      horizontal: AppTokens.spacingL,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
                         l10n.remoteSkyConditionsOffline(
-                            _hms(_lastConditionsOkLocal)),
+                          _hms(_lastConditionsOkLocal),
+                        ),
                         style: const TextStyle(color: AppTokens.warning),
                       ),
                     ),
@@ -569,8 +606,10 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.all(AppTokens.spacingL),
-                    child: Text('${l10n.remoteSkyError}: $_error',
-                        style: const TextStyle(color: AppTokens.danger)),
+                    child: Text(
+                      '${l10n.remoteSkyError}: $_error',
+                      style: const TextStyle(color: AppTokens.danger),
+                    ),
                   ),
                 if (snapshot == null && _loading)
                   const LinearProgressIndicator(minHeight: 2),
@@ -582,12 +621,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                 if (snapshot != null) ...<Widget>[
                   if (snapshot.stale)
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppTokens.spacingL),
-                      child: Text(l10n.remoteSkyStale,
-                          style: const TextStyle(color: AppTokens.warning)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL,
+                      ),
+                      child: Text(
+                        l10n.remoteSkyStale,
+                        style: const TextStyle(color: AppTokens.warning),
+                      ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: AppTokens.spacingL),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.spacingL,
+                    ),
                     child: Text(
                       '${l10n.remoteSkyViewMeta} · '
                       'AZ ${snapshot.view.centerAz.toStringAsFixed(1)}° · '
@@ -607,26 +652,36 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                             padding: const EdgeInsets.all(AppTokens.spacingL),
                             itemCount: snapshot.objects.length,
                             itemBuilder: (BuildContext context, int index) {
-                              final RemoteSkyPoint point = snapshot.objects[index];
+                              final RemoteSkyPoint point =
+                                  snapshot.objects[index];
                               final String frequency = point.frequencyHz == null
                                   ? ''
                                   : ' · ${(point.frequencyHz! / 1e6).toStringAsFixed(6)} MHz';
                               return Padding(
-                                padding: const EdgeInsets.only(right: AppTokens.spacingM),
+                                padding: const EdgeInsets.only(
+                                  right: AppTokens.spacingM,
+                                ),
                                 child: SizedBox(
                                   width: 240,
                                   child: Card(
                                     child: Padding(
-                                      padding: const EdgeInsets.all(AppTokens.spacingM),
+                                      padding: const EdgeInsets.all(
+                                        AppTokens.spacingM,
+                                      ),
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         mainAxisSize: MainAxisSize.min,
                                         children: <Widget>[
-                                          Text(point.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AppTokens.body),
-                                          const SizedBox(height: AppTokens.spacingS),
+                                          Text(
+                                            point.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTokens.body,
+                                          ),
+                                          const SizedBox(
+                                            height: AppTokens.spacingS,
+                                          ),
                                           // 小屏/长频点时详情会换行；用 Flexible + 省略号
                                           // 保证卡片内不溢出，而不是裁掉别人看不到的内容。
                                           Flexible(
@@ -673,7 +728,11 @@ class _RemoteSkyPainter extends CustomPainter {
 
   final RemoteSkySnapshot snapshot;
 
-  void _gridLine(Canvas canvas, Size size, List<({double az, double alt})> points) {
+  void _gridLine(
+    Canvas canvas,
+    Size size,
+    List<({double az, double alt})> points,
+  ) {
     final Paint paint = Paint()
       ..color = AppTokens.textAt(0.10)
       ..strokeWidth = 1;
@@ -681,7 +740,10 @@ class _RemoteSkyPainter extends CustomPainter {
     bool started = false;
     for (final point in points) {
       final projected = projectRemoteSkyPoint(
-          snapshot.view, point.az, point.alt);
+        snapshot.view,
+        point.az,
+        point.alt,
+      );
       if (projected == null) {
         started = false;
         continue;
@@ -703,7 +765,10 @@ class _RemoteSkyPainter extends CustomPainter {
   void _label(Canvas canvas, Offset offset, String text, Color color) {
     if (text.isEmpty) return;
     final TextPainter painter = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(color: color, fontSize: AppTokens.annotationFontSize)),
+      text: TextSpan(
+        text: text,
+        style: TextStyle(color: color, fontSize: AppTokens.annotationFontSize),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     painter.paint(canvas, Offset(offset.dx + 6, offset.dy - 6));
@@ -725,7 +790,10 @@ class _RemoteSkyPainter extends CustomPainter {
 
     for (final RemoteSkyPoint star in snapshot.stars) {
       final projected = projectRemoteSkyPoint(
-          snapshot.view, star.azDeg, star.altDeg);
+        snapshot.view,
+        star.azDeg,
+        star.altDeg,
+      );
       if (projected == null) continue;
       final Offset offset = Offset(
         size.width / 2 + projected.x * size.shortestSide / 2,
@@ -753,7 +821,10 @@ class _RemoteSkyPainter extends CustomPainter {
       ...snapshot.objects,
     ]) {
       final projected = projectRemoteSkyPoint(
-          snapshot.view, point.azDeg, point.altDeg);
+        snapshot.view,
+        point.azDeg,
+        point.altDeg,
+      );
       if (projected == null) continue;
       final Offset offset = Offset(
         size.width / 2 + projected.x * size.shortestSide / 2,
@@ -770,7 +841,11 @@ class _RemoteSkyPainter extends CustomPainter {
           ..close();
         canvas.drawPath(diamond, paint);
       } else {
-        canvas.drawCircle(offset, point.type == 'sun' || point.type == 'moon' ? 4 : 3, paint);
+        canvas.drawCircle(
+          offset,
+          point.type == 'sun' || point.type == 'moon' ? 4 : 3,
+          paint,
+        );
       }
       _label(canvas, offset, point.name, color);
     }

@@ -583,7 +583,10 @@ class _HomeShellState extends State<HomeShell>
           icon: const Icon(Icons.cloud_outlined),
           tooltip: l10n.tooltipRemoteSky,
           onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const RemoteSkyPage()),
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  RemoteSkyPage(onOpenSettings: _openGatewaySettings),
+            ),
           ),
         ),
         // 「帮助」入口：应用内手册（sdroxide F1 模式），快速开始/页面导览/
