@@ -4174,6 +4174,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（点主动值守通知切到 AI 值守页（_openAgentWatchTab，索引 2）） | 2026-12-17 20:48 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L115：点通知直达 AI 值守页 + 更正 L114 API key 持久化记录） | 2026-12-17 20:48 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（修正 L115：一行仅保留一个四元组（verify_claims 通过）） | 2026-12-17 20:51 | 本笔 |
+| `mbdsdr_ai/proactive_briefing.py` | 冲刺线/6fc90c2d（新增桌面侧主动值守规则引擎（重连/过境/站址/信号四规则+留痕）） | 2026-12-17 20:53 | 本笔 |
+| `mbdsdr_ai/tests/test_proactive_briefing.py` | 冲刺线/6fc90c2d（主动值守规则引擎 6 项单测（固定时钟/无设备）） | 2026-12-17 20:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
