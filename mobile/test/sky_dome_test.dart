@@ -221,6 +221,7 @@ void main() {
   _registerSunMoonTest();
   _registerStarLabelTest();
   _registerInfoCardTest();
+  _registerPlanetTest();
 }
 
 
@@ -581,6 +582,56 @@ void _registerInfoCardTest() {
     await tester.tap(find.byKey(const Key('sky-dome-info-close')));
     await tester.pump();
     expect(find.byKey(const Key('sky-dome-info-card')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+}
+
+
+void _registerPlanetTest() {
+  testWidgets('行星：渲染不抛异常且地平上行星传给画笔', (tester) async {
+    final SkyAssets assets = SkyAssets(
+      stars: const <SkyStar>[],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              // 2024-12-07 木星冲日：木星整夜在地平上。
+              now: DateTime.utc(2024, 12, 7, 12),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    int planetCount = 0;
+    for (final CustomPaint cp in tester.widgetList<CustomPaint>(
+      find.byType(CustomPaint),
+    )) {
+      final dynamic p = cp.painter;
+      try {
+        final dynamic planets = p.planets;
+        if (planets is List) planetCount = planets.length;
+      } catch (_) {}
+    }
+    expect(planetCount, greaterThan(0), reason: '木星冲日应有地平上行星');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
   });

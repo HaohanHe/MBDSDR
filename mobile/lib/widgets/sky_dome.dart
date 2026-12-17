@@ -25,6 +25,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import '../app/tokens.dart';
 import '../astro/asterism_overlay.dart';
 import '../astro/coordinates.dart';
+import '../astro/planets.dart';
 import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
 import '../astro/sky_transform.dart';
@@ -187,6 +188,7 @@ class _SkyInfo {
     this.asterism = '',
     this.moonIllum,
     this.moonWaxing = true,
+    this.distAu,
   });
 
   final String kind; // 'star' | 'sun' | 'moon'
@@ -199,6 +201,7 @@ class _SkyInfo {
   final String asterism;
   final double? moonIllum;
   final bool moonWaxing;
+  final double? distAu;
 }
 
 class _DomePoint {
@@ -300,6 +303,29 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       String con,
       String asterism,
     })>[];
+  List<
+    ({
+      String id,
+      String zh,
+      String en,
+      double az,
+      double alt,
+      double distAu,
+      int color,
+    })
+  >
+  _planets =
+      const <
+        ({
+          String id,
+          String zh,
+          String en,
+          double az,
+          double alt,
+          double distAu,
+          int color,
+        })
+      >[];
   ({double az, double alt})? _sunPos;
   ({double az, double alt})? _moonPos;
   double _moonIllum = 0;
@@ -504,6 +530,18 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       String con,
       String asterism,
     })>[];
+      _planets =
+          const <
+            ({
+              String id,
+              String zh,
+              String en,
+              double az,
+              double alt,
+              double distAu,
+              int color,
+            })
+          >[];
       _sunPos = null;
       _moonPos = null;
       return;
@@ -633,6 +671,76 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     _moonPos = (az: ma.azDeg, alt: ma.altDeg);
     _moonIllum = mp.illuminated;
     _moonWaxing = mp.waxing;
+
+    // 5.1) 五大行星（低精度历表 → 地平；只留地平上的）。
+    final List<
+      ({
+        String id,
+        String zh,
+        String en,
+        double az,
+        double alt,
+        double distAu,
+        int color,
+        double raDeg,
+        double decDeg,
+      })
+    >
+    planetsUp = <
+      ({
+        String id,
+        String zh,
+        String en,
+        double az,
+        double alt,
+        double distAu,
+        int color,
+        double raDeg,
+        double decDeg,
+      })
+    >[];
+    for (final PlanetPosition p in planetPositions(jd)) {
+      final AzAlt pa = planetAltAz(
+        planet: p,
+        jd: jd,
+        latDeg: st.lat,
+        lonDeg: st.lon,
+      );
+      if (pa.altDeg <= 0) continue;
+      planetsUp.add((
+        id: p.id,
+        zh: p.nameZh,
+        en: p.nameEn,
+        az: pa.azDeg,
+        alt: pa.altDeg,
+        distAu: p.distanceAu,
+        color: p.colorArgb,
+        raDeg: p.raDeg,
+        decDeg: p.decDeg,
+      ));
+    }
+    _planets = <
+      ({
+        String id,
+        String zh,
+        String en,
+        double az,
+        double alt,
+        double distAu,
+        int color,
+      })
+    >[
+      for (final p in planetsUp)
+        (
+          id: p.id,
+          zh: p.zh,
+          en: p.en,
+          az: p.az,
+          alt: p.alt,
+          distAu: p.distAu,
+          color: p.color,
+        ),
+    ];
 
     _stars = stars;
     _segments = segs;
@@ -770,6 +878,20 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         ),
       );
     }
+    for (final p in _planets) {
+      considerBody(
+        (az: p.az, alt: p.alt),
+        22.0,
+        _SkyInfo(
+          kind: 'planet',
+          nameZh: p.zh,
+          nameEn: p.en,
+          az: p.az,
+          alt: p.alt,
+          distAu: p.distAu,
+        ),
+      );
+    }
     for (final ({double az, double alt, double vmag, String zh, String en, String con, String asterism}) l
         in _starLabels) {
       considerBody(
@@ -881,6 +1003,8 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     sunLabel: l10n?.skyDomeSun ?? '太阳',
                     moonLabel: l10n?.skyDomeMoon ?? '月亮',
                     starLabels: starLabelTexts,
+                    planets: _planets,
+                    preferEn: preferEn,
                     visible: widget.visible,
                     navVisible: widget.navVisible,
                     selectedName: widget.selectedName,
@@ -1136,6 +1260,16 @@ class _SkyInfoCard extends StatelessWidget {
         );
       }
       sub.add(altAz);
+    } else if (info.kind == 'planet') {
+      title = preferEn && info.nameEn.isNotEmpty
+          ? info.nameEn
+          : (info.nameZh.isNotEmpty ? info.nameZh : info.nameEn);
+      if (info.distAu != null) {
+        final String au = info.distAu!.toStringAsFixed(2);
+        sub.add(l10n?.skyDomeInfoDistanceAu(au) ?? '距离 $au AU');
+      }
+      sub.add(altAz);
+      sub.add(l10n?.skyDomeInfoLowPrecision ?? '低精度历表');
     } else if (info.kind == 'moon') {
       final int pct = ((info.moonIllum ?? 0) * 100).round();
       final String trendZh = info.moonWaxing ? '盈' : '亏';
@@ -1222,6 +1356,19 @@ class _SkyDomePainter extends CustomPainter {
     this.sunLabel = '太阳',
     this.moonLabel = '月亮',
     this.starLabels = const <({double az, double alt, String text})>[],
+    this.planets =
+        const <
+          ({
+            String id,
+            String zh,
+            String en,
+            double az,
+            double alt,
+            double distAu,
+            int color,
+          })
+        >[],
+    this.preferEn = false,
     required this.visible,
     required this.navVisible,
     required this.selectedName,
@@ -1245,6 +1392,19 @@ class _SkyDomePainter extends CustomPainter {
   final String sunLabel;
   final String moonLabel;
   final List<({double az, double alt, String text})> starLabels;
+  final List<
+    ({
+      String id,
+      String zh,
+      String en,
+      double az,
+      double alt,
+      double distAu,
+      int color,
+    })
+  >
+  planets;
+  final bool preferEn;
   final List<SatVisibility> visible;
   final List<SatVisibility> navVisible;
   final String? selectedName;
@@ -1400,6 +1560,66 @@ class _SkyDomePainter extends CustomPainter {
           const Color(0xFFD9E6FF),
         );
       }
+    }
+  }
+
+  void _paintPlanets(
+    Canvas canvas,
+    Size size,
+    Offset? Function(double az, double alt) proj,
+  ) {
+    if (planets.isEmpty) return;
+    final List<Rect> occupied = <Rect>[];
+    for (final p in planets) {
+      final Offset? o = proj(p.az, p.alt);
+      if (o == null) continue;
+      if (o.dx < 6 ||
+          o.dx > size.width - 6 ||
+          o.dy < 6 ||
+          o.dy > size.height - 6) {
+        continue;
+      }
+      final Color c = Color(p.color);
+      canvas.drawCircle(
+        o,
+        13,
+        Paint()
+          ..color = c.withValues(alpha: 0.16)
+          ..blendMode = BlendMode.plus,
+      );
+      canvas.drawCircle(o, 7, Paint()..color = c.withValues(alpha: 0.28));
+      canvas.drawCircle(o, 3.2, Paint()..color = c);
+      canvas.drawCircle(
+        o,
+        5.8,
+        Paint()
+          ..color = c.withValues(alpha: 0.45)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
+      );
+      final TextPainter tp = TextPainter(
+        text: TextSpan(
+          text: preferEn ? p.en : p.zh,
+          style: TextStyle(
+            color: c.withValues(alpha: 0.96),
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final ({Rect rect, Offset anchor})? placed = _placeLabelAvoiding(
+        point: o,
+        labelWidth: tp.width,
+        labelHeight: tp.height,
+        canvasSize: size,
+        occupied: occupied,
+        pad: 2,
+        anchorRadius: 7,
+      );
+      if (placed == null) continue;
+      tp.paint(canvas, placed.rect.topLeft);
+      occupied.add(placed.rect);
     }
   }
 
@@ -1617,6 +1837,9 @@ class _SkyDomePainter extends CustomPainter {
 
     // 6.6) 亮星名：避让已占用标签，放不下就跳过。
     _paintStarLabels(canvas, size, proj);
+
+    // 6.7) 五大行星：彩色点 + 细环 + 名称。
+    _paintPlanets(canvas, size, proj);
 
     // 7) 导航卫星（预测）：暗空心圈，不抢真实轨道目标。
     final Paint navPaint = Paint()

@@ -4309,6 +4309,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增点选亮星弹信息卡并关闭用例） | 2026-12-18 00:07 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L138（对象信息卡）+ sky_dome 3 处锚点重定位（353/417/1406）） | 2026-12-18 00:08 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L138 协调行） | 2026-12-18 00:08 | 本笔 |
+| `mobile/lib/astro/planets.dart` | 冲刺线/6fc90c2d（新增五大行星低精度历表（Schlyter 根数 + 地心黄道→赤道）） | 2026-12-18 00:14 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（SkyDome 叠加五大行星（彩色点/细环/名称/点选信息卡含距离 AU）） | 2026-12-18 00:14 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 skyDomeInfoDistanceAu（zh）） | 2026-12-18 00:14 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 skyDomeInfoDistanceAu（en）） | 2026-12-18 00:14 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 skyDomeInfoDistanceAu（ja）） | 2026-12-18 00:14 | 本笔 |
+| `mobile/test/planets_test.dart` | 冲刺线/6fc90c2d（新增行星历表测试（距日角距上限/木星冲日/距离范围/地平）） | 2026-12-18 00:14 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增行星星图渲染用例） | 2026-12-18 00:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -1733,5 +1733,13 @@
   "skyDomeWaxing": "盈",
   "skyDomeWaning": "亏",
   "skyDomeInfoLowPrecision": "低精度历表",
-  "skyDomeInfoClose": "关闭"
+  "skyDomeInfoClose": "关闭",
+  "skyDomeInfoDistanceAu": "距离 {au} AU",
+  "@skyDomeInfoDistanceAu": {
+    "placeholders": {
+      "au": {
+        "type": "String"
+      }
+    }
+  }
 }

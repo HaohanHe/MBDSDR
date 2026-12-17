@@ -1183,5 +1183,6 @@
   "skyDomeWaxing": "waxing",
   "skyDomeWaning": "waning",
   "skyDomeInfoLowPrecision": "low-precision ephemeris",
-  "skyDomeInfoClose": "Close"
+  "skyDomeInfoClose": "Close",
+  "skyDomeInfoDistanceAu": "Distance {au} AU"
 }
