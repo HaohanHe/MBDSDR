@@ -4344,6 +4344,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_desktop_device_gateway_dialog.py` | 冲刺线/6fc90c2d（新增 LAN 主机状态栏提示发现/回环不宣称发现两用例） | 2026-12-18 00:45 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L144（桌面网关对话框发现提示）） | 2026-12-18 00:46 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L144 协调行） | 2026-12-18 00:46 | 本笔 |
+| `mobile/lib/widgets/nav_bounce_icon.dart` | 冲刺线/6fc90c2d（新增 NavBounceIcon 公共组件（选中 0.80→1.0 easeOutBack 260ms，减弱动态不缩放）） | 2026-12-18 00:51 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（底栏 activeIcon 与侧栏 selectedIcon 接入 NavBounceIcon 弹跳（key 随选中状态重建）） | 2026-12-18 00:51 | 本笔 |
+| `mobile/test/nav_bounce_icon_test.dart` | 冲刺线/6fc90c2d（新增 NavBounceIcon 三项测试（进场/切换/减弱动态）） | 2026-12-18 00:51 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

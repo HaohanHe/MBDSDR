@@ -31,6 +31,7 @@ import '../services/settings_service.dart';
 import '../widgets/connection_status_line.dart';
 import '../widgets/desktop_hardware_status_line.dart';
 import '../widgets/first_run_guide.dart';
+import '../widgets/nav_bounce_icon.dart';
 import 'ai_tools.dart';
 import 'station_controller.dart';
 import 'tokens.dart';
@@ -321,36 +322,63 @@ class _HomeShellState extends State<HomeShell>
   }
 
   /// 宽屏 NavigationRail 目的地（文案走 AppLocalizations，随 locale 重建）。
-  List<NavigationRailDestination> _railDestinations(AppLocalizations l10n) {
+  List<NavigationRailDestination> _railDestinations(
+    AppLocalizations l10n,
+    int selectedIndex,
+  ) {
     return <NavigationRailDestination>[
       NavigationRailDestination(
         icon: const Icon(Icons.waterfall_chart_outlined),
-        selectedIcon: const Icon(Icons.waterfall_chart),
+        selectedIcon: NavBounceIcon(
+          key: ValueKey<String>('rail-0-${selectedIndex == 0}'),
+          icon: Icons.waterfall_chart,
+          active: selectedIndex == 0,
+        ),
         label: Text(l10n.navSpectrum),
       ),
       NavigationRailDestination(
         icon: const Icon(Icons.public_outlined),
-        selectedIcon: const Icon(Icons.public),
+        selectedIcon: NavBounceIcon(
+          key: ValueKey<String>('rail-1-${selectedIndex == 1}'),
+          icon: Icons.public,
+          active: selectedIndex == 1,
+        ),
         label: Text(l10n.navSky),
       ),
       NavigationRailDestination(
         icon: const Icon(Icons.chat_bubble_outline),
-        selectedIcon: const Icon(Icons.chat_bubble),
+        selectedIcon: NavBounceIcon(
+          key: ValueKey<String>('rail-2-${selectedIndex == 2}'),
+          icon: Icons.chat_bubble,
+          active: selectedIndex == 2,
+        ),
         label: Text(l10n.navAi),
       ),
       NavigationRailDestination(
         icon: const Icon(Icons.fiber_manual_record_outlined),
-        selectedIcon: const Icon(Icons.fiber_manual_record),
+        selectedIcon: NavBounceIcon(
+          key: ValueKey<String>('rail-3-${selectedIndex == 3}'),
+          icon: Icons.fiber_manual_record,
+          active: selectedIndex == 3,
+        ),
         label: Text(l10n.navRecordings),
       ),
       NavigationRailDestination(
         icon: const Icon(Icons.history_outlined),
-        selectedIcon: const Icon(Icons.history),
+        selectedIcon: NavBounceIcon(
+          key: ValueKey<String>('rail-4-${selectedIndex == 4}'),
+          icon: Icons.history,
+          active: selectedIndex == 4,
+        ),
         label: Text(l10n.navActivity),
       ),
       NavigationRailDestination(
         icon: const Icon(Icons.settings_outlined),
-        selectedIcon: const Icon(Icons.settings),
+        selectedIcon: NavBounceIcon(
+          key: ValueKey<String>('rail-5-${selectedIndex == 5}'),
+          icon: Icons.settings,
+          active: selectedIndex == 5,
+        ),
         label: Text(l10n.navSettings),
       ),
     ];
@@ -362,12 +390,19 @@ class _HomeShellState extends State<HomeShell>
   /// [stackIndex] 指向 IndexedStack 子页下标，底栏位置与页下标解耦。
   List<({BottomNavigationBarItem item, int stackIndex})> _barDestinations(
     AppLocalizations l10n,
+    int selectedStackIndex,
   ) {
     return <({BottomNavigationBarItem item, int stackIndex})>[
       (
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.waterfall_chart_outlined),
-          activeIcon: const Icon(Icons.waterfall_chart),
+          activeIcon: NavBounceIcon(
+            key: ValueKey<String>(
+              'bar-0-${selectedStackIndex == 0}',
+            ),
+            icon: Icons.waterfall_chart,
+            active: selectedStackIndex == 0,
+          ),
           label: l10n.navSpectrum,
         ),
         stackIndex: 0,
@@ -375,7 +410,13 @@ class _HomeShellState extends State<HomeShell>
       (
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.public_outlined),
-          activeIcon: const Icon(Icons.public),
+          activeIcon: NavBounceIcon(
+            key: ValueKey<String>(
+              'bar-1-${selectedStackIndex == 1}',
+            ),
+            icon: Icons.public,
+            active: selectedStackIndex == 1,
+          ),
           label: l10n.navSky,
         ),
         stackIndex: 1,
@@ -383,7 +424,13 @@ class _HomeShellState extends State<HomeShell>
       (
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.chat_bubble_outline),
-          activeIcon: const Icon(Icons.chat_bubble),
+          activeIcon: NavBounceIcon(
+            key: ValueKey<String>(
+              'bar-2-${selectedStackIndex == 2}',
+            ),
+            icon: Icons.chat_bubble,
+            active: selectedStackIndex == 2,
+          ),
           label: l10n.navAi,
         ),
         stackIndex: 2,
@@ -391,7 +438,13 @@ class _HomeShellState extends State<HomeShell>
       (
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.fiber_manual_record_outlined),
-          activeIcon: const Icon(Icons.fiber_manual_record),
+          activeIcon: NavBounceIcon(
+            key: ValueKey<String>(
+              'bar-3-${selectedStackIndex == 3}',
+            ),
+            icon: Icons.fiber_manual_record,
+            active: selectedStackIndex == 3,
+          ),
           label: l10n.navRecordings,
         ),
         stackIndex: 3,
@@ -399,7 +452,13 @@ class _HomeShellState extends State<HomeShell>
       (
         item: BottomNavigationBarItem(
           icon: const Icon(Icons.settings_outlined),
-          activeIcon: const Icon(Icons.settings),
+          activeIcon: NavBounceIcon(
+            key: ValueKey<String>(
+              'bar-5-${selectedStackIndex == 5}',
+            ),
+            icon: Icons.settings,
+            active: selectedStackIndex == 5,
+          ),
           label: l10n.navSettings,
         ),
         stackIndex: 5,
@@ -743,7 +802,10 @@ class _HomeShellState extends State<HomeShell>
         final AppBar appBar = _buildAppBar(l10n);
         final Widget body = _buildBody();
         final List<({BottomNavigationBarItem item, int stackIndex})>
-        barDestinations = _barDestinations(l10n);
+        barDestinations = _barDestinations(
+          l10n,
+          _index == 4 ? -1 : _index,
+        );
         if (constraints.maxWidth >= 720) {
           return Scaffold(
             appBar: appBar,
@@ -753,7 +815,7 @@ class _HomeShellState extends State<HomeShell>
                   extended: constraints.maxWidth >= 900,
                   selectedIndex: _index,
                   onDestinationSelected: _switchTab,
-                  destinations: _railDestinations(l10n),
+                  destinations: _railDestinations(l10n, _index),
                 ),
                 const VerticalDivider(
                   width: 1,
