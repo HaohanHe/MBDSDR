@@ -763,7 +763,7 @@ void _registerDsoCardTest() {
       objects: const <DsoObject>[
         DsoObject(
           name: 'TST1',
-          dsoType: 'OC',
+          dsoType: 'cluster',
           raDeg: 0,
           decDeg: -52,
           constellation: 'Tst',
@@ -821,6 +821,7 @@ void _registerDsoCardTest() {
     await tester.pump();
     expect(find.byKey(const Key('sky-dome-info-card')), findsOneWidget);
     expect(find.textContaining('测试星团'), findsOneWidget);
+    expect(find.textContaining('星团'), findsWidgets);
     expect(find.textContaining('视星等 5.8'), findsOneWidget);
     expect(find.textContaining('星座 Tst'), findsOneWidget);
     expect(find.textContaining('视大小 20′'), findsOneWidget);

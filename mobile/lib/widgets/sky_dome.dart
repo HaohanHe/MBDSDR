@@ -223,6 +223,7 @@ class _SkyInfo {
     this.moonWaxing = true,
     this.distAu,
     this.sizeArcmin,
+    this.dsoType = '',
   });
 
   final String kind; // 'star' | 'sun' | 'moon'
@@ -237,6 +238,27 @@ class _SkyInfo {
   final bool moonWaxing;
   final double? distAu;
   final double? sizeArcmin;
+  final String dsoType;
+}
+
+/// 深空天体类型 → 本地化短标签；未知类型返回空串（不硬译）。
+String _dsoTypeLabel(String type, AppLocalizations? l10n) {
+  switch (type) {
+    case 'cluster':
+      return l10n?.skyDsoTypeCluster ?? '星团';
+    case 'galaxy':
+      return l10n?.skyDsoTypeGalaxy ?? '星系';
+    case 'nebula':
+      return l10n?.skyDsoTypeNebula ?? '星云';
+    case 'supernova_remnant':
+      return l10n?.skyDsoTypeSnr ?? '超新星遗迹';
+    case 'double_star':
+      return l10n?.skyDsoTypeDouble ?? '双星';
+    case 'cluster_nebula':
+      return l10n?.skyDsoTypeClusterNebula ?? '星团+星云';
+    default:
+      return '';
+  }
 }
 
 class _DomePoint {
@@ -347,6 +369,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       String con,
       double? mag,
       double? size,
+      String type,
     })
   >
   _dsoInfos =
@@ -359,6 +382,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           String con,
           double? mag,
           double? size,
+          String type,
         })
       >[];
   List<
@@ -603,6 +627,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
               String con,
               double? mag,
               double? size,
+              String type,
             })
           >[];
       _planets =
@@ -736,6 +761,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         String con,
         double? mag,
         double? size,
+        String type,
       })
     >
     dsoInfos = <
@@ -747,6 +773,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         String con,
         double? mag,
         double? size,
+        String type,
       })
     >[];
     final DsoCatalog? dso = assets.dsoCatalog;
@@ -765,6 +792,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           con: o.constellation,
           mag: o.magnitude,
           size: o.sizeArcmin,
+          type: o.dsoType,
         ));
       }
     }
@@ -1037,6 +1065,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           vmag: d.mag,
           con: d.con,
           sizeArcmin: d.size,
+          dsoType: d.type,
         ),
       );
     }
@@ -1602,6 +1631,8 @@ class _SkyInfoCard extends StatelessWidget {
       title = preferEn && info.nameEn.isNotEmpty
           ? info.nameEn
           : (info.nameZh.isNotEmpty ? info.nameZh : info.nameEn);
+      final String typeLabel = _dsoTypeLabel(info.dsoType, l10n);
+      if (typeLabel.isNotEmpty) sub.add(typeLabel);
       if (info.vmag != null) {
         sub.add(
           l10n?.skyDomeInfoStarMag(info.vmag!.toStringAsFixed(1)) ??

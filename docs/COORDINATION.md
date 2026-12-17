@@ -4356,6 +4356,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（新增点选 DSO 环弹信息卡用例） | 2026-12-18 01:02 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L146（DSO 信息卡）+ sky_dome 5 处锚点重定位（441/505/898/1556/1987）） | 2026-12-18 01:02 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L146 协调行） | 2026-12-18 01:02 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（DSO 信息卡增加本地化类型行（6 类映射，未知类型留空不硬译）） | 2026-12-18 01:11 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 6 个 DSO 类型键（zh）） | 2026-12-18 01:11 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 6 个 DSO 类型键（en）） | 2026-12-18 01:11 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 6 个 DSO 类型键（ja）） | 2026-12-18 01:11 | 本笔 |
+| `mobile/test/sky_dome_test.dart` | 冲刺线/6fc90c2d（DSO 用例改用 cluster 并断言显示「星团」） | 2026-12-18 01:11 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -1193,5 +1193,11 @@
   "skyPreviewHourMinute": "{h} 時間 {m} 分",
   "skyPreviewHourOnly": "{h} 時間",
   "skyPreviewMinuteOnly": "{m} 分",
-  "skyDomeInfoSizeArcmin": "視直径 {size}′"
+  "skyDomeInfoSizeArcmin": "視直径 {size}′",
+  "skyDsoTypeCluster": "星団",
+  "skyDsoTypeGalaxy": "銀河",
+  "skyDsoTypeNebula": "星雲",
+  "skyDsoTypeSnr": "超新星残骸",
+  "skyDsoTypeDouble": "二重星",
+  "skyDsoTypeClusterNebula": "星団＋星雲"
 }

@@ -1193,5 +1193,11 @@
   "skyPreviewHourMinute": "{h}h {m}m",
   "skyPreviewHourOnly": "{h}h",
   "skyPreviewMinuteOnly": "{m}m",
-  "skyDomeInfoSizeArcmin": "Size {size}′"
+  "skyDomeInfoSizeArcmin": "Size {size}′",
+  "skyDsoTypeCluster": "Cluster",
+  "skyDsoTypeGalaxy": "Galaxy",
+  "skyDsoTypeNebula": "Nebula",
+  "skyDsoTypeSnr": "Supernova remnant",
+  "skyDsoTypeDouble": "Double star",
+  "skyDsoTypeClusterNebula": "Cluster + nebula"
 }

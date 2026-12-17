@@ -1795,5 +1795,11 @@
         "type": "String"
       }
     }
-  }
+  },
+  "skyDsoTypeCluster": "星团",
+  "skyDsoTypeGalaxy": "星系",
+  "skyDsoTypeNebula": "星云",
+  "skyDsoTypeSnr": "超新星遗迹",
+  "skyDsoTypeDouble": "双星",
+  "skyDsoTypeClusterNebula": "星团+星云"
 }
