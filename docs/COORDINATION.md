@@ -4069,6 +4069,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/radio_scan_panel_test.dart` | 冲刺线/6fc90c2d（新增 en/ja 扫描方向本地化且无溢出的 widget 测试） | 2026-12-17 06:35 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L92 InkWell 行号 1552→1560） | 2026-12-17 06:35 | 本笔 |
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（spectrum_page 1240→1253→1254） | 2026-12-17 06:35 | 本笔 |
+| `mobile/lib/services/proactive_agent.dart` | 冲刺线/6fc90c2d（新增本地主动 Agent v1 规则层（重连/站址建议，无需 key）） | 2026-12-17 18:09 | 本笔 |
+| `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（新增本地值守简报面板（观察状态+建议动作+忽略）） | 2026-12-17 18:09 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（AI 页接入主动值守面板（未配置 key 也可见；已配置顶部 compact）） | 2026-12-17 18:09 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（HomeShell 创建并注入 ProactiveAgentController） | 2026-12-17 18:09 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增主动值守 23 键（zh）） | 2026-12-17 18:09 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增主动值守 23 键（en）） | 2026-12-17 18:09 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增主动值守 23 键（ja）） | 2026-12-17 18:09 | 本笔 |
+| `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增主动 Agent 规则与面板测试） | 2026-12-17 18:09 | 本笔 |
+| `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（新增 AI 页无 key 本地值守面板测试） | 2026-12-17 18:09 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -665,4 +665,26 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('AI 页未配置 key 也显示本地主动值守面板（无需 key）', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.firstRunGuideSeen = true;
+    final radio = RadioController();
+
+    await tester.pumpWidget(_wrap(settings, radio));
+    await tester.pump();
+    await tester.tap(find.text('AI'));
+    await tester.pump();
+
+    expect(find.text('本地值守'), findsOneWidget);
+    expect(find.textContaining('接收机 · 未配置地址'), findsOneWidget);
+    expect(find.text('还没有本站位置'), findsOneWidget);
+    expect(find.text('尚未配置 AI API key'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

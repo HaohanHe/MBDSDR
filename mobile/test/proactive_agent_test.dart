@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: MIT
+// 本地主动 Agent v1：规则层 + 简报面板测试（全部注入 fake RadioApi，禁止联网）。
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/dsp/fft_processor.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
+import 'package:mbdsdr_mobile/models/radio_state.dart';
+import 'package:mbdsdr_mobile/models/recording.dart';
+import 'package:mbdsdr_mobile/services/proactive_agent.dart';
+import 'package:mbdsdr_mobile/services/radio_controller.dart';
+import 'package:mbdsdr_mobile/services/settings_service.dart';
+import 'package:mbdsdr_mobile/widgets/proactive_briefing_panel.dart';
+
+class _MemKv implements KvStore {
+  final Map<String, Object?> d = <String, Object?>{};
+  @override
+  String? getString(String k) => d[k] as String?;
+  @override
+  Future<void> setString(String k, String v) async => d[k] = v;
+  @override
+  double? getDouble(String k) => d[k] as double?;
+  @override
+  Future<void> setDouble(String k, double v) async => d[k] = v;
+  @override
+  int? getInt(String k) => d[k] as int?;
+  @override
+  Future<void> setInt(String k, int v) async => d[k] = v;
+  @override
+  bool? getBool(String k) => d[k] as bool?;
+  @override
+  Future<void> setBool(String k, bool v) async => d[k] = v;
+  @override
+  Future<void> remove(String k) async => d.remove(k);
+}
+
+class _MemSecure implements SecureStore {
+  @override
+  Future<String?> get(String k) async => null;
+  @override
+  Future<void> set(String k, String v) async {}
+  @override
+  Future<void> delete(String k) async {}
+}
+
+class _FakeRadio extends ChangeNotifier implements RadioApi {
+  @override
+  ConnectionStatus status = ConnectionStatus.disconnected;
+  @override
+  String? errorMessage;
+  @override
+  int freqHz = 145000000;
+  @override
+  DemodMode mode = DemodMode.nfm;
+  @override
+  double gainDb = 20;
+  @override
+  bool autoGain = true;
+  @override
+  double sampleRateHz = 2.048e6;
+  @override
+  double volume = 0.6;
+  @override
+  bool muted = false;
+  @override
+  void setVolume(double v) {}
+  @override
+  void setMuted(bool m) {}
+  @override
+  bool squelchEnabled = false;
+  @override
+  double squelchThresholdDb = -50;
+  @override
+  bool squelchOpen = false;
+  @override
+  double squelchLevelDb = -120;
+  @override
+  void setSquelchEnabled(bool on) {}
+  @override
+  void setSquelchThresholdDb(double db) {}
+  @override
+  bool get squelchAuto => false;
+  @override
+  void setSquelchAuto(bool on) {}
+
+  String? connectedHost;
+  int? connectedPort;
+  bool failConnect = false;
+
+  @override
+  Future<void> connect(String host, int port) async {
+    connectedHost = host;
+    connectedPort = port;
+    if (failConnect) {
+      errorMessage = 'connection refused';
+      throw StateError('connection refused');
+    }
+    status = ConnectionStatus.connected;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> disconnect() async {
+    status = ConnectionStatus.disconnected;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setFrequencyHz(int hz) async {}
+  @override
+  void setMode(DemodMode mode) {}
+  @override
+  Future<void> setGainDb(double db) async {}
+  @override
+  Future<void> setAutoGain(bool on) async {}
+  @override
+  Future<void> setSampleRateHz(double hz) async {}
+  @override
+  Stream<SpectrumFrame> get spectrumStream => const Stream.empty();
+  @override
+  Stream<Float32List> get audioStream => const Stream.empty();
+  @override
+  bool get recording => false;
+  @override
+  Future<void> startRecording() async {}
+  @override
+  Future<RecordingMeta?> stopRecording() async => null;
+  @override
+  bool scanning = false;
+  @override
+  int? scanHz;
+  @override
+  double scanProgress = 0;
+  @override
+  bool scanPaused = false;
+  @override
+  Future<void> startScan({
+    required int startHz,
+    required int endHz,
+    required int stepHz,
+    required double thresholdDbfs,
+    int dwellMs = 300,
+    ScanDirection direction = ScanDirection.up,
+    int hitHoldMs = 0,
+  }) async {}
+  @override
+  void stopScan() {}
+  @override
+  void pauseScan() {}
+  @override
+  void resumeScan() {}
+}
+
+Widget _wrapPanel(ProactiveAgentController controller, {VoidCallback? onOpenSettings}) {
+  return MaterialApp(
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    locale: const Locale('zh'),
+    home: Scaffold(
+      body: ProactiveBriefingPanel(
+        controller: controller,
+        onOpenSettings: onOpenSettings,
+      ),
+    ),
+  );
+}
+
+Future<void> _loadSettings(SettingsService settings) async {
+  await settings.load();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('配置 host 且断连 → 生成可重连建议；点动作真实 connect 后建议消失', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    settings.rtlPort = 1234;
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+
+    final ProactiveSuggestion reconnect = agent.suggestions
+        .firstWhere((ProactiveSuggestion s) => s.id == 'reconnect_receiver');
+    expect(reconnect.action, ProactiveAction.reconnectReceiver);
+    expect(reconnect.host, '192.168.1.50');
+    expect(reconnect.port, 1234);
+
+    expect(await agent.perform(ProactiveAction.reconnectReceiver), isTrue);
+    expect(radio.connectedHost, '192.168.1.50');
+    expect(radio.connectedPort, 1234);
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isFalse,
+    );
+  });
+
+  test('未配置 host 不出重连建议；缺站址提示设置；忽略后条件消失再出现会恢复', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'reconnect_receiver'),
+      isFalse,
+    );
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'station_missing'),
+      isTrue,
+    );
+
+    agent.dismiss('station_missing');
+    expect(agent.suggestions, isEmpty);
+
+    // 条件先恢复（站址就绪）→ 忽略清除；再缺失 → 重新提醒。
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'station_missing'),
+      isFalse,
+    );
+    settings.stationLat = null;
+    settings.stationLon = null;
+    settings.stationAlt = null;
+    expect(
+      agent.suggestions.any((ProactiveSuggestion s) => s.id == 'station_missing'),
+      isTrue,
+    );
+  });
+
+  test('重连失败保留真实错误并返回 false', () async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    final _FakeRadio radio = _FakeRadio()..failConnect = true;
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+
+    expect(await agent.reconnectReceiver(), isFalse);
+    expect(agent.actionError, contains('connection refused'));
+    expect(agent.busyReconnect, isFalse);
+  });
+
+  testWidgets('简报面板显示真实观察状态与建议，点重连/忽略生效', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await _loadSettings(settings);
+    settings.rtlHost = '192.168.1.50';
+    final _FakeRadio radio = _FakeRadio();
+    final ProactiveAgentController agent = ProactiveAgentController(
+      settings: settings,
+      radio: radio,
+    );
+    addTearDown(agent.dispose);
+
+    await tester.pumpWidget(_wrapPanel(agent));
+    await tester.pump();
+
+    expect(find.text('本地值守'), findsOneWidget);
+    expect(find.textContaining('接收机 · 未连接'), findsOneWidget);
+    expect(find.text('接收机未连接'), findsOneWidget);
+
+    // 忽略站址建议（只留重连建议）。
+    final Finder stationDismiss = find.descendant(
+      of: find.byKey(const ValueKey<String>('station_missing')),
+      matching: find.text('忽略'),
+    );
+    await tester.ensureVisible(stationDismiss);
+    await tester.tap(stationDismiss);
+    await tester.pump();
+    expect(find.text('还没有本站位置'), findsNothing);
+
+    final Finder reconnectBtn = find.descendant(
+      of: find.byKey(const ValueKey<String>('reconnect_receiver')),
+      matching: find.text('重连接收机'),
+    );
+    await tester.ensureVisible(reconnectBtn);
+    await tester.tap(reconnectBtn);
+    await tester.pumpAndSettle();
+    expect(radio.connectedHost, '192.168.1.50');
+    expect(find.textContaining('接收机 · 已连接'), findsOneWidget);
+    expect(find.text('接收机未连接'), findsNothing);
+  });
+}

@@ -23,7 +23,9 @@ import '../models/chat_message.dart';
 import '../models/task_step.dart';
 import '../services/ai_client.dart';
 import '../services/chat_session_store.dart';
+import '../services/proactive_agent.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/proactive_briefing_panel.dart';
 import '../widgets/task_progress.dart';
 import '../widgets/task_templates_bar.dart';
 import 'tools_catalog_page.dart';
@@ -97,6 +99,7 @@ class ChatPage extends StatefulWidget {
     this.onAgentPromptConsumed,
     this.initialDraft,
     this.draftRevision = 0,
+    this.proactiveAgent,
   });
 
   /// 每次发送时构造一个新的 AiClient（外壳注入 key / 工具）。
@@ -125,6 +128,9 @@ class ChatPage extends StatefulWidget {
 
   /// 草稿请求代次：同一页面再次收到入口时也能更新输入框。
   final int draftRevision;
+
+  /// 本地主动 Agent（无需 API key）：提供值守简报与待确认建议动作。
+  final ProactiveAgentController? proactiveAgent;
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -702,9 +708,22 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     if (!widget.isConfigured) {
+      final ProactiveAgentController? agent = widget.proactiveAgent;
       return Scaffold(
         backgroundColor: AppTokens.bgMain,
-        body: SafeArea(child: _buildUnconfigured()),
+        body: SafeArea(
+          child: agent == null
+              ? _buildUnconfigured()
+              : ListView(
+                  children: <Widget>[
+                    ProactiveBriefingPanel(
+                      controller: agent,
+                      onOpenSettings: widget.onOpenSettings,
+                    ),
+                    _buildUnconfiguredModelCard(),
+                  ],
+                ),
+        ),
       );
     }
     return Scaffold(
@@ -714,6 +733,12 @@ class _ChatPageState extends State<ChatPage> {
         child: Column(
           children: <Widget>[
             if (_store != null) _buildSessionBar(),
+            if (widget.proactiveAgent != null)
+              ProactiveBriefingPanel(
+                controller: widget.proactiveAgent!,
+                compact: true,
+                onOpenSettings: widget.onOpenSettings,
+              ),
             Expanded(child: _buildList()),
             if (widget.manualMode) _buildModeStrip(),
             // 任务模板入口：空闲时显示；点击仅把可编辑草稿填入输入框，不自动发送。
@@ -721,6 +746,40 @@ class _ChatPageState extends State<ChatPage> {
             _buildInputBar(),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 未配置模型 key 时的紧凑配置卡片（本地 Agent 面板下方）；保持既有诚实空态文案。
+  Widget _buildUnconfiguredModelCard() {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    return Padding(
+      padding: const EdgeInsets.all(AppTokens.spacingL),
+      child: Column(
+        children: <Widget>[
+          Icon(
+            Icons.key_outlined,
+            size: AppTokens.iconSizeEmpty,
+            color: AppTokens.textAt(AppTokens.textAlphaFaint),
+          ),
+          const SizedBox(height: AppTokens.spacingM),
+          Text(
+            l10n.chatUnconfiguredTitle,
+            style: AppTokens.sectionTitle,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppTokens.spacingS),
+          Text(
+            l10n.chatUnconfiguredMessage,
+            style: AppTokens.auxiliary,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppTokens.spacingM),
+          FilledButton(
+            onPressed: widget.onOpenSettings,
+            child: Text(l10n.chatOpenSettings),
+          ),
+        ],
       ),
     );
   }

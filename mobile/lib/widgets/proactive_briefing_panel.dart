@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MIT
+//
+// 本地主动 Agent 简报面板（v1）：无需 API key 的常驻值守入口。
+// 显示 Agent 正在观察的真实状态 + 待用户同意的建议动作；
+// 不伪造数据、不自动发射、不落盘位置。
+library;
+
+import 'package:flutter/material.dart';
+
+import '../app/tokens.dart';
+import '../l10n/gen/app_localizations.dart';
+import '../services/proactive_agent.dart';
+
+class ProactiveBriefingPanel extends StatelessWidget {
+  const ProactiveBriefingPanel({
+    super.key,
+    required this.controller,
+    this.onOpenSettings,
+    this.compact = false,
+  });
+
+  final ProactiveAgentController controller;
+  final VoidCallback? onOpenSettings;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    if (l10n == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (BuildContext context, _) {
+        final List<ProactiveSuggestion> all = controller.suggestions;
+        final List<ProactiveSuggestion> shown = compact
+            ? all.take(1).toList(growable: false)
+            : all;
+        return Container(
+          margin: EdgeInsets.fromLTRB(
+            AppTokens.spacingL,
+            AppTokens.spacingL,
+            AppTokens.spacingL,
+            compact ? AppTokens.spacingS : AppTokens.spacingL,
+          ),
+          padding: const EdgeInsets.all(AppTokens.spacingL),
+          decoration: AppTokens.cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  const Icon(
+                    Icons.online_prediction_outlined,
+                    size: AppTokens.iconSizeInlineLg,
+                    color: AppTokens.accent,
+                  ),
+                  const SizedBox(width: AppTokens.spacingM),
+                  Expanded(
+                    child: Text(
+                      l10n.agentLocalTitle,
+                      style: AppTokens.sectionTitle,
+                    ),
+                  ),
+                  _StatusPill(
+                    label: controller.chatConfigured
+                        ? l10n.agentChatConfigured
+                        : l10n.agentChatUnconfigured,
+                    active: controller.chatConfigured,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTokens.spacingS),
+              Text(l10n.agentLocalSubtitle, style: AppTokens.auxiliary),
+              const SizedBox(height: AppTokens.spacingM),
+              Wrap(
+                spacing: AppTokens.spacingM,
+                runSpacing: AppTokens.spacingS,
+                children: <Widget>[
+                  _WatchChip(
+                    label: l10n.agentWatchingReceiver,
+                    value: _receiverText(l10n),
+                    color: controller.receiverConnected
+                        ? AppTokens.success
+                        : (controller.receiverConfigured
+                              ? AppTokens.warning
+                              : AppTokens.textAt(AppTokens.textAlphaFaint)),
+                  ),
+                  _WatchChip(
+                    label: l10n.agentWatchingStation,
+                    value: controller.stationReady
+                        ? l10n.agentStationReady
+                        : l10n.agentStationMissing,
+                    color: controller.stationReady
+                        ? AppTokens.success
+                        : AppTokens.warning,
+                  ),
+                ],
+              ),
+              if (shown.isNotEmpty)
+                for (final ProactiveSuggestion s in shown)
+                  _SuggestionCard(
+                    key: ValueKey<String>(s.id),
+                    suggestion: s,
+                    controller: controller,
+                    l10n: l10n,
+                    onOpenSettings: onOpenSettings,
+                  )
+              else if (!compact)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppTokens.spacingM),
+                  child: Text(
+                    l10n.agentNoActionNow,
+                    style: AppTokens.auxiliary,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _receiverText(AppLocalizations l10n) {
+    if (controller.receiverConnected) return l10n.agentReceiverConnected;
+    if (controller.receiverConnecting) return l10n.agentReceiverConnecting;
+    if (!controller.receiverConfigured) {
+      return l10n.agentReceiverUnconfigured;
+    }
+    return l10n.agentReceiverDisconnected;
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, required this.active});
+
+  final String label;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spacingM,
+        vertical: AppTokens.spacingS,
+      ),
+      decoration: BoxDecoration(
+        color: active ? AppTokens.selectedFill : AppTokens.card1,
+        borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+        border: Border.all(color: AppTokens.cardEdge),
+      ),
+      child: Text(
+        label,
+        style: AppTokens.auxiliary.copyWith(
+          fontSize: AppTokens.annotationFontSize,
+          color: active ? AppTokens.selectedText : AppTokens.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+class _WatchChip extends StatelessWidget {
+  const _WatchChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spacingM,
+        vertical: AppTokens.spacingS,
+      ),
+      decoration: BoxDecoration(
+        color: AppTokens.card1,
+        borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+        border: Border.all(color: AppTokens.cardEdge),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: AppTokens.statusDotSize,
+            height: AppTokens.statusDotSize,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          Text(
+            '$label · $value',
+            style: AppTokens.auxiliary.copyWith(
+              fontSize: AppTokens.annotationFontSize,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuggestionCard extends StatelessWidget {
+  const _SuggestionCard({
+    super.key,
+    required this.suggestion,
+    required this.controller,
+    required this.l10n,
+    required this.onOpenSettings,
+  });
+
+  final ProactiveSuggestion suggestion;
+  final ProactiveAgentController controller;
+  final AppLocalizations l10n;
+  final VoidCallback? onOpenSettings;
+
+  bool get _isReconnect =>
+      suggestion.action == ProactiveAction.reconnectReceiver;
+
+  String get _title => _isReconnect
+      ? l10n.agentSuggestionReconnectTitle
+      : l10n.agentSuggestionStationTitle;
+
+  String get _detail => _isReconnect
+      ? l10n.agentReconnectReceiverDetail(
+          suggestion.host ?? '',
+          suggestion.port ?? 0,
+        )
+      : l10n.agentSetStationDetail;
+
+  String get _actionLabel => _isReconnect
+      ? (_isBusy ? l10n.agentBusyReconnect : l10n.agentReconnectReceiver)
+      : l10n.agentSetStation;
+
+  bool get _isBusy => _isReconnect && controller.busyReconnect;
+
+  Future<void> _run(BuildContext context) async {
+    if (!_isReconnect) {
+      onOpenSettings?.call();
+      return;
+    }
+    final bool ok = await controller.perform(ProactiveAction.reconnectReceiver);
+    if (!ok &&
+        controller.actionError != null &&
+        context.mounted) {
+      final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(
+        context,
+      );
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(l10n.agentActionFailed(controller.actionError!)),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String? error = _isReconnect ? controller.actionError : null;
+    return Container(
+      margin: const EdgeInsets.only(top: AppTokens.spacingM),
+      padding: const EdgeInsets.all(AppTokens.spacingM),
+      decoration: BoxDecoration(
+        color: AppTokens.card1,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: AppTokens.cardEdge),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(_title, style: AppTokens.body),
+          const SizedBox(height: AppTokens.spacingS),
+          Text(_detail, style: AppTokens.auxiliary),
+          const SizedBox(height: AppTokens.spacingM),
+          Wrap(
+            spacing: AppTokens.spacingS,
+            runSpacing: AppTokens.spacingS,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              FilledButton.tonal(
+                onPressed: _isBusy ? null : () => _run(context),
+                child: Text(_actionLabel),
+              ),
+              TextButton(
+                onPressed: () => controller.dismiss(suggestion.id),
+                child: Text(l10n.agentDismiss),
+              ),
+            ],
+          ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppTokens.spacingS),
+              child: Text(
+                l10n.agentActionFailed(error),
+                style: AppTokens.auxiliary.copyWith(color: AppTokens.danger),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

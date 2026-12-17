@@ -22,6 +22,7 @@ import '../services/ai_client.dart';
 import '../services/chat_session_store.dart';
 import '../services/device_gateway_status_controller.dart';
 import '../services/pose_reporter.dart';
+import '../services/proactive_agent.dart';
 import '../services/radio_controller.dart';
 import '../services/recording_store.dart';
 import '../services/sat_passes_provider.dart';
@@ -82,6 +83,9 @@ class _HomeShellState extends State<HomeShell> {
   /// 实际音频生命周期仍由 FilePlayer 的原生 generation 决定。
   int _playRequestGeneration = 0;
 
+  /// 本地主动 Agent（无需 API key）：监听设置/射频/站址状态，产出可执行建议。
+  ProactiveAgentController? _proactiveAgent;
+
   /// AI 工具 predict_passes 的数据源（Celestrak TLE + 本地 SGP4）。构造无副作用，
   /// 首次 predict 才联网；与天空页共用同一预测路径，不另造执行链。未注入前
   /// predict_passes 恒回「未配置」诚实空态（见 ai_tools.dart）。
@@ -107,11 +111,24 @@ class _HomeShellState extends State<HomeShell> {
         });
       }
     });
+    // Provider 就绪后创建一次本地主动 Agent；缺少可选依赖时降级不建。
+    if (_proactiveAgent == null) {
+      final SettingsService? settings = _maybeRead<SettingsService>();
+      final RadioController? radio = _maybeRead<RadioController>();
+      if (settings != null && radio != null) {
+        _proactiveAgent = ProactiveAgentController(
+          settings: settings,
+          radio: radio,
+          stations: _maybeRead<StationController>(),
+        );
+      }
+    }
   }
 
   @override
   void dispose() {
     _playSub?.cancel();
+    _proactiveAgent?.dispose();
     super.dispose();
   }
 
@@ -381,6 +398,7 @@ class _HomeShellState extends State<HomeShell> {
               store: chatSessions,
               initialDraft: _chatDraft,
               draftRevision: _chatDraftRevision,
+              proactiveAgent: _proactiveAgent,
             ),
             RecordingsPage(
               radio: radio,
