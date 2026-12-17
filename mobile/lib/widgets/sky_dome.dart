@@ -222,6 +222,7 @@ class _SkyInfo {
     this.moonIllum,
     this.moonWaxing = true,
     this.distAu,
+    this.sizeArcmin,
   });
 
   final String kind; // 'star' | 'sun' | 'moon'
@@ -235,6 +236,7 @@ class _SkyInfo {
   final double? moonIllum;
   final bool moonWaxing;
   final double? distAu;
+  final double? sizeArcmin;
 }
 
 class _DomePoint {
@@ -336,6 +338,29 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       String con,
       String asterism,
     })>[];
+  List<
+    ({
+      double az,
+      double alt,
+      String name,
+      String zhName,
+      String con,
+      double? mag,
+      double? size,
+    })
+  >
+  _dsoInfos =
+      const <
+        ({
+          double az,
+          double alt,
+          String name,
+          String zhName,
+          String con,
+          double? mag,
+          double? size,
+        })
+      >[];
   List<
     ({
       String id,
@@ -568,6 +593,18 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
       String con,
       String asterism,
     })>[];
+      _dsoInfos =
+          const <
+            ({
+              double az,
+              double alt,
+              String name,
+              String zhName,
+              String con,
+              double? mag,
+              double? size,
+            })
+          >[];
       _planets =
           const <
             ({
@@ -690,6 +727,28 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
 
     // 4) 亮深空天体（星等可用的 M/NGC 亮目标，画小环）。
     final List<_DomePoint> dsos = <_DomePoint>[];
+    final List<
+      ({
+        double az,
+        double alt,
+        String name,
+        String zhName,
+        String con,
+        double? mag,
+        double? size,
+      })
+    >
+    dsoInfos = <
+      ({
+        double az,
+        double alt,
+        String name,
+        String zhName,
+        String con,
+        double? mag,
+        double? size,
+      })
+    >[];
     final DsoCatalog? dso = assets.dsoCatalog;
     if (dso != null) {
       for (final DsoObject o in dso.objects) {
@@ -698,6 +757,15 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         final aa = altAz(o.raDeg, o.decDeg);
         if (aa.alt <= 0) continue;
         dsos.add(_DomePoint(aa.az, aa.alt, mag, 1.0));
+        dsoInfos.add((
+          az: aa.az,
+          alt: aa.alt,
+          name: o.name,
+          zhName: o.zhName,
+          con: o.constellation,
+          mag: o.magnitude,
+          size: o.sizeArcmin,
+        ));
       }
     }
 
@@ -784,6 +852,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     _segments = segs;
     _mw = mw;
     _dsos = dsos;
+    _dsoInfos = dsoInfos;
     _starLabels = starLabels;
   }
 
@@ -952,6 +1021,22 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           vmag: l.vmag,
           con: l.con,
           asterism: l.asterism,
+        ),
+      );
+    }
+    for (final d in _dsoInfos) {
+      considerBody(
+        (az: d.az, alt: d.alt),
+        15.0,
+        _SkyInfo(
+          kind: 'dso',
+          nameZh: d.zhName.isNotEmpty ? d.zhName : d.name,
+          nameEn: d.name,
+          az: d.az,
+          alt: d.alt,
+          vmag: d.mag,
+          con: d.con,
+          sizeArcmin: d.size,
         ),
       );
     }
@@ -1511,6 +1596,25 @@ class _SkyInfoCard extends StatelessWidget {
           l10n?.skyDomeInfoStarAsterism(info.asterism) ??
               '星官 ${info.asterism}',
         );
+      }
+      sub.add(altAz);
+    } else if (info.kind == 'dso') {
+      title = preferEn && info.nameEn.isNotEmpty
+          ? info.nameEn
+          : (info.nameZh.isNotEmpty ? info.nameZh : info.nameEn);
+      if (info.vmag != null) {
+        sub.add(
+          l10n?.skyDomeInfoStarMag(info.vmag!.toStringAsFixed(1)) ??
+              '视星等 ${info.vmag!.toStringAsFixed(1)}',
+        );
+      }
+      if (info.con.isNotEmpty) {
+        sub.add(l10n?.skyDomeInfoStarCon(info.con) ?? '星座 ${info.con}');
+      }
+      if (info.sizeArcmin != null) {
+        final double sz = info.sizeArcmin!;
+        final String szText = sz >= 10 ? sz.round().toString() : sz.toStringAsFixed(1);
+        sub.add(l10n?.skyDomeInfoSizeArcmin(szText) ?? '视大小 $szText′');
       }
       sub.add(altAz);
     } else if (info.kind == 'planet') {

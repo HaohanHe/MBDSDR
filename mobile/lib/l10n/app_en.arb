@@ -1192,5 +1192,6 @@
   "skyPreviewMinusSpan": "Preview −{span}",
   "skyPreviewHourMinute": "{h}h {m}m",
   "skyPreviewHourOnly": "{h}h",
-  "skyPreviewMinuteOnly": "{m}m"
+  "skyPreviewMinuteOnly": "{m}m",
+  "skyDomeInfoSizeArcmin": "Size {size}′"
 }

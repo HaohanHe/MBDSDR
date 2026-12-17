@@ -1787,5 +1787,13 @@
         "type": "String"
       }
     }
+  },
+  "skyDomeInfoSizeArcmin": "视大小 {size}′",
+  "@skyDomeInfoSizeArcmin": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
   }
 }

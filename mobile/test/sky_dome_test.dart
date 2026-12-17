@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/astro/asterism_overlay.dart';
+import 'package:mbdsdr_mobile/astro/dso.dart';
 import 'package:mbdsdr_mobile/astro/sky_assets.dart';
 import 'package:mbdsdr_mobile/astro/star_names.dart';
 import 'package:mbdsdr_mobile/astro/sky_transform.dart' show SkySite;
@@ -223,6 +224,7 @@ void main() {
   _registerInfoCardTest();
   _registerPlanetTest();
   _registerSearchTest();
+  _registerDsoCardTest();
   _registerDaySkyTest();
 }
 
@@ -742,5 +744,90 @@ void _registerDaySkyTest() {
       skyDomeStarVisibilityFactor(-10),
       greaterThan(skyDomeStarVisibilityFactor(-2)),
     );
+  });
+}
+
+
+void _registerDsoCardTest() {
+  testWidgets('点选深空天体环弹信息卡：名称/星等/星座/视大小', (tester) async {
+    final DsoCatalog catalog = DsoCatalog(
+      meta: const DsoMetadata(
+        schema: 'test',
+        source: 'test',
+        sourceUrl: '',
+        license: 'test',
+        attribution: 'test',
+        count: 1,
+        generatedUtc: '2026-01-01T00:00:00Z',
+      ),
+      objects: const <DsoObject>[
+        DsoObject(
+          name: 'TST1',
+          dsoType: 'OC',
+          raDeg: 0,
+          decDeg: -52,
+          constellation: 'Tst',
+          zhName: '测试星团',
+          magnitude: 5.8,
+          sizeArcmin: 20,
+        ),
+      ],
+    );
+    final SkyAssets assets = SkyAssets(
+      stars: const <SkyStar>[],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+      dsoCatalog: catalog,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2024, 3, 20, 12),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // RA 0h Dec −52° 在赤道测站春分正午：正南仰角约 38°。
+    final Offset p = skyDomeProject(
+      azDeg: 180,
+      altDeg: 38,
+      centerAzDeg: 180,
+      centerAltDeg: 28,
+      fovDeg: 96,
+      center: const Offset(150, 150),
+      radius: 150,
+    )!;
+    final Offset topLeft = tester.getTopLeft(find.byType(SkyDome));
+    await tester.tapAt(topLeft + p);
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-info-card')), findsOneWidget);
+    expect(find.textContaining('测试星团'), findsOneWidget);
+    expect(find.textContaining('视星等 5.8'), findsOneWidget);
+    expect(find.textContaining('星座 Tst'), findsOneWidget);
+    expect(find.textContaining('视大小 20′'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sky-dome-info-close')));
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-info-card')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
   });
 }

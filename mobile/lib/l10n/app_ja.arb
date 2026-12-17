@@ -1192,5 +1192,6 @@
   "skyPreviewMinusSpan": "プレビュー −{span}",
   "skyPreviewHourMinute": "{h} 時間 {m} 分",
   "skyPreviewHourOnly": "{h} 時間",
-  "skyPreviewMinuteOnly": "{m} 分"
+  "skyPreviewMinuteOnly": "{m} 分",
+  "skyDomeInfoSizeArcmin": "視直径 {size}′"
 }
