@@ -262,11 +262,34 @@ String _dsoTypeLabel(String type, AppLocalizations? l10n) {
 }
 
 class _DomePoint {
-  const _DomePoint(this.az, this.alt, this.intensity, this.size);
+  const _DomePoint(
+    this.az,
+    this.alt,
+    this.intensity,
+    this.size, [
+    this.dsoType = '',
+  ]);
   final double az;
   final double alt;
   final double intensity;
+
+  /// DSO 为视大小（角分）；银河点云为 1.0。
   final double size;
+
+  /// DSO 类型（cluster/galaxy/nebula/supernova_remnant/double_star）；银河为空串。
+  final String dsoType;
+}
+
+/// DSO 标记半径：基础符号半径与真实角径取大者（放大视场时大天体自然变大，封顶 14 逻辑像素）。
+double skyDomeDsoRadiusPx({
+  required double baseRadius,
+  required double sizeArcmin,
+  required double domeRadius,
+  required double fovDeg,
+}) {
+  final double f = domeRadius / math.tan(fovDeg * math.pi / 720.0);
+  final double angular = f * (sizeArcmin / 120.0) * (math.pi / 180.0);
+  return math.max(baseRadius, angular.clamp(baseRadius, 14.0));
 }
 
 class _DomeSegment {
@@ -783,7 +806,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         if (mag == null || mag > 8.6) continue;
         final aa = altAz(o.raDeg, o.decDeg);
         if (aa.alt <= 0) continue;
-        dsos.add(_DomePoint(aa.az, aa.alt, mag, 1.0));
+        dsos.add(_DomePoint(aa.az, aa.alt, mag, o.sizeArcmin ?? 1.0, o.dsoType));
         dsoInfos.add((
           az: aa.az,
           alt: aa.alt,
@@ -2171,7 +2194,7 @@ class _SkyDomePainter extends CustomPainter {
     // 4) 地平线 / 地面 / 四正方位。
     _paintHorizon(canvas, size, proj);
 
-    // 5) 亮深空天体：小虚线环（白天淡出）。
+    // 5) 亮深空天体：按类型着色 + 角径随放大增长（白天淡出）。
     for (final _DomePoint d in dsos) {
       if (starVis <= 0.02) break;
       final Offset? o = proj(d.az, d.alt);
@@ -2182,14 +2205,35 @@ class _SkyDomePainter extends CustomPainter {
           o.dy > size.height + 10) {
         continue;
       }
-      final double r = (3.2 - (d.intensity - 5.0) * 0.35).clamp(1.4, 3.4);
+      final double base = (3.2 - (d.intensity - 5.0) * 0.35).clamp(1.4, 3.4);
+      final double r = skyDomeDsoRadiusPx(
+        baseRadius: base,
+        sizeArcmin: d.size,
+        domeRadius: radius,
+        fovDeg: fov,
+      );
+      final Color c = switch (d.dsoType) {
+        'cluster' => const Color(0xFF67D6C6),
+        'galaxy' => const Color(0xFF9BC7FF),
+        'nebula' => const Color(0xFFD58CFF),
+        'supernova_remnant' => const Color(0xFFFF9E80),
+        'double_star' => const Color(0xFFFFE08A),
+        _ => const Color(0xFF67D6C6),
+      };
+      if (d.dsoType == 'nebula' || d.dsoType == 'supernova_remnant') {
+        canvas.drawCircle(
+          o,
+          r,
+          Paint()..color = c.withValues(alpha: 0.08 * starVis),
+        );
+      }
       canvas.drawCircle(
         o,
         r,
         Paint()
-          ..color = const Color(0xFF67D6C6).withValues(alpha: 0.55 * starVis)
+          ..color = c.withValues(alpha: 0.62 * starVis)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.9,
+          ..strokeWidth = r > 4 ? 1.1 : 0.9,
       );
     }
 

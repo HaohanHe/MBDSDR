@@ -226,6 +226,7 @@ void main() {
   _registerSearchTest();
   _registerDsoCardTest();
   _registerDaySkyTest();
+  _registerDsoRadiusTest();
 }
 
 
@@ -830,5 +831,40 @@ void _registerDsoCardTest() {
     expect(find.byKey(const Key('sky-dome-info-card')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
+  });
+}
+
+
+void _registerDsoRadiusTest() {
+  test('DSO 标记半径：小角径保持基础符号，放大视场时大天体变大并封顶 14', () {
+    const double dome = 150;
+    // 默认 FOV 96°：1′ 目标仍用基础符号半径。
+    expect(
+      skyDomeDsoRadiusPx(
+        baseRadius: 2.9,
+        sizeArcmin: 1,
+        domeRadius: dome,
+        fovDeg: 96,
+      ),
+      closeTo(2.9, 1e-6),
+    );
+    // FOV 26° 放大到 10° 视直径：半径显著大于基础值且不超过 14。
+    final double big = skyDomeDsoRadiusPx(
+      baseRadius: 2.9,
+      sizeArcmin: 600,
+      domeRadius: dome,
+      fovDeg: 26,
+    );
+    expect(big, greaterThan(2.9));
+    expect(big, lessThanOrEqualTo(14.0));
+    // 同角径下 FOV 越小（越放大）半径单调不减。
+    final double mid = skyDomeDsoRadiusPx(
+      baseRadius: 2.9,
+      sizeArcmin: 600,
+      domeRadius: dome,
+      fovDeg: 60,
+    );
+    expect(mid, lessThanOrEqualTo(big));
+    expect(mid, greaterThanOrEqualTo(2.9));
   });
 }
