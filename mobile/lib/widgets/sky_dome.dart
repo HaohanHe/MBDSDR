@@ -352,6 +352,10 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   // 点选对象信息卡（星/日/月）；null 不显示。
   _SkyInfo? _info;
 
+  // 搜索面板（亮星名 / 行星 / 月亮 / 太阳）。
+  bool _searchOpen = false;
+  final TextEditingController _searchCtrl = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -498,6 +502,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _lightSub?.cancel();
     _lightSub = null;
     _oriSub?.cancel();
@@ -788,6 +793,14 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
     _moveCtl.forward(from: 0);
   }
 
+  void _focusSkyObject(_SkyInfo info) {
+    setState(() {
+      _info = info;
+      _searchOpen = false;
+    });
+    _animateViewTo(info.az, info.alt, _fov);
+  }
+
   void _onTapUp(TapUpDetails d) {
     final Size size = _lastSize;
     if (size.isEmpty) return;
@@ -946,6 +959,75 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                 )
                 .where((l) => l.text.isNotEmpty)
                 .toList(growable: false);
+        final String query = _searchCtrl.text.trim().toLowerCase();
+        List<_SkyInfo> searchHits = const <_SkyInfo>[];
+        if (query.isNotEmpty) {
+          final List<_SkyInfo> all = <_SkyInfo>[];
+          for (final l in _starLabels) {
+            final bool match =
+                l.zh.toLowerCase().contains(query) ||
+                l.en.toLowerCase().contains(query);
+            if (!match || (l.zh.isEmpty && l.en.isEmpty)) continue;
+            all.add(
+              _SkyInfo(
+                kind: 'star',
+                nameZh: l.zh,
+                nameEn: l.en,
+                az: l.az,
+                alt: l.alt,
+                vmag: l.vmag,
+                con: l.con,
+                asterism: l.asterism,
+              ),
+            );
+          }
+          for (final p in _planets) {
+            final bool match =
+                p.zh.toLowerCase().contains(query) ||
+                p.en.toLowerCase().contains(query);
+            if (!match) continue;
+            all.add(
+              _SkyInfo(
+                kind: 'planet',
+                nameZh: p.zh,
+                nameEn: p.en,
+                az: p.az,
+                alt: p.alt,
+                distAu: p.distAu,
+              ),
+            );
+          }
+          final ({double az, double alt})? mp = _moonPos;
+          if (mp != null &&
+              ('moon'.contains(query) || '月亮'.contains(query))) {
+            all.add(
+              _SkyInfo(
+                kind: 'moon',
+                nameZh: '月亮',
+                nameEn: 'Moon',
+                az: mp.az,
+                alt: mp.alt,
+                moonIllum: _moonIllum,
+                moonWaxing: _moonWaxing,
+              ),
+            );
+          }
+          final ({double az, double alt})? sp = _sunPos;
+          if (sp != null &&
+              ('sun'.contains(query) || '太阳'.contains(query))) {
+            all.add(
+              _SkyInfo(
+                kind: 'sun',
+                nameZh: '太阳',
+                nameEn: 'Sun',
+                az: sp.az,
+                alt: sp.alt,
+              ),
+            );
+          }
+          if (all.length > 6) all.removeRange(6, all.length);
+          searchHits = all;
+        }
         return ClipRRect(
           borderRadius: BorderRadius.circular(AppTokens.radiusCard),
           child: Stack(
@@ -1026,6 +1108,119 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     decoration: const BoxDecoration(color: Color(0x33FF2D2D)),
                   ),
                 ),
+              if (_searchOpen)
+                Positioned(
+                  left: AppTokens.spacingM,
+                  right: AppTokens.spacingM,
+                  top: AppTokens.spacingM,
+                  child: Material(
+                    color: const Color(0xF008121F),
+                    borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppTokens.spacingS),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          TextField(
+                            key: const Key('sky-dome-search-field'),
+                            controller: _searchCtrl,
+                            autofocus: true,
+                            style: AppTokens.body.copyWith(
+                              fontSize: 13,
+                              color: const Color(0xFFE6F0FF),
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText:
+                                  l10n?.skyDomeSearchHint ??
+                                  '搜索亮星 / 行星 / 月亮…',
+                              hintStyle: const TextStyle(
+                                color: Color(0xFF7D93B2),
+                                fontSize: 12,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search,
+                                size: 16,
+                                color: Color(0xFFA6C8FF),
+                              ),
+                              prefixIconConstraints:
+                                  const BoxConstraints(minWidth: 30),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 8,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppTokens.radiusPill,
+                                ),
+                                borderSide: const BorderSide(
+                                  color: Color(0x557FB4E8),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppTokens.radiusPill,
+                                ),
+                                borderSide: const BorderSide(
+                                  color: Color(0x557FB4E8),
+                                ),
+                              ),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                            onSubmitted: (_) {
+                              if (searchHits.isNotEmpty) {
+                                _focusSkyObject(searchHits.first);
+                              }
+                            },
+                          ),
+                          if (query.isNotEmpty && searchHits.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppTokens.spacingS,
+                              ),
+                              child: Text(
+                                l10n?.skyDomeSearchNoResult ??
+                                    '没有匹配的亮星/行星',
+                                style: AppTokens.auxiliary.copyWith(
+                                  fontSize: AppTokens.annotationFontSize,
+                                  color: const Color(0xFF9FB8D8),
+                                ),
+                              ),
+                            ),
+                          if (searchHits.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppTokens.spacingS,
+                              ),
+                              child: Wrap(
+                                spacing: AppTokens.spacingS,
+                                runSpacing: AppTokens.spacingS,
+                                children: <Widget>[
+                                  for (final _SkyInfo h in searchHits)
+                                    ActionChip(
+                                      key: ValueKey<String>(
+                                        'sky-dome-search-hit-${h.kind}-${h.nameZh}-${h.nameEn}',
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        preferEn && h.nameEn.isNotEmpty
+                                            ? h.nameEn
+                                            : (h.nameZh.isNotEmpty
+                                                ? h.nameZh
+                                                : h.nameEn),
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      onPressed: () => _focusSkyObject(h),
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // 顶部提示：模式 + 手势。
               Positioned(
                 left: AppTokens.spacingM,
@@ -1086,6 +1281,30 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
+                    Material(
+                      color: _searchOpen
+                          ? const Color(0xCC1A3352)
+                          : const Color(0x9908121F),
+                      shape: const CircleBorder(
+                        side: BorderSide(color: Color(0x337FB4E8)),
+                      ),
+                      child: IconButton(
+                        key: const Key('sky-dome-search'),
+                        tooltip: l10n?.skyDomeSearch ?? '搜索',
+                        icon: const Icon(
+                          Icons.search,
+                          size: AppTokens.iconSizeInlineLg,
+                          color: Color(0xFFA6C8FF),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _searchOpen = !_searchOpen;
+                            if (!_searchOpen) _searchCtrl.clear();
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.spacingS),
                     Material(
                       color: _followSensors
                           ? const Color(0xCC16351F)

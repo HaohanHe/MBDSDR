@@ -1184,5 +1184,8 @@
   "skyDomeWaning": "waning",
   "skyDomeInfoLowPrecision": "low-precision ephemeris",
   "skyDomeInfoClose": "Close",
-  "skyDomeInfoDistanceAu": "Distance {au} AU"
+  "skyDomeInfoDistanceAu": "Distance {au} AU",
+  "skyDomeSearch": "Search",
+  "skyDomeSearchHint": "Search bright stars / planets / Moon…",
+  "skyDomeSearchNoResult": "No matching bright star or planet"
 }

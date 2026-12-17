@@ -222,6 +222,7 @@ void main() {
   _registerStarLabelTest();
   _registerInfoCardTest();
   _registerPlanetTest();
+  _registerSearchTest();
 }
 
 
@@ -632,6 +633,86 @@ void _registerPlanetTest() {
       } catch (_) {}
     }
     expect(planetCount, greaterThan(0), reason: '木星冲日应有地平上行星');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+}
+
+
+void _registerSearchTest() {
+  testWidgets('搜索亮星：输入名称出结果、点结果聚焦并弹信息卡；无匹配如实提示', (tester) async {
+    final SkyAssets assets = SkyAssets(
+      stars: <SkyStar>[
+        SkyStar(raDeg: 0, decDeg: -52, vmag: 0.1, bv: 0.0, hip: 100),
+      ],
+      catalog: const AsterismCatalog(
+        asterisms: <Asterism>[],
+        regionNames: <String, String>{},
+        singleStarNames: <String>[],
+        license: 'test',
+      ),
+      license: 'test',
+      names: const <int, StarNameEntry>{
+        100: StarNameEntry(
+          zh: '测试亮星',
+          en: 'TestStar',
+          con: 'Tst',
+          asterisms: <String>['测试官'],
+        ),
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: SkyDome(
+              assets: assets,
+              station: const Station(lat: 0, lon: 0, alt: 0),
+              now: DateTime.utc(2024, 3, 20, 12),
+              visible: const <SatVisibility>[],
+              selectedName: null,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('sky-dome-search')));
+    await tester.pump();
+    expect(find.byKey(const Key('sky-dome-search-field')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('sky-dome-search-field')),
+      '测试亮星',
+    );
+    await tester.pump();
+    final Finder hit = find.byKey(
+      const ValueKey<String>('sky-dome-search-hit-star-测试亮星-TestStar'),
+    );
+    expect(hit, findsOneWidget);
+
+    await tester.tap(hit);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('sky-dome-search-field')), findsNothing);
+    expect(find.byKey(const Key('sky-dome-info-card')), findsOneWidget);
+    expect(find.textContaining('测试亮星'), findsOneWidget);
+
+    // 再开搜索输入不存在对象 → 如实提示无匹配。
+    await tester.tap(find.byKey(const Key('sky-dome-search')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('sky-dome-search-field')),
+      'zzzz-no-such',
+    );
+    await tester.pump();
+    expect(find.textContaining('没有匹配的亮星/行星'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
   });

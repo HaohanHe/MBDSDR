@@ -1741,5 +1741,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "skyDomeSearch": "搜索",
+  "skyDomeSearchHint": "搜索亮星 / 行星 / 月亮…",
+  "skyDomeSearchNoResult": "没有匹配的亮星/行星"
 }

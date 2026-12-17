@@ -1184,5 +1184,8 @@
   "skyDomeWaning": "欠けていく",
   "skyDomeInfoLowPrecision": "低精度暦",
   "skyDomeInfoClose": "閉じる",
-  "skyDomeInfoDistanceAu": "距離 {au} AU"
+  "skyDomeInfoDistanceAu": "距離 {au} AU",
+  "skyDomeSearch": "検索",
+  "skyDomeSearchHint": "明るい星 / 惑星 / 月を検索…",
+  "skyDomeSearchNoResult": "一致する明るい星・惑星がありません"
 }
