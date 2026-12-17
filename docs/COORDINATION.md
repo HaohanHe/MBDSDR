@@ -4121,6 +4121,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（主动 Agent 分区新增过境提醒开关） | 2026-12-17 19:04 | 本笔 |
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增过境提醒 2 键（zh/en/ja）） | 2026-12-17 19:04 | 本笔 |
 | `mobile/test/proactive_agent_test.dart` | 冲刺线/6fc90c2d（新增过境提醒开关测试） | 2026-12-17 19:04 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L107 过境提醒开关） | 2026-12-17 19:06 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
