@@ -4253,6 +4253,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 5 个网关发现键（ja）） | 2026-12-17 23:13 | 本笔 |
 | `mobile/test/lan_discovery_test.dart` | 冲刺线/6fc90c2d（新增解析器 + 回环 UDP 发现测试） | 2026-12-17 23:13 | 本笔 |
 | `mobile/test/settings_page_gateway_test.dart` | 冲刺线/6fc90c2d（新增发现→chip→自动填 host/port 且配对码仍为空测试） | 2026-12-17 23:13 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L132（局域网无感发现）+ settings_page 4 处锚点重定位（1001/1783/1860/1877）） | 2026-12-17 23:14 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L132 协调行） | 2026-12-17 23:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
