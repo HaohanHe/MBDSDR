@@ -223,6 +223,7 @@ void main() {
   _registerInfoCardTest();
   _registerPlanetTest();
   _registerSearchTest();
+  _registerDaySkyTest();
 }
 
 
@@ -715,5 +716,31 @@ void _registerSearchTest() {
     expect(find.textContaining('没有匹配的亮星/行星'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 600));
+  });
+}
+
+
+void _registerDaySkyTest() {
+  test('天空配色与星点可见度：夜/晨昏/昼三段且随太阳高度单调淡出', () {
+    final List<Color> night = skyDomeBackgroundColors(-30);
+    final List<Color> twi = skyDomeBackgroundColors(-6);
+    final List<Color> day = skyDomeBackgroundColors(30);
+    expect(night.first, const Color(0xFF03070F));
+    expect(day.first, const Color(0xFF12335E));
+    expect(twi.first, isNot(night.first));
+    expect(twi.first, isNot(day.first));
+    // 天顶应比地平更暗（亮度递增）。
+    expect(night.first.computeLuminance(), lessThan(night.last.computeLuminance()));
+    expect(day.first.computeLuminance(), greaterThan(night.first.computeLuminance()));
+
+    expect(skyDomeStarVisibilityFactor(-20), 1.0);
+    expect(skyDomeStarVisibilityFactor(-6), 1.0);
+    expect(skyDomeStarVisibilityFactor(0), closeTo(0.25, 1e-9));
+    expect(skyDomeStarVisibilityFactor(2), 0.0);
+    expect(skyDomeStarVisibilityFactor(30), 0.0);
+    expect(
+      skyDomeStarVisibilityFactor(-10),
+      greaterThan(skyDomeStarVisibilityFactor(-2)),
+    );
   });
 }

@@ -42,6 +42,39 @@ const double kSkyDomeFovDefault = 96.0;
 const double kSkyDomeFovMin = 26.0;
 const double kSkyDomeFovMax = 140.0;
 
+/// 按太阳高度（度）给出天空 4 段渐层色：夜 → 晨昏 → 昼（线性插值）。
+List<Color> skyDomeBackgroundColors(double sunAltDeg) {
+  const List<Color> night = <Color>[
+    Color(0xFF03070F),
+    Color(0xFF071226),
+    Color(0xFF0C1E3A),
+    Color(0xFF142B4A),
+  ];
+  const List<Color> twilight = <Color>[
+    Color(0xFF0A1730),
+    Color(0xFF16294D),
+    Color(0xFF3A3560),
+    Color(0xFF8A5A4A),
+  ];
+  const List<Color> day = <Color>[
+    Color(0xFF12335E),
+    Color(0xFF1D4E86),
+    Color(0xFF3C74AC),
+    Color(0xFF7FAED2),
+  ];
+  List<Color> mix(List<Color> a, List<Color> b, double k) => <Color>[
+    for (int i = 0; i < 4; i++) Color.lerp(a[i], b[i], k)!,
+  ];
+  final double t = ((sunAltDeg + 14.0) / 16.0).clamp(0.0, 1.0);
+  final double d = (sunAltDeg / 12.0).clamp(0.0, 1.0);
+  return mix(mix(night, twilight, t), day, d);
+}
+
+/// 星点/银河可见度系数：太阳 ≤ −6° 完全可见（1），≥ +2° 完全不可见（0），中间线性。
+double skyDomeStarVisibilityFactor(double sunAltDeg) {
+  return ((2.0 - sunAltDeg) / 8.0).clamp(0.0, 1.0);
+}
+
 /// 全天星图投影：方位/仰角 → 画布偏移（立体投影；在相机背后返回 null）。
 ///
 /// 坐标系：东-北-天右手系。以 [centerAzDeg]/[centerAltDeg] 为视线中心，
@@ -1087,6 +1120,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     starLabels: starLabelTexts,
                     planets: _planets,
                     preferEn: preferEn,
+                    sunAltDeg: _sunPos?.alt ?? -90.0,
                     visible: widget.visible,
                     navVisible: widget.navVisible,
                     selectedName: widget.selectedName,
@@ -1588,6 +1622,7 @@ class _SkyDomePainter extends CustomPainter {
           })
         >[],
     this.preferEn = false,
+    this.sunAltDeg = -90.0,
     required this.visible,
     required this.navVisible,
     required this.selectedName,
@@ -1624,6 +1659,9 @@ class _SkyDomePainter extends CustomPainter {
   >
   planets;
   final bool preferEn;
+
+  /// 当前太阳高度（度）；用于昼夜/晨昏背景与星点淡出。
+  final double sunAltDeg;
   final List<SatVisibility> visible;
   final List<SatVisibility> navVisible;
   final String? selectedName;
@@ -1848,6 +1886,7 @@ class _SkyDomePainter extends CustomPainter {
     Offset? Function(double az, double alt) proj,
   ) {
     if (starLabels.isEmpty) return;
+    if (skyDomeStarVisibilityFactor(sunAltDeg) <= 0.05) return;
     final List<Rect> occupied = <Rect>[];
     for (final ({double az, double alt, String text}) l in starLabels) {
       final Offset? o = proj(l.az, l.alt);
@@ -1926,26 +1965,22 @@ class _SkyDomePainter extends CustomPainter {
       radius: radius,
     );
 
-    // 1) 夜空大气渐层：天顶深蓝黑 → 低空偏亮蓝 → 地平暖灰蓝。
+    // 1) 天空大气渐层：随太阳高度在夜/晨昏/昼之间插值。
+    final double starVis = skyDomeStarVisibilityFactor(sunAltDeg);
     final Rect all = Offset.zero & size;
     canvas.drawRect(
       all,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: <Color>[
-            Color(0xFF03070F),
-            Color(0xFF071226),
-            Color(0xFF0C1E3A),
-            Color(0xFF142B4A),
-          ],
-          stops: <double>[0.0, 0.42, 0.78, 1.0],
+          colors: skyDomeBackgroundColors(sunAltDeg),
+          stops: const <double>[0.0, 0.42, 0.78, 1.0],
         ).createShader(all),
     );
 
-    // 2) 银河：按强度分桶的加法混合点云（柔和不抢星点）。
-    if (milkyway.isNotEmpty) {
+    // 2) 银河：按强度分桶的加法混合点云（柔和不抢星点；白天按可见度淡出）。
+    if (milkyway.isNotEmpty && starVis > 0.02) {
       final List<List<Offset>> buckets = List<List<Offset>>.generate(
         6,
         (_) => <Offset>[],
@@ -1964,7 +1999,10 @@ class _SkyDomePainter extends CustomPainter {
       }
       for (int b = 0; b < buckets.length; b++) {
         if (buckets[b].isEmpty) continue;
-        final double a = (0.035 + 0.055 * b / 5.0) * (0.85 + 0.15 * _wave(ph, b));
+        final double a =
+            (0.035 + 0.055 * b / 5.0) *
+            (0.85 + 0.15 * _wave(ph, b)) *
+            starVis;
         canvas.drawPoints(
           PointMode.points,
           buckets[b],
@@ -1977,10 +2015,10 @@ class _SkyDomePainter extends CustomPainter {
       }
     }
 
-    // 3) 星官连线（青白细线，低透明度）。
-    if (segments.isNotEmpty) {
+    // 3) 星官连线（青白细线，低透明度；白天淡出）。
+    if (segments.isNotEmpty && starVis > 0.02) {
       final Paint linePaint = Paint()
-        ..color = const Color(0xFFA6FFFF).withValues(alpha: 0.30)
+        ..color = const Color(0xFFA6FFFF).withValues(alpha: 0.30 * starVis)
         ..strokeWidth = 0.85
         ..style = PaintingStyle.stroke;
       for (final _DomeSegment s in segments) {
@@ -1998,8 +2036,9 @@ class _SkyDomePainter extends CustomPainter {
     // 4) 地平线 / 地面 / 四正方位。
     _paintHorizon(canvas, size, proj);
 
-    // 5) 亮深空天体：小虚线环。
+    // 5) 亮深空天体：小虚线环（白天淡出）。
     for (final _DomePoint d in dsos) {
+      if (starVis <= 0.02) break;
       final Offset? o = proj(d.az, d.alt);
       if (o == null) continue;
       if (o.dx < -10 ||
@@ -2013,14 +2052,15 @@ class _SkyDomePainter extends CustomPainter {
         o,
         r,
         Paint()
-          ..color = const Color(0xFF67D6C6).withValues(alpha: 0.55)
+          ..color = const Color(0xFF67D6C6).withValues(alpha: 0.55 * starVis)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.9,
       );
     }
 
-    // 6) 星点：视星等 → 半径/亮度；B−V → 颜色；60fps 闪烁；亮星带加法光晕。
+    // 6) 星点：视星等 → 半径/亮度；B−V → 颜色；60fps 闪烁；亮星带加法光晕；白天淡出。
     for (final _DomeStar s in stars) {
+      if (starVis <= 0.02) break;
       final Offset? o = proj(s.az, s.alt);
       if (o == null) continue;
       if (o.dx < -6 ||
@@ -2034,13 +2074,13 @@ class _SkyDomePainter extends CustomPainter {
       final double r = (0.55 + (6.6 - s.vmag) * 0.42).clamp(0.55, 4.6);
       final Color base = skyDomeStarColor(s.bv);
       final double alpha =
-          ((0.98 - s.vmag * 0.085).clamp(0.32, 0.98)) * tw;
+          ((0.98 - s.vmag * 0.085).clamp(0.32, 0.98)) * tw * starVis;
       if (r > 1.25) {
         canvas.drawCircle(
           o,
           r * 2.6,
           Paint()
-            ..color = base.withValues(alpha: 0.10 * tw)
+            ..color = base.withValues(alpha: 0.10 * tw * starVis)
             ..blendMode = BlendMode.plus,
         );
       }
