@@ -33,6 +33,16 @@ void main() {
     );
   });
 
+  test('更多传统亮星全拼与西文名：北落师门/南门二/尾宿八', () {
+    expect(skySearchMatches(query: 'beiluoshimen', nameZh: '北落师门', nameEn: 'Fomalhaut'), isTrue);
+    expect(skySearchMatches(query: 'fomalhaut', nameZh: '北落师门', nameEn: 'Fomalhaut'), isTrue);
+    expect(skySearchMatches(query: 'nanmener', nameZh: '南门二', nameEn: 'Rigil Kentaurus'), isTrue);
+    expect(skySearchMatches(query: 'alpha centauri', nameZh: '南门二', nameEn: 'Rigil Kentaurus'), isTrue);
+    expect(skySearchMatches(query: 'weisuba', nameZh: '尾宿八', nameEn: 'Shaula'), isTrue);
+    expect(skySearchMatches(query: 'shisuyi', nameZh: '室宿一', nameEn: 'Markab'), isTrue);
+    expect(skySearchMatches(query: 'zzz', nameZh: '北落师门', nameEn: 'Fomalhaut'), isFalse);
+  });
+
   test('传统星名别名：火星→荧惑、金星→启明星', () {
     expect(skySearchMatches(query: '荧惑', nameZh: '火星', nameEn: 'Mars'), isTrue);
     expect(skySearchMatches(query: '启明星', nameZh: '金星', nameEn: 'Venus'), isTrue);

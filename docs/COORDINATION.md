@@ -5770,6 +5770,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/recording_library_dialog.py` | 冲刺线/6fc90c2d（录音库对话框加搜索框（文件名/时间/时长/大小/状态/位置/备注，忽略大小写），_row_entries 映射选中行，无匹配独立文案，筛选随刷新/回收站切换保持，迁移无选中时按可见行） | 2026-12-19 05:28 | 本笔 |
 | `tests/test_desktop_recording_library_dialog.py` | 冲刺线/6fc90c2d（新增搜索过滤/选中映射/无匹配/刷新保持/迁移范围 4 项测试） | 2026-12-19 05:28 | 本笔 |
 | `mobile/test/help_search_test.dart` | 冲刺线/6fc90c2d（新增帮助页搜索 6 项测试（默认/N对大小写/术语/不改折叠偏好/无匹配清除/标题命中）） | 2026-12-19 06:39 | 本笔 |
+| `mobile/lib/astro/sky_search.dart` | 冲刺线/6fc90c2d（别名表新增 北落师门/南门二/箕宿三/尾宿八/五帝座一/奎宿九/壁宿二/娄宿三/室宿一 的西文名与全拼） | 2026-12-19 07:06 | 本笔 |
+| `mobile/test/sky_search_test.dart` | 冲刺线/6fc90c2d（新增传统亮星全拼与西文名匹配 1 项测试（共 6 项）） | 2026-12-19 07:06 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加星图搜索别名扩充协调行） | 2026-12-19 07:06 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
