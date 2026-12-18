@@ -342,6 +342,18 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure -j4 --timeout 300
 
+      - name: ctest 失败摘要（写进注解，便于无日志权限时定位）
+        if: failure()
+        working-directory: cpp
+        run: |
+          LOG=build/Testing/Temporary/LastTest.log
+          [ -f "$LOG" ] || { echo "::error::LastTest.log 不存在"; exit 0; }
+          grep -nE "The following tests FAILED|Failed|FAIL!|Timeout" "$LOG" | head -20 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          echo "---- 失败段摘录 ----"
+          grep -A4 -E "The following tests FAILED" "$LOG" | head -20
+
       - name: 上传 ctest 日志（失败时取证）
         if: failure()
         uses: actions/upload-artifact@v4
