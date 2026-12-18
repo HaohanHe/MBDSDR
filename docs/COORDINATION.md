@@ -5740,6 +5740,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/pointing_dialog.py` | 冲刺线/6fc90c2d（拆分 TypeError/ValueError：内部 TypeError 记日志并显示通用下一步） | 2026-12-19 02:53 | 本笔 |
 | `desktop/anr_panel.py` | 冲刺线/6fc90c2d（学习按钮/强度滑杆禁用原因 tooltip（先连接 SDR / 先勾选启用 ANR），恢复用法提示） | 2026-12-19 02:53 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面去裸异常/ANR tooltip 批协调行） | 2026-12-19 02:53 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（spectrum_page InkWell 锚点 1603→1608（Semantics 批后行漂移）） | 2026-12-19 02:53 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 spectrum_page 两锚点重定位协调行） | 2026-12-19 02:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
