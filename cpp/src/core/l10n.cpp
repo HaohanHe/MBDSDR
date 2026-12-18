@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "core/l10n.h"
 
+#include <QDir>
+#include <QFileInfo>
+
 namespace mbdsdr {
 namespace core {
 
@@ -15,6 +18,14 @@ QStringList qmSearchDirs(const QString& appDir) {
     QStringList dirs;
     if (!appDir.isEmpty()) {
         dirs << appDir + QStringLiteral("/i18n") << appDir;
+#ifdef __APPLE__
+        // macOS .app bundle：资源在 Contents/Resources，可执行文件在 Contents/MacOS。
+        // 仅当真实存在 Resources 目录时才追加（普通开发树/测试路径不改变）。
+        const QString resources = QDir::cleanPath(
+            QDir(appDir).absoluteFilePath(QStringLiteral("../Resources")));
+        if (QFileInfo(resources).isDir())
+            dirs << resources + QStringLiteral("/i18n") << resources;
+#endif
     }
     return dirs;
 }

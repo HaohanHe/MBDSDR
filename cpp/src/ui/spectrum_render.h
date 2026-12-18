@@ -328,7 +328,15 @@ inline bool loadColormapFileForTool(const QString& absPath, ParsedColormap* out,
 // ---------------------------------------------------------------------------
 inline QString bundledColormapsDir(const QString& appDir) {
     if (appDir.isEmpty()) return QString();
-    return appDir + QStringLiteral("/colormaps");
+    const QString beside = appDir + QStringLiteral("/colormaps");
+    if (QDir(beside).exists()) return beside;
+#ifdef __APPLE__
+    // macOS .app bundle：构建脚本把色板放在 Contents/Resources/colormaps。
+    const QString resources = QDir::cleanPath(QDir(appDir).absoluteFilePath(
+        QStringLiteral("../Resources/colormaps")));
+    if (QDir(resources).exists()) return resources;
+#endif
+    return beside;
 }
 
 // Sorted absolute paths of every bundled *.json; empty list when the directory
