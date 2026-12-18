@@ -28,6 +28,7 @@ import '../astro/coordinates.dart';
 import '../astro/planets.dart';
 import '../astro/sgp4.dart';
 import '../astro/sky_assets.dart';
+import '../astro/sky_search.dart';
 import '../astro/sky_transform.dart';
 import '../astro/star_names.dart';
 import '../astro/sun_moon.dart';
@@ -1273,9 +1274,13 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         if (query.isNotEmpty) {
           final List<_SkyInfo> all = <_SkyInfo>[];
           for (final l in _starLabels) {
-            final bool match =
-                l.zh.toLowerCase().contains(query) ||
-                l.en.toLowerCase().contains(query);
+            final bool match = skySearchMatches(
+              query: query,
+              nameZh: l.zh,
+              nameEn: l.en,
+              con: l.con,
+              asterism: l.asterism,
+            );
             if (!match || (l.zh.isEmpty && l.en.isEmpty)) continue;
             all.add(
               _SkyInfo(
@@ -1291,9 +1296,11 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
             );
           }
           for (final p in _planets) {
-            final bool match =
-                p.zh.toLowerCase().contains(query) ||
-                p.en.toLowerCase().contains(query);
+            final bool match = skySearchMatches(
+              query: query,
+              nameZh: p.zh,
+              nameEn: p.en,
+            );
             if (!match) continue;
             all.add(
               _SkyInfo(
@@ -1307,7 +1314,13 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
             );
           }
           final ({double az, double alt})? mp = _moonPos;
-          if (mp != null && ('moon'.contains(query) || '月亮'.contains(query))) {
+          if (mp != null &&
+              skySearchMatches(
+                query: query,
+                nameZh: '月亮',
+                nameEn: 'Moon',
+                extra: const <String>['lunar', '月球'],
+              )) {
             all.add(
               _SkyInfo(
                 kind: 'moon',
@@ -1321,7 +1334,13 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
             );
           }
           final ({double az, double alt})? sp = _sunPos;
-          if (sp != null && ('sun'.contains(query) || '太阳'.contains(query))) {
+          if (sp != null &&
+              skySearchMatches(
+                query: query,
+                nameZh: '太阳',
+                nameEn: 'Sun',
+                extra: const <String>['sol'],
+              )) {
             all.add(
               _SkyInfo(
                 kind: 'sun',
