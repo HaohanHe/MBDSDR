@@ -15,6 +15,7 @@
   "remoteSkyRefresh": "刷新远程天空",
   "remoteSkyLoading": "正在读取桌面天空…",
   "remoteSkyError": "远程天空读取失败",
+  "remoteSkyErrorHint": "请检查配对与网络后重试",
   "remoteSkyStale": "桌面快照已陈旧，等待刷新",
   "remoteSkyOfflineStale": "未联网 · 上次结果 {time}",
   "@remoteSkyOfflineStale": {
@@ -851,6 +852,7 @@
       }
     }
   },
+  "toastLocationFailedHint": "请确认系统定位已开启并允许本应用定位后重试",
   "toastLanguageSaved": "已切换语言",
   "chatSessionListTooltip": "会话列表",
   "chatSessionTitleFallback": "新会话",
@@ -1126,6 +1128,7 @@
   "recordingsDeleteAction": "删除",
   "recordingsStoreUnavailable": "录音文件库不可用，未删除任何内容",
   "recordingsDeletedOne": "录音文件与索引已删除",
+  "recordingsDeleteFailedHint": "请检查存储后重试",
   "recordingsDeleteFailed": "删除失败，索引已保留：{error}",
   "@recordingsDeleteFailed": {
     "placeholders": {
@@ -1472,6 +1475,7 @@
       }
     }
   },
+  "skyRefreshFailedHint": "请检查网络后重试",
   "skyCaptureNotOpened": "{msg}；未打开指天视图：{reason}",
   "@skyCaptureNotOpened": {
     "placeholders": {
@@ -1603,6 +1607,7 @@
   "remoteDecoderUnconfiguredMessage": "在「设置」中填写桌面 ControlHub 的主机与端口，即可只读查看远程 POCSAG / M17 / VOR 解码结果。",
   "remoteDecoderConnectFailedTitle": "无法连接远程解码引擎",
   "remoteDecoderUnknownError": "未知错误",
+  "remoteDecoderConnectFailedHint": "请确认桌面 ControlHub 已启动并检查地址后重试",
   "remoteDecoderViewerNote": "解码在桌面引擎进行，移动端仅为查看器。",
   "remoteDecoderSource": "远程引擎 · {name}",
   "@remoteDecoderSource": {
@@ -1805,6 +1810,7 @@
       }
     }
   },
+  "skyDomeAssetErrorHint": "读取失败，请重试或重装应用",
   "skyDomeFollow": "跟随朝向",
   "skyDomeFollowWaiting": "朝向跟随中：等待罗盘/姿态…",
   "skyDomeFollowFailed": "未取到罗盘/姿态：请检查传感器或校准后再试",

@@ -54,7 +54,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   bool _proactiveLoading = false;
   bool _proactiveFailed = false;
   bool _configured = false;
-  String? _error;
+  Object? _error;
   RemoteSkySnapshot? _snapshot;
 
   /// 最近一次成功拿到 `/sky` 的本机时刻（只用于「未联网·上次结果」标注）。
@@ -189,7 +189,8 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       });
     } catch (error) {
       if (!mounted || generation != _generation) return;
-      setState(() => _error = '$error');
+      debugPrint('RemoteSkyPage: refresh failed: $error');
+      setState(() => _error = error);
     } finally {
       if (mounted && generation == _generation) {
         setState(() => _loading = false);
@@ -594,6 +595,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
   }
 
+  /// 用户可见的失败原因：网关异常取其业务 message；其他异常不暴露类名/堆栈。
+  String _errorReason(Object error, AppLocalizations l10n) {
+    if (error is DeviceGatewayException) {
+      final String message = error.message.trim();
+      if (message.isNotEmpty) return message;
+    }
+    return l10n.remoteSkyErrorHint;
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
@@ -602,6 +612,9 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final String? nextPass = _passesLine(l10n);
     final String? alertLine = _alertLine(l10n);
     final String? proactiveLine = _proactiveLine(l10n);
+    final String? errorLine = _error == null
+        ? null
+        : '${l10n.remoteSkyError}: ${_errorReason(_error!, l10n)}';
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.remoteSkyTitle),
@@ -753,11 +766,11 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                       ),
                     ),
                   ),
-                if (_error != null)
+                if (errorLine != null)
                   Padding(
                     padding: const EdgeInsets.all(AppTokens.spacingL),
                     child: Text(
-                      '${l10n.remoteSkyError}: $_error',
+                      errorLine,
                       style: const TextStyle(color: AppTokens.danger),
                     ),
                   ),

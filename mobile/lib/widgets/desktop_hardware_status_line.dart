@@ -71,10 +71,14 @@ class DesktopHardwareStatusLine extends StatelessWidget {
         );
         final VoidCallback? tap = onTap;
         if (tap == null) return row;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: tap,
-          child: row,
+        return Semantics(
+          button: true,
+          label: text,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: tap,
+            child: row,
+          ),
         );
       },
     );

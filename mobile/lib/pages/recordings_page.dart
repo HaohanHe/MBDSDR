@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../app/tokens.dart';
@@ -63,6 +65,15 @@ class RecordingsPage extends StatelessWidget {
     AppToast.show(context, message, error: error);
   }
 
+  /// 删除失败的用户可读原因：文件系统异常取底层消息，其他异常不暴露原始类名/堆栈。
+  String _deleteErrorReason(Object error, AppLocalizations l10n) {
+    if (error is FileSystemException) {
+      final String detail = (error.osError?.message ?? error.message).trim();
+      if (detail.isNotEmpty) return detail;
+    }
+    return l10n.recordingsDeleteFailedHint;
+  }
+
   Future<void> _confirmDelete(BuildContext context, RecordingMeta meta) async {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final ok = await showDialog<bool>(
@@ -99,7 +110,11 @@ class RecordingsPage extends StatelessWidget {
       _showMessage(context, l10n.recordingsDeletedOne);
     } catch (error) {
       if (!context.mounted) return;
-      _showMessage(context, l10n.recordingsDeleteFailed('$error'), error: true);
+      _showMessage(
+        context,
+        l10n.recordingsDeleteFailed(_deleteErrorReason(error, l10n)),
+        error: true,
+      );
     }
   }
 
@@ -141,7 +156,8 @@ class RecordingsPage extends StatelessWidget {
         deleted.add(meta);
       } catch (error) {
         failures.add(
-          '${meta.wavFileName ?? meta.frequencyHz.toString()}: $error',
+          '${meta.wavFileName ?? meta.frequencyHz.toString()}: '
+          '${_deleteErrorReason(error, l10n)}',
         );
       }
     }

@@ -1318,8 +1318,14 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast(l10n.toastLocationSaved);
     } on TimeoutException {
       _toast(l10n.toastLocationTimeout, error: true);
+    } on LocationServiceDisabledException {
+      _toast(l10n.toastLocationServiceOff, error: true);
+    } on PermissionDeniedException {
+      _toast(l10n.toastLocationDenied, error: true);
     } catch (e) {
-      _toast(l10n.toastLocationFailed(e.toString()), error: true);
+      // 不把 PlatformException/Geolocator 错误码原文直接甩给用户，只给可操作提示。
+      debugPrint('SettingsPage: location failed: $e');
+      _toast(l10n.toastLocationFailed(l10n.toastLocationFailedHint), error: true);
     } finally {
       if (mounted) setState(() => _locating = false);
     }

@@ -139,7 +139,12 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
         // 已有真实数据时不回退成全屏错误，仅在顶部标注；首次失败才进错误空态。
         if (_phase != _Phase.ready) {
           _phase = _Phase.error;
-          _error = e is ControlHubException ? e.message : '$e';
+          // ControlHubException 保留服务端原因；网络/超时等异常不暴露原始类名，
+          // 由空态显示可操作的通用提示。
+          _error = e is ControlHubException ? e.message : null;
+          if (e is! ControlHubException) {
+            debugPrint('RemoteDecoderPanel: refresh failed: $e');
+          }
         }
       });
     }
@@ -172,7 +177,7 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
         return EmptyState(
           icon: Icons.cloud_off_outlined,
           title: l10n?.remoteDecoderConnectFailedTitle ?? '无法连接远程解码引擎',
-          message: '${_error ?? (l10n?.remoteDecoderUnknownError ?? '未知错误')}\n'
+          message: '${_error ?? (l10n?.remoteDecoderConnectFailedHint ?? '请确认桌面 ControlHub 已启动并检查地址后重试')}\n'
               '${l10n?.remoteDecoderViewerNote ?? '解码在桌面引擎进行，移动端仅为查看器。'}',
           actionLabel: l10n?.emptyRetry ?? '重试',
           onAction: _refresh,

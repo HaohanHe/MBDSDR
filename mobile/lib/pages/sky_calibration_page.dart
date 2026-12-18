@@ -18,7 +18,7 @@ import '../services/settings_service.dart';
 import '../widgets/compass_dial.dart';
 import '../widgets/empty_state.dart';
 
-/// 把异常压成一句人话：不把整段堆栈/类名原文甩给用户；认不出的保留首行。
+/// 把异常压成一句人话：不把堆栈/类名原文甩给用户；认不出的统一给「未知原因」。
 String calibrationErrorText(Object error, {AppLocalizations? l10n}) {
   if (error is FormatException) {
     return l10n?.calibrationErrorFormat ?? '数据格式不对，无法解析';
@@ -26,9 +26,7 @@ String calibrationErrorText(Object error, {AppLocalizations? l10n}) {
   if (error is StateError) {
     return l10n?.calibrationErrorIncomplete ?? '数据还不完整，请重试';
   }
-  final String firstLine = error.toString().split('\n').first.trim();
-  if (firstLine.isEmpty) return l10n?.calibrationErrorUnknown ?? '未知原因';
-  return firstLine.length > 120 ? '${firstLine.substring(0, 120)}…' : firstLine;
+  return l10n?.calibrationErrorUnknown ?? '未知原因';
 }
 
 class CalibrationTarget {
@@ -564,6 +562,8 @@ class _SkyCalibrationPageState extends State<SkyCalibrationPage> {
               message: _error.isNotEmpty
                   ? _error
                   : l10n.calibrationNoTargetsMessage,
+              actionLabel: _assets == null ? l10n.emptyRetry : null,
+              onAction: _assets == null ? _load : null,
             )
           else ...<Widget>[
             if (active != null) ...[

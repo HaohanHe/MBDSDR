@@ -274,6 +274,9 @@ class SkyStrings {
   String refreshFailed(String error) =>
       _l10n?.skyRefreshFailed(error) ?? '刷新失败：$error';
 
+  String get refreshFailedHint =>
+      _l10n?.skyRefreshFailedHint ?? '请检查网络后重试';
+
   String groupLabel(TleGroup g) => switch (g) {
     TleGroup.stations => _l10n?.skyGroupStations ?? '空间站',
     TleGroup.amateur => _l10n?.skyGroupAmateur ?? '业余卫星',
@@ -749,7 +752,9 @@ class SkyController extends ChangeNotifier {
       // 只给中文原因，不把异常类名糊到用户脸上。
       _error = e.message;
     } catch (e) {
-      _error = strings.refreshFailed('$e');
+      // 未识别异常只给可操作的通用原因，原始文本仅进调试日志。
+      debugPrint('SkyController: refresh failed: $e');
+      _error = strings.refreshFailed(strings.refreshFailedHint);
     }
     _refreshing = false;
     notifyListeners();

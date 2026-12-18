@@ -359,7 +359,7 @@ class SkyDome extends StatefulWidget {
 
 class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   SkyAssets? _assets;
-  String _assetError = '';
+  bool _assetError = false;
 
   // 视角：中心方位/仰角（度）与视场（度）。
   double _centerAz = 180.0;
@@ -543,8 +543,10 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
         _astroDirty = true;
       });
     } catch (e) {
+      // 原始异常只进调试日志；界面只显示通用可操作提示，不暴露类名/路径。
+      debugPrint('SkyDome: asset load failed: $e');
       if (!mounted) return;
-      setState(() => _assetError = '$e');
+      setState(() => _assetError = true);
     }
   }
 
@@ -1608,11 +1610,12 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                   ),
                 ),
               ),
-              if (_assetError.isNotEmpty)
+              if (_assetError)
                 Center(
                   child: Text(
-                    l10n?.skyDomeAssetUnavailable(_assetError) ??
-                        '星表不可用：$_assetError',
+                    l10n == null
+                        ? '星表不可用：读取失败，请重试或重装应用'
+                        : l10n.skyDomeAssetUnavailable(l10n.skyDomeAssetErrorHint),
                     style: AppTokens.auxiliary.copyWith(
                       color: AppTokens.warning,
                     ),

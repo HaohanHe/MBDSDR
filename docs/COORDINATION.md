@@ -5742,6 +5742,16 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面去裸异常/ANR tooltip 批协调行） | 2026-12-19 02:53 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（spectrum_page InkWell 锚点 1603→1608（Semantics 批后行漂移）） | 2026-12-19 02:53 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 spectrum_page 两锚点重定位协调行） | 2026-12-19 02:53 | 本笔 |
+| `mobile/lib/pages/remote_sky_page.dart` | 冲刺线/6fc90c2d（_error 存 Object?；网关异常用 message、其他用 remoteSkyErrorHint；保留「远程天空读取失败」前缀） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/widgets/remote_decoder_panel.dart` | 冲刺线/6fc90c2d（非 ControlHubException 用 remoteDecoderConnectFailedHint，不再显 $e） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（删除/清空失败 toast 用 FileSystemException 的人话部分（保留 device busy）或 recordingsDeleteFailedHint） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（非 TleFetchException 的刷新错误改 refreshFailedHint 友好提示，原始仅 debugPrint） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/pages/sky_calibration_page.dart` | 冲刺线/6fc90c2d（未知校准错误用 calibrationErrorUnknown；资产加载失败空态加「重试」按钮） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/widgets/desktop_hardware_status_line.dart` | 冲刺线/6fc90c2d（可点状态行包 Semantics(button,label=text)） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（_assetError 改 bool，UI 用 skyDomeAssetErrorHint，原始异常只 debugPrint） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 6 个提示键（zh，784→790）） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 6 个提示键（en）） | 2026-12-19 03:11 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 6 个提示键（ja）） | 2026-12-19 03:11 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
