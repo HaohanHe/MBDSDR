@@ -3,10 +3,12 @@
 //
 // 钉死：
 //   * 帮助页五个分块齐全，且从外壳 AppBar 帮助图标可达；
+//   * 帮助页分区默认折叠（仅「快速开始」展开），表头可展开/收起；
 //   * 首跑引导：未看过时挂出、可消除、消除写持久化标记、再看不再现；
 //   * 「去设置」把外壳切到设置页；
 //   * 看过引导后 AppBar 帮助入口仍在（帮助随时可查）。
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/app/home_shell.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
@@ -90,7 +92,23 @@ void main() {
       expect(target, findsOneWidget);
     }
 
-    for (final section in <String>[
+    // 分区默认折叠：先滚到表头、确保进视口，再点开看正文。
+    Future<void> expandSection(String title) async {
+      final Finder header = find.text(title);
+      await reveal(header);
+      await tester.ensureVisible(header);
+      await tester.pumpAndSettle();
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> backToTop() async {
+      await tester.drag(find.byType(ListView), const Offset(0, 4000));
+      await tester.pump();
+    }
+
+    // 六个分区表头始终可见（折叠态也保留标题）。
+    for (final String section in <String>[
       '快速开始',
       '每个页面做什么',
       '解调模式怎么选',
@@ -100,16 +118,95 @@ void main() {
     ]) {
       await reveal(find.text(section));
     }
+
     // 关键内容抽查：FAQ 与术语是模型/用户最高频疑问，必须在页内自足回答。
+    await expandSection('常见问题');
     expect(find.textContaining('连不上电台？'), findsOneWidget);
+    await expandSection('术语速查');
     expect(find.textContaining('多普勒'), findsWidgets);
+
     // 新功能入口必须能在帮助页查到：远程天空、过境提醒排障、设备网关。
-    // 先回到顶部，再往下找（上一轮已滚到底，目标在中段/底部）。
-    await tester.drag(find.byType(ListView), const Offset(0, 4000));
-    await tester.pump();
-    await reveal(find.text('远程天空'));
+    // 「远程天空」在「每个页面做什么」；「过境提醒没响？」在已展开的
+    // 「常见问题」；「设备网关」是已展开的「术语速查」条目。
+    expect(find.text('远程天空'), findsNothing);
+    await backToTop();
+    await expandSection('每个页面做什么');
+    expect(find.text('远程天空'), findsOneWidget);
     await reveal(find.textContaining('过境提醒没响？'));
+    expect(find.textContaining('过境提醒没响？'), findsOneWidget);
     await reveal(find.text('设备网关'));
+    expect(find.text('设备网关'), findsOneWidget);
+  });
+
+  testWidgets('帮助页分区默认只展开快速开始，点表头可展开/收起', (tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpWidget(const MaterialApp(home: HelpPage()));
+    await tester.pump();
+
+    Future<void> reveal(Finder target) async {
+      for (int i = 0; i < 30 && target.evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -240));
+        await tester.pump();
+      }
+      expect(target, findsOneWidget);
+    }
+
+    Future<void> toggleSection(String title) async {
+      final Finder header = find.text(title);
+      await reveal(header);
+      await tester.ensureVisible(header);
+      await tester.pumpAndSettle();
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+    }
+
+    // 表头语义节点：button + expanded 状态（页内只有折叠表头设了 expanded）。
+    SemanticsData headerData(String title) => tester
+        .getSemantics(
+          find.ancestor(
+            of: find.text(title),
+            matching: find.byWidgetPredicate(
+              (Widget w) => w is Semantics && w.properties.expanded != null,
+            ),
+          ),
+        )
+        .getSemanticsData();
+
+    // 默认：仅「快速开始」展开，其余分区正文不构建。
+    expect(find.textContaining('rtl_tcp 接收机'), findsOneWidget);
+    expect(find.text('连不上电台？'), findsNothing);
+    expect(find.text('多普勒'), findsNothing);
+    expect(find.text('远程天空'), findsNothing);
+
+    // 折叠态语义：button=true，expanded=false。
+    await reveal(find.text('常见问题'));
+    expect(headerData('常见问题').flagsCollection.isButton, isTrue);
+    expect(
+      headerData('常见问题').flagsCollection.isExpanded.toBoolOrNull(),
+      isFalse,
+    );
+
+    // 点「常见问题」表头 → 展开，FAQ 出现，语义 expanded=true。
+    await toggleSection('常见问题');
+    expect(find.text('连不上电台？'), findsOneWidget);
+    expect(
+      headerData('常见问题').flagsCollection.isExpanded.toBoolOrNull(),
+      isTrue,
+    );
+
+    // 再点一次 → 收起，FAQ 重新隐藏，语义 expanded=false。
+    await toggleSection('常见问题');
+    expect(find.text('连不上电台？'), findsNothing);
+    expect(
+      headerData('常见问题').flagsCollection.isExpanded.toBoolOrNull(),
+      isFalse,
+    );
+
+    // 「术语速查」同样可展开，术语条目出现。
+    await toggleSection('术语速查');
+    expect(find.text('多普勒'), findsOneWidget);
+
+    handle.dispose();
   });
 
   testWidgets('帮助页英文界面走英文文案（不再只显示中文）', (tester) async {

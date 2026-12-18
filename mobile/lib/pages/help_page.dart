@@ -328,8 +328,26 @@ class HelpStrings {
   }
 }
 
-class HelpPage extends StatelessWidget {
+/// 帮助页分区的展开状态标识；默认仅「快速开始」展开，其余折叠成目录卡片。
+enum _HelpSection { quickStart, pages, demod, proactive, faq, glossary }
+
+class HelpPage extends StatefulWidget {
   const HelpPage({super.key});
+
+  @override
+  State<HelpPage> createState() => _HelpPageState();
+}
+
+class _HelpPageState extends State<HelpPage> {
+  /// 展开中的分区集合。状态放页级：ListView 懒销毁离屏卡片后，滚回来仍保持
+  /// 用户的展开选择（卡片自身 State 会随离屏销毁而丢）。
+  final Set<_HelpSection> _expanded = <_HelpSection>{_HelpSection.quickStart};
+
+  void _toggle(_HelpSection section) {
+    setState(() {
+      if (!_expanded.remove(section)) _expanded.add(section);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -346,6 +364,8 @@ class HelpPage extends StatelessWidget {
         children: <Widget>[
           _Section(
             title: t.secQuickStart,
+            expanded: _expanded.contains(_HelpSection.quickStart),
+            onToggle: () => _toggle(_HelpSection.quickStart),
             children: <Widget>[
               _Step(index: '1', text: t.step1),
               _Step(index: '2', text: t.step2),
@@ -355,6 +375,8 @@ class HelpPage extends StatelessWidget {
           ),
           _Section(
             title: t.secPages,
+            expanded: _expanded.contains(_HelpSection.pages),
+            onToggle: () => _toggle(_HelpSection.pages),
             children: <Widget>[
               _Row(term: t.termSpectrum, desc: t.descSpectrum),
               _Row(term: t.termSky, desc: t.descSky),
@@ -368,6 +390,8 @@ class HelpPage extends StatelessWidget {
           ),
           _Section(
             title: t.secDemod,
+            expanded: _expanded.contains(_HelpSection.demod),
+            onToggle: () => _toggle(_HelpSection.demod),
             children: <Widget>[
               _Row(term: 'NFM', desc: t.descNfm),
               _Row(term: 'WFM', desc: t.descWfm),
@@ -377,6 +401,8 @@ class HelpPage extends StatelessWidget {
           ),
           _Section(
             title: t.secProactive,
+            expanded: _expanded.contains(_HelpSection.proactive),
+            onToggle: () => _toggle(_HelpSection.proactive),
             children: <Widget>[
               _Row(term: t.termProactiveSees, desc: t.descProactiveSees),
               _Row(term: t.termProactiveDoes, desc: t.descProactiveDoes),
@@ -389,6 +415,8 @@ class HelpPage extends StatelessWidget {
           ),
           _Section(
             title: t.secFaq,
+            expanded: _expanded.contains(_HelpSection.faq),
+            onToggle: () => _toggle(_HelpSection.faq),
             children: <Widget>[
               _Faq(q: t.faqQConnect, a: t.faqAConnect),
               _Faq(q: t.faqQNoAudio, a: t.faqANoAudio),
@@ -400,6 +428,8 @@ class HelpPage extends StatelessWidget {
           ),
           _Section(
             title: t.secGlossary,
+            expanded: _expanded.contains(_HelpSection.glossary),
+            onToggle: () => _toggle(_HelpSection.glossary),
             children: <Widget>[
               _Row(term: 'IQ', desc: t.descIq),
               _Row(term: t.termSampleRate, desc: t.descSampleRate),
@@ -418,23 +448,85 @@ class HelpPage extends StatelessWidget {
   }
 }
 
+/// 可折叠帮助分区卡片：表头常驻（整行可点、最小 44dp），正文默认收起。
 class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.children});
+  const _Section({
+    required this.title,
+    required this.expanded,
+    required this.onToggle,
+    required this.children,
+  });
 
   final String title;
+  final bool expanded;
+  final VoidCallback onToggle;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppTokens.spacingXL),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(title, style: AppTokens.sectionTitle),
-          const SizedBox(height: AppTokens.spacingM),
-          ...children,
-        ],
+      padding: const EdgeInsets.only(bottom: AppTokens.spacingM),
+      child: Material(
+        color: AppTokens.card1,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+          side: const BorderSide(color: AppTokens.cardEdge),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(
+              container: true,
+              button: true,
+              expanded: expanded,
+              child: InkWell(
+                onTap: onToggle,
+                borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.spacingM,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(title, style: AppTokens.sectionTitle),
+                        ),
+                        Icon(
+                          expanded ? Icons.expand_less : Icons.expand_more,
+                          size: AppTokens.iconSizeInlineLg,
+                          color: AppTokens.textSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: AppTokens.animMedium,
+              curve: AppTokens.easingStandard,
+              alignment: Alignment.topCenter,
+              clipBehavior: Clip.hardEdge,
+              child: expanded
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppTokens.spacingM,
+                        0,
+                        AppTokens.spacingM,
+                        AppTokens.spacingM,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: children,
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
+        ),
       ),
     );
   }
