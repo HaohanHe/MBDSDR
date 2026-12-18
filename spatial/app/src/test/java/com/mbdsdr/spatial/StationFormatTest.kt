@@ -114,7 +114,7 @@ class StationFormatTest {
             bundle(evidence = "real_hw", blockers = blockers),
         )
 
-        assertEquals("real_hw", lines.evidence)
+        assertEquals("真实硬件采集（real_hw）", lines.evidence)
         assertEquals(blockers, lines.blockers)
     }
 

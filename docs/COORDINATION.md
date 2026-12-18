@@ -4528,6 +4528,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/build.gradle.kts` | 冲刺线/6fc90c2d（空间端版本号 1.0.0（不再借用 SDK BOM 6.2.8）+ applicationId com.mbdsdr.planetarium（VibeLab 原包名被占用）） | 2026-12-18 19:53 | 本笔 |
 | `spatial/app/src/main/res/drawable/ic_launcher_foreground.xml` | 冲刺线/6fc90c2d（空间端新几何 logo 矢量（轨道环+黄铜四角星+三道射电波+卫星点）） | 2026-12-18 19:53 | 本笔 |
 | `spatial/app/src/main/res/values/strings.xml` | 冲刺线/6fc90c2d（空间端 app_name 统一为 MBDSDR） | 2026-12-18 19:53 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L175 VibeLab 提交 1.0.0 登记（品牌统一 MBDSDR/新图标/版本 1.0.0/包名/团队名单）） | 2026-12-18 19:56 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/GatewayPanel.kt` | 冲刺线/6fc90c2d（网关面板拆两行修重叠（端口 87 截断 / 配对码与发现电脑按钮重叠）） | 2026-12-18 21:00 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/WindowLayout.kt` | 冲刺线/6fc90c2d（工作台默认高 500→600dp（射电页底部行不再被裁）） | 2026-12-18 21:00 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（射电页滚动列改 weight(1f) 填剩余高度） | 2026-12-18 21:00 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 冲刺线/6fc90c2d（此刻证据码 real_hw 映射为「真实硬件采集（real_hw）」） | 2026-12-18 21:00 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/WindowLayoutTest.kt` | 冲刺线/6fc90c2d（WindowLayoutTest 断言随修复更新 820x600） | 2026-12-18 21:00 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 冲刺线/6fc90c2d（StationFormatTest 证据文案断言随修复更新） | 2026-12-18 21:00 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

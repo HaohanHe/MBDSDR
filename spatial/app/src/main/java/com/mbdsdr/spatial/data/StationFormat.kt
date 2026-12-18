@@ -63,7 +63,7 @@ object StationFormat {
         return StationLines(
             site = siteText,
             time = timeText(bundle.time),
-            evidence = bundle.evidence ?: "—",
+            evidence = evidenceText(bundle.evidence),
             blockers = bundle.blockers,
             hasSite = hasSite,
         )
@@ -79,6 +79,16 @@ object StationFormat {
         source == "gnss-local" -> "本地 GNSS 直插"
         source == "none" || source.isNullOrBlank() -> "未知"
         else -> source
+    }
+
+    /**
+     * 证据来源：内部码 `real_hw` 在「此刻」窗口直接露英文会被当成调试信息，
+     * 写成中文 + 括号保留原码；未知码原样保留，不臆造归类。
+     */
+    private fun evidenceText(evidence: String?): String = when {
+        evidence.isNullOrBlank() -> "—"
+        evidence == "real_hw" -> "真实硬件采集（real_hw）"
+        else -> evidence
     }
 
     /** 三段分别缺则写 `—`；三段全缺时整行只写一个 `—`。 */

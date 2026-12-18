@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -80,78 +81,107 @@ fun GatewayPanel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
+        // 网关表单：标题 + 三个输入占一行，两个按钮另起一行。
+        // 真机截图（2026-12-18）显示原单行布局把端口挤成「87」、配对码与
+        // 「发现电脑（局域网）」按钮相互重叠；拆两行后各控件都有足够宽度。
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(UiTokens.NeutralTrack)
                 .padding(10.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "多设备网关（只读）",
                     style = UiType.Caption,
                     color = UiTokens.TextSecondary,
                 )
+                Spacer(Modifier.weight(1f))
                 Text(
                     text = "桌面地址 · 端口 · 配对码",
                     style = UiType.Micro,
                     color = UiTokens.TextMuted,
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("桌面地址", style = UiType.Micro, color = UiTokens.TextMuted)
-                TextField(
-                    value = state.host,
-                    onValueChange = {
-                        controller.updateHost(it)
-                        publish()
-                    },
-                    modifier = Modifier.width(170.dp),
-                    colors = darkTextFieldColors(),
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("端口", style = UiType.Micro, color = UiTokens.TextMuted)
-                TextField(
-                    value = state.portText,
-                    onValueChange = {
-                        controller.updatePortText(it)
-                        publish()
-                    },
-                    modifier = Modifier.width(86.dp),
-                    colors = darkTextFieldColors(),
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("配对码", style = UiType.Micro, color = UiTokens.TextMuted)
-                TextField(
-                    value = state.code,
-                    onValueChange = {
-                        controller.updateCode(it)
-                        publish()
-                    },
-                    modifier = Modifier.width(120.dp),
-                    colors = darkTextFieldColors(),
-                )
-            }
-            Button(
-                onClick = { run { controller.pair() } },
-                enabled = !state.busy,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = if (state.paired) "重新配对" else "配对",
-                    style = UiType.Body,
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("桌面地址", style = UiType.Micro, color = UiTokens.TextMuted)
+                    TextField(
+                        value = state.host,
+                        onValueChange = {
+                            controller.updateHost(it)
+                            publish()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = darkTextFieldColors(),
+                    )
+                }
+                Column(
+                    modifier = Modifier.width(104.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("端口", style = UiType.Micro, color = UiTokens.TextMuted)
+                    TextField(
+                        value = state.portText,
+                        onValueChange = {
+                            controller.updatePortText(it)
+                            publish()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = darkTextFieldColors(),
+                    )
+                }
+                Column(
+                    modifier = Modifier.width(128.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("配对码", style = UiType.Micro, color = UiTokens.TextMuted)
+                    TextField(
+                        value = state.code,
+                        onValueChange = {
+                            controller.updateCode(it)
+                            publish()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = darkTextFieldColors(),
+                    )
+                }
+                Button(
+                    onClick = { run { controller.pair() } },
+                    enabled = !state.busy,
+                ) {
+                    Text(
+                        text = if (state.paired) "重新配对" else "配对",
+                        style = UiType.Body,
+                    )
+                }
             }
-            Button(
-                onClick = { run { controller.discoverDesktop() } },
-                enabled = !state.busy && !state.discovering,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Button(
+                    onClick = { run { controller.discoverDesktop() } },
+                    enabled = !state.busy && !state.discovering,
+                ) {
+                    Text(
+                        text = if (state.discovering) "发现中…" else "发现电脑（局域网）",
+                        style = UiType.Body,
+                    )
+                }
                 Text(
-                    text = if (state.discovering) "发现中…" else "发现电脑（局域网）",
-                    style = UiType.Body,
+                    text = "同一 Wi-Fi 自动填地址与端口；配对码仍在电脑端读入",
+                    style = UiType.Micro,
+                    color = UiTokens.TextMuted,
                 )
             }
         }

@@ -1729,7 +1729,8 @@ private fun WorkbenchRadioPage(state: ObservationState, onOpenSpectrum: () -> Un
         }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
             SdrPanel(

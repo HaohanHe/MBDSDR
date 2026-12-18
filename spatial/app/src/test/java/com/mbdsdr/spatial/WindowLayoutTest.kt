@@ -36,7 +36,7 @@ class WindowLayoutTest {
     fun workbenchIsACompactStageAnchoredControlPanel() {
         val spec = WindowLayout.WORKBENCH_SPEC
 
-        assertEquals(820 to 500, spec.widthDp to spec.heightDp)
+        assertEquals(820 to 600, spec.widthDp to spec.heightDp)
         assertEquals("immersive-sky", spec.anchorId)
         // 工作台意图偏左，把右侧留给望远镜；6.2.8 实测仍居中落位。
         assertEquals(LayoutSide.LEFT, spec.side)
