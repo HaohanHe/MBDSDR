@@ -1405,5 +1405,7 @@
   "remoteSkyProactiveNone": "No pending suggestions",
   "remoteSkyProactiveFailed": "Desktop watch unavailable",
   "chatSendTooltip": "Send",
-  "settingsJumpToSection": "Jump to section…"
+  "settingsJumpToSection": "Jump to section…",
+  "settingsSearchHint": "Search settings…",
+  "settingsSearchNoMatch": "No matching settings"
 }

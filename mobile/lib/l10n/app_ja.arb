@@ -1405,5 +1405,7 @@
   "remoteSkyProactiveNone": "未処理の提案はありません",
   "remoteSkyProactiveFailed": "PC 見守りは利用できません",
   "chatSendTooltip": "送信",
-  "settingsJumpToSection": "セクションへ移動…"
+  "settingsJumpToSection": "セクションへ移動…",
+  "settingsSearchHint": "設定を検索…",
+  "settingsSearchNoMatch": "一致する設定はありません"
 }

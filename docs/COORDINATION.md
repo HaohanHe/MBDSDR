@@ -5763,6 +5763,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/pointing_dialog.py` | 冲刺线/6fc90c2d（相机索引初始禁用加原因 tooltip，切来源时同步恢复/中性提示） | 2026-12-19 03:22 | 本笔 |
 | `tests/test_hw_rejection_visible.py` | 冲刺线/6fc90c2d（异常分支断言固定原因且不泄漏原始异常文本） | 2026-12-19 03:22 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面第三轮去裸异常批协调行） | 2026-12-19 03:22 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增设置搜索提示/无匹配 2 个三语键（zh，790→792）） | 2026-12-19 04:59 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增设置搜索提示/无匹配 2 个三语键（en）） | 2026-12-19 04:59 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增设置搜索提示/无匹配 2 个三语键（ja）） | 2026-12-19 04:59 | 本笔 |
+| `mobile/test/settings_search_test.dart` | 冲刺线/6fc90c2d（新增设置页搜索过滤/清除/无匹配 3 项测试） | 2026-12-19 04:59 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -81,6 +81,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _gwPortCtrl;
   late final TextEditingController _gwNameCtrl;
   late final TextEditingController _gwCodeCtrl;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
 
   bool _obscureKey = true;
   bool _keyMasked = true;
@@ -232,6 +234,9 @@ class _SettingsPageState extends State<SettingsPage> {
         _expandTimingOnReveal = false;
         _timingExpansionCtrl.expand();
       }
+      // 目标分区整体已在视口内（如顶部 rtl_tcp）：不滚动，顶部索引/搜索框
+      // 保持在屏幕上；否则 ensureVisible 会把它们顶出视口。
+      if (_isSectionFullyVisible(target)) return;
       Scrollable.ensureVisible(
         target,
         alignment: 0.04,
@@ -269,6 +274,19 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 分区目标在滚动视口内是否上下都完整可见（用于跳转时免滚动）。
+  bool _isSectionFullyVisible(BuildContext target) {
+    final RenderObject? targetObj = target.findRenderObject();
+    final RenderObject? viewportObj =
+        Scrollable.maybeOf(target)?.context.findRenderObject();
+    if (targetObj is! RenderBox || viewportObj is! RenderBox) return false;
+    if (!targetObj.hasSize || !viewportObj.hasSize) return false;
+    final Rect rect = targetObj.localToGlobal(Offset.zero) & targetObj.size;
+    final Rect viewport =
+        viewportObj.localToGlobal(Offset.zero) & viewportObj.size;
+    return viewport.top <= rect.top && rect.bottom <= viewport.bottom;
+  }
+
   @override
   void dispose() {
     if (_gwNfcBusy) {
@@ -289,6 +307,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _gwPortCtrl.dispose();
     _gwNameCtrl.dispose();
     _gwCodeCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -1458,6 +1477,241 @@ class _SettingsPageState extends State<SettingsPage> {
     _ => l10n.settingsSectionAppearance,
   };
 
+  /// 分区搜索关键词索引（id 与 `_sectionIds` 一致）：中/英/日常用字段词，
+  /// 对应各分区实际含有的输入项与开关；标题与 id 另行参与匹配。
+  static const Map<String, List<String>> _sectionKeywords =
+      <String, List<String>>{
+        'rtl_tcp': <String>[
+          'rtl_tcp',
+          'rtl',
+          'sdr',
+          '主机',
+          'host',
+          '地址',
+          'address',
+          '端口',
+          'port',
+          '1234',
+          '接收机',
+          'receiver',
+          'ホスト',
+          'ポート',
+          '受信機',
+        ],
+        'control_hub': <String>[
+          'controlhub',
+          'control hub',
+          '桌面',
+          'desktop',
+          '远程',
+          'remote',
+          '解码',
+          'decode',
+          'decoder',
+          'pocsag',
+          'm17',
+          'vor',
+          '主机',
+          'host',
+          '端口',
+          'port',
+          'デスクトップ',
+          'リモート',
+          '復号',
+        ],
+        'device_gateway': <String>[
+          '网关',
+          'gateway',
+          '配对',
+          'pair',
+          'pairing',
+          'code',
+          'token',
+          '配对码',
+          'nfc',
+          '发现',
+          'discover',
+          '设备名',
+          'name',
+          '角色',
+          'role',
+          '全景',
+          'panorama',
+          '名册',
+          'roster',
+          '状态',
+          'status',
+          '过境',
+          'passes',
+          '解除',
+          'unpair',
+          'ゲートウェイ',
+          'ペアリング',
+          '役割',
+        ],
+        'device_info': <String>[
+          '设备信息',
+          'device',
+          'info',
+          '设备',
+          '接收机',
+          'receiver',
+          '固件',
+          'firmware',
+          '版本',
+          'version',
+          '序列号',
+          'serial',
+          '采样率',
+          'sample rate',
+          '状态',
+          'status',
+          '機器',
+          'ファームウェア',
+          'バージョン',
+        ],
+        'timing': <String>[
+          '时间',
+          'time',
+          'timing',
+          '授时',
+          'gnss',
+          'gps',
+          '时钟',
+          'clock',
+          '系统钟',
+          'system clock',
+          'utc',
+          'ntp',
+          '時刻',
+          'タイミング',
+        ],
+        'audio': <String>[
+          '音频',
+          'audio',
+          '音量',
+          'volume',
+          '静音',
+          'mute',
+          '输出',
+          'output',
+          'サウンド',
+          'ミュート',
+        ],
+        'ai': <String>[
+          'ai',
+          'api key',
+          'apikey',
+          'api',
+          'key',
+          '密钥',
+          '模型',
+          'model',
+          '手动模式',
+          '手动',
+          'manual',
+          '对话',
+          'chat',
+          '接管',
+          'takeover',
+          '助手',
+          'assistant',
+          'キー',
+          'モデル',
+          '手動',
+        ],
+        'agent': <String>[
+          'agent',
+          '主动',
+          'proactive',
+          '值守',
+          'watch',
+          '提醒',
+          'reminder',
+          '通知',
+          'notification',
+          '断连',
+          'disconnect',
+          '过境',
+          'pass',
+          '信号',
+          'signal',
+          'エージェント',
+          'リマインダー',
+        ],
+        'station': <String>[
+          '测站',
+          'station',
+          '位置',
+          'location',
+          '纬度',
+          'lat',
+          'latitude',
+          '经度',
+          'lon',
+          'lng',
+          'longitude',
+          '海拔',
+          'alt',
+          'altitude',
+          '坐标',
+          'coordinate',
+          '定位',
+          'locate',
+          '站址',
+          '観測所',
+          '緯度',
+          '経度',
+          '標高',
+        ],
+        'language': <String>[
+          '语言',
+          'language',
+          'locale',
+          '中文',
+          'english',
+          '日本語',
+          'japanese',
+          '言語',
+        ],
+        'appearance': <String>[
+          '外观',
+          'appearance',
+          '主题',
+          'theme',
+          '夜间',
+          '深色',
+          'dark',
+          '显示',
+          'display',
+          '字体',
+          'font',
+          '动效',
+          'animation',
+          '外観',
+          'テーマ',
+          'ダーク',
+        ],
+      };
+
+  bool _sectionMatches(String id, AppLocalizations l10n) {
+    final String q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    if (id.toLowerCase().contains(q)) return true;
+    if (_sectionTitleFor(l10n, id).toLowerCase().contains(q)) return true;
+    final List<String> keys = _sectionKeywords[id] ?? const <String>[];
+    return keys.any((String k) => k.toLowerCase().contains(q));
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() => _searchQuery = value);
+  }
+
+  void _clearSearch() {
+    _searchCtrl.clear();
+    setState(() => _searchQuery = '');
+  }
+
   void _onSectionJumpSelected(String id) {
     _expandTimingOnReveal = id == 'timing';
     _jumpToSection(_sectionKeyFor(id));
@@ -1513,6 +1767,63 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 分区搜索框：紧贴顶部分区索引；空查询时不改变页面既有内容。
+  Widget _searchField(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spacingL,
+        AppTokens.spacingS,
+        AppTokens.spacingL,
+        0,
+      ),
+      child: TextField(
+        key: const ValueKey<String>('settings-search-field'),
+        controller: _searchCtrl,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: l10n.settingsSearchHint,
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _searchQuery.isEmpty
+              ? null
+              : IconButton(
+                  key: const ValueKey<String>('settings-search-clear'),
+                  tooltip: l10n.spectrumClear,
+                  icon: const Icon(Icons.close),
+                  onPressed: _clearSearch,
+                ),
+        ),
+        onChanged: _onSearchChanged,
+      ),
+    );
+  }
+
+  /// 查询非空且无分区命中时的空态：说明文案 + 一键清除筛选。
+  Widget _searchNoMatch(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spacingL,
+        vertical: AppTokens.spacingL,
+      ),
+      child: Column(
+        children: <Widget>[
+          const Icon(
+            Icons.search_off_outlined,
+            size: AppTokens.iconSizeEmpty,
+            color: AppTokens.textSecondary,
+          ),
+          const SizedBox(height: AppTokens.spacingM),
+          Text(l10n.settingsSearchNoMatch, style: AppTokens.body),
+          const SizedBox(height: AppTokens.spacingS),
+          TextButton(
+            key: const ValueKey<String>('settings-search-clear-filters'),
+            onPressed: _clearSearch,
+            child: Text(l10n.skyPassesClearFilters),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _section({
     Key? key,
     required String title,
@@ -1540,6 +1851,10 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final bool searching = _searchQuery.trim().isNotEmpty;
+    final Set<String> visibleIds = searching
+        ? _sectionIds.where((String id) => _sectionMatches(id, l10n)).toSet()
+        : _sectionIds.toSet();
     return ListView(
       controller: _scrollCtrl,
       padding: const EdgeInsets.symmetric(vertical: AppTokens.spacingL),
@@ -1547,8 +1862,13 @@ class _SettingsPageState extends State<SettingsPage> {
         // ---------------------------------------------------- 分区索引（跳转）
         _sectionJumpBar(l10n),
 
+        // ---------------------------------------------------- 分区搜索
+        _searchField(l10n),
+
+        if (searching && visibleIds.isEmpty) _searchNoMatch(l10n),
+
         // ---------------------------------------------------- rtl_tcp
-        _section(
+        if (visibleIds.contains('rtl_tcp')) _section(
           key: _rtlSectionKey,
           title: l10n.settingsSectionRtlTcp,
           children: <Widget>[
@@ -1590,7 +1910,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // 与本机 rtl_tcp 相互独立：移动端只读查看桌面引擎的 POCSAG/M17/VOR 解码结果。
         // 默认主机留空（手机上的 127.0.0.1 连不通桌面）；用户填桌面机地址
         // 才启用；主机留空时远程解码面板退化为「去设置」空态，不假连。
-        _section(
+        if (visibleIds.contains('control_hub')) _section(
           key: _controlHubSectionKey,
           title: l10n.settingsSectionControlHub,
           children: <Widget>[
@@ -1631,7 +1951,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // ---------------------------------------------------- 多设备网关（配对）
         // 桌面「多设备网关」的客户端：只读名册/全景，配对后按角色授权。
         // 主机与 ControlHub 分区共用（同一台桌面机），本机不发调谐/录音/改站址。
-        _section(
+        if (visibleIds.contains('device_gateway')) _section(
           key: _gatewaySectionKey,
           title: l10n.settingsSectionDeviceGateway,
           children: <Widget>[
@@ -1975,7 +2295,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // ---------------------------------------------------- 设备信息（真实回读）
         // 与桌面端「设备管理」对称：连接态/后端/采样率/当前频率全部来自 RadioApi，
         // 未连接时诚实空态「—」。监听 RadioController(ChangeNotifier) 实时刷新。
-        _section(
+        if (visibleIds.contains('device_info')) _section(
           key: _deviceInfoSectionKey,
           title: l10n.settingsSectionDeviceInfo,
           children: <Widget>[
@@ -1991,7 +2311,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // 系统钟 + GNSS 授时三态属底层机制，不占观测主界面；本分区默认收起，
         // 展开才真正创建 TimingPanel，收起即销毁（maintainState: false）——
         // 不展开就不跑 1 Hz 计时器，与「不展开就不跑」同一条规则。
-        Container(
+        if (visibleIds.contains('timing')) Container(
           key: _timingSectionKey,
           margin: const EdgeInsets.symmetric(
             horizontal: AppTokens.spacingL,
@@ -2023,7 +2343,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
 
         // ---------------------------------------------------- 音频
-        _section(
+        if (visibleIds.contains('audio')) _section(
           key: _audioSectionKey,
           title: l10n.settingsSectionAudio,
           children: <Widget>[
@@ -2036,7 +2356,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
 
         // ---------------------------------------------------- AI 助手
-        _section(
+        if (visibleIds.contains('ai')) _section(
           key: _aiSectionKey,
           title: l10n.settingsSectionAi,
           children: <Widget>[
@@ -2111,7 +2431,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
 
         // ---------------------------------------------------- 主动 Agent
-        _section(
+        if (visibleIds.contains('agent')) _section(
           key: _agentSectionKey,
           title: l10n.settingsSectionAgent,
           children: <Widget>[
@@ -2225,7 +2545,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
 
         // ---------------------------------------------------- 本站位置
-        _section(
+        if (visibleIds.contains('station')) _section(
           key: _stationSectionKey,
           title: l10n.settingsSectionStation,
           children: <Widget>[
@@ -2336,7 +2656,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
 
         // ---------------------------------------------------- 语言（gen-l10n，选择即持久化）
-        _section(
+        if (visibleIds.contains('language')) _section(
           key: _languageSectionKey,
           title: l10n.settingsSectionLanguage,
           children: <Widget>[
@@ -2371,7 +2691,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
 
         // ---------------------------------------------------- 外观
-        _section(
+        if (visibleIds.contains('appearance')) _section(
           key: _appearanceSectionKey,
           title: l10n.settingsSectionAppearance,
           children: <Widget>[
