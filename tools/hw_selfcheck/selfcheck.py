@@ -246,8 +246,98 @@ def scan_usb_via_lsusb() -> tuple[list[dict[str, str]], str | None]:
     return devs, None
 
 
+_IOREG_DEVICE_HEADER_RE = re.compile(r"\+-o\s+[^<]*<class\s+([^,>]+)")
+_IOREG_PROP_RE = re.compile(r'"([^"]+)"\s*=\s*(?:"([^"]*)"|(\d+))')
+
+
+def parse_ioreg_usb_devices(text: str) -> list[dict[str, str]]:
+    """解析 ``ioreg -p IOUSB -l -w 0`` 的 ``IOUSBHostDevice`` 节点 → vid/pid/product。
+
+    ioreg 属性里 idVendor/idProduct 是十进制整数，统一转成 4 位小写十六进制
+    与 lsusb 口径一致（便于复用 TARGET_USB_IDS 命中表）。纯函数，可离线测。
+    """
+    devs: list[dict[str, str]] = []
+    cur: dict[str, str] | None = None
+
+    def flush() -> None:
+        nonlocal cur
+        if cur is not None and cur.get("vid") and cur.get("pid"):
+            devs.append(cur)
+        cur = None
+
+    for raw in (text or "").splitlines():
+        hm = _IOREG_DEVICE_HEADER_RE.search(raw)
+        if hm:
+            flush()
+            if hm.group(1).strip() == "IOUSBHostDevice":
+                cur = {"vid": "", "pid": "", "product": "", "raw": raw.strip()}
+            continue
+        if cur is None:
+            continue
+        pm = _IOREG_PROP_RE.search(raw)
+        if not pm:
+            continue
+        key = pm.group(1)
+        val = pm.group(2) if pm.group(2) is not None else pm.group(3)
+        if key == "idVendor":
+            try:
+                cur["vid"] = f"{int(val):04x}"
+            except (TypeError, ValueError):
+                pass
+        elif key == "idProduct":
+            try:
+                cur["pid"] = f"{int(val):04x}"
+            except (TypeError, ValueError):
+                pass
+        elif key in ("USB Product Name", "Product Name"):
+            cur["product"] = val or ""
+    flush()
+    return devs
+
+
+def scan_usb_via_ioreg() -> tuple[list[dict[str, str]], str | None]:
+    """macOS：跑 ``ioreg -p IOUSB -l -w 0`` 解析 USB 设备；返回 (设备列表, 错误)。"""
+    if platform.system() != "Darwin":
+        return [], "not macOS"
+    ioreg = "/usr/sbin/ioreg" if os.path.exists("/usr/sbin/ioreg") else (
+        shutil.which("ioreg") or "ioreg")
+    rc, out, err, errstr = run_cmd([ioreg, "-p", "IOUSB", "-l", "-w", "0"], timeout=5)
+    if rc != 0 or errstr:
+        return [], errstr or f"ioreg rc={rc} stderr={err.strip()[:200]}"
+    return parse_ioreg_usb_devices(out), None
+
+
 def check_usb_udev() -> CheckResult:
     r = CheckResult("1. USB/udev：RTL-SDR 枚举与权限")
+    if platform.system() == "Darwin":
+        ioreg_devs, ioreg_err = scan_usb_via_ioreg()
+        if ioreg_err:
+            r.add_evidence(f"ioreg 不可用：{ioreg_err}（无法枚举 USB，按未检测处理）")
+        else:
+            r.add_evidence(f"ioreg 枚举到 {len(ioreg_devs)} 个 USB 设备")
+        hits = [d for d in ioreg_devs
+                if f"{d['vid']}:{d['pid']}" in TARGET_USB_IDS]
+        r.detail["ioreg_devices"] = [
+            f"{d['vid']}:{d['pid']} {d['product']}" for d in ioreg_devs]
+        r.detail["target_hits"] = [
+            {**h, "known_as": TARGET_USB_IDS.get(f"{h['vid']}:{h['pid']}", "?")}
+            for h in hits
+        ]
+        if hits:
+            r.status = PASS
+            for h in hits:
+                label = TARGET_USB_IDS.get(f"{h['vid']}:{h['pid']}", "?")
+                r.add_evidence(
+                    f"  命中 USB 设备 {h['vid']}:{h['pid']} — {label} ({h.get('product','')})")
+        else:
+            r.status = FAIL
+            r.add_evidence("  未在 ioreg 中找到 0bda:2838 (RTL2838UHIDIR) 或 0bda:2832")
+            r.add_fix("  确认 RTL-SDR 已插入（尽量直连 Mac 的 USB 口，避免无源 Hub）")
+            r.add_fix("  重新插拔后执行 `ioreg -p IOUSB -l -w 0 | grep -iE \"0bda|2838|2832\"` 复核")
+            r.add_fix("  若 USB 可见但程序打不开：macOS 无需 udev/plugdev，安装 librtlsdr：brew install librtlsdr")
+        r.detail["macos_udev_not_applicable"] = True
+        r.add_evidence("macOS 无需 udev 规则 / plugdev 用户组")
+        return r
 
     # 1) lsusb
     lsusb_devs, lsusb_err = scan_usb_via_lsusb()
@@ -375,7 +465,10 @@ def check_device_enum(usb_hits: list[dict]) -> CheckResult:
     if not exe:
         r.status = WARN
         r.add_evidence("未找到 rtl_test（PATH 与 ~/.local/bin 均无）")
-        r.add_fix("  编译安装 librtlsdr：见 repos/librtlsdr/，或发行版包 apt install rtl-sdr")
+        if platform.system() == "Darwin":
+            r.add_fix("  安装 librtlsdr：brew install librtlsdr（或仅用 rtl_tcp 远端源）")
+        else:
+            r.add_fix("  编译安装 librtlsdr：见 repos/librtlsdr/，或发行版包 apt install rtl-sdr")
         return r
 
     r.add_evidence(f"rtl_test 路径：{exe}")
@@ -763,7 +856,9 @@ def summarize(results: list[CheckResult]) -> dict[str, Any]:
         counts[r.status] = counts.get(r.status, 0) + 1
 
     no_sdr = all(
-        r.detail.get("skipped_reason") == "no_usb_device" or "未在 lsusb" in " ".join(r.evidence)
+        r.detail.get("skipped_reason") == "no_usb_device"
+        or "未在 lsusb" in " ".join(r.evidence)
+        or "未在 ioreg" in " ".join(r.evidence)
         for r in results
         if "USB" in r.name
     )
@@ -779,13 +874,20 @@ def summarize(results: list[CheckResult]) -> dict[str, Any]:
         usb_check = next((r for r in results if r.name.startswith("1.")), None)
         if usb_check is not None and not usb_check.detail.get("target_hits"):
             conclusion = "未检测到 RTL-SDR 真机设备；本机适合做软件/CI 自检，真机联调请在插好硬件的机器上重跑。"
-            todo = [
-                "插入 RTL-SDR (0bda:2838) 到 USB2.0 口，确认 lsusb 可见",
-                "插入 GNSS 模块到 USB-TTL，确认 /dev/ttyUSB* 出现",
-                "把当前用户加入 plugdev,dialout 组并重新登录",
-                "安装 librtlsdr udev 规则（参考 repos/librtlsdr/rtl-sdr.rules）",
-                "重跑本脚本，期待第 1/2/3 项变 PASS",
-            ]
+            if platform.system() == "Darwin":
+                todo = [
+                    "插入 RTL-SDR (0bda:2838) 到 USB 口，确认 `ioreg -p IOUSB -l -w 0` 可见",
+                    "安装 librtlsdr：`brew install librtlsdr`（macOS 无需 udev/plugdev）",
+                    "重跑本脚本，期待第 1/2/3 项变 PASS",
+                ]
+            else:
+                todo = [
+                    "插入 RTL-SDR (0bda:2838) 到 USB2.0 口，确认 lsusb 可见",
+                    "插入 GNSS 模块到 USB-TTL，确认 /dev/ttyUSB* 出现",
+                    "把当前用户加入 plugdev,dialout 组并重新登录",
+                    "安装 librtlsdr udev 规则（参考 repos/librtlsdr/rtl-sdr.rules）",
+                    "重跑本脚本，期待第 1/2/3 项变 PASS",
+                ]
         else:
             conclusion = "存在阻断性 FAIL，请按上面“修复建议”逐项处理。"
 

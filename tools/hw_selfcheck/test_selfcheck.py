@@ -337,5 +337,57 @@ def test_gnss_no_nmea_summary_splits_zero_bytes_vs_garbage():
     assert "收到 1234 字节" in many and "波特率不对" in many
 
 
+# ---------------------------------------------------------------------------
+# macOS ioreg 枚举（不依赖真实硬件）
+# ---------------------------------------------------------------------------
+
+FAKE_IOREG_USB = """\
++-o AppleUSBXHCIPCI@00000000  <class AppleUSBXHCIPCI, id 0x1>
+  +-o RTL2838UHIDIR@00100000  <class IOUSBHostDevice, id 0x2>
+    {
+      "USB Product Name" = "RTL2838UHIDIR"
+      "idVendor" = 3034
+      "idProduct" = 10296
+    }
+  +-o USB2.0 Hub@00110000  <class IOUSBHostDevice, id 0x3>
+    {
+      "USB Product Name" = "USB2.0 Hub"
+      "idVendor" = 1507
+      "idProduct" = 2306
+    }
+"""
+
+
+def test_parse_ioreg_usb_devices_converts_decimal_vid_pid():
+    devs = sc.parse_ioreg_usb_devices(FAKE_IOREG_USB)
+    assert len(devs) == 2
+    by_vid = {d["vid"]: d for d in devs}
+    assert "0bda" in by_vid
+    assert by_vid["0bda"]["pid"] == "2838"
+    assert by_vid["0bda"]["product"] == "RTL2838UHIDIR"
+
+
+def test_check_usb_udev_macos_pass_and_no_udev(monkeypatch):
+    monkeypatch.setattr(sc.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sc, "scan_usb_via_ioreg",
+                        lambda: (sc.parse_ioreg_usb_devices(FAKE_IOREG_USB), None))
+    r = sc.check_usb_udev()
+    assert r.status == sc.PASS
+    assert r.detail["macos_udev_not_applicable"] is True
+    assert "udev_rules_hit" not in r.detail
+    assert len(r.detail["target_hits"]) == 1
+
+
+def test_check_usb_udev_macos_missing_has_brew_hint(monkeypatch):
+    monkeypatch.setattr(sc.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sc, "scan_usb_via_ioreg", lambda: ([], None))
+    r = sc.check_usb_udev()
+    assert r.status == sc.FAIL
+    joined = " ".join(r.fix)
+    assert "brew install librtlsdr" in joined
+    assert "ioreg" in joined
+    assert "lsusb" not in joined
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
