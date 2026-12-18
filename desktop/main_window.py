@@ -8538,7 +8538,7 @@ class MainWindow(QMainWindow):
             return
         errors = record.validate_for_export()
         if errors:
-            QMessageBox.warning(self, "导出观测档案", "；".join(errors))
+            QMessageBox.warning(self, "导出观测档案", "这份观测档案还不能导出：\n" + "；".join(errors) + "\n下一步：按提示补全或修正后再导出。")
             return
         stem = archive[:-len(".observation.json")] \
             if archive.lower().endswith(".observation.json") else os.path.splitext(archive)[0]
@@ -8554,7 +8554,7 @@ class MainWindow(QMainWindow):
             path += suffix
         ok, write_error = record.write_csv(path) if is_csv else record.write_json(path)
         if not ok:
-            QMessageBox.warning(self, "导出观测档案", write_error or "写入失败")
+            QMessageBox.warning(self, "导出观测档案", (write_error or "写入失败") + "\n下一步：确认目标目录可写、文件未被其它程序占用后重试。")
             return
         detail = (
             f"已导出：{path}\n"
@@ -15874,7 +15874,7 @@ class MainWindow(QMainWindow):
             return False
         record, err = load_record(archive_path)
         if err:
-            QMessageBox.warning(self, "打开观测档案", err)
+            QMessageBox.warning(self, "打开观测档案", "这份观测档案打不开。" + str(err) + "\n下一步：确认文件存在、是 MBDSDR 导出的 .observation.json 后重试。")
             return False
         plan = replay_plan(record)
         if not plan.get("can_replay"):
