@@ -862,6 +862,29 @@ class _ControlPanel extends StatelessWidget {
 
   bool get _hasHost => rtlHost.trim().isNotEmpty;
 
+  /// 录音开关动作（图标与文字标签共用同一入口）：录制中始终可停；否则仅已连接
+  /// 可开始。未连接且未在录制时返回 null（禁用态）。
+  Future<void> Function()? _recordAction(
+    BuildContext context,
+    bool connected,
+    SpectrumStrings t,
+  ) {
+    if (!connected && !controller.recording) return null;
+    return () async {
+      try {
+        if (controller.recording) {
+          await controller.stopRecording();
+        } else {
+          await controller.startRecording();
+        }
+        unawaited(AppHaptics.recordToggle());
+      } catch (e) {
+        if (!context.mounted) return;
+        AppToast.show(context, t.recordingFailed('$e'), error: true);
+      }
+    };
+  }
+
   /// 「连接/断开」主操作：未配置 host 时退化为去设置页。
   Widget _primaryAction(BuildContext context, bool connected) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
@@ -1171,6 +1194,7 @@ class _ControlPanel extends StatelessWidget {
         ? SpectrumStrings.zh
         : SpectrumStrings.of(l10n);
     final connected = controller.status == ConnectionStatus.connected;
+    final recordAction = _recordAction(context, connected, t);
     return SingleChildScrollView(
       child: Container(
         // 卡片内 padding 16（内容不贴边），外边距 8（屏边节奏）。
@@ -1478,50 +1502,56 @@ class _ControlPanel extends StatelessWidget {
             // ---- 录音开关：真实落盘 16-bit WAV + sidecar。仅在已连接（有真实解调
             // 音频）时可开始；未连接/重连中诚实禁用并说明原因；录制中亮红点、可停。
             const SizedBox(height: AppTokens.spacingM),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: controller.recording
-                      ? t.recordingStopTooltip
-                      : (connected
-                            ? t.recordingStartTooltip
-                            : t.recordingNotConnectedTooltip),
-                  color: controller.recording
-                      ? AppTokens.danger
-                      : AppTokens.textAt(AppTokens.textAlphaFaint),
-                  icon: Icon(
-                    controller.recording
-                        ? Icons.fiber_manual_record
-                        : Icons.fiber_manual_record_outlined,
+            // 整行可点：图标与文字「录制/录制中…」都是同一入口（真机实测只点文字无响应）。
+            InkWell(
+              borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+              onTap: recordAction,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: controller.recording
+                        ? t.recordingStopTooltip
+                        : (connected
+                              ? t.recordingStartTooltip
+                              : t.recordingNotConnectedTooltip),
+                    color: controller.recording
+                        ? AppTokens.danger
+                        : AppTokens.textAt(AppTokens.textAlphaFaint),
+                    icon: Icon(
+                      controller.recording
+                          ? Icons.fiber_manual_record
+                          : Icons.fiber_manual_record_outlined,
+                    ),
+                    onPressed: recordAction,
                   ),
-                  // 录制中始终可停；否则仅已连接可开始。
-                  onPressed: (connected || controller.recording)
-                      ? () async {
-                          try {
-                            if (controller.recording) {
-                              await controller.stopRecording();
-                              unawaited(AppHaptics.recordToggle());
-                            } else {
-                              await controller.startRecording();
-                              unawaited(AppHaptics.recordToggle());
-                            }
-                          } catch (e) {
-                            if (!context.mounted) return;
-                            AppToast.show(
-                              context,
-                              t.recordingFailed('$e'),
-                              error: true,
-                            );
-                          }
-                        }
-                      : null,
-                ),
-                Text(
-                  controller.recording ? t.recordingActive : t.record,
-                  style: AppTokens.auxiliary,
-                ),
-              ],
+                  // 文字标签同样可点：热区补足到 ≥ touchMin(44)；对称水平
+                  // padding 让文字视觉位置与原先居中排版一致。
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: recordAction,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: AppTokens.touchMin,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTokens.spacingM,
+                        ),
+                        child: Center(
+                          widthFactor: 1.0,
+                          child: Text(
+                            controller.recording
+                                ? t.recordingActive
+                                : t.record,
+                            style: AppTokens.auxiliary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             // ---- 范围扫描：真实调谐+真实电平量测，命中写活动日志。未连接诚实禁用。
             const SizedBox(height: AppTokens.spacingM),

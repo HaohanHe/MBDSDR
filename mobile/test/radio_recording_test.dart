@@ -697,4 +697,44 @@ void buttonTests() {
     // 录制中图标变为实心红点。
     expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
   });
+
+  testWidgets('已连接：点击文字标签「录制」同样开始录制，再点「录制中…」停止', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final r = _PanelRadio()..status = ConnectionStatus.connected;
+    await tester.pumpWidget(_wrap(r));
+    await tester.pump();
+
+    // 只点文字标签（不点图标）也应触发同一录制动作。
+    expect(find.text('录制'), findsOneWidget);
+    await tester.tap(find.text('录制'));
+    await tester.pump();
+    expect(r.recording, isTrue);
+    expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
+    expect(find.text('录制中…'), findsOneWidget);
+
+    // 录制中再点文字标签即停止。
+    await tester.tap(find.text('录制中…'));
+    await tester.pump();
+    expect(r.recording, isFalse);
+    expect(find.byIcon(Icons.fiber_manual_record_outlined), findsOneWidget);
+    expect(find.text('录制'), findsOneWidget);
+  });
+
+  testWidgets('未连接：点击文字标签「录制」不生效（与图标同一禁用态）', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final r = _PanelRadio()..status = ConnectionStatus.disconnected;
+    await tester.pumpWidget(_wrap(r));
+    await tester.pump();
+
+    expect(find.text('录制'), findsOneWidget);
+    await tester.tap(find.text('录制'), warnIfMissed: false);
+    await tester.pump();
+    expect(r.recording, isFalse);
+    expect(find.byIcon(Icons.fiber_manual_record_outlined), findsOneWidget);
+    expect(find.text('录制中…'), findsNothing);
+  });
 }
