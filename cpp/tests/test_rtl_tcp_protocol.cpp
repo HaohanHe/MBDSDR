@@ -48,7 +48,11 @@ using rawsock = int;
 constexpr rawsock kRawInvalid = -1;
 inline int  rawErr() { return errno; }
 inline void rawClose(rawsock s) { ::close(s); }
+#ifdef __APPLE__
+constexpr int kRawNoSignal = 0;   // macOS 无 MSG_NOSIGNAL：用 SO_NOSIGPIPE 或吞掉 SIGPIPE
+#else
 constexpr int kRawNoSignal = MSG_NOSIGNAL;
+#endif
 constexpr int kRawShutBoth = SHUT_RDWR;
 inline void ensureRawStack() {}
 #endif
