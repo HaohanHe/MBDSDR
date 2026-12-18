@@ -38,7 +38,8 @@ private slots:
         std::vector<std::complex<float>> last(N);
         for (int pass = 0; pass < 4; ++pass) {
             for (int i = 0; i < N; ++i)
-                last[i] = {std::cos(0.1 * i), std::sin(0.1 * i)};
+                last[i] = {static_cast<float>(std::cos(0.1 * i)),
+                            static_cast<float>(std::sin(0.1 * i))};
             b.process(last);
         }
         double peak = 0;
@@ -60,7 +61,8 @@ private slots:
         std::vector<std::complex<float>> last(N);
         for (int pass = 0; pass < 6; ++pass) {
             for (int i = 0; i < N; ++i)
-                last[i] = {0.3f + std::cos(0.1 * i), -0.2f + std::sin(0.1 * i)};
+                last[i] = {0.3f + static_cast<float>(std::cos(0.1 * i)),
+                            -0.2f + static_cast<float>(std::sin(0.1 * i))};
             b.process(last);
         }
         double peak = 0;
