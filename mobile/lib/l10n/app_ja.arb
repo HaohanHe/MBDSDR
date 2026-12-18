@@ -961,6 +961,8 @@
   "activityLogClear": "消去",
   "activityLogClearTitle": "アクティビティログを消去",
   "activityLogClearBody": "自動記録された観測履歴をすべて削除します（ブックマークには影響しません）。この操作は取り消せません。",
+  "activitySearchHint": "周波数・モード・ソースを検索…",
+  "activityFilteredEmpty": "一致するアクティビティはありません",
   "recordingsDeleteTitle": "この録音を完全に削除しますか？",
   "recordingsDeleteBody": "この端末の WAV、対応する情報ファイル（JSON）、インデックスを削除します。この操作は取り消せません。",
   "recordingsDeleteAction": "削除",

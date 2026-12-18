@@ -5721,6 +5721,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面弹窗文案批协调行） | 2026-12-19 02:14 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（头显观测包导出失败弹窗补「下一步：确认输出目录可写/磁盘空间」（行数不变 18932）） | 2026-12-19 02:16 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加导出失败弹窗补下一步协调行） | 2026-12-19 02:16 | 本笔 |
+| `mobile/lib/pages/activity_log_page.dart` | 冲刺线/6fc90c2d（ActivityLogPage 改 Stateful：>1 条显示搜索框（频率/模式/来源/时间）、无匹配空态+清除筛选；空态与清空行为不变） | 2026-12-19 02:24 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增活动日志搜索/无匹配 2 个三语键（zh，781→783）） | 2026-12-19 02:24 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增活动日志搜索/无匹配 2 个三语键（en）） | 2026-12-19 02:24 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增活动日志搜索/无匹配 2 个三语键（ja）） | 2026-12-19 02:24 | 本笔 |
+| `mobile/test/activity_log_test.dart` | 冲刺线/6fc90c2d（新增活动日志单条无搜索/多条筛选/清空回归共 3 项测试） | 2026-12-19 02:24 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加活动日志筛选批协调行） | 2026-12-19 02:24 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

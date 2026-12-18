@@ -961,6 +961,8 @@
   "activityLogClear": "Clear",
   "activityLogClearTitle": "Clear activity log",
   "activityLogClearBody": "Deletes all automatically recorded activity entries (bookmarks are not affected). This cannot be undone.",
+  "activitySearchHint": "Search frequency, mode, or source…",
+  "activityFilteredEmpty": "No matching activity",
   "recordingsDeleteTitle": "Delete this recording permanently?",
   "recordingsDeleteBody": "Deletes this device's WAV, its info file (JSON) and the index entry. This cannot be undone.",
   "recordingsDeleteAction": "Delete",

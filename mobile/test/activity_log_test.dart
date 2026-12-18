@@ -118,6 +118,12 @@ void main() {
       await s.load();
       await tester.pumpWidget(wrapPage(s));
       expect(find.text('暂无信号活动'), findsOneWidget);
+      // 空态时既无搜索栏也无筛选空态。
+      expect(
+        find.byKey(const ValueKey<String>('activity-search-field')),
+        findsNothing,
+      );
+      expect(find.text('没有匹配的活动记录'), findsNothing);
       // 空态时清空按钮不可点。
       expect(
         tester
@@ -178,6 +184,115 @@ void main() {
       expect(find.textContaining('145.8000 MHz'), findsOneWidget);
       expect(find.textContaining('0.0 dBFS'), findsNothing);
       expect(find.textContaining('—'), findsOneWidget);
+    });
+
+    testWidgets('单条记录：不显示搜索栏', (tester) async {
+      final s = _newService();
+      await s.load();
+      s.addActivity(
+          frequencyHz: 145800000, levelDbfs: -35.2, mode: 'wfm', epochMsUtc: 1700000000000);
+      await tester.pumpWidget(wrapPage(s));
+      expect(
+        find.byKey(const ValueKey<String>('activity-search-field')),
+        findsNothing,
+      );
+      expect(find.textContaining('145.8000 MHz'), findsOneWidget);
+    });
+
+    testWidgets('多条记录：按频率/模式/来源筛选，无匹配显示筛选空态并可清除', (tester) async {
+      final s = _newService();
+      await s.load();
+      s.addActivity(
+          frequencyHz: 144000000, levelDbfs: -40, mode: 'nfm', epochMsUtc: 1700000000000);
+      s.addActivity(
+          frequencyHz: 145800000,
+          levelDbfs: -35.2,
+          mode: 'wfm',
+          source: 'scan',
+          epochMsUtc: 1700000001000);
+      await tester.pumpWidget(wrapPage(s));
+      final search =
+          find.byKey(const ValueKey<String>('activity-search-field'));
+      expect(search, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('activity-search-clear')),
+        findsNothing,
+      );
+
+      // 按频率筛选。
+      await tester.enterText(search, '145.8');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('145.8000 MHz'), findsOneWidget);
+      expect(find.textContaining('144.0000 MHz'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('activity-search-clear')),
+        findsOneWidget,
+      );
+
+      // 搜索栏清除按钮恢复全部记录。
+      await tester.tap(
+        find.byKey(const ValueKey<String>('activity-search-clear')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('144.0000 MHz'), findsOneWidget);
+      expect(find.textContaining('145.8000 MHz'), findsOneWidget);
+
+      // 按模式筛选（大小写不敏感）。
+      await tester.enterText(search, 'NFM');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('144.0000 MHz'), findsOneWidget);
+      expect(find.textContaining('145.8000 MHz'), findsNothing);
+
+      // 按来源标签筛选（scan → 扫描）。
+      await tester.enterText(search, '扫描');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('145.8000 MHz'), findsOneWidget);
+      expect(find.textContaining('144.0000 MHz'), findsNothing);
+
+      // 无匹配：显示筛选空态与清除筛选按钮，不是通用空态。
+      await tester.enterText(search, 'zzz-no-such');
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的活动记录'), findsOneWidget);
+      expect(find.text('暂无信号活动'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('activity-clear-filters')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的活动记录'), findsNothing);
+      expect(find.textContaining('144.0000 MHz'), findsOneWidget);
+      expect(find.textContaining('145.8000 MHz'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('activity-search-clear')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('筛选状态下 AppBar 清空仍可用，清空后回到空态', (tester) async {
+      final s = _newService();
+      await s.load();
+      s.addActivity(
+          frequencyHz: 144000000, levelDbfs: -40, mode: 'nfm', epochMsUtc: 1);
+      s.addActivity(
+          frequencyHz: 145800000, levelDbfs: -35.2, mode: 'wfm', epochMsUtc: 2);
+      await tester.pumpWidget(wrapPage(s));
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('activity-search-field')),
+        'wfm',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('144.0000 MHz'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('清空活动日志'), findsOneWidget);
+      await tester.tap(find.text('清空'));
+      await tester.pumpAndSettle();
+      expect(find.text('暂无信号活动'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('activity-search-field')),
+        findsNothing,
+      );
+      expect(s.activities, isEmpty);
     });
   });
 }

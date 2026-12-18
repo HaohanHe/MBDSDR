@@ -1118,6 +1118,8 @@
   "activityLogClear": "清空",
   "activityLogClearTitle": "清空活动日志",
   "activityLogClearBody": "将删除全部自动观察记录（不影响你的书签）。此操作不可撤销。",
+  "activitySearchHint": "搜索频率 / 模式 / 来源…",
+  "activityFilteredEmpty": "没有匹配的活动记录",
   "recordingsDeleteTitle": "永久删除这条录音？",
   "recordingsDeleteBody": "将同时删除本机 WAV、对应的信息文件（JSON）和索引记录。此操作不可撤销。",
   "recordingsDeleteAction": "删除",

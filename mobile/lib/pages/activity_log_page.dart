@@ -16,8 +16,22 @@ import '../l10n/gen/app_localizations.dart';
 // 由外壳写入 SettingsService.addActivity。无真实观察时诚实空态，不预置假信号。
 // 操作：清空（带确认）。
 // ============================================================================
-class ActivityLogPage extends StatelessWidget {
+class ActivityLogPage extends StatefulWidget {
   const ActivityLogPage({super.key});
+
+  @override
+  State<ActivityLogPage> createState() => _ActivityLogPageState();
+}
+
+class _ActivityLogPageState extends State<ActivityLogPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _confirmClear(BuildContext context, SettingsService s) async {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
@@ -52,6 +66,96 @@ class ActivityLogPage extends StatelessWidget {
     return '${t.month}-${t.day} ${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
   }
 
+  void _clearFilters() {
+    setState(() {
+      _searchCtrl.clear();
+      _query = '';
+    });
+  }
+
+  List<ActivityEntry> _visible(List<ActivityEntry> items) {
+    final String q = _query.trim().toLowerCase();
+    if (q.isEmpty) return items;
+    return items.where((ActivityEntry e) {
+      final String mhz =
+          '${(e.frequencyHz / 1e6).toStringAsFixed(4)} MHz'.toLowerCase();
+      return mhz.contains(q) ||
+          e.mode.toLowerCase().contains(q) ||
+          e.sourceLabel.toLowerCase().contains(q) ||
+          _fmtTime(e.observedAt).toLowerCase().contains(q);
+    }).toList(growable: false);
+  }
+
+  Widget _searchField(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
+      child: TextField(
+        key: const ValueKey<String>('activity-search-field'),
+        controller: _searchCtrl,
+        style: AppTokens.body,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: l10n.activitySearchHint,
+          prefixIcon: const Icon(
+            Icons.search,
+            size: AppTokens.iconSizeInlineLg,
+            color: AppTokens.textSecondary,
+          ),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  key: const ValueKey<String>('activity-search-clear'),
+                  tooltip: l10n.spectrumClear,
+                  icon: const Icon(
+                    Icons.close,
+                    size: AppTokens.iconSizeInlineLg,
+                  ),
+                  onPressed: _clearFilters,
+                ),
+        ),
+        onChanged: (String v) => setState(() => _query = v),
+      ),
+    );
+  }
+
+  Widget _noMatch(AppLocalizations l10n) {
+    return Center(
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(AppTokens.spacingL),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.search_off_outlined,
+                size: AppTokens.iconSizeEmpty,
+                color: AppTokens.textAt(AppTokens.textAlphaFaint),
+              ),
+              const SizedBox(height: AppTokens.spacingM),
+              Text(
+                l10n.activityFilteredEmpty,
+                style: AppTokens.sectionTitle,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppTokens.spacingS),
+              TextButton(
+                key: const ValueKey<String>('activity-clear-filters'),
+                onPressed: _clearFilters,
+                child: Text(l10n.skyPassesClearFilters),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
@@ -78,20 +182,32 @@ class ActivityLogPage extends StatelessWidget {
           if (items.isEmpty) {
             return EmptyState.noActivity(context);
           }
-          return ListView.separated(
-            padding: const EdgeInsets.symmetric(vertical: AppTokens.spacingM),
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const Divider(
-              height: 1,
-              color: AppTokens.cardEdge,
-            ),
-            itemBuilder: (context, i) => FadeSlideIn(
-              key: ValueKey<String>(
-                'activity-${items[i].observedAt.millisecondsSinceEpoch}-${items[i].frequencyHz}-$i',
-              ),
-              delay: Duration(milliseconds: 24 * (i < 8 ? i : 8)),
-              child: _ActivityTile(entry: items[i], fmt: _fmtTime),
-            ),
+          final visible = _visible(items);
+          final Widget list = visible.isEmpty
+              ? _noMatch(l10n)
+              : ListView.separated(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppTokens.spacingM,
+                  ),
+                  itemCount: visible.length,
+                  separatorBuilder: (_, _) => const Divider(
+                    height: 1,
+                    color: AppTokens.cardEdge,
+                  ),
+                  itemBuilder: (context, i) => FadeSlideIn(
+                    key: ValueKey<String>(
+                      'activity-${visible[i].observedAt.millisecondsSinceEpoch}-${visible[i].frequencyHz}-$i',
+                    ),
+                    delay: Duration(milliseconds: 24 * (i < 8 ? i : 8)),
+                    child: _ActivityTile(entry: visible[i], fmt: _fmtTime),
+                  ),
+                );
+          if (items.length <= 1) return list;
+          return Column(
+            children: <Widget>[
+              _searchField(l10n),
+              Expanded(child: list),
+            ],
           );
         },
       ),
