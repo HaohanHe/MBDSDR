@@ -1214,18 +1214,23 @@ class _ControlPanel extends StatelessWidget {
             Center(
               // Hero 频率读数：触控热区补足到 ≥ touchMin(44)，文字在热区内
               // 居中；opaque 让整块 44 高都可点，不只有文字自身包围盒。
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _promptFrequency(context),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: AppTokens.touchMin,
-                  ),
-                  child: Center(
-                    widthFactor: 1.0,
-                    child: Text(
-                      '${(controller.freqHz / 1e6).toStringAsFixed(6)} MHz',
-                      style: AppTokens.freqReadout,
+              // Semantics 让读屏把整块读成「输入频率」按钮，而非孤立数字。
+              child: Semantics(
+                button: true,
+                label: t.frequencyDialogTitle,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _promptFrequency(context),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: AppTokens.touchMin,
+                    ),
+                    child: Center(
+                      widthFactor: 1.0,
+                      child: Text(
+                        '${(controller.freqHz / 1e6).toStringAsFixed(6)} MHz',
+                        style: AppTokens.freqReadout,
+                      ),
                     ),
                   ),
                 ),

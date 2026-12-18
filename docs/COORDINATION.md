@@ -5727,6 +5727,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增活动日志搜索/无匹配 2 个三语键（ja）） | 2026-12-19 02:24 | 本笔 |
 | `mobile/test/activity_log_test.dart` | 冲刺线/6fc90c2d（新增活动日志单条无搜索/多条筛选/清空回归共 3 项测试） | 2026-12-19 02:24 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加活动日志筛选批协调行） | 2026-12-19 02:24 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（_errText 非 AiException 兜底改中文可行动提示，不再露 Network error/） | 2026-12-19 02:52 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 gatewayPairFailedGeneric（zh，783→784）） | 2026-12-19 02:52 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 gatewayPairFailedGeneric（en）） | 2026-12-19 02:52 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 gatewayPairFailedGeneric（ja）） | 2026-12-19 02:52 | 本笔 |
+| `mobile/test/chat_page_test.dart` | 冲刺线/6fc90c2d（新增非 AiException 错误不泄漏原始异常测试） | 2026-12-19 02:52 | 本笔 |
+| `mobile/test/spectrum_panel_audit_test.dart` | 冲刺线/6fc90c2d（新增频率读数 Semantics 按钮与标签断言） | 2026-12-19 02:52 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端去裸异常/语义批协调行） | 2026-12-19 02:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
+import 'package:mbdsdr_mobile/models/chat_message.dart';
 import 'package:mbdsdr_mobile/models/task_step.dart';
 import 'package:mbdsdr_mobile/pages/chat_page.dart';
 import 'package:mbdsdr_mobile/services/ai_client.dart';
@@ -85,6 +86,18 @@ Finder findRich(String s) => find.byWidgetPredicate((Widget w) {
   if (w is Text) return w.data?.contains(s) ?? false;
   return false;
 });
+
+/// 流级非 AiException 抛错的 fake client：用于验证兜底文案不透出原始异常。
+class _RawErrorAiClient extends AiClient {
+  _RawErrorAiClient() : super(apiKey: 'x');
+
+  @override
+  Stream<ChatStreamEvent> complete({
+    required List<ChatMessage> history,
+    int compactBudgetChars = 0,
+    int keepRecentUserTurns = 0,
+  }) => Stream<ChatStreamEvent>.error(StateError('raw-transport-detail'));
+}
 
 /// 「压缩上下文」IconButton：byIcon 命中的是内部 Icon，需向上找到 IconButton。
 Finder get compactBtn => find.ancestor(
@@ -257,6 +270,31 @@ void main() {
     expect(find.textContaining('HTTP 401'), findsOneWidget);
     // partial 也被固化，不丢。
     expect(store.currentMessages().last.content, 'Par');
+  });
+
+  testWidgets('非 AiException 兜底：给可操作中文提示，不透出原始异常', (tester) async {
+    final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
+    await store.load();
+
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: _RawErrorAiClient.new,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'hi');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('发送失败，请检查网络或网关后重试'), findsOneWidget);
+    expect(find.textContaining('raw-transport-detail'), findsNothing);
+    expect(find.textContaining('Network error'), findsNothing);
   });
 
   // ------------------------------------------------------------- 手动压缩上下文

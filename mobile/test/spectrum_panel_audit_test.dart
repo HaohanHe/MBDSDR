@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/dsp/fft_processor.dart';
@@ -392,5 +393,29 @@ void main() {
     await tester.pump();
     // 弹出频率输入对话框即视为热区响应（不崩溃、命中成功）。
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hero 频率读数暴露语义按钮（读屏可识别并可点）', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final radio = _PanelRadio();
+    await tester.pumpWidget(_wrap(radio));
+    await tester.pump();
+
+    final SemanticsHandle handle = tester.ensureSemantics();
+    try {
+      final Finder hero = find.bySemanticsLabel(RegExp(r'输入频率'));
+      expect(hero, findsOneWidget, reason: 'hero 读数应带「输入频率」语义标签');
+      final SemanticsData data = tester.getSemantics(hero).getSemanticsData();
+      expect(data.flagsCollection.isButton, isTrue,
+          reason: 'hero 读数应暴露为按钮语义');
+      expect(data.label, contains('输入频率'));
+      // 语义标签不吞掉当前频率读数本身。
+      expect(data.label, contains('145'));
+    } finally {
+      handle.dispose();
+    }
   });
 }

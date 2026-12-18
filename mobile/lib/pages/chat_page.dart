@@ -727,7 +727,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   String _errText(Object e) =>
-      e is AiException ? e.message : 'Network error: $e';
+      e is AiException ? e.message : '发送失败，请检查网络或网关后重试';
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {

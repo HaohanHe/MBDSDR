@@ -710,9 +710,9 @@ class _SettingsPageState extends State<SettingsPage> {
     } on DeviceGatewayException catch (e) {
       if (!pairRequestCurrent()) return;
       _toast(l10n.toastGatewayPairFailed(e.message), error: true);
-    } catch (e) {
+    } catch (_) {
       if (!pairRequestCurrent()) return;
-      _toast(l10n.toastGatewayPairFailed('$e'), error: true);
+      _toast(l10n.gatewayPairFailedGeneric, error: true);
     } finally {
       if (mounted && pairGeneration == _gatewayPairGeneration) {
         setState(() => _gatewayActionBusy = false);

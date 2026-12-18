@@ -649,6 +649,7 @@
       }
     }
   },
+  "gatewayPairFailedGeneric": "Pairing failed. Please try again later or check the gateway status",
   "toastGatewayUnpaired": "Unpaired",
   "settingsSectionDeviceInfo": "Device info",
   "settingsSectionTiming": "Time & timing",

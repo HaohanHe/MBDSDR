@@ -729,6 +729,7 @@
       }
     }
   },
+  "gatewayPairFailedGeneric": "配对失败，请稍后重试或检查网关状态",
   "toastGatewayUnpaired": "已解除配对",
   "settingsSectionDeviceInfo": "设备信息",
   "settingsSectionTiming": "时间与授时",

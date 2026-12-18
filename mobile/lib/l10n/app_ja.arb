@@ -649,6 +649,7 @@
       }
     }
   },
+  "gatewayPairFailedGeneric": "ペアリングに失敗しました。後でもう一度試すか、ゲートウェイの状態を確認してください",
   "toastGatewayUnpaired": "ペアリングを解除しました",
   "settingsSectionDeviceInfo": "デバイス情報",
   "settingsSectionTiming": "時刻と同期",

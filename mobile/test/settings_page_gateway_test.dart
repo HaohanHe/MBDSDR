@@ -191,6 +191,26 @@ class _FakeGateway {
       '"devices":[{"id":"d3","role":"lens","name":"手机C"}]}';
 }
 
+// 配对遇到非 DeviceGatewayException：走通用兜底文案，不透出原始异常。
+class _RawFailureGatewayClient extends DeviceGatewayClient {
+  _RawFailureGatewayClient()
+      : super(
+          host: '192.168.1.20',
+          port: 8771,
+          transport: (_, _, _, _) async =>
+              const GatewayHttpResponse(404, '{"reason":"not found"}'),
+        );
+
+  @override
+  Future<Map<String, dynamic>> pair({
+    required String code,
+    required String deviceName,
+    required String role,
+  }) async {
+    throw StateError('raw-pair-internal-detail');
+  }
+}
+
 // 老网关不给 station.source_kind：站址照显示，来源必须写「来源未知」，
 // 不能被读成 GNSS 定位。
 const String _legacyStatusSummary =
@@ -2816,5 +2836,37 @@ void _registerNfcTests() {
     expect(nfc.writtenUris.single.contains('secret-token'), isFalse);
     expect(nfc.writtenUris.single.contains('code='), isFalse);
     expect(find.textContaining('已写入 NFC 标签'), findsOneWidget);
+  });
+
+  testWidgets('配对遇到非领域异常：提示通用失败文案，不透出原始异常', (tester) async {
+    tester.view.physicalSize = const Size(420, 5200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '192.168.1.20';
+    final RadioController radio = RadioController();
+    addTearDown(radio.dispose);
+    await tester.pumpWidget(
+      _wrapSettings(
+        SettingsPage(
+          settings: settings,
+          radio: radio,
+          gatewayClientBuilder: (String host, int port) =>
+              _RawFailureGatewayClient(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(_fieldByLabel('设备名'), '手机A');
+    await tester.enterText(_fieldByLabel('配对码'), '123456');
+    await tester.tap(find.widgetWithText(FilledButton, '配对'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('配对失败，请稍后重试或检查网关状态'), findsOneWidget);
+    expect(find.textContaining('raw-pair-internal-detail'), findsNothing);
   });
 }
