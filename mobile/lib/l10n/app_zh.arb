@@ -348,26 +348,34 @@
   "settingsGatewaySdrDataAge": "距上次数据 {seconds} s",
   "@settingsGatewaySdrDataAge": {
     "placeholders": {
-      "seconds": {"type": "String"}
+      "seconds": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssFixAge": "距上次定位 {seconds} s",
   "@settingsGatewayGnssFixAge": {
     "placeholders": {
-      "seconds": {"type": "String"}
+      "seconds": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayAgeNegative": "年龄为负（时钟回拨）",
   "settingsGatewaySdrDataAgeMinutes": "距上次数据 {minutes} 分钟",
   "@settingsGatewaySdrDataAgeMinutes": {
     "placeholders": {
-      "minutes": {"type": "String"}
+      "minutes": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssFixAgeMinutes": "距上次定位 {minutes} 分钟",
   "@settingsGatewayGnssFixAgeMinutes": {
     "placeholders": {
-      "minutes": {"type": "String"}
+      "minutes": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssAntennaOpen": "天线开路（检查馈线）",
@@ -416,13 +424,17 @@
   "settingsGatewaySdrReconnectStopped": "重连已停（{reason}）",
   "@settingsGatewaySdrReconnectStopped": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrLastError": "最近错误 {error}",
   "@settingsGatewaySdrLastError": {
     "placeholders": {
-      "error": {"type": "String"}
+      "error": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayUpdated": "更新 {time}",
@@ -499,25 +511,33 @@
   "settingsGatewayPassesWindow": "未来 {hours} 小时",
   "@settingsGatewayPassesWindow": {
     "placeholders": {
-      "hours": {"type": "String"}
+      "hours": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesMinAlt": "仰角 ≥{alt}°",
   "@settingsGatewayPassesMinAlt": {
     "placeholders": {
-      "alt": {"type": "String"}
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesTleMinutes": "TLE 距今 {minutes} 分钟",
   "@settingsGatewayPassesTleMinutes": {
     "placeholders": {
-      "minutes": {"type": "String"}
+      "minutes": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesTleHours": "TLE 距今 {hours} 小时",
   "@settingsGatewayPassesTleHours": {
     "placeholders": {
-      "hours": {"type": "String"}
+      "hours": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesTleFuture": "TLE 历元在未来（本机/网关时钟可疑）",
@@ -1974,5 +1994,6 @@
   "helpTermDeviceGateway": "设备网关",
   "remoteSkyProactive": "桌面值守",
   "remoteSkyProactiveNone": "当前没有待处理建议",
-  "remoteSkyProactiveFailed": "桌面值守暂不可用"
+  "remoteSkyProactiveFailed": "桌面值守暂不可用",
+  "chatSendTooltip": "发送"
 }

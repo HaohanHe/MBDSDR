@@ -175,7 +175,7 @@ class RecordingsPage extends StatelessWidget {
             title: Text(l10n.navRecordings, style: AppTokens.appTitle),
             actions: [
               IconButton(
-                tooltip: l10n.activityLogClear,
+                tooltip: l10n.recordingsClearAction,
                 icon: const Icon(Icons.delete_sweep_outlined),
                 onPressed: recordings.isEmpty
                     ? null

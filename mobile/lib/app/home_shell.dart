@@ -515,28 +515,37 @@ class _HomeShellState extends State<HomeShell>
   AppBar _buildAppBar(AppLocalizations l10n) {
     final DeviceGatewayStatusController? desktopStatus =
         _maybeRead<DeviceGatewayStatusController>();
+    // 两行状态（本机 rtl_tcp / 桌面网关）放到 AppBar 下方的独立状态条：
+    // 顶栏标题只留 "MBDSDR"，不再与 4 个动作图标抢宽度（窄屏曾把
+    // 「桌面未配对 · 去设置」截成「桌面未配对 · 去…」）。
+    final double statusLineH =
+        MediaQuery.textScalerOf(context).scale(AppTokens.annotationFontSize) * 1.5;
+    final double statusBarH = statusLineH * 2 + 8;
     return AppBar(
-      title: Row(
-        children: <Widget>[
-          const Text('MBDSDR'),
-          const SizedBox(width: AppTokens.spacingM),
-          // 两行状态各自订阅真实来源：本机 rtl_tcp 与桌面 SDR/GNSS 不混判。
-          // 外层 Flexible 给动作区让位，两个状态行内部继续 ellipsis，窄屏不溢出。
-          Flexible(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Consumer<RadioController>(
-                  builder: (BuildContext context, RadioController radio, _) {
-                    return ConnectionStatusLine(radio: radio);
-                  },
-                ),
-                if (desktopStatus != null) const DesktopHardwareStatusLine(),
-              ],
-            ),
+      title: const Text('MBDSDR'),
+      bottom: PreferredSize(
+        preferredSize: Size.fromHeight(statusBarH),
+        child: Padding(
+          padding: const EdgeInsets.only(
+            left: AppTokens.spacingL,
+            right: AppTokens.spacingL,
+            bottom: 6,
           ),
-        ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Consumer<RadioController>(
+                builder: (BuildContext context, RadioController radio, _) {
+                  return ConnectionStatusLine(radio: radio);
+                },
+              ),
+              if (desktopStatus != null)
+                DesktopHardwareStatusLine(onTap: _openGatewaySettings),
+            ],
+          ),
+        ),
       ),
       actions: <Widget>[
         // 主动 Agent 有未处理建议时在顶栏常驻提醒（任何页面可见），点击直达 AI 值守页。

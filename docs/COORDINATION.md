@@ -5617,6 +5617,18 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（sky_dome 搜索接入 skySearchMatches（亮星/行星/月亮/太阳）） | 2026-12-18 23:19 | 本笔 |
 | `mobile/test/sky_search_test.dart` | 冲刺线/6fc90c2d（新增 sky_search_test（中文/英文/别名/拼音/星座缩写/星官/extra）） | 2026-12-18 23:19 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L178 VibeLab 1.0.0 上线/1.0.1 提交 + 桌面移动端品牌/搜索推进） | 2026-12-18 23:22 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（AppBar 只留 MBDSDR，连接/桌面状态移到 AppBar 下方状态条（修窄屏截断）；桌面状态行可点进网关设置） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/app/theme.dart` | 冲刺线/6fc90c2d（AppTheme 补 M3 组件主题（chip/segmentedButton/slider/switch/dialog/bottomSheet/snackBar/tooltip/progress），统一夜航配色） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/widgets/desktop_hardware_status_line.dart` | 冲刺线/6fc90c2d（桌面硬件状态行支持 onTap（去设置文案可点）） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（搜索面板展开时隐藏顶部手势提示胶囊（不再盖住输入框）） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/pages/remote_sky_page.dart` | 冲刺线/6fc90c2d（远程天空桌面状态行接 onTap 回设置网关） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（录音页清空按钮 tooltip 改用 recordingsClearAction（原误用 activityLogClear）） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（天空页刷新按钮补 tooltip） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（AI 发送按钮补 tooltip（chatSendTooltip）） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 chatSendTooltip（zh）） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增 chatSendTooltip（en）） | 2026-12-19 00:18 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 chatSendTooltip（ja）） | 2026-12-19 00:18 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端 UI/UX 批协调行） | 2026-12-19 00:18 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

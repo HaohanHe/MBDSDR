@@ -7,7 +7,10 @@ import '../services/device_gateway_status_controller.dart';
 
 /// AppBar 内的桌面硬件状态行；与本机 rtl_tcp 状态行并列但数据源完全独立。
 class DesktopHardwareStatusLine extends StatelessWidget {
-  const DesktopHardwareStatusLine({super.key});
+  const DesktopHardwareStatusLine({super.key, this.onTap});
+
+  /// 可选点击动作：未配对文案里写着「去设置」，整行应可点并真的进设置页。
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +30,7 @@ class DesktopHardwareStatusLine extends StatelessWidget {
             : status.stale
             ? '${l10n.settingsGatewayStatusStale} · $summary'
             : summary!;
-        return Row(
+        final Widget row = Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Container(
@@ -65,6 +68,13 @@ class DesktopHardwareStatusLine extends StatelessWidget {
               ),
             ),
           ],
+        );
+        final VoidCallback? tap = onTap;
+        if (tap == null) return row;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: tap,
+          child: row,
         );
       },
     );

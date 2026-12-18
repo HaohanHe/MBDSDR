@@ -1025,6 +1025,7 @@ class _SkyPageState extends State<SkyPage> {
           ),
           IconButton(
             icon: const Icon(Icons.refresh, color: AppTokens.accent),
+            tooltip: l10n?.emptyRefresh ?? '刷新',
             onPressed: _c.refreshing ? null : _c.refresh,
           ),
         ],

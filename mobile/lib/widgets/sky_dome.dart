@@ -1554,10 +1554,11 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
-              // 顶部提示：模式 + 手势。
-              Positioned(
-                left: AppTokens.spacingM,
-                top: AppTokens.spacingM,
+              // 顶部提示：模式 + 手势（搜索面板展开时让位，避免盖住输入框）。
+              if (!_searchOpen)
+                Positioned(
+                  left: AppTokens.spacingM,
+                  top: AppTokens.spacingM,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppTokens.spacingM,

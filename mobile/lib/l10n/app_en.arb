@@ -282,26 +282,34 @@
   "settingsGatewaySdrDataAge": "Last data {seconds} s ago",
   "@settingsGatewaySdrDataAge": {
     "placeholders": {
-      "seconds": {"type": "String"}
+      "seconds": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssFixAge": "Last fix {seconds} s ago",
   "@settingsGatewayGnssFixAge": {
     "placeholders": {
-      "seconds": {"type": "String"}
+      "seconds": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayAgeNegative": "negative age (clock rolled back)",
   "settingsGatewaySdrDataAgeMinutes": "Last data {minutes} min ago",
   "@settingsGatewaySdrDataAgeMinutes": {
     "placeholders": {
-      "minutes": {"type": "String"}
+      "minutes": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssFixAgeMinutes": "Last fix {minutes} min ago",
   "@settingsGatewayGnssFixAgeMinutes": {
     "placeholders": {
-      "minutes": {"type": "String"}
+      "minutes": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssAntennaOpen": "Antenna open (check feedline)",
@@ -350,13 +358,17 @@
   "settingsGatewaySdrReconnectStopped": "Reconnect stopped ({reason})",
   "@settingsGatewaySdrReconnectStopped": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrLastError": "Last error {error}",
   "@settingsGatewaySdrLastError": {
     "placeholders": {
-      "error": {"type": "String"}
+      "error": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayUpdated": "Updated {time}",
@@ -433,13 +445,17 @@
   "settingsGatewayPassesWindow": "Next {hours} h",
   "@settingsGatewayPassesWindow": {
     "placeholders": {
-      "hours": {"type": "String"}
+      "hours": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesMinAlt": "min alt ≥{alt}°",
   "@settingsGatewayPassesMinAlt": {
     "placeholders": {
-      "alt": {"type": "String"}
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesTleMinutes": "TLE {minutes} min old",
@@ -1355,5 +1371,6 @@
   "helpTermDeviceGateway": "Device gateway",
   "remoteSkyProactive": "Desktop watch",
   "remoteSkyProactiveNone": "No pending suggestions",
-  "remoteSkyProactiveFailed": "Desktop watch unavailable"
+  "remoteSkyProactiveFailed": "Desktop watch unavailable",
+  "chatSendTooltip": "Send"
 }

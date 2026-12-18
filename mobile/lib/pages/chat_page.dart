@@ -1270,6 +1270,7 @@ class _ChatPageState extends State<ChatPage> {
               icon: const Icon(Icons.send),
               color: AppTokens.accent,
               disabledColor: AppTokens.textAt(AppTokens.textAlphaFaint),
+              tooltip: l10n.chatSendTooltip,
             ),
           ],
         ),

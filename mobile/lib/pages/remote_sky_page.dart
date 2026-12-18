@@ -637,9 +637,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
             )
           : Column(
               children: <Widget>[
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: AppTokens.spacingL),
-                  child: DesktopHardwareStatusLine(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.spacingL,
+                  ),
+                  child: DesktopHardwareStatusLine(
+                    onTap: widget.onOpenSettings == null
+                        ? null
+                        : () {
+                            Navigator.of(context).maybePop();
+                            widget.onOpenSettings!();
+                          },
+                  ),
                 ),
                 if (conditions != null)
                   Padding(

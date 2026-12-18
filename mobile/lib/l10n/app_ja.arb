@@ -282,26 +282,34 @@
   "settingsGatewaySdrDataAge": "前回データから {seconds} 秒",
   "@settingsGatewaySdrDataAge": {
     "placeholders": {
-      "seconds": {"type": "String"}
+      "seconds": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssFixAge": "前回測位から {seconds} 秒",
   "@settingsGatewayGnssFixAge": {
     "placeholders": {
-      "seconds": {"type": "String"}
+      "seconds": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayAgeNegative": "経過時間が負（時計の巻き戻し）",
   "settingsGatewaySdrDataAgeMinutes": "前回データから {minutes} 分",
   "@settingsGatewaySdrDataAgeMinutes": {
     "placeholders": {
-      "minutes": {"type": "String"}
+      "minutes": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssFixAgeMinutes": "前回測位から {minutes} 分",
   "@settingsGatewayGnssFixAgeMinutes": {
     "placeholders": {
-      "minutes": {"type": "String"}
+      "minutes": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayGnssAntennaOpen": "アンテナ開放（給電線を確認）",
@@ -350,13 +358,17 @@
   "settingsGatewaySdrReconnectStopped": "再接続は停止（{reason}）",
   "@settingsGatewaySdrReconnectStopped": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewaySdrLastError": "直近のエラー {error}",
   "@settingsGatewaySdrLastError": {
     "placeholders": {
-      "error": {"type": "String"}
+      "error": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayUpdated": "更新 {time}",
@@ -433,13 +445,17 @@
   "settingsGatewayPassesWindow": "今後 {hours} 時間",
   "@settingsGatewayPassesWindow": {
     "placeholders": {
-      "hours": {"type": "String"}
+      "hours": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesMinAlt": "最低仰角 ≥{alt}°",
   "@settingsGatewayPassesMinAlt": {
     "placeholders": {
-      "alt": {"type": "String"}
+      "alt": {
+        "type": "String"
+      }
     }
   },
   "settingsGatewayPassesTleMinutes": "TLE は {minutes} 分前",
@@ -1355,5 +1371,6 @@
   "helpTermDeviceGateway": "デバイスゲートウェイ",
   "remoteSkyProactive": "PC 見守り",
   "remoteSkyProactiveNone": "未処理の提案はありません",
-  "remoteSkyProactiveFailed": "PC 見守りは利用できません"
+  "remoteSkyProactiveFailed": "PC 見守りは利用できません",
+  "chatSendTooltip": "送信"
 }

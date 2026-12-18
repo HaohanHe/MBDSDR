@@ -79,6 +79,125 @@ abstract final class AppTheme {
           borderSide: const BorderSide(color: AppTokens.cardEdge),
         ),
       ),
+      // 补齐 M3 组件主题：不补时默认暗色方案会漏出紫灰 secondaryContainer/outline，
+      // 与夜航低饱和蓝灰不一致（ChoiceChip / FilterChip / Slider / Switch / Dialog / SnackBar / Tooltip）。
+      chipTheme: ChipThemeData(
+        backgroundColor: AppTokens.card1,
+        selectedColor: AppTokens.selectedFill,
+        disabledColor: AppTokens.disabledFill,
+        labelStyle: AppTokens.auxiliary.copyWith(color: AppTokens.textPrimary),
+        secondaryLabelStyle: AppTokens.auxiliary.copyWith(
+          color: AppTokens.selectedText,
+        ),
+        side: const BorderSide(color: AppTokens.cardEdge),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+        ),
+        checkmarkColor: AppTokens.selectedText,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (Set<WidgetState> states) => states.contains(WidgetState.selected)
+                ? AppTokens.selectedFill
+                : Colors.transparent,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (Set<WidgetState> states) {
+              if (states.contains(WidgetState.disabled)) {
+                return AppTokens.textSecondary.withValues(
+                  alpha: AppTokens.textAlphaTertiary,
+                );
+              }
+              return states.contains(WidgetState.selected)
+                  ? AppTokens.selectedText
+                  : AppTokens.textPrimary;
+            },
+          ),
+          side: const WidgetStatePropertyAll<BorderSide>(
+            BorderSide(color: AppTokens.divider),
+          ),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+            ),
+          ),
+        ),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: AppTokens.accent,
+        inactiveTrackColor: AppTokens.cardEdge,
+        disabledActiveTrackColor: AppTokens.disabledFill,
+        disabledInactiveTrackColor: AppTokens.disabledFill,
+        thumbColor: AppTokens.accent,
+        disabledThumbColor: AppTokens.textAt(AppTokens.textAlphaFaint),
+        overlayColor: AppTokens.accent.withValues(alpha: 0.10),
+        valueIndicatorColor: AppTokens.bgBar,
+        valueIndicatorTextStyle: AppTokens.auxiliary.copyWith(
+          color: AppTokens.textPrimary,
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
+            return AppTokens.textAt(AppTokens.textAlphaFaint);
+          }
+          return states.contains(WidgetState.selected)
+              ? AppTokens.bgMain
+              : AppTokens.textSecondary;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
+            return AppTokens.disabledFill;
+          }
+          return states.contains(WidgetState.selected)
+              ? AppTokens.accent
+              : AppTokens.card2;
+        }),
+        trackOutlineColor: const WidgetStatePropertyAll<Color>(
+          AppTokens.cardEdge,
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppTokens.bgMain,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+          side: const BorderSide(color: AppTokens.cardEdge),
+        ),
+        titleTextStyle: AppTokens.sectionTitle.copyWith(
+          color: AppTokens.textPrimary,
+        ),
+        contentTextStyle: AppTokens.body.copyWith(color: AppTokens.textPrimary),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppTokens.bgMain,
+        surfaceTintColor: Colors.transparent,
+        modalBackgroundColor: AppTokens.bgMain,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: AppTokens.bgBar,
+        contentTextStyle: AppTokens.body.copyWith(color: AppTokens.textPrimary),
+        actionTextColor: AppTokens.accentHover,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+          side: const BorderSide(color: AppTokens.cardEdge),
+        ),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: AppTokens.bgBar,
+          borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+          border: Border.all(color: AppTokens.cardEdge),
+        ),
+        textStyle: AppTokens.auxiliary.copyWith(color: AppTokens.textPrimary),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: AppTokens.accent,
+        linearTrackColor: AppTokens.cardEdge,
+        circularTrackColor: AppTokens.cardEdge,
+      ),
       textTheme: base.textTheme.apply(
         bodyColor: AppTokens.textPrimary,
         displayColor: AppTokens.textPrimary,
