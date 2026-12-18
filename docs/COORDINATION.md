@@ -5680,6 +5680,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/adsb_panel.py` | 冲刺线/6fc90c2d（列头 tooltip 加「列说明：」常量前缀以过 tooltip 动态闸） | 2026-12-19 00:53 | 本笔 |
 | `desktop/ai_panel.py` | 冲刺线/6fc90c2d（上下文 tooltip 加「上下文用量：」前缀并处理空值（过 tooltip 动态闸）） | 2026-12-19 00:53 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面禁用态 tooltip/无障碍批协调行） | 2026-12-19 00:53 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page aligned=false 锚点重定位（2019→2048）） | 2026-12-19 00:54 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
