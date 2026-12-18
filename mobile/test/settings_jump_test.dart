@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
+import 'package:mbdsdr_mobile/widgets/timing_panel.dart';
 import 'package:mbdsdr_mobile/pages/settings_page.dart';
 import 'package:mbdsdr_mobile/services/radio_controller.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
@@ -145,6 +146,16 @@ void main() {
     );
     await _pumpFrames(tester, 20);
     expect(find.text('rtl_tcp 接收机'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 选「时间与授时」：卡片默认折叠，跳转时自动展开（TimingPanel 才创建）。
+    await tester.tap(jump);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-jump-timing')),
+    );
+    await _pumpFrames(tester, 20);
+    expect(find.byType(TimingPanel), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());

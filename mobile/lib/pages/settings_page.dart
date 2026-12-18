@@ -101,6 +101,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 待滚目标集合：菜单可连续点选/切目标，只保留最后一次请求，避免互相打架。
   final Set<GlobalKey> _pendingJumps = <GlobalKey>{};
+  final ExpansionTileController _timingExpansionCtrl = ExpansionTileController();
+  bool _expandTimingOnReveal = false;
 
   /// 网关请求在途：禁用重复动作；端点/凭据变化会立即使旧请求失效。
   bool _gatewayActionBusy = false;
@@ -226,6 +228,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final BuildContext? target = key.currentContext;
     if (target != null) {
       done();
+      if (_expandTimingOnReveal) {
+        _expandTimingOnReveal = false;
+        _timingExpansionCtrl.expand();
+      }
       Scrollable.ensureVisible(
         target,
         alignment: 0.04,
@@ -1445,7 +1451,10 @@ class _SettingsPageState extends State<SettingsPage> {
     _ => l10n.settingsSectionAppearance,
   };
 
-  void _onSectionJumpSelected(String id) => _jumpToSection(_sectionKeyFor(id));
+  void _onSectionJumpSelected(String id) {
+    _expandTimingOnReveal = id == 'timing';
+    _jumpToSection(_sectionKeyFor(id));
+  }
 
   /// 顶部紧凑分区索引：菜单项默认隐藏，不与页面内分区标题产生重复可见文案。
   Widget _sectionJumpBar(AppLocalizations l10n) {
@@ -1984,6 +1993,7 @@ class _SettingsPageState extends State<SettingsPage> {
           decoration: AppTokens.cardDecoration(),
           clipBehavior: Clip.antiAlias,
           child: ExpansionTile(
+            controller: _timingExpansionCtrl,
             maintainState: false,
             shape: const Border(),
             collapsedShape: const Border(),
