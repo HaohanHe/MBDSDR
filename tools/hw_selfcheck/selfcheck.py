@@ -310,6 +310,7 @@ def scan_usb_via_ioreg() -> tuple[list[dict[str, str]], str | None]:
 def check_usb_udev() -> CheckResult:
     r = CheckResult("1. USB/udev：RTL-SDR 枚举与权限")
     if platform.system() == "Darwin":
+        r.name = "1. USB：RTL-SDR 枚举（macOS ioreg）"
         ioreg_devs, ioreg_err = scan_usb_via_ioreg()
         if ioreg_err:
             r.add_evidence(f"ioreg 不可用：{ioreg_err}（无法枚举 USB，按未检测处理）")
