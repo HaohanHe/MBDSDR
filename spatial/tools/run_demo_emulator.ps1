@@ -72,7 +72,7 @@ if (-not (Test-Path $Apk)) { throw "APK 不存在：$Apk" }
 
 Write-Host '[5/6] 启动唯一入口（activity-alias → ImmersiveActivity，Mixed 透视天球）'
 & $Adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER `
-    -n com.mbdsdr.spatial/.SkyDemoLauncher
+    -n com.mbdsdr.planetarium/com.mbdsdr.spatial.SkyDemoLauncher
 
 Start-Sleep -Seconds 6
 Write-Host '[6/6] 截图并拉 logcat'

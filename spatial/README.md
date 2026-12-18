@@ -67,7 +67,7 @@ python spatial/tools/check_release_apk.py            # 自动找 ANDROID_HOME �
 python spatial/tools/check_release_apk.py --apk <路径> --json
 ```
 
-判据是「装得上、点了能开」这件事本身：包名 `com.mbdsdr.spatial`、版本号与
+判据是「装得上、点了能开」这件事本身：包名 `com.mbdsdr.planetarium`、版本号与
 `gradle/libs.versions.toml` 的 `spatialBom` 一致、minSdk 34 / targetSdk 35、
 权限恰好 `INTERNET/HAND_TRACKING/SPATIAL_ANCHOR`、`arm64-v8a`、设备模型 `.glb`
 全部未压缩且数量与源码一致、合并清单里存在 MAIN+LAUNCHER 启动别名，
@@ -87,7 +87,7 @@ python spatial/tools/check_release_apk.py --apk <路径> --json
 ```powershell
 adb devices                                                   # 先确认能看到头显序列号
 adb install -r app/build/outputs/apk/release/app-release.apk
-adb shell am start -n com.mbdsdr.spatial/.SkyDemoLauncher      # 可选：直接拉起
+adb shell am start -n com.mbdsdr.planetarium/com.mbdsdr.spatial.SkyDemoLauncher      # 可选：直接拉起
 ```
 
 - 包用的是 **debug 签名**（见上），只用于侧载/比赛演示。

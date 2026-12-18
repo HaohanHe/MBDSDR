@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]          # 仓根
 SPATIAL = ROOT / "spatial"
 DEFAULT_APK = SPATIAL / "app/build/outputs/apk/release/app-release.apk"
 
-PACKAGE = "com.mbdsdr.spatial"
+PACKAGE = "com.mbdsdr.planetarium"
 EXPECTED_MIN_SDK = "34"
 EXPECTED_TARGET_SDK = "35"
 #: 业务权限必须恰好是这三个；框架自动注入的 DYNAMIC_RECEIVER_* 不参与判定。
@@ -422,7 +422,7 @@ def run_check(apk: Path, aapt2: Path | None) -> dict:
         f"{info['target_sdk']}（期望 {EXPECTED_TARGET_SDK}）")
 
     declared = {p for p in info["permissions"]
-                if not p.startswith("com.mbdsdr.spatial.DYNAMIC_RECEIVER")}
+                if not p.startswith("com.mbdsdr.planetarium.DYNAMIC_RECEIVER")}
     add("permissions", declared == EXPECTED_PERMISSIONS,
         f"{sorted(declared)}（期望 {sorted(EXPECTED_PERMISSIONS)}）")
     add("arm64", "arm64-v8a" in info["native_code"],
