@@ -21,6 +21,7 @@ private slots:
     void bundledStopsWellFormed();
     void probeListsSortedJsons();
     void probeAbsentDirIsEmpty();
+    void macBundleResourcesFallback();
 };
 
 void TestBundledColormaps::everyBundledFileParses() {
@@ -78,6 +79,26 @@ void TestBundledColormaps::probeAbsentDirIsEmpty() {
     QVERIFY(tmp.isValid());
     QCOMPARE(ui::bundledColormapFiles(tmp.path()).size(), 0);
     QCOMPARE(ui::bundledColormapFiles(QString()).size(), 0);
+}
+
+void TestBundledColormaps::macBundleResourcesFallback() {
+#ifndef Q_OS_MACOS
+    QSKIP("仅 macOS .app bundle 布局");
+#else
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString appDir = tmp.path() + QStringLiteral("/MBDSDR.app/Contents/MacOS");
+    const QString resCol = tmp.path() + QStringLiteral("/MBDSDR.app/Contents/Resources/colormaps");
+    QVERIFY(QDir().mkpath(appDir));
+    QVERIFY(QDir().mkpath(resCol));
+    QFile f(resCol + QStringLiteral("/gradient.json"));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("[\"#000000\",\"#ffffff\"]");
+    f.close();
+    const QStringList got = ui::bundledColormapFiles(appDir);
+    QCOMPARE(got.size(), 1);
+    QVERIFY(got.at(0).endsWith(QStringLiteral("/gradient.json")));
+#endif
 }
 
 QTEST_MAIN(TestBundledColormaps)

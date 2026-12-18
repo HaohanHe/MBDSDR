@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QTranslator>
+#include <QDir>
 
 #include "core/app_settings.h"
 #include "core/l10n.h"
@@ -22,6 +23,7 @@ private slots:
     void languageTagNormalizesHonestly();
     void qmFileBaseByTag();
     void qmSearchDirsPreferBundled();
+    void macBundleResourcesFallback();
     void uiLanguageSettingRoundTrips();
     void englishTranslatorLoadsRealQm();
 };
@@ -59,6 +61,23 @@ void TestL10n::qmSearchDirsPreferBundled() {
     QCOMPARE(dirs[0], QStringLiteral("/opt/mbdsdr/i18n"));
     QCOMPARE(dirs[1], QStringLiteral("/opt/mbdsdr"));
     QVERIFY(core::qmSearchDirs(QString()).isEmpty());   // 无目录不瞎猜
+}
+
+void TestL10n::macBundleResourcesFallback() {
+#ifndef Q_OS_MACOS
+    QSKIP("仅 macOS .app bundle 布局");
+#else
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString appDir = tmp.path() + QStringLiteral("/MBDSDR.app/Contents/MacOS");
+    const QString resDir = tmp.path() + QStringLiteral("/MBDSDR.app/Contents/Resources");
+    QVERIFY(QDir().mkpath(appDir));
+    QVERIFY(QDir().mkpath(resDir + QStringLiteral("/i18n")));
+    const QStringList dirs = core::qmSearchDirs(appDir);
+    QVERIFY(dirs.contains(appDir + QStringLiteral("/i18n")));
+    QVERIFY(dirs.contains(resDir + QStringLiteral("/i18n")));
+    QVERIFY(dirs.contains(resDir));
+#endif
 }
 
 void TestL10n::uiLanguageSettingRoundTrips() {
