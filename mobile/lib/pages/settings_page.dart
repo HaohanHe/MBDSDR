@@ -87,12 +87,19 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _locating = false;
 
   final ScrollController _scrollCtrl = ScrollController();
+  final GlobalKey _rtlSectionKey = GlobalKey();
+  final GlobalKey _controlHubSectionKey = GlobalKey();
+  final GlobalKey _deviceInfoSectionKey = GlobalKey();
+  final GlobalKey _audioSectionKey = GlobalKey();
+  final GlobalKey _agentSectionKey = GlobalKey();
+  final GlobalKey _languageSectionKey = GlobalKey();
+  final GlobalKey _appearanceSectionKey = GlobalKey();
   final GlobalKey _aiSectionKey = GlobalKey();
   final GlobalKey _stationSectionKey = GlobalKey();
   final GlobalKey _gatewaySectionKey = GlobalKey();
-  bool _pendingAiScroll = false;
-  bool _pendingStationScroll = false;
-  bool _pendingGatewayScroll = false;
+
+  /// 待滚目标集合：菜单可连续点选/切目标，只保留最后一次请求，避免互相打架。
+  final Set<GlobalKey> _pendingJumps = <GlobalKey>{};
 
   /// 网关请求在途：禁用重复动作；端点/凭据变化会立即使旧请求失效。
   bool _gatewayActionBusy = false;
@@ -161,61 +168,58 @@ class _SettingsPageState extends State<SettingsPage> {
     s.addListener(_handleGatewaySettingsChanged);
     // 首跑引导切页会改变树结构、重建设置页状态：初始 tick 非 0 时
     // 同样在首帧后滚到目标分区（否则 didUpdateWidget 不会触发）。
-    if (widget.aiFocusTick > 0) {
-      _pendingAiScroll = true;
-      WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
-    }
-    if (widget.stationFocusTick > 0) {
-      _pendingStationScroll = true;
-      WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
-    }
-    if (widget.gatewayFocusTick > 0) {
-      _pendingGatewayScroll = true;
-      WidgetsBinding.instance.addPostFrameCallback(_stepGatewayScroll);
-    }
+    if (widget.aiFocusTick > 0) _jumpToSection(_aiSectionKey);
+    if (widget.stationFocusTick > 0) _jumpToSection(_stationSectionKey);
+    if (widget.gatewayFocusTick > 0) _jumpToSection(_gatewaySectionKey);
   }
 
   @override
   void didUpdateWidget(covariant SettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.aiFocusTick != oldWidget.aiFocusTick) {
-      _pendingAiScroll = true;
-      WidgetsBinding.instance.addPostFrameCallback(_stepAiScroll);
+      _jumpToSection(_aiSectionKey);
     }
     if (widget.stationFocusTick != oldWidget.stationFocusTick) {
-      _pendingStationScroll = true;
-      WidgetsBinding.instance.addPostFrameCallback(_stepStationScroll);
+      _jumpToSection(_stationSectionKey);
     }
     if (widget.gatewayFocusTick != oldWidget.gatewayFocusTick) {
-      _pendingGatewayScroll = true;
-      WidgetsBinding.instance.addPostFrameCallback(_stepGatewayScroll);
+      _jumpToSection(_gatewaySectionKey);
     }
   }
 
-  void _stepAiScroll(Duration _) => _scrollToSection(
-    _aiSectionKey,
-    () => _pendingAiScroll,
-    () => _pendingAiScroll = false,
-  );
+  /// 请求跳到指定分区：以最后一次请求为准（新目标清掉旧目标，旧扫描
+  /// 在下一帧读 pending 即自然退出）。延后一帧开始——顶部索引菜单收起
+  /// 与当前帧布局完成后再定位。
+  void _jumpToSection(GlobalKey key) {
+    if (!mounted || _pendingJumps.contains(key)) return;
+    _pendingJumps
+      ..clear()
+      ..add(key);
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      _scrollToSection(
+        key,
+        () => _pendingJumps.contains(key),
+        () => _pendingJumps.remove(key),
+      );
+    });
+  }
 
-  void _stepStationScroll(Duration _) => _scrollToSection(
-    _stationSectionKey,
-    () => _pendingStationScroll,
-    () => _pendingStationScroll = false,
-  );
-
-  void _stepGatewayScroll(Duration _) => _scrollToSection(
-    _gatewaySectionKey,
-    () => _pendingGatewayScroll,
-    () => _pendingGatewayScroll = false,
-  );
-
-  /// 逐步向下跳转直到目标分区进入构建范围（ListView 懒加载，分区未构建时
-  /// 拿不到 RenderObject），随后平滑滚到视口顶部附近。
+  /// 逐步跳转直到目标分区进入构建范围（ListView 懒加载，分区未构建时
+  /// 拿不到 RenderObject）：先向下逐屏构建，触底仍未找到则掉头向上扫描，
+  /// 找到后平滑滚到视口顶部附近。目标已构建时直接 ensureVisible。
   void _scrollToSection(
     GlobalKey key,
     bool Function() pending,
     VoidCallback done,
+  ) {
+    _scanToSection(key, pending, done, 400.0);
+  }
+
+  void _scanToSection(
+    GlobalKey key,
+    bool Function() pending,
+    VoidCallback done,
+    double step,
   ) {
     if (!mounted || !pending()) return;
     final BuildContext? target = key.currentContext;
@@ -231,19 +235,30 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     if (!_scrollCtrl.hasClients) {
       WidgetsBinding.instance.addPostFrameCallback(
-        (Duration _) => _scrollToSection(key, pending, done),
+        (Duration _) => _scanToSection(key, pending, done, step),
       );
       return;
     }
     final ScrollPosition pos = _scrollCtrl.position;
-    if (pos.pixels >= pos.maxScrollExtent) {
+    if (step > 0 && pos.pixels >= pos.maxScrollExtent) {
+      // 到底仍未找到：目标在上方（从底部分区跳回顶部），掉头向上找。
+      if (pos.maxScrollExtent <= 0) {
+        done();
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback(
+        (Duration _) => _scanToSection(key, pending, done, -400.0),
+      );
+      return;
+    }
+    if (step < 0 && pos.pixels <= 0) {
       done();
       return;
     }
-    final double next = (pos.pixels + 400.0).clamp(0.0, pos.maxScrollExtent);
+    final double next = (pos.pixels + step).clamp(0.0, pos.maxScrollExtent);
     _scrollCtrl.jumpTo(next);
     WidgetsBinding.instance.addPostFrameCallback(
-      (Duration _) => _scrollToSection(key, pending, done),
+      (Duration _) => _scanToSection(key, pending, done, step),
     );
   }
 
@@ -1386,6 +1401,98 @@ class _SettingsPageState extends State<SettingsPage> {
     };
   }
 
+  /// 顶部分区索引的稳定 ID 顺序（与页面 _section 顺序一致；不重排分区）。
+  static const List<String> _sectionIds = <String>[
+    'rtl_tcp',
+    'control_hub',
+    'device_gateway',
+    'device_info',
+    'audio',
+    'ai',
+    'agent',
+    'station',
+    'language',
+    'appearance',
+  ];
+
+  GlobalKey _sectionKeyFor(String id) => switch (id) {
+    'rtl_tcp' => _rtlSectionKey,
+    'control_hub' => _controlHubSectionKey,
+    'device_gateway' => _gatewaySectionKey,
+    'device_info' => _deviceInfoSectionKey,
+    'audio' => _audioSectionKey,
+    'ai' => _aiSectionKey,
+    'agent' => _agentSectionKey,
+    'station' => _stationSectionKey,
+    'language' => _languageSectionKey,
+    _ => _appearanceSectionKey,
+  };
+
+  String _sectionTitleFor(AppLocalizations l10n, String id) => switch (id) {
+    'rtl_tcp' => l10n.settingsSectionRtlTcp,
+    'control_hub' => l10n.settingsSectionControlHub,
+    'device_gateway' => l10n.settingsSectionDeviceGateway,
+    'device_info' => l10n.settingsSectionDeviceInfo,
+    'audio' => l10n.settingsSectionAudio,
+    'ai' => l10n.settingsSectionAi,
+    'agent' => l10n.settingsSectionAgent,
+    'station' => l10n.settingsSectionStation,
+    'language' => l10n.settingsSectionLanguage,
+    _ => l10n.settingsSectionAppearance,
+  };
+
+  void _onSectionJumpSelected(String id) => _jumpToSection(_sectionKeyFor(id));
+
+  /// 顶部紧凑分区索引：菜单项默认隐藏，不与页面内分区标题产生重复可见文案。
+  Widget _sectionJumpBar(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppTokens.spacingL),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: PopupMenuButton<String>(
+          key: const ValueKey<String>('settings-section-jump'),
+          tooltip: l10n.settingsJumpToSection,
+          onSelected: _onSectionJumpSelected,
+          itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+            for (final String id in _sectionIds)
+              PopupMenuItem<String>(
+                key: ValueKey<String>('settings-jump-$id'),
+                value: id,
+                child: Text(_sectionTitleFor(l10n, id)),
+              ),
+          ],
+          child: Container(
+            constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
+            padding: const EdgeInsets.symmetric(horizontal: AppTokens.spacingM),
+            decoration: AppTokens.cardDecoration(radius: AppTokens.radiusPill),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(
+                  Icons.list_alt_outlined,
+                  size: AppTokens.iconSizeInlineLg,
+                  color: AppTokens.textSecondary,
+                ),
+                const SizedBox(width: AppTokens.spacingS),
+                Text(
+                  l10n.settingsJumpToSection,
+                  style: AppTokens.auxiliary.copyWith(
+                    color: AppTokens.textPrimary,
+                  ),
+                ),
+                const Icon(
+                  Icons.expand_more,
+                  size: AppTokens.iconSizeInlineLg,
+                  color: AppTokens.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _section({
     Key? key,
     required String title,
@@ -1417,8 +1524,12 @@ class _SettingsPageState extends State<SettingsPage> {
       controller: _scrollCtrl,
       padding: const EdgeInsets.symmetric(vertical: AppTokens.spacingL),
       children: <Widget>[
+        // ---------------------------------------------------- 分区索引（跳转）
+        _sectionJumpBar(l10n),
+
         // ---------------------------------------------------- rtl_tcp
         _section(
+          key: _rtlSectionKey,
           title: l10n.settingsSectionRtlTcp,
           children: <Widget>[
             TextField(
@@ -1460,6 +1571,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // 默认主机留空（手机上的 127.0.0.1 连不通桌面）；用户填桌面机地址
         // 才启用；主机留空时远程解码面板退化为「去设置」空态，不假连。
         _section(
+          key: _controlHubSectionKey,
           title: l10n.settingsSectionControlHub,
           children: <Widget>[
             TextField(
@@ -1844,6 +1956,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // 与桌面端「设备管理」对称：连接态/后端/采样率/当前频率全部来自 RadioApi，
         // 未连接时诚实空态「—」。监听 RadioController(ChangeNotifier) 实时刷新。
         _section(
+          key: _deviceInfoSectionKey,
           title: l10n.settingsSectionDeviceInfo,
           children: <Widget>[
             ListenableBuilder(
@@ -1889,6 +2002,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
         // ---------------------------------------------------- 音频
         _section(
+          key: _audioSectionKey,
           title: l10n.settingsSectionAudio,
           children: <Widget>[
             _audioRow(widget.settings),
@@ -1976,6 +2090,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
         // ---------------------------------------------------- 主动 Agent
         _section(
+          key: _agentSectionKey,
           title: l10n.settingsSectionAgent,
           children: <Widget>[
             Row(
@@ -2200,6 +2315,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
         // ---------------------------------------------------- 语言（gen-l10n，选择即持久化）
         _section(
+          key: _languageSectionKey,
           title: l10n.settingsSectionLanguage,
           children: <Widget>[
             Wrap(
@@ -2234,6 +2350,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
         // ---------------------------------------------------- 外观
         _section(
+          key: _appearanceSectionKey,
           title: l10n.settingsSectionAppearance,
           children: <Widget>[
             Wrap(

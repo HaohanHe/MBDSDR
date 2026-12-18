@@ -2031,5 +2031,6 @@
   "remoteSkyProactive": "桌面值守",
   "remoteSkyProactiveNone": "当前没有待处理建议",
   "remoteSkyProactiveFailed": "桌面值守暂不可用",
-  "chatSendTooltip": "发送"
+  "chatSendTooltip": "发送",
+  "settingsJumpToSection": "跳到分区…"
 }
