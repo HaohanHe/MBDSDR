@@ -5661,6 +5661,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 ADS-B 面板 UX 批协调行） | 2026-12-19 00:31 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（观测档案导出/打开三处裸弹窗补「下一步」可操作提示（行数不变 18932）） | 2026-12-19 00:35 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加观测档案弹窗文案协调行） | 2026-12-19 00:35 | 本笔 |
+| `mobile/lib/pages/tools_catalog_page.dart` | 冲刺线/6fc90c2d（工具清单改 Stateful：搜索名称/说明 + 接入状态/读写筛选 + 无匹配空态与清除筛选） | 2026-12-19 00:42 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（录音列表（>1 条）加搜索备注/频率、排序菜单（最新/最早/按频率）与无匹配空态） | 2026-12-19 00:42 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增工具/录音 11 个三语键（zh，763→774）） | 2026-12-19 00:42 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增工具/录音 11 个三语键（en）） | 2026-12-19 00:42 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增工具/录音 11 个三语键（ja）） | 2026-12-19 00:42 | 本笔 |
+| `mobile/test/tools_catalog_test.dart` | 冲刺线/6fc90c2d（新增工具清单搜索/筛选/清除 3 测试） | 2026-12-19 00:42 | 本笔 |
+| `mobile/test/recordings_filter_test.dart` | 冲刺线/6fc90c2d（新增录音搜索/排序/无命中 4 测试） | 2026-12-19 00:42 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端工具与录音筛选批协调行） | 2026-12-19 00:42 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

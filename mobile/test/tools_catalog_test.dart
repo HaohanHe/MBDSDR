@@ -120,4 +120,95 @@ void main() {
     expect(find.text('read'), findsWidgets);
     expect(find.text('write'), findsWidgets);
   });
+
+  testWidgets('搜索：按名称/说明不区分大小写过滤，清除按钮恢复完整目录', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ToolsCatalogPage()));
+    await tester.pump();
+
+    final Finder search = _searchField;
+    // 按名称大写搜索命中 tune_frequency。
+    await tester.enterText(search, 'TUNE_FREQ');
+    await tester.pump();
+    expect(find.text('tune_frequency'), findsOneWidget);
+    expect(find.text('set_mode'), findsNothing);
+    expect(find.textContaining('桌面端共 90 个'), findsOneWidget);
+
+    // 按中文说明搜索命中 set_mode（说明含「解调模式」）。
+    await tester.enterText(search, '解调模式');
+    await tester.pump();
+    expect(find.text('set_mode'), findsOneWidget);
+    expect(find.text('tune_frequency'), findsNothing);
+
+    // 清除按钮随非空查询出现，点按清空并恢复完整目录。
+    expect(find.byKey(const ValueKey<String>('tools-catalog-search-clear')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('tools-catalog-search-clear')));
+    await tester.pump();
+    expect(find.text('tune_frequency'), findsOneWidget);
+    expect(find.text('set_mode'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(search).controller?.text ?? '',
+      isEmpty,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('tools-catalog-search-clear')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('筛选芯片：已接入 / 桌面端提供 / 只读 / 写动作组合过滤', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ToolsCatalogPage()));
+    await tester.pump();
+
+    // 已接入：set_mode 在列，未接入的 tune_frequency 被过滤。
+    await tester.tap(find.byKey(const ValueKey<String>('tools-filter-implemented')));
+    await tester.pump();
+    expect(find.text('set_mode'), findsOneWidget);
+    expect(find.text('tune_frequency'), findsNothing);
+
+    // 切到桌面端提供：tune_frequency 回来，set_mode 离开。
+    await tester.tap(find.byKey(const ValueKey<String>('tools-filter-desktop-only')));
+    await tester.pump();
+    expect(find.text('tune_frequency'), findsOneWidget);
+    expect(find.text('set_mode'), findsNothing);
+
+    // 回到全部 + 只读：写了 write 的 tune_frequency 不出现，只读的 get_status 出现。
+    await tester.tap(find.byKey(const ValueKey<String>('tools-filter-all')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('tools-filter-read')));
+    await tester.pump();
+    expect(find.text('tune_frequency'), findsNothing);
+    expect(find.text('get_status'), findsOneWidget);
+
+    // 切到写动作：tune_frequency 回来，get_status 离开。
+    await tester.tap(find.byKey(const ValueKey<String>('tools-filter-write')));
+    await tester.pump();
+    expect(find.text('tune_frequency'), findsOneWidget);
+    expect(find.text('get_status'), findsNothing);
+  });
+
+  testWidgets('目录非空但无命中：独立空态文案 + 清除筛选恢复，不冒充目录为空', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ToolsCatalogPage()));
+    await tester.pump();
+
+    await tester.enterText(_searchField, 'zzz-no-such-tool');
+    await tester.pump();
+    expect(find.text('没有匹配的工具'), findsOneWidget);
+    expect(find.text('当前搜索或筛选没有命中任何工具。'), findsOneWidget);
+    // 不复用「工具清单数据为空」的目录空态文案。
+    expect(find.text('暂无工具目录'), findsNothing);
+    expect(find.text('工具清单数据为空。'), findsNothing);
+    expect(find.text('tune_frequency'), findsNothing);
+
+    await tester.tap(find.text('清除筛选'));
+    await tester.pump();
+    expect(find.text('没有匹配的工具'), findsNothing);
+    expect(find.text('tune_frequency'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(_searchField).controller?.text ?? '',
+      isEmpty,
+    );
+  });
 }
+
+Finder get _searchField =>
+    find.byKey(const ValueKey<String>('tools-catalog-search'));

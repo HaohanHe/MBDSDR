@@ -1178,6 +1178,12 @@
       }
     }
   },
+  "recordingsSearchHint": "搜索备注或频率…",
+  "recordingsSortTooltip": "排序",
+  "recordingsSortNewest": "最新优先",
+  "recordingsSortOldest": "最早优先",
+  "recordingsSortFrequency": "按频率",
+  "recordingsFilteredEmpty": "没有符合条件的录音",
   "spacetimeTitleSpacetime": "时空状态",
   "spacetimeTitleReceiving": "接收状态",
   "spacetimeTitleTimeSource": "时间源",
@@ -1486,6 +1492,11 @@
   "toolsCatalogImplemented": "已接入",
   "toolsCatalogDesktopOnly": "桌面端提供",
   "toolsCatalogMobileMissing": "移动端未接入",
+  "toolsCatalogSearchHint": "搜索工具名称或说明…",
+  "toolsCatalogFilterRead": "只读",
+  "toolsCatalogFilterWrite": "写动作",
+  "toolsCatalogNoMatchTitle": "没有匹配的工具",
+  "toolsCatalogNoMatchMessage": "当前搜索或筛选没有命中任何工具。",
   "skyTleFresh": "轨道数据 {days} 天前更新",
   "@skyTleFresh": {
     "placeholders": {

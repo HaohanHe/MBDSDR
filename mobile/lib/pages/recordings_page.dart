@@ -337,7 +337,10 @@ class _AudioRoutingStatus extends StatelessWidget {
   }
 }
 
-class _RecordingList extends StatelessWidget {
+/// 录音列表排序方式；默认 [newest] 保持 settings.recordings 既有顺序（新录制在前）。
+enum _RecordingSort { newest, oldest, frequency }
+
+class _RecordingList extends StatefulWidget {
   const _RecordingList({
     required this.recordings,
     required this.onDelete,
@@ -352,29 +355,221 @@ class _RecordingList extends StatelessWidget {
   final void Function()? onStop;
   final RecordingMeta? playing;
 
+  @override
+  State<_RecordingList> createState() => _RecordingListState();
+}
+
+class _RecordingListState extends State<_RecordingList> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+  _RecordingSort _sort = _RecordingSort.newest;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   String _fmtTime(DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${t.year}-${two(t.month)}-${two(t.day)} '
         '${two(t.hour)}:${two(t.minute)}';
   }
 
-  @override
-  Widget build(BuildContext context) {
+  String _fmtMhz(RecordingMeta r) =>
+      (r.frequencyHz / 1e6).toStringAsFixed(4);
+
+  String _sortLabel(AppLocalizations l10n) => switch (_sort) {
+    _RecordingSort.newest => l10n.recordingsSortNewest,
+    _RecordingSort.oldest => l10n.recordingsSortOldest,
+    _RecordingSort.frequency => l10n.recordingsSortFrequency,
+  };
+
+  List<RecordingMeta> _visible() {
+    final String q = _query.trim().toLowerCase();
+    final List<RecordingMeta> matched = widget.recordings
+        .where((RecordingMeta r) {
+          if (q.isEmpty) return true;
+          return r.note.toLowerCase().contains(q) ||
+              '${_fmtMhz(r)} MHz'.toLowerCase().contains(q);
+        })
+        .toList(growable: false);
+    switch (_sort) {
+      case _RecordingSort.newest:
+        // 不动既有顺序：settings.recordings 本身按开始时间倒序。
+        return matched;
+      case _RecordingSort.oldest:
+        final List<RecordingMeta> sorted = List<RecordingMeta>.of(matched);
+        sorted.sort((a, b) {
+          final int byTime = a.startedAtEpochMs.compareTo(b.startedAtEpochMs);
+          if (byTime != 0) return byTime;
+          return a.frequencyHz.compareTo(b.frequencyHz);
+        });
+        return sorted;
+      case _RecordingSort.frequency:
+        final List<RecordingMeta> sorted = List<RecordingMeta>.of(matched);
+        sorted.sort((a, b) {
+          final int byFreq = a.frequencyHz.compareTo(b.frequencyHz);
+          if (byFreq != 0) return byFreq;
+          return b.startedAtEpochMs.compareTo(a.startedAtEpochMs);
+        });
+        return sorted;
+    }
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _searchCtrl.clear();
+      _query = '';
+    });
+  }
+
+  Widget _controls(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: TextField(
+              key: const ValueKey<String>('recordings-search-field'),
+              controller: _searchCtrl,
+              style: AppTokens.body,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: l10n.recordingsSearchHint,
+                prefixIcon: const Icon(
+                  Icons.search,
+                  size: AppTokens.iconSizeInlineLg,
+                  color: AppTokens.textSecondary,
+                ),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const ValueKey<String>('recordings-search-clear'),
+                        tooltip: l10n.spectrumClear,
+                        icon: const Icon(
+                          Icons.close,
+                          size: AppTokens.iconSizeInlineLg,
+                        ),
+                        onPressed: _clearFilters,
+                      ),
+              ),
+              onChanged: (String v) => setState(() => _query = v),
+            ),
+          ),
+          const SizedBox(width: AppTokens.spacingS),
+          PopupMenuButton<_RecordingSort>(
+            key: const ValueKey<String>('recordings-sort-menu'),
+            tooltip: l10n.recordingsSortTooltip,
+            initialValue: _sort,
+            onSelected: (_RecordingSort s) => setState(() => _sort = s),
+            itemBuilder: (BuildContext context) =>
+                <PopupMenuEntry<_RecordingSort>>[
+                  PopupMenuItem<_RecordingSort>(
+                    key: const ValueKey<String>('recordings-sort-newest'),
+                    value: _RecordingSort.newest,
+                    child: Text(l10n.recordingsSortNewest),
+                  ),
+                  PopupMenuItem<_RecordingSort>(
+                    key: const ValueKey<String>('recordings-sort-oldest'),
+                    value: _RecordingSort.oldest,
+                    child: Text(l10n.recordingsSortOldest),
+                  ),
+                  PopupMenuItem<_RecordingSort>(
+                    key: const ValueKey<String>('recordings-sort-frequency'),
+                    value: _RecordingSort.frequency,
+                    child: Text(l10n.recordingsSortFrequency),
+                  ),
+                ],
+            child: Container(
+              constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.spacingM,
+              ),
+              decoration: AppTokens.cardDecoration(radius: AppTokens.radiusPill),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Icon(
+                    Icons.sort,
+                    size: AppTokens.iconSizeInlineLg,
+                    color: AppTokens.textSecondary,
+                  ),
+                  const SizedBox(width: AppTokens.spacingS),
+                  Text(
+                    _sortLabel(l10n),
+                    style: AppTokens.auxiliary.copyWith(
+                      color: AppTokens.textPrimary,
+                    ),
+                  ),
+                  const Icon(
+                    Icons.arrow_drop_down,
+                    size: AppTokens.iconSizeInlineLg,
+                    color: AppTokens.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _noMatch(AppLocalizations l10n) {
+    return Center(
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(AppTokens.spacingL),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.search_off_outlined,
+                size: AppTokens.iconSizeEmpty,
+                color: AppTokens.textAt(AppTokens.textAlphaFaint),
+              ),
+              const SizedBox(height: AppTokens.spacingM),
+              Text(
+                l10n.recordingsFilteredEmpty,
+                style: AppTokens.sectionTitle,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppTokens.spacingS),
+              TextButton(
+                key: const ValueKey<String>('recordings-clear-filters'),
+                onPressed: _clearFilters,
+                child: Text(l10n.skyPassesClearFilters),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _list(BuildContext context, List<RecordingMeta> items) {
     return ListView.builder(
-      itemCount: recordings.length,
+      itemCount: items.length,
       itemBuilder: (context, i) {
         final AppLocalizations l10n = AppLocalizations.of(context)!;
-        final r = recordings[i];
-        final mhz = (r.frequencyHz / 1e6).toStringAsFixed(4);
+        final r = items[i];
+        final mhz = _fmtMhz(r);
         final canPlay =
-            onPlay != null &&
-            onStop != null &&
+            widget.onPlay != null &&
+            widget.onStop != null &&
             r.wavFileName != null &&
             r.wavFileName!.isNotEmpty;
         final isPlaying =
-            playing != null &&
-            playing!.startedAtEpochMs == r.startedAtEpochMs &&
-            playing!.frequencyHz == r.frequencyHz;
+            widget.playing != null &&
+            widget.playing!.startedAtEpochMs == r.startedAtEpochMs &&
+            widget.playing!.frequencyHz == r.frequencyHz;
         final Widget tile = ListTile(
           dense: true,
           leading: Icon(
@@ -384,7 +579,9 @@ class _RecordingList extends StatelessWidget {
             color: canPlay ? AppTokens.success : AppTokens.accent,
             size: AppTokens.iconSizeInlineLg,
           ),
-          onTap: canPlay ? () => isPlaying ? onStop!() : onPlay!(r) : null,
+          onTap: canPlay
+              ? () => isPlaying ? widget.onStop!() : widget.onPlay!(r)
+              : null,
           title: Row(
             children: [
               Expanded(
@@ -436,7 +633,7 @@ class _RecordingList extends StatelessWidget {
               Icons.delete_outline,
               size: AppTokens.iconSizeInlineLg,
             ),
-            onPressed: () => onDelete(r),
+            onPressed: () => widget.onDelete(r),
           ),
         );
         return FadeSlideIn(
@@ -447,6 +644,26 @@ class _RecordingList extends StatelessWidget {
           child: tile,
         );
       },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    // 单条录音：保持原样直接渲染，不显示搜索/排序条。
+    if (widget.recordings.length <= 1) {
+      return _list(context, widget.recordings);
+    }
+    final List<RecordingMeta> visible = _visible();
+    return Column(
+      children: <Widget>[
+        _controls(l10n),
+        Expanded(
+          child: visible.isEmpty
+              ? _noMatch(l10n)
+              : _list(context, visible),
+        ),
+      ],
     );
   }
 }
