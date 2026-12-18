@@ -1470,7 +1470,8 @@ def test_headset_command_panel_exports_operator_env_and_enqueues(qapp):
         assert gw.command_operator_token not in dlg.command_label.text()
         assert gw.command_operator_token not in dlg.status.text()
         # 2) 面板发送一条无需参数的指令 → 权威队列收到。
-        dlg.cmd_action.setCurrentText("headset.open_workbench")
+        dlg.cmd_action.setCurrentIndex(
+            dlg.cmd_action.findData("headset.open_workbench"))
         dlg.cmd_send.click()
         events = gw.headset_commands.audit()
         assert any(ev.get("event") == "queued"
@@ -1478,7 +1479,8 @@ def test_headset_command_panel_exports_operator_env_and_enqueues(qapp):
                    for ev in events)
         assert "headset.open_workbench" in dlg.command_label.text()
         # 2b) 校验失败提示在 2 秒轮询刷新后仍保留（不被最近指令盖掉）。
-        dlg.cmd_action.setCurrentText("headset.point_target")
+        dlg.cmd_action.setCurrentIndex(
+            dlg.cmd_action.findData("headset.point_target"))
         dlg.cmd_arg.setText("")
         dlg.cmd_send.click()
         assert "需要填写 target_id" in dlg.command_label.text()

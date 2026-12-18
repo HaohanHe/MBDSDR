@@ -266,14 +266,19 @@ class DeviceGatewayDialog(QDialog):
         # 与本地 Agent 工具；发送走同进程权威 headset_commands 队列。
         cmd_row = QHBoxLayout()
         self.cmd_action = QComboBox()
-        self.cmd_action.addItems([
-            "headset.point_target", "headset.select_site",
-            "headset.start_pass", "headset.open_workbench"])
+        for label, action in (
+            ("指向目标", "headset.point_target"),
+            ("切换观测站", "headset.select_site"),
+            ("开始过境", "headset.start_pass"),
+            ("打开工作台", "headset.open_workbench"),
+        ):
+            # 下拉只显示人话，原始 action ID 存在 itemData 里供提交（不再直接露给用户）。
+            self.cmd_action.addItem(label, action)
         self.cmd_action.setToolTip(
-            "headset.point_target 填 target_id；select_site 填 site_id；"
-            "start_pass 填 pass_id；open_workbench 不用填参数")
+            "指向目标：填目标编号；切换观测站：填站址编号；开始过境：填过境编号；"
+            "打开工作台：不用填参数")
         self.cmd_arg = QLineEdit()
-        self.cmd_arg.setPlaceholderText("target_id / site_id / pass_id（open_workbench 留空）")
+        self.cmd_arg.setPlaceholderText("目标 / 站址 / 过境编号（打开工作台留空）")
         self.cmd_send = QPushButton("发送到头显")
         self.cmd_send.clicked.connect(self._send_headset_command)
         cmd_row.addWidget(QLabel("头显指令："))
@@ -498,7 +503,7 @@ class DeviceGatewayDialog(QDialog):
         passes_note = ("；/passes 已启用（本地 TLE 离线 SGP4）"
                        if passes_provider is not None
                        else "；/passes 未启用（TLE 文件留空）")
-        sdr_note = ("；SDR 授权已启用（可签发给 headset）"
+        sdr_note = ("；SDR 授权已启用（可签发给头显）"
                     if rtl_provider is not None
                     else "；SDR 授权未启用（rtl_tcp 留空）")
         lan_note = self._lan_discovery_note()
@@ -509,8 +514,8 @@ class DeviceGatewayDialog(QDialog):
                 + lan_note)
         else:
             self.status.setText(
-                "网关已启动。手机/头显用配对码换 token 后即可读 /panorama、"
-                "/sky、/roster；没有写硬件端点。" + passes_note + sdr_note
+                "网关已启动。手机/头显用配对码换 token 后即可读取全景、星空与"
+                "设备名册；没有写硬件端点。" + passes_note + sdr_note
                 + lan_note)
         self._refresh_roster()
 
@@ -672,7 +677,7 @@ class DeviceGatewayDialog(QDialog):
         if gw is None:
             self.command_label.setText("头显指令：网关未启动")
             return
-        action = self.cmd_action.currentText().strip()
+        action = str(self.cmd_action.currentData() or self.cmd_action.currentText()).strip()
         arg = self.cmd_arg.text().strip()
         args = {}
         field = {

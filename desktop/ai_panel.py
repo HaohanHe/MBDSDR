@@ -737,20 +737,23 @@ class AIPanel(QWidget):
                     f"{_tok().status_color('warning', bg=_chat_colors()['panel_bg'])};")
                 return
             model = self.agent.model_manager.model
-            # 获取上下文状态
-            ctx_info = ""
+            # 获取上下文状态：标题行只留「模型 · 上下文 N%」，详细用量放 tooltip，
+            # 不再用 "LLM: ... | ctx: ... | msgs: ..." 挤占 320px 侧栏。
+            tail = ""
+            detail = ""
             try:
                 cm = self.agent.context_manager
                 current = getattr(cm, 'current_tokens', 0)
                 maximum = getattr(cm, 'max_tokens', 8192)
                 msg_count = getattr(cm, 'message_count', 0)
-                compressions = getattr(cm, 'compression_count', 0)
                 if current > 0:
                     pct = current * 100 // maximum
-                    ctx_info = f" | ctx: {current}/{maximum} ({pct}%) | msgs: {msg_count}"
+                    tail = f" · 上下文 {pct}%"
+                    detail = f"上下文 {current}/{maximum}（{pct}%）· {msg_count} 条消息"
             except Exception as exc:
                 logger.debug("上下文用量读取失败，状态行只显示模型名: %s", exc)
-            self.ai_status_label.setText(f"LLM: {model.split('/')[-1]}{ctx_info}")
+            self.ai_status_label.setText(f"{model.split('/')[-1]}{tail}")
+            self.ai_status_label.setToolTip(detail)
             self.ai_status_label.setStyleSheet(
                 f"font-size: {qss_font_size(8)}; color: {_tok().COLORS['status_success']};")
         elif AI_CORE_AVAILABLE:
