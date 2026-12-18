@@ -5697,6 +5697,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/settings_jump_test.dart` | 冲刺线/6fc90c2d（新增设置页跳转菜单测试（菜单列 10 分区、跳到底部/已构建分区不炸）） | 2026-12-19 01:19 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加设置页跳转索引批协调行） | 2026-12-19 01:19 | 本笔 |
 | `mobile/test/radio_recording_test.dart` | 冲刺线/6fc90c2d（新增点「录制/录制中…」文案开始/停止与断连禁用不动作两项测试） | 2026-12-19 01:30 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 parameter-unification 锚点重定位协调行） | 2026-12-19 01:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
