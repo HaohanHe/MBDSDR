@@ -340,7 +340,9 @@ jobs:
         working-directory: cpp
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure -j4 --timeout 300
+        # macOS runner 核数少于本地/Ubuntu runner，且部分用例含墙钟等待；
+        # -j2 降低并行争抢导致的时序抖动（本地 arm64 -j4 全套 71s 通过）。
+        run: ctest --test-dir build --output-on-failure -j2 --timeout 300
 
       - name: ctest 失败摘要（写进注解，便于无日志权限时定位）
         if: failure()
