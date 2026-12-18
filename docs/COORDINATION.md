@@ -5669,6 +5669,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/tools_catalog_test.dart` | 冲刺线/6fc90c2d（新增工具清单搜索/筛选/清除 3 测试） | 2026-12-19 00:42 | 本笔 |
 | `mobile/test/recordings_filter_test.dart` | 冲刺线/6fc90c2d（新增录音搜索/排序/无命中 4 测试） | 2026-12-19 00:42 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端工具与录音筛选批协调行） | 2026-12-19 00:42 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（_TimeScrubber 加 LayoutBuilder：<460dp 两行（时间/锁定/徽标 + 整行 Slider），宽屏保持单行） | 2026-12-19 00:47 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加时间滑条窄屏布局协调行） | 2026-12-19 00:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

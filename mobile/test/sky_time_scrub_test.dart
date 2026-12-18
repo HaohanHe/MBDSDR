@@ -219,6 +219,81 @@ void main() {
     expect(find.text('实时'), findsOneWidget);
   });
 
+  testWidgets('窄屏 360×640 dp：滑条独占第二行整宽（≥200 dp），锁定按钮仍可点',
+      (tester) async {
+    tester.view.physicalSize = const Size(360 * 3, 640 * 3);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SkyPage(
+          manualStation: _station,
+          orientationService: _NoopOrientation(),
+          tleClient: _FakeTle(),
+          locationService: _NoopLocation(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+    expect(find.text('实时'), findsOneWidget);
+
+    final Slider slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.divisions, 48);
+    final Rect sliderRect = tester.getRect(find.byType(Slider));
+    // 窄屏单行布局里图标/时间/锁定/徽标把滑条挤到 ~100 dp；两行后
+    // 滑条独占第二行（360 - 2×8 内边距 = 344 dp）。
+    expect(sliderRect.width, greaterThanOrEqualTo(200));
+
+    final Finder lock = find.byKey(const Key('sky-preview-lock'));
+    expect(lock, findsOneWidget);
+    final Rect lockRect = tester.getRect(lock);
+    expect(lockRect.width, greaterThanOrEqualTo(43.99));
+    expect(lockRect.height, greaterThanOrEqualTo(43.99));
+    // 锁定按钮在第一行、滑条在第二行（上下关系）。
+    expect(sliderRect.center.dy, greaterThan(lockRect.center.dy));
+    expect(find.byTooltip('锁定时刻'), findsOneWidget);
+
+    // 锁定按钮在窄屏仍可点：点后 tooltip 切到「回实时」。
+    await tester.tap(lock);
+    await tester.pump();
+    expect(find.byTooltip('回实时'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('宽屏 800×600 dp：仍为单行布局，滑条宽度 > 200 dp',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SkyPage(
+          manualStation: _station,
+          orientationService: _NoopOrientation(),
+          tleClient: _FakeTle(),
+          locationService: _NoopLocation(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+
+    final Rect sliderRect = tester.getRect(find.byType(Slider));
+    final Rect lockRect =
+        tester.getRect(find.byKey(const Key('sky-preview-lock')));
+    expect(sliderRect.width, greaterThan(200));
+    // 宽屏保持单行：滑条与锁定按钮同一水平中线。
+    expect((sliderRect.center.dy - lockRect.center.dy).abs(), lessThan(1.0));
+    expect(find.byTooltip('锁定时刻'), findsOneWidget);
+  });
+
   test('预览中 refresh：保留预览偏移与预览时刻几何（锁定不因刷新被拉回实时）', () async {
     final c = _makeController(fixedNow);
     await c.refresh();

@@ -1719,6 +1719,77 @@ class _TimeScrubberState extends State<_TimeScrubber> {
       ),
     };
 
+    const Widget historyIcon = Icon(
+      Icons.history,
+      size: AppTokens.iconSizeInline,
+      color: AppTokens.textSecondary,
+    );
+    final Widget slider = SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 2,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+        activeTrackColor: AppTokens.accent,
+        inactiveTrackColor: AppTokens.textAt(0.15),
+        thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
+        overlayColor: AppTokens.accent.withValues(alpha: 0.2),
+      ),
+      child: Slider(
+        min: -SkyController.previewRangeMinutes,
+        max: SkyController.previewRangeMinutes,
+        // 24 小时窗口按 30 分钟一档（48 格）：拖到正午/黄昏以看昼景与晨昏。
+        divisions: 48,
+        value: value.clamp(
+          -SkyController.previewRangeMinutes,
+          SkyController.previewRangeMinutes,
+        ),
+        onChanged: (v) {
+          setState(() {
+            _dragMin = v;
+            _scrubbing = true;
+          });
+          widget.onSeek(Duration(minutes: v.round()));
+        },
+        onChangeEnd: (_) {
+          setState(() {
+            _dragMin = 0;
+            _scrubbing = false;
+          });
+          if (!widget.locked) widget.onEnd();
+        },
+      ),
+    );
+    final Widget timeLabel = Text(timeText, style: AppTokens.mono);
+    // 44×44 触控目标的锁按钮；矮屏溢出由 _NavSatList 紧凑自适应消化（见 L152）。
+    final Widget lockButton = IconButton(
+      key: const Key('sky-preview-lock'),
+      tooltip: widget.locked
+          ? (l10n?.skyPreviewUnlock ?? '回实时')
+          : (l10n?.skyPreviewLock ?? '锁定时刻'),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      iconSize: 18,
+      icon: Icon(
+        widget.locked ? Icons.lock : Icons.lock_open_outlined,
+        color: widget.locked ? AppTokens.warning : AppTokens.textSecondary,
+      ),
+      onPressed: widget.onToggleLock,
+    );
+    final Widget badgeChip = Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spacingS,
+        vertical: 2,
+      ),
+      decoration: BoxDecoration(
+        color: badgeColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+      ),
+      child: Text(
+        badge,
+        style: AppTokens.auxiliary.copyWith(color: badgeColor),
+      ),
+    );
+
     return Container(
       // 行内加了锁定按钮后收紧上下留白，避免在矮屏挤掉下方列表高度（曾溢出 8px）。
       padding: const EdgeInsets.fromLTRB(
@@ -1731,87 +1802,45 @@ class _TimeScrubberState extends State<_TimeScrubber> {
         color: AppTokens.card1,
         border: Border(bottom: BorderSide(color: AppTokens.cardEdge)),
       ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.history,
-            size: AppTokens.iconSizeInline,
-            color: AppTokens.textSecondary,
-          ),
-          const SizedBox(width: AppTokens.spacingS),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 2,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-                activeTrackColor: AppTokens.accent,
-                inactiveTrackColor: AppTokens.textAt(0.15),
-                thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
-                overlayColor: AppTokens.accent.withValues(alpha: 0.2),
-              ),
-              child: Slider(
-                min: -SkyController.previewRangeMinutes,
-                max: SkyController.previewRangeMinutes,
-                // 24 小时窗口按 30 分钟一档（48 格）：拖到正午/黄昏以看昼景与晨昏。
-                divisions: 48,
-                value: value.clamp(
-                  -SkyController.previewRangeMinutes,
-                  SkyController.previewRangeMinutes,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          // 窄屏（360 dp 级手机）单行里图标/时间/锁定/徽标把滑条挤到
+          // ~100 dp，24 小时预览几乎拖不动。窄屏改两行：图标 + 时间 +
+          // 锁定 + 徽标占第一行，滑条独占第二行整宽；宽屏保持单行。
+          if (constraints.maxWidth < 460) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    historyIcon,
+                    const SizedBox(width: AppTokens.spacingS),
+                    timeLabel,
+                    const Spacer(),
+                    lockButton,
+                    const SizedBox(width: AppTokens.spacingS),
+                    badgeChip,
+                  ],
                 ),
-                onChanged: (v) {
-                  setState(() {
-                    _dragMin = v;
-                    _scrubbing = true;
-                  });
-                  widget.onSeek(Duration(minutes: v.round()));
-                },
-                onChangeEnd: (_) {
-                  setState(() {
-                    _dragMin = 0;
-                    _scrubbing = false;
-                  });
-                  if (!widget.locked) widget.onEnd();
-                },
-              ),
-            ),
-          ),
-          const SizedBox(width: AppTokens.spacingS),
-          Text(timeText, style: AppTokens.mono),
-          const SizedBox(width: AppTokens.spacingS),
-          // 44×44 触控目标的锁按钮；矮屏溢出由 _NavSatList 紧凑自适应消化（见 L152）。
-          IconButton(
-            key: const Key('sky-preview-lock'),
-            tooltip: widget.locked
-                ? (l10n?.skyPreviewUnlock ?? '回实时')
-                : (l10n?.skyPreviewLock ?? '锁定时刻'),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            iconSize: 18,
-            icon: Icon(
-              widget.locked ? Icons.lock : Icons.lock_open_outlined,
-              color: widget.locked
-                  ? AppTokens.warning
-                  : AppTokens.textSecondary,
-            ),
-            onPressed: widget.onToggleLock,
-          ),
-          const SizedBox(width: AppTokens.spacingS),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.spacingS,
-              vertical: 2,
-            ),
-            decoration: BoxDecoration(
-              color: badgeColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
-            ),
-            child: Text(
-              badge,
-              style: AppTokens.auxiliary.copyWith(color: badgeColor),
-            ),
-          ),
-        ],
+                slider,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              historyIcon,
+              const SizedBox(width: AppTokens.spacingS),
+              Expanded(child: slider),
+              const SizedBox(width: AppTokens.spacingS),
+              timeLabel,
+              const SizedBox(width: AppTokens.spacingS),
+              lockButton,
+              const SizedBox(width: AppTokens.spacingS),
+              badgeChip,
+            ],
+          );
+        },
       ),
     );
   }
