@@ -5734,6 +5734,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/chat_page_test.dart` | 冲刺线/6fc90c2d（新增非 AiException 错误不泄漏原始异常测试） | 2026-12-19 02:52 | 本笔 |
 | `mobile/test/spectrum_panel_audit_test.dart` | 冲刺线/6fc90c2d（新增频率读数 Semantics 按钮与标签断言） | 2026-12-19 02:52 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端去裸异常/语义批协调行） | 2026-12-19 02:52 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（剩余 6 处标签原始异常改人话+下一步，原始细节进 logger/tooltip；桌面占用未知后缀去异常类名） | 2026-12-19 02:53 | 本笔 |
+| `desktop/recording_library_dialog.py` | 冲刺线/6fc90c2d（迁移/恢复异常状态与弹窗改「下一步+原始信息」，去异常类名） | 2026-12-19 02:53 | 本笔 |
+| `desktop/settings_panel.py` | 冲刺线/6fc90c2d（导出失败弹窗补下一步+原始信息；Web 停止失败状态改人话+tooltip） | 2026-12-19 02:53 | 本笔 |
+| `desktop/pointing_dialog.py` | 冲刺线/6fc90c2d（拆分 TypeError/ValueError：内部 TypeError 记日志并显示通用下一步） | 2026-12-19 02:53 | 本笔 |
+| `desktop/anr_panel.py` | 冲刺线/6fc90c2d（学习按钮/强度滑杆禁用原因 tooltip（先连接 SDR / 先勾选启用 ANR），恢复用法提示） | 2026-12-19 02:53 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面去裸异常/ANR tooltip 批协调行） | 2026-12-19 02:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

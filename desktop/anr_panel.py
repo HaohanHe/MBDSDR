@@ -101,8 +101,6 @@ class AnrPanel(QWidget):
         self.strength_slider = QSlider(Qt.Horizontal)
         self.strength_slider.setRange(0, 100)
         self.strength_slider.setValue(20)  # 默认 α=2.0
-        self.strength_slider.setToolTip(
-            "降噪强度：0–100 映射到 α 0–10（越大降噪越强，过强会伤语音）")
         self.strength_slider.valueChanged.connect(self._on_strength_changed)
         self.strength_label = QLabel("α 2.0")
         strength_row.addWidget(self.strength_slider, stretch=1)
@@ -111,7 +109,6 @@ class AnrPanel(QWidget):
 
         # 采样噪声按钮
         self.learn_btn = QPushButton("采样噪声底")
-        self.learn_btn.setToolTip("在无信号/静音段按此按钮，学习当前噪声谱")
         self.learn_btn.clicked.connect(self.learn_noise_requested.emit)
         form.addRow("", self.learn_btn)
 
@@ -135,16 +132,38 @@ class AnrPanel(QWidget):
         self.strength_label.setEnabled(ready)
         self.learn_btn.setEnabled(ready and self.enable_chk.isChecked())
         self.mode_combo.setEnabled(ready)
+        self._apply_control_tooltips()
         if not ready:
             self.snr_label.setText("SNR 改善: 未连接")
         else:
             self.snr_label.setText("SNR 改善: -- dB")
 
+    def _apply_control_tooltips(self) -> None:
+        """置灰时在 tooltip 写明原因；可用时恢复用法说明。"""
+        if not self._connected:
+            self.learn_btn.setToolTip(
+                "先连接 SDR 后才能采样噪声底（当前未连接）")
+            self.strength_slider.setToolTip(
+                "先连接 SDR 后才能调整降噪强度。"
+                "降噪强度：0–100 映射到 α 0–10（越大降噪越强，过强会伤语音）")
+        elif not self.enable_chk.isChecked():
+            self.learn_btn.setToolTip(
+                "先勾选「启用 ANR」后才能采样噪声底（当前未启用）")
+            self.strength_slider.setToolTip(
+                "先勾选「启用 ANR」后才能调整降噪强度。"
+                "降噪强度：0–100 映射到 α 0–10（越大降噪越强，过强会伤语音）")
+        else:
+            self.learn_btn.setToolTip(
+                "在无信号/静音段按此按钮，学习当前噪声谱")
+            self.strength_slider.setToolTip(
+                "降噪强度：0–100 映射到 α 0–10（越大降噪越强，过强会伤语音）")
+
     # ------------------------------------------------------------------ 槽
     def _on_enabled_toggled(self, on: bool):
         self.enabled_changed.emit(on)
-        self.strength_slider.setEnabled(on)
-        self.learn_btn.setEnabled(on)
+        self.strength_slider.setEnabled(self._connected and on)
+        self.learn_btn.setEnabled(self._connected and on)
+        self._apply_control_tooltips()
         if self._anr is not None:
             self._anr.enabled = on
 

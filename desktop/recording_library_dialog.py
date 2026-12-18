@@ -450,10 +450,15 @@ class RecordingLibraryDialog(QDialog):
         try:
             result = lib.export_to(dest, entry_ids=entry_ids)
         except Exception as exc:  # noqa: BLE001
-            self.status.setText(f"迁移未完成：{type(exc).__name__}: {exc}")
+            logger.debug("迁移副本失败: %s", exc)
+            self.status.setText(
+                f"迁移未完成：下一步：确认目标目录可写、磁盘空间充足后重试。"
+                f"原始信息：{exc}")
             QMessageBox.warning(
                 self, "迁移未完成",
-                f"{type(exc).__name__}: {exc}\n源库未改动，可修正问题后重试。")
+                "没能写入目标目录（源库未改动）。"
+                "下一步：确认目标目录可写、磁盘空间充足后重试。\n"
+                f"原始信息：{exc}")
             return
         self.status.setText(result.message)
         if result.ok:
@@ -515,7 +520,9 @@ class RecordingLibraryDialog(QDialog):
         try:
             result = lib.restore_entry(entry_id, confirm=True)
         except Exception as exc:  # noqa: BLE001
-            self.status.setText(f"恢复未完成：{type(exc).__name__}: {exc}")
+            logger.debug("恢复录音失败: %s", exc)
+            self.status.setText(
+                f"恢复未完成：下一步：确认原路径可写后重试。原始信息：{exc}")
             QMessageBox.warning(self, "恢复未完成", f"录音没能移回原路径。下一步：确认原路径可写后重试。\n原始信息：{exc}")
             return
         self.refresh()

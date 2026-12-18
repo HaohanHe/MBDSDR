@@ -714,12 +714,17 @@ class DeviceGatewayDialog(QDialog):
         try:
             status, result = gw.headset_commands.submit(payload)
         except Exception as exc:  # noqa: BLE001 - 失败必须可见
-            self._set_command_feedback(f"头显指令失败：{type(exc).__name__}: {exc}")
+            logger.debug("头显指令提交失败: %s", exc)
+            self._set_command_feedback(
+                "头显指令失败：未能提交（下一步：看桌面日志或稍后重试）")
+            self.command_label.setToolTip(
+                f"头显指令提交失败详情：{type(exc).__name__}: {exc}")
             return
         if 200 <= status < 300 and result.get("ok", False):
             self.cmd_arg.clear()
             self._command_feedback = ""
             self._command_feedback_at = 0.0
+            self.command_label.setToolTip("")
             self._update_command_label(gw)
         else:
             reason = result.get("reason") or result.get("error") or f"HTTP {status}"
@@ -729,14 +734,20 @@ class DeviceGatewayDialog(QDialog):
         self._command_feedback = message
         self._command_feedback_at = time.monotonic()
         self.command_label.setText(message)
+        self.command_label.setToolTip("")
 
     def _update_proactive_label(self, gw) -> None:
         """主动值守一行：只读建议（不自动执行）；失败如实说失败，不编建议。"""
         try:
             data = gw.proactive_snapshot()
         except Exception as exc:  # noqa: BLE001
-            self.proactive_label.setText(f"主动值守：评估失败（{type(exc).__name__}: {exc}）")
+            logger.debug("主动值守评估失败: %s", exc)
+            self.proactive_label.setText(
+                "主动值守：评估失败（下一步：看桌面日志或稍后重试）")
+            self.proactive_label.setToolTip(
+                f"主动值守评估失败详情：{type(exc).__name__}: {exc}")
             return
+        self.proactive_label.setToolTip("")
         items = data.get("suggestions") if isinstance(data, dict) else None
         if not isinstance(items, list) or not items:
             self.proactive_label.setText("主动值守：当前没有待处理建议")
@@ -802,8 +813,10 @@ class DeviceGatewayDialog(QDialog):
             roster = gw.registry.roster()
         except Exception as exc:  # noqa: BLE001
             logger.debug("名册读取失败，状态行如实提示: %s", exc)
-            self.status.setText(f"名册读取失败：{exc}")
+            self.status.setText("名册读取失败（下一步：看桌面日志或稍后重试）")
+            self.status.setToolTip(f"名册读取失败详情：{type(exc).__name__}: {exc}")
             return
+        self.status.setToolTip("")
         devices = roster.get("devices") or []
         self.table.setRowCount(len(devices))
         for row, dev in enumerate(devices):
@@ -888,8 +901,12 @@ class DeviceGatewayDialog(QDialog):
             fused = gw.fuse_now()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
             logger.debug("融合位姿计算失败，标签写明原因: %s", exc)
-            self.fuse_label.setText(f"融合位姿：计算失败（{exc}）")
+            self.fuse_label.setText(
+                "融合位姿：计算失败（下一步：看桌面日志或稍后重试）")
+            self.fuse_label.setToolTip(
+                f"融合位姿计算失败详情：{type(exc).__name__}: {exc}")
             return
+        self.fuse_label.setToolTip("")
         if not fused.get("valid"):
             reason = str(fused.get("reason") or "未知原因")
             self.fuse_label.setText(f"融合位姿：不可用（{reason}）")
@@ -916,14 +933,20 @@ class DeviceGatewayDialog(QDialog):
             data = gw.sdr_leases.status()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
             logger.debug("SDR 租约状态读取失败，标签如实提示: %s", exc)
-            self.sdr_label.setText(f"SDR 授权：状态读取失败（{exc}）")
+            self.sdr_label.setText(
+                "SDR 授权：状态读取失败（下一步：稍后重试或查看桌面日志）")
+            self.sdr_label.setToolTip(
+                f"SDR 授权状态读取失败详情：{type(exc).__name__}: {exc}")
             return
+        self.sdr_label.setToolTip("")
         lease = data.get("lease")
         try:
             desktop_busy = self._desktop_sdr_busy()
         except Exception as exc:  # noqa: BLE001 - 未知占用必须可见
             logger.debug("桌面 SDR 占用状态未知，按暂停签发处理: %s", exc)
-            suffix = f"（桌面占用状态未知：{type(exc).__name__}，暂停签发）"
+            suffix = "（桌面占用状态未知，暂停签发）"
+            self.sdr_label.setToolTip(
+                f"桌面 SDR 占用状态读取失败详情：{type(exc).__name__}: {exc}")
         else:
             suffix = "（桌面占用，暂停签发）" if desktop_busy else ""
         if not lease:
@@ -940,8 +963,12 @@ class DeviceGatewayDialog(QDialog):
         try:
             rows = gw.recent_captures(1)
         except Exception as exc:  # noqa: BLE001 - 失败要可见
+            logger.debug("最近观测帧读取失败: %s", exc)
             self.capture_label.setPixmap(QPixmap())
-            self.capture_label.setText(f"最近观测帧：读取失败（{exc}）")
+            self.capture_label.setText(
+                "最近观测帧：读取失败（下一步：看桌面日志或稍后重试）")
+            self.capture_label.setToolTip(
+                f"最近观测帧读取失败详情：{type(exc).__name__}: {exc}")
             self._capture_frame_id = ""
             return
         if not rows:

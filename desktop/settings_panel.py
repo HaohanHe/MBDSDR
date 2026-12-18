@@ -550,6 +550,7 @@ class ServiceSettingsPanel(QWidget):
             self.web_status.setText("状态：运行中（端口已保存，重启服务后生效）")
 
     def _start_web(self):
+        self.web_status.setToolTip("")
         if not _WEB_OK or WebServer is None:
             self.web_status.setText("状态：Web 内核不可用")
             self.web_check.blockSignals(True)
@@ -575,12 +576,18 @@ class ServiceSettingsPanel(QWidget):
 
     def _stop_web(self):
         self.web_status.setText("状态：未启动")
+        self.web_status.setToolTip("")
         self.web_url.setText("URL：--")
         if self._web is not None:
             try:
                 self._web.stop()
             except (OSError, RuntimeError) as exc:
-                self.web_status.setText(f"状态：停止失败 ({exc})")
+                logger.debug("Web 服务停止失败: %s", exc)
+                self.web_status.setText(
+                    "状态：停止失败（Web 服务可能仍在监听，"
+                    "稍后重试或重启软件后确认）")
+                self.web_status.setToolTip(
+                    f"Web 服务停止失败详情：{type(exc).__name__}: {exc}")
             self._web = None
 
     # ------------------------------------------------------------ 生命周期
@@ -2133,7 +2140,10 @@ class SettingsPanel(QWidget):
         try:
             self.export_to(path)
         except (OSError, TypeError, ValueError) as e:
-            QMessageBox.warning(self, "导出失败", str(e))
+            QMessageBox.warning(
+                self, "导出失败",
+                "没能写入所选位置。下一步：确认路径可写或换个位置后重试。\n"
+                f"原始信息：{e}")
 
     def _on_import_clicked(self):
         path, _ = QFileDialog.getOpenFileName(

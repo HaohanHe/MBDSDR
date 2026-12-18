@@ -265,8 +265,15 @@ class PointingDialog(QDialog):
             )
             if not isinstance(session, PointingSession):
                 raise TypeError("session_factory 必须返回 PointingSession")
-        except (TypeError, ValueError) as exc:
+        except ValueError as exc:
             QMessageBox.warning(self, "无法开始指向", str(exc))
+            return
+        except TypeError as exc:
+            _log.exception("指向会话构造内部错误: %s", exc)
+            QMessageBox.warning(
+                self, "无法开始指向",
+                "内部错误，未能创建指向会话。"
+                "下一步：检查相机帧来源后重试，或查看桌面日志。")
             return
         self._session = session
         self._started = True
