@@ -2196,7 +2196,7 @@ class _NextPassCard extends StatelessWidget {
   }
 }
 
-class _PassList extends StatelessWidget {
+class _PassList extends StatefulWidget {
   const _PassList({
     required this.passes,
     required this.controller,
@@ -2224,10 +2224,123 @@ class _PassList extends StatelessWidget {
   final bool embedded;
 
   @override
+  State<_PassList> createState() => _PassListState();
+}
+
+class _PassListState extends State<_PassList> {
+  /// 最低最高仰角门槛（度）；0 表示全部。
+  int _minEl = 0;
+
+  /// 只看有真实下行频率、可捕获的过境。
+  bool _onlyDownlink = false;
+
+  static const List<int> _elOptions = <int>[0, 10, 20, 30];
+
+  bool get _filterActive => _minEl > 0 || _onlyDownlink;
+
+  List<Pass> get _filtered => widget.passes
+      .where(
+        (Pass p) =>
+            p.maxEl >= _minEl &&
+            (!_onlyDownlink || widget.controller.hasDownlink(p)),
+      )
+      .toList(growable: false);
+
+  void _clearFilters() {
+    setState(() {
+      _minEl = 0;
+      _onlyDownlink = false;
+    });
+  }
+
+  Widget _header(
+    BuildContext context,
+    AppLocalizations? l10n,
+    int shown,
+    int total,
+  ) {
+    final String allLabel = l10n?.skyPassesFilterAll ?? '全部';
+    final String downlinkLabel = l10n?.skyPassesFilterDownlink ?? '只看可捕获';
+    final String countText =
+        l10n?.skyPassesFilterCount(shown, total) ?? '显示 $shown / $total 场';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spacingM,
+        0,
+        AppTokens.spacingM,
+        AppTokens.spacingS,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Wrap(
+            spacing: AppTokens.spacingS,
+            runSpacing: AppTokens.spacingS,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              for (final int el in _elOptions)
+                ChoiceChip(
+                  key: ValueKey<String>('pass-min-el-$el'),
+                  label: Text(
+                    el == 0
+                        ? allLabel
+                        : (l10n?.skyPassesMinElevation(el) ?? '≥$el°'),
+                  ),
+                  selected: _minEl == el,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _minEl = el),
+                ),
+              FilterChip(
+                key: const ValueKey<String>('pass-only-downlink'),
+                label: Text(downlinkLabel),
+                selected: _onlyDownlink,
+                visualDensity: VisualDensity.compact,
+                onSelected: (bool v) => setState(() => _onlyDownlink = v),
+              ),
+            ],
+          ),
+          if (_filterActive)
+            Padding(
+              padding: const EdgeInsets.only(top: AppTokens.spacingS),
+              child: Text(
+                countText,
+                key: const ValueKey<String>('pass-filter-count'),
+                style: AppTokens.auxiliary.copyWith(
+                  fontSize: AppTokens.annotationFontSize,
+                  color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filteredEmpty(BuildContext context, AppLocalizations? l10n) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          l10n?.skyPassesFilteredEmpty ?? '没有符合筛选条件的过境',
+          style: AppTokens.auxiliary,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: AppTokens.spacingS),
+        TextButton(
+          key: const ValueKey<String>('pass-clear-filters'),
+          onPressed: _clearFilters,
+          child: Text(l10n?.skyPassesClearFilters ?? '清除筛选'),
+        ),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
     final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
-    if (passes.isEmpty) {
+    if (widget.passes.isEmpty) {
       final Widget empty = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2238,72 +2351,130 @@ class _PassList extends StatelessWidget {
             style: AppTokens.auxiliary,
             textAlign: TextAlign.center,
           ),
+          const SizedBox(height: AppTokens.spacingS),
+          TextButton(
+            key: const ValueKey<String>('pass-empty-refresh'),
+            onPressed: widget.controller.refreshing
+                ? null
+                : widget.controller.refresh,
+            child: Text(l10n?.emptyRefresh ?? '刷新'),
+          ),
         ],
       );
-      return embedded
+      return widget.embedded
           ? Padding(
               padding: const EdgeInsets.all(AppTokens.spacingS),
               child: Center(child: empty),
             )
-          : Center(child: empty);
+          : Center(child: SingleChildScrollView(child: empty));
     }
-    return ListView.builder(
-      shrinkWrap: embedded,
-      physics: embedded ? const NeverScrollableScrollPhysics() : null,
-      itemCount: passes.length,
-      itemBuilder: (context, i) {
-        final p = passes[i];
-        final lt = p.riseTime.toLocal();
-        final hh = lt.hour.toString().padLeft(2, '0');
-        final mm = lt.minute.toString().padLeft(2, '0');
-        final hasDl = controller.hasDownlink(p);
-        return ListTile(
-          dense: true,
-          leading: const Icon(
-            Icons.flight,
-            color: AppTokens.accent,
-            size: AppTokens.iconSizeInlineLg,
+    final List<Pass> filtered = _filtered;
+    final Widget header = _header(
+      context,
+      l10n,
+      filtered.length,
+      widget.passes.length,
+    );
+    final bool embedded = widget.embedded;
+    final Widget filteredEmpty = _filteredEmpty(context, l10n);
+    if (embedded) {
+      // 嵌在整页滚动里：不自带滚动，交给外层统一滚（竖向手势不被吃掉）。
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          header,
+          if (filtered.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(AppTokens.spacingS),
+              child: Center(child: filteredEmpty),
+            )
+          else
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: filtered.length,
+              itemBuilder: (context, i) =>
+                  _buildTile(context, filtered[i], t, l10n),
+            ),
+        ],
+      );
+    }
+    // 独立滚动时头部与列表同处一个滚动视口：横屏/矮区高度很小时头部随列表
+    // 一起滚走，不会把固定头部 + Expanded 挤到溢出。
+    return CustomScrollView(
+      slivers: <Widget>[
+        SliverToBoxAdapter(child: header),
+        if (filtered.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: filteredEmpty),
+          )
+        else
+          SliverList.builder(
+            itemCount: filtered.length,
+            itemBuilder: (context, i) =>
+                _buildTile(context, filtered[i], t, l10n),
           ),
-          title: Text(p.name, style: AppTokens.body),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                withSource(
-                  t.passSubtitle(
-                    '$hh:$mm',
-                    p.maxEl.toStringAsFixed(0),
-                    '${p.duration.inMinutes}',
-                    p.riseAz.toStringAsFixed(0),
-                  ),
-                  readoutSgp4Prediction(l10n),
-                ),
-                style: AppTokens.auxiliary,
+      ],
+    );
+  }
+
+  Widget _buildTile(
+    BuildContext context,
+    Pass p,
+    SkyStrings t,
+    AppLocalizations? l10n,
+  ) {
+    final lt = p.riseTime.toLocal();
+    final hh = lt.hour.toString().padLeft(2, '0');
+    final mm = lt.minute.toString().padLeft(2, '0');
+    final hasDl = widget.controller.hasDownlink(p);
+    return ListTile(
+      dense: true,
+      leading: const Icon(
+        Icons.flight,
+        color: AppTokens.accent,
+        size: AppTokens.iconSizeInlineLg,
+      ),
+      title: Text(p.name, style: AppTokens.body),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            withSource(
+              t.passSubtitle(
+                '$hh:$mm',
+                p.maxEl.toStringAsFixed(0),
+                '${p.duration.inMinutes}',
+                p.riseAz.toStringAsFixed(0),
               ),
-              if (offline)
-                Text(
-                  l10n?.skyPassOfflineBadge ?? '离线星历·可能偏差',
-                  style: AppTokens.auxiliary.copyWith(
-                    fontSize: AppTokens.annotationFontSize,
-                    color: AppTokens.warning,
-                  ),
-                ),
-            ],
+              readoutSgp4Prediction(l10n),
+            ),
+            style: AppTokens.auxiliary,
           ),
-          // 有真实下行频率才可捕获；无频率者禁用并诚实提示。
-          trailing: hasDl
-              ? TextButton(
-                  onPressed: () => _onCapture(context, p),
-                  child: Text(t.capture),
-                )
-              : Tooltip(
-                  message: t.noDownlink,
-                  child: Text(t.noDownlink, style: AppTokens.auxiliary),
-                ),
-          onTap: () => controller.select(p.name),
-        );
-      },
+          if (widget.offline)
+            Text(
+              l10n?.skyPassOfflineBadge ?? '离线星历·可能偏差',
+              style: AppTokens.auxiliary.copyWith(
+                fontSize: AppTokens.annotationFontSize,
+                color: AppTokens.warning,
+              ),
+            ),
+        ],
+      ),
+      // 有真实下行频率才可捕获；无频率者禁用并诚实提示。
+      trailing: hasDl
+          ? TextButton(
+              onPressed: () => _onCapture(context, p),
+              child: Text(t.capture),
+            )
+          : Tooltip(
+              message: t.noDownlink,
+              child: Text(t.noDownlink, style: AppTokens.auxiliary),
+            ),
+      onTap: () => widget.controller.select(p.name),
     );
   }
 
@@ -2312,7 +2483,7 @@ class _PassList extends StatelessWidget {
     final SkyStrings t = l10n == null ? SkyStrings.zh : SkyStrings.of(l10n);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    final CaptureOutcome outcome = await controller.capture(p);
+    final CaptureOutcome outcome = await widget.controller.capture(p);
     final String msg = switch (outcome) {
       CaptureApplied() => outcome.describe(),
       CaptureUnavailable() => outcome.reason,
@@ -2324,9 +2495,10 @@ class _PassList extends StatelessWidget {
     }
     // 捕获成功：按「当前时刻」真实几何打开指天视图。算不出就不跳，并如实
     // 说明原因——绝不拿过境预测值或 (0, 0) 顶替。
-    final CapturePointingTarget pointing = controller.currentPointingTarget(p);
+    final CapturePointingTarget pointing = widget.controller
+        .currentPointingTarget(p);
     final AzEl? target = pointing.target;
-    final Station? st = controller.station;
+    final Station? st = widget.controller.station;
     if (target == null || st == null) {
       final String reason = pointing.reason ?? t.reasonNoStation;
       messenger.clearSnackBars();
@@ -2338,15 +2510,15 @@ class _PassList extends StatelessWidget {
     await navigator.push(
       MaterialPageRoute<void>(
         builder: (_) => PointingPage(
-          stationController: controller.stationController,
-          settings: settings,
-          orientationStream: controller.orientationStream,
+          stationController: widget.controller.stationController,
+          settings: widget.settings,
+          orientationStream: widget.controller.orientationStream,
           targetAzDeg: target.az,
           targetElDeg: target.el,
           targetTle: pointing.tle,
           targetLabel: p.name,
-          clock: clock,
-          poseReporter: poseReporter,
+          clock: widget.clock,
+          poseReporter: widget.poseReporter,
         ),
       ),
     );

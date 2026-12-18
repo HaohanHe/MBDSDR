@@ -1503,6 +1503,29 @@
     }
   },
   "skyPassesEmptyHint": "可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。",
+  "skyPassesFilterAll": "全部",
+  "skyPassesMinElevation": "≥{deg}°",
+  "@skyPassesMinElevation": {
+    "placeholders": {
+      "deg": {
+        "type": "int"
+      }
+    }
+  },
+  "skyPassesFilterDownlink": "只看可捕获",
+  "skyPassesFilterCount": "显示 {shown} / {total} 场",
+  "@skyPassesFilterCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "skyPassesFilteredEmpty": "没有符合筛选条件的过境",
+  "skyPassesClearFilters": "清除筛选",
   "recordingsClearAction": "全部删除",
   "usbGnssUnsupported": "当前平台不支持外接 USB GNSS",
   "usbGnssNoDevice": "未检测到 USB GNSS",
