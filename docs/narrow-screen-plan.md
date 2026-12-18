@@ -457,7 +457,7 @@ windows N=16 **216** / N=8 **144**；offscreen N=16 **280** / N=8 **176**。
    若需要要加事件过滤器，单列后续，不在本轮口径里假称已支持；
 4. **默认态**：窄屏（<1440）默认收起，宽屏默认展开；**本轮不持久化**（见第 7 条），只在首次判定一次，避免窗口拖动来回抖动；
 5. **可达性断言**（写进测试，两种指纹都跑）：收起后 **分组框仍 `isVisible() is True`**（标题行在）、**正文子控件 `isVisible() is False`**；勾选指示符后反向；**子控件一个不删**，`findChild` 仍能按属性名取到；
-6. 上述省量是估算，**已落地实测为 85 / 140**（见 §3.1）；若后续再改分组框内容，〔证：`3a4f09b4` — `desktop/sat_track_panel.py:786` — `def _make_collapsible(self, box: QGroupBox, label: str, count: int,`（基准 `3a4f09b4`）〕
+6. 上述省量是估算，**已落地实测为 85 / 140**（见 §3.1）；若后续再改分组框内容，〔证：`3a4f09b4` — `desktop/sat_track_panel.py:784` — `def _make_collapsible(self, box: QGroupBox, label: str, count: int,`（基准 `3a4f09b4`）〕
    必须用 §1.0 脚本复测并更新本表。
 7. **默认态不持久化**（本轮）：窄屏默认收起、宽屏默认展开；要持久化需新增
    settings 键并经评审，不与既有键混用。

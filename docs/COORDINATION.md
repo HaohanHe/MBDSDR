@@ -5649,6 +5649,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_sat_track_tle_landing.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：新增唯一 TLE 刷新控件用例） | 2026-12-19 00:28 | 本笔 |
 | `tests/test_shortcut_table.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：新增默认快捷键不占用系统复制/切页用例） | 2026-12-19 00:28 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面端 UI/UX 批协调行） | 2026-12-19 00:28 | 本笔 |
+| `docs/narrow-screen-plan.md` | 冲刺线/6fc90c2d（desktop 行漂移：sat_track_panel.py:786→784 _make_collapsible 锚点重定位） | 2026-12-19 00:29 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
