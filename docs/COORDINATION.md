@@ -5633,6 +5633,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/ai_panel.py` | 冲刺线/6fc90c2d（AI 状态行改「模型 · 上下文 N%」，详细用量放 tooltip（不再挤 320px 侧栏）） | 2026-12-19 00:18 | 本笔 |
 | `tests/test_desktop_device_gateway_dialog.py` | 冲刺线/6fc90c2d（头显指令测试改用 findData 选 action） | 2026-12-19 00:18 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面端 UI/UX 批协调行） | 2026-12-19 00:18 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page aligned=false 锚点重定位（UX 批 sky_page 行漂移）） | 2026-12-19 00:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
