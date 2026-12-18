@@ -1330,6 +1330,7 @@
   },
   "skyScrubberNeedsStationAndTle": "设好本站位置并加载轨道数据后，才能拖动预览时间",
   "skyPreviewRealtime": "实时",
+  "skyPreviewScrubberLabel": "时间预览",
   "skyPreviewPlusMinutes": "预览 +{minutes} 分",
   "@skyPreviewPlusMinutes": {
     "placeholders": {
@@ -1785,6 +1786,7 @@
   "settingsAgentNotifications": "系统通知",
   "settingsAgentNotificationsHelp": "新建议出现时发系统通知（应用存活期间）；关闭后只保留应用内提示与顶栏铃铛。",
   "skyDomeHint": "拖动环视 · 双指缩放 · 点选卫星",
+  "skyDomeSemanticsLabel": "全天星图：可拖动旋转、双指缩放、点选天体查看信息",
   "skyDomeReset": "回中",
   "skyViewChart": "星图",
   "skyViewRadar": "雷达",

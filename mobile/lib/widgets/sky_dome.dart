@@ -1354,12 +1354,22 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
           if (all.length > 6) all.removeRange(6, all.length);
           searchHits = all;
         }
+        final String domeSemanticsLabel =
+            l10n?.skyDomeSemanticsLabel ??
+            '全天星图：可拖动旋转、双指缩放、点选天体查看信息';
+        final String? selectedName = widget.selectedName;
         return ClipRRect(
           borderRadius: BorderRadius.circular(AppTokens.radiusCard),
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
-              GestureDetector(
+              Semantics(
+                container: true,
+                label: domeSemanticsLabel,
+                value: (selectedName != null && selectedName.isNotEmpty)
+                    ? selectedName
+                    : null,
+                child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: _onTapUp,
                 onScaleStart: (ScaleStartDetails d) {
@@ -1434,6 +1444,7 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
                   ),
                   child: const SizedBox.expand(),
                 ),
+              ),
               ),
               if (_nightMode)
                 IgnorePointer(

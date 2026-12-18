@@ -1724,39 +1724,47 @@ class _TimeScrubberState extends State<_TimeScrubber> {
       size: AppTokens.iconSizeInline,
       color: AppTokens.textSecondary,
     );
-    final Widget slider = SliderTheme(
-      data: SliderTheme.of(context).copyWith(
-        trackHeight: 2,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-        activeTrackColor: AppTokens.accent,
-        inactiveTrackColor: AppTokens.textAt(0.15),
-        thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
-        overlayColor: AppTokens.accent.withValues(alpha: 0.2),
-      ),
-      child: Slider(
-        min: -SkyController.previewRangeMinutes,
-        max: SkyController.previewRangeMinutes,
-        // 24 小时窗口按 30 分钟一档（48 格）：拖到正午/黄昏以看昼景与晨昏。
-        divisions: 48,
-        value: value.clamp(
-          -SkyController.previewRangeMinutes,
-          SkyController.previewRangeMinutes,
+    final Widget slider = MergeSemantics(
+      child: Semantics(
+        label: l10n?.skyPreviewScrubberLabel ?? '时间预览',
+        value: badge,
+        excludeSemantics: false,
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 2,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+            activeTrackColor: AppTokens.accent,
+            inactiveTrackColor: AppTokens.textAt(0.15),
+            thumbColor: _scrubbing ? AppTokens.warning : AppTokens.accent,
+            overlayColor: AppTokens.accent.withValues(alpha: 0.2),
+          ),
+          child: Slider(
+            min: -SkyController.previewRangeMinutes,
+            max: SkyController.previewRangeMinutes,
+            // 24 小时窗口按 30 分钟一档（48 格）：拖到正午/黄昏以看昼景与晨昏。
+            divisions: 48,
+            value: value.clamp(
+              -SkyController.previewRangeMinutes,
+              SkyController.previewRangeMinutes,
+            ),
+            semanticFormatterCallback: (double _) => badge,
+            onChanged: (v) {
+              setState(() {
+                _dragMin = v;
+                _scrubbing = true;
+              });
+              widget.onSeek(Duration(minutes: v.round()));
+            },
+            onChangeEnd: (_) {
+              setState(() {
+                _dragMin = 0;
+                _scrubbing = false;
+              });
+              if (!widget.locked) widget.onEnd();
+            },
+          ),
         ),
-        onChanged: (v) {
-          setState(() {
-            _dragMin = v;
-            _scrubbing = true;
-          });
-          widget.onSeek(Duration(minutes: v.round()));
-        },
-        onChangeEnd: (_) {
-          setState(() {
-            _dragMin = 0;
-            _scrubbing = false;
-          });
-          if (!widget.locked) widget.onEnd();
-        },
       ),
     );
     final Widget timeLabel = Text(timeText, style: AppTokens.mono);
