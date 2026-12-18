@@ -76,7 +76,9 @@ def test_stage_gain_write_failure_is_not_reported_as_applied(qtapp):
     panel._on_stage_changed("LNA", 12.0)
 
     assert failed, "失败必须上报，不能吞掉"
-    assert "未生效" in failed[0] and "设备拒绝 LNA 增益" in failed[0]
+    assert "未生效" in failed[0]
+    assert "设备拒绝或驱动报错（详见桌面日志）" in failed[0]
+    assert "设备拒绝 LNA 增益" not in failed[0], "原始异常只进日志，不直接透给用户"
     assert applied == [], "失败时不得发成功信号"
     assert panel.total_label.text() == before, "失败时总增益读数不得变化"
 

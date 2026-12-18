@@ -1130,7 +1130,8 @@ class SatTrackPanel(QFrame):
         except Exception as exc:          # provider 是宿主的，异常不外抛
             self._passes = []
             self._passes_fetched_unix = now_unix
-            self._pass_warning = f"过境预测失败：{exc}"
+            logger.debug("过境预测 provider 失败，按无过境呈现: %s", exc)
+            self._pass_warning = "过境预测失败；下一步：检查 TLE 是否过期或稍后重试"
             return
         self._passes_fetched_unix = now_unix
         self._pass_warning = ""

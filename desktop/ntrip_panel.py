@@ -111,7 +111,17 @@ def _fetch_mountpoints(url: str) -> "tuple[list, Optional[str]]":
             err = ("NTRIP 服务器没有返回可用的挂载点（数据流列表为空）。"
                    "请核对地址与端口，或换一个 CORS 源后重试。")
     except urllib.error.HTTPError as e:
-        err = f"NTRIP 连接失败：HTTP {e.code} {e.reason}。请核对地址与端口后重试。"
+        code = getattr(e, "code", None)
+        if code in (401, 403):
+            reason, hint = "账号或密码被拒", "请核对账号、密码与挂载点后重试。"
+        elif code == 404:
+            reason, hint = "地址或挂载点不存在", "请核对地址与挂载点后重试。"
+        elif isinstance(code, int) and 500 <= code < 600:
+            reason, hint = "服务器错误", "请稍后重试，仍失败请联系服务商。"
+        else:
+            reason, hint = "服务器返回错误", "请核对地址与端口后重试。"
+        logger.debug("NTRIP sourcetable 拉取 HTTP 失败（不记口令）: %s", code)
+        err = f"NTRIP 连接失败：{reason}（HTTP {code}）。{hint}"
     except (urllib.error.URLError, OSError, TimeoutError) as e:
         err = f"NTRIP 连接失败：{_clean_exc(e)}。请核对地址与网络后重试。"
     except Exception as e:  # 兜底：拉取失败绝不崩

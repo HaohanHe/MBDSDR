@@ -5754,6 +5754,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增 6 个提示键（ja）） | 2026-12-19 03:11 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page aligned=false 锚点重定位（2078→2083）） | 2026-12-19 03:12 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L96 锚点重定位协调行） | 2026-12-19 03:12 | 本笔 |
+| `desktop/sky_tour_dialog.py` | 冲刺线/6fc90c2d（状态 token 中文化（就绪/播放中/已暂停/已停止/已完成/状态未知）；无活动步骤写「—（点下方步骤或播放开始）」） | 2026-12-19 03:22 | 本笔 |
+| `desktop/sat_track_panel.py` | 冲刺线/6fc90c2d（过境预测异常改固定「过境预测失败；下一步：检查 TLE 是否过期或稍后重试」，异常进日志） | 2026-12-19 03:22 | 本笔 |
+| `desktop/device_panel.py` | 冲刺线/6fc90c2d（占用登记读取异常改「无法读取设备占用登记」，不再带异常类名） | 2026-12-19 03:22 | 本笔 |
+| `desktop/gain_panel.py` | 冲刺线/6fc90c2d（分档增益异常原因改固定「设备拒绝或驱动报错（详见桌面日志）」，不向用户透 str(e)） | 2026-12-19 03:22 | 本笔 |
+| `desktop/recording_library_dialog.py` | 冲刺线/6fc90c2d（读取录音库失败改固定下一步文案 + logger.debug） | 2026-12-19 03:22 | 本笔 |
+| `desktop/ntrip_panel.py` | 冲刺线/6fc90c2d（HTTPError 401/403/404/5xx 映射可行动中文（保留 HTTP 码）） | 2026-12-19 03:22 | 本笔 |
+| `desktop/pointing_dialog.py` | 冲刺线/6fc90c2d（相机索引初始禁用加原因 tooltip，切来源时同步恢复/中性提示） | 2026-12-19 03:22 | 本笔 |
+| `tests/test_hw_rejection_visible.py` | 冲刺线/6fc90c2d（异常分支断言固定原因且不泄漏原始异常文本） | 2026-12-19 03:22 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面第三轮去裸异常批协调行） | 2026-12-19 03:22 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

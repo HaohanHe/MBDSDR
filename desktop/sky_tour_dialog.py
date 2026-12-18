@@ -21,6 +21,15 @@ from mbdsdr_ai.sky_tour import TourDocument, TourRunner, TourSnapshot
 
 __all__ = ["SkyTourDialog"]
 
+#: TourRunner 内部状态记号 → 中文界面标签；未知记号不直接把英文透给用户。
+_STATUS_LABELS = {
+    "ready": "就绪",
+    "running": "播放中",
+    "paused": "已暂停",
+    "cancelled": "已停止",
+    "completed": "已完成",
+}
+
 
 class SkyTourDialog(QDialog):
     snapshot_changed = Signal(object)
@@ -125,10 +134,14 @@ class SkyTourDialog(QDialog):
         snap = self._runner.state()
         total = self.document.total_duration_s
         active = snap.active_step
-        current = "—" if active is None else f"{active} · {self.document.steps[active].op}"
+        if active is None:
+            current = "—（点下方步骤或「播放」开始）"
+        else:
+            current = f"{active} · {self.document.steps[active].op}"
+        status_label = _STATUS_LABELS.get(self._runner.status, "状态未知")
         self.status.setText(
             f"{snap.label} · {snap.elapsed_s:.2f} / {total:.2f}s · "
-            f"当前步骤 {current} · 倍率 {snap.rate:g} · 状态 {self._runner.status}")
+            f"当前步骤 {current} · 倍率 {snap.rate:g} · 状态 {status_label}")
         self.play_btn.setEnabled(self._runner.status != "running")
         self.pause_btn.setEnabled(self._runner.status == "running")
         if self.steps.currentItem() is None and self.document.steps:

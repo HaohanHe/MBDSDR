@@ -153,6 +153,8 @@ class PointingDialog(QDialog):
         self.camera_index_spin.setRange(0, 99)
         self.camera_index_spin.setValue(0)
         self.camera_index_spin.setEnabled(False)
+        self.camera_index_spin.setToolTip(
+            "选「实时相机（OpenCV）」作为验证帧来源后才可用")
         form.addRow("相机编号", self.camera_index_spin)
 
         self.capture_edit = QLineEdit(self)
@@ -391,6 +393,13 @@ class PointingDialog(QDialog):
         self.browse_btn.setEnabled(is_file)
         self.capture_edit.setEnabled(is_file)
         self.camera_index_spin.setEnabled(not is_file)
+        if is_file:
+            self.camera_index_spin.setToolTip(
+                "选「实时相机（OpenCV）」作为验证帧来源后才可用")
+        else:
+            self.camera_index_spin.setToolTip(
+                "实时相机的设备编号；0 通常是内置或第一台 USB 相机，"
+                "多台时按系统枚举顺序选择")
 
     @staticmethod
     def _parse_capture_time(text: str) -> Optional[datetime]:

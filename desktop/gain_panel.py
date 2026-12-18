@@ -319,9 +319,12 @@ class GainPanel(QWidget):
         try:
             ok = getattr(self._stager, setter)(db)
         except Exception as e:  # noqa: BLE001 - 失败必须上报，不许当成功
+            logger.debug("分档增益写入异常（%s %.1f dB），按未生效呈现: %s",
+                         logical, db, e)
+            reason = "设备拒绝或驱动报错（详见桌面日志）"
             self.stage_gain_failed.emit(
-                f"分档增益未生效（{logical} {db:.1f} dB）：{e}")
-            self._mark_stage_failed(logical, db, str(e))
+                f"分档增益未生效（{logical} {db:.1f} dB）：{reason}")
+            self._mark_stage_failed(logical, db, reason)
             return
         # 关键：GainStager._set_stage 内部 catch 住 device.setGain 异常后
         # **返回 False**（不抛），这才是硬件拒绝的主要形态。旧码完全不看

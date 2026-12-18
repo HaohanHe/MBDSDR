@@ -274,8 +274,11 @@ class RecordingLibraryDialog(QDialog):
                                 announce=announce)
                 return
         except Exception as exc:  # noqa: BLE001 - 必须可见
-            self._set_error(f"读取录音库失败：{type(exc).__name__}: {exc}",
-                            announce=announce)
+            logger.debug("读取录音库失败: %s", exc)
+            self._set_error(
+                "读取录音库失败。下一步：点「刷新 / 核对磁盘」重试，"
+                "仍失败请查看桌面日志。",
+                announce=announce)
             return
         self._entries = [e for e in listed.data.get("entries", [])
                          if isinstance(e, dict)

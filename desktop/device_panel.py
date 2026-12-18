@@ -818,8 +818,7 @@ class DevicePanel(QWidget):
         except Exception as e:  # noqa: BLE001 - 查询失败同样不能说成空闲
             logger.debug("设备占用状态查询失败，按「未知」呈现: %s", e)
             self._last_owner_state = None
-            self._show_owner_unknown(
-                f"查询设备占用状态失败：{type(e).__name__}: {e}")
+            self._show_owner_unknown("无法读取设备占用登记")
             return
         self._last_owner_state = state
         self._set_owner_state(state)
