@@ -302,7 +302,9 @@ jobs:
   # ---------------------------------------------------------------------------
   macos:
     name: macOS desktop (Python + C++/Qt)
-    runs-on: macos-14
+    # 用 macos-latest 而非钉死版本：2026-12-18 实测 macos-14 标签的 job 尚未
+    # 分到 runner 即被取消（steps 为空）；macos-latest 由 GitHub 托管最新镜像。
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - name: Checkout
