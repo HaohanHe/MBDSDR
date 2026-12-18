@@ -615,11 +615,13 @@ def _qt_platform_plugin_problem() -> str | None:
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         candidates.append(os.path.join(meipass, "PySide6", "plugins", "platforms"))
+        candidates.append(os.path.join(meipass, "PySide6", "Qt", "plugins", "platforms"))
         candidates.append(os.path.join(meipass, "platforms"))
     try:
         import PySide6 as _pyside
-        candidates.append(os.path.join(
-            os.path.dirname(_pyside.__file__), "plugins", "platforms"))
+        base = os.path.dirname(_pyside.__file__)
+        candidates.append(os.path.join(base, "plugins", "platforms"))
+        candidates.append(os.path.join(base, "Qt", "plugins", "platforms"))
     except ImportError:
         pass
     for var in ("QT_QPA_PLATFORM_PLUGIN_PATH", "QT_PLUGIN_PATH"):
@@ -627,12 +629,24 @@ def _qt_platform_plugin_problem() -> str | None:
         if value:
             candidates.append(value)
             candidates.append(os.path.join(value, "platforms"))
-    # 只认「这次真正要用的平台」：默认 windows 就必须有 qwindows.dll；
+    # 只认「这次真正要用的平台」：默认 Windows 就必须有 qwindows.dll，
     # 不能因为包里还躺着 qoffscreen/qminimal 就放行（Qt 仍会 abort 成英文弹窗）。
-    requested = (os.environ.get("QT_QPA_PLATFORM") or "windows").strip().lower()
-    requested = requested.split(":", 1)[0] or "windows"
-    plugin_name = "qwindows.dll" if requested in ("windows", "win32") \
-        else f"q{requested}.dll"
+    if sys.platform == "darwin":
+        default_platform = "cocoa"
+    elif sys.platform.startswith("win"):
+        default_platform = "windows"
+    else:
+        default_platform = "xcb"
+    requested = (os.environ.get("QT_QPA_PLATFORM") or default_platform).strip().lower()
+    requested = requested.split(":", 1)[0] or default_platform
+    if requested in ("windows", "win32"):
+        plugin_name = "qwindows.dll"
+    elif sys.platform == "darwin":
+        plugin_name = f"libq{requested}.dylib"
+    elif sys.platform.startswith("win"):
+        plugin_name = f"q{requested}.dll"
+    else:
+        plugin_name = f"libq{requested}.so"
     for directory in candidates:
         try:
             names = {name.lower() for name in os.listdir(directory)}
@@ -640,9 +654,13 @@ def _qt_platform_plugin_problem() -> str | None:
             continue
         if plugin_name in names:
             return None
+    if sys.platform.startswith("win"):
+        return (f"缺少 Qt 平台插件 platforms/{plugin_name}（当前平台 {requested}）。\n"
+                "常见原因：安装包没解压完整，或只拷贝了 MBDSDR.exe。\n"
+                "修复：重新解压完整安装包，_internal 目录必须与 exe 放在一起。")
     return (f"缺少 Qt 平台插件 platforms/{plugin_name}（当前平台 {requested}）。\n"
-            "常见原因：安装包没解压完整，或只拷贝了 MBDSDR.exe。\n"
-            "修复：重新解压完整安装包，_internal 目录必须与 exe 放在一起。")
+            "常见原因：PySide6 安装不完整。\n"
+            "修复：pip install -r desktop/requirements.txt 后重试。")
 
 
 def _ensure_stdio_for_pythonw():
@@ -715,8 +733,11 @@ def _report_runtime_dlls() -> None:
     """启动自检：运行期 DLL 存在性检查。
 
     打包版缺 ``_internal`` 里的 DLL 时，用户看到的是 ``0xC0000135`` / 窗口一闪，
-    这里提前用中文说明「缺哪个运行库、怎么修」。
+    这里提前用中文说明「缺哪个运行库、怎么修」。DLL 布局只存在于 Windows 打包版，
+    macOS/Linux 上跳过，避免把 Windows 文件名误报成缺失。
     """
+    if not sys.platform.startswith("win"):
+        return
     report = runtime_dll_report()
     missing = report["missing_packaged"]
     if missing:

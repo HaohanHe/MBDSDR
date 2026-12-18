@@ -21,7 +21,7 @@ from PySide6.QtCore import Qt, Signal, QRectF, QPointF
 from PySide6.QtWidgets import QWidget
 from PySide6.QtGui import QPainter, QColor, QFont, QFontMetricsF, QPen
 
-from tokens import tokens
+from tokens import tokens, ui_mono_families
 
 
 def digits_of(hz: int) -> str:
@@ -106,7 +106,8 @@ class FreqDisplay(QWidget):
             grouped.append(ch)
             if i in (2, 5):
                 grouped.append(".")
-        font = QFont("JetBrains Mono, Fira Code, Consolas, monospace")
+        font = QFont()
+        font.setFamilies(ui_mono_families())
         font.setWeight(QFont.Weight(max(1, min(99, round(
             _t.FONT_WEIGHT["title_lg"] / 10)))))
         base_pt = int(_t.FONT["title_lg"].removesuffix("px"))

@@ -8,6 +8,19 @@ AI 定义无线电（MBDSDR）桌面客户端，基于 PySide6。MIT License（�
 pip install -r requirements.txt
 ```
 
+macOS（Apple Silicon / Intel）：
+
+```bash
+# 可选：直连 USB RTL-SDR 需要 librtlsdr（也可只用远端 rtl_tcp，无需任何硬件库）
+brew install librtlsdr
+
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+> `requirements.txt` 已把 `setuptools` 钉在 `<81`：`pyrtlsdr 0.2.93` 导入期依赖
+> `pkg_resources`，setuptools 81+ 不再随包提供它。
+
 ## 启动方式
 
 ### 普通启动（带控制台日志）
@@ -45,9 +58,17 @@ python main.py --import-probe desktop.main_window  # 只做导入自检，不建
 配置文件：`MBDSDR.spec`（onedir 模式，`--windowed` 无控制台，内嵌图标）。
 
 - Windows：双击 `build_windows.bat`
-- Linux / macOS：`./build_linux.sh`
+- macOS：`./build_macos.sh` → 产出 `dist/MBDSDR.app`（`COLLECT` 的 `dist/MBDSDR/` 同时保留）
+- Linux：`./build_linux.sh`
 
-打包产物输出在 `dist/MBDSDR/`，其中 `MBDSDR.exe`（Windows）或 `MBDSDR`（Linux）即为可执行程序。
+打包产物输出在 `dist/MBDSDR/`，其中 `MBDSDR.exe`（Windows）或 `MBDSDR`（Linux）即为可执行程序；
+macOS 为 `dist/MBDSDR.app`（bundle id `app.mbdsdr.desktop`，图标 `assets/icon.icns`）。
+
+macOS 端 2026-12-18 实测（macOS 27.2 arm64、Python 3.14、PySide6 6.12.1、PyInstaller 6.22.3）：
+`MBDSDR.spec` 的 Windows 版本资源改为仅 Windows 导入；macOS 下包内数据走
+`Contents/Resources/mbdsdr_ai/`（`VERSION`/locale/data/web 齐全）；
+`MBDSDR.app` 可启动并常驻，界面字体回退到系统 `PingFang SC`，启动日志无缺 DLL /
+缺 `pkg_resources` 误报。真实 SDR 硬件、音频出声与菜单交互仍待真机手测。
 
 ## 导出头显观测包
 

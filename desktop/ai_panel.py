@@ -52,7 +52,7 @@ try:
 except ImportError:  # pragma: no cover - 模块缺失时对话栏退化为旧行为
     LocalAgentBridge = None
 import ai_steps  # noqa: E402  # 步骤卡投影（Qt 无关）
-from tokens import tokens as _tok  # noqa: E402
+from tokens import tokens as _tok, ui_mono_family_css  # noqa: E402
 
 # AI 调用失败分流：按 error_code / HTTP 状态给出**不同的**下一步。
 # 旧写法把 401、模型名不存在、429、超时全说成「检查 API Key 与网络后重试」，
@@ -1227,7 +1227,7 @@ class AIPanel(QWidget):
                        else f"{step.elapsed_ms:.0f}ms")
         html = (
             f'<div>'
-            f'<span style="color:{_t["text_muted"]}; font-family: monospace;">'
+            f'<span style="color:{_t["text_muted"]}; font-family: {ui_mono_family_css()};">'
             f'{idx:02d}</span> '
             f'<b style="color:{_t["text_primary"]};">{_esc(step.tool)}</b> '
             f'<span style="color:{status_color};">{status_label}</span> '

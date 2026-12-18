@@ -167,7 +167,7 @@ except ImportError:  # pragma: no cover - 兼容 desktop 目录直接上 sys.pat
     )
 
 from themes import relative_luminance
-from tokens import tokens
+from tokens import tokens, ui_font_families, ui_mono_families
 
 #: 天空图没有卫星可画时的空态文案。判据只有「GSV 有没有进来」，而串口可能
 #: 连着、只吐 GGA/RMC（有的模块默认关 GSV）——所以只报「没有卫星数据」，
@@ -2551,17 +2551,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         # 字体
         self._font = QFont()
-        self._font.setFamilies([
-            "MiSans", "MiSans Normal", "Noto Sans CJK SC",
-            "PingFang SC", "Microsoft YaHei", "sans-serif",
-        ])
+        self._font.setFamilies(ui_font_families())
         self._font.setPointSize(9)
 
         self._mono_font = QFont()
-        self._mono_font.setFamilies([
-            "JetBrains Mono", "Fira Code", "Source Code Pro",
-            "Consolas", "monospace",
-        ])
+        self._mono_font.setFamilies(ui_mono_families())
         self._mono_font.setPointSize(9)
 
         self._gnss_label_font = QFont(self._font)

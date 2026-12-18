@@ -739,7 +739,7 @@ from mcp_worker import MCPWorkerManager
 from mcp_protocol import GATE_PARAM, is_write_tool
 from rf_sky_view import SkyObject, AntennaPointing, HeatmapCell, SatelliteTracker
 # CarWith 设计体系：token 单例 / 面板注册表 / Dock 布局管理器
-from tokens import tokens
+from tokens import tokens, ui_mono_family_css
 from right_column import RightColumn
 from floating_panel import FloatingPanel
 from time_machine import TimeMachineDialog, format_offset
@@ -2168,7 +2168,7 @@ class MainWindow(QMainWindow):
         # 大字号频率显示（等宽字体 bold；由 _update_status_bar 从真实后端同步）
         self.toolbar_freq_label = QLabel("—")
         self.toolbar_freq_label.setStyleSheet(
-            "font-family: 'Consolas','Menlo',monospace; font-size:14pt;"
+            f"font-family: {ui_mono_family_css()}; font-size:14pt;"
             " font-weight:700; padding:0 6px;")
         self.toolbar_freq_label.setToolTip("当前中心频率（实时从后端读取）")
         toolbar.addWidget(self.toolbar_freq_label)

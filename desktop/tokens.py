@@ -28,9 +28,49 @@ MBDSDR 桌面端 CarWith 设计体系 Token 单例
 from __future__ import annotations
 
 import logging
+import sys
 from typing import Dict
 
 _log = logging.getLogger(__name__)
+
+
+def ui_font_families() -> list[str]:
+    """平台优先的界面字体回退链。
+
+    macOS 自带 PingFang SC（无 MiSans），把不存在的 MiSans 放第一位会触发 Qt
+    「missing font family」告警；Windows 仍以 MiSans 优先，Linux 回退 Noto/JetBrains。
+    """
+    if sys.platform == "darwin":
+        return ["PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Arial"]
+    if sys.platform.startswith("win"):
+        return ["MiSans", "MiSans Normal", "Noto Sans CJK SC", "Noto Sans SC",
+                "PingFang SC", "Microsoft YaHei"]
+    return ["Noto Sans CJK SC", "Noto Sans SC", "MiSans", "PingFang SC",
+            "Microsoft YaHei"]
+
+
+def ui_font_family_css() -> str:
+    """QSS ``font-family`` 字面量。
+
+    只列具体字体，让 Qt 在都缺失时回退到应用默认字体（裸 ``sans-serif`` 会被
+    当成真实族名并触发「missing font family」告警）。
+    """
+    return ", ".join(f'"{name}"' for name in ui_font_families())
+
+
+def ui_mono_families() -> list[str]:
+    """平台优先的等宽字体回退链（不再写裸 generic ``monospace``，Qt 会告警）。"""
+    if sys.platform == "darwin":
+        return ["Menlo", "Monaco", "Courier New"]
+    if sys.platform.startswith("win"):
+        return ["Cascadia Mono", "JetBrains Mono", "Fira Code",
+                "Consolas", "Courier New"]
+    return ["JetBrains Mono", "Fira Code", "DejaVu Sans Mono",
+            "Liberation Mono", "Courier New"]
+
+
+def ui_mono_family_css() -> str:
+    return ", ".join(f'"{name}"' for name in ui_mono_families())
 
 
 # ----------------------------------------------------------------------
@@ -554,7 +594,7 @@ class DesignTokens:
 QMainWindow, QWidget {{
     background-color: {c['bg_dark']};
     color: rgba(255,255,255,{self.TEXT_ALPHA['secondary']});
-    font-family: "MiSans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: {ui_font_family_css()};
 }}
 QWidget#topBar {{
     background-color: {c['bg_dark']};
@@ -571,7 +611,7 @@ QLabel#dockMode {{
     font-weight: {self.FONT_WEIGHT['title']};
 }}
 QLabel#dockNow {{
-    font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+    font-family: {ui_mono_family_css()};
     color: rgba(255,255,255,{self.TEXT_ALPHA['primary']});
     font-weight: {self.FONT_WEIGHT['title']};
 }}
@@ -591,7 +631,7 @@ QLabel#sectionTitle {{
     font-weight: {self.FONT_WEIGHT['title']};
 }}
 QLabel#freqDisplay {{
-    font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+    font-family: {ui_mono_family_css()};
     font-size: {self._px_to_pt(self.FONT['title_lg'])}pt;
     font-weight: {self.FONT_WEIGHT['title_lg']};
     color: rgba(255,255,255,{self.TEXT_ALPHA['primary']});
@@ -601,7 +641,7 @@ QLabel#freqDisplay {{
     padding: 8px 16px;
 }}
 QLabel#statusValue {{
-    font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+    font-family: {ui_mono_family_css()};
     color: rgba(255,255,255,{self.TEXT_ALPHA['tertiary']});
 }}
 QLabel#dockHint {{
@@ -768,7 +808,7 @@ QMenu::item:selected {{ background-color: {c['card_hover']}; }}
 QMainWindow, QWidget {{
     background-color: {c['light_bg']};
     color: {c['light_text']};
-    font-family: "MiSans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: {ui_font_family_css()};
 }}
 QFrame#card, QFrame#sectionCard {{
     background-color: {c['light_card']};

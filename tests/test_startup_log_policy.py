@@ -38,6 +38,8 @@ def _programdata_log():
                         "logs", "mbdsdr_startup.log")
 
 
+@pytest.mark.skipif(not sys.platform.startswith("win"),
+                    reason="Windows 盘符/ProgramData 落点策略；POSIX 无对应路径语义")
 def test_no_d_and_readonly_install_root_falls_to_programdata(monkeypatch, tmp_path):
     """无 D 盘 + 安装根不可写 → 落点必须是 ProgramData，不是用户目录。"""
     monkeypatch.delenv("MBDSDR_STARTUP_LOG", raising=False)
@@ -156,6 +158,8 @@ def test_all_unwritable_uses_memory_buffer(monkeypatch, tmp_path):
     assert "本次无持久日志" in sp.persistent_log_note()
 
 
+@pytest.mark.skipif(not sys.platform.startswith("win"),
+                    reason="「不落用户目录」约束针对 Windows %APPDATA%/~；POSIX 安装根可在 HOME 下")
 def test_candidates_never_under_user_profile(monkeypatch):
     """候选路径里不允许出现用户目录（APPDATA/LOCALAPPDATA/~）。"""
     monkeypatch.delenv("MBDSDR_STARTUP_LOG", raising=False)

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFont
 
-from tokens import tokens
+from tokens import tokens, ui_mono_family_css
 from mbdsdr_ai.squelch import margin_threshold_db
 from mbdsdr_ai.link_status_text import (fix_age_note, fix_quality_note,
                                         fix_quality_is_non_satellite,
@@ -503,7 +503,7 @@ class StatusPanel(QWidget):
         # UTC 时钟（对标 SDR++ / GQRX 顶栏 UTC 显示）
         self.utc_label = QLabel("UTC: --:--:--")
         self.utc_label.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-family: monospace;")
+            f"color: {tokens().text('tertiary')}; font-family: {ui_mono_family_css()};")
         conn_layout.addWidget(self.utc_label)
 
         layout.addWidget(conn_group)

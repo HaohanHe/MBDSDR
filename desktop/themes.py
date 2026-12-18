@@ -36,7 +36,7 @@ if __name__ == "themes":
         setattr(_desktop_pkg, "themes", _sys.modules[__name__])
 
 # 设计令牌单一来源：主题色只从 tokens.THEME_COLORS 取，不在本文件写 hex。
-from tokens import contrast_ratio, relative_luminance, tokens
+from tokens import contrast_ratio, relative_luminance, tokens, ui_font_families, ui_font_family_css, ui_mono_family_css
 
 import logging
 
@@ -350,17 +350,7 @@ def get_app_font() -> QFont:
     """获取应用字体：优先 MiSans，回退 Noto Sans CJK，最后系统无衬线。"""
     font = QFont()
     # 优先列表（Qt 会按顺序找第一个可用的）
-    font.setFamilies([
-        "MiSans",
-        "MiSans Normal",
-        "Noto Sans CJK SC",
-        "Noto Sans SC",
-        "PingFang SC",
-        "Microsoft YaHei",
-        "Helvetica Neue",
-        "Arial",
-        "sans-serif",
-    ])
+    font.setFamilies(ui_font_families())
     font.setPointSizeF(BASE_FONT_PT * font_scale())
     font.setHintingPreference(QFont.PreferFullHinting)
     return font
@@ -801,7 +791,7 @@ class Theme:
         QWidget {{
             background-color: palette(window);
             color: palette(window-text);
-            font-family: "MiSans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+            font-family: {ui_font_family_css()};
         }}
         QFrame#card {{
             background-color: palette(base);
@@ -815,12 +805,12 @@ class Theme:
             padding: 4px 0px;
         }}
         QLabel#statusValue {{
-            font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+            font-family: {ui_mono_family_css()};
             font-size: {qss_font_size(11)};
             color: palette(window-text);
         }}
         QLabel#freqDisplay {{
-            font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+            font-family: {ui_mono_family_css()};
             font-size: {qss_font_size(28)};
             font-weight: 700;
             color: palette(window-text);
@@ -969,7 +959,7 @@ class Theme:
             border: 1px solid palette(mid);
             border-radius: 8px;
             padding: 6px;
-            font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+            font-family: {ui_mono_family_css()};
             font-size: {qss_font_size(9)};
         }}
         QTabWidget::pane {{
