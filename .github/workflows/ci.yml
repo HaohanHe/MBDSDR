@@ -323,7 +323,8 @@ jobs:
           python desktop/main.py --import-probe desktop.main_window
           QT_QPA_PLATFORM=offscreen python -m pytest \
             tests/test_usb_hotplug.py tests/test_startup_log_policy.py \
-            tests/test_import_probe.py tests/test_layout_store.py -q
+            tests/test_import_probe.py tests/test_layout_store.py \
+            tools/hw_selfcheck/test_selfcheck.py tools/onboarding/test_onboarding.py -q
 
       - name: Qt6 + librtlsdr（Homebrew）
         run: brew install qtbase qtmultimedia qttools pkg-config qtsvg librtlsdr
