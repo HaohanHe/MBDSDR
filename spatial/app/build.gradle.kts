@@ -15,8 +15,8 @@ android {
         // 而本应用没有任何 Android 15 专属 API，没有必要把门槛抬高。
         minSdk = 34
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0" // 作品版本（与 VibeLab version.name 一致）；不再借用 Spatial BOM 版本号
+        versionCode = 2
+        versionName = "1.0.1" // 作品版本（与 VibeLab version.name 一致）；不再借用 Spatial BOM 版本号
 
         vectorDrawables { useSupportLibrary = true }
         // x86_64 仅用于模拟器联调（PICO 真机走 arm64-v8a），两者打包进同一 debug APK。
