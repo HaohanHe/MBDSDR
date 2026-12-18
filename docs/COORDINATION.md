@@ -5767,6 +5767,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增设置搜索提示/无匹配 2 个三语键（en）） | 2026-12-19 04:59 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增设置搜索提示/无匹配 2 个三语键（ja）） | 2026-12-19 04:59 | 本笔 |
 | `mobile/test/settings_search_test.dart` | 冲刺线/6fc90c2d（新增设置页搜索过滤/清除/无匹配 3 项测试） | 2026-12-19 04:59 | 本笔 |
+| `desktop/recording_library_dialog.py` | 冲刺线/6fc90c2d（录音库对话框加搜索框（文件名/时间/时长/大小/状态/位置/备注，忽略大小写），_row_entries 映射选中行，无匹配独立文案，筛选随刷新/回收站切换保持，迁移无选中时按可见行） | 2026-12-19 05:28 | 本笔 |
+| `tests/test_desktop_recording_library_dialog.py` | 冲刺线/6fc90c2d（新增搜索过滤/选中映射/无匹配/刷新保持/迁移范围 4 项测试） | 2026-12-19 05:28 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

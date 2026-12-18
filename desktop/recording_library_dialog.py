@@ -37,8 +37,8 @@ from PySide6.QtCore import Qt, QTime, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout,
-    QHeaderView, QLabel, QMessageBox, QPushButton, QTableWidget,
-    QTableWidgetItem, QVBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 _STATE_ZH = {
@@ -105,6 +105,9 @@ class RecordingLibraryDialog(QDialog):
         super().__init__(parent)
         self._root = str(root)
         self._entries: list[dict] = []
+        #: 当前表格里显示的行对应的条目（搜索为空时与 ``_entries`` 相同）。
+        self._row_entries: list[dict] = []
+        self._filter_query = ""
         self._show_trashed = False
         self._refresh_stamp = ""
         self.setWindowTitle("录音库")
@@ -128,6 +131,17 @@ class RecordingLibraryDialog(QDialog):
             "在列表中显示已移入回收站的条目；恢复前会再次确认且不覆盖原路径")
         self.show_trash_check.toggled.connect(self._on_show_trash_toggled)
         outer.addWidget(self.show_trash_check)
+
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("搜索文件名 / 时间 / 备注 / 状态…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setAccessibleName("搜索录音库")
+        self.search_edit.setToolTip(
+            "按文件名、开始时间、时长、大小、状态、位置或备注筛选当前列表；"
+            "只影响列表里显示的行，不改动磁盘上的录音或索引，"
+            "清空搜索框即可返回全部")
+        self.search_edit.textChanged.connect(self._on_search_changed)
+        outer.addWidget(self.search_edit)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(
@@ -162,7 +176,8 @@ class RecordingLibraryDialog(QDialog):
         self.migrate_btn = QPushButton("迁移 / 导出副本…")
         self.migrate_btn.setEnabled(False)
         self.migrate_btn.setToolTip(
-            "先显示副本预演，再把选中录音（未选则全部）复制到新目录；"
+            "先显示副本预演，再把选中录音（未选时：无搜索筛选则全部，"
+            "有搜索筛选则只含当前筛选出的录音）复制到新目录；"
             "源文件与源索引不移动、不删除、不覆盖")
         self.migrate_btn.clicked.connect(self._on_migrate)
         row.addWidget(self.migrate_btn)
@@ -219,17 +234,26 @@ class RecordingLibraryDialog(QDialog):
         return (f"{text} · 最近核对 {self._refresh_stamp}"
                 if self._refresh_stamp else text)
 
+    def _with_filter_suffix(self, text: str) -> str:
+        """搜索生效时在状态后追加「筛选显示 X / Y 条」，不改原有前缀。"""
+        if not self._filter_query or not self._entries:
+            return text
+        return (f"{text} · 筛选显示 {len(self._row_entries)} / "
+                f"{len(self._entries)} 条")
+
     def _set_error(self, text: str, *, announce: bool = False) -> None:
         self._entries = []
+        self._row_entries = []
         self.table.setRowCount(0)
         self.table.setVisible(False)
         self.empty_label.setText(text)
         self.empty_label.setVisible(True)
         if announce:
-            self.status.setText(
-                f"刷新未完成：{self._refresh_stamp} {text}")
+            self.status.setText(self._with_filter_suffix(
+                f"刷新未完成：{self._refresh_stamp} {text}"))
         else:
-            self.status.setText(self._with_refresh_stamp(text))
+            self.status.setText(
+                self._with_filter_suffix(self._with_refresh_stamp(text)))
         self.replay_btn.setEnabled(False)
         self.trash_btn.setEnabled(False)
         self.restore_btn.setEnabled(False)
@@ -287,8 +311,8 @@ class RecordingLibraryDialog(QDialog):
         base = f"共 {len(self._entries)} 条"
         if notes:
             base += " · " + "；".join(notes)
-        self.status.setText(self._with_refresh_stamp(
-            f"已刷新：{base}" if announce else base))
+        self.status.setText(self._with_filter_suffix(self._with_refresh_stamp(
+            f"已刷新：{base}" if announce else base)))
 
     def _entry_display_path(self, entry: dict) -> str:
         if entry.get("state") == "trashed" and entry.get("trash_path"):
@@ -299,11 +323,35 @@ class RecordingLibraryDialog(QDialog):
             logger.debug("录音条目取路径失败，显示为空: %s", exc)
             return ""
 
+    @staticmethod
+    def _entry_matches(entry: dict, cells: list[str], path: str, name: str,
+                       query: str) -> bool:
+        """大小写不敏感地匹配行内显示文字与原始备注/文件名/路径。"""
+        haystacks = list(cells) + [str(entry.get("notes") or ""), name, path]
+        return any(query in str(text).casefold()
+                   for text in haystacks if text)
+
+    def _on_search_changed(self, text: str = "") -> None:
+        """搜索框变化：只重填表格（不读盘/不改索引），保留能匹配上的选中项。
+
+        搜索只过滤当前列表显示的行；搜索生效且未选中任何行时，「迁移 /
+        导出副本」只作用于筛选出的条目（搜索为空时仍是全部），刷新/回收/
+        恢复后筛选保持生效。
+        """
+        self._filter_query = str(text or "").strip().casefold()
+        self._fill_table()
+        # 保留当前状态文案（如「已恢复 …」），只替换筛选后缀
+        base = self.status.text().split(" · 筛选显示 ")[0]
+        self.status.setText(self._with_filter_suffix(base))
+
     def _fill_table(self) -> None:
+        current = self._selected_entry()
+        selected_id = (str(current.get("entry_id") or "")
+                       if current is not None else "")
+        query = self._filter_query
         self.table.setRowCount(0)
+        self._row_entries = []
         for entry in self._entries:
-            row = self.table.rowCount()
-            self.table.insertRow(row)
             path = self._entry_display_path(entry)
             name = os.path.basename(path) if path else "（路径未知）"
             trashed = entry.get("state") == "trashed"
@@ -321,17 +369,33 @@ class RecordingLibraryDialog(QDialog):
                 state_text(str(entry.get("state") or "")),
                 location,
             ]
+            if query and not self._entry_matches(entry, cells, path, name,
+                                                 query):
+                continue
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            self._row_entries.append(entry)
             for col, text in enumerate(cells):
                 self.table.setItem(row, col, QTableWidgetItem(text))
+        if selected_id:
+            for row, entry in enumerate(self._row_entries):
+                if str(entry.get("entry_id") or "") == selected_id:
+                    self.table.selectRow(row)
+                    break
         has_rows = self.table.rowCount() > 0
         self.table.setVisible(has_rows)
         self.empty_label.setVisible(not has_rows)
         if not has_rows:
-            self.empty_label.setText(
-                "回收站里还没有条目。\n取消「显示回收站」可返回正常录音列表。"
-                if self._show_trashed else
-                "这个目录里还没有可列出的录音。\n"
-                "在主窗口录一段后会出现在这里；已移入回收站的条目不显示。")
+            if self._entries and query:
+                self.empty_label.setText(
+                    f"没有匹配「{self.search_edit.text().strip()}」的录音。"
+                    "清空搜索框可返回全部。")
+            else:
+                self.empty_label.setText(
+                    "回收站里还没有条目。\n取消「显示回收站」可返回正常录音列表。"
+                    if self._show_trashed else
+                    "这个目录里还没有可列出的录音。\n"
+                    "在主窗口录一段后会出现在这里；已移入回收站的条目不显示。")
         self._sync_actions()
 
     def _selected_entry(self):
@@ -339,13 +403,13 @@ class RecordingLibraryDialog(QDialog):
         if not rows:
             return None
         row = rows[0].row()
-        if 0 <= row < len(self._entries):
-            return self._entries[row]
+        if 0 <= row < len(self._row_entries):
+            return self._row_entries[row]
         return None
 
     def _sync_actions(self) -> None:
         self.migrate_btn.setEnabled(
-            not self._show_trashed and bool(self._entries)
+            not self._show_trashed and bool(self._row_entries)
             and os.path.isdir(self._root or ""))
         self.restore_btn.setEnabled(False)
         entry = self._selected_entry()
@@ -383,7 +447,9 @@ class RecordingLibraryDialog(QDialog):
     def _on_migrate(self) -> None:
         """先展示副本预演，再调用库层复制；本方法绝不刷新或改写源库。"""
         selected = self._selected_entry()
-        chosen = ([selected] if selected is not None else self._entries)
+        # 未选中时：无搜索筛选 = 全部条目（旧行为）；有搜索筛选 = 当前可见的
+        # 筛选结果（``_row_entries`` 在筛选为空时就是 ``_entries``）。
+        chosen = ([selected] if selected is not None else self._row_entries)
         chosen = [e for e in chosen
                   if e.get("state") not in ("trashed", "duplicate")]
         if not chosen:
@@ -434,7 +500,9 @@ class RecordingLibraryDialog(QDialog):
                 f"目标目录已经有 {lib.filename}。\n"
                 "为避免覆盖，请选择一个没有录音库索引的新目录。")
             return
-        scope = "当前选中的录音" if selected is not None else "全部可列出录音"
+        scope = ("当前选中的录音" if selected is not None else
+                 "当前筛选出的录音（搜索生效中）" if self._filter_query else
+                 "全部可列出录音")
         answer = QMessageBox.question(
             self, "复制到新目录 · 迁移副本预演",
             f"源库：{self._root}\n"
@@ -463,7 +531,7 @@ class RecordingLibraryDialog(QDialog):
                 "下一步：确认目标目录可写、磁盘空间充足后重试。\n"
                 f"原始信息：{exc}")
             return
-        self.status.setText(result.message)
+        self.status.setText(self._with_filter_suffix(result.message))
         if result.ok:
             QMessageBox.information(
                 self, "副本迁移完成",
@@ -529,7 +597,7 @@ class RecordingLibraryDialog(QDialog):
             QMessageBox.warning(self, "恢复未完成", f"录音没能移回原路径。下一步：确认原路径可写后重试。\n原始信息：{exc}")
             return
         self.refresh()
-        self.status.setText(result.message)
+        self.status.setText(self._with_filter_suffix(result.message))
         if result.ok:
             QMessageBox.information(self, "恢复完成", result.message)
         else:
