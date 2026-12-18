@@ -217,8 +217,12 @@ def step_detect(timeout: float = 30.0) -> StepResult:
         r.status = "FAIL"
         r.message = "未检测到 RTL-SDR 设备（0bda:2838/2832）"
         r.add_fix("确认 RTL-SDR 已插入 USB2.0 口（避免 USB3.0 Hub）")
-        r.add_fix("执行 `lsusb | grep -E '0bda:(2838|2832)'` 复核")
-        r.add_fix("若有设备但打不开：sudo modprobe -r dvb_usb_rtl28xxu")
+        if platform.system() == "Darwin":
+            r.add_fix("执行 `ioreg -p IOUSB -l -w 0 | grep -iE \"0bda|2838|2832\"` 复核")
+            r.add_fix("安装 librtlsdr：`brew install librtlsdr`（macOS 无需 udev/plugdev）")
+        else:
+            r.add_fix("执行 `lsusb | grep -E '0bda:(2838|2832)'` 复核")
+            r.add_fix("若有设备但打不开：sudo modprobe -r dvb_usb_rtl28xxu")
         todo = report.get("summary", {}).get("real_machine_todo", [])
         for t in todo:
             r.add_fix(f"  {t}")

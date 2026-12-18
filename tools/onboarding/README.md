@@ -18,6 +18,9 @@ python3 tools/onboarding/onboard.py --step all --freq 137.5e6 --mode apt --n 4.8
 python3 tools/onboarding/onboard.py --step detect --json
 ```
 
+macOS：`detect` 自动走 ioreg 枚举；先 `brew install librtlsdr`（提供 `rtl_test` / `rtl_sdr`）。
+无设备时 detect 会给出 `ioreg -p IOUSB -l -w 0` 复核与 Homebrew 安装建议（不再提示 lsusb/modprobe）。
+
 ## 分步
 
 | 步骤 | 做什么 |

@@ -31,6 +31,18 @@ python3 tools/hw_selfcheck/selfcheck.py --timeout 20
 | 1 | 至少一项 FAIL（典型：没插 SDR 设备） |
 | 2 | 参数错误 / 脚本自身崩溃（已被兜底捕获，不会有 traceback） |
 
+## macOS 说明
+
+macOS 上用 `ioreg -p IOUSB -l -w 0` 解析 `IOUSBHostDevice` 的 `idVendor/idProduct`
+（不依赖 `lsusb` / `/sys`），也不检查 udev 规则与 `plugdev` 组。安装 RTL-SDR 工具链：
+
+```bash
+brew install librtlsdr        # 提供 librtlsdr.dylib / rtl_test / rtl_sdr
+python3 tools/hw_selfcheck/selfcheck.py --json
+```
+
+无设备时第 1 项诚实 FAIL，修复建议为 macOS 版本的 `ioreg` 复核与 Homebrew 安装提示。
+
 ## 检查项一览
 
 | # | 检查项 | 命中条件 | 关键命令 / 路径 |

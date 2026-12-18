@@ -246,8 +246,99 @@ def scan_usb_via_lsusb() -> tuple[list[dict[str, str]], str | None]:
     return devs, None
 
 
+_IOREG_DEVICE_HEADER_RE = re.compile(r"\+-o\s+[^<]*<class\s+([^,>]+)")
+_IOREG_PROP_RE = re.compile(r'"([^"]+)"\s*=\s*(?:"([^"]*)"|(\d+))')
+
+
+def parse_ioreg_usb_devices(text: str) -> list[dict[str, str]]:
+    """解析 ``ioreg -p IOUSB -l -w 0`` 的 ``IOUSBHostDevice`` 节点 → vid/pid/product。
+
+    ioreg 属性里 idVendor/idProduct 是十进制整数，统一转成 4 位小写十六进制
+    与 lsusb 口径一致（便于复用 TARGET_USB_IDS 命中表）。纯函数，可离线测。
+    """
+    devs: list[dict[str, str]] = []
+    cur: dict[str, str] | None = None
+
+    def flush() -> None:
+        nonlocal cur
+        if cur is not None and cur.get("vid") and cur.get("pid"):
+            devs.append(cur)
+        cur = None
+
+    for raw in (text or "").splitlines():
+        hm = _IOREG_DEVICE_HEADER_RE.search(raw)
+        if hm:
+            flush()
+            if hm.group(1).strip() == "IOUSBHostDevice":
+                cur = {"vid": "", "pid": "", "product": "", "raw": raw.strip()}
+            continue
+        if cur is None:
+            continue
+        pm = _IOREG_PROP_RE.search(raw)
+        if not pm:
+            continue
+        key = pm.group(1)
+        val = pm.group(2) if pm.group(2) is not None else pm.group(3)
+        if key == "idVendor":
+            try:
+                cur["vid"] = f"{int(val):04x}"
+            except (TypeError, ValueError):
+                pass
+        elif key == "idProduct":
+            try:
+                cur["pid"] = f"{int(val):04x}"
+            except (TypeError, ValueError):
+                pass
+        elif key in ("USB Product Name", "Product Name"):
+            cur["product"] = val or ""
+    flush()
+    return devs
+
+
+def scan_usb_via_ioreg() -> tuple[list[dict[str, str]], str | None]:
+    """macOS：跑 ``ioreg -p IOUSB -l -w 0`` 解析 USB 设备；返回 (设备列表, 错误)。"""
+    if platform.system() != "Darwin":
+        return [], "not macOS"
+    ioreg = "/usr/sbin/ioreg" if os.path.exists("/usr/sbin/ioreg") else (
+        shutil.which("ioreg") or "ioreg")
+    rc, out, err, errstr = run_cmd([ioreg, "-p", "IOUSB", "-l", "-w", "0"], timeout=5)
+    if rc != 0 or errstr:
+        return [], errstr or f"ioreg rc={rc} stderr={err.strip()[:200]}"
+    return parse_ioreg_usb_devices(out), None
+
+
 def check_usb_udev() -> CheckResult:
     r = CheckResult("1. USB/udev：RTL-SDR 枚举与权限")
+    if platform.system() == "Darwin":
+        r.name = "1. USB：RTL-SDR 枚举（macOS ioreg）"
+        ioreg_devs, ioreg_err = scan_usb_via_ioreg()
+        if ioreg_err:
+            r.add_evidence(f"ioreg 不可用：{ioreg_err}（无法枚举 USB，按未检测处理）")
+        else:
+            r.add_evidence(f"ioreg 枚举到 {len(ioreg_devs)} 个 USB 设备")
+        hits = [d for d in ioreg_devs
+                if f"{d['vid']}:{d['pid']}" in TARGET_USB_IDS]
+        r.detail["ioreg_devices"] = [
+            f"{d['vid']}:{d['pid']} {d['product']}" for d in ioreg_devs]
+        r.detail["target_hits"] = [
+            {**h, "known_as": TARGET_USB_IDS.get(f"{h['vid']}:{h['pid']}", "?")}
+            for h in hits
+        ]
+        if hits:
+            r.status = PASS
+            for h in hits:
+                label = TARGET_USB_IDS.get(f"{h['vid']}:{h['pid']}", "?")
+                r.add_evidence(
+                    f"  命中 USB 设备 {h['vid']}:{h['pid']} — {label} ({h.get('product','')})")
+        else:
+            r.status = FAIL
+            r.add_evidence("  未在 ioreg 中找到 0bda:2838 (RTL2838UHIDIR) 或 0bda:2832")
+            r.add_fix("  确认 RTL-SDR 已插入（尽量直连 Mac 的 USB 口，避免无源 Hub）")
+            r.add_fix("  重新插拔后执行 `ioreg -p IOUSB -l -w 0 | grep -iE \"0bda|2838|2832\"` 复核")
+            r.add_fix("  若 USB 可见但程序打不开：macOS 无需 udev/plugdev，安装 librtlsdr：brew install librtlsdr")
+        r.detail["macos_udev_not_applicable"] = True
+        r.add_evidence("macOS 无需 udev 规则 / plugdev 用户组")
+        return r
 
     # 1) lsusb
     lsusb_devs, lsusb_err = scan_usb_via_lsusb()
@@ -375,7 +466,10 @@ def check_device_enum(usb_hits: list[dict]) -> CheckResult:
     if not exe:
         r.status = WARN
         r.add_evidence("未找到 rtl_test（PATH 与 ~/.local/bin 均无）")
-        r.add_fix("  编译安装 librtlsdr：见 repos/librtlsdr/，或发行版包 apt install rtl-sdr")
+        if platform.system() == "Darwin":
+            r.add_fix("  安装 librtlsdr：brew install librtlsdr（或仅用 rtl_tcp 远端源）")
+        else:
+            r.add_fix("  编译安装 librtlsdr：见 repos/librtlsdr/，或发行版包 apt install rtl-sdr")
         return r
 
     r.add_evidence(f"rtl_test 路径：{exe}")
@@ -510,8 +604,69 @@ def _parse_cards(text: str) -> list[dict[str, str]]:
     return out
 
 
+def scan_macos_audio_devices(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """解析 ``system_profiler SPAudioDataType -json`` → (播放设备, 录音设备)。纯函数。"""
+    playback: list[dict[str, Any]] = []
+    capture: list[dict[str, Any]] = []
+    try:
+        data = json.loads(text or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return playback, capture
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if "_name" in node and (
+                "coreaudio_device_output" in node or "coreaudio_device_input" in node
+            ):
+                item = {
+                    "name": str(node.get("_name") or ""),
+                    "output": int(node.get("coreaudio_device_output") or 0),
+                    "input": int(node.get("coreaudio_device_input") or 0),
+                    "transport": str(node.get("coreaudio_device_transport") or ""),
+                    "default": node.get("coreaudio_default_audio_system_device") == "spaudio_yes",
+                }
+                if item["output"] > 0:
+                    playback.append(item)
+                if item["input"] > 0:
+                    capture.append(item)
+                return
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(data)
+    return playback, capture
+
+
 def check_soundcard() -> CheckResult:
     r = CheckResult("4. 声卡：aplay -l / arecord -l")
+
+    if platform.system() == "Darwin":
+        r.name = "4. 声卡：macOS CoreAudio（system_profiler）"
+        rc, out, err, errstr = run_cmd(
+            ["system_profiler", "SPAudioDataType", "-json"], timeout=15)
+        if errstr:
+            r.status = WARN
+            r.add_evidence(f"system_profiler 调用失败：{errstr}")
+            r.add_fix("  在系统设置 → 声音 中确认有输出设备")
+            return r
+        playback, capture = scan_macos_audio_devices(out)
+        r.detail["playback_devices"] = playback
+        r.detail["capture_devices"] = capture
+        r.add_evidence(f"CoreAudio 输出设备 {len(playback)} 个 / 输入设备 {len(capture)} 个")
+        for d in playback:
+            r.add_evidence(f"  输出: {d['name']}（{d['transport']}）")
+        for d in capture:
+            r.add_evidence(f"  输入: {d['name']}（{d['transport']}）")
+        if playback:
+            r.status = PASS
+        else:
+            r.status = WARN
+            r.add_evidence("未发现任何 CoreAudio 输出设备")
+            r.add_fix("  无音频输出：SSTV/SSB 监听与回放需要声卡；检查系统声音输出/虚拟声卡")
+        return r
 
     has_aplay = shutil.which("aplay")
     has_arecord = shutil.which("arecord")
@@ -656,25 +811,38 @@ def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[
 def check_gnss_serial() -> CheckResult:
     r = CheckResult("5. GNSS 串口：/dev/ttyUSB*,/dev/ttyACM*,/dev/serial/by-id")
 
+    is_mac = platform.system() == "Darwin"
     candidates: list[str] = []
-    for pat in ("/dev/ttyUSB*", "/dev/ttyACM*"):
-        candidates.extend(sorted(glob.glob(pat)))
-    by_id = "/dev/serial/by-id"
-    if os.path.isdir(by_id):
-        try:
-            for name in sorted(os.listdir(by_id)):
-                p = os.path.join(by_id, name)
-                rp = os.path.realpath(p)
-                candidates.append(f"{p} -> {rp}")
-        except OSError:
-            pass
+    if is_mac:
+        r.name = "5. GNSS 串口：/dev/cu.usb*（macOS）"
+        for pat in ("/dev/cu.usbserial*", "/dev/cu.usbmodem*",
+                    "/dev/cu.wchusbserial*", "/dev/cu.SLAB_USBtoUART*",
+                    "/dev/tty.usbserial*", "/dev/tty.usbmodem*"):
+            candidates.extend(sorted(glob.glob(pat)))
+    else:
+        for pat in ("/dev/ttyUSB*", "/dev/ttyACM*"):
+            candidates.extend(sorted(glob.glob(pat)))
+        by_id = "/dev/serial/by-id"
+        if os.path.isdir(by_id):
+            try:
+                for name in sorted(os.listdir(by_id)):
+                    p = os.path.join(by_id, name)
+                    rp = os.path.realpath(p)
+                    candidates.append(f"{p} -> {rp}")
+            except OSError:
+                pass
 
     r.detail["candidates"] = candidates
     if not candidates:
         r.status = WARN
-        r.add_evidence("未发现任何 /dev/ttyUSB* /dev/ttyACM* 或 /dev/serial/by-id 条目")
-        r.add_fix("  插入 GNSS 模块（USB-TTL 桥）后执行 ls /dev/ttyUSB* 复核")
-        r.add_fix("  若出现但权限不足：sudo usermod -aG dialout $USER && 重新登录")
+        if is_mac:
+            r.add_evidence("未发现任何 /dev/cu.usbserial* / /dev/cu.usbmodem* 等串口条目")
+            r.add_fix("  插入 GNSS 模块（USB-TTL 桥）后执行 ls /dev/cu.* 复核")
+            r.add_fix("  macOS 无需 dialout 组；若 CH340 不识别可装驱动（多数版本系统自带）")
+        else:
+            r.add_evidence("未发现任何 /dev/ttyUSB* /dev/ttyACM* 或 /dev/serial/by-id 条目")
+            r.add_fix("  插入 GNSS 模块（USB-TTL 桥）后执行 ls /dev/ttyUSB* 复核")
+            r.add_fix("  若出现但权限不足：sudo usermod -aG dialout $USER && 重新登录")
         return r
 
     r.add_evidence(f"候选串口 {len(candidates)} 个：{[c.split(' -> ')[0] for c in candidates]}")
@@ -699,7 +867,10 @@ def check_gnss_serial() -> CheckResult:
         total_bytes = sum(int((p or {}).get("bytes") or 0)
                           for p in r.detail.get("probes", []))
         r.add_evidence(_gnss_no_nmea_summary(total_bytes))
-        r.add_fix("  试 sudo cat /dev/ttyUSB0（Ctrl-C 退出）肉眼看是否有 $ 开头行")
+        if is_mac:
+            r.add_fix("  试 cat <候选串口>（Ctrl-C 退出）肉眼看是否有 $ 开头行")
+        else:
+            r.add_fix("  试 sudo cat /dev/ttyUSB0（Ctrl-C 退出）肉眼看是否有 $ 开头行")
         r.add_fix("  常见 GNSS 模块波特率：9600（NMEA 默认）/ 38400 / 115200")
     return r
 
@@ -735,13 +906,20 @@ def check_dependencies() -> CheckResult:
     r.add_evidence(f"which gpsd        : {gpsd_bin or 'MISSING'}")
     r.add_evidence(f"which cgps/gpsmon : {gpsd_client or 'MISSING'}")
 
+    is_mac = platform.system() == "Darwin"
     problems: list[str] = []
     if not py_rtlsdr:
-        problems.append("  pip install pyrtlsdr（或 apt install python3-rtlsdr）")
+        if is_mac:
+            problems.append("  pip install pyrtlsdr && brew install librtlsdr")
+        else:
+            problems.append("  pip install pyrtlsdr（或 apt install python3-rtlsdr）")
     if not py_soapy:
         problems.append("  pip install SoapySDR（可选，mbdsdr_ai 原型用到时再装）")
     if not gpsd_bin:
-        problems.append("  sudo apt install gpsd gpsd-clients（GNSS PPS/NMEA 守护，真机推荐）")
+        if is_mac:
+            problems.append("  brew install gpsd（GNSS PPS/NMEA 守护，真机可选）")
+        else:
+            problems.append("  sudo apt install gpsd gpsd-clients（GNSS PPS/NMEA 守护，真机推荐）")
 
     if problems:
         r.status = WARN
@@ -763,7 +941,9 @@ def summarize(results: list[CheckResult]) -> dict[str, Any]:
         counts[r.status] = counts.get(r.status, 0) + 1
 
     no_sdr = all(
-        r.detail.get("skipped_reason") == "no_usb_device" or "未在 lsusb" in " ".join(r.evidence)
+        r.detail.get("skipped_reason") == "no_usb_device"
+        or "未在 lsusb" in " ".join(r.evidence)
+        or "未在 ioreg" in " ".join(r.evidence)
         for r in results
         if "USB" in r.name
     )
@@ -779,13 +959,20 @@ def summarize(results: list[CheckResult]) -> dict[str, Any]:
         usb_check = next((r for r in results if r.name.startswith("1.")), None)
         if usb_check is not None and not usb_check.detail.get("target_hits"):
             conclusion = "未检测到 RTL-SDR 真机设备；本机适合做软件/CI 自检，真机联调请在插好硬件的机器上重跑。"
-            todo = [
-                "插入 RTL-SDR (0bda:2838) 到 USB2.0 口，确认 lsusb 可见",
-                "插入 GNSS 模块到 USB-TTL，确认 /dev/ttyUSB* 出现",
-                "把当前用户加入 plugdev,dialout 组并重新登录",
-                "安装 librtlsdr udev 规则（参考 repos/librtlsdr/rtl-sdr.rules）",
-                "重跑本脚本，期待第 1/2/3 项变 PASS",
-            ]
+            if platform.system() == "Darwin":
+                todo = [
+                    "插入 RTL-SDR (0bda:2838) 到 USB 口，确认 `ioreg -p IOUSB -l -w 0` 可见",
+                    "安装 librtlsdr：`brew install librtlsdr`（macOS 无需 udev/plugdev）",
+                    "重跑本脚本，期待第 1/2/3 项变 PASS",
+                ]
+            else:
+                todo = [
+                    "插入 RTL-SDR (0bda:2838) 到 USB2.0 口，确认 lsusb 可见",
+                    "插入 GNSS 模块到 USB-TTL，确认 /dev/ttyUSB* 出现",
+                    "把当前用户加入 plugdev,dialout 组并重新登录",
+                    "安装 librtlsdr udev 规则（参考 repos/librtlsdr/rtl-sdr.rules）",
+                    "重跑本脚本，期待第 1/2/3 项变 PASS",
+                ]
         else:
             conclusion = "存在阻断性 FAIL，请按上面“修复建议”逐项处理。"
 

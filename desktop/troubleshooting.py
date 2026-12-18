@@ -80,14 +80,16 @@ NEXT_STEPS: Dict[str, str] = {
         "连上后「控制」面板的调谐 / 增益 / 静噪才会解除置灰。"),
     "device_not_found": (
         "插好 USB 后重新点「连接设备...」枚举；RTL-SDR 需先用 Zadig 安装 "
-        "WinUSB 驱动，远端设备在设备对话框选「远程 rtl_tcp 源」。"),
+        "WinUSB 驱动（macOS 可 brew install librtlsdr，用 ioreg -p IOUSB -l -w 0 复核），"
+        "远端设备在设备对话框选「远程 rtl_tcp 源」。"),
     "device_busy": (
         "先关掉占用设备的其它程序（SDR++ / SDR# / rtl_tcp 服务），再点"
         "「连接设备...」；仍失败就拔插 USB 后重新枚举。"),
     "usb_permission": (
         "Linux 在终端执行 sudo cp rtl-sdr.rules /etc/udev/rules.d/ 后拔插 "
         "USB，再点「连接设备...」；Windows 打开 Zadig 给 RTL2838 装 WinUSB "
-        "驱动，装完在「连接设备...」里重新枚举。"),
+        "驱动，装完在「连接设备...」里重新枚举；macOS 无需 udev/Zadig，"
+        "装 librtlsdr（brew install librtlsdr），LIBUSB_ERROR_ACCESS 多为设备被占用。"),
     "usb_disconnected": (
         "重新插好 USB 线，等两秒后点「连接设备...」重新枚举；连接恢复后"
         "再点「开始/停止录音」。"),
@@ -102,7 +104,8 @@ NEXT_STEPS: Dict[str, str] = {
         "把频率改回设备标称范围：在「控制」面板的「频率」输入框直接输入，或点"
         "「-」「+」按钮按当前步进微调；书签里的超范围频率也要一并改掉。"),
     "driver_not_found": (
-        "RTL-SDR 用 Zadig 安装 WinUSB 驱动，装完在「连接设备...」里重新枚举；"
+        "RTL-SDR 用 Zadig 安装 WinUSB 驱动，装完在「连接设备...」里重新枚举"
+        "（macOS: brew install librtlsdr）；"
         "驱动未装好前界面会如实显示无设备，不会伪造信号。"),
     "missing_dependency": (
         "把缺失的内置模块文件恢复到程序目录后重启；若只想先录音，在「设置」"

@@ -148,7 +148,8 @@ class DriverNotFoundError(SDRUserError):
             "请安装对应驱动：本机 RTL-SDR USB 默认走 SoapySDR"
             "（pip install SoapySDR + SoapyRTLSDR）；Windows 也可用 SDR# "
             "(https://airspy.com/download/) 安装 WinUSB 驱动；"
-            "Linux/macOS 用包管理器安装 librtlsdr0（如 apt install librtlsdr0）；"
+            "Linux 用包管理器安装 librtlsdr0（如 apt install librtlsdr0）；"
+            "macOS 用 brew install librtlsdr 或 pip install SoapySDR；"
             "或用 --debug-source 以调试信号源模式运行。"
         )
 
