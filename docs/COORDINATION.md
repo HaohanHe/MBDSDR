@@ -5616,6 +5616,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/astro/sky_search.dart` | 冲刺线/6fc90c2d（新增星图搜索别名/拼音/传统星名/星座星官匹配纯函数） | 2026-12-18 23:19 | 本笔 |
 | `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（sky_dome 搜索接入 skySearchMatches（亮星/行星/月亮/太阳）） | 2026-12-18 23:19 | 本笔 |
 | `mobile/test/sky_search_test.dart` | 冲刺线/6fc90c2d（新增 sky_search_test（中文/英文/别名/拼音/星座缩写/星官/extra）） | 2026-12-18 23:19 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L178 VibeLab 1.0.0 上线/1.0.1 提交 + 桌面移动端品牌/搜索推进） | 2026-12-18 23:22 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
