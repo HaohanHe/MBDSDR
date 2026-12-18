@@ -263,3 +263,13 @@ def test_corruption_report_falls_back_to_memory_buffer(tmp_path, monkeypatch):
     assert sp.buffered_log()[-1].startswith("[配置] ")
     assert "已备份" in sp.buffered_log()[-1]
     assert sorted(os.listdir(tmp_path)) == before, "无持久落点时仍造了文件"
+
+
+def test_macos_uses_library_logs_candidate(monkeypatch):
+    """macOS：日志候选包含 ~/Library/Logs/MBDSDR（打包成 .app 不往 bundle 写）。"""
+    if sys.platform != "darwin":
+        pytest.skip("macOS only")
+    monkeypatch.delenv("MBDSDR_STARTUP_LOG", raising=False)
+    candidate = os.path.join(
+        os.path.expanduser("~/Library/Logs/MBDSDR"), "mbdsdr_startup.log")
+    assert candidate in sp.log_candidates()

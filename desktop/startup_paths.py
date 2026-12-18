@@ -4,8 +4,8 @@
 三条铁律落实在这里，main.py 只做接线：
 
 1. **日志落点不许写 C 盘用户目录**：顺序固定为
-   环境变量 ``MBDSDR_STARTUP_LOG`` → 非 C 盘盘符 → 安装根 logs（可写） →
-   ``%PROGRAMDATA%\\MBDSDR\\logs``；全部不可写时**进内存环形缓冲**，
+   环境变量 ``MBDSDR_STARTUP_LOG`` → 非 C 盘盘符 → （macOS）``~/Library/Logs/MBDSDR``
+   → 安装根 logs（可写） → ``%PROGRAMDATA%\\MBDSDR\\logs``；全部不可写时**进内存环形缓冲**，
    由错误出口说明「本次无持久日志」，绝不回落到 ``%LOCALAPPDATA%`` / ``~/.config``。
 2. **可写性探测不许阻塞启动**：ACL deny-write 目录上创建文件会卡数十秒
    （实测 faulthandler 停在 ``tempfile._mkstemp_inner``），所以试写放到后台
@@ -60,6 +60,10 @@ def log_candidates() -> "list[str]":
         if os.path.isdir(root):
             candidates.append(os.path.join(root, "mbdsdr", "logs",
                                           _STARTUP_LOG_NAME))
+    if sys.platform == "darwin":
+        # macOS 规范日志目录；打包成 .app 时也不往 bundle 里写（会破坏签名内容）。
+        candidates.append(os.path.join(
+            os.path.expanduser("~/Library/Logs/MBDSDR"), _STARTUP_LOG_NAME))
     candidates.append(os.path.join(program_dir(), "logs", _STARTUP_LOG_NAME))
     programdata = os.path.expandvars("%PROGRAMDATA%")
     if programdata and not programdata.startswith("%"):

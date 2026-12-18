@@ -62,8 +62,11 @@ struct DomainGroup {
     QList<QString> tools;   // assigned tool names (registry order preserved by bucket)
 };
 
-QList<DomainGroup> domainGroups() {
-    return QList<DomainGroup>{
+const QList<DomainGroup>& domainGroups() {
+    // 函数内静态：resolveDomain() 返回指向本表元素的指针，历史上这里返回按值
+    // 临时列表的局部副本，指针在返回瞬间即悬空（Linux 侥幸未崩，macOS 上
+    // domain 过滤直接返回空 tools）。静态存储期保证指针有效。
+    static const QList<DomainGroup> groups = QList<DomainGroup>{
         {QStringLiteral("SDR 调谐/VFO"),
          QStringLiteral("接收机调谐与前端参数（增益/采样率/抽取/直接采样/偏移调谐/AGC/偏置）、解调模式、带宽/静噪/噪声门限、多 VFO 及频谱/瀑布显示参数控制。"),
          {QStringLiteral("tune_frequency"), QStringLiteral("set_mode"),
@@ -163,6 +166,7 @@ QList<DomainGroup> domainGroups() {
           QStringLiteral("set_ui_scale"), QStringLiteral("set_language"),
           QStringLiteral("set_left_groups")}},
     };
+    return groups;
 }
 
 // Reverse lookup: domain name for a tool. Returns "" when the tool is not in

@@ -116,7 +116,18 @@ cmake --build build --target mbdsdr -j"$(sysctl -n hw.ncpu)"
 macOS 上没装 librtlsdr 时自动编译 no-RTL stub；真机 RTL-SDR 需 `brew install librtlsdr`。
 macOS 适配点：`SOCK_CLOEXEC`/`MSG_NOSIGNAL` 缺失改为 `FD_CLOEXEC` + `SO_NOSIGPIPE`；
 `heap_probe` 走 Mach `task_info` 取 RSS；clang 下 Qt 对象声明用花括号初始化避免
-most vexing parse；字体栈按平台优先（PingFang SC / Menlo）。完整 ctest 套件尚未在 macOS 上跑过。
+most vexing parse；字体栈按平台优先（PingFang SC / Menlo）。macOS 上完整 ctest 套件
+164/164 通过（2026-12-18，AppleClang 21 / Qt 6.12.1 / librtlsdr 2.0.3，offscreen）。
+
+macOS `.app` 打包（可选，产出可直接双击的 `dist/MBDSDR.app`）：
+```bash
+./scripts/package_macos.sh build dist
+# 组装 Contents/MacOS + Resources(i18n/colormaps) + Info.plist + icon.icns，
+# macdeployqt 收 Qt 框架/插件，捆绑 librtlsdr/libusb 并改 @rpath，ad-hoc 签名。
+open dist/MBDSDR.app
+```
+打包后的 bundle 已验证可启动、ControlHub `GET /status` 可读；Qt 插件依赖
+`brew install qtbase qtmultimedia qttools pkg-config qtsvg librtlsdr`。
 
 ## 构建与运行
 

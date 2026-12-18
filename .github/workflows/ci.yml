@@ -2,7 +2,7 @@
 # MBDSDR 持续集成（CI）
 # -----------------------------------------------------------------------------
 # 状态：结构就绪 —— 本文件在云内编写，未经 runner 实测，待配置验证。
-#       三个 job（cpp / flutter / python）的 checkout + setup + test 步骤已按
+#       四个 job（cpp / flutter / python / macos）的 checkout + setup + test 步骤已按
 #       本地实测命令组织；首次在 GitHub runner 上跑通前，需按下方注释补齐
 #       runner 环境（尤其 C++ 的 Qt 6.8 与系统图形库）。标注为 TODO(runner) 处
 #       即"待 runner 配置验证"项；详见 docs/learn/phase40/ci-notes.md 的上 runner
@@ -293,4 +293,70 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cpp-ctest-log
+          path: cpp/build/Testing/Temporary/LastTest.log
+
+  # ---------------------------------------------------------------------------
+  # macOS：Python/PySide6 桌面端启动自检 + C++/Qt 原生端全量构建与 ctest
+  # （2026-12-18 本机 macOS arm64 实测口径：Qt 6.12.1 + librtlsdr 2.0.3，
+  #  ctest offscreen 164/164 全绿；Linux 仍走上面的 cpp job）
+  # ---------------------------------------------------------------------------
+  macos:
+    name: macOS desktop (Python + C++/Qt)
+    # 用 macos-latest 而非钉死版本：2026-12-18 实测 macos-14 标签的 job 尚未
+    # 分到 runner 即被取消（steps 为空）；macos-latest 由 GitHub 托管最新镜像。
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python 桌面端依赖 + 启动自检
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r desktop/requirements.txt pytest
+          python desktop/main.py --import-probe desktop.main_window
+          QT_QPA_PLATFORM=offscreen python -m pytest \
+            tests/test_usb_hotplug.py tests/test_startup_log_policy.py \
+            tests/test_import_probe.py tests/test_layout_store.py -q
+
+      - name: Qt6 + librtlsdr（Homebrew）
+        run: brew install qtbase qtmultimedia qttools pkg-config qtsvg librtlsdr
+
+      - name: CMake 配置（macOS）
+        working-directory: cpp
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+
+      - name: 构建 mbdsdr + 测试目标
+        working-directory: cpp
+        run: cmake --build build -j"$(sysctl -n hw.ncpu)"
+
+      - name: ctest（offscreen，无显示）
+        working-directory: cpp
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure -j4 --timeout 300
+
+      - name: ctest 失败摘要（写进注解，便于无日志权限时定位）
+        if: failure()
+        working-directory: cpp
+        run: |
+          LOG=build/Testing/Temporary/LastTest.log
+          [ -f "$LOG" ] || { echo "::error::LastTest.log 不存在"; exit 0; }
+          grep -nE "The following tests FAILED|Failed|FAIL!|Timeout" "$LOG" | head -20 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          echo "---- 失败段摘录 ----"
+          grep -A4 -E "The following tests FAILED" "$LOG" | head -20
+
+      - name: 上传 ctest 日志（失败时取证）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-ctest-log
           path: cpp/build/Testing/Temporary/LastTest.log

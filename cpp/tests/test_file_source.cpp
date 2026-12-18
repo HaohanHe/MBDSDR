@@ -153,7 +153,8 @@ void TestFileSource::sigmfRoundtrip() {
     const QString base = tmp_ + "/iqcap";
     std::vector<std::complex<float>> iq(4096);
     for (int i = 0; i < 4096; ++i)
-        iq[i] = {std::cos(2*M_PI*100*i/48000.0f), std::sin(2*M_PI*100*i/48000.0f)};
+        iq[i] = {static_cast<float>(std::cos(2*M_PI*100*i/48000.0f)),
+                 static_cast<float>(std::sin(2*M_PI*100*i/48000.0f))};
     QFile d(base + ".sigmf-data");
     d.open(QIODevice::WriteOnly);
     d.write(QByteArray(reinterpret_cast<const char*>(iq.data()),
