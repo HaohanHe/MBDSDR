@@ -355,12 +355,27 @@ class ScannerPanel(QWidget):
         scanning = self._worker is not None and self._worker.isRunning()
         self.scan_btn.setEnabled(ready and not scanning)
         self.cancel_btn.setEnabled(scanning)
+        if not _KERNEL_AVAILABLE:
+            self.scan_btn.setToolTip("扫频内核不可用，无法扫频")
+        elif not ready:
+            self.scan_btn.setToolTip("未连接 SDR，无法扫频")
+        elif scanning:
+            self.scan_btn.setToolTip(
+                "扫频进行中…请等待完成或点「取消」")
+        else:
+            self.scan_btn.setToolTip(
+                "按当前参数开始步进扫频，查找超过门限的活动段")
+        if scanning:
+            self.cancel_btn.setToolTip(
+                "取消当前扫频，已扫到的活动段会保留")
+        else:
+            self.cancel_btn.setToolTip("当前没有进行中的扫频，无法取消")
         for sp in (self.start_sp, self.stop_sp, self.step_sp, self.thr_sp):
             sp.setEnabled(not scanning)
         if not _KERNEL_AVAILABLE:
             self.status_label.setText("扫频内核不可用")
         elif not ready:
-            self.status_label.setText("未连接")
+            self.status_label.setText("未连接 SDR，无法扫频")
         elif scanning:
             self.status_label.setText("扫频中…")
         else:
@@ -378,7 +393,10 @@ class ScannerPanel(QWidget):
         f1 = self.stop_sp.value() * 1e6
         step = self.step_sp.value() * 1e6
         if f1 <= f0:
-            QMessageBox.warning(self, "参数错误", "结束频率必须大于起始频率。")
+            QMessageBox.warning(
+                self, "参数错误",
+                "结束频率必须大于起始频率。"
+                "请把「结束」调到大于「起始」后重试。")
             return
         # 防呆：开始新扫描会丢弃上一次的 N 条结果，必须先确认。
         # 结果虽可重扫，但用户可能正对着某条活动段在看（误点一下全没了）。

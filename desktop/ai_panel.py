@@ -753,7 +753,7 @@ class AIPanel(QWidget):
             except Exception as exc:
                 logger.debug("上下文用量读取失败，状态行只显示模型名: %s", exc)
             self.ai_status_label.setText(f"{model.split('/')[-1]}{tail}")
-            self.ai_status_label.setToolTip(detail)
+            self.ai_status_label.setToolTip("上下文用量：" + detail if detail else "上下文用量暂不可读（模型未返回用量）")
             self.ai_status_label.setStyleSheet(
                 f"font-size: {qss_font_size(8)}; color: {_tok().COLORS['status_success']};")
         elif AI_CORE_AVAILABLE:

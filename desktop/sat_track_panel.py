@@ -984,8 +984,12 @@ class SatTrackPanel(QFrame):
         """观测者位置是否就绪；未就绪时开始按钮置灰并提示。"""
         if not ready and not self._tracking:
             self.start_btn.setEnabled(False)
+            self.start_btn.setToolTip(
+                "观测地点未就绪：先在设置里填好经纬度后再开始跟踪")
         else:
             self.start_btn.setEnabled(not self._tracking)
+            self.start_btn.setToolTip(
+                "开始跟踪：按星历自动调谐并跟踪当前选中的卫星")
 
     def update_position(self, pos: Dict[str, object], now_unix=None):
         """用 tracker.current_position() 的结果刷新显示。
@@ -1346,7 +1350,12 @@ class SatTrackPanel(QFrame):
         try:
             from sat_ground_map import SatelliteGroundMap
         except ImportError as exc:      # 缺 QtNetwork 等可选依赖
-            self.ground_hint.setText(f"地图不可用：{type(exc).__name__}")
+            self.ground_hint.setText(
+                "地图不可用：缺少地图组件；轨迹数值与跟踪不受影响，"
+                "可查看「诊断」确认依赖")
+            self.ground_hint.setToolTip(
+                f"缺少地图组件（{type(exc).__name__}: {exc}）："
+                "安装缺少的可选依赖后重新展开即可显示地面轨迹")
             return None
         self._ground_map = SatelliteGroundMap(self)
         self._ground_form.addRow(self._ground_map)

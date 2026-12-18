@@ -380,6 +380,8 @@ class DeviceGatewayDialog(QDialog):
         provider = self._spectrum_frame_provider
         if provider is None:
             self.spectrum_label.setText("频谱快照：未接入（对话框未提供帧来源）")
+            self.spectrum_label.setToolTip(
+                "网关 /spectrum 会回 503：对话框没有提供频谱帧来源")
             return
         try:
             frame = provider()
@@ -387,10 +389,14 @@ class DeviceGatewayDialog(QDialog):
             logger.debug("频谱快照帧来源抛异常，标签落「读取失败」: %s", exc)
             self.spectrum_label.setText(
                 f"频谱快照：读取失败（{type(exc).__name__}: {exc}）")
+            self.spectrum_label.setToolTip(
+                f"读取频谱帧失败，网关 /spectrum 也会回 503（{type(exc).__name__}）")
             return
         if not isinstance(frame, dict):
             self.spectrum_label.setText(
-                "频谱快照：无帧（SDR 未连接/已停止）→ /spectrum 回 503")
+                "频谱快照：无帧（SDR 未连接或已停止）")
+            self.spectrum_label.setToolTip(
+                "网关 /spectrum 当前回 503：桌面没有可转发的频谱帧")
             return
         raw = frame.get("powers_db")
         try:
@@ -406,7 +412,9 @@ class DeviceGatewayDialog(QDialog):
                 age = None
         age_text = "未知" if age is None else f"{age:.1f} s"
         self.spectrum_label.setText(
-            f"频谱快照：SDR 在收（帧龄 {age_text}，{bins} bin）→ /spectrum 可读")
+            f"频谱快照：SDR 在收（帧龄 {age_text}，{bins} bin）")
+        self.spectrum_label.setToolTip(
+            "网关 /spectrum 可读：桌面当前帧已就绪（只读快照，非实时）")
 
     def _refresh_link_labels(self) -> None:
         """SDR / GNSS 两条链路的现状：直接读 `/status` 的同一份提供者。
@@ -482,7 +490,10 @@ class DeviceGatewayDialog(QDialog):
         except Exception as exc:  # noqa: BLE001 - 启动失败必须可见
             QMessageBox.warning(self, "网关没有启动",
                                 f"端口可能被占用或没有权限；换个端口或检查防火墙后重试。\n{type(exc).__name__}: {exc}")
-            self.status.setText(f"启动失败：{exc}")
+            self.status.setText(
+                "启动失败：端口可能被占用或无权限；"
+                "换端口或检查防火墙后重试（详情见弹窗）")
+            self.status.setToolTip(f"启动失败详情：{type(exc).__name__}: {exc}")
             return
         self._gateway = gw
         self._export_headset_runtime(gw, url)

@@ -214,10 +214,32 @@ class ModulationPanel(QWidget):
                      and _KERNEL_AVAILABLE)
         working = self._worker is not None and self._worker.isRunning()
         self.identify_btn.setEnabled(ready and not working)
+        if not _KERNEL_AVAILABLE:
+            self.identify_btn.setToolTip("识别内核不可用，暂时无法识别")
+        elif not self._connected or self._backend is None:
+            self.identify_btn.setToolTip("未连接 SDR，无法识别；先连接设备")
+        elif working:
+            self.identify_btn.setToolTip(
+                "正在识别…请稍候，完成后会在下方列出建议解调链")
+        else:
+            self.identify_btn.setToolTip(
+                "识别当前信号的调制方式，结果与建议解调链会列在下方")
         if not ready:
             # 断开后「应用」必须一起置灰：旧识别结果还在，但后端已不在，
             # 点「应用」只会回一句"已应用解调"——那是假应用。
             self.apply_btn.setEnabled(False)
+        if not ready:
+            self.apply_btn.setToolTip(
+                "未连接 SDR，无法应用；先连接设备并识别信号")
+        elif working:
+            self.apply_btn.setToolTip(
+                "正在识别…请稍候，识别完成后才能应用解调链")
+        elif self.apply_btn.isEnabled():
+            self.apply_btn.setToolTip(
+                "应用当前识别到的解调链（先看下方预览）")
+        else:
+            self.apply_btn.setToolTip(
+                "先点「识别信号」得到结果后才能应用")
         if not _KERNEL_AVAILABLE:
             self.status_label.setText("识别内核不可用")
         elif not ready:

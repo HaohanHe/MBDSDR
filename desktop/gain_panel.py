@@ -65,6 +65,7 @@ class _StageSlider(QWidget):
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, 100)
         self.slider.setEnabled(False)
+        self.slider.setAccessibleName(f"{logical} 增益")
         self.slider.valueChanged.connect(self._on_slider)
         lay.addWidget(self.slider)
 
@@ -290,6 +291,7 @@ class GainPanel(QWidget):
         ready = self._connected
         self.agc_chk.setEnabled(ready)
         if not ready:
+            self.agc_chk.setToolTip("未连接设备：连上 SDR 后才能切换 AGC")
             # 未连接/无设备：三档全部禁用，数值标签回到「—」。
             # 只置灰 AGC 不够——断开前支持的档位会带着上一次的滑块位置和
             # 数值继续显示（-48 之类的下限值会被当成设备读数）。
@@ -298,6 +300,9 @@ class GainPanel(QWidget):
                 sl.value_label.setText("—")
                 sl.value_label.setToolTip("")
             self.total_label.setText("总增益: 未连接")
+        else:
+            self.agc_chk.setToolTip(
+                "切换设备的硬件自动增益控制（AGC），是否可用以设备为准")
 
     # ------------------------------------------------------------------ 槽
     def _on_stage_changed(self, logical: str, db: float):

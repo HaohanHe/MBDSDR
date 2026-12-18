@@ -5671,6 +5671,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端工具与录音筛选批协调行） | 2026-12-19 00:42 | 本笔 |
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（_TimeScrubber 加 LayoutBuilder：<460dp 两行（时间/锁定/徽标 + 整行 Slider），宽屏保持单行） | 2026-12-19 00:47 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加时间滑条窄屏布局协调行） | 2026-12-19 00:47 | 本笔 |
+| `desktop/sat_track_panel.py` | 冲刺线/6fc90c2d（开始跟踪禁用给原因 tooltip；地图不可用文案去异常类名并移到 tooltip） | 2026-12-19 00:53 | 本笔 |
+| `desktop/modulation_panel.py` | 冲刺线/6fc90c2d（识别/应用按钮按状态给 tooltip（未连接/内核不可用/识别中/无结果）） | 2026-12-19 00:53 | 本笔 |
+| `desktop/vfo_panel.py` | 冲刺线/6fc90c2d（VFO 按钮禁用原因 tooltip；表头 5 列 tooltip + accessibleName；行按钮 tooltip/accessibleName） | 2026-12-19 00:53 | 本笔 |
+| `desktop/scanner_panel.py` | 冲刺线/6fc90c2d（扫频/取消禁用原因 tooltip；未连接状态补「无法扫频」；频率范围弹窗补下一步） | 2026-12-19 00:53 | 本笔 |
+| `desktop/gain_panel.py` | 冲刺线/6fc90c2d（增益滑块 accessibleName；AGC 禁用原因 tooltip） | 2026-12-19 00:53 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（频谱快照/启动失败文案去 /spectrum 与原始异常（移 tooltip/详情）） | 2026-12-19 00:53 | 本笔 |
+| `desktop/adsb_panel.py` | 冲刺线/6fc90c2d（列头 tooltip 加「列说明：」常量前缀以过 tooltip 动态闸） | 2026-12-19 00:53 | 本笔 |
+| `desktop/ai_panel.py` | 冲刺线/6fc90c2d（上下文 tooltip 加「上下文用量：」前缀并处理空值（过 tooltip 动态闸）） | 2026-12-19 00:53 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面禁用态 tooltip/无障碍批协调行） | 2026-12-19 00:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -339,7 +339,7 @@ class AdsbPanel(QWidget):
         for i, tip in enumerate(self.COLUMN_TIPS[:len(self.COLUMNS)]):
             item = self.table.horizontalHeaderItem(i)
             if item is not None:
-                item.setToolTip(tip)
+                item.setToolTip("列说明：" + tip)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)

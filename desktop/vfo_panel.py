@@ -78,6 +78,16 @@ class VfoPanel(QWidget):
     primary_changed = Signal(str)
     cycle_primary = Signal()
 
+    COLUMNS = ["VFO", "频率", "模式", "带宽", "操作"]
+    #: 每列表头 tooltip：表头是缩写，字段口径在这里说清。
+    COLUMN_TIPS = [
+        "编号：该 VFO 的唯一标识，主听行加粗高亮",
+        "中心频率：该 VFO 的调谐中心，实际以设备回读为准",
+        "解调模式：该 VFO 使用的解调方式，例如 FM / AM / USB",
+        "占用带宽：该 VFO 滤波器占用的频率宽度",
+        "操作：设为主听、静音或删除该 VFO",
+    ]
+
     def __init__(self, vfo_manager=None, parent=None):
         super().__init__(parent)
         self._mgr = vfo_manager  # 可注入；None 时用模块自带
@@ -119,7 +129,12 @@ class VfoPanel(QWidget):
 
         # VFO 列表
         self.table = QTableWidget(0, 5, self)
-        self.table.setHorizontalHeaderLabels(["VFO", "频率", "模式", "带宽", "操作"])
+        self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        for i, tip in enumerate(self.COLUMN_TIPS[:len(self.COLUMNS)]):
+            item = self.table.horizontalHeaderItem(i)
+            if item is not None:
+                item.setToolTip(f"表头说明：{tip}")
+        self.table.setAccessibleName("VFO 列表")
         self.table.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -162,11 +177,22 @@ class VfoPanel(QWidget):
             self.status_label.setText("未连接")
             self.add_btn.setEnabled(False)
             self.cycle_btn.setEnabled(False)
+            self.add_btn.setToolTip("未连接 SDR，无法操作 VFO；先连接设备")
+            self.cycle_btn.setToolTip("未连接 SDR，无法操作 VFO；先连接设备")
             self.table.setEnabled(False)
         else:
             self.status_label.setText("已连接")
             self.add_btn.setEnabled(self._mgr is not None)
             self.cycle_btn.setEnabled(self._mgr is not None)
+            if self._mgr is None:
+                self.add_btn.setToolTip(
+                    "VFO 管理器不可用，无法新建或切换 VFO")
+                self.cycle_btn.setToolTip(
+                    "VFO 管理器不可用，无法新建或切换 VFO")
+            else:
+                self.add_btn.setToolTip("在当前中心频率附近新建一个 VFO")
+                self.cycle_btn.setToolTip(
+                    "在 VFO 间循环切主听（Ctrl+Shift+M）")
             self.table.setEnabled(True)
         self._sync_empty_hint()
 
@@ -217,6 +243,14 @@ class VfoPanel(QWidget):
             ol.setSpacing(2)
             primary_btn = QPushButton("主听" if not is_primary else "✓")
             primary_btn.setCheckable(False)
+            if is_primary:
+                primary_btn.setToolTip(
+                    "当前主听：这一行正在出声，点其他行的「主听」可切换")
+                primary_btn.setAccessibleName("当前主听")
+            else:
+                primary_btn.setToolTip(
+                    "设为主听：把这一行设为当前主听 VFO，声音从它播放")
+                primary_btn.setAccessibleName("设为主听")
             primary_btn.setMinimumHeight(20)
             primary_btn.setMaximumHeight(28)
             primary_btn.clicked.connect(
@@ -229,6 +263,8 @@ class VfoPanel(QWidget):
             del_btn = QPushButton("删")
             del_btn.setMinimumHeight(20)
             del_btn.setMaximumHeight(28)
+            del_btn.setToolTip("删除这个 VFO：从列表和音频路由中移除这一行")
+            del_btn.setAccessibleName("删除这个 VFO")
             del_btn.setStyleSheet("color:" + tokens().COLORS["danger"] + ";")
             del_btn.clicked.connect(
                 lambda _=False, vid=v.vfo_id: self.vfo_removed.emit(vid))
