@@ -389,5 +389,62 @@ def test_check_usb_udev_macos_missing_has_brew_hint(monkeypatch):
     assert "lsusb" not in joined
 
 
+# ---------------------------------------------------------------------------
+# macOS 声卡 / GNSS / 依赖提示
+# ---------------------------------------------------------------------------
+
+FAKE_SPAUDIO = """{
+  "SPAudioDataType": [
+    {"_items": [
+      {"_name": "MacBook Air Speakers", "coreaudio_device_output": 2,
+       "coreaudio_device_transport": "coreaudio_device_type_builtin",
+       "coreaudio_default_audio_system_device": "spaudio_yes"},
+      {"_name": "USB Mic", "coreaudio_device_input": 1,
+       "coreaudio_device_transport": "coreaudio_device_type_usb"}
+    ]}
+  ]
+}"""
+
+
+def test_scan_macos_audio_devices_parses_output_and_input():
+    playback, capture = sc.scan_macos_audio_devices(FAKE_SPAUDIO)
+    assert len(playback) == 1 and playback[0]["name"] == "MacBook Air Speakers"
+    assert playback[0]["default"] is True
+    assert len(capture) == 1 and capture[0]["name"] == "USB Mic"
+    assert sc.scan_macos_audio_devices("not json") == ([], [])
+
+
+def test_check_soundcard_macos_uses_system_profiler(monkeypatch):
+    monkeypatch.setattr(sc.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sc, "run_cmd",
+                        lambda *a, **k: (0, FAKE_SPAUDIO, "", ""))
+    r = sc.check_soundcard()
+    assert r.status == sc.PASS
+    assert len(r.detail["playback_devices"]) == 1
+    assert "system_profiler" in r.name
+
+
+def test_check_gnss_macos_missing_hints_cu(monkeypatch, tmp_path):
+    monkeypatch.setattr(sc.platform, "system", lambda: "Darwin")
+    # 让 glob 在临时空目录里找不到任何候选
+    monkeypatch.setattr(sc.glob, "glob", lambda pat: [])
+    r = sc.check_gnss_serial()
+    assert r.status == sc.WARN
+    joined = " ".join(r.fix)
+    assert "ls /dev/cu.*" in joined
+    assert "usermod" not in joined
+
+
+def test_check_dependencies_macos_uses_brew_hints(monkeypatch):
+    monkeypatch.setattr(sc.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sc.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sc.importlib.util, "find_spec", lambda name: None)
+    r = sc.check_dependencies()
+    joined = " ".join(r.fix)
+    assert "brew install librtlsdr" in joined
+    assert "brew install gpsd" in joined
+    assert "apt install" not in joined
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

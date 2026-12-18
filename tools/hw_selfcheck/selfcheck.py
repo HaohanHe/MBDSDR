@@ -603,8 +603,69 @@ def _parse_cards(text: str) -> list[dict[str, str]]:
     return out
 
 
+def scan_macos_audio_devices(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """解析 ``system_profiler SPAudioDataType -json`` → (播放设备, 录音设备)。纯函数。"""
+    playback: list[dict[str, Any]] = []
+    capture: list[dict[str, Any]] = []
+    try:
+        data = json.loads(text or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return playback, capture
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if "_name" in node and (
+                "coreaudio_device_output" in node or "coreaudio_device_input" in node
+            ):
+                item = {
+                    "name": str(node.get("_name") or ""),
+                    "output": int(node.get("coreaudio_device_output") or 0),
+                    "input": int(node.get("coreaudio_device_input") or 0),
+                    "transport": str(node.get("coreaudio_device_transport") or ""),
+                    "default": node.get("coreaudio_default_audio_system_device") == "spaudio_yes",
+                }
+                if item["output"] > 0:
+                    playback.append(item)
+                if item["input"] > 0:
+                    capture.append(item)
+                return
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(data)
+    return playback, capture
+
+
 def check_soundcard() -> CheckResult:
     r = CheckResult("4. 声卡：aplay -l / arecord -l")
+
+    if platform.system() == "Darwin":
+        r.name = "4. 声卡：macOS CoreAudio（system_profiler）"
+        rc, out, err, errstr = run_cmd(
+            ["system_profiler", "SPAudioDataType", "-json"], timeout=15)
+        if errstr:
+            r.status = WARN
+            r.add_evidence(f"system_profiler 调用失败：{errstr}")
+            r.add_fix("  在系统设置 → 声音 中确认有输出设备")
+            return r
+        playback, capture = scan_macos_audio_devices(out)
+        r.detail["playback_devices"] = playback
+        r.detail["capture_devices"] = capture
+        r.add_evidence(f"CoreAudio 输出设备 {len(playback)} 个 / 输入设备 {len(capture)} 个")
+        for d in playback:
+            r.add_evidence(f"  输出: {d['name']}（{d['transport']}）")
+        for d in capture:
+            r.add_evidence(f"  输入: {d['name']}（{d['transport']}）")
+        if playback:
+            r.status = PASS
+        else:
+            r.status = WARN
+            r.add_evidence("未发现任何 CoreAudio 输出设备")
+            r.add_fix("  无音频输出：SSTV/SSB 监听与回放需要声卡；检查系统声音输出/虚拟声卡")
+        return r
 
     has_aplay = shutil.which("aplay")
     has_arecord = shutil.which("arecord")
@@ -749,25 +810,38 @@ def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[
 def check_gnss_serial() -> CheckResult:
     r = CheckResult("5. GNSS 串口：/dev/ttyUSB*,/dev/ttyACM*,/dev/serial/by-id")
 
+    is_mac = platform.system() == "Darwin"
     candidates: list[str] = []
-    for pat in ("/dev/ttyUSB*", "/dev/ttyACM*"):
-        candidates.extend(sorted(glob.glob(pat)))
-    by_id = "/dev/serial/by-id"
-    if os.path.isdir(by_id):
-        try:
-            for name in sorted(os.listdir(by_id)):
-                p = os.path.join(by_id, name)
-                rp = os.path.realpath(p)
-                candidates.append(f"{p} -> {rp}")
-        except OSError:
-            pass
+    if is_mac:
+        r.name = "5. GNSS 串口：/dev/cu.usb*（macOS）"
+        for pat in ("/dev/cu.usbserial*", "/dev/cu.usbmodem*",
+                    "/dev/cu.wchusbserial*", "/dev/cu.SLAB_USBtoUART*",
+                    "/dev/tty.usbserial*", "/dev/tty.usbmodem*"):
+            candidates.extend(sorted(glob.glob(pat)))
+    else:
+        for pat in ("/dev/ttyUSB*", "/dev/ttyACM*"):
+            candidates.extend(sorted(glob.glob(pat)))
+        by_id = "/dev/serial/by-id"
+        if os.path.isdir(by_id):
+            try:
+                for name in sorted(os.listdir(by_id)):
+                    p = os.path.join(by_id, name)
+                    rp = os.path.realpath(p)
+                    candidates.append(f"{p} -> {rp}")
+            except OSError:
+                pass
 
     r.detail["candidates"] = candidates
     if not candidates:
         r.status = WARN
-        r.add_evidence("未发现任何 /dev/ttyUSB* /dev/ttyACM* 或 /dev/serial/by-id 条目")
-        r.add_fix("  插入 GNSS 模块（USB-TTL 桥）后执行 ls /dev/ttyUSB* 复核")
-        r.add_fix("  若出现但权限不足：sudo usermod -aG dialout $USER && 重新登录")
+        if is_mac:
+            r.add_evidence("未发现任何 /dev/cu.usbserial* / /dev/cu.usbmodem* 等串口条目")
+            r.add_fix("  插入 GNSS 模块（USB-TTL 桥）后执行 ls /dev/cu.* 复核")
+            r.add_fix("  macOS 无需 dialout 组；若 CH340 不识别可装驱动（多数版本系统自带）")
+        else:
+            r.add_evidence("未发现任何 /dev/ttyUSB* /dev/ttyACM* 或 /dev/serial/by-id 条目")
+            r.add_fix("  插入 GNSS 模块（USB-TTL 桥）后执行 ls /dev/ttyUSB* 复核")
+            r.add_fix("  若出现但权限不足：sudo usermod -aG dialout $USER && 重新登录")
         return r
 
     r.add_evidence(f"候选串口 {len(candidates)} 个：{[c.split(' -> ')[0] for c in candidates]}")
@@ -792,7 +866,10 @@ def check_gnss_serial() -> CheckResult:
         total_bytes = sum(int((p or {}).get("bytes") or 0)
                           for p in r.detail.get("probes", []))
         r.add_evidence(_gnss_no_nmea_summary(total_bytes))
-        r.add_fix("  试 sudo cat /dev/ttyUSB0（Ctrl-C 退出）肉眼看是否有 $ 开头行")
+        if is_mac:
+            r.add_fix("  试 cat <候选串口>（Ctrl-C 退出）肉眼看是否有 $ 开头行")
+        else:
+            r.add_fix("  试 sudo cat /dev/ttyUSB0（Ctrl-C 退出）肉眼看是否有 $ 开头行")
         r.add_fix("  常见 GNSS 模块波特率：9600（NMEA 默认）/ 38400 / 115200")
     return r
 
@@ -828,13 +905,20 @@ def check_dependencies() -> CheckResult:
     r.add_evidence(f"which gpsd        : {gpsd_bin or 'MISSING'}")
     r.add_evidence(f"which cgps/gpsmon : {gpsd_client or 'MISSING'}")
 
+    is_mac = platform.system() == "Darwin"
     problems: list[str] = []
     if not py_rtlsdr:
-        problems.append("  pip install pyrtlsdr（或 apt install python3-rtlsdr）")
+        if is_mac:
+            problems.append("  pip install pyrtlsdr && brew install librtlsdr")
+        else:
+            problems.append("  pip install pyrtlsdr（或 apt install python3-rtlsdr）")
     if not py_soapy:
         problems.append("  pip install SoapySDR（可选，mbdsdr_ai 原型用到时再装）")
     if not gpsd_bin:
-        problems.append("  sudo apt install gpsd gpsd-clients（GNSS PPS/NMEA 守护，真机推荐）")
+        if is_mac:
+            problems.append("  brew install gpsd（GNSS PPS/NMEA 守护，真机可选）")
+        else:
+            problems.append("  sudo apt install gpsd gpsd-clients（GNSS PPS/NMEA 守护，真机推荐）")
 
     if problems:
         r.status = WARN
