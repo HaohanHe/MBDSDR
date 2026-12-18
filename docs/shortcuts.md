@@ -11,7 +11,7 @@
 
 | 登记 id | 键位 | 动作 | 生效范围 | 备注 |
 |---|---|---|---|---|
-| `file.connect` | `Ctrl+C` | 连接设备... | 全局 | 焦点在文本框时放行复制 |
+| `file.connect` | `Ctrl+Shift+O` | 连接设备... | 全局 | 避开系统复制 Ctrl+C；取 Open（打开设备）语义 |
 | `file.disconnect` | `Ctrl+D` | 断开连接 | 全局 |  |
 | `file.export_spatial` | —（不配键） | 导出头显观测包... | 全局 | 需要选择观测包与输出目录，低频文件操作，不配快捷键避免误导出 |
 | `file.export_observation` | —（不配键） | 导出观测档案... | 全局 | 需要选择档案与输出格式，低频文件操作，不配快捷键避免误导出 |
@@ -82,7 +82,7 @@
 | 登记 id | 键位 | 动作 | 生效范围 | 备注 |
 |---|---|---|---|---|
 | `vfo.new` | `Ctrl+Alt+V` | + VFO | 全局 | 避开输入框里的 Ctrl+Shift+V 粘贴 |
-| `vfo.cycle` | `Ctrl+Tab` | 切换主听 | 全局 |  |
+| `vfo.cycle` | `Ctrl+Shift+M` | 切换主听 | 全局 | 避开系统标签导航 Ctrl+Tab；与 Ctrl+M 静音同一键族 |
 | `vfo.mute` | `Ctrl+M` | 静音 | 全局 |  |
 | `vfo.replay` | `Ctrl+Shift+R` | 回放 | 全局 |  |
 

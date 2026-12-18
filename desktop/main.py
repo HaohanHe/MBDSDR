@@ -1164,7 +1164,7 @@ def main():
     print("=" * 60)
     print()
     print("快捷键:")
-    print("  Ctrl+C - 连接设备")
+    print("  Ctrl+Shift+O - 连接设备")
     print("  Ctrl+D - 断开连接")
     print("  Ctrl+R - 开始/停止录音")
     print("  Ctrl+Q - 退出")

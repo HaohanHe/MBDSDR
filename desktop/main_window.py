@@ -2233,10 +2233,10 @@ class MainWindow(QMainWindow):
         self.new_vfo_btn.clicked.connect(self._on_new_vfo_button)
         toolbar.addWidget(self.new_vfo_btn)
 
-        # 主听/次听循环切换按钮（Ctrl+Tab）
+        # 主听/次听循环切换按钮（Ctrl+Shift+M）
         self.cycle_vfo_btn = QPushButton("切换主听")
         self.cycle_vfo_btn.setMinimumHeight(28)
-        self.cycle_vfo_btn.setToolTip("在 VFO 之间循环切换主听（Ctrl+Tab）")
+        self.cycle_vfo_btn.setToolTip("在 VFO 之间循环切换主听（Ctrl+Shift+M）")
         self.cycle_vfo_btn.clicked.connect(self._on_cycle_vfo)
         toolbar.addWidget(self.cycle_vfo_btn)
 
@@ -11869,7 +11869,7 @@ class MainWindow(QMainWindow):
         self.spectrum._plot.update()
 
     def _on_cycle_vfo(self):
-        """Ctrl+Tab / 「切换主听」按钮：在 VFO 之间循环切到下一个主听。"""
+        """Ctrl+Shift+M / 「切换主听」按钮：在 VFO 之间循环切到下一个主听。"""
         mgr = self._vfo_mgr
         if mgr is None or not mgr.list_all():
             return

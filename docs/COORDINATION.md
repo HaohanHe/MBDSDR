@@ -5634,6 +5634,21 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_desktop_device_gateway_dialog.py` | 冲刺线/6fc90c2d（头显指令测试改用 findData 选 action） | 2026-12-19 00:18 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面端 UI/UX 批协调行） | 2026-12-19 00:18 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（L96 sky_page aligned=false 锚点重定位（UX 批 sky_page 行漂移）） | 2026-12-19 00:20 | 本笔 |
+| `desktop/shortcuts.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：file.connect 改 Ctrl+Shift+O、vfo.cycle 改 Ctrl+Shift+M（避开系统复制/切页）） | 2026-12-19 00:27 | 本笔 |
+| `desktop/sat_track_panel.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：去掉重复「刷新星历」按钮，只留「更新 TLE」） | 2026-12-19 00:27 | 本笔 |
+| `desktop/notification_bar.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：通知条无障碍名 + Esc 关闭） | 2026-12-19 00:27 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：VFO 切换快捷键提示改名（Ctrl+Shift+M）） | 2026-12-19 00:27 | 本笔 |
+| `desktop/vfo_panel.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：VFO 切换快捷键提示改名（Ctrl+Shift+M）） | 2026-12-19 00:27 | 本笔 |
+| `desktop/main.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：启动快捷键清单同步（Ctrl+Shift+O / Ctrl+Shift+M）） | 2026-12-19 00:27 | 本笔 |
+| `desktop/troubleshooting.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：排障文案同步新快捷键与「更新 TLE」按钮名） | 2026-12-19 00:28 | 本笔 |
+| `desktop/README.md` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：README 快捷键表同步） | 2026-12-19 00:28 | 本笔 |
+| `docs/shortcuts.md` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：gen_shortcut_table 重新生成） | 2026-12-19 00:28 | 本笔 |
+| `tests/test_ctrl_c_focus_guard.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：docstring 不再声称连接设备绑 Ctrl+C） | 2026-12-19 00:28 | 本笔 |
+| `tests/test_keyboard_main_flow.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：file.connect 期望 Ctrl+Shift+O） | 2026-12-19 00:28 | 本笔 |
+| `tests/test_notification_bar.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：新增 Esc 关闭 + accessibleName 用例） | 2026-12-19 00:28 | 本笔 |
+| `tests/test_sat_track_tle_landing.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：新增唯一 TLE 刷新控件用例） | 2026-12-19 00:28 | 本笔 |
+| `tests/test_shortcut_table.py` | 冲刺线/6fc90c2d（桌面端 UI/UX 批：新增默认快捷键不占用系统复制/切页用例） | 2026-12-19 00:28 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面端 UI/UX 批协调行） | 2026-12-19 00:28 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

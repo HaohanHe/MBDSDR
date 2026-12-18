@@ -155,5 +155,5 @@ macOS 端 2026-12-18 实测（macOS 27.2 arm64、Python 3.14、PySide6 6.12.1、
 
 ## 快捷键
 
-- `Ctrl+C` 连接设备 / `Ctrl+D` 断开 / `Ctrl+M` 模拟模式
+- `Ctrl+Shift+O` 连接设备 / `Ctrl+D` 断开 / `Ctrl+M` 模拟模式
 - `Ctrl+R` 录音开关 / `Ctrl+Q` 退出 / `F11` 全屏

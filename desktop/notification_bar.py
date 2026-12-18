@@ -26,7 +26,8 @@ from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton,
+    QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QTextEdit, QToolButton,
     QVBoxLayout,
 )
 
@@ -60,7 +61,9 @@ class NotificationBar(QFrame):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("notificationBar")
-        self.setFocusPolicy(Qt.NoFocus)
+        # 可聚焦，才能在显示时接住 Esc 关闭（见 keyPressEvent）。
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName("通知条")
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
 
         # 聚合状态：order 保留首次出现的顺序，counts 是每个码的累计次数。
@@ -86,6 +89,7 @@ class NotificationBar(QFrame):
 
         self.level_label = QLabel("")
         self.level_label.setObjectName("notificationLevel")
+        self.level_label.setAccessibleName("通知级别")
         self.level_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         row.addWidget(self.level_label, 0, Qt.AlignTop)
 
@@ -94,14 +98,17 @@ class NotificationBar(QFrame):
         text_col.setSpacing(2)
         self.message_label = QLabel("")
         self.message_label.setObjectName("notificationMessage")
+        self.message_label.setAccessibleName("通知内容")
         self.message_label.setWordWrap(True)
         self.message_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.suggestion_label = QLabel("")
         self.suggestion_label.setObjectName("notificationSuggestion")
+        self.suggestion_label.setAccessibleName("处理建议")
         self.suggestion_label.setWordWrap(True)
         self.suggestion_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.more_label = QLabel("")
         self.more_label.setObjectName("notificationMore")
+        self.more_label.setAccessibleName("更多详情")
         self.more_label.setWordWrap(True)
         self.more_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.more_label.setVisible(False)
@@ -112,11 +119,13 @@ class NotificationBar(QFrame):
 
         self.count_label = QLabel("")
         self.count_label.setObjectName("notificationCount")
+        self.count_label.setAccessibleName("重复次数")
         self.count_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         row.addWidget(self.count_label, 0, Qt.AlignTop)
 
         self.more_btn = QPushButton("更多")
         self.more_btn.setObjectName("notificationMore")
+        self.more_btn.setAccessibleName("更多")
         self.more_btn.setCursor(Qt.PointingHandCursor)
         self.more_btn.clicked.connect(self._on_more_clicked)
         self.more_btn.setVisible(False)
@@ -124,12 +133,14 @@ class NotificationBar(QFrame):
 
         self.remedy_btn = QPushButton("查看怎么办")
         self.remedy_btn.setObjectName("notificationAction")
+        self.remedy_btn.setAccessibleName("查看怎么办")
         self.remedy_btn.setCursor(Qt.PointingHandCursor)
         self.remedy_btn.clicked.connect(self._on_remedy_clicked)
         row.addWidget(self.remedy_btn, 0, Qt.AlignTop)
 
         self.retry_btn = QPushButton("重试")
         self.retry_btn.setObjectName("notificationRetry")
+        self.retry_btn.setAccessibleName("重试")
         self.retry_btn.setCursor(Qt.PointingHandCursor)
         self.retry_btn.clicked.connect(self._on_retry_clicked)
         row.addWidget(self.retry_btn, 0, Qt.AlignTop)
@@ -137,6 +148,7 @@ class NotificationBar(QFrame):
         self.close_btn = QToolButton()
         self.close_btn.setObjectName("notificationClose")
         self.close_btn.setText("✕")
+        self.close_btn.setAccessibleName("关闭通知")
         self.close_btn.setToolTip("关闭这条通知；同一问题再次触发时会重新出现")
         self.close_btn.setCursor(Qt.PointingHandCursor)
         self.close_btn.clicked.connect(self.dismiss)
@@ -241,6 +253,31 @@ class NotificationBar(QFrame):
     #: ``dismiss`` 的别名（与 QGIS messageBar 的 clearWidgets 语义对齐）。
     clear = dismiss
 
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        """Esc 关闭通知条（键盘用户不必去找「✕」）。"""
+        if event.key() == Qt.Key_Escape:
+            self.dismiss()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    @staticmethod
+    def _focus_is_text_entry() -> bool:
+        """当前焦点是否在文本输入控件上（是则不要抢焦点）。"""
+        fw = QApplication.focusWidget()
+        if fw is None:
+            return False
+        if isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit,
+                           QAbstractSpinBox)):
+            return True
+        return isinstance(fw, QComboBox) and fw.isEditable()
+
+    def _grab_focus_if_safe(self) -> None:
+        """显示时收焦以便 Esc 生效；不抢文本输入框的焦点。"""
+        if self._focus_is_text_entry():
+            return
+        self.setFocus(Qt.OtherFocusReason)
+
     def is_active(self) -> bool:
         """当前是否正在显示（测试/宿主查询用；不依赖窗口是否已 show）。"""
         return self._active
@@ -291,11 +328,14 @@ class NotificationBar(QFrame):
               retry: Optional[Callable], timeout_ms: Optional[int],
               show_more: str = "") -> None:
         self._timer.stop()
+        was_active = self._active
         self._code = code
         self._level = level if level in LEVEL_LABELS else "info"
         self._retry = retry if callable(retry) else None
 
         self.level_label.setText(LEVEL_LABELS[self._level])
+        self.level_label.setAccessibleName(f"{LEVEL_LABELS[self._level]}通知")
+        self.setAccessibleName(f"{LEVEL_LABELS[self._level]}通知条")
         self.message_label.setText(message)
         self.suggestion_label.setText(suggestion)
         self.suggestion_label.setVisible(bool(suggestion))
@@ -317,6 +357,9 @@ class NotificationBar(QFrame):
         self._apply_style()
         self._active = True
         self.setVisible(True)
+        if not was_active:
+            # 新弹出的通知才收焦（重复聚合不反复抢焦点）；文本输入框获焦时跳过。
+            self._grab_focus_if_safe()
         # 分级默认驻留：调用方显式给了 timeout_ms 以调用方为准；没给时
         # info/success 4s、warning 8s 自动收，error 常驻等手动关（不猜
         # 用户读完了没有）。

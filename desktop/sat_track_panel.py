@@ -492,13 +492,8 @@ class SatTrackPanel(QFrame):
         self.tle_date_label.setStyleSheet("color: " + tokens().text("tertiary")
                                          + "; font-size: " + qss_font_size(8.5) + ";")
         tle_row.addWidget(self.tle_date_label, 1)
-        # 陈旧提示旁的一键入口：看到「建议更新星历」不用再去找下面的按钮。
-        self.tle_refresh_btn = QPushButton("刷新星历")
-        self.tle_refresh_btn.setToolTip(
-            "立即从 Celestrak 更新 TLE；失败会如实报错，不伪造星历")
-        self.tle_refresh_btn.setFixedHeight(20)
-        self.tle_refresh_btn.clicked.connect(self._on_update_tle_clicked)
-        tle_row.addWidget(self.tle_refresh_btn)
+        # 刷新入口只保留下面主操作区的「更新 TLE」一颗按钮（避免同一动作
+        # 在面板里出现两个不同文案的控件）；这里不再重复放按钮。
         root.addLayout(tle_row)
 
         # 更新进行中/结果行：状态来自宿主的完成回执（见 _bind_tle_completion），
@@ -543,6 +538,10 @@ class SatTrackPanel(QFrame):
         self.stop_btn = QPushButton("停止跟踪")
         self.stop_btn.setEnabled(False)
         self.update_tle_btn = QPushButton("更新 TLE")
+        self.update_tle_btn.setToolTip(
+            "立即从 Celestrak 更新 TLE；失败会如实报错，不伪造星历")
+        # 兼容别名：旧属性名与「更新 TLE」指向同一颗按钮（不是第二个控件）。
+        self.tle_refresh_btn = self.update_tle_btn
         btn_row.addWidget(self.start_btn)
         btn_row.addWidget(self.stop_btn)
         btn_row.addWidget(self.update_tle_btn)
@@ -773,7 +772,6 @@ class SatTrackPanel(QFrame):
 
     def _set_tle_busy(self, busy: bool) -> None:
         self.update_tle_btn.setEnabled(not busy)
-        self.tle_refresh_btn.setEnabled(not busy)
         self.update_tle_btn.setText("更新中…" if busy else "更新 TLE")
 
     def _show_tle_status(self, text: str) -> None:
@@ -1226,7 +1224,7 @@ class SatTrackPanel(QFrame):
             # 空列表 ≠ 今天没有过境：没有星历就是算不出来。
             self.countdown_label.setText(NO_TLE_TEXT)
             self.pass_abs_label.setText(
-                "本地没有可用 TLE：刷新星历或导入 .tle 文件后再预报过境")
+                "本地没有可用 TLE：更新 TLE 或导入 .tle 文件后再预报过境")
             self.polar_plot.set_track([])
             self.doppler_plot.set_curve([])
             return

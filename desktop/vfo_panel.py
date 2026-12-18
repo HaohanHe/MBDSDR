@@ -12,7 +12,7 @@ MBDSDR 多 VFO 面板（desktop/vfo_panel.py）
     高亮其滤波器边沿。
   * 主听行高亮，其他行半透明（通过样式表 alpha）。
   * 「+ VFO」按钮：在当前中心频率 ±偏移 新建一个 VFO。
-  * 「循环主听」按钮 / Ctrl+Tab：在 VFO 间循环切主听。
+  * 「循环主听」按钮 / Ctrl+Shift+M：在 VFO 间循环切主听。
 
 红线：
   * 无后端时面板显「未连接」，按钮置灰，不造假 VFO 数据。
@@ -112,7 +112,7 @@ class VfoPanel(QWidget):
         self.add_btn.clicked.connect(self._on_add_vfo)
         top.addWidget(self.add_btn)
         self.cycle_btn = QPushButton("循环主听")
-        self.cycle_btn.setToolTip("在 VFO 间循环切主听（Ctrl+Tab）")
+        self.cycle_btn.setToolTip("在 VFO 间循环切主听（Ctrl+Shift+M）")
         self.cycle_btn.clicked.connect(self.cycle_primary.emit)
         top.addWidget(self.cycle_btn)
         root.addLayout(top)

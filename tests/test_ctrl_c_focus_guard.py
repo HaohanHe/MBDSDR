@@ -5,8 +5,9 @@ Ctrl+C 焦点感知测试
 ==================
 
 操作逻辑红线：全局快捷键不得劫持系统惯例。
-「连接设备」绑在 Ctrl+C 上——焦点在文本输入控件时必须让位给标准「复制」，
-焦点在其它控件（工具栏/画布/表格）时才触发连接。
+Ctrl+C 是系统「复制」：焦点在文本输入控件时必须接受 ShortcutOverride 放行
+标准复制；焦点在其它控件时不接管（「连接设备」已改绑 Ctrl+Shift+O，这条
+护栏仍然保护标准复制语义）。
 
 运行: QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_ctrl_c_focus_guard.py -v
 """

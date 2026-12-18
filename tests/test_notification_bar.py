@@ -228,6 +228,34 @@ def test_show_more_expands_and_collapses(qapp):
     assert not bar2.more_btn.isVisible(), "没详情不摆空按钮"
 
 
+def test_escape_dismisses_and_accessible_names_are_set(qapp):
+    """无障碍：通知条/按钮有可访问名，Esc 可关闭通知条。"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from desktop.notification_bar import NotificationBar
+
+    bar = NotificationBar()
+    bar.show_message("连接失败", suggestion="点「查看怎么办」",
+                     level="error")
+
+    assert bar.focusPolicy() == Qt.StrongFocus, "通知条必须可聚焦才能接住 Esc"
+    for w in (bar, bar.level_label, bar.message_label, bar.suggestion_label,
+              bar.more_label, bar.count_label, bar.more_btn, bar.remedy_btn,
+              bar.retry_btn, bar.close_btn):
+        assert w.accessibleName().strip(), f"{w.objectName() or type(w)} 缺可访问名"
+    assert bar.close_btn.accessibleName().strip()
+    assert bar.remedy_btn.accessibleName().strip()
+    assert bar.retry_btn.accessibleName().strip()
+
+    bar.setFocus(Qt.OtherFocusReason)
+    qapp.processEvents()
+    QTest.keyClick(bar, Qt.Key_Escape)
+    qapp.processEvents()
+
+    assert not bar.is_active(), "Esc 必须关闭通知条"
+    assert bar.isHidden()
+
+
 def test_level_default_timeout_is_graduated(qapp):
     from desktop.notification_bar import NotificationBar
     bar = NotificationBar()

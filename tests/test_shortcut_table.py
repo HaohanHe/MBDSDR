@@ -81,6 +81,16 @@ def test_factory_registry_has_no_conflicts():
     assert shortcuts.conflicts({}) == []
 
 
+def test_defaults_do_not_shadow_system_clipboard_or_tab_navigation():
+    """连接设备不得占用系统复制 Ctrl+C；切换主听不得占用标签导航 Ctrl+Tab。"""
+    keys = {s.id: (s.key or "") for s in SHORTCUTS}
+    assert keys["file.connect"] != "Ctrl+C"
+    assert keys["file.connect"], "连接设备仍应有可用快捷键"
+    assert keys["vfo.cycle"] != "Ctrl+Tab"
+    assert keys["vfo.cycle"], "切换主听仍应有可用快捷键"
+    assert shortcuts.conflicts({}) == [], "改键后不得引入新的重复序列"
+
+
 def test_allowed_cross_scope_overlap_is_not_a_conflict():
     """A 同时是 view.all_sky（window）与 spectrum.mode.am（spectrum）——允许。"""
     assert "spectrum" in LOCAL_SCOPES

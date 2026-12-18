@@ -94,6 +94,27 @@ def test_host_refusal_does_not_leave_panel_busy(qapp):
         panel.deleteLater()
 
 
+def test_single_canonical_tle_refresh_control(qapp):
+    """刷新 TLE 只保留一颗可见按钮；旧属性名是别名，禁用时提示仍在。"""
+    from PySide6.QtWidgets import QPushButton
+
+    host = _FakeHost()
+    panel = _make_panel(host)
+    try:
+        assert panel.tle_refresh_btn is panel.update_tle_btn, \
+            "tle_refresh_btn 只能是同一颗按钮的别名，不能是第二个控件"
+        assert all(b.text() != "刷新星历"
+                   for b in panel.findChildren(QPushButton)), \
+            "面板里不应再有第二颗「刷新星历」按钮"
+        assert panel.update_tle_btn.toolTip().strip(), "按钮必须有说明性 tooltip"
+        panel.update_tle_btn.click()
+        assert panel.update_tle_btn.isEnabled() is False
+        assert panel.update_tle_btn.toolTip().strip(), \
+            "禁用（更新中）时 tooltip 仍要可读，说明为何不可点"
+    finally:
+        panel.deleteLater()
+
+
 def test_standalone_panel_does_not_fake_busy(qapp):
     """没有完成回执通道时不进入「进行中」，也不假装知道结果。"""
     from desktop.sat_track_panel import SatTrackPanel

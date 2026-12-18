@@ -41,7 +41,8 @@ class Shortcut(NamedTuple):
 
 SHORTCUTS: Tuple[Shortcut, ...] = (
     # ---- 文件菜单 ----
-    Shortcut("file.connect", "Ctrl+C", "连接设备...", note="焦点在文本框时放行复制"),
+    Shortcut("file.connect", "Ctrl+Shift+O", "连接设备...",
+             note="避开系统复制 Ctrl+C；取 Open（打开设备）语义"),
     Shortcut("file.disconnect", "Ctrl+D", "断开连接"),
     Shortcut("file.export_spatial", None, "导出头显观测包...",
              note="需要选择观测包与输出目录，低频文件操作，不配快捷键避免误导出"),
@@ -108,7 +109,8 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
     Shortcut("layout.undo", "Ctrl+Z", "撤销界面动作",
              note="文本框/数值输入控件获焦时保留其原生撤销；其余焦点撤销最近一次 AI 界面动作"),
     Shortcut("vfo.new", "Ctrl+Alt+V", "+ VFO", note="避开输入框里的 Ctrl+Shift+V 粘贴"),
-    Shortcut("vfo.cycle", "Ctrl+Tab", "切换主听"),
+    Shortcut("vfo.cycle", "Ctrl+Shift+M", "切换主听",
+             note="避开系统标签导航 Ctrl+Tab；与 Ctrl+M 静音同一键族"),
     Shortcut("vfo.mute", "Ctrl+M", "静音"),
     Shortcut("vfo.replay", "Ctrl+Shift+R", "回放"),
     # ---- 频谱视图（焦点内局部键，scope=spectrum）----

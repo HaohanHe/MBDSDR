@@ -22,7 +22,7 @@
   * 没有真实 SDR：用 ``control_panel.set_sdr_connected(True)`` 与
     ``DevicePanel._apply_devices()`` 模拟「已插设备、已连接」的**控件启用态**；
     射频频段/音频链路不在此断言范围。
-  * Ctrl+C / Ctrl+D 的**按键分发**在 offscreen QTest 下不经过 QShortcut 映射
+  * Ctrl+Shift+O / Ctrl+D 的**按键分发**在 offscreen QTest 下不经过 QShortcut 映射
     （仓库既有结论，见 test_shortcut_focus_priority），故这里只断言
     QAction 存在且 context=WindowShortcut；按键路径本身由 Qt 保证。
 
@@ -149,9 +149,9 @@ def test_connect_disconnect_actions_are_window_shortcuts(win):
     got = {}
     for a in win.findChildren(QAction):
         ks = a.shortcut().toString()
-        if ks in ("Ctrl+C", "Ctrl+D"):
+        if ks in ("Ctrl+Shift+O", "Ctrl+D"):
             got[ks] = (a.text(), a.shortcutContext())
-    assert "Ctrl+C" in got, "连接缺 Ctrl+C（file.connect）"
+    assert "Ctrl+Shift+O" in got, "连接缺 Ctrl+Shift+O（file.connect）"
     assert "Ctrl+D" in got, "断开缺 Ctrl+D（file.disconnect）"
     for ks, (label, ctx) in got.items():
         assert ctx == Qt.WindowShortcut, "%s（%r）不是窗口级快捷键" % (ks, label)
