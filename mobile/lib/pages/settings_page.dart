@@ -90,6 +90,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final GlobalKey _rtlSectionKey = GlobalKey();
   final GlobalKey _controlHubSectionKey = GlobalKey();
   final GlobalKey _deviceInfoSectionKey = GlobalKey();
+  final GlobalKey _timingSectionKey = GlobalKey();
   final GlobalKey _audioSectionKey = GlobalKey();
   final GlobalKey _agentSectionKey = GlobalKey();
   final GlobalKey _languageSectionKey = GlobalKey();
@@ -1407,6 +1408,7 @@ class _SettingsPageState extends State<SettingsPage> {
     'control_hub',
     'device_gateway',
     'device_info',
+    'timing',
     'audio',
     'ai',
     'agent',
@@ -1420,6 +1422,7 @@ class _SettingsPageState extends State<SettingsPage> {
     'control_hub' => _controlHubSectionKey,
     'device_gateway' => _gatewaySectionKey,
     'device_info' => _deviceInfoSectionKey,
+    'timing' => _timingSectionKey,
     'audio' => _audioSectionKey,
     'ai' => _aiSectionKey,
     'agent' => _agentSectionKey,
@@ -1433,6 +1436,7 @@ class _SettingsPageState extends State<SettingsPage> {
     'control_hub' => l10n.settingsSectionControlHub,
     'device_gateway' => l10n.settingsSectionDeviceGateway,
     'device_info' => l10n.settingsSectionDeviceInfo,
+    'timing' => l10n.settingsSectionTiming,
     'audio' => l10n.settingsSectionAudio,
     'ai' => l10n.settingsSectionAi,
     'agent' => l10n.settingsSectionAgent,
@@ -1972,6 +1976,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // 展开才真正创建 TimingPanel，收起即销毁（maintainState: false）——
         // 不展开就不跑 1 Hz 计时器，与「不展开就不跑」同一条规则。
         Container(
+          key: _timingSectionKey,
           margin: const EdgeInsets.symmetric(
             horizontal: AppTokens.spacingL,
             vertical: AppTokens.spacingM,

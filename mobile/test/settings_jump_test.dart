@@ -2,7 +2,7 @@
 //
 // 钉死：
 //   * 索引控件在列表顶部，菜单未打开时不重复显示分区标题；
-//   * 打开菜单列出全部 10 个分区标题；
+//   * 打开菜单列出全部 11 个分区标题；
 //   * 选中末尾「外观」：懒构建 ListView 扫描到目标并滚动定位，无异常；
 //   * 选中已构建分区（rtl_tcp）走 ensureVisible，无异常。
 import 'package:flutter/material.dart';
@@ -74,6 +74,7 @@ const List<String> _ids = <String>[
   'control_hub',
   'device_gateway',
   'device_info',
+  'timing',
   'audio',
   'ai',
   'agent',
@@ -109,7 +110,7 @@ void main() {
     expect(tester.getTopLeft(jump).dy, lessThan(80));
     expect(find.text('外观'), findsNothing);
 
-    // 打开菜单：10 个分区标题全部可用（隐藏到菜单里，不与页面标题重复）。
+    // 打开菜单：11 个分区标题全部可用（隐藏到菜单里，不与页面标题重复）。
     await tester.tap(jump);
     await tester.pumpAndSettle();
     for (final String id in _ids) {
