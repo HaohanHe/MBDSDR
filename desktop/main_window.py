@@ -2134,7 +2134,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
 
         # 坞面板折叠按钮（汉堡菜单）：一键显示/隐藏右侧控制/状态/AI 坞
-        self.toggle_docks_btn = QPushButton("☰")
+        self.toggle_docks_btn = QPushButton("☰"); self.toggle_docks_btn.setAccessibleName("显示 / 隐藏右侧面板坞")
         self.toggle_docks_btn.setMinimumWidth(28)
         self.toggle_docks_btn.setMaximumWidth(48)
         self.toggle_docks_btn.setMinimumHeight(28)
@@ -5390,7 +5390,7 @@ class MainWindow(QMainWindow):
         self._focus_btn.toggled.connect(self._on_focus_btn_toggled)
         lay.addWidget(self._focus_btn)
 
-        self._float_btn = QToolButton()
+        self._float_btn = QToolButton(); self._float_btn.setAccessibleName("自由窗口：弹出面板")
         self._float_btn.setObjectName("topBarAction")
         self._float_btn.setText("⧉")
         self._float_btn.setToolTip(

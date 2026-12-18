@@ -523,7 +523,7 @@ class AIPanel(QWidget):
 
         # 弹出成自由窗口：右栏窄时对话挤成一团，用户自己决定它多大放哪。
         # 对齐用户「像真实桌面，想放哪儿放哪儿」「别老给他决定」。
-        self.pop_btn = QPushButton("↗")
+        self.pop_btn = QPushButton("↗"); self.pop_btn.setAccessibleName("弹出为自由窗口")
         self.pop_btn.setObjectName("aiPopBtn")
         self.pop_btn.setFixedWidth(26)
         self.pop_btn.setMinimumHeight(24)
@@ -1387,7 +1387,7 @@ class AIPanel(QWidget):
                 f"font-size: {qss_font_size(8)}; color: {_t['gray_100']};"
                 " background: transparent; border: none;")
             row.addWidget(name)
-            remove = QPushButton("×")
+            remove = QPushButton("×"); remove.setAccessibleName("移除这个附件")
             remove.setFixedSize(16, 16)
             remove.setToolTip("移除这个附件（不会删除本地文件）")
             remove.setStyleSheet(

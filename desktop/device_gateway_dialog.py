@@ -336,6 +336,9 @@ class DeviceGatewayDialog(QDialog):
         self.desktop_busy_check.setEnabled(not running)
         for widget in (self.cmd_action, self.cmd_arg, self.cmd_send):
             widget.setEnabled(running)
+        self.cmd_send.setToolTip(
+            "发送这条指令：头显下次轮询 /command/next 取走" if running
+            else "先启动网关，再发送头显指令")
         if not running:
             self._command_feedback = ""
             self._proactive_tick = 0

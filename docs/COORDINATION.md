@@ -5698,6 +5698,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加设置页跳转索引批协调行） | 2026-12-19 01:19 | 本笔 |
 | `mobile/test/radio_recording_test.dart` | 冲刺线/6fc90c2d（新增点「录制/录制中…」文案开始/停止与断连禁用不动作两项测试） | 2026-12-19 01:30 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 parameter-unification 锚点重定位协调行） | 2026-12-19 01:31 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（汉堡折叠与自由窗口按钮同行补 accessibleName（行数不变 18932）） | 2026-12-19 01:35 | 本笔 |
+| `desktop/ai_panel.py` | 冲刺线/6fc90c2d（弹出自由窗口与移除附件按钮同行补 accessibleName） | 2026-12-19 01:35 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（发送到头显按钮按网关启停设置 tooltip（置灰说明先启动网关）） | 2026-12-19 01:35 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加图标按钮无障碍与头显按钮原因批协调行） | 2026-12-19 01:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
