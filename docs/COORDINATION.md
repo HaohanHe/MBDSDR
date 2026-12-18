@@ -5716,6 +5716,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加设置跳转补时间分区协调行） | 2026-12-19 01:53 | 本笔 |
 | `mobile/test/settings_jump_test.dart` | 冲刺线/6fc90c2d（新增跳到 timing 后自动展开并出现 TimingPanel 断言） | 2026-12-19 01:56 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加跳转自动展开时间卡协调行） | 2026-12-19 01:56 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 ExpansibleController 修复协调行） | 2026-12-19 01:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

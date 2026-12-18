@@ -101,7 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 待滚目标集合：菜单可连续点选/切目标，只保留最后一次请求，避免互相打架。
   final Set<GlobalKey> _pendingJumps = <GlobalKey>{};
-  final ExpansionTileController _timingExpansionCtrl = ExpansionTileController();
+  final ExpansibleController _timingExpansionCtrl = ExpansibleController();
   bool _expandTimingOnReveal = false;
 
   /// 网关请求在途：禁用重复动作；端点/凭据变化会立即使旧请求失效。
@@ -276,6 +276,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     widget.settings.removeListener(_handleGatewaySettingsChanged);
     _scrollCtrl.dispose();
+    _timingExpansionCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _chHostCtrl.dispose();
