@@ -8600,7 +8600,7 @@ class MainWindow(QMainWindow):
         if ok:
             QMessageBox.information(self, "导出完成", message)
         else:
-            QMessageBox.warning(self, "导出失败", message)
+            QMessageBox.warning(self, "导出失败", str(message) + "\n下一步：确认输出目录可写、磁盘空间足够后重试。")
 
     def _device_station_triplet(self):
         """网关取站址的唯一来源：主窗当前站址（GNSS/手填都写这里）。"""

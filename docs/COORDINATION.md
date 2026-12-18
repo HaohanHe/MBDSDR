@@ -5719,6 +5719,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 ExpansibleController 修复协调行） | 2026-12-19 01:58 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（保存布局/扫频范围两处裸弹窗补「下一步」（行数不变 18932）） | 2026-12-19 02:14 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面弹窗文案批协调行） | 2026-12-19 02:14 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（头显观测包导出失败弹窗补「下一步：确认输出目录可写/磁盘空间」（行数不变 18932）） | 2026-12-19 02:16 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加导出失败弹窗补下一步协调行） | 2026-12-19 02:16 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
