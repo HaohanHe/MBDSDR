@@ -5600,6 +5600,19 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 冲刺线/6fc90c2d（此刻证据码 real_hw 映射为「真实硬件采集（real_hw）」） | 2026-12-18 21:00 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/WindowLayoutTest.kt` | 冲刺线/6fc90c2d（WindowLayoutTest 断言随修复更新 820x600） | 2026-12-18 21:00 | 本笔 |
 | `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 冲刺线/6fc90c2d（StationFormatTest 证据文案断言随修复更新） | 2026-12-18 21:00 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（L177 PICO 截图证据/主线合并/VibeLab 1.0.1 准备登记） | 2026-12-18 23:01 | 本笔 |
+| `desktop/assets/generate_icon.py` | 冲刺线/6fc90c2d（generate_icon.py 改为统一几何 logo 渲染（轨道环+四角星+射电波+卫星点，输出 5 图标）） | 2026-12-18 23:12 | 本笔 |
+| `desktop/assets/icon.png` | 冲刺线/6fc90c2d（桌面 icon.png 换统一几何 logo（256）） | 2026-12-18 23:12 | 本笔 |
+| `desktop/assets/icon_48.png` | 冲刺线/6fc90c2d（桌面 icon_48.png 换统一几何 logo） | 2026-12-18 23:12 | 本笔 |
+| `desktop/assets/icon_16.png` | 冲刺线/6fc90c2d（桌面 icon_16.png 换统一几何 logo） | 2026-12-18 23:12 | 本笔 |
+| `desktop/assets/icon.ico` | 冲刺线/6fc90c2d（桌面 icon.ico 换统一几何 logo（16/32/48/256）） | 2026-12-18 23:12 | 本笔 |
+| `desktop/assets/icon.icns` | 冲刺线/6fc90c2d（桌面 icon.icns 换统一几何 logo（macOS）） | 2026-12-18 23:12 | 本笔 |
+| `desktop/assets/icon.svg` | 冲刺线/6fc90c2d（icon.svg 换统一几何 logo 矢量版） | 2026-12-18 23:12 | 本笔 |
+| `desktop/main.py` | 冲刺线/6fc90c2d（桌面 applicationDisplayName 统一为 MBDSDR） | 2026-12-18 23:12 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（桌面窗口标题统一为 MBDSDR（两处等行数替换）） | 2026-12-18 23:12 | 本笔 |
+| `mobile/android/app/src/main/res/drawable/ic_launcher.xml` | 冲刺线/6fc90c2d（Android 启动图标 drawable 换统一几何 logo 矢量） | 2026-12-18 23:12 | 本笔 |
+| `mobile/ios/Runner/Info.plist` | 冲刺线/6fc90c2d（iOS CFBundleDisplayName 由 Mbdsdr Mobile 改为 MBDSDR） | 2026-12-18 23:12 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加桌面/移动端品牌统一（图标/标题）协调行） | 2026-12-18 23:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

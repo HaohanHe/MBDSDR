@@ -1012,7 +1012,7 @@ class _PlanetariumWindow(QWidget):
         super().__init__(None, Qt.Window)
         self._owner = owner
         self.setObjectName("planetariumWindow")
-        self.setWindowTitle("MBDSDR · 星象仪")
+        self.setWindowTitle("MBDSDR")
         self.setStyleSheet(
             "QWidget#planetariumWindow { background-color: #000000; }")
 
@@ -1245,7 +1245,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("MBDSDR - AI 定义无线电")
+        self.setWindowTitle("MBDSDR")
         # 应用图标（直接实例化主窗口时也能显示标题栏图标；打包后由 main.py 统一设置）
         _icon_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png"

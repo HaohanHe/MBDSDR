@@ -1,15 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 项目自带的启动图标（此前 res 里没有 mipmap/ic_launcher，AAPT 链接失败）。
-     观星/接收主题的中性星形，不冒充任何品牌图标。 -->
+<!--
+  MBDSDR 启动图标（与空间端 / 桌面端统一几何 logo）：
+  一条轨道环（右侧开口）+ 黄铜四角星 + 三道射电波 + 卫星点 + 小星。
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 深空底 -->
     <path
-        android:fillColor="#0B1020"
-        android:pathData="M0,0h48v48h-48z" />
+        android:fillColor="#0A101C"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- 轨道环（右侧开口） -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M24,9l2.6,7.9l8.3,0l-6.7,4.9l2.6,7.9l-6.8,-4.9l-6.8,4.9l2.6,-7.9l-6.7,-4.9l8.3,0z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#F3E9D6"
+        android:strokeWidth="3.16"
+        android:strokeLineCap="round"
+        android:pathData="M64.81,67.97 A25.0,25.0 0 1 1 64.81,40.03" />
+    <!-- 轨道上的卫星点 -->
+    <path
+        android:fillColor="#D8A25E"
+        android:pathData="M24.13,42.65 A2.32,2.32 0 1 0 19.49,42.65 A2.32,2.32 0 1 0 24.13,42.65 Z" />
+    <!-- 黄铜四角星 -->
+    <path
+        android:fillColor="#D9A568"
+        android:pathData="M42.61,37.34 L45.15,50.62 L54.42,53.16 L45.15,55.69 L42.61,68.98 L40.07,55.69 L30.8,53.16 L40.07,50.62 Z" />
+    <!-- 小星 -->
+    <path
+        android:fillColor="#F3E9D6"
+        android:pathData="M51.89,38.6 L52.49,41.59 L54.63,42.19 L52.49,42.78 L51.89,45.77 L51.29,42.78 L49.15,42.19 L51.29,41.59 Z" />
+    <!-- 三道射电波 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#9CD6F0"
+        android:strokeWidth="2.74"
+        android:strokeLineCap="round"
+        android:pathData="M73.37,39.71 A32.59,32.59 0 0 1 73.37,68.29" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#6EAAD6"
+        android:strokeWidth="2.74"
+        android:strokeLineCap="round"
+        android:pathData="M80.8,39.9 A39.34,39.34 0 0 1 80.8,68.1" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#4C80B0"
+        android:strokeWidth="2.74"
+        android:strokeLineCap="round"
+        android:pathData="M88.19,41.36 A45.88,45.88 0 0 1 88.19,66.64" />
 </vector>

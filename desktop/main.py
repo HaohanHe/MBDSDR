@@ -1005,7 +1005,7 @@ def main():
                                 _import_error_text(qt_exc))
         return 3
     app.setApplicationName("MBDSDR")
-    app.setApplicationDisplayName("MBDSDR - AI 定义无线电")
+    app.setApplicationDisplayName("MBDSDR")
     app.setOrganizationName("MBDSDR Project")
     app.setApplicationVersion(_app_version)
 

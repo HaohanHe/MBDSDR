@@ -1,30 +1,39 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  MBDSDR 应用图标（矢量版）
-  日式低饱和配色：米白 #F5F3EF / 蓝灰 #5B7B8C / 橙 #C4845C
-  由 generate_icon.py 的位图设计对应而来；viewBox 0 0 1024 1024
+  MBDSDR 应用图标（矢量版，与空间端 / VibeLab 统一几何 logo）
+  一条轨道环（右侧开口）+ 黄铜四角星 + 三道射电波 + 卫星点 + 小星；
+  深空底 #070B14，viewBox 0 0 1024 1024。
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- 圆角方形底 -->
-  <rect x="36" y="36" width="952" height="952" rx="240" ry="240"
-        fill="#F5F3EF" stroke="#5B7B8C" stroke-opacity="0.25" stroke-width="8"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#1E2A3C"/>
+      <stop offset="100%" stop-color="#070B14"/>
+    </radialGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ECC488"/>
+      <stop offset="100%" stop-color="#B0783E"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="112" ry="112" fill="url(#bg)"/>
 
-  <!-- 字母 M -->
-  <g fill="#5B7B8C">
-    <rect x="280" y="430" width="92" height="330"/>
-    <rect x="652" y="430" width="92" height="330"/>
-    <!-- V 斜撑用粗折线 -->
-    <path d="M 372 430 L 512 650 L 652 430" fill="none"
-          stroke="#5B7B8C" stroke-width="92" stroke-linejoin="miter"/>
-  </g>
+  <!-- 轨道环（右侧开口） -->
+  <path d="M 614.5 646.6 A 237 237 0 1 1 614.5 377.4"
+        fill="none" stroke="#F3E9D6" stroke-width="30" stroke-linecap="round"/>
 
-  <!-- 无线电波弧（上半圆，从左到右经顶端） -->
-  <g fill="none" stroke-width="26">
-    <path d="M 442 400 A 70 70 0 0 0 582 400"  stroke="#5B7B8C"/>
-    <path d="M 387 400 A 125 125 0 0 0 637 400" stroke="#5B7B8C"/>
-    <path d="M 332 400 A 180 180 0 0 0 692 400" stroke="#C4845C"/>
-  </g>
+  <!-- 轨道上的卫星点 -->
+  <circle cx="207" cy="404" r="22" fill="#D8A25E"/>
 
-  <!-- 卫星点缀圆点 -->
-  <circle cx="512" cy="220" r="20" fill="#C4845C"/>
+  <!-- 黄铜四角星 -->
+  <path fill="url(#star)"
+        d="M 404 354 L 428 480 L 516 504 L 428 528 L 404 654 L 380 528 L 292 504 L 380 480 Z"/>
+
+  <!-- 小星 -->
+  <path fill="#F3E9D6"
+        d="M 492 366 L 497.7 394.3 L 518 400 L 497.7 405.7 L 492 434 L 486.3 405.7 L 466 400 L 486.3 394.3 Z"/>
+
+  <!-- 三道射电波 -->
+  <path d="M 695.7 376.5 A 309 309 0 0 1 695.7 647.5" fill="none" stroke="#9CD6F0" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 766.2 378.3 A 373 373 0 0 1 766.2 645.7" fill="none" stroke="#6EAAD6" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 836.2 392.1 A 435 435 0 0 1 836.2 631.9" fill="none" stroke="#4C80B0" stroke-width="26" stroke-linecap="round"/>
 </svg>
