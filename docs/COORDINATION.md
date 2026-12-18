@@ -5702,6 +5702,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/ai_panel.py` | 冲刺线/6fc90c2d（弹出自由窗口与移除附件按钮同行补 accessibleName） | 2026-12-19 01:35 | 本笔 |
 | `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（发送到头显按钮按网关启停设置 tooltip（置灰说明先启动网关）） | 2026-12-19 01:35 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加图标按钮无障碍与头显按钮原因批协调行） | 2026-12-19 01:35 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（SkyController 加 passWindowHours/setPassWindowHours(24/48) 并重算过境；_PassList 加 24/48 窗口 ChoiceChip（含空态也可切）；48h 空态用新文案） | 2026-12-19 01:41 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增过境预测窗口 4 个三语键（zh，777→781）） | 2026-12-19 01:41 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增过境预测窗口 4 个三语键（en）） | 2026-12-19 01:41 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增过境预测窗口 4 个三语键（ja）） | 2026-12-19 01:41 | 本笔 |
+| `mobile/test/sky_pass_list_test.dart` | 冲刺线/6fc90c2d（新增窗口切换/48h 空态/无效值忽略测试） | 2026-12-19 01:41 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加过境预测窗口批协调行） | 2026-12-19 01:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

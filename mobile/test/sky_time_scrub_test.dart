@@ -170,6 +170,49 @@ void main() {
     });
   });
 
+  group('过境预测窗口', () {
+    test('默认 24h，切 48h 重算更长窗口，非法值忽略，刷新保留选择', () async {
+      final c = _makeController(fixedNow);
+      await c.refresh();
+      expect(c.passWindowHours, 24);
+      final int n24 = c.passes.length;
+      expect(n24, greaterThan(0));
+      final DateTime end24 = fixedNow.add(const Duration(hours: 24));
+      expect(
+        c.passes.any((p) => p.riseTime.toUtc().isAfter(end24)),
+        isFalse,
+      );
+
+      c.setPassWindowHours(48);
+      expect(c.passWindowHours, 48);
+      expect(c.passes.length, greaterThan(n24));
+      expect(
+        c.passes.any((p) => p.riseTime.toUtc().isAfter(end24)),
+        isTrue,
+      );
+
+      // 非法值忽略，保持 48。
+      c.setPassWindowHours(12);
+      expect(c.passWindowHours, 48);
+      c.setPassWindowHours(72);
+      expect(c.passWindowHours, 48);
+
+      // 刷新沿用当前窗口（48h），不悄悄重置回 24h。
+      await c.refresh();
+      expect(c.passWindowHours, 48);
+      expect(c.passes.length, greaterThan(n24));
+      expect(
+        c.passes.any((p) => p.riseTime.toUtc().isAfter(end24)),
+        isTrue,
+      );
+
+      // 切回 24h 与默认窗口一致。
+      c.setPassWindowHours(24);
+      expect(c.passWindowHours, 24);
+      expect(c.passes.length, n24);
+    });
+  });
+
   testWidgets('手填站 + fake TLE：滑条渲染实时徽标与 Slider', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

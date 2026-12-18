@@ -287,6 +287,9 @@ class SkyStrings {
   String passesEmptyHint() =>
       _l10n?.skyPassesEmptyHint ?? '可能还没加载轨道数据、没设本站位置，或这段时间确实没有过境；可先刷新轨道数据。';
 
+  String passesEmpty48h() =>
+      _l10n?.skyPassesEmpty48h ?? '未来 48 小时无可见过境';
+
   String offlineTleNotice(String date) =>
       _l10n?.skyOfflineTleNotice(date) ??
       '联网拉取失败，正在使用随包离线星历（$date 抓取，非实时，过境时刻可能有偏差）';
@@ -406,6 +409,25 @@ class SkyController extends ChangeNotifier {
   LocationStatus get locStatus => _locStatus;
   List<SatVisibility> get visible => List.unmodifiable(_visible);
   List<Pass> get passes => List.unmodifiable(_passes);
+
+  // ---- 过境预测窗口（24h / 48h）----
+  /// 过境预测窗口可选值（小时）；只接受这两个值。
+  static const List<int> passWindowOptions = <int>[24, 48];
+
+  int _passWindowHours = 24;
+
+  /// 当前过境预测窗口（小时），默认 24。
+  int get passWindowHours => _passWindowHours;
+
+  /// 切换过境预测窗口（仅接受 24 / 48，其他值忽略）；变化后按当前窗口
+  /// 重算过境并通知。刷新 / 清除几何不会重置该选择。
+  void setPassWindowHours(int hours) {
+    if (hours != 24 && hours != 48) return;
+    if (hours == _passWindowHours) return;
+    _passWindowHours = hours;
+    _recomputeGeometry();
+    notifyListeners();
+  }
 
   /// 在视导航卫星（SGP4 预测，非实时接收）；无导航星历时为空。
   List<SatVisibility> get visibleNav {
@@ -760,7 +782,7 @@ class SkyController extends ChangeNotifier {
     _passes = predictPasses(
       _tles,
       st,
-      hours: 24,
+      hours: _passWindowHours,
       stepSeconds: 60,
       startTime: now,
     );
@@ -794,7 +816,7 @@ class SkyController extends ChangeNotifier {
   ///
   /// 用移动端真实 SGP4 在「now + offset」重算全部可见卫星位置；
   /// 连续拖拽按 [previewThrottle] 合并/限频（trailing），窗口内只取最新
-  /// 偏移做一次传播，避免每帧传播。仅重算可见星位，不重算 24h 过境表。
+  /// 偏移做一次传播，避免每帧传播。仅重算可见星位，不重算过境表。
   void seekPreview(Duration offset) {
     final clamped = _clampPreview(offset);
     _pendingOffset = clamped;
@@ -830,7 +852,7 @@ class SkyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 松手：退出预览，回到实时（完整重算可见星 + 24h 过境）。
+  /// 松手：退出预览，回到实时（完整重算可见星 + 当前窗口过境）。
   void endPreview() {
     _previewTimer?.cancel();
     _previewTimer = null;
@@ -2290,6 +2312,33 @@ class _PassListState extends State<_PassList> {
     });
   }
 
+  /// 过境预测窗口切换（24h / 48h）：与筛选行为无关，空态里也保留入口，
+  /// 24h 内无过境时仍可切到 48h 查看。
+  List<Widget> _windowChips(AppLocalizations? l10n) {
+    final int window = widget.controller.passWindowHours;
+    return <Widget>[
+      Text(
+        l10n?.skyPassesWindowLabel ?? '预测窗口',
+        style: AppTokens.auxiliary.copyWith(
+          fontSize: AppTokens.annotationFontSize,
+          color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+        ),
+      ),
+      for (final int h in SkyController.passWindowOptions)
+        ChoiceChip(
+          key: ValueKey<String>('pass-window-$h'),
+          label: Text(
+            h == 48
+                ? (l10n?.skyPassesWindow48 ?? '48 小时')
+                : (l10n?.skyPassesWindow24 ?? '24 小时'),
+          ),
+          selected: window == h,
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => widget.controller.setPassWindowHours(h),
+        ),
+    ];
+  }
+
   Widget _header(
     BuildContext context,
     AppLocalizations? l10n,
@@ -2335,6 +2384,7 @@ class _PassListState extends State<_PassList> {
                 visualDensity: VisualDensity.compact,
                 onSelected: (bool v) => setState(() => _onlyDownlink = v),
               ),
+              ..._windowChips(l10n),
             ],
           ),
           if (_filterActive)
@@ -2381,7 +2431,21 @@ class _PassListState extends State<_PassList> {
       final Widget empty = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(t.passesEmpty, style: AppTokens.auxiliary),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppTokens.spacingS,
+            runSpacing: AppTokens.spacingS,
+            children: _windowChips(l10n),
+          ),
+          const SizedBox(height: AppTokens.spacingS),
+          // 空态文案如实反映当前预测窗口（24h 沿用原 key，48h 用 48h 文案）。
+          Text(
+            widget.controller.passWindowHours >= 48
+                ? t.passesEmpty48h()
+                : t.passesEmpty,
+            style: AppTokens.auxiliary,
+          ),
           const SizedBox(height: AppTokens.spacingS),
           Text(
             t.passesEmptyHint(),
