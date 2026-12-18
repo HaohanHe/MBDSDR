@@ -65,8 +65,15 @@ inline bool socketWouldBlock(int e) {
     return e == EAGAIN || e == EWOULDBLOCK || e == EINPROGRESS;
 }
 inline bool socketInterrupted(int e) { return e == EINTR; }
+#ifdef __APPLE__
+// macOS 没有 SOCK_CLOEXEC / MSG_NOSIGNAL：socket() 后 fcntl(FD_CLOEXEC) +
+// SO_NOSIGPIPE（见下方 socket 创建处），send() 不再传 MSG_NOSIGNAL。
+constexpr int kSocketCloexec = 0;
+constexpr int kMsgNoSignal   = 0;
+#else
 constexpr int kSocketCloexec = SOCK_CLOEXEC;
 constexpr int kMsgNoSignal   = MSG_NOSIGNAL;
+#endif
 inline void ensureSocketStack() {}
 #endif
 
@@ -116,6 +123,10 @@ bool RtlTcpSource::start() {
     for (addrinfo* ai = res; ai != nullptr; ai = ai->ai_next) {
         fd = ::socket(ai->ai_family, ai->ai_socktype | kSocketCloexec, ai->ai_protocol);
         if (fd == kInvalidSocket) continue;
+#ifdef __APPLE__
+        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        { int one = 1; ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)); }
+#endif
         setFdBlocking(static_cast<qintptr>(fd), false);
         if (::connect(fd, ai->ai_addr, ai->ai_addrlen) != 0) {
             const int e = lastSocketErr();

@@ -255,7 +255,7 @@ void SkyView::paintEvent(QPaintEvent*) {
     p.setFont(small);
 
     // --- Elevation rings el = 0/30/60 (90 is the zenith point) ----------
-    QPen gridPen(tokens::rgbaA(tokens::kGraticuleAlpha));
+    QPen gridPen{tokens::rgbaA(tokens::kGraticuleAlpha)};
     gridPen.setWidthF(1.0);
     p.setPen(gridPen);
     for (int el = 0; el <= 60; el += 30) {
@@ -316,8 +316,8 @@ void SkyView::paintEvent(QPaintEvent*) {
         const PassArc& pass = passes_[i];
         if (pass.track.size() < 2) continue;
         const bool sel = (!selectedName_.isEmpty() && pass.name == selectedName_);
-        QPen arcPen(sel ? QColor(tokens::kSuccess) : QColor(tokens::kAccent),
-                    sel ? tokens::kArcSelWidth : tokens::kArcWidth);
+        QPen arcPen{sel ? QColor(tokens::kSuccess) : QColor(tokens::kAccent),
+                    sel ? tokens::kArcSelWidth : tokens::kArcWidth};
         p.setPen(arcPen);
         QPolygonF poly;
         for (const auto& pt : pass.track)
@@ -360,7 +360,7 @@ void SkyView::paintEvent(QPaintEvent*) {
     // markers so the current position dot still sits on top. Distinct from the
     // predicted full pass arcs: this is the actual motion through ±kSkyTrajectoryWindowMin.
     if (selectedTraj_.size() >= 2) {
-        QPen trajPen(tokens::rgbaA(tokens::kTrajLineAlpha));
+        QPen trajPen{tokens::rgbaA(tokens::kTrajLineAlpha)};
         trajPen.setWidthF(tokens::kTrajLineWidth);
         trajPen.setStyle(Qt::DashLine);
         p.setPen(trajPen);

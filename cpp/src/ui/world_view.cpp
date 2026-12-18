@@ -252,7 +252,7 @@ void WorldView::drawGraticule(QPainter& p) {
     const double top   = proj_.centerLat() + proj_.latSpan() / 2.0;
     const double bot   = proj_.centerLat() - proj_.latSpan() / 2.0;
 
-    QPen grid(tokens::rgbaA(tokens::kGraticuleAlpha));
+    QPen grid{tokens::rgbaA(tokens::kGraticuleAlpha)};
     grid.setWidthF(1.0);
     p.setPen(grid);
     for (double lon = std::ceil(left / step) * step; lon <= right; lon += step) {
@@ -289,7 +289,7 @@ void WorldView::drawGraticule(QPainter& p) {
 }
 
 void WorldView::drawCoastline(QPainter& p) {
-    QPen coast(tokens::rgbaA(tokens::kCoastlineAlpha));
+    QPen coast{tokens::rgbaA(tokens::kCoastlineAlpha)};
     coast.setWidthF(1.0);
     coast.setJoinStyle(Qt::RoundJoin);
     coast.setCapStyle(Qt::RoundCap);

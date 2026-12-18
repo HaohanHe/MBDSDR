@@ -884,10 +884,24 @@ inline constexpr double kRatioRight  = 0.22;
 // =====================================================================
 // Fonts
 // =====================================================================
+#if defined(__APPLE__)
+// macOS 自带 PingFang SC / Menlo，没有 MiSans；裸 sans-serif/monospace 会被
+// Qt QSS 当成真实族名并报 missing font family，故只列具体字体。
 inline constexpr const char* kFontFamily =
-    "MiSans, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", SimHei, Arial, Helvetica, sans-serif";
+    "\"PingFang SC\", \"Hiragino Sans GB\", Helvetica, Arial";
 inline constexpr const char* kFontMono =
-    "\"JetBrains Mono\", \"Fira Code\", \"Inter\", \"PingFang SC\", monospace";
+    "Menlo, Monaco, \"Courier New\"";
+#elif defined(_WIN32)
+inline constexpr const char* kFontFamily =
+    "MiSans, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", SimHei, Arial, Helvetica";
+inline constexpr const char* kFontMono =
+    "\"JetBrains Mono\", \"Fira Code\", \"Inter\", \"PingFang SC\", Consolas, \"Courier New\"";
+#else
+inline constexpr const char* kFontFamily =
+    "MiSans, \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", SimHei, Arial, Helvetica";
+inline constexpr const char* kFontMono =
+    "\"JetBrains Mono\", \"Fira Code\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Courier New\"";
+#endif
 
 inline constexpr double kFontTitlePt  = 14.0;   // group / panel titles, bold
 inline constexpr double kFontBodyPt   = 11.0;   // controls / labels

@@ -171,7 +171,7 @@ void ConstellationView::paintEvent(QPaintEvent* /*event*/) {
     // Background
     p.fillRect(rect(), QColor(tokens::kSpectrumBg));
 
-    QPen gridPen(QColor(tokens::textRgba(tokens::kTextAlphaQuaternary)));
+    QPen gridPen{QColor(tokens::textRgba(tokens::kTextAlphaQuaternary))};
     gridPen.setWidthF(1.0);
     p.setPen(gridPen);
 
@@ -186,7 +186,7 @@ void ConstellationView::paintEvent(QPaintEvent* /*event*/) {
     for (int k = 1; k <= kGridRings + 1; ++k) {
         double r = er * k / (kGridRings + 1);
         if (k == kGridRings + 1) {
-            QPen unitPen(QColor(tokens::textRgba(tokens::kTextAlphaTertiary2)));
+            QPen unitPen{QColor(tokens::textRgba(tokens::kTextAlphaTertiary2))};
             unitPen.setWidthF(1.2);
             p.setPen(unitPen);
         } else {
@@ -197,7 +197,7 @@ void ConstellationView::paintEvent(QPaintEvent* /*event*/) {
 
     // Ideal reference points
     auto refs = dsp::DigitalDemod::idealPoints(mode_);
-    QPen refPen(QColor(tokens::kAccent));
+    QPen refPen{QColor(tokens::kAccent)};
     refPen.setWidthF(1.4);
     p.setPen(refPen);
     p.setBrush(Qt::NoBrush);
@@ -212,7 +212,7 @@ void ConstellationView::paintEvent(QPaintEvent* /*event*/) {
     int dotR = tokens::scaled(kDotR);
     for (const auto& ap : points_) {
         float a = std::max(0.12f, 1.0f - static_cast<float>(ap.age) / kMaxPoints);
-        QColor c(tokens::kSuccess);
+        QColor c{tokens::kSuccess};
         c.setAlphaF(a);
         p.setPen(Qt::NoPen);
         p.setBrush(c);
@@ -238,7 +238,7 @@ void ConstellationView::paintEvent(QPaintEvent* /*event*/) {
 
         // Point density (克制小字, bottom): REAL symbols this frame + zoom,
         // sitting ABOVE the optional histogram strip so the two never overlap.
-        QColor dim(tokens::textRgba(tokens::kTextAlphaQuaternary));
+        QColor dim{tokens::textRgba(tokens::kTextAlphaQuaternary)};
         p.setPen(dim);
         const QString density =
             QString::asprintf("%d/帧 · %d 点 · ×%.1f",
@@ -259,7 +259,7 @@ void ConstellationView::paintEvent(QPaintEvent* /*event*/) {
         int right = width() - tokens::scaled(kPadSide);
         int span  = std::max(1, right - left);
         int binW  = span / tokens::kCstHistBins;
-        QColor hc(tokens::kAccent);
+        QColor hc{tokens::kAccent};
         hc.setAlphaF(tokens::kCstHistBarAlpha);
         p.setPen(Qt::NoPen);
         p.setBrush(hc);
@@ -282,7 +282,7 @@ void ConstellationView::paintEvent(QPaintEvent* /*event*/) {
         int th = fm.height() + tokens::scaled(tokens::kSpacingS);
         QRect tagRect(width() - tw - tokens::scaled(tokens::kSpacingM),
                       tokens::scaled(tokens::kSpacingS), tw, th);
-        QColor bg(tokens::kWarning);
+        QColor bg{tokens::kWarning};
         bg.setAlphaF(0.18);
         p.setPen(Qt::NoPen);
         p.setBrush(bg);

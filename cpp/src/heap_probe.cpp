@@ -13,6 +13,11 @@
 #  endif
 #  include <windows.h>
 #  include <psapi.h>
+#elif defined(__APPLE__)
+// macOS 没有 glibc 的 malloc.h/mallinfo2/malloc_trim，也没有 /proc；
+// 常驻内存走 Mach task_info(MACH_TASK_BASIC_INFO)。
+#  include <mach/mach.h>
+#  include <unistd.h>
 #else
 #  include <unistd.h>
 #  include <malloc.h>
@@ -39,6 +44,15 @@ long residentKb() {
         return 0;
     return static_cast<long>(pmc.WorkingSetSize / 1024);
 }
+#elif defined(__APPLE__)
+long residentKb() {
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (::task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
+                    reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return 0;
+    return static_cast<long>(info.resident_size / 1024);
+}
 #else
 long residentKb() {
     long rssPages = 0;
@@ -58,23 +72,23 @@ long long totalAllocations() { return g_total.load(std::memory_order_relaxed); }
 void installPrinter() {
     if (g_printerInstalled) return;
     g_printerInstalled = true;
-#ifndef _WIN32
-    const bool doTrim = qgetenv("MBDSDR_HEAP_TRIM") == "1";
+#if defined(_WIN32) || defined(__APPLE__)
+    const bool doTrim = false;   // no glibc malloc_trim on Windows/macOS
 #else
-    const bool doTrim = false;   // no glibc malloc_trim on Windows
+    const bool doTrim = qgetenv("MBDSDR_HEAP_TRIM") == "1";
 #endif
     auto* t = new QTimer();
     const auto t0 = std::chrono::steady_clock::now();
     QObject::connect(t, &QTimer::timeout, [t0, doTrim]() {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
         if (doTrim) ::malloc_trim(0);
 #endif
         const long rssKb = residentKb();
         const double sec =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
                 .count();
-#ifdef _WIN32
-        // No glibc arena/mmap split on Windows: report counters + RSS only.
+#if defined(_WIN32) || defined(__APPLE__)
+        // No glibc arena/mmap split on Windows/macOS: report counters + RSS only.
         std::fprintf(stderr,
                      "[heapprobe] t=%.0f live=%lld total=%lld rss_kb=%ld%s\n",
                      sec,

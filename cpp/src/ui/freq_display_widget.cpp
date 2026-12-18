@@ -92,7 +92,7 @@ void FreqDisplayWidget::paintEvent(QPaintEvent*) {
         rest %= pv;
     }
     bool seenSignificant = false;
-    const QColor bright(QString::fromUtf8(tokens::kAccent));
+    const QColor bright{QString::fromUtf8(tokens::kAccent)};
     const QColor dim = bright.darker(280);
     const FreqTextLayout L = freqTextLayout(fm);
     int charIdx = 0;

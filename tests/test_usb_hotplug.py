@@ -352,3 +352,87 @@ def test_module_has_no_reconnection_dependency():
     assert not offenders, (
         f"热插拔模块里出现了重连实现：{offenders}；本模块只产事件，"
         "重连由主窗口/用户决定")
+
+
+# ------------------------------------------------------------------ macOS ioreg 探针
+_IOREG_SAMPLE = """\
++-o AppleUSBXHCIPCI@00000000  <class AppleUSBXHCIPCI, id 0x1000002, registered, matched, active, busy 0 (3 ms), retain 20>
+  | {
+  |   "IOClass" = "AppleUSBXHCIPCI"
+  | }
+  |
+  +-o USB2.0 Hub@00100000  <class IOUSBHostDevice, id 0x1000004, registered, matched, active, busy 0 (2 ms), retain 15>
+  | {
+  |   "USB Product Name" = "USB2.0 Hub"
+  |   "USB Serial Number" = "000000AAA1"
+  |   "locationID" = 1048576
+  | }
+  |
+  +-o RTL2838UHIDIR@00110000  <class IOUSBHostDevice, id 0x1000006, registered, matched, active, busy 0 (1 ms), retain 12>
+    {
+      "USB Product Name" = "RTL2838UHIDIR"
+      "USB Serial Number" = "00000001"
+      "locationID" = 1114112
+    }
+"""
+
+
+def test_parse_ioreg_usb_reads_serials_and_counts_devices():
+    serials, count = uh.parse_ioreg_usb(_IOREG_SAMPLE)
+    assert count == 2
+    assert serials == frozenset({"000000aaa1", "00000001"})
+
+
+def test_parse_ioreg_usb_ignores_root_controllers_and_devices_without_serial():
+    text = """\
++-o AppleT8142USBXHCI@00000000  <class AppleT8142USBXHCI, id 0x1>
+  +-o NoSerial@00100000  <class IOUSBHostDevice, id 0x2>
+    {
+      "USB Product Name" = "NoSerial"
+    }
+"""
+    serials, count = uh.parse_ioreg_usb(text)
+    assert count == 1
+    assert serials == frozenset()
+
+
+def test_mac_probe_ok_and_authoritative(monkeypatch):
+    monkeypatch.setattr(uh.sys, "platform", "darwin")
+    presence = uh.MacIOKitProbe(runner=lambda _t: (0, _IOREG_SAMPLE, "")).probe()
+    assert presence.status == uh.PROBE_OK
+    assert presence.authoritative is True
+    assert presence.serials == frozenset({"000000aaa1", "00000001"})
+    assert "ioreg" in presence.detail
+
+
+def test_mac_probe_empty_is_not_authoritative(monkeypatch):
+    monkeypatch.setattr(uh.sys, "platform", "darwin")
+    presence = uh.MacIOKitProbe(runner=lambda _t: (0, "", "")).probe()
+    assert presence.status == uh.PROBE_OK
+    assert presence.authoritative is False
+
+
+def test_mac_probe_failure_and_permission_are_attributed(monkeypatch):
+    monkeypatch.setattr(uh.sys, "platform", "darwin")
+    perm = uh.MacIOKitProbe(runner=lambda _t: (1, "", "Operation not permitted")).probe()
+    assert perm.status == uh.PROBE_PERMISSION and perm.authoritative is False
+    failed = uh.MacIOKitProbe(runner=lambda _t: (1, "", "ioreg: bad")).probe()
+    assert failed.status == uh.PROBE_FAILED and failed.authoritative is False
+
+    def deny(_t):
+        raise PermissionError("denied")
+
+    denied = uh.MacIOKitProbe(runner=deny).probe()
+    assert denied.status == uh.PROBE_PERMISSION
+
+
+def test_default_probe_selects_ioreg_on_darwin(monkeypatch):
+    monkeypatch.setattr(uh.sys, "platform", "darwin")
+    assert isinstance(uh.default_presence_probe(), uh.MacIOKitProbe)
+
+
+def test_mac_probe_actual_machine_reports_ok():
+    if sys.platform != "darwin":
+        pytest.skip("macOS only")
+    presence = uh.MacIOKitProbe().probe()
+    assert presence.status == uh.PROBE_OK, presence.detail

@@ -4213,8 +4213,8 @@ void MainWindow::refreshBmTable() {
     // list() index in the col-0 Qt::UserRole (visual rows no longer equal store
     // rows, and the edit/delete/double-click wiring reads through that mapping).
     int storeIdx = 0;
-    const QBrush headBg(tokens::card1());
-    const QBrush headFg(QColor(QString::fromUtf8(tokens::kTextSecondary)));
+    const QBrush headBg{tokens::card1()};
+    const QBrush headFg{QColor(QString::fromUtf8(tokens::kTextSecondary))};
     // Custom item role on the section-header row carrying the group's raw store
     // string (empty default group == ""). Qt::UserRole stays the section marker
     // (-1); this one lets the cellClicked toggle map a header back to its group.
@@ -7122,7 +7122,7 @@ void MainWindow::fillPassTable() {
         passTable_->setItem(row, 5, cdItem);
 
         if (active) {
-            QBrush hi(QColor(tokens::kSuccess));
+            QBrush hi{QColor(tokens::kSuccess)};
             for (int c = 0; c < 6; ++c)
                 passTable_->item(row, c)->setBackground(hi);
         }
