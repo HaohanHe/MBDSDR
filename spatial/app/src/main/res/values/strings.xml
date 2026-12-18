@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">MBDSDR 空间观测台</string>
+    <string name="app_name" translatable="false">MBDSDR</string>
 
     <!-- HUD / 按钮：只抽用户据此做判断的高频文案，其余留后续批次。 -->
     <string name="hud_title">星穹 · 整个空间即天球</string>

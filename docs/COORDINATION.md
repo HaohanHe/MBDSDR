@@ -4525,6 +4525,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加远程天空桌面值守行协调行） | 2026-12-18 07:16 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（新增 L174 远程天空桌面值守行） | 2026-12-18 07:17 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 L174 协调行） | 2026-12-18 07:17 | 本笔 |
+| `spatial/app/build.gradle.kts` | 冲刺线/6fc90c2d（空间端版本号 1.0.0（不再借用 SDK BOM 6.2.8）+ applicationId com.mbdsdr.planetarium（VibeLab 原包名被占用）） | 2026-12-18 19:53 | 本笔 |
+| `spatial/app/src/main/res/drawable/ic_launcher_foreground.xml` | 冲刺线/6fc90c2d（空间端新几何 logo 矢量（轨道环+黄铜四角星+三道射电波+卫星点）） | 2026-12-18 19:53 | 本笔 |
+| `spatial/app/src/main/res/values/strings.xml` | 冲刺线/6fc90c2d（空间端 app_name 统一为 MBDSDR） | 2026-12-18 19:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

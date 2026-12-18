@@ -9,14 +9,14 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.mbdsdr.spatial"
+        applicationId = "com.mbdsdr.planetarium" // VibeLab 包名唯一：原 com.mbdsdr.spatial 已被占用；namespace/Kotlin 包名保持不动
         // Spatial SDK 自身只要求 minSdk 24；PICO OS 6 的基线是 Android 14（API 34）。
         // 之前写 35 会让 API 34 的设备直接装不上（INSTALL_FAILED_OLDER_SDK），
         // 而本应用没有任何 Android 15 专属 API，没有必要把门槛抬高。
         minSdk = 34
         targetSdk = 35
         versionCode = 1
-        versionName = libs.versions.spatialBom.get()
+        versionName = "1.0.0" // 作品版本（与 VibeLab version.name 一致）；不再借用 Spatial BOM 版本号
 
         vectorDrawables { useSupportLibrary = true }
         // x86_64 仅用于模拟器联调（PICO 真机走 arm64-v8a），两者打包进同一 debug APK。
