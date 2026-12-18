@@ -7140,7 +7140,7 @@ class MainWindow(QMainWindow):
             self._update_layout_delete_btn()
             self.statusBar().showMessage(f"已保存布局「{name}」", MSG_NORMAL)
         else:
-            QMessageBox.warning(self, "保存失败", "无法保存布局，请重试。")
+            QMessageBox.warning(self, "保存失败", "无法保存布局。下一步：换一个名称（避免与内置或已有布局重名），并确认配置目录可写后重试。")
 
     def _on_delete_layout(self) -> None:
         """删除当前选中的用户布局（内置不可删）。"""
@@ -15543,7 +15543,7 @@ class MainWindow(QMainWindow):
         step = step_sp.value() * 1e6
         dwell = dwell_sp.value()
         if f1 <= f0:
-            QMessageBox.warning(self, "参数错误", "终止频率必须大于起始频率。")
+            QMessageBox.warning(self, "参数错误", "终止频率必须大于起始频率。请把「终止」调到大于「起始」后重试。")
             return
 
         # ---- 暂停统一 IQ 轮询：扫频线程独占 set_frequency/read_samples，
