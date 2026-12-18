@@ -5656,6 +5656,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增过境筛选 6 个三语键（ja）） | 2026-12-19 00:30 | 本笔 |
 | `mobile/test/sky_pass_list_test.dart` | 冲刺线/6fc90c2d（新增过境筛选/空态刷新 5 个 widget 测试） | 2026-12-19 00:30 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加移动端过境筛选批协调行） | 2026-12-19 00:30 | 本笔 |
+| `desktop/adsb_panel.py` | 冲刺线/6fc90c2d（ADS-B 面板：表格空态占位（无内核/未连接/超频段/等待）、8 列表头 tooltip、表/空态 accessibleName、更新时间行） | 2026-12-19 00:31 | 本笔 |
+| `tests/test_adsb_panel_empty_state.py` | 冲刺线/6fc90c2d（新增 ADS-B 面板空态/列提示 4 测试） | 2026-12-19 00:31 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 ADS-B 面板 UX 批协调行） | 2026-12-19 00:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

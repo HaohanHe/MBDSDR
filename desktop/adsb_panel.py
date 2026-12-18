@@ -16,7 +16,8 @@ MBDSDR 桌面端 - ADS-B 航路图面板 (AdsbPanel)
     但地图上不画点（不臆造坐标）。
 
 红线：
-  - 无数据时表格与地图都显「等待 1090MHz 数据」，绝不预存任何飞机。
+  - 无数据时表格空态与地图都给出明确空态提示（等待 1090MHz 数据 / 未连接 /
+    门控原因），绝不预存任何飞机；有飞机行后表格空态立即隐藏。
   - 地面站位置未配置时地图显「未设置观测地点」。
   - 飞机 30 秒未更新即从列表移除（prune ttl=30）。
 """
@@ -89,6 +90,21 @@ ADSB_DEMOD_GATE_TEXT = (
 )
 NO_STATION_TEXT = ("未设置观测地点\n"
                    "请在「设置 → 天文观测 → 观测地点纬度/经度」填写")
+
+# 表格空态（暂无飞机时盖在表格 viewport 上）：一句事实 + 下一步。
+# 与上面 header 的门控口径一致——已知的坏状态说具体原因，未知不替设备下结论。
+ADSB_TABLE_EMPTY_TEXT = (
+    "暂无 ADS-B 飞机\n"
+    "需要 1090 MHz 接收链路与 adsb 解码；有报文后会自动出现"
+)
+ADSB_TABLE_DISCONNECTED_TEXT = (
+    "尚未连接 SDR\n"
+    "连接后端并把中心频率调到 1090.000 MHz（AM）；收到报文后飞机会自动列出"
+)
+ADSB_TABLE_NO_KERNEL_TEXT = (
+    "ADS-B 解码内核不可用\n"
+    "mbdsdr_ai.adsb_lite 未加载，收到 1090 MHz 报文也无法解出飞机"
+)
 
 # 飞机超时 30 秒未更新即移除。
 AIRCRAFT_TTL_SEC = 30.0
@@ -273,6 +289,21 @@ class AdsbPanel(QWidget):
     COLUMNS = ["ICAO", "呼号", "纬度", "经度", "高度(ft)",
                "速度(kt)", "航向(°)", "最后更新"]
 
+    #: 每列表头 tooltip：表头是缩写，字段口径与单位在这里说清。
+    #: 与 `_refresh_table` 的取值逐列对应（单位/来源以 adsb_lite 实际解出的
+    #: 字段为准：groundspeed_kt 是地速、track_deg 是对地航迹，不是空速/机头朝向）。
+    COLUMN_TIPS = [
+        "飞机 24 位 ICAO 地址（十六进制），来自报文地址字段；不是呼号",
+        "呼号 / 航班识别码，来自识别报文（TC1-4）；未收到显示 --",
+        "纬度（十进制度，WGS-84）；CPR 偶/奇位置配对成功才有值，未配对显示 --",
+        "经度（十进制度，WGS-84）；CPR 偶/奇位置配对成功才有值，未配对显示 --",
+        "高度，单位英尺（ft，25 ft 步进；1 ft ≈ 0.3048 m）；来自位置报文，未收到显示 --",
+        "地速（对地速度），单位节（kt；1 kt ≈ 1.852 km/h）；来自速度报文，未收到显示 --",
+        "航迹角（对地航迹，真北起顺时针 0–359°），单位度；来自速度报文，"
+        "不是机头朝向；未收到显示 --",
+        "距最近一次收到该飞机报文的秒数；超过 30 秒未更新会被移出列表",
+    ]
+
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._tracker = AircraftTracker()
@@ -305,10 +336,18 @@ class AdsbPanel(QWidget):
         # 飞机列表表格
         self.table = QTableWidget(0, len(self.COLUMNS))
         self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        for i, tip in enumerate(self.COLUMN_TIPS[:len(self.COLUMNS)]):
+            item = self.table.horizontalHeaderItem(i)
+            if item is not None:
+                item.setToolTip(tip)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
+        # 故意不排序：_refresh_table 每批解码后整表重建，逐格 setItem 时开着
+        # 排序会让行索引在填充中途漂移，还会按显示串（"--"、"12s 前"）重排。
+        self.table.setSortingEnabled(False)
+        self.table.setAccessibleName("ADS-B 飞机列表")
         hdr = self.table.horizontalHeader()
         for i in range(len(self.COLUMNS)):
             hdr.setSectionResizeMode(i, QHeaderView.Stretch if i in (1, 7)
@@ -317,6 +356,7 @@ class AdsbPanel(QWidget):
         # 导出入口只挂在表格右键菜单：不改布局、不新增控件。
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_table_menu)
+        self._build_empty_state()
         splitter.addWidget(self.table)
 
         # 地图画布
@@ -326,6 +366,24 @@ class AdsbPanel(QWidget):
         splitter.addWidget(self.canvas)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
+
+    def _build_empty_state(self) -> None:
+        """给表格 viewport 挂空态说明（与 aprs_panel 同法）。
+
+        只有表头的空网格既不说明「现在没内容」，也不给下一步。做成 viewport
+        上的 QLabel：不占行列、不参与选择，有飞机行后由 `_sync_empty_state`
+        立刻隐藏。
+        """
+        self.empty_state = QLabel("", self.table.viewport())
+        self.empty_state.setObjectName("hintLabel")
+        self.empty_state.setAccessibleName("ADS-B 表格空态说明")
+        self.empty_state.setAlignment(Qt.AlignCenter)
+        self.empty_state.setWordWrap(True)
+        self.empty_state.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        lay = QVBoxLayout(self.table.viewport())
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.addWidget(self.empty_state)
+        self._sync_empty_state()
 
     # ------------------------------------------------------------------ #
     def set_sdr_connected(self, connected: bool) -> None:
@@ -406,6 +464,46 @@ class AdsbPanel(QWidget):
         self._refresh_header()
         self.canvas.update()
 
+    def _last_update_text(self) -> str:
+        """最近一次收到在视飞机报文的时刻（``HH:MM:SS``）；取不到返回空串。
+
+        取 tracker 里各机 ``last_seen`` 的最大值，不用面板刷新的墙钟时刻——
+        否则「最近更新」会在没收到任何新报文时也一直跳。
+        """
+        latest: Optional[float] = None
+        for a in self._tracker.all():
+            ts = getattr(a, "last_seen", None)
+            if isinstance(ts, (int, float)) and ts > 0:
+                latest = ts if latest is None else max(latest, ts)
+        if latest is None:
+            return ""
+        return f" · 最近更新 {time.strftime('%H:%M:%S', time.localtime(latest))}"
+
+    def _empty_table_text(self) -> str:
+        """表格空态文案：按已知状态给一句事实 + 下一步，未知不替设备下结论。"""
+        if not _HAS_ADSB:
+            text = ADSB_TABLE_NO_KERNEL_TEXT
+        elif not self._sdr_connected:
+            text = ADSB_TABLE_DISCONNECTED_TEXT
+        elif (self._tuner_max_hz is not None
+              and self._tuner_max_hz < ADSB_CENTER_HZ):
+            text = ADSB_UNREACHABLE_TEXT.format(max_mhz=self._tuner_max_hz / 1e6)
+        elif self._gate_reason:
+            text = self._gate_reason
+        else:
+            text = ADSB_TABLE_EMPTY_TEXT
+        if self._station[0] is None:
+            # 列表与地图各自独立：没设观测地点时列表照常出飞机，只是地图不画点。
+            text += "\n地图暂不画点 —— " + NO_STATION_TEXT.replace("\n", "，")
+        return text
+
+    def _sync_empty_state(self) -> None:
+        """有飞机行就隐藏空态说明；没有就按当前状态刷新文案再显示。"""
+        empty = len(self._tracker) == 0
+        if empty:
+            self.empty_state.setText(self._empty_table_text())
+        self.empty_state.setVisible(empty)
+
     def _refresh_header(self) -> None:
         n = len(self._tracker)
         if n:
@@ -415,7 +513,8 @@ class AdsbPanel(QWidget):
             hidden = max(0, n - MAX_RENDERED_AIRCRAFT)
             tail = (f"；列表只显示最近 {MAX_RENDERED_AIRCRAFT} 架，"
                     f"另 {hidden} 架未显示") if hidden else ""
-            self.header.setText(f"在视飞机 {n} 架{suffix}{tail}")
+            self.header.setText(
+                f"在视飞机 {n} 架{suffix}{tail}{self._last_update_text()}")
         elif not self._sdr_connected:
             self.header.setText("未连接（等待 1090MHz 数据）")
         elif (self._tuner_max_hz is not None
@@ -428,6 +527,7 @@ class AdsbPanel(QWidget):
             self.header.setText(self._gate_reason)
         else:
             self.header.setText(ADSB_WAIT_TEXT)
+        self._sync_empty_state()
 
     def _refresh_table(self) -> None:
         acs = self._tracker.all()
@@ -447,6 +547,7 @@ class AdsbPanel(QWidget):
             ]
             for col, v in enumerate(vals):
                 self.table.setItem(row, col, QTableWidgetItem(str(v)))
+        self._sync_empty_state()
 
     def _on_row_selected(self) -> None:
         rows = self.table.selectionModel().selectedRows()
@@ -510,6 +611,6 @@ class AdsbPanel(QWidget):
     def clear(self) -> None:
         self._tracker.clear()
         self.canvas._tracks.clear()
-        self.table.setRowCount(0)
+        self._refresh_table()
         self._refresh_header()
         self.canvas.update()
