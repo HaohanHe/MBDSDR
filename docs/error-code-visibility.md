@@ -351,7 +351,7 @@ python -c "import sys; sys.path.insert(0,'.'); sys.path.insert(0,'desktop'); imp
 
 ### 7.1 `desktop/troubleshooting.py:92` 的「2.048 MS/s」
 
-- 更正（`ff964183` — `desktop/troubleshooting.py:98` — `2.048 MS/s`，基准 `9a5deff4`）：该行单位由 `2.048 MHz`
+- 更正（`ff964183` — `desktop/troubleshooting.py:100` — `2.048 MS/s`，基准 `9a5deff4`）：该行单位由 `2.048 MHz`
   改为 `2.048 MS/s` 的是 **`ff964183`**
   （`fix(copy): 缺值不再渲染 0（APT 统计/卫星表单）与采样率建议改 MS/s`，属**文案审计线**批次），
   **不是** `70429a02`（参数治理线，清单 4 个文件，不含 `troubleshooting.py`）。
